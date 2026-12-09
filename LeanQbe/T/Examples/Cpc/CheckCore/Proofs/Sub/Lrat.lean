@@ -61,12 +61,97 @@ private theorem arity_eq_of_bv32_ofNat {ar want : ArityCode} {v : BitVec 32} (h 
   have h1 := u16_eq_of_bv32_ofNat h hw
   cases ar <;> cases want <;> first | rfl | cases h1
 private theorem lrat_pool_idx_add (a0 : UInt32) (kBv : BitVec 32) :
-    (BitVec.setWidth 64 a0.toBitVec + BitVec.setWidth 64 kBv).toNat =
-    a0.toNat + kBv.toNat := by
+    (BitVec.setWidth 64 a0.toBitVec + BitVec.setWidth 64 kBv).toNat = a0.toNat + kBv.toNat := by
   have h1 := a0.toNat_lt; have h2 := kBv.isLt
   have hb64 : (BitVec.setWidth 64 a0.toBitVec).toNat + (BitVec.setWidth 64 kBv).toNat < 2 ^ 64 :=
     by rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; omega
   rw [bv64_add_toNat hb64, bv32_setWidth64_toNat, bv32_setWidth64_toNat]; rfl
+
+private theorem lrat_1ne0 : (1#32 : BitVec 32) ≠ 0#32 := by decide
+private theorem lrat_0ne1 : (0#32 : BitVec 32) ≠ 1#32 := by decide
+
+private theorem lrat_bv_eq {n : Nat} {a b : BitVec n}
+    (h : (Arg.var (V := Val) (t := .bool) (a == b, ()).fst).val = true) : a = b :=
+  of_decide_eq_true (by dsimp [Arg.val] at h; exact h)
+
+private theorem lrat_bv_ne {n : Nat} {a b : BitVec n}
+    (h : (Arg.var (V := Val) (t := .bool) (a == b, ()).fst).val = false) : a ≠ b :=
+  of_decide_eq_false (by dsimp [Arg.val] at h; exact h)
+
+private theorem lrat_bv_ult_true {n : Nat} {a b : BitVec n}
+    (h : (Arg.var (V := Val) (t := .bool) (BitVec.ult a b, ()).fst).val = true) :
+    a.toNat < b.toNat := by
+  dsimp [Arg.val] at h; rwa [BitVec.ult, decide_eq_true_eq] at h
+
+private theorem lrat_bv_ult_false {n : Nat} {a b : BitVec n}
+    (h : (Arg.var (V := Val) (t := .bool) (BitVec.ult a b, ()).fst).val = false) :
+    b.toNat ≤ a.toNat := by
+  dsimp [Arg.val] at h; rw [BitVec.ult, decide_eq_false_iff_not] at h; exact Nat.le_of_not_lt h
+
+private theorem lrat_bv_ule_true {n : Nat} {a b : BitVec n}
+    (h : (Arg.var (V := Val) (t := .bool) (BitVec.ule a b, ()).fst).val = true) :
+    a.toNat ≤ b.toNat := by
+  dsimp [Arg.val] at h; rwa [BitVec.ule, decide_eq_true_eq] at h
+
+private theorem lrat_bv_ule_false {n : Nat} {a b : BitVec n}
+    (h : (Arg.var (V := Val) (t := .bool) (BitVec.ule a b, ()).fst).val = false) :
+    b.toNat < a.toNat := by
+  dsimp [Arg.val] at h; rw [BitVec.ule, decide_eq_false_iff_not] at h; exact Nat.lt_of_not_le h
+
+private theorem lrat_bv_bne_false {n : Nat} {a b : BitVec n}
+    (h : (Arg.var (V := Val) (t := .bool) (bne a b, ()).fst).val = false) : a = b :=
+  bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at h; exact h)
+
+private theorem lrat_getD_eq {α : Type} {ws : List α} {dflt : α} {i : Nat} (hi : i < ws.length) :
+    ws.getD i dflt = ws[i]'hi := by
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl
+
+private theorem lrat_getD_set_mem {α : Type} {ws : List α} {k u : Nat} (hk : k < ws.length)
+    (v dflt : α) (hv : v = dflt) (hp : u ≠ k → ws.getD u dflt = dflt) :
+    (ws.set k v).getD u dflt = dflt := by
+  by_cases h : u = k
+  · subst h; simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hk, hv]
+  · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm h),
+      ← List.getD_eq_getElem?_getD]; exact hp h
+
+private theorem lrat_bv32_mul4 (x : BitVec 32) :
+    BitVec.setWidth 64 x * 4#64 = BitVec.ofNat 64 (4 * x.toNat) := by
+  have hx := x.isLt; have hm : 4 * (BitVec.setWidth 64 x).toNat < 2 ^ 64 := by
+    rw [bv32_setWidth64_toNat]; omega
+  apply BitVec.eq_of_toNat_eq
+  rw [bv64_mul4_toNat_of_lt hm, bv32_setWidth64_toNat, bv64_ofNat_toNat_of_lt (by omega)]
+
+private theorem lrat_pool_child_lt {d : DagView} {tid : Nat} {nr : NodeRec} {op0 : UInt16}
+    {P Q : Prop} (hcases : (nr.op = op0 ∧ P) ∨ (nr.op ≠ op0 ∧ Q ∧ ∀ j < nr.a1.toNat,
+      ∀ h : nr.a0.toNat + j < (d.poolForNode tid).size,
+        ((d.poolForNode tid)[nr.a0.toNat + j]'h).toNat < tid))
+    (hop : nr.op ≠ op0) :
+    ∀ j < nr.a1.toNat, ∀ h : nr.a0.toNat + j < (d.poolForNode tid).size,
+      ((d.poolForNode tid)[nr.a0.toNat + j]'h).toNat < tid := by
+  rcases hcases with ⟨hdt, _⟩ | ⟨_, _, hch⟩
+  · exact absurd hdt hop
+  · exact hch
+
+private theorem lrat_ptr_mul (p x : BitVec 64) {k : Nat} (hk : k < 2 ^ 64) :
+    p + x * BitVec.ofNat 64 k = p + BitVec.ofNat 64 (k * x.toNat) := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, bv64_ofNat_toNat_of_lt hk, BitVec.toNat_ofNat, Nat.mul_comm]
+
+private theorem lrat_bud_sub1 {bud : BitVec 64} (h : 0 < bud.toNat) :
+    (bud - 1#64).toNat < bud.toNat := by
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+    rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega)),
+    show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+
+private theorem lrat_opAr_of_decide {raw : CpcNodeRec} {nr : NodeRec}
+    (hopEq : (raw.op_ar &&& 65535#32) = BitVec.ofNat 32 nr.op.toNat)
+    (harEq : (raw.op_ar >>> 16) = BitVec.ofNat 32 nr.ar.toUInt16.toNat)
+    {k : BitVec 32} (hB : (Arg.var (V := Val) (t := .bool) (raw.op_ar == k, ()).fst).val = true)
+    (opW : NodeOp) (arW : ArityCode)
+    (hk : k = BitVec.ofNat 32 (opW.toUInt16.toNat + 65536 * arW.toUInt16.toNat) := by
+      dsimp [NodeOp.toUInt16, ArityCode.toUInt16]; decide) :
+    nr.op = opW.toUInt16 ∧ nr.ar = arW :=
+  lrat_opAr_decode_of_raw (opW := opW) (arW := arW) hopEq harEq (hk ▸ lrat_bv_eq hB)
 public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec) (hPool : Γ.Has "cpc_node_pool_base"
     cpcNodePoolBaseSpec) (hLit : Γ.Has "cpc_lrat_lit_in_clause" cpcLratLitInClauseSpec) : ∀ xs m Q
@@ -115,9 +200,7 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
   dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]; try c0_hstraight
   refine callLit htidLt fun r0 _ hr0Ok => ?_; c0_hstraight
   refine wp_jnz_split' (fun hr0B => ?_) (fun _ => ?_)
-  · c0_hfast_nogrp_nobound
-    have hr0 : r0 = 1#64 := of_decide_eq_true (by dsimp [Arg.val] at hr0B; exact hr0B)
-    exact hQ 1#64 (Or.inr rfl) fun _ => .lit htidLt (hr0Ok hr0)
+  · c0fg; exact hQ 1#64 (Or.inr rfl) fun _ => .lit htidLt (hr0Ok (lrat_bv_eq hr0B))
   · obtain ⟨nr, hnr⟩ := lrat_nodeRec?_some_of_lt htidLt
     have hnb := nodeRec_bounds_of_rawDagCtx hctx htidLt hnr; dsimp only at hnb
     rcases hnb with ⟨_, _, hnNodesLt, _, ha0Eq, ha1Eq, _, hopEq, harEq, _,
@@ -138,13 +221,11 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
           m'' = m) (fun _ _ m'' hm'' => by subst m''; exact hret0) (fun Jend hJend => ?_)
         c0_hstraight
         refine wp_jnz_split' (fun hopAndB => ?_) (fun _ => by c0fg; exact hJend () m rfl)
-        have hopAnd : nr.op = NodeOp.and.toUInt16 := by
-          have h := of_decide_eq_true (by dsimp [Arg.val] at hopAndB; exact hopAndB)
-          rw [hopEq] at h; exact u16_eq_of_bv32_ofNat h rfl
+        have hopAnd : nr.op = NodeOp.and.toUInt16 :=
+          u16_eq_of_bv32_ofNat (hopEq.symm.trans (lrat_bv_eq hopAndB)) rfl
         c0_hstraight; refine wp_jnz_split' (fun har2B => ?_) (fun _ => ?_)
-        · have har2 : nr.ar = .inline2 := by
-            have h := of_decide_eq_true (by dsimp [Arg.val] at har2B; exact har2B); rw [harEq] at h
-            exact arity_eq_of_bv32_ofNat h rfl
+        · have har2 : nr.ar = .inline2 :=
+            arity_eq_of_bv32_ofNat (harEq.symm.trans (lrat_bv_eq har2B)) rfl
           have hchB : nr.a0.toNat < tidBv.toNat ∧ nr.a1.toNat < tidBv.toNat := by
             rcases hInl2B har2 with ⟨hdt, _, _, _⟩ | ⟨_, h0, h1⟩
             · rw [hopAnd] at hdt; exact absurd hdt (by decide)
@@ -155,49 +236,42 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
             (by rw [raw.toBytes_length]; decide) raw.slice_a0 ?_; rw [ha0Eq]; try c0_hstraight
           refine callLit (by simpa using ha0Lt) fun ra0 _ hra0Ok => ?_; c0_hstraight
           refine wp_jnz_split' (fun hra0B => ?_) (fun _ => ?_)
-          · c0_hfast_nogrp_nobound
-            have hra0 : ra0 = 1#64 := of_decide_eq_true (by dsimp [Arg.val] at hra0B; exact hra0B)
-            exact hQ 1#64 (Or.inr rfl) fun _ =>
-              .andInline2Left htidLt hnr hopAnd har2 ha0Lt (hra0Ok hra0)
+          · c0fg; exact hQ 1#64 (Or.inr rfl) fun _ =>
+              .andInline2Left htidLt hnr hopAnd har2 ha0Lt (hra0Ok (lrat_bv_eq hra0B))
           · try c0_hstraight
             refine wp_load_bytes_off 4 rfl (by decide) hmNode (congrArg (_ + ·) rfl)
               (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide)
               raw.slice_a1 ?_; rw [ha1Eq]; try c0_hstraight
             refine callLit (by simpa using ha1Lt) fun ra1 hr01a1 hra1Ok => ?_
-            c0_hfast_nogrp_nobound; exact hQ ra1 hr01a1 fun hr1 =>
+            c0fg; exact hQ ra1 hr01a1 fun hr1 =>
               .andInline2Right htidLt hnr hopAnd har2 ha1Lt (hra1Ok hr1)
         · c0_hstraight; refine wp_join_state (fun _ : Unit => ()) (fun _ m3 => Jend () m3)
             (fun _ _ _ hJ => by try dsimp only [Blocks.get]; c0fg; exact hJ) (fun Jend2 hJend2 =>
             ?_)
           c0_hstraight
           refine wp_jnz_split' (fun har3B => ?_) (fun _ => by
-            c0_hfast_nogrp_nobound; exact hJend2 () m (hJend () m rfl))
-          have har3 : nr.ar = .pooled := by
-            have h := of_decide_eq_true (by dsimp [Arg.val] at har3B; exact har3B); rw [harEq] at h
-            exact arity_eq_of_bv32_ofNat h rfl
+            c0fg; exact hJend2 () m (hJend () m rfl))
+          have har3 : nr.ar = .pooled :=
+            arity_eq_of_bv32_ofNat (harEq.symm.trans (lrat_bv_eq har3B)) rfl
           rcases hPoolB har3 with ⟨hpoolFit, hpoolCases⟩
           change nr.a0.toNat + nr.a1.toNat ≤ (d.poolForNode tidBv.toNat).size at hpoolFit
-          have hpoolCh : ∀ j (_hj : j < nr.a1.toNat) (h : nr.a0.toNat + j < (d.poolForNode
-              tidBv.toNat).size), ((d.poolForNode tidBv.toNat)[nr.a0.toNat + j]'h).toNat <
-              tidBv.toNat := by
-            rcases hpoolCases with ⟨hdt, _, _, _⟩ | ⟨_, _, hch⟩
-            · rw [hopAnd] at hdt; exact absurd hdt (by decide)
-            · exact hch
+          have hpoolCh : ∀ j < nr.a1.toNat, ∀ h : nr.a0.toNat + j < (d.poolForNode
+              tidBv.toNat).size, ((d.poolForNode tidBv.toNat)[nr.a0.toNat + j]'h).toNat <
+              tidBv.toNat := by refine lrat_pool_child_lt hpoolCases ?_; rw [hopAnd]; decide
           try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPool
           refine ⟨in0, cert, _, hdag, hmDag, ?_⟩
           dsimp only; c0_hstraight; refine wp_loop_inv (ts := [i32])
             (fun (kBv, ()) ml => ml = m ∧ kBv.toNat ≤ nr.a1.toNat)
             (fun (kBv, ()) _ => nr.a1.toNat - kBv.toNat)
-            (fun Jk hJk => by c0_hfast_nogrp_nobound; exact hJk (0#32, ()) m ⟨rfl, Nat.zero_le _⟩)
+            (fun Jk hJk => by c0fg; exact hJk (0#32, ()) m ⟨rfl, Nat.zero_le _⟩)
             (fun Jk (kBv, ()) ml ⟨hmlK, hkLe⟩ ihK => ?_)
           subst ml; try c0_hstraight
           refine wp_load_bytes_off 4 rfl (by decide) hmNode (congrArg (_ + ·) rfl)
             (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide)
             raw.slice_a1 ?_; rw [ha1Eq]; c0_hstraight
           refine wp_jnz_split' (fun hkLtB => ?_) (fun _ => by
-            c0_hfast_nogrp_nobound; exact hJend2 () m (hJend () m rfl))
-          have hkLt : kBv.toNat < nr.a1.toNat := by
-            dsimp only [Arg.val] at hkLtB; simpa [BitVec.ult] using hkLtB
+            c0fg; exact hJend2 () m (hJend () m rfl))
+          have hkLt : kBv.toNat < nr.a1.toNat := lrat_bv_ult_true hkLtB
           try c0_hstraight
           refine wp_load_bytes_zero rfl (by decide) hmNode rfl (by rw [raw.toBytes_length]; decide)
             (by rw [raw.toBytes_length]; decide) raw.slice_a0 ?_; rw [ha0Eq]; try c0_hstraight
@@ -209,33 +283,25 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
           try c0_hstraight; refine callLit (by simpa using hckLt) fun rck _ hrckOk => ?_
           c0_hstraight
           refine wp_jnz_split' (fun hrckB => ?_) (fun _ => by
-            c0_hfast_nogrp_nobound
-            have hk1 : (kBv + 1#32).toNat = kBv.toNat + 1 := by
+            c0fg; have hk1 : (kBv + 1#32).toNat = kBv.toNat + 1 := by
               have h2 := nr.a1.toNat_lt
               rw [BitVec.toNat_add, show (1#32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
             exact ihK (kBv + 1#32, ()) m (by dsimp only; rw [hk1]; omega) ⟨rfl, by omega⟩)
-          c0_hfast_nogrp_nobound
-          have hrck : rck = 1#64 := of_decide_eq_true (by dsimp [Arg.val] at hrckB; exact hrckB)
-          exact hQ 1#64 (Or.inr rfl) fun _ => .andPooled htidLt hnr hopAnd har3 hkLt
-            (Array.getElem?_eq_getElem hidxLt) hckLt (hrckOk hrck))
+          c0fg; exact hQ 1#64 (Or.inr rfl) fun _ => .andPooled htidLt hnr hopAnd har3 hkLt
+            (Array.getElem?_eq_getElem hidxLt) hckLt (hrckOk (lrat_bv_eq hrckB)))
       (fun JafterOr hJafterOr => ?_)
     refine wp_jnz_split' (fun hopOrB => ?_) (fun _ => by
-      c0_hfast_nogrp_nobound; exact hJafterOr () m rfl)
-    have hopOr : nr.op = NodeOp.or.toUInt16 := by
-      have h := of_decide_eq_true (by dsimp [Arg.val] at hopOrB; exact hopOrB); rw [hopEq] at h
-      exact u16_eq_of_bv32_ofNat h rfl
+      c0fg; exact hJafterOr () m rfl)
+    have hopOr : nr.op = NodeOp.or.toUInt16 :=
+      u16_eq_of_bv32_ofNat (hopEq.symm.trans (lrat_bv_eq hopOrB)) rfl
     c0_hstraight; refine wp_jnz_split' (fun har3B => ?_) (fun _ => ?_)
-    · have har3 : nr.ar = .pooled := by
-        have h := of_decide_eq_true (by dsimp [Arg.val] at har3B; exact har3B); rw [harEq] at h
-        exact arity_eq_of_bv32_ofNat h rfl
+    · have har3 : nr.ar = .pooled :=
+        arity_eq_of_bv32_ofNat (harEq.symm.trans (lrat_bv_eq har3B)) rfl
       rcases hPoolB har3 with ⟨hpoolFit, hpoolCases⟩
       change nr.a0.toNat + nr.a1.toNat ≤ (d.poolForNode tidBv.toNat).size at hpoolFit
-      have hpoolCh : ∀ j (_hj : j < nr.a1.toNat) (h : nr.a0.toNat + j < (d.poolForNode
-          tidBv.toNat).size), ((d.poolForNode tidBv.toNat)[nr.a0.toNat + j]'h).toNat < tidBv.toNat
-          := by
-        rcases hpoolCases with ⟨hdt, _, _, _⟩ | ⟨_, _, hch⟩
-        · rw [hopOr] at hdt; exact absurd hdt (by decide)
-        · exact hch
+      have hpoolCh : ∀ j < nr.a1.toNat, ∀ h : nr.a0.toNat + j < (d.poolForNode tidBv.toNat).size,
+          ((d.poolForNode tidBv.toNat)[nr.a0.toNat + j]'h).toNat < tidBv.toNat := by
+        refine lrat_pool_child_lt hpoolCases ?_; rw [hopOr]; decide
       try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPool
       refine ⟨in0, cert, _, hdag, hmDag, ?_⟩
       dsimp only; c0_hstraight; refine wp_loop_inv (ts := [i32])
@@ -244,15 +310,14 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
             dk.toNat < d.nNodes ∧ DagLitInDimacsClause d litMap lits dk.toNat)
         (fun (kBv, ()) _ => nr.a1.toNat - kBv.toNat)
         (fun Jk hJk => by
-          c0_hfast_nogrp_nobound
+          c0fg
           exact hJk (0#32, ()) m ⟨rfl, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩)
         (fun Jk (kBv, ()) ml ⟨hmlK, hkLe, hall⟩ ihK => ?_)
       subst ml; try c0_hstraight
       refine wp_load_bytes_off 4 rfl (by decide) hmNode (congrArg (_ + ·) rfl)
         (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide) raw.slice_a1 ?_
       rw [ha1Eq]; c0_hstraight; refine wp_jnz_split' (fun hkLtB => ?_) (fun hkGeB => ?_)
-      · have hkLt : kBv.toNat < nr.a1.toNat := by
-          dsimp only [Arg.val] at hkLtB; simpa [BitVec.ult] using hkLtB
+      · have hkLt : kBv.toNat < nr.a1.toNat := lrat_bv_ult_true hkLtB
         try c0_hstraight
         refine wp_load_bytes_zero rfl (by decide) hmNode rfl (by rw [raw.toBytes_length]; decide)
           (by rw [raw.toBytes_length]; decide) raw.slice_a0 ?_; rw [ha0Eq]; try c0_hstraight
@@ -262,12 +327,9 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
         let dk := (d.poolForNode tidBv.toNat)[nr.a0.toNat + kBv.toNat]'hidxLt
         have hdkLt : dk.toNat < d.nNodes := Nat.lt_trans (hpoolCh kBv.toNat hkLt hidxLt) htidLt
         try c0_hstraight; refine callLit (by simpa using hdkLt) fun rdk hr01dk hrdkOk => ?_
-        c0_hstraight
-        refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hret0) (fun hrdkNeB => ?_)
-        have hrdk1 : rdk = 1#64 := hr01dk.resolve_left
-          (of_decide_eq_false (by dsimp [Arg.val] at hrdkNeB; exact hrdkNeB))
-        c0_hfast_nogrp_nobound
-        have hk1 : (kBv + 1#32).toNat = kBv.toNat + 1 := by
+        c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hret0) (fun hrdkNeB => ?_)
+        have hrdk1 : rdk = 1#64 := hr01dk.resolve_left (lrat_bv_ne hrdkNeB)
+        c0fg; have hk1 : (kBv + 1#32).toNat = kBv.toNat + 1 := by
           have h2 := nr.a1.toNat_lt
           rw [BitVec.toNat_add, show (1#32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
         refine ihK (kBv + 1#32, ()) m (by dsimp only; rw [hk1]; omega)
@@ -276,16 +338,12 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
         · exact hall j hlt
         · have hjEq : j = kBv.toNat := by omega
           subst hjEq; exact ⟨dk, Array.getElem?_eq_getElem hidxLt, hdkLt, hrdkOk hrdk1⟩
-      · c0_hfast_nogrp_nobound
-        have hkGe : nr.a1.toNat ≤ kBv.toNat := by
-          have h : ¬ kBv.toNat < nr.a1.toNat := by
-            dsimp only [Arg.val] at hkGeB; simpa [BitVec.ult] using hkGeB
-          omega
+      · c0fg; have hkGe : nr.a1.toNat ≤ kBv.toNat := lrat_bv_ult_false hkGeB
         exact hQ 1#64 (Or.inr rfl) fun _ =>
           .orPooled htidLt hnr hopOr har3 fun k hk => hall k (by omega)
     · c0_hstraight
       refine wp_jnz_split' (fun _ => ?_) (fun _ => by
-        c0_hfast_nogrp_nobound; exact hJafterOr () m rfl)
+        c0fg; exact hJafterOr () m rfl)
       try c0_hstraight
       refine wp_load_state_u32 108 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_total_nodes ?_
       rw [hstTotN]; c0_hstraight; refine wp_loop_inv (ts := [i32, i64])
@@ -293,16 +351,12 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
           (DagFormulaEntailsClause d litMap lits curBv.toNat →
             DagFormulaEntailsClause d litMap lits tidBv.toNat))
         (fun (_, budBv, ()) _ => budBv.toNat)
-        (fun Jc hJc => by c0_hfast_nogrp_nobound; exact hJc (tidBv, _, ()) m ⟨rfl, htidLt, id⟩)
+        (fun Jc hJc => by c0fg; exact hJc (tidBv, _, ()) m ⟨rfl, htidLt, id⟩)
         (fun Jc (curBv, budBv, ()) ml ⟨hmlC, hcurLt, hcurImp⟩ ihC => ?_)
       subst ml; c0_hstraight
-      refine wp_jnz_split' (fun hbudB => ?_) (fun _ => by c0_hfast_nogrp_nobound; exact hret0)
-      have hbudPos : 0 < budBv.toNat := by
-        dsimp only [Arg.val] at hbudB; simpa [BitVec.ult] using hbudB
-      have hbud1 : (budBv - 1#64).toNat < budBv.toNat := by
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-          rw [show (1#64).toNat = 1 from rfl]; omega)), show (1#64).toNat = 1 from rfl]
-        omega
+      refine wp_jnz_split' (fun hbudB => ?_) (fun _ => by c0fg; exact hret0)
+      have hbudPos : 0 < budBv.toNat := lrat_bv_ult_true hbudB
+      have hbud1 := lrat_bud_sub1 hbudPos
       obtain ⟨cnr, hcnr⟩ := lrat_nodeRec?_some_of_lt hcurLt
       have hcnb := nodeRec_bounds_of_rawDagCtx hctx hcurLt hcnr; dsimp only at hcnb
       rcases hcnb with ⟨_, _, _, _, hca0Eq, hca1Eq, _, hcopEq, hcarEq, _,
@@ -317,12 +371,8 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
         (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
         craw.slice_op_ar ?_
       c0_hstraight; refine wp_jnz_split' (fun hcor2B => ?_) (fun _ => ?_)
-      · have hcorRaw : craw.op_ar = 0x0002000A#32 :=
-          of_decide_eq_true (by dsimp [Arg.val] at hcor2B; exact hcor2B)
-        have hcopOr : cnr.op = NodeOp.or.toUInt16 := by
-          have h := hcopEq.symm; rw [hcorRaw] at h; exact u16_eq_of_bv32_ofNat h rfl
-        have hcar2 : cnr.ar = .inline2 := by
-          have h := hcarEq.symm; rw [hcorRaw] at h; exact arity_eq_of_bv32_ofNat h rfl
+      · obtain ⟨hcopOr, hcar2⟩ :=
+          lrat_opAr_of_decide (raw := craw) hcopEq hcarEq hcor2B .or .inline2
         have hcChB : cnr.a0.toNat < curBv.toNat ∧ cnr.a1.toNat < curBv.toNat := by
           rcases hcInl2B hcar2 with ⟨hdt, _, _, _⟩ | ⟨_, h0, h1⟩
           · rw [hcopOr] at hdt; exact absurd hdt (by decide)
@@ -332,815 +382,1622 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
         refine wp_load_bytes_zero rfl (by decide) hmCnode rfl (by rw [craw.toBytes_length]; decide)
           (by rw [craw.toBytes_length]; decide) craw.slice_a0 ?_; rw [hca0Eq]; try c0_hstraight
         refine callLit (by simpa using hca0Lt) fun rca0 hr01ca0 hrca0Ok => ?_; c0_hstraight
-        refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hret0) (fun hrca0NeB => ?_)
-        have hrca01 : rca0 = 1#64 := hr01ca0.resolve_left
-          (of_decide_eq_false (by dsimp [Arg.val] at hrca0NeB; exact hrca0NeB))
+        refine wp_jnz_split' (fun _ => by c0fg; exact hret0) (fun hrca0NeB => ?_)
+        have hrca01 : rca0 = 1#64 := hr01ca0.resolve_left (lrat_bv_ne hrca0NeB)
         (try c0_hstraight); refine wp_load_bytes_off 4 rfl (by decide) hmCnode rfl
           (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
           craw.slice_a1 ?_
-        rw [hca1Eq]; c0_hfast_nogrp_nobound; exact ihC (cnr.a1.toBitVec, budBv - 1#64, ()) m hbud1
+        rw [hca1Eq]; c0fg; exact ihC (cnr.a1.toBitVec, budBv - 1#64, ()) m hbud1
           ⟨rfl, hca1Lt, fun hA1 =>
             hcurImp (.orInline2 hcurLt hcnr hcopOr hcar2 hca0Lt (hrca0Ok hrca01) hA1)⟩
       · (try c0_hstraight); refine callLit hcurLt fun rcur hr01cur hrcurOk => ?_
-        c0_hfast_nogrp_nobound
-        exact hQ rcur hr01cur fun hr1 => hcurImp (.lit hcurLt (hrcurOk hr1))
+        c0fg; exact hQ rcur hr01cur fun hr1 => hcurImp (.lit hcurLt (hrcurOk hr1))
 /-! ## 6. Workspace Carving, Premise Lookup, & `cpc_check_sub_lrat_wp` -/
-private theorem rawResolvePrems?_getElem {stepIdx : Nat} {factWs : List (BitVec 32)} {prems : List
-    FactId} {premTerms : List TermId} (hres : rawResolvePrems? stepIdx (decodeRawFacts factWs
-    stepIdx) prems = some premTerms) (hstepLe : stepIdx ≤ factWs.length) : ∀ (pIdx : Nat) (hp :
-    pIdx < prems.length), let pid := prems[pIdx]'hp; ∃ hpidLt : pid.toNat < factWs.length, pid.toNat
-    < stepIdx ∧ factWs[pid.toNat]'hpidLt ≠ 0xFFFFFFFF#32 ∧ UInt32.ofBitVec
-    (factWs[pid.toNat]'hpidLt) ∈ premTerms := by
-  induction prems generalizing premTerms with
-  | nil => intro _ hp; exact absurd hp (Nat.not_lt_zero _)
-  | cons pf rest ih =>
-    unfold rawResolvePrems? at hres; by_cases hpfLt : pf.toNat < stepIdx
-    · simp only [hpfLt, ↓reduceIte] at hres
-      have hdf := decodeRawFacts_getElem? factWs stepIdx pf.toNat hpfLt; rw [hdf] at hres
-      have hpfFw : pf.toNat < factWs.length := Nat.lt_of_lt_of_le hpfLt hstepLe
-      have hgdEq : factWs.getD pf.toNat 0xFFFFFFFF#32 = factWs[pf.toNat]'hpfFw := by
-        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hpfFw, Option.getD_some]
-      rw [hgdEq] at hres; by_cases hnone : factWs[pf.toNat]'hpfFw = 0xFFFFFFFF#32
-      · simp [hnone] at hres
-      · simp only [hnone, ↓reduceIte] at hres
-        cases hrest : rawResolvePrems? stepIdx (decodeRawFacts factWs stepIdx) rest with
-        | none => simp [hrest] at hres
-        | some tids =>
-          rw [hrest, Option.some.injEq] at hres; subst hres; intro pIdx hp; cases pIdx with
-          | zero => exact ⟨hpfFw, hpfLt, hnone, List.mem_cons_self ..⟩
-          | succ p' =>
-            rcases ih hrest p' (Nat.lt_of_succ_lt_succ hp) with ⟨h1, h2, h3, h4⟩
-            exact ⟨h1, h2, h3, List.mem_cons_of_mem _ h4⟩
-    · simp [hpfLt] at hres
-private theorem word8Array_eq_array64_loc :
-    ∀ (a : BitVec 64) (xs : List (BitVec 64)),
-      LeanQbe.Bedrock2.Test.word8Array a xs = array (t := i64) a xs
-  | _, [] => rfl
-  | a, x :: xs => by
-    have hcell : LeanQbe.Bedrock2.Test.word8 a x = cell (t := i64) a x := by
-      have h1 : Int.toBytes 8 (x.toNat : Int) = Int.toBytes 8 x.toInt := by
-        rw [← Int.toBytes_emod 8 (x.toNat : Int), ← Int.toBytes_emod 8 x.toInt]
-        congr 1; simp only [Int.take, BitVec.toInt_eq_msb_cond]; cases x.msb
-        · simp
-        · simp only [↓reduceIte]
-          rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right]
-      unfold LeanQbe.Bedrock2.Test.word8 cell; dsimp only [Ty.bytes, toBits, BitVec.setWidth_eq]
-      rw [h1]; rfl
-    change LeanQbe.Bedrock2.Test.word8 a x ⋆ LeanQbe.Bedrock2.Test.word8Array (a + 8#64) xs =
-      cell (t := i64) a x ⋆ array (t := i64) (a + 8#64) xs
-    rw [hcell, word8Array_eq_array64_loc (a + 8#64) xs]
-private theorem bytes_split_ordered_loc (a : BitVec 64) (bs : List UInt8) (o1 l1 o2 l2 : Nat) (h12
-    : o1 + l1 ≤ o2) (h2 : o2 + l2 ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) : ∃ F : Mem 64 → Prop,
-    bytes a bs = (bytes (a + BitVec.ofNat 64 o1) (sliceBytes bs o1 l1) ⋆ bytes (a + BitVec.ofNat 64
-    o2) (sliceBytes bs o2 l2) ⋆ F) := by
-  have hs1 := bytes_slice a bs o1 l1 (by omega) hfit
-  have hs2 := bytes_slice (a + BitVec.ofNat 64 (o1 + l1)) (bs.drop (o1 + l1)) (o2 - (o1 + l1)) l2
-    (by simp only [List.length_drop]; omega) (by simp only [List.length_drop]; omega)
-  have hptr2 : a + BitVec.ofNat 64 (o1 + l1) + BitVec.ofNat 64 (o2 - (o1 + l1)) = a + BitVec.ofNat
-      64 o2 := by
-    rw [ptr_add_ofNat_assoc]; congr 1; congr 1; omega
-  have hsl2 : ((bs.drop (o1 + l1)).drop (o2 - (o1 + l1))).take l2 = sliceBytes bs o2 l2 := by
-    unfold sliceBytes; rw [List.drop_drop, show o1 + l1 + (o2 - (o1 + l1)) = o2 by omega]
-  rw [hptr2, hsl2] at hs2
-  refine ⟨bytes a (bs.take o1) ⋆ bytes (a + BitVec.ofNat 64 (o1 + l1)) ((bs.drop (o1 + l1)).take
-    (o2 - (o1 + l1))) ⋆ bytes (a + BitVec.ofNat 64 (o1 + l1) + BitVec.ofNat 64 (o2 - (o1 + l1) +
-    l2)) ((bs.drop (o1 + l1)).drop (o2 - (o1 + l1) + l2)), ?_⟩
-  rw [hs1, hs2]; unfold sliceBytes
-  funext m; apply propext; constructor <;> intro hm <;> framecalc using hm
-private theorem bytes_split_two_disjoint_loc (a : BitVec 64) (bs : List UInt8) (o1 l1 o2 l2 : Nat)
-    (h1 : o1 + l1 ≤ bs.length) (h2 : o2 + l2 ≤ bs.length) (hdisj : o1 + l1 ≤ o2 ∨ o2 + l2 ≤ o1)
-    (hfit : bs.length ≤ 2 ^ 64) : ∃ F : Mem 64 → Prop, bytes a bs = (bytes (a + BitVec.ofNat 64 o1)
-    (sliceBytes bs o1 l1) ⋆ bytes (a + BitVec.ofNat 64 o2) (sliceBytes bs o2 l2) ⋆ F) := by
-  rcases hdisj with h12 | h21
-  · exact bytes_split_ordered_loc a bs o1 l1 o2 l2 h12 h2 hfit
-  · rcases bytes_split_ordered_loc a bs o2 l2 o1 l1 h21 h1 hfit with ⟨F, hF⟩; refine ⟨F, ?_⟩
-    rw [hF]; funext m; apply propext; constructor <;> intro hm <;> framecalc using hm
-private theorem array64_eq_array_loc :
-    ∀ (a : BitVec 64) (xs : List (BitVec 64)), array64 a xs = array (t := i64) a xs
-  | _, [] => rfl
-  | a, _ :: xs => by simp only [array64, array64_eq_array_loc _ xs]; rfl
-private theorem lrat_carve_scratch {scr : BitVec 64} {remScr swLen : Nat} {R : Mem 64 → Prop} {m :
-    Mem 64} (hle : swLen ≤ remScr) (hmod8 : swLen % 8 = 0) (hge : 256 ≤ swLen) (hfit : scr.toNat +
-    remScr < 2 ^ 64) (hm : (region scr remScr ⋆ R) m) : let clCap := (swLen - 128) / 8; ∃ (o0 o1 i0
-    i1 i2 : BitVec 64) (clWs : List (BitVec 64)) (Rem : Mem 64 → Prop), clWs.length = clCap ∧
-    (region scr 80 ⋆ array (t := i64) (scr + 80#64) [o0, o1] ⋆ array (t := i64) (scr + 96#64) [i0,
-    i1, i2] ⋆ array (t := i64) (scr + 128#64) clWs ⋆ Rem ⋆ R) m ∧ (∀ (o0' o1' i0' i1' i2' : BitVec
-    64) (clWs' : List (BitVec 64)) (m' : Mem 64), clWs'.length = clCap → (region scr 80 ⋆ array (t
-    := i64) (scr + 80#64) [o0', o1'] ⋆ array (t := i64) (scr + 96#64) [i0', i1', i2'] ⋆ array (t :=
-    i64) (scr + 128#64) clWs' ⋆ Rem ⋆ R) m' → (region scr remScr ⋆ R) m') := by
-  dsimp only; let clCap := (swLen - 128) / 8; have hcap8 : 8 * clCap = swLen - 128 := (by omega)
-  have hsp0 := region_split_eq (a := scr) (n1 := swLen) (n2 := remScr - swLen) (n := remScr)
-    (by omega) (by omega)
-  have hsp1 := region_split_eq (a := scr) (n1 := 80) (n2 := swLen - 80) (n := swLen)
-    (by omega) (by omega)
-  have hm1 : (region (scr + 80#64) (swLen - 80) ⋆ (region scr 80 ⋆ region (scr + BitVec.ofNat 64
-      swLen) (remScr - swLen) ⋆ R)) m := by
-    rw [hsp0, hsp1] at hm; framecalc using hm
-  obtain ⟨outWs, houtL, hm2⟩ := region_carve_array64_frame (cnt := 2) (by omega) (by omega) hm1
-  rcases outWs with _ | ⟨o0, _ | ⟨o1, _ | _⟩⟩ <;> try (simp at houtL)
-  rw [array64_eq_array_loc,
-      show scr + 80#64 + BitVec.ofNat 64 (8 * 2) = scr + 96#64 from
-        ptr_add_ofNat_assoc scr 80 16,
-      show swLen - 80 - 8 * 2 = swLen - 96 by omega] at hm2
-  obtain ⟨infoWs, hinfoL, hm3⟩ := region_carve_array64_frame (cnt := 3) (by omega) (by omega) hm2
-  rcases infoWs with _ | ⟨i0, _ | ⟨i1, _ | ⟨i2, _ | _⟩⟩⟩ <;> try (simp at hinfoL)
-  rw [array64_eq_array_loc,
-      show scr + 96#64 + BitVec.ofNat 64 (8 * 3) = scr + 120#64 from
-        ptr_add_ofNat_assoc scr 96 24,
-      show swLen - 96 - 8 * 3 = swLen - 120 by omega] at hm3
-  have hspPad := region_split_eq (a := scr + 120#64) (n1 := 8) (n2 := swLen - 128)
-    (n := swLen - 120) (by omega) (by omega)
-  rw [show scr + 120#64 + BitVec.ofNat 64 8 = scr + 128#64 from
-        ptr_add_ofNat_assoc scr 120 8] at hspPad
-  have hm4 : (region (scr + 128#64) (swLen - 128) ⋆ (region scr 80 ⋆ array (t := i64) (scr + 80#64)
-      [o0, o1] ⋆ array (t := i64) (scr + 96#64) [i0, i1, i2] ⋆ region (scr + 120#64) 8 ⋆ region
-      (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R)) m := by
-    rw [hspPad] at hm3; framecalc using hm3
-  obtain ⟨clWs, hclL, hm5⟩ := region_carve_array64_frame (cnt := clCap) (by omega) (by omega) hm4
-  rw [array64_eq_array_loc, hcap8, Nat.sub_self] at hm5
-  let Rem : Mem 64 → Prop := region (scr + 128#64 + BitVec.ofNat 64 (swLen - 128)) 0 ⋆ region (scr
-      + 120#64) 8 ⋆ region (scr + BitVec.ofNat 64 swLen) (remScr - swLen)
-  refine ⟨o0, o1, i0, i1, i2, clWs, Rem, hclL, by dsimp only [Rem]; framecalc using hm5,
-    fun o0' o1' i0' i1' i2' clWs' m' hcl'L hm' => ?_⟩
-  have hA : (array64 (scr + 80#64) [o0', o1'] ⋆ (array64 (scr + 96#64) [i0', i1', i2'] ⋆ array64
-      (scr + 128#64) clWs' ⋆ region scr 80 ⋆ Rem ⋆ R)) m' := by
-    simp only [array64_eq_array_loc]; framecalc using hm'
-  have hB := sep_mono (fun _ h => array64_to_region_len (n := 2) rfl (by decide) h) hA
-  change (region (scr + 80#64) 16 ⋆ _) m' at hB
-  have hC : (array64 (scr + 96#64) [i0', i1', i2'] ⋆ (array64 (scr + 128#64) clWs' ⋆ region scr 80
-      ⋆ region (scr + 80#64) 16 ⋆ Rem ⋆ R)) m' := by
-    framecalc using hB
-  have hD := sep_mono (fun _ h => array64_to_region_len (n := 3) rfl (by decide) h) hC
-  change (region (scr + 96#64) 24 ⋆ _) m' at hD
-  have hE : (array64 (scr + 128#64) clWs' ⋆ (region scr 80 ⋆ region (scr + 80#64) 16 ⋆ region (scr
-      + 96#64) 24 ⋆ Rem ⋆ R)) m' := by
-    framecalc using hD
-  have hF := sep_mono (fun _ h => array64_to_region_len hcl'L (by omega) h) hE
-  change (region (scr + 128#64) (8 * clCap) ⋆ _) m' at hF; rw [hcap8] at hF; dsimp only [Rem] at hF
-  have hG : (region (scr + 128#64) (swLen - 128) ⋆ region (scr + 128#64 + BitVec.ofNat 64 (swLen -
-      128)) 0 ⋆ (region scr 80 ⋆ region (scr + 80#64) 16 ⋆ region (scr + 96#64) 24 ⋆ region (scr +
-      120#64) 8 ⋆ region (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R)) m' := by framecalc
-      using hF
-  rw [← region_split_eq (a := scr + 128#64) (n1 := swLen - 128) (n2 := 0) (n := swLen - 128)
-        (by omega) (by omega)] at hG
-  have hH : ((region (scr + 120#64) 8 ⋆ region (scr + 128#64) (swLen - 128)) ⋆ (region scr 80 ⋆
-      region (scr + 80#64) 16 ⋆ region (scr + 96#64) 24 ⋆ region (scr + BitVec.ofNat 64 swLen)
-      (remScr - swLen) ⋆ R)) m' := by framecalc using hG
-  rw [← hspPad] at hH
-  have hI : ((region (scr + 96#64) 24 ⋆ region (scr + 120#64) (swLen - 120)) ⋆ (region scr 80 ⋆
-      region (scr + 80#64) 16 ⋆ region (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R)) m' :=
-      by framecalc using hH
-  rw [show scr + 120#64 = scr + 96#64 + BitVec.ofNat 64 24 from (ptr_add_ofNat_assoc scr 96
-    24).symm, ← region_split_eq (a := scr + 96#64) (n1 := 24) (n2 := swLen - 120) (n := swLen - 96)
-    (by omega) (by omega)] at hI
-  have hJ : ((region (scr + 80#64) 16 ⋆ region (scr + 96#64) (swLen - 96)) ⋆ (region scr 80 ⋆
-      region (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R)) m' := by
-    framecalc using hI
-  rw [show scr + 96#64 = scr + 80#64 + BitVec.ofNat 64 16 from (ptr_add_ofNat_assoc scr 80
-    16).symm, ← region_split_eq (a := scr + 80#64) (n1 := 16) (n2 := swLen - 96) (n := swLen - 80)
-    (by omega) (by omega)] at hJ
-  have hK : ((region scr 80 ⋆ region (scr + 80#64) (swLen - 80)) ⋆ (region (scr + BitVec.ofNat 64
-      swLen) (remScr - swLen) ⋆ R)) m' := by framecalc using hJ
-  rw [← hsp1] at hK
-  have hL : ((region scr swLen ⋆ region (scr + BitVec.ofNat 64 swLen) (remScr - swLen)) ⋆ R) m' :=
-    by framecalc using hK
-  rwa [← hsp0] at hL
-private theorem cnf_add_clauses_toList (cnf : CNF Nat) (cl : CNF.Clause Nat) : (cnf.add
-    cl).clauses.toList = cnf.clauses.toList ++ [cl] := by
-  simp [CNF.add]
-private theorem parseClauses_succ_of_parseClause {mv k : Nat} {cnf : CNF Nat} {bs bs' : List UInt8}
-    {cl : CNF.Clause Nat} (hcl : parseClause mv bs = some (cl, bs')) : parseClauses mv (k + 1) cnf
-    bs = parseClauses mv k (cnf.add cl) bs' := by
-  dsimp only [parseClauses]; rw [Dimacs.parseClauses]
-  have hcl' : Dimacs.parseClause mv bs = some (cl, bs') := hcl; simp [hcl']
-private theorem parseClauses_zero_of_empty {mv : Nat} {cnf : CNF Nat} {bs : List UInt8} (h :
-    skipWsComments bs = []) : parseClauses mv 0 cnf bs = some cnf := by
-  dsimp only [parseClauses]; rw [Dimacs.parseClauses]
-  have h' : (Dimacs.skipWsComments bs).isEmpty = true := by
-    change (skipWsComments bs).isEmpty = true; simp [h]
-  simp [h']
-private theorem cpcWorkAt_eq (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Nat) (ws : CpcWork)
-    : CpcWork.At workPtr wl remScr ws = (bytes workPtr ws.state.toBytes ⋆ array (t := i32) (workPtr
-    + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ array (t := i32) (workPtr + BitVec.ofNat 64
-    wl.scopeOff) ws.scope ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-    region (workPtr + BitVec.ofNat 64 wl.scratchOff) remScr) := by
-  funext m; apply propext
-  dsimp only [CpcWork.At, Ws.Schema.At, Ws.At, Ws.Schema.toSetLens, SetLens.toStateLens,
-    cpcWorkSchema, List.map, Ws.sepL, Ws.Store.get, CpcWork.state, CpcWork.fact,
-    CpcWork.scope, CpcWork.mark]
-  constructor <;> intro hm <;> framecalc using hm
-private theorem wp_lrat_prem_entails_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mI3 : Mem 64}
-    (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec) (hEntails : Γ.Has "cpc_lrat_formula_entails_cl"
-    cpcLratFormulaEntailsClSpec) {wfMode : WfMode} {in0Ptr in0Len certPtr certLen workPtr workLen
-    stepPtr : BitVec 64} {factArrPtr scr lmPtr ciBv o0p o1p nLitsBv : BitVec 64} {npBv : BitVec 32}
-    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert} {allSorts : Array SmtSort}
-    {allSyms : Array (SymKind × FunSig)} {allNodes : Array ValidNodeInfo} {stepIdx pos lmOff nClNat
-    : Nat} {ws : CpcWork} {s : StepRec} {premTerms : List TermId} {litMap : Array LitMapEntry} {cl
-    : CNF.Clause Nat} {clWsP : List (BitVec 64)} {Rcert Rf : Mem 64 → Prop} {Jci : Cont [i64, i64]}
-    (hctx : RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes) (hstEq :
-    ws.state = mkExpectedCpcState in0Ptr in0Len certPtr certLen workPtr workLen p c
-    ws.state.cur_depth) (hstTotN : ws.state.total_nodes = BitVec.ofNat 32 (⟨p, c⟩ :
-    DagView).nNodes) (htotN32 : (⟨p, c⟩ : DagView).nNodes < 2 ^ 32) (hcertFit : certPtr.toNat +
-    cert.length < 2 ^ 64) (hstepPtrW : stepPtr = certPtr + BitVec.ofNat 64 (4 *
-    (c.header.layout.stepOff / 4 + pos))) (hstepBnd : c.header.layout.stepOff + 4 * (pos + 4 +
-    s.header.nPrem.toNat + s.header.nArg.toNat) ≤ cert.length) (hnpEq : npBv.toNat =
-    s.header.nPrem.toNat) (hpremSz : s.prems.size = s.header.nPrem.toNat) (hpremsAt : ∀ (j : Nat)
-    (hj : j < s.prems.size), s.prems[j]'hj = UInt32.ofNat (u32AtBytes cert (c.header.layout.stepOff
-    / 4 + pos + 4 + j))) (hresPrems : rawResolvePrems? stepIdx (decodeRawFacts ws.fact stepIdx)
-    s.prems.toList = some premTerms) (hnStepsLeFact : stepIdx ≤ ws.fact.length) (hlmPtrEq : lmPtr =
-    certPtr + BitVec.ofNat 64 (c.header.layout.auxOff + lmOff)) (hlmBnd : c.header.layout.auxOff +
-    lmOff + 8 * nLitsBv.toNat ≤ cert.length) (hdecLm : decodeLitMap? c.aux lmOff nLitsBv.toNat =
-    some litMap) (hLmValid : RawLitMapValid ⟨p, c⟩ litMap) (hnClBvNat : o0p.toNat = nClNat)
-    (hnClLeP : nClNat ≤ clWsP.length) (hclLits : cl.literals = (clWsP.take nClNat).map
-    decodeLratClCode) (hclBufFit : (scr + 128#64).toNat + 8 * clWsP.length < 2 ^ 64) (hinfoPtrFit :
-    (scr + 96#64).toNat + 24 < 2 ^ 64) (hmCertI3 : (bytes certPtr cert ⋆ Rcert) mI3) (hmEntBase :
-    (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆ array (t := i32)
-    factArrPtr ws.fact ⋆ array (t := i64) (scr + 96#64) [scr + 128#64, o0p, nLitsBv] ⋆ array (t :=
-    i64) (scr + 128#64) clWsP ⋆ Rf) mI3) (hret0I3 : Q (0#64, ()) mI3) (hNextCi : (∃ ftid ∈
-    premTerms, DagFormulaEntailsClause ⟨p, c⟩ litMap cl.literals ftid.toNat) → Jci (o1p, ciBv +
-    1#64, ()) mI3) : wp Γ Q X (.group (sig := [[i32, i32]]) (fun Jloop => Blocks.cons (fun epT =>
-    .group (sig := [[]]) (fun _ => Blocks.cons (fun _ => .let_ (Op.mk (.cmp .eq i32 .bool (by
-    decide)) (Arg.var epT.fst, Arg.imm 0, ())) fun cE0 => .jnz (Arg.var cE0.fst) (.ret (Arg.imm 0,
-    ())) (.let_ (Op.mk (.add i64) (Arg.var ciBv, Arg.imm 1, ())) fun ci1 => .jump Jci (Arg.var o1p,
-    Arg.var ci1.fst, ()))) Blocks.nil) fun Jexit => .let_ (Op.mk (.cmp .ult i32 .bool (by decide))
-    (Arg.var epT.snd.fst, Arg.var npBv, ())) fun cPLt => .jnz (Arg.var cPLt.fst) (.let_ (Op.mk
-    (.cmp .eq i32 .bool (by decide)) (Arg.var epT.fst, Arg.imm 0, ())) fun cE0' => .jnz (Arg.var
-    cE0'.fst) (.let_ (Op.mk (.zext 32 64) (Arg.var epT.snd.fst, ())) fun p64 => .let_ (Op.mk (.add
-    i64) (Arg.imm 4, Arg.var p64.fst, ())) fun idx4 => .call (as := [i64, i64]) (bs := [i32])
-    "cpc_rd_u32" (Arg.var stepPtr, Arg.var idx4.fst, ()) fun pidT => .let_ (Op.mk (.zext 32 64)
-    (Arg.var pidT.fst, ())) fun pid64 => .let_ (Op.mk (.mul i64) (Arg.var pid64.fst, Arg.imm 4,
-    ())) fun pidOff => .let_ (Op.mk (.add i64) (Arg.var factArrPtr, Arg.var pidOff.fst, ())) fun
-    fPtr => .load i32 (Arg.var fPtr.fst) fun ftLd => .group (sig := [[i32]]) (fun _ => Blocks.cons
-    (fun eN => .let_ (Op.mk (.add i32) (Arg.var epT.snd.fst, Arg.imm 1, ())) fun p1 => .jump
-    Jloop.fst (Arg.var eN.fst, Arg.var p1.fst, ())) Blocks.nil) fun Jouter => .let_ (Op.mk (.add
-    i64) (Arg.var workPtr, Arg.imm 108, ())) fun pTot => .load i32 (Arg.var pTot.fst) fun totLd =>
-    .let_ (Op.mk (.cmp .ult i32 .bool (by decide)) (Arg.var ftLd, Arg.var totLd, ())) fun cFt =>
-    .jnz (Arg.var cFt.fst) (.group (sig := [[i32]]) (fun _ => Blocks.cons (fun eIn => .jump
-    Jouter.fst (Arg.var eIn.fst, ())) Blocks.nil) fun Jinner => .let_ (Op.mk (.add i64) (Arg.var
-    scr, Arg.imm 96, ())) fun p96 => .call (as := [i64, i64, i64, i32]) (bs := [i64])
-    "cpc_lrat_formula_entails_cl" (Arg.var workPtr, Arg.var lmPtr, Arg.var p96.fst, Arg.var ftLd,
-    ()) fun rEnt => .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var rEnt.fst, Arg.imm 1,
-    ())) fun cR1 => .jnz (Arg.var cR1.fst) (.jump Jinner.fst (Arg.imm 1, ())) (.jump Jinner.fst
-    (Arg.var epT.fst, ()))) (.jump Jouter.fst (Arg.var epT.fst, ()))) (.jump Jexit.fst ())) (.jump
-    Jexit.fst ())) Blocks.nil) (fun Jloop => .jump Jloop.fst (Arg.imm 0, Arg.imm 0, ()))) mI3 := by
-  let d : DagView := ⟨p, c⟩; let stepOff := c.header.layout.stepOff
-  refine wp_loop_inv (ts := [i32, i32]) (fun (entBv, pBv, ()) mLP => mLP = mI3 ∧ pBv.toNat ≤
-    s.header.nPrem.toNat ∧ (entBv = 0#32 ∨ entBv = 1#32) ∧ (entBv = 1#32 → ∃ ftid ∈ premTerms,
-    DagFormulaEntailsClause d litMap cl.literals ftid.toNat)) (fun (_, pBv, ()) _ =>
-    s.header.nPrem.toNat - pBv.toNat)
+private theorem wp_lrat_init_v2t_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
+    {v2tPtr : BitVec 64} {mv : Nat} {v2tWs0 : List (BitVec 32)} {R : Mem 64 → Prop}
+    {kExit : Expr Val Cont [i64]}
+    (hmvLt : mv < dimacsBound) (hlen : mv + 1 ≤ v2tWs0.length)
+    (hm0 : (array (t := i32) v2tPtr v2tWs0 ⋆ R) m0)
+    (hkExit : ∀ (v2tWs : List (BitVec 32)) (m' : Mem 64), v2tWs.length = v2tWs0.length →
+      (∀ u : Nat, u ≤ mv → v2tWs.getD u noneId.toBitVec = noneId.toBitVec) →
+      (array (t := i32) v2tPtr v2tWs ⋆ R) m' → wp Γ Q X kExit m') :
+    wp Γ Q X (.group (sig := [[i64]]) (fun Js => Blocks.cons (fun vk =>
+      .let_ (Op.mk (.cmp .ule i64 .bool (by decide)) (Arg.var vk.fst, Arg.var (BitVec.ofNat 64
+        mv), ())) fun cLe => .jnz (Arg.var cLe.fst)
+        (.let_ (Op.mk (.mul i64) (Arg.var vk.fst, Arg.imm 4, ())) fun off =>
+         .let_ (Op.mk (.add i64) (Arg.var v2tPtr, Arg.var off.fst, ())) fun addr =>
+         .store (t := i32) (Arg.imm 4294967295) (Arg.var addr.fst)
+           (.let_ (Op.mk (.add i64) (Arg.var vk.fst, Arg.imm 1, ())) fun vk1 =>
+             .jump Js.fst (Arg.var vk1.fst, ()))) kExit) Blocks.nil)
+      (fun Js => .jump Js.fst (Arg.imm 0, ()))) m0 := by
+  have hmv64 : (BitVec.ofNat 64 mv).toNat = mv :=
+    bv64_ofNat_toNat_of_lt (by unfold dimacsBound at hmvLt; omega)
+  refine wp_loop_inv (ts := [i64]) (fun (vkBv, ()) ml => vkBv.toNat ≤ mv + 1 ∧
+      ∃ v2tWs : List (BitVec 32), v2tWs.length = v2tWs0.length ∧
+        (∀ u : Nat, u < vkBv.toNat → v2tWs.getD u noneId.toBitVec = noneId.toBitVec) ∧
+        (array (t := i32) v2tPtr v2tWs ⋆ R) ml) (fun (vkBv, ()) _ => mv + 1 - vkBv.toNat)
+    (fun Jv hJv => by
+      c0fg
+      exact hJv (0#64, ()) m0 ⟨Nat.zero_le _, v2tWs0, rfl, fun _ h => absurd h (by simp), hm0⟩)
+    (fun Jv (vkBv, ()) ml ⟨hvkLe, v2tWs, hwsL, hpref, hml⟩ hJv => by
+      dsimp only; c0_hstraight
+      refine wp_jnz_split' (fun hleB => ?_) (fun hgtB => ?_)
+      · have hle : vkBv.toNat ≤ mv := hmv64 ▸ lrat_bv_ule_true hleB
+        have haddr := lrat_ptr_mul v2tPtr vkBv (k := 4) (by decide)
+        try c0_hstraight
+        refine lrat_wp_store_array_u32_loc v2tPtr vkBv.toNat (by omega) hml
+          (by dsimp [Arg.val]; exact haddr) fun m1 hm1 => ?_
+        c0fg; have hvk1Lt : vkBv.toNat + (1#64 : BitVec 64).toNat < 2 ^ 64 := by
+          rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; unfold dimacsBound at hmvLt; omega
+        have hvk1 : (vkBv + 1#64).toNat = vkBv.toNat + 1 := bv64_add_toNat hvk1Lt
+        refine hJv (vkBv + 1#64, ()) m1 (by dsimp only; rw [hvk1]; omega)
+          ⟨by rw [hvk1]; omega, v2tWs.set vkBv.toNat (4294967295#32 : BitVec 32),
+            by simp [hwsL], fun u hu => ?_, hm1⟩
+        rw [hvk1] at hu
+        refine lrat_getD_set_mem ?_ _ _ rfl fun _ => hpref u (by omega); omega
+      · have hgt : mv < vkBv.toNat := hmv64 ▸ lrat_bv_ule_false hgtB
+        have hvkEq : vkBv.toNat = mv + 1 := by omega
+        exact hkExit v2tWs ml hwsL (fun u hu => hpref u (by omega)) hml)
+
+private theorem wp_lrat_litmap_v2t_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
+    (hSpack : Γ.Has "cpc_node_spack" cpcNodeSpackSpec)
+    (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
+    {in0Ptr certPtr lmPtr v2tPtr nLitsBv mvBv totNBv : BitVec 64}
+    {in0 cert : List UInt8} {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
+    {lmOff nLits mv : Nat} {litMap : Array LitMapEntry} {v2tWs0 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {kExit : Expr Val Cont [i64]}
+    (hdag : RawDagFramed true in0Ptr in0 certPtr cert)
+    (hcertFit : certPtr.toNat + cert.length < 2 ^ 64)
+    (hauxEq : (cert.drop c.header.layout.auxOff).take c.header.auxBytes.toNat = c.aux)
+    (hnodeBoundEq : rawNodeBound true in0 cert = (⟨p, c⟩ : DagView).nNodes)
+    (haNodesSz : allNodes.size = (⟨p, c⟩ : DagView).nNodes)
+    (hnodePack : ∀ nid (_h : nid < allNodes.size),
+      (rawNodeRec in0 cert nid).sort_id.toNat < rawSortBound true in0 cert ∧
+      allNodes[nid].sort = (⟨p, c⟩ : DagView).nodeSortExt nid ∧
+      SortPackMatches ((⟨p, c⟩ : DagView).nodeSortExt nid) (rawNodeSpack in0 cert nid))
+    (htotN32 : (⟨p, c⟩ : DagView).nNodes < 2 ^ 32) (_hmvB : mv < dimacsBound)
+    (hnLitsBv : nLitsBv.toNat = nLits) (hnLitsMax : nLits ≤ 0x04000000)
+    (hmvBv : mvBv.toNat = mv) (htotNBv : totNBv.toNat = (⟨p, c⟩ : DagView).nNodes)
+    (hlmPtrEq : lmPtr = certPtr + BitVec.ofNat 64 (c.header.layout.auxOff + lmOff))
+    (hlmAuxBnd : lmOff + 8 * nLits ≤ c.header.auxBytes.toNat)
+    (hauxEndBnd : c.header.layout.auxOff + c.header.auxBytes.toNat ≤ cert.length)
+    (hlen : mv + 1 ≤ v2tWs0.length)
+    (hzero : ∀ u : Nat, u ≤ mv → v2tWs0.getD u noneId.toBitVec = noneId.toBitVec)
+    (hlmSz : litMap.size = nLits)
+    (hlmGet : ∀ k < nLits, litMap[k]? = some ⟨UInt32.ofNat (auxRd32 c.aux (lmOff + 8 * k)).toNat,
+      UInt32.ofNat (auxRd32 c.aux (lmOff + 8 * k + 4)).toNat⟩)
+    (hm0 : (array (t := i32) v2tPtr v2tWs0 ⋆ (bytes certPtr cert ⋆ bytes in0Ptr in0 ⋆ R)) m0)
+    (hret0 : ∀ (v2tWs' : List (BitVec 32)) (m' : Mem 64), v2tWs'.length = v2tWs0.length →
+      (array (t := i32) v2tPtr v2tWs' ⋆ (bytes certPtr cert ⋆ bytes in0Ptr in0 ⋆ R)) m' →
+      Q (0#64, ()) m') (hkExit : ∀ v2tWs' m', v2tWs'.length = v2tWs0.length →
+      VarToTidMapOk ⟨p, c⟩ mv litMap v2tWs' →
+      (array (t := i32) v2tPtr v2tWs' ⋆ (bytes certPtr cert ⋆ bytes in0Ptr in0 ⋆ R)) m' →
+      wp Γ Q X kExit m') : wp Γ Q X (.group (sig := [[i64]]) (fun Js => Blocks.cons (fun iT =>
+      .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var iT.fst, Arg.var nLitsBv, ()))
+        fun cLt => .jnz (Arg.var cLt.fst)
+          (.let_ (Op.mk (.shl i64) (Arg.var iT.fst, Arg.imm 3, ())) fun sh1 =>
+           .call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd32"
+             (Arg.var lmPtr, Arg.var sh1.fst, ()) fun vT =>
+           .let_ (Op.mk (.shl i64) (Arg.var iT.fst, Arg.imm 3, ())) fun sh2 =>
+           .let_ (Op.mk (.add i64) (Arg.var sh2.fst, Arg.imm 4, ())) fun sh2p4 =>
+           .call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd32"
+             (Arg.var lmPtr, Arg.var sh2p4.fst, ()) fun tT =>
+           .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var vT.fst, Arg.imm 1, ()))
+             fun cV0 => .jnz (Arg.var cV0.fst) (.ret (Arg.imm 0, ()))
+           (.let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var vT.fst, Arg.var mvBv, ()))
+             fun cVM => .jnz (Arg.var cVM.fst) (.ret (Arg.imm 0, ()))
+           (.let_ (Op.mk (.cmp .uge i64 .bool (by decide)) (Arg.var tT.fst, Arg.var totNBv, ()))
+             fun cTge => .jnz (Arg.var cTge.fst) (.ret (Arg.imm 0, ()))
+           (.let_ (Op.mk (.trunc 64 32) (Arg.var tT.fst, ())) fun t32 =>
+            .call (as := [i64, i64, i32]) (bs := [i64]) "cpc_node_spack"
+              (Arg.var in0Ptr, Arg.var certPtr, Arg.var t32.fst, ()) fun spT =>
+            .let_ (Op.mk (.cmp .ne i64 .bool (by decide)) (Arg.var spT.fst, Arg.imm 0, ()))
+              fun cSp => .jnz (Arg.var cSp.fst) (.ret (Arg.imm 0, ()))
+            (.let_ (Op.mk (.mul i64) (Arg.var vT.fst, Arg.imm 4, ())) fun vo1 =>
+             .let_ (Op.mk (.add i64) (Arg.var v2tPtr, Arg.var vo1.fst, ())) fun va1 =>
+             .load i32 (Arg.var va1.fst) fun oldV =>
+             .let_ (Op.mk (.cmp .ne i32 .bool (by decide)) (Arg.var oldV, Arg.imm 4294967295, ()))
+               fun cDup => .jnz (Arg.var cDup.fst) (.ret (Arg.imm 0, ()))
+             (.let_ (Op.mk (.mul i64) (Arg.var vT.fst, Arg.imm 4, ())) fun vo2 =>
+              .let_ (Op.mk (.add i64) (Arg.var v2tPtr, Arg.var vo2.fst, ())) fun va2 =>
+              .let_ (Op.mk (.trunc 64 32) (Arg.var tT.fst, ())) fun t32' =>
+              .store (t := i32) (Arg.var t32'.fst) (Arg.var va2.fst)
+                (.let_ (Op.mk (.add i64) (Arg.var iT.fst, Arg.imm 1, ())) fun i1 =>
+                 .jump Js.fst (Arg.var i1.fst, ())))))))) kExit) Blocks.nil)
+      (fun Js => .jump Js.fst (Arg.imm 0, ()))) m0 := by
+  let d : DagView := ⟨p, c⟩; let auxOff := c.header.layout.auxOff
+  refine wp_loop_inv (ts := [i64]) (fun (iBv, ()) ml => iBv.toNat ≤ nLits ∧
+      ∃ (curLm : Array LitMapEntry) (v2tWs : List (BitVec 32)),
+        v2tWs.length = v2tWs0.length ∧ curLm.size = iBv.toNat ∧
+        (∀ k < iBv.toNat, curLm[k]? = litMap[k]?) ∧ VarToTidMapOk d mv curLm v2tWs ∧
+        (array (t := i32) v2tPtr v2tWs ⋆ (bytes certPtr cert ⋆ bytes in0Ptr in0 ⋆ R)) ml)
+    (fun (iBv, ()) _ => nLits - iBv.toNat)
+    (fun Ji hJi => by
+      c0fg
+      exact hJi (0#64, ()) m0 ⟨Nat.zero_le _, #[], v2tWs0, rfl, rfl,
+        fun _ hk => absurd hk (Nat.not_lt_zero _), lrat_varToTidMap_init hlen hzero, hm0⟩)
+    (fun Ji (iBv, ()) ml ⟨hiLe, curLm, v2tWs, hwsL, hcurSz, hcurGet, hv2tOk, hml⟩ hJi => by
+      dsimp only; c0_hstraight
+      refine wp_jnz_split' (fun hiLtB => ?_) (fun hiGeB => ?_)
+      · have hiLt : iBv.toNat < nLits := hnLitsBv ▸ lrat_bv_ult_true hiLtB
+        have hiShl3 : (iBv <<< (OfNat.ofNat 3 : Nat)).toNat = 8 * iBv.toNat := by
+          rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+          change iBv.toNat * 8 % 2 ^ 64 = 8 * iBv.toNat; rw [Nat.mod_eq_of_lt (by omega)]; omega
+        have hiShl3_4 : ((iBv <<< (OfNat.ofNat 3 : Nat)) + (4 : Val i64)).toNat =
+            8 * iBv.toNat + 4 := by
+          rw [BitVec.toNat_add, hiShl3, show (4 : Val i64).toNat = 4 from rfl,
+            Nat.mod_eq_of_lt (by omega)]
+        let hfail := hret0 v2tWs ml hwsL hml
+        try c0_hstraight
+        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAux32
+        refine ⟨certPtr, cert, auxOff + lmOff, _, hlmPtrEq, hcertFit,
+          by rw [hiShl3]; omega, by framecalc using hml, ?_⟩
+        dsimp only; try c0_hstraight
+        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAux32
+        refine ⟨certPtr, cert, auxOff + lmOff, _, hlmPtrEq, hcertFit,
+          by rw [hiShl3_4]; omega, by framecalc using hml, ?_⟩
+        dsimp only; c0_hstraight
+        refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun hvPosB => ?_
+        c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun hvLeB => ?_
+        c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun htidLtB => ?_
+        let vRaw := auxRd32 cert (auxOff + lmOff + (iBv <<< (OfNat.ofNat 3 : Nat)).toNat)
+        let tRaw :=
+          auxRd32 cert (auxOff + lmOff + ((iBv <<< (OfNat.ofNat 3 : Nat)) + (4 : Val i64)).toNat)
+        have hv1 : 1 ≤ vRaw.toNat := lrat_bv_ult_false hvPosB
+        have hvLe : vRaw.toNat ≤ mv := hmvBv ▸ lrat_bv_ult_false hvLeB
+        have htidLt : tRaw.toNat < d.nNodes := htotNBv ▸ lrat_bv_ule_false htidLtB
+        have htidSwNat : (BitVec.setWidth 32 tRaw).toNat = tRaw.toNat := by
+          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (auxRd32_lt _ _)]
+        try c0_hstraight
+        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSpack
+        refine ⟨true, in0, cert, _, hdag, by rw [hnodeBoundEq, htidSwNat]; exact htidLt,
+          by rw [htidSwNat]; exact (hnodePack tRaw.toNat (by rw [haNodesSz]; exact htidLt)).1,
+          by unfold cpcBufs; simp only [↓reduceIte]; framecalc using hml, ?_⟩
+        dsimp only; c0_hstraight
+        refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun hspBoolB => ?_
+        have hspBool : d.nodeSortExt tRaw.toNat = .bool := by
+          have hsp0 : rawNodeSpack in0 cert (BitVec.setWidth 32 tRaw).toNat = 0#64 :=
+            lrat_bv_bne_false hspBoolB
+          rw [htidSwNat] at hsp0
+          exact ((hnodePack tRaw.toNat (by rw [haNodesSz]; exact htidLt)).2.2).1.mp hsp0
+        have haddr := lrat_ptr_mul v2tPtr vRaw (k := 4) (by decide)
+        have hv2tIdx : vRaw.toNat < v2tWs.length := by omega
+        try c0_hstraight
+        refine lrat_wp_load_array_u32_loc v2tPtr vRaw.toNat hv2tIdx hml
+          (by dsimp [Arg.val]; exact haddr) ?_
+        c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun hneDupB => ?_
+        have hemp : v2tWs.getD vRaw.toNat noneId.toBitVec = noneId.toBitVec := by
+          rw [lrat_getD_eq hv2tIdx]; exact lrat_bv_bne_false hneDupB
+        try c0_hstraight
+        refine lrat_wp_store_array_u32_loc v2tPtr vRaw.toNat (by omega) hml
+          (by dsimp [Arg.val]; exact haddr) fun m1 hm1 => ?_
+        c0fg; have hi1 : (iBv + 1#64).toNat = iBv.toNat + 1 := by
+          rw [bv64_add_toNat (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega)]; rfl
+        have hvAuxI : auxRd32 c.aux (lmOff + 8 * iBv.toNat) = vRaw := by
+          dsimp only [vRaw]
+          rw [hiShl3, ← hauxEq, auxRd32_take (by omega), auxRd32_drop, Nat.add_assoc]
+        have htAuxI : auxRd32 c.aux (lmOff + 8 * iBv.toNat + 4) = tRaw := by
+          dsimp only [tRaw]; rw [hiShl3_4, ← hauxEq, auxRd32_take (by omega), auxRd32_drop]
+          congr 1; omega
+        let vU : UInt32 := UInt32.ofNat (auxRd32 c.aux (lmOff + 8 * iBv.toNat)).toNat
+        let tU : UInt32 := UInt32.ofNat (auxRd32 c.aux (lmOff + 8 * iBv.toNat + 4)).toNat
+        have hvUN : vU.toNat = vRaw.toNat := by
+          dsimp only [vU]; rw [hvAuxI, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (auxRd32_lt _ _)]
+        have htUN : tU.toNat = tRaw.toNat := by
+          dsimp only [tU]; rw [htAuxI, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (auxRd32_lt _ _)]
+        have htUB : tU.toBitVec = BitVec.setWidth 32 tRaw := by
+          apply BitVec.eq_of_toNat_eq
+          rw [UInt32.toNat_toBitVec, htUN, htidSwNat]
+        have hstep := lrat_varToTidMap_step hv2tOk (hvUN ▸ hv1) (hvUN ▸ hvLe) (htUN ▸ htidLt)
+          (htUN ▸ hspBool) (by
+            have h1 : d.nNodes < 2 ^ 32 := htotN32; have h2 : tRaw.toNat < d.nNodes := htidLt
+            rw [htUN, show noneId.toNat = 4294967295 from rfl]; omega) (hvUN ▸ hemp)
+        rw [hvUN, htUB] at hstep
+        refine hJi (iBv + 1#64, ()) m1 (by dsimp only; rw [hi1]; omega)
+          ⟨by rw [hi1]; omega, curLm.push ⟨vU, tU⟩, v2tWs.set vRaw.toNat (BitVec.setWidth 32 tRaw),
+            by simp [hwsL], by simp [hcurSz, hi1], fun k hk => ?_, hstep, hm1⟩
+        rw [hi1] at hk
+        by_cases hlt : k < iBv.toNat
+        · rw [Array.getElem?_push_lt (by omega), ← Array.getElem?_eq_getElem]; exact hcurGet k hlt
+        · have hkEq : k = iBv.toNat := by omega
+          have hpush : (curLm.push ⟨vU, tU⟩)[iBv.toNat]? = some ⟨vU, tU⟩ := by
+            rw [← hcurSz, Array.getElem?_push_size]
+          subst hkEq; rw [hpush, hlmGet iBv.toNat hiLt]
+      · have hiEqNl : iBv.toNat = nLits := by
+          have := hnLitsBv ▸ lrat_bv_ult_false hiGeB; omega
+        have hlmEq : curLm = litMap := by
+          apply Array.ext
+          · omega
+          · intro k hk1 hk2
+            have hg := hcurGet k (by omega)
+            rw [Array.getElem?_eq_getElem hk1, Array.getElem?_eq_getElem hk2] at hg
+            exact Option.some.inj hg
+        rw [hlmEq] at hv2tOk
+        exact hkExit v2tWs ml hwsL hv2tOk hml)
+
+private theorem wp_lrat_zero_mark_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
+    {totNodes : Nat} {totNBv markPtr : BitVec 64} {markWs0 : List (BitVec 64)}
+    {R : Mem 64 → Prop} {kExit : Expr Val Cont [i64]}
+    (htotN32 : totNodes < 2 ^ 32) (htotNBv : totNBv.toNat = totNodes)
+    (hlen : markWs0.length = totNodes)
+    (hm0 : (array (t := i64) markPtr markWs0 ⋆ R) m0)
+    (hkExit : ∀ markWs' m', markWs'.length = totNodes → MarkStampBounded markWs' totNodes 0 →
+      (array (t := i64) markPtr markWs' ⋆ R) m' → wp Γ Q X kExit m') :
+    wp Γ Q X (.group (sig := [[i64]]) (fun Js => Blocks.cons (fun mk =>
+      .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var mk.fst, Arg.var totNBv, ()))
+        fun cLt => .jnz (Arg.var cLt.fst)
+          (.let_ (Op.mk (.mul i64) (Arg.var mk.fst, Arg.imm 8, ())) fun off =>
+           .let_ (Op.mk (.add i64) (Arg.var markPtr, Arg.var off.fst, ())) fun addr =>
+           .store (t := i64) (Arg.imm 0) (Arg.var addr.fst)
+             (.let_ (Op.mk (.add i64) (Arg.var mk.fst, Arg.imm 1, ())) fun mk1 =>
+              .jump Js.fst (Arg.var mk1.fst, ()))) kExit) Blocks.nil)
+      (fun Js => .jump Js.fst (Arg.imm 0, ()))) m0 := by
+  refine wp_loop_inv (ts := [i64]) (fun (mkBv, ()) ml => mkBv.toNat ≤ totNodes ∧
+      ∃ markWs : List (BitVec 64), markWs.length = totNodes ∧
+        (∀ u : Nat, u < mkBv.toNat → markWs.getD u 0#64 = 0#64) ∧
+        (array (t := i64) markPtr markWs ⋆ R) ml) (fun (mkBv, ()) _ => totNodes - mkBv.toNat)
+    (fun Jm hJm => by
+      c0fg
+      exact hJm (0#64, ()) m0 ⟨Nat.zero_le _, markWs0, hlen,
+        fun _ h => absurd h (Nat.not_lt_zero _), hm0⟩)
+    (fun Jm (mkBv, ()) ml ⟨hmkLe, markWs, hwsL, hpref, hml⟩ hJm => by
+      dsimp only; c0_hstraight
+      refine wp_jnz_split' (fun hltB => ?_) (fun hgeB => ?_)
+      · have hlt : mkBv.toNat < totNodes := htotNBv ▸ lrat_bv_ult_true hltB
+        have haddr := lrat_ptr_mul markPtr mkBv (k := 8) (by decide)
+        try c0_hstraight
+        refine lrat_wp_store_array_u64 markPtr mkBv.toNat (by omega) hml
+          (by dsimp [Arg.val]; exact haddr) fun m1 hm1 => ?_
+        c0fg; have hmk1 : (mkBv + 1#64).toNat = mkBv.toNat + 1 := by
+          rw [bv64_add_toNat (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega)]; rfl
+        refine hJm (mkBv + 1#64, ()) m1 (by dsimp only; rw [hmk1]; omega)
+          ⟨by rw [hmk1]; omega, markWs.set mkBv.toNat 0#64, by simp [hwsL], fun u hu => ?_, hm1⟩
+        rw [hmk1] at hu
+        refine lrat_getD_set_mem ?_ _ _ rfl fun _ => hpref u (by omega); omega
+      · have hmkEq : mkBv.toNat = totNodes := by
+          have := htotNBv ▸ lrat_bv_ult_false hgeB; omega
+        exact hkExit markWs ml hwsL (lrat_markStamp_zero totNodes markWs hwsL
+          fun u hu => hpref u (by omega)) hml)
+
+private theorem sep_mid3 {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (A ⋆ (B ⋆ D))) m) : (A ⋆ (B ⋆ (C ⋆ D))) m := sep_cast h (by ac_rfl)
+
+private theorem wp_lrat_stamp_clause_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
+    {d : DagView} {mv : Nat} {litMap : Array LitMapEntry} {v2tWs : List (BitVec 32)}
+    {clWs markWs0 : List (BitVec 64)} {cl : CNF.Clause Nat}
+    {clBuf v2tPtr markPtr nClBv stampBv : BitVec 64} {nClNat stamp : Nat}
+    {R : Mem 64 → Prop} {kExit : Expr Val Cont [i64]}
+    (_hmvB : mv < dimacsBound) (_htotN32 : d.nNodes < 2 ^ 32)
+    (hv2tOk : VarToTidMapOk d mv litMap v2tWs) (hcl64 : 8 * clWs.length < 2 ^ 64)
+    (hnClBv : nClBv = BitVec.ofNat 64 nClNat) (hnClLe : nClNat ≤ clWs.length)
+    (hclLits : cl.literals = (clWs.take nClNat).map decodeLratClCode)
+    (hclBnd : ∀ l ∈ cl.literals, 1 ≤ l.1 ∧ l.1 ≤ mv)
+    (hstampBv : stampBv = BitVec.ofNat 64 stamp) (hs1 : 1 ≤ stamp) (hs32 : stamp < 2 ^ 32)
+    (hbnd0 : MarkStampBounded markWs0 d.nNodes (stamp - 1))
+    (hm0 : (array (t := i64) clBuf clWs ⋆
+      (array (t := i32) v2tPtr v2tWs ⋆ (array (t := i64) markPtr markWs0 ⋆ R))) m0)
+    (hkExit : ∀ markWs' m', markWs'.length = d.nNodes →
+      MarkStampOk d litMap cl.literals markWs' stamp → (array (t := i64) clBuf clWs ⋆
+        (array (t := i32) v2tPtr v2tWs ⋆ (array (t := i64) markPtr markWs' ⋆ R))) m' →
+      wp Γ Q X kExit m') : wp Γ Q X (.group (sig := [[i64]]) (fun Js => Blocks.cons (fun jT =>
+      .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var jT.fst, Arg.var nClBv, ()))
+        fun cLt => .jnz (Arg.var cLt.fst)
+          (.let_ (Op.mk (.mul i64) (Arg.var jT.fst, Arg.imm 8, ())) fun jOff =>
+           .let_ (Op.mk (.add i64) (Arg.var clBuf, Arg.var jOff.fst, ())) fun clA =>
+           .load i64 (Arg.var clA.fst) fun code =>
+           .let_ (Op.mk (.lshr i64) (Arg.var code, Arg.imm 1, ())) fun vT =>
+           .let_ (Op.mk (.mul i64) (Arg.var vT.fst, Arg.imm 4, ())) fun vOff =>
+           .let_ (Op.mk (.add i64) (Arg.var v2tPtr, Arg.var vOff.fst, ())) fun vA =>
+           .load i32 (Arg.var vA.fst) fun mtid =>
+           .group (sig := [[]]) (fun _Js1 => Blocks.cons (fun _ =>
+             .let_ (Op.mk (.add i64) (Arg.var jT.fst, Arg.imm 1, ())) fun j1 =>
+             .jump Js.fst (Arg.var j1.fst, ())) Blocks.nil) (fun Js1 =>
+             .let_ (Op.mk (.cmp .ne i32 .bool (by decide))
+               (Arg.var mtid, Arg.imm 4294967295, ())) fun cNe => .jnz (Arg.var cNe.fst)
+               (.let_ (Op.mk (.zext 32 64) (Arg.var mtid, ())) fun m64 =>
+                .let_ (Op.mk (.mul i64) (Arg.var m64.fst, Arg.imm 8, ())) fun mOff =>
+                .let_ (Op.mk (.add i64) (Arg.var markPtr, Arg.var mOff.fst, ())) fun mA =>
+                .load i64 (Arg.var mA.fst) fun oldM =>
+                .group (sig := [[]]) (fun _Js2 => Blocks.cons (fun _ => .jump Js1.fst ())
+                  Blocks.nil) (fun Js2 =>
+                  .let_ (Op.mk (.and i64) (Arg.var code, Arg.imm 1, ())) fun bit =>
+                  .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var bit.fst, Arg.imm 0, ()))
+                    fun cPos => .jnz (Arg.var cPos.fst)
+                      (.let_ (Op.mk (.zext 32 64) (Arg.var mtid, ())) fun m64a =>
+                       .let_ (Op.mk (.mul i64) (Arg.var m64a.fst, Arg.imm 8, ())) fun mOffa =>
+                       .let_ (Op.mk (.add i64) (Arg.var markPtr, Arg.var mOffa.fst, ())) fun mAa =>
+                       .let_ (Op.mk (.and i64) (Arg.var oldM,
+                         Arg.imm 18446744069414584320, ())) fun hi =>
+                       .let_ (Op.mk (.or i64) (Arg.var hi.fst, Arg.var stampBv, ())) fun nw =>
+                       .store (t := i64) (Arg.var nw.fst) (Arg.var mAa.fst) (.jump Js2.fst ()))
+                      (.let_ (Op.mk (.zext 32 64) (Arg.var mtid, ())) fun m64b =>
+                       .let_ (Op.mk (.mul i64) (Arg.var m64b.fst, Arg.imm 8, ())) fun mOffb =>
+                       .let_ (Op.mk (.add i64) (Arg.var markPtr, Arg.var mOffb.fst, ())) fun mAb =>
+                       .let_ (Op.mk (.and i64) (Arg.var oldM, Arg.imm 4294967295, ())) fun lo =>
+                       .let_ (Op.mk (.shl i64) (Arg.var stampBv, Arg.imm 32, ())) fun sh =>
+                       .let_ (Op.mk (.or i64) (Arg.var lo.fst, Arg.var sh.fst, ())) fun nw =>
+                       .store (t := i64) (Arg.var nw.fst) (Arg.var mAb.fst) (.jump Js2.fst ()))))
+               (.jump Js1.fst ()))) kExit) Blocks.nil)
+      (fun Js => .jump Js.fst (Arg.imm 0, ()))) m0 := by
+  have hnClFit : nClNat ≤ clWs.length := hnClLe; have hclLen : cl.literals.length = nClNat := by
+    rw [hclLits, List.length_map, List.length_take_of_le hnClFit]
+  have hnCl64 : nClBv.toNat = nClNat := by
+    rw [hnClBv, bv64_ofNat_toNat_of_lt (by omega : nClNat < 2 ^ 64)]
+  refine wp_loop_inv (ts := [i64]) (fun (jBv, ()) ml => jBv.toNat ≤ nClNat ∧
+      ∃ markWs : List (BitVec 64), markWs.length = d.nNodes ∧
+        MarkStampOk d litMap (cl.literals.take jBv.toNat) markWs stamp ∧
+        (array (t := i64) clBuf clWs ⋆
+          (array (t := i32) v2tPtr v2tWs ⋆ (array (t := i64) markPtr markWs ⋆ R))) ml)
+    (fun (jBv, ()) _ => nClNat - jBv.toNat)
+    (fun Jj hJj => by
+      c0fg
+      exact hJj (0#64, ()) m0 ⟨Nat.zero_le _, markWs0, hbnd0.1,
+        lrat_markStamp_next_clause hs1 hs32 hbnd0, hm0⟩)
+    (fun Jj (jBv, ()) ml ⟨hjLe, markWs, hmarkL, hok, hml⟩ hJj => by
+      dsimp only; c0_hstraight
+      refine wp_jnz_split' (fun hjLtB => ?_) (fun hjGeB => ?_)
+      · have hjLt : jBv.toNat < nClNat := hnCl64 ▸ lrat_bv_ult_true hjLtB
+        have hjClAddr := lrat_ptr_mul clBuf jBv (k := 8) (by decide)
+        try c0_hstraight
+        refine lrat_wp_load_array_u64 clBuf jBv.toNat (by omega) hml
+          (by dsimp [Arg.val]; exact hjClAddr) ?_
+        let code := clWs[jBv.toNat]'(by omega)
+        have hjLitEq : cl.literals[jBv.toNat]'(by omega) = decodeLratClCode code := by
+          simp [hclLits, List.getElem_take]; rfl
+        have hjBnd : 1 ≤ (code >>> 1).toNat ∧ (code >>> 1).toNat ≤ mv := by
+          have hmem : decodeLratClCode code ∈ cl.literals := by
+            rw [← hjLitEq]; exact List.getElem_mem (by omega)
+          have hb := hclBnd _ hmem; simpa [decodeLratClCode] using hb
+        have hstepTake : cl.literals.take (jBv.toNat + 1) =
+            cl.literals.take jBv.toNat ++ [decodeLratClCode code] := by
+          rw [List.take_add_one, List.getElem?_eq_getElem (by omega), Option.toList_some, hjLitEq]
+        have hvShift : (code >>> (OfNat.ofNat 1 : Nat)) * 4#64 =
+            BitVec.ofNat 64 (4 * (code >>> 1).toNat) := by
+          simpa using congrArg (· - 0#64) (lrat_ptr_mul 0#64 (code >>> 1) (k := 4) (by decide))
+        have hmV2t : (array (t := i32) v2tPtr v2tWs ⋆
+            (array (t := i64) clBuf clWs ⋆ (array (t := i64) markPtr markWs ⋆ R))) ml :=
+          sep_cast hml (by ac_rfl)
+        have hvIdx : (code >>> 1).toNat < v2tWs.length := Nat.lt_of_le_of_lt hjBnd.2 hv2tOk.1
+        try c0_hstraight
+        refine lrat_wp_load_array_u32_loc v2tPtr (code >>> 1).toNat hvIdx hmV2t
+          (by dsimp [Arg.val]; rw [hvShift]) ?_
+        let mtid := v2tWs[(code >>> 1).toNat]'hvIdx
+        have hmtidGet : v2tWs.getD (code >>> 1).toNat noneId.toBitVec = mtid := lrat_getD_eq hvIdx
+        refine wp_join0 (fun m1 => ∃ markWs1 : List (BitVec 64), markWs1.length = d.nNodes ∧
+            MarkStampOk d litMap (cl.literals.take (jBv.toNat + 1)) markWs1 stamp ∧
+            (array (t := i64) clBuf clWs ⋆
+              (array (t := i32) v2tPtr v2tWs ⋆ (array (t := i64) markPtr markWs1 ⋆ R))) m1)
+          (fun J1 m1 ⟨markWs1, hm1L, hok1, hm1⟩ => by
+            dsimp only; c0fg
+            have hj1 : (jBv + 1#64).toNat = jBv.toNat + 1 := by
+              rw [bv64_add_toNat (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega)]
+              rfl
+            exact hJj (jBv + 1#64, ()) m1 (by dsimp only; rw [hj1]; omega)
+              ⟨by rw [hj1]; omega, markWs1, hm1L, by rw [hj1]; exact hok1, hm1⟩)
+          (fun J1 hJ1 => by
+            c0_hstraight
+            refine wp_jnz_split' (fun hneB => ?_) (fun _ => by
+              c0fg
+              exact hJ1 ml ⟨markWs, hmarkL, hstepTake ▸ lrat_markStamp_step_none hok _, hml⟩)
+            have hneNone : mtid ≠ noneId.toBitVec :=
+              of_decide_eq_true (by dsimp [Arg.val] at hneB; exact hneB)
+            have htidLt : mtid.toNat < d.nNodes := by
+              have hm := hv2tOk.2.2.2 (code >>> 1).toNat hjBnd.2
+              rw [hmtidGet] at hm; simp only [hneNone, ↓reduceIte] at hm
+              rcases hm with ⟨_, _, _, hid, hlt⟩; have := congrArg BitVec.toNat hid
+              rw [UInt32.toNat_toBitVec] at this; exact this ▸ hlt
+            have hmAddr : markPtr + BitVec.setWidth 64 mtid * 8#64 =
+                markPtr + BitVec.ofNat 64 (8 * mtid.toNat) := by rw [lrat_mark_idx_mul8]
+            have hmMk : (array (t := i64) markPtr markWs ⋆
+                (array (t := i64) clBuf clWs ⋆ (array (t := i32) v2tPtr v2tWs ⋆ R))) ml :=
+              sep_cast hml (by ac_rfl)
+            try c0_hstraight
+            refine lrat_wp_load_array_u64 markPtr mtid.toNat (by omega) hmMk
+              (by dsimp [Arg.val]; exact hmAddr) ?_
+            refine wp_join0 (fun m1 => ∃ markWs1 : List (BitVec 64), markWs1.length = d.nNodes ∧
+                MarkStampOk d litMap (cl.literals.take (jBv.toNat + 1)) markWs1 stamp ∧
+                (array (t := i64) clBuf clWs ⋆
+                  (array (t := i32) v2tPtr v2tWs ⋆ (array (t := i64) markPtr markWs1 ⋆ R))) m1)
+              (fun J2 m1 h => by c0fg; exact hJ1 m1 h)
+              (fun J2 hJ2 => by
+                have hDone : ∀ (m1 : Mem 64) (nw : BitVec 64),
+                    (array (t := i64) markPtr (markWs.set mtid.toNat nw) ⋆ (array (t := i64) clBuf
+                      clWs ⋆ (array (t := i32) v2tPtr v2tWs ⋆ R))) m1 →
+                    nw = (let old := markWs[mtid.toNat]'(by omega)
+                      if (code &&& 1#64) = 0#64 then (old &&& 0xFFFFFFFF00000000#64) ||| stampBv
+                      else (old &&& 0xFFFFFFFF#64) ||| (stampBv <<< 32)) →
+                    wp Γ Q X (.jump J2 ()) m1 := fun m1 nw hm1 hnw => by
+                  c0fg
+                  rw [← lrat_getD_eq (by omega : mtid.toNat < markWs.length) (dflt := 0#64),
+                    hstampBv] at hnw
+                  exact hJ2 m1 ⟨_, by simp [hmarkL], hstepTake ▸ lrat_markStamp_step_hit hv2tOk hok
+                    hs32 code hjBnd.2 mtid hmtidGet hneNone htidLt _ (by rw [hnw]), sep_mid3 hm1⟩
+                c0_hstraight; refine wp_jnz_split' (fun hc0B => ?_) (fun hc1B => ?_)
+                · have hc0 := lrat_bv_eq hc0B; try c0_hstraight
+                  refine lrat_wp_store_array_u64 markPtr mtid.toNat (by omega) hmMk
+                    (by dsimp [Arg.val]; exact hmAddr) fun m1 hm1 => by
+                    dsimp only [Arg.val] at hm1; refine hDone m1 _ hm1 ?_
+                    dsimp only; simp only [show (code &&& 1#64) = 0#64 from hc0, ↓reduceIte]; rfl
+                · have hc1 := lrat_bv_ne hc1B; try c0_hstraight
+                  refine lrat_wp_store_array_u64 markPtr mtid.toNat (by omega) hmMk
+                    (by dsimp [Arg.val]; exact hmAddr) fun m1 hm1 => by
+                    dsimp only [Arg.val] at hm1; refine hDone m1 _ hm1 ?_
+                    dsimp only; simp only [show (code &&& 1#64) ≠ 0#64 from hc1, ↓reduceIte]; rfl))
+      · have hjEq : jBv.toNat = nClNat := by
+          have := hnCl64 ▸ lrat_bv_ult_false hjGeB; omega
+        rw [hjEq, List.take_of_length_le (Nat.le_of_eq hclLen)] at hok
+        exact hkExit markWs ml hmarkL hok hml)
+
+private theorem wp_lrat_prem_mark_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
+    (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
+    {d : DagView} {litMap : Array LitMapEntry} {cl : CNF.Clause Nat}
+    {s : StepRec} {premTerms : List TermId} {factWs : List (BitVec 32)} {cert : List UInt8}
+    {certPtr stepPtr factArr ciBv totNBv : BitVec 64} {np32 : BitVec 32}
+    {stepIdx stepOff pos : Nat} {R : Mem 64 → Prop}
+    (kCheck : Tup Cont [[i32]] → Tup Val [i32, i32] → Val i32 → Expr Val Cont [i64])
+    (kNext : Expr Val Cont [i64])
+    (hcertFit : certPtr.toNat + cert.length < 2 ^ 64)
+    (hstepPtrW : stepPtr = certPtr + BitVec.ofNat 64 (4 * (stepOff / 4 + pos)))
+    (hstep4 : stepOff % 4 = 0)
+    (hnextLe : stepOff + 4 * (pos + 4 + s.header.nPrem.toNat) ≤ cert.length)
+    (hpremSz : s.prems.size = s.header.nPrem.toNat)
+    (hnpEq : s.header.nPrem.toBitVec = np32)
+    (hnPrem32 : s.header.nPrem.toNat + 1 < 2 ^ 32)
+    (hpremsAt : ∀ (j : Nat) (hj : j < s.prems.size),
+      s.prems[j] = UInt32.ofNat (u32AtBytes cert (stepOff / 4 + pos + 4 + j)))
+    (hresPrems : rawResolvePrems? stepIdx (decodeRawFacts factWs stepIdx) s.prems.toList =
+      some premTerms) (hnStepsLeFact : stepIdx ≤ factWs.length)
+    (_htotN32 : d.nNodes < 2 ^ 32) (htotNBv : totNBv.toNat = d.nNodes)
+    (hm0 : (bytes certPtr cert ⋆ (array (t := i32) factArr factWs ⋆ R)) m0)
+    (hret0 : Q (0#64, ()) m0)
+    (hkNext : (∃ ftid ∈ premTerms, DagFormulaEntailsClause d litMap cl.literals ftid.toNat) →
+      wp Γ Q X kNext m0)
+    (hkCheck : ∀ (J : Tup Cont [[i32]]) (et : Tup Val [i32, i32]) (ftidBv : Val i32),
+      et.fst = 0#32 → ftidBv.toNat < d.nNodes → UInt32.ofBitVec ftidBv ∈ premTerms →
+      (∀ newEnt : Val i32, (newEnt = 0#32 ∨ newEnt = 1#32) →
+        (newEnt = 1#32 → DagFormulaEntailsClause d litMap cl.literals ftidBv.toNat) →
+        J.fst (newEnt, ()) m0) → wp Γ Q X (kCheck J et ftidBv) m0) :
+    wp Γ Q X (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun hintT =>
+      .group (sig := [[i32, i32]]) (fun JsP => Blocks.cons (fun etT =>
+        .group (sig := [[]]) (fun _Js1 => Blocks.cons (fun _ =>
+          .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var etT.fst, Arg.imm 0, ()))
+            fun c0 => .jnz (Arg.var c0.fst) (.ret (Arg.imm 0, ())) kNext) Blocks.nil)
+        (fun Js1 => .let_ (Op.mk (.cmp .ule i32 .bool (by decide))
+            (Arg.var etT.snd.fst, Arg.var np32, ())) fun cLe => .jnz (Arg.var cLe.fst)
+            (.let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+              (Arg.var etT.fst, Arg.imm 0, ())) fun cE0 => .jnz (Arg.var cE0.fst)
+              (.group (sig := [[i32]]) (fun _Js2 => Blocks.cons (fun pT =>
+                .group (sig := [[i32]]) (fun _Js3 => Blocks.cons (fun neT =>
+                  .let_ (Op.mk (.add i32) (Arg.var etT.snd.fst, Arg.imm 1, ())) fun tr1 =>
+                  .jump JsP.fst (Arg.var neT.fst, Arg.var tr1.fst, ())) Blocks.nil) (fun Js3 =>
+                  .let_ (Op.mk (.cmp .ult i32 .bool (by decide))
+                    (Arg.var pT.fst, Arg.var np32, ())) fun cPLt => .jnz (Arg.var cPLt.fst)
+                    (.let_ (Op.mk (.zext 32 64) (Arg.var pT.fst, ())) fun p64 =>
+                     .let_ (Op.mk (.add i64) (Arg.imm 4, Arg.var p64.fst, ())) fun idx =>
+                     .call (as := [i64, i64]) (bs := [i32]) "cpc_rd_u32"
+                       (Arg.var stepPtr, Arg.var idx.fst, ()) fun pidT =>
+                     .let_ (Op.mk (.zext 32 64) (Arg.var pidT.fst, ())) fun pid64 =>
+                     .let_ (Op.mk (.mul i64) (Arg.var pid64.fst, Arg.imm 4, ())) fun fOff =>
+                     .let_ (Op.mk (.add i64) (Arg.var factArr, Arg.var fOff.fst, ())) fun fA =>
+                     .load i32 (Arg.var fA.fst) fun ftidT =>
+                     .group (sig := [[i32]]) (fun _Js4 => Blocks.cons (fun rT =>
+                       .jump Js3.fst (Arg.var rT.fst, ())) Blocks.nil) (fun Js4 =>
+                       .let_ (Op.mk (.zext 32 64) (Arg.var ftidT, ())) fun ft64 =>
+                       .let_ (Op.mk (.cmp .ult i64 .bool (by decide))
+                         (Arg.var ft64.fst, Arg.var totNBv, ())) fun cFt => .jnz (Arg.var cFt.fst)
+                         (kCheck Js4 etT ftidT)
+                         (.jump Js4.fst (Arg.var etT.fst, ()))))
+                    (.jump Js3.fst (Arg.var etT.fst, ())))) Blocks.nil) (fun Js2 =>
+                .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                  (Arg.var etT.snd.fst, Arg.imm 0, ())) fun cT0 => .jnz (Arg.var cT0.fst)
+                  (.jump Js2.fst (Arg.var hintT.fst, ()))
+                  (.let_ (Op.mk (.sub i32) (Arg.var etT.snd.fst, Arg.imm 1, ())) fun tm1 =>
+                   .jump Js2.fst (Arg.var tm1.fst, ())))) (.jump Js1.fst ()))
+            (.jump Js1.fst ()))) Blocks.nil)
+      (fun JsP => .jump JsP.fst (Arg.imm 0, Arg.imm 0, ()))) Blocks.nil) (fun Js =>
+        .let_ (Op.mk (.zext 32 64) (Arg.var np32, ())) fun np64 =>
+        .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var ciBv, Arg.var np64.fst, ()))
+          fun cCi => .jnz (Arg.var cCi.fst)
+          (.let_ (Op.mk (.trunc 64 32) (Arg.var ciBv, ())) fun ci32 =>
+           .jump Js.fst (Arg.var ci32.fst, ())) (.jump Js.fst (Arg.var np32, ())))) m0 := by
+  refine wp_join_same_uncond (fun Js hintT => ?_) (fun Js hJs => by
+    c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun _ => ?_) <;> c0fg <;>
+      exact hJs _)
+  refine wp_loop_inv (ts := [i32, i32]) (fun (entBv, tryBv, ()) ml => ml = m0 ∧
+      tryBv.toNat ≤ s.header.nPrem.toNat + 1 ∧ (entBv = 0#32 ∨ entBv = 1#32) ∧
+      (entBv = 1#32 → ∃ ftid ∈ premTerms, DagFormulaEntailsClause d litMap cl.literals ftid.toNat))
+    (fun (_, tryBv, ()) _ => s.header.nPrem.toNat + 1 - tryBv.toNat)
     (fun Jp hJp => by
-      c0_hfast_nogrp_nobound; exact hJp (0#32, 0#32, ()) mI3
-        ⟨rfl, Nat.zero_le _, Or.inl rfl, fun h => absurd h (by decide)⟩)
-    (fun Jp (entBv, pBv, ()) mLP ⟨hmLP, hpLe, hent01, hentOk⟩ ihP => ?_)
-  subst mLP; c0_hstraight; refine wp_join_state (fun _ : Unit => ()) (fun _ m' => m' = mI3)
-    (fun _ _ m' hm' => by
-      subst m'; try dsimp only [Blocks.get]; c0_hstraight
-      refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hret0I3) (fun hentNe0B => ?_)
-      have hent1 : entBv = 1#32 := hent01.resolve_left
-        (of_decide_eq_false (by dsimp [Arg.val] at hentNe0B; exact hentNe0B))
-      c0_hfast_nogrp_nobound; exact hNextCi (hentOk hent1))
-    (fun JpExit hJpExit => ?_)
-  refine wp_jnz_split' (fun hpLtB => ?_) (fun _ => by
-    c0_hfast_nogrp_nobound; exact hJpExit () mI3 rfl)
+      c0fg
+      exact hJp (0#32, 0#32, ()) m0 ⟨rfl, Nat.zero_le _, Or.inl rfl, fun h => absurd h (by decide)⟩)
+    (fun Jp (entBv, tryBv, ()) ml ⟨hml, htryLe, hent01, hentOk⟩ hJp => ?_)
+  subst ml; refine wp_join0_same
+    (entBv = 1#32 → ∃ ftid ∈ premTerms, DagFormulaEntailsClause d litMap cl.literals ftid.toNat)
+    (fun _ hOk => by
+      c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hret0) fun hne0 => ?_
+      have h1 : entBv = 1#32 := hent01.resolve_left (lrat_bv_ne hne0)
+      exact hkNext (hOk h1)) (fun Jexit hJexit => ?_)
+  c0_hstraight; refine wp_jnz_split' (fun htrLeB => ?_) (fun _ => by c0fg; exact hJexit hentOk)
+  c0_hstraight; refine wp_jnz_split' (fun he0B => ?_) (fun _ => by c0fg; exact hJexit hentOk)
+  have hnpNat : np32.toNat = s.header.nPrem.toNat := by rw [← hnpEq, UInt32.toNat_toBitVec]
+  have htrLeNp : tryBv.toNat ≤ s.header.nPrem.toNat := hnpNat ▸ lrat_bv_ule_true htrLeB
+  refine wp_join_same_uncond (fun _ (pBv, ()) => ?_) (fun Js2 hJs2 => by
+    c0_hstraight
+    refine wp_jnz_split' (fun _ => ?_) (fun _ => ?_) <;> c0fg <;> exact hJs2 _)
+  refine wp_join_same (fun (neBv, ()) => (neBv = 0#32 ∨ neBv = 1#32) ∧
+      (neBv = 1#32 → ∃ ftid ∈ premTerms, DagFormulaEntailsClause d litMap cl.literals ftid.toNat))
+    (fun _ (neBv, ()) ⟨hne01, hneOk⟩ => by
+      c0fg; have htr1 : (tryBv + 1#32).toNat = tryBv.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      exact hJp (neBv, tryBv + 1#32, ()) m0 (by dsimp only; rw [htr1]; omega)
+        ⟨rfl, by rw [htr1]; omega, hne01, hneOk⟩) (fun Js3 hJs3 => ?_)
   c0_hstraight
-  refine wp_jnz_split' (fun _ => ?_) (fun _ => by c0_hfast_nogrp_nobound; exact hJpExit () mI3 rfl)
-  have hpLt : pBv.toNat < s.header.nPrem.toNat := by
-    have h : pBv.ult npBv = true := by
-      dsimp [Arg.val, liftCmp, CmpOp.evalBits] at hpLtB; exact hpLtB
-    rw [BitVec.ult, decide_eq_true_eq, hnpEq] at h; exact h
-  have hpLtSz : pBv.toNat < s.prems.size := (by rw [hpremSz]; exact hpLt)
+  refine wp_jnz_split' (fun hpLtB => ?_) (fun _ => by
+    c0fg; exact hJs3 (entBv, ()) ⟨hent01, hentOk⟩)
+  have hpLt : pBv.toNat < s.header.nPrem.toNat := hnpNat ▸ lrat_bv_ult_true hpLtB
+  have hpLtSz : pBv.toNat < s.prems.size := by rw [hpremSz]; exact hpLt
   have h4p : ((4 : Val i64) + BitVec.setWidth 64 pBv).toNat = 4 + pBv.toNat := by
-    have hp32 := pBv.isLt; rw [bv64_add_toNat (by
-        rw [show (4 : Val i64).toNat = 4 from rfl, bv32_setWidth64_toNat]; omega),
+    have hp32 := pBv.isLt
+    rw [bv64_add_toNat
+      (by rw [show (4 : Val i64).toNat = 4 from rfl, bv32_setWidth64_toNat]; omega),
       show (4 : Val i64).toNat = 4 from rfl, bv32_setWidth64_toNat]
   try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
-  refine ⟨certPtr, cert, stepOff / 4 + pos, _, hstepPtrW, hcertFit,
-    by rw [h4p]; omega, hmCertI3, ?_⟩
-  dsimp only; have hpidEq : BitVec.ofNat 32 (u32AtBytes cert (stepOff / 4 + pos + ((4 : Val i64) +
+  refine ⟨certPtr, cert, stepOff / 4 + pos, _, hstepPtrW, hcertFit, by rw [h4p]; omega, hm0, ?_⟩
+  dsimp only
+  have hpidEq : BitVec.ofNat 32 (u32AtBytes cert (stepOff / 4 + pos + ((4 : Val i64) +
       BitVec.setWidth 64 pBv).toNat)) = (s.prems[pBv.toNat]'hpLtSz).toBitVec := by
-    dsimp only [stepOff]; rw [h4p, show c.header.layout.stepOff / 4 + pos + (4 + pBv.toNat) =
-        c.header.layout.stepOff / 4 + pos + 4 + pBv.toNat by omega,
+    rw [h4p, show stepOff / 4 + pos + (4 + pBv.toNat) = stepOff / 4 + pos + 4 + pBv.toNat by omega,
       hpremsAt pBv.toNat hpLtSz]; rfl
   rw [hpidEq]
   rcases rawResolvePrems?_getElem hresPrems hnStepsLeFact pBv.toNat (by simpa using hpLtSz) with
     ⟨hpidFw, _, _, hftidMem⟩
   simp only [Array.getElem_toList] at hpidFw hftidMem; let pid := s.prems[pBv.toNat]'hpLtSz
-  have hmFactI3 : (array (t := i32) factArrPtr ws.fact ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
-      bytes workPtr ws.state.toBytes ⋆ array (t := i64) (scr + 96#64) [scr + 128#64, o0p, nLitsBv]
-      ⋆ array (t := i64) (scr + 128#64) clWsP ⋆ Rf)) mI3 := sep_cast hmEntBase (by ac_rfl)
-  have hpidMul4 : (BitVec.setWidth 64 pid.toBitVec) * 4#64 = BitVec.ofNat 64 (4 * pid.toNat) := by
-    have hp32 := pid.toNat_lt
-    have hp4 : 4 * (BitVec.setWidth 64 pid.toBitVec).toNat < 2 ^ 64 := by
-      rw [bv32_setWidth64_toNat]; change 4 * pid.toNat < 2 ^ 64; omega
-    apply BitVec.eq_of_toNat_eq
-    rw [bv64_mul4_toNat_of_lt hp4, bv32_setWidth64_toNat,
-      bv64_ofNat_toNat_of_lt (by change 4 * pid.toNat < 2 ^ 64; omega)]; rfl
-  (try c0_hstraight); refine lrat_wp_load_array_u32_loc factArrPtr pid.toNat hpidFw hmFactI3
-    (by dsimp [Arg.val, pid]; rw [hpidMul4]) ?_
-  let ftidBv := ws.fact[pid.toNat]'hpidFw
-  have hmStI3 : (bytes workPtr ws.state.toBytes ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ array (t
-      := i32) factArrPtr ws.fact ⋆ array (t := i64) (scr + 96#64) [scr + 128#64, o0p, nLitsBv] ⋆
-      array (t := i64) (scr + 128#64) clWsP ⋆ Rf)) mI3 := sep_cast hmEntBase (by ac_rfl)
-  refine wp_join_state (fun eN : BitVec 32 => (eN, ()))
-    (fun eN m' => m' = mI3 ∧ (eN = 0#32 ∨ eN = 1#32) ∧
-      (eN = 1#32 → ∃ ftid ∈ premTerms, DagFormulaEntailsClause d litMap cl.literals ftid.toNat))
-    (fun _ eN m' ⟨hm', he01, heOk⟩ => by
-      subst m'; try dsimp only [Blocks.get]; c0_hfast_nogrp_nobound
-      have hp1 : (pBv + 1#32).toNat = pBv.toNat + 1 := by
-        have h2 := s.header.nPrem.toNat_lt
-        rw [BitVec.toNat_add, show (1#32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-      exact ihP (eN, pBv + 1#32, ()) mI3 (by dsimp only; rw [hp1]; omega)
-        ⟨rfl, by omega, he01, heOk⟩)
-    (fun JeN hJeN => ?_)
-  (try c0_hstraight); refine wp_load_state_u32 108 hmStI3 (congrArg (_ + ·) rfl) (by decide)
-    ws.state.slice_total_nodes ?_
-  rw [hstTotN]; c0_hstraight
-  refine wp_jnz_split' (fun hftLtB => ?_) (fun _ => by
-    c0_hfast_nogrp_nobound; exact hJeN entBv mI3 ⟨rfl, hent01, hentOk⟩)
-  have hftLt : ftidBv.toNat < d.nNodes := by
-    have h : ftidBv.toNat < (BitVec.ofNat 32 d.nNodes).toNat := by
-      dsimp [Arg.val] at hftLtB; simpa [BitVec.ult] using hftLtB
-    rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotN32] at h
-  have hmEntCall : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆ array
-      (t := i64) (scr + 96#64) [scr + 128#64, o0p, nLitsBv] ⋆ array (t := i64) (scr + 128#64) clWsP
-      ⋆ (array (t := i32) factArrPtr ws.fact ⋆ Rf)) mI3 := sep_cast hmEntBase (by ac_rfl)
-  refine wp_join_state (fun eIn : BitVec 32 => (eIn, ())) (fun eIn m' => JeN (eIn, ()) m')
-    (fun _ _ _ hJ => by simp only [Blocks.get, wp]; exact hJ)
-    (fun Jinner hJinner => ?_)
-  try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hEntails
-  refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-    allSorts, allSyms, allNodes, ws.state, lmOff, litMap, scr + 128#64, o0p, nLitsBv, clWsP, _,
-    hctx, hstEq, hftLt, hlmPtrEq, hlmBnd, hdecLm, hLmValid,
-    by rw [hnClBvNat]; exact hnClLeP, hclBufFit, hinfoPtrFit, hmEntCall, fun rEnt _ hrEntOk => ?_⟩
-  c0_hstraight; refine wp_jnz_split'
-    (fun hrEnt1B => by
-      c0_hfast_nogrp_nobound
-      have hrEnt1 : rEnt = 1#64 := of_decide_eq_true (by dsimp [Arg.val] at hrEnt1B; exact hrEnt1B)
-      have hentCl := hrEntOk hrEnt1; rw [hnClBvNat, ← hclLits] at hentCl
-      exact hJinner 1#32 mI3 (hJeN 1#32 mI3 ⟨rfl, Or.inr rfl,
-        fun _ => ⟨UInt32.ofBitVec ftidBv, hftidMem, hentCl⟩⟩))
-    (fun _ => by
-      c0_hfast_nogrp_nobound; exact hJinner entBv mI3 (hJeN entBv mI3 ⟨rfl, hent01, hentOk⟩))
-private theorem wp_lrat_tail_check {Γ : Env} {Q : Post [i64]} {X : XPost} {mL : Mem 64} (hSkip :
-    Γ.Has "cpc_lrat_skip_ws_comments" cpcLratSkipWsCommentsSpec) (hLrat : Γ.Has "lrat_check_bytes"
-    lratCheckBytesExactSpec) {in0Ptr certPtr workPtr dimPtr dimEnd dimLenBv lratPtr lratLenBv scr
-    swBv : BitVec 64} {in0 cert dimBytes lratBytes rest0 : List UInt8} {p : Prob} {c : Cert} {ws :
-    CpcWork} {s : StepRec} {premTerms : List TermId} {lmOff nLits dimOff dimLen lratOff lratLen :
-    Nat} {litMap : Array LitMapEntry} {cnfAcc : CNF Nat} {wl : WorkLayout} {remScr mv nc curIdx :
-    Nat} {Rskip F : Mem 64 → Prop} (hscrEq : scr = workPtr + BitVec.ofNat 64 wl.scratchOff)
-    (hswLeRem : swBv.toNat ≤ remScr) (hscrFit : scr.toNat + remScr < 2 ^ 64) (hcertFit :
-    certPtr.toNat + cert.length < 2 ^ 64) (hdimPtrEq : dimPtr = certPtr + BitVec.ofNat 64
-    (c.header.layout.auxOff + dimOff)) (hlratPtrEq : lratPtr = certPtr + BitVec.ofNat 64
-    (c.header.layout.auxOff + lratOff)) (hdimBytesDef : dimBytes = sliceBytes cert
-    (c.header.layout.auxOff + dimOff) dimLen) (hlratBytesDef : lratBytes = sliceBytes cert
-    (c.header.layout.auxOff + lratOff) lratLen) (hdimEndEq : dimEnd = dimPtr + BitVec.ofNat 64
-    dimBytes.length) (hdimLenBv : dimLenBv = BitVec.ofNat 64 dimBytes.length) (hlratLenBv :
-    lratLenBv = BitVec.ofNat 64 lratBytes.length) (hdimBnd : c.header.layout.auxOff + dimOff +
-    dimLen ≤ cert.length) (hlratBnd : c.header.layout.auxOff + lratOff + lratLen ≤ cert.length)
-    (hdisjDL : dimOff + dimLen ≤ lratOff ∨ lratOff + lratLen ≤ dimOff) (hdimFit : dimPtr.toNat +
-    dimBytes.length < 2 ^ 64) (hlratFit : lratPtr.toNat + lratBytes.length < 2 ^ 64) (hcurLe :
-    curIdx ≤ dimBytes.length) (hphDim : parseHeader dimBytes = some (mv, nc, rest0)) (hpcInv :
-    parseClauses mv nc CNF.empty rest0 = parseClauses mv 0 cnfAcc (dimBytes.drop curIdx)) (hsubArgs
-    : s.subLratArgs? = some ⟨lmOff, nLits, dimOff, dimLen, lratOff, lratLen⟩) (hdecLm :
-    decodeLitMap? c.aux lmOff nLits = some litMap) (hLmValid : RawLitMapValid ⟨p, c⟩ litMap)
-    (hdimAuxEq : sliceBytes c.aux dimOff dimLen = dimBytes) (hcnfEnt : ∀ cl ∈
-    cnfAcc.clauses.toList, ∃ ftid ∈ premTerms, DagFormulaEntailsClause ⟨p, c⟩ litMap cl.literals
-    ftid.toNat) (hmSkip : (bytes dimPtr dimBytes ⋆ Rskip) mL) (hmWorkL : (bytes in0Ptr in0 ⋆ bytes
-    certPtr cert ⋆ CpcWork.At workPtr wl remScr ws ⋆ F) mL) (hQ : ∀ (r : BitVec 64) (m' : Mem 64),
-    (r = 0#64 ∨ r = 1#64) → (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl remScr
-    ws ⋆ F) m' → (r = 1#64 → RawSubLratStepOk p c s premTerms) → Q (r, ()) m') : wp Γ Q X (.call
-    (as := [i64, i64]) (bs := [i64]) "cpc_lrat_skip_ws_comments" (Arg.var (dimPtr + BitVec.ofNat 64
-    curIdx), Arg.var dimEnd, ()) fun endT => .let_ (Op.mk (.cmp .ne i64 .bool (by decide)) (Arg.var
-    endT.fst, Arg.var dimEnd, ())) fun cNe => .jnz (Arg.var cNe.fst) (.ret (Arg.imm 0, ())) (.call
-    (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "lrat_check_bytes" (Arg.var dimPtr,
-    Arg.var dimLenBv, Arg.var lratPtr, Arg.var lratLenBv, Arg.var scr, Arg.var swBv, ()) fun rT =>
-    .group (sig := [[i64]]) (fun _ => Blocks.cons (fun rc => .ret (Arg.var rc.fst, ())) Blocks.nil)
-    fun Js => .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var rT.fst, Arg.imm 1, ())) fun
-    cEq => .jnz (Arg.var cEq.fst) (.jump Js.fst (Arg.imm 1, ())) (.jump Js.fst (Arg.imm 0, ()))))
-    mL := by
-  have hret0L : Q (0#64, ()) mL := hQ 0#64 mL (Or.inl rfl) hmWorkL (fun h => absurd h (by decide))
-  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSkip
-  refine ⟨dimPtr, dimBytes, curIdx, _, hdimFit, hcurLe, rfl, hdimEndEq, hmSkip,
-    fun endIdx _ hendLe hskipEnd => ?_⟩
+  have hmFact : (array (t := i32) factArr factWs ⋆ (bytes certPtr cert ⋆ R)) m0 :=
+    sep_cast hm0 (by ac_rfl)
+  try c0_hstraight
+  refine lrat_wp_load_array_u32_loc factArr pid.toNat hpidFw hmFact
+    (by dsimp [Arg.val, pid]; rw [lrat_bv32_mul4, UInt32.toNat_toBitVec]) ?_
+  let ftidBv := factWs[pid.toNat]'hpidFw
+  refine wp_join_same (fun (rBv, ()) => (rBv = 0#32 ∨ rBv = 1#32) ∧
+      (rBv = 1#32 → ∃ ftid ∈ premTerms, DagFormulaEntailsClause d litMap cl.literals ftid.toNat))
+    (fun _ (rBv, ()) hr => by c0fg; exact hJs3 (rBv, ()) hr)
+    (fun Js4 hJs4 => ?_)
   c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hret0L) (fun hendEqB => ?_)
-  have hendIdx : endIdx = dimBytes.length := by
-    have heq : dimPtr + BitVec.ofNat 64 endIdx = dimEnd :=
-      bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hendEqB; exact hendEqB)
-    rw [hdimEndEq] at heq; have hn := congrArg BitVec.toNat heq
-    rw [bv64_add_toNat (by rw [bv64_ofNat_toNat_of_lt (by omega)]; omega),
-      bv64_add_toNat (by rw [bv64_ofNat_toNat_of_lt (by omega)]; omega),
-      bv64_ofNat_toNat_of_lt (by omega), bv64_ofNat_toNat_of_lt (by omega)] at hn; omega
-  subst hendIdx
-  have hparseDim : parseDimacs dimBytes = some cnfAcc := by
-    unfold parseDimacs; simp only [hphDim, Bind.bind, Option.bind]
-    rw [hpcInv, parseClauses_zero_of_empty (by rw [← hskipEnd, List.drop_length])]
-  let RworkRest : Mem 64 → Prop := bytes workPtr ws.state.toBytes ⋆ array (t := i32) (workPtr +
-      BitVec.ofNat 64 wl.factOff) ws.fact ⋆ array (t := i32) (workPtr + BitVec.ofNat 64
-      wl.scopeOff) ws.scope ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-      bytes in0Ptr in0 ⋆ F
-  have hmUnpL : (region scr remScr ⋆ bytes certPtr cert ⋆ RworkRest) mL := by
-    have h1 := hmWorkL; rw [cpcWorkAt_eq, ← hscrEq] at h1
-    exact sep_cast h1 (by dsimp [RworkRest]; ac_rfl)
-  have hspSw := region_split_eq (a := scr) (n1 := swBv.toNat) (n2 := remScr - swBv.toNat)
-    (n := remScr) (by omega) (by omega)
-  obtain ⟨Fdl, hsplitDL⟩ := bytes_split_two_disjoint_loc certPtr cert (c.header.layout.auxOff +
-    dimOff) dimLen (c.header.layout.auxOff + lratOff) lratLen hdimBnd hlratBnd
-    (by rcases hdisjDL with h | h <;> first | (left; omega) | (right; omega)) (by omega)
-  rw [← hdimPtrEq, ← hlratPtrEq, ← hdimBytesDef, ← hlratBytesDef] at hsplitDL
-  have hmLratCall : ((Eq (dimBytes.At dimPtr) ⋆ Eq (lratBytes.At lratPtr) ⋆ region scr swBv.toNat)
-      ⋆ (Fdl ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆ RworkRest)) mL :=
-      by
-    rw [hspSw, hsplitDL] at hmUnpL; exact sep_cast hmUnpL (by dsimp [bytes]; ac_rfl)
-  have hargsLrat : (dimPtr, dimLenBv, lratPtr, lratLenBv, scr, swBv, ()) = (dimPtr, BitVec.ofNat 64
-      dimBytes.length, lratPtr, BitVec.ofNat 64 lratBytes.length, scr, BitVec.ofNat 64 swBv.toNat,
-      ()) := by
-    rw [hdimLenBv, hlratLenBv, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hLrat
-  refine ⟨dimPtr, lratPtr, scr, dimBytes, lratBytes, swBv.toNat, _,
-    hargsLrat, hdimFit, hlratFit, by omega, hmLratCall, fun rL mF hrLDef hmF => ?_⟩
-  have hmWorkF : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl remScr ws ⋆ F) mF :=
-    by
-      have h1 : ((region scr swBv.toNat ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr -
-          swBv.toNat)) ⋆ (bytes dimPtr dimBytes ⋆ bytes lratPtr lratBytes ⋆ Fdl) ⋆ RworkRest) mF :=
-        sep_cast hmF (by dsimp [bytes]; ac_rfl)
-      rw [← hspSw, ← hsplitDL] at h1; rw [cpcWorkAt_eq, ← hscrEq]
-      exact sep_cast h1 (by dsimp [RworkRest]; ac_rfl)
-  dsimp only; c0_hstraight; refine wp_join_state (fun rc : BitVec 64 => (rc, ()))
-    (fun rc m' => m' = mF ∧ (rc = 0#64 ∨ rc = 1#64) ∧
-      (rc = 1#64 → RawSubLratStepOk p c s premTerms))
-    (fun _ rc m' ⟨hm', h01, hok⟩ => by
-      subst m'; simp only [Blocks.get, wp]; exact hQ rc mF h01 hmWorkF hok)
-    (fun Jret hJret => ?_)
-  refine wp_jnz_split'
-    (fun hrL1B => by
-      c0_hfast_nogrp_nobound
-      have hrL1 : rL = 1#64 := of_decide_eq_true (by dsimp [Arg.val] at hrL1B; exact hrL1B)
-      have hrunTrue : runLratCheckBytes dimBytes lratBytes swBv.toNat = true := by
-        rw [hrLDef] at hrL1; cases h : runLratCheckBytes dimBytes lratBytes swBv.toNat
-        · rw [h] at hrL1; exact absurd hrL1 (by decide)
-        · rfl
-      obtain ⟨cnf', hparse', hunsat'⟩ := runLratCheckBytes_sound hrunTrue
-      obtain rfl : cnfAcc = cnf' := Option.some.inj (hparseDim.symm.trans hparse')
-      exact hJret 1#64 mF ⟨rfl, Or.inr rfl, fun _ =>
-        ⟨⟨lmOff, nLits, dimOff, dimLen, lratOff, lratLen⟩, litMap, cnfAcc, hsubArgs, hdecLm,
-          hLmValid, by rw [hdimAuxEq]; exact hparseDim, hunsat', hcnfEnt⟩⟩)
-    (fun _ => by
-      c0_hfast_nogrp_nobound; exact hJret 0#64 mF ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩)
-private theorem wp_lrat_clause_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mH : Mem 64} (p : Prob)
-    (c : Cert) (premTerms : List TermId) (litMap : Array LitMapEntry) (hParseCl : Γ.Has
-    "cpc_lrat_parse_clause" cpcLratParseClauseSpec) {certPtr dimPtr dimEnd mvBv ncBv scr outPtr
-    infoPtr clBufPtr clCapBv nLitsBv cur0Bv : BitVec 64} {o0 o1 i0 i1 i2 : BitVec 64} {clWs0 : List
-    (BitVec 64)} {cert dimBytes rest0 : List UInt8} {mv nc clCap : Nat} {RdimRest RemScr Rfix : Mem
-    64 → Prop} {kPrem : Tup Cont [[i64, i64]] → Tup Val [i64, i64] → Val i64 → Val i64 → Expr Val
-    Cont [i64]} {kTail : Tup Val [i64, i64] → Expr Val Cont [i64]} (hcertDimEq : bytes certPtr cert
-    = (bytes dimPtr dimBytes ⋆ RdimRest)) (houtEq : outPtr = scr + 80#64) (hinfoEq : infoPtr = scr
-    + 96#64) (hclBufEq : clBufPtr = scr + 128#64) (hdimEndEq : dimEnd = dimPtr + BitVec.ofNat 64
-    dimBytes.length) (hdimFit : dimPtr.toNat + dimBytes.length < 2 ^ 64) (hcur0Eq : cur0Bv = dimPtr
-    + BitVec.ofNat 64 (dimBytes.length - rest0.length)) (hrest0Eq : rest0 = dimBytes.drop
-    (dimBytes.length - rest0.length)) (hrest0Le : rest0.length ≤ dimBytes.length) (hmvNat :
-    mvBv.toNat = mv) (hmvB : mv < dimacsBound) (hncNat : ncBv.toNat = nc) (_hncB : nc <
-    dimacsBound) (hcapNat : clCapBv.toNat = clCap) (hcl0L : clWs0.length = clCap) (hclBufFit :
-    clBufPtr.toNat + 8 * clCap < 2 ^ 64) (houtPtrFit : outPtr.toNat + 16 < 2 ^ 64) (hmReg80 :
-    (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0, o1] ⋆ array (t :=
-    i64) (scr + 96#64) [i0, i1, i2] ⋆ array (t := i64) (scr + 128#64) clWs0 ⋆ RemScr ⋆ Rfix) mH)
-    (hret0All : ∀ o0' o1' i0' i1' i2' clWs' m', clWs'.length = clCap → (region scr 80 ⋆ bytes
-    certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0', o1'] ⋆ array (t := i64) (scr + 96#64) [i0',
-    i1', i2'] ⋆ array (t := i64) (scr + 128#64) clWs' ⋆ RemScr ⋆ Rfix) m' → Q (0#64, ()) m')
-    (hkPrem : ∀ (Js : Tup Cont [[i64, i64]]) (curIdx : Nat) (ciBv : BitVec 64) (nClNat nxtIdx :
-    Nat) (cl : CNF.Clause Nat) (o0p o1p : BitVec 64) (clWsP : List (BitVec 64)) (mI3 : Mem 64),
-    ciBv.toNat < nc → nClNat ≤ clWsP.length → o0p.toNat = nClNat → o1p = dimPtr + BitVec.ofNat 64
-    nxtIdx → clWsP.length = clCap → cl.literals = (clWsP.take nClNat).map decodeLratClCode →
-    (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0p, o1p] ⋆ array (t :=
-    i64) (scr + 96#64) [scr + 128#64, o0p, nLitsBv] ⋆ array (t := i64) (scr + 128#64) clWsP ⋆
-    RemScr ⋆ Rfix) mI3 → ((∃ ftid ∈ premTerms, DagFormulaEntailsClause ⟨p, c⟩ litMap cl.literals
-    ftid.toNat) → Js.fst (o1p, ciBv + 1#64, ()) mI3) → wp Γ Q X (kPrem Js (dimPtr + BitVec.ofNat 64
-    curIdx, ciBv, ()) o0p o1p) mI3) (hkTail : ∀ (curIdx : Nat) (ciBv : BitVec 64) (cnfAcc : CNF
-    Nat) (o0c o1c i0c i1c i2c : BitVec 64) (clWsC : List (BitVec 64)) (mL : Mem 64), curIdx ≤
-    dimBytes.length → clWsC.length = clCap → parseClauses mv nc CNF.empty rest0 = parseClauses mv 0
-    cnfAcc (dimBytes.drop curIdx) → (∀ cl ∈ cnfAcc.clauses.toList, ∃ ftid ∈ premTerms,
-    DagFormulaEntailsClause ⟨p, c⟩ litMap cl.literals ftid.toNat) → (region scr 80 ⋆ bytes certPtr
-    cert ⋆ array (t := i64) (scr + 80#64) [o0c, o1c] ⋆ array (t := i64) (scr + 96#64) [i0c, i1c,
-    i2c] ⋆ array (t := i64) (scr + 128#64) clWsC ⋆ RemScr ⋆ Rfix) mL → wp Γ Q X (kTail (dimPtr +
-    BitVec.ofNat 64 curIdx, ciBv, ())) mL) : wp Γ Q X (.group (sig := [[i64, i64]]) (fun Js =>
-    Blocks.cons (fun ccT => .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var ccT.snd.fst,
-    Arg.var ncBv, ())) fun cCi => .jnz (Arg.var cCi.fst) (.call (as := [i64, i64, i64, i64, i64,
-    i64]) (bs := [i64]) "cpc_lrat_parse_clause" (Arg.var ccT.fst, Arg.var dimEnd, Arg.var mvBv,
-    Arg.var clBufPtr, Arg.var clCapBv, Arg.var outPtr, ()) fun rcT => .let_ (Op.mk (.cmp .eq i64
-    .bool (by decide)) (Arg.var rcT.fst, Arg.imm 0, ())) fun cRc0 => .jnz (Arg.var cRc0.fst) (.ret
-    (Arg.imm 0, ())) (.let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun i0s => .let_ (Op.mk (.mul
-    i64) (Arg.var i0s.fst, Arg.imm 8, ())) fun o0m => .let_ (Op.mk (.add i64) (Arg.var outPtr,
-    Arg.var o0m.fst, ())) fun p0a => .load i64 (Arg.var p0a.fst) fun ldN => .let_ (Op.mk (.sext 32
-    64) (Arg.imm 1, ())) fun i1s => .let_ (Op.mk (.mul i64) (Arg.var i1s.fst, Arg.imm 8, ())) fun
-    o1m => .let_ (Op.mk (.add i64) (Arg.var outPtr, Arg.var o1m.fst, ())) fun p1a => .load i64
-    (Arg.var p1a.fst) fun ldNxt => .let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun s0s => .let_
-    (Op.mk (.mul i64) (Arg.var s0s.fst, Arg.imm 8, ())) fun s0m => .let_ (Op.mk (.add i64) (Arg.var
-    infoPtr, Arg.var s0m.fst, ())) fun sp0 => .store (t := i64) (Arg.var clBufPtr) (Arg.var
-    sp0.fst) (.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun s1s => .let_ (Op.mk (.mul i64)
-    (Arg.var s1s.fst, Arg.imm 8, ())) fun s1m => .let_ (Op.mk (.add i64) (Arg.var infoPtr, Arg.var
-    s1m.fst, ())) fun sp1 => .store (t := i64) (Arg.var ldN) (Arg.var sp1.fst) (.let_ (Op.mk (.sext
-    32 64) (Arg.imm 2, ())) fun s2s => .let_ (Op.mk (.mul i64) (Arg.var s2s.fst, Arg.imm 8, ()))
-    fun s2m => .let_ (Op.mk (.add i64) (Arg.var infoPtr, Arg.var s2m.fst, ())) fun sp2 => .store (t
-    := i64) (Arg.var nLitsBv) (Arg.var sp2.fst) (kPrem Js ccT ldN ldNxt))))) (kTail ccT))
-    Blocks.nil) (fun Js => .jump Js.fst (Arg.var cur0Bv, Arg.imm 0, ()))) mH := by
-  subst houtEq; subst hinfoEq; subst hclBufEq; let d : DagView := ⟨p, c⟩
-  refine wp_loop_inv (ts := [i64, i64]) (fun (curBv, ciBv, ()) mL => ciBv.toNat ≤ nc ∧ ∃ (curIdx :
-    Nat) (cnfAcc : CNF Nat) (o0c o1c i0c i1c i2c : BitVec 64) (clWsC : List (BitVec 64)), curIdx ≤
-    dimBytes.length ∧ curBv = dimPtr + BitVec.ofNat 64 curIdx ∧ clWsC.length = clCap ∧ parseClauses
-    mv nc CNF.empty rest0 = parseClauses mv (nc - ciBv.toNat) cnfAcc (dimBytes.drop curIdx) ∧ (∀ cl
-    ∈ cnfAcc.clauses.toList, ∃ ftid ∈ premTerms, DagFormulaEntailsClause d litMap cl.literals
-    ftid.toNat) ∧
-        (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0c, o1c] ⋆
-          array (t := i64) (scr + 96#64) [i0c, i1c, i2c] ⋆
-          array (t := i64) (scr + 128#64) clWsC ⋆ RemScr ⋆ Rfix) mL)
-    (fun (_, ciBv, ()) _ => nc - ciBv.toNat)
-    (fun Jci hJci => by
-      c0_hfast_nogrp_nobound; exact hJci (cur0Bv, 0#64, ()) mH
-        ⟨Nat.zero_le _, dimBytes.length - rest0.length, CNF.empty, o0, o1, i0, i1, i2, clWs0,
-          by omega, hcur0Eq, hcl0L, by simp [← hrest0Eq],
-          fun _ hmem => by simp [CNF.empty] at hmem, hmReg80⟩)
-    (fun Jci (curBv, ciBv, ()) mL
-      ⟨hciLe, curIdx, cnfAcc, o0c, o1c, i0c, i1c, i2c, clWsC,
-       hcurLe, hcurEq, hclCL, hpcInv, hcnfEnt, hmL⟩ ihCi => ?_)
-  subst hcurEq; c0_hstraight; refine wp_jnz_split' (fun hciLtB => ?_) (fun hciGeB => ?_)
-  · have hciLt : ciBv.toNat < nc := by
-      have h : ciBv.toNat < ncBv.toNat := by
-        dsimp [Arg.val] at hciLtB; simpa [BitVec.ult] using hciLtB
-      rwa [hncNat] at h
-    have hmParseCl : (bytes dimPtr dimBytes ⋆ array (t := i64) (scr + 128#64) clWsC ⋆ array (t :=
-        i64) (scr + 80#64) [o0c, o1c] ⋆ (RdimRest ⋆ region scr 80 ⋆ array (t := i64) (scr + 96#64)
-        [i0c, i1c, i2c] ⋆ RemScr ⋆ Rfix)) mL := by
-      have h1 := hmL; rw [hcertDimEq] at h1; exact sep_cast h1 (by ac_rfl)
-    try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hParseCl
-    refine ⟨dimPtr, dimBytes, curIdx, clWsC, o0c, o1c, _,
-      hdimFit, hcurLe, rfl, hdimEndEq, by rw [hcapNat, hclCL],
-      by rwa [hclCL], houtPtrFit, by rw [hmvNat]; exact hmvB, hmParseCl,
-      fun rcP o0p o1p clWsP mP h01P hclPL hmP hparseOk => ?_⟩
-    have hmPFull : (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0p, o1p]
-        ⋆ array (t := i64) (scr + 96#64) [i0c, i1c, i2c] ⋆ array (t := i64) (scr + 128#64) clWsP ⋆
-        RemScr ⋆ Rfix) mP := by
-      rw [hcertDimEq]; exact sep_cast hmP (by ac_rfl)
-    c0_hstraight; refine wp_jnz_split'
-      (fun _ => by
-        c0_hfast_nogrp_nobound; exact hret0All _ _ _ _ _ _ mP (hclPL.trans hclCL) hmPFull)
-      (fun hrcPNeB => ?_)
-    obtain ⟨nClNat, nxtIdx, cl, _, hnxtLe, hnClLeP, ho0p, ho1p, hparseCl, hclLits⟩ :=
-      hparseOk (h01P.resolve_left
-        (of_decide_eq_false (by dsimp [Arg.val] at hrcPNeB; exact hrcPNeB)))
-    rw [hmvNat] at hparseCl; have hmOutP : (array (t := i64) (scr + 80#64) [o0p, o1p] ⋆
-        (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 96#64) [i0c, i1c, i2c] ⋆
-         array (t := i64) (scr + 128#64) clWsP ⋆ RemScr ⋆ Rfix)) mP := sep_cast hmPFull (by ac_rfl)
+  refine wp_jnz_split' (fun hftLtB => ?_) (fun _ => by
+    c0fg; exact hJs4 (entBv, ()) ⟨hent01, hentOk⟩)
+  have hftLt : ftidBv.toNat < d.nNodes := by
+    rw [← htotNBv, ← bv32_setWidth64_toNat ftidBv]; exact lrat_bv_ult_true hftLtB
+  exact hkCheck (Js4, ()) (entBv, tryBv, ()) ftidBv (lrat_bv_eq he0B) hftLt hftidMem
+    fun newEnt h01 hnewOk => hJs4 (newEnt, ()) ⟨h01, fun h1 => ⟨UInt32.ofBitVec ftidBv, hftidMem,
+      hnewOk h1⟩⟩
+
+private abbrev lratNodeAddrExpr (in0Ptr certPtr : Val i64) (ph : CpcProbHdr) (ch : CpcCertHdr)
+    (tid : Val i32) (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  .group (sig := [[i64]]) (fun _Js => Blocks.cons k Blocks.nil) (fun Js =>
+    .let_ (Op.mk (.zext 32 64) (Arg.var tid, ())) fun zt =>
+    .let_ (Op.mk (.cmp .ult i64 .bool (by decide))
+      (Arg.var zt.fst, Arg.var (BitVec.setWidth 64 ph.n_nodes), ())) fun cLt =>
+    .jnz (Arg.var cLt.fst) (.let_ (Op.mk (.zext 32 64) (Arg.var tid, ())) fun z1 =>
+       .let_ (Op.mk (.shl i64) (Arg.var z1.fst, Arg.imm 4, ())) fun sh =>
+       .let_ (Op.mk (.add i64) (Arg.var (in0Ptr + 64 + (BitVec.setWidth 64 ph.n_sorts +
+         BitVec.setWidth 64 ph.n_syms) <<< OfNat.ofNat 4), Arg.var sh.fst, ())) fun ad =>
+       .jump Js.fst (Arg.var ad.fst, ()))
+      (.let_ (Op.mk (.zext 32 64) (Arg.var tid, ())) fun z2 => .let_ (Op.mk (.sub i64)
+         (Arg.var z2.fst, Arg.var (BitVec.setWidth 64 ph.n_nodes), ())) fun sb =>
+       .let_ (Op.mk (.shl i64) (Arg.var sb.fst, Arg.imm 4, ())) fun sh =>
+       .let_ (Op.mk (.add i64) (Arg.var (certPtr + 64 + (BitVec.setWidth 64 ch.n_sorts_x +
+         BitVec.setWidth 64 ch.n_syms_x) <<< OfNat.ofNat 4), Arg.var sh.fst, ())) fun ad =>
+       .jump Js.fst (Arg.var ad.fst, ())))
+
+private abbrev lratPoolBaseExpr (in0Ptr certPtr : Val i64) (ph : CpcProbHdr) (ch : CpcCertHdr)
+    (tid : Val i32) (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  .group (sig := [[i64]]) (fun _Js => Blocks.cons k Blocks.nil) (fun Js =>
+    .let_ (Op.mk (.zext 32 64) (Arg.var tid, ())) fun zt =>
+    .let_ (Op.mk (.cmp .ult i64 .bool (by decide))
+      (Arg.var zt.fst, Arg.var (BitVec.setWidth 64 ph.n_nodes), ())) fun cLt =>
+    .jnz (Arg.var cLt.fst)
+      (.let_ (Op.mk (.shl i64) (Arg.var (BitVec.setWidth 64 ph.n_nodes), Arg.imm 4, ())) fun sh =>
+       .let_ (Op.mk (.add i64) (Arg.var (in0Ptr + 64 + (BitVec.setWidth 64 ph.n_sorts +
+         BitVec.setWidth 64 ph.n_syms) <<< OfNat.ofNat 4), Arg.var sh.fst, ())) fun ad =>
+       .jump Js.fst (Arg.var ad.fst, ()))
+      (.let_ (Op.mk (.add i64) (Arg.var certPtr, Arg.imm 16, ())) fun p16 =>
+       .load i32 (Arg.var p16.fst) fun nx =>
+       .let_ (Op.mk (.zext 32 64) (Arg.var nx, ())) fun nx64 =>
+       .let_ (Op.mk (.shl i64) (Arg.var nx64.fst, Arg.imm 4, ())) fun sh =>
+       .let_ (Op.mk (.add i64) (Arg.var (certPtr + 64 + (BitVec.setWidth 64 ch.n_sorts_x +
+         BitVec.setWidth 64 ch.n_syms_x) <<< OfNat.ofNat 4), Arg.var sh.fst, ())) fun ad =>
+       .jump Js.fst (Arg.var ad.fst, ())))
+
+private abbrev lratChkHitExpr (in0Ptr certPtr markPtrC : Val i64) (ph : CpcProbHdr)
+    (ch : CpcCertHdr) (stampBv : Val i64) (chkBv : Val i32)
+    (kHit : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  .group (sig := [[i64]]) (fun _Js => Blocks.cons kHit Blocks.nil) (fun JsHit =>
+    .let_ (Op.mk (.zext 32 64) (Arg.var chkBv, ())) fun zc =>
+    .let_ (Op.mk (.mul i64) (Arg.var zc.fst, Arg.imm 8, ())) fun mc =>
+    .let_ (Op.mk (.add i64) (Arg.var markPtrC, Arg.var mc.fst, ())) fun ac =>
+    .load i64 (Arg.var ac.fst) fun ldc =>
+    .let_ (Op.mk (.and i64) (Arg.var ldc, Arg.imm 4294967295, ())) fun loc =>
+    .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var loc.fst, Arg.var stampBv, ())) fun cH =>
+    .jnz (Arg.var cH.fst) (.jump JsHit.fst (Arg.imm 1, ()))
+      (lratNodeAddrExpr in0Ptr certPtr ph ch chkBv fun xAddr =>
+        .group (sig := [[i64]]) (fun _Js => Blocks.cons (fun r =>
+          .jump JsHit.fst (Arg.var r.fst, ())) Blocks.nil) (fun JsX =>
+        .let_ (Op.mk (.add i64) (Arg.var xAddr.fst, Arg.imm 8, ())) fun pOp =>
+        .load i32 (Arg.var pOp.fst) fun xop =>
+        .let_ (Op.mk (.shl i32) (Arg.imm 1, Arg.imm 16, ())) fun s16 =>
+        .let_ (Op.mk (.or i32) (Arg.imm 8, Arg.var s16.fst, ())) fun opN =>
+        .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var xop, Arg.var opN.fst, ())) fun cN =>
+        .jnz (Arg.var cN.fst) (.group (sig := [[i64]]) (fun _Js => Blocks.cons (fun r =>
+            .jump JsX.fst (Arg.var r.fst, ())) Blocks.nil) (fun JsNeg =>
+           .load i32 (Arg.var xAddr.fst) fun xa0 =>
+           .let_ (Op.mk (.zext 32 64) (Arg.var xa0, ())) fun za0 =>
+           .let_ (Op.mk (.mul i64) (Arg.var za0.fst, Arg.imm 8, ())) fun ma0 =>
+           .let_ (Op.mk (.add i64) (Arg.var markPtrC, Arg.var ma0.fst, ())) fun aa0 =>
+           .load i64 (Arg.var aa0.fst) fun lda0 =>
+           .let_ (Op.mk (.lshr i64) (Arg.var lda0, Arg.imm 32, ())) fun hia0 =>
+           .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
+             (Arg.var hia0.fst, Arg.var stampBv, ())) fun cNeg =>
+           .jnz (Arg.var cNeg.fst) (.jump JsNeg.fst (Arg.imm 1, ()))
+             (.jump JsNeg.fst (Arg.imm 0, ())))) (.jump JsX.fst (Arg.imm 0, ())))))
+
+private abbrev lratModeStepExpr (in0Ptr certPtr : Val i64) (ph : CpcProbHdr) (ch : CpcCertHdr)
+    (p1 : Tup Val [i32, i32, i32, i32]) (pBase : Tup Val [i64]) (nCh : Tup Val [i32])
+    (st : Tup Val [i32, i32, i32, i32, i64])
+    (k8 : Tup Val [i32, i32, i32, i32, i32, i32, i32] → Expr Val Cont [i64]) :
+    Expr Val Cont [i64] := .group (sig := [[i32, i32, i32, i32, i32, i32, i32]])
+    (fun _Js => Blocks.cons k8 Blocks.nil) (fun Js8 =>
+    .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var p1.snd.fst, Arg.imm 4, ())) fun c4 =>
+    .jnz (Arg.var c4.fst) (lratNodeAddrExpr in0Ptr certPtr ph ch st.snd.fst fun cAddr =>
+        .group (sig := [[i32, i32, i32]]) (fun _Js => Blocks.cons (fun q =>
+          .jump Js8.fst (Arg.var st.fst, Arg.var q.fst, Arg.var st.snd.snd.fst,
+            Arg.var st.snd.snd.snd.fst, Arg.var q.snd.fst, Arg.imm 1,
+            Arg.var q.snd.snd.fst, ())) Blocks.nil) (fun Js4 =>
+          .let_ (Op.mk (.add i64) (Arg.var cAddr.fst, Arg.imm 8, ())) fun pOp =>
+          .load i32 (Arg.var pOp.fst) fun cop =>
+          .let_ (Op.mk (.shl i32) (Arg.imm 2, Arg.imm 16, ())) fun s2 =>
+          .let_ (Op.mk (.or i32) (Arg.imm 10, Arg.var s2.fst, ())) fun opO2 =>
+          .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var cop, Arg.var opO2.fst, ()))
+            fun cO2 => .jnz (Arg.var cO2.fst)
+            (.load i32 (Arg.var cAddr.fst) fun ca0 =>
+             .let_ (Op.mk (.add i64) (Arg.var cAddr.fst, Arg.imm 4, ())) fun pA1 =>
+             .load i32 (Arg.var pA1.fst) fun ca1 =>
+             .jump Js4.fst (Arg.var ca1, Arg.var ca0, Arg.imm 0, ()))
+            (.jump Js4.fst (Arg.var st.snd.fst, Arg.var st.snd.fst, Arg.imm 1, ()))))
+      (.group (sig := [[i32, i32, i32, i32, i32]]) (fun _Js => Blocks.cons (fun q =>
+        .jump Js8.fst (Arg.var q.fst, Arg.var st.snd.fst, Arg.var q.snd.fst,
+          Arg.var q.snd.snd.fst, Arg.var q.snd.snd.snd.fst,
+          Arg.var q.snd.snd.snd.snd.fst, Arg.imm 0, ())) Blocks.nil) (fun JsStep =>
+        .let_ (Op.mk (.cmp .uge i32 .bool (by decide))
+          (Arg.var st.snd.snd.fst, Arg.var nCh.fst, ())) fun cGe => .jnz (Arg.var cGe.fst)
+          (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun re =>
+            .jump JsStep.fst (Arg.var re.fst, Arg.var st.snd.snd.fst, Arg.imm 1,
+              Arg.var st.snd.fst, Arg.imm 0, ())) Blocks.nil) (fun Js3 =>
+            .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var p1.snd.fst, Arg.imm 3, ()))
+              fun c3 => .jnz (Arg.var c3.fst) (.jump Js3.fst (Arg.imm 1, ()))
+              (.jump Js3.fst (Arg.var st.fst, ()))))
+          (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun chk =>
+            .let_ (Op.mk (.add i32) (Arg.var st.snd.snd.fst, Arg.imm 1, ())) fun k1 =>
+            .jump JsStep.fst (Arg.var st.fst, Arg.var k1.fst,
+              Arg.var st.snd.snd.snd.fst, Arg.var chk.fst, Arg.imm 1, ())) Blocks.nil)
+           (fun JsChk =>
+            .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var p1.snd.fst, Arg.imm 1, ()))
+              fun c1 => .jnz (Arg.var c1.fst)
+              (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun ch1 =>
+                .jump JsChk.fst (Arg.var ch1.fst, ())) Blocks.nil) (fun JsA =>
+                .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                  (Arg.var st.snd.snd.fst, Arg.imm 0, ())) fun c0 =>
+                .jnz (Arg.var c0.fst) (.jump JsA.fst (Arg.var p1.snd.snd.fst, ()))
+                  (.jump JsA.fst (Arg.var p1.snd.snd.snd.fst, ()))))
+              (.let_ (Op.mk (.zext 32 64) (Arg.var p1.snd.snd.fst, ())) fun za0 =>
+               .let_ (Op.mk (.zext 32 64) (Arg.var st.snd.snd.fst, ())) fun zk =>
+               .let_ (Op.mk (.add i64) (Arg.var za0.fst, Arg.var zk.fst, ())) fun idx =>
+               .call (as := [i64, i64]) (bs := [i32]) "cpc_rd_u32"
+                 (Arg.var pBase.fst, Arg.var idx.fst, ()) fun pc =>
+               .jump JsChk.fst (Arg.var pc.fst, ())))))))
+
+private theorem lrat_wp_node_addr_join {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {wfMode : WfMode} {in0Ptr certPtr : BitVec 64} {in0 cert : List UInt8} {p : Prob}
+    {rom : List UInt8} {c : Cert} {allSorts : Array SmtSort}
+    {allSyms : Array (SymKind × FunSig)} {allNodes : Array ValidNodeInfo}
+    (hctx : RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes)
+    {tidBv : BitVec 32} (htid : tidBv.toNat < (⟨p, c⟩ : DagView).nNodes)
+    {k : Tup Val [i64] → Expr Val Cont [i64]}
+    (hk : ∀ addr : BitVec 64, addr = rawNodeAddr in0Ptr certPtr in0 cert tidBv.toNat →
+      wp Γ Q X (k (addr, ())) m) :
+    let ph := probHdrAt in0; let ch := certHdrAt cert
+    wp Γ Q X (lratNodeAddrExpr in0Ptr certPtr ph ch tidBv k) m := by
+  intro ph ch; have hinv := rawDagCtx_inv hctx; have hph : p.header = ph.toWire := hinv.2.2.1
+  have hch : c.header = ch.toWire := hinv.2.2.2.1
+  let pBase := in0Ptr + 64#64 + (BitVec.setWidth 64 ph.n_sorts +
+    BitVec.setWidth 64 ph.n_syms) <<< (OfNat.ofNat 4 : Nat)
+  let cBase := certPtr + 64#64 + (BitVec.setWidth 64 ch.n_sorts_x +
+    BitVec.setWidth 64 ch.n_syms_x) <<< (OfNat.ofNat 4 : Nat)
+  have hpB : pBase = in0Ptr + 64#64 +
+      BitVec.ofNat 64 (16 * (p.header.nSorts.toNat + p.header.nSyms.toNat)) := by
+    dsimp only [pBase]; rw [hph, lrat_hdr_shl16]; rfl
+  have hcB : cBase = certPtr + 64#64 +
+      BitVec.ofNat 64 (16 * (c.header.nSortsX.toNat + c.header.nSymsX.toNat)) := by
+    dsimp only [cBase]; rw [hch, lrat_hdr_shl16]; rfl
+  have hEq := lrat_node_addr_eq hctx htid pBase cBase hpB hcB
+  have hpn : BitVec.setWidth 64 ph.n_nodes = BitVec.ofNat 64 p.header.nNodes.toNat := by
+    rw [hph, lrat_setWidth64_eq]; rfl
+  have hzt : BitVec.setWidth 64 tidBv = BitVec.ofNat 64 tidBv.toNat := lrat_setWidth64_eq tidBv
+  refine wp_join_same (fun a => a.fst = rawNodeAddr in0Ptr certPtr in0 cert tidBv.toNat)
+    (fun _ a ha => hk a.fst ha) (fun Js hJs => ?_)
+  c0_hstraight; refine wp_jnz_split' (fun hltB => ?_) (fun hnltB => ?_)
+  · c0fg
+    have hlt : BitVec.ofNat 64 tidBv.toNat < BitVec.ofNat 64 p.header.nNodes.toNat := by
+      dsimp [Arg.val] at hltB; rw [hzt, hpn] at hltB
+      simpa only [BitVec.lt_def, BitVec.ult, decide_eq_true_eq] using hltB
+    apply hJs; dsimp only [Arg.val]; rw [← hEq]; simp only [hlt, ↓reduceIte, hzt]; rfl
+  · c0fg
+    have hnlt : ¬ BitVec.ofNat 64 tidBv.toNat < BitVec.ofNat 64 p.header.nNodes.toNat := by
+      dsimp [Arg.val] at hnltB; rw [hzt, hpn] at hnltB
+      simpa only [BitVec.lt_def, BitVec.ult, decide_eq_false_iff_not] using hnltB
+    apply hJs; dsimp only [Arg.val]; rw [← hEq]; simp only [hnlt, ↓reduceIte, hzt, hpn]; rfl
+
+private theorem lrat_wp_pool_base_join {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {wfMode : WfMode} {in0Ptr certPtr : BitVec 64} {in0 cert : List UInt8} {p : Prob}
+    {rom : List UInt8} {c : Cert} {allSorts : Array SmtSort}
+    {allSyms : Array (SymKind × FunSig)} {allNodes : Array ValidNodeInfo}
+    {R : Mem 64 → Prop}
+    (hctx : RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes)
+    (hcf : RawCertFramed cert) (hcertFit : certPtr.toNat + cert.length < 2 ^ 64)
+    {tidBv : BitVec 32} (htid : tidBv.toNat < (⟨p, c⟩ : DagView).nNodes)
+    (hmCert : (bytes certPtr cert ⋆ R) m)
+    {k : Tup Val [i64] → Expr Val Cont [i64]}
+    (hk : ∀ base : BitVec 64,
+      base = rawLocalPoolBase (decide (p.header.nNodes.toNat ≤ tidBv.toNat))
+        in0Ptr certPtr in0 cert → wp Γ Q X (k (base, ())) m) :
+    let ph := probHdrAt in0; let ch := certHdrAt cert
+    wp Γ Q X (lratPoolBaseExpr in0Ptr certPtr ph ch tidBv k) m := by
+  intro ph ch; have hinv := rawDagCtx_inv hctx; have hph : p.header = ph.toWire := hinv.2.2.1
+  have hch : c.header = ch.toWire := hinv.2.2.2.1
+  let pBase := in0Ptr + 64#64 + (BitVec.setWidth 64 ph.n_sorts +
+    BitVec.setWidth 64 ph.n_syms) <<< (OfNat.ofNat 4 : Nat)
+  let cBase := certPtr + 64#64 + (BitVec.setWidth 64 ch.n_sorts_x +
+    BitVec.setWidth 64 ch.n_syms_x) <<< (OfNat.ofNat 4 : Nat)
+  have hpB : pBase = in0Ptr + 64#64 +
+      BitVec.ofNat 64 (16 * (p.header.nSorts.toNat + p.header.nSyms.toNat)) := by
+    dsimp only [pBase]; rw [hph, lrat_hdr_shl16]; rfl
+  have hcB : cBase = certPtr + 64#64 +
+      BitVec.ofNat 64 (16 * (c.header.nSortsX.toNat + c.header.nSymsX.toNat)) := by
+    dsimp only [cBase]; rw [hch, lrat_hdr_shl16]; rfl
+  have hEq := lrat_pool_base_eq hctx tidBv.toNat htid pBase cBase hpB hcB
+  have hpn : BitVec.setWidth 64 ph.n_nodes = BitVec.ofNat 64 p.header.nNodes.toNat := by
+    rw [hph, lrat_setWidth64_eq]; rfl
+  have hcn : BitVec.setWidth 64 ch.n_nodes_x = BitVec.ofNat 64 c.header.nNodesX.toNat := by
+    rw [hch, lrat_setWidth64_eq]; rfl
+  have hzt : BitVec.setWidth 64 tidBv = BitVec.ofNat 64 tidBv.toNat := lrat_setWidth64_eq tidBv
+  refine wp_join_same (fun a =>
+      a.fst = rawLocalPoolBase (decide (p.header.nNodes.toNat ≤ tidBv.toNat))
+        in0Ptr certPtr in0 cert) (fun _ a ha => hk a.fst ha) (fun Js hJs => ?_)
+  c0_hstraight; refine wp_jnz_split' (fun hltB => ?_) (fun hnltB => ?_)
+  · c0fg
+    have hlt : BitVec.ofNat 64 tidBv.toNat < BitVec.ofNat 64 p.header.nNodes.toNat := by
+      dsimp [Arg.val] at hltB; rw [hzt, hpn] at hltB
+      simpa only [BitVec.lt_def, BitVec.ult, decide_eq_true_eq] using hltB
+    apply hJs; dsimp only [Arg.val]; rw [← hEq]; simp only [hlt, ↓reduceIte, hpn]; rfl
+  · have hnlt : ¬ BitVec.ofNat 64 tidBv.toNat < BitVec.ofNat 64 p.header.nNodes.toNat := by
+      dsimp [Arg.val] at hnltB; rw [hzt, hpn] at hnltB
+      simpa only [BitVec.lt_def, BitVec.ult, decide_eq_false_iff_not] using hnltB
+    have hmCh := bytes_focus_certHdr hcf.1 (by omega) hmCert
     try c0_hstraight
-    refine lrat_wp_load_array_u64 (scr + 80#64) 0 (by simp) hmOutP (by dsimp [Arg.val]; simp) ?_
+    refine wp_load_bytes_off 16 rfl (by decide) hmCh (congrArg (_ + ·) rfl)
+      (by rw [ch.toBytes_length]; decide) (by rw [ch.toBytes_length]; decide)
+      ch.slice_n_nodes_x ?_
+    c0fg; apply hJs; dsimp only [Arg.val]; rw [← hEq]; simp only [hnlt, ↓reduceIte, hcn]; rfl
+
+private theorem wp_lrat_chk_hit_join {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt : Mem 64}
+    {wfMode : WfMode} {in0Ptr certPtr markPtr markPtrC : BitVec 64}
+    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
+    {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
+    {allNodes : Array ValidNodeInfo}
+    {litMap : Array LitMapEntry} {lits : List (Literal Nat)}
+    {markWs : List (BitVec 64)} {stamp : Nat}
+    {stampBv : BitVec 64} {ph : CpcProbHdr} {ch : CpcCertHdr}
+    {Rmark Rbuf : Mem 64 → Prop} {chkBv : Val i32}
+    {kHit : Tup Val [i64] → Expr Val Cont [i64]}
+    (hctx : RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes)
+    (hdag : RawDagFramed true in0Ptr in0 certPtr cert)
+    (hphEq : ph = probHdrAt in0) (hchEq : ch = certHdrAt cert)
+    (hnodeBoundEq : rawNodeBound true in0 cert = (⟨p, c⟩ : DagView).nNodes)
+    (hmarkPtrEq : markPtrC = markPtr)
+    (hmarkL : markWs.length = (⟨p, c⟩ : DagView).nNodes)
+    (hmarkOk : MarkStampOk ⟨p, c⟩ litMap lits markWs stamp)
+    (hstampBv : stampBv = BitVec.ofNat 64 stamp)
+    (hchkLt : chkBv.toNat < (⟨p, c⟩ : DagView).nNodes)
+    (hmMark : (array (t := i64) markPtr markWs ⋆ Rmark) mSt)
+    (hmBufs : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) mSt)
+    (hkHit : ∀ hit : BitVec 64, (hit = 0#64 ∨ hit = 1#64) →
+      (hit = 1#64 → DagLitInDimacsClause ⟨p, c⟩ litMap lits chkBv.toNat) →
+      wp Γ Q X (kHit (hit, ())) mSt) :
+    wp Γ Q X (lratChkHitExpr in0Ptr certPtr markPtrC ph ch stampBv chkBv kHit) mSt := by
+  let d : DagView := ⟨p, c⟩; have hmMark' : (array (t := i64) markPtrC markWs ⋆ Rmark) mSt := by
+    rw [hmarkPtrEq]; exact hmMark
+  subst hphEq hchEq
+  refine wp_join_same (fun hit => (hit.fst = 0#64 ∨ hit.fst = 1#64) ∧
+      (hit.fst = 1#64 → DagLitInDimacsClause d litMap lits chkBv.toNat))
+    (fun _ hit hhit => hkHit hit.fst hhit.1 hhit.2) (fun JsHit hJsHit => ?_)
+  try c0_hstraight
+  refine lrat_wp_load_array_u64 markPtrC chkBv.toNat (by rw [hmarkL]; exact hchkLt) hmMark'
+    (by dsimp [Arg.val]; rw [lrat_mark_idx_mul8]) ?_
+  c0_hstraight; refine wp_jnz_split' (fun hHitB => ?_) (fun _ => ?_)
+  · have hgd : (markWs.getD chkBv.toNat 0#64 &&& 0xFFFFFFFF#64) = BitVec.ofNat 64 stamp := by
+      rw [lrat_getD_eq (by rw [hmarkL]; exact hchkLt), ← hstampBv]; exact lrat_bv_eq hHitB
+    exact hJsHit (1#64, ()) ⟨Or.inr rfl, fun _ => lrat_dagLitInClause_of_posMark hmarkOk hchkLt hgd⟩
+  · refine lrat_wp_node_addr_join hctx hchkLt fun xAddr hxAddr => ?_
+    obtain ⟨Rxnode, hmXnode⟩ := focus_rawNodeRec hdag (by rw [hnodeBoundEq]; exact hchkLt) hmBufs
+    let xraw := rawNodeRec in0 cert chkBv.toNat
+    have hmXN : (bytes xAddr xraw.toBytes ⋆ Rxnode) mSt := by rw [hxAddr]; exact hmXnode
+    let hitP (r : Tup Val [i64]) : Prop := (r.fst = 0#64 ∨ r.fst = 1#64) ∧
+      (r.fst = 1#64 → DagLitInDimacsClause d litMap lits chkBv.toNat)
+    refine wp_join_same hitP (fun _ r hr => by c0fg; exact hJsHit r hr) (fun JsX hJsX => ?_)
     try c0_hstraight
-    refine lrat_wp_load_array_u64 (scr + 80#64) 1 (by simp) hmOutP (by dsimp [Arg.val]; rfl) ?_
-    dsimp only [List.getElem_cons_zero, List.getElem_cons_succ]
-    have hmInfoP : (array (t := i64) (scr + 96#64) [i0c, i1c, i2c] ⋆
-        (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0p, o1p] ⋆
-         array (t := i64) (scr + 128#64) clWsP ⋆ RemScr ⋆ Rfix)) mP := sep_cast hmPFull (by ac_rfl)
-    (try c0_hstraight); refine lrat_wp_store_array_u64 (scr + 96#64) 0 (by simp) hmInfoP
-      (by dsimp [Arg.val]; simp) fun mI1 hmI1 => ?_
-    (try c0_hstraight); refine lrat_wp_store_array_u64 (scr + 96#64) 1 (by simp) hmI1
-      (by dsimp [Arg.val]; rfl) fun mI2 hmI2 => ?_
-    (try c0_hstraight); refine lrat_wp_store_array_u64 (scr + 96#64) 2 (by simp) hmI2
-      (by dsimp [Arg.val]; rfl) fun mI3 hmI3 => ?_
-    dsimp only [List.set_cons_zero, List.set_cons_succ] at hmI3
-    have hnClBvNat : o0p.toNat = nClNat := (by rw [ho0p, bv64_ofNat_toNat_of_lt (by omega)])
-    have hmI3Full : (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0p, o1p]
-        ⋆ array (t := i64) (scr + 96#64) [scr + 128#64, o0p, nLitsBv] ⋆ array (t := i64) (scr +
-        128#64) clWsP ⋆ RemScr ⋆ Rfix) mI3 := sep_cast hmI3 (by ac_rfl)
-    refine hkPrem (Jci, ()) curIdx ciBv nClNat nxtIdx cl o0p o1p clWsP mI3
-      hciLt hnClLeP hnClBvNat ho1p (hclPL.trans hclCL) hclLits hmI3Full fun hentCl => ?_
-    have hci1 : (ciBv + 1#64).toNat = ciBv.toNat + 1 := by
-      rw [bv64_add_toNat (by rw [show (1#64).toNat = 1 from rfl]; omega)]; rfl
-    refine ihCi (o1p, ciBv + 1#64, ()) mI3 (by dsimp only; rw [hci1]; omega)
-      ⟨by omega, nxtIdx, cnfAcc.add cl, o0p, o1p, scr + 128#64, o0p, nLitsBv, clWsP,
-        hnxtLe, ho1p, hclPL.trans hclCL, ?_, ?_, hmI3Full⟩
-    · rw [hpcInv, show nc - ciBv.toNat = (nc - (ciBv.toNat + 1)) + 1 by omega,
-        hci1, parseClauses_succ_of_parseClause hparseCl]
-    · intro cl' hcl'; rw [cnf_add_clauses_toList, List.mem_append, List.mem_singleton] at hcl'
-      rcases hcl' with hprev | rfl
-      · exact hcnfEnt cl' hprev
-      · exact hentCl
-  · have hciEqNc : ciBv.toNat = nc := by
-      have h : ¬ ciBv.toNat < ncBv.toNat := by
-        dsimp [Arg.val] at hciGeB; simpa [BitVec.ult] using hciGeB
-      rw [hncNat] at h; omega
-    rw [hciEqNc, Nat.sub_self] at hpcInv
-    exact hkTail curIdx ciBv cnfAcc o0c o1c i0c i1c i2c clWsC mL hcurLe hclCL hpcInv hcnfEnt hmL
-private theorem lrat_sub_step_props {wfMode : WfMode} {in0Ptr in0Len certPtr certLen workPtr
-    workLen : BitVec 64} {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
-    {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)} {allNodes : Array ValidNodeInfo}
-    {stepIdx pos : Nat} {ws : CpcWork} {s : StepRec} {premTerms : List TermId}
-    (hact : RawStepRuleActiveCtx wfMode in0Ptr in0Len certPtr certLen workPtr workLen in0 cert p
-      rom c allSorts allSyms allNodes stepIdx pos ws s premTerms) :
-    RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes ∧
-    RawDagFramed true in0Ptr in0 certPtr cert ∧ RawCertFramed cert ∧
-    c.header = (certHdrAt cert).toWire ∧ certPtr.toNat + cert.length < 2 ^ 64 ∧
-    workPtr.toNat + workLen.toNat < 2 ^ 64 ∧
-    ws.state =
-      mkExpectedCpcState in0Ptr in0Len certPtr certLen workPtr workLen p c ws.state.cur_depth ∧
-    (⟨p, c⟩ : DagView).nNodes < 2 ^ 32 ∧ allNodes.size = (⟨p, c⟩ : DagView).nNodes ∧
-    (∀ nid (_h : nid < allNodes.size),
-      (rawNodeRec in0 cert nid).sort_id.toNat < rawSortBound true in0 cert ∧
-      allNodes[nid].sort = (⟨p, c⟩ : DagView).nodeSortExt nid ∧
-      SortPackMatches ((⟨p, c⟩ : DagView).nodeSortExt nid) (rawNodeSpack in0 cert nid)) ∧
-    (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff ≤ workLen.toNat ∧
-    stepIdx ≤ ws.fact.length ∧ c.aux.length = c.header.auxBytes.toNat ∧
-    c.header.layout.auxOff + c.header.auxBytes.toNat ≤ cert.length ∧
-    (cert.drop c.header.layout.auxOff).take c.header.auxBytes.toNat = c.aux ∧
-    s.prems.size = s.header.nPrem.toNat ∧ s.args.size = s.header.nArg.toNat ∧
-    c.header.layout.stepOff % 4 = 0 ∧
-    c.header.layout.stepOff + 4 * c.header.stepWords.toNat ≤ cert.length ∧
-    pos + 4 + s.header.nPrem.toNat + s.header.nArg.toNat ≤ c.header.stepWords.toNat ∧
-    (∀ j (hj : j < s.prems.size), s.prems[j] =
-      UInt32.ofNat (u32AtBytes cert (c.header.layout.stepOff / 4 + pos + 4 + j))) ∧
-    (∀ j (hj : j < s.args.size), s.args[j] =
-      UInt32.ofNat (u32AtBytes cert
-        (c.header.layout.stepOff / 4 + pos + 4 + s.header.nPrem.toNat + j))) ∧
-    (((stepHdrAt cert (c.header.layout.stepOff + 4 * pos)).opc_flags >>> 16) = 0#32 ↔
-      s.header.flags = stepFlagNone) ∧
-    s.header.nPrem = UInt32.ofBitVec (stepHdrAt cert (c.header.layout.stepOff + 4 * pos)).n_prem ∧
-    s.header.nArg = UInt32.ofBitVec (stepHdrAt cert (c.header.layout.stepOff + 4 * pos)).n_arg ∧
-    rawNodeBound true in0 cert = (⟨p, c⟩ : DagView).nNodes ∧
-    ws.state.in0_ptr = in0Ptr ∧ ws.state.cert_ptr = certPtr ∧ ws.state.work_len = workLen ∧
-    ws.state.fact_off =
-      BitVec.ofNat 64 (computeWorkLayout p.header.nNodes.toNat c.header).factOff ∧
-    ws.state.scratch_off =
-      BitVec.ofNat 64 (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff ∧
-    ws.state.total_nodes = BitVec.ofNat 32 (⟨p, c⟩ : DagView).nNodes ∧
-    (certHdrAt cert).aux_bytes = c.header.auxBytes.toBitVec ∧
-    rawResolvePrems? stepIdx (decodeRawFacts ws.fact stepIdx) s.prems.toList = some premTerms := by
-  let d : DagView := ⟨p, c⟩; let wl := computeWorkLayout p.header.nNodes.toNat c.header
-  rcases hact with ⟨hctx, hworkFit, hwlLe, hstEq, hfactLen, _, _,
-    _, hstepLt, hsAt, hposEnc, _, _, hresPrems⟩
-  rcases rawDagCtx_inv hctx with ⟨_, _, hpHdr, hcHdr, _, _, hnP, _, _, _, _, _, hnC, _, _, _,
-    _, _, _, _, haNodesSz, _, hnodePack⟩
-  have hdag : RawDagFramed true in0Ptr in0 certPtr cert := hctx.1
-  have hdc : decodeCert cert = some c := hctx.2.2.1
-  have hdagC := hdag.2.2; simp only [↓reduceIte] at hdagC
-  rcases hdagC with ⟨hcf, hcertFit, _, _, htotNBnd⟩; rw [← hpHdr, ← hcHdr] at htotNBnd
-  have htotN32 : p.header.nNodes.toNat + c.header.nNodesX.toNat < 2 ^ 32 := by
-    simpa [noneId] using Nat.lt_trans htotNBnd (by decide)
-  have htotND32 : d.nNodes < 2 ^ 32 := (by dsimp [d, DagView.nNodes]; rw [hnP, hnC]; exact htotN32)
-  have hwp := workLayout_props p.header.nNodes.toNat c.header htotN32; dsimp only at hwp
-  have hscrLeWl : wl.scratchOff ≤ workLen.toNat := Nat.le_trans hwp.2.2.2.2.2.2.2.2.2.2.2.1 hwlLe
-  have hnStepsLeFact : stepIdx ≤ ws.fact.length := by
-    rw [hfactLen]; exact Nat.le_trans (Nat.le_of_lt hstepLt) hwp.2.2.2.2.1
-  rcases cert_aux_eq_drop_take hdc with ⟨hauxLen, hauxEndBnd, hauxEq⟩
-  have hstepLtA : stepIdx < c.steps.size := by
-    have := (cert_all_section_drops hdc).1; unfold Cert.WellFramed Cert.wellFramedB at this
-    simp only [Bool.and_eq_true, beq_iff_eq] at this; omega
-  have hdropSteps : c.steps.toList.drop stepIdx = s :: c.steps.toList.drop (stepIdx + 1) := by
-    have hltL : stepIdx < c.steps.toList.length := (by simpa using hstepLtA)
-    have hsGet : c.steps[stepIdx]'hstepLtA = s :=
-      Option.some.inj ((Array.getElem?_eq_getElem hstepLtA).symm.trans hsAt)
-    simpa [hsGet, Array.getElem_toList] using List.drop_eq_getElem_cons hltL
-  rw [hdropSteps] at hposEnc; rcases cert_step_at_pos_of_decodeCert hdc hdropSteps hposEnc with
-    ⟨_, _, hpremSz, hargSz, hstep4, hstepBnd, hnextLe, hhdrMatch, hpremsAt, hargsAt, _⟩
-  rcases stepHdr_fields_of_toWire hhdrMatch with ⟨_, _, hflZeroIff, _, hnpEq, hnaEq⟩
-  have hnodeBoundEq : rawNodeBound true in0 cert = d.nNodes := by
-    unfold rawNodeBound; dsimp only [d, DagView.nNodes]; simp [← hpHdr, ← hcHdr, hnP, hnC]
-  refine ⟨hctx, hdag, hcf, hcHdr, hcertFit, hworkFit, hstEq, htotND32, haNodesSz, hnodePack,
-    hscrLeWl, hnStepsLeFact, hauxLen, hauxEndBnd, hauxEq, hpremSz, hargSz, hstep4, hstepBnd,
-    hnextLe, hpremsAt, hargsAt, hflZeroIff, hnpEq, hnaEq, hnodeBoundEq, by rw [hstEq]; rfl,
-    by rw [hstEq]; rfl, by rw [hstEq]; rfl, by rw [hstEq]; rfl, by rw [hstEq]; rfl,
-    ?_, congrArg (UInt32.toBitVec ∘ CertHeader.auxBytes) hcHdr.symm, hresPrems⟩
-  rw [hstEq]; dsimp only [mkExpectedCpcState, d, DagView.nNodes]; rw [hnP, hnC]
-private theorem lrat_aidx_val {npBv : BitVec 32} {nPrem : UInt32}
-    (hnp : nPrem = UInt32.ofBitVec npBv) {k : Nat} (hk : k < 6) :
-    ((4#64 + BitVec.setWidth 64 npBv) + BitVec.ofNat 64 k).toNat = 4 + nPrem.toNat + k := by
-  have hnpLt := npBv.isLt; have hnLt : nPrem.toNat < 2 ^ 32 := nPrem.toNat_lt
-  have h1 : (4#64 + BitVec.setWidth 64 npBv).toNat = 4 + nPrem.toNat := by
-    rw [bv64_add_toNat (by rw [show (4#64).toNat = 4 from rfl, bv32_setWidth64_toNat]; omega),
-      show (4#64).toNat = 4 from rfl, bv32_setWidth64_toNat, hnp]; rfl
-  rw [bv64_add_toNat (by rw [h1, bv64_ofNat_toNat_of_lt (by omega)]; omega),
-    h1, bv64_ofNat_toNat_of_lt (by omega)]
-private theorem lrat_u32_add_le {x y z : UInt32}
-    (h : (BitVec.setWidth 64 x.toBitVec + BitVec.setWidth 64 y.toBitVec).ule
-      (BitVec.setWidth 64 z.toBitVec) = true) : x.toNat + y.toNat ≤ z.toNat := by
-  have hx := x.toNat_lt; have hy := y.toNat_lt
-  rw [BitVec.ule, decide_eq_true_eq, bv64_add_toNat (by
-      rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; change x.toNat + y.toNat < 2 ^ 64; omega),
-    bv32_setWidth64_toNat, bv32_setWidth64_toNat, bv32_setWidth64_toNat] at h; exact h
-private theorem lrat_sub_arg_bounds {a0 a1 a2 a3 a4 a5 auxB : UInt32}
-    (h1 : (0x04000000#64 : BitVec 64).ult (BitVec.setWidth 64 a1.toBitVec) = false)
-    (h2 : (BitVec.setWidth 64 auxB.toBitVec).ult (BitVec.setWidth 64 a0.toBitVec) = false)
-    (h3 : (BitVec.setWidth 64 auxB.toBitVec - BitVec.setWidth 64 a0.toBitVec).ult
-      ((BitVec.setWidth 64 a1.toBitVec) <<< (OfNat.ofNat 3 : Nat)) = false)
-    (h4 : (BitVec.setWidth 64 auxB.toBitVec).ult (BitVec.setWidth 64 a2.toBitVec) = false)
-    (h5 : (BitVec.setWidth 64 auxB.toBitVec - BitVec.setWidth 64 a2.toBitVec).ult
-      (BitVec.setWidth 64 a3.toBitVec) = false)
-    (h6 : (BitVec.setWidth 64 auxB.toBitVec).ult (BitVec.setWidth 64 a4.toBitVec) = false)
-    (h7 : (BitVec.setWidth 64 auxB.toBitVec - BitVec.setWidth 64 a4.toBitVec).ult
-      (BitVec.setWidth 64 a5.toBitVec) = false) :
-    a1.toNat ≤ 0x04000000 ∧ a0.toNat ≤ auxB.toNat ∧ 8 * a1.toNat ≤ auxB.toNat - a0.toNat ∧
-    a2.toNat ≤ auxB.toNat ∧ a3.toNat ≤ auxB.toNat - a2.toNat ∧ a4.toNat ≤ auxB.toNat ∧
-    a5.toNat ≤ auxB.toNat - a4.toNat := by
-  have le_ {x y : UInt32} (h : (BitVec.setWidth 64 y.toBitVec).ult
-      (BitVec.setWidth 64 x.toBitVec) = false) : x.toNat ≤ y.toNat := by
-    rw [BitVec.ult, decide_eq_false_iff_not, bv32_setWidth64_toNat, bv32_setWidth64_toNat] at h
-    exact Nat.le_of_not_lt h
-  have subLe {x y z : UInt32} (hxy : x.toNat ≤ y.toNat)
-      (h : (BitVec.setWidth 64 y.toBitVec - BitVec.setWidth 64 x.toBitVec).ult
-        (BitVec.setWidth 64 z.toBitVec) = false) : z.toNat ≤ y.toNat - x.toNat := by
-    rw [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-        rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; exact hxy)),
-      bv32_setWidth64_toNat, bv32_setWidth64_toNat, bv32_setWidth64_toNat] at h
-    exact Nat.le_of_not_lt h
-  have ha0 := le_ h2; have ha2 := le_ h4; have ha4 := le_ h6
-  have ha1 : a1.toNat ≤ 0x04000000 := by
-    rw [BitVec.ult, decide_eq_false_iff_not, bv32_setWidth64_toNat,
-      show (0x04000000#64 : BitVec 64).toNat = 0x04000000 from rfl] at h1
-    exact Nat.le_of_not_lt h1
-  have hlm : 8 * a1.toNat ≤ auxB.toNat - a0.toNat := by
-    rw [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-        rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; exact ha0)),
-      BitVec.toNat_shiftLeft, bv32_setWidth64_toNat, bv32_setWidth64_toNat,
-      bv32_setWidth64_toNat, Nat.shiftLeft_eq] at h3
-    change ¬ auxB.toNat - a0.toNat < a1.toNat * 8 % 2 ^ 64 at h3
-    rw [Nat.mod_eq_of_lt (by omega)] at h3; omega
-  exact ⟨ha1, ha0, hlm, ha2, subLe ha2 h5, ha4, subLe ha4 h7⟩
-private theorem lrat_carve_dims {certPtr workPtr dimPtr dimEnd lratPtr scr : BitVec 64}
-    {cert : List UInt8} {c : Cert} {a2 a3 a4 a5 : UInt32} {scrOff workLen remScr : Nat}
-    (hdp0 : dimPtr =
-      certPtr + BitVec.ofNat 64 c.header.layout.auxOff + BitVec.setWidth 64 a2.toBitVec)
-    (hde0 : dimEnd = dimPtr + BitVec.setWidth 64 a3.toBitVec)
-    (hlp0 : lratPtr =
-      certPtr + BitVec.ofNat 64 c.header.layout.auxOff + BitVec.setWidth 64 a4.toBitVec)
-    (hsp0 : scr = workPtr + BitVec.ofNat 64 scrOff)
-    (hsw32 : ∀ u : UInt32, BitVec.setWidth 64 u.toBitVec = BitVec.ofNat 64 u.toNat)
+    refine wp_load_bytes_off 8 rfl (by decide) hmXN (congrArg (_ + ·) rfl)
+      (by rw [xraw.toBytes_length]; decide) (by rw [xraw.toBytes_length]; decide)
+      xraw.slice_op_ar ?_
+    c0_hstraight
+    refine wp_jnz_split' (fun hNotB => ?_) (fun _ => by
+      c0fg; exact hJsX (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
+    rcases lrat_subUnwrapNot?_of_rec hctx hchkLt (lrat_bv_eq hNotB) with
+      ⟨xnr, hxnr, ha0Raw, hop, har, _, hne, ha0Tot⟩
+    have ha0Idx : xnr.a0.toNat < markWs.length := by rw [hmarkL]; exact ha0Tot
+    refine wp_join_same hitP (fun _ r hr => by c0fg; exact hJsX r hr) (fun JsNeg hJsNeg => ?_)
+    try c0_hstraight
+    refine wp_load_bytes_zero rfl (by decide) hmXN rfl
+      (by rw [xraw.toBytes_length]; decide) (by rw [xraw.toBytes_length]; decide)
+      xraw.slice_a0 ?_
+    try c0_hstraight
+    refine lrat_wp_load_array_u64 markPtrC xnr.a0.toNat ha0Idx hmMark'
+      (by dsimp [Arg.val]; rw [ha0Raw, lrat_mark_idx_mul8, UInt32.toNat_toBitVec]) ?_
+    c0_hstraight
+    refine wp_jnz_split' (fun hNegB => ?_) (fun _ => by
+      c0fg; exact hJsNeg (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
+    c0fg
+    have hgd : (markWs.getD xnr.a0.toNat 0#64 >>> 32) = BitVec.ofNat 64 stamp := by
+      rw [lrat_getD_eq ha0Idx, lrat_bv_eq hNegB, hstampBv]
+    have hunw : subUnwrapNot? d chkBv.toNat = some xnr.a0 := by
+      dsimp only [d, subUnwrapNot?]; rw [hxnr]; dsimp only
+      rw [show (xnr.ar == .inline1 && xnr.op == NodeOp.not.toUInt16) = true by
+        rw [hop, har]; decide]; rfl
+    exact hJsNeg (1#64, ()) ⟨Or.inr rfl, fun _ =>
+      lrat_dagLitInClause_of_negMark hmarkOk ha0Tot hunw hne hgd⟩
+
+private def LratModeStepPred (d : DagView) (litMap : Array LitMapEntry)
+    (lits : List (Literal Nat)) (ftidBv : Val i32)
+    (p1 : Tup Val [i32, i32, i32, i32]) (nr : NodeRec)
+    (p8 : Tup Val [i32, i32, i32, i32, i32, i32, i32]) : Prop :=
+  let (ent8, cur8, k8, done8, chk8, haveChk8, lastCh8, ()) := p8; (ent8 = 0#32 ∨ ent8 = 1#32) ∧
+  (ent8 = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧ cur8.toNat < d.nNodes ∧
+  (haveChk8 = 0#32 ∨ haveChk8 = 1#32) ∧ (done8 = 0#32 ∨ done8 = 1#32) ∧
+  (haveChk8 = 1#32 ↔ done8 = 0#32) ∧ (lastCh8 = 0#32 ∨ lastCh8 = 1#32) ∧
+  (haveChk8 = 1#32 → chk8.toNat < d.nNodes) ∧ (p1.snd.fst = 1#32 → k8.toNat ≤ 2 ∧
+    (haveChk8 = 1#32 → chk8 = nr.a0.toBitVec ∨ chk8 = nr.a1.toBitVec)) ∧
+  (p1.snd.fst = 2#32 → k8.toNat ≤ nr.a1.toNat ∧ (haveChk8 = 1#32 → ∃ j < nr.a1.toNat,
+      ∃ hj : nr.a0.toNat + j < (d.poolForNode ftidBv.toNat).size,
+      chk8 = ((d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]'hj).toBitVec)) ∧
+  (p1.snd.fst = 3#32 → lastCh8 = 0#32 ∧ k8.toNat ≤ nr.a1.toNat ∧
+    (haveChk8 = 1#32 → DagLitInDimacsClause d litMap lits chk8.toNat →
+      ∀ j < k8.toNat, ∃ dj, (d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]? = some dj ∧
+        dj.toNat < d.nNodes ∧ DagLitInDimacsClause d litMap lits dj.toNat)) ∧
+  (p1.snd.fst = 4#32 → haveChk8 = 1#32 ∧ (DagLitInDimacsClause d litMap lits chk8.toNat →
+      (lastCh8 = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
+      (lastCh8 = 0#32 → DagFormulaEntailsClause d litMap lits cur8.toNat →
+        DagFormulaEntailsClause d litMap lits ftidBv.toNat)))
+
+private theorem wp_lrat_mode_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt : Mem 64}
+    (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
+    {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
+    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
+    {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
+    {allNodes : Array ValidNodeInfo}
+    {litMap : Array LitMapEntry} {lits : List (Literal Nat)}
+    {ph : CpcProbHdr} {ch : CpcCertHdr} {Rbuf : Mem 64 → Prop}
+    {p1 : Tup Val [i32, i32, i32, i32]} {pBase : Tup Val [i64]}
+    {nCh : Tup Val [i32]} {ftidBv : Val i32} {nr : NodeRec}
+    {st : Tup Val [i32, i32, i32, i32, i64]}
+    {k8 : Tup Val [i32, i32, i32, i32, i32, i32, i32] → Expr Val Cont [i64]}
+    (hctx : RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes)
+    (hdag : RawDagFramed true in0Ptr in0 certPtr cert)
+    (hphEq : ph = probHdrAt in0) (hchEq : ch = certHdrAt cert)
+    (hnodeBoundEq : rawNodeBound true in0 cert = (⟨p, c⟩ : DagView).nNodes)
+    (hftLt : ftidBv.toNat < (⟨p, c⟩ : DagView).nNodes)
+    (hnr : (⟨p, c⟩ : DagView).nodeRec? ftidBv.toNat = some nr)
+    (ha0 : p1.snd.snd.fst = nr.a0.toBitVec) (ha1 : p1.snd.snd.snd.fst = nr.a1.toBitVec)
+    (hc : (p1.snd.fst = 1#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .inline2 ∧ nCh.fst = 2#32) ∨
+      (p1.snd.fst = 2#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .pooled ∧
+        nCh.fst = nr.a1.toBitVec) ∨
+      (p1.snd.fst = 3#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .pooled ∧
+        nCh.fst = nr.a1.toBitVec) ∨
+      (p1.snd.fst = 4#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .inline2 ∧
+        nCh.fst = nr.a1.toBitVec))
+    (hBs : pBase.fst = rawLocalPoolBase (decide (p.header.nNodes.toNat ≤ ftidBv.toNat))
+      in0Ptr certPtr in0 cert) (hmBufs : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) mSt)
+    (hdone0 : st.snd.snd.snd.fst = 0#32)
+    (hent01 : st.fst = 0#32 ∨ st.fst = 1#32)
+    (hentOk : st.fst = 1#32 → DagFormulaEntailsClause ⟨p, c⟩ litMap lits ftidBv.toNat)
+    (hcurLt : st.snd.fst.toNat < (⟨p, c⟩ : DagView).nNodes)
+    (hM1 : p1.snd.fst = 1#32 → st.snd.snd.fst.toNat ≤ 2)
+    (hM2 : p1.snd.fst = 2#32 → st.snd.snd.fst.toNat ≤ nr.a1.toNat)
+    (hM3 : p1.snd.fst = 3#32 → st.snd.snd.fst.toNat ≤ nr.a1.toNat ∧ ∀ j < st.snd.snd.fst.toNat,
+        ∃ dj, ((⟨p, c⟩ : DagView).poolForNode ftidBv.toNat)[nr.a0.toNat + j]? = some dj ∧
+          dj.toNat < (⟨p, c⟩ : DagView).nNodes ∧ DagLitInDimacsClause ⟨p, c⟩ litMap lits dj.toNat)
+    (hM4 : p1.snd.fst = 4#32 → DagFormulaEntailsClause ⟨p, c⟩ litMap lits st.snd.fst.toNat →
+      DagFormulaEntailsClause ⟨p, c⟩ litMap lits ftidBv.toNat)
+    (hk8 : ∀ p8, LratModeStepPred ⟨p, c⟩ litMap lits ftidBv p1 nr p8 → wp Γ Q X (k8 p8) mSt) :
+    wp Γ Q X (lratModeStepExpr in0Ptr certPtr ph ch p1 pBase nCh st k8) mSt := by
+  let d : DagView := ⟨p, c⟩; rcases st with ⟨ent, cur, k, done, bud, _⟩
+  dsimp only at hdone0 hent01 hentOk hcurLt hM1 hM2 hM3 hM4
+  have hnb := nodeRec_bounds_of_rawDagCtx hctx hftLt hnr; dsimp only at hnb
+  have hInl2B := hnb.2.2.2.2.2.2.2.2.2.2.2.2.1; have hPoolB := hnb.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  subst hphEq hchEq; refine wp_join_same (LratModeStepPred d litMap lits ftidBv p1 nr)
+    (fun _ p8 hp8 => hk8 p8 hp8) (fun Js8 hJs8 => ?_)
+  c0_hstraight; refine wp_jnz_split' (fun hc4B => ?_) (fun hc4NB => ?_)
+  · have hm4 : p1.snd.fst = 4#32 := lrat_bv_eq hc4B
+    refine lrat_wp_node_addr_join hctx hcurLt fun cAddr hcAddr => ?_
+    obtain ⟨cnr, hcnr⟩ := lrat_nodeRec?_some_of_lt hcurLt
+    have hcnb := nodeRec_bounds_of_rawDagCtx hctx hcurLt hcnr; dsimp only at hcnb
+    have hca0Eq : (rawNodeRec in0 cert cur.toNat).a0 = cnr.a0.toBitVec := hcnb.2.2.2.2.1
+    have hca1Eq : (rawNodeRec in0 cert cur.toNat).a1 = cnr.a1.toBitVec := hcnb.2.2.2.2.2.1
+    have hcopEq : ((rawNodeRec in0 cert cur.toNat).op_ar &&& 65535#32) =
+      BitVec.ofNat 32 cnr.op.toNat := hcnb.2.2.2.2.2.2.2.1
+    have hcarEq : ((rawNodeRec in0 cert cur.toNat).op_ar >>> 16) =
+      BitVec.ofNat 32 cnr.ar.toUInt16.toNat := hcnb.2.2.2.2.2.2.2.2.1
+    have hcInl2B := hcnb.2.2.2.2.2.2.2.2.2.2.2.2.1
+    obtain ⟨Rcnode, hmCnode⟩ := focus_rawNodeRec hdag (by rw [hnodeBoundEq]; exact hcurLt) hmBufs
+    let craw := rawNodeRec in0 cert cur.toNat
+    have hmCN : (bytes cAddr craw.toBytes ⋆ Rcnode) mSt := by rw [hcAddr]; exact hmCnode
+    refine wp_join_same (fun q => q.fst.toNat < d.nNodes ∧ q.snd.fst.toNat < d.nNodes ∧
+        (q.snd.snd.fst = 0#32 ∨ q.snd.snd.fst = 1#32) ∧
+        (DagLitInDimacsClause d litMap lits q.snd.fst.toNat →
+          (q.snd.snd.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
+          (q.snd.snd.fst = 0#32 → DagFormulaEntailsClause d litMap lits q.fst.toNat →
+            DagFormulaEntailsClause d litMap lits ftidBv.toNat))) (fun _ q hq => by
+        c0fg; refine hJs8 (ent, q.fst, k, done, q.snd.fst, 1#32, q.snd.snd.fst, ())
+          ⟨hent01, hentOk, hq.1, Or.inr rfl, Or.inl hdone0, ⟨fun _ => hdone0, fun _ => rfl⟩,
+            hq.2.2.1, fun _ => hq.2.1, fun h => absurd (hm4 ▸ h) (by decide),
+            fun h => absurd (hm4 ▸ h) (by decide), fun h => absurd (hm4 ▸ h) (by decide),
+            fun _ => ⟨rfl, hq.2.2.2⟩⟩) (fun Js4 hJs4 => ?_)
+    try c0_hstraight
+    refine wp_load_bytes_off 8 rfl (by decide) hmCN (congrArg (_ + ·) rfl)
+      (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
+      craw.slice_op_ar ?_
+    c0_hstraight; refine wp_jnz_split' (fun hcor2B => ?_) (fun _ => by
+      c0fg; exact hJs4 (cur, cur, 1#32, ()) ⟨hcurLt, hcurLt, Or.inr rfl, fun hLit =>
+        ⟨fun _ => hM4 hm4 (.lit hcurLt hLit), fun h => absurd h lrat_1ne0⟩⟩)
+    · obtain ⟨hcopOr, hcar2⟩ := lrat_opAr_of_decide hcopEq hcarEq hcor2B .or .inline2
+      have hcChB : cnr.a0.toNat < cur.toNat ∧ cnr.a1.toNat < cur.toNat := by
+        rcases hcInl2B hcar2 with ⟨hdt, _, _, _⟩ | ⟨_, h0, h1⟩
+        · exact absurd (hcopOr ▸ hdt) (by decide)
+        · exact ⟨h0, h1⟩
+      have hca0Lt := Nat.lt_trans hcChB.1 hcurLt
+      have hca1Lt := Nat.lt_trans hcChB.2 hcurLt; try c0_hstraight
+      refine wp_load_bytes_zero rfl (by decide) hmCN rfl (by rw [craw.toBytes_length]; decide)
+        (by rw [craw.toBytes_length]; decide) craw.slice_a0 ?_; rw [hca0Eq]; try c0_hstraight
+      refine wp_load_bytes_off 4 rfl (by decide) hmCN (congrArg (_ + ·) rfl)
+        (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
+        craw.slice_a1 ?_; rw [hca1Eq]; c0fg
+      exact hJs4 (cnr.a1.toBitVec, cnr.a0.toBitVec, 0#32, ()) ⟨hca1Lt, hca0Lt, Or.inl rfl,
+        fun hLit => ⟨fun h => absurd h lrat_0ne1, fun _ hA1 =>
+          hM4 hm4 (.orInline2 hcurLt hcnr hcopOr hcar2 hca0Lt hLit hA1)⟩⟩
+  · have hmNe4 : p1.snd.fst ≠ 4#32 := lrat_bv_ne hc4NB
+    let stP (q : Tup Val [i32, i32, i32, i32, i32]) : Prop := (q.fst = 0#32 ∨ q.fst = 1#32) ∧
+      (q.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
+      (q.snd.snd.snd.snd.fst = 0#32 ∨ q.snd.snd.snd.snd.fst = 1#32) ∧
+      (q.snd.snd.fst = 0#32 ∨ q.snd.snd.fst = 1#32) ∧
+      (q.snd.snd.snd.snd.fst = 1#32 ↔ q.snd.snd.fst = 0#32) ∧
+      (q.snd.snd.snd.snd.fst = 1#32 → q.snd.snd.snd.fst.toNat < d.nNodes) ∧
+      (p1.snd.fst = 1#32 → q.snd.fst.toNat ≤ 2 ∧ (q.snd.snd.snd.snd.fst = 1#32 →
+          q.snd.snd.snd.fst = nr.a0.toBitVec ∨ q.snd.snd.snd.fst = nr.a1.toBitVec)) ∧
+      (p1.snd.fst = 2#32 → q.snd.fst.toNat ≤ nr.a1.toNat ∧
+        (q.snd.snd.snd.snd.fst = 1#32 → ∃ j < nr.a1.toNat,
+          ∃ hj : nr.a0.toNat + j < (d.poolForNode ftidBv.toNat).size,
+          q.snd.snd.snd.fst = ((d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]'hj).toBitVec)) ∧
+      (p1.snd.fst = 3#32 → q.snd.fst.toNat ≤ nr.a1.toNat ∧
+        (q.snd.snd.snd.snd.fst = 1#32 → DagLitInDimacsClause d litMap lits q.snd.snd.snd.fst.toNat →
+          ∀ j < q.snd.fst.toNat, ∃ dj, (d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]? = some dj ∧
+            dj.toNat < d.nNodes ∧ DagLitInDimacsClause d litMap lits dj.toNat))
+    refine wp_join_same stP (fun _ q hq => by
+        c0fg
+        refine hJs8 (q.fst, cur, q.snd.fst, q.snd.snd.fst, q.snd.snd.snd.fst,
+            q.snd.snd.snd.snd.fst, 0#32, ())
+          ⟨hq.1, hq.2.1, hcurLt, hq.2.2.1, hq.2.2.2.1, hq.2.2.2.2.1, Or.inl rfl, hq.2.2.2.2.2.1,
+            hq.2.2.2.2.2.2.1, hq.2.2.2.2.2.2.2.1,
+            fun hm => ⟨rfl, hq.2.2.2.2.2.2.2.2 hm⟩, fun hm => absurd hm hmNe4⟩)
+      (fun JsStep hJsStep => ?_)
+    c0_hstraight; refine wp_jnz_split' (fun hcGeB => ?_) (fun hcLtB => ?_)
+    · have hkGe : nCh.fst.toNat ≤ k.toNat := by
+        dsimp only [Arg.val] at hcGeB; simpa [BitVec.ule] using hcGeB
+      refine wp_join_same (fun re => (re.fst = 0#32 ∨ re.fst = 1#32) ∧
+          (re.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat))
+        (fun _ re hre => by
+          c0fg; refine hJsStep (re.fst, k, 1#32, cur, 0#32, ())
+            ⟨hre.1, hre.2, Or.inl rfl, Or.inr rfl,
+              ⟨fun h => absurd h lrat_0ne1, fun h => absurd h lrat_1ne0⟩,
+              fun h => absurd h lrat_0ne1,
+              fun hm => ⟨hM1 hm, fun h => absurd h lrat_0ne1⟩,
+              fun hm => ⟨hM2 hm, fun h => absurd h lrat_0ne1⟩,
+              fun hm => ⟨(hM3 hm).1, fun h => absurd h lrat_0ne1⟩⟩) (fun Js3 hJs3 => ?_)
+      c0_hstraight
+      refine wp_jnz_split' (fun hc3B => ?_) (fun _ => by
+        c0fg; exact hJs3 (ent, ()) ⟨hent01, hentOk⟩)
+      have hm3 : p1.snd.fst = 3#32 := lrat_bv_eq hc3B
+      c0fg; refine hJs3 (1#32, ()) ⟨Or.inr rfl, fun _ => ?_⟩
+      rcases hc with ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, hop, har, hnch⟩ | ⟨h, _⟩ <;>
+        try exact absurd (hm3 ▸ h) (by decide)
+      rw [hnch] at hkGe; have hkEq : k.toNat = nr.a1.toNat := by
+        have hle := (hM3 hm3).1; change nr.a1.toBitVec.toNat ≤ k.toNat at hkGe
+        rw [UInt32.toNat_toBitVec] at hkGe; omega
+      exact .orPooled hftLt hnr hop har (fun j hj => (hM3 hm3).2 j (by omega))
+    · have hkLt : k.toNat < nCh.fst.toNat := by
+        have h : ¬ nCh.fst.toNat ≤ k.toNat := by
+          dsimp only [Arg.val] at hcLtB; simpa [BitVec.ule] using hcLtB
+        omega
+      have hk1Lt32 : k.toNat + 1 < 2 ^ 32 := by
+        rcases hc with ⟨_, _, _, hn⟩ | ⟨_, _, _, hn⟩ | ⟨_, _, _, hn⟩ | ⟨hm, _⟩
+        · rw [hn] at hkLt; change k.toNat < (2#32 : BitVec 32).toNat at hkLt
+          rw [show (2#32 : BitVec 32).toNat = 2 from rfl] at hkLt; omega
+        · rw [hn] at hkLt; have := nr.a1.toNat_lt; change k.toNat < nr.a1.toNat at hkLt; omega
+        · rw [hn] at hkLt; have := nr.a1.toNat_lt; change k.toNat < nr.a1.toNat at hkLt; omega
+        · exact absurd hm hmNe4
+      have hk1Val : (k + 1#32).toNat = k.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt hk1Lt32]
+      refine wp_join_same (fun chk => chk.fst.toNat < d.nNodes ∧
+          (p1.snd.fst = 1#32 → (k + 1#32).toNat ≤ 2 ∧
+            (chk.fst = nr.a0.toBitVec ∨ chk.fst = nr.a1.toBitVec)) ∧
+          (p1.snd.fst = 2#32 → (k + 1#32).toNat ≤ nr.a1.toNat ∧
+            ∃ j < nr.a1.toNat, ∃ hj : nr.a0.toNat + j < (d.poolForNode ftidBv.toNat).size,
+            chk.fst = ((d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]'hj).toBitVec) ∧
+          (p1.snd.fst = 3#32 → (k + 1#32).toNat ≤ nr.a1.toNat ∧
+            (DagLitInDimacsClause d litMap lits chk.fst.toNat → ∀ j < (k + 1#32).toNat, ∃ dj,
+                (d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]? = some dj ∧
+                dj.toNat < d.nNodes ∧ DagLitInDimacsClause d litMap lits dj.toNat)))
+        (fun _ chk hchk => by
+          c0fg; exact hJsStep (ent, k + 1#32, done, chk.fst, 1#32, ())
+            ⟨hent01, hentOk, Or.inr rfl, Or.inl hdone0, ⟨fun _ => hdone0, fun _ => rfl⟩,
+              fun _ => hchk.1, fun hm => ⟨(hchk.2.1 hm).1, fun _ => (hchk.2.1 hm).2⟩,
+              fun hm => ⟨(hchk.2.2.1 hm).1, fun _ => (hchk.2.2.1 hm).2⟩,
+              fun hm => ⟨(hchk.2.2.2 hm).1, fun _ => (hchk.2.2.2 hm).2⟩⟩)
+        (fun JsChk hJsChk => ?_)
+      c0_hstraight; refine wp_jnz_split' (fun hc1B => ?_) (fun hcNe1B => ?_)
+      · have hm1 : p1.snd.fst = 1#32 := lrat_bv_eq hc1B
+        rcases hc with ⟨_, hopAnd, har2, hnch2⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ <;>
+          try exact absurd (hm1 ▸ h) (by decide)
+        have hchB : nr.a0.toNat < ftidBv.toNat ∧ nr.a1.toNat < ftidBv.toNat := by
+          rcases hInl2B har2 with ⟨hdt, _, _, _⟩ | ⟨_, h0, h1⟩
+          · exact absurd (hopAnd ▸ hdt) (by decide)
+          · exact ⟨h0, h1⟩
+        have ha0Lt := Nat.lt_trans hchB.1 hftLt; have ha1Lt := Nat.lt_trans hchB.2 hftLt
+        have hkLt2 : k.toNat < 2 := by rw [hnch2] at hkLt; exact hkLt
+        refine wp_join_same (fun ch1 => ch1.fst.toNat < d.nNodes ∧
+            (ch1.fst = nr.a0.toBitVec ∨ ch1.fst = nr.a1.toBitVec)) (fun _ ch1 hc1 => by
+            c0fg; exact hJsChk ch1 ⟨hc1.1, fun _ => ⟨by rw [hk1Val]; omega, hc1.2⟩,
+              fun h => absurd (hm1 ▸ h) (by decide), fun h => absurd (hm1 ▸ h) (by decide)⟩)
+          (fun JsA hJsA => ?_)
+        c0_hstraight; refine wp_jnz_split' (fun _ => by
+          c0fg; exact hJsA (p1.snd.snd.fst, ()) ⟨by rw [ha0]; simpa using ha0Lt, Or.inl ha0⟩)
+          (fun _ => by
+            c0fg; exact hJsA (p1.snd.snd.snd.fst, ()) ⟨by rw [ha1]; simpa using ha1Lt, Or.inr ha1⟩)
+      · have hmNe1 : p1.snd.fst ≠ 1#32 := lrat_bv_ne hcNe1B
+        have hm23 : (p1.snd.fst = 2#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .pooled ∧
+            nCh.fst = nr.a1.toBitVec) ∨
+          (p1.snd.fst = 3#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .pooled ∧
+            nCh.fst = nr.a1.toBitVec) := by
+          rcases hc with ⟨hm, _⟩ | h2 | h3 | ⟨hm, _⟩
+          · exact absurd hm hmNe1
+          · exact Or.inl h2
+          · exact Or.inr h3
+          · exact absurd hm hmNe4
+        have ⟨har, hnch⟩ : nr.ar = .pooled ∧ nCh.fst = nr.a1.toBitVec := by
+          rcases hm23 with ⟨_, _, h1, h2⟩ | ⟨_, _, h1, h2⟩ <;> exact ⟨h1, h2⟩
+        have hkLtA1 : k.toNat < nr.a1.toNat := by
+          rw [hnch] at hkLt; simpa [UInt32.toNat_toBitVec] using hkLt
+        rcases hPoolB har with ⟨hpoolFit, hpoolCases⟩
+        change nr.a0.toNat + nr.a1.toNat ≤ (d.poolForNode ftidBv.toNat).size at hpoolFit
+        have hidxLt : nr.a0.toNat + k.toNat < (d.poolForNode ftidBv.toNat).size := by omega
+        have hpoolCh : ((d.poolForNode ftidBv.toNat)[nr.a0.toNat + k.toNat]'hidxLt).toNat <
+            ftidBv.toNat := by
+          rcases hpoolCases with ⟨hdt, _, _, _⟩ | ⟨_, _, hch⟩
+          · rcases hm23 with ⟨_, hop, _, _⟩ | ⟨_, hop, _, _⟩ <;>
+              (rw [hop] at hdt; exact absurd hdt (by decide))
+          · exact hch k.toNat hkLtA1 hidxLt
+        let ck := (d.poolForNode ftidBv.toNat)[nr.a0.toNat + k.toNat]'hidxLt
+        have hckLt : ck.toNat < d.nNodes := Nat.lt_trans hpoolCh hftLt
+        have hidxVal : (BitVec.setWidth 64 p1.snd.snd.fst + BitVec.setWidth 64 k).toNat =
+            nr.a0.toNat + k.toNat := by
+          rw [ha0]; exact lrat_pool_idx_add nr.a0 k
+        try c0_hstraight
+        refine lrat_wp_call_pool_elem hRd32 hctx hftLt hidxLt hmBufs
+          (by rw [← (rawDagCtx_inv hctx).2.2.1]; exact hBs) hidxVal ?_
+        c0fg
+        refine hJsChk (ck.toBitVec, ()) ⟨by simpa [UInt32.toNat_toBitVec] using hckLt,
+          fun hm => absurd hm hmNe1,
+          fun _ => ⟨by rw [hk1Val]; omega, k.toNat, hkLtA1, hidxLt, rfl⟩,
+          fun hm3 => ⟨by rw [hk1Val]; omega, fun hLit j hj => by
+            rw [hk1Val] at hj; rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hj) with hjLt | rfl
+            · exact (hM3 hm3).2 j hjLt
+            · refine ⟨ck, Array.getElem?_eq_getElem hidxLt, hckLt, ?_⟩
+              simpa [UInt32.toNat_toBitVec] using hLit⟩⟩
+
+private theorem wp_lrat_mode_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt : Mem 64}
+    (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
+    {wfMode : WfMode} {in0Ptr certPtr markPtr markPtrC : BitVec 64}
+    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
+    {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
+    {allNodes : Array ValidNodeInfo}
+    {litMap : Array LitMapEntry} {lits : List (Literal Nat)}
+    {markWs : List (BitVec 64)} {stamp : Nat}
+    {stampBv : BitVec 64} {ph : CpcProbHdr} {ch : CpcCertHdr} {totNBv : BitVec 32}
+    {Rmark Rbuf : Mem 64 → Prop}
+    {JsEx : Tup Cont [[i32]]} {p1 : Tup Val [i32, i32, i32, i32]}
+    {pBase : Tup Val [i64]} {nCh : Tup Val [i32]}
+    {ftidBv : Val i32} {nr : NodeRec}
+    (hctx : RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes)
+    (hdag : RawDagFramed true in0Ptr in0 certPtr cert)
+    (hphEq : ph = probHdrAt in0) (hchEq : ch = certHdrAt cert)
+    (_htotNEq : totNBv = BitVec.ofNat 32 (⟨p, c⟩ : DagView).nNodes)
+    (hnodeBoundEq : rawNodeBound true in0 cert = (⟨p, c⟩ : DagView).nNodes)
+    (hmarkPtrEq : markPtrC = markPtr)
+    (hmarkL : markWs.length = (⟨p, c⟩ : DagView).nNodes)
+    (hmarkOk : MarkStampOk ⟨p, c⟩ litMap lits markWs stamp)
+    (hstampBv : stampBv = BitVec.ofNat 64 stamp)
+    (hftLt : ftidBv.toNat < (⟨p, c⟩ : DagView).nNodes)
+    (hp0 : p1.fst = 0#32) (hnr : (⟨p, c⟩ : DagView).nodeRec? ftidBv.toNat = some nr)
+    (ha0 : p1.snd.snd.fst = nr.a0.toBitVec) (ha1 : p1.snd.snd.snd.fst = nr.a1.toBitVec)
+    (hc : (p1.snd.fst = 1#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .inline2 ∧ nCh.fst = 2#32) ∨
+      (p1.snd.fst = 2#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .pooled ∧
+        nCh.fst = nr.a1.toBitVec) ∨
+      (p1.snd.fst = 3#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .pooled ∧
+        nCh.fst = nr.a1.toBitVec) ∨
+      (p1.snd.fst = 4#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .inline2 ∧
+        nCh.fst = nr.a1.toBitVec))
+    (hBs : pBase.fst = rawLocalPoolBase (decide (p.header.nNodes.toNat ≤ ftidBv.toNat))
+      in0Ptr certPtr in0 cert) (hmMark : (array (t := i64) markPtr markWs ⋆ Rmark) mSt)
+    (hmBufs : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) mSt)
+    (hEx : ∀ newEnt : Val i32, (newEnt = 0#32 ∨ newEnt = 1#32) →
+      (newEnt = 1#32 → DagFormulaEntailsClause ⟨p, c⟩ litMap lits ftidBv.toNat) →
+      JsEx.fst (newEnt, ()) mSt) :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (Arg.var p1.snd.snd.snd.fst, ())) fun fa164 =>
+      .let_ (Op.mk (.add i64) (Arg.var (BitVec.setWidth 64 totNBv), Arg.var fa164.fst, ()))
+        fun s1 => .let_ (Op.mk (.add i64) (Arg.var s1.fst, Arg.imm 2, ())) fun bud0 =>
+      .group (sig := [[i32, i32, i32, i32, i64]]) (fun Js => Blocks.cons (fun st =>
+        .let_ (Op.mk (.cmp .ugt i64 .bool (by decide))
+          (Arg.var st.snd.snd.snd.snd.fst, Arg.imm 0, ())) fun cBud => .jnz (Arg.var cBud.fst)
+          (.let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+            (Arg.var st.snd.snd.snd.fst, Arg.imm 0, ())) fun cDone => .jnz (Arg.var cDone.fst)
+             (.let_ (Op.mk (.sub i64) (Arg.var st.snd.snd.snd.snd.fst, Arg.imm 1, ())) fun bud1 =>
+              lratModeStepExpr in0Ptr certPtr ph ch p1 pBase nCh st fun p8 =>
+                .group (sig := [[i32, i32]]) (fun _Js => Blocks.cons (fun ed =>
+                  .jump Js.fst (Arg.var ed.fst, Arg.var p8.snd.fst, Arg.var p8.snd.snd.fst,
+                    Arg.var ed.snd.fst, Arg.var bud1.fst, ())) Blocks.nil) (fun JsED =>
+                  .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                    (Arg.var p8.snd.snd.snd.snd.snd.fst, Arg.imm 1, ())) fun cChk =>
+                  .jnz (Arg.var cChk.fst) (lratChkHitExpr in0Ptr certPtr markPtrC ph ch stampBv
+                      p8.snd.snd.snd.snd.fst fun hit =>
+                      .group (sig := [[i32, i32]]) (fun _Js => Blocks.cons (fun p =>
+                        .jump JsED.fst (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
+                      (fun JsH => .let_ (Op.mk (.cmp .ule i32 .bool (by decide))
+                          (Arg.var p1.snd.fst, Arg.imm 2, ())) fun cAnd =>
+                        .jnz (Arg.var cAnd.fst)
+                          (.group (sig := [[i32, i32]]) (fun _Js => Blocks.cons (fun p =>
+                            .jump JsH.fst (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
+                           (fun JsA => .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
+                              (Arg.var hit.fst, Arg.imm 1, ())) fun c1 =>
+                            .jnz (Arg.var c1.fst) (.jump JsA.fst (Arg.imm 1, Arg.imm 1, ()))
+                              (.jump JsA.fst (Arg.var p8.fst, Arg.var p8.snd.snd.snd.fst, ()))))
+                          (.group (sig := [[i32, i32]]) (fun _Js => Blocks.cons (fun p =>
+                            .jump JsH.fst (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
+                           (fun JsO => .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
+                              (Arg.var hit.fst, Arg.imm 0, ())) fun c0 =>
+                            .jnz (Arg.var c0.fst) (.jump JsO.fst (Arg.var p8.fst, Arg.imm 1, ()))
+                              (.group (sig := [[i32, i32]]) (fun _Js => Blocks.cons (fun p =>
+                                .jump JsO.fst (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
+                               (fun JsL => .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                                  (Arg.var p8.snd.snd.snd.snd.snd.snd.fst, Arg.imm 1, ()))
+                                  fun cL =>
+                                .jnz (Arg.var cL.fst) (.jump JsL.fst (Arg.imm 1, Arg.imm 1, ()))
+                                  (.jump JsL.fst (Arg.var p8.fst,
+                                    Arg.var p8.snd.snd.snd.fst, ()))))))))
+                    (.jump JsED.fst (Arg.var p8.fst, Arg.var p8.snd.snd.snd.fst, ()))))
+           (.jump JsEx.fst (Arg.var st.fst, ())))
+        (.jump JsEx.fst (Arg.var st.fst, ()))) Blocks.nil)
+      (fun Js => .jump Js.fst (Arg.var p1.fst, Arg.var ftidBv, Arg.imm 0, Arg.imm 0,
+        Arg.var bud0.fst, ()))) mSt := by
+  let d : DagView := ⟨p, c⟩; c0_hstraight; refine wp_loop_inv (ts := [i32, i32, i32, i32, i64])
+    (fun (ent, cur, k, done, _, ()) ml => ml = mSt ∧ (ent = 0#32 ∨ ent = 1#32) ∧
+      (ent = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧ cur.toNat < d.nNodes ∧
+      (done = 0#32 → (p1.snd.fst = 1#32 → k.toNat ≤ 2) ∧
+        (p1.snd.fst = 2#32 → k.toNat ≤ nr.a1.toNat) ∧
+        (p1.snd.fst = 3#32 → k.toNat ≤ nr.a1.toNat ∧
+          ∀ j < k.toNat, ∃ dj, (d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]? = some dj ∧
+            dj.toNat < d.nNodes ∧ DagLitInDimacsClause d litMap lits dj.toNat) ∧
+        (p1.snd.fst = 4#32 → DagFormulaEntailsClause d litMap lits cur.toNat →
+          DagFormulaEntailsClause d litMap lits ftidBv.toNat)))
+    (fun (_, _, _, _, bud, ()) _ => bud.toNat)
+    (fun Js hJs => by
+      c0fg
+      refine hJs _ mSt ⟨rfl, Or.inl hp0, fun h => absurd h (by simp [hp0]), hftLt, fun _ => ?_⟩
+      refine ⟨fun _ => Nat.zero_le _, fun _ => Nat.zero_le _,
+        fun _ => ⟨Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩, fun _ => id⟩)
+    (fun Js (ent, cur, k, done, bud, ()) ml ⟨hml, hent01, hentOk, hcurLt, hDone0⟩ ih => ?_)
+  subst ml; c0_hstraight
+  refine wp_jnz_split' (fun hbudB => ?_) (fun _ => by
+    c0fg; exact hEx ent hent01 hentOk)
+  have hbudPos := lrat_bv_ult_true hbudB; have hbud1 := lrat_bud_sub1 hbudPos
+  c0_hstraight
+  refine wp_jnz_split' (fun hdoneB => ?_) (fun _ => by c0fg; exact hEx ent hent01 hentOk)
+  have hdone0 := lrat_bv_eq hdoneB
+  rcases hDone0 hdone0 with ⟨hM1, hM2, hM3, hM4⟩; c0_hstraight
+  refine wp_lrat_mode_step hRd32 hctx hdag hphEq hchEq hnodeBoundEq hftLt hnr ha0 ha1 hc hBs
+    hmBufs hdone0 hent01 hentOk hcurLt hM1 hM2 hM3 hM4 ?_
+  rintro ⟨ent8, cur8, k8, done8, chk8, haveChk8, lastCh8, _⟩
+    ⟨he801, he8Ok, hcur8Lt, hhc01, hd801, hhcIff, hlc01, hchk8Lt, hS1, hS2, hS3, hS4⟩
+  let edP (ed : Tup Val [i32, i32]) : Prop := (ed.fst = 0#32 ∨ ed.fst = 1#32) ∧
+    (ed.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧ (ed.snd.fst = 0#32 →
+      (p1.snd.fst = 1#32 → k8.toNat ≤ 2) ∧ (p1.snd.fst = 2#32 → k8.toNat ≤ nr.a1.toNat) ∧
+      (p1.snd.fst = 3#32 → k8.toNat ≤ nr.a1.toNat ∧
+        ∀ j < k8.toNat, ∃ dj, (d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]? = some dj ∧
+          dj.toNat < d.nNodes ∧ DagLitInDimacsClause d litMap lits dj.toNat) ∧
+      (p1.snd.fst = 4#32 → DagFormulaEntailsClause d litMap lits cur8.toNat →
+        DagFormulaEntailsClause d litMap lits ftidBv.toNat))
+  refine wp_join_same edP (fun _ (edE, edD, ()) ⟨hed01, hedOk, hedD⟩ => by
+      c0fg; exact ih (edE, cur8, k8, edD, bud - 1#64, ()) mSt hbud1
+        ⟨rfl, hed01, hedOk, hcur8Lt, hedD⟩) (fun JsED hJsED => ?_)
+  c0_hstraight; refine wp_jnz_split' (fun hcChk => ?_) (fun hcChk0 => ?_)
+  · have hhc1 := lrat_bv_eq hcChk
+    have hchk8B : chk8.toNat < d.nNodes := hchk8Lt hhc1
+    have hd80 : done8 = 0#32 := hhcIff.mp hhc1
+    refine wp_lrat_chk_hit_join hctx hdag hphEq hchEq hnodeBoundEq hmarkPtrEq hmarkL hmarkOk
+      hstampBv hchk8B hmMark hmBufs fun hit hhit01 hhitOk => ?_
+    refine wp_join_same edP (fun _ p hp => by c0fg; exact hJsED p hp) (fun JsH hJsH => ?_)
+    c0_hstraight; refine wp_jnz_split' (fun hAndB => ?_) (fun hAndNB => ?_)
+    · have hm12 : p1.snd.fst = 1#32 ∨ p1.snd.fst = 2#32 := by
+        have h := lrat_bv_ule_true hAndB
+        rcases hc with ⟨hm, _⟩ | ⟨hm, _⟩ | ⟨hm, _⟩ | ⟨hm, _⟩
+        · exact Or.inl hm
+        · exact Or.inr hm
+        · rw [hm] at h; exact absurd h (by decide)
+        · rw [hm] at h; exact absurd h (by decide)
+      refine wp_join_same edP (fun _ p hp => by c0fg; exact hJsH p hp) (fun JsA hJsA => ?_)
+      c0_hstraight; refine wp_jnz_split' (fun h1B => ?_) (fun _ => ?_)
+      · c0fg; have hlit := hhitOk (lrat_bv_eq h1B)
+        refine hJsA (1#32, 1#32, ()) ⟨Or.inr rfl, fun _ => ?_, fun hd => absurd hd lrat_1ne0⟩
+        rcases hm12 with hm1 | hm2
+        · rcases hc with ⟨_, ho, ha, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ <;>
+            try (rw [hm1] at h; exact absurd h (by decide))
+          rcases (hS1 hm1).2 hhc1 with h0 | h1
+          · rw [h0] at hchk8B hlit
+            exact .andInline2Left hftLt hnr ho ha
+              (by simpa [UInt32.toNat_toBitVec] using hchk8B)
+              (by simpa [UInt32.toNat_toBitVec] using hlit)
+          · rw [h1] at hchk8B hlit
+            exact .andInline2Right hftLt hnr ho ha
+              (by simpa [UInt32.toNat_toBitVec] using hchk8B)
+              (by simpa [UInt32.toNat_toBitVec] using hlit)
+        · rcases hc with ⟨h, _⟩ | ⟨_, ho, ha, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ <;>
+            try (rw [hm2] at h; exact absurd h (by decide))
+          rcases (hS2 hm2).2 hhc1 with ⟨j, hj, hjSz, hchkEq⟩
+          have hlit' : DagLitInDimacsClause d litMap lits
+              ((d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]'hjSz).toNat := by
+            rw [hchkEq] at hlit; simpa [UInt32.toNat_toBitVec] using hlit
+          have hlt' : ((d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]'hjSz).toNat < d.nNodes := by
+            rw [hchkEq] at hchk8B; simpa [UInt32.toNat_toBitVec] using hchk8B
+          exact .andPooled hftLt hnr ho ha hj (Array.getElem?_eq_getElem hjSz) hlt' hlit'
+      · c0fg
+        refine hJsA (ent8, done8, ()) ⟨he801, he8Ok, fun _ => ?_⟩
+        refine ⟨fun hm => (hS1 hm).1, fun hm => (hS2 hm).1,
+          fun hm => by rw [hm] at hm12; rcases hm12 with h | h <;> exact absurd h (by decide),
+          fun hm => by rw [hm] at hm12; rcases hm12 with h | h <;> exact absurd h (by decide)⟩
+    · have hm34 : p1.snd.fst = 3#32 ∨ p1.snd.fst = 4#32 := by
+        have h := lrat_bv_ule_false hAndNB
+        rcases hc with ⟨hm, _⟩ | ⟨hm, _⟩ | ⟨hm, _⟩ | ⟨hm, _⟩
+        · rw [hm] at h; exact absurd h (by decide)
+        · rw [hm] at h; exact absurd h (by decide)
+        · exact Or.inl hm
+        · exact Or.inr hm
+      refine wp_join_same edP (fun _ p hp => by c0fg; exact hJsH p hp) (fun JsO hJsO => ?_)
+      c0_hstraight
+      refine wp_jnz_split' (fun _ => by
+        c0fg; exact hJsO (ent8, 1#32, ())
+          ⟨he801, he8Ok, fun hd => by dsimp only at hd; exact absurd hd lrat_1ne0⟩)
+        (fun hc0NB => ?_)
+      have hlit := hhitOk (hhit01.resolve_left (lrat_bv_ne hc0NB))
+      refine wp_join_same edP (fun _ p hp => by c0fg; exact hJsO p hp) (fun JsL hJsL => ?_)
+      c0_hstraight; refine wp_jnz_split' (fun hcLB => ?_) (fun hcLNB => ?_)
+      · c0fg
+        have hlc1 : lastCh8 = 1#32 := of_decide_eq_true (by dsimp [Arg.val] at hcLB; exact hcLB)
+        have hm4 : p1.snd.fst = 4#32 := by
+          rcases hm34 with hm3 | hm4
+          · have h0 := (hS3 hm3).1; rw [h0] at hlc1; exact absurd hlc1 (by decide)
+          · exact hm4
+        exact hJsL (1#32, 1#32, ()) ⟨Or.inr rfl, fun _ => ((hS4 hm4).2 hlit).1 hlc1,
+          fun hd => absurd hd (by decide)⟩
+      · c0fg
+        have hlc0 : lastCh8 = 0#32 :=
+          hlc01.resolve_right (of_decide_eq_false (by dsimp [Arg.val] at hcLNB; exact hcLNB))
+        refine hJsL (ent8, done8, ()) ⟨he801, he8Ok, fun _ => ?_⟩
+        refine ⟨fun hm => by rw [hm] at hm34; rcases hm34 with h | h <;> exact absurd h (by decide),
+          fun hm => by rw [hm] at hm34; rcases hm34 with h | h <;> exact absurd h (by decide),
+          fun hm => ⟨(hS3 hm).2.1, (hS3 hm).2.2 hhc1 hlit⟩, fun hm => ((hS4 hm).2 hlit).2 hlc0⟩
+  · c0fg
+    have hhc0 : haveChk8 = 0#32 :=
+      hhc01.resolve_right (of_decide_eq_false (by dsimp [Arg.val] at hcChk0; exact hcChk0))
+    have hd81 : done8 = 1#32 := by
+      refine hd801.resolve_left fun hd0 => ?_
+      have h1 := hhcIff.mpr hd0; rw [hhc0] at h1; exact absurd h1 (by decide)
+    exact hJsED (ent8, done8, ()) ⟨he801, he8Ok, fun hd0 => by
+      dsimp only at hd0; rw [hd81] at hd0; exact absurd hd0 (by decide)⟩
+
+private theorem wp_lrat_entails_mark {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt : Mem 64}
+
+    {wfMode : WfMode} {in0Ptr certPtr markPtr markPtrC : BitVec 64}
+    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
+    {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
+    {allNodes : Array ValidNodeInfo}
+    {litMap : Array LitMapEntry} {lits : List (Literal Nat)}
+    {markWs : List (BitVec 64)} {stamp : Nat}
+    {stampBv : BitVec 64} {ph : CpcProbHdr} {ch : CpcCertHdr} {totNBv : BitVec 32}
+    {Rmark Rbuf : Mem 64 → Prop}
+    {Jent : Tup Cont [[i32]]} {et : Tup Val [i32, i32]} {ftidBv : Val i32}
+    {kMode : Tup Cont [[i32]] → Tup Val [i32, i32, i32, i32] → Tup Val [i64] → Tup Val [i32] →
+      Expr Val Cont [i64]}
+    (hctx : RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes)
+    (hdag : RawDagFramed true in0Ptr in0 certPtr cert)
+    (hcf : RawCertFramed cert)
+    (hphEq : ph = probHdrAt in0) (hchEq : ch = certHdrAt cert)
+    (_htotNEq : totNBv = BitVec.ofNat 32 (⟨p, c⟩ : DagView).nNodes)
+    (hnodeBoundEq : rawNodeBound true in0 cert = (⟨p, c⟩ : DagView).nNodes)
     (hcertFit : certPtr.toNat + cert.length < 2 ^ 64)
-    (hauxEq : (cert.drop c.header.layout.auxOff).take c.header.auxBytes.toNat = c.aux)
-    (hauxEnd : c.header.layout.auxOff + c.header.auxBytes.toNat ≤ cert.length)
-    (hdO : a2.toNat ≤ c.header.auxBytes.toNat) (hdL : a3.toNat ≤ c.header.auxBytes.toNat - a2.toNat)
-    (hlO : a4.toNat ≤ c.header.auxBytes.toNat) (hlL : a5.toNat ≤ c.header.auxBytes.toNat - a4.toNat)
-    (hworkFit : workPtr.toNat + workLen < 2 ^ 64) (hscrLe : scrOff ≤ workLen)
-    (hrem : remScr = workLen - scrOff) :
-    let auxOff := c.header.layout.auxOff
-    let dimBytes := sliceBytes cert (auxOff + a2.toNat) a3.toNat
-    let lratBytes := sliceBytes cert (auxOff + a4.toNat) a5.toNat
-    dimBytes.length = a3.toNat ∧ lratBytes.length = a5.toNat ∧
-    sliceBytes c.aux a2.toNat a3.toNat = dimBytes ∧
-    dimPtr = certPtr + BitVec.ofNat 64 (auxOff + a2.toNat) ∧
-    lratPtr = certPtr + BitVec.ofNat 64 (auxOff + a4.toNat) ∧
-    dimEnd = dimPtr + BitVec.ofNat 64 dimBytes.length ∧
-    dimPtr.toNat + dimBytes.length < 2 ^ 64 ∧ lratPtr.toNat + lratBytes.length < 2 ^ 64 ∧
-    scr.toNat + remScr < 2 ^ 64 := by
-  intro auxOff dimBytes lratBytes
-  have hdl : dimBytes.length = a3.toNat := List.length_take_of_le (by simp; omega)
-  have hll : lratBytes.length = a5.toNat := List.length_take_of_le (by simp; omega)
-  have hdAux : sliceBytes c.aux a2.toNat a3.toNat = dimBytes := by
-    rw [← hauxEq]; dsimp only [dimBytes, sliceBytes]
-    rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
-  have hdp : dimPtr = certPtr + BitVec.ofNat 64 (auxOff + a2.toNat) := by
-    rw [hdp0, hsw32, ptr_add_ofNat_assoc]
-  have hlp : lratPtr = certPtr + BitVec.ofNat 64 (auxOff + a4.toNat) := by
-    rw [hlp0, hsw32, ptr_add_ofNat_assoc]
-  have hde : dimEnd = dimPtr + BitVec.ofNat 64 dimBytes.length := by rw [hde0, hsw32, hdl]
-  have hdf : dimPtr.toNat + dimBytes.length < 2 ^ 64 := by
-    rw [hdp, hdl, bv64_add_toNat (by rw [bv64_ofNat_toNat_of_lt (by omega)]; omega),
-      bv64_ofNat_toNat_of_lt (by omega)]; omega
-  have hlf : lratPtr.toNat + lratBytes.length < 2 ^ 64 := by
-    rw [hlp, hll, bv64_add_toNat (by rw [bv64_ofNat_toNat_of_lt (by omega)]; omega),
-      bv64_ofNat_toNat_of_lt (by omega)]; omega
-  have hsf : scr.toNat + remScr < 2 ^ 64 := by
-    rw [hsp0, hrem, bv64_add_toNat (by rw [bv64_ofNat_toNat_of_lt (by omega)]; omega),
-      bv64_ofNat_toNat_of_lt (by omega)]; omega
-  exact ⟨hdl, hll, hdAux, hdp, hlp, hde, hdf, hlf, hsf⟩
-private theorem lrat_hdr_unpack_props {scr swBv : BitVec 64} {remScr mv nc : Nat}
-    (hge : 256 ≤ swBv.toNat) (hswLe : swBv.toNat ≤ remScr) (hsf : scr.toNat + remScr < 2 ^ 64)
-    (hmvB : mv < dimacsBound) (hncB : nc < dimacsBound) :
-    ((swBv - (128 : Val i64)) >>> (OfNat.ofNat 3 : Nat)).toNat = (swBv.toNat - 128) / 8 ∧
-    (BitVec.ofNat 64 mv).toNat = mv ∧ (BitVec.ofNat 64 nc).toNat = nc ∧
-    (scr + 128#64).toNat + 8 * ((swBv.toNat - 128) / 8) < 2 ^ 64 ∧
-    (scr + 80#64).toNat + 16 < 2 ^ 64 ∧ (scr + 96#64).toNat + 24 < 2 ^ 64 := by
-  have hcap : ((swBv - (128 : Val i64)) >>> (OfNat.ofNat 3 : Nat)).toNat = (swBv.toNat - 128) / 8 :=
-    by
-      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-        BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-          rw [show (128 : Val i64).toNat = 128 from rfl]; omega)),
-        show (128 : Val i64).toNat = 128 from rfl]
-  have hmv : (BitVec.ofNat 64 mv).toNat = mv :=
-    bv64_ofNat_toNat_of_lt (by unfold dimacsBound at hmvB; omega)
-  have hnc : (BitVec.ofNat 64 nc).toNat = nc :=
-    bv64_ofNat_toNat_of_lt (by unfold dimacsBound at hncB; omega)
-  have hcb : (scr + 128#64).toNat + 8 * ((swBv.toNat - 128) / 8) < 2 ^ 64 := by
-    rw [bv64_add_toNat (by rw [show (128#64).toNat = 128 from rfl]; omega),
-      show (128#64).toNat = 128 from rfl]; omega
-  have hop : (scr + 80#64).toNat + 16 < 2 ^ 64 := by
-    rw [bv64_add_toNat (by rw [show (80#64).toNat = 80 from rfl]; omega),
-      show (80#64).toNat = 80 from rfl]; omega
-  have hip : (scr + 96#64).toNat + 24 < 2 ^ 64 := by
-    rw [bv64_add_toNat (by rw [show (96#64).toNat = 96 from rfl]; omega),
-      show (96#64).toNat = 96 from rfl]; omega
-  exact ⟨hcap, hmv, hnc, hcb, hop, hip⟩
+    (hmarkPtrEq : markPtrC = markPtr)
+    (hmarkL : markWs.length = (⟨p, c⟩ : DagView).nNodes)
+    (hmarkOk : MarkStampOk ⟨p, c⟩ litMap lits markWs stamp)
+    (hstampBv : stampBv = BitVec.ofNat 64 stamp)
+    (he0 : et.fst = 0#32) (hftLt : ftidBv.toNat < (⟨p, c⟩ : DagView).nNodes)
+    (hmMark : (array (t := i64) markPtr markWs ⋆ Rmark) mSt)
+    (hmBufs : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) mSt)
+    (hkMode : ∀ (JsEx : Tup Cont [[i32]]) (p1 : Tup Val [i32, i32, i32, i32])
+        (pBase : Tup Val [i64]) (nCh : Tup Val [i32]) (nr : NodeRec),
+      p1.fst = 0#32 → (⟨p, c⟩ : DagView).nodeRec? ftidBv.toNat = some nr →
+      p1.snd.snd.fst = nr.a0.toBitVec → p1.snd.snd.snd.fst = nr.a1.toBitVec →
+      ((p1.snd.fst = 1#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .inline2 ∧ nCh.fst = 2#32) ∨
+       (p1.snd.fst = 2#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .pooled ∧
+          nCh.fst = nr.a1.toBitVec) ∨
+       (p1.snd.fst = 3#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .pooled ∧
+          nCh.fst = nr.a1.toBitVec) ∨
+       (p1.snd.fst = 4#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .inline2 ∧
+          nCh.fst = nr.a1.toBitVec)) →
+      pBase.fst = rawLocalPoolBase (decide (p.header.nNodes.toNat ≤ ftidBv.toNat))
+        in0Ptr certPtr in0 cert → (∀ newEnt : Val i32, (newEnt = 0#32 ∨ newEnt = 1#32) →
+        (newEnt = 1#32 → DagFormulaEntailsClause ⟨p, c⟩ litMap lits ftidBv.toNat) →
+        JsEx.fst (newEnt, ()) mSt) → wp Γ Q X (kMode JsEx p1 pBase nCh) mSt)
+    (hJent : ∀ newEnt : Val i32, (newEnt = 0#32 ∨ newEnt = 1#32) →
+      (newEnt = 1#32 → DagFormulaEntailsClause ⟨p, c⟩ litMap lits ftidBv.toNat) →
+      Jent.fst (newEnt, ()) mSt) :
+    wp Γ Q X (.group (sig := [[i32, i32, i32, i32]]) (fun _Js => Blocks.cons (fun p1 =>
+      .group (sig := [[i32]]) (fun _Js => Blocks.cons (fun r =>
+        .jump Jent.fst (Arg.var r.fst, ())) Blocks.nil) (fun JsExit =>
+      .let_ (Op.mk (.cmp .ne i32 .bool (by decide)) (Arg.var p1.snd.fst, Arg.imm 0, ()))
+        fun cM => .jnz (Arg.var cM.fst)
+        (lratPoolBaseExpr in0Ptr certPtr ph ch ftidBv fun pBase =>
+          .group (sig := [[i32]]) (fun _Js => Blocks.cons (fun nCh =>
+            kMode JsExit p1 pBase nCh) Blocks.nil) (fun JsN =>
+            .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var p1.snd.fst, Arg.imm 1, ()))
+              fun c1 => .jnz (Arg.var c1.fst) (.jump JsN.fst (Arg.imm 2, ()))
+              (.jump JsN.fst (Arg.var p1.snd.snd.snd.fst, ()))))
+        (.jump JsExit.fst (Arg.var p1.fst, ())))) Blocks.nil) (fun JsOuter =>
+      .let_ (Op.mk (.zext 32 64) (Arg.var ftidBv, ())) fun zf =>
+      .let_ (Op.mk (.mul i64) (Arg.var zf.fst, Arg.imm 8, ())) fun mf =>
+      .let_ (Op.mk (.add i64) (Arg.var markPtrC, Arg.var mf.fst, ())) fun af =>
+      .load i64 (Arg.var af.fst) fun ldf =>
+      .let_ (Op.mk (.and i64) (Arg.var ldf, Arg.imm 4294967295, ())) fun lof =>
+      .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var lof.fst, Arg.var stampBv, ()))
+        fun cHit => .jnz (Arg.var cHit.fst)
+        (.jump JsOuter.fst (Arg.imm 1, Arg.imm 0, Arg.imm 0, Arg.imm 0, ()))
+        (lratNodeAddrExpr in0Ptr certPtr ph ch ftidBv fun fAddr =>
+          .let_ (Op.mk (.add i64) (Arg.var fAddr.fst, Arg.imm 8, ())) fun pOp =>
+          .load i32 (Arg.var pOp.fst) fun fopAr => .load i32 (Arg.var fAddr.fst) fun fa0 =>
+          .let_ (Op.mk (.add i64) (Arg.var fAddr.fst, Arg.imm 4, ())) fun pA1 =>
+          .load i32 (Arg.var pA1.fst) fun fa1 =>
+          .group (sig := [[i32, i32]]) (fun _Js => Blocks.cons (fun rm =>
+            .jump JsOuter.fst (Arg.var rm.fst, Arg.var rm.snd.fst, Arg.var fa0, Arg.var fa1, ()))
+            Blocks.nil) (fun JsRM =>
+            .let_ (Op.mk (.shl i32) (Arg.imm 1, Arg.imm 16, ())) fun s16 =>
+            .let_ (Op.mk (.or i32) (Arg.imm 8, Arg.var s16.fst, ())) fun opNot =>
+            .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var fopAr, Arg.var opNot.fst, ()))
+              fun cNot => .jnz (Arg.var cNot.fst)
+              (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun re =>
+                .jump JsRM.fst (Arg.var re.fst, Arg.imm 0, ())) Blocks.nil) (fun JsN =>
+                .let_ (Op.mk (.zext 32 64) (Arg.var fa0, ())) fun za0 =>
+                .let_ (Op.mk (.mul i64) (Arg.var za0.fst, Arg.imm 8, ())) fun ma0 =>
+                .let_ (Op.mk (.add i64) (Arg.var markPtrC, Arg.var ma0.fst, ())) fun aa0 =>
+                .load i64 (Arg.var aa0.fst) fun lda0 =>
+                .let_ (Op.mk (.lshr i64) (Arg.var lda0, Arg.imm 32, ())) fun hia0 =>
+                .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
+                  (Arg.var hia0.fst, Arg.var stampBv, ())) fun cNeg =>
+                .jnz (Arg.var cNeg.fst) (.jump JsN.fst (Arg.imm 1, ()))
+                  (.jump JsN.fst (Arg.var et.fst, ()))))
+              (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun md =>
+                .jump JsRM.fst (Arg.var et.fst, Arg.var md.fst, ())) Blocks.nil) (fun JsM1 =>
+                .let_ (Op.mk (.shl i32) (Arg.imm 2, Arg.imm 16, ())) fun s2 =>
+                .let_ (Op.mk (.or i32) (Arg.imm 9, Arg.var s2.fst, ())) fun opA2 =>
+                .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                  (Arg.var fopAr, Arg.var opA2.fst, ())) fun cA2 =>
+                .jnz (Arg.var cA2.fst) (.jump JsM1.fst (Arg.imm 1, ()))
+                  (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun md2 =>
+                    .jump JsM1.fst (Arg.var md2.fst, ())) Blocks.nil) (fun JsM2 =>
+                    .let_ (Op.mk (.shl i32) (Arg.imm 3, Arg.imm 16, ())) fun s3 =>
+                    .let_ (Op.mk (.or i32) (Arg.imm 9, Arg.var s3.fst, ())) fun opAP =>
+                    .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                      (Arg.var fopAr, Arg.var opAP.fst, ())) fun cAP =>
+                    .jnz (Arg.var cAP.fst) (.jump JsM2.fst (Arg.imm 2, ()))
+                      (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun md3 =>
+                        .jump JsM2.fst (Arg.var md3.fst, ())) Blocks.nil) (fun JsM3 =>
+                        .let_ (Op.mk (.shl i32) (Arg.imm 3, Arg.imm 16, ())) fun s3b =>
+                        .let_ (Op.mk (.or i32) (Arg.imm 10, Arg.var s3b.fst, ())) fun opOP =>
+                        .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                          (Arg.var fopAr, Arg.var opOP.fst, ())) fun cOP =>
+                        .jnz (Arg.var cOP.fst) (.jump JsM3.fst (Arg.imm 3, ()))
+                          (.group (sig := [[i32]]) (fun _Js => Blocks.cons (fun md4 =>
+                            .jump JsM3.fst (Arg.var md4.fst, ())) Blocks.nil) (fun JsM4 =>
+                            .let_ (Op.mk (.shl i32) (Arg.imm 2, Arg.imm 16, ())) fun s2b =>
+                            .let_ (Op.mk (.or i32) (Arg.imm 10, Arg.var s2b.fst, ())) fun opO2 =>
+                            .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                              (Arg.var fopAr, Arg.var opO2.fst, ())) fun cO2 =>
+                            .jnz (Arg.var cO2.fst) (.jump JsM4.fst (Arg.imm 4, ()))
+                              (.jump JsM4.fst (Arg.imm 0, ())))))))))))))) mSt := by
+  let d : DagView := ⟨p, c⟩; have hinv := rawDagCtx_inv hctx
+  have hmMark' : (array (t := i64) markPtrC markWs ⋆ Rmark) mSt := by
+    rw [hmarkPtrEq]; exact hmMark
+  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ Rbuf)) mSt :=
+    sep_cast hmBufs (by ac_rfl)
+  subst hphEq hchEq
+  refine wp_join_same (fun p1 => (p1.fst = 0#32 ∨ p1.fst = 1#32) ∧
+      (p1.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
+      (p1.snd.fst = 0#32 ∨ p1.fst = 0#32 ∧ ∃ nr : NodeRec, d.nodeRec? ftidBv.toNat = some nr ∧
+        p1.snd.snd.fst = nr.a0.toBitVec ∧ p1.snd.snd.snd.fst = nr.a1.toBitVec ∧
+        ((p1.snd.fst = 1#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .inline2) ∨
+         (p1.snd.fst = 2#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .pooled) ∨
+         (p1.snd.fst = 3#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .pooled) ∨
+         (p1.snd.fst = 4#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .inline2))))
+    (fun _ p1 ⟨h01, hEnt, hMode⟩ => by
+      refine wp_join_same (fun r => (r.fst = 0#32 ∨ r.fst = 1#32) ∧
+          (r.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat))
+        (fun _ r hr => by c0fg; exact hJent r.fst hr.1 hr.2)
+        (fun JsExit hJsExit => ?_)
+      c0_hstraight
+      refine wp_jnz_split' (fun hcM => ?_) (fun _ => by
+        c0fg; exact hJsExit (p1.fst, ()) ⟨h01, hEnt⟩)
+      rcases hMode with h0 | ⟨hp0, nr, hnr, ha0, ha1, hcases⟩
+      · exfalso; simp [Arg.val, h0] at hcM
+      · refine lrat_wp_pool_base_join hctx hcf hcertFit hftLt hmCert fun pBase hBase => ?_
+        refine wp_join_same (fun nCh =>
+            (p1.snd.fst = 1#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .inline2 ∧
+              nCh.fst = 2#32) ∨
+            (p1.snd.fst = 2#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .pooled ∧
+              nCh.fst = nr.a1.toBitVec) ∨
+            (p1.snd.fst = 3#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .pooled ∧
+              nCh.fst = nr.a1.toBitVec) ∨
+            (p1.snd.fst = 4#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .inline2 ∧
+              nCh.fst = nr.a1.toBitVec))
+          (fun _ nCh hnCh => hkMode (JsExit, ()) p1 (pBase, ()) nCh nr hp0 hnr ha0 ha1 hnCh hBase
+            fun newEnt hn01 hnOk => hJsExit (newEnt, ()) ⟨hn01, hnOk⟩) (fun JsN hJsN => ?_)
+        c0_hstraight; refine wp_jnz_split' (fun hc1 => ?_) (fun hne1 => ?_)
+        · c0fg
+          have hm1 : p1.snd.fst = 1#32 := of_decide_eq_true (by dsimp [Arg.val] at hc1; exact hc1)
+          rcases hcases with ⟨_, hop, har⟩ | ⟨h2, _⟩ | ⟨h3, _⟩ | ⟨h4, _⟩
+          · exact hJsN (2#32, ()) (Or.inl ⟨hm1, hop, har, rfl⟩)
+          · rw [hm1] at h2; exact absurd h2 (by decide)
+          · rw [hm1] at h3; exact absurd h3 (by decide)
+          · rw [hm1] at h4; exact absurd h4 (by decide)
+        · c0fg
+          have hne : p1.snd.fst ≠ 1#32 :=
+            of_decide_eq_false (by dsimp [Arg.val] at hne1; exact hne1)
+          apply hJsN (p1.snd.snd.snd.fst, ()); rw [ha1]
+          rcases hcases with ⟨hm1, _⟩ | h | h | h
+          · exact absurd hm1 hne
+          · exact Or.inr (Or.inl ⟨h.1, h.2.1, h.2.2, rfl⟩)
+          · exact Or.inr (Or.inr (Or.inl ⟨h.1, h.2.1, h.2.2, rfl⟩))
+          · exact Or.inr (Or.inr (Or.inr ⟨h.1, h.2.1, h.2.2, rfl⟩)))
+    (fun JsOuter hJsOuter => ?_)
+  try c0_hstraight
+  refine lrat_wp_load_array_u64 markPtrC ftidBv.toNat (by rw [hmarkL]; exact hftLt) hmMark'
+    (by dsimp [Arg.val]; rw [lrat_mark_idx_mul8]) ?_
+  c0_hstraight; refine wp_jnz_split' (fun hHitB => ?_) (fun _ => ?_)
+  · c0fg
+    have hgd : (markWs.getD ftidBv.toNat 0#64 &&& 0xFFFFFFFF#64) = BitVec.ofNat 64 stamp := by
+      rw [lrat_getD_eq (by rw [hmarkL]; exact hftLt), ← hstampBv]; exact lrat_bv_eq hHitB
+    exact hJsOuter (1#32, 0#32, 0#32, 0#32, ()) ⟨Or.inr rfl,
+      fun _ => .lit hftLt (lrat_dagLitInClause_of_posMark hmarkOk hftLt hgd), Or.inl rfl⟩
+  · refine lrat_wp_node_addr_join hctx hftLt fun fAddr hfAddr => ?_
+    obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hdag (by rw [hnodeBoundEq]; exact hftLt) hmBufs
+    let raw := rawNodeRec in0 cert ftidBv.toNat
+    have hmN : (bytes fAddr raw.toBytes ⋆ Rnode) mSt := by rw [hfAddr]; exact hmNode
+    (try c0_hstraight); refine wp_load_bytes_off 8 rfl (by decide) hmN (congrArg (_ + ·) rfl)
+      (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide) raw.slice_op_ar ?_
+    (try c0_hstraight); refine wp_load_bytes_zero rfl (by decide) hmN rfl
+      (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide) raw.slice_a0 ?_
+    (try c0_hstraight); refine wp_load_bytes_off 4 rfl (by decide) hmN (congrArg (_ + ·) rfl)
+      (by rw [raw.toBytes_length]; decide) (by rw [raw.toBytes_length]; decide) raw.slice_a1 ?_
+    obtain ⟨nr, hnr⟩ := lrat_nodeRec?_some_of_lt hftLt
+    have hnb := nodeRec_bounds_of_rawDagCtx hctx hftLt hnr; dsimp only at hnb
+    have ha0Eq : raw.a0 = nr.a0.toBitVec := hnb.2.2.2.2.1
+    have ha1Eq : raw.a1 = nr.a1.toBitVec := hnb.2.2.2.2.2.1
+    have hopEq : (raw.op_ar &&& 65535#32) = BitVec.ofNat 32 nr.op.toNat := hnb.2.2.2.2.2.2.2.1
+    have harEq : (raw.op_ar >>> 16) = BitVec.ofNat 32 nr.ar.toUInt16.toNat :=
+      hnb.2.2.2.2.2.2.2.2.1
+    refine wp_join_same (fun rm => (rm.fst = 0#32 ∨ rm.fst = 1#32) ∧
+        (rm.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
+        (rm.snd.fst = 0#32 ∨ rm.fst = 0#32 ∧
+          ((rm.snd.fst = 1#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .inline2) ∨
+           (rm.snd.fst = 2#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .pooled) ∨
+           (rm.snd.fst = 3#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .pooled) ∨
+           (rm.snd.fst = 4#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .inline2))))
+      (fun _ rm ⟨h01, hEnt, hMd⟩ => by
+        c0fg; refine hJsOuter (rm.fst, rm.snd.fst, raw.a0, raw.a1, ()) ⟨h01, hEnt, ?_⟩
+        rcases hMd with h0 | ⟨hr0, hc⟩; exact Or.inl h0
+        exact Or.inr ⟨hr0, nr, hnr, ha0Eq, ha1Eq, hc⟩) (fun JsRM hJsRM => ?_)
+    c0_hstraight; refine wp_jnz_split' (fun hNotB => ?_) (fun _ => ?_)
+    · rcases lrat_subUnwrapNot?_of_rec hctx hftLt (lrat_bv_eq hNotB) with
+        ⟨nr', hnr', ha0Raw', hop', har', _, hne', ha0Tot'⟩
+      have ha0Eq' : raw.a0 = nr'.a0.toBitVec := ha0Raw'
+      have ha0Idx : nr'.a0.toNat < markWs.length := by rw [hmarkL]; exact ha0Tot'
+      refine wp_join_same (fun re => (re.fst = 0#32 ∨ re.fst = 1#32) ∧
+          (re.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat))
+        (fun _ re hre => by
+          c0fg; exact hJsRM (re.fst, 0#32, ()) ⟨hre.1, hre.2, Or.inl rfl⟩) (fun JsN hJsN => ?_)
+      (try c0_hstraight); refine lrat_wp_load_array_u64 markPtrC nr'.a0.toNat ha0Idx hmMark'
+        (by dsimp [Arg.val]; rw [ha0Eq', lrat_mark_idx_mul8, UInt32.toNat_toBitVec]) ?_
+      c0_hstraight; refine wp_jnz_split' (fun hNegB => ?_) (fun _ => by
+        c0fg; exact hJsN (et.fst, ()) ⟨Or.inl he0, fun h => by simp [he0] at h⟩)
+      · c0fg
+        have hgd : (markWs.getD nr'.a0.toNat 0#64 >>> 32) = BitVec.ofNat 64 stamp := by
+          rw [lrat_getD_eq ha0Idx, lrat_bv_eq hNegB, hstampBv]
+        have hunw : subUnwrapNot? d ftidBv.toNat = some nr'.a0 := by
+          dsimp only [d, subUnwrapNot?]; rw [hnr']; dsimp only
+          rw [show (nr'.ar == .inline1 && nr'.op == NodeOp.not.toUInt16) = true by
+            rw [hop', har']; decide]; rfl
+        exact hJsN (1#32, ()) ⟨Or.inr rfl, fun _ =>
+          .lit hftLt (lrat_dagLitInClause_of_negMark hmarkOk ha0Tot' hunw hne' hgd)⟩
+    · let mdP (md : Tup Val [i32]) : Prop := md.fst = 0#32 ∨
+          (md.fst = 1#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .inline2) ∨
+          (md.fst = 2#32 ∧ nr.op = NodeOp.and.toUInt16 ∧ nr.ar = .pooled) ∨
+          (md.fst = 3#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .pooled) ∨
+          (md.fst = 4#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .inline2)
+      refine wp_join_same mdP (fun _ md hmd => by
+          c0fg; exact hJsRM (et.fst, md.fst, ())
+            ⟨Or.inl he0, fun h => by simp [he0] at h, hmd.imp id (fun h => ⟨he0, h⟩)⟩)
+        (fun JsM1 hJsM1 => ?_)
+      c0_hstraight; refine wp_jnz_split' (fun hA2B => ?_) (fun _ => ?_)
+      · c0fg
+        obtain ⟨hop, har⟩ := lrat_opAr_of_decide hopEq harEq hA2B .and .inline2
+        exact hJsM1 (1#32, ()) (Or.inr (Or.inl ⟨rfl, hop, har⟩))
+      · refine wp_join_same mdP (fun _ md hmd => by c0fg; exact hJsM1 md hmd)
+          (fun JsM2 hJsM2 => ?_)
+        c0_hstraight; refine wp_jnz_split' (fun hAPB => ?_) (fun _ => ?_)
+        · c0fg
+          obtain ⟨hop, har⟩ := lrat_opAr_of_decide hopEq harEq hAPB .and .pooled
+          exact hJsM2 (2#32, ()) (Or.inr (Or.inr (Or.inl ⟨rfl, hop, har⟩)))
+        · refine wp_join_same mdP (fun _ md hmd => by c0fg; exact hJsM2 md hmd)
+            (fun JsM3 hJsM3 => ?_)
+          c0_hstraight; refine wp_jnz_split' (fun hOPB => ?_) (fun _ => ?_)
+          · c0fg
+            obtain ⟨hop, har⟩ := lrat_opAr_of_decide hopEq harEq hOPB .or .pooled
+            exact hJsM3 (3#32, ()) (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, hop, har⟩))))
+          · refine wp_join_same mdP (fun _ md hmd => by c0fg; exact hJsM3 md hmd)
+              (fun JsM4 hJsM4 => ?_)
+            c0_hstraight; refine wp_jnz_split' (fun hO2B => ?_) (fun _ => by
+              c0fg; exact hJsM4 (0#32, ()) (Or.inl rfl))
+            c0fg
+            obtain ⟨hop, har⟩ := lrat_opAr_of_decide hopEq harEq hO2B .or .inline2
+            exact hJsM4 (4#32, ()) (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, hop, har⟩))))
 public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec) (hSpack :
     Γ.Has "cpc_node_spack" cpcNodeSpackSpec) (hAuxOff : Γ.Has "cpc_cert_aux_off" cpcCertAuxOffSpec)
     (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec) (hHdr : Γ.Has "lb_parse_dimacs_header"
     lbParseDimacsHeaderSpec) (hLrat : Γ.Has "lrat_check_bytes" lratCheckBytesExactSpec) (hSkip :
     Γ.Has "cpc_lrat_skip_ws_comments" cpcLratSkipWsCommentsSpec) (hParseCl : Γ.Has
-    "cpc_lrat_parse_clause" cpcLratParseClauseSpec) (hEntails : Γ.Has "cpc_lrat_formula_entails_cl"
+    "cpc_lrat_parse_clause" cpcLratParseClauseSpec) (_hEntails : Γ.Has "cpc_lrat_formula_entails_cl"
     cpcLratFormulaEntailsClSpec) : ∀ xs m Q X, cpcCheckSubLratSpec xs m Q X → Func.wp Γ
     cpc_check_sub_lrat_body xs m Q X := by
   rintro ⟨workPtr, stepPtr, ⟨⟩⟩ m Q X ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0,
@@ -1170,8 +2027,8 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
       i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆ array (t := i32) (workPtr +
       BitVec.ofNat 64 wl.markOff) ws.mark ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m :=
     sep_cast hmUnp (by ac_rfl)
-  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m :=
-    sep_cast hm (by dsimp only [wl, remScr]; ac_rfl)
+  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆
+      CpcWork.At workPtr wl remScr ws ⋆ F)) m := sep_cast hm (by dsimp only [wl, remScr]; ac_rfl)
   have hmCh := bytes_focus_certHdr hcf.1 (by omega) hmCert
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert
   unfold Func.wp cpc_check_sub_lrat_body; try c0_hstraight
@@ -1181,36 +2038,29 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
   refine ⟨cert, _, hcf, hcertFit, hmCert, ?_⟩; dsimp only; rw [← hcHdr]; try c0_hstraight
   refine wp_load_hdr64_u32 44 hmCh (congrArg (_ + ·) rfl)
     (CpcCertHdr.toBytes_length ch) (by decide) (CpcCertHdr.slice_aux_bytes ch) ?_; rw [hchAuxB]
-  (try c0_hstraight); refine wp_load_bytes_zero rfl (by decide) hmSh hstepPtr
-    (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
-  (try c0_hstraight); refine wp_load_bytes_zero rfl (by decide) hmSh hstepPtr
-    (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
   (try c0_hstraight); refine wp_load_bytes_off 8 rfl (by decide) hmSh (by rw [hstepPtr]; rfl)
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_n_prem ?_
+  (try c0_hstraight); refine wp_load_bytes_zero rfl (by decide) hmSh hstepPtr
+    (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
+  c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hret0M) (fun hopcFlB => ?_)
+  have hopcFl := lrat_bv_bne_false hopcFlB
+  have hsFlags0 : s.header.flags = stepFlagNone := hflZeroIff.mp (by rw [hopcFl]; rfl)
   (try c0_hstraight); refine wp_load_bytes_off 12 rfl (by decide) hmSh (by rw [hstepPtr]; rfl)
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_n_arg ?_
-  c0_hstraight; jzr_ hret0M; c0_hstraight; jzr hret0M, hflEqB; c0_hstraight; jzr hret0M, hnaEqB
-  have hsFlags0 : s.header.flags = stepFlagNone :=
-    hflZeroIff.mp (bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hflEqB; exact hflEqB))
-  have hna6 : sh.n_arg = 6#32 := bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hnaEqB; exact hnaEqB)
+  c0_hstraight; jzr hret0M, hnaEqB; have hna6 := lrat_bv_bne_false hnaEqB
   have hsNa6 : s.args.size = 6 := (by rw [hargSz, hnaEq, hna6]; rfl)
   have hstepPtrW : stepPtr = certPtr + BitVec.ofNat 64 (4 * (stepOff / 4 + pos)) := by
     rw [hstepPtr]; congr 2; omega
   have haidxVal : ∀ k < 6, ((4#64 + BitVec.setWidth 64 sh.n_prem) + BitVec.ofNat 64 k).toNat = 4 +
       s.header.nPrem.toNat + k := fun k hk => lrat_aidx_val hnpEq hk
-  have readArg : ∀ (k : Nat) (hk : k < 6) {aIdx : Arg Val i64} {cont : Tup Val [i32] → Expr Val
-      Cont [i64]}, aIdx.val.toNat = 4 + s.header.nPrem.toNat + k → wp Γ Q X (cont ((s.args[k]'(by
-      omega)).toBitVec, ())) m → wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "cpc_rd_u32"
-      (Arg.var stepPtr, aIdx, ()) cont) m := fun k hk aIdx cont haIdx hcont => by
-    apply wp_call_of_spec; dsimp only [vals]; apply hRd32
-    have : s.header.nArg.toNat = 6 := by rw [hnaEq, hna6]; rfl
-    refine ⟨certPtr, cert, stepOff / 4 + pos, _, hstepPtrW, hcertFit, by rw [haIdx]; omega,
-      hmCert, ?_⟩; dsimp only
-    have heq : BitVec.ofNat 32 (u32AtBytes cert (stepOff / 4 + pos + aIdx.val.toNat)) =
-        (s.args[k]'(by omega)).toBitVec := by
-      rw [hargsAt k (by omega), haIdx, show stepOff / 4 + pos + (4 + s.header.nPrem.toNat + k) =
-          stepOff / 4 + pos + 4 + s.header.nPrem.toNat + k by omega]; rfl
-    rwa [heq]
+  have readArg : ∀ k (hk : k < 6) {aIdx : Arg Val i64}
+      {cont : Tup Val [i32] → Expr Val Cont [i64]},
+      aIdx.val.toNat = 4 + s.header.nPrem.toNat + k →
+      wp Γ Q X (cont ((s.args[k]'(by omega)).toBitVec, ())) m →
+      wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "cpc_rd_u32"
+        (Arg.var stepPtr, aIdx, ()) cont) m := fun k hk _ _ ha hc =>
+    lrat_wp_read_step_arg hRd32 (stepOff := stepOff) k hk (by rw [hnaEq, hna6]; rfl) hargSz
+      hcertFit hstepPtrW (by dsimp only [stepOff]; omega) hargsAt hmCert ha hc
   (try c0_hstraight); refine readArg 0 (by decide) (by simpa using haidxVal 0 (by decide)) ?_
   (try c0_hstraight); refine readArg 1 (by decide) (haidxVal 1 (by decide)) ?_
   (try c0_hstraight); refine readArg 2 (by decide) (haidxVal 2 (by decide)) ?_
@@ -1228,7 +2078,8 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
   obtain ⟨hnlMax, hlmOffLe, hlmLenLe, hdimOffLe, hdimLenLe, hlratOffLe, hlratLenLe⟩ :=
     lrat_sub_arg_bounds (a0 := a0) (a1 := a1) (a2 := a2) (a3 := a3) (a4 := a4) (a5 := a5)
       (by dsimp [Arg.val] at hnlMaxB; exact hnlMaxB)
-      (by dsimp [Arg.val] at hlmOffB; exact hlmOffB) (by dsimp [Arg.val] at hlmLenB; exact hlmLenB)
+      (by dsimp [Arg.val] at hlmOffB; exact hlmOffB)
+      (by dsimp [Arg.val] at hlmLenB; exact hlmLenB)
       (by dsimp [Arg.val] at hdimOffB; exact hdimOffB)
       (by dsimp [Arg.val] at hdimLenB; exact hdimLenB)
       (by dsimp [Arg.val] at hlratOffB; exact hlratOffB)
@@ -1237,8 +2088,7 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
       a3.toNat ≤ a4.toNat ∨ a4.toNat + a5.toNat ≤ a2.toNat)) (fun _ _ m' ⟨hm', hdisjDL⟩ => ?_)
     (fun Jdisj hJdisj => wp_jnz_split' (fun h1B => by
         c0fg; exact hJdisj () m ⟨rfl, Or.inl (lrat_u32_add_le
-          (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at h1B; exact h1B))⟩)
-      (fun _ => by
+          (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at h1B; exact h1B))⟩) (fun _ => by
         c0_hstraight; exact wp_jnz_split' (fun h2B => by
             c0fg; exact hJdisj () m ⟨rfl, Or.inr (lrat_u32_add_le
               (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at h2B; exact h2B))⟩)
@@ -1248,52 +2098,25 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
   rw [hstWorkLen]; try c0_hstraight
   refine wp_load_state_u64 72 hmSt (congrArg (_ + ·) rfl) (by decide) ws.state.slice_scratch_off ?_
   rw [hstScrOff]; c0_hstraight
-  have hrawSw : (((workLen - BitVec.ofNat 64 wl.scratchOff) >>> (OfNat.ofNat 3 : Nat)) <<<
-      (OfNat.ofNat 3 : Nat)).toNat = (remScr / 8) * 8 := by
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-        (by rw [bv64_ofNat_toNat_of_lt (by omega)]; exact hscrLeWl)),
-      bv64_ofNat_toNat_of_lt (by omega), Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
-    change (remScr / 8) * 8 % 2 ^ 64 = (remScr / 8) * 8; exact Nat.mod_eq_of_lt (by omega)
+  rcases lrat_clamp_sw_props rfl hscrLeWl hwlLt64 with ⟨hrawSw, hswT, hswF⟩
   refine wp_join_state (fun sw : BitVec 64 => (sw, ())) (fun sw m' => m' = m ∧ sw.toNat ≤ remScr ∧
       sw.toNat ≤ 0x40000000 ∧ sw.toNat % 8 = 0) (fun _ swBv m' ⟨hm', hswLeRem, _, hswMod8⟩ => ?_)
     (fun Jsw hJsw => wp_jnz_split' (fun hgtB => by
-        c0fg; have h : (0x40000000#64 : BitVec 64).ult (((workLen - BitVec.ofNat 64 wl.scratchOff)
-            >>> (OfNat.ofNat 3 : Nat)) <<< (OfNat.ofNat 3 : Nat)) = true :=
-          by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hgtB; exact hgtB
-        rw [BitVec.ult, decide_eq_true_eq, hrawSw] at h
-        exact hJsw 0x40000000#64 m ⟨rfl, by dsimp [remScr] at h ⊢; omega, Nat.le_refl _, by decide⟩)
+        c0fg; exact hJsw 0x40000000#64 m ⟨rfl, hswT
+          (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hgtB; exact hgtB)⟩)
       (fun hleB => by
-        c0fg; have h : (0x40000000#64 : BitVec 64).ult (((workLen - BitVec.ofNat 64 wl.scratchOff)
-            >>> (OfNat.ofNat 3 : Nat)) <<< (OfNat.ofNat 3 : Nat)) = false :=
-          by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hleB; exact hleB
-        rw [BitVec.ult, decide_eq_false_iff_not, hrawSw] at h
-        exact hJsw _ m ⟨rfl, by rw [hrawSw]; omega,
-          by rw [hrawSw]; exact Nat.le_of_not_lt h, by rw [hrawSw]; omega⟩))
+        c0fg; exact hJsw _ m ⟨rfl, hswF
+          (by dsimp [Arg.val, liftCmp, CmpOp.evalBits, lift2] at hleB; exact hleB)⟩))
   subst m'; (try dsimp only [Blocks.get]); c0_hstraight
   refine wp_jnz_split' (fun _ => by c0fg; exact hret0M) (fun hswGeB => ?_)
-  have hswGe256 : 256 ≤ swBv.toNat := by
-    have h : swBv.ult 256#64 = false := (by dsimp [Arg.val] at hswGeB; exact hswGeB)
-    rw [BitVec.ult, decide_eq_false_iff_not] at h; exact Nat.le_of_not_lt h
+  have hswGe256 : 256 ≤ swBv.toNat := lrat_bv_ult_false hswGeB
   have hsw32Eq : ∀ u : UInt32, BitVec.setWidth 64 u.toBitVec = BitVec.ofNat 64 u.toNat := fun u =>
-    by
-      apply BitVec.eq_of_toNat_eq
-      rw [bv32_setWidth64_toNat, bv64_ofNat_toNat_of_lt (Nat.lt_trans u.toNat_lt (by decide))]; rfl
-  obtain ⟨litMap, hdecLm, hlmSz, hlmGet⟩ :=
-    lrat_decodeLitMap?_of_bound (aux := c.aux) (off := a0.toNat) (n := a1.toNat)
-      (by rw [hauxLen]; omega)
-  let lmPtr : BitVec 64 := (certPtr + BitVec.ofNat 64 auxOff) + BitVec.setWidth 64 a0.toBitVec
-  have hlmPtrEq : lmPtr = certPtr + BitVec.ofNat 64 (auxOff + a0.toNat) := by
-    dsimp only [lmPtr]; rw [hsw32Eq, ptr_add_ofNat_assoc]
-  have hmBufsM : (cpcBufs true in0Ptr in0 certPtr cert ⋆ (CpcWork.At workPtr wl remScr ws ⋆ F)) m :=
-    sep_cast hm (by dsimp [cpcBufs, wl, remScr]; ac_rfl); c0_hstraight
-  refine lrat_wp_litmap_loop hSpack hAux32 hdag hcertFit hauxEq hnodeBoundEq haNodesSz hnodePack
-    hstTotN htotND32 (bv32_setWidth64_toNat _) hnlMax hlmPtrEq
-    (by change a0.toNat + 8 * a1.toNat ≤ _; omega) hauxEndBnd hlmSz hlmGet hmSt hmCert hmBufsM
-    hret0M fun hLmValid => ?_
-  let dimPtr : BitVec 64 := (certPtr + BitVec.ofNat 64 auxOff) + BitVec.setWidth 64 a2.toBitVec
-  let dimEnd : BitVec 64 := dimPtr + BitVec.setWidth 64 a3.toBitVec
-  let lratPtr : BitVec 64 := (certPtr + BitVec.ofNat 64 auxOff) + BitVec.setWidth 64 a4.toBitVec
-  let scr : BitVec 64 := workPtr + BitVec.ofNat 64 wl.scratchOff
+    by apply BitVec.eq_of_toNat_eq; rw [bv32_setWidth64_toNat,
+        bv64_ofNat_toNat_of_lt (Nat.lt_trans u.toNat_lt (by decide))]; rfl
+  let dimPtr := (certPtr + BitVec.ofNat 64 auxOff) + BitVec.setWidth 64 a2.toBitVec
+  let dimEnd := dimPtr + BitVec.setWidth 64 a3.toBitVec
+  let lratPtr := (certPtr + BitVec.ofNat 64 auxOff) + BitVec.setWidth 64 a4.toBitVec
+  let scr := workPtr + BitVec.ofNat 64 wl.scratchOff
   let dimBytes := sliceBytes cert (auxOff + a2.toNat) a3.toNat
   let lratBytes := sliceBytes cert (auxOff + a4.toNat) a5.toNat
   rcases lrat_carve_dims (dimPtr := dimPtr) (dimEnd := dimEnd) (lratPtr := lratPtr) (scr := scr)
@@ -1307,108 +2130,295 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
       BitVec.ofNat 64 wl.factOff) ws.fact ⋆ array (t := i32) (workPtr + BitVec.ofNat 64
       wl.scopeOff) ws.scope ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
       bytes in0Ptr in0 ⋆ F
-  obtain ⟨o0, o1, i0, i1, i2, clWs0, RemScr, hcl0L, hmCarv, hUnCarv⟩ :=
-    lrat_carve_scratch hswLeRem hswMod8 hswGe256 hscrFit (m := m) (R := bytes certPtr cert ⋆ Rfix)
-      (sep_cast hmUnp (by dsimp [Rfix, scr]; ac_rfl))
+  have hscrSplit := region_split_eq (a := scr) (n1 := 80) (n2 := remScr - 80) (n := remScr)
+    (by omega) (by omega)
+  have hmScr0 : (region scr 80 ⋆ region (scr + 80#64) (remScr - 80) ⋆ bytes certPtr cert ⋆
+      Rfix) m := by
+    have h1 : (region scr remScr ⋆ bytes certPtr cert ⋆ Rfix) m :=
+      sep_cast hmUnp (by dsimp [Rfix, scr]; ac_rfl)
+    rw [hscrSplit] at h1; exact sep_cast h1 (by ac_rfl)
   have hdimSlice := bytes_slice certPtr cert (auxOff + a2.toNat) a3.toNat (by omega) (by omega)
   let RdimRest : Mem 64 → Prop := bytes certPtr (cert.take (auxOff + a2.toNat)) ⋆ bytes (certPtr +
       BitVec.ofNat 64 (auxOff + a2.toNat + a3.toNat)) (cert.drop (auxOff + a2.toNat + a3.toNat))
   have hcertDimEq : bytes certPtr cert = (bytes dimPtr dimBytes ⋆ RdimRest) := by
     rw [hdimSlice, ← hdimPtrEq]; rfl
-  have hmHdrCall : (Eq (dimBytes.At dimPtr) ⋆ region scr 80 ⋆ (RdimRest ⋆ array (t := i64) (scr +
-      80#64) [o0, o1] ⋆ array (t := i64) (scr + 96#64) [i0, i1, i2] ⋆ array (t := i64) (scr +
-      128#64) clWs0 ⋆ RemScr ⋆ Rfix)) m := by
-    rw [hcertDimEq] at hmCarv; exact sep_cast hmCarv (by dsimp [bytes]; ac_rfl)
-  have uncarveWork : ∀ o0' o1' i0' i1' i2' clWs' m', clWs'.length = (swBv.toNat - 128) / 8 →
-      (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0', o1'] ⋆ array (t :=
-      i64) (scr + 96#64) [i0', i1', i2'] ⋆ array (t := i64) (scr + 128#64) clWs' ⋆ RemScr ⋆ Rfix)
-      m' → (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl remScr ws ⋆ F) m' := by
-    intro o0' o1' i0' i1' i2' clWs' m' hL hm'
-    have h1 := hUnCarv o0' o1' i0' i1' i2' clWs' m' hL (sep_cast hm' (by ac_rfl))
-    dsimp only [wl, remScr]; rw [cpcWorkAt_eq]
-    exact sep_cast h1 (by dsimp [Rfix, scr, wl, remScr]; ac_rfl)
+  have hmHdrCall : (Eq (dimBytes.At dimPtr) ⋆ region scr 80 ⋆ (RdimRest ⋆
+      region (scr + 80#64) (remScr - 80) ⋆ Rfix)) m := by
+    rw [hcertDimEq] at hmScr0; exact sep_cast hmScr0 (by dsimp [bytes]; ac_rfl)
+  have uncarve80 : ∀ m', (region scr 80 ⋆ region (scr + 80#64) (remScr - 80) ⋆ bytes certPtr cert ⋆
+      Rfix) m' → (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl remScr ws ⋆ F) m' :=
+    fun m' hm' => by
+      have h1 : ((region scr 80 ⋆ region (scr + 80#64) (remScr - 80)) ⋆ bytes certPtr cert ⋆
+          Rfix) m' := sep_cast hm' (by ac_rfl)
+      rw [← hscrSplit] at h1; dsimp only [wl, remScr]; rw [cpcWorkAt_eq]
+      exact sep_cast h1 (by dsimp [Rfix, scr, wl, remScr]; ac_rfl)
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hHdr
   refine ⟨dimPtr, scr, dimBytes, _, by dsimp only [dimPtr, dimEnd] at hdimEndEq; rw [← hdimEndEq],
     hdimFit, by omega, hmHdrCall, fun rH mH hHdrRes => ?_⟩
   dsimp only; cases hphDim : parseHeader dimBytes with
   | none =>
     rw [hphDim] at hHdrRes; rcases hHdrRes with ⟨rfl, hmH0⟩
-    have hmH0' := uncarveWork o0 o1 i0 i1 i2 clWs0 mH hcl0L
-      (by rw [hcertDimEq]; exact sep_cast hmH0 (by dsimp [bytes]; ac_rfl))
+    have hmH0' := uncarve80 mH (by rw [hcertDimEq]; exact sep_cast hmH0 (by dsimp [bytes]; ac_rfl))
     c0_hstraight; refine wp_jnz_split' (fun _ => by simp only [wp]; exact hret0 mH hmH0')
       (fun h => by simp [Arg.val] at h)
   | some hdrT =>
     rcases hdrT with ⟨mv, nc, rest0⟩; rw [hphDim] at hHdrRes
-    rcases hHdrRes with
-      ⟨rfl, hmvB, hncB, hrest0Eq, hrest0Le, w2, w3, w4, w5, w6, w7, w8, hmH1⟩
+    rcases hHdrRes with ⟨rfl, hmvB, hncB, hrest0Eq, hrest0Le, w2, w3, w4, w5, w6, w7, w8, hmH1⟩
     rw [word8Array_eq_array64_loc] at hmH1
     let hdrWs : List (BitVec 64) := [BitVec.ofNat 64 mv, BitVec.ofNat 64 nc, w2, w3, w4, w5, w6,
         w7, w8, dimPtr + BitVec.ofNat 64 (dimBytes.length - rest0.length)]
-    have hmH1Full : (array (t := i64) scr hdrWs ⋆ (bytes certPtr cert ⋆ array (t := i64) (scr +
-        80#64) [o0, o1] ⋆ array (t := i64) (scr + 96#64) [i0, i1, i2] ⋆ array (t := i64) (scr +
-        128#64) clWs0 ⋆ RemScr ⋆ Rfix)) mH := by
+    have hmH1Full : (array (t := i64) scr hdrWs ⋆ (bytes certPtr cert ⋆
+        region (scr + 80#64) (remScr - 80) ⋆ Rfix)) mH := by
       rw [hcertDimEq]; exact sep_cast hmH1 (by dsimp [bytes, hdrWs]; ac_rfl)
     c0_hstraight; refine wp_jnz_split' (fun hzB => by simp [Arg.val] at hzB) (fun _ => ?_)
     try c0_hstraight
     refine lrat_wp_load_array_u64 scr 0 (by simp [hdrWs]) hmH1Full
-      (by dsimp [Arg.val, scr, wl]; simp) ?_
-    try c0_hstraight
+      (by dsimp [Arg.val, scr, wl]; simp) ?_; try c0_hstraight
     refine lrat_wp_load_array_u64 scr 1 (by simp [hdrWs]) hmH1Full (by dsimp [Arg.val]; rfl) ?_
     try c0_hstraight
     refine lrat_wp_load_array_u64 scr 9 (by simp [hdrWs]) hmH1Full (by dsimp [Arg.val]; rfl) ?_
     dsimp only [hdrWs, List.getElem_cons_zero, List.getElem_cons_succ]
-    have hmReg80 : (region scr 80 ⋆ bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0, o1] ⋆
-        array (t := i64) (scr + 96#64) [i0, i1, i2] ⋆ array (t := i64) (scr + 128#64) clWs0 ⋆
-        RemScr ⋆ Rfix) mH := by
-      have hA : (array64 scr hdrWs ⋆ (bytes certPtr cert ⋆ array (t := i64) (scr + 80#64) [o0, o1]
-          ⋆ array (t := i64) (scr + 96#64) [i0, i1, i2] ⋆ array (t := i64) (scr + 128#64) clWs0 ⋆
-          RemScr ⋆ Rfix)) mH := by
-        rw [array64_eq_array_loc]; exact hmH1Full
-      have hB := sep_mono (fun _ h => array64_to_region_len (n := 10) rfl (by decide) h) hA
-      change (region scr 80 ⋆ _) mH at hB; exact sep_cast hB (by ac_rfl)
-    have hret0H : Q (0#64, ()) mH := hret0 mH (uncarveWork o0 o1 i0 i1 i2 clWs0 mH hcl0L hmReg80)
-    rcases lrat_hdr_unpack_props hswGe256 hswLeRem hscrFit hmvB hncB with
-      ⟨hcapNat, hmvNat, hncNat, hclBufFit, houtPtrFit, hinfoPtrFit⟩
-    c0_hstraight; jzr_ hret0H
-    have hmStH : (bytes workPtr ws.state.toBytes ⋆ (region scr 80 ⋆ bytes certPtr cert ⋆ array (t
-        := i64) (scr + 80#64) [o0, o1] ⋆ array (t := i64) (scr + 96#64) [i0, i1, i2] ⋆ array (t :=
-        i64) (scr + 128#64) clWs0 ⋆ RemScr ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff)
-        ws.fact ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆ array (t :=
-        i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ bytes in0Ptr in0 ⋆ F)) mH :=
-      sep_cast hmReg80 (by dsimp [Rfix]; ac_rfl)
+    have hmReg80 : (region scr 80 ⋆ region (scr + 80#64) (remScr - 80) ⋆ bytes certPtr cert ⋆
+        Rfix) mH := (lrat_hdr_carve_mem (by simp [hdrWs]) hmH1Full).1
+    have hmStH : (bytes workPtr ws.state.toBytes ⋆ (array (t := i64) scr hdrWs ⋆ bytes certPtr
+        cert ⋆ region (scr + 80#64) (remScr - 80) ⋆ array (t := i32) (workPtr + BitVec.ofNat 64
+        wl.factOff) ws.fact ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
+        array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ bytes in0Ptr in0 ⋆ F))
+        mH := (lrat_hdr_carve_mem (by simp [hdrWs]) hmH1Full).2.1
+    have hmScr80 : (region (scr + 80#64) (remScr - 80) ⋆ (array (t := i64) scr hdrWs ⋆
+        bytes certPtr cert ⋆ Rfix)) mH := (lrat_hdr_carve_mem (by simp [hdrWs]) hmH1Full).2.2
+    have hret0H : Q (0#64, ()) mH := hret0 mH (uncarve80 mH hmReg80); try c0_hstraight
+    refine wp_load_state_u32 108 hmStH (congrArg (_ + ·) rfl) (by decide)
+      ws.state.slice_total_nodes ?_
+    rw [hstTotN]; c0_hstraight
+    rcases lrat_mark_carve_arith hswGe256 hswLeRem hscrFit hmvB htotND32 with
+      ⟨hv2tNat, hmarkNat, hsw128Nat, hsubNat, hmvNat, hscr128Fit⟩
+    refine wp_jnz_split' (fun _ => by c0fg; exact hret0H) (fun hv2tLeB => ?_)
+    have hv2tLe : 8 * ((mv + 2) / 2) ≤ swBv.toNat - 128 :=
+      lrat_v2t_le hsw128Nat hv2tNat (by dsimp [Arg.val] at hv2tLeB; exact hv2tLeB)
+    c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hret0H) (fun hmLtB => ?_)
+    have hmLt : 8 * d.nNodes < (swBv.toNat - 128) - 8 * ((mv + 2) / 2) :=
+      lrat_mark_lt hv2tNat hmarkNat hsubNat hv2tLe (by dsimp [d] at hmLtB ⊢; exact hmLtB)
+    obtain ⟨outWs0, v2tWs0, markWs0, clWs0, hout0L, hv2t0L, hmark0L, hcl0L, hcap1, hdiv8,
+      hmCarv0⟩ := lrat_carve_mark_scratch hswLeRem hswGe256 hswMod8 hscrFit hv2tLe hmLt hmScr80
+    have hmInit0 : (array (t := i32) (scr + 128#64) v2tWs0 ⋆ (array (t := i64) (scr + 80#64)
+        outWs0 ⋆ region (scr + 96#64) 32 ⋆ array (t := i64) (scr + 128#64 + BitVec.ofNat 64
+          (8 * ((mv + 2) / 2))) markWs0 ⋆ array (t := i64) (scr + 128#64 + BitVec.ofNat 64
+          (8 * ((mv + 2) / 2)) + BitVec.ofNat 64 (8 * d.nNodes)) clWs0 ⋆ region (scr +
+          BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆ array (t := i64) scr hdrWs ⋆
+        bytes certPtr cert ⋆ Rfix)) mH := sep_cast hmCarv0 (by framecalc)
     try c0_hstraight
-    refine wp_load_state_u64 48 hmStH (congrArg (_ + ·) rfl) (by decide) ws.state.slice_fact_off ?_
-    rw [hstFactOff]; c0_hstraight
-    let nLitsBv := BitVec.setWidth 64 a1.toBitVec
-    have hnLitsBvNat : nLitsBv.toNat = a1.toNat := bv32_setWidth64_toNat _
-    refine wp_lrat_clause_loop p c premTerms litMap hParseCl hcertDimEq rfl rfl rfl hdimEndEq
-      hdimFit rfl hrest0Eq hrest0Le hmvNat hmvB hncNat hncB hcapNat hcl0L hclBufFit houtPtrFit
-      hmReg80 (fun o0' o1' i0' i1' i2' clWs' m' hL hm' => hret0 m' (uncarveWork o0' o1' i0' i1' i2'
-      clWs' m' hL hm')) (fun Js _ ciBv nClNat _ cl o0p o1p clWsP mI3 _ hnClLeP hnClBvNat _ hclPL
-      hclLits hmI3Full hNext => ?_)
-      (fun curIdx _ cnfAcc o0c o1c i0c i1c i2c clWsC mL hcurLe hclCL hpcInv hcnfEnt hmL => ?_)
-    · have hmCertI3 : (bytes certPtr cert ⋆ (region scr 80 ⋆ array (t := i64) (scr + 80#64) [o0p,
-          o1p] ⋆ array (t := i64) (scr + 96#64) [scr + 128#64, o0p, nLitsBv] ⋆ array (t := i64)
-          (scr + 128#64) clWsP ⋆ RemScr ⋆ Rfix)) mI3 := sep_cast hmI3Full (by dsimp [scr]; ac_rfl)
-      have hmEntI3 : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆
-          array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ array (t := i64) (scr +
-          96#64) [scr + 128#64, o0p, nLitsBv] ⋆ array (t := i64) (scr + 128#64) clWsP ⋆ (region scr
-          80 ⋆ array (t := i64) (scr + 80#64) [o0p, o1p] ⋆ RemScr ⋆ array (t := i32) (workPtr +
-          BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆ array (t := i32) (workPtr + BitVec.ofNat 64
-          wl.markOff) ws.mark ⋆ F)) mI3 := sep_cast hmI3Full (by dsimp [Rfix, scr]; ac_rfl)
-      exact wp_lrat_prem_entails_loop hRd32 hEntails hctx hstEq hstTotN htotND32 hcertFit hstepPtrW
-        (by omega) (by rw [hnpEq]; rfl) hpremSz hpremsAt hresPrems hnStepsLeFact hlmPtrEq
-        (by rw [hnLitsBvNat]; omega) (by rw [hnLitsBvNat]; exact hdecLm) hLmValid hnClBvNat hnClLeP
-        hclLits (by rwa [hclPL]) hinfoPtrFit hmCertI3 hmEntI3 (hret0 mI3 (uncarveWork o0p o1p (scr
-        + 128#64) o0p nLitsBv clWsP mI3 hclPL hmI3Full)) hNext
-    · have hmSkip : (bytes dimPtr dimBytes ⋆ (RdimRest ⋆ region scr 80 ⋆ array (t := i64) (scr +
-          80#64) [o0c, o1c] ⋆ array (t := i64) (scr + 96#64) [i0c, i1c, i2c] ⋆ array (t := i64) (scr
-          + 128#64) clWsC ⋆ RemScr ⋆ Rfix)) mL := by
-        have h1 := hmL; rw [hcertDimEq] at h1; exact sep_cast h1 (by dsimp [scr]; ac_rfl)
-      exact wp_lrat_tail_check hSkip hLrat rfl hswLeRem hscrFit hcertFit hdimPtrEq hlratPtrEq rfl
-        rfl hdimEndEq (by rw [hsw32Eq, hdimBLen]) (by rw [hsw32Eq, hlratBLen]) (by omega)
-        (by omega) hdisjDL hdimFit hlratFit hcurLe hphDim hpcInv hsubArgs hdecLm hLmValid hdimAuxEq
-        hcnfEnt hmSkip (uncarveWork o0c o1c i0c i1c i2c clWsC mL hclCL hmL) hQ
+    refine wp_lrat_init_v2t_loop hmvB (by omega) hmInit0 fun v2tWs1 m1 hv2t1L hv2tZero hm1 => ?_
+    let markPtr := scr + 128#64 + BitVec.ofNat 64 (8 * ((mv + 2) / 2))
+    let clBuf := markPtr + BitVec.ofNat 64 (8 * d.nNodes)
+    have hret0Carv : ∀ (v2tWs' : List (BitVec 32)) (markWs' outWs' clWs' : List (BitVec 64))
+        (m' : Mem 64), v2tWs'.length = v2tWs0.length → markWs'.length = markWs0.length →
+        outWs'.length = outWs0.length → clWs'.length = clWs0.length →
+        (array (t := i32) (scr + 128#64) v2tWs' ⋆ array (t := i64) markPtr markWs' ⋆
+          array (t := i64) (scr + 80#64) outWs' ⋆ region (scr + 96#64) 32 ⋆ array (t := i64)
+          clBuf clWs' ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆
+          array (t := i64) scr hdrWs ⋆ bytes certPtr cert ⋆ Rfix) m' → Q (0#64, ()) m' :=
+      fun v2tWs' markWs' outWs' clWs' m' hvL hmL hoL hcL hm' => by
+        have hmRe := lrat_uncarve_mark_scratch (Rfix := Rfix) hm' hswLeRem hswGe256 hscrFit
+          (by simp [hdrWs]) (by omega) (by omega) (by omega) (by omega) (by omega) hdiv8 rfl rfl
+        rw [hscrSplit] at hmRe; exact hret0 m' (uncarve80 m' (sep_cast hmRe (by framecalc)))
+    obtain ⟨litMap, hdecLm, hlmSz, hlmGet⟩ := lrat_decodeLitMap?_of_bound (aux := c.aux)
+      (off := a0.toNat) (n := a1.toNat) (by rw [hauxLen]; omega)
+    let lmPtr := certPtr + BitVec.ofNat 64 c.header.layout.auxOff + BitVec.setWidth 64 a0.toBitVec
+    have hlmPtrEq : lmPtr = certPtr + BitVec.ofNat 64 (c.header.layout.auxOff + a0.toNat) := by
+      dsimp only [lmPtr]; rw [hsw32Eq a0, BitVec.add_assoc, ← BitVec.ofNat_add]
+    change (array (t := i32) (scr + 128#64) _ ⋆ _) m1 at hm1
+    have hm1Lm := lrat_init_v2t_to_lm_mem (hm1 := hm1); c0_hstraight
+    refine wp_lrat_litmap_v2t_loop hSpack hAux32 hdag hcertFit hauxEq hnodeBoundEq haNodesSz
+      hnodePack htotND32 hmvB (by rw [hsw32Eq a1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt]; omega)
+      (by omega) hmvNat (by rw [bv32_setWidth64_toNat, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt htotND32]) hlmPtrEq (by omega) hauxEndBnd (by omega) hv2tZero hlmSz
+      hlmGet hm1Lm (fun v2tWs' m' hvL hm' => by
+        change (array (t := i32) (scr + 128#64) _ ⋆ _) m' at hm'
+        exact hret0Carv v2tWs' markWs0 outWs0 clWs0 m' (hvL.trans hv2t1L) rfl rfl rfl
+          (sep_cast hm' (by dsimp only [Rfix]; framecalc)))
+      fun v2tWs2 m2 hv2t2L hv2tOk hm2 => ?_
+    change (array (t := i32) (scr + 128#64) _ ⋆ _) m2 at hm2
+    have hmarkPtrEq : scr + 128#64 + ((BitVec.ofNat 64 mv + 2#64) >>> (OfNat.ofNat 1 : Nat) <<<
+        (OfNat.ofNat 3 : Nat)) = markPtr := by
+      dsimp only [markPtr]; congr 1; apply BitVec.eq_of_toNat_eq
+      rw [hv2tNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    let markPtrC := scr + 128#64 + ((BitVec.ofNat 64 mv + 2#64) >>> (OfNat.ofNat 1 : Nat) <<<
+      (OfNat.ofNat 3 : Nat))
+    have hm2Mk : (array (t := i64) markPtrC markWs0 ⋆ (array (t := i32) (scr + 128#64) v2tWs2 ⋆
+        array (t := i64) (scr + 80#64) outWs0 ⋆ region (scr + 96#64) 32 ⋆ array (t := i64)
+        clBuf clWs0 ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆
+        array (t := i64) scr hdrWs ⋆ bytes certPtr cert ⋆ Rfix)) m2 := by
+      dsimp only [markPtrC]; rw [hmarkPtrEq]; exact lrat_lm_to_zero_mark_mem hm2
+    refine wp_lrat_zero_mark_loop htotND32 (by rw [bv32_setWidth64_toNat, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt htotND32]) hmark0L hm2Mk fun markWs1 m3 hmark1L hmarkBnd0 hm3 => ?_
+    have hm3' : (array (t := i64) markPtr markWs1 ⋆ (array (t := i32) (scr + 128#64) v2tWs2 ⋆
+        array (t := i64) (scr + 80#64) outWs0 ⋆ region (scr + 96#64) 32 ⋆ array (t := i64)
+        clBuf clWs0 ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆
+        array (t := i64) scr hdrWs ⋆ bytes certPtr cert ⋆ Rfix)) m3 := by
+      rw [← hmarkPtrEq]; exact hm3
+    let ph := probHdrAt in0; have hinv := rawDagCtx_inv hctx
+    obtain ⟨hmPh3, hmCh3, hmSt3⟩ := lrat_focus_hdrs_after_zero
+      hdag.1.1 (by have := hdag.2.1; omega) hcf.1 (by omega) hm3'
+    (try c0_hstraight); refine wp_load_hdr64_u32 16 hmPh3 (congrArg (_ + ·) rfl)
+      (CpcProbHdr.toBytes_length ph) (by decide) (CpcProbHdr.slice_n_nodes ph) ?_
+    (try c0_hstraight); refine wp_load_hdr64_u32 8 hmPh3 (congrArg (_ + ·) rfl)
+      (CpcProbHdr.toBytes_length ph) (by decide) (CpcProbHdr.slice_n_sorts ph) ?_
+    (try c0_hstraight); refine wp_load_hdr64_u32 12 hmPh3 (congrArg (_ + ·) rfl)
+      (CpcProbHdr.toBytes_length ph) (by decide) (CpcProbHdr.slice_n_syms ph) ?_
+    (try c0_hstraight); refine wp_load_hdr64_u32 8 hmCh3 (congrArg (_ + ·) rfl)
+      (CpcCertHdr.toBytes_length ch) (by decide) (CpcCertHdr.slice_n_sorts_x ch) ?_
+    (try c0_hstraight); refine wp_load_hdr64_u32 12 hmCh3 (congrArg (_ + ·) rfl)
+      (CpcCertHdr.toBytes_length ch) (by decide) (CpcCertHdr.slice_n_syms_x ch) ?_
+    (try c0_hstraight); refine wp_load_state_u64 48 hmSt3 (congrArg (_ + ·) rfl) (by decide)
+      ws.state.slice_fact_off ?_; rw [hstFactOff]; try c0_hstraight
+    rcases lrat_clbuf_arith_bounds rfl rfl hmvB htotND32 hscrFit hswLeRem hv2tNat hmarkNat hsubNat
+        hv2tLe hmLt hcl0L hdiv8 with ⟨hclBufEq, hclCapEq, hclBufFit, houtPtrFit⟩
+    dsimp only [scr, wl, d] at hclBufEq hclCapEq hclBufFit houtPtrFit
+    rw [show (2 : BitVec 64) = 2#64 from rfl] at hclBufEq hclCapEq
+    rw [show (128 : BitVec 64) = 128#64 from rfl] at hclCapEq
+    have hdimEndEq2 : certPtr + BitVec.ofNat 64 c.header.layout.auxOff +
+        BitVec.setWidth 64 a2.toBitVec + BitVec.setWidth 64 a3.toBitVec =
+        dimPtr + BitVec.ofNat 64 dimBytes.length := hdimEndEq
+    refine wp_loop_inv (ts := [i64, i64]) (fun (curBv, ciBv, ()) mL => ciBv.toNat ≤ nc ∧
+        ∃ curIdx, ∃ cnfAcc : CNF Nat, ∃ outWs markWs clWs : List (BitVec 64),
+          curIdx ≤ dimBytes.length ∧ curBv = dimPtr + BitVec.ofNat 64 curIdx ∧
+          outWs.length = 2 ∧ markWs.length = d.nNodes ∧ clWs.length = clWs0.length ∧
+          MarkStampBounded markWs d.nNodes ciBv.toNat ∧ parseClauses mv nc CNF.empty rest0 =
+            parseClauses mv (nc - ciBv.toNat) cnfAcc (dimBytes.drop curIdx) ∧
+          (∀ cl ∈ cnfAcc.clauses.toList,
+            ∃ ftid ∈ premTerms, DagFormulaEntailsClause d litMap cl.literals ftid.toNat) ∧
+          (array (t := i64) markPtr markWs ⋆ (array (t := i32) (scr + 128#64) v2tWs2 ⋆
+            array (t := i64) (scr + 80#64) outWs ⋆ region (scr + 96#64) 32 ⋆ array (t := i64)
+            clBuf clWs ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆
+            array (t := i64) scr hdrWs ⋆ bytes certPtr cert ⋆ Rfix)) mL)
+      (fun (_, ciBv, ()) _ => nc - ciBv.toNat) (fun Jci hJci => by
+        c0fg; exact hJci (dimPtr + BitVec.ofNat 64 (dimBytes.length - rest0.length), 0#64, ()) m3
+          ⟨Nat.zero_le _, dimBytes.length - rest0.length, CNF.empty, outWs0, markWs1, clWs0,
+            by omega, rfl, hout0L, hmark1L, rfl, hmarkBnd0, by simp [← hrest0Eq],
+            fun _ hmem => by simp [CNF.empty] at hmem, hm3'⟩)
+      (fun Jci (curBv, ciBv, ()) mL ⟨hciLe, curIdx, cnfAcc, outWs, markWs, clWs, hcurLe, hcurEq,
+          houtL, hmarkL, hclL, hmarkBnd, hpcInv, hcnfEnt, hmL⟩ ihCi => ?_)
+    subst hcurEq; c0_hstraight; refine wp_jnz_split' (fun hciLtB => ?_) (fun hciGeB => ?_)
+    · have hciLt : ciBv.toNat < nc := by
+        dsimp [Arg.val] at hciLtB; simpa [BitVec.ult, bv64_ofNat_toNat_of_lt
+          (by unfold dimacsBound at hncB; omega : nc < 2 ^ 64)] using hciLtB
+      rcases outWs with _ | ⟨o0, _ | ⟨o1, _ | _⟩⟩ <;> simp at houtL
+      have hmParseCl : (bytes dimPtr dimBytes ⋆ array (t := i64) clBuf clWs ⋆ array (t := i64)
+          (scr + 80#64) [o0, o1] ⋆ (RdimRest ⋆ array (t := i64) markPtr markWs ⋆ array (t := i32)
+          (scr + 128#64) v2tWs2 ⋆ region (scr + 96#64) 32 ⋆ region (scr +
+          BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆ array (t := i64) scr hdrWs ⋆ Rfix))
+          mL := by have h1 := hmL; rw [hcertDimEq] at h1; exact sep_cast h1 (by ac_rfl)
+      try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hParseCl
+      refine ⟨dimPtr, dimBytes, curIdx, clWs, o0, o1, _, hdimFit, hcurLe, rfl, hdimEndEq2,
+        by exact hclCapEq.trans hclL.symm,
+        by erw [hclBufEq]; rw [hclL]; exact hclBufFit, houtPtrFit,
+        by rw [hmvNat]; exact hmvB, by erw [hclBufEq]; exact hmParseCl,
+        fun rcP o0p o1p clWsP mP h01P hclPL hmP hparseOk => ?_⟩
+      erw [hclBufEq] at hmP
+      change (bytes dimPtr dimBytes ⋆ array (t := i64) clBuf clWsP ⋆
+        array (t := i64) (scr + 80#64) [o0p, o1p] ⋆ _) mP at hmP
+      have hmPFull : (array (t := i32) (scr + 128#64) v2tWs2 ⋆ array (t := i64) markPtr markWs ⋆
+          array (t := i64) (scr + 80#64) [o0p, o1p] ⋆ region (scr + 96#64) 32 ⋆ array (t := i64)
+          clBuf clWsP ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆
+          array (t := i64) scr hdrWs ⋆ bytes certPtr cert ⋆ Rfix) mP := by
+        rw [hcertDimEq]; exact sep_cast hmP (by ac_rfl)
+      c0_hstraight; refine wp_jnz_split' (fun _ => by
+          c0fg; exact hret0Carv v2tWs2 markWs [o0p, o1p] clWsP mP (hv2t2L.trans hv2t1L)
+            (hmarkL.trans hmark0L.symm) hout0L.symm (hclPL.trans hclL) hmPFull)
+        fun hrcPNeB => ?_
+      obtain ⟨nClNat, nxtIdx, cl, hcurNxt, hnxtLe, hnClLeP, ho0p, ho1p, hparseCl, hclLits⟩ :=
+        hparseOk (h01P.resolve_left
+          (of_decide_eq_false (by dsimp [Arg.val] at hrcPNeB; exact hrcPNeB)))
+      rw [hmvNat] at hparseCl
+      have hmOutP : (array (t := i64) (scr + 80#64) [o0p, o1p] ⋆ (array (t := i32) (scr + 128#64)
+          v2tWs2 ⋆ array (t := i64) markPtr markWs ⋆ region (scr + 96#64) 32 ⋆ array (t := i64)
+          clBuf clWsP ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆
+          array (t := i64) scr hdrWs ⋆ bytes certPtr cert ⋆ Rfix)) mP :=
+        sep_cast hmPFull (by ac_rfl)
+      try c0_hstraight
+      refine lrat_wp_load_array_u64 (scr + 80#64) 0 (by simp) hmOutP (by dsimp [Arg.val]; congr 1)
+        ?_
+      try c0_hstraight
+      refine lrat_wp_load_array_u64 (scr + 80#64) 1 (by simp) hmOutP (by dsimp [Arg.val]; congr 1)
+        ?_
+      dsimp only [List.getElem_cons_zero, List.getElem_cons_succ]; try c0_hstraight
+      have hmStamp : (array (t := i64) clBuf clWsP ⋆ (array (t := i32) (scr + 128#64) v2tWs2 ⋆
+          (array (t := i64) markPtr markWs ⋆ (array (t := i64) (scr + 80#64) [o0p, o1p] ⋆
+          region (scr + 96#64) 32 ⋆ region (scr + BitVec.ofNat 64 swBv.toNat)
+          (remScr - swBv.toNat) ⋆ array (t := i64) scr hdrWs ⋆ bytes certPtr cert ⋆ Rfix))))
+          mP := sep_cast hmOutP (by ac_rfl)
+      have hci1Nat : (ciBv + 1#64).toNat = ciBv.toNat + 1 := by
+        rw [bv64_add_toNat (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]
+                               unfold dimacsBound at hncB; omega)]; rfl
+      have hstampEq : (ciBv + 1, ()).fst = BitVec.ofNat 64 (ciBv.toNat + 1) := by
+        dsimp only; apply BitVec.eq_of_toNat_eq
+        change (ciBv + 1#64).toNat = (BitVec.ofNat 64 (ciBv.toNat + 1)).toNat
+        rw [hci1Nat, bv64_ofNat_toNat_of_lt (by unfold dimacsBound at hncB; omega)]
+      have hclBufEq' : _ = clBuf := hclBufEq
+      have hmarkPtrEq' := hmarkPtrEq; dsimp only [scr, wl] at hmarkPtrEq'
+      rw [← hclBufEq', ← hmarkPtrEq'] at hmStamp
+      refine wp_lrat_stamp_clause_loop (clWs := clWsP) (stamp := ciBv.toNat + 1) hmvB htotND32
+        hv2tOk (by rw [hclPL, hclL]; omega) ho0p hnClLeP hclLits (lrat_parseClause_lit_bounds
+        hparseCl) hstampEq (by omega) (by unfold dimacsBound at hncB; omega)
+        (by simpa [Nat.add_sub_cancel] using hmarkBnd) hmStamp
+        fun markWs' mSt hmark'L hmarkOk' hmSt' => ?_
+      erw [hclBufEq', hmarkPtrEq'] at hmSt'
+      change (array (t := i64) clBuf clWsP ⋆ (array (t := i32) (scr + 128#64) v2tWs2 ⋆
+          (array (t := i64) markPtr markWs' ⋆ _))) mSt at hmSt'
+      have hfactPtrEq : workPtr + BitVec.ofNat 64 (computeWorkLayout p.header.nNodes.toNat
+          c.header).factOff = workPtr + BitVec.ofNat 64 wl.factOff := rfl
+      obtain ⟨hmPrem, hmMk, hmBf⟩ := lrat_mark_prem_mem_split (hm := hmSt')
+      rw [← hfactPtrEq] at hmPrem
+      have hpremBnd' : stepOff + 4 * (pos + 4 + s.header.nPrem.toNat) ≤ cert.length := by omega
+      have hnPrem32 : s.header.nPrem.toNat + 1 < 2 ^ 32 := by
+        have := c.header.stepWords.toNat_lt; omega
+      have hret0St : Q (0#64, ()) mSt := hret0Carv v2tWs2 markWs' [o0p, o1p] clWsP mSt
+        (hv2t2L.trans hv2t1L) (hmark'L.trans hmark0L.symm) hout0L.symm (hclPL.trans hclL)
+        (sep_cast hmSt' (by ac_rfl))
+      refine wp_lrat_prem_mark_loop hRd32 (d := d) (litMap := litMap) (cl := cl) (kCheck := _)
+        (kNext := .let_ (Op.mk (.add i64) (Arg.var ciBv, Arg.imm 1, ()))
+          fun ci1 => .jump Jci (Arg.var o1p, Arg.var ci1.fst, ()))
+        hcertFit hstepPtrW hstep4 hpremBnd' hpremSz (congrArg UInt32.toBitVec hnpEq) hnPrem32
+        hpremsAt hresPrems hnStepsLeFact htotND32 (by
+          rw [bv32_setWidth64_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotND32]) hmPrem hret0St
+        (fun hentCl => by
+            c0fg; refine ihCi (o1p, ciBv + 1#64, ()) mSt (by dsimp only; rw [hci1Nat]; omega)
+              ⟨by omega, nxtIdx, cnfAcc.add cl, [o0p, o1p], markWs', clWsP, hnxtLe, ho1p,
+                rfl, hmark'L, hclPL.trans hclL, by rw [hci1Nat]; exact hmarkOk'.1, by
+                  rw [hpcInv, show nc - ciBv.toNat = (nc - (ciBv.toNat + 1)) + 1 by omega,
+                    hci1Nat, parseClauses_succ_of_parseClause hparseCl], fun cl' hcl' => by
+                  rw [cnf_add_clauses_toList, List.mem_append, List.mem_singleton] at hcl'
+                  rcases hcl' with hprev | rfl; exact hcnfEnt cl' hprev; exact hentCl,
+                sep_cast hmSt' (by ac_rfl)⟩)
+        (fun Jent et ftidBv he0 hftLt _hftMem hJent => wp_lrat_entails_mark (ph := ph) (ch := ch)
+          (totNBv := BitVec.ofNat 32 d.nNodes) (stampBv := (ciBv + 1, ()).fst) (markPtrC := _)
+          hctx hdag hcf rfl rfl rfl hnodeBoundEq hcertFit hmarkPtrEq' hmark'L hmarkOk' hstampEq he0
+          hftLt hmMk hmBf (fun JsEx p1 pBase nCh nr hp0 hnr ha0 ha1 hc hBs hEx =>
+            wp_lrat_mode_loop hRd32 hctx hdag rfl rfl rfl hnodeBoundEq hmarkPtrEq' hmark'L hmarkOk'
+              hstampEq hftLt hp0 hnr ha0 ha1 hc hBs hmMk hmBf hEx) hJent)
+    · have hciEqNc : ciBv.toNat = nc := by
+        have h : ¬ ciBv.toNat < nc := by
+          dsimp [Arg.val] at hciGeB
+          simpa [BitVec.ult, bv64_ofNat_toNat_of_lt (by unfold dimacsBound at hncB; omega :
+            nc < 2 ^ 64)] using hciGeB
+        omega
+      rw [hciEqNc, Nat.sub_self] at hpcInv
+      have hmRe := lrat_uncarve_mark_scratch (Rfix := Rfix) (sep_cast hmL
+        (by dsimp only [markPtr, clBuf]; framecalc)) hswLeRem hswGe256 hscrFit rfl houtL
+        (hv2t2L.trans (hv2t1L.trans hv2t0L)) hmarkL (by rw [hclL, hcl0L]) (by omega) hdiv8 rfl rfl
+      have hmWorkL : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
+          CpcWork.At workPtr wl remScr ws ⋆ F) mL := by
+        rw [hscrSplit] at hmRe; exact uncarve80 mL (sep_cast hmRe (by framecalc))
+      have hmSkip : (bytes dimPtr dimBytes ⋆ (RdimRest ⋆ region scr remScr ⋆ Rfix)) mL := by
+        rw [hcertDimEq] at hmRe; exact sep_cast hmRe (by ac_rfl)
+      have hdimLenBv : BitVec.setWidth 64 a3.toBitVec = BitVec.ofNat 64 dimBytes.length := by
+        rw [hsw32Eq a3, hdimBLen]
+      have hlratLenBv : BitVec.setWidth 64 a5.toBitVec = BitVec.ofNat 64 lratBytes.length := by
+        rw [hsw32Eq a5, hlratBLen]
+      c0fg; exact wp_lrat_tail_check hSkip hLrat rfl hswLeRem hscrFit hcertFit hdimPtrEq hlratPtrEq
+        rfl rfl hdimEndEq hdimLenBv hlratLenBv (by omega) (by omega) hdisjDL hdimFit hlratFit hcurLe
+        hphDim hpcInv hsubArgs hdecLm hv2tOk.2.1 hdimAuxEq hcnfEnt hmSkip hmWorkL hQ
 #assert_std3 cpc_lrat_formula_entails_cl_wp
 #assert_std3 cpc_check_sub_lrat_wp
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
