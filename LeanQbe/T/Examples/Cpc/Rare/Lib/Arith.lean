@@ -289,11 +289,8 @@ local macro "prove_ite_lift" sortTag:ident : tactic =>
     letI : RealField tm.R := tm.realField
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    rare_bind opt si 0 s0 c eL; rare_bind opt si 1 s1 x eL
-    rare_bind opt si 2 s2 y eL; rare_bind opt si 3 s3 a eL
-    rare_bind $sortTag s1 x eR; rare_bind $sortTag s3 a eR
-    rare_bind $sortTag s2 y eR; rare_bind bool s0 c eR
-    eval_pat_simp; rw [← eL, ← eR]
+    rare_bind multi si bool 0 c eR $sortTag 1 x eR $sortTag 2 y eR $sortTag 3 a eR
+    eval_pat_simp_core; rw [← eL, ← eR]
     apply dyn_mk_eq
     by_cases hc : c <;> simp only [Ops.Core.smtIte, hc, ↓reduceIte]))
 
@@ -761,9 +758,8 @@ kit_rewrite ruleArithIntEqConflictSymm :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    rare_bind opt si 1 s1 c eL; rare_bind opt si 0 s0 n eL
-    rare_bind int s0 n eL; rare_bind real s1 c eP
-    eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
+    rare_bind multi si int 0 n eL real 1 c eP
+    eval_pat_simp_core; rw [← eP] at hvp; rw [← eL, ← eR]
     dsimp only at hvp
     have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := of_eq_false hvp
     exact dyn_mk_eq (propext ⟨fun heqR => hni (by rw [heqR, RealField.floor_ofInt]), False.elim⟩)
@@ -937,10 +933,9 @@ kit_step schemaArithRedDivTotalNegLit :
     rcases hp _ (List.mem_cons_self ..) with ⟨vp, hvpD, hvp⟩
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    rare_bind opt si 0 s0 u eC; rare_bind opt si 1 s1 c eC; rare_bind opt si 2 s2 m eP
-    rare_bind int s1 c eC; rare_bind int s0 u eC; rare_bind int s2 m eP
+    rare_bind multi si int 1 c eC int 0 u eC int 2 m eP
     have hneg : c < 0 := sg_gLitNeg_int ‹si.terms 1 = some ⟨.int, c⟩› hg1
-    eval_pat_simp; rw [← eP] at hvp; rw [← eC]
+    eval_pat_simp_core; rw [← eP] at hvp; rw [← eC]
     dsimp only at hvp
     have hmEq : m = -1 := by omega
     subst hmEq

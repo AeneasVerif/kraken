@@ -77,6 +77,18 @@ def ruleCodeBounded (r : Rule) : Bool :=
   let len := (encodeInstrsWords (compileRuleInstrs r)).length
   len < 400 && r.nPrem < 256 && r.nList < 256
 
+noncomputable def bvUnApp {R : Type} {U D : Nat → Type}
+    (f : ∀ {w : Nat}, BitVec w → BitVec w) :
+    DynVal R U D → Option (DynVal R U D)
+  | ⟨.bv w, x⟩ => some ⟨.bv w, f x⟩
+  | _ => none
+
+noncomputable def bvBinApp {R : Type} {U D : Nat → Type}
+    (f : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w) :
+    DynVal R U D → DynVal R U D → Option (DynVal R U D)
+  | ⟨.bv w, x⟩, dv2 => Option.bind (castDynVal? (.bv w) dv2) fun y => some ⟨.bv w, f x y⟩
+  | _, _ => none
+
 end
 
 public section
@@ -286,6 +298,8 @@ theorem eval_numx0 {tm : TheoryModel} {si : SemInst tm} :
 theorem eval_numx1 {tm : TheoryModel} {si : SemInst tm} :
     evalSimplePat? tm si (pnumx (eLit 1)) = some ⟨.int, 1⟩ := by rfl
 
+end
+
 private theorem evalExpr_eReg0 {tm : TheoryModel} {si : SemInst tm} {w : Nat}
     (hnum : si.nums 0 = some w) (hlim : w < u64Limit) :
     evalExpr si.nums (eReg 0) = some w := by
@@ -294,6 +308,8 @@ private theorem evalExpr_eReg0 {tm : TheoryModel} {si : SemInst tm} {w : Nat}
   dsimp only [eReg, evalExpr, evalExprGo, evalExprStep]
   simp only [hmr, hmd, hlim, hnum, List.length_nil, decide_true, Bool.and_self, ↓reduceIte]
   rfl
+
+public section
 
 theorem eval_bvxZero {tm : TheoryModel} {si : SemInst tm} {w : Nat}
     (hnum : si.nums 0 = some w) (hw : 0 < w) (hlim : w < u64Limit) :
@@ -339,6 +355,405 @@ theorem foldLeft1_pair {α : Type} (op : α → α → α) (u a b : α) :
     foldLeft1 op u [a, b] = op a b := by
   unfold foldLeft1; unfold foldLeft1; rfl
 
+theorem dynHolds_bool {R : Type} {U D : Nat → Type} (P : Prop) :
+    dynHolds (⟨.bool, P⟩ : DynVal R U D) = P := rfl
+
+theorem eval_papp1_of_pure {tm : TheoryModel} {si : SemInst tm} {op : NodeOp}
+    (hop : isRarePureOp op = true) (a : Pat) :
+    evalSimplePat? tm si (papp op [a]) =
+      optApp1 (fun d0 => evalPatPureOp? tm op [d0]) (evalSimplePat? tm si a) := by
+  rw [eval_papp1, hop]; rfl
+
+theorem eval_papp2_of_pure {tm : TheoryModel} {si : SemInst tm} {op : NodeOp}
+    (hop : isRarePureOp op = true) (a b : Pat) :
+    evalSimplePat? tm si (papp op [a, b]) =
+      optApp2 (fun d0 d1 => evalPatPureOp? tm op [d0, d1])
+        (evalSimplePat? tm si a) (evalSimplePat? tm si b) := by
+  rw [eval_papp2, hop]; rfl
+
+theorem eval_papp3_of_pure {tm : TheoryModel} {si : SemInst tm} {op : NodeOp}
+    (hop : isRarePureOp op = true) (a b c : Pat) :
+    evalSimplePat? tm si (papp op [a, b, c]) =
+      optApp3 (fun d0 d1 d2 => evalPatPureOp? tm op [d0, d1, d2])
+        (evalSimplePat? tm si a) (evalSimplePat? tm si b) (evalSimplePat? tm si c) := by
+  rw [eval_papp3, hop]; rfl
+
+theorem Option_bind_some {α β : Type} (a : α) (f : α → Option β) :
+    Option.bind (some a) f = f a := rfl
+theorem Option_bind_none {α β : Type} (f : α → Option β) :
+    Option.bind none f = none := rfl
+theorem Option_bind_const_none {α β : Type} (o : Option α) :
+    Option.bind o (fun _ => (none : Option β)) = none := by cases o <;> rfl
+theorem Option_bind_assoc {α β γ : Type} (o : Option α) (f : α → Option β)
+    (g : β → Option γ) :
+    Option.bind (Option.bind o f) g = Option.bind o (fun a => Option.bind (f a) g) := by
+  cases o <;> rfl
+
+theorem optApp1_bind {α β γ : Type} (f : β → Option γ) (o : Option α) (g : α → Option β) :
+    optApp1 f (Option.bind o g) = Option.bind o (fun a => optApp1 f (g a)) := by
+  cases o <;> rfl
+theorem optApp2_bind1 {α β γ δ : Type} (f : β → γ → Option δ)
+    (o1 : Option α) (g : α → Option β) (o2 : Option γ) :
+    optApp2 f (Option.bind o1 g) o2 = Option.bind o1 (fun a => optApp2 f (g a) o2) := by
+  cases o1 <;> rfl
+theorem optApp2_bind2 {α β γ δ : Type} (f : α → γ → Option δ)
+    (o1 : Option α) (o2 : Option β) (g : β → Option γ) :
+    optApp2 f o1 (Option.bind o2 g) = Option.bind o2 (fun b => optApp2 f o1 (g b)) := by
+  cases o1 <;> cases o2 <;> rfl
+theorem optApp3_bind1 {α β γ δ ε : Type} (f : β → γ → δ → Option ε)
+    (o1 : Option α) (g : α → Option β) (o2 : Option γ) (o3 : Option δ) :
+    optApp3 f (Option.bind o1 g) o2 o3 = Option.bind o1 (fun a => optApp3 f (g a) o2 o3) := by
+  cases o1 <;> rfl
+theorem optApp3_bind2 {α β γ δ ε : Type} (f : α → γ → δ → Option ε)
+    (o1 : Option α) (o2 : Option β) (g : β → Option γ) (o3 : Option δ) :
+    optApp3 f o1 (Option.bind o2 g) o3 = Option.bind o2 (fun b => optApp3 f o1 (g b) o3) := by
+  cases o1 <;> cases o2 <;> rfl
+theorem optApp3_bind3 {α β γ δ ε : Type} (f : α → β → δ → Option ε)
+    (o1 : Option α) (o2 : Option β) (o3 : Option γ) (g : γ → Option δ) :
+    optApp3 f o1 o2 (Option.bind o3 g) = Option.bind o3 (fun c => optApp3 f o1 o2 (g c)) := by
+  cases o1 <;> cases o2 <;> cases o3 <;> rfl
+
+theorem bvUnApp_bv {R : Type} {U D : Nat → Type}
+    (f : ∀ {w : Nat}, BitVec w → BitVec w) (w : Nat) (x : BitVec w) :
+    bvUnApp (R := R) (U := U) (D := D) f ⟨.bv w, x⟩ = some ⟨.bv w, f x⟩ := rfl
+theorem bvUnApp_of_isBv_false {R : Type} {U D : Nat → Type}
+    (f : ∀ {w : Nat}, BitVec w → BitVec w) {σ : SmtSort}
+    (hs : (match σ with | .bv _ => false | _ => true) = true) (x : Value R U D σ) :
+    bvUnApp (R := R) (U := U) (D := D) f ⟨σ, x⟩ = none := by
+  cases σ <;> first | exact False.elim (Bool.false_ne_true hs) | rfl
+theorem bvBinApp_bv {R : Type} {U D : Nat → Type}
+    (f : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w)
+    (w : Nat) (x : BitVec w) (d : DynVal R U D) :
+    bvBinApp (R := R) (U := U) (D := D) f ⟨.bv w, x⟩ d =
+      Option.bind (castDynVal? (.bv w) d) fun y => some ⟨.bv w, f x y⟩ := rfl
+theorem bvBinApp_of_isBv_false {R : Type} {U D : Nat → Type}
+    (f : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w) {σ : SmtSort}
+    (hs : (match σ with | .bv _ => false | _ => true) = true) (x : Value R U D σ)
+    (d : DynVal R U D) :
+    bvBinApp (R := R) (U := U) (D := D) f ⟨σ, x⟩ d = none := by
+  cases σ <;> first | exact False.elim (Bool.false_ne_true hs) | rfl
+
+/-! ### Equational Lemmas for `evalPatPureOp?` (Core, Int, Real, BV) -/
+
+theorem evalPatPureOp?_boolTrue {tm : TheoryModel} :
+    evalPatPureOp? tm .boolTrue [] = some ⟨.bool, True⟩ := rfl
+theorem evalPatPureOp?_boolFalse {tm : TheoryModel} :
+    evalPatPureOp? tm .boolFalse [] = some ⟨.bool, False⟩ := rfl
+theorem evalPatPureOp?_not {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .not [d0] =
+      Option.bind (castDynVal? .bool d0) fun P => some ⟨.bool, ¬ P⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .bool d0 <;> rfl
+theorem evalPatPureOp?_and_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .and [d0, d1] =
+      Option.bind (castDynVal? .bool d0) fun P =>
+      Option.bind (castDynVal? .bool d1) fun Q => some ⟨.bool, P ∧ Q⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .bool d0 <;> cases castDynVal? .bool d1 <;>
+    simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_or_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .or [d0, d1] =
+      Option.bind (castDynVal? .bool d0) fun P =>
+      Option.bind (castDynVal? .bool d1) fun Q => some ⟨.bool, P ∨ Q⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .bool d0 <;> cases castDynVal? .bool d1 <;>
+    simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_xor_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .xor [d0, d1] =
+      Option.bind (castDynVal? .bool d0) fun P =>
+      Option.bind (castDynVal? .bool d1) fun Q =>
+      some ⟨.bool, Ops.Core.smtXor P Q⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .bool d0 <;> cases castDynVal? .bool d1 <;>
+    simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_implies {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .implies [d0, d1] =
+      Option.bind (castDynVal? .bool d0) fun P =>
+      Option.bind (castDynVal? .bool d1) fun Q => some ⟨.bool, P → Q⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .bool d0 <;> cases castDynVal? .bool d1 <;> rfl
+theorem evalPatPureOp?_eq_pair {tm : TheoryModel} {σ : SmtSort}
+    (a : Value tm.R tm.U tm.D σ) (d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .eq [⟨σ, a⟩, d1] =
+      Option.bind (castDynVal? σ d1) fun b => some ⟨.bool, a = b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  rw [castDynVal?_same]
+  dsimp only
+  cases castDynVal? σ d1 <;> rfl
+theorem evalPatPureOp?_distinct_pair {tm : TheoryModel} {σ : SmtSort}
+    (a : Value tm.R tm.U tm.D σ) (d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .distinct [⟨σ, a⟩, d1] =
+      Option.bind (castDynVal? σ d1) fun b => some ⟨.bool, Ops.Core.smtDistinct [a, b]⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  rw [castDynVal?_same]
+  dsimp only
+  cases castDynVal? σ d1 <;> rfl
+theorem evalPatPureOp?_ite {tm : TheoryModel} {σ : SmtSort}
+    (d0 : DynVal tm.R tm.U tm.D) (t : Value tm.R tm.U tm.D σ) (d2 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .ite [d0, ⟨σ, t⟩, d2] =
+      Option.bind (castDynVal? .bool d0) fun c =>
+      Option.bind (castDynVal? σ d2) fun e =>
+      some ⟨σ, Ops.Core.smtIte c t e⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, Bind.bind, Option.bind]
+theorem evalPatPureOp?_purify {tm : TheoryModel} {σ : SmtSort} (x : Value tm.R tm.U tm.D σ) :
+    evalPatPureOp? tm .purify [⟨σ, x⟩] = some ⟨σ, x⟩ := rfl
+
+theorem evalPatPureOp?_intNegOp {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intNegOp [d0] =
+      Option.bind (castDynVal? .int d0) fun a => some ⟨.int, -a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> rfl
+theorem evalPatPureOp?_intAbs {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intAbs [d0] =
+      Option.bind (castDynVal? .int d0) fun a => some ⟨.int, Ops.Ints.intAbs a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> rfl
+theorem evalPatPureOp?_intPow2 {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intPow2 [d0] =
+      Option.bind (castDynVal? .int d0) fun a => some ⟨.int, Ops.Ints.intPow2 a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> rfl
+theorem evalPatPureOp?_intLog2 {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intLog2 [d0] =
+      Option.bind (castDynVal? .int d0) fun a => some ⟨.int, Ops.Ints.intLog2 a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> rfl
+theorem evalPatPureOp?_intIsPow2 {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intIsPow2 [d0] =
+      Option.bind (castDynVal? .int d0) fun a => some ⟨.bool, Ops.Ints.intIsPow2 a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> rfl
+theorem evalPatPureOp?_intDivByZero {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intDivByZero [d0] =
+      Option.bind (castDynVal? .int d0) fun a => some ⟨.int, tm.divZ a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> rfl
+theorem evalPatPureOp?_modByZero {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .modByZero [d0] =
+      Option.bind (castDynVal? .int d0) fun a => some ⟨.int, tm.modZ a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> rfl
+theorem evalPatPureOp?_intAdd_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intAdd [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b => some ⟨.int, a + b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;>
+    simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_intMul_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intMul [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b => some ⟨.int, a * b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;>
+    simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_intSub {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intSub [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b => some ⟨.int, a - b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+theorem evalPatPureOp?_intDiv {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intDiv [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b =>
+      some ⟨.int, if b = 0 then tm.divZ a else Int.ediv a b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+theorem evalPatPureOp?_intMod {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intMod [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b =>
+      some ⟨.int, if b = 0 then tm.modZ a else Int.emod a b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+theorem evalPatPureOp?_intDivTotal {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intDivTotal [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b =>
+      some ⟨.int, Ops.Ints.intDivTotal a b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+theorem evalPatPureOp?_intModTotal {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intModTotal [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b =>
+      some ⟨.int, Ops.Ints.intModTotal a b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+theorem evalPatPureOp?_intLe {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intLe [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b => some ⟨.bool, a ≤ b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+theorem evalPatPureOp?_intLt {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intLt [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b => some ⟨.bool, a < b⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+theorem evalPatPureOp?_intGe {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intGe [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b => some ⟨.bool, b ≤ a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+theorem evalPatPureOp?_intGt {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .intGt [d0, d1] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      Option.bind (castDynVal? .int d1) fun b => some ⟨.bool, b < a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> cases castDynVal? .int d1 <;> rfl
+
+theorem evalPatPureOp?_toReal {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .toReal [d0] =
+      Option.bind (castDynVal? .int d0) fun a =>
+      letI : RealField tm.R := tm.realField; some ⟨.real, RealField.ofInt a⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .int d0 <;> rfl
+theorem evalPatPureOp?_toInt {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .toInt [d0] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      letI : RealField tm.R := tm.realField; some ⟨.int, RealField.floor x⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> rfl
+theorem evalPatPureOp?_isInt {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .isInt [d0] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      letI : RealField tm.R := tm.realField; some ⟨.bool, RealField.isInt x⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> rfl
+theorem evalPatPureOp?_realNegOp {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realNegOp [d0] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      letI : RealField tm.R := tm.realField; some ⟨.real, -x⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> rfl
+theorem evalPatPureOp?_realAbs {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realAbs [d0] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      letI : RealField tm.R := tm.realField; some ⟨.real, Ops.Reals.realAbs x⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> rfl
+theorem evalPatPureOp?_realDivByZero {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realDivByZero [d0] =
+      Option.bind (castDynVal? .real d0) fun x => some ⟨.real, tm.divR x⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> rfl
+theorem evalPatPureOp?_realAdd_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realAdd [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField; some ⟨.real, x + y⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;>
+    simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_realMul_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realMul [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField; some ⟨.real, x * y⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;>
+    simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_realSub {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realSub [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField; some ⟨.real, x - y⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
+theorem evalPatPureOp?_realDiv {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realDiv [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField
+      some ⟨.real, @ite tm.R (y = 0) (Classical.propDecidable _) (tm.divR x) (x / y)⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
+theorem evalPatPureOp?_realDivTotal {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realDivTotal [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField; some ⟨.real, x / y⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
+theorem evalPatPureOp?_realLe {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realLe [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField; some ⟨.bool, x ≤ y⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
+theorem evalPatPureOp?_realLt {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realLt [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField; some ⟨.bool, x < y⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
+theorem evalPatPureOp?_realGe {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realGe [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField; some ⟨.bool, y ≤ x⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
+theorem evalPatPureOp?_realGt {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .realGt [d0, d1] =
+      Option.bind (castDynVal? .real d0) fun x =>
+      Option.bind (castDynVal? .real d1) fun y =>
+      letI : RealField tm.R := tm.realField; some ⟨.bool, y < x⟩ := by
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind]
+  cases castDynVal? .real d0 <;> cases castDynVal? .real d1 <;> rfl
+
+theorem evalPatPureOp?_bvneg {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .bvneg [d0] = bvUnApp Ops.Bv.bvneg d0 := by
+  rcases d0 with ⟨σ, x⟩; cases σ <;> rfl
+theorem evalPatPureOp?_bvnot {tm : TheoryModel} (d0 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .bvnot [d0] = bvUnApp Ops.Bv.bvnot d0 := by
+  rcases d0 with ⟨σ, x⟩; cases σ <;> rfl
+theorem evalPatPureOp?_bvand_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .bvand [d0, d1] = bvBinApp Ops.Bv.bvand d0 d1 := by
+  rcases d0 with ⟨σ, x⟩
+  cases σ <;> try rfl
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  rw [castDynVal?_same]; dsimp only
+  cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_bvor_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .bvor [d0, d1] = bvBinApp Ops.Bv.bvor d0 d1 := by
+  rcases d0 with ⟨σ, x⟩
+  cases σ <;> try rfl
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  rw [castDynVal?_same]; dsimp only
+  cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_bvxor_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .bvxor [d0, d1] = bvBinApp Ops.Bv.bvxor d0 d1 := by
+  rcases d0 with ⟨σ, x⟩
+  cases σ <;> try rfl
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  rw [castDynVal?_same]; dsimp only
+  cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_bvadd_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .bvadd [d0, d1] = bvBinApp Ops.Bv.bvadd d0 d1 := by
+  rcases d0 with ⟨σ, x⟩
+  cases σ <;> try rfl
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  rw [castDynVal?_same]; dsimp only
+  cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_bvmul_pair {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .bvmul [d0, d1] = bvBinApp Ops.Bv.bvmul d0 d1 := by
+  rcases d0 with ⟨σ, x⟩
+  cases σ <;> try rfl
+  dsimp only [evalPatPureOp?, evalTheoryOp?, castDynList?, Bind.bind, Option.bind, bvBinApp]
+  rw [castDynVal?_same]; dsimp only
+  cases castDynVal? (.bv _) d1 <;> simp only [foldLeft1_pair] <;> rfl
+theorem evalPatPureOp?_bvsub {tm : TheoryModel} (d0 d1 : DynVal tm.R tm.U tm.D) :
+    evalPatPureOp? tm .bvsub [d0, d1] = bvBinApp Ops.Bv.bvsub d0 d1 := by
+  rcases d0 with ⟨σ, x⟩
+  cases σ <;> rfl
+
 /-! ## 2. Semantic Guard Extractors & Bounded ROM Packaging -/
 
 theorem sg_gReal {tm : TheoryModel} {si : SemInst tm} {r : Nat} :
@@ -381,7 +796,8 @@ theorem sg_gLitZero_bv {tm : TheoryModel} {si : SemInst tm} {rv w : Nat}
   · have hwEq : w = w' := by cases (Sigma.mk.inj hEq).1; rfl
     subst hwEq
     have hcEq : c = BitVec.ofNat w z.toNat := dynVal_bv_inj hEq
-    simp only [evalLitPred, beq_iff_eq] at hpred
+    dsimp only [evalLitPred] at hpred
+    simp only [beq_iff_eq] at hpred
     subst hpred; simpa using hcEq
 
 theorem sg_gLitOne_bv {tm : TheoryModel} {si : SemInst tm} {rv w : Nat}
@@ -394,7 +810,8 @@ theorem sg_gLitOne_bv {tm : TheoryModel} {si : SemInst tm} {rv w : Nat}
   · have hwEq : w = w' := by cases (Sigma.mk.inj hEq).1; rfl
     subst hwEq
     have hcEq : c = BitVec.ofNat w z.toNat := dynVal_bv_inj hEq
-    simp only [evalLitPred, Bool.and_eq_true, beq_iff_eq] at hpred
+    dsimp only [evalLitPred] at hpred
+    simp only [Bool.and_eq_true, beq_iff_eq] at hpred
     rw [hpred.1] at hcEq; exact hcEq
 
 theorem sg_gLitOdd_bv {tm : TheoryModel} {si : SemInst tm} {rv w : Nat}
@@ -407,7 +824,8 @@ theorem sg_gLitOdd_bv {tm : TheoryModel} {si : SemInst tm} {rv w : Nat}
   · have hwEq : w = w' := by cases (Sigma.mk.inj hEq).1; rfl
     subst hwEq
     have hcEq : c = BitVec.ofNat w z.toNat := dynVal_bv_inj hEq
-    simp only [evalLitPred, beq_iff_eq] at hpred
+    dsimp only [evalLitPred] at hpred
+    simp only [beq_iff_eq] at hpred
     have hpowCast : (2 : Int) ^ w = ((2 ^ w : Nat) : Int) := by simp
     have hznLt : z.toNat < 2 ^ w := by rw [hpowCast] at hzLt; omega
     rw [hcEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hznLt]; omega
@@ -431,48 +849,11 @@ theorem encodeVerifiedRom_getD_sound {vrs : List VerifiedRule}
   | none => rw [h] at hs; cases hs
   | some rom => exact encodeVerifiedRom_sound h
 
+end
+
 /-! ## 3. Congr-Free Rule Macros & Pattern Evaluation Tactics -/
 
-private meta def mkSimpLelems (nms : Array Lean.Name) :
-    Lean.MacroM (Array (Lean.TSyntax `Lean.Parser.Tactic.simpLemma)) :=
-  nms.mapM fun nm => `(Lean.Parser.Tactic.simpLemma| $(Lean.mkCIdent nm):ident)
-
-private meta def theoryWfNames : Array Lean.Name := #[
-  ``RewriteRule.theoryWf, ``Rule.theoryWf, ``mkRule, ``mkRewriteRule,
-  ``pvar, ``pwild, ``plist, ``pnum, ``pnumx, ``pbvlit, ``pbvx, ``pguard, ``withBvWidth, ``withNumv,
-  ``bvxVal, ``bvxZero, ``bvxOnes, ``papp, ``pappv,
-  ``pTrue, ``pFalse, ``pNot, ``pImp, ``pAnd2, ``pOr2, ``pEq, ``pIte,
-  ``pBvNeg, ``pBvAdd2, ``pBvMul2, ``pBvSub, ``pBvAddV, ``pBvMulV,
-  ``pIntNeg, ``pIntAbs, ``pIntPow2, ``pIntLog2,
-  ``pIntAdd2, ``pIntSub, ``pIntMul2, ``pIntDivTotal, ``pIntModTotal,
-  ``pIntLe, ``pIntLt, ``pIntGe, ``pIntGt, ``pIntAddV, ``pIntMulV,
-  ``pat_theoryWf_var, ``pat_theoryWf_wild, ``pat_theoryWf_list, ``pat_theoryWf_num,
-  ``pat_theoryWf_numx, ``pat_theoryWf_bvlit, ``pat_theoryWf_bvx, ``pat_theoryWf_withGuard,
-  ``pat_theoryWf_const_op, ``pat_theoryWf_app_op, ``pat_theoryWf_appv_op,
-  ``List.all_cons, ``List.all_nil
-]
-
-private meta def evalPatTreeNames : Array Lean.Name := #[
-  ``pNot, ``pImp, ``pAnd2, ``pOr2, ``pEq, ``pIte, ``pguard, ``withBvWidth,
-  ``pIntNeg, ``pIntAbs, ``pIntPow2, ``pIntLog2, ``pIntAdd2, ``pIntSub, ``pIntMul2,
-  ``pIntDivTotal, ``pIntModTotal, ``pIntLe, ``pIntLt, ``pIntGe, ``pIntGt,
-  ``pBvNeg, ``pBvAdd2, ``pBvSub, ``pBvMul2, ``pvar, ``pnum, ``pbvlit,
-  ``eval_var, ``eval_num, ``eval_bvlit, ``eval_withGuard,
-  ``eval_pTrue, ``eval_pFalse, ``eval_numx0, ``eval_numx1,
-  ``eval_papp1, ``eval_papp2, ``eval_papp3
-]
-
-private meta def evalOpsDsimpNames : Array Lean.Name := #[
-  ``Ops.Core.smtPurify, ``Ops.Core.smtNot, ``Ops.Core.smtAnd, ``Ops.Core.smtOr, ``Ops.Core.smtImp,
-  ``Ops.Ints.intNeg, ``Ops.Ints.intAdd, ``Ops.Ints.intSub, ``Ops.Ints.intMul,
-  ``Ops.Ints.intLe, ``Ops.Ints.intLt, ``Ops.Ints.intGe, ``Ops.Ints.intGt,
-  ``Ops.Ints.intDiv, ``Ops.Ints.intMod, ``Model.intDiv, ``Model.intMod,
-  ``Ops.Reals.realNeg, ``Ops.Reals.realAdd, ``Ops.Reals.realSub, ``Ops.Reals.realMul,
-  ``Ops.Reals.realDivTotal, ``Ops.Reals.realDiv, ``Model.realDiv,
-  ``Ops.Reals.realLe, ``Ops.Reals.realLt, ``Ops.Reals.realGe, ``Ops.Reals.realGt,
-  ``Ops.Reals.toReal, ``Ops.Reals.toInt, ``Ops.Reals.isInt,
-  ``Value
-]
+public section
 
 syntax "kit_theory_wf" : tactic
 syntax "kit_dsimp_core" : tactic
@@ -481,349 +862,244 @@ syntax "kit_dsimp_step_at" ident : tactic
 syntax "kit_dsimp_at" ident : tactic
 syntax "kit_fin_at" ident : tactic
 syntax "eval_pat_tree" : tactic
+syntax "eval_pat_simp_core" : tactic
 syntax "eval_pat_simp" : tactic
 syntax "rare_bind" ident (colGt (ident <|> num))* : tactic
 syntax "rare_prep" ident (colGt (ident <|> num))* : tactic
 
-macro_rules
-  | `(tactic| kit_theory_wf) => do
-      let lems ← mkSimpLelems theoryWfNames
-      `(tactic| (simp only [$[$lems],*]; rfl))
-  | `(tactic| kit_dsimp_core) =>
-      `(tactic| try dsimp only [optApp1, optApp2, optApp3, asIntDyn?, castDynList?, foldLeft1,
-          Bind.bind] at *)
-  | `(tactic| kit_dsimp_ops) => do
-      let lems ← mkSimpLelems evalOpsDsimpNames
-      `(tactic| try dsimp only [$[$lems],*] at *)
-  | `(tactic| kit_dsimp_step_at $h:ident) =>
-      `(tactic| try dsimp only [optApp1, optApp2, optApp3, castDynList?, foldLeft1,
-          Bind.bind] at $h:ident)
-  | `(tactic| kit_dsimp_at $h:ident) =>
-      `(tactic| (
-        kit_dsimp_step_at $h:ident
-        try delta evalPatPureOp? evalTheoryOp? Option.bind at $h:ident
-        kit_dsimp_step_at $h:ident
-        try delta Option.bind at $h:ident
-        kit_dsimp_step_at $h:ident))
-  | `(tactic| kit_fin_at $h:ident) =>
-      `(tactic| (
-        try simp only [optApp1_none, optApp2_none1, optApp2_none2,
-          optApp3_none1, optApp3_none2, optApp3_none3] at $h:ident
-        cases $h:ident))
+meta def asId (s : Lean.TSyntax [`ident, `num]) : Lean.TSyntax `ident := ⟨s.raw⟩
+meta def asNm (s : Lean.TSyntax [`ident, `num]) : Lean.TSyntax `num := ⟨s.raw⟩
 
-private meta def elabKitRewrite (n : Lean.TSyntax `ident)
-    (pPrems? : Option (Lean.TSyntax `term)) (pLhs pRhs : Lean.TSyntax `term)
-    (pGuards? : Option (Lean.TSyntax `term))
-    (tac : Lean.TSyntax ``Lean.Parser.Tactic.tacticSeq) : Lean.MacroM Lean.Syntax.Command := do
-  let prems ← match pPrems? with | some p => pure p | none => `([])
-  let guards ← match pGuards? with | some g => pure g | none => `([])
-  `(def $n : VerifiedRewriteRule :=
-      verifyRewriteRule (mkRewriteRule $pLhs $pRhs $prems $guards)
-        (by decide) (by kit_theory_wf) (by $tac))
-
-private meta def elabKitStep (n : Lean.TSyntax `ident)
-    (pPrems? : Option (Lean.TSyntax `term)) (pConcl : Lean.TSyntax `term)
-    (pGuards? : Option (Lean.TSyntax `term))
-    (tac : Lean.TSyntax ``Lean.Parser.Tactic.tacticSeq) : Lean.MacroM Lean.Syntax.Command := do
-  let prems ← match pPrems? with | some p => pure p | none => `([])
-  let guards ← match pGuards? with | some g => pure g | none => `([])
-  `(def $n : VerifiedRule :=
-      verifyRule (mkRule $pConcl $prems $guards)
-        (by decide) (by kit_theory_wf) (by $tac))
-
-macro "kit_rewrite" n:ident ":" l:term "↦" r:term "by" t:tacticSeq : command =>
-  elabKitRewrite n none l r none t
-macro "kit_rewrite" n:ident ":" l:term "↦" r:term "with" g:term "by" t:tacticSeq : command =>
-  elabKitRewrite n none l r (some g) t
-macro "kit_rewrite" n:ident ":" p:term "⊢" l:term "↦" r:term "by" t:tacticSeq : command =>
-  elabKitRewrite n (some p) l r none t
-macro "kit_rewrite" n:ident ":" p:term "⊢" l:term "↦" r:term "with" g:term "by" t:tacticSeq :
-    command =>
-  elabKitRewrite n (some p) l r (some g) t
-
-macro "kit_step" n:ident ":" c:term "by" t:tacticSeq : command =>
-  elabKitStep n none c none t
-macro "kit_step" n:ident ":" c:term "with" g:term "by" t:tacticSeq : command =>
-  elabKitStep n none c (some g) t
-macro "kit_step" n:ident ":" p:term "⊢" c:term "by" t:tacticSeq : command =>
-  elabKitStep n (some p) c none t
-macro "kit_step" n:ident ":" p:term "⊢" c:term "with" g:term "by" t:tacticSeq : command =>
-  elabKitStep n (some p) c (some g) t
-
-macro_rules
-  | `(tactic| eval_pat_tree) => do
-      let lems ← mkSimpLelems evalPatTreeNames
-      `(tactic| (
-        try dsimp only [mkRule, mkRewriteRule] at *
-        try simp only [$[$lems],*] at *
-        try delta isRarePureOp at *
-        try dsimp only at *
-        try simp only [↓reduceIte] at *))
-
-macro_rules
-  | `(tactic| eval_pat_simp) =>
-      `(tactic| (
-        eval_pat_tree
-        kit_dsimp_core
-        try delta evalPatPureOp? evalTheoryOp? at *
-        kit_dsimp_core
-        kit_dsimp_ops
-        try delta Option.bind at *
-        kit_dsimp_core
-        try delta Option.bind at *
-        try dsimp only [foldLeft1, Value] at *
-        repeat (
-          rw [castDynVal?_same] at *
-          try delta Option.bind at *
-          kit_dsimp_core
-          try delta evalPatPureOp? evalTheoryOp? Option.bind at *
-          kit_dsimp_core
-          try delta Option.bind at *
-          try dsimp only [foldLeft1, Value] at *)
-        try simp only [foldLeft1_pair, RealField.ofInt_zero, RealField.ofInt_one,
-          Option.some.injEq] at *
-        kit_dsimp_ops
-        try delta dynHolds at *))
-
-private meta def mkReqSortCore (s x hEval : Lean.TSyntax `ident)
-    (targetSort : Lean.TSyntax `term) : Lean.MacroM (Lean.TSyntax `tactic) :=
-  `(tactic| (
-    by_cases _hs : $s = $targetSort
-    rotate_left
-    focus (
-      exfalso
-      have _hsSymm : ¬ ($targetSort = $s) := fun _h => _hs _h.symm
-      try simp only [optApp1_some, optApp1_none,
-        optApp2_some, optApp2_none1, optApp2_none2,
-        optApp3_some, optApp3_none1, optApp3_none2, optApp3_none3,
-        asIntDyn?_none, asIntDyn?_int, asIntDyn?_ne_int _hs] at $hEval:ident
-      kit_dsimp_at $hEval:ident
-      repeat (
-        (first
-          | rw [castDynVal?_same] at $hEval:ident
-          | rw [castDynVal?_diff _hs] at $hEval:ident
-          | rw [castDynVal?_diff _hsSymm] at $hEval:ident)
-        kit_dsimp_at $hEval:ident)
-      kit_fin_at $hEval:ident)
-    subst _hs
-    try dsimp only [Value] at $x:ident))
-
-private meta def mkPrepRw (si eL eR : Lean.TSyntax `ident)
-    (bindTac : Lean.TSyntax `tactic) : Lean.MacroM (Lean.TSyntax `tactic) :=
-  `(tactic| (
-    intro tm $si:ident _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have $eL:ident := patDenotes_imp_evalSimplePat? (by decide) hL
-    have $eR:ident := patDenotes_imp_evalSimplePat? (by decide) hR
-    $bindTac
-    eval_pat_simp; rw [← $eL:ident, ← $eR:ident]))
-
-private meta def mkPrepStep (si eC : Lean.TSyntax `ident)
-    (bindTac : Lean.TSyntax `tactic) : Lean.MacroM (Lean.TSyntax `tactic) :=
-  `(tactic| (
-    intro tm $si:ident _ _ _ hc
-    letI : RealField tm.R := tm.realField
-    have $eC:ident := patDenotes_imp_evalSimplePat? (by decide) hc
-    $bindTac
-    eval_pat_simp; rw [← $eC:ident]))
-
-private meta def asIdent (s : Lean.TSyntax [`ident, `num]) : Lean.TSyntax `ident :=
-  ⟨s.raw⟩
-
-private meta def asNum (s : Lean.TSyntax [`ident, `num]) : Lean.TSyntax `num :=
-  ⟨s.raw⟩
-
-private meta def mkBindOpt (si : Lean.TSyntax `ident) (idx : Lean.TSyntax `num)
+meta def mkBindOptBody (si : Lean.TSyntax `ident) (idx : Lean.TSyntax `num)
     (s x hEval : Lean.TSyntax `ident) : Lean.MacroM (Lean.TSyntax `tactic) := do
   let sP ← `(Lean.Parser.Tactic.rcasesPatLo| $s:ident)
   let xP ← `(Lean.Parser.Tactic.rcasesPatLo| $x:ident)
   `(tactic| (
-    eval_pat_tree
     generalize _hReg : SemInst.terms $si $idx = _rv at *
     rcases _rv with _ | ⟨$sP, $xP⟩
     focus (
       exfalso
-      simp only [optApp1_some, optApp1_none,
-        optApp2_some, optApp2_none1, optApp2_none2,
-        optApp3_some, optApp3_none1, optApp3_none2, optApp3_none3,
-        asIntDyn?_none] at $hEval:ident
-      cases $hEval:ident)))
+      rare_kit_simp at $hEval:ident opt
+      first | done | cases $hEval:ident)))
 
-private meta def mkBindTypedList (si hE : Lean.TSyntax `ident)
-    (specs : Array (Lean.TSyntax `num × Lean.TSyntax `ident × Lean.Name)) :
+meta def mkReqSortBody (s x hEval : Lean.TSyntax `ident) (sortTag : Lean.Name) :
     Lean.MacroM (Lean.TSyntax `tactic) := do
-  let mut tacs : Array (Lean.TSyntax `tactic) := #[]
+  let tgt ← if sortTag == `real then `(SmtSort.real)
+    else if sortTag == `bool then `(SmtSort.bool) else `(SmtSort.int)
+  let cDiff := Lean.mkCIdent ``castDynVal?_diff
+  let cAsInt := Lean.mkCIdent ``asIntDyn?_ne_int
+  let closeTac ←
+    if sortTag == `int then
+      `(tactic| rare_kit_simp at $hEval:ident collapse
+        with [$cAsInt _hs, $cDiff _hs, $cDiff _hsSymm])
+    else
+      `(tactic| rare_kit_simp at $hEval:ident collapse with [$cDiff _hs, $cDiff _hsSymm])
+  `(tactic| (
+    by_cases _hs : $s = $tgt
+    rotate_left
+    focus (
+      exfalso
+      have _hsSymm : ¬ ($tgt = $s) := fun _h => _hs _h.symm
+      $closeTac
+      first | done | cases $hEval:ident)
+    subst _hs
+    try dsimp only [Value] at $x:ident))
+
+meta def mkBindEntries (si : Lean.TSyntax `ident)
+    (entries : Array (Lean.Name × Lean.TSyntax `num × Lean.TSyntax `ident × Lean.TSyntax `ident)) :
+    Lean.MacroM (Lean.TSyntax `tactic) := do
+  let mut tacs : Array (Lean.TSyntax `tactic) := #[← `(tactic| eval_pat_tree)]
   let mut sNames : Array (Lean.TSyntax `ident) := #[]
-  for k in [0:specs.size] do
-    let (idx, x, _) := specs[k]!
+  let mut seen : Array Lean.Name := #[]
+  for k in [0:entries.size] do
+    let (_, idx, x, hE) := entries[k]!
     let s := Lean.mkIdent (Lean.Name.mkSimple s!"_s{k}")
     sNames := sNames.push s
-    tacs := tacs.push (← mkBindOpt si idx s x hE)
-  for k in [0:specs.size] do
-    let (_, x, tag) := specs[k]!
-    let s := sNames[k]!
-    let sortTerm ←
-      if tag == `real then `(SmtSort.real)
-      else if tag == `bool then `(SmtSort.bool)
-      else `(SmtSort.int)
-    tacs := tacs.push (← mkReqSortCore s x hE sortTerm)
+    tacs := tacs.push (← mkBindOptBody si idx s x hE)
+  for (_, _, _, hE) in entries do
+    let hn := hE.getId
+    if !seen.contains hn then
+      seen := seen.push hn
+      tacs := tacs.push (← `(tactic| rare_kit_simp at $hE:ident pure))
+  for k in [0:entries.size] do
+    let (tag, _, x, hE) := entries[k]!
+    tacs := tacs.push (← mkReqSortBody sNames[k]! x hE tag)
   `(tactic| ($[$tacs]*))
 
-private meta def mkBindBvFirst (s w x hEval : Lean.TSyntax `ident) :
+meta def mkBindBvFirst (s w x hEval : Lean.TSyntax `ident) :
     Lean.MacroM (Lean.TSyntax `tactic) := do
   let wP ← `(rcasesPat| $w:ident)
   `(tactic| (
     rcases $s:ident with _ | _ | _ | $wP | _ | _ | _ | _ | _ | _ <;>
       try (
-        exfalso; kit_dsimp_at $hEval:ident
-        repeat (rw [castDynVal?_same] at $hEval:ident; kit_dsimp_at $hEval:ident)
-        kit_fin_at $hEval:ident; done)
+        exfalso
+        rare_kit_simp dec at $hEval:ident bvunfold
+        first | done | (cases $hEval:ident; done))
     try dsimp only [Value] at $x:ident))
 
-private meta def mkBindBvEq (s w x hEval : Lean.TSyntax `ident) :
-    Lean.MacroM (Lean.TSyntax `tactic) :=
+meta def mkBindBvEq (s w x hEval : Lean.TSyntax `ident) :
+    Lean.MacroM (Lean.TSyntax `tactic) := do
+  let cDiff := Lean.mkCIdent ``castDynVal?_diff
   `(tactic| (
     by_cases _hs : $s:ident = SmtSort.bv $w
     rotate_left
     focus (
       exfalso
       have _hsSymm : ¬ (SmtSort.bv $w = $s:ident) := fun h => _hs h.symm
-      kit_dsimp_at $hEval:ident
-      repeat (
-        (first
-          | rw [castDynVal?_same] at $hEval:ident
-          | rw [castDynVal?_diff _hs] at $hEval:ident
-          | rw [castDynVal?_diff _hsSymm] at $hEval:ident)
-        kit_dsimp_at $hEval:ident)
+      rare_kit_simp at $hEval:ident pure with [$cDiff _hs, $cDiff _hsSymm]
       first
-        | (kit_fin_at $hEval:ident; done)
+        | done
+        | (cases $hEval:ident; done)
         | (cases $s:ident <;> (
-            kit_dsimp_at $hEval:ident
-            repeat (
-              (first
-                | rw [castDynVal?_same] at $hEval:ident
-                | rw [castDynVal?_diff _hs] at $hEval:ident
-                | rw [castDynVal?_diff _hsSymm] at $hEval:ident)
-              kit_dsimp_at $hEval:ident)
-            kit_fin_at $hEval:ident)))
+            rare_kit_simp dec at $hEval:ident bvunfold with [$cDiff _hs, $cDiff _hsSymm]
+            first | done | cases $hEval:ident)))
     subst _hs
     try dsimp only [Value] at $x:ident))
 
-private meta def mkBindBvList (si w hE : Lean.TSyntax `ident)
+meta def mkBindBvList (si w hE : Lean.TSyntax `ident)
     (vars : Array (Lean.TSyntax `num × Lean.TSyntax `ident)) :
     Lean.MacroM (Lean.TSyntax `tactic) := do
-  let mut tacs : Array (Lean.TSyntax `tactic) := #[]
+  let mut tacs : Array (Lean.TSyntax `tactic) := #[← `(tactic| eval_pat_tree)]
   let mut sNames : Array (Lean.TSyntax `ident) := #[]
   for k in [0:vars.size] do
-    let (idx, x) := vars[k]!
     let s := Lean.mkIdent (Lean.Name.mkSimple s!"_sb{k}")
     sNames := sNames.push s
-    tacs := tacs.push (← mkBindOpt si idx s x hE)
+    tacs := tacs.push (← mkBindOptBody si vars[k]!.1 s vars[k]!.2 hE)
+  tacs := tacs.push (← `(tactic| rare_kit_simp at $hE:ident pure))
   for k in [0:vars.size] do
-    let (_, x) := vars[k]!
-    let s := sNames[k]!
-    if k == 0 then
-      tacs := tacs.push (← mkBindBvFirst s w x hE)
-    else
-      tacs := tacs.push (← mkBindBvEq s w x hE)
+    if k == 0 then tacs := tacs.push (← mkBindBvFirst sNames[k]! w vars[k]!.2 hE)
+    else tacs := tacs.push (← mkBindBvEq sNames[k]! w vars[k]!.2 hE)
   `(tactic| ($[$tacs]*))
+
+meta def mkPrepTac (si patH : Lean.TSyntax `ident) (isRw : Bool) (bindTac : Lean.TSyntax `tactic) :
+    Lean.MacroM (Lean.TSyntax `tactic) :=
+  if isRw then
+    `(tactic| (
+      intro tm $si:ident _ _ vL vR hL hR _
+      letI : RealField tm.R := tm.realField
+      have $patH:ident := patDenotes_imp_evalSimplePat? (by decide) hL
+      have _eR := patDenotes_imp_evalSimplePat? (by decide) hR
+      $bindTac
+      eval_pat_simp_core; rw [← $patH:ident, ← _eR]))
+  else
+    `(tactic| (
+      intro tm $si:ident _ _ _ hc
+      letI : RealField tm.R := tm.realField
+      have $patH:ident := patDenotes_imp_evalSimplePat? (by decide) hc
+      $bindTac
+      eval_pat_simp_core; rw [← $patH:ident]))
+
+macro_rules
+  | `(tactic| kit_theory_wf) => `(tactic| (rare_kit_simp wf; first | done | rfl))
+  | `(tactic| kit_dsimp_core) => `(tactic| rare_kit_simp core)
+  | `(tactic| kit_dsimp_ops) => `(tactic| rare_kit_simp pure)
+  | `(tactic| kit_dsimp_step_at $h:ident) => `(tactic| rare_kit_simp at $h:ident pure)
+  | `(tactic| kit_dsimp_at $h:ident) => `(tactic| rare_kit_simp at $h:ident pure)
+  | `(tactic| kit_fin_at $h:ident) =>
+      `(tactic| (rare_kit_simp at $h:ident opt_none; first | done | cases $h:ident))
+  | `(tactic| eval_pat_tree) => `(tactic| rare_kit_simp dec tree)
+  | `(tactic| eval_pat_simp_core) =>
+      `(tactic| (rare_kit_simp pure; try delta dynHolds at *))
+  | `(tactic| eval_pat_simp) => `(tactic| (eval_pat_tree; eval_pat_simp_core))
+
+macro "kit_rewrite" n:ident ":" l:term "↦" r:term "by" t:tacticSeq : command =>
+  `(def $n : VerifiedRewriteRule :=
+      verifyRewriteRule (mkRewriteRule $l $r [] []) (by decide) (by kit_theory_wf) (by $t))
+macro "kit_rewrite" n:ident ":" l:term "↦" r:term "with" g:term "by" t:tacticSeq : command =>
+  `(def $n : VerifiedRewriteRule :=
+      verifyRewriteRule (mkRewriteRule $l $r [] $g) (by decide) (by kit_theory_wf) (by $t))
+macro "kit_rewrite" n:ident ":" p:term "⊢" l:term "↦" r:term "by" t:tacticSeq : command =>
+  `(def $n : VerifiedRewriteRule :=
+      verifyRewriteRule (mkRewriteRule $l $r $p []) (by decide) (by kit_theory_wf) (by $t))
+macro "kit_rewrite" n:ident ":" p:term "⊢" l:term "↦" r:term "with" g:term "by" t:tacticSeq :
+    command =>
+  `(def $n : VerifiedRewriteRule :=
+      verifyRewriteRule (mkRewriteRule $l $r $p $g) (by decide) (by kit_theory_wf) (by $t))
+
+macro "kit_step" n:ident ":" c:term "by" t:tacticSeq : command =>
+  `(def $n : VerifiedRule :=
+      verifyRule (mkRule $c [] []) (by decide) (by kit_theory_wf) (by $t))
+macro "kit_step" n:ident ":" c:term "with" g:term "by" t:tacticSeq : command =>
+  `(def $n : VerifiedRule :=
+      verifyRule (mkRule $c [] $g) (by decide) (by kit_theory_wf) (by $t))
+macro "kit_step" n:ident ":" p:term "⊢" c:term "by" t:tacticSeq : command =>
+  `(def $n : VerifiedRule :=
+      verifyRule (mkRule $c $p []) (by decide) (by kit_theory_wf) (by $t))
+macro "kit_step" n:ident ":" p:term "⊢" c:term "with" g:term "by" t:tacticSeq : command =>
+  `(def $n : VerifiedRule :=
+      verifyRule (mkRule $c $p $g) (by decide) (by kit_theory_wf) (by $t))
+
+meta def mkPairs (tag : Lean.Name) (hE : Lean.TSyntax `ident)
+    (args : Lean.TSyntaxArray [`ident, `num]) (s e : Nat) :
+    Array (Lean.Name × Lean.TSyntax `num × Lean.TSyntax `ident × Lean.TSyntax `ident) :=
+  (Array.range ((e - s) / 2)).map fun i =>
+    (tag, asNm args[s + 2 * i]!, asId args[s + 2 * i + 1]!, hE)
 
 macro_rules
   | `(tactic| rare_bind $mode:ident $args*) => do
       let m := mode.getId.eraseMacroScopes
       if m == `opt && args.size == 5 then
-        mkBindOpt (asIdent args[0]!) (asNum args[1]!) (asIdent args[2]!)
-          (asIdent args[3]!) (asIdent args[4]!)
-      else if m == `int && args.size == 3 then
-        mkReqSortCore (asIdent args[0]!) (asIdent args[1]!) (asIdent args[2]!) (← `(SmtSort.int))
-      else if m == `real && args.size == 3 then
-        mkReqSortCore (asIdent args[0]!) (asIdent args[1]!) (asIdent args[2]!) (← `(SmtSort.real))
-      else if m == `bool && args.size == 3 then
-        mkReqSortCore (asIdent args[0]!) (asIdent args[1]!) (asIdent args[2]!) (← `(SmtSort.bool))
+        let body ← mkBindOptBody (asId args[0]!) (asNm args[1]!) (asId args[2]!)
+          (asId args[3]!) (asId args[4]!)
+        `(tactic| (eval_pat_tree; $body))
+      else if (m == `int || m == `real || m == `bool) && args.size == 3 then
+        let hE := asId args[2]!
+        let body ← mkReqSortBody (asId args[0]!) (asId args[1]!) hE m
+        `(tactic| (rare_kit_simp at $hE:ident pure; $body))
       else if m == `bvFirst && args.size == 4 then
-        mkBindBvFirst (asIdent args[0]!) (asIdent args[1]!) (asIdent args[2]!) (asIdent args[3]!)
+        let hE := asId args[3]!
+        let body ← mkBindBvFirst (asId args[0]!) (asId args[1]!) (asId args[2]!) hE
+        `(tactic| (rare_kit_simp at $hE:ident pure; $body))
       else if m == `bv && args.size == 4 then
-        mkBindBvEq (asIdent args[0]!) (asIdent args[1]!) (asIdent args[2]!) (asIdent args[3]!)
-      else if m == `int1 && args.size == 4 then
-        mkBindTypedList (asIdent args[0]!) (asIdent args[3]!)
-          #[(asNum args[1]!, asIdent args[2]!, `int)]
-      else if m == `int2 && args.size == 6 then
-        mkBindTypedList (asIdent args[0]!) (asIdent args[5]!)
-          #[(asNum args[1]!, asIdent args[2]!, `int), (asNum args[3]!, asIdent args[4]!, `int)]
-      else if m == `real1 && args.size == 4 then
-        mkBindTypedList (asIdent args[0]!) (asIdent args[3]!)
-          #[(asNum args[1]!, asIdent args[2]!, `real)]
-      else if m == `real2 && args.size == 6 then
-        mkBindTypedList (asIdent args[0]!) (asIdent args[5]!)
-          #[(asNum args[1]!, asIdent args[2]!, `real), (asNum args[3]!, asIdent args[4]!, `real)]
+        mkBindBvEq (asId args[0]!) (asId args[1]!) (asId args[2]!) (asId args[3]!)
+      else if m == `multi && args.size >= 5 && (args.size - 1) % 4 == 0 then
+        let es := (Array.range ((args.size - 1) / 4)).map fun i =>
+          let b := 1 + 4 * i
+          ((asId args[b]!).getId.eraseMacroScopes, asNm args[b + 1]!,
+            asId args[b + 2]!, asId args[b + 3]!)
+        mkBindEntries (asId args[0]!) es
+      else if (m == `int1 || m == `int2 || m == `int3 || m == `int6 ||
+          m == `real1 || m == `real2 || m == `real3 || m == `real6) &&
+          args.size >= 4 && args.size % 2 == 0 then
+        let tag := if m.toString.startsWith "real" then `real else `int
+        let hE := asId args[args.size - 1]!
+        mkBindEntries (asId args[0]!) (mkPairs tag hE args 1 (args.size - 1))
       else if m == `intReal && args.size == 6 then
-        mkBindTypedList (asIdent args[0]!) (asIdent args[5]!)
-          #[(asNum args[1]!, asIdent args[2]!, `int), (asNum args[3]!, asIdent args[4]!, `real)]
-      else
-        Lean.Macro.throwUnsupported
+        mkBindEntries (asId args[0]!) #[
+          (`int, asNm args[1]!, asId args[2]!, asId args[5]!),
+          (`real, asNm args[3]!, asId args[4]!, asId args[5]!)]
+      else if m == `bvGroup && args.size >= 5 && (args.size - 3) % 2 == 0 then
+        let vars := (Array.range ((args.size - 3) / 2)).map fun i =>
+          (asNm args[3 + 2 * i]!, asId args[4 + 2 * i]!)
+        mkBindBvList (asId args[0]!) (asId args[1]!) (asId args[2]!) vars
+      else Lean.Macro.throwUnsupported
 
 macro_rules
   | `(tactic| rare_prep $mode:ident $args*) => do
       let m := mode.getId.eraseMacroScopes
-      let si ← `(ident| _si)
-      let eL ← `(ident| _eL)
-      let eR ← `(ident| _eR)
-      let eC ← `(ident| _eC)
-      if m == `int1 && args.size == 2 then
-        mkPrepRw si eL eR (← mkBindTypedList si eL #[(asNum args[0]!, asIdent args[1]!, `int)])
-      else if m == `int2 && args.size == 4 then
-        mkPrepRw si eL eR (← mkBindTypedList si eL
-          #[(asNum args[0]!, asIdent args[1]!, `int), (asNum args[2]!, asIdent args[3]!, `int)])
-      else if m == `int3L && args.size == 6 then
-        mkPrepRw si eL eR (← mkBindTypedList si eL
-          #[(asNum args[0]!, asIdent args[1]!, `int), (asNum args[2]!, asIdent args[3]!, `int),
-            (asNum args[4]!, asIdent args[5]!, `int)])
-      else if m == `int3R && args.size == 6 then
-        mkPrepRw si eL eR (← mkBindTypedList si eR
-          #[(asNum args[0]!, asIdent args[1]!, `int), (asNum args[2]!, asIdent args[3]!, `int),
-            (asNum args[4]!, asIdent args[5]!, `int)])
-      else if m == `real1 && args.size == 2 then
-        mkPrepRw si eL eR (← mkBindTypedList si eL #[(asNum args[0]!, asIdent args[1]!, `real)])
-      else if m == `real2 && args.size == 4 then
-        mkPrepRw si eL eR (← mkBindTypedList si eL
-          #[(asNum args[0]!, asIdent args[1]!, `real), (asNum args[2]!, asIdent args[3]!, `real)])
-      else if m == `real3L && args.size == 6 then
-        mkPrepRw si eL eR (← mkBindTypedList si eL
-          #[(asNum args[0]!, asIdent args[1]!, `real), (asNum args[2]!, asIdent args[3]!, `real),
-            (asNum args[4]!, asIdent args[5]!, `real)])
-      else if m == `real3R && args.size == 6 then
-        mkPrepRw si eL eR (← mkBindTypedList si eR
-          #[(asNum args[0]!, asIdent args[1]!, `real), (asNum args[2]!, asIdent args[3]!, `real),
-            (asNum args[4]!, asIdent args[5]!, `real)])
+      let si ← `(ident| _si); let eL ← `(ident| _eL); let eR ← `(ident| _eR); let eC ← `(ident| _eC)
+      let mkBv := fun s => (Array.range ((args.size - s) / 2)).map fun i =>
+        (asNm args[s + 2 * i]!, asId args[s + 2 * i + 1]!)
+      if (m == `int1 || m == `int2 || m == `int3 || m == `int3L || m == `int3R) &&
+          args.size % 2 == 0 then
+        mkPrepTac si eL true
+          (← mkBindEntries si (mkPairs `int (if m == `int3R then eR else eL) args 0 args.size))
+      else if (m == `real1 || m == `real2 || m == `real3 || m == `real3L || m == `real3R) &&
+          args.size % 2 == 0 then
+        mkPrepTac si eL true
+          (← mkBindEntries si (mkPairs `real (if m == `real3R then eR else eL) args 0 args.size))
       else if m == `intReal && args.size == 4 then
-        mkPrepRw si eL eR (← mkBindTypedList si eL
-          #[(asNum args[0]!, asIdent args[1]!, `int), (asNum args[2]!, asIdent args[3]!, `real)])
-      else if m == `bv1 && args.size == 3 then
-        mkPrepRw si eL eR
-          (← mkBindBvList si (asIdent args[0]!) eL #[(asNum args[1]!, asIdent args[2]!)])
-      else if m == `bv2 && args.size == 5 then
-        mkPrepRw si eL eR (← mkBindBvList si (asIdent args[0]!) eL
-          #[(asNum args[1]!, asIdent args[2]!), (asNum args[3]!, asIdent args[4]!)])
-      else if m == `bv3L && args.size == 7 then
-        mkPrepRw si eL eR (← mkBindBvList si (asIdent args[0]!) eL
-          #[(asNum args[1]!, asIdent args[2]!), (asNum args[3]!, asIdent args[4]!),
-            (asNum args[5]!, asIdent args[6]!)])
-      else if m == `bv3R && args.size == 7 then
-        mkPrepRw si eL eR (← mkBindBvList si (asIdent args[0]!) eR
-          #[(asNum args[1]!, asIdent args[2]!), (asNum args[3]!, asIdent args[4]!),
-            (asNum args[5]!, asIdent args[6]!)])
-      else if m == `stepInt1 && args.size == 2 then
-        mkPrepStep si eC (← mkBindTypedList si eC #[(asNum args[0]!, asIdent args[1]!, `int)])
-      else if m == `stepInt2 && args.size == 4 then
-        mkPrepStep si eC (← mkBindTypedList si eC
-          #[(asNum args[0]!, asIdent args[1]!, `int), (asNum args[2]!, asIdent args[3]!, `int)])
-      else if m == `stepReal1 && args.size == 2 then
-        mkPrepStep si eC (← mkBindTypedList si eC #[(asNum args[0]!, asIdent args[1]!, `real)])
-      else if m == `stepReal2 && args.size == 4 then
-        mkPrepStep si eC (← mkBindTypedList si eC
-          #[(asNum args[0]!, asIdent args[1]!, `real), (asNum args[2]!, asIdent args[3]!, `real)])
-      else
-        Lean.Macro.throwUnsupported
+        mkPrepTac si eL true (← mkBindEntries si #[
+          (`int, asNm args[0]!, asId args[1]!, eL), (`real, asNm args[2]!, asId args[3]!, eL)])
+      else if (m == `bv1 || m == `bv2 || m == `bv3L || m == `bv3R) &&
+          args.size >= 3 && args.size % 2 == 1 then
+        mkPrepTac si eL true
+          (← mkBindBvList si (asId args[0]!) (if m == `bv3R then eR else eL) (mkBv 1))
+      else if (m == `stepInt1 || m == `stepInt2 || m == `stepReal1 || m == `stepReal2) &&
+          args.size % 2 == 0 then
+        let tag := if m == `stepReal1 || m == `stepReal2 then `real else `int
+        mkPrepTac si eC false (← mkBindEntries si (mkPairs tag eC args 0 args.size))
+      else Lean.Macro.throwUnsupported
 
 end
 
