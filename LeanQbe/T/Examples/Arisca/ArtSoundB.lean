@@ -11,7 +11,6 @@ where `evalT` sums all buckets. `setNE` never evicts, `lead`/`nz` are arbitrary 
 -/
 
 set_option autoImplicit false
-set_option linter.unusedSimpArgs false
 
 namespace LeanQbe.T.Examples.Arisca
 
@@ -49,12 +48,12 @@ theorem Tree.setNEP_eval (k : Nat) (v : Poly) (d : Nat) :
     | tip k' v' =>
       change (Bool.rec none (some (Tree.tip k v)) (Nat.beq k k') : Option (Tree Poly)) =
         some t' at h
-      cases hb : Nat.beq k k' <;> rw [hb] at h <;> simp only [brec_false, brec_true] at h
+      cases hb : Nat.beq k k' <;> rw [hb] at h <;> dsimp only at h
       · cases h
       · cases h
         change evalP w σ v + evalP w σ (Option.rec Poly.nil (fun q => q)
           (Bool.rec none (some v') (Nat.beq k k') : Option Poly)) = evalP w σ v' + evalP w σ v
-        rw [hb]; simp only [brec_true, orec_some]; exact BitVec.add_comm _ _
+        rw [hb]; dsimp only; exact BitVec.add_comm _ _
     | br l r => cases h
   | succ d ih =>
     intro p t t' h
@@ -74,17 +73,17 @@ theorem Tree.setNEP_eval (k : Nat) (v : Poly) (d : Nat) :
         (Bool.rec (Tree.getP k d (Nat.shiftRight p 1) r) (Tree.getP k d (Nat.shiftRight p 1) l)
           (Nat.beq (Nat.land p 1) 0) : Option Poly)) = evalT w σ l + evalT w σ r + evalP w σ v
       cases hp : Nat.beq (Nat.land p 1) 0 <;> rw [hp] at h <;>
-        simp only [brec_false, brec_true] at h ⊢
+        dsimp only at h ⊢
       · cases hc : Tree.setNEP k v d (Nat.shiftRight p 1) r with
         | none => rw [hc] at h; cases h
         | some c =>
-          rw [hc] at h; simp only [orec_some] at h; cases h
+          rw [hc] at h; dsimp only at h; cases h
           have := ih _ r c hc
           simp only [evalT]; grind
       · cases hc : Tree.setNEP k v d (Nat.shiftRight p 1) l with
         | none => rw [hc] at h; cases h
         | some c =>
-          rw [hc] at h; simp only [orec_some] at h; cases h
+          rw [hc] at h; dsimp only at h; cases h
           have := ih _ l c hc
           simp only [evalT]; grind
     cases t with
@@ -136,7 +135,7 @@ theorem allNil_eval (t : Tree Poly) (h : allNil t = true) : evalT w σ t = 0 := 
   | cons c m q ih =>
     change evalP w σ (Bool.rec Poly.nil (Poly.cons c m (takeRun b q)) (Nat.ble b m)) +
       evalP w σ (Bool.rec (Poly.cons c m q) (dropRun b q) (Nat.ble b m)) = _
-    cases Nat.ble b m <;> simp only [brec_false, brec_true]
+    cases Nat.ble b m <;> dsimp only
     · show (0 : BitVec w) + _ = _; exact BitVec.zero_add _
     · rw [evalP_cons, evalP_cons, ← ih]; grind
 
@@ -194,7 +193,7 @@ theorem collB_ok (bd s : Nat) (lead : Nat → Nat) (fuel : Nat) :
         (kont t nz W)
         (Nat.beq H 0) : Bool) = true at h
     generalize Nat.add s (lead (Nat.land H (Nat.xor H (Nat.sub H 1)))) = kk at h
-    cases hH : Nat.beq H 0 <;> rw [hH] at h <;> simp only [brec_false, brec_true] at h
+    cases hH : Nat.beq H 0 <;> rw [hH] at h <;> dsimp only at h
     · obtain ⟨t1, ht1, h⟩ := orec_true h
       obtain ⟨t2, nz2, W2, h2, h⟩ := ih _ t1 _ _ kont h
       refine ⟨t2, nz2, W2, ?_, h⟩
@@ -259,26 +258,26 @@ theorem mainLoopB_ok (pr : Pairs) (hpr : PairsOk σ pr) (rules : Tree Poly)
     obtain ⟨op, ws', -, h⟩ := rd_true h
     have hv := van_ok (w := w) pr hpr
     cases hf : Nat.beq (Nat.land op 1) 1
-    · rw [hf] at h; simp only [brec_false] at h
+    · rw [hf] at h; dsimp only at h
       obtain ⟨R0, hR0, h⟩ := orec_true h
       have hR1 : bv w (σ (Nat.mul 2 (Nat.shiftRight op 1))) =
           evalP w σ (flipR e.M 100000 (Nat.land (orMonos R0) fl) R0) := by
         rw [flipR_eval e.M hM hflip]; exact hr _ R0 hR0
       cases hfl : tb fl (Nat.mul 2 (Nat.shiftRight op 1))
-      · rw [hfl] at h; simp only [brec_false] at h
+      · rw [hfl] at h; dsimp only at h
         obtain ⟨t', nz', ht', h⟩ := substB_ok e.M hM bd lead _ hv _ _ hR1 t nz _ h
         exact ih t' nz' fl ws' (by rw [ht']; exact hX) h
-      · rw [hfl] at h; simp only [brec_true] at h
+      · rw [hfl] at h; dsimp only at h
         have hR2 : bv w (σ (Nat.add (Nat.mul 2 (Nat.shiftRight op 1)) 1)) =
             evalP w σ (oneSub e.M (flipR e.M 100000 (Nat.land (orMonos R0) fl) R0)) := by
           show bv w (σ (2 * Nat.shiftRight op 1 + 1)) = _
           rw [hflip, bv_not, oneSub_eval e.M hM, ← hR1]; rfl
         obtain ⟨t', nz', ht', h⟩ := substB_ok e.M hM bd lead _ hv _ _ hR2 t nz _ h
         exact ih t' nz' fl ws' (by rw [ht']; exact hX) h
-    · rw [hf] at h; simp only [brec_true] at h
+    · rw [hf] at h; dsimp only at h
       cases hc : (Bool.rec (tb fl (Nat.mul 2 (Nat.shiftRight op 1))) true
           (Nat.ble nNets (Nat.shiftRight op 1)) : Bool)
-      · rw [hc] at h; simp only [brec_false] at h
+      · rw [hc] at h; dsimp only at h
         obtain ⟨t', nz', ht', h⟩ :=
           substB_ok e.M hM bd lead _ hv _ _ (flipPoly_eval e.M hM hflip _).symm t nz _ h
         exact ih t' nz' _ ws' (by rw [ht']; exact hX) h

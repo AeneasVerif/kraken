@@ -132,10 +132,10 @@ private theorem freeObjBody_split_small {o hdr : BitVec 64} {bytes : Nat} {m : M
         · rcases hm with ⟨_, hm⟩; framecalc
 
 private theorem freeObjBody_split_large {o hdr : BitVec 64} {bytes : Nat} {m : Mem 64}
-    (h24 : 24 ≤ bytes) (hmax : bytes < rtMaxObjBytes) (hm : freeObjBody o bytes hdr m) :
+    (h24 : 24 ≤ bytes) (hm : freeObjBody o bytes hdr m) :
     ∃ v8 v16 : BitVec 64,
       ((cell64 (o + 8#64) v8 ⋆ cell64 (o + 16#64) v16) ⋆ region (o + 24#64) (bytes - 24)) m := by
-  unfold freeObjBody at hm; unfold rtMaxObjBytes at hmax
+  unfold freeObjBody at hm
   split at hm
   · rcases hm with ⟨_, _, _, hm⟩; exact free_obj_tri_split_large hm
   · split at hm
@@ -325,7 +325,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                       exact sep_cast hre (by unfold rtCore; ac_rfl)
                 · have h512 : 512 ≤ bytes := by omega
                   obtain ⟨v8, hspLg0⟩ := sep_ex_l.mp
-                    (sep_mono (fun _ hB => freeObjBody_split_large (by omega) hmax hB) hBody)
+                    (sep_mono (fun _ hB => freeObjBody_split_large (by omega) hB) hBody)
                   obtain ⟨v16, hspLg⟩ := sep_ex_l.mp hspLg0
                   change (((cell64 (o + 8#64) v8 ⋆ cell64 (o + 16#64) v16) ⋆
                     region (o + 24#64) (bytes - 24)) ⋆

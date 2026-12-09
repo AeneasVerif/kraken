@@ -268,7 +268,6 @@ private theorem mul_inner_1x_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mI
 
 /-! ## 2. Small `nb < 4` Schoolbook Branch (`mulSmall_wp`) -/
 
-set_option linter.unusedVariables false in
 /-- WP proof for `mulSmallExpr` (`1 ≤ na ≤ nb < 4`). -/
 public theorem mulSmall_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     {a0 na0 b0 nb0 out a na b nb : BitVec 64}
@@ -286,6 +285,8 @@ public theorem mulSmall_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       (array64 out outXs' ⋆ (array64 a aXs ⋆ array64 b bXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
     wp Γ Q X (mulSmallExpr out a na b nb) m := by
+  -- Keep `a0`, `na0`, `b0`, `nb0` in the signature for callers passing them by name (`bn_mul`).
+  let _ := a0; let _ := na0; let _ := b0; let _ := nb0
   have ha0 : 0 < aXs.length := Nat.lt_of_lt_of_le hnaPos hna
   have hnbLtOut : nb.toNat < outXs.length :=
     Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_left hnaPos) hnout
@@ -600,7 +601,6 @@ private theorem mulFast_inner_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mL 
     show nb4 - (BitVec.ofNat 64 (jNat + 4)).toNat < nb4 - (BitVec.ofNat 64 jNat).toNat
     rw [hjToNat, ArrayCursorInv.toNat_ofNat_lt hj4Lt64]; omega
 
-set_option linter.unusedVariables false in
 /-- WP proof for `mulFastExpr` (`1 ≤ na ≤ nb`, `4 ≤ nb`): 4× `mul_1_u4` + 4× dual-carry
 `addmul_1_u4`. -/
 public theorem mulFast_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
@@ -619,6 +619,8 @@ public theorem mulFast_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       (array64 out outXs' ⋆ (array64 a aXs ⋆ array64 b bXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
     wp Γ Q X (mulFastExpr out a na b nb) m := by
+  -- Keep `a0`, `na0`, `b0`, `nb0` in the signature for callers passing them by name (`bn_mul`).
+  let _ := a0; let _ := na0; let _ := b0; let _ := nb0
   have ha0 : 0 < aXs.length := Nat.lt_of_lt_of_le hnaPos hna
   have hnbLtOut : nb.toNat < outXs.length :=
     Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_left hnaPos) hnout
