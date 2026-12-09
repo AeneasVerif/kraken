@@ -1,0 +1,1442 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.FastInterp.RB64.Isa
+public import LeanQbe.T.FastInterp.RB64.Live
+public import LeanQbe.T.FastInterp.RB64.BlockOptCheck
+
+/-!
+# Untrusted Native RB64S Mid-Tier Optimizer Passes (`LeanQbe.T.FastInterp.RB64.OptPasses`)
+
+M1-clean, A7-clean (`0` `FastInterp.Instr`/`CallBank` imports, `0` proof imports) native RB64S
+implementation of the 3-stage mid-tier optimizer pipeline (`FuseCore ≫ CleanJmp ≫ FuseAmode`)
+plus optional `FUSEAMODE-TRUNC-ST4` zero-opcode peepholes (`trunc32 → sw/st4x`,
+`andi 0xff → sb/st1x`, and `add → lbu → ld1x`) and `FUSEAMODE-BIGNUM-GUARD` (`op 60` / `op 38`
+superop protection):
+
+* When `truncSt4 := false` (and `protFn` supplies kernel-region masks), produces 100% byte-identical
+  `optLir` matching legacy `FastInterp.fuse` across all 9 corpus modules.
+* Tracks composed per-function offset maps across all 3 stages and builds `FnOptCert` certificates
+  consumed by the single trusted symbolic validator `RB64.checkProgOpt`.
+* Because soundness relies exclusively on `RB64.checkProgOpt = true`, zero proofs are needed on
+  these untrusted heuristics.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.FastInterp.RB64
+
+open LeanQbe.T.FastInterp
+
+/-! ## 1. Common Target / Map / Leader Utilities -/
+
+/-- Default empty kernel-protection callback (no functions protected). -/
+def noKernelProt (P : Prog) : Array (Array Bool) × Array Bool :=
+  (P.fns.map fun fn => Array.replicate fn.codeLen.toNat false,
+   Array.replicate P.fns.size false)
+
+/-- Statistics for `FUSEAMODE-TRUNC-ST4` peepholes (`truncSt4 := true`). -/
+structure TruncSt4Stats where
+  truncSt4Folds : Nat := 0
+  truncSt1Folds : Nat := 0
+  ld1xFolds : Nat := 0
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Combine two `TruncSt4Stats` counters. -/
+def TruncSt4Stats.add (a b : TruncSt4Stats) : TruncSt4Stats :=
+  { truncSt4Folds := a.truncSt4Folds + b.truncSt4Folds
+    truncSt1Folds := a.truncSt1Folds + b.truncSt1Folds
+    ld1xFolds := a.ld1xFolds + b.ld1xFolds }
+
+/-- Identity partial offset map `k ↦ some k` of size `n`. -/
+def idOptMap (n : Nat) : Array (Option Nat) :=
+  Array.ofFn (n := n) fun i => some i.1
+
+/-- Compose two partial offset maps `(a ↦ b)` and `(b ↦ c)` into `(a ↦ c)`. -/
+def composeOptMap (m1 m2 : Array (Option Nat)) : Array (Option Nat) :=
+  m1.map fun o => o.bind fun j => m2.getD j none
+
+/-- Canonical `jeqi` builder preserving `Instr.canon` (`imm == 0` emits `.core (.beqz ..)`). -/
+@[inline] def mkJeqiCanon (a : Slot) (imm : UInt64) (tgt : UInt32) : Instr :=
+  if imm == 0 then .core (.beqz a tgt) else .fbr (.jeqi a imm tgt)
+
+/-- Set the branch/jump target PC of `ins` to `tgt` (strict 4-arm outer dispatch). -/
+def setInstrTgt (ins : Instr) (tgt : UInt32) : Instr :=
+  match ins with
+  | .core i => .core (i.remapTgt fun _ => tgt)
+  | .opt i => .opt i
+  | .amode i => .amode i
+  | .fbr i => .fbr (i.remapTgt fun _ => tgt)
+
+/-- Return `true` iff `ins` is an unconditional `.core (.jmp _)`. -/
+def isUncondJmp : Instr → Bool
+  | .core (.jmp _) => true
+  | _ => false
+
+/-- Return `true` iff `ins` is any conditional branch instruction. -/
+def isCondBr : Instr → Bool
+  | .core (.beqz ..) | .core (.bnez ..) | .core (.beq ..)
+  | .core (.bne ..) | .core (.bltu ..) | .core (.bgeu ..) => true
+  | .fbr _ => true
+  | _ => false
+
+/-- Invert a conditional branch predicate and retarget it to `newTgt` (preserving `Instr.canon`). -/
+def invertCond? (ins : Instr) (newTgt : UInt32) : Option Instr :=
+  match ins with
+  | .core (.bnez c _) => some (.core (.beqz c newTgt))
+  | .core (.beqz a _) => some (.core (.bnez a newTgt))
+  | .core (.beq a b _) => some (.core (.bne a b newTgt))
+  | .core (.bne a b _) => some (.core (.beq a b newTgt))
+  | .core (.bltu a b _) => some (.core (.bgeu a b newTgt))
+  | .core (.bgeu a b _) => some (.core (.bltu a b newTgt))
+  | .fbr (.jeqi a imm _) =>
+    if imm == 0 then some (.core (.bnez a newTgt)) else some (.fbr (.jnei a imm newTgt))
+  | .fbr (.jnei a imm _) => some (mkJeqiCanon a imm newTgt)
+  | .fbr (.jtst a imm _) => some (.fbr (.jntst a imm newTgt))
+  | .fbr (.jntst a imm _) => some (.fbr (.jtst a imm newTgt))
+  | _ => none
+
+/-- If `ins` branches to an offset within `[entry, entry + len)`, return that local offset. -/
+def jmpTgtLocal? (entry len : Nat) (ins : Instr) : Option Nat :=
+  match ins.tgt? with
+  | some tgt =>
+    let tn := tgt.toNat
+    if tn ≥ entry && tn - entry < len then some (tn - entry) else none
+  | none => none
+
+/-- Remap a local branch/jump target of `ins` via `oldToNew` anchored at `entry`. -/
+def remapLocal (oldToNew : Array Nat) (entry : Nat) (ins : Instr) : Instr :=
+  match jmpTgtLocal? entry oldToNew.size ins with
+  | some tOff => setInstrTgt ins (UInt32.ofNat (entry + oldToNew.getD tOff tOff))
+  | none => ins
+
+/-- Remap every local branch target of `slice` from `oldEntry` to `newEntry`. -/
+def remapFnSlice (slice : Array Instr) (oldEntry newEntry : Nat) : Array Instr :=
+  if oldEntry == newEntry then slice
+  else
+    slice.map fun ins =>
+      match jmpTgtLocal? oldEntry slice.size ins with
+      | some tOff => setInstrTgt ins (UInt32.ofNat (newEntry + tOff))
+      | none => ins
+
+/-- Sum of `codeLen` across all functions in `P`. -/
+def optTotalCodeLen (P : Prog) : Nat :=
+  P.fns.foldl (fun acc fn => acc + fn.codeLen.toNat) 0
+
+/-- Pack `0`-based per-function slices sequentially into a contiguous `RB64.Prog`. -/
+def packSlicesZero (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) : Prog :=
+  let rec go (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo) : Prog :=
+    if hi : i < fns.size then
+      let fn := fns[i]
+      let sl := slices.getD i #[]
+      let remapped := remapFnSlice sl 0 newEntry
+      let fn' : FnInfo :=
+        { fn with
+          entry := UInt32.ofNat newEntry
+          codeLen := UInt32.ofNat remapped.size }
+      go (i + 1) (newEntry + remapped.size)
+        (remapped.foldl Array.push codeAcc) (fnsAcc.push fn')
+    else
+      { code := codeAcc, fns := fnsAcc, fnNames := fnNames }
+    termination_by fns.size - i
+  let tot := slices.foldl (fun acc s => acc + s.size) 0
+  go 0 0 (Array.mkEmpty tot) (Array.mkEmpty fns.size)
+
+/-! ## 2. Stage 1: Untrusted `RB64.fuseCore` Peephole Superinstruction Fusion -/
+
+/-- Resolve commutative `add p a1 a2` when one operand equals `t`. -/
+def matchAddComm (a1 a2 t : Slot) : Option Slot :=
+  if a2 == t then some a1 else if a1 == t then some a2 else none
+
+/-- Match a single-register zero/nonzero branch, returning `(slot, branchOnNonzero, target)`. -/
+def matchZeroBr? : Instr → Option (Slot × Bool × UInt32)
+  | .core (.bnez c tgt) => some (c, true, tgt)
+  | .fbr (.jnei c 0 tgt) => some (c, true, tgt)
+  | .core (.beqz c tgt) => some (c, false, tgt)
+  | .fbr (.jeqi c 0 tgt) => some (c, false, tgt)
+  | _ => none
+
+/-- Match 4-instruction superinstruction windows (`ld4x`, `st4x`, `jvgt`, `jvge`). -/
+def tryMatch4Body (slice : Array Instr) (liveIn : Array (Array Bool))
+    (entry k : Nat) : Option Instr :=
+  match slice[k]!, slice[k + 1]!, slice[k + 2]!, slice[k + 3]! with
+  | .core (.addi u i imm), .core (.slli t u' 2), .core (.add p a1 a2), .core (.lwu d p' 0) =>
+    if u' == u && p' == p then
+      match matchAddComm a1 a2 t with
+      | some b =>
+        if u != b && t != b &&
+            (u == d || deadAt liveIn (k + 4) u) &&
+            (t == d || deadAt liveIn (k + 4) t) &&
+            (p == d || deadAt liveIn (k + 4) p) then
+          some (.amode (.ld4x d b i (imm <<< 2)))
+        else none
+      | none => none
+    else none
+  | .core (.addi u i imm), .core (.slli t u' 2), .core (.add p a1 a2), .core (.sw v p' 0) =>
+    if u' == u && p' == p then
+      match matchAddComm a1 a2 t with
+      | some b =>
+        if u != b && u != v && t != b && t != v && p != v &&
+            deadAt liveIn (k + 4) u && deadAt liveIn (k + 4) t &&
+            deadAt liveIn (k + 4) p then
+          some (.amode (.st4x v b i (imm <<< 2)))
+        else none
+      | none => none
+    else none
+  | .core (.add p b i), .core (.lbu v p' 0), .opt (.cmpi o c v' imm .w8), .core (.bnez c' tgt) =>
+    if p' == p && v' == v && c' == c &&
+        ((imm == 0 && (o == 8 || o == 9)) || (o == 9 && imm == 1)) then
+      let tgtOff := tgt.toNat - entry
+      if deadBr liveIn (k + 4) tgtOff p &&
+          deadBr liveIn (k + 4) tgtOff v &&
+          deadBr liveIn (k + 4) tgtOff c then
+        some (.fbr (if o == 8 || imm == 1 then .jvgt b i tgt else .jvge b i tgt))
+      else none
+    else none
+  | _, _, _, _ => none
+
+/-- Match 3-instruction superinstruction windows (`ld4x`, `st4x`, `ld1x`, `st1x`, `jtst`, `jntst`,
+`incjlt`). -/
+def tryMatch3Body (slice : Array Instr) (liveIn : Array (Array Bool))
+    (entry k : Nat) : Option Instr :=
+  match slice[k]!, slice[k + 1]!, slice[k + 2]! with
+  | .core (.slli t i 2), .core (.add p a1 a2), .core (.lwu d p' 0) =>
+    if p' == p then
+      match matchAddComm a1 a2 t with
+      | some b =>
+        if t != b &&
+            (t == d || deadAt liveIn (k + 3) t) &&
+            (p == d || deadAt liveIn (k + 3) p) then
+          some (.amode (.ld4x d b i 0))
+        else none
+      | none => none
+    else none
+  | .core (.slli t i 2), .core (.add p a1 a2), .core (.sw v p' 0) =>
+    if p' == p then
+      match matchAddComm a1 a2 t with
+      | some b =>
+        if t != b && t != v && p != v &&
+            deadAt liveIn (k + 3) t && deadAt liveIn (k + 3) p then
+          some (.amode (.st4x v b i 0))
+        else none
+      | none => none
+    else none
+  | .core (.addi u i imm), .core (.add p a1 a2), .core (.lbu d p' 0) =>
+    if p' == p then
+      match matchAddComm a1 a2 u with
+      | some b =>
+        if u != b &&
+            (u == d || deadAt liveIn (k + 3) u) &&
+            (p == d || deadAt liveIn (k + 3) p) then
+          some (.amode (.ld1x d b i imm))
+        else none
+      | none => none
+    else none
+  | .core (.addi u i imm), .core (.add p a1 a2), .core (.sb v p' 0) =>
+    if p' == p then
+      match matchAddComm a1 a2 u with
+      | some b =>
+        if u != b && u != v && p != v &&
+            deadAt liveIn (k + 3) u && deadAt liveIn (k + 3) p then
+          some (.amode (.st1x v b i imm))
+        else none
+      | none => none
+    else none
+  | .core (.andi t a imm), .opt (.cmpi o c t' imm0 _), br =>
+    if imm0 == 0 then
+      match matchZeroBr? br with
+      | some (c', pos, tgt) =>
+        if t' == t && c' == c && (o == 1 || o == 0) then
+          let tgtOff := tgt.toNat - entry
+          if deadBr liveIn (k + 3) tgtOff t && deadBr liveIn (k + 3) tgtOff c then
+            some (.fbr (if pos == (o == 1) then .jtst a imm tgt else .jntst a imm tgt))
+          else none
+        else none
+      | none => none
+    else none
+  | .core (.addi i i' imm), .opt (.cmp o c a b _), br =>
+    if imm == 1 then
+      match matchZeroBr? br with
+      | some (c', pos, tgt) =>
+        if i' == i && c' == c && c != i then
+          let lim? :=
+            if pos then
+              if o == 2 && a == i then some b
+              else if o == 4 && b == i then some a
+              else none
+            else
+              if o == 5 && a == i then some b
+              else if o == 3 && b == i then some a
+              else none
+          match lim? with
+          | some lim =>
+            if deadBr liveIn (k + 3) (tgt.toNat - entry) c then
+              some (.fbr (.incjlt i lim tgt))
+            else none
+          | none => none
+        else none
+      | none => none
+    else none
+  | _, _, _ => none
+
+/-- Match 2-instruction superinstruction windows (`ld1x`, `st1x`, `ld`, `sd`, `jtst`, `jntst`,
+`beq`, `bne`, `bltu`, `bgeu`, `beqz`, `jeqi`, `jnei`, `jsgt8`, `jslt8`). -/
+def tryMatch2Body (slice : Array Instr) (liveIn : Array (Array Bool))
+    (entry k : Nat) : Option Instr :=
+  match slice[k]!, slice[k + 1]! with
+  | .core (.add p b i), .core (.lbu d p' 0) =>
+    if p' == p && (p == d || deadAt liveIn (k + 2) p) then
+      some (.amode (.ld1x d b i 0))
+    else none
+  | .core (.add p b i), .core (.sb v p' 0) =>
+    if p' == p && p != v && deadAt liveIn (k + 2) p then
+      some (.amode (.st1x v b i 0))
+    else none
+  | .core (.addi p b disp), .core (.ld d p' 0) =>
+    if p' == p && (p == d || deadAt liveIn (k + 2) p) then
+      some (.core (.ld d b disp))
+    else none
+  | .core (.addi p b disp), .core (.sd v p' 0) =>
+    if p' == p && p != v && deadAt liveIn (k + 2) p then
+      some (.core (.sd v b disp))
+    else none
+  | .core (.andi t a imm), br =>
+    match matchZeroBr? br with
+    | some (t', pos, tgt) =>
+      if t' == t && deadBr liveIn (k + 2) (tgt.toNat - entry) t then
+        some (.fbr (if pos then .jtst a imm tgt else .jntst a imm tgt))
+      else none
+    | none => none
+  | .opt (.cmp o c a b _), br =>
+    match matchZeroBr? br with
+    | some (c', pos, tgt) =>
+      if c' == c && deadBr liveIn (k + 2) (tgt.toNat - entry) c then
+        if pos then
+          match o with
+          | 0 => some (.core (.beq a b tgt))
+          | 1 => some (.core (.bne a b tgt))
+          | 2 => some (.core (.bltu a b tgt))
+          | 3 => some (.core (.bgeu b a tgt))
+          | 4 => some (.core (.bltu b a tgt))
+          | 5 => some (.core (.bgeu a b tgt))
+          | _ => none
+        else
+          match o with
+          | 0 => some (.core (.bne a b tgt))
+          | 1 => some (.core (.beq a b tgt))
+          | 2 => some (.core (.bgeu a b tgt))
+          | 3 => some (.core (.bltu b a tgt))
+          | 4 => some (.core (.bgeu b a tgt))
+          | 5 => some (.core (.bltu a b tgt))
+          | _ => none
+      else none
+    | none => none
+  | .opt (.cmpi o c a imm w), br =>
+    match matchZeroBr? br with
+    | some (c', pos, tgt) =>
+      if c' == c && deadBr liveIn (k + 2) (tgt.toNat - entry) c then
+        if pos then
+          if o == 0 then some (mkJeqiCanon a imm tgt)
+          else if o == 1 then some (.fbr (.jnei a imm tgt))
+          else if o == 3 && imm == 0 then some (.core (.beqz a tgt))
+          else if o == 4 && imm == 0 then some (.fbr (.jnei a 0 tgt))
+          else if ((o == 8 && imm == 0) || (o == 9 && imm == 1)) && w == .w8 then
+            some (.fbr (.jsgt8 a tgt))
+          else if o == 6 && imm == 0 && w == .w8 then some (.fbr (.jslt8 a tgt))
+          else none
+        else
+          if o == 0 then some (.fbr (.jnei a imm tgt))
+          else if o == 1 then some (mkJeqiCanon a imm tgt)
+          else if o == 3 && imm == 0 then some (.fbr (.jnei a 0 tgt))
+          else if o == 4 && imm == 0 then some (.core (.beqz a tgt))
+          else none
+      else none
+    | none => none
+  | _, _ => none
+
+/-- Try matching a 4/3/2-instruction superinstruction at local offset `k`. -/
+def tryMatch (slice : Array Instr) (liveIn : Array (Array Bool))
+    (entry k : Nat) : Option (Nat × Instr) :=
+  let m4 := if k + 4 < slice.size then (tryMatch4Body slice liveIn entry k).map (4, ·) else none
+  match m4 with
+  | some r => some r
+  | none =>
+    let m3 := if k + 3 < slice.size then (tryMatch3Body slice liveIn entry k).map (3, ·) else none
+    match m3 with
+    | some r => some r
+    | none =>
+      if k + 2 < slice.size then (tryMatch2Body slice liveIn entry k).map (2, ·) else none
+
+/-- Check that none of `k + 1 .. k + len - 1` is a branch target. -/
+def noInteriorTargets (targets : Array Bool) (k len : Nat) : Bool :=
+  match len with
+  | 0 | 1 => true
+  | 2 => !(targets.getD (k + 1) true)
+  | 3 => !(targets.getD (k + 1) true) && !(targets.getD (k + 2) true)
+  | _ => !(targets.getD (k + 1) true) && !(targets.getD (k + 2) true) &&
+    !(targets.getD (k + 3) true)
+
+/-- Result of scanning and fusing a single function body (pre-target-remap). -/
+structure FusedSlice where
+  pre : Array Instr
+  pcMap : Array Nat
+  bounds : Array Bool
+  didFuse : Bool
+
+/-- Greedy peephole scanner across `slice`, preserving all branch targets. -/
+def scanSlice (targets : Array Bool) (slice : Array Instr)
+    (liveIn : Array (Array Bool)) (entry : Nat) : FusedSlice :=
+  let rec loop (k : Nat) (pre : Array Instr) (pcMap : Array Nat) (bounds : Array Bool)
+      (didFuse : Bool) : FusedSlice :=
+    if h : k < slice.size then
+      let pcMap' := pcMap.setIfInBounds k pre.size
+      let bounds' := bounds.setIfInBounds k true
+      match tryMatch slice liveIn entry k with
+      | some (len, fused) =>
+        if hlen : 1 < len && k + len < slice.size && noInteriorTargets targets k len then
+          have : 1 < len := by simp_all
+          loop (k + len) (pre.push fused) pcMap' bounds' true
+        else
+          loop (k + 1) (pre.push slice[k]) pcMap' bounds' didFuse
+      | none =>
+        loop (k + 1) (pre.push slice[k]) pcMap' bounds' didFuse
+    else
+      ⟨pre, pcMap, bounds, didFuse⟩
+    termination_by slice.size - k
+    decreasing_by all_goals omega
+  loop 0 #[] (Array.replicate slice.size 0) (Array.replicate slice.size false) false
+
+/-- Untrusted per-function `fuseCore` step returning `(remappedSlice0, optMap, didFuse)`. -/
+def fuseCoreFn0 (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) :
+    Array Instr × Array (Option Nat) × Bool :=
+  let liveIn := computeLiveHints fns fn slice
+  if !(checkFnLive fns fn slice liveIn) then
+    (remapFnSlice slice fn.entry.toNat 0, idOptMap slice.size, false)
+  else
+    let targets := computeTargets fn.entry.toNat slice
+    let fs := scanSlice targets slice liveIn fn.entry.toNat
+    if !fs.didFuse then
+      (remapFnSlice slice fn.entry.toNat 0, idOptMap slice.size, false)
+    else
+      let remapped0 := fs.pre.map (remapInstr fs.pcMap fn.entry.toNat 0)
+      let optMap : Array (Option Nat) := Array.ofFn (n := slice.size) fun i =>
+        if fs.bounds.getD i.1 false then some (fs.pcMap.getD i.1 0) else none
+      (remapped0, optMap, true)
+
+/-! ## 3. Stage 2: Untrusted `RB64.cleanProgJmps` CFG Threading, Inversion & Chain Layout -/
+
+/-- Follow up to `min slice.size 64` unconditional local `.jmp` hops starting from `start`. -/
+def chaseLocal (entry : Nat) (slice : Array Instr) (start : Nat) : Nat :=
+  let rec go (fuel cur : Nat) : Nat :=
+    match fuel with
+    | 0 => cur
+    | fuel' + 1 =>
+      match slice[cur]? with
+      | some (.core (.jmp tgt)) =>
+        let tn := tgt.toNat
+        if tn ≥ entry then
+          let nxt := tn - entry
+          if nxt < slice.size && nxt != cur && nxt != start then go fuel' nxt else cur
+        else cur
+      | _ => cur
+  go (min slice.size 64) start
+
+/-- Redirect every local jump/branch target in `slice` to the end of its `.jmp` chain. -/
+def threadLocalJmps (entry : Nat) (slice : Array Instr) : Array Instr :=
+  let n := slice.size
+  slice.map fun ins =>
+    match jmpTgtLocal? entry n ins with
+    | some tOff => setInstrTgt ins (UInt32.ofNat (entry + chaseLocal entry slice tOff))
+    | none => ins
+
+/-- Mark which local instruction offsets have incoming edges (entry `0` or branch targets). -/
+def computeHasIn (entry : Nat) (slice : Array Instr) : Array Bool :=
+  let n := slice.size
+  let init := (Array.replicate n false).setIfInBounds 0 true
+  slice.foldl (fun acc ins =>
+    match jmpTgtLocal? entry n ins with
+    | some tOff => acc.setIfInBounds tOff true
+    | none => acc) init
+
+/-- Check that `m` is not the elided `.jmp` second half of an inverted conditional pair. -/
+def notInvSecond (invPair : Array Bool) (m : Nat) : Bool :=
+  m == 0 || !(invPair.getD (m - 1) false)
+
+/-- Untrusted CFG-step sanity check mirroring legacy `checkCfgStep` for exact heuristic parity. -/
+def checkCfgStepRaw (fns : Array FnInfo) (fn : FnInfo) (slice out : Array Instr)
+    (o2n : Array Nat) (reach invPair : Array Bool) : Bool :=
+  let n := slice.size
+  0 < n && 0 < out.size && out.size ≤ n &&
+  o2n.size == n && reach.size == n && invPair.size == n &&
+  reach.getD 0 false && o2n.getD 0 1 == 0 &&
+  isTerm (out.getD (out.size - 1) .trap) &&
+  wfRange out fns { fn with entry := 0, codeLen := UInt32.ofNat out.size } 0 out.size &&
+  allBelow n fun k =>
+    if !(reach.getD k false && notInvSecond invPair k) then true
+    else
+      let j := o2n.getD k out.size
+      if !(j < out.size) then false
+      else
+        let ins := slice[k]!
+        if invPair.getD k false then
+          k + 2 < n && !(invPair.getD (k + 1) false) &&
+          j + 1 < out.size && reach.getD (k + 2) false &&
+          o2n.getD (k + 2) out.size == j + 1 &&
+          jmpTgtLocal? 0 n ins == some (k + 2) &&
+          match slice[k + 1]! with
+          | .core (.jmp tgtE) =>
+            let eOff := tgtE.toNat
+            eOff < n && eOff != k + 1 && reach.getD eOff false &&
+            notInvSecond invPair eOff &&
+            let eNew := o2n.getD eOff out.size
+            eNew < out.size &&
+            match invertCond? ins (UInt32.ofNat eNew) with
+            | some inv => out[j]! == inv
+            | none => false
+          | _ => false
+        else
+          let isDroppedJmp :=
+            match ins with
+            | .core (.jmp tgt) =>
+              k + 1 < n && tgt.toNat == k + 1 &&
+              reach.getD (k + 1) false && o2n.getD (k + 1) out.size == j
+            | _ => false
+          if isDroppedJmp then true
+          else
+            let tgtOk :=
+              match jmpTgtLocal? 0 n ins with
+              | some tOff =>
+                tOff < n && reach.getD tOff false &&
+                notInvSecond invPair tOff && o2n.getD tOff out.size < out.size
+              | none => true
+            let fallOk :=
+              if isTerm ins then true
+              else k + 1 < n && reach.getD (k + 1) false &&
+                j + 1 < out.size && o2n.getD (k + 1) out.size == j + 1
+            out[j]! == remapLocal o2n 0 ins && tgtOk && fallOk
+
+/-- Untrusted peephole jump cleanup on a `0`-based slice returning `(out, o2n, invPair)`. -/
+def peepholeJmpCleanup0Raw (slice : Array Instr) : Array Instr × Array Nat × Array Bool :=
+  let n := slice.size
+  let hasIn := computeHasIn 0 slice
+  let rec go (k : Nat) (kept : Array Instr) (o2n : Array Nat) (invP : Array Bool) :
+      Array Instr × Array Nat × Array Bool :=
+    if hk : k < slice.size then
+      let ins := slice[k]
+      match ins with
+      | .core (.jmp tgt) =>
+        if tgt.toNat == k + 1 && k + 1 < slice.size then
+          go (k + 1) kept (o2n.setIfInBounds k kept.size) invP
+        else
+          go (k + 1) (kept.push ins) (o2n.setIfInBounds k kept.size) invP
+      | _ =>
+        let fallback := fun () =>
+          go (k + 1) (kept.push ins) (o2n.setIfInBounds k kept.size) invP
+        if hk2 : k + 2 < slice.size then
+          match jmpTgtLocal? 0 slice.size ins with
+          | some tOff =>
+            if tOff == k + 2 && !(hasIn.getD (k + 1) true) then
+              match slice[k + 1] with
+              | .core (.jmp tgtE) =>
+                let eOff := tgtE.toNat
+                if eOff < slice.size && eOff != k + 1 then
+                  match invertCond? ins tgtE with
+                  | some inv =>
+                    let idx := kept.size
+                    let o2n' := (o2n.setIfInBounds k idx).setIfInBounds (k + 1) (idx + 1)
+                    let invP' := invP.setIfInBounds k true
+                    go (k + 2) (kept.push inv) o2n' invP'
+                  | none => fallback ()
+                else fallback ()
+              | _ => fallback ()
+            else fallback ()
+          | none => fallback ()
+        else fallback ()
+    else
+      (kept, o2n, invP)
+    termination_by slice.size - k
+  let (kept, o2n, invP) :=
+    go 0 (Array.mkEmpty n) (Array.replicate n 0) (Array.replicate n false)
+  (kept.map (remapLocal o2n 0), o2n, invP)
+
+/-- Apply peephole jump cleanup with map tracking. -/
+def peepholeJmpCleanupMapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) :
+    Array Instr × Array (Option Nat) :=
+  let n := slice.size
+  if n ≤ 1 then (slice, idOptMap n)
+  else
+    let (out, o2n, invP) := peepholeJmpCleanup0Raw slice
+    let reach := Array.replicate n true
+    if checkCfgStepRaw fns fn slice out o2n reach invP then
+      let mp : Array (Option Nat) := Array.ofFn (n := n) fun i =>
+        if notInvSecond invP i.1 then some (o2n.getD i.1 0) else none
+      (out, mp)
+    else
+      (slice, idOptMap n)
+
+/-- BFS reachability across basic blocks starting from block `0` in a `0`-based slice. -/
+def bfsReachable0 (n numB : Nat) (slice : Array Instr)
+    (blockEnds blockOf : Array Nat) : Array Bool :=
+  let rec go (fuel head : Nat) (q : Array Nat) (reach : Array Bool) : Array Bool :=
+    match fuel with
+    | 0 => reach
+    | fuel' + 1 =>
+      if h : head < q.size then
+        let b := q[head]
+        let e := blockEnds.getD b n
+        let last := slice.getD (e - 1) .trap
+        let (q1, r1) :=
+          if !(isTerm last) && e < n then
+            let fb := blockOf.getD e 0
+            if !(reach.getD fb false) then (q.push fb, reach.setIfInBounds fb true)
+            else (q, reach)
+          else (q, reach)
+        let (q2, r2) :=
+          match jmpTgtLocal? 0 n last with
+          | some tOff =>
+            let tb := blockOf.getD tOff 0
+            if !(r1.getD tb false) then (q1.push tb, r1.setIfInBounds tb true)
+            else (q1, r1)
+          | none => (q1, r1)
+        go fuel' (head + 1) q2 r2
+      else reach
+  go numB 0 #[0] ((Array.replicate numB false).setIfInBounds 0 true)
+
+/-- Follow fallthrough-chain edges starting at block `start`. -/
+def walkFallChain (numB : Nat) (fallNext : Array (Option Nat)) (start : Nat) : Array Nat :=
+  let rec go (fuel cur : Nat) (acc : Array Nat) : Array Nat :=
+    let acc' := acc.push cur
+    match fuel with
+    | 0 => acc'
+    | fuel' + 1 =>
+      match fallNext.getD cur none with
+      | some nxt => if nxt != cur && nxt != start then go fuel' nxt acc' else acc'
+      | none => acc'
+  go numB start #[]
+
+/-- Find the next unplaced chain index starting from `start`. -/
+def findNextUnplaced (placed : Array Bool) (start : Nat) : Nat × Nat :=
+  let rec go (i : Nat) : Nat :=
+    if hi : i < placed.size then
+      if !(placed[i]) then i else go (i + 1)
+    else 0
+    termination_by placed.size - i
+  let res := go start
+  (res, res + 1)
+
+/-- Partition `0`-based `slice` into basic blocks `(blockStarts, blockEnds, blockOf)`. -/
+def computeBlocks0 (slice : Array Instr) : Array Nat × Array Nat × Array Nat :=
+  let n := slice.size
+  let isLeader := Id.run do
+    let mut ld := (Array.replicate n false).setIfInBounds 0 true
+    for k in [0:n] do
+      let ins := slice.getD k .trap
+      match jmpTgtLocal? 0 n ins with
+      | some tOff => ld := ld.setIfInBounds tOff true
+      | none => pure ()
+      if (isTerm ins || isCondBr ins) && k + 1 < n then
+        ld := ld.setIfInBounds (k + 1) true
+    return ld
+  Id.run do
+    let mut starts : Array Nat := #[]
+    let mut ends : Array Nat := #[]
+    let mut bOf : Array Nat := Array.replicate n 0
+    let mut curStart := 0
+    for k in [0:n] do
+      if k > 0 && isLeader.getD k false then
+        starts := starts.push curStart
+        ends := ends.push k
+        curStart := k
+      bOf := bOf.setIfInBounds k starts.size
+    starts := starts.push curStart
+    ends := ends.push n
+    return (starts, ends, bOf)
+
+/-- Order fallthrough chains greedily to maximize consecutive jumps and invertible pairs. -/
+def chooseChainOrder0 (slice : Array Instr) (blockStarts blockEnds blockOf : Array Nat)
+    (chains : Array (Array Nat)) (chainIdxOfHead : Array (Option Nat)) : Array Nat :=
+  let n := slice.size
+  let numC := chains.size
+  let hasIn := computeHasIn 0 slice
+  Id.run do
+    let mut placed := (Array.replicate numC false).setIfInBounds 0 true
+    let mut ord : Array Nat := #[0]
+    let mut curC := 0
+    let mut scanIdx := 1
+    for _ in [1:numC] do
+      let ch := chains.getD curC #[]
+      let lastB := ch.getD (ch.size - 1) 0
+      let s := blockStarts.getD lastB 0
+      let e := blockEnds.getD lastB n
+      let last := slice.getD (e - 1) .trap
+      let pref1? : Option Nat :=
+        if isUncondJmp last then
+          match jmpTgtLocal? 0 n last with
+          | some tOff =>
+            match chainIdxOfHead.getD (blockOf.getD tOff 0) none with
+            | some nextC => if !(placed.getD nextC false) then some nextC else none
+            | none => none
+          | none => none
+        else none
+      let pref? : Option Nat :=
+        match pref1? with
+        | some c => some c
+        | none =>
+          if ch.size ≥ 2 && s + 1 == e && s > 0 && isUncondJmp last then
+            let condIns := slice.getD (s - 1) .trap
+            if isCondBr condIns && !(hasIn.getD s true) &&
+                (invertCond? condIns 0).isSome then
+              match jmpTgtLocal? 0 n condIns, jmpTgtLocal? 0 n last with
+              | some tOff, some eOff =>
+                if eOff != s then
+                  match chainIdxOfHead.getD (blockOf.getD tOff 0) none with
+                  | some tC => if !(placed.getD tC false) then some tC else none
+                  | none => none
+                else none
+              | _, _ => none
+            else none
+          else none
+      let (nextC, scanNext) :=
+        match pref? with
+        | some c => (c, scanIdx)
+        | none => findNextUnplaced placed scanIdx
+      placed := placed.setIfInBounds nextC true
+      ord := ord.push nextC
+      curC := nextC
+      scanIdx := scanNext
+    return ord
+
+/-- Untrusted dead-block pruning and greedy fallthrough-chain layout on a `0`-based slice. -/
+def pruneAndChainLayout0Raw (slice : Array Instr) : Array Instr × Array Nat × Array Bool :=
+  let n := slice.size
+  let (blockStarts, blockEnds, blockOf) := computeBlocks0 slice
+  let numB := blockStarts.size
+  let reachable := bfsReachable0 n numB slice blockEnds blockOf
+  let (fallNext, hasFallPred) := Id.run do
+    let mut fn : Array (Option Nat) := Array.replicate numB none
+    let mut hfp : Array Bool := Array.replicate numB false
+    for b in [0:numB] do
+      if reachable.getD b false then
+        let e := blockEnds.getD b n
+        let last := slice.getD (e - 1) .trap
+        if !(isTerm last) && e < n then
+          let fb := blockOf.getD e 0
+          if reachable.getD fb false && fb != b then
+            fn := fn.setIfInBounds b (some fb)
+            hfp := hfp.setIfInBounds fb true
+    return (fn, hfp)
+  let (chains, chainIdxOfHead) := Id.run do
+    let mut chs : Array (Array Nat) := #[]
+    let mut headMap : Array (Option Nat) := Array.replicate numB none
+    for b in [0:numB] do
+      if reachable.getD b false && !(hasFallPred.getD b false) then
+        headMap := headMap.setIfInBounds b (some chs.size)
+        chs := chs.push (walkFallChain numB fallNext b)
+    return (chs, headMap)
+  if chains.size == 0 then
+    (slice, Array.ofFn (fun i : Fin n => i.1), Array.replicate n true)
+  else
+    let order := chooseChainOrder0 slice blockStarts blockEnds blockOf chains chainIdxOfHead
+    let (out0, o2n, rInst) := Id.run do
+      let mut acc : Array Instr := Array.mkEmpty n
+      let mut o2n : Array Nat := Array.replicate n 0
+      let mut rInst : Array Bool := Array.replicate n false
+      for cIdx in order do
+        let ch := chains.getD cIdx #[]
+        for b in ch do
+          let s := blockStarts.getD b 0
+          let e := blockEnds.getD b n
+          for k in [s:e] do
+            rInst := rInst.setIfInBounds k true
+            o2n := o2n.setIfInBounds k acc.size
+            acc := acc.push (slice.getD k .trap)
+      return (acc, o2n, rInst)
+    (out0.map (remapLocal o2n 0), o2n, rInst)
+
+/-- Apply dead-block pruning & chain layout with map tracking. -/
+def pruneAndChainLayoutMapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) :
+    Array Instr × Array (Option Nat) :=
+  let n := slice.size
+  if n ≤ 1 then (slice, idOptMap n)
+  else
+    let (out, o2n, rInst) := pruneAndChainLayout0Raw slice
+    let invP := Array.replicate n false
+    if checkCfgStepRaw fns fn slice out o2n rInst invP then
+      let mp : Array (Option Nat) := Array.ofFn (n := n) fun i =>
+        if rInst.getD i.1 false then some (o2n.getD i.1 0) else none
+      (out, mp)
+    else
+      (slice, idOptMap n)
+
+/-- Single CFG jump-cleanup round on a `0`-based function slice with map tracking. -/
+def cleanFnOnce0Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) :
+    Array Instr × Array (Option Nat) :=
+  if slice.size ≤ 1 then (slice, idOptMap slice.size)
+  else
+    let s1 := threadLocalJmps 0 slice
+    let (s2, m2) := peepholeJmpCleanupMapped fns fn s1
+    let (s3, m3) := pruneAndChainLayoutMapped fns fn s2
+    let s4 := threadLocalJmps 0 s3
+    let (s5, m5) := peepholeJmpCleanupMapped fns fn s4
+    (s5, composeOptMap (composeOptMap m2 m3) m5)
+
+/-- Two CFG jump-cleanup rounds on a `0`-based function slice with map tracking. -/
+def cleanFnSlice0Mapped (fns : Array FnInfo) (fn : FnInfo) (s0 : Array Instr) :
+    Array Instr × Array (Option Nat) :=
+  let (s1, m1) := cleanFnOnce0Mapped fns fn s0
+  if s1.size ≤ 1 then (s1, m1)
+  else
+    let (s2, m2) := cleanFnOnce0Mapped fns fn s1
+    (s2, composeOptMap m1 m2)
+
+/-! ## 4. Stage 3: Untrusted `RB64.fuseAmode` + `FUSEAMODE-BIGNUM-GUARD` + `FUSEAMODE-TRUNC-ST4` -/
+
+/-- Block-local symbolic address expression tracked per slot by `fuseAmode`. -/
+inductive AddrExpr where
+  | scaled (idx : Slot) (scale : UInt8) (disp : UInt64)
+  | disp (base : Slot) (off : UInt64)
+  | baseIdx (base idx : Slot) (scale : UInt8) (off : UInt64)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Check that every slot in `e` is `< ns` and its shift scale is valid. -/
+def AddrExpr.valid (ns : Nat) : AddrExpr → Bool
+  | .scaled i sh _ => decide (i.toNat < ns) && (sh == 2 || sh == 3)
+  | .disp b _ => decide (b.toNat < ns)
+  | .baseIdx b i sh _ =>
+    decide (b.toNat < ns) && decide (i.toNat < ns) && (sh == 0 || sh == 2 || sh == 3)
+
+/-- Check whether `e` references slot index `v`. -/
+def AddrExpr.usesSlot (v : Nat) : AddrExpr → Bool
+  | .scaled i _ _ => v == i.toNat
+  | .disp b _ => v == b.toNat
+  | .baseIdx b i _ _ => v == b.toNat || v == i.toNat
+
+/-- True iff `ins` ends a straight-line basic block (branch, jump, call, ret, trap). -/
+def isAmodeBarrier (ins : Instr) : Bool :=
+  ins.isTerminator || ins.tgt?.isSome || (instrCallInfo? ins).isSome
+
+/-- Invalidate all entries in `env` affected by the destination slot(s) of a non-barrier `ins`. -/
+def killAmodeDefs (fns : Array FnInfo) (env : Array (Option AddrExpr)) (ins : Instr) :
+    Array (Option AddrExpr) :=
+  env.mapIdx fun r oe =>
+    if isDefSlot fns ins r then none
+    else match oe with
+      | none => none
+      | some (.scaled i _ _) => if isDefSlot fns ins i.toNat then none else oe
+      | some (.disp b _) => if isDefSlot fns ins b.toNat then none else oe
+      | some (.baseIdx b i _ _) =>
+        if isDefSlot fns ins b.toNat || isDefSlot fns ins i.toNat then none else oe
+
+/-- Compute any new symbolic address binding produced by `ins` from pre-state `env`. -/
+def amodeNewDef? (env : Array (Option AddrExpr)) (ins : Instr) : Option (Slot × AddrExpr) :=
+  match ins with
+  | .core (.slli d a amt) =>
+    if amt == 2 || amt == 3 then
+      match env.getD a.toNat none with
+      | some (.disp b off) => some (d, .scaled b amt (off <<< amt.toUInt64))
+      | _ => some (d, .scaled a amt 0)
+    else none
+  | .core (.addi d a imm) =>
+    match env.getD a.toNat none with
+    | some (.disp b off) => some (d, .disp b (off + imm))
+    | some (.scaled i sh off) => some (d, .scaled i sh (off + imm))
+    | some (.baseIdx b i sh off) => some (d, .baseIdx b i sh (off + imm))
+    | none => some (d, .disp a imm)
+  | .core (.add d a b) =>
+    match env.getD a.toNat none, env.getD b.toNat none with
+    | none, some (.scaled i sh off) => some (d, .baseIdx a i sh off)
+    | some (.scaled i sh off), none => some (d, .baseIdx b i sh off)
+    | some (.disp base off1), some (.scaled i sh off2) =>
+      some (d, .baseIdx base i sh (off1 + off2))
+    | some (.scaled i sh off2), some (.disp base off1) =>
+      some (d, .baseIdx base i sh (off1 + off2))
+    | some (.disp base off), none => some (d, .baseIdx base b 0 off)
+    | none, some (.disp base off) => some (d, .baseIdx base a 0 off)
+    | none, none => some (d, .baseIdx a b 0 0)
+    | _, _ => none
+  | _ => none
+
+/-- Advance symbolic address environment `env` across `ins` (clearing at barriers). -/
+def amodeStepEnv (fns : Array FnInfo) (ns : Nat) (env : Array (Option AddrExpr))
+    (ins : Instr) : Array (Option AddrExpr) :=
+  if isAmodeBarrier ins then
+    Array.replicate ns none
+  else
+    let nd := amodeNewDef? env ins
+    let env1 := killAmodeDefs fns env ins
+    match nd with
+    | some (d, e) =>
+      if d.toNat < ns && e.valid ns && !e.usesSlot d.toNat then
+        env1.setIfInBounds d.toNat (some e)
+      else env1
+    | none => env1
+
+/-- Check slot fits in packed 1-byte register operand (`< 256`). -/
+@[inline] def amodeRegOk (s : Slot) : Bool := s.toNat < 256
+
+/-- Check unsigned displacement fits in packed 32-bit immediate (`≤ 0xffffffff`). -/
+@[inline] def amodeDispOk (off : UInt64) : Bool := off ≤ 0xffffffff
+
+/-- Attempt to fold a memory instruction `ins` using symbolic address environment `env`. -/
+def foldInstrWithEnv (env : Array (Option AddrExpr)) (ins : Instr) : Option Instr :=
+  match ins with
+  | .core (.ld d p off0) =>
+    if amodeRegOk d then
+      match env.getD p.toNat none with
+      | some (.baseIdx b i 3 off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeRegOk i && amodeDispOk tot then
+          some (.amode (.ld8x d b i tot))
+        else none
+      | some (.disp b off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeDispOk tot then some (.core (.ld d b tot)) else none
+      | _ => none
+    else none
+  | .core (.sd v p off0) =>
+    if amodeRegOk v then
+      match env.getD p.toNat none with
+      | some (.baseIdx b i 3 off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeRegOk i && amodeDispOk tot then
+          some (.amode (.st8x v b i tot))
+        else none
+      | some (.disp b off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeDispOk tot then some (.core (.sd v b tot)) else none
+      | _ => none
+    else none
+  | .core (.lwu d p off0) =>
+    if amodeRegOk d then
+      match env.getD p.toNat none with
+      | some (.baseIdx b i 2 off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeRegOk i && amodeDispOk tot then
+          some (.amode (.ld4x d b i tot))
+        else none
+      | some (.disp b off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeDispOk tot then some (.core (.lwu d b tot)) else none
+      | _ => none
+    else none
+  | .core (.sw v p off0) =>
+    if amodeRegOk v then
+      match env.getD p.toNat none with
+      | some (.baseIdx b i 2 off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeRegOk i && amodeDispOk tot then
+          some (.amode (.st4x v b i tot))
+        else none
+      | some (.disp b off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeDispOk tot then some (.core (.sw v b tot)) else none
+      | _ => none
+    else none
+  | .core (.lbu d p off0) =>
+    if amodeRegOk d then
+      match env.getD p.toNat none with
+      | some (.baseIdx b i 0 off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeRegOk i && amodeDispOk tot then
+          some (.amode (.ld1x d b i tot))
+        else none
+      | some (.disp b off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeDispOk tot then some (.core (.lbu d b tot)) else none
+      | _ => none
+    else none
+  | .core (.sb v p off0) =>
+    if amodeRegOk v then
+      match env.getD p.toNat none with
+      | some (.baseIdx b i 0 off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeRegOk i && amodeDispOk tot then
+          some (.amode (.st1x v b i tot))
+        else none
+      | some (.disp b off) =>
+        let tot := off + off0
+        if amodeRegOk b && amodeDispOk tot then some (.core (.sb v b tot)) else none
+      | _ => none
+    else none
+  | _ => none
+
+/-- Compute pre-state symbolic address environments for all offsets in `slice`. -/
+def computeAmodeEnvs (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) :
+    Array (Array (Option AddrExpr)) :=
+  let ns := fn.numSlots.toNat
+  let targets := computeTargets fn.entry.toNat slice
+  let rec go (k : Nat) (env : Array (Option AddrExpr))
+      (acc : Array (Array (Option AddrExpr))) : Array (Array (Option AddrExpr)) :=
+    if hk : k < slice.size then
+      let envIn := if k == 0 || targets.getD k false then Array.replicate ns none else env
+      let envNext := amodeStepEnv fns ns envIn slice[k]
+      go (k + 1) envNext (acc.push envIn)
+    else acc
+    termination_by slice.size - k
+  go 0 (Array.replicate ns none) (Array.mkEmpty slice.size)
+
+/-- Extract the address register read by a foldable load/store instruction. -/
+def memAddrSlot? : Instr → Option Slot
+  | .core (.ld _ p _) | .core (.sd _ p _)
+  | .core (.lwu _ p _) | .core (.sw _ p _)
+  | .core (.lbu _ p _) | .core (.sb _ p _) => some p
+  | _ => none
+
+/-- Check whether a folded address-mode instruction packs inline into `Pack64`.
+When `truncSt4 := true`, additionally enables existing `op 66` (`ld1x`) for `add → lbu`. -/
+def isPrimaryPackableAmode (truncSt4 : Bool) : Instr → Bool
+  | .amode (.ld8x d b i disp) | .amode (.st8x d b i disp)
+  | .amode (.ld4x d b i disp) | .amode (.st4x d b i disp) =>
+    d.toNat < 256 && b.toNat < 256 && i.toNat < 256 && disp.toNat < 2 ^ 32
+  | .core (.lwu d b disp) =>
+    disp != 0 && d.toNat < 256 && b.toNat < 256 && disp.toNat < 2 ^ 32
+  | .amode (.ld1x d b i disp) =>
+    truncSt4 && d.toNat < 256 && b.toNat < 256 && i.toNat < 256 && disp.toNat < 2 ^ 32
+  | _ => false
+
+/-- `FUSEAMODE-BIGNUM-GUARD`: True iff `slice[k0..k0+2]` forms a non-target `op 60`
+(`add + ld + subb`) single-dispatch chained superop. -/
+def isOp60SuperAt (slice : Array Instr) (targets : Array Bool) (k0 : Nat) : Bool :=
+  k0 + 2 < slice.size && !(targets.getD (k0 + 1) false) && !(targets.getD (k0 + 2) false) &&
+    match slice.getD k0 .trap, slice.getD (k0 + 1) .trap, slice.getD (k0 + 2) .trap with
+    | .core (.add d1 a1 a2), .core (.ld d2 p 0), .core (.subb s1 s2 a b c) =>
+      amodeRegOk d1 && amodeRegOk a1 && amodeRegOk a2 &&
+        amodeRegOk d2 && amodeRegOk s1 && amodeRegOk s2 &&
+        amodeRegOk a && amodeRegOk b && amodeRegOk c &&
+        d1 == p && d2 == a && d2 != b && d2 != c && d1 != b && d1 != c
+    | _, _, _ => false
+
+/-- `FUSEAMODE-BIGNUM-GUARD`: Syntactic check for a non-target `op 38` (`add + ld + sd`) triple. -/
+def isOp38ShapeAt (slice : Array Instr) (targets : Array Bool) (k0 : Nat) : Bool :=
+  k0 + 3 < slice.size && !(targets.getD (k0 + 1) false) && !(targets.getD (k0 + 2) false) &&
+    match slice.getD k0 .trap, slice.getD (k0 + 1) .trap, slice.getD (k0 + 2) .trap with
+    | .core (.add d1 a1 a2), .core (.ld d2 p 0), .core (.sd v dst 0) =>
+      amodeRegOk d1 && amodeRegOk a1 && amodeRegOk a2 &&
+        amodeRegOk d2 && amodeRegOk v && amodeRegOk dst &&
+        d1 == p && d2 == v && d2 != dst && d1 != dst
+    | _, _, _ => false
+
+/-- `FUSEAMODE-BIGNUM-GUARD`: Exact `skipDead = 3` liveness check for `op 38`. -/
+def isOp38SuperAt (slice : Array Instr) (targets : Array Bool)
+    (origLive : Array (Array UInt64)) (k0 : Nat) : Bool :=
+  isOp38ShapeAt slice targets k0 &&
+    match slice.getD k0 .trap, slice.getD (k0 + 1) .trap with
+    | .core (.add d1 ..), .core (.ld d2 _ 0) =>
+      !(liveBitGet (origLive.getD (k0 + 3) #[]) d1.toNat) &&
+        !(liveBitGet (origLive.getD (k0 + 3) #[]) d2.toNat)
+    | _, _ => false
+
+/-- `FUSEAMODE-BIGNUM-GUARD`: Guard against cannibalizing `op 60` or `op 38` superops. -/
+def blocksChainedSuperOp (slice : Array Instr) (targets : Array Bool)
+    (origLive : Array (Array UInt64)) (k : Nat) (ins fIns : Instr) : Bool :=
+  match ins, fIns with
+  | .core (.ld _ _ 0), .amode (.ld8x ..) =>
+    k > 0 && (isOp60SuperAt slice targets (k - 1) || isOp38SuperAt slice targets origLive (k - 1))
+  | .core (.sd _ _ 0), .amode (.st8x ..) =>
+    k ≥ 2 && isOp38SuperAt slice targets origLive (k - 2)
+  | _, _ => false
+
+/-- Pure single-def instructions eligible for dead-def elimination in `fuseAmode`.
+Matches legacy `addM`/`addI`/`shlI` (both 64-bit and 32-bit `*zw`) in base mode, and additionally
+`zextw`/`andi` when `truncSt4 := true`. -/
+def isElimPure (truncSt4 : Bool) : Instr → Option Slot
+  | .core (.add d ..) | .core (.addzw d ..)
+  | .core (.addi d ..) | .core (.addizw d ..)
+  | .core (.slli d ..) | .core (.sllizw d ..) => some d
+  | .core (.zextw d _) | .core (.andi d _ _) => if truncSt4 then some d else none
+  | _ => none
+
+/-- Block-local redundant store-truncation binding `(srcSlot, widthBytes, defPc)`. -/
+structure TruncDef where
+  src : Slot
+  width : UInt8   -- 4 for `zextw` / `andi mask32`, 1 for `andi 0xff`
+  defPc : Nat
+  deriving DecidableEq, Repr
+
+/-- Advance block-local `truncEnv` across `ins`, clearing at barriers and killing defs. -/
+def stepTruncEnv (fns : Array FnInfo) (ns k : Nat) (env : Array (Option TruncDef))
+    (ins : Instr) : Array (Option TruncDef) :=
+  if isAmodeBarrier ins then Array.replicate ns none
+  else
+    let newDef? : Option (Slot × TruncDef) :=
+      match ins with
+      | .core (.zextw d a) =>
+        if d != a && amodeRegOk a then some (d, ⟨a, 4, k⟩) else none
+      | .core (.andi d a m) =>
+        if d != a && amodeRegOk a then
+          if (m &&& 0xffffffff) == 0xffffffff then some (d, ⟨a, 4, k⟩)
+          else if (m &&& 0xff) == 0xff then some (d, ⟨a, 1, k⟩)
+          else none
+        else none
+      | _ => none
+    let env1 := env.mapIdx fun r od =>
+      if isDefSlot fns ins r then none
+      else match od with
+        | none => none
+        | some td => if isDefSlot fns ins td.src.toNat then none else some td
+    match newDef? with
+    | some (d, td) => env1.setIfInBounds d.toNat (some td)
+    | none => env1
+
+/-- Rewrite the stored value slot of a 4-byte or 1-byte store if defined by a redundant truncation.
+Returns `(rewrittenInstr, defPc, isSt4)`. -/
+def foldTruncStore (truncEnv : Array (Option TruncDef)) (ins : Instr) :
+    Option (Instr × Nat × Bool) :=
+  match ins with
+  | .core (.sw v b disp) =>
+    match truncEnv.getD v.toNat none with
+    | some td => if td.width == 4 then some (.core (.sw td.src b disp), td.defPc, true) else none
+    | none => none
+  | .amode (.st4x v b i disp) =>
+    match truncEnv.getD v.toNat none with
+    | some td =>
+      if td.width == 4 then some (.amode (.st4x td.src b i disp), td.defPc, true) else none
+    | none => none
+  | .core (.sb v b disp) =>
+    match truncEnv.getD v.toNat none with
+    | some td =>
+      if td.width == 1 || td.width == 4 then
+        some (.core (.sb td.src b disp), td.defPc, false)
+      else none
+    | none => none
+  | .amode (.st1x v b i disp) =>
+    match truncEnv.getD v.toNat none with
+    | some td =>
+      if td.width == 1 || td.width == 4 then
+        some (.amode (.st1x td.src b i disp), td.defPc, false)
+      else none
+    | none => none
+  | _ => none
+
+/-- Replace only the value operand of a store instruction (used when addr fold is rejected but
+trunc-value fold is profitable, or vice versa). -/
+def replaceStoreVal (ins : Instr) (newV : Slot) : Instr :=
+  match ins with
+  | .core (.sw _ b disp) => .core (.sw newV b disp)
+  | .amode (.st4x _ b i disp) => .amode (.st4x newV b i disp)
+  | .core (.sb _ b disp) => .core (.sb newV b disp)
+  | .amode (.st1x _ b i disp) => .amode (.st1x newV b i disp)
+  | other => other
+
+/-- Profitability-filtered Stage-1 `fuseAmode` folding on a single function slice,
+with `FUSEAMODE-BIGNUM-GUARD` and optional `FUSEAMODE-TRUNC-ST4` peepholes. -/
+def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+    (prot : Array Bool) (truncSt4 : Bool) : Array Instr × Bool × TruncSt4Stats :=
+  let n := slice.size
+  let ns := fn.numSlots.toNat
+  let targets := computeTargets fn.entry.toNat slice
+  let envs := computeAmodeEnvs fns fn slice
+  let hasOp38Cand : Bool := Id.run do
+    for k0 in [:n] do
+      if isOp38ShapeAt slice targets k0 then return true
+    return false
+  let origLive := if hasOp38Cand then computeLiveHintsBits fns fn slice else #[]
+  let (tent, addrOnly, defPc, valDefPc, anyTent) := Id.run do
+    let mut out : Array Instr := Array.mkEmpty n
+    let mut aOnly : Array Instr := Array.mkEmpty n
+    let mut lastDef : Array (Option Nat) := Array.replicate ns none
+    let mut addrDef : Array (Option Nat) := Array.replicate n none
+    let mut valDef : Array (Option (Slot × Nat × Bool)) := Array.replicate n none
+    let mut tEnv : Array (Option TruncDef) := Array.replicate ns none
+    let mut anyF := false
+    for k in [:n] do
+      if k == 0 || targets.getD k false then
+        lastDef := Array.replicate ns none
+        tEnv := Array.replicate ns none
+      let ins := slice.getD k .trap
+      let addrFolded? :=
+        if prot.getD k false then none
+        else
+          match foldInstrWithEnv (envs.getD k #[]) ins with
+          | some fIns =>
+            if isPrimaryPackableAmode truncSt4 fIns &&
+                !(blocksChainedSuperOp slice targets origLive k ins fIns) then
+              some fIns
+            else none
+          | none => none
+      let ins1 := addrFolded?.getD ins
+      aOnly := aOnly.push ins1
+      if addrFolded?.isSome then
+        anyF := true
+        match memAddrSlot? ins with
+        | some p => addrDef := addrDef.setIfInBounds k (lastDef.getD p.toNat none)
+        | none => pure ()
+      let mut ins2 := ins1
+      if truncSt4 && !(prot.getD k false) then
+        match foldTruncStore tEnv ins1 with
+        | some (vIns, vDefPc, isSt4) =>
+          let newV :=
+            match vIns with
+            | .core (.sw v ..) | .amode (.st4x v ..)
+            | .core (.sb v ..) | .amode (.st1x v ..) => v
+            | _ => 0
+          anyF := true
+          valDef := valDef.setIfInBounds k (some (newV, vDefPc, isSt4))
+          ins2 := vIns
+        | none => pure ()
+      out := out.push ins2
+      if isAmodeBarrier ins then
+        lastDef := Array.replicate ns none
+      else
+        match isElimPure false ins with
+        | some d => lastDef := lastDef.setIfInBounds d.toNat (some k)
+        | none =>
+          for v in [:ns] do
+            if isDefSlot fns ins v then
+              lastDef := lastDef.setIfInBounds v none
+      if truncSt4 then
+        tEnv := stepTruncEnv fns ns k tEnv ins
+    return (out, aOnly, addrDef, valDef, anyF)
+  if !anyTent then (slice, false, {})
+  else
+    let liveBits := computeLiveHintsBits fns fn tent
+    let tentNoDead : Array Instr := Id.run do
+      let mut arr := tent
+      for k in [:n] do
+        if !(prot.getD k false) && k + 1 < n then
+          match isElimPure truncSt4 (arr.getD k .trap) with
+          | some d =>
+            if !(liveBitGet (liveBits.getD (k + 1) #[]) d.toNat) then
+              arr := arr.setIfInBounds k (.core (.movi d 0))
+          | none => pure ()
+      return arr
+    let liveBits2 := computeLiveHintsBits fns fn tentNoDead
+    let (finalOut, anyKept, st) := Id.run do
+      let mut out : Array Instr := Array.mkEmpty n
+      let mut keptAny := false
+      let mut nSt4 := 0
+      let mut nSt1 := 0
+      let mut nLd1x := 0
+      for k in [:n] do
+        let ins := slice.getD k .trap
+        let aIns := addrOnly.getD k ins
+        let keepAddr :=
+          if aIns == ins then false
+          else
+            match defPc.getD k none with
+            | some dpc =>
+              if prot.getD dpc false then false
+              else
+                let defIns := slice.getD dpc .trap
+                match isElimPure false defIns with
+                | some d =>
+                  let addrDead :=
+                    dpc + 1 < n && !(liveBitGet (liveBits.getD (dpc + 1) #[]) d.toNat)
+                  if !addrDead then false
+                  else
+                    match defIns with
+                    | .core (.add _ a1 a2) | .core (.addzw _ a1 a2) =>
+                      if dpc > 0 && !(targets.getD dpc false) then
+                        match slice.getD (dpc - 1) .trap with
+                        | .core (.slli shlD _ _) | .core (.sllizw shlD _ _) =>
+                          if shlD == a1 || shlD == a2 then
+                            !(prot.getD (dpc - 1) false) &&
+                              !(liveBitGet (liveBits2.getD dpc #[]) shlD.toNat)
+                          else true
+                        | _ => true
+                      else true
+                    | _ => true
+                | none => false
+            | none => false
+        let baseIns := if keepAddr then aIns else ins
+        if keepAddr then
+          keptAny := true
+          match aIns with
+          | .amode (.ld1x ..) => nLd1x := nLd1x + 1
+          | _ => pure ()
+        let mut finalIns := baseIns
+        match valDefPc.getD k none with
+        | some (newV, vDpc, isSt4) =>
+          let keepVal :=
+            !(prot.getD vDpc false) && vDpc + 1 < n &&
+            match isElimPure true (slice.getD vDpc .trap) with
+            | some vd => !(liveBitGet (liveBits.getD (vDpc + 1) #[]) vd.toNat)
+            | none => false
+          if keepVal then
+            keptAny := true
+            if isSt4 then nSt4 := nSt4 + 1 else nSt1 := nSt1 + 1
+            finalIns := replaceStoreVal baseIns newV
+        | none => pure ()
+        out := out.push finalIns
+      return (out, keptAny, TruncSt4Stats.mk nSt4 nSt1 nLd1x)
+    (finalOut, anyKept, st)
+
+/-- Untrusted single-round dead pure-instruction elimination on a `0`-based slice,
+returning `(out, pcMap, updatedProt, didDrop)`. -/
+def elimDeadSlice0Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+    (prot : Array Bool) (truncSt4 : Bool) :
+    Array Instr × Array (Option Nat) × Array Bool × Bool :=
+  let n := slice.size
+  let fn0 : FnInfo := { fn with entry := 0, codeLen := UInt32.ofNat n }
+  let liveBits := computeLiveHintsBits fns fn0 slice
+  let (kept, pcMap, didDrop) := Id.run do
+    let mut out : Array Instr := Array.mkEmpty n
+    let mut pm : Array Nat := Array.replicate n 0
+    let mut droppedAny := false
+    for k in [:n] do
+      let ins := slice.getD k .trap
+      pm := pm.setIfInBounds k out.size
+      let canDrop :=
+        !(prot.getD k false) &&
+        match isElimPure truncSt4 ins with
+        | some d => k + 1 < n && !(liveBitGet (liveBits.getD (k + 1) #[]) d.toNat)
+        | none => false
+      if canDrop then
+        droppedAny := true
+      else
+        out := out.push ins
+    return (out, pm, droppedAny)
+  if !didDrop || kept.size == 0 || !isTerm (kept.getD (kept.size - 1) .trap) then
+    (slice, idOptMap n, prot, false)
+  else
+    let out := kept.map (remapInstr pcMap 0 0)
+    let fnOut : FnInfo := { fn with entry := 0, codeLen := UInt32.ofNat out.size }
+    if !(wfRange out fns fnOut 0 out.size) then
+      (slice, idOptMap n, prot, false)
+    else
+      let prot' := Id.run do
+        let mut p := Array.replicate out.size false
+        for k in [:n] do
+          if prot.getD k false then
+            let j := pcMap.getD k out.size
+            if j < out.size then p := p.setIfInBounds j true
+        return p
+      let mp : Array (Option Nat) := Array.ofFn (n := n) fun i => some (pcMap.getD i.1 0)
+      (out, mp, prot', true)
+
+/-- Run up to 3 rounds of dead-pure elimination on a `0`-based slice with map tracking. -/
+def elimDeadSlice3Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+    (prot : Array Bool) (truncSt4 : Bool) : Array Instr × Array (Option Nat) :=
+  let (s1, m1, p1, d1) := elimDeadSlice0Mapped fns fn slice prot truncSt4
+  if !d1 then (s1, m1)
+  else
+    let (s2, m2, p2, d2) := elimDeadSlice0Mapped fns fn s1 p1 truncSt4
+    if !d2 then (s2, composeOptMap m1 m2)
+    else
+      let (s3, m3, _, _) := elimDeadSlice0Mapped fns fn s2 p2 truncSt4
+      (s3, composeOptMap (composeOptMap m1 m2) m3)
+
+/-! ## 5. Full Untrusted 3-Stage Pipeline & Certificate Construction (`optProgRaw`) -/
+
+/-- Build `FnOptCert` (`sync` + `liveBits`) from `0`-based `(src0, dst0)` and composed `fullMap`. -/
+def buildFnOptCert (fns : Array FnInfo) (fn : FnInfo) (src0 dst0 : Array Instr)
+    (fullMap : Array (Option Nat)) : FnOptCert :=
+  let n := src0.size
+  let fn0 : FnInfo := { fn with entry := 0, codeLen := UInt32.ofNat n }
+  let liveBits := computeLiveHintsBits fns fn0 src0
+  let srcLeaders := computeDstLeaders src0
+  let dstLeaders := computeDstLeaders dst0
+  let sync : Array (Option Nat) := Array.ofFn (n := n) fun k =>
+    if !(srcLeaders.getD k.1 false) then none
+    else
+      match fullMap.getD k.1 none with
+      | some j => if dstLeaders.getD j false then some j else none
+      | none => none
+  { sync := sync, liveBits := liveBits }
+
+/-- Stage 1 post-processing shared by sequential `optProgWithCerts` and parallel `optProgPar`. -/
+def optStage1Finish (P : Prog) (stage1 : Array (Array Instr × Array (Option Nat) × Bool)) :
+    Array (Array Instr) × Array (Array (Option Nat)) × Array FnInfo :=
+  let anyFused := stage1.any fun r => r.2.2
+  if anyFused then
+    let sls := stage1.map (·.1)
+    let P1 := packSlicesZero P.fnNames P.fns sls
+    if P1.wf && P1.closed then (sls, stage1.map (·.2.1), P1.fns)
+    else
+      let idSls := P.fns.map fun fn =>
+        remapFnSlice (extractSlice P.code fn) fn.entry.toNat 0
+      (idSls, idSls.map (fun s => idOptMap s.size), P.fns)
+  else
+    let idSls := P.fns.map fun fn =>
+      remapFnSlice (extractSlice P.code fn) fn.entry.toNat 0
+    (idSls, idSls.map (fun s => idOptMap s.size), P.fns)
+
+/-- Stage 2 post-processing shared by sequential `optProgWithCerts` and parallel `optProgPar`. -/
+def optStage2Finish (P : Prog) (slices1 : Array (Array Instr)) (fns1 : Array FnInfo)
+    (stage2 : Array (Array Instr × Array (Option Nat))) :
+    Prog × Array (Array Instr) × Array (Array (Option Nat)) :=
+  let slices2Raw := stage2.map (·.1)
+  let P2Cand := packSlicesZero P.fnNames fns1 slices2Raw
+  if P2Cand.wf && P2Cand.closed then
+    (P2Cand, slices2Raw, stage2.map (·.2))
+  else
+    let P1 := packSlicesZero P.fnNames fns1 slices1
+    (P1, slices1, slices1.map (fun s => idOptMap s.size))
+
+/-- Stage 1 per-function step function shared by sequential and parallel drivers. -/
+@[expose] def optStage1Fn (P : Prog) (i : Fin P.fns.size) :
+    Array Instr × Array (Option Nat) × Bool :=
+  let fn := P.fns[i.1]
+  fuseCoreFn0 P.fns fn (extractSlice P.code fn)
+
+/-- Stage 2 per-function step function shared by sequential and parallel drivers. -/
+@[expose] def optStage2Fn (nFns : Nat) (fns1 : Array FnInfo) (slices1 : Array (Array Instr))
+    (i : Fin nFns) : Array Instr × Array (Option Nat) :=
+  cleanFnSlice0Mapped fns1 (fns1.getD i.1 default) (slices1.getD i.1 #[])
+
+/-- Stage 3a per-function fold step shared by sequential and parallel drivers. -/
+@[expose] def optStage3aFn (nFns : Nat) (P2 : Prog) (slices2 : Array (Array Instr))
+    (prot : Array (Array Bool)) (wholeFn : Array Bool) (truncSt4 : Bool)
+    (i : Fin nFns) : Array Instr × Bool × TruncSt4Stats :=
+  let fn2 := P2.fns.getD i.1 default
+  let sl2 := slices2.getD i.1 #[]
+  if wholeFn.getD i.1 false then (sl2, false, {})
+  else
+    let sl2Glob := remapFnSlice sl2 0 fn2.entry.toNat
+    let (foldedGlob, chg, st) :=
+      foldAmodeSliceRaw P2.fns fn2 sl2Glob (prot.getD i.1 #[]) truncSt4
+    if chg then
+      (remapFnSlice foldedGlob fn2.entry.toNat 0, true, st)
+    else (sl2, false, {})
+
+/-- Stage 3b per-function dead-elim step shared by sequential and parallel drivers. -/
+@[expose] def optStage3bFn (nFns : Nat) (P2 : Prog) (slices3Fold : Array (Array Instr))
+    (prot : Array (Array Bool)) (wholeFn : Array Bool) (truncSt4 : Bool)
+    (i : Fin nFns) : Array Instr × Array (Option Nat) :=
+  let fn2 := P2.fns.getD i.1 default
+  let sl := slices3Fold.getD i.1 #[]
+  if wholeFn.getD i.1 false then (sl, idOptMap sl.size)
+  else elimDeadSlice3Mapped P2.fns fn2 sl (prot.getD i.1 #[]) truncSt4
+
+/-- Stage 4 per-function cert builder shared by sequential and parallel drivers. -/
+@[expose] def optStageCertFn (P : Prog) (slices3 : Array (Array Instr))
+    (maps1 maps2 maps3 : Array (Array (Option Nat))) (i : Fin P.fns.size) : FnOptCert :=
+  let fn := P.fns[i.1]
+  let src0 := rebaseSlice0 fn.entry.toNat fn.codeLen.toNat (extractSlice P.code fn)
+  let dst0 := slices3.getD i.1 #[]
+  let fullMap := composeOptMap
+    (composeOptMap (maps1.getD i.1 #[]) (maps2.getD i.1 #[]))
+    (maps3.getD i.1 #[])
+  buildFnOptCert P.fns fn src0 dst0 fullMap
+
+/-- Untrusted 3-stage optimizer (`FuseCore ≫ CleanJmp ≫ FuseAmode`) returning
+`(P_opt, certs, truncSt4Stats)` without running the final trusted validator. -/
+@[expose] def optProgWithCerts (P : Prog) (truncSt4 : Bool := false)
+    (protFn : Prog → Array (Array Bool) × Array Bool := noKernelProt) :
+    Prog × Array FnOptCert × TruncSt4Stats :=
+  if !P.wf || !P.closed || P.fns.size == 0 || 2 ^ 32 ≤ optTotalCodeLen P then
+    (P, #[], {})
+  else
+    let nFns := P.fns.size
+    let stage1 := Array.ofFn (optStage1Fn P)
+    let (slices1, maps1, fns1) := optStage1Finish P stage1
+    let stage2 := Array.ofFn (optStage2Fn nFns fns1 slices1)
+    let (P2, slices2, maps2) := optStage2Finish P slices1 fns1 stage2
+    let (prot, wholeFn) := protFn P2
+    let stage3Fold := Array.ofFn (optStage3aFn nFns P2 slices2 prot wholeFn truncSt4)
+    let foldStats : TruncSt4Stats := stage3Fold.foldl (fun acc r => acc.add r.2.2) {}
+    let slices3Fold := stage3Fold.map (·.1)
+    let stage3Elim := Array.ofFn (optStage3bFn nFns P2 slices3Fold prot wholeFn truncSt4)
+    let slices3 := stage3Elim.map (·.1)
+    let maps3 := stage3Elim.map (·.2)
+    let P3 := packSlicesZero P.fnNames P2.fns slices3
+    let certs := Array.ofFn (optStageCertFn P slices3 maps1 maps2 maps3)
+    (P3, certs, foldStats)
+
+end LeanQbe.T.FastInterp.RB64
