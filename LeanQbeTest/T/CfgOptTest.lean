@@ -95,8 +95,9 @@ theorem mb3Diamond_ifSimp_spec (Γ : Env) (x y a : BitVec 64) (m : Mem 64) :
         r = (if BitVec.slt x y then a + 10#64 else a - 10#64) ∧ m' = m)
       (fun _ _ _ _ => False) := by
   apply ifSimp_spec mb3Diamond_wf
-  dsimp only [Func.spec, Func.wp, mb3Diamond]
-  simp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, liftCmp, CmpOp.evalBits, i64, Closed]
+  dsimp only [Func.spec, Func.wp, mb3Diamond, wp, Op.wp, OpCode.wp, op2, liftCmp,
+    CmpOp.evalBits, i64]
+  simp only [wp, vals, Arg.val, Closed]
   intro ⟨J, ⟨⟩⟩ hJ
   refine ⟨fun h => ?_, fun h => ?_⟩
   · exact hJ.1 (a + 10#64, ()) m ⟨by simp [h], rfl⟩
@@ -283,8 +284,8 @@ theorem deadGroupProg_spec (Γ : Env) (x : BitVec 64) (m : Mem 64) :
       (fun (r, ()) m' => r = x + 7#64 ∧ m' = m)
       (fun _ _ _ _ => False) := by
   apply Func.simplifyGroupPlan_spec deadGroupProg_wf
-  dsimp only [Func.spec, Func.wp, deadGroupProg]
-  simp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, i64]
+  dsimp only [Func.spec, Func.wp, deadGroupProg, wp, Op.wp, OpCode.wp, op2, vals, Arg.val,
+    lift2, i64]
   intro _ _; simp
 
 /-- Small single-use join block (`size ≤ 16 && jumps == 1`) with non-jump prefix in
@@ -413,8 +414,7 @@ theorem nestedGroupProg_simp_spec (Γ : Env) (x : BitVec 64) (m : Mem 64) :
       (fun (r, ()) m' => r = (x + 1#64) * 3#64 ∧ m' = m)
       (fun _ _ _ _ => False) := by
   apply Func.simplifyGroupPlan_spec nestedGroupProg_wf
-  dsimp only [Func.spec, Func.wp, nestedGroupProg]
-  simp only [wp, Op.wp, OpCode.wp, op2, Closed]
+  dsimp only [Func.spec, Func.wp, nestedGroupProg, wp, Op.wp, OpCode.wp, op2, Closed]
   intro ⟨J, ⟨⟩⟩ hJ
   exact hJ.1 (x + 1#64, ()) m (fun _ _ => ⟨rfl, rfl⟩)
 

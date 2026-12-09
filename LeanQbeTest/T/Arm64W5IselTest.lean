@@ -104,8 +104,7 @@ example :
     armCmpZextOp .ult 8 false false (.gpr (.reg .X1)) (.gpr (.reg .X2)) (.flag .cc) =
       some (⸨prog|
         ubfm w16, w1, #0, #7
-        ubfm w17, w2, #0, #7
-        subs wzr, w16, w17
+        subs wzr, w16, w2, uxtb #0
       ⸩, maskNZCV) ∧
     armCmpZeroZextJcc true .eq 8 (.reg .X1) "L_z" =
       some (⸨prog| cbz w1, L_z ⸩, maskNone) ∧
@@ -130,8 +129,7 @@ example :
         (.gpr (.reg .X0)) =
       some (⸨prog|
         ldrsh x17, [x1, x2, lsl #1]
-        sbfm w16, w3, #0, #15
-        subs wzr, w17, w16
+        subs wzr, w17, w3, sxth #0
         csinc x0, xzr, xzr, lt
       ⸩, maskNZCV) ∧
     armCmpMemFlagsOut .slt 8 (.imm 0#8) (.flag .lt) = some true ∧
@@ -145,21 +143,22 @@ example :
     (armGpr.loadSext 32 32 (.reg .X0) (.baseDisp (.reg .X1) 0)) = none ∧
     armGpr.leaArith 64 (some (.reg .X1)) (.reg .X2) .s8 (-16) (.reg .X0) =
       some (⸨prog|
-        add x16, x1, x2, lsl #3
-        sub x0, x16, #16
+        add x0, x1, x2, lsl #3
+        sub x0, x0, #16
       ⸩, maskNone) ∧
     armGpr.leaArith 64 none (.reg .X1) .s4 8 (.reg .X0) =
       some (⸨prog|
-        ubfm x16, x1, #62, #61
-        add x0, x16, #8
+        ubfm x0, x1, #62, #61
+        add x0, x0, #8
       ⸩, maskNone) ∧
     (armGpr.leaArith 64 (some (.reg .X1)) (.reg .X2) .s4 5000 (.reg .X0)) = none := by
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## 2. End-to-End Lowering Regressions & `Kissat.Plain` Check -/
 
-meta def hasAddScaledX16 (d : armIsa.Directive) : Bool :=
-  (Kraken.AArch64.Print.directive d).startsWith "add x16, x"
+meta def hasAddScaled (d : armIsa.Directive) : Bool :=
+  let s := Kraken.AArch64.Print.directive d
+  s.startsWith "add x" && (s.splitOn ", lsl #").length > 1
 
 meta def sext32To64LoadFn : Fn :=
   ⟨"sext32To64Load", [i64], [i64], fun _ _ (p, ()) =>
@@ -185,7 +184,7 @@ meta def leaNoBaseScaledDispFn : Fn :=
 #guard countDirs isArmSext32Dir (armCode [sext32To64LoadFn]) == 0
 
 #guard armChk [leaDispFn]
-#guard countDirs hasAddScaledX16 (armCode [leaDispFn]) ≥ 1
+#guard countDirs hasAddScaled (armCode [leaDispFn]) ≥ 1
 
 #guard armChk [leaNoBaseScaledDispFn]
 
@@ -240,7 +239,8 @@ theorem witness_ext_alu_sxtw_zero32 (h : Host) (s : MachineData)
     (by rw [ha]; simp [GprHolds]) (by rw [hb]; simp [GprHolds, ArmExtType.srcBits]) post
   intro hinfix hcont
   refine hc hinfix (fun s' ⟨hw, hmem, _⟩ hfr => hcont s' ⟨?_, hmem⟩ hfr)
-  simpa [OpCode.wp, lift2, ArmExtType.eval, ArmExtType.isSigned] using hw
+  dsimp only [OpCode.wp, lift2, Ty.hasFloat] at hw
+  simpa [ArmExtType.eval, ArmExtType.isSigned] using hw
 
 /-- Witness for `armExtCmp?` (`uxth #1`, `lhsExt = true`, `.gpr`). -/
 theorem witness_ext_cmp_uxth (h : Host) (s : MachineData)

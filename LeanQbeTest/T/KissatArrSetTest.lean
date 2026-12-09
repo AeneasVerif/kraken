@@ -88,7 +88,7 @@ theorem smoke_arrSet_extract_insert (h : FullHdr) (vs : ArrVals)
   have hmem : ArrayFieldTag.heap ∈ sub25 := by decide
   have hnin : ArrayFieldTag.heap ∉ sub25.erase .heap := by decide
   rw [ArrSet.extract hmem, ArrSet.set_of_not_mem hnin hp']
-  simp only [vs', arrAtom, ArrVals.set]
+  dsimp only [vs', arrAtom, ArrVals.set]
 
 theorem smoke_arrSet_insert_back (h : FullHdr) (vs : ArrVals) :
     (arrAtom h .heap vs ⋆ ArrSet h (sub25.erase .heap) vs) = ArrSet h sub25 vs :=

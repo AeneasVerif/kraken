@@ -196,7 +196,8 @@ theorem witness_bic_w32_zero_upper (h : Host) (s : MachineData)
     (by rw [ha]; simp [GprHolds]) (by rw [hb]; simp [GprHolds]) post
   intro hinfix hcont
   refine hspec hinfix (fun s' ⟨hw, hmem, hfr⟩ hfr' => hcont s' ⟨?_, hmem⟩ hfr')
-  simpa [OpCode.wp, lift2, ArmShiftOp.eval] using hw
+  dsimp only [OpCode.wp, lift2] at hw
+  simpa [ArmShiftOp.eval] using hw
 
 /-- Concrete 64-bit `EON` witness with `asr`. -/
 theorem witness_eon_w64_asr (h : Host) (s : MachineData)
@@ -216,7 +217,8 @@ theorem witness_eon_w64_asr (h : Host) (s : MachineData)
     (by rw [ha]; simp [GprHolds]) (by rw [hb]; simp [GprHolds]) post
   intro hinfix hcont
   refine hspec hinfix (fun s' ⟨hw, hmem, hfr⟩ hfr' => hcont s' ⟨?_, hmem⟩ hfr')
-  simpa [OpCode.wp, lift2, ArmShiftOp.eval] using hw
+  dsimp only [OpCode.wp, lift2] at hw
+  simpa [ArmShiftOp.eval] using hw
 
 /-! ## 3. Shifted `TST` & Shifted / Negated / Immediate `CMN` Tests -/
 
