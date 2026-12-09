@@ -30,6 +30,8 @@ Kernel-checked (`set_option framecalc.check true`, `<= std3`) weakest-preconditi
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.BitSet
 
@@ -505,7 +507,7 @@ public theorem c0_bitset_exec_wp (Γ : Env)
     region (workPtr + 96#64) 32 ⋆ Rtail0
   unfold Func.wp c0_bitset_exec_body
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic =>
         apply wp_call_of_spec; apply hInit; dsimp only [vals, Arg.val, c0BitSetInitSpec]
         refine ⟨by decide, hdr1, ws1, Rinit1, hhdr1, hws1,
@@ -543,7 +545,7 @@ public theorem c0_bitset_exec_wp (Γ : Env)
           ?_ ?_
         · intro J hJ
           sym =>
-            fsteps_nogrp
+            fsteps
             ftactic =>
               rw [show BitVec.toNat (256 : BitVec 64) = 256 from rfl] at hm2
               dsimp only [Rinit2] at hm2
@@ -571,7 +573,7 @@ public theorem c0_bitset_exec_wp (Γ : Env)
               sep_cast hml (by dsimp only [stFinal, Rcnt]; ac_rfl)
             clear hml
             sym =>
-              fsteps_nogrp
+              fsteps
               · tactic =>
                   rename_i hc; exact False.elim (exec_loop_done_contra hnops_bv hopsLt60 hc)
               · ftactic =>
@@ -590,7 +592,7 @@ public theorem c0_bitset_exec_wp (Γ : Env)
                     sep_cast hm3 (by dsimp only [Rcnt, Rtail0]; ac_rfl)
                   clear hm3
                   sym =>
-                    fsteps_nogrp
+                    fsteps
                     ftactic =>
                       rename_i ms hm_stored
                       clear hm3'
@@ -639,6 +641,7 @@ public theorem c0_bitset_exec_wp (Γ : Env)
                   (32 - 8 * numWords (execPrefix ops oi).2.2.length) ⋆ Rstep) ml :=
               sep_cast hml (by dsimp only [Rstep, Rtail0]; ac_rfl)
             clear hml
+            set_option framecalc.canonAddr false in
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -683,7 +686,7 @@ public theorem c0_bitset_fi6_wp (Γ : Env) (hExec : Γ.Has "c0_bitset_exec" c0Bi
     ⟨h128, hl2, h16, _, opsBytes, workRem, outTail, R, hl1, hopsLt, hwRem, _, hm, hQ⟩
   unfold Func.wp c0_bitset_fi6_body
   sym =>
-    fsteps_nogrp
+    fsteps
     ftactic =>
       apply wp_call_of_spec; apply hExec; dsimp only [vals, Arg.val, c0BitSetExecSpec,
         c0ContainerExecSpec]

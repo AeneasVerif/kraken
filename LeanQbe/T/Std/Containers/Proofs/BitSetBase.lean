@@ -31,6 +31,8 @@ Kernel-checked (`set_option framecalc.check true`, `<= std3`) SWAR/CTZ/bitwise b
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.BitSet
 
@@ -454,7 +456,7 @@ public theorem c0_bitset_clear_wp (Γ : Env) :
         ?_ ?_
       · intro J hJ
         sym =>
-          fsteps_nogrp
+          fsteps
           · tactic => exact Nat.zero_le _
           · tactic => simpa [hdrBytes] using hm
       · intro J i ml hi hml ih
@@ -462,7 +464,7 @@ public theorem c0_bitset_clear_wp (Γ : Env) :
         · have heq : i = ws.length := by omega
           subst heq
           sym =>
-            fsteps_nogrp
+            fsteps
             ftactic =>
               have hm_done :
                   (bytes pBs hdrBytes ⋆
@@ -473,10 +475,8 @@ public theorem c0_bitset_clear_wp (Γ : Env) :
                 exact wordsMatch_init nbits
               · simpa [hdrBytes, List.length_replicate] using hm_done
         · have hlt : i < ws.length := by omega
-          have hi_idx : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i :=
-            bs_u64_mul8_div8 (by omega)
           sym =>
-            fsteps_nogrp
+            fsteps
             · tactic =>
                 rw [bv64_ofNat_toNat_of_lt (by omega), show (1 : BitVec 64).toNat = 1 from rfl]
                 omega
@@ -485,9 +485,8 @@ public theorem c0_bitset_clear_wp (Γ : Env) :
                 omega
             · tactic =>
                 rename_i pk hpk_eq _ hm_out
-                have hnext := replicate_drop_set 0#64 ws hlt
                 rw [bv64_ofNat_toNat_of_lt (by omega), show (1 : BitVec 64).toNat = 1 from rfl]
-                rw [hpk_eq, hi_idx, hnext] at hm_out
+                rw [hpk_eq, replicate_drop_set 0#64 ws hlt] at hm_out
                 exact sep_cast hm_out (by ac_rfl)
 
 /-- WP proof for `c0_bitset_init`. -/
@@ -515,7 +514,7 @@ public theorem c0_bitset_init_wp (Γ : Env) (hClear : Γ.Has "c0_bitset_clear" c
         (fun x ml => x = BitVec.ofNat 64 (numWords nbits.toNat) ∧ ml = m) ?_ ?_
       · rintro J _ ml ⟨rfl, rfl⟩
         sym =>
-          fsteps_nogrp
+          fsteps
           ftactic =>
             apply wp_call_of_spec
             apply hClear
@@ -525,12 +524,12 @@ public theorem c0_bitset_init_wp (Γ : Env) (hClear : Γ.Has "c0_bitset_clear" c
               framecalc
             · intro m' hm'
               sym =>
-                fsteps_nogrp
+                fsteps
                 ftactic =>
                   exact hm'
       · intro J hJ
         sym =>
-          fsteps_nogrp
+          fsteps
           · tactic =>
               have hnw := numWords_c0_eq nbits
               have hpos : (0#64 < nbits) := BitVec.lt_def.mpr hc
@@ -564,7 +563,7 @@ public theorem c0_bitset_test_wp (Γ : Env) :
     sym =>
       fsteps
       ftactic =>
-        rw [bs_getElem_eq_bang ws _ (u64_shr6_mul8_div8 idx), u64_and63_mod64 idx,
+        rw [← getElem!_pos ws (idx.toNat / 64) hwi_lt, u64_and63_mod64 idx,
           show (1 : BitVec 64) = 1#64 from rfl, bit64_extract_eq ws[idx.toNat / 64]! hsh_lt,
           hbit_eq]
         exact hQ m hm_at
@@ -601,13 +600,12 @@ public theorem c0_bitset_set_wp (Γ : Env) :
       ftactic =>
         rename_i pk hpk_eq _ hm_out
         have hm_new := wordsMatch_set ⟨hbs, hws, hbit, hpad⟩ hlt
-        rw [bs_getElem_eq_bang ws _ (u64_shr6_mul8_div8 idx), u64_and63_mod64 idx,
+        rw [← getElem!_pos ws (idx.toNat / 64) hwi_lt, u64_and63_mod64 idx,
           show (1 : BitVec 64) = 1#64 from rfl, bit64_extract_eq ws[idx.toNat / 64]! hsh_lt,
           hbit_eq]
         refine hQ _ (bitSet_at_intro (by simpa [bsSet_length] using hlt58)
           (by rw [bsSet_length]; exact hm_new) ?_)
-        rw [hpk_eq, bs_getElem_eq_bang ws _ (u64_shr6_mul8_div8 idx),
-          u64_shr6_mul8_div8 idx, u64_and63_lit_mod64 idx] at hm_out
+        rw [hpk_eq, ← getElem!_pos ws (idx.toNat / 64) hwi_lt, u64_and63_lit_mod64 idx] at hm_out
         have hshEq : (1#64 <<< BitVec.ofNat 64 (idx.toNat % 64)) = 1#64 <<< (idx.toNat % 64) := by
           change (1#64 <<< (BitVec.ofNat 64 (idx.toNat % 64)).toNat) = _
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -646,13 +644,12 @@ public theorem c0_bitset_clr_wp (Γ : Env) :
       ftactic =>
         rename_i pk hpk_eq _ hm_out
         have hm_new := wordsMatch_clr ⟨hbs, hws, hbit, hpad⟩ hlt
-        rw [bs_getElem_eq_bang ws _ (u64_shr6_mul8_div8 idx), u64_and63_mod64 idx,
+        rw [← getElem!_pos ws (idx.toNat / 64) hwi_lt, u64_and63_mod64 idx,
           show (1 : BitVec 64) = 1#64 from rfl, bit64_extract_eq ws[idx.toNat / 64]! hsh_lt,
           hbit_eq]
         refine hQ _ (bitSet_at_intro (by simpa [bsClr_length] using hlt58)
           (by rw [bsClr_length]; exact hm_new) ?_)
-        rw [hpk_eq, bs_getElem_eq_bang ws _ (u64_shr6_mul8_div8 idx),
-          u64_shr6_mul8_div8 idx, u64_and63_lit_mod64 idx] at hm_out
+        rw [hpk_eq, ← getElem!_pos ws (idx.toNat / 64) hwi_lt, u64_and63_lit_mod64 idx] at hm_out
         have hshEq : (1#64 <<< BitVec.ofNat 64 (idx.toNat % 64)) = 1#64 <<< (idx.toNat % 64) := by
           change (1#64 <<< (BitVec.ofNat 64 (idx.toNat % 64)).toNat) = _
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -699,7 +696,7 @@ public theorem c0_bitset_count_wp (Γ : Env)
         ?_ ?_
       · intro J hJ
         sym =>
-          fsteps_nogrp
+          fsteps
           ftactic =>
             refine hJ 0 m (Nat.zero_le _) (by simpa [wordsPopcnt] using hm)
       · intro J i ml hi hml ih
@@ -707,22 +704,20 @@ public theorem c0_bitset_count_wp (Γ : Env)
         · have heq : i = ws.length := by omega
           subst heq
           sym =>
-            fsteps_nogrp
+            fsteps
             ftactic =>
               rw [List.take_length, wordsPopcnt_eq_bsCount hmatch]
               exact hQ ml (bitSet_at_intro hlt58 hmatch (by simpa [hdrBytes] using hml))
         · have hlt : i < ws.length := by omega
           sym =>
-            fsteps_nogrp
+            fsteps
             ftactic =>
               apply wp_call_of_spec
               apply hPopcnt
               dsimp only [c0SwarPopcnt64Spec]
               sym =>
-                fsteps_nogrp
+                fsteps
                 ftactic =>
-                  have hwi_idx : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i :=
-                    bs_u64_mul8_div8 (by omega)
                   have hsum := wordsPopcnt_take_succ ws hlt
                   have hadd : BitVec.ofNat 64 (wordsPopcnt (ws.take i)) +
                       BitVec.ofNat 64 (bitCount64 ws[i]!) =
@@ -730,7 +725,7 @@ public theorem c0_bitset_count_wp (Γ : Env)
                     rw [getElem!_pos ws i hlt, hsum]
                     apply BitVec.eq_of_toNat_eq
                     simp [Nat.add_mod]
-                  rw [bs_getElem_eq_bang ws _ hwi_idx, hadd,
+                  rw [← getElem!_pos ws i hlt, hadd,
                     show BitVec.ofNat 64 i + (1 : BitVec 64) = BitVec.ofNat 64 (i + 1) from by
                       apply BitVec.eq_of_toNat_eq
                       simp [Nat.mod_eq_of_lt (by omega : i + 1 < 2 ^ 64)]]
@@ -775,9 +770,9 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
       have hclz : w0.reverse.clz.toNat < 64 := hw0_ok.1
       have hlt_bs : start.toNat / 64 * 64 + w0.reverse.clz.toNat < bs.length := hw0_ok.2.2.1
       sym =>
-        fsteps_nogrp
+        fsteps
         · tactic =>
-            rw [bs_getElem_eq_bang ws _ hidx0, u64_and63_mod64 start]
+            rw [← getElem!_pos ws (start.toNat / 64) hwi0_lt, u64_and63_mod64 start]
             change Q ((start >>> (6 : Nat) <<< (6 : Nat)) + w0.reverse.clz, ()) m
             rw [hw0_ok.2.2.2] at hQ
             have hres : (start >>> (6 : Nat) <<< (6 : Nat) + w0.reverse.clz) =
@@ -791,12 +786,9 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
             exact hQ m hm_at
         · tactic =>
             rename_i hc
-            have hmod : (start >>> 6).toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = start.toNat / 64 := by
-              rw [hwi0_bv, show 8 % 2 ^ 64 = 8 from rfl, Nat.mod_eq_of_lt (by omega),
-                Nat.mul_div_cancel _ (by omega)]
             have hw0_rhs :
                 ws[start.toNat / 64]! >>> (start.toNat % 64) <<< (start.toNat % 64) = w0 := rfl
-            rw [bs_getElem_eq_bang ws _ hmod, u64_and63_mod64 start, hw0_rhs,
+            rw [← getElem!_pos ws (start.toNat / 64) hwi0_lt, u64_and63_mod64 start, hw0_rhs,
               show (start >>> OfNat.ofNat 6 <<< OfNat.ofNat 6 : BitVec 64) =
                 start >>> 6 <<< 6 from rfl,
               BitVec.toNat_shiftLeft, hwi0_bv, Nat.shiftLeft_eq,
@@ -805,10 +797,7 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
             exact False.elim (hc hlt_bs)
         · tactic =>
             rename_i hc
-            have hmod : (start >>> 6).toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = start.toNat / 64 := by
-              rw [hwi0_bv, show 8 % 2 ^ 64 = 8 from rfl, Nat.mod_eq_of_lt (by omega),
-                Nat.mul_div_cancel _ (by omega)]
-            rw [bs_getElem_eq_bang ws _ hmod, u64_and63_mod64 start] at hc
+            rw [← getElem!_pos ws (start.toNat / 64) hwi0_lt, u64_and63_mod64 start] at hc
             have hcw : w0 = 0#64 := hc
             exact False.elim (hw0_ne hcw)
     · have hw0_eq : w0 = 0#64 := Classical.not_not.mp hw0_ne
@@ -820,7 +809,7 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
         rw [bs_getElem_eq_bang ws _ hidx0, u64_and63_mod64 start]
         exact hw0_eq
       sym =>
-        fsteps_nogrp
+        fsteps
         · tactic =>
             refine wp_while_record
               (ts := [i64]) (α := Nat)
@@ -832,7 +821,7 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
               ?_ ?_
             · intro J hJ
               sym =>
-                fsteps_nogrp
+                fsteps
                 · tactic =>
                     rw [show (start >>> OfNat.ofNat 6 : BitVec 64) = start >>> 6 from rfl,
                       hwi0_bv, show BitVec.toNat 1 = 1 from rfl]
@@ -845,15 +834,13 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
                 have hnone_wi : bsNextSet bs (ws.length * 64) = none :=
                   bsNextSet_of_ge (by rw [hwsLen]; simp [numWords]; omega)
                 sym =>
-                  fsteps_nogrp
+                  fsteps
                   ftactic =>
                     rw [hinv, hnone_wi] at hQ
                     exact hQ ml (bitSet_at_intro hlt58 hmatch (by simpa [hdrBytes] using hml))
               · have hwi_lt : wi < ws.length := by omega
                 have hwi_bound : wi * 64 < bs.length := by
                   rw [hwsLen, numWords] at hwi_lt; omega
-                have hwi_idx : (BitVec.ofNat 64 wi * 8#64).toNat / 8 = wi :=
-                  bs_u64_mul8_div8 (by omega)
                 have htail_i := bsNextSet_of_word_tail hmatch hwi_lt (by decide : 0 < 64) hwi_bound
                 simp only [Nat.add_zero] at htail_i
                 rw [BitVec.ushiftRight_zero, BitVec.shiftLeft_zero] at htail_i
@@ -871,16 +858,15 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
                     rw [bs_getElem_eq_bang ws _ hhe]
                     exact hwi_ne
                   sym =>
-                    fsteps_nogrp
+                    fsteps
                     · tactic =>
                         rw [getElem!_pos ws wi hwi_lt] at hclz_i hlt_bs_i hhit
                         rw [hinv, hhit.2.2.2] at hQ
                         have hres : (BitVec.ofNat 64 wi <<< OfNat.ofNat 6 +
-                            ws[(BitVec.ofNat 64 wi * 8#64).toNat / 8].reverse.clz) =
+                            ws[wi].reverse.clz) =
                             BitVec.ofNat 64 (wi * 64 + ws[wi].reverse.clz.toNat) := by
                           apply BitVec.eq_of_toNat_eq
-                          rw [bs_getElem_eq_bang ws _ hwi_idx, getElem!_pos ws wi hwi_lt,
-                            show (BitVec.ofNat 64 wi <<< OfNat.ofNat 6 : BitVec 64) =
+                          rw [show (BitVec.ofNat 64 wi <<< OfNat.ofNat 6 : BitVec 64) =
                               BitVec.ofNat 64 wi <<< 6 from rfl,
                             BitVec.toNat_add, BitVec.toNat_shiftLeft,
                             bv64_ofNat_toNat_of_lt (by omega : wi < 2 ^ 64), Nat.shiftLeft_eq,
@@ -890,33 +876,26 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
                         rw [hres]
                         exact hQ ml (bitSet_at_intro hlt58 hmatch (by simpa [hdrBytes] using hml))
                     · tactic =>
+                        rename_i hc
                         rw [getElem!_pos ws wi hwi_lt] at hclz_i hlt_bs_i
                         have hlt_mod : ((BitVec.ofNat 64 wi <<< OfNat.ofNat 6 : BitVec 64).toNat +
-                            ws[wi % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8].reverse.clz.toNat) %
+                            ws[wi].reverse.clz.toNat) %
                               2 ^ 64 < bs.length % 2 ^ 64 := by
-                          rw [bs_getElem_eq_bang ws _ hhe, getElem!_pos ws wi hwi_lt,
-                            show (BitVec.ofNat 64 wi <<< OfNat.ofNat 6 : BitVec 64) =
+                          rw [show (BitVec.ofNat 64 wi <<< OfNat.ofNat 6 : BitVec 64) =
                               BitVec.ofNat 64 wi <<< 6 from rfl,
                             BitVec.toNat_shiftLeft, bv64_ofNat_toNat_of_lt (by omega : wi < 2 ^ 64),
                             Nat.shiftLeft_eq, show (2 ^ 6 : Nat) = 64 by decide,
                             Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
                             Nat.mod_eq_of_lt (by omega)]
                           omega
-                        exact False.elim (‹¬ _ < bs.length % 2 ^ 64› hlt_mod)
+                        exact False.elim (hc hlt_mod)
                 · have hwi_z : ws[wi]! = 0#64 := Classical.not_not.mp hwi_ne
                   have hnext_inv : bsNextSet bs start.toNat = bsNextSet bs ((wi + 1) * 64) :=
                     hinv.trans (htail_i.2 hwi_z)
-                  have hwi_z_c0 : ws[wi % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by
-                      rw [Nat.mod_eq_of_lt (by omega : wi < 2 ^ 64), show 8 % 2 ^ 64 = 8 from rfl,
-                        Nat.mod_eq_of_lt (by omega : wi * 8 < 2 ^ 64),
-                        Nat.mul_div_cancel _ (by omega)]
-                      exact hwi_lt) = 0#64 := by
-                    have he : wi % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = wi := by
-                      rw [Nat.mod_eq_of_lt (by omega), show 8 % 2 ^ 64 = 8 from rfl,
-                        Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by omega)]
-                    rw [bs_getElem_eq_bang ws _ he, hwi_z]
+                  have hwi_z_c0 : ws[wi] = 0#64 := by
+                    rwa [← getElem!_pos ws wi hwi_lt]
                   sym =>
-                    fsteps_nogrp
+                    fsteps
                     · tactic =>
                         rw [bv64_ofNat_toNat_of_lt (by omega),
                           show (1 : BitVec 64).toNat = 1 from rfl]
@@ -974,14 +953,10 @@ private theorem bitSet_zipBitwise_done {pDst wDst pSrc wSrc : BitVec 64}
 private theorem bitSet_zipBitwise_step_list
     (f : BitVec 64 → BitVec 64 → BitVec 64)
     {dWs sWs : List (BitVec 64)} {i : Nat}
-    (hlt : i < dWs.length) (hnw_eq : dWs.length = sWs.length)
-    (hi_idx : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i) :
+    (hlt : i < dWs.length) (hnw_eq : dWs.length = sWs.length) :
     let curWs := List.zipWith f (dWs.take i) (sWs.take i) ++ dWs.drop i
-    ∀ (hcur : (BitVec.ofNat 64 i * 8#64).toNat / 8 < curWs.length)
-      (hs : (BitVec.ofNat 64 i * 8#64).toNat / 8 < sWs.length),
-      curWs.set ((BitVec.ofNat 64 i * 8#64).toNat / 8)
-        (f (curWs[(BitVec.ofNat 64 i * 8#64).toNat / 8]'hcur)
-          (sWs[(BitVec.ofNat 64 i * 8#64).toNat / 8]'hs)) =
+    ∀ (hcur : i < curWs.length) (hs : i < sWs.length),
+      curWs.set i (f (curWs[i]'hcur) (sWs[i]'hs)) =
         List.zipWith f (dWs.take (i + 1)) (sWs.take (i + 1)) ++ dWs.drop (i + 1) := by
   dsimp only
   intro hcur hs
@@ -993,8 +968,7 @@ private theorem bitSet_zipBitwise_step_list
     rw [List.getElem_append_right (by simp [List.length_take, hnw_eq]; omega)]
     simp [List.length_take, Nat.min_eq_left (by omega : i ≤ dWs.length),
       Nat.min_eq_left (by omega : i ≤ sWs.length)]
-  rw [bs_getElem_eq_bang curWs hcur hi_idx, bs_getElem_eq_bang sWs hs hi_idx,
-    getElem!_pos curWs i (by omega), getElem!_pos sWs i (hnw_eq ▸ hlt), hcur_i, hi_idx]
+  rw [hcur_i]
   exact zipWith_take_drop_set f dWs sWs hlt hnw_eq
 
 /-- WP proof for `c0_bitset_union`. -/
@@ -1034,7 +1008,7 @@ public theorem c0_bitset_union_wp (Γ : Env) :
           ?_ ?_
         · intro J hJ
           sym =>
-            fsteps_nogrp
+            fsteps
             · tactic => exact Nat.zero_le _
             · tactic => simpa using hm
         · intro J i ml hi hml ih
@@ -1043,21 +1017,19 @@ public theorem c0_bitset_union_wp (Γ : Env) :
             subst heq
             simp only [beq_iff_eq.mpr heqLen, ↓reduceIte] at hQ
             sym =>
-              fsteps_nogrp
+              fsteps
               ftactic =>
                 exact bitSet_zipBitwise_done (· ||| ·) (· || ·) heqLen hd58 hs58 hdMatch hsMatch
                   (bsUnion_length heqLen) (fun _ hk => bsUnion_getElem heqLen hk)
                   (fun _ _ _ _ => BitVec.getLsbD_or) rfl hml
           · have hlt : i < dWs.length := by omega
-            have hi_idx : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i :=
-              bs_u64_mul8_div8 (by omega)
             let curWs := List.zipWith (· ||| ·) (dWs.take i) (sWs.take i) ++ dWs.drop i
             have hcurLen : curWs.length = dWs.length := by
               dsimp [curWs]; simp [List.length_take, hnw_eq]; omega
             change (bytes pDst hdrD ⋆ array (t := i64) wDst curWs ⋆ bytes pSrc hdrS ⋆
               array (t := i64) wSrc sWs ⋆ R) ml at hml
             sym =>
-              fsteps_nogrp
+              fsteps
               · tactic =>
                   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
                     show (1 : BitVec 64).toNat = 1 from rfl]; omega
@@ -1068,13 +1040,13 @@ public theorem c0_bitset_union_wp (Γ : Env) :
                   rename_i pk hpk_eq _ hm_out
                   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
                     show (1 : BitVec 64).toNat = 1 from rfl]
-                  rw [hpk_eq, bitSet_zipBitwise_step_list (· ||| ·) hlt hnw_eq hi_idx] at hm_out
+                  rw [hpk_eq, bitSet_zipBitwise_step_list (· ||| ·) hlt hnw_eq] at hm_out
                   exact sep_cast hm_out (by ac_rfl)
   · have hne_nat : dBs.length % 2 ^ 64 ≠ sBs.length % 2 ^ 64 := by
       rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
       exact heqLen
     sym =>
-      fsteps_nogrp
+      fsteps
       ftactic =>
         simp only [mt beq_iff_eq.mp heqLen] at hQ
         simpa using hQ m hm_at
@@ -1116,7 +1088,7 @@ public theorem c0_bitset_inter_wp (Γ : Env) :
           ?_ ?_
         · intro J hJ
           sym =>
-            fsteps_nogrp
+            fsteps
             · tactic => exact Nat.zero_le _
             · tactic => simpa using hm
         · intro J i ml hi hml ih
@@ -1125,21 +1097,19 @@ public theorem c0_bitset_inter_wp (Γ : Env) :
             subst heq
             simp only [beq_iff_eq.mpr heqLen, ↓reduceIte] at hQ
             sym =>
-              fsteps_nogrp
+              fsteps
               ftactic =>
                 exact bitSet_zipBitwise_done (· &&& ·) (· && ·) heqLen hd58 hs58 hdMatch hsMatch
                   (bsInter_length heqLen) (fun _ hk => bsInter_getElem heqLen hk)
                   (fun _ _ _ _ => BitVec.getLsbD_and) rfl hml
           · have hlt : i < dWs.length := by omega
-            have hi_idx : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i :=
-              bs_u64_mul8_div8 (by omega)
             let curWs := List.zipWith (· &&& ·) (dWs.take i) (sWs.take i) ++ dWs.drop i
             have hcurLen : curWs.length = dWs.length := by
               dsimp [curWs]; simp [List.length_take, hnw_eq]; omega
             change (bytes pDst hdrD ⋆ array (t := i64) wDst curWs ⋆ bytes pSrc hdrS ⋆
               array (t := i64) wSrc sWs ⋆ R) ml at hml
             sym =>
-              fsteps_nogrp
+              fsteps
               · tactic =>
                   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
                     show (1 : BitVec 64).toNat = 1 from rfl]; omega
@@ -1150,13 +1120,13 @@ public theorem c0_bitset_inter_wp (Γ : Env) :
                   rename_i pk hpk_eq _ hm_out
                   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
                     show (1 : BitVec 64).toNat = 1 from rfl]
-                  rw [hpk_eq, bitSet_zipBitwise_step_list (· &&& ·) hlt hnw_eq hi_idx] at hm_out
+                  rw [hpk_eq, bitSet_zipBitwise_step_list (· &&& ·) hlt hnw_eq] at hm_out
                   exact sep_cast hm_out (by ac_rfl)
   · have hne_nat : dBs.length % 2 ^ 64 ≠ sBs.length % 2 ^ 64 := by
       rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
       exact heqLen
     sym =>
-      fsteps_nogrp
+      fsteps
       ftactic =>
         simp only [mt beq_iff_eq.mp heqLen] at hQ
         simpa using hQ m hm_at
