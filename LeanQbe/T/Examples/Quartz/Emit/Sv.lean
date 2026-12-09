@@ -30,31 +30,29 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Emit
 
-@[expose] public section
-
 /-! ## 1. Shared Pretty-Print Utilities (`Pp`) -/
 
 namespace Pp
 
 /-- Variable instantiation mapping every `QType` to a target identifier string. -/
-abbrev QVar : QType → Type := fun _ => String
+public abbrev QVar : QType → Type := fun _ => String
 
 /-- Function instantiation mapping every `(a, b)` signature to a function name. -/
-abbrev QFnName : QType → QType → Type := fun _ _ => String
+public abbrev QFnName : QType → QType → Type := fun _ _ => String
 
 /-- ASCII alphabetic predicate matching `pp.v` (`'A'..'Z'` or `'a'..'z'`). -/
-def isAsciiAlpha (c : Char) : Bool :=
+@[expose] public def isAsciiAlpha (c : Char) : Bool :=
   ('A' ≤ c && c ≤ 'Z') || ('a' ≤ c && c ≤ 'z')
 
 /-- ASCII decimal digit predicate matching `pp.v` (`'0'..'9'`). -/
-def isAsciiDigit (c : Char) : Bool :=
+@[expose] public def isAsciiDigit (c : Char) : Bool :=
   '0' ≤ c && c ≤ '9'
 
-def hexDigitChar (d : Nat) : Char :=
+private def hexDigitChar (d : Nat) : Char :=
   if d < 10 then Char.ofNat ('0'.toNat + d) else Char.ofNat ('a'.toNat + (d - 10))
 
 /-- Arbitrary-precision lowercase hex digit accumulator (closes S5-33: no 4096-nibble cap). -/
-def natToHexAux (n : Nat) (acc : String) : String :=
+private def natToHexAux (n : Nat) (acc : String) : String :=
   if h : n = 0 then acc
   else
     have : n / 16 < n := Nat.div_lt_self (Nat.pos_of_ne_zero h) (by decide)
@@ -62,17 +60,17 @@ def natToHexAux (n : Nat) (acc : String) : String :=
 termination_by n
 
 /-- Lowercase hexadecimal rendering of an arbitrary-precision natural number (no `0x` prefix). -/
-def natToHex (n : Nat) : String :=
+public def natToHex (n : Nat) : String :=
   if n == 0 then "0" else natToHexAux n ""
 
 /-- Decode one lowercase ASCII hexadecimal digit (`'0'..'9'`, `'a'..'f'`). -/
-def hexCharVal? (c : Char) : Option Nat :=
+private def hexCharVal? (c : Char) : Option Nat :=
   if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
   else if 'a' ≤ c && c ≤ 'f' then some (10 + (c.toNat - 'a'.toNat))
   else none
 
 /-- Parse a non-empty list of lowercase ASCII hex digits into its natural number value. -/
-def parseHexChars (acc : Nat) : List Char → Option Nat
+private def parseHexChars (acc : Nat) : List Char → Option Nat
   | [] => some acc
   | c :: cs =>
       match hexCharVal? c with
@@ -80,7 +78,7 @@ def parseHexChars (acc : Nat) : List Char → Option Nat
       | none => none
 
 /-- Parse a non-empty lowercase hexadecimal string into its natural number value. -/
-def parseHex (s : String) : Option Nat :=
+public def parseHex (s : String) : Option Nat :=
   match s.toList with
   | [] => none
   | c :: cs =>
@@ -89,16 +87,16 @@ def parseHex (s : String) : Option Nat :=
       | none => none
 
 /-- Upstream `pp.bits` format: `<width>'h<lowercase-hex>` (no leading zeros). -/
-def ppBitsHex {n : Nat} (v : BitVec n) : String :=
+public def ppBitsHex {n : Nat} (v : BitVec n) : String :=
   s!"{n}'h{natToHex v.toNat}"
 
 /-- Insert `t` into an accumulator list if not already present (via `BEq`). -/
-def typeSetAdd (t : QType) (acc : List QType) : List QType :=
+private def typeSetAdd (t : QType) (acc : List QType) : List QType :=
   if acc.any (· == t) then acc else t :: acc
 
 mutual
   /-- Collect all `QType`s occurring in `t` (recursing into children). -/
-  def typeannotsType (t : QType) (acc : List QType) : List QType :=
+  private def typeannotsType (t : QType) (acc : List QType) : List QType :=
     let acc' := typeSetAdd t acc
     match t with
     | .bits _ => acc'
@@ -108,13 +106,13 @@ mutual
     | .array t' _ => typeannotsType t' acc'
 
   /-- Collect all `QType`s occurring in a struct field list. -/
-  def typeannotsStruct : QStruct → List QType → List QType
+  private def typeannotsStruct : QStruct → List QType → List QType
     | [], acc => acc
     | (_, t') :: rest, acc => typeannotsType t' (typeannotsStruct rest acc)
 end
 
 /-- Collect all `QType`s referenced inside a `QExpr`. -/
-def typeannotsExpr : {t : QType} → QExpr QVar QFnName t → List QType → List QType
+private def typeannotsExpr : {t : QType} → QExpr QVar QFnName t → List QType → List QType
   | t, .const _ => fun acc => typeannotsType t acc
   | _, .var _ => fun acc => acc
   | t, .get p r i => fun acc =>
@@ -137,7 +135,7 @@ def typeannotsExpr : {t : QType} → QExpr QVar QFnName t → List QType → Lis
   | _, .call _ e1 => fun acc => typeannotsExpr e1 acc
 
 /-- Collect all `QType`s referenced inside a `QEExpr`. -/
-def typeannotsEExpr : {t : QType} → QEExpr QVar QFnName t → List QType → List QType
+private def typeannotsEExpr : {t : QType} → QEExpr QVar QFnName t → List QType → List QType
   | _, .ret exp => fun acc => typeannotsExpr exp acc
   | _, .letE _ (tx := tx) a body => fun acc =>
       typeannotsEExpr (body "") (typeannotsExpr a (typeannotsType tx acc))
@@ -151,7 +149,8 @@ def typeannotsEExpr : {t : QType} → QEExpr QVar QFnName t → List QType → L
       typeannotsExpr v (typeannotsExpr s (typeannotsExpr i acc))
 
 /-- Collect all `QType`s referenced across a `QFns` package. -/
-def typeannotsFns {a b : QType} (fs : QFns QVar QFnName a b) (acc : List QType) : List QType :=
+public def typeannotsFns {a b : QType} (fs : QFns QVar QFnName a b) (acc : List QType) :
+    List QType :=
   let acc' := typeannotsType b (typeannotsType a acc)
   match fs with
   | .letFn (fa := a') (fb := b') _ _ fnBody cont =>
@@ -162,7 +161,7 @@ def typeannotsFns {a b : QType} (fs : QFns QVar QFnName a b) (acc : List QType) 
 
 mutual
   /-- True if `s` appears structurally inside `t` (or equals `t`). -/
-  def isSubterm (s t : QType) : Bool :=
+  public def isSubterm (s t : QType) : Bool :=
     (s == t) ||
     match t with
     | .bits _ => false
@@ -172,24 +171,24 @@ mutual
     | .array t' _ => isSubterm s t'
 
   /-- Struct-field helper for `isSubterm`. -/
-  def isSubtermStruct (s : QType) : QStruct → Bool
+  private def isSubtermStruct (s : QType) : QStruct → Bool
     | [] => false
     | (_, t') :: rest => isSubtermStruct s rest || isSubterm s t'
 end
 
 /-- Insert `t` before the first type `h` in `l` that contains `t` as a subterm. -/
-def insertType (t : QType) : List QType → List QType
+private def insertType (t : QType) : List QType → List QType
   | [] => [t]
   | h :: tail =>
       if isSubterm t h then t :: h :: tail else h :: insertType t tail
 
 /-- Topological dependency sort for struct typedef emission (matching `pp.topsort`). -/
-def topsort (ts : List QType) : List QType :=
+public def topsort (ts : List QType) : List QType :=
   ts.foldr insertType []
 
 mutual
   /-- Canonical type mangling matching `pp.mangle_type` (`.bits 0` = `"U"`). -/
-  def mangleType : QType → String
+  public def mangleType : QType → String
     | .bits 0 => "U"
     | .bits sz => s!"{sz}B"
     | .pair a b => s!"{mangleType a}_{mangleType b}_P"
@@ -201,36 +200,36 @@ mutual
     | .array t' sz => s!"{mangleType t'}_{sz}A"
 
   /-- Canonical field-list mangling matching `pp.mangle_fields`. -/
-  def mangleFields : QStruct → String
+  private def mangleFields : QStruct → String
     | [] => ""
     | [(_, ftype)] => mangleType ftype
     | (_, ftype) :: rest => s!"{mangleType ftype}_{mangleFields rest}"
 end
 
 /-- Canonical struct name mangling matching `pp.mangle_struct_name`. -/
-def mangleStructName (name : String) (fields : QStruct) : String :=
+public def mangleStructName (name : String) (fields : QStruct) : String :=
   let fieldsStr := mangleFields fields
   let pfx := if fieldsStr.isEmpty then "" else fieldsStr ++ "_"
   s!"{name}__{pfx}{fields.length}S"
 
 /-- Extract the entry-point (`retFn`) function name from a `QFns` package. -/
-def getRetFname {a b : QType} : QFns QVar QFnName a b → String
+public def getRetFname {a b : QType} : QFns QVar QFnName a b → String
   | .letFn _ _ _ cont => getRetFname (cont "")
   | .retFn fname _ _ => fname
 
 /-- Emit a `` `error `` directive string for Verilog / upstream C++23 emitters. -/
-def errBacktick (msg : String) : String :=
+@[expose] public def errBacktick (msg : String) : String :=
   "`error \"" ++ msg ++ "\" "
 
 /-- Check identifier tail characters (`[A-Za-z0-9_]*`, optionally allowing `$`). -/
-def validIdentTail (allowDollar : Bool) : List Char → Bool
+@[expose] public def validIdentTail (allowDollar : Bool) : List Char → Bool
   | [] => true
   | c :: cs =>
       (isAsciiAlpha c || isAsciiDigit c || c == '_' || (allowDollar && c == '$')) &&
         validIdentTail allowDollar cs
 
 /-- Shared identifier validator parameterized by error emitter, `$` rule, and reserved check. -/
-def validIdentWith (errFn : String → String) (allowDollar : Bool)
+@[expose] public def validIdentWith (errFn : String → String) (allowDollar : Bool)
     (isReserved : String → Bool) (s : String) : String :=
   match s.toList with
   | [] => errFn "empty name"
@@ -243,7 +242,7 @@ def validIdentWith (errFn : String → String) (allowDollar : Bool)
         errFn ("invalid name: " ++ s)
 
 /-- Shared shallow type well-formedness check across Quartz emitters. -/
-def validTypeShallowWith (errFn : String → String) (eitherMsg : String)
+public def validTypeShallowWith (errFn : String → String) (eitherMsg : String)
     (onStruct : String → QStruct → String) (onArray : QType → String) : QType → String
   | .bits _ => ""
   | .pair a b =>
@@ -256,7 +255,7 @@ def validTypeShallowWith (errFn : String → String) (eitherMsg : String)
   | .array t' _ => onArray t'
 
 /-- Shared struct declaration formatter with duplicate-field guard. -/
-def ppStructWith (errFn : String → String) (hdr : String) (nts : QStruct)
+public def ppStructWith (errFn : String → String) (hdr : String) (nts : QStruct)
     (ppField : String → QType → String) : String :=
   let dupErr :=
     if QStruct.fieldNamesDistinct nts then ""
@@ -265,13 +264,13 @@ def ppStructWith (errFn : String → String) (hdr : String) (nts : QStruct)
   dupErr ++ hdr ++ " { " ++ body ++ "}"
 
 /-- Emit `typedef`s for all struct types in `ts`. -/
-def ppTypedefsWith (ppTd : String → QStruct → String) : List QType → String
+public def ppTypedefsWith (ppTd : String → QStruct → String) : List QType → String
   | [] => ""
   | .struct n nts :: ts => ppTd (mangleStructName n nts) nts ++ ppTypedefsWith ppTd ts
   | _ :: ts => ppTypedefsWith ppTd ts
 
 /-- Render a `QVec` literal either MSB-first (`rev = true`, SV) or LSB-first (`false`, C++). -/
-def ppArrayConstWith (rev : Bool) {t' : QType} (ppElem : t'.interp → String) :
+public def ppArrayConstWith (rev : Bool) {t' : QType} (ppElem : t'.interp → String) :
     {n : Nat} → QVec t'.interp n → String
   | 0, .nil => ""
   | 1, .cons hd .nil => ppElem hd
@@ -280,7 +279,7 @@ def ppArrayConstWith (rev : Bool) {t' : QType} (ppElem : t'.interp → String) :
       else ppElem hd ++ ", " ++ ppArrayConstWith false ppElem tl
 
 /-- Render a `QFns` telescope with optional prefix (e.g. `"static "` for C++ helpers). -/
-def ppFnsWith (pfx : String)
+public def ppFnsWith (pfx : String)
     (ppOne : {a b : QType} → String → String → (QVar a → QEExpr QVar QFnName b) → String)
     {a b : QType} : QFns QVar QFnName a b → String
   | .letFn fname argname fnBody cont =>
@@ -297,7 +296,7 @@ namespace EmitSv
 open Pp
 
 /-- Fast IEEE 1800-2017 SystemVerilog reserved-word lookup partitioned by first character. -/
-def isSvReserved (s : String) : Bool :=
+private def isSvReserved (s : String) : Bool :=
   match s.toList with
   | 'a' :: _ => [
       "always", "and", "assign", "automatic", "alias", "always_comb", "always_ff",
@@ -378,24 +377,24 @@ def isSvReserved (s : String) : Bool :=
   | _ => false
 
 /-- Validate a SystemVerilog identifier, returning `""` or a `` `error `` directive. -/
-def validIdent (s : String) : String :=
+public def validIdent (s : String) : String :=
   Pp.validIdentWith Pp.errBacktick true isSvReserved s
 
 /-- Reject zero-sized SystemVerilog array elements (`test_array_unit`). -/
-def validArray (t' : QType) : String :=
+private def validArray (t' : QType) : String :=
   if t'.size == 0 then Pp.errBacktick "array element must have positive size" else ""
 
 /-- Shallow SystemVerilog type well-formedness check (`sv.v` L64-74). -/
-def validTypeShallow : QType → String :=
+private def validTypeShallow : QType → String :=
   Pp.validTypeShallowWith Pp.errBacktick "either components cannot be both zero-sized"
     (fun name _ => validIdent name) validArray
 
 /-- Reject zero-sized SystemVerilog struct fields (`test_struct_unit`). -/
-def validField (n : String) (t' : QType) : String :=
+private def validField (n : String) (t' : QType) : String :=
   if t'.size == 0 then Pp.errBacktick ("field " ++ n ++ " must have positive size") else ""
 
 /-- Render a SystemVerilog type with accumulated packed array dimensions `dims`. -/
-def ppType' (t : QType) (dims : String) : String :=
+private def ppType' (t : QType) (dims : String) : String :=
   validTypeShallow t ++
   match t with
   | .bits 0 => "unit" ++ dims
@@ -406,26 +405,26 @@ def ppType' (t : QType) (dims : String) : String :=
   | .array t' sz => ppType' t' s!"{dims}[{sz}-1:0]"
 
 /-- Render a SystemVerilog type (`dims = ""`). -/
-def ppType (t : QType) : String :=
+private def ppType (t : QType) : String :=
   ppType' t ""
 
 /-- Render a SystemVerilog `struct packed { ... }` declaration body. -/
-def ppStruct (nts : QStruct) : String :=
+private def ppStruct (nts : QStruct) : String :=
   Pp.ppStructWith Pp.errBacktick "struct packed" nts fun n t' =>
     validField n t' ++ validIdent n ++ ppType t' ++ " " ++ n ++ "; "
 
 /-- Render a SystemVerilog `typedef` for a struct type. -/
-def ppTypedef (name : String) (nts : QStruct) : String :=
+private def ppTypedef (name : String) (nts : QStruct) : String :=
   let errs := nts.foldr (fun (n, t') acc => validField n t' ++ acc) ""
   errs ++ "typedef " ++ ppStruct nts ++ " " ++ name ++ ";\n"
 
 /-- Render `typedef`s for all topologically sorted struct types in `ts`. -/
-def ppTypedefs : List QType → String :=
+private def ppTypedefs : List QType → String :=
   Pp.ppTypedefsWith ppTypedef
 
 mutual
   /-- Render a Quartz constant value in SystemVerilog syntax. -/
-  def ppConst : (t : QType) → t.interp → String
+  private def ppConst : (t : QType) → t.interp → String
     | .bits 0, _ => "tt"
     | .bits sz, v => s!"{sz}'d{v.toNat}"
     | .pair a b, (x, y) =>
@@ -440,14 +439,14 @@ mutual
         "'{" ++ Pp.ppArrayConstWith true (ppConst t') v ++ "}"
 
   /-- Render SystemVerilog struct literal fields. -/
-  def ppStructVal : (fs : QStruct) → QType.interpStruct fs → String
+  private def ppStructVal : (fs : QStruct) → QType.interpStruct fs → String
     | [], _ => ""
     | [(n, t')], (v, _) => s!"{n}: {ppConst t' v}"
     | (n, t') :: rest, (v, vs) => s!"{n}: {ppConst t' v}, {ppStructVal rest vs}"
 end
 
 /-- Render an lvalue field/element update path in SystemVerilog. -/
-def ppHoleUpd (C : QPath) (base idx : String) : String :=
+private def ppHoleUpd (C : QPath) (base idx : String) : String :=
   match C with
   | .hole => base
   | .pairL t1 _ => ppHoleUpd t1 (base ++ ".fst") idx
@@ -456,7 +455,7 @@ def ppHoleUpd (C : QPath) (base idx : String) : String :=
   | .array _ t _ => ppHoleUpd t s!"{base}[{idx}.fst]" (idx ++ ".snd")
 
 /-- Render an rvalue field/element projection path in SystemVerilog. -/
-def ppHoleGet (tHole : QType) (C : QPath) (base idx : String) : String :=
+private def ppHoleGet (tHole : QType) (C : QPath) (base idx : String) : String :=
   match C with
   | .hole => base
   | .pairL t1 t2 =>
@@ -470,7 +469,7 @@ def ppHoleGet (tHole : QType) (C : QPath) (base idx : String) : String :=
 
 /-- Render a unary operator in SystemVerilog with IEEE 1800-2017 context-width barriers
 and sound 0-bit (`unit`) handling (closes S5-32). -/
-def ppUnop {t1 t2 : QType} (op : QUnop t1 t2) (e1Str : String) : String :=
+public def ppUnop {t1 t2 : QType} (op : QUnop t1 t2) (e1Str : String) : String :=
   match op with
   | .isZero (n := 0) => "1'd1"
   | .isZero => s!"(!{e1Str})"
@@ -490,7 +489,7 @@ def ppUnop {t1 t2 : QType} (op : QUnop t1 t2) (e1Str : String) : String :=
 
 /-- Render a binary operator in SystemVerilog with IEEE 1800-2017 width rules
 and sound 0-bit (`unit`) handling (closes S5-32). -/
-def ppBinop {t1 t2 t3 : QType} (op : QBinop t1 t2 t3) (e1Str e2Str : String) : String :=
+public def ppBinop {t1 t2 t3 : QType} (op : QBinop t1 t2 t3) (e1Str e2Str : String) : String :=
   match op with
   | .add (n := 0) | .sub (n := 0) | .and (n := 0) | .or (n := 0) | .xor (n := 0)
   | .slu (n := 0) | .sru (n := 0) | .srs (n := 0) => "tt"
@@ -526,7 +525,7 @@ def ppBinop {t1 t2 t3 : QType} (op : QBinop t1 t2 t3) (e1Str e2Str : String) : S
   | .app (n := _ + 1) (m := _ + 1) => "{" ++ e2Str ++ ", " ++ e1Str ++ "}"
 
 /-- Render a combinational `QExpr` in SystemVerilog. -/
-def ppExpr : {t : QType} → QExpr QVar QFnName t → String
+private def ppExpr : {t : QType} → QExpr QVar QFnName t → String
   | t, .const c => ppConst t c
   | _, .var x => x
   | t, .get p r i => ppHoleGet t p (ppExpr r) (ppExpr i)
@@ -536,7 +535,7 @@ def ppExpr : {t : QType} → QExpr QVar QFnName t → String
   | _, .call f e1 => s!"{f}({ppExpr e1})"
 
 /-- Render an extended `QEExpr` statement block in SystemVerilog. -/
-def ppEExpr (ind : String) :
+private def ppEExpr (ind : String) :
     {t : QType} → QEExpr QVar QFnName t → String → Nat → String × Nat
   | _, .ret exp, outVar, id => (s!"{ind}{outVar} = {ppExpr exp};", id)
   | _, .letE nameHint (tx := tx) a body, outVar, id =>
@@ -580,18 +579,18 @@ def ppEExpr (ind : String) :
       (s!"{ind}{outVar} = {ppExpr es};\n{ind}{lhs} = {ppExpr v};", id)
 
 /-- Render one `function automatic` in SystemVerilog. -/
-def ppFn {a b : QType} (fname argname : String)
+private def ppFn {a b : QType} (fname argname : String)
     (fnBody : QVar a → QEExpr QVar QFnName b) : String :=
   let (body, _) := ppEExpr "  " (fnBody argname) fname 0
   s!"function automatic {ppType b} {fname} (\n  input {ppType a} {argname});\n" ++
   body ++ "\nendfunction\n"
 
 /-- Render an entire `QFns` telescope as SystemVerilog automatic functions. -/
-def ppFns {a b : QType} : QFns QVar QFnName a b → String :=
+private def ppFns {a b : QType} : QFns QVar QFnName a b → String :=
   Pp.ppFnsWith "" ppFn
 
 /-- SystemVerilog `unit`/`Pair`/`Either` class prelude matching `sv.v` L274-288. -/
-def svPrelude : String :=
+private def svPrelude : String :=
   String.intercalate "\n" [
     "// Generated from LeanQbe Quartz (upstream sv.v parity mode)",
     "typedef enum bit { tt } unit; // no zero-size types in SystemVerilog :/",
@@ -611,21 +610,21 @@ def svPrelude : String :=
   ]
 
 /-- Raw SystemVerilog printer without pre-emission simplification or unit-return guard. -/
-def ppUpstreamRaw {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public def ppUpstreamRaw {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   let typedefs := ppTypedefs (topsort (typeannotsFns fs []))
   svPrelude ++ "\n\n" ++ typedefs ++ "\n" ++ ppFns fs
 
 /-- Upstream `sv.pp`: rejects top-level `Unit` return and applies `QFns.simplifyForEmit`. -/
-def ppUpstream {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public def ppUpstream {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   let errPfx :=
     if b == .unit then "`error \"top-level return type cannot be unit\" \n" else ""
   errPfx ++ ppUpstreamRaw (QFns.simplifyForEmit fs)
 
 /-- Alias for `ppUpstream`. -/
-abbrev pp {a b : QType} (fs : QFns QVar QFnName a b) : String := ppUpstream fs
+public abbrev pp {a b : QType} (fs : QFns QVar QFnName a b) : String := ppUpstream fs
 
 /-- Upstream `sv.pp_test_driver`: wraps `ppUpstream` with `$info` testbench module. -/
-def ppUpstreamTestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public def ppUpstreamTestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   let argStr := ppConst a a.default
   let f := s!"{getRetFname fs}({argStr})"
   ppUpstream fs ++
@@ -633,44 +632,49 @@ def ppUpstreamTestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
 
 end EmitSv
 
-end
-
 /-! ## 3. Structural & Semantics-Preservation Properties (`<= std3`) -/
-
-public section
 
 namespace Pp
 
-theorem mangleType_bits_zero : mangleType (.bits 0) = "U" := rfl
+public theorem mangleType_bits_zero : mangleType (.bits 0) = "U" := by rfl
 
-theorem natToHex_zero : natToHex 0 = "0" := rfl
+public theorem natToHex_zero : natToHex 0 = "0" := by rfl
 
-theorem ppBitsHex_zero (n : Nat) : ppBitsHex (0#n) = toString n ++ "'h0" := by
-  simp only [ppBitsHex, BitVec.toNat_zero, natToHex_zero, String.append_assoc]
+public theorem ppBitsHex_zero (n : Nat) : ppBitsHex (0#n) = toString n ++ "'h0" := by
+  dsimp only [ppBitsHex]
+  rw [BitVec.toNat_zero, natToHex_zero, String.append_assoc]
   rfl
 
 mutual
   private theorem qtype_beq_refl : (t : QType) → QType.beq t t = true
-    | .bits _ => by simp [QType.beq]
-    | .pair a b => by simp [QType.beq, qtype_beq_refl a, qtype_beq_refl b]
-    | .either a b => by simp [QType.beq, qtype_beq_refl a, qtype_beq_refl b]
-    | .struct _ fs => by simp [QType.beq, qstruct_beq_refl fs]
-    | .array t _ => by simp [QType.beq, qtype_beq_refl t]
+    | .bits n => Nat.beq_refl n
+    | .pair a b => by
+        change (QType.beq a a && QType.beq b b) = true
+        rw [qtype_beq_refl a, qtype_beq_refl b]; rfl
+    | .either a b => by
+        change (QType.beq a a && QType.beq b b) = true
+        rw [qtype_beq_refl a, qtype_beq_refl b]; rfl
+    | .struct s fs => by
+        change (s == s && QType.beqStruct fs fs) = true
+        rw [beq_self_eq_true s, qstruct_beq_refl fs]; rfl
+    | .array t n => by
+        change (n == n && QType.beq t t) = true
+        rw [beq_self_eq_true n, qtype_beq_refl t]; rfl
 
   private theorem qstruct_beq_refl : (fs : QStruct) → QType.beqStruct fs fs = true
     | [] => rfl
-    | (_, t) :: rest => by simp [QType.beqStruct, qtype_beq_refl t, qstruct_beq_refl rest]
+    | (n, t) :: rest => by
+        change (n == n && QType.beq t t && QType.beqStruct rest rest) = true
+        rw [beq_self_eq_true n, qtype_beq_refl t, qstruct_beq_refl rest]; rfl
 end
 
-theorem isSubterm_refl (t : QType) : isSubterm t t = true := by
-  have h : (t == t) = true := qtype_beq_refl t
-  cases t <;> simp [isSubterm, h]
+public theorem isSubterm_refl (t : QType) : isSubterm t t = true := by
+  cases t <;> (change (QType.beq _ _ || _) = true; rw [qtype_beq_refl]; rfl)
 
 private theorem hexCharVal?_hexDigitChar (d : Nat) (hd : d < 16) :
     hexCharVal? (hexDigitChar d) = some d := by
-  match d with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => rfl
-  | d + 16 => omega
+  have h : ∀ i : Fin 16, hexCharVal? (hexDigitChar i.1) = some i.1 := by decide
+  exact h ⟨d, hd⟩
 
 private theorem parseHexChars_natToHexAux (n : Nat) (acc : String) :
     parseHexChars 0 (natToHexAux n acc).toList = parseHexChars n acc.toList := by
@@ -683,7 +687,9 @@ private theorem parseHexChars_natToHexAux (n : Nat) (acc : String) :
     have hStr : (String.singleton (hexDigitChar (n % 16)) ++ acc).toList =
         hexDigitChar (n % 16) :: acc.toList := by
       simp [String.toList_append, String.toList_singleton]
-    rw [hStr, parseHexChars, hexCharVal?_hexDigitChar (n % 16) (Nat.mod_lt n (by decide))]
+    rw [hStr]
+    dsimp only [parseHexChars]
+    rw [hexCharVal?_hexDigitChar (n % 16) (Nat.mod_lt n (by decide))]
     dsimp only
     have hdiv : n / 16 * 16 + n % 16 = n := by omega
     rw [hdiv]
@@ -692,67 +698,71 @@ termination_by n
 private theorem natToHexAux_toList_nonempty (n : Nat) (hne : n ≠ 0) (acc : String) :
     (natToHexAux n acc).toList ≠ [] := by
   unfold natToHexAux
-  simp only [hne, ↓reduceDIte]
-  by_cases hq : n / 16 = 0
-  · unfold natToHexAux
-    simp only [hq, ↓reduceDIte]
-    simp [String.toList_append, String.toList_singleton]
-  · have _hlt : n / 16 < n := Nat.div_lt_self (Nat.pos_of_ne_zero hne) (by decide)
-    exact natToHexAux_toList_nonempty (n / 16) hq _
+  split
+  · next h => exact absurd h hne
+  · by_cases hq : n / 16 = 0
+    · unfold natToHexAux
+      split
+      · simp [String.toList_append, String.toList_singleton]
+      · next hne2 => exact absurd hq hne2
+    · have _hlt : n / 16 < n := Nat.div_lt_self (Nat.pos_of_ne_zero hne) (by decide)
+      exact natToHexAux_toList_nonempty (n / 16) hq _
 termination_by n
 
 /-- Unbounded exactness of `natToHex` (`S5-33`, `<= std3`): `parseHex (natToHex n) = some n`
 for EVERY natural number `n` (zero truncation at any bitwidth, including `> 16384` bits). -/
-theorem parseHex_natToHex (n : Nat) : parseHex (natToHex n) = some n := by
+public theorem parseHex_natToHex (n : Nat) : parseHex (natToHex n) = some n := by
   by_cases h0 : n = 0
   · subst h0; rfl
   · have hbeq : (n == 0) = false := beq_false_of_ne h0
     unfold natToHex
-    simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
-    have hne := natToHexAux_toList_nonempty n h0 ""
-    have hEq := parseHexChars_natToHexAux n ""
-    unfold parseHex
-    cases hl : (natToHexAux n "").toList with
-    | nil => exact absurd hl hne
-    | cons c cs =>
-      rw [hl] at hEq
-      simp only [parseHexChars, Nat.zero_mul, Nat.zero_add] at hEq
-      cases hc : hexCharVal? c with
-      | none => rw [hc] at hEq; cases hEq
-      | some d =>
-        rw [hc] at hEq
-        simpa [hc, parseHexChars] using hEq
+    split
+    · next h => rw [hbeq] at h; cases h
+    · have hne := natToHexAux_toList_nonempty n h0 ""
+      have hEq := parseHexChars_natToHexAux n ""
+      unfold parseHex
+      cases hl : (natToHexAux n "").toList with
+      | nil => exact absurd hl hne
+      | cons c cs =>
+        rw [hl] at hEq
+        dsimp only [parseHexChars] at hEq
+        dsimp only
+        cases hc : hexCharVal? c with
+        | none => rw [hc] at hEq; cases hEq
+        | some d =>
+          rw [hc] at hEq
+          dsimp only at hEq
+          rw [Nat.zero_mul, Nat.zero_add] at hEq
+          exact hEq
 
 end Pp
 
 namespace EmitSv
 
-theorem validIdent_dollar_allowed : validIdent "a$b" = "" := rfl
+public theorem validIdent_dollar_allowed : validIdent "a$b" = "" := by rfl
 
-theorem validIdent_empty_rejected : validIdent "" = "`error \"empty name\" " := rfl
+public theorem validIdent_empty_rejected : validIdent "" = "`error \"empty name\" " := by rfl
 
-theorem ppUnop_not_zero (e : String) : ppUnop (.not (n := 0)) e = "tt" := rfl
+public theorem ppUnop_not_zero (e : String) : ppUnop (.not (n := 0)) e = "tt" := by rfl
 
-theorem ppUnop_opp_zero (e : String) : ppUnop (.opp (n := 0)) e = "tt" := rfl
+public theorem ppUnop_opp_zero (e : String) : ppUnop (.opp (n := 0)) e = "tt" := by rfl
 
-theorem ppUnop_isZero_zero (e : String) : ppUnop (.isZero (n := 0)) e = "1'd1" := rfl
+public theorem ppUnop_isZero_zero (e : String) : ppUnop (.isZero (n := 0)) e = "1'd1" := by rfl
 
-theorem ppBinop_app_zero_left {m : Nat} (e1 e2 : String) :
-    ppBinop (.app (n := 0) (m := m + 1)) e1 e2 = e2 := rfl
+public theorem ppBinop_app_zero_left {m : Nat} (e1 e2 : String) :
+    ppBinop (.app (n := 0) (m := m + 1)) e1 e2 = e2 := by rfl
 
-theorem ppBinop_app_zero_right {n : Nat} (e1 e2 : String) :
-    ppBinop (.app (n := n + 1) (m := 0)) e1 e2 = e1 := rfl
+public theorem ppBinop_app_zero_right {n : Nat} (e1 e2 : String) :
+    ppBinop (.app (n := n + 1) (m := 0)) e1 e2 = e1 := by rfl
 
-theorem ppBinop_app_zero_zero (e1 e2 : String) :
-    ppBinop (.app (n := 0) (m := 0)) e1 e2 = "tt" := rfl
+public theorem ppBinop_app_zero_zero (e1 e2 : String) :
+    ppBinop (.app (n := 0) (m := 0)) e1 e2 = "tt" := by rfl
 
-theorem ppUpstream_simplify_sound {a b : QType}
+public theorem ppUpstream_simplify_sound {a b : QType}
     (fs : QFns QType.interp QType.interpFn a b) (x : a.interp) :
     (QFns.simplifyForEmit fs).interp x = fs.interp x :=
   QFns.interp_simplifyForEmit fs x
 
 end EmitSv
-
-end
 
 end LeanQbe.T.Examples.Quartz.Emit
