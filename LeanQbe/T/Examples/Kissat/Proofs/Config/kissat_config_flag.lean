@@ -25,9 +25,7 @@ open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
-public section
-
-theorem kissat_config_flag_wp (Γ : Env)
+public theorem kissat_config_flag_wp (Γ : Env)
     (hGet : Γ.Has "kissat_config_get" configGetSpec) :
     ∀ a m Q X, configFlagSpec a m Q X →
       Func.wp Γ Src.Config.kissat_config_flag_body a m Q X := by
@@ -38,7 +36,5 @@ theorem kissat_config_flag_wp (Γ : Env)
     fcall hGet
     fsteps
     tactic => simpa using hQ _ _ (by assumption) (by assumption) hm
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

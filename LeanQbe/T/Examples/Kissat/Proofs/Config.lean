@@ -35,21 +35,22 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 
-public section
-
 /-- Upstream watermark dependencies for `Kissat.Src.Config.fns`. -/
-@[expose] def deps : List SpecEntry :=
+@[expose] public def deps : List SpecEntry :=
   [ ⟨"kissat_get_watermark", [i64, i64],      [i64], wmGetSpec, true⟩
   , ⟨"kissat_set_watermark", [i64, i64, i64], [],    wmSetSpec, true⟩
   ]
 
-theorem specs_sigs : Spec.Config.specs.map SpecEntry.sig = Src.Config.fns.map Fn.sig := rfl
+public theorem specs_sigs :
+    Spec.Config.specs.map SpecEntry.sig = Src.Config.fns.map Fn.sig := rfl
 
-theorem specs_nodup : (Spec.Config.specs.map SpecEntry.name).Nodup := Spec.Config.specs_nodup
+public theorem specs_nodup :
+    (Spec.Config.specs.map SpecEntry.name).Nodup := Spec.Config.specs_nodup
 
-theorem specs_noExit : Spec.Config.specs.all SpecEntry.noExit = true := Spec.Config.specs_noExit
+public theorem specs_noExit :
+    Spec.Config.specs.all SpecEntry.noExit = true := Spec.Config.specs_noExit
 
-theorem cert : SegCert deps Src.Config.fns Spec.Config.specs := by
+public theorem cert : SegCert deps Src.Config.fns Spec.Config.specs := by
   intro Γ hdeps hrows
   have hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec :=
     Env.Sat.has hdeps (e := ⟨"kissat_get_watermark", [i64, i64], [i64], wmGetSpec, true⟩)
@@ -83,7 +84,5 @@ theorem cert : SegCert deps Src.Config.fns Spec.Config.specs := by
     , SpecEntry.Impl.of (kissat_set_configuration_wp Γ hDef hPlain hBasic hSat hUnsat)
     , trivial
     ⟩
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

@@ -15,8 +15,6 @@ per-function WP proofs in `Proofs/Dimacs/*.lean` (zero `Src.*` imports, zero `Pr
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open Std.Sat
@@ -25,111 +23,112 @@ open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 
 /-! ## 1. BitVec, `UInt8`, and cursor arithmetic helpers -/
 
-theorem u8_toBitVec_zext64 (b : UInt8) :
+public theorem u8_toBitVec_zext64 (b : UInt8) :
     b.toBitVec.setWidth 64 = BitVec.ofNat 64 b.toNat := by grind
 
-theorem u8_toBitVec_zext32 (b : UInt8) :
+private theorem u8_toBitVec_zext32 (b : UInt8) :
     b.toBitVec.setWidth 32 = BitVec.ofNat 32 b.toNat := by grind
 
-theorem u8_toBitVec_toNat (b : UInt8) : b.toBitVec.toNat = b.toNat :=
+public theorem u8_toBitVec_toNat (b : UInt8) : b.toBitVec.toNat = b.toNat :=
   UInt8.toNat_toBitVec b
 
-theorem u8_le_iff_toNat {a b : UInt8} : (a ≤ b) ↔ a.toNat ≤ b.toNat := Iff.rfl
+private theorem u8_le_iff_toNat {a b : UInt8} : (a ≤ b) ↔ a.toNat ≤ b.toNat := Iff.rfl
 
-theorem bv64_u8_eq {b k : UInt8} :
+private theorem bv64_u8_eq {b k : UInt8} :
     BitVec.ofNat 64 b.toNat = BitVec.ofNat 64 k.toNat ↔ b = k := by grind
 
-theorem bv32_u8_eq {b k : UInt8} :
+private theorem bv32_u8_eq {b k : UInt8} :
     BitVec.ofNat 32 b.toNat = BitVec.ofNat 32 k.toNat ↔ b = k := by grind
 
-theorem bv64_add1_eq_add_succ {base : BitVec 64} {k : Nat} :
+public theorem bv64_add1_eq_add_succ {base : BitVec 64} {k : Nat} :
     base + BitVec.ofNat 64 k + 1#64 = base + BitVec.ofNat 64 (k + 1) := by
   grind
 
-theorem isWsWord_ofUInt8 (b : UInt8) :
+public theorem isWsWord_ofUInt8 (b : UInt8) :
     isWsWord (BitVec.ofNat 64 b.toNat) = isDimacsWs b := by
   unfold isWsWord isDimacsWs; grind [BitVec.ule]
 
-theorem isDigitWord_ofUInt8 (b : UInt8) :
+public theorem isDigitWord_ofUInt8 (b : UInt8) :
     isDigitWord (BitVec.ofNat 64 b.toNat) = isDimacsDigit b := by
   unfold isDigitWord isDimacsDigit; grind [BitVec.ule]
 
-theorem i8_sext32_sgt_zero (b : UInt8) :
+public theorem i8_sext32_sgt_zero (b : UInt8) :
     (0#32).slt (b.toBitVec.signExtend 32) = i8BytePos b := by
   grind [i8BytePos, BitVec.slt]
 
-theorem i8_sext32_slt_zero (b : UInt8) :
+public theorem i8_sext32_slt_zero (b : UInt8) :
     (b.toBitVec.signExtend 32).slt 0#32 = i8ByteNeg b := by
   grind [i8ByteNeg, BitVec.slt]
 
-theorem bv64_add_ofNat_toNat {base : BitVec 64} {n : Nat} (h : base.toNat + n < 2 ^ 64) :
+private theorem bv64_add_ofNat_toNat {base : BitVec 64} {n : Nat}
+    (h : base.toNat + n < 2 ^ 64) :
     (base + BitVec.ofNat 64 n).toNat = base.toNat + n := by
   grind
 
-theorem cursor_ult_eq {base : BitVec 64} {i n : Nat}
+private theorem cursor_ult_eq {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
     (base + BitVec.ofNat 64 i).ult (base + BitVec.ofNat 64 n) = decide (i < n) := by
   grind [BitVec.ult]
 
-theorem cursor_ule_rev_eq {base : BitVec 64} {i n : Nat}
+private theorem cursor_ule_rev_eq {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
     (base + BitVec.ofNat 64 n).ule (base + BitVec.ofNat 64 i) = decide (i = n) := by
   grind [BitVec.ule]
 
-theorem cursor_sub_eq {base : BitVec 64} {i n : Nat}
+private theorem cursor_sub_eq {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
     (base + BitVec.ofNat 64 n) - (base + BitVec.ofNat 64 i) = BitVec.ofNat 64 (n - i) := by
   grind
 
-theorem cursor_lt_of_mod_lt {base : BitVec 64} {k n : Nat}
+public theorem cursor_lt_of_mod_lt {base : BitVec 64} {k n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hlt : (base.toNat + k) % 2 ^ 64 < (base.toNat + n) % 2 ^ 64) : k < n := by
   let _ := hfit; grind
 
-theorem cursor_eq_of_not_mod_lt {base : BitVec 64} {k n : Nat}
+public theorem cursor_eq_of_not_mod_lt {base : BitVec 64} {k n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hle : ¬(base.toNat + k) % 2 ^ 64 < (base.toNat + n) % 2 ^ 64) : k = n := by
   grind
 
-theorem cursor_eq_of_mod_le {base cur : BitVec 64} {k n : Nat}
+public theorem cursor_eq_of_mod_le {base cur : BitVec 64} {k n : Nat}
     (hcur : cur = base + BitVec.ofNat 64 k) (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hle : (base.toNat + n) % 2 ^ 64 ≤ cur.toNat) : k = n := by
   grind
 
-theorem cursor_lt_of_not_mod_le {base cur : BitVec 64} {k n : Nat}
+public theorem cursor_lt_of_not_mod_le {base cur : BitVec 64} {k n : Nat}
     (hcur : cur = base + BitVec.ofNat 64 k) (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hlt : ¬(base.toNat + n) % 2 ^ 64 ≤ cur.toNat) : k < n := by
   grind
 
-theorem cursor_eq_of_mod_le_nat {base : BitVec 64} {k n : Nat}
+public theorem cursor_eq_of_mod_le_nat {base : BitVec 64} {k n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hle : (base.toNat + n) % 2 ^ 64 ≤ (base.toNat + k) % 2 ^ 64) : k = n := by
   grind
 
-theorem cursor_lt_of_not_mod_le_nat {base : BitVec 64} {k n : Nat}
+public theorem cursor_lt_of_not_mod_le_nat {base : BitVec 64} {k n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hk : k ≤ n)
     (hlt : ¬(base.toNat + n) % 2 ^ 64 ≤ (base.toNat + k) % 2 ^ 64) : k < n := by
   let _ := hfit; grind
 
-theorem drop_eq_cons_of_lt {α : Type _} {bs : List α} {i : Nat} (hi : i < bs.length) :
+public theorem drop_eq_cons_of_lt {α : Type _} {bs : List α} {i : Nat} (hi : i < bs.length) :
     bs.drop i = bs[i] :: bs.drop (i + 1) := by
   simp
 
-theorem bv_encode_neg_lit (v : Nat) (hv1 : 1 ≤ v) (hv : v < dimacsBound) :
+public theorem bv_encode_neg_lit (v : Nat) (hv1 : 1 ≤ v) (hv : v < dimacsBound) :
     ((BitVec.ofNat 64 v - 1#64) <<< (1 : Nat)) ||| 1#64 =
       BitVec.ofNat 64 (mkLit (v - 1) false) := by
   unfold dimacsBound mkLit at *
   apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
 
-theorem bv_encode_pos_lit (v : Nat) (hv1 : 1 ≤ v) (hv : v < dimacsBound) :
+public theorem bv_encode_pos_lit (v : Nat) (hv1 : 1 ≤ v) (hv : v < dimacsBound) :
     (BitVec.ofNat 64 v - 1#64) <<< (1 : Nat) = BitVec.ofNat 64 (mkLit (v - 1) true) := by
   unfold dimacsBound mkLit at *; grind
 
-theorem bv_lit_var_addr {l : Nat} (hl : l < 2 * dimacsBound) :
+public theorem bv_lit_var_addr {l : Nat} (hl : l < 2 * dimacsBound) :
     ((BitVec.ofNat 64 l >>> (1 : Nat)) <<< (1 : Nat)) = BitVec.ofNat 64 (2 * litVar l) := by
   unfold dimacsBound litVar at *; grind
 
-theorem bv_lit_sign_zero_iff {l : Nat} (hl : l < 2 * dimacsBound) :
+public theorem bv_lit_sign_zero_iff {l : Nat} (hl : l < 2 * dimacsBound) :
     (BitVec.ofNat 64 l &&& 1#64 = 0#64) ↔ litSign l = false := by
   unfold dimacsBound litSign at *; grind
 
@@ -141,7 +140,7 @@ private theorem dimacs_dimacsBound_eq : Dimacs.dimacsBound = dimacsBound := rfl
 private theorem dimacs_skipWsComments_eq : Dimacs.skipWsComments = skipWsComments := rfl
 private theorem dimacs_parseNat_eq : Dimacs.parseNat = parseNat := rfl
 
-theorem skipWsCommentsAux_true_cons (c : UInt8) (bs : List UInt8) :
+private theorem skipWsCommentsAux_true_cons (c : UInt8) (bs : List UInt8) :
     skipWsCommentsAux true (c :: bs) =
       if c = 10 then skipWsCommentsAux false bs else skipWsCommentsAux true bs := by
   by_cases h : c = 10
@@ -149,7 +148,7 @@ theorem skipWsCommentsAux_true_cons (c : UInt8) (bs : List UInt8) :
   · simp only [h, ↓reduceIte]; dsimp only [skipWsCommentsAux]
     rw [Dimacs.skipWsCommentsAux.eq_3]; exact h
 
-theorem skipWsCommentsAux_false_cons (b : UInt8) (bs : List UInt8) :
+private theorem skipWsCommentsAux_false_cons (b : UInt8) (bs : List UInt8) :
     skipWsCommentsAux false (b :: bs) =
       if isDimacsWs b then skipWsCommentsAux false bs
       else if b == 99 then skipWsCommentsAux true bs else b :: bs := rfl
@@ -163,17 +162,17 @@ private theorem skipWsCommentsAux_length_le (inC : Bool) (bs : List UInt8) :
     · rw [skipWsCommentsAux_false_cons]; grind
     · rw [skipWsCommentsAux_true_cons]; split <;> exact Nat.le_trans (ih _) (by simp)
 
-theorem skipWsComments_length_le (bs : List UInt8) :
+private theorem skipWsComments_length_le (bs : List UInt8) :
     (skipWsComments bs).length ≤ bs.length :=
   skipWsCommentsAux_length_le false bs
 
-theorem skipWsComments_drop_ws {bs : List UInt8} {k : Nat}
+public theorem skipWsComments_drop_ws {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hws : isDimacsWs bs[k] = true) :
     skipWsComments (bs.drop (k + 1)) = skipWsComments (bs.drop k) := by
   rw [drop_eq_cons_of_lt hk]
   simp only [skipWsComments, skipWsCommentsAux_false_cons, hws, ↓reduceIte]
 
-theorem skipWsComments_drop_comment {bs : List UInt8} {k : Nat}
+public theorem skipWsComments_drop_comment {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hc : bs[k] = 99) :
     skipWsCommentsAux true (bs.drop (k + 1)) = skipWsComments (bs.drop k) := by
   rw [drop_eq_cons_of_lt hk]
@@ -181,14 +180,14 @@ theorem skipWsComments_drop_comment {bs : List UInt8} {k : Nat}
   simp only [skipWsComments, skipWsCommentsAux_false_cons, hc, hnw, beq_self_eq_true,
     Bool.false_eq_true, ↓reduceIte]
 
-theorem skipWsComments_drop_stop {bs : List UInt8} {k : Nat}
+public theorem skipWsComments_drop_stop {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hnw : isDimacsWs bs[k] = false) (hnc : bs[k] ≠ 99) :
     skipWsComments (bs.drop k) = bs.drop k := by
   unfold skipWsComments
   rw [drop_eq_cons_of_lt hk, skipWsCommentsAux_false_cons, hnw]
   simp [hnc]
 
-theorem skipWsCommentsAux_true_step {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
+public theorem skipWsCommentsAux_true_step {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
     (if bs[k] = 10 then skipWsComments (bs.drop (k + 1))
       else skipWsCommentsAux true (bs.drop (k + 1))) =
     skipWsCommentsAux true (bs.drop k) := by
@@ -198,49 +197,49 @@ theorem skipWsCommentsAux_true_step {bs : List UInt8} {k : Nat} (hk : k < bs.len
   · simp only [h10, ↓reduceIte]; symm
     dsimp only [skipWsCommentsAux]; exact Dimacs.skipWsCommentsAux.eq_3 _ _ h10
 
-theorem skipWsCommentsAux_true_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
+public theorem skipWsCommentsAux_true_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     skipWsCommentsAux true (bs.drop k) = [] := by
   subst hk; simp [skipWsCommentsAux, Dimacs.skipWsCommentsAux]
 
-theorem skipWsComments_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
+public theorem skipWsComments_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     skipWsComments (bs.drop k) = [] := by
   subst hk; simp [skipWsComments, skipWsCommentsAux, Dimacs.skipWsCommentsAux]
 
-theorem skipWs_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
+public theorem skipWs_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     skipWs (bs.drop k) = [] := by
   subst hk; simp [skipWs, Dimacs.skipWs]
 
-theorem skipWs_drop_ws {bs : List UInt8} {k : Nat}
+public theorem skipWs_drop_ws {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hws : isDimacsWs bs[k] = true) :
     skipWs (bs.drop (k + 1)) = skipWs (bs.drop k) := by
   rw [drop_eq_cons_of_lt hk]
   simp [skipWs, Dimacs.skipWs, dimacs_isDimacsWs_eq, hws]
 
-theorem skipWs_drop_stop {bs : List UInt8} {k : Nat}
+public theorem skipWs_drop_stop {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hnw : isDimacsWs bs[k] = false) :
     skipWs (bs.drop k) = bs.drop k := by
   rw [drop_eq_cons_of_lt hk]
   simp [skipWs, Dimacs.skipWs, dimacs_isDimacsWs_eq, hnw]
 
-theorem skipWs1_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
+public theorem skipWs1_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     skipWs1 (bs.drop k) = none := by
   subst hk; simp [skipWs1]
 
-theorem skipWs1_cons_ws {bs : List UInt8} {k : Nat}
+public theorem skipWs1_cons_ws {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hws : isDimacsWs bs[k] = true) :
     skipWs1 (bs.drop k) = some (skipWs (bs.drop (k + 1))) := by
   rw [drop_eq_cons_of_lt hk]; simp [skipWs1, hws]
 
-theorem skipWs1_cons_nonws {bs : List UInt8} {k : Nat}
+public theorem skipWs1_cons_nonws {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hnw : isDimacsWs bs[k] = false) :
     skipWs1 (bs.drop k) = none := by
   rw [drop_eq_cons_of_lt hk]; simp [skipWs1, hnw]
 
-theorem parseDigitsAux_eof {acc : Nat} {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
+public theorem parseDigitsAux_eof {acc : Nat} {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     parseDigitsAux acc (bs.drop k) = some (acc, []) := by
   subst hk; simp [parseDigitsAux, Dimacs.parseDigitsAux]
 
-theorem parseDigitsAux_digit_step {acc : Nat} {bs : List UInt8} {k : Nat}
+public theorem parseDigitsAux_digit_step {acc : Nat} {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hd : isDimacsDigit bs[k] = true) :
     parseDigitsAux acc (bs.drop k) =
       if acc * 10 + (bs[k].toNat - 48) < dimacsBound then
@@ -250,31 +249,31 @@ theorem parseDigitsAux_digit_step {acc : Nat} {bs : List UInt8} {k : Nat}
   rw [Dimacs.parseDigitsAux.eq_2, dimacs_isDimacsDigit_eq, dimacs_dimacsBound_eq]
   simp [hd]
 
-theorem parseDigitsAux_ws_stop {acc : Nat} {bs : List UInt8} {k : Nat}
+public theorem parseDigitsAux_ws_stop {acc : Nat} {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hd : isDimacsDigit bs[k] = false) (hws : isDimacsWs bs[k] = true) :
     parseDigitsAux acc (bs.drop k) = some (acc, bs.drop k) := by
   rw [drop_eq_cons_of_lt hk]
   simp [parseDigitsAux, Dimacs.parseDigitsAux, dimacs_isDimacsDigit_eq, dimacs_isDimacsWs_eq,
     hd, hws]
 
-theorem parseDigitsAux_other_fail {acc : Nat} {bs : List UInt8} {k : Nat}
+public theorem parseDigitsAux_other_fail {acc : Nat} {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hd : isDimacsDigit bs[k] = false) (hnw : isDimacsWs bs[k] = false) :
     parseDigitsAux acc (bs.drop k) = none := by
   rw [drop_eq_cons_of_lt hk]
   simp [parseDigitsAux, Dimacs.parseDigitsAux, dimacs_isDimacsDigit_eq, dimacs_isDimacsWs_eq,
     hd, hnw]
 
-theorem bv64_digit_sub48 (b : UInt8) (hd : isDimacsDigit b = true) :
+public theorem bv64_digit_sub48 (b : UInt8) (hd : isDimacsDigit b = true) :
     BitVec.ofNat 64 b.toNat - 48#64 = BitVec.ofNat 64 (b.toNat - 48) := by
   unfold isDimacsDigit at hd; grind
 
-theorem bv64_acc_step (acc : Nat) (b : UInt8) (ha : acc < dimacsBound)
+public theorem bv64_acc_step (acc : Nat) (b : UInt8) (ha : acc < dimacsBound)
     (hd : isDimacsDigit b = true) :
     BitVec.ofNat 64 acc * 10#64 + (BitVec.ofNat 64 b.toNat - 48#64) =
       BitVec.ofNat 64 (acc * 10 + (b.toNat - 48)) := by
   unfold dimacsBound isDimacsDigit at *; grind
 
-theorem bv64_acc_ge_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
+public theorem bv64_acc_ge_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
     (hd : isDimacsDigit b = true)
     (hge : BitVec.toNat (268435456 : BitVec 64) ≤
       (acc % 2 ^ 64 * BitVec.toNat (10 : BitVec 64) +
@@ -282,7 +281,7 @@ theorem bv64_acc_ge_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
     ¬acc * 10 + (b.toNat - 48) < dimacsBound := by
   let _ := ha; unfold dimacsBound isDimacsDigit at *; grind
 
-theorem bv64_acc_lt_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
+public theorem bv64_acc_lt_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
     (hd : isDimacsDigit b = true)
     (hlt : ¬BitVec.toNat (268435456 : BitVec 64) ≤
       (acc % 2 ^ 64 * BitVec.toNat (10 : BitVec 64) +
@@ -290,7 +289,7 @@ theorem bv64_acc_lt_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
     acc * 10 + (b.toNat - 48) < dimacsBound := by
   unfold dimacsBound isDimacsDigit at *; grind
 
-@[expose] def parseHeaderAfterP (bs1 : List UInt8) : Option (Nat × Nat × List UInt8) := do
+public def parseHeaderAfterP (bs1 : List UInt8) : Option (Nat × Nat × List UInt8) := do
   let bs2 ← skipWs1 bs1
   match bs2 with
   | 99 :: 110 :: 102 :: bs3 =>
@@ -301,24 +300,25 @@ theorem bv64_acc_lt_bound {acc : Nat} {b : UInt8} (ha : acc < dimacsBound)
     some (mv, nc, bs7)
   | _ => none
 
-theorem parseHeader_of_sw_nil {bs : List UInt8} (h : skipWsComments bs = []) :
+public theorem parseHeader_of_sw_nil {bs : List UInt8} (h : skipWsComments bs = []) :
     parseHeader bs = none := by
   simp [parseHeader, h]
 
-theorem parseHeader_of_sw_ne112 {bs rest : List UInt8} {b : UInt8}
+public theorem parseHeader_of_sw_ne112 {bs rest : List UInt8} {b : UInt8}
     (h : skipWsComments bs = b :: rest) (hne : b ≠ 112) :
     parseHeader bs = none := by
   simp [parseHeader, h, hne]
 
-theorem parseHeader_of_sw_112 {bs rest : List UInt8} (h : skipWsComments bs = 112 :: rest) :
+public theorem parseHeader_of_sw_112 {bs rest : List UInt8}
+    (h : skipWsComments bs = 112 :: rest) :
     parseHeader bs = parseHeaderAfterP rest := by
   simp [parseHeader, parseHeaderAfterP, h]; rfl
 
-theorem parseHeaderAfterP_of_none {bs1 : List UInt8} (h1 : skipWs1 bs1 = none) :
+public theorem parseHeaderAfterP_of_none {bs1 : List UInt8} (h1 : skipWs1 bs1 = none) :
     parseHeaderAfterP bs1 = none := by
   simp [parseHeaderAfterP, h1]
 
-theorem parseHeaderAfterP_of_short {bs1 bs2 : List UInt8} (h1 : skipWs1 bs1 = some bs2)
+public theorem parseHeaderAfterP_of_short {bs1 bs2 : List UInt8} (h1 : skipWs1 bs1 = some bs2)
     (hs : bs2.length < 3) :
     parseHeaderAfterP bs1 = none := by
   rcases bs2 with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩
@@ -327,13 +327,13 @@ theorem parseHeaderAfterP_of_short {bs1 bs2 : List UInt8} (h1 : skipWs1 bs1 = so
   · simp [parseHeaderAfterP, h1]
   · simp at hs; omega
 
-theorem parseHeaderAfterP_of_ne {bs1 bs3 : List UInt8} {a b c : UInt8}
+public theorem parseHeaderAfterP_of_ne {bs1 bs3 : List UInt8} {a b c : UInt8}
     (h1 : skipWs1 bs1 = some (a :: b :: c :: bs3)) (hne : a ≠ 99 ∨ b ≠ 110 ∨ c ≠ 102) :
     parseHeaderAfterP bs1 = none := by
   simp only [parseHeaderAfterP, h1, bind, Option.bind]
   rcases hne with h | h | h <;> simp [h]
 
-theorem parseHeaderAfterP_of_cnf {bs1 bs3 : List UInt8}
+private theorem parseHeaderAfterP_of_cnf {bs1 bs3 : List UInt8}
     (h1 : skipWs1 bs1 = some (99 :: 110 :: 102 :: bs3)) :
     parseHeaderAfterP bs1 = (do
       let bs4 ← skipWs1 bs3
@@ -343,20 +343,20 @@ theorem parseHeaderAfterP_of_cnf {bs1 bs3 : List UInt8}
       some (mv, nc, bs7)) := by
   simp [parseHeaderAfterP, h1]
 
-theorem parseHeaderAfterP_cnf_ws2_none {bs1 bs3 : List UInt8}
+public theorem parseHeaderAfterP_cnf_ws2_none {bs1 bs3 : List UInt8}
     (h1 : skipWs1 bs1 = some (99 :: 110 :: 102 :: bs3))
     (h2 : skipWs1 bs3 = none) :
     parseHeaderAfterP bs1 = none := by
   simp [parseHeaderAfterP, h1, h2]
 
-theorem parseHeaderAfterP_cnf_nat1_none {bs1 bs3 bs4 : List UInt8}
+public theorem parseHeaderAfterP_cnf_nat1_none {bs1 bs3 bs4 : List UInt8}
     (h1 : skipWs1 bs1 = some (99 :: 110 :: 102 :: bs3))
     (h2 : skipWs1 bs3 = some bs4)
     (h3 : parseNat bs4 = none) :
     parseHeaderAfterP bs1 = none := by
   simp [parseHeaderAfterP, h1, h2, h3]
 
-theorem parseHeaderAfterP_cnf_ws3_none {bs1 bs3 bs4 bs5 : List UInt8} {mv : Nat}
+public theorem parseHeaderAfterP_cnf_ws3_none {bs1 bs3 bs4 bs5 : List UInt8} {mv : Nat}
     (h1 : skipWs1 bs1 = some (99 :: 110 :: 102 :: bs3))
     (h2 : skipWs1 bs3 = some bs4)
     (h3 : parseNat bs4 = some (mv, bs5))
@@ -364,7 +364,7 @@ theorem parseHeaderAfterP_cnf_ws3_none {bs1 bs3 bs4 bs5 : List UInt8} {mv : Nat}
     parseHeaderAfterP bs1 = none := by
   simp [parseHeaderAfterP, h1, h2, h3, h4]
 
-theorem parseHeaderAfterP_cnf_nat2_none {bs1 bs3 bs4 bs5 bs6 : List UInt8} {mv : Nat}
+public theorem parseHeaderAfterP_cnf_nat2_none {bs1 bs3 bs4 bs5 bs6 : List UInt8} {mv : Nat}
     (h1 : skipWs1 bs1 = some (99 :: 110 :: 102 :: bs3))
     (h2 : skipWs1 bs3 = some bs4)
     (h3 : parseNat bs4 = some (mv, bs5))
@@ -373,7 +373,7 @@ theorem parseHeaderAfterP_cnf_nat2_none {bs1 bs3 bs4 bs5 bs6 : List UInt8} {mv :
     parseHeaderAfterP bs1 = none := by
   simp [parseHeaderAfterP, h1, h2, h3, h4, h5]
 
-theorem parseHeaderAfterP_cnf_some {bs1 bs3 bs4 bs5 bs6 bs7 : List UInt8} {mv nc : Nat}
+public theorem parseHeaderAfterP_cnf_some {bs1 bs3 bs4 bs5 bs6 bs7 : List UInt8} {mv nc : Nat}
     (h1 : skipWs1 bs1 = some (99 :: 110 :: 102 :: bs3))
     (h2 : skipWs1 bs3 = some bs4)
     (h3 : parseNat bs4 = some (mv, bs5))
@@ -382,13 +382,14 @@ theorem parseHeaderAfterP_cnf_some {bs1 bs3 bs4 bs5 bs6 bs7 : List UInt8} {mv nc
     parseHeaderAfterP bs1 = some (mv, nc, bs7) := by
   simp [parseHeaderAfterP, h1, h2, h3, h4, h5]
 
-theorem skipWsComments_drop_idx {bs : List UInt8} {i0 j : Nat}
+private theorem skipWsComments_drop_idx {bs : List UInt8} {i0 j : Nat}
     (hdrop : bs.drop j = skipWsComments (bs.drop i0))
     (hj : j ≤ bs.length) :
     j = bs.length - (skipWsComments (bs.drop i0)).length := by
   have := congrArg List.length hdrop; grind
 
-theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat} {rest : List UInt8}
+private theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat}
+    {rest : List UInt8}
     (hacc : acc < dimacsBound) (h : parseDigitsAux acc bs = some (v, rest)) :
     v < dimacsBound := by
   induction bs generalizing acc with
@@ -406,7 +407,7 @@ theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat} {rest : 
       · simp at h; obtain ⟨rfl, _⟩ := h; exact hacc
       · cases h
 
-theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
+private theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
     (h : parseNat bs = some (v, rest)) : v < dimacsBound := by
   cases bs with
   | nil => nomatch h
@@ -436,7 +437,7 @@ private theorem parseDigitsAux_length_le {acc : Nat} {bs : List UInt8} {v : Nat}
     · by_cases hws : isDimacsWs b <;>
         simp only [hd, hws, Bool.false_eq_true, ↓reduceIte] at h <;> cases h; exact Nat.le_refl _
 
-theorem parseNat_length_lt {bs : List UInt8} {v : Nat} {rest : List UInt8}
+private theorem parseNat_length_lt {bs : List UInt8} {v : Nat} {rest : List UInt8}
     (h : parseNat bs = some (v, rest)) : rest.length < bs.length := by
   cases bs with
   | nil => nomatch h
@@ -446,7 +447,7 @@ theorem parseNat_length_lt {bs : List UInt8} {v : Nat} {rest : List UInt8}
     · have hle := parseDigitsAux_length_le h; simp only [List.length_cons]; omega
     · nomatch h
 
-theorem nextLitPure_endClause_length_lt {mv : Nat} {bs rest : List UInt8}
+private theorem nextLitPure_endClause_length_lt {mv : Nat} {bs rest : List UInt8}
     (h : nextLitPure mv bs = .endClause rest) : rest.length < bs.length := by
   unfold nextLitPure at h
   have hsw_len := skipWsComments_length_le bs
@@ -473,7 +474,7 @@ theorem nextLitPure_endClause_length_lt {mv : Nat} {bs rest : List UInt8}
           omega
         | succ k => by_cases hc : k + 1 ≤ mv <;> simp [hc] at h
 
-theorem nextLitPure_lit_bounds {mv l : Nat} {bs rest : List UInt8}
+public theorem nextLitPure_lit_bounds {mv l : Nat} {bs rest : List UInt8}
     (h : nextLitPure mv bs = .lit l rest) :
     l < 2 * mv ∧ l < 2 * dimacsBound ∧ rest.length < bs.length := by
   unfold nextLitPure at h
@@ -530,7 +531,7 @@ private theorem parseClauseAux_succ_pos' {fuel mv : Nat} {acc : List (Literal Na
   · exact absurd (List.cons.inj ‹_›).1 hb
   · cases ‹b :: tail = _ :: _›; rfl
 
-theorem parseClauseAux_eq_nextLitPure (fuel mv : Nat) (acc : List (Literal Nat))
+public theorem parseClauseAux_eq_nextLitPure (fuel mv : Nat) (acc : List (Literal Nat))
     (bs : List UInt8) :
     parseClauseAux (fuel + 1) mv acc bs =
       match nextLitPure mv bs with
@@ -575,7 +576,7 @@ theorem parseClauseAux_eq_nextLitPure (fuel mv : Nat) (acc : List (Literal Nat))
               Nat.add_sub_cancel, decide_true, ↓reduceIte, hlit]
           · simp [hle]
 
-theorem parseClauseAux_fuel_irrel {f1 f2 mv : Nat} {acc : List (Literal Nat)}
+public theorem parseClauseAux_fuel_irrel {f1 f2 mv : Nat} {acc : List (Literal Nat)}
     {bs : List UInt8} (h1 : bs.length < f1) (h2 : bs.length < f2) :
     parseClauseAux f1 mv acc bs = parseClauseAux f2 mv acc bs := by
   induction f1 generalizing f2 acc bs with
@@ -592,7 +593,8 @@ theorem parseClauseAux_fuel_irrel {f1 f2 mv : Nat} {acc : List (Literal Nat)}
         have ⟨_, _, hlt⟩ := nextLitPure_lit_bounds hn
         exact ih (by omega) (by omega)
 
-theorem parseClauseAux_vars_pos {fuel mv : Nat} {acc : List (Literal Nat)} {bs : List UInt8}
+private theorem parseClauseAux_vars_pos {fuel mv : Nat} {acc : List (Literal Nat)}
+    {bs : List UInt8}
     {cl : CNF.Clause Nat} {rest : List UInt8}
     (hacc : ∀ lit ∈ acc, 1 ≤ lit.1) (h : parseClauseAux fuel mv acc bs = some (cl, rest)) :
     ∀ lit ∈ cl.literals, 1 ≤ lit.1 := by
@@ -603,7 +605,8 @@ theorem parseClauseAux_vars_pos {fuel mv : Nat} {acc : List (Literal Nat)} {bs :
     cases hn : nextLitPure mv bs <;>
       grind [kissatLitToDimacsLiteral, CNF.Clause.literals_ofLiterals]
 
-theorem checkClauseValsAux_fuel_irrel {f1 f2 mv : Nat} {valsBytes : List UInt8} {sat : Bool}
+public theorem checkClauseValsAux_fuel_irrel {f1 f2 mv : Nat} {valsBytes : List UInt8}
+    {sat : Bool}
     {bs : List UInt8} (h1 : bs.length < f1) (h2 : bs.length < f2) :
     checkClauseValsAux f1 mv valsBytes sat bs = checkClauseValsAux f2 mv valsBytes sat bs := by
   induction f1 generalizing f2 sat bs with

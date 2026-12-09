@@ -26,9 +26,7 @@ open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
-public section
-
-theorem kissat_config_stable_wp (Γ : Env)
+public theorem kissat_config_stable_wp (Γ : Env)
     (hGet : Γ.Has "kissat_config_get" configGetSpec) :
     ∀ a m Q X, configStableSpec a m Q X →
       Func.wp Γ Src.Config.kissat_config_stable_body a m Q X := by
@@ -63,7 +61,5 @@ theorem kissat_config_stable_wp (Γ : Env)
         rw [hb1, hb2] at hres; simp only [Bool.false_eq_true, ↓reduceIte] at hres
         refine Eq.mpr ?_ (hQ _ _ (by assumption) (by assumption) hm)
         congr 2; exact hres.symm
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

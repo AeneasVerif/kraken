@@ -41,9 +41,7 @@ local macro "cfg_set_branch" hFn:ident cfgId:ident cid:ident hOfId:ident presetO
         rename_i ext' m' hInit' hEq' hWm' hNe' hWord' hm'
         exact $hQ ext' m' hInit' hEq' hWm' hNe' (hWord' $presetOk) hm'))
 
-public section
-
-theorem kissat_set_configuration_wp (Γ : Env)
+public theorem kissat_set_configuration_wp (Γ : Env)
     (hDef : Γ.Has "kissat_config_default" (configPresetSetSpec cfgDefault))
     (hPlain : Γ.Has "kissat_config_plain" (configPresetSetSpec cfgPlain))
     (hBasic : Γ.Has "kissat_config_basic" (configPresetSetSpec cfgBasic))
@@ -73,7 +71,5 @@ theorem kissat_set_configuration_wp (Γ : Env)
         have h4 : cfgId ≠ cfgIdUnsat := by assumption
         rw [cfgOfId?_none h0 h1 h2 h3 h4] at hQ
         exact hQ
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

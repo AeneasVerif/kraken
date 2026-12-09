@@ -19,8 +19,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 set_option autoImplicit false
 set_option framecalc.check true
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
@@ -104,7 +102,7 @@ private theorem sat_or_slt (valsBytes : List UInt8) {l mv : Nat} (sat b : Bool)
   change (BitVec.signExtend 32 _).slt 0#32 = b at hc
   rw [hc]
 
-theorem kissat_check_model_wp (Γ : Env)
+public theorem kissat_check_model_wp (Γ : Env)
     (hHdr : Γ.Has "kissat_parse_header" kissatParseHeaderSpec)
     (hNL : Γ.Has "kissat_next_lit" kissatNextLitSpec)
     (hSwc : Γ.Has "kissat_skip_ws_comments" kissatSkipWsCommentsSpec) :

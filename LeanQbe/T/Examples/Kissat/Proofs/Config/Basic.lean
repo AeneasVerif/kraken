@@ -21,30 +21,28 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Config
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec.Config
 
-public section
-
 /-! ## 1. Initialization Bit & `cfgHasFlag` Simplification -/
 
-theorem bit63_cfgFlagInit : cfgFlagInit[63] = true := by decide
+private theorem bit63_cfgFlagInit : cfgFlagInit[63] = true := by decide
 
-theorem or_cfgFlagInit_and_eq_zero (x : BitVec 64) :
+private theorem or_cfgFlagInit_and_eq_zero (x : BitVec 64) :
     ((x ||| cfgFlagInit) &&& cfgFlagInit == 0#64) = false := by
   rw [beq_eq_false_iff_ne]
   intro h
   have h63 := congrArg (fun b : BitVec 64 => b[63]) h
   simp [BitVec.getElem_and, BitVec.getElem_or, bit63_cfgFlagInit] at h63
 
-theorem cfgFlagInit_or_and_eq_zero (x : BitVec 64) :
+private theorem cfgFlagInit_or_and_eq_zero (x : BitVec 64) :
     ((cfgFlagInit ||| x) &&& cfgFlagInit == 0#64) = false := by
   rw [BitVec.or_comm]
   exact or_cfgFlagInit_and_eq_zero x
 
-theorem cfgDecodeWm4_zero : cfgDecodeWm4 0#64 = cfgDefault := by decide
+private theorem cfgDecodeWm4_zero : cfgDecodeWm4 0#64 = cfgDefault := by decide
 
-theorem cfgDefault_and_init_eq_zero : ((cfgDefault &&& cfgFlagInit) == 0#64) = false := by
+private theorem cfgDefault_and_init_eq_zero : ((cfgDefault &&& cfgFlagInit) == 0#64) = false := by
   decide
 
-theorem cfgWordOfExt_and_init_eq_zero (ext : List (BitVec 64)) :
+private theorem cfgWordOfExt_and_init_eq_zero (ext : List (BitVec 64)) :
     ((cfgWordOfExt ext &&& cfgFlagInit) == 0#64) = false := by
   unfold cfgWordOfExt
   split
@@ -54,26 +52,26 @@ theorem cfgWordOfExt_and_init_eq_zero (ext : List (BitVec 64)) :
     · exact cfgFlagInit_or_and_eq_zero _
   · exact cfgDefault_and_init_eq_zero
 
-theorem cfgHasFlag_cfgWordOfExt (ext : List (BitVec 64)) (flag : BitVec 64) :
+private theorem cfgHasFlag_cfgWordOfExt (ext : List (BitVec 64)) (flag : BitVec 64) :
     cfgHasFlag (cfgWordOfExt ext) flag = ((cfgWordOfExt ext &&& flag) != 0#64) := by
   unfold cfgHasFlag
   rw [cfgWordOfExt_and_init_eq_zero]
   rfl
 
-theorem cfgStableVal_cfgWordOfExt (ext : List (BitVec 64)) :
+public theorem cfgStableVal_cfgWordOfExt (ext : List (BitVec 64)) :
     cfgStableVal (cfgWordOfExt ext) =
       if (cfgWordOfExt ext &&& cfgFlagStableOnly) != 0#64 then cfgStablePlainVal
       else if (cfgWordOfExt ext &&& cfgFlagFocusedOnly) != 0#64 then cfgStableUnsatVal
       else cfgStableDefaultVal := by
   simp [cfgStableVal, cfgHasFlag_cfgWordOfExt]
 
-theorem cfgTargetVal_cfgWordOfExt (ext : List (BitVec 64)) :
+public theorem cfgTargetVal_cfgWordOfExt (ext : List (BitVec 64)) :
     cfgTargetVal (cfgWordOfExt ext) =
       if (cfgWordOfExt ext &&& cfgFlagTargetSat) != 0#64 then cfgTargetSatVal
       else cfgTargetDefault := by
   simp [cfgTargetVal, cfgHasFlag_cfgWordOfExt]
 
-theorem cfgRestartintVal_cfgWordOfExt (ext : List (BitVec 64)) :
+public theorem cfgRestartintVal_cfgWordOfExt (ext : List (BitVec 64)) :
     cfgRestartintVal (cfgWordOfExt ext) =
       if (cfgWordOfExt ext &&& cfgFlagRestartintSat) != 0#64 then cfgRestartintSatVal
       else cfgRestartintDefault := by
@@ -81,11 +79,11 @@ theorem cfgRestartintVal_cfgWordOfExt (ext : List (BitVec 64)) :
 
 /-! ## 2. Watermark Read/Write Invariants -/
 
-theorem m6WmCfg_idx_eq : m6WWmBase + (4#64).toNat = m6WmCfgIdx := by decide
+public theorem m6WmCfg_idx_eq : m6WWmBase + (4#64).toNat = m6WmCfgIdx := by decide
 
-theorem m6WmCfg_lt_eight : (4#64).toNat < 8 := by decide
+private theorem m6WmCfg_lt_eight : (4#64).toNat < 8 := by decide
 
-theorem cfgDecodeWm4_of_wmGet {ext ext' : List (BitVec 64)}
+public theorem cfgDecodeWm4_of_wmGet {ext ext' : List (BitVec 64)}
     (hExt : M6ExtOk ext)
     (hEq : M6ExtInitOk ext → ext' = ext)
     (hZero : ¬ M6ExtInitOk ext → ∀ j, 26 ≤ j → j < 32 → ext'[j]? = some 0#64) :
@@ -102,7 +100,7 @@ theorem cfgDecodeWm4_of_wmGet {ext ext' : List (BitVec 64)}
     simp only [hNotMagic, ↓reduceIte]
     exact cfgDecodeWm4_zero
 
-theorem wmGet_rawWm4 {ext ext' : List (BitVec 64)}
+public theorem wmGet_rawWm4 {ext ext' : List (BitVec 64)}
     (hExt : M6ExtOk ext)
     (hEq : M6ExtInitOk ext → ext' = ext)
     (hZero : ¬ M6ExtInitOk ext → ∀ j, 26 ≤ j → j < 32 → ext'[j]? = some 0#64) :
@@ -139,7 +137,7 @@ private theorem getLsbD_cfgFlagInit (i : Nat) (hi : i < 64) :
     BitVec.getLsbD_ofNat, Nat.testBit_two_pow]
   grind
 
-theorem cfgDecodeWm4_encodeWm4 (old preset : BitVec 64) (hOk : CfgPresetOk preset) :
+private theorem cfgDecodeWm4_encodeWm4 (old preset : BitVec 64) (hOk : CfgPresetOk preset) :
     cfgDecodeWm4 (cfgEncodeWm4 old preset) = preset := by
   unfold cfgDecodeWm4 cfgEncodeWm4
   rw [or_cfgFlagInit_and_eq_zero]
@@ -170,7 +168,7 @@ theorem cfgDecodeWm4_encodeWm4 (old preset : BitVec 64) (hOk : CfgPresetOk prese
     · simp only [h19, hi63, decide_false, Bool.or_false, Bool.and_false] at hMask
       simp [h19, hi63, getLsbD_cfgFlagInit i hi, getLsbD_m6WmCfgBitsMask i hi, hMask]
 
-theorem cfgWordOfExt_after_encode {ext : List (BitVec 64)} {raw preset : BitVec 64}
+public theorem cfgWordOfExt_after_encode {ext : List (BitVec 64)} {raw preset : BitVec 64}
     (hInit : M6ExtInitOk ext)
     (hWm : ext[m6WmCfgIdx]? = some (cfgEncodeWm4 raw preset))
     (hOk : CfgPresetOk preset) :
@@ -179,37 +177,35 @@ theorem cfgWordOfExt_after_encode {ext : List (BitVec 64)} {raw preset : BitVec 
   simp only [hInit.2, ↓reduceIte, hWm, Option.getD_some]
   exact cfgDecodeWm4_encodeWm4 raw preset hOk
 
-theorem cfgPresetOk_default : CfgPresetOk cfgDefault := ⟨by decide, by decide⟩
-theorem cfgPresetOk_plain : CfgPresetOk cfgPlain := ⟨by decide, by decide⟩
-theorem cfgPresetOk_basic : CfgPresetOk cfgBasic := ⟨by decide, by decide⟩
-theorem cfgPresetOk_sat : CfgPresetOk cfgSat := ⟨by decide, by decide⟩
-theorem cfgPresetOk_unsat : CfgPresetOk cfgUnsat := ⟨by decide, by decide⟩
+public theorem cfgPresetOk_default : CfgPresetOk cfgDefault := ⟨by decide, by decide⟩
+public theorem cfgPresetOk_plain : CfgPresetOk cfgPlain := ⟨by decide, by decide⟩
+public theorem cfgPresetOk_basic : CfgPresetOk cfgBasic := ⟨by decide, by decide⟩
+public theorem cfgPresetOk_sat : CfgPresetOk cfgSat := ⟨by decide, by decide⟩
+public theorem cfgPresetOk_unsat : CfgPresetOk cfgUnsat := ⟨by decide, by decide⟩
 
-theorem ext_set_wm_self {ext : List (BitVec 64)} (hExt : M6ExtOk ext) (val : BitVec 64) :
+public theorem ext_set_wm_self {ext : List (BitVec 64)} (hExt : M6ExtOk ext) (val : BitVec 64) :
     (ext.set m6WmCfgIdx val)[m6WmCfgIdx]? = some val := by
   have hlt : m6WmCfgIdx < ext.length := by
     rw [hExt]
     decide
   rw [List.getElem?_set_self hlt]
 
-theorem ext_set_wm_ne (ext : List (BitVec 64)) (val : BitVec 64) {j : Nat}
+public theorem ext_set_wm_ne (ext : List (BitVec 64)) (val : BitVec 64) {j : Nat}
     (hj : j ≠ m6WmCfgIdx) :
     (ext.set m6WmCfgIdx val)[j]? = ext[j]? :=
   List.getElem?_set_ne hj.symm
 
-theorem cfgOfId?_default : cfgOfId? cfgIdDefault = some cfgDefault := by decide
-theorem cfgOfId?_plain : cfgOfId? cfgIdPlain = some cfgPlain := by decide
-theorem cfgOfId?_basic : cfgOfId? cfgIdBasic = some cfgBasic := by decide
-theorem cfgOfId?_sat : cfgOfId? cfgIdSat = some cfgSat := by decide
-theorem cfgOfId?_unsat : cfgOfId? cfgIdUnsat = some cfgUnsat := by decide
+public theorem cfgOfId?_default : cfgOfId? cfgIdDefault = some cfgDefault := by decide
+public theorem cfgOfId?_plain : cfgOfId? cfgIdPlain = some cfgPlain := by decide
+public theorem cfgOfId?_basic : cfgOfId? cfgIdBasic = some cfgBasic := by decide
+public theorem cfgOfId?_sat : cfgOfId? cfgIdSat = some cfgSat := by decide
+public theorem cfgOfId?_unsat : cfgOfId? cfgIdUnsat = some cfgUnsat := by decide
 
-theorem cfgOfId?_none {cfgId : BitVec 64}
+public theorem cfgOfId?_none {cfgId : BitVec 64}
     (h0 : cfgId ≠ cfgIdDefault) (h1 : cfgId ≠ cfgIdPlain)
     (h2 : cfgId ≠ cfgIdBasic) (h3 : cfgId ≠ cfgIdSat) (h4 : cfgId ≠ cfgIdUnsat) :
     cfgOfId? cfgId = none := by
   unfold cfgOfId?
   simp [beq_iff_eq, h0, h1, h2, h3, h4]
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

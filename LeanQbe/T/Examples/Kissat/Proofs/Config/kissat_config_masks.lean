@@ -37,33 +37,29 @@ local macro "cfg_mask_wp" body:ident : tactic =>
       refine Eq.mpr ?_ hQ
       congr 2))
 
-public section
-
-theorem kissat_config_mask_default_wp (Γ : Env) :
+public theorem kissat_config_mask_default_wp (Γ : Env) :
     ∀ a m Q X, maskSpec cfgDefault a m Q X →
       Func.wp Γ Src.Config.kissat_config_mask_default_body a m Q X := by
   cfg_mask_wp Src.Config.kissat_config_mask_default_body
 
-theorem kissat_config_mask_plain_wp (Γ : Env) :
+public theorem kissat_config_mask_plain_wp (Γ : Env) :
     ∀ a m Q X, maskSpec cfgPlain a m Q X →
       Func.wp Γ Src.Config.kissat_config_mask_plain_body a m Q X := by
   cfg_mask_wp Src.Config.kissat_config_mask_plain_body
 
-theorem kissat_config_mask_basic_wp (Γ : Env) :
+public theorem kissat_config_mask_basic_wp (Γ : Env) :
     ∀ a m Q X, maskSpec cfgBasic a m Q X →
       Func.wp Γ Src.Config.kissat_config_mask_basic_body a m Q X := by
   cfg_mask_wp Src.Config.kissat_config_mask_basic_body
 
-theorem kissat_config_mask_sat_wp (Γ : Env) :
+public theorem kissat_config_mask_sat_wp (Γ : Env) :
     ∀ a m Q X, maskSpec cfgSat a m Q X →
       Func.wp Γ Src.Config.kissat_config_mask_sat_body a m Q X := by
   cfg_mask_wp Src.Config.kissat_config_mask_sat_body
 
-theorem kissat_config_mask_unsat_wp (Γ : Env) :
+public theorem kissat_config_mask_unsat_wp (Γ : Env) :
     ∀ a m Q X, maskSpec cfgUnsat a m Q X →
       Func.wp Γ Src.Config.kissat_config_mask_unsat_body a m Q X := by
   cfg_mask_wp Src.Config.kissat_config_mask_unsat_body
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

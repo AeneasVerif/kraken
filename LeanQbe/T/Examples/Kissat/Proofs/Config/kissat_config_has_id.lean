@@ -25,9 +25,7 @@ open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open scoped LeanQbe.T.FC
 
-public section
-
-theorem kissat_config_has_id_wp (Γ : Env) :
+public theorem kissat_config_has_id_wp (Γ : Env) :
     ∀ a m Q X, hasIdSpec a m Q X →
       Func.wp Γ Src.Config.kissat_config_has_id_body a m Q X := by
   rintro ⟨cfgId, ⟨⟩⟩ m Q X hQ
@@ -37,7 +35,5 @@ theorem kissat_config_has_id_wp (Γ : Env) :
   ftactic =>
     refine Eq.mpr ?_ hQ
     congr 2
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

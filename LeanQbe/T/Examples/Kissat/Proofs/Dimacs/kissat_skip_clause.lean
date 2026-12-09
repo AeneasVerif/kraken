@@ -17,8 +17,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 set_option autoImplicit false
 set_option framecalc.check true
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open Std.Sat
@@ -39,7 +37,7 @@ private theorem loadVal_dimacs_cur (d : KissatDimacs) (d_ptr : BitVec 64)
   obtain ⟨F, hF⟩ := hcell
   exact loadVal_cell64 hF
 
-theorem kissat_skip_clause_wp (Γ : Env)
+public theorem kissat_skip_clause_wp (Γ : Env)
     (hNL : Γ.Has "kissat_next_lit" kissatNextLitSpec) :
     ∀ xs m Q X, kissatSkipClauseSpec xs m Q X →
       Func.wp Γ kissat_skip_clause_body xs m Q X := by
