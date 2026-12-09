@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.Hare.Surface
 
-@[expose] public section
+public section
 
 open LeanQbe.T.Frontend.Hare (IntTy HareTy evalIntCast)
 
@@ -67,7 +67,7 @@ inductive SType where
   | struct_ (packed : Bool) (fields : List (String × SType))
   | tagged (members : List SType)
   | named (name : String)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Whether a surface type carries an outer `const` qualifier. -/
 def SType.isConst : SType → Bool
@@ -77,7 +77,7 @@ def SType.isConst : SType → Bool
 /-- Surface unary operators (§6.7.35). -/
 inductive UnOpKind where
   | neg | bitNot | boolNot | deref
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Surface binary operators (§6.7.37–42). -/
 inductive BinOpKind where
@@ -86,7 +86,7 @@ inductive BinOpKind where
   | bitAnd | bitOr | bitXor
   | eq | ne | lt | le | gt | ge
   | logAnd | logOr | logXor
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Whether a binary operator is a comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`). -/
 def BinOpKind.isCmp : BinOpKind → Bool
@@ -100,7 +100,7 @@ inductive AssignOpKind where
   | shlEq | shrEq
   | andEq | orEq | xorEq
   | logAndEq | logOrEq | logXorEq
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Map a compound assignment operator (`op=`) to its underlying binary operator. -/
 def AssignOpKind.toBinOp? : AssignOpKind → Option BinOpKind
@@ -124,19 +124,18 @@ inductive BindingPat where
   | var (name : String)
   | discard
   | tuple (names : List (Option String))
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Match arm pattern (§6.7.46). -/
 inductive SMatchPat where
   | typed (bindName? : Option String) (ty : SType)
   | default
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 mutual
   /-- Single `let`/`const` variable binding. -/
   inductive SBinding where
     | mk (isConst : Bool) (pat : BindingPat) (ty? : Option SType) (init : SExpr)
-    deriving Repr
 
   /-- Assignment target (§6.7.47). -/
   inductive SAssignTarget where
@@ -146,7 +145,6 @@ mutual
     | index (slice : SExpr) (idx : SExpr)
     | field (base : SAssignTarget) (fieldName : String)
     | tupleIdx (base : SAssignTarget) (idx : Nat)
-    deriving Repr
 
   /-- `for` loop predicate (§6.7.44). -/
   inductive SForPred where
@@ -156,7 +154,6 @@ mutual
     | full (init : List SBinding) (c : SExpr) (step : SExpr)
     | eachVal (isConst : Bool) (pat : BindingPat) (ty? : Option SType) (slice : SExpr)
     | eachIter (isConst : Bool) (pat : BindingPat) (ty? : Option SType) (iter : SExpr)
-    deriving Repr
 
   /-- Item inside a Hare `expression-list` (§6.7.50). -/
   inductive SStmt where
@@ -164,17 +161,14 @@ mutual
     | binding (bs : List SBinding)
     | defBind (name : String) (ty? : Option SType) (val : SExpr)
     | deferStmt (e : SExpr)
-    deriving Repr
 
   /-- Single `switch` case arm (`case p1, p2 => stmts` or `case => stmts`, §6.7.45). -/
   inductive SSwitchCase where
     | mk (pats : List SExpr) (body : List SStmt)
-    deriving Repr
 
   /-- Single `match` case arm (`case let x: T => stmts` / `case T => stmts` / `case => stmts`). -/
   inductive SMatchCase where
     | mk (pat : SMatchPat) (body : List SStmt)
-    deriving Repr
 
   /-- Hare surface expression (Appendix A §6.7). -/
   inductive SExpr where
@@ -217,7 +211,6 @@ mutual
     | yieldExpr (label? : Option String) (val? : Option SExpr)
     | breakExpr (label? : Option String) (val? : Option SExpr)
     | continueExpr (label? : Option String)
-    deriving Repr
 end
 
 instance : Inhabited SExpr := ⟨.voidLit⟩
@@ -236,12 +229,12 @@ inductive SDecl where
   | constDef (exported : Bool) (name : String) (ty? : Option SType) (val : SExpr)
   | fnDecl (exported : Bool) (name : String) (symName? : Option String)
       (params : List (Option String × SType)) (retTy : SType) (body : SExpr)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Parsed Hare surface module (`sub-unit`, §6.13). -/
 structure SModule where
   decls : List SDecl
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-! ## Pure Type Algebra, Constant Evaluation & Static Analysis -/
 
@@ -252,7 +245,7 @@ inductive ConstVal where
   | bool (b : Bool)
   | rune (c : UInt32)
   | unit
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 def dealiasTy : HareTy → HareTy
   | .alias _ u => dealiasTy u
