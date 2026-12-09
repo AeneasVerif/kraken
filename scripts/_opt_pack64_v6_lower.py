@@ -70,14 +70,14 @@ static void renumber_slots_hot_zero_fn(RawProg *rp, size_t fi, uint16_t *io_ns, 
             case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_AND: case RT_OR: case RT_XOR:
             case RT_SHLM: case RT_LSHR: case RT_ASHR: case RT_ROTL: case RT_ROTR:
             case RT_CMP: case RT_UDIV: case RT_SDIV: case RT_UREM: case RT_SREM: case RT_UDIV0: case RT_SDIV0:
-            case RT_LD4X: case RT_LD1X: case RT_ST4X: case RT_ST1X:
+            case RT_LD4X: case RT_LD1X: case RT_LD8X: case RT_ST4X: case RT_ST1X: case RT_ST8X:
                 r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; r->s2 = perm[r->s2]; break;
             case RT_NEGM: case RT_NOTM: case RT_ADDI: case RT_SUBI: case RT_MULI: case RT_ANDI: case RT_ORI: case RT_XORI:
             case RT_SHLI: case RT_LSHRI: case RT_ASHRI: case RT_ROTLI: case RT_ROTRI:
             case RT_MOV: case RT_ZEXT: case RT_SEXT: case RT_TRUNC: case RT_CMPI:
             case RT_CLZ: case RT_CTZ: case RT_POPCNT: case RT_BSWAP:
-            case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D:
-            case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D:
+            case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D: case RT_LD4D: case RT_LD1D:
+            case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D: case RT_ST4D: case RT_ST1D:
             case RT_JEQ: case RT_JNE: case RT_JULT: case RT_JUGE: case RT_JVGT: case RT_JVGE: case RT_INCJLT:
                 r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; break;
             case RT_MOVI: case RT_JNZ: case RT_JEQI: case RT_JNEI: case RT_JTST: case RT_JNTST: case RT_JSGT8: case RT_JSLT8:
@@ -128,7 +128,7 @@ static inline int raw_is_pure_dead_elim(uint8_t tag) {
 }
 static inline int raw_produces_u32(const RawOp *r) {
     switch (r->tag) {
-        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LDBOOL: case RT_LD4X: case RT_LD1X:
+        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LDBOOL: case RT_LD4X: case RT_LD1X: case RT_LD4D: case RT_LD1D:
         case RT_CMP: case RT_CMPI: case RT_CLZ: case RT_CTZ: case RT_POPCNT: return 1;
         case RT_MOVI: case RT_ANDI: return r->imm <= 0xffffffffULL;
         case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_ADDI: case RT_SUBI: case RT_MULI:
@@ -144,19 +144,19 @@ static void rewrite_reads(RawOp *r, const uint8_t *cmap, const uint64_t *dirty) 
         case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_AND: case RT_OR: case RT_XOR:
         case RT_SHLM: case RT_LSHR: case RT_ASHR: case RT_ROTL: case RT_ROTR:
         case RT_CMP: case RT_UDIV: case RT_SDIV: case RT_UREM: case RT_SREM: case RT_UDIV0: case RT_SDIV0:
-        case RT_LD4X: case RT_LD1X: r->s1 = cm_get(cmap, dirty, r->s1); r->s2 = cm_get(cmap, dirty, r->s2); break;
+        case RT_LD4X: case RT_LD1X: case RT_LD8X: r->s1 = cm_get(cmap, dirty, r->s1); r->s2 = cm_get(cmap, dirty, r->s2); break;
         case RT_NEGM: case RT_NOTM: case RT_ADDI: case RT_SUBI: case RT_MULI: case RT_ANDI: case RT_ORI: case RT_XORI:
         case RT_SHLI: case RT_LSHRI: case RT_ASHRI: case RT_ROTLI: case RT_ROTRI:
         case RT_MOV: case RT_ZEXT: case RT_SEXT: case RT_TRUNC: case RT_CMPI:
         case RT_CLZ: case RT_CTZ: case RT_POPCNT: case RT_BSWAP:
-        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D: r->s1 = cm_get(cmap, dirty, r->s1); break;
+        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D: case RT_LD4D: case RT_LD1D: r->s1 = cm_get(cmap, dirty, r->s1); break;
         case RT_SELECT: r->s1 = cm_get(cmap, dirty, r->s1); r->s2 = cm_get(cmap, dirty, r->s2); r->s3 = cm_get(cmap, dirty, r->s3); break;
         case RT_UMULW: case RT_SMULW: r->s2 = cm_get(cmap, dirty, r->s2); r->s3 = cm_get(cmap, dirty, r->s3); break;
         case RT_ADDC: case RT_SUBB: r->s2 = cm_get(cmap, dirty, r->s2); r->s3 = cm_get(cmap, dirty, r->s3); r->s4 = cm_get(cmap, dirty, r->s4); break;
-        case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D:
+        case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D: case RT_ST4D: case RT_ST1D:
         case RT_JEQ: case RT_JNE: case RT_JULT: case RT_JUGE: case RT_JVGT: case RT_JVGE:
             r->s0 = cm_get(cmap, dirty, r->s0); r->s1 = cm_get(cmap, dirty, r->s1); break;
-        case RT_ST4X: case RT_ST1X: r->s0 = cm_get(cmap, dirty, r->s0); r->s1 = cm_get(cmap, dirty, r->s1); r->s2 = cm_get(cmap, dirty, r->s2); break;
+        case RT_ST4X: case RT_ST1X: case RT_ST8X: r->s0 = cm_get(cmap, dirty, r->s0); r->s1 = cm_get(cmap, dirty, r->s1); r->s2 = cm_get(cmap, dirty, r->s2); break;
         case RT_JNZ: case RT_JEQI: case RT_JNEI: case RT_JTST: case RT_JNTST: case RT_JSGT8: case RT_JSLT8:
             r->s0 = cm_get(cmap, dirty, r->s0); break;
         case RT_INCJLT: r->s1 = cm_get(cmap, dirty, r->s1); break;
@@ -820,9 +820,15 @@ static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride
         case RT_LD4X: if ((r->mask & 0xffffffffULL) == 0xffffffffULL) { u->fb_fn=h_c_ld4x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; } else emit_ld_gen(r, 4, 2, 1, u); break;
         case RT_LD1X: if ((r->mask & 0xffULL) == 0xffULL) { u->fb_fn=h_c_ld1x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; } else emit_ld_gen(r, 1, 0, 1, u); break;
         case RT_LD8D: if (r->mask == ~0ULL) { u->fb_fn=h_c_ld8d_u; b[0]=r->s0; b[1]=r->s1; put_u64(b+8,r->imm); u->fb_slots=2; } else emit_ld_gen(r, 8, 0, 0, u); break;
+        case RT_LD8X: emit_ld_gen(r, 8, 3, 1, u); break;
+        case RT_LD4D: emit_ld_gen(r, 4, 0, 0, u); break;
+        case RT_LD1D: emit_ld_gen(r, 1, 0, 0, u); break;
         case RT_ST4X: u->fb_fn=h_c_st4x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; break;
         case RT_ST1X: u->fb_fn=h_c_st1x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; break;
         case RT_ST8D: u->fb_fn=h_c_st8d_u; b[0]=r->s0; b[1]=r->s1; put_u64(b+8,r->imm); u->fb_slots=2; break;
+        case RT_ST8X: u->fb_fn=h_c_st8x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; break;
+        case RT_ST4D: u->fb_fn=h_c_st4d_u; b[0]=r->s0; b[1]=r->s1; put_u64(b+8,r->imm); u->fb_slots=2; break;
+        case RT_ST1D: u->fb_fn=h_c_st1d_u; b[0]=r->s0; b[1]=r->s1; put_u64(b+8,r->imm); u->fb_slots=2; break;
         case RT_JEQI: u->fb_fn=h_c_jeqI64; b[0]=r->s0; put_u64(b+8,r->imm); u->fb_slots=2; u->fb_broff=4; u->br_tgt=r->tgt; break;
         case RT_JNEI: u->fb_fn=h_c_jneI64; b[0]=r->s0; put_u64(b+8,r->imm); u->fb_slots=2; u->fb_broff=4; u->br_tgt=r->tgt; break;
         case RT_JTST: u->fb_fn=h_c_jtst64; b[0]=r->s0; put_u64(b+8,r->imm); u->fb_slots=2; u->fb_broff=4; u->br_tgt=r->tgt; break;
@@ -1067,12 +1073,18 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride, uint16_t fn_r
             case RT_LD4X: if (fits_i32(r0->imm) && (r0->mask&0xffffffffULL)==0xffffffffULL) { u->kind=UK_LD4; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
             case RT_LD1X: if (fits_i32(r0->imm) && (r0->mask&0xffULL)==0xffULL) { u->kind=UK_LD1; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
             case RT_LD8D: if (fits_i32(r0->imm) && r0->mask==~0ULL) { u->kind=UK_LD8; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_LD8X: if (fits_i32(r0->imm) && r0->mask==~0ULL) { u->kind=UK_LD8; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_LD4D: if (fits_i32(r0->imm) && (r0->mask&0xffffffffULL)==0xffffffffULL) { u->kind=UK_LD4; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_LD1D: if (fits_i32(r0->imm) && (r0->mask&0xffULL)==0xffULL) { u->kind=UK_LD1; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)r0->imm); } break;
             case RT_ST4: u->kind=UK_ST4; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
             case RT_ST8: u->kind=UK_ST8; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
             case RT_ST1: u->kind=UK_ST1; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
             case RT_ST4X: if (fits_i32(r0->imm)) { u->kind=UK_ST4; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
             case RT_ST1X: if (fits_i32(r0->imm)) { u->kind=UK_ST1; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
             case RT_ST8D: if (fits_i32(r0->imm)) { u->kind=UK_ST8; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_ST8X: if (fits_i32(r0->imm)) { u->kind=UK_ST8; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_ST4D: if (fits_i32(r0->imm)) { u->kind=UK_ST4; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_ST1D: if (fits_i32(r0->imm)) { u->kind=UK_ST1; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)r0->imm); } break;
             case RT_JEQ:  u->kind=UK_JEQ_RR; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=0; u->br_tgt=r0->tgt; break;
             case RT_JNE:  u->kind=UK_JEQ_RR; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=1; u->br_tgt=r0->tgt; break;
             case RT_JULT: u->kind=UK_JLT_RR; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=0; u->br_tgt=r0->tgt; break;
@@ -1180,6 +1192,7 @@ static size_t opt_and_lower_single_bb(const RawProg *rp, uint16_t stride, uint16
         const RawOp *prev = &bb_seq[k - 1];
         if (raw_is_branch(prev->tag) || prev->tag==RT_ST1 || prev->tag==RT_ST2 || prev->tag==RT_ST4 ||
             prev->tag==RT_ST8 || prev->tag==RT_ST4X || prev->tag==RT_ST1X || prev->tag==RT_ST8D ||
+            prev->tag==RT_ST8X || prev->tag==RT_ST4D || prev->tag==RT_ST1D ||
             prev->tag==RT_CALL || prev->tag==RT_RET || prev->tag==RT_TRAP) continue;
         uint16_t pd = prev->s0; RawOp *cur = &bb_seq[k];
         if ((cur->tag==RT_AND||cur->tag==RT_OR||cur->tag==RT_XOR) && cur->s2==pd && cur->s1!=pd) { uint16_t t=cur->s1; cur->s1=cur->s2; cur->s2=t; }

@@ -152,10 +152,12 @@ def _iter_readme_lines_outside_fences(text: str) -> list[tuple[int, str]]:
 
 
 def check_readme_links(root: Path, readme_path: Path, readme_text: str) -> list[str]:
-    """Check 1: Verify every relative markdown link in README resolves on HEAD."""
+    """Check 1: Verify relative markdown links resolve on HEAD and reject `file://` URIs."""
     errors: list[str] = []
+    rel_doc = readme_path.relative_to(root)
     for lineno, line in _iter_readme_lines_outside_fences(readme_text):
         cleaned = _strip_inline_code(line)
+        seen_file_uri = False
         for m in _LINK_RE.finditer(cleaned):
             raw_target = m.group(1).strip()
             if not raw_target:
@@ -168,6 +170,12 @@ def check_readme_links(root: Path, readme_path: Path, readme_text: str) -> list[
             if not raw_target:
                 continue
             lower = raw_target.lower()
+            if lower.startswith("file://"):
+                errors.append(
+                    f"{rel_doc}:{lineno}: forbidden local file:// URI '{raw_target}'"
+                )
+                seen_file_uri = True
+                continue
             if (
                 lower.startswith("http://")
                 or lower.startswith("https://")
@@ -183,14 +191,16 @@ def check_readme_links(root: Path, readme_path: Path, readme_text: str) -> list[
                 target.relative_to(root.resolve())
             except ValueError:
                 errors.append(
-                    f"{readme_path.relative_to(root)}:{lineno}: relative link escapes repo root: {raw_target}"
+                    f"{rel_doc}:{lineno}: relative link escapes repo root: {raw_target}"
                 )
                 continue
             if not target.exists():
                 errors.append(
-                    f"{readme_path.relative_to(root)}:{lineno}: broken relative link '{raw_target}' "
+                    f"{rel_doc}:{lineno}: broken relative link '{raw_target}' "
                     f"(missing {rel_part})"
                 )
+        if not seen_file_uri and re.search(r"file://", cleaned, re.IGNORECASE):
+            errors.append(f"{rel_doc}:{lineno}: forbidden local file:// URI")
     return errors
 
 
@@ -1377,6 +1387,13 @@ def run_checks(
             errors.extend(check_doc_lean_paths(root, doc_targets))
             errors.extend(check_forbidden_doc_terms(root, doc_targets))
             errors.extend(check_readme_stack_bounds(root, readme_path, readme_text))
+        docs_dir = root / "docs"
+        if docs_dir.is_dir():
+            for doc_md in sorted(docs_dir.rglob("*.md")):
+                if doc_md.is_file() and doc_md.resolve() != readme_path.resolve():
+                    errors.extend(
+                        check_readme_links(root, doc_md, doc_md.read_text(encoding="utf-8"))
+                    )
         require_v2 = int(manifest.get("schema_version", 1)) >= 2
         errors.extend(check_manifest_claims(root, claims, require_v2_meta=require_v2))
         errors.extend(check_claims_dir_hygiene(root))

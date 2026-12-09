@@ -920,6 +920,47 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
         bad_errs = crc.check_manifest_sync(REPO_ROOT, {"base_commit": "000000000000"})
         self.assertTrue(any("not a valid commit" in e for e in bad_errs), bad_errs)
 
+    def test_docs_links_and_file_uri_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_sample_repo(Path(tmp))
+            good_doc = repo / "docs" / "reports" / "good.md"
+            _write(
+                good_doc,
+                "# Good\nSee [Sample](../../LeanQbe/T/Sample.lean) and [ok](https://example.com).\n"
+                "Inline `file:///ignored/in/code` is ignored.\n",
+            )
+            self.assertEqual(crc.run_checks(repo, fast=True, verify_headlines=False), [])
+
+            broken_doc = repo / "docs" / "reports" / "broken.md"
+            _write(broken_doc, "Missing [target](../../scripts/nope.py).\n")
+            errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("docs/reports/broken.md:1: broken relative link" in e for e in errs),
+                errs,
+            )
+            broken_doc.unlink()
+
+            file_doc = repo / "docs" / "reports" / "stale_uri.md"
+            _write(file_doc, "Tool: [tool](file:///tmp/wt/tool.py) and <file:///tmp/raw>.\n")
+            errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("docs/reports/stale_uri.md:1: forbidden local file:// URI" in e for e in errs),
+                errs,
+            )
+            file_doc.unlink()
+
+            # Bare file:// URI outside markdown link syntax must also be rejected in README.
+            readme_path = repo / "LeanQbe-README.md"
+            readme_path.write_text(
+                readme_path.read_text(encoding="utf-8") + "\nSee file:///local/wt/foo.md\n",
+                encoding="utf-8",
+            )
+            errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("LeanQbe-README.md:" in e and "forbidden local file:// URI" in e for e in errs),
+                errs,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
