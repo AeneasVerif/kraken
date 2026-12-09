@@ -19,6 +19,8 @@ Pure helper lemmas bridging `Aiger19` specifications and `Fd19InitOk` invariants
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs
 
@@ -51,39 +53,40 @@ public theorem fd19_u8_eq_of_zext_nat {b : UInt8} {k : Nat} (hk : k < 256)
     Nat.mod_eq_of_lt (by omega : k < 2 ^ 32)] at h32
   simpa [UInt8.toNat_ofNat', Nat.mod_eq_of_lt hk] using h32
 
+private theorem bv64_setWidth32_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 x).toNat = x.toNat :=
+  (BitVec.toNat_setWidth 64 x).trans (Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)))
+
+private theorem bv64_sum3_u32_lt (a b c : BitVec 32) :
+    (a.toNat + b.toNat) < 2 ^ 64 ∧ (a.toNat + b.toNat + c.toNat) < 2 ^ 64 := by
+  have ha := a.isLt; have hb := b.isLt; have hc := c.isLt
+  exact ⟨by omega, by omega⟩
+
 public theorem fd19_aig_hdr_check_iff (M I L A : BitVec 32) :
     (¬ 0x03FFFFFE#32 < M ∧
       BitVec.setWidth 64 M =
         BitVec.setWidth 64 I + BitVec.setWidth 64 L + BitVec.setWidth 64 A) ↔
       (M.toNat ≤ aigerMaxM ∧ M.toNat = I.toNat + L.toNat + A.toNat) := by
-  have hM : M.toNat < 2 ^ 32 := M.isLt
-  have hI : I.toNat < 2 ^ 32 := I.isLt
-  have hL : L.toNat < 2 ^ 32 := L.isLt
-  have hA : A.toNat < 2 ^ 32 := A.isLt
   have hMax : (0x03FFFFFE#32 : BitVec 32).toNat = aigerMaxM := rfl
+  rcases bv64_sum3_u32_lt I L A with ⟨hIL, hILA⟩
   constructor
   · rintro ⟨h1, h2⟩
     have hle : M.toNat ≤ aigerMaxM := by
       rw [← hMax]; exact Nat.le_of_not_lt (by simpa [BitVec.lt_def] using h1)
     have h2n := congrArg BitVec.toNat h2
-    simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by omega : M.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : I.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : L.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : A.toNat < 2 ^ 64)] at h2n
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h2n
+    rw [BitVec.toNat_add, BitVec.toNat_add,
+      bv64_setWidth32_toNat M, bv64_setWidth32_toNat I,
+      bv64_setWidth32_toNat L, bv64_setWidth32_toNat A,
+      Nat.mod_eq_of_lt hIL, Nat.mod_eq_of_lt hILA] at h2n
     exact ⟨hle, h2n⟩
   · rintro ⟨hle, heq⟩
-    refine ⟨?_, ?_⟩
-    · intro hlt; rw [BitVec.lt_def, hMax] at hlt; omega
-    · apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt (by omega : M.toNat < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : I.toNat < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : L.toNat < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : A.toNat < 2 ^ 64)]
-      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      exact heq
+    refine ⟨fun hlt => Nat.not_lt_of_ge hle (by rwa [BitVec.lt_def, hMax] at hlt), ?_⟩
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_add, BitVec.toNat_add,
+      bv64_setWidth32_toNat M, bv64_setWidth32_toNat I,
+      bv64_setWidth32_toNat L, bv64_setWidth32_toNat A,
+      Nat.mod_eq_of_lt hIL, Nat.mod_eq_of_lt hILA]
+    exact heq
 
 /-! ## 2. `parseDec` & `parseAigerHdr19` Decomposition & Bounds -/
 
@@ -181,38 +184,90 @@ private theorem parseHdr19Tail_acc_props {bs : List UInt8} :
         · cases hc
       · cases hc
 
-private theorem parseAigerHdrPrefix_o_lt {bs : List UInt8} {M I L O A p13 : Nat}
-    (hp : parseAigerHdrPrefix bs = some (M, I, L, O, A, p13)) : O < 2 ^ 32 := by
+private theorem option_bind_eq_some {α β : Type} {x : Option α} {f : α → Option β} {y : β}
+    (h : (x >>= f) = some y) : ∃ a, x = some a ∧ f a = some y :=
+  Option.bind_eq_some_iff.mp h
+
+private theorem option_bind_prod_eq_some {α₁ α₂ β : Type} {x : Option (α₁ × α₂)}
+    {f : α₁ × α₂ → Option β} {y : β}
+    (h : (x >>= f) = some y) : ∃ a b, x = some (a, b) ∧ f (a, b) = some y := by
+  obtain ⟨p, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+  exact ⟨p.1, p.2, h1, h2⟩
+
+private theorem bind_some {α β : Type} {x : Option α} {a : α} (h : x = some a)
+    (f : α → Option β) : (x >>= f) = f a := by
+  rw [h]; rfl
+
+private theorem parseCh_pos_eq {bs : List UInt8} {pos p' : Nat} {c : UInt8}
+    (h : parseCh bs pos c = some p') : p' = pos + 1 ∧ pos < bs.length := by
+  unfold parseCh at h
+  split at h
+  · rename_i hLt
+    split at h
+    · injection h with hEq; exact ⟨hEq.symm, hLt⟩
+    · cases h
+  · cases h
+
+private theorem parseAigerHdrPrefix_elim {P : Prop} {bs : List UInt8} {M I L O A p13 : Nat}
+    (hp : parseAigerHdrPrefix bs = some (M, I, L, O, A, p13))
+    (k : ∀ (p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 : Nat) (m32 i32 l32 o32 a32 : UInt32),
+      parseCh bs 0 97 = some p1 → parseCh bs p1 105 = some p2 →
+      parseCh bs p2 103 = some p3 → parseCh bs p3 32 = some p4 →
+      parseDec bs p4 = some (m32, p5) → parseCh bs p5 32 = some p6 →
+      parseDec bs p6 = some (i32, p7) → parseCh bs p7 32 = some p8 →
+      parseDec bs p8 = some (l32, p9) → parseCh bs p9 32 = some p10 →
+      parseDec bs p10 = some (o32, p11) → parseCh bs p11 32 = some p12 →
+      parseDec bs p12 = some (a32, p13) →
+      M = m32.toNat → I = i32.toNat → L = l32.toNat → O = o32.toNat → A = a32.toNat → P) : P := by
   unfold parseAigerHdrPrefix at hp
-  simp only [bind, Option.bind] at hp
-  rcases hc0 : parseCh bs 0 97 with _ | p1; · simp [hc0] at hp
-  simp only [hc0] at hp
-  rcases hc1 : parseCh bs p1 105 with _ | p2; · simp [hc1] at hp
-  simp only [hc1] at hp
-  rcases hc2 : parseCh bs p2 103 with _ | p3; · simp [hc2] at hp
-  simp only [hc2] at hp
-  rcases hc3 : parseCh bs p3 32 with _ | p4; · simp [hc3] at hp
-  simp only [hc3] at hp
-  rcases hdM : parseDec bs p4 with _ | ⟨m32, p5⟩; · simp [hdM] at hp
-  simp only [hdM] at hp
-  rcases hc4 : parseCh bs p5 32 with _ | p6; · simp [hc4] at hp
-  simp only [hc4] at hp
-  rcases hdI : parseDec bs p6 with _ | ⟨i32, p7⟩; · simp [hdI] at hp
-  simp only [hdI] at hp
-  rcases hc5 : parseCh bs p7 32 with _ | p8; · simp [hc5] at hp
-  simp only [hc5] at hp
-  rcases hdL : parseDec bs p8 with _ | ⟨l32, p9⟩; · simp [hdL] at hp
-  simp only [hdL] at hp
-  rcases hc6 : parseCh bs p9 32 with _ | p10; · simp [hc6] at hp
-  simp only [hc6] at hp
-  rcases hdO : parseDec bs p10 with _ | ⟨o32, p11⟩; · simp [hdO] at hp
-  simp only [hdO] at hp
-  rcases hc7 : parseCh bs p11 32 with _ | p12; · simp [hc7] at hp
-  simp only [hc7] at hp
-  rcases hdA : parseDec bs p12 with _ | ⟨a32, p13'⟩; · simp [hdA] at hp
-  simp only [hdA, Option.some.injEq, Prod.mk.injEq] at hp
-  rcases hp with ⟨_, _, _, rfl, _, _⟩
-  exact o32.toNat_lt
+  obtain ⟨p1, hc0, hp⟩ := option_bind_eq_some hp
+  obtain ⟨p2, hc1, hp⟩ := option_bind_eq_some hp
+  obtain ⟨p3, hc2, hp⟩ := option_bind_eq_some hp
+  obtain ⟨p4, hc3, hp⟩ := option_bind_eq_some hp
+  obtain ⟨m32, p5, hdM, hp⟩ := option_bind_prod_eq_some hp
+  obtain ⟨p6, hc4, hp⟩ := option_bind_eq_some hp
+  obtain ⟨i32, p7, hdI, hp⟩ := option_bind_prod_eq_some hp
+  obtain ⟨p8, hc5, hp⟩ := option_bind_eq_some hp
+  obtain ⟨l32, p9, hdL, hp⟩ := option_bind_prod_eq_some hp
+  obtain ⟨p10, hc6, hp⟩ := option_bind_eq_some hp
+  obtain ⟨o32, p11, hdO, hp⟩ := option_bind_prod_eq_some hp
+  obtain ⟨p12, hc7, hp⟩ := option_bind_eq_some hp
+  obtain ⟨a32, p13', hdA, hp⟩ := option_bind_prod_eq_some hp
+  dsimp only [pure] at hp
+  injection hp with hp
+  injection hp with hM hp
+  injection hp with hI hp
+  injection hp with hL hp
+  injection hp with hO hp
+  injection hp with hA hp13
+  subst hp13
+  exact k p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 m32 i32 l32 o32 a32
+    hc0 hc1 hc2 hc3 hdM hc4 hdI hc5 hdL hc6 hdO hc7 hdA
+    hM.symm hI.symm hL.symm hO.symm hA.symm
+
+private theorem parseAigerHdrPrefix_intro {bs : List UInt8}
+    {p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 : Nat}
+    {m32 i32 l32 o32 a32 : UInt32}
+    (hc0 : parseCh bs 0 97 = some p1) (hc1 : parseCh bs p1 105 = some p2)
+    (hc2 : parseCh bs p2 103 = some p3) (hc3 : parseCh bs p3 32 = some p4)
+    (hdM : parseDec bs p4 = some (m32, p5)) (hc4 : parseCh bs p5 32 = some p6)
+    (hdI : parseDec bs p6 = some (i32, p7)) (hc5 : parseCh bs p7 32 = some p8)
+    (hdL : parseDec bs p8 = some (l32, p9)) (hc6 : parseCh bs p9 32 = some p10)
+    (hdO : parseDec bs p10 = some (o32, p11)) (hc7 : parseCh bs p11 32 = some p12)
+    (hdA : parseDec bs p12 = some (a32, p13)) :
+    parseAigerHdrPrefix bs =
+      some (m32.toNat, i32.toNat, l32.toNat, o32.toNat, a32.toNat, p13) := by
+  unfold parseAigerHdrPrefix
+  rw [bind_some hc0, bind_some hc1, bind_some hc2, bind_some hc3, bind_some hdM]; dsimp only
+  rw [bind_some hc4, bind_some hdI]; dsimp only
+  rw [bind_some hc5, bind_some hdL]; dsimp only
+  rw [bind_some hc6, bind_some hdO]; dsimp only
+  rw [bind_some hc7, bind_some hdA]
+
+private theorem parseAigerHdrPrefix_o_lt {bs : List UInt8} {M I L O A p13 : Nat}
+    (hp : parseAigerHdrPrefix bs = some (M, I, L, O, A, p13)) : O < 2 ^ 32 :=
+  parseAigerHdrPrefix_elim hp fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ o32 _
+    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hO _ => hO ▸ o32.toNat_lt
 
 /-- Extract bounds and prefix/tail pieces from `parseAigerHdr19`. -/
 public theorem parseAigerHdr19_props {bs : List UInt8} {hdr : AigerHdr19} {pos : Nat}
@@ -315,108 +370,100 @@ private theorem parseCh_prefix {bs bs' : List UInt8} {k pos pos' : Nat} {c : UIn
   unfold parseCh at h ⊢
   simpa [hL1, hL2, hEqB] using h
 
+private def mkFakeHdrBs (bs : List UInt8) (p13 : Nat) : List UInt8 :=
+  bs.take p13 ++ [10] ++ List.replicate (bs.length - (p13 + 1)) 0
+
 private theorem parseAigerHdrPrefix_bounds {bs : List UInt8} {M I L O A p13 : Nat}
     (hp : parseAigerHdrPrefix bs = some (M, I, L, O, A, p13)) :
     p13 ≤ bs.length ∧
-    parseAigerHdrPrefix
-      (bs.take p13 ++ [10] ++ List.replicate (bs.length - (p13 + 1)) 0) =
-      some (M, I, L, O, A, p13) := by
-  unfold parseAigerHdrPrefix at hp
-  simp only [bind, Option.bind] at hp
-  rcases hc0 : parseCh bs 0 97 with _ | p1; · simp [hc0] at hp
-  simp only [hc0] at hp
-  rcases hc1 : parseCh bs p1 105 with _ | p2; · simp [hc1] at hp
-  simp only [hc1] at hp
-  rcases hc2 : parseCh bs p2 103 with _ | p3; · simp [hc2] at hp
-  simp only [hc2] at hp
-  rcases hc3 : parseCh bs p3 32 with _ | p4; · simp [hc3] at hp
-  simp only [hc3] at hp
-  rcases hdM : parseDec bs p4 with _ | ⟨m32, p5⟩; · simp [hdM] at hp
-  simp only [hdM] at hp
-  rcases hc4 : parseCh bs p5 32 with _ | p6; · simp [hc4] at hp
-  simp only [hc4] at hp
-  rcases hdI : parseDec bs p6 with _ | ⟨i32, p7⟩; · simp [hdI] at hp
-  simp only [hdI] at hp
-  rcases hc5 : parseCh bs p7 32 with _ | p8; · simp [hc5] at hp
-  simp only [hc5] at hp
-  rcases hdL : parseDec bs p8 with _ | ⟨l32, p9⟩; · simp [hdL] at hp
-  simp only [hdL] at hp
-  rcases hc6 : parseCh bs p9 32 with _ | p10; · simp [hc6] at hp
-  simp only [hc6] at hp
-  rcases hdO : parseDec bs p10 with _ | ⟨o32, p11⟩; · simp [hdO] at hp
-  simp only [hdO] at hp
-  rcases hc7 : parseCh bs p11 32 with _ | p12; · simp [hc7] at hp
-  simp only [hc7] at hp
-  rcases hdA : parseDec bs p12 with _ | ⟨a32, p13'⟩; · simp [hdA] at hp
-  simp only [hdA, Option.some.injEq, Prod.mk.injEq] at hp
-  rcases hp with ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hpLen : p13' ≤ bs.length := (parseDec_pos_le bs p12 a32 p13' hdA).2
+    parseAigerHdrPrefix (mkFakeHdrBs bs p13) = some (M, I, L, O, A, p13) := by
+  refine parseAigerHdrPrefix_elim hp ?_
+  intro p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 m32 i32 l32 o32 a32
+    hc0 hc1 hc2 hc3 hdM hc4 hdI hc5 hdL hc6 hdO hc7 hdA
+    rfl rfl rfl rfl rfl
+  have hpLen : p13 ≤ bs.length := (parseDec_pos_le bs p12 a32 p13 hdA).2
   refine ⟨hpLen, ?_⟩
-  let bs' := bs.take p13' ++ [10] ++ List.replicate (bs.length - (p13' + 1)) 0
-  have hTakeLen : (bs.take p13').length = p13' := by rw [List.length_take]; omega
-  have hBs'Len : p13' < bs'.length := by simp [bs', List.length_append, hTakeLen]
-  have hAgree : ∀ i < p13', ∃ (_h1 : i < bs.length) (_h2 : i < bs'.length), bs'[i] = bs[i] := by
+  have hTakeLen : (bs.take p13).length = p13 := List.length_take_of_le hpLen
+  have hBs'Len : p13 < (mkFakeHdrBs bs p13).length := by
+    simp [mkFakeHdrBs, List.length_append, hTakeLen]
+  have hAgree : ∀ i < p13,
+      ∃ (_h1 : i < bs.length) (_h2 : i < (mkFakeHdrBs bs p13).length),
+        (mkFakeHdrBs bs p13)[i] = bs[i] := by
     intro i hi
-    refine ⟨by omega, by omega, ?_⟩
-    simp only [bs', List.append_assoc, List.getElem_append, hTakeLen, hi, ↓reduceDIte,
+    refine ⟨Nat.lt_of_lt_of_le hi hpLen, Nat.lt_trans hi hBs'Len, ?_⟩
+    simp only [mkFakeHdrBs, List.append_assoc, List.getElem_append, hTakeLen, hi, ↓reduceDIte,
       List.getElem_take]
-  have hAt : bs'[p13'] = 10 := by
-    simp [bs', List.append_assoc, hTakeLen]
-  have hkNonDig : ¬ (48 ≤ bs'[p13'].toNat ∧ bs'[p13'].toNat ≤ 57) := by
+  have hAt : (mkFakeHdrBs bs p13)[p13] = 10 := by
+    simp [mkFakeHdrBs, List.append_assoc, hTakeLen]
+  have hkNonDig : ¬ (48 ≤ (mkFakeHdrBs bs p13)[p13].toNat ∧
+      (mkFakeHdrBs bs p13)[p13].toNat ≤ 57) := by
     rw [hAt]; decide
-  have hp1 : p1 = 1 := by unfold parseCh at hc0; split at hc0 <;> simp_all
-  have hp2 : p2 = 2 := by unfold parseCh at hc1; split at hc1 <;> simp_all
-  have hp3 : p3 = 3 := by unfold parseCh at hc2; split at hc2 <;> simp_all
-  have hp4 : p4 = 4 := by unfold parseCh at hc3; split at hc3 <;> simp_all
-  have hp6 : p6 = p5 + 1 := by unfold parseCh at hc4; split at hc4 <;> simp_all
-  have hp8 : p8 = p7 + 1 := by unfold parseCh at hc5; split at hc5 <;> simp_all
-  have hp10 : p10 = p9 + 1 := by unfold parseCh at hc6; split at hc6 <;> simp_all
-  have hp12 : p12 = p11 + 1 := by unfold parseCh at hc7; split at hc7 <;> simp_all
+  have hp1 := (parseCh_pos_eq hc0).1
+  have hp2 := (parseCh_pos_eq hc1).1
+  have hp3 := (parseCh_pos_eq hc2).1
+  have hp4 := (parseCh_pos_eq hc3).1
+  have hp6 := (parseCh_pos_eq hc4).1
+  have hp8 := (parseCh_pos_eq hc5).1
+  have hp10 := (parseCh_pos_eq hc6).1
+  have hp12 := (parseCh_pos_eq hc7).1
   have h5l := (parseDec_pos_le bs p4 m32 p5 hdM).1
   have h7l := (parseDec_pos_le bs p6 i32 p7 hdI).1
   have h9l := (parseDec_pos_le bs p8 l32 p9 hdL).1
   have h11l := (parseDec_pos_le bs p10 o32 p11 hdO).1
-  have h13l := (parseDec_pos_le bs p12 a32 p13' hdA).1
-  have hc0' : parseCh bs' 0 97 = some p1 := parseCh_prefix hAgree (by omega) hc0
-  have hc1' : parseCh bs' p1 105 = some p2 := parseCh_prefix hAgree (by omega) hc1
-  have hc2' : parseCh bs' p2 103 = some p3 := parseCh_prefix hAgree (by omega) hc2
-  have hc3' : parseCh bs' p3 32 = some p4 := parseCh_prefix hAgree (by omega) hc3
-  have hdM' : parseDec bs' p4 = some (m32, p5) :=
-    parseDecAux_prefix hAgree hBs'Len hkNonDig (p13' - p4) p4 0 0 m32 p5 rfl
-      (by omega) (by omega) (Or.inl rfl) hdM
-  have hc4' : parseCh bs' p5 32 = some p6 := parseCh_prefix hAgree (by omega) hc4
-  have hdI' : parseDec bs' p6 = some (i32, p7) :=
-    parseDecAux_prefix hAgree hBs'Len hkNonDig (p13' - p6) p6 0 0 i32 p7 rfl
-      (by omega) (by omega) (Or.inl rfl) hdI
-  have hc5' : parseCh bs' p7 32 = some p8 := parseCh_prefix hAgree (by omega) hc5
-  have hdL' : parseDec bs' p8 = some (l32, p9) :=
-    parseDecAux_prefix hAgree hBs'Len hkNonDig (p13' - p8) p8 0 0 l32 p9 rfl
-      (by omega) (by omega) (Or.inl rfl) hdL
-  have hc6' : parseCh bs' p9 32 = some p10 := parseCh_prefix hAgree (by omega) hc6
-  have hdO' : parseDec bs' p10 = some (o32, p11) :=
-    parseDecAux_prefix hAgree hBs'Len hkNonDig (p13' - p10) p10 0 0 o32 p11 rfl
-      (by omega) (by omega) (Or.inl rfl) hdO
-  have hc7' : parseCh bs' p11 32 = some p12 := parseCh_prefix hAgree (by omega) hc7
-  have hdA' : parseDec bs' p12 = some (a32, p13') :=
-    parseDecAux_prefix hAgree hBs'Len hkNonDig (p13' - p12) p12 0 0 a32 p13' rfl
-      (by omega) (by omega) (Or.inl rfl) hdA
-  change parseAigerHdrPrefix bs' =
-      some (m32.toNat, i32.toNat, l32.toNat, o32.toNat, a32.toNat, p13')
-  unfold parseAigerHdrPrefix
-  simp only [bind, Option.bind]
-  rw [hc0']; dsimp only
-  rw [hc1']; dsimp only
-  rw [hc2']; dsimp only
-  rw [hc3']; dsimp only
-  rw [hdM']; dsimp only
-  rw [hc4']; dsimp only
-  rw [hdI']; dsimp only
-  rw [hc5']; dsimp only
-  rw [hdL']; dsimp only
-  rw [hc6']; dsimp only
-  rw [hdO']; dsimp only
-  rw [hc7']; dsimp only
-  rw [hdA']
+  have h13l := (parseDec_pos_le bs p12 a32 p13 hdA).1
+  have h12Le : p12 ≤ p13 := h13l
+  have h11Lt : p11 < p13 := Nat.lt_of_lt_of_le (hp12 ▸ Nat.lt_succ_self p11) h12Le
+  have h10Le : p10 ≤ p13 := Nat.le_trans h11l (Nat.le_of_lt h11Lt)
+  have h9Lt : p9 < p13 := Nat.lt_of_lt_of_le (hp10 ▸ Nat.lt_succ_self p9) h10Le
+  have h8Le : p8 ≤ p13 := Nat.le_trans h9l (Nat.le_of_lt h9Lt)
+  have h7Lt : p7 < p13 := Nat.lt_of_lt_of_le (hp8 ▸ Nat.lt_succ_self p7) h8Le
+  have h6Le : p6 ≤ p13 := Nat.le_trans h7l (Nat.le_of_lt h7Lt)
+  have h5Lt : p5 < p13 := Nat.lt_of_lt_of_le (hp6 ▸ Nat.lt_succ_self p5) h6Le
+  have h4Le : p4 ≤ p13 := Nat.le_trans h5l (Nat.le_of_lt h5Lt)
+  have h3Lt : p3 < p13 := Nat.lt_of_lt_of_le (hp4 ▸ Nat.lt_succ_self p3) h4Le
+  have h2Lt : p2 < p13 := Nat.lt_trans (hp3 ▸ Nat.lt_succ_self p2) h3Lt
+  have h1Lt : p1 < p13 := Nat.lt_trans (hp2 ▸ Nat.lt_succ_self p1) h2Lt
+  have h0Lt : 0 < p13 := Nat.lt_trans (hp1 ▸ Nat.lt_succ_self 0) h1Lt
+  exact parseAigerHdrPrefix_intro
+    (parseCh_prefix hAgree h0Lt hc0)
+    (parseCh_prefix hAgree h1Lt hc1)
+    (parseCh_prefix hAgree h2Lt hc2)
+    (parseCh_prefix hAgree h3Lt hc3)
+    (parseDecAux_prefix hAgree hBs'Len hkNonDig (p13 - p4) p4 0 0 m32 p5 rfl
+      h4Le (Nat.le_of_lt h5Lt) (Or.inl rfl) hdM)
+    (parseCh_prefix hAgree h5Lt hc4)
+    (parseDecAux_prefix hAgree hBs'Len hkNonDig (p13 - p6) p6 0 0 i32 p7 rfl
+      h6Le (Nat.le_of_lt h7Lt) (Or.inl rfl) hdI)
+    (parseCh_prefix hAgree h7Lt hc5)
+    (parseDecAux_prefix hAgree hBs'Len hkNonDig (p13 - p8) p8 0 0 l32 p9 rfl
+      h8Le (Nat.le_of_lt h9Lt) (Or.inl rfl) hdL)
+    (parseCh_prefix hAgree h9Lt hc6)
+    (parseDecAux_prefix hAgree hBs'Len hkNonDig (p13 - p10) p10 0 0 o32 p11 rfl
+      h10Le (Nat.le_of_lt h11Lt) (Or.inl rfl) hdO)
+    (parseCh_prefix hAgree h11Lt hc7)
+    (parseDecAux_prefix hAgree hBs'Len hkNonDig (p13 - p12) p12 0 0 a32 p13 rfl
+      h12Le (Nat.le_refl _) (Or.inl rfl) hdA)
+
+private theorem parseAigerHdr_of_prefix {bs : List UInt8} {hdr : AigerHdr} {p13 p14 : Nat}
+    (hPfx : parseAigerHdrPrefix bs = some (hdr.M, hdr.I, hdr.L, hdr.O, hdr.A, p13))
+    (hCh10 : parseCh bs p13 10 = some p14)
+    (hMax : hdr.M ≤ aigerMaxM) (hSum : hdr.M = hdr.I + hdr.L + hdr.A) :
+    parseAigerHdr bs = some (hdr, p14) := by
+  refine parseAigerHdrPrefix_elim hPfx ?_
+  intro p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 m32 i32 l32 o32 a32
+    hc0 hc1 hc2 hc3 hdM hc4 hdI hc5 hdL hc6 hdO hc7 hdA
+    hM hI hL hO hA
+  unfold parseAigerHdr
+  rw [bind_some hc0, bind_some hc1, bind_some hc2, bind_some hc3, bind_some hdM]; dsimp only
+  rw [bind_some hc4, bind_some hdI]; dsimp only
+  rw [bind_some hc5, bind_some hdL]; dsimp only
+  rw [bind_some hc6, bind_some hdO]; dsimp only
+  rw [bind_some hc7, bind_some hdA]; dsimp only
+  rw [bind_some hCh10]
+  rw [← hM, ← hI, ← hL, ← hO, ← hA]
+  have hCond : (decide (hdr.M ≤ aigerMaxM) && hdr.M == hdr.I + hdr.L + hdr.A) = true := by
+    rw [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]; exact ⟨hMax, hSum⟩
+  cases hdr; simp only [hCond, ↓reduceIte]
 
 /-- Given a valid 1.9 header on `bs`, build an equal-length synthetic 5-field buffer for reusing
 pure `FdInitOk` lemmas (`fd_fill_tables_wp`, `fd_emit_po_pairs_wp`, `fd_emit_latch_pairs_wp`). -/
@@ -427,62 +474,21 @@ public theorem parseAigerHdr_fake_of_19 {bs : List UInt8} {hdr : AigerHdr19} {po
       parseAigerHdr bsFake = some (hdr.toAigerHdr, posFake) := by
   obtain ⟨hMax, hSum, _, _, _, _, _, hPosLe, p13, _, hp13Lt, hPfx, _, _, _, _, _⟩ :=
     parseAigerHdr19_props h
-  let bsFake := bs.take p13 ++ [10] ++ List.replicate (bs.length - (p13 + 1)) 0
-  have hTakeLen : (bs.take p13).length = p13 := by rw [List.length_take]; omega
-  have hLen : bsFake.length = bs.length := by
-    simp only [bsFake, List.length_append, hTakeLen, List.length_cons, List.length_nil,
+  have hp13Le : p13 ≤ bs.length := Nat.le_of_lt (Nat.lt_of_lt_of_le hp13Lt hPosLe)
+  have hTakeLen : (bs.take p13).length = p13 := List.length_take_of_le hp13Le
+  have hLen : (mkFakeHdrBs bs p13).length = bs.length := by
+    dsimp only [mkFakeHdrBs]
+    simp only [List.length_append, hTakeLen, List.length_cons, List.length_nil,
       List.length_replicate]
     omega
   obtain ⟨_, hPfx'⟩ := parseAigerHdrPrefix_bounds hPfx
-  change parseAigerHdrPrefix bsFake =
-    some (hdr.M, hdr.I, hdr.L, hdr.O, hdr.A, p13) at hPfx'
-  have hLt : p13 < bsFake.length := by omega
-  have hAt : bsFake[p13] = 10 := by
-    simp [bsFake, List.append_assoc, hTakeLen]
-  have hCh10 : parseCh bsFake p13 10 = some (p13 + 1) := by
-    unfold parseCh
-    simp [hLt, hAt]
-  have hHdrEq : parseAigerHdr bsFake = some (hdr.toAigerHdr, p13 + 1) := by
-    unfold parseAigerHdr
-    unfold parseAigerHdrPrefix at hPfx'
-    simp only [bind, Option.bind] at hPfx' ⊢
-    rcases hc0 : parseCh bsFake 0 97 with _ | p1; · simp [hc0] at hPfx'
-    simp only [hc0] at hPfx' ⊢
-    rcases hc1 : parseCh bsFake p1 105 with _ | p2; · simp [hc1] at hPfx'
-    simp only [hc1] at hPfx' ⊢
-    rcases hc2 : parseCh bsFake p2 103 with _ | p3; · simp [hc2] at hPfx'
-    simp only [hc2] at hPfx' ⊢
-    rcases hc3 : parseCh bsFake p3 32 with _ | p4; · simp [hc3] at hPfx'
-    simp only [hc3] at hPfx' ⊢
-    rcases hdM : parseDec bsFake p4 with _ | ⟨m32, p5⟩; · simp [hdM] at hPfx'
-    simp only [hdM] at hPfx' ⊢
-    rcases hc4 : parseCh bsFake p5 32 with _ | p6; · simp [hc4] at hPfx'
-    simp only [hc4] at hPfx' ⊢
-    rcases hdI : parseDec bsFake p6 with _ | ⟨i32, p7⟩; · simp [hdI] at hPfx'
-    simp only [hdI] at hPfx' ⊢
-    rcases hc5 : parseCh bsFake p7 32 with _ | p8; · simp [hc5] at hPfx'
-    simp only [hc5] at hPfx' ⊢
-    rcases hdL : parseDec bsFake p8 with _ | ⟨l32, p9⟩; · simp [hdL] at hPfx'
-    simp only [hdL] at hPfx' ⊢
-    rcases hc6 : parseCh bsFake p9 32 with _ | p10; · simp [hc6] at hPfx'
-    simp only [hc6] at hPfx' ⊢
-    rcases hdO : parseDec bsFake p10 with _ | ⟨o32, p11⟩; · simp [hdO] at hPfx'
-    simp only [hdO] at hPfx' ⊢
-    rcases hc7 : parseCh bsFake p11 32 with _ | p12; · simp [hc7] at hPfx'
-    simp only [hc7] at hPfx' ⊢
-    rcases hdA : parseDec bsFake p12 with _ | ⟨a32, p13'⟩; · simp [hdA] at hPfx'
-    simp only [hdA, Option.some.injEq, Prod.mk.injEq] at hPfx'
-    rcases hPfx' with ⟨hmE, hiE, hlE, hoE, haE, hpE⟩
-    subst hpE
-    dsimp only
-    rw [hCh10]
-    dsimp only
-    rw [hmE, hiE, hlE, hoE, haE]
-    have hCond' : (decide (hdr.M ≤ aigerMaxM) && hdr.M == hdr.I + hdr.L + hdr.A) = true := by
-      rw [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
-      exact ⟨hMax, hSum⟩
-    simp only [hCond', ↓reduceIte]
-  exact ⟨bsFake, p13 + 1, hLen, hHdrEq⟩
+  have hLt : p13 < (mkFakeHdrBs bs p13).length := hLen.symm ▸ Nat.lt_of_lt_of_le hp13Lt hPosLe
+  have hAt : (mkFakeHdrBs bs p13)[p13] = 10 := by
+    dsimp only [mkFakeHdrBs]
+    simp [List.append_assoc, hTakeLen]
+  have hCh10 : parseCh (mkFakeHdrBs bs p13) p13 10 = some (p13 + 1) := by
+    unfold parseCh; simp [hLt, hAt]
+  exact ⟨mkFakeHdrBs bs p13, p13 + 1, hLen, parseAigerHdr_of_prefix hPfx' hCh10 hMax hSum⟩
 
 /-- Project `Fd19InitOk` to `FdInitOk` on equal-length fake 5-field headers. -/
 public theorem fd19InitOk_to_fdInitOk_fake {s : FdCtxState} {ctxPtr : BitVec 64}
@@ -494,20 +500,32 @@ public theorem fd19InitOk_to_fdInitOk_fake {s : FdCtxState} {ctxPtr : BitVec 64}
     ∃ aig0Fake aig1Fake,
       FdInitOk s ctxPtr aig0Fake aig1Fake rmapBs cec2Bs
         piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0.toAigerHdr hdr1.toAigerHdr rm := by
-  rcases h with
-    ⟨⟨p0, hH0⟩, ⟨p1, hH1⟩, _, _, hRm, hI, hO, hOBd, hM0, hI0, hL0, hO0, hA0,
-     hM1, hI1, hL1, hO1, hA1, hNF, hNM, hNP, hNPiM, hNGM, hNOM, hNOBd, hMaxN,
-     hCLen, hCBs, hPiL, hR1L, hL0L, hO0L, hL1L, hO1L, hLay⟩
+  rcases h.1 with ⟨_, hH0⟩
+  rcases h.2.1 with ⟨_, hH1⟩
   obtain ⟨f0, pf0, hf0Len, hf0Hdr⟩ := parseAigerHdr_fake_of_19 hH0
   obtain ⟨f1, pf1, hf1Len, hf1Hdr⟩ := parseAigerHdr_fake_of_19 hH1
-  rcases hLay with ⟨hA0L, hA1L, hRmL, hA0Nz, hA1Nz, hA0Nw, hA1Nw, hRmNz, hRmNw,
-    hWNz, hWAl, hNw, hPtrs⟩
-  refine ⟨f0, f1, ⟨pf0, hf0Hdr⟩, ⟨pf1, hf1Hdr⟩, hRm, hI, hO, hOBd, hM0, hI0, hL0, hO0, hA0,
-    hM1, hI1, hL1, hO1, hA1, hNF, hNM, hNP, hNPiM, hNGM, hNOM, hNOBd, hMaxN, hCLen, hCBs,
-    hPiL, hR1L, hL0L, hO0L, hL1L, hO1L, ⟨?_, ?_, hRmL, hA0Nz, hA1Nz, hA0Nw, hA1Nw, hRmNz,
-      hRmNw, hWNz, hWAl, hNw, hPtrs⟩⟩
-  · rw [hf0Len]; exact hA0L
-  · rw [hf1Len]; exact hA1L
+  have t := h.2.2.2.2
+  have hLay := t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hLay' : FdLayoutWf s ctxPtr f0 f1 rmapBs :=
+    ⟨hf0Len.symm ▸ hLay.1, hf1Len.symm ▸ hLay.2.1, hLay.2.2⟩
+  exact ⟨f0, f1, ⟨pf0, hf0Hdr⟩, ⟨pf1, hf1Hdr⟩,
+    t.1, t.2.1, t.2.2.1, t.2.2.2.1,
+    t.2.2.2.2.1, t.2.2.2.2.2.1, t.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hLay'⟩
 
 public theorem fd19InitOk_with_pos0 {s : FdCtxState} {ctxPtr p : BitVec 64}
     {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
@@ -540,12 +558,19 @@ public theorem fd19_arena_collapse {s : FdCtxState} {ctxPtr : BitVec 64}
       workBs'.length = d.work_cap.toNat ∧
       workBs'.take cec2Bs.length = cec2Bs ∧
       (bytesMem d.work_ptr workBs' ⋆ R) m := by
-  rcases hInit with
-    ⟨_, _, _, _, _, _, hOEq, _, _, hI0, hL0, hO0, _, _, _, hL1, hO1, _, _, _, _, _, _, _, _,
-     _, _, hCecBs, hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
-  rcases hLay with ⟨_, _, _, _, _, _, _, _, _, _, hNoWrap, _, ⟨hCtxLe,
-    hPtrPi, hPtrR1, hPtrL0, hPtrO0, hPtrL1, hPtrO1, hScrLe⟩⟩
-  have hSOEq : s.O0 = s.O1 := BitVec.eq_of_toNat_eq (by omega)
+  have t := hInit.2.2.2.2
+  have hOEq : hdr0.O = hdr1.O := t.2.2.1
+  have hI0 : s.I0.toNat = hdr0.I := t.2.2.2.2.2.1
+  have hL0 : s.L0.toNat = hdr0.L := t.2.2.2.2.2.2.1
+  have hO0 : s.O0.toNat = hdr0.O := t.2.2.2.2.2.2.2.1
+  have hL1 : s.L1.toNat = hdr1.L := t.2.2.2.2.2.2.2.2.2.2.2.1
+  have hO1 : s.O1.toNat = hdr1.O := t.2.2.2.2.2.2.2.2.2.2.2.2.1
+  rcases t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 with
+    ⟨hCecBs, hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
+  have hNoWrap := hLay.2.2.2.2.2.2.2.2.2.2.1
+  rcases hLay.2.2.2.2.2.2.2.2.2.2.2.2 with
+    ⟨hCtxLe, hPtrPi, hPtrR1, hPtrL0, hPtrO0, hPtrL1, hPtrO1, hScrLe⟩
+  have hSOEq : s.O0 = s.O1 := BitVec.eq_of_toNat_eq (by rw [hO0, hO1, hOEq])
   obtain ⟨wb, hLen, hTake, hm'⟩ := fdArenaMem_to_bytesMem
     hCecBs (by rw [hPiLen, hI0]) (by rw [hR1Len, hL1]) (by rw [hL0Len, hL0])
     (by rw [hO0Len, hO0]) (by rw [hL1Len, hL1]) (by rw [hO1Len, hO1])

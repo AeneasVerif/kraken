@@ -31,6 +31,8 @@ Proves `cec_build_aiger_step_miter_wp` and `cec_check_aiger_pair_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
@@ -45,6 +47,14 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
+
+local instance : @Std.Associative (Mem 64 → Prop) Std.ExtHashMap.sep :=
+  ⟨Std.ExtHashMap.sep_assoc⟩
+local instance : @Std.Commutative (Mem 64 → Prop) Std.ExtHashMap.sep :=
+  ⟨Std.ExtHashMap.sep_comm⟩
+
+private theorem sep_perm {P Q : Mem 64 → Prop} (hEq : P = Q) {m : Mem 64} (hm : P m) : Q m :=
+  hEq ▸ hm
 
 private theorem fdInitOk_with_pos0 {s : FdCtxState} {ctxPtr p : BitVec 64}
     {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
@@ -66,6 +76,56 @@ private theorem fdInitOk_with_pos1 {s : FdCtxState} {ctxPtr p : BitVec 64}
       piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm :=
   h
 
+private theorem fdInitOk_with_bufs {s : FdCtxState} {ctxPtr : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs cec2Bs' : List UInt8}
+    {piVal piVal' r1Latch r1Latch' lnxt0 lnxt0' out0 out0' lnxt1 lnxt1' out1 out1' :
+      List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (h : FdInitOk s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1
+      hdr0 hdr1 rm)
+    (hCec : cec2Bs'.length = s.cec2_len.toNat)
+    (hPi : piVal'.length = hdr0.I) (hR1 : r1Latch'.length = hdr1.L)
+    (hL0 : lnxt0'.length = hdr0.L) (hO0 : out0'.length = hdr0.O)
+    (hL1 : lnxt1'.length = hdr1.L) (hO1 : out1'.length = hdr1.O) :
+    FdInitOk s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs' piVal' r1Latch' lnxt0' out0' lnxt1' out1'
+      hdr0 hdr1 rm := by
+  have t := h.2.2
+  exact ⟨h.1, h.2.1, t.1, t.2.1, t.2.2.1, t.2.2.2.1,
+    t.2.2.2.2.1, t.2.2.2.2.2.1, t.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hCec, hPi, hR1, hL0, hO0, hL1, hO1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+
+private theorem fdInitOk_buf_lens {s : FdCtxState} {ctxPtr : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
+    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (h : FdInitOk s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1
+      hdr0 hdr1 rm) :
+    cec2Bs.length = s.cec2_len.toNat ∧ piVal.length = hdr0.I ∧ r1Latch.length = hdr1.L ∧
+    lnxt0.length = hdr0.L ∧ out0.length = hdr0.O ∧ lnxt1.length = hdr1.L ∧
+    out1.length = hdr1.O ∧ FdLayoutWf s ctxPtr aig0Bs aig1Bs rmapBs :=
+  h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+
+private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
+  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
+
+private theorem fdArenaMem_extract_ctx {s : FdCtxState} {cxPtr : BitVec 64}
+    {cec2Bs : List UInt8} {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (fdArenaMem s cxPtr cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 ⋆ R) m) :
+    ∃ Rctx, (fdCtxMem cxPtr s ⋆ Rctx) m := by
+  unfold fdArenaMem at hm; dsimp only at hm
+  simp only [Std.ExtHashMap.sep_assoc] at hm
+  simp only [sep_pull (fdCtxMem cxPtr s)] at hm
+  exact ⟨_, hm⟩
+
 private theorem fd_arena_collapse {s : FdCtxState} {ctxPtr : BitVec 64}
     {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
     {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
@@ -79,12 +139,19 @@ private theorem fd_arena_collapse {s : FdCtxState} {ctxPtr : BitVec 64}
       workBs'.length = d.work_cap.toNat ∧
       workBs'.take cec2Bs.length = cec2Bs ∧
       (bytesMem d.work_ptr workBs' ⋆ R) m := by
-  rcases hInit with
-    ⟨_, _, _, _, hOEq, _, _, hI0, hL0, hO0, _, _, _, hL1, hO1, _, _, _, _, _, _, _, _, _,
-     _, hCecBs, hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
-  rcases hLay with ⟨_, _, _, _, _, _, _, _, _, _, hNoWrap, _, ⟨hCtxLe,
-    hPtrPi, hPtrR1, hPtrL0, hPtrO0, hPtrL1, hPtrO1, hScrLe⟩⟩
-  have hSOEq : s.O0 = s.O1 := BitVec.eq_of_toNat_eq (by omega)
+  have t := hInit.2.2
+  have hOEq : hdr0.O = hdr1.O := t.2.2.1
+  have hI0 : s.I0.toNat = hdr0.I := t.2.2.2.2.2.1
+  have hL0 : s.L0.toNat = hdr0.L := t.2.2.2.2.2.2.1
+  have hO0 : s.O0.toNat = hdr0.O := t.2.2.2.2.2.2.2.1
+  have hL1 : s.L1.toNat = hdr1.L := t.2.2.2.2.2.2.2.2.2.2.2.1
+  have hO1 : s.O1.toNat = hdr1.O := t.2.2.2.2.2.2.2.2.2.2.2.2.1
+  rcases fdInitOk_buf_lens hInit with
+    ⟨hCecBs, hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
+  have hNoWrap := hLay.2.2.2.2.2.2.2.2.2.2.1
+  rcases hLay.2.2.2.2.2.2.2.2.2.2.2.2 with
+    ⟨hCtxLe, hPtrPi, hPtrR1, hPtrL0, hPtrO0, hPtrL1, hPtrO1, hScrLe⟩
+  have hSOEq : s.O0 = s.O1 := BitVec.eq_of_toNat_eq (by rw [hO0, hO1, hOEq])
   obtain ⟨wb, hLen, hTake, hm'⟩ := fdArenaMem_to_bytesMem
     hCecBs (by rw [hPiLen, hI0]) (by rw [hR1Len, hL1]) (by rw [hL0Len, hL0])
     (by rw [hO0Len, hO0]) (by rw [hL1Len, hL1]) (by rw [hO1Len, hO1])
@@ -92,6 +159,30 @@ private theorem fd_arena_collapse {s : FdCtxState} {ctxPtr : BitVec 64}
   rw [hWc] at hLen
   rw [hWp] at hm'
   exact ⟨wb, hLen, hTake, hm'⟩
+
+private theorem fd_step_collapse_ret0 {s : FdCtxState} {descPtr cxPtr : BitVec 64}
+    {d : CecPairDescState} {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
+    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap} {R : Mem 64 → Prop}
+    {Q : Tup Val [i64] → Mem 64 → Prop} {m : Mem 64}
+    (hInit : FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm)
+    (hWp : s.work_ptr = d.work_ptr) (hWc : s.work_cap = d.work_cap)
+    (hA0p : s.aig0_ptr = d.aig0_ptr) (hA1p : s.aig1_ptr = d.aig1_ptr)
+    (hm : (bytesMem s.aig0_ptr aig0Bs ⋆ bytesMem s.aig1_ptr aig1Bs ⋆
+      fdArenaMem s cxPtr cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 ⋆
+      (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m)
+    (hRet0 : ∀ workBs' m', workBs'.length = d.work_cap.toNat →
+      (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+        bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
+        bytesMem d.work_ptr workBs' ⋆ R) m' → Q (0#64, ()) m') :
+    Q (0#64, ()) m := by
+  rw [hA0p, hA1p] at hm
+  obtain ⟨wb, hLen, _, hmRes⟩ := fd_arena_collapse (m := m) hInit hWp hWc
+    (R := bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
+      cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)
+    (sep_perm (by ac_rfl) hm)
+  exact hRet0 wb m hLen (sep_perm (by ac_rfl) hmRes)
 
 private theorem parseAigerSeq_of_stages {bs : List UInt8} {hdr : AigerHdr}
     {p1 p2 p3 p4 : Nat} {lnxt : Array UInt32} {lrst : Array LatchReset}
@@ -115,41 +206,34 @@ private theorem parseCh_pos_le {bs : List UInt8} {p : Nat} {b : UInt8} {p' : Nat
     · cases h
   · cases h
 
+private theorem option_bind_eq_some {α β : Type} {o : Option α} {f : α → Option β} {y : β}
+    (h : (o >>= f) = some y) : ∃ x, o = some x ∧ f x = some y := by
+  cases o with
+  | none => cases h
+  | some x => exact ⟨x, rfl, h⟩
+
 private theorem parseAigerHdr_pos_le' {bs : List UInt8} {hdr : AigerHdr} {pos : Nat}
     (h : parseAigerHdr bs = some (hdr, pos)) : pos ≤ bs.length := by
   unfold parseAigerHdr at h
-  simp only [bind, Option.bind] at h
-  rcases h1 : parseCh bs 0 97 with _ | p1; · simp [h1] at h
-  simp only [h1] at h
-  rcases h2 : parseCh bs p1 105 with _ | p2; · simp [h2] at h
-  simp only [h2] at h
-  rcases h3 : parseCh bs p2 103 with _ | p3; · simp [h3] at h
-  simp only [h3] at h
-  rcases h4 : parseCh bs p3 32 with _ | p4; · simp [h4] at h
-  simp only [h4] at h
-  rcases h5 : parseDec bs p4 with _ | ⟨m32, p5⟩; · simp [h5] at h
-  simp only [h5] at h
-  rcases h6 : parseCh bs p5 32 with _ | p6; · simp [h6] at h
-  simp only [h6] at h
-  rcases h7 : parseDec bs p6 with _ | ⟨i32, p7⟩; · simp [h7] at h
-  simp only [h7] at h
-  rcases h8 : parseCh bs p7 32 with _ | p8; · simp [h8] at h
-  simp only [h8] at h
-  rcases h9 : parseDec bs p8 with _ | ⟨l32, p9⟩; · simp [h9] at h
-  simp only [h9] at h
-  rcases h10 : parseCh bs p9 32 with _ | p10; · simp [h10] at h
-  simp only [h10] at h
-  rcases h11 : parseDec bs p10 with _ | ⟨o32, p11⟩; · simp [h11] at h
-  simp only [h11] at h
-  rcases h12 : parseCh bs p11 32 with _ | p12; · simp [h12] at h
-  simp only [h12] at h
-  rcases h13 : parseDec bs p12 with _ | ⟨a32, p13⟩; · simp [h13] at h
-  simp only [h13] at h
-  rcases h14 : parseCh bs p13 10 with _ | p14; · simp [h14] at h
-  simp only [h14] at h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, _, h⟩ := option_bind_eq_some h
+  obtain ⟨_, h14, h⟩ := option_bind_eq_some h
+  dsimp only at h
   split at h
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
+  · injection h with hEq
+    injection hEq with _ hPos
+    rw [← hPos]
     exact parseCh_pos_le h14
   · cases h
 
@@ -576,11 +660,18 @@ private theorem fd_build_miter_tail (Γ : Env)
     wp Γ Q X (fdEmitPairsTailExpr cxPtr) m := by
   have hG0Wf := parseAigerSeq_wf hParse0
   have hG1Wf := parseAigerSeq_wf hParse1
-  have hInit' := hInit
-  rcases hInit' with
-    ⟨_, _, hRmap, hIEq, hOEq, _hOBd, _hM0, _hI0, _hL0, _hO0, _hA0,
-     _hM1, _hI1, _hL1, _hO1, _hA1, _hNF, _hNM, _hNP, hNPiM, hNGM, hNOM, hNOBd, hMaxN,
-     hCecLen, hCecBs, hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
+  have t := hInit.2.2
+  have hRmap := t.1
+  have hIEq := t.2.1
+  have hOEq := t.2.2.1
+  have hNPiM := t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hNGM := t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hNOM := t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hNOBd := t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hMaxN := t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hCecLen := t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  rcases fdInitOk_buf_lens hInit with
+    ⟨hCecBs, hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
   have hRmWf := parseRMap_wf hRmap
   have hRmWfG : rm.Wf g0.I g0.L g1.L := by rwa [hG0I, hG0L, hG1L]
   obtain ⟨p, hProb⟩ := buildStepMiterProb_of_fd g0 g1 rm (by omega) (by omega)
@@ -592,119 +683,160 @@ private theorem fd_build_miter_tail (Γ : Env)
     hRmWfG.entries_sz
   dsimp only at hEnc
   unfold fdEmitPairsTailExpr
-  sym =>
-    fcall hPo using hm
-    tactic =>
-      rename_i cec2Bs3 m3 hLen3 hPoHdr hPoGates hPoOuts _hPoTail
-      have hInit3 : FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs3
-          (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-          lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm :=
-        ⟨hInit.1, hInit.2.1, hRmap, hIEq, hOEq, _hOBd, _hM0, _hI0, _hL0, _hO0, _hA0,
-          _hM1, _hI1, _hL1, _hO1, _hA1, _hNF, _hNM, _hNP, hNPiM, hNGM, hNOM, hNOBd, hMaxN,
-          hCecLen, by rw [hLen3, hCecBs], hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
-      have hOfFnEq : ∀ (n m : Nat) (h : n = m) (f : Nat → UInt32 × UInt32),
-          List.ofFn (fun j : Fin n => f j.val) = List.ofFn (fun j : Fin m => f j.val) := by
-        rintro n m rfl f; rfl
-      have hAnd0' : (cec2Bs1.drop 20).take (8 * g0.A) =
-          u32sLE ((g0.ands.toList.map fun (r1, r0) =>
-            (remapGoldLit g0.I g0.L s.n_pi_m.toNat rm.piConsts r1,
-             remapGoldLit g0.I g0.L s.n_pi_m.toNat rm.piConsts r0)).flatMap
-              fun g => [g.1.toNat, g.2.toNat]) := by
-        rw [hG0A, hG0I, hG0L]; exact hAnd0Take
-      have hAnd1Pfx' : cec2Bs2.take (20 + 8 * g0.A) = cec2Bs1.take (20 + 8 * g0.A) := by
-        rw [hG0A]; exact hAnd1Pfx
-      have hAnd1' : (cec2Bs2.drop (20 + 8 * g0.A)).take (8 * g1.A) =
-          u32sLE ((g1.ands.toList.map fun (r1, r0) =>
-            (remapImplLit g0.I g0.L g0.A s.n_pi_m.toNat rm r1,
-             remapImplLit g0.I g0.L g0.A s.n_pi_m.toNat rm r0)).flatMap
-              fun g => [g.1.toNat, g.2.toNat]) := by
-        rw [hG0I, hG0L, hG0A, hG1A]; exact hAnd1Take
-      have hPoOuts' : (cec2Bs3.drop (20 + 8 * s.n_gates_m.toNat)).take (8 * g0.O) =
-          u32sLE ((List.ofFn fun j : Fin g0.O =>
-            (remapGoldLit g0.I g0.L s.n_pi_m.toNat rm.piConsts (g0.outs.getD j.val 0),
-             remapImplLit g0.I g0.L g0.A s.n_pi_m.toNat rm (g1.outs.getD j.val 0))).flatMap
-            fun q => [q.1.toNat, q.2.toNat]) := by
-        have hF := hOfFnEq g0.O hdr0.O hG0O (fun idx =>
-          (remapGoldLit g0.I g0.L s.n_pi_m.toNat rm.piConsts (g0.outs.getD idx 0),
-           remapImplLit g0.I g0.L g0.A s.n_pi_m.toNat rm (g1.outs.getD idx 0)))
-        rw [hF, hG0O]
-        simpa [hG0I, hG0L, hG0A] using hPoOuts
-      have hTakeP : cec2Bs3.take (20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O) =
-          (encodeCecProbOf p).take (20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O) := by
-        have h1 := cec2_bytes_prefix_eq (nPiM := s.n_pi_m.toNat) (nGatesM := s.n_gates_m.toNat)
-          (nOutM := s.n_out_m.toNat) hProb hG0Wf hG1Wf hRmWfG
-          (by rw [hNPiM, hG0I, hG0L]) (by rw [hNGM, hG0A, hG1A]) (by rw [hNOM, hG0O])
-          hAnd0' hAnd1Pfx' hAnd1' hPoHdr hPoGates hPoOuts'
-        simpa [hG0O] using h1
-      rw [← hRmp] at hm
-      sym =>
-        fcall hLatch using hm
-        tactic =>
-          rename_i cec2Bs4 m4 hCec4Eq
-          rw [hRmp] at hm
-          have hCec4Len : cec2Bs4.length = s.cec2_len.toNat := by
-            rw [hCec4Eq, hEnc.1, hCecLen, hNGM, hNOM, hG0A, hG1A, hG0O]
-          have hInit4 : FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs4
-              (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-              lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm :=
-            ⟨hInit.1, hInit.2.1, hRmap, hIEq, hOEq, _hOBd, _hM0, _hI0, _hL0, _hO0, _hA0,
-              _hM1, _hI1, _hL1, _hO1, _hA1, _hNF, _hNM, _hNP, hNPiM, hNGM, hNOM, hNOBd, hMaxN,
-              hCecLen, hCec4Len, hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
-          have hm4'' : (fdArenaMem s cxPtr cec2Bs4 (fdPiValList rm hdr0.I)
-              (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0 out0 lnxt1 out1 ⋆
-              (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
-               bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m4 := by
-            framecalc using hm
-          obtain ⟨workBs', hLen', hTake', hmRes⟩ := fd_arena_collapse hInit4 hWp hWc hm4''
-          unfold fdArenaMem at hm; dsimp only at hm
-          have hmCtx : (fdCtxMem cxPtr s ⋆
-              (bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs4 ⋆
-               region (s.work_ptr + BitVec.ofNat 64 cec2Bs4.length)
-                 (align8Nat s.cec2_len.toNat - cec2Bs4.length) ⋆
-               array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
-               region (s.pi_val + BitVec.ofNat 64 (4 * s.I0.toNat))
-                 (align8Nat (4 * s.I0.toNat) - 4 * s.I0.toNat) ⋆
-               array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆
-               region (s.remap1_latch + BitVec.ofNat 64 (4 * s.L1.toNat))
-                 (align8Nat (4 * s.L1.toNat) - 4 * s.L1.toNat) ⋆
-               array (t := i32) s.lnxt0 lnxt0 ⋆
-               region (s.lnxt0 + BitVec.ofNat 64 (4 * s.L0.toNat))
-                 (align8Nat (4 * s.L0.toNat) - 4 * s.L0.toNat) ⋆
-               array (t := i32) s.out0 out0 ⋆
-               region (s.out0 + BitVec.ofNat 64 (4 * s.O0.toNat))
-                 (align8Nat (4 * s.O0.toNat) - 4 * s.O0.toNat) ⋆
-               array (t := i32) s.lnxt1 lnxt1 ⋆
-               region (s.lnxt1 + BitVec.ofNat 64 (4 * s.L1.toNat))
-                 (align8Nat (4 * s.L1.toNat) - 4 * s.L1.toNat) ⋆
-               array (t := i32) s.out1 out1 ⋆
-               region (s.out1 + BitVec.ofNat 64 (4 * s.O1.toNat))
-                 (align8Nat (4 * s.O0.toNat) - 4 * s.O1.toNat) ⋆
-               region (BitVec.ofNat 64 (s.work_ptr.toNat + align8Nat s.cec2_len.toNat +
-                 align8Nat (4 * s.I0.toNat) + align8Nat (4 * s.L1.toNat) +
-                 align8Nat (4 * s.L0.toNat) + align8Nat (4 * s.O0.toNat) +
-                 align8Nat (4 * s.L1.toNat) + align8Nat (4 * s.O0.toNat)))
-                 (cxPtr.toNat - (s.work_ptr.toNat + align8Nat s.cec2_len.toNat +
-                 align8Nat (4 * s.I0.toNat) + align8Nat (4 * s.L1.toNat) +
-                 align8Nat (4 * s.L0.toNat) + align8Nat (4 * s.O0.toNat) +
-                 align8Nat (4 * s.L1.toNat) + align8Nat (4 * s.O0.toNat))) ⋆
-               region (cxPtr + BitVec.ofNat 64 fdCtxBytesNat)
-                 (s.work_ptr.toNat + s.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆
-               (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
-                bytesMem d.aig1_ptr aig1Bs ⋆ R))) m4 := by
-            framecalc using hm
-          refine fd_ret_cec2_len_wp Γ Q X cxPtr s _ m4 hmCtx ?_
-          rcases hLay with ⟨_, _, _, _, _, _, _, _, hWNz, hWAlign, _, _, _⟩
-          refine hQ s.cec2_len workBs' m4 hLen' ?_ ?_
-          · intro _
-            refine ⟨g0, g1, rm, p, ?_, hWp ▸ hWNz, hWp ▸ hWAlign, hParse0, hParse1,
-              by rwa [hG0I, hG0L, hG1L], hProb, ?_⟩
-            · have hLenTake : cec2Bs4.length ≤ workBs'.length := by
-                have h1 : (workBs'.take cec2Bs4.length).length ≤ workBs'.length := by
-                  rw [List.length_take]; exact Nat.min_le_right _ _
-                rwa [hTake'] at h1
-              omega
-            · rw [← hCec4Len, hTake', hCec4Eq]
-          · framecalc using hmRes
+  apply wp_call_of_spec; apply hPo
+  dsimp only [vals, Arg.val]
+  refine ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs2, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm, g0, g1,
+    (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
+      bytesMem d.rmap_ptr rmapBs ⋆ R),
+    hInit, hOut0Eq, hOut1Eq, hG0Wf, hG1Wf, hG0I, hG0L, hG0O, hG0A, hG1I, hG1L, hG1O, hG1A,
+    sep_perm (by ac_rfl) hm, ?_⟩
+  intro cec2Bs3 m3 hLen3 hPoHdr hPoGates hPoOuts _hPoTail hm3
+  have hInit3 := fdInitOk_with_bufs hInit (by rw [hLen3, hCecBs])
+    hPiLen hR1Len hL0Len hO0Len hL1Len hO1Len
+  have hOfFnEq : ∀ (n m : Nat) (h : n = m) (f : Nat → UInt32 × UInt32),
+      List.ofFn (fun j : Fin n => f j.val) = List.ofFn (fun j : Fin m => f j.val) := by
+    rintro n m rfl f; rfl
+  have hAnd0' : (cec2Bs1.drop 20).take (8 * g0.A) =
+      u32sLE ((g0.ands.toList.map fun (r1, r0) =>
+        (remapGoldLit g0.I g0.L s.n_pi_m.toNat rm.piConsts r1,
+         remapGoldLit g0.I g0.L s.n_pi_m.toNat rm.piConsts r0)).flatMap
+          fun g => [g.1.toNat, g.2.toNat]) := by
+    rw [hG0A, hG0I, hG0L]; exact hAnd0Take
+  have hAnd1Pfx' : cec2Bs2.take (20 + 8 * g0.A) = cec2Bs1.take (20 + 8 * g0.A) := by
+    rw [hG0A]; exact hAnd1Pfx
+  have hAnd1' : (cec2Bs2.drop (20 + 8 * g0.A)).take (8 * g1.A) =
+      u32sLE ((g1.ands.toList.map fun (r1, r0) =>
+        (remapImplLit g0.I g0.L g0.A s.n_pi_m.toNat rm r1,
+         remapImplLit g0.I g0.L g0.A s.n_pi_m.toNat rm r0)).flatMap
+          fun g => [g.1.toNat, g.2.toNat]) := by
+    rw [hG0I, hG0L, hG0A, hG1A]; exact hAnd1Take
+  have hPoOuts' : (cec2Bs3.drop (20 + 8 * s.n_gates_m.toNat)).take (8 * g0.O) =
+      u32sLE ((List.ofFn fun j : Fin g0.O =>
+        (remapGoldLit g0.I g0.L s.n_pi_m.toNat rm.piConsts (g0.outs.getD j.val 0),
+         remapImplLit g0.I g0.L g0.A s.n_pi_m.toNat rm (g1.outs.getD j.val 0))).flatMap
+        fun q => [q.1.toNat, q.2.toNat]) := by
+    have hF := hOfFnEq g0.O hdr0.O hG0O (fun idx =>
+      (remapGoldLit g0.I g0.L s.n_pi_m.toNat rm.piConsts (g0.outs.getD idx 0),
+       remapImplLit g0.I g0.L g0.A s.n_pi_m.toNat rm (g1.outs.getD idx 0)))
+    rw [hF, hG0O]
+    simpa [hG0I, hG0L, hG0A] using hPoOuts
+  have hTakeP : cec2Bs3.take (20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O) =
+      (encodeCecProbOf p).take (20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O) := by
+    have h1 := cec2_bytes_prefix_eq (nPiM := s.n_pi_m.toNat) (nGatesM := s.n_gates_m.toNat)
+      (nOutM := s.n_out_m.toNat) hProb hG0Wf hG1Wf hRmWfG
+      (by rw [hNPiM, hG0I, hG0L]) (by rw [hNGM, hG0A, hG1A]) (by rw [hNOM, hG0O])
+      hAnd0' hAnd1Pfx' hAnd1' hPoHdr hPoGates hPoOuts'
+    simpa [hG0O] using h1
+  apply wp_call_of_spec; apply hLatch
+  dsimp only [vals, Arg.val]
+  refine ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs3, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm, p, g0, g1,
+    (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆ R),
+    hInit3, hLn0Eq, hLn1Eq, hG0Wf, hG1Wf, hG0I, hG0L, hG0O, hG0A, hG1I, hG1L, hG1O, hG1A,
+    hProb, hTakeP, by rw [hRmp]; exact sep_perm (by ac_rfl) hm3, ?_⟩
+  intro cec2Bs4 m4 hCec4Eq hm4
+  rw [hRmp] at hm4
+  have hCec4Len : cec2Bs4.length = s.cec2_len.toNat := by
+    rw [hCec4Eq, hEnc.1, hCecLen, hNGM, hNOM, hG0A, hG1A, hG0O]
+  have hInit4 := fdInitOk_with_bufs hInit hCec4Len hPiLen hR1Len hL0Len hO0Len hL1Len hO1Len
+  have hm4'' : (fdArenaMem s cxPtr cec2Bs4 (fdPiValList rm hdr0.I)
+      (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0 out0 lnxt1 out1 ⋆
+      (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+       bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m4 :=
+    sep_perm (by ac_rfl) hm4
+  obtain ⟨workBs', hLen', hTake', hmRes⟩ := fd_arena_collapse hInit4 hWp hWc hm4''
+  obtain ⟨Rctx, hmCtx⟩ := fdArenaMem_extract_ctx hm4''
+  refine fd_ret_cec2_len_wp Γ Q X cxPtr s Rctx m4 hmCtx ?_
+  have hWNz := hLay.2.2.2.2.2.2.2.2.1
+  have hWAlign := hLay.2.2.2.2.2.2.2.2.2.1
+  refine hQ s.cec2_len workBs' m4 hLen' ?_ (sep_perm (by ac_rfl) hmRes)
+  intro _
+  refine ⟨g0, g1, rm, p, ?_, hWp ▸ hWNz, hWp ▸ hWAlign, hParse0, hParse1,
+    by rwa [hG0I, hG0L, hG1L], hProb, ?_⟩
+  · have hLenTake : cec2Bs4.length ≤ workBs'.length := by
+      have h1 : (workBs'.take cec2Bs4.length).length ≤ workBs'.length := by
+        rw [List.length_take]; exact Nat.min_le_right _ _
+      rwa [hTake'] at h1
+    omega
+  · rw [← hCec4Len, hTake', hCec4Eq]
+
+private def FdKeep (s' s : FdCtxState) : Prop :=
+  s'.work_ptr = s.work_ptr ∧ s'.work_cap = s.work_cap ∧
+  s'.aig0_ptr = s.aig0_ptr ∧ s'.aig1_ptr = s.aig1_ptr ∧
+  s'.rmap_ptr = s.rmap_ptr ∧ s'.cec2_len = s.cec2_len ∧
+  s'.n_pi_m = s.n_pi_m ∧ s'.A0 = s.A0 ∧ s'.pos1 = s.pos1
+
+private theorem FdKeep.of_pos0 {s' s : FdCtxState} {p : BitVec 64}
+    (h : s' = { s with pos0 := p }) : FdKeep s' s := by
+  subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private def FdKeep1 (s' s : FdCtxState) : Prop :=
+  s'.work_ptr = s.work_ptr ∧ s'.work_cap = s.work_cap ∧
+  s'.aig0_ptr = s.aig0_ptr ∧ s'.aig1_ptr = s.aig1_ptr ∧
+  s'.rmap_ptr = s.rmap_ptr ∧ s'.cec2_len = s.cec2_len ∧
+  s'.n_pi_m = s.n_pi_m ∧ s'.A0 = s.A0
+
+private theorem FdKeep1.of_pos1 {s' s : FdCtxState} {p : BitVec 64}
+    (h : s' = { s with pos1 := p }) : FdKeep1 s' s := by
+  subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem FdKeep.trans {a b c : FdCtxState} (h1 : FdKeep a b) (h2 : FdKeep b c) :
+    FdKeep a c :=
+  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.1.trans h2.2.2.1,
+   h1.2.2.2.1.trans h2.2.2.2.1, h1.2.2.2.2.1.trans h2.2.2.2.2.1,
+   h1.2.2.2.2.2.1.trans h2.2.2.2.2.2.1, h1.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.1,
+   h1.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.1,
+   h1.2.2.2.2.2.2.2.2.trans h2.2.2.2.2.2.2.2.2⟩
+
+private theorem FdKeep1.trans {a b c : FdCtxState} (h1 : FdKeep1 a b) (h2 : FdKeep1 b c) :
+    FdKeep1 a c :=
+  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.1.trans h2.2.2.1,
+   h1.2.2.2.1.trans h2.2.2.2.1, h1.2.2.2.2.1.trans h2.2.2.2.2.1,
+   h1.2.2.2.2.2.1.trans h2.2.2.2.2.2.1, h1.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.1,
+   h1.2.2.2.2.2.2.2.trans h2.2.2.2.2.2.2.2⟩
+
+private theorem fdInitOk_step_pos0 {s s' : FdCtxState} {cxPtr p : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs cec2Bs' : List UInt8}
+    {piVal r1Latch ln0 out0 ln1 out1 ln0' out0' ln1' out1' : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (hs' : s' = { s with pos0 := p })
+    (hInit : FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch ln0 out0 ln1 out1
+      hdr0 hdr1 rm)
+    (hCL : cec2Bs'.length = s'.cec2_len.toNat)
+    (hPi : piVal.length = hdr0.I) (hR1 : r1Latch.length = hdr1.L)
+    (hL0 : ln0'.length = hdr0.L) (hO0 : out0'.length = hdr0.O)
+    (hL1 : ln1'.length = hdr1.L) (hO1 : out1'.length = hdr1.O) :
+    FdInitOk s' cxPtr aig0Bs aig1Bs rmapBs cec2Bs' piVal r1Latch ln0' out0' ln1' out1'
+      hdr0 hdr1 rm := by
+  subst hs'
+  exact fdInitOk_with_bufs (fdInitOk_with_pos0 hInit) hCL hPi hR1 hL0 hO0 hL1 hO1
+
+private theorem fdInitOk_step_pos1 {s s' : FdCtxState} {cxPtr p : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs cec2Bs' : List UInt8}
+    {piVal r1Latch ln0 out0 ln1 out1 ln0' out0' ln1' out1' : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (hs' : s' = { s with pos1 := p })
+    (hInit : FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch ln0 out0 ln1 out1
+      hdr0 hdr1 rm)
+    (hCL : cec2Bs'.length = s'.cec2_len.toNat)
+    (hPi : piVal.length = hdr0.I) (hR1 : r1Latch.length = hdr1.L)
+    (hL0 : ln0'.length = hdr0.L) (hO0 : out0'.length = hdr0.O)
+    (hL1 : ln1'.length = hdr1.L) (hO1 : out1'.length = hdr1.O) :
+    FdInitOk s' cxPtr aig0Bs aig1Bs rmapBs cec2Bs' piVal r1Latch ln0' out0' ln1' out1'
+      hdr0 hdr1 rm := by
+  subst hs'
+  exact fdInitOk_with_bufs (fdInitOk_with_pos1 hInit) hCL hPi hR1 hL0 hO0 hL1 hO1
+
+private theorem fd_pos_toNat_of_pos0 {s s' : FdCtxState} {pos len : Nat}
+    (hs' : s' = { s with pos0 := BitVec.ofNat 64 pos }) (hLe : pos ≤ len) (hLt : len < 2 ^ 64) :
+    s'.pos0.toNat = pos := by
+  subst hs'; dsimp only
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hLe hLt)]
+
+private theorem fd_pos_toNat_of_pos1 {s s' : FdCtxState} {pos len : Nat}
+    (hs' : s' = { s with pos1 := BitVec.ofNat 64 pos }) (hLe : pos ≤ len) (hLt : len < 2 ^ 64) :
+    s'.pos1.toNat = pos := by
+  subst hs'; dsimp only
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hLe hLt)]
 
 private theorem fd_build_miter_impl (Γ : Env)
     (hLatches : Γ.Has "fd_parse_latches" fdParseLatchesSpec)
@@ -756,186 +888,114 @@ private theorem fd_build_miter_impl (Γ : Env)
       fdArenaMem s cxPtr cec2Bs1 (fdPiValList rm hdr0.I)
         (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0 out0 lnxt1 out1 ⋆
       (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m := by
-    rw [hA0p, hA1p]; framecalc using hm
+    rw [hA0p, hA1p]; exact sep_perm (by ac_rfl) hm
+  rcases fdInitOk_buf_lens hInit with
+    ⟨hCec1L, hPiL, hR1L, hL0InitL, hO0InitL, hL1InitL, hO1InitL, hLay⟩
   have hA1LenLt : aig1Bs.length < 2 ^ 64 := by
-    have := hInit.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    omega
+    have hL := hLay.2.1; have := s.aig1_len.isLt; omega
   have hPos1Le : s.pos1.toNat ≤ aig1Bs.length := parseAigerHdr_pos_le' hHdr1
+  have hRet0 : ∀ workBs' m', workBs'.length = d.work_cap.toNat →
+      (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+        bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
+        bytesMem d.work_ptr workBs' ⋆ R) m' → Q (0#64, ()) m' :=
+    fun wb m' hL hm' => hQ 0#64 wb m' hL (fun h => absurd rfl h) hm'
+  have hb1 : (1 == 0#32) = false := rfl
   unfold fdParseImplExpr
-  sym =>
-    fcall hLatches using hMemPre
-    fsteps_nogrp
-    · tactic =>
-        rename_i okL sL lnxt0L lnxt1L mL hSpecL _hFailL hL0Len hL1Len
-        have hmL : (bytesMem sL.aig0_ptr aig0Bs ⋆ bytesMem sL.aig1_ptr aig1Bs ⋆
-            fdArenaMem sL cxPtr cec2Bs1 (fdPiValList rm hdr0.I)
-              (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0 lnxt1L out1 ⋆
-            (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mL := by
-          obtain ⟨arrL, lrstL, posL, hLat1, hsLEq, _, _⟩ := hSpecL ‹okL = true›
-          rw [hsLEq]; framecalc using hm
-        clear hm hMemPre
-        obtain ⟨arrL, lrstL, posL, hLat1, hsLEq, hLn1Eq, hLn0Kept⟩ := hSpecL ‹okL = true›
-        have hPosLLe : posL ≤ aig1Bs.length :=
-          parseLatchesAux_pos_le (hdr1.L - 0) 0 s.pos1.toNat #[] #[] arrL lrstL posL rfl
-            (Nat.zero_le _) hPos1Le hLat1
-        have hInitL : FdInitOk sL cxPtr aig0Bs aig1Bs rmapBs cec2Bs1
-            (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-            lnxt0L out0 lnxt1L out1 hdr0 hdr1 rm := by
-          rw [hsLEq, hLn0Kept]
-          have h0 := fdInitOk_with_pos1 (p := BitVec.ofNat 64 posL) hInit
-          rcases h0 with
-            ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-             h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, _, h32, h33⟩
-          exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-            h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, hL1Len, h32, h33⟩
-        have hsLPos1 : sL.pos1.toNat = posL := by
-          rw [hsLEq]; dsimp only; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        sym =>
-          fcall hOuts using hmL
-          fsteps_nogrp
-          · tactic =>
-              rename_i okO sO out0O out1O mO hSpecO _hFailO hO0Len hO1Len
-              have hmO : (bytesMem sO.aig0_ptr aig0Bs ⋆ bytesMem sO.aig1_ptr aig1Bs ⋆
-                  fdArenaMem sO cxPtr cec2Bs1 (fdPiValList rm hdr0.I)
-                    (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0O lnxt1L out1O ⋆
-                  (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mO := by
-                obtain ⟨arrO, posO, hOut1, hsOEq, _, _⟩ := hSpecO ‹okO = true›
-                rw [hsOEq]; framecalc using hm
-              clear hm hmL
-              obtain ⟨arrO, posO, hOut1, hsOEq, hOut1Eq, hOut0Kept⟩ := hSpecO ‹okO = true›
-              have hPosOLe : posO ≤ aig1Bs.length :=
-                parseAigOutsAux_pos_le hPosLLe (by rwa [← hsLPos1])
-              have hInitO : FdInitOk sO cxPtr aig0Bs aig1Bs rmapBs cec2Bs1
-                  (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                  lnxt0L out0O lnxt1L out1O hdr0 hdr1 rm := by
-                rw [hsOEq, hOut0Kept]
-                have h0 := fdInitOk_with_pos1 (p := BitVec.ofNat 64 posO) hInitL
-                rcases h0 with
-                  ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-                   h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, _, h33⟩
-                exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                  h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, hO1Len, h33⟩
-              have hsOPos1 : sO.pos1.toNat = posO := by
-                rw [hsOEq]; dsimp only; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              sym =>
-                fcall hAnds using hmO
-                fsteps_nogrp
-                · tactic =>
-                    rename_i okA sA cec2Bs2 mA hLenA hSpecA _hFailA
-                    obtain ⟨arrA, posA, hAnd1, hsAEq, hAndPfx, hAndEm, _⟩ := hSpecA ‹okA = true›
-                    have hmA : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
-                        bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
-                        fdArenaMem sA cxPtr cec2Bs2 (fdPiValList rm hdr0.I)
-                          (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0O lnxt1L out1O ⋆ R)
-                        mA := by
-                      rw [hsAEq, hsOEq, hsLEq, hA0p, hA1p]; framecalc using hm
-                    clear hm hmO
-                    have hInitA : FdInitOk sA cxPtr aig0Bs aig1Bs rmapBs cec2Bs2
-                        (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                        lnxt0L out0O lnxt1L out1O hdr0 hdr1 rm := by
-                      rw [hsAEq]
-                      have h0 := fdInitOk_with_pos1 (p := BitVec.ofNat 64 posA) hInitO
-                      rcases h0 with
-                        ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                         h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32,
-                         h33⟩
-                      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-                        h17, h18, h19, h20, h21, h22, h23, h24, h25, by rw [hLenA, h26], h27, h28,
-                        h29, h30, h31, h32, h33⟩
-                    let g1 : AigerSeq :=
-                      { I := hdr1.I, L := hdr1.L, O := hdr1.O, A := hdr1.A,
-                        latchNext := arrL, latchReset := lrstL, outs := arrO, ands := arrA }
-                    have hParse1 : parseAigerSeq aig1Bs = some g1 :=
-                      parseAigerSeq_of_stages hHdr1 hLat1 (by rwa [← hsLPos1]) (by rwa [← hsOPos1])
-                    have hsA_wp : sA.work_ptr = d.work_ptr := by
-                      rw [hsAEq, hsOEq, hsLEq]; exact hWp
-                    have hsA_wc : sA.work_cap = d.work_cap := by
-                      rw [hsAEq, hsOEq, hsLEq]; exact hWc
-                    have hsA_a0p : sA.aig0_ptr = d.aig0_ptr := by
-                      rw [hsAEq, hsOEq, hsLEq]; exact hA0p
-                    have hsA_a1p : sA.aig1_ptr = d.aig1_ptr := by
-                      rw [hsAEq, hsOEq, hsLEq]; exact hA1p
-                    have hsA_rmp : sA.rmap_ptr = d.rmap_ptr := by
-                      rw [hsAEq, hsOEq, hsLEq]; exact hRmp
-                    have hsA_npim : sA.n_pi_m.toNat = s.n_pi_m.toNat := by
-                      rw [hsAEq, hsOEq, hsLEq]
-                    have hsO_npim : sO.n_pi_m.toNat = s.n_pi_m.toNat := by rw [hsOEq, hsLEq]
-                    exact fd_build_miter_tail Γ hPo hLatch hInitA hsA_wp hsA_wc hsA_a0p hsA_a1p
-                      hsA_rmp hParse0 hParse1 hG0I hG0L hG0O hG0A rfl rfl rfl rfl
-                      (hLn0Kept.trans hLn0Eq) (hOut0Kept.trans hOut0Eq) hLn1Eq hOut1Eq
-                      (by rw [hsA_npim]; exact hAnd0Take)
-                      (by simpa [← hsAEq, ← hsOEq, ← hsLEq, hG0A] using hAndPfx)
-                      (by rw [hsA_npim, ← hsO_npim]; simpa [g1, hG0I, hG0L, hG0A] using hAndEm)
-                      hQ hmA
-                · ftactic =>
-                    rename_i okA sA cec2Bs2 mA hLenA _hSpecA hFailA
-                    have hsAEqF := hFailA ‹okA = false›
-                    have hInitF : FdInitOk sA cxPtr aig0Bs aig1Bs rmapBs cec2Bs2
-                        (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                        lnxt0L out0O lnxt1L out1O hdr0 hdr1 rm := by
-                      rw [hsAEqF]
-                      rcases hInitO with
-                        ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                         h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32,
-                         h33⟩
-                      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-                        h17, h18, h19, h20, h21, h22, h23, h24, h25, by rw [hLenA, h26], h27, h28,
-                        h29, h30, h31, h32, h33⟩
-                    have hsO_a0p : sO.aig0_ptr = d.aig0_ptr := by rw [hsOEq, hsLEq]; exact hA0p
-                    have hsO_a1p : sO.aig1_ptr = d.aig1_ptr := by rw [hsOEq, hsLEq]; exact hA1p
-                    have hmF : (fdArenaMem sA cxPtr cec2Bs2 (fdPiValList rm hdr0.I)
-                        (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0O lnxt1L out1O ⋆
-                        (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
-                         cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mA := by
-                      rw [← hsO_a0p, ← hsO_a1p]; framecalc using hm
-                    obtain ⟨wb, hLen, _, hmRes⟩ := fd_arena_collapse hInitF
-                      (by rw [hsAEqF, hsOEq, hsLEq]; exact hWp)
-                      (by rw [hsAEqF, hsOEq, hsLEq]; exact hWc) hmF
-                    exact hQ 0#64 wb mA hLen (fun h => absurd rfl h) (by framecalc using hmRes)
-          · ftactic =>
-              rename_i okO sO out0O out1O mO _hSpecO hFailO hO0Len hO1Len
-              have hsOEqF := hFailO ‹okO = false›
-              have hInitF : FdInitOk sO cxPtr aig0Bs aig1Bs rmapBs cec2Bs1
-                  (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                  lnxt0L out0O lnxt1L out1O hdr0 hdr1 rm := by
-                rw [hsOEqF]
-                rcases hInitL with
-                  ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-                   h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, _, h31, _, h33⟩
-                exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                  h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, hO0Len, h31, hO1Len,
-                  h33⟩
-              have hsL_a0p : sL.aig0_ptr = d.aig0_ptr := by rw [hsLEq]; exact hA0p
-              have hsL_a1p : sL.aig1_ptr = d.aig1_ptr := by rw [hsLEq]; exact hA1p
-              have hmF : (fdArenaMem sO cxPtr cec2Bs1 (fdPiValList rm hdr0.I)
-                  (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0O lnxt1L out1O ⋆
-                  (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
-                   cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mO := by
-                rw [← hsL_a0p, ← hsL_a1p]; framecalc using hm
-              obtain ⟨wb, hLen, _, hmRes⟩ := fd_arena_collapse hInitF
-                (by rw [hsOEqF, hsLEq]; exact hWp)
-                (by rw [hsOEqF, hsLEq]; exact hWc) hmF
-              exact hQ 0#64 wb mO hLen (fun h => absurd rfl h) (by framecalc using hmRes)
-    · ftactic =>
-        rename_i okL sL lnxt0L lnxt1L mL _hSpecL hFailL hL0Len hL1Len
-        have hsLEqF := hFailL ‹okL = false›
-        have hInitF : FdInitOk sL cxPtr aig0Bs aig1Bs rmapBs cec2Bs1
-            (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-            lnxt0L out0 lnxt1L out1 hdr0 hdr1 rm := by
-          rw [hsLEqF]
-          rcases hInit with
-            ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-             h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, _, h30, _, h32, h33⟩
-          exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-            h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, hL0Len, h30, hL1Len, h32, h33⟩
-        have hmF : (fdArenaMem sL cxPtr cec2Bs1 (fdPiValList rm hdr0.I)
-            (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0 lnxt1L out1 ⋆
-            (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
-             cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mL := by
-          rw [← hA0p, ← hA1p]; framecalc using hm
-        obtain ⟨wb, hLen, _, hmRes⟩ := fd_arena_collapse hInitF
-          (by rw [hsLEqF]; exact hWp) (by rw [hsLEqF]; exact hWc) hmF
-        exact hQ 0#64 wb mL hLen (fun h => absurd rfl h) (by framecalc using hmRes)
+  apply wp_call_of_spec; apply hLatches
+  dsimp only [vals, Arg.val]
+  refine ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs1, fdPiValList rm hdr0.I,
+    fdRemap1LatchList hdr0.I hdr0.L rm, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
+    (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R), hInit, hMemPre, ?_⟩
+  intro okL sL lnxt0L lnxt1L mL hSpecL hFailL hL0Len hL1Len hmL
+  rw [wp_jnz]; constructor
+  · intro hOkL
+    dsimp only [Arg.val] at hOkL
+    have hSpecL' := hSpecL hOkL; simp only [hb1, Bool.false_eq_true, ↓reduceIte] at hSpecL'
+    obtain ⟨arrL, lrstL, posL, hLat1, hsLEq, hLn1Eq, hLn0Kept⟩ := hSpecL'
+    have hkL : FdKeep1 sL s := FdKeep1.of_pos1 hsLEq
+    have hPosLLe : posL ≤ aig1Bs.length :=
+      parseLatchesAux_pos_le (hdr1.L - 0) 0 s.pos1.toNat #[] #[] arrL lrstL posL rfl
+        (Nat.zero_le _) hPos1Le hLat1
+    have hInitL := fdInitOk_step_pos1 hsLEq hInit (by rw [hkL.2.2.2.2.2.1]; exact hCec1L)
+      hPiL hR1L hL0Len hO0InitL hL1Len hO1InitL
+    have hsLPos1 : sL.pos1.toNat = posL := fd_pos_toNat_of_pos1 hsLEq hPosLLe hA1LenLt
+    apply wp_call_of_spec; apply hOuts
+    dsimp only [vals, Arg.val]
+    refine ⟨sL, aig0Bs, aig1Bs, rmapBs, cec2Bs1, fdPiValList rm hdr0.I,
+      fdRemap1LatchList hdr0.I hdr0.L rm, lnxt0L, out0, lnxt1L, out1, hdr0, hdr1, rm,
+      (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R), hInitL,
+      by rw [hkL.2.2.1, hkL.2.2.2.1]; exact hmL, ?_⟩
+    intro okO sO out0O out1O mO hSpecO hFailO hO0Len hO1Len hmO
+    rw [wp_jnz]; constructor
+    · intro hOkO
+      dsimp only [Arg.val] at hOkO
+      have hSpecO' := hSpecO hOkO; simp only [hb1, Bool.false_eq_true, ↓reduceIte] at hSpecO'
+      obtain ⟨arrO, posO, hOut1, hsOEq, hOut1Eq, hOut0Kept⟩ := hSpecO'
+      have hkOL : FdKeep1 sO sL := FdKeep1.of_pos1 hsOEq
+      have hkO : FdKeep1 sO s := hkOL.trans hkL
+      have hPosOLe : posO ≤ aig1Bs.length :=
+        parseAigOutsAux_pos_le hPosLLe (by rwa [← hsLPos1])
+      have hInitO := fdInitOk_step_pos1 hsOEq hInitL (by rw [hkO.2.2.2.2.2.1]; exact hCec1L)
+        hPiL hR1L hL0Len hO0Len hL1Len hO1Len
+      have hsOPos1 : sO.pos1.toNat = posO := fd_pos_toNat_of_pos1 hsOEq hPosOLe hA1LenLt
+      apply wp_call_of_spec; apply hAnds
+      dsimp only [vals, Arg.val]
+      refine ⟨sO, aig0Bs, aig1Bs, rmapBs, cec2Bs1, lnxt0L, out0O, lnxt1L, out1O, hdr0, hdr1, rm,
+        (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R), hInitO,
+        by rw [hkOL.2.2.1, hkOL.2.2.2.1]; exact hmO, ?_⟩
+      intro okA sA cec2Bs2 mA hLenA hSpecA hFailA hmA
+      rw [wp_jnz]; constructor
+      · intro hOkA
+        dsimp only [Arg.val] at hOkA
+        have hSpecA' := hSpecA hOkA; simp only [hb1, Bool.false_eq_true, ↓reduceIte] at hSpecA'
+        obtain ⟨arrA, posA, hAnd1, hsAEq, hAndPfx, hAndEm, _⟩ := hSpecA'
+        have hkAO : FdKeep1 sA sO := FdKeep1.of_pos1 hsAEq
+        have hkA : FdKeep1 sA s := hkAO.trans hkO
+        have hInitA := fdInitOk_step_pos1 hsAEq hInitO
+          (hLenA.trans (by rw [hkA.2.2.2.2.2.1]; exact hCec1L))
+          hPiL hR1L hL0Len hO0Len hL1Len hO1Len
+        have hParse1 : parseAigerSeq aig1Bs =
+            some { I := hdr1.I, L := hdr1.L, O := hdr1.O, A := hdr1.A,
+                   latchNext := arrL, latchReset := lrstL, outs := arrO, ands := arrA } :=
+          parseAigerSeq_of_stages hHdr1 hLat1 (by rwa [← hsLPos1]) (by rwa [← hsOPos1])
+        rw [hkOL.2.2.1, hkOL.2.2.2.1, hkL.2.2.1, hkL.2.2.2.1, hA0p, hA1p] at hmA
+        exact fd_build_miter_tail Γ hPo hLatch hInitA
+          (hkA.1.trans hWp) (hkA.2.1.trans hWc)
+          (hkA.2.2.1.trans hA0p) (hkA.2.2.2.1.trans hA1p) (hkA.2.2.2.2.1.trans hRmp)
+          hParse0 hParse1 hG0I hG0L hG0O hG0A rfl rfl rfl rfl
+          (hLn0Kept.trans hLn0Eq) (hOut0Kept.trans hOut0Eq) hLn1Eq hOut1Eq
+          (by rw [hkA.2.2.2.2.2.2.1]; exact hAnd0Take)
+          hAndPfx
+          (by rw [hkA.2.2.2.2.2.2.1, ← hkO.2.2.2.2.2.2.1]; simpa [hG0I, hG0L, hG0A] using hAndEm)
+          hQ (sep_perm (by ac_rfl) hmA)
+      · intro hNoA
+        dsimp only [Arg.val] at hNoA
+        have hFA : okA = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNoA; cases hNoA
+        rw [hFailA hFA] at hmA
+        have hInitF := fdInitOk_with_bufs hInitO
+          (hLenA.trans (by rw [hkO.2.2.2.2.2.1]; exact hCec1L))
+          hPiL hR1L hL0Len hO0Len hL1Len hO1Len
+        rw [wp_ret]
+        exact fd_step_collapse_ret0 hInitF (hkO.1.trans hWp)
+          (hkO.2.1.trans hWc) (hkO.2.2.1.trans hA0p)
+          (hkO.2.2.2.1.trans hA1p) hmA hRet0
+    · intro hNoO
+      dsimp only [Arg.val] at hNoO
+      have hFO : okO = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNoO; cases hNoO
+      rw [hFailO hFO] at hmO
+      have hInitF := fdInitOk_with_bufs hInitL (by rw [hkL.2.2.2.2.2.1]; exact hCec1L)
+        hPiL hR1L hL0Len hO0Len hL1Len hO1Len
+      rw [wp_ret]
+      exact fd_step_collapse_ret0 hInitF (hkL.1.trans hWp)
+        (hkL.2.1.trans hWc) (hkL.2.2.1.trans hA0p)
+        (hkL.2.2.2.1.trans hA1p) hmO hRet0
+  · intro hNoL
+    dsimp only [Arg.val] at hNoL
+    have hFL : okL = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNoL; cases hNoL
+    rw [hFailL hFL] at hmL
+    have hInitF := fdInitOk_with_bufs hInit hCec1L hPiL hR1L hL0Len hO0InitL hL1Len hO1InitL
+    rw [wp_ret]
+    exact fd_step_collapse_ret0 hInitF hWp hWc hA0p hA1p hmL hRet0
 
 private def fdParseGoldExpr {L : List Ty → Type} (cxPtr : BitVec 64) : Expr Val L [i64] :=
   Expr.call "fd_parse_latches" (as := [i64, i32]) (bs := [.bool])
@@ -994,174 +1054,111 @@ private theorem fd_build_miter_gold (Γ : Env)
       fdArenaMem s cxPtr cec2Bs (fdPiValList rm hdr0.I)
         (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0 out0 lnxt1 out1 ⋆
       (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m := by
-    rw [hA0p, hA1p]; framecalc using hm
+    rw [hA0p, hA1p]; exact sep_perm (by ac_rfl) hm
+  rcases fdInitOk_buf_lens hInit with
+    ⟨hCecL, hPiL, hR1L, hL0InitL, hO0InitL, hL1InitL, hO1InitL, hLay⟩
   have hA0LenLt : aig0Bs.length < 2 ^ 64 := by
-    have := hInit.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    omega
+    have hL := hLay.1; have := s.aig0_len.isLt; omega
   have hPos0Le : s.pos0.toNat ≤ aig0Bs.length := parseAigerHdr_pos_le' hHdr0
+  have hRet0 : ∀ workBs' m', workBs'.length = d.work_cap.toNat →
+      (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+        bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
+        bytesMem d.work_ptr workBs' ⋆ R) m' → Q (0#64, ()) m' :=
+    fun wb m' hL hm' => hQ 0#64 wb m' hL (fun h => absurd rfl h) hm'
+  have hb0 : (0 == 0#32) = true := rfl
   unfold fdParseGoldExpr
-  sym =>
-    fcall hLatches using hMemPre
-    fsteps_nogrp
-    · tactic =>
-        rename_i okL sL lnxt0L lnxt1L mL hSpecL _hFailL hL0Len hL1Len
-        obtain ⟨arrL, lrstL, posL, hLat0, hsLEq, hLn0Eq, hLn1Kept⟩ := hSpecL ‹okL = true›
-        have hmL : (bytesMem sL.aig0_ptr aig0Bs ⋆ bytesMem sL.aig1_ptr aig1Bs ⋆
-            fdArenaMem sL cxPtr cec2Bs (fdPiValList rm hdr0.I)
-              (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0 lnxt1L out1 ⋆
-            (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mL := by
-          rw [hsLEq]; framecalc using hm
-        clear hm hMemPre
-        have hPosLLe : posL ≤ aig0Bs.length :=
-          parseLatchesAux_pos_le (hdr0.L - 0) 0 s.pos0.toNat #[] #[] arrL lrstL posL rfl
-            (Nat.zero_le _) hPos0Le hLat0
-        have hInitL : FdInitOk sL cxPtr aig0Bs aig1Bs rmapBs cec2Bs
-            (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-            lnxt0L out0 lnxt1L out1 hdr0 hdr1 rm := by
-          rw [hsLEq, hLn1Kept]
-          have h0 := fdInitOk_with_pos0 (p := BitVec.ofNat 64 posL) hInit
-          rcases h0 with
-            ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-             h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, _, h30, h31, h32, h33⟩
-          exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-            h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, hL0Len, h30, h31, h32, h33⟩
-        have hsLPos0 : sL.pos0.toNat = posL := by
-          rw [hsLEq]; dsimp only; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        sym =>
-          fcall hOuts using hmL
-          fsteps_nogrp
-          · tactic =>
-              rename_i okO sO out0O out1O mO hSpecO _hFailO hO0Len hO1Len
-              obtain ⟨arrO, posO, hOut0, hsOEq, hOut0Eq, hOut1Kept⟩ := hSpecO ‹okO = true›
-              have hmO : (bytesMem sO.aig0_ptr aig0Bs ⋆ bytesMem sO.aig1_ptr aig1Bs ⋆
-                  fdArenaMem sO cxPtr cec2Bs (fdPiValList rm hdr0.I)
-                    (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0O lnxt1L out1O ⋆
-                  (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mO := by
-                rw [hsOEq]; framecalc using hm
-              clear hm hmL
-              have hPosOLe : posO ≤ aig0Bs.length :=
-                parseAigOutsAux_pos_le hPosLLe (by rwa [← hsLPos0])
-              have hInitO : FdInitOk sO cxPtr aig0Bs aig1Bs rmapBs cec2Bs
-                  (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                  lnxt0L out0O lnxt1L out1O hdr0 hdr1 rm := by
-                rw [hsOEq, hOut1Kept]
-                have h0 := fdInitOk_with_pos0 (p := BitVec.ofNat 64 posO) hInitL
-                rcases h0 with
-                  ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-                   h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, _, h31, h32, h33⟩
-                exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                  h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, hO0Len, h31, h32, h33⟩
-              have hsOPos0 : sO.pos0.toNat = posO := by
-                rw [hsOEq]; dsimp only; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              sym =>
-                fcall hAnds using hmO
-                fsteps_nogrp
-                · tactic =>
-                    rename_i okA sA cec2Bs1 mA hLenA hSpecA _hFailA
-                    obtain ⟨arrA, posA, hAnd0, hsAEq, _, hAndEm, _⟩ := hSpecA ‹okA = true›
-                    have hmA : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
-                        bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
-                        fdArenaMem sA cxPtr cec2Bs1 (fdPiValList rm hdr0.I)
-                          (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0O lnxt1L out1O ⋆ R)
-                        mA := by
-                      rw [hsAEq, hsOEq, hsLEq, hA0p, hA1p]; framecalc using hm
-                    clear hm hmO
-                    have hInitA : FdInitOk sA cxPtr aig0Bs aig1Bs rmapBs cec2Bs1
-                        (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                        lnxt0L out0O lnxt1L out1O hdr0 hdr1 rm := by
-                      rw [hsAEq]
-                      have h0 := fdInitOk_with_pos0 (p := BitVec.ofNat 64 posA) hInitO
-                      rcases h0 with
-                        ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                         h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32,
-                         h33⟩
-                      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-                        h17, h18, h19, h20, h21, h22, h23, h24, h25, by rw [hLenA, h26], h27, h28,
-                        h29, h30, h31, h32, h33⟩
-                    let g0 : AigerSeq :=
-                      { I := hdr0.I, L := hdr0.L, O := hdr0.O, A := hdr0.A,
-                        latchNext := arrL, latchReset := lrstL, outs := arrO, ands := arrA }
-                    have hParse0 : parseAigerSeq aig0Bs = some g0 :=
-                      parseAigerSeq_of_stages hHdr0 hLat0 (by rwa [← hsLPos0]) (by rwa [← hsOPos0])
-                    have hsA_npim : sA.n_pi_m.toNat = sO.n_pi_m.toNat := by rw [hsAEq]
-                    exact fd_build_miter_impl Γ hLatches hOuts hAnds hPo hLatch hInitA
-                      (by rw [hsAEq, hsOEq, hsLEq]; exact hHdr1)
-                      (by rw [hsAEq, hsOEq, hsLEq]; exact hWp)
-                      (by rw [hsAEq, hsOEq, hsLEq]; exact hWc)
-                      (by rw [hsAEq, hsOEq, hsLEq]; exact hA0p)
-                      (by rw [hsAEq, hsOEq, hsLEq]; exact hA1p)
-                      (by rw [hsAEq, hsOEq, hsLEq]; exact hRmp)
-                      hParse0 rfl rfl rfl rfl hLn0Eq hOut0Eq
-                      (by rw [hsA_npim]; simpa [g0] using hAndEm) hQ hmA
-                · ftactic =>
-                    rename_i okA sA cec2Bs1 mA hLenA _hSpecA hFailA
-                    have hsAEqF := hFailA ‹okA = false›
-                    have hInitF : FdInitOk sA cxPtr aig0Bs aig1Bs rmapBs cec2Bs1
-                        (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                        lnxt0L out0O lnxt1L out1O hdr0 hdr1 rm := by
-                      rw [hsAEqF]
-                      rcases hInitO with
-                        ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                         h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32,
-                         h33⟩
-                      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-                        h17, h18, h19, h20, h21, h22, h23, h24, h25, by rw [hLenA, h26], h27, h28,
-                        h29, h30, h31, h32, h33⟩
-                    have hsO_a0p : sO.aig0_ptr = d.aig0_ptr := by rw [hsOEq, hsLEq]; exact hA0p
-                    have hsO_a1p : sO.aig1_ptr = d.aig1_ptr := by rw [hsOEq, hsLEq]; exact hA1p
-                    have hmF : (fdArenaMem sA cxPtr cec2Bs1 (fdPiValList rm hdr0.I)
-                        (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0O lnxt1L out1O ⋆
-                        (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
-                         cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mA := by
-                      rw [← hsO_a0p, ← hsO_a1p]; framecalc using hm
-                    obtain ⟨wb, hLen, _, hmRes⟩ := fd_arena_collapse hInitF
-                      (by rw [hsAEqF, hsOEq, hsLEq]; exact hWp)
-                      (by rw [hsAEqF, hsOEq, hsLEq]; exact hWc) hmF
-                    exact hQ 0#64 wb mA hLen (fun h => absurd rfl h) (by framecalc using hmRes)
-          · ftactic =>
-              rename_i okO sO out0O out1O mO _hSpecO hFailO hO0Len hO1Len
-              have hsOEqF := hFailO ‹okO = false›
-              have hInitF : FdInitOk sO cxPtr aig0Bs aig1Bs rmapBs cec2Bs
-                  (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                  lnxt0L out0O lnxt1L out1O hdr0 hdr1 rm := by
-                rw [hsOEqF]
-                rcases hInitL with
-                  ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-                   h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, _, h31, _, h33⟩
-                exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                  h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, hO0Len, h31, hO1Len,
-                  h33⟩
-              have hsL_a0p : sL.aig0_ptr = d.aig0_ptr := by rw [hsLEq]; exact hA0p
-              have hsL_a1p : sL.aig1_ptr = d.aig1_ptr := by rw [hsLEq]; exact hA1p
-              have hmF : (fdArenaMem sO cxPtr cec2Bs (fdPiValList rm hdr0.I)
-                  (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0O lnxt1L out1O ⋆
-                  (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
-                   cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mO := by
-                rw [← hsL_a0p, ← hsL_a1p]; framecalc using hm
-              obtain ⟨wb, hLen, _, hmRes⟩ := fd_arena_collapse hInitF
-                (by rw [hsOEqF, hsLEq]; exact hWp)
-                (by rw [hsOEqF, hsLEq]; exact hWc) hmF
-              exact hQ 0#64 wb mO hLen (fun h => absurd rfl h) (by framecalc using hmRes)
-    · ftactic =>
-        rename_i okL sL lnxt0L lnxt1L mL _hSpecL hFailL hL0Len hL1Len
-        have hsLEqF := hFailL ‹okL = false›
-        have hInitF : FdInitOk sL cxPtr aig0Bs aig1Bs rmapBs cec2Bs
-            (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-            lnxt0L out0 lnxt1L out1 hdr0 hdr1 rm := by
-          rw [hsLEqF]
-          rcases hInit with
-            ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-             h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, _, h30, _, h32, h33⟩
-          exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-            h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, hL0Len, h30, hL1Len, h32, h33⟩
-        have hmF : (fdArenaMem sL cxPtr cec2Bs (fdPiValList rm hdr0.I)
-            (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0L out0 lnxt1L out1 ⋆
-            (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
-             cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) mL := by
-          rw [← hA0p, ← hA1p]; framecalc using hm
-        obtain ⟨wb, hLen, _, hmRes⟩ := fd_arena_collapse hInitF
-          (by rw [hsLEqF]; exact hWp) (by rw [hsLEqF]; exact hWc) hmF
-        exact hQ 0#64 wb mL hLen (fun h => absurd rfl h) (by framecalc using hmRes)
+  apply wp_call_of_spec; apply hLatches
+  dsimp only [vals, Arg.val]
+  refine ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, fdPiValList rm hdr0.I,
+    fdRemap1LatchList hdr0.I hdr0.L rm, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
+    (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R), hInit, hMemPre, ?_⟩
+  intro okL sL lnxt0L lnxt1L mL hSpecL hFailL hL0Len hL1Len hmL
+  rw [wp_jnz]; constructor
+  · intro hOkL
+    dsimp only [Arg.val] at hOkL
+    have hSpecL' := hSpecL hOkL; simp only [hb0, ↓reduceIte] at hSpecL'
+    obtain ⟨arrL, lrstL, posL, hLat0, hsLEq, hLn0Eq, hLn1Kept⟩ := hSpecL'
+    have hkL : FdKeep sL s := FdKeep.of_pos0 hsLEq
+    have hPosLLe : posL ≤ aig0Bs.length :=
+      parseLatchesAux_pos_le (hdr0.L - 0) 0 s.pos0.toNat #[] #[] arrL lrstL posL rfl
+        (Nat.zero_le _) hPos0Le hLat0
+    have hInitL := fdInitOk_step_pos0 hsLEq hInit (by rw [hkL.2.2.2.2.2.1]; exact hCecL)
+      hPiL hR1L hL0Len hO0InitL hL1Len hO1InitL
+    have hsLPos0 : sL.pos0.toNat = posL := fd_pos_toNat_of_pos0 hsLEq hPosLLe hA0LenLt
+    apply wp_call_of_spec; apply hOuts
+    dsimp only [vals, Arg.val]
+    refine ⟨sL, aig0Bs, aig1Bs, rmapBs, cec2Bs, fdPiValList rm hdr0.I,
+      fdRemap1LatchList hdr0.I hdr0.L rm, lnxt0L, out0, lnxt1L, out1, hdr0, hdr1, rm,
+      (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R), hInitL,
+      by rw [hkL.2.2.1, hkL.2.2.2.1]; exact hmL, ?_⟩
+    intro okO sO out0O out1O mO hSpecO hFailO hO0Len hO1Len hmO
+    rw [wp_jnz]; constructor
+    · intro hOkO
+      dsimp only [Arg.val] at hOkO
+      have hSpecO' := hSpecO hOkO; simp only [hb0, ↓reduceIte] at hSpecO'
+      obtain ⟨arrO, posO, hOut0, hsOEq, hOut0Eq, hOut1Kept⟩ := hSpecO'
+      have hkOL : FdKeep sO sL := FdKeep.of_pos0 hsOEq
+      have hkO : FdKeep sO s := hkOL.trans hkL
+      have hPosOLe : posO ≤ aig0Bs.length :=
+        parseAigOutsAux_pos_le hPosLLe (by rwa [← hsLPos0])
+      have hInitO := fdInitOk_step_pos0 hsOEq hInitL (by rw [hkO.2.2.2.2.2.1]; exact hCecL)
+        hPiL hR1L hL0Len hO0Len hL1Len hO1Len
+      have hsOPos0 : sO.pos0.toNat = posO := fd_pos_toNat_of_pos0 hsOEq hPosOLe hA0LenLt
+      apply wp_call_of_spec; apply hAnds
+      dsimp only [vals, Arg.val]
+      refine ⟨sO, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0L, out0O, lnxt1L, out1O, hdr0, hdr1, rm,
+        (cecPairDescMem descPtr d ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R), hInitO,
+        by rw [hkOL.2.2.1, hkOL.2.2.2.1]; exact hmO, ?_⟩
+      intro okA sA cec2Bs1 mA hLenA hSpecA hFailA hmA
+      rw [wp_jnz]; constructor
+      · intro hOkA
+        dsimp only [Arg.val] at hOkA
+        have hSpecA' := hSpecA hOkA; simp only [hb0, ↓reduceIte] at hSpecA'
+        obtain ⟨arrA, posA, hAnd0, hsAEq, _, hAndEm, _⟩ := hSpecA'
+        have hkAO : FdKeep sA sO := FdKeep.of_pos0 hsAEq
+        have hkA : FdKeep sA s := hkAO.trans hkO
+        have hInitA := fdInitOk_step_pos0 hsAEq hInitO
+          (hLenA.trans (by rw [hkA.2.2.2.2.2.1]; exact hCecL))
+          hPiL hR1L hL0Len hO0Len hL1Len hO1Len
+        have hParse0 : parseAigerSeq aig0Bs =
+            some { I := hdr0.I, L := hdr0.L, O := hdr0.O, A := hdr0.A,
+                   latchNext := arrL, latchReset := lrstL, outs := arrO, ands := arrA } :=
+          parseAigerSeq_of_stages hHdr0 hLat0 (by rwa [← hsLPos0]) (by rwa [← hsOPos0])
+        rw [hkOL.2.2.1, hkOL.2.2.2.1, hkL.2.2.1, hkL.2.2.2.1, hA0p, hA1p] at hmA
+        exact fd_build_miter_impl Γ hLatches hOuts hAnds hPo hLatch hInitA
+          (by rw [hkA.2.2.2.2.2.2.2.2]; exact hHdr1)
+          (hkA.1.trans hWp) (hkA.2.1.trans hWc)
+          (hkA.2.2.1.trans hA0p) (hkA.2.2.2.1.trans hA1p) (hkA.2.2.2.2.1.trans hRmp)
+          hParse0 rfl rfl rfl rfl hLn0Eq hOut0Eq
+          (by rw [hkAO.2.2.2.2.2.2.1]; simpa using hAndEm) hQ (sep_perm (by ac_rfl) hmA)
+      · intro hNoA
+        dsimp only [Arg.val] at hNoA
+        have hFA : okA = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNoA; cases hNoA
+        rw [hFailA hFA] at hmA
+        have hInitF := fdInitOk_with_bufs hInitO
+          (hLenA.trans (by rw [hkO.2.2.2.2.2.1]; exact hCecL))
+          hPiL hR1L hL0Len hO0Len hL1Len hO1Len
+        rw [wp_ret]
+        exact fd_step_collapse_ret0 hInitF (hkO.1.trans hWp)
+          (hkO.2.1.trans hWc) (hkO.2.2.1.trans hA0p)
+          (hkO.2.2.2.1.trans hA1p) hmA hRet0
+    · intro hNoO
+      dsimp only [Arg.val] at hNoO
+      have hFO : okO = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNoO; cases hNoO
+      rw [hFailO hFO] at hmO
+      have hInitF := fdInitOk_with_bufs hInitL (by rw [hkL.2.2.2.2.2.1]; exact hCecL)
+        hPiL hR1L hL0Len hO0Len hL1Len hO1Len
+      rw [wp_ret]
+      exact fd_step_collapse_ret0 hInitF (hkL.1.trans hWp)
+        (hkL.2.1.trans hWc) (hkL.2.2.1.trans hA0p)
+        (hkL.2.2.2.1.trans hA1p) hmO hRet0
+  · intro hNoL
+    dsimp only [Arg.val] at hNoL
+    have hFL : okL = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNoL; cases hNoL
+    rw [hFailL hFL] at hmL
+    have hInitF := fdInitOk_with_bufs hInit hCecL hPiL hR1L hL0Len hO0InitL hL1Len hO1InitL
+    rw [wp_ret]
+    exact fd_step_collapse_ret0 hInitF hWp hWc hA0p hA1p hmL hRet0
 
 /-- FrameCalc V2 WP soundness for `cec_build_aiger_step_miter`. -/
 public theorem cec_build_aiger_step_miter_wp (Γ : Env)
@@ -1182,7 +1179,7 @@ public theorem cec_build_aiger_step_miter_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
         rename_i workBs' m1 hWLen
-        exact hQ 0#64 workBs' m1 hWLen (fun h => absurd rfl h) (by framecalc using hm)
+        exact hQ 0#64 workBs' m1 hWLen (fun h => absurd rfl h) (sep_perm (by ac_rfl) hm)
     · tactic =>
         rename_i cxPtr s cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm m1
           hCxNz hInitOk hHdr0 hHdr1 hWp hWc hA0p hA1p hRmp
@@ -1190,7 +1187,7 @@ public theorem cec_build_aiger_step_miter_wp (Γ : Env)
             fdArenaMem s cxPtr cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 ⋆
             (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
              bytesMem d.aig1_ptr aig1Bs ⋆ R)) m1 := by
-          rw [hRmp]; framecalc using hm
+          rw [hRmp]; exact sep_perm (by ac_rfl) hm
         clear hm
         sym =>
           fcall hFill using hm1
@@ -1200,19 +1197,15 @@ public theorem cec_build_aiger_step_miter_wp (Γ : Env)
                 bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
                 fdArenaMem s cxPtr cec2Bs (fdPiValList rm hdr0.I)
                   (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0 out0 lnxt1 out1 ⋆ R) m2 := by
-              rw [hRmp] at hm; framecalc using hm
+              rw [hRmp] at hm; exact sep_perm (by ac_rfl) hm
             clear hm hm1
-            have hInitFill : FdInitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
-                (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-                lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm := by
-              rcases hInitOk with
-                ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-                 h19, h20, h21, h22, h23, h24, h25, h26, _, _, h29, h30, h31, h32, h33⟩
-              have hPiL : (fdPiValList rm hdr0.I).length = hdr0.I := List.length_ofFn
-              have hR1L : (fdRemap1LatchList hdr0.I hdr0.L rm).length = hdr1.L := by
-                simp only [fdRemap1LatchList, List.length_ofFn, (parseRMap_wf h3).entries_sz]
-              exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-                h18, h19, h20, h21, h22, h23, h24, h25, h26, hPiL, hR1L, h29, h30, h31, h32, h33⟩
+            rcases fdInitOk_buf_lens hInitOk with
+              ⟨hCecL, _, _, hL0L, hO0L, hL1L, hO1L, _⟩
+            have hPiL : (fdPiValList rm hdr0.I).length = hdr0.I := List.length_ofFn
+            have hR1L : (fdRemap1LatchList hdr0.I hdr0.L rm).length = hdr1.L := by
+              simp only [fdRemap1LatchList, List.length_ofFn,
+                (parseRMap_wf hInitOk.2.2.1).entries_sz]
+            have hInitFill := fdInitOk_with_bufs hInitOk hCecL hPiL hR1L hL0L hO0L hL1L hO1L
             exact fd_build_miter_gold Γ hLatches hOuts hAnds hPo hLatch hInitFill hHdr0 hHdr1
               hWp hWc hA0p hA1p hRmp hQ hm2
 
@@ -1245,7 +1238,7 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
       have hmBuild : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
           bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
           bytesMem d.work_ptr workBs ⋆ (bytesMem hintsPtr hintsBs ⋆ R)) m := by
-        rw [cecPairDescMem_eq_At]; framecalc using hm
+        rw [← cecPairDescMem_eq_At] at hm; exact sep_perm (by ac_rfl) hm
       clear hm
       sym =>
         fcall hBuild using hmBuild
@@ -1254,12 +1247,12 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
             rename_i cec2Len workBs' m1 hWLen _hFail
             exact hQ fdReject64 workBs' m1 hWLen (Or.inr (Or.inr rfl))
               (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
-              (by framecalc using hm)
+              (sep_perm (by ac_rfl) hm)
         · ftactic =>
             rename_i cec2Len workBs' m1 hWLen _hOk _hBr
             exact hQ fdReject64 workBs' m1 hWLen (Or.inr (Or.inr rfl))
               (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
-              (by framecalc using hm)
+              (sep_perm (by ac_rfl) hm)
         · tactic =>
             rename_i cec2Len workBs' m1 hWLen hOk hBr
             have hNe0 : cec2Len ≠ 0#64 := by simpa using hBr
@@ -1317,7 +1310,8 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
             rw [hSplit1, hSplit2, hProbTake, hPadTake, hPtrOff] at hm
             have hWorkTailLen : workTail.length = (d.work_cap - off).toNat := by
               dsimp only [workTail]
-              rw [List.length_drop, hWLen, BitVec.toNat_sub_of_le (by bv_omega)]
+              rw [List.length_drop, hWLen,
+                BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_of_lt hOffLtCap))]
             have hmCheck : (bytesMem d.work_ptr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
                 bytesMem (d.work_ptr + off) workTail ⋆
                 (bytesMem (d.work_ptr + BitVec.ofNat 64 cec2Len.toNat) padBs ⋆

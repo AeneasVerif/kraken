@@ -39,6 +39,8 @@ Composes all verified C0 front-door stages in `FrontDoor19` into `cecFd19Reducer
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Full
 
