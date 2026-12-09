@@ -6,12 +6,14 @@ module
 
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Ext
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Native.InterpVM
 import LeanQbe.T.FastInterp.Compile
 meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Ext
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.InterpVM
 meta import LeanQbe.T.FastInterp.Compile
@@ -55,6 +57,10 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 
@@ -106,12 +112,48 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 #assert_std3 cpcReplayControlModule_ok
 #assert_std3 cpc_check_control_unsat
 
+-- CS-CONSOL-3: Closed 292-fn `checkCoreExtMod` (`147` linked sub-checkers + `145` CheckCore fns)
+-- WP theorems, `ModuleOk`, `QbeUnit`, `InterpRealization`, & semantic `Unsat` / `UnsatDt` bridges
+#assert_std3 sharedSubCheckers_ok
+#assert_std3 cpc_check_tseitin_wp
+#assert_std3 cpc_check_dt_quant_wp
+#assert_std3 cpc_check_sub_cc_wp
+#assert_std3 cpc_check_sub_lfk_wp
+#assert_std3 cpc_check_sub_lia_bb_wp
+#assert_std3 cpc_check_sub_bvp_wp
+#assert_std3 cpc_check_sub_lrat_wp
+#assert_std3 cpc_check_sub_ac_wp
+#assert_std3 cpc_check_sub_crp_wp
+#assert_std3 cpc_check_sub_lia_cutsat_wp
+#assert_std3 cpc_check_sub_art_wp
+#assert_std3 cpc_check_sub_dispatch_wp
+#assert_std3 cpc_dispatch_rule_wp
+#assert_std3 cpc_replay_one_step_ext_wp
+#assert_std3 cpc_replay_loop_ext_wp
+#assert_std3 cpc_check_phase1_core_bytes_wp
+#assert_std3 cpc_check_sundance_core_bytes_wp
+#assert_std3 checkCoreExtModule_ok
+#assert_std3 checkCoreExtUnit
+#assert_std3 checkCoreExtInterpReal
+#assert_std3 rawTseitinStepOk_sound
+#assert_std3 rawTseitinStepOk_soundDt
+#assert_std3 rawDtQuantStepOk_soundDt
+#assert_std3 rawSubDispatchStepOk_sound
+#assert_std3 rawSubDispatchStepOk_soundDt
+#assert_std3 rawPhase1CoreRuleOk_sound
+#assert_std3 rawCheckCoreRuleOk_soundDt
+#assert_std3 unsat_of_rawProofOk_phase1
+#assert_std3 unsatDt_of_rawProofOkExt
+#assert_std3 cpc_check_phase1_core_bytes_unsat
+#assert_std3 cpc_check_sundance_core_bytes_unsatDt
+
 /-! ## 2. Live Execution Harness & Fixtures -/
 
 meta section
 
 private def extFlatMod : FlatModule := FlatModule.ofModule cpcValidateExtMod
 private def replayFlatMod : FlatModule := FlatModule.ofModule cpcReplayControlMod
+private def coreExtFlatMod : FlatModule := FlatModule.ofModule checkCoreExtMod
 
 private def unwrapRc (label : String) (res : InterpBAResult) : Lean.MetaM UInt64 := do
   match res with
@@ -138,6 +180,26 @@ private def runControlReplay (label : String) (in0 cert : ByteArray) (workLen : 
     #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workLen]
   unwrapRc label
     (interpFlatCallBA replayFlatMod "cpc_check_control_bytes" abi #[in0, cert] 20000000)
+
+private def runPhase1Core (label : String) (in0 cert : ByteArray) (workLen : Nat := 65536) :
+    Lean.MetaM UInt64 := do
+  let abi := NativeAbi.ofArgs
+    #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workLen]
+  unwrapRc label
+    (interpFlatCallBA coreExtFlatMod "cpc_check_phase1_core_bytes" abi #[in0, cert] 40000000)
+
+private def runSundanceCore (label : String) (in0 cert : ByteArray) (workLen : Nat := 65536) :
+    Lean.MetaM UInt64 := do
+  let abi := NativeAbi.ofArgs
+    #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workLen]
+  unwrapRc label
+    (interpFlatCallBA coreExtFlatMod "cpc_check_sundance_core_bytes" abi #[in0, cert] 40000000)
+
+private def pushU32sLE (ws : Array UInt32) : List UInt8 :=
+  ws.toList.flatMap u32ToBytesLE
+
+private def pushU64sLE (ws : Array UInt64) : List UInt8 :=
+  ws.toList.flatMap u64ToBytesLE
 
 private def assertEqRc (label : String) (got exp : UInt64) : Lean.MetaM Unit := do
   if got != exp then
@@ -176,7 +238,7 @@ private def mkStep (opc : StepOp) (concl : TermId) (prems : Array FactId := #[])
 private def mkCert (steps : Array StepRec) (maxDepth : UInt32 := 0)
     (sortsX : Array SortRec := #[]) (symsX : Array SymRec := #[])
     (nodesX : Array NodeRec := #[]) (poolX : Array UInt32 := #[])
-    (litsX : Array UInt64 := #[]) : Cert :=
+    (litsX : Array UInt64 := #[]) (aux : List UInt8 := []) : Cert :=
   let stepWords := steps.foldl (fun acc s => acc + 4 + s.prems.size + s.args.size) 0
   let hdr : CertHeader := {
     nSortsX := UInt32.ofNat sortsX.size
@@ -186,11 +248,11 @@ private def mkCert (steps : Array StepRec) (maxDepth : UInt32 := 0)
     nLitX := UInt32.ofNat litsX.size
     nSteps := UInt32.ofNat steps.size
     stepWords := UInt32.ofNat stepWords
-    auxBytes := 0
+    auxBytes := UInt32.ofNat aux.length
     maxDepth := maxDepth
     scratchBytes := 0
   }
-  { header := hdr, sortsX, symsX, nodesX, poolX, litsX, steps, aux := [] }
+  { header := hdr, sortsX, symsX, nodesX, poolX, litsX, steps, aux }
 
 /-- Build a `Real` fixture with one `realLit` limb sequence and a `realEq` Bool assertion. -/
 private def mkRealLitProb (limbs : Array UInt64) : ByteArray :=
@@ -269,13 +331,16 @@ private def mkQuantProb (mismatchVarSortId : Bool) : ByteArray :=
   (mkProb sorts syms nodes pool #[] #[2]).toByteArray
 
 private def runSuite : Lean.MetaM Unit := do
-  -- 0. Verify both modules compile cleanly under `FastInterp.compile`
+  -- 0. Verify all three closed modules compile cleanly under `FastInterp.compile`
   match FastInterp.compile cpcValidateExtMod with
   | .ok _ => pure ()
   | .error e => throwError "FastInterp.compile cpcValidateExtMod failed: {repr e}"
   match FastInterp.compile cpcReplayControlMod with
   | .ok _ => pure ()
   | .error e => throwError "FastInterp.compile cpcReplayControlMod failed: {repr e}"
+  match FastInterp.compile checkCoreExtMod with
+  | .ok _ => pure ()
+  | .error e => throwError "FastInterp.compile checkCoreExtMod failed: {repr e}"
 
   -- 1. `ALLOW_REAL` (mode = 1) positive & fail-closed negative tests
   let realZero := mkRealLitProb #[]
@@ -377,6 +442,162 @@ private def runSuite : Lean.MetaM Unit := do
     1 #[] #[] impNodeX).toByteArray
   assertEqRc "replay_neg_popped_prem"
     (← runControlReplay "replay_neg_popped_prem" probNoRom certUsePopped) 0
+
+  -- 6. CS-CONSOL-3: `checkCoreExtMod` (`292` fns) live `cpc_check_phase1_core_bytes` &
+  --    `cpc_check_sundance_core_bytes` execution tests
+  -- 6A. O(1) premise-driven `cnfAndPos` (`0x0040`) projecting `false` from `ASSUME (true && false)`
+  let probAndTF := (mkProb baseSorts #[]
+    #[ { a0 := 0, a1 := 0, op := NodeOp.boolTrue.toUInt16,  ar := .inline0, sortId := 0 }
+     , { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 }
+     , { a0 := 0, a1 := 1, op := NodeOp.and.toUInt16,       ar := .inline2, sortId := 0 } ]
+    #[] #[] #[2]).toByteArray
+  let certAndPosOk := (mkCert
+    #[ mkStep .assume 2 #[] #[0]
+     , mkStep .cnfAndPos 1 #[0] #[1] ]).toByteArray
+  let certAndPosBadIdx := (mkCert
+    #[ mkStep .assume 2 #[] #[0]
+     , mkStep .cnfAndPos 1 #[0] #[0] ]).toByteArray
+  assertEqRc "core_phase1_cnf_and_pos_ok"
+    (← runPhase1Core "core_phase1_cnf_and_pos_ok" probAndTF certAndPosOk) 1
+  assertEqRc "core_sundance_cnf_and_pos_ok"
+    (← runSundanceCore "core_sundance_cnf_and_pos_ok" probAndTF certAndPosOk) 1
+  assertEqRc "core_phase1_cnf_and_pos_bad_idx"
+    (← runPhase1Core "core_phase1_cnf_and_pos_bad_idx" probAndTF certAndPosBadIdx) 0
+
+  -- 6B. `S4-03` opcode disambiguation: `subBvp` (`0x0085`) accepts 64-bit `"BVP1"` Nullstellensatz
+  --     refutation of `1#64 = 0#64`, while `subArt` (`0x0088`) rejects the exact same `"BVP1"` AUX!
+  let bvSorts := #[
+    { self := 0, kind := .bool, a := 0,  b := 0 },
+    { self := 1, kind := .bv,   a := 64, b := 0 }
+  ]
+  let probBv10 := (mkProb bvSorts #[]
+    #[ { a0 := 0, a1 := 1, op := NodeOp.bvLit.toUInt16, ar := .literal, sortId := 1 }
+     , { a0 := 1, a1 := 1, op := NodeOp.bvLit.toUInt16, ar := .literal, sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.eq.toUInt16,    ar := .inline2, sortId := 0 } ]
+    #[] #[1, 0] #[2]).toByteArray
+  let bvpAux : List UInt8 :=
+    pushU64sLE #[0x31505642, 64, 1, 0, 0, 1, 1, 1, 0, 0] ++
+    pushU64sLE #[1, 1, 0, 0] ++
+    pushU32sLE #[0]
+  let falseNodeX := #[
+    { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 }
+  ]
+  let certSubBvpOk := (mkCert
+    #[ mkStep .assume 2 #[] #[0]
+     , mkStep .subBvp 3 #[0] #[0, 80, 80, 32] ]
+    0 #[] #[] falseNodeX #[] #[] bvpAux).toByteArray
+  let certSubArtS403 := (mkCert
+    #[ mkStep .assume 2 #[] #[0]
+     , mkStep .subArt 3 #[0] #[0, 80, 80, 32] ]
+    0 #[] #[] falseNodeX #[] #[] bvpAux).toByteArray
+  assertEqRc "core_phase1_sub_bvp_ok"
+    (← runPhase1Core "core_phase1_sub_bvp_ok" probBv10 certSubBvpOk) 1
+  assertEqRc "core_sundance_sub_bvp_ok"
+    (← runSundanceCore "core_sundance_sub_bvp_ok" probBv10 certSubBvpOk) 1
+  assertEqRc "core_phase1_sub_art_s403_reject"
+    (← runPhase1Core "core_phase1_sub_art_s403_reject" probBv10 certSubArtS403) 0
+  assertEqRc "core_sundance_sub_art_s403_reject"
+    (← runSundanceCore "core_sundance_sub_art_s403_reject" probBv10 certSubArtS403) 0
+
+  -- 6C. `subAc` (`0x0081`) + `subCc` (`0x0082`) refuting `(x + y) != (y + x)` into `CERT.NODEX`
+  let intSorts := #[
+    { self := 0, kind := .bool, a := 0, b := 0 },
+    { self := 1, kind := .int,  a := 0, b := 0 }
+  ]
+  let xySyms := #[
+    { self := 0, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 },
+    { self := 1, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 }
+  ]
+  let probAcCc := (mkProb intSorts xySyms
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,   ar := .symRef,  sortId := 1 }
+     , { a0 := 1, a1 := 0, op := NodeOp.symRef.toUInt16,   ar := .symRef,  sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.intAdd.toUInt16,   ar := .inline2, sortId := 1 }
+     , { a0 := 1, a1 := 0, op := NodeOp.intAdd.toUInt16,   ar := .inline2, sortId := 1 }
+     , { a0 := 2, a1 := 3, op := NodeOp.distinct.toUInt16, ar := .inline2, sortId := 0 } ]
+    #[] #[] #[4]).toByteArray
+  let acCcAux : List UInt8 :=
+    pushU32sLE #[0x31304341, 0, 1, 0, 3, 0, 1, 0x80000000, 3, 1, 0, 0x80000000] ++
+    pushU32sLE #[NodeOp.intAdd.toUInt16.toUInt32, 0, 1] ++
+    pushU32sLE #[0x31304343, 2, 1, 1, 0, 0,  0, 2, 0, 0,  0, 3, 0, 0,  0, 1,  0, 1] ++
+    pushU32sLE #[2, 3]
+  let acCcNodesX := #[
+    { a0 := 2, a1 := 3, op := NodeOp.eq.toUInt16,        ar := .inline2, sortId := 0 },
+    { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 }
+  ]
+  let certAcCc := (mkCert
+    #[ mkStep .assume 4 #[] #[0]
+     , mkStep .subAc  5 #[] #[0, 48, 48, 2]
+     , mkStep .subCc  6 #[0, 1] #[60, 72, 132, 2] ]
+    0 #[] #[] acCcNodesX #[] #[] acCcAux).toByteArray
+  assertEqRc "core_phase1_ac_cc_ok"
+    (← runPhase1Core "core_phase1_ac_cc_ok" probAcCc certAcCc) 1
+
+  -- 6D. Sundance-only rules: `dtClash` (`0x00D2`), `instantiate` (`0x00C0`), & `subCrp`
+  --     (`0x0086`, `flags = 1` `Int`) accepted in Sundance mode and rejected in Phase 1!
+  let dtClashProb := (mkProb
+    #[ { self := 0, kind := .bool, a := 0, b := 0 }
+     , { self := 1, kind := .dt,   a := 0, b := 0 } ]
+    #[ { self := 0, kind := .ctorSym, arity := 0, retSort := 1, argPoolOff := 0 }
+     , { self := 1, kind := .ctorSym, arity := 1, retSort := 1, argPoolOff := 0 }
+     , { self := 2, kind := .selSym,  arity := 1, retSort := 1, argPoolOff := 1 } ]
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16, ar := .symRef,  sortId := 1 }
+     , { a0 := 2, a1 := 2, op := NodeOp.symApp.toUInt16, ar := .symApp,  sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.eq.toUInt16,     ar := .inline2, sortId := 0 } ]
+    #[1, 1, 1, 0] #[] #[2] #[] #[1, 2, 0, 0, 1, 1, 2]).toByteArray
+  let dtCcAux : List UInt8 :=
+    pushU32sLE #[0x31304343, 2, 1, 1, 0, 0,  0, 0, 0, 0,  0, 1, 0, 0,  0, 1,  0, 1] ++
+    pushU32sLE #[0, 1]
+  let dtClashCert := (mkCert
+    #[ mkStep .assume  2 #[] #[0]
+     , mkStep .dtClash 3
+     , mkStep .subCc   4 #[0, 1] #[0, 72, 72, 2] ]
+    0 #[] #[]
+    #[ { a0 := 2, a1 := 0, op := NodeOp.not.toUInt16,       ar := .inline1, sortId := 0 }
+     , { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 } ]
+    #[] #[] dtCcAux).toByteArray
+  assertEqRc "core_sundance_dt_clash_ok"
+    (← runSundanceCore "core_sundance_dt_clash_ok" dtClashProb dtClashCert) 1
+  assertEqRc "core_phase1_dt_clash_reject"
+    (← runPhase1Core "core_phase1_dt_clash_reject" dtClashProb dtClashCert) 0
+
+  let quantInstProb := (mkProb baseSorts
+    #[ { self := 0, kind := .varSym, arity := 0, retSort := 0, argPoolOff := 0 } ]
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 0 }
+     , { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 }
+     , { a0 := 0, a1 := 0, op := NodeOp.boolTrue.toUInt16,  ar := .inline0, sortId := 0 }
+     , { a0 := 0, a1 := 1, op := NodeOp.and.toUInt16,       ar := .inline2, sortId := 0 }
+     , { a0 := 0, a1 := 2, op := NodeOp.forallOp.toUInt16,  ar := .pooled,  sortId := 0 } ]
+    #[0, 3] #[] #[4]).toByteArray
+  let quantInstCert := (mkCert
+    #[ mkStep .assume      4 #[] #[0]
+     , mkStep .instantiate 5 #[0] #[2]
+     , mkStep .cnfAndPos   1 #[1] #[1] ]
+    0 #[] #[]
+    #[ { a0 := 2, a1 := 1, op := NodeOp.and.toUInt16, ar := .inline2, sortId := 0 } ]).toByteArray
+  assertEqRc "core_sundance_quant_inst_ok"
+    (← runSundanceCore "core_sundance_quant_inst_ok" quantInstProb quantInstCert) 1
+  assertEqRc "core_phase1_quant_inst_reject"
+    (← runPhase1Core "core_phase1_quant_inst_reject" quantInstProb quantInstCert) 0
+
+  let probCrpInt := (mkProb intSorts
+    #[ { self := 0, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 } ]
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,   ar := .symRef,  sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.intPos.toUInt16,   ar := .literal, sortId := 1 }
+     , { a0 := 0, a1 := 0, op := NodeOp.intAdd.toUInt16,   ar := .inline2, sortId := 1 }
+     , { a0 := 1, a1 := 0, op := NodeOp.intMul.toUInt16,   ar := .inline2, sortId := 1 }
+     , { a0 := 2, a1 := 3, op := NodeOp.distinct.toUInt16, ar := .inline2, sortId := 0 } ]
+    #[] #[2] #[4]).toByteArray
+  let crpIntAux : List UInt8 :=
+    pushU64sLE #[0x31505243, 2,  3, 0, 0, 2,  3, 0x201, 0, 5] ++
+    pushU32sLE #[0x00010000, 0]
+  let certCrpInt := (mkCert
+    #[ mkStep .assume 4 #[] #[0]
+     , mkStep .subCrp 5 #[0] #[0, 80, 0, 0] 1 ]
+    0 #[] #[] falseNodeX #[] #[] crpIntAux).toByteArray
+  assertEqRc "core_sundance_crp_int_flags1_ok"
+    (← runSundanceCore "core_sundance_crp_int_flags1_ok" probCrpInt certCrpInt) 1
+  assertEqRc "core_phase1_crp_int_flags1_reject"
+    (← runPhase1Core "core_phase1_crp_int_flags1_reject" probCrpInt certCrpInt) 0
 
 run_meta runSuite
 

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Solver
 
 /-!
 # Shared Sundance Checker Core Spec Alias (`Sundance.Spec.Core`)
@@ -45,6 +46,12 @@ abbrev sundanceWorkSchema := cpcWorkSchema
 
 /-- Post-validation carved workspace invariant shared with `Cpc.CheckCore`. -/
 abbrev SundanceWorkReady := CpcWorkReady
+
+/-- Active pre-validated step rule context in `CPC_MODE_SUNDANCE` (`WfMode.fullDtQuant`). -/
+abbrev SundanceStepRuleActiveCtx := RawStepRuleActiveCtx .fullDtQuant
+
+/-- Mode-parameterized Pass-2 replay certificate validity specialized to `sundanceModeFlags`. -/
+abbrev SundanceProofOkCore := RawProofOkExt sundanceModeFlags
 
 end
 
