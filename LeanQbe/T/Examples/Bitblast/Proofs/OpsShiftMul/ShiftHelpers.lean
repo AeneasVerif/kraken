@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
@@ -27,6 +28,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure `BitVec` & `AigInv` Helpers -/
 
@@ -54,8 +57,8 @@ public theorem shift1_dist_toNat {p : Nat} (hp : p < 32) :
       2 ^ p := by
   have hp64 : (BitVec.setWidth 64 (BitVec.ofNat 32 p)).toNat % 64 = p := by
     rw [bv32_setWidth64_toNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have hlt64 : 2 ^ p < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) (by omega)
+      Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind)]
+  have hlt64 : 2 ^ p < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) (by c0_grind)
   have hlt32 : 2 ^ p < 2 ^ 32 := Nat.pow_lt_pow_right (by decide) hp
   rw [hp64, BitVec.toNat_setWidth, BitVec.toNat_shiftLeft,
     show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.shiftLeft_eq, Nat.one_mul,
@@ -64,7 +67,7 @@ public theorem shift1_dist_toNat {p : Nat} (hp : p < 32) :
 public theorem shift1_sub1_toNat {w : BitVec 32} (hw : 0 < w.toNat) :
     (w - 1#32).toNat = w.toNat - 1 := by
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-    (by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega))]
+    (by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; c0_grind))]
   rfl
 
 /-! ## 2. `bv_blast_shift_var` Closing & Step Theorems -/
@@ -182,7 +185,7 @@ public theorem shiftVar_cond_false_step {g0 g : Aig} {lp0 lp : List (BitVec 32)}
       evalPoolSlice g ρ lp out w.toNat = bvShiftCur op va vb (p + 1) := by
   intro ρ va vb hva hvb
   have hbit : vb.getLsbD p = false := by
-    have h1 := hpre (bOff.toNat + p) (by omega)
+    have h1 := hpre (bOff.toNat + p) (by c0_grind)
     rw [hcond0] at h1
     have hv := hvb.2 p hp
     rw [litsSlice_getD hb_len hp, ← h1, evalLit_ofBv_zero] at hv
@@ -249,23 +252,23 @@ public theorem shiftVar_ite_step_ok {g0 g g' : Aig} {lp0 lp lp' : List (BitVec 3
   have hkeep : ∀ q < out + w.toNat,
       (lp.set (out + w.toNat + j) ret).getD q 0#32 = lp.getD q 0#32 := by
     intro q hq
-    rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega),
+    rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by c0_grind),
       ← List.getD_eq_getElem?_getD]
   have hsz : g.A + 1 + g.nodes.size ≤ g'.A + 1 + g'.nodes.size := by
-    have := hext.1; have := hext.2.1; omega
-  refine ⟨by simp [hlen0], fun q hq => (hkeep q (by omega)).trans (hpre_out q hq),
-    SliceLitsWf.of_agree (fun k hk => hkeep (out + k) (by omega)) (hwf_out.extend hext),
+    have := hext.1; have := hext.2.1; c0_grind
+  refine ⟨by simp [hlen0], fun q hq => (hkeep q (by c0_grind)).trans (hpre_out q hq),
+    SliceLitsWf.of_agree (fun k hk => hkeep (out + k) (by c0_grind)) (hwf_out.extend hext),
     fun ρ va vb hva hvb => by
-      rw [evalPoolSlice_of_agree (fun k hk => hkeep (out + k) (by omega)),
+      rw [evalPoolSlice_of_agree (fun k hk => hkeep (out + k) (by c0_grind)),
         evalPoolSlice_extend hext hwf_out]
       exact heval_out ρ va vb hva hvb,
     fun k hk => by
       by_cases hkj : k = j
       · subst hkj; rw [List.getD_eq_getElem?_getD, List.getElem?_set_self hwr, Option.getD_some]
         exact hret_bd
-      · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega),
+      · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by c0_grind),
           ← List.getD_eq_getElem?_getD]
-        exact Nat.lt_of_lt_of_le (hwf_tmp k (by omega)) hsz,
+        exact Nat.lt_of_lt_of_le (hwf_tmp k (by c0_grind)) hsz,
     fun ρ va vb k hk hva hvb => by
       by_cases hkj : k = j
       · subst hkj
@@ -282,10 +285,10 @@ public theorem shiftVar_ite_step_ok {g0 g g' : Aig} {lp0 lp lp' : List (BitVec 3
         rw [hcond, hsbit_eval ρ va vb hva hvb, hout_j,
           bvShiftCur_step_getLsbD va vb hop hp hp2 hj]
         cases vb.getLsbD p <;> rfl
-      · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega),
+      · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by c0_grind),
           ← List.getD_eq_getElem?_getD]
-        rw [Aig.evalLit_extend_node hext (by rw [ofBv_shr1_toNat]; exact hwf_tmp k (by omega))]
-        exact heval_tmp ρ va vb k (by omega) hva hvb⟩
+        rw [Aig.evalLit_extend_node hext (by rw [ofBv_shr1_toNat]; exact hwf_tmp k (by c0_grind))]
+        exact heval_tmp ρ va vb k (by c0_grind) hva hvb⟩
 
 public theorem shiftVar_copy_step_ok {g0 g : Aig} {lp0 lp lp' : List (BitVec 32)}
     {aOff bOff w op : BitVec 32} {out p nw : Nat}
@@ -370,11 +373,11 @@ public theorem shiftVar_fill_ite_step_ok {g0 g g' : Aig} {lp0 lp lp' : List (Bit
         else (bvShiftCur op va vb p0).getLsbD i) := by
   subst hlp'
   have hsz : g.A + 1 + g.nodes.size ≤ g'.A + 1 + g'.nodes.size := by
-    have := hext.1; have := hext.2.1; omega
+    have := hext.1; have := hext.2.1; c0_grind
   refine ⟨by simp [hlen0], fun q hq => ?_, Nat.lt_of_lt_of_le hwf_any hsz,
     Nat.lt_of_lt_of_le hwf_fill hsz, (hwf_cur.extend hext).set_at hwr hret_bd,
     fun ρ vb hvb => ?_, fun ρ va vb hva hvb => ?_, fun ρ va vb i hi hva hvb => ?_⟩
-  · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega),
+  · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by c0_grind),
       ← List.getD_eq_getElem?_getD]
     exact hpre q hq
   · rw [Aig.evalLit_extend_node hext (by rw [ofBv_shr1_toNat]; exact hwf_any)]
@@ -390,13 +393,13 @@ public theorem shiftVar_fill_ite_step_ok {g0 g g' : Aig} {lp0 lp lp' : List (Bit
       cases hhi : anyOrBool (fun x => vb.getLsbD x) p0 nw
       · simp [bvShiftCur_eq_sem_of_no_hi va vb hp0_nw hhi]
       · simp [bvShiftCur_sat_of_hi va vb hop hw hpw hhi hi]
-    · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega),
+    · rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by c0_grind),
         ← List.getD_eq_getElem?_getD,
         Aig.evalLit_extend_node hext (by rw [ofBv_shr1_toNat]; exact hwf_cur i hi),
         hbefore ρ va vb i hi hva hvb]
       by_cases hilt : i < j
-      · rw [ite_eq_left hilt, ite_eq_left (by omega)]
-      · rw [ite_eq_right hilt, ite_eq_right (by omega)]
+      · rw [ite_eq_left hilt, ite_eq_left (by c0_grind)]
+      · rw [ite_eq_right hilt, ite_eq_right (by c0_grind)]
 
 public theorem shiftVar_any_fin_eval {g0 gE : Aig} {lp0 : List (BitVec 32)} {bOff nw : BitVec 32}
     {p0 kE : Nat} {ahE : BitVec 32} (hdone : kE = nw.toNat ∨ ahE = 1#32)
@@ -418,11 +421,11 @@ public theorem shiftVar_sbit_in_bounds {gJ : Aig} {lpJ : List (BitVec 32)} {out 
     (hwf_out : SliceLitsWf gJ lpJ out w)
     (hev_out : evalPoolSlice gJ ρ lpJ out w = bvShiftCur op va vb p)
     (hlp : out + w ≤ lpJ.length) (hi : idx < w) :
-    ((lpJ[out + idx]'(by omega) >>> 1).toNat < gJ.A + 1 + gJ.nodes.size) ∧
-    gJ.evalLit ρ (UInt32.ofBitVec (lpJ[out + idx]'(by omega))) =
+    ((lpJ[out + idx]'(by c0_grind) >>> 1).toNat < gJ.A + 1 + gJ.nodes.size) ∧
+    gJ.evalLit ρ (UInt32.ofBitVec (lpJ[out + idx]'(by c0_grind))) =
       (bvShiftCur op va vb p).getLsbD idx := by
-  have hget : lpJ[out + idx]'(by omega) = lpJ.getD (out + idx) 0#32 :=
-    (ops_getD_eq_getElem lpJ 0#32 (by omega)).symm
+  have hget : lpJ[out + idx]'(by c0_grind) = lpJ.getD (out + idx) 0#32 :=
+    (ops_getD_eq_getElem lpJ 0#32 (by c0_grind)).symm
   refine ⟨by rw [hget]; exact hwf_out idx hi, ?_⟩
   rw [hget, ← evalPoolSlice_getLsbD hi, hev_out]
 
@@ -692,7 +695,7 @@ public theorem shiftOrInv_or_step {aOff w bOff nw op : BitVec 32}
       array (t := i32) hdrN.ht_ptr htN ⋆ array (t := i32) hdr0.lits_ptr lpS ⋆ R) mN) :
     ShiftOrInv aOff w bOff nw op hdr0 g0 lp0 R p0
       (k + 1, ret, hdrN, gN, awN, htN) mN hptr lpS := by
-  refine ⟨by omega, hk_lt, fun _ => by omega, hfrK.trans hfrN.mono,
+  refine ⟨by c0_grind, hk_lt, fun _ => by c0_grind, hfrK.trans hfrN.mono,
     Aig.extends_trans hextK hextN, haigN, hoomN0, hfrN.lits_len.trans hlenK, hret_bd,
     hwf_sK.extend hextN, ?_, ?_, hmN⟩
   · intro ρ vb hvb
@@ -772,7 +775,7 @@ public theorem shiftStageInv_of_rel {aOff w bOff nw op : BitVec 32}
   rcases hinv with ⟨hp_nwR, hp_32R, hfrR, hextR, haigR, hoomR, _, hlpR_len, hpreR, hwfR, hevR, _⟩
   have hfrS : hdr0.OpsFrame { hdrR with lits_len := hdr0.lits_len + w } :=
     hfrR.with_lits_len (hdr0.lits_len + w)
-  exact ⟨hp_nwR, by omega, hpwR, hfrS, hextR, shift1_aigInv_with_lits_len haigR _,
+  exact ⟨hp_nwR, by c0_grind, hpwR, hfrS, hextR, shift1_aigInv_with_lits_len haigR _,
     hoomR, rfl, hlpR_len, hpreR, hwfR, hevR, by framecalc⟩
 
 public theorem shiftVar_sbit_zero_lit {op : BitVec 32} {g0 gJ : Aig} {lp0 : List (BitVec 32)}
@@ -811,11 +814,11 @@ public theorem shiftVar_sbit_idx_lit {g0 gJ : Aig} {lp0 lpJ : List (BitVec 32)}
       (op ≠ 19#32 ∧ op = 20#32 ∧ j < w.toNat - 2 ^ p ∧ idx = j + 2 ^ p) ∨
       (op ≠ 19#32 ∧ op ≠ 20#32 ∧ j < w.toNat - 2 ^ p ∧ idx = j + 2 ^ p) ∨
       (op ≠ 19#32 ∧ op ≠ 20#32 ∧ ¬ j < w.toNat - 2 ^ p ∧ idx = w.toNat - 1)) :
-    (((lpJ[out + idx]'(by omega)) >>> 1).toNat < gJ.A + 1 + gJ.nodes.size) ∧
+    (((lpJ[out + idx]'(by c0_grind)) >>> 1).toNat < gJ.A + 1 + gJ.nodes.size) ∧
     ∀ (ρ : Nat → Bool) (va : BitVec w.toNat) (vb : BitVec nw),
       SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
       SliceDenotes g0 ρ (litsSlice lp0 bOff.toNat nw) vb →
-      gJ.evalLit ρ (UInt32.ofBitVec (lpJ[out + idx]'(by omega))) =
+      gJ.evalLit ρ (UInt32.ofBitVec (lpJ[out + idx]'(by c0_grind))) =
         if op = 19#32 then
           if 2 ^ p ≤ j then (bvShiftCur op va vb p).getLsbD (j - 2 ^ p) else false
         else if op = 20#32 then
@@ -823,8 +826,8 @@ public theorem shiftVar_sbit_idx_lit {g0 gJ : Aig} {lp0 lpJ : List (BitVec 32)}
         else
           if j < w.toNat - 2 ^ p then (bvShiftCur op va vb p).getLsbD (j + 2 ^ p)
           else (bvShiftCur op va vb p).getLsbD (w.toNat - 1) := by
-  have hget : lpJ[out + idx]'(by omega) = lpJ.getD (out + idx) 0#32 :=
-    (ops_getD_eq_getElem lpJ 0#32 (by omega)).symm
+  have hget : lpJ[out + idx]'(by c0_grind) = lpJ.getD (out + idx) 0#32 :=
+    (ops_getD_eq_getElem lpJ 0#32 (by c0_grind)).symm
   refine ⟨by rw [hget]; exact hwf_out idx hi, fun ρ va vb hva hvb => ?_⟩
   rw [hget, ← evalPoolSlice_getLsbD hi, hev_out ρ va vb hva hvb]
   rcases hbranch with ⟨rfl, hge, rfl⟩ | ⟨hn19, rfl, hlt, rfl⟩ |

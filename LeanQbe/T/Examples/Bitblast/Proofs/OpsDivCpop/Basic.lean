@@ -21,6 +21,7 @@ wrappers shared across `Proofs/OpsDivCpop/*.lean`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
@@ -32,13 +33,15 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
+open scoped LeanQbe.T.C0Grind
+
 /-! ## Pure AIG Literal, `BitVec`, `List`, & `SliceLitsWf` / `sliceVal` Helpers -/
 
 public theorem lit_toNat_lt_of_shift {v : BitVec 32} {n : Nat} (h : (v >>> 1).toNat < n) :
     (UInt32.ofBitVec v).toNat < 2 * n := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h
   simp only [UInt32.toNat] at h ⊢
-  omega
+  c0_grind
 
 public theorem aigLit_xor_one_shift (l : BitVec 32) : (l ^^^ 1#32) >>> 1 = l >>> 1 := by
   c0_bv_bit_grind
@@ -67,14 +70,14 @@ public theorem evalLit_extend_of_inv {hdr : BVHdrState} {g g' : Aig}
 public theorem aig_len_pos_of_inv {hdr : BVHdrState} {g : Aig}
     {aw : List (BitVec 64)} {ht : List (BitVec 32)}
     (hinv : AigInv hdr g aw ht) : 0 < hdr.aig_len.toNat := by
-  rw [hinv.aig_len_eq]; omega
+  rw [hinv.aig_len_eq]; c0_grind
 
 public theorem aigLen_le_of_inv_le {hdr hdr' : BVHdrState} {g g' : Aig}
     {aw aw' : List (BitVec 64)} {ht ht' : List (BitVec 32)}
     (hinv : AigInv hdr g aw ht) (hinv' : AigInv hdr' g' aw' ht') (hle : g ≤ g') :
     hdr.aig_len.toNat ≤ hdr'.aig_len.toNat := by
   rw [hinv.aig_len_eq, hinv'.aig_len_eq]
-  have := hle.1; have := hle.2.1; omega
+  have := hle.1; have := hle.2.1; c0_grind
 
 public theorem sliceVal_extend {hdr : BVHdrState} {g g' : Aig}
     {aw : List (BitVec 64)} {ht lp : List (BitVec 32)} {off w : Nat} {ρ : Nat → Bool}
@@ -106,7 +109,7 @@ public theorem sliceLitsWf_of_agree {hdr : BVHdrState} {lp lp' : List (BitVec 32
     (hwf : SliceLitsWf hdr lp off w) :
     SliceLitsWf hdr lp' off w := by
   refine ⟨hwf.1, fun j hj => ?_⟩
-  rw [hagree (off + j) (by omega) (by omega)]
+  rw [hagree (off + j) (by c0_grind) (by c0_grind)]
   exact hwf.2 j hj
 
 public theorem sliceLitsWf_of_inv_le {hdr hdr' : BVHdrState} {g g' : Aig}

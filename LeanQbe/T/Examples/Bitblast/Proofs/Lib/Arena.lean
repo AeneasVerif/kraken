@@ -18,6 +18,7 @@ Extracted non-spec lemmas from legacy `Bitblast.Proof.Arena` with `framecalc.che
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
@@ -30,6 +31,8 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Ref
 open Kraken.Bedrock2.Test
+
+open scoped LeanQbe.T.C0Grind
 
 public theorem bvHdrState_u64s_len (s : BVHdrState) : s.u64s.length = 10 := rfl
 
@@ -196,14 +199,14 @@ end HdrLoadStore
 private theorem reg_of_arr64 {a : BitVec 64} {xs : List (BitVec 64)} {n : Nat}
     (hn : xs.length = n) (hfit : 8 * n ≤ 2 ^ 64) (m : Mem 64) (h : array64 a xs m) :
     region a (8 * n) m := by
-  have hb := FC.array64_to_bytes a xs (by omega) m h
+  have hb := FC.array64_to_bytes a xs (by c0_grind) m h
   simpa [FC.bytesOf_i64_length, hn] using bytes_to_region hb
 
 private theorem reg_of_arri32 {a : BitVec 64} {xs : List (BitVec 32)} {n : Nat}
     (hn : xs.length = n) (hfit : 4 * n ≤ 2 ^ 64) (m : Mem 64)
     (h : array (t := i32) a xs m) :
     region a (4 * n) m := by
-  have hb := FC.array_i32_to_bytes a xs (by omega) m h
+  have hb := FC.array_i32_to_bytes a xs (by c0_grind) m h
   simpa [FC.bytesOf_i32_length, hn] using bytes_to_region hb
 
 private theorem rjoin {a b : BitVec 64} {n1 n2 : Nat} {m : Mem 64}
@@ -233,14 +236,15 @@ private theorem blast_pre_to_reg {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
       (array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) sliceOffs ⋆
       region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
         (cfg.slice_bytes - 4 * cfg.n_nodes))) m)
-  have hra := rjoin (sep_mono (reg_of_arri32 hok.ab_len (by omega)) hma)
-    (ptr_add_ofNat cfg.work_base 128 (4 * cfg.n_vars)).symm cfg.atom_bytes (by omega) (by omega)
-  have hrb := rjoin (sep_mono (reg_of_arri32 hok.so_len (by omega)) hmb)
+  have hra := rjoin (sep_mono (reg_of_arri32 hok.ab_len (by c0_grind)) hma)
+    (ptr_add_ofNat cfg.work_base 128 (4 * cfg.n_vars)).symm cfg.atom_bytes (by c0_grind) (by
+      c0_grind)
+  have hrb := rjoin (sep_mono (reg_of_arri32 hok.so_len (by c0_grind)) hmb)
     (ptr_add_ofNat cfg.work_base (128 + cfg.atom_bytes) (4 * cfg.n_nodes)).symm
-    cfg.slice_bytes (by omega) (by omega)
+    cfg.slice_bytes (by c0_grind) (by c0_grind)
   exact rjoin (sep_iff.mpr ⟨ma, mb, hua, hda, hra, hrb⟩)
     (ptr_add_ofNat cfg.work_base 128 cfg.atom_bytes).symm
-    (cfg.atom_bytes + cfg.slice_bytes) rfl (by omega)
+    (cfg.atom_bytes + cfg.slice_bytes) rfl (by c0_grind)
 
 private theorem blast_tail_to_reg {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
@@ -261,10 +265,10 @@ private theorem blast_tail_to_reg {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
       (array (t := i32) cfg.lits_ptr litsPool ⋆
        region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
          (cfg.lits_bytes - 4 * cfg.lits_cap))) m)
-  have hra := rjoin (sep_mono2 (reg_of_arr64 hxs (by omega))
-    (reg_of_arri32 hok.ht_len (by omega)) _ hma) hht (8 * k + 4 * cfg.ht_slots) rfl (by omega)
-  have hrb := rjoin (sep_mono (reg_of_arri32 hok.lits_len (by omega)) hmb)
-    rfl cfg.lits_bytes (by omega) (by omega)
+  have hra := rjoin (sep_mono2 (reg_of_arr64 hxs (by c0_grind))
+    (reg_of_arri32 hok.ht_len (by c0_grind)) _ hma) hht (8 * k + 4 * cfg.ht_slots) rfl (by c0_grind)
+  have hrb := rjoin (sep_mono (reg_of_arri32 hok.lits_len (by c0_grind)) hmb)
+    rfl cfg.lits_bytes (by c0_grind) (by c0_grind)
   exact rjoin (sep_iff.mpr ⟨ma, mb, hua, hda, hra, hrb⟩)
     (by rw [hok.lits_ptr_eq, hht, ptr_add_ofNat]) tot htot_eq hfit_tot
 
@@ -292,11 +296,11 @@ public theorem bvBlastMem_to_region {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
        region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
          (cfg.lits_bytes - 4 * cfg.lits_cap))) m)
   have hpre := rjoin (sep_mono2 (fun _ => bvHdrMem_to_region) (blast_pre_to_reg hok) _ hma)
-    rfl (128 + cfg.atom_bytes + cfg.slice_bytes) (by omega) (by omega)
+    rfl (128 + cfg.atom_bytes + cfg.slice_bytes) (by c0_grind) (by c0_grind)
   have htail := blast_tail_to_reg cfg.aig_cap (8 * cfg.aig_cap + 4 * cfg.ht_slots + cfg.lits_bytes)
-    hok hok.aig_len_eq hok.ht_ptr_eq rfl (by omega) _ hmb
+    hok hok.aig_len_eq hok.ht_ptr_eq rfl (by c0_grind) _ hmb
   exact rjoin (sep_iff.mpr ⟨ma, mb, hua, hda, hpre, htail⟩)
-    hok.aig_ptr_eq cfg.avail (by omega) (by omega)
+    hok.aig_ptr_eq cfg.avail (by c0_grind) (by c0_grind)
 
 /-- Transition from bitblasting workspace `bvBlastMem` to COI/DIMACS workspace `bvCoiMem`,
 preserving `aigUsed := aigWords.take aigLen`, splitting off `[marks_ptr, marks_ptr + aigLen)` for
@@ -317,18 +321,18 @@ public theorem bvBlastMem_to_coiMem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
   have haig_toNat :
       cfg.aig_ptr.toNat = cfg.work_base.toNat + 128 + cfg.atom_bytes + cfg.slice_bytes := by
     rw [hok.aig_ptr_eq, BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    rw [Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind)]; c0_grind
   let marksPtr := cfg.aig_ptr + BitVec.ofNat 64 (8 * aigLen)
   have hmptr_toNat : marksPtr.toNat = cfg.aig_ptr.toNat + 8 * aigLen := by
     dsimp only [marksPtr]; rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind)]
   have htake : (aigWords.take aigLen).length = aigLen := by
-    rw [List.length_take, hok.aig_len_eq]; omega
+    rw [List.length_take, hok.aig_len_eq]; c0_grind
   have hdrop : (aigWords.drop aigLen).length = cfg.aig_cap - aigLen := by
     rw [List.length_drop, hok.aig_len_eq]
   have hht_eq : cfg.ht_ptr = marksPtr + BitVec.ofNat 64 (8 * (cfg.aig_cap - aigLen)) := by
     dsimp only [marksPtr]; rw [hok.ht_ptr_eq, ptr_add_ofNat]
-    congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]; omega
+    congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]; c0_grind
   unfold bvBlastMem at hm
   rw [← List.take_append_drop aigLen aigWords, array64_append, htake] at hm
   rw [show cfg.aig_ptr + BitVec.ofNat 64 (8 * aigLen) = marksPtr from rfl] at hm
@@ -350,15 +354,15 @@ public theorem bvBlastMem_to_coiMem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
       array64 cfg.aig_ptr (aigWords.take aigLen)) ml := by
     have hpre_eq :
         cfg.aig_ptr.toNat - (cfg.work_base.toNat + 128) = cfg.atom_bytes + cfg.slice_bytes := by
-      omega
+      c0_grind
     rw [hpre_eq]
     exact sep_mono (fun _ => sep_mono_r (blast_pre_to_reg hok)) hml
   have htail := blast_tail_to_reg (cfg.aig_cap - aigLen)
     (cfg.work_base.toNat + cfg.avail - marksPtr.toNat)
-    hok hdrop hht_eq (by omega) (by omega) _ hmr
+    hok hdrop hht_eq (by c0_grind) (by c0_grind) _ hmr
   have hsp : (region marksPtr aigLen ⋆ region (marksPtr + BitVec.ofNat 64 aigLen)
       (cfg.work_base.toNat + cfg.avail - (marksPtr.toNat + aigLen))) mr :=
-    (congrFun (region_merge_eq (by omega) (by omega)) mr).mpr htail
+    (congrFun (region_merge_eq (by c0_grind) (by c0_grind)) mr).mpr htail
   obtain ⟨m1, m2, hu1, hd1, ⟨marks0, hlen0, hbytes0⟩, hm2⟩ := sep_iff.mp hsp
   refine ⟨marks0, hlen0, ?_⟩
   unfold bvCoiMem

@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
 
@@ -28,16 +29,18 @@ open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Validate
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
+open scoped LeanQbe.T.C0Grind
+
 private theorem countAtoms_zero_mono {bs : List UInt8} {k n : Nat} (hle : k ≤ n)
     (hk : countAtoms bs k = 0) : countAtoms bs n = 0 := by
   induction n with
   | zero =>
-    have hk0 : k = 0 := by omega
+    have hk0 : k = 0 := by c0_grind
     subst hk0; exact hk
   | succ m ih =>
     by_cases hkm : k = m + 1
     · subst hkm; exact hk
-    · unfold countAtoms; simp [ih (by omega)]
+    · unfold countAtoms; simp [ih (by c0_grind)]
 
 private theorem countAtoms_succ_eq (bs : List UInt8) (k : Nat) :
     countAtoms bs (k + 1) =
@@ -67,7 +70,7 @@ private theorem countAtoms_succ_ok {bs : List UInt8} {k : Nat}
   rw [countAtoms_succ_eq]; dsimp only; split
   · rename_i h
     simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-    rcases h with (h0 | h3) | h4 <;> omega
+    rcases h with (h0 | h3) | h4 <;> c0_grind
   · rfl
 
 private theorem k_idx_toNat (k : BitVec 32) :
@@ -91,9 +94,9 @@ private theorem dimacs_sub_bv {vw : Nat} (h : vw < 268435456) :
   have h2 : ((BitVec.ofNat 32 vw).setWidth 64).toNat = vw := by
     rw [bv32_setWidth64_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h h32)]
   have hle : (BitVec.ofNat 32 vw).setWidth 64 ≤ (268435456 : BitVec 64) - (1 : BitVec 64) := by
-    rw [BitVec.le_def, h1, h2]; omega
+    rw [BitVec.le_def, h1, h2]; c0_grind
   rw [BitVec.toNat_sub_of_le hle, h1, h2, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by omega) h64)]
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by c0_grind) h64)]
 
 /-- WP soundness proof for `bv_count_atoms` against `bvCountAtomsSpec`. -/
 public theorem bv_count_atoms_wp (Γ : Env)
@@ -126,7 +129,7 @@ public theorem bv_count_atoms_wp (Γ : Env)
               have hk_lt : k.toNat < nVars.toNat := by assumption
               have hidx := k_idx_toNat k
               refine wp_call_of_spec _ _ (hRead _ _ _ _ ⟨progBytes, R, hfit, ?_, hm, ?_⟩)
-              · dsimp only [Arg.val]; rw [hidx]; omega
+              · dsimp only [Arg.val]; rw [hidx]; c0_grind
               · dsimp only [Arg.val]; rw [hidx]
                 sym =>
                   fstep; fstep; fstep
@@ -174,22 +177,22 @@ public theorem bv_count_atoms_wp (Γ : Env)
                             have hk1_nat : (k + 1#32).toNat = k.toNat + 1 := by
                               have := nVars.isLt
                               rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega)]
+                                Nat.mod_eq_of_lt (by c0_grind)]
                             let vw32 := BitVec.ofNat 32 (u32At progBytes (8 + 2 * k.toNat + 1))
                             have ha1 : (aend + vw32.setWidth 64).toNat =
                                 countAtoms progBytes (k.toNat + 1) := by
                               have hsum : countAtoms progBytes (k.toNat + 1) < 268435456 := by
-                                unfold bvDimacsBound at hle; omega
+                                unfold bvDimacsBound at hle; c0_grind
                               have h64 : 268435456 < 2 ^ 64 := by decide
                               rw [BitVec.toNat_add, haend, hvw_bv, ← hk1_eq,
                                 Nat.mod_eq_of_lt (Nat.lt_trans hsum h64)]
                             refine ih (aend + vw32.setWidth 64, k + 1#32) m
-                              (by dsimp only; rw [hk1_nat]; omega)
-                              ⟨rfl, by dsimp only; rw [hk1_nat]; omega,
+                              (by dsimp only; rw [hk1_nat]; c0_grind)
+                              ⟨rfl, by dsimp only; rw [hk1_nat]; c0_grind,
                                 by dsimp only; rw [ha1, hk1_nat], ?_⟩
-                            dsimp only; rw [hk1_nat, hk1_eq]; omega
+                            dsimp only; rw [hk1_nat, hk1_eq]; c0_grind
           · ftactic =>
-              have hk_eq : k.toNat = nVars.toNat := by omega
+              have hk_eq : k.toNat = nVars.toNat := by c0_grind
               have ha_bv : aend = BitVec.ofNat 64 (countAtoms progBytes nVars.toNat) := by
                 apply BitVec.eq_of_toNat_eq; rw [haend, hk_eq, BitVec.toNat_ofNat]
                 have hca := countAtoms_lt progBytes nVars.toNat

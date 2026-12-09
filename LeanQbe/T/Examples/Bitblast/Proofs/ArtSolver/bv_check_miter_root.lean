@@ -20,6 +20,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_check_miter_root` against
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
@@ -32,6 +33,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Validate
 open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 private theorem bv_u32_ofNat_eq_iff {x c : Nat} (hx : x < 2 ^ 32) (hc : c < 2 ^ 32) :
     (BitVec.ofNat 32 x = BitVec.ofNat 32 c) ↔ x = c := by
@@ -49,9 +52,9 @@ private theorem bv_nodesOff64_eq {nv nc : Nat} (hnv : nv < 2 ^ 32) (hnc : nc < 2
   unfold nodesOff
   have hsh : ((BitVec.ofNat 32 nv).setWidth 64 <<< (1 : Nat)).toNat = 2 * nv := by
     rw [BitVec.toNat_shiftLeft, bv_u32_zext64 hnv, Nat.shiftLeft_eq, Nat.pow_one,
-      Nat.mod_eq_of_lt (by omega)]; omega
+      Nat.mod_eq_of_lt (by c0_grind)]; c0_grind
   rw [BitVec.toNat_add, BitVec.toNat_add, show (8 : BitVec 64).toNat = 8 from rfl, hsh,
-    bv_u32_zext64 hnc, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    bv_u32_zext64 hnc, Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind)]
 
 private theorem bv_nodeWord64_eq {nv nc idx : Nat}
     (hnv : nv < 2 ^ 32) (hnc : nc < 2 ^ 32) (hidx : idx < 2 ^ 32) :
@@ -60,9 +63,9 @@ private theorem bv_nodeWord64_eq {nv nc idx : Nat}
       (BitVec.ofNat 32 idx).setWidth 64 * (5 : BitVec 64)).toNat = nodesOff nv nc + 5 * idx := by
   have hm : ((BitVec.ofNat 32 idx).setWidth 64 * (5 : BitVec 64)).toNat = 5 * idx := by
     rw [BitVec.toNat_mul, bv_u32_zext64 hidx, show (5 : BitVec 64).toNat = 5 from rfl,
-      Nat.mod_eq_of_lt (by omega)]; omega
+      Nat.mod_eq_of_lt (by c0_grind)]; c0_grind
   rw [BitVec.toNat_add, bv_nodesOff64_eq hnv hnc, hm,
-    Nat.mod_eq_of_lt (by unfold nodesOff; omega)]
+    Nat.mod_eq_of_lt (by unfold nodesOff; c0_grind)]
 
 private theorem bv_nodeWord64_add1_eq {nv nc idx : Nat}
     (hnv : nv < 2 ^ 32) (hnc : nc < 2 ^ 32) (hidx : idx < 2 ^ 32) :
@@ -71,7 +74,7 @@ private theorem bv_nodeWord64_add1_eq {nv nc idx : Nat}
       (BitVec.ofNat 32 idx).setWidth 64 * (5 : BitVec 64) + (1 : BitVec 64)).toNat =
       nodesOff nv nc + 5 * idx + 1 := by
   rw [BitVec.toNat_add, bv_nodeWord64_eq hnv hnc hidx, show (1 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (by unfold nodesOff; omega)]
+    Nat.mod_eq_of_lt (by unfold nodesOff; c0_grind)]
 
 private theorem bv_nodeWord64_add2_eq {nv nc idx : Nat}
     (hnv : nv < 2 ^ 32) (hnc : nc < 2 ^ 32) (hidx : idx < 2 ^ 32) :
@@ -80,7 +83,7 @@ private theorem bv_nodeWord64_add2_eq {nv nc idx : Nat}
       (BitVec.ofNat 32 idx).setWidth 64 * (5 : BitVec 64) + (2 : BitVec 64)).toNat =
       nodesOff nv nc + 5 * idx + 2 := by
   rw [BitVec.toNat_add, bv_nodeWord64_eq hnv hnc hidx, show (2 : BitVec 64).toNat = 2 from rfl,
-    Nat.mod_eq_of_lt (by unfold nodesOff; omega)]
+    Nat.mod_eq_of_lt (by unfold nodesOff; c0_grind)]
 
 private theorem miter_eq_of_bnot {bs : List UInt8} (hv : ValidBVP1 bs)
     (hr_op : u32At bs (nodesOff (u32At bs 2) (u32At bs 4) + 5 * u32At bs 5) = opBNot) :
@@ -99,8 +102,8 @@ private theorem miter_eq_of_bnot {bs : List UInt8} (hv : ValidBVP1 bs)
   have heq_lt : miterEqNode bs < u32At bs 5 := by
     split at hval_r
     · cases hval_r
-    · unfold miterEqNode; omega
-  exact ⟨by omega, by omega⟩
+    · unfold miterEqNode; c0_grind
+  exact ⟨by c0_grind, by c0_grind⟩
 
 private theorem miter_lhs_of_eq {bs : List UInt8} (hv : ValidBVP1 bs)
     (heq_lt_nn : miterEqNode bs < u32At bs 3)
@@ -124,14 +127,22 @@ private theorem miter_lhs_of_eq {bs : List UInt8} (hv : ValidBVP1 bs)
     · rename_i hor
       simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at hor
       unfold miterLhsNode; exact hor.1
-  exact ⟨hlhs_lt, by omega⟩
+  exact ⟨hlhs_lt, by c0_grind⟩
 
-local macro "chk_read_const" hRead:ident progBytes:ident R:ident hfit:ident hm:ident
-    k:num : tactic =>
-  `(tactic| (
-    refine wp_call_of_spec _ _ ($hRead _ _ _ _ ⟨$progBytes, $R, $hfit,
-      by dsimp only [Arg.val]; rw [show ($k : BitVec 64).toNat = $k from rfl]; omega, $hm, ?_⟩)
-    dsimp only [Arg.val]; rw [show ($k : BitVec 64).toNat = $k from rfl]))
+private theorem chk_read_const_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec) {progPtr : BitVec 64} {progBytes : List UInt8}
+    {R : Mem 64 → Prop} {args : Tup (Arg Val) [i64, i64]}
+    (hfit : progPtr.toNat + progBytes.length < 2 ^ 64)
+    (hm : (bytes progPtr progBytes ⋆ R) m) (k : Nat)
+    (hp : (vals args).1 = progPtr) (hk : (vals args).2.1.toNat = k)
+    (hlen : 4 * (k + 1) ≤ progBytes.length)
+    {cont : Tup Val [i32] → Expr Val Cont rs}
+    (hcont : wp Γ Q X (cont (BitVec.ofNat 32 (u32At progBytes k), ())) m) :
+    wp Γ Q X (.call "bv_read_u32" args cont) m := by
+  dsimp only [vals] at hp hk; subst hp
+  refine wp_call_of_spec args cont (hRead _ _ _ _ ⟨progBytes, R, hfit, ?_, hm, ?_⟩)
+  · rwa [hk]
+  · rwa [hk]
 
 /-- FrameCalc WP soundness proof for `bv_check_miter_root` against `bvCheckMiterRootSpec`. -/
 public theorem bv_check_miter_root_wp (Γ : Env)
@@ -147,15 +158,15 @@ public theorem bv_check_miter_root_wp (Γ : Env)
   have hnc_lt : u32At progBytes 4 < 2 ^ 32 := u32At_lt progBytes 4
   have hrt_32 : u32At progBytes 5 < 2 ^ 32 := u32At_lt progBytes 5
   unfold Func.wp bv_check_miter_root_body
-  chk_read_const hRead progBytes R hfit hm 2
-  chk_read_const hRead progBytes R hfit hm 4
-  chk_read_const hRead progBytes R hfit hm 5
+  refine chk_read_const_step hRead hfit hm 2 rfl rfl (by c0_grind) ?_
+  refine chk_read_const_step hRead hfit hm 4 rfl rfl (by c0_grind) ?_
+  refine chk_read_const_step hRead hfit hm 5 rfl rfl (by c0_grind) ?_
   sym =>
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hRead _ _ _ _ ⟨progBytes, R, hfit,
         by dsimp only [Arg.val]; rw [bv_nodeWord64_eq hnv_lt hnc_lt hrt_32]
-           unfold nodesOff at *; omega, hm, ?_⟩)
+           unfold nodesOff at *; c0_grind, hm, ?_⟩)
       dsimp only [Arg.val]; rw [bv_nodeWord64_eq hnv_lt hnc_lt hrt_32]
       sym =>
         fsteps_nogrp
@@ -169,7 +180,7 @@ public theorem bv_check_miter_root_wp (Γ : Env)
             obtain ⟨heq_lt_nn, heq_32⟩ := miter_eq_of_bnot hv hr_op
             refine wp_call_of_spec _ _ (hRead _ _ _ _ ⟨progBytes, R, hfit,
               by dsimp only [Arg.val]; rw [bv_nodeWord64_add2_eq hnv_lt hnc_lt hrt_32]
-                 unfold nodesOff at *; omega, hm, ?_⟩)
+                 unfold nodesOff at *; c0_grind, hm, ?_⟩)
             dsimp only [Arg.val]; rw [bv_nodeWord64_add2_eq hnv_lt hnc_lt hrt_32]
             rw [show u32At progBytes
                 (nodesOff (u32At progBytes 2) (u32At progBytes 4) + 5 * u32At progBytes 5 + 2) =
@@ -179,7 +190,7 @@ public theorem bv_check_miter_root_wp (Γ : Env)
               ftactic =>
                 refine wp_call_of_spec _ _ (hRead _ _ _ _ ⟨progBytes, R, hfit,
                   by dsimp only [Arg.val]; rw [bv_nodeWord64_eq hnv_lt hnc_lt heq_32]
-                     unfold nodesOff at *; omega, hm, ?_⟩)
+                     unfold nodesOff at *; c0_grind, hm, ?_⟩)
                 dsimp only [Arg.val]; rw [bv_nodeWord64_eq hnv_lt hnc_lt heq_32]
                 sym =>
                   fsteps_nogrp
@@ -193,7 +204,7 @@ public theorem bv_check_miter_root_wp (Γ : Env)
                       obtain ⟨hlhs_lt, hlhs_32⟩ := miter_lhs_of_eq hv heq_lt_nn he_op
                       refine wp_call_of_spec _ _ (hRead _ _ _ _ ⟨progBytes, R, hfit,
                         by dsimp only [Arg.val]; rw [bv_nodeWord64_add2_eq hnv_lt hnc_lt heq_32]
-                           unfold nodesOff at *; omega, hm, ?_⟩)
+                           unfold nodesOff at *; c0_grind, hm, ?_⟩)
                       dsimp only [Arg.val]; rw [bv_nodeWord64_add2_eq hnv_lt hnc_lt heq_32]
                       rw [show u32At progBytes
                           (nodesOff (u32At progBytes 2) (u32At progBytes 4) +
@@ -204,7 +215,7 @@ public theorem bv_check_miter_root_wp (Γ : Env)
                           refine wp_call_of_spec _ _ (hRead _ _ _ _ ⟨progBytes, R, hfit,
                             by dsimp only [Arg.val]
                                rw [bv_nodeWord64_add1_eq hnv_lt hnc_lt hlhs_32]
-                               unfold nodesOff at *; omega, hm, ?_⟩)
+                               unfold nodesOff at *; c0_grind, hm, ?_⟩)
                           dsimp only [Arg.val]; rw [bv_nodeWord64_add1_eq hnv_lt hnc_lt hlhs_32]
                           rw [show u32At progBytes
                               (nodesOff (u32At progBytes 2) (u32At progBytes 4) +

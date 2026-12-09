@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
@@ -24,6 +25,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
 
+open scoped LeanQbe.T.C0Grind
+
 /-- WP soundness proof for `bv_slice_ok` against `bvSliceOkSpec`. -/
 public theorem bv_slice_ok_wp (Γ : Env) :
     ∀ xs m Q X, bvSliceOkSpec xs m Q X → Func.wp Γ bv_slice_ok_body xs m Q X := by
@@ -31,12 +34,12 @@ public theorem bv_slice_ok_wp (Γ : Env) :
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hgt : hdr.lits_cap.toNat < hdr.lits_len.toNat := by bv_omega
+        have hgt : hdr.lits_cap.toNat < hdr.lits_len.toNat := by c0_grind
         have hsf : sliceBoundsOk hdr off w = false := by
-          simp only [sliceBoundsOk, decide_eq_false_iff_not]; omega
+          simp only [sliceBoundsOk, decide_eq_false_iff_not]; c0_grind
         rwa [← hsf]
     · ftactic =>
-        have hle : hdr.lits_len.toNat ≤ hdr.lits_cap.toNat := by bv_omega
+        have hle : hdr.lits_len.toNat ≤ hdr.lits_cap.toNat := by c0_grind
         refine wp_join_group (fun _ ml => ml = m ∧ (0 < w.toNat → hdr.lits_ptr ≠ 0#64))
           (fun _ ⟨⟩ ml ⟨hml, hptr⟩ => by
             subst hml
@@ -65,24 +68,24 @@ public theorem bv_slice_ok_wp (Γ : Env) :
                     sym =>
                       fsteps
                       · ftactic =>
-                          have hof_le : off.toNat ≤ hdr.lits_len.toNat := by bv_omega
-                          refine ⟨rfl, ⟨fun _ => ⟨hof_le, by bv_omega⟩, fun _ => rfl⟩⟩
+                          have hof_le : off.toNat ≤ hdr.lits_len.toNat := by c0_grind
+                          refine ⟨rfl, ⟨fun _ => ⟨hof_le, by c0_grind⟩, fun _ => rfl⟩⟩
                       · ftactic =>
                           refine ⟨rfl, ⟨fun hf => Bool.noConfusion hf, fun ⟨hof_le, hw_le⟩ => by
-                            bv_omega⟩⟩
+                            c0_grind⟩⟩
                       · ftactic =>
                           refine ⟨rfl, ⟨fun hf => Bool.noConfusion hf, fun ⟨hof_le, _⟩ => by
-                            bv_omega⟩⟩))
+                            c0_grind⟩⟩))
           (fun J hJ => by
             sym =>
               fsteps
               · ftactic =>
-                  have hwpos : 0 < w.toNat := by bv_omega
+                  have hwpos : 0 < w.toNat := by c0_grind
                   have hsf : sliceBoundsOk hdr off w = false := by
                     simp only [sliceBoundsOk, decide_eq_false_iff_not]
-                    intro hcon; exact hcon.2.1 hwpos (by bv_omega)
+                    intro hcon; exact hcon.2.1 hwpos (by c0_grind)
                   rwa [← hsf]
-              · ftactic => exact ⟨rfl, fun _ => by bv_omega⟩
-              · ftactic => exact ⟨rfl, fun hw => by bv_omega⟩)
+              · ftactic => exact ⟨rfl, fun _ => by c0_grind⟩
+              · ftactic => exact ⟨rfl, fun hw => by c0_grind⟩)
 
 end LeanQbe.T.Examples.Bitblast.Proofs.OpsCore

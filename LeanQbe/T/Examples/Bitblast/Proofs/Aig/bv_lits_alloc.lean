@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
@@ -21,6 +22,8 @@ open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
+
+open scoped LeanQbe.T.C0Grind
 
 /-- WP soundness proof for `bv_lits_alloc` against `bvLitsAllocSpec`. -/
 public theorem bv_lits_alloc_wp (Γ : Env) :
@@ -31,26 +34,26 @@ public theorem bv_lits_alloc_wp (Γ : Env) :
     fsteps
     · ftactic =>
         split at hQ
-        · exfalso; bv_omega
+        · exfalso; c0_grind
         · dsimp only at hQ; split at hQ
           · rw [hhdr] at hQ; exact hQ m hm
-          · exfalso; bv_omega
+          · exfalso; c0_grind
     · ftactic =>
         split at hQ
-        · exfalso; bv_omega
+        · exfalso; c0_grind
         · dsimp only at hQ; split at hQ
-          · exfalso; bv_omega
+          · exfalso; c0_grind
           · apply hQ; framecalc
     · ftactic =>
         split at hQ
-        · exfalso; bv_omega
+        · exfalso; c0_grind
         · dsimp only at hQ; split at hQ
-          · exfalso; bv_omega
+          · exfalso; c0_grind
           · apply hQ; framecalc
     · ftactic =>
         split at hQ
-        · rw [show (hdr.lits_len.setWidth 64).setWidth 32 = hdr.lits_len by bv_omega]
+        · rw [show (hdr.lits_len.setWidth 64).setWidth 32 = hdr.lits_len by c0_grind]
           apply hQ; framecalc
-        · exfalso; bv_omega
+        · exfalso; c0_grind
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Aig

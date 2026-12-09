@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
 
@@ -25,6 +26,8 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Validate
 open LeanQbe.T.Examples.Bitblast.Src.Validate
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
+
+open scoped LeanQbe.T.C0Grind
 
 private theorem bv32_or_add {a b : BitVec 32} (h : a &&& b = 0#32) : a ||| b = a + b :=
   (BitVec.add_eq_or_of_and_eq_zero a b h).symm
@@ -43,14 +46,14 @@ private theorem u32OfBytesLE_bv32 (b0 b1 b2 b3 : UInt8) :
 
 private theorem u32At_eq_of_lt (bs : List UInt8) (idx : Nat) (h : 4 * (idx + 1) ≤ bs.length) :
     u32At bs idx =
-      u32OfBytesLE (bs[4 * idx]'(by omega)) (bs[4 * idx + 1]'(by omega))
-        (bs[4 * idx + 2]'(by omega)) (bs[4 * idx + 3]'(by omega)) := by
+      u32OfBytesLE (bs[4 * idx]'(by c0_grind)) (bs[4 * idx + 1]'(by c0_grind))
+        (bs[4 * idx + 2]'(by c0_grind)) (bs[4 * idx + 3]'(by c0_grind)) := by
   unfold u32At
   simp only [List.getD_eq_getElem?_getD,
-    List.getElem?_eq_getElem (by omega : 4 * idx < bs.length),
-    List.getElem?_eq_getElem (by omega : 4 * idx + 1 < bs.length),
-    List.getElem?_eq_getElem (by omega : 4 * idx + 2 < bs.length),
-    List.getElem?_eq_getElem (by omega : 4 * idx + 3 < bs.length),
+    List.getElem?_eq_getElem (by c0_grind : 4 * idx < bs.length),
+    List.getElem?_eq_getElem (by c0_grind : 4 * idx + 1 < bs.length),
+    List.getElem?_eq_getElem (by c0_grind : 4 * idx + 2 < bs.length),
+    List.getElem?_eq_getElem (by c0_grind : 4 * idx + 3 < bs.length),
     Option.getD_some]
 
 private theorem bv8_ofInt_ofBytes_take1_drop {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
@@ -70,14 +73,13 @@ public theorem bv_read_u32_wp (Γ : Env) :
   sym =>
     fsteps
     ftactic =>
-      have hshl2 : (idx <<< 2).toNat = 4 * idx.toNat := by wnf_omega
-      have hres := u32OfBytesLE_bv32 (progBytes[4 * idx.toNat]'(by omega))
-        (progBytes[4 * idx.toNat + 1]'(by omega)) (progBytes[4 * idx.toNat + 2]'(by omega))
-        (progBytes[4 * idx.toNat + 3]'(by omega))
+      have hres := u32OfBytesLE_bv32 (progBytes[4 * idx.toNat]'(by c0_grind))
+        (progBytes[4 * idx.toNat + 1]'(by c0_grind)) (progBytes[4 * idx.toNat + 2]'(by c0_grind))
+        (progBytes[4 * idx.toNat + 3]'(by c0_grind))
       rw [← u32At_eq_of_lt progBytes idx.toNat hlen] at hres
       dsimp +zetaDelta only
-      rw [hshl2, bv8_ofInt_ofBytes_take1_drop (by omega), bv8_ofInt_ofBytes_take1_drop (by omega),
-        bv8_ofInt_ofBytes_take1_drop (by omega), bv8_ofInt_ofBytes_take1_drop (by omega)]
+      rw [bv8_ofInt_ofBytes_take1_drop (by c0_grind), bv8_ofInt_ofBytes_take1_drop (by c0_grind),
+        bv8_ofInt_ofBytes_take1_drop (by c0_grind), bv8_ofInt_ofBytes_take1_drop (by c0_grind)]
       simp only [show (OfNat.ofNat 8 : Nat) = 8 from rfl,
         show (OfNat.ofNat 16 : Nat) = 16 from rfl,
         show (OfNat.ofNat 24 : Nat) = 24 from rfl, hres]

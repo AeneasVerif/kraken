@@ -22,6 +22,7 @@ Factoring `wp_writeLitGrow`, `wp_writeEndGrow`, `wp_writeClause{1,2,3}`,
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
@@ -32,6 +33,8 @@ open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 public theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
@@ -53,10 +56,10 @@ public theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     wp Γ Q X
       (Expr.call (as := [i64, i32]) (bs := [i64]) "bv_write_lit"
         (Arg.var cur, Arg.var lit, ()) k) m := by
-  rw [region_split (by omega)] at hm
+  rw [region_split (by c0_grind)] at hm
   apply wp_call_of_spec; apply hWriteLit
   try dsimp only [bvWriteLitSpec, vals, Arg.val, Prod.fst, Prod.snd]
-  refine ⟨_, by change cur.toNat + (encodeDimacsLit _).length < 2 ^ 64; omega,
+  refine ⟨_, by change cur.toNat + (encodeDimacsLit _).length < 2 ^ 64; c0_grind,
     by framecalc using hm, fun m' hm' => ?_⟩
   try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm' ⊢
   apply hk m'; rw [hcur] at hm' ⊢; rw [ptr_add_ofNat]
@@ -77,10 +80,10 @@ public theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       wp Γ Q X (k (cur + 2#64, ())) m') :
     wp Γ Q X
       (Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var cur, ()) k) m := by
-  rw [region_split (n1 := 2) (n2 := restLen) (by omega)] at hm
+  rw [region_split (n1 := 2) (n2 := restLen) (by c0_grind)] at hm
   apply wp_call_of_spec; apply hWriteEnd
   try dsimp only [bvWriteClauseEndSpec, vals, Arg.val, Prod.fst, Prod.snd]
-  refine ⟨_, by omega, by framecalc using hm, fun m' hm' => ?_⟩
+  refine ⟨_, by c0_grind, by framecalc using hm, fun m' hm' => ?_⟩
   try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm' ⊢
   apply hk m'; rw [hcur] at hm' ⊢; framecalc using hm'
 
@@ -106,17 +109,17 @@ public theorem wp_writeClause1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   let lb1 := encodeDimacsLit (litToDimacs { toBitVec := l1 })
   dsimp only [lb1] at hk ⊢; rw [Nat.add_assoc] at hm hfit
   refine wp_writeLitGrow hWriteLit base cur pref l1 (2 + restLen) R m hcur
-    (by omega) (by omega) hm _ fun m1 hm1 => ?_
+    (by c0_grind) (by c0_grind) hm _ fun m1 hm1 => ?_
   have hcur1 : cur + BitVec.ofNat 64 lb1.length = base + BitVec.ofNat 64 (pref ++ lb1).length := by
     rw [hcur, BitVec.add_assoc, ← BitVec.ofNat_add, List.length_append]
   have hcur1_nat : (cur + BitVec.ofNat 64 lb1.length).toNat = cur.toNat + lb1.length := by
-    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by omega)]
+    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by c0_grind)]
   refine wp_writeEndGrow hWriteEnd base (cur + BitVec.ofNat 64 lb1.length) (pref ++ lb1) restLen R
-    m1 hcur1 (by dsimp only [lb1]; simp only [List.length_append]; omega)
-    (by dsimp only [lb1] at hcur1_nat ⊢; rw [hcur1_nat]; omega) hm1 _ fun m2 hm2 => ?_
+    m1 hcur1 (by dsimp only [lb1]; simp only [List.length_append]; c0_grind)
+    (by dsimp only [lb1] at hcur1_nat ⊢; rw [hcur1_nat]; c0_grind) hm1 _ fun m2 hm2 => ?_
   have hcb_len : (pref ++ (lb1 ++ [asciiZero, asciiNewline])).length =
       (pref ++ lb1).length + 2 := by
-    simp only [List.length_append, List.length_cons, List.length_nil]; omega
+    simp only [List.length_append, List.length_cons, List.length_nil]; c0_grind
   have hcur2 : (cur + BitVec.ofNat 64 lb1.length + 2#64) =
       base + BitVec.ofNat 64 (pref ++ (lb1 ++ [asciiZero, asciiNewline])).length := by
     rw [hcur1, BitVec.add_assoc, show (2#64 : BitVec 64) = BitVec.ofNat 64 2 from rfl,
@@ -150,14 +153,14 @@ public theorem wp_writeClause2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   let lb2 := encodeDimacsLit (litToDimacs { toBitVec := l2 })
   dsimp only [lb1, lb2] at hk ⊢; rw [Nat.add_assoc] at hm hfit
   refine wp_writeLitGrow hWriteLit base cur pref l1 ((lb2.length + 2) + restLen) R m hcur
-    (by omega) (by omega) hm _ fun m1 hm1 => ?_
+    (by c0_grind) (by c0_grind) hm _ fun m1 hm1 => ?_
   have hcur1 : cur + BitVec.ofNat 64 lb1.length = base + BitVec.ofNat 64 (pref ++ lb1).length := by
     rw [hcur, BitVec.add_assoc, ← BitVec.ofNat_add, List.length_append]
   have hcur1_nat : (cur + BitVec.ofNat 64 lb1.length).toNat = cur.toNat + lb1.length := by
-    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by omega)]
+    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by c0_grind)]
   refine wp_writeClause1 hWriteLit hWriteEnd base (cur + BitVec.ofNat 64 lb1.length) (pref ++ lb1)
-    l2 restLen R m1 hcur1 (by dsimp only [lb1, lb2]; simp only [List.length_append]; omega)
-    (by dsimp only [lb1, lb2] at hcur1_nat ⊢; rw [hcur1_nat]; omega) hm1 cont fun m2 hm2 => ?_
+    l2 restLen R m1 hcur1 (by dsimp only [lb1, lb2]; simp only [List.length_append]; c0_grind)
+    (by dsimp only [lb1, lb2] at hcur1_nat ⊢; rw [hcur1_nat]; c0_grind) hm1 cont fun m2 hm2 => ?_
   simp only [List.append_assoc] at hk hm2 ⊢; exact hk m2 hm2
 
 public theorem wp_writeClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -194,11 +197,11 @@ public theorem wp_writeClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   let lb3 := encodeDimacsLit (litToDimacs { toBitVec := l3 })
   dsimp only [lb1, lb2, lb3] at hk ⊢; rw [Nat.add_assoc] at hm hfit
   refine wp_writeLitGrow hWriteLit base cur pref l1 ((lb2.length + (lb3.length + 2)) + restLen)
-    R m hcur (by omega) (by omega) hm _ fun m1 hm1 => ?_
+    R m hcur (by c0_grind) (by c0_grind) hm _ fun m1 hm1 => ?_
   have hcur1 : cur + BitVec.ofNat 64 lb1.length = base + BitVec.ofNat 64 (pref ++ lb1).length := by
     rw [hcur, BitVec.add_assoc, ← BitVec.ofNat_add, List.length_append]
   have hcur1_nat : (cur + BitVec.ofNat 64 lb1.length).toNat = cur.toNat + lb1.length := by
-    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by omega)]
+    dsimp only [lb1]; rw [bv64_add_ofNat_toNat (by c0_grind)]
   refine wp_writeClause2 hWriteLit hWriteEnd base (cur + BitVec.ofNat 64 lb1.length) (pref ++ lb1)
     l2 l3 restLen R m1 hcur1 (by dsimp only [lb1, lb2, lb3]; simp only [List.length_append]; omega)
     (by dsimp only [lb1, lb2, lb3] at hcur1_nat ⊢; rw [hcur1_nat]; omega) hm1 cont fun m2 hm2 => ?_
@@ -240,9 +243,9 @@ public theorem wp_writeAndClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
          (Arg.var p2.1, Arg.var x1.1, ()) fun p3 =>
        Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var p3.1, ()) cont) m := by
   dsimp only at hk ⊢
-  rw [show ∀ a b c r : Nat, (a + b + c + 2) + r = a + ((b + (c + 2)) + r) by intros; omega]
+  rw [show ∀ a b c r : Nat, (a + b + c + 2) + r = a + ((b + (c + 2)) + r) by intros; c0_grind]
     at hm hfit
-  refine wp_writeLitGrow hWriteLit base cur pref v63 _ R m hcur (by omega) hfit hm _
+  refine wp_writeLitGrow hWriteLit base cur pref v63 _ R m hcur (by c0_grind) hfit hm _
     fun m1 hm1 => ?_
   have hcur1 : cur + BitVec.ofNat 64 (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length =
       base + BitVec.ofNat 64
@@ -251,7 +254,7 @@ public theorem wp_writeAndClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have hcur1n : (cur + BitVec.ofNat 64
       (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length).toNat =
       cur.toNat + (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length :=
-    bv64_add_ofNat_toNat (by omega)
+    bv64_add_ofNat_toNat (by c0_grind)
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -270,12 +273,12 @@ public theorem wp_writeAndClause3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length).toNat =
           cur.toNat + (encodeDimacsLit (litToDimacs { toBitVec := v63 })).length +
             (encodeDimacsLit (litToDimacs { toBitVec := l0 ^^^ 1#32 })).length := by
-        rw [bv64_add_ofNat_toNat (by rw [hcur1n]; omega), hcur1n]
+        rw [bv64_add_ofNat_toNat (by rw [hcur1n]; c0_grind), hcur1n]
       sym =>
         fsteps_nogrp
         ftactic =>
           refine wp_writeClause1 hWriteLit hWriteEnd base _ _ (l1 ^^^ 1#32) restLen R m2 hcur2
-            (by simp only [List.length_append]; omega) (by rw [hcur2n]; omega) hm2 cont
+            (by simp only [List.length_append]; c0_grind) (by rw [hcur2n]; c0_grind) hm2 cont
             fun m3 hm3 => ?_
           simp only [List.append_assoc] at hk hm3 ⊢; exact hk m3 hm3
 
@@ -334,25 +337,25 @@ public theorem wp_writeIteClauses {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   simp only [List.length_append, List.length_cons, List.length_nil] at hpref_fit hfit hm
   rw [add_c3_assoc] at hfit hm
   refine wp_writeClause3 hWriteLit hWriteEnd base cur pref (c ^^^ 1#32) (t ^^^ 1#32) v63
-    _ R m hcur (by omega) hfit hm _ fun m1 hm1 => ?_
+    _ R m hcur (by c0_grind) hfit hm _ fun m1 hm1 => ?_
   rw [add_c3_assoc] at hm1
   refine wp_writeClause3 hWriteLit hWriteEnd base _ _ (c ^^^ 1#32) t v64 _ R m1 rfl ?_ ?_ hm1 _
     fun m2 hm2 => ?_
-  · simp only [List.length_append, List.length_cons, List.length_nil]; omega
+  · simp only [List.length_append, List.length_cons, List.length_nil]; c0_grind
   · simp only [List.length_append, Nat.add_assoc]; rw [cur_shift_add _ hcur] <;>
-      (simp only [List.length_cons, List.length_nil]; omega)
+      (simp only [List.length_cons, List.length_nil]; c0_grind)
   · rw [add_c3_assoc] at hm2
     refine wp_writeClause3 hWriteLit hWriteEnd base _ _ c (f ^^^ 1#32) v63 _ R m2 rfl ?_ ?_ hm2 _
       fun m3 hm3 => ?_
-    · simp only [List.length_append, List.length_cons, List.length_nil]; omega
+    · simp only [List.length_append, List.length_cons, List.length_nil]; c0_grind
     · simp only [List.length_append, Nat.add_assoc]; rw [cur_shift_add _ hcur] <;>
-        (simp only [List.length_cons, List.length_nil]; omega)
+        (simp only [List.length_cons, List.length_nil]; c0_grind)
     · rw [add_c3_last] at hm3
       refine wp_writeClause3 hWriteLit hWriteEnd base _ _ c f v64 restLen R m3 rfl ?_ ?_ hm3 cont
         fun m4 hm4 => ?_
-      · simp only [List.length_append, List.length_cons, List.length_nil]; omega
+      · simp only [List.length_append, List.length_cons, List.length_nil]; c0_grind
       · simp only [List.length_append, Nat.add_assoc]; rw [cur_shift_add _ hcur] <;>
-          (simp only [List.length_cons, List.length_nil]; omega)
+          (simp only [List.length_cons, List.length_nil]; c0_grind)
       · simp only [List.append_assoc] at hk hm4 ⊢; exact hk m4 hm4
 
 public theorem wp_writeAndClauses {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -401,19 +404,19 @@ public theorem wp_writeAndClauses {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   rw [heq] at hk hpref_fit hfit hm
   simp only [List.length_append, List.length_cons, List.length_nil] at hpref_fit hfit hm
   rw [add_c2_assoc] at hfit hm
-  refine wp_writeClause2 hWriteLit hWriteEnd base cur pref v64 l0 _ R m hcur (by omega) hfit hm _
+  refine wp_writeClause2 hWriteLit hWriteEnd base cur pref v64 l0 _ R m hcur (by c0_grind) hfit hm _
     fun m1 hm1 => ?_
   rw [add_c2_assoc] at hm1
   refine wp_writeClause2 hWriteLit hWriteEnd base _ _ v64 l1 _ R m1 rfl ?_ ?_ hm1 _
     fun m2 hm2 => ?_
-  · simp only [List.length_append, List.length_cons, List.length_nil]; omega
+  · simp only [List.length_append, List.length_cons, List.length_nil]; c0_grind
   · simp only [List.length_append, Nat.add_assoc]; rw [cur_shift_add _ hcur] <;>
-      (simp only [List.length_cons, List.length_nil]; omega)
+      (simp only [List.length_cons, List.length_nil]; c0_grind)
   · refine wp_writeAndClause3 hWriteLit hWriteEnd base _ _ v63 l0 l1 restLen R m2 rfl ?_ ?_ hm2
       cont fun m3 hm3 => ?_
-    · simp only [List.length_append, List.length_cons, List.length_nil]; omega
+    · simp only [List.length_append, List.length_cons, List.length_nil]; c0_grind
     · simp only [List.length_append, Nat.add_assoc]; rw [cur_shift_add _ hcur] <;>
-        (simp only [List.length_cons, List.length_nil]; omega)
+        (simp only [List.length_cons, List.length_nil]; c0_grind)
     · simp only [List.append_assoc] at hk hm3 ⊢; exact hk m3 hm3
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Tseitin

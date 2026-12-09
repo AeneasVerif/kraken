@@ -19,6 +19,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
@@ -30,6 +31,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+
+open scoped LeanQbe.T.C0Grind
 
 private theorem decide_forall_lt_succ {j : Nat} {P : Nat → Prop}
     [∀ i, Decidable (P i)] :
@@ -105,14 +108,14 @@ private theorem eq_oom_exit {h : BitVec 64} {a_off b_off w : BitVec 32}
         array (t := i32) hdr'.ht_ptr ht' ⋆ array (t := i32) hdr'.lits_ptr lits0 ⋆ R) m' →
       Q (ret, ⟨⟩) m') :
     Q (0#32, ⟨⟩) m2 := by
-  have hmul : 4 * (j + 1) ≤ 4 * w.toNat := Nat.mul_le_mul_left 4 (by omega)
+  have hmul : 4 * (j + 1) ≤ 4 * w.toNat := Nat.mul_le_mul_left 4 (by c0_grind)
   rw [Nat.mul_succ] at hmul
-  refine hQ 0#32 hdr2 g2 aig2 ht2 m2 hfr0 (Ref.Aig.extends_trans hgg01 hgg12) (by omega) hinv2
+  refine hQ 0#32 hdr2 g2 aig2 ht2 m2 hfr0 (Ref.Aig.extends_trans hgg01 hgg12) (by c0_grind) hinv2
     (fun _ => hne) ?_ (fun h0' => absurd h0' hne) (fun _ => rfl) hm2
   intro _ _ _ haig_cap hmaxg
   apply hok ho1
-  · rw [← hgg01.1, hfr01.aig_cap]; omega
-  · omega
+  · rw [← hgg01.1, hfr01.aig_cap]; c0_grind
+  · c0_grind
 
 private theorem eqInv_step {a_off b_off w : BitVec 32}
     {hdr0 : BVHdrState} {g0 : Ref.Aig} {aig0 : List (BitVec 64)} {ht0 : List (BitVec 32)}
@@ -141,9 +144,9 @@ private theorem eqInv_step {a_off b_off w : BitVec 32}
     have := w.isLt
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   have hgg_s2 := Ref.Aig.extends_trans hgg1 hgg12
-  refine ⟨hj1, by dsimp only; omega, hfr2, ho2,
+  refine ⟨hj1, by dsimp only; c0_grind, hfr2, ho2,
     Ref.Aig.extends_trans hinv.2.2.2.1 hgg_s2,
-    by dsimp only; have := hinv.2.2.2.2.1; rw [hj1, Nat.mul_succ]; omega,
+    by dsimp only; have := hinv.2.2.2.2.1; rw [hj1, Nat.mul_succ]; c0_grind,
     hinv2, hacc_lt, ?_⟩
   intro ρ
   dsimp only
@@ -208,8 +211,8 @@ public theorem bv_blast_eq_wp (Γ : Env)
                       tactic =>
                         have hz : (0#32 : BitVec 32).toNat = 0 := rfl
                         refine hJw ⟨1#32, 0#32, hdr, g, aigW, htS⟩ m ?_ hm
-                        refine ⟨by dsimp only; rw [hz]; omega, Modifies.refl _ hdr, h0,
-                          aig_le_refl g, by dsimp only; rw [hz]; omega, hinv0,
+                        refine ⟨by dsimp only; rw [hz]; c0_grind, Modifies.refl _ hdr, h0,
+                          aig_le_refl g, by dsimp only; rw [hz]; c0_grind, hinv0,
                           by dsimp only; exact aigInv_true_lit_bound hinv0, ?_⟩
                         intro ρ; dsimp only; rw [hz, evalLit_one]; simp)
                   (fun Jw st ml hinv hml hrec => by
@@ -218,18 +221,16 @@ public theorem bv_blast_eq_wp (Γ : Env)
                       · ftactic =>
                           have hlt : st.j.toNat < w.toNat := hc; clear hc
                           have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
-                            have := hdr.lits_len.isLt; omega
-                          have hia : a_off.toNat + st.j.toNat < lits0.length := by omega
+                            have := hdr.lits_len.isLt; c0_grind
+                          have hia : a_off.toNat + st.j.toNat < lits0.length := by c0_grind
                           have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
-                            have := hdr.lits_len.isLt; omega
-                          have hib : b_off.toNat + st.j.toNat < lits0.length := by omega
+                            have := hdr.lits_len.isLt; c0_grind
+                          have hib : b_off.toNat + st.j.toNat < lits0.length := by c0_grind
                           have _ := hinv.2.1.lits_ptr
                         fsteps
                         ftactic =>
-                          rw [ops_list_getElem_eq_getD lits0 0#32 _
-                              (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwa]),
-                            ops_list_getElem_eq_getD lits0 0#32 _
-                              (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwb])]
+                          rw [ops_list_getElem_eq_getD lits0 0#32 hia rfl,
+                            ops_list_getElem_eq_getD lits0 0#32 hib rfl]
                           have hlen0 := aigInv_aigLen_mono hinv0 hinv.2.2.2.2.2.1 hinv.2.2.2.1
                           have ha_lt :
                               (lits0.getD (a_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
@@ -270,11 +271,11 @@ public theorem bv_blast_eq_wp (Γ : Env)
                                       exact eq_oom_exit (k := 4) hlt (by decide)
                                         ((hinv.2.1.trans hfr1).trans hfr2)
                                         hinv.2.2.2.1 hinv.2.1 hinv.2.2.1 hinv.2.2.2.2.1
-                                        (Ref.Aig.extends_trans hgg1 hgg2) (by omega) hinv2 hc
+                                        (Ref.Aig.extends_trans hgg1 hgg2) (by c0_grind) hinv2 hc
                                         (fun _ _ _ => by
                                           apply hok2 ho1
-                                          · rw [← hgg1.1, hfr1.aig_cap]; omega
-                                          · omega)
+                                          · rw [← hgg1.1, hfr1.aig_cap]; c0_grind
+                                          · c0_grind)
                                         (by have _ := hfr2.lits_ptr; framecalc) hQ
                                   · ftactic =>
                                       have ho2 : hdr2.oom = 0#32 := hc
@@ -282,14 +283,14 @@ public theorem bv_blast_eq_wp (Γ : Env)
                                       obtain ⟨hj1, hinv'⟩ := eqInv_step hwfA hwfB hinv0 hinv hlt
                                         hinv1 hgg1 heqb_lt heqb_ev
                                         ((hinv.2.1.trans hfr1).trans hfr2)
-                                        ho2 hgg2 (by omega) hinv2 hacc_lt hacc_ev
+                                        ho2 hgg2 (by c0_grind) hinv2 hacc_lt hacc_ev
                                       have _ := hfr2.lits_ptr
                                       refine hrec ⟨acc2, st.j + 1#32, hdr2, g2, aig2, ht2⟩ m2
-                                        (by dsimp only; omega) hinv' ?_
+                                        (by dsimp only; c0_grind) hinv' ?_
                                     fframe
                       · tactic =>
                           have hge : w.toNat ≤ st.j.toNat := Nat.le_of_not_lt hc
-                          have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
+                          have heq : st.j.toNat = w.toNat := by have := hinv.1; c0_grind
                           refine hQ st.acc st.hdr st.g st.aigW st.htS ml hinv.2.1 hinv.2.2.2.1
                             (heq ▸ hinv.2.2.2.2.1) hinv.2.2.2.2.2.1 (fun hne => absurd h0 hne)
                             (fun _ _ _ _ _ => hinv.2.2.1) ?_

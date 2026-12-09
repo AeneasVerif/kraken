@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
@@ -27,6 +28,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 open LeanQbe.T.Examples.Bitblast.Ref
 
+open scoped LeanQbe.T.C0Grind
+
 /-- WP soundness proof for `bv_aig_ite` against `bvAigIteSpec`. -/
 public theorem bv_aig_ite_wp (Γ : Env)
     (hMkAnd : Γ.Has "bv_mk_and" bvMkAndSpec) :
@@ -35,19 +38,19 @@ public theorem bv_aig_ite_wp (Γ : Env)
   sym =>
     fsteps
     · ftactic =>
-        have hc1 : c = 1#32 := by bv_omega
+        have hc1 : c = 1#32 := by c0_grind
         subst hc1
-        exact hQ t hdr g aw ht m (Modifies.refl _ hdr) (Aig.extends_rfl g) (by omega)
+        exact hQ t hdr g aw ht m (Modifies.refl _ hdr) (Aig.extends_rfl g) (by c0_grind)
           hinv (fun h => h) (fun h0 _ _ => h0) (fun h0 => ⟨(hbd h0).2.1, fun _ => by simp⟩) hm
     · ftactic =>
-        have hc0 : c = 0#32 := by bv_omega
+        have hc0 : c = 0#32 := by c0_grind
         subst hc0
-        exact hQ f hdr g aw ht m (Modifies.refl _ hdr) (Aig.extends_rfl g) (by omega)
+        exact hQ f hdr g aw ht m (Modifies.refl _ hdr) (Aig.extends_rfl g) (by c0_grind)
           hinv (fun h => h) (fun h0 _ _ => h0) (fun h0 => ⟨(hbd h0).2.2, fun _ => by simp⟩) hm
     · ftactic =>
-        have htf : t = f := by bv_omega
+        have htf : t = f := by c0_grind
         subst htf
-        refine hQ t hdr g aw ht m (Modifies.refl _ hdr) (Aig.extends_rfl g) (by omega)
+        refine hQ t hdr g aw ht m (Modifies.refl _ hdr) (Aig.extends_rfl g) (by c0_grind)
           hinv (fun h => h) (fun h0 _ _ => h0) (fun h0 => ⟨(hbd h0).2.1, fun ρ => ?_⟩) hm
         cases g.evalLit ρ (UInt32.ofBitVec c) <;> rfl
     · ftactic =>
@@ -60,7 +63,7 @@ public theorem bv_aig_ite_wp (Γ : Env)
               have h0 : hdr.oom = 0#32 := Classical.byContradiction fun hne => hoom1_1 hne h1
               have ⟨hc_bd, _, hf_bd⟩ := hbd h0
               have hle : hdr.aig_len.toNat ≤ hdr1.aig_len.toNat := by
-                rw [hinv.aig_len_eq, hinv1.aig_len_eq]; have := hext1.1; have := hext1.2.1; omega
+                rw [hinv.aig_len_eq, hinv1.aig_len_eq]; have := hext1.1; have := hext1.2.1; c0_grind
               rw [bv32_xor1_shr1_toNat]
               exact ⟨Nat.lt_of_lt_of_le hc_bd hle, Nat.lt_of_lt_of_le hf_bd hle⟩) hm1
               (fun r2 hdr2 g2 aw2 ht2 m2 hfr2 hext2 hsz2 hinv2 hoom1_2 hoom0_2 heval2 hm2 => ?_)
@@ -71,7 +74,7 @@ public theorem bv_aig_ite_wp (Γ : Env)
                   have h1 : hdr1.oom = 0#32 := Classical.byContradiction fun hne => hoom1_2 hne h2
                   have hle : hdr1.aig_len.toNat ≤ hdr2.aig_len.toNat := by
                     rw [hinv1.aig_len_eq, hinv2.aig_len_eq]
-                    have := hext2.1; have := hext2.2.1; omega
+                    have := hext2.1; have := hext2.2.1; c0_grind
                   rw [bv32_xor1_shr1_toNat, bv32_xor1_shr1_toNat]
                   exact ⟨Nat.lt_of_lt_of_le (heval1 h1).1 hle, (heval2 h2).1⟩) hm2
                   (fun r3 hdr3 g3 aw3 ht3 m3 hfr3 hext3 hsz3 hinv3 hoom1_3 hoom0_3 heval3 hm3 =>
@@ -81,10 +84,10 @@ public theorem bv_aig_ite_wp (Γ : Env)
                   ftactic =>
                     refine hQ (r3 ^^^ 1#32) hdr3 g3 aw3 ht3 m3 ((hfr1.trans hfr2).trans hfr3)
                       (Aig.extends_trans (Aig.extends_trans hext1 hext2) hext3)
-                      (by omega) hinv3 (fun hne => hoom1_3 (hoom1_2 (hoom1_1 hne))) ?_
+                      (by c0_grind) hinv3 (fun hne => hoom1_3 (hoom1_2 (hoom1_1 hne))) ?_
                       (fun h3 => ?_) hm3
                     · intro h0 hcap hmax
-                      have h1 := hoom0_1 h0 (by omega) (by omega)
+                      have h1 := hoom0_1 h0 (by c0_grind) (by c0_grind)
                       have h2 := hoom0_2 h1 (by rw [hfr1.aig_cap, ← hext1.1]; omega) (by omega)
                       exact hoom0_3 h2
                         (by rw [hfr2.aig_cap, hfr1.aig_cap, ← hext2.1, ← hext1.1]; omega) (by omega)

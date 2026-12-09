@@ -17,6 +17,7 @@ Proves `bv_blast_udiv_wp` (`bvBlastUdivSpec.Le (Func.wp Γ bv_blast_udiv_body)`)
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 

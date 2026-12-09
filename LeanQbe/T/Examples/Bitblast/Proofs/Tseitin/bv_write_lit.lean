@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
@@ -29,6 +30,8 @@ open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
+
+open scoped LeanQbe.T.C0Grind
 
 /-- WP soundness proof for `bv_write_lit` against `bvWriteLitSpec`. -/
 public theorem bv_write_lit_wp (Γ : Env)
@@ -51,13 +54,13 @@ public theorem bv_write_lit_wp (Γ : Env)
     simp only [h0b, ↓reduceIte, List.nil_append] at hfit hm hQ
     have htot : (dbs ++ [asciiSpace]).length = dbs.length + 1 := by simp
     rw [htot] at hfit
-    rw [htot, region_split (by omega)] at hm
+    rw [htot, region_split (by c0_grind)] at hm
     sym =>
       fsteps
       ftactic =>
         apply wp_call_of_spec; apply hWriteDec
         try dsimp only [bvWriteDecSpec, vals, Arg.val, Prod.fst, Prod.snd]
-        refine ⟨_, by change p.toNat + dbs.length < 2 ^ 64; omega,
+        refine ⟨_, by change p.toNat + dbs.length < 2 ^ 64; c0_grind,
           by change (region p dbs.length ⋆ _) m; framecalc, fun m1 hm1 => ?_⟩
         try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm1 ⊢
       fsteps
@@ -69,15 +72,15 @@ public theorem bv_write_lit_wp (Γ : Env)
   · have h0b : ((lit &&& 1#32) == 0#32) = false := beq_eq_false_iff_ne.mpr h0
     simp only [h0b, Bool.false_eq_true, ↓reduceIte] at hfit hm hQ
     have htot : ([asciiMinus] ++ dbs ++ [asciiSpace]).length = 1 + (dbs.length + 1) := by
-      simp; omega
+      simp; c0_grind
     rw [htot] at hfit
-    rw [htot, region_split (by omega), region_split (by omega)] at hm
+    rw [htot, region_split (by c0_grind), region_split (by c0_grind)] at hm
     sym =>
       fsteps
       ftactic =>
         apply wp_call_of_spec; apply hWriteDec
         try dsimp only [bvWriteDecSpec, vals, Arg.val, Prod.fst, Prod.snd]
-        refine ⟨_, by change (p + (1 : BitVec 64)).toNat + dbs.length < 2 ^ 64; bv_omega,
+        refine ⟨_, by change (p + (1 : BitVec 64)).toNat + dbs.length < 2 ^ 64; c0_grind,
           by change (region (p + (1 : BitVec 64)) dbs.length ⋆ _) _; framecalc,
           fun m2 hm2 => ?_⟩
         try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm2 ⊢

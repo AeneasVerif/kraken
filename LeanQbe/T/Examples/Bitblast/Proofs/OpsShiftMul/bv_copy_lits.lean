@@ -15,6 +15,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
@@ -25,6 +27,8 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 private def copyLitsInv (h : BitVec 64) (dstOff srcOff w : BitVec 32)
     (hdr : BVHdrState) (litsPool : List (BitVec 32)) (R : Mem 64 → Prop) :
@@ -54,48 +58,40 @@ public theorem bv_copy_lits_wp (Γ : Env) :
         exact hJ (0#32, litsPool) m
           ⟨Nat.zero_le _, rfl, fun _ _ => rfl, fun _ hk => absurd hk (Nat.not_lt_zero _), hm⟩
       · intro J ⟨j, lp⟩ ml ⟨hj_le, hlp_len, hout, hin, hml⟩ ih
-        have hnw_s : srcOff.toNat + j.toNat < 2 ^ 32 := by omega
-        have hnw_d : dstOff.toNat + j.toNat < 2 ^ 32 := by omega
+        have hnw_s : srcOff.toNat + j.toNat < 2 ^ 32 := by c0_grind
+        have hnw_d : dstOff.toNat + j.toNat < 2 ^ 32 := by c0_grind
         sym =>
           fsteps
           · ftactic =>
-              have hj_lt : j.toNat < w.toNat := by bv_omega
-              have hsrc_lt : (srcOff + j).toNat < lp.length := by
-                rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_s, hlp_len]; omega
-              have hdst_lt : (dstOff + j).toNat < lp.length := by
-                rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_d, hlp_len]; omega
+              have hj_lt : j.toNat < w.toNat := by c0_grind
+              have hsrc_c : srcOff.toNat + j.toNat < lp.length := by rw [hlp_len]; c0_grind
+              have hdst_c : dstOff.toNat + j.toNat < lp.length := by rw [hlp_len]; c0_grind
               sym =>
                 fsteps
                 ftactic =>
+                  rename_i m_st pk pk_h _ hm_st
                   have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-                    have := w.isLt; bv_omega
-                  have hsrc_idx : (srcOff + j).toNat = srcOff.toNat + j.toNat := by
-                    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_s]
-                  have hdst_idx : (dstOff + j).toNat = dstOff.toNat + j.toNat := by
-                    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_d]
-                  have hsrc_eq : lp[(srcOff + j).toNat]'hsrc_lt =
+                    have := w.isLt; c0_grind
+                  have hsrc_eq : lp[srcOff.toNat + j.toNat]'hsrc_c =
                       litsPool.getD (srcOff.toNat + j.toNat) 0#32 := by
-                    rw [← ops_getD_eq_getElem lp 0#32 hsrc_lt, hsrc_idx]
-                    exact hout _ (by omega)
-                  let lp' := lp.set (dstOff + j).toNat (lp[(srcOff + j).toNat]'hsrc_lt)
-                  refine ih (j + 1#32, lp') _ (by dsimp only; omega)
-                    ⟨by omega, by simp [lp', hlp_len], ?_, ?_, ?_⟩
+                    rw [← ops_getD_eq_getElem lp 0#32 hsrc_c]
+                    exact hout _ (by c0_grind)
+                  refine ih (j + 1#32, pk) _ (by dsimp only; c0_grind)
+                    ⟨by c0_grind, by rw [pk_h]; simp [hlp_len], ?_, ?_, sep_cast hm_st (by ac_rfl)⟩
                   · intro p hp
-                    have hne : (dstOff + j).toNat ≠ p := by rw [hdst_idx]; omega
-                    rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne,
+                    have hne : dstOff.toNat + j.toNat ≠ p := by c0_grind
+                    rw [pk_h, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne,
                       ← List.getD_eq_getElem?_getD]
-                    exact hout p (by omega)
+                    exact hout p (by c0_grind)
                   · intro k hk
                     by_cases hkj : k = j.toNat
                     · subst hkj
-                      rw [← hdst_idx, List.getD_eq_getElem?_getD,
-                        List.getElem?_set_self hdst_lt, Option.getD_some, hsrc_eq]
-                    · have hne : (dstOff + j).toNat ≠ dstOff.toNat + k := by
-                        rw [hdst_idx]; omega
-                      rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne,
+                      rw [pk_h, List.getD_eq_getElem?_getD,
+                        List.getElem?_set_self hdst_c, Option.getD_some, hsrc_eq]
+                    · have hne : dstOff.toNat + j.toNat ≠ dstOff.toNat + k := by c0_grind
+                      rw [pk_h, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne,
                         ← List.getD_eq_getElem?_getD]
-                      exact hin k (by omega)
-                  · framecalc
+                      exact hin k (by c0_grind)
           · ftactic =>
-              have hj_eq : j.toNat = w.toNat := by bv_omega
+              have hj_eq : j.toNat = w.toNat := by c0_grind
               exact hQ lp ml hlp_len (hj_eq ▸ hout) (hj_eq ▸ hin) hml

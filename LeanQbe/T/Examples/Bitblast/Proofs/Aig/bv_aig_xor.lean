@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
@@ -26,6 +27,8 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 open LeanQbe.T.Examples.Bitblast.Ref
+
+open scoped LeanQbe.T.C0Grind
 
 /-- WP soundness proof for `bv_aig_xor` against `bvAigXorSpec`. -/
 public theorem bv_aig_xor_wp (Γ : Env)
@@ -44,7 +47,7 @@ public theorem bv_aig_xor_wp (Γ : Env)
             have h0 : hdr.oom = 0#32 := Classical.byContradiction fun hne => hoom1_1 hne h1
             have ⟨ha, hb⟩ := hbd h0
             have hle : hdr.aig_len.toNat ≤ hdr1.aig_len.toNat := by
-              rw [hinv.aig_len_eq, hinv1.aig_len_eq]; have := hext1.1; have := hext1.2.1; omega
+              rw [hinv.aig_len_eq, hinv1.aig_len_eq]; have := hext1.1; have := hext1.2.1; c0_grind
             rw [bv32_xor1_shr1_toNat, bv32_xor1_shr1_toNat]
             exact ⟨Nat.lt_of_lt_of_le ha hle, Nat.lt_of_lt_of_le hb hle⟩) hm1
             (fun r2 hdr2 g2 aw2 ht2 m2 hfr2 hext2 hsz2 hinv2 hoom1_2 hoom0_2 heval2 hm2 => ?_)
@@ -63,11 +66,11 @@ public theorem bv_aig_xor_wp (Γ : Env)
                 ftactic =>
                   refine hQ r3 hdr3 g3 aw3 ht3 m3 ((hfr1.trans hfr2).trans hfr3)
                     (Aig.extends_trans (Aig.extends_trans hext1 hext2) hext3)
-                    (by omega) hinv3 (fun hne => hoom1_3 (hoom1_2 (hoom1_1 hne))) ?_
+                    (by c0_grind) hinv3 (fun hne => hoom1_3 (hoom1_2 (hoom1_1 hne))) ?_
                     (fun h3 => ?_) hm3
                   · intro h0 hcap hmax
-                    have h1 := hoom0_1 h0 (by omega) (by omega)
-                    have h2 := hoom0_2 h1 (by rw [hfr1.aig_cap, ← hext1.1]; omega) (by omega)
+                    have h1 := hoom0_1 h0 (by c0_grind) (by c0_grind)
+                    have h2 := hoom0_2 h1 (by rw [hfr1.aig_cap, ← hext1.1]; c0_grind) (by c0_grind)
                     exact hoom0_3 h2
                       (by rw [hfr2.aig_cap, hfr1.aig_cap, ← hext2.1, ← hext1.1]; omega) (by omega)
                   · have h2 : hdr2.oom = 0#32 :=

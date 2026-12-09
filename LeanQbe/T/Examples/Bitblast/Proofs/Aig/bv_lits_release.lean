@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
@@ -22,6 +23,8 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
+
+open scoped LeanQbe.T.C0Grind
 
 /-- WP soundness proof for `bv_lits_release` against `bvLitsReleaseSpec`. -/
 public theorem bv_lits_release_wp (Γ : Env) :
@@ -33,10 +36,10 @@ public theorem bv_lits_release_wp (Γ : Env) :
     · ftactic =>
         split
         · framecalc
-        · exfalso; bv_omega
+        · exfalso; c0_grind
     · ftactic =>
         split
-        · exfalso; bv_omega
+        · exfalso; c0_grind
         · rw [hhdr]; exact hm
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Aig

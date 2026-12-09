@@ -18,6 +18,7 @@ Pure arithmetic, loop-invariant preservation, and postcondition lemmas for `bv_b
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
@@ -28,8 +29,10 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
+open scoped LeanQbe.T.C0Grind
+
 public theorem mul_w_sub_one_le (w : Nat) : 9 * (w - 1) * w ≤ 9 * w * w := by
-  have h1 : 9 * (w - 1) ≤ 9 * w := Nat.mul_le_mul_left 9 (by omega)
+  have h1 : 9 * (w - 1) ≤ 9 * w := Nat.mul_le_mul_left 9 (by c0_grind)
   exact Nat.mul_le_mul_right w h1
 
 public theorem cpop_ww_trunc_toNat {w : BitVec 32} (hw2 : w.toNat * w.toNat < 2 ^ 32) :
@@ -43,7 +46,7 @@ public theorem cpop_ww_trunc_toNat {w : BitVec 32} (hw2 : w.toNat * w.toNat < 2 
 public theorem cpop_half_trunc_toNat {w : BitVec 32} (hwh : (w.toNat + 1) / 2 * w.toNat < 2 ^ 32) :
     (BitVec.setWidth 32 (((BitVec.setWidth 64 w + (1 : BitVec 64)) >>> (1 : Nat)) *
       BitVec.setWidth 64 w)).toNat = (w.toNat + 1) / 2 * w.toNat := by
-  have hw1_64 : w.toNat + 1 < 2 ^ 64 := by have := w.isLt; omega
+  have hw1_64 : w.toNat + 1 < 2 ^ 64 := by have := w.isLt; c0_grind
   have hwh_64 : (w.toNat + 1) / 2 * w.toNat < 2 ^ 64 := Nat.lt_trans hwh (by decide)
   rw [BitVec.toNat_setWidth, BitVec.toNat_mul, BitVec.toNat_ushiftRight, BitVec.toNat_add,
     FC.bv32_setWidth64_toNat, show ((1 : BitVec 64)).toNat = 1 from rfl,
@@ -55,8 +58,8 @@ public theorem cpop_halve_next_bv {curLen : Nat} (hcl : curLen < 2 ^ 32) :
       (1 : Nat)) = BitVec.ofNat 32 ((curLen + 1) / 2) := by
   apply BitVec.eq_of_toNat_eq
   have hze : (BitVec.setWidth 64 (BitVec.ofNat 32 curLen)).toNat = curLen := by wnf_omega
-  have hcur1 : curLen + 1 < 2 ^ 64 := by omega
-  have hhalf : (curLen + 1) / 2 < 2 ^ 32 := by omega
+  have hcur1 : curLen + 1 < 2 ^ 64 := by c0_grind
+  have hhalf : (curLen + 1) / 2 < 2 ^ 32 := by c0_grind
   rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, BitVec.toNat_add, hze,
     show ((1 : BitVec 64)).toNat = 1 from rfl, Nat.mod_eq_of_lt hcur1,
     Nat.shiftRight_eq_div_pow, Nat.pow_one, Nat.mod_eq_of_lt hhalf,
@@ -67,7 +70,7 @@ public theorem cpop_row_mul_toNat {i : Nat} {w : BitVec 32}
     (BitVec.ofNat 32 i * w).toNat = i * w.toNat := by
   have hiw : i * w.toNat < 2 ^ 32 :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.le_of_lt hi)) hw2
-  rw [BitVec.toNat_mul, bv32_ofNat_toNat (by have := w.isLt; omega), Nat.mod_eq_of_lt hiw]
+  rw [BitVec.toNat_mul, bv32_ofNat_toNat (by have := w.isLt; c0_grind), Nat.mod_eq_of_lt hiw]
 
 public theorem cpop_row_add_k_toNat (buf0 w : BitVec 32) {i k : Nat}
     (hi : i < w.toNat) (hk : k < w.toNat)
@@ -76,11 +79,11 @@ public theorem cpop_row_add_k_toNat (buf0 w : BitVec 32) {i k : Nat}
     (buf0 + BitVec.ofNat 32 i * w + BitVec.ofNat 32 k).toNat =
       buf0.toNat + i * w.toNat + k := by
   have hiw_lt : i * w.toNat + w.toNat ≤ w.toNat * w.toNat := by
-    have hm := Nat.mul_le_mul_right w.toNat (show i + 1 ≤ w.toNat by omega)
+    have hm := Nat.mul_le_mul_right w.toNat (show i + 1 ≤ w.toNat by c0_grind)
     rwa [Nat.add_mul, Nat.one_mul] at hm
   rw [BitVec.toNat_add, BitVec.toNat_add, cpop_row_mul_toNat hw2 hi,
-    bv32_ofNat_toNat (by have := w.isLt; omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    bv32_ofNat_toNat (by have := w.isLt; c0_grind),
+    Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind)]
 
 /-! ## Postcondition Closers -/
 
@@ -160,10 +163,10 @@ public theorem cpop_alloc_rel_oom_post {h : Val i64} {a_off w : BitVec 32} {Q : 
     (hpost : CpopPostFn h a_off w hdr g lp R Q) :
     Q (0xFFFFFFFF#32, ⟨⟩) m' := by
   have hinvK : AigInv hdrK g aw ht := aigInv_of_dcBlastFrame hinv hf haig
-  refine cpop_oom_post (hf.with_lits_len_oom hdr.lits_len 1#32) (Aig.extends_rfl g) (by omega)
+  refine cpop_oom_post (hf.with_lits_len_oom hdr.lits_len 1#32) (Aig.extends_rfl g) (by c0_grind)
     { hinvK with } rfl (fun _ _ => rfl) (by simp) (Nat.le_refl _) (fun _ _ => rfl) ?_ hm' hpost
   intro _ _ _ _ _ _ hcap _ _
-  have hle1 : ¬ w.toNat ≤ 1 := by omega
+  have hle1 : ¬ w.toNat ≤ 1 := by c0_grind
   simp only [hle1, ↓reduceIte] at hcap
   exact hnofit hcap
 
@@ -187,17 +190,17 @@ public theorem cpop_w1_post {h : Val i64} {a_off w : BitVec 32} {Q : Post [i32]}
   have hget_a : lp1.getD hdr.lits_len.toNat 0#32 = lp.getD a_off.toNat 0#32 := by
     dsimp [lp1]; rw [getD_set_self lp 0#32 _ hout_lp, getElem_eq_getD lp 0#32]
   refine hpost hdr.lits_len { hdr with lits_len := hdr.lits_len + w } g aw ht lp1 m'
-    (blastFrame_with_lits_len hdr _) (Aig.extends_rfl g) (by omega) { hinv with } (by simp [lp1])
-    (fun p hp => by dsimp [lp1]; exact getD_set_ne _ _ _ _ _ (by omega))
+    (blastFrame_with_lits_len hdr _) (Aig.extends_rfl g) (by c0_grind) { hinv with } (by simp [lp1])
+    (fun p hp => by dsimp [lp1]; exact getD_set_ne _ _ _ _ _ (by c0_grind))
     (fun hne => absurd ho hne) (fun _ _ _ _ _ _ _ _ _ => ho) (fun hne => absurd ho hne)
     (fun _ => ⟨rfl, rfl, hl1_cap,
-      ⟨by omega, fun j hj => by
-        obtain rfl : j = 0 := by omega
-        rw [Nat.add_zero, hget_a]; exact hwf_a.2 0 (by omega)⟩, fun ρ => ?_⟩) hm'
+      ⟨by c0_grind, fun j hj => by
+        obtain rfl : j = 0 := by c0_grind
+        rw [Nat.add_zero, hget_a]; exact hwf_a.2 0 (by c0_grind)⟩, fun ρ => ?_⟩) hm'
   rw [hw1_n, cpop_w1]
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  obtain rfl : k = 0 := by omega
-  rw [sliceVal_getLsbD (by omega), sliceVal_getLsbD (by omega),
+  obtain rfl : k = 0 := by c0_grind
+  rw [sliceVal_getLsbD (by c0_grind), sliceVal_getLsbD (by c0_grind),
     Nat.add_zero, Nat.add_zero, hget_a]
 
 /-! ## Init Loops Invariants & Step Lemmas -/
@@ -240,14 +243,14 @@ public theorem cpop_init_outer_bounds {a_off w buf0 : BitVec 32} {i : Nat}
       ∀ (hlt : (a_off + BitVec.ofNat 32 i).toNat < lpk.length),
         lpk[(a_off + BitVec.ofNat 32 i).toNat]'hlt = lp.getD (a_off.toNat + i) 0#32 := by
   have hiw_lt : i * w.toNat + w.toNat ≤ w.toNat * w.toNat := by
-    have hm := Nat.mul_le_mul_right w.toNat (show i + 1 ≤ w.toNat by omega)
+    have hm := Nat.mul_le_mul_right w.toNat (show i + 1 ≤ w.toNat by c0_grind)
     rwa [Nat.add_mul, Nat.one_mul] at hm
-  have hs := bv32_add_ofNat_toNat a_off (j := i) (by omega)
+  have hs := bv32_add_ofNat_toNat a_off (j := i) (by c0_grind)
   have hd : (buf0 + BitVec.ofNat 32 i * w).toNat = buf0.toNat + i * w.toNat := by
-    rw [BitVec.toNat_add, cpop_row_mul_toNat hw2_32 hi_lt, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨hs, hd, by omega, by omega, fun hlt => ?_⟩
+    rw [BitVec.toNat_add, cpop_row_mul_toNat hw2_32 hi_lt, Nat.mod_eq_of_lt (by c0_grind)]
+  refine ⟨hs, hd, by c0_grind, by c0_grind, fun hlt => ?_⟩
   rw [getElem_eq_getD lpk 0#32 hlt, hs]
-  exact hk_pres _ (Or.inl (by omega))
+  exact hk_pres _ (Or.inl (by c0_grind))
 
 public theorem cpop_init_inner_step {h : BitVec 64} {w buf0 : BitVec 32} {i k : Nat}
     {hdr : BVHdrState} {aw : List (BitVec 64)} {ht lpPrev lpInit lpj : List (BitVec 32)}
@@ -263,14 +266,14 @@ public theorem cpop_init_inner_step {h : BitVec 64} {w buf0 : BitVec 32} {i k : 
       array (t := i32) hdr.lits_ptr (lpj.set (buf0.toNat + i * w.toNat + k) 0#32) ⋆ R) m') :
     cpopInitInnerInv h w buf0 i hdr aw ht lpPrev lpInit R
       (k + 1, lpj.set (buf0.toNat + i * w.toNat + k) 0#32) m' := by
-  refine ⟨by omega, by omega, by simp [hj_len], ?_, ?_, ?_, hm'⟩
-  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by omega)]
-    exact hj_pres p (hp.elim Or.inl fun h => Or.inr (by omega))
+  refine ⟨by c0_grind, by c0_grind, by simp [hj_len], ?_, ?_, ?_, hm'⟩
+  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by c0_grind)]
+    exact hj_pres p (hp.elim Or.inl fun h => Or.inr (by c0_grind))
   · intro j hj0 hjlt
     by_cases hjk : j = k
     · subst hjk; exact getD_set_self lpj 0#32 _ hdst_lt
-    · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hj_zero j hj0 (by omega)
-  · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hj_bit0
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hj_zero j hj0 (by c0_grind)
+  · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hj_bit0
 
 public theorem cpop_init_outer_step {h : BitVec 64} {a_off w buf0 : BitVec 32} {i : Nat}
     {hdr : BVHdrState} {g : Aig} {aw : List (BitVec 64)} {ht lp0 lp lp' : List (BitVec 32)}
@@ -291,32 +294,32 @@ public theorem cpop_init_outer_step {h : BitVec 64} {a_off w buf0 : BitVec 32} {
   dsimp only [cpopInitInnerInv, cpopInitOuterInv] at hinner ⊢
   rcases hinner with ⟨_, _, hlen', hpres', hzero, hbit0, hm'⟩
   have hiw_lt : i * w.toNat + w.toNat ≤ w.toNat * w.toNat := by
-    have hm := Nat.mul_le_mul_right w.toNat (show i + 1 ≤ w.toNat by omega)
+    have hm := Nat.mul_le_mul_right w.toNat (show i + 1 ≤ w.toNat by c0_grind)
     rwa [Nat.add_mul, Nat.one_mul] at hm
   have hbit0' : lp'.getD (buf0.toNat + i * w.toNat) 0#32 = lp0.getD (a_off.toNat + i) 0#32 := by
-    rw [hbit0, getD_set_self lp 0#32 _ (by omega)]
+    rw [hbit0, getD_set_self lp 0#32 _ (by c0_grind)]
   have hpres0' : ∀ p, p < buf0.toNat ∨ buf0.toNat + (i + 1) * w.toNat ≤ p →
       lp'.getD p 0#32 = lp0.getD p 0#32 := fun p hp => by
     rw [hpres' p (by
       rcases hp with hp | hp
-      · exact Or.inl (by omega)
-      · rw [Nat.add_mul, Nat.one_mul] at hp; exact Or.inr (by omega))]
+      · exact Or.inl (by c0_grind)
+      · rw [Nat.add_mul, Nat.one_mul] at hp; exact Or.inr (by c0_grind))]
     exact hpres p (by
       rcases hp with hp | hp
       · exact Or.inl hp
-      · rw [Nat.add_mul, Nat.one_mul] at hp; exact Or.inr (by omega))
+      · rw [Nat.add_mul, Nat.one_mul] at hp; exact Or.inr (by c0_grind))
   have hwf' : SliceLitsWf hdr lp' buf0.toNat ((i + 1) * w.toNat) := by
     rw [Nat.add_mul, Nat.one_mul]
-    refine ⟨by omega, fun j hj => ?_⟩
+    refine ⟨by c0_grind, fun j hj => ?_⟩
     by_cases hji : j < i * w.toNat
-    · rw [hpres' (buf0.toNat + j) (Or.inl (by omega))]
+    · rw [hpres' (buf0.toNat + j) (Or.inl (by c0_grind))]
       exact hwf_cur.2 j hji
-    · rcases Nat.eq_or_lt_of_le (show i * w.toNat ≤ j by omega) with heq | hgt
+    · rcases Nat.eq_or_lt_of_le (show i * w.toNat ≤ j by c0_grind) with heq | hgt
       · rw [← heq, hbit0']; exact hwf_a.2 i hlt
-      · rw [show buf0.toNat + j = buf0.toNat + i * w.toNat + (j - i * w.toNat) from by omega,
-          hzero _ (by omega) (by omega)]
+      · rw [show buf0.toNat + j = buf0.toNat + i * w.toNat + (j - i * w.toNat) from by c0_grind,
+          hzero _ (by c0_grind) (by c0_grind)]
         simpa using hpos_aig
-  refine ⟨by omega, hlen'.trans hlen, hpres0', hwf', ?_, hm'⟩
+  refine ⟨by c0_grind, hlen'.trans hlen, hpres0', hwf', ?_, hm'⟩
   intro j hj ρ
   by_cases hji : j = i
   · subst j
@@ -324,19 +327,19 @@ public theorem cpop_init_outer_step {h : BitVec 64} {a_off w buf0 : BitVec 32} {
     rw [sliceVal_getLsbD hb, BitVec.getLsbD_ofNat]
     by_cases hb0 : b = 0
     · subst b; rw [Nat.add_zero, hbit0', ← sliceVal_getLsbD hlt]
-      cases (sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i <;> simp [show 0 < w.toNat by omega]
+      cases (sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i <;> simp [show 0 < w.toNat by c0_grind]
     · rw [hzero b (Nat.pos_of_ne_zero hb0) hb, evalLit_zero]
       have hdiv : ((sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i).toNat / 2 ^ b = 0 := by
         apply Nat.div_eq_of_lt
         have := Nat.one_lt_two_pow (show b ≠ 0 from hb0)
         cases (sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i <;>
-          simp only [Bool.toNat_true, Bool.toNat_false] <;> omega
+          simp only [Bool.toNat_true, Bool.toNat_false] <;> c0_grind
       simp [Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv]
-  · have hjlt : j < i := by omega
+  · have hjlt : j < i := by c0_grind
     refine (sliceVal_eq_of_agree fun p _ _ => ?_).trans (hval_cur j hjlt ρ)
-    have hm := Nat.mul_le_mul_right w.toNat (show j + 1 ≤ i by omega)
+    have hm := Nat.mul_le_mul_right w.toNat (show j + 1 ≤ i by c0_grind)
     rw [Nat.add_mul, Nat.one_mul] at hm
-    exact hpres' p (Or.inl (by omega))
+    exact hpres' p (Or.inl (by c0_grind))
 
 public theorem cpop_init_sum_eq {g : Aig} {a_off w buf0 : BitVec 32}
     {lp0 lp : List (BitVec 32)}
@@ -402,20 +405,20 @@ public theorem cpop_halve_bounds {w buf0 buf1 curIn curOut : BitVec 32} {curLen 
       DisjointSlice curOut.toNat ((curLen + 1) / 2 * w.toNat) curIn.toNat (curLen * w.toNat) := by
   have hm1 : curLen * w.toNat ≤ w.toNat * w.toNat := Nat.mul_le_mul_right _ hlew
   have hm2 : (curLen + 1) / 2 * w.toNat ≤ (w.toNat + 1) / 2 * w.toNat :=
-    Nat.mul_le_mul_right _ (by omega)
+    Nat.mul_le_mul_right _ (by c0_grind)
   have hm3 : (curLen + 1) / 2 * w.toNat ≤ w.toNat * w.toNat :=
-    Nat.mul_le_mul_right _ (by omega)
-  refine ⟨by omega, by omega, ?_, ?_, ?_⟩
+    Nat.mul_le_mul_right _ (by c0_grind)
+  refine ⟨by c0_grind, by c0_grind, ?_, ?_, ?_⟩
   · rw [hf.lits_len]
     rcases hbufs with ⟨rfl, rfl⟩ | ⟨rfl, rfl, hhl⟩
-    · omega
-    · have := Nat.mul_le_mul_right w.toNat hhl; omega
+    · c0_grind
+    · have := Nat.mul_le_mul_right w.toNat hhl; c0_grind
   · rw [hf.lits_len]
-    rcases hbufs with ⟨rfl, rfl⟩ | ⟨rfl, rfl, _⟩ <;> omega
+    rcases hbufs with ⟨rfl, rfl⟩ | ⟨rfl, rfl, _⟩ <;> c0_grind
   · unfold DisjointSlice
     rcases hbufs with ⟨rfl, rfl⟩ | ⟨rfl, rfl, _⟩
-    · exact Or.inr (by omega)
-    · exact Or.inl (by omega)
+    · exact Or.inr (by c0_grind)
+    · exact Or.inl (by c0_grind)
 
 public theorem cpop_gates_budget (curLen w : Nat) (hge1 : 1 ≤ curLen) :
     (curLen / 2) * (9 * w) + 9 * ((curLen + 1) / 2 - 1) * w = 9 * (curLen - 1) * w := by
@@ -451,12 +454,12 @@ public theorem cpop_halve_ok_step {h : BitVec 64} {w buf0 buf1 curIn curOut : Bi
       array (t := i32) hdr'.ht_ptr ht' ⋆ array (t := i32) hdr'.lits_ptr lp' ⋆ R) m') :
     cpopHalveInv h w buf0 buf1 hdr hdr3 g lpk lp R
       (curOut, curIn, (curLen + 1) / 2, hdr', g', aw', ht', lp') m' := by
-  have hbud := cpop_gates_budget curLen w.toNat (by omega)
-  refine ⟨by omega, by omega, hfH.trans hf', Aig.extends_trans hgH hg', by omega, hinv',
+  have hbud := cpop_gates_budget curLen w.toNat (by c0_grind)
+  refine ⟨by c0_grind, by c0_grind, hfH.trans hf', Aig.extends_trans hgH hg', by c0_grind, hinv',
     hlen'.trans hlenH, ho',
-    fun p hp => (hpres' p (Or.inl (by omega))).trans (hpresH p hp),
+    fun p hp => (hpres' p (Or.inl (by c0_grind))).trans (hpresH p hp),
     by rcases hbufs with ⟨rfl, rfl⟩ | ⟨rfl, rfl, _⟩
-       · exact Or.inr ⟨rfl, rfl, by omega⟩
+       · exact Or.inr ⟨rfl, rfl, by c0_grind⟩
        · exact Or.inl ⟨rfl, rfl⟩,
     hwf_n, fun ρ => by rw [hval_n ρ, hsumH ρ], hm'⟩
 
@@ -494,16 +497,16 @@ public theorem cpop_halve_oom_post {h : Val i64} {a_off w curIn curOut : BitVec 
   have hbud := cpop_gates_budget curLen w.toNat hge1
   have := mul_w_sub_one_le w.toNat
   refine cpop_oom_post ((hf03.trans (hfH.trans hf').mono).with_lits_len hdr.lits_len)
-    (Aig.extends_trans hgH hg') (by omega)
+    (Aig.extends_trans hgH hg') (by c0_grind)
     (aigInv_with_lits_len_oom hinv' hdr.lits_len hdr'.oom) (hlen'.trans hlenH)
-    (fun p hp => (hpres' p (Or.inl (by omega))).trans (hpresH p hp))
+    (fun p hp => (hpres' p (Or.inl (by c0_grind))).trans (hpresH p hp))
     hoom' (Nat.le_refl _) (fun _ _ => rfl) ?_ hm'' hpost
   intro _ _ _ _ _ _ _ haig hgm
   have hA : g.A = gH.A := hgH.1
   exact hoom' (hbound' hoH (by rw [hfH.lits_cap, hfH.lits_len]; exact hl3_cap) hin32 hout32
     (fun hp => by rw [hfH.lits_ptr, hf03.lits_ptr]; exact hptr (Nat.pos_of_mul_pos_left hp))
     (fun hp => by rw [hfH.lits_ptr, hf03.lits_ptr]; exact hptr (Nat.pos_of_mul_pos_left hp))
-    hin_hdr hout_hdr (by rw [hfH.aig_cap, hf03.aig_cap, ← hA]; omega) (by omega))
+    hin_hdr hout_hdr (by rw [hfH.aig_cap, hf03.aig_cap, ← hA]; c0_grind) (by c0_grind))
 
 public abbrev cpopCopyOutInv (h : BitVec 64) (out_off w curIn : BitVec 32)
     (hdr : BVHdrState) (aw : List (BitVec 64)) (ht lpH : List (BitVec 32))
@@ -530,11 +533,11 @@ public theorem cpop_copy_out_bounds {out_off w curIn : BitVec 32} {idx : Nat}
       ∀ (hlt : (curIn + BitVec.ofNat 32 idx).toNat < lpc.length),
         lpc[(curIn + BitVec.ofNat 32 idx).toNat]'hlt = lpH.getD (curIn.toNat + idx) 0#32 := by
   have := hdrH.lits_len.isLt
-  have hs := bv32_add_ofNat_toNat curIn (j := idx) (by omega)
-  have hd := bv32_add_ofNat_toNat out_off (j := idx) (by omega)
-  refine ⟨hs, hd, by omega, by omega, fun hlt => ?_⟩
+  have hs := bv32_add_ofNat_toNat curIn (j := idx) (by c0_grind)
+  have hd := bv32_add_ofNat_toNat out_off (j := idx) (by c0_grind)
+  refine ⟨hs, hd, by c0_grind, by c0_grind, fun hlt => ?_⟩
   rw [getElem_eq_getD lpc 0#32 hlt, hs]
-  apply hc_pres; unfold DisjointSlice at hdisj; omega
+  apply hc_pres; unfold DisjointSlice at hdisj; c0_grind
 
 public theorem cpop_copy_out_step {h : BitVec 64} {out_off w curIn : BitVec 32} {idx : Nat}
     {hdr : BVHdrState} {aw : List (BitVec 64)} {ht lpH lpc : List (BitVec 32)}
@@ -549,13 +552,13 @@ public theorem cpop_copy_out_step {h : BitVec 64} {out_off w curIn : BitVec 32} 
         (lpc.set (out_off.toNat + idx) (lpH.getD (curIn.toNat + idx) 0#32)) ⋆ R) mc') :
     cpopCopyOutInv h out_off w curIn hdr aw ht lpH R
       (idx + 1, lpc.set (out_off.toNat + idx) (lpH.getD (curIn.toNat + idx) 0#32)) mc' := by
-  refine ⟨by omega, by simp [hc_len], ?_, ?_, hm'⟩
-  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by omega)]
-    exact hc_pres p (hp.elim Or.inl fun h => Or.inr (by omega))
+  refine ⟨by c0_grind, by simp [hc_len], ?_, ?_, hm'⟩
+  · intro p hp; rw [getD_set_ne _ _ _ _ _ (by c0_grind)]
+    exact hc_pres p (hp.elim Or.inl fun h => Or.inr (by c0_grind))
   · intro j hj
     by_cases hji : j = idx
     · subst hji; exact getD_set_self lpc 0#32 _ hdi_lt
-    · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hc_cp j (by omega)
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hc_cp j (by c0_grind)
 
 public theorem cpop_done_post {h : Val i64} {a_off w buf0 curIn : BitVec 32} {Q : Post [i32]}
     {hdr hdr3 hdrH : BVHdrState} {g gH : Aig} {awH : List (BitVec 64)}
@@ -583,12 +586,12 @@ public theorem cpop_done_post {h : Val i64} {a_off w buf0 curIn : BitVec 32} {Q 
     Q (hdr.lits_len, ⟨⟩) mF := by
   have := mul_w_sub_one_le w.toNat
   refine hpost hdr.lits_len { hdrH with lits_len := hdr.lits_len + w } gH awH htH lpc mF
-    ((hf03.trans hfH.mono).with_lits_len (hdr.lits_len + w)) hgH (by omega) { hinvH with }
+    ((hf03.trans hfH.mono).with_lits_len (hdr.lits_len + w)) hgH (by c0_grind) { hinvH with }
     (hc_len.trans hlenH) (fun p hp => (hc_pres p (Or.inl hp)).trans (hpresH p hp))
     (fun hne => absurd ho hne) (fun _ _ _ _ _ _ _ _ _ => hoH) (fun hne => absurd hoH hne)
     (fun _ => ⟨rfl, rfl,
       by dsimp only; rw [hfH.lits_cap, hf03.lits_cap]; exact hl1_cap,
-      ⟨by dsimp only; omega, fun j hj => by rw [hc_cp j hj]; exact hwfH.2 j (by omega)⟩,
+      ⟨by dsimp only; c0_grind, fun j hj => by rw [hc_cp j hj]; exact hwfH.2 j (by c0_grind)⟩,
       fun ρ => ?_⟩) hmF
   rw [← hsumInit ρ, ← hsumH ρ, sliceSum_one]
   apply BitVec.eq_of_getLsbD_eq; intro b hb

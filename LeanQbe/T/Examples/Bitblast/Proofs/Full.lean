@@ -130,21 +130,11 @@ public theorem bitblastSpecTable_nodup : (bitblastSpecTable.map SpecEntry.name).
 
 public theorem bitblastSpecTable_noExit : ∀ e ∈ bitblastSpecTable, e.noExit = true := by
   intro e he
-  simp only [bitblastSpecTable, bitblastOwnSpecTable,
-    Spec.Validate.specs, Spec.Aig.specs, Spec.Tseitin.specs, Spec.OpsCore.specs,
-    Spec.OpsShiftMul.specs, Spec.OpsDivCpop.specs, Spec.Driver.specs,
-    List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with ((((((he | he) | he) | he) | he) | he) | he) | rfl
-  · rcases he with rfl | rfl | rfl | rfl <;> rfl
-  · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-  · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-  · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl <;> rfl
-  · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl <;> rfl
-  · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-  · rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-  · rfl
+  have hmap : e.noExit ∈ bitblastSpecTable.map SpecEntry.noExit := List.mem_map_of_mem he
+  have hall : (bitblastSpecTable.map SpecEntry.noExit).all (· == true) = true := by
+    show (List.replicate 65 true).all (· == true) = true
+    decide
+  exact of_decide_eq_true (List.all_eq_true.mp hall e.noExit hmap)
 
 public theorem bitblastEnv_noExit :
     ∀ f as bs xs m Q X X',
@@ -237,8 +227,13 @@ private theorem bitblastEnv_sat_opsCoreDeps : bitblastEnv.Sat Proofs.OpsCore.dep
   refine Env.Sat.ofTable bitblastSpecTable_nodup fun e he => ?_
   simp only [Proofs.OpsCore.deps, Proofs.OpsCore.opsCoreAigExternSpecs,
     List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [bitblastSpecTable, bitblastOwnSpecTable, Spec.Aig.specs]
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact List.mem_of_getElem? (i := 6) rfl
+  · exact List.mem_of_getElem? (i := 7) rfl
+  · exact List.mem_of_getElem? (i := 8) rfl
+  · exact List.mem_of_getElem? (i := 9) rfl
+  · exact List.mem_of_getElem? (i := 10) rfl
+  · exact List.mem_of_getElem? (i := 14) rfl
 
 private theorem bitblastEnv_sat_opsShiftMulDeps : bitblastEnv.Sat Proofs.OpsShiftMul.deps := by
   intro e he xs m Q X h
@@ -278,10 +273,44 @@ private theorem bitblastEnv_sat_driverDeps : bitblastEnv.Sat Proofs.Driver.deps 
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [bitblastSpecTable, bitblastOwnSpecTable,
-      Spec.Validate.specs, Spec.Aig.specs, Spec.Tseitin.specs, Spec.OpsCore.specs,
-      Spec.OpsShiftMul.specs, Spec.OpsDivCpop.specs, Spec.Driver.specs]
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact List.mem_of_getElem? (i := 0) rfl
+  · exact List.mem_of_getElem? (i := 1) rfl
+  · exact List.mem_of_getElem? (i := 3) rfl
+  · exact List.mem_of_getElem? (i := 5) rfl
+  · exact List.mem_of_getElem? (i := 6) rfl
+  · exact List.mem_of_getElem? (i := 7) rfl
+  · exact List.mem_of_getElem? (i := 8) rfl
+  · exact List.mem_of_getElem? (i := 9) rfl
+  · exact List.mem_of_getElem? (i := 10) rfl
+  · exact List.mem_of_getElem? (i := 11) rfl
+  · exact List.mem_of_getElem? (i := 14) rfl
+  · exact List.mem_of_getElem? (i := 15) rfl
+  · exact List.mem_of_getElem? (i := 22) rfl
+  · exact List.mem_of_getElem? (i := 24) rfl
+  · exact List.mem_of_getElem? (i := 25) rfl
+  · exact List.mem_of_getElem? (i := 26) rfl
+  · exact List.mem_of_getElem? (i := 28) rfl
+  · exact List.mem_of_getElem? (i := 29) rfl
+  · exact List.mem_of_getElem? (i := 30) rfl
+  · exact List.mem_of_getElem? (i := 32) rfl
+  · exact List.mem_of_getElem? (i := 33) rfl
+  · exact List.mem_of_getElem? (i := 34) rfl
+  · exact List.mem_of_getElem? (i := 35) rfl
+  · exact List.mem_of_getElem? (i := 37) rfl
+  · exact List.mem_of_getElem? (i := 38) rfl
+  · exact List.mem_of_getElem? (i := 39) rfl
+  · exact List.mem_of_getElem? (i := 40) rfl
+  · exact List.mem_of_getElem? (i := 41) rfl
+  · exact List.mem_of_getElem? (i := 43) rfl
+  · exact List.mem_of_getElem? (i := 44) rfl
+  · exact List.mem_of_getElem? (i := 45) rfl
+  · exact List.mem_of_getElem? (i := 46) rfl
+  · exact List.mem_of_getElem? (i := 47) rfl
+  · exact List.mem_of_getElem? (i := 52) rfl
+  · exact List.mem_of_getElem? (i := 53) rfl
+  · exact List.mem_of_getElem? (i := 56) rfl
+  · exact List.mem_of_getElem? (i := 64) rfl
 
 private theorem bitblastModule_fns_nodup : (bitblastModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic bitblastModule_checkAcyclic
@@ -304,32 +333,17 @@ public theorem bitblastModule_tableImpl :
   have hD := Proofs.OpsDivCpop.cert bitblastEnv bitblastEnv_sat_opsDivCpopDeps
     (Env.Sat.right h012345)
   have hR := Proofs.Driver.cert bitblastEnv bitblastEnv_sat_driverDeps (Env.Sat.right hOwn)
-  have hVA := TableImpl.append_sigs hV Proofs.Validate.specs_sigs hA
-  have hVAT := TableImpl.append_sigs hVA
-    (by simp [List.map_append, Proofs.Validate.specs_sigs, Proofs.Aig.specs_sigs]) hT
-  have hVATC := TableImpl.append_sigs hVAT
-    (by simp [List.map_append, Proofs.Validate.specs_sigs, Proofs.Aig.specs_sigs,
-      Proofs.Tseitin.specs_sigs]) hC
-  have hVATCS := TableImpl.append_sigs hVATC
-    (by simp [List.map_append, Proofs.Validate.specs_sigs, Proofs.Aig.specs_sigs,
-      Proofs.Tseitin.specs_sigs, Proofs.OpsCore.specs_sigs]) hS
-  have hVATCSD := TableImpl.append_sigs hVATCS
-    (by simp [List.map_append, Proofs.Validate.specs_sigs, Proofs.Aig.specs_sigs,
-      Proofs.Tseitin.specs_sigs, Proofs.OpsCore.specs_sigs, Proofs.OpsShiftMul.specs_sigs]) hD
-  have hAll64 := TableImpl.append_sigs hVATCSD
-    (by simp [List.map_append, Proofs.Validate.specs_sigs, Proofs.Aig.specs_sigs,
-      Proofs.Tseitin.specs_sigs, Proofs.OpsCore.specs_sigs, Proofs.OpsShiftMul.specs_sigs,
-      Proofs.OpsDivCpop.specs_sigs]) hR
-  have hOwnSigs : bitblastOwnSpecTable.map SpecEntry.sig = bitblastModule.fns.map Fn.sig := by
-    simp [bitblastOwnSpecTable, bitblastModule_fns, bitblastFns, List.map_append,
-      Proofs.Validate.specs_sigs, Proofs.Aig.specs_sigs, Proofs.Tseitin.specs_sigs,
-      Proofs.OpsCore.specs_sigs, Proofs.OpsShiftMul.specs_sigs, Proofs.OpsDivCpop.specs_sigs,
-      Proofs.Driver.specs_sigs]
+  have hVA := TableImpl.append_sigs hV rfl hA
+  have hVAT := TableImpl.append_sigs hVA rfl hT
+  have hVATC := TableImpl.append_sigs hVAT rfl hC
+  have hVATCS := TableImpl.append_sigs hVATC rfl hS
+  have hVATCSD := TableImpl.append_sigs hVATCS rfl hD
+  have hAll64 := TableImpl.append_sigs hVATCSD rfl hR
   have hTrail := TableImpl.append_sigs (f₂ := ([] : List Fn))
     (r₂ := [⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64],
-      kissatSolveBytesUnsatSpec, true⟩]) hAll64 hOwnSigs trivial
-  simpa only [bitblastModule_fns, bitblastFns, bitblastSpecTable, bitblastOwnSpecTable,
-    List.append_nil] using hTrail
+      kissatSolveBytesUnsatSpec, true⟩]) hAll64 rfl trivial
+  rw [List.append_nil] at hTrail
+  exact hTrail
 
 /-- Closed `ModuleOk` for `bitblastModule` against the canonical `65`-row `bitblastEnv`. -/
 public theorem bitblast_moduleOk : ModuleOk bitblastEnv bitblastModule :=

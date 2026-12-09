@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
@@ -27,13 +28,15 @@ open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
 
+open scoped LeanQbe.T.C0Grind
+
 private theorem lit_bytes_eq (lit : BitVec 32) :
     BitVec.ofNat 64 (encodeDimacsLit (litToDimacs (UInt32.ofBitVec lit))).length =
       (lit &&& 1).setWidth 64 +
         BitVec.ofNat 64 (natToBytes ((lit >>> 1) + 1).toNat).length + 1 := by
   apply BitVec.eq_of_toNat_eq
   rw [encodeDimacsLit_length_bv, bv32_lsr1_add1_toNat, bv32_ushr1_eq_div2]
-  have hlen := natToBytes_length_le_10 (n := lit.toNat / 2 + 1) (by have := lit.isLt; omega)
+  have hlen := natToBytes_length_le_10 (n := lit.toNat / 2 + 1) (by have := lit.isLt; c0_grind)
   wnf_omega
 
 /-- WP soundness proof for `bv_lit_bytes` against `bvLitBytesSpec`. -/
