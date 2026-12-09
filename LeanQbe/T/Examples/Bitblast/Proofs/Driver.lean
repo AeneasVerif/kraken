@@ -118,63 +118,52 @@ open LeanQbe.T.Examples.Bitblast.Spec.Driver
 public theorem specs_sigs :
     Spec.Driver.specs.map SpecEntry.sig = Src.Driver.fns.map Fn.sig := rfl
 
-private theorem dep_has (nm : Sym) {Γ : Env} (hDeps : Γ.Sat deps)
-    {as bs : List Ty} {sp : Spec as bs}
-    (hmem : (⟨nm, as, bs, sp, true⟩ : SpecEntry) ∈ deps) (hx : sp.XFree) :
-    Γ.Has nm sp :=
-  Env.Sat.has hDeps hmem hx
+private theorem dep_cons {Γ : Env} {nm : Sym} {as bs : List Ty} {sp : Spec as bs}
+    {es : List SpecEntry} (h : Γ.Sat (⟨nm, as, bs, sp, true⟩ :: es)) (hx : sp.XFree) :
+    Γ.Has nm sp ∧ Γ.Sat es :=
+  ⟨Env.Sat.has h List.mem_cons_self hx, fun x hx' => h x (.tail _ hx')⟩
 
 /-- Canonical segment certificate for `Bitblast.Src.Driver` (`7` functions, `37` externs). -/
 public theorem cert :
     SegCert deps Src.Driver.fns Spec.Driver.specs := fun Γ hDeps hOwn => by
-  have hRead := dep_has "bv_read_u32" hDeps (by simp [deps]) bvReadU32Spec_xfree
-  have hCount := dep_has "bv_count_atoms" hDeps (by simp [deps]) bvCountAtomsSpec_xfree
-  have hValidate := dep_has "bv_validate" hDeps (by simp [deps]) bvValidateSpec_xfree
-  have hAigInit := dep_has "bv_aig_init" hDeps (by simp [deps]) bvAigInitSpec_xfree
-  have hMkAnd := dep_has "bv_mk_and" hDeps (by simp [deps]) bvMkAndSpec_xfree
-  have hAigNot := dep_has "bv_aig_not" hDeps (by simp [deps]) bvAigNotSpec_xfree
-  have hAigOr := dep_has "bv_aig_or" hDeps (by simp [deps]) bvAigOrSpec_xfree
-  have hAigXor := dep_has "bv_aig_xor" hDeps (by simp [deps]) bvAigXorSpec_xfree
-  have hAigBeq := dep_has "bv_aig_beq" hDeps (by simp [deps]) bvAigBeqSpec_xfree
-  have hAigIte := dep_has "bv_aig_ite" hDeps (by simp [deps]) bvAigIteSpec_xfree
-  have hLitsAlloc := dep_has "bv_lits_alloc" hDeps (by simp [deps]) bvLitsAllocSpec_xfree
-  have hCoi := dep_has "bv_coi_mark" hDeps (by simp [deps]) bvCoiMarkSpec_xfree
-  have hDimacs := dep_has "bv_dimacs_write" hDeps (by simp [deps]) bvDimacsWriteSpec_xfree
-  have hExtract := dep_has "bv_blast_extract" hDeps (by simp [deps])
-    Spec.OpsCore.bvBlastExtractSpec_xfree
-  have hAppend := dep_has "bv_blast_append" hDeps (by simp [deps])
-    Spec.OpsCore.bvBlastAppendSpec_xfree
-  have hNot := dep_has "bv_blast_not" hDeps (by simp [deps]) Spec.OpsCore.bvBlastNotSpec_xfree
-  have hAnd := dep_has "bv_blast_and" hDeps (by simp [deps]) Spec.OpsCore.bvBlastAndSpec_xfree
-  have hOr := dep_has "bv_blast_or" hDeps (by simp [deps]) Spec.OpsCore.bvBlastOrSpec_xfree
-  have hXor := dep_has "bv_blast_xor" hDeps (by simp [deps]) Spec.OpsCore.bvBlastXorSpec_xfree
-  have hAdd := dep_has "bv_blast_add" hDeps (by simp [deps]) Spec.OpsCore.bvBlastAddSpec_xfree
-  have hEq := dep_has "bv_blast_eq" hDeps (by simp [deps]) Spec.OpsCore.bvBlastEqSpec_xfree
-  have hUlt := dep_has "bv_blast_ult" hDeps (by simp [deps]) Spec.OpsCore.bvBlastUltSpec_xfree
-  have hGetLsbD := dep_has "bv_blast_get_lsb_d" hDeps (by simp [deps])
-    Spec.OpsCore.bvBlastGetLsbDSpec_xfree
-  have hRep := dep_has "bv_blast_replicate" hDeps (by simp [deps])
-    Spec.OpsShiftMul.bvBlastReplicateSpec_xfree
-  have hRotl := dep_has "bv_blast_rotl" hDeps (by simp [deps])
-    Spec.OpsShiftMul.bvBlastRotlSpec_xfree
-  have hRotr := dep_has "bv_blast_rotr" hDeps (by simp [deps])
-    Spec.OpsShiftMul.bvBlastRotrSpec_xfree
-  have hAshrc := dep_has "bv_blast_ashrc" hDeps (by simp [deps])
-    Spec.OpsShiftMul.bvBlastAshrcSpec_xfree
-  have hRev := dep_has "bv_blast_reverse" hDeps (by simp [deps])
-    Spec.OpsShiftMul.bvBlastReverseSpec_xfree
-  have hShl := dep_has "bv_blast_shl" hDeps (by simp [deps]) Spec.OpsShiftMul.bvBlastShlSpec_xfree
-  have hUshr := dep_has "bv_blast_ushr" hDeps (by simp [deps])
-    Spec.OpsShiftMul.bvBlastUshrSpec_xfree
-  have hAshr := dep_has "bv_blast_ashr" hDeps (by simp [deps])
-    Spec.OpsShiftMul.bvBlastAshrSpec_xfree
-  have hMul := dep_has "bv_blast_mul" hDeps (by simp [deps]) Spec.OpsShiftMul.bvBlastMulSpec_xfree
-  have hClz := dep_has "bv_blast_clz" hDeps (by simp [deps]) Spec.OpsShiftMul.bvBlastClzSpec_xfree
-  have hUdiv := dep_has "bv_blast_udiv" hDeps (by simp [deps]) Spec.OpsDivCpop.bvBlastUdivSpec_xfree
-  have hUmod := dep_has "bv_blast_umod" hDeps (by simp [deps]) Spec.OpsDivCpop.bvBlastUmodSpec_xfree
-  have hCpop := dep_has "bv_blast_cpop" hDeps (by simp [deps]) Spec.OpsDivCpop.bvBlastCpopSpec_xfree
-  have hKissat := dep_has "kissat_solve_bytes" hDeps (by simp [deps])
-    kissatSolveBytesUnsatSpec_xfree
+  dsimp only [deps] at hDeps
+  obtain ⟨hRead, hDeps⟩ := dep_cons hDeps bvReadU32Spec_xfree
+  obtain ⟨hCount, hDeps⟩ := dep_cons hDeps bvCountAtomsSpec_xfree
+  obtain ⟨hValidate, hDeps⟩ := dep_cons hDeps bvValidateSpec_xfree
+  obtain ⟨hAigInit, hDeps⟩ := dep_cons hDeps bvAigInitSpec_xfree
+  obtain ⟨hMkAnd, hDeps⟩ := dep_cons hDeps bvMkAndSpec_xfree
+  obtain ⟨hAigNot, hDeps⟩ := dep_cons hDeps bvAigNotSpec_xfree
+  obtain ⟨hAigOr, hDeps⟩ := dep_cons hDeps bvAigOrSpec_xfree
+  obtain ⟨hAigXor, hDeps⟩ := dep_cons hDeps bvAigXorSpec_xfree
+  obtain ⟨hAigBeq, hDeps⟩ := dep_cons hDeps bvAigBeqSpec_xfree
+  obtain ⟨hAigIte, hDeps⟩ := dep_cons hDeps bvAigIteSpec_xfree
+  obtain ⟨hLitsAlloc, hDeps⟩ := dep_cons hDeps bvLitsAllocSpec_xfree
+  obtain ⟨hCoi, hDeps⟩ := dep_cons hDeps bvCoiMarkSpec_xfree
+  obtain ⟨hDimacs, hDeps⟩ := dep_cons hDeps bvDimacsWriteSpec_xfree
+  obtain ⟨hExtract, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastExtractSpec_xfree
+  obtain ⟨hAppend, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastAppendSpec_xfree
+  obtain ⟨hNot, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastNotSpec_xfree
+  obtain ⟨hAnd, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastAndSpec_xfree
+  obtain ⟨hOr, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastOrSpec_xfree
+  obtain ⟨hXor, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastXorSpec_xfree
+  obtain ⟨hAdd, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastAddSpec_xfree
+  obtain ⟨hEq, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastEqSpec_xfree
+  obtain ⟨hUlt, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastUltSpec_xfree
+  obtain ⟨hGetLsbD, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastGetLsbDSpec_xfree
+  obtain ⟨hRep, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastReplicateSpec_xfree
+  obtain ⟨hRotl, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastRotlSpec_xfree
+  obtain ⟨hRotr, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastRotrSpec_xfree
+  obtain ⟨hAshrc, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastAshrcSpec_xfree
+  obtain ⟨hRev, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastReverseSpec_xfree
+  obtain ⟨hShl, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastShlSpec_xfree
+  obtain ⟨hUshr, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastUshrSpec_xfree
+  obtain ⟨hAshr, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastAshrSpec_xfree
+  obtain ⟨hMul, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastMulSpec_xfree
+  obtain ⟨hClz, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastClzSpec_xfree
+  obtain ⟨hUdiv, hDeps⟩ := dep_cons hDeps Spec.OpsDivCpop.bvBlastUdivSpec_xfree
+  obtain ⟨hUmod, hDeps⟩ := dep_cons hDeps Spec.OpsDivCpop.bvBlastUmodSpec_xfree
+  obtain ⟨hCpop, hDeps⟩ := dep_cons hDeps Spec.OpsDivCpop.bvBlastCpopSpec_xfree
+  obtain ⟨hKissat, _⟩ := dep_cons hDeps kissatSolveBytesUnsatSpec_xfree
   have hCore := Spec.Driver.has_bv_eval_ops_core hOwn
   have hShiftMul := Spec.Driver.has_bv_eval_ops_shift_mul hOwn
   have hDivCpop := Spec.Driver.has_bv_eval_ops_div_cpop hOwn
