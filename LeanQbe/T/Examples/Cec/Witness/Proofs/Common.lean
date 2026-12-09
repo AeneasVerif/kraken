@@ -226,6 +226,9 @@ private theorem split_region_bytes {p : BitVec 64} {cnt sz rem : Nat}
     exact hm1
   exact region_to_bytesMem_frame (by omega) hm2
 
+private theorem wc_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
 private theorem split_region_array32_nopad {p : BitVec 64} {cnt rem : Nat}
     (hSz : 4 * cnt ≤ rem) (hRemFit : rem ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -244,7 +247,7 @@ private theorem split_region_array32_nopad {p : BitVec 64} {cnt rem : Nat}
   rcases sep_iff.mp hm1 with ⟨mArr, mRest, hun, hd, hRegA, hRest⟩
   obtain ⟨ws, hwsLen, hArr⟩ := region_to_array_i32 cnt (by omega) hRegA
   have hJoin := sep_iff.mpr ⟨mArr, mRest, hun, hd, hArr, hRest⟩
-  exact ⟨ws, hwsLen, by framecalc using hJoin⟩
+  exact ⟨ws, hwsLen, wc_sep_of_eq hJoin (by ac_rfl)⟩
 
 /-- Carve `region (s.work_ptr + 168) (s.work_cap - 168)` into `wcArenaMem`. -/
 public theorem wcArenaMem_of_region {s : WcCtxState} {R : Mem 64 → Prop} {m : Mem 64}
@@ -261,6 +264,9 @@ public theorem wcArenaMem_of_region {s : WcCtxState} {R : Mem 64 → Prop} {m : 
       (wcArenaMem s lnxt lrst bad cons ands val st ⋆ R) m := by
   rcases hPtrs with ⟨hLnxt, hLrst, hBad, hCons, hAnds, hVal, hSt, hNeed⟩
   have hAl : ∀ k, k ≤ align8Nat k := fun k => by unfold align8Nat; omega
+  have hCapLe : s.work_cap.toNat ≤ 2 ^ 64 := Nat.le_of_lt s.work_cap.isLt
+  have hSubLe : ∀ a, s.work_cap.toNat - a ≤ 2 ^ 64 := fun a => Nat.le_trans (Nat.sub_le _ _) hCapLe
+  have hSubSub : ∀ x a b : Nat, x - a - b = x - (a + b) := Nat.sub_sub
   unfold wcNeedBytes at hNeed
   let szLnxt := align8Nat (4 * s.L.toNat)
   let szLrst := align8Nat s.L.toNat
@@ -269,27 +275,41 @@ public theorem wcArenaMem_of_region {s : WcCtxState} {R : Mem 64 → Prop} {m : 
   let szAnds := 8 * s.A.toNat
   let szVal  := align8Nat (s.M.toNat + 1)
   let szSt   := align8Nat s.L.toNat
+  have hN7 : wcCtxBytesNat + szLnxt + szLrst + szBad + szCons + szAnds + szVal + szSt ≤
+      s.work_cap.toNat := hNeed
+  have hN6 : wcCtxBytesNat + szLnxt + szLrst + szBad + szCons + szAnds + szVal ≤
+      s.work_cap.toNat := Nat.le_trans (Nat.le_add_right _ _) hN7
+  have hN5 : wcCtxBytesNat + szLnxt + szLrst + szBad + szCons + szAnds ≤
+      s.work_cap.toNat := Nat.le_trans (Nat.le_add_right _ _) hN6
+  have hN4 : wcCtxBytesNat + szLnxt + szLrst + szBad + szCons ≤
+      s.work_cap.toNat := Nat.le_trans (Nat.le_add_right _ _) hN5
+  have hN3 : wcCtxBytesNat + szLnxt + szLrst + szBad ≤
+      s.work_cap.toNat := Nat.le_trans (Nat.le_add_right _ _) hN4
+  have hN2 : wcCtxBytesNat + szLnxt + szLrst ≤
+      s.work_cap.toNat := Nat.le_trans (Nat.le_add_right _ _) hN3
+  have hN1 : wcCtxBytesNat + szLnxt ≤ s.work_cap.toNat := Nat.le_trans (Nat.le_add_right _ _) hN2
   have h0 : (region s.lnxt (s.work_cap.toNat - wcCtxBytesNat) ⋆
       (wcCtxMem s.work_ptr s ⋆ R)) m := by
-    rw [hLnxt]; framecalc using hm
+    rw [hLnxt]; exact wc_sep_of_eq hm (by ac_rfl)
   obtain ⟨lnxt, hLnxtL, h1⟩ := split_region_array32 (cnt := s.L.toNat) (sz := szLnxt)
-    (hAl _) (by omega) (by omega) h0
+    (hAl _) (Nat.le_sub_of_add_le' hN1) (hSubLe _) h0
   have h1' : (region s.lrst (s.work_cap.toNat - wcCtxBytesNat - szLnxt) ⋆
       (array (t := i32) s.lnxt lnxt ⋆
         region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (szLnxt - 4 * s.L.toNat) ⋆
         wcCtxMem s.work_ptr s ⋆ R)) m := by
-    rw [hLrst]; framecalc using h1
+    rw [hLrst]; exact wc_sep_of_eq h1 (by dsimp only [szLnxt]; ac_rfl)
   obtain ⟨lrst, hLrstL, h2⟩ := split_region_bytes (cnt := s.L.toNat) (sz := szLrst)
-    (hAl _) (by omega) (by omega) h1'
+    (hAl _) (by rw [hSubSub]; exact Nat.le_sub_of_add_le' hN2) (by rw [hSubSub]; exact hSubLe _) h1'
   have h2' : (region s.bad (s.work_cap.toNat - wcCtxBytesNat - szLnxt - szLrst) ⋆
       (bytesMem s.lrst lrst ⋆
         region (s.lrst + BitVec.ofNat 64 s.L.toNat) (szLrst - s.L.toNat) ⋆
         array (t := i32) s.lnxt lnxt ⋆
         region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (szLnxt - 4 * s.L.toNat) ⋆
         wcCtxMem s.work_ptr s ⋆ R)) m := by
-    rw [hBad]; framecalc using h2
+    rw [hBad]; exact wc_sep_of_eq h2 (by ac_rfl)
   obtain ⟨bad, hBadL, h3⟩ := split_region_array32 (cnt := s.n_bad.toNat) (sz := szBad)
-    (hAl _) (by omega) (by omega) h2'
+    (hAl _) (by simp only [hSubSub]; exact Nat.le_sub_of_add_le' hN3)
+    (by simp only [hSubSub]; exact hSubLe _) h2'
   have h3' : (region s.cons (s.work_cap.toNat - wcCtxBytesNat - szLnxt - szLrst - szBad) ⋆
       (array (t := i32) s.bad bad ⋆
         region (s.bad + BitVec.ofNat 64 (4 * s.n_bad.toNat)) (szBad - 4 * s.n_bad.toNat) ⋆
@@ -298,9 +318,10 @@ public theorem wcArenaMem_of_region {s : WcCtxState} {R : Mem 64 → Prop} {m : 
         array (t := i32) s.lnxt lnxt ⋆
         region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (szLnxt - 4 * s.L.toNat) ⋆
         wcCtxMem s.work_ptr s ⋆ R)) m := by
-    rw [hCons]; framecalc using h3
+    rw [hCons]; exact wc_sep_of_eq h3 (by dsimp only [szBad]; ac_rfl)
   obtain ⟨cons, hConsL, h4⟩ := split_region_array32 (cnt := s.C.toNat) (sz := szCons)
-    (hAl _) (by omega) (by omega) h3'
+    (hAl _) (by simp only [hSubSub]; exact Nat.le_sub_of_add_le' hN4)
+    (by simp only [hSubSub]; exact hSubLe _) h3'
   have h4' : (region s.ands
       (s.work_cap.toNat - wcCtxBytesNat - szLnxt - szLrst - szBad - szCons) ⋆
       (array (t := i32) s.cons cons ⋆
@@ -312,11 +333,13 @@ public theorem wcArenaMem_of_region {s : WcCtxState} {R : Mem 64 → Prop} {m : 
         array (t := i32) s.lnxt lnxt ⋆
         region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (szLnxt - 4 * s.L.toNat) ⋆
         wcCtxMem s.work_ptr s ⋆ R)) m := by
-    rw [hAnds]; framecalc using h4
+    rw [hAnds]; exact wc_sep_of_eq h4 (by dsimp only [szCons]; ac_rfl)
+  have h42 : 4 * (2 * s.A.toNat) = szAnds := by dsimp only [szAnds]; rw [← Nat.mul_assoc]
   obtain ⟨ands, hAndsL, h5⟩ := split_region_array32_nopad (cnt := 2 * s.A.toNat)
-    (by omega) (by omega) h4'
+    (by rw [h42]; simp only [hSubSub]; exact Nat.le_sub_of_add_le' hN5)
+    (by simp only [hSubSub]; exact hSubLe _) h4'
   have hValEq : s.ands + BitVec.ofNat 64 (4 * (2 * s.A.toNat)) = s.val := by
-    rw [hVal, show 4 * (2 * s.A.toNat) = 8 * s.A.toNat from by omega]
+    rw [hVal, h42]
   have h5' : (region s.val
       (s.work_cap.toNat - wcCtxBytesNat - szLnxt - szLrst - szBad - szCons - szAnds) ⋆
       (array (t := i32) s.ands ands ⋆
@@ -329,10 +352,11 @@ public theorem wcArenaMem_of_region {s : WcCtxState} {R : Mem 64 → Prop} {m : 
         array (t := i32) s.lnxt lnxt ⋆
         region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (szLnxt - 4 * s.L.toNat) ⋆
         wcCtxMem s.work_ptr s ⋆ R)) m := by
-    rw [hValEq, show 4 * (2 * s.A.toNat) = szAnds from by omega] at h5
-    framecalc using h5
+    rw [hValEq, h42] at h5
+    exact wc_sep_of_eq h5 (by ac_rfl)
   obtain ⟨val, hValL, h6⟩ := split_region_bytes (cnt := s.M.toNat + 1) (sz := szVal)
-    (hAl _) (by omega) (by omega) h5'
+    (hAl _) (by simp only [hSubSub]; exact Nat.le_sub_of_add_le' hN6)
+    (by simp only [hSubSub]; exact hSubLe _) h5'
   have h6' : (region s.state
       (s.work_cap.toNat - wcCtxBytesNat - szLnxt - szLrst - szBad - szCons - szAnds - szVal) ⋆
       (bytesMem s.val val ⋆
@@ -347,9 +371,10 @@ public theorem wcArenaMem_of_region {s : WcCtxState} {R : Mem 64 → Prop} {m : 
         array (t := i32) s.lnxt lnxt ⋆
         region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (szLnxt - 4 * s.L.toNat) ⋆
         wcCtxMem s.work_ptr s ⋆ R)) m := by
-    rw [hSt]; framecalc using h6
+    rw [hSt]; exact wc_sep_of_eq h6 (by ac_rfl)
   obtain ⟨st, hStL, h7⟩ := split_region_bytes (cnt := s.L.toNat) (sz := szSt)
-    (hAl _) (by omega) (by omega) h6'
+    (hAl _) (by simp only [hSubSub]; exact Nat.le_sub_of_add_le' hN7)
+    (by simp only [hSubSub]; exact hSubLe _) h6'
   have hTailPtr :
       s.state + BitVec.ofNat 64 szSt = s.work_ptr + BitVec.ofNat 64 (wcNeedBytes s) := by
     rw [hSt, hVal, hAnds, hCons, hBad, hLrst, hLnxt]
@@ -357,13 +382,13 @@ public theorem wcArenaMem_of_region {s : WcCtxState} {R : Mem 64 → Prop} {m : 
     rfl
   have hTailLen : s.work_cap.toNat - wcCtxBytesNat - szLnxt - szLrst - szBad - szCons - szAnds -
       szVal - szSt = s.work_cap.toNat - wcNeedBytes s := by
-    unfold wcNeedBytes; omega
+    unfold wcNeedBytes; simp only [hSubSub]; rfl
   rw [hTailPtr, hTailLen] at h7
   refine ⟨lnxt, lrst, bad, cons, ands, val, st,
     hLnxtL, hLrstL, hBadL, hConsL, hAndsL, hValL, hStL, ?_⟩
   unfold wcArenaMem
   dsimp only
-  framecalc using h7
+  exact wc_sep_of_eq h7 (by dsimp only [szLnxt, szLrst, szBad, szCons, szAnds, szVal, szSt]; ac_rfl)
 
 /-- Collapse `wcArenaMem` back into a single `bytesMem s.work_ptr workBs'` of length `work_cap`. -/
 public theorem wcArenaMem_to_bytesMem {s : WcCtxState}
@@ -380,10 +405,16 @@ public theorem wcArenaMem_to_bytesMem {s : WcCtxState}
       workBs'.length = s.work_cap.toNat ∧
       (bytesMem s.work_ptr workBs' ⋆ R) m := by
   rcases hPtrs with ⟨hLnxt, hLrst, hBad, hCons, hAnds, hVal, hSt, hNeed⟩
-  have hAl : ∀ k, k ≤ align8Nat k := fun k => by unfold align8Nat; omega
+  have align8_pad_le : ∀ x : Nat, align8Nat x - x ≤ 2 ^ 64 := fun x => by
+    unfold align8Nat; omega
+  have add_align8_sub : ∀ a x : Nat, a + x + (align8Nat x - x) = a + align8Nat x := fun a x => by
+    unfold align8Nat; omega
+  have h4bv : ∀ x : BitVec 32, 4 * x.toNat ≤ 2 ^ 64 := fun x =>
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.le_of_lt x.isLt)) (by decide)
+  have h8bv : ∀ x : BitVec 32, 4 * (2 * x.toNat) ≤ 2 ^ 64 := fun x =>
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.mul_le_mul_left 2 (Nat.le_of_lt x.isLt))) (by decide)
   unfold wcArenaMem at hm
   dsimp only at hm
-  unfold wcNeedBytes at hNeed
   let szLnxt := align8Nat (4 * s.L.toNat)
   let szLrst := align8Nat s.L.toNat
   let szBad  := align8Nat (4 * s.n_bad.toNat)
@@ -396,15 +427,15 @@ public theorem wcArenaMem_to_bytesMem {s : WcCtxState}
   rw [← sep_assoc] at hm0
   have hp0 : s.lnxt = s.work_ptr + BitVec.ofNat 64 b0.length := by rw [hLnxt, hb0L]
   rw [hp0] at hm0
-  obtain ⟨b1, hb1L, hm1⟩ := join_array32_bytes_wc (by omega) hm0
+  obtain ⟨b1, hb1L, hm1⟩ := join_array32_bytes_wc (by rw [hLnxtL]; exact h4bv s.L) hm0
   rw [← sep_assoc] at hm1
   have hp1 : s.work_ptr + BitVec.ofNat 64 b0.length + BitVec.ofNat 64 (4 * s.L.toNat) =
       s.work_ptr + BitVec.ofNat 64 b1.length := by
     rw [ptr_add_ofNat_assoc, hb1L, hLnxtL]
   rw [hp1] at hm1
-  obtain ⟨b2, hb2L, hm2⟩ := join_region_bytes_wc (by omega) hm1
+  obtain ⟨b2, hb2L, hm2⟩ := join_region_bytes_wc (align8_pad_le _) hm1
   have hb2Le : b2.length = wcCtxBytesNat + szLnxt := by
-    have := hAl (4 * s.L.toNat); omega
+    rw [hb2L, hb1L, hb0L, hLnxtL]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm2
   have hp2 : s.lrst = s.work_ptr + BitVec.ofNat 64 b2.length := by
     rw [hLrst, hLnxt, ptr_add_ofNat_assoc, hb2Le]
@@ -418,43 +449,43 @@ public theorem wcArenaMem_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b3.length := by
     rw [ptr_add_ofNat_assoc, hb2Le, hb3L]
   rw [hp3] at hm3
-  obtain ⟨b4, hb4L, hm4⟩ := join_region_bytes_wc (by omega) hm3
+  obtain ⟨b4, hb4L, hm4⟩ := join_region_bytes_wc (align8_pad_le _) hm3
   have hb4Le : b4.length = wcCtxBytesNat + szLnxt + szLrst := by
-    have := hAl s.L.toNat; simp only [List.length_append] at hb4L; omega
+    rw [hb4L, hb3L]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm4
   have hp4 : s.bad = s.work_ptr + BitVec.ofNat 64 b4.length := by
     rw [hBad, hLrst, hLnxt, hb4Le]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc]; rfl
   rw [hp4] at hm4
-  obtain ⟨b5, hb5L, hm5⟩ := join_array32_bytes_wc (by omega) hm4
+  obtain ⟨b5, hb5L, hm5⟩ := join_array32_bytes_wc (by rw [hBadL]; exact h4bv s.n_bad) hm4
   rw [← sep_assoc] at hm5
   have hp5 : s.work_ptr + BitVec.ofNat 64 b4.length + BitVec.ofNat 64 (4 * s.n_bad.toNat) =
       s.work_ptr + BitVec.ofNat 64 b5.length := by
     rw [ptr_add_ofNat_assoc, hb5L, hBadL]
   rw [hp5] at hm5
-  obtain ⟨b6, hb6L, hm6⟩ := join_region_bytes_wc (by omega) hm5
+  obtain ⟨b6, hb6L, hm6⟩ := join_region_bytes_wc (align8_pad_le _) hm5
   have hb6Le : b6.length = wcCtxBytesNat + szLnxt + szLrst + szBad := by
-    have := hAl (4 * s.n_bad.toNat); omega
+    rw [hb6L, hb5L, hb4Le, hBadL]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm6
   have hp6 : s.cons = s.work_ptr + BitVec.ofNat 64 b6.length := by
     rw [hCons, hBad, hLrst, hLnxt, hb6Le]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc]; rfl
   rw [hp6] at hm6
-  obtain ⟨b7, hb7L, hm7⟩ := join_array32_bytes_wc (by omega) hm6
+  obtain ⟨b7, hb7L, hm7⟩ := join_array32_bytes_wc (by rw [hConsL]; exact h4bv s.C) hm6
   rw [← sep_assoc] at hm7
   have hp7 : s.work_ptr + BitVec.ofNat 64 b6.length + BitVec.ofNat 64 (4 * s.C.toNat) =
       s.work_ptr + BitVec.ofNat 64 b7.length := by
     rw [ptr_add_ofNat_assoc, hb7L, hConsL]
   rw [hp7] at hm7
-  obtain ⟨b8, hb8L, hm8⟩ := join_region_bytes_wc (by omega) hm7
+  obtain ⟨b8, hb8L, hm8⟩ := join_region_bytes_wc (align8_pad_le _) hm7
   have hb8Le : b8.length = wcCtxBytesNat + szLnxt + szLrst + szBad + szCons := by
-    have := hAl (4 * s.C.toNat); omega
+    rw [hb8L, hb7L, hb6Le, hConsL]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm8
   have hp8 : s.ands = s.work_ptr + BitVec.ofNat 64 b8.length := by
     rw [hAnds, hCons, hBad, hLrst, hLnxt, hb8Le]
     simp only [ptr_add_ofNat_assoc, Nat.add_assoc]; rfl
   rw [hp8] at hm8
-  obtain ⟨b9, hb9L, hm9⟩ := join_array32_bytes_wc (by omega) hm8
+  obtain ⟨b9, hb9L, hm9⟩ := join_array32_bytes_wc (by rw [hAndsL]; exact h8bv s.A) hm8
   have hb9Le : b9.length = wcCtxBytesNat + szLnxt + szLrst + szBad + szCons + szAnds := by
-    omega
+    rw [hb9L, hb8Le, hAndsL]; dsimp only [szAnds]; rw [← Nat.mul_assoc]
   rw [← sep_assoc] at hm9
   have hp9 : s.val = s.work_ptr + BitVec.ofNat 64 b9.length := by
     rw [hVal, hAnds, hCons, hBad, hLrst, hLnxt, hb9Le]
@@ -470,10 +501,10 @@ public theorem wcArenaMem_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b10.length := by
     rw [ptr_add_ofNat_assoc, hb9Le, hb10L]
   rw [hp10] at hm10
-  obtain ⟨b11, hb11L, hm11⟩ := join_region_bytes_wc (by omega) hm10
+  obtain ⟨b11, hb11L, hm11⟩ := join_region_bytes_wc (align8_pad_le _) hm10
   have hb11Le : b11.length =
       wcCtxBytesNat + szLnxt + szLrst + szBad + szCons + szAnds + szVal := by
-    have := hAl (s.M.toNat + 1); simp only [List.length_append] at hb11L; omega
+    rw [hb11L, hb10L]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm11
   have hp11 : s.state = s.work_ptr + BitVec.ofNat 64 b11.length := by
     rw [hSt, hVal, hAnds, hCons, hBad, hLrst, hLnxt, hb11Le]
@@ -489,12 +520,13 @@ public theorem wcArenaMem_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b12.length := by
     rw [ptr_add_ofNat_assoc, hb11Le, hb12L]
   rw [hp12] at hm12
-  obtain ⟨b13, hb13L, hm13⟩ := join_region_bytes_wc (by omega) hm12
+  obtain ⟨b13, hb13L, hm13⟩ := join_region_bytes_wc (align8_pad_le _) hm12
   have hb13Le : b13.length = wcNeedBytes s := by
-    unfold wcNeedBytes; have := hAl s.L.toNat; simp only [List.length_append] at hb13L; omega
+    rw [hb13L, hb12L]; exact add_align8_sub _ _
   rw [← sep_assoc, ← hb13Le] at hm13
-  obtain ⟨b14, hb14L, hm14⟩ := join_region_bytes_wc (by omega) hm13
-  exact ⟨b14, by unfold wcNeedBytes at hb13Le; omega, hm14⟩
+  obtain ⟨b14, hb14L, hm14⟩ :=
+    join_region_bytes_wc (Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt s.work_cap.isLt)) hm13
+  exact ⟨b14, by rw [hb14L, hb13Le, Nat.add_sub_of_le hNeed], hm14⟩
 
 /-- Collapse `wcCtxMem + trailing region` back into `bytesMem s.work_ptr workBs'`. -/
 public theorem wcCtx_region_to_bytesMem {s : WcCtxState} {R : Mem 64 → Prop} {m : Mem 64}
@@ -508,8 +540,9 @@ public theorem wcCtx_region_to_bytesMem {s : WcCtxState} {R : Mem 64 → Prop} {
   rw [sep_assoc] at hm
   obtain ⟨b0, hb0L, hm0⟩ := wcCtxMem_to_bytesMem_frame hm
   rw [← sep_assoc, ← hb0L] at hm0
-  obtain ⟨b1, hb1L, hm1⟩ := join_region_bytes_wc (by omega) hm0
-  exact ⟨b1, by omega, hm1⟩
+  obtain ⟨b1, hb1L, hm1⟩ :=
+    join_region_bytes_wc (Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt s.work_cap.isLt)) hm0
+  exact ⟨b1, by rw [hb1L, hb0L, Nat.add_sub_of_le hCap], hm1⟩
 
 /-! ## 5. General `parseAiger19` Assembly (Allowing `C ≥ 0`) -/
 

@@ -48,6 +48,63 @@ open LeanQbe.T.Examples.Cec.Spec.ConeSat
 open LeanQbe.T.Examples.Cec.Src.ConeSat
 open LeanQbe.T.Examples.Cec.Proofs.Common
 
+private theorem wd_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private theorem bv64_add_sub_cancel (a b : BitVec 64) : (a + b) - a = b := by bv_omega
+
+private theorem bv32_add1_lt_wd {i n : BitVec 32} (h : i.toNat < n.toNat) :
+    (i + 1).toNat = i.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
+
+private theorem fit_shift_len {b p e r : Nat} (h : b + p + (e + r) < 2 ^ 64) :
+    b + (p + e) + r < 2 ^ 64 := by omega
+
+private theorem dim_len_add_drop {n cap : Nat} (h : n ≤ cap) : n + (cap - n) = cap := by omega
+
+private theorem dim_need_tail_sub {need pref t : Nat} (h : need = pref + t + 2) :
+    need - pref = t + 2 := by omega
+
+private theorem dim_need_tail2_sub {need pref e1 e2 e3 e4 : Nat}
+    (h : need = pref + e1 + e2 + 2 + e3 + e4 + 2) :
+    need - pref = e1 + (e2 + (2 + (e3 + (e4 + 2)))) := by omega
+
+private theorem dim_fit_tail {base pref t need cap : Nat}
+    (h1 : need = pref + t + 2) (h2 : need ≤ cap) (h3 : base + cap < 2 ^ 64) :
+    pref + t + 2 ≤ 2 ^ 64 ∧ base + pref + t + 2 < 2 ^ 64 := by omega
+
+private theorem dim_fit_tail2 {base pref e1 e2 e3 e4 need cap : Nat}
+    (h1 : need = pref + e1 + e2 + 2 + e3 + e4 + 2) (h2 : need ≤ cap) (h3 : base + cap < 2 ^ 64) :
+    pref + e1 + e2 + 2 + e3 + e4 + 2 ≤ 2 ^ 64 ∧
+      base + pref + e1 + e2 + 2 + e3 + e4 + 2 < 2 ^ 64 := by omega
+
+private theorem dim_step_len_split {need pref step : Nat} (h : pref + step ≤ need) :
+    need - pref = step + (need - (pref + step)) := by omega
+
+private theorem dim_pref_fit_step {base pref step need cap : Nat}
+    (h1 : pref + step ≤ need) (h2 : need ≤ cap) (h3 : base + cap < 2 ^ 64) :
+    base + pref + (step + (need - (pref + step))) < 2 ^ 64 := by omega
+
+private theorem dim_u64_le_of_add_lt {a b : Nat} (h : a + b < 2 ^ 64) : b ≤ 2 ^ 64 := by omega
+
+private theorem dim_vo_mul2_lt {vo : Nat} (h : vo < 2 ^ 31) : vo * 2 < 2 ^ 32 := by omega
+
+private theorem dim_lt_2p31_of_le {v nv : Nat} (h1 : v < nv) (h2 : nv < 0x80000000) :
+    v < 2 ^ 31 := by omega
+
+private def dimGateLoopRest (cxPtr : BitVec 64) (s : CecCtxState)
+    (l2n : List (BitVec 32)) (dimBs : List UInt8) (need : Nat)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array (t := i32) s.local_to_node l2n ⋆
+    bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R
+
+private def dimTargetRest (s : CecCtxState)
+    (newW : List (BitVec 64)) (l2n cone : List (BitVec 32))
+    (dimBs : List UInt8) (need : Nat) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 s.new_aig newW ⋆ array (t := i32) s.local_to_node l2n ⋆ array (t := i32) s.cone_buf cone ⋆
+    bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R
+
 @[local framecalc ←] private theorem bytes_append_fc (a : BitVec 64) (xs ys : List UInt8)
     (hfit : FC.Later (xs.length + ys.length ≤ 2 ^ 64)) (m : Mem 64)
     (h : (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) m) :
@@ -273,14 +330,42 @@ private theorem wp_writeAndGate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         (e7.length + (e8.length + (e9.length + (2 + restLen)))))))))) ⋆ R) m := by
     rw [hsl] at hm
     simpa only [Nat.add_assoc] using hm
+  have hfit1 : base.toNat + (pref ++ e1).length +
+      (e2.length + (2 + (e4.length + (e5.length + (2 +
+        (e7.length + (e8.length + (e9.length + (2 + restLen))))))))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit'
+  have hfit2 : base.toNat + (pref ++ e1 ++ e2).length +
+      (2 + (e4.length + (e5.length + (2 +
+        (e7.length + (e8.length + (e9.length + (2 + restLen)))))))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit1
+  have hfit3 : base.toNat + (pref ++ e1 ++ e2 ++ e3).length +
+      (e4.length + (e5.length + (2 +
+        (e7.length + (e8.length + (e9.length + (2 + restLen))))))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit2
+  have hfit4 : base.toNat + (pref ++ e1 ++ e2 ++ e3 ++ e4).length +
+      (e5.length + (2 + (e7.length + (e8.length + (e9.length + (2 + restLen)))))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit3
+  have hfit5 : base.toNat + (pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5).length +
+      (2 + (e7.length + (e8.length + (e9.length + (2 + restLen))))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit4
+  have hfit6 : base.toNat + (pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6).length +
+      (e7.length + (e8.length + (e9.length + (2 + restLen)))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit5
+  have hfit7 : base.toNat + (pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6 ++ e7).length +
+      (e8.length + (e9.length + (2 + restLen))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit6
+  have hfit8 : base.toNat + (pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6 ++ e7 ++ e8).length +
+      (e9.length + (2 + restLen)) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit7
+  have hfit9 : base.toNat + (pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6 ++ e7 ++ e8 ++ e9).length +
+      (2 + restLen) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit8
   refine wp_writeLitStep hWriteLit base cur pref (oLoc ^^^ 1) _ hon e1 rfl R m hcur
     hfit' hm1 _ fun m1 hm1' => ?_
   refine wp_writeLitStep hWriteLit base _ (pref ++ e1) aLoc _ ha e2 rfl R m1
-    (by simp [List.length_append])
-    (by simp [List.length_append]; omega) hm1' _ fun m2 hm2' => ?_
+    (by simp [List.length_append]) hfit1 hm1' _ fun m2 hm2' => ?_
   refine wp_writeEndStep hWriteEnd base _ (pref ++ e1 ++ e2) _ R m2
-    (by simp [List.length_append, Nat.add_assoc])
-    (by simp [List.length_append]; omega) hm2' _ fun m3 hm3' => ?_
+    (by simp [List.length_append, Nat.add_assoc]) hfit2 hm2' _ fun m3 hm3' => ?_
   sym =>
     fsteps
     tactic =>
@@ -289,21 +374,21 @@ private theorem wp_writeAndGate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         (oLoc ^^^ 1) _ hon e4 rfl R m3
         (congrArg (base + BitVec.ofNat 64 ·)
           (by simp only [List.length_append, e3, List.length_cons, List.length_nil]))
-        (by simp [List.length_append, e3]; omega) hm3' _ fun m4 hm4' => ?_
+        hfit3 hm3' _ fun m4 hm4' => ?_
       refine wp_writeLitStep hWriteLit base _ (pref ++ e1 ++ e2 ++ e3 ++ e4)
         bLoc _ hb e5 rfl R m4
         (congrArg (base + BitVec.ofNat 64 ·)
           (by simp only [List.length_append, e3, List.length_cons, List.length_nil]))
-        (by simp [List.length_append, e3]; omega) hm4' _ fun m5 hm5' => ?_
+        hfit4 hm4' _ fun m5 hm5' => ?_
       refine wp_writeEndStep hWriteEnd base _ (pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5) _ R m5
         (congrArg (base + BitVec.ofNat 64 ·)
           (by simp only [List.length_append, e3, List.length_cons, List.length_nil]))
-        (by simp [List.length_append, e3]; omega) hm5' _ fun m6 hm6' => ?_
+        hfit5 hm5' _ fun m6 hm6' => ?_
       refine wp_writeLitStep hWriteLit base _ (pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6)
         oLoc _ ho e7 rfl R m6
         (congrArg (base + BitVec.ofNat 64 ·)
           (by simp only [List.length_append, e3, e6, List.length_cons, List.length_nil]))
-        (by simp [List.length_append, e3, e6]; omega) hm6' _ fun m7 hm7' => ?_
+        hfit6 hm6' _ fun m7 hm7' => ?_
       sym =>
         fsteps
         tactic =>
@@ -313,7 +398,7 @@ private theorem wp_writeAndGate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
             (aLoc ^^^ 1) _ han e8 rfl R m7
             (congrArg (base + BitVec.ofNat 64 ·)
               (by simp only [List.length_append, e3, e6, List.length_cons, List.length_nil]))
-            (by simp [List.length_append, e3, e6]; omega) hm7' _ fun m8 hm8' => ?_
+            hfit7 hm7' _ fun m8 hm8' => ?_
           sym =>
             fsteps
             tactic =>
@@ -323,18 +408,18 @@ private theorem wp_writeAndGate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                 (bLoc ^^^ 1) _ hbn e9 rfl R m8
                 (congrArg (base + BitVec.ofNat 64 ·)
                   (by simp only [List.length_append, e3, e6, List.length_cons, List.length_nil]))
-                (by simp [List.length_append, e3, e6]; omega) hm8' _ fun m9 hm9' => ?_
+                hfit8 hm8' _ fun m9 hm9' => ?_
               refine wp_writeEndStep hWriteEnd base _
                 (pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6 ++ e7 ++ e8 ++ e9) restLen R m9
                 (congrArg (base + BitVec.ofNat 64 ·)
                   (by simp only [List.length_append, e3, e6, List.length_cons, List.length_nil]))
-                (by simp [List.length_append, e3, e6]; omega) hm9' _ fun m10 hm10' => ?_
+                hfit9 hm9' _ fun m10 hm10' => ?_
+              have hlen2 : [asciiZero, asciiNewline].length = 2 := rfl
               have hptr_fin : base + BitVec.ofNat 64
                   ((pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6 ++ e7 ++ e8 ++ e9).length + 2) =
                   base + BitVec.ofNat 64 (pref.length + stepBs.length) :=
                 congrArg (base + BitVec.ofNat 64 ·)
-                  (by simp only [List.length_append, e3, e6, List.length_cons, List.length_nil,
-                    hsl]; omega)
+                  (by simp only [List.length_append, e3, e6, hlen2, hsl, Nat.add_assoc])
               have hbs_fin : pref ++ e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6 ++ e7 ++ e8 ++ e9 ++ e10 =
                   pref ++ stepBs := by
                 rw [hstep']; simp only [List.append_assoc, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10]
@@ -413,13 +498,30 @@ private theorem wp_writeTarget2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         (Arg.var p5.1, ()) k) m := by
   have htx : tl ^^^ 1 < 2 ^ 32 := Nat.xor_lt_two_pow htl (by decide : 1 < 2 ^ 32)
   have hrx : rl ^^^ 1 < 2 ^ 32 := Nat.xor_lt_two_pow hrl (by decide : 1 < 2 ^ 32)
+  have hfit0 : base.toNat + pref.length +
+      (e1.length + (e2.length + (2 + (e3.length + (e4.length + 2))))) < 2 ^ 64 := by
+    simpa only [Nat.add_assoc] using hfit
+  have hfit1 : base.toNat + (pref ++ e1).length +
+      (e2.length + (2 + (e3.length + (e4.length + 2)))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit0
+  have hfit2 : base.toNat + (pref ++ e1 ++ e2).length +
+      (2 + (e3.length + (e4.length + 2))) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit1
+  have hfit3 : base.toNat + (pref ++ e1 ++ e2 ++ [asciiZero, asciiNewline]).length +
+      (e3.length + (e4.length + 2)) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit2
+  have hfit4 : base.toNat + (pref ++ e1 ++ e2 ++ [asciiZero, asciiNewline] ++ e3).length +
+      (e4.length + 2) < 2 ^ 64 := by
+    rw [List.length_append]; exact fit_shift_len hfit3
+  have hfit5 : base.toNat + (pref ++ e1 ++ e2 ++ [asciiZero, asciiNewline] ++ e3 ++ e4).length +
+      (2 + 0) < 2 ^ 64 := by
+    rw [List.length_append, Nat.add_zero]; exact fit_shift_len hfit4
   refine wp_writeLitStep hWriteLit base cur pref tl _ htl e1 he1 R m hcur
-    (by omega) hm _ fun m1 hm1 => ?_
+    hfit0 hm _ fun m1 hm1 => ?_
   refine wp_writeLitStep hWriteLit base _ (pref ++ e1) rl _ hrl e2 he2 R m1
-    (by simp [List.length_append]) (by simp [List.length_append]; omega) hm1 _ fun m2 hm2 => ?_
+    (by simp [List.length_append]) hfit1 hm1 _ fun m2 hm2 => ?_
   refine wp_writeEndStep hWriteEnd base _ (pref ++ e1 ++ e2) _ R m2
-    (by simp [List.length_append, Nat.add_assoc])
-    (by simp [List.length_append]; omega) hm2 _ fun m3 hm3 => ?_
+    (by simp [List.length_append, Nat.add_assoc]) hfit2 hm2 _ fun m3 hm3 => ?_
   sym =>
     fsteps
     tactic =>
@@ -428,7 +530,7 @@ private theorem wp_writeTarget2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         (tl ^^^ 1) _ htx e3 he3 R m3
         (congrArg (base + BitVec.ofNat 64 ·)
           (by simp only [List.length_append, List.length_cons, List.length_nil]))
-        (by simp [List.length_append]; omega) hm3 _ fun m4 hm4 => ?_
+        hfit3 hm3 _ fun m4 hm4 => ?_
       sym =>
         fsteps
         tactic =>
@@ -438,12 +540,12 @@ private theorem wp_writeTarget2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
             (rl ^^^ 1) _ hrx e4 he4 R m4
             (congrArg (base + BitVec.ofNat 64 ·)
               (by simp only [List.length_append, List.length_cons, List.length_nil]))
-            (by simp [List.length_append]; omega) hm4 _ fun m5 hm5 => ?_
+            hfit4 hm4 _ fun m5 hm5 => ?_
           refine wp_writeEndStep hWriteEnd base _
             (pref ++ e1 ++ e2 ++ [asciiZero, asciiNewline] ++ e3 ++ e4) 0 R m5
             (congrArg (base + BitVec.ofNat 64 ·)
               (by simp only [List.length_append, List.length_cons, List.length_nil]))
-            (by simp [List.length_append]; omega) hm5 _ fun m6 hm6 => ?_
+            hfit5 hm5 _ fun m6 hm6 => ?_
           have hptr_fin : base + BitVec.ofNat 64
               ((pref ++ e1 ++ e2 ++ [asciiZero, asciiNewline] ++ e3 ++ e4).length + 2) =
               base + BitVec.ofNat 64
@@ -542,17 +644,15 @@ private theorem wp_write_dimacs_finish
       array (t := i32) s.cone_buf cone ⋆ bytes s.dimacs_buf fullBs ⋆ region pfin 0 ⋆
       (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R)) mfin) :
     Q (pfin - s.dimacs_buf, ()) mfin := by
-  have hfit_full : fullBs.length ≤ 2 ^ 64 := by
-    have := s.dimacs_buf.isLt; have := s.dimacs_cap.isLt; omega
+  have hfit_full : fullBs.length ≤ 2 ^ 64 :=
+    hneed_len ▸ Nat.le_trans hcap_dim (Nat.le_trans (Nat.le_of_lt s.dimacs_cap.isLt) (by decide))
   have hret_sub : (s.dimacs_buf + BitVec.ofNat 64 need) - s.dimacs_buf =
-      BitVec.ofNat 64 need := by
-    apply BitVec.eq_of_toNat_eq
-    bv_omega
+      BitVec.ofNat 64 need := bv64_add_sub_cancel s.dimacs_buf (BitVec.ofNat 64 need)
   have hmfin' : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
       array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
       array (t := i32) s.cone_buf cone ⋆ bytes s.dimacs_buf fullBs ⋆
       (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R)) mfin :=
-    region_zero_elim (a := pfin) (by framecalc using hmfin)
+    region_zero_elim (a := pfin) (wd_sep_of_eq hmfin (by ac_rfl))
   have hmfin_bm : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
       array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
       array (t := i32) s.cone_buf cone ⋆ bytesMem s.dimacs_buf fullBs ⋆
@@ -561,30 +661,32 @@ private theorem wp_write_dimacs_finish
         (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
           array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
           array (t := i32) s.cone_buf cone ⋆
-          (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R))) mfin := by
-      framecalc using hmfin'
+          (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R))) mfin :=
+      wd_sep_of_eq hmfin' (by ac_rfl)
     have hm2 : (bytesMem s.dimacs_buf fullBs ⋆
         (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
           array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
           array (t := i32) s.cone_buf cone ⋆
           (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R))) mfin :=
       sep_mono (fun _ => bytes_to_bytesMem hfit_full) hm1
-    framecalc using hm2
+    exact wd_sep_of_eq hm2 (by ac_rfl)
   let dimBs' := fullBs ++ dimBs.drop need
   have hdim'_len : dimBs'.length = s.dimacs_cap.toNat := by
     dsimp only [dimBs']
     rw [List.length_append, List.length_drop, ← hneed_len, hdim_len]
-    omega
+    exact dim_len_add_drop hcap_dim
   have hdim'_take : dimBs'.take need = fullBs := by
     dsimp only [dimBs']
-    rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    rw [List.take_append_of_le_length (hneed_len ▸ Nat.le_refl _),
+      List.take_of_length_le (hneed_len ▸ Nat.le_refl _)]
   have hm_join :
       (coneMapMem cxPtr s newW n2l l2n cone ⋆ bytesMem s.dimacs_buf dimBs' ⋆ R) mfin := by
     rw [coneMapMem, cecCtxMem_eq_At]
     dsimp only [dimBs']
     rw [← bytesMem_join (by rw [← hneed_len] :
       s.dimacs_buf + BitVec.ofNat 64 need = s.dimacs_buf + BitVec.ofNat 64 fullBs.length)]
-    framecalc using hmfin_bm
+    rw [show (toCecCtx s).At cxPtr = (toCecCtx s).toBytes.At cxPtr from rfl]
+    exact wd_sep_of_eq hmfin_bm (by ac_rfl)
   rw [hpfin, hret_sub]
   exact hQ (BitVec.ofNat 64 need) dimBs' mfin rfl hdim'_len (hdim'_take ▸ hparse_full) hm_join
 
@@ -610,7 +712,7 @@ private theorem wp_write_target_ret (Γ : Env)
     (hmap_rhs : 2 ≤ rhs.toNat → ∃ vr, n2l[rhs.toNat / 2]? = some vr)
     (hlhs_ge2 : 2 ≤ lhs.toNat)
     (hp_eq : p = s.dimacs_buf + BitVec.ofNat 64 prefBs.length)
-    (hpref_le : prefBs.length ≤ need)
+    (_hpref_le : prefBs.length ≤ need)
     (hml : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
       array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
       array (t := i32) s.cone_buf cone ⋆
@@ -633,6 +735,11 @@ private theorem wp_write_target_ret (Γ : Env)
   have htl_bv : (n2l[lhs.toNat / 2]'htl_n <<< 1) ||| (lhs &&& (1 : BitVec 32)) =
       BitVec.ofNat 32 (mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat :=
     bv32_shl1_or_and1_raw htl_n
+  have hmlT : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array (t := i32) s.node_to_local n2l ⋆
+      bytes s.dimacs_buf prefBs ⋆ region p (need - prefBs.length) ⋆
+      dimTargetRest s newW l2n cone dimBs need R) ml := by
+    unfold dimTargetRest; exact wd_sep_of_eq hml (by ac_rfl)
+  clear hml
   unfold targetExitSubExpr
   by_cases hr1 : rhs.toNat ≤ 1
   · have hc_true : decide (rhs ≤ 1#32) = true := by
@@ -647,25 +754,31 @@ private theorem wp_write_target_ret (Γ : Env)
           (UInt32.toNat_lt _) (UInt32.ofBitVec rhs)]
         let tLit := (mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat ^^^ rhs.toNat % 2
         let te := encodeDimacsLit (dimacsLitOf0 tLit)
-        have ht_lt : tLit < 2 ^ 32 := Nat.xor_lt_two_pow (UInt32.toNat_lt _) (by omega)
+        have ht_lt : tLit < 2 ^ 32 := Nat.xor_lt_two_pow (UInt32.toNat_lt _)
+          (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))
         have htail : fullBs = prefBs ++ (te ++ [asciiZero, asciiNewline]) := by
           rw [← hfull_eq_gate, targetClauses1_encode]
           simp only [hr1, ↓reduceIte]; rfl
         have hneed_tail : need = prefBs.length + te.length + 2 := by
           rw [hneed_len, htail, List.length_append, List.length_append]
-          simp only [List.length_cons, List.length_nil]
-          omega
-        rw [show need - prefBs.length = te.length + 2 by omega] at hml
+          simp only [List.length_cons, List.length_nil, Nat.add_assoc]
+        have ⟨hpf, hft⟩ := dim_fit_tail hneed_tail hcap_dim hdim_fit
+        rw [dim_need_tail_sub hneed_tail] at hmlT
         refine wp_writeTarget1 hWriteLit hWriteEnd s.dimacs_buf p
-          prefBs tLit ht_lt _ ml te rfl hp_eq (by omega) (by omega) (by framecalc using hml) _
+          prefBs tLit ht_lt
+          (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array (t := i32) s.node_to_local n2l ⋆
+            dimTargetRest s newW l2n cone dimBs need R)
+          ml te rfl hp_eq hpf hft (wd_sep_of_eq hmlT (by ac_rfl)) _
           fun m2 hm2 => ?_
         rw [← hneed_tail, ← htail] at hm2
         sym =>
           fsteps
           tactic =>
+            unfold dimTargetRest at hm2
             exact wp_write_dimacs_finish hneed_len hcap_dim hdim_len hparse_full hQ _ m2
-              (by rw [← hneed_tail]) (by framecalc using hm2)
-  · obtain ⟨vr, hn2l_r⟩ := hmap_rhs (show 2 ≤ rhs.toNat by omega)
+              (by rw [← hneed_tail])
+              (by rw [← hneed_tail]; exact wd_sep_of_eq hm2 (by ac_rfl))
+  · obtain ⟨vr, hn2l_r⟩ := hmap_rhs (Nat.lt_of_not_le hr1)
     have hrl_n : rhs.toNat / 2 < n2l.length :=
       (List.getElem?_eq_some_iff.mp hn2l_r).1
     have hrl_n' : (rhs >>> 1).toNat < n2l.length := by
@@ -691,25 +804,29 @@ private theorem wp_write_target_ret (Γ : Env)
           simp only [hr1, ↓reduceIte, List.append_assoc]; rfl
         have hneed_tail : need =
             prefBs.length + e1.length + e2.length + 2 + e3.length + e4.length + 2 := by
+          have hlen2 : [asciiZero, asciiNewline].length = 2 := rfl
           rw [hneed_len, htail]
-          simp only [List.length_append, List.length_cons, List.length_nil]
-          omega
-        rw [show need - prefBs.length =
-            e1.length + (e2.length + (2 + (e3.length + (e4.length + 2)))) by omega] at hml
+          simp only [List.length_append, hlen2, Nat.add_assoc]
+        have ⟨hpf, hft⟩ := dim_fit_tail2 hneed_tail hcap_dim hdim_fit
+        rw [dim_need_tail2_sub hneed_tail] at hmlT
         dsimp only
         simp only [bv32_ushr1_div2, htl_bv, hrl_bv]
         rw [show (mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat = tl from rfl,
           show (mapLocalLit n2l (UInt32.ofBitVec rhs)).toNat = rl from rfl]
         refine wp_writeTarget2 hWriteLit hWriteEnd s.dimacs_buf p
-          prefBs tl rl htl_lt hrl_lt _ ml
-          e1 e2 e3 e4 rfl rfl rfl rfl hp_eq (by omega) (by omega)
-          (by framecalc using hml) _ fun m6 hm6 => ?_
+          prefBs tl rl htl_lt hrl_lt
+          (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array (t := i32) s.node_to_local n2l ⋆
+            dimTargetRest s newW l2n cone dimBs need R) ml
+          e1 e2 e3 e4 rfl rfl rfl rfl hp_eq hpf hft
+          (wd_sep_of_eq hmlT (by ac_rfl)) _ fun m6 hm6 => ?_
         rw [← hneed_tail, ← htail] at hm6
         sym =>
           fsteps
           tactic =>
+            unfold dimTargetRest at hm6
             exact wp_write_dimacs_finish hneed_len hcap_dim hdim_len hparse_full hQ _ m6
-              (by rw [← hneed_tail]) (by framecalc using hm6)
+              (by rw [← hneed_tail])
+              (by rw [← hneed_tail]; exact wd_sep_of_eq hm6 (by ac_rfl))
 
 private theorem wp_write_gate_loop (Γ : Env)
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
@@ -763,14 +880,12 @@ private theorem wp_write_gate_loop (Γ : Env)
       st.1 = s.dimacs_buf +
         BitVec.ofNat 64 (conePrefGateBs hdrBs newW n2l cone st.2.1.toNat).length)
     (mem := fun st =>
-      Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
-        array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
+      array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
         array (t := i32) s.cone_buf cone ⋆
         bytes s.dimacs_buf (conePrefGateBs hdrBs newW n2l cone st.2.1.toNat) ⋆
         region st.1
-          (need - (conePrefGateBs hdrBs newW n2l cone st.2.1.toNat).length) ⋆
-        bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need))
-    (R := R)
+          (need - (conePrefGateBs hdrBs newW n2l cone st.2.1.toNat).length))
+    (R := dimGateLoopRest cxPtr s l2n dimBs need R)
   · sym =>
       fsteps_nogrp
       · tactic =>
@@ -780,7 +895,8 @@ private theorem wp_write_gate_loop (Γ : Env)
       · tactic =>
           rw [show conePrefGateBs hdrBs newW n2l cone (BitVec.toNat 0) = hdrBs by
             simp [conePrefGateBs]]
-          framecalc using hm0
+          unfold dimGateLoopRest
+          exact wd_sep_of_eq hm0 (by ac_rfl)
   · rename_i J2 st ml hml _hih hi_le hpref_le hp_eq
     rcases st with ⟨p, i, ⟨⟩⟩
     sym =>
@@ -788,7 +904,7 @@ private theorem wp_write_gate_loop (Γ : Env)
       fstep
       · tactic =>
           clear hparse_full hmap_lhs hmap_rhs hlhs_ge2 hQ hdim_len
-          have hi_lt : i.toNat < nCone.toNat := by bv_omega
+          have hi_lt : i.toNat < nCone.toNat := ‹i.toNat < nCone.toNat›
           obtain ⟨nd, l0, l1, hci, hwg, hl0_ge, hl1_ge, hl0_lt, hl1_lt⟩ := hgates i.toNat hi_lt
           obtain ⟨nd', l0', l1', hci', hwg', ⟨vo, hn2l_o, hvo⟩,
             ⟨va, hn2l_a⟩, ⟨vb, hn2l_b⟩⟩ := hmap i.toNat hi_lt
@@ -817,7 +933,7 @@ private theorem wp_write_gate_loop (Γ : Env)
           have ho_bv : n2l[nd.toNat]'hnd_n <<< 1 = BitVec.ofNat 32 (vo.toNat * 2) := by
             have h1 : n2l[nd.toNat]'hnd_n = vo :=
               Option.some.inj (by rw [← List.getElem?_eq_getElem hnd_n, hn2l_o])
-            rw [h1]; exact bv32_shl1_eq_ofNat (by omega)
+            rw [h1]; exact bv32_shl1_eq_ofNat hvo
           have ha_bv : (n2l[l0.toNat / 2]'ha_n <<< 1) ||| (l0.toBitVec &&& (1 : BitVec 32)) =
               BitVec.ofNat 32 (mapLocalLit n2l l0).toNat :=
             bv32_shl1_or_and1_raw ha_n
@@ -856,18 +972,21 @@ private theorem wp_write_gate_loop (Γ : Env)
             rw [hneed_len, ← hfull_eq_gate]
             dsimp only [conePrefGateBs]
             have hsub := range_flatMap_prefix_le
-              (coneGateClausesFn newW n2l cone) encodeDimacsClause
-              (by omega : i.toNat + 1 ≤ nCone.toNat)
-            simp only [List.length_append] at *
-            omega
+              (coneGateClausesFn newW n2l cone) encodeDimacsClause (Nat.succ_le_of_lt hi_lt)
+            simp only [List.length_append]
+            exact Nat.le_trans (Nat.add_le_add_left hsub _) (Nat.le_add_right _ _)
+          have hpref_add_le :
+              (conePrefGateBs hdrBs newW n2l cone i.toNat).length + stepBs.length ≤ need := by
+            rwa [hpref_next, List.length_append] at hpref_next_le
           have hlen_split : need - (conePrefGateBs hdrBs newW n2l cone i.toNat).length =
               stepBs.length +
                 (need - (conePrefGateBs hdrBs newW n2l cone (i.toNat + 1)).length) := by
-            rw [hpref_next, List.length_append] at hpref_next_le ⊢; omega
+            rw [hpref_next, List.length_append]; exact dim_step_len_split hpref_add_le
           rw [hlen_split] at hml
-          have ho_lt : oLoc < 2 ^ 32 := by dsimp only [oLoc]; omega
+          have ho_lt : oLoc < 2 ^ 32 := dim_vo_mul2_lt hvo
           have ha_lt : aLoc < 2 ^ 32 := UInt32.toNat_lt _
           have hb_lt : bLoc < 2 ^ 32 := UInt32.toNat_lt _
+          have hi1 : (i + 1).toNat = i.toNat + 1 := bv32_add1_lt_wd hi_lt
           sym =>
             fsteps
             tactic =>
@@ -881,26 +1000,32 @@ private theorem wp_write_gate_loop (Γ : Env)
               refine wp_writeAndGate hWriteLit hWriteEnd s.dimacs_buf p
                 (conePrefGateBs hdrBs newW n2l cone i.toNat) oLoc aLoc bLoc
                 (need - (conePrefGateBs hdrBs newW n2l cone (i.toNat + 1)).length)
-                ho_lt ha_lt hb_lt _ ml stepBs rfl hp_eq
-                (by rw [hpref_next, List.length_append] at hpref_next_le; omega)
-                (by framecalc using hml) _ fun m_step hm_step => ?_
+                ho_lt ha_lt hb_lt
+                (array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
+                  array (t := i32) s.cone_buf cone ⋆
+                  dimGateLoopRest cxPtr s l2n dimBs need R) ml stepBs rfl hp_eq
+                (by rw [hpref_next, List.length_append]
+                    exact dim_pref_fit_step hpref_add_le hcap_dim hdim_fit)
+                (wd_sep_of_eq hml (by ac_rfl)) _ fun m_step hm_step => ?_
               sym =>
                 fsteps
-                · tactic => bv_omega
+                · tactic => rw [hi1]; exact Nat.sub_succ_lt_self nCone.toNat i.toNat hi_lt
                 · tactic =>
-                    have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                    refine ⟨by rw [hi1]; omega, by rw [hi1]; exact hpref_next_le,
+                    refine ⟨by rw [hi1]; exact Nat.succ_le_of_lt hi_lt,
+                      by rw [hi1]; exact hpref_next_le,
                       (by rw [hi1, hpref_next, List.length_append])⟩
                 · tactic =>
-                    have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
                     rw [hi1, hpref_next]
-                    framecalc using hm_step
+                    rw [hpref_next] at hm_step
+                    exact wd_sep_of_eq hm_step (by ac_rfl)
       · tactic =>
-          have hi_eq : i.toNat = nCone.toNat := by bv_omega
+          have hi_eq : i.toNat = nCone.toNat :=
+            Nat.le_antisymm hi_le (Nat.le_of_not_lt ‹¬ i.toNat < nCone.toNat›)
           rw [hi_eq] at hpref_le hp_eq hml
+          unfold dimGateLoopRest at hml
           exact wp_write_target_ret Γ hWriteLit hWriteEnd hneed_len hcap_dim
             hdim_fit hdim_len hfull_eq_gate hparse_full hmap_lhs hmap_rhs
-            hlhs_ge2 hp_eq hpref_le (by framecalc using hml) hQ
+            hlhs_ge2 hp_eq hpref_le (wd_sep_of_eq hml (by ac_rfl)) hQ
 
 /-- WP soundness proof for `cec_write_cone_dimacs` against `cecWriteConeDimacsSpec`. -/
 public theorem cec_write_cone_dimacs_wp (Γ : Env)
@@ -941,13 +1066,15 @@ public theorem cec_write_cone_dimacs_wp (Γ : Env)
     dsimp only [conePrefGateBs, coneCnfClauses1, coneGateClausesFn]
     rw [List.flatMap_append, List.append_assoc]
     rfl
-  have hneed_le_dim : need ≤ dimBs.length := by omega
+  have hneed_le_dim : need ≤ dimBs.length := hdim_len.symm ▸ hcap_dim
   have hdim_split := bytesMem_split s.dimacs_buf dimBs hneed_le_dim
   rw [coneMapMem, cecCtxMem_eq_At, hdim_split] at hm
   have htake_len : (dimBs.take need).length = need := by
     simp [List.length_take, Nat.min_eq_left hneed_le_dim]
   obtain ⟨Rbuf, hRbuf_def⟩ : ∃ P : Mem 64 → Prop,
       P = (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R) := ⟨_, rfl⟩
+  have hneed_u64 : need ≤ 2 ^ 64 :=
+    Nat.le_trans hcap_dim (dim_u64_le_of_add_lt hdim_fit)
   have hm_reg : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
       array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
       array (t := i32) s.cone_buf cone ⋆ region s.dimacs_buf need ⋆ Rbuf) m := by
@@ -956,16 +1083,17 @@ public theorem cec_write_cone_dimacs_wp (Γ : Env)
         (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
           array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
           array (t := i32) s.cone_buf cone ⋆ Rbuf)) m := by
-      have hreg := sep_mono (fun _ h => bytesMem_to_region_len htake_len
-        (by have := s.dimacs_buf.isLt; omega) h) (by
+      have hreg := sep_mono (fun _ h => bytesMem_to_region_len htake_len hneed_u64 h) (by
         have : (bytesMem s.dimacs_buf (dimBs.take need) ⋆
             (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
               array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
               array (t := i32) s.cone_buf cone ⋆ Rbuf)) m := by
-          rw [hRbuf_def]; framecalc using hm
+          rw [hRbuf_def]
+          rw [show (toCecCtx s).At cxPtr = (toCecCtx s).toBytes.At cxPtr from rfl] at hm
+          exact wd_sep_of_eq hm (by ac_rfl)
         exact this)
       exact hreg
-    framecalc using hm'
+    exact wd_sep_of_eq hm' (by ac_rfl)
   clear hm
   unfold Func.wp cec_write_cone_dimacs_body
   sym =>
@@ -978,13 +1106,17 @@ public theorem cec_write_cone_dimacs_wp (Γ : Env)
         have hnc_toNat : (BitVec.ofNat 32 ncNat).toNat = ncNat := by
           rw [hncNat_def] at *
           dsimp only [coneDimacsNcNat]
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by split <;> omega)]
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+            split
+            · exact Nat.lt_trans (Nat.add_lt_add_left (by decide) _) h3nc_lt
+            · exact h3nc_lt)]
         have hhdr_le_need : hdrBs.length ≤ need := by
           rw [hneed_len, hfullBs_def]; simp [List.length_append]
+        have hneed_add : hdrBs.length + (need - hdrBs.length) = need :=
+          Nat.add_sub_cancel' hhdr_le_need
         have hm_split := hm_reg
         clear hm_reg
-        rw [show need = hdrBs.length + (need - hdrBs.length) by omega,
-          region_split (by omega)] at hm_split
+        rw [← hneed_add, region_split (hneed_add.symm ▸ hneed_u64)] at hm_split
         have hhdr_def :
             dimacsHeaderPrefix ++ natToBytes nv.toNat ++ [asciiSpace] ++
               natToBytes ncNat ++ [asciiNewline] = hdrBs := by
@@ -1013,22 +1145,23 @@ public theorem cec_write_cone_dimacs_wp (Γ : Env)
               (fun i hi => by
                 obtain ⟨nd, l0, l1, hc, hw, ⟨vo, hvo1, hvo2⟩, ⟨va, ha, _⟩, ⟨vb, hb, _⟩⟩ :=
                   hmap i hi
-                exact ⟨nd, l0, l1, hc, hw, ⟨vo, hvo1, by omega⟩, ⟨va, ha⟩, ⟨vb, hb⟩⟩)
-              hhdr_le_need (by framecalc using hm) hQ
+                exact ⟨nd, l0, l1, hc, hw, ⟨vo, hvo1, dim_lt_2p31_of_le hvo2 hnv_half⟩,
+                  ⟨va, ha⟩, ⟨vb, hb⟩⟩)
+              hhdr_le_need
+              (by rw [← hncNat_def, ← hhdrBs_def] at hm; dsimp only [i32] at hm ⊢
+                  exact wd_sep_of_eq hm (by ac_rfl)) hQ
     · fsteps
       · tactic =>
           refine ⟨?_, rfl⟩
           rw [hncNat_def]; dsimp only [coneDimacsNcNat]
           apply BitVec.eq_of_toNat_eq
-          have hr1 : rhs.toNat ≤ 1 := by
-            simp only [show BitVec.toNat (1 : BitVec 32) = 1 from rfl] at *; omega
+          have hr1 : rhs.toNat ≤ 1 := ‹rhs.toNat ≤ 1›
           simp [hr1, BitVec.toNat_add, BitVec.toNat_mul]
       · tactic =>
           refine ⟨?_, rfl⟩
           rw [hncNat_def]; dsimp only [coneDimacsNcNat]
           apply BitVec.eq_of_toNat_eq
-          have hr2 : ¬ rhs.toNat ≤ 1 := by
-            simp only [show BitVec.toNat (1 : BitVec 32) = 1 from rfl] at *; omega
+          have hr2 : ¬ rhs.toNat ≤ 1 := ‹¬ rhs.toNat ≤ 1›
           simp [hr2, BitVec.toNat_add, BitVec.toNat_mul]
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSat

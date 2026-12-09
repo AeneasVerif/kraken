@@ -216,10 +216,6 @@ public theorem WcNvCase.slab_rel (c : WcNvCase) : c.slab.Rel c.mem := by
   · simp only [hlt, ↓reduceIte]
     exact List.getElem?_eq_none (by omega)
 
-private theorem bv64_add_ofNat_assoc_wc (a : BitVec 64) (m n : Nat) :
-    a + BitVec.ofNat 64 m + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, BitVec.ofNat_add]
-
 private theorem WcNvCase.mem_sep (c : WcNvCase) :
     (witDescMem wcNvDescPtr c.desc ⋆ bytesMem c.desc.aig_ptr c.aigBs ⋆
       bytesMem c.desc.wit_ptr c.witBs ⋆ bytesMem c.desc.work_ptr wcNvWorkBs ⋆
@@ -243,12 +239,12 @@ private theorem WcNvCase.mem_sep (c : WcNvCase) :
   have hpd : wcNvDescPtr + BitVec.ofNat 64 c.preBs.length = c.padPtr := by
     rw [hPreEq]
     simp only [WcNvCase.padPtr, WcNvCase.witPtr]
-    rw [← bv64_add_ofNat_assoc_wc, ← bv64_add_ofNat_assoc_wc]; rfl
+    rw [← ptr_add_ofNat_assoc, ← ptr_add_ofNat_assoc]; rfl
   have haig : wcNvDescPtr + BitVec.ofNat 64 c.descBs.length = c.desc.aig_ptr := by
     rw [hdLen]; rfl
   have hwit : wcNvDescPtr + BitVec.ofNat 64 (c.descBs ++ c.aigBs).length = c.desc.wit_ptr := by
     simp only [WcNvCase.desc, WcNvCase.witPtr, List.length_append, hdLen]
-    rw [← bv64_add_ofNat_assoc_wc]; rfl
+    rw [← ptr_add_ofNat_assoc]; rfl
   rw [WcNvCase.slabBytes, h1, hwk, h2, hpd, WcNvCase.preBs, h3, hwit, h4, haig] at hself
   rw [← bytesMem_eq_At _ c.aigBs (by omega), ← bytesMem_eq_At _ c.witBs (by omega),
     ← bytesMem_eq_At _ c.padBs (by omega), ← bytesMem_eq_At _ wcNvWorkBs (by omega)] at hself

@@ -80,6 +80,9 @@ public theorem cecKittenHdrOk_iff_kittenHdrOk {h : FullHdr} {hp : BitVec 64}
 
 /-! ## 2. Sub-Workspace Init / Open / Collapse Bridges -/
 
+private theorem kb_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
 public theorem initWorkspace_to_cecSubWorkRaw {subWork hp : BitVec 64} {subAvail : Nat}
     {h : FullHdr} {ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hge : 3456 ≤ subAvail) (hfit : subAvail ≤ 2 ^ 64)
@@ -93,7 +96,7 @@ public theorem initWorkspace_to_cecSubWorkRaw {subWork hp : BitVec 64} {subAvail
     exact FullHdr.toBytes_length h ▸ bytes_to_region hmm'
   have hm_assoc : (array64 subWork ext ⋆
       ((Eq (h.At hp) ⋆ region (hp + 1152#64) (subAvail - 3456)) ⋆ R)) m := by
-    framecalc using hm
+    exact kb_sep_of_eq hm (by ac_rfl)
   have h_l : (region subWork 2304 ⋆
       ((Eq (h.At hp) ⋆ region (hp + 1152#64) (subAvail - 3456)) ⋆ R)) m :=
     sep_mono hreg_l hm_assoc
@@ -104,7 +107,7 @@ public theorem initWorkspace_to_cecSubWorkRaw {subWork hp : BitVec 64} {subAvail
   rw [region_merge_of_sum hhp2 (by omega : 1152 + (subAvail - 3456) = subAvail - 2304)
     (by omega)] at h_m
   have h_top : ((region subWork 2304 ⋆ region hp (subAvail - 2304)) ⋆ R) m := by
-    framecalc using h_m
+    exact kb_sep_of_eq h_m (by ac_rfl)
   rw [region_merge_of_sum hhp (by omega : 2304 + (subAvail - 2304) = subAvail) hfit] at h_top
   exact sep_mono (fun _ hr => region_to_cecSubWorkRaw hfit hr) h_top
 
@@ -131,10 +134,10 @@ public theorem cecKittenMem_split_work {subWork : BitVec 64} {subAvail : Nat}
   have hreg_pre : (region (hp + 1152#64) ((subAvail - 2304) - 1152) ⋆
       (array64 subWork ext ⋆ Eq (h.At hp) ⋆ R)) m := by
     rw [show (subAvail - 2304) - 1152 = subAvail - 3456 by omega]
-    framecalc using hm_core
+    exact kb_sep_of_eq hm_core (by ac_rfl)
   obtain ⟨gu, scr, hgu, hscr, hm_split⟩ := region_split_kittenWorkMem hk hreg_pre
   exact ⟨h, ext, gu, scr, hmin, hhp, hbound, hext, hk, hgu, hscr,
-    by framecalc using hm_split⟩
+    kb_sep_of_eq hm_split (by ac_rfl)⟩
 
 public theorem cecKittenMem_collapse_work {subWork hp : BitVec 64} {subAvail maxV : Nat}
     {h : FullHdr} {ext : List (BitVec 64)} {gu scr : List (BitVec 32)}
@@ -150,7 +153,7 @@ public theorem cecKittenMem_collapse_work {subWork hp : BitVec 64} {subAvail max
     (cecKittenMem subWork subAvail hp maxV ⋆ R) m := by
   have hm_wk : (kittenWorkMem h hp (subAvail - 2304) gu scr ⋆
       (array64 subWork ext ⋆ Eq (h.At hp) ⋆ R)) m := by
-    framecalc using hm
+    exact kb_sep_of_eq hm (by ac_rfl)
   have hm_reg := kittenWorkMem_to_region hk hgu hscr hm_wk
   have hminNat : 3456 ≤ subAvail := by
     have : cecKittenMinAvailNat = 524288 := rfl
@@ -158,7 +161,7 @@ public theorem cecKittenMem_collapse_work {subWork hp : BitVec 64} {subAvail max
   rw [show (subAvail - 2304) - 1152 = subAvail - 3456 by omega] at hm_reg
   have hm_rebuild : ((array64 subWork ext ⋆ Eq (h.At hp) ⋆
       region (hp + 1152#64) (subAvail - 3456)) ⋆ R) m := by
-    framecalc using hm_reg
+    exact kb_sep_of_eq hm_reg (by ac_rfl)
   exact sep_mono (fun _ hx =>
     cecKittenMem_rebuild hmin hhp hbound hext (cecKittenHdrOk_iff_kittenHdrOk.mpr hk) hx)
     hm_rebuild

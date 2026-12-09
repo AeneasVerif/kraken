@@ -26,6 +26,7 @@ within the per-declaration heartbeat budget); the arena tail is carved by `bmc_c
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
 
@@ -45,6 +46,42 @@ open LeanQbe.T.Examples.Cec.Ref (cecMaxOut cecMaxNodes)
 
 /-! ## 1. Arithmetic Helpers -/
 
+private theorem bi_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private theorem bi_fitN_of_guard {wp need cap L g o : Nat}
+    (hNeed : need ≤ cap) (hNw : wp + cap < 2 ^ 64)
+    (hFit : 48 + 4 * L + 4 * L + (20 + 8 * g + 8 * o) ≤
+      (2 ^ 64 - (wp + need) + (wp + cap)) % 2 ^ 64) :
+    48 + 8 * L + (20 + 8 * g + 8 * o) ≤ cap - need := by
+  omega
+
+private theorem bi_tnz_false {wp need : Nat} (h : wp + (168 + need) = 0) : False := by omega
+
+private theorem bi_outN_arith {wp need cap L g o : Nat}
+    (hNeed : need ≤ cap) (hNw : wp + cap < 2 ^ 64)
+    (hFitN : 48 + 8 * L + (20 + 8 * g + 8 * o) ≤ cap - need) :
+    wp + need + (48 + 4 * L + 4 * L + 20 + 8 * g) < 2 ^ 64 ∧
+    wp + need + (48 + 4 * L + 4 * L + 20 + 8 * g) = wp + need + 48 + 8 * L + 20 + 8 * g := by
+  omega
+
+private theorem bi_rest_arith {wp need cap L g o : Nat} :
+    wp + cap - (wp + need + 48 + 8 * L + 20 + 8 * g + 8 * o) =
+      cap - need - (48 + 8 * L + (20 + 8 * g + 8 * o)) := by omega
+
+private theorem bi_nodes_parts {ki L g : Nat} (h : ki + L + 1 + g < 67108864) :
+    g < 67108864 ∧ ki < 67108864 ∧ ki + L < 67108864 := by omega
+
+private theorem bi_tail_fit_arith {wp need cap L g o : Nat}
+    (hNeed : need ≤ cap)
+    (hFitN : 48 + 8 * L + (20 + 8 * g + 8 * o) ≤ cap - need) :
+    wp + need + 48 + 8 * L + (20 + 8 * g + 8 * o) ≤ wp + cap := by omega
+
+private theorem bi_cap_sub_le_u64 {wp cap need : Nat} (hNw : wp + cap < 2 ^ 64) :
+    cap - need ≤ 2 ^ 64 := by omega
+
+private theorem bi_hdr_mod {x : Nat} (h : x < 2 ^ 32) : x % 2 ^ 32 = x := Nat.mod_eq_of_lt h
+
 /-- The C0 arena tail `state + align8 L` is `bmcTail s`. -/
 private theorem bmc_tail_eq {s : WcCtxState} (hPtrs : WcArenaPtrs s) :
     s.state + ((BitVec.setWidth 64 s.L + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) = bmcTail s := by
@@ -62,14 +99,12 @@ private theorem bmc_tail_toNat {s : WcCtxState} (hPtrs : WcArenaPtrs s)
     (hNw : s.work_ptr.toNat + s.work_cap.toNat < 2 ^ 64) :
     (bmcTail s).toNat = s.work_ptr.toNat + wcNeedBytes s := by
   have hNeed := hPtrs.2.2.2.2.2.2.2
+  have hSumLt : s.work_ptr.toNat + wcNeedBytes s < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hNeed _) hNw
   unfold bmcTail
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := wcNeedBytes s) (by omega),
-    Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv_add_ofNat_toNat {p : BitVec 64} {a : Nat} (h : p.toNat + a < 2 ^ 64) :
-    (p + BitVec.ofNat 64 a).toNat = p.toNat + a := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : a < 2 ^ 64),
-    Nat.mod_eq_of_lt h]
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hSumLt),
+    Nat.mod_eq_of_lt hSumLt]
 
 /-! ## 2. Arena-Tail Carving -/
 
@@ -93,24 +128,39 @@ private theorem bmc_carve {T : BitVec 64} {n L nG nO : Nat}
   have hm0 : (region T bmcCtxBytesNat ⋆ (region (T + 48#64) (n - 48) ⋆ R)) m := by
     rw [region_split_eq (n1 := 48) (n2 := n - 48) (by omega) hn] at hm
     change ((region T bmcCtxBytesNat ⋆ region (T + 48#64) (n - 48)) ⋆ R) m at hm
-    framecalc using hm
+    exact bi_sep_of_eq hm (by ac_rfl)
   obtain ⟨b0, hmB0⟩ := region_to_bmcCtxMem_frame hm0
   rw [bmcCtxMem_eq_At] at hmB0
+  have h1le : 4 * L ≤ n - 48 := Nat.le_sub_of_add_le' (by omega)
+  have h2le : 4 * L ≤ n - 48 - 4 * L := by
+    rw [Nat.sub_sub]; exact Nat.le_sub_of_add_le' (by omega)
+  have h3le : 4 * 5 ≤ n - 48 - 4 * L - 4 * L := by
+    rw [Nat.sub_sub, Nat.sub_sub]; exact Nat.le_sub_of_add_le' (by omega)
+  have h4le : 4 * (2 * nG) ≤ n - 48 - 4 * L - 4 * L - 4 * 5 := by
+    rw [Nat.sub_sub, Nat.sub_sub, Nat.sub_sub]; exact Nat.le_sub_of_add_le' (by omega)
+  have h5le : 4 * (2 * nO) ≤ n - 48 - 4 * L - 4 * L - 4 * 5 - 4 * (2 * nG) := by
+    rw [Nat.sub_sub, Nat.sub_sub, Nat.sub_sub, Nat.sub_sub]; exact Nat.le_sub_of_add_le' (by omega)
+  have hn1 : n - 48 ≤ 2 ^ 64 := Nat.le_trans (Nat.sub_le _ _) hn
+  have hn2 : n - 48 - 4 * L ≤ 2 ^ 64 := Nat.le_trans (Nat.sub_le _ _) hn1
+  have hn3 : n - 48 - 4 * L - 4 * L ≤ 2 ^ 64 := Nat.le_trans (Nat.sub_le _ _) hn2
+  have hn4 : n - 48 - 4 * L - 4 * L - 4 * 5 ≤ 2 ^ 64 := Nat.le_trans (Nat.sub_le _ _) hn3
+  have hn5 : n - 48 - 4 * L - 4 * L - 4 * 5 - 4 * (2 * nG) ≤ 2 ^ 64 :=
+    Nat.le_trans (Nat.sub_le _ _) hn4
   obtain ⟨lm0, hl0, h1⟩ := RegionBytes.region_carve_array32_frame (m := m) (cnt := L)
-    (rem := n - 48) (by omega) (by omega) (by framecalc using hmB0)
-  obtain ⟨lm1, hl1, h2⟩ := RegionBytes.region_carve_array32_frame
-    (cnt := L) (by omega) (by omega) h1
-  obtain ⟨hdr, hl2, h3⟩ := RegionBytes.region_carve_array32_frame
-    (cnt := 5) (by omega) (by omega) h2
-  obtain ⟨gJ, hl3, h4⟩ := RegionBytes.region_carve_array32_frame
-    (cnt := 2 * nG) (by omega) (by omega) h3
-  obtain ⟨oJ, hl4, h5⟩ := RegionBytes.region_carve_array32_frame
-    (cnt := 2 * nO) (by omega) (by omega) h4
+    (rem := n - 48) (R := Eq ((toBmcCtx b0).At T) ⋆ R) h1le hn1 (bi_sep_of_eq hmB0 (by ac_rfl))
+  obtain ⟨lm1, hl1, h2⟩ := RegionBytes.region_carve_array32_frame (cnt := L) h2le hn2 h1
+  obtain ⟨hdr, hl2, h3⟩ := RegionBytes.region_carve_array32_frame (cnt := 5) h3le hn3 h2
+  obtain ⟨gJ, hl3, h4⟩ := RegionBytes.region_carve_array32_frame (cnt := 2 * nG) h4le hn4 h3
+  obtain ⟨oJ, hl4, h5⟩ := RegionBytes.region_carve_array32_frame (cnt := 2 * nO) h5le hn5 h4
   refine ⟨b0, lm0, lm1, hdr, gJ, oJ, hl0, hl1, hl2, hl3, hl4, ?_⟩
-  rw [show 4 * (2 * nG) = 8 * nG by omega, show 4 * (2 * nO) = 8 * nO by omega,
-    show n - 48 - 4 * L - 4 * L - 4 * 5 - 8 * nG - 8 * nO =
-      n - (48 + 8 * L + (20 + 8 * nG + 8 * nO)) by omega] at h5
-  framecalc using h5
+  have hsubEq : n - 48 - 4 * L - 4 * L - 4 * 5 - 4 * (2 * nG) - 4 * (2 * nO) =
+      n - (48 + 8 * L + (20 + 8 * nG + 8 * nO)) := by
+    rw [Nat.sub_sub, Nat.sub_sub, Nat.sub_sub, Nat.sub_sub, Nat.sub_sub]
+    congr 1; omega
+  rw [hsubEq, show 4 * (2 * nG) = 8 * nG by omega, show 4 * (2 * nO) = 8 * nO by omega,
+    show (48#64 : BitVec 64) = 48 from rfl,
+    show BitVec.ofNat 64 (4 * 5) = 20 from rfl] at h5
+  exact bi_sep_of_eq h5 (by ac_rfl)
 
 /-! ## 3. `bmc_init_wp` -/
 
@@ -142,7 +192,7 @@ public theorem bmc_init_wp (Γ : Env) :
         have := d.work_ptr.isLt; have := d.work_cap.isLt
         omega
       have hmReg := bytesMem_split_prefix_region_frame (m := m) hWorkLen hCap (by omega)
-        (R := Eq ((toBmcDesc d).At descPtr) ⋆ R) (by framecalc using hm)
+        (R := Eq ((toBmcDesc d).At descPtr) ⋆ R) (bi_sep_of_eq hm (by ac_rfl))
       obtain ⟨s0, hm0⟩ := region_to_wcCtxMem_frame hmReg
       rw [wcCtxMem_eq_At] at hm0
       clear hm hmReg
@@ -191,8 +241,6 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
           BitVec.setWidth 64 s.I + BitVec.setWidth 64 s.L),
         BitVec.setWidth 32 (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64),
         d.prop, d.k⟩).At T) ⋆
-      (array (t := i32) (T + 48) lm0 ⋆
-      (array (t := i32) (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat)) lm1 ⋆
       (array (t := i32) (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
           BitVec.ofNat 64 (4 * s.L.toNat)) [843269443#32, 2#32,
         BitVec.setWidth 32 ((BitVec.setWidth 64 d.k + 1#64) * BitVec.setWidth 64 s.I +
@@ -200,17 +248,19 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
         BitVec.setWidth 32 ((BitVec.setWidth 64 d.k + 1#64) *
           (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64)),
         BitVec.setWidth 32 (BitVec.setWidth 64 d.k + 1#64)] ⋆
-      (array (t := i32) (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
+      (array (t := i32) (T + 48) lm0 ⋆
+      array (t := i32) (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat)) lm1 ⋆
+      array (t := i32) (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
           BitVec.ofNat 64 (4 * s.L.toNat) + 20) gJ ⋆
-      (array (t := i32) (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
+      array (t := i32) (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
           BitVec.ofNat 64 (4 * s.L.toNat) + 20 +
           BitVec.ofNat 64 (8 * ((d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1)))) oJ ⋆
-      (region (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat) + BitVec.ofNat 64 (4 * s.L.toNat) + 20 +
+      region (T + 48 + BitVec.ofNat 64 (4 * s.L.toNat) + BitVec.ofNat 64 (4 * s.L.toNat) + 20 +
           BitVec.ofNat 64 (8 * ((d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1))) +
           BitVec.ofNat 64 (8 * (d.k.toNat + 1)))
           (s.work_cap.toNat - wcNeedBytes s - (48 + 8 * s.L.toNat + (20 + 8 * ((d.k.toNat + 1) *
             (s.A.toNat + s.C.toNat + 1)) + 8 * (d.k.toNat + 1)))) ⋆
-      (Eq ((toWcCtx s).At s.work_ptr) ⋆ (Eq ((toBmcDesc d).At descPtr) ⋆ R))))))))) m) :
+      Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R))) m) :
     T = bmcTail s ∧
       ∃ (b : BmcCtxState) (lm0 lm1 gJ oJ : List (BitVec 32)),
         b.prop = d.prop ∧ b.k = d.k ∧
@@ -234,17 +284,34 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
   subst hT
   have hTN := bmc_tail_toNat hPtrs hNw
   have hNeed := hPtrs.2.2.2.2.2.2.2
-  have hL32 : s.L.toNat < 2 ^ 32 := s.L.isLt
-  have hK32 : d.k.toNat < 2 ^ 32 := d.k.isLt
+  have h32_64 : ∀ x : BitVec 32, x.toNat < 2 ^ 64 := fun x => Nat.lt_trans x.isLt (by decide)
   have hBlkLe : s.A.toNat + s.C.toNat + 1 ≤ (d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1) :=
-    Nat.le_mul_of_pos_left _ (by omega)
-  have hIle : s.I.toNat ≤ (d.k.toNat + 1) * s.I.toNat := Nat.le_mul_of_pos_left _ (by omega)
+    Nat.le_mul_of_pos_left _ (Nat.succ_pos _)
   have h4L : 4#64 * BitVec.setWidth 64 s.L = BitVec.ofNat 64 (4 * s.L.toNat) := by
-    apply BitVec.eq_of_toNat_eq; wnf; omega
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_mul, BitVec.toNat_setWidth, show (4#64 : BitVec 64).toNat = 4 from rfl,
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (h32_64 _)]
+  have hAC1_64 : (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64).toNat =
+      s.A.toNat + s.C.toNat + 1 := by
+    have hlt1 : s.A.toNat + s.C.toNat < 2 ^ 64 :=
+      (fun a c (ha : a < 2 ^ 32) (hc : c < 2 ^ 32) => by omega)
+        s.A.toNat s.C.toNat s.A.isLt s.C.isLt
+    have hlt2 : s.A.toNat + s.C.toNat + 1 < 2 ^ 64 :=
+      (fun a c (ha : a < 2 ^ 32) (hc : c < 2 ^ 32) => by omega)
+        s.A.toNat s.C.toNat s.A.isLt s.C.isLt
+    rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
+      show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (h32_64 _),
+      Nat.mod_eq_of_lt (h32_64 _), Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
+  have hK1_64 : (BitVec.setWidth 64 d.k + 1#64).toNat = d.k.toNat + 1 := by
+    rw [BitVec.toNat_add, BitVec.toNat_setWidth, show (1#64 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (h32_64 _),
+      Nat.mod_eq_of_lt ((fun k (hk : k < 2 ^ 32) => by omega) d.k.toNat d.k.isLt)]
+  have ⟨hG_lt64m, hKI_lt64m, hKIL_lt64m⟩ := bi_nodes_parts hNodes
   have hG64 : ((BitVec.setWidth 64 d.k + 1#64) *
       (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64)).toNat =
       (d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1) := by
-    wnf; omega
+    rw [BitVec.toNat_mul, hK1_64, hAC1_64,
+      Nat.mod_eq_of_lt (Nat.lt_trans hG_lt64m (by decide))]
   have h8G : 8#64 * ((BitVec.setWidth 64 d.k + 1#64) *
       (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64)) =
       BitVec.ofNat 64 (8 * ((d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1))) := by
@@ -254,18 +321,29 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
   have hNpi32 : (BitVec.setWidth 32 ((BitVec.setWidth 64 d.k + 1#64) *
       BitVec.setWidth 64 s.I + BitVec.setWidth 64 s.L)).toNat =
       (d.k.toNat + 1) * s.I.toNat + s.L.toNat := by
-    wnf; omega
+    have hKI_lt : (d.k.toNat + 1) * s.I.toNat < 2 ^ 64 :=
+      Nat.lt_trans hKI_lt64m (by decide)
+    have hKIL_lt : (d.k.toNat + 1) * s.I.toNat + s.L.toNat < 2 ^ 32 :=
+      Nat.lt_trans hKIL_lt64m (by decide)
+    rw [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_mul, hK1_64,
+      BitVec.toNat_setWidth, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (h32_64 _),
+      Nat.mod_eq_of_lt (h32_64 _), Nat.mod_eq_of_lt hKI_lt,
+      Nat.mod_eq_of_lt (Nat.lt_trans hKIL_lt (by decide)), Nat.mod_eq_of_lt hKIL_lt]
   have hBlk32 : (BitVec.setWidth 32
       (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64)).toNat =
       s.A.toNat + s.C.toNat + 1 := by
-    wnf; omega
+    rw [BitVec.toNat_setWidth, hAC1_64,
+      Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt hBlkLe hG_lt64m)
+        (by decide))]
   have hNG32 : (BitVec.setWidth 32 ((BitVec.setWidth 64 d.k + 1#64) *
       (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64))).toNat =
       (d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1) := by
-    rw [BitVec.toNat_setWidth, hG64]; omega
+    rw [BitVec.toNat_setWidth, hG64,
+      Nat.mod_eq_of_lt (Nat.lt_trans hG_lt64m (by decide))]
   have hNo32 : (BitVec.setWidth 32 (BitVec.setWidth 64 d.k + 1#64)).toNat =
       d.k.toNat + 1 := by
-    wnf; omega
+    rw [BitVec.toNat_setWidth, hK1_64,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hKo (by decide))]
   rw [h4L, h8G] at hm
   refine ⟨rfl, ⟨bmcTail s + 48#64, bmcTail s + 48#64 + BitVec.ofNat 64 (4 * s.L.toNat),
     bmcTail s + 48#64 + BitVec.ofNat 64 (4 * s.L.toNat) + BitVec.ofNat 64 (4 * s.L.toNat) +
@@ -277,12 +355,13 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
     BitVec.setWidth 32 (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64),
     d.prop, d.k⟩, lm0, lm1, gJ, oJ, rfl, rfl, hProp, hKo, hNpi32, hBlk32, ?_, ?_,
     hl0, hl1, ?_, ?_, ?_⟩
-  · dsimp only; rw [hNpi32, hBlk32]; simp only [cecMaxNodes]; omega
+  · dsimp only; rw [hNpi32, hBlk32]; exact hNodes
   · refine ⟨rfl, rfl, ?_, ?_, ?_⟩
     · dsimp only
       rw [BitVec.add_assoc _ (BitVec.ofNat 64 (4 * s.L.toNat)) 20#64, ← BitVec.ofNat_add]
     · dsimp only; rw [hBlk32]
-    · dsimp only; rw [hBlk32, hTN]; simp only [bmcCtxBytesNat]; omega
+    · dsimp only; rw [hBlk32, hTN]; simp only [bmcCtxBytesNat]
+      exact bi_tail_fit_arith hNeed hFitN
   · dsimp only; rw [hl3, hBlk32]
   · exact hl4
   · have hOutN : (bmcTail s + 48#64 + BitVec.ofNat 64 (4 * s.L.toNat) +
@@ -291,8 +370,13 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
         s.work_ptr.toNat + wcNeedBytes s + 48 + 8 * s.L.toNat + 20 +
           8 * ((d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1)) := by
       simp only [ptr_add_ofNat_assoc]
-      rw [bv_add_ofNat_toNat (by rw [hTN]; omega), hTN]
-      omega
+      have ⟨hSumLt', hSumEq⟩ := bi_outN_arith hNeed hNw hFitN
+      have hSumLt : (bmcTail s).toNat + (48 + 4 * s.L.toNat + 4 * s.L.toNat + 20 +
+          8 * ((d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1))) < 2 ^ 64 := hTN.symm ▸ hSumLt'
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hSumLt),
+        Nat.mod_eq_of_lt hSumLt, hTN]
+      exact hSumEq
     have hRest : bmcRestBytes s ⟨bmcTail s + 48#64,
         bmcTail s + 48#64 + BitVec.ofNat 64 (4 * s.L.toNat),
         bmcTail s + 48#64 + BitVec.ofNat 64 (4 * s.L.toNat) + BitVec.ofNat 64 (4 * s.L.toNat) +
@@ -304,7 +388,8 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
         BitVec.setWidth 32 (BitVec.setWidth 64 s.A + BitVec.setWidth 64 s.C + 1#64),
         d.prop, d.k⟩ = s.work_cap.toNat - wcNeedBytes s - (48 + 8 * s.L.toNat +
           (20 + 8 * ((d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1)) + 8 * (d.k.toNat + 1))) := by
-      unfold bmcRestBytes; dsimp only; rw [hOutN]; omega
+      unfold bmcRestBytes; dsimp only; rw [hOutN]
+      exact bi_rest_arith
     have hHdr : bmcHdrWords (BitVec.setWidth 32 ((BitVec.setWidth 64 d.k + 1#64) *
           BitVec.setWidth 64 s.I + BitVec.setWidth 64 s.L)).toNat
         ((d.k.toNat + 1) * (BitVec.setWidth 32
@@ -317,13 +402,14 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
           BitVec.setWidth 32 (BitVec.setWidth 64 d.k + 1#64)] := by
       simp only [bmcHdrWords, List.cons.injEq, and_true, true_and]
       refine ⟨?_, ?_, ?_⟩ <;> apply BitVec.eq_of_toNat_eq <;> rw [BitVec.toNat_ofNat]
-      · omega
-      · rw [hBlk32, hNG32]; omega
-      · rw [hNo32]; omega
+      · exact bi_hdr_mod (BitVec.isLt _)
+      · rw [hBlk32, hNG32]; exact bi_hdr_mod (Nat.lt_trans hG_lt64m (by decide))
+      · rw [hNo32]; exact bi_hdr_mod (Nat.lt_of_le_of_lt hKo (by decide))
     rw [hRest]
     dsimp only
     rw [hHdr, BitVec.add_sub_cancel, bmcCtxMem_eq_At]
-    framecalc using hm
+    rw [show (48 : BitVec 64) = 48#64 from rfl, show (20 : BitVec 64) = 20#64 from rfl] at hm
+    exact bi_sep_of_eq hm (by ac_rfl)
 
 /-- FrameCalc V2 WP soundness for `bmc_setup`. -/
 public theorem bmc_setup_wp (Γ : Env) :
@@ -352,27 +438,51 @@ public theorem bmc_setup_wp (Γ : Env) :
       rw [hTn] at hFit
       have hFitN : 48 + 8 * s.L.toNat + (20 + 8 * ((d.k.toNat + 1) *
           (s.A.toNat + s.C.toNat + 1)) + 8 * (d.k.toNat + 1)) ≤
-          s.work_cap.toNat - wcNeedBytes s := by omega
+          s.work_cap.toNat - wcNeedBytes s :=
+        bi_fitN_of_guard hNeed hNw hFit
       have hm1 : (region (bmcTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆
-          (Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R)) m := by
-        framecalc using hm
+          (Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R)) m :=
+        bi_sep_of_eq hm (by ac_rfl)
       obtain ⟨b0, lm0, lm1, hdr, gJ, oJ, hl0, hl1, hl2, hl3, hl4, hmC⟩ :=
-        bmc_carve hFitN (by omega) hm1
+        bmc_carve hFitN (bi_cap_sub_le_u64 hNw) hm1
       obtain ⟨a0, a1, a2, a3, a4, rfl⟩ :
           ∃ a0 a1 a2 a3 a4, hdr = [a0, a1, a2, a3, a4] := by
         match hdr, hl2 with
         | [a0, a1, a2, a3, a4], _ => exact ⟨a0, a1, a2, a3, a4, rfl⟩
       have hL32 : s.L.toNat < 2 ^ 32 := s.L.isLt
       have h4L : 4#64 * BitVec.setWidth 64 s.L = BitVec.ofNat 64 (4 * s.L.toNat) := by
-        apply BitVec.eq_of_toNat_eq; wnf; omega
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_mul, BitVec.toNat_setWidth, show (4#64 : BitVec 64).toNat = 4 from rfl,
+          BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hL32 (by decide))]
       have hTnz : bmcTail s ≠ 0#64 := by
         intro h0
         have h := congrArg BitVec.toNat h0
         rw [bmc_tail_toNat hPtrs hNw] at h
-        simp only [wcNeedBytes, wcCtxBytesNat, BitVec.toNat_ofNat] at h
-        omega
-      rw [← hT] at hmC
-      clear hm hm1
+        simp only [wcNeedBytes, wcCtxBytesNat, BitVec.toNat_ofNat, Nat.add_assoc] at h
+        exact bi_tnz_false h
+      let Rtail : Mem 64 → Prop :=
+        array (t := i32) (bmcTail s + 48) lm0 ⋆
+        array (t := i32) (bmcTail s + 48 + BitVec.ofNat 64 (4 * s.L.toNat)) lm1 ⋆
+        array (t := i32) (bmcTail s + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
+            BitVec.ofNat 64 (4 * s.L.toNat) + 20) gJ ⋆
+        array (t := i32) (bmcTail s + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
+            BitVec.ofNat 64 (4 * s.L.toNat) + 20 +
+            BitVec.ofNat 64 (8 * ((d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1)))) oJ ⋆
+        region (bmcTail s + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
+            BitVec.ofNat 64 (4 * s.L.toNat) + 20 +
+            BitVec.ofNat 64 (8 * ((d.k.toNat + 1) * (s.A.toNat + s.C.toNat + 1))) +
+            BitVec.ofNat 64 (8 * (d.k.toNat + 1)))
+            (s.work_cap.toNat - wcNeedBytes s - (48 + 8 * s.L.toNat + (20 + 8 * ((d.k.toNat + 1) *
+              (s.A.toNat + s.C.toNat + 1)) + 8 * (d.k.toNat + 1)))) ⋆
+        Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R
+      have hmC' : (Eq ((toBmcCtx b0).At (bmcTail s)) ⋆
+          array (t := i32) (bmcTail s + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
+            BitVec.ofNat 64 (4 * s.L.toNat)) [a0, a1, a2, a3, a4] ⋆ Rtail) m := by
+        dsimp only [Rtail]
+        exact bi_sep_of_eq hmC (by ac_rfl)
+      clear hm hm1 hmC
+      generalize hRtail : Rtail = RtailO at hmC'
+      rw [← hT] at hmC'
       sym =>
         fsteps_nogrp
         · ftactic =>
@@ -381,7 +491,9 @@ public theorem bmc_setup_wp (Γ : Env) :
         · ftactic =>
             intro _
             rename_i hmF hTz
-            subst_vars
+            rw [← hRtail] at hmF
+            dsimp only [Rtail] at hmF
+            rw [← hT] at hmF
             exact bmc_setup_post hT hPtrs hNw hProp hKo hNodes hFitN hl0 hl1 hl3 hl4 hmF
 
 end LeanQbe.T.Examples.Cec.Bmc.Proofs

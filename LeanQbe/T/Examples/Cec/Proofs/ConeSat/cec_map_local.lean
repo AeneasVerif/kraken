@@ -21,6 +21,7 @@ Proves `cec_map_local_wp` (`Γ`-parametric `Func.wp` soundness for `cec_map_loca
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -247,6 +248,19 @@ private theorem conePartialMap_insert {newLen newCap nv : Nat}
     have hmem := hall k (by omega)
     rwa [List.getElem?_set_ne (by omega)] at hmem
 
+private theorem ml_fit4 {n : Nat} (h : n < 2 ^ 32) : 4 * n ≤ 2 ^ 64 := by omega
+private theorem ml_lt_len {a b c d : Nat} (h1 : a < b) (h2 : b ≤ c) (h3 : d = c) : a < d := by omega
+private theorem ml_bv32_add1_lt {nv nl nc : Nat} {x : BitVec 32} (hx : x.toNat = nv)
+    (h1 : nv < nl) (h2 : nl ≤ nc) (h3 : nc < 2 ^ 32) :
+    (x + 1#32).toNat = nv + 1 ∧ nv < nv + 1 := by
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, hx,
+    Nat.mod_eq_of_lt (by omega)]
+  exact ⟨rfl, Nat.lt_succ_self _⟩
+private theorem ml_ne_of_lt {k nv : Nat} (h : k < nv) : nv ≠ k := by omega
+private theorem ml_ofNat32_toNat {k nv nl nc : Nat} (h1 : k < nv) (h2 : nv ≤ nl)
+    (h3 : nl ≤ nc) (h4 : nc < 2 ^ 32) : (BitVec.ofNat 32 k).toNat = k := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
 /-! ## `cec_map_local_wp` -/
 
 /-- WP soundness proof for `cec_map_local` against `cecMapLocalSpec`. -/
@@ -256,11 +270,9 @@ public theorem cec_map_local_wp (Γ : Env) :
   have hpm_copy := hpm
   rcases hpm with ⟨hn2l_len, hl2n_len, hnv_le, hcap_le, hfwd, hinj, hnone⟩
   have hcap_lt : s.new_cap.toNat < 2 ^ 32 := s.new_cap.isLt
-  have hnd_lt_cap : (lit >>> 1).toNat < n2l.length := by
-    have : (lit >>> 1).toNat = (lit >>> 1#32).toNat := rfl
-    omega
-  have hn2l_fit : 4 * n2l.length ≤ 2 ^ 64 := by omega
-  have hl2n_fit : 4 * l2n.length ≤ 2 ^ 64 := by omega
+  have hnd_lt_cap : (lit >>> 1).toNat < n2l.length := ml_lt_len hlit_lt hcap_le hn2l_len
+  have hn2l_fit : 4 * n2l.length ≤ 2 ^ 64 := hn2l_len.symm ▸ ml_fit4 hcap_lt
+  have hl2n_fit : 4 * l2n.length ≤ 2 ^ 64 := hl2n_len.symm ▸ ml_fit4 hcap_lt
   rw [cecCtxMem_eq_At] at hm
   unfold Func.wp cec_map_local_body
   sym =>
@@ -274,21 +286,20 @@ public theorem cec_map_local_wp (Γ : Env) :
             simpa [hidx, cecNone32] using hc
           rw [hval]
         have hnv_lt := conePartialMap_none_nv_lt hpm_copy hcap_lt hlit_lt hn2l_eq
-        have hnv_l2n : nv.toNat < l2n.length := by omega
+        have hnv_l2n : nv.toNat < l2n.length := ml_lt_len hnv_lt hcap_le hl2n_len
         sym =>
           fsteps
           tactic =>
             subst_vars
             have hpm' := conePartialMap_insert hpm_copy hcap_lt hlit_lt hn2l_eq
-            have hnv1 : (nv + 1#32).toNat = nv.toNat + 1 := by bv_omega
+            have ⟨hnv1, hnvLt1⟩ := ml_bv32_add1_lt rfl hnv_lt hcap_le hcap_lt
             have hnv_bv : BitVec.ofNat 32 nv.toNat = nv := BitVec.eq_of_toNat_eq (by simp)
             rw [hnv_bv, ← hnv1] at hpm'
             refine hpost ((nv <<< 1#32) ||| (lit &&& 1#32)) (nv + 1#32)
               (n2l.set (lit >>> 1).toNat nv) (l2n.set nv.toNat (lit >>> 1)) _
-              hpm' ⟨nv, ?_, by rw [hnv1]; omega, rfl⟩ ?_ ?_ ?_
-            · rw [List.getElem?_set_self (by omega)]
+              hpm' ⟨nv, List.getElem?_set_self hnd_lt_cap, hnv1.symm ▸ hnvLt1, rfl⟩ ?_ ?_ ?_
             · intro k hk
-              rw [List.getElem?_set_ne (by omega)]
+              rw [List.getElem?_set_ne (ml_ne_of_lt hk)]
             · intro nd hnd hne
               rw [List.getElem?_set_ne (Ne.symm hne)]
             · rw [cecCtxMem_eq_At]
@@ -302,9 +313,10 @@ public theorem cec_map_local_wp (Γ : Env) :
           intro h
           apply hc
           simpa [hidx, cecNone32] using h
-        obtain ⟨k, hk, _, hv_eq⟩ := conePartialMap_lookup_lt hpm_copy hcap_lt (by omega) hget hne
+        obtain ⟨k, hk, _, hv_eq⟩ := conePartialMap_lookup_lt hpm_copy hcap_lt
+          (Nat.lt_of_lt_of_le hlit_lt hcap_le) hget hne
         have hv_lt : (n2l[(lit >>> 1).toNat]'hnd_lt_cap).toNat < nv.toNat := by
-          rw [hv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          rw [hv_eq, ml_ofNat32_toNat hk hnv_le hcap_le hcap_lt]
           exact hk
         refine hpost _ nv n2l l2n m hpm_copy ⟨n2l[(lit >>> 1).toNat]'hnd_lt_cap, hget, hv_lt, rfl⟩
           (fun _ _ => rfl) (fun _ _ _ => rfl) ?_

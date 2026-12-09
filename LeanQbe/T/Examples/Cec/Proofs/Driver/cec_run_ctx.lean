@@ -24,6 +24,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -37,6 +38,37 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Bitblast.Ref
 open Std.ExtHashMap
+
+private def rcCtxRest (s : CecCtxState) (b : CecBufs) (probBs hintsBs : List UInt8)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 s.orig_aig b.origW ⋆ array64 s.new_aig b.newW ⋆ array (t := i32) s.subst b.sub ⋆
+    bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
+    array (t := i32) s.ht b.ht ⋆ array64 s.out_pairs b.outW ⋆
+    array (t := i32) s.node_to_local b.n2l ⋆ array (t := i32) s.local_to_node b.l2n ⋆
+    array (t := i32) s.cone_buf b.cone ⋆ array (t := i32) s.lits_buf b.lits ⋆
+    bytesMem s.dimacs_buf b.dimBs ⋆
+    cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
+      (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
+    bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs ⋆ R
+
+private theorem rc_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private theorem rc_split_ctx {cxPtr : BitVec 64} {s : CecCtxState} {b : CecBufs}
+    {probBs hintsBs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    (hcx : cxPtr = s.work_base) (hm : (cecFullMem s b probBs hintsBs ⋆ R) m) :
+    (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ rcCtxRest s b probBs hintsBs R) m := by
+  unfold cecFullMem cecArenaMem at hm
+  rw [← hcx, cecCtxMem_eq_At] at hm
+  unfold rcCtxRest; exact rc_sep_of_eq hm (by ac_rfl)
+
+private theorem rc_op_step {opI nOps : BitVec 32} (h : opI.toNat < nOps.toNat) :
+    (opI + 1#32).toNat ≤ nOps.toNat ∧
+      nOps.toNat - (opI + 1#32).toNat < nOps.toNat - opI.toNat := by
+  have h1 : (opI + 1#32).toNat = opI.toNat + 1 := by
+    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) nOps.isLt)
+  exact ⟨by omega, by omega⟩
 
 private theorem cec_run_collapse_exit {s0 s' : CecCtxState} {b' : CecBufs}
     {probBs hintsBs : List UInt8} {orig ng' : Aig} {outs : List (UInt32 × UInt32)}
@@ -65,10 +97,10 @@ private theorem cec_run_collapse_exit {s0 s' : CecCtxState} {b' : CecBufs}
         workBs'.length = s'.work_end.toNat - s'.work_base.toNat ∧
         (bytesMem s'.work_base workBs' ⋆
           (bytesMem s'.prob_ptr probBs ⋆ bytesMem s'.hints_ptr hintsBs ⋆ R)) m' :=
-    cecArenaMem_collapse_toNat_frame hex'.1.1 (by framecalc using hm')
+    cecArenaMem_collapse_toNat_frame hex'.1.1 (rc_sep_of_eq hm' (by ac_rfl))
   rw [hwb, hwe] at hwl
   rw [hwb, hpp, hhp] at hrm
-  exact hQ res workBs' m' hwl hdom hacc hsat (by framecalc using hrm)
+  exact hQ res workBs' m' hwl hdom hacc hsat (rc_sep_of_eq hrm (by ac_rfl))
 
 private theorem cec_run_ctx_loop_wp {Γ : Env}
     (hExec : ∀ xs m Q X, cecExecHintOpSpec xs m Q X →
@@ -164,32 +196,23 @@ private theorem cec_run_ctx_loop_wp {Γ : Env}
   · intro J ⟨opI, sI, bI, ngI⟩ mI ⟨hiLe, hwbI, hweI, hppI, hpeI, hhpI, hheI, hnopsI, hexI, hmI⟩
       hStep
     dsimp only [Blocks.get, proj]
-    have hmLoad := hmI
-    unfold cecFullMem cecArenaMem at hmLoad
-    rw [hwbI, ← hcx, cecCtxMem_eq_At] at hmLoad
+    have hmLoad := rc_split_ctx (hcx.trans hwbI.symm) hmI
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hiLt : opI.toNat < s.n_ops.toNat := by
-            have hlt : opI.toNat < sI.n_ops.toNat := by assumption
-            rw [hnopsI] at hlt; exact hlt
+          have hiLt : opI.toNat < s.n_ops.toNat := hnopsI ▸ ‹opI.toNat < sI.n_ops.toNat›
           apply wp_call_of_spec
           apply hExec
           simp only [vals, Arg.val]
           refine ⟨sI, bI, probBs, hintsBs, orig, ngI, outs, R,
             by rw [hcx, hwbI], hexI, hnEmp, hmI, ?_⟩
           intro ok s' b' ng' m' hex' hfields' hm'
+          have ⟨hi1Le, hiDec⟩ := rc_op_step hiLt
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hi1Lt : opI.toNat + 1 < 2 ^ 32 := by
-                  have := s.n_ops.isLt; omega
-                have hi1Nat : (opI + 1#32).toNat = opI.toNat + 1 := by
-                  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt hi1Lt]
-                apply hStep (opI + 1#32, s', b', ng') m'
-                  (by dsimp only [μ]; rw [hi1Nat]; omega)
-                exact ⟨by rw [hi1Nat]; omega,
+                apply hStep (opI + 1#32, s', b', ng') m' hiDec
+                exact ⟨hi1Le,
                   by rw [hfields'.1, hwbI], by rw [hfields'.2.1, hweI],
                   by rw [hfields'.2.2.1, hppI], by rw [hfields'.2.2.2.1, hpeI],
                   by rw [hfields'.2.2.2.2.1, hhpI],
@@ -228,9 +251,7 @@ public theorem cec_run_ctx_wp (Γ : Env)
       Func.wp Γ cec_run_ctx_body xs m Q X := by
   rintro ⟨cxPtr, ⟨⟩⟩ m Q X
     ⟨s, b, probBs, hintsBs, orig, ng, outs, R, hcx, hex, hle, hm, hQ⟩
-  have hmLoad := hm
-  unfold cecFullMem cecArenaMem at hmLoad
-  rw [← hcx, cecCtxMem_eq_At] at hmLoad
+  have hmLoad := rc_split_ctx hcx hm
   sym =>
     fsteps_nogrp
     · ftactic =>

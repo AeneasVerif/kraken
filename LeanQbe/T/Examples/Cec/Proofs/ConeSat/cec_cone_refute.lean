@@ -29,6 +29,7 @@ Proves `cec_cone_refute_wp` (`Γ`-parametric `Func.wp` soundness for `cec_cone_r
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -39,6 +40,40 @@ open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.ConeSat
 open LeanQbe.T.Examples.Cec.Src.ConeSat
 open LeanQbe.T.Examples.Cec.Proofs.Common
+
+private def crOuterRest (s : CecCtxState) (newW : List (BitVec 64))
+    (n2l l2n cone lits : List (BitVec 32)) (dimBs : List UInt8)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
+  array (t := i32) s.local_to_node l2n ⋆ array (t := i32) s.cone_buf cone ⋆
+  array (t := i32) s.lits_buf lits ⋆ bytesMem s.dimacs_buf dimBs ⋆
+  cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
+    (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R
+
+private theorem cr_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private theorem cr_unpack_ctx {s : CecCtxState} {newW : List (BitVec 64)}
+    {n2l l2n cone lits : List (BitVec 32)} {dimBs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (coneSatMem s newW n2l l2n cone lits dimBs ⋆ R) m) :
+    (Eq ((toCecCtx s).toBytes.At s.work_base) ⋆
+      crOuterRest s newW n2l l2n cone lits dimBs R) m := by
+  unfold coneSatMem at hm; rw [cecCtxMem_eq_At] at hm
+  unfold crOuterRest; exact cr_sep_of_eq hm (by ac_rfl)
+
+private theorem cr_ge2_of_not_lt {a : BitVec 32} (h : ¬ a.toNat < (2 : BitVec 32).toNat) :
+    2 ≤ a.toNat := Nat.le_of_not_lt h
+
+private theorem cr_lt2_of_lt {a : BitVec 32} (h : a.toNat < (2 : BitVec 32).toNat) :
+    a.toNat < 2 := h
+
+private theorem cr_ushr1_lt {x n : BitVec 32} (h : ¬ n.toNat ≤ x.toNat / 2 ^ OfNat.ofNat 1) :
+    (x >>> 1).toNat < n.toNat := by
+  simp only [Nat.pow_one] at h
+  change (x >>> (1 : Nat)).toNat < n.toNat
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+  exact Nat.lt_of_not_le h
 
 /-! ## `cec_cone_refute_wp` -/
 
@@ -55,13 +90,7 @@ public theorem cec_cone_refute_wp (Γ : Env)
       hcx, haig, hclr, hl2n_len, hlits_len, hdim_cap, hdim_fit, hdim_len,
       hsubw_le, hbuf, hm, hQ⟩
   subst hcx
-  have hm_at : (Eq ((toCecCtx s).toBytes.At s.work_base) ⋆ array64 s.new_aig newW ⋆
-      array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
-      array (t := i32) s.cone_buf cone ⋆ array (t := i32) s.lits_buf lits ⋆
-      bytesMem s.dimacs_buf dimBs ⋆
-      cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-        (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R) m := by
-    unfold coneSatMem at hm; rw [cecCtxMem_eq_At] at hm; framecalc using hm
+  have hm_at := cr_unpack_ctx hm
   unfold Func.wp cec_cone_refute_body
   sym =>
     fsteps_nogrp
@@ -88,16 +117,8 @@ public theorem cec_cone_refute_wp (Γ : Env)
                   exact hQ false s n2l l2n lits dimBs m rfl hclr hl2n_len hlits_len
                     hdim_len hm (fun h => False.elim (Bool.noConfusion h))
               · tactic =>
-                  have ha_ge : 2 ≤ a.toNat := by
-                    simp only [show BitVec.toNat (2 : BitVec 32) = 2 from rfl] at *
-                    omega
-                  have ha_lt : (a >>> 1).toNat < s.new_len.toNat := by
-                    have h_nle : ¬ s.new_len.toNat ≤ a.toNat / 2 := by
-                      simpa only [Nat.pow_one] using
-                        ‹¬ s.new_len.toNat ≤ a.toNat / 2 ^ OfNat.ofNat 1›
-                    change (a >>> (1 : Nat)).toNat < s.new_len.toNat
-                    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-                    omega
+                  have ha_ge : 2 ≤ a.toNat := cr_ge2_of_not_lt ‹_›
+                  have ha_lt : (a >>> 1).toNat < s.new_len.toNat := cr_ushr1_lt ‹_›
                   sym =>
                     fsteps_nogrp
                     fjoin0 (fun (ml : Mem 64) =>
@@ -119,7 +140,9 @@ public theorem cec_cone_refute_wp (Γ : Env)
                                     (s.kitten_ok != 0#32) s.kissat_hdr
                                     s.kitten_max_v.toNat ⋆ R),
                                 haig, hclr, hl2n_len, hbuf, ha_ge, ha_lt, hb_lt,
-                                (by rw [coneSatMem_eq_coneMapMem] at hm; framecalc using hm),
+                                (by
+                                  rw [coneSatMem_eq_coneMapMem] at hm
+                                  exact cr_sep_of_eq hm (by ac_rfl)),
                                 ?_⟩
                               intro ok nv n2l1 l2n1 m1 hm1 hinv1 hfail1
                               sym =>
@@ -133,8 +156,8 @@ public theorem cec_cone_refute_wp (Γ : Env)
                                           (s.work_end.toNat - s.sub_work.toNat)
                                           (s.kitten_ok != 0#32) s.kissat_hdr
                                           s.kitten_max_v.toNat ⋆
-                                        (bytesMem s.dimacs_buf dimBs ⋆ R)) m1 := by
-                                      framecalc using hm1
+                                        (bytesMem s.dimacs_buf dimBs ⋆ R)) m1 :=
+                                      cr_sep_of_eq hm1 (by ac_rfl)
                                     clear hm1
                                     refine LeanQbe.T.wp_call_of_spec _ _ (hKitten _ _ _ _ ?_)
                                     dsimp only [vals, Arg.val]
@@ -180,7 +203,7 @@ public theorem cec_cone_refute_wp (Γ : Env)
                                                         (s'.kitten_ok != 0#32) s'.kissat_hdr
                                                         s'.kitten_max_v.toNat ⋆ R)) ml := by
                                                   unfold coneSatMem at hml2
-                                                  framecalc using hml2
+                                                  exact cr_sep_of_eq hml2 (by ac_rfl)
                                                 clear hml2
                                                 refine LeanQbe.T.wp_call_of_spec _ _
                                                   (hClear _ _ _ _ ?_)
@@ -202,7 +225,7 @@ public theorem cec_cone_refute_wp (Γ : Env)
                                                       lits1 dimBs' ⋆ R) m3 := by
                                                   unfold coneSatMem
                                                   rw [hwb_eq]
-                                                  framecalc using hm3
+                                                  exact cr_sep_of_eq hm3 (by ac_rfl)
                                                 sym =>
                                                   fsteps
                                                   tactic =>
@@ -225,14 +248,14 @@ public theorem cec_cone_refute_wp (Γ : Env)
                                             refine ⟨s, dimBs, rfl, hdim_len, ?_,
                                               fun _ => hunsat1 hr1⟩
                                             rw [coneSatMem_eq_coneMapMem]
-                                            framecalc using hm2
+                                            exact cr_sep_of_eq hm2 (by ac_rfl)
                                         · tactic =>
                                             have hr1 : refuted1 = false :=
                                               ‹refuted1 = false›
                                             have hm2_sat : (coneSatMem s newW n2l1 l2n1
                                                 cone lits1 dimBs ⋆ R) m2 := by
                                               rw [coneSatMem_eq_coneMapMem]
-                                              framecalc using hm2
+                                              exact cr_sep_of_eq hm2 (by ac_rfl)
                                             clear hm2
                                             refine LeanQbe.T.wp_call_of_spec _ _
                                               (hKissat _ _ _ _ ?_)
@@ -253,7 +276,7 @@ public theorem cec_cone_refute_wp (Γ : Env)
                                         (coneSatMem s newW n2l1 l2n1 cone lits dimBs ⋆
                                           R) m1 := by
                                       rw [coneSatMem_eq_coneMapMem]
-                                      framecalc using hm1
+                                      exact cr_sep_of_eq hm1 (by ac_rfl)
                                     exact hQ false s n2l1 l2n1 lits dimBs m1 rfl hclr1 hl2n1
                                       hlits_len hdim_len hm1_sat
                                       (fun h => False.elim (Bool.noConfusion h))
@@ -263,20 +286,14 @@ public theorem cec_cone_refute_wp (Γ : Env)
                             hlits_len hdim_len hm
                             (fun h => False.elim (Bool.noConfusion h))
                       · tactic =>
-                          refine ⟨fun _ => by
-                            have h_nle : ¬ s.new_len.toNat ≤ b.toNat / 2 := by
-                              simpa only [Nat.pow_one] using
-                                ‹¬ s.new_len.toNat ≤ b.toNat / 2 ^ OfNat.ofNat 1›
-                            change (b >>> (1 : Nat)).toNat < s.new_len.toNat
-                            rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-                              Nat.pow_one]
-                            omega, rfl⟩
+                          exact ⟨fun _ => cr_ushr1_lt ‹_›, rfl⟩
                       · tactic =>
-                          refine ⟨fun hb2 => by exfalso; bv_omega, rfl⟩
+                          exact ⟨fun hb2 =>
+                            False.elim (‹¬ (2 : BitVec 32).toNat ≤ b.toNat› hb2), rfl⟩
       · fsteps
         · tactic =>
-            refine ⟨Or.inr ⟨rfl, rfl, by bv_omega⟩, rfl⟩
+            exact ⟨Or.inr ⟨rfl, rfl, cr_lt2_of_lt ‹_›⟩, rfl⟩
         · tactic =>
-            refine ⟨Or.inl ⟨rfl, rfl, by bv_omega⟩, rfl⟩
+            exact ⟨Or.inl ⟨rfl, rfl, cr_ge2_of_not_lt ‹_›⟩, rfl⟩
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSat
