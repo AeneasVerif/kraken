@@ -144,7 +144,7 @@ theorem waCheckWireLo_wp (Γ : Env) :
     ⟨aigBs, wordBs, witBs, s, R1, R2, hAWf, hWWf, hWitWf, hsLt, houtFit, houtBd, hPrior,
       hstOffEq, hslotEq, houtPtrEq, houtWEq, hmW, hmWit, hQ⟩
   subst hstOffEq hslotEq houtPtrEq houtWEq
-  rcases hAWf with ⟨_, _, _, _, _⟩
+  rcases hAWf with ⟨_, _, _, _, _, _⟩
   rcases hWWf with ⟨hW32, hW64, _, _, hInSBd, hRegSBd, hOutSBd, hStBd, hCBd, hWLen⟩
   rcases hWitWf with ⟨hWit16, hWit64, hSlotsEq, hWitLen⟩
   let nInS := (rdU32At wordBs 4).toNat; let nRegS := (rdU32At wordBs 8).toNat
@@ -586,7 +586,7 @@ theorem waCheckWireHi_wp (Γ : Env) :
     ⟨aigBs, wordBs, witBs, s, R1, R2, hAWf, hWWf, hWitWf, hsLt, houtFit, houtBd, hPrior,
       hstOffEq, hslotEq, houtPtrEq, houtWEq, hmW, hmWit, hQ⟩
   subst hstOffEq hslotEq houtPtrEq houtWEq
-  rcases hAWf with ⟨_, _, _, _, _⟩
+  rcases hAWf with ⟨_, _, _, _, _, _⟩
   rcases hWWf with ⟨hW32, hW64, _, _, hInSBd, hRegSBd, hOutSBd, hStBd, hCBd, hWLen⟩
   rcases hWitWf with ⟨hWit16, hWit64, hSlotsEq, hWitLen⟩
   let nInS := (rdU32At wordBs 4).toNat; let nRegS := (rdU32At wordBs 8).toNat
@@ -1046,6 +1046,7 @@ theorem waCheckWireOp_wp (Γ : Env)
 
 private theorem stmtWitOk_of_shift_raw {aigBs wordBs witBs : List UInt8}
     {nInS nRegS nOutS nSt nC nSlots nSL nAux s : Nat} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat), g.nodes[i]'(by omega) =
@@ -1109,7 +1110,7 @@ private theorem stmtWitOk_of_shift_raw {aigBs wordBs witBs : List UInt8}
          else rdU32At witBs (auxBase + 4 * (ax0 + 3 * p0 * (p - 1) + j)))
         (rdU32At witBs (auxBase + 4 * (ax0 + 3 * p0 * p + p0 + 2 * j)))
         (rdU32At witBs (auxBase + 4 * (ax0 + 3 * p0 * p + p0 + 2 * j + 1))) := by
-    have hi := checkIteRaw_to_aig hA hSz hNd (hst p hp j hj)
+    have hi := checkIteRaw_to_aig hMag hA hSz hNd (hst p hp j hj)
     have hfn : (fun j' => if p = 0 then rdU32At witBs (slBase + 4 * aOff + 4 * j')
         else rdU32At witBs (auxBase + 4 * ax0 + 12 * p0 * (p - 1) + 4 * j')) =
       (fun j' => if p = 0 then rdU32At witBs (slBase + 4 * (aOff + j'))
@@ -1146,6 +1147,7 @@ private theorem stmtWitOk_of_shift_raw {aigBs wordBs witBs : List UInt8}
 
 private theorem stmtWitOk_of_cmp_raw {aigBs wordBs witBs : List UInt8}
     {nInS nRegS nOutS nSt nC nSlots nSL nAux s : Nat} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat), g.nodes[i]'(by omega) =
@@ -1221,7 +1223,7 @@ private theorem stmtWitOk_of_cmp_raw {aigBs wordBs witBs : List UInt8}
       have hLastC : rdU32At witBs (auxBase + 4 * ax0 + 36 * (p0 - 1) + 32) =
           rdU32At witBs (auxBase + 4 * (ax0 + 9 * (p0 - 1) + 8)) := rdU32At_congr (by omega)
       refine ⟨fun j hj => ?_, by simpa only [hSlO, hLastC] using hcmp.2⟩
-      have hfa := checkFaRaw_to_aig hA hSz hNd (hcmp.1 j hj)
+      have hfa := checkFaRaw_to_aig hMag hA hSz hNd (hcmp.1 j hj)
       have hA' : rdU32At witBs (slBase + 4 * aOff + 4 * j) =
           rdU32At witBs (slBase + 4 * (aOff + j)) := rdU32At_congr (by omega)
       have hB' : rdU32At witBs (slBase + 4 * bOff + 4 * j) =
@@ -1243,6 +1245,7 @@ private theorem stmtWitOk_of_cmp_raw {aigBs wordBs witBs : List UInt8}
 
 private theorem stmtWitOk_of_addsub_raw {aigBs wordBs witBs : List UInt8}
     {nInS nRegS nOutS nSt nC nSlots nSL nAux s : Nat} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat), g.nodes[i]'(by omega) =
@@ -1296,7 +1299,7 @@ private theorem stmtWitOk_of_addsub_raw {aigBs wordBs witBs : List UInt8}
         (rdU32At witBs (auxBase + 4 * (ax0 + 8 * j + 4)))
         (rdU32At witBs (auxBase + 4 * (ax0 + 8 * j + 5)))
         (rdU32At witBs (auxBase + 4 * (ax0 + 8 * j + 6))) := by
-    have hf := checkFaRaw_to_aig hA hSz hNd (hfa j hj)
+    have hf := checkFaRaw_to_aig hMag hA hSz hNd (hfa j hj)
     have hO' : rdU32At witBs (slBase + 4 * outOff + 4 * j) =
         rdU32At witBs (slBase + 4 * (outOff + j)) := rdU32At_congr (by omega)
     have hA' : rdU32At witBs (slBase + 4 * aOff + 4 * j) =
@@ -1326,6 +1329,7 @@ private theorem stmtWitOk_of_addsub_raw {aigBs wordBs witBs : List UInt8}
 
 private theorem stmtWitOk_of_mul_raw {aigBs wordBs witBs : List UInt8}
     {nInS nRegS nOutS nSt nC nSlots nSL nAux s : Nat} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat), g.nodes[i]'(by omega) =
@@ -1396,7 +1400,7 @@ private theorem stmtWitOk_of_mul_raw {aigBs wordBs witBs : List UInt8}
       rdU32At witBs (auxBase + 4 * (ax0 + 3 * p0 + 12 * p0 * (k - 1) + j)) :=
     rdU32At_congr (by rw [h48]; omega)
   refine ⟨fun j hj => ?_, fun k hk1 hk2 => ⟨fun j hj => ?_, fun j hj => ?_⟩, fun j hj => ?_⟩
-  · have hi := checkIteRaw_to_aig hA hSz hNd (hst0 j hj)
+  · have hi := checkIteRaw_to_aig hMag hA hSz hNd (hst0 j hj)
     have hA0 : rdU32At witBs (auxBase + 4 * ax0 + 4 * j) =
         rdU32At witBs (auxBase + 4 * (ax0 + j)) := rdU32At_congr (by omega)
     have hB0 : rdU32At witBs (slBase + 4 * bOff) =
@@ -1408,7 +1412,7 @@ private theorem stmtWitOk_of_mul_raw {aigBs wordBs witBs : List UInt8}
     have hX1 : rdU32At witBs (auxBase + 4 * ax0 + 4 * p0 + 8 * j + 4) =
         rdU32At witBs (auxBase + 4 * (ax0 + p0 + 2 * j + 1)) := rdU32At_congr (by omega)
     simpa only [↓reduceIte, hA0, hB0, hAj, hX0, hX1] using hi
-  · have hi := checkIteRaw_to_aig hA hSz hNd ((hstg k hk1 hk2).1 j hj)
+  · have hi := checkIteRaw_to_aig hMag hA hSz hNd ((hstg k hk1 hk2).1 j hj)
     have hBk : rdU32At witBs (slBase + 4 * bOff + 4 * k) =
         rdU32At witBs (slBase + 4 * (bOff + k)) := rdU32At_congr (by omega)
     have hCond :
@@ -1426,7 +1430,7 @@ private theorem stmtWitOk_of_mul_raw {aigBs wordBs witBs : List UInt8}
         rdU32At witBs (auxBase + 4 * (ax0 + 3 * p0 + 12 * p0 * (k - 1) + p0 + 2 * j + 1)) :=
       rdU32At_congr (by rw [h48]; omega)
     simpa only [hTm, hBk, hCond, hX0, hX1] using hi
-  · have hf := checkFaRaw_to_aig hA hSz hNd ((hstg k hk1 hk2).2 j hj)
+  · have hf := checkFaRaw_to_aig hMag hA hSz hNd ((hstg k hk1 hk2).2 j hj)
     have hCin : (if j = 0 then (0 : UInt32)
         else rdU32At witBs (auxBase + 4 * ax0 + 12 * p0 +
           48 * p0 * (k - 1) + 16 * p0 + 32 * (j - 1) + 28)) =
@@ -1472,8 +1476,8 @@ theorem waCheckGateHi_wp (Γ : Env)
   have hmA : (Eq (aigBs.At aig) ⋆ (Eq (wordBs.At word) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmW : (Eq (wordBs.At word) ⋆ (Eq (aigBs.At aig) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmWit : (Eq (witBs.At wit) ⋆ (Eq (aigBs.At aig) ⋆ Eq (wordBs.At word) ⋆ R)) m := sep_ac hm
-  have hAWf' := hAWf
-  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen⟩
+  have hAWf' := hAWf.toAigGatesWf
+  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen, hAMag⟩
   rcases hWWf with ⟨hW32, hW64, _, _, hInSBd, hRegSBd, hOutSBd, hStBd, hCBd, hWLen⟩
   rcases hWitWf with ⟨hWit16, hWit64, hSlotsEq, hWitLen⟩
   let nInS := (rdU32At wordBs 4).toNat; let nRegS := (rdU32At wordBs 8).toNat
@@ -1633,7 +1637,7 @@ theorem waCheckGateHi_wp (Γ : Env)
             dsimp only [StmtWitOk]; rw [show (rdU32At wordBs stOff).toNat = 19 from ht19N]
             refine ⟨houtFit, houtBd, hwEqN, hcLtN, htLtN, hfLtN, hcWEqN, htWEqN, hfWEqN, haxFitN,
               fun j hj => ?_⟩
-            simpa [Nat.add_zero] using checkIteRaw_to_aig hA hSz hNd (hAll j hj)⟩))
+            simpa [Nat.add_zero] using checkIteRaw_to_aig hAMag hA hSz hNd (hAll j hj)⟩))
         ?_
         (fun _ L _ hL => by
           t_wp_unfold
@@ -1770,7 +1774,8 @@ theorem waCheckGateHi_wp (Γ : Env)
               rcases h with rfl | ⟨rfl, hst, hcp⟩
               · exact Or.inl rfl
               · exact Or.inr ⟨rfl, fun g hA hSz hNd =>
-                  stmtWitOk_of_shift_raw hA hSz hNd (show tag = 8 ∨ tag = 9 ∨ tag = 10 by omega)
+                  stmtWitOk_of_shift_raw hAMag hA hSz hNd (show tag = 8 ∨ tag = 9 ∨
+                    tag = 10 by omega)
                     houtFit houtBd hwEqN hwBdN hnwBdN haLtN hsLtN haWEqN hsWEqN haxFitN hst
                     hcp⟩⟩⟩)
         fun ⟨rc, ⟨⟩⟩ m1 ⟨hm1', hrc⟩ => by rcases hm1' with rfl; t_wp_unfold; exact hQ rc hrc
@@ -1840,8 +1845,8 @@ theorem waCheckGateHi_wp (Γ : Env)
                   refine ⟨houtFit, houtBd, hwEq1N, haLtN, hbLtN, haWEqN, hbWEqN, haxFitN,
                     fun j hj => ?_, ?_⟩
                   · obtain ⟨hx, ha⟩ := hch j hj
-                    have hx' := checkXorRaw_to_aig hA hSz hNd hx
-                    have ha' := checkAndRaw_to_aig hA hSz hNd ha
+                    have hx' := checkXorRaw_to_aig hAMag hA hSz hNd hx
+                    have ha' := checkAndRaw_to_aig hAMag hA hSz hNd ha
                     have hSlA : rdU32At witBs (slBase + 4 * aOff + 4 * j) =
                         rdU32At witBs (slBase + 4 * (aOff + j)) := rdU32At_congr (by omega)
                     have hSlB : rdU32At witBs (slBase + 4 * bOff + 4 * j) =
@@ -1899,7 +1904,8 @@ theorem waCheckGateHi_wp (Γ : Env)
                 rcases h with rfl | ⟨rfl, hcmp⟩
                 · exact Or.inl rfl
                 · exact Or.inr ⟨rfl, fun g hA hSz hNd =>
-                    stmtWitOk_of_cmp_raw hA hSz hNd (show tag = 12 ∨ tag = 13 by omega) houtFit
+                    stmtWitOk_of_cmp_raw hAMag hA hSz hNd (show tag = 12 ∨
+                      tag = 13 by omega) houtFit
                       houtBd hwEq1N haLtN hbLtN haWEqN hbWEqN haxFitN hcmp⟩⟩⟩)
           fun ⟨rc, ⟨⟩⟩ m1 ⟨hm1', hrc⟩ => by rcases hm1' with rfl; t_wp_unfold; exact hQ rc hrc
 
@@ -1920,8 +1926,8 @@ theorem waCheckGateLo_wp (Γ : Env)
   have hmA : (Eq (aigBs.At aig) ⋆ (Eq (wordBs.At word) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmW : (Eq (wordBs.At word) ⋆ (Eq (aigBs.At aig) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmWit : (Eq (witBs.At wit) ⋆ (Eq (aigBs.At aig) ⋆ Eq (wordBs.At word) ⋆ R)) m := sep_ac hm
-  have hAWf' := hAWf
-  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen⟩
+  have hAWf' := hAWf.toAigGatesWf
+  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen, hAMag⟩
   rcases hWWf with ⟨hW32, hW64, _, _, hInSBd, hRegSBd, hOutSBd, hStBd, hCBd, hWLen⟩
   rcases hWitWf with ⟨hWit16, hWit64, hSlotsEq, hWitLen⟩
   let nInS := (rdU32At wordBs 4).toNat; let nRegS := (rdU32At wordBs 8).toNat
@@ -2058,7 +2064,7 @@ theorem waCheckGateLo_wp (Γ : Env)
           exact hQ 1#64 (Or.inr ⟨rfl, fun g hA hSz hNd => by
             dsimp only [StmtWitOk]; rw [show (rdU32At wordBs stOff).toNat = 2 from ht2N]
             exact ⟨houtFit, houtBd, hwEqN, haLtN, hbLtN, haWEqN, hbWEqN,
-              fun j hj => checkAndRaw_to_aig hA hSz hNd (hAll j hj)⟩⟩))
+              fun j hj => checkAndRaw_to_aig hAMag hA hSz hNd (hAll j hj)⟩⟩))
         ?_
         (fun _ L _ hL => by
           t_wp_unfold
@@ -2129,7 +2135,7 @@ theorem waCheckGateLo_wp (Γ : Env)
             exact hQ 1#64 (Or.inr ⟨rfl, fun g hA hSz hNd => by
               dsimp only [StmtWitOk]; rw [show (rdU32At wordBs stOff).toNat = 3 from ht3N]
               exact ⟨houtFit, houtBd, hwEqN, haLtN, hbLtN, haWEqN, hbWEqN,
-                fun j hj => checkOrRaw_to_aig hA hSz hNd (hAll j hj)⟩⟩))
+                fun j hj => checkOrRaw_to_aig hAMag hA hSz hNd (hAll j hj)⟩⟩))
           ?_
           (fun _ L _ hL => by
             t_wp_unfold
@@ -2207,7 +2213,7 @@ theorem waCheckGateLo_wp (Γ : Env)
               exact hQ 1#64 (Or.inr ⟨rfl, fun g hA hSz hNd => by
                 dsimp only [StmtWitOk]; rw [show (rdU32At wordBs stOff).toNat = 4 from ht4N]
                 exact ⟨houtFit, houtBd, hwEqN, haLtN, hbLtN, haWEqN, hbWEqN, haxFitN,
-                  fun j hj => checkXorRaw_to_aig hA hSz hNd (hAll j hj)⟩⟩))
+                  fun j hj => checkXorRaw_to_aig hAMag hA hSz hNd (hAll j hj)⟩⟩))
             ?_
             (fun _ L _ hL => by
               t_wp_unfold
@@ -2297,7 +2303,8 @@ theorem waCheckGateLo_wp (Γ : Env)
                   rcases h with rfl | ⟨rfl, hfa⟩
                   · exact Or.inl rfl
                   · exact Or.inr ⟨rfl, fun g hA hSz hNd =>
-                      stmtWitOk_of_addsub_raw hA hSz hNd (show tag = 5 ∨ tag = 6 by omega) houtFit
+                      stmtWitOk_of_addsub_raw hAMag hA hSz hNd (show tag = 5 ∨
+                        tag = 6 by omega) houtFit
                         houtBd hwEqN haLtN hbLtN haWEqN hbWEqN haxFitN hfa⟩⟩⟩)
             fun ⟨rc, ⟨⟩⟩ m1 ⟨hm1', hrc⟩ => by rcases hm1' with rfl; t_wp_unfold; exact hQ rc hrc
         -- Case 7: mul
@@ -2342,7 +2349,8 @@ theorem waCheckGateLo_wp (Γ : Env)
                     rcases h with rfl | ⟨rfl, hmul⟩
                     · exact Or.inl rfl
                     · exact Or.inr ⟨rfl, fun g hA hSz hNd =>
-                        stmtWitOk_of_mul_raw hA hSz hNd ht7N (show 0 < p0 by omega) houtFit houtBd
+                        stmtWitOk_of_mul_raw hAMag hA hSz hNd ht7N (show 0 < p0 by
+                          omega) houtFit houtBd
                           hwEqN haLtN hbLtN haWEqN hbWEqN haxFitN hmul⟩⟩⟩)
               fun ⟨rc, ⟨⟩⟩ m1 ⟨hm1', hrc⟩ => by rcases hm1' with rfl; t_wp_unfold; exact hQ rc hrc
 

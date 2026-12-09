@@ -1460,6 +1460,13 @@ public import LeanQbe.T.Examples.Quartz.Backend.QuartzRModule
 public import LeanQbe.T.Examples.Quartz.Backend.SelfCompBridge
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModEmit
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModProgram
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModProofs
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModProofsGates
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModProofsOps
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSpec
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Program
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Proofs
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ProofsCore

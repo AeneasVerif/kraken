@@ -31,17 +31,23 @@ public section
 
 /-! ## 1. Primitive Gate-Equation Checkers (`and`, `xor`, `ite`, `fa`) -/
 
-/-- Exact `CheckAndLit` checker against `WAG1` header + gate array at `aig + 20`. -/
+/-- Exact `CheckAndLit` checker against `WAG1` or `CEC2` header + gate array at `aig + 20`. -/
 @[expose] def waCheckAndBody : Func [i64, i32, i32, i32] [i64] :=
   tqbe(%aig:l, %res:w, %a:w, %b:w) -> l {
+    %mag:w = load %aig
+    %isCec:b = ceqw %mag, 0x32434543
     %pI:l = add %aig, 4
-    %nI32:w = load %pI
-    %nI:l = extuw %nI32
+    %w4:w = load %pI
     %pL:l = add %aig, 8
-    %nL32:w = load %pL
-    %nL:l = extuw %nL32
+    %w8:w = load %pL
+    %pO:l = add %aig, 12
+    %w12:w = load %pO
     %pA:l = add %aig, 16
-    %nG32:w = load %pA
+    %w16:w = load %pA
+    %nI32:w = select %isCec, 0, %w4
+    %nG32:w = select %isCec, %w12, %w16
+    %nI:l = extuw %nI32
+    %nL:l = extuw %w8
     %nG:l = extuw %nG32
     %il:l = add %nI, %nL
     %nAtoms:l = add %il, 1
@@ -171,14 +177,20 @@ public section
     jnz %tfEq, {
       %rtEq:b = ceqw %res, %t
       jnz %rtEq, {
+        %mag:w = load %aig
+        %isCec:b = ceqw %mag, 0x32434543
         %pI:l = add %aig, 4
-        %nI32:w = load %pI
-        %nI:l = extuw %nI32
+        %w4:w = load %pI
         %pL:l = add %aig, 8
-        %nL32:w = load %pL
-        %nL:l = extuw %nL32
+        %w8:w = load %pL
+        %pO:l = add %aig, 12
+        %w12:w = load %pO
         %pA:l = add %aig, 16
-        %nG32:w = load %pA
+        %w16:w = load %pA
+        %nI32:w = select %isCec, 0, %w4
+        %nG32:w = select %isCec, %w12, %w16
+        %nI:l = extuw %nI32
+        %nL:l = extuw %w8
         %nG:l = extuw %nG32
         %il:l = add %nI, %nL
         %na:l = add %il, 1
