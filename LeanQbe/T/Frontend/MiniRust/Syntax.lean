@@ -81,7 +81,8 @@ mutual
     | local (id : LocalId)
     | deref (ptr : ValueExpr) (ty : MrType)
     | field (base : PlaceExpr) (idx : Nat) (ty : MrType)
-    | index (base : PlaceExpr) (idx : ValueExpr) (elemTy : MrType)
+    | index (base : PlaceExpr) (idx : ValueExpr) (elemTy : MrType) (bound : Option Nat := none)
+    | downcast (base : PlaceExpr) (tagTy : IntType) (variant : Nat) (payloadTy : MrType)
     deriving Repr, Inhabited
 
   /-- MiniRust value expression (evaluates to a typed runtime value). -/
@@ -90,6 +91,7 @@ mutual
     | constBool (val : Bool)
     | load (place : PlaceExpr)
     | addrOf (place : PlaceExpr)
+    | readDiscriminant (place : PlaceExpr) (tagTy : IntType)
     | unOp (op : UnOp) (arg : ValueExpr)
     | binOp (op : BinOp) (lhs rhs : ValueExpr)
     | cast (op : CastOp) (arg : ValueExpr)
@@ -102,6 +104,7 @@ end
 /-- MiniRust basic-block statement. -/
 inductive Stmt where
   | assign (dst : PlaceExpr) (rhs : ValueExpr)
+  | setDiscriminant (dst : PlaceExpr) (tagTy : IntType) (tagVal : BitVec tagTy.bits)
   | storageLive (id : LocalId)
   | storageDead (id : LocalId)
   | deinit (dst : PlaceExpr)
@@ -138,6 +141,7 @@ structure MrFunc where
   retLocal : LocalId
   blocks : List BasicBlock
   start : BbId := 0
+  stackLocals : List LocalId := []
   deriving Repr, Inhabited
 
 /-- A closed monomorphic MiniRust program. -/

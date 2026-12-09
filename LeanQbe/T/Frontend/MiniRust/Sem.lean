@@ -196,11 +196,16 @@ inductive MrVal where
   | unit
   deriving Repr, Inhabited
 
+/-- Byte offset of an enum variant's payload after a tag of type `tagTy`. -/
+def enumPayloadOffset (tgt : TargetSpec) (tagTy : IntType) (payloadTy : MrType) : Nat :=
+  alignUp tagTy.bytes (payloadTy.align tgt)
+
 /-- Local variable slot state. -/
 inductive MrSlot where
   | dead
   | uninit
   | val (v : MrVal)
+  | inMem (addr : BitVec 64) (ty : MrType)
   deriving Repr, Inhabited
 
 /-- Function local environment indexed by `LocalId`. -/
@@ -410,6 +415,8 @@ mutual
     | .constBool b => some (.bool b)
     | .load p => evalPlaceLoad tgt env mem p
     | .addrOf p => (evalPlaceAddr tgt env mem p).map MrVal.ptr
+    | .readDiscriminant p tagTy =>
+        (evalPlaceAddr tgt env mem p).bind (loadMrVal tgt mem (.int tagTy))
     | .unOp op e => (evalValue tgt env mem e).bind (evalUnOp op)
     | .binOp op e1 e2 =>
         (evalValue tgt env mem e1).bind fun v1 =>
@@ -427,25 +434,34 @@ mutual
         (evalValue tgt env mem e).bind fun v =>
           (evalValueList tgt env mem es).map (v :: ·)
 
-  /-- Compute the memory address of an indirect `PlaceExpr` (for `deref`, `field`, `index`). -/
+  /-- Compute the memory address of an indirect or stack-allocated `PlaceExpr`. -/
   def evalPlaceAddr (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) :
       PlaceExpr → Option (BitVec 64)
-    | .local _ => none
+    | .local id =>
+        match getLocal env id with
+        | some (.inMem addr _) => some addr
+        | _ => none
     | .deref ptrExpr _ =>
         match evalValue tgt env mem ptrExpr with
         | some (.ptr a) => some a
         | _ => none
     | .field base idx _ =>
         (evalPlaceAddr tgt env mem base).bind fun a =>
-          -- Field offset is determined by the enclosing tuple type at the deref/layout level;
-          -- for raw byte-offset projections, `idx` is treated as byte offset when base is untyped.
           some (a + BitVec.ofNat 64 idx)
-    | .index base idxExpr elemTy =>
+    | .index base idxExpr elemTy bound =>
         (evalPlaceAddr tgt env mem base).bind fun a =>
           match evalValue tgt env mem idxExpr with
           | some (.int _ i) =>
-              some (a + BitVec.ofNat 64 (i.toNat * elemTy.elemStride tgt))
+              let okBound := match bound with
+                | none => true
+                | some n => decide (i.toNat < n)
+              if okBound then
+                some (a + BitVec.ofNat 64 (i.toNat * elemTy.elemStride tgt))
+              else none
           | _ => none
+    | .downcast base tagTy _ payloadTy =>
+        (evalPlaceAddr tgt env mem base).map fun a =>
+          a + BitVec.ofNat 64 (enumPayloadOffset tgt tagTy payloadTy)
 
   /-- Load the value stored at `PlaceExpr`. -/
   def evalPlaceLoad (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) :
@@ -453,6 +469,7 @@ mutual
     | .local id =>
         match getLocal env id with
         | some (.val v) => some v
+        | some (.inMem addr ty) => loadMrVal tgt mem ty addr
         | _ => none
     | .deref ptrExpr ty =>
         match evalValue tgt env mem ptrExpr with
@@ -460,8 +477,12 @@ mutual
         | _ => none
     | .field base idx ty =>
         (evalPlaceAddr tgt env mem (.field base idx ty)).bind (loadMrVal tgt mem ty)
-    | .index base idxExpr elemTy =>
-        (evalPlaceAddr tgt env mem (.index base idxExpr elemTy)).bind (loadMrVal tgt mem elemTy)
+    | .index base idxExpr elemTy bound =>
+        (evalPlaceAddr tgt env mem (.index base idxExpr elemTy bound)).bind
+          (loadMrVal tgt mem elemTy)
+    | .downcast base tagTy variant payloadTy =>
+        (evalPlaceAddr tgt env mem (.downcast base tagTy variant payloadTy)).bind
+          (loadMrVal tgt mem payloadTy)
 end
 
 /-! ## 5. 1-Step Operational Semantics (`stepStmt`, `stepTerm`, `step`) -/
@@ -488,18 +509,33 @@ def stepStmt (tgt : TargetSpec) (localTys : List MrType) (st : MrFrameState) (s 
   match s with
   | .nop => .ret { st with stmtIdx := st.stmtIdx + 1 }
   | .storageLive id =>
-      if id < st.locals.length then
-        .ret { st with stmtIdx := st.stmtIdx + 1, locals := setLocal st.locals id .uninit }
-      else .ub
+      match getLocal st.locals id with
+      | none | some .dead => .ub
+      | some (.inMem addr ty) =>
+          let locals' := setLocal st.locals id (.inMem addr ty)
+          .ret { st with stmtIdx := st.stmtIdx + 1, locals := locals' }
+      | some _ =>
+          .ret { st with stmtIdx := st.stmtIdx + 1, locals := setLocal st.locals id .uninit }
   | .storageDead id =>
       if id < st.locals.length then
         .ret { st with stmtIdx := st.stmtIdx + 1, locals := setLocal st.locals id .dead }
       else .ub
   | .deinit (.local id) =>
-      if id < st.locals.length then
-        .ret { st with stmtIdx := st.stmtIdx + 1, locals := setLocal st.locals id .uninit }
-      else .ub
+      match getLocal st.locals id with
+      | none | some .dead => .ub
+      | some (.inMem addr ty) =>
+          let locals' := setLocal st.locals id (.inMem addr ty)
+          .ret { st with stmtIdx := st.stmtIdx + 1, locals := locals' }
+      | some _ =>
+          .ret { st with stmtIdx := st.stmtIdx + 1, locals := setLocal st.locals id .uninit }
   | .deinit _ => .ub
+  | .setDiscriminant dst tagTy tagVal =>
+      match evalPlaceAddr tgt st.locals st.mem dst with
+      | some a =>
+          match storeMrVal tgt st.mem (.int tagTy) a (.int tagTy tagVal) with
+          | some mem' => .ret { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
+          | none => .ub
+      | none => .ub
   | .assign dst rhs =>
       match evalValue tgt st.locals st.mem rhs with
       | none => .ub
@@ -508,6 +544,10 @@ def stepStmt (tgt : TargetSpec) (localTys : List MrType) (st : MrFrameState) (s 
           | .local id =>
               match getLocal st.locals id, localTys[id]? with
               | some .dead, _ | none, _ | _, none => .ub
+              | some (.inMem addr _), some ty =>
+                  match storeMrVal tgt st.mem ty addr v with
+                  | some mem' => .ret { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
+                  | none => .ub
               | some _, some ty =>
                   if v.hasType ty then
                     let locals' := setLocal st.locals id (.val v)
@@ -527,10 +567,18 @@ def stepStmt (tgt : TargetSpec) (localTys : List MrType) (st : MrFrameState) (s 
                   | some mem' => .ret { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
                   | none => .ub
               | none => .ub
-          | .index base idxExpr elemTy =>
-              match evalPlaceAddr tgt st.locals st.mem (.index base idxExpr elemTy) with
+          | .index base idxExpr elemTy bound =>
+              match evalPlaceAddr tgt st.locals st.mem (.index base idxExpr elemTy bound) with
               | some a =>
                   match storeMrVal tgt st.mem elemTy a v with
+                  | some mem' => .ret { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
+                  | none => .ub
+              | none => .ub
+          | .downcast base tagTy variant payloadTy =>
+              match evalPlaceAddr tgt st.locals st.mem
+                  (.downcast base tagTy variant payloadTy) with
+              | some a =>
+                  match storeMrVal tgt st.mem payloadTy a v with
                   | some mem' => .ret { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
                   | none => .ub
               | none => .ub
@@ -557,7 +605,7 @@ def stepTerm (tgt : TargetSpec) (f : MrFunc) (st : MrFrameState)
           else .ub
       | _ => .ub
   | .call callee argExprs dest nextBb =>
-      if dest < st.locals.length then
+      if dest < st.locals.length && !f.stackLocals.contains dest then
         match evalValueList tgt st.locals st.mem argExprs with
         | some args => .ret (.call callee args dest nextBb st.locals st.mem)
         | none => .ub
@@ -566,6 +614,10 @@ def stepTerm (tgt : TargetSpec) (f : MrFunc) (st : MrFrameState)
       match getLocal st.locals f.retLocal, f.locals[f.retLocal]? with
       | some (.val v), some ty =>
           if v.hasType ty then .ret (.returned v st.mem) else .ub
+      | some (.inMem addr ty), some _ =>
+          match loadMrVal tgt st.mem ty addr with
+          | some v => .ret (.returned v st.mem)
+          | none => .ub
       | _, _ => .ub
   | .abort => .abort
   | .unreachable => .ub
@@ -593,6 +645,51 @@ abbrev MrFnEnv : Type :=
 
 /-- Empty callee environment (for leaf functions). -/
 def MrFnEnv.empty : MrFnEnv := fun _ _ _ _ _ => False
+
+/-- A single stack-frame slot: `(localId, byteOffset, mrType)`. -/
+abbrev StackSlot := LocalId × Nat × MrType
+
+/-- Computed stack-frame layout for a function's `stackLocals`. -/
+structure FrameLayout where
+  slots : List StackSlot
+  totalSize : Nat
+  deriving Repr, Inhabited
+
+/-- Compute aligned byte offsets for `stackLocals` under `tgt` starting from `cursor`. -/
+def computeFrameSlotsGo (tgt : TargetSpec) (localTys : List MrType) (cursor : Nat) :
+    List LocalId → Option (List StackSlot × Nat)
+  | [] => some ([], cursor)
+  | id :: rest =>
+      (localTys[id]?).bind fun ty =>
+        let off := alignUp cursor (ty.align tgt)
+        let nextCursor := off + ty.size tgt
+        (computeFrameSlotsGo tgt localTys nextCursor rest).map fun (sl, tot) =>
+          ((id, off, ty) :: sl, tot)
+
+/-- Compute the `FrameLayout` for `f.stackLocals` under `tgt`. -/
+def computeFrameLayout (tgt : TargetSpec) (f : MrFunc) : Option FrameLayout :=
+  (computeFrameSlotsGo tgt f.locals 0 f.stackLocals).map fun (sl, tot) =>
+    ⟨sl, alignUp tot 8⟩
+
+/-- Look up a stack slot by `LocalId`. -/
+def lookupStackSlot (slots : List StackSlot) (id : LocalId) : Option (Nat × MrType) :=
+  (slots.find? (fun s => s.1 == id)).map Prod.snd
+
+/-- Build the initial local environment for calling `f` with `argVals` and stack slots at
+`frameBase`: register locals start `.uninit`, stack locals start `.inMem (frameBase + off) ty`,
+and register parameter locals `f.args[i]` are initialized with `argVals[i]`. -/
+def initLocalsWithFrame (f : MrFunc) (slots : List StackSlot) (frameBase : BitVec 64)
+    (argVals : List MrVal) : MrLocalEnv :=
+  let base := List.replicate f.locals.length MrSlot.uninit
+  let withStack := slots.foldl
+    (fun env (lid, off, ty) => setLocal env lid (.inMem (frameBase + BitVec.ofNat 64 off) ty))
+    base
+  (f.args.zip argVals).foldl (fun env (lid, v) => setLocal env lid (.val v)) withStack
+
+/-- Initial frame state when entering `f` with `argVals` and stack frame at `frameBase`. -/
+def initFrameWithFrame (f : MrFunc) (slots : List StackSlot) (frameBase : BitVec 64)
+    (argVals : List MrVal) (mem : MrMem) : MrFrameState :=
+  ⟨f.start, 0, initLocalsWithFrame f slots frameBase argVals, mem⟩
 
 /-- Build the initial local environment for calling `f` with `argVals`:
 all locals start `.uninit`, and each argument local `f.args[i]` is initialized with `argVals[i]`. -/
@@ -633,6 +730,13 @@ def MrWp (tgt : TargetSpec) (calleeEnv : MrFnEnv) (f : MrFunc)
     (args : List MrVal) (mem : MrMem)
     (Q : MrVal → MrMem → Prop) (A : MrMem → Prop) : Prop :=
   MrSafeExec tgt calleeEnv f Q A (initFrame f args mem)
+
+/-- Frame-aware AeneasBelt-compatible weakest precondition for functions with stack-allocated
+locals (`addrOf (.local id)` and aggregates). Reduces to `MrWp` when `slots = []`. -/
+def MrWpFrame (tgt : TargetSpec) (calleeEnv : MrFnEnv) (f : MrFunc) (slots : List StackSlot)
+    (frameBase : BitVec 64) (args : List MrVal) (mem : MrMem)
+    (Q : MrVal → MrMem → Prop) (A : MrMem → Prop) : Prop :=
+  MrSafeExec tgt calleeEnv f Q A (initFrameWithFrame f slots frameBase args mem)
 
 /-! ## 7. `MiniRustAdapter` Interface (Drop-In Bridge for Upstream AeneasBelt) -/
 
