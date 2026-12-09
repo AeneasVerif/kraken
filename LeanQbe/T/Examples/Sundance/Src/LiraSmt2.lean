@@ -208,6 +208,8 @@ bool ws_verify_nl_model(SmtLiraWs *ws) {
 cpp0_decl! (wf := true, prune_inline := true) lira_smt2_driver "
 #include \"sundance_lira_smt2_ws.hpp\"
 
+extern \"C\" void sundance_lira_enable_cutsat(u64 ctx_h, u32 en);
+
 namespace sundance::lira {
 
 bool ws_translate_problem(SmtLiraWs *ws) {
@@ -565,6 +567,7 @@ extern \"C\" u64 sundance_lira_solve_smt2_cfg(u64 in_ptr, u64 in_len, u64 out_pt
   u64 ctx_h = sundance_lira_ctx_new(reinterpret_cast<u8 *>(heap_ptr + arena_cap), lira_cap,
                                     cfg->max_bb_depth, cfg->max_bb_nodes, cfg->max_pivots);
   if (ctx_h == 0ULL) { return LIRA_UNKNOWN; }
+  if (out_buf == nullptr || cfg->out_cap < 24ULL) { sundance_lira_enable_cutsat(ctx_h, 1u); }
   ws->ctx_h = ctx_h;
   ws->pool = reinterpret_cast<BiPool *>(sundance_lira_get_pool(ctx_h));
   if (ws->pool == nullptr || !ws_translate_problem(ws)) { return LIRA_UNKNOWN; }
@@ -581,7 +584,7 @@ extern \"C\" u64 sundance_lira_solve_smt2(u64 in_ptr, u64 in_len, u64 out_ptr, u
                                         u64 heap_ptr, u64 heap_cap) {
   if (heap_ptr == 0ULL || heap_cap < 131072ULL) { return LIRA_UNKNOWN; }
   LiraSmt2Cfg *cfg = reinterpret_cast<LiraSmt2Cfg *>(heap_ptr + heap_cap - 32ULL);
-  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = out_cap;
+  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = (out_ptr == 0ULL) ? 0ULL : out_cap;
   cfg->max_loops = 4096u; cfg->max_bb_depth = 64u;
   cfg->max_bb_nodes = 4096u; cfg->max_pivots = 8192u;
   return sundance_lira_solve_smt2_cfg(in_ptr, in_len, out_ptr, heap_ptr, cfg);
@@ -602,7 +605,7 @@ extern \"C\" u64 sundance_lira_solve_fe_only(u64 fe_ptr, u64 fe_len_and_fuel,
     return LIRA_UNKNOWN;
   }
   LiraSmt2Cfg *cfg = reinterpret_cast<LiraSmt2Cfg *>(heap_ptr + heap_cap - 32ULL);
-  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = out_cap;
+  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = (out_ptr == 0ULL) ? 0ULL : out_cap;
   cfg->max_loops = (fuel32 != 0u && fuel32 < 4096u) ? fuel32 : 4096u;
   cfg->max_bb_depth = 64u; cfg->max_bb_nodes = 4096u; cfg->max_pivots = 8192u;
   return sundance_lira_solve_smt2_cfg(fe_ptr + poff, static_cast<u64>(plen),
@@ -731,35 +734,9 @@ bool ws_cpcp_emit_assertions(SmtLiraWs *ws) {
     u32 root = ar->asserts[a]; ws->u32_scr[0] = a;
     if (!ws_cpcp_push_step(ws, 0x0001u, root, 1u, ws->u32_scr)) { return false; }
     if (node_op(ar->nodes[root]) == NodeOp::BOOL_FALSE) { ws->saw_top_false = 1u; }
-    if (ws->cap_dfs_scr == 0u) {
-      u64 p0 = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->dfs_scr), &ws->cap_dfs_scr, 4u, 4ULL);
-      if (p0 == 0ULL) { return false; }
-      ws->dfs_scr = reinterpret_cast<u32 *>(p0);
-    }
-    u32 sp = 1u; ws->dfs_scr[0] = root;
-    while (sp > 0u) {
-      sp = sp - 1u; u32 cur = ws->dfs_scr[sp];
-      if (node_op(ar->nodes[cur]) == NodeOp::AND) {
-        u32 nc = node_nch(ar, cur);
-        if (sp + nc > ws->cap_dfs_scr) {
-          u64 np = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->dfs_scr),
-                                 &ws->cap_dfs_scr, sp + nc, 4ULL);
-          if (np == 0ULL) { return false; }
-          ws->dfs_scr = reinterpret_cast<u32 *>(np);
-        }
-        for (u32 k = 0u; k < nc; k = k + 1u) {
-          u32 ch = node_ch(ar, cur, k); ws->u32_scr[0] = cur; ws->u32_scr[1] = k;
-          if (!ws_cpcp_push_step(ws, 0x0040u, ch, 2u, ws->u32_scr)) { return false; }
-        }
-        for (u32 k = nc; k > 0u; k = k - 1u) {
-          ws->dfs_scr[sp] = node_ch(ar, cur, k - 1u); sp = sp + 1u;
-        }
-      } else {
-        i32 lit = ws->tid_to_lit[cur]; ws->unit3[0] = lit;
-        if (lit == 0 || !ws_add_cl1(ws, lit) || !ws_cpcp_add_base_cl(ws, ws->unit3, 1u)) {
-          return false;
-        }
-      }
+    i32 lit = ws->tid_to_lit[root]; ws->unit3[0] = lit;
+    if (lit == 0 || !ws_add_cl1(ws, lit) || !ws_cpcp_add_base_cl(ws, ws->unit3, 1u)) {
+      return false;
     }
   }
   return true;
@@ -1162,6 +1139,7 @@ bool ws_materialize_uf_sat_prob(SmtLiraWs *ws) {
 
 cpp0_decl! (wf := true, prune_inline := true) lira_smt2_cpcp_out "
 #include \"sundance_lira_smt2_ws.hpp\"
+extern \"C\" void sundance_lira_enable_cutsat(u64 ctx_h, u32 en);
 namespace sundance::lira {
 
 static constexpr u32 LRMD_MAGIC_U32 = 0x444D524Cu;
@@ -1348,6 +1326,7 @@ extern \"C\" u64 sundance_lira_solve_cpcp_cfg(u64 in_ptr, u64 in_len_and_query, 
   u64 ctx_h = sundance_lira_ctx_new(reinterpret_cast<u8 *>(heap_ptr + arena_cap), lira_cap,
                                     cfg->max_bb_depth, cfg->max_bb_nodes, cfg->max_pivots);
   if (ctx_h == 0ULL) { return LIRA_UNKNOWN; }
+  sundance_lira_enable_cutsat(ctx_h, 1u);
   ws->ctx_h = ctx_h; ws->pool = reinterpret_cast<BiPool *>(sundance_lira_get_pool(ctx_h));
   if (ws->pool == nullptr || !ws_translate_problem(ws)) { return LIRA_UNKNOWN; }
   if (ws->has_nl != 0u) {
@@ -1363,7 +1342,7 @@ extern \"C\" u64 sundance_lira_solve_cpcp(u64 in_ptr, u64 in_len_and_query, u64 
                                           u64 out_cap, u64 heap_ptr, u64 heap_cap) {
   if (heap_ptr == 0ULL || heap_cap < 262144ULL) { return LIRA_UNKNOWN; }
   LiraSmt2Cfg *cfg = reinterpret_cast<LiraSmt2Cfg *>(heap_ptr + heap_cap - 32ULL);
-  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = out_cap;
+  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = (out_ptr == 0ULL) ? 0ULL : out_cap;
   cfg->max_loops = 4096u; cfg->max_bb_depth = 64u;
   cfg->max_bb_nodes = 4096u; cfg->max_pivots = 8192u;
   return sundance_lira_solve_cpcp_cfg(in_ptr, in_len_and_query, out_ptr, heap_ptr, cfg);
@@ -1384,7 +1363,7 @@ extern \"C\" u64 sundance_lira_solve_fe_bytes(u64 fe_ptr, u64 fe_len_and_fuel,
     return LIRA_UNKNOWN;
   }
   LiraSmt2Cfg *cfg = reinterpret_cast<LiraSmt2Cfg *>(heap_ptr + heap_cap - 32ULL);
-  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = out_cap;
+  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = (out_ptr == 0ULL) ? 0ULL : out_cap;
   cfg->max_loops = (fuel32 != 0u && fuel32 < 4096u) ? fuel32 : 4096u;
   cfg->max_bb_depth = 64u; cfg->max_bb_nodes = 4096u; cfg->max_pivots = 8192u;
   return sundance_lira_solve_cpcp_cfg(fe_ptr + poff, static_cast<u64>(plen),

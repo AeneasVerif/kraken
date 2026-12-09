@@ -175,6 +175,8 @@ struct LiraTableau {
   u32 has_conflict;  u32 conflict_basic_var;
   u32 n_conf;        u32 cap_conf;
   u32 *conf_hyps;    BigRat *conf_weights;
+  u32 allow_cutsat;  u32 has_gcd_conflict;
+  u64 gcd_div_bi;
 
   BigRat *rat_scr;   QDelta *qd_scr;    u64 *limb_scr;
   u32 cap_merge;     u32 *merge_cols;   BigRat *merge_rats;

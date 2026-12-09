@@ -145,6 +145,8 @@ u32 lira_bb_extract_conflict_lits(const LiraBbState *bb, i32 *out_lits, u32 max_
 u32 lira_no_discover_model_equalities(LiraBbState *bb);
 bool lira_no_is_implied_equality(LiraBbState *bb, u32 u_var, u32 v_var);
 bool lira_no_request_trichotomy(LiraBbState *bb, u32 u_var, u32 v_var, u32 *out_hyps3);
+bool lira_check_direct_eq_gcd(LiraTableau *tab);
+bool lira_check_row_eq_gcd(LiraTableau *tab);
 
 } // namespace sundance::lira
 
@@ -291,7 +293,7 @@ u32 lira_bb_record_leaf(LiraBbState *bb) {
   bb->n_used_entries = uoff + cnt;
 
   u32 idx = bb->n_raw_nodes;
-  bb->raw_nodes[idx].floor_bi = BI_ZERO;
+  bb->raw_nodes[idx].floor_bi = (tab->has_gcd_conflict != 0u) ? tab->gcd_div_bi : BI_ZERO;
   bb->raw_nodes[idx].tag = BB_RAW_LEAF;
   bb->raw_nodes[idx].split_var = LIRA_NONE;
   bb->raw_nodes[idx].left_or_off = loff;
@@ -416,6 +418,276 @@ bool lira_bb_compact_postorder(LiraBbState *bb, u32 root_raw_idx) {
 } // namespace sundance::lira
 "
 
+cpp0_decl! (wf := true, prune_inline := true) lira_bb_gcd "
+#include \"sundance_p1_5_bb.hpp\"
+
+namespace sundance::lira {
+
+static inline bool bb_bi_fits_i52(BiPool *pool, u64 bi, u64 *scr2) {
+  if (bi == BI_ZERO) { return true; }
+  if (bi_limb_len(pool, bi) > 1ULL) { return false; }
+  u64 hdr = bi_unpack_mag(pool, bi, scr2);
+  return (hdr >> 1ULL) <= 1ULL && scr2[0u] < 0x10000000000000ULL;
+}
+
+static bool lira_hyp_is_pure_int_eq(const LiraTableau *tab, u32 hyp_id) {
+  if (hyp_id >= tab->n_hyps || tab->prov_len[hyp_id] == 0u) { return false; }
+  BiPool *pool = tab->pool;
+  u32 poff = tab->prov_off[hyp_id];
+  u32 plen = tab->prov_len[hyp_id];
+  for (u32 p = 0u; p < plen; p = p + 1u) {
+    u32 oh = tab->prov_pool[poff + p].orig_hyp;
+    if (oh >= tab->n_hyps) { return false; }
+    const LiraHyp *h = &tab->hyps[oh];
+    if (h->kind != HYP_EQ || h->flags != HYP_FLAG_ORIG || h->orig_n_terms == 0u) {
+      return false;
+    }
+    if (!bb_bi_fits_i52(pool, h->orig_const_bi, &tab->limb_scr[16u])) { return false; }
+    for (u32 t = 0u; t < h->orig_n_terms; t = t + 1u) {
+      u32 rv = tab->hyp_vars[h->orig_term_off + t];
+      if (rv >= tab->n_vars || tab->var_is_int[rv] == static_cast<u8>(0u)) {
+        return false;
+      }
+      if (!bb_bi_fits_i52(pool, tab->hyp_coeffs[h->orig_term_off + t], &tab->limb_scr[16u])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+static bool lira_var_is_int_comb(const LiraTableau *tab, u32 v) {
+  if (v >= tab->n_vars) { return false; }
+  if (tab->var_is_orig[v] != static_cast<u8>(0u)) {
+    return tab->var_is_int[v] != static_cast<u8>(0u);
+  }
+  for (u32 s = 0u; s < tab->n_slacks; s = s + 1u) {
+    if (tab->slack_var[s] != v) { continue; }
+    u32 off = tab->slack_def_off[s];
+    u32 len = tab->slack_def_len[s];
+    for (u32 k = 0u; k < len; k = k + 1u) {
+      u32 dv = tab->slack_def_vars[off + k];
+      if (dv >= tab->n_vars || tab->var_is_int[dv] == static_cast<u8>(0u) ||
+          tab->slack_def_rats[off + k].den != BI_ONE) {
+        return false;
+      }
+    }
+    return len > 0u;
+  }
+  return false;
+}
+
+static bool lira_hyp_is_orig_int_ineq(const LiraTableau *tab, u32 hid) {
+  if (hid >= tab->n_hyps || tab->prov_len[hid] != 1u) { return false; }
+  const ProvEntry *pe = &tab->prov_pool[tab->prov_off[hid]];
+  if (pe->orig_hyp != hid || pe->mult.num != BI_ONE || pe->mult.den != BI_ONE) { return false; }
+  const LiraHyp *h = &tab->hyps[hid];
+  if (h->flags != HYP_FLAG_ORIG || h->kind >= HYP_EQ || h->orig_n_terms == 0u) { return false; }
+  BiPool *pool = tab->pool;
+  u64 c_bi = (h->kind == HYP_LT) ? bi_add(pool, h->orig_const_bi, BI_ONE) : h->orig_const_bi;
+  if (c_bi == BI_OOM || !bb_bi_fits_i52(pool, c_bi, &tab->limb_scr[16u])) { return false; }
+  for (u32 t = 0u; t < h->orig_n_terms; t = t + 1u) {
+    u32 rv = tab->hyp_vars[h->orig_term_off + t];
+    if (rv >= tab->n_vars || tab->var_is_int[rv] == static_cast<u8>(0u) ||
+        !bb_bi_fits_i52(pool, tab->hyp_coeffs[h->orig_term_off + t], &tab->limb_scr[16u])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool lira_verify_eq_gcd_cand(LiraTableau *tab) {
+  u32 nc = tab->n_conf;
+  if (nc == 0u) { return false; }
+  if (!lira_ensure_bipool(tab, 4096ULL)) { tab->oom_flag = 1u; return false; }
+  if (!lira_tab_ensure_merge(tab, tab->n_vars + nc + 16u)) { return false; }
+  BiPool *pool = tab->pool;
+
+  u64 *w_bi = reinterpret_cast<u64 *>(tab->merge_rats);
+  u64 *acc_v = reinterpret_cast<u64 *>(tab->merge_rats2);
+  u64 lcm_den = BI_ONE;
+  u32 m = 0u;
+  for (u32 i = 0u; i < nc; i = i + 1u) {
+    if (br_is_zero(&tab->conf_weights[i])) { continue; }
+    u32 oh = tab->conf_hyps[i];
+    if (oh >= tab->n_hyps || tab->hyps[oh].kind != HYP_EQ ||
+        tab->hyps[oh].flags != HYP_FLAG_ORIG) {
+      return false;
+    }
+    u64 d = tab->conf_weights[i].den;
+    u64 g = bi_gcd(pool, lcm_den, d);
+    if (g == BI_OOM) { tab->oom_flag = 1u; return false; }
+    u64 dq = bi_divmod(pool, d, g, nullptr);
+    if (dq == BI_OOM) { tab->oom_flag = 1u; return false; }
+    lcm_den = bi_mul(pool, lcm_den, dq);
+    if (lcm_den == BI_OOM) { tab->oom_flag = 1u; return false; }
+    m = m + 1u;
+  }
+  if (m == 0u) { return false; }
+
+  u64 g_all = BI_ZERO;
+  u32 pos = 0u;
+  for (u32 i = 0u; i < nc; i = i + 1u) {
+    if (br_is_zero(&tab->conf_weights[i])) { continue; }
+    u64 sc = bi_divmod(pool, lcm_den, tab->conf_weights[i].den, nullptr);
+    if (sc == BI_OOM) { tab->oom_flag = 1u; return false; }
+    u64 wb = bi_mul(pool, tab->conf_weights[i].num, sc);
+    if (wb == BI_OOM) { tab->oom_flag = 1u; return false; }
+    w_bi[pos] = wb;
+    g_all = bi_gcd(pool, g_all, wb);
+    if (g_all == BI_OOM) { tab->oom_flag = 1u; return false; }
+    pos = pos + 1u;
+  }
+  if (g_all != BI_ZERO && g_all != BI_ONE) {
+    for (u32 i = 0u; i < m; i = i + 1u) {
+      w_bi[i] = bi_divmod(pool, w_bi[i], g_all, nullptr);
+      if (w_bi[i] == BI_OOM) { tab->oom_flag = 1u; return false; }
+    }
+  }
+
+  for (u32 v = 0u; v < tab->n_vars; v = v + 1u) { acc_v[v] = BI_ZERO; }
+  u64 c_sum = BI_ZERO;
+  pos = 0u;
+  for (u32 i = 0u; i < nc; i = i + 1u) {
+    if (br_is_zero(&tab->conf_weights[i])) { continue; }
+    u64 wi = w_bi[pos];
+    pos = pos + 1u;
+    const LiraHyp *h = &tab->hyps[tab->conf_hyps[i]];
+    u64 pc = bi_mul(pool, wi, h->orig_const_bi);
+    if (pc == BI_OOM) { tab->oom_flag = 1u; return false; }
+    c_sum = bi_add(pool, c_sum, pc);
+    if (c_sum == BI_OOM) { tab->oom_flag = 1u; return false; }
+    for (u32 t = 0u; t < h->orig_n_terms; t = t + 1u) {
+      u32 rv = tab->hyp_vars[h->orig_term_off + t];
+      u64 pt = bi_mul(pool, wi, tab->hyp_coeffs[h->orig_term_off + t]);
+      if (pt == BI_OOM) { tab->oom_flag = 1u; return false; }
+      acc_v[rv] = bi_add(pool, acc_v[rv], pt);
+      if (acc_v[rv] == BI_OOM) { tab->oom_flag = 1u; return false; }
+    }
+  }
+
+  u64 g = BI_ZERO;
+  for (u32 v = 0u; v < tab->n_vars; v = v + 1u) {
+    if (acc_v[v] != BI_ZERO) {
+      g = bi_gcd(pool, g, acc_v[v]);
+      if (g == BI_OOM) { tab->oom_flag = 1u; return false; }
+    }
+  }
+  if (g == BI_ZERO || g == BI_ONE) { return false; }
+  tab->limb_scr[8u] = BI_ZERO;
+  if (bi_divmod(pool, c_sum, g, &tab->limb_scr[8u]) == BI_OOM) {
+    tab->oom_flag = 1u;
+    return false;
+  }
+  if (tab->limb_scr[8u] == BI_ZERO) { return false; }
+  tab->has_conflict = 1u;
+  tab->has_gcd_conflict = 1u;
+  tab->gcd_div_bi = g;
+  tab->conflict_basic_var = LIRA_NONE;
+  tab->stat_conflicts = tab->stat_conflicts + 1ULL;
+  return true;
+}
+
+bool lira_check_direct_eq_gcd(LiraTableau *tab) {
+  if (tab->allow_cutsat == 0u || tab->oom_flag != 0u || tab->has_conflict != 0u) {
+    return false;
+  }
+  if (!lira_ensure_bipool(tab, 2048ULL)) { tab->oom_flag = 1u; return false; }
+  BiPool *pool = tab->pool;
+  BigRat *one_w = &tab->rat_scr[40];
+  br_set_one(one_w);
+  for (u32 v = 0u; v < tab->n_vars; v = v + 1u) {
+    u32 uh = LIRA_NONE;
+    if (tab->has_ub[v] != static_cast<u8>(0u) && lira_hyp_is_pure_int_eq(tab, tab->ub_hyp[v])) {
+      uh = tab->ub_hyp[v];
+      tab->n_conf = 0u;
+      if (!lira_accum_orig_provenance(tab, uh, one_w)) { return false; }
+      if (lira_verify_eq_gcd_cand(tab)) { return true; }
+      tab->n_conf = 0u;
+    }
+    if (tab->has_lb[v] != static_cast<u8>(0u) && tab->lb_hyp[v] != uh &&
+        lira_hyp_is_pure_int_eq(tab, tab->lb_hyp[v])) {
+      tab->n_conf = 0u;
+      if (!lira_accum_orig_provenance(tab, tab->lb_hyp[v], one_w)) { return false; }
+      if (lira_verify_eq_gcd_cand(tab)) { return true; }
+      tab->n_conf = 0u;
+    }
+    if (tab->has_ub[v] != static_cast<u8>(0u) && tab->has_lb[v] != static_cast<u8>(0u) &&
+        tab->ub_hyp[v] != tab->lb_hyp[v] && lira_var_is_int_comb(tab, v) &&
+        lira_hyp_is_orig_int_ineq(tab, tab->ub_hyp[v]) &&
+        lira_hyp_is_orig_int_ineq(tab, tab->lb_hyp[v])) {
+      u64 u_fl = qd_floor(pool, &tab->ub[v]);
+      QDelta *nlb = &tab->qd_scr[16];
+      if (u_fl == BI_OOM || !br_neg(pool, &nlb->rat, &tab->lb[v].rat) ||
+          !br_neg(pool, &nlb->inf, &tab->lb[v].inf)) {
+        tab->oom_flag = 1u;
+        return false;
+      }
+      u64 nl_fl = qd_floor(pool, nlb);
+      u64 l_cl = (nl_fl == BI_OOM) ? BI_OOM : bi_neg(pool, nl_fl);
+      if (l_cl == BI_OOM) { tab->oom_flag = 1u; return false; }
+      if (bi_cmp(pool, l_cl, u_fl) > 0) {
+        tab->n_conf = 0u;
+        if (!lira_accum_orig_provenance(tab, tab->ub_hyp[v], one_w) ||
+            !lira_accum_orig_provenance(tab, tab->lb_hyp[v], one_w)) {
+          return false;
+        }
+        tab->has_conflict = 1u;
+        tab->has_gcd_conflict = 1u;
+        tab->gcd_div_bi = BI_ONE;
+        tab->conflict_basic_var = v;
+        tab->stat_conflicts = tab->stat_conflicts + 1ULL;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool lira_check_row_eq_gcd(LiraTableau *tab) {
+  if (tab->allow_cutsat == 0u || tab->oom_flag != 0u || tab->has_conflict != 0u) {
+    return false;
+  }
+  BiPool *pool = tab->pool;
+  BigRat *tw = &tab->rat_scr[41];
+  for (u32 r = 0u; r < tab->n_rows; r = r + 1u) {
+    u32 bv = tab->row_basic[r];
+    if (qd_is_exact_int(&tab->val[bv])) { continue; }
+    tab->n_conf = 0u;
+    u32 rlen = tab->row_len[r];
+    const u32 *cols = reinterpret_cast<const u32 *>(tab->row_cols[r]);
+    BigRat *rats = reinterpret_cast<BigRat *>(tab->row_coeffs[r]);
+    for (u32 k = 0u; k < rlen; k = k + 1u) {
+      u32 nb = cols[k];
+      if (tab->has_ub[nb] == static_cast<u8>(0u) || tab->has_lb[nb] == static_cast<u8>(0u)) {
+        continue;
+      }
+      i64 ceq = qd_cmp(pool, &tab->lb[nb], &tab->ub[nb]);
+      if (ceq == -2) { tab->oom_flag = 1u; return false; }
+      if (ceq != 0) { continue; }
+      u32 eh = LIRA_NONE;
+      BigRat *em = nullptr;
+      if (lira_hyp_is_pure_int_eq(tab, tab->ub_hyp[nb])) {
+        eh = tab->ub_hyp[nb];
+        em = &tab->ub_mult[nb];
+      } else if (lira_hyp_is_pure_int_eq(tab, tab->lb_hyp[nb])) {
+        eh = tab->lb_hyp[nb];
+        em = &tab->lb_mult[nb];
+      }
+      if (eh != LIRA_NONE) {
+        if (br_mul(pool, tw, &rats[k], em) == 0ULL) { tab->oom_flag = 1u; return false; }
+        if (!lira_accum_orig_provenance(tab, eh, tw)) { return false; }
+      }
+    }
+    if (tab->n_conf > 0u && lira_verify_eq_gcd_cand(tab)) { return true; }
+    tab->n_conf = 0u;
+  }
+  return false;
+}
+
+} // namespace sundance::lira
+"
+
 cpp0_decl! (wf := true, prune_inline := true) lira_bb_loop_and_no "
 #include \"sundance_p1_5_bb.hpp\"
 
@@ -465,8 +737,16 @@ u64 lira_bb_solve(LiraBbState *bb) {
   bb->n_leaf_entries = 0u;
   bb->n_used_entries = 0u;
   bb->last_nodes_explored = 0u;
+  tab->has_gcd_conflict = 0u;
+  tab->gcd_div_bi = BI_ZERO;
 
   u32 base_lvl = tab->decision_level;
+  if (lira_check_direct_eq_gcd(tab)) {
+    u32 leafg0 = lira_bb_record_leaf(bb);
+    if (leafg0 == LIRA_NONE || !lira_bb_compact_postorder(bb, leafg0)) { return LIRA_UNKNOWN; }
+    return LIRA_UNSAT;
+  }
+  if (tab->oom_flag != 0u) { return LIRA_UNKNOWN; }
   u64 rc0 = lra_simplex_check(tab, bb->max_pivots);
   if (rc0 == LIRA_UNKNOWN) { return LIRA_UNKNOWN; }
   if (rc0 == LIRA_UNSAT) {
@@ -479,8 +759,15 @@ u64 lira_bb_solve(LiraBbState *bb) {
   if (fv0 == LIRA_NONE) {
     return (tab->oom_flag != 0u) ? LIRA_UNKNOWN : LIRA_SAT;
   }
+  u64 fl0 = tab->limb_scr[0u];
+  if (lira_check_row_eq_gcd(tab)) {
+    u32 leafg1 = lira_bb_record_leaf(bb);
+    if (leafg1 == LIRA_NONE || !lira_bb_compact_postorder(bb, leafg1)) { return LIRA_UNKNOWN; }
+    return LIRA_UNSAT;
+  }
+  if (tab->oom_flag != 0u) { return LIRA_UNKNOWN; }
   if (bb->max_bb_depth == 0u || bb->max_bb_nodes == 0u) { return LIRA_UNKNOWN; }
-  if (!bb_open_split_frame(bb, 0u, fv0, tab->limb_scr[0u])) {
+  if (!bb_open_split_frame(bb, 0u, fv0, fl0)) {
     lra_backtrack(tab, base_lvl);
     return LIRA_UNKNOWN;
   }
@@ -490,6 +777,8 @@ u64 lira_bb_solve(LiraBbState *bb) {
   while (sp > 0u) {
     explored = explored + 1u;
     bb->last_nodes_explored = explored;
+    tab->has_gcd_conflict = 0u;
+    tab->gcd_div_bi = BI_ZERO;
     u64 rc = lra_simplex_check(tab, bb->max_pivots);
     if (rc == LIRA_UNKNOWN) {
       lra_backtrack(tab, base_lvl);
@@ -506,20 +795,25 @@ u64 lira_bb_solve(LiraBbState *bb) {
         lra_backtrack(tab, base_lvl);
         return LIRA_SAT;
       }
-      if (explored >= bb->max_bb_nodes || sp >= bb->max_bb_depth) {
-        lra_backtrack(tab, base_lvl);
-        return LIRA_UNKNOWN;
+      u64 fl = tab->limb_scr[0u];
+      if (!lira_check_direct_eq_gcd(tab) && !lira_check_row_eq_gcd(tab)) {
+        if (tab->oom_flag != 0u || explored >= bb->max_bb_nodes || sp >= bb->max_bb_depth) {
+          lra_backtrack(tab, base_lvl);
+          return LIRA_UNKNOWN;
+        }
+        if (!bb_open_split_frame(bb, sp, fv, fl)) {
+          lra_backtrack(tab, base_lvl);
+          return LIRA_UNKNOWN;
+        }
+        sp = sp + 1u;
+        continue;
       }
-      if (!bb_open_split_frame(bb, sp, fv, tab->limb_scr[0u])) {
-        lra_backtrack(tab, base_lvl);
-        return LIRA_UNKNOWN;
-      }
-      sp = sp + 1u;
-      continue;
     }
 
-    // rc == LIRA_UNSAT: record leaf and unwind / switch branches iteratively!
+    // rc == LIRA_UNSAT (or GCD leaf): record leaf and unwind / switch branches iteratively!
     u32 child_idx = lira_bb_record_leaf(bb);
+    tab->has_gcd_conflict = 0u;
+    tab->gcd_div_bi = BI_ZERO;
     if (child_idx == LIRA_NONE) {
       lra_backtrack(tab, base_lvl);
       return LIRA_UNKNOWN;
@@ -728,12 +1022,14 @@ bool lira_no_request_trichotomy(LiraBbState *bb, u32 u_var, u32 v_var, u32 *out_
 
 /-- Functions elaborated in `Sundance.Src.LiraBb`. -/
 def liraBbFns : List Fn :=
-  lira_bb_tree_fns ++ lira_bb_loop_and_no_fns
+  lira_bb_tree_fns ++ lira_bb_gcd_fns ++ lira_bb_loop_and_no_fns
 
 theorem liraBbFns_wf : ∀ f ∈ liraBbFns, f.Wf := by
   intro f hf
-  rcases List.mem_append.mp hf with h | h
+  simp only [liraBbFns, List.mem_append] at hf
+  rcases hf with (h | h) | h
   · exact lira_bb_tree_fns_wf f h
+  · exact lira_bb_gcd_fns_wf f h
   · exact lira_bb_loop_and_no_fns_wf f h
 
 end
