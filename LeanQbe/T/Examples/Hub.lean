@@ -1524,6 +1524,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesStep
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CacheSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs
