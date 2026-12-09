@@ -115,32 +115,45 @@ or write (`isWrite = true`) at `(addr, bytes)`, including wrap-split spans. -/
   else
     [mk start (UInt64.size - start), mk 0 (stop - UInt64.size)]
 
+private theorem x64EffectsTrace_read {r : Std.Rco (Fin (UInt64.size + 1))} {k : Unit → Effects}
+    {tr : LeakTrace} {st' : MachineState} :
+    x64EffectsTrace tr st' (.require_read_access r k) ↔
+      ∃ tr', tr = .read r.lower.val (r.upper.val - r.lower.val) :: tr' ∧
+        x64EffectsTrace tr' st' (k ()) := Iff.rfl
+
+private theorem x64EffectsTrace_write {r : Std.Rco (Fin (UInt64.size + 1))} {k : Unit → Effects}
+    {tr : LeakTrace} {st' : MachineState} :
+    x64EffectsTrace tr st' (.require_write_access r k) ↔
+      ∃ tr', tr = .write r.lower.val (r.upper.val - r.lower.val) :: tr' ∧
+        x64EffectsTrace tr' st' (k ()) := Iff.rfl
+
+private theorem x64EffectsTrace_require_access {isWrite : Bool} {addr : BitVec 64}
+    {bytes : UInt64} {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
+    x64EffectsTrace tr st'
+      (require_access (if isWrite then require_write_access else require_read_access)
+        addr bytes ok) ↔
+      ∃ tr', tr = accessEvents isWrite addr bytes ++ tr' ∧ x64EffectsTrace tr' st' (ok ()) := by
+  cases isWrite <;> by_cases h : addr.toNat + bytes.toNat ≤ UInt64.size <;>
+    simp only [require_access, accessEvents, x64EffectsTrace_read, x64EffectsTrace_write, h,
+      ↓reduceDIte, ↓reduceIte, Bool.false_eq_true, BitVec.val_toFin, Fin.val_castSucc,
+      Fin.val_last, Fin.val_zero, Nat.sub_zero, List.cons_append, List.nil_append]
+  all_goals first
+    | rfl
+    | exact ⟨fun ⟨_, h1, tr', h2, hok⟩ => ⟨tr', by rw [h1, h2], hok⟩,
+             fun ⟨tr', h1, hok⟩ => ⟨_, h1, tr', rfl, hok⟩⟩
+
 public theorem x64EffectsTrace_require_read_access {addr : BitVec 64} {bytes : UInt64}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
     x64EffectsTrace tr st' (require_access require_read_access addr bytes ok) ↔
-      ∃ tr', tr = accessEvents false addr bytes ++ tr' ∧ x64EffectsTrace tr' st' (ok ()) := by
-  by_cases h : addr.toNat + bytes.toNat ≤ UInt64.size
-  · simp [require_access, accessEvents, x64EffectsTrace, h]
-  · simp only [require_access, accessEvents, x64EffectsTrace, h, ↓reduceDIte, ↓reduceIte,
-      Bool.false_eq_true, BitVec.val_toFin, Fin.val_castSucc, Fin.val_last, Fin.val_zero,
-      Nat.sub_zero, List.cons_append, List.nil_append]
-    constructor
-    · rintro ⟨_, rfl, tr', rfl, hok⟩; exact ⟨tr', rfl, hok⟩
-    · rintro ⟨tr', rfl, hok⟩; exact ⟨_, rfl, tr', rfl, hok⟩
+      ∃ tr', tr = accessEvents false addr bytes ++ tr' ∧ x64EffectsTrace tr' st' (ok ()) :=
+  x64EffectsTrace_require_access (isWrite := false)
 #assert_std3 x64EffectsTrace_require_read_access
 
 public theorem x64EffectsTrace_require_write_access {addr : BitVec 64} {bytes : UInt64}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
     x64EffectsTrace tr st' (require_access require_write_access addr bytes ok) ↔
-      ∃ tr', tr = accessEvents true addr bytes ++ tr' ∧ x64EffectsTrace tr' st' (ok ()) := by
-  by_cases h : addr.toNat + bytes.toNat ≤ UInt64.size
-  · simp [require_access, accessEvents, x64EffectsTrace, h]
-  · simp only [require_access, accessEvents, x64EffectsTrace, h, ↓reduceDIte, ↓reduceIte,
-      BitVec.val_toFin, Fin.val_castSucc, Fin.val_last, Fin.val_zero,
-      Nat.sub_zero, List.cons_append, List.nil_append]
-    constructor
-    · rintro ⟨_, rfl, tr', rfl, hok⟩; exact ⟨tr', rfl, hok⟩
-    · rintro ⟨tr', rfl, hok⟩; exact ⟨_, rfl, tr', rfl, hok⟩
+      ∃ tr', tr = accessEvents true addr bytes ++ tr' ∧ x64EffectsTrace tr' st' (ok ()) :=
+  x64EffectsTrace_require_access (isWrite := true)
 #assert_std3 x64EffectsTrace_require_write_access
 
 /-! ## 3. Leakage-Instrumented `byteSem` Step Relations (`byteStepCT` & `ByteStepsCT`) -/
@@ -152,15 +165,9 @@ public theorem x64EffectsTrace_require_write_access {addr : BitVec 64} {bytes : 
 
 /-- Multi-step leakage-instrumented execution under `stepB`, stopping at the first arrival at
 return address `ra` (`st.pc ≠ ra` on every taken step, eliminating post-return stutter). -/
-public inductive ByteStepsCT (img : CodeImage) (baseAddr ra : Int64) :
-    MachineState → LeakTrace → MachineState → Prop where
-  | refl {st : MachineState} (hpc : st.pc = ra) :
-      ByteStepsCT img baseAddr ra st [] st
-  | step {st st₁ st₂ : MachineState} {tr₁ tr₂ : LeakTrace}
-      (hne : st.pc ≠ ra)
-      (hstep : byteStepCT img baseAddr st tr₁ st₁)
-      (hrest : ByteStepsCT img baseAddr ra st₁ tr₂ st₂) :
-      ByteStepsCT img baseAddr ra st (tr₁ ++ tr₂) st₂
+public abbrev ByteStepsCT (img : CodeImage) (baseAddr ra : Int64) :
+    MachineState → LeakTrace → MachineState → Prop :=
+  StepsCT MachineState.pc (byteStepCT img baseAddr) ra
 
 public theorem byteStepCT_to_byteStepRel {img : CodeImage} {baseAddr : Int64}
     {st st' : MachineState} {tr : LeakTrace}
@@ -184,19 +191,15 @@ public theorem byteStepCT_exists {img : CodeImage} {baseAddr : Int64}
 
 public theorem ByteStepsCT.pc_eq_ra {img : CodeImage} {baseAddr ra : Int64}
     {st st' : MachineState} {tr : LeakTrace}
-    (h : ByteStepsCT img baseAddr ra st tr st') : st'.pc = ra := by
-  induction h with
-  | refl hpc => exact hpc
-  | step _ _ _ ih => exact ih
+    (h : ByteStepsCT img baseAddr ra st tr st') : st'.pc = ra :=
+  StepsCT.pc_eq_ra h
 #assert_std3 ByteStepsCT.pc_eq_ra
 
 /-- Forgetful projection from `ByteStepsCT` to standard `byteSem` `ByteSteps`. -/
 public theorem ByteStepsCT.toByteSteps {img : CodeImage} {baseAddr ra : Int64}
     {st st' : MachineState} {tr : LeakTrace}
-    (h : ByteStepsCT img baseAddr ra st tr st') : ByteSteps img baseAddr st st' := by
-  induction h with
-  | refl _ => exact .refl _
-  | step _ hstep _ ih => exact .step (byteStepCT_to_byteStepRel hstep) ih
+    (h : ByteStepsCT img baseAddr ra st tr st') : ByteSteps img baseAddr st st' :=
+  StepsCT.toSteps (fun {_ _ _} hs => byteStepCT_to_byteStepRel hs) h
 #assert_std3 ByteStepsCT.toByteSteps
 
 /-- Compatibility with `Eventually (byteStep1 ...)`: every terminating `byteSem` derivation
@@ -205,16 +208,9 @@ public theorem byteStepsCT_exists_of_eventually {img : CodeImage} {baseAddr ra :
     (hra : RaOutsideImage baseAddr img.text.size ra)
     {P : MachineState → Prop} {st₀ : MachineState}
     (hev : Eventually (byteStep1 img baseAddr) (fun st => st.pc = ra ∧ P st) st₀) :
-    ∃ tr st', ByteStepsCT img baseAddr ra st₀ tr st' ∧ P st' := by
-  induction hev with
-  | done st hp => exact ⟨[], st, .refl hp.1, hp.2⟩
-  | step st Q hs hcont ih =>
-    by_cases hpc : st.pc = ra
-    · exact ⟨[], st, .refl hpc,
-        byte_eventually_sound_at_ra hra (.step st Q hs hcont) (.refl st) hpc⟩
-    · obtain ⟨tr₁, st₁, hct₁, hq⟩ := byteStepCT_exists hs
-      obtain ⟨tr₂, st', hct₂, hp⟩ := ih st₁ hq
-      exact ⟨tr₁ ++ tr₂, st', .step hpc hct₁ hct₂, hp⟩
+    ∃ tr st', ByteStepsCT img baseAddr ra st₀ tr st' ∧ P st' :=
+  stepsCT_exists_of_eventually byteStepCT_exists
+    (fun h hpc => byte_eventually_sound_at_ra hra h (.refl _) hpc) hev
 #assert_std3 byteStepsCT_exists_of_eventually
 
 /-- Non-vacuity / totality bridge from any `img.Spec byteSem` to `ByteStepsCT`: every
@@ -233,67 +229,13 @@ public theorem byteStepsCT_exists_of_spec {img : CodeImage} {dom : NativeDom}
         ArenaReadsOuts st'.data.dmem scrBufs abi.outs outs ∧
         post ins ⟨st'.data.regs.get64 .rax, outs⟩ := by
   rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hwp⟩
-  obtain ⟨R', hconfB⟩ := hconf.shrink_bound hle hM
-  have hev : Eventually (byteStep1 img baseAddr)
-      (fun st => st.pc = ra ∧
-        ∃ outs : NativeOutputs,
-          ArenaReadsOuts st.data.dmem scrBufs abi.outs outs ∧
-          post ins ⟨st.data.regs.get64 .rax, outs⟩)
-      ⟨s, baseAddr + Int64.ofNat off⟩ :=
-    eventually_weaken _ _ _ _ (fun st hr => ⟨hr.1, hr.2.2.2.1⟩)
-      (hwp baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB)
-  exact byteStepsCT_exists_of_eventually hconf.ra_outside hev
+  exact stepsCT_exists_of_returnPost (M := x64Machine) (step1 := byteStep1) (stepCT := byteStepCT)
+    hle hM hconf byteStepCT_exists
+    (fun h hpc => byte_eventually_sound_at_ra hconf.ra_outside h (.refl _) hpc) (fun _ => Iff.rfl)
+    (fun R' hconfB => hwp baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB)
 #assert_std3 byteStepsCT_exists_of_spec
 
 /-! ## 4. Direct `stepB` = `Instr.interp` Bridge at Loaded Instruction Indices -/
-
-private theorem byteArray_extract_append_ct (b : ByteArray) {a m c : Nat}
-    (ham : a ≤ m) (hmc : m ≤ c) (hc : c ≤ b.size) :
-    ByteArray.mk (((b.extract a m).data.toList ++ (b.extract m c).data.toList).toArray) =
-      b.extract a c := by
-  have hs1 : (b.extract a m).size = m - a := by rw [ByteArray.size_extract]; omega
-  have hs2 : (b.extract m c).size = c - m := by rw [ByteArray.size_extract]; omega
-  have hs3 : (b.extract a c).size = c - a := by rw [ByteArray.size_extract]; omega
-  apply ByteArray.ext
-  apply Array.ext
-  · change ((b.extract a m).data.toList ++ (b.extract m c).data.toList).length =
-      (b.extract a c).size
-    rw [List.length_append]
-    change (b.extract a m).size + (b.extract m c).size = _
-    omega
-  · intro i hiL hiR
-    have hiR' : i < (b.extract a c).size := hiR
-    rw [List.getElem_toArray, List.getElem_append]
-    have h2 : (b.extract a c).data[i] = b[a + i]'(by omega) := by
-      change (b.extract a c)[i] = b[a + i]'(by omega)
-      exact ByteArray.getElem_extract hiR'
-    rw [h2]
-    split
-    · next hlt =>
-      have hlt' : i < (b.extract a m).size := by
-        change i < (b.extract a m).data.toList.length at hlt
-        rwa [Array.length_toList] at hlt
-      change (b.extract a m).data.toList[i] = b[a + i]'(by omega)
-      rw [Array.getElem_toList]
-      exact ByteArray.getElem_extract hlt'
-    · next hge =>
-      have hge' : (b.extract a m).size ≤ i := by
-        change ¬(i < (b.extract a m).data.toList.length) at hge
-        rw [Array.length_toList] at hge
-        exact Nat.le_of_not_lt hge
-      have hl1 : (b.extract a m).data.toList.length = m - a := by
-        rw [Array.length_toList]; exact hs1
-      have hsub : i - (b.extract a m).data.toList.length < (b.extract m c).size := by omega
-      change (b.extract m c).data.toList[i - (b.extract a m).data.toList.length] =
-        b[a + i]'(by omega)
-      rw [Array.getElem_toList]
-      have h1 : (b.extract m c)[i - (b.extract a m).data.toList.length] =
-          b[m + (i - (b.extract a m).data.toList.length)]'(by omega) :=
-        ByteArray.getElem_extract hsub
-      change (b.extract m c)[i - (b.extract a m).data.toList.length] = b[a + i]'(by omega)
-      rw [h1]
-      have hidx : m + (i - (b.extract a m).data.toList.length) = a + i := by omega
-      simp only [hidx]
 
 /-- At any instruction index `k` of a loaded `X64V2CodeLoaded` host (`h.prog[k]? = some (.instr
 ins)`), host-free `stepB img baseAddr st .done` equals Kraken `Instr.interp` on `ins` directly —
@@ -310,104 +252,8 @@ public theorem stepB_eq_instr_interp_of_loaded
       @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat sz⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat sz⟩)
-        (fun tgt data' => .done ⟨data', tgt⟩) := by
-  let exe := @Host.exe h
-  have hklt : k < h.prog.length := (List.getElem?_eq_some_iff.mp hpk).1
-  have hdk : h.prog[k] = .instr ins := (List.getElem?_eq_some_iff.mp hpk).2
-  rcases hload.refines_prog with ⟨htotText, _, href⟩
-  have hprogLen : (Kraken.Executable.program exe).length = h.prog.length := by
-    simp [exe, Host.exe, Kraken.Layout.apply]
-  have htotSize : Kraken.Executable.sizeBefore exe h.prog.length = img.text.size :=
-    htotText.symm
-  have hrefK := href k hklt
-  simp only [hdk] at hrefK
-  have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
-    unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
-  rw [← hszEq] at hrefK
-  rcases hrefK with ⟨hsz1, hsz15, htailFn⟩
-  let sz := h.layout.size k
-  have hcProg : (Kraken.Executable.program exe)[k]? =
-      some { directive := .instr ins, size := sz } := by
-    have hhk := @Host.exe_getElem? h k
-    rw [hpk] at hhk
-    exact hhk
-  have hnoff : Kraken.Executable.sizeBefore exe (k + 1) =
-      Kraken.Executable.sizeBefore exe k + sz :=
-    Kraken.Executable.sizeBefore_succ exe hcProg
-  have hleTot : Kraken.Executable.sizeBefore exe (k + 1) ≤ img.text.size := by
-    rw [← htotSize, ← hprogLen]; exact Kraken.Executable.sizeBefore_le_total exe (k + 1)
-  let off := Kraken.Executable.sizeBefore exe k
-  have hoffSz : off + sz ≤ img.text.size := by omega
-  have hoffLt : off < img.text.size := by omega
-  have haddrEq : @Host.addrOf h k = baseAddr + Int64.ofNat off := by
-    change Kraken.Executable.startAddr exe + Int64.ofNat off = _
-    have hs : Kraken.Executable.startAddr exe = baseAddr := hload.layout_start
-    rw [hs]
-  have hpcBase : st.pc = baseAddr + Int64.ofNat off := hpc.trans haddrEq
-  have hfit := hload.fits_addr
-  have hpcNat : st.pc.toUInt64.toNat = baseAddr.toUInt64.toNat + off := by
-    rw [hpcBase]
-    have h1 : (baseAddr + Int64.ofNat off).toBitVec.toNat =
-        (baseAddr.toBitVec.toNat + (Int64.ofNat off).toBitVec.toNat) % 2 ^ 64 := by
-      simp [Int64.toBitVec_add, BitVec.toNat_add]
-    have hb : baseAddr.toBitVec.toNat = baseAddr.toUInt64.toNat := rfl
-    change (baseAddr + Int64.ofNat off).toBitVec.toNat = baseAddr.toBitVec.toNat + off
-    rw [h1, Int64.toBitVec_ofNat', BitVec.toNat_ofNat]
-    omega
-  have hinRange : baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
-      st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size := by omega
-  have hoffDiff : st.pc.toUInt64.toNat - baseAddr.toUInt64.toNat = off := by omega
-  have hnoIns : noBareRelLabelInstr ins = true := noBareRelLabelInstr_of_getElem? hno hpk
-  let stop := min (off + 15) img.text.size
-  have hstop : off + sz ≤ stop := Nat.le_min.mpr ⟨by omega, hoffSz⟩
-  have hstopLe : stop ≤ img.text.size := Nat.min_le_right _ _
-  have hsliceEq :
-      ByteArray.mk (((img.text.extract off (off + sz)).data.toList ++
-        (img.text.extract (off + sz) stop).data.toList).toArray) =
-        img.text.extract off stop :=
-    byteArray_extract_append_ct img.text (Nat.le_add_right off sz) hstop hstopLe
-  have htail := htailFn (img.text.extract (off + sz) stop).data.toList
-  have haddrEq' : (h.layout.toSpec.apply h.prog).addrOf k =
-      baseAddr + Int64.ofNat off := haddrEq
-  rw [haddrEq'] at htail
-  dsimp only [CodeBlob.mkChecked] at htail
-  change XedKrakenDecodeRel
-    ((img.text.extract off (off + sz)).data.toList ++
-      (img.text.extract (off + sz) stop).data.toList)
-    sz ins (baseAddr + Int64.ofNat off) (x64LabelsOf exe) at htail
-  obtain ⟨x, dec, hdecX, hdecK, hlenDec, hinterp⟩ :=
-    decodeToKraken_of_decodeRel (_root_.Executable.labels exe) hnoIns htail
-  rw [hsliceEq] at hdecX
-  have hsliceLen : 1 ≤ dec.len ∧ dec.len ≤ (img.text.extract off stop).size := by
-    rw [ByteArray.size_extract]; omega
-  have hinterp' := hinterp st.data
-    (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat sz⟩)
-    (fun tgt data' => Effects.done ⟨data', tgt⟩)
-  rw [← hpcBase] at hinterp'
-  have hright :
-      stepB img baseAddr st .done =
-        (@_root_.Instr.interp (decLabels dec st.pc) dec.instr st.data
-          ⟨st.pc, st.pc + Int64.ofNat sz⟩
-          (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat sz⟩)
-          (fun tgt data' => Effects.done ⟨data', tgt⟩)) := by
-    unfold stepB
-    dsimp only
-    split
-    · rw [hoffDiff]
-      change (match decodeXed? (img.text.extract off stop) with
-        | none => _
-        | some x => match decodeToKraken x with
-          | none => _
-          | some dec => _) = _
-      rw [hdecX]
-      dsimp only
-      rw [hdecK]
-      dsimp only
-      split
-      · simp only [dirClean_of_decodeToKraken hdecK, ↓reduceIte, hlenDec]
-      · rename_i hr; exact absurd hsliceLen hr
-    · rename_i hr; exact absurd hinRange hr
-  exact hright.trans hinterp'
+        (fun tgt data' => .done ⟨data', tgt⟩) :=
+  stepB_eq_instr_interp_of_loaded_core hload hno hpk hpc
 #assert_std3 stepB_eq_instr_interp_of_loaded
 
 /-! ## 5. Single-Access Trace Lockstep Helpers -/
@@ -424,19 +270,10 @@ public theorem load_trace_lockstep {d₁ d₂ : MachineData}
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       x64EffectsTrace tr₁' st₁' (ret₁ (.ofInt _ i₁) d₁) ∧
       x64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) := by
-  unfold MachineData.load at htr₁ htr₂
-  rw [x64EffectsTrace_require_read_access] at htr₁ htr₂
-  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩
-  rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
-  cases hl₁ : Mem.loadInt d₁.dmem addr w.bytes with
-  | none => rw [hl₁] at hk₁; cases hk₁
-  | some i₁ =>
-    rw [hl₁] at hk₁
-    cases hl₂ : Mem.loadInt d₂.dmem addr w.bytes with
-    | none => rw [hl₂] at hk₂; cases hk₂
-    | some i₂ =>
-      rw [hl₂] at hk₂
-      exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, rfl, rfl, hk₁, hk₂⟩
+  unfold MachineData.load at htr₁ htr₂; rw [x64EffectsTrace_require_read_access] at htr₁ htr₂
+  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
+  obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
+  exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩
 
 public theorem store_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : Width} {v₁ v₂ : w.type}
@@ -452,19 +289,10 @@ public theorem store_trace_lockstep {d₁ d₂ : MachineData}
         (ret₁ { d₁ with dmem := Mem.storeInt d₁.dmem addr w.bytes v₁.toInt }) ∧
       x64EffectsTrace tr₂' st₂'
         (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) := by
-  unfold MachineData.store at htr₁ htr₂
-  rw [x64EffectsTrace_require_write_access] at htr₁ htr₂
-  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩
-  rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
-  cases hl₁ : Mem.loadInt d₁.dmem addr w.bytes with
-  | none => rw [hl₁] at hk₁; cases hk₁
-  | some i₁ =>
-    rw [hl₁] at hk₁
-    cases hl₂ : Mem.loadInt d₂.dmem addr w.bytes with
-    | none => rw [hl₂] at hk₂; cases hk₂
-    | some i₂ =>
-      rw [hl₂] at hk₂
-      exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, rfl, rfl, hk₁, hk₂⟩
+  unfold MachineData.store at htr₁ htr₂; rw [x64EffectsTrace_require_write_access] at htr₁ htr₂
+  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
+  obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
+  exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩
 
 public theorem loadAvx_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : AvxWidth} {ca : Bool}
@@ -481,17 +309,9 @@ public theorem loadAvx_trace_lockstep {d₁ d₂ : MachineData}
   next hal =>
     simp only [hal, Bool.false_eq_true, ↓reduceIte] at htr₂
     rw [x64EffectsTrace_require_read_access] at htr₁ htr₂
-    rcases htr₁ with ⟨tr₁', rfl, hk₁⟩
-    rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
-    cases hl₁ : Mem.loadInt d₁.dmem addr w.bytes with
-    | none => rw [hl₁] at hk₁; cases hk₁
-    | some i₁ =>
-      rw [hl₁] at hk₁
-      cases hl₂ : Mem.loadInt d₂.dmem addr w.bytes with
-      | none => rw [hl₂] at hk₂; cases hk₂
-      | some i₂ =>
-        rw [hl₂] at hk₂
-        exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hk₁, hk₂⟩
+    rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
+    obtain ⟨i₁, i₂, _, _, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
+    exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, h1, h2⟩
 
 public theorem storeAvx_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : AvxWidth} {v₁ v₂ : w.type} {ca : Bool}
@@ -512,17 +332,9 @@ public theorem storeAvx_trace_lockstep {d₁ d₂ : MachineData}
   next hal =>
     simp only [hal, Bool.false_eq_true, ↓reduceIte] at htr₂
     rw [x64EffectsTrace_require_write_access] at htr₁ htr₂
-    rcases htr₁ with ⟨tr₁', rfl, hk₁⟩
-    rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
-    cases hl₁ : Mem.loadInt d₁.dmem addr w.bytes with
-    | none => rw [hl₁] at hk₁; cases hk₁
-    | some i₁ =>
-      rw [hl₁] at hk₁
-      cases hl₂ : Mem.loadInt d₂.dmem addr w.bytes with
-      | none => rw [hl₂] at hk₂; cases hk₂
-      | some i₂ =>
-        rw [hl₂] at hk₂
-        exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, rfl, rfl, hk₁, hk₂⟩
+    rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
+    obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
+    exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩
 
 /-! ## 6. Machine Flags, BitVec, Register & Stack-Preservation Helpers -/
 

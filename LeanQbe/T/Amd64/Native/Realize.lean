@@ -129,14 +129,8 @@ public theorem x64_argsIn_nativeArgs {inBufs scrBufs : List (BitVec 64 × List U
       s.regs.get64 (x64AbiReg ⟨i, h6⟩) = evalNativeArg inBufs scrBufs l[i]) :
     x64Target.ArgsIn (as := nativeSig l) (nativeArgs inBufs scrBufs l) s :=
   x64Machine.argsIn_nativeArgs l hlen fun i hi h6 => by
-    have hi' := h i hi h6
-    match i, h6 with
-    | 0, _ => exact hi'
-    | 1, _ => exact hi'
-    | 2, _ => exact hi'
-    | 3, _ => exact hi'
-    | 4, _ => exact hi'
-    | 5, _ => exact hi'
+    match i, hi, h6 with
+    | 0, hi, h6 | 1, hi, h6 | 2, hi, h6 | 3, hi, h6 | 4, hi, h6 | 5, hi, h6 => exact h _ hi h6
 
 public theorem _root_.LeanQbe.T.Amd64.AsmV2.NativeBridge.X64ConformingCall.argsIn_nativeArgs
     {img : CodeImage} {baseAddr : Int64} {abi : NativeAbi} {ins : NativeInputs}

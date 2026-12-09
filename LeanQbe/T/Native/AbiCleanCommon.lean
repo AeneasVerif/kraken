@@ -69,4 +69,9 @@ public theorem dirClean_of_abiCleanList {α : Type} {dirClean : α → Bool} {pr
   (abiCleanList_iff_forall dirClean prog).1 h d hmem
 #assert_std3 dirClean_of_abiCleanList
 
+public theorem not_mem_of_abiCleanList_false {α : Type} {dirClean : α → Bool} {prog : List α}
+    {d : α} (h : abiCleanList dirClean prog = true) (hf : dirClean d = false) : d ∉ prog :=
+  fun hm => Bool.false_ne_true (hf ▸ dirClean_of_abiCleanList h hm)
+#assert_std3 not_mem_of_abiCleanList_false
+
 end LeanQbe.T.Native

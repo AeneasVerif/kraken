@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 public import LeanQbe.T.Amd64.BenchAbi
+import LeanQbe.T.Native.ByteSemCommon
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -94,83 +95,26 @@ public theorem x64_stepRel_stutter_of_ra_outside
   letI : _root_.Host := h
   have htot : Kraken.Executable.sizeBefore (@Host.exe h)
       (Kraken.Executable.program (@Host.exe h)).length = img.text.size := by
-    have hs := hload.refines_prog.1
     have hlen : (Kraken.Executable.program (@Host.exe h)).length = h.prog.length := by
       simp [Host.exe, Kraken.Layout.apply]
-    rw [hlen]; exact hs.symm
+    rw [hlen]; exact hload.refines_prog.1.symm
   intro ⟨data, pc⟩ st' hpc; dsimp only at hpc; subst hpc
-  unfold x64StepRel Executable.step
-  rw [directivesAtAddress_eq_nil_of_ra_outside (@Host.exe h) baseAddr img.text.size
-    hload.layout_start htot hload.fits_addr hra]
-  simp [Directives.interp, x64EffectsReach]
+  exact host_stepRel_stutter_of_ra_outside (effReach := x64EffectsReach st')
+    (interp := @_root_.Directives.interp (_root_.Executable.labels (@Host.exe h)))
+    hload.layout_start htot hload.fits_addr hra data (fun pc' s' => .done ⟨s', pc'⟩) rfl
 
 /-- Split the `maxNativeStack`-byte stack reservation of `x64InitMemAt sp0 maxNativeStack ra bs`
 for ANY `b ≤ maxNativeStack` and ANY payload `bs.length ≤ maxNativeArenaBytes` (`2^40` B). -/
 public theorem x64_initMemAt_split_bound (sp0 : BitVec 64) (ra : Int64) (bs : List UInt8)
     (b : Nat) (hb : b ≤ maxNativeStack) (hbs : bs.length ≤ maxNativeArenaBytes)
-    (hspLo : maxNativeStack ≤ sp0.toNat)
-    (hspHi : sp0.toNat + 8 + maxNativeArenaBytes < 2 ^ 64) :
+    (_hspLo : maxNativeStack ≤ sp0.toNat)
+    (_hspHi : sp0.toNat + 8 + maxNativeArenaBytes < 2 ^ 64) :
     x64InitMemAt sp0 maxNativeStack ra bs =⋆
       Eq (bs.At (sp0 + 8#64)) ⋆
       (region (sp0 - BitVec.ofNat 64 b) b ⋆ cell64 sp0 ra.toBitVec) ⋆
       Eq (((stackZeros maxNativeStack).take (maxNativeStack - b)).At
-        (sp0 - BitVec.ofNat 64 maxNativeStack)) := by
-  let stkRem := (stackZeros maxNativeStack).take (maxNativeStack - b)
-  let stkTop := (stackZeros maxNativeStack).drop (maxNativeStack - b)
-  have hzs : (stackZeros maxNativeStack).length = maxNativeStack := stackZeros_length _
-  have hcat : stackZeros maxNativeStack = stkRem ++ stkTop :=
-    (List.take_append_drop (maxNativeStack - b) (stackZeros maxNativeStack)).symm
-  have hremLen : stkRem.length = maxNativeStack - b := by simp [stkRem, hzs]
-  have htopLen : stkTop.length = b := by simp [stkTop, hzs]; omega
-  have hlenS : stkRem.length + stkTop.length ≤ 2 ^ 64 := by
-    rw [hremLen, htopLen]; unfold maxNativeStack at *; omega
-  have haddr := bv64_sub_add_sub sp0 hb
-  have hsplit : Eq ((stackZeros maxNativeStack).At (sp0 - BitVec.ofNat 64 maxNativeStack)) =
-      (Eq (stkRem.At (sp0 - BitVec.ofNat 64 maxNativeStack)) ⋆
-       Eq (stkTop.At (sp0 - BitVec.ofNat 64 b))) := by
-    rw [hcat]
-    have e := Mem.At_append_sep stkRem stkTop (sp0 - BitVec.ofNat 64 maxNativeStack) hlenS
-    rwa [hremLen, haddr] at e
-  let raBytes : List UInt8 := Int.toBytes 8 ra.toBitVec.toInt
-  have hraLen : raBytes.length = 8 := Int.toBytes_length 8 _
-  have hsp : (sp0 - BitVec.ofNat 64 maxNativeStack) + BitVec.ofNat 64 maxNativeStack =
-      sp0 := BitVec.sub_add_cancel _ _
-  have h1000 : sp0 + BitVec.ofNat 64 8 = sp0 + 8#64 := rfl
-  have hlen1 : (stackZeros maxNativeStack).length + (raBytes ++ bs).length ≤ 2 ^ 64 := by
-    rw [hzs, List.length_append, hraLen]
-    have _ := hspLo; have _ := hspHi
-    unfold maxNativeStack maxNativeArenaBytes at *; omega
-  have hlen2 : raBytes.length + bs.length ≤ 2 ^ 64 := by
-    rw [hraLen]; unfold maxNativeArenaBytes at *; omega
-  have h1 : Eq ((stackZeros maxNativeStack ++ (raBytes ++ bs)).At
-      (sp0 - BitVec.ofNat 64 maxNativeStack)) =
-      (Eq ((stackZeros maxNativeStack).At (sp0 - BitVec.ofNat 64 maxNativeStack)) ⋆
-       Eq ((raBytes ++ bs).At sp0)) := by
-    have e := Mem.At_append_sep (stackZeros maxNativeStack) (raBytes ++ bs)
-      (sp0 - BitVec.ofNat 64 maxNativeStack) hlen1
-    rwa [hzs, hsp] at e
-  have h2 : Eq ((raBytes ++ bs).At sp0) =
-      (Eq (raBytes.At sp0) ⋆ Eq (bs.At (sp0 + 8#64))) := by
-    have e := Mem.At_append_sep raBytes bs sp0 hlen2
-    rwa [hraLen, h1000] at e
-  let P_rem := Eq (stkRem.At (sp0 - BitVec.ofNat 64 maxNativeStack))
-  let P_stk := Eq (stkTop.At (sp0 - BitVec.ofNat 64 b))
-  let P_ra := cell64 sp0 ra.toBitVec
-  let P_bs := Eq (bs.At (sp0 + 8#64))
-  have hrearr : ((P_rem ⋆ P_stk) ⋆ (P_ra ⋆ P_bs)) = ((P_bs ⋆ (P_stk ⋆ P_ra)) ⋆ P_rem) := by
-    calc ((P_rem ⋆ P_stk) ⋆ (P_ra ⋆ P_bs))
-      _ = (P_rem ⋆ (P_stk ⋆ (P_ra ⋆ P_bs))) := by rw [sep_assoc]
-      _ = (P_rem ⋆ ((P_stk ⋆ P_ra) ⋆ P_bs)) := by rw [sep_assoc]
-      _ = (((P_stk ⋆ P_ra) ⋆ P_bs) ⋆ P_rem) := by rw [sep_comm]
-      _ = ((P_bs ⋆ (P_stk ⋆ P_ra)) ⋆ P_rem) := by rw [sep_comm (P_stk ⋆ P_ra) P_bs]
-  have hEq : Eq (x64InitMemAt sp0 maxNativeStack ra bs) = ((P_bs ⋆ (P_stk ⋆ P_ra)) ⋆ P_rem) := by
-    change Eq (((stackZeros maxNativeStack ++ raBytes) ++ bs).At
-      (sp0 - BitVec.ofNat 64 maxNativeStack)) = _
-    rw [List.append_assoc, h1, h2, hsplit]; exact hrearr
-  have hbase : ((P_bs ⋆ (P_stk ⋆ P_ra)) ⋆ P_rem) (x64InitMemAt sp0 maxNativeStack ra bs) := by
-    rw [← hEq]
-  exact sep_mono (fun _ hL => sep_mono_r
-    (fun _ hM => sep_mono (fun _ hm => ⟨stkTop, htopLen, hm.symm⟩) hM) hL) hbase
+        (sp0 - BitVec.ofNat 64 maxNativeStack)) :=
+  stackZeros_ra_split_bound sp0 ra bs b hb hbs
 
 /-! ## 2. `x64Machine : NativeMachine` & `x64LoadedOk` Instantiation -/
 
