@@ -22,10 +22,10 @@ whole-chip specification (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x`, **`1
 `VexRiscvCore` + `1,120` `VexCacheSrams` + `5,803` `CramAxiSoc`) and its formal
 multi-cycle silicon trace-equivalence & direct-to-silicon Native CEC verification chain:
 
-1. **Minimal-TCB Netlist & Cell-Library Root (`CellLibAudit`):**
+1. **Minimal-TCB Netlist & Cell-Library Root (`Silicon.CellLibAudit`):**
    - Re-exports all `6` disk-verified SHA-256 digests (`vex-redacted-clean.v`,
-     `tsmc_seq_wrappers.v`, `tsmc_seq_wrappers_vendor_sync.v`, `StdCells51.lean`,
-     `stdcells_rtl.v`, `mbdff.v`),
+     `Silicon/Cells/tsmc_seq_wrappers.v`, `Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v`,
+     `Silicon/StdCells51.lean`, `stdcells_rtl.v`, `mbdff.v`),
    - Re-exports the `114` `tsmcLib` + `12` composite wrapper inventory & truth-table proofs.
 2. **Explicit Top-Level Assumptions & Silicon Caveats (`TopLevelAssumptions`, `AuditCaveats`):**
    - `18` cut `rdram*` SRAM macros (`allowBlackboxOracle = false`),
@@ -47,9 +47,10 @@ multi-cycle silicon trace-equivalence & direct-to-silicon Native CEC verificatio
      mutants),
      `VexCoreWholeCec` (`32/32`: `4,625/4,625` FF + `1,077` POs), and `CramAxiSocCec` (`27/27`:
      `5,803/5,803` FF + `663` POs).
-5. **Compile-Time `Lean.collectAxioms` + `!ci.isUnsafe` Gate:**
+5. **Axiom Hygiene (`audit_axioms`):**
    - Enforces strictly `<= std3` (`propext`, `Classical.choice`, `Quot.sound`; `0` `sorry`,
-     `0` `native_decide`, `0` custom axioms, `0` warnings) across every audited theorem.
+     `0` `native_decide`, `0` `bv_decide`, `0` custom axioms, `0` warnings) across every audited
+     theorem.
 -/
 
 set_option autoImplicit false
@@ -202,7 +203,7 @@ def verifiedNativeCecSuites : List NativeCecSuiteCert :=
     , mutantCaught := 5, mutantTotal := 5
     , resultArtifact := "native_cec/results/mem_mmu_cec_summary.json" }
   , { suiteName := "LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AxiFabricCec"
-    , targetScope := "AxiFabric / CrossbarChannel / AddrMap (1,250 FF)"
+    , targetScope := "AxiFabric / AxiCrossbar / AddrMap (1,250 FF)"
     , verifiedFlops := 1250, positivePassed := 4, positiveTotal := 4
     , mutantCaught := 3, mutantTotal := 3
     , resultArtifact := "native_cec/results/axi_fabric_cec_summary.json" } ]

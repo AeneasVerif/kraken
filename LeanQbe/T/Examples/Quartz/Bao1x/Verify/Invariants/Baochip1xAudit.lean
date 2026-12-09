@@ -25,13 +25,14 @@ flip-flops** =
 `4,625` `VexRiscvCore` + `1,120` `VexCacheSrams` + `5,803` `CramAxiSoc`):
 
 1. **Minimal-TCB Root:**
-   - All `6` disk-verified SHA-256 digests (`vex-redacted-clean.v`, `tsmc_seq_wrappers.v`,
-     `tsmc_seq_wrappers_vendor_sync.v`, `StdCells51.lean`, `stdcells_rtl.v`, `mbdff.v`),
+   - All `6` disk-verified SHA-256 digests (`vex-redacted-clean.v`,
+     `Silicon/Cells/tsmc_seq_wrappers.v`, `Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v`,
+     `Silicon/StdCells51.lean`, `stdcells_rtl.v`, `mbdff.v`),
    - Complete TSMC 22ULP cell-library inventory (`114` `tsmcLib` + `12` composite wrappers, `13`
      kernel-checked truth-table & well-formedness theorems),
    - Explicit `TopLevelAssumptions` (`18` cut SRAM macros, `allowBlackboxOracle = false`, `3` CTS
      always-on ties, `2` CTS tied-low pins, `5` independent clock domains, `test_se = 0`),
-   - Explicit `TraceEquivCore.AuditCaveats` (`4` confirmed silicon caveats).
+   - Explicit `Verify.AuditCaveats.AuditCaveats` (`4` confirmed silicon caveats).
 2. **Whole-Chip `11,548`-FF Formal Multi-Cycle Trace Equivalence:**
    - `baochip1x_state_hasNoPadding`: `Baochip1xState.size = 11548 ∧ hasNoPadding = true`.
    - `qBaochip1x_exists_related_quartzInit` & `qBaochip1xSiliconWrap_traceEquiv_of_singleStep`:
@@ -46,10 +47,10 @@ flip-flops** =
    - `qBaochip1x_sram_wrappers_obs_irrelevant`: re-exports `qRam1w1rs_obs_irrelevant` proving
      all `1,248` `aclk↓` ATPG flops across all 18 SRAM wrappers are unobservable when
      `cmBist = 0#1 ∧ cmAtpg = 0#1`.
-4. **Compile-Time `Lean.collectAxioms` + `!isUnsafe` Gate:**
-   - Enforces strictly `<= std3` (`0` custom axioms, `0` `sorry`, `0` `native_decide`, `0` warnings)
+4. **Axiom Hygiene (`audit_axioms`):**
+   - Strictly `<= std3` (`0` custom axioms, `0` `sorry`, `0` `native_decide`, `0` warnings)
      across all key theorems in `CellLibAudit`, `Core`, `CramAxiSoc`, `Baochip1x`,
-     `TraceEquivCore`, `CoreBridge`, `RtlBridgeSpecs`, and `Baochip1xAudit`.
+     `Quartz.Backend.TraceEquiv`, `CoreBridge`, `RtlBridgeSpecs`, and `Baochip1xAudit`.
 -/
 
 set_option autoImplicit false
