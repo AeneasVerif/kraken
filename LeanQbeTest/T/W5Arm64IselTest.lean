@@ -15,8 +15,9 @@ meta import LeanQbeTest.T.Arm64DirPreds
 1. `GprIsa.cmpZeroMemJcc?` / `cmpZeroMemZextIdxJcc?`: `jnz (cmp co (load iN a) 0)` for
    `N ∈ {8, 16}` lowers to `ldrb`/`ldrh` + `TBZ`/`TBNZ` (no `CMP`, no `B.cond`) with fewer
    instructions than `ldrsb` + `cmp` + `b.cond`; zero tests keep `ldrb` + `CBZ`/`CBNZ`.
-2. `GprIsa.preferRegImmArg?`: Arm64 prefers a live GPR for a constant shift LHS (`1 <<< x`) and
-   the `select` constant `1`, but keeps immediate shift amounts (`x <<< 26`).
+2. `GprIsa.preferRegImmArg?`: Arm64 prefers a live GPR for a constant shift LHS (`1 <<< x`),
+   while keeping `select` `1#n` and immediate shift amounts (`x <<< 26`) inline (lowering
+   `select c x 1` to 1-insn `CSINC` with `XZR` and `0` `MOVZ #1`).
 3. `pairStep3?`: `ADD rd, rb, #d; LDR t1, [rd]; LDR t2, [rb, #(d ± sc)]` pairs into
    `ADD rd, rb, #d; LDP`, and the `STR` analogue into `STP`, except across hazards.
 -/
@@ -105,11 +106,51 @@ meta def fusedOk (f : Fn) (isBr : Directive → Bool) (strict : Bool := true) : 
 #guard armGpr.prefersRegImm (.lshr i32) 0 32 0x80000000#64
 #guard !armGpr.prefersRegImm (.shl i64) 1 64 26#64
 #guard !armGpr.prefersRegImm (.ashr i64) 1 64 3#64
-#guard armGpr.prefersRegImm (.select i64) 1 64 1#64
+#guard !armGpr.prefersRegImm (.select i64) 1 64 1#64
+#guard !armGpr.prefersRegImm (.select i64) 2 64 1#64
 #guard !armGpr.prefersRegImm (.select i64) 2 64 0#64
 -- Position-independent preferences are unchanged.
 #guard armGpr.prefersRegImm (.and i64) 1 64 0x1234567#64 ==
   armPreferRegImm (.and i64) 64 0x1234567#64
+
+meta def isCsincDir : Directive → Bool
+  | .instr { operation := .CSINC .., .. } => true
+  | _ => false
+
+meta def isCselDir : Directive → Bool
+  | .instr { operation := .CSEL .., .. } => true
+  | _ => false
+
+/-- Straight-line `select c x 1` lowers directly to `CSINC` with `0` `MOVZ #1`. -/
+meta def selectOneFn : Fn :=
+  ⟨"w5_select_one", [i64, i64, i64], [i64], fun _ _ (a, b, x, ()) =>
+    .let_ (op2 (.cmp .eq i64) (.var a) (.var b)) fun (c, ()) =>
+    .let_ (op3 (.select i64) (.var c) (.var x) (.imm 1#64)) fun (r, ()) =>
+    .ret (.var r, ())⟩
+
+/-- Loop `select c acc 1` keeps `1#64` unhoisted (`CSINC`, `0` `MOVZ`, `0` `CSEL`). -/
+meta def selectOneLoopFn : Fn :=
+  ⟨"w5_select_one_loop", [i64, i64, i64], [i64], fun _ _ (n0, x0, k, ()) =>
+    .group (sig := [[i64, i64]])
+      (fun (lp, ()) =>
+        .cons (fun (n, acc, ()) =>
+          .let_ (op2 (.cmp .ugt i64) (.var n) (.imm 0#64)) fun (c, ()) =>
+          .jnz (.var c)
+            (.let_ (op2 (.cmp .eq i64) (.var acc) (.var k)) fun (eqc, ()) =>
+             .let_ (op3 (.select i64) (.var eqc) (.var acc) (.imm 1#64)) fun (acc1, ()) =>
+             .let_ (op2 (.sub i64) (.var n) (.imm 1#64)) fun (n1, ()) =>
+             .jump lp (.var n1, .var acc1, ()))
+            (.ret (.var acc, ())))
+        .nil)
+      (fun (lp, ()) => .jump lp (.var n0, .var x0, ()))⟩
+
+#guard armChk [selectOneFn, selectOneLoopFn]
+#guard countDirs isCsincDir (armCode [selectOneFn]) == 1 &&
+  countDirs isMovzDir (armCode [selectOneFn]) == 0 &&
+  countDirs isCselDir (armCode [selectOneFn]) == 0
+#guard countDirs isCsincDir (armCode [selectOneLoopFn]) >= 1 &&
+  countDirs isMovzDir (armCode [selectOneLoopFn]) == 0 &&
+  countDirs isCselDir (armCode [selectOneLoopFn]) == 0
 
 /-! ## 3. Cross-Base `ADD` + `LDR`/`STR` -> `ADD` + `LDP`/`STP` (`pairStep3?`) -/
 

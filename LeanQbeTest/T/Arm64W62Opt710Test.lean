@@ -188,8 +188,9 @@ def zextElideInBlockFn : Fn :=
     .let_ (op2 (.cmp .ult (.bits 8)) (.var a) (.var b)) fun (c, ()) =>
     .let_ (op1 (.ofBool 8) (.var c)) fun (c8, ()) =>
     .let_ (op1 (.zext 8 64) (.var v)) fun (v64, ()) =>
+    .let_ (op2 (.add i64) (.var v64) (.imm 1#64)) fun (v1, ()) =>
     .let_ (op1 (.zext 8 64) (.var c8)) fun (c64, ()) =>
-    .let_ (op2 (.add i64) (.var v64) (.var c64)) fun (s, ()) =>
+    .let_ (op2 (.add i64) (.var v1) (.var c64)) fun (s, ()) =>
     .ret (.var s, ())⟩
 
 #guard armChk [zextElideInBlockFn]
