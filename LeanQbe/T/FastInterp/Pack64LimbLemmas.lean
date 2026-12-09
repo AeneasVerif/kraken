@@ -1570,7 +1570,7 @@ public theorem frameLiveAgree_of_frameRel_liveRel {ns : UInt16} {row : Array Boo
 public theorem packStepSpec_of_avm_liveRel {P : Prog} {pp : PackedProg}
     (hchk : checkPacked P pp = true) {pcByte : USize} {hi mem hi' mem' : ByteArray}
     {bank : CallBank} (hp : PackHaltsByte P pcByte hi mem bank)
-    (hdir : bank.dirtyOk = true) (h64 : System.Platform.numBits = 64)
+    (h64 : System.Platform.numBits = 64)
     (hwf : P.wf = true) {fnIdx headerOff exitOff : Nat} (hfn : fnIdx < P.fns.size)
     (hpcHdr : (pcByte >>> 3).toNat = P.fns[fnIdx].entry.toNat + headerOff)
     (hexitLtFn : exitOff < P.fns[fnIdx].codeLen.toNat)
@@ -1596,8 +1596,6 @@ public theorem packStepSpec_of_avm_liveRel {P : Prog} {pp : PackedProg}
   have hpcSame : pc = pcByte >>> 3 := by
     rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
   subst hpcSame
-  unfold PackStateRel at hsr
-  simp only [hdir, ↓reduceIte] at hsr
   obtain ⟨hg, hlive⟩ := hsr
   rcases hlive with ⟨hpcS, hmemS, hrcS, hbankOk, hstkLive, idx, hidx, hgeI, hltI, hfnRc, hag⟩
   dsimp only at hpcS hmemS hrcS hbankOk hstkLive hag
@@ -1678,8 +1676,7 @@ public theorem packStepSpec_of_avm_liveRel {P : Prog} {pp : PackedProg}
         have hoffEx : pcExit.toNat - P.fns[fnIdx].entry.toNat = exitOff := by omega
         rw [hoffEx]
         exact frameLiveAgree_of_frameRel_liveRel hfrS' hflrA'⟩
-  have hpackS' : PackStateRel P s' ⟨pcExit, hi', mem', bank⟩ := by
-    unfold PackStateRel; simp only [hdir, ↓reduceIte]; exact ⟨hg, hliveS'⟩
+  have hpackS' : PackStateRel P s' ⟨pcExit, hi', mem', bank⟩ := ⟨hg, hliveS'⟩
   exact ⟨pcExit, m, s', hm', pack_pc_shl3_u pcExit, by omega, hpackS', hmemSz', hslowEq⟩
 
 /-- Soundness of `stepPackLimb` (`opcode 128`) under `PackStepSpec` (`<= std3`). -/
@@ -1720,8 +1717,7 @@ public theorem stepPackLimb_sound (P : Prog) (pp : PackedProg)
   dsimp only
   split
   · next hcond =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-    obtain ⟨hdir, h64⟩ := hcond
+    have h64 : System.Platform.numBits = 64 := beq_iff_eq.mp hcond
     have hf' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := by rw [← hw, ← hpcB]; exact hf
     have hOp' : @pb0 pp.words ((pcByte >>> 3) * 8) hf' = limbOpcode := by
       subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
@@ -1754,8 +1750,6 @@ public theorem stepPackLimb_sound (P : Prog) (pp : PackedProg)
       have hpcSame : pc = pcByte >>> 3 := by
         rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
       subst hpcSame
-      unfold PackStateRel at hsr
-      simp only [hdir, ↓reduceIte] at hsr
       obtain ⟨hg, hlive⟩ := hsr
       rcases hlive with ⟨hpcS, hmemS, hrcS, hbankOk, hstkLive, idx, hidx, hgeI, hltI, hfnRc, hag⟩
       have hidxEq : idx = (pfn23 pp.words ((pcByte >>> 3) * 8) hf' (checkMeta_words_lt hm)).toNat :=
@@ -1873,8 +1867,7 @@ public theorem stepPackLimb_sound (P : Prog) (pp : PackedProg)
             rw [hoffEx]
             exact frameLiveAgree_of_frameRel_liveRel hfrS'
               (by simpa [fnLiveRow, hliveTabEq] using hflrA')⟩
-      have hpackS' : PackStateRel P s' ⟨pcExit, hi', mem', bank⟩ := by
-        unfold PackStateRel; simp only [hdir, ↓reduceIte]; exact ⟨hg, hliveS'⟩
+      have hpackS' : PackStateRel P s' ⟨pcExit, hi', mem', bank⟩ := ⟨hg, hliveS'⟩
       refine ⟨pcExit, m, s', hm', pack_pc_shl3_u pcExit, by omega, hpackS',
         hmemSz'.trans (congrArg ByteArray.size hmemS).symm, hslowEq⟩
     · next hi' mem' hrunHiLin =>

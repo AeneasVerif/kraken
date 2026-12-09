@@ -614,11 +614,10 @@ private theorem checkEntryArgsLive_get {P : Prog} {fnIdx arity : Nat}
 
 /-- **Wave-2 `CallBank` / `PackStateRel` Refinement Theorem (`natDivModBankStep_sound`):**
 When `P` has verified `bn_divmod` at `fnIdx` (`BnDivModAt P fnIdx info`), concrete `CallBank`
-configuration `c0` refines entry state `s0` via `PackStateRel P s0 c0` (either clean
-`dirtyOk = false` or dirty `dirtyOk = true` with `checkEntryArgsLive P fnIdx 6 = true`), any
-fast-path transition `natDivModBankStep ... = some out` matches a multi-step `VM.stepSafe`
-transition (`VMStepRel`) and preserves `PackStateRel` verbatim — with **zero** live-slot
-weakening needed on `VM.State`! -/
+configuration `c0` refines entry state `s0` via `PackStateRel P s0 c0` with
+`checkEntryArgsLive P fnIdx 6 = true`, any fast-path transition `natDivModBankStep ... = some out`
+matches a multi-step `VM.stepSafe` transition (`VMStepRel`) and preserves `PackStateRel` verbatim —
+with **zero** live-slot weakening needed on `VM.State`! -/
 public theorem natDivModBankStep_sound {P : Prog} {fnIdx : Nat} {info : FnInfo}
     (hbn : BnDivModAt P fnIdx info)
     {s0 : VM.State} {c0 : BankCfg} {a na b nb q r : UInt64} {aStk : List AVM.SavedFrame}
@@ -628,7 +627,7 @@ public theorem natDivModBankStep_sound {P : Prog} {fnIdx : Nat} {info : FnInfo}
       (AVM.initFrame info.numSlots.toNat [a, na, b, nb, q, r]) s0.hi)
     (hstk : StackRel P 0 aStk s0.stk)
     (hpsr : PackStateRel P s0 c0)
-    (hliveArgs : c0.bank.dirtyOk = true → checkEntryArgsLive P fnIdx 6 = true)
+    (hliveArgs : checkEntryArgsLive P fnIdx 6 = true)
     (hc_hi : c0.hi.size < USize.size) (hc_mem : c0.mem.size < USize.size)
     (hc_bank : CallBankOk c0.bank)
     (hc_stk : match c0.bank.toStack with
@@ -656,48 +655,38 @@ public theorem natDivModBankStep_sound {P : Prog} {fnIdx : Nat} {info : FnInfo}
           Frame.get c0.hi i (natDiv_slot_lt6_ok h48_c i hi6) hc_hi =
           Frame.get s0.hi i (natDiv_slot_lt6_ok h48_s0 i hi6) hs0_hi := by
         intro i hi6
-        unfold PackStateRel at hpsr
-        by_cases hdir : c0.bank.dirtyOk = true
-        · simp only [hdir, ↓reduceIte] at hpsr
-          obtain ⟨hg, hlive⟩ := hpsr
-          rcases hlive with ⟨_, _, _, _, _, idx', hidx', hge', hlt', _, hag⟩
-          have hfn_lt : fnIdx < P.fns.size := (Array.getElem?_eq_some_iff.mp hbn.hinfo).1
-          have hfn_eq : P.fns[fnIdx]'hfn_lt = info :=
-            Option.some.inj ((Array.getElem?_eq_getElem hfn_lt).symm.trans hbn.hinfo)
-          have hpc_nat : s0.pc.toNat = info.entry.toNat := by
-            rw [hpc, UInt32.toNat_toUSize]
-          have hidxEq : idx' = fnIdx :=
-            checkEntryArgsLive_unique hbn.hinfo (hliveArgs hdir) hidx'
-              (hpc_nat ▸ hge') (hpc_nat ▸ hlt')
-          subst idx'
-          have hoff0 : s0.pc.toNat - P.fns[fnIdx].entry.toNat = 0 := by rw [hpc_nat, hfn_eq]; omega
-          rw [hoff0] at hag
-          have hposBits :
-              0 < (computeLiveHintsBits P.fns info (extractSlice P.code info)).size := by
-            have hsz := hg.row_sz hfn_lt (by rw [hfn_eq]; exact hlenPos)
-            unfold fnLiveRow fnLiveTable at hsz
-            rw [hbn.hinfo] at hsz
-            dsimp only at hsz
-            cases hbits : (computeLiveHintsBits P.fns info (extractSlice P.code info)).size with
-            | zero =>
-              have hgetD : ((computeLiveHintsBits P.fns info (extractSlice P.code info)).map
-                  (bitsToRow info.numSlots.toNat)).getD 0 #[] = #[] := by
-                simp [Array.getD, hbits]
-              rw [hgetD, hfn_eq] at hsz
-              simp at hsz; omega
-            | succ _ => exact Nat.succ_pos _
-          have hlive_i :=
-            checkEntryArgsLive_get hbn.hinfo (hliveArgs hdir) hns6 hposBits i.toNat hi6
-          exact hag.2.2.2.2.2 i (by rw [hfn_eq]; omega) hlive_i
-            (natDiv_slot_lt6_ok h48_s0 i hi6) (natDiv_slot_lt6_ok h48_c i hi6) hs0_hi hc_hi
-        · simp only [hdir] at hpsr
-          exact hpsr.2.1.get_eq (natDiv_slot_lt6_ok h48_s0 i hi6) (natDiv_slot_lt6_ok h48_c i hi6)
-            hs0_hi hc_hi
-      have hmemEqC : c0.mem = s0.mem := by
-        unfold PackStateRel at hpsr
-        by_cases hdir : c0.bank.dirtyOk = true
-        · simp only [hdir, ↓reduceIte] at hpsr; exact hpsr.2.2.1
-        · simp only [hdir] at hpsr; exact hpsr.2.2.1
+        obtain ⟨hg, hlive⟩ := hpsr
+        rcases hlive with ⟨_, _, _, _, _, idx', hidx', hge', hlt', _, hag⟩
+        have hfn_lt : fnIdx < P.fns.size := (Array.getElem?_eq_some_iff.mp hbn.hinfo).1
+        have hfn_eq : P.fns[fnIdx]'hfn_lt = info :=
+          Option.some.inj ((Array.getElem?_eq_getElem hfn_lt).symm.trans hbn.hinfo)
+        have hpc_nat : s0.pc.toNat = info.entry.toNat := by
+          rw [hpc, UInt32.toNat_toUSize]
+        have hidxEq : idx' = fnIdx :=
+          checkEntryArgsLive_unique hbn.hinfo hliveArgs hidx'
+            (hpc_nat ▸ hge') (hpc_nat ▸ hlt')
+        subst idx'
+        have hoff0 : s0.pc.toNat - P.fns[fnIdx].entry.toNat = 0 := by rw [hpc_nat, hfn_eq]; omega
+        rw [hoff0] at hag
+        have hposBits :
+            0 < (computeLiveHintsBits P.fns info (extractSlice P.code info)).size := by
+          have hsz := hg.row_sz hfn_lt (by rw [hfn_eq]; exact hlenPos)
+          unfold fnLiveRow fnLiveTable at hsz
+          rw [hbn.hinfo] at hsz
+          dsimp only at hsz
+          cases hbits : (computeLiveHintsBits P.fns info (extractSlice P.code info)).size with
+          | zero =>
+            have hgetD : ((computeLiveHintsBits P.fns info (extractSlice P.code info)).map
+                (bitsToRow info.numSlots.toNat)).getD 0 #[] = #[] := by
+              simp [Array.getD, hbits]
+            rw [hgetD, hfn_eq] at hsz
+            simp at hsz; omega
+          | succ _ => exact Nat.succ_pos _
+        have hlive_i :=
+          checkEntryArgsLive_get hbn.hinfo hliveArgs hns6 hposBits i.toNat hi6
+        exact hag.2.2.2.2.2 i (by rw [hfn_eq]; omega) hlive_i
+          (natDiv_slot_lt6_ok h48_s0 i hi6) (natDiv_slot_lt6_ok h48_c i hi6) hs0_hi hc_hi
+      have hmemEqC : c0.mem = s0.mem := hpsr.2.2.1
       have hgS := fun (i : Slot) (hi6 : i.toNat < 6) =>
         (hslotsEq i hi6).trans (frame_get_eq_of_frameRel hfr (by omega) _ hs0_hi)
       dsimp only at hbstep
@@ -757,74 +746,35 @@ public theorem natDivModBankStep_sound {P : Prog} {fnIdx : Nat} {info : FnInfo}
             intro rc hr _ _; subst hr
             unfold Frame.copySlice Frame.copySliceAux; simp
           exact h0 c0.bank.retCount hrc_c hres0 h2
-        -- Case-split on `c0.bank.dirtyOk` and `s0.stk` to discharge `CallBank.execRet`!
-        unfold PackStateRel at hpsr
-        by_cases hdir : c0.bank.dirtyOk = true
-        · simp only [hdir, ↓reduceIte] at hpsr
-          obtain ⟨hg, hlive⟩ := hpsr
-          rcases hlive with ⟨_, _, _, _, hstkL, _, _, _, _, _, _⟩
-          generalize hts : c0.bank.toStack = ts at hstkL
-          generalize hss : s0.stk = ss at hstkL hvmRel
-          cases hstkL with
-          | nil =>
-            have hretNil :=
-              CallBank.execRet_nil c0.hi memFast c0.bank 0 hc_hi hc_bank hres0 hc_stk hts
-            rw [hretNil, hread0] at hbstep
-            subst hbstep
-            exact hvmRel
-          | cons cidx hcidx ck hck1 hspc hspc_eq hsrb hsrc hcfn_rc hcrb_le hsag hcpost hrest =>
-            rename_i sa sb ra rb
-            obtain ⟨bank', hretCons, hok', hdk', hrc', hts'⟩ :=
-              CallBank.execRet_cons c0.hi memFast c0.bank 0 hc_hi hc_bank hres0 hc_stk hts
-            rw [hretCons, hcopySlice0 sb.hi sb.retBase (hts ▸ hc_stk).2 (hts ▸ hc_stk).1] at hbstep
-            subst hbstep
-            refine ⟨⟨sa.pc, sa.hi, memFast, ra, sa.retCount⟩, hvmRel, ?_⟩
-            unfold PackStateRel
-            have hdir' : bank'.dirtyOk = true := hdk'.trans hdir
-            simp only [hdir', ↓reduceIte]
-            have hoff_c : sa.pc.toNat - P.fns[cidx].entry.toNat = ck + 1 := by omega
-            refine ⟨hg, hspc.symm, rfl, hrc'.trans hsrc.symm, hok',
-              hts'.symm ▸ (hcfn_rc.symm ▸ hrest), cidx, hcidx, by dsimp only; omega,
-              by dsimp only; omega, hcfn_rc, ?_⟩
-            dsimp only
-            rw [hoff_c]
-            refine ⟨hg.row_sz hcidx hck1, hsag.2.1, hsag.2.2.1, hsag.2.2.2.1, hsag.2.2.2.2.1,
-              fun v hv hliveV hA hB => hsag.2.2.2.2.2 v hv (hcpost v.toNat hv hliveV (by
-                rw [hrc]
-                change ¬(sa.retBase.toNat ≤ v.toNat ∧ v.toNat < sa.retBase.toNat + 0)
-                omega)) hA hB⟩
-        · simp only [hdir] at hpsr
-          rcases hpsr with ⟨_, _, _, hstkP, _, _⟩
-          generalize hts : c0.bank.toStack = ts at hstkP
-          cases hstk0 : s0.stk with
-          | nil =>
-            rw [hstk0] at hstkP hvmRel
-            cases ts with
-            | cons _ _ => cases hstkP
-            | nil =>
-              have hretNil :=
-                CallBank.execRet_nil c0.hi memFast c0.bank 0 hc_hi hc_bank hres0 hc_stk hts
-              rw [hretNil, hread0] at hbstep
-              subst hbstep
-              exact hvmRel
-          | cons sa ra =>
-            rw [hstk0] at hstkP hvmRel
-            cases ts with
-            | nil => cases hstkP
-            | cons sb rb =>
-              cases hstkP with
-              | cons hspc hsbp hsrb hsrc hrestP =>
-                obtain ⟨bank', hretCons, hok', hdk', hrc', hts'⟩ :=
-                  CallBank.execRet_cons c0.hi memFast c0.bank 0 hc_hi hc_bank hres0 hc_stk hts
-                rw [hretCons, hcopySlice0 sb.hi sb.retBase
-                  (hts ▸ hc_stk).2 (hts ▸ hc_stk).1] at hbstep
-                subst hbstep
-                refine ⟨⟨sa.pc, sa.hi, memFast, ra, sa.retCount⟩, hvmRel, ?_⟩
-                unfold PackStateRel
-                have hdir' : ¬bank'.dirtyOk = true := by rw [hdk']; exact hdir
-                simp only [hdir']
-                exact ⟨hspc.symm, hsbp, rfl, hts'.symm ▸ hrestP, hrc'.trans hsrc.symm, hok',
-                  Bool.eq_false_iff.mpr hdir'⟩
+        obtain ⟨hg, hlive⟩ := hpsr
+        rcases hlive with ⟨_, _, _, _, hstkL, _, _, _, _, _, _⟩
+        generalize hts : c0.bank.toStack = ts at hstkL
+        generalize hss : s0.stk = ss at hstkL hvmRel
+        cases hstkL with
+        | nil =>
+          have hretNil :=
+            CallBank.execRet_nil c0.hi memFast c0.bank 0 hc_hi hc_bank hres0 hc_stk hts
+          rw [hretNil, hread0] at hbstep
+          subst hbstep
+          exact hvmRel
+        | cons cidx hcidx ck hck1 hspc hspc_eq hsrb hsrc hcfn_rc hcrb_le hsag hcpost hrest =>
+          rename_i sa sb ra rb
+          obtain ⟨bank', hretCons, hok', _, hrc', hts'⟩ :=
+            CallBank.execRet_cons c0.hi memFast c0.bank 0 hc_hi hc_bank hres0 hc_stk hts
+          rw [hretCons, hcopySlice0 sb.hi sb.retBase (hts ▸ hc_stk).2 (hts ▸ hc_stk).1] at hbstep
+          subst hbstep
+          refine ⟨⟨sa.pc, sa.hi, memFast, ra, sa.retCount⟩, hvmRel, ?_⟩
+          have hoff_c : sa.pc.toNat - P.fns[cidx].entry.toNat = ck + 1 := by omega
+          refine ⟨hg, hspc.symm, rfl, hrc'.trans hsrc.symm, hok',
+            hts'.symm ▸ (hcfn_rc.symm ▸ hrest), cidx, hcidx, by dsimp only; omega,
+            by dsimp only; omega, hcfn_rc, ?_⟩
+          dsimp only
+          rw [hoff_c]
+          refine ⟨hg.row_sz hcidx hck1, hsag.2.1, hsag.2.2.1, hsag.2.2.2.1, hsag.2.2.2.2.1,
+            fun v hv hliveV hA hB => hsag.2.2.2.2.2 v hv (hcpost v.toNat hv hliveV (by
+              rw [hrc]
+              change ¬(sa.retBase.toNat ≤ v.toNat ∧ v.toNat < sa.retBase.toNat + 0)
+              omega)) hA hB⟩
     · cases hbstep
   · cases hbstep
 
@@ -846,7 +796,7 @@ public theorem natDivModBankStep_refines {P : Prog} {fnIdx : Nat} {info : FnInfo
       (AVM.initFrame info.numSlots.toNat [a, na, b, nb, q, r]) s0.hi)
     (hstk : StackRel P 0 aStk s0.stk)
     (hpsr : PackStateRel P s0 c0)
-    (hliveArgs : c0.bank.dirtyOk = true → checkEntryArgsLive P fnIdx 6 = true)
+    (hliveArgs : checkEntryArgsLive P fnIdx 6 = true)
     (hc_hi : c0.hi.size < USize.size) (hc_mem : c0.mem.size < USize.size)
     (hc_bank : CallBankOk c0.bank)
     (hc_stk : match c0.bank.toStack with
@@ -876,14 +826,8 @@ public theorem natDivModBankStep_refines {P : Prog} {fnIdx : Nat} {info : FnInfo
   | next pc' hi' mem' bank' =>
     obtain ⟨s', hvmRel, hpsr'⟩ := hsound
     obtain ⟨m, hmn, hm⟩ := hvmRel.safeHaltsIn_pred hn rfl
-    have hbh' : BankHalts P ⟨pc', hi', mem', bank'⟩ := by
-      have hpsr0 := hpsr'
-      unfold PackStateRel at hpsr0
-      by_cases hdir : bank'.dirtyOk = true
-      · simp only [hdir, ↓reduceIte] at hpsr0
-        exact ⟨m, bankHaltsIn_of_safeHaltsIn_live hpsr0.1 hm hpsr0.2⟩
-      · simp only [hdir] at hpsr0
-        exact ⟨m, bankHaltsIn_of_safeHaltsIn_prefix P hm hpsr0⟩
+    have hbh' : BankHalts P ⟨pc', hi', mem', bank'⟩ :=
+      ⟨m, bankHaltsIn_of_safeHaltsIn_live hpsr'.1 hm hpsr'.2⟩
     refine ⟨m, s', hmn, hm, hpsr', hbh', fun hsh hsh' => ?_⟩
     obtain ⟨hsh1, hrun⟩ := hvmRel.runSafe_next rfl hsh
     rw [← VM.runSafe_eq_slow (lo := ()), ← VM.runSafe_eq_slow (lo := ())]

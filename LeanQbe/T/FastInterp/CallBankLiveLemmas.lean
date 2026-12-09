@@ -1352,7 +1352,7 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
       have hspec := CallBank.execCall_spec P.fns pc hiB bank fnIdx argBase retBase
         hhiB hbankOk hinsB.1 (hinsB.2 hinsB.1).1 (hinsB.2 hinsB.1).2
       dsimp only at hspec
-      rcases hspec with ⟨hpc', hok', _, hrc', hts', callee0, hcal_ge, hcal_lt, _, hhi'⟩
+      rcases hspec with ⟨hpc', hok', _, hrc', hts', callee0, hcal_ge, hcal_lt, hhi'⟩
       have hfn_idx : fnIdx.toNat < P.fns.size := hinsB.1
       let callee := P.fns[fnIdx.toNat]'hfn_idx
       have hcal_wf := hg.fn_wf hfn_idx
@@ -1629,58 +1629,10 @@ public theorem BankHalts.of_safeHalts_live {P : Prog} (hg : ProgLiveGate P)
 
 /-! ## 5. Unified `PackStateRel` -/
 
-/-- Unified refinement relation between `VM.State` (`runSafeSlow`) and `BankCfg` (`Pack64VM` /
-`CallBank`): uses `LiveStateRel` (dirty recycled frames gated by `ProgLiveGate`) when
-`c.bank.dirtyOk = true`, and `BankPrefixRel` (`BytePrefix`) when `c.bank.dirtyOk = false`. -/
+/-- Liveness-gated refinement relation between `VM.State` (`runSafeSlow`) and `BankCfg`
+(`Pack64VM` / `CallBank`): unconditionally requires `ProgLiveGate P` and `LiveStateRel P s c`. -/
 @[expose] public def PackStateRel (P : Prog) (s : VM.State) (c : BankCfg) : Prop :=
-  if c.bank.dirtyOk = true then ProgLiveGate P ∧ LiveStateRel P s c
-  else BankPrefixRel s c
-
-public theorem stepBank_dirtyOk {P : Prog} {c : BankCfg} {hc : BankSafe P c}
-    {pc' : USize} {hi' mem' : ByteArray} {bank' : CallBank}
-    (hstep : stepBank P c hc = .next pc' hi' mem' bank') :
-    bank'.dirtyOk = c.bank.dirtyOk := by
-  unfold stepBank stepBankAux at hstep
-  by_cases hcr : isCallOrRet (P.code[c.pc.toNat]'hc.hpc) = false
-  · simp only [hcr, ↓reduceDIte] at hstep
-    cases htmp : VM.stepSafeAux P P.fns rfl c.pc c.hi c.mem ⟨[], [], 0, 0⟩
-        hc.hmem hc.hhi (fun _ hx => by cases hx) false (fun h => Bool.noConfusion h)
-        (P.code[c.pc.toNat]'hc.hpc) (instrSafe_nonCallRet_irrel hcr hc.hins) with
-    | done _ _ => rw [htmp] at hstep; cases hstep
-    | next _ _ _ _ => rw [htmp] at hstep; cases hstep; rfl
-  · split at hstep
-    · exact absurd ‹_› hcr
-    rcases c with ⟨pc, hi, mem, bank⟩
-    rcases hc with ⟨hpc, hmem, hhi, hbank, hins⟩
-    dsimp only [BankCfg.toState] at hins hstep
-    have hgen : ∀ (ins : Instr) (hcr' : ¬isCallOrRet ins = false)
-        (hins' : VM.InstrSafe P ⟨pc, hi, mem, bank.toStack, bank.retCount⟩ ins),
-        (match ins, hins' with
-          | .call fnIdx argBase retBase, h =>
-            let r := CallBank.execCall P.fns pc hi bank fnIdx argBase retBase
-              hhi hbank h.1 (h.2 h.1).1 (h.2 h.1).2
-            BankOut.next r.1 r.2.1 mem r.2.2
-          | .ret resBase, h => CallBank.execRet hi mem bank resBase hhi hbank h.1 h.2
-          | _, _ => .next pc hi mem bank) = .next pc' hi' mem' bank' →
-        bank'.dirtyOk = bank.dirtyOk := by
-      intro ins hcr' hins' heq
-      cases ins with
-      | call fnIdx argBase retBase =>
-        have hsp := CallBank.execCall_spec P.fns pc hi bank fnIdx argBase retBase
-          hhi hbank hins'.1 (hins'.2 hins'.1).1 (hins'.2 hins'.1).2
-        cases heq; exact hsp.2.2.1
-      | ret resBase =>
-        dsimp only at heq
-        cases hts : bank.toStack with
-        | nil =>
-          rw [CallBank.execRet_nil hi mem bank resBase hhi hbank hins'.1 hins'.2 hts] at heq
-          cases heq
-        | cons sv rest =>
-          obtain ⟨bk', hret, _, hdk, _, _⟩ :=
-            CallBank.execRet_cons hi mem bank resBase hhi hbank hins'.1 hins'.2 hts
-          rw [hret] at heq; cases heq; exact hdk
-      | _ => simp [isCallOrRet] at hcr'
-    exact hgen (P.code[pc.toNat]'hpc) hcr hins hstep
+  ProgLiveGate P ∧ LiveStateRel P s c
 
 public theorem stepBank_preserves_packStateRel {P : Prog} {s : VM.State} {c : BankCfg}
     (hs : VM.SafeStep P s) (hrel : PackStateRel P s c) :
@@ -1689,42 +1641,18 @@ public theorem stepBank_preserves_packStateRel {P : Prog} {s : VM.State} {c : Ba
       | .done rsA memA, .done rsB memB => rsB = rsA ∧ memB = memA
       | .next s', .next pc' hi' mem' bank' => PackStateRel P s' ⟨pc', hi', mem', bank'⟩
       | _, _ => False := by
-  unfold PackStateRel at hrel
-  by_cases hdir : c.bank.dirtyOk = true
-  · simp only [hdir, ↓reduceIte] at hrel
-    obtain ⟨hg, hlive⟩ := hrel
-    obtain ⟨hc, hmatch⟩ := stepBank_preserves_live hg hs hlive
-    refine ⟨hc, ?_⟩
-    cases hA : VM.stepSafe P s hs with
-    | done _ _ =>
-      cases hB : stepBank P c hc with
-      | done _ _ => rw [hA, hB] at hmatch; exact hmatch
-      | next _ _ _ _ => rw [hA, hB] at hmatch; exact hmatch
-    | next s' =>
-      cases hB : stepBank P c hc with
-      | done _ _ => rw [hA, hB] at hmatch; exact hmatch
-      | next pc' hi' mem' bank' =>
-        rw [hA, hB] at hmatch; dsimp only at hmatch ⊢
-        have hdir' : bank'.dirtyOk = true := (stepBank_dirtyOk hB).trans hdir
-        unfold PackStateRel
-        simp only [hdir', ↓reduceIte]
-        exact ⟨hg, hmatch⟩
-  · simp only [hdir] at hrel
-    obtain ⟨hc, hmatch⟩ := stepBank_preserves_prefix hs hrel
-    refine ⟨hc, ?_⟩
-    cases hA : VM.stepSafe P s hs with
-    | done _ _ =>
-      cases hB : stepBank P c hc with
-      | done _ _ => rw [hA, hB] at hmatch; exact hmatch
-      | next _ _ _ _ => rw [hA, hB] at hmatch; exact hmatch
-    | next s' =>
-      cases hB : stepBank P c hc with
-      | done _ _ => rw [hA, hB] at hmatch; exact hmatch
-      | next pc' hi' mem' bank' =>
-        rw [hA, hB] at hmatch; dsimp only at hmatch ⊢
-        have hdir' : ¬bank'.dirtyOk = true := by rw [stepBank_dirtyOk hB]; exact hdir
-        unfold PackStateRel
-        simp only [hdir']
-        exact hmatch
+  obtain ⟨hg, hlive⟩ := hrel
+  obtain ⟨hc, hmatch⟩ := stepBank_preserves_live hg hs hlive
+  refine ⟨hc, ?_⟩
+  cases hA : VM.stepSafe P s hs with
+  | done _ _ =>
+    cases hB : stepBank P c hc with
+    | done _ _ => rw [hA, hB] at hmatch; exact hmatch
+    | next _ _ _ _ => rw [hA, hB] at hmatch; exact hmatch
+  | next s' =>
+    cases hB : stepBank P c hc with
+    | done _ _ => rw [hA, hB] at hmatch; exact hmatch
+    | next pc' hi' mem' bank' =>
+      rw [hA, hB] at hmatch; exact ⟨hg, hmatch⟩
 
 end LeanQbe.T.FastInterp

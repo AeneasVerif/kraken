@@ -243,11 +243,11 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.checkLimbSideTable_sound
 
 /-- info:
-'LeanQbe.T.FastInterp.checkMeta_dirtyOk_sound'
+'LeanQbe.T.FastInterp.checkMeta_progLiveGate'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.checkMeta_dirtyOk_sound
+#print axioms LeanQbe.T.FastInterp.checkMeta_progLiveGate
 
 /-- info:
 'LeanQbe.T.FastInterp.PackedStepRel.of_iter'

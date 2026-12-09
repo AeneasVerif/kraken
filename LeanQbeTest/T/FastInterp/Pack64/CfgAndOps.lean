@@ -50,8 +50,8 @@ open LeanQbe.T.FastInterp
 
 #guard
   -- Uninit-entry read: `arity = 0`, `numSlots = 2`, reads slot `1` before writing it.
-  -- `packProg` must set `dirtyOk = false`, and forging `dirtyOk = true` or a bogus `limbs`
-  -- side-table entry must be rejected by `checkPacked`.
+  -- `checkMeta` unconditionally requires `checkProgLiveEntry P`, so `checkPacked` rejects `pUninit`
+  -- regardless of `dirtyOk` or `limbs`.
   let pUninit : Prog := {
     code := #[.ret 1]
     fns := #[⟨0, 1, 0, 1, 2⟩]
@@ -72,7 +72,7 @@ open LeanQbe.T.FastInterp
     fnNames := #["main", "f"] }
   let ppC := packProg pClean
   let ppCForgeLimb := { ppC with limbs := #[default] }
-  checkPacked pUninit ppU && !ppU.dirtyOk &&
+  !checkPacked pUninit ppU && !ppU.dirtyOk &&
     !checkPacked pUninit ppForgeDirty && !checkPacked pUninit ppForgeLimb &&
     checkPacked pClean ppC && ppC.dirtyOk && ppC.limbs.isEmpty &&
     !checkPacked pClean ppCForgeLimb
@@ -116,7 +116,7 @@ open LeanQbe.T.FastInterp
       .select 3 1 2 3,
       .select 255 254 253 252,
       .ret 0]
-    fns := #[⟨0, 6, 4, 1, 256⟩]
+    fns := #[⟨0, 6, 255, 1, 256⟩]
     fnNames := #["sel136"] }
   let pp := packProg pSel
   let pBad135 := { pp with words := pp.words.set! 0 135 }
@@ -199,7 +199,7 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
   have hrc1 : bank1.retCount = (fns[(UInt32.ofNat fi.1).toNat]'hfi).retCount := hsp.2.2.2.1
   have hhi1Ge : (fns[(UInt32.ofNat fi.1).toNat]'hfi).numSlots.toNat * 8 ≤ hi1.size ∧
       hi1.size < USize.size := by
-    rcases hsp.2.2.2.2.2 with ⟨callee0, hge, hlt, _, hEq⟩
+    rcases hsp.2.2.2.2.2 with ⟨callee0, hge, hlt, hEq⟩
     have hsz : hi1.size = callee0.size := by
       dsimp only [hi1, refCall]
       rw [hEq]; exact Frame.copySlice_size _ _ _ _ _ _ _ _ _
@@ -316,14 +316,14 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
   let pBadSwap := { pp with words := pp.words.set! 0 st8xOpcode }
   -- Out-of-range disp (`>= 2^32`) or high slot (`>= 256`) cleanly falls back to `coldOpcode = 255`.
   let pCold : Prog := {
-    code := #[.ld8x 0 1 2 0xfffffffffffffff8 m64, .st4d 0 256 4, .ret 0]
-    fns := #[⟨0, 3, 3, 1, 257⟩]
+    code := #[.ld8x 0 1 2 0xfffffffffffffff8 m64, .ld8x 256 1 2 0 m64, .st4d 0 256 4, .ret 0]
+    fns := #[⟨0, 4, 3, 1, 257⟩]
     fnNames := #["amodeCold"] }
   let ppCold := packProg pCold
   checkPacked pAmode pp && pp.cold.isEmpty && opsOk &&
     !checkPacked pAmode pBad135 && !checkPacked pAmode pBadSwap &&
     checkPacked pCold ppCold && ppCold.words[0]! == coldOpcode &&
-    ppCold.words[8]! == coldOpcode && ppCold.cold.size == 2
+    ppCold.words[8]! == coldOpcode && ppCold.words[16]! == coldOpcode && ppCold.cold.size == 3
 
 #guard
   -- Multi-use shared `shlI 3` + 2 `addM` + `ld8` + `st8` collapses via `fuseAmode` into

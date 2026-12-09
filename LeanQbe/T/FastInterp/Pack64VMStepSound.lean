@@ -475,18 +475,16 @@ public theorem stepPackLimbStdInv_eq {P : Prog} {pp : PackedProg} (hchk : checkP
   unfold stepPackLimbStdInv stepPackLimbStd
   dsimp only
   split
-  · split
-    · next _ _ _ heq =>
-      split
-      · next _ _ _ heq2 => cases heq.symm.trans heq2; rfl
-      · next _ _ heq2 => cases heq.symm.trans heq2
-    · next _ _ heq =>
-      split
-      · next _ _ _ heq2 => cases heq.symm.trans heq2
-      · next _ _ heq2 =>
-          cases heq.symm.trans heq2
-          exact stepPackColdInv_eq hfns _ _ _ _ _ _ _ _ _ _ _
-  · exact stepPackColdInv_eq hfns _ _ _ _ _ _ _ _ _ _ _
+  · next _ _ _ heq =>
+    split
+    · next _ _ _ heq2 => cases heq.symm.trans heq2; rfl
+    · next _ _ heq2 => cases heq.symm.trans heq2
+  · next _ _ heq =>
+    split
+    · next _ _ _ heq2 => cases heq.symm.trans heq2
+    · next _ _ heq2 =>
+        cases heq.symm.trans heq2
+        exact stepPackColdInv_eq hfns _ _ _ _ _ _ _ _ _ _ _
 
 
 
@@ -509,12 +507,6 @@ local macro "arm_sup" hOp:ident hchk:ident hp:ident thm:ident : tactic =>
     have hB := PackOp.byte_eq $hOp
     dsimp only [stepPackedOp]
     exact $thm $hchk rfl $hp _ hB))
-
-local macro "arm_sup_dir" hOp:ident hchk:ident hp:ident hdir:ident thm:ident : tactic =>
-  `(tactic| (
-    have hB := PackOp.byte_eq $hOp
-    dsimp only [stepPackedOp]
-    exact $thm $hchk rfl $hp $hdir _ hB))
 
 private def isValidPackOp (op : UInt8) : Bool :=
   op.toNat < 127 || op == 128 || op == 129 || op == 130 ||
@@ -548,7 +540,6 @@ set_option linter.unusedSimpArgs false in
 private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
-    (hdir : pp.dirtyOk = true → bank.dirtyOk = true)
     (inv : PackLoopInv ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩
       pp.words pcByte hi mem bank)
     (hf : pcByte.toNat + 8 ≤ pp.words.size)
@@ -567,7 +558,7 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   cases op with
   | op0 => arm_br hOp hm hpcB hdecBase packArm0 dec_op0 dec_op0_align 0
   | op1 => arm_br hOp hm hpcB hdecBase packArm1 dec_op1 dec_op1_align 1
-  | op2 => arm_sup_dir hOp hchk hp hdir execSup2_sound
+  | op2 => arm_sup hOp hchk hp execSup2_sound
   | op3 => arm_br hOp hm hpcB hdecBase packArm3 dec_op3 dec_op3_align 3
   | op4 => arm_op hOp hm hpcB hdecBase packArm4 dec_op4 4
   | op5 => arm_sup hOp hchk hp execSup5_sound
@@ -579,7 +570,7 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op11 => arm_op hOp hm hpcB hdecBase packArm11 dec_op11 11
   | op12 => arm_op hOp hm hpcB hdecBase packArm12 dec_op12 12
   | op13 => arm_br hOp hm hpcB hdecBase packArm13 dec_op13 dec_op13_align 13
-  | op14 => arm_sup_dir hOp hchk hp hdir execSup14_sound
+  | op14 => arm_sup hOp hchk hp execSup14_sound
   | op15 => arm_sup hOp hchk hp execSup15_sound
   | op16 => arm_op hOp hm hpcB hdecBase packArm16 dec_op16 16
   | op17 => arm_op hOp hm hpcB hdecBase packArm17 dec_op17 17
@@ -588,7 +579,7 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op20 => arm_sup hOp hchk hp execSup20_sound
   | op21 => arm_op hOp hm hpcB hdecBase packArm21 dec_op21 21
   | op22 => arm_op hOp hm hpcB hdecBase packArm22 dec_op22 22
-  | op23 => arm_sup_dir hOp hchk hp hdir execSup23_sound
+  | op23 => arm_sup hOp hchk hp execSup23_sound
   | op24 => arm_sup hOp hchk hp execSup24_sound
   | op25 => arm_op hOp hm hpcB hdecBase packArm25 dec_op25 25
   | op26 => arm_op hOp hm hpcB hdecBase packArm26 dec_op26 26
@@ -598,14 +589,14 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op30 => arm_sup hOp hchk hp execSup30_sound
   | op31 => arm_op hOp hm hpcB hdecBase packArm31 dec_op31 31
   | op32 => arm_op hOp hm hpcB hdecBase packArm32 dec_op32 32
-  | op33 => arm_sup_dir hOp hchk hp hdir execSup33_sound
+  | op33 => arm_sup hOp hchk hp execSup33_sound
   | op34 => arm_br hOp hm hpcB hdecBase packArm34 dec_op34 dec_op34_align 34
   | op35 => arm_br hOp hm hpcB hdecBase packArm35 dec_op35 dec_op35_align 35
   | op36 => arm_sup hOp hchk hp execSup36_sound
   | op37 => arm_op hOp hm hpcB hdecBase packArm37 dec_op37 37
-  | op38 => arm_sup_dir hOp hchk hp hdir execSup38_sound
+  | op38 => arm_sup hOp hchk hp execSup38_sound
   | op39 => arm_op hOp hm hpcB hdecBase packArm39 dec_op39 39
-  | op40 => arm_sup_dir hOp hchk hp hdir execSup40_sound
+  | op40 => arm_sup hOp hchk hp execSup40_sound
   | op41 => arm_op hOp hm hpcB hdecBase packArm41 dec_op41 41
   | op42 => arm_op hOp hm hpcB hdecBase packArm42 dec_op42 42
   | op43 => arm_sup hOp hchk hp execSup43_sound
@@ -631,7 +622,7 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op53 => arm_sup hOp hchk hp execSup53_sound
   | op54 => arm_sup hOp hchk hp execSup54_sound
   | op55 => arm_sup hOp hchk hp execSup55_sound
-  | op56 => arm_sup_dir hOp hchk hp hdir execSup56_sound
+  | op56 => arm_sup hOp hchk hp execSup56_sound
   | op57 => arm_op hOp hm hpcB hdecBase packArm57 dec_op57 57
   | op58 => arm_op hOp hm hpcB hdecBase packArm58 dec_op58 58
   | op59 => arm_sup hOp hchk hp execSup59_sound
@@ -650,7 +641,7 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op70 =>
     have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
     exact ⟨hf, hOp⟩
-  | op71 => arm_sup_dir hOp hchk hp hdir execSup71_sound
+  | op71 => arm_sup hOp hchk hp execSup71_sound
   | op72 => arm_br hOp hm hpcB hdecBase packArm72 dec_op72 dec_op72_align 72
   | op73 => arm_sup hOp hchk hp execSup73_sound
   | op74 => arm_op hOp hm hpcB hdecBase packArm74 dec_op74 74
@@ -749,12 +740,11 @@ public theorem stepPacked_sound (P : Prog) (pp : PackedProg)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
-    (hdir : pp.dirtyOk = true → bank.dirtyOk = true)
     (inv : PackLoopInv env w pcByte hi mem bank) :
     PackStepOutSpec P w pcByte hi mem bank
       (stepPacked env w pcByte hi mem bank inv) := by
   cases henv; cases hw
-  exact stepPackedOp_sound P pp hchk pcByte hi mem bank hp hdir inv
+  exact stepPackedOp_sound P pp hchk pcByte hi mem bank hp inv
     (packLoopInv_props inv).2.2.2.2 _ rfl
 end
 

@@ -1111,52 +1111,32 @@ public theorem stepPackNatDiv_sound (P : Prog) (pp : PackedProg)
                   ∀ (hhiS : s.hi.size < USize.size), Frame.get s.hi i hok hhiS =
                     match i.toNat with
                     | 0 => a | 1 => na | 2 => b | 3 => nb | 4 => q | _ => r) := by
-              unfold PackStateRel at hsr
-              by_cases hdir : bank.dirtyOk = true
-              · simp only [hdir, ↓reduceIte] at hsr
-                obtain ⟨_, hlive⟩ := hsr
-                rcases hlive with ⟨hpcS, hmemS, hrcS, _, _, idx, hidx, hgeI, hltI, _, hag⟩
-                have huniq := checkEntryArgsLive_get hfn' (by rw [hns17]; decide) hargsLive
-                have hidxEq : idx = fnIdx :=
-                  checkFnEntryUnique_eq huniq.1 hidx
-                    (hpcEntry ▸ hpcS ▸ hgeI) (hpcEntry ▸ hpcS ▸ hltI)
-                subst hidxEq
-                have hspcNat : s.pc.toNat = entry.toNat := by rw [← hpcS]; exact hpcEntry
-                have hoff0 : s.pc.toNat - P.fns[fnIdx].entry.toNat = 0 := by
-                  rw [hspcNat]; exact Nat.sub_self _
-                refine ⟨hpcS.symm.trans hpcUsz, hmemS.symm, hrcS.symm.trans hrc,
-                  fun i hi hok hhiS => ?_⟩
-                have hagree := hag.2.2.2.2.2 i
-                  (by rw [hns17, show (17 : UInt16).toNat = 17 from rfl]; omega)
-                  (by rw [hoff0]; exact huniq.2 i.toNat hi)
-                  hok (natDiv_slot_lt6_ok h48 i hi) hhiS hs.hhi
-                rw [← hagree]
-                have hiC : i.toNat = 0 ∨ i.toNat = 1 ∨ i.toNat = 2 ∨
-                    i.toNat = 3 ∨ i.toNat = 4 ∨ i.toNat = 5 := by omega
-                rcases hiC with h0 | h1 | h2 | h3 | h4 | h5
-                · have he : i = 0 := UInt16.toNat.inj h0; subst he; rfl
-                · have he : i = 1 := UInt16.toNat.inj h1; subst he; rfl
-                · have he : i = 2 := UInt16.toNat.inj h2; subst he; rfl
-                · have he : i = 3 := UInt16.toNat.inj h3; subst he; rfl
-                · have he : i = 4 := UInt16.toNat.inj h4; subst he; rfl
-                · have he : i = 5 := UInt16.toNat.inj h5; subst he; rfl
-              · simp only [hdir] at hsr
-                rcases hsr with ⟨hpcS, hbp, hmemS, _, hrcS, _, _⟩
-                refine ⟨hpcS.symm.trans hpcUsz, hmemS.symm, hrcS.symm.trans hrc,
-                  fun i hiLt hok hhiS => ?_⟩
-                have heq : Frame.get s.hi i hok hhiS =
-                    Frame.get hi i (natDiv_slot_lt6_ok h48 i hiLt) hs.hhi :=
-                  (Frame.BytePrefix.get_eq hbp hok (natDiv_slot_lt6_ok h48 i hiLt) hhiS hs.hhi).symm
-                rw [heq]
-                have hiC : i.toNat = 0 ∨ i.toNat = 1 ∨ i.toNat = 2 ∨
-                    i.toNat = 3 ∨ i.toNat = 4 ∨ i.toNat = 5 := by omega
-                rcases hiC with h0 | h1 | h2 | h3 | h4 | h5
-                · have he : i = 0 := UInt16.toNat.inj h0; subst he; rfl
-                · have he : i = 1 := UInt16.toNat.inj h1; subst he; rfl
-                · have he : i = 2 := UInt16.toNat.inj h2; subst he; rfl
-                · have he : i = 3 := UInt16.toNat.inj h3; subst he; rfl
-                · have he : i = 4 := UInt16.toNat.inj h4; subst he; rfl
-                · have he : i = 5 := UInt16.toNat.inj h5; subst he; rfl
+              obtain ⟨_, hlive⟩ := hsr
+              rcases hlive with ⟨hpcS, hmemS, hrcS, _, _, idx, hidx, hgeI, hltI, _, hag⟩
+              have huniq := checkEntryArgsLive_get hfn' (by rw [hns17]; decide) hargsLive
+              have hidxEq : idx = fnIdx :=
+                checkFnEntryUnique_eq huniq.1 hidx
+                  (hpcEntry ▸ hpcS ▸ hgeI) (hpcEntry ▸ hpcS ▸ hltI)
+              subst hidxEq
+              have hspcNat : s.pc.toNat = entry.toNat := by rw [← hpcS]; exact hpcEntry
+              have hoff0 : s.pc.toNat - P.fns[fnIdx].entry.toNat = 0 := by
+                rw [hspcNat]; exact Nat.sub_self _
+              refine ⟨hpcS.symm.trans hpcUsz, hmemS.symm, hrcS.symm.trans hrc,
+                fun i hi hok hhiS => ?_⟩
+              have hagree := hag.2.2.2.2.2 i
+                (by rw [hns17, show (17 : UInt16).toNat = 17 from rfl]; omega)
+                (by rw [hoff0]; exact huniq.2 i.toNat hi)
+                hok (natDiv_slot_lt6_ok h48 i hi) hhiS hs.hhi
+              rw [← hagree]
+              have hiC : i.toNat = 0 ∨ i.toNat = 1 ∨ i.toNat = 2 ∨
+                  i.toNat = 3 ∨ i.toNat = 4 ∨ i.toNat = 5 := by omega
+              rcases hiC with h0 | h1 | h2 | h3 | h4 | h5
+              · have he : i = 0 := UInt16.toNat.inj h0; subst he; rfl
+              · have he : i = 1 := UInt16.toNat.inj h1; subst he; rfl
+              · have he : i = 2 := UInt16.toNat.inj h2; subst he; rfl
+              · have he : i = 3 := UInt16.toNat.inj h3; subst he; rfl
+              · have he : i = 4 := UInt16.toNat.inj h4; subst he; rfl
+              · have he : i = 5 := UInt16.toNat.inj h5; subst he; rfl
             obtain ⟨hpcS, hmemS, hrcS, hargsS⟩ := hsProps
             -- Execute concrete `bnDivModCanonCode` from entry `[0]` to `.ret 0` at `[65]`!
             have hfastS : natDivModMemFast s.mem (hmemS ▸ hs.hmem)
@@ -1179,18 +1159,10 @@ public theorem stepPackNatDiv_sound (P : Prog) (pp : PackedProg)
                 (by rw [hrc]; exact ⟨by decide, fun _ h => by cases h⟩)
                 (callBankOk_head_ret0 hs.hbank hrc) hts
               have hstkNil : s.stk = [] := by
-                unfold PackStateRel at hsr
-                by_cases hdir : bank.dirtyOk = true
-                · simp only [hdir, ↓reduceIte] at hsr
-                  have hst := hsr.2.2.2.2.2.1; rw [hts] at hst
-                  cases h0 : s.stk with
-                  | nil => rfl
-                  | cons _ _ => rw [h0] at hst; cases hst
-                · simp only [hdir] at hsr
-                  have hst := hsr.2.2.2.1; rw [hts] at hst
-                  cases h0 : s.stk with
-                  | nil => rfl
-                  | cons _ _ => rw [h0] at hst; cases hst
+                have hst := hsr.2.2.2.2.2.1; rw [hts] at hst
+                cases h0 : s.stk with
+                | nil => rfl
+                | cons _ _ => rw [h0] at hst; cases hst
               have hstep65 : VM.stepSafe P sRet hsRetSafe = .done [] memFast := by
                 have hstkR : sRet.stk = [] := hstkRet.trans hstkNil
                 have hrcR : sRet.retCount = 0 := hrcRet.trans hrcS
@@ -1219,18 +1191,10 @@ public theorem stepPackNatDiv_sound (P : Prog) (pp : PackedProg)
               rw [hresEq]
               -- Step `.ret 0` on `sRet` (`s.stk = sa :: restA`)
               have hstkCons : ∃ sa restA, s.stk = sa :: restA := by
-                unfold PackStateRel at hsr
-                by_cases hdir : bank.dirtyOk = true
-                · simp only [hdir, ↓reduceIte] at hsr
-                  have hst := hsr.2.2.2.2.2.1; rw [hts] at hst
-                  cases h0 : s.stk with
-                  | nil => rw [h0] at hst; cases hst
-                  | cons sa restA => exact ⟨sa, restA, rfl⟩
-                · simp only [hdir] at hsr
-                  have hst := hsr.2.2.2.1; rw [hts] at hst
-                  cases h0 : s.stk with
-                  | nil => rw [h0] at hst; cases hst
-                  | cons sa restA => exact ⟨sa, restA, rfl⟩
+                have hst := hsr.2.2.2.2.2.1; rw [hts] at hst
+                cases h0 : s.stk with
+                | nil => rw [h0] at hst; cases hst
+                | cons sa restA => exact ⟨sa, restA, rfl⟩
               obtain ⟨sa, restA, hstkEq⟩ := hstkCons
               have hstep65 : VM.stepSafe P sRet hsRetSafe =
                   .next ⟨sa.pc, sa.hi, memFast, restA, sa.retCount⟩ := by
@@ -1245,32 +1209,19 @@ public theorem stepPackNatDiv_sound (P : Prog) (pp : PackedProg)
               have hslowStep := runSafeSlow_next_eq ⟨n - k, hnRet⟩ ⟨m, hmRet⟩ hstep65
               have hpackNext : PackStateRel P ⟨sa.pc, sa.hi, memFast, restA, sa.retCount⟩
                   ⟨sb.pc, sb.hi, memFast, bk'⟩ := by
-                unfold PackStateRel at hsr ⊢
-                by_cases hdir : bank.dirtyOk = true
-                · have hdir' : bk'.dirtyOk = true := hbkDir'.trans hdir
-                  simp only [hdir, hdir', ↓reduceIte] at hsr ⊢
-                  obtain ⟨hg, hlive⟩ := hsr
-                  have hst := hlive.2.2.2.2.1
-                  rw [hstkEq, hts, hrcS] at hst
-                  cases hst with
-                  | cons cidx hcidx ck hck1 hspc hspcEq hsrb hsrc hcfnRc _ hsag hpost hrestL =>
-                    refine ⟨hg, hspc.symm, rfl, hbkRc'.trans hsrc.symm, hbkOk',
-                      hbkStk'.symm ▸ (hcfnRc.symm ▸ hrestL), cidx, hcidx,
-                      by dsimp only; omega, by dsimp only; omega, hcfnRc, ?_⟩
-                    have hoff : sa.pc.toNat - P.fns[cidx].entry.toNat = ck + 1 := by omega
-                    rw [hoff]
-                    exact hsag.mono (hg.row_sz hcidx hck1) fun v hv hlv =>
-                      hpost v hv hlv
-                        (by change ¬(sa.retBase.toNat ≤ v ∧ v < sa.retBase.toNat + 0); omega)
-                · have hdir' : ¬bk'.dirtyOk = true := by rw [hbkDir']; exact hdir
-                  simp only [hdir, hdir'] at hsr ⊢
-                  have hst := hsr.2.2.2.1
-                  have hdirF : bank.dirtyOk = false := hsr.2.2.2.2.2.2
-                  rw [hstkEq, hts] at hst
-                  cases hst with
-                  | cons hspc hsbp _ hsrc hrestP =>
-                    exact ⟨hspc.symm, hsbp, rfl, hbkStk'.symm ▸ hrestP, hbkRc'.trans hsrc.symm,
-                      hbkOk', hbkDir'.trans hdirF⟩
+                obtain ⟨hg, hlive⟩ := hsr
+                have hst := hlive.2.2.2.2.1
+                rw [hstkEq, hts, hrcS] at hst
+                cases hst with
+                | cons cidx hcidx ck hck1 hspc hspcEq hsrb hsrc hcfnRc _ hsag hpost hrestL =>
+                  refine ⟨hg, hspc.symm, rfl, hbkRc'.trans hsrc.symm, hbkOk',
+                    hbkStk'.symm ▸ (hcfnRc.symm ▸ hrestL), cidx, hcidx,
+                    by dsimp only; omega, by dsimp only; omega, hcfnRc, ?_⟩
+                  have hoff : sa.pc.toNat - P.fns[cidx].entry.toNat = ck + 1 := by omega
+                  rw [hoff]
+                  exact hsag.mono (hg.row_sz hcidx hck1) fun v hv hlv =>
+                    hpost v hv hlv
+                      (by change ¬(sa.retBase.toNat ≤ v ∧ v < sa.retBase.toNat + 0); omega)
               exact ⟨sb.pc, m, ⟨sa.pc, sa.hi, memFast, restA, sa.retCount⟩, hmRet,
                 pack_pc_shl3_u sb.pc, by omega, hpackNext, hszFast, hslowStep.trans hslowRet⟩
       · cases hstep
