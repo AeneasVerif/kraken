@@ -103,7 +103,9 @@ private theorem aig_evalLit_congr {g : Aig} {ρ1 ρ2 : Nat → Bool}
     (h : ∀ n, 1 ≤ n → n ≤ g.A → ρ1 n = ρ2 n) (l : UInt32) : g.evalLit ρ1 l = g.evalLit ρ2 l := by
   have hi : Aig.initVals g.A ρ1 = Aig.initVals g.A ρ2 := by
     unfold Aig.initVals; congr 1; funext i; have hlt := i.isLt
-    by_cases h0 : i.val = 0 <;> simp [h0]; exact h i.val (by omega) (by omega)
+    by_cases h0 : i.val = 0
+    · simp only [h0, beq_self_eq_true, ↓reduceIte]
+    · simp only [beq_false_of_ne h0]; exact h i.val (Nat.pos_of_ne_zero h0) (Nat.le_of_lt_succ hlt)
   simp only [Aig.evalLit, Aig.evalNode, Aig.evalNodes, hi]
 private abbrev LmOk (g : Aig) (lm : Array UInt32) (n : Nat) :=
   lm.size = n ∧ ∀ id < n, LitOk g (lm.getD id 0)
@@ -112,13 +114,35 @@ private theorem lmOk_ext {g g' : Aig} {lm : Array UInt32} {n : Nat} (h : g ≤ g
 private theorem lmOk_set {g : Aig} {lm : Array UInt32} {n outId : Nat} {outLit : UInt32}
     (hm : LmOk g lm n) (hout : outId < lm.size) (hl : LitOk g outLit) :
     LmOk g (lm.set outId outLit hout) n := by
-  refine ⟨by simp [hm.1], fun id hid => ?_⟩
+  refine ⟨by rw [Array.size_set, hm.1], fun id hid => ?_⟩
+  have hid' : id < lm.size := hm.1.symm ▸ hid
+  simp only [Array.getD_eq_getD_getElem?]
   by_cases he : outId = id
-  · simpa [Array.getD_eq_getD_getElem?, hm.1, hid, he] using hl
-  · have h := hm.2 id hid; simpa [Array.getD_eq_getD_getElem?, hm.1, hid, he] using h
+  · subst he; rw [Array.getElem?_set_self, Option.getD_some]; exact hl
+  · have h := hm.2 id hid
+    rw [Array.getElem?_set_ne (ne := he), ← Array.getD_eq_getD_getElem?]
+    exact h
+private theorem litOk_zero (g : Aig) : LitOk g 0 := by
+  change ((0 : UInt32) >>> 1).toNat < g.A + 1 + g.nodes.size
+  rw [show ((0 : UInt32) >>> 1).toNat = 0 from rfl]; omega
+private theorem litOk_one (g : Aig) : LitOk g 1 := by
+  change ((1 : UInt32) >>> 1).toNat < g.A + 1 + g.nodes.size
+  rw [show ((1 : UInt32) >>> 1).toNat = 0 from rfl]; omega
+private theorem of_not_decide_eq_false {p : Prop} [Decidable p]
+    (h : ¬(!decide p) = true) : p := by
+  cases hp : decide p <;> rw [hp] at h <;> first | exact of_decide_eq_true hp | exact absurd rfl h
+private theorem not_decide_eq_false_of {p : Prop} [Decidable p] (hp : p) :
+    (!decide p) = false := by
+  rw [decide_eq_true hp]; rfl
+private theorem sizedInputs_pair (a b : SizedBytes) :
+    sizedInputs #[a, b] = #[a.toList, b.toList] := by
+  apply Array.ext'
+  simp only [sizedInputs, Array.toList_map, List.map_cons, List.map_nil]
 private theorem ex_bind {α β} {m : Except String α} {f : α → Except String β} {r : β}
     (h : (m >>= f) = .ok r) : ∃ a, m = .ok a ∧ f a = .ok r := by
-  cases m with | error _ => simp [bind, Except.bind] at h | ok a => exact ⟨a, rfl, h⟩
+  cases m with
+  | error _ => simp only [bind, Except.bind, reduceCtorEq] at h
+  | ok a => exact ⟨a, rfl, h⟩
 private theorem emitAnd_lit {g g' : Aig} {a b out : UInt32} (ha : LitOk g a) (hb : LitOk g b)
     (h : emitAnd g a b = .ok (g', out)) : g ≤ g' ∧ LitOk g' out :=
   let hs := (emitAnd_spec_cc ha hb h).1; ⟨hs.1, hs.2.2⟩
@@ -161,15 +185,17 @@ private theorem lowerCombExpr_lit {g g' : Aig} {lm : Array UInt32} {n : Nat} {e 
     (h : lowerCombExpr g lm e = .ok (g', out)) : g ≤ g' ∧ LitOk g' out := by
   induction e generalizing g g' out with
   | const v =>
-    cases v <;> simp [lowerCombExpr] at h <;> rcases h with ⟨rfl, rfl⟩ <;>
-      exact ⟨Aig.extends_rfl g, by simp [LitOk]; omega⟩
+    cases v <;> unfold lowerCombExpr at h <;> simp only [Except.ok.injEq, Prod.mk.injEq] at h <;>
+      rcases h with ⟨rfl, rfl⟩
+    · exact ⟨Aig.extends_rfl g, litOk_zero g⟩
+    · exact ⟨Aig.extends_rfl g, litOk_one g⟩
   | net _ =>
     unfold lowerCombExpr at h; rcases h with ⟨rfl, rfl⟩
-    exact ⟨Aig.extends_rfl g, hm.2 _ (he _ (by simp [CombNetExpr.deps]))⟩
+    exact ⟨Aig.extends_rfl g, hm.2 _ (he _ (List.mem_of_getElem? (i := 0) rfl))⟩
   | not _ ih =>
     unfold lowerCombExpr at h; obtain ⟨_, h1, h2⟩ := ex_bind h
     simp only [Except.ok.injEq, Prod.mk.injEq] at h2; rcases h2 with ⟨rfl, rfl⟩
-    have hs := ih hm (fun _ d => he _ (by simpa [CombNetExpr.deps] using d)) h1
+    have hs := ih hm (fun _ d => he _ d) h1
     exact ⟨hs.1, lsr1_xor_one_lt_cc hs.2⟩
   | and _ _ ia ib => exact lowerBin_lit emitAnd emitAnd_lit hm he ia ib h
   | or _ _ ia ib => exact lowerBin_lit emitOr emitOr_lit hm he ia ib h
@@ -177,10 +203,11 @@ private theorem lowerCombExpr_lit {g g' : Aig} {lm : Array UInt32} {n : Nat} {e 
   | ite _ _ _ ic it iff =>
     unfold lowerCombExpr at h
     obtain ⟨_, h1, h⟩ := ex_bind h; obtain ⟨_, h2, h⟩ := ex_bind h; obtain ⟨_, h3, h4⟩ := ex_bind h
-    have sc := ic hm (fun _ d => he _ (by simp [CombNetExpr.deps, d])) h1
-    have st := it (lmOk_ext sc.1 hm) (fun _ d => he _ (by simp [CombNetExpr.deps, d])) h2
+    have sc := ic hm (fun _ d => he _ (List.mem_append_left _ (List.mem_append_left _ d))) h1
+    have st := it (lmOk_ext sc.1 hm)
+      (fun _ d => he _ (List.mem_append_left _ (List.mem_append_right _ d))) h2
     have sf := iff (lmOk_ext st.1 (lmOk_ext sc.1 hm))
-      (fun _ d => he _ (by simp [CombNetExpr.deps, d])) h3
+      (fun _ d => he _ (List.mem_append_right _ d)) h3
     have si := emitIte_lit (ext_lt (Aig.extends_trans st.1 sf.1) sc.2) (ext_lt sf.1 st.2) sf.2 h4
     exact ⟨Aig.extends_trans sc.1 (Aig.extends_trans st.1 (Aig.extends_trans sf.1 si.1)), si.2⟩
 private theorem lowerDrivers_lit {g g' : Aig} {lm lm' : Array UInt32} {n : Nat}
@@ -188,7 +215,9 @@ private theorem lowerDrivers_lit {g g' : Aig} {lm lm' : Array UInt32} {n : Nat}
     (hb : ∀ d ∈ ds, d.outId < n ∧ ∀ id ∈ d.expr.deps, id < n)
     (h : lowerDrivers g lm ds = .ok (g', lm')) : g ≤ g' ∧ LmOk g' lm' n := by
   induction ds generalizing g lm with
-  | nil => simp [lowerDrivers] at h; rcases h with ⟨rfl, rfl⟩; exact ⟨Aig.extends_rfl g, hm⟩
+  | nil =>
+    simp only [lowerDrivers, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+    exact ⟨Aig.extends_rfl g, hm⟩
   | cons d _ ih =>
     unfold lowerDrivers at h; obtain ⟨_, h1, h⟩ := ex_bind h
     have hd := hb d List.mem_cons_self; have hc := lowerCombExpr_lit hm hd.2 h1
@@ -198,28 +227,32 @@ private theorem lowerDrivers_lit {g g' : Aig} {lm lm' : Array UInt32} {n : Nat}
 private theorem initLitMap_lit (nl : ElabNetlist)
     (hcap : 2 * (nl.piIds.size + nl.flops.size + 1) < 4294967296) :
     LmOk { A := nl.piIds.size + nl.flops.size, nodes := #[] } (initLitMap nl) nl.numNets := by
-  refine ⟨by simp [initLitMap], fun id hid => ?_⟩
+  refine ⟨by simp only [initLitMap, Array.size_ofFn], fun id hid => ?_⟩
   simp only [Array.getD_eq_getD_getElem?, initLitMap, Array.getElem?_ofFn, hid, ↓reduceDIte,
     Option.getD_some, LitOk, Array.size_empty, Nat.add_zero]
   split
   · next i _ => rw [lsr1_ofNat2_cc (by have := i.isLt; omega)]; omega
-  · split <;> first | (simp; done) |
-      (next j _ => rw [lsr1_ofNat2_cc (by have := j.isLt; omega)]; omega)
+  · split
+    · next j _ => rw [lsr1_ofNat2_cc (by have := j.isLt; omega)]; omega
+    · rw [show ((0 : UInt32) >>> 1).toNat = 0 from rfl]; omega
 private theorem lowerElabToAig_comb_lit {nl : ElabNetlist} (hwf : checkElabWf nl = true)
     (hfl0 : nl.flops.size = 0) {g n o} (hl : lowerElabToAig nl = .ok (g, n, o)) :
     g.A = nl.piIds.size ∧ o.size = nl.poSigs.size ∧ ∀ l ∈ o.toList, LitOk g l := by
   unfold lowerElabToAig at hl; split at hl
-  · simp [bind, Except.bind] at hl
+  · simp only [bind, Except.bind, reduceCtorEq] at hl
   · next hnot =>
     have hP := checkElabWf_parts hwf; simp only [bind, Except.bind] at hl
     obtain ⟨_, hdrv, hl⟩ := ex_bind hl
-    have hdl := lowerDrivers_lit (initLitMap_lit nl (by simpa using hnot)) hP.2.2.2.1 hdrv
-    simp [Array.size_eq_zero_iff.mp hfl0, lowerFlopsAux] at hl
-    rcases hl with ⟨rfl, _, rfl⟩; refine ⟨by rw [← hdl.1.1]; simp [hfl0], by simp, fun l hm => ?_⟩
+    have hnot' : 2 * (nl.piIds.size + nl.flops.size + 1) < 4294967296 :=
+      of_not_decide_eq_false hnot
+    have hdl := lowerDrivers_lit (initLitMap_lit nl hnot') hP.2.2.2.1 hdrv
+    simp only [Array.size_eq_zero_iff.mp hfl0, lowerFlopsAux, Except.ok.injEq, Prod.mk.injEq] at hl
+    rcases hl with ⟨rfl, _, rfl⟩
+    refine ⟨by rw [← hdl.1.1, hfl0, Nat.add_zero], Array.size_map, fun l hm => ?_⟩
     simp only [Array.toList_map, List.mem_map] at hm; rcases hm with ⟨s, hs, rfl⟩
     cases s with
-    | const v => cases v <;> simp [lowerNetSig, LitOk] <;> omega
-    | net id => exact hdl.2.2 id (hP.2.1 _ hs id (by simp [NetSig.deps]))
+    | const v => cases v <;> first | exact litOk_zero _ | exact litOk_one _
+    | net id => exact hdl.2.2 id (hP.2.1 _ hs id (List.mem_of_getElem? (i := 0) rfl))
 private theorem elim_checkElabCombPairWf {nl0 nl1 : ElabNetlist}
     (h : checkElabCombPairWf nl0 nl1 = true) :
     checkElabWf nl0 = true ∧ checkElabWf nl1 = true ∧ nl0.piIds.size = nl1.piIds.size ∧
@@ -228,7 +261,7 @@ private theorem elim_checkElabCombPairWf {nl0 nl1 : ElabNetlist}
         g0.A = nl0.piIds.size ∧ g1.A = nl1.piIds.size ∧ o0.size = nl0.poSigs.size ∧
         o1.size = nl1.poSigs.size ∧ CombMiterWf g0 g1 o0.toList o1.toList := by
   unfold checkElabCombPairWf at h; cases h0 : lowerElabToAig nl0 <;> cases h1 : lowerElabToAig nl1
-  all_goals try (simp [h0, h1] at h; done)
+  all_goals try (simp only [h0, h1, Bool.and_false, Bool.false_eq_true] at h; done)
   next p0 p1 =>
     rcases p0 with ⟨g0, n0, o0⟩; rcases p1 with ⟨g1, n1, o1⟩
     simp only [h0, h1, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
@@ -237,23 +270,27 @@ private theorem elim_checkElabCombPairWf {nl0 nl1 : ElabNetlist}
     have hl1 := lowerElabToAig_comb_lit hwf1 hfl1 h1
     exact ⟨hwf0, hwf1, hpi, hpo, g0, n0, o0, g1, n1, o1, rfl, rfl, hl0.1, hl1.1, hl0.2.1, hl1.2.1,
       ⟨⟨(lowerElabToAig_sound hwf0 h0).1, (lowerElabToAig_sound hwf1 h1).1⟩, by omega, hbd,
-        ⟨by simp [hl0.2.1]; exact hne, by simp [hl0.2.1]; exact hle,
-          by simp [hl0.2.1, hl1.2.1, hpo]⟩, ⟨hl0.2.2, hl1.2.2⟩⟩⟩
+        ⟨by simp only [Array.length_toList, hl0.2.1]; exact hne,
+         by simp only [Array.length_toList, hl0.2.1]; exact hle,
+         by simp only [Array.length_toList, hl0.2.1, hl1.2.1, hpo]⟩, ⟨hl0.2.2, hl1.2.2⟩⟩⟩
 private theorem elabCombMiter_bytes_eq {nl0 nl1 : ElabNetlist} {g0 n0 o0 g1 n1 o1}
     (h0 : lowerElabToAig nl0 = .ok (g0, n0, o0)) (h1 : lowerElabToAig nl1 = .ok (g1, n1, o1)) :
     elabCombMiterBytes nl0 nl1 = encodeCecProbOf (combMiterProb g0 o0.toList g1 o1.toList) := by
-  simp [elabCombMiterBytes, elabCombMiterProb, h0, h1]
+  simp only [elabCombMiterBytes, elabCombMiterProb, h0, h1]
 private theorem evalNetlistOut_eq_aig {nl : ElabNetlist} (hwf : checkElabWf nl = true)
     {g n o} (hl : lowerElabToAig nl = .ok (g, n, o)) (hA : g.A = nl.piIds.size)
     (ho : o.size = nl.poSigs.size) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size)
     {ρ : Nat → Bool} (hρ : ∀ (k : Nat) (hk : k < nl.piIds.size), inp ⟨k, hk⟩ = ρ (k + 1))
     (j : Fin nl.poSigs.size) :
-    evalNetlistOut nl inp st j = g.evalLit ρ (o.toList[j.val]'(by simp [ho, j.isLt])) := by
+    evalNetlistOut nl inp st j =
+      g.evalLit ρ (o.toList[j.val]'(by rw [Array.length_toList, ho]; exact j.isLt)) := by
   have hAg : ∀ k, 1 ≤ k → k ≤ g.A → encodeEnv nl inp st k = ρ k := fun k hk1 hk2 => by
     rw [hA] at hk2; have hlt : k - 1 < nl.piIds.size := by omega
-    simp [encodeEnv, beq_false_of_ne (by omega : k ≠ 0), hlt, hρ _ hlt, Nat.sub_add_cancel hk1]
-  rw [← (lowerElabToAig_sound hwf hl).2.2 inp st j, aig_evalLit_congr hAg]
-  simp [Array.getD, ho, j.isLt]
+    simp only [encodeEnv, beq_false_of_ne (by omega : k ≠ 0), Bool.false_eq_true, ↓reduceIte,
+      hlt, ↓reduceDIte, hρ _ hlt, Nat.sub_add_cancel hk1]
+  rw [← (lowerElabToAig_sound hwf hl).2.2 inp st j, aig_evalLit_congr hAg,
+    Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by rw [ho]; exact j.isLt),
+    Option.getD_some, Array.getElem_toList]
 public theorem cecDom_elabCombMiter_of_wf {w : Nat} {nl0 nl1 : ElabNetlist} {hintsBs : List UInt8}
     (hcheck : checkElabCombPairWf nl0 nl1 = true)
     (hle : 20 + 8 * cecMaxNodes + 8 * cecMaxOut + hintsBs.length + w ≤ maxNativeArenaBytes) :
@@ -280,11 +317,14 @@ public theorem cecProveElabEquivOfPost {nl0 nl1 : ElabNetlist}
   refine ⟨hpi, hpo, fun inp st0 st1 => funext fun j => ?_⟩; let ρ : Nat → Bool := fun n =>
     if h : 1 ≤ n ∧ n - 1 < nl0.piIds.size then inp ⟨n - 1, h.2⟩ else false
   have hL := evalNetlistOut_eq_aig hw0 h0 hA0 ho0 inp st0 (ρ := ρ)
-    (fun k hk => by simp [ρ, hk]) (j.cast hpo.symm)
+    (fun k hk => by simp only [ρ, Nat.le_add_left, Nat.add_sub_cancel, hk, and_self, ↓reduceDIte])
+    (j.cast hpo.symm)
   have hR := evalNetlistOut_eq_aig hw1 h1 hA1 ho1 (Bits.cast hpi inp) st1 (ρ := ρ)
-    (fun k hk => by rw [Bits.cast_apply]; simp [Fin.cast, ρ, hpi ▸ hk]) j
+    (fun k hk => by
+      rw [Bits.cast_apply]; simp only [Fin.cast, ρ, Nat.le_add_left, Nat.add_sub_cancel,
+        hpi ▸ hk, and_self, ↓reduceDIte]) j
   simp only [Bits.cast_apply, Fin.cast] at hL ⊢; rw [hL, hR]
-  exact heq ρ j.val (by simp [ho0, show j.val < nl0.poSigs.size by omega])
+  exact heq ρ j.val (by rw [Array.length_toList, ho0]; exact Nat.lt_of_lt_of_eq j.isLt hpo.symm)
 public theorem cecProveElabEquiv {workCap : Nat} {nl0 nl1 : ElabNetlist}
     (hcheck : checkElabCombPairWf nl0 nl1 = true) {hintsBs : List UInt8} {resOuts : NativeOutputs}
     (hret : (cecProc workCap).Returns #[elabCombMiterBytes nl0 nl1, hintsBs]
@@ -294,7 +334,13 @@ public theorem cecProveElabEquivOfSized {nl0 nl1 : ElabNetlist}
     (hcheck : checkElabCombPairWf nl0 nl1 = true) {sb0 sb1 : SizedBytes} {resOuts : NativeOutputs}
     (hsb0 : sb0.toList = elabCombMiterBytes nl0 nl1)
     (hpost : cecPost (sizedInputs #[sb0, sb1]) ⟨cecAccept64, resOuts⟩) : ElabCombEquiv nl0 nl1 :=
-  cecProveElabEquivOfPost hcheck (by simpa [sizedInputs, hsb0] using hpost)
+  cecProveElabEquivOfPost hcheck
+    (by rw [sizedInputs_pair, hsb0] at hpost; exact hpost)
+private theorem elabCombMiter_bytes_eq_of_wf {nl0 nl1 : ElabNetlist}
+    (hcheck : checkElabCombPairWf nl0 nl1 = true) :
+    ∃ g0 o0 g1 o1, elabCombMiterBytes nl0 nl1 = encodeCecProbOf (combMiterProb g0 o0 g1 o1) :=
+  let ⟨_, _, _, _, g0, _, o0, g1, _, o1, h0, h1, _⟩ := elim_checkElabCombPairWf hcheck
+  ⟨g0, o0.toList, g1, o1.toList, elabCombMiter_bytes_eq h0 h1⟩
 public theorem cecProveElabEquivOfInterpBA {workCap fuel : Nat} (r : InterpRealization cecUnit)
     {fm : FlatModule} (hdec : decodeFlatModule r.flatNat = some fm) {nl0 nl1 : ElabNetlist}
     (hcheck : checkElabCombPairWf nl0 nl1 = true) {hintsBs : List UInt8}
@@ -302,8 +348,8 @@ public theorem cecProveElabEquivOfInterpBA {workCap fuel : Nat} (r : InterpReali
     (hrun : (interpFlatCallBA fm "cec_check_bytes" (cecAbi workCap) (inputsToByteArrays
       #[elabCombMiterBytes nl0 nl1, hintsBs]) fuel).toCallResult = .ok ⟨cecAccept64, #[]⟩) :
     ElabCombEquiv nl0 nl1 :=
-  let ⟨_, _, _, _, _, _, _, _, _, _, h0, h1, _⟩ := elim_checkElabCombPairWf hcheck
-  cecProveElabEquiv hcheck (cec_interpReal_of_bytes r hdec (elabCombMiter_bytes_eq h0 h1) hdom hrun)
+  let ⟨_, _, _, _, hb⟩ := elabCombMiter_bytes_eq_of_wf hcheck
+  cecProveElabEquiv hcheck (cec_interpReal_of_bytes r hdec hb hdom hrun)
 public theorem cecProveElabNonEquiv {workCap : Nat} {nl0 nl1 : ElabNetlist}
     (hcheck : checkElabCombPairWf nl0 nl1 = true) {hintsBs : List UInt8} {resOuts : NativeOutputs}
     (hret : (cecProc workCap).Returns #[elabCombMiterBytes nl0 nl1, hintsBs] ⟨cecSat64, resOuts⟩) :
@@ -324,9 +370,8 @@ public theorem cecProveElabNonEquivOfInterpBA {workCap fuel : Nat} (r : InterpRe
     (hrun : (interpFlatCallBA fm "cec_check_bytes" (cecAbi workCap) (inputsToByteArrays
       #[elabCombMiterBytes nl0 nl1, hintsBs]) fuel).toCallResult = .ok ⟨cecSat64, #[]⟩) :
     ElabCombNonEquiv nl0 nl1 :=
-  let ⟨_, _, _, _, _, _, _, _, _, _, h0, h1, _⟩ := elim_checkElabCombPairWf hcheck
-  cecProveElabNonEquiv hcheck
-    (cec_interpReal_of_bytes r hdec (elabCombMiter_bytes_eq h0 h1) hdom hrun)
+  let ⟨_, _, _, _, hb⟩ := elabCombMiter_bytes_eq_of_wf hcheck
+  cecProveElabNonEquiv hcheck (cec_interpReal_of_bytes r hdec hb hdom hrun)
 
 /-! ## Part B: Combinational Gate DAG & Pure-Lean Bitvector Circuit DSL -/
 public inductive BoolExpr where
@@ -437,14 +482,17 @@ end CombState
   .ok (g', c.outs.map (fun o => lits.getD o 0))
 private theorem getD_push_lt_cc {α : Type} (xs : Array α) (x d : α) {k : Nat} (hk : k < xs.size) :
     (xs.push x).getD k d = xs.getD k d := by
-  simp [Array.getD_eq_getD_getElem?, Array.getElem?_push_lt hk, hk]
+  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_push_lt hk, Array.getElem?_eq_getElem hk]
 private theorem getD_push_eq_cc {α : Type} (xs : Array α) (x d : α) :
-    (xs.push x).getD xs.size d = x := by simp [Array.getD_eq_getD_getElem?]
+    (xs.push x).getD xs.size d = x := by
+  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_push_size, Option.getD_some]
 private theorem evalLit_atom_u32_cc (g : Aig) (ρ : Nat → Bool) {k : Nat} (hk1 : 1 ≤ k)
     (hk2 : k ≤ g.A) (hb : 2 * k < 4294967296) : g.evalLit ρ (UInt32.ofNat (2 * k)) = ρ k := by
   have hand : (UInt32.ofNat (2 * k) &&& 1) = 0 := UInt32.eq_of_toBitVec_eq <| BitVec.eq_of_toNat_eq
-    (by simp [Nat.and_one_is_mod, Nat.mod_eq_of_lt hb])
-  unfold Aig.evalLit; rw [lsr1_ofNat2_cc hb, hand, Aig.evalNode_atom g ρ hk1 hk2]; simp
+    (by rw [UInt32.toNat_toBitVec, UInt32.toNat_and, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hb,
+      show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, Nat.mul_mod_right]; rfl)
+  unfold Aig.evalLit; rw [lsr1_ofNat2_cc hb, hand, Aig.evalNode_atom g ρ hk1 hk2]
+  cases ρ k <;> rfl
 private def WiresMatch (g : Aig) (lits : Array UInt32) (vals : Array Bool) (ρ : Nat → Bool) :=
   g.Wf ∧ lits.size = vals.size ∧ ∀ k < vals.size,
     LitOk g (lits.getD k 0) ∧ g.evalLit ρ (lits.getD k 0) = vals.getD k false
@@ -453,12 +501,12 @@ private theorem wiresMatch_step {g g' : Aig} {lits : Array UInt32} {vals : Array
     (hExt : g ≤ g') (hwf' : g'.Wf) (hOutBd : LitOk g' outLit)
     (hOutEq : g'.evalLit ρ outLit = newVal) :
     WiresMatch g' (lits.push outLit) (vals.push newVal) ρ := by
-  rcases hm with ⟨_, hsz, hmap⟩; refine ⟨hwf', by simp [hsz], fun k hk => ?_⟩
+  rcases hm with ⟨_, hsz, hmap⟩; refine ⟨hwf', by simp only [Array.size_push, hsz], fun k hk => ?_⟩
   simp only [Array.size_push] at hk; by_cases hlt : k < vals.size
   · have hmK := hmap k hlt
-    rw [getD_push_lt_cc lits outLit 0 (by omega), getD_push_lt_cc vals newVal false hlt]
+    rw [getD_push_lt_cc lits outLit 0 (hsz ▸ hlt), getD_push_lt_cc vals newVal false hlt]
     exact ⟨ext_lt hExt hmK.1, by rw [Aig.evalLit_extend_node hExt hmK.1, hmK.2]⟩
-  · have heq : k = vals.size := by omega
+  · have heq : k = vals.size := Nat.eq_of_le_of_lt_succ (Nat.not_lt.mp hlt) hk
     subst heq; rw [← hsz, getD_push_eq_cc, hsz, getD_push_eq_cc]; exact ⟨hOutBd, hOutEq⟩
 private theorem lowerNodeToAig_spec {g g' : Aig} {lits lits' : Array UInt32} {vals : Array Bool}
     {ρ : Nat → Bool} {numInputs : Nat} {nd : CombNode} (hm : WiresMatch g lits vals ρ)
@@ -470,22 +518,24 @@ private theorem lowerNodeToAig_spec {g g' : Aig} {lits lits' : Array UInt32} {va
   have hwfG := hm.1; have hmap := hm.2.2; cases nd with
   | const v =>
     unfold lowerNodeToAig at h
-    cases v <;> (simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩) <;>
-      exact ⟨Aig.extends_rfl g, by omega, wiresMatch_step hm (Aig.extends_rfl g) hwfG
-        (by simp [LitOk]; omega) (by simp [CombNode.evalAt])⟩
+    cases v <;> (simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩)
+    · exact ⟨Aig.extends_rfl g, Nat.le_succ _, wiresMatch_step hm (Aig.extends_rfl g) hwfG
+        (litOk_zero g) (Aig.evalLit_zero g _)⟩
+    · exact ⟨Aig.extends_rfl g, Nat.le_succ _, wiresMatch_step hm (Aig.extends_rfl g) hwfG
+        (litOk_one g) (Aig.evalLit_one g _)⟩
   | input idx =>
     simp only [CombNode.checkWf, decide_eq_true_eq] at hwfNd
     have hbd : 2 * (idx + 1) < 4294967296 := by omega
     unfold lowerNodeToAig at h
     simp only [hbd, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-    exact ⟨Aig.extends_rfl g, by omega, wiresMatch_step hm (Aig.extends_rfl g) hwfG
-      (by simp [LitOk]; omega) (by simpa [CombNode.evalAt] using
-        (evalLit_atom_u32_cc g ρ (k := idx + 1) (by omega) (by omega) hbd))⟩
+    exact ⟨Aig.extends_rfl g, Nat.le_succ _, wiresMatch_step hm (Aig.extends_rfl g) hwfG
+      (by simp only [LitOk]; rw [lsr1_ofNat2_cc hbd]; omega)
+      (evalLit_atom_u32_cc g ρ (k := idx + 1) (Nat.le_add_left 1 _) (by omega) hbd)⟩
   | not a =>
     simp only [CombNode.checkWf, decide_eq_true_eq] at hwfNd
     unfold lowerNodeToAig at h; simp only [Except.ok.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl⟩; have ha := hmap a hwfNd
-    exact ⟨Aig.extends_rfl g, by omega, wiresMatch_step hm (Aig.extends_rfl g) hwfG
+    exact ⟨Aig.extends_rfl g, Nat.le_succ _, wiresMatch_step hm (Aig.extends_rfl g) hwfG
       (lsr1_xor_one_lt_cc ha.1) (by rw [Aig.evalLit_xor_one, ha.2]; rfl)⟩
   | and a b =>
     simp only [CombNode.checkWf, Bool.and_eq_true, decide_eq_true_eq] at hwfNd
@@ -506,46 +556,54 @@ private theorem lowerNodesToAig_spec {g g' : Aig} {lits lits' : Array UInt32} {v
       (nds.foldl (fun acc nd => acc.push (nd.evalAt acc (fun k => ρ (k + 1)))) vals) ρ := by
   induction nds generalizing g lits vals with
   | nil =>
-    simp [lowerNodesToAig] at h; rcases h with ⟨rfl, rfl⟩; exact ⟨Aig.extends_rfl g, by simp, hm⟩
+    simp only [lowerNodesToAig, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+    exact ⟨Aig.extends_rfl g, Nat.le_refl _, hm⟩
   | cons _ _ ih =>
     unfold lowerNodesToAig at h; simp only [checkCombNodesWf, Bool.and_eq_true] at hwfNds
     obtain ⟨_, h1, h⟩ := ex_bind h; have hs1 := lowerNodeToAig_spec hm hA hcap hwfNds.1 h1
-    have hs2 := ih hs1.2.2 (hs1.1.1 ▸ hA) (hs1.1.1 ▸ hcap) (by simpa using hwfNds.2) h
+    have hs2 := ih hs1.2.2 (hs1.1.1 ▸ hA) (hs1.1.1 ▸ hcap)
+      (by simp only [Array.size_push]; exact hwfNds.2) h
     exact ⟨Aig.extends_trans hs1.1 hs2.1,
       by simp only [List.length_cons]; have := hs1.2.1; have := hs2.2.1; omega, hs2.2.2⟩
 private theorem foldl_push_size {α : Type} (f : Array α → CombNode → α) (nds : List CombNode)
     (acc : Array α) :
     (nds.foldl (fun a nd => a.push (f a nd)) acc).size = acc.size + nds.length := by
-  induction nds generalizing acc with | nil => simp | cons _ _ ih => simp [ih]; omega
+  induction nds generalizing acc with
+  | nil => exact (Nat.add_zero acc.size).symm
+  | cons _ _ ih =>
+    simp only [List.foldl_cons, List.length_cons, ih, Array.size_push]
+    exact Nat.add_right_comm acc.size 1 _
 private theorem lowerToAig_core_spec {c : CombCircuit} {nPi : Nat} {g : Aig} {outs : List UInt32}
     (hwf : c.checkWf = true) (hnPi : c.numInputs ≤ nPi) (h : c.lowerToAig nPi = .ok (g, outs))
     (ρ : Nat → Bool) : g.Wf ∧ g.A = nPi ∧ g.nodes.size ≤ c.nodes.length ∧
       outs.length = c.outs.length ∧ (∀ l ∈ outs, LitOk g l) ∧ ∀ i < c.outs.length,
         g.evalLit ρ (outs.getD i 0) = c.evalOut (fun k => ρ (k + 1)) i := by
   unfold CombCircuit.lowerToAig at h; split at h
-  · simp [bind, Except.bind] at h
+  · simp only [bind, Except.bind, reduceCtorEq] at h
   · next hnot =>
+    have hnot' : 2 * (nPi + 1) < 4294967296 := of_not_decide_eq_false hnot
     simp only [bind, Except.bind] at h; obtain ⟨p, hl, h⟩ := ex_bind h; rcases h with ⟨rfl, rfl⟩
     simp only [CombCircuit.checkWf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
     have hs := lowerNodesToAig_spec (vals := #[]) (ρ := ρ)
-      ⟨fun _ hi => by simp at hi, rfl, fun _ hk => by simp at hk⟩
-      (by simpa using hnPi) (by simpa using hnot) hwf.1 hl
+      ⟨fun _ hi => absurd hi (Nat.not_lt_zero _), rfl, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
+      hnPi hnot' hwf.1 hl
     have hSz := foldl_push_size (fun a nd => nd.evalAt a (fun k => ρ (k + 1))) c.nodes #[]
     simp only [Array.size_empty, Nat.zero_add] at hSz
-    refine ⟨hs.2.2.1, hs.1.1.symm, by simpa using hs.2.1, by simp, fun l hm => ?_, fun i hi => ?_⟩
+    refine ⟨hs.2.2.1, hs.1.1.symm, Nat.zero_add c.nodes.length ▸ hs.2.1,
+      by rw [List.length_map], fun l hm => ?_, fun i hi => ?_⟩
     · simp only [List.mem_map] at hm; rcases hm with ⟨o, ho, rfl⟩
-      exact (hs.2.2.2.2 o (by have := hwf.2 o ho; omega)).1
+      exact (hs.2.2.2.2 o (hSz ▸ hwf.2 o ho)).1
     · simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hi,
         Option.map_some, Option.getD_some, CombCircuit.evalOut, CombCircuit.evalNodes]
-      exact (hs.2.2.2.2 c.outs[i] (by have := hwf.2 _ (List.getElem_mem hi); omega)).2
+      exact (hs.2.2.2.2 c.outs[i] (hSz ▸ hwf.2 _ (List.getElem_mem hi))).2
 public theorem lowerToAig_size_le {c : CombCircuit} {nPi : Nat} {g : Aig} {outs : List UInt32}
     (hwf : c.checkWf = true) (hnPi : c.numInputs ≤ nPi) (h : c.lowerToAig nPi = .ok (g, outs)) :
     g.nodes.size ≤ c.nodes.length := (lowerToAig_core_spec hwf hnPi h (fun _ => false)).2.2.1
 private theorem emitAnd_ok_cc (g : Aig) (lhs rhs : UInt32)
     (hbd : 2 * (g.A + 1 + g.nodes.size) < 4294967296) :
     ∃ g' l, emitAnd g lhs rhs = .ok (g', l) ∧ g'.A = g.A ∧ g'.nodes.size ≤ g.nodes.size + 1 := by
-  unfold emitAnd; repeat (first | exact ⟨g, _, rfl, rfl, by omega⟩ |
-    exact ⟨_, _, rfl, by simp, by simp⟩ | (exfalso; omega) | split)
+  unfold emitAnd; repeat (first | exact ⟨g, _, rfl, rfl, Nat.le_succ _⟩ |
+    exact ⟨_, _, rfl, rfl, by rw [Array.size_push]; exact Nat.le_refl _⟩ | (exfalso; omega) | split)
 private theorem lowerNodesToAig_ok_of_wf : ∀ (nds : List CombNode) (g : Aig)
     (lits : Array UInt32) (nPi lim : Nat), nPi ≤ g.A →
     2 * (g.A + 1 + g.nodes.size + nds.length) < 4294967296 → checkCombNodesWf nPi lim nds = true →
@@ -559,26 +617,28 @@ private theorem lowerNodesToAig_ok_of_wf : ∀ (nds : List CombNode) (g : Aig)
       | const v => cases v <;> exact ⟨g, _, rfl, rfl, by omega⟩
       | not _ => exact ⟨g, _, rfl, rfl, by omega⟩
       | input idx =>
-        have hlt : 2 * (idx + 1) < 4294967296 := by simp_all [CombNode.checkWf]; omega
+        simp only [CombNode.checkWf, decide_eq_true_eq] at hwf
+        have hlt : 2 * (idx + 1) < 4294967296 := by omega
         exact ⟨g, lits.push (UInt32.ofNat (2 * (idx + 1))),
           by simp only [lowerNodeToAig, hlt, ↓reduceIte], rfl, by omega⟩
       | and a b =>
         obtain ⟨g', l, he, hA', hsz'⟩ := emitAnd_ok_cc g (lits.getD a 0) (lits.getD b 0)
-          (by simp at hbd; omega)
+          (by simp only [List.length_cons] at hbd; omega)
         exact ⟨g', lits.push l, by simp only [lowerNodeToAig, he], hA', hsz'⟩
     obtain ⟨g1, lits1, hl1, hA1, _⟩ := hnd
     obtain ⟨g2, lits2, hl2⟩ := lowerNodesToAig_ok_of_wf rest g1 lits1 nPi (lim + 1)
-      (hA1 ▸ hA) (by simp at hbd; omega) hwf.2
+      (hA1 ▸ hA) (by simp only [List.length_cons] at hbd; omega) hwf.2
     exact ⟨g2, lits2, by simp only [lowerNodesToAig, bind, Except.bind, hl1, hl2]⟩
 public theorem lowerToAig_ok_of_wf {c : CombCircuit} (nPi : Nat) (hwf : c.checkWf = true)
     (hnPi : c.numInputs ≤ nPi) (hbd : 2 * (nPi + 1 + c.nodes.length) < 4294967296) :
     ∃ g outs, c.lowerToAig nPi = .ok (g, outs) := by
   simp only [CombCircuit.checkWf, Bool.and_eq_true] at hwf
   obtain ⟨g', lits', hl⟩ := lowerNodesToAig_ok_of_wf c.nodes { A := nPi, nodes := #[] } #[]
-    c.numInputs 0 (by simpa using hnPi) (by simpa using hbd) hwf.1
+    c.numInputs 0 hnPi hbd hwf.1
   exact ⟨g', c.outs.map (fun o => lits'.getD o 0),
-    by simp [CombCircuit.lowerToAig, show 2 * (nPi + 1) < 4294967296 by omega,
-      hl, bind, Except.bind]⟩
+    by simp only [CombCircuit.lowerToAig,
+      not_decide_eq_false_of (by omega : 2 * (nPi + 1) < 4294967296),
+      Bool.false_eq_true, ↓reduceIte, bind, Except.bind, hl]⟩
 public theorem lowerToAig_wf {c : CombCircuit} {nPi : Nat} {g : Aig} {outs : List UInt32}
     (hwf : c.checkWf = true) (hnPi : c.numInputs ≤ nPi) (h : c.lowerToAig nPi = .ok (g, outs)) :
     g.Wf ∧ g.A = nPi ∧ outs.length = c.outs.length ∧
@@ -597,7 +657,8 @@ public structure BvExpr (w : Nat) where
   outs_length : circuit.outs.length = w
 @[expose] public def BvExpr.evalBv {w : Nat} (c : BvExpr w) (ρ : Nat → Bool) : BitVec w :=
   let vals := c.circuit.evalNodes ρ
-  (BitVec.ofBoolListLE (c.circuit.outs.map (vals.getD · false))).cast (by simp [c.outs_length])
+  (BitVec.ofBoolListLE (c.circuit.outs.map (vals.getD · false))).cast
+    (by rw [List.length_map, c.outs_length])
 @[expose] public def BvExpr.checkWf {w : Nat} (c : BvExpr w) : Bool := c.circuit.checkWf
 @[expose] public def BvExpr.lowerToAig {w : Nat} (c : BvExpr w)
     (nPi : Nat := c.circuit.numInputs) := c.circuit.lowerToAig nPi
@@ -610,7 +671,7 @@ public theorem BvExpr.lowerToAig_evalBv {w : Nat} (c : BvExpr w) {nPi : Nat} {g 
     {outs : List UInt32} (hwf : c.checkWf = true) (hnPi : c.circuit.numInputs ≤ nPi)
     (h : c.lowerToAig nPi = .ok (g, outs)) (ρ : Nat → Bool) :
     (BitVec.ofBoolListLE (outs.map fun l => g.evalLit ρ l)).cast
-      (by simp [(lowerToAig_wf hwf hnPi h).2.2.1, c.outs_length]) =
+      (by rw [List.length_map, (lowerToAig_wf hwf hnPi h).2.2.1, c.outs_length]) =
     c.evalBv (fun k => ρ (k + 1)) := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   have hiO : i < c.circuit.outs.length := by rw [c.outs_length]; exact hi
@@ -627,9 +688,10 @@ namespace BvWire
     (off : Nat := 0) : BvWire w × CombState := match w with
   | 0 => (⟨[], rfl⟩, st)
   | k + 1 => let (x, st) := f off st
-    let (xs, st) := ofIdx k f st (off + 1); (⟨x :: xs.1, by simp [xs.2]⟩, st)
+    let (xs, st) := ofIdx k f st (off + 1); (⟨x :: xs.1, by rw [List.length_cons, xs.2]⟩, st)
 @[expose] public def importBv {w : Nat} (st : CombState) (c : BvExpr w) : BvWire w × CombState :=
-  (⟨c.circuit.outs.map (· + st.size), by simp [c.outs_length]⟩, st.importState c.circuit)
+  (⟨c.circuit.outs.map (· + st.size), by rw [List.length_map, c.outs_length]⟩,
+    st.importState c.circuit)
 @[expose] public def bit {w : Nat} (st : CombState) (x : BvWire w) (i : Nat) : Nat × CombState :=
   match x.1[i]? with | some v => (v, st) | none => st.const false
 @[expose] public def const {w : Nat} (st : CombState) (v : BitVec w) : BvWire w × CombState :=
@@ -651,7 +713,7 @@ namespace BvWire
   | 0, _, _, _, st => (⟨[], rfl⟩, st)
   | k + 1, a, b, cin, st => let ((s, c'), st) := fullAdder st (a 0) (b 0) cin
     let (rest, st) := rippleAddAux k (a <| · + 1) (b <| · + 1) c' st
-    (⟨s :: rest.1, by simp [rest.2]⟩, st)
+    (⟨s :: rest.1, by rw [List.length_cons, rest.2]⟩, st)
 @[expose] public def addRipple {w : Nat} (st : CombState) (x y : BvWire w)
     (cinVal : Bool := false) := let (c0, st0) := st.const cinVal
   let getB (v : BvWire w) (i : Nat) := v.1.getD i c0; rippleAddAux w (getB x) (getB y) c0 st0
@@ -705,7 +767,8 @@ namespace BvWire
   | 0, _, _, _, _, st => ((⟨[], rfl⟩, ⟨[], rfl⟩), st)
   | k + 1, a, b, c, p, st => let ((si, cout), st) := fullAdder st (a 0) (b 0) (c 0)
     let ((ss, cs), st) := csaAux k (a <| · + 1) (b <| · + 1) (c <| · + 1) cout st
-    ((⟨si :: ss.1, by simp [ss.2]⟩, ⟨p :: cs.1, by simp [cs.2]⟩), st)
+    ((⟨si :: ss.1, by rw [List.length_cons, ss.2]⟩, ⟨p :: cs.1, by rw [List.length_cons, cs.2]⟩),
+      st)
 @[expose] public def mulArray {w : Nat} (st : CombState) (x y : BvWire w) : BvWire w × CombState :=
   if w == 0 then const st (BitVec.ofNat w 0) else
     let (z, st) := st.const false; let (sum0, st) := const st (BitVec.ofNat w 0)
@@ -759,7 +822,7 @@ end BvWire
 @[expose] public def bvConcat {w1 w2 : Nat} (hi : BvExpr w1) (lo : BvExpr w2) :
     BvExpr (w1 + w2) := BvExpr.build (w1 + w2) fun st => let (whi, st) := BvWire.importBv st hi
   let (wlo, st) := BvWire.importBv st lo
-  (⟨wlo.1 ++ whi.1, by simp [wlo.2, whi.2, Nat.add_comm]⟩, st)
+  (⟨wlo.1 ++ whi.1, by rw [List.length_append, wlo.2, whi.2, Nat.add_comm]⟩, st)
 /-! ## Part B.3: One-Shot `CombCircuit` & `BvExpr` Theorems over `CecProc` -/
 @[expose] public def combCircuitMiterProb (c0 c1 : CombCircuit) : CecProb :=
   match c0.lowerToAig (max c0.numInputs c1.numInputs),
@@ -772,7 +835,7 @@ end BvWire
   c0.checkWf && c1.checkWf && decide (1 ≤ c0.outs.length) && decide (c0.outs.length ≤ cecMaxOut) &&
     (c0.outs.length == c1.outs.length) &&
     decide (max c0.numInputs c1.numInputs + 1 + c0.nodes.length + c1.nodes.length < cecMaxNodes)
-@[expose] public def bvMiterProb {w : Nat} (c0 c1 : BvExpr w) : CecProb :=
+private def bvMiterProb {w : Nat} (c0 c1 : BvExpr w) : CecProb :=
   combCircuitMiterProb c0.circuit c1.circuit
 @[expose] public def bvMiterBytes {w : Nat} (c0 c1 : BvExpr w) : List UInt8 :=
   combCircuitMiterBytes c0.circuit c1.circuit
@@ -805,13 +868,14 @@ private theorem comb_out_eval_aig {c0 c1 : CombCircuit} {g0 outs0 g1 outs1}
   have hiC : i < c0.outs.length := (lowerToAig_wf hwf0 (Nat.le_max_left _ _) h0).2.2.1 ▸ hi
   have he0 := lowerToAig_evalLit hwf0 (Nat.le_max_left _ _) h0 ρ i hiC
   have he1 := lowerToAig_evalLit hwf1 (Nat.le_max_right _ _) h1 ρ i (hoEq ▸ hiC)
-  simp [List.getD_eq_getElem?_getD, hi, show i < outs1.length by omega] at he0 he1
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
+    List.getElem?_eq_getElem (hlen ▸ hi), Option.getD_some] at he0 he1
   exact ⟨hiC, he0, he1⟩
 private theorem combCircuitMiterBytes_eq {c0 c1 : CombCircuit} {g0 outs0 g1 outs1}
     (h0 : c0.lowerToAig (max c0.numInputs c1.numInputs) = .ok (g0, outs0))
     (h1 : c1.lowerToAig (max c0.numInputs c1.numInputs) = .ok (g1, outs1)) :
     combCircuitMiterBytes c0 c1 = encodeCecProbOf (combMiterProb g0 outs0 g1 outs1) := by
-  simp [combCircuitMiterBytes, combCircuitMiterProb, h0, h1]
+  simp only [combCircuitMiterBytes, combCircuitMiterProb, h0, h1]
 public theorem cecDom_combCircuitMiter_of_wf {w : Nat} {c0 c1 : CombCircuit} {hintsBs : List UInt8}
     (hcheck : checkCombCircuitPairWf c0 c1 = true)
     (hle : 20 + 8 * cecMaxNodes + 8 * cecMaxOut + hintsBs.length + w ≤ maxNativeArenaBytes) :
@@ -831,7 +895,7 @@ public theorem cecProveCombEquivOfPost {c0 c1 : CombCircuit}
   rw [combCircuitMiterBytes_eq h0 h1] at hpost; have heq := hw.equiv hpost; intro ρ i hi
   have hi0 : i < outs0.length := (lowerToAig_wf hwf0 (Nat.le_max_left _ _) h0).2.2.1 ▸ hi
   have ⟨_, he0, he1⟩ := comb_out_eval_aig hwf0 hwf1 hoEq h0 h1 hw.houts.2.2 (fun n => ρ (n - 1)) hi0
-  simpa using he0.symm.trans ((heq (fun n => ρ (n - 1)) i hi0).trans he1)
+  exact he0.symm.trans ((heq (fun n => ρ (n - 1)) i hi0).trans he1)
 public theorem cecProveBvEquivOfPost {w : Nat} {c0 c1 : BvExpr w}
     (hcheck : checkBvPairWf c0 c1 = true) {hintsBs : List UInt8} {resOuts : NativeOutputs}
     (hpost : cecPost #[bvMiterBytes c0 c1, hintsBs] ⟨cecAccept64, resOuts⟩) :
@@ -849,7 +913,13 @@ public theorem cecProveBvEquivOfSized {w : Nat} {c0 c1 : BvExpr w}
     (hsb0 : sb0.toList = bvMiterBytes c0 c1)
     (hpost : cecPost (sizedInputs #[sb0, sb1]) ⟨cecAccept64, resOuts⟩) :
     ∀ ρ : Nat → Bool, c0.evalBv ρ = c1.evalBv ρ :=
-  cecProveBvEquivOfPost hcheck (by simpa [sizedInputs, hsb0] using hpost)
+  cecProveBvEquivOfPost hcheck (by rw [sizedInputs_pair, hsb0] at hpost; exact hpost)
+private theorem bvMiter_bytes_eq_of_wf {w : Nat} {c0 c1 : BvExpr w}
+    (hcheck : checkBvPairWf c0 c1 = true) :
+    ∃ g0 o0 g1 o1, combCircuitMiterBytes c0.circuit c1.circuit =
+      encodeCecProbOf (combMiterProb g0 o0 g1 o1) :=
+  let ⟨_, _, _, g0, o0, g1, o1, h0, h1, _⟩ := elim_checkCombCircuitPairWf hcheck
+  ⟨g0, o0, g1, o1, combCircuitMiterBytes_eq h0 h1⟩
 public theorem cecProveBvEquivOfInterpBA {workCap fuel w : Nat} (r : InterpRealization cecUnit)
     {fm : FlatModule} (hdec : decodeFlatModule r.flatNat = some fm) {c0 c1 : BvExpr w}
     (hcheck : checkBvPairWf c0 c1 = true) {hintsBs : List UInt8}
@@ -857,8 +927,8 @@ public theorem cecProveBvEquivOfInterpBA {workCap fuel w : Nat} (r : InterpReali
     (hrun : (interpFlatCallBA fm "cec_check_bytes" (cecAbi workCap) (inputsToByteArrays
       #[bvMiterBytes c0 c1, hintsBs]) fuel).toCallResult = .ok ⟨cecAccept64, #[]⟩) :
     ∀ ρ : Nat → Bool, c0.evalBv ρ = c1.evalBv ρ :=
-  let ⟨_, _, _, _, _, _, _, h0, h1, _⟩ := elim_checkCombCircuitPairWf hcheck
-  cecProveBvEquiv hcheck (cec_interpReal_of_bytes r hdec (combCircuitMiterBytes_eq h0 h1) hdom hrun)
+  let ⟨_, _, _, _, hb⟩ := bvMiter_bytes_eq_of_wf hcheck
+  cecProveBvEquiv hcheck (cec_interpReal_of_bytes r hdec hb hdom hrun)
 public theorem cecProveCombNonEquivOfPost {c0 c1 : CombCircuit}
     (hcheck : checkCombCircuitPairWf c0 c1 = true) {hintsBs : List UInt8} {resOuts : NativeOutputs}
     (hpost : cecPost #[combCircuitMiterBytes c0 c1, hintsBs] ⟨cecSat64, resOuts⟩) :
@@ -872,8 +942,9 @@ public theorem cecProveBvNonEquivOfPost {w : Nat} {c0 c1 : BvExpr w}
     (hpost : cecPost #[bvMiterBytes c0 c1, hintsBs] ⟨cecSat64, resOuts⟩) :
     ∃ ρ : Nat → Bool, c0.evalBv ρ ≠ c1.evalBv ρ := by
   obtain ⟨ρ, i, hi, hne⟩ := cecProveCombNonEquivOfPost hcheck hpost; refine ⟨ρ, fun heq => hne ?_⟩
-  simpa [c0.evalBv_getLsbD ρ (c0.outs_length ▸ hi), c1.evalBv_getLsbD ρ (c0.outs_length ▸ hi)]
-    using congrArg (fun v : BitVec w => v.getLsbD i) heq
+  have h := congrArg (fun v : BitVec w => v.getLsbD i) heq
+  rwa [c0.evalBv_getLsbD ρ (c0.outs_length ▸ hi),
+    c1.evalBv_getLsbD ρ (c0.outs_length ▸ hi)] at h
 public theorem cecProveBvNonEquiv {workCap w : Nat} {c0 c1 : BvExpr w}
     (hcheck : checkBvPairWf c0 c1 = true) {hintsBs : List UInt8} {resOuts : NativeOutputs}
     (hret : (cecProc workCap).Returns #[bvMiterBytes c0 c1, hintsBs] ⟨cecSat64, resOuts⟩) :
@@ -884,7 +955,7 @@ public theorem cecProveBvNonEquivOfSized {w : Nat} {c0 c1 : BvExpr w}
     (hsb0 : sb0.toList = bvMiterBytes c0 c1)
     (hpost : cecPost (sizedInputs #[sb0, sb1]) ⟨cecSat64, resOuts⟩) :
     ∃ ρ : Nat → Bool, c0.evalBv ρ ≠ c1.evalBv ρ :=
-  cecProveBvNonEquivOfPost hcheck (by simpa [sizedInputs, hsb0] using hpost)
+  cecProveBvNonEquivOfPost hcheck (by rw [sizedInputs_pair, hsb0] at hpost; exact hpost)
 public theorem cecProveBvNonEquivOfInterpBA {workCap fuel w : Nat} (r : InterpRealization cecUnit)
     {fm : FlatModule} (hdec : decodeFlatModule r.flatNat = some fm) {c0 c1 : BvExpr w}
     (hcheck : checkBvPairWf c0 c1 = true) {hintsBs : List UInt8}
@@ -892,8 +963,7 @@ public theorem cecProveBvNonEquivOfInterpBA {workCap fuel w : Nat} (r : InterpRe
     (hrun : (interpFlatCallBA fm "cec_check_bytes" (cecAbi workCap) (inputsToByteArrays
       #[bvMiterBytes c0 c1, hintsBs]) fuel).toCallResult = .ok ⟨cecSat64, #[]⟩) :
     ∃ ρ : Nat → Bool, c0.evalBv ρ ≠ c1.evalBv ρ :=
-  let ⟨_, _, _, _, _, _, _, h0, h1, _⟩ := elim_checkCombCircuitPairWf hcheck
-  cecProveBvNonEquiv hcheck
-    (cec_interpReal_of_bytes r hdec (combCircuitMiterBytes_eq h0 h1) hdom hrun)
+  let ⟨_, _, _, _, hb⟩ := bvMiter_bytes_eq_of_wf hcheck
+  cecProveBvNonEquiv hcheck (cec_interpReal_of_bytes r hdec hb hdom hrun)
 
 end LeanQbe.T.Examples.Native.CecCircuit

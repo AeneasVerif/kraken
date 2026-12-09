@@ -236,7 +236,7 @@ private theorem lz4_pack_ushr32 (st res : BitVec 32)
     · have hge : ¬ (32 + i < 64) := by omega
       have hgeC : c.getLsbD i = false :=
         Bool.eq_false_iff.mpr fun h => absurd (BitVec.lt_of_getLsbD h) (by omega)
-      simp [hge, hgeC]
+      simp only [hge, hgeC, decide_false, Bool.false_and, Bool.false_or]
   rw [hAux]
   rcases hst with rfl | rfl | rfl
   · exact Or.inl rfl
@@ -306,10 +306,10 @@ private theorem lz4SfiWrapper6_wp {Γ : Env} {fnName : Sym}
   · refine hExt _ m _ X ⟨fuel.toNat, wf, hwfMem, ?_⟩
     have ha : [i64, i64, i32, i32, i32, i32] =
         wasmAbiParams ((lz4CoreWm.types[wf.typeIdx]?).getD {}) := by
-      simp [wasmAbiParams, hft]
+      rw [hft]; rfl
     have hb : [i32, i64, i32] =
         wasmAbiResults ((lz4CoreWm.types[wf.typeIdx]?).getD {}) := by
-      simp [wasmAbiResults, hft]
+      rw [hft]; rfl
     refine ⟨ha, hb, hname.symm, ?_⟩
     have hftEq : (lz4CoreWm.types[wf.typeIdx]?).getD {} =
         ⟨[.i32, .i32, .i32, .i32], [.i32]⟩ := hft
@@ -330,7 +330,7 @@ private theorem lz4SfiCrc32_wp {Γ : Env}
   rcases hsp with ⟨memBase, memLen, memCap, R, hm, hQ⟩
   unfold Func.wp lz4SfiCrc32Fn
   refine ⟨WasmPost true vmCtx memBase memLen memCap fuel [.i32] R, X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · refine hExt _ m _ X ⟨fuel.toNat, lz4CoreFn4, by simp [lz4CoreWm], ?_⟩
+  · refine hExt _ m _ X ⟨fuel.toNat, lz4CoreFn4, List.mem_of_getElem? (i := 4) rfl, ?_⟩
     exact ⟨rfl, rfl, rfl, Nat.le_refl _, memBase, memLen, memCap, R, hm, fun _ _ x => x⟩
   · rintro ⟨st, _rf, res, ⟨⟩⟩ m' ⟨hst, _, memLen', hlen', hm'⟩
     t_wp_unfold
@@ -353,14 +353,14 @@ public theorem lz4HostMod_moduleOk : ModuleOk lz4HostEnv lz4HostMod := by
     simp only [lz4HostMod, lz4HostFns, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl | rfl | rfl
     · exact lz4SfiWrapper6_wp (fun _ _ _ _ h => h)
-        ⟨lz4CoreFn1, by simp [lz4CoreWm], rfl, rfl⟩ xs m Q X hsp
+        ⟨lz4CoreFn1, List.mem_of_getElem? (i := 1) rfl, rfl, rfl⟩ xs m Q X hsp
     · exact lz4SfiWrapper6_wp (fun _ _ _ _ h => h)
-        ⟨lz4CoreFn2, by simp [lz4CoreWm], rfl, rfl⟩ xs m Q X hsp
+        ⟨lz4CoreFn2, List.mem_of_getElem? (i := 2) rfl, rfl, rfl⟩ xs m Q X hsp
     · exact lz4SfiWrapper6_wp (fun _ _ _ _ h => h)
-        ⟨lz4CoreFn3, by simp [lz4CoreWm], rfl, rfl⟩ xs m Q X hsp
+        ⟨lz4CoreFn3, List.mem_of_getElem? (i := 3) rfl, rfl, rfl⟩ xs m Q X hsp
     · exact lz4SfiCrc32_wp (fun _ _ _ _ h => h) xs m Q X hsp
     · exact lz4SfiWrapper6_wp (fun _ _ _ _ h => h)
-        ⟨lz4CoreFn5, by simp [lz4CoreWm], rfl, rfl⟩ xs m Q X hsp
+        ⟨lz4CoreFn5, List.mem_of_getElem? (i := 5) rfl, rfl, rfl⟩ xs m Q X hsp
 
 @[expose] public def lz4ClosedEnv : Env :=
   Env.linkUnion lz4TopoMod (WasmSandboxEnvAny lz4CoreWm) lz4HostMod lz4HostEnv
@@ -381,6 +381,15 @@ public theorem lz4ClosedMod_moduleOk : ModuleOk lz4ClosedEnv lz4ClosedMod := by
     simp only [lz4HostMod, lz4GuestExterns, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl <;> exact h
 
+private theorem i8_bytes_le64 : i8.bytes ≤ 2 ^ 64 := by decide
+private theorem nat_le64_16 : 16 ≤ 2 ^ 64 := by decide
+private theorem nat_le64_24 : 24 ≤ 2 ^ 64 := by decide
+private theorem nat_le64_48 : 48 ≤ 2 ^ 64 := by decide
+private theorem nat_le64_56 : 56 ≤ 2 ^ 64 := by decide
+private theorem nat_le64_64 : 64 ≤ 2 ^ 64 := by decide
+private theorem sep_lc {A B C : Mem 64 → Prop} : (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
 private theorem region_pop_cell64 {a : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (h8 : 8 ≤ n) (hfit : n ≤ 2 ^ 64) (hm : (region a n ⋆ R) m) :
     ∃ v : BitVec 64, (cell64 a v ⋆ region (a + 8#64) (n - 8) ⋆ R) m := by
@@ -392,7 +401,9 @@ private theorem region_pop_cell64 {a : BitVec 64} {n : Nat} {R : Mem 64 → Prop
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
   obtain ⟨v, hv⟩ := region_to_cell_bits (b := 8) h1
   have hv64 : cell64 a v m1 := hv
-  exact ⟨v, sep_cast (sep_iff.mpr ⟨m1, m2, hu, hd, hv64, h2⟩) (by ac_rfl)⟩
+  have hm' := sep_iff.mpr ⟨m1, m2, hu, hd, hv64, h2⟩
+  rw [← sep_assoc] at hm'
+  exact ⟨v, hm'⟩
 
 private theorem store_region_u8 {a : BitVec 64} {n i : Nat} (v : BitVec 8)
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -412,21 +423,21 @@ private theorem store_region_u8 {a : BitVec 64} {n i : Nat} (v : BitVec 8)
       BitVec.add_assoc, ← BitVec.ofNat_add]
   have hm2 : (region (a + BitVec.ofNat 64 i) 1 ⋆
       (region a i ⋆ region (a + BitVec.ofNat 64 (i + 1)) (n - (i + 1)) ⋆ R)) m := by
-    rw [hsp1, hsp2] at hm
-    exact sep_cast hm (by ac_rfl)
+    rw [hsp1, hsp2, sep_assoc, sep_assoc, sep_lc, ← sep_assoc (region a i)] at hm
+    exact hm
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm2
   obtain ⟨v0, hv0⟩ := region_to_cell_bits (b := 1) h1
   have hm3 : (cell (t := i8) (a + BitVec.ofNat 64 i) v0 ⋆
       (region a i ⋆ region (a + BitVec.ofNat 64 (i + 1)) (n - (i + 1)) ⋆ R)) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hv0, h2⟩
-  obtain ⟨hok, hst⟩ := store_cell (t := i8) v (by decide) hm3
+  obtain ⟨hok, hst⟩ := store_cell (t := i8) v i8_bytes_le64 hm3
   refine ⟨hok, ?_⟩
   have hst' : (region (a + BitVec.ofNat 64 i) 1 ⋆
       (region a i ⋆ region (a + BitVec.ofNat 64 (i + 1)) (n - (i + 1)) ⋆ R))
       (storeMem m i8 (a + BitVec.ofNat 64 i) v) :=
     sep_mono (fun _ hc => cell_to_region (b := 1) hc) hst
-  rw [hsp1, hsp2]
-  exact sep_cast hst' (by ac_rfl)
+  rw [hsp1, hsp2, sep_assoc, sep_assoc, sep_lc, ← sep_assoc (region a i)]
+  exact hst'
 
 private theorem lz4Fi_setup_vmctx {po : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hpad : fiAlign64PadNat po.toNat ≤ n) (havail : 64 ≤ n - fiAlign64PadNat po.toNat)
@@ -454,21 +465,21 @@ private theorem lz4Fi_setup_vmctx {po : BitVec 64} {n : Nat} {R : Mem 64 → Pro
       (region po pad ⋆ R))) m := by
     rw [hsp2] at hm
     exact sep_cast hm (by ac_rfl)
-  obtain ⟨v0, hm3⟩ := region_pop_cell64 (a := w) (n := 64) (by decide) (by decide) hm2
+  obtain ⟨v0, hm3⟩ := region_pop_cell64 (a := w) (n := 64) (Nat.le_add_right 8 56) nat_le64_64 hm2
   have hm3' : (region (w + 8#64) 56 ⋆
       (cell64 w v0 ⋆ region (w + 64#64) (avail - 64) ⋆ region po pad ⋆ R)) m :=
     sep_cast hm3 (by ac_rfl)
-  obtain ⟨v1, hm4⟩ := region_pop_cell64 (a := w + 8#64) (n := 56) (by decide) (by decide) hm3'
-  have h16 : (w + 8#64 + 8#64) = w + 16#64 := by
-    simp only [BitVec.add_assoc]; rfl
+  obtain ⟨v1, hm4⟩ := region_pop_cell64 (a := w + 8#64) (n := 56)
+    (Nat.le_add_right 8 48) nat_le64_56 hm3'
+  have h16 : (w + 8#64 + 8#64) = w + 16#64 := by rw [BitVec.add_assoc]; rfl
   rw [h16] at hm4
   have hm4' : (region (w + 16#64) 48 ⋆
       (cell64 w v0 ⋆ cell64 (w + 8#64) v1 ⋆ region (w + 64#64) (avail - 64) ⋆
         region po pad ⋆ R)) m :=
     sep_cast hm4 (by ac_rfl)
-  obtain ⟨v2, hm5⟩ := region_pop_cell64 (a := w + 16#64) (n := 48) (by decide) (by decide) hm4'
-  have h24 : (w + 16#64 + 8#64) = w + 24#64 := by
-    simp only [BitVec.add_assoc]; rfl
+  obtain ⟨v2, hm5⟩ := region_pop_cell64 (a := w + 16#64) (n := 48)
+    (Nat.le_add_right 8 40) nat_le64_48 hm4'
+  have h24 : (w + 16#64 + 8#64) = w + 24#64 := by rw [BitVec.add_assoc]; rfl
   rw [h24, show (48 - 8 : Nat) = 40 from rfl] at hm5
   have hsp3 : region mb (avail - 64) =
       (region mb mc.toNat ⋆ region (mb + mc) (avail - 64 - mc.toNat)) := by
@@ -528,17 +539,14 @@ private theorem lz4Fi_restore_region {po : BitVec 64} {n : Nat} {R : Mem 64 → 
     sep_cast h2 (by ac_rfl)
   have hw64 : (region w 8 ⋆ region (w + 8#64) 8 ⋆ region (w + 16#64) 8 ⋆
       region (w + 24#64) 40) = region w 64 := by
-    rw [show (region w 8 ⋆ region (w + 8#64) 8 ⋆ region (w + 16#64) 8 ⋆ region (w + 24#64) 40) =
-      (((region w 8 ⋆ region (w + 8#64) 8) ⋆ region (w + 16#64) 8) ⋆ region (w + 24#64) 40) by
-      ac_rfl]
-    rw [region_merge_eq (n1 := 8) (n2 := 8) (n := 16) rfl (by decide),
+    rw [region_merge_eq (n1 := 8) (n2 := 8) (n := 16) rfl nat_le64_16,
       show w + 16#64 = w + BitVec.ofNat 64 16 from rfl,
-      region_merge_eq (n1 := 16) (n2 := 8) (n := 24) rfl (by decide),
+      region_merge_eq (n1 := 16) (n2 := 8) (n := 24) rfl nat_le64_24,
       show w + 24#64 = w + BitVec.ofNat 64 24 from rfl,
-      region_merge_eq (n1 := 24) (n2 := 40) (n := 64) rfl (by decide)]
+      region_merge_eq (n1 := 24) (n2 := 40) (n := 64) rfl nat_le64_64]
   have hmavail : (region (w + 64#64) mc.toNat ⋆
       region (w + 64#64 + mc) (avail - 64 - mc.toNat)) = region (w + 64#64) (avail - 64) := by
-    have hmc' : mc = BitVec.ofNat 64 mc.toNat := by simp [BitVec.ofNat_toNat]
+    have hmc' : mc = BitVec.ofNat 64 mc.toNat := by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
     conv => lhs; rhs; arg 1; rw [hmc']
     exact region_merge_eq (n1 := mc.toNat) (n2 := avail - 64 - mc.toNat) (n := avail - 64)
       (by omega) (by omega)
@@ -566,7 +574,97 @@ private theorem lz4Fi_restore_region {po : BitVec 64} {n : Nat} {R : Mem 64 → 
   exits := []
 
 private theorem lz4_fi_callsOk : lz4FiFn.callsOk (lz4HostExterns.map Extern.sig) [] := by
-  simp [Fn.callsOk, lz4FiFn, Expr.callsOk, Blocks.callsOk, lz4HostExterns, Extern.sig]
+  simp only [Fn.callsOk, lz4FiFn, Expr.callsOk, Blocks.callsOk, lz4HostExterns, Extern.sig,
+    List.map_cons, List.map_nil, List.mem_cons, and_self, true_or, or_true]
+
+private theorem lz4Fi_call_wp {Γ : Env}
+    (hExt : ∀ fnName as,
+      (fnName, as, [i64]) ∈ lz4HostExterns.map Extern.sig →
+      ∀ xs m Q X,
+        lz4SfiPackSpec as xs m Q X →
+        Γ fnName as [i64] xs m Q X)
+    {w mb mc : BitVec 64} {FrameRest : Mem 64 → Prop} {m' : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hAfter : ∀ m'' ml' (r : BitVec 64),
+      (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64) →
+      WasmMemInv true w mb ml' mc FrameRest m'' → Q (r, ()) m'')
+    {as : List Ty} (xs : Tup Val as)
+    (fnName : Sym) (hMem : (fnName, as, [i64]) ∈ lz4HostExterns.map Extern.sig)
+    (hsp : lz4SfiPackSpec as xs m'
+      (fun r m'' =>
+        (r.1 >>> 32 = 0#64 ∨ r.1 >>> 32 = 1#64 ∨ r.1 >>> 32 = 2#64) ∧
+        ∃ ml', mc.toNat ≤ ml'.toNat ∧ WasmMemInv true w mb ml' mc FrameRest m'') X) :
+    ∃ P E,
+      Γ fnName as [i64] xs m' P E ∧
+      (∀ r m'', P r m'' → Q (r.1, ()) m'') ∧
+      (∀ g cs xs m'', E g cs xs m'' → X g cs xs m'') := by
+  refine ⟨_, X, hExt fnName _ hMem _ m' _ X hsp, ?_, fun _ _ _ _ h => h⟩
+  rintro ⟨r, ⟨⟩⟩ m'' ⟨hr, ml', _, hm''⟩
+  have hr4 : r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 :=
+    hr.elim Or.inl fun h12 => h12.elim (Or.inr ∘ Or.inl) (Or.inr ∘ Or.inr ∘ Or.inl)
+  exact hAfter m'' ml' r hr4 hm''
+
+private theorem lz4Fi_copy_step {bs1 bs2 : List UInt8} {R : Mem 64 → Prop}
+    {po0 w mb mc plen cpy n i : BitVec 64} {m' : Mem 64}
+    {J : BitVec 64 → Mem 64 → Prop}
+    {ih : ∀ i' m'', plen.toNat - i'.toNat < plen.toNat - i.toNat →
+      i'.toNat ≤ plen.toNat ∧ WasmMemInv true w mb mc mc
+        (region po0 (fiAlign64PadNat po0.toNat) ⋆ region (w + 24#64) 40 ⋆
+          region (mb + mc) (n.toNat - fiAlign64PadNat po0.toNat - 64 - mc.toNat) ⋆
+          (bytes 0#64 bs1 ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆ R)) m'' →
+      J i' m''}
+    (h48 : 48 ≤ bs1.length) (hplen_nat : plen.toNat = bs1.length - 48)
+    (hpo_nat : po0.toNat = bs1.length + bs2.length)
+    (hmc_le : mc.toNat ≤ n.toNat - fiAlign64PadNat po0.toNat - 64)
+    (hcpy_le : cpy.toNat ≤ mc.toNat) (hplen_rem : plen.toNat ≤ mc.toNat - cpy.toNat)
+    (hm'_inv : WasmMemInv true w mb mc mc
+      (region po0 (fiAlign64PadNat po0.toNat) ⋆ region (w + 24#64) 40 ⋆
+        region (mb + mc) (n.toNat - fiAlign64PadNat po0.toNat - 64 - mc.toNat) ⋆
+        (bytes 0#64 bs1 ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆ R)) m')
+    (hcont : BitVec.ule plen i = false) :
+    ∃ v, loadVal m' i8 ((0#64 : BitVec 64) + 48#64 + i) = some v ∧
+      storeOk m' i8 (mb + cpy + i) ∧
+      J (i + 1#64) (storeMem m' i8 (mb + cpy + i) v) := by
+  let FrameRest := region po0 (fiAlign64PadNat po0.toNat) ⋆ region (w + 24#64) 40 ⋆
+    region (mb + mc) (n.toNat - fiAlign64PadNat po0.toNat - 64 - mc.toNat) ⋆
+    (bytes 0#64 bs1 ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆ R)
+  have hi_lt : i.toNat < plen.toNat := by
+    rw [BitVec.ule, decide_eq_false_iff_not] at hcont
+    change ¬ plen.toNat ≤ i.toNat at hcont; omega
+  have hlt_bs1 : 48 + i.toNat < bs1.length := by omega
+  have hda_lt : cpy.toNat + i.toNat < mc.toNat := by omega
+  have hm'_bs1 : (bytes 0#64 bs1 ⋆ (cell64 w mb ⋆ cell64 (w + 8#64) mc ⋆
+      cell64 (w + 16#64) mc ⋆ region mb mc.toNat ⋆
+      region po0 (fiAlign64PadNat po0.toNat) ⋆ region (w + 24#64) 40 ⋆
+      region (mb + mc) (n.toNat - fiAlign64PadNat po0.toNat - 64 - mc.toNat) ⋆
+      bytes (fiPtr2 bs1.length) bs2 ⋆ R)) m' :=
+    sep_cast hm'_inv.2 (by ac_rfl)
+  have hsa : ((0#64 : BitVec 64) + 48#64 + i) =
+      (0#64 : BitVec 64) + BitVec.ofNat 64 (48 + i.toNat) := by
+    rw [BitVec.zero_add, BitVec.zero_add, BitVec.ofNat_add, BitVec.ofNat_toNat,
+      BitVec.setWidth_eq]
+  have hb_load : loadVal m' i8 ((0#64 : BitVec 64) + 48#64 + i) =
+      some (BitVec.ofNat 8 bs1[48 + i.toNat].toNat) := by
+    rw [hsa]; exact loadu8_At hlt_bs1 (by omega) hm'_bs1
+  have hda : (mb + cpy + i) = mb + BitVec.ofNat 64 (cpy.toNat + i.toNat) := by
+    rw [BitVec.add_assoc, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.ofNat_toNat,
+      BitVec.setWidth_eq, BitVec.setWidth_eq]
+  have hm'_mb : (region mb mc.toNat ⋆ (cell64 w mb ⋆ cell64 (w + 8#64) mc ⋆
+      cell64 (w + 16#64) mc ⋆ FrameRest)) m' :=
+    sep_cast hm'_inv.2 (by dsimp only [FrameRest]; ac_rfl)
+  obtain ⟨hok_st, hm''_mb⟩ := store_region_u8 (BitVec.ofNat 8 bs1[48 + i.toNat].toNat)
+    hda_lt (by omega) hm'_mb
+  rw [← hda] at hok_st hm''_mb
+  have hm''_inv : WasmMemInv true w mb mc mc FrameRest
+      (storeMem m' i8 (mb + cpy + i) (BitVec.ofNat 8 bs1[48 + i.toNat].toNat)) :=
+    ⟨hm'_inv.1, sep_cast hm''_mb (by ac_rfl)⟩
+  have hi1_eq : (i + 1#64).toNat = i.toNat + 1 := by
+    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have hi1_le : (i + 1#64).toNat ≤ plen.toNat := by rw [hi1_eq]; omega
+  have hdec : plen.toNat - (i + 1#64).toNat < plen.toNat - i.toNat := by
+    rw [hi1_eq]; omega
+  exact ⟨_, hb_load, hok_st, ih (i + 1#64) _ hdec ⟨hi1_le, hm''_inv⟩⟩
 
 private theorem lz4_fi_wp (Γ : Env)
     (hExt : ∀ fnName as,
@@ -741,92 +839,30 @@ private theorem lz4_fi_wp (Γ : Env)
     (fun J i m' ⟨hi_le, hm'_inv⟩ ih => ?_)
   dsimp only [Blocks.get_here]; t_wp_unfold
   refine ⟨fun hdone => ?_, fun hcont => ?_⟩
-  · have hCall6 : ∀ (fnName : Sym)
-        (hMem : (fnName, [i64, i64, i32, i32, i32, i32], [i64]) ∈
-          lz4HostExterns.map Extern.sig)
-        (a0 a1 a2 a3 : BitVec 32),
-        ∃ P E,
-          Γ fnName [i64, i64, i32, i32, i32, i32] [i64] (w, fuel, a0, a1, a2, a3, ()) m' P E ∧
-          (∀ r m'', P r m'' → Q (r.1, ()) m'') ∧
-          (∀ g cs xs m'', E g cs xs m'' → X g cs xs m'') := by
-      intro fnName hMem a0 a1 a2 a3
-      refine ⟨fun r m'' =>
-          (r.1 >>> 32 = 0#64 ∨ r.1 >>> 32 = 1#64 ∨ r.1 >>> 32 = 2#64) ∧
-          ∃ ml', mc.toNat ≤ ml'.toNat ∧ WasmMemInv true w mb ml' mc FrameRest m'',
-        X, ?_, ?_, fun _ _ _ _ h => h⟩
-      · exact hExt fnName _ hMem _ m' _ X
-          ⟨mb, mc, mc, FrameRest, hm'_inv, fun r m'' hr hm'' => ⟨hr, hm''⟩⟩
-      · rintro ⟨r, ⟨⟩⟩ m'' ⟨hr, ml', _, hm''⟩
-        have hr4 : r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 :=
-          hr.elim Or.inl fun h12 => h12.elim (Or.inr ∘ Or.inl) (Or.inr ∘ Or.inr ∘ Or.inl)
-        exact hAfter m'' ml' r hr4 hm''
-    have hCall4 : ∀ (fnName : Sym)
-        (hMem : (fnName, [i64, i64, i32, i32], [i64]) ∈ lz4HostExterns.map Extern.sig)
-        (a0 a1 : BitVec 32),
-        ∃ P E,
-          Γ fnName [i64, i64, i32, i32] [i64] (w, fuel, a0, a1, ()) m' P E ∧
-          (∀ r m'', P r m'' → Q (r.1, ()) m'') ∧
-          (∀ g cs xs m'', E g cs xs m'' → X g cs xs m'') := by
-      intro fnName hMem a0 a1
-      refine ⟨fun r m'' =>
-          (r.1 >>> 32 = 0#64 ∨ r.1 >>> 32 = 1#64 ∨ r.1 >>> 32 = 2#64) ∧
-          ∃ ml', mc.toNat ≤ ml'.toNat ∧ WasmMemInv true w mb ml' mc FrameRest m'',
-        X, ?_, ?_, fun _ _ _ _ h => h⟩
-      · exact hExt fnName _ hMem _ m' _ X
-          ⟨mb, mc, mc, FrameRest, hm'_inv, fun r m'' hr hm'' => ⟨hr, hm''⟩⟩
-      · rintro ⟨r, ⟨⟩⟩ m'' ⟨hr, ml', _, hm''⟩
-        have hr4 : r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 :=
-          hr.elim Or.inl fun h12 => h12.elim (Or.inr ∘ Or.inl) (Or.inr ∘ Or.inr ∘ Or.inl)
-        exact hAfter m'' ml' r hr4 hm''
-    have hTrapM' : Q (0x300000000#64, ()) m' :=
+  · have hTrapM' : Q (0x300000000#64, ()) m' :=
       hAfter m' mc 0x300000000#64 (Or.inr (Or.inr (Or.inr h3_ushr))) hm'_inv
-    refine ⟨fun _ => hCall6 "lz4_sfi_compress" (by decide) _ _ _ _, fun _ =>
-      ⟨fun _ => hCall6 "lz4_sfi_decompress" (by decide) _ _ _ _, fun _ =>
-        ⟨fun _ => hCall6 "lz4_sfi_decompress_hostile" (by decide) _ _ _ _, fun _ =>
-          ⟨fun _ => hCall4 "lz4_sfi_crc32" (by decide) _ _, fun _ =>
-            ⟨fun _ => hCall6 "lz4_sfi_roundtrip" (by decide) _ _ _ _,
-              fun _ => hTrapM'⟩⟩⟩⟩⟩
-  · have hi_lt : i.toNat < plen.toNat := by
-      change BitVec.ule plen i = false at hcont
-      rw [BitVec.ule, decide_eq_false_iff_not] at hcont
-      change ¬ plen.toNat ≤ i.toNat at hcont
-      omega
-    have hlt_bs1 : 48 + i.toNat < bs1.length := by
-      have hp : plen.toNat = bs1.length - 48 := hplen_nat
-      omega
-    have hda_lt : cpy.toNat + i.toNat < mc.toNat := by omega
-    have hm'_bs1 : (bytes 0#64 bs1 ⋆ (cell64 w mb ⋆ cell64 (w + 8#64) mc ⋆
-        cell64 (w + 16#64) mc ⋆ region mb mc.toNat ⋆
-        region po0 pad ⋆ region (w + 24#64) 40 ⋆
-        region (mb + mc) (n.toNat - pad - 64 - mc.toNat) ⋆
-        bytes (fiPtr2 bs1.length) bs2 ⋆ R)) m' :=
-      sep_cast hm'_inv.2 (by dsimp only [FrameRest]; ac_rfl)
-    have hsa : ((0#64 : BitVec 64) + 48#64 + i) =
-        (0#64 : BitVec 64) + BitVec.ofNat 64 (48 + i.toNat) := by
-      rw [BitVec.zero_add, BitVec.zero_add, BitVec.ofNat_add, BitVec.ofNat_toNat,
-        BitVec.setWidth_eq]
-    have hb_load : loadVal m' i8 ((0#64 : BitVec 64) + 48#64 + i) =
-        some (BitVec.ofNat 8 bs1[48 + i.toNat].toNat) := by
-      rw [hsa]; exact loadu8_At hlt_bs1 (by omega) hm'_bs1
-    have hda : (mb + cpy + i) = mb + BitVec.ofNat 64 (cpy.toNat + i.toNat) := by
-      rw [BitVec.add_assoc, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.ofNat_toNat,
-        BitVec.setWidth_eq, BitVec.setWidth_eq]
-    have hm'_mb : (region mb mc.toNat ⋆ (cell64 w mb ⋆ cell64 (w + 8#64) mc ⋆
-        cell64 (w + 16#64) mc ⋆ FrameRest)) m' :=
-      sep_cast hm'_inv.2 (by ac_rfl)
-    obtain ⟨hok_st, hm''_mb⟩ := store_region_u8 (BitVec.ofNat 8 bs1[48 + i.toNat].toNat)
-      hda_lt (by omega) hm'_mb
-    rw [← hda] at hok_st hm''_mb
-    have hm''_inv : WasmMemInv true w mb mc mc FrameRest
-        (storeMem m' i8 (mb + cpy + i) (BitVec.ofNat 8 bs1[48 + i.toNat].toNat)) :=
-      ⟨hm'_inv.1, sep_cast hm''_mb (by ac_rfl)⟩
-    have hi1_eq : (i + 1#64).toNat = i.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
-    have hi1_le : (i + 1#64).toNat ≤ plen.toNat := by rw [hi1_eq]; omega
-    have hdec : plen.toNat - (i + 1#64).toNat < plen.toNat - i.toNat := by
-      rw [hi1_eq]; omega
-    exact ⟨_, hb_load, hok_st, ih (i + 1#64) _ hdec ⟨hi1_le, hm''_inv⟩⟩
+    let Qcall : Post [i64] := fun r m'' =>
+      (r.1 >>> 32 = 0#64 ∨ r.1 >>> 32 = 1#64 ∨ r.1 >>> 32 = 2#64) ∧
+      ∃ ml', mc.toNat ≤ ml'.toNat ∧ WasmMemInv true w mb ml' mc FrameRest m''
+    have hPack6 : ∀ {a0 a1 a2 a3 : BitVec 32}, lz4SfiPackSpec [i64, i64, i32, i32, i32, i32]
+        (w, fuel, a0, a1, a2, a3, ()) m' Qcall X :=
+      ⟨mb, mc, mc, FrameRest, hm'_inv, fun _ _ hr hm'' => ⟨hr, hm''⟩⟩
+    have hPack4 : ∀ {a0 a1 : BitVec 32}, lz4SfiPackSpec [i64, i64, i32, i32]
+        (w, fuel, a0, a1, ()) m' Qcall X :=
+      ⟨mb, mc, mc, FrameRest, hm'_inv, fun _ _ hr hm'' => ⟨hr, hm''⟩⟩
+    refine ⟨fun _ => lz4Fi_call_wp hExt hAfter _ "lz4_sfi_compress"
+        (List.mem_of_getElem? (i := 0) rfl) hPack6,
+      fun _ => ⟨fun _ => lz4Fi_call_wp hExt hAfter _ "lz4_sfi_decompress"
+        (List.mem_of_getElem? (i := 1) rfl) hPack6,
+      fun _ => ⟨fun _ => lz4Fi_call_wp hExt hAfter _ "lz4_sfi_decompress_hostile"
+        (List.mem_of_getElem? (i := 2) rfl) hPack6,
+      fun _ => ⟨fun _ => lz4Fi_call_wp hExt hAfter _ "lz4_sfi_crc32"
+        (List.mem_of_getElem? (i := 3) rfl) hPack4,
+      fun _ => ⟨fun _ => lz4Fi_call_wp hExt hAfter _ "lz4_sfi_roundtrip"
+        (List.mem_of_getElem? (i := 4) rfl) hPack6,
+      fun _ => hTrapM'⟩⟩⟩⟩⟩
+  · exact lz4Fi_copy_step (po0 := po0) (w := w) (mb := mb) (mc := mc) (plen := plen) (cpy := cpy)
+      (n := n) (ih := ih) h48' hplen_nat hpo_nat hmc_le hcpy_le hplen_rem hm'_inv hcont
 
 private theorem lz4FiWrapMod_acyclic : lz4FiWrapMod.checkAcyclic = true := by
   t_kernel_rfl
@@ -863,20 +899,15 @@ public theorem lz4FiMod_moduleOk : ModuleOk lz4FiFullEnv lz4FiMod := by
     simp only [lz4FiWrapMod, lz4HostExterns, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl
     · exact Env.linkUnion_inr (M₁ := lz4TopoMod) (Γ₁ := WasmSandboxEnvAny lz4CoreWm)
-        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (by simp [lz4HostMod, lz4HostFns, lz4SfiCompressFn,
-          Fn.sig]) h
+        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (List.mem_of_getElem? (i := 0) rfl) h
     · exact Env.linkUnion_inr (M₁ := lz4TopoMod) (Γ₁ := WasmSandboxEnvAny lz4CoreWm)
-        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (by simp [lz4HostMod, lz4HostFns,
-          lz4SfiDecompressFn, Fn.sig]) h
+        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (List.mem_of_getElem? (i := 1) rfl) h
     · exact Env.linkUnion_inr (M₁ := lz4TopoMod) (Γ₁ := WasmSandboxEnvAny lz4CoreWm)
-        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (by simp [lz4HostMod, lz4HostFns,
-          lz4SfiDecompressHostileFn, Fn.sig]) h
+        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (List.mem_of_getElem? (i := 2) rfl) h
     · exact Env.linkUnion_inr (M₁ := lz4TopoMod) (Γ₁ := WasmSandboxEnvAny lz4CoreWm)
-        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (by simp [lz4HostMod, lz4HostFns, lz4SfiCrc32Fn,
-          Fn.sig]) h
+        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (List.mem_of_getElem? (i := 3) rfl) h
     · exact Env.linkUnion_inr (M₁ := lz4TopoMod) (Γ₁ := WasmSandboxEnvAny lz4CoreWm)
-        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (by simp [lz4HostMod, lz4HostFns, lz4SfiRoundtripFn,
-          Fn.sig]) h
+        (M₂ := lz4HostMod) (Γ₂ := lz4HostEnv) (List.mem_of_getElem? (i := 4) rfl) h
 
 private theorem lz4FiSpec_base0 (bs1 bs2 : List UInt8) (n : Nat)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
@@ -893,7 +924,7 @@ private theorem lz4FiSpec_base0 (bs1 bs2 : List UInt8) (n : Nat)
     exact ⟨hst, hm'⟩
 
 public theorem lz4FiMod_entry_mem : lz4FiFn ∈ lz4FiMod.fns := by
-  simp [lz4FiMod]
+  exact List.mem_append_right _ List.mem_cons_self
 
 public theorem lz4Fi_spec6At :
     Spec6At lz4FiFullEnv lz4FiMod lz4FiFn (fun _ _ _ => True)
@@ -902,7 +933,7 @@ public theorem lz4Fi_spec6At :
   exact lz4FiMod_moduleOk.ofModule.wp_mem lz4FiMod_entry_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem lz4FiMod_entry_mem),
       Env.linkUnion_inr (M₁ := lz4ClosedMod) (Γ₁ := lz4ClosedEnv) (M₂ := lz4FiWrapMod)
-        (Γ₂ := lz4FiEnv) (by simp [lz4FiWrapMod, lz4FiFn, Fn.sig])
+        (Γ₂ := lz4FiEnv) (List.mem_of_getElem? (i := 0) rfl)
         (lz4FiSpec_base0 bs1 bs2 n hfit)⟩
 
 @[expose] public def lz4Fi_verified6 {P : Prog}
@@ -922,7 +953,7 @@ public theorem lz4Fi_detOutcome_post (bs1 bs2 : List UInt8) (n : Nat)
   detOutcome_spec (Q := fun r m' => lz4FiPost bs1 bs2 n r.1 m')
     lz4FiMod_moduleOk rfl lz4FiMod_entry_mem
     (Env.linkUnion_inr (M₁ := lz4ClosedMod) (Γ₁ := lz4ClosedEnv) (M₂ := lz4FiWrapMod)
-      (Γ₂ := lz4FiEnv) (by simp [lz4FiWrapMod, lz4FiFn, Fn.sig])
+      (Γ₂ := lz4FiEnv) (List.mem_of_getElem? (i := 0) rfl)
       (lz4FiSpec_base0 bs1 bs2 n hfit))
 
 /-- Fused `Pack64` execution corollary (`<= std3`): `runFastInterpPackedWith` on

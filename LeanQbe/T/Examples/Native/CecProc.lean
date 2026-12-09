@@ -117,6 +117,15 @@ work_cap)` with zero-initialized mutable scratch `#[workCap]` and `outs := #[]`.
 
 /-! ## 2. Arch-Free `QbeCallSpec`, `NativeProc`, Consistency & Totality -/
 
+private theorem bv64_ofNat_toNat_cec {n : Nat} (hn : n < 2 ^ 64) :
+    n = (BitVec.ofNat 64 n).toNat := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+
+private theorem cec_sizedInputs_pair (a b : SizedBytes) :
+    sizedInputs #[a, b] = #[a.toList, b.toList] := by
+  apply Array.ext'
+  simp only [sizedInputs, Array.toList_map, List.map_cons, List.map_nil]
+
 /-- Arch-free `QbeCallSpec` proof for `cec_check_bytes` at any scratch length `workCap`,
 derived directly from `cecPlanLinked_moduleOk` and `cecLinkedEnvOf_cecCheckBytesSpec` (`0` new C0
 proofs). -/
@@ -132,27 +141,30 @@ public theorem cec_callSpec (workCap : Nat := cecWorkCapDefault) :
   have hwfAbi : (cecAbi workCap).wellFormed ins.size = true :=
     NativeAbi.wellFormed_of_guardDom hdom'
   have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, cecAbi, NativeAbi.ofArgs] at hwfAbi; omega
+    simp only [NativeAbi.wellFormed, cecAbi, NativeAbi.ofArgs, List.toList_toArray,
+      List.all_cons, List.all_nil, Bool.and_eq_true, Bool.and_true, decide_eq_true_eq] at hwfAbi
+    omega
   rcases hin with ⟨hinLen, hinEq⟩
   rcases hscr with ⟨hscrLen, _⟩
   have hinLen2 : 2 ≤ inBufs.length := by omega
   have hscrLen1 : scrBufs.length = 1 := by
-    simpa [cecAbi, NativeAbi.ofArgs] using hscrLen
+    change scrBufs.length = #[workCap].size at hscrLen; exact hscrLen
   rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
+  · cases hinLen2
+  · cases hinLen2; contradiction
   · rcases scrBufs with _ | ⟨⟨p2, b2⟩, scrRest⟩
-    · simp at hscrLen1
+    · cases hscrLen1
     · rcases scrRest with _ | ⟨_, _⟩
-      · have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) (by simp)
-        have hnw1 : p1.toNat + b1.length < 2 ^ 64 := hnwi (p1, b1) (by simp)
-        have hnw2 : p2.toNat + b2.length < 2 ^ 64 := hnws (p2, b2) (by simp)
-        have hplen : b0.length = (BitVec.ofNat 64 b0.length).toNat := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hhlen : b1.length = (BitVec.ofNat 64 b1.length).toNat := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hwlen : b2.length = (BitVec.ofNat 64 b2.length).toNat := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      · have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) List.mem_cons_self
+        have hnw1 : p1.toNat + b1.length < 2 ^ 64 :=
+          hnwi (p1, b1) (List.mem_cons_of_mem _ List.mem_cons_self)
+        have hnw2 : p2.toNat + b2.length < 2 ^ 64 := hnws (p2, b2) List.mem_cons_self
+        have hplen : b0.length = (BitVec.ofNat 64 b0.length).toNat :=
+          bv64_ofNat_toNat_cec (by omega)
+        have hhlen : b1.length = (BitVec.ofNat 64 b1.length).toNat :=
+          bv64_ofNat_toNat_cec (by omega)
+        have hwlen : b2.length = (BitVec.ofNat 64 b2.length).toNat :=
+          bv64_ofNat_toNat_cec (by omega)
         have hm' : (bytesMem p0 b0 ⋆ bytesMem p1 b1 ⋆ bytesMem p2 b2 ⋆ arenaMem inRest) m := by
           dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
           have hassoc :
@@ -177,7 +189,7 @@ public theorem cec_callSpec (workCap : Nat := cecWorkCapDefault) :
                   fun hsat hpos => by
                     have hb0 : b0 = ins[0] := hinEq 0 hpos
                     rw [← hb0]; exact h10 hsat⟩⟩)
-      · simp at hscrLen1
+      · simp only [List.length_cons] at hscrLen1; omega
 
 /-- Alias for `cec_callSpec`: QBE-level soundness contract of `cecProc`. -/
 public theorem cecProc_sound (workCap : Nat := cecWorkCapDefault) :
@@ -202,24 +214,30 @@ public theorem cecDom_of_len_le {w : Nat} {probBs hintsBs : List UInt8}
     (hle : probBs.length + hintsBs.length + w ≤ maxNativeArenaBytes) :
     cecDom w #[probBs, hintsBs] = true := by
   simp only [cecDom, nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cecAbi, NativeAbi.ofArgs], ?_⟩
-  simp only [cecAbi, NativeAbi.ofArgs, List.toList_toArray, List.map_cons, List.map_nil,
-    List.sum_cons, List.sum_nil]
-  omega
+  refine ⟨?_, ?_⟩
+  · simp only [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cecAbi, NativeAbi.ofArgs,
+      List.toList_toArray, List.size_toArray, List.all_cons, List.all_nil,
+      List.length_cons, List.length_nil, Bool.and_eq_true, decide_eq_true_eq]
+    decide
+  · simp only [cecAbi, NativeAbi.ofArgs, List.toList_toArray, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil]
+    omega
 
 private theorem u32sLE_length_cec (xs : List Nat) : (u32sLE xs).length = 4 * xs.length := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
     unfold u32sLE at ih ⊢
-    rw [List.flatMap_cons, List.length_append, show (u32LE x).length = 4 from rfl, ih]
-    simp; omega
+    rw [List.flatMap_cons, List.length_append, show (u32LE x).length = 4 from rfl, ih,
+      List.length_cons, Nat.mul_succ, Nat.add_comm 4]
 
 private theorem flatMap_pair_length (xs : List (Nat × Nat)) :
     (xs.flatMap fun p => [p.1, p.2]).length = 2 * xs.length := by
   induction xs with
   | nil => rfl
-  | cons p ps ih => simp [List.flatMap_cons, ih]; omega
+  | cons p ps ih =>
+    rw [List.flatMap_cons, List.length_append, ih, List.length_cons, List.length_cons,
+      List.length_cons, List.length_nil, Nat.mul_succ, Nat.add_comm 2]
 
 /-- Exact byte length of `encodeCecProbOf p` (`20 + 8 * nGates + 8 * nOut`), avoiding list
 reduction when discharging arena domain bounds in Lean proofs. -/
@@ -239,11 +257,13 @@ public theorem cecDom_encode_of_le {w : Nat} {p : CecProb} {hintsBs : List UInt8
 
 /-- Domain validity of the concrete NV-1 accepting input pair (`nvProbBs`, `[]`). -/
 public theorem cecDom_nvAccept : cecDom cecWorkCapSmoke #[nvProbBs, []] = true :=
-  cecDom_of_len_le (by simp [nvProbBs, cecWorkCapSmoke, maxNativeArenaBytes])
+  cecDom_of_len_le (by simp only [nvProbBs, cecWorkCapSmoke, maxNativeArenaBytes,
+    List.length_cons, List.length_nil]; omega)
 
 /-- Domain validity of the concrete NV-1 counterexample pair (`nvBadProbBs`, `nvCexHintsBs`). -/
 public theorem cecDom_nvCex : cecDom cecWorkCapSmoke #[nvBadProbBs, nvCexHintsBs] = true :=
-  cecDom_of_len_le (by simp [nvBadProbBs, nvCexHintsBs, cecWorkCapSmoke, maxNativeArenaBytes])
+  cecDom_of_len_le (by simp only [nvBadProbBs, nvCexHintsBs, cecWorkCapSmoke, maxNativeArenaBytes,
+    List.length_cons, List.length_nil]; omega)
 
 /-- Machine-free consistency of `cecProc`: no contract on an admitted input is vacuous. -/
 public theorem cecProc_consistent {workCap : Nat} {ins : NativeInputs}
@@ -315,7 +335,7 @@ public theorem miterEquiv_of_cecPost {probBs hintsBs : List UInt8} {outs : Nativ
     {p : CecProb} (hpost : cecPost #[probBs, hintsBs] ⟨cecAccept64, outs⟩)
     (hparse : parseCecProb probBs = some p) :
     MiterEquiv p.toMiter := by
-  obtain ⟨p', hp', heq⟩ := hpost.2.1 rfl (by simp)
+  obtain ⟨p', hp', heq⟩ := hpost.2.1 rfl (Nat.zero_lt_succ 1)
   change parseCecProb probBs = some p' at hp'
   rw [hparse] at hp'
   cases hp'
@@ -326,7 +346,7 @@ public theorem miterNonEquiv_of_cecPost {probBs hintsBs : List UInt8} {outs : Na
     {p : CecProb} (hpost : cecPost #[probBs, hintsBs] ⟨cecSat64, outs⟩)
     (hparse : parseCecProb probBs = some p) :
     MiterNonEquiv p.toMiter := by
-  obtain ⟨p', hp', hne⟩ := hpost.2.2 rfl (by simp)
+  obtain ⟨p', hp', hne⟩ := hpost.2.2 rfl (Nat.zero_lt_succ 1)
   change parseCecProb probBs = some p' at hp'
   rw [hparse] at hp'
   cases hp'
@@ -369,9 +389,8 @@ public theorem miterEquiv_of_cecPost_sized {p : CecProb} (hp : ProbWf p)
     (hsb0 : sb0.toList = encodeCecProbOf p)
     (hpost : cecPost (sizedInputs #[sb0, sb1]) ⟨cecAccept64, outs⟩) :
     MiterEquiv p.toMiter := by
-  have hpost' : cecPost #[encodeCecProbOf p, sb1.toList] ⟨cecAccept64, outs⟩ := by
-    simpa [sizedInputs, hsb0] using hpost
-  exact miterEquiv_of_cecPost_encode hp hpost'
+  rw [cec_sizedInputs_pair, hsb0] at hpost
+  exact miterEquiv_of_cecPost_encode hp hpost
 
 /-- `runExec`-facing `SizedBytes` bridge directly from `(cecProc workCap).Returns` at `20#64`. -/
 public theorem miterEquiv_of_cec_returns_sized {workCap : Nat} {p : CecProb} (hp : ProbWf p)
@@ -387,9 +406,8 @@ public theorem miterNonEquiv_of_cecPost_sized {p : CecProb} (hp : ProbWf p)
     (hsb0 : sb0.toList = encodeCecProbOf p)
     (hpost : cecPost (sizedInputs #[sb0, sb1]) ⟨cecSat64, outs⟩) :
     MiterNonEquiv p.toMiter := by
-  have hpost' : cecPost #[encodeCecProbOf p, sb1.toList] ⟨cecSat64, outs⟩ := by
-    simpa [sizedInputs, hsb0] using hpost
-  exact miterNonEquiv_of_cecPost_encode hp hpost'
+  rw [cec_sizedInputs_pair, hsb0] at hpost
+  exact miterNonEquiv_of_cecPost_encode hp hpost
 
 /-- `runExec`-facing `SizedBytes` bridge directly from `(cecProc workCap).Returns` at `10#64`. -/
 public theorem miterNonEquiv_of_cec_returns_sized {workCap : Nat} {p : CecProb} (hp : ProbWf p)
@@ -460,17 +478,19 @@ private theorem checkAigWfList_sound (nPi : Nat) :
   | _, [], _, _, hk => nomatch hk
   | idx, gate :: rest, h, 0, _ => by
     simp only [checkAigWfList, Bool.and_eq_true, decide_eq_true_eq] at h
-    simpa using h.1
+    exact h.1
   | idx, gate :: rest, h, k + 1, hk => by
     simp only [checkAigWfList, Bool.and_eq_true, decide_eq_true_eq] at h
     have hrec := checkAigWfList_sound nPi (idx + 1) rest h.2 k (Nat.lt_of_succ_lt_succ hk)
-    simpa [Nat.add_assoc, Nat.add_comm 1 k] using hrec
+    rw [Nat.add_right_comm idx 1 k] at hrec
+    exact hrec
 
 /-- Soundness of `checkAigWf`. -/
 public theorem aigWf_of_checkAigWf {g : Aig} (h : checkAigWf g = true) : g.Wf := by
   intro i hi
-  have h1 := checkAigWfList_sound g.A 0 g.nodes.toList h i (by simpa using hi)
-  simpa using h1
+  have h1 := checkAigWfList_sound g.A 0 g.nodes.toList h i (by rw [Array.length_toList]; exact hi)
+  rw [Array.getElem_toList, Nat.zero_add] at h1
+  exact h1
 
 /-- Decidable well-formedness check for a `CecProb`. -/
 @[expose] public def checkProbWf (p : CecProb) : Bool :=
@@ -561,10 +581,12 @@ private theorem shiftAigLit_pol (nPi shift : Nat) (l : UInt32)
       (u32_and1_toNat_lt l) (by have := u32_and1_toNat_lt l; omega)
 
 private theorem combMiterAig_extends_left (g0 g1 : Aig) : g0 ≤ combMiterAig g0 g1 := by
-  refine ⟨rfl, by simp [combMiterAig], fun i hi => ?_⟩
-  have hi' : i < (combMiterAig g0 g1).nodes.size := by simp [combMiterAig]; omega
+  refine ⟨rfl, by simp only [combMiterAig, Array.size_append]; exact Nat.le_add_right _ _,
+    fun i hi => ?_⟩
+  have hi' : i < (combMiterAig g0 g1).nodes.size := by
+    simp only [combMiterAig, Array.size_append]; omega
   rw [Array.getElem?_eq_getElem hi']
-  simp [combMiterAig, Array.getElem_append_left hi]
+  simp only [combMiterAig, Array.getElem_append_left hi]
 
 /-- Combined miter AIG is topologically well-formed whenever `g0`, `g1` are well-formed and fit. -/
 public theorem combMiterAig_wf {g0 g1 : Aig} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
@@ -598,7 +620,7 @@ public theorem combMiterProb_wf {g0 g1 : Aig} {outs0 outs1 : List UInt32}
     (ho1 : ∀ l ∈ outs1, (l >>> 1).toNat < g1.A + 1 + g1.nodes.size) :
     ProbWf (combMiterProb g0 outs0 g1 outs1) := by
   have hzipLen : (combMiterProb g0 outs0 g1 outs1).outs.length = outs0.length := by
-    simp [combMiterProb, List.length_zip, hlen]
+    simp only [combMiterProb, List.length_zip, List.length_map, hlen, Nat.min_self]
   refine ⟨combMiterAig_wf hwf0 hwf1 hA hbd, ?_, by omega, by omega, ?_⟩
   · simp only [combMiterProb, combMiterAig, Array.size_append, Array.size_map]; omega
   · intro q hq
@@ -701,7 +723,8 @@ public theorem combMiter_equiv {g0 g1 : Aig} {outs0 outs1 : List UInt32}
   have hmem : (outs0[i], shiftAigLit g0.A g0.nodes.size outs1[i]) ∈
       (combMiterProb g0 outs0 g1 outs1).toMiter.outs := by
     simp only [combMiterProb, CecProb.toMiter, List.mem_iff_getElem]
-    refine ⟨i, by simp [List.length_zip, hlen, hi1], by simp [List.getElem_zip]⟩
+    refine ⟨i, by simp only [List.length_zip, List.length_map, hlen, Nat.min_self]; exact hi1,
+      by simp only [List.getElem_zip, List.getElem_map]⟩
   have heq := hm ρ _ hmem
   dsimp only [combMiterProb, CecProb.toMiter] at heq
   rw [combMiterAig_evalLit_left ρ (ho0 outs0[i] (List.getElem_mem hi)),
@@ -801,11 +824,8 @@ public theorem cecProveEquivOfSized {g0 g1 : Aig} {outs0 outs1 : List UInt32}
     ∃ hlen : outs0.length = outs1.length,
       ∀ (ρ : Nat → Bool) (i : Nat) (hi : i < outs0.length),
         g0.evalLit ρ outs0[i] = g1.evalLit ρ (outs1[i]'(hlen ▸ hi)) := by
-  have hpost' :
-      cecPost #[encodeCecProbOf (combMiterProb g0 outs0 g1 outs1), sb1.toList]
-        ⟨cecAccept64, resOuts⟩ := by
-    simpa [sizedInputs, hsb0] using hpost
-  exact cecProveEquivOfPost hcheck hpost'
+  rw [cec_sizedInputs_pair, hsb0] at hpost
+  exact cecProveEquivOfPost hcheck hpost
 
 /-- One-shot combinational circuit equivalence directly from a verified `.interp`
 (`interpFlatCallBA`) execution over any decoded `InterpRealization cecUnit`. -/
