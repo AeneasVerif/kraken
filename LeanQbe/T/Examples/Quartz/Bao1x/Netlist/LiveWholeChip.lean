@@ -8,6 +8,7 @@ public import JitCecCore
 public import AriscaMulBridge
 public import Sha256Attest
 public import WholeAttest
+public import Layer4Bridge
 public import WholeChipAlign
 public import CellLibAudit
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
@@ -27,6 +28,7 @@ meta import JitCecCore
 meta import AriscaMulBridge
 meta import Sha256Attest
 meta import WholeAttest
+meta import Layer4Bridge
 meta import WholeChipAlign
 meta import StdCellsSeq
 meta import CellLibAudit
@@ -77,7 +79,7 @@ external CLI binaries**:
      (**zero `FDP1`↔`CEC2` gap!**),
    - `1` unconditional `132`-FF `MulStage1` shell `CEC2` + `4` `16×16` `MulStage1` `BVP1` lanes,
    - `6` negative-control cross-subsystem/PO mutants (`mut1..mut6`) with `CEX_PI` counterexamples.
-7. Invokes **`WholeAttest.declareLiveWholeChipCertNativeLayer4`** (calling
+7. Invokes **`Layer4Bridge.declareLiveWholeChipCertNativeLayer4`** (calling
    `baochip1x_silicon_correctness_native_layer4_live`), discharging `CecFdShardCover` and
    `MulStage1Decomposition` completely and leaving ONLY **`NativeLayer4Lowering`**! Audited
    strictly **`<= std3` + `_native_obs` ONLY** (`6` JIT images, `103` pos + `2` sha256 + `1` elabAig
@@ -117,6 +119,7 @@ open JitCecCore
 open AriscaMulBridge
 open Sha256Attest
 open WholeAttest
+open Layer4Bridge
 open WholeChipAlign
 
 /-! ## 1. Fail-Closed Netlist Loader, `11,548`-FF Elaborator & Kernel `PackedPerm16k` Builder -/

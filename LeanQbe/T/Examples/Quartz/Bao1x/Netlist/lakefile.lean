@@ -42,6 +42,9 @@ lean_lib WholeChipAlign
 lean_lib WholeAttest
 
 @[default_target]
+lean_lib Layer4Bridge
+
+@[default_target]
 lean_lib Layer4ComposeTest
 
 lean_lib LiveWholeChip
