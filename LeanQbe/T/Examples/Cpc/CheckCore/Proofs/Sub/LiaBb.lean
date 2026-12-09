@@ -984,8 +984,7 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
   have hlcLLe : lcLenBv.toNat ≤ auxBytes - lcOffBv.toNat := by
     have h1 := bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hlcOLe) hlcLLeB
     rwa [hauxBytesBvN] at h1
-  have hlpMod8 : lpLenBv.toNat % 8 = 0 :=
-    bv64_mod8_zero_of_and7 (eq_of_bne_false hlpL8B)
+  have hlpMod8 : lpLenBv.toNat % 8 = 0 := bv64_mod8_zero_of_and7 (eq_of_bne_false hlpL8B)
   have hlpGe16 : 16 ≤ lpLenBv.toNat := le_of_bv_ult_false hlpGe16B
   have hlcGe16 : 16 ≤ lcLenBv.toNat := le_of_bv_ult_false hlcGe16B
   have hlpAddN : (lpOffBv + lpLenBv).toNat = lpOffBv.toNat + lpLenBv.toNat := by
@@ -1031,10 +1030,8 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
     have hne : nHypsBv ≠ 0#64 := of_decide_eq_false hnhNzB
     have : nHypsBv.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz); omega
   have hnh32 : nHypsBv.toNat < 2 ^ 32 := by
-    rw [← hnhDef, BitVec.toNat_and,
-      show (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-    exact Nat.mod_lt _ (by decide)
+    rw [← hnhDef, BitVec.toNat_and, show (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_lt _ (by decide)
   c0_hstraight; refine wp_join_same (ts := [i64])
     (fun (endAb, ()) => endAb.toNat ≤ auxBytes) (fun _ (endAb, ()) hendLe => ?_)
     (fun _ hJEnd => by
@@ -1065,13 +1062,11 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
     exact ptr_add_ofNat_assoc certPtr auxOff vmapOffBv.toNat
   srefine wp_call_aux_rd32 hAuxRd32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert ?_
   guard_ret0 herr0M _has0B; obtain ⟨Rvmap, hmVmap⟩ := sep_leaf_vmap hm
-  sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hVmap
-  refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen,
-    in0, cert, p, rom, c, allSorts, allSyms, allNodes, ws.state, vmapOffBv.toNat, Rvmap,
-    hctx, hstEq, by show 1 ≤ nVarsBv.toNat; exact hnvPos,
+  sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hVmap; refine ⟨wfMode, in0Ptr, in0Len,
+    certPtr, certLen, workLen, in0, cert, p, rom, c, allSorts, allSyms, allNodes, ws.state,
+    vmapOffBv.toNat, Rvmap, hctx, hstEq, by show 1 ≤ nVarsBv.toNat; exact hnvPos,
     Nat.le_trans hnvMax (by decide), by decide, hvmapPtrEq,
-    by dsimp only [auxOff, auxBytes] at *; omega, hmVmap,
-    fun rVm hrVm01 hrVmOk => ?_⟩
+    by dsimp only [auxOff, auxBytes] at *; omega, hmVmap, fun rVm hrVm01 hrVmOk => ?_⟩
   guard_ret0 herr0M hrVmNe0
   have hvmapOk : ∀ vt ∈ auxVmapTids (cert.drop (auxOff + vmapOffBv.toNat)) 1 (nVarsBv.toNat - 1),
       vt.toNat < d.nNodes ∧ d.nodeSortExt vt.toNat = .int := by
@@ -1096,8 +1091,7 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
         have hgt := lt_of_bv_ult_true hgtB; change 0x40000000 <
           ((((workPtr + workLen) - leafWork) >>> (3 : BitVec 64)) <<< (3 : BitVec 64)).toNat at hgt
         exact ⟨by change 0x40000000 ≤ _; omega, Nat.le_refl _⟩
-      · c0_hfast_nogrp_nobound; apply hJLw
-        exact ⟨hrawLwLe, le_of_bv_ult_false hleB⟩)
+      · c0_hfast_nogrp_nobound; apply hJLw; exact ⟨hrawLwLe, le_of_bv_ult_false hleB⟩)
   (try dsimp only [Blocks.get]); guard_ret0 herr0M hlwMinB
   have hscrGe : 8 * nVarsBv.toNat + 64 ≤ leafRem := by
     have h1 := le_of_bv_ult_false hlwMinB
@@ -1188,9 +1182,30 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
       rw [hlpPtrEq, show (posW <<< (3 : BitVec 64)) = BitVec.ofNat 64 (8 * posW.toNat) by
         apply BitVec.eq_of_toNat_eq; rw [hp8, bv64_ofNat_toNat_of_lt (by omega)]]
       rw [ptr_add_ofNat_assoc]; congr 1; congr 1; omega
-    c0_hstraight; refine wp_join0
-      (fun mlJ =>
-        BbLeafMem in0Ptr certPtr workPtr pathPtr leafWork in0 cert
+    c0_hstraight; refine wp_join_same (ts := [i64])
+      (fun (hypOk, ()) => (hypOk = 0#64 ∨ hypOk = 1#64) ∧
+        (hypOk = 1#64 → bbPathBoundMatchesHyp
+          (auxVmapTids (cert.drop (auxOff + vmapOffBv.toNat)) 1 (nVarsBv.toNat - 1)) path hyp))
+      (fun _ (hypOk, ()) ⟨hhyp01, hhypMatch⟩ => ?_)
+      (fun _ hJhyp => by
+        refine wp_jnz_split' (fun _ => ?_) (fun _ => ?_)
+        · c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun _ => ?_)
+          · obtain ⟨Rpath, hmPath⟩ := sep_leaf_path hmL
+            sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPath; refine ⟨certPtr, cert,
+              auxOff + vmapOffBv.toNat, auxOff + (lpOffBv.toNat + 8 * posW.toNat),
+              (cert.drop (auxOff + lpOffBv.toNat + 8 * posW.toNat)).take
+                (8 * (1 + 2 * ntBv.toNat)),
+              hyp, pathWs, path, Rpath, hcertFit, by rw [hpwLen]; omega, hdepLe,
+              by rw [hpwLen]; omega, hnvPos, hnvMax, hvmapPtrEq, by omega, hhypPtrEq,
+              by rw [hhypLen]; omega, by rw [hhypLen, ← Nat.add_assoc], hhypDec, hpathEq,
+              hdir01, hmPath, fun rP hrP01 hrPOk => ?_⟩
+            c0_hfast_nogrp_nobound; exact hJhyp (rP, ()) ⟨hrP01, hrPOk⟩
+          · c0_hfast_nogrp_nobound
+            exact hJhyp (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩
+        · c0_hfast_nogrp_nobound
+          exact hJhyp (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
+    (try dsimp only [Blocks.get]); c0_hstraight; refine wp_join0
+      (fun mlJ => BbLeafMem in0Ptr certPtr workPtr pathPtr leafWork in0 cert
           ws.state.toBytes wl.factOff ws.fact pathWs leafRem F mlJ ∧
         (DagLinHypJustified d premTerms s.header.concl 0
           (auxVmapTids (cert.drop (auxOff + vmapOffBv.toNat)) 1 (nVarsBv.toNat - 1)) hyp ∨
@@ -1223,41 +1238,30 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
           List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hget
         rcases hget with ⟨rfl, rfl⟩
         exact ⟨hposLt, hntLt24, hntEq, hkindLe, hfitPlen, hyp, hhypDec, hhypOk⟩
-    · sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hJust
-      refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen,
-        in0, cert, p, rom, c, allSorts, allSyms, allNodes, stepIdx, pos,
-        ws, s, premTerms, vmapOffBv.toNat,
-        (cert.drop (auxOff + lpOffBv.toNat + 8 * posW.toNat)).take (8 * (1 + 2 * ntBv.toNat)),
-        hyp, leafRem, emp, array (t := i64) pathPtr pathWs ⋆ F,
-        hstepPtr, hactCopy, by rw [hnvLo]; exact hnvPos,
-        by rw [hnvLo]; exact Nat.le_trans hnvMax (by decide), by rw [hnvHi]; decide,
-        hvmapPtrEq, by rw [hnvLo]; omega, hhypDec, by rw [hnvLo]; exact hscrGe,
-        hlwGe, hlwSum,
-        Or.inr ⟨lpOffBv.toNat + 8 * posW.toNat, rfl, hhypPtrEq,
-          by rw [hhypLen]; omega,
-          by rw [hhypLen, ← Nat.add_assoc]⟩,
-        sep_leaf_just.mpr hmL,
-        fun rJ mlJ hrJ01 hmJ' hrJOk => ?_⟩
-      have hmJ : BbLeafMem in0Ptr certPtr workPtr pathPtr leafWork in0 cert
-          ws.state.toBytes wl.factOff ws.fact pathWs leafRem F mlJ := sep_leaf_just.mp hmJ'
-      c0_hstraight; refine wp_jnz_split' (fun _hrJ0B => ?_) (fun hrJNe0B => ?_)
-      · obtain ⟨Rpath, hmPath⟩ := sep_leaf_path hmJ
-        sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPath
-        refine ⟨certPtr, cert, auxOff + vmapOffBv.toNat,
-          auxOff + (lpOffBv.toNat + 8 * posW.toNat),
-          (cert.drop (auxOff + lpOffBv.toNat + 8 * posW.toNat)).take (8 * (1 + 2 * ntBv.toNat)),
-          hyp, pathWs, path, Rpath, hcertFit,
-          by rw [hpwLen]; omega, hdepLe, by rw [hpwLen]; omega,
-          hnvPos, hnvMax, hvmapPtrEq, by omega, hhypPtrEq,
-          by rw [hhypLen]; omega, by rw [hhypLen, ← Nat.add_assoc], hhypDec,
-          hpathEq, hdir01, hmPath, fun rP hrP01 hrPOk => ?_⟩
-        have herr0J : Q (0#64, ()) mlJ := herr0 mlJ hmJ; guard_ret0 herr0J hrPNe0
-        c0_hfast_nogrp_nobound
-        exact hJk mlJ ⟨hmJ, Or.inr (hrPOk (hrP01.resolve_left (of_decide_eq_false hrPNe0)))⟩
+    · c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hhoNeB => ?_)
+      · sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hJust
+        refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
+          allSorts, allSyms, allNodes, stepIdx, pos, ws, s, premTerms, vmapOffBv.toNat,
+          (cert.drop (auxOff + lpOffBv.toNat + 8 * posW.toNat)).take
+            (8 * (1 + 2 * ntBv.toNat)),
+          hyp, leafRem, emp, array (t := i64) pathPtr pathWs ⋆ F, hstepPtr, hactCopy,
+          by rw [hnvLo]; exact hnvPos, by rw [hnvLo]; exact Nat.le_trans hnvMax (by decide),
+          by rw [hnvHi]; decide, hvmapPtrEq, by rw [hnvLo]; omega, hhypDec,
+          by rw [hnvLo]; exact hscrGe, hlwGe, hlwSum,
+          Or.inr ⟨lpOffBv.toNat + 8 * posW.toNat, rfl, hhypPtrEq, by rw [hhypLen]; omega,
+            by rw [hhypLen, ← Nat.add_assoc]⟩, sep_leaf_just.mpr hmL,
+          fun rJ mlJ hrJ01 hmJ' hrJOk => ?_⟩
+        have hmJ : BbLeafMem in0Ptr certPtr workPtr pathPtr leafWork in0 cert
+            ws.state.toBytes wl.factOff ws.fact pathWs leafRem F mlJ := sep_leaf_just.mp hmJ'
+        c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hrJNe0B => ?_)
+        · c0_hfast_nogrp_nobound; exact herr0 mlJ hmJ
+        · c0_hfast_nogrp_nobound
+          have hrJ1 : rJ = 1#64 := hrJ01.resolve_left (of_decide_eq_false hrJNe0B)
+          have hj := hrJOk hrJ1; dsimp only at hj; rw [hnvLo, hnvHi] at hj
+          exact hJk mlJ ⟨hmJ, Or.inl hj⟩
       · c0_hfast_nogrp_nobound
-        have hrJ1 : rJ = 1#64 := hrJ01.resolve_left (of_decide_eq_false hrJNe0B)
-        have hj := hrJOk hrJ1; dsimp only at hj; rw [hnvLo, hnvHi] at hj
-        exact hJk mlJ ⟨hmJ, Or.inl hj⟩
+        have hho1 : hypOk = 1#64 := hhyp01.resolve_left (of_decide_eq_false hhoNeB)
+        exact hJk ml ⟨hmL, Or.inr (hhypMatch hho1)⟩
   · have hhiEq : hi.toNat = nHypsBv.toNat := by have h1 := le_of_bv_ult_false hhiGeB; omega
     have herr0L : Q (0#64, ()) ml := herr0 ml hmL; guard_ret0 herr0L hposEqB
     have hposEq : posW.toNat = lpLenBv.toNat / 8 := by
@@ -1268,9 +1272,8 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
       (by dsimp only [auxOff, auxBytes] at *; omega) hdisj hcertFit (by omega) hlwLeRem hmL
       with ⟨wb, Flfk, hpbL, hcbL, hwbL, hmLfk, hUnfLfk⟩
     sapply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [hlpPtrEq, hlcPtrEq]; apply hLfk
-    refine ⟨_, _, wb, Flfk, hmLfk, hpbL.symm, hcbL.symm, hwbL.symm,
-      by rw [hpbL]; omega, by rw [hcbL]; omega, by rw [hwbL]; omega,
-      fun lr wb' mlF hwb'L hmF hlrOk => ?_⟩
+    refine ⟨_, _, wb, Flfk, hmLfk, hpbL.symm, hcbL.symm, hwbL.symm, by rw [hpbL]; omega,
+      by rw [hcbL]; omega, by rw [hwbL]; omega, fun lr wb' mlF hwb'L hmF hlrOk => ?_⟩
     have hmF' := hUnfLfk wb' mlF hwb'L hmF; c0_hstraight; refine wp_join_same (ts := [i64])
       (fun (retV, ()) => (retV = 0#64 ∨ retV = 1#64) ∧ (retV = 1#64 → lr = 1#64))
       (fun _ (retV, ()) ⟨hr01, hrImp⟩ => by
@@ -1289,10 +1292,8 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
           exact hJRet (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
 /-! ## 5. `cpc_check_sub_lia_bb_wp` (`13`) -/
 private def bbPath (pathWs : List (BitVec 64)) (d : Nat) : List (Nat × Int × Bool) :=
-  (List.range d).map fun i =>
-    ((pathWs.getD (3 * i) 0#64).toNat,
-     (pathWs.getD (3 * i + 1) 0#64).toInt,
-     (pathWs.getD (3 * i + 2) 0#64) != 0#64)
+  (List.range d).map fun i => ((pathWs.getD (3 * i) 0#64).toNat,
+    (pathWs.getD (3 * i + 1) 0#64).toInt, (pathWs.getD (3 * i + 2) 0#64) != 0#64)
 private theorem bbPath_zero (pathWs : List (BitVec 64)) : bbPath pathWs 0 = [] := rfl
 private theorem bbPath_succ (pathWs : List (BitVec 64)) (d : Nat) :
     bbPath pathWs (d + 1) =
@@ -2481,9 +2482,8 @@ public theorem cpc_check_sub_lia_bb_wp (Γ : Env)
             rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hphNLit]; exact hflC)), hphNLit]
           (try c0_hstraight); step_ph_bb ph hmPhL
           srefine wp_call_rd_u64 hRd64 hcLitEq hsubFl hcertFit (by omega) hmCertL ?_
-          c0_hfast_nogrp_nobound
-          have hnotLt : ¬ flitBv.toNat < p.header.nLit.toNat := Nat.not_lt.mpr hflC
-          exact hJMag _ (by simp [hnotLt])
+          c0_hfast_nogrp_nobound; have hnotLt : ¬ flitBv.toNat < p.header.nLit.toNat :=
+            Nat.not_lt.mpr hflC; exact hJMag _ (by simp [hnotLt])
 /-! ## 6. Compile-Time `#assert_std3` Kernel Axiom Audits -/
 #assert_std3 cpc_match_bb_path_bound_cap_wp
 #assert_std3 cpc_match_bb_path_bound_wp
