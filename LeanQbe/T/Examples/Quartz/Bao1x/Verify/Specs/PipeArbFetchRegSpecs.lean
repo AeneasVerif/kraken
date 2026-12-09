@@ -60,12 +60,6 @@ def jumpArbEval (inp : JumpArbInRec) : JumpArbOutRec :=
     QType.interpFn) (.const inp.toQ)).interp)
 
 /-- **Stall monotonicity (§1.3):** `wb.isStuck → mem.isStuck → ex.isStuck → dec.isStuck`. -/
-private theorem bv1_or_right_one (a b : BitVec 1) (h : b = 1#1) : (a ||| b) = 1#1 := by
-  subst h; exact bv1_or_one a
-
-private theorem bv1_or_left_one (a b : BitVec 1) (h : a = 1#1) : (a ||| b) = 1#1 := by
-  subst h; exact bv1_one_or b
-
 theorem fourStageArb_stall_monotonicity (inp : FourStageArbInRec) :
     let o := fourStageArbEval inp
     (o.wb.isStuck = 1#1 → o.mem.isStuck = 1#1) ∧

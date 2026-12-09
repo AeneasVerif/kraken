@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.IrqMap
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
@@ -135,55 +134,7 @@ def irqBankStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let out : IrqBankOut.qtype := { irqOut := $(irqBankIrqOut (quartz| st)), datR := aclkRes.2 }
       (st', out))
 
-/-! ## 3. Parametricity (`*_rel`) & `.Wf` Theorems (`<= std3`) -/
-
-section RelLemmas
-variable {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-variable {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-
-theorem stepIrqBankAclk_rel
-    {r1 : QExpr var1 fn1 .bool} {r2 : QExpr var2 fn2 .bool}
-    {b1 : QExpr var1 fn1 (.bits 6)} {b2 : QExpr var2 fn2 (.bits 6)}
-    {z1 : QExpr var1 fn1 (.bits 16)} {z2 : QExpr var2 fn2 (.bits 16)}
-    {c1 : QExpr var1 fn1 IrqBankAclkState} {c2 : QExpr var2 fn2 IrqBankAclkState}
-    {a1 : QExpr var1 fn1 (EventFlexState 16)} {a2 : QExpr var2 fn2 (EventFlexState 16)}
-    {t1 : QExpr var1 fn1 CsrTxn.qtype} {t2 : QExpr var2 fn2 CsrTxn.qtype}
-    {i1 : QExpr var1 fn1 (.bits 16)} {i2 : QExpr var2 fn2 (.bits 16)}
-    (hr : QExprRel Γv Γf r1 r2) (hb : QExprRel Γv Γf b1 b2) (hz : QExprRel Γv Γf z1 z2)
-    (hc : QExprRel Γv Γf c1 c2) (ha : QExprRel Γv Γf a1 a2)
-    (ht : QExprRel Γv Γf t1 t2) (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (stepIrqBankAclk r1 b1 z1 c1 a1 t1 i1)
-                    (stepIrqBankAclk r2 b2 z2 c2 a2 t2 i2) := by
-  unfold stepIrqBankAclk
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hb.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hz.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hc.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (ha.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h => h)) fun _ _ =>
-    .letE _ (ht.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))) (fun _ h =>
-      h)) fun _ _ =>
-    .letE _ (hi.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))) (fun _ h => h)) fun _ _ => ?_
-  refine .bind _ (stepEventMgrCsrDyn_rel (by quartz_wf) (by quartz_wf) (by quartz_wf) (by
-    quartz_wf)) fun _ _ => ?_
-  refine .bind _ (stepReadBankTableDyn_rel (by quartz_wf) (by quartz_wf) (by quartz_wf)
-    (eventMgrReadEntries_rel (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf)))
-      fun _ _ => ?_
-  quartz_wf
-
-theorem stepIrqBankAon_rel
-    {r1 : QExpr var1 fn1 .bool} {r2 : QExpr var2 fn2 .bool}
-    {z1 : QExpr var1 fn1 (.bits 16)} {z2 : QExpr var2 fn2 (.bits 16)}
-    {c1 : QExpr var1 fn1 (EventMgrCsrState 16)} {c2 : QExpr var2 fn2 (EventMgrCsrState 16)}
-    {a1 : QExpr var1 fn1 (EventFlexState 16)} {a2 : QExpr var2 fn2 (EventFlexState 16)}
-    {i1 : QExpr var1 fn1 (.bits 16)} {i2 : QExpr var2 fn2 (.bits 16)}
-    (hr : QExprRel Γv Γf r1 r2) (hz : QExprRel Γv Γf z1 z2)
-    (hc : QExprRel Γv Γf c1 c2) (ha : QExprRel Γv Γf a1 a2) (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (stepIrqBankAon r1 z1 c1 a1 i1)
-                    (stepIrqBankAon r2 z2 c2 a2 i2) :=
-  stepEventMgrAon_rel hr hz hc ha hi
-
-end RelLemmas
+/-! ## 3. `.Wf` Theorem (`<= std3`) -/
 
 theorem irqBankStepFn_wf : QFns.Wf irqBankStepFn :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)

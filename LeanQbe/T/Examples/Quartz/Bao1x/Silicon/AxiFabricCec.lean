@@ -176,12 +176,6 @@ def packSilCrossbarOut {var fn} (o : QExpr var fn CrossbarOut.qtype) :
       s_arready := out.sArready, s_r := out.sR,
       m_aw := mAw, m_wb := mWb, m_ar := mAr, m_rready := rRdy : SilCrossbarOut })
 
-def bindQFns {var : QType → Type} {fn : QType → QType → Type} {fa fb a b : QType}
-    (sub : QFns var fn fa fb) (cont : fn fa fb → QFns var fn a b) : QFns var fn a b :=
-  match sub with
-  | .retFn fnH argH body => .letFn fnH argH body cont
-  | .letFn fnH argH body rest => .letFn fnH argH body (fun f => bindQFns (rest f) cont)
-
 /-- Silicon-pin wrapper for `qAxiAxilAdapter` (`193` PI = `clk` + `AxiAxilAdapterIn`, `248` FF,
   `155`
   PO). -/

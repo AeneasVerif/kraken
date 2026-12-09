@@ -243,11 +243,78 @@ private def evalStaticNat? (e : Expr) : MetaM (Option Nat) := do
   | OfNat.ofNat _ n _ => return n.rawNatLit?
   | _ => return e.rawNatLit?
 
+private def arrayIdxWidthMeta (n : Nat) : Nat :=
+  if n ≤ 1 then 1 else Nat.log2 (n - 1) + 1
+
 private def mkBitVecLitExpr (wExpr vExpr : Expr) : Expr :=
   mkApp2 (mkConst ``BitVec.ofNat) wExpr vExpr
 
 private def resolveQType (stx : Term) : TermElabM Expr :=
   withRef stx do
+    -- Fast path: direct `QType` expression (checking MessageLog since `elabTermEnsuringType`
+    -- logs errors instead of throwing)
+    let saved ← saveState
+    let initMsgs ← Core.getMessageLog
+    Core.setMessageLog {}
+    let direct? : Option Expr ← try
+      let e ← elabTermEnsuringType stx (mkConst ``QType)
+      synthesizeSyntheticMVarsNoPostponing
+      let e ← instantiateMVars e
+      let newMsgs ← Core.getMessageLog
+      if newMsgs.hasErrors || e.hasSorry then
+        restoreState saved
+        pure none
+      else
+        Core.setMessageLog (initMsgs ++ newMsgs)
+        pure (some e)
+    catch _ =>
+      restoreState saved
+      pure none
+    if let some e := direct? then
+      return e
+    -- Fallback: auto-resolve `quartz_struct!` / `quartz_enum!` Lean types `S args...` to `S.qtype`
+    let saved2 ← saveState
+    let initMsgs2 ← Core.getMessageLog
+    Core.setMessageLog {}
+    let fallback? : Option Expr ← try
+      let tyE ← elabTerm stx none
+      synthesizeSyntheticMVarsNoPostponing
+      let tyE ← instantiateMVars tyE
+      let newMsgs ← Core.getMessageLog
+      if newMsgs.hasErrors || tyE.hasSorry then
+        restoreState saved2
+        pure none
+      else
+        let head := tyE.getAppFn
+        let args := tyE.getAppArgs
+        if let .const typeName _ := head then
+          let env ← getEnv
+          let qtypeNm? :=
+            let cand := Name.str typeName "qtype"
+            if env.contains cand then some cand
+            else
+              let priv := mkPrivateName env cand
+              if env.contains priv then some priv else none
+          if let some qtypeNm := qtypeNm? then
+            let res := mkAppN (mkConst qtypeNm) args
+            if ← isDefEq (← inferType res) (mkConst ``QType) then
+              Core.setMessageLog (initMsgs2 ++ newMsgs)
+              pure (some res)
+            else
+              restoreState saved2
+              pure none
+          else
+            restoreState saved2
+            pure none
+        else
+          restoreState saved2
+          pure none
+    catch _ =>
+      restoreState saved2
+      pure none
+    if let some e := fallback? then
+      return e
+    -- Re-run with `QType` to emit the canonical Lean error at `stx`
     let e ← elabTermEnsuringType stx (mkConst ``QType)
     synthesizeSyntheticMVarsNoPostponing
     instantiateMVars e
@@ -333,7 +400,8 @@ private partial def hasExtendedSubterm (stx : Syntax) : Bool :=
       hasExtendedSubterm stx[0] || hasExtendedSubterm stx[2]
     else
       match k with
-      | ``qLet | ``qLetPat | ``qStructUpd | ``qStructLit | ``qArrayUpd => true
+      | ``qLet | ``qLetPat | ``qStructUpd | ``qStructLit
+      | ``qArrayUpd | ``qArrayUpdNum | ``qArrayLit => true
       | ``qParen => hasExtendedSubterm stx[1]
       | ``qTuple =>
         hasExtendedSubterm stx[1] || stx[3].getSepArgs.any hasExtendedSubterm
@@ -454,7 +522,7 @@ private def detectTarget (bodyStx : Syntax) (expectedType? : Option Expr) :
     | _ => pure ()
   let fl ← detectFlavorFromLCtx
   let k := (unwrapQChoice bodyStx).getKind
-  if k == ``qLetFn || k == ``qRetFn || k == ``qRetFnDyn then
+  if k == ``qUseFn || k == ``qLetFn || k == ``qRetFn || k == ``qRetFnDyn then
     let (v, f) ← ensureFirstOrderFlavor fl
     return (.firstOrder v f, .fns, none, none)
   if k == ``qFun || k == ``qFunTyped then
@@ -627,7 +695,7 @@ private partial def needsExpectedQTy (stx : Syntax) : Bool :=
   if (extractSpliceTerm? stx).isSome then true
   else
     match stx.getKind with
-    | ``qConst | ``qStructLit | ``qInl | ``qInr | ``qMul => true
+    | ``qConst | ``qDefault | ``qStructLit | ``qInl | ``qInr | ``qMul => true
     | ``qParen => needsExpectedQTy stx[1]
     | _ => false
 
@@ -921,6 +989,18 @@ private partial def elabQCall (fl : QFlavor) (isExt : Bool) (stx : Syntax)
     let fTy ← instantiateMVars (← inferType fE)
     if !anyNatArg && (← isQuartzFnType fl fTy) then
       -- Spliced Quartz `fn` / `QFn` (e.g. `$(parametricAdder 8)(x, 1#8)`)
+      let expectedDom? : Option Expr ← do
+        let fTyI ← instantiateMVars fTy
+        match fl with
+        | .firstOrder _ _ =>
+          match fTyI with
+          | .app (.app _ a) _ => pure (some (← instantiateMVars a))
+          | _ => pure none
+        | .higherOrder _ =>
+          let fTyW ← whnf fTyI
+          match_expr fTyW with
+          | QFn _ a _ => pure (some (← instantiateMVars a))
+          | _ => pure none
       let qArgs ← argsArr.toList.mapM unwrapQCallArgAsQTerm
       let finishCall (argE argTy : Expr) : TermElabM (Expr × Expr) := do
         let retTy ← expectedQTy?.getDM (mkFreshExprMVar (some (Lean.mkConst ``QType)))
@@ -934,9 +1014,9 @@ private partial def elabQCall (fl : QFlavor) (isExt : Bool) (stx : Syntax)
         let callE := fl.mkCall argTy retTy fE argE
         return (if isExt then fl.mkRet retTy callE else callE, retTy)
       if isExt then
-        return ← withLiftedTupleElems fl qArgs none finishCall
+        return ← withLiftedTupleElems fl qArgs expectedDom? finishCall
       else
-        let (argE, argTy) ← elabQTupleElems fl qArgs none
+        let (argE, argTy) ← elabQTupleElems fl qArgs expectedDom?
         return ← finishCall argE argTy
     let fTyW ← whnf fTy
     if fTyW.isForall then
@@ -956,6 +1036,31 @@ private partial def elabQCall (fl : QFlavor) (isExt : Bool) (stx : Syntax)
   else if callee.getKind == ``qIdent then
     let fStx := callee[0]
     let qArgs ← argsArr.toList.mapM unwrapQCallArgAsQTerm
+    -- Pre-inspect `fStx`'s domain type so struct literals & tuples in call args infer their `QType`
+    let expectedDom? : Option Expr ← do
+      let saved ← saveState
+      try
+        let fPre ← elabTerm fStx none
+        let fPreTy ← instantiateMVars (← inferType fPre)
+        let dom? ← match fl with
+          | .firstOrder _ flF =>
+            match fPreTy with
+            | .app (.app fHead a) _ =>
+              if ← withTransparency .instances (isDefEq fHead flF) then
+                pure (some (← instantiateMVars a))
+              else pure none
+            | _ => pure none
+          | .higherOrder flV =>
+            let fPreTyW ← whnf fPreTy
+            match_expr fPreTyW with
+            | QFn v a _ =>
+              if ← isDefEq v flV then pure (some (← instantiateMVars a)) else pure none
+            | _ => pure none
+        restoreState saved
+        pure dom?
+      catch _ =>
+        restoreState saved
+        pure none
     let finishCall (argE argTy : Expr) : TermElabM (Expr × Expr) := do
       let retTy ← expectedQTy?.getDM (mkFreshExprMVar (some (Lean.mkConst ``QType)))
       let fnExpTy := fl.fnTy argTy retTy
@@ -967,9 +1072,9 @@ private partial def elabQCall (fl : QFlavor) (isExt : Bool) (stx : Syntax)
       let callE := fl.mkCall argTy retTy fE argE
       return (if isExt then fl.mkRet retTy callE else callE, retTy)
     if isExt then
-      withLiftedTupleElems fl qArgs none finishCall
+      withLiftedTupleElems fl qArgs expectedDom? finishCall
     else
-      let (argE, argTy) ← elabQTupleElems fl qArgs none
+      let (argE, argTy) ← elabQTupleElems fl qArgs expectedDom?
       finishCall argE argTy
   else
     throwErrorAt callee "quartz: call target must be a function name or `$f` / `$(f)`"
@@ -1070,6 +1175,15 @@ private partial def elabPureOrLifted (fl : QFlavor) (isExt : Bool) (stx : Syntax
       instantiateMVars e
     let ty ← instantiateMVars ty
     finish (fl.mkConst ty cExpr) ty
+  | ``qDefaultTy =>
+    let ty ← resolveQType ⟨stx[2]⟩
+    if let some exp := expectedQTy? then ensureQTypeEq stx "`default(...)`" exp ty
+    finish (fl.mkConst ty (mkApp (Lean.mkConst ``QType.default) ty)) ty
+  | ``qDefault =>
+    let some ty := expectedQTy?
+      | throwErrorAt stx "quartz: `default` requires an expected `QType` (or write `default(T)`)"
+    let ty ← instantiateMVars ty
+    finish (fl.mkConst ty (mkApp (Lean.mkConst ``QType.default) ty)) ty
   | ``qZext | ``qSext =>
     let signed := k == ``qSext
     let mStx : Term := ⟨stx[2]⟩
@@ -1259,9 +1373,24 @@ private partial def elabPureOrLifted (fl : QFlavor) (isExt : Bool) (stx : Syntax
         if let some exp := expectedQTy? then ensureQTypeEq stx "bit extract `[i]`" exp retTy
         let op := mkApp3 (Lean.mkConst ``QUnop.slice) n (mkNatLit idxLit.getNat) (mkNatLit 1)
         finish (fl.mkUnop baseTyW retTy op baseE) retTy
-      | QType.array _ _ =>
-        throwErrorAt stx[2]
-          "quartz: array index must be a bitvector (e.g. `0#4`), not a bare `Nat` literal"
+      | QType.array elemTy lenE =>
+        let some n ← evalStaticNat? lenE
+          | throwErrorAt stx[2]
+              "quartz: bare `Nat` array index requires static array length (got `{lenE}`)"
+        let k := idxLit.getNat
+        if k ≥ n then
+          throwErrorAt stx[2] "quartz: array index `{k}` out of bounds for length `{n}`"
+        let idxW := arrayIdxWidthMeta n
+        let idxWE := mkNatLit idxW
+        let bitsW := mkApp (Lean.mkConst ``QType.bits) idxWE
+        let idxE := fl.mkConst bitsW (mkBitVecLitExpr idxWE (mkNatLit k))
+        if let some exp := expectedQTy? then ensureQTypeEq stx "array element" exp elemTy
+        let path := mkApp3 (Lean.mkConst ``QPath.array) lenE (Lean.mkConst ``QPath.hole) idxWE
+        let unitTy := Lean.mkConst ``QType.unit
+        let idxPair := fl.mkBinop bitsW unitTy
+          (mkApp2 (Lean.mkConst ``QType.pair) bitsW unitTy)
+          (mkApp2 (Lean.mkConst ``QBinop.mkPair) bitsW unitTy) idxE fl.mkTt
+        finish (fl.mkGet elemTy path baseE idxPair) elemTy
       | _ =>
         throwErrorAt stx[0]
           "quartz: bit extract `[i]` expects `QType.bits _`, got `{baseTyW}`"
@@ -1348,6 +1477,36 @@ private partial def elabQExprCore (fl : QFlavor) (stx : Syntax)
             if let some exp := expectedQTy? then
               ensureQTypeEq id "spliced field projection" exp leafTy
             return (res, leafTy)
+    if let some e ← tryElabSpliceAs innerStx (fl.exprTy expTy) then
+      return (e, ← instantiateMVars expTy)
+    -- Auto-lift Lean `BitVec w` constants in `$c` splices to `.const c`
+    let savedBv ← saveState
+    let initMsgsBv ← Core.getMessageLog
+    Core.setMessageLog {}
+    let bvRes? : Option (Expr × Expr) ← try
+      let bvE ← elabTerm innerStx none
+      synthesizeSyntheticMVarsNoPostponing
+      let bvE ← instantiateMVars bvE
+      let newMsgs ← Core.getMessageLog
+      if newMsgs.hasErrors || bvE.hasSorry then
+        restoreState savedBv
+        pure none
+      else
+        let bvTy ← whnf (← instantiateMVars (← inferType bvE))
+        match_expr bvTy with
+        | BitVec w =>
+          Core.setMessageLog (initMsgsBv ++ newMsgs)
+          pure (some (bvE, mkApp (Lean.mkConst ``QType.bits) w))
+        | _ =>
+          restoreState savedBv
+          pure none
+    catch _ =>
+      restoreState savedBv
+      pure none
+    if let some (bvE, bitsW) := bvRes? then
+      if let some exp := expectedQTy? then
+        ensureQTypeEq innerStx "spliced BitVec constant" exp bitsW
+      return (fl.mkConst bitsW bvE, bitsW)
     let e ← withRef innerStx do
       let e ← elabTermEnsuringType innerStx (fl.exprTy expTy)
       synthesizeSyntheticMVarsNoPostponing
@@ -1358,18 +1517,21 @@ private partial def elabQExprCore (fl : QFlavor) (stx : Syntax)
   if k == ``qLet || k == ``qLetPat then
     throwErrorAt stx[0]
       "quartz: `let` requires an extended Quartz expression (`QEExpr` or `QFnEExpr`)"
-  if k == ``qLetFn || k == ``qRetFn || k == ``qRetFnDyn then
+  if k == ``qUseFn || k == ``qLetFn || k == ``qRetFn || k == ``qRetFnDyn then
     throwErrorAt stx[0]
-      "quartz: `let fn` / `fn` requires a `QFns` target type"
+      "quartz: `use` / `let fn` / `fn` requires a `QFns` target type"
   if k == ``qStructUpd then
     throwErrorAt stx
       "quartz: struct update requires an extended Quartz expression (`QEExpr` or `QFnEExpr`)"
   if k == ``qStructLit then
     throwErrorAt stx
       "quartz: struct literal requires an extended Quartz expression (`QEExpr` or `QFnEExpr`)"
-  if k == ``qArrayUpd then
+  if k == ``qArrayUpd || k == ``qArrayUpdNum then
     throwErrorAt stx
       "quartz: array update requires an extended Quartz expression (`QEExpr` or `QFnEExpr`)"
+  if k == ``qArrayLit then
+    throwErrorAt stx
+      "quartz: array literal requires an extended Quartz expression (`QEExpr` or `QFnEExpr`)"
   if k == ``qFun || k == ``qFunTyped then
     throwErrorAt stx[0]
       "quartz: `fun` requires a Quartz function type (`QFn`), not `QExpr`/`QFnExpr`"
@@ -1650,6 +1812,34 @@ private partial def elabQEExprCore (fl : QFlavor) (stx : Syntax)
     if let some e ← tryElabSpliceAs tStx (fl.exprTy expTy2) then
       let actualTy ← instantiateMVars expTy2
       return (fl.mkRet actualTy e, actualTy)
+    -- Auto-lift Lean `BitVec w` constants in `$c` splices
+    let savedBv ← saveState
+    let initMsgsBv ← Core.getMessageLog
+    Core.setMessageLog {}
+    let bvRes? : Option (Expr × Expr) ← try
+      let bvE ← elabTerm tStx none
+      synthesizeSyntheticMVarsNoPostponing
+      let bvE ← instantiateMVars bvE
+      let newMsgs ← Core.getMessageLog
+      if newMsgs.hasErrors || bvE.hasSorry then
+        restoreState savedBv
+        pure none
+      else
+        let bvTy ← whnf (← instantiateMVars (← inferType bvE))
+        match_expr bvTy with
+        | BitVec w =>
+          Core.setMessageLog (initMsgsBv ++ newMsgs)
+          pure (some (bvE, mkApp (Lean.mkConst ``QType.bits) w))
+        | _ =>
+          restoreState savedBv
+          pure none
+    catch _ =>
+      restoreState savedBv
+      pure none
+    if let some (bvE, bitsW) := bvRes? then
+      if let some exp := expectedQTy? then
+        ensureQTypeEq tStx "spliced BitVec constant" exp bitsW
+      return (fl.mkRet bitsW (fl.mkConst bitsW bvE), bitsW)
     let e ← withRef tStx do
       let e ← elabTermEnsuringType tStx (fl.eexprTy expTy)
       synthesizeSyntheticMVarsNoPostponing
@@ -1723,6 +1913,87 @@ private partial def elabQEExprCore (fl : QFlavor) (stx : Syntax)
       return (res, resTy)
   | ``qStructLit =>
     elabQStructLit fl stx expectedQTy?
+  | ``qArrayUpdNum =>
+    withLiftedQExpr fl stx[0] expectedQTy? "anf_arr" fun arrE arrTy => do
+      let arrTyW ← whnf (← instantiateMVars arrTy)
+      match_expr arrTyW with
+      | QType.array elemTy lenE =>
+        let idxLit : TSyntax `num := ⟨stx[2]⟩
+        let some n ← evalStaticNat? lenE
+          | throwErrorAt stx[2]
+              "quartz: bare `Nat` array update index requires static array length (got `{lenE}`)"
+        let k := idxLit.getNat
+        if k ≥ n then
+          throwErrorAt stx[2] "quartz: array update index `{k}` out of bounds for length `{n}`"
+        let idxW := arrayIdxWidthMeta n
+        let idxWE := mkNatLit idxW
+        let bitsW := mkApp (Lean.mkConst ``QType.bits) idxWE
+        let idxE := fl.mkConst bitsW (mkBitVecLitExpr idxWE (mkNatLit k))
+        withLiftedQExpr fl stx[4] (some elemTy) "anf_val" fun valE valTy => do
+          ensureQTypeEq stx[4] "array update value type mismatch" elemTy valTy
+          if let some exp := expectedQTy? then ensureQTypeEq stx "array update" exp arrTyW
+          let path := mkApp3 (Lean.mkConst ``QPath.array) lenE (Lean.mkConst ``QPath.hole) idxWE
+          let unitTy := Lean.mkConst ``QType.unit
+          let idxPair := fl.mkBinop bitsW unitTy (mkApp2 (mkConst ``QType.pair) bitsW unitTy)
+            (mkApp2 (mkConst ``QBinop.mkPair) bitsW unitTy) idxE fl.mkTt
+          return (fl.mkUpd elemTy path idxPair arrE valE, arrTyW)
+      | _ =>
+        throwErrorAt stx[0] "quartz: array update expects `QType.array _ _`, got `{arrTyW}`"
+  | ``qArrayLit =>
+    let elemStxs := stx[1].getSepArgs.toList
+    let n := elemStxs.length
+    let expElemTy? ← match expectedQTy? with
+      | some exp =>
+        let expW ← whnf (← instantiateMVars exp)
+        match_expr expW with
+        | QType.array eTy lenE =>
+          if let some expN ← evalStaticNat? lenE then
+            if expN != n then
+              throwErrorAt stx
+                "quartz: array literal has {n} elements, expected `{expN}`"
+          pure (some eTy)
+        | _ => pure none
+      | none => pure none
+    let rec liftElems (idx : Nat) (curElemTy? : Option Expr) (acc : List Expr) :
+        List Syntax → TermElabM (Expr × Expr)
+      | [] => do
+        let some elemTy := curElemTy?
+          | throwErrorAt stx "quartz: empty array literal is not supported"
+        let lenE := mkNatLit n
+        let arrTy := mkApp2 (Lean.mkConst ``QType.array) elemTy lenE
+        if let some exp := expectedQTy? then ensureQTypeEq stx "array literal" exp arrTy
+        let idxW := arrayIdxWidthMeta n
+        let idxWE := mkNatLit idxW
+        let bitsW := mkApp (Lean.mkConst ``QType.bits) idxWE
+        let unitTy := Lean.mkConst ``QType.unit
+        let path := mkApp3 (Lean.mkConst ``QPath.array) lenE (Lean.mkConst ``QPath.hole) idxWE
+        let initConst := fl.mkConst arrTy (mkApp (Lean.mkConst ``QType.default) arrTy)
+        let rec buildUpdChain (curArr : Expr) (i : Nat) : List Expr → TermElabM (Expr × Expr)
+          | [] => return (fl.mkRet arrTy curArr, arrTy)
+          | [vE] =>
+            let idxE := fl.mkConst bitsW (mkBitVecLitExpr idxWE (mkNatLit i))
+            let idxPair := fl.mkBinop bitsW unitTy (mkApp2 (mkConst ``QType.pair) bitsW unitTy)
+              (mkApp2 (mkConst ``QBinop.mkPair) bitsW unitTy) idxE fl.mkTt
+            return (fl.mkUpd elemTy path idxPair curArr vE, arrTy)
+          | vE :: rest => do
+            let idxE := fl.mkConst bitsW (mkBitVecLitExpr idxWE (mkNatLit i))
+            let idxPair := fl.mkBinop bitsW unitTy (mkApp2 (mkConst ``QType.pair) bitsW unitTy)
+              (mkApp2 (mkConst ``QBinop.mkPair) bitsW unitTy) idxE fl.mkTt
+            let stepE := fl.mkUpd elemTy path idxPair curArr vE
+            let hintStr := s!"arr_{i}"
+            let (contLam, resTy) ←
+              withLocalDeclD (Name.mkSimple hintStr) (mkApp fl.var arrTy) fun aVar => do
+                let (tailE, tailTy) ← buildUpdChain (fl.mkVar arrTy aVar) (i + 1) rest
+                return (← mkLambdaFVars #[aVar] tailE, tailTy)
+            return (fl.mkBind (mkStrLit hintStr) arrTy resTy stepE contLam, resTy)
+        buildUpdChain initConst 0 acc.reverse
+      | eStx :: rest =>
+        withLiftedQExpr fl eStx curElemTy? s!"anf_elem_{idx}" fun eE eTy => do
+          let elemTy ← match curElemTy? with
+            | some t => ensureQTypeEq eStx "array literal element type mismatch" t eTy; pure t
+            | none => pure eTy
+          liftElems (idx + 1) (some elemTy) (eE :: acc) rest
+    liftElems 0 expElemTy? [] elemStxs
   | ``qArrayUpd =>
     withLiftedQExpr fl stx[0] expectedQTy? "anf_arr" fun arrE arrTy => do
       let arrTyW ← whnf (← instantiateMVars arrTy)
@@ -1761,9 +2032,9 @@ private partial def elabQEExprCore (fl : QFlavor) (stx : Syntax)
   | ``qFun | ``qFunTyped =>
     throwErrorAt stx[0]
       "quartz: `fun` requires a Quartz function type (`QFn`), not `QEExpr`/`QFnEExpr`"
-  | ``qLetFn | ``qRetFn | ``qRetFnDyn =>
+  | ``qUseFn | ``qLetFn | ``qRetFn | ``qRetFnDyn =>
     throwErrorAt stx[0]
-      "quartz: `let fn` / `fn` requires a `QFns` target type"
+      "quartz: `use` / `let fn` / `fn` requires a `QFns` target type"
   | _ =>
     if hasExtendedSubterm stx then
       elabPureOrLifted fl true stx expectedQTy?
@@ -1820,6 +2091,59 @@ private partial def elabQFns (varExpr fnExpr : Expr) (stx : Syntax)
       return (e, ← instantiateMVars aTy, ← instantiateMVars bTy)
     match stx.getKind with
     | ``qParen => elabQFns varExpr fnExpr stx[1] expectedAB?
+    | ``qUseFn =>
+      let fId : Ident := ⟨stx[1]⟩
+      let modStx : Term := ⟨stx[3]⟩
+      let semiOpt := stx[4]
+      let contStx := stx[5]
+      checkSameLineMissingSemi modStx semiOpt contStx
+      let modE ← withRef modStx do
+        let e ← elabTerm modStx none
+        synthesizeSyntheticMVarsNoPostponing
+        instantiateMVars e
+      let modTy ← whnf (← instantiateMVars (← inferType modE))
+      -- Resolve `modE` to a concrete `QFns varExpr fnExpr fa fb`:
+      -- supports `QFns var fn`, polymorphic `∀ var fn, QFns var fn`, `QSeqModule`, and
+      -- any module structure with a `.body` field (such as `QCombModule`).
+      let subE : Expr ← do
+        match_expr modTy with
+        | QFns _ _ _ _ => pure modE
+        | QSeqModule inTy stTy outTy =>
+          let stepFn := mkAppN (mkConst ``QSeqModule.step) #[inTy, stTy, outTy, modE]
+          pure (mkApp2 stepFn varExpr fnExpr)
+        | _ =>
+          if modTy.isForall then
+            pure (mkApp2 modE varExpr fnExpr)
+          else if let .const structName _ := modTy.getAppFn then
+            let bodyNm := Name.str structName "body"
+            let env ← getEnv
+            if env.contains bodyNm then
+              let bodyFn := mkAppN (mkConst bodyNm) (modTy.getAppArgs.push modE)
+              pure (mkApp2 bodyFn varExpr fnExpr)
+            else
+              throwErrorAt modStx
+                "quartz: `use` target `{modStx}` has type `{modTy}` (need QFns/QComb/QSeq)"
+          else
+            throwErrorAt modStx
+              "quartz: `use` target `{modStx}` has type `{modTy}` (need QFns/QComb/QSeq)"
+      let subTy ← whnf (← instantiateMVars (← inferType subE))
+      let (fa, fb) ← match_expr subTy with
+        | QFns v f a b =>
+          unless (← isDefEq v varExpr) && (← isDefEq f fnExpr) do
+            throwErrorAt modStx
+              "quartz: `use` target `{modStx}` has incompatible `var`/`fn` parameters (`{subTy}`)"
+          pure (← instantiateMVars a, ← instantiateMVars b)
+        | _ =>
+          throwErrorAt modStx
+            "quartz: `use` target `{modStx}` resolved to `{subTy}`, expected `QFns var fn _ _`"
+      let (contLam, aTy, bTy) ←
+        withLocalDeclD fId.getId (mkApp2 fnExpr fa fb) fun fFVar => do
+          addTermInfo' fId fFVar
+          let (cE, aT, bT) ← elabQFns varExpr fnExpr contStx expectedAB?
+          return (← mkLambdaFVars #[fFVar] cE, aT, bT)
+      let res := mkApp8 (mkConst ``bindQFns) varExpr fnExpr fa fb aTy bTy subE contLam
+      addTermInfo' stx res
+      return (res, aTy, bTy)
     | ``qLetFn =>
       let fId : Ident := ⟨stx[2]⟩
       let xId : Ident := ⟨stx[4]⟩

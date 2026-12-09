@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CsrTrap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 @[expose] public section
 
@@ -45,41 +46,9 @@ open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
-/-! ## 0. Shared 1-Bit & `QVec` Helpers -/
-
-@[inline] def is1 (b : BitVec 1) : Bool := b != 0#1
-@[inline] def b1 (p : Bool) : BitVec 1 := BitVec.ofBool p
-
-private theorem bv1_ofBool_ne_zero (p : Bool) : (BitVec.ofBool p != 0#1) = p := by
-  cases p <;> rfl
-
-private theorem bv1_zero_ne_zero : (0#1 != 0#1) = false := rfl
-private theorem bv1_one_ne_zero : (1#1 != 0#1) = true := rfl
-private theorem bv1_notb_zero : BitVec.ofBool (0#1 == 0#1) = 1#1 := rfl
-private theorem bv1_notb_one : BitVec.ofBool (1#1 == 0#1) = 0#1 := rfl
-private theorem bv1_one_or (x : BitVec 1) : 1#1 ||| x = 1#1 := by revert x; decide
-private theorem bv1_zero_or (x : BitVec 1) : 0#1 ||| x = x := by revert x; decide
-private theorem bv1_one_and (x : BitVec 1) : 1#1 &&& x = x := by revert x; decide
-private theorem bv1_ofBool_true : BitVec.ofBool true = 1#1 := rfl
-private theorem bv1_ofBool_false : BitVec.ofBool false = 0#1 := rfl
-
-private theorem qvec_getD_modify_same {α : Type} (d : α) :
-    ∀ {n : Nat} (v : QVec α n) (i : Nat) (f : α → α), i < n →
-      (v.modify i f).getD d i = f (v.getD d i)
-  | 0, .nil, _, _, hi => absurd hi (Nat.not_lt_zero _)
-  | _ + 1, .cons _ _, 0, _, _ => rfl
-  | _ + 1, .cons _ tl, i + 1, f, hi => qvec_getD_modify_same d tl i f (Nat.lt_of_succ_lt_succ hi)
-
-private theorem qvec_getD_modify_ne {α : Type} (d : α) :
-    ∀ {n : Nat} (v : QVec α n) (i j : Nat) (f : α → α), i ≠ j →
-      (v.modify i f).getD d j = v.getD d j
-  | 0, .nil, _, _, _, _ => rfl
-  | _ + 1, .cons _ _, 0, 0, _, hne => absurd rfl hne
-  | _ + 1, .cons _ _, 0, _ + 1, _, _ => rfl
-  | _ + 1, .cons _ _, _ + 1, 0, _, _ => rfl
-  | _ + 1, .cons _ tl, i + 1, j + 1, f, hne =>
-    qvec_getD_modify_ne d tl i j f (fun h => hne (congrArg Nat.succ h))
+/-! ## 0. Shared `qMapArray` Indexing Helper -/
 
 private theorem qMapArray_getD_lt {t : QType}
     (u : Nat → QExpr QType.interp QType.interpFn t → QEExpr QType.interp QType.interpFn t) :

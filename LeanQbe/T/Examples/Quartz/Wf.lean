@@ -218,6 +218,39 @@ theorem QFnsRel.mono {var1 var2 : QType → Type} {fn1 fn2 : QType → QType →
   | retFn fnH argH hbody =>
       exact .retFn fnH argH fun x1 x2 => (hbody x1 x2).mono (fun _ hp => hp) hf
 
+/-- Modular `QFnsRel` preservation for `bindQFns` under context weakening. -/
+theorem QFnsRel.bindWeak {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
+    {Γs Γf : QFnCtx fn1 fn2} {fa fb a b : QType}
+    {s1 : QFns var1 fn1 fa fb} {s2 : QFns var2 fn2 fa fb}
+    (hs : QFnsRel Γs s1 s2)
+    (hsub : ∀ p, p ∈ Γs → p ∈ Γf)
+    {c1 : fn1 fa fb → QFns var1 fn1 a b} {c2 : fn2 fa fb → QFns var2 fn2 a b}
+    (hc : ∀ f1 f2, QFnsRel (⟨(fa, fb), (f1, f2)⟩ :: Γf) (c1 f1) (c2 f2)) :
+    QFnsRel Γf (bindQFns s1 c1) (bindQFns s2 c2) := by
+  induction hs generalizing Γf with
+  | letFn fnH argH hbody _ ih =>
+    refine .letFn fnH argH (fun x1 x2 => (hbody x1 x2).mono (fun _ h => h) hsub) ?_
+    intro f1 f2
+    refine ih f1 f2 (fun p hp => ?_) (fun g1 g2 => ?_)
+    · cases hp with
+      | head => exact .head _
+      | tail _ hp' => exact .tail _ (hsub _ hp')
+    · exact (hc g1 g2).mono (fun q hq => by
+        cases hq with
+        | head => exact .head _
+        | tail _ hq' => exact .tail _ (.tail _ hq'))
+  | retFn fnH argH hbody =>
+    exact .letFn fnH argH (fun x1 x2 => (hbody x1 x2).mono (fun _ h => h) hsub) hc
+
+/-- Convenience corollary for closed child modules (`QFns.Wf`). -/
+theorem QFnsRel.bindClosed {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
+    {Γf : QFnCtx fn1 fn2} {fa fb a b : QType}
+    {sub : ∀ var fn, QFns var fn fa fb} (hsub : QFns.Wf sub)
+    {c1 : fn1 fa fb → QFns var1 fn1 a b} {c2 : fn2 fa fb → QFns var2 fn2 a b}
+    (hc : ∀ f1 f2, QFnsRel (⟨(fa, fb), (f1, f2)⟩ :: Γf) (c1 f1) (c2 f2)) :
+    QFnsRel Γf (bindQFns (sub var1 fn1) c1) (bindQFns (sub var2 fn2) c2) :=
+  QFnsRel.bindWeak (hsub var1 var2 fn1 fn2) (fun _ h => nomatch h) hc
+
 /-! ### Preservation of Relational Parametricity Under AST Rewrites & `QEExpr.pack` -/
 
 theorem QExprRel.rmap {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}

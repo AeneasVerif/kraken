@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
+import LeanQbe.T.Examples.Quartz.Elab.Notation
+meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
@@ -46,6 +48,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
@@ -75,7 +78,6 @@ def qvecGet {α : Type} : {n : Nat} → QVec α n → Fin n → α
 
 /-- Feed all `16` behavioral cache SRAM registered read outputs into `Core.CpuAclkIn`. -/
 def feedRamsToCpuAclk (rams : CacheRams16) (inp : CpuAclkIn.interp) : CpuAclkIn.interp :=
-  let (rst, resetVec, extIrq, ibusRsp, dbusAxi, _sramRd, dbgMoore, jtagTdo, ()) := inp
   let sramRd : CacheSramRdIn.interp :=
     ( qvec4OfFn (fun w => (rams.icacheBanks w).rdReg)
     , qvec4OfFn (fun w => (rams.icacheTags w).rdReg)
@@ -83,15 +85,14 @@ def feedRamsToCpuAclk (rams : CacheRams16) (inp : CpuAclkIn.interp) : CpuAclkIn.
       , qvec4OfFn (fun w => (rams.dcacheTags w).rdReg)
       , () )
     , () )
-  (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore, jtagTdo, ())
+  qupd(inp with sramRd := sramRd)
 
 /-- Project all `16` cache SRAM command ports from `Core.VexCoreOut`. -/
 def projCmdsFromCoreOut (out : VexCoreOut.interp) : CacheRams16Cmd :=
-  let sramCmd := out.2.2.2.2.2.2.2.1
-  { icacheBanks := qvec4Get sramCmd.1
-  , icacheTags  := qvec4Get sramCmd.2.1
-  , dcacheTags  := qvec4Get sramCmd.2.2.1.2.1
-  , dcacheData  := qvec4Get sramCmd.2.2.1.1 }
+  { icacheBanks := qvec4Get qget(out.sramCmd.icacheBanks)
+  , icacheTags  := qvec4Get qget(out.sramCmd.icacheTags)
+  , dcacheTags  := qvec4Get qget(out.sramCmd.dcache.tagWays)
+  , dcacheData  := qvec4Get qget(out.sramCmd.dcache.dataWays) }
 
 /-- Pure single-cycle `CpuAclk` transition function `(CpuAclkState × CpuAclkIn → CpuAclkState ×
   VexCoreOut)`. -/
@@ -120,19 +121,16 @@ def absPriv (p : BitVec 2) : ArchPriv :=
 
 /-- Extract the `PipePcSnapshot` from live `Core.CpuAclkState` for `Rv32IsaSpec.absPcFromPipe`. -/
 def pipePcSnapshotOf (st : CpuAclkState.interp) : PipePcSnapshot :=
-  let (_fetch, decomp, stages, _rf, _md, _aes, csrTrap, _mmu, _ic, _dc, _axi, ()) := st
-  let (ex, mem, wb, _ptwShare, ()) := stages
-  let excPipe := csrTrap.2.1.2.2.1
-  { wbValid      := wb.1 != 0#1
-  , hadException := excPipe.2.2.2.1 != 0#1
-  , excValids    := excPipe.1
-  , memValid     := mem.1 != 0#1
-  , exValid      := ex.1 != 0#1
-  , libPcValids  := excPipe.2.2.2.2.1
-  , wbPc         := wb.2.1
-  , memPc        := mem.2.1
-  , exPc         := ex.2.1
-  , decodePc     := decomp.1 }
+  { wbValid      := qget(st.stages.wb.valid) != 0#1
+  , hadException := qget(st.csrTrap.micro.excPipe.hadException) != 0#1
+  , excValids    := qget(st.csrTrap.micro.excPipe.excValids)
+  , memValid     := qget(st.stages.mem.valid) != 0#1
+  , exValid      := qget(st.stages.ex.valid) != 0#1
+  , libPcValids  := qget(st.csrTrap.micro.excPipe.libPcValids)
+  , wbPc         := qget(st.stages.wb.pc)
+  , memPc        := qget(st.stages.mem.pc)
+  , exPc         := qget(st.stages.ex.pc)
+  , decodePc     := qget(st.decomp.decodePc) }
 
 /-- Architectural PC abstraction on `Core.CpuAclkState` (checking in-flight exceptions first). -/
 def absPc (st : CpuAclkState.interp) : BitVec 32 :=
@@ -194,12 +192,11 @@ def absCsrFile (f : CsrTrap.CsrFile.interp) : IsaCsrFile :=
 
 /-- Concrete architectural abstraction map `CpuAclkState × PhysMem → Rv32IsaSpec.ArchState`. -/
 def absIsa (st : CpuAclkState.interp) (mem : PhysMem) : ArchState :=
-  let (_fetch, _decomp, _stages, regFileSt, _md, _aes, csrTrap, _mmu, _ic, dcache, _axi, ()) := st
   { pc    := absPc st
-  , regs  := qvecGet regFileSt.2.2.1
-  , csr   := absCsrFile csrTrap.1
+  , regs  := qvecGet qget(st.regFile.regFile)
+  , csr   := absCsrFile qget(st.csrTrap.file)
   , mem   := mem
-  , lrRes := dcache.2.2.2.1.2.2.2.2.2.1 != 0#1 }
+  , lrRes := qget(st.dcache.ctrl.lrScReserved) != 0#1 }
 
 /-! ## 3. Decision 12 Whole-Core Debug Decoupling & Per-Domain Quiescence -/
 

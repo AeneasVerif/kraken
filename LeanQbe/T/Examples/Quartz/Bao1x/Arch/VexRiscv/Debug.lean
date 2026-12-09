@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
@@ -42,7 +41,6 @@ self-loop, and `injectInst` updating on `sysDbgData`).
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Debug
 

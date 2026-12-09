@@ -1410,7 +1410,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.PipeArb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement
 public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AxiFabricCec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.Baochip1xWholeCec

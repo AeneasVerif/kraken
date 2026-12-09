@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
@@ -963,14 +962,6 @@ theorem crossbarChannel_dims :
     CrossbarState.qtype.hasNoPadding = true ∧
     AxiAxilAdapterState.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-theorem crossbarAsyncRst_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {γv γf} {s1 : QExpr var1 fn1 CrossbarState.qtype} {s2 : QExpr var2 fn2 CrossbarState.qtype}
-    (hs : QExprRel γv γf s1 s2) :
-    QEExprRel γv γf (crossbarAsyncRst s1) (crossbarAsyncRst s2) := by
-  dsimp only [crossbarAsyncRst]
-  refine .letE _ hs fun _ _ => ?_
-  quartz_wf
 
 theorem qAxiAxilAdapter_wf : qAxiAxilAdapter.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)

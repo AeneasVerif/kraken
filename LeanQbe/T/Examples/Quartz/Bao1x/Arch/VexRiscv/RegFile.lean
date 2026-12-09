@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
@@ -35,7 +34,6 @@ Strictly RTL + `.Wf` proofs only (functional/invariant proofs live in
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 
@@ -270,38 +268,6 @@ theorem regFileState_dims :
     WbBypassBuf.size = 38 ∧
     RegFileState.hasNoPadding = true ∧
     WbBypassBuf.hasNoPadding = true := by decide
-
-theorem wbStageComb_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (wbStageComb i1) (wbStageComb i2) := by
-  unfold wbStageComb
-  refine .letE _ hi fun _ _ => ?_
-  quartz_wf_core
-
-theorem resolveOperandBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (resolveOperandBody i1) (resolveOperandBody i2) := by
-  unfold resolveOperandBody
-  refine .letE _ hi fun _ _ => ?_
-  quartz_wf_core
-
-theorem regFileNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {r1 r2 s1 s2 rd1 rd2 d1 d2 f1 f2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (hs : QExprRel Γv Γf s1 s2)
-    (hrd : QExprRel Γv Γf rd1 rd2) (hd : QExprRel Γv Γf d1 d2)
-    (hf : QExprRel Γv Γf f1 f2) :
-    QEExprRel Γv Γf (regFileNext r1 s1 rd1 d1 f1) (regFileNext r2 s2 rd2 d2 f2) := by
-  unfold regFileNext
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hrd.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hd.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hf.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h =>
-      h)) fun _ _ => ?_
-  quartz_wf_core
 
 theorem qWbStageComb_wf : qWbStageComb.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem resolveOperand_wf : resolveOperand.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)

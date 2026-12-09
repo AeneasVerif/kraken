@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 meta import Lean
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 
@@ -65,7 +64,7 @@ variable {var : QType → Type} {fn : QType → QType → Type}
   (quartz|
     if $rst then 0#w
     else if $inc && $dec then $cnt
-    else if $inc && ($cnt != const(maxVal)) then $cnt + 1#w
+    else if $inc && ($cnt != $maxVal) then $cnt + 1#w
     else if $dec && ($cnt != 0#w) then $cnt - 1#w
     else $cnt)
 
@@ -113,125 +112,13 @@ def qMapArrayAuto {t : QType} {len : Nat}
 
 end Combinators
 
-/-! ## 2. Parametricity (`*_rel`) Lemmas for Shared Combinators (`<= std3`) -/
+/-! ## 2. Canonical Modular `QFns` Composition (re-exported from `Quartz.Syntax` / `Quartz.Wf`) -/
 
-section CombinatorRel
-variable {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-variable {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
+export LeanQbe.T.Examples.Quartz (bindQFns bindQFns_interp)
 
-theorem qRegEn_rel {t : QType} {e1 e2 c1 c2 n1 n2 : _}
-    (he : QExprRel Γv Γf e1 e2) (hc : QExprRel Γv Γf c1 c2) (hn : QExprRel Γv Γf n1 n2) :
-    QExprRel Γv Γf (qRegEn (t := t) e1 c1 n1) (qRegEn (t := t) e2 c2 n2) :=
-  .ite he hn hc
-
-theorem qRegRst_rel {t : QType} {r1 r2 rv1 rv2 n1 n2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (hrv : QExprRel Γv Γf rv1 rv2) (hn : QExprRel Γv Γf n1 n2) :
-    QExprRel Γv Γf (qRegRst (t := t) r1 rv1 n1) (qRegRst (t := t) r2 rv2 n2) :=
-  .ite hr hrv hn
-
-theorem qRegEnRst_rel {t : QType} {r1 r2 e1 e2 rv1 rv2 c1 c2 n1 n2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (he : QExprRel Γv Γf e1 e2)
-    (hrv : QExprRel Γv Γf rv1 rv2) (hc : QExprRel Γv Γf c1 c2) (hn : QExprRel Γv Γf n1 n2) :
-    QExprRel Γv Γf (qRegEnRst (t := t) r1 e1 rv1 c1 n1) (qRegEnRst (t := t) r2 e2 rv2 c2 n2) :=
-  .ite hr hrv (.ite he hn hc)
-
-theorem qStepUpDownSat_rel {w : Nat} (maxVal : BitVec w) {r1 r2 i1 i2 d1 d2 c1 c2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (hi : QExprRel Γv Γf i1 i2)
-    (hd : QExprRel Γv Γf d1 d2) (hc : QExprRel Γv Γf c1 c2) :
-    QExprRel Γv Γf (qStepUpDownSat maxVal r1 i1 d1 c1) (qStepUpDownSat maxVal r2 i2 d2 c2) := by
-  unfold qStepUpDownSat
-  repeat (first | exact hr | exact hi | exact hd | exact hc | constructor)
-
-theorem qStepDownReload_rel {w : Nat} {r1 r2 rv1 rv2 rl1 rl2 c1 c2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (hrv : QExprRel Γv Γf rv1 rv2)
-    (hrl : QExprRel Γv Γf rl1 rl2) (hc : QExprRel Γv Γf c1 c2) :
-    QExprRel Γv Γf (qStepDownReload (w := w) r1 rv1 rl1 c1) (qStepDownReload (w :=
-      w) r2 rv2 rl2 c2) := by
-  unfold qStepDownReload
-  repeat (first | exact hr | exact hrv | exact hrl | exact hc | constructor)
-
-theorem selectByte32_rel {b1 b2 w1 w2 : _}
-    (hb : QExprRel Γv Γf b1 b2) (hw : QExprRel Γv Γf w1 w2) :
-    QExprRel Γv Γf (selectByte32 b1 w1) (selectByte32 b2 w2) := by
-  unfold selectByte32 qMux4
-  repeat (first | exact hb | exact hw | constructor)
-
-theorem qRotlConst_rel {w : Nat} (k : Nat) {x1 x2 : QExpr _ _ (.bits w)}
-    (hx : QExprRel Γv Γf x1 x2) :
-    QExprRel Γv Γf (qRotlConst (w := w) k x1) (qRotlConst (w := w) k x2) := by
-  unfold qRotlConst
-  by_cases hc : 0 < k % w ∧ k % w < w
-  · simp only [hc]
-    repeat (first | exact hx | constructor)
-  · simp only [hc, ↓reduceIte]
-    exact hx
-
-theorem qMapArrayAuto_rel {t : QType} {len : Nat}
-    {u1 : Nat → QExpr var1 fn1 t → QEExpr var1 fn1 t}
-    {u2 : Nat → QExpr var2 fn2 t → QEExpr var2 fn2 t}
-    (hu : ∀ {Γv' : QVarCtx var1 var2} (i : Nat) {x1 x2},
-      QExprRel Γv' Γf x1 x2 → QEExprRel Γv' Γf (u1 i x1) (u2 i x2))
-    {a1 : QExpr var1 fn1 (.array t len)} {a2 : QExpr var2 fn2 (.array t len)}
-    (ha : QExprRel Γv Γf a1 a2) :
-    QEExprRel Γv Γf (qMapArrayAuto u1 a1) (qMapArrayAuto u2 a2) :=
-  qMapArray_rel (arrayIdxWidth len) (fun k => hu k) len ha
-
-end CombinatorRel
-
-/-! ## 3. Canonical Modular `QFns` Composition (`bindQFns`, `bindWeak`, `bindClosed`) -/
-
-/-- Splice any child `QFns` telescope as a local `letFn` into a parent `QFns` telescope
-without duplicating or unfolding the child body. -/
-def bindQFns {var : QType → Type} {fn : QType → QType → Type} {fa fb a b : QType}
-    (sub : QFns var fn fa fb) (cont : fn fa fb → QFns var fn a b) : QFns var fn a b :=
-  match sub with
-  | .letFn fnH argH body rest => .letFn fnH argH body (fun f => bindQFns (rest f) cont)
-  | .retFn fnH argH body      => .letFn fnH argH body cont
-
-/-- Denotational semantics of `bindQFns`. -/
-theorem bindQFns_interp {fa fb a b : QType}
-    (sub : QFns QType.interp QType.interpFn fa fb)
-    (cont : QType.interpFn fa fb → QFns QType.interp QType.interpFn a b)
-    (x : a.interp) :
-    (bindQFns sub cont).interp x = (cont sub.interp).interp x := by
-  induction sub with
-  | letFn fnH argH body rest ih =>
-    simp only [bindQFns, QFns.interp]
-    exact ih (fun v => (body v).interp)
-  | retFn _ _ _ => rfl
-
-/-- Modular `QFnsRel` preservation for `bindQFns` under context weakening. -/
-theorem QFnsRel.bindWeak {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γs Γf : QFnCtx fn1 fn2} {fa fb a b : QType}
-    {s1 : QFns var1 fn1 fa fb} {s2 : QFns var2 fn2 fa fb}
-    (hs : QFnsRel Γs s1 s2)
-    (hsub : ∀ p, p ∈ Γs → p ∈ Γf)
-    {c1 : fn1 fa fb → QFns var1 fn1 a b} {c2 : fn2 fa fb → QFns var2 fn2 a b}
-    (hc : ∀ f1 f2, QFnsRel (⟨(fa, fb), (f1, f2)⟩ :: Γf) (c1 f1) (c2 f2)) :
-    QFnsRel Γf (bindQFns s1 c1) (bindQFns s2 c2) := by
-  induction hs generalizing Γf with
-  | letFn fnH argH hbody _ ih =>
-    refine .letFn fnH argH (fun x1 x2 => (hbody x1 x2).mono (fun _ h => h) hsub) ?_
-    intro f1 f2
-    refine ih f1 f2 (fun p hp => ?_) (fun g1 g2 => ?_)
-    · cases hp with
-      | head => exact .head _
-      | tail _ hp' => exact .tail _ (hsub _ hp')
-    · exact (hc g1 g2).mono (fun q hq => by
-        cases hq with
-        | head => exact .head _
-        | tail _ hq' => exact .tail _ (.tail _ hq'))
-  | retFn fnH argH hbody =>
-    exact .letFn fnH argH (fun x1 x2 => (hbody x1 x2).mono (fun _ h => h) hsub) hc
-
-/-- Convenience corollary for closed child modules (`QFns.Wf`). -/
-theorem QFnsRel.bindClosed {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γf : QFnCtx fn1 fn2} {fa fb a b : QType}
-    {sub : ∀ var fn, QFns var fn fa fb} (hsub : QFns.Wf sub)
-    {c1 : fn1 fa fb → QFns var1 fn1 a b} {c2 : fn2 fa fb → QFns var2 fn2 a b}
-    (hc : ∀ f1 f2, QFnsRel (⟨(fa, fb), (f1, f2)⟩ :: Γf) (c1 f1) (c2 f2)) :
-    QFnsRel Γf (bindQFns (sub var1 fn1) c1) (bindQFns (sub var2 fn2) c2) :=
-  QFnsRel.bindWeak (hsub var1 var2 fn1 fn2) (fun _ h => nomatch h) hc
+namespace QFnsRel
+export LeanQbe.T.Examples.Quartz.QFnsRel (bindWeak bindClosed)
+end QFnsRel
 
 end
 

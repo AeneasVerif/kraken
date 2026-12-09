@@ -59,19 +59,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.AluBranchShift
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
 
-
-private theorem bv_eq_ofNat {w : Nat} (x : BitVec w) : x = BitVec.ofNat w x.toNat :=
-  BitVec.eq_of_toNat_eq (by simp)
-
-private theorem bv2_cases (x : BitVec 2) : x = 0#2 ∨ x = 1#2 ∨ x = 2#2 ∨ x = 3#2 := by
-  have h : x.toNat < 4 := x.isLt
-  match hx : x.toNat with
-  | 0 => left; exact BitVec.eq_of_toNat_eq hx
-  | 1 => right; left; exact BitVec.eq_of_toNat_eq hx
-  | 2 => right; right; left; exact BitVec.eq_of_toNat_eq hx
-  | 3 => right; right; right; exact BitVec.eq_of_toNat_eq hx
-  | _ + 4 => omega
-
 /-! ## 1. `SramWrappers` Transparency & `fdre_cosim` Async-Reset Specs -/
 
 /-- **SRAM Wrapper Functional Transparency (Expanded Tuple Form):**

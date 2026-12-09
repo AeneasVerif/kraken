@@ -664,6 +664,14 @@ mutual
     | _ + 1, .cons rh rt => .cons rh.defaultState (QResetArray.defaultState rt)
 end
 
+/-- Splice a child `QFns` telescope as a local `letFn` into a parent `QFns` telescope
+without duplicating or unfolding the child body. -/
+def bindQFns {var : QType → Type} {fn : QType → QType → Type} {fa fb a b : QType}
+    (sub : QFns var fn fa fb) (cont : fn fa fb → QFns var fn a b) : QFns var fn a b :=
+  match sub with
+  | .letFn fnH argH body rest => .letFn fnH argH body (fun f => bindQFns (rest f) cont)
+  | .retFn fnH argH body      => .letFn fnH argH body cont
+
 /-- Sequential Quartz hardware module with reset specification, combinational transition
 function `(State, In) → (State, Out)`, and optional safety failure predicates (`bads`). -/
 structure QSeqModule (In State Out : QType) where
@@ -821,6 +829,16 @@ theorem QSeqModule.runTrace_length {In State Out : QType} (m : QSeqModule In Sta
   | inp :: rest => by
       simp only [QSeqModule.runTrace, List.length_cons]
       exact congrArg Nat.succ (m.runTrace_length (m.stepFn s0 inp).1 rest)
+
+/-- Denotational transparency of `bindQFns` under `QFns.interp`. -/
+theorem bindQFns_interp {fa fb a b : QType}
+    (sub : QFns QType.interp QType.interpFn fa fb)
+    (cont : QType.interpFn fa fb → QFns QType.interp QType.interpFn a b)
+    (x : a.interp) :
+    (bindQFns sub cont).interp x = (cont sub.interp).interp x := by
+  induction sub with
+  | letFn _ _ _ _ ih => exact ih _
+  | retFn _ _ _ => rfl
 
 end
 

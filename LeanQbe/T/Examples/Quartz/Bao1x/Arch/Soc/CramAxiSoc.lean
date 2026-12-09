@@ -292,14 +292,14 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair CramAxiSocState CramAxiSocIn)
       (.pair CramAxiSocState CramAxiSocOut) :=
   let adZero : AxiAxilAdapterState.qtype.interp := AxiAxilAdapterState.qtype.default
-  FastWf.bindQFns (qAxiCrossbar.step var fn) fun cbFn =>
-  FastWf.bindQFns (qCrossbarAsyncRst.body var fn) fun cbAsyncFn =>
-  FastWf.bindQFns (qAxiAxilAdapter.step var fn) fun adFn =>
-  FastWf.bindQFns (qFdreCosim.step var fn) fun fdFn =>
-  FastWf.bindQFns (qRam1024x32Unmasked.step var fn) fun ramFn =>
-  FastWf.bindQFns (csrBridgeFn var fn) fun brFn =>
-  FastWf.bindQFns (qCsrSubsys.step var fn) fun csrFn =>
   (quartz|
+    use cbFn      := qAxiCrossbar
+    use cbAsyncFn := qCrossbarAsyncRst
+    use adFn      := qAxiAxilAdapter
+    use fdFn      := qFdreCosim
+    use ramFn     := qRam1024x32Unmasked
+    use brFn      := csrBridgeFn
+    use csrFn     := qCsrSubsys
     fn step_cram_axi_soc
         (arg : .pair CramAxiSocState CramAxiSocIn) :
         .pair CramAxiSocState CramAxiSocOut :=
@@ -336,29 +336,22 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
         rdata := ad1Out.rdSlave.rdata, rresp := ad1Out.rdSlave.rresp,
         rlast := ad1Out.rdSlave.rlast, ruser := false, rvalid := ad1Out.rdSlave.rvalid
       }
-      let mWrArr0 : AxiMasterWrInArray3.qtype := const(AxiMasterWrInArray3.qtype.default)
-      let mWrArr1 := { mWrArr0 with ports := (mWrArr0.ports)[0#2 := m0Wr] }
-      let mWrArr2 := { mWrArr1 with ports := (mWrArr1.ports)[1#2 := m1Wr] }
-      let mWrArr  := { mWrArr2 with ports := (mWrArr2.ports)[2#2 := inp.m2WrIn] }
-      let mRdArr0 : AxiMasterRdInArray3.qtype := const(AxiMasterRdInArray3.qtype.default)
-      let mRdArr1 := { mRdArr0 with ports := (mRdArr0.ports)[0#2 := m0Rd] }
-      let mRdArr2 := { mRdArr1 with ports := (mRdArr1.ports)[1#2 := m1Rd] }
-      let mRdArr  := { mRdArr2 with ports := (mRdArr2.ports)[2#2 := inp.m2RdIn] }
-      let cbIn : CrossbarIn.qtype := {
+      let mWrArr : AxiMasterWrInArray3 := { ports := #[m0Wr, m1Wr, inp.m2WrIn] }
+      let mRdArr : AxiMasterRdInArray3 := { ports := #[m0Rd, m1Rd, inp.m2RdIn] }
+      let cbIn : CrossbarIn := {
         rst := rst, sAw := inp.dbusAw, sW := inp.dbusW, sBready := inp.dbusBready,
         sAr := inp.dbusAr, sRready := inp.dbusRready, mWr := mWrArr, mRd := mRdArr
       }
       let (cbRun, cbOut) := cbFn((st.crossbar, cbIn))
 
       -- Phase 3A: Closed-loop `CsrBus` transaction decode + `2 ×` Mailbox SRAM wrappers (`aclk↓`)
-      let csrBusIn : CsrBusCore.qtype := {
+      let csrBusIn : CsrBusCore := {
         awValid := ad1Out.mAw.valid, wValid := ad1Out.mW.valid, bReady := ad1Out.mBready,
         arValid := ad1Out.mAr.valid, rReady := ad1Out.mRready,
         awAddr := ad1Out.mAw.addr[31:2], arAddr := ad1Out.mAr.addr[31:2],
         wStrb := ad1Out.mW.strb, wData := ad1Out.mW.data
       }
-      let brPre := brFn({ rst := rst, st := st.csrSubsys.bridge, bus := csrBusIn,
-        datR := 0#32 : CsrBridgeStepIn.qtype })
+      let brPre := brFn({ rst := rst, st := st.csrSubsys.bridge, bus := csrBusIn, datR := 0#32 })
       let csrTxn := brPre.txn
 
       let mbSt := st.csrSubsys.mailbox.mailbox

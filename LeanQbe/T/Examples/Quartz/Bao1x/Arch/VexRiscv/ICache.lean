@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
@@ -39,7 +38,6 @@ Strictly RTL + `.Wf` proofs only (functional/invariant proofs live in
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.ICache
 
@@ -345,51 +343,6 @@ theorem icacheState_exact_114 :
     ICacheState.hasNoPadding = true ∧
     icacheCfg.victimMode.width = 2 ∧
     icacheCfg.beatW = 2 := by decide
-
-theorem itlbFaultClass_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {t1 t2 : _} (ht : QExprRel Γv Γf t1 t2) :
-    QEExprRel Γv Γf (itlbFaultClass t1) (itlbFaultClass t2) := by
-  unfold itlbFaultClass
-  refine .letE _ ht fun _ _ => ?_
-  quartz_wf_core
-
-theorem icacheWayHit_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {w1 w2 p1 p2 t1 t2 b1 b2 : _}
-    (hw : QExprRel Γv Γf w1 w2) (hp : QExprRel Γv Γf p1 p2)
-    (ht : QExprRel Γv Γf t1 t2) (hb : QExprRel Γv Γf b1 b2) :
-    QEExprRel Γv Γf (icacheWayHit w1 p1 t1 b1) (icacheWayHit w2 p2 t2 b2) := by
-  unfold icacheWayHit
-  refine .letE _ hw fun _ _ =>
-    .letE _ (hp.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (ht.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hb.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf_core
-
-theorem icacheLookup_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (icacheLookup i1) (icacheLookup i2) := by
-  unfold icacheLookup icacheWayHit itlbFaultClass
-  refine .letE _ hi fun _ _ => ?_
-  quartz_wf_core
-
-theorem icacheNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {r1 r2 s1 s2 h1 h2 m1 m2 c1 c2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (hs : QExprRel Γv Γf s1 s2)
-    (hh : QExprRel Γv Γf h1 h2) (hm : QExprRel Γv Γf m1 m2)
-    (hc : QExprRel Γv Γf c1 c2) :
-    QEExprRel Γv Γf (icacheNext r1 s1 h1 m1 c1) (icacheNext r2 s2 h2 m2 c2) := by
-  unfold icacheNext mkWayRamFanout4 mkRamCmd
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hh.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hm.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hc.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h =>
-      h)) fun _ _ => ?_
-  quartz_wf_core
 
 theorem qICacheLookup_wf : qICacheLookup.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qICacheNext_wf : qICacheNext.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)

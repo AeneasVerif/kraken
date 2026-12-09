@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Lsu
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
@@ -40,7 +39,6 @@ following Refactoring Spec v2 (Decisions 5–13, 17, 18, §2–§5):
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DataCache
 

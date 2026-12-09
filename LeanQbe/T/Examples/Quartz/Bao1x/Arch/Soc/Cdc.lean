@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
@@ -216,79 +215,7 @@ def busSync64Fn (var : QType → Type) (fn : QType → QType → Type) :
     fn stepBusSync64 (arg : BusSync64StepIn.qtype) : BusSync64StepOut.qtype :=
       $(stepBusSync64Core (quartz| arg.rst) (quartz| arg.st) (quartz| arg.inp64)))
 
-/-! ## 4. Parametricity (`*_rel`) & `.Wf` Theorems (`<= std3`) -/
-
-section RelLemmas
-variable {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-variable {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-
-theorem stepMultiReg_rel {w : Nat}
-    {s1 : QExpr var1 fn1 (MultiRegState w)} {s2 : QExpr var2 fn2 (MultiRegState w)}
-    {d1 : QExpr var1 fn1 (.bits w)} {d2 : QExpr var2 fn2 (.bits w)}
-    (hs : QExprRel Γv Γf s1 s2) (hd : QExprRel Γv Γf d1 d2) :
-    QEExprRel Γv Γf (stepMultiReg s1 d1) (stepMultiReg s2 d2) := by
-  unfold stepMultiReg
-  refine .bind _ (.upd _ (.const _) (.const _) hd) fun _ _ =>
-    .upd _ (.const _) (.var (.head _)) (.get _ (hs.mono (fun _ h => .tail _ h) (fun _ h =>
-      h)) (.const _))
-
-theorem stepMultiReg1_rel
-    {s1 : QExpr var1 fn1 MultiReg1.qtype} {s2 : QExpr var2 fn2 MultiReg1.qtype}
-    {d1 : QExpr var1 fn1 .bool} {d2 : QExpr var2 fn2 .bool}
-    (hs : QExprRel Γv Γf s1 s2) (hd : QExprRel Γv Γf d1 d2) :
-    QEExprRel Γv Γf (stepMultiReg1 s1 d1) (stepMultiReg1 s2 d2) := by
-  unfold stepMultiReg1
-  refine .bind _ (.upd _ (.const _) (.const _) hd) fun _ _ =>
-    .upd _ (.const _) (.var (.head _)) (.get _ (hs.mono (fun _ h => .tail _ h) (fun _ h =>
-      h)) (.const _))
-
-theorem stepMultiReg64_rel
-    {s1 : QExpr var1 fn1 MultiReg64.qtype} {s2 : QExpr var2 fn2 MultiReg64.qtype}
-    {d1 : QExpr var1 fn1 (.bits 64)} {d2 : QExpr var2 fn2 (.bits 64)}
-    (hs : QExprRel Γv Γf s1 s2) (hd : QExprRel Γv Γf d1 d2) :
-    QEExprRel Γv Γf (stepMultiReg64 s1 d1) (stepMultiReg64 s2 d2) := by
-  unfold stepMultiReg64
-  refine .bind _ (.upd _ (.const _) (.const _) hd) fun _ _ =>
-    .upd _ (.const _) (.var (.head _)) (.get _ (hs.mono (fun _ h => .tail _ h) (fun _ h =>
-      h)) (.const _))
-
-theorem stepPulseSyncCore_rel
-    {r1 : QExpr var1 fn1 .bool} {r2 : QExpr var2 fn2 .bool}
-    {s1 : QExpr var1 fn1 PulseSyncState.qtype} {s2 : QExpr var2 fn2 PulseSyncState.qtype}
-    {i1 : QExpr var1 fn1 .bool} {i2 : QExpr var2 fn2 .bool}
-    (hr : QExprRel Γv Γf r1 r2) (hs : QExprRel Γv Γf s1 s2) (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (stepPulseSyncCore r1 s1 i1) (stepPulseSyncCore r2 s2 i2) := by
-  unfold stepPulseSyncCore stepMultiReg1
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hi.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf
-
-theorem stepBlindXferCore_rel
-    {r1 : QExpr var1 fn1 .bool} {r2 : QExpr var2 fn2 .bool}
-    {s1 : QExpr var1 fn1 BlindXferState.qtype} {s2 : QExpr var2 fn2 BlindXferState.qtype}
-    {i1 : QExpr var1 fn1 .bool} {i2 : QExpr var2 fn2 .bool}
-    (hr : QExprRel Γv Γf r1 r2) (hs : QExprRel Γv Γf s1 s2) (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (stepBlindXferCore r1 s1 i1) (stepBlindXferCore r2 s2 i2) := by
-  unfold stepBlindXferCore stepPulseSyncCore stepMultiReg1
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hi.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf
-
-theorem stepBusSync64Core_rel
-    {r1 : QExpr var1 fn1 .bool} {r2 : QExpr var2 fn2 .bool}
-    {s1 : QExpr var1 fn1 BusSync64State.qtype} {s2 : QExpr var2 fn2 BusSync64State.qtype}
-    {i1 : QExpr var1 fn1 (.bits 64)} {i2 : QExpr var2 fn2 (.bits 64)}
-    (hr : QExprRel Γv Γf r1 r2) (hs : QExprRel Γv Γf s1 s2) (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (stepBusSync64Core r1 s1 i1) (stepBusSync64Core r2 s2 i2) := by
-  unfold stepBusSync64Core stepPulseSyncCore stepMultiReg1 stepMultiReg64
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hi.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf
-
-end RelLemmas
+/-! ## 4. `.Wf` Theorems (`<= std3`) -/
 
 theorem pulseSyncFn_wf : QFns.Wf pulseSyncFn :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)

@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
+import LeanQbe.T.Examples.Quartz.Elab.Notation
+meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CramAxiSoc
@@ -56,6 +58,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
@@ -134,27 +137,15 @@ cut-macro output bundle (inverting active-low `cena`/`cenb` chip-enables). -/
 def mboxCmdFromRamOut (o
   : (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.RamOut geom1024x32).interp) :
     (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Ram1w1rsCmd 10 32 0).interp :=
-  let macA := o.2.2.2.1
-  let macB := o.2.2.2.2.1
-  let wrEn : BitVec 1 := BitVec.ofBool (macB.2.1 == 0#1)
-  let rdEn : BitVec 1 := BitVec.ofBool (macA.2.1 == 0#1)
-  ((wrEn, 0#0, macB.2.2.2.1, macB.2.2.2.2.1, ()), (rdEn, macA.2.2.1, ()), ())
+  let wrEn : BitVec 1 := BitVec.ofBool (qget(o.macroB.cenb) == 0#1)
+  let rdEn : BitVec 1 := BitVec.ofBool (qget(o.macroA.cena) == 0#1)
+  ((wrEn, 0#0, qget(o.macroB.ab), qget(o.macroB.db), ()), (rdEn, qget(o.macroA.aa), ()), ())
 
 /-- Close the cut SRAM macro `bbOutQa0`/`bbOutQa1` read feedback pins of `CramAxiSocIn`
 with the behavioral `rdReg` outputs of `ram0` and `ram1`. -/
 def closeMboxRamInputs (inp : CramAxiSocIn.interp) (qa0 qa1 : BitVec 32) :
     CramAxiSocIn.interp :=
-  let ms := inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  let ms' : MboxSramExtIn.qtype.interp :=
-    (ms.1, ms.2.1, ms.2.2.1, ms.2.2.2.1, ms.2.2.2.2.1, ms.2.2.2.2.2.1,
-     ms.2.2.2.2.2.2.1, ms.2.2.2.2.2.2.2.1, qa0, qa1, ())
-  (inp.1, inp.2.1, inp.2.2.1, inp.2.2.2.1, inp.2.2.2.2.1, inp.2.2.2.2.2.1,
-   inp.2.2.2.2.2.2.1, inp.2.2.2.2.2.2.2.1, inp.2.2.2.2.2.2.2.2.1,
-   inp.2.2.2.2.2.2.2.2.2.1, inp.2.2.2.2.2.2.2.2.2.2.1,
-   inp.2.2.2.2.2.2.2.2.2.2.2.1, inp.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   inp.2.2.2.2.2.2.2.2.2.2.2.2.2.1, inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-   ms', ())
+  qupd(inp with mboxSram.bbOutQa0 := qa0, mboxSram.bbOutQa1 := qa1)
 
 /-- Product transition relation for `qCramAxiSoc ⊗ 2 × SyncRamState 10 32`:
 - Feeds `s.ram0.rdReg` and `s.ram1.rdReg` into `bbOutQa0`/`bbOutQa1`,
@@ -167,11 +158,9 @@ def SocWithMailboxRamsStep (inp : CramAxiSocIn.interp)
   let stepRes := qCramAxiSoc.stepFn s.soc inpClosed
   s'.soc = stepRes.1 ∧
   out = stepRes.2 ∧
-  (if inp.1.2.2.1 = 1#1 then
-    SyncRamStep expandUnmasked (mboxCmdFromRamOut
-      out.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) s.ram0 s'.ram0 ∧
-    SyncRamStep expandUnmasked (mboxCmdFromRamOut
-      out.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) s.ram1 s'.ram1
+  (if qget(inp.ticks.tickAclkNeg) = 1#1 then
+    SyncRamStep expandUnmasked (mboxCmdFromRamOut qget(out.mboxRam0)) s.ram0 s'.ram0 ∧
+    SyncRamStep expandUnmasked (mboxCmdFromRamOut qget(out.mboxRam1)) s.ram1 s'.ram1
   else
     s'.ram0 = s.ram0 ∧ s'.ram1 = s.ram1)
 
@@ -182,15 +171,16 @@ theorem socWithMailboxRamsStep_exists_next (inp : CramAxiSocIn.interp)
     ∃ s' out, SocWithMailboxRamsStep inp s s' out := by
   let inpClosed := closeMboxRamInputs inp s.ram0.rdReg s.ram1.rdReg
   let stepRes := qCramAxiSoc.stepFn s.soc inpClosed
-  by_cases hNeg : inp.1.2.2.1 = 1#1
+  let out := stepRes.2
+  by_cases hNeg : qget(inp.ticks.tickAclkNeg) = 1#1
   · obtain ⟨r0', hr0⟩ := SyncRamStep.exists_next expandUnmasked
-      (mboxCmdFromRamOut stepRes.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) s.ram0
+      (mboxCmdFromRamOut qget(out.mboxRam0)) s.ram0
     obtain ⟨r1', hr1⟩ := SyncRamStep.exists_next expandUnmasked
-      (mboxCmdFromRamOut stepRes.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) s.ram1
-    refine ⟨{ soc := stepRes.1, ram0 := r0', ram1 := r1' }, stepRes.2, rfl, rfl, ?_⟩
+      (mboxCmdFromRamOut qget(out.mboxRam1)) s.ram1
+    refine ⟨{ soc := stepRes.1, ram0 := r0', ram1 := r1' }, out, rfl, rfl, ?_⟩
     simp only [hNeg, ↓reduceIte]
     exact ⟨hr0, hr1⟩
-  · refine ⟨{ soc := stepRes.1, ram0 := s.ram0, ram1 := s.ram1 }, stepRes.2, rfl, rfl, ?_⟩
+  · refine ⟨{ soc := stepRes.1, ram0 := s.ram0, ram1 := s.ram1 }, out, rfl, rfl, ?_⟩
     simp only [hNeg, ↓reduceIte, and_self]
 
 /-- **Functional ATPG Erasure (`qCramAxiSoc_mboxSram_obs_irrelevant`):**
@@ -206,8 +196,8 @@ theorem qCramAxiSoc_mboxSram_obs_irrelevant_tuple
     (obs0 obs0' obs1 obs1' : (RamObsState geom1024x32.dataW).interp)
     (csr : CsrSubsysState.interp)
     (inp : CramAxiSocIn.interp)
-    (hBist : inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.1 = 0#1)
-    (hAtpg : inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.2.1 = 0#1) :
+    (hBist : qget(inp.mboxSram.cmBist) = 0#1)
+    (hAtpg : qget(inp.mboxSram.cmAtpg) = 0#1) :
     let r1 := qCramAxiSoc.stepFn (cb, ad0, ad1, fd, obs0,  obs1,  csr, ()) inp
     let r2 := qCramAxiSoc.stepFn (cb, ad0, ad1, fd, obs0', obs1', csr, ()) inp
     (r1.2, r1.1.1, r1.1.2.1, r1.1.2.2.1, r1.1.2.2.2.1, r1.1.2.2.2.2.2.2.1) =
@@ -215,10 +205,10 @@ theorem qCramAxiSoc_mboxSram_obs_irrelevant_tuple
   rcases inp with ⟨ticks, rst, jtag, aw, w, br, ar, rr, pRsp, m2w, m2r, irqs, extMb, cuExt,
                    trim, dbgOut, idleExt, ⟨aclk, trm, cmBist, cmAtpg, rc, rcb, rb0, rb1, qa0, qa1,
                      ⟨⟩⟩, ⟨⟩⟩
-  dsimp only at hBist hAtpg
+  dsimp only [QPath.get, QType.structGetAt] at hBist hAtpg
   subst hBist; subst hAtpg
   dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-  repeat rw [FastWf.bindQFns_interp]
+  repeat rw [bindQFns_interp]
   have hRam : ∀ (o1 o2 : (RamObsState geom1024x32.dataW).interp)
       (ri : (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers.RamIn geom1024x32).interp),
       ri.2.2.2.2.2.2.2.2.1 = 0#1 → ri.2.2.2.2.2.2.2.2.2.1 = 0#1 →
@@ -263,8 +253,8 @@ theorem qCramAxiSoc_mboxSram_obs_irrelevant
     (obs0 obs0' obs1 obs1' : (RamObsState geom1024x32.dataW).interp)
     (csr : CsrSubsysState.interp)
     (inp : CramAxiSocIn.interp)
-    (hBist : inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.1 = 0#1)
-    (hAtpg : inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.2.1 = 0#1) :
+    (hBist : qget(inp.mboxSram.cmBist) = 0#1)
+    (hAtpg : qget(inp.mboxSram.cmAtpg) = 0#1) :
     let r1 := qCramAxiSoc.stepFn (cb, ad0, ad1, fd, obs0,  obs1,  csr, ()) inp
     let r2 := qCramAxiSoc.stepFn (cb, ad0, ad1, fd, obs0', obs1', csr, ()) inp
     r1.2 = r2.2 ∧
@@ -309,15 +299,13 @@ theorem qCramAxiSoc_asyncRst_exact_1210_3
   dsimp only at hPos hAon hNeg hRst
   subst hPos; subst hAon; subst hNeg; subst hRst
   dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp]
+  repeat rw [bindQFns_interp]
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp]
   refine ⟨?_, rfl, rfl, rfl, rfl, rfl, ?_⟩
   · exact qCrossbarAsyncRst_eq_crossbarAsyncRst st.1
-  · exact csrSubsys_both_quiescent st.2.2.2.2.2.2.1 _ rfl rfl
+  · exact csrSubsys_both_quiescent qget(st.csrSubsys) _ rfl rfl
 
 /-! ## 3. Full 3-Domain Clock Quiescence (`4,313 aclk↑` + `1,362 always_on↑` + `128 aclk↓`) -/
 
@@ -329,9 +317,7 @@ theorem cramAxiSoc_csr_step_exists (st : CramAxiSocState.interp)
       (qCramAxiSoc.stepFn st inp).1.2.2.2.2.2.2.1 =
         (qCsrSubsys.stepFn st.2.2.2.2.2.2.1 csrIn).1 := by
   dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp]
+  repeat rw [bindQFns_interp]
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp]

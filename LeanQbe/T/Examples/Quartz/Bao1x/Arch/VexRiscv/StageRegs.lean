@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
@@ -36,7 +35,6 @@ Strictly RTL + `.Wf` proofs only (functional/invariant proofs live in
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 
@@ -326,35 +324,6 @@ theorem stageRegsState_exact_508 :
     PtwDbusShare.size = 2 ∧
     PipeStagesState.size = 508 ∧
     PipeStagesState.hasNoPadding = true := by decide
-
-theorem sliceMemInst_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (sliceMemInst i1) (sliceMemInst i2) := by
-  unfold sliceMemInst
-  refine .letE _ hi fun _ _ => ?_
-  quartz_wf_core
-
-theorem sliceWbInst_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {m1 m2 : _} (hm : QExprRel Γv Γf m1 m2) :
-    QEExprRel Γv Γf (sliceWbInst m1) (sliceWbInst m2) := by
-  unfold sliceWbInst
-  refine .letE _ hm fun _ _ => ?_
-  quartz_wf_core
-
-theorem stageRegsNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {r1 r2 s1 s2 a1 a2 d1 d2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (hs : QExprRel Γv Γf s1 s2)
-    (ha : QExprRel Γv Γf a1 a2) (hd : QExprRel Γv Γf d1 d2) :
-    QEExprRel Γv Γf (stageRegsNext r1 s1 a1 d1) (stageRegsNext r2 s2 a2 d2) := by
-  unfold stageRegsNext sliceMemInst sliceWbInst
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (ha.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hd.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf_core
 
 theorem qStageRegsStep_wf : qStageRegsStep.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)

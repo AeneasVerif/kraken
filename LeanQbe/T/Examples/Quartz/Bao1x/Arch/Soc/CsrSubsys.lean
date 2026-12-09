@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.IrqMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus
@@ -118,47 +117,7 @@ end
 
 @[expose] public section
 
-/-! ## 2. Self-Contained Modular `QFns` Composition (`bindQFns`, `QFnsRel.bindClosed`) -/
-
-/-- Splice a child `QFns` telescope as a local `letFn` without unfolding its body. -/
-def bindQFns {var : QType → Type} {fn : QType → QType → Type} {fa fb a b : QType}
-    (sub : QFns var fn fa fb) (cont : fn fa fb → QFns var fn a b) : QFns var fn a b :=
-  match sub with
-  | .letFn fnH argH body rest => .letFn fnH argH body (fun f => bindQFns (rest f) cont)
-  | .retFn fnH argH body      => .letFn fnH argH body cont
-
-theorem QFnsRel.bindWeak {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γs Γf : QFnCtx fn1 fn2} {fa fb a b : QType}
-    {s1 : QFns var1 fn1 fa fb} {s2 : QFns var2 fn2 fa fb}
-    (hs : QFnsRel Γs s1 s2)
-    (hsub : ∀ p, p ∈ Γs → p ∈ Γf)
-    {c1 : fn1 fa fb → QFns var1 fn1 a b} {c2 : fn2 fa fb → QFns var2 fn2 a b}
-    (hc : ∀ f1 f2, QFnsRel (⟨(fa, fb), (f1, f2)⟩ :: Γf) (c1 f1) (c2 f2)) :
-    QFnsRel Γf (bindQFns s1 c1) (bindQFns s2 c2) := by
-  induction hs generalizing Γf with
-  | letFn fnH argH hbody _ ih =>
-    refine .letFn fnH argH (fun x1 x2 => (hbody x1 x2).mono (fun _ h => h) hsub) ?_
-    intro f1 f2
-    refine ih f1 f2 (fun p hp => ?_) (fun g1 g2 => ?_)
-    · cases hp with
-      | head => exact .head _
-      | tail _ hp' => exact .tail _ (hsub _ hp')
-    · exact (hc g1 g2).mono (fun q hq => by
-        cases hq with
-        | head => exact .head _
-        | tail _ hq' => exact .tail _ (.tail _ hq'))
-  | retFn fnH argH hbody =>
-    exact .letFn fnH argH (fun x1 x2 => (hbody x1 x2).mono (fun _ h => h) hsub) hc
-
-theorem QFnsRel.bindClosed {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γf : QFnCtx fn1 fn2} {fa fb a b : QType}
-    {sub : ∀ var fn, QFns var fn fa fb} (hsub : QFns.Wf sub)
-    {c1 : fn1 fa fb → QFns var1 fn1 a b} {c2 : fn2 fa fb → QFns var2 fn2 a b}
-    (hc : ∀ f1 f2, QFnsRel (⟨(fa, fb), (f1, f2)⟩ :: Γf) (c1 f1) (c2 f2)) :
-    QFnsRel Γf (bindQFns (sub var1 fn1) c1) (bindQFns (sub var2 fn2) c2) :=
-  QFnsRel.bindWeak (hsub var1 var2 fn1 fn2) (fun _ h => nomatch h) hc
-
-/-! ## 3. Canonical `4,424`-FF State Type & Exact Flop Accounting -/
+/-! ## 2. Canonical `4,424`-FF State Type & Exact Flop Accounting -/
 
 /-- Complete closed-loop `4,424`-FF CSR subsystem state (`3,062 aclk↑` + `1,362 always_on↑`). -/
 abbrev CsrSubsysState : QType := .struct "CsrSubsysState"
@@ -225,21 +184,6 @@ def orIrqReadBanks {var fn} (banks : QExpr var fn (.array IrqBankState 20)) :
     let idx : QExpr var fn (.bits 5) := .const (BitVec.ofNat 5 k)
     (quartz| (($banks)[$idx]).aclk.readBank.datR ||| $(orIrqReadBanks banks k))
 
-private theorem orIrqReadBanks_rel
-    {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {b1 : QExpr var1 fn1 (.array IrqBankState 20)}
-    {b2 : QExpr var2 fn2 (.array IrqBankState 20)}
-    (hb : QExprRel Γv Γf b1 b2) :
-    ∀ n, QExprRel Γv Γf (orIrqReadBanks b1 n) (orIrqReadBanks b2 n)
-  | 0 => .const _
-  | k + 1 => by
-    dsimp only [orIrqReadBanks]
-    exact .binop _
-      (by repeat' first | exact hb | apply QExprRel.unop | apply QExprRel.binop
-                        | apply QExprRel.get | apply QExprRel.const)
-      (orIrqReadBanks_rel hb k)
-
 /-- Step and dual-clock-gate one `irqarray` bank `entry` via the shared `irqBankFn` kernel,
 returning the updated `20`-bank array and this bank's `irqOut` bit. -/
 def stepOneIrqBankInArr {var fn}
@@ -302,9 +246,9 @@ def stepIrqBankGroup4 {var fn}
 bound `IrqArray.irqBankStepFn` kernel. -/
 def irqClusterFn (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn IrqClusterIn IrqClusterOut :=
-  bindQFns (irqBankStepFn var fn) fun irqBankFn =>
-    (quartz|
-      fn step_irq_cluster (inp : IrqClusterIn) : IrqClusterOut :=
+  (quartz|
+    use irqBankFn := irqBankStepFn
+    fn step_irq_cluster (inp : IrqClusterIn) : IrqClusterOut :=
         let tkAclk := inp.ticks.tickAclk
         let tkAon  := inp.ticks.tickAon
         let rst    := inp.rst
@@ -363,21 +307,20 @@ def irqClusterFn (var : QType → Type) (fn : QType → QType → Type) :
 /-- Closed-loop `4,424`-FF dual-clock (`aclk↑` `3,062` FF + `always_on↑` `1,362` FF) CSR
 subsystem composing all clean V2 `Soc/*` peripherals with O(1) modular `QFns` binding. -/
 def qCsrSubsys : QSeqModule CsrSubsysIn.qtype CsrSubsysState CsrSubsysOut.qtype :=
-  mkSeq "csr_subsys" fun {var fn} =>
-    bindQFns (csrBridgeFn var fn) fun bridgeFn =>
-    bindQFns (irqClusterFn var fn) fun irqClustFn =>
-    bindQFns (mailboxSubsysFn var fn) fun mboxFn =>
-    bindQFns (ticktimerSusresStepFn var fn) fun ttSrFn =>
-    bindQFns (qCramsocTimer.step var fn) fun timerFn =>
-    bindQFns (qD11cTime.step var fn) fun d11Fn =>
-    bindQFns (qCoreUser.step var fn) fun coreUserFn =>
-    bindQFns (qIdleSleep.step var fn) fun idleSleepFn =>
-    bindQFns (qResetStatus.step var fn) fun rstStatFn =>
-    bindQFns (qDebugResetSync.step var fn) fun dbgRstFn =>
-    bindQFns (qCsrWtest.step var fn) fun wtestFn =>
+  mkSeq "csr_subsys" fun {_ _} =>
     (quartz|
-      fn step_csr_subsys (arg : .pair CsrSubsysState CsrSubsysIn.qtype) :
-          .pair CsrSubsysState CsrSubsysOut.qtype :=
+      use bridgeFn    := csrBridgeFn
+      use irqClustFn  := irqClusterFn
+      use mboxFn      := mailboxSubsysFn
+      use ttSrFn      := ticktimerSusresStepFn
+      use timerFn     := qCramsocTimer
+      use d11Fn       := qD11cTime
+      use coreUserFn  := qCoreUser
+      use idleSleepFn := qIdleSleep
+      use rstStatFn   := qResetStatus
+      use dbgRstFn    := qDebugResetSync
+      use wtestFn     := qCsrWtest
+      fn step_csr_subsys (arg) :=
         let (st, inp) := arg
         let tkAclk := inp.ticks.tickAclk
         let tkAon  := inp.ticks.tickAon

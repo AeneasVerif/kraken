@@ -62,47 +62,9 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 /-! ## 0. Local Helpers -/
 
-private theorem bv2_cases (x : BitVec 2) : x = 0#2 ∨ x = 1#2 ∨ x = 2#2 ∨ x = 3#2 := by
-  have h : x.toNat < 4 := x.isLt
-  match hx : x.toNat with
-  | 0 => left; exact BitVec.eq_of_toNat_eq hx
-  | 1 => right; left; exact BitVec.eq_of_toNat_eq hx
-  | 2 => right; right; left; exact BitVec.eq_of_toNat_eq hx
-  | 3 => right; right; right; exact BitVec.eq_of_toNat_eq hx
-  | _ + 4 => omega
-
 /-- 8-bit Hamming weight (popcount). -/
 def popcount8 (x : BitVec 8) : Nat :=
   (List.range 8).foldl (fun acc i => acc + if x.getLsbD i then 1 else 0) 0
-
-private theorem bindQFns_csr_interp {fa fb a b : QType}
-    (sub : QFns QType.interp QType.interpFn fa fb)
-    (cont : QType.interpFn fa fb → QFns QType.interp QType.interpFn a b)
-    (x : a.interp) :
-    (LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrSubsys.bindQFns sub cont).interp x =
-      (cont sub.interp).interp x := by
-  induction sub with
-  | letFn _ _ _ _ ih => exact ih _
-  | retFn _ _ _ => rfl
-
-private theorem QVec.qvecMap_modify_eq {α β : Type} (d : α) (f : α → β) (v' : α) :
-    {n : Nat} → (v : QVec α n) → (k : Nat) →
-    (f v' = f (QVec.getD d v k)) →
-    QVec.qvecMap f (QVec.modify v k (fun _ => v')) = QVec.qvecMap f v
-  | 0, .nil, _, _ => rfl
-  | _ + 1, .cons hd tl, 0, h => by
-    simp only [QVec.modify, QVec.qvecMap, QVec.getD] at h ⊢
-    rw [h]
-  | _ + 1, .cons hd tl, k + 1, h => by
-    simp only [QVec.modify, QVec.qvecMap, QVec.getD] at h ⊢
-    rw [QVec.qvecMap_modify_eq d f v' tl k h]
-
-private theorem qvec_modify_getD_self {α : Type} (d : α) :
-    {n : Nat} → (v : QVec α n) → (k : Nat) →
-    QVec.modify v k (fun _ => QVec.getD d v k) = v
-  | 0, .nil, _ => rfl
-  | _ + 1, .cons _ _, 0 => rfl
-  | _ + 1, .cons _ tl, k + 1 => by simp only [QVec.modify, QVec.getD, qvec_modify_getD_self d tl k]
 
 /-! ## 1. `CsrBus`: Bridge Reset, 1-Cycle PulseReg, & EventMgr Reset -/
 
@@ -451,11 +413,11 @@ private theorem stepOneIrqBankInArr_quiescent
   constructor
   · intro h0
     simp only [h0, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-    exact QVec.qvecMap_modify_eq (QPath.hole.plug IrqBankState).default Prod.fst _ arr (BitVec.ofNat
+    exact qvecMap_modify_eq (QPath.hole.plug IrqBankState).default Prod.fst _ arr (BitVec.ofNat
       5 entry.idx).toNat rfl
   · intro h0
     simp only [h0, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-    exact QVec.qvecMap_modify_eq (QPath.hole.plug IrqBankState).default (fun x =>
+    exact qvecMap_modify_eq (QPath.hole.plug IrqBankState).default (fun x =>
       x.2.1) _ arr (BitVec.ofNat 5 entry.idx).toNat rfl
 
 private theorem stepIrqBankGroup4_quiescent
@@ -490,7 +452,7 @@ private theorem irqCluster_quiescent (inp : IrqClusterIn.interp) :
       x.2.1) inp.2.2.2.2.1) := by
   rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, txn, irqBs, st, ⟨⟩⟩
   dsimp only [irqClusterFn]
-  rw [bindQFns_csr_interp]
+  rw [bindQFns_interp]
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, CsrSubsysTicks.qtype]
@@ -539,7 +501,7 @@ theorem csrSubsys_aclk_aon_quiescent
       st'.2.2.2.2.2.2.2.1.2.1 = st.2.2.2.2.2.2.2.1.2.1) := by
   rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut, idleM, ⟨⟩⟩
   dsimp only [QSeqModule.stepFn, qCsrSubsys, mkSeq]
-  repeat rw [bindQFns_csr_interp]
+  repeat rw [bindQFns_interp]
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, qClockGate]

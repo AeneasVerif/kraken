@@ -45,6 +45,24 @@ syntax (name := qfieldGetTerm) "qfield_get% " term:arg " @ " ident : term
 /-- Type-directed struct field update helper (`s..f1..f2 := v`). -/
 syntax (name := qfieldUpdTerm) "qfield_upd% " term:arg " @ " qfchain " := " term:arg : term
 
+/-- Field assignment `f1.f2 := val` inside `qupd(v with ...)`. -/
+declare_syntax_cat qvalUpdAssign
+syntax ident " := " term : qvalUpdAssign
+
+/-- Named struct field projection on a denotational Quartz value `v : T.interp`
+(e.g. `qget(out.mboxRam0)`, `qget(inp.mboxSram.bbOutQa0)`). Reduces definitionally by `rfl`. -/
+syntax:max (name := qvalGetIdentTerm) (priority := high) "qget(" ident ")" : term
+
+/-- Named struct field projection on a compound denotational Quartz value `(e : T.interp)`
+(e.g. `qget((stepFn st inp).2.mboxRam0)`). Reduces definitionally by `rfl`. -/
+syntax:max (name := qvalGetTerm) "qget(" term:max "." noWs ident ")" : term
+
+/-- Named struct field update on a denotational Quartz value `v : T.interp`
+(e.g. `qupd(inp with mboxSram.bbOutQa0 := qa0, mboxSram.bbOutQa1 := qa1)`).
+Reduces definitionally by `rfl`. -/
+syntax:max (name := qvalUpdTerm)
+  "qupd(" term " with " sepBy1(qvalUpdAssign, ", ") ")" : term
+
 /-- Entry point for combinational Quartz expressions (`QExpr` or `QFnExpr`). -/
 syntax "quartz_expr:(" qexpr ")" : term
 
@@ -437,6 +455,93 @@ def elabQFieldUpd : TermElab := fun stx expectedType? => do
     if let some exp := expectedType? then
       let _ ← isDefEq (← inferType res) exp
     return res
+  | _ => throwUnsupportedSyntax
+
+/-- Extract the underlying `QType` `t` from a Lean value type `ty` of the form `QType.interp t`
+(unfolding abbreviations above `QType.interp` without reducing `QType.interp` itself). -/
+private partial def extractQInterpType (ref : Syntax) (ty : Expr) : MetaM Expr := do
+  let ty ← instantiateMVars ty
+  match_expr ty with
+  | QType.interp t => return t
+  | _ =>
+    if let some ty' ← unfoldDefinition? ty then
+      extractQInterpType ref ty'
+    else
+      throwErrorAt ref "qget/qupd: expected value of type `QType.interp _`, got `{ty}`"
+
+private def mkQZeroUnitVal : Expr :=
+  mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 0) (mkNatLit 0)
+
+@[term_elab qvalGetIdentTerm]
+def elabQValGetIdent : TermElab := fun stx expectedType? => do
+  match stx with
+  | `(qvalGetIdentTerm| qget($id:ident)) =>
+    let comps := id.getId.eraseMacroScopes.components
+    if comps.length < 2 then
+      throwErrorAt id "qget: expected `var.field` or `var.f1.f2`, got `{id.getId}`"
+    -- Find shortest prefix that elaborates to a `QType.interp _` value (supports both
+    -- `qget(out.mboxRam0)` and `qget(s.soc.crossbar)` where `s` is a Lean structure).
+    let mut found? : Option (Expr × Expr × List String) := none
+    for splitIdx in [1:comps.length] do
+      if found?.isNone then
+        let pfxName := (comps.take splitIdx).foldl (fun acc n => Name.str acc n.toString) .anonymous
+        let baseId := mkIdentFrom id pfxName
+        let saved ← saveState
+        try
+          let vExpr ← elabTerm baseId none
+          synthesizeSyntheticMVarsNoPostponing
+          let vTy ← inferType vExpr
+          let structQTy ← extractQInterpType baseId vTy
+          found? := some (vExpr, structQTy, (comps.drop splitIdx).map Name.toString)
+        catch _ =>
+          restoreState saved
+    let some (vExpr, structQTy, fields) := found?
+      | throwErrorAt id "qget: could not find a `QType.interp _` prefix in `{id.getId}`"
+    let (pathExpr, leafTy) ← buildStructFieldPath structQTy fields
+    let res := mkApp4 (mkConst ``QPath.get) pathExpr leafTy vExpr mkQZeroUnitVal
+    if let some exp := expectedType? then
+      let _ ← isDefEq (← inferType res) exp
+    return res
+  | _ => throwUnsupportedSyntax
+
+@[term_elab qvalGetTerm]
+def elabQValGet : TermElab := fun stx expectedType? => do
+  match stx with
+  | `(qvalGetTerm| qget($vStx:term .$fId:ident)) =>
+    let fields := fId.getId.eraseMacroScopes.components.map Name.toString
+    let vExpr ← elabTerm vStx none
+    synthesizeSyntheticMVarsNoPostponing
+    let vTy ← inferType vExpr
+    let structQTy ← extractQInterpType vStx vTy
+    let (pathExpr, leafTy) ← buildStructFieldPath structQTy fields
+    let res := mkApp4 (mkConst ``QPath.get) pathExpr leafTy vExpr mkQZeroUnitVal
+    if let some exp := expectedType? then
+      let _ ← isDefEq (← inferType res) exp
+    return res
+  | _ => throwUnsupportedSyntax
+
+@[term_elab qvalUpdTerm]
+def elabQValUpd : TermElab := fun stx expectedType? => do
+  match stx with
+  | `(qvalUpdTerm| qupd($vStx:term with $[$assigns:qvalUpdAssign],*)) =>
+    let mut curExpr ← elabTerm vStx none
+    synthesizeSyntheticMVarsNoPostponing
+    let vTy ← inferType curExpr
+    let structQTy ← extractQInterpType vStx vTy
+    for a in assigns do
+      match a with
+      | `(qvalUpdAssign| $fId:ident := $rhsStx:term) =>
+        let fields := fId.getId.eraseMacroScopes.components.map Name.toString
+        let (pathExpr, leafTy) ← buildStructFieldPath structQTy fields
+        let leafLeanTy := mkApp (mkConst ``QType.interp) leafTy
+        let rhsExpr ← elabTermEnsuringType rhsStx leafLeanTy
+        synthesizeSyntheticMVarsNoPostponing
+        let lam ← withLocalDeclD `_ leafLeanTy fun uVar => mkLambdaFVars #[uVar] rhsExpr
+        curExpr := mkApp5 (mkConst ``QPath.upd) pathExpr leafTy curExpr mkQZeroUnitVal lam
+      | _ => throwErrorAt a "qupd: expected `field := value`"
+    if let some exp := expectedType? then
+      let _ ← isDefEq (← inferType curExpr) exp
+    return curExpr
   | _ => throwUnsupportedSyntax
 
 end LeanQbe.T.Examples.Quartz.Elab
