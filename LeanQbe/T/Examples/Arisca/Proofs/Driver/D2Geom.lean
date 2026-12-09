@@ -36,83 +36,34 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Parse
 
-private def reg64 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
-  ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m
-
-private def regPad32 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
-  ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m
-
-private def regPad8 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
-  ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m
-
-private theorem region_to_arrayPad {ty : Ty} {a : BitVec 64} (n : Nat)
-    (hfit : align8 (ty.bytes * n) ≤ 2 ^ 64)
-    (hconv : ∀ {a m}, region a (ty.bytes * n) m →
-      ∃ xs : List (Val ty), xs.length = n ∧ array (t := ty) a xs m)
-    {m : Mem 64} (hm : region a (align8 (ty.bytes * n)) m) :
-    ∃ xs : List (Val ty), xs.length = n ∧ arrayPad ty a xs m := by
-  have hle := align8_ge (ty.bytes * n)
-  rw [← region_merge_eq (n1 := ty.bytes * n)
-    (n2 := align8 (ty.bytes * n) - ty.bytes * n) (by omega) hfit] at hm
-  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-  obtain ⟨xs, hlen, harr⟩ := hconv h1
-  refine ⟨xs, hlen, ?_⟩
-  simp only [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, hlen]
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, harr, h2⟩
-
 @[local framecalc ←] private theorem reg64_of_region (a : BitVec 64) (n : Nat)
     (hfit : FC.Later (8 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (8 * n) m) :
-    reg64 a n m :=
-  region_to_array_u64 n hfit h
+    SlabChain.reg64 a n m :=
+  SlabChain.reg64_of_region hfit h
 
 @[local framecalc ←] private theorem regPad32_of_region (a : BitVec 64) (n : Nat)
     (hfit : FC.Later (align8 (4 * n) ≤ 2 ^ 64)) (m : Mem 64)
-    (h : region a (align8 (4 * n)) m) : regPad32 a n m :=
-  region_to_arrayPad (ty := i32) n (by simpa [Ty.bytes, Ty.size] using hfit)
-    (fun h => region_to_array_u32 n (by have := align8_ge (4 * n); omega)
-      (by simpa [Ty.bytes, Ty.size] using h))
-    (by simpa [Ty.bytes, Ty.size] using h)
+    (h : region a (align8 (4 * n)) m) : SlabChain.regPad32 a n m :=
+  SlabChain.regPad32_of_region hfit h
 
 @[local framecalc ←] private theorem regPad8_of_region (a : BitVec 64) (n : Nat)
     (hfit : FC.Later (align8 n ≤ 2 ^ 64)) (m : Mem 64)
-    (h : region a (align8 n) m) : regPad8 a n m :=
-  region_to_arrayPad (ty := i8) n (by simpa [Ty.bytes, Ty.size] using hfit)
-    (fun h => region_to_array_u8 n (by have := align8_ge n; omega)
-      (by simpa [Ty.bytes, Ty.size] using h))
-    (by simpa [Ty.bytes, Ty.size] using h)
+    (h : region a (align8 n) m) : SlabChain.regPad8 a n m :=
+  SlabChain.regPad8_of_region hfit h
 
 @[local framecalc →] private theorem reg64_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : reg64 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m := h
+    (h : SlabChain.reg64 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m :=
+  SlabChain.reg64_elim h
 
 @[local framecalc →] private theorem regPad32_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : regPad32 a n m) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m := h
+    (h : SlabChain.regPad32 a n m) :
+    ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m :=
+  SlabChain.regPad32_elim h
 
 @[local framecalc →] private theorem regPad8_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : regPad8 a n m) :
-    ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m := h
-
-private def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
-  | [] => emp
-  | (a, n) :: rs => region a n ⋆ regionSeq rs
-
-private def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
-  | [] => True
-  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
-
-private theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat))
-    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
-    (m : Mem 64) (hm : region a (rs.map Prod.snd).sum m) : regionSeq rs m := by
-  induction rs generalizing a m with
-  | nil => rw [regionSeq]; exact FC.region_len0 a 0 rfl m hm
-  | cons p rs ih =>
-    rcases hcon with ⟨rfl, hcon'⟩
-    have hm' : region p.1 (p.2 + (rs.map Prod.snd).sum) m := by simpa using hm
-    rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
-    obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm'
-    exact sep_iff.mpr ⟨m1, m2, hu, hd, h1,
-      ih (p.1 + BitVec.ofNat 64 p.2) hcon'
-        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2⟩
+    (h : SlabChain.regPad8 a n m) :
+    ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m :=
+  SlabChain.regPad8_elim h
 
 private theorem dyn_segs_sum (a4 a8 ap avo avs : Nat) :
     a4 + (a8 + (a8 + (ap + (a4 + (a8 + (a8 + (a8 + (a4 + (a8 + (a8 + (a8 + (ap + (ap +
@@ -174,7 +125,7 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
     dsimp only [dynEndTop, a4, a8, ap, avo, avs]
     rw [show align8 (4 * (cap + 1)) = align8 (4 * cap + 4) from by rw [Nat.mul_add]]
     omega
-  have hcon : Contig (s0.w + BitVec.ofNat 64 baseTop) rs :=
+  have hcon : SlabChain.Contig (s0.w + BitVec.ofNat 64 baseTop) rs :=
     ⟨rfl, by rw [hgeom.rs_m_eq, hs_w, addr_add_ofNat, Nat.add_sub_cancel' htop0],
       hgeom.rs_l_eq, hgeom.rs_h_eq, hgeom.rs_pool_eq, hgeom.tm0_eq,
       hgeom.ts0_eq, hgeom.tl0_eq, hgeom.th0_eq, hgeom.tm1_eq, hgeom.ts1_eq, hgeom.tl1_eq,
@@ -186,30 +137,32 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
   obtain ⟨m11, m12, hu1, hd1, h11, h12⟩ := sep_iff.mp h1
   obtain ⟨m111, m112, hu2, hd2, h111, h112⟩ := sep_iff.mp h11
-  have hm_rs : ((arCtxMem cx s ⋆ regionSeq rs) ⋆
+  have hm_rs : ((arCtxMem cx s ⋆ SlabChain.regionSeq rs) ⋆
       region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, sep_iff.mpr ⟨m11, m12, hu1, hd1,
       sep_iff.mpr ⟨m111, m112, hu2, hd2, h111,
-        region_to_regionSeq (s0.w + BitVec.ofNat 64 baseTop) rs hcon (by rw [hsum]; omega) m112
-          (hsum ▸ h112)⟩, h12⟩, h2⟩
+        SlabChain.region_to_regionSeq (s0.w + BitVec.ofNat 64 baseTop) rs hcon
+          (by rw [hsum]; omega) m112 (hsum ▸ h112)⟩, h12⟩, h2⟩
   have hap : ap = align8 (4 * (12 * cap)) := by dsimp only [ap]; unfold align8; omega
-  dsimp only [rs, regionSeq] at hm_rs
+  dsimp only [rs, SlabChain.regionSeq] at hm_rs
   rw [hap] at hm_rs
   have hregs : ((arCtxMem cx s ⋆
       region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
-      regPad32 s.rs_m cap ⋆ reg64 s.rs_l cap ⋆ reg64 s.rs_h cap ⋆
-      regPad32 s.rs_pool (12 * cap) ⋆
-      regPad32 (s.tm.getD 0 0#64) cap ⋆ reg64 (s.ts.getD 0 0#64) cap ⋆
-      reg64 (s.tl.getD 0 0#64) cap ⋆ reg64 (s.th.getD 0 0#64) cap ⋆
-      regPad32 (s.tm.getD 1 0#64) cap ⋆ reg64 (s.ts.getD 1 0#64) cap ⋆
-      reg64 (s.tl.getD 1 0#64) cap ⋆ reg64 (s.th.getD 1 0#64) cap ⋆
-      regPad32 (s.pool.getD 0 0#64) (12 * cap) ⋆
-      regPad32 (s.pool.getD 1 0#64) (12 * cap) ⋆
-      regPad32 s.qm cap ⋆ reg64 s.qs cap ⋆ reg64 s.ql cap ⋆ reg64 s.qh cap ⋆
-      regPad32 s.ix cap ⋆ regPad32 s.ix2 cap ⋆ regPad32 s.bx cap ⋆
-      regPad32 s.vq_off (cap + 1) ⋆ regPad32 s.vq (12 * cap) ⋆ regPad8 s.vq_skip cap ⋆
-      regPad32 s.rm cap ⋆ reg64 s.rl cap ⋆ reg64 s.rh cap ⋆ regPad32 s.rm2 cap ⋆
-      reg64 s.rl2 cap ⋆ reg64 s.rh2 cap ⋆ regPad32 s.rpool (12 * cap)) ⋆
+      SlabChain.regPad32 s.rs_m cap ⋆ SlabChain.reg64 s.rs_l cap ⋆
+      SlabChain.reg64 s.rs_h cap ⋆ SlabChain.regPad32 s.rs_pool (12 * cap) ⋆
+      SlabChain.regPad32 (s.tm.getD 0 0#64) cap ⋆ SlabChain.reg64 (s.ts.getD 0 0#64) cap ⋆
+      SlabChain.reg64 (s.tl.getD 0 0#64) cap ⋆ SlabChain.reg64 (s.th.getD 0 0#64) cap ⋆
+      SlabChain.regPad32 (s.tm.getD 1 0#64) cap ⋆ SlabChain.reg64 (s.ts.getD 1 0#64) cap ⋆
+      SlabChain.reg64 (s.tl.getD 1 0#64) cap ⋆ SlabChain.reg64 (s.th.getD 1 0#64) cap ⋆
+      SlabChain.regPad32 (s.pool.getD 0 0#64) (12 * cap) ⋆
+      SlabChain.regPad32 (s.pool.getD 1 0#64) (12 * cap) ⋆
+      SlabChain.regPad32 s.qm cap ⋆ SlabChain.reg64 s.qs cap ⋆ SlabChain.reg64 s.ql cap ⋆
+      SlabChain.reg64 s.qh cap ⋆ SlabChain.regPad32 s.ix cap ⋆ SlabChain.regPad32 s.ix2 cap ⋆
+      SlabChain.regPad32 s.bx cap ⋆ SlabChain.regPad32 s.vq_off (cap + 1) ⋆
+      SlabChain.regPad32 s.vq (12 * cap) ⋆ SlabChain.regPad8 s.vq_skip cap ⋆
+      SlabChain.regPad32 s.rm cap ⋆ SlabChain.reg64 s.rl cap ⋆ SlabChain.reg64 s.rh cap ⋆
+      SlabChain.regPad32 s.rm2 cap ⋆ SlabChain.reg64 s.rl2 cap ⋆ SlabChain.reg64 s.rh2 cap ⋆
+      SlabChain.regPad32 s.rpool (12 * cap)) ⋆
       region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m := by
     have htot := hgeom.top_eq; dsimp only [dynEndTop] at htot
     have hvo : align8 (4 * (cap + 1)) = align8 (4 * cap + 4) := by rw [Nat.mul_add]

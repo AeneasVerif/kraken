@@ -311,3 +311,178 @@ theorem SlabChain.balancedTree_to_region_eq {base : BitVec 64} {segs : List Slab
 end LeanQbe.T
 
 end
+
+/-! ## 5. Variable-Stride Contiguous `regionSeq`, Array-Region Views & `sepL` Casts -/
+
+namespace LeanQbe.T
+
+open Std Std.ExtHashMap
+
+namespace SlabChain
+
+/-- Sep-star of a variable-stride list of `(addr, byteLen)` regions. -/
+@[expose] public def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
+  | [] => emp
+  | p :: rs => region p.1 p.2 ⋆ regionSeq rs
+
+/-- Contiguity predicate stating that `rs` partitions `[a, a + sum)` without gaps. -/
+@[expose] public def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
+  | [] => True
+  | p :: rs => p.1 = a ∧ Contig (p.1 + BitVec.ofNat 64 p.2) rs
+
+/-- Split a contiguous `region a (rs.map Prod.snd).sum` into `SlabChain.regionSeq rs`. -/
+public theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
+    (m : Mem 64) (hm : region a (rs.map Prod.snd).sum m) : regionSeq rs m := by
+  induction rs generalizing a m with
+  | nil =>
+    dsimp only [regionSeq]
+    simpa only [List.map_nil, List.sum_nil, region_zero] using hm
+  | cons p rs ih =>
+    rcases hcon with ⟨rfl, hcon'⟩
+    have hm' : region p.1 (p.2 + (rs.map Prod.snd).sum) m := by simpa using hm
+    rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
+    dsimp only [regionSeq]
+    exact sep_mono2 (fun _ h => h)
+      (fun m2 h2 => ih (p.1 + BitVec.ofNat 64 p.2) hcon'
+        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) m hm'
+
+/-- Peel an `align8`-padded typed array segment from `region a (align8 (ty.bytes * n))`. -/
+public theorem region_to_arrayPad {ty : Ty} {a : BitVec 64} (n : Nat)
+    (hfit : align8 (ty.bytes * n) ≤ 2 ^ 64)
+    (hconv : ∀ {a m}, region a (ty.bytes * n) m →
+      ∃ xs : List (Val ty), xs.length = n ∧ array (t := ty) a xs m)
+    {m : Mem 64} (hm : region a (align8 (ty.bytes * n)) m) :
+    ∃ xs : List (Val ty), xs.length = n ∧
+      (SlabSeg.ofArrayAlign8 ty xs (ty.bytes * xs.length) rfl).pred a m := by
+  have hle := align8_ge (ty.bytes * n)
+  rw [← region_merge_eq (n1 := ty.bytes * n)
+    (n2 := align8 (ty.bytes * n) - ty.bytes * n) (by omega) hfit] at hm
+  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
+  obtain ⟨xs, hlen, harr⟩ := hconv h1
+  refine ⟨xs, hlen, ?_⟩
+  simp only [SlabSeg.ofArrayAlign8, SlabSeg.ofArray, hlen]
+  exact sep_iff.mpr ⟨m1, m2, hu, hd, harr, h2⟩
+
+/-- Convert a typed `array a xs` of `k` elements of `n = t.bytes` bytes into `region a (n * k)`. -/
+public theorem array_to_region {t : Ty} {a : BitVec 64} {xs : List (Val t)} {n k : Nat}
+    (hb : t.bytes = n) (hlen : xs.length = k) (hfit : n * k ≤ 2 ^ 64) {m : Mem 64}
+    (h : array (t := t) a xs m) : region a (n * k) m := by
+  subst hb; subst hlen
+  exact LeanQbe.T.array_to_region (t := t) hfit h
+
+/-- Left-associative separation-logic fold starting from `acc`. -/
+@[expose] public def sepFoldL (acc : Mem 64 → Prop) : List (Mem 64 → Prop) → Mem 64 → Prop
+  | [] => acc
+  | p :: ps => sepFoldL (acc ⋆ p) ps
+
+/-- Left-associative separation-logic fold over a list of heap predicates. -/
+@[expose] public def sepL : List (Mem 64 → Prop) → Mem 64 → Prop
+  | [] => emp
+  | p :: ps => sepFoldL p ps
+
+public theorem sepFoldL_eq (acc : Mem 64 → Prop) (ps : List (Mem 64 → Prop)) :
+    sepFoldL acc ps = (acc ⋆ sepL ps) := by
+  induction ps generalizing acc with
+  | nil => dsimp only [sepFoldL, sepL]; rw [sep_emp]
+  | cons p ps ih =>
+    cases ps with
+    | nil => rfl
+    | cons q rest =>
+      change sepFoldL (acc ⋆ p) (q :: rest) = _
+      rw [ih (acc ⋆ p), sep_assoc]
+      congr 1; exact (ih p).symm
+
+public theorem sepL_cons (p q : Mem 64 → Prop) (rest : List (Mem 64 → Prop)) :
+    sepL (p :: q :: rest) = (p ⋆ sepL (q :: rest)) :=
+  sepFoldL_eq p (q :: rest)
+
+public theorem sepFoldL_append (acc : Mem 64 → Prop) (xs ys : List (Mem 64 → Prop)) :
+    sepFoldL acc (xs ++ ys) = sepFoldL (sepFoldL acc xs) ys := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons x xs ih => exact ih (acc ⋆ x)
+
+public theorem sepL_append (xs ys : List (Mem 64 → Prop)) :
+    sepL (xs ++ ys) = (sepL xs ⋆ sepL ys) := by
+  cases xs with
+  | nil => simp [sepL, emp_sep]
+  | cons x xs =>
+    change sepFoldL x (xs ++ ys) = _
+    rw [sepFoldL_append, sepFoldL_eq]; rfl
+
+/-- Pair of heap predicates `(P, Q)` bundled with a point-wise entailment `∀ m, P m → Q m`. -/
+public abbrev RegCast :=
+  { p : (Mem 64 → Prop) × (Mem 64 → Prop) // ∀ m, p.1 m → p.2 m }
+
+public theorem sepFoldL_cast {acc acc' : Mem 64 → Prop} (hacc : ∀ m, acc m → acc' m)
+    (cs : List RegCast) : ∀ m, sepFoldL acc (cs.map (fun c => c.1.1)) m →
+      sepFoldL acc' (cs.map (fun c => c.1.2)) m := by
+  induction cs generalizing acc acc' with
+  | nil => exact fun _ hm => hacc _ hm
+  | cons c cs ih => exact fun _ hm => ih (fun _ h => sep_mono2 hacc c.2 _ h) _ hm
+
+/-- Monotonicity of `SlabChain.sepL` across a list of `SlabChain.RegCast` entailments. -/
+public theorem regCasts_mono (cs : List RegCast) {m : Mem 64}
+    (hm : sepL (cs.map (fun c => c.1.1)) m) : sepL (cs.map (fun c => c.1.2)) m := by
+  cases cs with
+  | nil => exact hm
+  | cons c cs => exact sepFoldL_cast c.2 cs _ hm
+
+/-- Existential unaligned `n`-element `i32` array predicate. -/
+public def reg32 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs m
+
+/-- Existential unaligned `n`-element `i64` array predicate. -/
+public def reg64 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m
+
+/-- Existential `align8`-padded `n`-element `i32` array predicate. -/
+public def regPad32 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 32), xs.length = n ∧
+    (SlabSeg.ofArrayAlign8 i32 xs (i32.bytes * xs.length) rfl).pred a m
+
+/-- Existential `align8`-padded `n`-element `i8` array predicate. -/
+public def regPad8 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 8), xs.length = n ∧
+    (SlabSeg.ofArrayAlign8 i8 xs (i8.bytes * xs.length) rfl).pred a m
+
+public theorem reg32_elim {a : BitVec 64} {n : Nat} {m : Mem 64} (h : reg32 a n m) :
+    ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs m := h
+
+public theorem reg64_elim {a : BitVec 64} {n : Nat} {m : Mem 64} (h : reg64 a n m) :
+    ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m := h
+
+public theorem regPad32_elim {a : BitVec 64} {n : Nat} {m : Mem 64} (h : regPad32 a n m) :
+    ∃ xs : List (BitVec 32), xs.length = n ∧
+      (SlabSeg.ofArrayAlign8 i32 xs (i32.bytes * xs.length) rfl).pred a m := h
+
+public theorem regPad8_elim {a : BitVec 64} {n : Nat} {m : Mem 64} (h : regPad8 a n m) :
+    ∃ xs : List (BitVec 8), xs.length = n ∧
+      (SlabSeg.ofArrayAlign8 i8 xs (i8.bytes * xs.length) rfl).pred a m := h
+
+public theorem reg32_of_region {a : BitVec 64} {n : Nat} (hfit : 4 * n ≤ 2 ^ 64)
+    {m : Mem 64} (h : region a (4 * n) m) : reg32 a n m :=
+  region_to_array_bits (b := 4) a n hfit h
+
+public theorem reg64_of_region {a : BitVec 64} {n : Nat} (hfit : 8 * n ≤ 2 ^ 64)
+    {m : Mem 64} (h : region a (8 * n) m) : reg64 a n m :=
+  region_to_array64 n hfit h
+
+public theorem regPad32_of_region {a : BitVec 64} {n : Nat} (hfit : align8 (4 * n) ≤ 2 ^ 64)
+    {m : Mem 64} (h : region a (align8 (4 * n)) m) : regPad32 a n m :=
+  region_to_arrayPad (ty := i32) n (by simpa [Ty.bytes, Ty.size] using hfit)
+    (fun h => region_to_array_bits (b := 4) _ n (by have := align8_ge (4 * n); omega)
+      (by simpa [Ty.bytes, Ty.size] using h))
+    (by simpa [Ty.bytes, Ty.size] using h)
+
+public theorem regPad8_of_region {a : BitVec 64} {n : Nat} (hfit : align8 n ≤ 2 ^ 64)
+    {m : Mem 64} (h : region a (align8 n) m) : regPad8 a n m :=
+  region_to_arrayPad (ty := i8) n (by simpa [Ty.bytes, Ty.size] using hfit)
+    (fun h => region_to_array_bits (b := 1) _ n (by have := align8_ge n; omega)
+      (by simpa [Ty.bytes, Ty.size] using h))
+    (by simpa [Ty.bytes, Ty.size] using h)
+
+end SlabChain
+
+end LeanQbe.T
