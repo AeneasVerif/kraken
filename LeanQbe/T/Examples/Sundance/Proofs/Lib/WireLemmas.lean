@@ -61,7 +61,12 @@ public theorem subLia_flags_partition (flags : UInt16) :
   · rintro rfl; exact ⟨rfl, rfl⟩
   · rintro rfl; exact ⟨rfl, rfl⟩
   · intro h0 h1
-    simp [routeAuxSubKind, StepOp.ofUInt16?_toUInt16, h0, h1]
+    unfold routeAuxSubKind
+    rw [StepOp.ofUInt16?_toUInt16]
+    unfold routeAuxSubKind.match_1
+    unfold routeAuxSubKind._sparseCasesOn_1 routeAuxSubKind._sparseCasesOn_2
+    dsimp only
+    rw [dite_eq_right h0, dite_eq_right h1]
 
 /-! ## 2. `LitMapEntry` & `BbTreeNode` Exact Byte Roundtrips -/
 
@@ -73,9 +78,9 @@ public theorem litMapEntry_ofBytesLE?_toBytesLE (e : LitMapEntry) :
   rcases e with ⟨v, t⟩
   have hv := u32OfBytesLE?_toBytesLE v
   have ht := u32OfBytesLE?_toBytesLE t
-  simp only [LitMapEntry.ofBytesLE?, LitMapEntry.toBytesLE, u32ToBytesLE,
+  dsimp only [LitMapEntry.ofBytesLE?, LitMapEntry.toBytesLE, u32ToBytesLE,
     List.cons_append, List.nil_append]
-  simp only [u32ToBytesLE] at hv ht
+  dsimp only [u32ToBytesLE] at hv ht
   rw [hv, ht]
   rfl
 
@@ -101,9 +106,9 @@ public theorem bbTreeNode_ofBytesLE?_toBytesLE (n : BbTreeNode) :
   have h3 := u32OfBytesLE?_toBytesLE w3
   have h4 := u32OfBytesLE?_toBytesLE w4
   have h5 := u32OfBytesLE?_toBytesLE w5
-  simp only [BbTreeNode.ofBytesLE?, BbTreeNode.toBytesLE, u32ToBytesLE,
+  dsimp only [BbTreeNode.ofBytesLE?, BbTreeNode.toBytesLE, u32ToBytesLE,
     List.cons_append, List.nil_append]
-  simp only [u32ToBytesLE] at h0 h1 h2 h3 h4 h5
+  dsimp only [u32ToBytesLE] at h0 h1 h2 h3 h4 h5
   rw [h0, h1, h2, h3, h4, h5]
   dsimp only [bind, Option.bind]
   rw [bbNodeTag_ofUInt32?_toUInt32]
@@ -140,14 +145,19 @@ public theorem encodeU32List_length (ws : List UInt32) :
 public theorem decodeU32ListAux_encode (ws acc : List UInt32) :
     decodeU32ListAux ws.length (encodeU32List ws) acc = some (acc.reverse ++ ws) := by
   induction ws generalizing acc with
-  | nil => simp [decodeU32ListAux, encodeU32List]
+  | nil => rw [List.append_nil]; rfl
   | cons w ws ih =>
     have hw := u32OfBytesLE?_toBytesLE w
-    simp only [List.length_cons, encodeU32List, List.flatMap_cons, u32ToBytesLE,
-      List.cons_append, List.nil_append, decodeU32ListAux]
-    simp only [u32ToBytesLE] at hw
+    rw [List.length_cons, encodeU32List, List.flatMap_cons]
+    dsimp only [u32ToBytesLE] at hw ⊢
+    rw [List.cons_append, List.cons_append, List.cons_append, List.cons_append, List.nil_append]
+    dsimp only [decodeU32ListAux]
     rw [hw]
-    simpa [encodeU32List, List.reverse_cons, List.append_assoc] using ih (w :: acc)
+    dsimp only
+    have hih := ih (w :: acc)
+    dsimp only [encodeU32List] at hih
+    rw [hih, List.reverse_cons, List.append_assoc]
+    rfl
 
 public theorem encodeU64List_length (ws : List UInt64) :
     (encodeU64List ws).length = 8 * ws.length := by
@@ -162,14 +172,19 @@ public theorem encodeU64List_length (ws : List UInt64) :
 public theorem decodeU64ListAux_encode (ws acc : List UInt64) :
     decodeU64ListAux ws.length (encodeU64List ws) acc = some (acc.reverse ++ ws) := by
   induction ws generalizing acc with
-  | nil => simp [decodeU64ListAux, encodeU64List]
+  | nil => rw [List.append_nil]; rfl
   | cons w ws ih =>
     have hw := u64OfBytesLE?_toBytesLE w
-    simp only [List.length_cons, encodeU64List, List.flatMap_cons, u64ToBytesLE, u32ToBytesLE,
-      List.cons_append, List.nil_append, decodeU64ListAux]
-    simp only [u64ToBytesLE, u32ToBytesLE, List.cons_append, List.nil_append] at hw
+    rw [List.length_cons, encodeU64List, List.flatMap_cons]
+    dsimp only [u64ToBytesLE, u32ToBytesLE, List.cons_append, List.nil_append] at hw ⊢
+    repeat rw [List.cons_append]
+    dsimp only [decodeU64ListAux]
     rw [hw]
-    simpa [encodeU64List, List.reverse_cons, List.append_assoc] using ih (w :: acc)
+    dsimp only
+    have hih := ih (w :: acc)
+    dsimp only [encodeU64List] at hih
+    rw [hih, List.reverse_cons, List.append_assoc]
+    rfl
 
 public theorem encodeLitMap_length (entries : Array LitMapEntry) :
     (encodeLitMap entries).length = litMapEntryBytes * entries.size := by
@@ -190,7 +205,7 @@ private theorem decodeLitMapAux_flatMap (es acc : List LitMapEntry) :
     decodeLitMapAux es.length (es.flatMap LitMapEntry.toBytesLE) acc =
       some (acc.reverse ++ es) := by
   induction es generalizing acc with
-  | nil => simp [decodeLitMapAux]
+  | nil => rw [List.append_nil]; rfl
   | cons e es ih =>
     have hlen : e.toBytesLE.length = litMapEntryBytes := litMapEntry_toBytesLE_length e
     have hge : ¬ (e.toBytesLE ++ es.flatMap LitMapEntry.toBytesLE).length < litMapEntryBytes := by
@@ -201,9 +216,12 @@ private theorem decodeLitMapAux_flatMap (es acc : List LitMapEntry) :
     have hdrop : (e.toBytesLE ++ es.flatMap LitMapEntry.toBytesLE).drop litMapEntryBytes =
         es.flatMap LitMapEntry.toBytesLE := by
       rw [← hlen, List.drop_left]
-    simp only [List.length_cons, List.flatMap_cons, decodeLitMapAux, hge, ↓reduceIte,
-      htake, hdrop, litMapEntry_ofBytesLE?_toBytesLE]
-    simpa [List.reverse_cons, List.append_assoc] using ih (e :: acc)
+    rw [List.length_cons, List.flatMap_cons]
+    dsimp only [decodeLitMapAux]
+    rw [ite_eq_right hge, htake, hdrop, litMapEntry_ofBytesLE?_toBytesLE]
+    dsimp only
+    rw [ih (e :: acc), List.reverse_cons, List.append_assoc]
+    rfl
 
 public theorem decodeLitMap?_encodeLitMap (entries : Array LitMapEntry) :
     decodeLitMap? (encodeLitMap entries) 0 entries.size = some entries := by
@@ -237,7 +255,7 @@ private theorem decodeBbTreeAux_flatMap (ns acc : List BbTreeNode) :
     decodeBbTreeAux ns.length (ns.flatMap BbTreeNode.toBytesLE) acc =
       some (acc.reverse ++ ns) := by
   induction ns generalizing acc with
-  | nil => simp [decodeBbTreeAux]
+  | nil => rw [List.append_nil]; rfl
   | cons n ns ih =>
     have hlen : n.toBytesLE.length = bbNodeBytes := bbTreeNode_toBytesLE_length n
     have hge : ¬ (n.toBytesLE ++ ns.flatMap BbTreeNode.toBytesLE).length < bbNodeBytes := by
@@ -248,9 +266,12 @@ private theorem decodeBbTreeAux_flatMap (ns acc : List BbTreeNode) :
     have hdrop : (n.toBytesLE ++ ns.flatMap BbTreeNode.toBytesLE).drop bbNodeBytes =
         ns.flatMap BbTreeNode.toBytesLE := by
       rw [← hlen, List.drop_left]
-    simp only [List.length_cons, List.flatMap_cons, decodeBbTreeAux, hge, ↓reduceIte,
-      htake, hdrop, bbTreeNode_ofBytesLE?_toBytesLE]
-    simpa [List.reverse_cons, List.append_assoc] using ih (n :: acc)
+    rw [List.length_cons, List.flatMap_cons]
+    dsimp only [decodeBbTreeAux]
+    rw [ite_eq_right hge, htake, hdrop, bbTreeNode_ofBytesLE?_toBytesLE]
+    dsimp only
+    rw [ih (n :: acc), List.reverse_cons, List.append_assoc]
+    rfl
 
 public theorem decodeBbTree?_encodeBbTree (nodes : Array BbTreeNode) :
     decodeBbTree? (encodeBbTree nodes) 0 nodes.size = some nodes := by
