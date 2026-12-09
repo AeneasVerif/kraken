@@ -951,7 +951,8 @@ private theorem opScr_rot_case {h : x64Mach.Host} {k : Nat}
     dsimp only [OpCode.wp, Ty.hasFloat, lift2] at hwp
     simp only [Bool.false_eq_true, ↓reduceIte] at hwp
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, hscr_eq⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq
     cases pb with
     | gpr _ | vec _ =>
       have hs0 : scrOut = [] := by rw [← hscr_eq]
@@ -1122,7 +1123,8 @@ private theorem opScr_funnel_case {h : x64Mach.Host} {k : Nat}
     obtain ⟨ha, hb, hc'⟩ := trel3 hvs
     dsimp only [OpCode.wp] at hwp
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, hscr_eq⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq
     cases pd with
     | vec _ => dsimp only [x64Op, emitCleanPair, Option.map, x64OpIns] at h0; cases h0
     | gpr rd =>
@@ -1227,7 +1229,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
   cases code
   all_goals first
     | (rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-       simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+       rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+       dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
        exact finishEmpty (fun {_ _ h1 h2} he => by
          first | (cases h1; done) | (cases h2; done) | (cases h1; cases h2; cases he)
                | (have hc : Ty.bits _ = .bool :=
@@ -1238,7 +1241,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     · rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
       obtain ⟨ha, hb⟩ := trel2 hvs; dsimp only [OpCode.wp, Ty.hasFloat, lift2] at hwp
       rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-      simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, hscr_eq⟩
+      rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+      dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq
       first
       | (dsimp only [x64Op, emitCleanPair, Option.map] at h0; cases h0)
       | (by_cases hk : (match pa, pb with
@@ -1407,7 +1411,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     have ha := trel1 hvs
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
     dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
     cases t with
     | float _ | pair _ _ => dsimp only [x64OpIns] at hc; cases hc
@@ -1457,7 +1462,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     have ha := trel1 hvs
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
     dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
     cases t1 <;> cases t2 <;> try (dsimp only [x64OpIns] at hc; cases hc)
     cases pd with
@@ -1494,7 +1500,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     have ha := trel1 hvs
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
     dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
     cases t <;> try (dsimp only [x64OpIns] at hc; cases hc)
     cases pd with
@@ -1514,7 +1521,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     have ha := trel1 hvs
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
     dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
     cases t with
     | float _ | pair _ _ => dsimp only [x64OpIns] at hc; cases hc
@@ -1545,7 +1553,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     have ha := trel1 hvs
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
     dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
     cases pd with
     | vec _ => dsimp only [x64OpIns] at hc; cases hc
@@ -1558,7 +1567,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     have ha := trel1 hvs
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
     dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
     cases pd with
     | vec _ => dsimp only [x64OpIns] at hc; cases hc
@@ -1578,7 +1588,8 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     have ha := trel1 hvs
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
+    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
     dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
     cases pd with
     | vec _ => dsimp only [x64OpIns] at hc; cases hc
@@ -1790,7 +1801,7 @@ theorem x64Gpr_opScr_noLab {scr : List (Reg64 × BitVec 64)} {sig rs : List Ty}
   cases code
   all_goals first
     | (rcases Option.map_eq_some_iff.mp h with ⟨⟨c0, cl0⟩, h0, hmk⟩
-       simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _⟩
+       rcases Prod.mk.inj hmk with ⟨hc_eq, _⟩; dsimp only at hc_eq; subst hc_eq
        exact emitCleanPair_noLab h0)
     | skip
   case add t | sub t | mul t | and t | or t | xor t | shl t | lshr t | ashr t =>
@@ -1805,7 +1816,7 @@ theorem x64Gpr_opScr_noLab {scr : List (Reg64 × BitVec 64)} {sig rs : List Ty}
         exact emitCleanPair_noLab h0
     all_goals
       rcases Option.map_eq_some_iff.mp h with ⟨⟨c0, cl0⟩, h0, hmk⟩
-      simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _⟩
+      rcases Prod.mk.inj hmk with ⟨hc_eq, _⟩; dsimp only at hc_eq; subst hc_eq
       exact emitCleanPair_noLab h0
   case cmp _ t _ _ =>
     cases t
