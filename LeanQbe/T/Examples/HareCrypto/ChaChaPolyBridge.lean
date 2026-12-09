@@ -776,10 +776,10 @@ public theorem aeadOpen_wp : ∀ args m Q X, aeadOpenEnvSpec args m Q X →
             List.replicate 88 0) (by rw [hptOutL, List.length_replicate]; exact hwsLe)
             (by rw [hptOutL]; dsimp only [ws72]; rw [hsub16]), hknSplit, hctSplit]
           dsimp only [Rf] at hm6; exact sep_ac hm6
-local macro "cwp" f:term "," fn:ident : tactic => `(tactic| exact fun xs m Q X h => $f _ xs m Q X
-  (by unfold $fn at h; simpa [chaChaPolyEnv, envEntry] using h))
-local macro "cwp0" f:term "," fn:ident : tactic => `(tactic| exact fun xs m Q X h => $f xs m Q X
-  (by unfold $fn at h; simpa [chaChaPolyEnv, envEntry] using h))
+local macro "cwp" f:term "," fn:ident : tactic =>
+  `(tactic| exact fun xs m Q X h => $f _ xs m Q X (by unfold $fn at h; exact h))
+local macro "cwp0" f:term "," fn:ident : tactic =>
+  `(tactic| exact fun xs m Q X h => $f xs m Q X (by unfold $fn at h; exact h))
 public theorem chaChaPolyMod_ok : ModuleOk chaChaPolyEnv chaChaPolyMod := by
   refine Module.moduleOk_of_checkAcyclic chaChaPolyMod_checkAcyclic (fun fn hfn => ?_)
     (fun fn hfn => ?_) <;> simp only [chaChaPolyMod, chaChaPolyFns, List.mem_cons, List.not_mem_nil,

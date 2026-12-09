@@ -45,32 +45,34 @@ open LeanQbe.T.Examples.Bignum (p0 p1 p2 p3 load4K_spec store4K_spec add4K_spec 
 local notation "K4" rs => B64 → B64 → B64 → B64 → Expr Val Cont rs
 local notation "K16" rs => B64 → B64 → B64 → B64 → B64 → B64 → B64 → B64 →
   B64 → B64 → B64 → B64 → B64 → B64 → B64 → B64 → Expr Val Cont rs
-@[expose] public section
 @[match_pattern] public abbrev i64_4 : List Ty := [.bits 64, .bits 64, .bits 64, .bits 64]
 @[match_pattern] public abbrev i64_5 : List Ty :=
   [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64]
 @[match_pattern] public abbrev i64_6 : List Ty :=
   [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64]
-def pointBounds (P : ExtPoint) : Prop := P.X < p25519 ∧ P.Y < p25519 ∧ P.Z < p25519 ∧ P.T < p25519
-def ptLimbsOk (x0 x1 x2 x3 y0 y1 y2 y3 z0 z1 z2 z3 t0 t1 t2 t3 : B64) (P : ExtPoint) : Prop := LV
-    [x0, x1, x2, x3] = P.X ∧ P.X < p25519 ∧ LV [y0, y1, y2, y3] = P.Y ∧ P.Y < p25519 ∧ LV [z0, z1,
-    z2, z3] = P.Z ∧ P.Z < p25519 ∧ LV [t0, t1, t2, t3] = P.T ∧ P.T < p25519
-def readScalar4Mem (p : B64) (xs : List (B64)) (m : Mem 64) : Prop :=
+public def pointBounds (P : ExtPoint) : Prop :=
+  P.X < p25519 ∧ P.Y < p25519 ∧ P.Z < p25519 ∧ P.T < p25519
+public def ptLimbsOk (x0 x1 x2 x3 y0 y1 y2 y3 z0 z1 z2 z3 t0 t1 t2 t3 : B64) (P : ExtPoint) :
+    Prop := LV [x0, x1, x2, x3] = P.X ∧ P.X < p25519 ∧ LV [y0, y1, y2, y3] = P.Y ∧
+  P.Y < p25519 ∧ LV [z0, z1, z2, z3] = P.Z ∧ P.Z < p25519 ∧ LV [t0, t1, t2, t3] = P.T ∧ P.T < p25519
+public def readScalar4Mem (p : B64) (xs : List (B64)) (m : Mem 64) : Prop :=
   xs.length = 4 ∧ ∃ R : MPred, (array64 p xs ⋆ R) m
-def ed25519ScalarmultBaseRawSpec : Spec i64_5 [] := fun (out32, k0, k1, k2, k3, ()) m Q _ => ∃
-    (out0 : List (B64)) (R : MPred), out0.length = 4 ∧ (array64 out32 out0 ⋆ R) m ∧ ∀ (rs :
+public def ed25519ScalarmultBaseRawSpec : Spec i64_5 [] := fun (out32, k0, k1, k2, k3, ()) m Q _ =>
+    ∃ (out0 : List (B64)) (R : MPred), out0.length = 4 ∧ (array64 out32 out0 ⋆ R) m ∧ ∀ (rs :
     List (B64)) (m' : Mem 64), rs.length = 4 → bytes64 rs = edPointEncode (edScalarmultBase (LV
     [k0, k1, k2, k3])) → (array64 out32 rs ⋆ R) m' → Q () m'
-def ed25519DerivePubkeySpec : Spec [i64, i64] [] := fun (out32, ph, ()) m Q _ => ∃ (hs out0 : List
-    (B64)) (R : MPred), hs.length = 4 ∧ out0.length = 4 ∧ (array64 out32 out0 ⋆ R) m ∧
+public def ed25519DerivePubkeySpec : Spec [i64, i64] [] := fun (out32, ph, ()) m Q _ => ∃ (hs out0 :
+    List (B64)) (R : MPred), hs.length = 4 ∧ out0.length = 4 ∧ (array64 out32 out0 ⋆ R) m ∧
     readScalar4Mem ph hs m ∧ ∀ (rs : List (B64)) (m' : Mem 64), rs.length = 4 → bytes64 rs =
     edDerivePubkeySpec (bytes64 hs) → (array64 out32 rs ⋆ R) m' → Q () m'
-def ed25519ScalarReduceSpec : Spec [i64, i64] [] := fun (out32, pin64, ()) m Q _ => ∃ (ins out0 :
+public def ed25519ScalarReduceSpec : Spec [i64, i64] [] :=
+  fun (out32, pin64, ()) m Q _ => ∃ (ins out0 :
     List (B64)) (R : MPred), ins.length = 8 ∧ out0.length = 4 ∧ (array64 out32 out0 ⋆ R) m
     ∧ (∃ R2, (array64 pin64 ins ⋆ R2) m) ∧ ∀ (rs : List (B64)) (m' : Mem 64), rs.length = 4 →
     bytes64 rs = edScalarReduceBytes (bytes64 ins) → (array64 out32 rs ⋆ R) m' → Q () m'
-def bytes6EnvSpec (req0 reqOut : Nat) (req1? : Option Nat) (extraOk : Bytes → Bytes → Prop) (outFn
-    : Bytes → Bytes → Bytes) : Spec [i64, i64, i64, i64, i64, i64] [i64] := fun (p0, l0, p1, l1,
+@[expose] public def bytes6EnvSpec (req0 reqOut : Nat) (req1? : Option Nat)
+    (extraOk : Bytes → Bytes → Prop) (outFn : Bytes → Bytes → Bytes) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] := fun (p0, l0, p1, l1,
     pout, lout, ()) m Q _ => ∃ (in0Bs in1Bs out0Bs : Bytes) (R : MPred), in0Bs.length ≤
     Native.maxNativeArenaBytes ∧ in1Bs.length ≤ Native.maxNativeArenaBytes ∧ out0Bs.length ≤
     Native.maxNativeArenaBytes ∧ extraOk in0Bs in1Bs ∧ (EA(in0Bs, p0) ⋆ EA(in1Bs, p1) ⋆ EA(out0Bs,
@@ -80,11 +82,11 @@ def bytes6EnvSpec (req0 reqOut : Nat) (req1? : Option Nat) (extraOk : Bytes → 
       (match req1? with | some r1 => in1Bs.length = r1 | none => True)) →
     (rc = 1#64 → outBs = outFn in0Bs in1Bs) → (rc = 0#64 →
     outBs = out0Bs) → (EA(outBs, pout) ⋆ EA(in0Bs, p0) ⋆ EA(in1Bs, p1) ⋆ R) m' → Q (rc, ()) m'
-def ed25519DerivePubkeyBytesSpec :=
+@[expose] public def ed25519DerivePubkeyBytesSpec :=
   bytes6EnvSpec 32 32 none (fun _ _ => True) (fun h _ => edDerivePubkeySpec h)
-def ed25519ScalarReduceBytesSpec :=
+@[expose] public def ed25519ScalarReduceBytesSpec :=
   bytes6EnvSpec 64 32 none (fun _ _ => True) (fun bs64 _ => edScalarReduceBytes bs64)
-def ed25519CoreEnv : Env
+@[expose] public def ed25519CoreEnv : Env
   | "fe_sqr", i64_4, i64_4 => X25519.feSqrSpec
   | "fe_mul_pt", i64_5, i64_4 => X25519.feMulPtSpec
   | "fe_add_pt", i64_5, i64_4 => X25519.feAddPtSpec
@@ -96,23 +98,22 @@ def ed25519CoreEnv : Env
   | "ed25519_derive_pubkey_bytes", i64_6, [.bits 64] => ed25519DerivePubkeyBytesSpec
   | "ed25519_scalar_reduce_bytes", i64_6, [.bits 64] => ed25519ScalarReduceBytesSpec
   | _, _, _ => fun _ _ _ _ => False
-def ed25519CoreMod : Module :=
+@[expose] public def ed25519CoreMod : Module :=
   let mk (name : Sym) (as : List Ty) : Extern := { name := name, as := as, rs := i64_4 }
   { fns := [ed25519ScalarmultBaseRawFn, ed25519DerivePubkeyFn, ed25519ScalarReduceFn,
       ed25519DerivePubkeyBytesFn, ed25519ScalarReduceBytesFn]
     externs := [mk "fe_sqr" i64_4, mk "fe_mul_pt" i64_5, mk "fe_add_pt" i64_5,
       mk "fe_sub_pt" i64_5, mk "fe_inv" i64_5]
     exits := [] }
-def tmpMem4 (p : B64) (R : MPred) (m : Mem 64) : Prop :=
+public def tmpMem4 (p : B64) (R : MPred) (m : Mem 64) : Prop :=
   ∃ tmp : List (B64), tmp.length = 4 ∧ (array64 p tmp ⋆ R) m
-abbrev FeHyp (s : Sym) (as : List Ty) (sp : Spec as i64_4) (Γ : Env) : Prop :=
+public abbrev FeHyp (s : Sym) (as : List Ty) (sp : Spec as i64_4) (Γ : Env) : Prop :=
   ∀ a m Q X, sp a m Q X → Γ s as i64_4 a m Q X
-abbrev FeSqrHyp := FeHyp "fe_sqr" i64_4 X25519.feSqrSpec
-abbrev FeMulHyp := FeHyp "fe_mul_pt" i64_5 X25519.feMulPtSpec
-abbrev FeAddHyp := FeHyp "fe_add_pt" i64_5 X25519.feAddPtSpec
-abbrev FeSubHyp := FeHyp "fe_sub_pt" i64_5 X25519.feSubPtSpec
-abbrev FeInvHyp := FeHyp "fe_inv" i64_5 X25519.feInvSpec
-end
+public abbrev FeSqrHyp := FeHyp "fe_sqr" i64_4 X25519.feSqrSpec
+public abbrev FeMulHyp := FeHyp "fe_mul_pt" i64_5 X25519.feMulPtSpec
+public abbrev FeAddHyp := FeHyp "fe_add_pt" i64_5 X25519.feAddPtSpec
+public abbrev FeSubHyp := FeHyp "fe_sub_pt" i64_5 X25519.feSubPtSpec
+public abbrev FeInvHyp := FeHyp "fe_inv" i64_5 X25519.feInvSpec
 private theorem p2e (a b c : Nat) (h : a + b = c := by decide) :
     (2 : Nat) ^ a * 2 ^ b = 2 ^ c := h ▸ (Nat.pow_add 2 a b).symm
 private theorem ed2D_limbs : LV [ed2D0, ed2D1, ed2D2, ed2D3] = ed2D := by decide
@@ -728,8 +729,7 @@ public theorem ed25519LinkedMod_ok : ModuleOk ed25519LinkedEnv ed25519LinkedMod 
       rcases hs with rfl | rfl | rfl | rfl | rfl <;> decide)
     (fun e he xs m P E hspec => by
       simp only [ed25519CoreMod, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl | rfl <;> simpa [ed25519CoreEnv, X25519.x25519Env]
-        using hspec)
+      rcases he with rfl | rfl | rfl | rfl | rfl <;> exact hspec)
 end Ed25519Bridge
 @[expose] public def cryptoCMod : Module :=
   (Crypto.Sha256.sha256Mod.linkExits Crypto.ChaChaPoly.chaChaPolyMod).linkExits

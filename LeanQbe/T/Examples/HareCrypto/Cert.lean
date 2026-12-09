@@ -158,15 +158,11 @@ private theorem edBytesHSpec_ok (req0 reqOut : Nat) (outFn : Bytes → Bytes →
 private theorem edDerivePubkeyHSpec_ok : FnOk cryptoCEnv edDerivePubkeyDecl.as edDerivePubkeyDecl.r
     edDerivePubkeyHSpec edDerivePubkeyDecl.name :=
   edBytesHSpec_ok 32 32 (fun h _ => edDerivePubkeySpec h) edDerivePubkeyDecl ⟨rfl, rfl⟩
-    fun _ _ _ _ h => Env.linkUnion_inr (by decide) (Env.linkUnion_inr (by decide) (by
-      simpa [edDerivePubkeyDecl, Ed25519Bridge.ed25519CoreEnv,
-        Ed25519Bridge.ed25519DerivePubkeyBytesSpec] using h))
+    fun _ _ _ _ h => Env.linkUnion_inr (by decide) (Env.linkUnion_inr (by decide) h)
 private theorem edScalarReduceHSpec_ok : FnOk cryptoCEnv edScalarReduceDecl.as edScalarReduceDecl.r
     edScalarReduceHSpec edScalarReduceDecl.name :=
   edBytesHSpec_ok 64 32 (fun bs _ => edScalarReduceBytes bs) edScalarReduceDecl ⟨rfl, rfl⟩
-    fun _ _ _ _ h => Env.linkUnion_inr (by decide) (Env.linkUnion_inr (by decide) (by
-      simpa [edScalarReduceDecl, Ed25519Bridge.ed25519CoreEnv,
-        Ed25519Bridge.ed25519ScalarReduceBytesSpec] using h))
+    fun _ _ _ _ h => Env.linkUnion_inr (by decide) (Env.linkUnion_inr (by decide) h)
 public abbrev SliceCont (V L : HareTy → Type) (F : List HareTy → HareTy → Type)
     (ret t : HareTy) : List String → Type
   | [] => HExpr V L F ret t | _ :: rest => V HareTy.u8.slice → SliceCont V L F ret t rest
@@ -203,7 +199,7 @@ private theorem bindSlices_wp (ret t : HareTy) {nm fs ds} {Q : HPost t} {PR : HP
     PR A (applySlices vs ms k) m → HWp(ret) ds Q PR A (bindSlices (V := HVal) vs ms k) m
   | [], _, h => h
   | ⟨_, _⟩ :: r, _, h => by
-      simpa [bindSlices, Frontend.Hare.Expr.Wp] using bindSlices_wp ret t vs r _ h
+      dsimp only [bindSlices, Frontend.Hare.Expr.Wp]; exact bindSlices_wp ret t vs r _ h
 @[expose] public def withReqSlices {V L F ret t} (nm : String) (ns : List String)
     (p : V (slicesReqTy nm ns).ptr)
     (k : SliceCont V L F ret t ((sliceMems ns).map Sigma.fst)) : HExpr V L F ret t :=
@@ -316,7 +312,7 @@ private theorem subslice_wp {ret ds PR A m} {Q : HPost (.slice .u8)} {s : SliceV
     hi.toNat) (hhi : hi.toNat ≤ n) (hQ : ∀ sub, SliceValid sub (hi.toNat - lo.toNat) → SliceNoWrap
     sub (hi.toNat - lo.toNat) → (0 < hi.toNat - lo.toNat → sub.dataAddr = s.dataAddr + b64
     lo.toNat) → Q sub m) : HWp(ret) ds Q PR A (.subslice (.var s) eLo eHi) m := by
-  simp only [Frontend.Hare.Expr.Wp]; rw [hloE, hhiE]
+  dsimp only [Frontend.Hare.Expr.Wp]; rw [hloE, hhiE]
   simp only [hlo, Nat.le_trans hhi (Nat.le_of_eq hv.1), and_self, ↓reduceIte]
   have hsv := subslice_valid hv hnw hlo hhi; dsimp only at hsv; cases hd : s.data
   · simp only [hd] at hsv
