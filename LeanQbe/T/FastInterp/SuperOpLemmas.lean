@@ -299,7 +299,7 @@ private theorem verifyScanLoop_spec (P : Prog) (tgts : Array Bool) (plan : Array
               · next h1 =>
                 have hok := hloop.1
                 simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hok
-                exact ⟨h1, hok.1.1.1.1, hok.1.1.1.2, hok.1.1.2, hok.1.2, hok.2⟩
+                exact ⟨h1, hok.1.1.1.1.1, hok.1.1.1.1.2, hok.1.1.1.2, hok.1.1.2, hok.1.2⟩
               · cases hloop.1
             | triple k1 k2 k3 =>
               rw [hsh] at hloop
@@ -308,9 +308,9 @@ private theorem verifyScanLoop_spec (P : Prog) (tgts : Array Bool) (plan : Array
               · next h2 =>
                 have hok := hloop.1
                 simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hok
-                exact ⟨h2, hok.1.1.1.1.1.1.1.1, hok.1.1.1.1.1.1.1.2,
-                  hok.1.1.1.1.1.1.2, hok.1.1.1.1.1.2, hok.1.1.1.1.2,
-                  hok.1.1.1.2, hok.1.1.2, hok.1.2, hok.2⟩
+                exact ⟨h2, hok.1.1.1.1.1.1.1.1.1, hok.1.1.1.1.1.1.1.1.2,
+                  hok.1.1.1.1.1.1.1.2, hok.1.1.1.1.1.1.2, hok.1.1.1.1.1.2,
+                  hok.1.1.1.1.2, hok.1.1.1.2, hok.1.1.2, hok.1.2⟩
               · cases hloop.1
       · exact verifyScanLoop_spec P tgts plan hp ht (i + 1) hloop.2 pc (by omega) hpc hnz
     · next hnot => exact absurd hi hnot
@@ -399,13 +399,15 @@ private theorem verifySuperWordsLoop_spec (P : Prog) (tgts : Array Bool) (words 
         | .pair _ k2 =>
           ∃ (h1 : pc + 1 < P.code.size),
             tgts[pc + 1]'(ht ▸ h1) = false ∧
-            words[(pc + 1) * 8]'(by omega) = k2.opcode
+            words[(pc + 1) * 8]'(by omega) = k2.opcode ∧
+            checkSuperChainPairWords desc.chain words pc (by omega) = true
         | .triple _ k2 k3 =>
           ∃ (h2 : pc + 2 < P.code.size),
             tgts[pc + 1]'(ht ▸ (by omega)) = false ∧
             tgts[pc + 2]'(ht ▸ h2) = false ∧
             words[(pc + 1) * 8]'(by omega) = k2.opcode ∧
-            words[(pc + 2) * 8]'(by omega) = k3.opcode
+            words[(pc + 2) * 8]'(by omega) = k3.opcode ∧
+            checkSuperChainTripleWords desc.chain words pc (by omega) = true
   | i, hloop, pc, hipc, hpc, desc, hdesc => by
     unfold verifySuperWordsLoop at hloop
     have hi : i < P.code.size := Nat.lt_of_le_of_lt hipc hpc
@@ -423,7 +425,7 @@ private theorem verifySuperWordsLoop_spec (P : Prog) (tgts : Array Bool) (words 
           · next h1 =>
             have hok := hloop.1
             simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hok
-            exact ⟨h1, hok.1, hok.2⟩
+            exact ⟨h1, hok.1.1, hok.1.2, hok.2⟩
           · cases hloop.1
         | triple k1 k2 k3 =>
           rw [hsh] at hloop
@@ -432,7 +434,7 @@ private theorem verifySuperWordsLoop_spec (P : Prog) (tgts : Array Bool) (words 
           · next h2 =>
             have hok := hloop.1
             simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hok
-            exact ⟨h2, hok.1.1.1, hok.1.1.2, hok.1.2, hok.2⟩
+            exact ⟨h2, hok.1.1.1.1, hok.1.1.1.2, hok.1.1.2, hok.1.2, hok.2⟩
           · cases hloop.1
       · exact verifySuperWordsLoop_spec P tgts words ht hw (i + 1) hloop.2 pc (by omega) hpc
           desc hdesc
@@ -522,18 +524,49 @@ public theorem verifySuperWords_sound {P : Prog} {words : ByteArray}
   cases hsh : desc.shape with
   | pair k1 k2 =>
     rw [hsh] at hm hwf
-    obtain ⟨h1, ht1, hw1⟩ := hm
+    obtain ⟨h1, ht1, hw1, _⟩ := hm
     refine ⟨h1, fun hit => ?_, hwf, hw1⟩
     have hcomp := computeSuperTargets_complete h1 hit
     rw [ht1] at hcomp; cases hcomp
   | triple k1 k2 k3 =>
     rw [hsh] at hm hwf
-    obtain ⟨h2, ht1, ht2, hw1, hw2⟩ := hm
+    obtain ⟨h2, ht1, ht2, hw1, hw2, _⟩ := hm
     refine ⟨h2, fun hit1 => ?_, fun hit2 => ?_, hwf.1, hwf.2, hw1, hw2⟩
     · have hcomp := computeSuperTargets_complete (by omega : pc + 1 < P.code.size) hit1
       rw [ht1] at hcomp; cases hcomp
     · have hcomp := computeSuperTargets_complete h2 hit2
       rw [ht2] at hcomp; cases hcomp
+
+/-- Extract the byte-level `SuperChain` register-chaining proof for any validated superop site. -/
+public theorem verifySuperWords_chain_sound {P : Prog} {words : ByteArray}
+    (h : verifySuperWords P words = true)
+    {pc : Nat} (hpc : pc < P.code.size) {desc : SuperDesc}
+    (hdesc : superDescOfOp?
+      (words[pc * 8]'(by have := verifySuperWords_size h; omega)) = some desc) :
+    match desc.shape with
+    | .pair _ _ =>
+      ∃ (_ : pc + 1 < P.code.size),
+        checkSuperChainPairWords desc.chain words pc
+          (by have := verifySuperWords_size h; omega) = true
+    | .triple _ _ _ =>
+      ∃ (_ : pc + 2 < P.code.size),
+        checkSuperChainTripleWords desc.chain words pc
+          (by have := verifySuperWords_size h; omega) = true := by
+  have ht := computeSuperTargets_size P
+  have hw := verifySuperWords_size h
+  have hloop := verifySuperWords_loop h
+  have hm :=
+    verifySuperWordsLoop_spec P (computeSuperTargets P) words ht hw 0 hloop
+      pc (Nat.zero_le _) hpc desc hdesc
+  cases hsh : desc.shape with
+  | pair k1 k2 =>
+    rw [hsh] at hm
+    obtain ⟨h1, _, _, hch⟩ := hm
+    exact ⟨h1, hch⟩
+  | triple k1 k2 k3 =>
+    rw [hsh] at hm
+    obtain ⟨h2, _, _, _, _, hch⟩ := hm
+    exact ⟨h2, hch⟩
 
 /-! ## 2. `Acc (Relation.TransGen R)` & Multi-Step VM Composition Lemmas -/
 

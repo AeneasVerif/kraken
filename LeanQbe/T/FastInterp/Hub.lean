@@ -85,6 +85,9 @@ public import LeanQbe.T.FastInterp.Pack64NatGcd
 public import LeanQbe.T.FastInterp.Pack64NatGcdLemmas
 public import LeanQbe.T.FastInterp.Pack64StdKernel
 public import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
+public import LeanQbe.T.FastInterp.Pack64SuperChain
+public import LeanQbe.T.FastInterp.Pack64SuperChainLemmas
+public import LeanQbe.T.FastInterp.Pack64SuperChainLemmas2
 public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.Pack64VMStepSound

@@ -372,4 +372,72 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
     checkPacked pf ppf && ppf.cold.isEmpty &&
     pfLive.code == pLiveAddr.code && semOk
 
+/-! ## 6. Chain-Validated Superinstructions & `verifySuperDead` Tamper Rejection (FI-ROAD-6b) -/
+
+#guard
+  let m64 : UInt64 := 0xffffffffffffffff
+  let m32 : UInt64 := 0xffffffff
+  -- (a) Valid `op=2` (`shlI64+addM64+ld8` with dead `d1=3`), `op=23` (`cmpIult32+jnz` dead `d1=6`),
+  --     `op=15` (`addI64+jult` `d1!=s1,s2`), and `op=79` (`addI32+jult` `d1==s1,!=s2`).
+  let pChain : Prog := {
+    code := #[
+      .shlI 3 1 3 m64,
+      .addM 4 0 3 m64,
+      .ld8 5 4 m64,
+      .cmpI 2 6 5 10 0,
+      .jnz 6 9,
+      .addI 7 4 8 m64,
+      .jult 5 2 9,
+      .addI 1 1 1 m32,
+      .jult 1 2 9,
+      .ret 5]
+    fns := #[⟨0, 10, 3, 1, 8⟩]
+    fnNames := #["chain_pos"] }
+  let ppChain := packProg pChain
+  -- (b) Live `d1=3` on `shlI64+addM64+ld8`: must fall back from `op=2` to `op=5`, and forging
+  --     `op=2` must be rejected by `verifySuperDead` / `checkPacked`!
+  let pLiveD1 : Prog := {
+    code := #[
+      .shlI 3 1 3 m64,
+      .addM 4 0 3 m64,
+      .ld8 5 4 m64,
+      .ret 3]
+    fns := #[⟨0, 4, 2, 1, 6⟩]
+    fnNames := #["live_d1"] }
+  let ppLiveD1 := packProg pLiveD1
+  let ppForge2 := { ppLiveD1 with words := ppLiveD1.words.set! 0 2 }
+  -- (c) Live `d1=2` on branch target of `cmpIult32+jnz`: must NOT emit `op=23`, and forging
+  --     `op=23` must be rejected by `verifySuperDead` / `checkPacked`!
+  let pLiveBr : Prog := {
+    code := #[
+      .cmpI 2 2 0 10 0,
+      .jnz 2 3,
+      .ret 0,
+      .ret 2]
+    fns := #[⟨0, 4, 1, 1, 3⟩]
+    fnNames := #["live_br"] }
+  let ppLiveBr := packProg pLiveBr
+  let ppForge23 := { ppLiveBr with words := ppLiveBr.words.set! 0 23 }
+  -- (d) Broken register chain (`d1=3 != s3=1` in `shlI64+addM64+ld4`): forging `op=7` must be
+  --     rejected by `verifySuperWords` AND `checkPacked`!
+  let pBadChain : Prog := {
+    code := #[
+      .shlI 3 1 2 m64,
+      .addM 4 0 1 m64,
+      .ld4 5 4 m32,
+      .ret 5]
+    fns := #[⟨0, 4, 2, 1, 6⟩]
+    fnNames := #["bad_chain"] }
+  let ppBad := packProg pBadChain
+  let ppForge7 := { ppBad with words := ppBad.words.set! 0 7 }
+  checkPacked pChain ppChain &&
+    ppChain.words[0]! == 2 && ppChain.words[3 * 8]! == 23 &&
+    ppChain.words[5 * 8]! == 15 && ppChain.words[7 * 8]! == 79 &&
+    checkPacked pLiveD1 ppLiveD1 && ppLiveD1.words[0]! == 5 &&
+    !verifySuperDead pLiveD1 ppForge2 && !checkPacked pLiveD1 ppForge2 &&
+    checkPacked pLiveBr ppLiveBr && ppLiveBr.words[0]! != 23 &&
+    !verifySuperDead pLiveBr ppForge23 && !checkPacked pLiveBr ppForge23 &&
+    checkPacked pBadChain ppBad && ppBad.words[0]! != 7 &&
+    !verifySuperWords pBadChain ppForge7.words && !checkPacked pBadChain ppForge7
+
 end LeanQbeTest.T.FastInterp.Pack64.CfgAndOps

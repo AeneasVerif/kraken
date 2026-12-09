@@ -516,18 +516,95 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.stepPackLimbStdInv_eq
 
 /-- info:
-'LeanQbe.T.FastInterp.stepSuperPairInv_sound'
+'LeanQbe.T.FastInterp.checkPacked_verifySuperDead'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepSuperPairInv_sound
+#print axioms LeanQbe.T.FastInterp.checkPacked_verifySuperDead
 
 /-- info:
-'LeanQbe.T.FastInterp.stepSuperTripleInv_sound'
+'LeanQbe.T.FastInterp.execSup2_sound'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepSuperTripleInv_sound
+#print axioms LeanQbe.T.FastInterp.execSup2_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup7_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup7_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup14_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup14_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup15_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup15_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup23_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup23_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup33_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup33_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup38_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup38_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup40_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup40_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup52_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup52_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup56_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup56_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup71_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup71_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.execSup79_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSup79_sound
 
 /-- info:
 'LeanQbe.T.FastInterp.stepPackLimbK_spec'
