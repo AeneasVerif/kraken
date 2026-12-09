@@ -52,7 +52,7 @@ if [ "$HAS_QBE_ABLATION" = "1" ]; then
   rm -rf "$OUT/qbe-src"
   cp -r "$QBE_SRC" "$OUT/qbe-src"
 
-  python3 - "$OUT/qbe-src" <<'PY'
+  python3 -B - "$OUT/qbe-src" <<'PY'
 import sys, pathlib
 d = pathlib.Path(sys.argv[1])
 

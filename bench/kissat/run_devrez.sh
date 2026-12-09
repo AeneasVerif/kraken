@@ -88,7 +88,7 @@ echo "RESOLVED COMPUTE_FQDN=$COMPUTE_FQDN"
 head -n 25 "$OUT_DIR/host_meta.txt"
 
 # Stage binaries + static C runner + suite onto remote host
-python3 - "$BINS_DIR" "$SUITE_DIR" "$REMOTE_DIR" \
+python3 -B - "$BINS_DIR" "$SUITE_DIR" "$REMOTE_DIR" \
   "$OUT_DIR/solvers_remote.tsv" "$OUT_DIR/cnfs_remote.tsv" <<'PY'
 import json, os, sys
 bdir, sdir, rdir, sout, cout = sys.argv[1:6]

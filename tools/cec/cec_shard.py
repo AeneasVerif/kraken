@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 CEC2_MAGIC = 0x32434543
 CEH2_MAGIC = 0x32484543
@@ -29,6 +30,7 @@ HYBRID_TAGS = {OP_EQUIV_ART_CUT, OP_RE_STRASH, OP_EQUIV_ART_CUT_AUX}
 CEC2_VER = 2
 CEC_MAX_NODES = 0x04000000
 CEC_MAX_OUT = 1048576
+DEFAULT_SHARD_TIMEOUT_SEC = 600.0
 
 try:
     import aig_rmap_gen as _rmap_mod
@@ -755,6 +757,36 @@ def ceh2_has_art_cut(hints_path: pathlib.Path) -> bool:
 ceh2_has_hybrid_hints = ceh2_has_art_cut
 
 
+def _normalize_shard_timeout(shard_timeout: float | None) -> float | None:
+    if shard_timeout is None or shard_timeout <= 0:
+        return None
+    return float(shard_timeout)
+
+
+def _run_stage_with_timeout(
+    cmd: list[str],
+    stage: str,
+    shard_timeout: float | None,
+    deadline: float | None,
+) -> tuple[subprocess.CompletedProcess[str] | None, str]:
+    rem: float | None = None
+    if shard_timeout is not None:
+        if deadline is not None:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return None, f"{stage} timed out after {shard_timeout:g}s"
+        else:
+            rem = shard_timeout
+    try:
+        res = subprocess.run(
+            cmd, capture_output=True, text=True, check=False, timeout=rem
+        )
+    except subprocess.TimeoutExpired:
+        limit_desc = f"{shard_timeout:g}s" if shard_timeout is not None else "timeout"
+        return None, f"{stage} timed out after {limit_desc}"
+    return res, ""
+
+
 def _run_one_shard(
     entry: dict[str, object],
     sweeper: str,
@@ -762,19 +794,26 @@ def _run_one_shard(
     cec_hyb_cli: str | None,
     work_mb: int | None,
     extra_sweeper_args: list[str],
+    shard_timeout: float | None = DEFAULT_SHARD_TIMEOUT_SEC,
 ) -> tuple[object, int, str]:
     idx = entry["index"]
     prob = pathlib.Path(str(entry["path"]))
     hints = prob.with_suffix(".ceh2")
+    eff_timeout = _normalize_shard_timeout(shard_timeout)
+    deadline = (time.monotonic() + eff_timeout) if eff_timeout is not None else None
     sw_cmd = [*shlex.split(sweeper), str(prob), str(hints), *extra_sweeper_args]
-    sw_res = subprocess.run(sw_cmd, capture_output=True, text=True, check=False)
+    sw_res, sw_err = _run_stage_with_timeout(sw_cmd, "sweeper", eff_timeout, deadline)
+    if sw_res is None:
+        return idx, 0, sw_err
     if sw_res.returncode != 0:
         return idx, 0, f"sweeper failed rc={sw_res.returncode}: {sw_res.stderr.strip()}"
     use_cli = cec_hyb_cli if (cec_hyb_cli and ceh2_has_art_cut(hints)) else cec_cli
     cli_cmd = [*shlex.split(use_cli), str(prob), str(hints)]
     if work_mb is not None:
         cli_cmd.extend(["--work-mb", str(work_mb)])
-    cli_res = subprocess.run(cli_cmd, capture_output=True, text=True, check=False)
+    cli_res, cli_err = _run_stage_with_timeout(cli_cmd, "solver", eff_timeout, deadline)
+    if cli_res is None:
+        return idx, 0, cli_err
     return idx, cli_res.returncode, (cli_res.stderr.strip() or cli_res.stdout.strip())
 
 
@@ -874,16 +913,23 @@ def _run_direct_aiger_pair(
     cec_pair_cli: str,
     work_mb: int | None,
     extra_sweeper_args: list[str],
+    shard_timeout: float | None = DEFAULT_SHARD_TIMEOUT_SEC,
 ) -> tuple[int, str]:
     hints = miter_path.with_suffix(".ceh2")
+    eff_timeout = _normalize_shard_timeout(shard_timeout)
+    deadline = (time.monotonic() + eff_timeout) if eff_timeout is not None else None
     sw_cmd = [*shlex.split(sweeper), str(miter_path), str(hints), *extra_sweeper_args]
-    sw_res = subprocess.run(sw_cmd, capture_output=True, text=True, check=False)
+    sw_res, sw_err = _run_stage_with_timeout(sw_cmd, "sweeper", eff_timeout, deadline)
+    if sw_res is None:
+        return 0, sw_err
     if sw_res.returncode != 0:
         return 0, f"sweeper failed rc={sw_res.returncode}: {sw_res.stderr.strip()}"
     cli_cmd = [*shlex.split(cec_pair_cli), str(aig0), str(aig1), str(rmap_path), str(hints)]
     if work_mb is not None:
         cli_cmd.extend(["--work-mb", str(work_mb)])
-    cli_res = subprocess.run(cli_cmd, capture_output=True, text=True, check=False)
+    cli_res, cli_err = _run_stage_with_timeout(cli_cmd, "solver", eff_timeout, deadline)
+    if cli_res is None:
+        return 0, cli_err
     return cli_res.returncode, (cli_res.stderr.strip() or cli_res.stdout.strip())
 
 
@@ -912,6 +958,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             rc, info = _run_direct_aiger_pair(
                 args.aig0, args.aig1, rmap_out, prob_path,  # type: ignore[arg-type]
                 args.sweeper, args.cec_pair_cli, args.work_mb, extra,
+                shard_timeout=args.shard_timeout,
             )
             if rc == 20:
                 print("s EQUIVALENT (direct AIGER pair verified)")
@@ -942,7 +989,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             futs = {
                 pool.submit(
-                    _run_one_shard, entry, args.sweeper, args.cec_cli, hyb_cli, args.work_mb, extra
+                    _run_one_shard,
+                    entry,
+                    args.sweeper,
+                    args.cec_cli,
+                    hyb_cli,
+                    args.work_mb,
+                    extra,
+                    args.shard_timeout,
                 ): entry
                 for entry in manifest
             }
@@ -1026,6 +1080,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                                 hyb_cli,
                                 args.work_mb,
                                 extra,
+                                args.shard_timeout,
                             )
                             merged_cache[pair_key] = (m_rc, m_info)
 
@@ -1139,10 +1194,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="Run all shards to completion even if counterexamples are found")
     rn.add_argument("--report", type=pathlib.Path, default=None,
                     help="Path to write per-shard JSON verdict report")
+    rn.add_argument("--shard-timeout", type=float, default=DEFAULT_SHARD_TIMEOUT_SEC,
+                    help=f"Per-shard subprocess timeout in seconds (0 disables; default: {DEFAULT_SHARD_TIMEOUT_SEC:g})")
     _add_pair_and_cluster_args(rn)
     rn.set_defaults(func=cmd_run)
 
     args = ap.parse_args(argv)
+    if args.cmd == "run" and args.shard_timeout is not None and args.shard_timeout < 0:
+        ap.error("--shard-timeout must be non-negative")
     return args.func(args)
 
 

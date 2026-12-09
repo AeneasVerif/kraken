@@ -6,6 +6,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -665,6 +666,7 @@ class TestClangResolver(unittest.TestCase):
         lcnf_bench = (REPO_ROOT / "bench" / "lcnf" / "run_lcnf_vs_lean_bench.sh").read_text(encoding="utf-8")
         root_bench = (REPO_ROOT / "bench" / "run.sh").read_text(encoding="utf-8")
         clang_probe = (REPO_ROOT / "test" / "common" / "clang_probe.sh").read_text(encoding="utf-8")
+        native_ci = (REPO_ROOT / "scripts" / "native_ci.sh").read_text(encoding="utf-8")
 
         self.assertIn("leanqbe_export_cc_with_wrapper", solvers)
         self.assertIn("leanqbe_resolve_cc_cmd", wasm_bench)
@@ -681,6 +683,31 @@ class TestClangResolver(unittest.TestCase):
         self.assertIn("leanqbe_clang_extra_flags_array", clang_probe)
         self.assertIn("leanqbe_write_clang_wrapper", clang_probe)
         self.assertNotIn("leanqbe_resolve_toolchain_dir \"$ROOT\"", clang_probe)
+        self.assertIn('leanqbe_resolve_cc_cmd CC_CMD "$ROOT" --fallback-cc', native_ci)
+        self.assertIn('"${CC_CMD[@]}"', native_ci)
+        self.assertNotIn("for cand in cc gcc clang", native_ci)
+
+    def test_bench_scripts_pass_dash_b_to_python3(self) -> None:
+        targets = (
+            REPO_ROOT / "bench" / "grind_checkers" / "run_linarith_direct_bench.sh",
+            REPO_ROOT / "bench" / "run.sh",
+            REPO_ROOT / "bench" / "kissat" / "run_devrez.sh",
+        )
+        for path in targets:
+            with self.subTest(script=path.relative_to(REPO_ROOT).as_posix()):
+                saw_python3 = False
+                for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    s = raw.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    if re.search(r"\bpython3\b", s) and "command -v python3" not in s:
+                        saw_python3 = True
+                        self.assertRegex(
+                            s,
+                            r"\bpython3\s+-B\b",
+                            f"{path.name}:{lineno} invokes python3 without -B: {s}",
+                        )
+                self.assertTrue(saw_python3, f"expected python3 invocation in {path.name}")
 
 
 class TestHeavySingleFlight(unittest.TestCase):

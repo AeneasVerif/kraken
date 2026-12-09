@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import struct
@@ -17,6 +18,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+import _common  # noqa: E402
 import audit_olean_bloat as aob  # noqa: E402
 
 
@@ -1687,6 +1689,71 @@ theorem t1 : True := by
                 self.assertEqual(aob._default_warm_olean_dir(), custom_lib)
                 self.assertEqual(aob.resolve_olean_dirs(repo), [("warm", custom_lib)])
                 self.assertEqual(aob.build_arg_parser().parse_args([]).warm_dir, custom_lib)
+
+    def test_default_warm_olean_dir_delegates_to_shared_resolve_warm_main_wt(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fake_home = Path(td) / "home"
+            with (
+                mock.patch.object(Path, "home", return_value=fake_home),
+                mock.patch.dict(os.environ, {"WARM_MAIN_CACHE_WT": "", "XDG_CACHE_HOME": ""}),
+            ):
+                expected = fake_home / ".cache" / "lean-qbe" / "warm-main-wt"
+                self.assertEqual(_common.resolve_warm_main_wt(), expected)
+                self.assertEqual(
+                    aob._default_warm_olean_dir(),
+                    expected / ".lake" / "build" / "lib" / "lean",
+                )
+
+    def test_git_subprocess_calls_pass_timeout_and_propagate_timeout_expired(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            (repo / "A.lean").write_text("module\n", encoding="utf-8")
+
+            seen_timeouts: list[object] = []
+
+            def fake_run(cmd, *args, **kwargs):
+                seen_timeouts.append(kwargs.get("timeout"))
+                if "diff" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="A.lean\n", stderr="")
+                if "ls-files" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
+
+            with mock.patch.object(aob.subprocess, "run", side_effect=fake_run):
+                changed = aob.list_changed_lean_files(repo, "HEAD")
+                self.assertEqual(changed, [repo / "A.lean"])
+                self.assertTrue(aob._module_existed_at_git_ref(repo, "HEAD", "A"))
+
+            self.assertEqual(len(seen_timeouts), 3)
+            for t in seen_timeouts:
+                self.assertEqual(t, aob.GIT_SUBPROCESS_TIMEOUT_SEC)
+                self.assertGreater(t, 0)
+
+            with mock.patch.object(
+                aob.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired(cmd=["git"], timeout=30.0),
+            ):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    aob.list_changed_lean_files(repo, "HEAD")
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    aob._module_existed_at_git_ref(repo, "HEAD", "A")
+
+    def test_all_subprocess_calls_specify_timeout(self) -> None:
+        src = Path(aob.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        missing: list[int] = []
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "subprocess"
+                and node.func.attr in ("run", "check_output", "check_call", "call")
+            ):
+                if not any(kw.arg == "timeout" for kw in node.keywords):
+                    missing.append(node.lineno)
+        self.assertEqual(missing, [], f"subprocess call(s) missing timeout=: lines {missing}")
 
 
 if __name__ == "__main__":

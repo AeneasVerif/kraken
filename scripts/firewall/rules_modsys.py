@@ -35,6 +35,10 @@ from .allowlists import (
     MODSYS_ROOTS,
 )
 from .models import Violation, load_imports, load_module_imports, rel_stem, root_prefix
+from .rules_data_purity import _walk_lean_files
+
+_CERT_ELAB_REL_RE = re.compile(r"(?:^|/)[^/]*Cert[^/]*Elab[^/]*\.lean$")
+_ANY_LEAN_RE = re.compile(r"\.lean$")
 
 
 def _discover_modsys_files(
@@ -129,11 +133,9 @@ def check_m1_exec_meta_firewall(
                     cert_elab_set.add(rel)
     else:
         t_dir = root / "LeanQbe" / "T"
-        if t_dir.is_dir():
-            for p in sorted(t_dir.rglob("*Cert*Elab*.lean")):
-                if ".lake" in p.parts or ".git" in p.parts:
-                    continue
-                cert_elab_set.add(p.relative_to(root).as_posix())
+        if t_dir.is_dir() and not t_dir.is_symlink():
+            for rel in _walk_lean_files(t_dir, _CERT_ELAB_REL_RE):
+                cert_elab_set.add(f"LeanQbe/T/{rel}")
     for rel in M1_EXTRA_CERT_ELAB_FILES:
         if (pfx + rel) in cache or os.path.isfile(pfx + rel):
             cert_elab_set.add(rel)
@@ -441,8 +443,9 @@ def check_m6_hub_and_leaf_tests(
         for imp in imps:
             rdep_counts[imp.module] += 1
     scripts_dir = root / "scripts"
-    if scripts_dir.is_dir():
-        for sp in sorted(scripts_dir.rglob("*.lean")):
+    if scripts_dir.is_dir() and not scripts_dir.is_symlink():
+        for rel in _walk_lean_files(scripts_dir, _ANY_LEAN_RE):
+            sp = scripts_dir / rel
             for imp in load_imports(os.fspath(sp), cache):
                 rdep_counts[imp.module] += 1
 

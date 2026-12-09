@@ -58,6 +58,7 @@ from _common import (  # noqa: E402
     GitFreshnessIndex,
     artifact_mtime,
     load_git_freshness_index,
+    resolve_warm_main_wt,
     source_freshness_mtime,
     strip_lean_comments_and_strings,
 )
@@ -68,12 +69,11 @@ from lean_imports import (  # noqa: E402
     rel_path_to_mod,
 )
 
+GIT_SUBPROCESS_TIMEOUT_SEC: float = 30.0
+
+
 def _default_warm_olean_dir() -> Path:
-    warm_wt = os.environ.get("WARM_MAIN_CACHE_WT", "").strip()
-    if warm_wt:
-        return Path(warm_wt) / ".lake" / "build" / "lib" / "lean"
-    cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
-    return cache_root / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "lib" / "lean"
+    return resolve_warm_main_wt() / ".lake" / "build" / "lib" / "lean"
 
 
 _INITIAL_DEFAULT_WARM_OLEAN_DIR = _default_warm_olean_dir()
@@ -558,7 +558,13 @@ def list_changed_lean_files(root: Path, base_ref: str) -> list[Path]:
         "--",
         "*.lean",
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
+    )
     if proc.returncode != 0:
         raise RuntimeError(
             f"git diff against '{base_ref}' failed (exit {proc.returncode}): {proc.stderr.strip()}"
@@ -571,6 +577,7 @@ def list_changed_lean_files(root: Path, base_ref: str) -> list[Path]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
     )
     if untracked.returncode == 0:
         for line in untracked.stdout.splitlines():
@@ -2021,6 +2028,7 @@ def _module_existed_at_git_ref(root: Path, ref: str, module: str) -> bool:
         ["git", "-C", str(root), "cat-file", "-e", f"{ref}:{rel}"],
         capture_output=True,
         check=False,
+        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
     )
     return proc.returncode == 0
 

@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -16,6 +18,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import check_firewall as cf  # noqa: E402
 import firewall as fw  # noqa: E402
+from firewall import rules_data_purity as rdp  # noqa: E402
+from firewall import rules_modsys as rm  # noqa: E402
 
 
 def _write_files(root: Path, files: dict[str, str]) -> Path:
@@ -557,6 +561,79 @@ class TestFirewallRuleGroups(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
             self.assertIn("[A7] FAIL (4):", res.stdout)
+
+    def test_modsys_walks_prune_excluded_dirs_and_symlinks(self) -> None:
+        modsys_src = Path(rm.__file__).read_text(encoding="utf-8")
+        self.assertNotIn(".rglob(", modsys_src)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            outside = root / "outside"
+            outside.mkdir()
+            outside_cert = outside / "EscapedCertElab.lean"
+            outside_cert.write_text("module\nmeta import LeanQbe.T.BadLemmas\n", encoding="utf-8")
+            outside_caller = outside / "OutsideCaller.lean"
+            outside_caller.write_text("module\nimport LeanQbeTest.T.HiddenLeaf\n", encoding="utf-8")
+
+            _write_files(
+                root,
+                {
+                    "LeanQbe/T/BadLemmas.lean": "module\n",
+                    "LeanQbe/T/MainCertElab.lean": "module\nmeta import LeanQbe.T.BadLemmas\n",
+                    "LeanQbe/T/Normal.lean": "module\n",
+                    "LeanQbeTest/T/HiddenLeaf.lean": "module\npublic import LeanQbe.T.Normal\n",
+                    "LeanQbeTest/T/ScriptCaller.lean": "module\npublic import LeanQbe.T.Normal\n",
+                    "scripts/RealCaller.lean": "module\nimport LeanQbeTest.T.ScriptCaller\n",
+                },
+            )
+            for skip_dir in (".lake/build", ".git/work", "native", "third_party/pkg"):
+                _write_files(
+                    root,
+                    {
+                        f"LeanQbe/T/{skip_dir}/IgnoredCertElab.lean": (
+                            "module\nmeta import LeanQbe.T.BadLemmas\n"
+                        ),
+                        f"scripts/{skip_dir}/IgnoredScript.lean": (
+                            "module\nimport LeanQbeTest.T.HiddenLeaf\n"
+                        ),
+                    },
+                )
+
+            (root / "LeanQbe" / "T" / "SymDir").symlink_to(outside, target_is_directory=True)
+            (root / "LeanQbe" / "T" / "SymCertElab.lean").symlink_to(outside_cert)
+            (root / "scripts" / "SymDir").symlink_to(outside, target_is_directory=True)
+            (root / "scripts" / "SymScript.lean").symlink_to(outside_caller)
+
+            visited_dirs: list[str] = []
+            orig_walk = os.walk
+
+            def spy_walk(top, *args, **kwargs):
+                for dirpath, dirnames, filenames in orig_walk(top, *args, **kwargs):
+                    visited_dirs.append(Path(dirpath).name)
+                    yield dirpath, dirnames, filenames
+
+            with mock.patch.object(rdp.os, "walk", side_effect=spy_walk):
+                m1_files, m1_viols = rm.check_m1_exec_meta_firewall(root, {}, all_files=None)
+                m6_viols = rm.check_m6_hub_and_leaf_tests(
+                    root,
+                    [
+                        "LeanQbe/T/Normal.lean",
+                        "LeanQbeTest/T/HiddenLeaf.lean",
+                        "LeanQbeTest/T/ScriptCaller.lean",
+                    ],
+                    {},
+                )
+
+            self.assertEqual(m1_files, ["LeanQbe/T/MainCertElab.lean"])
+            self.assertEqual([v.file for v in m1_viols], ["LeanQbe/T/MainCertElab.lean"])
+            # Ignored scripts under .lake/symlinks must NOT mark HiddenLeaf as non-leaf;
+            # RealCaller.lean marks ScriptCaller as non-leaf (0 violations for ScriptCaller).
+            self.assertEqual(
+                [(v.file, v.kind) for v in m6_viols],
+                [("LeanQbeTest/T/HiddenLeaf.lean", "m6-leaf-test-public-import")],
+            )
+            for forbidden in (".lake", ".git", "native", "third_party", "SymDir"):
+                self.assertNotIn(forbidden, visited_dirs)
 
 
 if __name__ == "__main__":
