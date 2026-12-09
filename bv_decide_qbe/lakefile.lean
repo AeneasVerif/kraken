@@ -11,6 +11,7 @@ package bv_decide_qbe where
 
 require LeanQbe from ".."
 require leanqbe_attest from "../attest"
+require tier1 from "../tier1"
 
 lean_lib EmitCommon where
   srcDir := "c"

@@ -45,6 +45,7 @@ SUITE_ORDER: tuple[str, ...] = (
     "./test/kraken_isa/run.sh",
     "./test/compiler/run.sh",
     "./native/check.sh",
+    "./scripts/tier1_check.sh",
     "./bv_decide_qbe/scripts/check.sh",
     "./tools/cec/test_cec_tools.sh",
     "./tools/cec/test_cec_pair_tools.sh",
@@ -150,6 +151,11 @@ def select_suites(
         if f == "scripts/native_ci.sh":
             selected.add("./scripts/native_ci.sh")
             continue
+        if f == "scripts/tier1_check.sh" or (
+            f.startswith("scripts/headlines.d/tier1/") and f.endswith(".txt")
+        ):
+            selected.add("./scripts/tier1_check.sh")
+            continue
         if DOC_ONLY_RE.fullmatch(f) or SCRIPT_ONLY_RE.fullmatch(f):
             continue
         if f in RUNTIME_TEST_GEN_SUITES:
@@ -220,6 +226,8 @@ def select_suites(
             ("LeanQbe/T/Amd64/Native/", "LeanQbe/T/Arm64/Native/")
         ):
             selected.add("./native/check.sh")
+        elif f.startswith("tier1/"):
+            selected.add("./scripts/tier1_check.sh")
         elif f.startswith("bv_decide_qbe/"):
             selected.add("./bv_decide_qbe/scripts/check.sh")
         elif f.startswith("tools/vibebv/"):

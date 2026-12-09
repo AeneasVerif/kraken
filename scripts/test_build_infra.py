@@ -438,15 +438,10 @@ class TestPruneLakeStale(unittest.TestCase):
     def test_validate_build_dir_rejects_protected_subprojects(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "repo"
-            (repo / "bv_decide_qbe" / ".lake" / "build").mkdir(parents=True)
-            (repo / "sundance_tactic" / ".lake" / "build").mkdir(parents=True)
-            (repo / "native" / ".lake" / "build").mkdir(parents=True)
-            with self.assertRaises(ValueError):
-                pls.validate_build_dir(repo, str(repo / "bv_decide_qbe" / ".lake" / "build"))
-            with self.assertRaises(ValueError):
-                pls.validate_build_dir(repo, str(repo / "sundance_tactic" / ".lake" / "build"))
-            with self.assertRaises(ValueError):
-                pls.validate_build_dir(repo, str(repo / "native" / ".lake" / "build"))
+            for sub in ("bv_decide_qbe", "sundance_tactic", "tier1", "attest", "native"):
+                (repo / sub / ".lake" / "build").mkdir(parents=True)
+                with self.assertRaises(ValueError):
+                    pls.validate_build_dir(repo, str(repo / sub / ".lake" / "build"))
 
 
 class TestClangResolver(unittest.TestCase):

@@ -834,7 +834,10 @@ def check_changed_file(
     fail_on_gf_r7: bool = True,
 ) -> list[str]:
     """Run R1-R9 on a single `.lean` file if it resides in any scope's `Spec/` or `Proofs/`."""
-    if rel.startswith(("bv_decide_qbe/", "sundance_tactic/", "native/", "archive/")) or is_kraken_path(rel):
+    if (
+        rel.startswith(("bv_decide_qbe/", "sundance_tactic/", "tier1/", "native/", "archive/"))
+        or is_kraken_path(rel)
+    ):
         return []
     found = find_scope_for_new_tree(rel)
     if found is None:

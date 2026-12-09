@@ -8,14 +8,16 @@ public import BvDecideQbe
 public import BvDecideQbe.AriscaRunExecBridge
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Examples.Native.AriscaWasmShipped
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm
+public import Tier1.Host
+public import Tier1.Host.AriscaWasmX64
 public import LeanQbeAttest
 public meta import Lean
 public meta import Std.Sync.Mutex
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Native.ExecConfig
 public meta import LeanQbe.T.Examples.Native.AriscaWasmShipped
-public meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm
+public meta import Tier1.Host
+public meta import Tier1.Host.AriscaWasmX64
 public meta import BvDecideQbe.AriscaRunExecBridge
 public meta import BvDecideQbe.AriscaFFI
 public meta import BvDecideQbe.FFI
@@ -166,12 +168,8 @@ private def tryPureInterpTiers (progBA : ByteArray) (tiers : List (Nat × Nat)) 
 
 /-- Whether the current host architecture has a registered `@[native_realization]` for
 `shippedAriscaWasmUnit` (e.g. `shippedAriscaRealX64` on Linux x86-64). -/
-def hostHasNativeAriscaRealization : MetaM Bool := do
-  match LeanQbe.Native.hostArch? with
-  | none => return false
-  | some a =>
-    let na : NativeArch := match a with | .x86_64 => .x86_64 | .aarch64 => .aarch64
-    return (findNativeRealization? (← getEnv) ``shippedAriscaWasmUnit na).isSome
+def hostHasNativeAriscaRealization : MetaM Bool :=
+  Tier1.Host.hostHasNativeRealization ``shippedAriscaWasmUnit
 
 /-- Probe `shippedAriscaProc` across native `(wmemCap, workCap)` tiers via `probeExec` (`0` axioms)
 and attest only accepted `rc == 20` runs via `LeanQbe.Attest.runExec`. -/

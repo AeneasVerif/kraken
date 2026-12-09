@@ -106,7 +106,7 @@ def validate_build_dir(repo_root: Path, raw_build_dir: str | None) -> Path:
         if raw_build_dir
         else (repo_root / ".lake" / "build").resolve()
     )
-    for sub_name in ("bv_decide_qbe", "sundance_tactic", "native"):
+    for sub_name in ("bv_decide_qbe", "sundance_tactic", "tier1", "attest", "native"):
         sub_dir = (repo_root / sub_name).resolve()
         if build_dir == sub_dir or build_dir.is_relative_to(sub_dir):
             raise ValueError(
@@ -133,7 +133,9 @@ def load_tracked_lean_sources(repo_root: Path) -> set[str]:
         e for e in res.stdout.decode("utf-8", errors="replace").split("\0") if e
     ]
     tracked = {
-        e for e in entries if not e.startswith(("bv_decide_qbe/", "sundance_tactic/", "native/"))
+        e
+        for e in entries
+        if not e.startswith(("bv_decide_qbe/", "sundance_tactic/", "tier1/", "attest/", "native/"))
     }
     if not tracked:
         raise RuntimeError(

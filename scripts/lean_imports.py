@@ -710,6 +710,36 @@ def expand_braces(pattern: str) -> list[str]:
     return out
 
 
+_TIER1_HEADLINE_PKG_DIRS: tuple[tuple[str, ...], ...] = (
+    ("tier1",),
+    ("tier1", "Test"),
+    ("bv_decide_qbe",),
+    ("sundance_tactic",),
+    ("sundance_tactic", "Test"),
+    ("attest", "Test"),
+)
+_TIER0_HEADLINE_ROOT_NS: frozenset[str] = LOCAL_MODULE_ROOTS | frozenset({
+    "LeanQbeXed",
+    "KrakenRunnerX64",
+    "KrakenRunnerAArch64",
+    "Main",
+    "MainArm64",
+    "Att2Intel",
+    "Bedrock2C",
+    "scripts",
+})
+
+
+def _is_tier0_headline_mod(mod: str) -> bool:
+    root_ns = mod.split(".", 1)[0]
+    return root_ns in _TIER0_HEADLINE_ROOT_NS or root_ns.startswith("LeanQbeClaims")
+
+
+def _tier1_headline_mod_exists(root: Path, mod: str) -> bool:
+    mod_rel = mod_to_rel_path(mod)
+    return any(root.joinpath(*pkg_parts, mod_rel).is_file() for pkg_parts in _TIER1_HEADLINE_PKG_DIRS)
+
+
 def check_headlines_static(root: Path) -> list[str]:
     """Verify every `<Module> <Const>` in `scripts/headlines.d/**/*.txt` exists on disk & is unique."""
     hdir = root / "scripts" / "headlines.d"
@@ -719,20 +749,47 @@ def check_headlines_static(root: Path) -> list[str]:
     seen: dict[tuple[str, str], str] = {}
     for p in sorted(p for p in hdir.rglob("*.txt") if not p.name.startswith(".")):
         rel_h = p.relative_to(root).as_posix()
+        in_tier1 = "tier1" in p.relative_to(hdir).parts
+        saw_tier1_group = False
         for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             s = raw.strip()
             if not s or s.startswith("#"):
                 continue
             parts = s.split()
-            if len(parts) != 2:
+            if in_tier1 and parts[0] == "GROUP":
+                if len(parts) != 3 or parts[2] != "TIER1_ATTEST_OBS":
+                    errs.append(
+                        f"{rel_h}:{lineno}: expected `GROUP <suite> TIER1_ATTEST_OBS`, got `{s}`"
+                    )
+                else:
+                    saw_tier1_group = True
+                continue
+            if len(parts) != 2 or parts[0] == "GROUP":
                 errs.append(f"{rel_h}:{lineno}: expected `<Module> <Const>`, got `{s}`")
                 continue
             mod, const = parts
-            mod_path = root / mod_to_rel_path(mod)
-            if not mod_path.is_file():
-                errs.append(
-                    f"{rel_h}:{lineno}: missing module `{mod}` ({mod_to_rel_path(mod).as_posix()})"
-                )
+            if in_tier1:
+                if not saw_tier1_group:
+                    errs.append(
+                        f"{rel_h}:{lineno}: Tier-1 entry `{s}` missing preceding "
+                        "`GROUP <suite> TIER1_ATTEST_OBS` header"
+                    )
+                if _is_tier0_headline_mod(mod):
+                    errs.append(
+                        f"{rel_h}:{lineno}: Tier-0 module `{mod}` forbidden in Tier-1 manifest"
+                    )
+                elif not _tier1_headline_mod_exists(root, mod):
+                    errs.append(
+                        f"{rel_h}:{lineno}: missing Tier-1 module `{mod}` "
+                        f"(tier1/{mod_to_rel_path(mod).as_posix()})"
+                    )
+            else:
+                mod_path = root / mod_to_rel_path(mod)
+                if not mod_path.is_file():
+                    errs.append(
+                        f"{rel_h}:{lineno}: missing module `{mod}` "
+                        f"({mod_to_rel_path(mod).as_posix()})"
+                    )
             key = (mod, const)
             if key in seen:
                 errs.append(
@@ -1020,7 +1077,7 @@ KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
 BEDROCK2_FROZEN_PREFIX = "LeanQbe/Bedrock2/"
 BEDROCK2_ROOT_FILES: frozenset[str] = frozenset({"LeanQbeBedrock2.lean", "Bedrock2C.lean"})
 STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset(
-    {"bv_decide_qbe", "sundance_tactic", "native", "attest", "archive", "test"}
+    {"bv_decide_qbe", "sundance_tactic", "tier1", "native", "attest", "archive", "test"}
 )
 KISSAT_X64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.Kissat.Build.Amd64.",
@@ -1652,16 +1709,22 @@ def read_headline_entries(lines: Iterable[str]) -> list[tuple[str, str]]:
         s = raw.strip()
         if s and not s.startswith("#"):
             parts = s.split()
+            if parts[0] == "GROUP":
+                continue
             if len(parts) >= 2:
                 entries.append((parts[0], parts[1]))
     return entries
 
 
 def collect_active_headlines(root: Path) -> list[tuple[str, str]]:
-    """Collect `<module> <constant>` entries from `scripts/headlines.d/**/*.txt`."""
+    """Collect Tier-0 `<module> <constant>` entries from `scripts/headlines.d/**/*.txt` (excluding `tier1/`)."""
     hdir = root / "scripts" / "headlines.d"
     files = (
-        sorted(p for p in hdir.rglob("*.txt") if not p.name.startswith("."))
+        sorted(
+            p
+            for p in hdir.rglob("*.txt")
+            if not p.name.startswith(".") and "tier1" not in p.relative_to(hdir).parts
+        )
         if hdir.is_dir()
         else []
     )
@@ -1947,23 +2010,34 @@ def _scan_forbidden_git_index(
     return sorted_rels, blob_by_rel, dirty_or_untracked
 
 
-def scan_forbidden_tokens(root: Path) -> list[str]:
-    """Scan all tracked/untracked non-Kraken `.lean` files for banned tokens/axioms."""
+def scan_forbidden_tokens_with_count(
+    root: Path, *, subdir: str | None = None
+) -> tuple[int, list[str]]:
+    """Scan tracked/untracked non-Kraken `.lean` files (optionally restricted to `subdir`)."""
     excludes = (
         "Kraken", "Kraken*.lean", "LeanQbe/Bedrock2", "LeanQbeBedrock2.lean",
         "Att2Intel.lean", "Bedrock2C.lean",
     )
+    sub_norm = subdir.strip().strip("/") if subdir else ""
+    sub_pfx = f"{sub_norm}/" if sub_norm else ""
     root_str = os.fspath(root)
     cache_path = _forbidden_scan_cache_path()
     cache_ver = _scan_cache_version() if cache_path is not None else ""
     git_info = _scan_forbidden_git_index(root, excludes) if cache_path is not None else None
 
     if git_info is None:
-        items = [(root_str, rel.as_posix()) for rel in list_lean_files(root, excludes=excludes)]
+        all_rels = [rel.as_posix() for rel in list_lean_files(root, excludes=excludes)]
+        if sub_pfx:
+            all_rels = [r for r in all_rels if r.startswith(sub_pfx)]
+        total_files = len(all_rels)
+        items = [(root_str, r) for r in all_rels]
         clean_keys: set[str] = set()
         key_by_rel: dict[str, str] = {}
     else:
         sorted_rels, blob_by_rel, dirty_or_untracked = git_info
+        if sub_pfx:
+            sorted_rels = [r for r in sorted_rels if r.startswith(sub_pfx)]
+        total_files = len(sorted_rels)
         clean_keys = _load_clean_blob_cache(cache_path, cache_ver)
         items = []
         key_by_rel = {}
@@ -1998,6 +2072,12 @@ def scan_forbidden_tokens(root: Path) -> list[str]:
         }
         _save_clean_blob_cache(cache_path, cache_ver, clean_keys, new_clean)
 
+    return total_files, hits
+
+
+def scan_forbidden_tokens(root: Path, *, subdir: str | None = None) -> list[str]:
+    """Scan all tracked/untracked non-Kraken `.lean` files for banned tokens/axioms."""
+    _, hits = scan_forbidden_tokens_with_count(root, subdir=subdir)
     return hits
 
 
@@ -2167,7 +2247,9 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
             changed.update(
                 ln.strip() for ln in r.stdout.splitlines()
                 if ln.strip().endswith(".lean")
-                and not ln.strip().startswith(("bv_decide_qbe/", "sundance_tactic/", "native/"))
+                and not ln.strip().startswith(
+                    ("bv_decide_qbe/", "sundance_tactic/", "tier1/", "native/")
+                )
             )
 
     changed = {
@@ -2450,10 +2532,33 @@ def _cli_main(argv: list[str] | None = None) -> int:
         print(classify_scope_paths(sys.stdin))
         return 0
     if cmd == "scan-forbidden":
-        hits = scan_forbidden_tokens(Path(args[1]).resolve() if len(args) > 1 else Path.cwd())
+        subdir: str | None = None
+        rest = args[1:]
+        pos_args: list[str] = []
+        idx = 0
+        while idx < len(rest):
+            if rest[idx] == "--dir":
+                if idx + 1 >= len(rest):
+                    print("scan-forbidden: --dir requires a relative directory", file=sys.stderr)
+                    return 2
+                subdir = rest[idx + 1]
+                idx += 2
+            elif rest[idx].startswith("--dir="):
+                subdir = rest[idx].split("=", 1)[1]
+                idx += 1
+            else:
+                pos_args.append(rest[idx])
+                idx += 1
+        target_root = Path(pos_args[0]).resolve() if pos_args else Path.cwd()
+        n_files, hits = scan_forbidden_tokens_with_count(target_root, subdir=subdir)
         if hits:
             print("\n".join(hits[:50]), file=sys.stderr)
             return 1
+        if subdir:
+            print(
+                f"token scan ({subdir}): OK ({n_files} .lean files, "
+                "0 axiom / 0 sorry / 0 native_decide)"
+            )
         return 0
     print(f"unknown subcommand: {cmd}", file=sys.stderr)
     return 2
