@@ -96,7 +96,7 @@ _TEST_MOD_RE = re.compile(r"^(?:LeanQbeTest|LeanQbeBootstrap0Test)(?:\.|$)")
 _WORDLOOP_EXEC_RE = re.compile(r"^WordLoopExec(?:\.|$)")
 _BANNED_PRE_BYTES_RE = re.compile(
     rb"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit"
-    rb"|\+native|native\s*:=\s*true|\baxiom\b|elabAxiom"
+    rb"|\+(?:\xc2\xab)?native|native\s*:=|\baxiom\b|elabAxiom|mkSorry|evalNativeDecide"
 )
 _PREWARM_ROOT_PFX = ""
 
