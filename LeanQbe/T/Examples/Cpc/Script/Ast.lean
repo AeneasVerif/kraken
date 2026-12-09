@@ -38,16 +38,11 @@ structure SourcePos where
   offset : Nat
   line : Nat
   col : Nat
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Structured diagnostic returned by the lexer or parser. -/
 structure ParseError where
   pos : SourcePos
   msg : String
-  deriving Repr, BEq, DecidableEq, Inhabited
-
-instance : ToString ParseError where
-  toString e := s!"{e.pos.line}:{e.pos.col}: {e.msg}"
 
 /-- Lexical token kinds produced by the linear-time S-expression tokenizer. -/
 inductive TokenKind where
@@ -56,26 +51,22 @@ inductive TokenKind where
   | atom (val : String)
   | qsym (val : String)
   | str (val : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Positioned lexical token. -/
 structure Token where
   kind : TokenKind
   pos : SourcePos
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Position-free raw S-expression (also used for generic attribute values). -/
 inductive SExpr where
   | atom (val : String) (quoted : Bool := false)
   | str (val : String)
   | list (items : List SExpr)
-  deriving Repr, BEq, Inhabited
 
 /-- Keyword attribute `:kw` with optional S-expression value. -/
 structure Attr where
   keyword : String
   value : Option SExpr := none
-  deriving Repr, BEq, Inhabited
 
 /-! ## 2. Shared Lexical Predicates (SMT-LIB 2.6 + Eunoia) -/
 
@@ -175,32 +166,27 @@ def isSimpleSymbol (s : String) : Bool :=
 inductive Index where
   | num (n : Nat)
   | sym (s : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- SMT-LIB 2.6 identifier: simple `foo` or indexed `(_ op idx1 ...)`. -/
 inductive Ident where
   | simple (name : String)
   | indexed (name : String) (indices : List Index)
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- SMT-LIB 2.6 + Eunoia sort expression. -/
 inductive SmtSort where
   | id (name : Ident)
   | app (name : Ident) (args : List SmtSort)
-  deriving Repr, BEq, Inhabited
 
 /-- Sorted variable binding `(x S)` with optional Eunoia parameter attributes (e.g., `:list`). -/
 structure SortedVar where
   name : String
   sort : SmtSort
   attrs : List Attr := []
-  deriving Repr, BEq, Inhabited
 
 /-- Qualified identifier: bare `id` or sort-ascribed `(as id SmtSort)`. -/
 inductive QualIdent where
   | id (name : Ident)
   | as (name : Ident) (sort : SmtSort)
-  deriving Repr, BEq, Inhabited
 
 /-- Typed literal values for SMT-LIB 2.6 and Eunoia/CPC. -/
 inductive Lit where
@@ -216,19 +202,6 @@ inductive Lit where
   | bvHex (nibbles : Nat) (val : Nat)
   /-- SMT-LIB 2.6 string literal (unescaped content; `""` decoded to `"`). -/
   | str (val : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
-
-/-- Bit-width of a bit-vector literal (`#b` or `#x`), if applicable. -/
-def Lit.bvWidth? : Lit → Option Nat
-  | .bvBin w _ => some w
-  | .bvHex n _ => some (4 * n)
-  | _ => none
-
-/-- Unsigned `Nat` value of a bit-vector literal (`#b` or `#x`), if applicable. -/
-def Lit.bvVal? : Lit → Option Nat
-  | .bvBin _ v => some v
-  | .bvHex _ v => some v
-  | _ => none
 
 /-! ## 4. Terms, Binders, and Match Patterns -/
 
@@ -237,13 +210,11 @@ inductive BinderKind where
   | forallK
   | existsK
   | lambdaK
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Pattern in an SMT-LIB 2.6 `match` expression. -/
 inductive Pattern where
   | var (name : String)
   | ctor (name : String) (args : List String)
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- SMT-LIB 2.6 + Eunoia/CPC term AST. -/
 inductive Term where
@@ -269,7 +240,6 @@ inductive Term where
   | annot (body : Term) (attrs : List Attr)
   /-- SMT-LIB 2.6 datatype pattern match `(match scrut ((pat body) ...))`. -/
   | matchE (scrut : Term) (cases : List (Pattern × Term))
-  deriving Repr, BEq, Inhabited
 
 /-- Smart constructor for a simple symbol term. -/
 def Term.sym (s : String) : Term :=
@@ -278,13 +248,6 @@ def Term.sym (s : String) : Term :=
 /-- Smart constructor for a simple function application. -/
 def Term.call (fn : String) (args : List Term) : Term :=
   .app (.id (.simple fn)) args
-
-/-- True when `t` is an `@`-prefixed Eunoia/CPC shared-term reference (e.g., `@t0`). -/
-def Term.isShareRef : Term → Bool
-  | .qid (.id (.simple s)) =>
-    let bs := s.toUTF8
-    bs.size > 0 && bs[0]! == 64
-  | _ => false
 
 /-! ## 5. Proof Steps, Rule Declarations, Datatypes, and Commands -/
 
@@ -295,7 +258,6 @@ structure StepData where
   rule : String
   premises : Option (List String) := none
   args : Option (List Term) := none
-  deriving Repr, BEq, Inhabited
 
 /-- Clauses in a Eunoia `(declare-rule ...)` declaration. -/
 inductive RuleClause where
@@ -308,25 +270,21 @@ inductive RuleClause where
   | conclusionExplicit (term : Term)
   | flag (keyword : String)
   | other (keyword : String) (value : SExpr)
-  deriving Repr, BEq, Inhabited
 
 /-- Datatype selector `(sel SmtSort)`. -/
 structure SelectorDecl where
   name : String
   sort : SmtSort
-  deriving Repr, BEq, Inhabited
 
 /-- Datatype constructor `(ctor (sel1 S1) ...)`. -/
 structure CtorDecl where
   name : String
   selectors : List SelectorDecl
-  deriving Repr, BEq, Inhabited
 
 /-- Datatype declaration body, optionally parameterized by `(par (p1 ...) (...))`. -/
 structure DatatypeDecl where
   params : List String := []
   ctors : List CtorDecl
-  deriving Repr, BEq, Inhabited
 
 /-- Top-level SMT-LIB 2.6 + Eunoia/CPC command. -/
 inductive Cmd where
@@ -368,7 +326,35 @@ inductive Cmd where
   | step (data : StepData)
   | stepPop (data : StepData)
   | declareRule (name : String) (params : List SortedVar) (clauses : List RuleClause)
-  deriving Repr, BEq, Inhabited
+
+/-- Top-level `.smt2` or `.cpc` script. `wrapped = true` records cvc5 `(get-proof)` outer
+parentheses `( (cmd1) (cmd2) ... )` for lossless round-tripping. -/
+structure Script where
+  cmds : List Cmd
+  wrapped : Bool := false
+
+end
+
+public section
+
+/-- Bit-width of a bit-vector literal (`#b` or `#x`), if applicable. -/
+def Lit.bvWidth? : Lit → Option Nat
+  | .bvBin w _ => some w
+  | .bvHex n _ => some (4 * n)
+  | _ => none
+
+/-- Unsigned `Nat` value of a bit-vector literal (`#b` or `#x`), if applicable. -/
+def Lit.bvVal? : Lit → Option Nat
+  | .bvBin _ v => some v
+  | .bvHex _ v => some v
+  | _ => none
+
+/-- True when `t` is an `@`-prefixed Eunoia/CPC shared-term reference (e.g., `@t0`). -/
+def Term.isShareRef : Term → Bool
+  | .qid (.id (.simple s)) =>
+    let bs := s.toUTF8
+    bs.size > 0 && bs[0]! == 64
+  | _ => false
 
 /-- True when `cmd` is a CPC `@t`-style zero-argument `define` let-sharing abbreviation. -/
 def Cmd.isLetShare : Cmd → Bool
@@ -377,12 +363,17 @@ def Cmd.isLetShare : Cmd → Bool
     bs.size > 0 && bs[0]! == 64
   | _ => false
 
-/-- Top-level `.smt2` or `.cpc` script. `wrapped = true` records cvc5 `(get-proof)` outer
-parentheses `( (cmd1) (cmd2) ... )` for lossless round-tripping. -/
-structure Script where
-  cmds : List Cmd
-  wrapped : Bool := false
-  deriving Repr, BEq, Inhabited
+instance : ToString ParseError where
+  toString e := s!"{e.pos.line}:{e.pos.col}: {e.msg}"
+
+-- `Parse.PSExpr` embeds `SourcePos` and derives `Repr`.
+deriving instance Repr for SourcePos
+
+deriving instance BEq, Inhabited for
+  SourcePos, ParseError, TokenKind, Token, SExpr, Attr,
+  Index, Ident, SmtSort, SortedVar, QualIdent, Lit,
+  BinderKind, Pattern, Term, StepData, RuleClause,
+  SelectorDecl, CtorDecl, DatatypeDecl, Cmd, Script
 
 end
 
