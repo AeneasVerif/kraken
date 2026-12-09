@@ -47,32 +47,32 @@ The source holds A, B, E, F and the destination C, D, G, H, from the top dword d
 The two low dwords of `wk` hold the message words already added to their round constants.
 The result holds the new A, the previous A, the new E, and the previous E, from the top down. -/
 def rounds2 (cdgh abef wk : BitVec 128) : BitVec 128 :=
-  let (f, e, b, a) := abef.toUInt32x4
-  let (h, g, d, c) := cdgh.toUInt32x4
-  let (wk0, wk1, _, _) := wk.toUInt32x4
+  let (f, e, b, a) := abef.toBitVec32x4
+  let (h, g, d, c) := cdgh.toBitVec32x4
+  let (wk0, wk1, _, _) := wk.toBitVec32x4
   let v : WorkingVars := { a, b, c, d, e, f, g, h }
   let v := (v.iteration 0 wk0).iteration 0 wk1
-  .ofUInt32x4 (v.f, v.e, v.b, v.a)
+  .ofBitVec32x4 (v.f, v.e, v.b, v.a)
 
 /-- The first half of four schedule steps: each word plus the mixing of the next one.
 
 The destination holds words 0 to 3, and the source's low dword holds word 4. -/
 def msg1 (w0123 w4 : BitVec 128) : BitVec 128 :=
-  let (w0, w1, w2, w3) := w0123.toUInt32x4
-  let (w4, _, _, _) := w4.toUInt32x4
-  .ofUInt32x4 (w0 + σ₀ w1, w1 + σ₀ w2, w2 + σ₀ w3, w3 + σ₀ w4)
+  let (w0, w1, w2, w3) := w0123.toBitVec32x4
+  let (w4, _, _, _) := w4.toBitVec32x4
+  .ofBitVec32x4 (w0 + σ₀ w1, w1 + σ₀ w2, w2 + σ₀ w3, w3 + σ₀ w4)
 
 /-- The second half of four schedule steps.
 
 The destination holds the partial sums, and the source's two top dwords hold words 14 and 15.
 Each new word feeds the one two places later. -/
 def msg2 (sums w : BitVec 128) : BitVec 128 :=
-  let (s0, s1, s2, s3) := sums.toUInt32x4
-  let (_, _, w14, w15) := w.toUInt32x4
+  let (s0, s1, s2, s3) := sums.toBitVec32x4
+  let (_, _, w14, w15) := w.toBitVec32x4
   let w16 := s0 + σ₁ w14
   let w17 := s1 + σ₁ w15
   let w18 := s2 + σ₁ w16
   let w19 := s3 + σ₁ w17
-  .ofUInt32x4 (w16, w17, w18, w19)
+  .ofBitVec32x4 (w16, w17, w18, w19)
 
 end Sha256
