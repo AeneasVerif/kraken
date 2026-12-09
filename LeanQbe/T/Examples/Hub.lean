@@ -573,6 +573,7 @@ public import LeanQbe.T.Examples.Cec.BvAigBridge
 public import LeanQbe.T.Examples.Cec.BvAigOps
 public import LeanQbe.T.Examples.Cec.BvFraigVerify
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
+public import LeanQbe.T.Examples.Cec.ElabAigNative.Emit
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Program
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Proofs
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Spec
