@@ -27,16 +27,12 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser1
 
 @[expose] public def parseMetaDir? (toks : List String) : Option MetaDir :=
   match toks with
-  | ["cplusplus"] => some .cplusplus
-  | ["namespace", v] => some (.namespace_ v)
-  | ["hfn", v] => some (.hfn v)
-  | ["cfn", v] => some (.cfn v)
-  | ["prefix", v] => some (.prefix_ v)
-  | ["typename", v] => some (.typename_ v)
-  | ["density", v] => some (.density v)
-  | ["stream_ifdef", v] => some (.streamIfdef v)
-  | ["proto_prefix", v] => some (.protoPrefix v)
-  | ["extra_header", v] => some (.extraHeader v)
+  | [k] => if k == "cplusplus" then some .cplusplus else none
+  | [k, v] =>
+    (([ ("namespace", .namespace_), ("hfn", .hfn), ("cfn", .cfn), ("prefix", .prefix_),
+        ("typename", .typename_), ("density", .density), ("stream_ifdef", .streamIfdef),
+        ("proto_prefix", .protoPrefix), ("extra_header", .extraHeader) ] :
+        List (String × (String → MetaDir))).lookup k).map (· v)
   | _ => none
 
 @[expose] public def prettyMetaDir : MetaDir → String
@@ -51,30 +47,22 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser1
   | .protoPrefix v => "proto_prefix " ++ v
   | .extraHeader v => "extra_header " ++ v
 
-@[expose] public def isMetaDirKey : String → Bool
-  | "cplusplus" | "namespace" | "hfn" | "cfn" | "prefix" | "typename"
-  | "density" | "stream_ifdef" | "proto_prefix" | "extra_header" => true
-  | _ => false
+@[expose] public def isMetaDirKey (s : String) : Bool :=
+  s == "cplusplus" || (parseMetaDir? [s, ""]).isSome
 
 @[expose] public def parseMetaEnumLine (l : String) :
     Except String (Sum MetaDir EnumVal) := do
-  match splitFirstStr "///<<" l with
-  | some (lhs, rhs) =>
+  let parseDoc (dbl : Bool) (tag lhs rhs : String) : Except String (Sum MetaDir EnumVal) :=
     match tokSplit lhs with
-    | [nm] => .ok (.inr { name := nm, value := none, doc := some (trimAscii rhs),
-                          doubleLt := true })
+    | [nm] => .ok (.inr { name := nm, value := none, doc := some (trimAscii rhs), doubleLt := dbl })
     | [nm, v] => .ok (.inr { name := nm, value := some v, doc := some (trimAscii rhs),
-                             doubleLt := true })
-    | _ => .error s!"invalid enum value with ///<<: {l}"
+                             doubleLt := dbl })
+    | _ => .error s!"invalid enum value with {tag}: {l}"
+  match splitFirstStr "///<<" l with
+  | some (lhs, rhs) => parseDoc true "///<<" lhs rhs
   | none =>
     match splitFirstStr "///<" l with
-    | some (lhs, rhs) =>
-      match tokSplit lhs with
-      | [nm] => .ok (.inr { name := nm, value := none, doc := some (trimAscii rhs),
-                            doubleLt := false })
-      | [nm, v] => .ok (.inr { name := nm, value := some v, doc := some (trimAscii rhs),
-                               doubleLt := false })
-      | _ => .error s!"invalid enum value with ///<: {l}"
+    | some (lhs, rhs) => parseDoc false "///<" lhs rhs
     | none =>
       let toks := tokSplit l
       match parseMetaDir? toks with
@@ -239,9 +227,16 @@ private theorem enumVal_no_4_in_3 {base d : String}
 private theorem parseMetaDir_not_key {nm : String} (hk : isMetaDirKey nm = false)
     (rest : List String) : parseMetaDir? (nm :: rest) = none := by
   unfold isMetaDirKey at hk
-  unfold parseMetaDir?
-  split
-  all_goals first | rfl | (simp_all)
+  unfold parseMetaDir? at hk ⊢
+  dsimp only at hk
+  rw [Bool.or_eq_false_iff, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none,
+    Option.map_eq_none_iff] at hk
+  cases rest with
+  | nil => dsimp only; rw [hk.1]; rfl
+  | cons v rest' =>
+    cases rest' with
+    | nil => dsimp only; rw [hk.2]; rfl
+    | cons _ _ => rfl
 
 public theorem parseMetaEnumLine_dir (d : MetaDir) (hd : MetaDirWf d) :
     parseMetaEnumLine (prettyMetaDir d) = .ok (.inl d) ∧ CanonicalLine (prettyMetaDir d) := by
@@ -260,7 +255,7 @@ public theorem parseMetaEnumLine_dir (d : MetaDir) (hd : MetaDirWf d) :
       splitFirstStr_space_join_none (by decide) (by decide) hkw2 hv.2.1]
     have htoks : tokSplit (kw ++ " " ++ v) = [kw, v] :=
       tokSplit_join_canonical [kw, v] (by simp [hskw.1, hv.1.1])
-    simp [htoks, hpd]
+    dsimp only; rw [htoks, hpd]
   cases d with
   | cplusplus =>
     refine ⟨?_, CanonicalLine.of_decide⟩
@@ -314,8 +309,12 @@ public theorem parseMetaEnumLine_val (e : EnumVal) (he : EnumValWf e) :
     have hdbl := hnone rfl; subst hdbl
     refine ⟨?_, hcanB⟩
     unfold parseMetaEnumLine
-    cases val <;>
-      simp [hnoB4, hnoB3, htsB1, btoks, parseMetaDir_not_key hnk, hnk]
+    cases val <;> (
+      dsimp only [base, btoks] at hnoB4 hnoB3 htsB1 ⊢
+      rw [hnoB4]; dsimp only
+      rw [hnoB3]; dsimp only
+      rw [htsB1, parseMetaDir_not_key hnk]; dsimp only
+      rw [hnk]; simp only [Bool.false_eq_true, ↓reduceIte])
   | some d =>
     obtain ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs, _, hd4⟩ := hd d rfl
     have hcanD : CanonicalLine d := ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs⟩
@@ -365,13 +364,14 @@ public theorem parseMetaEnum_pretty (m : MetaEnum) (hm : MetaEnumWf m) :
       have hes : ∀ x ∈ es,
           parseMetaEnumLine (prettyEnumVal x) = .ok (.inr x) ∧ CanonicalLine (prettyEnumVal x) :=
         fun x hx => hentries x (List.mem_cons_of_mem e hx)
-      simp only [List.map_cons, parseMetaEnumLines, he.1, ihe hes, bind, Except.bind]
+      dsimp only [List.map, parseMetaEnumLines]
+      rw [he.1]; simp only [bind, Except.bind, ihe hes]
   | cons d ds ihd =>
     have hd := hdirs d List.mem_cons_self
     have hds : ∀ x ∈ ds,
         parseMetaEnumLine (prettyMetaDir x) = .ok (.inl x) ∧ CanonicalLine (prettyMetaDir x) :=
       fun x hx => hdirs x (List.mem_cons_of_mem d hx)
-    simp only [List.map_cons, List.cons_append, parseMetaEnumLines, hd.1, ihd hds, bind,
-      Except.bind]
+    dsimp only [List.map, List.cons_append, parseMetaEnumLines]
+    rw [hd.1]; simp only [bind, Except.bind, ihd hds]
 
 end LeanQbe.T.Examples.Xed.Spec.MetaEnumParser

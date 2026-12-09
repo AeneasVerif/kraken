@@ -112,12 +112,12 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser2
 
 /-- Parse `0b...`, `0x...`, `c/N`, or bare bit-capture sequence (`1_ddd`, `wrxb`, ...). -/
 @[expose] public def parseBitVals? (s : String) : Option (List BitVal) :=
-  match s.toList with
-  | '0' :: 'b' :: c :: cs => parseBinBitChars (c :: cs)
-  | '0' :: 'B' :: c :: cs => parseBinBitChars (c :: cs)
-  | '0' :: 'x' :: c :: cs => parseHexBitChars (c :: cs)
-  | '0' :: 'X' :: c :: cs => parseHexBitChars (c :: cs)
-  | _ =>
+  let rest := s.toList.drop 2
+  if (startsWithStr s "0b" || startsWithStr s "0B") && !rest.isEmpty then
+    parseBinBitChars rest
+  else if (startsWithStr s "0x" || startsWithStr s "0X") && !rest.isEmpty then
+    parseHexBitChars rest
+  else
     match splitFirstStr "/" s with
     | some (lhs, rhs) =>
       match lhs.toList, parseNat? rhs with
@@ -133,10 +133,10 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser2
 
 /-- Parse inside `[...]` where `b` or `ssss_uuuu` is always a bit sequence unless `lo-hi`. -/
 @[expose] public def parseBracketBits? (s : String) : Option (List BitVal) :=
-  match s.toList with
-  | '0' :: 'b' :: c :: cs => parseBinBitChars (c :: cs)
-  | '0' :: 'B' :: c :: cs => parseBinBitChars (c :: cs)
-  | _ =>
+  let rest := s.toList.drop 2
+  if (startsWithStr s "0b" || startsWithStr s "0B") && !rest.isEmpty then
+    parseBinBitChars rest
+  else
     match splitFirstStr "/" s with
     | some (lhs, rhs) =>
       match lhs.toList, parseNat? rhs with
@@ -188,19 +188,19 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser2
       | some n => .ok (.num n none)
       | none =>
         if startsWithStr s "0b" then
-          match s.toList with
-          | '0' :: 'b' :: c :: cs =>
-            match parseBinNatChars 0 (c :: cs) with
+          match s.toList.drop 2 with
+          | [] => .error s!"invalid binary guard value: {s}"
+          | cs =>
+            match parseBinNatChars 0 cs with
             | some (v, w) => if w > 0 then .ok (.num v (some w)) else .error s!"empty binary {s}"
             | none => .error s!"invalid binary guard value: {s}"
-          | _ => .error s!"invalid binary guard value: {s}"
         else if startsWithStr s "0x" || startsWithStr s "0X" then
-          match s.toList with
-          | '0' :: _ :: c :: cs =>
+          match s.toList.drop 2 with
+          | [] => .error s!"invalid hex guard value: {s}"
+          | cs =>
             match parseHexNat? s with
-            | some v => .ok (.num v (some (4 * (c :: cs).length)))
+            | some v => .ok (.num v (some (4 * cs.length)))
             | none => .error s!"invalid hex guard value: {s}"
-          | _ => .error s!"invalid hex guard value: {s}"
         else .ok (.ident s)
 
 @[expose] public def prettyGuardVal : GuardVal → String
@@ -403,7 +403,8 @@ private theorem bitValChar_ok (b : BitVal) (hb : BitValWf b) :
   cases b with
   | b0 | b1 => decide
   | wild c =>
-    simp only [bitValChar, patIdentCharBool, isAsciiWs, Bool.and_eq_true, Bool.not_eq_true',
+    dsimp only [bitValChar]
+    simp only [patIdentCharBool, isAsciiWs, Bool.and_eq_true, Bool.not_eq_true',
       Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_iff_ne]
     repeat (first | constructor | (apply ne_of_lowerAlpha hb; decide))
 
@@ -426,11 +427,13 @@ private theorem parseBinBitChars_pretty (bs : List BitVal) (hbs : ∀ b ∈ bs, 
       | b0 | b1 => rfl
       | wild c =>
         have hc : isLowerAlpha c = true := hb
-        simp [bitValChar, parseBitChar?,
-          beq_false_of_ne (ne_of_lowerAlpha (k := '0') hc (by decide)),
+        dsimp only [bitValChar, parseBitChar?]
+        rw [beq_false_of_ne (ne_of_lowerAlpha (k := '0') hc (by decide)),
           beq_false_of_ne (ne_of_lowerAlpha (k := '1') hc (by decide)), hc]
-    simp only [List.map_cons, parseBinBitChars, hne, Bool.false_eq_true, ↓reduceIte, hpc,
-      ih (fun x hx => hbs x (List.mem_cons_of_mem b hx)), bind, Option.bind]
+        rfl
+    dsimp only [List.map, parseBinBitChars]
+    rw [hne]; simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [hpc]; simp only [bind, Option.bind, ih (fun x hx => hbs x (List.mem_cons_of_mem b hx))]
 
 public theorem prettyBitVals_safe {bs : List BitVal} (hbs : ∀ b ∈ bs, BitValWf b) :
     SafePlainTok (prettyBitVals bs) ∧ '=' ∉ (prettyBitVals bs).toList ∧
@@ -466,17 +469,20 @@ public theorem parseBitVals_pretty {bs : List BitVal} (hne : bs ≠ [])
   cases bs with
   | nil => exact False.elim (hne rfl)
   | cons b rest =>
-    have hl : (prettyBitVals (b :: rest)).toList =
-        '0' :: 'b' :: bitValChar b :: rest.map bitValChar := by
+    have hsw : startsWithStr (prettyBitVals (b :: rest)) "0b" = true := by
+      unfold prettyBitVals; exact startsWithStr_eq _ _
+    have hdrop : (prettyBitVals (b :: rest)).toList.drop 2 =
+        bitValChar b :: rest.map bitValChar := by
       unfold prettyBitVals; simp [String.toList_append, String.toList_ofList]
     have hp := parseBinBitChars_pretty (b :: rest) hbs
-    exact ⟨by unfold parseBitVals?; rw [hl]; exact hp,
-           by unfold parseBracketBits?; rw [hl]; exact hp⟩
+    exact ⟨by unfold parseBitVals?; dsimp only; rw [hsw, hdrop]; exact hp,
+           by unfold parseBracketBits?; dsimp only; rw [hsw, hdrop]; exact hp⟩
 
 private theorem padBinChars_len (w v : Nat) : (padBinChars w v).length = w := by
   induction w generalizing v with
   | zero => rfl
-  | succ k ih => simp [padBinChars, ih (v / 2)]
+  | succ k ih =>
+    dsimp only [padBinChars]; rw [List.length_append, List.length_singleton, ih (v / 2)]
 
 private theorem parseBinNatChars_append (acc : Nat) (xs ys : List Char)
     (hxs : ∀ c ∈ xs, c = '0' ∨ c = '1') :
@@ -489,14 +495,16 @@ private theorem parseBinNatChars_append (acc : Nat) (xs ys : List Char)
         | some (v2, w2) => some (v2, w1 + w2) := by
   induction xs generalizing acc with
   | nil =>
-    simp only [List.nil_append, parseBinNatChars]
+    dsimp only [List.nil_append, parseBinNatChars]
     cases parseBinNatChars acc ys <;> simp
   | cons c cs ih =>
     have hcs := fun x hx => hxs x (List.mem_cons_of_mem c hx)
     rcases hxs c List.mem_cons_self with rfl | rfl <;>
-    · simp only [List.cons_append, parseBinNatChars, show ('0' == '_') = false by decide,
+    · dsimp only [List.cons_append, parseBinNatChars]
+      simp only [show ('0' == '_') = false by decide,
         show ('1' == '_') = false by decide, show ('1' == '0') = false by decide,
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, ih _ hcs]
+        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+      rw [ih _ hcs]
       cases parseBinNatChars _ cs with
       | none => rfl
       | some p =>
@@ -506,7 +514,7 @@ private theorem parseBinNatChars_append (acc : Nat) (xs ys : List Char)
 public theorem padBinChars_mem (w v : Nat) :
     ∀ c ∈ padBinChars w v, c = '0' ∨ c = '1' := by
   induction w generalizing v with
-  | zero => intro c hc; simp [padBinChars] at hc
+  | zero => intro c hc; dsimp only [padBinChars] at hc; cases hc
   | succ k ih =>
     intro c hc; unfold padBinChars at hc; rw [List.mem_append] at hc
     rcases hc with h1 | h2
@@ -519,7 +527,7 @@ private theorem parseBinNatChars_padBinChars (w v acc : Nat) (hv : v < 2 ^ w) :
   induction w generalizing v acc with
   | zero =>
     have hv0 : v = 0 := by simp at hv; omega
-    subst hv0; simp [padBinChars, parseBinNatChars]
+    subst hv0; simp only [Nat.pow_zero, Nat.mul_one, Nat.add_zero]; rfl
   | succ k ih =>
     have hpow : 2 ^ (k + 1) = 2 ^ k * 2 := Nat.pow_succ (n := 2) (m := k)
     unfold padBinChars
@@ -527,20 +535,21 @@ private theorem parseBinNatChars_padBinChars (w v acc : Nat) (hv : v < 2 ^ w) :
         ih (v / 2) acc (by omega)]
     dsimp only
     by_cases hm : v % 2 = 1
-    · simp only [beq_iff_eq.mpr hm, ↓reduceIte, parseBinNatChars,
-        show ('1' == '_') = false by decide, show ('1' == '0') = false by decide,
-        beq_self_eq_true, Bool.false_eq_true, bind, Option.bind, hpow, ← Nat.mul_assoc]
+    · rw [beq_iff_eq.mpr hm]; simp only [↓reduceIte]; dsimp only [parseBinNatChars]
+      simp only [show ('1' == '_') = false by decide, show ('1' == '0') = false by decide,
+        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, bind, Option.bind, hpow, ← Nat.mul_assoc]
       congr 1; congr 1; omega
-    · simp only [beq_false_of_ne hm, Bool.false_eq_true, ↓reduceIte, parseBinNatChars,
-        show ('0' == '_') = false by decide, beq_self_eq_true, bind, Option.bind,
-        hpow, ← Nat.mul_assoc]
+    · rw [beq_false_of_ne hm]; simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [parseBinNatChars]
+      simp only [show ('0' == '_') = false by decide, beq_self_eq_true, Bool.false_eq_true,
+        ↓reduceIte, bind, Option.bind, hpow, ← Nat.mul_assoc]
       congr 1; congr 1; omega
 
 private theorem parseNat_0b_none (cs : List Char) :
     parseNat? ("0b" ++ String.ofList cs) = none := by
-  unfold parseNat? parseDecAux
+  unfold parseNat?
   rw [String.toList_append, show ("0b" : String).toList = ['0', 'b'] by decide]
-  simp [parseDecAux, parseDigit?]
+  rfl
 
 private theorem allChar_append {P : Char → Prop} {a b : String}
     (ha : ∀ c ∈ a.toList, P c) (hb : ∀ c ∈ b.toList, P c) :
@@ -592,12 +601,15 @@ public theorem patStrOk_to_safeTok {s : String} (hs : PatStrOk s) :
     fun hm => (hs.2 '|' hm).2.2.2.2.2.2.2.1 rfl,
     fun hm => (hs.2 '>' hm).2.2.2.2.2.2.2.2 rfl⟩
 
-public theorem patStrOk_nat (n : Nat) : PatStrOk (prettyNat n) := by
-  refine ⟨(prettyNat_safe n).1.1.1, fun c hc => patCharOk_of_bool ?_⟩
-  obtain ⟨d, rfl⟩ := prettyNat_chars n c hc
-  match d with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
-  | _ + 10 => change patCharOkBool '9' = true; decide
+public theorem patStrOk_nat (n : Nat) : PatStrOk (prettyNat n) :=
+  let hs := prettyNat_safe n
+  ⟨hs.1.1.1, fun c hc =>
+    ⟨hs.1.1.2 c hc, fun e => hs.1.2.1 (e ▸ hc), fun e => hs.1.2.2 (e ▸ hc),
+      fun e => hs.2.1 (e ▸ hc), fun e => hs.2.2 (e ▸ hc),
+      fun e => prettyNat_not_mem n '=' (by decide) (e ▸ hc),
+      fun e => prettyNat_not_mem n '!' (by decide) (e ▸ hc),
+      fun e => prettyNat_not_mem n '|' (by decide) (e ▸ hc),
+      fun e => prettyNat_not_mem n '>' (by decide) (e ▸ hc)⟩⟩
 
 public theorem patStrOk_bitVals {bs : List BitVal} (_hne : bs ≠ [])
     (hbs : ∀ b ∈ bs, BitValWf b) : PatStrOk (prettyBitVals bs) :=
@@ -683,11 +695,12 @@ public theorem parseGuardVal_pretty (gv : GuardVal) (hgv : GuardValWf gv) :
     cases bits with
     | none =>
       unfold prettyGuardVal parseGuardVal
-      simp only [String.isEmpty_eq_false_iff.mpr (prettyNat_safe v).1.1.1,
+      rw [String.isEmpty_eq_false_iff.mpr (prettyNat_safe v).1.1.1,
         beq_false_of_char_not_mem "@" (prettyNat_not_mem v '@'),
         beq_false_of_char_not_mem "INVALID" (prettyNat_not_mem v 'I'),
         parseNtCall_none_of_no_rparen (prettyNat_not_mem v ')'),
-        Bool.false_eq_true, ↓reduceIte, parseNat_prettyNat v]
+        parseNat_prettyNat v]
+      rfl
     | some w =>
       obtain ⟨hw_pos, hv_lt⟩ := hgv
       unfold prettyGuardVal parseGuardVal; dsimp only
@@ -703,11 +716,11 @@ public theorem parseGuardVal_pretty (gv : GuardVal) (hgv : GuardValWf gv) :
       cases hpb : padBinChars w v with
       | nil => have := padBinChars_len w v; rw [hpb] at this; simp at this; omega
       | cons c cs =>
-        rw [show ("0b" ++ String.ofList (c :: cs)).toList = '0' :: 'b' :: c :: cs by
+        rw [show ("0b" ++ String.ofList (c :: cs)).toList.drop 2 = c :: cs by
           simp [String.toList_append, String.toList_ofList]]
         have hp := parseBinNatChars_padBinChars w v 0 hv_lt
         rw [hpb, Nat.zero_mul, Nat.zero_add] at hp
-        simp [hp, hw_pos]
+        dsimp only; rw [hp]; simp only [hw_pos, ↓reduceIte]
   | ident s =>
     obtain ⟨hs, hna, hni, hpn, hn0b, hn0x, hn0X⟩ := hgv
     unfold prettyGuardVal parseGuardVal; dsimp only
@@ -821,7 +834,7 @@ private theorem parsePatTok_op_split {lhs : String} (op : GuardOp) (gv : GuardVa
     parsePatTok (lhs ++ prettyGuardOp op ++ prettyGuardVal gv) =
       parseFieldGuard lhs (prettyGuardVal gv) op := by
   have heq_mem : '=' ∈ (lhs ++ prettyGuardOp op ++ prettyGuardVal gv).toList := by
-    cases op <;> simp [prettyGuardOp, String.toList_append]
+    cases op <;> (dsimp only [prettyGuardOp]; simp [String.toList_append])
   have hkw := patTok_not_kw_of_char heq_mem (by decide) (by decide) (by decide)
   unfold parsePatTok
   rw [isEmpty_append_false (append_ne_empty_left hl_ne), hkw.1, hkw.2.1, hkw.2.2]
