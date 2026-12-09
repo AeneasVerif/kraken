@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -84,6 +85,7 @@ _TIER0_CLAIM_ROOT_NAMESPACES = frozenset(
         "LeanQbeXed",
         "LeanQbeTest",
         "LeanQbeBootstrap0Test",
+        "Claims",
         "Kraken",
         "KrakenAArch64",
         "KrakenRunnerX64",
@@ -95,6 +97,16 @@ _TIER0_CLAIM_ROOT_NAMESPACES = frozenset(
         "scripts",
     }
 )
+_CORE_LEAN_ROOT_NAMESPACES = frozenset({"Init", "Std", "Lean"})
+_TIER1_CLAIM_PKG_PREFIXES: tuple[str, ...] = (
+    "native/",
+    "attest/",
+    "bv_decide_qbe/",
+    "sundance_tactic/",
+    "tier1/",
+    "bench/grind_checkers/",
+)
+_TIER1_CLAIM_SRC_SUBDIRS: tuple[str, ...] = ("Test/", "field/")
 _IMPORT_STMT_RE = re.compile(
     r"^\s*(?:(?:public|meta)\s+)*import\s+([A-Za-z0-9_.']+)"
 )
@@ -275,20 +287,121 @@ _LEGACY_CLAIMS_HEADLINES_FILES: dict[str, str] = {
 }
 
 
+def _normalize_rel_lean_path(rel_file: str) -> str | None:
+    """Normalize a repo-relative `.lean` path; return None if empty, absolute, or escaping."""
+    if not isinstance(rel_file, str):
+        return None
+    s = rel_file.strip().replace("\\", "/")
+    if not s or s.startswith("/"):
+        return None
+    norm = posixpath.normpath(s)
+    if norm in ("", ".", "..") or norm.startswith("../"):
+        return None
+    return norm
+
+
 def derive_module_from_file(rel_file: str) -> str:
     """Derive Lean module name from a repo-relative `.lean` path."""
-    if rel_file.endswith(".lean"):
-        return rel_file[:-5].replace("/", ".")
+    norm = _normalize_rel_lean_path(rel_file)
+    if norm is not None and norm.endswith(".lean"):
+        return norm[:-5].replace("/", ".")
     return ""
 
 
-def is_tier0_claim_module(mod: str, rel_file: str = "") -> bool:
-    """Return True if `mod` (or `rel_file`) belongs to a Tier-0 namespace."""
-    eff_mod = mod.strip() or derive_module_from_file(rel_file.strip())
-    if not eff_mod:
+def _is_tier0_single_mod(mod: str) -> bool:
+    """Return True if a single module string belongs to a Tier-0 namespace."""
+    if not isinstance(mod, str):
         return False
-    root_ns = eff_mod.split(".", 1)[0]
-    return root_ns in _TIER0_CLAIM_ROOT_NAMESPACES or root_ns.startswith("LeanQbeClaims")
+    s = mod.strip().lstrip(".")
+    if not s:
+        return False
+    root_ns = s.split(".", 1)[0].strip("«»")
+    return (
+        root_ns in _TIER0_CLAIM_ROOT_NAMESPACES
+        or root_ns.startswith("LeanQbeClaims")
+        or root_ns.startswith("Main")
+    )
+
+
+def _is_core_or_tier0_mod(mod: str) -> bool:
+    if not mod:
+        return True
+    if _is_tier0_single_mod(mod):
+        return True
+    root_ns = mod.split(".", 1)[0].strip("«»")
+    return root_ns in _CORE_LEAN_ROOT_NAMESPACES
+
+
+def is_tier0_claim_module(mod: str, rel_file: str = "") -> bool:
+    """Return True if either `mod` or `rel_file` belongs to a Tier-0 namespace."""
+    mod_s = mod if isinstance(mod, str) else ""
+    file_mod = derive_module_from_file(rel_file) if isinstance(rel_file, str) else ""
+    return _is_tier0_single_mod(mod_s) or _is_tier0_single_mod(file_mod)
+
+
+def valid_modules_for_claim_file(rel_file: str) -> tuple[str, ...]:
+    """Return valid canonical Lean module name(s) corresponding to repo-relative `rel_file`."""
+    norm = _normalize_rel_lean_path(rel_file)
+    if norm is None or not norm.endswith(".lean"):
+        return ()
+    direct = derive_module_from_file(norm)
+    if not direct:
+        return ()
+    if _is_tier0_single_mod(direct):
+        return (direct,)
+    out: list[str] = [direct]
+
+    def _add_sub(sub_path: str) -> None:
+        cand = derive_module_from_file(sub_path)
+        if cand and not _is_core_or_tier0_mod(cand) and cand not in out:
+            out.append(cand)
+
+    for pfx in _TIER1_CLAIM_PKG_PREFIXES:
+        if norm.startswith(pfx):
+            sub = norm[len(pfx) :]
+            _add_sub(sub)
+            for sd in _TIER1_CLAIM_SRC_SUBDIRS:
+                if sub.startswith(sd):
+                    _add_sub(sub[len(sd) :])
+            return tuple(out)
+    if norm.startswith("examples/"):
+        parts = norm.split("/")
+        if len(parts) >= 3:
+            _add_sub("/".join(parts[2:]))
+            if parts[1] == "_common" and len(parts) >= 5 and parts[2] == "host":
+                _add_sub("/".join(parts[4:]))
+    return tuple(out)
+
+
+def _check_claim_file_module_agreement(
+    cid: str, raw_file: Any, raw_mod: Any
+) -> list[str]:
+    """Verify `file` and `module` types and exact module-to-path agreement."""
+    errs: list[str] = []
+    if not isinstance(raw_file, str) or not raw_file.strip():
+        return errs
+    if raw_mod is not None and not isinstance(raw_mod, str):
+        errs.append(f"claim '{cid}': 'module' must be a string, got {raw_mod!r}")
+        return errs
+    valid_mods = valid_modules_for_claim_file(raw_file)
+    if not valid_mods:
+        errs.append(
+            f"claim '{cid}': invalid 'file' path {raw_file!r} "
+            "(expected repo-relative '.lean' path)"
+        )
+        return errs
+    mod_str = (raw_mod or "").strip()
+    if mod_str and mod_str not in valid_mods:
+        exp = (
+            f"'{valid_mods[0]}'"
+            if len(valid_mods) == 1
+            else ", ".join(f"'{m}'" for m in valid_mods)
+        )
+        errs.append(
+            f"claim '{cid}': module '{mod_str}' does not match file '{raw_file}' "
+            f"(expected {exp})"
+        )
+    return errs
 
 
 def default_headlines_file_for_path(rel_file: str) -> str:
@@ -303,9 +416,11 @@ def default_headlines_file_for_path(rel_file: str) -> str:
 def resolve_claim_defaults(claim: dict[str, Any]) -> dict[str, Any]:
     """Return a copy of `claim` with schema defaults applied (module, axioms, forbid_hypotheses, headlines_file)."""
     out = dict(claim)
-    rel_file = out.get("file", "")
-    if not out.get("module") and rel_file:
-        out["module"] = derive_module_from_file(rel_file)
+    raw_file = out.get("file", "")
+    rel_file = raw_file if isinstance(raw_file, str) else ""
+    if "module" not in out or out.get("module") == "":
+        if rel_file:
+            out["module"] = derive_module_from_file(rel_file)
     if "axioms" not in out:
         out["axioms"] = "std3"
     if "forbid_hypotheses" not in out:
@@ -547,9 +662,15 @@ def _landed_identifiers(root: Path, claims: list[dict[str, Any]]) -> set[str]:
         if claim.get("status") != "landed":
             continue
         rel_file = claim.get("file", "")
-        if not rel_file or not (root / rel_file).is_file():
+        if not isinstance(rel_file, str) or not rel_file or not (root / rel_file).is_file():
             continue
-        mod = (claim.get("module") or "").strip()
+        raw_mod = claim.get("module")
+        if not isinstance(raw_mod, str):
+            continue
+        mod = raw_mod.strip()
+        valid_mods = valid_modules_for_claim_file(rel_file)
+        if not valid_mods or (mod and mod not in valid_mods):
+            continue
         for thm in claim.get("theorems", []):
             landed.add(thm)
             landed.add(thm.rsplit(".", 1)[-1])
@@ -930,18 +1051,22 @@ def check_manifest_claims(
         cid = claim.get("id", "<unknown>")
         status = claim.get("status", "")
         axioms_kind = claim.get("axioms")
-        mod_str = str(claim.get("module") or "")
-        file_str = str(claim.get("file") or "")
+        raw_mod = claim.get("module")
+        raw_file = claim.get("file")
+        mod_str = raw_mod.strip() if isinstance(raw_mod, str) else ""
+        file_str = raw_file.strip() if isinstance(raw_file, str) else ""
         if not isinstance(axioms_kind, str) or axioms_kind not in _VALID_CLAIM_AXIOMS:
             errors.append(
                 f"claim '{cid}': invalid 'axioms' ({axioms_kind!r}); "
                 "expected 'std3' or 'attest_obs'"
             )
         elif axioms_kind == "attest_obs" and is_tier0_claim_module(mod_str, file_str):
+            bad_t0 = mod_str if _is_tier0_single_mod(mod_str) else derive_module_from_file(file_str)
             errors.append(
                 f"claim '{cid}': axioms='attest_obs' is forbidden on Tier-0 module "
-                f"'{mod_str or derive_module_from_file(file_str)}' (must be 'std3')"
+                f"'{bad_t0}' (must be 'std3')"
             )
+        errors.extend(_check_claim_file_module_agreement(cid, raw_file, raw_mod))
         if require_v2_meta or "status" in claim:
             if status not in _VALID_CLAIM_STATUSES:
                 errors.append(f"claim '{cid}': invalid status '{status}'")
@@ -968,10 +1093,18 @@ def check_manifest_claims(
                     f"claim '{cid}': parametric claim must declare non-empty 'undischarged_for_shipped'"
                 )
         rel_file = claim.get("file", "")
-        if not rel_file:
+        if not isinstance(rel_file, str) or not rel_file.strip():
             errors.append(f"claim '{cid}': missing 'file'")
             continue
-        file_path = root / rel_file
+        norm_rel = _normalize_rel_lean_path(rel_file)
+        if norm_rel is None:
+            continue
+        file_path = root / norm_rel
+        try:
+            file_path.resolve().relative_to(root.resolve())
+        except ValueError:
+            errors.append(f"claim '{cid}': file escapes repo root: {rel_file}")
+            continue
         if not file_path.is_file():
             errors.append(f"claim '{cid}': file does not exist: {rel_file}")
             continue
@@ -1121,24 +1254,43 @@ def check_headlines(root: Path, claims: list[dict[str, Any]]) -> list[str]:
         claim = resolve_claim_defaults(raw_claim)
         cid = claim.get("id", "<unknown>")
         axioms_kind = claim.get("axioms")
-        mod = str(claim.get("module") or "").strip()
-        rel_file = str(claim.get("file") or "").strip()
+        raw_mod = claim.get("module")
+        raw_file = claim.get("file")
+        mod = raw_mod.strip() if isinstance(raw_mod, str) else ""
+        rel_file = raw_file.strip() if isinstance(raw_file, str) else ""
         if not isinstance(axioms_kind, str) or axioms_kind not in _VALID_CLAIM_AXIOMS:
             errors.append(
                 f"claim '{cid}': invalid 'axioms' ({axioms_kind!r}); "
                 "expected 'std3' or 'attest_obs'"
             )
             continue
+        claim_bad = False
         if axioms_kind == "attest_obs" and is_tier0_claim_module(mod, rel_file):
+            bad_t0 = mod if _is_tier0_single_mod(mod) else derive_module_from_file(rel_file)
             errors.append(
                 f"claim '{cid}': axioms='attest_obs' is forbidden on Tier-0 module "
-                f"'{mod or derive_module_from_file(rel_file)}' (must be 'std3')"
+                f"'{bad_t0}' (must be 'std3')"
+            )
+            claim_bad = True
+        if not isinstance(raw_file, str) or not rel_file:
+            errors.append(f"claim '{cid}': missing 'file'")
+            claim_bad = True
+        else:
+            agree_errs = _check_claim_file_module_agreement(cid, raw_file, raw_mod)
+            if agree_errs:
+                errors.extend(agree_errs)
+                claim_bad = True
+        if claim_bad:
+            continue
+        raw_hfile = claim.get("headlines_file")
+        if raw_hfile is not None and not isinstance(raw_hfile, str):
+            errors.append(
+                f"claim '{cid}': 'headlines_file' must be a string, got {raw_hfile!r}"
             )
             continue
-        hfile = (claim.get("headlines_file") or "").strip()
+        hfile = (raw_hfile or "").strip()
         if not hfile:
-            if axioms_kind == "std3":
-                errors.append(f"claim '{cid}': std3 claim has empty 'headlines_file'")
+            errors.append(f"claim '{cid}': {axioms_kind} claim has empty 'headlines_file'")
             continue
         hpath = root / hfile
         if not hpath.is_file():
