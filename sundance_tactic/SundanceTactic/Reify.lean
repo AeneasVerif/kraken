@@ -1,0 +1,403 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Sundance.Tactic.Form
+public meta import Lean
+public meta import LeanQbe.T.Examples.Sundance.Tactic.Form
+
+/-!
+# Reification front end of `by sundance` (`SundanceTactic/Reify.lean`)
+
+* `negateGoal`: introduces the goal's binders and turns the goal into `False` (`by_contra`).
+* `reifyHyps`: reifies every propositional hypothesis into one DAG `Goal` `g`, together with a
+  `Ctx` expression `c` whose node values are the original (shared) subterms, and a proof of
+  `g.Holds c`: one local proof per node (`rfl`, `trivial` for atoms, `Int.mul_comm a k` for
+  `a * k`, `propext eq_iff_iff` for `=` on `Prop`) and the hypotheses themselves for the roots.
+
+Reification runs in `SymM`: every hypothesis type is maximally shared first (`Sym.shareCommon`,
+which also unfolds reducible constants, so `≥ > ≠` arrive as `≤ <` and `= → False`), and
+subterms, function heads and uninterpreted sorts are keyed by pointer, so each shared subterm is
+reified once. A structural table additionally keeps the nodes pairwise distinct (atoms excepted:
+they are distinguished by their value).
+
+The fragment: `True False ¬ ∧ ∨ ↔`, non-dependent `→` between propositions, `=` (on `Prop` as
+`↔`, on `Int`, on any `α : Type` as an uninterpreted sort), and on `Int`: literals, `+ - neg`,
+`*` with a literal on either side, `≤ <`. A maximal application of a constant or local function
+to explicit, non-dependent arguments of fragment sorts becomes a function symbol; any other
+subterm of a fragment sort becomes an atom. Every uninterpreted sort is inhabited by the first
+term of that sort met during reification.
+-/
+
+set_option autoImplicit false
+
+namespace SundanceTactic
+
+open LeanQbe.T.Examples.Sundance.Tactic
+
+/-! The proof of `Goal.Holds` is assembled from these introduction rules, over a node list built
+as a balanced tree of `List.append`s. Matching `⟨h, hs⟩` against `NodesHold c funs k (n :: ns)`
+node by node makes the kernel unfold the structural recursion at every node (quadratic:
+0.7 s / 3.6 s / 18 s for 200 / 400 / 800 nodes); a `cons` rule avoids the unfolding but each
+step's type still mentions its suffix list (n^1.6: 3200 nodes 0.35 s); the balanced `append`
+rule keeps the proof term `O(n log n)` (3200 nodes 0.18 s, 12800 nodes 0.9 s). -/
+
+public theorem nodesHold_one {c : Ctx} {funs : List FnSig} {k : Nat} {n : Node}
+    (h : n.Holds c funs k) : NodesHold c funs k [n] :=
+  ⟨h, trivial⟩
+
+public theorem nodesHold_append {c : Ctx} {funs : List FnSig} {xs ys : List Node} {k m : Nat}
+    (hm : k + xs.length = m) (hx : NodesHold c funs k xs) (hy : NodesHold c funs m ys) :
+    NodesHold c funs k (xs ++ ys) := by
+  subst hm
+  induction xs generalizing k with
+  | nil => simpa using hy
+  | cons x xs ih => exact ⟨hx.1, ih hx.2 (by simpa [Nat.add_assoc, Nat.add_comm 1] using hy)⟩
+
+public theorem rootsHold_nil {c : Ctx} : RootsHold c [] := trivial
+
+public theorem rootsHold_cons {c : Ctx} {r : Nat} {rs : List Nat} (h : c.get r .bool)
+    (hs : RootsHold c rs) : RootsHold c (r :: rs) :=
+  ⟨h, hs⟩
+
+public theorem goal_holds {g : Goal} {c : Ctx} (hn : NodesHold c g.funs 0 g.nodes)
+    (hr : RootsHold c g.roots) : g.Holds c :=
+  ⟨hn, hr⟩
+
+public meta section
+
+open Lean Meta LeanQbe.T.Examples.Sundance.Tactic
+
+/-- Reification state. Node `k` has operation `nodes[k]` (expression `nodeEs[k]`), sort
+`srts[k]`, value `vals[k]` and proof `pfs[k]` of `Node.Holds c funs k nodes[k]`. -/
+structure State where
+  nodes : Array Node := #[]
+  nodeEs : Array Expr := #[]
+  srts : Array Srt := #[]
+  vals : Array Expr := #[]
+  pfs : Array Expr := #[]
+  /-- Reified subterms. -/
+  cache : Std.HashMap Sym.ExprPtr Nat := {}
+  /-- Non-atom nodes, for structural deduplication. -/
+  nodeOf : Std.HashMap Node Nat := {}
+  /-- Uninterpreted sorts: `(type, inhabitant)`. -/
+  sorts : Array (Expr × Expr) := #[]
+  sortOf : Std.HashMap Sym.ExprPtr (Option Srt) := {}
+  /-- Function symbols: `(head, signature)`. -/
+  funs : Array (Expr × FnSig) := #[]
+  funOf : Std.HashMap Sym.ExprPtr Nat := {}
+  /-- Canonical instance of each instance type. -/
+  canonInst : Std.HashMap Sym.ExprPtr (Option Expr) := {}
+
+abbrev ReifyM := StateRefT State Sym.SymM
+
+def srtE : Srt → Expr
+  | .bool => mkConst ``Srt.bool
+  | .int => mkConst ``Srt.int
+  | .usort j => mkApp (mkConst ``Srt.usort) (mkNatLit j)
+
+/-- List literal at universe `u`. -/
+def listE (u : Level) (ty : Expr) (xs : List Expr) : Expr :=
+  xs.foldr (mkApp3 (mkConst ``List.cons [u]) ty) (mkApp (mkConst ``List.nil [u]) ty)
+
+def natsE (ns : List Nat) : Expr := listE Level.zero (mkConst ``Nat) (ns.map mkNatLit)
+
+def sigE (sig : FnSig) : Expr :=
+  mkApp2 (mkConst ``FnSig.mk) (listE Level.zero (mkConst ``Srt) (sig.args.map srtE)) (srtE sig.ret)
+
+/-- `@Eq.refl T v`, at universe 1 (`T` is `Prop`, `Int` or a type of an uninterpreted sort). -/
+def refl1 (T v : Expr) : Expr := mkApp2 (mkConst ``Eq.refl [Level.one]) T v
+
+/-- Carrier type of a sort (the type of the node values of that sort). -/
+def carrierE (s : Srt) : ReifyM Expr := do
+  match s with
+  | .bool => return mkSort Level.zero
+  | .int => return Int.mkType
+  | .usort j => return (← get).sorts[j]!.1
+
+/-- Add node `n` (expression `nE`, sort `s`, value `v`, local proof `pf`), unless an equal
+non-atom node exists. -/
+def mkNode (n : Node) (nE : Expr) (s : Srt) (v pf : Expr) : ReifyM Nat := do
+  let isAtom := n matches .atom _
+  if !isAtom then
+    if let some k := (← get).nodeOf[n]? then return k
+  modifyGet fun st =>
+    let k := st.nodes.size
+    (k, { st with nodes := st.nodes.push n, nodeEs := st.nodeEs.push nE, srts := st.srts.push s
+                  vals := st.vals.push v, pfs := st.pfs.push pf
+                  nodeOf := if isAtom then st.nodeOf else st.nodeOf.insert n k })
+
+def atom (s : Srt) (e : Expr) : ReifyM Nat :=
+  mkNode (.atom s) (mkApp (mkConst ``Node.atom) (srtE s)) s e (mkConst ``True.intro)
+
+/-- `inst` is (up to instance defeq) the instance that type class resolution picks. -/
+def instOk (inst : Expr) : ReifyM Bool := do
+  let ty ← Sym.inferType inst
+  let canon ← match (← get).canonInst[(⟨ty⟩ : Sym.ExprPtr)]? with
+    | some c => pure c
+    | none =>
+      let c ← (← synthInstance? ty).mapM fun i => (Sym.shareCommon i : Sym.SymM Expr)
+      modify fun st => { st with canonInst := st.canonInst.insert ⟨ty⟩ c }
+      pure c
+  let some canon := canon | return false
+  Sym.isDefEqI inst canon
+
+def isInt (e : Expr) : Bool := e.isConstOf ``Int
+
+/-- Value of an integer literal `n`, `Int.ofNat n` or `-l` (with `n` a raw numeral). -/
+partial def intLit? (e : Expr) : ReifyM (Option Int) := do
+  match_expr e with
+  | OfNat.ofNat α n inst =>
+    let some n := n.rawNatLit? | return none
+    return if isInt α && (← instOk inst) then some n else none
+  | Int.ofNat n => return n.rawNatLit?.map Int.ofNat
+  | Neg.neg α inst a =>
+    unless isInt α && (← instOk inst) do return none
+    return (← intLit? a).map (- ·)
+  | _ => return none
+
+/-- Sort of the (shared) type `ty`, registering a new uninterpreted sort inhabited by `ex`. -/
+def sortOf? (ty ex : Expr) : ReifyM (Option Srt) := do
+  if let some r := (← get).sortOf[(⟨ty⟩ : Sym.ExprPtr)]? then return r
+  let r ← do
+    if ty.isProp then pure (some .bool)
+    else if isInt ty then pure (some .int)
+    else if ty.hasLooseBVars || ty.hasMVar then pure none
+    else match ← whnfD (← Sym.inferType ty) with
+      | .sort u =>
+        if (← instantiateLevelMVars u).normalize == Level.one then
+          modifyGet fun st =>
+            (some (.usort st.sorts.size), { st with sorts := st.sorts.push (ty, ex) })
+        else pure none
+      | _ => pure none
+  modify fun st => { st with sortOf := st.sortOf.insert ⟨ty⟩ r }
+  return r
+
+/-- The first `k` binders of `t`, if they are explicit and non-dependent (shared domains). -/
+def arrows? (t : Expr) : Nat → ReifyM (Option (List Expr × Expr))
+  | 0 => return some ([], t)
+  | k + 1 => do
+    let t ← if t.isForall then pure t else Sym.share (← whnf t)
+    let .forallE _ d b bi := t | return none
+    if b.hasLooseBVars || !bi.isExplicit then return none
+    let some (ds, r) ← arrows? b k | return none
+    return some (d :: ds, r)
+
+/-- Index of function symbol `head : sig`, registering it if new. -/
+def funIdx (head : Expr) (sig : FnSig) : ReifyM Nat := do
+  if let some f := (← get).funOf[(⟨head⟩ : Sym.ExprPtr)]? then return f
+  modifyGet fun st =>
+    (st.funs.size,
+      { st with funs := st.funs.push (head, sig), funOf := st.funOf.insert ⟨head⟩ st.funs.size })
+
+mutual
+
+/-- Reify the shared term `e` of sort `s`. -/
+partial def reify (s : Srt) (e : Expr) : ReifyM Nat := do
+  if let some k := (← get).cache[(⟨e⟩ : Sym.ExprPtr)]? then return k
+  let k ← match s with
+    | .bool => reifyP e
+    | .int => reifyI e
+    | .usort _ => reifyApp s e
+  modify fun st => { st with cache := st.cache.insert ⟨e⟩ k }
+  return k
+
+/-- `e` as a function symbol applied to its maximal suffix of fragment-sorted arguments, else
+an atom. -/
+partial def reifyApp (s : Srt) (e : Expr) : ReifyM Nat := do
+  let fn := e.getAppFn
+  if fn.isConst || fn.isFVar then
+    let n := e.getAppNumArgs
+    let args := e.getAppArgs
+    -- `heads[i]` = `e` without its last `i` arguments (a shared subterm of `e`)
+    let mut heads := #[e]
+    for _ in [:n] do heads := heads.push heads.back!.appFn!
+    for k' in [:n] do
+      let k := n - k'
+      let head := heads[k]!
+      let some (doms, ret) ← arrows? (← Sym.inferType head) k | continue
+      let as := (args.extract (n - k) n).toList
+      let some argSorts := (← (doms.zip as).mapM fun (d, a) => sortOf? d a).mapM id | continue
+      unless (← sortOf? ret e) == some s do continue
+      let sig : FnSig := ⟨argSorts, s⟩
+      let f ← funIdx head sig
+      let ids ← (argSorts.zip as).mapM fun (s, a) => reify s a
+      return ← mkNode (.app f ids) (mkApp2 (mkConst ``Node.app) (mkNatLit f) (natsE ids)) s e
+        (refl1 (← carrierE s) e)
+  atom s e
+
+/-- Reify a (shared) proposition. -/
+partial def reifyP (e : Expr) : ReifyM Nat := do
+  let node (n : Node) (nE : Expr) (pf : Expr := refl1 (mkSort Level.zero) e) : ReifyM Nat :=
+    mkNode n nE .bool e pf
+  let bin (mk : Nat → Nat → Node) (ctor : Name) (s : Srt) (a b : Expr) : ReifyM Nat := do
+    let (a, b) := (← reify s a, ← reify s b)
+    node (mk a b) (mkApp2 (mkConst ctor) (mkNatLit a) (mkNatLit b))
+  match_expr e with
+  | True => return 0
+  | False => return 1
+  | Not a =>
+    let a ← reify .bool a
+    node (.not a) (mkApp (mkConst ``Node.not) (mkNatLit a))
+  | And a b => bin .and ``Node.and .bool a b
+  | Or a b => bin .or ``Node.or .bool a b
+  | Iff a b => bin .iff ``Node.iff .bool a b
+  | Eq α a b =>
+    if α.isProp then
+      let (a', b') := (← reify .bool a, ← reify .bool b)
+      node (.iff a' b') (mkApp2 (mkConst ``Node.iff) (mkNatLit a') (mkNatLit b'))
+        (mkApp3 (mkConst ``propext) e (mkApp2 (mkConst ``Iff) a b)
+          (mkApp2 (mkConst ``eq_iff_iff) a b))
+    else
+      match ← sortOf? α a with
+      | some s =>
+        let (a', b') := (← reify s a, ← reify s b)
+        node (.eq s a' b') (mkApp3 (mkConst ``Node.eq) (srtE s) (mkNatLit a') (mkNatLit b'))
+      | none => atom .bool e
+  | LE.le α inst a b =>
+    if isInt α && (← instOk inst) then bin .le ``Node.le .int a b else reifyApp .bool e
+  | LT.lt α inst a b =>
+    if isInt α && (← instOk inst) then bin .lt ``Node.lt .int a b else reifyApp .bool e
+  | _ =>
+    if let .forallE _ d b _ := e then
+      if !b.hasLooseBVars && (← Sym.inferType d).isProp then
+        return ← bin .imp ``Node.imp .bool d b
+    reifyApp .bool e
+
+/-- Reify a (shared) integer term. -/
+partial def reifyI (e : Expr) : ReifyM Nat := do
+  let node (n : Node) (nE : Expr) (pf : Expr := refl1 Int.mkType e) : ReifyM Nat :=
+    mkNode n nE .int e pf
+  let bin (mk : Nat → Nat → Node) (ctor : Name) (a b : Expr) : ReifyM Nat := do
+    let (a, b) := (← reify .int a, ← reify .int b)
+    node (mk a b) (mkApp2 (mkConst ctor) (mkNatLit a) (mkNatLit b))
+  let arith (α β γ inst : Expr) : ReifyM Bool :=
+    return isInt α && isInt β && isInt γ && (← instOk inst)
+  if !e.isAppOf ``Neg.neg then
+    if let some z ← intLit? e then return ← node (.intLit z) (mkApp (mkConst ``Node.intLit) e)
+  match_expr e with
+  | HAdd.hAdd α β γ inst a b =>
+    if ← arith α β γ inst then bin .add ``Node.add a b else reifyApp .int e
+  | HSub.hSub α β γ inst a b =>
+    if ← arith α β γ inst then bin .sub ``Node.sub a b else reifyApp .int e
+  | Neg.neg α inst a =>
+    unless isInt α && (← instOk inst) do return ← reifyApp .int e
+    let a ← reify .int a
+    node (.neg a) (mkApp (mkConst ``Node.neg) (mkNatLit a))
+  | HMul.hMul α β γ inst a b =>
+    unless ← arith α β γ inst do return ← reifyApp .int e
+    if let some z ← intLit? a then
+      let b' ← reify .int b
+      return ← node (.mulLit z b') (mkApp2 (mkConst ``Node.mulLit) a (mkNatLit b'))
+    if let some z ← intLit? b then
+      let a' ← reify .int a
+      return ← node (.mulLit z a') (mkApp2 (mkConst ``Node.mulLit) b (mkNatLit a'))
+        (mkApp2 (mkConst ``Int.mul_comm) a b)
+    reifyApp .int e
+  | _ => reifyApp .int e
+
+end
+
+/-- A reified goal: `goal : Goal`, `ctx : Ctx`, and `pf : goal.Holds ctx`; `value` is the goal
+as a value (equal to `goal`, built without evaluating it). -/
+structure Reified where
+  goal : Expr
+  value : Goal
+  ctx : Expr
+  pf : Expr
+  nodes : Array Node
+  roots : List Nat
+  numSorts : Nat
+  numFuns : Nat
+
+/-- `Sigma.mk` at universes `0, 0` with fibre `fam`. -/
+def sigma00 (base fam fst snd : Expr) : Expr :=
+  mkApp4 (mkConst ``Sigma.mk [Level.zero, Level.zero]) base fam fst snd
+
+/-- `RArray` literal of a non-empty array. -/
+def rarrayE {α : Type} (ty : Expr) (f : α → Expr) (xs : Array α) : MetaM Expr := do
+  if h : 0 < xs.size then (RArray.ofArray xs h).toExpr ty f
+  else throwError "sundance: internal error: empty node table"
+
+/-- Nodes `lo, …, hi - 1` (`lo < hi`) as a balanced `List.append` tree, and its `NodesHold`
+proof from the node proofs `pfs`. -/
+partial def nodeTree (ctx funsE : Expr) (nodeEs pfs : Array Expr) (lo hi : Nat) : Expr × Expr :=
+  let nodeTy := mkConst ``Node
+  if hi ≤ lo + 1 then
+    (mkApp3 (mkConst ``List.cons [Level.zero]) nodeTy nodeEs[lo]!
+        (mkApp (mkConst ``List.nil [Level.zero]) nodeTy),
+      mkAppN (mkConst ``nodesHold_one) #[ctx, funsE, mkNatLit lo, nodeEs[lo]!, pfs[lo]!])
+  else
+    let mid := (lo + hi) / 2
+    let ((l₁, p₁), (l₂, p₂)) :=
+      (nodeTree ctx funsE nodeEs pfs lo mid, nodeTree ctx funsE nodeEs pfs mid hi)
+    (mkApp3 (mkConst ``List.append [Level.zero]) nodeTy l₁ l₂,
+      mkAppN (mkConst ``nodesHold_append) #[ctx, funsE, l₁, l₂, mkNatLit lo, mkNatLit mid,
+        mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit mid), p₁, p₂])
+
+/-- The `Goal`, `Ctx` and `Goal.Holds` proof of a final state with roots `(node, proof)`. -/
+def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
+  let ty1 := mkSort Level.one
+  let idFam := Expr.lam `α ty1 (.bvar 0) .default
+  let sortsE := listE Level.one (mkApp2 (mkConst ``Sigma [Level.one, Level.zero]) ty1 idFam)
+    (st.sorts.toList.map fun (t, x) =>
+      mkApp4 (mkConst ``Sigma.mk [Level.one, Level.zero]) ty1 idFam t x)
+  let U := mkApp (mkConst ``UTab.U) sortsE
+  let valFam := Expr.lam `sig (mkConst ``FnSig) (mkApp2 (mkConst ``FnSig.Val) U (.bvar 0)) .default
+  let funsCE := listE Level.zero
+    (mkApp2 (mkConst ``Sigma [Level.zero, Level.zero]) (mkConst ``FnSig) valFam)
+    (st.funs.toList.map fun (v, sig) => sigma00 (mkConst ``FnSig) valFam (sigE sig) v)
+  let carFam := Expr.lam `s (mkConst ``Srt) (mkApp2 (mkConst ``Srt.carrier) U (.bvar 0)) .default
+  let valsE ← rarrayE (mkApp (mkConst ``SVal) U)
+    (fun (s, v) => sigma00 (mkConst ``Srt) carFam (srtE s) v) (st.srts.zip st.vals)
+  let ctx := mkApp3 (mkConst ``Ctx.mk) sortsE funsCE valsE
+  let funsE := listE Level.zero (mkConst ``FnSig) (st.funs.toList.map (sigE ·.2))
+  let srtsE ← rarrayE (mkConst ``Srt) srtE st.srts
+  let some srts := if h : 0 < st.srts.size then some (RArray.ofArray st.srts h) else none
+    | throwError "sundance: internal error: empty node table"
+  let (tl, pfN) := nodeTree ctx funsE st.nodeEs st.pfs 0 st.nodes.size
+  let (rootsE, pfR) := roots.foldr (init := (natsE [], mkApp (mkConst ``rootsHold_nil) ctx))
+    fun (r, h) (rs, pf) =>
+      (mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Nat) (mkNatLit r) rs,
+        mkAppN (mkConst ``rootsHold_cons) #[ctx, mkNatLit r, rs, h, pf])
+  let goal := mkApp4 (mkConst ``Goal.mk) funsE tl srtsE rootsE
+  let pf := mkApp4 (mkConst ``goal_holds) goal ctx pfN pfR
+  let value : Goal := ⟨st.funs.toList.map (·.2), st.nodes.toList, srts, roots.map (·.1)⟩
+  return { goal, value, ctx, pf, nodes := st.nodes, roots := roots.map (·.1)
+           numSorts := st.sorts.size, numFuns := st.funs.size }
+
+/-- Reify all propositional hypotheses of `g` (in context order). -/
+def reifyHyps (g : MVarId) : MetaM Reified := g.withContext do
+  let go : ReifyM (List (Nat × Expr)) := do
+    let propT := mkSort Level.zero
+    discard <| mkNode .tt (mkConst ``Node.tt) .bool (← Sym.getTrueExpr)
+      (refl1 propT (mkConst ``True))
+    discard <| mkNode .ff (mkConst ``Node.ff) .bool (← Sym.getFalseExpr)
+      (refl1 propT (mkConst ``False))
+    let mut roots := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      if ty.hasMVar || !(← isProp ty) then continue
+      roots := roots.push (← reify .bool (← Sym.shareCommon ty), d.toExpr)
+    return roots.toList
+  let (roots, st) ← Sym.SymM.run (go.run {})
+  finish st roots
+
+/-- Introduce the goal's binders and reduce it to `False`, adding the negated goal as a
+hypothesis unless the goal already is `False`. -/
+def negateGoal (g : MVarId) : MetaM MVarId := do
+  let (_, g) ← g.intros
+  let t ← instantiateMVars (← g.getType)
+  if t.cleanupAnnotations.isConstOf ``False then return g
+  if t.cleanupAnnotations.isAppOfArity ``Not 1 || t.cleanupAnnotations.isAppOfArity ``Ne 3 then
+    return (← g.intro1).2
+  unless ← isProp t do throwError "sundance: the goal{indentExpr t}\nis not a proposition"
+  let [g] ← g.apply (mkConst ``Classical.byContradiction) | throwError "sundance: by_contra failed"
+  return (← g.intro1).2
+
+end
+
+end SundanceTactic
