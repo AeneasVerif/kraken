@@ -115,8 +115,15 @@ CANONICAL_STYLES: dict[str, dict[str, Any]] = {
         linewidth=2.0,
         zorder=5,
     ),
+    "fi": dict(
+        label="Pack64VM (Pure Lean)",
+        color="#CC79A7",
+        linestyle="-.",
+        linewidth=2.2,
+        zorder=5,
+    ),
 }
-CANONICAL_SOLVER_ORDER = ("c1", "c0direct", "c3b", "c4", "c4_g4_full", "c4_g3")
+CANONICAL_SOLVER_ORDER = ("c1", "c0direct", "c3b", "c4", "c4_g4_full", "c4_g3", "fi")
 FALLBACK_PALETTE = ("#CC79A7", "#E69F00", "#56B4E9", "#6B7280", "#7C3AED", "#B91C1C")
 FALLBACK_LINESTYLES = (":", "--", "-.", (0, (3, 1.5)), "-")
 

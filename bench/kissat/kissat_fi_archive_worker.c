@@ -73,6 +73,8 @@ typedef struct {
 
 typedef struct {
   size_t next_task;
+  uint64_t boot_ns;
+  uint64_t done_count;
   uint64_t sat_count;
   uint64_t unsat_count;
   uint64_t unknown_count;
@@ -137,6 +139,34 @@ static int write_all_fd(int fd, const char *buf, size_t len) {
     off += (size_t)w;
   }
   return 0;
+}
+
+static void record_completion_and_progress(SharedQueue *shm, size_t num_tasks) {
+  uint64_t done = __atomic_add_fetch(&shm->done_count, UINT64_C(1), __ATOMIC_SEQ_CST);
+  if ((done % UINT64_C(2000)) == 0ULL ||
+      (done < UINT64_C(2000) &&
+       (done == UINT64_C(250) || done == UINT64_C(500) || done == UINT64_C(1000)))) {
+    uint64_t sat = __atomic_load_n(&shm->sat_count, __ATOMIC_RELAXED);
+    uint64_t unsat = __atomic_load_n(&shm->unsat_count, __ATOMIC_RELAXED);
+    uint64_t to = __atomic_load_n(&shm->timeout_count, __ATOMIC_RELAXED);
+    uint64_t unk = __atomic_load_n(&shm->unknown_count, __ATOMIC_RELAXED);
+    uint64_t dis = __atomic_load_n(&shm->disagree_count, __ATOMIC_RELAXED);
+    uint64_t mf = __atomic_load_n(&shm->model_fail_count, __ATOMIC_RELAXED);
+    uint64_t ioe = __atomic_load_n(&shm->io_err_count, __ATOMIC_RELAXED);
+    double elapsed_s = (double)(monotonic_ns() - shm->boot_ns) / 1e9;
+    double pct = (num_tasks > 0u) ? (100.0 * (double)done / (double)num_tasks) : 100.0;
+    char msg[512];
+    int n = snprintf(
+        msg, sizeof(msg),
+        "[progress] %" PRIu64 "/%zu (%.1f%%) elapsed=%.1fs "
+        "sat=%" PRIu64 " unsat=%" PRIu64 " to=%" PRIu64 " unk=%" PRIu64
+        " disagree=%" PRIu64 " model_fail=%" PRIu64 " io_err=%" PRIu64 "\n",
+        done, num_tasks, pct, elapsed_s,
+        sat, unsat, to, unk, dis, mf, ioe);
+    if (n > 0 && (size_t)n < sizeof(msg)) {
+      (void)write_all_fd(STDERR_FILENO, msg, (size_t)n);
+    }
+  }
 }
 
 static size_t json_escape_into(char *dst, size_t cap, const char *src) {
@@ -649,6 +679,7 @@ static void worker_loop(
     } else {
       __atomic_fetch_add(&shm->unknown_count, UINT64_C(1), __ATOMIC_SEQ_CST);
     }
+    record_completion_and_progress(shm, num_tasks);
 
     if (rc != 0ULL && rc != 10ULL && rc != 20ULL) {
       fprintf(stderr, "ERROR [idx=%" PRId64 " %s]: unexpected solver rc=%" PRIu64 "\n",
@@ -973,6 +1004,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   memset(shm, 0, sizeof(*shm));
+  shm->boot_ns = t_boot0;
 
   struct sigaction sa_term;
   memset(&sa_term, 0, sizeof(sa_term));
@@ -984,6 +1016,11 @@ int main(int argc, char **argv) {
 
   unsigned nslots = cfg.jobs;
   if ((size_t)nslots > num_tasks) nslots = (unsigned)num_tasks;
+
+  fprintf(stderr,
+          "[kissat_fi_archive_worker] start tasks=%zu jobs=%u max_work_mb=%" PRIu64 "\n",
+          num_tasks, nslots, cfg.max_work_mb);
+  fflush(stderr);
 
   pid_t slot_pids[FI_ARCHIVE_MAX_WORKERS];
   for (unsigned s = 0u; s < FI_ARCHIVE_MAX_WORKERS; s++) slot_pids[s] = -1;
@@ -1048,6 +1085,7 @@ int main(int argc, char **argv) {
             __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
           }
           __atomic_fetch_add(&shm->timeout_count, UINT64_C(1), __ATOMIC_SEQ_CST);
+          record_completion_and_progress(shm, num_tasks);
         }
         ws->emitted = 1u;
         ws->active = 0u;
