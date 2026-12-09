@@ -156,7 +156,9 @@ theorem SyncRamStep.deterministic_no_rdw {addrW dataW maskW : Nat}
     (h₂ : SyncRamStep expandMask cmd s s₂)
     (hNoRdw : ¬isRdwHazard cmd) :
     s₁ = s₂ := by
-  have hMem : s₁.mem = s₂.mem := funext fun a => by rw [h₁.1 a, h₂.1 a]
+  rcases h₁ with ⟨hMem1, hHold1, hRd1⟩
+  rcases h₂ with ⟨hMem2, hHold2, hRd2⟩
+  have hMem : s₁.mem = s₂.mem := funext fun a => by rw [hMem1 a, hMem2 a]
   have hRd : s₁.rdReg = s₂.rdReg := by
     have hcases : ramRdEn (ramCmdRd cmd) = 0#1 ∨ ramRdEn (ramCmdRd cmd) = 1#1 := by
       generalize ramRdEn (ramCmdRd cmd) = b
@@ -165,11 +167,10 @@ theorem SyncRamStep.deterministic_no_rdw {addrW dataW maskW : Nat}
       | 0, _ => exact Or.inl rfl
       | 1, _ => exact Or.inr rfl
     rcases hcases with h0 | h1
-    · rw [h₁.2.1 h0, h₂.2.1 h0]
+    · rw [hHold1 h0, hHold2 h0]
     · have hnw : ¬(ramWrEn (ramCmdWr cmd) = 1#1 ∧
-      ramRdAddr (ramCmdRd cmd) = ramWrAddr (ramCmdWr cmd)) :=
-        fun h => hNoRdw ⟨h1, h⟩
-      rw [h₁.2.2 h1 hnw, h₂.2.2 h1 hnw]
+        ramRdAddr (ramCmdRd cmd) = ramWrAddr (ramCmdWr cmd)) := fun h => hNoRdw ⟨h1, h⟩
+      rw [hRd1 h1 hnw, hRd2 h1 hnw]
   cases s₁; cases s₂; simp only at hMem hRd; subst hMem; subst hRd; rfl
 
 /-! ## 3. Functional-Mode Wrapper Transparency (`qRam1w1rs_functional_transparent`) -/
@@ -219,39 +220,16 @@ theorem qRam1w1rs_functional_transparent (g : SramGeom) (modName : String)
     ramMacBDb   (ramOutMacB out) = ramWrData (ramInWr inp) ∧
     ramMacBWenb (ramOutMacB out) = funcWenBSpec g (ramWrMask (ramInWr inp)) := by
   rcases g with ⟨nm, aW, dW, mW, wW, hasM⟩
-  cases wW with
-  | zero =>
-    cases hasM <;>
-    · dsimp only [QSeqModule.stepFn, qRam1w1rs, mkSeq, stepRamOut, ramByteMask,
-        funcWenBSpec, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-        ramOutRdData, ramOutMacA, ramOutMacB, ramMacACena, ramMacAAa,
-        ramMacBCenb, ramMacBAb, ramMacBDb, ramMacBWenb,
-        ramInCmBist, ramInCmAtpg, ramInBbOutQa, ramInRd, ramInWr, ramInCmd, ramCmdRd, ramCmdWr,
-        ramRdEn, ramRdAddr, ramWrEn, ramWrMask, ramWrAddr, ramWrData] at *
-      simp [hAtpg, hBist, isZero_eq_not]
-  | succ w =>
-    cases hasM with
-    | false =>
-      dsimp only [QSeqModule.stepFn, qRam1w1rs, mkSeq, stepRamOut, ramByteMask,
-        funcWenBSpec, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-        ramOutRdData, ramOutMacA, ramOutMacB, ramMacACena, ramMacAAa,
-        ramMacBCenb, ramMacBAb, ramMacBDb, ramMacBWenb,
-        ramInCmBist, ramInCmAtpg, ramInBbOutQa, ramInRd, ramInWr, ramInCmd, ramCmdRd, ramCmdWr,
-        ramRdEn, ramRdAddr, ramWrEn, ramWrMask, ramWrAddr, ramWrData] at *
-      simp [hAtpg, hBist, isZero_eq_not, QExpr.interp]
-    | true =>
-      dsimp only [QSeqModule.stepFn, qRam1w1rs, mkSeq, stepRamOut, ramByteMask,
-        funcWenBSpec, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-        ramOutRdData, ramOutMacA, ramOutMacB, ramMacACena, ramMacAAa,
-        ramMacBCenb, ramMacBAb, ramMacBDb, ramMacBWenb,
-        ramInCmBist, ramInCmAtpg, ramInBbOutQa, ramInRd, ramInWr, ramInCmd, ramCmdRd, ramCmdWr,
-        ramRdEn, ramRdAddr, ramWrEn, ramWrMask, ramWrAddr, ramWrData] at *
-      simp [hAtpg, hBist, isZero_eq_not, QExpr.interp, QUnop.interp, QPath.get, QType.structGetAt]
-      exact congrArg (fun x =>
-        BitVec.setWidth (w + 1) (~~~BitVec.setWidth dW x)) (qByteExpand4_val_eq _)
+  cases wW <;> cases hasM <;>
+  · dsimp only [QSeqModule.stepFn, qRam1w1rs, mkSeq, stepRamOut, ramByteMask,
+      funcWenBSpec, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+      ramOutRdData, ramOutMacA, ramOutMacB, ramMacACena, ramMacAAa,
+      ramMacBCenb, ramMacBAb, ramMacBDb, ramMacBWenb,
+      ramInCmBist, ramInCmAtpg, ramInBbOutQa, ramInRd, ramInWr, ramInCmd, ramCmdRd, ramCmdWr,
+      ramRdEn, ramRdAddr, ramWrEn, ramWrMask, ramWrAddr, ramWrData] at *
+    simp [hAtpg, hBist, isZero_eq_not, QExpr.interp, QUnop.interp, QPath.get, QType.structGetAt]
+    try rw [qByteExpand4_val_eq]
 
 /-- **Complete ATPG Flop Unobservability (`qRam1w1rs_obs_irrelevant`):**
 Whenever `cmAtpg = 0#1`, the entire `RamOut g` bundle is independent of
