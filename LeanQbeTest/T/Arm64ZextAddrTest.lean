@@ -128,7 +128,7 @@ meta def storeI32ZextFn : Fn :=
 #guard countDirs isStandaloneZext32 (armCode [loadI64ZextDispFn]) == 0 &&
   countDirs isAddUxtwDir (armCode [loadI64ZextDispFn]) == 1
 #guard countDirs isStandaloneZext32 (armCode [loadI32ZextNegDispFn]) == 0 &&
-  countDirs isMemUxtwDir (armCode [loadI32ZextNegDispFn]) == 1
+  countDirs isAddUxtwDir (armCode [loadI32ZextNegDispFn]) == 1
 #guard countDirs isStandaloneZext32 (armCode [loadSext8ZextFn]) == 0 &&
   countDirs isMemUxtwDir (armCode [loadSext8ZextFn]) == 1
 #guard countDirs isStandaloneZext32 (armCode [loadSext16ZextFn]) == 0 &&

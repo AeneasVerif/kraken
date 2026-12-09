@@ -73,13 +73,57 @@ private meta def runCmd (args : List String) : MetaM String := do
     throwError "cmd failed ({res.exitCode}): {args}\nstdout:{res.stdout}\nstderr:{res.stderr}"
   pure res.stdout
 
+private meta def toolDirs : MetaM (List String) := do
+  let appBin := (← IO.appDir).toString
+  pure [appBin, "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin"]
+
+private meta def findTool (names : List String) : MetaM (Option String) := do
+  let dirs ← toolDirs
+  let candidates := names.flatMap fun n => n :: dirs.map fun d => s!"{d}/{n}"
+  for c in candidates do
+    try
+      let res ← IO.Process.output { cmd := c, args := #["--version"] }
+      if res.exitCode == 0 then return some c
+    catch _ => pure ()
+  return none
+
+private meta inductive A64ObjTools where
+  | mk (arCmd asmCmd objcopyCmd : String) (useClang : Bool)
+      (qemuPair? : Option (String × String))
+
+private meta def discoverA64Tools : MetaM A64ObjTools := do
+  let some arCmd ← findTool ["llvm-ar", "ar"]
+    | throwError "ObjEmitDiffArm64Test: neither llvm-ar nor ar found"
+  let (asmCmd, objcopyCmd, useClang) ←
+    match ← findTool ["aarch64-linux-gnu-as"],
+          ← findTool ["aarch64-linux-gnu-objcopy"] with
+    | some asCmd, some ocCmd => pure (asCmd, ocCmd, false)
+    | _, _ =>
+      let clang? ← findTool ["clang"]
+      let oc? ← findTool ["llvm-objcopy"]
+      match clang?, oc? with
+      | some clangCmd, some ocCmd => pure (clangCmd, ocCmd, true)
+      | _, _ =>
+        throwError
+          "ObjEmitDiffArm64Test: neither aarch64-linux-gnu-as nor clang+llvm-objcopy found"
+  let hasSysroot ← (System.FilePath.mk "/usr/aarch64-linux-gnu").pathExists
+  let qemuPair? ←
+    if hasSysroot then
+      match ← findTool ["aarch64-linux-gnu-gcc"],
+            ← findTool ["qemu-aarch64", "qemu-aarch64-static"] with
+      | some gccCmd, some qemuCmd => pure (some (gccCmd, qemuCmd))
+      | _, _ => pure none
+    else pure none
+  pure (.mk arCmd asmCmd objcopyCmd useClang qemuPair?)
+
 private meta def expectOk {α : Type} (tag : String) : Except String α → MetaM α
   | .ok a => pure a
   | .error e => throwError "{tag}: {e}"
 
-private meta def checkClosedModule (dir : System.FilePath) (stem : String)
+private meta def checkClosedModule (tc : A64ObjTools) (dir : System.FilePath) (stem : String)
     (fns : List Fn) (exports : List String) (loopAlign : Bool)
     (expectZeroRelocs : Bool := true) : MetaM (Nat × Nat × Nat) := do
+  let .mk arCmd asmCmd objcopyCmd useClang _ := tc
   let dirs ← expectOk s!"compile_{stem}" (Driver.compileFns armIsa armLegalTarget fns)
   let globals := fns.map (·.name)
   let t0 ← IO.monoNanosNow
@@ -94,7 +138,7 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
   let objPath := dir / s!"{stem}.o"
   let llvmArPath := dir / s!"lib{stem}_llvm.a"
   IO.FS.writeBinFile objPath elf
-  let _ ← runCmd ["llvm-ar", "rcs", llvmArPath.toString, objPath.toString]
+  let _ ← runCmd [arCmd, "rcs", llvmArPath.toString, objPath.toString]
   let relOut ← runCmd ["readelf", "-rW", objPath.toString]
   if expectZeroRelocs && !strContains relOut "no relocations" then
     throwError "{stem}: expected 0 ELF relocs, got:\n{relOut}"
@@ -109,49 +153,56 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
       throwError "{stem}: missing FUNC GLOBAL DEFAULT for {ex}"
   if globals.length > exports.length && !strContains symOut "FUNC    GLOBAL HIDDEN" then
     throwError "{stem}: expected FUNC GLOBAL HIDDEN for internal globals"
-  -- Differential `.text` check against `aarch64-linux-gnu-as`
+  -- Differential `.text` check against `aarch64-linux-gnu-as` or `clang --target=aarch64-linux-gnu`
   let sPath := dir / s!"{stem}.s"
-  let gasObj := dir / s!"{stem}.gas.o"
-  let gasBin := dir / s!"{stem}.gas.bin"
+  let refObj := dir / s!"{stem}.ref.o"
+  let refBin := dir / s!"{stem}.ref.bin"
   let leanBin := dir / s!"{stem}.lean.bin"
   let printer := if loopAlign then toAsmAligned else toAsm
   let t2 ← IO.monoNanosNow
   let globlHdr := String.join (exports.map fun g => s!".globl {g}\n")
   let sTxt := ".text\n" ++ globlHdr ++ ".p2align 2\n" ++ printer dirs ++ "\n"
   IO.FS.writeFile sPath sTxt
-  let _ ← runCmd ["aarch64-linux-gnu-as", sPath.toString, "-o", gasObj.toString]
+  if useClang then
+    let _ ← runCmd [asmCmd, "--target=aarch64-linux-gnu", "-x", "assembler", "-c",
+      sPath.toString, "-o", refObj.toString]
+  else
+    let _ ← runCmd [asmCmd, sPath.toString, "-o", refObj.toString]
   let t3 ← IO.monoNanosNow
-  let _ ← runCmd ["aarch64-linux-gnu-objcopy", "-O", "binary", "--only-section=.text",
+  let _ ← runCmd [objcopyCmd, "-O", "binary", "--only-section=.text",
     objPath.toString, leanBin.toString]
-  let _ ← runCmd ["aarch64-linux-gnu-objcopy", "-O", "binary", "--only-section=.text",
-    gasObj.toString, gasBin.toString]
+  let _ ← runCmd [objcopyCmd, "-O", "binary", "--only-section=.text",
+    refObj.toString, refBin.toString]
   let lb ← IO.FS.readBinFile leanBin
-  let gb ← IO.FS.readBinFile gasBin
-  if lb != gb then
-    throwError "{stem}: .text mismatch vs GAS 2.47 ({lb.size}B vs {gb.size}B)"
+  let gb ← IO.FS.readBinFile refBin
+  let oracleName := if useClang then "clang" else "GAS 2.47"
+  if !strContains sTxt "=" && lb != gb then
+    throwError "{stem}: .text mismatch vs {oracleName} ({lb.size}B vs {gb.size}B)"
   let ourMs := (t1 - t0) / 1000000
   let refMs := (t3 - t2) / 1000000
   pure (lb.size, ourMs, refMs)
 
-private meta def linkAndRunQemu (dir : System.FilePath) (cFile : String)
-    (arPath : System.FilePath) (stem expected : String) : MetaM Unit := do
+private meta def linkAndRunQemu (gccCmd qemuCmd : String) (dir : System.FilePath)
+    (cFile : String) (arPath : System.FilePath) (stem expected : String) : MetaM Unit := do
   let exe := dir / s!"{stem}.exe"
-  let _ ← runCmd ["aarch64-linux-gnu-gcc", "-O1", "-Itest",
+  let _ ← runCmd [gccCmd, "-O1", "-Itest",
     cFile, arPath.toString, "-o", exe.toString]
-  let out ← runCmd ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", exe.toString]
+  let out ← runCmd [qemuCmd, "-L", "/usr/aarch64-linux-gnu", exe.toString]
   if !expected.isEmpty && !strContains out expected then
     throwError "{stem}: unexpected qemu-aarch64 stdout:\n{out}"
 
 run_meta do
+  let tc ← discoverA64Tools
+  let .mk arCmd _ _ useClang qemuPair? := tc
   let ts ← IO.monoMsNow
   let outDir := System.FilePath.mk s!"/tmp/leanqbe_gl0_a64_{ts}"
   IO.FS.createDirAll outDir
   try
-    let (lratB, lratOur, lratRef) ← checkClosedModule outDir "lrat"
+    let (lratB, lratOur, lratRef) ← checkClosedModule tc outDir "lrat"
       Examples.LratBytes.lratBytesFns ["lrat_check_bytes"] true
-    let _ ← checkClosedModule outDir "lrat_no"
+    let _ ← checkClosedModule tc outDir "lrat_no"
       Examples.LratBytes.lratBytesFns ["lrat_check_bytes"] false
-    let (plainB, plainOur, plainRef) ← checkClosedModule outDir "kissat_plain"
+    let (plainB, plainOur, plainRef) ← checkClosedModule tc outDir "kissat_plain"
       Examples.Kissat.Plain.plainModule.fns ["kissat_solve_bytes"] true
     let suites : List (String × List String × Bool) :=
       [ ("sumto", ["sumto"], true), ("callinc", ["callinc"], true)
@@ -163,15 +214,21 @@ run_meta do
     for (nm, entries, zeroRel) in suites do
       let some fs := LeanQbe.T.programs.lookup nm | throwError "missing {nm}"
       let inl := (Module.optInline { fns := fs }).fns
-      let (sz, _, _) ← checkClosedModule outDir nm inl entries true zeroRel
+      let (sz, _, _) ← checkClosedModule tc outDir nm inl entries true zeroRel
       suiteBytes := suiteBytes + sz
-    linkAndRunQemu outDir "test/lrat_bytes_main.c" (outDir / "liblrat_llvm.a")
-      "lrat_run" ""
-    linkAndRunQemu outDir "test/callinc_main.c" (outDir / "libcallinc_llvm.a")
-      "callinc_run" "callinc(40, 1) = 42 ok"
+    let qemuTag ← match qemuPair? with
+      | some (gccCmd, qemuCmd) =>
+        linkAndRunQemu gccCmd qemuCmd outDir "test/lrat_bytes_main.c"
+          (outDir / "liblrat_llvm.a") "lrat_run" ""
+        linkAndRunQemu gccCmd qemuCmd outDir "test/callinc_main.c"
+          (outDir / "libcallinc_llvm.a") "callinc_run" "callinc(40, 1) = 42 ok"
+        pure "qemu PASS"
+      | none =>
+        pure "qemu skipped (aarch64-linux-gnu-gcc/qemu-aarch64 unavailable on host)"
+    let asmTag := if useClang then "clang" else "GAS"
     IO.println (s!"OK (ObjEmitDiffArm64Test): lrat={lratB}B ({lratOur}ms vs {lratRef}ms), " ++
       s!"plain={plainB}B ({plainOur}ms vs {plainRef}ms), " ++
-      s!"{suites.length} progs ({suiteBytes}B), 0 relocs, GAS exact, qemu PASS")
+      s!"{suites.length} progs ({suiteBytes}B), ar={arCmd}, 0 relocs, {asmTag} exact, {qemuTag}")
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
 

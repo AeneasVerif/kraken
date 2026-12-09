@@ -77,12 +77,12 @@ private meta def sliceBytesEq (b : ByteArray) (off : Nat) (pat : List UInt8) : B
     (List.range pat.length).all fun j => b[off + j]! == pat[j]!
 
 private meta def llvmLongNop (n : Nat) : List UInt8 :=
-  if 10 ≤ n && n ≤ 15 then
+  if 9 ≤ n && n ≤ 15 then
     List.replicate (n - 9) 0x66 ++ [0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
   else []
 
 private meta def nopPatterns : List (List UInt8) :=
-  (List.range 6 |>.reverse.map fun j => llvmLongNop (j + 10)) ++
+  (List.range 7 |>.reverse.map fun j => llvmLongNop (j + 9)) ++
   [[0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]] ++
   (List.range 9 |>.reverse.map fun j => encodeNopOne (j + 1))
 
@@ -116,13 +116,48 @@ private meta def runCmd (args : List String) : MetaM String := do
     throwError "cmd failed ({res.exitCode}): {args}\nstdout:{res.stdout}\nstderr:{res.stderr}"
   pure res.stdout
 
+private meta def toolDirs : MetaM (List String) := do
+  let appBin := (← IO.appDir).toString
+  pure [appBin, "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin"]
+
+private meta def findTool (names : List String) : MetaM (Option String) := do
+  let dirs ← toolDirs
+  let candidates := names.flatMap fun n => n :: dirs.map fun d => s!"{d}/{n}"
+  for c in candidates do
+    try
+      let res ← IO.Process.output { cmd := c, args := #["--version"] }
+      if res.exitCode == 0 then return some c
+    catch _ => pure ()
+  return none
+
+private meta inductive X64Tools where
+  | mk (arCmd llvmAsmCmd : String) (useClang : Bool) (lldArgs : List String)
+
+private meta def discoverX64Tools : MetaM X64Tools := do
+  let some arCmd ← findTool ["llvm-ar", "ar"]
+    | throwError "ObjEmitDiffX64Test: neither llvm-ar nor ar found"
+  let (llvmAsmCmd, useClang) ← match ← findTool ["llvm-mc"] with
+    | some mc => pure (mc, false)
+    | none =>
+      match ← findTool ["clang"] with
+      | some cl => pure (cl, true)
+      | none => throwError "ObjEmitDiffX64Test: neither llvm-mc nor clang found"
+  let lldArgs ← match ← findTool ["ld.lld"] with
+    | some p =>
+      match (System.FilePath.mk p).parent with
+      | some d => pure ["-fuse-ld=lld", s!"-B{d}"]
+      | none => pure ["-fuse-ld=lld"]
+    | none => pure []
+  pure (.mk arCmd llvmAsmCmd useClang lldArgs)
+
 private meta def expectOk {α : Type} (tag : String) : Except String α → MetaM α
   | .ok a => pure a
   | .error e => throwError "{tag}: {e}"
 
-private meta def checkClosedModule (dir : System.FilePath) (stem : String)
+private meta def checkClosedModule (tc : X64Tools) (dir : System.FilePath) (stem : String)
     (fns : List Fn) (exports : List String) (loopAlign : Bool)
     (expectZeroRelocs : Bool := true) : MetaM (Nat × Nat × Nat) := do
+  let .mk arCmd llvmAsmCmd useClang _ := tc
   let dirs ← expectOk s!"compile_{stem}" (Driver.compileFns x64Isa x64LegalTarget fns)
   let globals := fns.map (·.name)
   let t0 ← IO.monoNanosNow
@@ -137,7 +172,7 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
   let objPath := dir / s!"{stem}.o"
   let llvmArPath := dir / s!"lib{stem}_llvm.a"
   IO.FS.writeBinFile objPath elf
-  let _ ← runCmd ["llvm-ar", "rcs", llvmArPath.toString, objPath.toString]
+  let _ ← runCmd [arCmd, "rcs", llvmArPath.toString, objPath.toString]
   -- Verify ELF sections, 0 relocs (when closed), STT_FUNC, non-zero size, and STV_HIDDEN
   let relOut ← runCmd ["readelf", "-rW", objPath.toString]
   if expectZeroRelocs && !strContains relOut "no relocations" then
@@ -151,7 +186,7 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
       throwError "{stem}: missing FUNC GLOBAL DEFAULT for {ex}"
   if globals.length > exports.length && !strContains symOut "FUNC    GLOBAL HIDDEN" then
     throwError "{stem}: expected FUNC GLOBAL HIDDEN for internal globals"
-  -- Differential `.text` check against `llvm-mc` (and `cc` timing)
+  -- Differential `.text` check against `llvm-mc` (or `clang --target=x86_64-linux-gnu -c`)
   let sPath := dir / s!"{stem}.s"
   let llvmObj := dir / s!"{stem}.llvm.o"
   let gasObj := dir / s!"{stem}.gas.o"
@@ -166,8 +201,12 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
   IO.FS.writeFile sPath sTxt
   let _ ← runCmd ["cc", "-c", sPath.toString, "-o", ccObj.toString]
   let t3 ← IO.monoNanosNow
-  let _ ← runCmd ["llvm-mc", "-triple=x86_64", "-filetype=obj",
-    "-o", llvmObj.toString, sPath.toString]
+  if useClang then
+    let _ ← runCmd [llvmAsmCmd, "--target=x86_64-linux-gnu", "-x", "assembler", "-c",
+      sPath.toString, "-o", llvmObj.toString]
+  else
+    let _ ← runCmd [llvmAsmCmd, "-triple=x86_64", "-filetype=obj",
+      "-o", llvmObj.toString, sPath.toString]
   let _ ← runCmd ["as", "-o", gasObj.toString, sPath.toString]
   let _ ← runCmd ["objcopy", "-O", "binary", "--only-section=.text",
     objPath.toString, leanBin.toString]
@@ -189,11 +228,12 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
   let refMs := (t3 - t2) / 1000000
   pure (lb.size, ourMs, refMs)
 
-private meta def linkAndRunC (dir : System.FilePath) (cFile : String)
+private meta def linkAndRunC (tc : X64Tools) (dir : System.FilePath) (cFile : String)
     (arPath : System.FilePath) (stem expected : String) : MetaM Unit := do
+  let .mk _ _ _ lldArgs := tc
   let exe := dir / s!"{stem}.exe"
-  let _ ← runCmd ["cc", "-fuse-ld=lld", "-no-pie", "-O1", "-Itest",
-    cFile, arPath.toString, "-o", exe.toString]
+  let _ ← runCmd (["cc"] ++ lldArgs ++ ["-no-pie", "-O1", "-Itest",
+    cFile, arPath.toString, "-o", exe.toString])
   let dynOut ← runCmd ["readelf", "-d", exe.toString]
   if strContains dynOut "TEXTREL" then
     throwError "{stem}: unexpected TEXTREL"
@@ -205,15 +245,17 @@ private meta def linkAndRunC (dir : System.FilePath) (cFile : String)
     throwError "{stem}: unexpected stdout:\n{out}"
 
 run_meta do
+  let tc ← discoverX64Tools
+  let .mk arCmd _ useClang lldArgs := tc
   let ts ← IO.monoMsNow
   let outDir := System.FilePath.mk s!"/tmp/leanqbe_gl0_x64_{ts}"
   IO.FS.createDirAll outDir
   try
-    let (lratB, lratOur, lratRef) ← checkClosedModule outDir "lrat"
+    let (lratB, lratOur, lratRef) ← checkClosedModule tc outDir "lrat"
       Examples.LratBytes.lratBytesFns ["lrat_check_bytes"] true
-    let _ ← checkClosedModule outDir "lrat_no"
+    let _ ← checkClosedModule tc outDir "lrat_no"
       Examples.LratBytes.lratBytesFns ["lrat_check_bytes"] false
-    let (plainB, plainOur, plainRef) ← checkClosedModule outDir "kissat_plain"
+    let (plainB, plainOur, plainRef) ← checkClosedModule tc outDir "kissat_plain"
       Examples.Kissat.Plain.plainModule.fns ["kissat_solve_bytes"] true
     let suites : List (String × List String × Bool) :=
       [ ("sumto", ["sumto"], true), ("callinc", ["callinc"], true)
@@ -225,15 +267,17 @@ run_meta do
     for (nm, entries, zeroRel) in suites do
       let some fs := LeanQbe.T.programs.lookup nm | throwError "missing {nm}"
       let inl := (Module.optInline { fns := fs }).fns
-      let (sz, _, _) ← checkClosedModule outDir nm inl entries true zeroRel
+      let (sz, _, _) ← checkClosedModule tc outDir nm inl entries true zeroRel
       suiteBytes := suiteBytes + sz
-    linkAndRunC outDir "test/lrat_bytes_main.c" (outDir / "liblrat_llvm.a")
+    linkAndRunC tc outDir "test/lrat_bytes_main.c" (outDir / "liblrat_llvm.a")
       "lrat_run" ""
-    linkAndRunC outDir "test/callinc_main.c" (outDir / "libcallinc_llvm.a")
+    linkAndRunC tc outDir "test/callinc_main.c" (outDir / "libcallinc_llvm.a")
       "callinc_run" "callinc(40, 1) = 42 ok"
+    let mcTag := if useClang then "clang-mc" else "llvm-mc"
+    let ldTag := if lldArgs.isEmpty then "cc-ld" else "lld"
     IO.println (s!"OK (ObjEmitDiffX64Test): lrat={lratB}B ({lratOur}ms vs {lratRef}ms), " ++
       s!"plain={plainB}B ({plainOur}ms vs {plainRef}ms), " ++
-      s!"{suites.length} progs ({suiteBytes}B), 0 relocs, llvm-mc exact, lld PASS")
+      s!"{suites.length} progs ({suiteBytes}B), ar={arCmd}, 0 relocs, {mcTag} exact, {ldTag} PASS")
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
 

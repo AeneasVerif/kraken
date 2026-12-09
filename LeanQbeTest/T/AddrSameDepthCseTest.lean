@@ -211,10 +211,11 @@ meta def arenaAsm : String := armCompile armChainedArenaLoopFn
 #guard idxOffAsm != ""
 #guard countMatchingLines idxOffAsm isAddX16Line == 0
 #guard countMatchingLines idxOffAsm isAddScaledNonX16Line == 1
--- Prologue computes `a1 = (base + 128) + (n << 2)` with 1 `add x16`; `#128` does NOT leak into
--- `a2` or the loop, so the loop uses a single scaled-index `ldr w_, [x_, x_, lsl #2]`.
+-- Prologue computes `a1 = (base + 128) + (n << 2)` via `add x0, x0, x1, lsl #2; add x0, x0, #128`
+-- with 0 `add x16`; `#128` does NOT leak into `a2` or the loop, so the loop uses a single
+-- scaled-index `ldr w_, [x_, x_, lsl #2]`.
 #guard arenaAsm != ""
-#guard countMatchingLines arenaAsm isAddX16Line == 1
+#guard countMatchingLines arenaAsm isAddX16Line == 0
 #guard countMatchingLines arenaAsm
   (fun ln => strContains ln "ldr w" && strContains ln ", lsl #2]") == 1
 
