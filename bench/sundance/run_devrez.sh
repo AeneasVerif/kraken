@@ -16,13 +16,14 @@ DEVREZ_RES_BIN="${SUNDANCE_DEVREZ_RES_BIN:-$DEVREZ_RES_BIN}"
 DEVREZ_NE_BIN="${SUNDANCE_DEVREZ_NE_BIN:-$DEVREZ_NE_BIN}"
 
 DEFAULT_ARCHIVE_DIR="${LEANQBE_SUNDANCE_ARCHIVE_STAGING:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe/sundance_archive/staging}"
+DEFAULT_REF_SOLVERS_DIR="${LEANQBE_SUNDANCE_REF_SOLVERS:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe/sundance_archive/ref_solvers}"
 
 usage() {
   cat <<EOF
 usage:
   $0 --verify-bins-only <x86_64|aarch64> <bins_dir>
   $0 [--tier dev|micro|smoke|heldout|strat10k|full73k] [--arch x86_64|aarch64|both | --dual-arch]
-     [--bundle-dir <dir>] [--archive-dir <dir>] [--tasks-tsv <tsv>] [--lanes-tsv <tsv>]
+     [--bundle-dir <dir>] [--external-dir <dir>] [--archive-dir <dir>] [--tasks-tsv <tsv>] [--lanes-tsv <tsv>]
      [--out-dir <dir>] [--jobs <N>] [--reps <R>] [--limit <N>]
      [--timeout <sec>] [--mem-mb <MB>] [--work-mb <MB>] [--max-heavy-slots <N>]
      [--tar-streams <K>] [--shm-min-mb <MB>] [--dual-check] [--fast-certified|--full-4stage]
@@ -54,6 +55,7 @@ fi
 TIER="${TIER:-dev}"
 ARCH_SPEC=""
 BUNDLE_DIR=""
+EXTERNAL_DIR="${SUNDANCE_DEVREZ_EXTERNAL_DIR:-}"
 ARCHIVE_DIR=""
 TASKS_TSV=""
 LANES_TSV=""
@@ -87,6 +89,7 @@ while [[ $# -gt 0 ]]; do
     --arch) ARCH_SPEC="${2:?missing --arch value}"; shift 2 ;;
     --dual-arch) ARCH_SPEC="both"; shift ;;
     --bundle-dir) BUNDLE_DIR="${2:?missing --bundle-dir value}"; shift 2 ;;
+    --external-dir) EXTERNAL_DIR="${2:?missing --external-dir value}"; shift 2 ;;
     --archive-dir|--staging-dir) ARCHIVE_DIR="${2:?missing --archive-dir value}"; shift 2 ;;
     --tasks-tsv|--instances) TASKS_TSV="${2:?missing --tasks-tsv value}"; shift 2 ;;
     --lanes-tsv) LANES_TSV="${2:?missing --lanes-tsv value}"; shift 2 ;;
@@ -200,11 +203,63 @@ resolve_arch_bundle() {
   local stage_tier="$TIER"
   [[ -n "$TASKS_TSV" ]] && stage_tier="smoke"
   if [[ ! -x "$default_dir/bin/remote_sundance_runner" || ( -z "$TASKS_TSV" && ! -f "$default_dir/instances.tsv" ) ]]; then
+    local stage_ext_args=()
+    local eff_ext_dir="$EXTERNAL_DIR"
+    if [[ -z "$eff_ext_dir" && -d "$DEFAULT_REF_SOLVERS_DIR/$arch" && -d "$DEFAULT_REF_SOLVERS_DIR/ref_libs/$arch" ]]; then
+      eff_ext_dir="$DEFAULT_REF_SOLVERS_DIR"
+    fi
+    if [[ -n "$eff_ext_dir" ]]; then
+      stage_ext_args+=(--external-dir "$eff_ext_dir")
+    fi
     echo "== Staging static ELF64 Sundance bundle for $arch ($stage_tier) -> $default_dir ==" >&2
     python3 -B "$ROOT/scripts/perf/stage_sundance_static.py" \
-      --arch "$arch" --tier "$stage_tier" --out-dir "$default_dir" >&2
+      --arch "$arch" --tier "$stage_tier" --out-dir "$default_dir" "${stage_ext_args[@]}" >&2
   fi
   printf '%s\n' "$default_dir"
+}
+
+resolve_default_lanes() {
+  local arch_bundle="$1" out_lanes="$2"
+  local base_lanes="$arch_bundle/lanes.tsv"
+  [[ -f "$base_lanes" ]] || {
+    echo "ERROR: missing lanes.tsv at $base_lanes" >&2
+    return 4
+  }
+  python3 -B - "$arch_bundle" "$base_lanes" "$out_lanes" <<'PY'
+import os
+import pathlib
+import sys
+
+bundle = pathlib.Path(sys.argv[1])
+base_p = pathlib.Path(sys.argv[2])
+out_p = pathlib.Path(sys.argv[3])
+
+raw = base_p.read_text(encoding="utf-8")
+seen_ids: set[str] = set()
+seen_bins: set[str] = set()
+for ln in raw.splitlines():
+    s = ln.strip()
+    if not s or s.startswith("#"):
+        continue
+    cols = s.split("\t")
+    if len(cols) >= 3:
+        seen_ids.add(cols[0])
+        seen_bins.add(cols[2])
+
+extra_rows: list[str] = []
+for ext in ("z3", "cvc5", "bitwuzla", "sundance_upstream"):
+    cand = bundle / "bin" / ext
+    rel = f"bin/{ext}"
+    if cand.is_file() and os.access(cand, os.X_OK) and ext not in seen_ids and rel not in seen_bins:
+        extra_rows.append(f"{ext}\texternal_smt2\t{rel}\t-\t-\n")
+
+if not extra_rows:
+    print(str(base_p))
+else:
+    prefix = raw if (not raw or raw.endswith("\n")) else (raw + "\n")
+    out_p.write_text(prefix + "".join(extra_rows), encoding="utf-8")
+    print(str(out_p))
+PY
 }
 
 prepare_streaming_shards() {
@@ -298,11 +353,15 @@ run_one_arch() {
     echo "ERROR: missing static $arch_bundle/bin/remote_sundance_runner" >&2
     exit 4
   }
-  eff_lanes="${LANES_TSV:-$arch_bundle/lanes.tsv}"
-  [[ -f "$eff_lanes" ]] || {
-    echo "ERROR: missing lanes.tsv at $eff_lanes" >&2
-    exit 4
-  }
+  if [[ -n "$LANES_TSV" ]]; then
+    eff_lanes="$LANES_TSV"
+    [[ -f "$eff_lanes" ]] || {
+      echo "ERROR: missing lanes.tsv at $eff_lanes" >&2
+      exit 4
+    }
+  else
+    eff_lanes="$(resolve_default_lanes "$arch_bundle" "$arch_out/lanes.tsv")" || exit $?
+  fi
   if [[ -n "$TASKS_TSV" ]]; then
     eff_tasks="$TASKS_TSV"
   else

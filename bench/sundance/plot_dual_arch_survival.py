@@ -11,7 +11,7 @@ with pure Python 3 stdlib only:
      Auto-shards into `*_partN.csv.xz` if noisy real timings ever push a single `.csv.xz` > 1 MB.
 
   2. `plot` (default): Render a deterministic `< 40 KB` (`960x620`) 2x2 Okabe-Ito SVG:
-       - Top row:    Dual-arch SMT solver survival (`x86-64` vs `AArch64`, up to 6 curves)
+       - Top row:    Dual-arch SMT solver survival (`x86-64` vs `AArch64`, up to 7 curves)
        - Bottom row: Dual-arch verified `CheckCoreExt` survival (`sun_chk_qbe` vs `sun_chk_c0`)
        - Footer:     Single-line 4-stage certified overhead + integrity summary
 """
@@ -59,14 +59,15 @@ SOLVER_X_MIN_MS = 1.0
 CHECKER_X_MIN_MS = 0.05
 
 CANONICAL_SOLVER_ORDER: tuple[str, ...] = (
-    "sun_qbe", "sun_qbe_cert", "sun_c0", "cvc5", "z3", "bitwuzla",
+    "sun_qbe", "sun_qbe_cert", "sun_c0", "sundance_upstream", "cvc5", "z3", "bitwuzla",
 )
 CANONICAL_CHECKER_ORDER: tuple[str, ...] = ("sun_chk_qbe", "sun_chk_c0", "sun_chk_fi")
 
 CANONICAL_SOLVER_STYLES: dict[str, dict[str, Any]] = {
-    "sun_qbe": {"label": "Sundance (LeanQbe)", "color": "#D55E00", "dash": "", "width": 2.2, "zorder": 6},
-    "sun_qbe_cert": {"label": "Sundance Certified (QBE+Chk)", "color": "#009E73", "dash": "5,2.5", "width": 2.0, "zorder": 5},
-    "sun_c0": {"label": "Sundance (C0-direct -O3)", "color": "#0072B2", "dash": "6,3", "width": 2.0, "zorder": 4},
+    "sun_qbe": {"label": "Sundance (LeanQbe)", "color": "#D55E00", "dash": "", "width": 2.2, "zorder": 7},
+    "sun_qbe_cert": {"label": "Sundance Certified (QBE+Chk)", "color": "#009E73", "dash": "5,2.5", "width": 2.0, "zorder": 6},
+    "sun_c0": {"label": "Sundance (C0-direct -O3)", "color": "#0072B2", "dash": "6,3", "width": 2.0, "zorder": 5},
+    "sundance_upstream": {"label": "Sundance-SMT (upstream)", "color": "#56B4E9", "dash": "3,1.5", "width": 1.9, "zorder": 4},
     "cvc5": {"label": "cvc5 1.5.0", "color": "#CC79A7", "dash": "4,2,1.2,2", "width": 1.9, "zorder": 3},
     "z3": {"label": "Z3 5.5.0", "color": "#111827", "dash": "", "width": 1.9, "zorder": 2},
     "bitwuzla": {"label": "Bitwuzla 0.11.1 (BV)", "color": "#E69F00", "dash": "2,2", "width": 1.9, "zorder": 1},
@@ -82,6 +83,7 @@ DEFAULT_SOLVER_ALIASES: dict[str, str] = {
     "sundance_qbe": "sun_qbe",
     "sundance_c": "sun_c0",
     "sun_c": "sun_c0",
+    "sundance-smt": "sundance_upstream",
     "sundance_chk_qbe": "sun_chk_qbe",
     "sundance_chk_c": "sun_chk_c0",
     "sundance_chk_c0": "sun_chk_c0",
@@ -1623,7 +1625,15 @@ def build_synthetic_73k_dataset(n_instances: int = 73581, timeout_s: float = 15.
     """Build deterministic `N`-instance (default `73,581`) dual-arch solver + checker dataset."""
     solvers = list(CANONICAL_SOLVER_ORDER)
     checkers = ["sun_chk_qbe", "sun_chk_c0"]
-    speed_factors = {"sun_qbe": 0.90, "sun_qbe_cert": 1.04, "sun_c0": 1.00, "cvc5": 1.40, "z3": 1.28, "bitwuzla": 1.15}
+    speed_factors = {
+        "sun_qbe": 0.90,
+        "sun_qbe_cert": 1.04,
+        "sun_c0": 1.00,
+        "sundance_upstream": 1.18,
+        "cvc5": 1.40,
+        "z3": 1.28,
+        "bitwuzla": 1.15,
+    }
     x64_rows: list[dict[str, Any]] = []
     arm64_rows: list[dict[str, Any]] = []
     x64_chk_rows: list[dict[str, Any]] = []
@@ -1644,6 +1654,8 @@ def build_synthetic_73k_dataset(n_instances: int = 73581, timeout_s: float = 15.
             if (i + s_idx * 5) % 19 == 0:
                 continue
             if sol == "bitwuzla" and "BV" not in lg and "FP" not in lg:
+                continue
+            if sol == "sundance_upstream" and th in ("QF_BV", "QF_Array", "Quant", "Other"):
                 continue
             if sol.startswith("sun_") and th in ("Quant", "Other") and (i % 3 != 0):
                 continue

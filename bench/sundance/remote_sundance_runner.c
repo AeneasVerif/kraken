@@ -67,6 +67,7 @@ typedef struct {
   int term_sig;
   int timed_out;
   int oom_killed;
+  int has_unsupported_err;
   double wall_ms;
   long peak_rss_kb;
   char stdout_buf[CAPTURE_CAP];
@@ -1345,6 +1346,26 @@ static void drain_fd(int fd, char *dst, size_t cap, size_t *len, int *eof_flag) 
   }
 }
 
+static int contains_ci(const char *hay, const char *needle) {
+  if (!hay || !needle || !needle[0]) return 0;
+  size_t nlen = strlen(needle);
+  for (const char *p = hay; *p; p++) {
+    size_t k = 0;
+    while (k < nlen && p[k] &&
+           tolower((unsigned char)p[k]) == tolower((unsigned char)needle[k])) {
+      k++;
+    }
+    if (k == nlen) return 1;
+  }
+  return 0;
+}
+
+static int stderr_indicates_unsupported(const char *err_buf) {
+  return contains_ci(err_buf, "unsupported") ||
+         contains_ci(err_buf, "not defined") ||
+         contains_ci(err_buf, "no decision procedure");
+}
+
 static void run_bounded_proc(char *const argv[], int cpu, double timeout_s, uint64_t mem_mb,
                              ProcResult *out) {
   memset(out, 0, sizeof(*out));
@@ -1475,6 +1496,7 @@ static void run_bounded_proc(char *const argv[], int cpu, double timeout_s, uint
     }
   }
 
+  out->has_unsupported_err = stderr_indicates_unsupported(err_buf);
   size_t tail_off = err_len > 220 ? (err_len - 220) : 0;
   snprintf(out->stderr_tail, sizeof(out->stderr_tail), "%s", err_buf + tail_off);
 }
@@ -1555,6 +1577,12 @@ static void parse_telem_output(const char *txt, ParsedTelem *pt) {
     pt->has_internal_ms = 1;
     pt->internal_ms = strtod(p + 12, NULL);
   }
+}
+
+static int is_external_smt2_lane(const BenchLane *lane) {
+  return strcmp(lane->kind, "external_smt2") == 0 ||
+         strcmp(lane->kind, "sundance_upstream") == 0 ||
+         strcmp(lane->lane_id, "sundance_upstream") == 0;
 }
 
 static void parse_external_verdict(const char *txt, char *verdict_out, size_t cap) {
@@ -1724,8 +1752,8 @@ static void execute_bench_task(
     eff_in_path = tmp_in;
   }
 
-  /* Case 2: External SMT-LIB2 solver baseline (`z3`, `cvc5`, `bitwuzla`). */
-  if (strcmp(lane->kind, "external_smt2") == 0) {
+  /* Case 2: External SMT-LIB2 solver baseline (`z3`, `cvc5`, `bitwuzla`, `sundance_upstream`). */
+  if (is_external_smt2_lane(lane)) {
     char *argv[4] = {solver_path, (char *)eff_in_path, NULL, NULL};
     ProcResult pr;
     run_bounded_proc(argv, cpu, eff_timeout_s, eff_mem_mb, &pr);
@@ -1741,8 +1769,21 @@ static void execute_bench_task(
     } else if (pr.oom_killed) {
       snprintf(row->verdict, sizeof(row->verdict), "%s", "oom");
       snprintf(row->error_tag, sizeof(row->error_tag), "%s", "oom");
+    } else if (pr.term_sig != 0 || pr.exit_code != 0) {
+      snprintf(row->verdict, sizeof(row->verdict), "%s", "unknown");
+      if (pr.has_unsupported_err || contains_ci(pr.stdout_buf, "unsupported")) {
+        snprintf(row->error_tag, sizeof(row->error_tag), "%s", "unsupported_theory");
+      } else if (pr.term_sig != 0) {
+        snprintf(row->error_tag, sizeof(row->error_tag), "ext_signal_%d", pr.term_sig);
+      } else {
+        snprintf(row->error_tag, sizeof(row->error_tag), "ext_exit_%d", pr.exit_code);
+      }
     } else {
       parse_external_verdict(pr.stdout_buf, row->verdict, sizeof(row->verdict));
+      if (strcmp(row->verdict, "unknown") == 0 &&
+          (pr.has_unsupported_err || contains_ci(pr.stdout_buf, "unsupported"))) {
+        snprintf(row->error_tag, sizeof(row->error_tag), "%s", "unsupported_theory");
+      }
     }
     goto cleanup_tmp;
   }
