@@ -32,13 +32,19 @@ namespace LeanQbe.T.Examples.Cec.Netlist
 structure NetBit where
   name : String
   bit : Nat
-  deriving DecidableEq, Hashable, Repr, Inhabited
+  deriving DecidableEq, Hashable
 
 /-- Bit-level netlist signal: either a constant Boolean or a `NetBit`. -/
 inductive Signal where
   | const (val : Bool)
   | net (nb : NetBit)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
+
+end
+
+public section
+
+deriving instance Repr, Inhabited for NetBit, Signal
 
 namespace Signal
 
@@ -207,6 +213,10 @@ expected {expectedW}, got {sigs.length}"
 
 /-! ## 2. Trace Driver Graph & Cycle-Safe Clock/Reset Tracing -/
 
+end
+
+@[expose] public section
+
 /-- Driver classification used during backward clock and reset tracing. -/
 inductive TraceDriver where
   | buf (src : Signal) (inv : Bool)
@@ -214,7 +224,6 @@ inductive TraceDriver where
       (enPol : ActivePol) (teSrc? : Option Signal) (edgePol : ClockPolarity)
   | flopQ (instName : String)
   | nonClockGate (cellType instName : String)
-  deriving Repr, Inhabited
 
 /-- One enable condition accumulated along a clock-gating chain or flop enable pin. -/
 structure EnableCond where
@@ -222,20 +231,24 @@ structure EnableCond where
   enPol : ActivePol
   teSig? : Option Signal := none
   icgInst : Option String := none
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Result of tracing a flop clock pin back to its root clock source. -/
 structure ClockOrigin where
   rootClock : Signal
   polarity : ClockPolarity
   enables : List EnableCond
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Result of tracing a flop reset/set pin back through buffers and inverters. -/
 structure ResetOrigin where
   rootReset : Signal
   pol : ActivePol
-  deriving DecidableEq, Repr, Inhabited
+
+end
+
+public section
+
+deriving instance DecidableEq for EnableCond, ClockOrigin, ResetOrigin
+deriving instance Repr, Inhabited for TraceDriver, EnableCond, ClockOrigin, ResetOrigin
 
 def insertTraceDriver (m : Std.HashMap NetBit TraceDriver) (nb : NetBit)
     (drv : TraceDriver) : Except String (Std.HashMap NetBit TraceDriver) :=
@@ -349,7 +362,7 @@ def buildTraceDriverMap (m : NetlistModule) (lib : CellLib) :
   .ok drvMap
 
 /-- Cycle-safe backward clock tracer through buffers, inverters, `assign`s, and `ICG`s. -/
-def traceClockSignal (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+@[expose] def traceClockSignal (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
     (visited : List NetBit) (sig : Signal) (pol : ClockPolarity)
     (enables : List EnableCond) : Except String ClockOrigin :=
   match fuel with
@@ -376,7 +389,7 @@ def traceClockSignal (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
           .error s!"non-clock gate `{cellTy}` (`{instName}`) on clock path at `{nb.name}[{nb.bit}]`"
 
 /-- Cycle-safe backward reset/set tracer through `assign`, `BUF`, and `INV`. -/
-def traceResetSignal (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+@[expose] def traceResetSignal (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
     (visited : List NetBit) (sig : Signal) (pol : ActivePol) :
     Except String ResetOrigin :=
   match fuel with
@@ -396,7 +409,7 @@ def traceResetSignal (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
         | some _ => .ok { rootReset := .net nb, pol := pol }
 
 /-- `HashSet`-backed cycle-safe backward clock tracer (`O(depth)` per uncached net). -/
-def traceClockSignalFast (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+@[expose] def traceClockSignalFast (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
     (visited : Std.HashSet NetBit) (sig : Signal) (pol : ClockPolarity)
     (enables : List EnableCond) : Except String ClockOrigin :=
   match fuel with
@@ -423,7 +436,7 @@ def traceClockSignalFast (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
           .error s!"non-clock gate `{cellTy}` (`{instName}`) on clock path at `{nb.name}[{nb.bit}]`"
 
 /-- `HashSet`-backed cycle-safe backward reset/set/scan-enable tracer (`O(depth)`). -/
-def traceResetSignalFast (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+@[expose] def traceResetSignalFast (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
     (visited : Std.HashSet NetBit) (sig : Signal) (pol : ActivePol) :
     Except String ResetOrigin :=
   match fuel with
@@ -444,6 +457,10 @@ def traceResetSignalFast (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
 
 /-! ## 3. Traced Flop Records & Async-vs-Sync Reset Diagnostics -/
 
+end
+
+@[expose] public section
+
 /-- Resolved clock, enable, reset, preset, and scan attributes for a single 1-bit flop lane. -/
 structure TracedFlop where
   instName : String
@@ -460,7 +477,6 @@ structure TracedFlop where
   presetKind : ResetKind := .none
   presetNet : Option (Signal × ActivePol × Bool) := none
   scanNet : Option (Signal × ActivePol × Signal) := none
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Summary report of all traced flip-flops in a structural Verilog module. -/
 structure ClockTraceReport where
@@ -469,7 +485,6 @@ structure ClockTraceReport where
   asyncResetCount : Nat
   syncResetCount : Nat
   noResetCount : Nat
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Mismatch diagnostic when comparing two flip-flops' reset or clock disciplines. -/
 structure FlopKindMismatch where
@@ -478,9 +493,15 @@ structure FlopKindMismatch where
   goldKind : ResetKind
   implKind : ResetKind
   reason : String
-  deriving DecidableEq, Repr, Inhabited
 
-def traceClockCached (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+end
+
+public section
+
+deriving instance DecidableEq for TracedFlop, ClockTraceReport, FlopKindMismatch
+deriving instance Repr, Inhabited for TracedFlop, ClockTraceReport, FlopKindMismatch
+
+@[expose] def traceClockCached (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
     (cache : Std.HashMap NetBit ClockOrigin) (sig : Signal) (pol : ClockPolarity) :
     Except String (ClockOrigin × Std.HashMap NetBit ClockOrigin) :=
   match sig with
@@ -495,7 +516,7 @@ def traceClockCached (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
       let pol' := match pol with | .posedge => orig.polarity | .negedge => orig.polarity.flip
       .ok ({ orig with polarity := pol' }, cache.insert nb orig)
 
-def traceResetCached (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+@[expose] def traceResetCached (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
     (cache : Std.HashMap NetBit ResetOrigin) (sig : Signal) (pol : ActivePol) :
     Except String (ResetOrigin × Std.HashMap NetBit ResetOrigin) :=
   match sig with
@@ -511,7 +532,7 @@ def traceResetCached (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
       .ok ({ orig with pol := pol' }, cache.insert nb orig)
 
 /-- Trace all flip-flop lanes in `m` under cell library `lib`. -/
-def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
+@[expose] def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
     Except String ClockTraceReport := do
   let decls := buildDeclTable m
   let drvMap ← buildTraceDriverMap m lib
