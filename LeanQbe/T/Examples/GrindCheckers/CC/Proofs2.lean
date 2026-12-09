@@ -60,23 +60,28 @@ public theorem idx_bucket_lt (n mask x : BitVec 64) (len : Nat)
 public theorem addr_bucket_eq (work n mask x : BitVec 64) :
     work + (10#64 * n + (x &&& mask)) * 4#64 =
       work + BitVec.ofNat 64 (4 * (10 * n.toNat + (x &&& mask).toNat)) := by
-  bv_omega
+  congr 1; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mod_add_mod]
+  rw [Nat.mul_comm _ 4]
 
-public theorem addr_mul5_val (work n u : BitVec 64) (h : 5 * n.toNat + u.toNat < 2 ^ 60) :
+private theorem addr_mul_c_eq (c : Nat) (work n u : BitVec 64) :
+    work + (BitVec.ofNat 64 c * n + u) * 4#64 =
+      work + BitVec.ofNat 64 (4 * (c * n.toNat + u.toNat)) := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_mul_mod, Nat.mul_mod_mod, Nat.mod_add_mod]
+  rw [Nat.mul_comm _ 4]
+
+public theorem addr_mul5_val (work n u : BitVec 64) (_h : 5 * n.toNat + u.toNat < 2 ^ 60) :
     (Arg.var (work + (5#64 * n + u) * 4#64, PUnit.unit).fst : Arg Val i64).val =
-      work + BitVec.ofNat 64 (4 * (5 * n.toNat + u.toNat)) := by
-  dsimp only [Arg.val]
-  have hn : n.toNat < 2 ^ 60 := by omega
-  have hu : u.toNat < 2 ^ 60 := by omega
-  bv_omega
+      work + BitVec.ofNat 64 (4 * (5 * n.toNat + u.toNat)) :=
+  addr_mul_c_eq 5 work n u
 
-public theorem addr_mul4_val (work n u : BitVec 64) (h : 4 * n.toNat + u.toNat < 2 ^ 60) :
+public theorem addr_mul4_val (work n u : BitVec 64) (_h : 4 * n.toNat + u.toNat < 2 ^ 60) :
     (Arg.var (work + (4#64 * n + u) * 4#64, PUnit.unit).fst : Arg Val i64).val =
-      work + BitVec.ofNat 64 (4 * (4 * n.toNat + u.toNat)) := by
-  dsimp only [Arg.val]
-  have hn : n.toNat < 2 ^ 60 := by omega
-  have hu : u.toNat < 2 ^ 60 := by omega
-  bv_omega
+      work + BitVec.ofNat 64 (4 * (4 * n.toNat + u.toNat)) :=
+  addr_mul_c_eq 4 work n u
 
 private theorem sigProbe_congr1 {ps : List (BitVec 32)} {n : Nat} {R : Nat → Nat → Prop}
     (hR : EquivRel R) (hCg : CongrRel ps n R) {u cur : BitVec 64} {r0 fca0 : BitVec 64}
@@ -135,7 +140,8 @@ private theorem soundUF_set_ge_and {R : Nat → Nat → Prop} {n mask h : BitVec
 
 public theorem idx_6_4_mul4 (k : BitVec 64) (hk : k.toNat < 2 ^ 32) (j : Nat) (hj : j ≤ 3) :
     ((6#64 + 4#64 * k + BitVec.ofNat 64 j) * 4#64).toNat / 4 = 6 + 4 * k.toNat + j := by
-  have h1 : (4#64 * k).toNat = 4 * k.toNat := by bv_omega
+  have h1 : (4#64 * k).toNat = 4 * k.toNat := by
+    rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
   have h2 : (6#64 + 4#64 * k + BitVec.ofNat 64 j).toNat = 6 + 4 * k.toNat + j := by
     rw [BitVec.toNat_add, BitVec.toNat_add, h1]
     have hj64 : (BitVec.ofNat 64 j).toNat = j := Nat.mod_eq_of_lt (by omega)
@@ -154,21 +160,6 @@ public theorem mod64_6_4_mul4_div4 (k j : Nat) (hk : k < 2 ^ 32) (hj : j ≤ 3) 
 
 public theorem mod64_6_4_mul4_div4_0 (k : Nat) (hk : k < 2 ^ 32) :
     (6 + 4 % 2 ^ 64 * k) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 6 + 4 * k := by omega
-
-private theorem idx_c_mul4 (c : Nat) (hc : c ≤ 8) (n k : BitVec 64)
-    (hn : n.toNat < 2 ^ 32) (hk : k.toNat < 2 ^ 32) :
-    ((BitVec.ofNat 64 c * n + k) * 4#64).toNat / 4 = c * n.toNat + k.toNat := by
-  have hc_lt : c < 2 ^ 64 := by omega
-  have hcm_bd : c * n.toNat < 2 ^ 36 :=
-    lt_of_le_of_lt (Nat.mul_le_mul_right _ hc) (by omega)
-  have hcm : (BitVec.ofNat 64 c * n).toNat = c * n.toNat := by
-    rw [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt,
-      Nat.mod_eq_of_lt (by omega)]
-  have hsum : (BitVec.ofNat 64 c * n + k).toNat = c * n.toNat + k.toNat := by
-    rw [BitVec.toNat_add, hcm, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_mul, hsum, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega)]
-  omega
 
 public theorem idx_6_4_mul4_0 (k : BitVec 64) (hk : k.toNat < 2 ^ 32) :
     ((6#64 + 4#64 * k) * 4#64).toNat / 4 = 6 + 4 * k.toNat := by
@@ -231,7 +222,7 @@ public theorem cc_sig_probe_wp (Γ : Env)
           simp only [h0] at hhc1
           exact Nat.le_of_not_lt (fun hgt => hhc1 hgt)
         apply wp_call_of_spec
-        dsimp only [vals, Arg.val]
+        dsimp only [vals, Tup.map]; simp only [cc_arg_val_var]
         apply hFind
         refine ⟨ws, R, array (t := i32) prob ps ⋆ F, sep_swap12_rev hm,
           hR, by omega, hwslt, ha0lt, huf,
@@ -248,12 +239,12 @@ public theorem cc_sig_probe_wp (Γ : Env)
               R (ps.getD (6 + 4 * u.toNat + 3) 0#32).toNat r1.toNat))
         · intro _ (r1, ()) m2 hm2
           rcases hm2 with ⟨ws2, hwl2, huf2, hm2', hR1⟩
-          simp only [Blocks.get]
+          dsimp only [Blocks.get]
           sym =>
             fsteps_nogrp
             ftactic =>
               apply wp_call_of_spec
-              dsimp only [vals, Arg.val]
+              dsimp only [vals, Tup.map]; simp only [cc_arg_val_var]
               apply hUnlink
               have hm1p : (mask + 1).toNat = mask.toNat + 1 := by
                 rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
@@ -283,7 +274,7 @@ public theorem cc_sig_probe_wp (Γ : Env)
                           (array (t := i32) prob ps ⋆ array (t := i32) work ws4 ⋆ F) ml)
                         (fun (_, steps, ()) _ => n.toNat - steps.toNat)
                         (fun J2 hJ2 => ?_) (fun J2 st ml hi2 ih2 => ?_)
-                      · dsimp only [wp, vals, Arg.val]
+                      · dsimp only [wp, vals, Tup.map]; simp only [cc_arg_val_var, cc_arg_val_imm]
                         exact hJ2 (_, 0#64, ()) m3 ⟨ws3, hwl3', Nat.zero_le _, huf3, sep_swap12 hm3⟩
                       · rcases st with ⟨cur, steps, ⟨⟩⟩
                         rcases hi2 with ⟨ws4, hwl4, hst4, huf4, hml4⟩
@@ -293,12 +284,13 @@ public theorem cc_sig_probe_wp (Γ : Env)
                             (array (t := i32) prob ps ⋆ array (t := i32) work wsE ⋆ F) mExit)
                           (fun _ _uArg mExit hmExit => ?_) (fun Jexit hJexit => ?_)
                         · rcases hmExit with ⟨wsE, hwlE, hufE, hmE⟩
-                          simp only [Blocks.get]
+                          dsimp only [Blocks.get]
                           have h5u : ((5#64 * n + u) * 4#64).toNat / 4 =
                               5 * n.toNat + u.toNat :=
-                            idx_c_mul4 5 (by omega) n u (by omega) (by omega)
+                            idx32_mul_add_bv 5 n u (by decide) (by omega)
                           have h5uLt : ((5#64 * n + u) * 4#64).toNat / 4 < wsE.length := by
                             rw [h5u]; omega
+                          clear hml4 huf4 hwl4 hst4 m3 hm3 ws3 hwl3' huf3
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -311,38 +303,30 @@ public theorem cc_sig_probe_wp (Γ : Env)
                                 fsteps_nogrp
                                 ftactic =>
                                   rename_i mE1 pk1 hpk1 hpk1Len hmE1
-                                  subst pk1
-                                  rcases (show ∃ wsE1 : List (BitVec 32),
-                                      wsE1.length = ws.length ∧ SoundUFRel R n.toNat wsE1 ∧
-                                      (array (t := i32) prob ps ⋆ array (t := i32) work wsE1 ⋆ F)
-                                        mE1 by
-                                    refine ⟨_, (List.length_set ..).trans hwlE, ?_,
-                                      by framecalc using hmE1⟩
-                                    rw [h5u]
-                                    exact soundUF_set_ge hufE (by omega)) with
-                                    ⟨wsE1, hwlE1, hufE1, hmE1'⟩
-                                  clear hmE1 hmE hufE hpk1Len
-                                  refine wp_store_array (t := i32) (base := work) (xs := wsE1)
+                                  have hwlE1 : pk1.length = ws.length := hpk1Len.trans hwlE
+                                  have hufE1 : SoundUFRel R n.toNat pk1 := by
+                                    rw [hpk1, h5u]; exact soundUF_set_ge hufE (by omega)
+                                  have hmE1' : (array (t := i32) work pk1 ⋆
+                                      (array (t := i32) prob ps ⋆ F)) mE1 :=
+                                    sep_swap12_rev (by framecalc using hmE1)
+                                  clear hmE1 hmE hufE hpk1Len hpk1
+                                  refine wp_store_array (t := i32) (base := work) (xs := pk1)
                                     (R := array (t := i32) prob ps ⋆ F) (by decide)
                                     (addr_bucket_eq work n mask _)
-                                    (idx_bucket_lt n mask _ wsE1.length (by omega))
-                                    (sep_swap12_rev hmE1') fun mE2 hmE2 => ?_
+                                    (idx_bucket_lt n mask _ pk1.length (hwlE1 ▸ hfit))
+                                    hmE1' fun mE2 hmE2 => ?_
                                   rcases (show ∃ wsE2 : List (BitVec 32),
                                       wsE2.length = ws.length ∧ SoundUFRel R n.toNat wsE2 ∧
                                       (array (t := i32) prob ps ⋆ array (t := i32) work wsE2 ⋆ F)
-                                        mE2 by
-                                    refine ⟨_, (List.length_set ..).trans hwlE1, ?_,
-                                      by framecalc using hmE2⟩
-                                    exact soundUF_set_ge_and hufE1) with
-                                    ⟨wsE2, hwlE2, hufE2, hmE2'⟩
-                                  clear hmE2 hmE1' wsE1 hwlE1 hufE1
+                                        mE2 from
+                                    ⟨_, (List.length_set ..).trans hwlE1, soundUF_set_ge_and hufE1,
+                                      by framecalc using hmE2⟩) with ⟨wsE2, hwlE2, hufE2, hmE2'⟩
+                                  clear hmE2 hmE1' hwlE1 hufE1
                                   sym =>
                                     fsteps_nogrp
                                     tactic =>
                                       rename_i mE3 pk3 hpk3Eq hpk3Len hmE3
-                                      have h4u : ((4#64 * n + u) * 4#64).toNat / 4 =
-                                          4 * n.toNat + u.toNat :=
-                                        idx_c_mul4 4 (by omega) n u (by omega) (by omega)
+                                      have h4u := idx32_mul_add_bv 4 n u (by decide) (by omega)
                                       refine hQ wlTail pk3 mE3 (hpk3Len.trans hwlE2) hwl ?_
                                         (by framecalc using hmE3)
                                       rw [hpk3Eq, h4u]
@@ -358,22 +342,17 @@ public theorem cc_sig_probe_wp (Γ : Env)
                                       mCont)
                                   (fun _ _uCont mCont hmCont => ?_) (fun Jcont hJcont => ?_)
                                 · rcases hmCont with ⟨wsN, hwlN, hufN, hmN⟩
-                                  try simp only [Blocks.get]
-                                  have hc5 : ((5#64 * n + cur) * 4#64).toNat / 4 =
-                                      5 * n.toNat + cur.toNat :=
-                                    idx_c_mul4 5 (by omega) n cur (by omega) (by omega)
+                                  try dsimp only [Blocks.get]
+                                  have hc5 := idx32_mul_add_bv 5 n cur (by decide) (by omega)
                                   have hc5lt : ((5#64 * n + cur) * 4#64).toNat / 4 <
                                       wsN.length := by rw [hc5]; omega
                                   have hstpLt' : steps.toNat < n.toNat := hc
-                                  have hstp60 : steps.toNat < 2 ^ 60 := by omega
-                                  have hstp1 : (steps + 1).toNat = steps.toNat + 1 := by
-                                    rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
+                                  clear hml4 huf4 hwl4 m3 hm3 ws3 hwl3' huf3
                                   sym =>
                                     fsteps_nogrp
-                                    · tactic => rw [hstp1]; omega
+                                    · tactic => exact bv64_step_sub_lt hstpLt' hn60
                                     · tactic =>
-                                        exact ⟨wsN, hwlN, by rw [hstp1]; omega, hufN, hmN⟩
+                                        exact ⟨wsN, hwlN, bv64_step_le hstpLt' hn60, hufN, hmN⟩
                                 · have hc0 : ((6#64 + 4#64 * cur) * 4#64).toNat / 4 =
                                       6 + 4 * cur.toNat := idx_6_4_mul4_0 cur (by omega)
                                   have hc1' : ((6#64 + 4#64 * cur + 1#64) * 4#64).toNat / 4 =
@@ -409,8 +388,7 @@ public theorem cc_sig_probe_wp (Γ : Env)
                                               ⋆ F) mJ)
                                           (fun _ _uJ mJ hmJ => ?_) (fun J3 hJ3 => ?_)
                                         · rcases hmJ with ⟨wsN, hwlN, hufN, hmN⟩
-                                          simp only [Blocks.get]
-                                          dsimp only [wp, vals, Arg.val]
+                                          try dsimp only [Blocks.get, wp]
                                           exact hJcont () mJ ⟨wsN, hwlN, hufN, hmN⟩
                                         · sym =>
                                             fsteps_nogrp
@@ -428,7 +406,8 @@ public theorem cc_sig_probe_wp (Γ : Env)
                                                     (BitVec.isLt _) (by decide))] at hca0Nle
                                                   simpa only [hc2'] using hca0Nle
                                                 apply wp_call_of_spec
-                                                dsimp only [vals, Arg.val]
+                                                dsimp only [vals, Tup.map]
+                                                simp only [cc_arg_val_var]
                                                 apply hFind
                                                 refine ⟨ws4, R, array (t := i32) prob ps ⋆ F,
                                                   sep_swap12_rev hml4, hR, by omega, by omega,
@@ -456,14 +435,16 @@ public theorem cc_sig_probe_wp (Γ : Env)
                                                         sigProbe_congr1 hR hCg hu hcurLt hTag1
                                                           hCtagEq hCsymEq hRa0 hRca0 hR0eq
                                                       apply wp_call_of_spec
-                                                      dsimp only [vals, Arg.val]
+                                                      dsimp only [vals, Tup.map]
+                                                      simp only [cc_arg_val_var]
                                                       apply hMerge
                                                       refine ⟨ws5, R, array (t := i32) prob ps ⋆ F,
                                                         hm5, hR, hn1, hn32,
                                                         by omega, by omega, hu, hcurLt, hwl,
                                                         hRucur, huf5,
                                                         fun wlT6 ws6 m6 hwl6 hwlT6 huf6 hm6 => ?_⟩
-                                                      dsimp only [wp, vals, Arg.val]
+                                                      dsimp only [wp, vals, Tup.map]
+                                                      simp only [cc_arg_val_var]
                                                       exact hQ wlT6 ws6 m6
                                                         (hwl6.trans (hwl5.trans hwl4)) hwlT6
                                                         huf6 (sep_swap12 hm6)
@@ -497,7 +478,8 @@ public theorem cc_sig_probe_wp (Γ : Env)
                                                           (BitVec.isLt _) (by decide))] at hca1Nle
                                                         simpa only [hca1Idx] using hca1Nle
                                                       apply wp_call_of_spec
-                                                      dsimp only [vals, Arg.val]
+                                                      dsimp only [vals, Tup.map]
+                                                      simp only [cc_arg_val_var]
                                                       apply hFind
                                                       refine ⟨ws5, R,
                                                         array (t := i32) prob ps ⋆ F,
@@ -523,7 +505,8 @@ public theorem cc_sig_probe_wp (Γ : Env)
                                                                 hCtagEq hCsymEq hRa0 hRca0
                                                                 hfca0Eq hR1 hRca1 hR1eq
                                                             apply wp_call_of_spec
-                                                            dsimp only [vals, Arg.val]
+                                                            dsimp only [vals, Tup.map]
+                                                            simp only [cc_arg_val_var]
                                                             apply hMerge
                                                             refine ⟨ws6, R,
                                                               array (t := i32) prob ps ⋆ F,
@@ -532,7 +515,8 @@ public theorem cc_sig_probe_wp (Γ : Env)
                                                               hcurLt, hwl, hRucur, huf6,
                                                               fun wlT7 ws7 m7 hwl7 hwlT7 huf7
                                                                 hm7 => ?_⟩
-                                                            dsimp only [wp, vals, Arg.val]
+                                                            dsimp only [wp, vals, Tup.map]
+                                                            simp only [cc_arg_val_var]
                                                             exact hQ wlT7 ws7 m7
                                                               (hwl7.trans (hwl6.trans
                                                                 (hwl5.trans hwl4)))
@@ -574,12 +558,12 @@ public theorem cc_sig_probe_wp (Γ : Env)
                     setWidth64_toNat_32]
                   exact ha1NatLt
                 apply wp_call_of_spec
-                dsimp only [vals, Arg.val]
+                dsimp only [vals, Tup.map]; simp only [cc_arg_val_var]
                 apply hFind
                 refine ⟨ws1, R, array (t := i32) prob ps ⋆ F, hm1,
                   hR, by omega, by omega, ha1lt, huf1,
                   fun r1 ws2 m2 hwl2 _ _ hRr1 huf2 hm2 => ?_⟩
-                dsimp only [wp, vals, Arg.val]
+                dsimp only [wp, vals, Tup.map]; simp only [cc_arg_val_var]
                 refine hJ1 (r1, ()) m2 ⟨ws2, hwl2.trans hwl1, huf2, sep_swap12 hm2, fun _ => ?_⟩
                 refine ⟨ha1NatLt, ?_⟩
                 simpa only [hbase3, ← getD0_eq_getElem ps (6 + 4 * u.toNat + 3) (by omega),
@@ -601,6 +585,7 @@ public theorem cc_drain_wl_wp (Γ : Env)
     ∀ xs m Q X, drainWlSpec xs m Q X → Func.wp Γ cc_drain_wl_body xs m Q X := by
   rintro ⟨prob, work, n, mask, wlTail, ⟨⟩⟩ mem Q X
     ⟨ps, ws, R, F, hm, hR, hCg, hpslen, hpslt, hn1, hn32, hfit, hwslt, hwl, huf, hQ⟩
+  have hn60 : n.toNat < 2 ^ 60 := by omega
   unfold Func.wp cc_drain_wl_body
   sym =>
     fsteps
@@ -614,15 +599,17 @@ public theorem cc_drain_wl_wp (Γ : Env)
         (fun J hJ => ?_) (fun J st ml hi ih => ?_)
       · sym =>
           fsteps_nogrp
-          tactic => exact ⟨ws, rfl, by bv_omega, hwl, huf, by framecalc using hm⟩
+          tactic => exact ⟨ws, rfl, Nat.zero_le _, hwl, huf, by framecalc using hm⟩
       · rcases st with ⟨wt, wh, ⟨⟩⟩
         rcases hi with ⟨ws', hwl', hwh, hwt, huf', hml⟩
-        simp only [Blocks.get]
-        have hidx3 : ((3#64 * n + wh) * 4#64).toNat / 4 = 3 * n.toNat + wh.toNat := by bv_omega
+        dsimp only [Blocks.get]
+        have hidx3 := idx32_mul_add_bv 3 n wh (by decide) (by omega)
+        clear hm
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hltWt := hc
+              have hltWt : wh.toNat < wt.toNat := hc
+              have hwhLtN : wh.toNat < n.toNat := Nat.lt_of_lt_of_le hltWt hwt
               have hidx3lt : ((3#64 * n + wh) * 4#64).toNat / 4 < ws'.length := by
                 rw [hidx3]; omega
               refine wp_join_group (ts := [i64])
@@ -633,20 +620,24 @@ public theorem cc_drain_wl_wp (Γ : Env)
                 (fun _ stJ mJ hmJ => ?_) (fun J1 hJ1 => ?_)
               · rcases stJ with ⟨wt', ⟨⟩⟩
                 rcases hmJ with ⟨wsJ, hwlJ, hwtJ, hufJ, hmJ⟩
-                simp only [Blocks.get]
-                have hwh60 : wh.toNat < 2 ^ 60 := by omega
-                have hwh1 : (wh + 1).toNat = wh.toNat + 1 := by bv_omega
+                dsimp only [Blocks.get]
+                clear hml huf' hwl'
                 sym =>
                   fsteps_nogrp
-                  · tactic => rw [hwh1]; omega
-                  · tactic => exact ⟨wsJ, hwlJ, by omega, hwtJ, hufJ, by framecalc using hmJ⟩
+                  · tactic => exact bv64_step_sub_lt hwhLtN hn60
+                  · tactic =>
+                      exact ⟨wsJ, hwlJ, bv64_step_le hwhLtN hn60, hwtJ, hufJ,
+                        by framecalc using hmJ⟩
               · have h3eq : ((3#64 * n + wh) * 4#64).toNat / 4 = 3 * n.toNat + wh.toNat := hidx3
                 have h3lt' : 3 * n.toNat + wh.toNat < ws'.length := by omega
                 have hidx2 : ((2#64 * n +
                     BitVec.setWidth 64 (ws'[3 * n.toNat + wh.toNat]'h3lt')) * 4#64).toNat / 4 =
                     2 * n.toNat + (ws'[3 * n.toNat + wh.toNat]'h3lt').toNat := by
-                  have : (ws'[3 * n.toNat + wh.toNat]'h3lt').toNat < 2 ^ 32 := BitVec.isLt _
-                  bv_omega
+                  have h1 := idx32_mul_add_bv 2 n (BitVec.setWidth 64
+                    (ws'[3 * n.toNat + wh.toNat]'h3lt')) (by decide) (by
+                      rw [setWidth64_toNat_32]
+                      have := BitVec.isLt (ws'[3 * n.toNat + wh.toNat]'h3lt'); omega)
+                  rwa [setWidth64_toNat_32] at h1
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -663,21 +654,19 @@ public theorem cc_drain_wl_wp (Γ : Env)
                         simpa only [h3eq, hidx2] using (by omega : 2 * n.toNat +
                           (ws'[3 * n.toNat + wh.toNat]'h3lt').toNat < ws'.length)
                       rename_i mOld pkOld hpkOld hpkLen hmOld
-                      subst pkOld
-                      rcases (show ∃ wsI0 : List (BitVec 32),
-                          wsI0.length = ws.length ∧ SoundUFRel R n.toNat wsI0 ∧
-                          (array (t := i32) prob ps ⋆ array (t := i32) work wsI0 ⋆ F) mOld by
-                        refine ⟨_, (List.length_set ..).trans hwl', ?_,
-                          by framecalc using hmOld⟩
-                        exact soundUF_set_ge huf' (by
+                      have hwlI0 : pkOld.length = ws.length := hpkLen.trans hwl'
+                      have hufI0 : SoundUFRel R n.toNat pkOld := by
+                        rw [hpkOld]; exact soundUF_set_ge huf' (by
                           have hidx2' : ((2#64 * n + BitVec.setWidth 64
                               (ws'[((3#64 * n + wh) * 4#64).toNat / 4]'(by rw [h3eq]; omega))) *
                               4#64).toNat / 4 =
                               2 * n.toNat + (ws'[3 * n.toNat + wh.toNat]'h3lt').toNat := by
                             simpa only [h3eq] using hidx2
-                          rw [hidx2']; omega)) with
-                        ⟨wsI0, hwlI0, hufI0, hmI0⟩
-                      clear hmOld hml hpkLen huf'
+                          rw [hidx2']; omega)
+                      have hmI0 : (array (t := i32) prob ps ⋆
+                          array (t := i32) work pkOld ⋆ F) mOld :=
+                        by framecalc using hmOld
+                      clear hmOld hml hpkLen hpkOld huf'
                       refine wp_loop_inv (ts := [i64, i64, i64])
                         (fun (wt2, e, steps, ()) m2 => ∃ ws2 : List (BitVec 32),
                           ws2.length = ws.length ∧ wt2.toNat ≤ n.toNat ∧
@@ -685,35 +674,39 @@ public theorem cc_drain_wl_wp (Γ : Env)
                           (array (t := i32) prob ps ⋆ array (t := i32) work ws2 ⋆ F) m2)
                         (fun (_, _, steps, ()) _ => 2 * n.toNat - steps.toNat)
                         (fun J2 hJ2 => ?_) (fun J2 st2 m2 hi2 ih2 => ?_)
-                      · dsimp only [wp, vals, Arg.val]
+                      · dsimp only [wp, vals, Tup.map]; simp only [cc_arg_val_var, cc_arg_val_imm]
                         exact hJ2 (wt, _, 0#64, ()) mOld
-                          ⟨wsI0, hwlI0, hwt, Nat.zero_le _, hufI0, hmI0⟩
+                          ⟨pkOld, hwlI0, hwt, Nat.zero_le _, hufI0, hmI0⟩
                       · rcases st2 with ⟨wt2, e, steps, ⟨⟩⟩
                         rcases hi2 with ⟨ws2, hwl2, hwt2, hstp2, huf2, hml2⟩
-                        simp only [Blocks.get]
+                        dsimp only [Blocks.get]
+                        clear hmI0 hufI0 hwlI0
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              have hstpLt := hc
+                              have hstpLt : steps.toNat < 2 * n.toNat := by
+                                change steps.toNat < (2#64 * n).toNat at hc
+                                rwa [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
+                                  Nat.mod_eq_of_lt (by omega)] at hc
                               rename_i heLt
-                              have heLtNat : e.toNat < 2 * n.toNat := by bv_omega
-                              have hidx8 : ((8#64 * n + e) * 4#64).toNat / 4 =
-                                  8 * n.toNat + e.toNat := by bv_omega
-                              have hidx6 : ((6#64 * n + e) * 4#64).toNat / 4 =
-                                  6 * n.toNat + e.toNat := by bv_omega
+                              have heLtNat : e.toNat < 2 * n.toNat := by
+                                change e.toNat < (2#64 * n).toNat at heLt
+                                rwa [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
+                                  Nat.mod_eq_of_lt (by omega)] at heLt
+                              have hidx8 := idx32_mul_add_bv 8 n e (by decide) (by omega)
+                              have hidx6 := idx32_mul_add_bv 6 n e (by decide) (by omega)
                               have h8lt : ((8#64 * n + e) * 4#64).toNat / 4 < ws2.length := by
                                 rw [hidx8]; omega
                               have h6lt : ((6#64 * n + e) * 4#64).toNat / 4 < ws2.length := by
                                 rw [hidx6]; omega
                               apply wp_call_of_spec
-                              dsimp only [vals, Arg.val]
+                              dsimp only [vals, Tup.map]; simp only [cc_arg_val_var]
                               apply hFind
                               refine ⟨ws2, R, array (t := i32) prob ps ⋆ F,
                                 by framecalc using hml2, hR, by omega, by omega,
                                 (by rw [setWidth64_toNat_32]; simpa only [h3eq] using holdLt), huf2,
                                 fun nr ws3 m3 hwl3 _h3 hnr _hRnr huf3 hm3 => ?_⟩
-                              have hidx2nr : ((2#64 * n + nr) * 4#64).toNat / 4 =
-                                  2 * n.toNat + nr.toNat := by bv_omega
+                              have hidx2nr := idx32_mul_add_bv 2 n nr (by decide) (by omega)
                               have h2nrLt : ((2#64 * n + nr) * 4#64).toNat / 4 < ws3.length := by
                                 rw [hidx2nr]; omega
                               have h8lt3 : ((8#64 * n + e) * 4#64).toNat / 4 < ws3.length := by
@@ -722,19 +715,17 @@ public theorem cc_drain_wl_wp (Γ : Env)
                                 fsteps_nogrp
                                 ftactic =>
                                   rename_i mS1 pk1 hpk1 hpk1Len hmS1 mS2 pk2 hpk2 hpk2Len hmS2
-                                  subst pk2 pk1
-                                  rcases (show ∃ ws5 : List (BitVec 32),
-                                      ws5.length = ws.length ∧ SoundUFRel R n.toNat ws5 ∧
-                                      (array (t := i32) prob ps ⋆ array (t := i32) work ws5 ⋆ F)
-                                        mS2 by
-                                    refine ⟨_, (List.length_set ..).trans
-                                      ((List.length_set ..).trans (hwl3.trans hwl2)), ?_,
-                                      by framecalc using hmS2⟩
+                                  have hwl5 : pk2.length = ws.length :=
+                                    hpk2Len.trans (hpk1Len.trans (hwl3.trans hwl2))
+                                  have huf5 : SoundUFRel R n.toNat pk2 := by
+                                    rw [hpk2, hpk1]
                                     exact soundUF_set_ge
                                       (soundUF_set_ge huf3 (by rw [hidx8]; omega))
-                                      (by rw [hidx2nr]; omega)) with
-                                    ⟨ws5, hwl5, huf5, hm5'⟩
-                                  clear hmS2 hmS1 hm3 hpk1Len hpk2Len hwl3 _h3 huf3
+                                      (by rw [hidx2nr]; omega)
+                                  have hm5' : (array (t := i32) prob ps ⋆
+                                      array (t := i32) work pk2 ⋆ F) mS2 :=
+                                    by framecalc using hmS2
+                                  clear hmS2 hmS1 hm3 hpk1Len hpk2Len hpk1 hpk2 hwl3 _h3 huf3
                                   refine wp_join_group (ts := [i64])
                                     (fun (wt3, ()) mJ2 => ∃ wsJ2 : List (BitVec 32),
                                       wsJ2.length = ws.length ∧ wt3.toNat ≤ n.toNat ∧
@@ -744,15 +735,15 @@ public theorem cc_drain_wl_wp (Γ : Env)
                                     (fun _ stJ2 mJ2 hmJ2 => ?_) (fun J3 hJ3 => ?_)
                                   · rcases stJ2 with ⟨wt3, ⟨⟩⟩
                                     rcases hmJ2 with ⟨wsJ2, hwlJ2, hwtJ2, hufJ2, hmJ2⟩
-                                    simp only [Blocks.get]
-                                    have hstp60 : steps.toNat < 2 ^ 60 := by omega
-                                    have hstp1 : (steps + 1).toNat = steps.toNat + 1 := by
-                                      bv_omega
+                                    try dsimp only [Blocks.get]
+                                    have hstp1 : (steps + 1).toNat = steps.toNat + 1 :=
+                                      bv64_add1_toNat steps (by omega)
+                                    clear hm5' huf5 hwl5 hml2 huf2
                                     sym =>
                                       fsteps_nogrp
-                                      · tactic => bv_omega
+                                      · tactic => rw [hstp1]; omega
                                       · tactic =>
-                                          exact ⟨wsJ2, hwlJ2, hwtJ2, by bv_omega,
+                                          exact ⟨wsJ2, hwlJ2, hwtJ2, by rw [hstp1]; omega,
                                             hufJ2, hmJ2⟩
                                   · sym =>
                                       fsteps_nogrp
@@ -770,9 +761,9 @@ public theorem cc_drain_wl_wp (Γ : Env)
                                               (BitVec.isLt _) (by decide))] at hpLt
                                             simpa only [hidx6] using hpLt
                                           apply wp_call_of_spec
-                                          dsimp only [vals, Arg.val]
+                                          dsimp only [vals, Tup.map]; simp only [cc_arg_val_var]
                                           apply hProbe
-                                          refine ⟨ps, ws5, R, F,
+                                          refine ⟨ps, pk2, R, F,
                                             hm5', hR, hCg, hpslen, hpslt, hn1, hn32,
                                             (by rw [hwl5]; exact hfit),
                                             (by rw [hwl5]; exact hwslt), hpNat, hwt2, huf5,
@@ -781,7 +772,7 @@ public theorem cc_drain_wl_wp (Γ : Env)
                                             fsteps_nogrp
                                             tactic =>
                                               exact ⟨ws6, hwl6.trans hwl5, hwt3, huf6, hm6⟩
-                                      · tactic => exact ⟨ws5, hwl5, hwt2, huf5, hm5'⟩
+                                      · tactic => exact ⟨pk2, hwl5, hwt2, huf5, hm5'⟩
                           · tactic => exact ⟨ws2, hwl2, hwt2, huf2, hml2⟩
                           · tactic => exact ⟨ws2, hwl2, hwt2, huf2, hml2⟩
                   · tactic => exact ⟨ws', hwl', hwt, huf', by framecalc using hml⟩

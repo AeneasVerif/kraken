@@ -57,28 +57,28 @@ public theorem cc_check_nodes_wp (Γ : Env) :
       fsteps_nogrp
       tactic => exact ⟨rfl, Nat.zero_le _, fun u hu => absurd hu (Nat.not_lt_zero _)⟩
   · rcases hi with ⟨hml, hiLe, hValid⟩
-    simp only [Blocks.get]
+    try dsimp only [Blocks.get]
     sym =>
       fsteps_nogrp
       · tactic => exact hml ▸ herr0
       · ftactic =>
           have hTagRaw := hc
-          have hiLt : i.toNat < n.toNat := by bv_omega
+          have hiLt : i.toNat < n.toNat := by omega
           refine wp_join_group (ts := [])
             (fun _ mj1 => mj1 = ml ∧
               (1 ≤ (ps.getD (6 + 4 * i.toNat) 0#32).toNat →
                 (ps.getD (6 + 4 * i.toNat + 2) 0#32).toNat < i.toNat))
             (fun _ _uj1 mj1 hmj1 => ?_) (fun J2 hJ2 => ?_)
           · rcases hmj1 with ⟨hmj1, hA0Lt⟩
-            simp only [Blocks.get]
+            try dsimp only [Blocks.get]
             refine wp_join_group (ts := [])
               (fun _ mj2 => mj2 = ml ∧
                 (ps.getD (6 + 4 * i.toNat) 0#32 = 2#32 →
                   (ps.getD (6 + 4 * i.toNat + 3) 0#32).toNat < i.toNat))
               (fun _ _uj2 mj2 hmj2 => ?_) (fun J3 hJ3 => ?_)
             · rcases hmj2 with ⟨hmj2, hA1Lt⟩
-              simp only [Blocks.get]
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+              try dsimp only [Blocks.get]
+              have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
               sym =>
                 fsteps_nogrp
                 · tactic => rw [hi1]; omega
@@ -130,7 +130,7 @@ public theorem cc_check_nodes_wp (Γ : Env) :
                   simp only [h0N]
                   exact hge1
       · tactic =>
-          have hiEq : i.toNat = n.toNat := by bv_omega
+          have hiEq : i.toNat = n.toNat := by omega
           rw [hml]
           refine hQ 1#64 mem (Or.inr rfl) hm (fun _ => ⟨hpslen, fun u hu => ?_⟩)
           have hu' : u < i.toNat := by rw [hiEq]; exact hu
@@ -155,17 +155,17 @@ public theorem cc_check_pairs_wp (Γ : Env) :
       fsteps_nogrp
       tactic => exact ⟨rfl, Nat.zero_le _, fun r hr => absurd hr (Nat.not_lt_zero _)⟩
   · rcases hi with ⟨hml, hkLe, hBd⟩
-    simp only [Blocks.get]
+    try dsimp only [Blocks.get]
     sym =>
       fsteps_nogrp
       · tactic => exact hml ▸ herr0
       · tactic => exact hml ▸ herr0
       · tactic =>
-          have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+          have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
           rw [hk1]; omega
       · tactic =>
-          have hkLt : k.toNat < count.toNat := by bv_omega
-          have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+          have hkLt : k.toNat < count.toNat := by omega
+          have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
           refine ⟨hml, by rw [hk1]; omega, fun r hr => ?_⟩
           rw [hk1] at hr
           by_cases hrk : r = k.toNat
@@ -183,7 +183,7 @@ public theorem cc_check_pairs_wp (Γ : Env) :
             omega
           · exact hBd r (by omega)
       · tactic =>
-          have hkEq : k.toNat = count.toNat := by bv_omega
+          have hkEq : k.toNat = count.toNat := by omega
           rw [hml]
           exact hQ 1#64 mem (Or.inr rfl) hm (fun _ r hr => hBd r (hkEq ▸ hr))
 
@@ -209,7 +209,7 @@ public theorem cc_run_closure_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec
-      dsimp only [vals, Arg.val]
+      dsimp only [vals]; simp only [cc_arg_val_var]
       apply hInit
       refine ⟨ws, array (t := i32) prob ps ⋆ F, sep_swap12_rev hm, hn1, by omega,
         by omega, hwlt, fun ws1 m1 hwl1 hinit1 hm1 => ?_⟩
@@ -219,7 +219,7 @@ public theorem cc_run_closure_wp (Γ : Env)
         fsteps_nogrp
         ftactic =>
           apply wp_call_of_spec
-          dsimp only [vals, Arg.val]
+          dsimp only [vals]; simp only [cc_arg_val_var]
           apply hBuild
           refine ⟨ps, ws1, F, sep_swap12 hm1, by omega, hplt, by omega, by omega,
             fun ws2 m2 hwl2 hpres2 hm2 => ?_⟩
@@ -236,14 +236,14 @@ public theorem cc_run_closure_wp (Γ : Env)
                   (array (t := i32) prob ps ⋆ array (t := i32) work ws3 ⋆ F) m3)
                 (fun (_, i, ()) _ => n.toNat - i.toNat)
                 (fun J1 hJ1 => ?_) (fun J1 (wlTail, i, ()) m3 hi1 ih1 => ?_)
-              · dsimp only [wp, vals, Arg.val]
+              · dsimp only [wp, vals]; simp only [cc_arg_val_imm]
                 exact hJ1 (0#64, 0#64, ()) _ ⟨ws2, hwl2', Nat.zero_le _, Nat.zero_le _, huf2, hm2⟩
               · rcases hi1 with ⟨ws3, hwl3, hiLe, hwlT3, huf3, hm3⟩
-                simp only [Blocks.get]
+                try dsimp only [Blocks.get]
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hiLt : i.toNat < n.toNat := by bv_omega
+                      have hiLt : i.toNat < n.toNat := by omega
                       refine wp_join_group (ts := [i64])
                         (fun (wlT', ()) mJ => ∃ wsJ : List (BitVec 32),
                           wsJ.length = ws.length ∧ wlT'.toNat ≤ n.toNat ∧
@@ -251,8 +251,8 @@ public theorem cc_run_closure_wp (Γ : Env)
                           (array (t := i32) prob ps ⋆ array (t := i32) work wsJ ⋆ F) mJ)
                         (fun _ (wlT', ()) mJ ⟨wsJ, hwlJ, hwlTJ, hufJ, hmJ⟩ => ?_)
                         (fun J2 hJ2 => ?_)
-                      · simp only [Blocks.get]
-                        have hi1Nat : (i + 1).toNat = i.toNat + 1 := by bv_omega
+                      · try dsimp only [Blocks.get]
+                        have hi1Nat : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
                         sym =>
                           fsteps_nogrp
                           · tactic => rw [hi1Nat]; omega
@@ -261,16 +261,16 @@ public theorem cc_run_closure_wp (Γ : Env)
                           fsteps_nogrp
                           · ftactic =>
                               apply wp_call_of_spec
-                              dsimp only [vals, Arg.val]
+                              dsimp only [vals]; simp only [cc_arg_val_var]
                               apply hProbe
                               refine ⟨ps, ws3, R, F, hm3, hR, hCg, by omega, hplt, hn1, by omega,
                                 by omega, by omega, hiLt, hwlT3, huf3,
                                 fun wlT' ws4 m4 hwl4 hwlT4 huf4 hm4 => ?_⟩
-                              dsimp only [wp, vals, Arg.val]
+                              dsimp only [wp, vals]; simp only [cc_arg_val_var]
                               exact hJ2 (wlT', ()) m4 ⟨ws4, hwl4.trans hwl3, hwlT4, huf4, hm4⟩
                           · tactic => exact ⟨ws3, hwl3, hwlT3, huf3, hm3⟩
                   · ftactic =>
-                      have hiEq : i.toNat = n.toNat := by bv_omega
+                      have hiEq : i.toNat = n.toNat := by omega
                       clear ih1 hc hiLe
                       refine wp_loop_inv (ts := [i64, i64])
                         (fun (wlT, k, ()) m4 => ∃ ws4 : List (BitVec 32),
@@ -279,10 +279,10 @@ public theorem cc_run_closure_wp (Γ : Env)
                           (array (t := i32) prob ps ⋆ array (t := i32) work ws4 ⋆ F) m4)
                         (fun (_, k, ()) _ => (ps.getD 2 0#32).toNat - k.toNat)
                         (fun J2 hJ2 => ?_) (fun J2 (wlT, k, ()) m4 hi2 ih2 => ?_)
-                      · dsimp only [wp, vals, Arg.val]
+                      · dsimp only [wp, vals]; simp only [cc_arg_val_var, cc_arg_val_imm]
                         exact hJ2 (wlTail, 0#64, ()) m3 ⟨ws3, hwl3, Nat.zero_le _, hwlT3, huf3, hm3⟩
                       · rcases hi2 with ⟨ws4, hwl4, hkLe, hwlT4, huf4, hm4⟩
-                        simp only [Blocks.get]
+                        try dsimp only [Blocks.get]
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
@@ -328,13 +328,14 @@ public theorem cc_run_closure_wp (Γ : Env)
                                 fsteps_nogrp
                                 ftactic =>
                                   apply wp_call_of_spec
-                                  dsimp only [vals, Arg.val]
+                                  dsimp only [vals]; simp only [cc_arg_val_var]
                                   apply hMerge
                                   refine ⟨ws4, R, array (t := i32) prob ps ⋆ F,
                                     sep_swap12_rev hm4, hR, hn1, by omega, by omega, by omega,
                                     h0lt, h1lt, hwlT4, hRpair, huf4,
                                     fun wlT' ws5 m5 hwl5 hwlT5 huf5 hm5 => ?_⟩
-                                  have hk1Nat : (k + 1).toNat = k.toNat + 1 := by bv_omega
+                                  have hk1Nat : (k + 1).toNat = k.toNat + 1 :=
+                                    bv64_add1_toNat k (by omega)
                                   sym =>
                                     fsteps_nogrp
                                     · tactic => rw [hk1Nat]; omega
@@ -343,12 +344,12 @@ public theorem cc_run_closure_wp (Γ : Env)
                                           sep_swap12 hm5⟩
                           · ftactic =>
                               apply wp_call_of_spec
-                              dsimp only [vals, Arg.val]
+                              dsimp only [vals]; simp only [cc_arg_val_var]
                               apply hDrain
                               refine ⟨ps, ws4, R, F, hm4, hR, hCg, by omega, hplt, hn1, by omega,
                                 by omega, by omega, hwlT4, huf4,
                                 fun _ ws5 m5 hwl5 huf5 hm5 => ?_⟩
-                              dsimp only [wp, vals, Arg.val]
+                              dsimp only [wp, vals]
                               exact hQ ws5 m5 (hwl5.trans hwl4) huf5 hm5
 
 /-- `cc_check_queries` satisfies `checkQueriesSpec`. -/
@@ -376,7 +377,7 @@ public theorem cc_check_queries_wp (Γ : Env)
         have hr64 : (BitVec.setWidth 64 (ps[20 / 4]'(by omega))).toNat < n.toNat := by
           simpa only [← getD0_eq_getElem ps 5 (by omega), setWidth64_toNat_32] using hrLt
         apply wp_call_of_spec
-        dsimp only [vals, Arg.val]
+        dsimp only [vals]; simp only [cc_arg_val_var]
         apply hFind
         refine ⟨ws, R, array (t := i32) prob ps ⋆ F, sep_swap12_rev hm, hR, hwlen, hwlt,
           hl64, huf, fun rl ws1 m1 hwl1 _ hrl hRl huf1 hm1 => ?_⟩
@@ -384,7 +385,7 @@ public theorem cc_check_queries_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             apply wp_call_of_spec
-            dsimp only [vals, Arg.val]
+            dsimp only [vals]; simp only [cc_arg_val_var]
             apply hFind
             refine ⟨ws1, R, array (t := i32) prob ps ⋆ F, hm1, hR, by omega, by omega,
               hr64, huf1, fun rr ws2 m2 hwl2 _ hrr hRr huf2 hm2 => ?_⟩
@@ -421,10 +422,10 @@ public theorem cc_check_queries_wp (Γ : Env)
             (array (t := i32) prob ps ⋆ array (t := i32) work ws' ⋆ F) ml)
           (fun (j, ()) _ => (ps.getD 3 0#32).toNat - j.toNat)
           (fun J hJ => ?_) (fun J (j, ()) ml hi ih => ?_)
-        · dsimp only [wp, vals, Arg.val]
+        · dsimp only [wp, vals]; simp only [cc_arg_val_imm]
           exact hJ (0#64, ()) mem ⟨ws, rfl, Nat.zero_le _, huf, hm⟩
         · rcases hi with ⟨ws', hwl', hjLe, huf', hm'⟩
-          simp only [Blocks.get]
+          try dsimp only [Blocks.get]
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -476,7 +477,7 @@ public theorem cc_check_queries_wp (Γ : Env)
                   fsteps_nogrp
                   ftactic =>
                     apply wp_call_of_spec
-                    dsimp only [vals, Arg.val]
+                    dsimp only [vals]; simp only [cc_arg_val_var]
                     apply hFind
                     refine ⟨ws', R, array (t := i32) prob ps ⋆ F, sep_swap12_rev hm', hR,
                       by omega, by omega, hlLt, huf',
@@ -501,12 +502,12 @@ public theorem cc_check_queries_wp (Γ : Env)
                             hdis1'
                           simpa only [hrEq, setWidth64_toNat_32] using hh
                         apply wp_call_of_spec
-                        dsimp only [vals, Arg.val]
+                        dsimp only [vals]; simp only [cc_arg_val_var]
                         apply hFind
                         refine ⟨ws1, R, array (t := i32) prob ps ⋆ F, hm1, hR, by omega,
                           by omega, hrLt', huf1,
                           fun rr ws2 m2 hwl2 _ hrr hRr huf2 hm2 => ?_⟩
-                        have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                        have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
                         sym =>
                           fsteps_nogrp
                           · tactic =>
@@ -592,7 +593,7 @@ public theorem cc_solve_words_wp (Γ : Env)
           subst hml
           have hp1Nat : (ps.getD 1 0#32).toNat = (ps[4 / 4]'(by omega)).toNat :=
             congrArg BitVec.toNat (getD0_eq_getElem ps 1 (by omega))
-          simp only [Blocks.get]
+          try dsimp only [Blocks.get]
           sym =>
             fsteps_nogrp
             · tactic =>
@@ -672,9 +673,9 @@ public theorem cc_solve_words_wp (Γ : Env)
                       (ps.getD 5 0#32).toNat < (ps.getD 1 0#32).toNat))
                   (fun _ _ug mg hmg => ?_) (fun Jg hJg => ?_)
                 · rcases hmg with ⟨rfl, hGoalBd⟩
-                  simp only [Blocks.get]
+                  try dsimp only [Blocks.get]
                   apply wp_call_of_spec
-                  dsimp only [vals, Arg.val]
+                  dsimp only [vals]; simp only [cc_arg_val_var]
                   apply hNodes
                   have hp1sw : (BitVec.setWidth 64 (ps[4 / 4]'(by omega))).toNat =
                       (ps.getD 1 0#32).toNat := by
@@ -697,7 +698,7 @@ public theorem cc_solve_words_wp (Γ : Env)
                         have hValN := hNodesOk (by bv_omega)
                         rw [hp1sw] at hValN
                         apply wp_call_of_spec
-                        dsimp only [vals, Arg.val]
+                        dsimp only [vals]; simp only [cc_arg_val_var]
                         apply hPairs
                         refine ⟨ps, array (t := i32) work ws ⋆ F, hmN,
                           by rw [hEqOff, hp2sw]; omega, hplt, by rw [hp1sw]; exact hn1,
@@ -712,7 +713,7 @@ public theorem cc_solve_words_wp (Γ : Env)
                               have hEqBd := hEqsOk (by bv_omega)
                               rw [hEqOff, hp2sw, hp1sw] at hEqBd
                               apply wp_call_of_spec
-                              dsimp only [vals, Arg.val]
+                              dsimp only [vals]; simp only [cc_arg_val_var]
                               apply hPairs
                               refine ⟨ps, array (t := i32) work ws ⋆ F, hmE,
                                 by rw [hDisOff, hp3sw]; omega, hplt, by rw [hp1sw]; exact hn1,
@@ -730,7 +731,7 @@ public theorem cc_solve_words_wp (Γ : Env)
                                     let R := CcEq ps (ps.getD 1 0#32).toNat
                                       (ps.getD 2 0#32).toNat (6 + 4 * (ps.getD 1 0#32).toNat)
                                     apply wp_call_of_spec
-                                    dsimp only [vals, Arg.val]
+                                    dsimp only [vals]; simp only [cc_arg_val_var]
                                     apply hClosure
                                     dsimp only [runClosureSpec]
                                     simp only [hp1sw]
@@ -740,7 +741,7 @@ public theorem cc_solve_words_wp (Γ : Env)
                                       fun k hk => ?_, fun ws' mC hwl' huf' hmC => ?_⟩
                                     · exact ⟨(hEqBd k hk).1, (hEqBd k hk).2, CcEq.hyp k hk⟩
                                     · apply wp_call_of_spec
-                                      dsimp only [vals, Arg.val]
+                                      dsimp only [vals]; simp only [cc_arg_val_var]
                                       apply hQueries
                                       dsimp only [checkQueriesSpec]
                                       simp only [hp1sw]
@@ -812,7 +813,7 @@ public theorem cc_solve_bytes_wp (Γ : Env)
             ← hwsBytes, ← array32_eq_bytes work ws (by rw [hwsLen]; bv_omega)] at hm
           framecalc using hm
         apply wp_call_of_spec
-        dsimp only [vals, Arg.val]
+        dsimp only [vals]; simp only [cc_arg_val_var]
         apply hWords
         refine ⟨ps, ws, bytes cert cb ⋆ F, hmArr, hpsLen.symm, hwsLen.symm,
           by rw [← hpsBytes, length_bytesOf32] at hpblt; omega,

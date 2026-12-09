@@ -15,8 +15,6 @@ public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.FlatLemmas
 
 /-!
 # `GrindCheckers.CC.Proc`: `NativeProc`, `FastInterp` `Verified6`, & Soundness Theorems
@@ -131,12 +129,11 @@ public theorem cc_spec6At : Spec6At ccEnv cc_module cc_solve_bytes CcFiPre CcFiP
   refine Spec6At.ofAllAddrs (AddrOk := fun _ _ _ => True) ⟨rfl, rfl⟩
     (fun _ _ _ _ => trivial) ?_
   intro bs1 bs2 n p1' p2' po' m ⟨h1, h2, h3⟩ _ hp1 hp2 hpo hm
-  have hreg : (region po' n ⋆ (bytes p1' bs1 ⋆ bytes p2' bs2)) m := by
-    framecalc using hm
+  have hreg : (region po' n ⋆ (bytes p1' bs1 ⋆ bytes p2' bs2)) m := sep_cast hm (by ac_rfl)
   obtain ⟨wb, hwbl, hmWb⟩ := region_sep_elim hreg
-  have hm3 : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ bytes po' wb ⋆ emp) m := by
-    change (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ Eq (wb.At po') ⋆ emp) m
-    framecalc using hmWb
+  change (bytes po' wb ⋆ (bytes p1' bs1 ⋆ bytes p2' bs2)) m at hmWb
+  have hm3 : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ bytes po' wb ⋆ emp) m :=
+    sep_cast hmWb (by rw [sep_emp]; ac_rfl)
   exact ccModule_ok.ofModule.wp_mem cc_solve_bytes_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem cc_solve_bytes_mem),
       bs1, bs2, wb, emp, hm3,
@@ -209,6 +206,14 @@ private theorem sound_diseq_of_valid {Sorts : Nat → Type u} {ctx : Context Sor
   rw [hstr] at hhyps hdiseqs
   exact hv.sound_diseq ctx extra hnd3 hhyps hdiseqs
 
+private theorem cc_post_valid {workLen : Nat} {prob cert : SizedBytes}
+    (h : (ccProc workLen).post (sizedInputs #[prob, cert]) ⟨1#64, #[]⟩) :
+    ∃ ps : List (BitVec 32), bytesOf (t := i32) ps = prob.toList ∧ CcCheckValid ps := by
+  obtain ⟨_, ps, hps, hv⟩ := h.2 rfl
+  simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
+    List.getElem_toArray, List.getElem_cons_zero] at hps
+  exact ⟨ps, hps, hv⟩
+
 /-- **Direct `NativeProc` Congruence-Closure Soundness (`<= std3`)**:
 when `probNDiseqsK prob.n = 0` and `ccProc` returns `rc = 1` (with empty `cert`), the kernel-fast
 goal denotations `denoteGoalLhsK ctx prob.n` and `denoteGoalRhsK ctx prob.n` are equal in any
@@ -218,11 +223,9 @@ public theorem cc_eq_sound {Sorts : Nat → Type u} {workLen : Nat} {prob cert :
     (ctx : Context Sorts)
     (hnd : probNDiseqsK prob.n = 0)
     (hhyps : hypsHoldK ctx prob.n) :
-    denoteGoalLhsK ctx prob.n = denoteGoalRhsK ctx prob.n := by
-  obtain ⟨_, ps, hps, hv⟩ := h.2 rfl
-  simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
-    List.getElem_toArray, List.getElem_cons_zero] at hps
-  exact sound_eq_of_valid hps hv hnd hhyps
+    denoteGoalLhsK ctx prob.n = denoteGoalRhsK ctx prob.n :=
+  let ⟨_, hps, hv⟩ := cc_post_valid h
+  sound_eq_of_valid hps hv hnd hhyps
 
 /-- Typed equality projection of `cc_eq_sound`: extracts `lhs = rhs` at sort `s` directly from
 `denoteGoalLhsK ctx prob.n = some ⟨s, lhs⟩` and `denoteGoalRhsK ctx prob.n = some ⟨s, rhs⟩`. -/
@@ -253,15 +256,12 @@ public theorem cc_eq_typed_shared_sound {Sorts : Nat → Type u} {workLen : Nat}
       vals.getK none (probGoalRhsK prob.n) = some ⟨s, rhs⟩ ∧
       hypsHoldAtK vals prob.n) :
     lhs = rhs := by
-  obtain ⟨_, ps, hps, hv⟩ := h.2 rfl
-  simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
-    List.getElem_toArray, List.getElem_cons_zero] at hps
+  obtain ⟨ps, hps, hv⟩ := cc_post_valid h
   have hstr := sizedBytes_eq_stream32_add prob ps hps
   let extra := prob.n / 2 ^ (8 * prob.len)
   change prob.n = stream32 ps + 2 ^ (32 * ps.length) * extra at hstr
   have hnd3 : (ps.getD 3 0#32).toNat = 0 := by
-    rw [word3_eq_probNDiseqsK ps extra hv.1, ← hstr]
-    exact hnd
+    rw [word3_eq_probNDiseqsK ps extra hv.1, ← hstr]; exact hnd
   rw [hstr] at hconj
   exact hv.sound_eq_shared ctx extra hnd3 hconj
 
@@ -273,11 +273,9 @@ public theorem cc_diseq_sound {Sorts : Nat → Type u} {workLen : Nat} {prob cer
     (ctx : Context Sorts)
     (hnd : 0 < probNDiseqsK prob.n)
     (hhyps : hypsHoldK ctx prob.n)
-    (hdiseqs : diseqsHoldK ctx prob.n) : False := by
-  obtain ⟨_, ps, hps, hv⟩ := h.2 rfl
-  simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
-    List.getElem_toArray, List.getElem_cons_zero] at hps
-  exact sound_diseq_of_valid hps hv hnd hhyps hdiseqs
+    (hdiseqs : diseqsHoldK ctx prob.n) : False :=
+  let ⟨_, hps, hv⟩ := cc_post_valid h
+  sound_diseq_of_valid hps hv hnd hhyps hdiseqs
 
 /-- **Pure-Lean `FastInterp` (`Pack64` + `SlotAlloc` + `Fuse`) Equality Soundness (`<= std3`)**:
 running `runFastInterpPackedRc (ccVerified6 hc)` with `ByteArray.empty` certificate and getting

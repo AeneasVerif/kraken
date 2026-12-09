@@ -122,9 +122,9 @@ private theorem lia_check_fast_acc_call {Γ : Env} {Q : Post [i64]} {X : XPost}
       (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) fn
         (Arg.var cert, Arg.var cwords, Arg.var work, Arg.var factsP, Arg.var accP, ())
         fun r => Expr.jump J (Arg.var r.fst, ())) m1 := by
-  have hstrBv : (nVarsBv + 3#64).toNat = nVarsBv.toNat + 3 := by bv_omega
+  have hstrBv : (nVarsBv + 3#64).toNat = nVarsBv.toNat + 3 := bv64_add_k_toNat nVarsBv 3 (by omega)
   apply wp_call_of_spec; apply hFn
-  dsimp only [liaStepFastAccSpec, vals, Tup.map, Arg.val]
+  dsimp only [liaStepFastAccSpec, vals, Tup.map]; simp only [arg_val_var]
   refine ⟨cs, mp1, fsW, asW, array64 bstackP bsW ⋆ R,
     hcw, hcsLt, hml, by rw [hm0]; exact hnvLe, by rw [hm2]; exact hmfLe,
     by rw [hm2]; exact hmfPos, by rw [hm2]; exact hnf,
@@ -250,7 +250,7 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         i64) 1, ()))
                                         (Expr.jump J5.fst (Arg.var r.fst, ())))
                                   (Expr.ret (Arg.imm (t := i64) 0, ())))))))) m1 := by
-  have hstrBv : (nVarsBv + 3#64).toNat = nVarsBv.toNat + 3 := by bv_omega
+  have hstrBv : (nVarsBv + 3#64).toNat = nVarsBv.toNat + 3 := bv64_add_k_toNat nVarsBv 3 (by omega)
   let Post := FastStepPost cert work factsP bstackP accP cs R nVarsBv maxFactsBv maxDepthBv offPrev
     hyps
   sym =>
@@ -265,7 +265,7 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
           fsteps_nogrp
           · tactic =>
               apply wp_call_of_spec; apply hCeil
-              dsimp only [liaCeilDivFastSpec, vals, Tup.map, Arg.val]
+              dsimp only [liaCeilDivFastSpec, vals, Tup.map]; simp only [arg_val_var]
               refine ⟨cs, mp1, fsW, array64 bstackP bsW ⋆ array64 accP asW ⋆ R,
                 hcw, hcsLt, hml, by rw [hm0]; exact hnvLe, by rw [hm2]; exact hmfLe,
                 by rw [hm2]; exact hmfPos, by rw [hm2]; exact hnf,
@@ -306,7 +306,8 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                             fsteps_nogrp
                             · tactic =>
                                 apply wp_call_of_spec; apply hBranch
-                                dsimp only [liaBranchFastSpec, vals, Tup.map, Arg.val]
+                                dsimp only [liaBranchFastSpec, vals, Tup.map]
+                                simp only [arg_val_var]
                                 refine ⟨cs, mp1, fsW, bsW, array64 accP asW ⋆ R,
                                   hcw, hcsLt, hml, by rw [hm0]; exact hnvLe,
                                   by rw [hm2]; exact hmfLe, by rw [hm4]; exact hmdLe,
@@ -336,7 +337,8 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 rwa [hm2, hm5, hstrBv] at h1
                             · tactic =>
                                 apply wp_call_of_spec; apply hUnsat
-                                dsimp only [liaUnsatFastSpec, vals, Tup.map, Arg.val]
+                                dsimp only [liaUnsatFastSpec, vals, Tup.map]
+                                simp only [arg_val_var]
                                 refine ⟨cs, mp1, fsW, bsW, array64 accP asW ⋆ R,
                                   hcw, hcsLt, hml, by rw [hm0]; exact hnvLe,
                                   by rw [hm2]; exact hmfLe, by rw [hm4]; exact hmdLe,
@@ -557,9 +559,8 @@ private theorem lia_check_fast_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
         hm0_0, hm0_2, hm0_4, hm0_5, hnf0, hsp0, rfl, hoff0, hBs0, hInv0⟩) ?_
   rintro Jw offN mW ⟨msW, fsW, bsW, asW, hmlW, hflW, hblW, halW, hmW,
     hm0W, hm2W, hm4W, hm5W, hnfW, hspW, hoffEq, hoffW, hBsW, hInvW⟩ hWRec
-  have hmw6 : msW[48 / 8]'(by omega) = msW.getD 6 0#64 := by
-    simp [List.getD_eq_getElem?_getD, hmlW]
-  simp only [Blocks.get]
+  have hmw6 : msW[48 / 8]'(by omega) = msW.getD 6 0#64 := (getD0_eq_getElem msW 6 (by omega)).symm
+  dsimp only [Blocks.get]
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -571,25 +572,20 @@ private theorem lia_check_fast_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hmp1Eq : mp1' = msW.set 6 (msW.getD 6 0#64 + 1#64) := by rw [mp1'Eq, hmw6]
         have hmp1Len : mp1'.length = 8 := by rw [hmp1Eq]; simp [hmlW]
         have hmp1_0 : mp1'.getD 0 0#64 = nVarsBv := by
-          rw [hmp1Eq]; simp [List.getD_eq_getElem?_getD, hmlW, List.getElem_set_ne]
-          simpa [List.getD_eq_getElem?_getD, hmlW] using hm0W
+          rw [hmp1Eq, getD0_set_ne _ _ _ _ (by decide), hm0W]
         have hmp1_1 : mp1'.getD 1 0#64 = msW.getD 1 0#64 := by
-          rw [hmp1Eq]; simp [List.getD_eq_getElem?_getD, hmlW, List.getElem_set_ne]
+          rw [hmp1Eq, getD0_set_ne _ _ _ _ (by decide)]
         have hmp1_2 : mp1'.getD 2 0#64 = maxFactsBv := by
-          rw [hmp1Eq]; simp [List.getD_eq_getElem?_getD, hmlW, List.getElem_set_ne]
-          simpa [List.getD_eq_getElem?_getD, hmlW] using hm2W
+          rw [hmp1Eq, getD0_set_ne _ _ _ _ (by decide), hm2W]
         have hmp1_3 : mp1'.getD 3 0#64 = msW.getD 3 0#64 := by
-          rw [hmp1Eq]; simp [List.getD_eq_getElem?_getD, hmlW, List.getElem_set_ne]
+          rw [hmp1Eq, getD0_set_ne _ _ _ _ (by decide)]
         have hmp1_4 : mp1'.getD 4 0#64 = maxDepthBv := by
-          rw [hmp1Eq]; simp [List.getD_eq_getElem?_getD, hmlW, List.getElem_set_ne]
-          simpa [List.getD_eq_getElem?_getD, hmlW] using hm4W
+          rw [hmp1Eq, getD0_set_ne _ _ _ _ (by decide), hm4W]
         have hmp1_5 : mp1'.getD 5 0#64 = nVarsBv + 3#64 := by
-          rw [hmp1Eq]; simp [List.getD_eq_getElem?_getD, hmlW, List.getElem_set_ne]
-          simpa [List.getD_eq_getElem?_getD, hmlW] using hm5W
+          rw [hmp1Eq, getD0_set_ne _ _ _ _ (by decide), hm5W]
         have hmp1_6 : (mp1'.getD 6 0#64).toNat = offN + 1 := by
-          rw [hmp1Eq]; simp [List.getD_eq_getElem?_getD, hmlW]
-          have h6 : msW[6]'(by omega) = msW.getD 6 0#64 := hmw6
-          rw [h6, hoffEq, Nat.mod_eq_of_lt (by omega)]
+          rw [hmp1Eq, getD0_set_self _ _ _ (by omega)]
+          exact (bv64_add1_toNat _ (by omega)).trans (by rw [hoffEq])
         have hmp1Inv : ∀ ctx, (∀ h ∈ hyps, h.holds ctx) → FastSemInv ctx mp1' fsW bsW := by
           intro ctx hh
           have h0 := hInvW ctx hh
@@ -667,16 +663,8 @@ public theorem lia_check_fast_wp (Γ : Env)
         let nHypsBv := ps[1]'(by omega)
         let maxFactsBv := cs[2]'(by omega)
         let maxDepthBv := cs[3]'(by omega)
-        have hmagic : pw0.toNat % 2 ^ 32 = LIA_PROB_MAGIC := by
-          have h : pw0 &&& (4294967295 : BitVec 64) = (826362188 : BitVec 64) := by assumption
-          have h1 := congrArg BitVec.toNat h
-          have h2 : (pw0 &&& (4294967295 : BitVec 64)).toNat = pw0.toNat % 2 ^ 32 := by
-            rw [BitVec.toNat_and]
-            have hm' : (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 := by decide
-            rw [hm', Nat.and_two_pow_sub_one_eq_mod]
-          rw [h2] at h1; exact h1
-        have hnvDiv : pw0.toNat / 2 ^ 32 = nVarsBv.toNat := by
-          dsimp only [nVarsBv]; simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+        obtain ⟨hmagic, hnvDiv0⟩ := prob_magic_div pw0 (by assumption)
+        have hnvDiv : pw0.toNat / 2 ^ 32 = nVarsBv.toNat := hnvDiv0.symm
         have hnvLe : nVarsBv.toNat ≤ 65536 := by
           have h : ¬ (65536#64 : BitVec 64).toNat < nVarsBv.toNat := by assumption
           have h6 : (65536#64 : BitVec 64).toNat = 65536 := rfl; omega
@@ -692,28 +680,29 @@ public theorem lia_check_fast_wp (Γ : Env)
         have hnhMf : nHypsBv.toNat ≤ maxFactsBv.toNat := by
           have h : ¬ maxFactsBv.toNat < nHypsBv.toNat := by assumption
           omega
-        have hmfPos : 1 ≤ maxFactsBv.toNat := by
-          have h : maxFactsBv ≠ 0#64 := by assumption
-          bv_omega
-        have hmdPos : 1 ≤ maxDepthBv.toNat := by
-          have h : maxDepthBv ≠ 0#64 := by assumption
-          bv_omega
+        have hmfPos : 1 ≤ maxFactsBv.toNat :=
+          Nat.pos_of_ne_zero fun h0 =>
+            (by assumption : maxFactsBv ≠ 0#64) (BitVec.eq_of_toNat_eq h0)
+        have hmdPos : 1 ≤ maxDepthBv.toNat :=
+          Nat.pos_of_ne_zero fun h0 =>
+            (by assumption : maxDepthBv ≠ 0#64) (BitVec.eq_of_toNat_eq h0)
         let stride := nVarsBv.toNat + 3
         let fWords := maxFactsBv.toNat * stride
         let bWords := maxDepthBv.toNat * (stride + 1)
         let aWords := 4 * (nVarsBv.toNat + 1) + 4
-        have hstrBv : (nVarsBv + 3#64).toNat = stride := by dsimp only [stride]; bv_omega
+        have hstrBv : (nVarsBv + 3#64).toNat = stride := bv64_add_k_toNat nVarsBv 3 (by omega)
         have hfwBv : (maxFactsBv * (nVarsBv + 3#64)).toNat = fWords := by
-          rw [BitVec.toNat_mul, hstrBv, Nat.mod_eq_of_lt]
-          exact Nat.lt_of_le_of_lt
-            (Nat.mul_le_mul (show maxFactsBv.toNat ≤ 65536 by omega) (show stride ≤ 65539 by omega))
-            (by decide)
+          have hlt : maxFactsBv.toNat * (nVarsBv + 3#64).toNat < 2 ^ 64 := by
+            rw [hstrBv]; exact Nat.lt_of_le_of_lt
+              (Nat.mul_le_mul hmfLe (show stride ≤ 65539 by omega)) (by decide)
+          rw [bv64_mul_toNat maxFactsBv (nVarsBv + 3#64) hlt, hstrBv]
         have hbwBv : (maxDepthBv * (nVarsBv + 3#64 + 1#64)).toNat = bWords := by
-          have hs1 : (nVarsBv + 3#64 + 1#64).toNat = stride + 1 := by dsimp only [stride]; bv_omega
-          rw [BitVec.toNat_mul, hs1, Nat.mod_eq_of_lt]
-          exact Nat.lt_of_le_of_lt
-            (Nat.mul_le_mul (show maxDepthBv.toNat ≤ 4096 by omega)
-              (show stride + 1 ≤ 65540 by omega)) (by decide)
+          have hs1 : (nVarsBv + 3#64 + 1#64).toNat = stride + 1 :=
+            (bv64_add1_toNat (nVarsBv + 3#64) (by rw [hstrBv]; omega)).trans (by rw [hstrBv])
+          have hlt : maxDepthBv.toNat * (nVarsBv + 3#64 + 1#64).toNat < 2 ^ 64 := by
+            rw [hs1]; exact Nat.lt_of_le_of_lt
+              (Nat.mul_le_mul hmdLe (show stride + 1 ≤ 65540 by omega)) (by decide)
+          rw [bv64_mul_toNat maxDepthBv _ hlt, hs1]
         have htotLt : 8 + fWords + bWords + aWords < 2 ^ 64 := by
           have h1 : fWords ≤ 65536 * 65539 := Nat.mul_le_mul (by omega) (by omega)
           have h2 : bWords ≤ 4096 * 65540 := Nat.mul_le_mul (by omega) (by omega)
@@ -779,20 +768,12 @@ public theorem lia_check_fast_wp (Γ : Env)
         have hfpEq : work + (8 : BitVec 64) * (8 : BitVec 64) = factsP := rfl
         have hbpEq : factsP +
             cs[16 / 8]'(by omega) * (ps[0 / 8]'(by omega) >>> (OfNat.ofNat 32 : Nat) +
-              (3 : BitVec 64)) * (8 : BitVec 64) = bstackP := by
-          dsimp only [factsP, bstackP]; rw [BitVec.add_assoc]; congr 1
-          apply BitVec.eq_of_toNat_eq
-          have h1 : cs[16 / 8]'(by omega) = maxFactsBv := rfl
-          have h2 : ps[0 / 8]'(by omega) >>> (OfNat.ofNat 32 : Nat) = nVarsBv := rfl
-          rw [h1, h2]; bv_omega
+              (3 : BitVec 64)) * (8 : BitVec 64) = bstackP :=
+          addr_mul8_add work 8 _ fWords (by decide) hfwBv (by omega)
         have hapEq : bstackP +
             cs[24 / 8]'(by omega) * (ps[0 / 8]'(by omega) >>> (OfNat.ofNat 32 : Nat) +
-              (3 : BitVec 64) + (1 : BitVec 64)) * (8 : BitVec 64) = accP := by
-          dsimp only [bstackP, accP]; rw [BitVec.add_assoc]; congr 1
-          apply BitVec.eq_of_toNat_eq
-          have h1 : cs[24 / 8]'(by omega) = maxDepthBv := rfl
-          have h2 : ps[0 / 8]'(by omega) >>> (OfNat.ofNat 32 : Nat) = nVarsBv := rfl
-          rw [h1, h2]; bv_omega
+              (3 : BitVec 64) + (1 : BitVec 64)) * (8 : BitVec 64) = accP :=
+          addr_mul8_add work (8 + fWords) _ bWords (by omega) hbwBv (by omega)
         clear hm
         sym =>
           fsteps
@@ -803,21 +784,9 @@ public theorem lia_check_fast_wp (Γ : Env)
               have hmp8Eq : mp8 = [nVarsBv, nHypsBv, maxFactsBv, 0#64, maxDepthBv,
                   nVarsBv + 3#64, 4#64, 0#64] := by
                 rw [mp8Eq, mp7Eq, mp6Eq, mp5Eq, mp4Eq, mp3Eq, mp2Eq, mp1Eq]
-                apply List.ext_getElem
-                · simp; omega
-                · intro k hk1 hk2
-                  have hk8 : k < 8 := by simpa using hk2
-                  match k with
-                  | 0 => simp [List.getElem_set_ne, List.getElem_set_self, nVarsBv, pw0]
-                  | 1 => simp [List.getElem_set_ne, List.getElem_set_self, nHypsBv]
-                  | 2 => simp [List.getElem_set_ne, List.getElem_set_self, maxFactsBv]
-                  | 3 => simp [List.getElem_set_ne, List.getElem_set_self]
-                  | 4 => simp [List.getElem_set_ne, List.getElem_set_self, maxDepthBv]
-                  | 5 => simp [List.getElem_set_ne, List.getElem_set_self, nVarsBv, pw0]
-                  | 6 => simp [List.getElem_set_ne, List.getElem_set_self]
-                  | 7 => simp [List.getElem_set_self]
+                exact list_set8_eq (ws.take 8) _ _ _ _ _ _ _ _ hm0Len
               apply wp_call_of_spec; apply hLoad
-              dsimp only [liaLoadProbFastSpec, vals, Tup.map, Arg.val]
+              dsimp only [liaLoadProbFastSpec, vals, Tup.map]; simp only [arg_val_var]
               refine ⟨ps, mp8, (ws.drop 8).take fWords,
                 array64 cert cs ⋆ array64 bstackP ((ws.drop (8 + fWords)).take bWords) ⋆
                   array64 accP ((ws.drop (8 + fWords + bWords)).take aWords) ⋆

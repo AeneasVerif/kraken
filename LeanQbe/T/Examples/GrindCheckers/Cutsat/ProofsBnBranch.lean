@@ -66,8 +66,9 @@ private abbrev slotPtr (arr base off1 idx ss : Arg Val i64)
 private theorem mul_2add_ss_toNat (v ssBv : BitVec 64) (ss : Nat)
     (hv : v.toNat ≤ 4096) (hss : ss ≤ 66) (hssBv : ssBv.toNat = ss) :
     (((2 : BitVec 64) + v) * ssBv).toNat = (2 + v.toNat) * ss := by
-  rw [BitVec.toNat_mul, hssBv, show ((2 : BitVec 64) + v).toNat = 2 + v.toNat by bv_omega,
-    Nat.mod_eq_of_lt]
+  have h2v : ((2 : BitVec 64) + v).toNat = 2 + v.toNat := by
+    rw [BitVec.toNat_add, show (2 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_mul, hssBv, h2v, Nat.mod_eq_of_lt]
   have := Nat.mul_le_mul (show 2 + v.toNat ≤ 4098 by omega) hss; omega
 private theorem bn_idx_bounds (nVars maxFacts maxDepth maxLimbs ss fstr : Nat)
     (hnv : nVars ≤ 4096) (hmf : maxFacts ≤ 4096) (hmd : maxDepth ≤ 256)
@@ -116,15 +117,15 @@ private theorem bn_cert_idx8 (ms : List (BitVec 64)) (hlen : ms.length = 16)
     (hlt : (ms.getD 10 0#64).toNat < 2 ^ 58) :
     (ms[80 / 8]'(by omega)).toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = (ms.getD 10 0#64).toNat ∧
       (ms[80 / 8]'(by omega) * 8#64).toNat / 8 = (ms.getD 10 0#64).toNat := by
-  have h10 : ms[80 / 8]'(by omega) = ms.getD 10 0#64 := by simp [List.getD_eq_getElem?_getD, hlen]
-  rw [h10]; refine ⟨?_, by bv_omega⟩
-  have h8 : 8 % 2 ^ 64 = 8 := by decide
-  rw [h8, Nat.mod_eq_of_lt (show (ms.getD 10 0#64).toNat * 8 < 2 ^ 64 by omega)]; omega
+  have h10 : ms[80 / 8]'(by omega) = ms.getD 10 0#64 := (getD0_eq_getElem ms 10 (by omega)).symm
+  rw [h10]
+  have ⟨h1, h2, _, _⟩ := bv_mul8_div8 (x := ms.getD 10 0#64) rfl hlt
+  exact ⟨h2, h1⟩
 private theorem getD_set_self_lt {xs : List (BitVec 64)} {i : Nat} {v : BitVec 64}
-    (hi : i < xs.length) : (xs.set i v).getD i 0#64 = v := by simp [List.getD_eq_getElem?_getD, hi]
+    (hi : i < xs.length) : (xs.set i v).getD i 0#64 = v := getD0_set_self xs i v hi
 private theorem getD_set_ne_lt {xs : List (BitVec 64)} {i j : Nat} {v : BitVec 64}
-    (hj : j < xs.length) (hne : i ≠ j) : (xs.set i v).getD j 0#64 = xs.getD j 0#64 := by
-  simp [List.getD_eq_getElem?_getD, hj, List.getElem_set_ne hne]
+    (_hj : j < xs.length) (hne : i ≠ j) : (xs.set i v).getD j 0#64 = xs.getD j 0#64 :=
+  getD0_set_ne xs i j v hne.symm
 private theorem sep_slice_out {a : BitVec 64} {xs : List (BitVec 64)} {off len : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hb : off + len ≤ xs.length) (hm : (array64 a xs ⋆ R) m) :
     (array64 (a + BitVec.ofNat 64 (8 * off)) ((xs.drop off).take len) ⋆
@@ -277,11 +278,6 @@ private theorem sbnSlotWf_neg_copy (src dst : List (BitVec 64)) (maxLimbs : Nat)
     rcases hs0Bv with h0 | h1
     · change src.getD 0 0#64 = 0#64 at h0; rw [h0]; rfl
     · change src.getD 0 0#64 = 1#64 at h1; rw [h1]; simp [Int.neg_neg]
-
-private theorem list_set01_eq_bn {α : Type _} (xs : List α) (a b : α) (h : 2 ≤ xs.length) :
-    (xs.set 0 a).set 1 b = a :: b :: xs.drop 2 := by
-  rcases xs with _ | ⟨_, _ | ⟨_, _⟩⟩
-  all_goals first | rfl | (simp at h)
 
 private theorem sbnSlotWf_of_zero_hdr (ws : List (BitVec 64)) (off maxLimbs : Nat)
     (hlen : off + 2 + maxLimbs ≤ ws.length)
@@ -548,7 +544,7 @@ private theorem sbn_neg_copy_group_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · tactic =>
           rename_i m1 d1 d1Eq hd1 hm1 m2 d2 d2Eq hd2 hm2
           have hd2Eq : d2 = ng :: srcXs.getD 1 0#64 :: dstXs.drop 2 := by
-            rw [d2Eq, d1Eq, hs1]; exact list_set01_eq_bn dstXs ng _ (by omega)
+            rw [d2Eq, d1Eq, hs1]; exact list_set01_eq dstXs ng _ (by omega)
           have h16 : (2 : BitVec 64) * (8 : BitVec 64) = 16#64 := rfl
           have hm2Sp : (array64 (dstPtr + (2 : BitVec 64) * (8 : BitVec 64)) (dstXs.drop 2) ⋆
               array64 (srcPtr + (2 : BitVec 64) * (8 : BitVec 64)) (srcXs.drop 2) ⋆
@@ -558,7 +554,7 @@ private theorem sbn_neg_copy_group_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [← sbnSlot_join2 dstPtr _ _ (dstXs.drop 2), sbnSlot_split2 srcPtr srcXs (by omega)]
               at h1; rw [h16]; clear hm2; framecalc
           clear hm2 hm1 hm; apply wp_call_of_spec; apply hCopy
-          dsimp only [bnCopySpec, vals, Tup.map, Arg.val]
+          dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
           refine ⟨dstXs.drop 2, srcXs.drop 2, array64 dstPtr [ng, srcXs.getD 1 0#64] ⋆
               array64 srcPtr (srcXs.take 2) ⋆ R, by simp only [hs1, List.length_drop]; omega,
             by simp only [hs1, List.length_drop]; omega, hm2Sp, fun m3 hm3 => ?_⟩
@@ -629,7 +625,7 @@ private theorem lia_branch_bn_copy_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
         simp only [show (0 : Nat) / 8 = 0 from rfl, show (8 : Nat) / 8 = 1 from rfl,
           ht31] at vs1Eq vs2Eq ⊢
         have hvs2Eq : vs2 = t3'.getD 0 0#64 :: t3'.getD 1 0#64 :: vsSl.drop 2 := by
-          rw [vs2Eq, vs1Eq]; exact list_set01_eq_bn vsSl _ _ hvs
+          rw [vs2Eq, vs1Eq]; exact list_set01_eq vsSl _ _ hvs
         rw [hvs2Eq] at hm5; exact hK m5 (by framecalc)
 
 /-! ## 2. `lia_branch_bn` Loop & Push Helpers + WP Proof -/
@@ -671,10 +667,10 @@ private theorem lia_branch_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       sbnSlotWf fsV (nFacts * fstr + 1 + ss) maxLimbs ∧
       ∀ u, u < v.toNat → sbnSlotWf fsV (nFacts * fstr + 1 + (2 + u) * ss) maxLimbs
   refine wp_while_record_mem id (fun p => nVars - p.1.toNat) I_v (fun Jv hJv => hJv (0#64, ()) m4
-    ⟨fs4, hfs4Len, hm4, by bv_omega, hfs4PreWf, hfs4PreDec, hk0, hdWf, hcWf,
-      fun _ hu => by bv_omega⟩) ?_
+    ⟨fs4, hfs4Len, hm4, Nat.zero_le _, hfs4PreWf, hfs4PreDec, hk0, hdWf, hcWf,
+      fun _ hu => absurd hu (Nat.not_lt_zero _)⟩) ?_
   rintro Jv ⟨v, ⟨⟩⟩ mV ⟨fsV, hfsVLen, hmV, hvLe, hVWf, hVDec, hVk, hVd, hVc, hVC⟩ hVRec
-  simp only [Blocks.get, id_eq]
+  dsimp only [Blocks.get, id_eq]
   change (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v nVarsBv = true → _) ∧
     (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v nVarsBv = false → _)
   constructor
@@ -707,7 +703,9 @@ private theorem lia_branch_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           have h2ssV : 2 * ss ≤ (2 + v.toNat) * ss := Nat.mul_le_mul_right ss (by omega)
           have hKeep := bnFact_splice_keep fs0 fsV sl2 nVars maxLimbs ss fstr nFacts slotOff ss
             hssEq hfstrEq hslotBnd (by omega) (by omega) hVWf hVDec
-          refine hVRec (v + 1#64, ()) m2 (by bv_omega) ⟨fs', hfs'Len, hm2Re, by bv_omega,
+          have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat v (by omega)
+          refine hVRec (v + 1#64, ()) m2 (Nat.sub_lt_sub_left hvLt (hv1 ▸ Nat.lt_succ_self _))
+            ⟨fs', hfs'Len, hm2Re, hv1 ▸ hvLt,
             hKeep.1, hKeep.2,
             by rw [list_splice_getD_lt fsV sl2 slotOff ss (nFacts * fstr) hslotBnd (by omega)]
                exact hVk,
@@ -715,7 +713,7 @@ private theorem lia_branch_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
               hslotBnd (by omega) (Or.inl (by omega)) hVd,
             sbnSlotWf_splice_disjoint fsV sl2 slotOff ss (nFacts * fstr + 1 + ss) maxLimbs
               hslotBnd (by omega) (Or.inl (by omega)) hVc, fun u hu => ?_⟩
-          have hu' : u < v.toNat + 1 := by bv_omega
+          have hu' : u < v.toNat + 1 := hv1 ▸ hu
           by_cases heq : u = v.toNat
           · subst heq
             exact sbnSlotWf_splice_self fsV sl2 slotOff maxLimbs ss hssEq hslotBnd (by omega) hwfSl2
@@ -811,10 +809,10 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       fsJ.getD (nFacts * fstr) 0#64 = 0#64 ∧ bnFactSlotsWf fsJ nVars maxLimbs ss fstr nFacts
   refine wp_while_record_mem id (fun p => kVal.toNat - p.1.toNat) I_j (fun Jj hJj => hJj
     (0#64, ()) mV ⟨ms2, fsV, t0, t1, t3, hms2Len, hfsVLen, ht0Len, ht1Len, ht3Len, hmV,
-      by bv_omega, hms2Same, hoff0Le, hoff2Le, hVPreWf, hVPreDec, hVk, hVNewWf⟩) ?_
+      Nat.zero_le _, hms2Same, hoff0Le, hoff2Le, hVPreWf, hVPreDec, hVk, hVNewWf⟩) ?_
   rintro Jj ⟨j, ⟨⟩⟩ mJ ⟨msJ, fsJ, t0J, t1J, t3J, hmsJLen, hfsJLen, ht0JLen, ht1JLen, ht3JLen, hmJ,
     hjLe, hmsJSame, hoff0J, hoffJLe, hJPreWf, hJPreDec, hJk, hJNewWf⟩ hJRec
-  simp only [Blocks.get, id_eq]
+  dsimp only [Blocks.get, id_eq]
   change (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 j kVal = true → _) ∧
     (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 j kVal = false → _)
   constructor
@@ -838,7 +836,7 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
             fun k hk hne => by
               rw [hms1Eq, getD_set_ne_lt (by omega) (Ne.symm hne)]; exact hmsJSame k hk hne
           have hms1Off : (ms1.getD 10 0#64).toNat = (msJ.getD 10 0#64).toNat + 1 := by
-            rw [hms1Eq, getD_set_self_lt (by omega)]; bv_omega
+            rw [hms1Eq, getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
           have ⟨hvrIdx, hvrIdx2⟩ := bn_cert_idx8 msJ hmsJLen hoffLt58
           let vr := cs[(msJ.getD 10 0#64).toNat]'hoffLt
           have hvrLt : vr.toNat < nVars := by
@@ -848,7 +846,8 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           simp only [show cs[(msJ[80 / 8]'(by omega) * 8#64).toNat / 8]'(by
                 rw [hvrIdx2]; exact hoffLt) = vr from by simp only [hvrIdx2]; rfl]
           clear hvrIdx hvrIdx2
-          apply wp_call_of_spec; apply hRead; dsimp only [sbnReadSpec, vals, Tup.map, Arg.val]
+          apply wp_call_of_spec; apply hRead
+          dsimp only [sbnReadSpec, vals, Tup.map]; simp only [arg_val_var]
           refine ⟨cs, ms1, t1J, array64 facts fsJ ⋆ array64 tmp0Ptr t0J ⋆ array64 tmp3Ptr t3J ⋆ R,
             hcw, hcsLt, by omega, by omega, by rw [hmlBv]; exact hml1, by rw [hmlBv]; exact hml64,
             by rw [hmlBv, ht1JLen]; omega, by omega, by framecalc, ?_⟩
@@ -883,7 +882,7 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                       array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3J ⋆ R) (hm := by framecalc using hm2)
                   framecalc using h1
                 clear hm2; apply wp_call_of_spec; apply hAddS
-                dsimp only [sbnAddSignedSpec, vals, Tup.map, Arg.val]
+                dsimp only [sbnAddSignedSpec, vals, Tup.map]; simp only [arg_val_var]
                 refine ⟨vsSl, t1', t3J, t0J, sliceRest facts fsJ slotOff ss ⋆ array64 cert cs ⋆
                   array64 mPtr ms2' ⋆ R, by rw [hmlBv]; exact hml1, by rw [hmlBv]; exact hml64,
                   by rw [hmlBv]; exact hvsWf, by rw [hmlBv]; exact ht1'Wf,
@@ -918,8 +917,8 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                         clear hm5; framecalc using h1
                       clear hm5 hm3; have ht3'LenLe := ht3'Wf.2.2.1
                       simp only [Nat.zero_add] at ht3'LenLe
-                      apply wp_call_of_spec; apply hCopy; dsimp only [bnCopySpec, vals, Tup.map,
-                        Arg.val]
+                      apply wp_call_of_spec; apply hCopy
+                      dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
                       refine ⟨vsSl.drop 2, t3'.drop 2, array64 vsPtr [t3'.getD 0 0#64,
                           t3'.getD 1 0#64] ⋆ array64 tmp3Ptr (t3'.take 2) ⋆ FR,
                         by simp only [List.length_drop, hvsSlLen]; omega,
@@ -949,10 +948,11 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                             array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3' ⋆ R)
                           (by framecalc using h1)
                         framecalc using h2
+                      have hj1 : (j + 1#64).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
                       clear hm6
                       sym =>
                         fsteps
-                        · tactic => bv_omega
+                        · tactic => exact Nat.sub_lt_sub_left hjLt (hj1 ▸ Nat.lt_succ_self _)
                         · tactic =>
                             have hfs'Len : fs'.length = fs0.length := by
                               rw [list_splice_length fsJ vsNew slotOff ss hslotBnd hvsNewLen]
@@ -961,7 +961,7 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                               nFacts slotOff ss hssEq hfstrEq hslotBnd hvsNewLen (by omega) hJPreWf
                               hJPreDec
                             refine ⟨ms2', fs', t0', t1', t3', hms2'Len, hfs'Len, by omega, by omega,
-                              by omega, hm6Re, by bv_omega,
+                              by omega, hm6Re, hj1 ▸ hjLt,
                               fun k hk hne => by rw [hms2'Same k hk hne, hms1Same k hk hne],
                               by omega, hms2'OffLe, hKeep.1, hKeep.2, ?_, fun s hs => ?_⟩
                             · rw [list_splice_getD_lt fsJ vsNew slotOff ss (nFacts * fstr)
@@ -1033,17 +1033,17 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [hfsLen]; exact idx_mul_add_le nFacts maxFacts fstr hnfLt
   have hbbBnd : sp * (fstr + 1) + (fstr + 1) ≤ bs.length := by
     rw [hbsLen]; exact idx_mul_add_le sp maxDepth (fstr + 1) hspLt
-  have hbstrEq : (fstrBv + 1#64).toNat = fstr + 1 := by bv_omega
+  have hbstrEq : (fstrBv + 1#64).toNat = fstr + 1 :=
+    (bv64_add1_toNat fstrBv (by omega)).trans (by rw [hfstrBv])
   have hbbaseEq : (spBv * (fstrBv + 1#64)).toNat = sp * (fstr + 1) := by
     rw [BitVec.toNat_mul, hspBv, hbstrEq, Nat.mod_eq_of_lt]
     have := Nat.mul_le_mul (show sp ≤ maxDepth by omega) (Nat.le_refl (fstr + 1)); omega
-  have hbb0 : (spBv * (fstrBv + 1#64) * 8#64).toNat / 8 = sp * (fstr + 1) := by bv_omega
-  have hbb1 : ((spBv * (fstrBv + 1#64) + 1#64) * 8#64).toNat / 8 = sp * (fstr + 1) + 1 := by
-    bv_omega
-  have hbb2 : ((spBv * (fstrBv + 1#64) + 2#64) * 8#64).toNat / 8 = sp * (fstr + 1) + 2 := by
-    bv_omega
-  have hbb3 : ((spBv * (fstrBv + 1#64) + 3#64) * 8#64).toNat / 8 = sp * (fstr + 1) + 3 := by
-    bv_omega
+  obtain ⟨hbb0, _, hbb1, hbb2⟩ := bv_mul8_div8 hbbaseEq (by
+    have := Nat.mul_le_mul (show sp ≤ maxDepth by omega) (Nat.le_refl (fstr + 1)); omega)
+  have hbb3 : ((spBv * (fstrBv + 1#64) + 3#64) * 8#64).toNat / 8 = sp * (fstr + 1) + 3 :=
+    (bv64_add_k_mul8_div8 _ 3 (by
+      have := Nat.mul_le_mul (show sp ≤ maxDepth by omega) (Nat.le_refl (fstr + 1)); omega)).trans
+      (by rw [hbbaseEq])
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -1119,7 +1119,7 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
                     array64 facts fsJ ⋆ R) (hm := by framecalc using hmo3)
                 framecalc using h1
               clear hmo3 hmo2 hmo1 hm7Re; apply wp_call_of_spec; apply hAddS
-              dsimp only [sbnAddSignedSpec, vals, Tup.map, Arg.val]
+              dsimp only [sbnAddSignedSpec, vals, Tup.map]; simp only [arg_val_var]
               refine ⟨t1New, o3, rcSl, t0,
                 sliceRest bstack bs4 rcOff ss ⋆ array64 facts fsJ ⋆ R,
                 by rw [hmlBv]; exact hml1, by rw [hmlBv]; exact hml64,
@@ -1212,11 +1212,11 @@ private theorem lia_branch_bn_neg_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
         sbnSlotWf bs2 (sp * (fstr + 1) + 2 + (2 + u) * ss) maxLimbs ∧ decodeSbnAt bs2 (sp *
           (fstr + 1) + 2 + (2 + u) * ss) = -decodeSbnAt fsJ (nFacts * fstr + 1 + (2 + u) * ss)
   refine wp_while_record_mem id (fun p => nVars - p.1.toNat) I_v2 (fun J2 hJ2 => hJ2 (0#64, ())
-    m5 ⟨bs5, hbs5Len, hm5, by bv_omega, hbs5PreWf, hbs5PreDec, hbs5N, hbs5K, hbs5DivWf,
-      hbs5ConstWf, hbs5ConstDec, fun _ hu => by bv_omega⟩) ?_
+    m5 ⟨bs5, hbs5Len, hm5, Nat.zero_le _, hbs5PreWf, hbs5PreDec, hbs5N, hbs5K, hbs5DivWf,
+      hbs5ConstWf, hbs5ConstDec, fun _ hu => absurd hu (Nat.not_lt_zero _)⟩) ?_
   rintro J2 ⟨v2, ⟨⟩⟩ m2
     ⟨bs2, hbs2Len, hm2, hv2Le, hBPreWf, hBPreDec, hBN, hBK, hBDiv, hBCWf, hBCDec, hBCoeffs⟩ h2Rec
-  simp only [Blocks.get, id_eq]
+  dsimp only [Blocks.get, id_eq]
   change (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v2 nVarsBv = true → _) ∧
     (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v2 nVarsBv = false → _)
   constructor
@@ -1265,16 +1265,17 @@ private theorem lia_branch_bn_neg_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
               (R := array64 facts fsJ ⋆ R) (by framecalc using h1)
             framecalc using h2
           clear hm6
+          have hv21 : (v2 + 1#64).toNat = v2.toNat + 1 := bv64_add1_toNat v2 (by omega)
           sym =>
             fsteps
-            · tactic => bv_omega
+            · tactic => exact Nat.sub_lt_sub_left hv2Lt (hv21 ▸ Nat.lt_succ_self _)
             · tactic =>
                 have hbs'Len : bs'.length = bs0.length := by
                   rw [list_splice_length bs2 rvNew rOff ss hrBnd (by omega)]; exact hbs2Len
                 have h2ssV : 2 * ss ≤ (2 + v2.toNat) * ss := Nat.mul_le_mul_right ss (by omega)
                 have hKeep := bnFrame_splice_keep bs0 bs2 rvNew nVars maxLimbs ss fstr sp rOff ss
                   hssEq hfstrEq hrBnd (by omega) (by omega) hBPreWf hBPreDec
-                refine ⟨bs', hbs'Len, hm6Re, by bv_omega, hKeep.1, hKeep.2, ?_, ?_,
+                refine ⟨bs', hbs'Len, hm6Re, hv21 ▸ hv2Lt, hKeep.1, hKeep.2, ?_, ?_,
                   sbnSlotWf_splice_disjoint bs2 rvNew rOff ss (sp * (fstr + 1) + 2) maxLimbs
                     hrBnd (by omega) (Or.inl (by omega)) hBDiv,
                   sbnSlotWf_splice_disjoint bs2 rvNew rOff ss (sp * (fstr + 1) + 2 + ss) maxLimbs
@@ -1287,7 +1288,7 @@ private theorem lia_branch_bn_neg_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                 · rw [decodeSbnAt_splice_disjoint bs2 rvNew rOff ss (sp * (fstr + 1) + 2 + ss)
                     maxLimbs hrBnd (by omega) (Or.inl (by omega)) hBCWf]
                   exact hBCDec
-                have hu' : u < v2.toNat + 1 := by bv_omega
+                have hu' : u < v2.toNat + 1 := hv21 ▸ hu
                 by_cases heq : u = v2.toNat
                 · subst heq; exact ⟨sbnSlotWf_splice_self bs2 rvNew rOff maxLimbs ss hssEq hrBnd
                     (by omega) hrvNewWf, by rw [decodeSbnAt_splice_self bs2 rvNew rOff maxLimbs ss
@@ -1446,9 +1447,8 @@ public theorem lia_branch_bn_wp (Γ : Env)
         have hdstBnd : nFacts * fstr + fstr ≤ fs.length := by
           rw [hfsLen]; exact idx_mul_add_le nFacts maxFacts fstr hnfLt
         generalize hdstV : ms.getD 1 0#64 * ms.getD 7 0#64 = dstBv at hdstEq ⊢
-        have hd0 : (dstBv * 8#64).toNat / 8 = nFacts * fstr := by bv_omega
-        have hd1 : ((dstBv + 1#64) * 8#64).toNat / 8 = nFacts * fstr + 1 := by bv_omega
-        have hd2 : ((dstBv + 2#64) * 8#64).toNat / 8 = nFacts * fstr + 2 := by bv_omega
+        obtain ⟨hd0, _, hd1, hd2⟩ := bv_mul8_div8 hdstEq (by
+          have := Nat.mul_le_mul (show nFacts ≤ maxFacts by omega) (Nat.le_refl fstr); omega)
         sym =>
           fsteps_nogrp
           · tactic =>
@@ -1500,7 +1500,9 @@ public theorem lia_branch_bn_wp (Γ : Env)
                   (hm := by framecalc using hm3)
                 framecalc using h1
               clear hm3 hm2 hm1 hm; apply wp_call_of_spec; apply hRead
-              dsimp only [sbnReadSpec, vals, Tup.map, Arg.val]
+              dsimp only [vals, Tup.map]
+              rw [arg_val_var, arg_val_var, arg_val_var, arg_val_var, arg_val_var]
+              dsimp only [sbnReadSpec]
               refine ⟨cs, ms, cSl, sliceRest facts fs3 cOff ss ⋆ array64 bstack bs ⋆
                 array64 tmp ts ⋆ R, hcwords, hcsLt, hmsLen, hoffLe, hml1, hml64,
                 by rw [hcSlLen]; omega, by omega, hm3Sl, ?_⟩
@@ -1536,7 +1538,7 @@ public theorem lia_branch_bn_wp (Γ : Env)
                         rw [hms2Eq, getD_set_ne_lt (by omega) (Ne.symm hne)]
                         exact hms1Same k hk hne
                     have hms2Off : (ms2.getD 10 0#64).toNat = (ms1.getD 10 0#64).toNat + 1 := by
-                      rw [hms2Eq, getD_set_self_lt (by omega)]; bv_omega
+                      rw [hms2Eq, getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
                     have hKeep := bnFact_splice_keep fs fs3 cSl' nVars maxLimbs ss fstr nFacts
                       cOff ss hssEq hfstrEq hcBnd (by omega) (by omega)
                       (fun i hi => (hfs3Pre i hi).1) (fun i hi => (hfs3Pre i hi).2)
@@ -1551,7 +1553,7 @@ public theorem lia_branch_bn_wp (Γ : Env)
                         hcSl'Wf) (by framecalc) ?_
                     intro fsV mV hfsVLen hmV hVPreWf hVPreDec hVk hVNewWf
                     let tsBv := ms.getD 8 0#64 + (2 : BitVec 64)
-                    have htsBv : tsBv.toNat = tstr := by dsimp only [tsBv, tstr, cap]; bv_omega
+                    have htsBv : tsBv.toNat = tstr := bv64_add_k_toNat _ 2 (by omega)
                     have htstrLe : tstr ≤ 132 := by dsimp only [tstr, cap]; omega
                     have hkts : ∀ k ≤ 3, (BitVec.ofNat 64 k * tsBv).toNat = k * tstr :=
                       fun k hk => by
@@ -1632,9 +1634,10 @@ public theorem lia_branch_bn_wp (Γ : Env)
                         getD_set_ne_lt (by omega) (Ne.symm h1)]; exact hmsJSame k hk h10
                     have hmp1 : (mp2.getD 1 0#64).toNat = nFacts + 1 := by
                       rw [hmp2Eq, getD_set_ne_lt (by simp; omega) (by decide),
-                        getD_set_self_lt (by omega)]; dsimp only [nFacts]; bv_omega
+                        getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
                     have hmp3 : (mp2.getD 3 0#64).toNat = sp + 1 := by
-                      rw [hmp2Eq, getD_set_self_lt (by simp; omega)]; dsimp only [sp]; bv_omega
+                      rw [hmp2Eq, getD_set_self_lt (by simp; omega)]
+                      exact bv64_add1_toNat _ (by omega)
                     have hmp10 : mp2.getD 10 0#64 = msJ.getD 10 0#64 := by
                       rw [hmp2Eq, getD_set_ne_lt (by simp; omega) (by decide),
                         getD_set_ne_lt (by omega) (by decide)]
@@ -1714,8 +1717,9 @@ private theorem lia_unsat_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     mV = m1 ∧ v.toNat ≤ nVars ∧
       ∀ u, u < v.toNat → fs.getD (idN * fstr + 1 + (2 + u) * ss + 1) 0#64 = 0#64
   refine wp_while_record_mem id (fun p => nVars - p.1.toNat) I_v
-    (fun Jv hJv => hJv (0#64, ()) m1 ⟨rfl, by bv_omega, fun _ hu => by bv_omega⟩) ?_
-  rintro Jv ⟨v, ⟨⟩⟩ mV ⟨hmV, hvLe, hVZero⟩ hVRec; subst hmV; simp only [Blocks.get, id_eq]
+    (fun Jv hJv => hJv (0#64, ()) m1
+      ⟨rfl, Nat.zero_le _, fun _ hu => absurd hu (Nat.not_lt_zero _)⟩) ?_
+  rintro Jv ⟨v, ⟨⟩⟩ mV ⟨hmV, hvLe, hVZero⟩ hVRec; subst hmV; dsimp only [Blocks.get, id_eq]
   change (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v nVarsBv = true → _) ∧
     (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v nVarsBv = false → _)
   constructor
@@ -1734,21 +1738,22 @@ private theorem lia_unsat_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       have h1 := sep_slice_out_at (m := mV) (sl := sl) hslotBnd hvsAddr hm1
       framecalc using h1
     clear hm1
+    have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat v (by omega)
     have hStepSlot : ∀ (vsP : BitVec 64), (array64 vsP sl ⋆ sliceRest facts fs slotOff ss ⋆ R) mV →
         wp Γ Q X (ldIdx (Arg.var vsP) (Arg.imm 1) fun ld1 => failIf CmpOp.ne (Arg.var ld1)
           (Arg.imm 0) (op2 (OpCode.add i64) (Arg.var v) (Arg.imm 1) fun pvN =>
             Expr.jump Jv (Arg.var pvN.fst, ()))) mV := fun vsP hmVs => by
       sym =>
         fsteps_nogrp
-        · tactic => bv_omega
+        · tactic => exact Nat.sub_lt_sub_left hvLt (hv1 ▸ Nat.lt_succ_self _)
         · tactic =>
             have h0 : sl[8 / 8]'(by omega) = 0#64 := by assumption
             have hfs1 : fs.getD (slotOff + 1) 0#64 = 0#64 := by
               simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show slotOff + 1 <
                 fs.length by omega), Option.getD_some, sl, List.getElem_take, List.getElem_drop]
                 at h0 ⊢; exact h0
-            refine ⟨rfl, by bv_omega, fun u hu => ?_⟩
-            have hu' : u < v.toNat + 1 := by bv_omega
+            refine ⟨rfl, hv1 ▸ hvLt, fun u hu => ?_⟩
+            have hu' : u < v.toNat + 1 := hv1 ▸ hu
             by_cases heq : u = v.toNat
             · subst heq; exact hfs1
             · exact hVZero u (by omega)
@@ -1823,7 +1828,7 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
       array64_split_at _ dcSl ss (by simp [dcSl]; omega), hdAddr, hcAddr]
     have ha : facts + BitVec.ofNat 64 (8 * dOff) + BitVec.ofNat 64 (8 * ss) =
         facts + BitVec.ofNat 64 (8 * cOff) := by
-      rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
     rw [ha]
   have hFail1 : Q (0#64, ()) m1 := hFail ts m1 rfl hm1
   have hReM1 : ∀ (hC : ∀ ctx, ¬ (decodeBnFact fs nVars ss fstr idN).holds ctx), Jend () m1 :=
@@ -1904,7 +1909,7 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have h2 := sbnSlot_msb_nonzero_drop2 dSl maxLimbs hdSlWf (by rw [h1]; exact hd1ne)
                 rwa [h1] at h2
               apply wp_call_of_spec; apply hDivMod
-              dsimp only [bnDivModSpec, vals, Tup.map, Arg.val]
+              dsimp only [bnDivModSpec, vals, Tup.map]; simp only [arg_val_var]
               refine ⟨cSl.drop 2, dSl.drop 2, t0, t1, array64 cPtr (cSl.take 2) ⋆
                   array64 dPtr (dSl.take 2) ⋆ T25 ⋆ FSf ⋆ R, by rw [hc1]; exact hc1Pos,
                 by rw [hd1]; exact hd1Pos, by simp only [hc1, List.length_drop, hcSlLen]; omega,
@@ -1919,8 +1924,8 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
               sym =>
                 fsteps
                 · tactic =>
-                    apply wp_call_of_spec; apply hTrim; dsimp only [bnTrimSpec, vals, Tup.map,
-                      Arg.val]
+                    apply wp_call_of_spec; apply hTrim
+                    dsimp only [bnTrimSpec, vals, Tup.map]; simp only [arg_val_var]
                     refine ⟨t1', _, by rw [hd1t, ht1'L, ht1L]; omega, by framecalc, ?_⟩
                     let ts' := t0' ++ t1' ++ t2 ++ t3 ++ t4 ++ t5
                     have hts'Len : ts'.length = ts.length := by
@@ -1992,15 +1997,19 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
         (Arg.var (spBv - 1#64)) (Expr.ret (Arg.imm (t := i64) 1, ())))) mJ := by
   have ⟨_, _, hmaxFBnd, hmaxBBnd, _⟩ := bn_idx_bounds nVars maxFacts maxDepth maxLimbs ss fstr
     hnvLe hmfLe hmdLe hml64 hssEq hfstrEq
-  have hnspEq : (spBv - 1#64).toNat = sp - 1 := by rw [hspBv]; bv_omega
-  have hbstrEq : (fstrBv + 1#64).toNat = fstr + 1 := by bv_omega
+  have hnspEq : (spBv - 1#64).toNat = sp - 1 := by
+    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hspBv, ← hspVal]; exact hspPos),
+      hspBv, ← hspVal]; rfl
+  have hbstrEq : (fstrBv + 1#64).toNat = fstr + 1 :=
+    (bv64_add1_toNat fstrBv (by omega)).trans (by rw [hfstrBv])
+  have hbbLe : (sp - 1) * (fstr + 1) ≤ maxDepth * (fstr + 1) :=
+    Nat.mul_le_mul_right _ (by omega)
   have hbbEq : ((spBv - 1#64) * (fstrBv + 1#64)).toNat = (sp - 1) * (fstr + 1) := by
-    rw [BitVec.toNat_mul, hnspEq, hbstrEq, Nat.mod_eq_of_lt]
-    have := Nat.mul_le_mul (show sp - 1 ≤ maxDepth by omega) (Nat.le_refl (fstr + 1)); omega
+    rw [BitVec.toNat_mul, hnspEq, hbstrEq, Nat.mod_eq_of_lt (by omega)]
   have hbbBnd : (sp - 1) * (fstr + 1) + (fstr + 1) ≤ bs.length := by
     rw [hbsLen]; exact idx_mul_add_le (sp - 1) maxDepth (fstr + 1) (by omega)
-  have hbb0 : (((spBv - 1#64) * (fstrBv + 1#64)) * 8#64).toNat / 8 = (sp - 1) * (fstr + 1) := by
-    bv_omega
+  have hbb0 : (((spBv - 1#64) * (fstrBv + 1#64)) * 8#64).toNat / 8 = (sp - 1) * (fstr + 1) :=
+    (bv64_mul8_div8 _ (by omega)).trans hbbEq
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -2033,8 +2042,8 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
             (facts + BitVec.ofNat 64 (8 * dstOff)) dstSl ⋆ sliceRest facts fs dstOff fstr ⋆
             array64 mPtr ms1 ⋆ R) (hm := by framecalc using h1)
           rw [← hdstAddr] at h2; framecalc using h2
-        clear hmJ; apply wp_call_of_spec; apply hCopy; dsimp only [bnCopySpec, vals, Tup.map,
-          Arg.val]
+        clear hmJ; apply wp_call_of_spec; apply hCopy
+        dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
         refine ⟨dstSl, srcSl, sliceRest facts fs dstOff fstr ⋆ sliceRest bstack bs srcOff fstr ⋆
           array64 mPtr ms1 ⋆ R, by rw [hfstrBv, hdstSlLen]; exact Nat.le_refl _,
           by rw [hfstrBv, hsrcSlLen]; exact Nat.le_refl _, hmSp, ?_⟩
@@ -2147,7 +2156,8 @@ public theorem lia_unsat_bn_wp (Γ : Env)
         have hbaseBnd : idBv.toNat * fstr + fstr ≤ fs.length := by
           rw [hfsLen]; exact idx_mul_add_le idBv.toNat maxFacts fstr (by omega)
         generalize hbaseV : idBv * ms.getD 7 0#64 = baseBv at hbaseEq ⊢
-        have hb0 : (baseBv * 8#64).toNat / 8 = idBv.toNat * fstr := by bv_omega
+        have hb0 : (baseBv * 8#64).toNat / 8 = idBv.toNat * fstr :=
+          (bv64_mul8_div8 baseBv (by omega)).trans hbaseEq
         sym =>
           fsteps_nogrp
           · tactic =>
@@ -2195,9 +2205,9 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                                   at hinv0) (by rw [decodeBnFacts_getD _ _ _ _ _ _ (by omega)]
                                                 exact hContra ctx))
                         · tactic =>
-                            have hspPos : 0 < sp := by
-                              have : ms.getD 3 0#64 ≠ 0#64 := by assumption
-                              dsimp only [sp]; bv_omega
+                            have hspPos : 0 < sp :=
+                              Nat.pos_of_ne_zero fun h0 => (by assumption : ms.getD 3 0#64 ≠ 0#64)
+                                (BitVec.eq_of_toNat_eq h0)
                             refine lia_unsat_bn_pop hCopy (R := array64 cert cs ⋆ array64 tmp ts' ⋆
                                 R) (ms := ms) (ms1 := ms1) (mJ := mJ) (spBv := ms.getD 3 0#64)
                               (fstrBv := ms.getD 7 0#64) (by omega) hnvLe hml1 hml64 hssEq hfstrEq
@@ -2215,15 +2225,16 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                                 getD_set_ne_lt (by omega) (Ne.symm h10)]
                             have hmp1 : (mp3.getD 1 0#64).toNat = savedNBv.toNat + 1 := by
                               rw [hmp3Eq', getD_set_ne_lt (by simp; omega) (by decide),
-                                getD_set_self_lt (by simp; omega)]; bv_omega
+                                getD_set_self_lt (by simp; omega)]
+                              exact bv64_add1_toNat _ (by omega)
                             have hmp3s : (mp3.getD 3 0#64).toNat = sp - 1 := by
-                              rw [hmp3Eq', getD_set_self_lt (by simp; omega)]; dsimp only [sp]
-                              bv_omega
+                              rw [hmp3Eq', getD_set_self_lt (by simp; omega),
+                                BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hspPos)]; rfl
                             have hmp10 : (mp3.getD 10 0#64).toNat =
                                 (ms.getD 10 0#64).toNat + 1 := by
                               rw [hmp3Eq', getD_set_ne_lt (by simp; omega) (by decide),
                                 getD_set_ne_lt (by simp; omega) (by decide),
-                                getD_set_self_lt (by omega)]; bv_omega
+                                getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
                             refine ⟨hCfg, by omega, by omega, by omega, by omega,
                               hmp1 ▸ hFsWf', ?_, fun ctx ⟨_, hbwf, hBwf, hSinv⟩ => ?_⟩
                             · refine ⟨fun j hj => ?_, fun j k hjk hk => ?_⟩
@@ -2235,7 +2246,7 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                             exact ⟨hFsWf', fun j hj => hbwf j (by omega), hPopSem ctx ⟨hBwf, hSinv⟩⟩
                     · intro Jend hJend
                       let tsBv := ms.getD 8 0#64 + (2 : BitVec 64)
-                      have htsBv : tsBv.toNat = tstr := by dsimp only [tsBv, tstr, cap]; bv_omega
+                      have htsBv : tsBv.toNat = tstr := bv64_add_k_toNat _ 2 (by omega)
                       exact lia_unsat_bn_contra hTrim hDivMod (R := array64 cert cs ⋆
                           array64 mPtr ms1 ⋆ array64 bstack bs ⋆ R) hnvLe hml1 hml64 hssEq hfstrEq
                         hcapEq (by omega) hmfLe hfsLen htsLen (ptr_off_add2 facts baseBv

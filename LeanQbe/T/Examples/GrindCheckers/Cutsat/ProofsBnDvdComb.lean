@@ -69,7 +69,8 @@ private theorem bn_mul_sbn_pair_call {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [sbnSlot_split2 pA aXs (by omega), sbnSlot_split2 pB bXs (by omega)] at hm
     rw [h16]; framecalc
   clear hm; apply wp_call_of_spec; apply hMul
-  dsimp only [bnMulSpec, vals, Tup.map, Arg.val]; rw [hna, hnb]
+  dsimp only [vals, Tup.map]; repeat rw [arg_val_var]
+  dsimp only [bnMulSpec]; rw [hna, hnb]
   refine ⟨aXs.drop 2, bXs.drop 2, tXs, _, by simp only [List.length_drop]; omega,
     by simp only [List.length_drop]; omega, by omega, by omega, hmSplit, ?_⟩
   intro tXs' m' ht' hlnLe hprod hm'
@@ -139,7 +140,8 @@ private theorem lia_dvdcomb_bn_check_dvd_inner {Γ : Env} {Q : Post [i64]} {X : 
               have hrnNat : (BitVec.ofNat 64 (limbLenNat prod1)).toNat = limbLenNat prod1 := by
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp only [prod1]; omega)]
               apply wp_call_of_spec; apply hCmp
-              dsimp only [bnCmpSpec, vals, Tup.map, Arg.val]
+              dsimp only [vals, Tup.map]; repeat rw [arg_val_var]
+              dsimp only [bnCmpSpec]
               refine ⟨t0', t1', array64 pFd fdSl ⋆ array64 dSlot dXs ⋆
                 array64 wSlot wXs ⋆ array64 qSlot qXs ⋆ Rf,
                 by rw [hlnNat, ht0']; exact hlnLe, by rw [hrnNat, ht1']; exact hrnLe,
@@ -196,7 +198,13 @@ private theorem lia_dvdcomb_bn_check_dvd {Γ : Env} {Q : Post [i64]} {X : XPost}
     sbnSlotWf_slice_of fs fdOff cfg.maxLimbs cfg.ss hssEq hfdBnd
       (by simpa [fdOff] using hfWf 0 (by omega))
   have hfdAddr : facts + fbaseBv * 8#64 + 1#64 * 8#64 = facts + BitVec.ofNat 64 (8 * fdOff) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
+    rw [BitVec.add_assoc]
+    have hb : fbaseBv = BitVec.ofNat 64 (fid * cfg.fstr) :=
+      BitVec.eq_of_toNat_eq (by
+        rw [hfbaseEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hfbaseEq ▸ fbaseBv.isLt)])
+    have h1 : (1#64 : BitVec 64) = BitVec.ofNat 64 1 := rfl
+    have h8 : (8#64 : BitVec 64) = BitVec.ofNat 64 8 := rfl
+    rw [hb, h1, h8]; simp only [← BitVec.ofNat_add, ← BitVec.ofNat_mul]; congr 2; omega
   have hsliceFd := array64_slice_out facts fs fdOff cfg.ss hfdBnd
   let Rf : Mem 64 → Prop := array64 facts (fs.take fdOff) ⋆
     array64 (facts + BitVec.ofNat 64 (8 * (fdOff + cfg.ss))) (fs.drop (fdOff + cfg.ss)) ⋆ R
@@ -323,7 +331,8 @@ private theorem lia_dvdcomb_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPos
           simpa only [List.cons_append, List.nil_append, List.length_cons, List.length_nil,
             show BitVec.ofNat 64 (8 * 3) = 24#64 from rfl] using
             array64_append pDst [2#64, 0#64, dnBv] bs
-        have h24 : pDst + 1#64 * 8#64 + 2#64 * 8#64 = pDst + 24#64 := by bv_omega
+        have h24 : pDst + 1#64 * 8#64 + 2#64 * 8#64 = pDst + 24#64 := by
+          rw [BitVec.add_assoc]; rfl
         have h16 : (2#64 : BitVec 64) * 8#64 = 16#64 := rfl
         have hmCopy : (array64 (pDst + 1#64 * 8#64 + 2#64 * 8#64) (hdrSl.drop 3) ⋆
             array64 (dSlot + 2#64 * 8#64) (dXs.drop 2) ⋆
@@ -332,7 +341,8 @@ private theorem lia_dvdcomb_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPos
           rw [hpk3Eq, hsplit3] at hm3; dsimp only [Rhdr] at hm3
           rw [sbnSlot_split2 dSlot dXs (by omega)] at hm3; rw [h24, h16]; framecalc
         clear hm1 hm2 hm3; apply wp_call_of_spec; apply hCopy
-        dsimp only [bnCopySpec, vals, Tup.map, Arg.val]
+        dsimp only [vals, Tup.map]; repeat rw [arg_val_var]
+        dsimp only [bnCopySpec]
         refine ⟨hdrSl.drop 3, dXs.drop 2, _, by simp [hhdrLen]; omega, by simp [hdLen]; omega,
           hmCopy, ?_⟩
         intro m4 hm4
@@ -348,7 +358,7 @@ private theorem lia_dvdcomb_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPos
             array64 tmp0 t0J ⋆ array64 tmp1 t1J ⋆ array64 dSlot dXs ⋆ R) m4 := by
           have h24' : facts + cfg.nfBv * cfg.fstrBv * (8 : BitVec 64) +
               (1 : BitVec 64) * (8 : BitVec 64) + (2 : BitVec 64) * (8 : BitVec 64) =
-              pDst + 24#64 := by dsimp only [pDst]; bv_omega
+              pDst + 24#64 := by dsimp only [pDst]; rw [BitVec.add_assoc]; rfl
           have h16' : (2 : BitVec 64) * (8 : BitVec 64) = 16#64 := rfl
           rw [h24', h16'] at hm4
           rw [← array64_slice_in facts fs (2#64 :: odiv') (cfg.nFacts * cfg.fstr) (1 + cfg.ss)
@@ -420,7 +430,8 @@ private theorem lia_dvdcomb_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                     fsteps
                     · tactic =>
                         apply wp_call_of_spec; apply hFinMod
-                        dsimp only [sbnFinishModSpec, vals, Tup.map, Arg.val]
+                        dsimp only [vals, Tup.map]; repeat rw [arg_val_var]
+                        dsimp only [sbnFinishModSpec]
                         have hmSplit := bn_slice_acc_fact (m := mF) (R := array64 cert cs ⋆
                           array64 mPtr msJ ⋆ array64 dSlot dXs ⋆ array64 tmp0 t0F ⋆
                           array64 tmp1 t1F ⋆ R) hsaBnd hfoBnd haccAddr hoAddr (by framecalc)
@@ -545,7 +556,8 @@ private theorem lia_dvdcomb_bn_j_step {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hmlPos := cfg.mlPos; have hmlLe := cfg.mlLe; have hcapEq := cfg.capEq
   have hmlBv := cfg.mlBvEq
   apply wp_call_of_spec; apply hRead
-  dsimp only [sbnReadSpec, vals, Tup.map, Arg.val]
+  dsimp only [vals, Tup.map]; repeat rw [arg_val_var]
+  dsimp only [sbnReadSpec]
   refine ⟨cs, ms2, qJ, array64 facts fs ⋆ array64 acc asJ ⋆ array64 tmp0 t0J ⋆
       array64 tmp1 t1J ⋆ array64 dSlot dXs ⋆ array64 wSlot wXs' ⋆ R,
     hcw, hcsLt, hms2L, hoff2L, by omega, by omega, by omega, by omega, by framecalc, ?_⟩
@@ -798,8 +810,8 @@ public theorem lia_dvdcomb_bn_wp (Γ : Env)
     · tactic => exact hFail0 ms fs as ts m hmsLen rfl rfl rfl hm
     · tactic =>
         have hnfLt : (ms.getD 1 0#64).toNat < (ms.getD 2 0#64).toNat := by
-          have h1 : (ms[8 / 8]'(by omega)).toNat < (ms[16 / 8]'(by omega)).toNat := by bv_omega
-          simpa [hms 1 (by omega), hms 2 (by omega)] using h1
+          have h1 : ¬ (ms[16 / 8]'(by omega)).toNat ≤ (ms[8 / 8]'(by omega)).toNat := by assumption
+          rw [hms 1 (by omega), hms 2 (by omega)] at h1; omega
         obtain ⟨cfg, hnvC, hnfC, hmfC, hmlC, hssC, hfstrC, hcapC, hastrC,
             hnfBvC, hmlBvC, hssBvC, hfstrBvC, hcapBvC, hastrBvC, hnslotsBvC⟩ :=
           BnStepCfg.exists_ofMeta ms hcfg hnfLt
@@ -844,7 +856,8 @@ public theorem lia_dvdcomb_bn_wp (Γ : Env)
         have hmlPos := cfg.mlPos; have hmlLe := cfg.mlLe; have hcapEq := cfg.capEq
         have hmlBv := cfg.mlBvEq
         clear hm; apply wp_call_of_spec; apply hRead
-        dsimp only [sbnReadSpec, vals, Tup.map, Arg.val]
+        dsimp only [vals, Tup.map]; repeat rw [arg_val_var]
+        dsimp only [sbnReadSpec]
         refine ⟨cs, ms, d0, array64 facts fs ⋆ array64 acc as ⋆ array64 tmp t0 ⋆
             array64 (tmp + (cfg.capBv + 2#64) * 8#64) t1 ⋆
             array64 (tmp + (3#64 * (cfg.capBv + 2#64)) * 8#64) w0 ⋆
@@ -906,7 +919,7 @@ public theorem lia_dvdcomb_bn_wp (Γ : Env)
                   simpa only [hcr1] using (by assumption :
                     ¬ BitVec.toNat (OfNat.ofNat 268435455 : BitVec 64) <
                       (cs[((ms1[80 / 8]'(by omega)).toNat + 1) % 2 ^ 64 *
-                        (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by bv_omega)).toNat)
+                        (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hcr1]; omega)).toNat)
                 dsimp only [kBv]; omega
               have hrfMatch : cs[(ms1[80 / 8]'(by omega) * 8#64).toNat / 8]'(by
                   rw [hc80]; omega) = rflag := by simp only [hc80]; rfl
@@ -920,8 +933,10 @@ public theorem lia_dvdcomb_bn_wp (Γ : Env)
               have hms2Pres : ∀ idx, idx < 16 → idx ≠ 10 →
                   ms2.getD idx 0#64 = ms.getD idx 0#64 := fun idx hi h10 => by
                 rw [hms2Pres1 idx hi h10, hms1Pres idx hi h10]
-              have hoff2Ge : off0 ≤ (ms2.getD 10 0#64).toNat := by rw [hms2_10]; bv_omega
-              have hoff2Le : (ms2.getD 10 0#64).toNat ≤ cs.length := by rw [hms2_10]; bv_omega
+              have hoff2Eq : (ms2.getD 10 0#64).toNat = off1 + 2 := by
+                rw [hms2_10]; exact bv64_add_k_toNat _ 2 (by omega)
+              have hoff2Ge : off0 ≤ (ms2.getD 10 0#64).toNat := by omega
+              have hoff2Le : (ms2.getD 10 0#64).toNat ≤ cs.length := by omega
               simp only [hnslotsBvC]
               refine accBn_zero_loop (acc := acc) (m := m2) cfg
                 (R := array64 cert cs ⋆ array64 mPtr ms2 ⋆ array64 facts fs ⋆

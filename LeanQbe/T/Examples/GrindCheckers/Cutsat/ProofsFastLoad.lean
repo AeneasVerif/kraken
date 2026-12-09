@@ -161,36 +161,13 @@ private theorem decodeFastFact_coeffs_set_coeff (fs : List (BitVec 64))
 
 private theorem decodeFastFact_holds_of_hyp (ctx : Context) (fs : List (BitVec 64))
     (nVars stride idx : Nat) (h : LiaHyp)
-    (hkind : (fs.getD (idx * stride) 0#64).toNat = h.kind)
-    (hkindLe : h.kind ≤ 2)
-    (hdivPos : h.kind = 2 → 0 < h.div)
-    (hdiv : (fs.getD (idx * stride + 1) 0#64).toNat = h.div)
+    (hkind : (fs.getD (idx * stride) 0#64).toNat = h.kind) (hkindLe : h.kind ≤ 2)
+    (hdivPos : h.kind = 2 → 0 < h.div) (hdiv : (fs.getD (idx * stride + 1) 0#64).toNat = h.div)
     (hconst : (fs.getD (idx * stride + 2) 0#64).toInt = h.const)
-    (hdot : dotEval ctx (decodeFastFact fs nVars stride idx).coeffs =
-      evalTermsList ctx 0 h.terms)
-    (hholds : h.holds ctx) :
-    (decodeFastFact fs nVars stride idx).holds ctx := by
-  have heval : (decodeFastFact fs nVars stride idx).eval ctx = evalTermsList ctx h.const h.terms :=
-    by
-    unfold Fact.eval decodeFastFact
-    dsimp only
-    rw [hconst, evalTermsList_add_const ctx h.const h.terms]
-    simpa [decodeFastFact] using congrArg (h.const + ·) hdot
-  unfold Fact.holds
-  unfold LiaHyp.holds at hholds
-  dsimp only at hholds
-  have hk : (decodeFastFact fs nVars stride idx).kind = h.kind := hkind
-  have hd : (decodeFastFact fs nVars stride idx).div = Int.ofNat h.div := by
-    unfold decodeFastFact; dsimp only; rw [hdiv]
-  rw [hk, hd, heval]
-  by_cases h0 : h.kind = 0
-  · simp [h0] at hholds ⊢; exact hholds
-  · by_cases h1 : h.kind = 1
-    · simp [h1] at hholds ⊢; exact hholds
-    · have h2 : h.kind = 2 := by omega
-      simp [h2] at hholds ⊢
-      have hp : 0 < h.div := hdivPos h2
-      exact ⟨by omega, hholds⟩
+    (hdot : dotEval ctx (decodeFastFact fs nVars stride idx).coeffs = evalTermsList ctx 0 h.terms)
+    (hholds : h.holds ctx) : (decodeFastFact fs nVars stride idx).holds ctx :=
+  fact_holds_of_hyp ctx (decodeFastFact fs nVars stride idx) h hkind hkindLe hdivPos
+    (by unfold decodeFastFact; dsimp only; rw [hdiv]) hconst hdot hholds
 
 /-! ## 3. Factored Inner Loops for `lia_load_prob_fast` -/
 
@@ -275,10 +252,8 @@ private theorem lia_load_prob_fast_term_step {Γ : Env} {Q : Post [i64]} {X : XP
       Jt (offT + 2#64, t + 1#64, ()) mT1) :
     wp Γ Q X (eFastLoadTermStep prob facts baseBv nvBv offT t Jt) mT := by
   have hoffTBnd : offT.toNat + 2 ≤ ps.length := by omega
-  have h80 : (offT * 8#64).toNat / 8 = offT.toNat := by bv_omega
-  have h81 : ((offT + 1#64) * 8#64).toNat / 8 = offT.toNat + 1 := by bv_omega
-  have hr0 : offT.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = offT.toNat := by bv_omega
-  have hr1 : (offT.toNat + 1) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = offT.toNat + 1 := by bv_omega
+  obtain ⟨h80, hr0, h81, _⟩ := bv_mul8_div8 (x := offT) rfl (by omega)
+  have hr1 := nat_add_k_mul8_div8 offT.toNat 1 (by omega)
   sym =>
     fsteps
     · tactic =>
@@ -286,39 +261,32 @@ private theorem lia_load_prob_fast_term_step {Γ : Env} {Q : Post [i64]} {X : XP
         let vr := ps[offT.toNat]'(by omega)
         let cf := ps[offT.toNat + 1]'(by omega)
         have hvrLt : vr.toNat < nVars := by
-          simp only [hr0] at hvrGe
-          have h1 : (ps[offT.toNat]'(by omega)).toNat < nvBv.toNat := by omega
-          exact hnvBv ▸ h1
-        have hfsLe : fsT.length ≤ 2 ^ 61 := by
-          have hm2 : (array64 facts fsT ⋆ (array64 prob ps ⋆ R)) mT := by framecalc
-          exact array64_length_le_pow61 hm2
+          simp only [hr0] at hvrGe; exact hnvBv ▸ (Nat.lt_of_not_le hvrGe)
+        have hfsLe : fsT.length ≤ 2 ^ 61 :=
+          array64_length_le_pow61
+            (by framecalc using hmT : (array64 facts fsT ⋆ (array64 prob ps ⋆ R)) mT)
         have hpos8 : ((baseBv + 3#64 + ps[offT.toNat]'(by omega)) * 8#64).toNat / 8 =
             i.toNat * stride + 3 + vr.toNat := by
           have hv : (ps[offT.toNat]'(by omega)).toNat = vr.toNat := rfl
           have hle : baseBv.toNat + 3 + vr.toNat < 2 ^ 61 := by omega
-          have h261 : 8 * 2 ^ 61 = 2 ^ 64 := by decide
-          bv_omega
+          rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_add, hv,
+            show (3#64 : BitVec 64).toNat = 3 from rfl, show (8#64 : BitVec 64).toNat = 8 from rfl,
+            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+            Nat.mul_div_cancel _ (by decide), hbaseEq]
         have hposRaw : (baseBv.toNat + 3 + (ps[offT.toNat]'(by omega)).toNat) % 2 ^ 64 *
             (8 % 2 ^ 64) % 2 ^ 64 / 8 = i.toNat * stride + 3 + vr.toNat := by
           have hv : (ps[offT.toNat]'(by omega)).toNat = vr.toNat := rfl
-          have hle : baseBv.toNat + 3 + vr.toNat < 2 ^ 61 := by omega
-          have h261 : 8 * 2 ^ 61 = 2 ^ 64 := by decide
-          bv_omega
+          have hle : i.toNat * stride + 3 + vr.toNat < 2 ^ 61 := by omega
+          rw [hv, hbaseEq, Nat.mod_eq_of_lt (by omega), show 8 % 2 ^ 64 = 8 by decide,
+            Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
         let cur := fsT[i.toNat * stride + 3 + vr.toNat]'(by omega)
         have hsumInt : (cur + cf).toInt = cur.toInt + cf.toInt := by
-          simp only [hr0, hr1, hposRaw] at hovf
-          exact bv64_add_no_ovf_toInt cur cf hovf
+          simp only [hr0, hr1, hposRaw] at hovf; exact bv64_add_no_ovf_toInt cur cf hovf
         have hpk : pkT = fsT.set (i.toNat * stride + 3 + vr.toNat) (cur + cf) := by
-          simp only [h80, h81, hpos8] at pkTEq
-          exact pkTEq
+          simp only [h80, h81, hpos8] at pkTEq; exact pkTEq
         apply hStep vr cf cur mT1
-          (by simp [vr, List.getD_eq_getElem?_getD, show offT.toNat < ps.length by omega])
-          (by simp [cf, List.getD_eq_getElem?_getD, show offT.toNat + 1 < ps.length by omega])
-          hvrLt
-          (by simp [cur, List.getD_eq_getElem?_getD,
-            show i.toNat * stride + 3 + vr.toNat < fsT.length by omega])
-          hsumInt
-          (by rw [← hpk]; framecalc)
+          (getD0_eq_getElem ps _ (by omega)).symm (getD0_eq_getElem ps _ (by omega)).symm hvrLt
+          (getD0_eq_getElem fsT _ (by omega)).symm hsumInt (by rw [← hpk]; framecalc)
 
 private abbrev eFastZeroStep
     (facts baseBv v : BitVec 64) (Jz : Cont [i64]) : Expr Val Cont [i64] :=
@@ -346,7 +314,11 @@ private theorem lia_load_prob_fast_zero_step {Γ : Env} {Q : Post [i64]} {X : XP
       Jz (v + 1#64, ()) mZ1) :
     wp Γ Q X (eFastZeroStep facts baseBv v Jz) mZ := by
   have hfsMax : fsZ.length ≤ 2 ^ 61 := array64_length_le_pow61 hmZ
-  have hpos8 : ((baseBv + 3#64 + v) * 8#64).toNat / 8 = baseBv.toNat + 3 + v.toNat := by bv_omega
+  have hpos8 : ((baseBv + 3#64 + v) * 8#64).toNat / 8 = baseBv.toNat + 3 + v.toNat := by
+    rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_add,
+      show (3#64 : BitVec 64).toNat = 3 from rfl, show (8#64 : BitVec 64).toNat = 8 from rfl,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+      Nat.mul_div_cancel _ (by decide)]
   sym =>
     fsteps
     · tactic =>
@@ -425,139 +397,95 @@ private theorem lia_load_prob_fast_fill_fact {Γ : Env} {Q : Post [i64]} {X : XP
         ∀ u, u < v.toNat → fsZ.getD (i.toNat * stride + 3 + u) 0#64 = 0#64
   refine wp_while_record_mem id (fun p => nVars - p.1.toNat) I_zero
     (fun Jz hJz => hJz (0#64, ()) m3
-      ⟨fs3, hfs3Len, hm3, by bv_omega, hfs3Pres, hfs3k, hfs3d, hfs3c, fun _ hu => by bv_omega⟩) ?_
+      ⟨fs3, hfs3Len, hm3, Nat.zero_le _, hfs3Pres, hfs3k, hfs3d, hfs3c,
+        fun _ hu => absurd hu (Nat.not_lt_zero _)⟩) ?_
   rintro Jz ⟨v, ⟨⟩⟩ mZ ⟨fsZ, hfsZLen, hmZ, hvLe, hZPres, hZk, hZd, hZc, hZ0⟩ hZRec
-  simp only [Blocks.get, id_eq]
-  change (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v nvBv = true → _) ∧
-         (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v nvBv = false → _)
-  constructor
-  · intro hvCond
-    have hvLt : v.toNat < nVars := by
-      have hlt : v.toNat < nvBv.toNat := by
-        simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using hvCond
-      omega
+  dsimp only [Blocks.get, id_eq]
+  refine wp_ult_jnz (fun hvLt0 => ?_) (fun hvGe => ?_)
+  · have hvLt : v.toNat < nVars := hnvBv ▸ hvLt0
+    have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat v (by omega)
     refine lia_load_prob_fast_zero_step (R := array64 prob ps ⋆ array64 mPtr ms ⋆ R)
       hstrEq hvLt (by rw [hbaseEq, hfsZLen, ← hfs3Len]; exact hbaseBnd) (by framecalc) ?_
     intro mZ1 hmZ1
     rw [hbaseEq] at hmZ1
-    refine hZRec (v + 1#64, ()) mZ1 (by bv_omega)
+    refine hZRec (v + 1#64, ()) mZ1 (by dsimp only; rw [hv1]; omega)
       ⟨fsZ.set (i.toNat * stride + 3 + v.toNat) 0#64,
-        by simp [hfsZLen], by framecalc, by bv_omega, ?_, ?_, ?_, ?_, ?_⟩
+        by simp [hfsZLen], by framecalc, hv1 ▸ hvLt, ?_, ?_, ?_, ?_, ?_⟩
     · intro idx hidx
-      have hle : (idx + 1) * stride ≤ i.toNat * stride := Nat.mul_le_mul_right stride (by omega)
+      have hle : (idx + 1) * stride ≤ i.toNat * stride := Nat.mul_le_mul_right stride hidx
       rw [decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by omega))]
       exact hZPres idx hidx
-    · simp [List.getD_eq_getElem?_getD, show i.toNat * stride < fsZ.length by omega,
-        List.getElem_set_ne (show i.toNat * stride + 3 + v.toNat ≠ i.toNat * stride by omega)]
-      simpa [List.getD_eq_getElem?_getD, show i.toNat * stride < fsZ.length by omega] using hZk
-    · simp [List.getD_eq_getElem?_getD, show i.toNat * stride + 1 < fsZ.length by omega,
-        List.getElem_set_ne (show i.toNat * stride + 3 + v.toNat ≠ i.toNat * stride + 1 by omega)]
-      simpa [List.getD_eq_getElem?_getD, show i.toNat * stride + 1 < fsZ.length by omega] using hZd
-    · simp [List.getD_eq_getElem?_getD, show i.toNat * stride + 2 < fsZ.length by omega,
-        List.getElem_set_ne (show i.toNat * stride + 3 + v.toNat ≠ i.toNat * stride + 2 by omega)]
-      simpa [List.getD_eq_getElem?_getD, show i.toNat * stride + 2 < fsZ.length by omega] using hZc
-    · intro u hu
-      have hu' : u < v.toNat + 1 := by bv_omega
+    · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hZk
+    · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hZd
+    · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hZc
+    · intro u hu; rw [hv1] at hu
       by_cases heq : u = v.toNat
-      · rw [heq]
-        simp [List.getD_eq_getElem?_getD, show i.toNat * stride + 3 + v.toNat < fsZ.length by omega]
-      · have hlt : u < v.toNat := by omega
-        simp [List.getD_eq_getElem?_getD, show i.toNat * stride + 3 + u < fsZ.length by omega,
-          List.getElem_set_ne (show i.toNat * stride + 3 + v.toNat ≠ i.toNat * stride + 3 + u by
-            omega)]
-        simpa [List.getD_eq_getElem?_getD, show i.toNat * stride + 3 + u < fsZ.length by
-          omega] using hZ0 u hlt
-  · intro hvNotCond
-    have hvEq : v.toNat = nVars := by
-      have h1 : decide (v.toNat < nvBv.toNat) = false := by
-        simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using hvNotCond
-      have h2 := of_decide_eq_false h1
-      omega
+      · subst heq; exact getD0_set_self _ _ _ (by omega)
+      · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hZ0 u (by omega)
+  · have hvEq : v.toNat = nVars := Nat.le_antisymm hvLe (hnvBv ▸ hvGe)
     have hdot0 : ∀ ctx,
         dotEval ctx (decodeFastFact fsZ nVars stride i.toNat).coeffs =
           evalTermsList ctx 0 (parseTermsW ps (off.toNat + 3) 0) := by
-      intro ctx
-      simp only [parseTermsW, evalTermsList]
-      apply dotEval_zero_of_forall
-      intro u hu
+      intro ctx; simp only [parseTermsW, evalTermsList]
+      apply dotEval_zero_of_forall; intro u hu
       simp only [decodeFastFact, List.length_map, List.length_range] at hu
       simp only [decodeFastFact, List.getElem_map, List.getElem_range]
-      rw [hZ0 u (by omega)]; rfl
-    let I_term : BitVec 64 × BitVec 64 × PUnit → Mem 64 → Prop :=
-      fun ⟨offT, t, ()⟩ mT =>
-        ∃ fsT : List (BitVec 64),
-          fsT.length = fsCur.length ∧
-          (array64 prob ps ⋆ array64 mPtr ms ⋆ array64 facts fsT ⋆ R) mT ∧
-          t.toNat ≤ nTerms.toNat ∧
-          offT.toNat = off.toNat + 3 + 2 * t.toNat ∧
-          (∀ idx, idx < i.toNat →
-            decodeFastFact fsT nVars stride idx = decodeFastFact fsCur nVars stride idx) ∧
-          fsT.getD (i.toNat * stride) 0#64 = kind ∧
-          fsT.getD (i.toNat * stride + 1) 0#64 = d ∧
-          fsT.getD (i.toNat * stride + 2) 0#64 = c ∧
-          (parseTermsW ps (off.toNat + 3) t.toNat).all (fun p => decide (p.1 < nVars)) = true ∧
-          ∀ ctx, dotEval ctx (decodeFastFact fsT nVars stride i.toNat).coeffs =
-            evalTermsList ctx 0 (parseTermsW ps (off.toNat + 3) t.toNat)
+      rw [hZ0 u (hvEq ▸ hu)]; rfl
+    let I_term : BitVec 64 × BitVec 64 × PUnit → Mem 64 → Prop := fun ⟨offT, t, ()⟩ mT =>
+      ∃ fsT : List (BitVec 64), fsT.length = fsCur.length ∧
+        (array64 prob ps ⋆ array64 mPtr ms ⋆ array64 facts fsT ⋆ R) mT ∧
+        t.toNat ≤ nTerms.toNat ∧ offT.toNat = off.toNat + 3 + 2 * t.toNat ∧
+        (∀ idx, idx < i.toNat →
+          decodeFastFact fsT nVars stride idx = decodeFastFact fsCur nVars stride idx) ∧
+        fsT.getD (i.toNat * stride) 0#64 = kind ∧
+        fsT.getD (i.toNat * stride + 1) 0#64 = d ∧
+        fsT.getD (i.toNat * stride + 2) 0#64 = c ∧
+        (parseTermsW ps (off.toNat + 3) t.toNat).all (fun p => decide (p.1 < nVars)) = true ∧
+        ∀ ctx, dotEval ctx (decodeFastFact fsT nVars stride i.toNat).coeffs =
+          evalTermsList ctx 0 (parseTermsW ps (off.toNat + 3) t.toNat)
     refine wp_while_record_mem id (fun p => nTerms.toNat - p.2.1.toNat) I_term
       (fun Jt hJt => hJt (off + 3#64, 0#64, ()) mZ
-        ⟨fsZ, hfsZLen, hmZ, by bv_omega, by bv_omega, hZPres, hZk, hZd, hZc, rfl, hdot0⟩) ?_
+        ⟨fsZ, hfsZLen, hmZ, Nat.zero_le _, by simpa using bv64_add_k_toNat off 3 (by omega),
+          hZPres, hZk, hZd, hZc, rfl, hdot0⟩) ?_
     rintro Jt ⟨offT, t, ⟨⟩⟩ mT ⟨fsT, hfsTLen, hmT, htLe, hoffT,
       hTPres, hTk, hTd, hTc, hTall, hTdot⟩ hTRec
-    simp only [Blocks.get, id_eq]
-    change (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 t nTerms = true → _) ∧
-           (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 t nTerms = false → _)
-    constructor
-    · intro htCond
-      have htLt : t.toNat < nTerms.toNat := by
-        simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using htCond
-      refine lia_load_prob_fast_term_step (R := array64 mPtr ms ⋆ R)
+    dsimp only [Blocks.get, id_eq]
+    refine wp_ult_jnz (fun htLt => ?_) (fun htGe => ?_)
+    · refine lia_load_prob_fast_term_step (R := array64 mPtr ms ⋆ R)
         hnvBv hnvLe hstrEq hpsLt hbaseEq (by rw [hbaseEq, hfsTLen, ← hfs3Len]; exact hbaseBnd)
         htLt hntBnd hoffT (by framecalc) (hFail fsT mT hfsTLen hmT) ?_
       intro vr cf cur mT1 hvrGet hcfGet hvrLt hcurGet hsumInt hmT1
-      have htSucc : (t + 1#64).toNat = t.toNat + 1 := by bv_omega
-      refine hTRec (offT + 2#64, t + 1#64, ()) mT1 (by bv_omega)
+      have htSucc : (t + 1#64).toNat = t.toNat + 1 := bv64_add1_toNat t (by omega)
+      have ho2 : (offT + 2#64).toNat = offT.toNat + 2 := bv64_add_k_toNat offT 2 (by omega)
+      refine hTRec (offT + 2#64, t + 1#64, ()) mT1
+        (Nat.sub_lt_sub_left htLt (htSucc ▸ Nat.lt_succ_self _))
         ⟨fsT.set (i.toNat * stride + 3 + vr.toNat) (cur + cf),
-          by simp [hfsTLen], by framecalc, by omega, by bv_omega,
+          by simp [hfsTLen], by framecalc, htSucc ▸ htLt, by rw [ho2, htSucc, hoffT]; omega,
           ?_, ?_, ?_, ?_, ?_, ?_⟩
       · intro idx hidx
-        have hle : (idx + 1) * stride ≤ i.toNat * stride := Nat.mul_le_mul_right stride (by omega)
+        have hle : (idx + 1) * stride ≤ i.toNat * stride := Nat.mul_le_mul_right stride hidx
         rw [decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by omega))]
         exact hTPres idx hidx
-      · simp [List.getD_eq_getElem?_getD, show i.toNat * stride < fsT.length by omega,
-          List.getElem_set_ne (show i.toNat * stride + 3 + vr.toNat ≠ i.toNat * stride by omega)]
-        simpa [List.getD_eq_getElem?_getD, show i.toNat * stride < fsT.length by omega] using hTk
-      · simp [List.getD_eq_getElem?_getD, show i.toNat * stride + 1 < fsT.length by omega,
-          List.getElem_set_ne (show i.toNat * stride + 3 + vr.toNat ≠ i.toNat * stride + 1 by
-            omega)]
-        simpa [List.getD_eq_getElem?_getD, show i.toNat * stride + 1 < fsT.length by
-          omega] using hTd
-      · simp [List.getD_eq_getElem?_getD, show i.toNat * stride + 2 < fsT.length by omega,
-          List.getElem_set_ne (show i.toNat * stride + 3 + vr.toNat ≠ i.toNat * stride + 2 by
-            omega)]
-        simpa [List.getD_eq_getElem?_getD, show i.toNat * stride + 2 < fsT.length by
-          omega] using hTc
+      · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hTk
+      · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hTd
+      · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hTc
       · rw [htSucc, parseTermsW_succ_right, List.all_append, hTall, ← hoffT, ← hvrGet]
         simp [List.all_cons, hvrLt]
       · intro ctx
         rw [htSucc, parseTermsW_succ_right, evalTermsList_append,
           ← hoffT, ← hvrGet, ← hcfGet, ← hTdot ctx,
           decodeFastFact_coeffs_set_coeff _ nVars stride i.toNat vr.toNat _ hvrLt (by omega)]
-        have hgetC : (decodeFastFact fsT nVars stride i.toNat).coeffs.getD vr.toNat 0 = cur.toInt :=
-          by
+        have hgetC :
+            (decodeFastFact fsT nVars stride i.toNat).coeffs.getD vr.toNat 0 = cur.toInt := by
           simp only [decodeFastFact, List.getD_eq_getElem?_getD, List.getElem?_map,
             List.getElem?_range hvrLt, Option.map_some, Option.getD_some, hcurGet]
         rw [hsumInt, ← hgetC]
         exact dotEval_set_add ctx (decodeFastFact fsT nVars stride i.toNat).coeffs
           vr.toNat cf.toInt (by simp [decodeFastFact, hvrLt])
-    · intro htNotCond
-      have htEq : t.toNat = nTerms.toNat := by
-        have h1 : decide (t.toNat < nTerms.toNat) = false := by
-          simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using htNotCond
-        have h2 := of_decide_eq_false h1
-        omega
+    · have htEq : t.toNat = nTerms.toNat := Nat.le_antisymm htLe htGe
       change J (offT, i + 1#64, ()) mT
-      exact hDone offT fsT mT hfsTLen hmT (by omega) hTPres hTk hTd hTc
-        (by rw [← htEq]; exact hTall) (by rw [← htEq]; exact hTdot)
+      exact hDone offT fsT mT hfsTLen hmT (htEq ▸ hoffT) hTPres hTk hTd hTc
+        (htEq ▸ hTall) (htEq ▸ hTdot)
 
 /-! ## 4. `lia_load_prob_fast_wp` -/
 
@@ -571,66 +499,56 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
   let nHyps := (ms.getD 1 0#64).toNat
   let maxFacts := (ms.getD 2 0#64).toNat
   let stride := (ms.getD 5 0#64).toNat
-  have hms0 : ms[0]'(by omega) = ms.getD 0 0#64 := by simp [List.getD_eq_getElem?_getD, hmsLen]
-  have hms1 : ms[8 / 8]'(by omega) = ms.getD 1 0#64 := by simp [List.getD_eq_getElem?_getD, hmsLen]
-  have hms5 : ms[40 / 8]'(by omega) = ms.getD 5 0#64 := by simp [List.getD_eq_getElem?_getD, hmsLen]
+  obtain ⟨hms0, _, hms1, _, _, _, hms5, _, _⟩ := fast_meta_idx ms hmsLen
   unfold Func.wp lia_load_prob_fast_body
   sym =>
     fsteps
     · tactic =>
-        let I_outer : BitVec 64 × BitVec 64 × PUnit → Mem 64 → Prop :=
-          fun ⟨off, i, ()⟩ mCur =>
-            ∃ (fsCur : List (BitVec 64)) (hypsCur : List LiaHyp),
-              fsCur.length = fs.length ∧
-              (array64 prob ps ⋆ array64 mPtr ms ⋆ array64 facts fsCur ⋆ R) mCur ∧
-              i.toNat ≤ nHyps ∧ off.toNat ≤ ps.length ∧
-              parseHypsW ps nVars 2 i.toNat = some (hypsCur, off.toNat) ∧
-              hypsCur.length = i.toNat ∧
-              ∀ (ctx : Context), (∀ h ∈ hypsCur, h.holds ctx) →
-                ∀ idx, idx < i.toNat → (decodeFastFact fsCur nVars stride idx).holds ctx
+        let I_outer : BitVec 64 × BitVec 64 × PUnit → Mem 64 → Prop := fun ⟨off, i, ()⟩ mCur =>
+          ∃ (fsCur : List (BitVec 64)) (hypsCur : List LiaHyp),
+            fsCur.length = fs.length ∧
+            (array64 prob ps ⋆ array64 mPtr ms ⋆ array64 facts fsCur ⋆ R) mCur ∧
+            i.toNat ≤ nHyps ∧ off.toNat ≤ ps.length ∧
+            parseHypsW ps nVars 2 i.toNat = some (hypsCur, off.toNat) ∧
+            hypsCur.length = i.toNat ∧
+            ∀ (ctx : Context), (∀ h ∈ hypsCur, h.holds ctx) →
+              ∀ idx, idx < i.toNat → (decodeFastFact fsCur nVars stride idx).holds ctx
         refine wp_while_record_mem id (fun p => nHyps - p.2.1.toNat) I_outer
           (fun J hJ => hJ (2#64, 0#64, ()) m
-            ⟨fs, [], rfl, hm, by bv_omega, by bv_omega, rfl, rfl, fun _ _ _ h => by bv_omega⟩) ?_
+            ⟨fs, [], rfl, hm, Nat.zero_le _, hps2, rfl, rfl,
+              fun _ _ _ h => absurd h (Nat.not_lt_zero _)⟩) ?_
         rintro J ⟨off, i, ⟨⟩⟩ mCur ⟨fsCur, hypsCur, hfsCurLen, hmCur, hiLe, hoffLe, hparse,
           hhypsLen, hholdsCur⟩ hRec
-        simp only [Blocks.get, id_eq]
+        dsimp only [Blocks.get, id_eq]
+        clear hm
         sym =>
           fsteps_nogrp
           · tactic =>
-              exact hQ 0#64 fsCur mCur (Or.inl rfl) hfsCurLen hmCur
-                (fun h => absurd h (by decide))
+              exact hQ 0#64 fsCur mCur (Or.inl rfl) hfsCurLen hmCur (fun h => absurd h (by decide))
           · tactic =>
-              exact hQ 0#64 fsCur mCur (Or.inl rfl) hfsCurLen hmCur
-                (fun h => absurd h (by decide))
+              exact hQ 0#64 fsCur mCur (Or.inl rfl) hfsCurLen hmCur (fun h => absurd h (by decide))
           · tactic =>
-              exact hQ 0#64 fsCur mCur (Or.inl rfl) hfsCurLen hmCur
-                (fun h => absurd h (by decide))
+              exact hQ 0#64 fsCur mCur (Or.inl rfl) hfsCurLen hmCur (fun h => absurd h (by decide))
           · tactic =>
               have hiLt : i.toNat < nHyps := by
-                have : i.toNat < (ms[8 / 8]'(by omega)).toNat := by bv_omega
-                simpa [hms1, nHyps] using this
-              have hiMf : i.toNat < maxFacts := by omega
+                have h := ‹i.toNat < (ms[8 / 8]'_).toNat›; simpa [hms1, nHyps] using h
+              have hiMf : i.toNat < maxFacts := Nat.lt_of_lt_of_le hiLt hnhLe
+              have hlt58 : off.toNat < 2 ^ 58 := Nat.lt_of_le_of_lt hoffLe hpsLt
               have hoff3 : off.toNat + 3 ≤ ps.length := by
                 have h3 : BitVec.toNat (OfNat.ofNat 3 : BitVec 64) = 3 := rfl
-                have hlt58 : off.toNat < 2 ^ 58 := Nat.lt_of_le_of_lt hoffLe hpsLt
-                have h258 : 2 ^ 58 + 3 < 2 ^ 64 := by decide
                 have hnot : ¬ pwords.toNat < (BitVec.toNat off + 3) % 2 ^ 64 := by
                   simpa only [h3] using (by assumption :
                     ¬ pwords.toNat < (BitVec.toNat off +
                       BitVec.toNat (OfNat.ofNat 3 : BitVec 64)) % 2 ^ 64)
-                omega
-              have hidx0 : BitVec.toNat off * (8 % 2 ^ 64) % 2 ^ 64 / 8 = off.toNat := by bv_omega
-              have hidx2 : (BitVec.toNat off + 2) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
-                  off.toNat + 2 := by bv_omega
-              have hoff8 : (off * 8#64).toNat / 8 = off.toNat := by bv_omega
-              have hoff18 : ((off + 1#64) * 8#64).toNat / 8 = off.toNat + 1 := by bv_omega
-              have hoff28 : ((off + 2#64) * 8#64).toNat / 8 = off.toNat + 2 := by bv_omega
-              have hps0 : ps[off.toNat]'(by omega) = ps.getD off.toNat 0#64 := by
-                simp [List.getD_eq_getElem?_getD, show off.toNat < ps.length by omega]
-              have hps1 : ps[off.toNat + 1]'(by omega) = ps.getD (off.toNat + 1) 0#64 := by
-                simp [List.getD_eq_getElem?_getD, show off.toNat + 1 < ps.length by omega]
-              have hps2' : ps[off.toNat + 2]'(by omega) = ps.getD (off.toNat + 2) 0#64 := by
-                simp [List.getD_eq_getElem?_getD, show off.toNat + 2 < ps.length by omega]
+                rw [Nat.mod_eq_of_lt (by omega), hpwords] at hnot; exact Nat.le_of_not_lt hnot
+              obtain ⟨hoff8, hidx0, hoff18, hoff28⟩ := bv_mul8_div8 (x := off) rfl hlt58
+              have hidx2 := nat_add_k_mul8_div8 off.toNat 2 (by omega)
+              have hps0 : ps[off.toNat]'(by omega) = ps.getD off.toNat 0#64 :=
+                (getD0_eq_getElem ps _ (by omega)).symm
+              have hps1 : ps[off.toNat + 1]'(by omega) = ps.getD (off.toNat + 1) 0#64 :=
+                (getD0_eq_getElem ps _ (by omega)).symm
+              have hps2' : ps[off.toNat + 2]'(by omega) = ps.getD (off.toNat + 2) 0#64 :=
+                (getD0_eq_getElem ps _ (by omega)).symm
               let hw0 := ps[off.toNat]'(by omega)
               let kind := hw0 &&& 255#64
               let nTerms := hw0 >>> 8#64
@@ -653,20 +571,11 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                   simpa only [hidx0] using (by assumption :
                     ¬ BitVec.toNat (OfNat.ofNat 2 : BitVec 64) <
                       (ps[BitVec.toNat off * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by
-                        bv_omega) &&& 255).toNat)
-                have h2 : BitVec.toNat (OfNat.ofNat 2 : BitVec 64) = 2 := rfl
-                have hk : (ps[off.toNat]'(by omega) &&& 255).toNat = kind.toNat := rfl
-                omega
-              have hbaseEq : (i * ms[40 / 8]'(by omega)).toNat = i.toNat * stride := by
-                rw [hms5, BitVec.toNat_mul, Nat.mod_eq_of_lt]
-                exact Nat.lt_of_le_of_lt
-                  (Nat.mul_le_mul (show i.toNat ≤ 65536 by omega) (show stride ≤ 65539 by omega))
-                  (by decide)
-              have hbaseBnd : i.toNat * stride + stride ≤ fsCur.length := by
-                rw [hfsCurLen, hfsLen]
-                calc i.toNat * stride + stride = (i.toNat + 1) * stride := by
-                      rw [Nat.add_mul, Nat.one_mul]
-                  _ ≤ maxFacts * stride := Nat.mul_le_mul_right stride (by omega)
+                        rw [hidx0]; omega) &&& 255).toNat)
+                change ¬ 2 < kind.toNat at hgt; exact Nat.le_of_not_lt hgt
+              obtain ⟨hbaseEq, hbaseBnd, hb0, hb1, hb2⟩ := fast_slot_mul_props i
+                (ms[40 / 8]'(by omega)) nVars i.toNat maxFacts stride fsCur.length
+                hnvLe hmfLe hstrEq hiMf (hfsCurLen.trans hfsLen) rfl (by rw [hms5])
               refine wp_join_tup _ _ (fun _ mJ => mCur = mJ ∧ (kind.toNat = 2 → 0 < d.toNat)) ?_ ?_
               · rintro ⟨⟩ mJ ⟨hmJ, hdivOk⟩
                 rcases hmJ with rfl
@@ -686,12 +595,8 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                           simpa only [hidx0] using (by assumption :
                             ¬ BitVec.toNat (OfNat.ofNat 268435455 : BitVec 64) <
                               (ps[BitVec.toNat off * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by
-                                bv_omega) >>> OfNat.ofNat 8).toNat)
-                        have hmax : BitVec.toNat (OfNat.ofNat 268435455 : BitVec 64) = 0x0fffffff :=
-                          rfl
-                        have hnt : (ps[off.toNat]'(by
-                          omega) >>> OfNat.ofNat 8).toNat = nTerms.toNat := rfl
-                        omega
+                                rw [hidx0]; omega) >>> OfNat.ofNat 8).toNat)
+                        change ¬ 0x0fffffff < nTerms.toNat at hgt; exact Nat.le_of_not_lt hgt
                       have hntBnd : off.toNat + 3 + 2 * nTerms.toNat ≤ ps.length := by
                         have hovf : ¬ pwords.toNat <
                             (BitVec.toNat off + BitVec.toNat (OfNat.ofNat 3 : BitVec 64) +
@@ -702,49 +607,10 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                               (BitVec.toNat off + BitVec.toNat (OfNat.ofNat 3 : BitVec 64) +
                                 BitVec.toNat (OfNat.ofNat 2 : BitVec 64) *
                                   (ps[BitVec.toNat off * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by
-                                    bv_omega) >>> OfNat.ofNat 8).toNat) % 2 ^ 64)
-                        have h3 : BitVec.toNat (OfNat.ofNat 3 : BitVec 64) = 3 := rfl
-                        have h2 : BitVec.toNat (OfNat.ofNat 2 : BitVec 64) = 2 := rfl
-                        have hnt : (ps[off.toNat]'(by
-                          omega) >>> OfNat.ofNat 8).toNat = nTerms.toNat := rfl
-                        rw [h3, h2, hnt] at hovf
-                        have hlt58 : off.toNat < 2 ^ 58 := Nat.lt_of_le_of_lt hoffLe hpsLt
-                        have h258 : 2 ^ 58 + 3 + 2 * 0x0fffffff < 2 ^ 64 := by decide
-                        omega
-                      have hb0 : (i * ms[5]'(by omega) * 8#64).toNat / 8 = i.toNat * stride := by
-                        have h5 : ms[5]'(by omega) = ms[40 / 8]'(by omega) := rfl
-                        rw [h5, BitVec.toNat_mul, hbaseEq]
-                        have hlt : i.toNat * stride < 2 ^ 60 := by
-                          have : i.toNat * stride ≤ 65536 * 65539 :=
-                            Nat.mul_le_mul (by omega) (by omega)
-                          omega
-                        have : (i.toNat * stride * (8#64 : BitVec 64).toNat) % 2 ^ 64 =
-                            i.toNat * stride * 8 := Nat.mod_eq_of_lt (by simp; omega)
-                        rw [this, Nat.mul_div_cancel _ (by decide)]
-                      have hb1 : ((i * ms[5]'(by omega) + 1#64) * 8#64).toNat / 8 =
-                          i.toNat * stride + 1 := by
-                        have h5 : ms[5]'(by omega) = ms[40 / 8]'(by omega) := rfl
-                        rw [h5, BitVec.toNat_mul, BitVec.toNat_add, hbaseEq]
-                        have hlt : i.toNat * stride < 2 ^ 60 := by
-                          have : i.toNat * stride ≤ 65536 * 65539 :=
-                            Nat.mul_le_mul (by omega) (by omega)
-                          omega
-                        simp only [BitVec.toNat_ofNat,
-                          Nat.mod_eq_of_lt (show i.toNat * stride + 1 < 2 ^ 64 by omega),
-                          Nat.mod_eq_of_lt (show (i.toNat * stride + 1) * 8 < 2 ^ 64 by omega)]
-                        exact Nat.mul_div_cancel _ (by decide)
-                      have hb2 : ((i * ms[5]'(by omega) + 2#64) * 8#64).toNat / 8 =
-                          i.toNat * stride + 2 := by
-                        have h5 : ms[5]'(by omega) = ms[40 / 8]'(by omega) := rfl
-                        rw [h5, BitVec.toNat_mul, BitVec.toNat_add, hbaseEq]
-                        have hlt : i.toNat * stride < 2 ^ 60 := by
-                          have : i.toNat * stride ≤ 65536 * 65539 :=
-                            Nat.mul_le_mul (by omega) (by omega)
-                          omega
-                        simp only [BitVec.toNat_ofNat,
-                          Nat.mod_eq_of_lt (show i.toNat * stride + 2 < 2 ^ 64 by omega),
-                          Nat.mod_eq_of_lt (show (i.toNat * stride + 2) * 8 < 2 ^ 64 by omega)]
-                        exact Nat.mul_div_cancel _ (by decide)
+                                    rw [hidx0]; omega) >>> OfNat.ofNat 8).toNat) % 2 ^ 64)
+                        change ¬ pwords.toNat < (off.toNat + 3 + 2 * nTerms.toNat) % 2 ^ 64 at hovf
+                        rw [Nat.mod_eq_of_lt (by omega), hpwords] at hovf
+                        exact Nat.le_of_not_lt hovf
                       have hpk3Eq : pk3 = ((fsCur.set (i.toNat * stride) kind).set
                           (i.toNat * stride + 1) d).set (i.toNat * stride + 2) c := by
                         rw [pk3Eq, pk2Eq, pk1Eq, hb0, hb1, hb2]
@@ -754,32 +620,30 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                       have hfs3Len : fs3.length = fs.length := by simp [fs3, hfsCurLen]
                       have hm3' : (array64 prob ps ⋆ array64 mPtr ms ⋆
                           array64 facts fs3 ⋆ R) m3 := by
-                        have : fs3 = pk3 := hpk3Eq.symm
-                        rw [this]; framecalc
+                        have : fs3 = pk3 := hpk3Eq.symm; rw [this]; framecalc
                       have hfs3Pres : ∀ idx, idx < i.toNat →
                           decodeFastFact fs3 nVars stride idx =
                             decodeFastFact fsCur nVars stride idx := by
                         intro idx hidx
                         have hle : (idx + 1) * stride ≤ i.toNat * stride :=
-                          Nat.mul_le_mul_right stride (by omega)
-                        rw [decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by
-                          omega)),
-                            decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by
-                              omega)),
-                            decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by
-                              omega))]
+                          Nat.mul_le_mul_right stride hidx
+                        rw [decodeFastFact_set_other _ nVars stride idx _ _ hstrEq
+                              (Or.inr (by omega)),
+                          decodeFastFact_set_other _ nVars stride idx _ _ hstrEq
+                              (Or.inr (by omega)),
+                          decodeFastFact_set_other _ nVars stride idx _ _ hstrEq
+                              (Or.inr (by omega))]
                       have hfs3Hdr : fs3.getD (i.toNat * stride) 0#64 = kind ∧
                           fs3.getD (i.toNat * stride + 1) 0#64 = d ∧
                           fs3.getD (i.toNat * stride + 2) 0#64 = c := by
-                        refine ⟨?_, ?_, ?_⟩ <;>
-                          simp [fs3, List.getD_eq_getElem?_getD,
-                            show i.toNat * stride + 2 < fsCur.length by omega,
-                            show i.toNat * stride + 1 < fsCur.length by omega,
-                            show i.toNat * stride < fsCur.length by omega,
-                            List.getElem_set_ne, List.getElem_set_self]
-                      -- Call factored zero-init + term-accum loops
+                        refine ⟨?_, ?_, ?_⟩
+                        · rw [getD0_set_ne _ _ _ _ (by omega), getD0_set_ne _ _ _ _ (by omega),
+                            getD0_set_self _ _ _ (by omega)]
+                        · rw [getD0_set_ne _ _ _ _ (by omega),
+                            getD0_set_self _ _ _ (by simp; omega)]
+                        · rw [getD0_set_self _ _ _ (by simp; omega)]
                       have hntMatch : ps[(off * 8#64).toNat / 8]'(by
-                        bv_omega) >>> OfNat.ofNat 8 = nTerms := by
+                          rw [hoff8]; omega) >>> OfNat.ofNat 8 = nTerms := by
                         simp only [hoff8]; rfl
                       rw [hntMatch]
                       refine lia_load_prob_fast_fill_fact
@@ -788,45 +652,43 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                         (by rw [hfs3Len, ← hfsCurLen]; exact hbaseBnd)
                         (by rw [hfs3Len, hfsCurLen]) hm3' hfs3Pres hfs3Hdr.1 hfs3Hdr.2.1 hfs3Hdr.2.2
                         (fun fsT mT hlenT hmT =>
-                          hQ 0#64 fsT mT (Or.inl rfl) (by omega) hmT (fun h => absurd h (by
-                            decide)))
-                        ?_
+                          hQ 0#64 fsT mT (Or.inl rfl) (hlenT.trans hfsCurLen) hmT
+                            (fun h => absurd h (by decide))) ?_
                       intro offT fsT mT hlenT hmT hoffT hTPres hTk hTd hTc hTall hTdot
                       let hNew : LiaHyp :=
                         ⟨(ps.getD off.toNat 0#64).toNat % 256,
                          (ps.getD (off.toNat + 2) 0#64).toNat,
                          (ps.getD (off.toNat + 1) 0#64).toInt,
                          parseTermsW ps (off.toNat + 3) ((ps.getD off.toNat 0#64).toNat / 256)⟩
-                      have h1parse : parseHypsW ps nVars off.toNat 1 = some ([hNew], offT.toNat) :=
-                        by
+                      have h1parse :
+                          parseHypsW ps nVars off.toNat 1 = some ([hNew], offT.toNat) := by
                         have h := parseHypsW_one ps nVars off.toNat hoff3
                           (by rw [← hkindEq]; exact hkindLe)
                           (by intro hk2; rw [← hps2']; exact hdivOk (by rw [hkindEq]; exact hk2))
-                          (by rw [← hntEq]; exact hntBnd)
-                          (by rw [← hntEq]; exact hTall)
+                          (by rw [← hntEq]; exact hntBnd) (by rw [← hntEq]; exact hTall)
                         simpa [hNew, hoffT, hntEq] using h
+                      have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
                       have hparseNext : parseHypsW ps nVars 2 (i + 1#64).toNat =
                           some (hypsCur ++ [hNew], offT.toNat) := by
-                        rw [show (i + 1#64).toNat = i.toNat + 1 by bv_omega]
-                        exact parseHypsW_append ps nVars i.toNat 1 2 off.toNat offT.toNat
+                        rw [hi1]; exact parseHypsW_append ps nVars i.toNat 1 2 off.toNat offT.toNat
                           hypsCur [hNew] hparse h1parse
-                      refine hRec (offT, i + 1#64, ()) mT (by bv_omega)
-                        ⟨fsT, hypsCur ++ [hNew], by omega, hmT,
-                          by bv_omega, by rw [hoffT]; exact hntBnd, hparseNext,
-                          by simp [hhypsLen]; bv_omega, ?_⟩
+                      refine hRec (offT, i + 1#64, ()) mT (by dsimp only; rw [hi1]; omega)
+                        ⟨fsT, hypsCur ++ [hNew], hlenT.trans hfsCurLen, hmT,
+                          hi1 ▸ hiLt, hoffT ▸ hntBnd, hparseNext,
+                          by simp [hhypsLen, hi1], ?_⟩
                       intro ctx hAll idx hidx
-                      have hidx' : idx < i.toNat + 1 := by bv_omega
+                      rw [hi1] at hidx
                       by_cases hlt : idx < i.toNat
                       · rw [hTPres idx hlt]
                         exact hholdsCur ctx
                           (fun h hh => hAll h (List.mem_append_left _ hh)) idx hlt
                       · have heq : idx = i.toNat := by omega
                         rw [heq]
-                        apply decodeFastFact_holds_of_hyp ctx fsT nVars stride i.toNat hNew
+                        exact decodeFastFact_holds_of_hyp ctx fsT nVars stride i.toNat hNew
                           (by dsimp only [hNew]; rw [hTk, hkindEq])
                           (by dsimp only [hNew]; rw [← hkindEq]; exact hkindLe)
-                          (by dsimp only [hNew]; intro hk2; rw [← hps2']; exact hdivOk (by
-                            rw [hkindEq]; exact hk2))
+                          (by dsimp only [hNew]; intro hk2; rw [← hps2']
+                              exact hdivOk (by rw [hkindEq]; exact hk2))
                           (by dsimp only [hNew]; rw [hTd]; dsimp only [d]; rw [hps2'])
                           (by dsimp only [hNew]; rw [hTc]; dsimp only [c]; rw [hps1])
                           (by dsimp only [hNew]; rw [← hntEq]; exact hTdot ctx)
@@ -842,30 +704,25 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                         have h : ps[off.toNat + 2]'(by omega) ≠ 0 := by
                           simpa only [hidx2] using (by assumption :
                             ps[(BitVec.toNat off + 2) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by
-                              bv_omega) ≠ 0)
+                              rw [hidx2]; omega) ≠ 0)
                         exact h
-                      exact hJd () mCur ⟨rfl, fun _ => by bv_omega⟩
+                      exact hJd () mCur ⟨rfl, fun _ => Nat.pos_of_ne_zero fun h0 =>
+                        hdNe (BitVec.eq_of_toNat_eq h0)⟩
                   · tactic =>
                       have hkNe : kind ≠ 2#64 := by
                         have h : ¬ ps[off.toNat]'(by omega) &&& 255 = 2 := by
                           simpa only [hidx0] using (by assumption :
                             ¬ ps[BitVec.toNat off * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by
-                              bv_omega) &&& 255 = 2)
+                              rw [hidx0]; omega) &&& 255 = 2)
                         exact h
                       exact hJd () mCur ⟨rfl, fun hk2 => absurd (BitVec.eq_of_toNat_eq hk2) hkNe⟩
           · tactic =>
               have hiEq : i.toNat = nHyps := by
-                have : (ms[8 / 8]'(by omega)).toNat ≤ i.toNat := by bv_omega
-                rw [hms1] at this; omega
+                have h := ‹¬ i.toNat < (ms[8 / 8]'_).toNat›
+                rw [hms1] at h; exact Nat.le_antisymm hiLe (Nat.le_of_not_lt h)
               refine hQ 1#64 fsCur mCur (Or.inr rfl) hfsCurLen hmCur (fun _ => ?_)
-              refine ⟨hypsCur, ?_, by omega, fun ctx hall idx hidx =>
-                hholdsCur ctx hall idx (by omega)⟩
-              unfold parseProbW
-              rw [hiEq] at hparse
-              simp only [hps2, ↓reduceIte, hmagic, hnvEq, hnhEq]
-              change (match parseHypsW ps nVars 2 nHyps with
-                | some (hyps, _) => some (nVars, hyps)
-                | none => none) = some (nVars, hypsCur)
-              rw [hparse]
+              refine ⟨hypsCur, parseProbW_of_hyps ps nVars nHyps hypsCur off.toNat hps2 hmagic
+                hnvEq hnhEq (hiEq ▸ hparse), hhypsLen.trans hiEq,
+                fun ctx hall idx hidx => hholdsCur ctx hall idx (hiEq ▸ hidx)⟩
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat
