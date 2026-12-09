@@ -7,6 +7,7 @@ import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbeTest.T.X64DirPreds
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.X64DirPreds
 

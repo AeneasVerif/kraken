@@ -22,12 +22,14 @@ import LeanQbe.T.Logic.ControlComb
 # FrameCalc WP Proof of `kissat_def_kitten_propagate` (`Proofs.Definition.*`)
 
 Provides both:
-- `kissat_def_kitten_propagate_wp_framed` over any `Fr : Fa1Frame` (used by `ShimFa1`)
+- `kissat_def_kitten_propagate_wp_framed` over any `Fr : Fa1Frame`
 - `kissat_def_kitten_propagate_wp` against `defKittenPropagateSpec`
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -37,6 +39,68 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Src.Definition
+
+private theorem dk6_inv_of_set_prop {scr : List (BitVec 32)} {qp' : BitVec 32}
+    (hok : FidK6BufOk scr) (hinv : DefK6Inv scr) :
+    DefK6Inv (scr.set fkhProp qp') ∧ DefK6OrigPres scr (scr.set fkhProp qp') := by
+  have hne : ∀ idx, idx ≠ fkhProp → (scr.set fkhProp qp')[idx]? = scr[idx]? :=
+    fun _ h => List.getElem?_set_ne h.symm
+  have hcl_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat,
+      (scr.set fkhProp qp')[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
+        scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? ∧
+      (scr.set fkhProp qp')[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
+        scr[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? ∧
+      (scr.set fkhProp qp')[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
+        scr[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? :=
+    fun _ _ => ⟨hne _ (by unfold fkhProp; omega), hne _ (by unfold fkhProp; omega),
+      hne _ (by unfold fkhProp; omega)⟩
+  have har_eq : ∀ k, (scr.set fkhProp qp')[4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + k]? =
+      scr[4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + k]? :=
+    fun _ => hne _ (by unfold fkhProp; omega)
+  have hsz_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat,
+      dk6Sz (scr.set fkhProp qp') cid = dk6Sz scr cid := fun cid h => by
+    dsimp only [dk6Sz, dk6Meta]; rw [hne fkhMaxV (by decide), (hcl_eq cid h).2.1]
+  have hlit_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat, ∀ k,
+      dk6Lit (scr.set fkhProp qp') cid k = dk6Lit scr cid k := fun cid h k => by
+    dsimp only [dk6Lit, dk6Off]; rw [hne fkhMaxV (by decide), (hcl_eq cid h).1]
+    have : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat +
+        (scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]?.getD 0#32).toNat + k ≠
+        fkhProp := by unfold fkhProp; omega
+    exact congrArg (fun o => (o.getD 0#32).toNat) (hne _ this)
+  have hbuf' : FidK6BufOk (scr.set fkhProp qp') :=
+    fidK6BufOk_of_pres hok List.length_set (hne fkhMaxV (by decide)) (hne fkhNc (by decide))
+      (hne fkhAlen (by decide)) (hne fkhAcap (by decide))
+      (fun cid h => ⟨(hcl_eq cid h).1, by rw [(hcl_eq cid h).2.1], by rw [(hcl_eq cid h).2.1],
+        (hcl_eq cid h).2.2⟩)
+  refine ⟨⟨hbuf',
+    dk6_clauses_congr (hne _ (by decide)) (hne _ (by decide)) (hne _ (by decide))
+      (hne _ (by decide)) (hne _ (by decide)) hcl_eq (fun k _ => har_eq k) hinv.2.1,
+    dk6_units_congr (hne _ (by decide))
+      (by rw [hne fkhNc (by decide)]; exact Nat.le_refl _) (hne _ (by decide))
+      (fun _ _ => hne _ (by unfold fkhProp; omega))
+      (fun cid h => by rw [(hcl_eq cid h).2.1]) hinv.2.2.1,
+    let ⟨chs, hch⟩ := hinv.2.2.2.1
+    ⟨chs, dk6_watches_congr (hne _ (by decide)) (hne _ (by decide))
+      (by rw [hne fkhNc (by decide)]; exact Nat.le_refl _)
+      (fun _ _ => ⟨hne _ (by unfold fkhProp; omega), hne _ (by unfold fkhProp; omega)⟩)
+      (fun _ _ => ⟨hne _ (by unfold fkhProp; omega), hne _ (by unfold fkhProp; omega)⟩)
+      (fun cid h => ⟨hsz_eq cid h, fun _ => ⟨hlit_eq cid h 0, hlit_eq cid h 1⟩⟩) hch⟩,
+    dk6_trail_congr (hne _ (by decide)) (hne _ (by decide))
+      (by rw [hne fkhNc (by decide)]; exact Nat.le_refl _)
+      (hne _ (by decide)) (hne _ (by decide)) (hne _ (by decide))
+      (fun _ _ => ⟨hne _ (by unfold fkhProp; omega), hne _ (by unfold fkhProp; omega)⟩)
+      (fun _ _ => hne _ (by unfold fkhProp; omega))
+      (fun _ _ => hne _ (by unfold fkhProp; omega))
+      (fun cid h => ⟨hsz_eq cid h, fun j hj => ⟨j, hj, hlit_eq cid h j⟩, fun l ⟨m, hm, hlm⟩ =>
+        ⟨m, by rw [hsz_eq cid h]; exact hm, by rw [hlit_eq cid h m]; exact hlm⟩⟩)
+      hinv.2.2.2.2.1,
+    dk6_flagsClean_congr (hne _ (by decide)) (hne _ (by decide))
+      (fun _ _ => by rw [hne _ (by unfold fkhProp; omega)]) hinv.2.2.2.2.2⟩,
+    ⟨hne fkhOrigNc (by decide), hne fkhMaxV (by decide), fun cid hcid => by
+      have hcid_nc : cid < (scr[fkhNc]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hcid hinv.2.1.2.1
+      refine ⟨by dsimp only [dk6Aux]; rw [hne fkhMaxV (by decide), (hcl_eq cid hcid_nc).2.2],
+        hsz_eq cid hcid_nc, fun k hk => ⟨k, by rw [hsz_eq cid hcid_nc]; exact hk,
+          hlit_eq cid hcid_nc k⟩⟩⟩⟩
 
 /-- Framed FrameCalc WP soundness proof of `kissat_def_kitten_propagate` parameterized by
 `Fr : Fa1Frame`. -/
@@ -65,6 +129,8 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
   let acap := scr0[4207]'h4207
   have hmv_eq : scr0[fkhMaxV]?.getD 0#32 = mv := by
     unfold fkhMaxV; rw [List.getElem?_eq_getElem h4214, Option.getD_some]
+  have hnv_eq : scr0[fkhNv]?.getD 0#32 = nv := by
+    unfold fkhNv; rw [List.getElem?_eq_getElem h4192, Option.getD_some]
   have hac_eq : scr0[fkhAcap]?.getD 0#32 = acap := by
     unfold fkhAcap; rw [List.getElem?_eq_getElem h4207, Option.getD_some]
   have hnc_eq : scr0[fkhNc]?.getD 0#32 = nc := by
@@ -74,16 +140,16 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
   rw [hnc_eq] at hnc_le
   have hbge : 4224 + 47 * mv.toNat ≤ scr0.length := by omega
   have hret_noop : Q (4294967295#32, ()) m0 :=
-    hQ 4294967295#32 scr0 m0 hok rfl (fun _ _ => rfl) (fun _ _ _ => rfl)
-      (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) hm0
+    hQ 4294967295#32 scr0 m0 hok rfl (fun _ _ => rfl) rfl rfl (fun _ _ _ => rfl) rfl rfl
+      (fun _ _ _ => rfl) (fun _ _ _ => rfl) (Nat.le_refl _) (fun _ _ => rfl)
+      (fun hinv => ⟨hinv, dk6_origPres_refl scr0, fun hne => absurd rfl hne⟩) hm0
   have hq_ret : ∀ r (scrb : List (BitVec 32)) mb, FidPropKeep scr0 mv.toNat scrb →
+      DefK6PropPost scr0 r scrb →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) mb → Q (r, ()) mb := by
-    intro r scrb mb hkb hmb
-    refine hQ r scrb mb (fidPropKeep_bufOk hok h4214 hmv_eq hkb) hkb.1 hkb.2.1 hkb.2.2.1
-      hkb.2.2.2.1 ?_ ?_ ?_ hmb
-    · intro i h1 h2; rw [hmv_eq] at h1 h2; exact hkb.2.2.2.2.1 i h1 h2
-    · intro i h1 h2; rw [hmv_eq] at h1 h2; exact hkb.2.2.2.2.2.1 i h1 h2
-    · intro i h1 h2; rw [hmv_eq] at h1 h2; exact hkb.2.2.2.2.2.2 i h1 h2
+    intro r scrb mb hkb hsem hmb
+    refine hQ r scrb mb hkb.buf hkb.len hkb.lo hkb.origNc hkb.lvl hkb.mid1 hkb.tlim hkb.acap
+      hkb.mid2 hkb.hi hkb.nc_le (fun cid hcid => ?_) hsem hmb
+    rw [hmv_eq]; exact (hkb.cl_old cid hcid).2.2
   clear hQ
   unfold Func.wp kissat_def_kitten_propagate_body
   sym =>
@@ -97,6 +163,7 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
         refine wp_loop_group (ts := [i64])
           (fun rem (ticks, ()) m => ∃ scrl : List (BitVec 32), ∃ qp : BitVec 32,
             scrl[4196]? = some qp ∧ FidPropKeep scr0 mv.toNat scrl ∧
+            (DefK6Inv scr0 → DefK6Inv scrl ∧ DefK6OrigPres scr0 scrl) ∧
             rem = mv.toNat - qp.toNat ∧
             (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrl ⋆ R) m)
           ?_ (fun L1 hL1 => by
@@ -105,27 +172,33 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
               ftactic =>
                 exact hL1 (mv.toNat - (scr0[4196]'h4196).toNat) (0#64, ()) m0
                   ⟨scr0, scr0[4196]'h4196, List.getElem?_eq_getElem h4196,
-                    fidPropKeep_refl scr0 mv.toNat, rfl, hm0⟩)
-        rintro L1 rem ⟨ticks, ⟨⟩⟩ m hL1 ⟨scrl, qp, h4196_eq, hkl, hrem, hml⟩
+                    fidPropKeep_refl hok, fun hinv => ⟨hinv, dk6_origPres_refl scr0⟩, rfl, hm0⟩)
+        rintro L1 rem ⟨ticks, ⟨⟩⟩ m hL1 ⟨scrl, qp, h4196_eq, hkl, hseml, hrem, hml⟩
         subst hrem
-        have hll : scrl.length = scr0.length := hkl.1
+        have hll : scrl.length = scr0.length := hkl.len
         have h4196_l : 4196 < scrl.length := by omega
         have h4197_l : 4197 < scrl.length := by omega
         have hqp_eq : scrl[4196]'h4196_l = qp := by
           rw [← Option.some_inj, ← List.getElem?_eq_getElem]; exact h4196_eq
         let invOut : Mem 64 → Prop := fun m1 => ∃ scrb : List (BitVec 32),
           FidPropKeep scr0 mv.toNat scrb ∧
+          (DefK6Inv scr0 → DefK6Inv scrb ∧ DefK6OrigPres scr0 scrb) ∧
           (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) m1
         sym =>
           fsteps_nogrp
           ftactic =>
             refine wp_join0 invOut
-              (fun _ mb ⟨scrb, hkb, hmb⟩ => by
+              (fun _ mb ⟨scrb, hkb, hsemb, hmb⟩ => by
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    exact fidProp_call_add_ticks hTicks hFr hmin (by framecalc) hkb
-                      (fun scrc mc hkc _ hmc => hq_ret 4294967295#32 scrc mc hkc hmc))
+                    exact fidProp_call_add_ticks hTicks hmv_eq hFr hmin (by framecalc) hkb
+                      (fun tk' mc hkc _ hmc =>
+                        hq_ret 4294967295#32 _ mc hkc (fun hinv0 => by
+                          have ⟨hinvb, horigb⟩ := hsemb hinv0
+                          have ⟨hinvc, horigc⟩ := dk6_inv_of_set_ticks (tk := tk') hkb.buf hinvb
+                          exact ⟨hinvc, dk6_origPres_trans horigb horigc,
+                            fun hne => absurd rfl hne⟩) hmc))
               ?_
             intro J1 hJ1
             sym =>
@@ -142,81 +215,127 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
                     subst hx
                     change (scrl.set 4196 (scrl[4196] + 1#32))[4196]? = some (qp + 1#32)
                     rw [List.getElem?_set_self h4196_l, hqp_eq]
+                  have hset_eq : ∀ x : List (BitVec 32),
+                      x = scrl.set (16784 / 4) (scrl[4196] + 1#32) →
+                      x = scrl.set fkhProp (qp + 1#32) := fun x hx => by
+                    rw [hx, hqp_eq]; rfl
+                  have hk_p : ∀ x : List (BitVec 32),
+                      x = scrl.set (16784 / 4) (scrl[4196] + 1#32) →
+                      FidPropKeep scr0 mv.toNat x := fun x hx => by
+                    rw [hset_eq x hx]; exact fidPropKeep_set_noncl hmv_eq hkl (Or.inl rfl)
+                  have hsem_p : ∀ x : List (BitVec 32),
+                      x = scrl.set (16784 / 4) (scrl[4196] + 1#32) →
+                      (DefK6Inv scr0 → DefK6Inv x ∧ DefK6OrigPres scr0 x) := fun x hx hinv0 => by
+                    rw [hset_eq x hx]
+                    have ⟨hinvl, horigl⟩ := hseml hinv0
+                    have ⟨hinvp, horigp⟩ := dk6_inv_of_set_prop (qp' := qp + 1#32) hkl.buf hinvl
+                    exact ⟨hinvp, dk6_origPres_trans horigl horigp⟩
                   refine hL1 (mv.toNat - (qp + 1#32).toNat) (ticks, ()) _ (by omega)
-                    ⟨_, qp + 1#32, h4196_1 _ (by assumption), ?_, rfl, by framecalc⟩
-                  exact fidPropKeep_eq_hdr (by assumption) (Or.inl rfl) hkl
+                    ⟨_, qp + 1#32, h4196_1 _ (by assumption), hk_p _ (by assumption),
+                      hsem_p _ (by assumption), rfl, by framecalc⟩
               · ftactic =>
                   have hqp_lt : qp.toNat < mv.toNat := by
-                    have hhc : (scrl[16784 / 4]).toNat < mv.toNat := by assumption
-                    change (scrl[4196]'h4196_l).toNat < mv.toNat at hhc
+                    have hhc : (scrl[4196]'h4196_l).toNat < mv.toNat := by assumption
+                    rwa [hqp_eq] at hhc
+                  have hqp_te : qp.toNat < (scrl[4197]'h4197_l).toNat := by
+                    have hhc : (scrl[4196]'h4196_l).toNat < (scrl[4197]'h4197_l).toNat := by
+                      assumption
                     rwa [hqp_eq] at hhc
                   have hqp1 : (qp + 1#32).toNat = qp.toNat + 1 := fa1_bv32_add1 (by omega)
-                  have htr_n : (4224#32 + 5#32 * mv + qp).toNat =
-                      4224 + 5 * mv.toNat + qp.toNat :=
-                    fa1_k6_off_add mv qp (k := 5) hmv_hi (by decide) (by omega)
-                  have htr_lt : (4224#32 + 5#32 * mv + qp).toNat < scrl.length := by
-                    rw [hll, htr_n]; exact fidProp_k_lt 5 (by omega) hmv_lo hbge
-                  have htr_mod : (4224 + 5 % 2 ^ 32 * mv.toNat + scrl[4196].toNat) % 2 ^ 32 =
-                      (4224#32 + 5#32 * mv + qp).toNat := by
-                    change (4224 + 5 % 2 ^ 32 * mv.toNat +
-                      (scrl[4196]'h4196_l).toNat) % 2 ^ 32 = _
-                    rw [hqp_eq, htr_n]; apply Nat.mod_eq_of_lt; omega
-                  let plit := scrl[(4224#32 + 5#32 * mv + qp).toNat]'htr_lt
-                  have hplit_eq : scrl[(4224 + 5 % 2 ^ 32 * mv.toNat + scrl[4196].toNat) %
-                      2 ^ 32]'(by rw [htr_mod]; exact htr_lt) = plit := by
-                    rw [← Option.some_inj,
-                      ← List.getElem?_eq_getElem (by rw [htr_mod]; exact htr_lt),
-                      htr_mod, List.getElem?_eq_getElem htr_lt]
+                  have htr_lt : 4224 + 5 * mv.toNat + qp.toNat < scrl.length := by
+                    rw [hll]; omega
+                  let plit := scrl[4224 + 5 * mv.toNat + qp.toNat]'htr_lt
+                  have hplit_raw : ∀ h',
+                      scrl[4224 + 5 * mv.toNat + (scrl[4196]'h4196_l).toNat]'h' = plit := by
+                    intro h'; dsimp only [plit]; simp only [hqp_eq]
                   have hplit_lt : plit.toNat < 2 * nv.toNat := by
                     have hnot : ¬ (nv <<< 1#32).toNat ≤
-                        (scrl[(4224 + 5 % 2 ^ 32 * mv.toNat + scrl[4196].toNat) %
-                          2 ^ 32]'(by rw [htr_mod]; exact htr_lt)).toNat := by assumption
-                    rw [hplit_eq, fa1_bv32_shl1 (x := nv) (by omega)] at hnot; omega
+                        (scrl[4224 + 5 * mv.toNat + (scrl[4196]'h4196_l).toNat]'(by
+                          rw [hqp_eq]; exact htr_lt)).toNat := by assumption
+                    rw [hplit_raw, fa1_bv32_shl1 (x := nv) (by omega)] at hnot; omega
                   let flit := plit ^^^ 1#32
                   have hflit_lt : flit.toNat < 2 * nv.toNat :=
                     fa1_bv32_xor1_lt plit hplit_lt
-                  have hwh_n : (4224#32 + 11#32 * mv + flit).toNat =
-                      4224 + 11 * mv.toNat + flit.toNat :=
-                    fa1_k6_off_add mv flit (k := 11) hmv_hi (by decide) (by omega)
-                  have hwh_lt : ∀ x : List (BitVec 32),
-                      x = scrl.set (16784 / 4) (scrl[4196] + 1#32) →
-                      (4224#32 + 11#32 * mv + flit).toNat < x.length := fun x hx => by
-                    subst hx; rw [List.length_set, hll, hwh_n]
-                    exact fidProp_k_lt 11 (by omega) hmv_lo hbge
-                  have hwh_lt' := hwh_lt _ (by assumption)
                   have h4196_1 : ∀ x : List (BitVec 32),
-                      x = scrl.set (16784 / 4) (scrl[4196] + 1#32) →
+                      x = scrl.set 4196 (scrl[4196] + 1#32) →
                       x[4196]? = some (qp + 1#32) := fun x hx => by
                     subst hx
-                    change (scrl.set 4196 (scrl[4196] + 1#32))[4196]? = some (qp + 1#32)
                     rw [List.getElem?_set_self h4196_l, hqp_eq]
                   have h4196_p := h4196_1 _ (by assumption)
+                  have hset_eq : ∀ x : List (BitVec 32),
+                      x = scrl.set 4196 (scrl[4196] + 1#32) →
+                      x = scrl.set fkhProp (qp + 1#32) := fun x hx => by
+                    rw [hx, hqp_eq]; rfl
                   have hk_p : ∀ x : List (BitVec 32),
-                      x = scrl.set (16784 / 4) (scrl[4196] + 1#32) →
-                      FidPropKeep scr0 mv.toNat x := fun x hx =>
-                    fidPropKeep_eq_hdr hx (Or.inl rfl) hkl
+                      x = scrl.set 4196 (scrl[4196] + 1#32) →
+                      FidPropKeep scr0 mv.toNat x := fun x hx => by
+                    rw [hset_eq x hx]; exact fidPropKeep_set_noncl hmv_eq hkl (Or.inl rfl)
                   have hk_p' := hk_p _ (by assumption)
+                  have hset_p := hset_eq _ (by assumption)
                   have hmv4 : (mv <<< 2#32).toNat = 4 * mv.toNat :=
                     fa1_bv32_shl2 (x := mv) (by omega)
-                  have hqp_raw : ∀ h' : 4196 < scrl.length, scrl[4196]'h' = qp :=
-                    fun _ => hqp_eq
+                  let flit_raw := scrl[4224 + 5 * mv.toNat + (scrl[4196]'h4196_l).toNat]'(by
+                    rw [hqp_eq]; exact htr_lt) ^^^ 1#32
+                  have hflit_raw_eq : flit_raw = flit := by
+                    dsimp only [flit_raw, flit]; rw [hplit_raw]
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      simp only [hqp_raw]
                       refine fidProp_watch_loop_wp Γ Fr h hp R Q X scr0 _ (mv <<< 2#32)
-                        flit _ ticks L1 _ hTicks hAssign hFr hok h4214 hmv_lo hmv_hi hnv_le
-                        hnc_le hfit hbge hcap_lt hmv4 hflit_lt hk_p' ?_
-                        (fun scrb ticks' mb hkb h4196b hmb => by
+                        flit_raw _ ticks L1 _ hTicks hAssign hFr hok h4214 hmv_lo hmv_hi hnv_le
+                        hnc_le hfit hbge hcap_lt hmv4 (hflit_raw_eq.symm ▸ hflit_lt) hk_p' ?_ ?_
+                        (fun scrb ticks' mb hkb hsemb h4196b hmb => by
                           sym =>
                             fsteps
                             ftactic =>
                               exact hL1 (mv.toNat - (qp + 1#32).toNat) (ticks', ()) mb
-                                (by omega) ⟨scrb, qp + 1#32, h4196b.trans h4196_p, hkb, rfl, hmb⟩)
+                                (by omega)
+                                ⟨scrb, qp + 1#32, h4196b.trans h4196_p, hkb, hsemb, rfl, hmb⟩)
                         hq_ret
-                      framecalc
-              · ftactic => exact ⟨scrl, hkl, hml⟩
-              · ftactic => exact ⟨scrl, hkl, hml⟩
+                      · intro hinv0
+                        have ⟨hinvl, horigl⟩ := hseml hinv0
+                        have ⟨hinvp, horigp⟩ := dk6_inv_of_set_prop (qp' := qp + 1#32) hkl.buf hinvl
+                        have hmvl := fidPropKeep_mv hmv_eq hkl
+                        have hnvl : scrl[fkhNv]?.getD 0#32 = nv := by
+                          rw [hkl.lo fkhNv (by decide), hnv_eq]
+                        have hqp_te' : qp.toNat < (scrl[fkhTrlEnd]?.getD 0#32).toNat := by
+                          unfold fkhTrlEnd
+                          rw [List.getElem?_eq_getElem h4197_l, Option.getD_some]; exact hqp_te
+                        have htr_i := hinvl.2.2.2.2.1.2.2.2.2.2.1 qp.toNat hqp_te'
+                        rw [hmvl] at htr_i
+                        have hplit_gd : scrl[4224 + 5 * mv.toNat + qp.toNat]?.getD 0#32 = plit := by
+                          dsimp only [plit]; rw [List.getElem?_eq_getElem htr_lt, Option.getD_some]
+                        have hflit_n : flit.toNat = plit.toNat ^^^ 1 := by
+                          dsimp only [flit]; rw [fa1_bv32_xor1_toNat, fa1_nat_xor1_eq]
+                        have hfalse_l :
+                            scrl[4224 + 9 * mv.toNat + flit.toNat]?.getD 0#32 = 2#32 := by
+                          rw [hflit_n, ← hplit_gd]; exact htr_i.2.2.1
+                        have hfalse_p :
+                            (scrl.set fkhProp (qp + 1#32))[4224 + 9 * mv.toNat +
+                              flit.toNat]?.getD 0#32 = 2#32 := by
+                          rw [List.getElem?_set_ne (by unfold fkhProp; omega)]; exact hfalse_l
+                        have hinit := propWatchSem_init (scr0 := scr0) (nc0 := nc) (flit := flit)
+                          (by rw [List.getElem?_set_ne (by decide)]; exact hmvl) hnc_le hmv_hi hinvp
+                          (dk6_origPres_trans horigl horigp)
+                          (by rw [List.getElem?_set_ne (by decide), hnvl]; exact hflit_lt) hfalse_p
+                        have hfin : ∀ (x : List (BitVec 32)),
+                            x = scrl.set fkhProp (qp + 1#32) →
+                            ∀ h', PropWatchSem scr0 x mv nc flit_raw 4294967295#32
+                              (x[4224 + 11 * mv.toNat + flit_raw.toNat]'h') := by
+                          rintro x rfl h'
+                          have hwh_eq :
+                              (scrl.set fkhProp (qp + 1#32))[4224 + 11 * mv.toNat +
+                                flit_raw.toNat]'h' =
+                              (scrl.set fkhProp (qp + 1#32))[4224 + 11 * mv.toNat +
+                                flit.toNat]?.getD 0#32 := by
+                            rw [List.getElem?_eq_getElem (by rw [List.length_set, hll]; omega),
+                              Option.getD_some]
+                            simp only [hflit_raw_eq]
+                          rw [hwh_eq]; exact hflit_raw_eq.symm ▸ hinit
+                        exact hfin _ hset_p _
+                      · framecalc
+              · ftactic => exact ⟨scrl, hkl, hseml, hml⟩
+              · ftactic => exact ⟨scrl, hkl, hseml, hml⟩
 
 /-- FrameCalc WP soundness proof of `kissat_def_kitten_propagate` against
 `defKittenPropagateSpec`. -/
@@ -228,7 +347,8 @@ public theorem kissat_def_kitten_propagate_wp (Γ : Env)
   fun a m Q X hs =>
     kissat_def_kitten_propagate_wp_framed Γ (fun _ _ _ _ => True)
       (fun a m Q X ⟨h, scr, R, hmin, _, hm, hQ⟩ => hTicks a m Q X ⟨h, scr, R, hmin, hm, hQ⟩)
-      (fun a m Q X ⟨h, scr, R, hok, _, hm, hQ⟩ => hAssign a m Q X ⟨h, scr, R, hok, hm, hQ⟩)
+      (fun a m Q X ⟨h, scr, R, hok, _, hm, hQ⟩ =>
+        hAssign a m Q X ⟨h, scr, R, hok, hm, fun scr' m' h1 h2 _ h3 hm' => hQ scr' m' h1 h2 h3 hm'⟩)
       a m Q X (defKittenPropagateSpec_le_with a m Q X hs)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

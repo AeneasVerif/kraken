@@ -19,6 +19,8 @@ Proves `Func.wp` (`<= std3`, `0` `sorry`) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 
@@ -94,14 +96,27 @@ private theorem ret_c64_t {Γ : Env} {cfg : RwCfg} {s : RwState} {w : BitVec 32}
   refine wp_call_of_spec _ _ (hConst (cfg.stPtr, w, v, ()) m _ X ?_)
   refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
   intro res s' m' hInv' hExt' hm' hres
-  sym => fsteps_nogrp; ftactic =>
   refine hBox.hQ res s' m' hInv' hExt' hm' ?_
   intro hne; obtain ⟨_, hlt, e', hget, he⟩ := hres hne
   exact ⟨hlt, e', hget, fun env => by rw [he env, hev env]⟩
 
-private theorem ndW_at {s : RwState} {k i : Nat} {h : i < s.outNd.length}
-    (hi : i = k) : (s.outNd[i]'h).toNat = ndW s.outNd k := by
-  subst hi; exact (ndW_of_getElem h).symm
+private theorem ndW_eq_of_getElem {nd : List (BitVec 32)} {k : Nat} {hk : k < nd.length}
+    {c : BitVec 32} (h : nd[k]'hk = c) : ndW nd k = c.toNat := by
+  rw [ndW_of_getElem hk, h]
+
+private theorem outDag_ok_bounds {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
+    {x : Nat} (hx : x < s.nn) :
+    x < s.ok0.length ∧ x < s.ok1.length := by
+  rw [hInv.ok0Len, hInv.ok1Len]
+  exact ⟨Nat.lt_of_lt_of_le hx hInv.nnLe, Nat.lt_of_lt_of_le hx hInv.nnLe⟩
+
+private theorem outDag_nd_bounds {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
+    {x : Nat} (hx : x < s.nn) :
+    5 * x < s.outNd.length ∧ 5 * x + 1 < s.outNd.length ∧
+    5 * x + 2 < s.outNd.length ∧ 5 * x + 3 < s.outNd.length := by
+  have hle := Nat.lt_of_lt_of_le hx hInv.nnLe
+  rw [hInv.outNdLen]
+  exact ⟨by omega, by omega, by omega, by omega⟩
 
 private theorem ret_finish_bv_t {Γ : Env} {cfg : RwCfg} {s s0 : RwState} {w idx : BitVec 32}
     {eNode eT : BVExpr w.toNat} {k0 k1 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -120,7 +135,6 @@ private theorem ret_finish_bv_t {Γ : Env} {cfg : RwCfg} {s s0 : RwState} {w idx
   · intro hne; obtain ⟨hlt, hget⟩ := hraw hne
     exact ⟨hlt, eNode, hget, fun env => by rw [hev env]; exact hkb env⟩
   · intro res s' m' hInv' hExt' hm' hres
-    sym => fsteps_nogrp; ftactic =>
     refine hBox.hQ res s' m' hInv' (hExt.trans hExt') hm' ?_
     intro hner
     obtain ⟨hnei, hltr, e0, er, hg0, hgr, hevr⟩ := hres hner
@@ -141,7 +155,6 @@ private theorem ret_raw_t {Γ : Env} {cfg : RwCfg} {s : RwState}
   refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, op, w, a, b, 0#32, ()) m _ X ?_)
   refine ⟨cfg, s, .bv w.toNat eT, R, rfl, hBox.hCfg, hBox.hInv, hm, hwf, hdec, ?_⟩
   intro res s' m' hInv' hExt' hm' hres
-  sym => fsteps_nogrp; ftactic =>
   refine hBox.hQ res s' m' hInv' hExt' hm' ?_
   intro hne; obtain ⟨hlt, hgr⟩ := hres hne
   exact ⟨hlt, eT, hgr, fun _ => rfl⟩
@@ -217,17 +230,17 @@ private theorem shift_const_const_wp (isShl : Bool) {Γ : Env} {cfg : RwCfg} {s 
           exact ⟨rfl, fun env => by
             rw [hsh env]
             first
-              | exact bv_shiftRight_ge _ _ (by rw [hsv_ev env]; omega)
-              | exact bv_shiftLeft_ge _ _ (by rw [hsv_ev env]; omega)⟩
+              | exact bv_shiftRight_ge _ _ (by rw [hsv_ev env]; wnf_omega)
+              | exact bv_shiftLeft_ge _ _ (by rw [hsv_ev env]; wnf_omega)⟩
       · ftactic =>
           have h : ¬ w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
           exact ⟨rfl, fun env => by
             rw [hsh env, hcva env,
-              show sv.toNat % 64 = sv.toNat from Nat.mod_eq_of_lt (by omega)]
+              show sv.toNat % 64 = sv.toNat from Nat.mod_eq_of_lt (by wnf_omega)]
             simpa only [ok_getElem_eq_getD ha_ok1] using by
               first
-                | exact bv_shiftRight_const_lt hw64 _ (eb.eval env) sv (hsv_ev env) (by omega)
-                | exact bv_shiftLeft_const_lt hw64 _ (eb.eval env) sv (hsv_ev env) (by omega)⟩
+                | exact bv_shiftRight_const_lt hw64 _ (eb.eval env) sv (hsv_ev env) (by wnf_omega)
+                | exact bv_shiftLeft_const_lt hw64 _ (eb.eval env) sv (hsv_ev env) (by wnf_omega)⟩
 
 private theorem ashr_const_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     {w a : BitVec 32} {bw : Nat} {ea eT : BVExpr w.toNat} {eb : BVExpr bw}
@@ -294,9 +307,9 @@ private theorem shl_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     Nat.pos_of_ne_zero (fun hz => hsne (BitVec.eq_of_toNat_eq hz))
   let k32 : BitVec 32 := BitVec.setWidth 32 sv
   have hk_nat : k32.toNat = sv.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega)]
   have hwk_nat : (w - k32).toNat = w.toNat - sv.toNat := by
-    rw [BitVec.toNat_sub, hk_nat]; omega
+    rw [BitVec.toNat_sub, hk_nat]; wnf_omega
   have ⟨hta, _, _⟩ := outDag_bv_info hBox.hInv ha hga
   have hwf_hi := nodeArgsOk_extract (inBs := cfg.inBs)
     (nc := s.nc) (w := (w - k32).toNat) (a := 0) ha hta
@@ -328,10 +341,10 @@ private theorem shl_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
           rw [(hExt2.ndEq hi.toNat hhi_lt1).2]; exact hghi1
         have ⟨ht_hi, hw_hi, _⟩ := outDag_bv_info hInv2 hhi_lt2 hghi2
         have ⟨ht_lo, hw_lo, _⟩ := outDag_bv_info hInv2 hlo_lt2 hglo
-        have hsum : w.toNat = (w - k32).toNat + k32.toNat := by omega
+        have hsum : w.toNat = (w - k32).toNat + k32.toNat := by wnf_omega
         have hwf_app := nodeArgsOk_append (inBs := cfg.inBs)
           (nc := s2.nc) (w := w.toNat) hhi_lt2 hlo_lt2 ht_hi ht_lo
-          (by rw [hw_hi, hw_lo]; omega)
+          (by rw [hw_hi, hw_lo]; exact hsum.symm)
         have hdec_app : decodeNode cfg.vars s2.cwMap s2.ndMap
             17 w.toNat hi.toNat lo.toNat 0 =
             some (.bv w.toNat (.append (.extract 0 (w - k32).toNat ea) elo hsum)) := by
@@ -351,7 +364,8 @@ private theorem shl_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
         exact ret_finish_bv_t hFin hBox hInv3 ((hExt1.trans hExt2).trans hExt3) hm3a hres_app
           happ_ev fun env => kb_low_zeros fun j hjk => by
             rw [← happ_ev env, bv_eval_append_getLsbD,
-              ite_eq_left_of_eq_true _ _ (eq_true hjk), hevlo env]; simp
+              ite_eq_left_of_eq_true _ _ (eq_true hjk), hevlo env]
+            exact BitVec.getLsbD_zero
 
 private abbrev ushrVarConstExpr (stPtr : BitVec 64) (w a k : BitVec 32) (m : BitVec 64) :
     Expr Val Cont [i32] :=
@@ -393,9 +407,9 @@ private theorem ushr_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     Nat.pos_of_ne_zero (fun hz => hsne (BitVec.eq_of_toNat_eq hz))
   let k32 : BitVec 32 := BitVec.setWidth 32 sv
   have hk_nat : k32.toNat = sv.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega)]
   have hwk_nat : (w - k32).toNat = w.toNat - sv.toNat := by
-    rw [BitVec.toNat_sub, hk_nat]; omega
+    rw [BitVec.toNat_sub, hk_nat]; wnf_omega
   refine wp_call_of_spec _ _ (hConst (cfg.stPtr, k32, 0#64, ()) m7 _ X ?_)
   refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
   intro hi s1 m1a hInv1 hExt1 hm1a hres_hi
@@ -430,10 +444,10 @@ private theorem ushr_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
           rw [(hExt2.ndEq hi.toNat hhi_lt1).2]; exact hghi1
         have ⟨ht_hi, hw_hi, _⟩ := outDag_bv_info hInv2 hhi_lt2 hghi2
         have ⟨ht_lo, hw_lo, _⟩ := outDag_bv_info hInv2 hlo_lt2 hglo
-        have hsum : w.toNat = k32.toNat + (w - k32).toNat := by omega
+        have hsum : w.toNat = k32.toNat + (w - k32).toNat := by wnf_omega
         have hwf_app := nodeArgsOk_append (inBs := cfg.inBs)
           (nc := s2.nc) (w := w.toNat) hhi_lt2 hlo_lt2 ht_hi ht_lo
-          (by rw [hw_hi, hw_lo]; omega)
+          (by rw [hw_hi, hw_lo]; exact hsum.symm)
         have hdec_app : decodeNode cfg.vars s2.cwMap s2.ndMap
             17 w.toNat hi.toNat lo.toNat 0 =
             some (.bv w.toNat
@@ -455,7 +469,8 @@ private theorem ushr_var_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
         exact ret_finish_bv_t hFin hBox hInv3 ((hExt1.trans hExt2).trans hExt3) hm3a hres_app
           happ_ev fun env => kb_high_zeros fun j hjge _ => by
             rw [← happ_ev env, bv_eval_append_getLsbD,
-              ite_eq_right_of_eq_false _ _ (eq_false (by omega)), hevhi env]; simp
+              ite_eq_right_of_eq_false _ _ (eq_false (by wnf_omega)), hevhi env]
+            exact BitVec.getLsbD_zero
 
 /-! ## 3. WP Proof for `rw_opt_shift_un` -/
 
@@ -523,9 +538,7 @@ private theorem opt_unary_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     wp Γ Q X (optUnaryConstExpr cfg op w a b ac J) m2 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hok1Len := hBox.hInv.ok1Len
-  obtain ⟨_, _, _, _, _, _, _, _, _, hda8, hma8⟩ :=
-    rw_idx_arith hndCapLt (by omega : a.toNat < cfg.ndCap)
-  have ha_ok1 : a.toNat < s.ok1.length := by rw [hok1Len]; omega
+  have ha_ok1 := (outDag_ok_bounds hBox.hInv ha).2
   let va := s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat
   have hdecU := decode_bvUn_eq hga hdec
   have hRet : ∀ (f64 : BitVec 64 → BitVec 64) {uop : BVUnOp}, ac = true → eT = .un uop ea →
@@ -533,7 +546,7 @@ private theorem opt_unary_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
       wp Γ Q X (emitC64RetExpr cfg.stPtr (.var w) (.var (f64 va))) m2 :=
     fun f64 {_} hact he hf64 => ret_c64_t hConst hBox hm (f64 va)
       (unary_const_op_ev f64 hBox.hInv hw64 ha ha_ok1 hga (hac hact).2 he hf64)
-  unfold RwMem rwStWords at hm
+  unfold RwMem at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -548,7 +561,7 @@ private theorem opt_unary_const_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
         refine wp_call_of_spec _ _
           (hAshr (va, w, BitVec.setWidth 64 b, ()) m2 _ X ⟨hw64, ?_⟩)
         rw [show (BitVec.setWidth 64 b).toNat = b.toNat by
-          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]]
+          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega)]]
         exact hRet (evAshr64 · w.toNat b.toNat) (by assumption)
           (hdecU.2.2.1 (by rw [‹op = 13#32›]; rfl)) (evAshr64_eq hw64 · b.toNat)
     · ftactic =>
@@ -634,13 +647,9 @@ private theorem opt_shift_bconst_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     wp Γ Q X (optShiftBconstExpr cfg op w a b bw32 ac bc J) m7 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hok1Len := hBox.hInv.ok1Len
-  obtain ⟨_, _, _, _, _, _, _, _, _, hda8, hma8⟩ :=
-    rw_idx_arith hndCapLt (by omega : a.toNat < cfg.ndCap)
-  obtain ⟨_, _, _, _, _, _, _, _, _, hdb8, hmb8⟩ :=
-    rw_idx_arith hndCapLt (by omega : b.toNat < cfg.ndCap)
-  have ha_ok1 : a.toNat < s.ok1.length := by rw [hok1Len]; omega
-  have hb_ok1 : b.toNat < s.ok1.length := by rw [hok1Len]; omega
-  unfold RwMem rwStWords at hm
+  have ha_ok1 := (outDag_ok_bounds hBox.hInv ha).2
+  have hb_ok1 := (outDag_ok_bounds hBox.hInv hb).2
+  unfold RwMem at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -663,7 +672,7 @@ private theorem opt_shift_bconst_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
               refine hBox.hQ a s m7 hBox.hInv (OutDagExt.refl s) hm ?_
               intro _; refine ⟨ha, ea, hga, fun env => ?_⟩
               have hc3 : op.toNat = opShl ∨ op.toNat = opUshr ∨ op.toNat = opAshr := by
-                unfold opShl opUshr opAshr at *; omega
+                unfold opShl opUshr opAshr at *; wnf_omega
               rcases hc3 with h | h | h
               · rw [hshl h env, bv_shiftLeft_zero _ _ (hsv0 env)]
               · rw [hushr h env, bv_shiftRight_zero _ _ (hsv0 env)]
@@ -678,27 +687,27 @@ private theorem opt_shift_bconst_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
               have hop21 : op.toNat = opAshr := by
                 have : op.toNat ≠ 19 := fun h => ‹op ≠ 19#32› (BitVec.eq_of_toNat_eq h)
                 have : op.toNat ≠ 20 := fun h => ‹op ≠ 20#32› (BitVec.eq_of_toNat_eq h)
-                unfold opShl opAshr at *; omega
+                unfold opShl opAshr at *; wnf_omega
               exact ashr_const_const_wp hAshr hConst hBox hm hw64 ha ha_ok1 hga
                 (hac ‹ac = true›).2 (hashr hop21) hsv_ev
           · ftactic =>
               have h : w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
               exact ret_c64_t hConst hBox hm 0#64 (fun env => by
                 rw [hshl (by rw [‹op = 19#32›]; rfl) env]
-                exact bv_shiftLeft_ge _ _ (by rw [hsv_ev env]; omega))
+                exact bv_shiftLeft_ge _ _ (by rw [hsv_ev env]; wnf_omega))
           · ftactic =>
               have h : ¬ w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
               exact shl_var_const_wp hMask hRaw hConst hFin hBox hm hw64 ha hga
-                ‹sv ≠ 0#64› (by omega) (hshl (by rw [‹op = 19#32›]; rfl)) hsv_ev
+                ‹sv ≠ 0#64› (by wnf_omega) (hshl (by rw [‹op = 19#32›]; rfl)) hsv_ev
           · ftactic =>
               have h : w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
               exact ret_c64_t hConst hBox hm 0#64 (fun env => by
                 rw [hushr (by rw [‹op = 20#32›]; rfl) env]
-                exact bv_shiftRight_ge _ _ (by rw [hsv_ev env]; omega))
+                exact bv_shiftRight_ge _ _ (by rw [hsv_ev env]; wnf_omega))
           · ftactic =>
               have h : ¬ w.toNat % 2 ^ 64 ≤ sv.toNat := by assumption
               exact ushr_var_const_wp hMask hRaw hConst hFin hBox hm hw64 ha hga
-                ‹sv ≠ 0#64› (by omega) (hushr (by rw [‹op = 20#32›]; rfl)) hsv_ev
+                ‹sv ≠ 0#64› (by wnf_omega) (hushr (by rw [‹op = 20#32›]; rfl)) hsv_ev
           · ftactic => exact rfl
     · ftactic => exact rfl
 
@@ -725,10 +734,9 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
       NodeArgsOk cfg.inBs s.nc s.nn s.outNd op.toNat w.toNat a.toNat b.toNat 0 ∧
       decodeNode cfg.vars s.cwMap s.ndMap op.toNat w.toNat a.toNat b.toNat 0 =
         some (.bv w.toNat eT) := ⟨hga, hwf, hdec⟩
+  have ha_ok1 := (outDag_ok_bounds hInv ha).2
+  have ⟨_, _, ha_nd2, _⟩ := outDag_nd_bounds hInv ha
   clear hCfg hInv hga hwf hdec hQ
-  obtain ⟨_, hda0, hma0, _, _, hda2, hma2, _, _, hda8, hma8⟩ :=
-    rw_idx_arith hndCapLt (by omega : a.toNat < cfg.ndCap)
-  have ha_ok1 : a.toNat < s.ok1.length := by rw [hok1Len]; omega
   unfold RwMem rwStWords at hm
   sym =>
     fsteps_nogrp
@@ -750,7 +758,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hw64 : w.toNat ≤ 64 := by bv_omega
+                    have hw64 : w.toNat ≤ 64 := by wnf_omega
                     refine wp_call_of_spec _ _ (hMask (w, ()) m2 _ X ?_)
                     dsimp only [rwMask64Spec]
                     let m := mask64 w.toNat
@@ -764,7 +772,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                       refine wp_join_state (ts := []) (fun _ : Unit => ())
                         (fun _ m4 => m4 = m3) ?_ ?_
                       · intro _J4 _ m4 rfl
-                        sym => fsteps_nogrp; ftactic => exact hJF () m4 rfl
+                        exact hJF () m4 rfl
                       · intro J4 hJ4
                         -- Short-circuit `op == SHL || op == USHR || op == ASHR`
                         refine wp_join_state (ts := []) (fun _ : Unit => ())
@@ -773,19 +781,14 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                           obtain ⟨hga, hwf, hdec⟩ := hMeta
                           obtain ⟨hb, bw, eb, hgb, hwb, hshl, hushr, hashr⟩ :=
                             decode_shift_eq hBox.hInv hga hsh_rng.1 hsh_rng.2 hwf hdec
-                          clear hda0 hma0 hda2 hma2
-                          obtain ⟨_, _, _, hdb1, hmb1, _, _, _, _, hdb8, hmb8⟩ :=
-                            rw_idx_arith hndCapLt (by omega : b.toNat < cfg.ndCap)
-                          have hb_ok1 : b.toNat < s.ok1.length := by rw [hok1Len]; omega
+                          have ⟨_, hb_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv hb
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              generalize hbw_eq :
-                                s.outNd[((BitVec.setWidth 64 b * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-                                  rw [hdb1]; omega) = bw32
+                              generalize hbw_eq : s.outNd[5 * b.toNat + 1]'hb_nd1 = bw32
                               have hbw_nat : bw32.toNat = bw := by
-                                rw [← hbw_eq, ← hwb]; exact ndW_at hdb1
-                              clear hbw_eq hdb1 hmb1
+                                rw [← hwb, ← ndW_eq_of_getElem hbw_eq]
+                              clear hbw_eq
                               -- Join `bc = (bw <= 64) && rw_is_const(st, b, bw)`
                               refine wp_join_state (ts := [Ty.bool]) (fun bc : Bool => (bc, ()))
                                 (fun bc m5 => m5 = mS ∧
@@ -805,7 +808,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                                     refine wp_join_state (ts := []) (fun _ : Unit => ())
                                       (fun _ m8 => m8 = m7) ?_ ?_
                                     · intro _J7 _ m8 rfl
-                                      sym => fsteps_nogrp; ftactic => exact hJ4 () m8 rfl
+                                      exact hJ4 () m8 rfl
                                     · intro J7 hJ7
                                       exact opt_shift_bconst_wp hMask hAshr hRaw hConst hFin
                                         hBox hm hw64 hsh_rng ha hb hga hgb hbw_nat
@@ -846,7 +849,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                                                 from hz]; rfl
                                           have hc3 : op.toNat = opShl ∨ op.toNat = opUshr ∨
                                               op.toNat = opAshr := by
-                                            unfold opShl opUshr opAshr at *; omega
+                                            unfold opShl opUshr opAshr at *; wnf_omega
                                           rcases hc3 with h | h | h
                                           · rw [hshl h env, hva0]; exact bv_zero_shiftLeft _
                                           · rw [hushr h env, hva0]; exact bv_zero_shiftRight _
@@ -857,9 +860,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have hbw64 : bw ≤ 64 := by
-                                        have : bw32.toNat ≤ 64 := by bv_omega
-                                        omega
+                                      have hbw64 : bw ≤ 64 := by wnf_omega
                                       refine wp_call_of_spec _ _
                                         (hIsC (cfg.stPtr, b, bw32, ()) mS _ X ?_)
                                       refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, hb, ?_⟩
@@ -898,7 +899,7 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
                   have he := (decode_bvUn_eq hMeta.1 hMeta.2.2).2.2.1 h13
                   exact hBox.hQ a s m1 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
                     ⟨ha, ea, hMeta.1, fun env => by
-                      rw [he, hb0]; simp only [BVExpr.eval, BVUnOp.eval]
+                      rw [he, hb0]; dsimp only [BVExpr.eval, BVUnOp.eval]
                       exact (rw_ashrc_zero _).symm⟩)
               · ftactic => exact hJ2 () m1 rfl
               · ftactic => exact hJ2 () m1 rfl
@@ -911,16 +912,16 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
               exact hBox.hQ a s mR hBox.hInv (OutDagExt.refl s) hm (fun _ =>
                 ⟨ha, ea, hMeta.1, fun env => by
                   rcases hrot with h | h
-                  · rw [hU.1 h]; simp only [BVExpr.eval, BVUnOp.eval]
+                  · rw [hU.1 h]; dsimp only [BVExpr.eval, BVUnOp.eval]
                     exact (bv_rotl_mod_zero _ hmod).symm
-                  · rw [hU.2.1 h]; simp only [BVExpr.eval, BVUnOp.eval]
+                  · rw [hU.2.1 h]; dsimp only [BVExpr.eval, BVUnOp.eval]
                     exact (bv_rotr_mod_zero _ hmod).symm⟩)
             sym =>
               fsteps_nogrp
               · ftactic => exact .inl (by rw [‹w = 0#32›]; rfl)
               · ftactic =>
                   have h2 := congrArg BitVec.toNat ‹b % w = 0#32›
-                  exact .inr (by simpa [BitVec.toNat_umod] using h2)
+                  exact .inr (by rwa [BitVec.toNat_umod] at h2)
               · ftactic => exact hJ1 () mR rfl
           · intro JR hJR
             sym =>
@@ -933,17 +934,14 @@ public theorem rw_opt_shift_un_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               have h14 : op.toNat = opReverse := by rw [‹op = 14#32›]; rfl
-              have hrev_a : ndW s.outNd (5 * a.toNat) = opReverse :=
-                ndW_idx0_eq hndCapLt (by omega) hndLen 14#32 (by assumption)
+              have hrev_a : ndW s.outNd (5 * a.toNat) = opReverse := ndW_eq_of_getElem hc
               have he := (decode_bvUn_eq hMeta.1 hMeta.2.2).2.2.2.1 h14
               obtain ⟨hx_lt, ex, hgx, hevx⟩ := outDag_inv_reverse hBox.hInv ha hMeta.1 hrev_a
-              have hx_nat :
-                  (s.outNd[((BitVec.setWidth 64 a * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                    rw [hda2]; omega)).toNat = ndW s.outNd (5 * a.toNat + 2) := ndW_at hda2
               refine hBox.hQ _ s mem hBox.hInv (OutDagExt.refl s) hm ?_
-              intro _; rw [hx_nat]
+              intro _; rw [← ndW_of_getElem ha_nd2]
               exact ⟨Nat.lt_trans hx_lt ha, ex, hgx, fun env => by
-                rw [he]; simp only [BVExpr.eval, BVUnOp.eval, hevx env, rw_reverse_reverse]⟩
+                rw [he]; dsimp only [BVExpr.eval, BVUnOp.eval]
+                rw [hevx env, rw_reverse_reverse]⟩
           · ftactic => exact hJ0 () mem rfl
           · ftactic => exact hJ0 () mem rfl
 
@@ -1041,11 +1039,8 @@ private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
             (Expr.jump JE5.fst (.imm 0, .imm 0, ())))) m4 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hok0Len := hBox.hInv.ok0Len; have hok1Len := hBox.hInv.ok1Len
-  obtain ⟨_, _, _, _, _, _, _, _, _, hdb28, hmb28⟩ :=
-    rw_idx_arith hndCapLt (by omega : b2.toNat < cfg.ndCap)
-  have hb2_ok0 : b2.toNat < s.ok0.length := by rw [hok0Len]; omega
-  have hb2_ok1 : b2.toNat < s.ok1.length := by rw [hok1Len]; omega
-  unfold RwMem rwStWords at hm
+  have ⟨hb2_ok0, hb2_ok1⟩ := outDag_ok_bounds hBox.hInv hb2
+  unfold RwMem at hm
   refine wp_join_state (ts := [i64, i64])
     (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
     (fun p m5 => m5 = m4 ∧
@@ -1063,24 +1058,24 @@ private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hw64 : w.toNat ≤ 64 := by bv_omega
-          have hbw64 : bw2.toNat ≤ 64 := by bv_omega
+          have hw64 : w.toNat ≤ 64 := by wnf_omega
+          have hbw64 : bw2.toNat ≤ 64 := by wnf_omega
           refine wp_call_of_spec _ _ (hMask (w, ()) m4 _ X ?_)
           dsimp only [rwMask64Spec]
           let m := mask64 w.toNat
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hge : bw2.toNat ≤ a2.toNat := by bv_omega
+                have hge : bw2.toNat ≤ a2.toNat := by wnf_omega
                 exact ret_c64_t hConst hBox hm 0#64 (fun env => by
                   rw [← hev2 env]; exact rw_extract_ge hge _)
             · ftactic =>
-                have halt : a2.toNat < bw2.toNat := by bv_omega
-                have ha64 : a2.toNat < 64 := by omega
+                have halt : a2.toNat < bw2.toNat := by wnf_omega
+                have ha64 : a2.toNat < 64 := by wnf_omega
                 have ha64_eq : (BitVec.setWidth 64 a2).toNat = a2.toNat := by
-                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega)]
                 have hav_nat : (bw2 - a2).toNat = bw2.toNat - a2.toNat := by
-                  rw [BitVec.toNat_sub]; omega
+                  rw [BitVec.toNat_sub]; wnf_omega
                 have ⟨_, _, hkbb2⟩ := outDag_bv_info hBox.hInv hb2 hgb2
                 refine wp_join_state (ts := [i64]) (fun bz : BitVec 64 => (bz, ()))
                   (fun bz m6 => m6 = m4 ∧
@@ -1118,7 +1113,7 @@ private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                                   bo &&& mask64 (bw2.toNat - a2.toNat)) m7 ⟨rfl, fun env => ?_⟩
                                 have hke := kb_extract (len := w.toNat) (start := a2.toNat)
                                   hbw64 (hkbb2 env)
-                                simp only [show ¬ (a2.toNat ≥ bw2.toNat) by omega, ha64,
+                                simp only [show ¬ (a2.toNat ≥ bw2.toNat) by wnf_omega, ha64,
                                   hav_lt, ↓reduceIte] at hke
                                 rwa [← hev2 env, hbz, hbo]
                         · ftactic =>
@@ -1127,17 +1122,17 @@ private theorem slice_extract_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                             refine hJav (bz, bo) m7 ⟨rfl, fun env => ?_⟩
                             have hke := kb_extract (len := w.toNat) (start := a2.toNat)
                               hbw64 (hkbb2 env)
-                            simp only [show ¬ (a2.toNat ≥ bw2.toNat) by omega, ha64,
+                            simp only [show ¬ (a2.toNat ≥ bw2.toNat) by wnf_omega, ha64,
                               hav_ge, ↓reduceIte] at hke
                             rwa [← hev2 env, hbz, hbo]
                   · intro Jbo hJbo
                     sym => fsteps_nogrp; ftactic =>
                       exact ⟨rfl, by rw [ok_getElem_eq_getD hb2_ok1, ha64_eq,
-                        Nat.mod_eq_of_lt (by omega)]⟩
+                        Nat.mod_eq_of_lt ha64]⟩
                 · intro Jbz hJbz
                   sym => fsteps_nogrp; ftactic =>
                     exact ⟨rfl, by rw [ok_getElem_eq_getD hb2_ok0, ha64_eq,
-                      Nat.mod_eq_of_lt (by omega)]⟩
+                      Nat.mod_eq_of_lt ha64]⟩
       · ftactic => exact hJE5 (0#64, 0#64) m4 ⟨rfl, fun _ => kb_top _ _⟩
       · ftactic => exact hJE5 (0#64, 0#64) m4 ⟨rfl, fun _ => kb_top _ _⟩
 
@@ -1205,15 +1200,12 @@ private theorem slice_extract_mul_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
         refine ⟨cfg, s2, .extract 0 w.toNat emx, .extract 0 w.toNat emy,
           R, rfl, hBox.hCfg, hInv2, hm2a, hex_lt2, hey_lt2, hgex2, hgey2, ?_⟩
         intro res s3 m3a hInv3 hExt3 hm3a hres_mul
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            refine hBox.hQ res s3 m3a hInv3 ((hExt1.trans hExt2).trans hExt3) hm3a ?_
-            intro hner
-            obtain ⟨hltr, er, hgr, hevr⟩ := hres_mul hner
-            refine ⟨hltr, er, hgr, fun env => ?_⟩
-            rw [hevr env, ← hev2 env, hevmul env]
-            exact (rw_extract_mul_lo (by omega) _ _).symm
+        refine hBox.hQ res s3 m3a hInv3 ((hExt1.trans hExt2).trans hExt3) hm3a ?_
+        intro hner
+        obtain ⟨hltr, er, hgr, hevr⟩ := hres_mul hner
+        refine ⟨hltr, er, hgr, fun env => ?_⟩
+        rw [hevr env, ← hev2 env, hevmul env]
+        exact (rw_extract_mul_lo (Nat.le_of_lt hw_lt) _ _).symm
 
 private abbrev appendShiftOkExpr (okPtr : BitVec 64) (a0 bw32 : BitVec 32) (ma : BitVec 64)
     (J : Cont [i64]) : Expr Val Cont [i32] :=
@@ -1280,15 +1272,9 @@ private theorem slice_append_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
             (Expr.jump JA0.fst (.imm 0, .imm 0, ())))) mem := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hok0Len := hBox.hInv.ok0Len; have hok1Len := hBox.hInv.ok1Len
-  obtain ⟨_, _, _, _, _, _, _, _, _, hda8, hma8⟩ :=
-    rw_idx_arith hndCapLt (by omega : a0.toNat < cfg.ndCap)
-  obtain ⟨_, _, _, _, _, _, _, _, _, hdb8, hmb8⟩ :=
-    rw_idx_arith hndCapLt (by omega : b0.toNat < cfg.ndCap)
-  have ha_ok0 : a0.toNat < s.ok0.length := by rw [hok0Len]; omega
-  have ha_ok1 : a0.toNat < s.ok1.length := by rw [hok1Len]; omega
-  have hb_ok0 : b0.toNat < s.ok0.length := by rw [hok0Len]; omega
-  have hb_ok1 : b0.toNat < s.ok1.length := by rw [hok1Len]; omega
-  unfold RwMem rwStWords at hm
+  have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hBox.hInv ha0
+  have ⟨hb_ok0, hb_ok1⟩ := outDag_ok_bounds hBox.hInv hb0
+  unfold RwMem at hm
   refine wp_join_state (ts := [i64, i64])
     (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
     (fun p m1 => m1 = mem ∧
@@ -1300,7 +1286,7 @@ private theorem slice_append_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hw64 : w.toNat ≤ 64 := by bv_omega
+          have hw64 : w.toNat ≤ 64 := by wnf_omega
           refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
           dsimp only [rwMask64Spec]
           refine wp_call_of_spec _ _ (hMask (bw32, ()) mem _ X ?_)
@@ -1311,7 +1297,7 @@ private theorem slice_append_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
           have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha0 hga
           have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb0 hgb
           have hbw64_eq : (BitVec.setWidth 64 bw32).toNat = bw := by
-            rw [BitVec.toNat_setWidth, hbw_nat, Nat.mod_eq_of_lt (by omega)]
+            rw [BitVec.toNat_setWidth, hbw_nat, Nat.mod_eq_of_lt (by wnf_omega)]
           refine wp_join_state (ts := [i64]) (fun hz : BitVec 64 => (hz, ()))
             (fun hz m2 => m2 = mem ∧
               hz = if bw < 64 then (s.ok0.getD a0.toNat 0#64 &&& mask64 aw) <<< bw
@@ -1347,22 +1333,22 @@ private theorem slice_append_tail_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hlt : bw < 64 := by rw [← hbw_nat]; bv_omega
-                    exact ⟨rfl, by simp [hlt, ok_getElem_eq_getD ha_ok1, hbw64_eq,
-                      Nat.mod_eq_of_lt (by omega)]⟩
+                    have hlt : bw < 64 := by rw [← hbw_nat]; wnf_omega
+                    exact ⟨rfl, by simp only [hlt, ↓reduceIte, ok_getElem_eq_getD ha_ok1,
+                      hbw64_eq, Nat.mod_eq_of_lt hlt]⟩
                 · ftactic =>
-                    have hge : ¬ bw < 64 := by rw [← hbw_nat]; bv_omega
-                    exact ⟨rfl, by simp [hge]⟩
+                    have hge : ¬ bw < 64 := by rw [← hbw_nat]; wnf_omega
+                    exact ⟨rfl, by simp only [hge, ↓reduceIte]; rfl⟩
           · intro Jhz hJhz
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hlt : bw < 64 := by rw [← hbw_nat]; bv_omega
-                  exact ⟨rfl, by simp [hlt, ok_getElem_eq_getD ha_ok0, hbw64_eq,
-                    Nat.mod_eq_of_lt (by omega)]⟩
+                  have hlt : bw < 64 := by rw [← hbw_nat]; wnf_omega
+                  exact ⟨rfl, by simp only [hlt, ↓reduceIte, ok_getElem_eq_getD ha_ok0,
+                    hbw64_eq, Nat.mod_eq_of_lt hlt]⟩
               · ftactic =>
-                  have hge : ¬ bw < 64 := by rw [← hbw_nat]; bv_omega
-                  exact ⟨rfl, by simp [hge]⟩
+                  have hge : ¬ bw < 64 := by rw [← hbw_nat]; wnf_omega
+                  exact ⟨rfl, by simp only [hge, ↓reduceIte]; rfl⟩
       · ftactic => exact hJA0 (0#64, 0#64) mem ⟨rfl, fun _ => kb_top _ _⟩
 
 private theorem extract_append_ret_lo {cfg : RwCfg} {s : RwState}
@@ -1378,7 +1364,7 @@ private theorem extract_append_ret_lo {cfg : RwCfg} {s : RwState}
   obtain ⟨elo', hglo', helo'⟩ := bv_cast_map_eq hlow_w hglo
   exact hBox.hQ lo s m2 hBox.hInv (OutDagExt.refl s) hm
     (fun _ => ⟨hlo_nn, elo', hglo', fun env => by
-      rw [helo' env, ← hev1 env, hevapp env, rw_extract_append_lo hsum1 (by omega)]
+      rw [helo' env, ← hev1 env, hevapp env, rw_extract_append_lo hsum1 (by wnf_omega)]
       bv_bit_grind⟩)
 
 private theorem extract_append_ret_hi {cfg : RwCfg} {s : RwState}
@@ -1415,7 +1401,6 @@ private theorem slice_replicate_zero_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
   refine wp_call_of_spec _ _ (hConst (cfg.stPtr, 0#32, 0#64, ()) mem _ X ?_)
   refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
   intro res s' m' hInv' hExt' hm' hres
-  sym => fsteps_nogrp; ftactic =>
   refine hBox.hQ res s' m' hInv' hExt' hm' ?_
   intro hne; obtain ⟨_, hlt, e', hgr, _⟩ := hres hne
   have h0 : ∃ e0 : BVExpr w.toNat, s'.ndMap.get? res.toNat = some (.bv w.toNat e0) := by
@@ -1482,32 +1467,27 @@ private theorem slice_extract_mul_check_wp {Γ : Env} {cfg : RwCfg} {s : RwState
     wp Γ Q X (sliceExtractMulCheckExpr cfg w a2 b2 bw2 J) m3 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hndLen := hBox.hInv.outNdLen
-  obtain ⟨_, hdb20, hmb20, _, _, hdb22, hmb22, hdb23, hmb23, _, _⟩ :=
-    rw_idx_arith hndCapLt (by omega : b2.toNat < cfg.ndCap)
-  unfold RwMem rwStWords at hm
+  have ⟨_, _, hb2_nd2, hb2_nd3⟩ := outDag_nd_bounds hBox.hInv hb2
+  unfold RwMem at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
         have ha2_0 : a2.toNat = 0 := by rw [‹a2 = 0#32›]; rfl
         have hw_lt : w.toNat < bw2.toNat := by assumption
-        have hmul_b : ndW s.outNd (5 * b2.toNat) = opMul :=
-          ndW_idx0_eq hndCapLt (by omega) hndLen 7#32 (by assumption)
+        have hmul_b : ndW s.outNd (5 * b2.toNat) = opMul := ndW_eq_of_getElem hc
         obtain ⟨hmx_lt, hmy_lt, emx, emy, hgmx, hgmy, _, _, _, _, hevmul⟩ :=
           outDag_inv_bin hBox.hInv hb2 hgb2 hmul_b (by decide) (by decide)
-        generalize hmx_eq :
-          s.outNd[((BitVec.setWidth 64 b2 * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-            rw [hdb22]; omega) = mx
-        generalize hmy_eq :
-          s.outNd[((BitVec.setWidth 64 b2 * 5#64 + 3#64) * 4#64).toNat / 4]'(by
-            rw [hdb23]; omega) = my
-        have hmx_nat : mx.toNat = ndW s.outNd (5 * b2.toNat + 2) := by
-          rw [← hmx_eq]; exact ndW_at hdb22
-        have hmy_nat : my.toNat = ndW s.outNd (5 * b2.toNat + 3) := by
-          rw [← hmy_eq]; exact ndW_at hdb23
+        generalize hmx_eq : s.outNd[5 * b2.toNat + 2]'hb2_nd2 = mx
+        generalize hmy_eq : s.outNd[5 * b2.toNat + 3]'hb2_nd3 = my
+        have hmx_nat : mx.toNat = ndW s.outNd (5 * b2.toNat + 2) :=
+          (ndW_eq_of_getElem hmx_eq).symm
+        have hmy_nat : my.toNat = ndW s.outNd (5 * b2.toNat + 3) :=
+          (ndW_eq_of_getElem hmy_eq).symm
         rw [← hmx_nat] at hgmx; rw [← hmy_nat] at hgmy
         rw [ha2_0] at hev2
         exact slice_extract_mul_wp hRaw hMul hBox hm hw_lt
-          (by rw [hmx_nat]; omega) (by rw [hmy_nat]; omega)
+          (by rw [hmx_nat]; exact Nat.lt_trans hmx_lt hb2)
+          (by rw [hmy_nat]; exact Nat.lt_trans hmy_lt hb2)
           hgmx hgmy hev2 (hevmul rfl)
     · ftactic => exact rfl
     · ftactic => exact rfl
@@ -1558,35 +1538,31 @@ private theorem slice_extract_append_hi_wp {Γ : Env} {cfg : RwCfg} {s : RwState
     wp Γ Q X (sliceExtractAppendHiExpr cfg w a1 b1 bw1 hi low32 Js) m2 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hndLen := hBox.hInv.outNdLen
-  obtain ⟨_, _, _, hdhi1, hmhi1, _, _, _, _, _, _⟩ :=
-    rw_idx_arith hndCapLt (by omega : hi.toNat < cfg.ndCap)
-  unfold RwMem rwStWords at hm
+  have ⟨_, hhi_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv hhi_nn
+  unfold RwMem at hm
   refine wp_join_state (ts := [i32, i32, i32])
     (fun p : BitVec 32 × BitVec 32 × BitVec 32 => (p.1, p.2.1, p.2.2, ()))
     (sliceE3P s w eT m2) (by intro _ p m' h; exact hJs p m' h) ?_
   intro JE3'' hJE3''
-  let hiw32 := s.outNd[((BitVec.setWidth 64 hi * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-    rw [hdhi1]; omega)
-  have hhiw_nat : hiw32.toNat = ndW s.outNd (5 * hi.toNat + 1) := ndW_at hdhi1
+  let hiw32 := s.outNd[5 * hi.toNat + 1]'hhi_nd1
+  have hhiw_nat : hiw32.toNat = ndW s.outNd (5 * hi.toNat + 1) :=
+    (ndW_of_getElem hhi_nd1).symm
   have hHiStep : low ≤ a1.toNat → sliceE3P s w eT m2 (a1 - low32, hi, hiw32) m2 := fun hge => by
     have hns_nat : (a1 - low32).toNat = a1.toNat - low := by
-      have := a1.isLt; have := low32.isLt; rw [BitVec.toNat_sub]; omega
+      have := a1.isLt; have := low32.isLt; rw [BitVec.toNat_sub]; wnf_omega
     exact ⟨rfl, hhi_nn, hhiw_nat, _, ehi, by rw [hhiw_nat, hhiw_eq], hghi, fun env => by
       rw [← hev1 env, hevapp env, rw_extract_append_hi hsum1 hge]; dsimp only; rw [hns_nat]⟩
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have : low32.toNat ≤ a1.toNat := by bv_omega
-        have hns0 : a1.toNat - low = 0 := by
-          have hsub : a1 - low32 = 0#32 := by assumption
-          have : a1.toNat = low32.toNat := by bv_omega
-          omega
+        have hge_low : low ≤ a1.toNat := by wnf_omega
+        have hns0 : a1.toNat - low = 0 := by wnf_omega
         have hhiw_w : ndW s.outNd (5 * hi.toNat + 1) = w.toNat :=
-          ndW_idx1_eq hndCapLt (by omega) hndLen w (Eq.symm (by assumption))
+          ndW_eq_of_getElem hc.symm
         exact extract_append_ret_hi (hsum1 := hsum1) hBox hm hhi_nn hghi
-          (by rw [hhiw_eq, hhiw_w]) (by omega) hns0 hev1 hevapp
-    · ftactic => exact hJE3'' (a1 - low32, hi, hiw32) m2 (hHiStep (by bv_omega))
-    · ftactic => exact hJE3'' (a1 - low32, hi, hiw32) m2 (hHiStep (by bv_omega))
+          (by rw [hhiw_eq, hhiw_w]) hge_low hns0 hev1 hevapp
+    · ftactic => exact hJE3'' (a1 - low32, hi, hiw32) m2 (hHiStep (by wnf_omega))
+    · ftactic => exact hJE3'' (a1 - low32, hi, hiw32) m2 (hHiStep (by wnf_omega))
     · ftactic =>
         exact hJE3'' (a1, b1, bw1) m2 ⟨rfl, hb1, hbw1, _, eb1, rfl, hgb1, hev1⟩
 
@@ -1630,40 +1606,32 @@ private theorem slice_extract_append_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     wp Γ Q X (sliceExtractAppendExpr cfg w a1 b1 bop1 bw1 JE3) m2 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hndLen := hBox.hInv.outNdLen
-  obtain ⟨_, _, _, _, _, hdb12, hmb12, hdb13, hmb13, _, _⟩ :=
-    rw_idx_arith hndCapLt (by omega : b1.toNat < cfg.ndCap)
-  unfold RwMem rwStWords at hm; sym =>
+  have ⟨_, _, hb1_nd2, hb1_nd3⟩ := outDag_nd_bounds hBox.hInv hb1
+  unfold RwMem at hm; sym =>
     fsteps_nogrp
     · ftactic =>
         have happ_b : ndW s.outNd (5 * b1.toNat) = opAppend := by rw [← hbop1, ‹bop1 = 17#32›]; rfl
         obtain ⟨hhi_lt, hlo_lt, hsum1, ehi, elo, hghi, hglo, hevapp⟩ :=
           outDag_inv_append hBox.hInv hb1 hgb1 happ_b
-        generalize hhi_eq :
-          s.outNd[((BitVec.setWidth 64 b1 * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-            rw [hdb12]; omega) = hi
-        generalize hlo_eq :
-          s.outNd[((BitVec.setWidth 64 b1 * 5#64 + 3#64) * 4#64).toNat / 4]'(by
-            rw [hdb13]; omega) = lo
-        have hhi_nat : hi.toNat = ndW s.outNd (5 * b1.toNat + 2) := by
-          rw [← hhi_eq]; exact ndW_at hdb12
-        have hlo_nat : lo.toNat = ndW s.outNd (5 * b1.toNat + 3) := by
-          rw [← hlo_eq]; exact ndW_at hdb13
-        have hhi_nn : hi.toNat < s.nn := by rw [hhi_nat]; omega
-        have hlo_nn : lo.toNat < s.nn := by rw [hlo_nat]; omega
+        generalize hhi_eq : s.outNd[5 * b1.toNat + 2]'hb1_nd2 = hi
+        generalize hlo_eq : s.outNd[5 * b1.toNat + 3]'hb1_nd3 = lo
+        have hhi_nat : hi.toNat = ndW s.outNd (5 * b1.toNat + 2) :=
+          (ndW_eq_of_getElem hhi_eq).symm
+        have hlo_nat : lo.toNat = ndW s.outNd (5 * b1.toNat + 3) :=
+          (ndW_eq_of_getElem hlo_eq).symm
+        have hhi_nn : hi.toNat < s.nn := by rw [hhi_nat]; exact Nat.lt_trans hhi_lt hb1
+        have hlo_nn : lo.toNat < s.nn := by rw [hlo_nat]; exact Nat.lt_trans hlo_lt hb1
         have hghi' : s.ndMap.get? hi.toNat = some (.bv _ ehi) := by rwa [hhi_nat]
         have hglo' : s.ndMap.get? lo.toNat = some (.bv _ elo) := by rwa [hlo_nat]
-        clear hhi_eq hlo_eq hdb12 hmb12 hdb13 hmb13
-        obtain ⟨_, _, _, hdlo1, hmlo1, _, _, _, _, _, _⟩ :=
-          rw_idx_arith hndCapLt (by omega : lo.toNat < cfg.ndCap)
+        have ⟨_, hlo_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv hlo_nn
+        clear hhi_eq hlo_eq
         sym =>
           fsteps_nogrp
           ftactic =>
-            generalize hlow_eq' :
-              s.outNd[((BitVec.setWidth 64 lo * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-                rw [hdlo1]; omega) = low32
-            have hlow_nat : low32.toNat = ndW s.outNd (5 * lo.toNat + 1) := by
-              rw [← hlow_eq']; exact ndW_at hdlo1
-            clear hlow_eq' hdlo1 hmlo1
+            generalize hlow_eq' : s.outNd[5 * lo.toNat + 1]'hlo_nd1 = low32
+            have hlow_nat : low32.toNat = ndW s.outNd (5 * lo.toNat + 1) :=
+              (ndW_eq_of_getElem hlow_eq').symm
+            clear hlow_eq'
             refine wp_join_state (ts := [i32, i32, i32])
               (fun p : BitVec 32 × BitVec 32 × BitVec 32 => (p.1, p.2.1, p.2.2, ()))
               (sliceE3P s w eT m2) (by intro _ p m' h; exact hJE3 p m' h) ?_
@@ -1682,11 +1650,9 @@ private theorem slice_extract_append_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
                   exact extract_append_ret_lo (hsum1 := hsum1) hBox hm hlo_nn
                     hglo' (by rw [← hlo_nat, ← hlow_nat, ‹w = low32›]) hev1 hevapp
               · ftactic =>
-                  have h : (a1.toNat + w.toNat) % 2 ^ 64 ≤ low32.toNat % 2 ^ 64 := by assumption
-                  exact hJE3' (a1, lo, low32) m2 (hLoStep (by omega))
+                  exact hJE3' (a1, lo, low32) m2 (hLoStep (by wnf_omega))
               · ftactic =>
-                  have h : (a1.toNat + w.toNat) % 2 ^ 64 ≤ low32.toNat % 2 ^ 64 := by assumption
-                  exact hJE3' (a1, lo, low32) m2 (hLoStep (by omega))
+                  exact hJE3' (a1, lo, low32) m2 (hLoStep (by wnf_omega))
               · ftactic =>
                   exact slice_extract_append_hi_wp (lo := lo) (hsum1 := hsum1) (elo := elo)
                     hBox hm hb1 hhi_nn hbw1 (by rw [hhi_nat]) (by rw [hlo_nat]) hlow_nat
@@ -1756,24 +1722,20 @@ private theorem slice_extract_extract_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
     wp Γ Q X (sliceExtractExtractExpr cfg w a0 b0 bop0 bw0_32 JE2) m1 := by
   have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
   have hndLen := hBox.hInv.outNdLen
-  obtain ⟨_, _, _, _, _, hdb2, hmb2, hdb3, hmb3, _, _⟩ :=
-    rw_idx_arith hndCapLt (by omega : b0.toNat < cfg.ndCap)
+  have ⟨_, _, hb0_nd2, hb0_nd3⟩ := outDag_nd_bounds hBox.hInv hb0
   have hDef : sliceE2P s w eT m1 (a0, b0, BitVec.setWidth 64 b0 * 5#64, bop0, bw0_32) m1 :=
     ⟨rfl, hb0, rfl, hbop0_nat, by rw [hbw0_nat, hwb0], bw0, eb0, hbw0_nat.symm, hgb0, hev0⟩
-  unfold RwMem rwStWords at hm; sym =>
+  unfold RwMem at hm; sym =>
     fsteps_nogrp
     · ftactic =>
         have hex_b : ndW s.outNd (5 * b0.toNat) = opExtract := by
           rw [← hbop0_nat, ‹bop0 = 2#32›]; rfl
-        have : (a0.toNat + w.toNat) % 2 ^ 64 ≤ bw0_32.toNat % 2 ^ 64 := by assumption
-        have hle : a0.toNat + w.toNat ≤ bw0 := by omega
+        have hle : a0.toNat + w.toNat ≤ bw0 := by wnf_omega
         obtain ⟨hnb_lt, enb, hgnb, hevex⟩ := outDag_inv_extract hBox.hInv hb0 hgb0 hex_b
-        generalize hst_eq :
-          s.outNd[((BitVec.setWidth 64 b0 * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-            rw [hdb2]; omega) = st32
-        have hst_nat : st32.toNat = ndW s.outNd (5 * b0.toNat + 2) := by
-          rw [← hst_eq]; exact ndW_at hdb2
-        clear hst_eq hdb2 hmb2
+        generalize hst_eq : s.outNd[5 * b0.toNat + 2]'hb0_nd2 = st32
+        have hst_nat : st32.toNat = ndW s.outNd (5 * b0.toNat + 2) :=
+          (ndW_eq_of_getElem hst_eq).symm
+        clear hst_eq
         refine wp_join_state (ts := [i32, i32, i64, i32, i32])
           (fun p : BitVec 32 × BitVec 32 × BitVec 64 × BitVec 32 × BitVec 32 =>
             (p.1, p.2.1, p.2.2.1, p.2.2.2.1, p.2.2.2.2, ()))
@@ -1782,35 +1744,26 @@ private theorem slice_extract_extract_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hns_lt : a0.toNat + st32.toNat < 2 ^ 32 := by
-                have : (a0.toNat + st32.toNat) % 2 ^ 64 < 4294967296 := by assumption
-                omega
+              have hns_lt : a0.toNat + st32.toNat < 2 ^ 32 := by wnf_omega
               have hns_nat : (BitVec.setWidth 32
                   (BitVec.setWidth 64 a0 + BitVec.setWidth 64 st32)).toNat =
                   a0.toNat + st32.toNat := by
                 rw [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_setWidth,
-                  BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : a0.toNat < 2 ^ 64),
-                  Nat.mod_eq_of_lt (by omega : st32.toNat < 2 ^ 64),
-                  Nat.mod_eq_of_lt (by omega : a0.toNat + st32.toNat < 2 ^ 64),
+                  BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega : a0.toNat < 2 ^ 64),
+                  Nat.mod_eq_of_lt (by wnf_omega : st32.toNat < 2 ^ 64),
+                  Nat.mod_eq_of_lt (by wnf_omega : a0.toNat + st32.toNat < 2 ^ 64),
                   Nat.mod_eq_of_lt hns_lt]
-              generalize hnb_eq :
-                s.outNd[((BitVec.setWidth 64 b0 * 5#64 + 3#64) * 4#64).toNat / 4]'(by
-                  rw [hdb3]; omega) = nb
-              have hnb_nat : nb.toNat = ndW s.outNd (5 * b0.toNat + 3) := by
-                rw [← hnb_eq]; exact ndW_at hdb3
-              have hnb_nn : nb.toNat < s.nn := by rw [hnb_nat]; omega
-              clear hnb_eq hdb3 hmb3
-              obtain ⟨_, hdnb0, hmnb0, hdnb1, hmnb1, _, _, _, _, _, _⟩ :=
-                rw_idx_arith hndCapLt (by omega : nb.toNat < cfg.ndCap)
+              generalize hnb_eq : s.outNd[5 * b0.toNat + 3]'hb0_nd3 = nb
+              have hnb_nat : nb.toNat = ndW s.outNd (5 * b0.toNat + 3) :=
+                (ndW_eq_of_getElem hnb_eq).symm
+              have hnb_nn : nb.toNat < s.nn := by rw [hnb_nat]; exact Nat.lt_trans hnb_lt hb0
+              have ⟨hnb_nd0, hnb_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv hnb_nn
+              clear hnb_eq
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  have hnb0_nat : (s.outNd[(BitVec.setWidth 64 nb * 5#64 * 4#64).toNat / 4]'(by
-                      rw [hdnb0]; omega)).toNat = ndW s.outNd (5 * nb.toNat) := ndW_at hdnb0
-                  have hnb1_nat :
-                      (s.outNd[((BitVec.setWidth 64 nb * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-                        rw [hdnb1]; omega)).toNat = ndW s.outNd (5 * nb.toNat + 1) :=
-                    ndW_at hdnb1
+                  have hnb0_nat := (ndW_of_getElem hnb_nd0).symm
+                  have hnb1_nat := (ndW_of_getElem hnb_nd1).symm
                   have hgnb' : s.ndMap.get? nb.toNat = some (.bv _ enb) := by rwa [hnb_nat]
                   exact hJE2' (BitVec.setWidth 32
                       (BitVec.setWidth 64 a0 + BitVec.setWidth 64 st32),
@@ -1845,21 +1798,17 @@ public theorem rw_opt_slice_wp (Γ : Env)
         have hop2 : op.toNat = opExtract := by rw [‹op = 2#32›]; rfl
         obtain ⟨hwf, hdec⟩ := hMeta; rw [hop2] at hwf hdec
         obtain ⟨hb0, bw0, eb0, hgb0, hwb0, hev0⟩ := decode_extract_eq hBox.hInv hwf hdec
-        obtain ⟨_, hdb0, hmb0, hdb1, hmb1, _, _, _, _, _, _⟩ :=
-          rw_idx_arith hndCapLt (by omega : b0.toNat < cfg.ndCap)
+        have ⟨hb0_nd0, hb0_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv hb0
         sym =>
           fsteps_nogrp
           ftactic =>
-            generalize hbop0_eq : s.outNd[(BitVec.setWidth 64 b0 * 5#64 * 4#64).toNat / 4]'(by
-              rw [hdb0]; omega) = bop0
-            generalize hbw0_eq :
-              s.outNd[((BitVec.setWidth 64 b0 * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-                rw [hdb1]; omega) = bw0_32
-            have hbop0_nat : bop0.toNat = ndW s.outNd (5 * b0.toNat) := by
-              rw [← hbop0_eq]; exact ndW_at hdb0
+            generalize hbop0_eq : s.outNd[5 * b0.toNat]'hb0_nd0 = bop0
+            generalize hbw0_eq : s.outNd[5 * b0.toNat + 1]'hb0_nd1 = bw0_32
+            have hbop0_nat : bop0.toNat = ndW s.outNd (5 * b0.toNat) :=
+              (ndW_eq_of_getElem hbop0_eq).symm
             have hbw0_nat : bw0_32.toNat = bw0 := by
-              rw [← hbw0_eq, ← hwb0]; exact ndW_at hdb1
-            clear hbop0_eq hbw0_eq hdb0 hmb0 hdb1 hmb1
+              rw [← hwb0, ← ndW_eq_of_getElem hbw0_eq]
+            clear hbop0_eq hbw0_eq
             refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ m0 => m0 = mem) ?_ ?_
             · intro _JE0 _ m0 rfl
               refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ m1 => m1 = m0) ?_ ?_
@@ -1895,9 +1844,7 @@ public theorem rw_opt_slice_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hge : bw0 ≤ a0.toNat := by
-                        have h : bw0_32.toNat ≤ a0.toNat := by bv_omega
-                        omega
+                      have hge : bw0 ≤ a0.toNat := by wnf_omega
                       exact ret_c64_t hConst hBox hm 0#64 (fun env => by
                         rw [← hev0 env]; exact rw_extract_ge hge _)
                   · ftactic => exact hJE1 () m0 rfl
@@ -1918,39 +1865,29 @@ public theorem rw_opt_slice_wp (Γ : Env)
         obtain ⟨hwf, hdec⟩ := hMeta; rw [hop17] at hwf hdec
         obtain ⟨ha0, hb0, aw, bw, hsum, ea, eb, hga, hgb, hwa, hwb, hevapp⟩ :=
           decode_append_eq hBox.hInv hwf hdec
-        obtain ⟨_, _, _, hda1, hma1, _, _, _, _, _, _⟩ :=
-          rw_idx_arith hndCapLt (by omega : a0.toNat < cfg.ndCap)
-        obtain ⟨_, _, _, hdb1, hmb1, _, _, _, _, _, _⟩ :=
-          rw_idx_arith hndCapLt (by omega : b0.toNat < cfg.ndCap)
+        have ⟨_, ha0_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv ha0
+        have ⟨_, hb0_nd1, _, _⟩ := outDag_nd_bounds hBox.hInv hb0
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have haw0 : aw = 0 := by
-                rw [← hwa]
-                exact ndW_idx1_eq hndCapLt (by omega) hndLen 0#32 (by assumption)
-              have hwbw : w.toNat = bw := by omega
+              have haw0 : aw = 0 := by rw [← hwa]; exact ndW_eq_of_getElem hc
+              have hwbw : w.toNat = bw := by wnf_omega
               subst hwbw
               exact hBox.hQ b0 s mem hBox.hInv (OutDagExt.refl s) hm (fun _ =>
                 ⟨hb0, eb, hgb, fun env => by rw [← hevapp env]; bv_bit_grind⟩)
           · ftactic =>
-              have hbw0 : bw = 0 := by
-                rw [← hwb]
-                exact ndW_idx1_eq hndCapLt (by omega) hndLen 0#32 (by assumption)
-              have hwaw : w.toNat = aw := by omega
+              have hbw0 : bw = 0 := by rw [← hwb]; exact ndW_eq_of_getElem hc
+              have hwaw : w.toNat = aw := by wnf_omega
               subst hwaw
               exact hBox.hQ a0 s mem hBox.hInv (OutDagExt.refl s) hm (fun _ =>
                 ⟨ha0, ea, hga, fun env => by rw [← hevapp env]; bv_bit_grind [hbw0]⟩)
           · ftactic =>
-              generalize haw_eq :
-                s.outNd[((BitVec.setWidth 64 a0 * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-                  rw [hda1]; omega) = aw32
-              generalize hbw_eq :
-                s.outNd[((BitVec.setWidth 64 b0 * 5#64 + 1#64) * 4#64).toNat / 4]'(by
-                  rw [hdb1]; omega) = bw32
+              generalize haw_eq : s.outNd[5 * a0.toNat + 1]'ha0_nd1 = aw32
+              generalize hbw_eq : s.outNd[5 * b0.toNat + 1]'hb0_nd1 = bw32
               have haw_nat : aw32.toNat = aw := by
-                rw [← haw_eq, ← hwa]; exact ndW_at hda1
+                rw [← hwa, ← ndW_eq_of_getElem haw_eq]
               have hbw_nat : bw32.toNat = bw := by
-                rw [← hbw_eq, ← hwb]; exact ndW_at hdb1
+                rw [← hwb, ← ndW_eq_of_getElem hbw_eq]
               exact slice_append_tail_wp (hsum := hsum) hMask hRaw hConst hFin hBox hm
                 ha0 hb0 hga hgb haw_nat hbw_nat hwf hdec hevapp
     · ftactic =>

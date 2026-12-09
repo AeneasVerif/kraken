@@ -34,33 +34,21 @@ import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-try:
-    from _common import find_lean_toolchain_dir
-    from _opt_pack64_v6_lower import _V6_MATCH_AND_LOWER_C
-    from _opt_pack64_v6_rt import (
-        _V6_COMPILE_AND_ENTRY_C,
-        _V6_KERNELS_AND_COLD_C,
-        _V6_RAW_DECODE_AND_LIVE_C,
-    )
-    from _opt_pack64_v6_std_kernels import (
-        _V6_STD_KERNEL_HANDLERS_C,
-        _V6_STD_KERNEL_TYPES_AND_PARSE_C,
-    )
-except ImportError:
-    _scripts_dir = str(Path(__file__).resolve().parent)
-    if _scripts_dir not in sys.path:
-        sys.path.insert(0, _scripts_dir)
-    from _common import find_lean_toolchain_dir  # type: ignore
-    from _opt_pack64_v6_lower import _V6_MATCH_AND_LOWER_C  # type: ignore
-    from _opt_pack64_v6_rt import (  # type: ignore
-        _V6_COMPILE_AND_ENTRY_C,
-        _V6_KERNELS_AND_COLD_C,
-        _V6_RAW_DECODE_AND_LIVE_C,
-    )
-    from _opt_pack64_v6_std_kernels import (  # type: ignore
-        _V6_STD_KERNEL_HANDLERS_C,
-        _V6_STD_KERNEL_TYPES_AND_PARSE_C,
-    )
+_scripts_dir = str(Path(__file__).resolve().parent)
+if _scripts_dir not in sys.path:
+    sys.path.insert(0, _scripts_dir)
+from _common import find_lean_toolchain_dir
+from _opt_pack64_v6_lower import _V6_MATCH_AND_LOWER_C
+from _opt_pack64_v6_rt import (
+    _V6_COMPILE_AND_ENTRY_C,
+    _V6_KERNELS_AND_COLD_C,
+    _V6_P0_SOUND_GROW_C,
+    _V6_RAW_DECODE_AND_LIVE_C,
+)
+from _opt_pack64_v6_std_kernels import (
+    _V6_STD_KERNEL_HANDLERS_C,
+    _V6_STD_KERNEL_TYPES_AND_PARSE_C,
+)
 
 OPT_MARKER_128 = "/* opt_pack64_c: unified 128-way threaded switch */"
 OPT_MARKER_256 = "/* opt_pack64_c: unified 256-way threaded switch */"
@@ -82,7 +70,7 @@ DEFAULT_LEANC_ARGS = [
 ]
 V6_LEANC_ARGS = ["-Os", "-DNDEBUG"]
 
-KNOWN_V6_OPCODES: frozenset[int] = frozenset(list(range(127)) + [128, 129, 130, 131, 132, 133, 134, 135, 255])
+KNOWN_V6_OPCODES: frozenset[int] = frozenset([*range(127), *range(128, 156), 255])
 
 FUNC_DEF_RE = re.compile(
     r"LEAN_EXPORT\s+lean_object\*\s+"
@@ -106,6 +94,10 @@ NESTED_RUNG_RE = re.compile(
     r"if\s*\(\s*(?P=eqvar)\s*==\s*0\s*\)\s*\{"
 )
 ELSE_OPEN_RE = re.compile(r"\s*else\s*\{")
+SWITCH_DISPATCH_RE = re.compile(
+    r"(?:(?P<t>\w+)\s*=\s*(?P<f>\w*(?:packOpOfByte|PackOp_ofByte))\(\s*(?P<o>\w+)\s*\)\s*;\s*"
+    r"switch\s*\(\s*(?P=t)\s*\)|switch\s*\(\s*(?:\(\s*uint(?:8|16)_t\s*\)\s*)?(?P<o2>\w+)\s*\))\s*\{"
+)
 
 
 @dataclass(frozen=True)
@@ -120,42 +112,29 @@ class TransformStats:
     is_pc_byte: bool = True
 
 
-def _find_matching_brace(text: str, open_idx: int) -> int:
-    if open_idx >= len(text) or text[open_idx] != "{":
-        raise ValueError(f"expected '{{' at index {open_idx}")
-    depth = 0
-    i, n = open_idx, len(text)
+def _skip_c_noncode(t: str, i: int) -> int:
+    """Advance past C comments and quoted literals starting at `i`."""
+    n = len(t)
     while i < n:
-        ch = text[i]
-        nxt = text[i + 1] if i + 1 < n else ""
-        if ch == "/" and nxt == "/":
-            nl = text.find("\n", i + 2)
-            i = n if nl == -1 else nl + 1
-            continue
-        if ch == "/" and nxt == "*":
-            end = text.find("*/", i + 2)
-            if end == -1:
-                raise ValueError("unterminated C block comment")
-            i = end + 2
-            continue
-        if ch in ('"', "'"):
-            quote = ch
-            i += 1
-            while i < n:
-                if text[i] == "\\":
-                    i += 2
-                elif text[i] == quote:
-                    i += 1
-                    break
-                else:
-                    i += 1
-            continue
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return i
+        if t.startswith("//", i): nl = t.find("\n", i + 2); i = n if nl < 0 else nl + 1
+        elif t.startswith("/*", i):
+            if (e := t.find("*/", i + 2)) < 0: raise ValueError("unterminated C block comment")
+            i = e + 2
+        elif t[i] in ('"', "'"):
+            q, i = t[i], i + 1
+            while i < n and t[i] != q: i += 2 if t[i] == "\\" else 1
+            i = min(i + 1, n)
+        else: break
+    return i
+
+
+def _find_matching_brace(text: str, open_idx: int) -> int:
+    if open_idx >= len(text) or text[open_idx] != "{": raise ValueError(f"expected '{{' at index {open_idx}")
+    depth, i, n = 0, open_idx, len(text)
+    while i < n:
+        if (j := _skip_c_noncode(text, i)) != i: i = j; continue
+        depth += (text[i] == "{") - (text[i] == "}")
+        if depth == 0: return i
         i += 1
     raise ValueError(f"unmatched '{{' starting at index {open_idx}")
 
@@ -164,19 +143,84 @@ def _extract_if_else_pair(body: str, open_then: int) -> tuple[str, str, int]:
     close_then = _find_matching_brace(body, open_then)
     then_inner = body[open_then + 1 : close_then]
     m_else = ELSE_OPEN_RE.match(body, close_then + 1)
-    if not m_else:
-        raise ValueError(f"expected `else {{` after `}}` at offset {close_then}")
+    if not m_else: raise ValueError(f"expected `else {{` after `}}` at offset {close_then}")
     open_else = m_else.end() - 1
     close_else = _find_matching_brace(body, open_else)
     return then_inner, body[open_else + 1 : close_else], close_else + 1
 
 
+def _parse_packop_tag_map(src: str, fn: str, src_path: Path | None = None) -> dict[int, int]:
+    """Map `PackOp` tag -> wire byte from `fn` in `src` or sibling `Pack64VMStep.c`."""
+    pat = re.compile(rf"\b{re.escape(fn)}\s*\([^;{{}}]*\)\s*\{{")
+    m, tsrc, loc = pat.search(src), src, "input C"
+    if not m and src_path is not None:
+        sib = src_path.parent / "Pack64VMStep.c"
+        if sib.is_file():
+            tsrc = sib.read_text(encoding="utf-8")
+            m, loc = pat.search(tsrc), sib.name
+    if not m:
+        raise ValueError(f"cannot verify `{fn}` tag map: missing definition ({loc})")
+    fb = tsrc[m.end() : _find_matching_brace(tsrc, m.end() - 1)]
+    if not FIRST_RUNG_RE.search(fb):
+        raise ValueError(f"cannot verify `{fn}` tag map: expected C ladder in {loc}")
+    _, _, _, arms, rem = _parse_dispatch_ladder(fb, 1)
+    rr = re.compile(r"(?:=\s*([0-9]+)\s*;\s*return\s+\w+|\breturn\s+([0-9]+))\s*;")
+    tm: dict[int, int] = {}
+    for b, a in arms.items():
+        if not (r := rr.search(a)): raise ValueError(f"cannot verify `{fn}`: unparseable arm {b} in {loc}")
+        t = int(r.group(1) or r.group(2))
+        if t in tm: raise ValueError(f"cannot verify `{fn}`: duplicate tag {t} in {loc}")
+        tm[t] = b
+    if (fm := rr.search(rem)) and (dt := int(fm.group(1) or fm.group(2))) not in tm:
+        miss = sorted(set(range(256)) - set(arms))
+        if len(miss) == 1 or dt == 255: tm[dt] = miss[0] if len(miss) == 1 else 255
+    if not tm: raise ValueError(f"cannot verify `{fn}`: empty tag map in {loc}")
+    return tm
+
+
+def _parse_switch_dispatch(
+    src: str, body: str, min_arms: int, src_path: Path | None = None
+) -> tuple[int, int, str, dict[int, str], str]:
+    """Parse `packOpOfByte` + `switch(tag)` or direct `switch(op)` opcode dispatch."""
+    cands = sorted(SWITCH_DISPATCH_RE.finditer(body), key=lambda m: (not m.group("f"), m.start()))
+    if not cands: raise ValueError("could not locate `lean_uint8_dec_eq` or `switch`")
+    lbl_re, brk_re, err = re.compile(r"\b(?:case\s+([0-9]+)|default)\s*:"), re.compile(r"(?:(?<=;)|(?<=\})|^)\s*break\s*;\s*$"), None
+    for ms in cands:
+        op, fn, tv = ms.group("o") or ms.group("o2"), ms.group("f") or "", ms.group("t") or ""
+        sc = _find_matching_brace(body, ms.end() - 1)
+        sw, tm, i, hits = body[ms.end() : sc], (_parse_packop_tag_map(src, fn, src_path) if fn else {}), 0, []
+        while i < len(sw):
+            if (j := _skip_c_noncode(sw, i)) != i: i = j
+            elif sw[i] == "{": i = _find_matching_brace(sw, i) + 1
+            elif (ml := lbl_re.match(sw, i)): hits.append((ml.start(), ml.end(), ml.group(1))); i = ml.end()
+            else: i += 1
+        arms, fb, lbls = {}, "", []
+        for k, (_, he, t) in enumerate(hits):
+            lbls.append(t)
+            seg = sw[he : hits[k + 1][0] if k + 1 < len(hits) else len(sw)].strip()
+            if not seg: continue
+            if (s0 := seg.find("{", _skip_c_noncode(seg, 0))) >= 0 and not seg[_skip_c_noncode(seg, 0):s0].strip():
+                seg = seg[s0 + 1 : _find_matching_brace(seg, s0)]
+            arm = brk_re.sub("", seg).strip()
+            for x in lbls:
+                if x is None: fb = arm
+                else:
+                    ix = int(x)
+                    if fn and ix not in tm: raise ValueError(f"unmapped PackOp tag {ix} in `{fn}`")
+                    if (kv := tm[ix] if fn else ix) in arms: raise ValueError(f"duplicate opcode {kv}")
+                    arms[kv] = f"{tv} = {x};\n{arm}" if tv and re.search(rf"\b{re.escape(tv)}\b", arm) else arm
+            lbls = []
+        if len(arms) >= min_arms: return ms.start(), sc + 1, op, arms, fb
+        err = ValueError(f"dispatch switch has only {len(arms)} arms (< required {min_arms})")
+    raise err  # type: ignore[misc]
+
+
 def _parse_dispatch_ladder(
-    body: str, min_arms: int
-) -> tuple[int, int, str, list[tuple[int, str, str, str]], str]:
+    body: str, min_arms: int, src: str = "", src_path: Path | None = None
+) -> tuple[int, int, str, dict[int, str], str]:
     m0 = FIRST_RUNG_RE.search(body)
     if not m0:
-        raise ValueError("could not locate `lean_uint8_dec_eq` dispatch ladder")
+        return _parse_switch_dispatch(src, body, min_arms, src_path)
     span_start, op_var, k0 = m0.start(), m0.group("opvar"), int(m0.group("kval"))
     then_inner, else_inner, span_end = _extract_if_else_pair(body, m0.end() - 1)
     seen_ops: set[int] = {k0}
@@ -209,7 +253,14 @@ def _parse_dispatch_ladder(
         raise ValueError(
             f"dispatch ladder has only {len(rungs)} arms (< required minimum {min_arms})"
         )
-    return span_start, span_end, op_var, rungs, fallback_body
+    outer_declared = {rungs[0][1], rungs[0][2]}
+    known: dict[str, int] = {}
+    arms: dict[int, str] = {}
+    for kv, kvar, eqvar, arm_body in rungs:
+        known[kvar], known[eqvar] = kv, 1
+        arms[kv] = _materialize_ladder_consts(arm_body, known, outer_declared)
+        known[eqvar] = 0
+    return span_start, span_end, op_var, arms, _materialize_ladder_consts(fallback_body, known, outer_declared)
 
 
 def _materialize_ladder_consts(
@@ -715,16 +766,10 @@ def _prim_code(
         return f"{{ {i8}({p_expr}); {ov_decl}({rb} == (uint64_t)P_B(2)) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
     if kind == "CMOV_LTI8":
         return f"{{ {i8}({p_expr}); {ov_decl}({rb} < (uint64_t)P_B(2)) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
-    if kind == "CMP_RR":
+    if kind in ("CMP_RR", "CMP_RI8"):
+        rhs = rc if kind == "CMP_RR" else "(uint64_t)P_B(2)"
         return (
-            f"{{ {i4}({p_expr}); uint64_t _a = {rb}, _b = {rc}; uint8_t _op = P_B(3); uint32_t _c;"
-            f" if (_op < 2) _c = (uint32_t)(_a == _b) ^ _op;"
-            f" else {{ uint64_t _x = (_op==3||_op==4)?_b:_a, _y = (_op==3||_op==4)?_a:_b; _c = (uint32_t)(_x < _y) ^ (_op==3||_op==5); }}"
-            f" {ov_decl}(uint64_t)_c; {st_out} }}"
-        )
-    if kind == "CMP_RI8":
-        return (
-            f"{{ {i4}({p_expr}); uint64_t _a = {rb}, _b = (uint64_t)P_B(2); uint8_t _op = P_B(3); uint32_t _c;"
+            f"{{ {i4}({p_expr}); uint64_t _a = {rb}, _b = {rhs}; uint8_t _op = P_B(3); uint32_t _c;"
             f" if (_op < 2) _c = (uint32_t)(_a == _b) ^ _op;"
             f" else {{ uint64_t _x = (_op==3||_op==4)?_b:_a, _y = (_op==3||_op==4)?_a:_b; _c = (uint32_t)(_x < _y) ^ (_op==3||_op==5); }}"
             f" {ov_decl}(uint64_t)_c; {st_out} }}"
@@ -1060,50 +1105,6 @@ H_COLD static lean_object* h_c_jvgt(H_ARGS)   { uint64_t v = mem[(uint64_t)(slot
 H_COLD static lean_object* h_c_jvge(H_ARGS)   { if ((mem[(uint64_t)(slots[PB[0]] + slots[PB[1]])] & 0x80) == 0) JUMP_REL(p_i32(PB + 4)); else NEXT1(); }
 H_COLD static lean_object* h_c_trap(H_ARGS)   { abort(); }
 #undef PB
-"""
-
-_V6_P0_SOUND_GROW_C = r"""
-static CallFrame* v6_grow_cstack(VmCtx *ctx, CallFrame *csp) {
-    size_t depth = (size_t)(csp - g_v6_cstack);
-    size_t new_cap = g_v6_cstack_cap ? g_v6_cstack_cap : 16384U;
-    while (depth + 8U > new_cap) {
-        if (new_cap > (~(size_t)0 / 2U) / sizeof(CallFrame)) abort();
-        new_cap *= 2U;
-    }
-    CallFrame *nb = (CallFrame *)realloc(g_v6_cstack, new_cap * sizeof(CallFrame));
-    if (!nb) abort();
-    g_v6_cstack = nb;
-    g_v6_cstack_cap = new_cap;
-    ctx->cstack_base = nb;
-    ctx->cstack_end = nb + (new_cap - 4U);
-    return nb + depth;
-}
-
-static uint64_t* v6_grow_vslots(VmCtx *ctx, CallFrame *csp, uint64_t *slots, size_t need_slots) {
-    size_t depth = (size_t)(csp - ctx->cstack_base);
-    size_t cur_off = (size_t)(slots - g_v6_vslots);
-    if (cur_off > g_v6_vslots_cap || need_slots > (~(size_t)0 / sizeof(uint64_t)) - cur_off) abort();
-    size_t total_need = cur_off + need_slots;
-    if (total_need <= g_v6_vslots_cap) return slots;
-    size_t new_cap = g_v6_vslots_cap ? g_v6_vslots_cap : 262144U;
-    while (new_cap < total_need) {
-        if (new_cap > (~(size_t)0 / 2U) / sizeof(uint64_t)) abort();
-        new_cap *= 2U;
-    }
-    size_t *offs = depth ? (size_t *)malloc(depth * sizeof(size_t)) : NULL;
-    if (depth && !offs) abort();
-    for (size_t k = 0; k < depth; k++) offs[k] = (size_t)(ctx->cstack_base[k].caller_slots - g_v6_vslots);
-    uint64_t *nv = (uint64_t *)realloc(g_v6_vslots, new_cap * sizeof(uint64_t));
-    if (!nv) abort();
-    memset(nv + g_v6_vslots_cap, 0, (new_cap - g_v6_vslots_cap) * sizeof(uint64_t));
-    g_v6_vslots = nv;
-    g_v6_vslots_cap = new_cap;
-    ctx->vslots_base = nv;
-    ctx->vslots_end = nv + new_cap;
-    for (size_t k = 0; k < depth; k++) ctx->cstack_base[k].caller_slots = nv + offs[k];
-    free(offs);
-    return nv + cur_off;
-}
 """
 
 
@@ -1708,6 +1709,7 @@ def transform_pack64_c(
     min_arms: int = 64,
     allow_already_transformed: bool = False,
     mode: str = "256",
+    src_path: Path | None = None,
 ) -> tuple[str, TransformStats]:
     """Rewrite `runPackedLoop` into 256-way threaded/switch OR V6 pure-bytecode EBB VM."""
     if any(m in src for m in (OPT_MARKER_V6, OPT_MARKER_THREADED_256, OPT_MARKER_256, OPT_MARKER_128)):
@@ -1728,18 +1730,9 @@ def transform_pack64_c(
     close_brace = _find_matching_brace(src, open_brace)
 
     func_body = src[open_brace + 1 : close_brace]
-    span_start, span_end, op_var, rungs, fallback_body = _parse_dispatch_ladder(
-        func_body, min_arms=min_arms
+    span_start, span_end, op_var, arms, fallback_body = _parse_dispatch_ladder(
+        func_body, min_arms=min_arms, src=src, src_path=src_path
     )
-    outer_declared = {rungs[0][1], rungs[0][2]}
-    known: dict[str, int] = {}
-    arms: dict[int, str] = {}
-    for kv, kvar, eqvar, arm_body in rungs:
-        known[kvar] = kv
-        known[eqvar] = 1
-        arms[kv] = _materialize_ladder_consts(arm_body, known, outer_declared)
-        known[eqvar] = 0
-    fallback_body = _materialize_ladder_consts(fallback_body, known, outer_declared)
 
     params = _parse_params(param_str)
     pc_param_name = params[2][1]
@@ -1938,17 +1931,18 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     src = in_path.read_text(encoding="utf-8")
     try:
-        out_src, stats = transform_pack64_c(src, min_arms=args.min_arms, mode=args.mode)
+        out_src, stats = transform_pack64_c(src, min_arms=args.min_arms, mode=args.mode, src_path=in_path)
     except ValueError as exc:
         print(f"ERROR: opt_pack64_c failed on `{in_path}`: {exc}", file=sys.stderr)
         return 1
 
+    summary = (
+        f"({stats.func_name}; mode={stats.mode}, op_var={stats.op_var}, "
+        f"arms={stats.num_arms}, table={stats.table_size}, pcByte={stats.is_pc_byte}, "
+        f"cold_255={stats.has_cold_255}, inlined_jps={stats.inlined_jps})"
+    )
     if args.check:
-        print(
-            f"opt_pack64_c: check OK ({stats.func_name}; mode={stats.mode}, op_var={stats.op_var}, "
-            f"arms={stats.num_arms}, table={stats.table_size}, pcByte={stats.is_pc_byte}, "
-            f"cold_255={stats.has_cold_255}, inlined_jps={stats.inlined_jps})"
-        )
+        print(f"opt_pack64_c: check OK {summary}")
         return 0
 
     if args.build:
@@ -1960,11 +1954,7 @@ def run_cli(argv: list[str] | None = None) -> int:
         obj_noexport = ir_dir / "Pack64VM.c.o"
         if obj_noexport.is_file():
             compile_pack64_vm_obj(opt_c, obj_noexport, root, export_syms=False, mode=stats.mode)
-        print(
-            f"opt_pack64_c: built {obj_export.name} ({stats.func_name}; mode={stats.mode}, "
-            f"arms={stats.num_arms}, table={stats.table_size}, pcByte={stats.is_pc_byte}, "
-            f"cold_255={stats.has_cold_255}, inlined_jps={stats.inlined_jps})"
-        )
+        print(f"opt_pack64_c: built {obj_export.name} {summary}")
         return 0
 
     if args.in_place:

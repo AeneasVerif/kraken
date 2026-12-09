@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
@@ -48,39 +49,42 @@ from _common import (  # noqa: E402
     artifact_mtime,
     find_lean_toolchain_dir,
     load_git_freshness_index,
+    resolve_warm_main_wt,
     source_freshness_mtime,
     strip_lean_comments_and_strings,
 )
-
-
-DEFAULT_WARM_IR_DIR = (
-    Path.home()
-    / ".cache"
-    / "lean-qbe"
-    / "warm-main-wt"
-    / ".lake"
-    / "build"
-    / "ir"
-    / "LeanQbe"
-    / "T"
-    / "FastInterp"
+from lean_imports import (  # noqa: E402
+    EXTERN_C_INLINE_POLYFILL_ALLOWLIST,
+    is_allowed_extern_attr,
+    mod_to_rel_path,
+    parse_imports,
+    strip_lean_code,
 )
+
+COMPILE_C_TIMEOUT_SEC: float = 120.0
+OBJDUMP_TIMEOUT_SEC: float = 60.0
+
+
+def _default_warm_ir_dir() -> Path:
+    return (
+        resolve_warm_main_wt()
+        / ".lake"
+        / "build"
+        / "ir"
+        / "LeanQbe"
+        / "T"
+        / "FastInterp"
+    )
+
+
+_INITIAL_DEFAULT_WARM_IR_DIR = _default_warm_ir_dir()
+DEFAULT_WARM_IR_DIR = _INITIAL_DEFAULT_WARM_IR_DIR
 
 
 PACK64_ARTIFACT_TARGETS: tuple[str, ...] = (
     "Pack64VMStep",
     "Pack64VM",
     "Pack64SuperChain",
-)
-
-PACK64_SUPPORT_SOURCES: tuple[str, ...] = (
-    "Pack64SuperChain.lean",
-    "Pack64Dec.lean",
-    "Pack64VM.lean",
-    "CallBank.lean",
-    "Pack64Mem.lean",
-    "Mem.lean",
-    "VMTypes.lean",
 )
 
 HOT_FUNC_PREFIXES = (
@@ -354,15 +358,115 @@ def _scan_forbidden_lean_constructs(
 def analyze_pack64_support_source(
     text: str,
     source_name: str,
+    *,
+    rel_path: str = "",
 ) -> list[str]:
     """Validate pure-Lean Pack64VM/SuperChain support module has no extern/implemented_by/unsafe."""
-    clean = strip_lean_comments_and_strings(text)
+    if "extern" not in text and "implemented_by" not in text and "unsafe" not in text:
+        return []
+    rel_norm = rel_path.lstrip("./")
+    if rel_norm in EXTERN_C_INLINE_POLYFILL_ALLOWLIST:
+        cleaned = strip_lean_code(text)
+        # Strip only allowlisted `@[expose, extern c inline "..."]` attrs before scanning.
+        clean = re.sub(
+            r"@\[[^\]]*\]",
+            lambda m: "" if is_allowed_extern_attr(rel_norm, m.group(0)) else m.group(0),
+            cleaned,
+        )
+    else:
+        clean = strip_lean_comments_and_strings(text)
     return [
         msg
         for _, msg in _scan_forbidden_lean_constructs(
             clean, source_name, line_start_unsafe=True
         )
     ]
+
+
+def _collect_fastinterp_imports(
+    root: Path,
+    seeds: Sequence[Path],
+    scan_dir: Path,
+    *,
+    prefer_scan_dir: bool = False,
+) -> list[Path]:
+    """Transitively collect `LeanQbe.T.FastInterp.*` `.lean` files reachable from `seeds`."""
+    visited: dict[Path, Path] = {}
+    queue: deque[Path] = deque()
+    for seed in seeds:
+        if not seed.is_file():
+            continue
+        res = seed.resolve()
+        if res not in visited:
+            visited[res] = seed
+            queue.append(seed)
+
+    prefix = "LeanQbe.T.FastInterp."
+    while queue:
+        cur = queue.popleft()
+        try:
+            _, imps = parse_imports(cur)
+        except OSError:
+            continue
+        for imp in imps:
+            mod = imp.module
+            if not mod.startswith(prefix):
+                continue
+            rel_mod = mod_to_rel_path(mod)
+            sub_rel = Path(*mod[len(prefix) :].split(".")).with_suffix(".lean")
+            cands = (
+                (scan_dir / sub_rel, root / rel_mod)
+                if prefer_scan_dir
+                else (root / rel_mod, scan_dir / sub_rel)
+            )
+            for cand in cands:
+                if cand.is_file():
+                    res = cand.resolve()
+                    if res not in visited:
+                        visited[res] = cand
+                        queue.append(cand)
+                    break
+
+    return sorted(visited.values(), key=lambda p: p.as_posix())
+
+
+def collect_pack64_support_sources(root: Path, lean_src: Path) -> list[Path]:
+    """Transitively collect `LeanQbe.T.FastInterp.*` runtime modules imported by Pack64 VM."""
+    fi_dir = root / "LeanQbe" / "T" / "FastInterp"
+    scan_dir = lean_src.parent if lean_src.is_file() else fi_dir
+    seed_paths: list[Path] = []
+    for cand in (
+        fi_dir / "Pack64VM.lean",
+        scan_dir / "Pack64VM.lean",
+        fi_dir / "Pack64VMStep.lean",
+        scan_dir / "Pack64VMStep.lean",
+        lean_src,
+    ):
+        if cand.is_file():
+            seed_paths.append(cand)
+
+    excluded: set[Path] = set()
+    if lean_src.is_file():
+        excluded.add(lean_src.resolve())
+    for base_dir in (fi_dir, scan_dir):
+        op_src = base_dir / "Pack64Op.lean"
+        if op_src.is_file():
+            excluded.add(op_src.resolve())
+
+    return [
+        path
+        for path in _collect_fastinterp_imports(root, seed_paths, scan_dir)
+        if path.resolve() not in excluded
+    ]
+
+
+def extract_super_table_opcodes(spec_text: str) -> list[int]:
+    """Extract superinstruction opcodes from `def superTable` in `SuperOpSpec.lean`."""
+    clean = strip_lean_comments_and_strings(spec_text)
+    m = re.search(r"\bdef\s+superTable\b[^=]*:=\s*#\[(.*?)\]", clean, re.S)
+    if not m:
+        return []
+    return [int(s) for s in re.findall(r"⟨\s*([0-9]+)\s*,", m.group(1))]
 
 
 def analyze_pack64_op_source(
@@ -839,7 +943,12 @@ def _find_first_file(root: Path, rels: tuple[str, ...]) -> Path | None:
 
 def resolve_warm_ir_dir(warm_dir: Path | None = None) -> Path | None:
     """Resolve `warm-main-wt` FastInterp IR dir from either a worktree root or IR dir."""
-    cand = warm_dir if warm_dir is not None else DEFAULT_WARM_IR_DIR
+    if warm_dir is not None:
+        cand = warm_dir
+    elif DEFAULT_WARM_IR_DIR != _INITIAL_DEFAULT_WARM_IR_DIR:
+        cand = DEFAULT_WARM_IR_DIR
+    else:
+        cand = _default_warm_ir_dir()
     nested = cand / ".lake/build/ir/LeanQbe/T/FastInterp"
     if nested.is_dir():
         return nested
@@ -969,66 +1078,91 @@ def _collect_existing_deps(primary: Path, dep_names: tuple[str, ...]) -> list[Pa
     return deps
 
 
+_SUPERCHAIN_FALLBACK_DEPS: tuple[str, ...] = (
+    "SuperOpSpec.lean",
+    "Pack64Dec.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+_STEP_FALLBACK_DEPS: tuple[str, ...] = (
+    "Pack64Op.lean",
+    "SuperOpSpec.lean",
+    "Pack64SuperChain.lean",
+    "Pack64Dec.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+_VM_FALLBACK_DEPS: tuple[str, ...] = (
+    "Pack64VMStep.lean",
+    "Pack64Op.lean",
+    "SuperOpSpec.lean",
+    "Pack64SuperChain.lean",
+    "Pack64Dec.lean",
+    "Pack64.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+_DEFAULT_FALLBACK_DEPS: tuple[str, ...] = (
+    "Pack64Op.lean",
+    "SuperOpSpec.lean",
+    "Pack64SuperChain.lean",
+    "Pack64Dec.lean",
+    "Pack64VM.lean",
+    "Pack64.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+
+
 def _expected_sources_for_artifact(
     art_path: Path, root: Path, lean_src: Path, explicit_src: str | None = None
 ) -> list[Path]:
-    """Return `[primary_source, *upstream_deps]` governing `art_path` freshness."""
+    """Return `[primary_source, *transitive_fastinterp_deps]` governing `art_path` freshness."""
     name = art_path.name
     if "Pack64SuperChain" in name:
         primary = _resolve_target_primary(root, lean_src, "Pack64SuperChain.lean")
-        return _collect_existing_deps(
-            primary,
-            ("Pack64Dec.lean", "CallBank.lean", "Pack64Mem.lean", "Mem.lean", "VMTypes.lean"),
-        )
-    if "Pack64VMStep" in name:
+        fallback_names = _SUPERCHAIN_FALLBACK_DEPS
+    elif "Pack64VMStep" in name:
         primary = lean_src if explicit_src else _resolve_target_primary(
             root, lean_src, "Pack64VMStep.lean"
         )
-        return _collect_existing_deps(
-            primary,
-            (
-                "Pack64Op.lean",
-                "Pack64SuperChain.lean",
-                "Pack64Dec.lean",
-                "CallBank.lean",
-                "Pack64Mem.lean",
-                "Mem.lean",
-                "VMTypes.lean",
-            ),
-        )
-    if (
+        fallback_names = _STEP_FALLBACK_DEPS
+    elif (
         name.startswith("Pack64VM.")
         or name.startswith("Pack64VM_")
         or "_Pack64VM." in name
         or art_path.stem == "Pack64VM"
     ):
         primary = _resolve_target_primary(root, lean_src, "Pack64VM.lean")
-        return _collect_existing_deps(
-            primary,
-            (
-                "Pack64VMStep.lean",
-                "Pack64Op.lean",
-                "Pack64SuperChain.lean",
-                "Pack64Dec.lean",
-                "CallBank.lean",
-                "Pack64Mem.lean",
-                "Mem.lean",
-                "VMTypes.lean",
-            ),
-        )
-    return _collect_existing_deps(
-        lean_src,
-        (
-            "Pack64Op.lean",
-            "Pack64SuperChain.lean",
-            "Pack64Dec.lean",
-            "Pack64VM.lean",
-            "CallBank.lean",
-            "Pack64Mem.lean",
-            "Mem.lean",
-            "VMTypes.lean",
-        ),
-    )
+        fallback_names = _VM_FALLBACK_DEPS
+    else:
+        primary = lean_src
+        fallback_names = _DEFAULT_FALLBACK_DEPS
+
+    deps: list[Path] = [primary]
+    seen: set[Path] = {primary.resolve()} if primary.exists() else set()
+    if primary.is_file():
+        for dep in _collect_fastinterp_imports(
+            root, [primary], primary.parent, prefer_scan_dir=True
+        ):
+            res = dep.resolve()
+            if res not in seen:
+                seen.add(res)
+                deps.append(dep)
+    for dep in _collect_existing_deps(primary, fallback_names):
+        res = dep.resolve()
+        if res not in seen:
+            seen.add(res)
+            deps.append(dep)
+    return deps
 
 
 def _expected_source_for_artifact(
@@ -1109,7 +1243,13 @@ def check_artifacts_freshness(
     return results
 
 
-def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
+def compile_pack64_c_to_obj(
+    c_path: Path,
+    out_obj: Path,
+    root: Path,
+    *,
+    timeout: float = COMPILE_C_TIMEOUT_SEC,
+) -> None:
     """Compile unmodified `Pack64VMStep.c` / `Pack64VM.c` using toolchain clang (`-O3`)."""
     src_path = c_path
     extra_flags: list[str] = ["-O3", "-DNDEBUG"]
@@ -1129,7 +1269,7 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
             "--sysroot", str(tc), "-nostdinc", "-isystem", str(tc / "include" / "clang"),
             *extra_flags, "-DLEAN_EXPORTING",
         ]
-        subprocess.run(cmd, check=True, env=env)
+        subprocess.run(cmd, check=True, env=env, timeout=timeout)
         return
     cc = shutil.which("gcc") or shutil.which("clang")
     if not cc or not inc_dir or not inc_dir.is_dir():
@@ -1138,6 +1278,7 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
         [cc, "-c", "-o", str(out_obj), str(src_path), "-I", str(inc_dir),
          "-fdata-sections", "-ffunction-sections", "-O3", "-DNDEBUG", "-DLEAN_EXPORTING"],
         check=True,
+        timeout=timeout,
     )
 
 
@@ -1166,14 +1307,25 @@ def check_pack64_sources(
                     op_src.read_text(encoding="utf-8"), source_name=op_src.name
                 )
             )
-        for sup_name in PACK64_SUPPORT_SOURCES:
-            sup_src = scan_dir / sup_name
-            if sup_src.is_file() and sup_src.resolve() != lean_resolved:
-                support_errors.extend(
-                    analyze_pack64_support_source(
-                        sup_src.read_text(encoding="utf-8"), source_name=sup_src.name
-                    )
-                )
+    root_res = root.resolve()
+    for sup_src in collect_pack64_support_sources(root, lean_src):
+        try:
+            rel_path = sup_src.resolve().relative_to(root_res).as_posix()
+        except ValueError:
+            rel_path = sup_src.name
+        support_errors.extend(
+            analyze_pack64_support_source(
+                sup_src.read_text(encoding="utf-8"),
+                source_name=sup_src.name,
+                rel_path=rel_path,
+            )
+        )
+
+    spec_path = (
+        scan_dir / "SuperOpSpec.lean"
+        if (scan_dir / "SuperOpSpec.lean").is_file()
+        else (root / "LeanQbe/T/FastInterp/SuperOpSpec.lean")
+    )
 
     if lean_src.is_file():
         src_res = analyze_pack64_source(
@@ -1181,6 +1333,19 @@ def check_pack64_sources(
             max_primary_arms=max_primary_arms,
             source_name=lean_src.name,
         )
+        if spec_path.is_file():
+            spec_text = spec_path.read_text(encoding="utf-8")
+            sup_ops = extract_super_table_opcodes(spec_text)
+            if re.search(r"\bdef\s+superTable\b", strip_lean_comments_and_strings(spec_text)) and not sup_ops:
+                support_errors.append(
+                    f"{spec_path.name}: could not extract superTable opcodes"
+                )
+            arm_set = set(src_res.flat_arms)
+            for sup_op in sup_ops:
+                if sup_op not in arm_set:
+                    support_errors.append(
+                        f"{lean_src.name}: stepPackedOp missing arm `.op{sup_op}` declared in SuperOpSpec.lean superTable"
+                    )
         src_res.errors.extend(support_errors)
         if src_res.errors:
             for e in src_res.errors:
@@ -1310,9 +1475,13 @@ def run_check(argv: list[str] | None = None) -> int:
         if not elf_path.is_file():
             print(f"ERROR: ELF binary not found: `{elf_path}`", file=sys.stderr)
             return 1
-        elf_h = subprocess.check_output([args.objdump, "-h", str(elf_path)], text=True)
+        elf_h = subprocess.check_output(
+            [args.objdump, "-h", str(elf_path)], text=True, timeout=OBJDUMP_TIMEOUT_SEC
+        )
         # Disassemble only runPackedLoop* to keep linked-ELF inspection fast (<0.5s)
-        nm_out = subprocess.check_output(["nm", "-S", str(elf_path)], text=True)
+        nm_out = subprocess.check_output(
+            ["nm", "-S", str(elf_path)], text=True, timeout=OBJDUMP_TIMEOUT_SEC
+        )
         loop_dis_parts: list[str] = []
         for ln in nm_out.splitlines():
             parts = ln.split()
@@ -1330,6 +1499,7 @@ def run_check(argv: list[str] | None = None) -> int:
                                 str(elf_path),
                             ],
                             text=True,
+                            timeout=OBJDUMP_TIMEOUT_SEC,
                         )
                     )
         bin_res = analyze_pack64_objdump(
@@ -1464,10 +1634,16 @@ def run_check(argv: list[str] | None = None) -> int:
         min_loop_jmps = args.min_indirect_jmps if args.min_indirect_jmps is not None else 1
 
         objdump_h_parts = [
-            subprocess.check_output([args.objdump, "-h", str(p)], text=True) for p in obj_paths
+            subprocess.check_output(
+                [args.objdump, "-h", str(p)], text=True, timeout=OBJDUMP_TIMEOUT_SEC
+            )
+            for p in obj_paths
         ]
         objdump_dr_parts = [
-            subprocess.check_output([args.objdump, "-dr", str(p)], text=True) for p in obj_paths
+            subprocess.check_output(
+                [args.objdump, "-dr", str(p)], text=True, timeout=OBJDUMP_TIMEOUT_SEC
+            )
+            for p in obj_paths
         ]
         bin_res = analyze_pack64_objdump(
             "\n".join(objdump_h_parts),

@@ -111,7 +111,7 @@ private noncomputable def checkInlKittenRun : Bool :=
     s'.loadBytes (nvKWorkPtr + 232#64) 4 == some [1, 0, 0, 0] &&
     s'.loadBytes 415232#64 8 == some [4, 0, 0, 0, 10, 0, 0, 0] &&
     s'.loadBytes 415256#64 4 == some [1, 0, 0, 0] &&
-    s'.loadBytes 415276#64 4 == some [11, 0, 0, 0] &&
+    s'.loadBytes 415276#64 4 == some [12, 0, 0, 0] &&
     s'.loadBytes 415304#64 4 == some [20, 0, 0, 0]
   | none => false
 

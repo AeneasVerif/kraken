@@ -38,6 +38,9 @@ open LeanQbe.T.Examples.Kissat.Spec
           scr'[4224 + 37 * mv + cid]? = scr[4224 + 37 * mv + cid]?) →
         scr'[fkhNv]? = scr[fkhNv]? →
         fuel'.toNat ≤ h.fuel.toNat →
+        (DefK6Inv scr →
+          DefK6Inv scr' ∧ DefK6OrigPres scr scr' ∧
+          (r = 20#64 → scr'[fkhIncons]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32)) →
         (Eq (h'.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (r, ()) m'
 

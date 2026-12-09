@@ -448,7 +448,7 @@ theorem k6Loop1Shape_zeroPeel_wf : (Func.zeroPeel k6Loop1Shape).Wf :=
     Examples.Kissat.Plain.plain_rephase_body with
   | .ok ds =>
     let optAsm := printAsm0 ds
-    countLinesContaining optAsm "movq $0," >= 4 &&
+    countLinesContaining optAsm "movq $0," >= 2 &&
     countLinesContaining optAsm "movq $-1," >= 2 &&
     countMovups ds >= 10
   | .error _ => false

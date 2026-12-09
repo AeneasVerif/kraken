@@ -21,6 +21,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
@@ -32,6 +33,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+
+open scoped LeanQbe.T.C0Grind
 
 private structure BitwiseSt where
   j : BitVec 32
@@ -111,9 +114,9 @@ private theorem bitwise_gate_branch {Γ : Env} {Q : Post [i32]} {X : XPost} {J :
       (la >>> 1).toNat < st.hdr.aig_len.toNat ∧ (lb >>> 1).toNat < st.hdr.aig_len.toNat := by
     intro _
     have hpa : la = lits0.getD (a_off.toNat + st.j.toNat) 0#32 :=
-      hinv.2.2.2.2.2.2.2.2.1 _ (by omega)
+      hinv.2.2.2.2.2.2.2.2.1 _ (by c0_grind)
     have hpb : lb = lits0.getD (b_off.toNat + st.j.toNat) 0#32 :=
-      hinv.2.2.2.2.2.2.2.2.1 _ (by omega)
+      hinv.2.2.2.2.2.2.2.2.1 _ (by c0_grind)
     rw [hpa, hpb]
     exact ⟨Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0, Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0⟩
   refine wp_call_of_spec _ _ (hFn _ _ _ _ ?_)
@@ -126,8 +129,8 @@ private theorem bitwise_gate_branch {Γ : Env} {Q : Post [i32]} {X : XPost} {J :
     · ftactic =>
         have _ := hfr.lits_ptr
         refine ⟨hdr', g', aigW', htS', hinv.2.1.trans hfr.mono,
-          hfr.lits_len.trans rfl, hgg', by omega, hinv', hoom', ?_, ?_, ?_⟩
-        · intro ho hcap hgmax; exact hok' ho (by omega) (by omega)
+          hfr.lits_len.trans rfl, hgg', by c0_grind, hinv', hoom', ?_, ?_, ?_⟩
+        · intro ho hcap hgmax; exact hok' ho (by c0_grind) (by c0_grind)
         · intro ho0
           obtain ⟨hrb, hev⟩ := hpost' ho0
           exact ⟨hrb, fun ρ => by rw [← hop_fn]; exact hev ρ⟩
@@ -159,34 +162,36 @@ private theorem bitwiseInv_step {a_off b_off w op : BitVec 32}
           xs := st.xs.set (hdr0.lits_len.toNat + st.j.toNat) ret } := by
   have hj1 : (st.j + 1#32).toNat = st.j.toNat + 1 := by
     have := w.isLt
-    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by
+      c0_grind)]
   have hlen_mono : st.hdr.aig_len.toNat ≤ hdr'.aig_len.toNat :=
     aigInv_aigLen_mono hinv.2.2.2.2.2.2.1 hinv' hgg'
-  refine ⟨hj1, by dsimp only; omega, hfr0', hlen'.trans hinv.2.2.1, ho0',
+  refine ⟨hj1, by dsimp only; c0_grind, hfr0', hlen'.trans hinv.2.2.1, ho0',
     Ref.Aig.extends_trans hinv.2.2.2.2.1 hgg',
-    by dsimp only; have := hinv.2.2.2.2.2.1; rw [hj1, Nat.mul_succ]; omega, hinv',
+    by dsimp only; have := hinv.2.2.2.2.2.1; rw [hj1, Nat.mul_succ]; c0_grind, hinv',
     by simp [hinv.2.2.2.2.2.2.2.1], ?_, ?_, ?_⟩
-  · intro i hi; rw [list_getD_set_ne (by omega)]; exact hinv.2.2.2.2.2.2.2.2.1 i hi
+  · intro i hi; rw [list_getD_set_ne (by c0_grind)]; exact hinv.2.2.2.2.2.2.2.2.1 i hi
   · intro i hi
     by_cases hie : i = st.j.toNat
     · subst hie; rw [list_getD_set_self st.xs 0#32 _ hi_out]; exact hrb
-    · rw [list_getD_set_ne (by omega)]
-      exact Nat.lt_of_lt_of_le (hinv.2.2.2.2.2.2.2.2.2.1 i (by dsimp only at hi; omega)) hlen_mono
+    · rw [list_getD_set_ne (by c0_grind)]
+      exact Nat.lt_of_lt_of_le (hinv.2.2.2.2.2.2.2.2.2.1 i (by dsimp only at hi; c0_grind))
+        hlen_mono
   · intro i hi ρ
     by_cases hie : i = st.j.toNat
     · subst hie
       rw [list_getD_set_self st.xs 0#32 _ hi_out, hev ρ]
       have hpa : st.xs.getD (a_off.toNat + st.j.toNat) 0#32 =
           lits0.getD (a_off.toNat + st.j.toNat) 0#32 :=
-        hinv.2.2.2.2.2.2.2.2.1 _ (by omega)
+        hinv.2.2.2.2.2.2.2.2.1 _ (by c0_grind)
       have hpb : st.xs.getD (b_off.toNat + st.j.toNat) 0#32 =
           lits0.getD (b_off.toNat + st.j.toNat) 0#32 :=
-        hinv.2.2.2.2.2.2.2.2.1 _ (by omega)
+        hinv.2.2.2.2.2.2.2.2.1 _ (by c0_grind)
       have heva0 := sliceAigWf_evalLit_extend hinv0 hinv.2.2.2.2.1 hwfA ρ hlt
       have hevb0 := sliceAigWf_evalLit_extend hinv0 hinv.2.2.2.2.1 hwfB ρ hlt
       rw [hpa, hpb, heva0, hevb0]
-    · rw [list_getD_set_ne (by omega)]
-      have hlt_i : i < st.j.toNat := by dsimp only at hi; omega
+    · rw [list_getD_set_ne (by c0_grind)]
+      have hlt_i : i < st.j.toNat := by dsimp only at hi; c0_grind
       have hext := sliceAigWf_evalLit_extend hinv.2.2.2.2.2.2.1 hgg'
         hinv.2.2.2.2.2.2.2.2.2.1 (off := hdr0.lits_len.toNat) ρ hlt_i
       rw [hext]
@@ -270,35 +275,34 @@ public theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                 tactic =>
                                   have hz : (0#32 : BitVec 32).toNat = 0 := rfl
                                   exact hJw ⟨0#32, hdr1, g, aigW, htS, lits0⟩ m1
-                                    ⟨by dsimp only; rw [hz]; omega, hfr1, rfl, h0,
-                                      aig_le_refl g, by dsimp only; rw [hz]; omega, hinv1, rfl,
+                                    ⟨by dsimp only; rw [hz]; c0_grind, hfr1, rfl, h0,
+                                      aig_le_refl g, by dsimp only; rw [hz]; c0_grind, hinv1, rfl,
                                       fun _ _ => rfl,
-                                      fun i hi => by dsimp only at hi; rw [hz] at hi; omega,
-                                      fun i hi => by dsimp only at hi; rw [hz] at hi; omega⟩ hm1')
+                                      fun i hi => by dsimp only at hi; rw [hz] at hi; c0_grind,
+                                      fun i hi => by dsimp only at hi; rw [hz] at hi; c0_grind⟩
+                                        hm1')
                             (fun Jw st ml3 hinv hml3 hrec => by
                               sym =>
                                 fsteps
                                 · ftactic =>
                                     have hlt : st.j.toNat < w.toNat := hc; clear hc
                                     have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
-                                      have := hdr.lits_len.isLt; omega
+                                      have := hdr.lits_len.isLt; c0_grind
                                     have hia : a_off.toNat + st.j.toNat < st.xs.length := by
-                                      have := hinv.2.2.2.2.2.2.2.1; omega
+                                      have := hinv.2.2.2.2.2.2.2.1; c0_grind
                                     have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
-                                      have := hdr.lits_len.isLt; omega
+                                      have := hdr.lits_len.isLt; c0_grind
                                     have hib : b_off.toNat + st.j.toNat < st.xs.length := by
-                                      have := hinv.2.2.2.2.2.2.2.1; omega
+                                      have := hinv.2.2.2.2.2.2.2.1; c0_grind
                                     have hwo : hdr.lits_len.toNat + st.j.toNat < 2 ^ 32 := by
-                                      have := hdr.lits_cap.isLt; omega
+                                      have := hdr.lits_cap.isLt; c0_grind
                                     have hio : hdr.lits_len.toNat + st.j.toNat < st.xs.length := by
-                                      have := hinv.2.2.2.2.2.2.2.1; omega
+                                      have := hinv.2.2.2.2.2.2.2.1; c0_grind
                                     have _ := hinv.2.1.lits_ptr
                                   fsteps_nogrp
                                   ftactic =>
-                                    rw [ops_list_getElem_eq_getD st.xs 0#32 _
-                                        (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwa]),
-                                      ops_list_getElem_eq_getD st.xs 0#32 _
-                                        (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwb])]
+                                    rw [ops_list_getElem_eq_getD st.xs 0#32 hia rfl,
+                                      ops_list_getElem_eq_getD st.xs 0#32 hib rfl]
                                     refine wp_join_group
                                       (BitwiseGateJoin h a_off b_off op hdr st R)
                                       (fun Jg ⟨g_res, ⟨⟩⟩ ml4 ⟨hdr4, g4, aig4, ht4, hfr04, hlen4,
@@ -311,8 +315,8 @@ public theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                                   hdr.lits_len.toNat ≤ hdr4.lits_len.toNat := by
                                                 have := hdr.lits_cap.isLt
                                                 rw [hlen4, hinv.2.2.1, BitVec.toNat_add,
-                                                  Nat.mod_eq_of_lt (by omega)]
-                                                omega
+                                                  Nat.mod_eq_of_lt (by c0_grind)]
+                                                c0_grind
                                               have hlen_sum :
                                                   hdr4.lits_len.toNat ≤
                                                     hdr.lits_len.toNat + w.toNat := by
@@ -321,20 +325,20 @@ public theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                               have hmul_le :
                                                   bitwiseUnitGates op * (st.j.toNat + 1) ≤
                                                     bitwiseUnitGates op * w.toNat :=
-                                                Nat.mul_le_mul_left _ (by omega)
+                                                Nat.mul_le_mul_left _ (by c0_grind)
                                               rw [Nat.mul_succ] at hmul_le
                                               refine hQ 0xFFFFFFFF#32 hdr4 g4 aig4 ht4
                                                 st.xs ml4 hfr04
                                                 (Ref.Aig.extends_trans hinv.2.2.2.2.1 hgg4)
-                                                (by have := hinv.2.2.2.2.2.1; omega) hinv4
+                                                (by have := hinv.2.2.2.2.2.1; c0_grind) hinv4
                                                 hinv.2.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.2.1 hlen_le
                                                 hlen_sum (fun _ => hne4) ?_
                                                 (fun h0' => absurd h0' hne4) (fun _ => rfl) hml4
                                               intro _ _ _ _ _ haig_cap hmaxg
                                               apply hok4 hinv.2.2.2.1
                                               · rw [← hinv.2.2.2.2.1.1, hinv.2.1.aig_cap]
-                                                have := hinv.2.2.2.2.2.1; omega
-                                              · have := hinv.2.2.2.2.2.1; omega
+                                                have := hinv.2.2.2.2.2.1; c0_grind
+                                              · have := hinv.2.2.2.2.2.1; c0_grind
                                           · ftactic =>
                                               have hoom04 : hdr4.oom = 0#32 := hc; clear hc
                                               have _ := hfr04.lits_ptr
@@ -346,7 +350,7 @@ public theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                                 hsz4 hinv4 hrb4 hev4 hio
                                               refine hrec ⟨st.j + 1#32, hdr4, g4, aig4, ht4,
                                                   st.xs.set (hdr.lits_len.toNat + st.j.toNat) g_res⟩
-                                                _ (by dsimp only; omega) hinv' ?_
+                                                _ (by dsimp only; c0_grind) hinv' ?_
                                             fframe)
                                       (fun Jg hJg => by
                                         have hlen0 := aigInv_aigLen_mono hinv0
@@ -391,11 +395,12 @@ public theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                                           hml3 hJg2))
                                 · tactic =>
                                     have hge : w.toNat ≤ st.j.toNat := Nat.le_of_not_lt hc
-                                    have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
+                                    have heq : st.j.toNat = w.toNat := by have := hinv.1; c0_grind
                                     have hlen_le : hdr.lits_len.toNat ≤ st.hdr.lits_len.toNat := by
                                       have := hdr.lits_cap.isLt
-                                      rw [hinv.2.2.1, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                                      omega
+                                      rw [hinv.2.2.1, BitVec.toNat_add, Nat.mod_eq_of_lt (by
+                                        c0_grind)]
+                                      c0_grind
                                     have hlen_sum :
                                         st.hdr.lits_len.toNat ≤ hdr.lits_len.toNat + w.toNat := by
                                       rw [hinv.2.2.1, BitVec.toNat_add]; exact Nat.mod_le _ _

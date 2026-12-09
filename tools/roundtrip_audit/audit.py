@@ -53,9 +53,9 @@ from score_roundtrip import (  # noqa: E402
 )
 from split_asm import SplitFunction, split_asm_file  # noqa: E402
 
-DEFAULT_FIAT_DIR = (
-    "/usr/local/google/home/andreser/.gemini/jetski/brain/"
-    "ad74adeb-c945-4c68-8e5a-2fcbac9e36e8/scratch/fiat_crypto_study/refs/fiat_amd64"
+DEFAULT_FIAT_DIR = os.environ.get("LEANQBE_FIAT_DIR") or str(
+    pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache")
+    / "lean-qbe/fiat_amd64"
 )
 SUITES_8 = ["Collatz", "LRAT", "UnionFind", "BigNum", "Arisca", "Bitblast", "Cec", "Kissat"]
 SUITES_NEW = ["Ed25519", "X25519", "P256Ecc", "Sha512", "Codecs", "Hare"]
@@ -250,14 +250,15 @@ def stage_clang_o3_8suite_asm(
     for suite, cname, allow_set in printc_jobs:
         suite_c_jobs.append((suite, [rt_inc, str(printc_dir / cname)], allow_set))
 
-    scratch_bin = pathlib.Path(DEFAULT_FIAT_DIR).parents[2] / "bin"
+    fiat_parents = pathlib.Path(DEFAULT_FIAT_DIR).parents
+    scratch_bin = (fiat_parents[2] / "bin") if len(fiat_parents) > 2 else None
     env = dict(os.environ)
-    if scratch_bin.is_dir():
+    if scratch_bin is not None and scratch_bin.is_dir():
         env["PATH"] = f"{scratch_bin}:{llvm_bin}:{env.get('PATH', '')}"
 
     out: dict[str, list[tuple[str, SplitFunction]]] = {"x86_64": [], "aarch64": []}
     for arch in ("x86_64", "aarch64"):
-        if arch == "aarch64" and (scratch_bin / "aarch64-clang").is_file():
+        if arch == "aarch64" and scratch_bin is not None and (scratch_bin / "aarch64-clang").is_file():
             cc_cmd = [str(scratch_bin / "aarch64-clang")]
         elif arch == "x86_64":
             cc_cmd = [resolve_tool("clang", llvm_bin), "--target=x86_64-unknown-linux-gnu"]

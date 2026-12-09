@@ -40,44 +40,29 @@ open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.Native
 open LeanQbe.T.Amd64.LratBytes
 
-private noncomputable def cs0 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
-  [ ⟨lratCert.aux.c0_ext, lratCert.aux.c0_fns, lratCert.aux.c0_hints, 2048,
-      lratCert.aux.c0_compiled⟩
-  , ⟨lratCert.aux.c1_ext, lratCert.aux.c1_fns, lratCert.aux.c1_hints, 2048,
-      lratCert.aux.c1_compiled⟩ ]
+private noncomputable def segs0 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
+  [LeanQbe.T.Amd64.LratBytesS0.cert]
+private noncomputable def segs1 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
+  [LeanQbe.T.Amd64.LratBytesS1.cert]
+private noncomputable def segs2 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
+  [LeanQbe.T.Amd64.LratBytesS2.cert]
+private noncomputable def segs3 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
+  [LeanQbe.T.Amd64.LratBytesS3.cert]
 
-private noncomputable def cs1 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
-  [ ⟨lratCert.aux.c2_ext, lratCert.aux.c2_fns, lratCert.aux.c2_hints, 2048,
-      lratCert.aux.c2_compiled⟩
-  , ⟨lratCert.aux.c3_ext, lratCert.aux.c3_fns, lratCert.aux.c3_hints, 2048,
-      lratCert.aux.c3_compiled⟩ ]
+private noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks segs0)
+private noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks segs1)
+private noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks segs2)
+private noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks segs3)
 
-private noncomputable def cs2 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
-  [ ⟨lratCert.aux.c4_ext, lratCert.aux.c4_fns, lratCert.aux.c4_hints, 2048,
-      lratCert.aux.c4_compiled⟩
-  , ⟨lratCert.aux.c5_ext, lratCert.aux.c5_fns, lratCert.aux.c5_hints, 2048,
-      lratCert.aux.c5_compiled⟩ ]
-
-private noncomputable def cs3 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
-  [ ⟨lratCert.aux.c6_ext, lratCert.aux.c6_fns, lratCert.aux.c6_hints, 2048,
-      lratCert.aux.c6_compiled⟩
-  , ⟨lratCert.aux.c7_ext, lratCert.aux.c7_fns, lratCert.aux.c7_hints, 2048,
-      lratCert.aux.c7_compiled⟩ ]
-
-private noncomputable def ds0 : _root_.Program := chunksCode cs0
-private noncomputable def ds1 : _root_.Program := chunksCode cs1
-private noncomputable def ds2 : _root_.Program := chunksCode cs2
-private noncomputable def ds3 : _root_.Program := chunksCode cs3
-
-private theorem lratChunks_eq :
-    lratCert.chunks = cs0 ++ (cs1 ++ (cs2 ++ cs3)) := rfl
+private theorem lratSegs_eq :
+    lratSegs = segs0 ++ (segs1 ++ (segs2 ++ segs3)) := rfl
 
 private theorem lratCode_eq_flatten :
     lratCert.code = [ds0, ds1, ds2, ds3].flatten := by
-  change chunksCode lratCert.chunks = ds0 ++ (ds1 ++ (ds2 ++ (ds3 ++ [])))
-  rw [lratChunks_eq, SegChunks.chunksCode_append, SegChunks.chunksCode_append,
-    SegChunks.chunksCode_append]
-  simp only [ds0, ds1, ds2, ds3, List.append_nil]
+  change chunksCode (SegChunks.allChunks lratSegs) = ds0 ++ (ds1 ++ (ds2 ++ (ds3 ++ [])))
+  rw [lratSegs_eq]
+  simp only [SegChunks.allChunks_append, SegChunks.chunksCode_append,
+    ds0, ds1, ds2, ds3, List.append_nil]
 
 x64_sketch_shard sk0 := ds0
 x64_sketch_shard sk1 := ds1

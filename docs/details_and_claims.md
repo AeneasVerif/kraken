@@ -54,7 +54,7 @@ All core theorems depend only on Lean's three standard axioms (`propext`, `Class
 | **Verified `grind` C0 Checkers (`Linarith`, `Order`, `AC`, `CC`, `WasmHost`, `LinarithDirect`)** | **QBE** (`ModuleOk` + `NativeProc` + `FastInterp`) + x86-64 `byteSem` (`Linarith`/`Order` + test-scoped `AC`/`CC`/`LinarithDirect`) | Core, x86-64 | Verified C0 Farkas checker (`LFK1`, `17` fns), Bellman-Ford solver (`ORD1`, `4` fns), AC normalizer/checker (`AC01`, `15` fns), congruence closure (`CC01`, `14` fns), reusable `1`-fn TOCTOU `WasmHost`, and `114`-fn Wasm-SFI `LinarithDirect` (`LFK1-Direct`), bridging to `Init.Grind` | [Linarith/Proc](../LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean), [NativeGrindLinarith](../LeanQbe/T/Amd64/Examples/NativeGrindLinarith.lean), [AC/Proc](../LeanQbe/T/Examples/GrindCheckers/AC/Proc.lean), [CC/Proc](../LeanQbe/T/Examples/GrindCheckers/CC/Proc.lean), [DirectProc](../LeanQbe/T/Examples/GrindCheckers/LinarithDirect/DirectProc.lean) |
 | **Vibesat GF(2) + Cardinality Refuter** | **QBE** host `ModuleOk` + **Assembly** guest-parametric | Core, x86-64, Arm64 | `438`-fn host `ModuleOk` (`413` Kissat leaves + `18` `XorGaussWasm` + `2` P4 AMO-clique pigeonhole cardinality refuter + `5` search), dual **SAT + UNSAT**, `VXG1` verifier WP + accepting `3v8c` witness, dual-arch parametric host certs (`1,816 B` / `1,648 B` host stack, `wm.auxBytes = 0`) | [Core/VibesatGf2](../LeanQbe/Claims/Core/VibesatGf2.lean), [X64/Vibesat](../LeanQbe/Claims/X64/Vibesat.lean), [Arm64/Vibesat](../LeanQbe/Claims/Arm64/Vibesat.lean), [Vibesat/Proofs/Cardinality](../LeanQbe/T/Examples/Vibesat/Proofs/Cardinality.lean) |
 | **Lean `LCNF` Runtime & First-Order Pipeline** | **QBE** pipeline + **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 312 B` / `≤ 256 B` stack, `∀ Host`), Perceus RC checker (`≤` monotonicity), first-order lowering, composed `lean_fn_compiled_{x64,arm64}` (`∀ Host`), `5` E2E specs, `cert.host` non-allocating runs, plus heap-allocating zero-leak NV runs in `LcnfE2EHeapNvTest` | [Core/Lcnf](../LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntimeCore](../LeanQbe/Claims/X64/LcnfRuntimeCore.lean), [X64/LcnfRuntime](../LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntimeCore](../LeanQbe/Claims/Arm64/LcnfRuntimeCore.lean), [Arm64/LcnfRuntime](../LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
-| **Systems & Crypto Kernels** | **Assembly** — closed (`∀ Host`) + `byteSem` | x86-64, Arm64 | ChaCha20 single-block permutation (RFC 8439 vector), Curve25519 primitives (`mul4x4`, `addMod25519`, `subMod25519`), Union-Find per-op triples (functional only; no CT claim); separately `FiatCrypto/P256ADX` proves `Func.IsCT` + `fnIsDoitSafe` for NIST P-256 `p256_mul`/`p256_sqr` | [X64/Kernels](../LeanQbe/Claims/X64/Kernels.lean), [Arm64/Kernels](../LeanQbe/Claims/Arm64/Kernels.lean), [P256ADX](../LeanQbe/T/Examples/FiatCrypto/P256ADX.lean) |
+| **Systems & Crypto Kernels** | **Assembly** — closed (`∀ Host`) + `byteSem` | x86-64, Arm64 | ChaCha20 single-block permutation (RFC 8439 vector), Curve25519 primitives (`mul4x4`, `addMod25519`, `subMod25519`), Union-Find per-op triples (functional only; no CT claim); separately `FiatCrypto/P256` (`P256ADX` / `P256ADXSpec`) proves `Func.IsCT` + `fnIsDoitSafe` for NIST P-256 `p256_mul`/`p256_sqr` | [X64/Kernels](../LeanQbe/Claims/X64/Kernels.lean), [Arm64/Kernels](../LeanQbe/Claims/Arm64/Kernels.lean), [P256ADX](../LeanQbe/T/Examples/FiatCrypto/P256/P256ADX.lean), [P256ADXSpec](../LeanQbe/T/Examples/FiatCrypto/P256/P256ADXSpec.lean) |
 
 ---
 
@@ -414,9 +414,10 @@ variant described above).*
   **Assembly** functional correctness for ChaCha20 single-block permutation (RFC 8439 §2.3.2),
   Curve25519 arithmetic primitives (`mul4x4`, `addMod25519`, `subMod25519`, not full X25519), and
   Union-Find (`find`, `union`), with no constant-time or side-channel claim. Separately,
-  [FiatCrypto/P256ADX.lean](../LeanQbe/T/Examples/FiatCrypto/P256ADX.lean) proves `Func.IsCT`
-  (`ObsSem.ct` noninterference) and `fnIsDoitSafe` for NIST P-256 Montgomery `p256_mul`/`p256_sqr`
-  (without full TLS/ECDH protocol proofs).
+  [FiatCrypto/P256/P256ADX.lean](../LeanQbe/T/Examples/FiatCrypto/P256/P256ADX.lean) and
+  [FiatCrypto/P256/P256ADXSpec.lean](../LeanQbe/T/Examples/FiatCrypto/P256/P256ADXSpec.lean)
+  prove `Func.IsCT` (`ObsSem.ct` noninterference) and `fnIsDoitSafe` for NIST P-256 Montgomery
+  `p256_mul`/`p256_sqr` (without full TLS/ECDH protocol proofs).
 
 ---
 

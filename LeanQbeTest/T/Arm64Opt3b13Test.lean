@@ -180,20 +180,26 @@ meta def scrKillBigDispStoreFn : Fn :=
 
 #guard armChk [scrIdxDispReuseFn, scrBaseDispReuseFn, scrStoreThenLoadFn,
   scrLeaZextReuseFn, scrCalleeFn, scrKillCallFn, scrKillBigDispStoreFn]
-#guard countDirs isX16WriteDir (armCode [scrIdxDispReuseFn]) == 1 &&
-  insnCount (armCode [scrIdxDispReuseFn]) <
+-- Post-`armAddrIdxValid` (`disp == 0`) & direct-dst `armLeaArith*` improvement: all six
+-- patterns avoid `.X16` addressing/LEA traps (`0` `add/sub x16` writes, matching `noScr`).
+#guard countDirs isX16WriteDir (armCode [scrIdxDispReuseFn]) == 0 &&
+  insnCount (armCode [scrIdxDispReuseFn]) == 5 &&
+  insnCount (armCode [scrIdxDispReuseFn]) <=
     insnCount (armCodeWith armIsaNoScrAddr [scrIdxDispReuseFn])
-#guard countDirs isX16WriteDir (armCode [scrBaseDispReuseFn]) == 1 &&
-  insnCount (armCode [scrBaseDispReuseFn]) <
+#guard countDirs isX16WriteDir (armCode [scrBaseDispReuseFn]) == 0 &&
+  insnCount (armCode [scrBaseDispReuseFn]) == 6 &&
+  insnCount (armCode [scrBaseDispReuseFn]) <=
     insnCount (armCodeWith armIsaNoScrAddr [scrBaseDispReuseFn])
-#guard countDirs isX16WriteDir (armCode [scrStoreThenLoadFn]) == 1 &&
-  insnCount (armCode [scrStoreThenLoadFn]) <
+#guard countDirs isX16WriteDir (armCode [scrStoreThenLoadFn]) == 0 &&
+  insnCount (armCode [scrStoreThenLoadFn]) == 5 &&
+  insnCount (armCode [scrStoreThenLoadFn]) <=
     insnCount (armCodeWith armIsaNoScrAddr [scrStoreThenLoadFn])
-#guard countDirs isX16WriteDir (armCode [scrLeaZextReuseFn]) == 1 &&
-  insnCount (armCode [scrLeaZextReuseFn]) <
+#guard countDirs isX16WriteDir (armCode [scrLeaZextReuseFn]) == 0 &&
+  insnCount (armCode [scrLeaZextReuseFn]) == 5 &&
+  insnCount (armCode [scrLeaZextReuseFn]) <=
     insnCount (armCodeWith armIsaNoScrAddr [scrLeaZextReuseFn])
-#guard countDirs isX16WriteDir (armCode [scrCalleeFn, scrKillCallFn]) == 2
-#guard countDirs isX16WriteDir (armCode [scrKillBigDispStoreFn]) == 3
+#guard countDirs isX16WriteDir (armCode [scrCalleeFn, scrKillCallFn]) == 0
+#guard countDirs isX16WriteDir (armCode [scrKillBigDispStoreFn]) == 0
 
 /-! ## 3. `OPT-13a`: `ldrsb` / `ldrsh` via `uxtw` (`armCmpMemZextIdx` & `cmpZeroMemZext`) -/
 

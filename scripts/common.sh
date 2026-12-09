@@ -90,6 +90,146 @@ leanqbe_export_lake_cache() {
   fi
 }
 
+leanqbe_resolve_clang() {
+  local root="${1:-}"
+  if [ -z "$root" ]; then
+    root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  fi
+  if [ -n "${CLANG:-}" ]; then
+    if [ -f "$CLANG" ] && [ -x "$CLANG" ]; then
+      printf '%s\n' "$CLANG"
+      return 0
+    fi
+    local env_clang=""
+    env_clang="$(command -v "$CLANG" 2>/dev/null || true)"
+    if [ -n "$env_clang" ] && [ -f "$env_clang" ] && [ -x "$env_clang" ]; then
+      printf '%s\n' "$env_clang"
+      return 0
+    fi
+  fi
+  local path_clang=""
+  path_clang="$(command -v clang 2>/dev/null || true)"
+  if [ -n "$path_clang" ] && [ -f "$path_clang" ] && [ -x "$path_clang" ]; then
+    printf '%s\n' "$path_clang"
+    return 0
+  fi
+  local tc=""
+  tc="$(leanqbe_resolve_toolchain_dir "$root" 2>/dev/null || true)"
+  if [ -n "$tc" ] && [ -f "${tc}/bin/clang" ] && [ -x "${tc}/bin/clang" ]; then
+    printf '%s\n' "${tc}/bin/clang"
+    return 0
+  fi
+  echo "leanqbe_resolve_clang: no clang found (checked CLANG, PATH, and elan toolchain)" >&2
+  return 1
+}
+
+leanqbe_clang_extra_flags() {
+  local clang_bin="${1:-}"
+  local root="${2:-}"
+  [ -n "$clang_bin" ] || return 0
+  if [ -z "$root" ]; then
+    root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  fi
+  local resolved_bin="$clang_bin"
+  if [[ "$resolved_bin" != */* ]]; then
+    resolved_bin="$(command -v "$resolved_bin" 2>/dev/null || printf '%s' "$resolved_bin")"
+  fi
+  if command -v readlink >/dev/null 2>&1 && [ -e "$resolved_bin" ]; then
+    resolved_bin="$(readlink -f "$resolved_bin" 2>/dev/null || printf '%s' "$resolved_bin")"
+  fi
+  local bin_dir=""
+  bin_dir="$(cd "$(dirname "$resolved_bin")" 2>/dev/null && pwd -P || true)"
+  local tc=""
+  tc="$(leanqbe_resolve_toolchain_dir "$root" 2>/dev/null || true)"
+  if [ -n "$tc" ]; then
+    local tc_real=""
+    tc_real="$(cd "$tc" 2>/dev/null && pwd -P || printf '%s' "$tc")"
+    if [ "$bin_dir" = "${tc_real}/bin" ] && [ -d "${tc}/include/clang" ]; then
+      printf '%s\n' "-isystem" "${tc}/include/clang"
+      return 0
+    fi
+  fi
+  local cand_tc="${bin_dir%/bin}"
+  if [ "$cand_tc" != "$bin_dir" ] && [[ "$cand_tc" == *"/toolchains/"* ]] && [ -d "${cand_tc}/include/clang" ]; then
+    printf '%s\n' "-isystem" "${cand_tc}/include/clang"
+  fi
+}
+
+leanqbe_clang_extra_flags_array() {
+  local arr_name="${1:-}"
+  local clang_bin="${2:-}"
+  local root="${3:-}"
+  [[ "$arr_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || {
+    echo "leanqbe_clang_extra_flags_array: invalid array name '$arr_name'" >&2
+    return 2
+  }
+  eval "${arr_name}=()"
+  local _flag=""
+  while IFS= read -r _flag; do
+    [ -n "$_flag" ] && eval "${arr_name}+=(\"\$_flag\")"
+  done < <(leanqbe_clang_extra_flags "$clang_bin" "$root")
+}
+
+leanqbe_write_clang_wrapper() {
+  local wrapper_path="${1:?leanqbe_write_clang_wrapper: missing wrapper_path}"
+  local clang_bin="${2:?leanqbe_write_clang_wrapper: missing clang_bin}"
+  shift 2
+  mkdir -p "$(dirname "$wrapper_path")"
+  {
+    printf '#!/usr/bin/env bash\nexec %q' "$clang_bin"
+    local _arg=""
+    for _arg in "$@"; do
+      printf ' %q' "$_arg"
+    done
+    printf ' "$@"\n'
+  } > "$wrapper_path"
+  chmod +x "$wrapper_path"
+}
+
+leanqbe_resolve_cc_cmd() {
+  local arr_name="${1:-}"
+  local root="${2:-}"
+  local mode="${3:-}"
+  [[ "$arr_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || {
+    echo "leanqbe_resolve_cc_cmd: invalid array name '$arr_name'" >&2
+    return 2
+  }
+  local _cc_bin="${CC:-}"
+  if [ -z "$_cc_bin" ]; then
+    if ! _cc_bin="$(leanqbe_resolve_clang "$root" 2>/dev/null)"; then
+      if [ "$mode" = "--fallback-cc" ]; then
+        _cc_bin="$(command -v gcc || command -v cc || true)"
+      fi
+    fi
+  fi
+  if [ -z "$_cc_bin" ]; then
+    echo "leanqbe_resolve_cc_cmd: no C compiler found (checked CC, CLANG, PATH, elan toolchain)" >&2
+    return 1
+  fi
+  local -a _cc_extra=()
+  leanqbe_clang_extra_flags_array _cc_extra "$_cc_bin" "$root"
+  eval "${arr_name}=(\"\$_cc_bin\")"
+  local _flag=""
+  for _flag in "${_cc_extra[@]+"${_cc_extra[@]}"}"; do
+    eval "${arr_name}+=(\"\$_flag\")"
+  done
+}
+
+leanqbe_export_cc_with_wrapper() {
+  local wrapper_dir="${1:?leanqbe_export_cc_with_wrapper: missing wrapper_dir}"
+  local root="${2:-}"
+  local -a _cc_cmd=()
+  leanqbe_resolve_cc_cmd _cc_cmd "$root" || return 1
+  if [ "${#_cc_cmd[@]}" -gt 1 ]; then
+    local _wrapper="${wrapper_dir%/}/clang"
+    leanqbe_write_clang_wrapper "$_wrapper" "${_cc_cmd[@]}"
+    CC="$_wrapper"
+  else
+    CC="${_cc_cmd[0]}"
+  fi
+  export CC
+}
+
 leanqbe_mem_total_mib() {
   if [ -n "${LEANQBE_TEST_MEM_TOTAL_MIB:-}" ]; then
     printf '%s\n' "$LEANQBE_TEST_MEM_TOTAL_MIB"

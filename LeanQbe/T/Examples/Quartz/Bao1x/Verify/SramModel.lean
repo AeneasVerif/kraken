@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
+import LeanQbe.T.Examples.Quartz.Elab.Notation
+meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 @[expose] public section
 
@@ -29,7 +31,7 @@ zero-axiom wrapper-transparency proofs against
 3. **`CacheRams16` & `ChipRams18`:** Composed 16-RAM CPU cache array and 18-RAM whole-chip
    SRAM array (`CacheRams16` + 2× Mailbox) with product step relations `CacheRams16Step`
    and `ChipRams18Step` ready for `stepCpuAclk ⊗ 16 RAMs` and `qBaochip1x ⊗ 18 RAMs`.
-4. **Compile-time `Lean.collectAxioms` gate** enforcing safe declarations & `<= std3`.
+4. **Axiom hygiene (`audit_axioms`):** all exported theorems are verified safe & `<= std3`.
 -/
 
 set_option autoImplicit false
@@ -37,46 +39,48 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
 
-/-! ## 1. `Ram1w1rsCmd`, `RamIn`, and `RamOut` Projections -/
+/-! ## 1. Named `Ram1w1rsCmd`, `RamIn`, and `RamOut` Field Projections (`qget`) -/
 
-abbrev ramWrEn   {a d m : Nat} (w : (RamWritePort a d m).interp) : BitVec 1 := w.1
-abbrev ramWrMask {a d m : Nat} (w : (RamWritePort a d m).interp) : BitVec m := w.2.1
-abbrev ramWrAddr {a d m : Nat} (w : (RamWritePort a d m).interp) : BitVec a := w.2.2.1
-abbrev ramWrData {a d m : Nat} (w : (RamWritePort a d m).interp) : BitVec d := w.2.2.2.1
+abbrev ramWrEn   {a d m : Nat} (w : (RamWritePort a d m).interp) : BitVec 1 := qget(w.wr_en)
+abbrev ramWrMask {a d m : Nat} (w : (RamWritePort a d m).interp) : BitVec m := qget(w.wr_mask)
+abbrev ramWrAddr {a d m : Nat} (w : (RamWritePort a d m).interp) : BitVec a := qget(w.wr_addr)
+abbrev ramWrData {a d m : Nat} (w : (RamWritePort a d m).interp) : BitVec d := qget(w.wr_data)
 
-abbrev ramRdEn   {a : Nat} (r : (RamReadPort a).interp) : BitVec 1 := r.1
-abbrev ramRdAddr {a : Nat} (r : (RamReadPort a).interp) : BitVec a := r.2.1
+abbrev ramRdEn   {a : Nat} (r : (RamReadPort a).interp) : BitVec 1 := qget(r.rd_en)
+abbrev ramRdAddr {a : Nat} (r : (RamReadPort a).interp) : BitVec a := qget(r.rd_addr)
 
-abbrev ramCmdWr {a d m : Nat} (c : (Ram1w1rsCmd a d m).interp) : (RamWritePort a d m).interp := c.1
-abbrev ramCmdRd {a d m : Nat} (c : (Ram1w1rsCmd a d m).interp) : (RamReadPort a).interp := c.2.1
+abbrev ramCmdWr {a d m : Nat} (c : (Ram1w1rsCmd a d m).interp) : (RamWritePort a d m).interp :=
+  qget(c.wr)
+abbrev ramCmdRd {a d m : Nat} (c : (Ram1w1rsCmd a d m).interp) : (RamReadPort a).interp :=
+  qget(c.rd)
 
 abbrev ramInCmd     {g : SramGeom} (inp : (RamIn g).interp)
-  : (Ram1w1rsCmd g.addrW g.dataW g.maskW).interp := inp.2.2.2.1
+  : (Ram1w1rsCmd g.addrW g.dataW g.maskW).interp := qget(inp.cmd)
 abbrev ramInWr      {g : SramGeom} (inp : (RamIn g).interp)
-  : (RamWritePort g.addrW g.dataW g.maskW).interp := ramCmdWr (ramInCmd inp)
+  : (RamWritePort g.addrW g.dataW g.maskW).interp := qget(inp.cmd.wr)
 abbrev ramInRd      {g : SramGeom} (inp : (RamIn g).interp) : (RamReadPort g.addrW).interp :=
-  ramCmdRd (ramInCmd inp)
-abbrev ramInCmBist  {g : SramGeom} (inp : (RamIn g).interp) : BitVec 1 := inp.2.2.2.2.2.2.2.2.1
-abbrev ramInCmAtpg  {g : SramGeom} (inp : (RamIn g).interp) : BitVec 1 := inp.2.2.2.2.2.2.2.2.2.1
-abbrev ramInBbOutQa {g : SramGeom} (inp : (RamIn g).interp) : BitVec g.dataW :=
-  inp.2.2.2.2.2.2.2.2.2.2.1
+  qget(inp.cmd.rd)
+abbrev ramInCmBist  {g : SramGeom} (inp : (RamIn g).interp) : BitVec 1 := qget(inp.cmBist)
+abbrev ramInCmAtpg  {g : SramGeom} (inp : (RamIn g).interp) : BitVec 1 := qget(inp.cmAtpg)
+abbrev ramInBbOutQa {g : SramGeom} (inp : (RamIn g).interp) : BitVec g.dataW := qget(inp.bbOutQa)
 
-abbrev ramOutRdData {g : SramGeom} (out : (RamOut g).interp) : BitVec g.dataW := out.1
+abbrev ramOutRdData {g : SramGeom} (out : (RamOut g).interp) : BitVec g.dataW := qget(out.rdData)
 abbrev ramOutMacA   {g : SramGeom} (out : (RamOut g).interp) : (RamMacroPortA g.addrW).interp :=
-  out.2.2.2.1
+  qget(out.macroA)
 abbrev ramOutMacB   {g : SramGeom} (out : (RamOut g).interp)
-  : (RamMacroPortB g.addrW g.dataW g.wenbW).interp := out.2.2.2.2.1
+  : (RamMacroPortB g.addrW g.dataW g.wenbW).interp := qget(out.macroB)
 
-abbrev ramMacACena {a : Nat} (ma : (RamMacroPortA a).interp) : BitVec 1 := ma.2.1
-abbrev ramMacAAa   {a : Nat} (ma : (RamMacroPortA a).interp) : BitVec a := ma.2.2.1
+abbrev ramMacACena {a : Nat} (ma : (RamMacroPortA a).interp) : BitVec 1 := qget(ma.cena)
+abbrev ramMacAAa   {a : Nat} (ma : (RamMacroPortA a).interp) : BitVec a := qget(ma.aa)
 
-abbrev ramMacBCenb {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec 1 := mb.2.1
-abbrev ramMacBWenb {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec w := mb.2.2.1
-abbrev ramMacBAb   {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec a := mb.2.2.2.1
-abbrev ramMacBDb   {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec d := mb.2.2.2.2.1
+abbrev ramMacBCenb {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec 1 := qget(mb.cenb)
+abbrev ramMacBWenb {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec w := qget(mb.wenb)
+abbrev ramMacBAb   {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec a := qget(mb.ab)
+abbrev ramMacBDb   {a d w : Nat} (mb : (RamMacroPortB a d w).interp) : BitVec d := qget(mb.db)
 
 /-! ## 2. Mask Expansion Helpers & Behavioral 1W1RS SRAM Primitive -/
 

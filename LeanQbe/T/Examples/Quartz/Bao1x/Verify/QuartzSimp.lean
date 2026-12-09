@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 
 Registers the `@[quartz_simp]` simp-set and provides reusable, zero-custom-axiom (`<= std3`)
 evaluation and normalization lemmas for proving functional, reset, equivalence, and invariant
-theorems over Baochip-1x Quartz V2 hardware specifications:
+theorems over Baochip-1x Quartz hardware specifications:
 
 1. **`QExpr.interp`, `QEExpr.interp`, `QFns.interp`, `QSeqModule.stepFn`** unfolding rules.
 2. **`QType.pack` / `QType.unpack` / `QVec.qvecMap` / `QVec.qvecMap_inv`** round-trip rules.

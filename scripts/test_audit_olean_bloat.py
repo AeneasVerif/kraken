@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import struct
@@ -12,10 +13,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+import _common  # noqa: E402
 import audit_olean_bloat as aob  # noqa: E402
 
 
@@ -1622,6 +1625,135 @@ theorem t1 : True := by
             [(h.line, h.tactic, h.root) for h in dual_hits],
             [(5, "simp", "LeanQbe.T.Amd64.Native.opClean")],
         )
+
+    def test_scandir_olean_skips_symlinks_and_collects_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lib_dir = root / "lib"
+            sub = lib_dir / "LeanQbe" / "T"
+            sub.mkdir(parents=True)
+            f1 = sub / "Alpha.olean"
+            f2 = sub / "Beta.olean"
+            f1.write_bytes(b"")
+            f2.write_bytes(b"")
+            (sub / "Alpha.olean.private").write_bytes(b"")
+
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "Leaked.olean").write_bytes(b"")
+            (lib_dir / "SymDir").symlink_to(outside, target_is_directory=True)
+            (sub / "SymFile.olean").symlink_to(outside / "Leaked.olean")
+
+            self.assertTrue(aob._dir_has_olean(lib_dir))
+            found = {p.relative_to(lib_dir).as_posix() for p in aob._iter_olean_files(lib_dir)}
+            self.assertEqual(found, {"LeanQbe/T/Alpha.olean", "LeanQbe/T/Beta.olean"})
+            empty_dir = root / "empty"
+            empty_dir.mkdir()
+            (empty_dir / "SymOnly").symlink_to(outside, target_is_directory=True)
+            self.assertFalse(aob._dir_has_olean(empty_dir))
+
+    def test_warm_olean_dir_honors_xdg_cache_home(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "repo"
+            repo.mkdir()
+            xdg_cache = root / "xdg_cache"
+            warm_lib = xdg_cache / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "lib" / "lean"
+            warm_lib.mkdir(parents=True)
+            (warm_lib / "Mod.olean").write_bytes(b"")
+            with mock.patch.dict(
+                os.environ,
+                {"XDG_CACHE_HOME": str(xdg_cache), "WARM_MAIN_CACHE_WT": ""},
+            ):
+                self.assertEqual(aob._default_warm_olean_dir(), warm_lib)
+                self.assertEqual(aob.resolve_olean_dirs(repo), [("warm", warm_lib)])
+                self.assertEqual(aob.build_arg_parser().parse_args([]).warm_dir, warm_lib)
+
+    def test_warm_olean_dir_honors_warm_main_cache_wt_over_xdg(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "repo"
+            repo.mkdir()
+            xdg_cache = root / "xdg_cache"
+            xdg_lib = xdg_cache / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "lib" / "lean"
+            custom_wt = root / "custom_warm_wt"
+            custom_lib = custom_wt / ".lake" / "build" / "lib" / "lean"
+            xdg_lib.mkdir(parents=True)
+            custom_lib.mkdir(parents=True)
+            (xdg_lib / "XdgMod.olean").write_bytes(b"")
+            (custom_lib / "CustomMod.olean").write_bytes(b"")
+            with mock.patch.dict(
+                os.environ,
+                {"XDG_CACHE_HOME": str(xdg_cache), "WARM_MAIN_CACHE_WT": str(custom_wt)},
+            ):
+                self.assertEqual(aob._default_warm_olean_dir(), custom_lib)
+                self.assertEqual(aob.resolve_olean_dirs(repo), [("warm", custom_lib)])
+                self.assertEqual(aob.build_arg_parser().parse_args([]).warm_dir, custom_lib)
+
+    def test_default_warm_olean_dir_delegates_to_shared_resolve_warm_main_wt(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fake_home = Path(td) / "home"
+            with (
+                mock.patch.object(Path, "home", return_value=fake_home),
+                mock.patch.dict(os.environ, {"WARM_MAIN_CACHE_WT": "", "XDG_CACHE_HOME": ""}),
+            ):
+                expected = fake_home / ".cache" / "lean-qbe" / "warm-main-wt"
+                self.assertEqual(_common.resolve_warm_main_wt(), expected)
+                self.assertEqual(
+                    aob._default_warm_olean_dir(),
+                    expected / ".lake" / "build" / "lib" / "lean",
+                )
+
+    def test_git_subprocess_calls_pass_timeout_and_propagate_timeout_expired(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            (repo / "A.lean").write_text("module\n", encoding="utf-8")
+
+            seen_timeouts: list[object] = []
+
+            def fake_run(cmd, *args, **kwargs):
+                seen_timeouts.append(kwargs.get("timeout"))
+                if "diff" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="A.lean\n", stderr="")
+                if "ls-files" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
+
+            with mock.patch.object(aob.subprocess, "run", side_effect=fake_run):
+                changed = aob.list_changed_lean_files(repo, "HEAD")
+                self.assertEqual(changed, [repo / "A.lean"])
+                self.assertTrue(aob._module_existed_at_git_ref(repo, "HEAD", "A"))
+
+            self.assertEqual(len(seen_timeouts), 3)
+            for t in seen_timeouts:
+                self.assertEqual(t, aob.GIT_SUBPROCESS_TIMEOUT_SEC)
+                self.assertGreater(t, 0)
+
+            with mock.patch.object(
+                aob.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired(cmd=["git"], timeout=30.0),
+            ):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    aob.list_changed_lean_files(repo, "HEAD")
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    aob._module_existed_at_git_ref(repo, "HEAD", "A")
+
+    def test_all_subprocess_calls_specify_timeout(self) -> None:
+        src = Path(aob.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        missing: list[int] = []
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "subprocess"
+                and node.func.attr in ("run", "check_output", "check_call", "call")
+            ):
+                if not any(kw.arg == "timeout" for kw in node.keywords):
+                    missing.append(node.lineno)
+        self.assertEqual(missing, [], f"subprocess call(s) missing timeout=: lines {missing}")
 
 
 if __name__ == "__main__":

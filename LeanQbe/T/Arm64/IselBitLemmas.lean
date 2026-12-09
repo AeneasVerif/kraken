@@ -364,11 +364,12 @@ theorem armCmpCond_subs {n : Nat} (hn : n = 32 ∨ n = 64) (o : CmpOp) (x y : Bi
     rw [← hslt_iff]; cases (x - y).msb <;> cases ((x - y).signed != x.signed - y.signed) <;> rfl
   have hbv_eq : x = y ↔ x.toNat = y.toNat := ⟨congrArg BitVec.toNat, BitVec.eq_of_toNat_eq⟩
   have hint_eq : x = y ↔ x.toInt = y.toInt := ⟨congrArg BitVec.toInt, BitVec.eq_of_toInt_eq⟩
-  simp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-    StatusFlags.subs, StatusFlags.from_result, CmpOp.evalBits]
-  rw [hsubz, hc_iff, hslt_iff, hsge_iff]
-  simp only [BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle]
-  cases o <;> dsimp only <;> rw [Bool.eq_iff_iff] <;>
+  cases o <;>
+    dsimp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp,
+      StatusFlags.subs, StatusFlags.from_result, CmpOp.evalBits] <;>
+    simp only [hsubz, hc_iff, hslt_iff, hsge_iff,
+      BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle] <;>
+    rw [Bool.eq_iff_iff] <;>
     simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_not, Bool.not_eq_true', ne_eq,
       decide_eq_true_eq, decide_eq_false_iff_not] <;>
     first | (simp only [hbv_eq]; omega) | (simp only [hint_eq]; omega) | omega

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cpc.Rare.Dsl
+import LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit
 import LeanQbe.T.Examples.Cpc.Rare.Tactics
 import Init.Data.Nat.Log2
 import Init.Omega
@@ -51,6 +52,7 @@ open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Rare
 open LeanQbe.T.Examples.Cpc.Rare.Dsl
+open LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit
 
 /-! ## 1. Arithmetic, Real, `Reals_Ints`, and Skolem Pattern Combinators -/
 
@@ -84,231 +86,7 @@ abbrev pIntNegOneOp : Pat := papp .intNegOp [pnumx (eLit 1)]
 
 end
 
-/-! ## 2. Functional Pattern Evaluator & Domain Helpers (`O(|pat|)` Zero-Existential Unpacking) -/
-
-mutual
-
-private def isSimplePat : Pat → Bool
-  | .var _ | .num _ | .numx _ | .bvlit _ _ | .bvx _ _ _ | .const _ => true
-  | .withGuard _ body => isSimplePat body
-  | .app _ args => isSimplePatList args
-  | .wild _ | .appv _ _ _ | .list _ => false
-
-private def isSimplePatList : List Pat → Bool
-  | [] => true
-  | p :: ps => isSimplePat p && isSimplePatList ps
-
-end
-
-private def asIntDyn? {R : Type} {U D : Nat → Type} :
-    Option (DynVal R U D) → Option (DynVal R U D)
-  | some ⟨.int, z⟩ => some ⟨.int, z⟩
-  | _ => none
-
-mutual
-
-private noncomputable def evalSimplePat? (tm : TheoryModel) (si : SemInst tm) :
-    Pat → Option (DynVal tm.R tm.U tm.D)
-  | .var r => si.terms r
-  | .num r => asIntDyn? (si.terms r)
-  | .numx e =>
-    match evalExpr si.nums e with
-    | some v => some ⟨.int, Int.ofNat v⟩
-    | none => none
-  | .bvlit rv _ => si.terms rv
-  | .bvx k e1 e2 =>
-    match evalBvx si.nums k e1 e2 with
-    | some (w, z) => some ⟨.bv w, BitVec.ofNat w z.toNat⟩
-    | none => none
-  | .const c =>
-    match NodeOp.ofUInt16? c with
-    | some sop => if isRareConstOp sop then evalPatPureOp? tm sop [] else none
-    | none => none
-  | .withGuard _ body => evalSimplePat? tm si body
-  | .app op args =>
-    match NodeOp.ofUInt16? op, evalSimplePatList? tm si args with
-    | some sop, some dvs => if isRarePureOp sop then evalPatPureOp? tm sop dvs else none
-    | _, _ => none
-  | .wild _ | .appv _ _ _ | .list _ => none
-
-private noncomputable def evalSimplePatList? (tm : TheoryModel) (si : SemInst tm) :
-    List Pat → Option (List (DynVal tm.R tm.U tm.D))
-  | [] => some []
-  | p :: ps =>
-    match evalSimplePat? tm si p, evalSimplePatList? tm si ps with
-    | some v, some vs => some (v :: vs)
-    | _, _ => none
-
-end
-
-mutual
-
-private theorem patDenotes_imp_evalSimplePat? {tm : TheoryModel} {si : SemInst tm} :
-    ∀ {p : Pat} {v : DynVal tm.R tm.U tm.D},
-      isSimplePat p = true → PatDenotes tm si p v → evalSimplePat? tm si p = some v
-  | .var _, _, _, h => h
-  | .num _, _, _, ⟨z, rfl, h⟩ => by simp [evalSimplePat?, asIntDyn?, h]
-  | .numx _, _, _, ⟨n, he, rfl⟩ => by simp [evalSimplePat?, he]
-  | .bvlit _ _, _, _, ⟨_, _, _, _, _, _, _, hrv, _⟩ => hrv
-  | .bvx _ _ _, _, _, ⟨w, z, hb, rfl⟩ => by simp [evalSimplePat?, hb]
-  | .const _, _, _, ⟨sop, hop, hc, hev⟩ => by simp [evalSimplePat?, hop, hc, hev]
-  | .withGuard _ body, _, hs, ⟨_, hb⟩ => patDenotes_imp_evalSimplePat? (p := body) hs hb
-  | .app _ _, _, hs, ⟨sop, dvs, hop, hp, hlist, hev⟩ => by
-    have hl := patListDenotes_imp_evalSimplePatList? hs hlist
-    simp [evalSimplePat?, hop, hl, hp, hev]
-  | .wild _, _, hs, _ => by cases hs
-  | .appv _ _ _, _, hs, _ => by cases hs
-  | .list _, _, hs, _ => by cases hs
-
-private theorem patListDenotes_imp_evalSimplePatList? {tm : TheoryModel} {si : SemInst tm} :
-    ∀ {ps : List Pat} {dvs : List (DynVal tm.R tm.U tm.D)},
-      isSimplePatList ps = true → PatListDenotes tm si ps dvs →
-        evalSimplePatList? tm si ps = some dvs
-  | [], _, _, rfl => rfl
-  | p :: ps, _, hs, ⟨dv, rest, rfl, hp, hps⟩ => by
-    simp only [isSimplePatList, Bool.and_eq_true] at hs
-    have h1 := patDenotes_imp_evalSimplePat? hs.1 hp
-    have h2 := patListDenotes_imp_evalSimplePatList? hs.2 hps
-    simp [evalSimplePatList?, h1, h2]
-
-end
-
-private noncomputable def optApp1 {α β : Type} (f : α → Option β) : Option α → Option β
-  | some a => f a
-  | none => none
-
-private noncomputable def optApp2 {α β γ : Type} (f : α → β → Option γ) :
-    Option α → Option β → Option γ
-  | some a, some b => f a b
-  | _, _ => none
-
-private noncomputable def optApp3 {α β γ δ : Type} (f : α → β → γ → Option δ) :
-    Option α → Option β → Option γ → Option δ
-  | some a, some b, some c => f a b c
-  | _, _, _ => none
-
-@[simp] private theorem optApp1_some {α β : Type} (f : α → Option β) (a : α) :
-    optApp1 f (some a) = f a := rfl
-@[simp] private theorem optApp1_none {α β : Type} (f : α → Option β) :
-    optApp1 f none = none := rfl
-@[simp] private theorem optApp2_some {α β γ : Type} (f : α → β → Option γ) (a : α) (b : β) :
-    optApp2 f (some a) (some b) = f a b := rfl
-@[simp] private theorem optApp2_none1 {α β γ : Type} (f : α → β → Option γ) (o2 : Option β) :
-    optApp2 f none o2 = none := rfl
-@[simp] private theorem optApp2_none2 {α β γ : Type} (f : α → β → Option γ) (o1 : Option α) :
-    optApp2 f o1 none = none := by cases o1 <;> rfl
-@[simp] private theorem optApp3_some {α β γ δ : Type} (f : α → β → γ → Option δ)
-    (a : α) (b : β) (c : γ) : optApp3 f (some a) (some b) (some c) = f a b c := rfl
-@[simp] private theorem optApp3_none1 {α β γ δ : Type} (f : α → β → γ → Option δ)
-    (o2 : Option β) (o3 : Option γ) : optApp3 f none o2 o3 = none := rfl
-@[simp] private theorem optApp3_none2 {α β γ δ : Type} (f : α → β → γ → Option δ)
-    (o1 : Option α) (o3 : Option γ) : optApp3 f o1 none o3 = none := by cases o1 <;> rfl
-@[simp] private theorem optApp3_none3 {α β γ δ : Type} (f : α → β → γ → Option δ)
-    (o1 : Option α) (o2 : Option β) : optApp3 f o1 o2 none = none := by
-  cases o1 <;> cases o2 <;> rfl
-
-private theorem asIntDyn?_none {R : Type} {U D : Nat → Type} :
-    asIntDyn? (none : Option (DynVal R U D)) = none := rfl
-
-private theorem asIntDyn?_int {R : Type} {U D : Nat → Type} (z : Int) :
-    asIntDyn? (some (⟨.int, z⟩ : DynVal R U D)) = some ⟨.int, z⟩ := rfl
-
-private theorem asIntDyn?_ne_int {R : Type} {U D : Nat → Type} {s : SmtSort}
-    (hs : s ≠ .int) (x : Value R U D s) :
-    asIntDyn? (some (⟨s, x⟩ : DynVal R U D)) = none := by
-  cases s <;> first | exact absurd rfl hs | rfl
-
-private theorem dyn_mk_eq {R : Type} {U D : Nat → Type} {σ : SmtSort}
-    {a b : Value R U D σ} (h : a = b) :
-    (⟨σ, a⟩ : DynVal R U D) = ⟨σ, b⟩ :=
-  congrArg (Sigma.mk (β := Value R U D) σ) h
-
-private theorem eval_papp1 {tm : TheoryModel} {si : SemInst tm} (op : NodeOp) (a : Pat) :
-    evalSimplePat? tm si (papp op [a]) =
-      if isRarePureOp op then
-        optApp1 (fun d0 => evalPatPureOp? tm op [d0]) (evalSimplePat? tm si a)
-      else none := by
-  simp only [papp, evalSimplePat?, evalSimplePatList?, NodeOp.ofUInt16?_toUInt16]
-  cases hop : isRarePureOp op <;> cases evalSimplePat? tm si a <;> simp [hop, optApp1]
-
-private theorem eval_papp2 {tm : TheoryModel} {si : SemInst tm} (op : NodeOp) (a b : Pat) :
-    evalSimplePat? tm si (papp op [a, b]) =
-      if isRarePureOp op then
-        optApp2 (fun d0 d1 => evalPatPureOp? tm op [d0, d1])
-          (evalSimplePat? tm si a) (evalSimplePat? tm si b)
-      else none := by
-  simp only [papp, evalSimplePat?, evalSimplePatList?, NodeOp.ofUInt16?_toUInt16]
-  cases hop : isRarePureOp op <;> cases evalSimplePat? tm si a <;>
-    cases evalSimplePat? tm si b <;> simp [hop, optApp2]
-
-private theorem eval_papp3 {tm : TheoryModel} {si : SemInst tm} (op : NodeOp) (a b c : Pat) :
-    evalSimplePat? tm si (papp op [a, b, c]) =
-      if isRarePureOp op then
-        optApp3 (fun d0 d1 d2 => evalPatPureOp? tm op [d0, d1, d2])
-          (evalSimplePat? tm si a) (evalSimplePat? tm si b) (evalSimplePat? tm si c)
-      else none := by
-  simp only [papp, evalSimplePat?, evalSimplePatList?, NodeOp.ofUInt16?_toUInt16]
-  cases hop : isRarePureOp op <;> cases evalSimplePat? tm si a <;>
-    cases evalSimplePat? tm si b <;> cases evalSimplePat? tm si c <;> simp [hop, optApp3]
-
-private theorem eval_var {tm : TheoryModel} {si : SemInst tm} (r : Nat) :
-    evalSimplePat? tm si (.var r) = si.terms r := rfl
-
-private theorem eval_num {tm : TheoryModel} {si : SemInst tm} (r : Nat) :
-    evalSimplePat? tm si (.num r) = asIntDyn? (si.terms r) := rfl
-
-private theorem eval_withGuard {tm : TheoryModel} {si : SemInst tm} (g : Guard) (b : Pat) :
-    evalSimplePat? tm si (.withGuard g b) = evalSimplePat? tm si b := rfl
-
-private theorem eval_pTrue {tm : TheoryModel} {si : SemInst tm} :
-    evalSimplePat? tm si pTrue = some ⟨.bool, True⟩ := rfl
-
-private theorem eval_pFalse {tm : TheoryModel} {si : SemInst tm} :
-    evalSimplePat? tm si pFalse = some ⟨.bool, False⟩ := rfl
-
-private theorem eval_numx0 {tm : TheoryModel} {si : SemInst tm} :
-    evalSimplePat? tm si (pnumx (eLit 0)) = some ⟨.int, 0⟩ := rfl
-
-private theorem eval_numx1 {tm : TheoryModel} {si : SemInst tm} :
-    evalSimplePat? tm si (pnumx (eLit 1)) = some ⟨.int, 1⟩ := rfl
-
-private theorem castDynVal?_same {R : Type} {U D : Nat → Type} (σ : SmtSort)
-    (x : Value R U D σ) : castDynVal? σ ⟨σ, x⟩ = some x := by
-  simp [castDynVal?]
-
-private theorem castDynVal?_diff {R : Type} {U D : Nat → Type} {σ σ' : SmtSort}
-    (hne : σ' ≠ σ) (x : Value R U D σ') : castDynVal? σ ⟨σ', x⟩ = none := by
-  simp [castDynVal?, hne]
-
-private theorem sg_gReal {tm : TheoryModel} {si : SemInst tm} {r : Nat} :
-    SemGuardHolds tm si (gReal r) ↔ ∃ x : tm.R, si.terms r = some ⟨.real, x⟩ := by
-  simp only [gReal, semGuardHolds_sort_real_iff]
-  exact ⟨fun ⟨⟨s, v⟩, h, hs⟩ => by subst hs; exact ⟨v, h⟩,
-    fun ⟨x, h⟩ => ⟨⟨.real, x⟩, h, rfl⟩⟩
-
-private theorem sg_gInt {tm : TheoryModel} {si : SemInst tm} {r : Nat} :
-    SemGuardHolds tm si (gInt r) ↔ ∃ x : Int, si.terms r = some ⟨.int, x⟩ := by
-  simp only [gInt, semGuardHolds_sort_int_iff]
-  exact ⟨fun ⟨⟨s, v⟩, h, hs⟩ => by subst hs; exact ⟨v, h⟩,
-    fun ⟨x, h⟩ => ⟨⟨.int, x⟩, h, rfl⟩⟩
-
-private theorem sg_gLitPos_int {tm : TheoryModel} {si : SemInst tm} {r : Nat} {c : Int}
-    (hr : si.terms r = some ⟨.int, c⟩) :
-    SemGuardHolds tm si (gLitPos r) → 0 < c := by
-  simp only [gLitPos, semGuardHolds_glit_iff, hr, Option.some.injEq,
-    SemLitVal, evalLitPred, decide_eq_true_eq]
-  rintro ⟨dv, w, z, rfl, (⟨_, h⟩ | ⟨_, _, _, h⟩), hz⟩
-  · cases eq_of_heq (Sigma.mk.inj h).2; exact hz
-  · cases (Sigma.mk.inj h).1
-
-private theorem sg_gLitNeg_int {tm : TheoryModel} {si : SemInst tm} {r : Nat} {c : Int}
-    (hr : si.terms r = some ⟨.int, c⟩) :
-    SemGuardHolds tm si (gLitNeg r) → c < 0 := by
-  simp only [gLitNeg, semGuardHolds_glit_iff, hr, Option.some.injEq,
-    SemLitVal, evalLitPred, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
-  rintro ⟨dv, w, z, rfl, (⟨_, h⟩ | ⟨_, _, _, h⟩), _, hz⟩
-  · cases eq_of_heq (Sigma.mk.inj h).2; exact hz
-  · cases (Sigma.mk.inj h).1
+/-! ## 2. Domain Lemmas (`Int`, `RealField`, Floor, Euclidean Div/Mod, & `int.log2`) -/
 
 private theorem int_ediv_eq (a b : Int) : Int.ediv a b = a / b := rfl
 private theorem int_emod_eq (a b : Int) : Int.emod a b = a % b := rfl
@@ -471,338 +249,169 @@ private theorem patDenotes_intModTotal {tm : TheoryModel} {si : SemInst tm}
   rcases hd with ⟨rfl, rfl, _⟩
   exact ⟨a, b, h1, h2, rfl⟩
 
-private def ruleCodeBounded (r : Rule) : Bool :=
-  let len := (encodeInstrsWords (compileRuleInstrs r)).length
-  len < 400 && r.nPrem < 256 && r.nList < 256
+private theorem sound_int_mod_over_mod_v {op : NodeOp} (hop : op = .intAdd ∨ op = .intMul)
+    (hmod : ∀ (xs ys : List Int) (r c : Int),
+      Ops.Ints.intModTotal (intVariadicFold op (xs ++ (Ops.Ints.intModTotal r c :: ys))) c =
+        Ops.Ints.intModTotal (intVariadicFold op (xs ++ (r :: ys))) c) :
+    (mkRewriteRule
+      (pIntModTotal (pappv op [plist 0, pIntModTotal (pvar 1) (pvar 0), plist 1] true) (pvar 0))
+      (pIntModTotal (pappv op [plist 0, pvar 1, plist 1] true) (pvar 0))
+      [pEq (pEq (pvar 0) (pnumx (eLit 0))) pFalse] []).Sound := by
+  have hintV : isIntVariadicOp op = true := by rcases hop with rfl | rfl <;> rfl
+  intro tm si _ _ vL vR hL hR _
+  rcases patDenotes_intModTotal hL with ⟨sL, c, hSumL, hcL, rfl⟩
+  rcases patDenotes_intModTotal hR with ⟨sR, c', hSumR, hcR, rfl⟩
+  cases dynVal_int_inj (Option.some.inj (hcL.symm.trans hcR))
+  rcases (patDenotes_appv_op_iff op true _ _).mp hSumL with ⟨_, _, hItL, hSemL⟩
+  rcases hItL with ⟨sl0, _, rfl, hsl0, _, _, rfl, hMod, sl1, _, rfl, hsl1, rfl⟩
+  rcases patDenotes_intModTotal hMod with ⟨r, _, hr, hcM, rfl⟩
+  cases dynVal_int_inj (Option.some.inj (hcL.symm.trans hcM))
+  rcases (patDenotes_appv_op_iff op true _ _).mp hSumR with ⟨_, _, hItR, hSemR⟩
+  rcases hItR with ⟨_, _, rfl, hsl0', _, _, rfl, hr', _, _, rfl, hsl1', rfl⟩
+  cases Option.some.inj (hsl0.symm.trans hsl0')
+  cases Option.some.inj (hsl1.symm.trans hsl1')
+  cases Option.some.inj (hr.symm.trans hr')
+  rcases (appvSemOp_int_iff hintV).mp hSemL with ⟨ns1, hmap1, hv1⟩
+  rcases (appvSemOp_int_iff hintV).mp hSemR with ⟨ns2, hmap2, hv2⟩
+  cases dynVal_int_inj hv1; cases dynVal_int_inj hv2
+  rcases append_eq_map hmap1 with ⟨xs1, rest1, rfl, hxs1, hrest1⟩
+  rcases cons_eq_map hrest1 with ⟨_, ys1, rfl, hm1, hys1⟩; cases dynVal_int_inj hm1
+  rcases append_eq_map hmap2 with ⟨xs2, rest2, rfl, hxs2, hrest2⟩
+  rcases cons_eq_map hrest2 with ⟨_, ys2, rfl, hm2, hys2⟩; cases dynVal_int_inj hm2
+  have hxsEq : xs1 = xs2 := map_dyn_int_eq_iff.mp (hxs1.symm.trans hxs2)
+  have hysEq : ys1 = ys2 := map_dyn_int_eq_iff.mp (hys1.symm.trans hys2)
+  subst hxsEq hysEq
+  exact dyn_mk_eq (hmod xs1 ys1 r c)
 
-private theorem buildRomSections_of_all_bounded :
-    ∀ (rules : List Rule) (curOff : Nat),
-      rules.all ruleCodeBounded = true →
-      curOff + 400 * rules.length < 4294967296 →
-      ∃ idxWords codeWords,
-        buildRomSections curOff rules = some (idxWords, codeWords) ∧
-        codeWords.length ≤ 400 * rules.length
-  | [], _, _, _ => ⟨[], [], rfl, by simp⟩
-  | r :: rs, curOff, hall, hbound => by
-    simp only [List.all_cons, Bool.and_eq_true] at hall
-    rcases hall with ⟨hr, hrs⟩
-    simp only [ruleCodeBounded, Bool.and_eq_true, decide_eq_true_eq] at hr
-    rcases hr with ⟨⟨hlen400, hnp⟩, hnl⟩
-    simp only [List.length_cons] at hbound
-    have hcur : curOff < 4294967296 := by omega
-    have hlen64k : (encodeInstrsWords (compileRuleInstrs r)).length < 65536 := by omega
-    have hnext : (curOff + (encodeInstrsWords (compileRuleInstrs r)).length) +
-        400 * rs.length < 4294967296 := by omega
-    rcases buildRomSections_of_all_bounded rs
-        (curOff + (encodeInstrsWords (compileRuleInstrs r)).length) hrs hnext with
-      ⟨idxTail, codeTail, htail, hclen⟩
-    have hcond : (decide (curOff < 4294967296) &&
-        decide ((encodeInstrsWords (compileRuleInstrs r)).length < 65536) &&
-        decide (r.nPrem < 256) && decide (r.nList < 256)) = true := by
-      simp [hcur, hlen64k, hnp, hnl]
-    refine ⟨romIndexEntryToWords
-        { off := UInt32.ofNat curOff
-          len := UInt16.ofNat (encodeInstrsWords (compileRuleInstrs r)).length
-          nPrem := UInt8.ofNat r.nPrem
-          nList := UInt8.ofNat r.nList } ++ idxTail,
-      encodeInstrsWords (compileRuleInstrs r) ++ codeTail, ?_, ?_⟩
-    · unfold buildRomSections
-      simp only [hcond, ↓reduceIte, htail]
-    · rw [List.length_append]; simp only [List.length_cons]; omega
-
-private theorem encodeRom_isSome_of_bounded {rules : List Rule}
-    (hlen : rules.length < 1000)
-    (hall : rules.all ruleCodeBounded = true) :
-    (encodeRom rules).isSome = true := by
-  have hlen32 : rules.length < 4294967296 := by omega
-  have hbound : 0 + 400 * rules.length < 4294967296 := by omega
-  rcases buildRomSections_of_all_bounded rules 0 hall hbound with
-    ⟨idxWords, codeWords, hsec, hclen⟩
-  have hclen32 : codeWords.length < 4294967296 := by omega
-  unfold encodeRom
-  simp [hlen32, hsec, hclen32]
-
-/-- Deterministic fast evaluator simp step once `si.terms` slots are bound. -/
-local macro "eval_pat_simp" : tactic =>
+local macro "prove_ite_lift" sortTag:ident : tactic =>
   `(tactic| (
-    try dsimp only [mkRule, mkRewriteRule] at *
-    simp only [
-      pNot, pImp, pAnd2, pOr2, pEq, pIte, pguard,
-      pIntNeg, pIntAbs, pIntPow2, pIntLog2, pIntAdd2, pIntSub, pIntMul2,
-      pIntDivTotal, pIntModTotal, pIntLe, pIntLt, pIntGe, pIntGt,
-      pvar, pnum,
-      eval_var, eval_num, eval_withGuard,
-      eval_pTrue, eval_pFalse, eval_numx0, eval_numx1,
-      eval_papp1, eval_papp2, eval_papp3, isRarePureOp, ↓reduceIte,
-      optApp1_some, optApp1_none,
-      optApp2_some, optApp2_none1, optApp2_none2,
-      optApp3_some, optApp3_none1, optApp3_none2, optApp3_none3,
-      asIntDyn?_none, asIntDyn?_int,
-      evalPatPureOp?, evalTheoryOp?,
-      castDynList?, castDynVal?_same, castDynVal?_diff, castDynVal?,
-      ↓reduceDIte, foldLeft1, Bind.bind, Option.bind,
-      Ops.Core.smtPurify, Ops.Core.smtNot, Ops.Core.smtAnd, Ops.Core.smtOr, Ops.Core.smtImp,
-      Ops.Ints.intNeg, Ops.Ints.intAdd, Ops.Ints.intSub, Ops.Ints.intMul,
-      Ops.Ints.intLe, Ops.Ints.intLt, Ops.Ints.intGe, Ops.Ints.intGt,
-      Ops.Ints.intDiv, Ops.Ints.intMod, Model.intDiv, Model.intMod,
-      Ops.Reals.realNeg, Ops.Reals.realAdd, Ops.Reals.realSub, Ops.Reals.realMul,
-      Ops.Reals.realDivTotal, Ops.Reals.realDiv, Model.realDiv,
-      Ops.Reals.realLe, Ops.Reals.realLt, Ops.Reals.realGe, Ops.Reals.realGt,
-      Ops.Reals.toReal, Ops.Reals.toInt, Ops.Reals.isInt,
-      RealField.ofInt_zero, RealField.ofInt_one,
-      Option.some.injEq, dynHolds
-    ] at *
-    try dsimp only [Value] at *))
-
-/-- Expand pattern AST to `optApp*` / `si.terms` before register generalization. -/
-local macro "eval_pat_tree" : tactic =>
-  `(tactic| (
-    try dsimp only [mkRule, mkRewriteRule] at *
-    try simp only [
-      pNot, pImp, pAnd2, pOr2, pEq, pIte, pguard,
-      pIntNeg, pIntAbs, pIntPow2, pIntLog2, pIntAdd2, pIntSub, pIntMul2,
-      pIntDivTotal, pIntModTotal, pIntLe, pIntLt, pIntGe, pIntGt,
-      pvar, pnum,
-      eval_var, eval_num, eval_withGuard,
-      eval_pTrue, eval_pFalse, eval_numx0, eval_numx1,
-      eval_papp1, eval_papp2, eval_papp3, isRarePureOp, ↓reduceIte
-    ] at *))
-
-/-- Step 1: bind `si.terms idx = some ⟨s, x⟩`, discharging `none` via `optApp*_none*`. -/
-local macro "bind_opt" si:ident idx:num s:ident x:ident hEval:ident : tactic =>
-  `(tactic| (
-    eval_pat_tree
-    generalize _hReg : SemInst.terms $si $idx = _rv at *
-    rcases _rv with _ | ⟨$s, $x⟩
-    focus (
-      exfalso
-      simp only [optApp1_some, optApp1_none,
-        optApp2_some, optApp2_none1, optApp2_none2,
-        optApp3_some, optApp3_none1, optApp3_none2, optApp3_none3,
-        asIntDyn?_none] at $hEval:ident
-      cases $hEval:ident)))
-
-/-- Step 2: once all registers are `some ⟨s_i, x_i⟩`, specialize `s` in 2 branches. -/
-local macro "req_sort_of" s:ident "(" targetSort:term ")" x:ident hEval:ident : tactic =>
-  `(tactic| (
-    by_cases _hs : $s = $targetSort
-    rotate_left
-    focus (
-      exfalso
-      have _hcd : castDynVal? (R := _) (U := _) (D := _) $targetSort ⟨$s, $x⟩ = none :=
-        castDynVal?_diff _hs $x
-      have _hsSymm : ¬ ($targetSort = $s) := fun _h => _hs _h.symm
-      try have _hnum : asIntDyn? (some ⟨$s, $x⟩) = none := asIntDyn?_ne_int _hs $x
-      simp only [optApp1_some, optApp1_none,
-        optApp2_some, optApp2_none1, optApp2_none2,
-        optApp3_some, optApp3_none1, optApp3_none2, optApp3_none3,
-        asIntDyn?_none, asIntDyn?_int,
-        evalPatPureOp?, evalTheoryOp?,
-        castDynList?, castDynVal?_same, castDynVal?, _hcd, _hs, _hsSymm, ↓reduceDIte,
-        foldLeft1, Bind.bind, Option.bind] at $hEval:ident
-      try simp only [_hnum, optApp1_none, optApp2_none1, optApp2_none2,
-        optApp3_none1, optApp3_none2, optApp3_none3] at $hEval:ident
-      cases $hEval:ident)
-    subst _hs
-    try dsimp only [Value] at $x:ident))
-
-local macro "req_int" s:ident x:ident hE:ident : tactic =>
-  `(tactic| req_sort_of $s (SmtSort.int) $x $hE)
-local macro "req_real" s:ident x:ident hE:ident : tactic =>
-  `(tactic| req_sort_of $s (SmtSort.real) $x $hE)
-local macro "req_bool" s:ident x:ident hE:ident : tactic =>
-  `(tactic| req_sort_of $s (SmtSort.bool) $x $hE)
-
-local macro "bind_int1" si:ident i0:num x0:ident hE:ident : tactic =>
-  `(tactic| (bind_opt $si $i0 _s0 $x0 $hE; req_int _s0 $x0 $hE))
-local macro "bind_real1" si:ident i0:num x0:ident hE:ident : tactic =>
-  `(tactic| (bind_opt $si $i0 _s0 $x0 $hE; req_real _s0 $x0 $hE))
-local macro "bind_int2" si:ident i0:num x0:ident i1:num x1:ident hE:ident : tactic =>
-  `(tactic| (
-    bind_opt $si $i0 _s0 $x0 $hE
-    bind_opt $si $i1 _s1 $x1 $hE
-    req_int _s0 $x0 $hE
-    req_int _s1 $x1 $hE))
-local macro "bind_real2" si:ident i0:num x0:ident i1:num x1:ident hE:ident : tactic =>
-  `(tactic| (
-    bind_opt $si $i0 _s0 $x0 $hE
-    bind_opt $si $i1 _s1 $x1 $hE
-    req_real _s0 $x0 $hE
-    req_real _s1 $x1 $hE))
-local macro "bind_int_real" si:ident i0:num x0:ident i1:num x1:ident hE:ident : tactic =>
-  `(tactic| (
-    bind_opt $si $i0 _s0 $x0 $hE
-    bind_opt $si $i1 _s1 $x1 $hE
-    req_int _s0 $x0 $hE
-    req_real _s1 $x1 $hE))
-local macro "bind_real_int" si:ident i0:num x0:ident i1:num x1:ident hE:ident : tactic =>
-  `(tactic| (
-    bind_opt $si $i0 _s0 $x0 $hE
-    bind_opt $si $i1 _s1 $x1 $hE
-    req_real _s0 $x0 $hE
-    req_int _s1 $x1 $hE))
+    intro tm si _ _ vL vR hL hR _
+    letI : RealField tm.R := tm.realField
+    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
+    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
+    rare_bind opt si 0 s0 c eL; rare_bind opt si 1 s1 x eL
+    rare_bind opt si 2 s2 y eL; rare_bind opt si 3 s3 a eL
+    rare_bind $sortTag s1 x eR; rare_bind $sortTag s3 a eR
+    rare_bind $sortTag s2 y eR; rare_bind bool s0 c eR
+    eval_pat_simp; rw [← eL, ← eR]
+    apply dyn_mk_eq
+    by_cases hc : c <;> simp only [Ops.Core.smtIte, hc, ↓reduceIte]))
 
 /-! ## 3. Verified Arithmetic RARE Rewrite Rules (`60` Rules Across Int, Real, & `Reals_Ints`) -/
 
-@[expose] public section
+public section
 
 /-! ### 3.1 Inequality & Equality Eliminations and Normalizations (`16` Rules) -/
 
-rare_rewrite ruleArithElimGtInt :
+kit_rewrite ruleArithElimGtInt :
   pIntGt (pvar 0) (pvar 1) ↦ pNot (pIntGe (pvar 1) (pvar 0))
-  by rare_arith
+  by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithElimGtReal :
+kit_rewrite ruleArithElimGtReal :
   pRealGt (pvar 0) (pvar 1) ↦ pNot (pRealGe (pvar 1) (pvar 0))
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    exact Ops.Reals.realLt_iff_not_ge y x
+  by rare_prep real2 0 x 1 y; exact dyn_mk_eq (propext (Ops.Reals.realLt_iff_not_ge y x))
 
-rare_rewrite ruleArithElimLtInt :
+kit_rewrite ruleArithElimLtInt :
   pIntLt (pvar 0) (pvar 1) ↦ pNot (pIntGe (pvar 0) (pvar 1))
-  by rare_arith
+  by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithElimLtReal :
+kit_rewrite ruleArithElimLtReal :
   pRealLt (pvar 0) (pvar 1) ↦ pNot (pRealGe (pvar 0) (pvar 1))
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    exact Ops.Reals.realLt_iff_not_ge x y
+  by rare_prep real2 0 x 1 y; exact dyn_mk_eq (propext (Ops.Reals.realLt_iff_not_ge x y))
 
-rare_rewrite ruleArithElimLeqInt :
+end
+
+@[expose] public section
+
+kit_rewrite ruleArithElimLeqInt :
   pIntLe (pvar 0) (pvar 1) ↦ pIntGe (pvar 1) (pvar 0)
-  by rare_arith
+  by rare_prep int2 0 a 1 b
 
-rare_rewrite ruleArithElimLeqReal :
+end
+
+public section
+
+kit_rewrite ruleArithElimLeqReal :
   pRealLe (pvar 0) (pvar 1) ↦ pRealGe (pvar 1) (pvar 0)
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
+  by rare_prep real2 0 x 1 y
 
-rare_rewrite ruleArithElimIntGt :
+kit_rewrite ruleArithElimIntGt :
   pIntGt (pvar 0) (pvar 1) ↦ pIntGe (pvar 0) (pIntAdd2 (pvar 1) (pnumx (eLit 1)))
-  by rare_arith
+  by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithElimIntLt :
+kit_rewrite ruleArithElimIntLt :
   pIntLt (pvar 0) (pvar 1) ↦ pIntGe (pvar 1) (pIntAdd2 (pvar 0) (pnumx (eLit 1)))
-  by rare_arith
+  by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithLeqNorm :
+kit_rewrite ruleArithLeqNorm :
   pIntLe (pvar 0) (pvar 1) ↦ pNot (pIntGe (pvar 0) (pIntAdd2 (pvar 1) (pnumx (eLit 1))))
-  by rare_arith
+  by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithGeqTighten :
+kit_rewrite ruleArithGeqTighten :
   pNot (pIntGe (pvar 0) (pvar 1)) ↦ pIntGe (pvar 1) (pIntAdd2 (pvar 0) (pnumx (eLit 1)))
-  by rare_arith
+  by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithGeqNorm1Int :
+kit_rewrite ruleArithGeqNorm1Int :
   pIntGe (pvar 0) (pvar 1) ↦ pIntGe (pIntSub (pvar 0) (pvar 1)) (pnumx (eLit 0))
-  by rare_arith
+  by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithGeqNorm1Real :
+kit_rewrite ruleArithGeqNorm1Real :
   pRealGe (pvar 0) (pvar 1) ↦ pRealGe (pRealSub (pvar 0) (pvar 1)) pRealZero
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    exact Lean.Grind.OrderedAdd.sub_nonneg_iff.symm
+  by rare_prep real2 0 x 1 y; exact dyn_mk_eq (propext Lean.Grind.OrderedAdd.sub_nonneg_iff.symm)
 
-rare_rewrite ruleArithGeqNorm2Int :
+kit_rewrite ruleArithGeqNorm2Int :
   pIntGe (pvar 0) (pvar 1) ↦ pIntLe (pIntNeg (pvar 0)) (pIntNeg (pvar 1))
-  by rare_arith
+  by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithGeqNorm2Real :
+kit_rewrite ruleArithGeqNorm2Real :
   pRealGe (pvar 0) (pvar 1) ↦ pRealLe (pRealNeg (pvar 0)) (pRealNeg (pvar 1))
   by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
+    rare_prep real2 0 x 1 y; apply dyn_mk_eq; apply propext
     rw [Lean.Grind.OrderedAdd.neg_le_iff, Lean.Grind.AddCommGroup.neg_neg]
 
-rare_rewrite ruleArithEqElimInt :
+kit_rewrite ruleArithEqElimInt :
   pEq (pvar 0) (pvar 1) ↦ pAnd2 (pIntGe (pvar 0) (pvar 1)) (pIntLe (pvar 0) (pvar 1))
     with [gInt 0, gInt 1]
   by
     intro tm si hg _ vL vR hL hR _
-    simp only [mkRewriteRule, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq, sg_gInt] at hg
-    rcases hg with ⟨⟨x, hx⟩, ⟨y, hy⟩⟩
+    rcases sg_gInt.mp (hg _ (List.mem_cons_self ..)) with ⟨x, hx⟩
+    rcases sg_gInt.mp (hg _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))) with ⟨y, hy⟩
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    eval_pat_simp
-    rw [hx, hy] at eL eR
+    eval_pat_tree; rw [hx, hy] at eL eR
     eval_pat_simp; rw [← eL, ← eR]
     apply dyn_mk_eq; apply propext; omega
 
-rare_rewrite ruleArithEqElimReal :
+kit_rewrite ruleArithEqElimReal :
   pEq (pvar 0) (pvar 1) ↦ pAnd2 (pRealGe (pvar 0) (pvar 1)) (pRealLe (pvar 0) (pvar 1))
     with [gReal 0, gReal 1]
   by
     intro tm si hg _ vL vR hL hR _
     letI : RealField tm.R := tm.realField
-    simp only [mkRewriteRule, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq, sg_gReal] at hg
-    rcases hg with ⟨⟨x, hx⟩, ⟨y, hy⟩⟩
+    rcases sg_gReal.mp (hg _ (List.mem_cons_self ..)) with ⟨x, hx⟩
+    rcases sg_gReal.mp (hg _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))) with ⟨y, hy⟩
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    eval_pat_simp
-    rw [hx, hy] at eL eR
+    eval_pat_tree; rw [hx, hy] at eL eR
     eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    exact ⟨fun h => ⟨h ▸ Std.le_refl _, h ▸ Std.le_refl _⟩,
-      fun ⟨h1, h2⟩ => Std.le_antisymm h2 h1⟩
+    exact dyn_mk_eq (propext ⟨fun h => ⟨h ▸ Std.le_refl _, h ▸ Std.le_refl _⟩,
+      fun ⟨h1, h2⟩ => Std.le_antisymm h2 h1⟩)
 
 /-! ### 3.2 Absolute Value, ITE-Lifting, and Min/Max Rewrites (`16` Rules) -/
 
-rare_rewrite ruleArithAbsEqInt :
+kit_rewrite ruleArithAbsEqInt :
   pEq (pIntAbs (pvar 0)) (pIntAbs (pvar 1)) ↦
     pOr2 (pEq (pvar 0) (pvar 1)) (pEq (pvar 0) (pIntNeg (pvar 1)))
   by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
+    rare_prep int2 0 x 1 y; apply dyn_mk_eq; apply propext
     rw [Ops.Ints.intAbs_eq_ite, Ops.Ints.intAbs_eq_ite]; omega
 
-rare_rewrite ruleArithAbsEqReal :
+kit_rewrite ruleArithAbsEqReal :
   pEq (pRealAbs (pvar 0)) (pRealAbs (pvar 1)) ↦
     pOr2 (pEq (pvar 0) (pvar 1)) (pEq (pvar 0) (pRealNeg (pvar 1)))
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    exact realAbs_eq_iff x y
+  by rare_prep real2 0 x 1 y; exact dyn_mk_eq (propext (realAbs_eq_iff x y))
 
-rare_rewrite ruleArithAbsIntGt :
+kit_rewrite ruleArithAbsIntGt :
   pIntGt (pIntAbs (pvar 0)) (pIntAbs (pvar 1)) ↦
     pIte (pIntGe (pvar 0) (pnumx (eLit 0)))
       (pIte (pIntGe (pvar 1) (pnumx (eLit 0)))
@@ -812,17 +421,12 @@ rare_rewrite ruleArithAbsIntGt :
         (pIntGt (pIntNeg (pvar 0)) (pvar 1))
         (pIntGt (pIntNeg (pvar 0)) (pIntNeg (pvar 1))))
   by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
+    rare_prep int2 0 x 1 y; apply dyn_mk_eq; apply propext
     by_cases h0 : (0 : Int) ≤ x <;> by_cases h1 : (0 : Int) ≤ y <;>
       by_cases hn0 : x < 0 <;> by_cases hn1 : y < 0 <;>
-      simp [Ops.Core.smtIte, Ops.Ints.intAbs_eq_ite, h0, h1, hn0, hn1] <;> omega
+      simp only [Ops.Core.smtIte, Ops.Ints.intAbs_eq_ite, h0, h1, hn0, hn1, ↓reduceIte] <;> omega
 
-rare_rewrite ruleArithAbsRealGt :
+kit_rewrite ruleArithAbsRealGt :
   pRealGt (pRealAbs (pvar 0)) (pRealAbs (pvar 1)) ↦
     pIte (pRealGe (pvar 0) pRealZero)
       (pIte (pRealGe (pvar 1) pRealZero)
@@ -832,191 +436,100 @@ rare_rewrite ruleArithAbsRealGt :
         (pRealGt (pRealNeg (pvar 0)) (pvar 1))
         (pRealGt (pRealNeg (pvar 0)) (pRealNeg (pvar 1))))
   by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    by_cases h0 : (0 : tm.R) ≤ x <;> by_cases h1 : (0 : tm.R) ≤ y <;>
-      simp [Ops.Reals.realAbs, Ops.Core.smtIte, h0, h1]
+    rare_prep real2 0 x 1 y; apply dyn_mk_eq
+    by_cases h0 : 0 ≤ x <;> by_cases h1 : 0 ≤ y <;>
+      simp only [Ops.Reals.realAbs, Ops.Core.smtIte, h0, h1, ↓reduceIte]
 
-rare_rewrite ruleArithGeqIteLiftInt :
+kit_rewrite ruleArithGeqIteLiftInt :
   pIntGe (pIte (pvar 0) (pvar 1) (pvar 2)) (pvar 3) ↦
     pIte (pvar 0) (pIntGe (pvar 1) (pvar 3)) (pIntGe (pvar 2) (pvar 3))
-  by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_opt si 0 s0 c eL; bind_opt si 1 s1 x eL
-    bind_opt si 2 s2 y eL; bind_opt si 3 s3 a eL
-    req_int s1 x eR; req_int s3 a eR
-    req_int s2 y eR; req_bool s0 c eR
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    by_cases hc : c <;> simp [Ops.Core.smtIte, hc]
+  by prove_ite_lift int
 
-rare_rewrite ruleArithGeqIteLiftReal :
+kit_rewrite ruleArithGeqIteLiftReal :
   pRealGe (pIte (pvar 0) (pvar 1) (pvar 2)) (pvar 3) ↦
     pIte (pvar 0) (pRealGe (pvar 1) (pvar 3)) (pRealGe (pvar 2) (pvar 3))
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_opt si 0 s0 c eL; bind_opt si 1 s1 x eL
-    bind_opt si 2 s2 y eL; bind_opt si 3 s3 a eL
-    req_real s1 x eR; req_real s3 a eR
-    req_real s2 y eR; req_bool s0 c eR
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    by_cases hc : c <;> simp [Ops.Core.smtIte, hc]
+  by prove_ite_lift real
 
-rare_rewrite ruleArithLeqIteLiftInt :
+kit_rewrite ruleArithLeqIteLiftInt :
   pIntLe (pIte (pvar 0) (pvar 1) (pvar 2)) (pvar 3) ↦
     pIte (pvar 0) (pIntLe (pvar 1) (pvar 3)) (pIntLe (pvar 2) (pvar 3))
-  by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_opt si 0 s0 c eL; bind_opt si 1 s1 x eL
-    bind_opt si 2 s2 y eL; bind_opt si 3 s3 a eL
-    req_int s1 x eR; req_int s3 a eR
-    req_int s2 y eR; req_bool s0 c eR
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    by_cases hc : c <;> simp [Ops.Core.smtIte, hc]
+  by prove_ite_lift int
 
-rare_rewrite ruleArithLeqIteLiftReal :
+kit_rewrite ruleArithLeqIteLiftReal :
   pRealLe (pIte (pvar 0) (pvar 1) (pvar 2)) (pvar 3) ↦
     pIte (pvar 0) (pRealLe (pvar 1) (pvar 3)) (pRealLe (pvar 2) (pvar 3))
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_opt si 0 s0 c eL; bind_opt si 1 s1 x eL
-    bind_opt si 2 s2 y eL; bind_opt si 3 s3 a eL
-    req_real s1 x eR; req_real s3 a eR
-    req_real s2 y eR; req_bool s0 c eR
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    by_cases hc : c <;> simp [Ops.Core.smtIte, hc]
+  by prove_ite_lift real
 
-rare_rewrite ruleArithMaxGeq1Int :
+kit_rewrite ruleArithMaxGeq1Int :
   pIntGe (pIte (pIntGe (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 0) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    by_cases h0 : y ≤ x <;> simp [Ops.Core.smtIte, h0] <;> omega
+    rare_prep int2 0 x 1 y; apply dyn_mk_eq; apply propext
+    by_cases h0 : y ≤ x <;> simp only [Ops.Core.smtIte, h0, ↓reduceIte] <;>
+      exact ⟨fun _ => trivial, fun _ => by omega⟩
 
-rare_rewrite ruleArithMaxGeq1Real :
+kit_rewrite ruleArithMaxGeq1Real :
   pRealGe (pIte (pRealGe (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 0) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    unfold Ops.Core.smtIte; split
+    rare_prep real2 0 x 1 y; apply dyn_mk_eq; apply propext
+    by_cases h0 : y ≤ x <;> simp only [Ops.Core.smtIte, h0, ↓reduceIte]
     · exact ⟨fun _ => trivial, fun _ => Std.le_refl _⟩
-    · rename_i hnot
-      exact ⟨fun _ => trivial, fun _ =>
-        Lean.Grind.Preorder.le_of_lt (Lean.Grind.LinearOrder.lt_of_not_le hnot)⟩
+    · exact ⟨fun _ => trivial, fun _ =>
+        Lean.Grind.Preorder.le_of_lt (Lean.Grind.LinearOrder.lt_of_not_le h0)⟩
 
-rare_rewrite ruleArithMaxGeq2Int :
+kit_rewrite ruleArithMaxGeq2Int :
   pIntGe (pIte (pIntGe (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 1) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    by_cases h0 : y ≤ x <;> simp [Ops.Core.smtIte, h0] <;> omega
+    rare_prep int2 0 x 1 y; apply dyn_mk_eq; apply propext
+    by_cases h0 : y ≤ x <;> simp only [Ops.Core.smtIte, h0, ↓reduceIte] <;>
+      exact ⟨fun _ => trivial, fun _ => by omega⟩
 
-rare_rewrite ruleArithMaxGeq2Real :
+kit_rewrite ruleArithMaxGeq2Real :
   pRealGe (pIte (pRealGe (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 1) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    unfold Ops.Core.smtIte; split
-    · rename_i hge; exact ⟨fun _ => trivial, fun _ => hge⟩
-    · exact ⟨fun _ => trivial, fun _ => Std.le_refl _⟩
+    rare_prep real2 0 x 1 y; apply dyn_mk_eq; apply propext
+    by_cases h0 : y ≤ x <;> simp only [Ops.Core.smtIte, h0, ↓reduceIte]
+    exact ⟨fun _ => trivial, fun _ => Std.le_refl _⟩
 
-rare_rewrite ruleArithMinLt1Int :
+kit_rewrite ruleArithMinLt1Int :
   pIntLe (pIte (pIntLt (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 0) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    by_cases h0 : x < y <;> simp [Ops.Core.smtIte, h0] <;> omega
+    rare_prep int2 0 x 1 y; apply dyn_mk_eq; apply propext
+    by_cases h0 : x < y <;> simp only [Ops.Core.smtIte, h0, ↓reduceIte] <;>
+      exact ⟨fun _ => trivial, fun _ => by omega⟩
 
-rare_rewrite ruleArithMinLt1Real :
+kit_rewrite ruleArithMinLt1Real :
   pRealLe (pIte (pRealLt (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 0) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    unfold Ops.Core.smtIte; split
+    rare_prep real2 0 x 1 y; apply dyn_mk_eq; apply propext
+    by_cases h0 : x < y <;> simp only [Ops.Core.smtIte, h0, ↓reduceIte]
     · exact ⟨fun _ => trivial, fun _ => Std.le_refl _⟩
-    · rename_i hnot
-      refine ⟨fun _ => trivial, fun _ => ?_⟩
+    · refine ⟨fun _ => trivial, fun _ => ?_⟩
       cases Std.le_total (a := x) (b := y) with
       | inl hle =>
         by_cases heq' : x = y
         · rw [heq']; exact Std.le_refl _
         · exact absurd ((Std.LawfulOrderLT.lt_iff _ _).mpr
-            ⟨hle, fun h => heq' (Std.le_antisymm hle h)⟩) hnot
+            ⟨hle, fun h => heq' (Std.le_antisymm hle h)⟩) h0
       | inr hle => exact hle
 
-rare_rewrite ruleArithMinLt2Int :
+kit_rewrite ruleArithMinLt2Int :
   pIntLe (pIte (pIntLt (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 1) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    by_cases h0 : x < y <;> simp [Ops.Core.smtIte, h0] <;> omega
+    rare_prep int2 0 x 1 y; apply dyn_mk_eq; apply propext
+    by_cases h0 : x < y <;> simp only [Ops.Core.smtIte, h0, ↓reduceIte] <;>
+      exact ⟨fun _ => trivial, fun _ => by omega⟩
 
-rare_rewrite ruleArithMinLt2Real :
+kit_rewrite ruleArithMinLt2Real :
   pRealLe (pIte (pRealLt (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 1) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    unfold Ops.Core.smtIte; split
-    · rename_i hlt; exact ⟨fun _ => trivial, fun _ => Lean.Grind.Preorder.le_of_lt hlt⟩
+    rare_prep real2 0 x 1 y; apply dyn_mk_eq; apply propext
+    by_cases h0 : x < y <;> simp only [Ops.Core.smtIte, h0, ↓reduceIte]
+    · exact ⟨fun _ => trivial, fun _ => Lean.Grind.Preorder.le_of_lt h0⟩
     · exact ⟨fun _ => trivial, fun _ => Std.le_refl _⟩
 
 /-! ### 3.3 Total Division, Modulo, and Divisibility Rewrites (`16` Rules) -/
 
-rare_rewrite ruleArithIntDivTotal :
+kit_rewrite ruleArithIntDivTotal :
   [pEq (pEq (pvar 1) (pnumx (eLit 0))) pFalse] ⊢
     pIntDiv (pvar 0) (pvar 1) ↦ pIntDivTotal (pvar 0) (pvar 1)
   by
@@ -1025,55 +538,33 @@ rare_rewrite ruleArithIntDivTotal :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 a 1 b eL
+    rare_bind int2 si 0 a 1 b eL
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hne : b ≠ 0 := by simpa using hvp
-    simp [Ops.Ints.intDivTotal, hne]
+    dsimp only at hvp
+    have hne : b ≠ 0 := of_eq_false hvp
+    simp only [Ops.Ints.intDivTotal, hne, ↓reduceIte]
 
-rare_rewrite ruleArithIntDivTotalOne :
+kit_rewrite ruleArithIntDivTotalOne :
   pIntDivTotal (pvar 0) (pnumx (eLit 1)) ↦ pvar 0 with [gInt 0]
-  by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int1 si 0 a eL
-    eval_pat_simp; rw [← eL, ← eR]
-    simp [Ops.Ints.intDivTotal_eq_ediv, int_ediv_eq]
+  by rare_prep int1 0 a; apply dyn_mk_eq; simp [Ops.Ints.intDivTotal_eq_ediv, int_ediv_eq]
 
-rare_rewrite ruleArithIntDivTotalZero :
+kit_rewrite ruleArithIntDivTotalZero :
   pIntDivTotal (pvar 0) (pnumx (eLit 0)) ↦ pnumx (eLit 0) with [gInt 0]
-  by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int1 si 0 a eL
-    eval_pat_simp; rw [← eL, ← eR]
-    simp [Ops.Ints.intDivTotal_eq_ediv, int_ediv_eq]
+  by rare_prep int1 0 a; apply dyn_mk_eq; simp [Ops.Ints.intDivTotal_eq_ediv, int_ediv_eq]
 
-rare_rewrite ruleArithDivTotalZeroInt :
+kit_rewrite ruleArithDivTotalZeroInt :
   pIntDivTotal (pnumx (eLit 0)) (pvar 0) ↦ pnumx (eLit 0) with [gInt 0]
-  by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int1 si 0 a eL
-    eval_pat_simp; rw [← eL, ← eR]
-    simp [Ops.Ints.intDivTotal_eq_ediv, int_ediv_eq]
+  by rare_prep int1 0 a; apply dyn_mk_eq; simp [Ops.Ints.intDivTotal_eq_ediv, int_ediv_eq]
 
-rare_rewrite ruleArithIntDivTotalNeg :
+kit_rewrite ruleArithIntDivTotalNeg :
   [pEq (pIntLt (pvar 1) (pnumx (eLit 0))) pTrue] ⊢
     pIntDivTotal (pvar 0) (pvar 1) ↦ pIntNeg (pIntDivTotal (pvar 0) (pIntNeg (pvar 1)))
   by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 a 1 b eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
+    rare_prep int2 0 a 1 b; apply dyn_mk_eq
     rw [Ops.Ints.intDivTotal_eq_ediv, Ops.Ints.intDivTotal_eq_ediv,
         int_ediv_eq, int_ediv_eq, Int.ediv_neg, Int.neg_neg]
 
-rare_rewrite ruleArithIntModTotal :
+kit_rewrite ruleArithIntModTotal :
   [pEq (pEq (pvar 1) (pnumx (eLit 0))) pFalse] ⊢
     pIntMod (pvar 0) (pvar 1) ↦ pIntModTotal (pvar 0) (pvar 1)
   by
@@ -1082,116 +573,54 @@ rare_rewrite ruleArithIntModTotal :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 a 1 b eL
+    rare_bind int2 si 0 a 1 b eL
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hne : b ≠ 0 := by simpa using hvp
-    simp [Ops.Ints.intModTotal, hne]
+    dsimp only at hvp
+    have hne : b ≠ 0 := of_eq_false hvp
+    simp only [Ops.Ints.intModTotal, hne, ↓reduceIte]
 
-rare_rewrite ruleArithIntModTotalOne :
+kit_rewrite ruleArithIntModTotalOne :
   pIntModTotal (pvar 0) (pnumx (eLit 1)) ↦ pnumx (eLit 0) with [gInt 0]
-  by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int1 si 0 a eL
-    eval_pat_simp; rw [← eL, ← eR]
-    simp [Ops.Ints.intModTotal_eq_emod, int_emod_eq]
+  by rare_prep int1 0 a; apply dyn_mk_eq; simp [Ops.Ints.intModTotal_eq_emod, int_emod_eq]
 
-rare_rewrite ruleArithIntModTotalZero :
+kit_rewrite ruleArithIntModTotalZero :
   pIntModTotal (pvar 0) (pnumx (eLit 0)) ↦ pvar 0 with [gInt 0]
-  by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int1 si 0 a eL
-    eval_pat_simp; rw [← eL, ← eR]
-    simp [Ops.Ints.intModTotal_eq_emod, int_emod_eq]
+  by rare_prep int1 0 a; apply dyn_mk_eq; simp [Ops.Ints.intModTotal_eq_emod, int_emod_eq]
 
-rare_rewrite ruleArithIntModTotalNeg :
+kit_rewrite ruleArithIntModTotalNeg :
   [pEq (pIntLt (pvar 1) (pnumx (eLit 0))) pTrue] ⊢
     pIntModTotal (pvar 0) (pvar 1) ↦ pIntModTotal (pvar 0) (pIntNeg (pvar 1))
   by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 a 1 b eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
+    rare_prep int2 0 a 1 b; apply dyn_mk_eq
     rw [Ops.Ints.intModTotal_eq_emod, Ops.Ints.intModTotal_eq_emod,
         int_emod_eq, int_emod_eq, Int.emod_neg]
 
-rare_rewrite ruleArithModOverMod1 :
+kit_rewrite ruleArithModOverMod1 :
   [pEq (pEq (pvar 0) (pnumx (eLit 0))) pFalse] ⊢
     pIntModTotal (pIntModTotal (pvar 1) (pvar 0)) (pvar 0) ↦ pIntModTotal (pvar 1) (pvar 0)
-  by
-    intro tm si _ _ vL vR hL hR _
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 1 r 0 c eL
-    eval_pat_simp; rw [← eL, ← eR]
-    simp [Ops.Ints.intModTotal_eq_emod, int_emod_eq]
+  by rare_prep int2 1 r 0 c; apply dyn_mk_eq; simp [Ops.Ints.intModTotal_eq_emod, int_emod_eq]
 
-rare_rewrite ruleArithModOverMod :
+end
+
+@[expose] public section
+
+kit_rewrite ruleArithModOverMod :
   [pEq (pEq (pvar 0) (pnumx (eLit 0))) pFalse] ⊢
     pIntModTotal (pIntAddV [plist 0, pIntModTotal (pvar 1) (pvar 0), plist 1] true) (pvar 0) ↦
       pIntModTotal (pIntAddV [plist 0, pvar 1, plist 1] true) (pvar 0)
-  by
-    intro tm si _ _ vL vR hL hR _
-    rcases patDenotes_intModTotal hL with ⟨sL, c, hSumL, hcL, rfl⟩
-    rcases patDenotes_intModTotal hR with ⟨sR, c', hSumR, hcR, rfl⟩
-    cases dynVal_int_inj (Option.some.inj (hcL.symm.trans hcR))
-    rcases (patDenotes_appv_op_iff .intAdd true _ _).mp hSumL with ⟨_, _, hItL, hSemL⟩
-    rcases hItL with ⟨sl0, _, rfl, hsl0, _, _, rfl, hMod, sl1, _, rfl, hsl1, rfl⟩
-    rcases patDenotes_intModTotal hMod with ⟨r, _, hr, hcM, rfl⟩
-    cases dynVal_int_inj (Option.some.inj (hcL.symm.trans hcM))
-    rcases (patDenotes_appv_op_iff .intAdd true _ _).mp hSumR with ⟨_, _, hItR, hSemR⟩
-    rcases hItR with ⟨_, _, rfl, hsl0', _, _, rfl, hr', _, _, rfl, hsl1', rfl⟩
-    cases Option.some.inj (hsl0.symm.trans hsl0')
-    cases Option.some.inj (hsl1.symm.trans hsl1')
-    cases Option.some.inj (hr.symm.trans hr')
-    rcases (appvSemOp_int_iff (sop := .intAdd) rfl).mp hSemL with ⟨ns1, hmap1, hv1⟩
-    rcases (appvSemOp_int_iff (sop := .intAdd) rfl).mp hSemR with ⟨ns2, hmap2, hv2⟩
-    cases dynVal_int_inj hv1; cases dynVal_int_inj hv2
-    rcases append_eq_map hmap1 with ⟨xs1, rest1, rfl, hxs1, hrest1⟩
-    rcases cons_eq_map hrest1 with ⟨_, ys1, rfl, hm1, hys1⟩; cases dynVal_int_inj hm1
-    rcases append_eq_map hmap2 with ⟨xs2, rest2, rfl, hxs2, hrest2⟩
-    rcases cons_eq_map hrest2 with ⟨_, ys2, rfl, hm2, hys2⟩; cases dynVal_int_inj hm2
-    have hxsEq : xs1 = xs2 := map_dyn_int_eq_iff.mp (hxs1.symm.trans hxs2)
-    have hysEq : ys1 = ys2 := map_dyn_int_eq_iff.mp (hys1.symm.trans hys2)
-    subst hxsEq hysEq
-    exact dyn_mk_eq (int_mod_over_mod_add xs1 ys1 r c)
+  by exact sound_int_mod_over_mod_v (.inl rfl) int_mod_over_mod_add
 
-rare_rewrite ruleArithModOverModMult :
+end
+
+public section
+
+kit_rewrite ruleArithModOverModMult :
   [pEq (pEq (pvar 0) (pnumx (eLit 0))) pFalse] ⊢
     pIntModTotal (pIntMulV [plist 0, pIntModTotal (pvar 1) (pvar 0), plist 1] true) (pvar 0) ↦
       pIntModTotal (pIntMulV [plist 0, pvar 1, plist 1] true) (pvar 0)
-  by
-    intro tm si _ _ vL vR hL hR _
-    rcases patDenotes_intModTotal hL with ⟨sL, c, hSumL, hcL, rfl⟩
-    rcases patDenotes_intModTotal hR with ⟨sR, c', hSumR, hcR, rfl⟩
-    cases dynVal_int_inj (Option.some.inj (hcL.symm.trans hcR))
-    rcases (patDenotes_appv_op_iff .intMul true _ _).mp hSumL with ⟨_, _, hItL, hSemL⟩
-    rcases hItL with ⟨sl0, _, rfl, hsl0, _, _, rfl, hMod, sl1, _, rfl, hsl1, rfl⟩
-    rcases patDenotes_intModTotal hMod with ⟨r, _, hr, hcM, rfl⟩
-    cases dynVal_int_inj (Option.some.inj (hcL.symm.trans hcM))
-    rcases (patDenotes_appv_op_iff .intMul true _ _).mp hSumR with ⟨_, _, hItR, hSemR⟩
-    rcases hItR with ⟨_, _, rfl, hsl0', _, _, rfl, hr', _, _, rfl, hsl1', rfl⟩
-    cases Option.some.inj (hsl0.symm.trans hsl0')
-    cases Option.some.inj (hsl1.symm.trans hsl1')
-    cases Option.some.inj (hr.symm.trans hr')
-    rcases (appvSemOp_int_iff (sop := .intMul) rfl).mp hSemL with ⟨ns1, hmap1, hv1⟩
-    rcases (appvSemOp_int_iff (sop := .intMul) rfl).mp hSemR with ⟨ns2, hmap2, hv2⟩
-    cases dynVal_int_inj hv1; cases dynVal_int_inj hv2
-    rcases append_eq_map hmap1 with ⟨xs1, rest1, rfl, hxs1, hrest1⟩
-    rcases cons_eq_map hrest1 with ⟨_, ys1, rfl, hm1, hys1⟩; cases dynVal_int_inj hm1
-    rcases append_eq_map hmap2 with ⟨xs2, rest2, rfl, hxs2, hrest2⟩
-    rcases cons_eq_map hrest2 with ⟨_, ys2, rfl, hm2, hys2⟩; cases dynVal_int_inj hm2
-    have hxsEq : xs1 = xs2 := map_dyn_int_eq_iff.mp (hxs1.symm.trans hxs2)
-    have hysEq : ys1 = ys2 := map_dyn_int_eq_iff.mp (hys1.symm.trans hys2)
-    subst hxsEq hysEq
-    exact dyn_mk_eq (int_mod_over_mod_mul xs1 ys1 r c)
+  by exact sound_int_mod_over_mod_v (.inr rfl) int_mod_over_mod_mul
 
-rare_rewrite ruleArithDivisibleElim :
+kit_rewrite ruleArithDivisibleElim :
   pEq (pIntMod (pvar 0) (pnum 1)) (pnumx (eLit 0)) ↦
     pEq (pIntModTotal (pvar 0) (pnum 1)) (pnumx (eLit 0))
     with [gLitPos 1]
@@ -1200,13 +629,13 @@ rare_rewrite ruleArithDivisibleElim :
     have hg1 := hg _ (List.mem_cons_self ..)
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 1 c 0 a eL
+    rare_bind int2 si 1 c 0 a eL
     have hpos : 0 < c := sg_gLitPos_int ‹si.terms 1 = some ⟨.int, c⟩› hg1
     eval_pat_simp; rw [← eL, ← eR]
     have hne : c ≠ 0 := by omega
-    simp [Ops.Ints.intModTotal, hne]
+    simp only [Ops.Ints.intModTotal, hne, ↓reduceIte]
 
-rare_rewrite ruleArithRealDivTotal :
+kit_rewrite ruleArithRealDivTotal :
   [pEq (pEq (pvar 1) pRealZero) pFalse] ⊢
     pRealDiv (pvar 0) (pvar 1) ↦ pRealDivTotal (pvar 0) (pvar 1)
   by
@@ -1216,51 +645,29 @@ rare_rewrite ruleArithRealDivTotal :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real2 si 0 x 1 y eL
+    rare_bind real2 si 0 x 1 y eL
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hne : y ≠ 0 := by simpa using hvp
-    simp [hne]
+    dsimp only at hvp
+    have hne : y ≠ 0 := of_eq_false hvp
+    simp only [hne, ↓reduceIte]
 
-rare_rewrite ruleArithDivTotalZeroReal :
+kit_rewrite ruleArithDivTotalZeroReal :
   pRealDivTotal (pvar 0) pRealZero ↦ pRealZero with [gReal 0]
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real1 si 0 x eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    exact Lean.Grind.Field.div_zero
+  by rare_prep real1 0 x; exact dyn_mk_eq Lean.Grind.Field.div_zero
 
-rare_rewrite ruleArithRealDivTotalOne :
+kit_rewrite ruleArithRealDivTotalOne :
   pRealDivTotal (pvar 0) pRealOne ↦ pvar 0 with [gReal 0]
   by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_real1 si 0 x eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    rw [Lean.Grind.Field.div_eq_mul_inv, Lean.Grind.Field.inv_one,
-        Lean.Grind.Semiring.mul_one]
+    rare_prep real1 0 x; apply dyn_mk_eq
+    rw [Lean.Grind.Field.div_eq_mul_inv, Lean.Grind.Field.inv_one, Lean.Grind.Semiring.mul_one]
 
 /-! ### 3.4 `Reals_Ints` Casting, Floor, Integrality, and Conflict Rewrites (`12` Rules) -/
 
-rare_rewrite ruleArithToIntElimToReal :
+kit_rewrite ruleArithToIntElimToReal :
   pToInt (pToReal (pvar 0)) ↦ pvar 0 with [gInt 0]
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int1 si 0 n eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    exact RealField.floor_ofInt n
+  by rare_prep int1 0 n; exact dyn_mk_eq (RealField.floor_ofInt n)
 
-rare_rewrite ruleArithToIntElim :
+kit_rewrite ruleArithToIntElim :
   [pEq (pIntLt (pnumx (eLit 0)) (pvar 1)) pTrue] ⊢
     pToInt (pRealDivTotal (pToReal (pvar 0)) (pToReal (pvar 1))) ↦
       pIntDivTotal (pvar 0) (pvar 1)
@@ -1271,38 +678,23 @@ rare_rewrite ruleArithToIntElim :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 x 1 y eL
+    rare_bind int2 si 0 x 1 y eL
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hyPos : 0 < y := by simpa using hvp
-    apply dyn_mk_eq
-    exact toInt_divTotal_toReal x hyPos
+    dsimp only at hvp
+    exact dyn_mk_eq (toInt_divTotal_toReal x (of_eq_true hvp))
 
-rare_rewrite ruleArithToIntAddToReal :
+kit_rewrite ruleArithToIntAddToReal :
   pToInt (pRealAdd2 (pvar 0) (pToReal (pvar 1))) ↦
     pIntAdd2 (pToInt (pvar 0)) (pvar 1)
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int_real si 1 n 0 x eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    exact RealField.floor_add_ofInt x n
+  by rare_prep intReal 1 n 0 x; exact dyn_mk_eq (RealField.floor_add_ofInt x n)
 
-rare_rewrite ruleArithIsIntToReal :
+kit_rewrite ruleArithIsIntToReal :
   pIsInt (pToReal (pvar 0)) ↦ pTrue
   by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int1 si 0 n eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
+    rare_prep int1 0 n; apply dyn_mk_eq; apply propext
     exact ⟨fun _ => trivial, fun _ => RealField.isInt_ofInt n⟩
 
-rare_rewrite ruleArithDivElimToReal1 :
+kit_rewrite ruleArithDivElimToReal1 :
   [pEq (pEq (pvar 1) pRealZero) pFalse] ⊢
     pRealDiv (pToReal (pvar 0)) (pvar 1) ↦ pRealDivTotal (pToReal (pvar 0)) (pvar 1)
   by
@@ -1312,12 +704,13 @@ rare_rewrite ruleArithDivElimToReal1 :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int_real si 0 n 1 y eL
+    rare_bind intReal si 0 n 1 y eL
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hne : y ≠ 0 := by simpa using hvp
-    simp [hne]
+    dsimp only at hvp
+    have hne : y ≠ 0 := of_eq_false hvp
+    simp only [hne, ↓reduceIte]
 
-rare_rewrite ruleArithDivElimToReal2 :
+kit_rewrite ruleArithDivElimToReal2 :
   [pEq (pEq (pvar 1) (pnumx (eLit 0))) pFalse] ⊢
     pRealDiv (pvar 0) (pToReal (pvar 1)) ↦ pRealDivTotal (pvar 0) (pToReal (pvar 1))
   by
@@ -1327,13 +720,18 @@ rare_rewrite ruleArithDivElimToReal2 :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int_real si 1 n 0 x eL
+    rare_bind intReal si 1 n 0 x eL
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hne : n ≠ 0 := by simpa using hvp
-    have hneR : RealField.ofInt (R := tm.R) n ≠ 0 := RealField.ofInt_ne_zero_iff.mpr hne
-    simp [hneR]
+    dsimp only at hvp
+    have hneR : RealField.ofInt (R := tm.R) n ≠ 0 :=
+      RealField.ofInt_ne_zero_iff.mpr (of_eq_false hvp)
+    simp only [hneR, ↓reduceIte]
 
-rare_rewrite ruleArithIntEqConflict :
+end
+
+@[expose] public section
+
+kit_rewrite ruleArithIntEqConflict :
   [pEq (pEq (pToReal (pToInt (pvar 1))) (pvar 1)) pFalse] ⊢
     pEq (pToReal (pvar 0)) (pvar 1) ↦ pFalse
   by
@@ -1343,13 +741,17 @@ rare_rewrite ruleArithIntEqConflict :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int_real si 0 n 1 c eL
+    rare_bind intReal si 0 n 1 c eL
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := by simpa using hvp
-    apply dyn_mk_eq; apply propext
-    exact ⟨fun heqR => hni (by rw [← heqR, RealField.floor_ofInt]), False.elim⟩
+    dsimp only at hvp
+    have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := of_eq_false hvp
+    exact dyn_mk_eq (propext ⟨fun heqR => hni (by rw [← heqR, RealField.floor_ofInt]), False.elim⟩)
 
-rare_rewrite ruleArithIntEqConflictSymm :
+end
+
+public section
+
+kit_rewrite ruleArithIntEqConflictSymm :
   [pEq (pEq (pToReal (pToInt (pvar 1))) (pvar 1)) pFalse] ⊢
     pEq (pvar 1) (pToReal (pvar 0)) ↦ pFalse
   by
@@ -1359,14 +761,14 @@ rare_rewrite ruleArithIntEqConflictSymm :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_opt si 1 s1 c eL; bind_opt si 0 s0 n eL
-    req_int s0 n eL; req_real s1 c eP
+    rare_bind opt si 1 s1 c eL; rare_bind opt si 0 s0 n eL
+    rare_bind int s0 n eL; rare_bind real s1 c eP
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := by simpa using hvp
-    apply dyn_mk_eq; apply propext
-    exact ⟨fun heqR => hni (by rw [heqR, RealField.floor_ofInt]), False.elim⟩
+    dsimp only at hvp
+    have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := of_eq_false hvp
+    exact dyn_mk_eq (propext ⟨fun heqR => hni (by rw [heqR, RealField.floor_ofInt]), False.elim⟩)
 
-rare_rewrite ruleArithIntGeqTighten :
+kit_rewrite ruleArithIntGeqTighten :
   [pEq (pEq (pToReal (pToInt (pvar 1))) (pvar 1)) pFalse] ⊢
     pRealGe (pToReal (pvar 0)) (pvar 1) ↦
       pIntGe (pvar 0) (pIntAdd2 (pToInt (pvar 1)) (pnumx (eLit 1)))
@@ -1377,9 +779,10 @@ rare_rewrite ruleArithIntGeqTighten :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int_real si 0 n 1 c eL
+    rare_bind intReal si 0 n 1 c eL
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
-    have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := by simpa using hvp
+    dsimp only at hvp
+    have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := of_eq_false hvp
     apply dyn_mk_eq; apply propext
     constructor
     · intro hge
@@ -1393,127 +796,80 @@ rare_rewrite ruleArithIntGeqTighten :
       have hleR := (RealField.ofInt_le_iff (R := tm.R)).mpr hge
       exact Lean.Grind.Preorder.le_of_lt (Lean.Grind.Preorder.lt_of_lt_of_le hlt hleR)
 
-rare_rewrite ruleArithToRealEq :
+kit_rewrite ruleArithToRealEq :
   pEq (pToReal (pvar 0)) (pToReal (pvar 1)) ↦ pEq (pvar 0) (pvar 1)
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 a 1 b eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    exact RealField.ofInt_inj
+  by rare_prep int2 0 a 1 b; exact dyn_mk_eq (propext RealField.ofInt_inj)
 
-rare_rewrite ruleArithToRealLe :
+kit_rewrite ruleArithToRealLe :
   pRealLe (pToReal (pvar 0)) (pToReal (pvar 1)) ↦ pIntLe (pvar 0) (pvar 1)
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 a 1 b eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    exact RealField.ofInt_le_iff
+  by rare_prep int2 0 a 1 b; exact dyn_mk_eq (propext RealField.ofInt_le_iff)
 
-rare_rewrite ruleArithToRealLt :
+kit_rewrite ruleArithToRealLt :
   pRealLt (pToReal (pvar 0)) (pToReal (pvar 1)) ↦ pIntLt (pvar 0) (pvar 1)
-  by
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    bind_int2 si 0 a 1 b eL
-    eval_pat_simp; rw [← eL, ← eR]
-    apply dyn_mk_eq; apply propext
-    exact RealField.ofInt_lt_iff
+  by rare_prep int2 0 a 1 b; exact dyn_mk_eq (propext RealField.ofInt_lt_iff)
 
 /-! ## 4. Verified `arith_reduction` Schemas (`15` `VerifiedRule`s) -/
 
-rare_step schemaArithRedIntAbs :
+kit_step schemaArithRedIntAbs :
   pEq (pIntAbs (pvar 0))
     (pIte (pIntLt (pvar 0) (pnumx (eLit 0))) (pIntNeg (pvar 0)) (pvar 0))
   by
-    intro tm si _ _ vc hc
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int1 si 0 u eC
-    eval_pat_simp; rw [← eC]
-    by_cases hu : u < 0 <;> simp [Ops.Core.smtIte, Ops.Ints.intAbs_eq_ite, hu]
+    rare_prep stepInt1 0 u
+    by_cases hu : u < 0 <;> simp only [Ops.Core.smtIte, Ops.Ints.intAbs_eq_ite, hu, ↓reduceIte]
 
-rare_step schemaArithRedRealAbs :
+kit_step schemaArithRedRealAbs :
   pEq (pRealAbs (pvar 0))
     (pIte (pRealLt (pvar 0) pRealZero) (pRealNeg (pvar 0)) (pvar 0))
-  by
-    intro tm si _ _ vc hc
-    letI : RealField tm.R := tm.realField
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_real1 si 0 x eC
-    eval_pat_simp; rw [← eC]
-    exact realAbs_eq_smtIte_lt x
+  by rare_prep stepReal1 0 x; exact realAbs_eq_smtIte_lt x
 
-rare_step schemaArithRedIntDiv :
+kit_step schemaArithRedIntDiv :
   pEq (pIntDiv (pvar 0) (pvar 1))
     (pIte (pEq (pvar 1) (pnumx (eLit 0)))
       (pIntDivByZero (pvar 0))
       (pIntDivTotal (pvar 0) (pvar 1)))
   by
-    intro tm si _ _ vc hc
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int2 si 0 a 1 b eC
-    eval_pat_simp; rw [← eC]
-    unfold Ops.Core.smtIte Ops.Ints.intDivTotal
-    split <;> simp_all
+    rare_prep stepInt2 0 a 1 b
+    by_cases hb : b = 0 <;> simp only [Ops.Core.smtIte, Ops.Ints.intDivTotal, hb, ↓reduceIte]
 
-rare_step schemaArithRedIntMod :
+kit_step schemaArithRedIntMod :
   pEq (pIntMod (pvar 0) (pvar 1))
     (pIte (pEq (pvar 1) (pnumx (eLit 0)))
       (pModByZero (pvar 0))
       (pIntModTotal (pvar 0) (pvar 1)))
   by
-    intro tm si _ _ vc hc
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int2 si 0 a 1 b eC
-    eval_pat_simp; rw [← eC]
-    unfold Ops.Core.smtIte Ops.Ints.intModTotal
-    split <;> simp_all
+    rare_prep stepInt2 0 a 1 b
+    by_cases hb : b = 0 <;> simp only [Ops.Core.smtIte, Ops.Ints.intModTotal, hb, ↓reduceIte]
 
-rare_step schemaArithRedRealDiv :
+kit_step schemaArithRedRealDiv :
   pEq (pRealDiv (pvar 0) (pvar 1))
     (pIte (pEq (pvar 1) pRealZero)
       (pRealDivByZero (pvar 0))
       (pRealDivTotal (pvar 0) (pvar 1)))
-  by
-    intro tm si _ _ vc hc
-    letI : RealField tm.R := tm.realField
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_real2 si 0 x 1 y eC
-    eval_pat_simp; rw [← eC]; rfl
+  by rare_prep stepReal2 0 x 1 y; trivial
 
-rare_step schemaArithRedIsInt :
+end
+
+@[expose] public section
+
+kit_step schemaArithRedIsInt :
   pEq (pIsInt (pvar 0)) (pEq (pToReal (pToInt (pvar 0))) (pvar 0))
-  by
-    intro tm si _ _ vc hc
-    letI : RealField tm.R := tm.realField
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_real1 si 0 x eC
-    eval_pat_simp; rw [← eC]; rfl
+  by rare_prep stepReal1 0 x; trivial
 
-rare_step schemaArithRedToInt :
+end
+
+public section
+
+kit_step schemaArithRedToInt :
   pAnd2
     (pEq (pToInt (pvar 0)) (pPurify (pToInt (pvar 0))))
     (pAnd2
       (pRealLe (pToReal (pPurify (pToInt (pvar 0)))) (pvar 0))
       (pRealLt (pvar 0) (pRealAdd2 (pToReal (pPurify (pToInt (pvar 0)))) pRealOne)))
   by
-    intro tm si _ _ vc hc
-    letI : RealField tm.R := tm.realField
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_real1 si 0 x eC
-    eval_pat_simp; rw [← eC]
+    rare_prep stepReal1 0 x
     exact ⟨trivial, RealField.floor_le_self x, RealField.lt_floor_self_add_one x⟩
 
-rare_step schemaArithRedIntLog2 :
+kit_step schemaArithRedIntLog2 :
   pAnd2
     (pEq (pIntLog2 (pvar 0)) (pPurify (pIntLog2 (pvar 0))))
     (pAnd2
@@ -1525,14 +881,11 @@ rare_step schemaArithRedIntLog2 :
       (pImp (pNot (pIntLt (pnumx (eLit 0)) (pvar 0)))
         (pEq (pPurify (pIntLog2 (pvar 0))) (pnumx (eLit 0)))))
   by
-    intro tm si _ _ vc hc
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int1 si 0 u eC
-    eval_pat_simp; rw [← eC]
+    rare_prep stepInt1 0 u
     have hb := int_log2_reduction_bounds u
     exact ⟨trivial, hb.1, hb.2⟩
 
-rare_step schemaArithRedDivTotalPos :
+kit_step schemaArithRedDivTotalPos :
   pAnd2
     (pEq (pIntDivTotal (pvar 0) (pnum 1)) (pPurify (pIntDivTotal (pvar 0) (pnum 1))))
     (pAnd2
@@ -1542,15 +895,15 @@ rare_step schemaArithRedDivTotalPos :
           (pIntAdd2 (pPurify (pIntDivTotal (pvar 0) (pnum 1))) (pnumx (eLit 1))))))
     with [gLitPos 1]
   by
-    intro tm si hg _ vc hc
+    intro tm si hg _ _ hc
     have hg1 := hg _ (List.mem_cons_self ..)
     have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int2 si 1 c 0 u eC
+    rare_bind int2 si 1 c 0 u eC
     have hpos : 0 < c := sg_gLitPos_int ‹si.terms 1 = some ⟨.int, c⟩› hg1
     eval_pat_simp; rw [← eC]
     exact ⟨trivial, int_divTotal_bounds_pos u c hpos⟩
 
-rare_step schemaArithRedDivTotalNegOp :
+kit_step schemaArithRedDivTotalNegOp :
   pAnd2
     (pEq (pIntDivTotal (pvar 0) (pnum 1)) (pPurify (pIntDivTotal (pvar 0) (pnum 1))))
     (pAnd2
@@ -1560,15 +913,15 @@ rare_step schemaArithRedDivTotalNegOp :
           (pIntAdd2 (pPurify (pIntDivTotal (pvar 0) (pnum 1))) pIntNegOneOp))))
     with [gLitNeg 1]
   by
-    intro tm si hg _ vc hc
+    intro tm si hg _ _ hc
     have hg1 := hg _ (List.mem_cons_self ..)
     have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int2 si 1 c 0 u eC
+    rare_bind int2 si 1 c 0 u eC
     have hneg : c < 0 := sg_gLitNeg_int ‹si.terms 1 = some ⟨.int, c⟩› hg1
     eval_pat_simp; rw [← eC]
     exact ⟨trivial, int_divTotal_bounds_neg u c hneg⟩
 
-rare_step schemaArithRedDivTotalNegLit :
+kit_step schemaArithRedDivTotalNegLit :
   [pEq (pIntAdd2 (pnum 2) (pnumx (eLit 1))) (pnumx (eLit 0))] ⊢
     pAnd2
       (pEq (pIntDivTotal (pvar 0) (pnum 1)) (pPurify (pIntDivTotal (pvar 0) (pnum 1))))
@@ -1579,20 +932,21 @@ rare_step schemaArithRedDivTotalNegLit :
             (pIntAdd2 (pPurify (pIntDivTotal (pvar 0) (pnum 1))) (pnum 2)))))
     with [gLitNeg 1]
   by
-    intro tm si hg hp vc hc
+    intro tm si hg hp _ hc
     have hg1 := hg _ (List.mem_cons_self ..)
     rcases hp _ (List.mem_cons_self ..) with ⟨vp, hvpD, hvp⟩
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_opt si 0 s0 u eC; bind_opt si 1 s1 c eC; bind_opt si 2 s2 m eP
-    req_int s1 c eC; req_int s0 u eC; req_int s2 m eP
+    rare_bind opt si 0 s0 u eC; rare_bind opt si 1 s1 c eC; rare_bind opt si 2 s2 m eP
+    rare_bind int s1 c eC; rare_bind int s0 u eC; rare_bind int s2 m eP
     have hneg : c < 0 := sg_gLitNeg_int ‹si.terms 1 = some ⟨.int, c⟩› hg1
     eval_pat_simp; rw [← eP] at hvp; rw [← eC]
+    dsimp only at hvp
     have hmEq : m = -1 := by omega
     subst hmEq
     exact ⟨trivial, int_divTotal_bounds_neg u c hneg⟩
 
-rare_step schemaArithRedDivTotalSym :
+kit_step schemaArithRedDivTotalSym :
   pAnd2
     (pEq (pIntDivTotal (pvar 0) (pvar 1)) (pPurify (pIntDivTotal (pvar 0) (pvar 1))))
     (pAnd2
@@ -1609,13 +963,10 @@ rare_step schemaArithRedDivTotalSym :
             (pIntMul2 (pvar 1)
               (pIntAdd2 (pPurify (pIntDivTotal (pvar 0) (pvar 1))) pIntNegOneOp))))))
   by
-    intro tm si _ _ vc hc
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int2 si 0 u 1 v eC
-    eval_pat_simp; rw [← eC]
+    rare_prep stepInt2 0 u 1 v
     exact ⟨trivial, int_divTotal_bounds_pos u v, int_divTotal_bounds_neg u v⟩
 
-rare_step schemaArithRedModTotalPos :
+kit_step schemaArithRedModTotalPos :
   pAnd2
     (pEq (pIntModTotal (pvar 0) (pnum 1))
       (pIntSub (pvar 0) (pIntMul2 (pnum 1) (pPurify (pIntDivTotal (pvar 0) (pnum 1))))))
@@ -1626,15 +977,15 @@ rare_step schemaArithRedModTotalPos :
           (pIntAdd2 (pPurify (pIntDivTotal (pvar 0) (pnum 1))) (pnumx (eLit 1))))))
     with [gLitPos 1]
   by
-    intro tm si hg _ vc hc
+    intro tm si hg _ _ hc
     have hg1 := hg _ (List.mem_cons_self ..)
     have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int2 si 1 c 0 u eC
+    rare_bind int2 si 1 c 0 u eC
     have hpos : 0 < c := sg_gLitPos_int ‹si.terms 1 = some ⟨.int, c⟩› hg1
     eval_pat_simp; rw [← eC]
     exact ⟨int_modTotal_eq_sub_mul_divTotal u c, int_divTotal_bounds_pos u c hpos⟩
 
-rare_step schemaArithRedModTotalNegOp :
+kit_step schemaArithRedModTotalNegOp :
   pAnd2
     (pEq (pIntModTotal (pvar 0) (pnum 1))
       (pIntSub (pvar 0) (pIntMul2 (pnum 1) (pPurify (pIntDivTotal (pvar 0) (pnum 1))))))
@@ -1645,15 +996,15 @@ rare_step schemaArithRedModTotalNegOp :
           (pIntAdd2 (pPurify (pIntDivTotal (pvar 0) (pnum 1))) pIntNegOneOp))))
     with [gLitNeg 1]
   by
-    intro tm si hg _ vc hc
+    intro tm si hg _ _ hc
     have hg1 := hg _ (List.mem_cons_self ..)
     have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int2 si 1 c 0 u eC
+    rare_bind int2 si 1 c 0 u eC
     have hneg : c < 0 := sg_gLitNeg_int ‹si.terms 1 = some ⟨.int, c⟩› hg1
     eval_pat_simp; rw [← eC]
     exact ⟨int_modTotal_eq_sub_mul_divTotal u c, int_divTotal_bounds_neg u c hneg⟩
 
-rare_step schemaArithRedModTotalSym :
+kit_step schemaArithRedModTotalSym :
   pAnd2
     (pEq (pIntModTotal (pvar 0) (pvar 1))
       (pIntSub (pvar 0) (pIntMul2 (pvar 1) (pPurify (pIntDivTotal (pvar 0) (pvar 1))))))
@@ -1671,10 +1022,7 @@ rare_step schemaArithRedModTotalSym :
             (pIntMul2 (pvar 1)
               (pIntAdd2 (pPurify (pIntDivTotal (pvar 0) (pvar 1))) pIntNegOneOp))))))
   by
-    intro tm si _ _ vc hc
-    have eC := patDenotes_imp_evalSimplePat? (by decide) hc
-    bind_int2 si 0 u 1 v eC
-    eval_pat_simp; rw [← eC]
+    rare_prep stepInt2 0 u 1 v
     exact ⟨int_modTotal_eq_sub_mul_divTotal u v,
       int_divTotal_bounds_pos u v, int_divTotal_bounds_neg u v⟩
 
@@ -1682,171 +1030,90 @@ rare_step schemaArithRedModTotalSym :
 
 /-- All 60 verified arithmetic RARE rewrite rules (`VerifiedRewriteRule`). -/
 def arithRewriteRules : List VerifiedRewriteRule :=
-  [ ruleArithElimGtInt
-  , ruleArithElimGtReal
-  , ruleArithElimLtInt
-  , ruleArithElimLtReal
-  , ruleArithElimLeqInt
-  , ruleArithElimLeqReal
-  , ruleArithElimIntGt
-  , ruleArithElimIntLt
-  , ruleArithLeqNorm
-  , ruleArithGeqTighten
-  , ruleArithGeqNorm1Int
-  , ruleArithGeqNorm1Real
-  , ruleArithGeqNorm2Int
-  , ruleArithGeqNorm2Real
-  , ruleArithEqElimInt
-  , ruleArithEqElimReal
-  , ruleArithAbsEqInt
-  , ruleArithAbsEqReal
-  , ruleArithAbsIntGt
-  , ruleArithAbsRealGt
-  , ruleArithGeqIteLiftInt
-  , ruleArithGeqIteLiftReal
-  , ruleArithLeqIteLiftInt
-  , ruleArithLeqIteLiftReal
-  , ruleArithMaxGeq1Int
-  , ruleArithMaxGeq1Real
-  , ruleArithMaxGeq2Int
-  , ruleArithMaxGeq2Real
-  , ruleArithMinLt1Int
-  , ruleArithMinLt1Real
-  , ruleArithMinLt2Int
-  , ruleArithMinLt2Real
-  , ruleArithIntDivTotal
-  , ruleArithIntDivTotalOne
-  , ruleArithIntDivTotalZero
-  , ruleArithDivTotalZeroInt
-  , ruleArithIntDivTotalNeg
-  , ruleArithIntModTotal
-  , ruleArithIntModTotalOne
-  , ruleArithIntModTotalZero
-  , ruleArithIntModTotalNeg
-  , ruleArithModOverMod1
-  , ruleArithModOverMod
-  , ruleArithModOverModMult
-  , ruleArithDivisibleElim
-  , ruleArithRealDivTotal
-  , ruleArithDivTotalZeroReal
-  , ruleArithRealDivTotalOne
-  , ruleArithToIntElimToReal
-  , ruleArithToIntElim
-  , ruleArithToIntAddToReal
-  , ruleArithIsIntToReal
-  , ruleArithDivElimToReal1
-  , ruleArithDivElimToReal2
-  , ruleArithIntEqConflict
-  , ruleArithIntEqConflictSymm
-  , ruleArithIntGeqTighten
-  , ruleArithToRealEq
-  , ruleArithToRealLe
-  , ruleArithToRealLt
-  ]
+  [ ruleArithElimGtInt, ruleArithElimGtReal
+  , ruleArithElimLtInt, ruleArithElimLtReal
+  , ruleArithElimLeqInt, ruleArithElimLeqReal
+  , ruleArithElimIntGt, ruleArithElimIntLt
+  , ruleArithLeqNorm, ruleArithGeqTighten
+  , ruleArithGeqNorm1Int, ruleArithGeqNorm1Real
+  , ruleArithGeqNorm2Int, ruleArithGeqNorm2Real
+  , ruleArithEqElimInt, ruleArithEqElimReal
+  , ruleArithAbsEqInt, ruleArithAbsEqReal
+  , ruleArithAbsIntGt, ruleArithAbsRealGt
+  , ruleArithGeqIteLiftInt, ruleArithGeqIteLiftReal
+  , ruleArithLeqIteLiftInt, ruleArithLeqIteLiftReal
+  , ruleArithMaxGeq1Int, ruleArithMaxGeq1Real
+  , ruleArithMaxGeq2Int, ruleArithMaxGeq2Real
+  , ruleArithMinLt1Int, ruleArithMinLt1Real
+  , ruleArithMinLt2Int, ruleArithMinLt2Real
+  , ruleArithIntDivTotal, ruleArithIntDivTotalOne
+  , ruleArithIntDivTotalZero, ruleArithDivTotalZeroInt
+  , ruleArithIntDivTotalNeg, ruleArithIntModTotal
+  , ruleArithIntModTotalOne, ruleArithIntModTotalZero
+  , ruleArithIntModTotalNeg, ruleArithModOverMod1
+  , ruleArithModOverMod, ruleArithModOverModMult
+  , ruleArithDivisibleElim, ruleArithRealDivTotal
+  , ruleArithDivTotalZeroReal, ruleArithRealDivTotalOne
+  , ruleArithToIntElimToReal, ruleArithToIntElim
+  , ruleArithToIntAddToReal, ruleArithIsIntToReal
+  , ruleArithDivElimToReal1, ruleArithDivElimToReal2
+  , ruleArithIntEqConflict, ruleArithIntEqConflictSymm
+  , ruleArithIntGeqTighten, ruleArithToRealEq
+  , ruleArithToRealLe, ruleArithToRealLt ]
 
 /-- All 15 verified `arith_reduction` schemas (`VerifiedRule`). -/
 def arithReductionSchemas : List VerifiedRule :=
-  [ schemaArithRedIntAbs
-  , schemaArithRedRealAbs
-  , schemaArithRedIntDiv
-  , schemaArithRedIntMod
-  , schemaArithRedRealDiv
-  , schemaArithRedIsInt
-  , schemaArithRedToInt
-  , schemaArithRedIntLog2
-  , schemaArithRedDivTotalPos
-  , schemaArithRedDivTotalNegOp
-  , schemaArithRedDivTotalNegLit
-  , schemaArithRedDivTotalSym
-  , schemaArithRedModTotalPos
-  , schemaArithRedModTotalNegOp
-  , schemaArithRedModTotalSym
-  ]
+  [ schemaArithRedIntAbs, schemaArithRedRealAbs
+  , schemaArithRedIntDiv, schemaArithRedIntMod, schemaArithRedRealDiv
+  , schemaArithRedIsInt, schemaArithRedToInt, schemaArithRedIntLog2
+  , schemaArithRedDivTotalPos, schemaArithRedDivTotalNegOp
+  , schemaArithRedDivTotalNegLit, schemaArithRedDivTotalSym
+  , schemaArithRedModTotalPos, schemaArithRedModTotalNegOp, schemaArithRedModTotalSym ]
 
 /-- Complete `Cpc.Rare.Lib.Arith` verified rule table (`75` rules: `60` rewrites + `15` schemas). -/
 def arithVerifiedRules : List VerifiedRule :=
-  [ toVerifiedRule ruleArithElimGtInt
-  , toVerifiedRule ruleArithElimGtReal
-  , toVerifiedRule ruleArithElimLtInt
-  , toVerifiedRule ruleArithElimLtReal
-  , toVerifiedRule ruleArithElimLeqInt
-  , toVerifiedRule ruleArithElimLeqReal
-  , toVerifiedRule ruleArithElimIntGt
-  , toVerifiedRule ruleArithElimIntLt
-  , toVerifiedRule ruleArithLeqNorm
-  , toVerifiedRule ruleArithGeqTighten
-  , toVerifiedRule ruleArithGeqNorm1Int
-  , toVerifiedRule ruleArithGeqNorm1Real
-  , toVerifiedRule ruleArithGeqNorm2Int
-  , toVerifiedRule ruleArithGeqNorm2Real
-  , toVerifiedRule ruleArithEqElimInt
-  , toVerifiedRule ruleArithEqElimReal
-  , toVerifiedRule ruleArithAbsEqInt
-  , toVerifiedRule ruleArithAbsEqReal
-  , toVerifiedRule ruleArithAbsIntGt
-  , toVerifiedRule ruleArithAbsRealGt
-  , toVerifiedRule ruleArithGeqIteLiftInt
-  , toVerifiedRule ruleArithGeqIteLiftReal
-  , toVerifiedRule ruleArithLeqIteLiftInt
-  , toVerifiedRule ruleArithLeqIteLiftReal
-  , toVerifiedRule ruleArithMaxGeq1Int
-  , toVerifiedRule ruleArithMaxGeq1Real
-  , toVerifiedRule ruleArithMaxGeq2Int
-  , toVerifiedRule ruleArithMaxGeq2Real
-  , toVerifiedRule ruleArithMinLt1Int
-  , toVerifiedRule ruleArithMinLt1Real
-  , toVerifiedRule ruleArithMinLt2Int
-  , toVerifiedRule ruleArithMinLt2Real
-  , toVerifiedRule ruleArithIntDivTotal
-  , toVerifiedRule ruleArithIntDivTotalOne
-  , toVerifiedRule ruleArithIntDivTotalZero
-  , toVerifiedRule ruleArithDivTotalZeroInt
-  , toVerifiedRule ruleArithIntDivTotalNeg
-  , toVerifiedRule ruleArithIntModTotal
-  , toVerifiedRule ruleArithIntModTotalOne
-  , toVerifiedRule ruleArithIntModTotalZero
-  , toVerifiedRule ruleArithIntModTotalNeg
-  , toVerifiedRule ruleArithModOverMod1
-  , toVerifiedRule ruleArithModOverMod
-  , toVerifiedRule ruleArithModOverModMult
-  , toVerifiedRule ruleArithDivisibleElim
-  , toVerifiedRule ruleArithRealDivTotal
-  , toVerifiedRule ruleArithDivTotalZeroReal
-  , toVerifiedRule ruleArithRealDivTotalOne
-  , toVerifiedRule ruleArithToIntElimToReal
-  , toVerifiedRule ruleArithToIntElim
-  , toVerifiedRule ruleArithToIntAddToReal
-  , toVerifiedRule ruleArithIsIntToReal
-  , toVerifiedRule ruleArithDivElimToReal1
-  , toVerifiedRule ruleArithDivElimToReal2
-  , toVerifiedRule ruleArithIntEqConflict
-  , toVerifiedRule ruleArithIntEqConflictSymm
-  , toVerifiedRule ruleArithIntGeqTighten
-  , toVerifiedRule ruleArithToRealEq
-  , toVerifiedRule ruleArithToRealLe
-  , toVerifiedRule ruleArithToRealLt
+  [ toVerifiedRule ruleArithElimGtInt, toVerifiedRule ruleArithElimGtReal
+  , toVerifiedRule ruleArithElimLtInt, toVerifiedRule ruleArithElimLtReal
+  , toVerifiedRule ruleArithElimLeqInt, toVerifiedRule ruleArithElimLeqReal
+  , toVerifiedRule ruleArithElimIntGt, toVerifiedRule ruleArithElimIntLt
+  , toVerifiedRule ruleArithLeqNorm, toVerifiedRule ruleArithGeqTighten
+  , toVerifiedRule ruleArithGeqNorm1Int, toVerifiedRule ruleArithGeqNorm1Real
+  , toVerifiedRule ruleArithGeqNorm2Int, toVerifiedRule ruleArithGeqNorm2Real
+  , toVerifiedRule ruleArithEqElimInt, toVerifiedRule ruleArithEqElimReal
+  , toVerifiedRule ruleArithAbsEqInt, toVerifiedRule ruleArithAbsEqReal
+  , toVerifiedRule ruleArithAbsIntGt, toVerifiedRule ruleArithAbsRealGt
+  , toVerifiedRule ruleArithGeqIteLiftInt, toVerifiedRule ruleArithGeqIteLiftReal
+  , toVerifiedRule ruleArithLeqIteLiftInt, toVerifiedRule ruleArithLeqIteLiftReal
+  , toVerifiedRule ruleArithMaxGeq1Int, toVerifiedRule ruleArithMaxGeq1Real
+  , toVerifiedRule ruleArithMaxGeq2Int, toVerifiedRule ruleArithMaxGeq2Real
+  , toVerifiedRule ruleArithMinLt1Int, toVerifiedRule ruleArithMinLt1Real
+  , toVerifiedRule ruleArithMinLt2Int, toVerifiedRule ruleArithMinLt2Real
+  , toVerifiedRule ruleArithIntDivTotal, toVerifiedRule ruleArithIntDivTotalOne
+  , toVerifiedRule ruleArithIntDivTotalZero, toVerifiedRule ruleArithDivTotalZeroInt
+  , toVerifiedRule ruleArithIntDivTotalNeg, toVerifiedRule ruleArithIntModTotal
+  , toVerifiedRule ruleArithIntModTotalOne, toVerifiedRule ruleArithIntModTotalZero
+  , toVerifiedRule ruleArithIntModTotalNeg, toVerifiedRule ruleArithModOverMod1
+  , toVerifiedRule ruleArithModOverMod, toVerifiedRule ruleArithModOverModMult
+  , toVerifiedRule ruleArithDivisibleElim, toVerifiedRule ruleArithRealDivTotal
+  , toVerifiedRule ruleArithDivTotalZeroReal, toVerifiedRule ruleArithRealDivTotalOne
+  , toVerifiedRule ruleArithToIntElimToReal, toVerifiedRule ruleArithToIntElim
+  , toVerifiedRule ruleArithToIntAddToReal, toVerifiedRule ruleArithIsIntToReal
+  , toVerifiedRule ruleArithDivElimToReal1, toVerifiedRule ruleArithDivElimToReal2
+  , toVerifiedRule ruleArithIntEqConflict, toVerifiedRule ruleArithIntEqConflictSymm
+  , toVerifiedRule ruleArithIntGeqTighten, toVerifiedRule ruleArithToRealEq
+  , toVerifiedRule ruleArithToRealLe, toVerifiedRule ruleArithToRealLt
   ] ++ arithReductionSchemas
 
 /-- Deterministic `"CPCR"` binary ROM compiled from `arithVerifiedRules`. -/
 def arithRomBytes : ByteArray :=
   (encodeVerifiedRom arithVerifiedRules).getD ByteArray.empty
 
-end
-
-public section
-
 theorem arithRom_encode_isSome : (encodeVerifiedRom arithVerifiedRules).isSome = true :=
   encodeRom_isSome_of_bounded (by decide) (by decide)
 
 /-- Semantic ROM soundness (`SemRomSound`) for `arithRomBytes` (`<= std3`). -/
-theorem arithRom_sound : SemRomSound arithRomBytes := by
-  have hs := arithRom_encode_isSome
-  cases h : encodeVerifiedRom arithVerifiedRules with
-  | none => simp [h] at hs
-  | some rom =>
-    have hEq : arithRomBytes = rom := by simp [arithRomBytes, h]
-    rw [hEq]
-    exact encodeVerifiedRom_sound h
+theorem arithRom_sound : SemRomSound arithRomBytes :=
+  encodeVerifiedRom_getD_sound arithRom_encode_isSome
 
 end
 

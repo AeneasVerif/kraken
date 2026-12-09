@@ -92,6 +92,8 @@ local elab "fast_bv_omega" : tactic => open Lean Meta Elab Tactic in withMainCon
   Lean.Elab.Tactic.replaceMainGoal [g1]
   evalTactic (← `(tactic| bv_omega))
 
+private theorem zero_ne_20_64 : (0#64 : BitVec 64) ≠ 20#64 := by decide
+
 private theorem wp_gen_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
     (hP : P m) (hk : ∀ m1, P m1 → wp Γ Q X e m1) : wp Γ Q X e m := hk m hP
@@ -378,7 +380,7 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
     region workPtr workLen.toNat ⋆ R
   let workBase := workPtr + BitVec.ofNat 64 padNat
   have hfail : Q (0#64, ()) m2 :=
-    hQ 0#64 m2 (fun h => absurd h (by decide)) ⟨memLen', hle_len, hm2⟩
+    hQ 0#64 m2 (fun h => absurd h zero_ne_20_64) ⟨memLen', hle_len, hm2⟩
   dsimp only [aigPostExpr]
   sym =>
     fsteps_nogrp
@@ -411,16 +413,15 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
       obtain ⟨artBytes, hartBytes_len, hm2_bytes⟩ : ∃ artBytes : List UInt8,
           artBytes.length = artLen.toNat ∧
           (bytes artPtr artBytes ⋆ (R_vm_rest ⋆ Rhost)) m2 :=
-        region_sep_elim
-          (by dsimp only [R_vm_rest, Rhost]; framecalc using hm2_2 [-FC.region_open])
+        region_sep_elim (sep_cast hm2_2 (by dsimp only [R_vm_rest, Rhost]; ac_rfl))
       have collapse_wasm {m' : Mem 64} {R' : Mem 64 → Prop}
           (h' : (bytes artPtr artBytes ⋆ (R_vm_rest ⋆ R')) m') :
           WasmMemInv true vmCtx memBase memLen' memCap R' m' := by
         have hr := sep_mono (fun _ hb => hartBytes_len ▸ bytes_to_region hb) h'
         refine ⟨hm2.1, ?_⟩; rw [hreg_sp]; dsimp only [R_vm_rest] at hr
-        clear hm2 hm2_2 hm2_bytes; framecalc using hr
+        exact sep_cast hr (by ac_rfl)
       have hfail_rd : Q (0#64, ()) m2 :=
-        hQ 0#64 m2 (fun h => absurd h (by decide))
+        hQ 0#64 m2 (fun h => absurd h zero_ne_20_64)
           ⟨memLen', hle_len, collapse_wasm hm2_bytes⟩
       apply wp_call_of_spec
       refine hRd32 (artPtr + 8#64, ()) _ _ _
@@ -448,7 +449,8 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
               array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆ Rtail
             have hm2_w2 : (region workBase 776 ⋆ RwRest) m2 := by
               dsimp only [RwRest, Rtail]; dsimp only [Rhost] at hm2_bytes
-              rw [hwork_sp] at hm2_bytes; clear hm2 hm2_2; framecalc using hm2_bytes
+              rw [hwork_sp] at hm2_bytes
+              exact sep_cast hm2_bytes (by ac_rfl)
             clear hm2_2 hm2_bytes
             refine zero_arctx_loop hm2_w2 fun mL hmL_ctx => ?_
             have hlen_z : ArCtxLengthsOk zeroArCtxState := by ar_ctx_lengths
@@ -464,7 +466,17 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
               fsteps_nogrp
               ftactic =>
                 apply wp_gen_mem (arCtxMem workBase s1 ⋆ RwRest)
-                · dsimp only [s1, workBase]; clear hm2 hm2_w2 hmL_ctx; framecalc
+                · rename_i hm_s1
+                  have hs1_ctx :
+                      (((((((((zeroArCtxState.toArCtx.set_w workBase).set_wlen
+                          (BitVec.ofNat 64 avail)).set_aig (workBase + 776#64)).set_olit
+                          (workBase + 776#64 + BitVec.ofNat 64 (8 * (M.toNat + 1)))).set_top
+                          top0Bv).set_M M).set_I I).set_A A).set_O O) =
+                        s1.toArCtx := by
+                    rw [← haigW_nat]; rfl
+                  rw [hs1_ctx] at hm_s1
+                  exact sep_mono (fun _ hb =>
+                    arCtxMem_of_bytes_rule workBase s1 hs1_len _ hb) hm_s1
                 intro mL1 hmL_s1
                 have hs1_ol_alt : workBase + 776#64 + BitVec.ofNat 64 (8 * aigW) =
                     workBase + BitVec.ofNat 64 (776 + 8 * aigW) := by
@@ -492,7 +504,8 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                 have hmL_sp : (region s1.aig (8 * aigW) ⋆
                     (region s1.olit (4 * O.toNat) ⋆ R_aig)) mL1 := by
                   dsimp only [RwRest, R_aig] at hmL_s1 ⊢; rw [htail_sp] at hmL_s1
-                  clear hm2 hm2_w2 hmL_ctx; framecalc using hmL_s1
+                  rw [show workBase + 776#64 = s1.aig from rfl] at hmL_s1
+                  exact sep_cast hmL_s1 (by ac_rfl)
                 obtain ⟨cxAig, hmL_ca1⟩ := sep_ex_l.mp
                   (sep_mono (fun _ hr => region_to_array_u64 aigW (by fast_omega) hr) hmL_sp)
                 obtain ⟨hcxAig_len, hmL_ca⟩ := sep_pure_l.mp hmL_ca1
@@ -560,17 +573,15 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                       refine collapse_wasm (by
                         dsimp only [Rhost]; rw [hwork_sp]
                         rw [show s1.w = workBase from rfl, hav64] at hm4_reg
-                        clear hm2 hm2_w2 hmL_ctx hmL_s1 hmL_sp hmL_ca hmL_ca' hmL_co hmL_copy
-                          hm3 hm3_chk hm4
-                        framecalc using hm4_reg)
+                        exact sep_cast hm4_reg (by ac_rfl))
                     cases ok
                     · sym =>
-                        fsteps
+                        fsteps_nogrp
                         ftactic =>
-                          exact hQ 0#64 m4 (fun h => absurd h (by decide))
+                          exact hQ 0#64 m4 (fun h => absurd h zero_ne_20_64)
                             ⟨memLen', hle_len, hm4_all⟩
                     · sym =>
-                        fsteps
+                        fsteps_nogrp
                         ftactic =>
                           exact hQ 20#64 m4 (fun _ => ⟨hspec_le2, hspec_eq ▸ hok rfl⟩)
                             ⟨memLen', hle_len, hm4_all⟩
@@ -888,15 +899,32 @@ private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
 
 /-- WP soundness proof for `arisca_full_solve_and_check_aig` against
 `ariscaFullSolveAndCheckAigSpec`. -/
-public theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
+private theorem arisca_full_solve_and_check_aig_wp_core (Γ : T.Env)
     (hRd32 : Γ.Has "ar_rd32" arRd32Spec)
     (hCheckAig : Γ.Has "arisca_check_aig" ariscaCheckAigSpec)
-    (hWasm : Γ.Has "arisca_wasm_solve_aig" wasmSolveAigSpec) :
-    ∀ xs m Q X, ariscaFullSolveAndCheckAigSpec xs m Q X →
-      Func.wp Γ arisca_full_solve_and_check_aig_body xs m Q X := by
-  rintro ⟨descPtr, spec, vmCtx, fuel, workPtr, workLen, ⟨⟩⟩ m Q X
-    ⟨g, aigArr, olit, hostAigPtr, hostOlitPtr, memBase, memLen, memCap, M, I, A, O, R,
-      hAigArr, hM, hI, hA, hO, hm, hQ⟩
+    (hWasm : Γ.Has "arisca_wasm_solve_aig" wasmSolveAigSpec)
+    (descPtr spec vmCtx fuel workPtr workLen : BitVec 64)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost)
+    (g : Aig) (aigArr : List (BitVec 64)) (olit : List (BitVec 32))
+    (hostAigPtr hostOlitPtr memBase memLen memCap : BitVec 64)
+    (M I A O : BitVec 32) (R : Mem 64 → Prop)
+    (hAigArr : AigArraysRep g aigArr olit)
+    (hM : M.toNat = g.M) (hI : I.toNat = g.I)
+    (hA : A.toNat = g.ands.length) (hO : O.toNat = g.outs.length)
+    (hm : WasmMemInv true vmCtx memBase memLen memCap
+      (arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
+        array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆
+        region workPtr workLen.toNat ⋆ R) m)
+    (hQ : ∀ (ret : BitVec 64) (m' : Mem 64),
+      (ret = 20#64 → spec.toNat ≤ 2 ∧ ariscaCircuitProp (spec.setWidth 32) g) →
+      (∃ memLen', memLen.toNat ≤ memLen'.toNat ∧
+        WasmMemInv true vmCtx memBase memLen' memCap
+          (arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
+            array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆
+            region workPtr workLen.toNat ⋆ R) m') →
+      Q (ret, ⟨⟩) m') :
+    Func.wp Γ arisca_full_solve_and_check_aig_body
+      (descPtr, spec, vmCtx, fuel, workPtr, workLen, ⟨⟩) m Q X := by
   let Rhost : Mem 64 → Prop :=
     arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
     array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆
@@ -909,7 +937,7 @@ public theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
         region workPtr workLen.toNat ⋆ R)) m :=
     sep_cast hm0.2 (by dsimp only [Rhost]; ac_rfl)
   have hQ0 : ∀ m', WasmMemInv true vmCtx memBase memLen memCap Rhost m' → Q (0#64, ()) m' :=
-    fun m' hm' => hQ 0#64 m' (fun h => absurd h (by decide)) ⟨memLen, Nat.le_refl _, hm'⟩
+    fun m' hm' => hQ 0#64 m' (fun h => absurd h zero_ne_20_64) ⟨memLen, Nat.le_refl _, hm'⟩
   have hfail0 : Q (0#64, ()) m := hQ0 m hm0
   let padNat := (8 - workPtr.toNat % 8) % 8
   have hpad_lt8 : padNat < 8 := Nat.mod_lt _ (by decide)
@@ -931,8 +959,8 @@ public theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
         · fstep; fstep
           · fstep; ftactic => exact hfail0
           · ftactic =>
-              have hw_ne0 : workPtr ≠ 0#64 := by
-                simpa [BitVec.ofNat_eq_ofNat] using (by assumption : ¬ workPtr = _)
+              rename_i hw_cond
+              have hw_ne0 : workPtr ≠ 0#64 := hw_cond
               have hw_pos : 0 < workPtr.toNat :=
                 Nat.pos_of_ne_zero fun h0 => hw_ne0 (BitVec.eq_of_toNat_eq (by simp [h0]))
               have hspec_le2 : spec.toNat ≤ 2 := by fast_bv_omega
@@ -947,8 +975,10 @@ public theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
                 all_goals ftactic => try (subst hm_eq; exact hfail0)
                 ftactic =>
                   subst hm_eq
+                  clear hm_desc
+                  rename_i hc_len _
                   have hlen_ge : padNat + 776 ≤ workLen.toNat :=
-                    pad_ge_of_not_lt_mod (by assumption)
+                    pad_ge_of_not_lt_mod hc_len
                   have hM_bd : M.toNat ≤ 0x3FFFFFF0 := by fast_bv_omega
                   have hIA_eq : I.toNat + A.toNat = M.toNat := by fast_bv_omega
                   rw [hpad_bv]
@@ -1010,5 +1040,27 @@ public theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
                       · ftactic =>
                           have hO256 : O.toNat ≤ 256 := by fast_bv_omega
                           exact ⟨rfl, hO256⟩
+
+/-- WP soundness proof for `arisca_full_solve_and_check_aig` against
+`ariscaFullSolveAndCheckAigSpec`. -/
+public theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
+    (hRd32 : Γ.Has "ar_rd32" arRd32Spec)
+    (hCheckAig : Γ.Has "arisca_check_aig" ariscaCheckAigSpec)
+    (hWasm : Γ.Has "arisca_wasm_solve_aig" wasmSolveAigSpec) :
+    ∀ xs m Q X, ariscaFullSolveAndCheckAigSpec xs m Q X →
+      Func.wp Γ arisca_full_solve_and_check_aig_body xs m Q X := by
+  intro xs m Q X hSpec
+  have hxs : xs = (xs.1, xs.2.1, xs.2.2.1, xs.2.2.2.1, xs.2.2.2.2.1, xs.2.2.2.2.2.1, ()) := rfl
+  rw [hxs]
+  exact
+    hSpec.elim fun g e1 => e1.elim fun aigArr e2 => e2.elim fun olit e3 =>
+    e3.elim fun hostAigPtr e4 => e4.elim fun hostOlitPtr e5 => e5.elim fun memBase e6 =>
+    e6.elim fun memLen e7 => e7.elim fun memCap e8 => e8.elim fun M e9 =>
+    e9.elim fun I e10 => e10.elim fun A e11 => e11.elim fun O e12 => e12.elim fun R r0 =>
+    let r1 := r0.2; let r2 := r1.2; let r3 := r2.2; let r4 := r3.2; let r5 := r4.2
+    arisca_full_solve_and_check_aig_wp_core Γ hRd32 hCheckAig hWasm
+      xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 xs.2.2.2.2.2.1 m Q X
+      g aigArr olit hostAigPtr hostOlitPtr memBase memLen memCap M I A O R
+      r0.1 r1.1 r2.1 r3.1 r4.1 r5.1 r5.2
 
 end LeanQbe.T.Examples.Arisca.Proofs.Module

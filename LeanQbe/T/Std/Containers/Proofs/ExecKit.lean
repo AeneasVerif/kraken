@@ -112,7 +112,8 @@ public theorem region8_to_cell64_frame {a : BitVec 64} {R : Mem 64 → Prop} {m 
     (hm : (region a 8 ⋆ R) m) :
     ∃ v : BitVec 64, (cell64 a v ⋆ R) m := by
   obtain ⟨xs, hxsLen, hm1⟩ := region_to_array64_frame 1 (by decide) hm
-  rcases xs with _ | ⟨v, _ | _⟩ <;> try (simp at hxsLen; done)
+  rcases xs with _ | ⟨v, _ | _⟩ <;>
+    try (simp only [List.length_nil, List.length_cons] at hxsLen; omega)
   refine ⟨v, ?_⟩
   rwa [← array64_eq_array, array64_isArray.cons, array64_isArray.nil, sep_emp] at hm1
 
@@ -140,9 +141,9 @@ public theorem bytes_ext_eq {a : BitVec 64} {xs ys : List UInt8} {m : Mem 64}
   apply List.ext_getElem hlen
   intro i hi1 hi2
   have hl1 := load_bytes_at (base := a) (bs := xs) (i := i) (R := emp) (m := m)
-    hi1 hfit (by simpa [sep_emp] using hx)
+    hi1 hfit (by rwa [sep_emp])
   have hl2 := load_bytes_at (base := a) (bs := ys) (i := i) (R := emp) (m := m)
-    hi2 (hlen ▸ hfit) (by simpa [sep_emp] using hy)
+    hi2 (hlen ▸ hfit) (by rwa [sep_emp])
   rw [hl1, Option.some.injEq] at hl2
   have hmod := congrArg BitVec.toNat hl2
   simp only [BitVec.toNat_ofNat] at hmod
@@ -157,7 +158,7 @@ public theorem loadBytes_of_byteArr_sep {a : BitVec 64} {bs : List UInt8}
   exact Mem.loadBytes_sep bs a bs.length R m hm rfl (by omega)
 
 public theorem u64ToLeBytes_length (x : BitVec 64) : (u64ToLeBytes x).length = 8 := by
-  simp [u64ToLeBytes]
+  simp only [u64ToLeBytes, List.length_map, List.length_range]
 
 private theorem int_toBytes_nat_eq (k : Nat) :
     ∀ n : Nat,
@@ -192,8 +193,8 @@ public theorem u64Le_eq_bytesOf1 (x : BitVec 64) :
   have hmod : Int.toBytes 8 x.toInt = Int.toBytes 8 (x.toNat : Int) := by
     have hx := x.isLt
     by_cases h : x.toNat < 2 ^ 63
-    · rw [show x.toInt = (x.toNat : Int) by simp [BitVec.toInt]; omega]
-    · have hneg : x.toInt = (x.toNat : Int) - 2 ^ 64 := by simp [BitVec.toInt]; omega
+    · rw [show x.toInt = (x.toNat : Int) by simp only [BitVec.toInt]; omega]
+    · have hneg : x.toInt = (x.toNat : Int) - 2 ^ 64 := by simp only [BitVec.toInt]; omega
       rw [← Int.toBytes_emod (x := x.toInt), ← Int.toBytes_emod (x := (x.toNat : Int)), hneg]
       have htake : ((x.toNat : Int) - 2 ^ 64).take (8 * 8) = (x.toNat : Int).take (8 * 8) := by
         simp only [Int.take]; omega
@@ -204,8 +205,8 @@ public theorem u64Le_eq_bytesOf1 (x : BitVec 64) :
   intro i hi
   have hi8 : i < 8 := List.mem_range.mp hi
   have hsh : x >>> BitVec.ofNat 64 (8 * i) = x >>> (8 * i) := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt (by omega : 8 * i < 2 ^ 64)]
+    rw [BitVec.ushiftRight_eq', BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : 8 * i < 2 ^ 64)]
   rw [hsh, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 public theorem array64_two_eq_byteArr (p a b : BitVec 64) :
@@ -216,7 +217,8 @@ public theorem array64_two_eq_byteArr (p a b : BitVec 64) :
     byteArr_eq_bytes (p + 8#64) _ (by omega),
     show u64ToLeBytes a = bytesOf (t := i64) [a] from u64Le_eq_bytesOf1 a,
     show u64ToLeBytes b = bytesOf (t := i64) [b] from u64Le_eq_bytesOf1 b,
-    ← array64_eq_bytes p [a] (by simp), ← array64_eq_bytes (p + 8#64) [b] (by simp),
+    ← array64_eq_bytes p [a] (by simp only [List.length_singleton]; omega),
+    ← array64_eq_bytes (p + 8#64) [b] (by simp only [List.length_singleton]; omega),
     array64_eq_array, array64_eq_array]
   change array (t := i64) p ([a] ++ [b]) = _
   rw [array_append (t := i64) p [a] [b], List.length_singleton, Nat.mul_one,
@@ -235,11 +237,12 @@ public theorem u8_testBit_shift (x : BitVec 64) {k j : Nat} (hk : k < 8) (hj : j
       BitVec.ofNat 64 (8 * k)).getLsbD j =
       (decide (j / 8 = k) && x.getLsbD j) := by
   have hshR : x >>> BitVec.ofNat 64 (8 * k) = x >>> (8 * k) := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt (by omega : 8 * k < 2 ^ 64)]
+    rw [BitVec.ushiftRight_eq', BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : 8 * k < 2 ^ 64)]
   have hshL : ∀ y : BitVec 64, y <<< BitVec.ofNat 64 (8 * k) = y <<< (8 * k) := by
-    intro y; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_shiftLeft, Nat.mod_eq_of_lt (by omega : 8 * k < 2 ^ 64)]
+    intro y
+    rw [BitVec.shiftLeft_eq', BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : 8 * k < 2 ^ 64)]
   rw [hshR, hshL, BitVec.getLsbD_shiftLeft]
   by_cases hle : 8 * k ≤ j
   · simp only [hj, decide_true, Bool.true_and, BitVec.getLsbD_ofNat,
@@ -250,8 +253,12 @@ public theorem u8_testBit_shift (x : BitVec 64) {k j : Nat} (hk : k < 8) (hj : j
         BitVec.toNat_ushiftRight, Nat.testBit_shiftRight, show 8 * k + (j - 8 * k) = j by omega,
         show ¬ j < 8 * k by omega, decide_false, Bool.not_false, Bool.true_and]
       rfl
-    · simp [hlt8, show j / 8 ≠ k by omega]
-  · simp [hle, show j / 8 ≠ k by omega]
+    · rw [decide_eq_false hlt8, decide_eq_false (by omega : j / 8 ≠ k),
+        decide_eq_false (by omega : ¬ j < 8 * k)]
+      rfl
+  · rw [decide_eq_true hj, decide_eq_true (by omega : j < 8 * k),
+      decide_eq_false (by omega : j / 8 ≠ k)]
+    rfl
 
 private theorem bytesOf_i64_flatMap_u64 (ws : List (BitVec 64)) :
     bytesOf (t := i64) ws = ws.flatMap u64ToLeBytes := by
@@ -259,7 +266,8 @@ private theorem bytesOf_i64_flatMap_u64 (ws : List (BitVec 64)) :
   | nil => rfl
   | cons w ws ih =>
     have hcons : bytesOf (t := i64) (w :: ws) =
-        bytesOf (t := i64) [w] ++ bytesOf (t := i64) ws := by simp [bytesOf]
+        bytesOf (t := i64) [w] ++ bytesOf (t := i64) ws := by
+      simp only [bytesOf, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     rw [hcons, List.flatMap_cons, ← show u64ToLeBytes w = bytesOf (t := i64) [w] from
       u64Le_eq_bytesOf1 w, ih]
 
@@ -290,12 +298,12 @@ private theorem bytesToU64At_zero_cons8 (x : BitVec 64) (rest : List UInt8) :
     u8_testBit_shift x (by decide : 6 < 8) hj, u8_testBit_shift x (by decide : 7 < 8) hj]
   rcases (show j / 8 = 0 ∨ j / 8 = 1 ∨ j / 8 = 2 ∨ j / 8 = 3 ∨
       j / 8 = 4 ∨ j / 8 = 5 ∨ j / 8 = 6 ∨ j / 8 = 7 by omega) with
-    h | h | h | h | h | h | h | h <;> simp [h]
+    h | h | h | h | h | h | h | h <;> (rw [h]; cases x.getLsbD j <;> decide)
 
 private theorem bytesToU64At_drop (bs : List UInt8) (a b : Nat) :
     bytesToU64At bs (a + b) = bytesToU64At (bs.drop a) b := by
   have hget : ∀ i, bs.getD (a + b + i) 0 = (bs.drop a).getD (b + i) 0 := by
-    intro i; simp [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_assoc]
+    intro i; simp only [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_assoc]
   simp only [bytesToU64At, hget]
 
 private theorem flatMap_u64_bytesToU64At (ws : List (BitVec 64)) (tail : List UInt8)
@@ -315,8 +323,9 @@ private theorem flatMap_u64_bytesToU64At (ws : List (BitVec 64)) (tail : List UI
   have hpreLen : ((ws.take j).flatMap u64ToLeBytes).length = 8 * j := by
     have hlen : ∀ xs : List (BitVec 64), (xs.flatMap u64ToLeBytes).length = 8 * xs.length := by
       intro xs; induction xs with
-      | nil => simp
-      | cons _ _ ih => simp [u64ToLeBytes_length, ih]; omega
+      | nil => rfl
+      | cons _ _ ih => rw [List.flatMap_cons, List.length_append, u64ToLeBytes_length, ih,
+          List.length_cons]; omega
     rw [hlen, List.length_take, Nat.min_eq_left (by omega)]
   rw [hsplit, List.append_assoc, List.append_assoc, ← hpreLen,
     ← Nat.add_zero ((ws.take j).flatMap u64ToLeBytes).length,
@@ -325,7 +334,7 @@ private theorem flatMap_u64_bytesToU64At (ws : List (BitVec 64)) (tail : List UI
 
 public theorem decodeOpPairs_length (bs : List UInt8) :
     (decodeOpPairs bs).length = bs.length / 16 := by
-  simp [decodeOpPairs]
+  simp only [decodeOpPairs, List.length_map, List.length_range]
 
 public theorem opsBytes_as_array64 (opsPtr : BitVec 64) (opsBytes : List UInt8)
     (hfit : opsBytes.length < 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -346,7 +355,7 @@ public theorem opsBytes_as_array64 (opsPtr : BitVec 64) (opsBytes : List UInt8)
   have htake : opsBytes = opsBytes.take (16 * npairs) ++ opsBytes.drop (16 * npairs) :=
     (List.take_append_drop (16 * npairs) opsBytes).symm
   have htakeLen : (opsBytes.take (16 * npairs)).length = 8 * (2 * npairs) := by
-    simp [npairs]; omega
+    rw [List.length_take, Nat.min_eq_left (Nat.mul_div_le _ 16)]; omega
   have hm_pre :
       (byteArr opsPtr (opsBytes.take (16 * npairs) ++ opsBytes.drop (16 * npairs)) ⋆ R) m :=
     htake ▸ hm
@@ -436,21 +445,23 @@ public theorem fi6_spec6_mem_split (bs1 bs2 : List UInt8) (n : Nat)
       ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) := by
   have hm0 : byteArr FastInterp.p1 (bs1 ++ bs2 ++ List.replicate n 0)
       ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) := by
-    rw [byteArr_eq_bytes _ _ (by simp [List.length_append, List.length_replicate]; omega)]; rfl
+    rw [byteArr_eq_bytes _ _
+      (by simp only [List.length_append, List.length_replicate]; omega)]; rfl
   rw [byteArr_append, byteArr_append] at hm0
   have hp2 : FastInterp.p1 + BitVec.ofNat 64 bs1.length = FastInterp.p2 bs1.length := by
-    dsimp [FastInterp.p1, FastInterp.p2]; apply BitVec.eq_of_toNat_eq; simp
+    dsimp [FastInterp.p1, FastInterp.p2]; apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
   have hpo : FastInterp.p1 + BitVec.ofNat 64 (bs1 ++ bs2).length =
       FastInterp.po bs1.length bs2.length := by
     dsimp [FastInterp.p1, FastInterp.po]; rw [List.length_append]
-    apply BitVec.eq_of_toNat_eq; simp
+    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
   rw [hp2, hpo] at hm0
   have hm_a : ((byteArr FastInterp.p1 bs1 ⋆ region (FastInterp.p2 bs1.length) bs2.length) ⋆
       region (FastInterp.po bs1.length bs2.length) n)
       ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) :=
     sep_mono_r (fun _ hc => by
       rw [byteArr_eq_bytes _ _ (by rw [List.length_replicate]; omega)] at hc
-      simpa [List.length_replicate] using bytes_to_region hc)
+      simpa only [List.length_replicate] using bytes_to_region hc)
       (sep_mono (fun _ h => sep_mono_r (fun _ hb => by
         rw [byteArr_eq_bytes _ _ (by omega)] at hb; exact bytes_to_region hb) h) hm0)
   rw [region_split_eq (a := FastInterp.p2 bs1.length) (n := bs2.length) (n1 := 16)
@@ -602,7 +613,8 @@ public theorem exec_preamble_carve {minCap : Nat} (h16 : 16 ≤ minCap) (hCap61 
   clear hm hm_top hm_ops
   obtain ⟨outInit, houtInitLen, hm_outArr⟩ := region_to_array64_frame 2 (by decide) hm_out16
   clear hm_out16
-  rcases outInit with _ | ⟨ow0, _ | ⟨ow1, _ | _⟩⟩ <;> try (simp at houtInitLen; done)
+  rcases outInit with _ | ⟨ow0, _ | ⟨ow1, _ | _⟩⟩ <;>
+    try (simp only [List.length_nil, List.length_cons] at houtInitLen; omega)
   have hm_arrOut : (region (workPtr + 16#64) workRem ⋆
       (array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
        byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
@@ -647,7 +659,7 @@ public theorem exec_preamble_carve {minCap : Nat} (h16 : 16 ≤ minCap) (hCap61 
     have hop_p := hopGet oi hop_lt
     have hops_oi : ops[oi]'hoi =
         (bytesToU64At opsBytes (16 * oi), bytesToU64At opsBytes (16 * oi + 8)) := by
-      simp [ops, decodeOpPairs]
+      simp only [ops, decodeOpPairs, List.getElem_map, List.getElem_range]
     refine ⟨h0, h1, ?_, ?_⟩
     · rw [list_getElem_eq_getElem! opWords h0 hbase0, hop_p.1, hops_oi]
     · rw [list_getElem_eq_getElem! opWords h1 hbase1, hop_p.2, hops_oi]
@@ -784,7 +796,8 @@ public theorem fi6_copy_carve {p1 p2 po : BitVec 64} {opsBytes : List UInt8}
     rw [← array64_two_eq_byteArr] at hm1
     exact sep_cast hm1 (by dsimp only [Rf]; ac_rfl)
   obtain ⟨outInit, houtLen, hm2⟩ := region_to_array64_frame 2 (by decide) hm1'
-  rcases outInit with _ | ⟨ow0, _ | ⟨ow1, _ | _⟩⟩ <;> try (simp at houtLen; done)
+  rcases outInit with _ | ⟨ow0, _ | ⟨ow1, _ | _⟩⟩ <;>
+    try (simp only [List.length_nil, List.length_cons] at houtLen; omega)
   refine ⟨ow0, ow1, Rf, sep_cast hm2 (by ac_rfl), fun m' hm' => ?_⟩
   rw [array64_two_eq_byteArr p2 res.1 res.2, array64_two_eq_byteArr po res.1 res.2] at hm'
   exact sep_cast hm' (by dsimp only [Rf]; ac_rfl)
@@ -816,7 +829,9 @@ public theorem containerExecCallSpec (minCap : Nat) (h16 : 16 ≤ minCap) (hCapF
   have hWfOuts :
       (Native.NativeAbi.ofArgs #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0]
         #[minCap] #[(0, 16)]).outsWellFormed = true := by
-    simp [Native.NativeAbi.ofArgs, Native.NativeAbi.outsWellFormed, h16]
+    change (decide (16 ≤ minCap) && true) = true
+    rw [decide_eq_true h16]
+    rfl
   refine Native.QbeCallSpec.ofIn ⟨⟨_, hMem, rfl⟩, hWfOuts, ?_, ?_⟩
   · intro ins hdom
     rw [hdomDef, Bool.and_eq_true] at hdom
@@ -825,19 +840,24 @@ public theorem containerExecCallSpec (minCap : Nat) (h16 : 16 ≤ minCap) (hCapF
     rw [hdomDef, Bool.and_eq_true, decide_eq_true_eq] at hdom
     rcases hin with ⟨hinLen, hinGet⟩; rcases hscr with ⟨hscrLen, hscrGet⟩
     have hlen1 : inBufs.length = 1 := hinLen.trans hdom.1
-    have hlenS : scrBufs.length = 1 := by
-      simpa [Native.NativeAbi.ofArgs] using hscrLen
-    rcases inBufs with _ | ⟨⟨pOps, bOps⟩, _ | _⟩ <;> simp at hlen1
-    rcases scrBufs with _ | ⟨⟨pWork, bWork⟩, _ | _⟩ <;> simp at hlenS
+    have hlenS : scrBufs.length = 1 := hscrLen
+    rcases inBufs with _ | ⟨⟨pOps, bOps⟩, _ | _⟩ <;>
+      try (simp only [List.length_nil, List.length_cons] at hlen1; omega)
+    rcases scrBufs with _ | ⟨⟨pWork, bWork⟩, _ | _⟩ <;>
+      try (simp only [List.length_nil, List.length_cons] at hlenS; omega)
     have hbOps : bOps = ins[0] := hinGet 0 (by omega)
-    have hOpsD : ins.getD 0 [] = bOps := by simp [Array.getD, hdom.1, hbOps]
+    have hOpsD : ins.getD 0 [] = bOps := by
+      rw [Array.getD, dite_eq_left (by omega)]; exact hbOps.symm
     have hbWork : bWork = List.replicate minCap 0 := by
-      simpa [Native.NativeAbi.ofArgs] using hscrGet 0 (by simp [Native.NativeAbi.ofArgs])
-    have hWorkNw : pWork.toNat + bWork.length < 2 ^ 64 := hnwScr (pWork, bWork) (by simp)
-    have hOpsNw : pOps.toNat + bOps.length < 2 ^ 64 := hnwIn (pOps, bOps) (by simp)
-    simp only [Native.arenaMem, sep_emp, Native.nativeArgs, Native.evalNativeArg,
-      Native.NativeAbi.ofArgs, List.getD, List.getElem?_cons_zero,
-      Option.getD_some] at hm ⊢
+      dsimp only [Native.NativeAbi.ofArgs] at hscrGet
+      exact hscrGet 0 (by show 0 < 1; omega)
+    have hWorkNw : pWork.toNat + bWork.length < 2 ^ 64 := hnwScr (pWork, bWork) List.mem_cons_self
+    have hOpsNw : pOps.toNat + bOps.length < 2 ^ 64 := hnwIn (pOps, bOps) List.mem_cons_self
+    dsimp only [Native.arenaMem] at hm
+    rw [sep_emp, sep_emp] at hm
+    dsimp only [Native.NativeAbi.ofArgs, Native.nativeArgs, Native.evalNativeArg, Native.nativeSig,
+      Array.toList, List.toArray, List.getD, List.getElem?_cons_zero, Option.getD_some,
+      List.map]
     have hm1 :
         (byteArr pOps bOps ⋆ region pWork 16 ⋆
           region (pWork + 16#64) (minCap - 16) ⋆ emp) m := by
@@ -860,12 +880,11 @@ public theorem containerExecCallSpec (minCap : Nat) (h16 : 16 ≤ minCap) (hCapF
         (byteArr pOps bOps ⋆ region (pWork + 16#64) (minCap - 16) ⋆ emp)) m' := by
       dsimp only [res]; framecalc
     have hlen16 : (u64ToLeBytes res.1 ++ u64ToLeBytes res.2).length < 2 ^ 64 := by
-      simp [u64ToLeBytes_length]
+      rw [List.length_append, u64ToLeBytes_length, u64ToLeBytes_length]; omega
     have hload : m'.loadBytes pWork 16 = some (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) :=
       loadBytes_of_byteArr_sep hlen16 hm'_f
     refine ⟨#[u64ToLeBytes res.1 ++ u64ToLeBytes res.2],
-      Native.ArenaReadsOuts.singleton (j := 0) (len := 16)
-        (by simpa [Native.NativeAbi.ofArgs] using hload), ?_⟩
+      Native.ArenaReadsOuts.singleton (j := 0) (len := 16) hload, ?_⟩
     rw [hpostDef, hOpsD]
     exact ⟨rfl, rfl⟩
 
@@ -912,7 +931,7 @@ public theorem containerFi6Spec6_of (minCap : Nat) (h16Cap : 16 ≤ minCap)
        region (FastInterp.po bs1.length bs2.length + 16#64) (n - 16) ⋆ emp)) m' := by
     dsimp only [res]; framecalc
   have hlen16 : (u64ToLeBytes res.1 ++ u64ToLeBytes res.2).length < 2 ^ 64 := by
-    simp [u64ToLeBytes_length]
+    rw [List.length_append, u64ToLeBytes_length, u64ToLeBytes_length]; omega
   have hload : Mem.loadBytes m' (FastInterp.po bs1.length bs2.length) 16 =
       some (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) :=
     loadBytes_of_byteArr_sep hlen16 hm'_f

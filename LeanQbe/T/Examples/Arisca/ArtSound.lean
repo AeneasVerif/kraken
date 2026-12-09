@@ -15,7 +15,6 @@ net), `PairsOk` (registered HA pairs never both true), `evalP σ P = evalP σ P�
 -/
 
 set_option autoImplicit false
-set_option linter.unusedSimpArgs false
 
 namespace LeanQbe.T.Examples.Arisca
 
@@ -138,16 +137,16 @@ theorem Tree.getP_setP {α : Type} (k k' : Nat) (v x : α) (d : Nat) :
         (k' = k ∧ x = v) ∨ Tree.getP k' (d+1) p' (Tree.br l r) = some x := by
       intro l r h
       cases hp : Nat.beq (Nat.land p 1) 0 <;> cases hp' : Nat.beq (Nat.land p' 1) 0 <;>
-        simp only [hp, brec_false, brec_true] at h <;>
+        simp only [hp] at h <;>
         change (Bool.rec _ _ (Nat.beq (Nat.land p' 1) 0) : Option α) = some x at h <;>
-        simp only [hp', brec_false, brec_true] at h <;>
+        simp only [hp'] at h <;>
         first
         | exact .inr (by change (Bool.rec _ _ (Nat.beq (Nat.land p' 1) 0) : Option α) = some x
-                         simp only [hp', brec_false, brec_true]; exact h)
+                         simp only [hp']; exact h)
         | (rcases ih _ _ _ h with h | h
            · exact .inl h
            · exact .inr (by change (Bool.rec _ _ (Nat.beq (Nat.land p' 1) 0) : Option α) = some x
-                            simp only [hp', brec_false, brec_true]; exact h))
+                            simp only [hp']; exact h))
     cases t with
     | empty =>
       rcases key .empty .empty h with h | h
@@ -264,7 +263,7 @@ theorem land_one (n : Nat) : Nat.land n 1 = n % 2 := by
 theorem cmpl_bit {full t : Nat} (hfull : full.testBit t = true) (lit v : Nat) :
     (cmpl full lit v).testBit t = (v.testBit t ^^ (lit % 2 == 1)) := by
   unfold cmpl
-  cases hb : Nat.beq (Nat.land lit 1) 1 <;> simp only [brec_false, brec_true]
+  cases hb : Nat.beq (Nat.land lit 1) 1 <;> dsimp only
   · have : lit % 2 ≠ 1 := by
       intro h; rw [land_one, h] at hb; exact absurd hb (by decide)
     have h2 : (lit % 2 == 1) = false := by rw [beq_eq_false_iff_ne]; exact this
@@ -295,50 +294,50 @@ theorem sim_ok : ∀ (fuel lit : Nat) (memo : List (Nat × Nat)) (bud : Nat)
       intro v hv; rw [cmpl_bit hfull, hv]; rfl
     cases h1 : lookup (Nat.shiftRight lit 1) leaves with
     | some v =>
-      rw [h1] at h; simp only [orec_some] at h; cases h
+      rw [h1] at h; dsimp only at h; cases h
       obtain ⟨x, hx, hx1, hx2⟩ := lookup_some h1
       refine ⟨hlv v ?_, hm⟩
       rw [← hx2, hl x hx, hx1, shiftRight_one]
     | none =>
-      rw [h1] at h; simp only [orec_none] at h
+      rw [h1] at h; dsimp only at h
       cases h2 : Nat.beq (Nat.shiftRight lit 1) 0
-      · rw [h2] at h; simp only [brec_false] at h
+      · rw [h2] at h; dsimp only at h
         cases h3 : lookup (Nat.shiftRight lit 1) memo with
         | some v =>
-          rw [h3] at h; simp only [orec_some] at h; cases h
+          rw [h3] at h; dsimp only at h; cases h
           obtain ⟨x, hx, hx1, hx2⟩ := lookup_some h3
           refine ⟨hlv v ?_, hm⟩
           rw [← hx2, hm x hx, hx1, shiftRight_one]
         | none =>
-          rw [h3] at h; simp only [orec_none] at h
+          rw [h3] at h; dsimp only at h
           cases h4 : Nat.ble (Nat.shiftRight lit 1) e.I
-          · rw [h4] at h; simp only [brec_false] at h
+          · rw [h4] at h; dsimp only at h
             cases h5 : Nat.beq bud 0
-            · rw [h5] at h; simp only [brec_false] at h
+            · rw [h5] at h; dsimp only at h
               cases h6 : e.andT.get e.ad (Nat.shiftRight lit 1) with
               | none => rw [h6] at h; cases h
               | some r =>
-                rw [h6] at h; simp only [orec_some] at h
+                rw [h6] at h; dsimp only at h
                 cases h7 : (Bool.rec false
                     (Nat.ble (Nat.succ r.2) (Nat.mul (Nat.shiftRight lit 1) 2))
                     (Nat.ble (Nat.succ r.1) (Nat.mul (Nat.shiftRight lit 1) 2)) : Bool)
                 · rw [h7] at h; cases h
-                · rw [h7] at h; simp only [brec_true] at h
+                · rw [h7] at h; dsimp only at h
                   have hr1 : r.1 + 1 ≤ lit / 2 * 2 ∧ r.2 + 1 ≤ lit / 2 * 2 := by
                     cases h8 : Nat.ble (Nat.succ r.1) (Nat.mul (Nat.shiftRight lit 1) 2) <;>
-                      rw [h8] at h7 <;> simp only [brec_false, brec_true] at h7
+                      rw [h8] at h7 <;> dsimp only at h7
                     · cases h7
                     · rw [shiftRight_one] at h7 h8
                       exact ⟨ble_true.mp h8, ble_true.mp h7⟩
                   cases h9 : sim e full leaves f r.1 memo (Nat.sub bud 1) with
                   | none => rw [h9] at h; cases h
                   | some x0 =>
-                    rw [h9] at h; simp only [orec_some] at h
+                    rw [h9] at h; dsimp only at h
                     obtain ⟨hx0, hm0⟩ := ih _ _ _ _ h9 hm
                     cases h10 : sim e full leaves f r.2 x0.2.1 x0.2.2 with
                     | none => rw [h10] at h; cases h
                     | some x1 =>
-                      rw [h10] at h; simp only [orec_some] at h; cases h
+                      rw [h10] at h; dsimp only at h; cases h
                       obtain ⟨hx1, hm1⟩ := ih _ _ _ _ h10 hm0
                       rw [hT] at h6
                       obtain ⟨hlt, hat⟩ := andTree_get h6
@@ -361,7 +360,7 @@ theorem sim_ok : ∀ (fuel lit : Nat) (memo : List (Nat × Nat)) (bud : Nat)
                       · exact hm1 x hx
             · rw [h5] at h; cases h
           · rw [h4] at h; cases h
-      · rw [h2] at h; simp only [brec_true] at h; cases h
+      · rw [h2] at h; dsimp only at h; cases h
         refine ⟨hlv 0 ?_, hm⟩
         rw [beq_true, shiftRight_one] at h2
         rw [h2, Aig.nodeVal_zero]; simp
@@ -376,7 +375,7 @@ theorem tt_ok (g : Aig) (ρ : Nat → Bool) (e : Env) (hT : e.andT = andTree e.a
   cases h1 : sim e full leaves 70 lit [] 64 with
   | none => rw [h1] at h; cases h
   | some r =>
-    rw [h1] at h; simp only [orec_some] at h; cases h
+    rw [h1] at h; dsimp only at h; cases h
     exact (sim_ok g ρ e hT full t hfull leaves hl 70 lit [] 64 r h1 (by simp)).1
 
 /-! ## List helpers (indexed) -/
@@ -436,7 +435,7 @@ theorem mkLeaves_spec (full : Nat) (lits : List Nat) :
     cases h1 : lookup (Nat.shiftRight b 1) acc with
     | some _ => rw [h1] at h; cases h
     | none =>
-      rw [h1] at h; simp only [orec_none] at h
+      rw [h1] at h; dsimp only at h
       rcases ih _ _ _ h x hx with hx | ⟨i, hi, rfl⟩
       · simp only [List.mem_cons] at hx
         rcases hx with rfl | hx
@@ -456,11 +455,11 @@ theorem binds_spec (e : Env) (ins : List Nat) :
     cases h1 : e.bind.get e.nd (Nat.shiftRight x 1) with
     | none => rw [h1] at h; cases h
     | some b =>
-      rw [h1] at h; simp only [orec_some] at h
+      rw [h1] at h; dsimp only at h
       cases h2 : binds e xs with
       | none => unfold binds at h2; rw [h2] at h; cases h
       | some bs =>
-        unfold binds at h2; rw [h2] at h; simp only [orec_some] at h; cases h
+        unfold binds at h2; rw [h2] at h; dsimp only at h; cases h
         obtain ⟨hl, hb⟩ := ih bs (by unfold binds; exact h2)
         refine ⟨by simp [hl], ?_⟩
         intro i hi
@@ -480,15 +479,15 @@ theorem ttAll_spec (e : Env) (full : Nat) (leaves : List (Nat × Nat)) (nets : L
     cases h1 : e.bind.get e.nd o with
     | none => rw [h1] at h; cases h
     | some b =>
-      rw [h1] at h; simp only [orec_some] at h
+      rw [h1] at h; dsimp only at h
       cases h2 : tt e full leaves b with
       | none => rw [h2] at h; cases h
       | some v =>
-        rw [h2] at h; simp only [orec_some] at h
+        rw [h2] at h; dsimp only at h
         cases h3 : ttAll e full leaves os with
         | none => unfold ttAll at h3; rw [h3] at h; cases h
         | some vs =>
-          unfold ttAll at h3; rw [h3] at h; simp only [orec_some] at h; cases h
+          unfold ttAll at h3; rw [h3] at h; dsimp only at h; cases h
           obtain ⟨hl, hb⟩ := ih vs (by unfold ttAll; exact h3)
           refine ⟨by simp [hl], ?_⟩
           intro i hi
@@ -605,7 +604,7 @@ theorem install_ok {σ : Nat → Bool} (env : List (Nat × Nat)) (rows : Nat) (p
         dsimp only at h
         cases hv : validate e.M env rows Q tab
         · rw [hv] at h; cases h
-        · rw [hv] at h; simp only [brec_true] at h
+        · rw [hv] at h; dsimp only at h
           refine ih Qs tabs _ rules' (fun i hi hi' => ?_) h (hr.set ?_)
           · have := hout (i + 1) (by simp; omega) (by simp; omega)
             rwa [nthN_succ, nthN_succ] at this
@@ -632,7 +631,7 @@ theorem gateFinish_ok {σ : Nat → Bool} (st : GS) (kind : Nat) (outs ins : Lis
     cases Nat.ble 6 kind
     · exact hin
     · intro x hx
-      simp only [brec_true, List.mem_cons] at hx
+      simp only [List.mem_cons] at hx
       rcases hx with rfl | hx
       · exact h0
       · exact hin x hx
@@ -641,8 +640,8 @@ theorem gateFinish_ok {σ : Nat → Bool} (st : GS) (kind : Nat) (outs ins : Lis
   have hr' :=
     install_ok e hM _ rows st.pr hinv.2 t ht henv outs _ tabs st.rules rules' hout hins hinv.1
   cases hk : Nat.beq kind 6
-  · rw [hk] at h; simp only [brec_false] at h; exact ⟨⟨rules', st.pr⟩, ws, ⟨hr', hinv.2⟩, h⟩
-  · rw [hk] at h; simp only [brec_true] at h
+  · rw [hk] at h; dsimp only at h; exact ⟨⟨rules', st.pr⟩, ws, ⟨hr', hinv.2⟩, h⟩
+  · rw [hk] at h; dsimp only at h
     obtain ⟨hz, h⟩ := band_true h
     refine ⟨_, _, ⟨hr', ?_⟩, h⟩
     have h2 : outs.length = 2 := by rw [hlen, beq_true.mp hk]; rfl
@@ -704,12 +703,12 @@ theorem gateBody_ok (st : GS) (kind : Nat) (expl : Bool) (outs ins lits : List N
     cases expl with
     | false =>
       obtain ⟨hik, hb⟩ := hdef rfl
-      simp only [brec_false] at htin; cases htin
+      dsimp only at htin; cases htin
       obtain ⟨-, hn⟩ := tinDef_spec (Nat.sub (Nat.pow 2 (Nat.pow 2 k)) 1) ins 0
       show (nthN (tinDef _ ins) i).testBit t = sig g ρ e (2 * Nat.shiftRight (nthN ins i) 1)
       unfold tinDef; rw [hn i hi, Nat.zero_add, hrow i (by omega), sig_bound g ρ e (hb i hi)]
     | true =>
-      simp only [brec_true] at htin
+      dsimp only at htin
       obtain ⟨hl', hb⟩ := ttAll_spec e _ leaves (netsOf ins) tin htin
       obtain ⟨hnl, hn⟩ := netsOf_spec ins
       obtain ⟨b, hb1, hb2⟩ := hb i (by omega)
@@ -737,16 +736,16 @@ theorem gateStep_ok (st : GS) (ws : List Nat) (kont : GS → List Nat → Bool)
   obtain ⟨bl, hbl, h⟩ := orec_true h
   obtain ⟨hbll, hbb⟩ := binds_spec e ins bl hbl
   cases h8 : tb kraw 8
-  · rw [h8] at h; simp only [brec_false] at h
+  · rw [h8] at h; dsimp only at h
     exact gateBody_ok g ρ e hM hT st _ false outs ins bl _ ws3 kont hinv
       (Nat.le_trans (nIn_le _) (by decide)) (by omega) (fun _ => ⟨hli, hbb⟩) hlo h
-  · rw [h8] at h; simp only [brec_true] at h
+  · rw [h8] at h; dsimp only at h
     obtain ⟨nl, ws4, -, h⟩ := rd_true h
     obtain ⟨hnl, h⟩ := band_true h
     obtain ⟨lv, ws5, hlv, h⟩ := rdN_true h
     obtain ⟨-, h⟩ := band_true h
     have hnl6 : nl ≤ 6 := by
-      cases h1 : Nat.ble 1 nl <;> rw [h1] at hnl <;> simp only [brec_false, brec_true] at hnl
+      cases h1 : Nat.ble 1 nl <;> rw [h1] at hnl <;> dsimp only at hnl
       · cases hnl
       · exact ble_true.mp hnl
     exact gateBody_ok g ρ e hM hT st _ true outs ins lv nl ws5 kont hinv hnl6 hlv
@@ -786,7 +785,7 @@ theorem coneVars_ok (pr : Pairs) (hpr : PairsOk σ pr) (root : Nat) (rules : Tre
     obtain ⟨v, ws', -, h⟩ := rd_true h
     obtain ⟨Rv, hRv, h⟩ := orec_true h
     cases hb : Nat.beq v root
-    · rw [hb] at h; simp only [brec_false] at h
+    · rw [hb] at h; dsimp only at h
       refine ih _ ws' ?_ h
       rw [normP_eval _ (van_ok pr hpr),
         substP_eval e.M hM _ (van_ok pr hpr) (Nat.mul 2 v) Rv r (hr v Rv hRv)]
@@ -860,23 +859,23 @@ theorem mainLoop_ok (pr : Pairs) (hpr : PairsOk σ pr) (rules : Tree Poly) (hr :
     obtain ⟨op, ws', -, h⟩ := rd_true h
     have hv := van_ok (w := w) pr hpr
     cases hf : Nat.beq (Nat.land op 1) 1
-    · rw [hf] at h; simp only [brec_false] at h
+    · rw [hf] at h; dsimp only at h
       obtain ⟨R0, hR0, h⟩ := orec_true h
       have hR1 : bv w (σ (Nat.mul 2 (Nat.shiftRight op 1))) =
           evalP w σ (flipR e.M 100000 (Nat.land (orMonos R0) fl) R0) := by
         rw [flipR_eval e.M hM hflip]; exact hr _ R0 hR0
       cases hfl : tb fl (Nat.mul 2 (Nat.shiftRight op 1))
-      · rw [hfl] at h; simp only [brec_false] at h
+      · rw [hfl] at h; dsimp only at h
         exact ih _ fl ws' (by rw [substP_eval e.M hM _ hv _ _ P hR1]; exact hP) h
-      · rw [hfl] at h; simp only [brec_true] at h
+      · rw [hfl] at h; dsimp only at h
         refine ih _ fl ws' ?_ h
         rw [substP_eval e.M hM _ hv _ _ P ?_]; exact hP
         show bv w (σ (2 * Nat.shiftRight op 1 + 1)) = _
         rw [hflip, bv_not, oneSub_eval e.M hM, ← hR1]; rfl
-    · rw [hf] at h; simp only [brec_true] at h
+    · rw [hf] at h; dsimp only at h
       cases hc : (Bool.rec (tb fl (Nat.mul 2 (Nat.shiftRight op 1))) true
           (Nat.ble nNets (Nat.shiftRight op 1)) : Bool)
-      · rw [hc] at h; simp only [brec_false] at h
+      · rw [hc] at h; dsimp only at h
         refine ih _ _ ws' ?_ h
         rw [substP_eval e.M hM _ hv _ _ P (flipPoly_eval e.M hM hflip _).symm]; exact hP
       · rw [hc] at h; cases h
@@ -1166,7 +1165,7 @@ theorem outOkMiter_spec (e : Env) (nNets : Nat) (outRef : List Nat) : ∀ aouts,
     | cons a ao =>
       dsimp only at h
       cases hru : Nat.beq r UNB
-      · rw [hru] at h; simp only [brec_false] at h
+      · rw [hru] at h; dsimp only at h
         obtain ⟨-, h⟩ := band_true h
         obtain ⟨b, hb, h⟩ := orec_true h
         obtain ⟨hb2, h⟩ := band_true h
@@ -1176,7 +1175,7 @@ theorem outOkMiter_spec (e : Env) (nNets : Nat) (outRef : List Nat) : ∀ aouts,
         | succ k =>
           obtain ⟨h1, h2⟩ := ih ao (by unfold outOkMiter; exact h) k (by simp at hk; omega)
           exact ⟨by simp; omega, h2⟩
-      · rw [hru] at h; simp only [brec_true] at h
+      · rw [hru] at h; dsimp only at h
         obtain ⟨ha1, h⟩ := band_true h
         cases k with
         | zero =>
@@ -1196,7 +1195,7 @@ theorem miterTerm_eval {w : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) (hM : e
       if neg then -BitVec.ofNat w (2 ^ j) else BitVec.ofNat w (2 ^ j) := by
     cases neg
     · simp
-    · simp only [brec_true, ↓reduceIte]; exact negC_ofNat e.M (Nat.pow 2 j) hM
+    · simp only [↓reduceIte]; exact negC_ofNat e.M (Nat.pow 2 j) hM
   unfold miterTerm
   dsimp only
   have hcond : ∀ hc : (Bool.rec (Bool.rec false
@@ -1204,7 +1203,7 @@ theorem miterTerm_eval {w : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) (hM : e
       (Nat.ble a 1)) true (Nat.beq r UNB) : Bool) = true, a ≤ 1 := by
     intro hc
     cases hr : Nat.beq r UNB
-    · rw [hr] at hc; simp only [brec_false] at hc
+    · rw [hr] at hc; dsimp only at hc
       cases ha : Nat.ble a 1
       · rw [ha] at hc; cases hc
       · exact ble_true.mp ha
@@ -1214,7 +1213,7 @@ theorem miterTerm_eval {w : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) (hM : e
   cases hc : (Bool.rec (Bool.rec false
       (Option.rec true (fun _ => false) (rules.get e.nd (Nat.shiftRight r 1)))
       (Nat.ble a 1)) true (Nat.beq r UNB) : Bool)
-  · simp only [brec_false]
+  · dsimp only
     rcases hok with ⟨hr, _⟩ | ⟨_, b, hb1, hb2⟩
     · rw [hr] at hc; cases hc
     · rw [scaleP_eval e.M hM, litP_eval e.M hM, hcw]
@@ -1230,13 +1229,13 @@ theorem miterTerm_eval {w : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) (hM : e
         have h0 : Nat.beq 0 1 = false := rfl
         have h0' : ((0 : Nat) == 1) = false := rfl
         rw [h0]; rw [h0', Bool.xor_false] at hsig
-        simp only [brec_false, Bool.false_eq_true, ↓reduceIte, hsig]
+        simp only [Bool.false_eq_true, ↓reduceIte, hsig]
       · rw [hrm] at hsig ⊢
         have h1 : Nat.beq 1 1 = true := rfl
-        rw [h1]; simp only [brec_true]
+        rw [h1]
         rw [← hsig]
         cases sig g ρ e (2 * (r / 2)) <;> simp [bv]
-  · simp only [brec_true]
+  · dsimp only
     have ha1 := hcond hc
     rw [litVal_const g ρ a ha1]
     have ha01 : a = 0 ∨ a = 1 := by omega
@@ -1244,7 +1243,7 @@ theorem miterTerm_eval {w : Nat} (g : Aig) (ρ : Nat → Bool) (e : Env) (hM : e
     · have e01 : Nat.beq 0 1 = false := rfl
       rw [e01]; simp [bv]; rfl
     · have e11 : Nat.beq 1 1 = true := rfl
-      rw [e11]; simp only [brec_true, beq_self_eq_true]
+      rw [e11]; simp only [beq_self_eq_true]
       rw [single_eval e.M hM, monoVal_zero, hcw]
       simp [bv]
 

@@ -236,6 +236,8 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.AC
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalc.FastProp
+public import LeanQbe.T.Logic.FrameCalc.FastPropBv
+public import LeanQbe.T.Logic.FrameCalc.FastPropLemmas
 public import LeanQbe.T.Logic.FrameCalc.FcFields
 public import LeanQbe.T.Logic.FrameCalc.Frame
 public import LeanQbe.T.Logic.FrameCalc.HeadCore
@@ -593,6 +595,7 @@ public import LeanQbe.T.ZeroPeelLemmasBase
 public import LeanQbe.T.ZeroPeelPrefixLemmas
 public import LeanQbe.T.ZeroPeelUnroll2Lemmas
 public import LeanQbe.T.ZeroPeelUnroll2Lemmas0
+public import LeanQbe.T.ZeroPeelUnroll2Lemmas0a
 public import LeanQbe.T.ZeroPeelUnroll2Lemmas1
 public import LeanQbe.T.ZeroPeelUnroll2Lemmas2
 

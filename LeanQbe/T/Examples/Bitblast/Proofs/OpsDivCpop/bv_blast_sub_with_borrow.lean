@@ -24,6 +24,8 @@ Proves `bv_blast_sub_with_borrow_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
@@ -35,6 +37,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
+
+open scoped LeanQbe.T.C0Grind
 
 private theorem bv_sub_oom_post {h : Val i64} {a_off b_off out_off w : Val i32}
     {Q : Post [i32]} {hdr hdr_prev hdr' : BVHdrState} {g g_prev g' : Aig}
@@ -81,13 +85,13 @@ private theorem bv_sub_oom_post {h : Val i64} {a_off b_off out_off w : Val i32}
       Q (ret, ⟨⟩) m'') :
     Q (0#32, ⟨⟩) m' :=
   hpost 0#32 hdr' g' aw' ht' lp1 m' hf' hg' hsz' hinv' hlen1
-    (fun p hp => hagree1 p (hp.elim Or.inl fun h => Or.inr (by omega)))
+    (fun p hp => hagree1 p (hp.elim Or.inl fun h => Or.inr (by c0_grind)))
     (fun hne => absurd ho hne)
     (fun _ _ _ _ _ _ ha hb => by
       exfalso; apply hnofit
       · have hA : g.A = g_prev.A := hg_prev.1
-        rw [hf_prev.aig_cap, ← hA]; omega
-      · omega)
+        rw [hf_prev.aig_cap, ← hA]; c0_grind
+      · c0_grind)
     (fun _ => rfl) (fun hz => absurd hz hoom') hm'
 
 private abbrev swbLoopInv (h : BitVec 64) (a_off b_off out_off w : BitVec 32)
@@ -165,11 +169,12 @@ private theorem swb_step_next_inv {h : BitVec 64}
   have hg16 := Aig.extends_trans hg12 (Aig.extends_trans hg23 hg36)
   have haig36 := aigLen_le_of_inv_le hinv3 hinv6 hg36
   have haig16 := aigLen_le_of_inv_le hinv1 hinv6 hg16
-  refine ⟨hf6, hg6, hsz6, hinv6, hlen2, by omega, ho6, hc'_wf, hagree2, ?_, ?_, ?_, hm6⟩
+  refine ⟨hf6, hg6, hsz6, hinv6, hlen2, by c0_grind, ho6, hc'_wf, hagree2, ?_, ?_, ?_, hm6⟩
   · intro k hk
     by_cases hkj : k = j
     · subst hkj; rw [getD_set_self lp1 0#32 sum ho_lp]; exact Nat.lt_of_lt_of_le hsum_wf haig36
-    · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact Nat.lt_of_lt_of_le (hwf1 k (by omega)) haig16
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]
+      exact Nat.lt_of_lt_of_le (hwf1 k (by c0_grind)) haig16
   · intro ρ
     rw [hc'_eval ρ, evalLit_extend_of_inv hinv4 hg45 hcs_wf, hcs_eval ρ, hab_eval ρ,
       evalLit_xor_one, evalLit_extend_of_inv hinv hg4 (ha_wf.2 j hjlt),
@@ -193,8 +198,9 @@ private theorem swb_step_next_inv {h : BitVec 64}
         evalLit_extend_of_inv hinv hg1 (hb_wf.2 k hjlt),
         evalLit_extend_of_inv hinv1 hg12 hcarry_wf1, hcarry_eval1 ρ,
         bv_sub_diff_getLsbD _ _ hjlt, sliceVal_getLsbD hjlt, sliceVal_getLsbD hjlt]
-    · rw [getD_set_ne _ _ _ _ _ (by omega), evalLit_extend_of_inv hinv1 hg16 (hwf1 k (by omega))]
-      exact heval1 k (by omega) ρ
+    · rw [getD_set_ne _ _ _ _ _ (by c0_grind),
+        evalLit_extend_of_inv hinv1 hg16 (hwf1 k (by c0_grind))]
+      exact heval1 k (by c0_grind) ρ
 
 /-- WP soundness proof for `bv_blast_sub_with_borrow` against `bvBlastSubWithBorrowSpec`. -/
 public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
@@ -217,18 +223,18 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         exact hpost 0#32 { hdr with oom := 1#32 } g aigWords htSlots litsPool _
-          hdr_with_oom_aigFrame (Aig.extends_rfl g) (by omega) { hinv with }
+          hdr_with_oom_aigFrame (Aig.extends_rfl g) (by c0_grind) { hinv with }
           rfl (fun _ _ => rfl) (fun _ => by simp)
           (fun h0 hlcap0 hlptr ha hb ho _ _ => by
             exfalso; rcases hfail with hne | hbad
             · exact hne h0
             · exact hbad ⟨hlcap0, hlptr, ha, hb, ho⟩)
-          (fun _ => rfl) (fun h => by simp at h) (by framecalc)
+          (fun _ => rfl) (fun h => by simp at h) (sep_cast ‹_› (by ac_rfl))
   · intro J hJ
     sym =>
       fsteps_nogrp
-      · ftactic => exact ⟨rfl, Or.inl (by bv_omega)⟩
-      · ftactic => have ho : hdr.oom = 0#32 := by bv_omega
+      · ftactic => exact ⟨rfl, Or.inl (by c0_grind)⟩
+      · ftactic => have ho : hdr.oom = 0#32 := by c0_grind
         fcall! hΓ_ok
         fsteps_nogrp
         · fcall! hΓ_ok
@@ -238,9 +244,9 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
             · ftactic =>
                 have hlencap : hdr.lits_len.toNat ≤ hdr.lits_cap.toNat := by assumption
                 have hlptr : 0 < w.toNat → hdr.lits_ptr ≠ 0#64 := by assumption
-                have haw : a_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
-                have hbw : b_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
-                have how : out_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
+                have haw : a_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by c0_grind
+                have hbw : b_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by c0_grind
+                have how : out_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by c0_grind
                 rcases hpre ho hlencap hlptr haw hbw how with ⟨ha_wf, hb_wf, hdisj_a, hdisj_b⟩
                 have hcap32 : hdr.lits_cap.toNat < 2 ^ 32 := hdr.lits_cap.isLt
                 have hw32 : w.toNat < 2 ^ 32 := w.isLt
@@ -253,7 +259,7 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                 · intro J2 hJ2
                   exact hJ2 (0, 1#32, hdr, g, aigWords, htSlots, litsPool) m
                     ⟨Modifies.refl _ _, Aig.extends_rfl g, by simp, hinv, rfl,
-                      Nat.zero_le _, ho, by rw [hinv.aig_len_eq]; simp; omega,
+                      Nat.zero_le _, ho, by rw [hinv.aig_len_eq]; simp; c0_grind,
                       fun _ _ => rfl, fun _ hk => False.elim (Nat.not_lt_zero _ hk),
                       fun ρ => by rw [evalLit_one, BitVec.carry_zero],
                       fun _ hk => False.elim (Nat.not_lt_zero _ hk), hmem⟩
@@ -261,41 +267,44 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                     ⟨hf1, hg1, hsz1, hinv1, hlen1, hjle, hoom1, hcarry_wf1, hagree1, hwf1,
                       hcarry_eval1, heval1, hm1⟩ hjind
                   clear hmem hJ J
-                  have hjn : (BitVec.ofNat 32 j).toNat = j := bv32_ofNat_toNat (by omega)
+                  have hjn : (BitVec.ofNat 32 j).toNat = j := bv32_ofNat_toNat (by c0_grind)
                   have hlptr1 : hdr1.lits_ptr = hdr.lits_ptr := hf1.lits_ptr
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hjlt : j < w.toNat := by omega
+                        have hjlt : j < w.toNat := by c0_grind
                         have ha_idx : (a_off + BitVec.ofNat 32 j).toNat = a_off.toNat + j :=
-                          bv32_add_ofNat_toNat a_off (by omega)
+                          bv32_add_ofNat_toNat a_off (by c0_grind)
                         have hb_idx : (b_off + BitVec.ofNat 32 j).toNat = b_off.toNat + j :=
-                          bv32_add_ofNat_toNat b_off (by omega)
+                          bv32_add_ofNat_toNat b_off (by c0_grind)
                         have ho_idx : (out_off + BitVec.ofNat 32 j).toNat = out_off.toNat + j :=
-                          bv32_add_ofNat_toNat out_off (by omega)
+                          bv32_add_ofNat_toNat out_off (by c0_grind)
                         have ha_lp_lt : (a_off + BitVec.ofNat 32 j).toNat < lp1.length := by omega
                         have hb_lp_lt : (b_off + BitVec.ofNat 32 j).toNat < lp1.length := by omega
                         have ho_lp_lt : (out_off + BitVec.ofNat 32 j).toNat < lp1.length := by omega
+                        have _ : a_off.toNat + j < lp1.length := ha_idx ▸ ha_lp_lt
+                        have _ : b_off.toNat + j < lp1.length := hb_idx ▸ hb_lp_lt
+                        have _ : out_off.toNat + j < lp1.length := ho_idx ▸ ho_lp_lt
                       fsteps_nogrp
                       fcall! hΓ_not
                       fsteps_nogrp
                       ftactic =>
-                        have ha_get : lp1[(a_off + BitVec.ofNat 32 j).toNat] =
+                        have ha_get : lp1[a_off.toNat + j]'(by rw [← ha_idx]; exact ha_lp_lt) =
                             litsPool.getD (a_off.toNat + j) 0#32 := by
-                          rw [getElem_eq_getD lp1 0#32 ha_lp_lt, ha_idx]
-                          apply hagree1; unfold DisjointSlice at hdisj_a; omega
-                        have hb_get : lp1[(b_off + BitVec.ofNat 32 j).toNat] =
+                          rw [getElem_eq_getD lp1 0#32 (by rw [← ha_idx]; exact ha_lp_lt)]
+                          apply hagree1; unfold DisjointSlice at hdisj_a; c0_grind
+                        have hb_get : lp1[b_off.toNat + j]'(by rw [← hb_idx]; exact hb_lp_lt) =
                             litsPool.getD (b_off.toNat + j) 0#32 := by
-                          rw [getElem_eq_getD lp1 0#32 hb_lp_lt, hb_idx]
-                          apply hagree1; unfold DisjointSlice at hdisj_b; omega
+                          rw [getElem_eq_getD lp1 0#32 (by rw [← hb_idx]; exact hb_lp_lt)]
+                          apply hagree1; unfold DisjointSlice at hdisj_b; c0_grind
                         have haig01 := aigLen_le_of_inv_le hinv hinv1 hg1
                         have ha_lt1 :
-                            (lp1[(a_off + BitVec.ofNat 32 j).toNat] >>> 1).toNat <
+                            (lp1[a_off.toNat + j]'(by rw [← ha_idx]; exact ha_lp_lt) >>> 1).toNat <
                               hdr1.aig_len.toNat := by
                           rw [ha_get]; exact Nat.lt_of_lt_of_le (ha_wf.2 j hjlt) haig01
                         have hnb_lt1 :
-                            ((lp1[(b_off + BitVec.ofNat 32 j).toNat] ^^^ 1#32) >>> 1).toNat <
-                              hdr1.aig_len.toNat := by
+                            ((lp1[b_off.toNat + j]'(by rw [← hb_idx]; exact hb_lp_lt) ^^^ 1#32) >>>
+                              1).toNat < hdr1.aig_len.toNat := by
                           rw [aigLit_xor_one_shift, hb_get]
                           exact Nat.lt_of_lt_of_le (hb_wf.2 j hjlt) haig01
                         refine aigBin_step hΓ_xor hinv1 hoom1 ha_lt1 hnb_lt1 hm1
@@ -306,12 +315,12 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              have hne : hdr2.oom ≠ 0#32 := by bv_omega
-                              exact bv_sub_oom_post ho hf1 hg1 (by omega) hf2 hg2 (by omega)
-                                hinv2 hlen1 hagree1 (by omega) hne
+                              have hne : hdr2.oom ≠ 0#32 := by c0_grind
+                              exact bv_sub_oom_post ho hf1 hg1 (by c0_grind) hf2 hg2 (by c0_grind)
+                                hinv2 hlen1 hagree1 (by c0_grind) hne
                                 (fun ha hb => hne (hoom2 ha hb)) hm2 hpost
                           · ftactic =>
-                              have ho2 : hdr2.oom = 0#32 := by bv_omega
+                              have ho2 : hdr2.oom = 0#32 := by c0_grind
                               rcases hres2 ho2 with ⟨hs0_wf, hs0_eval⟩
                               clear hoom2 hres2
                               have haig12 := aigLen_le_of_inv_le hinv1 hinv2 hg12
@@ -326,13 +335,13 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    have hne : hdr3.oom ≠ 0#32 := by bv_omega
+                                    have hne : hdr3.oom ≠ 0#32 := by c0_grind
                                     exact bv_sub_oom_post ho hf2 hg2 (by omega) hf3 hg3 (by omega)
-                                      hinv3 hlen1 hagree1 (by omega) hne
+                                      hinv3 hlen1 hagree1 (by c0_grind) hne
                                       (fun ha hb => hne (hoom3 ha hb)) hm3 hpost
                                 · fsteps_nogrp
                                   ftactic =>
-                                    have ho3 : hdr3.oom = 0#32 := by bv_omega
+                                    have ho3 : hdr3.oom = 0#32 := by c0_grind
                                     rcases hres3 ho3 with ⟨hsum_wf, hsum_eval⟩
                                     clear hoom3 hres3
                                     let lp2 := lp1.set (out_off.toNat + j) sum
@@ -342,17 +351,16 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                                         ∀ p, p < out_off.toNat ∨ out_off.toNat + (j + 1) ≤ p →
                                           lp2.getD p 0#32 = litsPool.getD p 0#32 := by
                                       intro p hp; dsimp only [lp2]
-                                      rw [getD_set_ne _ _ _ _ _ (by omega)]
-                                      exact hagree1 p (hp.elim Or.inl fun h => Or.inr (by omega))
-                                    have hset_eq :
-                                        lp1.set (out_off + BitVec.ofNat 32 j).toNat sum = lp2 := by
-                                      dsimp only [lp2]; rw [ho_idx]
+                                      rw [getD_set_ne _ _ _ _ _ (by c0_grind)]
+                                      exact hagree1 p (hp.elim Or.inl fun h => Or.inr (by c0_grind))
                                     rename_i m_st pk pk_h hpk hm_st
                                     have hm3_set : (bvHdrMem h hdr3 ⋆ array64 hdr3.aig_ptr aw3 ⋆
                                         array (t := i32) hdr3.ht_ptr ht3 ⋆
                                         array (t := i32) hdr3.lits_ptr lp2 ⋆ R) m_st := by
-                                      rw [← hset_eq]; framecalc
-                                    clear hm3 hm_st hpk pk_h pk hset_eq
+                                      change pk = lp2 at pk_h
+                                      rw [pk_h] at hm_st
+                                      exact sep_cast hm_st (by ac_rfl)
+                                    clear hm3 hm_st hpk pk_h pk
                                     have haig23 := aigLen_le_of_inv_le hinv2 hinv3 hg23
                                     refine aigBin_step hΓ_and (lp := lp2) (R := R) hinv3 ho3
                                       (Nat.lt_of_lt_of_le hs0_wf haig23)
@@ -365,12 +373,12 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
-                                          have hne : hdr4.oom ≠ 0#32 := by bv_omega
-                                          exact bv_sub_oom_post ho hf3 hg3 (by omega) hf4 hg4
-                                            (by omega) hinv4 hlen2 hagree2 (by omega) hne
+                                          have hne : hdr4.oom ≠ 0#32 := by c0_grind
+                                          exact bv_sub_oom_post ho hf3 hg3 (by c0_grind) hf4 hg4
+                                            (by c0_grind) hinv4 hlen2 hagree2 (by c0_grind) hne
                                             (fun ha hb => hne (hoom4 ha hb)) hm4 hpost
                                       · ftactic =>
-                                          have ho4 : hdr4.oom = 0#32 := by bv_omega
+                                          have ho4 : hdr4.oom = 0#32 := by c0_grind
                                           rcases hres4 ho4 with ⟨hcs_wf, hcs_eval⟩
                                           clear hoom4 hres4
                                           have hg14 : g1 ≤ g4 :=
@@ -387,12 +395,12 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                                           sym =>
                                             fsteps_nogrp
                                             · ftactic =>
-                                                have hne : hdr5.oom ≠ 0#32 := by bv_omega
-                                                exact bv_sub_oom_post ho hf4 hg4 (by omega) hf5
+                                                have hne : hdr5.oom ≠ 0#32 := by c0_grind
+                                                exact bv_sub_oom_post ho hf4 hg4 (by c0_grind) hf5
                                                   hg5 (by omega) hinv5 hlen2 hagree2 (by omega)
                                                   hne (fun ha hb => hne (hoom5 ha hb)) hm5 hpost
                                             · ftactic =>
-                                                have ho5 : hdr5.oom = 0#32 := by bv_omega
+                                                have ho5 : hdr5.oom = 0#32 := by c0_grind
                                                 rcases hres5 ho5 with ⟨hab_wf, hab_eval⟩
                                                 clear hoom5 hres5
                                                 have haig45 := aigLen_le_of_inv_le hinv4 hinv5 hg45
@@ -406,20 +414,20 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                                                 sym =>
                                                   fsteps_nogrp
                                                   · ftactic =>
-                                                      have hne : hdr6.oom ≠ 0#32 := by bv_omega
-                                                      exact bv_sub_oom_post ho hf5 hg5 (by omega)
-                                                        hf6 hg6 (by omega) hinv6 hlen2 hagree2
-                                                        (by omega) hne
+                                                      have hne : hdr6.oom ≠ 0#32 := by c0_grind
+                                                      exact bv_sub_oom_post ho hf5 hg5 (by c0_grind)
+                                                        hf6 hg6 (by c0_grind) hinv6 hlen2 hagree2
+                                                        (by c0_grind) hne
                                                         (fun ha hb => hne (hoom6 ha hb)) hm6 hpost
                                                   · ftactic =>
-                                                      have ho6 : hdr6.oom = 0#32 := by bv_omega
+                                                      have ho6 : hdr6.oom = 0#32 := by c0_grind
                                                       rcases hres6 ho6 with ⟨hc'_wf, hc'_eval⟩
                                                       clear hoom6 hres6
-                                                      erw [bv32_ofNat_add1 (by omega)]
+                                                      erw [bv32_ofNat_add1 (by c0_grind)]
                                                       rw [ha_get, hb_get] at hs0_eval hab_eval
                                                       exact hjind
                                                         (j + 1, carry', hdr6, g6, aw6, ht6, lp2)
-                                                        m6 (by omega)
+                                                        m6 (by c0_grind)
                                                         (swb_step_next_inv hjlt
                                                           (by rw [← ho_idx]; exact ho_lp_lt)
                                                           hf6 hg1 hg4 hg6 hg12 hg23 hg34 hg45 hg56
@@ -432,7 +440,7 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                     · fcall! hΓ_not
                       fsteps_nogrp
                       ftactic =>
-                        have hjge : j = w.toNat := by omega
+                        have hjge : j = w.toNat := by c0_grind
                         subst hjge
                         refine hpost (carry ^^^ 1#32) hdr1 g1 aw1 ht1 lp1 m1 hf1 hg1 hsz1 hinv1
                           hlen1 hagree1 (fun hne => absurd ho hne)

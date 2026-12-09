@@ -40,6 +40,8 @@ lists using `kissat_def_pick_random`, re-solves, and writes gate/core masks into
         fuel'.toNat ≤ h.fuel.toNat →
         (∀ i < m8PosMask, scr'[i]? = scr[i]?) →
         (∀ i, 4132 ≤ i → i < fkhGenLo → scr'[i]? = scr[i]?) →
+        (DefK6Inv scr → ok = true →
+          DefK6CoreUnsat scr' ∧ DefK6MaskCoversCore scr' ∧ DefK6OrigSubset scr scr') →
         (Eq (h'.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (ok, ()) m'
 

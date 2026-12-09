@@ -55,31 +55,23 @@ public abbrev deps : List SpecEntry := opsShiftMulExternSpecTable
 public theorem specs_sigs :
     Spec.OpsShiftMul.specs.map SpecEntry.sig = Src.OpsShiftMul.fns.map Fn.sig := rfl
 
-private theorem mem_ext_has {Γ : Env} (hExt : Γ.Sat deps)
-    {nm : Sym} {as bs : List Ty} {sp : Spec as bs}
-    (hmem : (⟨nm, as, bs, sp, true⟩ : SpecEntry) ∈ deps) (hx : sp.XFree) :
-    Γ.Has nm sp :=
-  Env.Sat.has hExt hmem hx
+private theorem dep_cons {Γ : Env} {nm : Sym} {as bs : List Ty} {sp : Spec as bs}
+    {es : List SpecEntry} (h : Γ.Sat (⟨nm, as, bs, sp, true⟩ :: es)) (hx : sp.XFree) :
+    Γ.Has nm sp ∧ Γ.Sat es :=
+  ⟨Env.Sat.has h List.mem_cons_self hx, fun x hx' => h x (.tail _ hx')⟩
 
 /-- Canonical segment certificate for `Bitblast.Src.OpsShiftMul` (`12` functions, `8` externs). -/
 public theorem cert :
     SegCert deps Src.OpsShiftMul.fns Spec.OpsShiftMul.specs := fun Γ hExt hSat => by
-  have hMkAnd : Γ.Has "bv_mk_and" bvMkAndSpec :=
-    mem_ext_has hExt (by simp [deps, opsShiftMulExternSpecTable]) bvMkAndSpec_xfree
-  have hOr : Γ.Has "bv_aig_or" bvAigOrSpec :=
-    mem_ext_has hExt (by simp [deps, opsShiftMulExternSpecTable]) bvAigOrSpec_xfree
-  have hIte : Γ.Has "bv_aig_ite" bvAigIteSpec :=
-    mem_ext_has hExt (by simp [deps, opsShiftMulExternSpecTable]) bvAigIteSpec_xfree
-  have hMark : Γ.Has "bv_lits_mark" bvLitsMarkSpec :=
-    mem_ext_has hExt (by simp [deps, opsShiftMulExternSpecTable]) bvLitsMarkSpec_xfree
-  have hRel : Γ.Has "bv_lits_release" bvLitsReleaseSpec :=
-    mem_ext_has hExt (by simp [deps, opsShiftMulExternSpecTable]) bvLitsReleaseSpec_xfree
-  have hAlloc : Γ.Has "bv_lits_alloc" bvLitsAllocSpec :=
-    mem_ext_has hExt (by simp [deps, opsShiftMulExternSpecTable]) bvLitsAllocSpec_xfree
-  have hSliceOk : Γ.Has "bv_slice_ok" smBvSliceOkSpec :=
-    mem_ext_has hExt (by simp [deps, opsShiftMulExternSpecTable]) smBvSliceOkSpec_xfree
-  have hAdd : Γ.Has "bv_blast_add" smBvBlastAddSpec :=
-    mem_ext_has hExt (by simp [deps, opsShiftMulExternSpecTable]) smBvBlastAddSpec_xfree
+  dsimp only [deps, opsShiftMulExternSpecTable] at hExt
+  obtain ⟨hMkAnd, hExt⟩ := dep_cons hExt bvMkAndSpec_xfree
+  obtain ⟨hOr, hExt⟩ := dep_cons hExt bvAigOrSpec_xfree
+  obtain ⟨hIte, hExt⟩ := dep_cons hExt bvAigIteSpec_xfree
+  obtain ⟨hMark, hExt⟩ := dep_cons hExt bvLitsMarkSpec_xfree
+  obtain ⟨hRel, hExt⟩ := dep_cons hExt bvLitsReleaseSpec_xfree
+  obtain ⟨hAlloc, hExt⟩ := dep_cons hExt bvLitsAllocSpec_xfree
+  obtain ⟨hSliceOk, hExt⟩ := dep_cons hExt smBvSliceOkSpec_xfree
+  obtain ⟨hAdd, _⟩ := dep_cons hExt smBvBlastAddSpec_xfree
   have hCopy := Spec.OpsShiftMul.has_bv_copy_lits hSat
   have hShiftVar := Spec.OpsShiftMul.has_bv_blast_shift_var hSat
   simp only [TableImpl, Src.OpsShiftMul.fns, Src.OpsShiftMul.opsShiftMulFns,

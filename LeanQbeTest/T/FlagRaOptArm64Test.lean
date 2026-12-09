@@ -140,7 +140,8 @@ meta def sibCallFn : Fn :=
     .load i64 (.var p) fun x =>
     .ret (.var x, ())⟩
 
-/-- Mismatched scale (`shl 3` for `i32` load, `shl 4` for `i64` load) must NOT be elided. -/
+/-- `shl 3` for mismatched `i32` load is NOT SIB-elided at `pBad1` (`[x2]`), while `offBad1` IS
+    elided into 1 `ADD_s`; `shl 4` (`offBad2`) is NOT elided (`1` `ubfm`, `[xb, xm, lsl #0]`). -/
 meta def sibSkipArm64Fn : Fn :=
   ⟨"sibSkipArm64", [i64, i64], [i64], fun _ _ (base, idx, ()) =>
     .let_ (op2 (.shl i64) (.var idx) (.imm 3)) fun (offBad1, ()) =>
@@ -166,9 +167,15 @@ meta def sibSkipArm64Fn : Fn :=
 #guard (Fn.computeHints armIsa armLegalTarget sibCallFn).elide.getD 1 false == true
 #guard countDirs isArmSibDir (armCode [slowFn, sibCallFn]) == 1
 #guard armChk [sibSkipArm64Fn]
-#guard (Fn.computeHints armIsa armLegalTarget sibSkipArm64Fn).elide.getD 0 false == false
+#guard (Fn.computeHints armIsa armLegalTarget sibSkipArm64Fn).elide.getD 0 false == true
+#guard (Fn.computeHints armIsa armLegalTarget sibSkipArm64Fn).elide.getD 1 false == false
 #guard (Fn.computeHints armIsa armLegalTarget sibSkipArm64Fn).elide.getD 3 false == false
+#guard (Fn.computeHints armIsa armLegalTarget sibSkipArm64Fn).elide.getD 4 false == true
 #guard countDirs isArmSibDir (armCode [sibSkipArm64Fn]) == 0
+#guard countDirs
+  (fun | .instr { operation := .ADD_s .., .. } => true | _ => false)
+  (armCode [sibSkipArm64Fn]) == 1
+#guard countDirs isArmOrrWOrUbfmDir (armCode [sibSkipArm64Fn]) == 1
 
 /-! ## 7. Upper-32 zeroing parity (`zext 32->64` elision vs `sext 32->64`) -/
 

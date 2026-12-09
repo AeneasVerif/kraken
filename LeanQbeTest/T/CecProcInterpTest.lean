@@ -30,7 +30,7 @@ ISA-free (`0` Amd64/Arm64 imports, `<= std3`) end-to-end test and demo suite for
      and XOR associativity — requires Tier-1 Kitten SAT solving, not strash alone).
    - 2:1 mux AND-OR encoding vs XOR-based encoding (`3` PIs, `1` output).
    - Buggy 2-bit CLA adder (missing `p1 ∧ p0 ∧ cin` term) with `CEX_PI` counterexample witness.
-4. Live execution of the `556`-function `cecInterpRealization` via compiled `decodeFlatModule` +
+4. Live execution of the `520`-function `cecInterpRealization` via compiled `decodeFlatModule` +
    `interpFlatCallBA` (plus differential check against spec `interpFlatCall`) verifying:
    - `nvProbBs` (`20#64`), `nvBadProbBs` + `nvCexHintsBs` (`10#64`), `nvKProbBs` (`20#64`),
    - 2-bit ripple vs CLA adder (`20#64`), 2:1 AND-OR vs XOR mux (`20#64`),
@@ -337,7 +337,7 @@ run_meta do
   kBoolTrue env "nativeArenaDomSized rejected valid 2-bit adder payload"
     (Lean.mkApp3 (Lean.mkConst ``nativeArenaDomSized) abiE bsE maxE)
 
-/-! ## 5. Live `.interp` Execution of `556`-Fn `cecInterpRealization` on Real Circuits -/
+/-! ## 5. Live `.interp` Execution of `520`-Fn `cecInterpRealization` on Real Circuits -/
 
 meta def checkCecInterpRun (label : String) (fm : FlatModule) (workCap : Nat)
     (probBs hintsBs : List UInt8) (wantRc : UInt64) (fuel : Nat := 2000000)
@@ -368,8 +368,8 @@ meta def checkCecInterpRun (label : String) (fm : FlatModule) (workCap : Nat)
 #eval show IO Unit from do
   let some fm := decodeFlatModule cecInterpRealization.flatNat
     | throw <| IO.userError "decodeFlatModule cecInterpRealization.flatNat failed"
-  if fm.fns.size != 556 then
-    throw <| IO.userError s!"expected 556 fns in cecUnit FlatModule, got {fm.fns.size}"
+  if fm.fns.size != 520 then
+    throw <| IO.userError s!"expected 520 fns in cecUnit FlatModule, got {fm.fns.size}"
   -- 1. NV-1 Tier-0 accept (`20`), NV-1 `CEX_PI` (`10`), and differential check vs `interpFlatCall`
   checkCecInterpRun "NV-1 Tier-0 accept" fm cecWorkCapSmoke nvProbBs [] 20 (checkDiff := true)
   checkCecInterpRun "NV-1 CEX_PI" fm cecWorkCapSmoke nvBadProbBs nvCexHintsBs 10 (checkDiff := true)

@@ -33,7 +33,7 @@ directly against live Quartz evaluation (`<= std3`, `0` `sorry`, `0` `native_dec
    halfword `c`, `rvcDecompEval c = rv32ExpandSpec c ∧ rv32LegalEval (rvcDecompEval c) = 1#1`.
 5. **`isFenceI_spec`:** On all legal 32-bit instructions, silicon's 4-bit loose `Decode.isFenceI`
    is bit-exact with canonical `Rv32DecodeRef.isFenceI`.
-6. **Compile-time `Lean.collectAxioms` gate (`!isUnsafe` & `<= std3`).**
+6. **Axiom hygiene (`audit_axioms`) (`!isUnsafe` & `<= std3`).**
 -/
 
 set_option autoImplicit false

@@ -29,17 +29,18 @@ Contents:
      RAMs`).
      - `ChipWithRams ChipState := ChipState × ChipRams18` + `ChipWithRamsStep` (`qBaochip1x ⊗ 18
      RAMs`).
-2. **Structured `CoreInvBundle`:** Bundles all `10` unit `HwInv`/`RelInv` obligations from
-   `baochip_invariants_and_specs.md` (§1.1–§1.14).
+2. **Structured `CoreInvBundle`:** Bundles all `10` per-unit core hardware & relational
+   invariant obligations (Fetch/Decomp, Pipeline stages, RegFile, MulDiv, AesZkn, CsrTrap,
+   MMU, ICache/DataCache, DbusAxi, DebugIdle).
 3. **Single-Step & Multi-Step Architectural Refinement (`CoreRefinesRv32`, `Rv32Trace`):**
    - `coreMultiStep_refines_rv32`: lifts single-step `CoreRefinesRv32` + `CoreInv` preservation
      to arbitrary `k`-cycle traces `Rv32Trace`.
 4. **End-to-End Netlist → Quartz → RV32 ISA Composition
 (`netlistTrace_refines_rv32_of_traceEquiv`):**
-   - Composes `TraceEquivCore.TraceEquiv` with `CoreRefinesRv32` so every `k`-cycle trace of the
-     as-manufactured bit-level netlist coupled to `CacheRams16` refines `Rv32Trace`, with
-     `netlistTrace_refines_rv32_anyInit` lifting to arbitrary netlist power-on states `a0`.
-5. **Compile-time `Lean.collectAxioms` gate** confirming `!isUnsafe` & `<= std3`.
+   - Composes `Quartz.Backend.TraceEquiv.TraceEquiv` with `CoreRefinesRv32` so every `k`-cycle
+     trace of the bit-level netlist coupled to `CacheRams16` refines `Rv32Trace`, with
+     `netlistTrace_exists_quartz_state` lifting to arbitrary netlist power-on states `a0`.
+5. **Axiom hygiene (`audit_axioms`):** all exported theorems are verified safe & `<= std3`.
 -/
 
 set_option autoImplicit false
@@ -101,10 +102,10 @@ theorem ChipWithRamsStep.exists_next {ChipState ChipIn ChipOut : Type}
   obtain ⟨rams', hRams⟩ := ChipRams18Step.exists_next (projCmds res.2) s.2
   exact ⟨(res.1, rams'), rfl, hRams⟩
 
-/-! ## 2. Structured 10-Unit `CoreInvBundle` (§1.1–§1.14) -/
+/-! ## 2. Structured 10-Unit `CoreInvBundle` -/
 
-/-- Structured conjunction of all `10` core-level `HwInv`/`RelInv` obligations from
-`baochip_invariants_and_specs.md` (§1.1–§1.14), parameterized over the combined state `S`. -/
+/-- Structured conjunction of all `10` per-unit core hardware & relational invariant obligations
+parameterized over the combined core-plus-SRAM state `S`. -/
 structure CoreInvBundle (S : Type) where
   /-- 1. Fetch & RVC Decomp stream reassembly (`¬(bufValid ∧ throw2Reg)`, `bufData` alignment). -/
   fetchDecompInv : S → Prop
@@ -265,8 +266,8 @@ def NetlistWithRamsRun {In State Out : QType}
     CacheRams16Step (projCmds (Out.unpack aOut)) (ramTrace t) (ramTrace (t + 1))
 
 /-- **End-to-End As-Manufactured Netlist → Quartz → RV32 ISA Refinement Theorem:**
-Composes `TraceEquivCore.TraceEquiv` (discharged by CEC) with `CoreRefinesRv32` (discharged
-on the clean Quartz `QSeqModule`). For EVERY `RMap`-related initial state `(q0, a0)` and
+Composes `Quartz.Backend.TraceEquiv.TraceEquiv` (discharged by CEC) with `CoreRefinesRv32`
+(discharged on the Quartz `QSeqModule`). For EVERY `RMap`-related initial state `(q0, a0)` and
 EVERY `k`-cycle execution of the bit-level netlist coupled to `CacheRams16`, the netlist
 state at cycle `k` remains `RMap`-related to the Quartz state `qK`, and there exists a
 `k`-event `Rv32Trace` from `absIsa (q0, ramTrace 0)` to `absIsa (qK, ramTrace k)`. -/

@@ -22,7 +22,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 Zero-custom-axiom (`<= std3`, `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` warnings)
 functional datasheet specifications and inductive `HwInv` preservation proofs proved directly
-against the live silicon-CEC-verified Quartz V2 SoC RTL modules (`Arch/Soc/*`):
+against the live silicon-CEC-verified Quartz SoC RTL modules (`Arch/Soc/*`):
 
 1. **`Timers`:**
    - `cramsocTimer_countdown_reload_spec` (countdown, reload on 0, load-hold when disabled)
@@ -745,9 +745,9 @@ theorem ticktimer_alarm_iff
 /-- Hardware inductive invariant for live `CsrBus.CsrBridgeState` (`21` FF):
 1. `axiliteState.isArch` (`≠ .reserved3`),
 2. `awReqCnt = (if axiliteState = .writeRsp then 1#8 else 0#8)`,
-3. `arReqCnt = (if axiliteState = .readRsp  then 1#8 else 0#8)`,
+3. `arReqCnt = (if axiliteState = .readRsp then 1#8 else 0#8)`,
 4. `axiliteState = .writeRsp → awSel = 1#1`,
-5. `axiliteState = .readRsp  → arSel = 1#1`. -/
+5. `axiliteState = .readRsp → arSel = 1#1`. -/
 def CsrBridgeHwInv (st : CsrBridgeState) : Prop :=
   st.axiliteState.isArch ∧
   st.awReqCnt = (if st.axiliteState = .writeRsp then 1#8 else 0#8) ∧

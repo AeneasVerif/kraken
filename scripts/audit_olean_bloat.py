@@ -58,6 +58,7 @@ from _common import (  # noqa: E402
     GitFreshnessIndex,
     artifact_mtime,
     load_git_freshness_index,
+    resolve_warm_main_wt,
     source_freshness_mtime,
     strip_lean_comments_and_strings,
 )
@@ -68,9 +69,23 @@ from lean_imports import (  # noqa: E402
     rel_path_to_mod,
 )
 
-DEFAULT_WARM_OLEAN_DIR = (
-    Path.home() / ".cache" / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "lib" / "lean"
-)
+GIT_SUBPROCESS_TIMEOUT_SEC: float = 30.0
+
+
+def _default_warm_olean_dir() -> Path:
+    return resolve_warm_main_wt() / ".lake" / "build" / "lib" / "lean"
+
+
+_INITIAL_DEFAULT_WARM_OLEAN_DIR = _default_warm_olean_dir()
+DEFAULT_WARM_OLEAN_DIR = _INITIAL_DEFAULT_WARM_OLEAN_DIR
+
+
+def _resolve_warm_olean_default(warm_dir: Path | None) -> Path:
+    if warm_dir is not None:
+        return warm_dir
+    if DEFAULT_WARM_OLEAN_DIR != _INITIAL_DEFAULT_WARM_OLEAN_DIR:
+        return DEFAULT_WARM_OLEAN_DIR
+    return _default_warm_olean_dir()
 CONGR_EQ_RE = re.compile(rb"congr_eq_\d+")
 SIMP_HEAD_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(simp_all|simpa|simp)(?![A-Za-z0-9_'])"
@@ -543,7 +558,13 @@ def list_changed_lean_files(root: Path, base_ref: str) -> list[Path]:
         "--",
         "*.lean",
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
+    )
     if proc.returncode != 0:
         raise RuntimeError(
             f"git diff against '{base_ref}' failed (exit {proc.returncode}): {proc.stderr.strip()}"
@@ -556,6 +577,7 @@ def list_changed_lean_files(root: Path, base_ref: str) -> list[Path]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
     )
     if untracked.returncode == 0:
         for line in untracked.stdout.splitlines():
@@ -657,14 +679,32 @@ def scan_arrset_simp_in_files(root: Path, files: Iterable[Path]) -> list[ArrSetS
     return arrset_hits
 
 
-def _dir_has_olean(olean_dir: Path) -> bool:
+def _iter_olean_files(olean_dir: Path):
+    """Yield non-symlink `*.olean` files under `olean_dir` using iterative `os.scandir`."""
     if not olean_dir.is_dir():
-        return False
-    try:
-        next(olean_dir.rglob("*.olean"))
-        return True
-    except StopIteration:
-        return False
+        return
+    stack: list[Path] = [olean_dir]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_symlink():
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append(Path(entry.path))
+                elif entry.name.endswith(".olean") and entry.is_file(follow_symlinks=False):
+                    yield Path(entry.path)
+            except OSError:
+                continue
+
+
+def _dir_has_olean(olean_dir: Path) -> bool:
+    return next(_iter_olean_files(olean_dir), None) is not None
 
 
 def resolve_olean_dirs(
@@ -672,21 +712,22 @@ def resolve_olean_dirs(
     explicit_dir: Path | None = None,
     *,
     allow_warm_fallback: bool = True,
-    warm_dir: Path = DEFAULT_WARM_OLEAN_DIR,
+    warm_dir: Path | None = None,
 ) -> list[tuple[str, Path]]:
     """Resolve candidate `(label, .lake/build/lib/lean)` directories for per-module merging."""
     if explicit_dir is not None:
         return [("explicit", explicit_dir)] if explicit_dir.is_dir() else []
+    resolved_warm_input = _resolve_warm_olean_default(warm_dir)
     dirs: list[tuple[str, Path]] = []
     seen: set[Path] = set()
     local_dir = root / ".lake" / "build" / "lib" / "lean"
     if _dir_has_olean(local_dir):
         dirs.append(("local", local_dir))
         seen.add(local_dir.resolve())
-    if allow_warm_fallback and warm_dir.is_dir():
-        warm_resolved = warm_dir.resolve()
-        if warm_resolved not in seen and _dir_has_olean(warm_dir):
-            dirs.append(("warm", warm_dir))
+    if allow_warm_fallback and resolved_warm_input.is_dir():
+        warm_resolved = resolved_warm_input.resolve()
+        if warm_resolved not in seen and _dir_has_olean(resolved_warm_input):
+            dirs.append(("warm", resolved_warm_input))
     if not dirs and local_dir.is_dir():
         return [("local", local_dir)]
     return dirs
@@ -697,7 +738,7 @@ def resolve_olean_dir(
     explicit_dir: Path | None = None,
     *,
     allow_warm_fallback: bool = True,
-    warm_dir: Path = DEFAULT_WARM_OLEAN_DIR,
+    warm_dir: Path | None = None,
 ) -> Path | None:
     """Resolve `.lake/build/lib/lean` directory, optionally falling back to warm-base."""
     dirs = resolve_olean_dirs(
@@ -1228,9 +1269,7 @@ def _scan_and_census_olean_dirs(
             label, d = (f"dir{idx}", item)
         if not d.is_dir():
             continue
-        for pub_path in d.rglob("*.olean"):
-            if not pub_path.is_file():
-                continue
+        for pub_path in _iter_olean_files(d):
             try:
                 art_mtime = artifact_mtime(pub_path, stem_trace=True, sidecars=())
             except OSError:
@@ -1989,6 +2028,7 @@ def _module_existed_at_git_ref(root: Path, ref: str, module: str) -> bool:
         ["git", "-C", str(root), "cat-file", "-e", f"{ref}:{rel}"],
         capture_output=True,
         check=False,
+        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
     )
     return proc.returncode == 0
 
@@ -2002,9 +2042,10 @@ def check_pub_regression(
     olean_dirs: Sequence[tuple[str, Path]] = (),
     base_olean_dir: Path | None = None,
     base_json: Path | None = None,
-    warm_dir: Path = DEFAULT_WARM_OLEAN_DIR,
+    warm_dir: Path | None = None,
 ) -> PubRegressionReport:
     """Measure public `.olean` byte regression over `git diff` rdeps against `base_ref`."""
+    del warm_dir  # Kept in signature for caller compatibility.
     rdeps = compute_changed_module_rdeps(root, base_ref)
     if not rdeps:
         return PubRegressionReport(
@@ -2114,7 +2155,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--warm-dir",
         type=Path,
-        default=DEFAULT_WARM_OLEAN_DIR,
+        default=_default_warm_olean_dir(),
         help="Warm-base `.lake/build/lib/lean` directory for fallback/freshness merging.",
     )
     p.add_argument(

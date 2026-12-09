@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import os
@@ -16,6 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _common  # noqa: E402
 import check_pack64_vm as cpvm  # noqa: E402
 
 
@@ -741,7 +743,31 @@ elif mode == "-dr":
                 (expected_tok, bad_code, errs),
             )
 
-        target_modules = cpvm.PACK64_SUPPORT_SOURCES
+        leaf_modules = (
+            "Pack64SuperChain.lean",
+            "Pack64Dec.lean",
+            "CallBank.lean",
+            "Pack64Mem.lean",
+            "Mem.lean",
+            "VMTypes.lean",
+            "DeepHelper.lean",
+        )
+        orig_texts: dict[str, str] = {
+            "Pack64VM.lean": (
+                "module\n"
+                + "".join(
+                    f"import LeanQbe.T.FastInterp.{m[:-5]}\n"
+                    for m in leaf_modules
+                    if m != "DeepHelper.lean"
+                )
+                + safe_sup
+            ),
+            "Pack64SuperChain.lean": "module\nimport LeanQbe.T.FastInterp.DeepHelper\n" + safe_sup,
+        }
+        for mod_name in leaf_modules:
+            orig_texts.setdefault(mod_name, safe_sup)
+
+        target_modules = ("Pack64VM.lean", *leaf_modules)
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             fi_dir = root / "LeanQbe/T/FastInterp"
@@ -749,19 +775,20 @@ elif mode == "-dr":
             (fi_dir / "Pack64VMStep.lean").write_text(_make_lean_src(138), encoding="utf-8")
             (fi_dir / "Pack64Op.lean").write_text(_make_pack64_op_src(), encoding="utf-8")
             for mod_name in target_modules:
-                (fi_dir / mod_name).write_text(safe_sup, encoding="utf-8")
+                (fi_dir / mod_name).write_text(orig_texts[mod_name], encoding="utf-8")
 
             rc, _, err = self._run_captured(["--root", str(root), "--no-warm-fallback"])
             self.assertEqual(rc, 0, err)
 
             for mod_name in target_modules:
+                base_src = orig_texts[mod_name]
                 for expected_tok, bad_code in bad_snippets:
-                    (fi_dir / mod_name).write_text(safe_sup + bad_code, encoding="utf-8")
+                    (fi_dir / mod_name).write_text(base_src + bad_code, encoding="utf-8")
                     rc, _, err = self._run_captured(["--root", str(root), "--no-warm-fallback"])
                     self.assertEqual(rc, 1, (mod_name, expected_tok, err))
                     self.assertIn(mod_name, err)
                     self.assertIn(expected_tok, err)
-                (fi_dir / mod_name).write_text(safe_sup, encoding="utf-8")
+                (fi_dir / mod_name).write_text(base_src, encoding="utf-8")
 
     def test_expected_sources_and_superchain_freshness_tracking(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -1076,10 +1103,24 @@ elif mode == "-dr":
             fi_dir.mkdir(parents=True)
             (fi_dir / "Pack64VMStep.lean").write_text(_make_lean_src(138), encoding="utf-8")
             (fi_dir / "Pack64Op.lean").write_text(_make_pack64_op_src(), encoding="utf-8")
-            for sup_name in cpvm.PACK64_SUPPORT_SOURCES:
+            support_mods = (
+                "Pack64SuperChain.lean",
+                "Pack64Dec.lean",
+                "CallBank.lean",
+                "Pack64Mem.lean",
+                "Mem.lean",
+                "VMTypes.lean",
+            )
+            for sup_name in support_mods:
                 (fi_dir / sup_name).write_text(
                     "public def supOk : Nat := 1\n", encoding="utf-8"
                 )
+            (fi_dir / "Pack64VM.lean").write_text(
+                "module\n"
+                + "".join(f"import LeanQbe.T.FastInterp.{m[:-5]}\n" for m in support_mods)
+                + "public def supOk : Nat := 1\n",
+                encoding="utf-8",
+            )
             (repo / "README.md").write_text("ok\n", encoding="utf-8")
 
             # `--source-only` succeeds without `.c.o*` (even if corrupt `.c.o.export` exists).
@@ -1182,6 +1223,357 @@ elif mode == "-dr":
             if all(not f.stale for f in freshness):
                 args.extend(["--require-built", "--require-fresh"])
         self.assertEqual(cpvm.run_check(args), 0)
+
+    def test_transitive_support_scan_and_bytearray_le_allowlist(self) -> None:
+        live_root = Path(__file__).resolve().parent.parent
+        live_names = {
+            p.name
+            for p in cpvm.collect_pack64_support_sources(
+                live_root, cpvm.find_lean_src(live_root, None)
+            )
+        }
+        for expected in (
+            "Pack64.lean",
+            "SuperOpSpec.lean",
+            "ByteArrayLE.lean",
+            "Pack64StdKernel.lean",
+            "Pack64Float64.lean",
+            "Pack64NatDiv.lean",
+        ):
+            self.assertIn(expected, live_names)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fi_dir = root / "LeanQbe/T/FastInterp"
+            sub_dir = fi_dir / "Sub"
+            sub_dir.mkdir(parents=True)
+            (fi_dir / "Pack64VMStep.lean").write_text(_make_lean_src(138), encoding="utf-8")
+            (fi_dir / "Pack64Op.lean").write_text(_make_pack64_op_src(), encoding="utf-8")
+            (fi_dir / "Pack64VM.lean").write_text(
+                "module\npublic import LeanQbe.T.FastInterp.ModA\n"
+                "public import LeanQbe.T.FastInterp.ByteArrayLE\n",
+                encoding="utf-8",
+            )
+            (fi_dir / "ModA.lean").write_text(
+                "module\npublic import LeanQbe.T.FastInterp.Sub.ModB\n",
+                encoding="utf-8",
+            )
+            (sub_dir / "ModB.lean").write_text(
+                "module\npublic import LeanQbe.T.FastInterp.ModA\npublic def ok : Nat := 1\n",
+                encoding="utf-8",
+            )
+            good_poly = (
+                'module\n@[expose, extern c inline "return 0;"]\n'
+                "public def le32 : UInt64 := 0\n"
+            )
+            (fi_dir / "ByteArrayLE.lean").write_text(good_poly, encoding="utf-8")
+            rc, _, err = self._run_captured(["--root", str(root), "--no-warm-fallback"])
+            self.assertEqual(rc, 0, err)
+
+            # Non-allowlisted `@[extern]` inside `ByteArrayLE.lean` must still fail.
+            (fi_dir / "ByteArrayLE.lean").write_text(
+                good_poly + '@[extern "evil"]\npublic def bad : UInt64 := 0\n',
+                encoding="utf-8",
+            )
+            rc_bad, _, err_bad = self._run_captured(["--root", str(root), "--no-warm-fallback"])
+            self.assertEqual(rc_bad, 1, err_bad)
+            self.assertIn("ByteArrayLE.lean", err_bad)
+            self.assertIn("extern", err_bad)
+            (fi_dir / "ByteArrayLE.lean").write_text(good_poly, encoding="utf-8")
+
+            # Deep transitive import hazard (`Pack64VM -> ModA -> Sub.ModB`) must be caught.
+            (sub_dir / "ModB.lean").write_text(
+                "module\npublic unsafe def leak : Nat := 0\n",
+                encoding="utf-8",
+            )
+            rc_deep, _, err_deep = self._run_captured(["--root", str(root), "--no-warm-fallback"])
+            self.assertEqual(rc_deep, 1, err_deep)
+            self.assertIn("ModB.lean", err_deep)
+            self.assertIn("unsafe", err_deep)
+
+    def test_superop_spec_missing_arm_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fi_dir = root / "LeanQbe/T/FastInterp"
+            fi_dir.mkdir(parents=True)
+            (fi_dir / "Pack64VMStep.lean").write_text(_make_lean_src(138), encoding="utf-8")
+            (fi_dir / "Pack64Op.lean").write_text(_make_pack64_op_src(), encoding="utf-8")
+            (fi_dir / "SuperOpSpec.lean").write_text(
+                "public def superTable : Array SuperDesc := #[\n"
+                "  ⟨2, .pair .addI64 .jmp, .none, 0⟩,\n"
+                "  ⟨155, .pair .cmpEq .select, .none, 0⟩\n"
+                "]\n",
+                encoding="utf-8",
+            )
+            rc, _, err = self._run_captured(["--root", str(root), "--source-only"])
+            self.assertEqual(rc, 1, err)
+            self.assertIn(".op155", err)
+            self.assertIn("SuperOpSpec.lean", err)
+
+    def test_warm_ir_dir_honors_xdg_cache_home(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            warm_ir = (
+                Path(td)
+                / "lean-qbe"
+                / "warm-main-wt"
+                / ".lake"
+                / "build"
+                / "ir"
+                / "LeanQbe"
+                / "T"
+                / "FastInterp"
+            )
+            warm_ir.mkdir(parents=True)
+            with mock.patch.dict(
+                os.environ,
+                {"XDG_CACHE_HOME": td, "WARM_MAIN_CACHE_WT": ""},
+            ):
+                self.assertEqual(cpvm.resolve_warm_ir_dir(), warm_ir)
+
+    def test_warm_ir_dir_honors_warm_main_cache_wt_over_xdg(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            xdg_root = base / "xdg"
+            xdg_ir = xdg_root / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "ir" / "LeanQbe" / "T" / "FastInterp"
+            custom_wt = base / "custom_warm_wt"
+            custom_ir = custom_wt / ".lake" / "build" / "ir" / "LeanQbe" / "T" / "FastInterp"
+            xdg_ir.mkdir(parents=True)
+            custom_ir.mkdir(parents=True)
+            with mock.patch.dict(
+                os.environ,
+                {"XDG_CACHE_HOME": str(xdg_root), "WARM_MAIN_CACHE_WT": str(custom_wt)},
+            ):
+                self.assertEqual(cpvm._default_warm_ir_dir(), custom_ir)
+                self.assertEqual(cpvm.resolve_warm_ir_dir(), custom_ir)
+
+    def test_expected_sources_transitive_imports_and_explicit_dir_fallback(self) -> None:
+        live_root = Path(__file__).resolve().parent.parent
+        live_step_deps = {
+            p.name
+            for p in cpvm._expected_sources_for_artifact(
+                Path("Pack64VMStep.c"), live_root, cpvm.find_lean_src(live_root, None)
+            )
+        }
+        for expected in (
+            "Pack64VMStep.lean",
+            "Pack64Op.lean",
+            "Pack64.lean",
+            "SuperOpSpec.lean",
+            "ByteArrayLE.lean",
+            "Pack64StdKernel.lean",
+            "Pack64NatDiv.lean",
+            "Pack64Float64.lean",
+            "Instr.lean",
+            "Descr.lean",
+        ):
+            self.assertIn(expected, live_step_deps)
+        self.assertGreaterEqual(len(live_step_deps), 45)
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo"
+            repo.mkdir()
+            fake_objdump = self._install_fake_objdump(base)
+
+            t0 = int(time.time()) - 10_000
+            fi_dir = repo / "LeanQbe/T/FastInterp"
+            sub_dir = fi_dir / "Sub"
+            sub_dir.mkdir(parents=True)
+            (fi_dir / "Pack64Op.lean").write_text(_make_pack64_op_src(), encoding="utf-8")
+            (fi_dir / "Pack64.lean").write_text("module\n", encoding="utf-8")
+            (fi_dir / "SuperOpSpec.lean").write_text("module\n", encoding="utf-8")
+            (fi_dir / "ByteArrayLE.lean").write_text(
+                "module\npublic import LeanQbe.T.FastInterp.Sub.DeepLeaf\n",
+                encoding="utf-8",
+            )
+            deep_leaf = sub_dir / "DeepLeaf.lean"
+            deep_leaf.write_text("module\npublic def leaf : Nat := 1\n", encoding="utf-8")
+            step_lean = fi_dir / "Pack64VMStep.lean"
+            step_lean.write_text(
+                "module\n"
+                "public import LeanQbe.T.FastInterp.Pack64Op\n"
+                "public import LeanQbe.T.FastInterp.ByteArrayLE\n"
+                + _make_lean_src(138),
+                encoding="utf-8",
+            )
+            vm_lean = fi_dir / "Pack64VM.lean"
+            vm_lean.write_text(
+                "module\npublic import LeanQbe.T.FastInterp.Pack64VMStep\n",
+                encoding="utf-8",
+            )
+            for p in (
+                fi_dir / "Pack64Op.lean",
+                fi_dir / "Pack64.lean",
+                fi_dir / "SuperOpSpec.lean",
+                fi_dir / "ByteArrayLE.lean",
+                deep_leaf,
+                step_lean,
+                vm_lean,
+            ):
+                os.utime(p, (t0, t0))
+
+            ir_dir = repo / ".lake/build/ir/LeanQbe/T/FastInterp"
+            ir_dir.mkdir(parents=True)
+            step_obj = ir_dir / "Pack64VMStep.c.o.export"
+            vm_obj = ir_dir / "Pack64VM.c.o.export"
+            step_obj.write_bytes(b"")
+            vm_obj.write_bytes(b"")
+            os.utime(step_obj, (t0 + 100, t0 + 100))
+            os.utime(vm_obj, (t0 + 100, t0 + 100))
+
+            exp_step = cpvm._expected_sources_for_artifact(step_obj, repo, step_lean)
+            self.assertEqual(exp_step[0], step_lean)
+            self.assertIn(deep_leaf, exp_step)
+            self.assertIn(fi_dir / "ByteArrayLE.lean", exp_step)
+
+            # Fallback artifact target includes Pack64.lean + SuperOpSpec.lean.
+            exp_fallback = {
+                p.name
+                for p in cpvm._expected_sources_for_artifact(
+                    ir_dir / "CustomTarget.c.o", repo, step_lean
+                )
+            }
+            self.assertTrue({"Pack64.lean", "SuperOpSpec.lean", "DeepLeaf.lean"}.issubset(exp_fallback))
+
+            base_args = [
+                "--root",
+                str(repo),
+                "--no-warm-fallback",
+                "--objdump",
+                str(fake_objdump),
+            ]
+            rc, out, err = self._run_captured([*base_args, "--require-built", "--require-fresh"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("object OK", out)
+
+            # Editing deep transitive import `Sub/DeepLeaf.lean` marks Pack64VMStep + Pack64VM stale.
+            deep_leaf.write_text("module\npublic def leaf : Nat := 2\n", encoding="utf-8")
+            os.utime(deep_leaf, (t0 + 500, t0 + 500))
+            rc_stale, _, err_stale = self._run_captured([*base_args, "--require-fresh"])
+            self.assertEqual(rc_stale, 1)
+            self.assertIn("DeepLeaf.lean", err_stale)
+            self.assertIn("Pack64VMStep.c.o.export", err_stale)
+
+            # Explicit external dir fallback resolves local override before repo `LeanQbe/T/FastInterp`.
+            ext_dir = base / "ext_fi"
+            ext_dir.mkdir()
+            ext_step = ext_dir / "Pack64VMStep.lean"
+            ext_leaf = ext_dir / "CustomExt.lean"
+            ext_step.write_text(
+                "module\n"
+                "public import LeanQbe.T.FastInterp.CustomExt\n"
+                "public import LeanQbe.T.FastInterp.ByteArrayLE\n",
+                encoding="utf-8",
+            )
+            ext_leaf.write_text("module\n", encoding="utf-8")
+            ext_deps = cpvm._expected_sources_for_artifact(
+                ext_dir / "Pack64VMStep.c", repo, ext_step, explicit_src=str(ext_step)
+            )
+            self.assertEqual(ext_deps[0], ext_step)
+            self.assertIn(ext_leaf, ext_deps)
+            self.assertIn(fi_dir / "ByteArrayLE.lean", ext_deps)
+            self.assertIn(deep_leaf, ext_deps)
+
+    def test_resolve_warm_main_wt_shared_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            fake_home = base / "home"
+            xdg_dir = base / "xdg"
+            custom_wt = base / "custom_wt"
+            with mock.patch.object(Path, "home", return_value=fake_home):
+                with mock.patch.dict(os.environ, {"WARM_MAIN_CACHE_WT": "", "XDG_CACHE_HOME": ""}):
+                    expected_home = fake_home / ".cache" / "lean-qbe" / "warm-main-wt"
+                    self.assertEqual(_common.resolve_warm_main_wt(), expected_home)
+                    self.assertEqual(
+                        cpvm._default_warm_ir_dir(),
+                        expected_home / ".lake" / "build" / "ir" / "LeanQbe" / "T" / "FastInterp",
+                    )
+                with mock.patch.dict(
+                    os.environ, {"WARM_MAIN_CACHE_WT": "   ", "XDG_CACHE_HOME": str(xdg_dir)}
+                ):
+                    expected_xdg = xdg_dir / "lean-qbe" / "warm-main-wt"
+                    self.assertEqual(_common.resolve_warm_main_wt(), expected_xdg)
+                with mock.patch.dict(
+                    os.environ,
+                    {"WARM_MAIN_CACHE_WT": str(custom_wt), "XDG_CACHE_HOME": str(xdg_dir)},
+                ):
+                    self.assertEqual(_common.resolve_warm_main_wt(), custom_wt)
+                    self.assertEqual(
+                        cpvm._default_warm_ir_dir(),
+                        custom_wt / ".lake" / "build" / "ir" / "LeanQbe" / "T" / "FastInterp",
+                    )
+
+    def test_compile_pack64_c_to_obj_passes_timeout_and_propagates_timeout_expired(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            tc_with_clang = base / "tc_clang"
+            (tc_with_clang / "include" / "lean").mkdir(parents=True)
+            (tc_with_clang / "bin").mkdir(parents=True)
+            (tc_with_clang / "bin" / "clang").write_text("", encoding="utf-8")
+
+            tc_no_clang = base / "tc_no_clang"
+            (tc_no_clang / "include" / "lean").mkdir(parents=True)
+
+            c_path = base / "Pack64VMStep.c"
+            out_obj = base / "Pack64VMStep.c.o"
+            c_path.write_text("// dummy\n", encoding="utf-8")
+
+            # 1. Toolchain clang branch passes bounded timeout and respects explicit override.
+            with mock.patch.object(cpvm, "find_lean_toolchain_dir", return_value=tc_with_clang):
+                with mock.patch.object(cpvm.subprocess, "run") as run_mock:
+                    cpvm.compile_pack64_c_to_obj(c_path, out_obj, base)
+                    self.assertEqual(run_mock.call_count, 1)
+                    self.assertEqual(
+                        run_mock.call_args.kwargs.get("timeout"),
+                        cpvm.COMPILE_C_TIMEOUT_SEC,
+                    )
+                    cpvm.compile_pack64_c_to_obj(c_path, out_obj, base, timeout=7.5)
+                    self.assertEqual(run_mock.call_args.kwargs.get("timeout"), 7.5)
+
+                with mock.patch.object(
+                    cpvm.subprocess,
+                    "run",
+                    side_effect=subprocess.TimeoutExpired(cmd=["clang"], timeout=1.0),
+                ):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        cpvm.compile_pack64_c_to_obj(c_path, out_obj, base, timeout=1.0)
+
+            # 2. Fallback cc/gcc branch passes bounded timeout and propagates TimeoutExpired.
+            with (
+                mock.patch.object(cpvm, "find_lean_toolchain_dir", return_value=tc_no_clang),
+                mock.patch.object(cpvm.shutil, "which", return_value="/usr/bin/gcc"),
+            ):
+                with mock.patch.object(cpvm.subprocess, "run") as run_mock:
+                    cpvm.compile_pack64_c_to_obj(c_path, out_obj, base)
+                    self.assertEqual(run_mock.call_count, 1)
+                    self.assertEqual(
+                        run_mock.call_args.kwargs.get("timeout"),
+                        cpvm.COMPILE_C_TIMEOUT_SEC,
+                    )
+
+                with mock.patch.object(
+                    cpvm.subprocess,
+                    "run",
+                    side_effect=subprocess.TimeoutExpired(cmd=["gcc"], timeout=1.0),
+                ):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        cpvm.compile_pack64_c_to_obj(c_path, out_obj, base, timeout=1.0)
+
+    def test_all_subprocess_calls_specify_timeout(self) -> None:
+        src = Path(cpvm.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        missing: list[int] = []
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "subprocess"
+                and node.func.attr in ("run", "check_output", "check_call", "call")
+            ):
+                if not any(kw.arg == "timeout" for kw in node.keywords):
+                    missing.append(node.lineno)
+        self.assertEqual(missing, [], f"subprocess call(s) missing timeout=: lines {missing}")
 
 
 if __name__ == "__main__":

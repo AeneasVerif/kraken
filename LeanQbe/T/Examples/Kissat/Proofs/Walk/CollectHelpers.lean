@@ -26,6 +26,8 @@ Shared memory predicates, BitVec/Nat arithmetic lemmas, and Loop 2 proof for
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Walk
 
@@ -84,7 +86,7 @@ private theorem arenaScanRefs_next_uncond {ar : List (BitVec 32)} {alen : Nat} :
       r ∈ arenaScanRefs ar alen pos fuel →
       arenaNextOff ar alen r + 3 ≤ alen →
       arenaNextOff ar alen r ∈ arenaScanRefs ar alen pos fuel
-  | 0, _, _, _, hr, _ => by simp [arenaScanRefs] at hr
+  | 0, _, _, _, hr, _ => by simp only [arenaScanRefs, List.not_mem_nil] at hr
   | fuel + 1, pos, r, hfl, hr, hmore => by
     unfold arenaScanRefs at hr ⊢; split at hr
     · rename_i hle
@@ -94,9 +96,11 @@ private theorem arenaScanRefs_next_uncond {ar : List (BitVec 32)} {alen : Nat} :
       · right
         cases fuel with
         | zero => omega
-        | succ f' => unfold arenaScanRefs; simp [hmore]
+        | succ f' =>
+          unfold arenaScanRefs
+          simp only [hmore, ↓reduceIte, List.mem_cons, true_or]
       · exact Or.inr (arenaScanRefs_next_uncond (by omega) hrest hmore)
-    · simp at hr
+    · simp only [List.not_mem_nil] at hr
 
 private theorem arenaNextOff_lt_size_le {ar : List (BitVec 32)} {alen r : Nat}
     (h3 : r + 3 ≤ alen) (hlt : arenaNextOff ar alen r < alen) :
@@ -191,7 +195,7 @@ private theorem collect_mark_garb_pres {cv alen cref : Nat} {ar : List (BitVec 3
       have hdrop : (ar'.drop (r + 3)).take (arenaClauseSize ar r) =
           (ar.drop (r + 3)).take (arenaClauseSize ar r) := by
         apply List.ext_getElem
-        · simp [hlen']
+        · simp only [List.length_take, List.length_drop, hlen']
         · intro j hj1 hj2
           simp only [List.getElem_take, List.getElem_drop, ar', List.getElem_set]
           split
@@ -295,19 +299,19 @@ public theorem collect_bv64_2200_shl1 {x : BitVec 64} (hx : 2200 + 2 * x.toNat <
     (2200#64 + (x <<< (1 : Nat))).toNat = 2200 + 2 * x.toNat := by
   have h1 : (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-  bv_omega
+  wnf_omega
 
 public theorem collect_bv64_2200_shl1_1 {x : BitVec 64} (hx : 2200 + 2 * x.toNat + 1 < 2 ^ 64) :
     (2200#64 + (x <<< (1 : Nat)) + 1#64).toNat = 2200 + 2 * x.toNat + 1 := by
   have h1 : (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-  bv_omega
+  wnf_omega
 
 public theorem collect_arenaSkipShrk_le (ar : List (BitVec 32)) (alen p k : Nat)
     (hp : p ≤ alen) :
     Spec.Arena.arenaSkipShrk ar alen p k ≤ alen := by
   induction k generalizing p with
-  | zero => simp [Spec.Arena.arenaSkipShrk]; omega
+  | zero => unfold Spec.Arena.arenaSkipShrk; exact Nat.min_le_right p alen
   | succ k ih =>
     unfold Spec.Arena.arenaSkipShrk
     split
@@ -371,8 +375,8 @@ private theorem collect_arena_j_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (collectArenaJExpr hp cref two_v h.values h.arena hdr csz Js_out)
       mA := by
   subst hhdr_eq
-  have hcr_ar : cref.toNat < ar.length := by omega
-  have hcr_idx : (cref * 4#64).toNat / 4 = cref.toNat := by bv_omega
+  have hcr_ar : cref.toNat < ar.length := by wnf_omega
+  have hcr_idx : (cref * 4#64).toNat / 4 = cref.toNat := by wnf_omega
   have hhdr_eq : ar[(cref * 4#64).toNat / 4]?.getD 0#32 = ar[cref.toNat]?.getD 0#32 := by
     rw [hcr_idx]
   refine wp_loop_inv
@@ -389,8 +393,8 @@ private theorem collect_arena_j_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hj_lt : j.toNat < csz.toNat := by assumption
             have har_j : (cref + 3#64 + j.setWidth 64).toNat < ar.length := by
               have hjw := j.isLt
-              have hc_e : cref.toNat + 3 + csz.toNat < 2 ^ 64 := by omega
-              bv_omega
+              have hc_e : cref.toNat + 3 + csz.toNat < 2 ^ 64 := by wnf_omega
+              wnf_omega
             refine wp_join_group
               (fun (_rs, un2, ()) m2 =>
                 un2.toNat ≤ j.toNat + 1 ∧ m2 = mA)
@@ -398,10 +402,10 @@ private theorem collect_arena_j_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rw [hm2, Blocks.get_here]
                 sym =>
                   fsteps_nogrp
-                  · ftactic => have hjw := j.isLt; bv_omega
+                  · ftactic => have hjw := j.isLt; wnf_omega
                   · ftactic =>
                       have hjw := j.isLt
-                      exact ⟨by bv_omega, by bv_omega, rfl⟩)
+                      exact ⟨by wnf_omega, by wnf_omega, rfl⟩)
               (fun _ _ => by
                 sym =>
                   fsteps_nogrp
@@ -434,8 +438,9 @@ private theorem collect_arena_j_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               have hpres : CollectArenaPres h.cur_vars.toNat h.arena_len.toNat
                                   ar ar' := by
                                 rw [har'_eq']
-                                exact collect_mark_garb_pres (by omega) hcr_ref
-                                  (by omega) (by unfold arenaClauseSize; rw [← hcsz_eq]; omega)
+                                exact collect_mark_garb_pres (by wnf_omega) hcr_ref
+                                  (by wnf_omega)
+                                  (by unfold arenaClauseSize; rw [← hcsz_eq]; wnf_omega)
                               exact hJs true un_cnt j (ag + 3#64 + csz.setWidth 64) ni4 ar' m4
                                 (fun hf => absurd hf (by decide))
                                 (fun _ => ⟨har'_eq', har'_len, hpres⟩) hm4)
@@ -478,11 +483,11 @@ private theorem collect_arena_j_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             · ftactic =>
                                 exact ⟨by
                                   change (un_cnt.toNat + 1) % 2 ^ 64 ≤ j.toNat + 1
-                                  rw [Nat.mod_eq_of_lt (by omega)]; omega, rfl⟩
-                            · ftactic => exact ⟨by omega, rfl⟩)
-                  · ftactic => exact ⟨by omega, rfl⟩)
+                                  rw [Nat.mod_eq_of_lt (by wnf_omega)]; wnf_omega, rfl⟩
+                            · ftactic => exact ⟨by wnf_omega, rfl⟩)
+                  · ftactic => exact ⟨by wnf_omega, rfl⟩)
         · ftactic =>
-            exact hJs false un_cnt j ag ni ar mA (fun _ => ⟨rfl, rfl, rfl, by omega⟩)
+            exact hJs false un_cnt j ag ni ar mA (fun _ => ⟨rfl, rfl, rfl, by wnf_omega⟩)
               (fun ht => absurd ht (by decide)) hmA)
 
 /-- C0 AST of Loop 2 (`while (cref + 3 <= alen && !full)`) + return in `collect_clauses`. -/
@@ -490,14 +495,6 @@ public noncomputable abbrev collectArenaLoopExpr (hp two_v scap alen vals arena 
   i64)
     (full0 : Val .bool) : Expr Val Cont [i64] :=
   collectArenaLoopSub hp scap two_v alen vals arena scr ncl0 tot0 full0
-
-private theorem collect_cref_mul4_div4 {cref : BitVec 64} {al : Nat}
-    (h1 : cref.toNat ≤ al) (h2 : al < 2 ^ 30) :
-    (cref * 4#64).toNat / 4 = cref.toNat := by bv_omega
-
-private theorem collect_cref2_mul4_div4 {cref : BitVec 64} {al : Nat}
-    (h1 : cref.toNat + 3 ≤ al) (h2 : al < 2 ^ 30) :
-    ((cref + 2#64) * 4#64).toNat / 4 = cref.toNat + 2 := by bv_omega
 
 private theorem list_getElem_eq_getD {α : Type _} [Inhabited α] (xs : List α) {i j : Nat}
     (hi : i < xs.length) (hij : i = j) (d : α) :
@@ -543,15 +540,15 @@ private theorem collect_arena_j_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         obtain ⟨_, har'len, hpres⟩ := ht rfl
         exact hJs_r (true, un_cnt, j, ()) m'
           ⟨ag', ni', ar', har'len.trans har_len, hpres, fun h => absurd h (by decide), hm'⟩
-      · have hrf : rsat = false := by cases rsat <;> simp at hr ⊢
+      · have hrf : rsat = false := by cases rsat; rfl; exact absurd rfl hr
         subst hrf
         obtain ⟨hag', hni', har', hun_le⟩ := hf rfl
         have hcsz_le : (arA[i2]'hi2).toNat ≤ h.arena_len.toNat := by
-          have := (arA[i2]'hi2).isLt; omega
+          have := (arA[i2]'hi2).isLt; wnf_omega
         exact hJs_r (false, un_cnt, j, ()) m'
           ⟨ag', ni', ar', by rw [har']; exact har_len,
             by rw [har']; exact collectArenaPres_refl,
-            fun _ => by omega, hm'⟩
+            fun _ => by wnf_omega, hm'⟩
 
 /-- Soundness of Loop 2 + return for `kissat_walk_collect_clauses`. -/
 public theorem collect_arena_loop_wp (Γ : Env)
@@ -631,8 +628,11 @@ public theorem collect_arena_loop_wp (Γ : Env)
                 0 ∈ arenaClauseRefs vs.arena h.arena_len.toNat := fun h3 => by
               unfold arenaClauseRefs
               cases hal : h.arena_len.toNat with
-              | zero => omega
-              | succ f => unfold arenaScanRefs; simp [← hal, h3]
+              | zero => wnf_omega
+              | succ f =>
+                unfold arenaScanRefs
+                rw [← hal]
+                simp only [h3, ↓reduceIte, List.mem_cons, true_or]
             exact ⟨h.arena_garbage, h.num_irred, vs.arena, scrE, rfl, hscrE, Nat.zero_le _,
               h0_mem, collectArenaPres_refl, hokE, hmE⟩)
         (fun _ ⟨nclA, totA, fullA, cref, ⟨⟩⟩ mA
@@ -647,12 +647,10 @@ public theorem collect_arena_loop_wp (Γ : Env)
                 have hc0 : (cref + 3#64).toNat ≤ h.arena_len.toNat := by assumption
                 have hc_le : cref.toNat + 3 ≤ h.arena_len.toNat := by
                   rwa [BitVec.toNat_add, BitVec.toNat_ofNat,
-                    Nat.mod_eq_of_lt (by omega)] at hc0
+                    Nat.mod_eq_of_lt (by wnf_omega)] at hc0
                 have hcr_ref : cref.toNat ∈ arenaClauseRefs arA h.arena_len.toNat :=
                   hcr_ref_imp hc_le
-                have hcr2_lt :
-                    (cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 < arA.length := by
-                  omega
+                have hcr2_lt : cref.toNat + 2 < arA.length := by wnf_omega
                 refine wp_join_group
                       (fun (ncl1, tot1, full1, ()) m1 =>
                         ∃ ag1 ni1 ar1 scr1, ar1.length = vs.arena.length ∧
@@ -670,7 +668,7 @@ public theorem collect_arena_loop_wp (Γ : Env)
                             have h1_cap : h1.arena_cap = h.arena_cap := by cases h; rfl
                             have harok : ArenaOk h1 ar1 :=
                               ⟨h1_len ▸ h1_cap ▸ hal_le, h1_cap ▸ har1.trans har_len,
-                                by rw [h1_cap]; omega⟩
+                                by rw [h1_cap]; wnf_omega⟩
                             have hm1' : (Eq (h1.At hp) ⋆ array (t := i32) h1.arena ar1 ⋆
                                 (array (t := i8) h.values vs.values ⋆
                                   array (t := i32) h.watch_vec vs.watch_vec ⋆
@@ -699,65 +697,66 @@ public theorem collect_arena_loop_wp (Γ : Env)
                                     · rw [h1_len]; exact collect_arenaNextOff_le _ _ _
                                     · rw [h1_len]
                                       exact Nat.lt_of_le_of_lt
-                                        (collect_arenaNextOff_le _ _ _) (by omega)
+                                        (collect_arenaNextOff_le _ _ _) (by wnf_omega)
                                   have hnc_gt : cref.toNat < nc.toNat := by
                                     have hc_n : ¬ arenaNextOff ar1 h1.arena_len.toNat
                                         (cref.toNat % 2 ^ 32) % 2 ^ 32 % 2 ^ 64 ≤
                                         cref.toNat := by assumption
                                     have hcr_32 : cref.toNat % 2 ^ 32 = cref.toNat :=
-                                      Nat.mod_eq_of_lt (by omega)
+                                      Nat.mod_eq_of_lt (by wnf_omega)
                                     rw [h1_len, hcr_32, Nat.mod_eq_of_lt (by
                                         have := collect_arenaNextOff_le ar1 h.arena_len.toNat
                                           cref.toNat
-                                        omega),
+                                        wnf_omega),
                                       Nat.mod_eq_of_lt (by
                                         have := collect_arenaNextOff_le ar1 h.arena_len.toNat
                                           cref.toNat
-                                        omega)] at hc_n
+                                        wnf_omega)] at hc_n
                                     dsimp only [nc]
                                     rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth, hcr_32, h1_len,
                                       Nat.mod_eq_of_lt (by
                                         have := collect_arenaNextOff_le ar1 h.arena_len.toNat
                                           cref.toNat
-                                        omega)]
-                                    omega
+                                        wnf_omega)]
+                                    wnf_omega
                                   have hnc64_le : (nc.setWidth 64).toNat ≤ h.arena_len.toNat := by
-                                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega)]
                                     exact hnc_le
                                   have hlt_meas :
                                       (if full1 = true then 0 else 1) +
                                         (h.arena_len.toNat - (nc.setWidth 64).toNat) <
                                       (if fullA = true then 0 else 1) +
                                         (h.arena_len.toNat - cref.toNat) := by
-                                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega),
+                                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega),
                                       hfullA_f]
-                                    cases full1 <;> simp <;> omega
+                                    cases full1 <;> simp only [↓reduceIte, Bool.false_eq_true] <;>
+                                      wnf_omega
                                   exact hlt_meas
                               · ftactic =>
                                   let nc := BitVec.ofNat 32
                                     (arenaNextOff ar1 h1.arena_len.toNat (cref.setWidth 32).toNat)
                                   have hcr_32 : cref.toNat % 2 ^ 32 = cref.toNat :=
-                                    Nat.mod_eq_of_lt (by omega)
+                                    Nat.mod_eq_of_lt (by wnf_omega)
                                   have hnc_val : nc.toNat =
                                       arenaNextOff ar1 h.arena_len.toNat cref.toNat := by
                                     dsimp only [nc]
                                     rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth, hcr_32, h1_len,
                                       Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
-                                        (collect_arenaNextOff_le _ _ _) (by omega))]
+                                        (collect_arenaNextOff_le _ _ _) (by wnf_omega))]
                                   have hnc_le : nc.toNat ≤ h.arena_len.toNat := by
                                     rw [hnc_val]; exact collect_arenaNextOff_le _ _ _
                                   have hnc64_le : (nc.setWidth 64).toNat ≤ h.arena_len.toNat := by
-                                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega)]
                                     exact hnc_le
                                   have hnc_ref : (nc.setWidth 64).toNat + 3 ≤ h.arena_len.toNat →
                                       (nc.setWidth 64).toNat ∈
                                         arenaClauseRefs ar1 h.arena_len.toNat := fun h3 => by
                                     have heq : (nc.setWidth 64).toNat =
                                         arenaNextOff ar1 h.arena_len.toNat cref.toNat := by
-                                      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega),
+                                      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by wnf_omega),
                                         hnc_val]
                                     rw [heq] at h3 ⊢
-                                    exact arenaScanRefs_next_uncond (by omega) hcr_ref1 h3
+                                    exact arenaScanRefs_next_uncond (by wnf_omega) hcr_ref1 h3
                                   refine ⟨ag1, ni1, ar1, scr1, har1, hscr1, hnc64_le, hnc_ref,
                                     hpresA1, hok1, ?_⟩
                                   exact by framecalc using hm1')
@@ -765,20 +764,16 @@ public theorem collect_arena_loop_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              let csz := arA[(cref.toNat + 2) % 2 ^ 64 *
-                                (4 % 2 ^ 64) % 2 ^ 64 / 4]'hcr2_lt
+                              let csz := arA[cref.toNat + 2]'hcr2_lt
                               have hcsz_ge3 : 3 ≤ csz.toNat := by assumption
                               have hcsz_le : csz.toNat ≤ h.arena_len.toNat := by
                                 have hc1 : csz.toNat % 2 ^ 64 ≤ h.arena_len.toNat := by assumption
                                 have := csz.isLt
-                                rwa [Nat.mod_eq_of_lt (by omega)] at hc1
+                                rwa [Nat.mod_eq_of_lt (by wnf_omega)] at hc1
                               have hc_e : (cref.toNat + 3 + csz.toNat) % 2 ^ 64 ≤
                                   h.arena_len.toNat := by assumption
                               have hcsz_eq_a : csz = arA[cref.toNat + 2]?.getD 0#32 :=
-                                list_getElem_eq_getD arA hcr2_lt (by
-                                  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl,
-                                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                                  omega) 0#32
+                                list_getElem_eq_getD arA hcr2_lt rfl 0#32
                               refine wp_join_group
                                 (fun (p_r : Tup Val [.bool, i64, i32]) mJ =>
                                   let (rsat, un_cnt, _jo, ()) := p_r
@@ -837,10 +832,11 @@ public theorem collect_arena_loop_wp (Γ : Env)
                                                           h.scratch_cap.toNat := by
                                                         have hc0 : ¬ h.scratch_cap.toNat <
                                                             un_cnt.toNat := by assumption
-                                                        omega
+                                                        wnf_omega
                                                       have hc1 : ¬ h.scratch_cap.toNat <
                                                           (nclA.toNat + 1) % 2 ^ 64 := by
-                                                        rw [Nat.mod_eq_of_lt (by omega)]; omega
+                                                        rw [Nat.mod_eq_of_lt (by wnf_omega)]
+                                                        wnf_omega
                                                       have hc2 : ¬ h.scratch_cap.toNat <
                                                           (totA.toNat + un_cnt.toNat) % 2 ^ 64 := by
                                                         assumption
@@ -851,7 +847,7 @@ public theorem collect_arena_loop_wp (Γ : Env)
                                                         assumption
                                                       have hbd := collect_arena_bounds hsc hnclA
                                                         htotA h_un_sc hc1 hc2 hc3
-                                                      refine ⟨pk2, by omega, ?_,
+                                                      refine ⟨pk2, by wnf_omega, ?_,
                                                         by framecalc using hm2⟩
                                                       intro _
                                                       change (nclA + 1#64).toNat ≤ _ ∧
@@ -863,29 +859,22 @@ public theorem collect_arena_loop_wp (Γ : Env)
                                                         rw [BitVec.toNat_add,
                                                           show (1#64 : BitVec 64).toNat = 1
                                                             from rfl,
-                                                          Nat.mod_eq_of_lt (by omega)]
+                                                          Nat.mod_eq_of_lt (by wnf_omega)]
                                                       have hta' : (totA + un_cnt).toNat =
                                                           totA.toNat + un_cnt.toNat := by
                                                         rw [BitVec.toNat_add,
-                                                          Nat.mod_eq_of_lt (by omega)]
+                                                          Nat.mod_eq_of_lt (by wnf_omega)]
                                                       rw [hna', hta']
                                                       exact ⟨hbd.1, hbd.2.1, hbd.2.2.2⟩)
                                         · ftactic => exact ⟨scrA, hscrA, hokA, hmJ⟩))
                                 (fun Js_r hJs_r => by
-                                  have hmul1 : (cref * 4#64).toNat / 4 = cref.toNat :=
-                                    collect_cref_mul4_div4 hcr_le (by omega)
-                                  have hmul2 : ((cref + 2#64) * 4#64).toNat / 4 = cref.toNat + 2 :=
-                                    collect_cref2_mul4_div4 hc_le (by omega)
-                                  have hi1 : (cref * 4#64).toNat / 4 < arA.length := by
-                                    rw [hmul1]; omega
-                                  have hi2 : ((cref + 2#64) * 4#64).toNat / 4 < arA.length := by
-                                    rw [hmul2]; omega
-                                  have heq2 := list_getElem_eq_getD arA hi2 hmul2 0#32
-                                  exact collect_arena_j_call_wp hi1 hi2 hmul1 hmul2
+                                  have hi1 : cref.toNat < arA.length := by wnf_omega
+                                  have heq2 := list_getElem_eq_getD arA hcr2_lt rfl 0#32
+                                  exact collect_arena_j_call_wp hi1 hcr2_lt rfl rfl
                                     hvals_len harA har_len hal_le hcv_le h2v
                                     (by rw [heq2, ← hcsz_eq_a]; exact hc_e) hcr_le
                                     (by rw [heq2, ← hcsz_eq_a]; exact hcsz_ge3)
-                                    hcr_ref (by omega) hmA Js_r hJs_r)
+                                    hcr_ref (by wnf_omega) hmA Js_r hJs_r)
                           · ftactic =>
                               exact ⟨agA, niA, arA, scrA, harA, hscrA, collectArenaPres_refl,
                                 hokA, hmA⟩
@@ -934,7 +923,7 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       Js_exit (ncl', tot', full', ()) m') :
     wp Γ Q X (collectWatchKExpr ncl0 tot0 full0 offv we h.scratch_cap (h.cur_vars <<< 1)
       h.values h.watch_stk h.scratch_buf lit0 Js_exit) mL := by
-  have h2_lit0 : lit0.toNat < vs.values.length := by omega
+  have h2_lit0 : lit0.toNat < vs.values.length := by wnf_omega
   refine wp_loop_inv
       (Inv := fun (nclK, totK, fullK, k, ()) mK =>
         ∃ scrK, scrK.length = vs.scratch_buf.length ∧
@@ -946,7 +935,7 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (fun _ _ => by
         sym =>
           fsteps_nogrp
-          ftactic => exact ⟨scrL, hscrL, by omega, hokL, hmL⟩)
+          ftactic => exact ⟨scrL, hscrL, by wnf_omega, hokL, hmL⟩)
       (fun _ ⟨nclK, totK, fullK, k, ⟨⟩⟩ mK ⟨scrK, hscrK, hk_le, hokK, hmK⟩ ihK => by
         sym =>
           fsteps_nogrp
@@ -954,13 +943,13 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · ftactic =>
               have hk_lt : k.toNat < h.wcap.toNat := by
                 have hc_k : k.toNat < we.toNat := by assumption
-                omega
+                wnf_omega
               have hfullK_f : fullK = false := by
                 cases fullK
                 · rfl
                 · exact absurd (by assumption : (true : Bool) = false) (by decide)
               obtain ⟨hnclK, htotK, hfitK⟩ := hokK hfullK_f
-              have hk1 : (k + 1 : BitVec 64).toNat = k.toNat + 1 := by bv_omega
+              have hk1 : (k + 1 : BitVec 64).toNat = k.toNat + 1 := by wnf_omega
               refine wp_join_group
                 (fun (ncl1, tot1, full1, k1, ()) m1 =>
                   ∃ scr1, scr1.length = vs.scratch_buf.length ∧
@@ -970,7 +959,9 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (fun _ ⟨ncl1, tot1, full1, k1, ⟨⟩⟩ m1 ⟨scr1, hscr1, hk1_gt, hk1_le, hok1, hm1⟩ => by
                   sym =>
                     fsteps_nogrp
-                    · ftactic => cases full1 <;> rw [hfullK_f] <;> simp <;> omega
+                    · ftactic =>
+                        cases full1 <;> rw [hfullK_f] <;>
+                          simp only [↓reduceIte, Bool.false_eq_true] <;> wnf_omega
                     · ftactic => exact ⟨scr1, hscr1, hk1_le, hok1, hm1⟩)
                 (fun _ _ => by
                   sym =>
@@ -984,7 +975,7 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           (fun _ ⟨nclB, totB, fullB, ⟨⟩⟩ mB ⟨scrB, hscrB, hokB, hmB⟩ => by
                             sym =>
                               fsteps_nogrp
-                              ftactic => exact ⟨scrB, hscrB, by omega, by omega, hokB, hmB⟩)
+                              ftactic => exact ⟨scrB, hscrB, by wnf_omega, by wnf_omega, hokB, hmB⟩)
                           (fun _ _ => by
                             sym =>
                               fsteps_nogrp
@@ -1013,7 +1004,7 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                 rename_i m_st pk2 hpk2 hpk2l hm2
                                                 have hc1 : ¬ h.scratch_cap.toNat <
                                                     (nclK.toNat + 1) % 2 ^ 64 := by
-                                                  rw [Nat.mod_eq_of_lt (by omega)]; omega
+                                                  rw [Nat.mod_eq_of_lt (by wnf_omega)]; wnf_omega
                                                 have hc2 : ¬ h.scratch_cap.toNat <
                                                     (totK.toNat + 2) % 2 ^ 64 := by assumption
                                                 have hc3 : ¬ h.scratch_cap.toNat <
@@ -1022,12 +1013,12 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                   assumption
                                                 have hbd := collect_bin_bounds hsc hnclK htotK
                                                   hc1 hc2 hc3
-                                                refine ⟨pk2, by omega, fun _ => ?_,
+                                                refine ⟨pk2, by wnf_omega, fun _ => ?_,
                                                   by framecalc using hm2⟩
                                                 have hna : (nclK + 1).toNat = nclK.toNat + 1 := by
-                                                  bv_omega
+                                                  wnf_omega
                                                 have hta : (totK + 2).toNat = totK.toNat + 2 := by
-                                                  bv_omega
+                                                  wnf_omega
                                                 rw [hna, hta]
                                                 exact ⟨hbd.1, hbd.2.1, hbd.2.2.2⟩))
                                     (fun _ _ => by
@@ -1053,8 +1044,8 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               fsteps_nogrp
                               · ftactic =>
                                   have hc_lt : (k + 1#64).toNat < we.toNat := by assumption
-                                  exact ⟨rfl, by bv_omega, by bv_omega⟩
-                              · ftactic => exact ⟨rfl, by omega, by omega⟩))
+                                  exact ⟨rfl, by wnf_omega, by wnf_omega⟩
+                              · ftactic => exact ⟨rfl, by wnf_omega, by wnf_omega⟩))
           · ftactic => exact ⟨scrK, hscrK, hokK, hmK⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

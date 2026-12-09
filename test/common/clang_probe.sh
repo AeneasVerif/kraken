@@ -8,7 +8,7 @@
 
 _TEST_COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${ROOT:-$(cd "$_TEST_COMMON_DIR/../.." && pwd)}"
-if ! declare -F leanqbe_resolve_toolchain_dir >/dev/null 2>&1; then
+if ! declare -F leanqbe_write_clang_wrapper >/dev/null 2>&1; then
   # shellcheck source=scripts/common.sh
   source "$ROOT/scripts/common.sh"
 fi
@@ -25,14 +25,7 @@ leanqbe_probe_clang() {
     esac
   done
 
-  RAW_CLANG="$(command -v clang || true)"
-  if [ -z "$RAW_CLANG" ]; then
-    local tc_dir=""
-    tc_dir="$(leanqbe_resolve_toolchain_dir "$ROOT" 2>/dev/null || true)"
-    if [ -n "$tc_dir" ] && [ -x "$tc_dir/bin/clang" ]; then
-      RAW_CLANG="$tc_dir/bin/clang"
-    fi
-  fi
+  RAW_CLANG="$(leanqbe_resolve_clang "$ROOT" 2>/dev/null || true)"
 
   GCC_INC_DIR="$(gcc -print-file-name=include 2>/dev/null || true)"
   HAS_CLANG=0
@@ -49,18 +42,15 @@ leanqbe_probe_clang() {
   if [ -n "$RAW_CLANG" ]; then
     HAS_CLANG=1
     CLANG_BIN="$RAW_CLANG"
-    if ! echo '#include <stddef.h>' | "$RAW_CLANG" -x c - -fsyntax-only >/dev/null 2>&1 \
+    leanqbe_clang_extra_flags_array CLANG_STDDEF_FLAGS "$RAW_CLANG" "$ROOT"
+    if ! echo '#include <stddef.h>' | "$RAW_CLANG" ${CLANG_STDDEF_FLAGS[@]+"${CLANG_STDDEF_FLAGS[@]}"} -x c - -fsyntax-only >/dev/null 2>&1 \
         && [ -n "$GCC_INC_DIR" ] && [ -d "$GCC_INC_DIR" ]; then
-      CLANG_STDDEF_FLAGS=(-isystem "$GCC_INC_DIR")
+      CLANG_STDDEF_FLAGS+=(-isystem "$GCC_INC_DIR")
     fi
     if [ "$wrap_path" -eq 1 ]; then
       mkdir -p "$out_dir/bin"
       if [ "${#CLANG_STDDEF_FLAGS[@]}" -gt 0 ]; then
-        cat > "$out_dir/bin/clang" <<EOF
-#!/usr/bin/env bash
-exec "$RAW_CLANG" -isystem "$GCC_INC_DIR" "\$@"
-EOF
-        chmod +x "$out_dir/bin/clang"
+        leanqbe_write_clang_wrapper "$out_dir/bin/clang" "$RAW_CLANG" "${CLANG_STDDEF_FLAGS[@]}"
         export PATH="$out_dir/bin:$PATH"
         CLANG_BIN="$out_dir/bin/clang"
       elif ! command -v clang >/dev/null 2>&1; then

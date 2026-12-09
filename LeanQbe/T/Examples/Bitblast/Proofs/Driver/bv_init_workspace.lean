@@ -28,6 +28,7 @@ including `bvInitFitsCond` sufficiency, `ht_slots` budget loop, region partition
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
@@ -44,6 +45,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Validate
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 c0_subexpr! initHtLoopSub from bv_init_workspace_body at
   [letSkip 1, jnzF, callSkip 5, letSkip 1, jnzF, letSkip 17, jnzF, letSkip 2, jnzF,
@@ -89,23 +92,14 @@ private theorem bv64_ofNat_sw32 {n : Nat} (hlt : n < 2 ^ 32) :
     (BitVec.ofNat 64 n).setWidth 32 = BitVec.ofNat 32 n := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.mod_eq_of_lt hlt]
-
-local macro "wnf_pow_omega" : tactic => `(tactic| (
-  wnf
-  try simp only [
-    show (2 ^ OfNat.ofNat 1 : Nat) = 2 from rfl,
-    show (2 ^ OfNat.ofNat 2 : Nat) = 4 from rfl,
-    show (2 ^ OfNat.ofNat 3 : Nat) = 8 from rfl,
-    show (2 ^ OfNat.ofNat 5 : Nat) = 32 from rfl] at *
-  try omega))
+    Nat.mod_eq_of_lt (by c0_grind : n < 2 ^ 64), Nat.mod_eq_of_lt hlt]
 
 private theorem spec_align8_ge (n : Nat) : n ≤ Spec.align8 n := by
-  unfold Spec.align8; omega
+  unfold Spec.align8; c0_grind
 
 private theorem align8_lt_of_u32 (x : Nat) (hx : x < 2 ^ 32) :
     Spec.align8 (4 * x) < 2 ^ 35 := by
-  unfold Spec.align8; omega
+  unfold Spec.align8; c0_grind
 
 private theorem bv64_align8_u32 (x : Nat) (hx : x < 2 ^ 32) :
     (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< 2 + 7#64 &&& ~~~7#64).toNat =
@@ -118,20 +112,20 @@ private theorem bv64_align8_u32 (x : Nat) (hx : x < 2 ^ 32) :
     have hm : (~~~7#64 : BitVec 64).getLsbD i = decide (3 ≤ i) := by revert i; decide
     rw [hm]
     by_cases h3 : i < 3
-    · simp [h3, show ¬ 3 ≤ i by omega]
-    · simp [show 3 ≤ i by omega, hi, h3]
+    · simp [h3, show ¬ 3 ≤ i by c0_grind]
+    · simp [show 3 ≤ i by c0_grind, hi, h3]
   have hw_nat : w.toNat = 4 * x + 7 := by
     dsimp only [w]
     rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
       Nat.shiftLeft_eq, show (7#64 : BitVec 64).toNat = 7 from rfl,
-      Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (by omega : x < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : x * 2 ^ 2 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : x * 4 + 7 < 2 ^ 64)]
-    omega
+      Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (by c0_grind : x < 2 ^ 64),
+      Nat.mod_eq_of_lt (by c0_grind : x * 2 ^ 2 < 2 ^ 64),
+      Nat.mod_eq_of_lt (by c0_grind : x * 4 + 7 < 2 ^ 64)]
+    c0_grind
   rw [hw_and, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
     Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 3 = 8 from rfl, hw_nat,
-    Nat.mod_eq_of_lt (by omega : (4 * x + 7) / 8 * 8 < 2 ^ 64)]
-  unfold Spec.align8; omega
+    Nat.mod_eq_of_lt (by c0_grind : (4 * x + 7) / 8 * 8 < 2 ^ 64)]
+  unfold Spec.align8; c0_grind
 
 private theorem bv64_align8_bv (x : Nat) (hx : x < 2 ^ 32) :
     (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
@@ -140,35 +134,35 @@ private theorem bv64_align8_bv (x : Nat) (hx : x < 2 ^ 32) :
   apply BitVec.eq_of_toNat_eq
   rw [show (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
       ~~~(7 : BitVec 64)).toNat = Spec.align8 (4 * x) from bv64_align8_u32 x hx,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : Spec.align8 (4 * x) < 2 ^ 64)]
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by c0_grind : Spec.align8 (4 * x) < 2 ^ 64)]
 
 private theorem bv64_ofNat_ushr5 (rem : Nat) (hrem : rem < 2 ^ 64) :
     BitVec.ofNat 64 rem >>> OfNat.ofNat 5 = BitVec.ofNat 64 (rem / 32) := by
-  apply BitVec.eq_of_toNat_eq; wnf_pow_omega
+  apply BitVec.eq_of_toNat_eq; wnf; rfl
 
 private theorem bv64_ofNat_ushr2 (x : Nat) (hx : x < 2 ^ 64) :
     BitVec.ofNat 64 x >>> OfNat.ofNat 2 = BitVec.ofNat 64 (x / 4) := by
-  apply BitVec.eq_of_toNat_eq; wnf_pow_omega
+  apply BitVec.eq_of_toNat_eq; wnf; rfl
 
 private theorem bv64_ofNat_ushr1 (x : Nat) (hx : x < 2 ^ 64) :
     BitVec.ofNat 64 x >>> OfNat.ofNat 1 = BitVec.ofNat 64 (x / 2) := by
-  apply BitVec.eq_of_toNat_eq; wnf_pow_omega
+  apply BitVec.eq_of_toNat_eq; wnf; rfl
 
 private theorem bv64_ofNat_shl1 (x : Nat) (hx : x < 2 ^ 30) :
     BitVec.ofNat 64 x <<< OfNat.ofNat 1 = BitVec.ofNat 64 (2 * x) := by
-  apply BitVec.eq_of_toNat_eq; wnf_pow_omega
+  apply BitVec.eq_of_toNat_eq; wnf; rfl
 
 private theorem bv64_ofNat_shl2 (x : Nat) (hx : 4 * x < 2 ^ 64) :
     BitVec.ofNat 64 x <<< OfNat.ofNat 2 = BitVec.ofNat 64 (4 * x) := by
-  apply BitVec.eq_of_toNat_eq; wnf_pow_omega
+  apply BitVec.eq_of_toNat_eq; wnf; rfl
 
 private theorem bv64_ofNat_shl3 (x : Nat) (hx : 8 * x < 2 ^ 64) :
     BitVec.ofNat 64 x <<< OfNat.ofNat 3 = BitVec.ofNat 64 (8 * x) := by
-  apply BitVec.eq_of_toNat_eq; wnf_pow_omega
+  apply BitVec.eq_of_toNat_eq; wnf; rfl
 
 private theorem bv64_shl3_toNat (x : Nat) (hx : 8 * x < 2 ^ 64) :
     (BitVec.ofNat 64 x <<< OfNat.ofNat 3).toNat = 8 * x := by
-  wnf_pow_omega
+  wnf; rfl
 
 private theorem bv_init_litsB_bv (wb avail : BitVec 64) (fixed ac s : Nat)
     (hwb : wb.toNat + avail.toNat < 2 ^ 64)
@@ -183,11 +177,11 @@ private theorem bv_init_litsB_bv (wb avail : BitVec 64) (fixed ac s : Nat)
       BitVec.ofNat 64 (4 * s)).toNat = wb.toNat + fixed + 8 * ac + 4 * s := by
     rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add,
       BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  rw [bv64_sub_of_le_bv (by rw [hwe_nat, hlp_nat]; omega), hwe_nat, hlp_nat]
-  congr 1; omega
+      Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind),
+      Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind),
+      Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind)]
+  rw [bv64_sub_of_le_bv (by rw [hwe_nat, hlp_nat]; c0_grind), hwe_nat, hlp_nat]
+  congr 1; c0_grind
 
 private theorem drv_init_ab_step {progBytes : List UInt8} {nv k : Nat} {ab : List (BitVec 32)}
     (htot : progBytes.length = 4 * (8 + 2 * nv + u32At progBytes 4 + 5 * u32At progBytes 3))
@@ -210,12 +204,14 @@ private theorem drv_init_ab_step {progBytes : List UInt8} {nv k : Nat} {ab : Lis
   have hvw_lt : u32At progBytes (8 + 2 * k + 1) < 2 ^ 32 := u32At_lt progBytes (8 + 2 * k + 1)
   unfold u32Bound at hvw_lt; unfold bvDimacsBound at hcnt_lt
   have _ := hcnt_k1.2; have _ := hcnt_k.2.2
-  refine ⟨by omega, by wnf_pow_omega, by apply BitVec.eq_of_toNat_eq; wnf_pow_omega,
-    by apply BitVec.eq_of_toNat_eq; wnf_pow_omega, fun p hp_lt => ?_⟩
+  refine ⟨by c0_grind,
+    by wnf; simp only [show (2 ^ OfNat.ofNat 1 : Nat) = 2 from rfl] at *; try c0_grind,
+    by apply BitVec.eq_of_toNat_eq; wnf; try c0_grind,
+    by apply BitVec.eq_of_toNat_eq; wnf; try c0_grind, fun p hp_lt => ?_⟩
   by_cases hpk : p = k
   · subst hpk; rw [list_getD_set_self _ _ _ (by rw [hab_len]; exact hk_lt), BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega)]
-  · rw [list_getD_set_ne (Ne.symm hpk)]; exact hpref p (by omega)
+      Nat.mod_eq_of_lt (by c0_grind)]
+  · rw [list_getD_set_ne (Ne.symm hpk)]; exact hpref p (by c0_grind)
 
 /-! ## 2. `bv_init_workspace_wp` -/
 
@@ -341,32 +337,32 @@ private theorem bv_init_post_aigInit_join {cfg : BVWorkspaceCfg} {hdr1 : BVHdrSt
     framecalc using hm'
   clear hm'
   have hlen_aw : ((initBytes.drop (128 + atomB + sliceB)).take (8 * ac)).length = 8 * ac :=
-    List.length_take_of_le (by simp only [List.length_drop, hinit_len]; omega)
+    List.length_take_of_le (by simp only [List.length_drop, hinit_len]; c0_grind)
   obtain ⟨aw, haw_ex⟩ := sep_ex_l.mp (sep_mono (fun _ h =>
-    bytes_to_array64 ac hlen_aw (by unfold bvDimacsBound at hac_lt; omega) h) hm_aig)
+    bytes_to_array64 ac hlen_aw (by unfold bvDimacsBound at hac_lt; c0_grind) h) hm_aig)
   clear hm_aig
   obtain ⟨haw_len, haw_ex⟩ := sep_pure_l.mp haw_ex
   obtain ⟨haw_bs, hm_aw⟩ := sep_pure_l.mp haw_ex
   have hlen_ap :
       ((initBytes.drop (128 + 4 * cfg.n_vars)).take (atomB - 4 * cfg.n_vars)).length =
         atomB - 4 * cfg.n_vars :=
-    List.length_take_of_le (by simp only [List.length_drop, hinit_len]; omega)
+    List.length_take_of_le (by simp only [List.length_drop, hinit_len]; c0_grind)
   have hlen_sp :
       ((initBytes.drop (128 + atomB + 4 * cfg.n_nodes)).take (sliceB - 4 * cfg.n_nodes)).length =
         sliceB - 4 * cfg.n_nodes :=
-    List.length_take_of_le (by simp only [List.length_drop, hinit_len]; omega)
+    List.length_take_of_le (by simp only [List.length_drop, hinit_len]; c0_grind)
   have hlen_lp :
       (initBytes.drop (128 + atomB + sliceB + 8 * ac + 4 * s + 4 * lcap)).length =
-        litsB - 4 * lcap := by rw [List.length_drop, hinit_len]; omega
+        litsB - 4 * lcap := by rw [List.length_drop, hinit_len]; c0_grind
   have hac_sw : (BitVec.ofNat 64 ac).setWidth 32 = BitVec.ofNat 32 ac :=
-    bv64_ofNat_sw32 (by unfold bvDimacsBound at hac_lt; omega)
+    bv64_ofNat_sw32 (by unfold bvDimacsBound at hac_lt; c0_grind)
   have hnum_sw : (BitVec.ofNat 64 (countAtoms progBytes
         (BitVec.ofNat 32 (u32At progBytes 2)).toNat) - 1).setWidth 32 =
       BitVec.ofNat 32 (countAtoms progBytes (u32At progBytes 2) - 1) := by
     rw [show (BitVec.ofNat 32 (u32At progBytes 2)).toNat = u32At progBytes 2 from by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv_lt]]
     rw [bv64_ofNat_sub1_bv hcnt_pos hcnt_64]
-    exact bv64_ofNat_sw32 (by unfold bvDimacsBound at hcnt_lt; omega)
+    exact bv64_ofNat_sw32 (by unfold bvDimacsBound at hcnt_lt; c0_grind)
   have hhdr_eq : hdrAi = hdr2 := by dsimp only [hdrAi, hdr2]; rw [hac_sw, hnum_sw]
   have hm_reg : ((bvHdrMem cfg.work_base hdrAi ⋆ array (t := i32) cfg.ht_ptr htRep) ⋆
       (bytes progPtr progBytes ⋆
@@ -399,7 +395,7 @@ private theorem bv_init_post_aigInit_join {cfg : BVWorkspaceCfg} {hdr1 : BVHdrSt
     rfl rfl rfl hcfg_tot (by dsimp only [cfg]; rw [hab_def]; exact align8_ge _)
     (by dsimp only [cfg]; rw [hsb_def]; exact align8_ge _) hlc_fit
     (bvInitAtomBases_eq hab_len hpref) hso_bs haw_bs hlp_bs
-    (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : s - 1 < 2 ^ 32)]; omega)
+    (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by c0_grind : s - 1 < 2 ^ 32)]; c0_grind)
     (by framecalc using hm_aw)
   dsimp only [cfg] at hm_out
   have hex_cfg : bvInitCfgExact progBytes avail.toNat cfg hdr2 := by
@@ -584,11 +580,12 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
   have hcnt_lt : countAtoms progBytes nv < bvDimacsBound :=
     countAtoms_lt progBytes nv
   have hcnt_64 : countAtoms progBytes nv < 2 ^ 64 := by
-    unfold bvDimacsBound at hcnt_lt; omega
-  have hs_lt64 : s < 2 ^ 64 := by omega
-  have hlc_32 : lcap < 2 ^ 32 := by rw [hlc_eq]; omega
+    unfold bvDimacsBound at hcnt_lt; c0_grind
+  have hs_lt64 : s < 2 ^ 64 := by c0_grind
+  have hlc_32 : lcap < 2 ^ 32 := by rw [hlc_eq]; c0_grind
   have hlc_fit : 4 * lcap ≤ litsB := by
-    dsimp only [litsB, rem, fixed, atomB, sliceB, nv, nn]; rw [hlc_eq]; omega
+    dsimp only [litsB, rem, fixed, atomB, sliceB, nv, nn]; rw [hlc_eq]
+    exact Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.min_le_left ..)) (Nat.mul_div_le _ 4)
   let cfg : BVWorkspaceCfg :=
     { work_base := workBase, avail := avail.toNat, n_vars := nv,
       n_nodes := nn, aig_cap := ac, ht_slots := s, lits_cap := lcap,
@@ -600,7 +597,7 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
       lits_bytes := litsB }
   have hcfg_tot : 128 + cfg.atom_bytes + cfg.slice_bytes +
       8 * cfg.aig_cap + 4 * cfg.ht_slots + cfg.lits_bytes = cfg.avail := by
-    dsimp only [cfg, litsB, rem, fixed, atomB, sliceB, nv, nn]; omega
+    dsimp only [cfg, litsB, rem, fixed, atomB, sliceB, nv, nn]; c0_grind
   obtain ⟨hdr0, ab0, so0, ht0, lp0, hab0_len, hso0_len, hht0_len,
       hlp0_len, hso_bs, hlp_bs, hm_split⟩ :=
     bytes_split_initWorkspace_sep cfg initBytes (bytes progPtr progBytes ⋆ R) m
@@ -674,11 +671,12 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
                   | rw [BitVec.toNat_ofNat] at hc
                   | rw [Nat.mod_eq_of_lt hk32] at hc
                   | rw [Nat.mod_eq_of_lt hnv_lt] at hc)
-                omega
+                c0_grind
               clear hc
               obtain ⟨hk_w_fit, hk_idx_eq, hk_eq32, hca_k1, hpref'⟩ :=
                 drv_init_ab_step hp.valid.total_len.symm hp.valid.atoms_ok hk_lt hnv_lt hcnt_lt
                   hab_len hpref
+              have _ : k < ab.length := hab_len ▸ hk_lt
               have _ : (BitVec.ofNat 32 k).toNat < ab.length := by
                 rw [hab_len, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk32]; exact hk_lt
               obtain ⟨F_ab, hm_ab, hunf_ab⟩ := blast_init_ab_focus hm_loop
@@ -701,31 +699,31 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
                     fsteps
                     tactic =>
                       rw [hk_eq32, hca_k1]
-                      exact ih_ab (k + 1, ab') _ (by omega)
+                      exact ih_ab (k + 1, ab') _ (by c0_grind)
                         ⟨hk_lt, by simp [ab', hab_len], hpref', hm_ab'⟩
           · fstep
             ftactic =>
-              rw [bv64_ofNat_sw32 (by unfold bvDimacsBound at hac_lt; omega : ac < 2 ^ 32)]
+              rw [bv64_ofNat_sw32 (by unfold bvDimacsBound at hac_lt; c0_grind : ac < 2 ^ 32)]
             fstep; ftactic => rw [bv64_ofNat_sub1_bv hs_pos hs_lt64]
-            fstep; ftactic => rw [bv64_ofNat_sw32 (by omega : s - 1 < 2 ^ 32)]
+            fstep; ftactic => rw [bv64_ofNat_sw32 (by c0_grind : s - 1 < 2 ^ 32)]
             tactic =>
               have hk_eq : k = nv := by
                 repeat (first
                   | rw [BitVec.toNat_ofNat] at hc
                   | rw [Nat.mod_eq_of_lt hk32] at hc
                   | rw [Nat.mod_eq_of_lt hnv_lt] at hc)
-                omega
+                c0_grind
               clear hc
               subst hk_eq
               have hht_len : ht0.length = (BitVec.ofNat 32 (s - 1)).toNat + 1 := by
                 rw [hht0_len, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega : s - 1 < 2 ^ 32)]
-                omega
+                  Nat.mod_eq_of_lt (by c0_grind : s - 1 < 2 ^ 32)]
+                c0_grind
               have hnum_pre :
                   (BitVec.ofNat 32 (countAtoms progBytes nv - 1)).toNat + 1 < 2 ^ 32 := by
                 unfold bvDimacsBound at hcnt_lt
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                omega
+                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by c0_grind)]
+                c0_grind
               refine wp_call_of_spec _ _ (hAigInit _ _ _ _ ?_)
               try dsimp only [vals, Arg.val]
               refine ⟨hdr1, ht0, bvInitAigRest progPtr progBytes initBytes cfg ab so0 lp0
@@ -822,14 +820,16 @@ private theorem bv_init_after_ht_loop_wp (Γ : Env)
   let fixed := 128 + Spec.align8 (4 * u32At progBytes 2) + Spec.align8 (4 * u32At progBytes 3)
   let rem := avail.toNat - fixed
   have _ : rem = avail.toNat - fixed := rfl
-  have _ : 32 * ac ≤ rem := by rw [hac_eq]; omega
+  have _ : 32 * ac ≤ rem := by
+    rw [hac_eq]
+    exact Nat.le_trans (Nat.mul_le_mul_left 32 (Nat.min_le_left ..)) (Nat.mul_div_le _ 32)
   have _ := hs_bud
-  have haig_ht_le : 8 * ac + 4 * s ≤ rem := by omega
+  have haig_ht_le : 8 * ac + 4 * s ≤ rem := by c0_grind
   let litsB := rem - (8 * ac + 4 * s)
   have _ : litsB = rem - (8 * ac + 4 * s) := rfl
-  have hlitsB_lt64 : litsB < 2 ^ 64 := by have := avail.isLt; omega
+  have hlitsB_lt64 : litsB < 2 ^ 64 := by have := avail.isLt; c0_grind
   sym =>
-    fstep; fstep; ftactic => rw [bv64_ofNat_shl2 s (by omega)]
+    fstep; fstep; ftactic => rw [bv64_ofNat_shl2 s (by c0_grind)]
     fstep; fstep; fstep
     fstep; fstep; fstep; fstep
     fstep
@@ -849,7 +849,7 @@ private theorem bv_init_after_ht_loop_wp (Γ : Env)
         all_goals rfl
       · intro J3 hJ3_raw
         have hJ3 := HideProp.mk hJ3_raw; clear hJ3_raw
-        have hlb4_lt64 : litsB / 4 < 2 ^ 64 := by omega
+        have hlb4_lt64 : litsB / 4 < 2 ^ 64 := by c0_grind
         sym =>
           fstep; fstep
           · fstep
@@ -857,13 +857,13 @@ private theorem bv_init_after_ht_loop_wp (Γ : Env)
               try rw [BitVec.toNat_ofNat] at hc
               try rw [Nat.mod_eq_of_lt hlb4_lt64] at hc
               try rw [show BitVec.toNat (4294967295 : BitVec 64) = 0xFFFFFFFF from rfl] at hc
-              exact hJ3.val 0xFFFFFFFE m ⟨by omega, rfl⟩
+              exact hJ3.val 0xFFFFFFFE m ⟨by c0_grind, rfl⟩
           · fstep
             tactic =>
               try rw [BitVec.toNat_ofNat] at hc
               try rw [Nat.mod_eq_of_lt hlb4_lt64] at hc
               try rw [show BitVec.toNat (4294967295 : BitVec 64) = 0xFFFFFFFF from rfl] at hc
-              exact hJ3.val (litsB / 4) m ⟨by omega, rfl⟩
+              exact hJ3.val (litsB / 4) m ⟨by c0_grind, rfl⟩
 
 private theorem bv_init_ht_loop_wp (Γ : Env)
     (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
@@ -920,10 +920,12 @@ private theorem bv_init_ht_loop_wp (Γ : Env)
   let fixed := 128 + Spec.align8 (4 * u32At progBytes 2) + Spec.align8 (4 * u32At progBytes 3)
   let rem := avail.toNat - fixed
   have _ : rem = avail.toNat - fixed := rfl
-  have _ : 32 * ac ≤ rem := by rw [hac_eq]; omega
-  have hrem_lt64 : rem < 2 ^ 64 := by have := avail.isLt; omega
-  have hr2_lt64 : rem / 2 < 2 ^ 64 := by omega
-  have _ : ac < 2 ^ 64 := by unfold bvDimacsBound at hac_lt; omega
+  have _ : 32 * ac ≤ rem := by
+    rw [hac_eq]
+    exact Nat.le_trans (Nat.mul_le_mul_left 32 (Nat.min_le_left ..)) (Nat.mul_div_le _ 32)
+  have hrem_lt64 : rem < 2 ^ 64 := by have := avail.isLt; c0_grind
+  have hr2_lt64 : rem / 2 < 2 ^ 64 := by c0_grind
+  have _ : ac < 2 ^ 64 := by unfold bvDimacsBound at hac_lt; c0_grind
   refine wp_while_state (α := Nat)
     (fun s => (BitVec.ofNat 64 s, ()))
     (fun s => 0x40000000 - s)
@@ -934,11 +936,11 @@ private theorem bv_init_ht_loop_wp (Γ : Env)
     have hJ2 := HideProp.mk hJ2_raw; clear hJ2_raw
     sym =>
       fsteps
-      tactic => exact hJ2.val 1 m ⟨rfl, ⟨0, rfl⟩, by decide, by decide, by omega, rfl⟩
+      tactic => exact hJ2.val 1 m ⟨rfl, ⟨0, rfl⟩, by decide, by decide, by c0_grind, rfl⟩
   · rintro J2 s ml ⟨hml, hs_pow, hs_pos, hs_le, hs_bud, hs_loop⟩ ih_raw
     subst ml
     have ih := HideProp.mk ih_raw; clear ih_raw
-    have hs_lt64 : s < 2 ^ 64 := by omega
+    have hs_lt64 : s < 2 ^ 64 := by c0_grind
     sym =>
       fsteps_nogrp
       tactic =>
@@ -959,24 +961,24 @@ private theorem bv_init_ht_loop_wp (Γ : Env)
                 have h8s : 8 * 2 ^ p ≤ rem / 2 := by
                   clear hc
                   repeat (first
-                    | rw [bv64_shl3_toNat (2 ^ p) (by omega)] at hc1
+                    | rw [bv64_shl3_toNat (2 ^ p) (by c0_grind)] at hc1
                     | rw [BitVec.toNat_ofNat] at hc1
                     | rw [Nat.mod_eq_of_lt hr2_lt64] at hc1)
-                  omega
+                  c0_grind
                 have hlt30 : 2 ^ p < 2 ^ 30 := by
                   clear hc1
                   repeat (first
                     | rw [BitVec.toNat_ofNat] at hc
                     | rw [Nat.mod_eq_of_lt hs_lt64] at hc
                     | rw [show BitVec.toNat (1073741824 : BitVec 64) = 2 ^ 30 from rfl] at hc)
-                  omega
+                  c0_grind
                 clear hc1 hc
                 have hs2_eq := bv64_ofNat_shl1 (2 ^ p) hlt30
                 have _ : p < 30 := Nat.lt_of_not_le fun hp_ge =>
-                  Nat.not_lt_of_ge (Nat.pow_le_pow_right (by omega) hp_ge) hlt30
+                  Nat.not_lt_of_ge (Nat.pow_le_pow_right (by c0_grind) hp_ge) hlt30
                 have h2p_le : 2 * 2 ^ p ≤ 2 ^ 30 := by
                   rw [Nat.mul_comm, ← Nat.pow_succ]
-                  exact Nat.pow_le_pow_right (by omega) (by omega)
+                  exact Nat.pow_le_pow_right (by c0_grind) (by c0_grind)
                 have hs_loop' : bvInitHtSlotsLoop rem (2 * 2 ^ p) = bvInitHtSlotsLoop rem 1 := by
                   rw [← hs_loop]
                   conv => rhs; unfold bvInitHtSlotsLoop
@@ -984,22 +986,22 @@ private theorem bv_init_ht_loop_wp (Γ : Env)
                   · rfl
                   · rename_i hc_if; exact absurd ⟨h8s, hlt30, hs_pos⟩ hc_if
                 rw [hs2_eq]
-                exact ih.val (2 * 2 ^ p) m (by omega)
+                exact ih.val (2 * 2 ^ p) m (by c0_grind)
                   ⟨rfl, ⟨p + 1, by rw [Nat.pow_succ, Nat.mul_comm]⟩,
-                    by omega, h2p_le, by omega, hs_loop'⟩
+                    by c0_grind, h2p_le, by c0_grind, hs_loop'⟩
             · tactic =>
                 rename_i hc1; clear hc1
                 repeat (first
                   | rw [BitVec.toNat_ofNat] at hc | rw [Nat.mod_eq_of_lt hs_lt64] at hc
                   | rw [show BitVec.toNat (1073741824 : BitVec 64) = 1073741824 from rfl] at hc)
                 try apply hJ_exit
-                exact ⟨rfl, by omega⟩
+                exact ⟨rfl, by c0_grind⟩
             · tactic =>
                 repeat (first
-                  | rw [bv64_shl3_toNat s (by omega)] at hc | rw [BitVec.toNat_ofNat] at hc
+                  | rw [bv64_shl3_toNat s (by c0_grind)] at hc | rw [BitVec.toNat_ofNat] at hc
                   | rw [Nat.mod_eq_of_lt hr2_lt64] at hc)
                 try apply hJ_exit
-                exact ⟨rfl, by omega⟩
+                exact ⟨rfl, by c0_grind⟩
 
 /-- Exact-bytes WP soundness proof for `bv_init_workspace`, preserving every untouched byte
 slice of `initBytes` and joining the `[workBase + 128, workBase + avail)` output bytes into
@@ -1045,23 +1047,23 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
     fsteps_nogrp
     · tactic =>
         try rw [show BitVec.toNat (128 : BitVec 64) = 128 from rfl] at hc
-        exact hNotFits.val fun ⟨hfix, _⟩ => by omega
+        exact hNotFits.val fun ⟨hfix, _⟩ => by c0_grind
     · tactic =>
         try rw [show BitVec.toNat (128 : BitVec 64) = 128 from rfl] at hc
-        have hav_ge : 128 ≤ avail.toNat := by omega
+        have hav_ge : 128 ≤ avail.toNat := by c0_grind
         clear hc
         have hrd2 : (2 : BitVec 64).toNat = 2 ∧
             4 * ((2 : BitVec 64).toNat + 1) ≤ progBytes.length :=
-          ⟨rfl, by show 4 * (2 + 1) ≤ _; omega⟩
+          ⟨rfl, by show 4 * (2 + 1) ≤ _; c0_grind⟩
         have hrd3 : (3 : BitVec 64).toNat = 3 ∧
             4 * ((3 : BitVec 64).toNat + 1) ≤ progBytes.length :=
-          ⟨rfl, by show 4 * (3 + 1) ≤ _; omega⟩
+          ⟨rfl, by show 4 * (3 + 1) ≤ _; c0_grind⟩
         have hrd4 : (4 : BitVec 64).toNat = 4 ∧
             4 * ((4 : BitVec 64).toNat + 1) ≤ progBytes.length :=
-          ⟨rfl, by show 4 * (4 + 1) ≤ _; omega⟩
+          ⟨rfl, by show 4 * (4 + 1) ≤ _; c0_grind⟩
         have hrd5 : (5 : BitVec 64).toNat = 5 ∧
             4 * ((5 : BitVec 64).toNat + 1) ≤ progBytes.length :=
-          ⟨rfl, by show 4 * (5 + 1) ≤ _; omega⟩
+          ⟨rfl, by show 4 * (5 + 1) ≤ _; c0_grind⟩
         sym =>
           ftactic => refine drv_read_step hRead hprog_fit hrd2 hpb ?_
           fsteps_nogrp
@@ -1080,13 +1082,13 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
             refine wp_call_of_spec _ _ (hCount _ _ _ _ ?_)
             try dsimp only [vals, Arg.val]
             refine ⟨progBytes, bytes workBase initBytes ⋆ R, hprog_fit,
-              by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv_lt]; omega, by framecalc, ?_⟩
+              by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv_lt]; c0_grind, by framecalc, ?_⟩
             rw [show (BitVec.ofNat 32 (u32At progBytes 2)).toNat = nv by
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv_lt]]
             have hcnt_lt : countAtoms progBytes nv < bvDimacsBound :=
               countAtoms_lt progBytes nv
             have hcnt_64 : countAtoms progBytes nv < 2 ^ 64 := by
-              unfold bvDimacsBound at hcnt_lt; omega
+              unfold bvDimacsBound at hcnt_lt; c0_grind
             sym =>
               fstep; fstep
               · fsteps
@@ -1099,7 +1101,7 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                   have hcnt_pos : 1 ≤ countAtoms progBytes nv :=
                     countAtoms_pos_of_ne_zero hp.valid.atoms_ok
                   have hcnt_sub_32 : countAtoms progBytes nv - 1 < 2 ^ 32 := by
-                    unfold bvDimacsBound at hcnt_lt; omega
+                    unfold bvDimacsBound at hcnt_lt; c0_grind
                   have hatom_sub_bv :
                       BitVec.ofNat 64 (countAtoms progBytes nv) - (1 : BitVec 64) =
                         BitVec.ofNat 64 (countAtoms progBytes nv - 1) :=
@@ -1113,7 +1115,7 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                   let fixed := 128 + atomB + sliceB
                   have _ : atomB < 2 ^ 35 := align8_lt_of_u32 nv hnv_lt
                   have _ : sliceB < 2 ^ 35 := align8_lt_of_u32 nn hnn_lt
-                  have hfix_64 : fixed < 2 ^ 64 := by omega
+                  have hfix_64 : fixed < 2 ^ 64 := by c0_grind
                   have hab_bv :
                       ((BitVec.ofNat 32 (u32At progBytes 2)).setWidth 64 <<<
                         OfNat.ofNat 2 + (7 : BitVec 64) &&& ~~~(7 : BitVec 64)) =
@@ -1129,8 +1131,8 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                     rw [BitVec.toNat_add, BitVec.toNat_add,
                       show (128 : BitVec 64).toNat = 128 from rfl,
                       BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+                      Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind),
+                      Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind),
                       Nat.mod_eq_of_lt hfix_64]
                   sym =>
                     fstep; ftactic => rw [hatom_sub_bv]
@@ -1147,19 +1149,19 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                         try rw [BitVec.toNat_ofNat] at hc
                         rw [Nat.mod_eq_of_lt hfix_64] at hc
                         exact hNotFits.val fun ⟨_, _⟩ => by
-                          dsimp only [fixed, atomB, sliceB, nv, nn] at *; omega
+                          dsimp only [fixed, atomB, sliceB, nv, nn] at *; c0_grind
                     · tactic =>
                         try rw [BitVec.toNat_ofNat] at hc
                         rw [Nat.mod_eq_of_lt hfix_64] at hc
-                        have hc_gt : fixed < avail.toNat := by omega
+                        have hc_gt : fixed < avail.toNat := by c0_grind
                         clear hc
                         let rem := avail.toNat - fixed
                         have _ : rem = avail.toNat - fixed := rfl
-                        have hrem_lt64 : rem < 2 ^ 64 := by have := avail.isLt; omega
+                        have hrem_lt64 : rem < 2 ^ 64 := by have := avail.isLt; c0_grind
                         have hrem_bv : Unit → avail - BitVec.ofNat 64 fixed =
                             BitVec.ofNat 64 rem := fun _ => by
                           have hle : (BitVec.ofNat 64 fixed).toNat ≤ avail.toNat := by
-                            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hfix_64]; omega
+                            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hfix_64]; c0_grind
                           rw [bv64_sub_of_le_bv hle, BitVec.toNat_ofNat,
                             Nat.mod_eq_of_lt hfix_64]
                         sym =>
@@ -1172,12 +1174,12 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                               try rw [Nat.mod_eq_of_lt hrem_lt64] at hc
                               try rw [show BitVec.toNat (64 : BitVec 64) = 64 from rfl] at hc
                               exact hNotFits.val fun ⟨_, _⟩ => by
-                                dsimp only [rem, fixed, atomB, sliceB, nv, nn] at *; omega
+                                dsimp only [rem, fixed, atomB, sliceB, nv, nn] at *; c0_grind
                           · tactic =>
                               try rw [BitVec.toNat_ofNat] at hc
                               try rw [Nat.mod_eq_of_lt hrem_lt64] at hc
                               try rw [show BitVec.toNat (64 : BitVec 64) = 64 from rfl] at hc
-                              have hrem_ge : fixed + 64 ≤ avail.toNat := by omega
+                              have hrem_ge : fixed + 64 ≤ avail.toNat := by c0_grind
                               clear hc
                               sym =>
                                 fstep; ftactic => rw [hrem_bv ()]; clear hrem_bv
@@ -1189,10 +1191,14 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                                       ac = min (rem / 32) (bvDimacsBound - 1) ∧ ml = m) ?_ ?_
                                   · intro _ ac ml ⟨hac_eq, hml⟩; subst ml
                                     have hac_lt : ac < bvDimacsBound := by
-                                      rw [hac_eq]; unfold bvDimacsBound; omega
+                                      rw [hac_eq]; unfold bvDimacsBound; c0_grind
                                     have hac_64 : ac < 2 ^ 64 := by
-                                      unfold bvDimacsBound at hac_lt; omega
-                                    have _ : 32 * ac ≤ rem := by rw [hac_eq]; omega
+                                      unfold bvDimacsBound at hac_lt; c0_grind
+                                    have _ : 32 * ac ≤ rem := by
+                                      rw [hac_eq]
+                                      exact Nat.le_trans
+                                        (Nat.mul_le_mul_left 32 (Nat.min_le_left ..))
+                                        (Nat.mul_div_le _ 32)
                                     sym =>
                                       fsteps_nogrp
                                       · tactic =>
@@ -1201,26 +1207,26 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                                             | rw [BitVec.toNat_ofNat] at hc
                                             | rw [Nat.mod_eq_of_lt hcnt_sub_32] at hc
                                             | rw [Nat.mod_eq_of_lt hac_64] at hc
-                                            | rw [Nat.mod_eq_of_lt (by omega :
+                                            | rw [Nat.mod_eq_of_lt (by c0_grind :
                                                 countAtoms progBytes nv - 1 < 2 ^ 64)] at hc)
                                           refine hNotFits.val fun ⟨_, hnat⟩ => ?_
                                           rw [hac_eq] at hc
                                           dsimp only [rem, fixed, atomB, sliceB,
                                             nv, nn] at hc hnat
-                                          omega
+                                          c0_grind
                                       · tactic =>
                                           repeat (first
                                             | rw [BitVec.toNat_setWidth] at hc
                                             | rw [BitVec.toNat_ofNat] at hc
                                             | rw [Nat.mod_eq_of_lt hcnt_sub_32] at hc
                                             | rw [Nat.mod_eq_of_lt hac_64] at hc
-                                            | rw [Nat.mod_eq_of_lt (by omega :
+                                            | rw [Nat.mod_eq_of_lt (by c0_grind :
                                                 countAtoms progBytes nv - 1 < 2 ^ 64)] at hc)
                                           have hnum_lt :
-                                              countAtoms progBytes nv - 1 < ac := by omega
+                                              countAtoms progBytes nv - 1 < ac := by c0_grind
                                           clear hc
                                           try dsimp only
-                                          try rw [bv64_ofNat_shl3 ac (by omega),
+                                          try rw [bv64_ofNat_shl3 ac (by c0_grind),
                                             bv64_ofNat_ushr1 rem hrem_lt64]
                                           fsplit_wp (bv_init_ht_loop_wp Γ hRead hAigInit Q X
                                             hp hprog_fit hwb_fit hinit_len hm hFits hav_ge
@@ -1228,7 +1234,7 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                                           all_goals rfl
                                   · intro J2 hJ2_raw
                                     have hJ2 := HideProp.mk hJ2_raw; clear hJ2_raw
-                                    have hr32_lt64 : rem / 32 < 2 ^ 64 := by omega
+                                    have hr32_lt64 : rem / 32 < 2 ^ 64 := by c0_grind
                                     sym =>
                                       fstep; fstep
                                       · fstep
@@ -1244,7 +1250,7 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                                                 (268435456 : BitVec 64) =
                                                 bvDimacsBound from rfl] at hc)
                                           exact hJ2.val (bvDimacsBound - 1) m
-                                            ⟨by unfold bvDimacsBound at *; omega, rfl⟩
+                                            ⟨by unfold bvDimacsBound at *; c0_grind, rfl⟩
                                       · fsteps
                                         tactic =>
                                           repeat (first
@@ -1254,7 +1260,7 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
                                                 (268435456 : BitVec 64) =
                                                 bvDimacsBound from rfl] at hc)
                                           exact hJ2.val (rem / 32) m
-                                            ⟨by unfold bvDimacsBound at *; omega, rfl⟩
+                                            ⟨by unfold bvDimacsBound at *; c0_grind, rfl⟩
 
 /-- Canonical `Func.wp` soundness proof for `bv_init_workspace` against `bvInitWorkspaceSpec`. -/
 public theorem bv_init_workspace_wp (Γ : Env)

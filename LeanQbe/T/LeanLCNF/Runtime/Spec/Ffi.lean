@@ -86,7 +86,7 @@ public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
 
 public theorem mem_lcnf_ffi_get_end :
     ⟨"lcnf_ffi_get_end", [i64], [i64], ffiGetEndSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 0) rfl
 
 public theorem has_lcnf_ffi_get_end {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_get_end" ffiGetEndSpec :=
@@ -94,7 +94,7 @@ public theorem has_lcnf_ffi_get_end {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_carve_scratch :
     ⟨"lcnf_ffi_carve_scratch", [i64, i64], [i64], ffiCarveScratchSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 1) rfl
 
 public theorem has_lcnf_ffi_carve_scratch {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_carve_scratch" ffiCarveScratchSpec :=
@@ -102,7 +102,7 @@ public theorem has_lcnf_ffi_carve_scratch {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_restore_scratch :
     ⟨"lcnf_ffi_restore_scratch", [i64, i64], [], ffiRestoreScratchSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 2) rfl
 
 public theorem has_lcnf_ffi_restore_scratch {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_restore_scratch" ffiRestoreScratchSpec :=
@@ -110,7 +110,7 @@ public theorem has_lcnf_ffi_restore_scratch {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_ba_ptr :
     ⟨"lcnf_ffi_ba_ptr", [i64], [i64], ffiBaPtrSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 3) rfl
 
 public theorem has_lcnf_ffi_ba_ptr {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_ba_ptr" ffiBaPtrSpec :=
@@ -118,7 +118,7 @@ public theorem has_lcnf_ffi_ba_ptr {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_ba_len :
     ⟨"lcnf_ffi_ba_len", [i64], [i64], ffiBaLenSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 4) rfl
 
 public theorem has_lcnf_ffi_ba_len {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_ba_len" ffiBaLenSpec :=
@@ -126,7 +126,7 @@ public theorem has_lcnf_ffi_ba_len {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_mk_ok :
     ⟨"lcnf_ffi_mk_ok", [i64, i64], [i64], ffiMkOkSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 5) rfl
 
 public theorem has_lcnf_ffi_mk_ok {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_mk_ok" ffiMkOkSpec :=
@@ -134,7 +134,7 @@ public theorem has_lcnf_ffi_mk_ok {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_ba_of_bytes :
     ⟨"lcnf_ffi_ba_of_bytes", [i64, i64, i64], [i64], ffiBaOfBytesSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 6) rfl
 
 public theorem has_lcnf_ffi_ba_of_bytes {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_ba_of_bytes" ffiBaOfBytesSpec :=
@@ -142,7 +142,7 @@ public theorem has_lcnf_ffi_ba_of_bytes {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_ba_wrap_ok :
     ⟨"lcnf_ffi_ba_wrap_ok", [i64, i64, i64], [i64], ffiBaWrapOkSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 7) rfl
 
 public theorem has_lcnf_ffi_ba_wrap_ok {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_ba_wrap_ok" ffiBaWrapOkSpec :=
@@ -150,7 +150,7 @@ public theorem has_lcnf_ffi_ba_wrap_ok {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_sentinel_byte_idx :
     ⟨"lcnf_ffi_sentinel_byte_idx", [i64], [i64], ffiSentinelByteIdxSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 8) rfl
 
 public theorem has_lcnf_ffi_sentinel_byte_idx {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_sentinel_byte_idx" ffiSentinelByteIdxSpec :=
@@ -158,7 +158,7 @@ public theorem has_lcnf_ffi_sentinel_byte_idx {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_nat_bytes_len :
     ⟨"lcnf_ffi_nat_bytes_len", [i64], [i64], ffiNatBytesLenSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 9) rfl
 
 public theorem has_lcnf_ffi_nat_bytes_len {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_nat_bytes_len" ffiNatBytesLenSpec :=
@@ -166,7 +166,7 @@ public theorem has_lcnf_ffi_nat_bytes_len {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_nat_bytes_ptr :
     ⟨"lcnf_ffi_nat_bytes_ptr", [i64, i64], [i64], ffiNatBytesPtrSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 10) rfl
 
 public theorem has_lcnf_ffi_nat_bytes_ptr {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_nat_bytes_ptr" ffiNatBytesPtrSpec :=
@@ -174,7 +174,7 @@ public theorem has_lcnf_ffi_nat_bytes_ptr {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_nat_of_bytes :
     ⟨"lcnf_ffi_nat_of_bytes", [i64, i64, i64], [i64], ffiNatOfBytesSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 11) rfl
 
 public theorem has_lcnf_ffi_nat_of_bytes {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_nat_of_bytes" ffiNatOfBytesSpec :=
@@ -182,7 +182,7 @@ public theorem has_lcnf_ffi_nat_of_bytes {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_nat_wrap_ok :
     ⟨"lcnf_ffi_nat_wrap_ok", [i64, i64, i64], [i64], ffiNatWrapOkSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 12) rfl
 
 public theorem has_lcnf_ffi_nat_wrap_ok {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_nat_wrap_ok" ffiNatWrapOkSpec :=
@@ -190,7 +190,7 @@ public theorem has_lcnf_ffi_nat_wrap_ok {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_ba_to_nat_s :
     ⟨"lcnf_ffi_ba_to_nat_s", [i64, i64], [i64], ffiBaToNatSSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 13) rfl
 
 public theorem has_lcnf_ffi_ba_to_nat_s {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_ba_to_nat_s" ffiBaToNatSSpec :=
@@ -198,7 +198,7 @@ public theorem has_lcnf_ffi_ba_to_nat_s {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ffi_nat_s_to_ba :
     ⟨"lcnf_ffi_nat_s_to_ba", [i64, i64], [i64], ffiNatSToBaSpec, true⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 14) rfl
 
 public theorem has_lcnf_ffi_nat_s_to_ba {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ffi_nat_s_to_ba" ffiNatSToBaSpec :=
@@ -215,7 +215,7 @@ public theorem externSpecs_nodup : (externSpecs.map SpecEntry.name).Nodup := by
 
 public theorem mem_lcnf_alloc :
     ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocRemSpec, false⟩ ∈ externSpecs :=
-  by simp [externSpecs]
+  List.mem_of_getElem? (i := 0) rfl
 
 public theorem has_lcnf_alloc {Γ : Env} (h : Γ.Sat externSpecs) :
     Γ.Has "lcnf_alloc" lcnfAllocRemSpec :=
@@ -223,7 +223,7 @@ public theorem has_lcnf_alloc {Γ : Env} (h : Γ.Sat externSpecs) :
 
 public theorem mem_r2_mem_copy_bytes :
     ⟨"r2_mem_copy_bytes", [i64, i64, i64], [], r2MemCopyBytesSpec, false⟩ ∈ externSpecs :=
-  by simp [externSpecs]
+  List.mem_of_getElem? (i := 1) rfl
 
 public theorem has_r2_mem_copy_bytes {Γ : Env} (h : Γ.Sat externSpecs) :
     Γ.Has "r2_mem_copy_bytes" r2MemCopyBytesSpec :=

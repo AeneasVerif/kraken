@@ -23,6 +23,7 @@ Proves `bv_blast_ite_slice_wp` (`bvBlastIteSliceSpec.Le (Func.wp Γ bv_blast_ite
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
@@ -34,6 +35,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
+
+open scoped LeanQbe.T.C0Grind
 
 /-- WP soundness proof for `bv_blast_ite_slice` against `bvBlastIteSliceSpec`. -/
 public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" bvSliceOkSpec)
@@ -55,7 +58,7 @@ public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" b
       fsteps_nogrp
       ftactic =>
         exact hpost 0xFFFFFFFF#32 { hdr with oom := 1#32 } g aigWords htSlots litsPool _
-          (Modifies.set_oom _ hdr 1#32) (Aig.extends_rfl g) (by omega) { hinv with }
+          (Modifies.set_oom _ hdr 1#32) (Aig.extends_rfl g) (by c0_grind) { hinv with }
           rfl (fun _ _ => rfl) (fun _ => by simp)
           (fun h0 hlcap0 hlptr ht hf _ _ _ => by
             exfalso; rcases hfail with hne | hbad
@@ -65,8 +68,8 @@ public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" b
   · intro J hJ
     sym =>
       fsteps_nogrp
-      · ftactic => exact ⟨rfl, Or.inl (by bv_omega)⟩
-      · ftactic => have ho : hdr.oom = 0#32 := by bv_omega
+      · ftactic => exact ⟨rfl, Or.inl (by c0_grind)⟩
+      · ftactic => have ho : hdr.oom = 0#32 := by c0_grind
         fcall! hΓ_ok
         fsteps_nogrp
         · fcall! hΓ_ok
@@ -75,8 +78,8 @@ public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" b
             ftactic =>
               have hlencap : hdr.lits_len.toNat ≤ hdr.lits_cap.toNat := by assumption
               have hlptr : 0 < w.toNat → hdr.lits_ptr ≠ 0#64 := by assumption
-              have htw : t_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
-              have hfw : f_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
+              have htw : t_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by c0_grind
+              have hfw : f_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by c0_grind
               rcases hpre ho hlencap hlptr htw hfw with ⟨hcond_wf, ht_wf, hf_wf⟩
               refine lits_alloc_step hΓ_alloc ho hlencap hmem
                 (fun hroom m1 hm1 => ?_) (fun hnoroom m1 hm1 => ?_)
@@ -85,9 +88,9 @@ public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" b
                 have hinv1 : AigInv hdr1 g aigWords htSlots := { hinv with }
                 have hlen1 : hdr1.lits_len.toNat = hdr.lits_len.toNat + w.toNat := by
                   change (hdr.lits_len + w).toNat = hdr.lits_len.toNat + w.toNat
-                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt]; have := hdr.lits_cap.isLt; omega
+                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt]; have := hdr.lits_cap.isLt; c0_grind
                 have hlcap1 : hdr1.lits_len.toNat ≤ hdr1.lits_cap.toNat := by
-                  change hdr1.lits_len.toNat ≤ hdr.lits_cap.toNat; omega
+                  change hdr1.lits_len.toNat ≤ hdr.lits_cap.toNat; c0_grind
                 sym =>
                   fsteps_nogrp
                   ftactic =>
@@ -96,8 +99,8 @@ public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" b
                     refine ⟨hdr1, g, aigWords, htSlots, litsPool, R, hinv1, hlcap, ?_, hm1, ?_⟩
                     · intro _ _ _ _ _ _
                       exact ⟨hcond_wf,
-                        sliceLitsWf_mono ht_wf (Nat.le_refl _) (by omega) (fun _ _ _ => rfl),
-                        sliceLitsWf_mono hf_wf (Nat.le_refl _) (by omega) (fun _ _ _ => rfl),
+                        sliceLitsWf_mono ht_wf (Nat.le_refl _) (by c0_grind) (fun _ _ _ => rfl),
+                        sliceLitsWf_mono hf_wf (Nat.le_refl _) (by c0_grind) (fun _ _ _ => rfl),
                         Or.inr htw, Or.inr hfw⟩
                     · intro ret hdr2 g2 aw2 ht2 lp2 m2 hf12 hg12 hsz12 hinv2 hlp2 hagree2 _
                         hret2 hoom2 hres2 hm2
@@ -119,7 +122,7 @@ public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" b
                         · ftactic =>
                             have hne_oom : hdr2.oom ≠ 0#32 := fun hz => by
                               have := hret2.mpr hz; simp [hc] at this
-                            refine lits_release_step hΓ_rel (by rw [hf12.lits_len]; omega) hm2
+                            refine lits_release_step hΓ_rel (by rw [hf12.lits_len]; c0_grind) hm2
                               fun m3 hm3 => ?_
                             sym =>
                               fsteps_nogrp
@@ -128,18 +131,18 @@ public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" b
                                   g2 aw2 ht2 lp2 m3 (hf2.with_lits_len hdr.lits_len) hg12 hsz12
                                   { hinv2 with } hlp2 hagree_old (fun h => absurd ho h)
                                   (fun _ _ _ _ _ _ ha hb =>
-                                    absurd (hoom2 ho hlcap1 hlptr (by omega) (by omega)
-                                      (by omega) (by rw [hf1.aig_cap]; exact ha) hb) hne_oom)
+                                    absurd (hoom2 ho hlcap1 hlptr (by c0_grind) (by c0_grind)
+                                      (by c0_grind) (by rw [hf1.aig_cap]; exact ha) hb) hne_oom)
                                   (fun _ => ⟨rfl, rfl⟩) (fun h => absurd h hne_oom) hm3
               · sym =>
                   fsteps_nogrp
                   ftactic =>
                     exact hpost 0xFFFFFFFF#32 { hdr with oom := 1#32 } g aigWords htSlots
-                      litsPool m1 (Modifies.set_oom _ hdr 1#32) (Aig.extends_rfl g) (by omega)
+                      litsPool m1 (Modifies.set_oom _ hdr 1#32) (Aig.extends_rfl g) (by c0_grind)
                       { hinv with } rfl (fun _ _ => rfl) (fun _ => by simp)
                       (fun _ _ _ _ _ hw_fit _ _ => False.elim (hnoroom hw_fit))
                       (fun _ => ⟨rfl, rfl⟩) (fun h => by simp at h) hm1
           · ftactic => exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _⟩ => hc ⟨h1, h2, by omega, by omega⟩⟩
-        · ftactic => exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _⟩ => hc ⟨h1, h2, by omega, by omega⟩⟩
+        · ftactic => exact ⟨rfl, Or.inr fun ⟨h1, h2, _, _⟩ => hc ⟨h1, h2, by c0_grind, by c0_grind⟩⟩
 
 end LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop

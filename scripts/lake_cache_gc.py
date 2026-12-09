@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -100,27 +101,37 @@ def _scan_cache(cache_dir: Path) -> list[CacheEntry]:
     def _walk_dir(base: Path, kind: str) -> None:
         if not base.is_dir():
             return
-        for dirpath, _dirnames, filenames in os.walk(base, followlinks=False):
-            dp = Path(dirpath)
-            for fn in filenames:
-                if _is_tmp_file(fn):
-                    continue
-                fp = dp / fn
-                try:
-                    st = os.lstat(fp)
-                except OSError:
-                    continue
-                if not os.path.isfile(fp) or os.path.islink(fp):
-                    continue
-                entries.append(
-                    CacheEntry(
-                        path=fp,
-                        size=st.st_size,
-                        lru_ts=max(st.st_atime, st.st_mtime),
-                        nlink=st.st_nlink,
-                        kind=kind,
-                    )
-                )
+        stack = [os.fspath(base)]
+        while stack:
+            cur = stack.pop()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        name = entry.name
+                        try:
+                            if entry.is_symlink():
+                                continue
+                            if entry.is_dir(follow_symlinks=False):
+                                stack.append(entry.path)
+                                continue
+                            if _is_tmp_file(name):
+                                continue
+                            st = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if not stat.S_ISREG(st.st_mode):
+                            continue
+                        entries.append(
+                            CacheEntry(
+                                path=Path(entry.path),
+                                size=st.st_size,
+                                lru_ts=max(st.st_atime, st.st_mtime),
+                                nlink=st.st_nlink,
+                                kind=kind,
+                            )
+                        )
+            except OSError:
+                continue
 
     if structured:
         _walk_dir(artifacts_dir, "artifact")

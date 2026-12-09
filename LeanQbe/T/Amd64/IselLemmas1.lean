@@ -426,8 +426,8 @@ theorem cond_subFlags {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64) (c
   have heqInt : (x = y) ↔ (x.toInt = y.toInt) :=
     ⟨congrArg BitVec.toInt, BitVec.eq_of_toInt_eq⟩
   cases co <;>
-    simp only [condOf, CondCode.interp, CmpOp.evalBits, hcf, hzf, hbeq, hl,
-      BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle] <;>
+    dsimp only [condOf, CondCode.interp, CmpOp.evalBits] <;>
+    simp only [hcf, hzf, hbeq, hl, BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle] <;>
     grind
 
 /-- Flags computed by Kraken's `test` for `a &&& b` at width `n`. -/
@@ -440,14 +440,15 @@ theorem cond_testFlags_self {n : Nat} (x : BitVec n) (af : Bool) (cc : CondCode)
   have hand : x &&& x = x := BitVec.and_self
   have h0u : (0#n).unsigned = 0 := by simp [BitVec.unsigned]
   have h0s : (0#n).signed = 0 := by simp [BitVec.signed]
-  cases cc <;> simp [testFlags, subFlags, StatusFlags.from_result, CondCode.interp,
-    hand, hsub, h0u, h0s]
+  cases cc <;> dsimp only [CondCode.interp] <;>
+    simp [testFlags, subFlags, StatusFlags.from_result, hand, hsub, h0u, h0s]
 
 theorem cond_testFlags_z {n : Nat} (a b : BitVec n) (af : Bool) (neg : Bool) :
     (if neg then CondCode.nz else CondCode.z).interp (testFlags a b af) =
       (if neg then CmpOp.ne else CmpOp.eq).evalBits (a &&& b) 0#n := by
-  cases neg <;> by_cases h : (a &&& b) = 0#n <;>
-    simp [testFlags, StatusFlags.from_result, CondCode.interp, CmpOp.evalBits, BitVec.zero, h]
+  cases neg <;> dsimp only [CondCode.interp, CmpOp.evalBits] <;>
+    by_cases h : (a &&& b) = 0#n <;>
+    simp [testFlags, StatusFlags.from_result, BitVec.zero, h]
 
 theorem x64FlagCmpOk_of_subFlags {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64)
     {s : MachineData} {x y : BitVec n}
@@ -472,8 +473,8 @@ theorem x64FlagCmpOk_of_zf {n : Nat} {s : MachineData} {x : BitVec n}
   subst hcc
   have hco' : co = .eq ∨ co = .ne := by revert hco; cases co <;> decide
   rcases hco' with rfl | rfl
-  · simp only [condOf, CondCode.interp, CmpOp.evalBits, hzf]
-  · simp only [condOf, CondCode.interp, CmpOp.evalBits, hzf, ne_eq]
+  · exact hzf
+  · dsimp only [condOf, CondCode.interp, CmpOp.evalBits]; rw [hzf]
     by_cases hx : x = 0#n <;> simp [hx]
 
 theorem loadVal_bool_spec {m : Mem 64} {a : BitVec 64} {b : Bool}
@@ -868,7 +869,9 @@ theorem x64Gpr_clearFlags_spec {h : Host} {k : Nat} {s : MachineData}
   rintro s' ⟨st, rfl, hcf, hof⟩
   refine ⟨⟨fun cc hc => ?_, rfl⟩, by isel_x64_frame⟩
   simp only [x64Gpr, List.mem_cons, List.not_mem_nil, or_false] at hc
-  rcases hc with rfl | rfl <;> simp [CondCode.interp, hcf, hof]
+  rcases hc with rfl | rfl
+  · exact hcf
+  · exact hof
 
 theorem x64Gpr_mov_spec {h : Host} {k : Nat} {rd rs : Reg64} {s : MachineData}
     {post : MachineState → Prop} :
@@ -958,7 +961,9 @@ private theorem x64JnzGpr_spec {h : Host} {k j : Nat} {r : Reg64} {inv : Bool} {
   have hrun := hk { s with status := st } hfr rfl
   have hlab : Labels.label l = Host.addrOf j := hj
   have hcond : (if inv then CondCode.z else CondCode.nz).interp st = if inv then !b else b := by
-    cases inv <;> simp [CondCode.interp] at hnz ⊢ <;> rw [hnz]
+    cases inv
+    · exact hnz
+    · simp only [↓reduceIte]; dsimp only [CondCode.interp] at hnz ⊢; rw [← hnz, Bool.not_not]
   cases hb' : (if inv then !b else b) with
   | true =>
     have hcc : (if inv then CondCode.z else CondCode.nz).interp st = true := hcond.trans hb'

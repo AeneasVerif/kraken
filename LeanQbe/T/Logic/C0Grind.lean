@@ -33,6 +33,8 @@ without exposing `grind`'s `initCore` to large `Mem 64` separation-logic chains 
    Combines `c0_bv_bit_grind` with `.toNat` bit-field projections
    (`x.toNat % 2^k = (x &&& mask).toNat`, `x.toNat / 2^k = (x >>> k).toNat`, `UInt*.toNat`), finite
    literal-domain splitting, conjunction splitting, and bit-witness disequality closure (`<= std3`).
+5. **`c0_omega` tactic** (`c0_omega`, `c0_omega <optConfig>`):
+   Runs the same spatial/AST context pruning (`pruneC0Goal`) before invoking `omega`.
 -/
 
 set_option autoImplicit false
@@ -211,6 +213,18 @@ theorem bv_ofNat_eq_toNat_eq {w c : Nat} (x : BitVec w)
   · intro h; apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, h]
   · intro h; rw [← h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
 
+theorem uint8_toNat_eq_toBitVec_toNat (x : UInt8) : x.toNat = x.toBitVec.toNat :=
+  (UInt8.toNat_toBitVec x).symm
+
+theorem uint16_toNat_eq_toBitVec_toNat (x : UInt16) : x.toNat = x.toBitVec.toNat :=
+  (UInt16.toNat_toBitVec x).symm
+
+theorem uint32_toNat_eq_toBitVec_toNat (x : UInt32) : x.toNat = x.toBitVec.toNat :=
+  (UInt32.toNat_toBitVec x).symm
+
+theorem uint64_toNat_eq_toBitVec_toNat (x : UInt64) : x.toNat = x.toBitVec.toNat :=
+  (UInt64.toNat_toBitVec x).symm
+
 /-! ## 3. Spatial & C0-AST Context Pruning -/
 
 open Lean Meta Elab Tactic
@@ -239,10 +253,19 @@ private meta def exprHasHeavy (heavy : FVarIdSet) (e : Lean.Expr) : Bool :=
     | .fvar fid => heavy.contains fid
     | _ => false).isSome
 
+private meta def isPrimitiveHead (e : Lean.Expr) : Bool :=
+  match e.consumeMData.getAppFn with
+  | .const nm _ =>
+    nm == ``Nat || nm == ``Int || nm == ``Bool || nm == ``BitVec ||
+    nm == ``Eq || nm == ``LE.le || nm == ``LT.lt || nm == ``Ne ||
+    nm == ``And || nm == ``Or || nm == ``Not || nm == ``Iff
+  | _ => false
+
 private meta def isHeavyDecl (heavy : FVarIdSet) (decl : LocalDecl) : MetaM Bool := do
   let ty ← instantiateMVars decl.type
   if exprHasHeavy heavy ty then return true
-  if exprHasHeavy heavy (← whnfR ty) then return true
+  if !isPrimitiveHead ty then
+    if exprHasHeavy heavy (← whnfR ty) then return true
   if decl.isLet then
     return exprHasHeavy heavy (← instantiateMVars decl.value)
   return false
@@ -586,25 +609,69 @@ private meta def bitGetLsbDConstNames : Array Name := #[
   ``UInt64.toBitVec_toUInt8, ``UInt64.toBitVec_toUInt16, ``UInt64.toBitVec_toUInt32
 ]
 
-private meta def runBitGetLsbDSimp (mvar : MVarId) (hyps : Array FVarId) :
-    MetaM (Option MVarId) :=
+private meta structure SimpKitKey where
+  mainModule : Name
+  numModules : Nat
+  deriving BEq, Nonempty
+
+private meta structure SimpKitEntry where
+  key      : SimpKitKey
+  thms     : SimpTheorems
+  simprocs : Simp.Simprocs
+  deriving Nonempty
+
+private meta initialize bitSimpKitRef : IO.Ref (Option SimpKitEntry) ← IO.mkRef none
+
+private meta def getOrBuildSimpKit (ref : IO.Ref (Option SimpKitEntry))
+    (constNames : Array Name) (simprocName : Name) (post : Bool) :
+    MetaM (SimpTheorems × Simp.Simprocs) := do
+  let env ← getEnv
+  -- Read only eager header fields so async elaboration branches are never blocked.
+  let key : SimpKitKey := {
+    mainModule := env.header.mainModule
+    numModules := env.header.moduleNames.size
+  }
+  if let some e ← ref.get then
+    if e.key == key then
+      return (e.thms, e.simprocs)
+  let mut thms : SimpTheorems := {}
+  for c in constNames do
+    thms ← thms.addConst c
+  let simprocs ← ({} : Simp.Simprocs).add simprocName post
+  let entry : SimpKitEntry := { key, thms, simprocs }
+  ref.modifyGet fun
+    | some e =>
+      if e.key == key then ((e.thms, e.simprocs), some e)
+      else ((thms, simprocs), some entry)
+    | none => ((thms, simprocs), some entry)
+
+private meta def runSimpKitGoal (mvar : MVarId) (ref : IO.Ref (Option SimpKitEntry))
+    (constNames : Array Name) (simprocName : Name) (post : Bool) (maxSteps : Nat)
+    (hyps : Array FVarId) : MetaM (Option MVarId) :=
   mvar.withContext do
-    let mut thms : SimpTheorems := {}
-    for c in bitGetLsbDConstNames do thms ← thms.addConst c
-    let simprocs ← ({} : Simp.Simprocs).add ``bvLitGetLsbDSimproc false
+    let (thms, simprocs) ← getOrBuildSimpKit ref constNames simprocName post
     let ctx ← Simp.mkContext
-      (config := { failIfUnchanged := false, zeta := true, zetaDelta := true, maxSteps := 100000 })
+      (config := { failIfUnchanged := false, zeta := true, zetaDelta := true, maxSteps })
       (simpTheorems := #[thms])
     let (res?, _) ← simpGoal mvar ctx #[simprocs] (simplifyTarget := true) (fvarIdsToSimp := hyps)
     return res?.map (·.2)
 
-/-! ## 5. `c0_grind`, `c0_bv_bit_grind`, and `c0_bv_pack` Tactics -/
+private meta def runBitGetLsbDSimp (mvar : MVarId) (hyps : Array FVarId) :
+    MetaM (Option MVarId) :=
+  runSimpKitGoal mvar bitSimpKitRef bitGetLsbDConstNames ``bvLitGetLsbDSimproc false 100000 hyps
+
+/-! ## 5. `c0_grind`, `c0_bv_bit_grind`, `c0_bv_pack`, and `c0_omega` Tactics -/
 
 /-- Spatial-pruning `grind` for C0 WP proofs: clears `Mem 64` / `⋆` / `SepTree` / `SlabChain` /
 `wp` / `Env` / `Expr` / C0 AST hypotheses and unreferenced FVars while keeping all pure `Prop`
 hypotheses, then invokes `grind` with `hom := true`. -/
 syntax (name := c0Grind) "c0_grind" Parser.Tactic.optConfig
   (" [" withoutPosition(Parser.Tactic.grindParam,*) "]")? : tactic
+
+/-- Spatial-pruning `omega` for C0 WP proofs: clears `Mem 64` / `⋆` / `SepTree` / `SlabChain` /
+`wp` / `Env` / `Expr` / C0 AST hypotheses and unreferenced FVars while keeping all pure `Prop`
+hypotheses, then invokes `omega`. -/
+syntax (name := c0Omega) "c0_omega" Parser.Tactic.optConfig : tactic
 
 /-- Bit-extensional spatial-pruning `grind` for packed-word, clause-header, and ModRM/SIB/REX
 bitfield equalities (`std3` axioms only). Prunes spatial/AST context, applies
@@ -630,6 +697,12 @@ elab_rules : tactic
     let g' ← pruneC0Goal (← getMainGoal) paramRaw
     replaceMainGoal [g']
     runGrindOnMain (← getRef) configStx params?
+
+elab_rules : tactic
+  | `(tactic| c0_omega%$tk $configStx:optConfig) => do
+    let g' ← pruneC0Goal (← getMainGoal) #[]
+    replaceMainGoal [g']
+    evalTactic (← `(tactic| omega%$tk $configStx))
 
 private meta def isBitEqConclusion (ty : Lean.Expr) : MetaM Bool :=
   forallTelescopeReducing ty fun _ body => do
@@ -743,19 +816,20 @@ simproc_decl packNatProjSimproc (_) := fun e => do
                 return .done { expr := outE, proof? := some prf }
   return .continue
 
+private meta initialize packSimpKitRef : IO.Ref (Option SimpKitEntry) ← IO.mkRef none
+
+private meta def packToNatConstNames : Array Name := #[
+  ``bv_toNat_mod_two_pow_eq_and,
+  ``bv_toNat_div_two_pow_eq_ushr,
+  ``bv_toNat_and_const_eq,
+  ``uint8_toNat_eq_toBitVec_toNat,
+  ``uint16_toNat_eq_toBitVec_toNat,
+  ``uint32_toNat_eq_toBitVec_toNat,
+  ``uint64_toNat_eq_toBitVec_toNat
+]
+
 private meta def runPackToNatSimp (mvar : MVarId) : MetaM (Option MVarId) :=
   mvar.withContext do
-    let mut thms : SimpTheorems := {}
-    for (c, inv) in #[
-        (``bv_toNat_mod_two_pow_eq_and, false),
-        (``bv_toNat_div_two_pow_eq_ushr, false),
-        (``bv_toNat_and_const_eq, false),
-        (``UInt8.toNat_toBitVec, true),
-        (``UInt16.toNat_toBitVec, true),
-        (``UInt32.toNat_toBitVec, true),
-        (``UInt64.toNat_toBitVec, true)] do
-      thms ← thms.addConst c (inv := inv)
-    let simprocs ← ({} : Simp.Simprocs).add ``packNatProjSimproc true
     let mut hyps : Array FVarId := #[]
     for d in (← getLCtx) do
       if d.isImplementationDetail || d.isAuxDecl then continue
@@ -763,11 +837,7 @@ private meta def runPackToNatSimp (mvar : MVarId) : MetaM (Option MVarId) :=
       if let some (α, _, _) := ty.consumeMData.eq? then
         if α.isConstOf ``Nat then
           hyps := hyps.push d.fvarId
-    let ctx ← Simp.mkContext
-      (config := { failIfUnchanged := false, zeta := true, zetaDelta := true, maxSteps := 50000 })
-      (simpTheorems := #[thms])
-    let (res?, _) ← simpGoal mvar ctx #[simprocs] (simplifyTarget := true) (fvarIdsToSimp := hyps)
-    return res?.map (·.2)
+    runSimpKitGoal mvar packSimpKitRef packToNatConstNames ``packNatProjSimproc true 50000 hyps
 
 private meta def reduceNatToNatEqGoal (g : MVarId) : MetaM MVarId :=
   g.withContext do

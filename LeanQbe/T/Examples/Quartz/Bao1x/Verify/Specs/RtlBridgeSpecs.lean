@@ -39,7 +39,7 @@ transparency specifications proved directly against the live Quartz RTL modules:
 `LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.AluBranchShift`:**
    - `lsuByteMask_aligned_spec`, `lsuIsMisaligned_spec`, `lsuScResult_spec`,
      and `shiftStage2_shiftStage1_spec` (via `qRev32_involutive`).
-6. **Compile-time `Lean.collectAxioms` Gate (`!isUnsafe` & `<= std3`).**
+6. **Axiom hygiene (`audit_axioms`) (`!isUnsafe` & `<= std3`).**
 -/
 
 set_option autoImplicit false
@@ -143,7 +143,7 @@ theorem qFdreCosim_asyncRst_clears (st
 /-- **Crossbar `1 → 3` aperture partition spec (`AddrMap.decodeCrossbarAperture`):**
 For every 4-bit top nibble `top4 = PA[31:28]`:
 - `0x4, 0x5` → `(1#1, m0)`
-- `0xE`      → `(1#1, m1)`
+- `0xE` → `(1#1, m1)`
 - `0x6, 0x7` → `(1#1, m2)`
 - all others → `(0#1, decerr)`. -/
 theorem decodeCrossbarAperture_m0_m1_m2_decerr (top4 : BitVec 4) :
@@ -354,9 +354,9 @@ private theorem qRev32_involutive (x : BitVec 32) :
 
 /-- **`AluBranchShift` 2-stage shifter composition spec (`shiftStage2 ∘ shiftStage1`):**
 For every `src1 : BitVec 32`, `shamt : BitVec 5`, `exRfData : BitVec 32`, and `shCtrl : ShiftCtrl`:
-- `sll`     → `src1 <<< shamt.toNat`
-- `srl`     → `src1 >>> shamt.toNat`
-- `sra`     → `BitVec.sshiftRight src1 shamt.toNat`
+- `sll` → `src1 <<< shamt.toNat`
+- `srl` → `src1 >>> shamt.toNat`
+- `sra` → `BitVec.sshiftRight src1 shamt.toNat`
 - `disable` → `exRfData`. -/
 theorem shiftStage2_shiftStage1_spec (shCtrl : ShiftCtrl) (src1 : BitVec 32)
     (shamt : BitVec 5) (exRfData : BitVec 32) :

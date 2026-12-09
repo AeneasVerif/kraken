@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.SlabChain
 import Kraken.Separation
 
 /-!
@@ -24,6 +25,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.ProofUtil
+open LeanQbe.T.SlabChain
+  (sepFoldL sepL sepFoldL_eq sepL_cons sepL_append RegCast regCasts_mono)
 open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 
@@ -52,47 +55,21 @@ private theorem reg_pad_i8 (a : BitVec 64) (k n : Nat) (hk : k ≤ n) (hle : n �
       xs.length = k ∧ (array (t := i8) a xs ⋆ region (a + BitVec.ofNat 64 k) (n - k)) m := by
   simpa only [Nat.one_mul] using reg_pad_bits 1 a k n (by omega) hle m hm
 
-private theorem array_to_region {t : Ty} {a : BitVec 64} {xs : List (Val t)} {n k : Nat}
-    (hb : t.bytes = n) (hlen : xs.length = k) (hfit : n * k ≤ 2 ^ 64) {m : Mem 64}
-    (h : array (t := t) a xs m) : region a (n * k) m := by
-  have hfit' : t.bytes * xs.length ≤ 2 ^ 64 := by rw [hb, hlen]; exact hfit
-  have hr := bytes_to_region (array_eq_bytesOf (t := t) a xs hfit' h).symm
-  rwa [bytesOf_length, hb, hlen] at hr
-
 private theorem sep_pair_merge {A P As Ps : Mem 64 → Prop} {m : Mem 64}
     (h : ((A ⋆ P) ⋆ (As ⋆ Ps)) m) : ((A ⋆ As) ⋆ (P ⋆ Ps)) m := by sep_ac h
 
 private theorem sep_pair_split {A P As Ps : Mem 64 → Prop} {m : Mem 64}
     (h : ((A ⋆ As) ⋆ (P ⋆ Ps)) m) : ((A ⋆ P) ⋆ (As ⋆ Ps)) m := by sep_ac h
 
-private def sepFoldL (acc : Mem 64 → Prop) : List (Mem 64 → Prop) → Mem 64 → Prop
-  | [] => acc | p :: ps => sepFoldL (acc ⋆ p) ps
-
-private def sepL : List (Mem 64 → Prop) → Mem 64 → Prop
-  | [] => emp | p :: ps => sepFoldL p ps
-
-private theorem sepFoldL_eq (acc : Mem 64 → Prop) :
-    ∀ ps : List (Mem 64 → Prop), sepFoldL acc ps = (acc ⋆ sepL ps)
-  | [] => by dsimp only [sepFoldL, sepL]; rw [sep_emp]
-  | [_] => rfl
-  | p :: q :: rest => by
-    change sepFoldL (acc ⋆ p) (q :: rest) = _
-    rw [sepFoldL_eq (acc ⋆ p) (q :: rest), sep_assoc]; congr 1; exact (sepFoldL_eq p _).symm
-
-private theorem sepL_cons (p q : Mem 64 → Prop) (rest : List (Mem 64 → Prop)) :
-    sepL (p :: q :: rest) = (p ⋆ sepL (q :: rest)) := sepFoldL_eq p (q :: rest)
-
-private abbrev RegCast := { p : (Mem 64 → Prop) × (Mem 64 → Prop) // ∀ m, p.1 m → p.2 m }
-
 private abbrev rc8 (a : BitVec 64) (n : Nat) (v : BitVec 8) (hf : n ≤ 2 ^ 64) : RegCast :=
   ⟨(array (t := i8) a (List.replicate n v), region a n), fun _ h => by
     simpa only [Nat.one_mul] using
-      array_to_region (t := i8) (n := 1) rfl List.length_replicate (by omega) h⟩
+      SlabChain.array_to_region (t := i8) (n := 1) rfl List.length_replicate (by omega) h⟩
 
 private abbrev rc32 (a : BitVec 64) (xs : List (BitVec 32)) (k n : Nat) (hl : xs.length = k)
     (hn : n = 4 * k) (hf : n ≤ 2 ^ 64) : RegCast :=
   ⟨(array (t := i32) a xs, region a n), fun _ h => by
-    subst hn; exact array_to_region (t := i32) (by decide) hl hf h⟩
+    subst hn; exact SlabChain.array_to_region (t := i32) (by decide) hl hf h⟩
 
 private abbrev rc32r (a : BitVec 64) (k n : Nat) (v : BitVec 32) (hn : n = 4 * k)
     (hf : n ≤ 2 ^ 64) : RegCast := rc32 a (List.replicate k v) k n List.length_replicate hn hf
@@ -106,17 +83,7 @@ private abbrev rc32l (a : BitVec 64) (xs : List (BitVec 32)) {k : Nat} (hl : xs.
 private abbrev rc64r (a : BitVec 64) (k : Nat) (v : BitVec 64) (hf : 8 * k ≤ 2 ^ 64) : RegCast :=
   ⟨(array64 a (List.replicate k v), region a (8 * k)), fun _ h => by
     rw [array64_eq_array] at h
-    exact array_to_region (t := i64) (by decide) List.length_replicate hf h⟩
-
-private theorem sepFoldL_cast {acc acc' : Mem 64 → Prop} (hacc : ∀ m, acc m → acc' m) :
-    ∀ cs : List RegCast, ∀ m, sepFoldL acc (cs.map (fun c => c.1.1)) m →
-      sepFoldL acc' (cs.map (fun c => c.1.2)) m
-  | [], _, hm => hacc _ hm
-  | c :: cs, _, hm => sepFoldL_cast (fun _ h => sep_mono2 hacc c.2 _ h) cs _ hm
-
-private theorem regCasts_mono : ∀ (cs : List RegCast) {m : Mem 64},
-      sepL (cs.map (fun c => c.1.1)) m → sepL (cs.map (fun c => c.1.2)) m
-  | [], _, hm => hm | c :: cs, _, hm => sepFoldL_cast c.2 cs _ hm
+    exact SlabChain.array_to_region (t := i64) (by decide) List.length_replicate hf h⟩
 
 private def contigAddrs (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
   | [] => True | b :: rest => b.1 = a ∧ contigAddrs (b.1 + BitVec.ofNat 64 b.2) rest
@@ -729,7 +696,14 @@ private theorem sep_part123_to_sepL {v wv lm wvc rpr tmk trc wstk mstk gu ll mrk
       sg) ⋆ (trl ⋆ tp ⋆ tmp ⋆ mc ⋆ shr ⋆ ws ⋆ w1 ⋆ w2 ⋆ ar ⋆ del ⋆ rd ⋆ ext ⋆ sbf)) m) :
     sepL [v, wv, lm, wvc, rpr, tmk, trc, wstk, mstk, gu, ll, mrk, ph, pt, pb, wb, fl, lv, rsn, hp,
       ps, qp, qn, qs, ft, fd, sc, sg, trl, tp, tmp, mc, shr, ws, w1, w2, ar, del, rd, ext, sbf]
-      m := by dsimp only [sepL, sepFoldL]; exact sep_ac h
+      m := by
+  let xs1 := [v, wv, lm, wvc, rpr, tmk, trc, wstk, mstk, gu, ll]
+  let xs2 := [mrk, ph, pt, pb, wb, fl, lv, rsn, hp, ps, qp, qn, qs, ft, fd, sc, sg]
+  let xs3 := [trl, tp, tmp, mc, shr, ws, w1, w2, ar, del, rd, ext, sbf]
+  rw [show [v, wv, lm, wvc, rpr, tmk, trc, wstk, mstk, gu, ll, mrk, ph, pt, pb, wb, fl, lv, rsn,
+      hp, ps, qp, qn, qs, ft, fd, sc, sg, trl, tp, tmp, mc, shr, ws, w1, w2, ar, del, rd, ext,
+      sbf] = (xs1 ++ xs2) ++ xs3 from rfl, sepL_append, sepL_append]
+  exact h
 
 private theorem sepL_to_initArrsRegions {v wv lm wvc rpr tmk trc wstk mstk gu ll mrk ph pt pb wb
     fl lv rsn hp ps qp qn qs ft fd sc sg trl tp tmp mc shr ws w1 w2 ar del rd ext sbf pad :
@@ -738,7 +712,39 @@ private theorem sepL_to_initArrsRegions {v wv lm wvc rpr tmk trc wstk mstk gu ll
       shr, ws, w1, w2, ar, del, rd, ext, sbf] ⋆ pad) m) : (((v ⋆ wv ⋆ lm ⋆ mrk ⋆ ph ⋆ pt ⋆ pb ⋆
       wb) ⋆ (fl ⋆ lv ⋆ rsn ⋆ trl ⋆ tp) ⋆ (tmp ⋆ hp ⋆ ps ⋆ mc ⋆ shr) ⋆ (qp ⋆ qn ⋆ qs ⋆ ft ⋆ fd) ⋆
       (wvc ⋆ rpr ⋆ ws ⋆ w1 ⋆ w2 ⋆ tmk ⋆ trc ⋆ sc ⋆ sg ⋆ mstk ⋆ gu ⋆ ll ⋆ ar ⋆ wstk ⋆ del ⋆ rd ⋆
-      ext ⋆ sbf)) ⋆ pad) m := by dsimp only [sepL, sepFoldL] at h; exact sep_ac h
+      ext ⋆ sbf)) ⋆ pad) m := by
+  refine sep_mono (fun m0 hm0 => ?_) h
+  let gV := sepL [v, wv, lm]; let gT1 := sepL [wvc, rpr, tmk, trc, wstk, mstk, gu, ll]
+  let gMrk := sepL [mrk, ph, pt, pb, wb]; let gFl := sepL [fl, lv, rsn]
+  let gHp := sepL [hp, ps]; let gQp := sepL [qp, qn, qs, ft, fd]; let gSc := sepL [sc, sg]
+  let gTrl := sepL [trl, tp]; let gTmp := sepL [tmp, mc, shr]
+  let gT3 := (sepL [ws, w1, w2] ⋆ sepL [ar]) ⋆ sepL [del, rd, ext, sbf]
+  have h1 : ((gV ⋆ gT1) ⋆ ((((gMrk ⋆ gFl) ⋆ gHp) ⋆ (gQp ⋆ gSc)) ⋆
+      ((gTrl ⋆ gTmp) ⋆ gT3))) m0 := by
+    rw [show [v, wv, lm, wvc, rpr, tmk, trc, wstk, mstk, gu, ll, mrk, ph, pt, pb, wb, fl, lv, rsn,
+        hp, ps, qp, qn, qs, ft, fd, sc, sg, trl, tp, tmp, mc, shr, ws, w1, w2, ar, del, rd, ext,
+        sbf] = ([v, wv, lm] ++ [wvc, rpr, tmk, trc, wstk, mstk, gu, ll]) ++
+        (((([mrk, ph, pt, pb, wb] ++ [fl, lv, rsn]) ++ [hp, ps]) ++
+          ([qp, qn, qs, ft, fd] ++ [sc, sg])) ++
+         (([trl, tp] ++ [tmp, mc, shr]) ++ (([ws, w1, w2] ++ [ar]) ++ [del, rd, ext, sbf])))
+      from rfl] at hm0
+    simpa only [sepL_append] using hm0
+  have h2 : ((gV ⋆ gT1) ⋆ (gMrk ⋆ (gFl ⋆ gTrl) ⋆ (gHp ⋆ gTmp) ⋆ gQp ⋆ (gSc ⋆ gT3))) m0 :=
+    sep_mono_r (fun _ hp => sep_ac hp) h1
+  have h3 : ((gV ⋆ gMrk) ⋆ (gFl ⋆ gTrl) ⋆ (gHp ⋆ gTmp) ⋆ gQp ⋆ (gT1 ⋆ (gSc ⋆ gT3))) m0 :=
+    sep_ac h2
+  refine sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2
+      (fun _ hg => by rw [← sepL_append] at hg; exact hg)
+      (fun _ hg => by rw [← sepL_append] at hg; exact hg))
+    (fun _ hg => by dsimp only [gHp, gTmp, sepL, sepFoldL] at hg; exact sep_ac hg))
+    (fun _ hg => hg)) (fun mT hg => ?_) m0 h3
+  dsimp only [gT1, gT3] at hg
+  rw [show [wvc, rpr, tmk, trc, wstk, mstk, gu, ll] =
+      (([wvc, rpr] ++ [tmk, trc]) ++ [wstk]) ++ [mstk, gu, ll] from rfl] at hg
+  have hg' : (sepL [wvc, rpr] ⋆ sepL [ws, w1, w2] ⋆ sepL [tmk, trc] ⋆ gSc ⋆
+      sepL [mstk, gu, ll] ⋆ sepL [ar] ⋆ sepL [wstk] ⋆ sepL [del, rd, ext, sbf]) mT := by
+    simp only [sepL_append] at hg; exact sep_ac hg
+  simp only [gSc, ← sepL_append] at hg'; exact hg'
 
 /-- Collapse `initStateArrsMem hd avail a` back into `region (hp + 1152#64) (avail - 1152)`. -/
 public theorem initStateArrsMem_to_region {hd : FullHdr} {hp : BitVec 64} {avail : Nat}

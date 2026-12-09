@@ -19,9 +19,9 @@ verbatim between `Cpc` and `Sundance`.
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Examples.Cpc.Wire
+
+@[expose] public section
 
 /-! ## 1. Sub-Checker Magic & Geometry Constants -/
 
@@ -80,11 +80,19 @@ inductive AuxSubKind where
   | bvp1_32
   /-- `StepOp.subLrat` (`0x0083`, `flags = 0`): `LitMap` + DIMACS + LRAT -> `lrat_check_bytes`. -/
   | lrat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
+
+end
+
+public section
 
 /-- Exhaustive list of all `AuxSubKind` constructors. -/
 def AuxSubKind.all : List AuxSubKind :=
   [.cc01, .lfk1, .ord1, .bvp1_64, .liaBb, .liaCutsat, .bvp1_32, .lrat]
+
+end
+
+@[expose] public section
 
 /-- Route a step's `(opc, flags)` header strictly by opcode/flags (ZERO magic-byte sniffing!). -/
 def routeAuxSubKind (opc : UInt16) (flags : UInt16) : Option AuxSubKind :=
@@ -117,33 +125,25 @@ def AuxSubKind.isActivePhase1 : AuxSubKind → Bool
 
 /-- True iff `opc` is one of the 21 Tseitin CNF axiom opcodes (`0x0040..0x0054`). -/
 def isTseitinStepOp (opc : StepOp) : Bool :=
-  match opc with
-  | .cnfAndPos | .cnfAndNeg | .cnfOrPos | .cnfOrNeg
-  | .cnfImpliesPos | .cnfImpliesNeg1 | .cnfImpliesNeg2
-  | .cnfEquivPos1 | .cnfEquivPos2 | .cnfEquivNeg1 | .cnfEquivNeg2
-  | .cnfXorPos1 | .cnfXorPos2 | .cnfXorNeg1 | .cnfXorNeg2
-  | .cnfItePos1 | .cnfItePos2 | .cnfItePos3
-  | .cnfIteNeg1 | .cnfIteNeg2 | .cnfIteNeg3 => true
-  | _ => false
+  opc == .cnfAndPos || opc == .cnfAndNeg || opc == .cnfOrPos || opc == .cnfOrNeg ||
+  opc == .cnfImpliesPos || opc == .cnfImpliesNeg1 || opc == .cnfImpliesNeg2 ||
+  opc == .cnfEquivPos1 || opc == .cnfEquivPos2 || opc == .cnfEquivNeg1 || opc == .cnfEquivNeg2 ||
+  opc == .cnfXorPos1 || opc == .cnfXorPos2 || opc == .cnfXorNeg1 || opc == .cnfXorNeg2 ||
+  opc == .cnfItePos1 || opc == .cnfItePos2 || opc == .cnfItePos3 ||
+  opc == .cnfIteNeg1 || opc == .cnfIteNeg2 || opc == .cnfIteNeg3
 
 /-- True iff `opc` is a Phase-1 datatype axiom (`0x00D0..0x00D8`, excl. `dtUpdater*`). -/
 def isDtStepOp (opc : StepOp) : Bool :=
-  match opc with
-  | .dtSplit | .dtInjective | .dtClash | .dtCollapseSelector
-  | .dtCollapseTester | .dtCycle | .dtTesterSplit | .dtConsEq => true
-  | _ => false
+  opc == .dtSplit || opc == .dtInjective || opc == .dtClash || opc == .dtCollapseSelector ||
+  opc == .dtCollapseTester || opc == .dtCycle || opc == .dtTesterSplit || opc == .dtConsEq
 
 /-- True iff `opc` is a Phase-1 quantifier/Skolem rule (`0x00C0..0x00C2`). -/
 def isQuantStepOp (opc : StepOp) : Bool :=
-  match opc with
-  | .instantiate | .skolemize | .skolemIntro => true
-  | _ => false
+  opc == .instantiate || opc == .skolemize || opc == .skolemIntro
 
 /-- True iff `opc` is an integer tightening / trichotomy rule (`0x0093..0x0095`). -/
 def isIntTightStepOp (opc : StepOp) : Bool :=
-  match opc with
-  | .intTightUb | .intTightLb | .arithTrichotomy => true
-  | _ => false
+  opc == .intTightUb || opc == .intTightLb || opc == .arithTrichotomy
 
 /-! ## 3. `LitMapEntry` (`8` B) and `BbTreeNode` (`24` B) Wire Records -/
 
@@ -152,7 +152,7 @@ def isIntTightStepOp (opc : StepOp) : Bool :=
 structure LitMapEntry where
   varId  : UInt32
   termId : TermId
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Encode a `LitMapEntry` as 8 little-endian bytes. -/
 def LitMapEntry.toBytesLE (e : LitMapEntry) : List UInt8 :=
@@ -173,7 +173,7 @@ inductive BbNodeTag where
   | leafLfk
   /-- `1`: Integer branch split `x ≤ k` (`intTightUb`) vs `k + 1 ≤ x` (`intTightLb`). -/
   | splitInt
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Wire `u32` tag for `BbNodeTag`. -/
 def BbNodeTag.toUInt32 : BbNodeTag → UInt32
@@ -200,7 +200,7 @@ structure BbTreeNode where
   w3  : UInt32
   w4  : UInt32
   w5  : UInt32
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Encode a `BbTreeNode` as 24 little-endian bytes. -/
 def BbTreeNode.toBytesLE (n : BbTreeNode) : List UInt8 :=
@@ -294,7 +294,7 @@ structure SubCcArgs where
   auxLen     : Nat
   nodeMapOff : Nat
   nCcNodes   : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Extract `SubCcArgs` from a `StepRec` (`args.size = 4`). -/
 def StepRec.subCcArgs? (s : StepRec) : Option SubCcArgs :=
@@ -310,7 +310,7 @@ structure SubLfkArgs where
   certOff : Nat
   certLen : Nat
   isOrd1  : Bool
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Extract `SubLfkArgs` from a `StepRec` (`flags ∈ {0, 1}`). -/
 def StepRec.subLfkArgs? (s : StepRec) : Option SubLfkArgs :=
@@ -330,7 +330,7 @@ structure SubBvpArgs where
   probLen : Nat
   certOff : Nat
   certLen : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Extract `SubBvpArgs` from a `StepRec` (`flags == 0`). -/
 def StepRec.subBvpArgs? (s : StepRec) : Option SubBvpArgs :=
@@ -347,7 +347,7 @@ structure SubLiaBbArgs where
   treeOff : Nat
   nNodes  : Nat
   rootIdx : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Extract `SubLiaBbArgs` from a `StepRec` (`flags == 0`). -/
 def StepRec.subLiaBbArgs? (s : StepRec) : Option SubLiaBbArgs :=
@@ -363,7 +363,7 @@ def StepRec.subLiaBbArgs? (s : StepRec) : Option SubLiaBbArgs :=
 structure SubArtArgs where
   progOff : Nat
   progLen : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Extract `SubArtArgs` from a `StepRec` (`flags == 0`). -/
 def StepRec.subArtArgs? (s : StepRec) : Option SubArtArgs :=
@@ -384,7 +384,7 @@ structure SubLratArgs where
   dimacsLen : Nat
   lratOff   : Nat
   lratLen   : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Extract `SubLratArgs` from a `StepRec` (`flags == 0`). -/
 def StepRec.subLratArgs? (s : StepRec) : Option SubLratArgs :=
@@ -397,6 +397,6 @@ def StepRec.subLratArgs? (s : StepRec) : Option SubLratArgs :=
   else
     none
 
-end LeanQbe.T.Examples.Cpc.Wire
-
 end
+
+end LeanQbe.T.Examples.Cpc.Wire

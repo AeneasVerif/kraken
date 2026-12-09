@@ -43,9 +43,6 @@ def DagView.checkWf (d : DagView) : Bool :=
 def DagView.Wf (d : DagView) : Prop :=
   DagWf d.prob d.cert
 
-instance DagView.instDecidableWf (d : DagView) : Decidable d.Wf :=
-  instDecidableDagWf d.prob d.cert
-
 /-- Validate the combined `PROB ‖ CERT` sort, symbol, and node tables, returning
 `(allSorts, allSyms, allNodes)` on success. -/
 def DagView.validateTables? (d : DagView) :
@@ -77,9 +74,6 @@ def DagView.strictBindersB (d : DagView) : Bool :=
 def DagView.StrictBinders (d : DagView) : Prop :=
   d.strictBindersB = true
 
-instance DagView.instDecidableStrictBinders (d : DagView) : Decidable d.StrictBinders :=
-  inferInstanceAs (Decidable (d.strictBindersB = true))
-
 /-- Computable check that `d` is both `DagWf` and `StrictBinders`. -/
 def DagView.checkFullWf (d : DagView) : Bool :=
   d.checkWf && d.strictBindersB
@@ -89,9 +83,6 @@ including on quantified `forallOp`/`existsOp` nodes. -/
 def DagView.FullWf (d : DagView) : Prop :=
   d.Wf ∧ d.StrictBinders
 
-instance DagView.instDecidableFullWf (d : DagView) : Decidable d.FullWf :=
-  inferInstanceAs (Decidable (d.Wf ∧ d.StrictBinders))
-
 /-- Mode-parameterized Pass-1 well-formedness check (`qfBasic` vs `fullDtQuant`). -/
 def DagView.checkWfMode (mode : WfMode) (d : DagView) : Bool :=
   checkDagWfMode mode d.prob d.cert
@@ -99,10 +90,6 @@ def DagView.checkWfMode (mode : WfMode) (d : DagView) : Bool :=
 /-- Mode-parameterized full well-formedness (`checkDagWfMode mode ∧ StrictBinders`). -/
 def DagView.FullWfMode (mode : WfMode) (d : DagView) : Prop :=
   checkDagWfMode mode d.prob d.cert = true ∧ d.StrictBinders
-
-instance DagView.instDecidableFullWfMode (mode : WfMode) (d : DagView) :
-    Decidable (d.FullWfMode mode) :=
-  inferInstanceAs (Decidable (checkDagWfMode mode d.prob d.cert = true ∧ d.StrictBinders))
 
 /-- True iff `NodeRec` `r` is not a binder operator (`forallOp`/`existsOp`/`lambdaOp`). -/
 def isNonBinderRecB (r : NodeRec) : Bool :=
@@ -117,6 +104,23 @@ def DagView.isQuantifierFreeB (d : DagView) : Bool :=
 /-- Proposition stating `d` contains no quantifier/binder nodes. -/
 def DagView.QuantifierFree (d : DagView) : Prop :=
   d.isQuantifierFreeB = true
+
+end
+
+public section
+
+instance DagView.instDecidableWf (d : DagView) : Decidable d.Wf :=
+  instDecidableDagWf d.prob d.cert
+
+instance DagView.instDecidableStrictBinders (d : DagView) : Decidable d.StrictBinders :=
+  inferInstanceAs (Decidable (d.strictBindersB = true))
+
+instance DagView.instDecidableFullWf (d : DagView) : Decidable d.FullWf :=
+  inferInstanceAs (Decidable (d.Wf ∧ d.StrictBinders))
+
+instance DagView.instDecidableFullWfMode (mode : WfMode) (d : DagView) :
+    Decidable (d.FullWfMode mode) :=
+  inferInstanceAs (Decidable (checkDagWfMode mode d.prob d.cert = true ∧ d.StrictBinders))
 
 instance DagView.instDecidableQuantifierFree (d : DagView) : Decidable d.QuantifierFree :=
   inferInstanceAs (Decidable (d.isQuantifierFreeB = true))
@@ -241,22 +245,18 @@ public theorem DagView.checkFullWf_iff (d : DagView) : d.checkFullWf = true ↔ 
   rw [Bool.and_eq_true, checkWf_iff]
 
 public theorem DagView.ofProb_wf_iff (p : Prob) : (DagView.ofProb p).Wf ↔ p.Wf := by
-  unfold DagView.Wf DagWf checkDagWf DagView.ofProb
+  dsimp only [DagView.Wf, DagWf, checkDagWf, DagView.ofProb, Prob.Wf, Prob.checkWf]
   have hcf : emptyCert.wellFramedB = true := emptyCert_wellFramed
-  dsimp only [Prob.Wf, Prob.checkWf]
   rw [hcf, Bool.not_true, ite_eq_right Bool.false_ne_true]
   cases hvp : validateProbTables? p with
-  | none => simp only [Option.isSome]
+  | none => exact Iff.rfl
   | some triple =>
     rcases triple with ⟨pSorts, pSyms, pNodes⟩
     have hs0 : emptyCert.sortsX.toList = [] := rfl
     have hsy0 : emptyCert.symsX.toList = [] := rfl
     have hn0 : emptyCert.nodesX.toList = [] := rfl
     have hst0 : emptyCert.steps.toList = [] := rfl
-    dsimp only
     rw [hs0, hsy0, hn0, hst0]
-    dsimp only [resolveSortTable?, resolveSymTable?, validateNodeTable?, validateCertStepsLoop,
-      List.isEmpty, Option.isSome]
     exact ⟨fun _ => rfl, fun _ => rfl⟩
 
 /-! ### Sort Table Inversion (`resolveSortRec?`, `resolveSortTable?`, `maxUsortBound`) -/
@@ -748,6 +748,72 @@ public theorem allBoolNodeIdsB_spec {nodeInfos : Array ValidNodeInfo} {ids : Lis
   rcases dite_false_elim h1 with ⟨hlt, h1⟩
   exact ⟨hlt, beq_iff_eq.mp h1⟩
 
+private theorem validateCertStepsLoop_cons_eq (p : Prob) (c : Cert)
+    (allNodes : Array ValidNodeInfo) (stepIdx : Nat)
+    (facts : Array (Option TermId)) (scopes : List (Nat × TermId))
+    (s : StepRec) (rest : List StepRec) :
+    validateCertStepsLoop p c allNodes stepIdx facts scopes (s :: rest) =
+      match StepOp.ofUInt16? s.header.opc with
+      | none => false
+      | some opc =>
+        if s.header.flags != stepFlagNone then false
+        else if !s.frameValidB then false
+        else if hConcl : s.header.concl.toNat < allNodes.size then
+          if allNodes[s.header.concl.toNat].sort != .bool then false
+          else
+            let premsOk := s.prems.toList.all fun pf =>
+              pf.toNat < stepIdx &&
+              match facts[pf.toNat]? with
+              | some (some _) => true
+              | _ => false
+            if !premsOk then false
+            else
+              let concl := s.header.concl
+              match opc with
+              | .assume =>
+                if !scopes.isEmpty || s.prems.size != 0 || s.args.size != 1 then false
+                else
+                  let slot := s.args[0]!.toNat
+                  if hSlot : slot < p.asserts.size then
+                    p.asserts[slot] == concl &&
+                    validateCertStepsLoop p c allNodes (stepIdx + 1)
+                      (facts.push (some concl)) scopes rest
+                  else false
+              | .lemma =>
+                if s.prems.size != 0 || s.args.size != 1 then false
+                else
+                  let slot := s.args[0]!.toNat
+                  if hSlot : slot < p.lemmas.size then
+                    p.lemmas[slot] == concl &&
+                    validateCertStepsLoop p c allNodes (stepIdx + 1)
+                      (facts.push (some concl)) scopes rest
+                  else false
+              | .push =>
+                if s.prems.size != 0 || s.args.size != 0 then false
+                else
+                  let scopes' := (stepIdx, concl) :: scopes
+                  scopes'.length ≤ c.header.maxDepth.toNat &&
+                  validateCertStepsLoop p c allNodes (stepIdx + 1)
+                    (facts.push (some concl)) scopes' rest
+              | .pop =>
+                match scopes with
+                | [] => false
+                | (pushIdx, asmTid) :: scopesTail =>
+                  if s.prems.size != 1 || s.args.size != 0 then false
+                  else
+                    let bodyFact := s.prems[0]!.toNat
+                    match facts[bodyFact]? with
+                    | some (some bodyTid) =>
+                      isImpliesNodeB p c concl asmTid bodyTid &&
+                      let cleared := clearPoppedFacts facts pushIdx
+                      validateCertStepsLoop p c allNodes (stepIdx + 1)
+                        (cleared.push (some concl)) scopesTail rest
+                    | _ => false
+              | _ =>
+                validateCertStepsLoop p c allNodes (stepIdx + 1)
+                  (facts.push (some concl)) scopes rest
+        else false := rfl
+
 public theorem validateCertStepsLoop_concl_bool (p : Prob) (c : Cert)
     (allNodes : Array ValidNodeInfo) :
     ∀ (steps : List StepRec) (stepIdx : Nat) (facts : Array (Option TermId))
@@ -764,7 +830,7 @@ public theorem validateCertStepsLoop_concl_bool (p : Prob) (c : Cert)
   | nil => intro _ _ _ _ _ hs; simp at hs
   | cons s rest ih =>
     intro stepIdx facts scopes h t ht
-    unfold validateCertStepsLoop at h
+    rw [validateCertStepsLoop_cons_eq] at h
     cases hopc : StepOp.ofUInt16? s.header.opc with
     | none => rw [hopc] at h; cases h
     | some opc =>
@@ -828,33 +894,53 @@ public theorem DagView.wf_iff_validateTables (d : DagView) :
       ∃ allSorts allSyms allNodes,
         d.validateTables? = some (allSorts, allSyms, allNodes) ∧
         validateCertStepsLoop d.prob d.cert allNodes 0 #[] [] d.cert.steps.toList = true := by
-  unfold DagView.Wf DagWf checkDagWf validateTables?
-  by_cases hc : !d.cert.wellFramedB
-  · simp [hc]
-  · simp only [hc, Bool.false_eq_true, ↓reduceIte, bind, Option.bind]
+  dsimp only [DagView.Wf, DagWf, checkDagWf, DagView.validateTables?]
+  cases hc : d.cert.wellFramedB with
+  | false =>
+    change false = true ↔ _
+    constructor
+    · intro h; cases h
+    · rintro ⟨_, _, _, hvt, _⟩
+      change (if (!false) = true then none else _) = some _ at hvt
+      cases hvt
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind, Option.bind]
     cases hvp : validateProbTables? d.prob with
-    | none => simp
+    | none =>
+      constructor
+      · intro h; cases h
+      · rintro ⟨_, _, _, hvt, _⟩; cases hvt
     | some pt =>
       rcases pt with ⟨pSorts, pSyms, pNodes⟩
       dsimp only
       cases hs : resolveSortTable? d.cert.sortsX.toList pSorts with
-      | none => simp
+      | none =>
+        constructor
+        · intro h; cases h
+        · rintro ⟨_, _, _, hvt, _⟩; cases hvt
       | some allSorts =>
         dsimp only
         cases hsy : resolveSymTable? d.cert.poolX allSorts d.cert.symsX.toList pSyms with
-        | none => simp
+        | none =>
+          constructor
+          · intro h; cases h
+          · rintro ⟨_, _, _, hvt, _⟩; cases hvt
         | some allSyms =>
           dsimp only
           cases hn : validateNodeTable? d.cert.poolX d.cert.litsX allSorts allSyms
               d.cert.nodesX.toList pNodes with
-          | none => simp
+          | none =>
+            constructor
+            · intro h; cases h
+            · rintro ⟨_, _, _, hvt, _⟩; cases hvt
           | some allNodes =>
             dsimp only
             constructor
             · intro h; exact ⟨allSorts, allSyms, allNodes, rfl, h⟩
             · rintro ⟨_, _, _, heq, h⟩
-              simp only [Option.some.injEq, Prod.mk.injEq] at heq
-              rcases heq with ⟨rfl, rfl, rfl⟩
+              rcases Option.some.inj heq with heq1
+              rcases Prod.mk.inj heq1 with ⟨rfl, heq2⟩
+              rcases Prod.mk.inj heq2 with ⟨rfl, rfl⟩
               exact h
 
 /-- Decompose `validateProbTables? p = some (pSorts, pSyms, pNodes)` into exact table facts. -/

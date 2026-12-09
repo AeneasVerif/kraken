@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import random
 import shutil
@@ -41,7 +42,7 @@ from tools.vibebv.smt2_to_bvp1 import (  # noqa: E402
     eval_bvp1_bytes,
     parse_bvp1_bytes,
 )
-from tools.vibebv.vibebv import VibeBvSolver  # noqa: E402
+from tools.vibebv.vibebv import VibeBvSolver, _compute_build_fingerprint  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -980,35 +981,35 @@ def sample_assignments(
     return samples
 
 
-class TestVibeBvDifferentialSuite(unittest.TestCase):
-    """Comprehensive differential & wire-format test suite for `tools/vibebv`."""
+def _has_prebuilt_native_artifacts() -> bool:
+    cli = os.environ.get("VIBEBV_CLI_PATH", "")
+    so = os.environ.get("VIBEBV_SO_PATH", "")
+    return bool(cli and so and Path(cli).is_file() and Path(so).is_file())
 
-    solver: VibeBvSolver
-    ext_solver: tuple[str, list[str]] | None
 
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.solver = VibeBvSolver(backend="ctypes")
-        cls.ext_solver = find_external_solver()
+def _native_solver_tests_enabled() -> bool:
+    if os.environ.get("RUN_VIBEBV_NATIVE") == "0":
+        return False
+    if os.environ.get("CHECK_NO_LAKE_TESTS") == "1":
+        return _has_prebuilt_native_artifacts()
+    return True
+
+
+class TestVibeBvFrontendAndWireFormat(unittest.TestCase):
+    """Fast 0-Lake pure-Python SMT2/BVP1/oracle test suite (`<2s`, zero `lake` calls)."""
 
     def test_suite_has_at_least_40_problems(self) -> None:
         self.assertGreaterEqual(len(PROBLEMS), 40)
         names = [p.name for p in PROBLEMS]
         self.assertEqual(len(names), len(set(names)), "duplicate problem names")
 
-    def test_differential_suite_all_problems(self) -> None:
+    def test_smt2_bvp1_roundtrip_parity_and_exhaustive_oracle(self) -> None:
         exhaustive_checked = 0
-        sat_verified = 0
-        unsat_checked = 0
-
         for prob in PROBLEMS:
             with self.subTest(problem=prob.name):
                 enc = compile_smt2_to_bvp1(prob.smt2)
-                # 1. Structural BVP1 round-trip validation (`BVProgInit.parse`).
                 parsed = parse_bvp1_bytes(enc.bvp1_bytes)
                 self.assertEqual(parsed.root, enc.root)
-
-                # 2. Independent `eval_smt2` <-> `eval_bvp1_bytes` semantic parity.
                 for env, bv_map in sample_assignments(enc, count=24):
                     smt_ok = check_smt2_model(enc.assertions, env)
                     bvp_ok = eval_bvp1_bytes(enc.bvp1_bytes, bv_map)
@@ -1019,15 +1020,110 @@ class TestVibeBvDifferentialSuite(unittest.TestCase):
                     )
                     if prob.expected == "unsat":
                         self.assertFalse(smt_ok, f"{prob.name}: unexpected witness {env}")
-
-                # 3. Exhaustive `2^N` reference solver check on `<= 12`-bit problems.
-                # Skip custom `bvcpop` only if testing external solver; exhaustive supports all!
                 exh = exhaustive_reference_verdict(enc, max_bits=12)
                 if exh is not None:
                     self.assertEqual(exh, prob.expected, f"{prob.name}: exhaustive oracle")
                     exhaustive_checked += 1
+        self.assertGreaterEqual(exhaustive_checked, 15)
 
-                # 4. Optional external SMT-LIB2 solver parity (`z3` / `bitwuzla` / `cvc5`).
+    def test_error_rejection_diagnostics(self) -> None:
+        bad_inputs = [
+            ("(set-logic QF_BV)(assert (= #x01 #x0001))", Smt2Error),
+            ("(set-logic QF_BV)(assert (= unknown_sym #x01))", Smt2Error),
+            ("(set-logic QF_BV)(declare-fun f ((_ BitVec 8)) (_ BitVec 8))", UnsupportedSmt2Error),
+            ("(set-logic QF_LIA)(declare-const x Int)", UnsupportedSmt2Error),
+            ("(set-logic QF_BV)(assert (forall ((x (_ BitVec 8))) (= x x)))", UnsupportedSmt2Error),
+        ]
+        for smt, exc_cls in bad_inputs:
+            with self.subTest(smt=smt):
+                with self.assertRaises(exc_cls):
+                    compile_smt2_to_bvp1(smt)
+
+    def test_build_fingerprint_excludes_proofs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            for rel, body in (
+                ("tools/vibebv/vibebv_bvp1_cli.c", "/* cli */\n"),
+                ("tools/vibebv/build_vibebv_cli.sh", "#!/bin/sh\n"),
+                ("LeanQbe/T/Examples/Bitblast/Src/Split.lean", "def x := 1\n"),
+                ("LeanQbe/T/Examples/Bitblast/Proofs/Lem.lean", "theorem t : True := trivial\n"),
+                ("LeanQbe/T/Examples/Kissat/Proofs/Stage.lean", "theorem k : True := trivial\n"),
+                ("LeanQbe/T/Examples/Arisca/Proofs/A.lean", "theorem a : True := trivial\n"),
+            ):
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            def git_commit(msg: str) -> None:
+                subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True)
+                subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(repo),
+                        "-c",
+                        "user.name=t",
+                        "-c",
+                        "user.email=t@e",
+                        "commit",
+                        "-q",
+                        "-m",
+                        msg,
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            git_commit("init")
+            fp0 = _compute_build_fingerprint(repo, no_arisca=False)
+
+            # Proof-only edits under Proofs/ must NOT invalidate the native artifact cache.
+            (repo / "LeanQbe/T/Examples/Bitblast/Proofs/Lem.lean").write_text(
+                "theorem t : 1 = 1 := rfl\n", encoding="utf-8"
+            )
+            (repo / "LeanQbe/T/Examples/Kissat/Proofs/Stage.lean").write_text(
+                "theorem k : 2 = 2 := rfl\n", encoding="utf-8"
+            )
+            (repo / "LeanQbe/T/Examples/Arisca/Proofs/A.lean").write_text(
+                "theorem a : 3 = 3 := rfl\n", encoding="utf-8"
+            )
+            git_commit("proofs only")
+            fp1 = _compute_build_fingerprint(repo, no_arisca=False)
+            self.assertEqual(fp0, fp1)
+
+            # Source edits outside Proofs/ MUST invalidate the fingerprint.
+            (repo / "LeanQbe/T/Examples/Bitblast/Src/Split.lean").write_text(
+                "def x := 2\n", encoding="utf-8"
+            )
+            git_commit("src edit")
+            fp2 = _compute_build_fingerprint(repo, no_arisca=False)
+            self.assertNotEqual(fp0, fp2)
+
+
+@unittest.skipUnless(
+    _native_solver_tests_enabled(),
+    "Skipping native VibeBV solver suite under CHECK_NO_LAKE_TESTS=1 without prebuilt artifacts",
+)
+class TestVibeBvNativeSolver(unittest.TestCase):
+    """Comprehensive native differential test suite for `tools/vibebv` (gated for 0-Lake runs)."""
+
+    solver: VibeBvSolver
+    ext_solver: tuple[str, list[str]] | None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.solver = VibeBvSolver(backend="ctypes")
+        cls.ext_solver = find_external_solver()
+
+    def test_differential_suite_all_problems(self) -> None:
+        sat_verified = 0
+        unsat_checked = 0
+
+        for prob in PROBLEMS:
+            with self.subTest(problem=prob.name):
+                enc = compile_smt2_to_bvp1(prob.smt2)
+                # Optional external SMT-LIB2 solver parity (`z3` / `bitwuzla` / `cvc5`).
                 if self.ext_solver is not None and "bvcpop" not in prob.smt2:
                     _, cmd = self.ext_solver
                     proc = subprocess.run(
@@ -1037,7 +1133,7 @@ class TestVibeBvDifferentialSuite(unittest.TestCase):
                     if ext_out and ext_out[0].strip() in ("sat", "unsat"):
                         self.assertEqual(ext_out[0].strip(), prob.expected)
 
-                # 5. Native verified solver (`Bitblast + Kissat` / `ARiSCA`).
+                # Native verified solver (`Bitblast + Kissat` / `ARiSCA`).
                 res = self.solver.solve_encoded(enc, mode=prob.mode, verify_model=True)
                 self.assertEqual(res.status, prob.expected, f"{prob.name}: solver verdict")
                 if prob.expect_engine is not None:
@@ -1061,7 +1157,6 @@ class TestVibeBvDifferentialSuite(unittest.TestCase):
                 else:
                     unsat_checked += 1
 
-        self.assertGreaterEqual(exhaustive_checked, 15)
         self.assertGreaterEqual(sat_verified, 14)
         self.assertGreaterEqual(unsat_checked, 40)
 
@@ -1175,19 +1270,6 @@ class TestVibeBvDifferentialSuite(unittest.TestCase):
         self.assertEqual(res_t.model, {"x": 0})
         res_f = self.solver.solve_smt2("(set-logic QF_BV)(assert false)(check-sat)")
         self.assertEqual(res_f.status, "unsat")
-
-    def test_error_rejection_diagnostics(self) -> None:
-        bad_inputs = [
-            ("(set-logic QF_BV)(assert (= #x01 #x0001))", Smt2Error),
-            ("(set-logic QF_BV)(assert (= unknown_sym #x01))", Smt2Error),
-            ("(set-logic QF_BV)(declare-fun f ((_ BitVec 8)) (_ BitVec 8))", UnsupportedSmt2Error),
-            ("(set-logic QF_LIA)(declare-const x Int)", UnsupportedSmt2Error),
-            ("(set-logic QF_BV)(assert (forall ((x (_ BitVec 8))) (= x x)))", UnsupportedSmt2Error),
-        ]
-        for smt, exc_cls in bad_inputs:
-            with self.subTest(smt=smt):
-                with self.assertRaises(exc_cls):
-                    compile_smt2_to_bvp1(smt)
 
     def test_define_fun_lexical_scoping_no_capture(self) -> None:
         """Regression for S5-02: end-to-end solver parity on capture-avoiding `define-fun`."""

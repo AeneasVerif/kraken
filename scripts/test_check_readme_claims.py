@@ -920,6 +920,98 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
         bad_errs = crc.check_manifest_sync(REPO_ROOT, {"base_commit": "000000000000"})
         self.assertTrue(any("not a valid commit" in e for e in bad_errs), bad_errs)
 
+    def test_docs_links_and_file_uri_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_sample_repo(Path(tmp))
+            good_doc = repo / "docs" / "reports" / "good.md"
+            _write(
+                good_doc,
+                "# Good\nSee [Sample](../../LeanQbe/T/Sample.lean) and [ok](https://example.com).\n"
+                "Inline `file:///ignored/in/code` is ignored.\n",
+            )
+            self.assertEqual(crc.run_checks(repo, fast=True, verify_headlines=False), [])
+
+            broken_doc = repo / "docs" / "reports" / "broken.md"
+            _write(broken_doc, "Missing [target](../../scripts/nope.py).\n")
+            errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("docs/reports/broken.md:1: broken relative link" in e for e in errs),
+                errs,
+            )
+            broken_doc.unlink()
+
+            file_doc = repo / "docs" / "reports" / "stale_uri.md"
+            _write(file_doc, "Tool: [tool](file:///tmp/wt/tool.py) and <file:///tmp/raw>.\n")
+            errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("docs/reports/stale_uri.md:1: forbidden local file:// URI" in e for e in errs),
+                errs,
+            )
+            file_doc.unlink()
+
+            # Bare file:// URI outside markdown link syntax must also be rejected in README.
+            readme_path = repo / "LeanQbe-README.md"
+            readme_path.write_text(
+                readme_path.read_text(encoding="utf-8") + "\nSee file:///local/wt/foo.md\n",
+                encoding="utf-8",
+            )
+            errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("LeanQbe-README.md:" in e and "forbidden local file:// URI" in e for e in errs),
+                errs,
+            )
+
+    def test_repo_wide_markdown_links_and_gitignore_scope(self) -> None:
+        git_env = {
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Non-git fallback (`os.walk`): catches md files outside `docs/`, skips `.lake/`.
+            repo = _make_sample_repo(Path(tmp))
+            bench_md = repo / "bench" / "notes.md"
+            _write(bench_md, "See [missing](../nope.md).\n")
+            _write(repo / ".lake" / "ignored_by_walk.md", "file:///should/be/skipped.md\n")
+            errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("bench/notes.md:1: broken relative link" in e for e in errs),
+                errs,
+            )
+            self.assertFalse(any("ignored_by_walk.md" in e for e in errs), errs)
+
+            # Fix bench_md and switch to git-tracked discovery.
+            _write(bench_md, "See [Sample](../LeanQbe/T/Sample.lean).\n")
+            _write(repo / ".gitignore", ".lake/\nignored_*.md\n")
+            subprocess.run(["git", "init", "-q"], cwd=repo, env=git_env, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, env=git_env, check=True)
+
+            _write(repo / "ignored_notes.md", "Broken [x](missing.md) file:///tmp/bad\n")
+            guide_md = repo / "tools" / "guide.md"
+            _write(guide_md, "Tracked bad [x](missing_target.py)\n")
+            subprocess.run(["git", "add", "tools/guide.md"], cwd=repo, env=git_env, check=True)
+
+            errs_git = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("tools/guide.md:1: broken relative link" in e for e in errs_git),
+                errs_git,
+            )
+            self.assertFalse(any("ignored_notes.md" in e for e in errs_git), errs_git)
+
+            # Untracked, un-ignored `.md` files are also scanned via `--others --exclude-standard`.
+            _write(guide_md, "Tracked [Sample](../LeanQbe/T/Sample.lean)\n")
+            untracked_md = repo / "examples" / "untracked.md"
+            _write(untracked_md, "See file:///local/path.txt\n")
+            errs_untracked = crc.run_checks(repo, fast=True, verify_headlines=False)
+            self.assertTrue(
+                any("examples/untracked.md:1: forbidden local file:// URI" in e for e in errs_untracked),
+                errs_untracked,
+            )
+            untracked_md.unlink()
+            self.assertEqual(crc.run_checks(repo, fast=True, verify_headlines=False), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
@@ -32,6 +33,8 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
+
+open scoped LeanQbe.T.C0Grind
 
 private theorem bytes_set_slice_eq {bs : List UInt8} {i : Nat} (hi : i < bs.length)
     (v : UInt8) :
@@ -72,7 +75,7 @@ private theorem wp_markIfInBounds {Q : Post []} {X : XPost} {Γ : Env}
             Expr.let_ ⟨OpCode.trunc 32 8, (Arg.imm 1#32, ())⟩ fun v8 =>
             Expr.store (t := i8) (Arg.var v8.1) (Arg.var p1.1) (Expr.jump Js.1 ()))
           (Expr.jump Js.1 ())) m := by
-  have hlen : ms.length ≤ 2 ^ 64 := by omega
+  have hlen : ms.length ≤ 2 ^ 64 := by c0_grind
   have htb1 : Int.toBytes 1 (1#8 : BitVec 8).toInt = [1] := rfl
   refine wp_join0
     (fun m' => (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
@@ -81,14 +84,14 @@ private theorem wp_markIfInBounds {Q : Post []} {X : XPost} {Γ : Env}
   sym =>
     fsteps
     · ftactic =>
-        have hlt : idx.toNat < ms.length := by rw [hms_l]; bv_omega
+        have hlt : idx.toNat < ms.length := by rw [hms_l]; c0_grind
         subst_vars
         simp only [markSet, hlt, ↓reduceIte]
         try rw [htb1] at *
         try rw [bytes_set_slice_eq hlt] at *
         framecalc
     · ftactic =>
-        have hge : ¬ idx.toNat < ms.length := by rw [hms_l]; bv_omega
+        have hge : ¬ idx.toNat < ms.length := by rw [hms_l]; c0_grind
         simpa [markSet, hge] using hm
 
 private theorem list_set_replicate_drop_zero (xs : List UInt8) (k : Nat) (hk : k < xs.length) :
@@ -124,7 +127,7 @@ public theorem bv_coi_mark_wp (Γ : Env) :
     hwf, hnum, hlen, hbd, haig_w, haig_l, hms0_l, hmptr_ne, _hmfit, hm, hpost⟩
   have haig_len_pos : hdr.aig_len ≠ 0#32 := by
     intro hz; have : hdr.aig_len.toNat = 0 := by rw [hz]; rfl
-    omega
+    c0_grind
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -140,12 +143,12 @@ public theorem bv_coi_mark_wp (Γ : Env) :
       sym =>
         fsteps_nogrp
         · ftactic =>
-            rw [hk_mod, show (1 : BitVec 32).toNat = 1 from rfl]; omega
+            rw [hk_mod, show (1 : BitVec 32).toNat = 1 from rfl]; c0_grind
         · ftactic =>
-            have hlt : k < hdr.aig_len.toNat := by omega
+            have hlt : k < hdr.aig_len.toNat := by c0_grind
             have hlt_ms : k < ms0.length := hms0_l ▸ hlt
             have hlt_rep : k < (List.replicate k (0 : UInt8) ++ ms0.drop k).length := by
-              simp [hms0_l]; omega
+              simp [hms0_l]; c0_grind
             have htb0 : Int.toBytes 1 (0#8 : BitVec 8).toInt = [0] := rfl
             have h1_32 : (1 : BitVec 32).toNat = 1 := rfl
             subst_vars
@@ -154,11 +157,11 @@ public theorem bv_coi_mark_wp (Γ : Env) :
             try rw [htb0] at *
             try rw [bytes_set_slice_eq hlt_rep] at *
             try rw [list_set_replicate_drop_zero ms0 k hlt_ms] at *
-            exact ⟨by omega, by framecalc⟩
+            exact ⟨by c0_grind, by framecalc⟩
         · ftactic =>
-            have hk_eq : k = hdr.aig_len.toNat := by omega
+            have hk_eq : k = hdr.aig_len.toNat := by c0_grind
             subst hk_eq
-            have hdrop : ms0.drop hdr.aig_len.toNat = [] := List.drop_of_length_le (by omega)
+            have hdrop : ms0.drop hdr.aig_len.toNat = [] := List.drop_of_length_le (by c0_grind)
             simp only [hdrop, List.append_nil] at hm1
             refine wp_markIfInBounds h hdr aigUsed (List.replicate hdr.aig_len.toNat 0) R m1
               _ (by simp) hm1 _ fun m2 hm2 => ?_
@@ -167,14 +170,14 @@ public theorem bv_coi_mark_wp (Γ : Env) :
               ftactic =>
                 have hbd_lt : hdr.aig_len.toNat < 2 ^ 31 := by
                   have : bvDimacsBound ≤ 2 ^ 31 := by decide
-                  omega
+                  c0_grind
                 have ha_lt : g.A + 1 + g.nodes.size < 2 ^ 31 := hlen ▸ hbd_lt
                 have haig_eq : hdr.aig_len = BitVec.ofNat 32 (g.A + 1 + g.nodes.size) :=
                   BitVec.eq_of_toNat_eq
-                    (by rw [hlen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+                    (by rw [hlen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by c0_grind)])
                 have hna1 : (hdr.num_atoms + (1 : BitVec 32)).toNat = g.A + 1 := by
                   rw [BitVec.toNat_add, hnum, show (1 : BitVec 32).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega)]
+                    Nat.mod_eq_of_lt (by c0_grind)]
                 rw [haig_eq]
                 refine wp_while_state1 (α := Nat) (fun rem => BitVec.ofNat 32 (g.A + 1 + rem))
                   (fun rem => rem)
@@ -190,19 +193,19 @@ public theorem bv_coi_mark_wp (Γ : Env) :
                 cases rem with
                 | zero =>
                   have hg0 : (BitVec.ofNat 32 (g.A + 1 + 0)).toNat = g.A + 1 :=
-                    Nat.mod_eq_of_lt (by omega)
+                    Nat.mod_eq_of_lt (by c0_grind)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
                       exact hpost ms m3 hms_l (by simpa [coiMarkLoop] using hcoi_eq) hm3
                 | succ k =>
-                  have hk : k < g.nodes.size := by omega
+                  have hk : k < g.nodes.size := by c0_grind
                   have hg1 : (BitVec.ofNat 32 (g.A + 1 + (k + 1))).toNat = g.A + 1 + (k + 1) :=
-                    Nat.mod_eq_of_lt (by omega)
+                    Nat.mod_eq_of_lt (by c0_grind)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      rw [cur_sub_one_eq g.A k (by omega)]
+                      rw [cur_sub_one_eq g.A k (by c0_grind)]
                       refine wp_join0
                         (fun m' => ∃ ms' : List UInt8, ms'.length = hdr.aig_len.toNat ∧
                           coiMarkLoop g k (marksToBool ms') = coiMark g { toBitVec := root } ∧
@@ -210,23 +213,25 @@ public theorem bv_coi_mark_wp (Γ : Env) :
                             bytes hdr.marks_ptr ms' ⋆ R) m')
                         (fun _ m' ⟨ms', hms'_l, hcoi', hm'⟩ => by
                           rw [Blocks.get_here]
-                          exact ih k m' (by omega) ⟨by omega, ms', hms'_l, hcoi', hm'⟩)
+                          exact ih k m' (by c0_grind) ⟨by c0_grind, ms', hms'_l, hcoi', hm'⟩)
                         fun _ hJstep => ?_
                       have hk_idx : (BitVec.ofNat 32 (g.A + 1 + k)).toNat = g.A + 1 + k :=
-                        Nat.mod_eq_of_lt (by omega)
+                        Nat.mod_eq_of_lt (by c0_grind)
                       have hk_idx64 :
                           (BitVec.setWidth 64 (BitVec.ofNat 32 (g.A + 1 + k))).toNat =
                             g.A + 1 + k := by rw [bv32_setWidth64_toNat, hk_idx]
-                      have hidx_ms : g.A + 1 + k < ms.length := by rw [hms_l, hlen]; omega
+                      have hidx_ms : g.A + 1 + k < ms.length := by rw [hms_l, hlen]; c0_grind
                       have hk_lt_ms64 :
                           (BitVec.setWidth 64 (BitVec.ofNat 32 (g.A + 1 + k))).toNat <
                             ms.length := by rw [hk_idx64]; exact hidx_ms
-                      have hms_len64 : ms.length ≤ 2 ^ 64 := by omega
+                      have hms_len64 : ms.length ≤ 2 ^ 64 := by c0_grind
                       have haig_lt : (BitVec.ofNat 32 (g.A + 1 + k)).toNat < aigUsed.length := by
-                        rw [hk_idx, haig_l, hlen]; omega
+                        rw [hk_idx, haig_l, hlen]; c0_grind
                       have haig_lt64 :
                           (BitVec.setWidth 64 (BitVec.ofNat 32 (g.A + 1 + k))).toNat <
                             aigUsed.length := by rw [bv32_setWidth64_toNat]; exact haig_lt
+                      have haig_c : g.A + 1 + k < aigUsed.length := hk_idx ▸ haig_lt
+                      have hms_c : g.A + 1 + k + 1 ≤ ms.length := by omega
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
@@ -236,9 +241,9 @@ public theorem bv_coi_mark_wp (Γ : Env) :
                               try rw [hk_idx] at hc
                               rw [bv8_ofInt_ofBytes_take1_drop hidx_ms] at hc
                               exact marksToBool_true_of_ne ms hidx_ms (bv8_zext32_ne_zero hc)
-                            have hgate' : aigUsed[(BitVec.ofNat 32 (g.A + 1 + k)).toNat]'haig_lt =
-                                packAigGate (g.nodes[k]'hk).1 (g.nodes[k]'hk).2 := by
-                              simpa [hk_idx] using haig_w.gate_eq k hk
+                            have hgate' : aigUsed[g.A + 1 + k]'(by rw [haig_l, hlen]; c0_grind) =
+                                packAigGate (g.nodes[k]'hk).1 (g.nodes[k]'hk).2 :=
+                              haig_w.gate_eq k hk
                             simp only [hgate', BitVec.ofNat_eq_ofNat, packAigGate_lo,
                               packAigGate_hi]
                             refine wp_detectIteExpr (rs := []) Γ Q X hdr.aig_ptr hdr.num_atoms g

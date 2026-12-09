@@ -410,64 +410,96 @@ public theorem cpcWork_collapse_region {workPtr : BitVec 64} {workLen : Nat}
 
 /-! ## 3. `cpc_valid_step_opc` & `rawValidStepOpc` ↔ `StepOp.ofUInt16?` -/
 
-private theorem toUInt16_of_stepOpOfUInt16? {u : UInt16} {op : StepOp}
-    (h : StepOp.ofUInt16? u = some op) : op.toUInt16 = u := by
-  unfold StepOp.ofUInt16? at h
-  split at h <;> cases h <;> rfl
+private theorem dite_u16_none {u m : UInt16} [Decidable (u = m)]
+    {t : u = m → Option StepOp} {e : ¬ (u = m) → Option StepOp}
+    (hu : 256 ≤ u.toNat) (hm : m.toNat < 256) (he : ∀ h, e h = none) :
+    @dite (Option StepOp) (u = m) ‹_› t e = none := by
+  have hne : ¬ (u = m) := fun h => Nat.not_lt_of_le hu (h ▸ hm)
+  rw [dite_eq_right hne, he hne]
 
-private theorem stepOp_toUInt16_lt_256 (op : StepOp) : op.toUInt16.toNat < 256 := by
-  cases op <;> decide
+private theorem stepOp_ofUInt16?_none_of_ge_256 {u : UInt16} (hu : 256 ≤ u.toNat) :
+    StepOp.ofUInt16? u = none := by
+  unfold StepOp.ofUInt16? StepOp.ofUInt16?.match_1
+  dsimp only
+  repeat (refine dite_u16_none hu (by decide) (fun _ => ?_))
+  rfl
 
-private def validStepOpcChunkB (base : Nat) : Bool :=
+private def stepOpcChunkB (base : Nat) : Bool :=
   (List.range 32).all fun d =>
-    rawValidStepOpc (base + d) == (StepOp.ofUInt16? (UInt16.ofNat (base + d))).isSome
+    let u := UInt16.ofNat (base + d)
+    match StepOp.ofUInt16? u with
+    | none => !rawValidStepOpc (base + d)
+    | some op => rawValidStepOpc (base + d) && (op.toUInt16 == u)
 
-private theorem validStepOpc_chunks :
-    validStepOpcChunkB 0 = true ∧ validStepOpcChunkB 32 = true ∧
-    validStepOpcChunkB 64 = true ∧ validStepOpcChunkB 96 = true ∧
-    validStepOpcChunkB 128 = true ∧ validStepOpcChunkB 160 = true ∧
-    validStepOpcChunkB 192 = true ∧ validStepOpcChunkB 224 = true :=
+private theorem stepOpc_chunks :
+    stepOpcChunkB 0 = true ∧ stepOpcChunkB 32 = true ∧
+    stepOpcChunkB 64 = true ∧ stepOpcChunkB 96 = true ∧
+    stepOpcChunkB 128 = true ∧ stepOpcChunkB 160 = true ∧
+    stepOpcChunkB 192 = true ∧ stepOpcChunkB 224 = true :=
   ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+
+private theorem stepOpcChunkB_at {u : UInt16} {base : Nat}
+    (hc : stepOpcChunkB base = true) (hlo : base ≤ u.toNat) (hhi : u.toNat < base + 32) :
+    match StepOp.ofUInt16? u with
+    | none => rawValidStepOpc u.toNat = false
+    | some op => rawValidStepOpc u.toNat = true ∧ op.toUInt16 = u := by
+  have hd : u.toNat - base ∈ List.range 32 := List.mem_range.mpr (by omega)
+  have hall := (List.all_eq_true.mp hc) (u.toNat - base) hd
+  have hsum : base + (u.toNat - base) = u.toNat := by omega
+  dsimp only [stepOpcChunkB] at hall
+  rw [hsum, UInt16.ofNat_toNat] at hall
+  cases h : StepOp.ofUInt16? u with
+  | none =>
+    rw [h] at hall
+    dsimp only at hall ⊢
+    rw [Bool.not_eq_true'] at hall
+    exact hall
+  | some op =>
+    rw [h] at hall
+    simp only [Bool.and_eq_true, beq_iff_eq] at hall
+    exact hall
+
+private theorem stepOpc_lt256_at {u : UInt16} (hlt : u.toNat < 256) :
+    match StepOp.ofUInt16? u with
+    | none => rawValidStepOpc u.toNat = false
+    | some op => rawValidStepOpc u.toNat = true ∧ op.toUInt16 = u := by
+  rcases stepOpc_chunks with ⟨c0, c1, c2, c3, c4, c5, c6, c7⟩
+  rcases (show u.toNat < 32 ∨ (32 ≤ u.toNat ∧ u.toNat < 64) ∨
+      (64 ≤ u.toNat ∧ u.toNat < 96) ∨ (96 ≤ u.toNat ∧ u.toNat < 128) ∨
+      (128 ≤ u.toNat ∧ u.toNat < 160) ∨ (160 ≤ u.toNat ∧ u.toNat < 192) ∨
+      (192 ≤ u.toNat ∧ u.toNat < 224) ∨ (224 ≤ u.toNat ∧ u.toNat < 256) by omega) with
+    h | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · exact stepOpcChunkB_at c0 (Nat.zero_le _) h
+  · exact stepOpcChunkB_at c1 h1 h2
+  · exact stepOpcChunkB_at c2 h1 h2
+  · exact stepOpcChunkB_at c3 h1 h2
+  · exact stepOpcChunkB_at c4 h1 h2
+  · exact stepOpcChunkB_at c5 h1 h2
+  · exact stepOpcChunkB_at c6 h1 h2
+  · exact stepOpcChunkB_at c7 h1 h2
+
+public theorem toUInt16_of_stepOpOfUInt16? {u : UInt16} {op : StepOp}
+    (h : StepOp.ofUInt16? u = some op) : op.toUInt16 = u := by
+  by_cases hlt : u.toNat < 256
+  · have hm := stepOpc_lt256_at hlt
+    rw [h] at hm
+    exact hm.2
+  · rw [stepOp_ofUInt16?_none_of_ge_256 (Nat.le_of_not_lt hlt)] at h
+    cases h
 
 public theorem rawValidStepOpc_eq_isSome (u : UInt16) :
     rawValidStepOpc u.toNat = (StepOp.ofUInt16? u).isSome := by
   by_cases hlt : u.toNat < 256
-  · rcases validStepOpc_chunks with ⟨c0, c1, c2, c3, c4, c5, c6, c7⟩
-    have hchk : ∀ base, validStepOpcChunkB base = true →
-        base ≤ u.toNat → u.toNat < base + 32 →
-        rawValidStepOpc u.toNat = (StepOp.ofUInt16? u).isSome := by
-      intro base hc hlo hhi
-      have hd : u.toNat - base ∈ List.range 32 := List.mem_range.mpr (by omega)
-      have hall := (List.all_eq_true.mp hc) (u.toNat - base) hd
-      have hsum : base + (u.toNat - base) = u.toNat := by omega
-      rw [hsum, UInt16.ofNat_toNat] at hall
-      exact beq_iff_eq.mp hall
-    rcases (show u.toNat < 32 ∨ (32 ≤ u.toNat ∧ u.toNat < 64) ∨
-        (64 ≤ u.toNat ∧ u.toNat < 96) ∨ (96 ≤ u.toNat ∧ u.toNat < 128) ∨
-        (128 ≤ u.toNat ∧ u.toNat < 160) ∨ (160 ≤ u.toNat ∧ u.toNat < 192) ∨
-        (192 ≤ u.toNat ∧ u.toNat < 224) ∨ (224 ≤ u.toNat ∧ u.toNat < 256) by omega) with
-      h | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · exact hchk 0 c0 (Nat.zero_le _) h
-    · exact hchk 32 c1 h1 h2
-    · exact hchk 64 c2 h1 h2
-    · exact hchk 96 c3 h1 h2
-    · exact hchk 128 c4 h1 h2
-    · exact hchk 160 c5 h1 h2
-    · exact hchk 192 c6 h1 h2
-    · exact hchk 224 c7 h1 h2
+  · have hm := stepOpc_lt256_at hlt
+    cases h : StepOp.ofUInt16? u with
+    | none => rw [h] at hm; exact hm
+    | some op => rw [h] at hm; exact hm.1
   · have hrawF : rawValidStepOpc u.toNat = false := by
       unfold rawValidStepOpc
       simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not]
       omega
-    have hopF : (StepOp.ofUInt16? u).isSome = false := by
-      cases hs : StepOp.ofUInt16? u with
-      | none => rfl
-      | some op =>
-        have heq := toUInt16_of_stepOpOfUInt16? hs
-        have h256 := stepOp_toUInt16_lt_256 op
-        rw [heq] at h256
-        exact absurd h256 hlt
-    rw [hrawF, hopF]
+    rw [hrawF, stepOp_ofUInt16?_none_of_ge_256 (Nat.le_of_not_lt hlt)]
+    rfl
 
 local macro "step_opc_range" opc:ident hV:ident lo:num hi:num hnot:ident : tactic =>
   `(tactic| (
@@ -570,9 +602,8 @@ private theorem isImpliesNodeB_eq_raw {p : Prob} {rom : List UInt8} {c : Cert}
       subst har2
       refine ⟨⟨?_, ha0⟩, ha1⟩
       have harU :
-          (((UInt32.ofBitVec (rawNodeRec in0 cert tid.toNat).op_ar) >>> 16).toUInt16) = 2 := by
-        unfold ArityCode.ofUInt16? at har
-        split at har <;> cases har <;> assumption
+          (((UInt32.ofBitVec (rawNodeRec in0 cert tid.toNat).op_ar) >>> 16).toUInt16) = 2 :=
+        (toUInt16_of_arityCodeOfUInt16? har).symm
       have hopBv : (BitVec.setWidth 16 (rawNodeRec in0 cert tid.toNat).op_ar) = 0x000C#16 :=
         congrArg UInt16.toBitVec hop
       have harBv :
@@ -1085,7 +1116,7 @@ public theorem cpc_carve_work_wp (Γ : Env)
   have hmWs1 : (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws1 ⋆
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mSt :=
     SetLens.unfocus1_set_mem (L := L) (i := .state)
-      (by simp [L, cpcWorkSchema, Ws.Schema.toSetLens]) stExpect hmWs'
+      (by dsimp only [L, cpcWorkSchema, Ws.Schema.toSetLens]; decide) stExpect hmWs'
   -- Call `cpc_clear_facts(work_ptr + fact_off, 0u, ch->n_steps)`
   focus_slice .fact at hmWs1
   rw [sep_assoc] at hmWs1
@@ -1111,7 +1142,7 @@ public theorem cpc_carve_work_wp (Γ : Env)
   have hmWs2 : (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws2 ⋆
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mCl :=
     SetLens.unfocus1_set_mem (L := L) (i := .fact)
-      (by simp [L, cpcWorkSchema, Ws.Schema.toSetLens])
+      (by dsimp only [L, cpcWorkSchema, Ws.Schema.toSetLens]; decide)
       (clearFactsRange ws1.fact 0 c.header.nSteps.toNat) hmCl
   -- Call `cpc_zero_u32(work_ptr + mark_off, total_nodes)`
   have hws2Mark : ws2.mark = ws0.mark := rfl
@@ -1139,7 +1170,7 @@ public theorem cpc_carve_work_wp (Γ : Env)
   have hmWs3 : (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws3 ⋆
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mZr :=
     SetLens.unfocus1_set_mem (L := L) (i := .mark)
-      (by simp [L, cpcWorkSchema, Ws.Schema.toSetLens])
+      (by dsimp only [L, cpcWorkSchema, Ws.Schema.toSetLens]; decide)
       (zeroU32Prefix ws2.mark totN) hmZr
   c0_hfast_nogrp_nobound
   apply hQ 1#64 mZr (Or.inr rfl) (fun h => absurd h (by decide))

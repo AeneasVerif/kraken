@@ -5,11 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Debug
+import LeanQbe.T.Examples.Quartz.Elab.Notation
+meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 @[expose] public section
 
 /-!
-# Decision 12 Functional Specifications & Inductive Invariants for `Debug` (`412` FF)
+# Functional Specifications & Inductive Invariants for `Debug` (`412` FF)
   (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs`)
 
 Plain-Lean specifications and zero-sorry (`<= std3`) proofs targeting the CEC-verified
@@ -40,6 +42,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Debug
 
@@ -65,13 +68,12 @@ def DebugPluginIdle (p : DebugPluginState.interp) : Prop :=
 /-- Full idle invariant for `DebugAclkState` (`327` FF = `DebugPlugin` + `SystemDebugger` +
 `JtagBridgeAclk` + `DebugInject`). -/
 def DebugAclkIdle (st : DebugAclkState.interp) : Prop :=
-  let (plug, sd, ja, inj, _) := st
-  let (b0, b1, hit, m2sV, _, _) := ja.1
-  let (fsm, stepInh, _, _) := inj
-  DebugPluginIdle plug ∧
-  sd.2.2.2.1 = 0#1 ∧
-  (b0 = b1 ∧ b1 = hit ∧ m2sV = 0#1) ∧
-  (fsm = InjectFsm.idle.toQ ∧ stepInh = 0#1)
+  DebugPluginIdle qget(st.plugin) ∧
+  qget(st.sysDbg.dataLoaded) = 0#1 ∧
+  (qget(st.jtagAclk.flowCcDst.buf0) = qget(st.jtagAclk.flowCcDst.buf1) ∧
+   qget(st.jtagAclk.flowCcDst.buf1) = qget(st.jtagAclk.flowCcDst.hit) ∧
+   qget(st.jtagAclk.flowCcDst.m2sValid) = 0#1) ∧
+  (qget(st.inject.injectFsm) = InjectFsm.idle.toQ ∧ qget(st.inject.stepInhibit) = 0#1)
 
 /-- Debug-injection active predicate (`injectFsm = wait2 ∨ injectFsm = issue`). -/
 def injectValidOf (inj : DebugInjectState.interp) : BitVec 1 :=
@@ -102,24 +104,25 @@ theorem debugAclkMooreOut_quiescent
     (st : DebugAclkState.interp) (hIdle : DebugAclkIdle st) :
     let m := debugAclkMooreOut.eval st
     m.1 = debugCoreCtrlZero ∧
-    m.2.2.2.2.1 = 0#1 ∧
-    m.2.2.2.1.2.2.2.1 = 0#1 ∧
-    injectValidOf m.2.2.1 = 0#1 ∧
-    AllBpsInvalid m.2.1 ∧
+    qget(m.debugResetOut) = 0#1 ∧
+    qget(m.busCmd.valid) = 0#1 ∧
+    injectValidOf qget(m.inject) = 0#1 ∧
+    AllBpsInvalid qget(m.breakpoints) ∧
     (∀ pc : BitVec 32,
       (anyBpHit (var := QType.interp) (fn :=
-        QType.interpFn) (.const m.2.1) (.const pc)).interp = 0#1) := by
+        QType.interpFn) (.const qget(m.breakpoints)) (.const pc)).interp = 0#1) := by
   rcases st with ⟨⟨bps, busD, dU, dEb, gm, hIt, hBrk, pB, rIt, rItN, sIt, cF, rLo, ⟨⟩⟩,
                   ⟨dSh, hSh, cnt, dLd, hLd, ⟨⟩⟩,
                   ⟨⟨b0, b1, hit, m2sV, m2sP, ⟨⟩⟩, rsp, ⟨⟩⟩,
                   ⟨fsm, stepInh, injInst, ⟨⟩⟩, ⟨⟩⟩
   rcases hIdle with ⟨⟨hBps, hdU, hdEb, hgm, hhIt, hrIt, hrItN, hsIt⟩, hdLd, ⟨_, _, _⟩, ⟨hfsm, _⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hBps hdU hdEb hgm hhIt hrIt hrItN hsIt hdLd hfsm
   subst hdU hdEb hgm hhIt hrIt hrItN hsIt hdLd hfsm
   refine ⟨rfl, rfl, ?_, rfl, hBps, fun pc => anyBpHit_eq_zero_of_allBpsInvalid bps pc hBps⟩
   change 0#1 &&& BitVec.ofBool (hSh == 0#8) = 0#1
   simp
 
-/-! ## 2. `stepDebugAclk_preserves_debugIdle` (Decision 12 Core Decoupling Theorem) -/
+/-! ## 2. `stepDebugAclk_preserves_debugIdle` (Core Decoupling Theorem) -/
 
 private theorem stepDebugPluginBody_idle
     (dbgRst : BitVec 1) (fsm : BitVec 3) (stepInh : BitVec 1)
@@ -203,7 +206,7 @@ private theorem stepDebugPluginBody_idle
       (if (0#1 : BitVec 1) != 0#1 then BitVec.extractLsb' 4 1 wDat else 0#1) = 0#1
     simp
 
-/-- **Decision 12 Preservation Theorem:** whenever `DebugAclkIdle st`, JTAG `flowCcSrc.target` is
+/-- **Preservation Theorem:** whenever `DebugAclkIdle st`, JTAG `flowCcSrc.target` is
 quiescent (`inp.flowCcSrc.target = st.jtagAclk.flowCcDst.buf0`), and `execEbreak = 0#1`,
 `stepDebugAclk` preserves `DebugAclkIdle` and outputs completely quiescent Moore signals
 (`cpuCtrl = 0`, `debugResetOut = 0#1`, `busCmd.valid = 0#1`, `injectValid = 0#1`, `anyBpHit = 0#1`).
@@ -230,6 +233,7 @@ theorem stepDebugAclk_preserves_debugIdle
                   ⟨fsm, stepInh, injInst, ⟨⟩⟩, ⟨⟩⟩
   rcases inp with ⟨rst, dbgRst, ⟨srcTgt, srcDat, ⟨⟩⟩, core, decStuck, decFiring, ⟨⟩⟩
   rcases hIdle with ⟨hPlug, hdLd, ⟨hb01, hb1h, hm2s⟩, ⟨hfsm, hstepInh⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hPlug hdLd hb01 hb1h hm2s hfsm hstepInh
   change srcTgt = b0 at hFccQuiescent
   subst hdLd hb01 hb1h hm2s hfsm hstepInh hFccQuiescent
   let busCmd : DebugBusCmd.interp :=

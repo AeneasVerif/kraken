@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Native.CtTrace
 public import LeanQbe.T.Native.Machine
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.OpsLemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!

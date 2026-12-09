@@ -323,10 +323,10 @@ theorem cmpJcc_code : codeCmpJcc =
      .mov 0 6, .spAdd 0#64, .ret, .label ".LcmpJcc.0", .mov 0 7, .spAdd 0#64, .ret] := by
   t_kernel_rfl
 
-/-- `adc` chain: one `xor` clears `CF`, then three `adc`s ripple the carry through `CF`; the dead
-final carry stays in `CF` (zero `setcc`). -/
+/-- `adc` chain: strength-reduced initial `carry-in = 0` becomes `add` (eliminating `xor`),
+then two `adc`s ripple the carry through `CF`; the dead final carry stays in `CF` (zero `setcc`). -/
 theorem adcChain_code : codeAdcChain =
-    [.label "adcChain", .spAdd 0#64, .mov 0 6, .xorz 11, .adc 64 7 (.reg 7) (.reg 2),
+    [.label "adcChain", .spAdd 0#64, .mov 0 6, .bin .add 64 7 (.reg 7) (.reg 2),
      .adc 64 0 (.reg 0) (.reg 1), .adc 64 2 (.imm 0#64) (.imm 0#64), .spAdd 0#64,
      .ret] := by t_kernel_rfl
 

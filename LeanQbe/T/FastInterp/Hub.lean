@@ -104,6 +104,12 @@ public import LeanQbe.T.FastInterp.Pack64VMStepSound
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.ProgClosed
 public import LeanQbe.T.FastInterp.RB64
+public import LeanQbe.T.FastInterp.RB64.BlockOpt
+public import LeanQbe.T.FastInterp.RB64.BlockOptCheck
+public import LeanQbe.T.FastInterp.RB64.BlockOptLemmas
+public import LeanQbe.T.FastInterp.RB64.BlockOptLemmasStep
+public import LeanQbe.T.FastInterp.RB64.BlockOptLemmasSym
+public import LeanQbe.T.FastInterp.RB64.BlockOptSym
 public import LeanQbe.T.FastInterp.RB64.Compile
 public import LeanQbe.T.FastInterp.RB64.CompileLemmas
 public import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
@@ -121,6 +127,7 @@ public import LeanQbe.T.FastInterp.RB64.EmitLemmasWideDiv
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.KernelParityLemmas
 public import LeanQbe.T.FastInterp.RB64.Live
+public import LeanQbe.T.FastInterp.RB64.OptPasses
 public import LeanQbe.T.FastInterp.RB64.ProgPassSim
 public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.SemLemmas

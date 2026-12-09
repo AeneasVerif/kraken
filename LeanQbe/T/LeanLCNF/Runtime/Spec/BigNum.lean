@@ -148,7 +148,7 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
 
 theorem mem_rt_scratch :
     ⟨"rt_scratch", [i64], [i64], rtScratchSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 0) rfl
 
 theorem has_rt_scratch {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "rt_scratch" rtScratchSpec :=
@@ -156,7 +156,7 @@ theorem has_rt_scratch {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_rt_scratch_cap :
     ⟨"rt_scratch_cap", [i64], [i64], rtScratchCapSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 1) rfl
 
 theorem has_rt_scratch_cap {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "rt_scratch_cap" rtScratchCapSpec :=
@@ -164,7 +164,7 @@ theorem has_rt_scratch_cap {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_lcnf_nat_alloc_full :
     ⟨"lcnf_nat_alloc", [i64, i64], [i64], lcnfNatAllocFullSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 2) rfl
 
 theorem has_lcnf_nat_alloc_full {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_nat_alloc" lcnfNatAllocFullSpec :=
@@ -176,7 +176,7 @@ theorem has_lcnf_nat_alloc {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_dec_nat :
     ⟨"bn_dec_nat", [i64, i64], [], bnDecNatSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 3) rfl
 
 theorem has_bn_dec_nat {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_dec_nat" bnDecNatSpec :=
@@ -184,7 +184,7 @@ theorem has_bn_dec_nat {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_require_scratch :
     ⟨"bn_require_scratch", [i64, i64], [i64], bnRequireScratchSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 4) rfl
 
 theorem has_bn_require_scratch {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_require_scratch" bnRequireScratchSpec :=
@@ -192,7 +192,7 @@ theorem has_bn_require_scratch {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_trim :
     ⟨"bn_trim", [i64, i64], [i64], bnTrimSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 5) rfl
 
 theorem has_bn_trim {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_trim" bnTrimSpec :=
@@ -200,7 +200,7 @@ theorem has_bn_trim {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_copy :
     ⟨"bn_copy", [i64, i64, i64], [], bnCopySpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 6) rfl
 
 theorem has_bn_copy {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_copy" bnCopySpec :=
@@ -208,7 +208,7 @@ theorem has_bn_copy {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_zero :
     ⟨"bn_zero", [i64, i64], [], bnZeroSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 7) rfl
 
 theorem has_bn_zero {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_zero" bnZeroSpec :=
@@ -216,7 +216,7 @@ theorem has_bn_zero {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_nat_from_limbs :
     ⟨"bn_nat_from_limbs", [i64, i64, i64], [i64], bnNatFromLimbsSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 8) rfl
 
 theorem has_bn_nat_from_limbs {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_nat_from_limbs" bnNatFromLimbsSpec :=
@@ -224,7 +224,7 @@ theorem has_bn_nat_from_limbs {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_int_from_limbs :
     ⟨"bn_int_from_limbs", [i64, i64, i64, i64], [i64], bnIntFromLimbsSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 9) rfl
 
 theorem has_bn_int_from_limbs {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec :=
@@ -232,7 +232,7 @@ theorem has_bn_int_from_limbs {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_nat_len :
     ⟨"bn_nat_len", [i64], [i64], bnNatLenSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 10) rfl
 
 theorem has_bn_nat_len {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_nat_len" bnNatLenSpec :=
@@ -240,7 +240,7 @@ theorem has_bn_nat_len {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_int_len :
     ⟨"bn_int_len", [i64], [i64], bnIntLenSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 11) rfl
 
 theorem has_bn_int_len {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_int_len" bnIntLenSpec :=
@@ -248,7 +248,7 @@ theorem has_bn_int_len {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_load_nat :
     ⟨"bn_load_nat", [i64, i64], [i64], bnLoadNatSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 12) rfl
 
 theorem has_bn_load_nat {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_load_nat" bnLoadNatSpec :=
@@ -256,7 +256,7 @@ theorem has_bn_load_nat {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_load_int :
     ⟨"bn_load_int", [i64, i64], [i64], bnLoadIntSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 13) rfl
 
 theorem has_bn_load_int {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_load_int" bnLoadIntSpec :=
@@ -264,7 +264,7 @@ theorem has_bn_load_int {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_cmp_fixed :
     ⟨"bn_cmp_fixed", [i64, i64, i64], [i64], bnCmpFixedSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 14) rfl
 
 theorem has_bn_cmp_fixed {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_cmp_fixed" bnCmpFixedSpec :=
@@ -272,7 +272,7 @@ theorem has_bn_cmp_fixed {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_cmp :
     ⟨"bn_cmp", [i64, i64, i64, i64], [i64], bnCmpSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 15) rfl
 
 theorem has_bn_cmp {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_cmp" bnCmpSpec :=
@@ -280,7 +280,7 @@ theorem has_bn_cmp {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_add :
     ⟨"bn_add", [i64, i64, i64, i64, i64], [i64], bnAddSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 16) rfl
 
 theorem has_bn_add {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_add" bnAddSpec :=
@@ -288,7 +288,7 @@ theorem has_bn_add {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_add_one :
     ⟨"bn_add_one", [i64, i64, i64], [i64], bnAddOneSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 17) rfl
 
 theorem has_bn_add_one {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_add_one" bnAddOneSpec :=
@@ -296,7 +296,7 @@ theorem has_bn_add_one {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_sub :
     ⟨"bn_sub", [i64, i64, i64, i64, i64], [i64], bnSubSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 18) rfl
 
 theorem has_bn_sub {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_sub" bnSubSpec :=
@@ -304,7 +304,7 @@ theorem has_bn_sub {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_sub_one :
     ⟨"bn_sub_one", [i64, i64, i64], [i64], bnSubOneSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 19) rfl
 
 theorem has_bn_sub_one {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_sub_one" bnSubOneSpec :=
@@ -312,7 +312,7 @@ theorem has_bn_sub_one {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_mul :
     ⟨"bn_mul", [i64, i64, i64, i64, i64], [i64], bnMulSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 20) rfl
 
 theorem has_bn_mul {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_mul" bnMulSpec :=
@@ -320,7 +320,7 @@ theorem has_bn_mul {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_bitwise :
     ⟨"bn_bitwise", [i64, i64, i64, i64, i64, i64], [i64], bnBitwiseSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 21) rfl
 
 theorem has_bn_bitwise {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_bitwise" bnBitwiseSpec :=
@@ -328,7 +328,7 @@ theorem has_bn_bitwise {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_shl :
     ⟨"bn_shl", [i64, i64, i64, i64, i64], [i64], bnShlSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 22) rfl
 
 theorem has_bn_shl {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_shl" bnShlSpec :=
@@ -336,7 +336,7 @@ theorem has_bn_shl {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_shr :
     ⟨"bn_shr", [i64, i64, i64, i64, i64], [i64], bnShrSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 23) rfl
 
 theorem has_bn_shr {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_shr" bnShrSpec :=
@@ -344,7 +344,7 @@ theorem has_bn_shr {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_divmod :
     ⟨"bn_divmod", [i64, i64, i64, i64, i64, i64], [], bnDivModSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 24) rfl
 
 theorem has_bn_divmod {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_divmod" bnDivModSpec :=
@@ -352,7 +352,7 @@ theorem has_bn_divmod {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_nat_pow :
     ⟨"bn_nat_pow", [i64, i64, i64], [i64], bnNatPowSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 25) rfl
 
 theorem has_bn_nat_pow {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_nat_pow" bnNatPowSpec :=
@@ -360,7 +360,7 @@ theorem has_bn_nat_pow {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_bn_nat_gcd :
     ⟨"bn_nat_gcd", [i64, i64, i64], [i64], bnNatGcdSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 26) rfl
 
 theorem has_bn_nat_gcd {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "bn_nat_gcd" bnNatGcdSpec :=
@@ -368,7 +368,7 @@ theorem has_bn_nat_gcd {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_lcnf_nat_arith :
     ⟨"lcnf_nat_arith", [i64, i64, i64, i64], [i64], lcnfNatArithSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 27) rfl
 
 theorem has_lcnf_nat_arith {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_nat_arith" lcnfNatArithSpec :=
@@ -376,7 +376,7 @@ theorem has_lcnf_nat_arith {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_lcnf_nat_bits :
     ⟨"lcnf_nat_bits", [i64, i64, i64, i64], [i64], lcnfNatBitsSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 28) rfl
 
 theorem has_lcnf_nat_bits {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_nat_bits" lcnfNatBitsSpec :=
@@ -384,7 +384,7 @@ theorem has_lcnf_nat_bits {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_lcnf_nat_slow :
     ⟨"lcnf_nat_slow", [i64, i64, i64, i64], [i64], lcnfNatSlowSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 29) rfl
 
 theorem has_lcnf_nat_slow {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_nat_slow" lcnfNatSlowSpec :=
@@ -392,7 +392,7 @@ theorem has_lcnf_nat_slow {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_lcnf_int_conv :
     ⟨"lcnf_int_conv", [i64, i64, i64], [i64], lcnfIntConvSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 30) rfl
 
 theorem has_lcnf_int_conv {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_int_conv" lcnfIntConvSpec :=
@@ -400,7 +400,7 @@ theorem has_lcnf_int_conv {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_lcnf_int_addsub_cmp :
     ⟨"lcnf_int_addsub_cmp", [i64, i64, i64, i64], [i64], lcnfIntAddSubCmpSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 31) rfl
 
 theorem has_lcnf_int_addsub_cmp {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_int_addsub_cmp" lcnfIntAddSubCmpSpec :=
@@ -408,7 +408,7 @@ theorem has_lcnf_int_addsub_cmp {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_lcnf_int_muldiv :
     ⟨"lcnf_int_muldiv", [i64, i64, i64, i64], [i64], lcnfIntMulDivSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 32) rfl
 
 theorem has_lcnf_int_muldiv {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_int_muldiv" lcnfIntMulDivSpec :=
@@ -416,7 +416,7 @@ theorem has_lcnf_int_muldiv {Γ : Env} (h : Γ.Sat specs) :
 
 theorem mem_lcnf_int_op :
     ⟨"lcnf_int_op", [i64, i64, i64, i64], [i64], lcnfIntOpSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 33) rfl
 
 theorem has_lcnf_int_op {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_int_op" lcnfIntOpSpec :=

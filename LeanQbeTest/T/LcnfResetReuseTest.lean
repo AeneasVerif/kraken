@@ -518,7 +518,7 @@ theorem pairSwapReset_hModuleOkFbip : HModuleOkFbip pairSwapHEnv pairSwapResetMo
           simp [HValEnv.evalArgAt, HValEnv.set, LcTy.toTTy, LcTy.width, Word.i64]
         rw [hret5]; dsimp only
         exact hQ p st' hpNe0 hpMod8 hpNeAddr hpres
-      · rcases hcold with ⟨_, _, _, _, ⟨obj, hobj, _, hrc1⟩, _⟩
+      · rcases hcold with ⟨_, _, _, _, _, ⟨obj, hobj, _, hrc1⟩, _⟩
         simp only [hobjs, List.mem_singleton] at hobj; subst hobj
         rw [hrc2] at hrc1; exact absurd hrc1 (by decide)
 

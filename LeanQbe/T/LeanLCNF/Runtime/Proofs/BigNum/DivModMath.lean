@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Logic.Arith
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 
 /-!
@@ -30,7 +29,118 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
-open scoped LeanQbe.T.LimbGrind
+
+/-! ## 0. Small Private `Nat` / `BitVec 64` Bound & Congruence Helpers -/
+
+private theorem pow64_pos : 0 < 2 ^ 64 := Nat.two_pow_pos 64
+
+private theorem pow64_ge_1 : 1 ≤ 2 ^ 64 := pow64_pos
+
+private theorem pow128_eq_mul : (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 := by
+  rw [← Nat.pow_add]
+
+private theorem pow64_eq_2_mul_pow63 : (2 : Nat) ^ 64 = 2 * 2 ^ 63 := by
+  rw [← Nat.pow_succ']
+
+private theorem pow64_sub1_add_pow64 : 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64 = 2 ^ 128 := by
+  calc 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64
+      = 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64 * 1 := by rw [Nat.mul_one]
+    _ = 2 ^ 64 * (2 ^ 64 - 1 + 1) := (Nat.mul_add _ _ _).symm
+    _ = 2 ^ 64 * 2 ^ 64 := by rw [Nat.sub_add_cancel pow64_ge_1]
+    _ = 2 ^ 128 := pow128_eq_mul.symm
+
+private theorem nat_mul_sub1_add_sub1 {B : Nat} (hB : 1 ≤ B) :
+    B * (B - 1) + (B - 1) = B * B - 1 := by
+  have h1 : B * (B - 1) + B * 1 = B * (B - 1 + 1) := (Nat.mul_add B (B - 1) 1).symm
+  rw [Nat.mul_one, Nat.sub_add_cancel hB] at h1
+  omega
+
+private theorem pow128_sub1_decomp :
+    2 ^ 128 - 1 = 2 ^ 64 * (2 ^ 64 - 1) + (2 ^ 64 - 1) := by
+  rw [pow128_eq_mul, nat_mul_sub1_add_sub1 pow64_ge_1]
+
+private theorem pow64_add1_mul_sub1 :
+    (2 ^ 64 + 1) * (2 ^ 64 - 1) = 2 ^ 128 - 1 := by
+  rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm (2 ^ 64) (2 ^ 64 - 1),
+    nat_mul_sub1_add_sub1 pow64_ge_1, pow128_eq_mul]
+
+private theorem pow64_double_mul_pow63 :
+    (2 ^ 64 + 2 ^ 64) * 2 ^ 63 = 2 ^ 128 := by
+  rw [← Nat.two_mul, Nat.mul_comm 2 (2 ^ 64), Nat.mul_assoc, ← pow64_eq_2_mul_pow63,
+    pow128_eq_mul]
+
+private theorem pow64_gt_64 : 64 < 2 ^ 64 :=
+  Nat.lt_of_lt_of_le (Nat.pow_lt_pow_right (by decide : 1 < 2) (by decide : 6 < 64)) (Nat.le_refl _)
+
+private theorem pow64_mul4_eq :
+    (2 : Nat) ^ (64 * 4) = 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) := by
+  rw [show 64 * 4 = 64 + (64 + (64 + 64)) from rfl, Nat.pow_add, Nat.pow_add, Nat.pow_add]
+
+private theorem bv64_ult_iff (x y : BitVec 64) : x.ult y = true ↔ x.toNat < y.toNat := by
+  rw [BitVec.ult, decide_eq_true_eq]
+
+private theorem bv64_ult_false_iff (x y : BitVec 64) : x.ult y = false ↔ y.toNat ≤ x.toNat := by
+  rw [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt]
+
+private theorem bv64_ule_iff (x y : BitVec 64) : x.ule y = true ↔ x.toNat ≤ y.toNat := by
+  rw [BitVec.ule, decide_eq_true_eq]
+
+private theorem bv64_ule_false_iff (x y : BitVec 64) : x.ule y = false ↔ y.toNat < x.toNat := by
+  rw [BitVec.ule, decide_eq_false_iff_not, Nat.not_le]
+
+private theorem bv64_sub1_toNat {x : BitVec 64} (hx : 1 ≤ x.toNat) :
+    (x - 1#64).toNat = x.toNat - 1 :=
+  BitVec.toNat_sub_of_le (BitVec.le_def.mpr hx)
+
+private theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
+    (x + 1#64).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
+
+private theorem bv64_max_sub_toNat (x : BitVec 64) :
+    (0xffffffffffffffff#64 - x).toNat = 2 ^ 64 - 1 - x.toNat := by
+  have hx := x.isLt
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change x.toNat ≤ 2 ^ 64 - 1; omega))]
+  rfl
+
+private theorem bv64_add_ult_iff (a b : BitVec 64) :
+    (a + b).ult b = true ↔ 2 ^ 64 ≤ a.toNat + b.toNat := by
+  rw [bv64_ult_iff, BitVec.toNat_add]
+  have ha := a.isLt; have hb := b.isLt
+  by_cases hge : 2 ^ 64 ≤ a.toNat + b.toNat
+  · rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt (by omega)]; omega
+  · rw [Nat.mod_eq_of_lt (by omega)]; omega
+
+private theorem bv64_add_noWrap_of_ult_false {a b : BitVec 64} (h : (a + b).ult b = false) :
+    a.toNat + b.toNat < 2 ^ 64 ∧ (a + b).toNat = a.toNat + b.toNat := by
+  have hlt : a.toNat + b.toNat < 2 ^ 64 := by
+    refine Classical.byContradiction fun hnot => ?_
+    exact Bool.false_ne_true (h.symm.trans ((bv64_add_ult_iff a b).mpr (Nat.le_of_not_lt hnot)))
+  exact ⟨hlt, by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hlt]⟩
+
+private theorem bv64_max_sub_add_toNat {a b : BitVec 64} (h : (a + b).ult b = false) :
+    a.toNat + b.toNat < 2 ^ 64 ∧
+    (0xffffffffffffffff#64 - (a + b)).toNat = 2 ^ 64 - 1 - (a.toNat + b.toNat) := by
+  obtain ⟨hlt, heq⟩ := bv64_add_noWrap_of_ult_false h
+  exact ⟨hlt, by rw [bv64_max_sub_toNat, heq]⟩
+
+private theorem bv64_addc_nat (x y : BitVec 64) (cin : Bool) :
+    (x + y + BitVec.ofNat 64 cin.toNat).toNat +
+      2 ^ 64 * (decide (2 ^ 64 ≤ x.toNat + y.toNat + cin.toNat)).toNat =
+      x.toNat + y.toNat + cin.toNat := by
+  rw [Nat.mul_comm (2 ^ 64), Nat.add_comm]
+  exact bv64_addc_eq x y cin
+
+private theorem nat_mul_sub1_bound {a b c d B M : Nat}
+    (hB : 1 ≤ B) (hM : 1 ≤ M) (ha : a < B) (hb : b < M) (hc : c < B) (hd : d < M) :
+    d + a * b + c < M * B := by
+  have h1 : a * b ≤ (B - 1) * (M - 1) := Nat.mul_le_mul (by omega) (by omega)
+  have h2 : (B - 1) * (M - 1) + (B - 1) * 1 = (B - 1) * (M - 1 + 1) :=
+    (Nat.mul_add (B - 1) (M - 1) 1).symm
+  rw [Nat.mul_one, Nat.sub_add_cancel hM] at h2
+  have h3 : (B - 1) * M + 1 * M = (B - 1 + 1) * M := (Nat.add_mul (B - 1) 1 M).symm
+  rw [Nat.one_mul, Nat.sub_add_cancel hB] at h3
+  rw [Nat.mul_comm M B]
+  omega
 
 /-! ## 1. Basic `BitVec 64` & `clz64` Normalization Lemmas -/
 
@@ -146,32 +256,84 @@ public theorem inv21_true_bounds {d1 : BitVec 64} (hd : 2 ^ 63 ≤ d1.toNat) :
     2 ^ 128 ≤ (2 ^ 64 + vTrue + 1) * d1.toNat := by
   dsimp only
   have hdLt := d1.isLt
-  have hdPos : 0 < d1.toNat := by omega
+  have hdPos : 0 < d1.toNat := Nat.lt_of_lt_of_le (Nat.two_pow_pos 63) hd
   have hlo : (2 ^ 64 + 1) * d1.toNat ≤ 2 ^ 128 - 1 := by
     have h1 : (2 ^ 64 + 1) * d1.toNat ≤ (2 ^ 64 + 1) * (2 ^ 64 - 1) :=
-      Nat.mul_le_mul_left _ (by omega)
-    have h2 : (2 ^ 64 + 1) * (2 ^ 64 - 1) = 2 ^ 128 - 1 := by decide
-    omega
+      Nat.mul_le_mul_left _ (Nat.le_pred_of_lt hdLt)
+    exact pow64_add1_mul_sub1 ▸ h1
   have hhi : 2 ^ 128 - 1 < (2 ^ 64 + 2 ^ 64) * d1.toNat := by
-    have h1 : (2 ^ 64 + 2 ^ 64) * 2 ^ 63 ≤ (2 ^ 64 + 2 ^ 64) * d1.toNat :=
-      Nat.mul_le_mul_left _ hd
-    have h2 : (2 ^ 64 + 2 ^ 64) * 2 ^ 63 = 2 ^ 128 := by decide
-    omega
+    have h1 : 2 ^ 128 ≤ (2 ^ 64 + 2 ^ 64) * d1.toNat :=
+      pow64_double_mul_pow63 ▸ Nat.mul_le_mul_left _ hd
+    exact Nat.lt_of_lt_of_le (Nat.sub_lt (Nat.two_pow_pos 128) Nat.one_pos) h1
   have hqLo : 2 ^ 64 + 1 ≤ (2 ^ 128 - 1) / d1.toNat :=
     (Nat.le_div_iff_mul_le hdPos).mpr hlo
   have hqHi : (2 ^ 128 - 1) / d1.toNat < 2 ^ 64 + 2 ^ 64 :=
     (Nat.div_lt_iff_lt_mul hdPos).mpr hhi
   have hmulLe : ((2 ^ 128 - 1) / d1.toNat) * d1.toNat ≤ 2 ^ 128 - 1 :=
     Nat.div_mul_le_self _ _
-  have hmulGt : 2 ^ 128 - 1 < ((2 ^ 128 - 1) / d1.toNat + 1) * d1.toNat := by
+  have hmulGt : 2 ^ 128 ≤ ((2 ^ 128 - 1) / d1.toNat + 1) * d1.toNat := by
     have hdm := Nat.div_add_mod (2 ^ 128 - 1) d1.toNat
     have hmod := Nat.mod_lt (2 ^ 128 - 1) hdPos
     rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm ((2 ^ 128 - 1) / d1.toNat) d1.toNat]
+    have h128 : 2 ^ 128 - 1 + 1 = 2 ^ 128 := Nat.sub_add_cancel (Nat.two_pow_pos 128)
     omega
-  have hadd : 2 ^ 64 + ((2 ^ 128 - 1) / d1.toNat - 2 ^ 64) = (2 ^ 128 - 1) / d1.toNat := by omega
-  refine ⟨by omega, by omega, ?_, ?_⟩
-  · rw [hadd]; omega
-  · rw [hadd]; omega
+  have hadd : 2 ^ 64 + ((2 ^ 128 - 1) / d1.toNat - 2 ^ 64) = (2 ^ 128 - 1) / d1.toNat :=
+    Nat.add_sub_cancel' (Nat.le_trans (Nat.le_add_right _ _) hqLo)
+  refine ⟨Nat.le_sub_of_add_le' hqLo,
+    Nat.sub_lt_left_of_lt_add (Nat.le_trans (Nat.le_add_right _ _) hqLo) (by omega), ?_, ?_⟩
+  · rw [hadd]; exact Nat.lt_of_le_of_lt hmulLe (Nat.sub_lt (Nat.two_pow_pos 128) Nat.one_pos)
+  · rw [hadd]; exact hmulGt
+
+private theorem inv21_guard_overshoot {B BB v d1 pHi pLo vTrue : Nat}
+    (hB : B * B = BB)
+    (hP : (B + v) * d1 = B * (pHi + d1) + pLo)
+    (hsumGe : B ≤ pHi + d1)
+    (hvB : (B + vTrue) * d1 < BB) :
+    vTrue < v := by
+  have hPge : B * B ≤ (B + v) * d1 :=
+    Nat.le_trans (Nat.mul_le_mul_left B hsumGe) (hP ▸ Nat.le_add_right _ _)
+  refine Classical.byContradiction fun hle => ?_
+  have := Nat.mul_le_mul_right d1 (Nat.add_le_add_left (Nat.not_lt.mp hle) B)
+  omega
+
+private theorem inv21_guard_undershoot {B BB v d1 pHi pLo rHi rLo vTrue : Nat}
+    (hloLt : pLo < B) (hsumLt : pHi + d1 < B)
+    (hrHiEq : rHi = B - 1 - (pHi + d1)) (hrLoEq : rLo = B - 1 - pLo)
+    (hP : (B + v) * d1 = B * (pHi + d1) + pLo)
+    (hor : 0 < rHi ∨ d1 ≤ rLo)
+    (hInvHi : BB ≤ (B + vTrue + 1) * d1)
+    (hB2 : B * (B - 1) + (B - 1) = BB - 1)
+    (hBB : B * (B - 1) + B = B * B)
+    (hB128 : B * B = BB) :
+    v < vTrue := by
+  have hsub1 : B * rHi + B * (pHi + d1) = B * (B - 1) := by
+    rw [← Nat.mul_add, hrHiEq, Nat.sub_add_cancel (by omega)]
+  have hrem : BB - 1 - (B + v) * d1 = B * rHi + rLo := by
+    rw [hP, ← hB2]; omega
+  have hremGe : d1 ≤ BB - 1 - (B + v) * d1 := by
+    rw [hrem]
+    rcases hor with hpos | hle
+    · have := Nat.mul_le_mul_left B hpos; omega
+    · omega
+  have hPlt : (B + v) * d1 < BB := by
+    have h1 := Nat.mul_le_mul_left B (Nat.le_pred_of_lt hsumLt)
+    rw [hP, ← hB128]; omega
+  refine Classical.byContradiction fun hnot => ?_
+  have hnextLe : (B + v + 1) * d1 ≤ BB - 1 := by
+    rw [Nat.add_mul, Nat.one_mul]; omega
+  have := Nat.mul_le_mul_right d1 (show B + vTrue + 1 ≤ B + v + 1 by omega)
+  omega
+
+private theorem inv21_guard_exact {B BB v d1 pHi pLo : Nat}
+    (hloLt : pLo < B) (hsumEq : pHi + d1 = B - 1)
+    (hP : (B + v) * d1 = B * (pHi + d1) + pLo)
+    (hdLt : B - 1 - pLo < d1)
+    (h128 : B * (B - 1) + B = BB) :
+    (B + v) * d1 < BB ∧ BB ≤ (B + v + 1) * d1 := by
+  rw [hP, hsumEq]
+  refine ⟨?_, ?_⟩
+  · rw [← h128]; omega
+  · rw [Nat.add_mul, Nat.one_mul, hP, hsumEq, ← h128]; omega
 
 /-- Single iteration of the exactness-guard `while (true)` loop in `bn_divmod`:
 distinguishes overshoot (`hi < d1`), undershoot (`r_hi > 0 ∨ r_lo ≥ d1`), and exact match. -/
@@ -192,90 +354,47 @@ public theorem inv21_guard_cases {d1 v : BitVec 64} (hd : 2 ^ 63 ≤ d1.toNat) :
   have hvB := inv21_true_bounds hd; dsimp only at hvB
   have hmul := bv64_umulw_nat v d1
   have hpHi := bv64_umulw_hi_toNat v d1
-  have hvLt := v.isLt; have hdLt := d1.isLt
-  have hpHiLt : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat < d1.toNat := by
-    rw [hpHi]
-    exact Nat.div_lt_of_lt_mul
-      (Nat.mul_lt_mul_of_pos_right hvLt (show 0 < d1.toNat by omega))
   have hP : (2 ^ 64 + v.toNat) * d1.toNat =
       2 ^ 64 * ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) +
-        (v * d1).toNat := by grind
-  have hhiWrap : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).ult d1 = true ↔
-      2 ^ 64 ≤ (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat := by
-    rw [BitVec.ult, decide_eq_true_eq, BitVec.toNat_add]
-    have hp := (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).isLt
-    by_cases hge : 2 ^ 64 ≤ (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat
-    · rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt (by omega)]; omega
-    · rw [Nat.mod_eq_of_lt (by omega)]; omega
-  have hrLoEq : (0xffffffffffffffff#64 - v * d1).toNat = 2 ^ 64 - 1 - (v * d1).toNat := by
-    have := (v * d1).isLt
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change _ ≤ 2 ^ 64 - 1; omega))]; rfl
-  have hnoWrap (hge : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).ult d1 = false) :
-      (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat < 2 ^ 64 ∧
-      (0xffffffffffffffff#64 - (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat =
-        2 ^ 64 - 1 - ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) := by
-    have hsumLt : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat < 2 ^ 64 := by
-      apply Classical.byContradiction; intro hnot
-      exact Bool.false_ne_true (hge.symm.trans (hhiWrap.mpr (by omega)))
-    have hhiEq : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).toNat =
-        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat := by
-      rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsumLt]
-    refine ⟨hsumLt, ?_⟩
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-      rw [hhiEq]; change _ ≤ 2 ^ 64 - 1; omega)), hhiEq]; rfl
+        (v * d1).toNat := by
+    calc (2 ^ 64 + v.toNat) * d1.toNat
+        = 2 ^ 64 * d1.toNat + v.toNat * d1.toNat := Nat.add_mul _ _ _
+      _ = 2 ^ 64 * d1.toNat + ((v * d1).toNat +
+            2 ^ 64 * (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat) :=
+          congrArg (2 ^ 64 * d1.toNat + ·) hmul.symm
+      _ = 2 ^ 64 * (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat +
+            2 ^ 64 * d1.toNat + (v * d1).toNat := by
+          rw [Nat.add_comm (v * d1).toNat, ← Nat.add_assoc, Nat.add_comm (2 ^ 64 * d1.toNat)]
+      _ = 2 ^ 64 * ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) +
+            (v * d1).toNat := by rw [← Nat.mul_add]
+  have hrLoEq := bv64_max_sub_toNat (v * d1)
+  have hloLt := (v * d1).isLt
   refine ⟨fun hlt => ?_, fun hge hor => ?_, fun hge hrHi hrLo => ?_⟩
-  · have hsumGe := hhiWrap.mp hlt
-    have hPge : 2 ^ 128 ≤ (2 ^ 64 + v.toNat) * d1.toNat := by
-      have := Nat.mul_le_mul_left (2 ^ 64) hsumGe
-      rw [hP, show (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 by decide]; omega
-    have hvGt : (2 ^ 128 - 1) / d1.toNat - 2 ^ 64 < v.toNat := by
-      apply Classical.byContradiction; intro hle
-      have := Nat.mul_le_mul_right d1.toNat (Nat.add_le_add_left (Nat.not_lt.mp hle) (2 ^ 64))
-      omega
-    exact ⟨hvGt, by rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ _; omega))]; rfl⟩
-  · obtain ⟨hsumLt, hrHiEq⟩ := hnoWrap hge
-    have hloLt := (v * d1).isLt
-    have hrem : 2 ^ 128 - 1 - (2 ^ 64 + v.toNat) * d1.toNat =
-        2 ^ 64 * (0xffffffffffffffff#64 -
-          (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat +
-          (0xffffffffffffffff#64 - v * d1).toNat := by
-      rw [hP, hrHiEq, hrLoEq, show 2 ^ 128 - 1 = 2 ^ 64 * (2 ^ 64 - 1) + (2 ^ 64 - 1) by decide]
-      have hsub1 := congrArg (2 ^ 64 * ·) (Nat.sub_add_cancel (n := 2 ^ 64 - 1) (by omega :
-        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat ≤ 2 ^ 64 - 1))
-      rw [Nat.mul_add] at hsub1; omega
-    have hremGe : d1.toNat ≤ 2 ^ 128 - 1 - (2 ^ 64 + v.toNat) * d1.toNat := by
-      rw [hrem]
+  · have hsumGe := (bv64_add_ult_iff _ _).mp hlt
+    have hvGt := inv21_guard_overshoot pow128_eq_mul.symm hP hsumGe hvB.2.2.1
+    exact ⟨hvGt, bv64_sub1_toNat (Nat.le_trans hvB.1 (Nat.le_of_lt hvGt))⟩
+  · obtain ⟨hsumLt, hrHiEq⟩ := bv64_max_sub_add_toNat hge
+    have hor' : 0 < (0xffffffffffffffff#64 -
+        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat ∨
+        d1.toNat ≤ (0xffffffffffffffff#64 - v * d1).toNat := by
       rcases hor with hne | hle
-      · have := Nat.mul_le_mul_left (2 ^ 64) (bv64_toNat_pos_of_ne hne); omega
-      · rw [BitVec.ule, decide_eq_true_eq] at hle; omega
-    have hPlt : (2 ^ 64 + v.toNat) * d1.toNat < 2 ^ 128 := by
-      have := Nat.mul_le_mul_left (2 ^ 64) (by omega :
-        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat ≤ 2 ^ 64 - 1)
-      rw [hP, show (2 : Nat) ^ 128 = 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64 by decide]; omega
-    have hvLtTrue : v.toNat < (2 ^ 128 - 1) / d1.toNat - 2 ^ 64 := by
-      apply Classical.byContradiction; intro hnot
-      have hnextLe : (2 ^ 64 + v.toNat + 1) * d1.toNat ≤ 2 ^ 128 - 1 := by
-        rw [Nat.add_mul, Nat.one_mul]; omega
-      have := Nat.mul_le_mul_right d1.toNat
-        (show 2 ^ 64 + ((2 ^ 128 - 1) / d1.toNat - 2 ^ 64) + 1 ≤ 2 ^ 64 + v.toNat + 1 by omega)
-      omega
-    exact ⟨hvLtTrue, by rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]⟩
-  · obtain ⟨hsumLt, hrHiEq⟩ := hnoWrap hge
+      · exact Or.inl (bv64_toNat_pos_of_ne hne)
+      · exact Or.inr ((bv64_ule_iff _ _).mp hle)
+    have hvLtTrue := inv21_guard_undershoot hloLt hsumLt hrHiEq hrLoEq hP hor' hvB.2.2.2
+      pow128_sub1_decomp.symm (pow64_sub1_add_pow64.trans pow128_eq_mul) pow128_eq_mul.symm
+    exact ⟨hvLtTrue, bv64_add1_toNat (Nat.lt_of_lt_of_le (Nat.succ_lt_succ hvLtTrue) hvB.2.1)⟩
+  · obtain ⟨hsumLt, hrHiEq⟩ := bv64_max_sub_add_toNat hge
     have hrHi0 : (0xffffffffffffffff#64 -
         (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat = 0 := by rw [hrHi]; rfl
-    rw [BitVec.ule, decide_eq_false_iff_not] at hrLo
+    rw [bv64_ule_false_iff, hrLoEq] at hrLo
     have hsumEq : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat =
         2 ^ 64 - 1 := by omega
-    have hloLt := (v * d1).isLt
-    have h128 : 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64 = 2 ^ 128 := by decide
-    exact ⟨by rw [hP, hsumEq]; omega, by rw [Nat.add_mul, Nat.one_mul, hP, hsumEq]; omega⟩
+    exact inv21_guard_exact hloLt hsumEq hP hrLo pow64_sub1_add_pow64
 
 /-! ## 3. Exact Möller-Granlund Algorithm 4 (`div21_spec`) -/
 
 private theorem bv64_sub_mul_mod_eq (u0 qh2 d1 : BitVec 64) :
     ((u0 - qh2 * d1).toNat + qh2.toNat * d1.toNat) % 2 ^ 64 = u0.toNat := by
-  have hu0 := u0.isLt
   have h1 : (u0 - qh2 * d1) + qh2 * d1 = u0 := BitVec.sub_add_cancel u0 (qh2 * d1)
   have h2 := congrArg BitVec.toNat h1
   rw [BitVec.toNat_add, BitVec.toNat_mul, Nat.add_mod_mod] at h2
@@ -289,6 +408,282 @@ private theorem nat_eq_of_add_mod_eq {a b k B : Nat}
   · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt h2] at h; omega
   · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega),
         Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at h; omega
+
+private theorem nat_eq_of_add_mul_mod_eq {a b m B : Nat}
+    (hB : 0 < B) (ha : a < B) (hb : b < B) (h : (a + m) % B = (b + m) % B) : a = b := by
+  let k := m % B
+  have hk : k < B := Nat.mod_lt _ hB
+  have ha1 : (a + k) % B = (b + k) % B := by
+    dsimp only [k]
+    rwa [Nat.add_mod a, Nat.mod_mod, ← Nat.add_mod,
+      Nat.add_mod b, Nat.mod_mod, ← Nat.add_mod]
+  exact nat_eq_of_add_mod_eq ha hb hk ha1
+
+private theorem div21_T_nat {B v u1 u0 ql0 qh0 ql c0 qh1 c1 : Nat}
+    (hmul : ql0 + B * qh0 = v * u1)
+    (hc0 : ql + B * c0 = ql0 + u0)
+    (hc1 : qh1 + B * c1 = qh0 + u1 + c0) :
+    (B + v) * u1 + u0 = ql + B * qh1 + B * B * c1 := by
+  have h1 := congrArg (B * ·) hc1
+  rw [Nat.mul_add, Nat.mul_add, Nat.mul_add, ← Nat.mul_assoc] at h1
+  rw [Nat.add_mul, ← hmul, Nat.add_assoc ql (B * qh1), h1]
+  generalize B * qh0 = A, B * u1 = C, B * c0 = D at hc0 ⊢
+  omega
+
+private theorem div21_T_eq (u1 u0 v : BitVec 64) :
+    let ql0 := v * u1
+    let qh0 := BitVec.ofNat 64 (v.toNat * u1.toNat / 2 ^ 64)
+    let c0 := decide (2 ^ 64 ≤ ql0.toNat + u0.toNat + false.toNat)
+    let ql := ql0 + u0 + BitVec.ofNat 64 false.toNat
+    let qh1 := qh0 + u1 + BitVec.ofNat 64 c0.toNat
+    let c1 := decide (2 ^ 64 ≤ qh0.toNat + u1.toNat + c0.toNat)
+    (2 ^ 64 + v.toNat) * u1.toNat + u0.toNat =
+      ql.toNat + 2 ^ 64 * qh1.toNat + 2 ^ 64 * 2 ^ 64 * c1.toNat := by
+  dsimp only
+  have hc0 := bv64_addc_nat (v * u1) u0 false
+  rw [show false.toNat = 0 from rfl, Nat.add_zero] at hc0
+  exact div21_T_nat (bv64_umulw_nat v u1) hc0
+    (bv64_addc_nat (BitVec.ofNat 64 (v.toNat * u1.toNat / 2 ^ 64)) u1 _)
+
+private theorem div21_delta_bounds {B u1 u0 d1 v T U : Nat}
+    (hd1 : d1 < B) (hu1 : u1 < d1) (hu0 : u0 < B)
+    (hInv1 : (B + v) * d1 < B * B) (hInv2 : B * B ≤ (B + v + 1) * d1)
+    (hT : T = (B + v) * u1 + u0) (hU : U = u1 * B + u0) :
+    T < B * B ∧ T * d1 ≤ B * U ∧ B * U + d1 * (B - d1) ≤ T * d1 + (B * B - B) := by
+  have hInvLo : (B + v) * d1 ≤ B * B - 1 := Nat.le_pred_of_lt hInv1
+  have hInvHi : B * B ≤ (B + v) * d1 + d1 := by
+    rw [Nat.add_mul, Nat.one_mul] at hInv2; exact hInv2
+  have hT_lt : T < B * B := by
+    have h1 : (B + v) * (u1 + 1) ≤ (B + v) * d1 := Nat.mul_le_mul_left _ hu1
+    rw [Nat.mul_add, Nat.mul_one] at h1
+    rw [hT]; omega
+  have hTd_le_BU : T * d1 ≤ B * U := by
+    have h1 : T * d1 = ((B + v) * d1) * u1 + u0 * d1 := by
+      rw [hT, Nat.add_mul, Nat.mul_right_comm]
+    have h2 : ((B + v) * d1) * u1 ≤ (B * B) * u1 := Nat.mul_le_mul_right _ (by omega)
+    have h3 : u0 * d1 ≤ u0 * B := Nat.mul_le_mul_left _ (by omega)
+    have h4 : B * U = (B * B) * u1 + u0 * B := by
+      rw [hU, Nat.mul_add]; ac_rfl
+    omega
+  have hDelta_ub : B * U + d1 * (B - d1) ≤ T * d1 + (B * B - B) := by
+    have hBU : B * U = B * B * u1 + B * u0 := by
+      rw [hU, Nat.mul_add]; ac_rfl
+    have hTd : T * d1 = ((B + v) * d1) * u1 + d1 * u0 := by
+      rw [hT, Nat.add_mul, Nat.mul_right_comm, Nat.mul_comm u0 d1]
+    have h1 : (B * B - (B + v) * d1) * u1 ≤ d1 * (d1 - 1) :=
+      Nat.mul_le_mul (by omega) (by omega)
+    have h2 : (B - d1) * u0 ≤ (B - d1) * (B - 1) :=
+      Nat.mul_le_mul_left _ (by omega)
+    have h1' : B * B * u1 = ((B + v) * d1) * u1 + (B * B - (B + v) * d1) * u1 := by
+      rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
+    have h2' : B * u0 = d1 * u0 + (B - d1) * u0 := by
+      rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
+    have h3 : d1 * (d1 - 1) + d1 * (B - d1) = d1 * (B - 1) := by
+      rw [← Nat.mul_add]; congr 1; omega
+    have h4 : d1 * (B - 1) + (B - d1) * (B - 1) = B * (B - 1) := by
+      rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
+    have h5 : B * (B - 1) = B * B - B := by rw [Nat.mul_sub_left_distrib, Nat.mul_one]
+    rw [hBU, hTd, h1', h2']; omega
+  exact ⟨hT_lt, hTd_le_BU, hDelta_ub⟩
+
+private theorem div21_rem1_bounds {B d1 T U qh1 ql : Nat}
+    (hB : 0 < B) (hdPos : 0 < d1) (hql : ql < B)
+    (hTd : T * d1 ≤ B * U) (hDelta : B * U + d1 * (B - d1) ≤ T * d1 + (B * B - B))
+    (hT : T = B * qh1 + ql) :
+    qh1 * d1 ≤ U ∧ U < (qh1 + 1) * d1 + B ∧ B * (U - qh1 * d1) = (B * U - T * d1) + ql * d1 := by
+  have hT_mul : T * d1 = B * (qh1 * d1) + ql * d1 := by
+    rw [hT, Nat.add_mul, Nat.mul_assoc]
+  have hqh1_le : qh1 * d1 ≤ U := by
+    have h1 : B * (qh1 * d1) ≤ T * d1 := by rw [hT_mul]; exact Nat.le_add_right _ _
+    exact Nat.le_of_mul_le_mul_left (Nat.le_trans h1 hTd) hB
+  have hBU_sub : B * (U - qh1 * d1) = (B * U - T * d1) + ql * d1 := by
+    rw [Nat.mul_sub_left_distrib]
+    rw [hT_mul] at hTd ⊢
+    omega
+  have hRem1_lt_B : U < (qh1 + 1) * d1 + B := by
+    refine Classical.byContradiction fun hge => ?_
+    have hge' : d1 + B ≤ U - qh1 * d1 := by rw [Nat.add_mul, Nat.one_mul] at hge; omega
+    have hm1 : B * d1 + B * B ≤ B * (U - qh1 * d1) := by
+      rw [← Nat.mul_add]; exact Nat.mul_le_mul_left B hge'
+    have hql_d : ql * d1 < B * d1 := Nat.mul_lt_mul_of_pos_right hql hdPos
+    omega
+  exact ⟨hqh1_le, hRem1_lt_B, hBU_sub⟩
+
+private theorem div21_caseA_ql_lt_r0 {B d1 T U qh1 ql r0 : Nat}
+    (hd : d1 < B) (hql : ql < B)
+    (hBU_sub : B * (U - qh1 * d1) = (B * U - T * d1) + ql * d1)
+    (hr0_sum : r0 + d1 = B + (U - qh1 * d1)) : ql < r0 := by
+  have hpos : 0 < (B - d1) * (B - ql) := Nat.mul_pos (by omega) (by omega)
+  have hmulB : B * r0 + B * d1 = B * B + (B * U - T * d1) + ql * d1 := by
+    have h1 := congrArg (B * ·) hr0_sum
+    rw [Nat.mul_add, Nat.mul_add, hBU_sub, ← Nat.add_assoc] at h1
+    exact h1
+  have hexp : (B - d1) * (B - ql) + B * ql + d1 * B = B * B + d1 * ql := by
+    have h1 : (B - d1) * (B - ql) + (B - d1) * ql = (B - d1) * B := by
+      rw [← Nat.mul_add, Nat.sub_add_cancel (by omega)]
+    have h2 : (B - d1) * B + d1 * B = B * B := by
+      rw [← Nat.add_mul, Nat.sub_add_cancel (by omega)]
+    have h3 : (B - d1) * ql + d1 * ql = B * ql := by
+      rw [← Nat.add_mul, Nat.sub_add_cancel (by omega)]
+    omega
+  have hltB : B * ql < B * r0 := by
+    have hcomm1 : d1 * B = B * d1 := Nat.mul_comm _ _
+    have hcomm2 : d1 * ql = ql * d1 := Nat.mul_comm _ _
+    omega
+  exact Nat.lt_of_mul_lt_mul_left hltB
+
+private theorem div21_caseB_r0_add_d1_lt {B d1 T U qh1 ql r0 : Nat}
+    (hd : d1 < B) (hql_lt : ql < B) (hTd : T * d1 ≤ B * U)
+    (hDelta : B * U + d1 * (B - d1) ≤ T * d1 + (B * B - B))
+    (hBU_sub : B * (U - qh1 * d1) = (B * U - T * d1) + ql * d1)
+    (hge1 : qh1 * d1 + d1 ≤ U) (hr0_eq : r0 = U - (qh1 * d1 + d1))
+    (hgt : ql < r0) : r0 + d1 < B := by
+  refine Classical.byContradiction fun hgeB => ?_
+  have hgeB' : B ≤ r0 + d1 := Nat.le_of_not_lt hgeB
+  have hB_le : B ≤ B * B := Nat.le_mul_self B
+  have hB_rd : B * (r0 + d1) = (B * U - T * d1) + ql * d1 := by
+    have h0 : r0 + d1 = U - qh1 * d1 := by rw [hr0_eq]; omega
+    rw [h0]; exact hBU_sub
+  have hql_gt : B - d1 < ql := by
+    have hBB : B * B ≤ B * (r0 + d1) := Nat.mul_le_mul_left B hgeB'
+    have h1 : B * B + T * d1 ≤ B * U + ql * d1 := by omega
+    have h2 : d1 * (B - d1) < ql * d1 := by omega
+    rw [Nat.mul_comm ql d1] at h2
+    exact Nat.lt_of_mul_lt_mul_left h2
+  have h1 : (B - d1) * (B - d1) ≤ ql * (B - d1) := Nat.mul_le_mul_right _ (by omega)
+  have h2 : d1 * (B - d1) + (B - d1) * (B - d1) = B * (B - d1) := by
+    rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
+  have h3 : B * (B - d1) + B * d1 = B * B := by
+    rw [← Nat.mul_add, Nat.sub_add_cancel (by omega)]
+  have h4 : ql * (B - d1) + ql * d1 = ql * B := by
+    rw [← Nat.mul_add, Nat.sub_add_cancel (by omega)]
+  have h5 : B * r0 + B * d1 = B * (r0 + d1) := (Nat.mul_add B r0 d1).symm
+  have h6 : ql * B = B * ql := Nat.mul_comm _ _
+  have hBU_sub_lt : (B * U - T * d1) + d1 * (B - d1) < B * B := by omega
+  have hltB : B * r0 < B * ql := by omega
+  have hlt : r0 < ql := Nat.lt_of_mul_lt_mul_left hltB
+  omega
+
+private theorem div21_caseA {d1 qh1 ql r0 : BitVec 64} {T U : Nat}
+    (hdLt : d1.toNat < 2 ^ 64)
+    (hqh1_le : qh1.toNat * d1.toNat ≤ U)
+    (hBU_sub :
+      2 ^ 64 * (U - qh1.toNat * d1.toNat) = (2 ^ 64 * U - T * d1.toNat) + ql.toNat * d1.toNat)
+    (hr0_mod : (r0.toNat + (qh1.toNat + 1) * d1.toNat) % 2 ^ 64 = U % 2 ^ 64)
+    (hcaseA : U < (qh1.toNat + 1) * d1.toNat) :
+    let qh2 := qh1 + 1#64
+    let p1 := if ql.ult r0 then (qh2 - 1#64, r0 + d1) else (qh2, r0)
+    let p2 := if d1.ule p1.2 then (p1.1 + 1#64, p1.2 - d1) else p1
+    p2.1.toNat * d1.toNat + p2.2.toNat = U ∧ p2.2.toNat < d1.toNat := by
+  dsimp only
+  have hrTrueLt : U - qh1.toNat * d1.toNat < d1.toNat := by
+    rw [Nat.add_mul, Nat.one_mul] at hcaseA; omega
+  have hvalLt : 2 ^ 64 + (U - qh1.toNat * d1.toNat) - d1.toNat < 2 ^ 64 := by omega
+  have hr0_eq : r0.toNat = 2 ^ 64 + (U - qh1.toNat * d1.toNat) - d1.toNat := by
+    have hsum : (2 ^ 64 + (U - qh1.toNat * d1.toNat) - d1.toNat) + (qh1.toNat + 1) * d1.toNat =
+        2 ^ 64 + U := by rw [Nat.add_mul, Nat.one_mul]; omega
+    have hmEq : (r0.toNat + (qh1.toNat + 1) * d1.toNat) % 2 ^ 64 =
+        ((2 ^ 64 + (U - qh1.toNat * d1.toNat) - d1.toNat) + (qh1.toNat + 1) * d1.toNat) % 2 ^ 64 :=
+      hr0_mod.trans (by rw [hsum, Nat.add_mod_left])
+    exact nat_eq_of_add_mul_mod_eq pow64_pos r0.isLt hvalLt hmEq
+  have hr0_sum : r0.toNat + d1.toNat = 2 ^ 64 + (U - qh1.toNat * d1.toNat) := by omega
+  have hql_lt_r0 := div21_caseA_ql_lt_r0 hdLt ql.isLt hBU_sub hr0_sum
+  have hultT : ql.ult r0 = true := (bv64_ult_iff _ _).mpr hql_lt_r0
+  have hqh3 : (qh1 + 1#64) - 1#64 = qh1 := BitVec.add_sub_cancel qh1 1#64
+  have hr1 : (r0 + d1).toNat = U - qh1.toNat * d1.toNat := by
+    rw [BitVec.toNat_add, hr0_sum, Nat.add_mod_left, Nat.mod_eq_of_lt (Nat.lt_trans hrTrueLt hdLt)]
+  have huleF : d1.ule (r0 + d1) = false := (bv64_ule_false_iff _ _).mpr (hr1 ▸ hrTrueLt)
+  simp only [hultT, ↓reduceIte, hqh3, huleF, Bool.false_eq_true]
+  rw [hr1]
+  exact ⟨Nat.add_sub_of_le hqh1_le, hrTrueLt⟩
+
+private theorem div21_caseB_sub_eq {qh1 d1 r0 U : Nat}
+    (hge1 : (qh1 + 1) * d1 ≤ U) (hr0_eq : r0 = U - (qh1 + 1) * d1) (hd_le : d1 ≤ r0) :
+    (qh1 + 2) * d1 + (r0 - d1) = U := by
+  have hr2 : (qh1 + 2) * d1 = (qh1 + 1) * d1 + d1 := by
+    rw [show qh1 + 2 = (qh1 + 1) + 1 from rfl, Nat.add_mul, Nat.one_mul]
+  omega
+
+private theorem div21_caseB {d1 qh1 ql r0 : BitVec 64} {T U : Nat}
+    (hd : 2 ^ 63 ≤ d1.toNat)
+    (hTd : T * d1.toNat ≤ 2 ^ 64 * U)
+    (hDelta :
+      2 ^ 64 * U + d1.toNat * (2 ^ 64 - d1.toNat) ≤ T * d1.toNat + (2 ^ 64 * 2 ^ 64 - 2 ^ 64))
+    (hRem1_lt : U < (qh1.toNat + 1) * d1.toNat + 2 ^ 64)
+    (hBU_sub :
+      2 ^ 64 * (U - qh1.toNat * d1.toNat) = (2 ^ 64 * U - T * d1.toNat) + ql.toNat * d1.toNat)
+    (hr0_mod : (r0.toNat + (qh1.toNat + 1) * d1.toNat) % 2 ^ 64 = U % 2 ^ 64)
+    (hU_lt : U < d1.toNat * 2 ^ 64)
+    (hge1 : (qh1.toNat + 1) * d1.toNat ≤ U) :
+    let qh2 := qh1 + 1#64
+    let p1 := if ql.ult r0 then (qh2 - 1#64, r0 + d1) else (qh2, r0)
+    let p2 := if d1.ule p1.2 then (p1.1 + 1#64, p1.2 - d1) else p1
+    p2.1.toNat * d1.toNat + p2.2.toNat = U ∧ p2.2.toNat < d1.toNat := by
+  dsimp only
+  let qh2 := qh1 + 1#64
+  have hdLt := d1.isLt
+  have hqh1_plus1_lt : qh1.toNat + 1 < 2 ^ 64 := by
+    refine Classical.byContradiction fun hgeB => ?_
+    have hm : 2 ^ 64 * d1.toNat ≤ (qh1.toNat + 1) * d1.toNat :=
+      Nat.mul_le_mul_right _ (Nat.le_of_not_lt hgeB)
+    rw [Nat.mul_comm (2 ^ 64) d1.toNat] at hm
+    exact absurd hU_lt (Nat.not_lt.mpr (Nat.le_trans hm hge1))
+  have hqh2_nat : qh2.toNat = qh1.toNat + 1 := bv64_add1_toNat hqh1_plus1_lt
+  have hr0_eq : r0.toNat = U - (qh1.toNat + 1) * d1.toNat := by
+    have hvalLt : U - (qh1.toNat + 1) * d1.toNat < 2 ^ 64 := Nat.sub_lt_left_of_lt_add hge1 hRem1_lt
+    have hmEq : (r0.toNat + (qh1.toNat + 1) * d1.toNat) % 2 ^ 64 =
+        ((U - (qh1.toNat + 1) * d1.toNat) + (qh1.toNat + 1) * d1.toNat) % 2 ^ 64 := by
+      rw [Nat.sub_add_cancel hge1]; exact hr0_mod
+    exact nat_eq_of_add_mul_mod_eq pow64_pos r0.isLt hvalLt hmEq
+  have hr0_lt_of_gt : ql.toNat < r0.toNat → r0.toNat + d1.toNat < 2 ^ 64 := fun hgt =>
+    div21_caseB_r0_add_d1_lt hdLt ql.isLt hTd hDelta hBU_sub
+      (by rwa [Nat.add_mul, Nat.one_mul] at hge1)
+      (by rw [hr0_eq, Nat.add_mul, Nat.one_mul]) hgt
+  by_cases hcaseB2 : d1.toNat ≤ r0.toNat
+  · have h2d : 2 ^ 64 ≤ 2 * d1.toNat := pow64_eq_2_mul_pow63 ▸ Nat.mul_le_mul_left 2 hd
+    have hnot_gt : ¬ (ql.toNat < r0.toNat) := fun hgt =>
+      Nat.not_le.mpr (hr0_lt_of_gt hgt)
+        (Nat.le_trans h2d (Nat.two_mul d1.toNat ▸ Nat.add_le_add_right hcaseB2 d1.toNat))
+    have hultF : ql.ult r0 = false := (bv64_ult_false_iff _ _).mpr (Nat.le_of_not_lt hnot_gt)
+    have huleT : d1.ule r0 = true := (bv64_ule_iff _ _).mpr hcaseB2
+    have hqh2_p1_lt : qh2.toNat + 1 < 2 ^ 64 := by
+      refine Classical.byContradiction fun hgeB => ?_
+      have hm : 2 ^ 64 * d1.toNat ≤ (qh2.toNat + 1) * d1.toNat :=
+        Nat.mul_le_mul_right _ (Nat.le_of_not_lt hgeB)
+      rw [hqh2_nat, show qh1.toNat + 1 + 1 = qh1.toNat + 2 from rfl] at hm
+      have h1 : (qh1.toNat + 2) * d1.toNat ≤ r0.toNat + (qh1.toNat + 1) * d1.toNat := by
+        rw [show qh1.toNat + 2 = (qh1.toNat + 1) + 1 from rfl, Nat.add_mul, Nat.one_mul,
+          Nat.add_comm]
+        exact Nat.add_le_add_right hcaseB2 _
+      have h2 : r0.toNat + (qh1.toNat + 1) * d1.toNat = U := by rw [hr0_eq, Nat.sub_add_cancel hge1]
+      rw [Nat.mul_comm (2 ^ 64) d1.toNat] at hm
+      exact absurd hU_lt (Nat.not_lt.mpr (Nat.le_trans hm (h2 ▸ h1)))
+    have hqh4_nat : (qh2 + 1#64).toNat = qh1.toNat + 2 := by
+      rw [bv64_add1_toNat hqh2_p1_lt, hqh2_nat]
+    have hr2_nat : (r0 - d1).toNat = r0.toNat - d1.toNat :=
+      BitVec.toNat_sub_of_le (BitVec.le_def.mpr hcaseB2)
+    simp only [hultF, Bool.false_eq_true, ↓reduceIte, huleT]
+    rw [hqh4_nat, hr2_nat]
+    have hr0_lt_2d1 : r0.toNat < 2 * d1.toNat := Nat.lt_of_lt_of_le r0.isLt h2d
+    exact ⟨div21_caseB_sub_eq hge1 hr0_eq hcaseB2,
+      Nat.sub_lt_left_of_lt_add hcaseB2 (Nat.two_mul d1.toNat ▸ hr0_lt_2d1)⟩
+  · have hr0_lt_d1 : r0.toNat < d1.toNat := Nat.lt_of_not_le hcaseB2
+    by_cases hgt : ql.toNat < r0.toNat
+    · have hsumLt := hr0_lt_of_gt hgt
+      have hultT : ql.ult r0 = true := (bv64_ult_iff _ _).mpr hgt
+      have hr1_nat : (r0 + d1).toNat = r0.toNat + d1.toNat := by
+        rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsumLt]
+      have huleT : d1.ule (r0 + d1) = true := (bv64_ule_iff _ _).mpr (hr1_nat ▸ Nat.le_add_left _ _)
+      have hqh_back : (qh1 + 1#64) - 1#64 + 1#64 = qh1 + 1#64 := BitVec.sub_add_cancel _ 1#64
+      have hr_back : r0 + d1 - d1 = r0 := BitVec.add_sub_cancel r0 d1
+      simp only [hultT, ↓reduceIte, huleT, hqh_back, hr_back]
+      rw [show (qh1 + 1#64).toNat = qh1.toNat + 1 from hqh2_nat, hr0_eq]
+      exact ⟨Nat.add_sub_of_le hge1, hr0_eq ▸ hr0_lt_d1⟩
+    · have hultF : ql.ult r0 = false := (bv64_ult_false_iff _ _).mpr (Nat.le_of_not_lt hgt)
+      have huleF : d1.ule r0 = false := (bv64_ule_false_iff _ _).mpr hr0_lt_d1
+      simp only [hultF, Bool.false_eq_true, ↓reduceIte, huleF]
+      rw [show (qh1 + 1#64).toNat = qh1.toNat + 1 from hqh2_nat, hr0_eq]
+      exact ⟨Nat.add_sub_of_le hge1, hr0_eq ▸ hr0_lt_d1⟩
 
 /-- Exactness of Möller-Granlund Algorithm 4 (`div21`) for all `d1 ≥ 2^63`, `u1 < d1`,
 and `inv21Spec d1 v`, including modular wraparound when `qh1 = 2^64 - 1`. -/
@@ -305,293 +700,60 @@ public theorem div21_spec {u1 u0 d1 v : BitVec 64}
     let (qh4, r2) := if d1.ule r1 then (qh3 + 1#64, r1 - d1) else (qh3, r1)
     qh4.toNat * d1.toNat + r2.toNat = u1.toNat * 2 ^ 64 + u0.toNat ∧ r2.toNat < d1.toNat := by
   dsimp only
-  let B : Nat := 2 ^ 64
-  have hB2 : B * B = 2 ^ 128 := by decide
-  have hu0Lt : u0.toNat < B := u0.isLt
-  have hdLt : d1.toNat < B := d1.isLt
-  have hvLt : v.toNat < B := v.isLt
-  have hmul := bv64_umulw_nat v u1
   let ql0 := v * u1
   let qh0 := BitVec.ofNat 64 (v.toNat * u1.toNat / 2 ^ 64)
   let c0 := decide (2 ^ 64 ≤ ql0.toNat + u0.toNat + false.toNat)
   let ql := ql0 + u0 + BitVec.ofNat 64 false.toNat
   let qh1 := qh0 + u1 + BitVec.ofNat 64 c0.toNat
   let c1 := decide (2 ^ 64 ≤ qh0.toNat + u1.toNat + c0.toNat)
-  have hc0 := bv64_addc_eq ql0 u0 false
-  have hc1 := bv64_addc_eq qh0 u1 c0
-  have hqlLt : ql.toNat < B := ql.isLt
-  have hqh1Lt : qh1.toNat < B := qh1.isLt
-  -- T = (B + v) * u1 + u0 = B * qh1 + ql + B^2 * c1
-  let T := (B + v.toNat) * u1.toNat + u0.toNat
-  have hT_eq : T = ql.toNat + B * qh1.toNat + B * B * c1.toNat := by
-    dsimp only [T, ql0, qh0, ql, qh1, c0, c1, B] at hc0 hc1 hmul ⊢; grind
-  -- Show T < B^2, hence c1 = false and T = B * qh1 + ql
-  have hT_lt : T < B * B := by
-    have h1 : (B + v.toNat) * (u1.toNat + 1) ≤ (B + v.toNat) * d1.toNat :=
-      Nat.mul_le_mul_left _ hu1
-    rw [Nat.mul_add, Nat.mul_one] at h1
-    have h2 : (B + v.toNat) * d1.toNat < B * B := by rw [hB2]; exact hinv.1
-    dsimp only [T]; omega
+  let T := (2 ^ 64 + v.toNat) * u1.toNat + u0.toNat
+  let U := u1.toNat * 2 ^ 64 + u0.toNat
+  have hT_eq : T = ql.toNat + 2 ^ 64 * qh1.toNat + 2 ^ 64 * 2 ^ 64 * c1.toNat := div21_T_eq u1 u0 v
+  have hDelta := div21_delta_bounds d1.isLt hu1 u0.isLt (pow128_eq_mul ▸ hinv.1)
+    (pow128_eq_mul ▸ hinv.2) rfl rfl
   have hc1_zero : c1.toNat = 0 := by
     refine Classical.byContradiction fun hne => ?_
-    have hge : B * B ≤ B * B * c1.toNat := Nat.le_mul_of_pos_right _ (by omega)
-    omega
-  have hT_decomp : T = B * qh1.toNat + ql.toNat := by
+    have hge : 2 ^ 64 * 2 ^ 64 ≤ 2 ^ 64 * 2 ^ 64 * c1.toNat :=
+      Nat.le_mul_of_pos_right _ (Nat.pos_of_ne_zero hne)
+    have hT_lt : T < 2 ^ 64 * 2 ^ 64 := hDelta.1
+    dsimp only [T] at hT_eq hT_lt
+    rw [hT_eq] at hT_lt
+    exact Nat.not_lt.mpr (Nat.le_trans hge (Nat.le_add_left _ _)) hT_lt
+  have hT_decomp : T = 2 ^ 64 * qh1.toNat + ql.toNat := by
     rw [hT_eq, hc1_zero, Nat.mul_zero, Nat.add_zero, Nat.add_comm]
-  let U := u1.toNat * B + u0.toNat
-  have hU_lt : U < d1.toNat * B := by
-    have h1 : (u1.toNat + 1) * B ≤ d1.toNat * B := Nat.mul_le_mul_right B hu1
-    rw [Nat.add_mul, Nat.one_mul] at h1
-    dsimp only [U]; omega
-  -- Key Möller-Granlund inequalities on Delta = B * U - T * d1
-  have hInvLo : (B + v.toNat) * d1.toNat ≤ B * B - 1 := by
-    have h : (B + v.toNat) * d1.toNat < B * B := by rw [hB2]; exact hinv.1
-    omega
-  have hInvHi : B * B ≤ (B + v.toNat) * d1.toNat + d1.toNat := by
-    have h : B * B ≤ (B + v.toNat + 1) * d1.toNat := by rw [hB2]; exact hinv.2
-    rw [Nat.add_mul, Nat.one_mul] at h; exact h
-  have hTd_le_BU : T * d1.toNat ≤ B * U := by
-    have h1 : T * d1.toNat = ((B + v.toNat) * d1.toNat) * u1.toNat + u0.toNat * d1.toNat := by
-      dsimp only [T]; rw [Nat.add_mul, Nat.mul_right_comm]
-    have h2 : ((B + v.toNat) * d1.toNat) * u1.toNat ≤ (B * B) * u1.toNat :=
-      Nat.mul_le_mul_right _ (by omega)
-    have h3 : u0.toNat * d1.toNat ≤ u0.toNat * B := Nat.mul_le_mul_left _ (by omega)
-    have h4 : B * U = (B * B) * u1.toNat + u0.toNat * B := by
-      dsimp only [U]; rw [Nat.mul_add]; ac_rfl
-    omega
-  -- Upper bound: B * U - T * d1 ≤ B^2 - B - d1 * (B - d1)
-  have hDelta_ub : B * U + d1.toNat * (B - d1.toNat) ≤ T * d1.toNat + (B * B - B) := by
-    have hBU : B * U = B * B * u1.toNat + B * u0.toNat := by
-      dsimp only [U]; rw [Nat.mul_add]; ac_rfl
-    have hTd : T * d1.toNat = ((B + v.toNat) * d1.toNat) * u1.toNat + d1.toNat * u0.toNat := by
-      dsimp only [T]; rw [Nat.add_mul, Nat.mul_right_comm, Nat.mul_comm u0.toNat d1.toNat]
-    have h1 : (B * B - (B + v.toNat) * d1.toNat) * u1.toNat ≤ d1.toNat * (d1.toNat - 1) :=
-      Nat.mul_le_mul (by omega) (by omega)
-    have h2 : (B - d1.toNat) * u0.toNat ≤ (B - d1.toNat) * (B - 1) :=
-      Nat.mul_le_mul_left _ (by omega)
-    have h1' : B * B * u1.toNat =
-        ((B + v.toNat) * d1.toNat) * u1.toNat + (B * B - (B + v.toNat) * d1.toNat) * u1.toNat := by
-      rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
-    have h2' : B * u0.toNat = d1.toNat * u0.toNat + (B - d1.toNat) * u0.toNat := by
-      rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
-    have h3 : d1.toNat * (d1.toNat - 1) + d1.toNat * (B - d1.toNat) = d1.toNat * (B - 1) := by
-      rw [← Nat.mul_add]; congr 1; omega
-    have h4 : d1.toNat * (B - 1) + (B - d1.toNat) * (B - 1) = B * (B - 1) := by
-      rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
-    have h5 : B * (B - 1) = B * B - B := by rw [Nat.mul_sub_left_distrib, Nat.mul_one]
-    rw [hBU, hTd, h1', h2']; omega
-  -- Hence qh1 * d1 ≤ U < (qh1 + 3) * d1
-  have hqh1_le : qh1.toNat * d1.toNat ≤ U := by
-    have h1 : B * (qh1.toNat * d1.toNat) ≤ T * d1.toNat := by
-      rw [hT_decomp, Nat.add_mul, Nat.mul_assoc]; omega
-    have h2 : B * (qh1.toNat * d1.toNat) ≤ B * U := Nat.le_trans h1 hTd_le_BU
-    exact Nat.le_of_mul_le_mul_left h2 (by decide)
-  -- Express B * (U - qh1 * d1) = (B * U - T * d1) + ql * d1
-  have hBU_sub : B * (U - qh1.toNat * d1.toNat) = (B * U - T * d1.toNat) + ql.toNat * d1.toNat := by
-    have h1 : T * d1.toNat = B * (qh1.toNat * d1.toNat) + ql.toNat * d1.toNat := by
-      rw [hT_decomp, Nat.add_mul, Nat.mul_assoc]
-    rw [Nat.mul_sub_left_distrib]
-    omega
-  -- Show U - qh1 * d1 < B + d1 (even tighter: < 3 * d1, and U - (qh1 + 1) * d1 < B!)
-  have hRem1_lt_B : U < (qh1.toNat + 1) * d1.toNat + B := by
-    refine Classical.byContradiction fun hge => ?_
-    have hge' : d1.toNat + B ≤ U - qh1.toNat * d1.toNat := by
-      rw [Nat.add_mul, Nat.one_mul] at hge; omega
-    have hm1 : B * d1.toNat + B * B ≤ B * (U - qh1.toNat * d1.toNat) := by
-      rw [← Nat.mul_add]; exact Nat.mul_le_mul_left B hge'
-    have hql_d : ql.toNat * d1.toNat < B * d1.toNat :=
-      Nat.mul_lt_mul_of_pos_right hqlLt (by omega)
-    omega
-  -- Now relate r0 = u0 - (qh1 + 1) * d1 to U - (qh1 + 1) * d1 modulo B!
+  have hdPos : 0 < d1.toNat := Nat.lt_of_lt_of_le (Nat.two_pow_pos 63) hd
+  have hRem := div21_rem1_bounds pow64_pos hdPos ql.isLt hDelta.2.1 hDelta.2.2 hT_decomp
   let qh2 := qh1 + 1#64
   let r0 := u0 - qh2 * d1
-  have hr0Lt : r0.toNat < B := r0.isLt
-  have hr0_mod : (r0.toNat + (qh1.toNat + 1) * d1.toNat) % B = U % B := by
+  have hr0_mod : (r0.toNat + (qh1.toNat + 1) * d1.toNat) % 2 ^ 64 = U % 2 ^ 64 := by
     have h1 := bv64_sub_mul_mod_eq u0 qh2 d1
-    have hqh2_mod : qh2.toNat % B = (qh1.toNat + 1) % B := by
-      dsimp only [qh2]; rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_mod]
-    have hU_mod : U % B = u0.toNat := by
-      dsimp only [U]; rw [Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hu0Lt]
+    have hqh2_mod : qh2.toNat % 2 ^ 64 = (qh1.toNat + 1) % 2 ^ 64 := by
+      dsimp only [qh2]
+      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_mod]
+    have hU_mod : U % 2 ^ 64 = u0.toNat := by
+      dsimp only [U]; rw [Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt u0.isLt]
     rw [hU_mod, ← h1]
-    have hmul_mod : ((qh1.toNat + 1) * d1.toNat) % B = (qh2.toNat * d1.toNat) % B := by
+    have hmul_mod : ((qh1.toNat + 1) * d1.toNat) % 2 ^ 64 = (qh2.toNat * d1.toNat) % 2 ^ 64 := by
       rw [Nat.mul_mod, ← hqh2_mod, ← Nat.mul_mod]
     rw [Nat.add_mod, hmul_mod, ← Nat.add_mod]
-  -- Normalize goal in terms of local lets `ql, qh2, r0, U`
-  change (let (qh3, r1) := if ql.ult r0 = true then (qh2 - 1#64, r0 + d1) else (qh2, r0)
-    let (qh4, r2) := if d1.ule r1 = true then (qh3 + 1#64, r1 - d1) else (qh3, r1)
-    qh4.toNat * d1.toNat + r2.toNat = U ∧ r2.toNat < d1.toNat)
-  -- Case split on U < (qh1 + 1) * d1 vs (qh1 + 1) * d1 ≤ U
   by_cases hcaseA : U < (qh1.toNat + 1) * d1.toNat
-  · -- Case A: q_true = qh1, r_true = U - qh1 * d1 < d1
-    have hrTrueLt : U - qh1.toNat * d1.toNat < d1.toNat := by
-      rw [Nat.add_mul, Nat.one_mul] at hcaseA; omega
-    -- r0 = B + U - (qh1 + 1) * d1
-    have hr0_eq : r0.toNat = B + (U - qh1.toNat * d1.toNat) - d1.toNat := by
-      have hvalLt : B + (U - qh1.toNat * d1.toNat) - d1.toNat < B := by omega
-      have hsum : (B + (U - qh1.toNat * d1.toNat) - d1.toNat) + (qh1.toNat + 1) * d1.toNat =
-          B + U := by rw [Nat.add_mul, Nat.one_mul]; omega
-      have hmod1 : ((B + (U - qh1.toNat * d1.toNat) - d1.toNat) + (qh1.toNat + 1) * d1.toNat) % B =
-          U % B := by rw [hsum, Nat.add_mod_left]
-      have heq_mod : r0.toNat % B = (B + (U - qh1.toNat * d1.toNat) - d1.toNat) % B := by
-        have hmEq : (r0.toNat + (qh1.toNat + 1) * d1.toNat) % B =
-            ((B + (U - qh1.toNat * d1.toNat) - d1.toNat) + (qh1.toNat + 1) * d1.toNat) % B :=
-          hr0_mod.trans hmod1.symm
-        let k := (qh1.toNat + 1) * d1.toNat % B
-        have ha1 : (r0.toNat + k) % B = ((B + (U - qh1.toNat * d1.toNat) - d1.toNat) + k) % B := by
-          dsimp only [k]
-          rw [Nat.add_mod r0.toNat, Nat.mod_mod, ← Nat.add_mod,
-            Nat.add_mod (B + (U - qh1.toNat * d1.toNat) - d1.toNat), Nat.mod_mod, ← Nat.add_mod]
-          exact hmEq
-        have hkLt : k < B := Nat.mod_lt _ (by decide)
-        rw [Nat.mod_eq_of_lt hr0Lt, Nat.mod_eq_of_lt hvalLt]
-        exact nat_eq_of_add_mod_eq hr0Lt hvalLt hkLt ha1
-      rwa [Nat.mod_eq_of_lt hr0Lt, Nat.mod_eq_of_lt hvalLt] at heq_mod
-    -- Show ql < r0: B * (r0 - ql) = (B - d1) * (B - ql) + (B * U - T * d1) > 0!
-    have hql_lt_r0 : ql.toNat < r0.toNat := by
-      have hpos : 0 < (B - d1.toNat) * (B - ql.toNat) := Nat.mul_pos (by omega) (by omega)
-      have hmulB : B * r0.toNat + B * d1.toNat =
-          B * B + (B * U - T * d1.toNat) + ql.toNat * d1.toNat := by
-        have h0 : r0.toNat + d1.toNat = B + (U - qh1.toNat * d1.toNat) := by omega
-        have h1 := congrArg (B * ·) h0
-        rw [Nat.mul_add, Nat.mul_add, hBU_sub, ← Nat.add_assoc] at h1
-        exact h1
-      have hexp : (B - d1.toNat) * (B - ql.toNat) + B * ql.toNat + d1.toNat * B =
-          B * B + d1.toNat * ql.toNat := by
-        have h1 : (B - d1.toNat) * (B - ql.toNat) + (B - d1.toNat) * ql.toNat =
-            (B - d1.toNat) * B := by
-          rw [← Nat.mul_add, Nat.sub_add_cancel (by omega)]
-        have h2 : (B - d1.toNat) * B + d1.toNat * B = B * B := by
-          rw [← Nat.add_mul, Nat.sub_add_cancel (by omega)]
-        have h3 : (B - d1.toNat) * ql.toNat + d1.toNat * ql.toNat = B * ql.toNat := by
-          rw [← Nat.add_mul, Nat.sub_add_cancel (by omega)]
-        omega
-      have hltB : B * ql.toNat < B * r0.toNat := by
-        have hcomm1 : d1.toNat * B = B * d1.toNat := Nat.mul_comm _ _
-        have hcomm2 : d1.toNat * ql.toNat = ql.toNat * d1.toNat := Nat.mul_comm _ _
-        omega
-      exact Nat.lt_of_mul_lt_mul_left hltB
-    have hultT : ql.ult r0 = true := by rw [BitVec.ult, decide_eq_true_eq]; exact hql_lt_r0
-    have hqh3 : qh2 - 1#64 = qh1 := BitVec.add_sub_cancel qh1 1#64
-    have hr1 : (r0 + d1).toNat = U - qh1.toNat * d1.toNat := by
-      rw [BitVec.toNat_add, hr0_eq,
-        show B + (U - qh1.toNat * d1.toNat) - d1.toNat + d1.toNat =
-          B + (U - qh1.toNat * d1.toNat) by omega,
-        Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-    have huleF : d1.ule (r0 + d1) = false := by
-      rw [BitVec.ule, decide_eq_false_iff_not, hr1]; omega
-    simp only [hultT, ↓reduceIte, hqh3, huleF, Bool.false_eq_true]
-    rw [hr1]
-    exact ⟨Nat.add_sub_of_le hqh1_le, hrTrueLt⟩
-  · -- Case B: (qh1 + 1) * d1 ≤ U, so qh1 + 1 ≤ U / d1 < B, hence qh1 + 1 < B (no wrap!)
-    have hge1 : (qh1.toNat + 1) * d1.toNat ≤ U := by omega
-    have hqh1_plus1_lt : qh1.toNat + 1 < B := by
-      refine Classical.byContradiction fun hgeB => ?_
-      have hm : B * d1.toNat ≤ (qh1.toNat + 1) * d1.toNat := Nat.mul_le_mul_right _ (by omega)
-      rw [Nat.mul_comm B d1.toNat] at hm
-      omega
-    have hqh2_nat : qh2.toNat = qh1.toNat + 1 := by
-      dsimp only [qh2]; rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt hqh1_plus1_lt]
-    -- Show r0 = U - (qh1 + 1) * d1 < B
-    have hr0_eq : r0.toNat = U - (qh1.toNat + 1) * d1.toNat := by
-      have hvalLt : U - (qh1.toNat + 1) * d1.toNat < B := by omega
-      have hsum : (U - (qh1.toNat + 1) * d1.toNat) + (qh1.toNat + 1) * d1.toNat = U :=
-        Nat.sub_add_cancel hge1
-      have hmEq : (r0.toNat + (qh1.toNat + 1) * d1.toNat) % B =
-          ((U - (qh1.toNat + 1) * d1.toNat) + (qh1.toNat + 1) * d1.toNat) % B := by
-        rw [hsum]; exact hr0_mod
-      let k := (qh1.toNat + 1) * d1.toNat % B
-      have ha1 : (r0.toNat + k) % B = ((U - (qh1.toNat + 1) * d1.toNat) + k) % B := by
-        dsimp only [k]
-        rw [Nat.add_mod r0.toNat, Nat.mod_mod, ← Nat.add_mod,
-          Nat.add_mod (U - (qh1.toNat + 1) * d1.toNat), Nat.mod_mod, ← Nat.add_mod]
-        exact hmEq
-      have hkLt : k < B := Nat.mod_lt _ (by decide)
-      exact nat_eq_of_add_mod_eq hr0Lt hvalLt hkLt ha1
-    -- Key Möller-Granlund lemma: if r0 + d1 ≥ B then r0 < ql!
-    have hr0_add_d1_lt_of_gt : ql.toNat < r0.toNat → r0.toNat + d1.toNat < B := by
-      intro hgt
-      refine Classical.byContradiction fun hgeB => ?_
-      have hgeB' : B ≤ r0.toNat + d1.toNat := by omega
-      -- First: B * (r0 + d1) = (B * U - T * d1) + ql * d1
-      have hB_rd : B * (r0.toNat + d1.toNat) = (B * U - T * d1.toNat) + ql.toNat * d1.toNat := by
-        have h0 : r0.toNat + d1.toNat = U - qh1.toNat * d1.toNat := by
-          have hge1' : qh1.toNat * d1.toNat + d1.toNat ≤ U := by
-            rwa [Nat.add_mul, Nat.one_mul] at hge1
-          rw [hr0_eq, Nat.add_mul, Nat.one_mul]; omega
-        rw [h0]; exact hBU_sub
-      -- From B * B ≤ B * (r0 + d1) ≤ (B^2 - B - d1*(B - d1)) + ql * d1, deduce B - d1 < ql!
-      have hql_gt : B - d1.toNat < ql.toNat := by
-        have hBB : B * B ≤ B * (r0.toNat + d1.toNat) := Nat.mul_le_mul_left B hgeB'
-        have hd_mul : d1.toNat * (B - d1.toNat) < ql.toNat * d1.toNat := by omega
-        rw [Nat.mul_comm ql.toNat d1.toNat] at hd_mul
-        exact Nat.lt_of_mul_lt_mul_left hd_mul
-      -- Now plug B - d1 < ql into B * r0 = (B * U - T * d1) + ql * d1 - B * d1 to get r0 < ql!
-      have h1 : (B - d1.toNat) * (B - d1.toNat) ≤ ql.toNat * (B - d1.toNat) :=
-        Nat.mul_le_mul_right _ (by omega)
-      have h2 :
-          d1.toNat * (B - d1.toNat) + (B - d1.toNat) * (B - d1.toNat) = B * (B - d1.toNat) := by
-        rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
-      have h3 : B * (B - d1.toNat) + B * d1.toNat = B * B := by
-        rw [← Nat.mul_add, Nat.sub_add_cancel (by omega)]
-      have h4 : ql.toNat * (B - d1.toNat) + ql.toNat * d1.toNat = ql.toNat * B := by
-        rw [← Nat.mul_add, Nat.sub_add_cancel (by omega)]
-      have h5 : B * r0.toNat + B * d1.toNat = B * (r0.toNat + d1.toNat) :=
-        (Nat.mul_add B r0.toNat d1.toNat).symm
-      have h6 : ql.toNat * B = B * ql.toNat := Nat.mul_comm _ _
-      have hltB : B * r0.toNat < B * ql.toNat := by omega
-      have hlt : r0.toNat < ql.toNat := Nat.lt_of_mul_lt_mul_left hltB
-      omega
-    -- Now split on d1 ≤ r0 (q_true = qh1 + 2) vs r0 < d1 (q_true = qh1 + 1)
-    by_cases hcaseB2 : d1.toNat ≤ r0.toNat
-    · -- Subcase B2: r0 ≥ d1 ⇒ r0 + d1 ≥ 2*d1 ≥ B ⇒ ¬(ql < r0)!
-      have hnot_gt : ¬ (ql.toNat < r0.toNat) := fun hgt => by
-        have := hr0_add_d1_lt_of_gt hgt; omega
-      have hultF : ql.ult r0 = false := by rw [BitVec.ult, decide_eq_false_iff_not]; exact hnot_gt
-      have huleT : d1.ule r0 = true := by rw [BitVec.ule, decide_eq_true_eq]; exact hcaseB2
-      -- Also r0 < 2 * d1 (since r0 < B ≤ 2 * d1)
-      have hr0_lt_2d1 : r0.toNat < 2 * d1.toNat := by omega
-      -- And qh2 + 1 < B (since (qh2 + 1) * d1 ≤ U < d1 * B)
-      have hqh2_p1_lt : qh2.toNat + 1 < B := by
-        refine Classical.byContradiction fun hgeB => ?_
-        have hm : B * d1.toNat ≤ (qh2.toNat + 1) * d1.toNat := Nat.mul_le_mul_right _ (by omega)
-        rw [hqh2_nat, Nat.add_mul, Nat.one_mul] at hm
-        rw [Nat.mul_comm B d1.toNat] at hm
-        omega
-      have hqh4_nat : (qh2 + 1#64).toNat = qh1.toNat + 2 := by
-        rw [BitVec.toNat_add, hqh2_nat, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
-      have hr2_nat : (r0 - d1).toNat = r0.toNat - d1.toNat :=
-        BitVec.toNat_sub_of_le (BitVec.le_def.mpr hcaseB2)
-      simp only [hultF, Bool.false_eq_true, ↓reduceIte, huleT]
-      rw [hqh4_nat, hr2_nat, hr0_eq]
-      refine ⟨?_, by omega⟩
-      rw [show qh1.toNat + 2 = (qh1.toNat + 1) + 1 by omega, Nat.add_mul, Nat.one_mul]
-      omega
-    · -- Subcase B1: r0 < d1 (q_true = qh1 + 1)
-      by_cases hgt : ql.toNat < r0.toNat
-      · -- First if fires (decrements to qh1, adds d1 with NO overflow!),
-        -- then second if restores qh1 + 1!
-        have hsumLt : r0.toNat + d1.toNat < B := hr0_add_d1_lt_of_gt hgt
-        have hultT : ql.ult r0 = true := by rw [BitVec.ult, decide_eq_true_eq]; exact hgt
-        have hr1_nat : (r0 + d1).toNat = r0.toNat + d1.toNat := by
-          rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsumLt]
-        have huleT : d1.ule (r0 + d1) = true := by
-          rw [BitVec.ule, decide_eq_true_eq, hr1_nat]; omega
-        have hqh_back : qh2 - 1#64 + 1#64 = qh2 := BitVec.sub_add_cancel qh2 1#64
-        have hr_back : r0 + d1 - d1 = r0 := BitVec.add_sub_cancel r0 d1
-        simp only [hultT, ↓reduceIte, huleT, hqh_back, hr_back]
-        rw [hqh2_nat, hr0_eq]
-        exact ⟨Nat.add_sub_of_le hge1, by omega⟩
-      · -- Neither if fires -> returns (qh2, r0)
-        have hultF : ql.ult r0 = false := by rw [BitVec.ult, decide_eq_false_iff_not]; exact hgt
-        have huleF : d1.ule r0 = false := by rw [BitVec.ule, decide_eq_false_iff_not]; omega
-        simp only [hultF, Bool.false_eq_true, ↓reduceIte, huleF]
-        rw [hqh2_nat, hr0_eq]
-        exact ⟨Nat.add_sub_of_le hge1, by omega⟩
+  · exact div21_caseA d1.isLt hRem.1 hRem.2.2 hr0_mod hcaseA
+  · have hU_lt : U < d1.toNat * 2 ^ 64 := by
+      have h1 : (u1.toNat + 1) * 2 ^ 64 ≤ d1.toNat * 2 ^ 64 := Nat.mul_le_mul_right _ hu1
+      rw [Nat.add_mul, Nat.one_mul] at h1
+      exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left u0.isLt _) h1
+    exact div21_caseB hd hDelta.2.1 hDelta.2.2 hRem.2.1 hRem.2.2 hr0_mod hU_lt
+      (Nat.le_of_not_lt hcaseA)
 
 /-! ## 4. Trial Quotient Bounds (`u1 ≥ d1` and `div21` + `d0` Refinement) -/
+
+private theorem pow64_gt_two : 2 < 2 ^ 64 := by
+  rw [pow64_eq_2_mul_pow63]
+  exact Nat.mul_lt_mul_of_pos_left (Nat.one_lt_two_pow (by decide : 63 ≠ 0)) Nat.two_pos
+
+private theorem pred_le_add1_of_sub2_le {q B : Nat} (hB : 2 ≤ B) (h : B - 2 ≤ q) :
+    B - 1 ≤ q + 1 := by
+  omega
 
 /-- When `u1 ≥ d1` (in fact `u1 = d1` since `U < B * D`), `qh = 2^64 - 1` satisfies
 `U / D ≤ qh ≤ U / D + 1`. -/
@@ -603,19 +765,25 @@ public theorem trial_q_bounds_u1_ge {u1 d1 : BitVec 64} {U D nb : Nat}
     (hU_hi : U < 2 ^ 64 * D)
     (hge : d1.toNat ≤ u1.toNat) :
     U / D ≤ 2 ^ 64 - 1 ∧ 2 ^ 64 - 1 ≤ U / D + 1 := by
-  have hDpos : 0 < D := Nat.lt_of_lt_of_le (Nat.mul_pos (by omega) (Nat.two_pow_pos _)) hD_lo
-  have hqLe : U / D ≤ 2 ^ 64 - 1 := by
-    have hlt : U / D < 2 ^ 64 := (Nat.div_lt_iff_lt_mul hDpos).mpr hU_hi
-    omega
+  have hDpos : 0 < D :=
+    Nat.lt_of_lt_of_le (Nat.mul_pos (Nat.lt_of_lt_of_le (Nat.two_pow_pos 63) hd1)
+      (Nat.two_pow_pos _)) hD_lo
+  have hqLe : U / D ≤ 2 ^ 64 - 1 := Nat.le_pred_of_lt ((Nat.div_lt_iff_lt_mul hDpos).mpr hU_hi)
   have hpow : 2 ^ (64 * nb) = 2 ^ 64 * 2 ^ (64 * (nb - 1)) := by
     rw [← Nat.pow_add]; congr 1; omega
-  -- Show (2^64 - 2) * D < d1 * 2^(64*nb) ≤ u1 * 2^(64*nb) ≤ U
   have h1 : (2 ^ 64 - 2) * D < (2 ^ 64 - 2) * ((d1.toNat + 1) * 2 ^ (64 * (nb - 1))) :=
-    Nat.mul_lt_mul_of_pos_left hD_hi (by decide)
+    Nat.mul_lt_mul_of_pos_left hD_hi (Nat.sub_pos_of_lt pow64_gt_two)
   have h2 : (2 ^ 64 - 2) * (d1.toNat + 1) < d1.toNat * 2 ^ 64 := by
     rw [Nat.mul_add, Nat.mul_one, Nat.sub_mul]
-    have hle : 2 * d1.toNat ≤ 2 ^ 64 * d1.toNat := Nat.mul_le_mul_right _ (by decide)
+    have hle : 2 * d1.toNat ≤ 2 ^ 64 * d1.toNat :=
+      Nat.mul_le_mul_right _ (Nat.le_of_lt pow64_gt_two)
     have hcomm : 2 ^ 64 * d1.toNat = d1.toNat * 2 ^ 64 := Nat.mul_comm _ _
+    have h_gt2 : 2 ≤ 2 ^ 64 - 2 := by
+      have := pow64_gt_two
+      have h4 : 4 ≤ 2 ^ 64 := by
+        rw [pow64_eq_2_mul_pow63]
+        exact Nat.mul_le_mul_left 2 (Nat.pow_le_pow_right Nat.two_pos (by decide : 1 ≤ 63))
+      omega
     omega
   have h3 : (2 ^ 64 - 2) * ((d1.toNat + 1) * 2 ^ (64 * (nb - 1))) <
       (d1.toNat * 2 ^ 64) * 2 ^ (64 * (nb - 1)) := by
@@ -626,17 +794,18 @@ public theorem trial_q_bounds_u1_ge {u1 d1 : BitVec 64} {U D nb : Nat}
     exact Nat.le_trans (Nat.mul_le_mul_right _ hge) hU_lo
   have h5 : (2 ^ 64 - 2) * D ≤ U := Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.lt_trans h1 h3) h4)
   have hqGe : 2 ^ 64 - 2 ≤ U / D := (Nat.le_div_iff_mul_le hDpos).mpr h5
-  exact ⟨hqLe, by omega⟩
+  exact ⟨hqLe, pred_le_add1_of_sub2_le (Nat.le_of_lt pow64_gt_two) hqGe⟩
 
 private theorem d0_check_iff (qh d0 rh uNext : BitVec 64) :
     let pLo := qh * d0
     let pHi := BitVec.ofNat 64 (qh.toNat * d0.toNat / 2 ^ 64)
-    (rh.ult pHi = true ∨ (pHi == rh) = true ∧ uNext.ult pLo = true) ↔
+    (rh.ult pHi || ((pHi == rh) && uNext.ult pLo)) = true ↔
       rh.toNat * 2 ^ 64 + uNext.toNat < qh.toNat * d0.toNat := by
   dsimp only
   have hmul := bv64_umulw_nat qh d0
   have hloLt := (qh * d0).isLt; have huLt := uNext.isLt
-  rw [BitVec.ult, BitVec.ult, decide_eq_true_eq, decide_eq_true_eq, beq_iff_eq, ← BitVec.toNat_inj]
+  rw [Bool.or_eq_true, Bool.and_eq_true, BitVec.ult, BitVec.ult,
+    decide_eq_true_eq, decide_eq_true_eq, beq_iff_eq, ← BitVec.toNat_inj]
   constructor
   · rintro (hgt | ⟨heq, hgt⟩)
     · have hm : (rh.toNat + 1) * 2 ^ 64 ≤
@@ -656,6 +825,101 @@ private theorem d0_check_iff (qh d0 rh uNext : BitVec 64) :
         have hm := Nat.mul_le_mul_right (2 ^ 64) h3
         rw [Nat.add_mul, Nat.one_mul] at hm
         omega
+
+private theorem trial_q_dec_ok {B P q r d1 d0 u1 u0 uNext U D : Nat}
+    (hDpos : 0 < D)
+    (hD_lo : (d1 * B + d0) * P ≤ D)
+    (hU_hi : U < ((u1 * B + u0) * B + uNext + 1) * P)
+    (hqr : q * d1 + r = u1 * B + u0)
+    (hgt : r * B + uNext < q * d0) :
+    0 < q ∧ U / D ≤ q - 1 := by
+  have hqPos : 0 < q := by
+    rcases Nat.eq_zero_or_pos q with rfl | hqPos
+    · rw [Nat.zero_mul] at hgt; omega
+    · exact hqPos
+  have hqD : U < q * D := by
+    have h1 : q * ((d1 * B + d0) * P) ≤ q * D := Nat.mul_le_mul_left q hD_lo
+    have h2 : ((u1 * B + u0) * B + uNext + 1) * P ≤ q * ((d1 * B + d0) * P) := by
+      rw [← Nat.mul_assoc]
+      apply Nat.mul_le_mul_right P
+      rw [Nat.mul_add, ← Nat.mul_assoc, ← hqr, Nat.add_mul]
+      omega
+    exact Nat.lt_of_lt_of_le hU_hi (Nat.le_trans h2 h1)
+  have hdivLt : U / D < q := (Nat.div_lt_iff_lt_mul hDpos).mpr hqD
+  exact ⟨hqPos, by omega⟩
+
+private theorem trial_q_ub_ok {B P q r d1 d0 u1 u0 uNext U D : Nat}
+    (hDpos : 0 < D) (hB_le : B ≤ d1 * B + d0)
+    (hD_lo : (d1 * B + d0) * P ≤ D)
+    (hD_hi : D < (d1 * B + d0 + 1) * P)
+    (hU_lo : ((u1 * B + u0) * B + uNext) * P ≤ U)
+    (hqLt : q < B) (hqr : q * d1 + r = u1 * B + u0) (hle : q * d0 ≤ r * B + uNext) :
+    q ≤ U / D + 1 := by
+  have hqD_lt : q * D < U + D := by
+    by_cases hq0 : q = 0
+    · rw [hq0, Nat.zero_mul]; omega
+    · have h1 : q * D < q * ((d1 * B + d0 + 1) * P) :=
+        Nat.mul_lt_mul_of_pos_left hD_hi (by omega)
+      have h2 : q * (d1 * B + d0 + 1) ≤ (u1 * B + u0) * B + uNext + q := by
+        rw [Nat.mul_add, Nat.mul_one, Nat.mul_add, ← Nat.mul_assoc, ← hqr, Nat.add_mul]
+        omega
+      have h3 : q * ((d1 * B + d0 + 1) * P) ≤ ((u1 * B + u0) * B + uNext) * P + q * P := by
+        rw [← Nat.mul_assoc, ← Nat.add_mul]
+        exact Nat.mul_le_mul_right P h2
+      have hqP_le_D : q * P ≤ D :=
+        Nat.le_trans (Nat.mul_le_mul_right P (by omega : q ≤ d1 * B + d0)) hD_lo
+      omega
+  have hdivGe : q - 1 ≤ U / D := by
+    by_cases hq0 : q = 0
+    · rw [hq0]; exact Nat.zero_le _
+    · refine (Nat.le_div_iff_mul_le hDpos).mpr ?_
+      have hgeD : D ≤ q * D := Nat.le_mul_of_pos_left D (by omega)
+      rw [Nat.sub_mul, Nat.one_mul]; omega
+  omega
+
+private theorem trial_q_lb0 {B P qh0 rh0 d1 d0 u1 u0 uNext U D : Nat}
+    (hDpos : 0 < D) (huLt : uNext < B) (hrh0 : rh0 < d1)
+    (hdiv21 : qh0 * d1 + rh0 = u1 * B + u0)
+    (hD_lo : (d1 * B + d0) * P ≤ D)
+    (hU_hi : U < ((u1 * B + u0) * B + uNext + 1) * P) :
+    U / D ≤ qh0 := by
+  have h1 : (u1 * B + u0 + 1) ≤ (qh0 + 1) * d1 := by
+    rw [← hdiv21, Nat.add_mul, Nat.one_mul]; omega
+  have h2 : ((u1 * B + u0) * B + uNext + 1) ≤ (qh0 + 1) * (d1 * B + d0) := by
+    have h3 : (u1 * B + u0 + 1) * B ≤ (qh0 + 1) * d1 * B := Nat.mul_le_mul_right B h1
+    have hstep : (u1 * B + u0) * B + uNext + 1 ≤ (u1 * B + u0) * B + B := by
+      rw [Nat.add_assoc]; exact Nat.add_le_add_left huLt _
+    rw [Nat.add_mul, Nat.one_mul] at h3
+    rw [Nat.mul_add, ← Nat.mul_assoc]
+    exact Nat.le_trans (Nat.le_trans hstep h3) (Nat.le_add_right _ _)
+  have h3 : U < (qh0 + 1) * D := by
+    have h4 := Nat.mul_le_mul_right P h2
+    rw [Nat.mul_assoc] at h4
+    exact Nat.lt_of_lt_of_le hU_hi (Nat.le_trans h4 (Nat.mul_le_mul_left (qh0 + 1) hD_lo))
+  have h4 : U / D < qh0 + 1 := (Nat.div_lt_iff_lt_mul hDpos).mpr h3
+  omega
+
+private theorem qr_sub1_eq {q d1 r U : Nat} (hq : 0 < q) (hqr : q * d1 + r = U) :
+    (q - 1) * d1 + (r + d1) = U := by
+  rw [Nat.sub_mul, Nat.one_mul]
+  have hgeD : d1 ≤ q * d1 := Nat.le_mul_of_pos_left _ hq
+  omega
+
+private theorem bv64_add_noWrap_of_ule {rh0 d1 : BitVec 64}
+    (h : d1.ule (rh0 + d1) = true) : rh0.toNat + d1.toNat < 2 ^ 64 := by
+  rw [BitVec.ule, decide_eq_true_eq, BitVec.toNat_add] at h
+  refine Classical.byContradiction fun hgeB => ?_
+  have hmod : (rh0.toNat + d1.toNat) % 2 ^ 64 = rh0.toNat + d1.toNat - 2 ^ 64 := by
+    rw [Nat.mod_eq_sub_mod (by omega),
+      Nat.mod_eq_of_lt (by have := rh0.isLt; have := d1.isLt; omega)]
+  rw [hmod] at h; have := rh0.isLt; omega
+
+private theorem bv64_add_wrap_of_ule_false {rh0 d1 : BitVec 64}
+    (h : d1.ule (rh0 + d1) = false) : 2 ^ 64 ≤ rh0.toNat + d1.toNat := by
+  rw [bv64_ule_false_iff, BitVec.toNat_add] at h
+  refine Classical.byContradiction fun hltB => ?_
+  rw [Nat.mod_eq_of_lt (Nat.lt_of_not_le hltB)] at h
+  omega
 
 /-- Given `(qh0, rh0)` from `div21(u1, u0, d1, inv)` followed by the 2-step `d0` refinement,
 the resulting trial quotient `qhFinal` satisfies `U / D ≤ qhFinal.toNat ≤ U / D + 1`. -/
@@ -681,123 +945,31 @@ public theorem trial_q_bounds_div21_d0 {u1 u0 uNext d1 d0 qh0 rh0 : BitVec 64}
       else qh0
     U / D ≤ qhFinal.toNat ∧ qhFinal.toNat ≤ U / D + 1 := by
   dsimp only
-  let B : Nat := 2 ^ 64
-  let P : Nat := 2 ^ (64 * (nb - 2))
-  have hPpos : 0 < P := Nat.two_pow_pos _
-  have hDpos : 0 < D := Nat.lt_of_lt_of_le (Nat.mul_pos (by omega) hPpos) hD_lo
-  -- Helper 1: whenever `q * d1 + r = u1*B + u0` and `q * d0 > r * B + uNext`,
-  -- then `q * D > U` (so `q ≥ 1` and `q - 1 ≥ U / D`)
-  have hdec_ok : ∀ q r : Nat, q * d1.toNat + r = u1.toNat * B + u0.toNat →
-      r * B + uNext.toNat < q * d0.toNat → 0 < q ∧ U / D ≤ q - 1 := by
-    intro q r hqr hgt
-    have hqPos : 0 < q := by
-      rcases Nat.eq_zero_or_pos q with rfl | hqPos
-      · rw [Nat.zero_mul] at hgt; omega
-      · exact hqPos
-    have hqD : U < q * D := by
-      have h1 : q * ((d1.toNat * B + d0.toNat) * P) ≤ q * D := Nat.mul_le_mul_left q hD_lo
-      have h2 : ((u1.toNat * B + u0.toNat) * B + uNext.toNat + 1) * P ≤
-          q * ((d1.toNat * B + d0.toNat) * P) := by
-        rw [← Nat.mul_assoc]
-        apply Nat.mul_le_mul_right P
-        rw [Nat.mul_add, ← Nat.mul_assoc, ← hqr, Nat.add_mul]
-        omega
-      exact Nat.lt_of_lt_of_le hU_hi (Nat.le_trans h2 h1)
-    have hdivLt : U / D < q := (Nat.div_lt_iff_lt_mul hDpos).mpr hqD
-    exact ⟨hqPos, by omega⟩
-  -- Helper 2: whenever `q * d1 + r = u1*B + u0`, `q * d0 ≤ r * B + uNext`, and `q < B`,
-  -- then `q ≤ U / D + 1`
-  have hub_ok : ∀ q r : Nat, q < B → q * d1.toNat + r = u1.toNat * B + u0.toNat →
-      q * d0.toNat ≤ r * B + uNext.toNat → q ≤ U / D + 1 := by
-    intro q r hqLt hqr hle
-    have hqD_lt : q * D < U + D := by
-      by_cases hq0 : q = 0
-      · rw [hq0, Nat.zero_mul]; omega
-      · have h1 : q * D < q * ((d1.toNat * B + d0.toNat + 1) * P) :=
-          Nat.mul_lt_mul_of_pos_left hD_hi (by omega)
-        have h2 : q * (d1.toNat * B + d0.toNat + 1) ≤
-            (u1.toNat * B + u0.toNat) * B + uNext.toNat + q := by
-          rw [Nat.mul_add, Nat.mul_one, Nat.mul_add, ← Nat.mul_assoc, ← hqr, Nat.add_mul]
-          omega
-        have h3 : q * ((d1.toNat * B + d0.toNat + 1) * P) ≤
-            ((u1.toNat * B + u0.toNat) * B + uNext.toNat) * P + q * P := by
-          rw [← Nat.mul_assoc, ← Nat.add_mul]
-          exact Nat.mul_le_mul_right P h2
-        have hqP_le_D : q * P ≤ D := by
-          have hqLe : q ≤ d1.toNat * B + d0.toNat := by
-            have h1' : 2 ^ 63 * B ≤ d1.toNat * B := Nat.mul_le_mul_right B hd1
-            have h2' : B ≤ 2 ^ 63 * B := by decide
-            omega
-          exact Nat.le_trans (Nat.mul_le_mul_right P hqLe) hD_lo
-        have hU_lo' : ((u1.toNat * B + u0.toNat) * B + uNext.toNat) * P ≤ U := hU_lo
-        omega
-    have hdivGe : q - 1 ≤ U / D := by
-      by_cases hq0 : q = 0
-      · rw [hq0]; exact Nat.zero_le _
-      · refine (Nat.le_div_iff_mul_le hDpos).mpr ?_
-        have hgeD : D ≤ q * D := Nat.le_mul_of_pos_left D (by omega)
-        rw [Nat.sub_mul, Nat.one_mul]; omega
-    omega
-  -- Initial lower bound: U / D ≤ qh0.toNat
-  have hlb0 : U / D ≤ qh0.toNat := by
-    have h1 : (u1.toNat * B + u0.toNat + 1) ≤ (qh0.toNat + 1) * d1.toNat := by
-      rw [← hdiv21.1, Nat.add_mul, Nat.one_mul]; omega
-    have h2 : ((u1.toNat * B + u0.toNat) * B + uNext.toNat + 1) ≤
-        (qh0.toNat + 1) * (d1.toNat * B + d0.toNat) := by
-      have huLt : uNext.toNat < B := uNext.isLt
-      have h3 : (u1.toNat * B + u0.toNat + 1) * B ≤ (qh0.toNat + 1) * d1.toNat * B :=
-        Nat.mul_le_mul_right B h1
-      have hstep : (u1.toNat * B + u0.toNat) * B + uNext.toNat + 1 ≤
-          (u1.toNat * B + u0.toNat) * B + B := by
-        rw [Nat.add_assoc]; exact Nat.add_le_add_left huLt _
-      rw [Nat.add_mul, Nat.one_mul] at h3
-      rw [Nat.mul_add, ← Nat.mul_assoc]
-      exact Nat.le_trans (Nat.le_trans hstep h3) (Nat.le_add_right _ _)
-    have h3 : U < (qh0.toNat + 1) * D := by
-      have h4 := Nat.mul_le_mul_right P h2
-      rw [Nat.mul_assoc] at h4
-      have h5 := Nat.mul_le_mul_left (qh0.toNat + 1) hD_lo
-      exact Nat.lt_of_lt_of_le hU_hi (Nat.le_trans h4 h5)
-    have h4 : U / D < qh0.toNat + 1 :=
-      (Nat.div_lt_iff_lt_mul hDpos).mpr h3
-    omega
-  have hcond1_iff :
-      (rh0.ult (BitVec.ofNat 64 (qh0.toNat * d0.toNat / 2 ^ 64)) ||
-        ((BitVec.ofNat 64 (qh0.toNat * d0.toNat / 2 ^ 64) == rh0) && uNext.ult (qh0 * d0))) = true ↔
-        rh0.toNat * B + uNext.toNat < qh0.toNat * d0.toNat := by
-    rw [Bool.or_eq_true, Bool.and_eq_true]
-    exact d0_check_iff qh0 d0 rh0 uNext
+  have hPpos : 0 < 2 ^ (64 * (nb - 2)) := Nat.two_pow_pos _
+  have hdPos : 0 < d1.toNat := Nat.lt_of_lt_of_le (Nat.two_pow_pos 63) hd1
+  have hB_le : 2 ^ 64 ≤ d1.toNat * 2 ^ 64 + d0.toNat :=
+    Nat.le_trans (Nat.le_mul_of_pos_left _ hdPos) (Nat.le_add_right _ _)
+  have hDpos : 0 < D :=
+    Nat.lt_of_lt_of_le (Nat.mul_pos (Nat.lt_of_lt_of_le pow64_pos hB_le) hPpos) hD_lo
+  have hdec := fun {q r} hqr hgt => trial_q_dec_ok (q := q) (r := r) hDpos hD_lo hU_hi hqr hgt
+  have hub := fun {q r} hqLt hqr hle =>
+    trial_q_ub_ok (q := q) (r := r) hDpos hB_le hD_lo hD_hi hU_lo hqLt hqr hle
+  have hcond1_iff := d0_check_iff qh0 d0 rh0 uNext
   by_cases hc1 :
       (rh0.ult (BitVec.ofNat 64 (qh0.toNat * d0.toNat / 2 ^ 64)) ||
         ((BitVec.ofNat 64 (qh0.toNat * d0.toNat / 2 ^ 64) == rh0) && uNext.ult (qh0 * d0))) = true
   · simp only [hc1, ↓reduceIte]
-    have hgt1 := hcond1_iff.mp hc1
-    have ⟨hq0Pos, hlb1⟩ := hdec_ok qh0.toNat rh0.toNat hdiv21.1 hgt1
-    have hqh1_nat : (qh0 - 1#64).toNat = qh0.toNat - 1 :=
-      BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ qh0.toNat; omega))
-    have hqr1 : (qh0 - 1#64).toNat * d1.toNat + (rh0.toNat + d1.toNat) =
-        u1.toNat * B + u0.toNat := by
-      rw [hqh1_nat, Nat.sub_mul, Nat.one_mul]
-      have hgeD : d1.toNat ≤ qh0.toNat * d1.toNat := Nat.le_mul_of_pos_left _ hq0Pos
-      omega
+    have ⟨hq0Pos, hlb1⟩ := hdec hdiv21.1 (hcond1_iff.mp hc1)
+    have hqh1_nat : (qh0 - 1#64).toNat = qh0.toNat - 1 := bv64_sub1_toNat hq0Pos
+    have hqr1 :
+        (qh0 - 1#64).toNat * d1.toNat + (rh0.toNat + d1.toNat) = u1.toNat * 2 ^ 64 + u0.toNat := by
+      rw [hqh1_nat]; exact qr_sub1_eq hq0Pos hdiv21.1
     by_cases hwrap : d1.ule (rh0 + d1) = true
     · simp only [hwrap, ↓reduceIte]
-      have hrh2_noWrap : rh0.toNat + d1.toNat < B := by
-        rw [BitVec.ule, decide_eq_true_eq, BitVec.toNat_add] at hwrap
-        refine Classical.byContradiction fun hgeB => ?_
-        have hmod : (rh0.toNat + d1.toNat) % B = rh0.toNat + d1.toNat - B := by
-          rw [Nat.mod_eq_sub_mod (by omega),
-            Nat.mod_eq_of_lt (by have := rh0.isLt; have := d1.isLt; omega)]
-        rw [hmod] at hwrap; have := rh0.isLt; omega
+      have hrh2_noWrap : rh0.toNat + d1.toNat < 2 ^ 64 := bv64_add_noWrap_of_ule hwrap
       have hrh2_nat : (rh0 + d1).toNat = rh0.toNat + d1.toNat := by
         rw [BitVec.toNat_add, Nat.mod_eq_of_lt hrh2_noWrap]
-      have hcond2_iff :
-          ((rh0 + d1).ult (BitVec.ofNat 64 ((qh0 - 1#64).toNat * d0.toNat / 2 ^ 64)) ||
-            ((BitVec.ofNat 64 ((qh0 - 1#64).toNat * d0.toNat / 2 ^ 64) == rh0 + d1) &&
-              uNext.ult ((qh0 - 1#64) * d0))) = true ↔
-            (rh0 + d1).toNat * B + uNext.toNat < (qh0 - 1#64).toNat * d0.toNat := by
-        rw [Bool.or_eq_true, Bool.and_eq_true]
-        exact d0_check_iff (qh0 - 1#64) d0 (rh0 + d1) uNext
+      have hcond2_iff := d0_check_iff (qh0 - 1#64) d0 (rh0 + d1) uNext
       by_cases hc2 :
           ((rh0 + d1).ult (BitVec.ofNat 64 ((qh0 - 1#64).toNat * d0.toNat / 2 ^ 64)) ||
             ((BitVec.ofNat 64 ((qh0 - 1#64).toNat * d0.toNat / 2 ^ 64) == rh0 + d1) &&
@@ -805,51 +977,130 @@ public theorem trial_q_bounds_div21_d0 {u1 u0 uNext d1 d0 qh0 rh0 : BitVec 64}
       · simp only [hc2, ↓reduceIte]
         have hgt2 := hcond2_iff.mp hc2
         rw [hrh2_nat] at hgt2
-        have ⟨hq1Pos, hlb2⟩ := hdec_ok (qh0 - 1#64).toNat (rh0.toNat + d1.toNat) hqr1 hgt2
-        have hqh2_nat : (qh0 - 1#64 - 1#64).toNat = (qh0 - 1#64).toNat - 1 :=
-          BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ (qh0 - 1#64).toNat; omega))
+        have ⟨hq1Pos, hlb2⟩ := hdec hqr1 hgt2
+        have hqh2_nat : (qh0 - 1#64 - 1#64).toNat = (qh0 - 1#64).toNat - 1 := bv64_sub1_toNat hq1Pos
         have hqr2 : (qh0 - 1#64 - 1#64).toNat * d1.toNat + (rh0.toNat + 2 * d1.toNat) =
-            u1.toNat * B + u0.toNat := by
-          rw [hqh2_nat, Nat.sub_mul, Nat.one_mul]
-          have hgeD : d1.toNat ≤ (qh0 - 1#64).toNat * d1.toNat := Nat.le_mul_of_pos_left _ hq1Pos
+            u1.toNat * 2 ^ 64 + u0.toNat := by
+          rw [hqh2_nat, show rh0.toNat + 2 * d1.toNat = (rh0.toNat + d1.toNat) + d1.toNat by omega]
+          exact qr_sub1_eq hq1Pos hqr1
+        have hle2 : (qh0 - 1#64 - 1#64).toNat * d0.toNat ≤
+            (rh0.toNat + 2 * d1.toNat) * 2 ^ 64 + uNext.toNat := by
+          have hprod := Nat.mul_lt_mul'' (qh0 - 1#64 - 1#64).isLt d0.isLt
+          have h2d : 2 ^ 64 ≤ 2 * d1.toNat := pow64_eq_2_mul_pow63 ▸ Nat.mul_le_mul_left 2 hd1
+          have hgeBB := Nat.mul_le_mul_right (2 ^ 64)
+            (Nat.le_trans h2d (Nat.le_add_left (2 * d1.toNat) rh0.toNat))
           omega
-        -- 2 * d1 ≥ B ⇒ (rh0 + 2*d1) * B ≥ B^2 > (qh0 - 2) * d0!
-        have hle2 :
-            (qh0 - 1#64 - 1#64).toNat * d0.toNat ≤
-              (rh0.toNat + 2 * d1.toNat) * B + uNext.toNat := by
-          have hprod : (qh0 - 1#64 - 1#64).toNat * d0.toNat < B * B :=
-            Nat.mul_lt_mul'' (qh0 - 1#64 - 1#64).isLt d0.isLt
-          have hgeBB : B * B ≤ (rh0.toNat + 2 * d1.toNat) * B :=
-            Nat.mul_le_mul_right B (by omega)
-          omega
-        exact ⟨by rw [hqh2_nat]; exact hlb2,
-          hub_ok (qh0 - 1#64 - 1#64).toNat (rh0.toNat + 2 * d1.toNat)
-            (qh0 - 1#64 - 1#64).isLt hqr2 hle2⟩
+        exact ⟨hqh2_nat ▸ hlb2, hub (qh0 - 1#64 - 1#64).isLt hqr2 hle2⟩
       · simp only [hc2, Bool.false_eq_true, ↓reduceIte]
-        have hle1 : (qh0 - 1#64).toNat * d0.toNat ≤ (rh0.toNat + d1.toNat) * B + uNext.toNat := by
+        have hle1 :
+            (qh0 - 1#64).toNat * d0.toNat ≤
+              (rh0.toNat + d1.toNat) * 2 ^ 64 + uNext.toNat := by
           rw [← hrh2_nat]
           exact Classical.byContradiction fun hgt => hc2 (hcond2_iff.mpr (Nat.lt_of_not_le hgt))
-        exact ⟨by rw [hqh1_nat]; exact hlb1,
-          hub_ok (qh0 - 1#64).toNat (rh0.toNat + d1.toNat) (qh0 - 1#64).isLt hqr1 hle1⟩
-    · -- rh0 + d1 wrapped (≥ B), so (rh0 + d1) * B ≥ B^2 > qh1 * d0 automatically!
-      simp only [hwrap, Bool.false_eq_true, ↓reduceIte]
-      have hrh2_geB : B ≤ rh0.toNat + d1.toNat := by
-        rw [BitVec.ule, decide_eq_true_eq, BitVec.toNat_add] at hwrap
-        refine Classical.byContradiction fun hltB => ?_
-        rw [Nat.mod_eq_of_lt (by omega)] at hwrap; omega
-      have hle1 : (qh0 - 1#64).toNat * d0.toNat ≤ (rh0.toNat + d1.toNat) * B + uNext.toNat := by
-        have hprod : (qh0 - 1#64).toNat * d0.toNat < B * B :=
-          Nat.mul_lt_mul'' (qh0 - 1#64).isLt d0.isLt
-        have hgeBB : B * B ≤ (rh0.toNat + d1.toNat) * B := Nat.mul_le_mul_right B hrh2_geB
+        exact ⟨hqh1_nat ▸ hlb1, hub (qh0 - 1#64).isLt hqr1 hle1⟩
+    · simp only [hwrap, Bool.false_eq_true, ↓reduceIte]
+      have hrh2_geB : 2 ^ 64 ≤ rh0.toNat + d1.toNat :=
+        bv64_add_wrap_of_ule_false (Bool.eq_false_iff.mpr hwrap)
+      have hle1 :
+          (qh0 - 1#64).toNat * d0.toNat ≤
+            (rh0.toNat + d1.toNat) * 2 ^ 64 + uNext.toNat := by
+        have hprod := Nat.mul_lt_mul'' (qh0 - 1#64).isLt d0.isLt
+        have hgeBB := Nat.mul_le_mul_right (2 ^ 64) hrh2_geB
         omega
-      exact ⟨by rw [hqh1_nat]; exact hlb1,
-        hub_ok (qh0 - 1#64).toNat (rh0.toNat + d1.toNat) (qh0 - 1#64).isLt hqr1 hle1⟩
+      exact ⟨hqh1_nat ▸ hlb1, hub (qh0 - 1#64).isLt hqr1 hle1⟩
   · simp only [hc1, Bool.false_eq_true, ↓reduceIte]
-    have hle0 : qh0.toNat * d0.toNat ≤ rh0.toNat * B + uNext.toNat := by
-      exact Classical.byContradiction fun hgt => hc1 (hcond1_iff.mpr (Nat.lt_of_not_le hgt))
-    exact ⟨hlb0, hub_ok qh0.toNat rh0.toNat qh0.isLt hdiv21.1 hle0⟩
+    have hle0 : qh0.toNat * d0.toNat ≤ rh0.toNat * 2 ^ 64 + uNext.toNat :=
+      Classical.byContradiction fun hgt => hc1 (hcond1_iff.mpr (Nat.lt_of_not_le hgt))
+    exact ⟨trial_q_lb0 hDpos uNext.isLt hdiv21.2 hdiv21.1 hD_lo hU_hi,
+      hub qh0.isLt hdiv21.1 hle0⟩
 
 /-! ## 5. Split-Chain 4-Limb & 1-Limb `submul_1` Identities & Post-Step Exactness -/
+
+private theorem submul1_limb_eq (r qh h_in oi : BitVec 64) (c_in br_in : Bool) :
+    let l := r * qh
+    let h := BitVec.ofNat 64 (r.toNat * qh.toNat / 2 ^ 64)
+    let t := l + h_in + BitVec.ofNat 64 c_in.toNat
+    let c := decide (2 ^ 64 ≤ l.toNat + h_in.toNat + c_in.toNat)
+    let o := oi - t - BitVec.ofNat 64 br_in.toNat
+    let br := decide (oi.toNat < t.toNat + br_in.toNat)
+    o.toNat + r.toNat * qh.toNat + (h_in.toNat + c_in.toNat + br_in.toNat) =
+      oi.toNat + 2 ^ 64 * (h.toNat + c.toNat + br.toNat) := by
+  dsimp only
+  have hmul := bv64_umulw_nat r qh
+  have hc := bv64_addc_nat (r * qh) h_in c_in
+  have hbr := bv64_subb_eq oi (r * qh + h_in + BitVec.ofNat 64 c_in.toNat) br_in
+  rw [Nat.mul_comm _ (2 ^ 64)] at hbr
+  rw [Nat.mul_add, Nat.mul_add]
+  generalize (2 : Nat) ^ 64 = B at hmul hc hbr ⊢
+  omega
+
+private theorem submul1_limb0_eq (r qh borrow oi : BitVec 64) :
+    let l := r * qh
+    let h := BitVec.ofNat 64 (r.toNat * qh.toNat / 2 ^ 64)
+    let t := l + borrow + BitVec.ofNat 64 false.toNat
+    let c := decide (2 ^ 64 ≤ l.toNat + borrow.toNat + false.toNat)
+    let o := oi - t - BitVec.ofNat 64 false.toNat
+    let br := decide (oi.toNat < t.toNat + false.toNat)
+    o.toNat + r.toNat * qh.toNat + borrow.toNat =
+      oi.toNat + 2 ^ 64 * (h.toNat + c.toNat + br.toNat) :=
+  submul1_limb_eq r qh borrow oi false false
+
+private theorem submul1_carry_sum_toNat {O Q' r' borrow Q M : Nat} {h : BitVec 64} {c br : Bool}
+    (hM : 1 ≤ M) (hO : O < M) (hQ' : Q' < 2 ^ 64) (hr' : r' < M) (hbw : borrow < 2 ^ 64)
+    (heq : O + Q' * r' + borrow = Q + M * (h.toNat + c.toNat + br.toNat)) :
+    (h + 0#64 + BitVec.ofNat 64 c.toNat + 0#64 + BitVec.ofNat 64 br.toNat).toNat =
+      h.toNat + c.toNat + br.toNat := by
+  have hlt_tot : O + Q' * r' + borrow < M * 2 ^ 64 :=
+    nat_mul_sub1_bound pow64_ge_1 hM hQ' hr' hbw hO
+  have hX_lt : h.toNat + c.toNat + br.toNat < 2 ^ 64 := by
+    apply Nat.lt_of_mul_lt_mul_left (a := M)
+    exact Nat.lt_of_le_of_lt (heq ▸ Nat.le_add_left _ _) hlt_tot
+  simp only [BitVec.add_zero, BitVec.toNat_add, bv64_bool_toNat, Nat.mod_add_mod]
+  exact Nat.mod_eq_of_lt hX_lt
+
+private theorem submul1_carry_sum_toNat_swap
+    {O r' Q' borrow Q M : Nat} {h : BitVec 64} {c br : Bool}
+    (hM : 1 ≤ M) (hO : O < M) (hr' : r' < M) (hQ' : Q' < 2 ^ 64) (hbw : borrow < 2 ^ 64)
+    (heq : O + r' * Q' + borrow = Q + M * (h.toNat + c.toNat + br.toNat)) :
+    (h + 0#64 + BitVec.ofNat 64 c.toNat + 0#64 + BitVec.ofNat 64 br.toNat).toNat =
+      h.toNat + c.toNat + br.toNat :=
+  submul1_carry_sum_toNat hM hO hQ' hr' hbw (by rw [Nat.mul_comm Q' r']; exact heq)
+
+private theorem submul1_chain_step {M B S R Q bw x o' r' q q' x' : Nat}
+    (h1 : S + R + bw = Q + M * x) (h2 : o' + r' * q + x = q' + B * x') :
+    (S + M * o') + (R + M * (q * r')) + bw = (Q + M * q') + (M * B) * x' := by
+  have h2m : M * o' + M * (q * r') + M * x = M * q' + (M * B) * x' := by
+    have h := congrArg (M * ·) h2
+    rwa [Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_comm r' q, ← Nat.mul_assoc M B x'] at h
+  generalize M * o' = A₁, M * (q * r') = A₂, M * x = A₃, M * q' = A₄, (M * B) * x' = A₅ at h1 h2m ⊢
+  omega
+
+private theorem submul1_chain4_nat {B o0 o1 o2 o3 r0 r1 r2 r3 q q0 q1 q2 q3 bw x0 x1 x2 x3 : Nat}
+    (e0 : o0 + r0 * q + bw = q0 + B * x0)
+    (e1 : o1 + r1 * q + x0 = q1 + B * x1)
+    (e2 : o2 + r2 * q + x1 = q2 + B * x2)
+    (e3 : o3 + r3 * q + x2 = q3 + B * x3) :
+    (o0 + B * (o1 + B * (o2 + B * o3))) + q * (r0 + B * (r1 + B * (r2 + B * r3))) + bw =
+      (q0 + B * (q1 + B * (q2 + B * q3))) + (B * (B * (B * B))) * x3 := by
+  have h0 : o0 + q * r0 + bw = q0 + B * x0 := by rwa [Nat.mul_comm q r0]
+  have s1 := submul1_chain_step h0 e1
+  have s2 := submul1_chain_step s1 e2
+  have s3 := submul1_chain_step s2 e3
+  have assoc4 : ∀ a b c d : Nat,
+      a + B * (b + B * (c + B * d)) = ((a + B * b) + B * B * c) + B * B * B * d := by
+    intro a b c d
+    rw [Nat.mul_add, Nat.mul_add, Nat.mul_add, ← Nat.mul_assoc B B c,
+      ← Nat.mul_assoc B B (B * d), ← Nat.mul_assoc (B * B) B d, ← Nat.add_assoc, ← Nat.add_assoc]
+  have q_dist : ∀ a b c d : Nat,
+      q * (a + B * (b + B * (c + B * d))) =
+        ((q * a + B * (q * b)) + (B * B) * (q * c)) + ((B * B) * B) * (q * d) := by
+    intro a b c d
+    rw [assoc4, Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_left_comm q B b,
+      Nat.mul_left_comm q (B * B) c, Nat.mul_left_comm q (B * B * B) d]
+  have hB4 : B * (B * (B * B)) = ((B * B) * B) * B := by
+    rw [← Nat.mul_assoc B B (B * B), ← Nat.mul_assoc (B * B) B B]
+  rw [assoc4 o0 o1 o2 o3, q_dist r0 r1 r2 r3, assoc4 q0 q1 q2 q3, hB4]
+  exact s3
 
 /-- Exact 1-limb `submul_1` step matching the tail loop of `bn_divmod`. -/
 public theorem submul1_step1_nat (ri qh borrow oi : BitVec 64) :
@@ -863,32 +1114,10 @@ public theorem submul1_step1_nat (ri qh borrow oi : BitVec 64) :
     let b2 := b1 + 0#64 + BitVec.ofNat 64 br.toNat
     o0.toNat + ri.toNat * qh.toNat + borrow.toNat = oi.toNat + 2 ^ 64 * b2.toNat := by
   dsimp only
-  have hmul := bv64_umulw_nat ri qh
-  have hc := bv64_addc_eq (ri * qh) borrow false
-  have hbr := bv64_subb_eq oi (ri * qh + borrow + BitVec.ofNat 64 false.toNat) false
-  have hri := ri.isLt; have hqh := qh.isLt; have hbw := borrow.isLt; have hoi := oi.isLt
-  let c := decide (2 ^ 64 ≤ (ri * qh).toNat + borrow.toNat + false.toNat)
-  let t0 := ri * qh + borrow + BitVec.ofNat 64 false.toNat
-  let br := decide (oi.toNat < t0.toNat + false.toNat)
-  let hi := BitVec.ofNat 64 (ri.toNat * qh.toNat / 2 ^ 64)
-  let o0 := oi - t0 - BitVec.ofNat 64 false.toNat
-  have hsum : o0.toNat + ri.toNat * qh.toNat + borrow.toNat =
-      oi.toNat + 2 ^ 64 * (hi.toNat + c.toNat + br.toNat) := by
-    dsimp only [c, t0, br, hi, o0] at hc hbr hmul ⊢; grind
-  have hbound : hi.toNat + c.toNat + br.toNat < 2 ^ 64 := by
-    have hprod_le : ri.toNat * qh.toNat ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
-      Nat.mul_le_mul (by omega) (by omega)
-    have hmax : (2 ^ 64 - 1) * (2 ^ 64 - 1) + (2 ^ 64 - 1) + (2 ^ 64 - 1) <
-        2 ^ 64 * 2 ^ 64 := by decide
-    have ho0Lt := o0.isLt
-    apply Classical.byContradiction; intro hge
-    have := Nat.mul_le_mul_left (2 ^ 64) (by omega : 2 ^ 64 ≤ hi.toNat + c.toNat + br.toNat)
-    omega
-  have hb2 : (hi + 0#64 + BitVec.ofNat 64 c.toNat + 0#64 + BitVec.ofNat 64 br.toNat).toNat =
-      hi.toNat + c.toNat + br.toNat := by
-    simp only [BitVec.add_zero, BitVec.toNat_add, bv64_bool_toNat, Nat.mod_add_mod]
-    exact Nat.mod_eq_of_lt hbound
-  rw [hb2]; exact hsum
+  have hsum := submul1_limb0_eq ri qh borrow oi
+  dsimp only at hsum
+  rw [submul1_carry_sum_toNat_swap pow64_ge_1 (BitVec.isLt _) ri.isLt qh.isLt borrow.isLt hsum]
+  exact hsum
 
 /-- Exact 4-limb split-chain `submul_1` step matching the 4×-unrolled loop of `bn_divmod`. -/
 public theorem submul1_step4_nat (r0 r1 r2 r3 qh borrow q0 q1 q2 q3 : BitVec 64) :
@@ -917,64 +1146,116 @@ public theorem submul1_step4_nat (r0 r1 r2 r3 qh borrow q0 q1 q2 q3 : BitVec 64)
     limbsVal [o0, o1, o2, o3] + qh.toNat * limbsVal [r0, r1, r2, r3] + borrow.toNat =
       limbsVal [q0, q1, q2, q3] + 2 ^ (64 * 4) * b2.toNat := by
   dsimp only
-  let B : Nat := 2 ^ 64
-  have hB4 : 2 ^ (64 * 4) = B * B * B * B := by decide
-  have hm0 := bv64_umulw_nat r0 qh; have hm1 := bv64_umulw_nat r1 qh
-  have hm2 := bv64_umulw_nat r2 qh; have hm3 := bv64_umulw_nat r3 qh
-  let l0 := r0 * qh; let h0 := BitVec.ofNat 64 (r0.toNat * qh.toNat / 2 ^ 64)
-  let t0 := l0 + borrow + BitVec.ofNat 64 false.toNat
-  let c0 := decide (2 ^ 64 ≤ l0.toNat + borrow.toNat + false.toNat)
-  let l1 := r1 * qh; let h1 := BitVec.ofNat 64 (r1.toNat * qh.toNat / 2 ^ 64)
-  let t1 := l1 + h0 + BitVec.ofNat 64 c0.toNat
-  let c1 := decide (2 ^ 64 ≤ l1.toNat + h0.toNat + c0.toNat)
-  let l2 := r2 * qh; let h2 := BitVec.ofNat 64 (r2.toNat * qh.toNat / 2 ^ 64)
-  let t2 := l2 + h1 + BitVec.ofNat 64 c1.toNat
-  let c2 := decide (2 ^ 64 ≤ l2.toNat + h1.toNat + c1.toNat)
-  let l3 := r3 * qh; let h3 := BitVec.ofNat 64 (r3.toNat * qh.toNat / 2 ^ 64)
-  let t3 := l3 + h2 + BitVec.ofNat 64 c2.toNat
-  let c3 := decide (2 ^ 64 ≤ l3.toNat + h2.toNat + c2.toNat)
+  let h0 := BitVec.ofNat 64 (r0.toNat * qh.toNat / 2 ^ 64)
+  let t0 := r0 * qh + borrow + BitVec.ofNat 64 false.toNat
+  let c0 := decide (2 ^ 64 ≤ (r0 * qh).toNat + borrow.toNat + false.toNat)
   let o0 := q0 - t0 - BitVec.ofNat 64 false.toNat
   let br0 := decide (q0.toNat < t0.toNat + false.toNat)
+  let h1 := BitVec.ofNat 64 (r1.toNat * qh.toNat / 2 ^ 64)
+  let t1 := r1 * qh + h0 + BitVec.ofNat 64 c0.toNat
+  let c1 := decide (2 ^ 64 ≤ (r1 * qh).toNat + h0.toNat + c0.toNat)
   let o1 := q1 - t1 - BitVec.ofNat 64 br0.toNat
   let br1 := decide (q1.toNat < t1.toNat + br0.toNat)
+  let h2 := BitVec.ofNat 64 (r2.toNat * qh.toNat / 2 ^ 64)
+  let t2 := r2 * qh + h1 + BitVec.ofNat 64 c1.toNat
+  let c2 := decide (2 ^ 64 ≤ (r2 * qh).toNat + h1.toNat + c1.toNat)
   let o2 := q2 - t2 - BitVec.ofNat 64 br1.toNat
   let br2 := decide (q2.toNat < t2.toNat + br1.toNat)
+  let h3 := BitVec.ofNat 64 (r3.toNat * qh.toNat / 2 ^ 64)
+  let t3 := r3 * qh + h2 + BitVec.ofNat 64 c2.toNat
+  let c3 := decide (2 ^ 64 ≤ (r3 * qh).toNat + h2.toNat + c2.toNat)
   let o3 := q3 - t3 - BitVec.ofNat 64 br2.toNat
   let br3 := decide (q3.toNat < t3.toNat + br2.toNat)
-  have ha0 := bv64_addc_eq l0 borrow false
-  have ha1 := bv64_addc_eq l1 h0 c0
-  have ha2 := bv64_addc_eq l2 h1 c1
-  have ha3 := bv64_addc_eq l3 h2 c2
-  have hs0 := bv64_subb_eq q0 t0 false
-  have hs1 := bv64_subb_eq q1 t1 br0
-  have hs2 := bv64_subb_eq q2 t2 br1
-  have hs3 := bv64_subb_eq q3 t3 br2
+  have e0 := submul1_limb0_eq r0 qh borrow q0
+  have e1 := submul1_limb_eq r1 qh h0 q1 c0 br0
+  have e2 := submul1_limb_eq r2 qh h1 q2 c1 br1
+  have e3 := submul1_limb_eq r3 qh h2 q3 c2 br2
+  dsimp only [h0, t0, c0, o0, br0, h1, t1, c1, o1, br1, h2, t2, c2, o2, br2,
+    h3, t3, c3, o3, br3] at e0 e1 e2 e3
   have hcomb : limbsVal [o0, o1, o2, o3] + qh.toNat * limbsVal [r0, r1, r2, r3] + borrow.toNat =
       limbsVal [q0, q1, q2, q3] + 2 ^ (64 * 4) * (h3.toNat + c3.toNat + br3.toNat) := by
-    simp only [limbsVal_cons, limbsVal_nil, Nat.mul_zero, Nat.add_zero,
-      show (2 ^ (64 * 4) : Nat) = 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) by decide]
-    dsimp only [l0, h0, t0, c0, l1, h1, t1, c1, l2, h2, t2, c2, l3, h3, t3, c3,
-      o0, br0, o1, br1, o2, br2, o3, br3] at ha0 ha1 ha2 ha3 hs0 hs1 hs2 hs3 hm0 hm1 hm2 hm3 ⊢
-    grind
-  have hbound : h3.toNat + c3.toNat + br3.toNat < 2 ^ 64 := by
-    have hrLt : limbsVal [r0, r1, r2, r3] < 2 ^ (64 * 4) := by
-      simpa using limbsVal_lt_pow [r0, r1, r2, r3]
-    have hoLt : limbsVal [o0, o1, o2, o3] < 2 ^ (64 * 4) := by
-      simpa using limbsVal_lt_pow [o0, o1, o2, o3]
-    have hqhLt := qh.isLt; have hbwLt := borrow.isLt
-    have hmulLe : qh.toNat * limbsVal [r0, r1, r2, r3] ≤ (2 ^ 64 - 1) * (2 ^ (64 * 4) - 1) :=
-      Nat.mul_le_mul (by omega) (by omega)
-    have hmax : (2 ^ 64 - 1) * (2 ^ (64 * 4) - 1) + (2 ^ 64 - 1) + (2 ^ (64 * 4) - 1) <
-        2 ^ (64 * 4) * 2 ^ 64 := by decide
-    apply Classical.byContradiction; intro hge
-    have :=
-      Nat.mul_le_mul_left (2 ^ (64 * 4)) (by omega : 2 ^ 64 ≤ h3.toNat + c3.toNat + br3.toNat)
+    simp only [limbsVal_cons, limbsVal_nil, Nat.mul_zero, Nat.add_zero, pow64_mul4_eq]
+    exact submul1_chain4_nat e0 e1 e2 e3
+  have hrLt : limbsVal [r0, r1, r2, r3] < 2 ^ (64 * 4) := by
+    simpa using limbsVal_lt_pow [r0, r1, r2, r3]
+  have hoLt : limbsVal [o0, o1, o2, o3] < 2 ^ (64 * 4) := by
+    simpa using limbsVal_lt_pow [o0, o1, o2, o3]
+  have hb2 := submul1_carry_sum_toNat (Nat.two_pow_pos _) hoLt qh.isLt hrLt borrow.isLt hcomb
+  rw [hb2]
+  exact hcomb
+
+private theorem divmod_qstep_true {u1 qh borrow : BitVec 64}
+    {U_lo U_new U_add D P : Nat} {cy : Bool}
+    (hDpos : 0 < D) (hDlt : D < P) (hUnew_lt : U_new < P) (hUadd_lt : U_add < P)
+    (hgt : u1.ult borrow = true)
+    (hqBounds : (u1.toNat * P + U_lo) / D ≤ qh.toNat ∧ qh.toNat ≤ (u1.toNat * P + U_lo) / D + 1)
+    (hsub : U_new + qh.toNat * D = U_lo + P * borrow.toNat)
+    (hadd : U_add + (if cy then 1 else 0) * P = U_new + D) :
+    let U := u1.toNat * P + U_lo
+    (qh - 1#64).toNat = U / D ∧ U_add = U % D ∧ U_add < D := by
+  dsimp only
+  generalize hUdef : u1.toNat * P + U_lo = U at hqBounds ⊢
+  have hdm : D * (U / D) + U % D = U := Nat.div_add_mod U D
+  have hmodLt : U % D < D := Nat.mod_lt U hDpos
+  rw [Nat.mul_comm D (U / D)] at hdm
+  rw [BitVec.ult, decide_eq_true_eq] at hgt
+  have hqD_gt : U < qh.toNat * D := by
+    have hm : (u1.toNat + 1) * P ≤ borrow.toNat * P := Nat.mul_le_mul_right _ hgt
+    rw [Nat.add_mul, Nat.one_mul] at hm
+    rw [Nat.mul_comm P borrow.toNat] at hsub
     omega
-  have hb2 : (h3 + 0#64 + BitVec.ofNat 64 c3.toNat + 0#64 + BitVec.ofNat 64 br3.toNat).toNat =
-      h3.toNat + c3.toNat + br3.toNat := by
-    simp only [BitVec.add_zero, BitVec.toNat_add, bv64_bool_toNat, Nat.mod_add_mod]
-    exact Nat.mod_eq_of_lt hbound
-  rw [hb2]; exact hcomb
+  have hq_gt : U / D < qh.toNat := (Nat.div_lt_iff_lt_mul hDpos).mpr hqD_gt
+  have hq_eq : qh.toNat = U / D + 1 := by omega
+  have hq1_nat : (qh - 1#64).toNat = U / D := by
+    have hle1 : 1 ≤ qh.toNat := by rw [hq_eq]; exact Nat.succ_pos _
+    rw [bv64_sub1_toNat hle1, hq_eq, Nat.add_sub_cancel]
+  have hbr_eq : borrow.toNat = u1.toNat + 1 := by
+    have hqD_eq : qh.toNat * D = U + (D - U % D) := by rw [hq_eq, Nat.add_mul, Nat.one_mul]; omega
+    have h1 : U_new + (D - U % D) + u1.toNat * P = borrow.toNat * P := by
+      rw [Nat.mul_comm P borrow.toNat, hqD_eq] at hsub; omega
+    refine Classical.byContradiction fun hne => ?_
+    have hm := Nat.mul_le_mul_right P (show u1.toNat + 2 ≤ borrow.toNat by omega)
+    rw [Nat.add_mul] at hm; omega
+  have hUnD : U_new + D = U % D + P := by
+    rw [hq_eq, Nat.add_mul, Nat.one_mul, hbr_eq, Nat.mul_add, Nat.mul_one,
+      Nat.mul_comm P u1.toNat] at hsub
+    omega
+  have hcyT : cy = true := by
+    cases cy
+    · simp at hadd; omega
+    · rfl
+  simp only [hcyT, ↓reduceIte, Nat.one_mul] at hadd
+  exact ⟨hq1_nat, by omega, by omega⟩
+
+private theorem divmod_qstep_false {u1 qh borrow : BitVec 64}
+    {U_lo U_new D P : Nat}
+    (hDpos : 0 < D) (hDlt : D < P)
+    (hle : u1.ult borrow = false)
+    (hqBounds : (u1.toNat * P + U_lo) / D ≤ qh.toNat ∧ qh.toNat ≤ (u1.toNat * P + U_lo) / D + 1)
+    (hsub : U_new + qh.toNat * D = U_lo + P * borrow.toNat) :
+    let U := u1.toNat * P + U_lo
+    qh.toNat = U / D ∧ U_new = U % D ∧ U_new < D := by
+  dsimp only
+  generalize hUdef : u1.toNat * P + U_lo = U at hqBounds ⊢
+  have hdm : D * (U / D) + U % D = U := Nat.div_add_mod U D
+  have hmodLt : U % D < D := Nat.mod_lt U hDpos
+  rw [Nat.mul_comm D (U / D)] at hdm
+  rw [BitVec.ult, decide_eq_false_iff_not] at hle
+  have hbrLe : borrow.toNat ≤ u1.toNat := Nat.le_of_not_lt hle
+  have hqD_le : qh.toNat * D ≤ U := by
+    have hm := Nat.mul_le_mul_right P hbrLe
+    rw [Nat.mul_comm P borrow.toNat] at hsub
+    omega
+  have hq_le : qh.toNat ≤ U / D := (Nat.le_div_iff_mul_le hDpos).mpr hqD_le
+  have hq_eq : qh.toNat = U / D := by omega
+  have hbr_eq : borrow.toNat = u1.toNat := by
+    refine Classical.byContradiction fun hne => ?_
+    have hm := Nat.mul_le_mul_right P (show borrow.toNat + 1 ≤ u1.toNat by omega)
+    rw [Nat.add_mul, Nat.one_mul] at hm
+    rw [Nat.mul_comm P borrow.toNat, hq_eq] at hsub
+    omega
+  rw [hq_eq, hbr_eq, Nat.mul_comm P u1.toNat] at hsub
+  exact ⟨hq_eq, by omega, by omega⟩
 
 /-- Exact post-step correctness of `submul_1` + conditional `add_in_place`
 when `U / D ≤ qh ≤ U / D + 1`. -/
@@ -991,71 +1272,9 @@ public theorem divmod_qstep_exact {u1 qh borrow : BitVec 64}
     (u1.ult borrow = true →
       (qh - 1#64).toNat = U / D ∧ U_add = U % D ∧ U_add < D) ∧
     (u1.ult borrow = false →
-      qh.toNat = U / D ∧ U_new = U % D ∧ U_new < D) := by
-  dsimp only
-  generalize hUdef : u1.toNat * 2 ^ (64 * nb) + U_lo = U at hqBounds ⊢
-  have hdm : D * (U / D) + U % D = U := Nat.div_add_mod U D
-  have hmodLt : U % D < D := Nat.mod_lt U hDpos
-  rw [Nat.mul_comm D (U / D)] at hdm
-  refine ⟨fun hgt => ?_, fun hle => ?_⟩
-  · rw [BitVec.ult, decide_eq_true_eq] at hgt
-    -- borrow > u1 ⇒ qh * D > U ⇒ qh = U / D + 1
-    have hqD_gt : U < qh.toNat * D := by
-      have hm : (u1.toNat + 1) * 2 ^ (64 * nb) ≤ borrow.toNat * 2 ^ (64 * nb) :=
-        Nat.mul_le_mul_right _ hgt
-      rw [Nat.add_mul, Nat.one_mul] at hm
-      rw [Nat.mul_comm (2 ^ (64 * nb)) borrow.toNat] at hsub
-      omega
-    have hq_gt : U / D < qh.toNat :=
-      (Nat.div_lt_iff_lt_mul hDpos).mpr hqD_gt
-    have hq_eq : qh.toNat = U / D + 1 := by omega
-    have hq1_nat : (qh - 1#64).toNat = U / D := by
-      have hle1 : (1#64 : BitVec 64) ≤ qh :=
-        BitVec.le_def.mpr (show 1 ≤ qh.toNat by rw [hq_eq]; exact Nat.succ_pos _)
-      rw [BitVec.toNat_sub_of_le hle1, show (1#64 : BitVec 64).toNat = 1 from rfl, hq_eq]
-      exact Nat.add_sub_cancel (U / D) 1
-    -- Show borrow = u1 + 1 and U_new + D = U % D + 2^(64*nb)
-    have hbr_eq : borrow.toNat = u1.toNat + 1 := by
-      have hqD_eq : qh.toNat * D = U + (D - U % D) := by
-        rw [hq_eq, Nat.add_mul, Nat.one_mul]; omega
-      have h1 : U_new + (D - U % D) + u1.toNat * 2 ^ (64 * nb) =
-          borrow.toNat * 2 ^ (64 * nb) := by
-        rw [Nat.mul_comm (2 ^ (64 * nb)) borrow.toNat, hqD_eq] at hsub
-        omega
-      refine Classical.byContradiction fun hne => ?_
-      have hge2 : u1.toNat + 2 ≤ borrow.toNat := by omega
-      have hm := Nat.mul_le_mul_right (2 ^ (64 * nb)) hge2
-      rw [Nat.add_mul] at hm
-      omega
-    have hUnD : U_new + D = U % D + 2 ^ (64 * nb) := by
-      rw [hq_eq, Nat.add_mul, Nat.one_mul, hbr_eq, Nat.mul_add, Nat.mul_one] at hsub
-      rw [Nat.mul_comm (2 ^ (64 * nb)) u1.toNat] at hsub
-      omega
-    have hcyT : cy = true := by
-      cases cy
-      · simp at hadd; omega
-      · rfl
-    simp only [hcyT, ↓reduceIte, Nat.one_mul] at hadd
-    exact ⟨hq1_nat, by omega, by omega⟩
-  · rw [BitVec.ult, decide_eq_false_iff_not] at hle
-    have hbrLe : borrow.toNat ≤ u1.toNat := by omega
-    -- borrow ≤ u1 ⇒ qh * D ≤ U ⇒ qh = U / D
-    have hqD_le : qh.toNat * D ≤ U := by
-      have hm : borrow.toNat * 2 ^ (64 * nb) ≤ u1.toNat * 2 ^ (64 * nb) :=
-        Nat.mul_le_mul_right _ hbrLe
-      rw [Nat.mul_comm (2 ^ (64 * nb)) borrow.toNat] at hsub
-      omega
-    have hq_le : qh.toNat ≤ U / D := (Nat.le_div_iff_mul_le hDpos).mpr hqD_le
-    have hq_eq : qh.toNat = U / D := by omega
-    have hbr_eq : borrow.toNat = u1.toNat := by
-      refine Classical.byContradiction fun hne => ?_
-      have hlt : borrow.toNat + 1 ≤ u1.toNat := by omega
-      have hm := Nat.mul_le_mul_right (2 ^ (64 * nb)) hlt
-      rw [Nat.add_mul, Nat.one_mul] at hm
-      rw [Nat.mul_comm (2 ^ (64 * nb)) borrow.toNat] at hsub
-      rw [hq_eq] at hsub; omega
-    rw [hq_eq, hbr_eq, Nat.mul_comm (2 ^ (64 * nb)) u1.toNat] at hsub
-    exact ⟨hq_eq, by omega, by omega⟩
+      qh.toNat = U / D ∧ U_new = U % D ∧ U_new < D) :=
+  ⟨fun hgt => divmod_qstep_true hDpos hDlt hUnew_lt hUadd_lt hgt hqBounds hsub hadd,
+   fun hle => divmod_qstep_false hDpos hDlt hle hqBounds hsub⟩
 
 /-! ## 6. Normalization, Un-Normalization, `na == nb && s == 0`, and `nb == 1` Helpers -/
 
@@ -1123,7 +1342,8 @@ public theorem limbsVal_shl_step {qPrev aPrev : Nat} {v carry : BitVec 64} {s i 
     cNext.toNat < 2 ^ s ∧
     qNext + 2 ^ (64 * (i + 1)) * cNext.toNat = (aPrev + 2 ^ (64 * i) * v.toNat) * 2 ^ s := by
   dsimp only
-  have hsTo : (BitVec.ofNat 64 s).toNat = s := Nat.mod_eq_of_lt (by omega)
+  have hsTo : (BitVec.ofNat 64 s).toNat = s := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hsLt pow64_gt_64)]
   have hsh := shl_step_nat v (BitVec.ofNat 64 s) carry (by rw [hsTo]; exact hsLt)
     (by rw [hsTo]; exact hcLt)
   rw [hsTo] at hsh
@@ -1139,9 +1359,68 @@ public theorem limbsVal_shl_step {qPrev aPrev : Nat} {v carry : BitVec 64} {s i 
     rw [Nat.mul_add, Nat.mul_one, Nat.pow_add]
   have h1 := congrArg (2 ^ (64 * i) * ·) hsh.1
   rw [Nat.mul_add, Nat.mul_add, ← Nat.mul_assoc, ← hpow,
-    show 2 ^ (64 * i) * (v.toNat * 2 ^ s) = 2 ^ (64 * i) * v.toNat * 2 ^ s by ac_rfl] at h1
-  rw [Nat.add_mul]
-  omega
+    show 2 ^ (64 * i) * (v.toNat * 2 ^ s) = 2 ^ (64 * i) * v.toNat * 2 ^ s by
+      rw [Nat.mul_assoc]] at h1
+  calc qPrev + 2 ^ (64 * i) * ((v <<< s) ||| carry).toNat +
+        2 ^ (64 * (i + 1)) * (v >>> (64#64 - BitVec.ofNat 64 s).toNat).toNat
+      = qPrev + (2 ^ (64 * i) * ((v <<< s) ||| carry).toNat +
+          2 ^ (64 * (i + 1)) * (v >>> (64#64 - BitVec.ofNat 64 s).toNat).toNat) :=
+        Nat.add_assoc _ _ _
+    _ = qPrev + (2 ^ (64 * i) * v.toNat * 2 ^ s + 2 ^ (64 * i) * carry.toNat) := by rw [h1]
+    _ = (qPrev + 2 ^ (64 * i) * carry.toNat) + 2 ^ (64 * i) * v.toNat * 2 ^ s := by
+        rw [Nat.add_comm (2 ^ (64 * i) * v.toNat * 2 ^ s), ← Nat.add_assoc]
+    _ = (aPrev + 2 ^ (64 * i) * v.toNat) * 2 ^ s := by rw [hinv, Nat.add_mul]
+
+private theorem bv64_ushiftRight_testBit (v : BitVec 64) {s r : Nat} :
+    (v >>> s).toNat.testBit r = if r + s < 64 then v.toNat.testBit (s + r) else false := by
+  rw [BitVec.toNat_ushiftRight, Nat.testBit_shiftRight]
+  by_cases hlt : r + s < 64
+  · simp only [hlt, ↓reduceIte]
+  · simp only [hlt, ↓reduceIte]
+    exact nat_testBit_false_of_lt
+      (Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right Nat.two_pos (by omega)))
+
+private theorem bv64_shiftLeft_testBit (v : BitVec 64) {s r : Nat} (hr : r < 64) :
+    (v <<< s).toNat.testBit r = if r < s then false else v.toNat.testBit (r - s) := by
+  rw [BitVec.toNat_shiftLeft, Nat.testBit_mod_two_pow, decide_eq_true hr, Bool.true_and,
+    Nat.testBit_shiftLeft]
+  by_cases hlt : r < s
+  · simp only [hlt, ↓reduceIte, decide_eq_false (by omega : ¬ (s ≤ r)), Bool.false_and]
+  · simp only [hlt, ↓reduceIte, decide_eq_true (by omega : s ≤ r), Bool.true_and]
+
+private theorem nat_add_div_mod_lt {k s : Nat} (h : k % 64 + s < 64) :
+    (s + k) / 64 = k / 64 ∧ (s + k) % 64 = s + k % 64 := by
+  have hk : s + k = 64 * (k / 64) + (s + k % 64) := by have hdm := Nat.div_add_mod k 64; omega
+  rw [hk, Nat.mul_add_div (by decide : 0 < 64),
+    Nat.div_eq_of_lt (by omega : s + k % 64 < 64), Nat.add_zero,
+    Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega : s + k % 64 < 64)]
+  exact ⟨rfl, rfl⟩
+
+private theorem nat_add_div_mod_ge {k s : Nat} (hs : s < 64) (h : 64 ≤ k % 64 + s) :
+    (s + k) / 64 = k / 64 + 1 ∧ (s + k) % 64 = k % 64 + s - 64 := by
+  have hk := Nat.mod_lt k (by decide : 0 < 64)
+  have heq : s + k = 64 * (k / 64 + 1) + (k % 64 + s - 64) := by
+    have hdm := Nat.div_add_mod k 64; omega
+  rw [heq, Nat.mul_add_div (by decide : 0 < 64),
+    Nat.div_eq_of_lt (by omega : k % 64 + s - 64 < 64), Nat.add_zero,
+    Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega : k % 64 + s - 64 < 64)]
+  exact ⟨rfl, rfl⟩
+
+private theorem nat_sub_div_mod_lo {i k s : Nat} (hi0 : 0 < i) (hk : k < s) (hs : s < 64) :
+    (64 * i + k - s) / 64 = i - 1 ∧ (64 * i + k - s) % 64 = 64 - s + k := by
+  have heq : 64 * i + k - s = 64 * (i - 1) + (64 - s + k) := by omega
+  rw [heq, Nat.mul_add_div (by decide : 0 < 64),
+    Nat.div_eq_of_lt (by omega : 64 - s + k < 64), Nat.add_zero,
+    Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega : 64 - s + k < 64)]
+  exact ⟨rfl, rfl⟩
+
+private theorem nat_sub_div_mod_hi {i k s : Nat} (hk : s ≤ k) (hk64 : k < 64) :
+    (64 * i + k - s) / 64 = i ∧ (64 * i + k - s) % 64 = k - s := by
+  have heq : 64 * i + k - s = 64 * i + (k - s) := by omega
+  rw [heq, Nat.mul_add_div (by decide : 0 < 64),
+    Nat.div_eq_of_lt (by omega : k - s < 64), Nat.add_zero,
+    Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega : k - s < 64)]
+  exact ⟨rfl, rfl⟩
 
 /-- Exact value of right-shifted limbs (`r[0..nb-1] = q[0..nb-1] >> s`) for `0 < s < 64`. -/
 public theorem limbsVal_shr_exact (qXs rXs : List (BitVec 64)) (nb s : Nat)
@@ -1155,59 +1434,33 @@ public theorem limbsVal_shr_exact (qXs rXs : List (BitVec 64)) (nb s : Nat)
   apply Nat.eq_of_testBit_eq
   intro k
   rw [Nat.testBit_shiftRight, limbsVal_take_testBit _ hr, limbsVal_take_testBit _ hq]
-  let j := k / 64; let r := k % 64
-  have hrLt : r < 64 := Nat.mod_lt _ (by omega)
-  by_cases hj : j < nb
-  · have hj' : k / 64 < nb := hj
-    simp only [hj', ↓reduceDIte]
-    have bitR_lshr : ∀ (v : BitVec 64), (v >>> s).toNat.testBit r =
-        if r + s < 64 then v.toNat.testBit (s + r) else false := by
-      intro v
-      rw [BitVec.toNat_ushiftRight, Nat.testBit_shiftRight]
-      by_cases hlt : r + s < 64
-      · simp only [hlt, ↓reduceIte]
-      · simp only [hlt, ↓reduceIte]
-        exact nat_testBit_false_of_lt
-          (Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right (by omega) (by omega)))
-    have bitR_shl : ∀ (v : BitVec 64), (v <<< (64 - s)).toNat.testBit r =
-        if r + s < 64 then false else v.toNat.testBit (r + s - 64) := by
-      intro v
-      rw [BitVec.toNat_shiftLeft, Nat.testBit_mod_two_pow,
-        show decide (r < 64) = true by exact decide_eq_true hrLt, Bool.true_and,
-        Nat.testBit_shiftLeft]
-      by_cases hlt : r + s < 64
-      · have hnot : ¬ (64 - s ≤ r) := by omega
-        simp only [hlt, ↓reduceIte, decide_eq_false hnot, Bool.false_and]
-      · have hge : 64 - s ≤ r := by omega
-        have hsub : r - (64 - s) = r + s - 64 := by omega
-        simp only [hlt, ↓reduceIte, decide_eq_true hge, Bool.true_and, hsub]
-    by_cases hj1 : j + 1 < nb
-    · rw [hinit j hj1, BitVec.toNat_or, Nat.testBit_or, bitR_lshr, bitR_shl]
-      by_cases hrs : r + s < 64
-      · simp only [hrs, ↓reduceIte, Bool.or_false]
-        have hdiv : (s + k) / 64 = j := by omega
-        have hmod : (s + k) % 64 = s + r := by omega
-        simp only [hdiv, hmod, hj, ↓reduceDIte]
-      · simp only [hrs, ↓reduceIte, Bool.false_or]
-        have hdiv : (s + k) / 64 = j + 1 := by omega
-        have hmod : (s + k) % 64 = r + s - 64 := by omega
-        simp only [hdiv, hmod, hj1, ↓reduceDIte]
+  have hrLt : k % 64 < 64 := Nat.mod_lt _ (by omega)
+  by_cases hj : k / 64 < nb
+  · simp only [hj, ↓reduceDIte]
+    by_cases hj1 : k / 64 + 1 < nb
+    · rw [hinit (k / 64) hj1, BitVec.toNat_or, Nat.testBit_or,
+        bv64_ushiftRight_testBit _, bv64_shiftLeft_testBit _ hrLt]
+      by_cases hrs : k % 64 + s < 64
+      · obtain ⟨hdiv, hmod⟩ := nat_add_div_mod_lt hrs
+        have hltL : k % 64 < 64 - s := by omega
+        simp only [hrs, ↓reduceIte, hltL, Bool.or_false, hdiv, hmod, hj, ↓reduceDIte]
+      · obtain ⟨hdiv, hmod⟩ := nat_add_div_mod_ge hsLt (Nat.le_of_not_lt hrs)
+        have hnotL : ¬ (k % 64 < 64 - s) := by omega
+        have hsub : k % 64 - (64 - s) = k % 64 + s - 64 := by omega
+        simp only [hrs, ↓reduceIte, hnotL, Bool.false_or, hsub, hdiv, hmod, hj1, ↓reduceDIte]
     · have hjEq : k / 64 = nb - 1 := by omega
       simp only [hjEq]
-      rw [hlast, bitR_lshr]
-      by_cases hrs : r + s < 64
-      · simp only [hrs, ↓reduceIte]
-        have hdiv : (s + k) / 64 = nb - 1 := by omega
-        have hmod : (s + k) % 64 = s + r := by omega
+      rw [hlast, bv64_ushiftRight_testBit _]
+      by_cases hrs : k % 64 + s < 64
+      · obtain ⟨hdiv, hmod⟩ := nat_add_div_mod_lt hrs
         have hltNb : nb - 1 < nb := by omega
-        simp only [hdiv, hmod, hltNb, ↓reduceDIte]
-      · simp only [hrs, ↓reduceIte]
-        have hgeNb : ¬ (s + k) / 64 < nb := by omega
-        simp only [hgeNb, ↓reduceDIte]
-  · have hj' : ¬ k / 64 < nb := hj
-    simp only [hj', ↓reduceDIte]
-    have hgeNb : ¬ (s + k) / 64 < nb := by omega
-    simp only [hgeNb, ↓reduceDIte]
+        simp only [hrs, ↓reduceIte, hdiv, hjEq, hmod, hltNb, ↓reduceDIte]
+      · have hgeNb : ¬ (s + k) / 64 < nb := by
+          obtain ⟨hdiv, _⟩ := nat_add_div_mod_ge hsLt (Nat.le_of_not_lt hrs); omega
+        simp only [hrs, ↓reduceIte, hgeNb, ↓reduceDIte]
+  · have hgeNb : ¬ (s + k) / 64 < nb := by
+      have hk := Nat.div_add_mod k 64; omega
+    simp only [hj, ↓reduceDIte, hgeNb, ↓reduceDIte]
 
 /-- Single normalized limb extraction for `nb == 1, s > 0`:
 `(aVal * 2^s) / 2^(64 * i) % 2^64 = (a[i] << s) | (if i > 0 then a[i-1] >> (64 - s) else 0)`. -/
@@ -1225,60 +1478,40 @@ public theorem nb1_norm_limb_eq (aXs : List (BitVec 64)) (na s i : Nat)
     intro k
     rw [Nat.testBit_mod_two_pow]
     by_cases hk : k < 64
-    · simp only [decide_eq_true hk, Bool.true_and]
-      rw [← Nat.shiftRight_eq_div_pow, Nat.testBit_shiftRight,
-        ← Nat.shiftLeft_eq, Nat.testBit_shiftLeft]
-      have hbitOr :
-          (((aXs[i]'(by omega) <<< s) |||
-            (if h : 0 < i then (aXs[i - 1]'(by omega)) >>> (64 - s) else 0#64))).toNat.testBit k =
-          (if k < s then
-            (if h : 0 < i then (aXs[i - 1]'(by omega)).toNat.testBit (64 - s + k) else false)
-           else
-            (aXs[i]'(by omega)).toNat.testBit (k - s)) := by
-        rw [BitVec.toNat_or, Nat.testBit_or, BitVec.toNat_shiftLeft, Nat.testBit_mod_two_pow,
-          decide_eq_true hk, Bool.true_and, Nat.testBit_shiftLeft]
-        by_cases hks : k < s
-        · have hnot : ¬ (s ≤ k) := by omega
-          simp only [hks, ↓reduceIte, decide_eq_false hnot, Bool.false_and, Bool.false_or]
-          by_cases hi0 : 0 < i
-          · simp only [hi0, ↓reduceDIte, BitVec.toNat_ushiftRight, Nat.testBit_shiftRight]
-          · simp only [hi0, ↓reduceDIte, BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_testBit]
-        · have hge : s ≤ k := by omega
-          simp only [hks, ↓reduceIte, decide_eq_true hge, Bool.true_and]
-          have hright :
-              (if h : 0 < i then (aXs[i - 1]'(by omega)) >>> (64 - s)
-               else 0#64).toNat.testBit k = false := by
-            by_cases hi0 : 0 < i
-            · simp only [hi0, ↓reduceDIte, BitVec.toNat_ushiftRight, Nat.testBit_shiftRight]
-              exact nat_testBit_false_of_lt
-                (Nat.lt_of_lt_of_le (aXs[i - 1]'(by omega)).isLt
-                  (Nat.pow_le_pow_right (by omega) (by omega)))
-            · simp only [hi0, ↓reduceDIte, BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_testBit]
-          rw [hright, Bool.or_false]
-      rw [hbitOr]
+    · simp only [decide_eq_true hk, Bool.true_and, ← Nat.shiftRight_eq_div_pow,
+        Nat.testBit_shiftRight,
+        ← Nat.shiftLeft_eq, Nat.testBit_shiftLeft, BitVec.toNat_or, Nat.testBit_or,
+        bv64_shiftLeft_testBit _ hk]
       by_cases hks : k < s
-      · simp only [hks, ↓reduceIte]
+      · simp only [hks, ↓reduceIte, Bool.false_or]
         by_cases hi0 : 0 < i
         · have hgeS : s ≤ 64 * i + k := by omega
-          simp only [hi0, ↓reduceDIte, decide_eq_true hgeS, Bool.true_and]
-          rw [limbsVal_take_testBit _ hna]
-          have hdiv : (64 * i + k - s) / 64 = i - 1 := by omega
-          have hmod' : (64 * i + k - s) % 64 = 64 - s + k := by omega
-          have hlt : i - 1 < na := by omega
-          simp only [hdiv, hmod', hlt, ↓reduceDIte]
-        · have hiEq : i = 0 := by omega
+          obtain ⟨hdiv, hmod'⟩ := nat_sub_div_mod_lo hi0 hks hsLt
+          have hltNb : i - 1 < na := by omega
+          simp only [hi0, ↓reduceDIte, bv64_ushiftRight_testBit _,
+            show k + (64 - s) < 64 by omega, ↓reduceIte, decide_eq_true hgeS, Bool.true_and,
+            limbsVal_take_testBit _ hna, hdiv, hmod', hltNb]
+        · have hiEq : i = 0 := Nat.eq_zero_of_not_pos hi0
           have hnotS : ¬ (s ≤ 64 * i + k) := by omega
-          simp only [hi0, ↓reduceDIte, decide_eq_false hnotS, Bool.false_and]
+          simp only [hi0, ↓reduceDIte, BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_testBit,
+            decide_eq_false hnotS, Bool.false_and]
       · have hgeS : s ≤ 64 * i + k := by omega
-        simp only [hks, ↓reduceIte, decide_eq_true hgeS, Bool.true_and]
-        rw [limbsVal_take_testBit _ hna]
-        have hdiv : (64 * i + k - s) / 64 = i := by omega
-        have hmod' : (64 * i + k - s) % 64 = k - s := by omega
-        simp only [hdiv, hmod', hi, ↓reduceDIte]
+        obtain ⟨hdiv, hmod'⟩ := nat_sub_div_mod_hi (i := i) (Nat.le_of_not_lt hks) hk
+        have hright :
+            (if h : 0 < i then (aXs[i - 1]'(by omega)) >>> (64 - s) else 0#64).toNat.testBit k =
+              false := by
+          by_cases hi0 : 0 < i
+          · simp only [hi0, ↓reduceDIte, bv64_ushiftRight_testBit _]
+            split
+            · omega
+            · rfl
+          · simp only [hi0, ↓reduceDIte, BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_testBit]
+        simp only [hks, ↓reduceIte, hright, Bool.or_false, decide_eq_true hgeS, Bool.true_and,
+          limbsVal_take_testBit _ hna, hdiv, hmod', hi, ↓reduceDIte]
     · simp only [decide_eq_false hk, Bool.false_and]
       symm
       exact nat_testBit_false_of_lt
-        (Nat.lt_of_lt_of_le (BitVec.isLt _) (Nat.pow_le_pow_right (by decide) (by omega)))
+        (Nat.lt_of_lt_of_le (BitVec.isLt _) (Nat.pow_le_pow_right Nat.two_pos (by omega)))
   have hdiv : ((limbsVal (aXs.take na) * 2 ^ s) / 2 ^ (64 * i)) / 2 ^ 64 =
       (limbsVal (aXs.take na) * 2 ^ s) / 2 ^ (64 * (i + 1)) := by
     rw [Nat.div_div_eq_div_mul, ← Nat.pow_add, show 64 * i + 64 = 64 * (i + 1) by omega]

@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Cpc.SmtLib2
 inductive WfMode where
   | qfBasic
   | fullDtQuant
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Encode an `SmtString` (`List SmtChar`) as `u64` code-point limbs (`< 0x30000`). -/
 def strToLimbsLE (cs : SmtString) : List UInt64 :=

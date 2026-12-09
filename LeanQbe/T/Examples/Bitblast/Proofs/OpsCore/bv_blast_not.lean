@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
@@ -28,6 +29,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+
+open scoped LeanQbe.T.C0Grind
 
 private def notLoopInv (a_off w : BitVec 32) (hdr0 : BVHdrState)
     (litsPool0 : List (BitVec 32)) : (BitVec 32 × List (BitVec 32)) → Prop :=
@@ -50,14 +53,14 @@ private theorem notLoopInv_step {a_off w j : BitVec 32} {hdr0 : BVHdrState}
   have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
     have := w.isLt
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨hj1, by omega, by simp [hinv.2.1], ?_, ?_⟩
-  · intro i hi; rw [list_getD_set_ne (by omega)]; exact hinv.2.2.1 i hi
+  refine ⟨hj1, by c0_grind, by simp [hinv.2.1], ?_, ?_⟩
+  · intro i hi; rw [list_getD_set_ne (by c0_grind)]; exact hinv.2.2.1 i hi
   · intro i hi
     by_cases hie : i = j.toNat
     · subst hie
-      rw [list_getD_set_self xs 0#32 _ hi_out, hinv.2.2.1 (a_off.toNat + j.toNat) (by omega)]
-    · rw [list_getD_set_ne (by omega)]
-      exact hinv.2.2.2 i (by rw [hj1] at hi; omega)
+      rw [list_getD_set_self xs 0#32 _ hi_out, hinv.2.2.1 (a_off.toNat + j.toNat) (by c0_grind)]
+    · rw [list_getD_set_ne (by c0_grind)]
+      exact hinv.2.2.2 i (by rw [hj1] at hi; c0_grind)
 
 /-- WP soundness proof for `bv_blast_not` against `bvBlastNotSpec`. -/
 public theorem bv_blast_not_wp (Γ : Env)
@@ -83,9 +86,9 @@ public theorem bv_blast_not_wp (Γ : Env)
     (fun J hJ => by
       sym =>
         fsteps_nogrp
-        · ftactic => exact ⟨rfl, fun ⟨h0, _⟩ => by bv_omega⟩
+        · ftactic => exact ⟨rfl, fun ⟨h0, _⟩ => by c0_grind⟩
         · ftactic =>
-            have h0 : hdr.oom = 0#32 := by bv_omega
+            have h0 : hdr.oom = 0#32 := by c0_grind
             fcall hSliceOk
             sym =>
               fsteps_nogrp
@@ -117,21 +120,21 @@ public theorem bv_blast_not_wp (Γ : Env)
                             have hz : (0#32 : BitVec 32).toNat = 0 := rfl
                             try simp only
                             exact hJw (0#32, litsPool) m1
-                              ⟨by omega, rfl, fun _ _ => rfl, fun i hi => by omega⟩ hm1')
+                              ⟨by c0_grind, rfl, fun _ _ => rfl, fun i hi => by c0_grind⟩ hm1')
                           (fun Jw ⟨j, xs⟩ ml hinv hml hrec => by
                             dsimp only [Blocks.get_here] at *
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hlt : j.toNat < w.toNat := by bv_omega
+                                  have hlt : j.toNat < w.toNat := by c0_grind
                                   have hwrap_a : a_off.toNat + j.toNat < 2 ^ 32 := by
-                                    have := hdr.lits_len.isLt; omega
+                                    have := hdr.lits_len.isLt; c0_grind
                                   have hi_a : a_off.toNat + j.toNat < xs.length := by
-                                    have := hinv.2.1; omega
+                                    have := hinv.2.1; c0_grind
                                   have hwrap_o : hdr.lits_len.toNat + j.toNat < 2 ^ 32 := by
-                                    have := hdr.lits_cap.isLt; omega
+                                    have := hdr.lits_cap.isLt; c0_grind
                                   have hi_o : hdr.lits_len.toNat + j.toNat < xs.length := by
-                                    have := hinv.2.1; omega
+                                    have := hinv.2.1; c0_grind
                                   have ha_lt : (a_off + j).toNat < xs.length := by
                                     rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwrap_a]; exact hi_a
                                   have ho_lt : (hdr.lits_len + j).toNat < xs.length := by
@@ -143,25 +146,17 @@ public theorem bv_blast_not_wp (Γ : Env)
                                       sym =>
                                         fsteps
                                         ftactic =>
-                                          have ha_idx : (a_off + j).toNat =
-                                              a_off.toNat + j.toNat := by
-                                            rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwrap_a]
-                                          have ho_idx : (hdr.lits_len + j).toNat =
-                                              hdr.lits_len.toNat + j.toNat := by
-                                            rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwrap_o]
                                           obtain ⟨hj1, hinv'⟩ :=
                                             notLoopInv_step hs_sum hinv hlt hi_o
                                           subst_vars
                                           try simp only [Prod.snd]
-                                          rw [ho_idx] at *
-                                          rw [ops_list_getElem_eq_getD xs 0#32
-                                            ha_lt ha_idx] at *
-                                          refine hrec (j + 1#32, _) _ (by rw [hj1]; omega)
+                                          rw [ops_list_getElem_eq_getD xs 0#32 _ rfl] at *
+                                          refine hrec (j + 1#32, _) _ (by rw [hj1]; c0_grind)
                                             hinv' ?_
                                           framecalc
                               · ftactic =>
-                                  have hge : w.toNat ≤ j.toNat := by bv_omega
-                                  have heq : j.toNat = w.toNat := by have := hinv.1; omega
+                                  have hge : w.toNat ≤ j.toNat := by c0_grind
+                                  have heq : j.toNat = w.toNat := by have := hinv.1; c0_grind
                                   refine hQ hdr.lits_len hdr1 xs ml hfr rfl hinv.2.1
                                     hinv.2.2.1 (fun hne => absurd h0 hne) (fun _ _ _ => h0)
                                     ?_ (fun hne => absurd h0 hne) hml

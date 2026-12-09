@@ -18,9 +18,9 @@ In `NodeRec`, children `(a0, a1)` occupy the low 64 bits (`w0, w1`) for high-ent
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Examples.Cpc.Wire
+
+@[expose] public section
 
 /-! ## 1. Core Constants, Alignment, Magic Numbers, and Id Aliases -/
 
@@ -148,9 +148,17 @@ inductive SortKind where
   | dt      -- `9`: Algebraic datatype(`a = ordinal`)
   deriving DecidableEq, Repr, BEq, Inhabited
 
+end
+
+public section
+
 /-- Exhaustive list of all `SortKind` constructors. -/
 def SortKind.all : List SortKind :=
   [.bool, .int, .real, .bv, .array, .usort, .seq, .char, .reglan, .dt]
+
+end
+
+@[expose] public section
 
 /-- Wire `u32` tag for `SortKind`. -/
 def SortKind.toUInt32 : SortKind → UInt32
@@ -187,9 +195,17 @@ inductive SymKind where
   | selSym  -- `3`: datatype selector (Phase 3)
   deriving DecidableEq, Repr, BEq, Inhabited
 
+end
+
+public section
+
 /-- Exhaustive list of all `SymKind` constructors. -/
 def SymKind.all : List SymKind :=
   [.funSym, .varSym, .ctorSym, .selSym]
+
+end
+
+@[expose] public section
 
 /-- Wire `u8` tag for `SymKind`. -/
 def SymKind.toUInt8 : SymKind → UInt8
@@ -217,9 +233,17 @@ inductive ArityCode where
   | symApp  -- `6`: symbol application (`a0` = pool offset of `[sym, arg_1..arg_k]`, `a1` = count)
   deriving DecidableEq, Repr, BEq, Inhabited
 
+end
+
+public section
+
 /-- Exhaustive list of all `ArityCode` constructors. -/
 def ArityCode.all : List ArityCode :=
   [.inline0, .inline1, .inline2, .pooled, .literal, .symRef, .symApp]
+
+end
+
+@[expose] public section
 
 /-- Wire `u16` tag for `ArityCode`. -/
 def ArityCode.toUInt16 : ArityCode → UInt16
@@ -246,13 +270,13 @@ def ArityCode.ofUInt16? : UInt16 → Option ArityCode
 inductive ScopeTag where
   | push -- open scope with hypothesis `F`
   | pop  -- close scope, conclude `F => G`, overwrite scope fact range with `noneId`
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- 8-byte scope stack entry stored in `work.scope[0..D-1]`. -/
 structure ScopeEntry where
   hypTermId : TermId
   startStep : FactId
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Encode a `ScopeEntry` into 8 little-endian bytes. -/
 def ScopeEntry.toBytesLE (e : ScopeEntry) : List UInt8 :=
@@ -274,7 +298,7 @@ structure RawRecord where
   w1 : UInt32
   w2 : UInt32
   w3 : UInt32
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Encode a `RawRecord` as 16 little-endian bytes. -/
 def RawRecord.toBytesLE (r : RawRecord) : List UInt8 :=
@@ -481,7 +505,7 @@ structure ProbSectionLayout where
   lemmaOff   : Nat
   dtOff      : Nat
   totalBytes : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Compute the canonical 8-byte-aligned section layout of a `PROB` buffer. -/
 def ProbHeader.layout (h : ProbHeader) : ProbSectionLayout :=
@@ -563,7 +587,7 @@ structure CertSectionLayout where
   stepOff    : Nat
   auxOff     : Nat
   totalBytes : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Compute the canonical 8-byte-aligned section layout of a `CERT` buffer. -/
 def CertHeader.layout (h : CertHeader) : CertSectionLayout :=
@@ -585,7 +609,7 @@ structure WorkLayout where
   markOff    : Nat
   scratchOff : Nat
   totalBytes : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Compute the canonical 8-byte-aligned carve-up of `work` from `PROB`/`CERT` counts. -/
 def computeWorkLayout (nProbNodes : Nat) (ch : CertHeader) : WorkLayout :=
@@ -603,7 +627,7 @@ structure RomHeader where
   version   : UInt32 := formatVersion
   nRules    : UInt32
   codeWords : UInt32
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Serialize a `RomHeader` to 4 `UInt32` words. -/
 def RomHeader.toWords (h : RomHeader) : Array UInt32 :=
@@ -622,7 +646,7 @@ structure RomIndexEntry where
   len   : UInt16
   nPrem : UInt8
   nList : UInt8
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Encode a `RomIndexEntry` as 8 little-endian bytes. -/
 def RomIndexEntry.toBytesLE (e : RomIndexEntry) : List UInt8 :=
@@ -637,5 +661,7 @@ def RomIndexEntry.ofBytesLE? : List UInt8 → Option RomIndexEntry
     let w1  ← u32OfBytesLE? [b4, b5, b6, b7]
     some ⟨off, w1.toUInt16, (w1 >>> 16).toUInt8, (w1 >>> 24).toUInt8⟩
   | _ => none
+
+end
 
 end LeanQbe.T.Examples.Cpc.Wire

@@ -43,39 +43,25 @@ public abbrev deps : List SpecEntry := opsDivCpopDeps
 public theorem specs_sigs :
     Spec.OpsDivCpop.specs.map SpecEntry.sig = Src.OpsDivCpop.fns.map Fn.sig := rfl
 
+private theorem dep_cons {Γ : Env} {nm : Sym} {as bs : List Ty} {sp : Spec as bs}
+    {es : List SpecEntry} (h : Γ.Sat (⟨nm, as, bs, sp, true⟩ :: es)) (hx : sp.XFree) :
+    Γ.Has nm sp ∧ Γ.Sat es :=
+  ⟨Env.Sat.has h List.mem_cons_self hx, fun x hx' => h x (.tail _ hx')⟩
+
 /-- Canonical segment certificate for `Bitblast.Src.OpsDivCpop` (`9` functions, `10` externs). -/
 public theorem cert :
     SegCert deps Src.OpsDivCpop.fns Spec.OpsDivCpop.specs := fun Γ hDeps hSat => by
-  have hMkAnd : Γ.Has "bv_mk_and" bvMkAndSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_mk_and", [i64, i32, i32], [i32], bvMkAndSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvMkAndSpec_xfree
-  have hNot : Γ.Has "bv_aig_not" bvAigNotSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_aig_not", [i32], [i32], bvAigNotSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvAigNotSpec_xfree
-  have hOr : Γ.Has "bv_aig_or" bvAigOrSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_aig_or", [i64, i32, i32], [i32], bvAigOrSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvAigOrSpec_xfree
-  have hXor : Γ.Has "bv_aig_xor" bvAigXorSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_aig_xor", [i64, i32, i32], [i32], bvAigXorSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvAigXorSpec_xfree
-  have hIte : Γ.Has "bv_aig_ite" bvAigIteSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_aig_ite", [i64, i32, i32, i32], [i32], bvAigIteSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvAigIteSpec_xfree
-  have hMark : Γ.Has "bv_lits_mark" bvLitsMarkSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_lits_mark", [i64], [i32], bvLitsMarkSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvLitsMarkSpec_xfree
-  have hRel : Γ.Has "bv_lits_release" bvLitsReleaseSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_lits_release", [i64, i32], [], bvLitsReleaseSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvLitsReleaseSpec_xfree
-  have hAlloc : Γ.Has "bv_lits_alloc" bvLitsAllocSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_lits_alloc", [i64, i32], [i32], bvLitsAllocSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvLitsAllocSpec_xfree
-  have hSliceOk : Γ.Has "bv_slice_ok" bvSliceOkSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_slice_ok", [i64, i32, i32], [Ty.bool], bvSliceOkSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvSliceOkSpec_xfree
-  have hBlastEq : Γ.Has "bv_blast_eq" bvBlastEqSpec :=
-    Env.Sat.has hDeps (e := ⟨"bv_blast_eq", [i64, i32, i32, i32], [i32], bvBlastEqSpec, true⟩)
-      (by simp [deps, opsDivCpopDeps]) bvBlastEqSpec_xfree
+  dsimp only [deps, opsDivCpopDeps] at hDeps
+  obtain ⟨hMkAnd, hDeps⟩ := dep_cons hDeps bvMkAndSpec_xfree
+  obtain ⟨hNot, hDeps⟩ := dep_cons hDeps bvAigNotSpec_xfree
+  obtain ⟨hOr, hDeps⟩ := dep_cons hDeps bvAigOrSpec_xfree
+  obtain ⟨hXor, hDeps⟩ := dep_cons hDeps bvAigXorSpec_xfree
+  obtain ⟨hIte, hDeps⟩ := dep_cons hDeps bvAigIteSpec_xfree
+  obtain ⟨hMark, hDeps⟩ := dep_cons hDeps bvLitsMarkSpec_xfree
+  obtain ⟨hRel, hDeps⟩ := dep_cons hDeps bvLitsReleaseSpec_xfree
+  obtain ⟨hAlloc, hDeps⟩ := dep_cons hDeps bvLitsAllocSpec_xfree
+  obtain ⟨hSliceOk, hDeps⟩ := dep_cons hDeps bvSliceOkSpec_xfree
+  obtain ⟨hBlastEq, _⟩ := dep_cons hDeps bvBlastEqSpec_xfree
   have hIteInto := Spec.OpsDivCpop.has_bv_blast_ite_into hSat
   have hSub := Spec.OpsDivCpop.has_bv_blast_sub_with_borrow hSat
   have hUdivUmod := Spec.OpsDivCpop.has_bv_blast_udiv_umod hSat

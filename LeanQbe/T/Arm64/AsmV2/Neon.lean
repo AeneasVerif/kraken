@@ -129,6 +129,16 @@ public theorem selectMemUnscaled_sound (op : ArmXmlOp) (w : RegWidth) {rtCode : 
       exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
         off, hev, by simpa [FieldEnv.fget, signedUnscaledImm] using hse.symm⟩
 
+/-- Unpack a guarded `if c then match throw msg with ... else k = .ok res` branch. -/
+private theorem except_ite_match_ok {α : Type} {c : Prop} [Decidable c] {e : String}
+    {k : Except String α} {res : α}
+    (h : (if c then match (throw e : Except String Unit) with
+      | Except.error err => Except.error err | Except.ok _ => k else k) = .ok res) :
+    ¬ c ∧ k = .ok res := by
+  by_cases hc : c
+  · simp [hc, throw, MonadExcept.throw] at h
+  · simp [hc] at h; exact ⟨hc, h⟩
+
 /-- Direct per-instruction soundness for all 18 `Kraken.AArch64.NeonOp` operations. -/
 public theorem selectNeonEncoding_sound {pc : Nat}
     {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
@@ -193,54 +203,44 @@ public theorem selectNeonEncoding_sound {pc : Nat}
   | SHL_I arr vd vn sh =>
     cases arr <;> (
       dsimp only [selectNeonEncoding, bind, Except.bind] at hsel
-      split at hsel
-      · contradiction
-      · rename_i hrg
-        have hlt : _ := Nat.lt_of_not_le hrg
-        have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
-        exact ⟨_, hdec, rfl, rfl, hlt, by simp [FieldEnv.fget],
-          by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩)
+      obtain ⟨hrg, hsel⟩ := except_ite_match_ok hsel
+      have hlt : _ := Nat.lt_of_not_le hrg
+      have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
+      exact ⟨_, hdec, rfl, rfl, hlt, by simp [FieldEnv.fget],
+        by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩)
   | USHR_I arr vd vn sh =>
     cases arr with
     | v4s =>
       dsimp only [selectNeonEncoding, bind, Except.bind] at hsel
-      split at hsel
-      · contradiction
-      · rename_i hrg
-        simp only [Bool.or_eq_true, decide_eq_true_eq] at hrg
-        have hsub : 32 - sh < 2 ^ 5 := by omega
-        have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
-        exact ⟨_, hdec, rfl, rfl, by omega, by omega,
-          by simp only [FieldEnv.fget, ↓reduceIte]; omega,
-          by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
+      obtain ⟨hrg, hsel⟩ := except_ite_match_ok hsel
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hrg
+      have hsub : 32 - sh < 2 ^ 5 := by omega
+      have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
+      exact ⟨_, hdec, rfl, rfl, by omega, by omega,
+        by simp only [FieldEnv.fget, ↓reduceIte]; omega,
+        by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
     | v2d =>
       dsimp only [selectNeonEncoding, bind, Except.bind] at hsel
-      split at hsel
-      · contradiction
-      · rename_i hrg
-        simp only [Bool.or_eq_true, decide_eq_true_eq] at hrg
-        have hsub : 64 - sh < 2 ^ 6 := by omega
-        have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
-        exact ⟨_, hdec, rfl, rfl, by omega, by omega,
-          by simp only [FieldEnv.fget, ↓reduceIte]; omega,
-          by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
+      obtain ⟨hrg, hsel⟩ := except_ite_match_ok hsel
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hrg
+      have hsub : 64 - sh < 2 ^ 6 := by omega
+      have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
+      exact ⟨_, hdec, rfl, rfl, by omega, by omega,
+        by simp only [FieldEnv.fget, ↓reduceIte]; omega,
+        by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
   | UMOV_W_S xd vn idx =>
     dsimp only [selectNeonEncoding, bind, Except.bind] at hsel
-    split at hsel
-    · contradiction
-    · rename_i hrg
-      have hlt : idx < 4 := Nat.lt_of_not_le hrg
-      have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
-      exact ⟨_, hdec, rfl, rfl, hlt, by simp [FieldEnv.fget],
-        by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
+    obtain ⟨hrg, hsel⟩ := except_ite_match_ok hsel
+    have hlt : idx < 4 := Nat.lt_of_not_le hrg
+    have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
+    exact ⟨_, hdec, rfl, rfl, hlt, by simp [FieldEnv.fget],
+      by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
   | EXT_16B vd vn vm imm4 =>
     dsimp only [selectNeonEncoding, bind, Except.bind] at hsel
-    split at hsel
-    · contradiction
-    · rename_i hrg
-      have hlt : imm4 < 16 := Nat.lt_of_not_le hrg
-      have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
-      exact ⟨_, hdec, rfl, rfl, hlt, by simp [FieldEnv.fget],
-        by simp [FieldEnv.fget], by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
+    obtain ⟨hrg, hsel⟩ := except_ite_match_ok hsel
+    have hlt : imm4 < 16 := Nat.lt_of_not_le hrg
+    have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
+    exact ⟨_, hdec, rfl, rfl, hlt, by simp [FieldEnv.fget],
+      by simp [FieldEnv.fget], by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
 
 end LeanQbe.T.Arm64.AsmV2

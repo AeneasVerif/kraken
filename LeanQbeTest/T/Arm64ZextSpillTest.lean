@@ -198,10 +198,30 @@ meta def armLoopImmZextHighPressureFn : Fn :=
            .ret (.var s27, ())))
       (fun loop => .jump loop (.imm (0 : BitVec 32), .imm (0 : BitVec 64), ()))⟩
 
-#guard armChk [armImmSpilledParamZextFn, armLoopImmZextHighPressureFn]
+/-- Regression (`PR-R49-1`): `p0 = base + ((zext 32->64 idx) <<< 2)` has only one syntactic use
+(`p1 = p0 + 12`), while `p2 = p1 + 4` elides to `addImm64 p0 16` (`addrDeps` root `p0`).
+`fastAddDeferHints` must count `addrDeps` so `p0` is not deferred by `deferLea` into `p1`, which
+previously broke Arm64 `lowerStore` (`store: op/addr`) on `kissat_propagate_ignore_hot`. -/
+meta def armDeferLeaAddrDepsStoreFn : Fn :=
+  ⟨"armDeferLeaAddrDepsStore", [i64, i32, i32, i32, i32, i64], [i64],
+    fun _ _ (base, idx, v0, v1, v2, k, ()) =>
+      .let_ (op1 (.zext 32 64) (.var idx)) fun (z, ()) =>
+      .let_ (op2 (.shl i64) (.var z) (.imm (2 : BitVec 64))) fun (s, ()) =>
+      .let_ (op2 (.add i64) (.var base) (.var s)) fun (p0, ()) =>
+      .let_ (op2 (.add i64) (.var p0) (.imm (12 : BitVec 64))) fun (p1, ()) =>
+      .store (.var v0) (.var p1) <|
+      .let_ (op2 (.add i64) (.var p1) (.imm (4 : BitVec 64))) fun (p2, ()) =>
+      .store (.var v1) (.var p2) <|
+      .let_ (op2 (.shl i64) (.var k) (.imm (2 : BitVec 64))) fun (ks, ()) =>
+      .let_ (op2 (.add i64) (.var p1) (.var ks)) fun (pk, ()) =>
+      .store (.var v2) (.var pk) <|
+      .ret (.var p1, ())⟩
+
+#guard armChk [armImmSpilledParamZextFn, armLoopImmZextHighPressureFn, armDeferLeaAddrDepsStoreFn]
 #guard countDirs isArmOrrWOrUbfmDir (armCode [armLoopImmZextHighPressureFn]) == 0
 #guard (directLowerArm64? armImmSpilledParamZextFn).isSome
 #guard (directLowerArm64? armLoopImmZextHighPressureFn).isSome
+#guard (directLowerArm64? armDeferLeaAddrDepsStoreFn).isSome
 
 #assert_std3 LeanQbe.T.Arm64.armTarget
 #assert_std3 LeanQbe.T.compile_sound

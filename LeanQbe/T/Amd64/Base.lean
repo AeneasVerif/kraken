@@ -177,7 +177,7 @@ theorem keepsFlags_of_bits {s s' : MachineData} {clob : FlagMask}
     (hof : clob.getLsbD 5 = false → s'.status.of = s.status.of) :
     x64Mach.UpdFlags x64CondReads s s' clob := by
   intro cc hdisj
-  cases cc <;> simp only [x64CondReads, CondCode.interp] at hdisj ⊢ <;>
+  cases cc <;> dsimp only [x64CondReads, CondCode.interp] at hdisj ⊢ <;>
     (try rw [hcf (flag_bit_clear (b := 0) (by decide) hdisj)]) <;>
     (try rw [hpf (flag_bit_clear (b := 1) (by decide) hdisj)]) <;>
     (try rw [hzf (flag_bit_clear (b := 3) (by decide) hdisj)]) <;>

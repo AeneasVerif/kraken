@@ -1,9 +1,10 @@
-"""Hints (H1) and Lean 4.37 module-system (M1-M6) firewall checks."""
+"""Hints (H1), RB64 A7-cleanliness (A7), and Lean 4.37 module-system (M1-M6) firewall checks."""
 
 from __future__ import annotations
 
 import collections
 import os
+import re
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
 
@@ -34,6 +35,10 @@ from .allowlists import (
     MODSYS_ROOTS,
 )
 from .models import Violation, load_imports, load_module_imports, rel_stem, root_prefix
+from .rules_data_purity import _walk_lean_files
+
+_CERT_ELAB_REL_RE = re.compile(r"(?:^|/)[^/]*Cert[^/]*Elab[^/]*\.lean$")
+_ANY_LEAN_RE = re.compile(r"\.lean$")
 
 
 def _discover_modsys_files(
@@ -128,11 +133,9 @@ def check_m1_exec_meta_firewall(
                     cert_elab_set.add(rel)
     else:
         t_dir = root / "LeanQbe" / "T"
-        if t_dir.is_dir():
-            for p in sorted(t_dir.rglob("*Cert*Elab*.lean")):
-                if ".lake" in p.parts or ".git" in p.parts:
-                    continue
-                cert_elab_set.add(p.relative_to(root).as_posix())
+        if t_dir.is_dir() and not t_dir.is_symlink():
+            for rel in _walk_lean_files(t_dir, _CERT_ELAB_REL_RE):
+                cert_elab_set.add(f"LeanQbe/T/{rel}")
     for rel in M1_EXTRA_CERT_ELAB_FILES:
         if (pfx + rel) in cache or os.path.isfile(pfx + rel):
             cert_elab_set.add(rel)
@@ -440,8 +443,9 @@ def check_m6_hub_and_leaf_tests(
         for imp in imps:
             rdep_counts[imp.module] += 1
     scripts_dir = root / "scripts"
-    if scripts_dir.is_dir():
-        for sp in sorted(scripts_dir.rglob("*.lean")):
+    if scripts_dir.is_dir() and not scripts_dir.is_symlink():
+        for rel in _walk_lean_files(scripts_dir, _ANY_LEAN_RE):
+            sp = scripts_dir / rel
             for imp in load_imports(os.fspath(sp), cache):
                 rdep_counts[imp.module] += 1
 
@@ -600,4 +604,55 @@ def check_h1_hints_firewall(
                 ),
             )
         )
+    return scoped, violations
+
+
+RB64_A7_BRIDGE_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/FastInterp/RB64/ToFI.lean",
+        "LeanQbe/T/FastInterp/RB64/ToFILemmas.lean",
+        "LeanQbe/T/FastInterp/RB64/VM.lean",
+        "LeanQbe/T/FastInterp/RB64/E2ELemmas.lean",
+        "LeanQbe/T/FastInterp/RB64/KernelParityLemmas.lean",
+    }
+)
+RB64_A7_FORBIDDEN_MOD_RE = re.compile(
+    r"^LeanQbe\.T\.FastInterp\.(?:Instr|CallBank|Fuse.*|Pack64.*)$"
+)
+
+
+def check_rb64_a7_firewall(
+    root: Path,
+    all_files: list[str],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    bridge_allowlist: AbstractSet[str] | None = None,
+) -> tuple[list[str], list[Violation]]:
+    """A7: Ban `FastInterp.{Instr,CallBank,Fuse*,Pack64*}` imports in `RB64/*.lean` outside bridges."""
+    pfx = root_prefix(root)
+    eff_allowlist = RB64_A7_BRIDGE_ALLOWLIST if bridge_allowlist is None else bridge_allowlist
+    scoped = sorted(
+        rel
+        for rel in all_files
+        if rel.startswith("LeanQbe/T/FastInterp/RB64/") and rel.endswith(".lean")
+    )
+    violations: list[Violation] = []
+    for rel in scoped:
+        if rel in eff_allowlist:
+            continue
+        for imp in load_imports(pfx + rel, cache):
+            if RB64_A7_FORBIDDEN_MOD_RE.match(imp.module):
+                violations.append(
+                    Violation(
+                        leak_id="A7",
+                        file=rel,
+                        line=imp.line,
+                        module=imp.module,
+                        kind="rb64-a7-leak",
+                        detail=(
+                            f"forbidden FastInterp import `{imp.module}` in A7-clean RB64 module "
+                            "(keep `FastInterp.{Instr,CallBank,Fuse*,Pack64*}` behind bridge allowlist)"
+                        ),
+                    )
+                )
     return scoped, violations

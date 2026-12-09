@@ -113,6 +113,7 @@ structure MemKernelDesc where
   bodyOff : Nat
   exitOff : Nat
   isRotated : Bool := false
+  dstIdxSub1 : Bool := false
   deriving DecidableEq, Repr, BEq, Inhabited
 /-- Classify a `MemKernelDesc` into one of the 9 standard kernel kinds. -/
 @[inline] def MemKernelDesc.kind (d : MemKernelDesc) : MemKernelKind :=
@@ -634,7 +635,10 @@ public theorem checkAddrRangeU64_fit {memSize : Nat} {w : MemWidth}
         match dstIdxOk with
         | none => none
         | some (dstIdx0, dstUpd?) =>
-          match hdst : checkAddrRangeU64 sz desc.width dstIdx0 nU64 dstBase dstOff
+          if desc.dstIdxSub1 && dstIdx0 == 0 then none
+          else
+          let dstEff := if desc.dstIdxSub1 then dstIdx0 - 1 else dstIdx0
+          match hdst : checkAddrRangeU64 sz desc.width dstEff nU64 dstBase dstOff
               desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32 with
           | none => none
           | some dstStart =>
@@ -656,10 +660,7 @@ public theorem checkAddrRangeU64_fit {memSize : Nat} {w : MemWidth}
                     src.disp src.sOff?.isSome src.off32 with
                 | none => none
                 | some srcStart =>
-                  let byteLen := nU64 <<< desc.width.shift.toUInt64
-                  if checkNoOverlapU64 dstStart srcStart byteLen then
-                    some (runMemCpy desc.width dstStart srcStart nU64.toNat mem)
-                  else none
+                  some (runMemCpy desc.width dstStart srcStart nU64.toNat mem)
             match memOpt? with
             | none => none
             | some mem' =>
@@ -679,9 +680,11 @@ inductive MemSymVal where
   | unk
   | init (s : Slot)
   | const (v : UInt64)
+  | sub1Idx (idxSlot : Slot)
   | offIdx (idxSlot : Slot) (sOff? : Option Slot) (off32 : Bool)
   | byteOff (w : MemWidth) (idxSlot : Slot) (sOff? : Option Slot) (off32 : Bool)
-  | ptrAddr (w : MemWidth) (idxSlot : Slot) (addr : MemAddrSpec)
+      (idxSub1 : Bool := false)
+  | ptrAddr (w : MemWidth) (idxSlot : Slot) (addr : MemAddrSpec) (idxSub1 : Bool := false)
   | loaded (w : MemWidth) (src : MemAddrSpec)
   | nextIdx (idxSlot : Slot) (idx32 : Bool)
   deriving DecidableEq, Repr, BEq, Inhabited
@@ -694,6 +697,7 @@ structure MemSymState where
   storeWidth? : Option MemWidth
   dstIdx? : Option Slot
   dstAddr? : Option MemAddrSpec
+  dstIdxSub1 : Bool := false
   op? : Option MemKernelOp
   deriving DecidableEq, Repr, BEq
 /-- Initial symbolic state at loop body entry (`slots[s] = .init s`, optional `hCmp` dirty). -/
@@ -713,6 +717,7 @@ def initMemSymState (ns : Nat) (hCmp? : Option Slot) : MemSymState :=
     storeWidth? := none
     dstIdx? := none
     dstAddr? := none
+    dstIdxSub1 := false
     op? := none }
 /-- Write symbolic value `v` to slot `d` and mark `d` as written. -/
 def MemSymState.setSlot (st : MemSymState) (d : Slot) (v : MemSymVal) : Option MemSymState :=
@@ -722,12 +727,12 @@ def MemSymState.setSlot (st : MemSymState) (d : Slot) (v : MemSymVal) : Option M
       written := st.written.set! d.toNat true }
   else none
 /-- Resolve a slot's symbolic value as an indexed address for width `w`. -/
-def resolveMemPtr? (w : MemWidth) (v : MemSymVal) : Option (Slot × MemAddrSpec) :=
+def resolveMemPtr? (w : MemWidth) (v : MemSymVal) : Option (Slot × MemAddrSpec × Bool) :=
   match w, v with
-  | _, .ptrAddr w' idx addr =>
-    if w' == w then some (idx, addr) else none
+  | _, .ptrAddr w' idx addr sub1 =>
+    if w' == w then some (idx, addr, sub1) else none
   | .w1, .offIdx idx (some base) false =>
-    some (idx, { sBase := base, sOff? := none, off32 := false, disp := 0 })
+    some (idx, { sBase := base, sOff? := none, off32 := false, disp := 0 }, false)
   | _, _ => none
 /-- Resolve `(baseSlot, idxSlot)` of an indexed load/store (`ld1x`/`st1x`/`ld4x`/`st4x`). -/
 def resolveIndexedAddr? (st : MemSymState) (b i : Slot) (disp : UInt64) :
@@ -738,9 +743,9 @@ def resolveIndexedAddr? (st : MemSymState) (b i : Slot) (disp : UInt64) :
   | .init base, .offIdx idx sOff? off32 =>
     some (idx, { sBase := base, sOff? := sOff?, off32 := off32, disp := disp })
   | _, _ => none
-/-- Record a store of width `w` at `(dstIdx, dstAddr)` with value slot `vSlot`. -/
+/-- Record a store of width `w` at `(dstIdx, dstAddr, sub1)` with value slot `vSlot`. -/
 def stepMemStore (st : MemSymState) (w : MemWidth) (dstIdx : Slot) (dstAddr : MemAddrSpec)
-    (vSlot : Slot) : Option MemSymState :=
+    (vSlot : Slot) (sub1 : Bool := false) : Option MemSymState :=
   if st.stored then none
   else
     let op? : Option MemKernelOp :=
@@ -757,6 +762,7 @@ def stepMemStore (st : MemSymState) (w : MemWidth) (dstIdx : Slot) (dstAddr : Me
         storeWidth? := some w
         dstIdx? := some dstIdx
         dstAddr? := some dstAddr
+        dstIdxSub1 := sub1
         op? := some op }
 /-- Step one straight-line instruction inside a candidate `MemKernel` loop body.
 Returns `none` if the instruction is unsupported or violates kernel invariants. -/
@@ -781,8 +787,9 @@ def stepMemSym (sIdx : Slot) (st : MemSymState) (ins : Instr) : Option MemSymSta
       | none => none
       | some w =>
         match st.slots.getD a.toNat .unk with
-        | .init idx => st.setSlot d (.byteOff w idx none false)
-        | .offIdx idx sOff? off32 => st.setSlot d (.byteOff w idx sOff? off32)
+        | .init idx => st.setSlot d (.byteOff w idx none false false)
+        | .sub1Idx idx => st.setSlot d (.byteOff w idx none false true)
+        | .offIdx idx sOff? off32 => st.setSlot d (.byteOff w idx sOff? off32 false)
         | _ => none
     else none
   | .mulI d a imm mask =>
@@ -793,8 +800,9 @@ def stepMemSym (sIdx : Slot) (st : MemSymState) (ins : Instr) : Option MemSymSta
       | none => none
       | some w =>
         match st.slots.getD a.toNat .unk with
-        | .init idx => st.setSlot d (.byteOff w idx none false)
-        | .offIdx idx sOff? off32 => st.setSlot d (.byteOff w idx sOff? off32)
+        | .init idx => st.setSlot d (.byteOff w idx none false false)
+        | .sub1Idx idx => st.setSlot d (.byteOff w idx none false true)
+        | .offIdx idx sOff? off32 => st.setSlot d (.byteOff w idx sOff? off32 false)
         | _ => none
     else none
   | .addM d a b mask =>
@@ -802,9 +810,10 @@ def stepMemSym (sIdx : Slot) (st : MemSymState) (ins : Instr) : Option MemSymSta
     let vb := st.slots.getD b.toNat .unk
     if mask == 0xffffffffffffffff then
       match va, vb with
-      | .init base, .byteOff w idx sOff? off32
-      | .byteOff w idx sOff? off32, .init base =>
-        st.setSlot d (.ptrAddr w idx { sBase := base, sOff? := sOff?, off32 := off32, disp := 0 })
+      | .init base, .byteOff w idx sOff? off32 sub1
+      | .byteOff w idx sOff? off32 sub1, .init base =>
+        st.setSlot d (.ptrAddr w idx { sBase := base, sOff? := sOff?, off32 := off32, disp := 0 }
+          sub1)
       | .init sA, .init sB =>
         if sB == sIdx && sA != sIdx then
           st.setSlot d (.offIdx sIdx (some sA) false)
@@ -829,39 +838,45 @@ def stepMemSym (sIdx : Slot) (st : MemSymState) (ins : Instr) : Option MemSymSta
       | _ => none
     else if mask == 0xffffffffffffffff then
       match st.slots.getD a.toNat .unk with
-      | .ptrAddr w idx addr =>
-        st.setSlot d (.ptrAddr w idx { addr with disp := addr.disp + imm })
+      | .ptrAddr w idx addr sub1 =>
+        st.setSlot d (.ptrAddr w idx { addr with disp := addr.disp + imm } sub1)
+      | _ => none
+    else none
+  | .subI d a imm mask =>
+    if imm == 1 && mask == 0xffffffffffffffff then
+      match st.slots.getD a.toNat .unk with
+      | .init idx => st.setSlot d (.sub1Idx idx)
       | _ => none
     else none
   | .ld1 d a mask =>
     if !st.stored && !st.hasLoad && mask == 0xff then
       match resolveMemPtr? .w1 (st.slots.getD a.toNat .unk) with
-      | some (idx, addr) =>
+      | some (idx, addr, false) =>
         if idx == sIdx then
           let st1 := { st with hasLoad := true }
           st1.setSlot d (.loaded .w1 addr)
         else none
-      | none => none
+      | _ => none
     else none
   | .ld4 d a mask =>
     if !st.stored && !st.hasLoad && mask == 0xffffffff then
       match resolveMemPtr? .w4 (st.slots.getD a.toNat .unk) with
-      | some (idx, addr) =>
+      | some (idx, addr, false) =>
         if idx == sIdx then
           let st1 := { st with hasLoad := true }
           st1.setSlot d (.loaded .w4 addr)
         else none
-      | none => none
+      | _ => none
     else none
   | .ld8 d a mask =>
     if !st.stored && !st.hasLoad && mask == 0xffffffffffffffff then
       match resolveMemPtr? .w8 (st.slots.getD a.toNat .unk) with
-      | some (idx, addr) =>
+      | some (idx, addr, false) =>
         if idx == sIdx then
           let st1 := { st with hasLoad := true }
           st1.setSlot d (.loaded .w8 addr)
         else none
-      | none => none
+      | _ => none
     else none
   | .ld1x d b i disp mask =>
     if !st.stored && !st.hasLoad && mask == 0xff then
@@ -886,36 +901,37 @@ def stepMemSym (sIdx : Slot) (st : MemSymState) (ins : Instr) : Option MemSymSta
   | .ld8d d b disp mask =>
     if !st.stored && !st.hasLoad && mask == 0xffffffffffffffff then
       match resolveMemPtr? .w8 (st.slots.getD b.toNat .unk) with
-      | some (idx, addr) =>
+      | some (idx, addr, false) =>
         if idx == sIdx then
           let st1 := { st with hasLoad := true }
           st1.setSlot d (.loaded .w8 { addr with disp := addr.disp + disp })
         else none
-      | none => none
+      | _ => none
     else none
   | .st1 v a =>
     match resolveMemPtr? .w1 (st.slots.getD a.toNat .unk) with
-    | some (idx, addr) => stepMemStore st .w1 idx addr v
+    | some (idx, addr, sub1) => stepMemStore st .w1 idx addr v sub1
     | none => none
   | .st4 v a =>
     match resolveMemPtr? .w4 (st.slots.getD a.toNat .unk) with
-    | some (idx, addr) => stepMemStore st .w4 idx addr v
+    | some (idx, addr, sub1) => stepMemStore st .w4 idx addr v sub1
     | none => none
   | .st8 v a =>
     match resolveMemPtr? .w8 (st.slots.getD a.toNat .unk) with
-    | some (idx, addr) => stepMemStore st .w8 idx addr v
+    | some (idx, addr, sub1) => stepMemStore st .w8 idx addr v sub1
     | none => none
   | .st1x v b i disp =>
     match resolveIndexedAddr? st b i disp with
-    | some (idx, addr) => stepMemStore st .w1 idx addr v
+    | some (idx, addr) => stepMemStore st .w1 idx addr v false
     | none => none
   | .st4x v b i disp =>
     match resolveIndexedAddr? st b i disp with
-    | some (idx, addr) => stepMemStore st .w4 idx addr v
+    | some (idx, addr) => stepMemStore st .w4 idx addr v false
     | none => none
   | .st8d v b disp =>
     match resolveMemPtr? .w8 (st.slots.getD b.toNat .unk) with
-    | some (idx, addr) => stepMemStore st .w8 idx { addr with disp := addr.disp + disp } v
+    | some (idx, addr, sub1) =>
+      stepMemStore st .w8 idx { addr with disp := addr.disp + disp } v sub1
     | none => none
   | _ => none
 /-- Walk a straight-line loop body starting at `cur` until either `.jmp stopOff`
@@ -1201,7 +1217,8 @@ def validateMemState (fn : FnInfo) (liveIn : Array (Array Bool))
               headerOff := hdr
               bodyOff := bodyOff
               exitOff := exitOff
-              isRotated := isRotated }
+              isRotated := isRotated
+              dstIdxSub1 := st.dstIdxSub1 }
           else none
     | _, _, _, _ => none
 /-- Step a rotated latch symbolically on `stBody`. -/
@@ -2187,13 +2204,10 @@ public theorem runMemCpyU_eq (w : MemWidth) (dstStart srcStart n : UInt64)
     have hnEq : UInt64.ofNat n.toNat = n := UInt64.ofNat_toNat
     simp only [hnEq]
 
-/-- Fast `runMemCpy` (`memcpyLoopCore`) equals `n` sequential `loadWidthBA` + `storeWidthBA`
-iterations whenever `checkNoOverlapU64` succeeds. -/
-public theorem runMemCpy_eq_seq (w : MemWidth) (dstStart srcStart : UInt64) (n : Nat)
+public theorem runMemCpy_eq_seq_any (w : MemWidth) (dstStart srcStart : UInt64) (n : Nat)
     (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfitD : dstStart.toNat + n * w.bytes ≤ mem.size)
-    (hfitS : srcStart.toNat + n * w.bytes ≤ mem.size)
-    (_hno : checkNoOverlapU64 dstStart srcStart (UInt64.ofNat (n * w.bytes)) = true) :
+    (hfitS : srcStart.toNat + n * w.bytes ≤ mem.size) :
     runMemCpy w dstStart srcStart n mem =
       seqMemCpyBA w dstStart.toNat srcStart.toNat n mem hsz hfitD hfitS := by
   have hwb : 1 ≤ w.bytes := by cases w <;> decide
@@ -2206,6 +2220,17 @@ public theorem runMemCpy_eq_seq (w : MemWidth) (dstStart srcStart : UInt64) (n :
   conv at htmp => rhs; rw [hn64]
   rw [← htmp, runMemCpyU_eq_seq]
   exact seqMemCpyBA_congr rfl rfl hn64 rfl
+
+/-- Fast `runMemCpy` (`memcpyLoopCore`) equals `n` sequential `loadWidthBA` + `storeWidthBA`
+iterations whenever `checkNoOverlapU64` succeeds. -/
+public theorem runMemCpy_eq_seq (w : MemWidth) (dstStart srcStart : UInt64) (n : Nat)
+    (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hfitD : dstStart.toNat + n * w.bytes ≤ mem.size)
+    (hfitS : srcStart.toNat + n * w.bytes ≤ mem.size)
+    (_hno : checkNoOverlapU64 dstStart srcStart (UInt64.ofNat (n * w.bytes)) = true) :
+    runMemCpy w dstStart srcStart n mem =
+      seqMemCpyBA w dstStart.toNat srcStart.toNat n mem hsz hfitD hfitS :=
+  runMemCpy_eq_seq_any w dstStart srcStart n mem hsz hfitD hfitS
 
 /-! ## 8. Symbolic Evaluator Array & Width Helpers -/
 public theorem array_getD_setBang {α : Type} [Inhabited α] (a : Array α) (i j : Nat) (x d : α)

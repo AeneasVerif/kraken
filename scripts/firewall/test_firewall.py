@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -16,6 +18,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import check_firewall as cf  # noqa: E402
 import firewall as fw  # noqa: E402
+from firewall import rules_data_purity as rdp  # noqa: E402
+from firewall import rules_modsys as rm  # noqa: E402
 
 
 def _write_files(root: Path, files: dict[str, str]) -> Path:
@@ -433,7 +437,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
             ids = [g["leak_id"] for g in payload["groups"]]
             self.assertEqual(
                 ids,
-                ["L1", "L2", "L3", "L4", "L5", "D1", "D2", "P-Ref", "P-Spec", "H1", "M1", "M2", "M3", "M4", "M5", "M6"],
+                ["L1", "L2", "L3", "L4", "L5", "D1", "D2", "P-Ref", "P-Spec", "H1", "M1", "M2", "M3", "M4", "M5", "M6", "A7"],
             )
 
             res_ro = subprocess.run(
@@ -458,6 +462,178 @@ class TestFirewallRuleGroups(unittest.TestCase):
             "H1_CLAIMS_GF",
         ):
             self.assertIs(getattr(cf, sym), getattr(fw, sym))
+
+    def test_rb64_a7_firewall_accepts_repo_and_bridge_allowlist_and_catches_leaks(self) -> None:
+        # Real repository must pass A7 with 0 violations and scope RB64/ modules.
+        repo_root = SCRIPTS_DIR.parent
+        repo_by_id = _by_id(fw.run_audit(repo_root, modsys=True))
+        self.assertIn("A7", repo_by_id)
+        a7_repo = repo_by_id["A7"]
+        self.assertFalse(a7_repo.report_only)
+        self.assertEqual(a7_repo.violations, [], f"unexpected A7 leaks: {a7_repo.violations}")
+        self.assertIn("LeanQbe/T/FastInterp/RB64/BlockOptCheck.lean", a7_repo.files)
+        self.assertIn("LeanQbe/T/FastInterp/RB64/ToFI.lean", a7_repo.files)
+        self.assertNotIn("LeanQbe/T/FastInterp/RB64.lean", a7_repo.files)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    # Top-level RB64.lean outside RB64/ is allowed to import VM/Fuse/etc.
+                    "LeanQbe/T/FastInterp/RB64.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.RB64.VM\n"
+                    ),
+                    # Bridge allowlist modules are permitted to import FastInterp.{Instr,Fuse*,Pack64*}.
+                    "LeanQbe/T/FastInterp/RB64/ToFI.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Instr\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/ToFILemmas.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Instr\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/VM.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Fuse\n"
+                        "public import LeanQbe.T.FastInterp.Pack64\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/E2ELemmas.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.FuseLemmas\n"
+                        "public import LeanQbe.T.FastInterp.Pack64Lemmas\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/KernelParityLemmas.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Pack64StdKernel\n"
+                    ),
+                    # Non-bridge clean RB64 module importing Core/Descr/FrontendCommon passes.
+                    "LeanQbe/T/FastInterp/RB64/CleanOpt.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.RB64.Isa\n"
+                        "public import LeanQbe.T.FastInterp.Core.Slot\n"
+                        "public import LeanQbe.T.FastInterp.FrontendCommon\n"
+                        "public import LeanQbe.T.FastInterp.Descr\n"
+                    ),
+                    # Non-bridge dirty RB64 modules importing forbidden FastInterp layers fail.
+                    "LeanQbe/T/FastInterp/RB64/DirtyInstr.lean": (
+                        "module\nimport LeanQbe.T.FastInterp.Instr\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/DirtyCallBank.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.CallBank\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/DirtyFuse.lean": (
+                        "module\nmeta import LeanQbe.T.FastInterp.FuseAmode\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/Sub/DirtyPack64.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Pack64VMStep\n"
+                    ),
+                },
+            )
+            by_id = _by_id(fw.run_audit(root))
+            self.assertIn("A7", by_id)
+            a7 = by_id["A7"]
+            self.assertFalse(a7.report_only)
+            self.assertEqual(
+                {(v.file, v.kind, v.module) for v in a7.violations},
+                {
+                    (
+                        "LeanQbe/T/FastInterp/RB64/DirtyInstr.lean",
+                        "rb64-a7-leak",
+                        "LeanQbe.T.FastInterp.Instr",
+                    ),
+                    (
+                        "LeanQbe/T/FastInterp/RB64/DirtyCallBank.lean",
+                        "rb64-a7-leak",
+                        "LeanQbe.T.FastInterp.CallBank",
+                    ),
+                    (
+                        "LeanQbe/T/FastInterp/RB64/DirtyFuse.lean",
+                        "rb64-a7-leak",
+                        "LeanQbe.T.FastInterp.FuseAmode",
+                    ),
+                    (
+                        "LeanQbe/T/FastInterp/RB64/Sub/DirtyPack64.lean",
+                        "rb64-a7-leak",
+                        "LeanQbe.T.FastInterp.Pack64VMStep",
+                    ),
+                },
+            )
+            wrapper = str(SCRIPTS_DIR / "check_firewall.py")
+            res = subprocess.run(
+                [sys.executable, "-B", wrapper, "--root", str(root), "--modsys"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIn("[A7] FAIL (4):", res.stdout)
+
+    def test_modsys_walks_prune_excluded_dirs_and_symlinks(self) -> None:
+        modsys_src = Path(rm.__file__).read_text(encoding="utf-8")
+        self.assertNotIn(".rglob(", modsys_src)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            outside = root / "outside"
+            outside.mkdir()
+            outside_cert = outside / "EscapedCertElab.lean"
+            outside_cert.write_text("module\nmeta import LeanQbe.T.BadLemmas\n", encoding="utf-8")
+            outside_caller = outside / "OutsideCaller.lean"
+            outside_caller.write_text("module\nimport LeanQbeTest.T.HiddenLeaf\n", encoding="utf-8")
+
+            _write_files(
+                root,
+                {
+                    "LeanQbe/T/BadLemmas.lean": "module\n",
+                    "LeanQbe/T/MainCertElab.lean": "module\nmeta import LeanQbe.T.BadLemmas\n",
+                    "LeanQbe/T/Normal.lean": "module\n",
+                    "LeanQbeTest/T/HiddenLeaf.lean": "module\npublic import LeanQbe.T.Normal\n",
+                    "LeanQbeTest/T/ScriptCaller.lean": "module\npublic import LeanQbe.T.Normal\n",
+                    "scripts/RealCaller.lean": "module\nimport LeanQbeTest.T.ScriptCaller\n",
+                },
+            )
+            for skip_dir in (".lake/build", ".git/work", "native", "third_party/pkg"):
+                _write_files(
+                    root,
+                    {
+                        f"LeanQbe/T/{skip_dir}/IgnoredCertElab.lean": (
+                            "module\nmeta import LeanQbe.T.BadLemmas\n"
+                        ),
+                        f"scripts/{skip_dir}/IgnoredScript.lean": (
+                            "module\nimport LeanQbeTest.T.HiddenLeaf\n"
+                        ),
+                    },
+                )
+
+            (root / "LeanQbe" / "T" / "SymDir").symlink_to(outside, target_is_directory=True)
+            (root / "LeanQbe" / "T" / "SymCertElab.lean").symlink_to(outside_cert)
+            (root / "scripts" / "SymDir").symlink_to(outside, target_is_directory=True)
+            (root / "scripts" / "SymScript.lean").symlink_to(outside_caller)
+
+            visited_dirs: list[str] = []
+            orig_walk = os.walk
+
+            def spy_walk(top, *args, **kwargs):
+                for dirpath, dirnames, filenames in orig_walk(top, *args, **kwargs):
+                    visited_dirs.append(Path(dirpath).name)
+                    yield dirpath, dirnames, filenames
+
+            with mock.patch.object(rdp.os, "walk", side_effect=spy_walk):
+                m1_files, m1_viols = rm.check_m1_exec_meta_firewall(root, {}, all_files=None)
+                m6_viols = rm.check_m6_hub_and_leaf_tests(
+                    root,
+                    [
+                        "LeanQbe/T/Normal.lean",
+                        "LeanQbeTest/T/HiddenLeaf.lean",
+                        "LeanQbeTest/T/ScriptCaller.lean",
+                    ],
+                    {},
+                )
+
+            self.assertEqual(m1_files, ["LeanQbe/T/MainCertElab.lean"])
+            self.assertEqual([v.file for v in m1_viols], ["LeanQbe/T/MainCertElab.lean"])
+            # Ignored scripts under .lake/symlinks must NOT mark HiddenLeaf as non-leaf;
+            # RealCaller.lean marks ScriptCaller as non-leaf (0 violations for ScriptCaller).
+            self.assertEqual(
+                [(v.file, v.kind) for v in m6_viols],
+                [("LeanQbeTest/T/HiddenLeaf.lean", "m6-leaf-test-public-import")],
+            )
+            for forbidden in (".lake", ".git", "native", "third_party", "SymDir"):
+                self.assertNotIn(forbidden, visited_dirs)
 
 
 if __name__ == "__main__":

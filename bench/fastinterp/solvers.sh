@@ -112,8 +112,7 @@ run_pinned 180 "$BIN" "${MODE_FLAGS[@]}" self-test
 
 echo ""
 echo "== 2. Building native C (-O3) baselines across all 8 C0 programs in $TMP =="
-CC="${CC:-clang}"
-export CC
+leanqbe_export_cc_with_wrapper "$TMP/bin" "$ROOT"
 timeout 120 bash "$ROOT/bench/kissat/build_c0_direct.sh" \
   --out-dir "$TMP/c0" --out "$TMP/kissat_c"
 timeout 30 python3 -B "$ROOT/bench/fastinterp/extract_c0_prog.py" \

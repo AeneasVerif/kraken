@@ -34,13 +34,13 @@ Zero AArch64 imports, `<= std3`, `0` sorry, `0` search code in TCB:
      `applySchedPermFunc_sound` (`<= std3`),
    - Closed x86-64 machine-code compilation certificate (`mul4x4AfterCert`), `abiClean`,
      machine-level `x64Target.FnSpec` (`mul4x4CryptOpt_x64_fnSpec`), and BEFORE vs AFTER
-     x86-64 spill (`34 -> 16`) & `.text` byte (`735 -> 607`) assertions.
+     x86-64 spill (`34 -> 16`) & `.text` byte (`613 -> 510`) assertions.
 3. Verified CryptOpt `[H1]` schedule-permutation optimization of `Curve25519` `5x51` unsaturated
    field carry-multiply (`c25519CarryMul51`, `110` SSA nodes):
    - Kernel validation `c25519Fe51_perm_valid` (`t_kernel_rfl`),
    - `Func.Wf` + `Func.spec` preservation `c25519Fe51Opt_sound` (`<= std3`),
    - Closed x86-64 `c25519Fe51AfterCert`, `abiClean`, and BEFORE vs AFTER spill (`138 -> 58`),
-     stack-slot (`41 -> 12`), & `.text` byte (`2149 -> 1462`) assertions.
+     stack-slot (`41 -> 12`), & `.text` byte (`1545 -> 995`) assertions.
 4. Live `runRlsSearch` execution guard + `main : IO Unit` running `llvm-mca` (`znver3`) and
    31-batch interleaved live `rdtscp` hardware cycle benchmarks on both kernels.
 -/
@@ -377,27 +377,27 @@ def mul4x4IdPerm : SchedPerm := { skip := 0, perm := List.range 61 }
 def c25519Fe51IdPerm : SchedPerm := { skip := 0, perm := List.range 110 }
 
 -- Compile-time BEFORE vs AFTER verification on Bignum.mul4x4:
--- Spills: 34 -> 16, stack slots: 5 -> 4, directives: 192 -> 158, .text bytes: 735 -> 607
+-- Spills: 34 -> 16, stack slots: 5 -> 4, directives: 148 -> 123, .text bytes: 613 -> 510
 #guard
   let fn : TFlatFn := ⟨"mul4x4", [i64, i64, i64], [], reifyFunc mul4x4⟩
   match evalX64FlatMetrics fn mul4x4IdPerm, evalX64FlatMetrics fn mul4x4CryptOptPerm with
   | some b, some a =>
     b.totalSpills == 34 && a.totalSpills == 16 &&
     b.nslots == 5 && a.nslots == 4 &&
-    b.numDirectives == 192 && a.numDirectives == 158 &&
-    b.textBytes == 735 && a.textBytes == 607
+    b.numDirectives == 148 && a.numDirectives == 123 &&
+    b.textBytes == 613 && a.textBytes == 510
   | _, _ => false
 
 -- Compile-time BEFORE vs AFTER verification on Curve25519 fe51_mul:
--- Spills: 138 -> 58, stack slots: 41 -> 12, directives: 525 -> 428, .text bytes: 2149 -> 1462
+-- Spills: 138 -> 58, stack slots: 41 -> 12, directives: 307 -> 261, .text bytes: 1545 -> 995
 #guard
   let fn : TFlatFn := ⟨"c25519_fe51_mul", [i64, i64, i64], [], reifyFunc c25519CarryMul51⟩
   match evalX64FlatMetrics fn c25519Fe51IdPerm, evalX64FlatMetrics fn c25519Fe51CryptOptPerm with
   | some b, some a =>
     b.totalSpills == 138 && a.totalSpills == 58 &&
     b.nslots == 41 && a.nslots == 12 &&
-    b.numDirectives == 525 && a.numDirectives == 428 &&
-    b.textBytes == 2149 && a.textBytes == 1462
+    b.numDirectives == 307 && a.numDirectives == 261 &&
+    b.textBytes == 1545 && a.textBytes == 995
   | _, _ => false
 
 -- Live end-to-end `runRlsSearch` execution guard verifying discovery & kernel validation

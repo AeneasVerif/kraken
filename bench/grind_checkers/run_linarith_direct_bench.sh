@@ -65,7 +65,7 @@ done
 
 echo ""
 echo "=== 4. End-to-End Meta + Kernel Comparison Table (best-of-5, pinned CPU $PIN_CORE) ==="
-python3 - "$EXEC_OUT" "$KERN_OUT" <<'PY'
+python3 -B - "$EXEC_OUT" "$KERN_OUT" <<'PY'
 import sys
 
 exec_rows, order = {}, []

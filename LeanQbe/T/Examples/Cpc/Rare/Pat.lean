@@ -210,7 +210,7 @@ inductive Guard where
   | width (rn : Nat) (r : Nat)
   | gnum (rel : NumRel) (e1 : List ExprOp) (e2 : List ExprOp)
   | glit (pred : LitPred) (r : Nat) (e : List ExprOp)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Well-formedness of a `SortGuard` operand. -/
 def SortGuard.wf : SortGuard → Bool
@@ -294,7 +294,6 @@ inductive Pat where
   | bvlit (rv : Nat) (rw : Nat)
   | bvx (k : BvxKind) (e1 : List ExprOp) (e2 : List ExprOp)
   | withGuard (g : Guard) (body : Pat)
-  deriving Repr
 
 instance : Inhabited Pat := ⟨.var 0⟩
 
@@ -462,7 +461,7 @@ structure Rule where
   concl : Pat
   prems : List Pat := []
   guards : List Guard := []
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Number of premises cited by `r`. -/
 def Rule.nPrem (r : Rule) : Nat :=
@@ -493,7 +492,7 @@ structure RewriteRule where
   rhs : Pat
   prems : List Pat := []
   guards : List Guard := []
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Lower an equational `RewriteRule` (`lhs => rhs`) to a `Rule` concluding `(= lhs rhs)`. -/
 def RewriteRule.toRule (rw : RewriteRule) (eqOp : UInt16 := defaultEqOp) : Rule :=
@@ -732,7 +731,6 @@ inductive RareTerm where
   | intLit (z : Int)
   | bvLit (w : Nat) (z : Int)
   | app (op : UInt16) (args : List RareTerm)
-  deriving Repr
 
 instance : Inhabited RareTerm := ⟨.atom 0⟩
 
@@ -892,23 +890,21 @@ end LeanQbe.T.Examples.Cpc.Rare
 
 end
 
-public section
-
 namespace LeanQbe.T.Examples.Cpc.Rare
 
 /-! ## 7. Monotonicity & Evaluation Agreement Theorems (`<= std3`) -/
 
-theorem Subst.sub_refl (σ : Subst) : σ.Sub σ :=
+public theorem Subst.sub_refl (σ : Subst) : σ.Sub σ :=
   ⟨fun _ _ h => h, fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩
 
-theorem Subst.sub_trans {σ₁ σ₂ σ₃ : Subst} (h₁₂ : σ₁.Sub σ₂) (h₂₃ : σ₂.Sub σ₃) :
+public theorem Subst.sub_trans {σ₁ σ₂ σ₃ : Subst} (h₁₂ : σ₁.Sub σ₂) (h₂₃ : σ₂.Sub σ₃) :
     σ₁.Sub σ₃ :=
   ⟨fun r v h => h₂₃.1 r v (h₁₂.1 r v h),
    fun w v h => h₂₃.2.1 w v (h₁₂.2.1 w v h),
    fun l s h => h₂₃.2.2.1 l s (h₁₂.2.2.1 l s h),
    fun rn n h => h₂₃.2.2.2 rn n (h₁₂.2.2.2 rn n h)⟩
 
-theorem evalExprStep_mono {nums₁ nums₂ : Nat → Option Nat}
+public theorem evalExprStep_mono {nums₁ nums₂ : Nat → Option Nat}
     (hmono : ∀ r v, nums₁ r = some v → nums₂ r = some v)
     (op : ExprOp) (stk res : List Nat)
     (heval : evalExprStep nums₁ op stk = some res) :
@@ -919,62 +915,66 @@ theorem evalExprStep_mono {nums₁ nums₂ : Nat → Option Nat}
     by_cases hc : (rn < maxNumRegs && stk.length < maxRpnDepth) = true
     · simp only [hc, ↓reduceIte] at heval ⊢
       cases h1 : nums₁ rn with
-      | none => simp [h1] at heval
+      | none => rw [h1] at heval; cases heval
       | some v =>
         rw [h1] at heval
         rw [hmono rn v h1]
         exact heval
-    · simp [hc] at heval
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at heval
+      cases heval
   | pushi _ | add | sub | mul | pow2 | div | mod =>
-    simpa [evalExprStep] using heval
+    exact heval
 
-theorem evalExprGo_mono {nums₁ nums₂ : Nat → Option Nat}
+public theorem evalExprGo_mono {nums₁ nums₂ : Nat → Option Nat}
     (hmono : ∀ r v, nums₁ r = some v → nums₂ r = some v) :
     ∀ (ops : List ExprOp) (stk : List Nat) (v : Nat),
       evalExprGo nums₁ ops stk = some v → evalExprGo nums₂ ops stk = some v
   | [], [w], v, h => h
-  | [], [], _, h => by simp [evalExprGo] at h
-  | [], _ :: _ :: _, _, h => by simp [evalExprGo] at h
+  | [], [], _, h => by cases h
+  | [], _ :: _ :: _, _, h => by cases h
   | op :: ops, stk, v, h => by
-    simp only [evalExprGo] at h ⊢
+    dsimp only [evalExprGo] at h ⊢
     cases hs : evalExprStep nums₁ op stk with
-    | none => simp [hs] at h
+    | none => rw [hs] at h; cases h
     | some stk' =>
       rw [hs] at h
+      dsimp only at h
       rw [evalExprStep_mono hmono op stk stk' hs]
       exact evalExprGo_mono hmono ops stk' v h
 
-theorem evalExpr_mono {nums₁ nums₂ : Nat → Option Nat}
+public theorem evalExpr_mono {nums₁ nums₂ : Nat → Option Nat}
     (hmono : ∀ r v, nums₁ r = some v → nums₂ r = some v)
     {e : List ExprOp} {v : Nat} (h : evalExpr nums₁ e = some v) :
     evalExpr nums₂ e = some v :=
   evalExprGo_mono hmono e [] v h
 
-theorem evalBvx_mono {nums₁ nums₂ : Nat → Option Nat}
+public theorem evalBvx_mono {nums₁ nums₂ : Nat → Option Nat}
     (hmono : ∀ r v, nums₁ r = some v → nums₂ r = some v)
     {k : BvxKind} {e1 e2 : List ExprOp} {w : Nat} {z : Int}
     (h : evalBvx nums₁ k e1 e2 = some (w, z)) :
     evalBvx nums₂ k e1 e2 = some (w, z) := by
   unfold evalBvx at h ⊢
   cases he2 : evalExpr nums₁ e2 with
-  | none => simp [he2] at h
+  | none => rw [he2] at h; cases h
   | some w0 =>
     rw [he2] at h
     rw [evalExpr_mono hmono he2]
+    dsimp only at h ⊢
     by_cases hw : 0 < w0
     · simp only [hw, ↓reduceIte] at h ⊢
       cases k with
       | zero | ones => exact h
       | val | pow2 | negpow2 =>
         cases he1 : evalExpr nums₁ e1 with
-        | none => simp [he1] at h
+        | none => rw [he1] at h; cases h
         | some v1 =>
           rw [he1] at h
           rw [evalExpr_mono hmono he1]
           exact h
-    · simp [hw] at h
+    · simp only [hw, ↓reduceIte] at h
+      cases h
 
-theorem evalLitPred_mono {nums₁ nums₂ : Nat → Option Nat}
+public theorem evalLitPred_mono {nums₁ nums₂ : Nat → Option Nat}
     (hmono : ∀ r v, nums₁ r = some v → nums₂ r = some v)
     {pred : LitPred} {w : Nat} {z : Int} {e : List ExprOp}
     (h : evalLitPred nums₁ pred w z e = true) :
@@ -984,66 +984,101 @@ theorem evalLitPred_mono {nums₁ nums₂ : Nat → Option Nat}
   | pow2 | eqnum =>
     unfold evalLitPred at h ⊢
     cases he : evalExpr nums₁ e with
-    | none => simp [he] at h
+    | none => rw [he] at h; cases h
     | some k =>
       rw [he] at h
       rw [evalExpr_mono hmono he]
       exact h
 
-theorem guardEval_mono {dag : DagView} {σ₁ σ₂ : Subst} (hsub : σ₁.Sub σ₂)
+public theorem guardEval_mono {dag : DagView} {σ₁ σ₂ : Subst} (hsub : σ₁.Sub σ₂)
     {g : Guard} (hg : guardEval dag σ₁ g = true) :
     guardEval dag σ₂ g = true := by
   rcases hsub with ⟨ht, _, _, hn⟩
+  unfold guardEval at hg ⊢
   cases g with
   | sort r kind =>
+    dsimp only at hg ⊢
     cases hr : σ₁.terms r with
-    | none => simp [guardEval, hr] at hg
+    | none => rw [hr] at hg; cases hg
     | some t =>
-      have ht2 := ht r t hr
+      rw [hr] at hg
+      rw [ht r t hr]
+      dsimp only at hg ⊢
       cases kind with
-      | bool | int | real | seq => simpa [guardEval, hr, ht2] using hg
+      | bool | int | real | seq => exact hg
       | bv rw =>
+        dsimp only at hg ⊢
         cases hrw : σ₁.nums rw with
-        | none => simp [guardEval, hr, hrw] at hg
-        | some w => simpa [guardEval, hr, ht2, hrw, hn rw w hrw] using hg
+        | none => rw [hrw] at hg; cases hg
+        | some w =>
+          rw [hrw] at hg
+          rw [hn rw w hrw]
+          exact hg
       | same r2 =>
+        dsimp only at hg ⊢
         cases hr2 : σ₁.terms r2 with
-        | none => simp [guardEval, hr, hr2] at hg
-        | some t2 => simpa [guardEval, hr, ht2, hr2, ht r2 t2 hr2] using hg
+        | none => rw [hr2] at hg; cases hg
+        | some t2 =>
+          rw [hr2] at hg
+          rw [ht r2 t2 hr2]
+          exact hg
   | numv rn r =>
+    dsimp only at hg ⊢
     cases hr : σ₁.terms r with
-    | none => simp [guardEval, hr] at hg
+    | none => rw [hr] at hg; cases hg
     | some t =>
+      rw [hr] at hg
+      rw [ht r t hr]
       cases hrn : σ₁.nums rn with
-      | none => simp [guardEval, hr, hrn] at hg
-      | some v => simpa [guardEval, hr, hrn, ht r t hr, hn rn v hrn] using hg
+      | none => rw [hrn] at hg; cases hg
+      | some v =>
+        rw [hrn] at hg
+        rw [hn rn v hrn]
+        exact hg
   | width rn r =>
+    dsimp only at hg ⊢
     cases hr : σ₁.terms r with
-    | none => simp [guardEval, hr] at hg
+    | none => rw [hr] at hg; cases hg
     | some t =>
+      rw [hr] at hg
+      rw [ht r t hr]
       cases hrn : σ₁.nums rn with
-      | none => simp [guardEval, hr, hrn] at hg
-      | some w => simpa [guardEval, hr, hrn, ht r t hr, hn rn w hrn] using hg
+      | none => rw [hrn] at hg; cases hg
+      | some w =>
+        rw [hrn] at hg
+        rw [hn rn w hrn]
+        exact hg
   | gnum rel e1 e2 =>
+    dsimp only at hg ⊢
     cases h1 : evalExpr σ₁.nums e1 with
-    | none => simp [guardEval, h1] at hg
+    | none => rw [h1] at hg; cases hg
     | some v1 =>
+      rw [h1] at hg
+      rw [evalExpr_mono hn h1]
       cases h2 : evalExpr σ₁.nums e2 with
-      | none => simp [guardEval, h1, h2] at hg
+      | none => rw [h2] at hg; cases hg
       | some v2 =>
-        simpa [guardEval, h1, h2, evalExpr_mono hn h1, evalExpr_mono hn h2] using hg
+        rw [h2] at hg
+        rw [evalExpr_mono hn h2]
+        exact hg
   | glit pred r e =>
+    dsimp only at hg ⊢
     cases hr : σ₁.terms r with
-    | none => simp [guardEval, hr] at hg
+    | none => rw [hr] at hg; cases hg
     | some t =>
+      rw [hr] at hg
+      rw [ht r t hr]
+      dsimp only at hg ⊢
       cases hc : dag.nodeConst t with
-      | none => simp [guardEval, hr, hc] at hg
+      | none => rw [hc] at hg; dsimp only at hg; simp only [Bool.and_false] at hg; cases hg
       | some z =>
-        simp only [guardEval, hr, ht r t hr, hc, Bool.and_eq_true] at hg ⊢
+        rw [hc] at hg
+        dsimp only at hg ⊢
+        simp only [Bool.and_eq_true] at hg ⊢
         exact ⟨hg.1, hg.2.1, evalLitPred_mono hn hg.2.2⟩
 
 mutual
-  theorem PatMatch.mono {dag : DagView} {σ₁ σ₂ : Subst} (hsub : σ₁.Sub σ₂) :
+  public theorem PatMatch.mono {dag : DagView} {σ₁ σ₂ : Subst} (hsub : σ₁.Sub σ₂) :
       ∀ (p : Pat) (cur : Nat), PatMatch dag σ₁ p cur → PatMatch dag σ₂ p cur
     | .var r, cur, h => hsub.1 r cur h
     | .wild w, cur, h => hsub.2.1 w cur h
@@ -1062,7 +1097,7 @@ mutual
     | .appv _ _ items, _, ⟨children, hd, hi⟩ =>
       ⟨children, hd, AppvItemsMatch.mono hsub items children hi⟩
 
-  theorem PatListMatch.mono {dag : DagView} {σ₁ σ₂ : Subst} (hsub : σ₁.Sub σ₂) :
+  public theorem PatListMatch.mono {dag : DagView} {σ₁ σ₂ : Subst} (hsub : σ₁.Sub σ₂) :
       ∀ (ps : List Pat) (cs : List Nat), PatListMatch dag σ₁ ps cs → PatListMatch dag σ₂ ps cs
     | [], [], _ => trivial
     | [], _ :: _, h => False.elim h
@@ -1070,100 +1105,64 @@ mutual
     | p :: ps, c :: cs, ⟨hp, hps⟩ =>
       ⟨PatMatch.mono hsub p c hp, PatListMatch.mono hsub ps cs hps⟩
 
-  theorem AppvItemsMatch.mono {dag : DagView} {σ₁ σ₂ : Subst} (hsub : σ₁.Sub σ₂) :
+  public theorem AppvItemsMatch.mono {dag : DagView} {σ₁ σ₂ : Subst} (hsub : σ₁.Sub σ₂) :
       ∀ (items : List Pat) (cs : List Nat),
         AppvItemsMatch dag σ₁ items cs → AppvItemsMatch dag σ₂ items cs
     | [], _, h => h
-    | .list l :: rest, _, ⟨slice, tail, hcs, hl, hrest⟩ =>
-      ⟨slice, tail, hcs, hsub.2.2.1 l slice hl, AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .var r :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.var r) c hp, AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .wild w :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.wild w) c hp, AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .const k :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.const k) c hp, AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .num r :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.num r) c hp, AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .numx e :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.numx e) c hp, AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .bvlit rv rw :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.bvlit rv rw) c hp,
-        AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .bvx k e1 e2 :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.bvx k e1 e2) c hp,
-        AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .withGuard g b :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.withGuard g b) c hp,
-        AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .app op as :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.app op as) c hp,
-        AppvItemsMatch.mono hsub rest tail hrest⟩
-    | .appv op se is :: rest, _, ⟨c, tail, hcs, hp, hrest⟩ =>
-      ⟨c, tail, hcs, PatMatch.mono hsub (.appv op se is) c hp,
-        AppvItemsMatch.mono hsub rest tail hrest⟩
+    | p :: rest, _, hm => by
+      cases p with
+      | list l =>
+        rcases hm with ⟨slice, tail, hcs, hl, hrest⟩
+        exact ⟨slice, tail, hcs, hsub.2.2.1 l slice hl, AppvItemsMatch.mono hsub rest tail hrest⟩
+      | var _ | wild _ | const _ | num _ | numx _ | bvlit _ _ | bvx _ _ _
+      | withGuard _ _ | app _ _ | appv _ _ _ =>
+        rcases hm with ⟨c, tail, hcs, hp, hrest⟩
+        exact ⟨c, tail, hcs, PatMatch.mono hsub _ c hp, AppvItemsMatch.mono hsub rest tail hrest⟩
 end
 
 mutual
-  theorem PatMatch.patGuardsEval_eq_true {dag : DagView} {σ : Subst} :
+  public theorem PatMatch.patGuardsEval_eq_true {dag : DagView} {σ : Subst} :
       ∀ (p : Pat) (cur : Nat), PatMatch dag σ p cur → patGuardsEval dag σ p = true
     | .var _, _, _ | .wild _, _, _ | .const _, _, _ | .num _, _, _ | .numx _, _, _
     | .bvlit _ _, _, _ | .bvx _ _ _, _, _ => rfl
     | .list _, _, h => False.elim h
     | .withGuard _ body, cur, ⟨hg, hb⟩ => by
-      simp [patGuardsEval, hg, PatMatch.patGuardsEval_eq_true body cur hb]
-    | .app _ args, cur, ⟨_, _, hl⟩ => by
-      simpa [patGuardsEval] using
-        PatListMatch.listGuardsEval_eq_true args (dag.nodeArgs cur).toList hl
-    | .appv _ _ items, _, ⟨children, _, hi⟩ => by
-      simpa [patGuardsEval] using AppvItemsMatch.listGuardsEval_eq_true items children hi
+      dsimp only [patGuardsEval]
+      rw [hg, PatMatch.patGuardsEval_eq_true body cur hb]
+      rfl
+    | .app _ args, cur, ⟨_, _, hl⟩ =>
+      PatListMatch.listGuardsEval_eq_true args (dag.nodeArgs cur).toList hl
+    | .appv _ _ items, _, ⟨children, _, hi⟩ =>
+      AppvItemsMatch.listGuardsEval_eq_true items children hi
 
-  theorem PatListMatch.listGuardsEval_eq_true {dag : DagView} {σ : Subst} :
+  public theorem PatListMatch.listGuardsEval_eq_true {dag : DagView} {σ : Subst} :
       ∀ (ps : List Pat) (cs : List Nat),
         PatListMatch dag σ ps cs → patGuardsEval.listGuardsEval dag σ ps = true
     | [], [], _ => rfl
     | [], _ :: _, h => False.elim h
     | _ :: _, [], h => False.elim h
     | p :: ps, c :: cs, ⟨hp, hps⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true p c hp,
-        PatListMatch.listGuardsEval_eq_true ps cs hps]
+      dsimp only [patGuardsEval.listGuardsEval]
+      rw [PatMatch.patGuardsEval_eq_true p c hp, PatListMatch.listGuardsEval_eq_true ps cs hps]
+      rfl
 
-  theorem AppvItemsMatch.listGuardsEval_eq_true {dag : DagView} {σ : Subst} :
+  public theorem AppvItemsMatch.listGuardsEval_eq_true {dag : DagView} {σ : Subst} :
       ∀ (items : List Pat) (cs : List Nat),
         AppvItemsMatch dag σ items cs → patGuardsEval.listGuardsEval dag σ items = true
     | [], _, _ => rfl
-    | .list _ :: rest, _, ⟨_, tail, _, _, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, patGuardsEval,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .var r :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.var r) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .wild w :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.wild w) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .const k :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.const k) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .num r :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.num r) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .numx e :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.numx e) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .bvlit rv rw :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.bvlit rv rw) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .bvx k e1 e2 :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.bvx k e1 e2) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .withGuard g b :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.withGuard g b) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .app op as :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.app op as) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
-    | .appv op se is :: rest, _, ⟨c, tail, _, hp, hrest⟩ => by
-      simp [patGuardsEval.listGuardsEval, PatMatch.patGuardsEval_eq_true (.appv op se is) c hp,
-        AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
+    | p :: rest, _, hm => by
+      dsimp only [patGuardsEval.listGuardsEval]
+      cases p with
+      | list _ =>
+        rcases hm with ⟨_, tail, _, _, hrest⟩
+        rw [AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
+        rfl
+      | var _ | wild _ | const _ | num _ | numx _ | bvlit _ _ | bvx _ _ _
+      | withGuard _ _ | app _ _ | appv _ _ _ =>
+        rcases hm with ⟨c, tail, _, hp, hrest⟩
+        rw [PatMatch.patGuardsEval_eq_true _ c hp,
+          AppvItemsMatch.listGuardsEval_eq_true rest tail hrest]
+        rfl
 end
 
 private theorem evalBvx_width_pos {nums : Nat → Option Nat} {k : BvxKind}
@@ -1171,75 +1170,120 @@ private theorem evalBvx_width_pos {nums : Nat → Option Nat} {k : BvxKind}
     (h : evalBvx nums k e1 e2 = some (w, z)) : 0 < w := by
   unfold evalBvx at h
   cases he2 : evalExpr nums e2 with
-  | none => simp [he2] at h
+  | none => rw [he2] at h; cases h
   | some w0 =>
     rw [he2] at h
+    dsimp only at h
     by_cases hw : 0 < w0
     · simp only [hw, ↓reduceIte] at h
       cases k with
       | zero | ones =>
         cases h
         exact hw
-      | val | pow2 | negpow2 =>
+      | val =>
         cases he1 : evalExpr nums e1 with
-        | none => simp [he1] at h
+        | none => rw [he1] at h; cases h
         | some v1 =>
           rw [he1] at h
-          dsimp at h
-          split at h
-          · cases h; exact hw
-          · simp at h
-    · simp [hw] at h
+          dsimp only at h
+          by_cases hlt : Int.ofNat v1 < (2 : Int) ^ w0
+          · simp only [hlt, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+            rw [← h.1]
+            exact hw
+          · simp only [hlt, ↓reduceIte] at h
+            cases h
+      | pow2 | negpow2 =>
+        cases he1 : evalExpr nums e1 with
+        | none => rw [he1] at h; cases h
+        | some p =>
+          rw [he1] at h
+          dsimp only at h
+          by_cases hlt : p < w0
+          · simp only [hlt, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+            rw [← h.1]
+            exact hw
+          · simp only [hlt, ↓reduceIte] at h
+            cases h
+    · simp only [hw, ↓reduceIte] at h
+      cases h
 
 mutual
   /-- If `PatMatch dag σ p cur` holds, `patEval` under any `Compatible` algebra `alg` produces
   `some (evalNode cur)`. -/
-  theorem PatMatch.patEval_eq {V : Type} {alg : Algebra V} {dag : DagView}
+  public theorem PatMatch.patEval_eq {V : Type} {alg : Algebra V} {dag : DagView}
       {evalNode : Nat → V} (hcomp : alg.Compatible dag evalNode) {σ : Subst} :
       ∀ (p : Pat) (cur : Nat),
         PatMatch dag σ p cur → patEval alg (σ.toSem evalNode) p = some (evalNode cur)
     | .var r, cur, h => by
-      dsimp [PatMatch] at h
-      simp [patEval, Subst.toSem, h]
+      dsimp only [PatMatch] at h
+      dsimp only [patEval, Subst.toSem]
+      rw [h]
+      rfl
     | .wild w, cur, h => by
-      dsimp [PatMatch] at h
-      simp [patEval, Subst.toSem, h]
+      dsimp only [PatMatch] at h
+      dsimp only [patEval, Subst.toSem]
+      rw [h]
+      rfl
     | .const c, cur, ⟨hnc, hop, hsz⟩ => by
-      simp [patEval, hcomp.const_eq cur c hnc hop hsz]
-    | .num r, cur, ⟨_, _, _, h⟩ => by simp [patEval, Subst.toSem, h]
+      dsimp only [patEval]
+      rw [hcomp.const_eq cur c hnc hop hsz]
+    | .num r, cur, ⟨_, _, _, h⟩ => by
+      dsimp only [patEval, Subst.toSem]
+      rw [h]
+      rfl
     | .numx e, cur, ⟨v, he, hbw, hsz, hc⟩ => by
-      simp [patEval, Subst.toSem, he, hcomp.intLit_eq cur (Int.ofNat v) hbw hsz hc]
+      dsimp only [patEval, Subst.toSem]
+      rw [he]
+      dsimp only
+      rw [hcomp.intLit_eq cur (Int.ofNat v) hbw hsz hc]
     | .bvlit rv _, cur, ⟨_, _, _, _, _, _, _, _, _, h, _⟩ => by
-      simp [patEval, Subst.toSem, h]
+      dsimp only [patEval, Subst.toSem]
+      rw [h]
+      rfl
     | .bvx k e1 e2, cur, ⟨w, z, he, hbw, hsz, hc⟩ => by
       have hwpos : 0 < w := evalBvx_width_pos he
-      simp [patEval, Subst.toSem, he, hcomp.bvLit_eq cur w z hwpos hbw hsz hc]
-    | .withGuard _ body, cur, ⟨_, hb⟩ => by
-      simpa [patEval] using PatMatch.patEval_eq hcomp body cur hb
+      dsimp only [patEval, Subst.toSem]
+      rw [he]
+      dsimp only
+      rw [hcomp.bvLit_eq cur w z hwpos hbw hsz hc]
+    | .withGuard _ body, cur, ⟨_, hb⟩ =>
+      PatMatch.patEval_eq hcomp body cur hb
     | .list _, _, h => False.elim h
     | .app op args, cur, ⟨hnc, hop, hl⟩ => by
       have hargs := PatListMatch.patEvalArgs_eq hcomp args (dag.nodeArgs cur).toList hl
-      simp [patEval, hargs, ← hop, hcomp.app_eq cur hnc]
+      dsimp only [patEval]
+      rw [hargs, ← hop, hcomp.app_eq cur hnc]
     | .appv op se items, cur, ⟨children, hdecomp, hi⟩ => by
       have hitems := AppvItemsMatch.patEvalItems_eq hcomp items children hi
-      simp only [patEval, hitems]
+      dsimp only [patEval]
+      rw [hitems]
       rcases hdecomp with ⟨rfl, hnil⟩ | ⟨rfl, rfl⟩ | ⟨hlen, hnc, hop, hargs⟩
-      · simp [hcomp.nil_eq op cur hnil]
-      · simp
+      · dsimp only [List.map]
+        rw [hcomp.nil_eq op cur hnil]
+      · rfl
       · cases children with
-        | nil => simp at hlen
+        | nil =>
+          rcases hlen with h2 | ⟨h1, _⟩
+          · exact False.elim (Nat.not_succ_le_zero _ h2)
+          · cases h1
         | cons c0 rest =>
           cases rest with
           | nil =>
             have hse : se = false := by
               rcases hlen with h2 | ⟨_, hs⟩
-              · simp at h2
+              · exact False.elim (Nat.not_succ_le_zero _ (Nat.le_of_succ_le_succ h2))
               · exact hs
-            simp [hse, ← hop, hcomp.app_eq cur hnc, hargs]
+            dsimp only [List.map]
+            rw [hse]
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            rw [← hop, hcomp.app_eq cur hnc, hargs]
+            rfl
           | cons c1 rest' =>
-            simp [← hop, hcomp.app_eq cur hnc, hargs]
+            dsimp only [List.map]
+            rw [← hop, hcomp.app_eq cur hnc, hargs]
+            rfl
 
-  theorem PatListMatch.patEvalArgs_eq {V : Type} {alg : Algebra V} {dag : DagView}
+  public theorem PatListMatch.patEvalArgs_eq {V : Type} {alg : Algebra V} {dag : DagView}
       {evalNode : Nat → V} (hcomp : alg.Compatible dag evalNode) {σ : Subst} :
       ∀ (ps : List Pat) (cs : List Nat),
         PatListMatch dag σ ps cs →
@@ -1248,60 +1292,35 @@ mutual
     | [], _ :: _, h => False.elim h
     | _ :: _, [], h => False.elim h
     | p :: ps, c :: cs, ⟨hp, hps⟩ => by
-      simp [patEvalArgs, PatMatch.patEval_eq hcomp p c hp,
-        PatListMatch.patEvalArgs_eq hcomp ps cs hps]
+      dsimp only [patEvalArgs]
+      rw [PatMatch.patEval_eq hcomp p c hp, PatListMatch.patEvalArgs_eq hcomp ps cs hps]
+      rfl
 
-  theorem AppvItemsMatch.patEvalItems_eq {V : Type} {alg : Algebra V} {dag : DagView}
+  public theorem AppvItemsMatch.patEvalItems_eq {V : Type} {alg : Algebra V} {dag : DagView}
       {evalNode : Nat → V} (hcomp : alg.Compatible dag evalNode) {σ : Subst} :
       ∀ (items : List Pat) (cs : List Nat),
         AppvItemsMatch dag σ items cs →
         patEvalItems alg (σ.toSem evalNode) items = some (cs.map evalNode)
     | [], cs, h => by subst h; rfl
-    | .list l :: rest, cs, ⟨slice, tail, hcs, hl, hrest⟩ => by
-      subst hcs
-      have ih := AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest
-      simp only [patEvalItems, ih]
-      simp [Subst.toSem, hl, List.map_append]
-    | .var r :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.var r) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .wild w :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.wild w) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .const k :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.const k) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .num r :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.num r) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .numx e :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.numx e) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .bvlit rv rw :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.bvlit rv rw) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .bvx k e1 e2 :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.bvx k e1 e2) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .withGuard g b :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.withGuard g b) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .app op as :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.app op as) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
-    | .appv op se is :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩ => by
-      subst hcs
-      simp [patEvalItems, PatMatch.patEval_eq hcomp (.appv op se is) c hp,
-        AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
+    | p :: rest, cs, hm => by
+      cases p with
+      | list l =>
+        rcases hm with ⟨slice, tail, hcs, hl, hrest⟩
+        subst hcs
+        have ih := AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest
+        dsimp only [patEvalItems]
+        rw [ih]
+        dsimp only [Subst.toSem]
+        rw [hl]
+        dsimp only [Option.map]
+        rw [List.map_append]
+      | var _ | wild _ | const _ | num _ | numx _ | bvlit _ _ | bvx _ _ _
+      | withGuard _ _ | app _ _ | appv _ _ _ =>
+        rcases hm with ⟨c, tail, hcs, hp, hrest⟩
+        subst hcs
+        dsimp only [patEvalItems]
+        rw [PatMatch.patEval_eq hcomp _ c hp, AppvItemsMatch.patEvalItems_eq hcomp rest tail hrest]
+        rfl
 end
 
 private theorem findNodeGo_eq_some {pred : Nat → Bool} {target : Nat}
@@ -1313,18 +1332,18 @@ private theorem findNodeGo_eq_some {pred : Nat → Bool} {target : Nat}
       findNodeGo pred rem idx = some target
   | 0, _, _, _, _ => by omega
   | rem + 1, idx, _, _, huniq => by
-    simp only [findNodeGo]
+    dsimp only [findNodeGo]
     by_cases hp : pred idx = true
     · have heq : idx = target := huniq idx (Nat.le_refl _) (by omega) hp
       subst heq
-      simp [hp]
+      simp only [hp, ↓reduceIte]
     · have hne : idx ≠ target := fun h => by rw [h] at hp; exact hp ht
-      simp only [hp, Bool.false_eq_true, ↓reduceIte]
+      simp only [hp]
       refine findNodeGo_eq_some ht rem (idx + 1) (by omega) (by omega) ?_
       intro j hj1 hj2 hpj
       exact huniq j (by omega) (by omega) hpj
 
-theorem findNodeId_eq_some {bound : Nat} {pred : Nat → Bool} {target : Nat}
+public theorem findNodeId_eq_some {bound : Nat} {pred : Nat → Bool} {target : Nat}
     (hlt : target < bound) (ht : pred target = true)
     (huniq : ∀ j, j < bound → pred j = true → j = target) :
     findNodeId bound pred = some target := by
@@ -1335,85 +1354,102 @@ theorem findNodeId_eq_some {bound : Nat} {pred : Nat → Bool} {target : Nat}
 mutual
   /-- On a hash-consed `DagView` (`dag.HashConsedOn bound`), `PatMatch dag σ p cur` with
   `cur < bound` implies `patEvalNode dag bound σ p = some cur`. -/
-  theorem PatMatch.patEvalNode_eq {dag : DagView} {bound : Nat}
+  public theorem PatMatch.patEvalNode_eq {dag : DagView} {bound : Nat}
       (hhc : dag.HashConsedOn bound) {σ : Subst} :
       ∀ (p : Pat) (cur : Nat),
         PatMatch dag σ p cur → cur < bound → patEvalNode dag bound σ p = some cur
-    | .var _, _, h, _ => by
-      dsimp [PatMatch] at h
-      simpa [patEvalNode] using h
-    | .wild _, _, h, _ => by
-      dsimp [PatMatch] at h
-      simpa [patEvalNode] using h
+    | .var _, _, h, _ => h
+    | .wild _, _, h, _ => h
     | .const c, cur, ⟨hnc, hop, hsz⟩, hlt => by
       have hnil : (dag.nodeArgs cur).toList = [] :=
         Array.toList_eq_nil_iff.mpr (Array.eq_empty_of_size_eq_zero hsz)
-      have his : isAppNode dag c [] cur = true := by simp [isAppNode, hnc, hop, hnil]
+      have his : isAppNode dag c [] cur = true := by
+        unfold isAppNode
+        simp only [hnc, hop, hnil, beq_self_eq_true, Bool.and_self]
       exact findNodeId_eq_some hlt his fun j hj hjp => hhc.app_unique j cur c [] hj hlt hjp his
-    | .num _, _, ⟨_, _, _, h⟩, _ => by simpa [patEvalNode] using h
+    | .num _, _, ⟨_, _, _, h⟩, _ => h
     | .numx e, cur, ⟨v, he, hbw, hsz, hc⟩, hlt => by
-      simp only [patEvalNode, he]
+      dsimp only [patEvalNode]
+      rw [he]
+      dsimp only
       have his : isIntLitNode dag (Int.ofNat v) cur = true := by
-        simp [isIntLitNode, hbw, hsz, hc]
+        dsimp only [isIntLitNode]
+        simp only [hbw, hsz, hc, beq_self_eq_true, Bool.and_self]
       exact findNodeId_eq_some hlt his fun j hj hjp =>
         hhc.intLit_unique j cur (Int.ofNat v) hj hlt hjp his
-    | .bvlit _ _, _, ⟨_, _, _, _, _, _, _, _, _, h, _⟩, _ => by
-      simpa [patEvalNode] using h
+    | .bvlit _ _, _, ⟨_, _, _, _, _, _, _, _, _, h, _⟩, _ => h
     | .bvx k e1 e2, cur, ⟨w, z, he, hbw, hsz, hc⟩, hlt => by
-      simp only [patEvalNode, he]
+      dsimp only [patEvalNode]
+      rw [he]
+      dsimp only
       have hwpos : 0 < w := evalBvx_width_pos he
       have his : isBvLitNode dag w z cur = true := by
-        simp [isBvLitNode, hwpos, hbw, hsz, hc]
+        dsimp only [isBvLitNode]
+        simp only [hwpos, decide_true, hbw, hsz, hc, beq_self_eq_true, Bool.and_self]
       exact findNodeId_eq_some hlt his fun j hj hjp =>
         hhc.bvLit_unique j cur w z hj hlt hjp his
-    | .withGuard _ body, cur, ⟨_, hb⟩, hlt => by
-      simpa [patEvalNode] using PatMatch.patEvalNode_eq hhc body cur hb hlt
+    | .withGuard _ body, cur, ⟨_, hb⟩, hlt =>
+      PatMatch.patEvalNode_eq hhc body cur hb hlt
     | .list _, _, h, _ => False.elim h
     | .app op args, cur, ⟨hnc, hop, hl⟩, hlt => by
       have hch : ∀ c ∈ (dag.nodeArgs cur).toList, c < bound := hhc.closed cur hlt
       have hargs :=
         PatListMatch.patEvalNodeArgs_eq hhc args (dag.nodeArgs cur).toList hl hch
-      simp only [patEvalNode, hargs]
+      dsimp only [patEvalNode]
+      rw [hargs]
+      dsimp only
       have his : isAppNode dag op (dag.nodeArgs cur).toList cur = true := by
-        simp [isAppNode, hnc, hop]
+        dsimp only [isAppNode]
+        simp only [hnc, hop, beq_self_eq_true, Bool.and_self]
       exact findNodeId_eq_some hlt his fun j hj hjp =>
         hhc.app_unique j cur op _ hj hlt hjp his
     | .appv op se items, cur, ⟨children, hdecomp, hi⟩, hlt => by
       rcases hdecomp with ⟨rfl, hnil⟩ | ⟨rfl, rfl⟩ | ⟨hlen, hnc, hop, hargs⟩
       · have h0 : ∀ c ∈ ([] : List Nat), c < bound := by intro _ h; cases h
         have hitems := AppvItemsMatch.patEvalNodeItems_eq hhc items [] hi h0
-        simp only [patEvalNode, hitems]
+        dsimp only [patEvalNode]
+        rw [hitems]
         exact findNodeId_eq_some hlt hnil fun j hj hjp => hhc.nil_unique j cur op hj hlt hjp hnil
       · have h1 : ∀ c ∈ [cur], c < bound := by
           intro c hc
           simp only [List.mem_singleton] at hc
           omega
         have hitems := AppvItemsMatch.patEvalNodeItems_eq hhc items [cur] hi h1
-        simp [patEvalNode, hitems]
+        dsimp only [patEvalNode]
+        rw [hitems]
+        rfl
       · have hch : ∀ c ∈ children, c < bound := by
           rw [← hargs]
           exact hhc.closed cur hlt
         have hitems := AppvItemsMatch.patEvalNodeItems_eq hhc items children hi hch
-        simp only [patEvalNode, hitems]
+        dsimp only [patEvalNode]
+        rw [hitems]
         have his : isAppNode dag op children cur = true := by
-          simp [isAppNode, hnc, hop, hargs]
+          unfold isAppNode
+          simp only [hnc, hop, hargs, beq_self_eq_true, Bool.and_self]
         cases children with
-        | nil => simp at hlen
+        | nil =>
+          rcases hlen with h2 | ⟨h1, _⟩
+          · exact False.elim (Nat.not_succ_le_zero _ h2)
+          · cases h1
         | cons c0 rest =>
           cases rest with
           | nil =>
             have hse : se = false := by
               rcases hlen with h2 | ⟨_, hs⟩
-              · simp at h2
+              · exact False.elim (Nat.not_succ_le_zero _ (Nat.le_of_succ_le_succ h2))
               · exact hs
-            simp only [hse, Bool.false_eq_true, ↓reduceIte]
+            dsimp only
+            rw [hse]
+            simp only [Bool.false_eq_true, ↓reduceIte]
             exact findNodeId_eq_some hlt his fun j hj hjp =>
               hhc.app_unique j cur op [c0] hj hlt hjp his
           | cons c1 rest' =>
+            dsimp only
             exact findNodeId_eq_some hlt his fun j hj hjp =>
               hhc.app_unique j cur op (c0 :: c1 :: rest') hj hlt hjp his
 
-  theorem PatListMatch.patEvalNodeArgs_eq {dag : DagView} {bound : Nat}
+  public theorem PatListMatch.patEvalNodeArgs_eq {dag : DagView} {bound : Nat}
       (hhc : dag.HashConsedOn bound) {σ : Subst} :
       ∀ (ps : List Pat) (cs : List Nat),
         PatListMatch dag σ ps cs →
@@ -1425,82 +1461,34 @@ mutual
     | p :: ps, c :: cs, ⟨hp, hps⟩, hmem => by
       have hc : c < bound := hmem c (.head _)
       have hcs : ∀ x ∈ cs, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeArgs, PatMatch.patEvalNode_eq hhc p c hp hc,
+      dsimp only [patEvalNodeArgs]
+      rw [PatMatch.patEvalNode_eq hhc p c hp hc,
         PatListMatch.patEvalNodeArgs_eq hhc ps cs hps hcs]
 
-  theorem AppvItemsMatch.patEvalNodeItems_eq {dag : DagView} {bound : Nat}
+  public theorem AppvItemsMatch.patEvalNodeItems_eq {dag : DagView} {bound : Nat}
       (hhc : dag.HashConsedOn bound) {σ : Subst} :
       ∀ (items : List Pat) (cs : List Nat),
         AppvItemsMatch dag σ items cs →
         (∀ c ∈ cs, c < bound) →
         patEvalNodeItems dag bound σ items = some cs
     | [], cs, h, _ => by subst h; rfl
-    | .list _ :: rest, cs, ⟨slice, tail, hcs, hl, hrest⟩, hmem => by
-      subst hcs
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (List.mem_append_right _ hx)
-      simp [patEvalNodeItems, hl, AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .var r :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.var r) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .wild w :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.wild w) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .const k :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.const k) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .num r :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.num r) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .numx e :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.numx e) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .bvlit rv rw :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.bvlit rv rw) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .bvx k e1 e2 :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.bvx k e1 e2) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .withGuard g b :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.withGuard g b) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .app op as :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.app op as) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
-    | .appv op se is :: rest, cs, ⟨c, tail, hcs, hp, hrest⟩, hmem => by
-      subst hcs
-      have hc : c < bound := hmem c (.head _)
-      have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
-      simp [patEvalNodeItems, PatMatch.patEvalNode_eq hhc (.appv op se is) c hp hc,
-        AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
+    | p :: rest, cs, hm, hmem => by
+      cases p with
+      | list l =>
+        rcases hm with ⟨slice, tail, hcs, hl, hrest⟩
+        subst hcs
+        have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (List.mem_append_right _ hx)
+        dsimp only [patEvalNodeItems]
+        rw [hl, AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
+      | var _ | wild _ | const _ | num _ | numx _ | bvlit _ _ | bvx _ _ _
+      | withGuard _ _ | app _ _ | appv _ _ _ =>
+        rcases hm with ⟨c, tail, hcs, hp, hrest⟩
+        subst hcs
+        have hc : c < bound := hmem c (.head _)
+        have htail : ∀ x ∈ tail, x < bound := fun x hx => hmem x (.tail _ hx)
+        dsimp only [patEvalNodeItems]
+        rw [PatMatch.patEvalNode_eq hhc _ c hp hc,
+          AppvItemsMatch.patEvalNodeItems_eq hhc rest tail hrest htail]
 end
 
 end LeanQbe.T.Examples.Cpc.Rare
-
-end

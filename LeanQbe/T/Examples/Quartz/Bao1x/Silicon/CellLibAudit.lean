@@ -54,6 +54,7 @@ def sha256_stdcellsRtlV              : String :=
 def sha256_mbdffV                    : String :=
   "a112c50daf1200892447ef9d132be9ebb1ec6acab0b13642d13575e97b4c4cff"
 
+/-- Complete list of all `6` pinned TCB artifact paths and their expected SHA-256 hex digests. -/
 def pinnedArtifactDigests : List (String × String) :=
   [ ("vex-redacted-clean.v",
       sha256_vexRedactedClean)
@@ -68,6 +69,7 @@ def pinnedArtifactDigests : List (String × String) :=
   , ("vex-sim/lib/netlist/mbdff.v",
       sha256_mbdffV) ]
 
+/-- Check that `s` is a valid 64-character lowercase hexadecimal SHA-256 digest string. -/
 def isHex64 (s : String) : Bool :=
   s.length == 64 && s.toList.all fun c => ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f')
 
@@ -77,10 +79,13 @@ theorem pinnedArtifactDigests_wellFormed :
 
 /-! ## 2. Explicit Cell-Inventory & Library Well-Formedness -/
 
+/-- Check that a list of cell/pin names contains no duplicate entries. -/
 def hasNoDups : List String → Bool
   | [] => true
   | x :: rest => if rest.contains x then false else hasNoDups rest
 
+/-- Structural well-formedness check for a combinational standard-cell specification:
+distinct input/output pin names, non-empty outputs, and all equation inputs declared. -/
 def combCellWf : CellKind → Bool
   | .comb spec =>
     hasNoDups spec.inputs && !(spec.outputs.isEmpty) &&
@@ -121,6 +126,7 @@ theorem stdCellsSeqPrim_category_counts :
 
 /-! ## 3. Combinational Primitive Truth-Table Sanity (`StdCells51`) -/
 
+/-- Evaluate a single output pin of a combinational cell in `tsmcLibPure` under pin map `env`. -/
 def evalCombOut (cellName outPin : String) (env : String → Bool) : Option Bool :=
   match tsmcLibPure.lookup cellName with
   | some (.comb spec) => (spec.outputs.find? (fun o => o.1 == outPin)).map fun o => o.2.eval env
@@ -146,6 +152,8 @@ theorem stdCells51_key_gates_truth_table (a b c : Bool) :
 
 /-! ## 4. Sequential Primitive & Wrapper Truth-Table / Sanity Theorems -/
 
+/-- Build a minimal single-lane `ElabFlop` fixture for truth-table verification of sequential
+primitives and wrappers via `evalFlopNext`. -/
 def mkTestFlop (name : String) (dId qId : NetId)
     (enConds : List ElabEnable := []) (rst : ElabReset := {})
     (clkPol : ClockPolarity := .posedge) : ElabFlop :=
@@ -176,8 +184,7 @@ theorem sdfqd_scan_truth_table (clkActive d si se curQ : Bool) :
   cases clkActive <;> cases d <;> cases si <;> cases se <;> cases curQ <;> rfl
 
 /-- `SDFKCSND` composite sync clear/set wrapper (`INVD(SN) -> OR2D(D, ~SN) -> AN2D(ds, CN) ->
-SDFD`):
-verifies Caveat A (`SE = 1` overrides `CN = 0, SN = 0`) and `CN` dominance over `SN`. -/
+SDFD`): verifies that scan-enable (`SE = 1`) overrides `CN = 0, SN = 0` and `CN` dominates `SN`. -/
 theorem sdfkcsnd_wrapper_truth_table (clkActive d si se cn sn curQ : Bool) :
     let env : NetId → Bool | 0 => if se then si else (d || !sn) && cn | _ => false
     evalFlopNext clkActive env (mkTestFlop "u_sdfkcsnd" 0 1) curQ =

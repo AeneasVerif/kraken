@@ -52,41 +52,38 @@ public theorem specs_sigs :
 
 public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl he)))))
-  have hCl : Γ.Sat Spec.Clause.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr he)))))
-  have hDn : Γ.Sat Spec.Dense.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
-  have hLim : Γ.Sat Spec.Limits.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
+  have hAr : Γ.Sat Spec.Arena.specs := hDeps.left.left.left.left.left
+  have hCl : Γ.Sat Spec.Clause.specs := hDeps.left.left.left.left.right
+  have hDn : Γ.Sat Spec.Dense.specs := hDeps.left.left.left.right
+  have hLim : Γ.Sat Spec.Limits.specs := hDeps.left.left.right
+  have hExt := hDeps.right
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
     Env.Sat.has hCl
       (e := ⟨"kissat_assign_unit", [i64, i32], [.bool], Spec.Clause.assignUnitSpec, true⟩)
-      (by simp [Spec.Clause.specs]) (by xfree)
+      (List.mem_of_getElem? (i := 4) rfl) (by xfree)
   have hAddBin : Γ.Has "kissat_new_binary_clause" Spec.Clause.addBinTopSpec :=
     Env.Sat.has hCl
       (e := ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64], Spec.Clause.addBinTopSpec, true⟩)
-      (by simp [Spec.Clause.specs]) (by xfree)
+      (List.mem_of_getElem? (i := 3) rfl) (by xfree)
   have hFlushU := Spec.Dense.has_kissat_dense_flush_units hDn
   have hMarkRem := Spec.Dense.has_kissat_forward_mark_removed_clause hDn
   have hDec : Γ.Has "kissat_dec_clause_count" Spec.Limits.decClauseCountSpec :=
     Env.Sat.has hLim
       (e := ⟨"kissat_dec_clause_count", [i64, i32], [], Spec.Limits.decClauseCountSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+      (List.mem_of_getElem? (i := 13) rfl) (by xfree)
   have hMarkAdd : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
     Env.Sat.has hLim
       (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+      (List.mem_of_getElem? (i := 14) rfl) (by xfree)
   have hFactorFlush : Γ.Has "kissat_factor_flush_large" Spec.Watch.factorFlushLargeSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_factor_flush_large", [i64], [], Spec.Watch.factorFlushLargeSpec, true⟩)
-      (by simp [deps]) (by unfold Spec.Watch.factorFlushLargeSpec; xfree)
+      (List.mem_of_getElem? (i := 0) rfl) (by unfold Spec.Watch.factorFlushLargeSpec; xfree)
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
-      (by simp [deps]) pushWatchSpec_xfree
+      (List.mem_of_getElem? (i := 1) rfl) pushWatchSpec_xfree
   have hDedup := Spec.Forward.has_kissat_remove_duplicated_binaries hOwn
   have hFlushL := Spec.Forward.has_kissat_forward_flush_large hOwn
   have hRec := Spec.Forward.has_kissat_forward_reconnect_irredundant hOwn

@@ -18,10 +18,10 @@ every declaration name and namespace (`LeanQbe.T.Rega`). Includes:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T
 namespace Rega
+
+@[expose] public section
 
 /-! ## Generic Kill Rule and Multi-Granule Slot Updates -/
 
@@ -240,6 +240,10 @@ def findFlagFor (I : Isa) (R : List (SymArg × RegLoc I.Reg I.VReg I.Cond))
   R.findSome? fun (sa', rl) =>
     match rl with | .flag c => if symArgEq sa' sa then some c else none | _ => none
 
+end
+
+public section
+
 def findSlotFor (nslots : Nat) (slots : Trie SlotEntry) (sa : SymArg) : Option (Nat × SlotWidth) :=
   let rec go (i : Nat) : Nat → Option (Nat × SlotWidth)
     | 0 => none
@@ -252,6 +256,10 @@ def findSlotFor (nslots : Nat) (slots : Trie SlotEntry) (sa : SymArg) : Option (
       | some (.vec w sas) => if sas.any (symArgEq · sa) then some (i, w) else go (i + 1) fuel
       | none => go (i + 1) fuel
   go 0 nslots
+
+end
+
+@[expose] public section
 
 def findScalarSlotFor (nslots : Nat) (slots : Trie SlotEntry) (sa : SymArg) : Option Nat :=
   let rec go (i : Nat) : Nat → Option Nat
@@ -377,6 +385,10 @@ def vecOnlyNonScrHoldsVar (I : Isa) (R : List (SymArg × RegLoc I.Reg I.VReg I.C
     | _ => true) &&
   R.any (fun (sa', rl) => symArgEq sa' sa && regLocEq rl (.vec v))
 
+end
+
+public section
+
 def locRematBlocked (I : Isa) (st : SymState I) (pend : List (SymArg × I.Loc)) (r : I.Reg) :
     Bool :=
   pend.any fun (sa, d') =>
@@ -388,6 +400,10 @@ def locRematBlocked (I : Isa) (st : SymState I) (pend : List (SymArg × I.Loc)) 
       | some (.addImm64 base _) => regOnlyNonScrHoldsVar I st.regs (.var base) r
       | _ => false
     | _ => false
+
+end
+
+@[expose] public section
 
 def slotOverlapBlocked (I : Isa) (nslots : Nat) (st : SymState I) (sa : SymArg)
     (i k : Nat) : Bool :=
@@ -1177,6 +1193,8 @@ def shuffle (I : Isa) (nslots : Nat) (saved : List I.Reg) (st : SymState I)
     | none => none
     | some (code, st') =>
       if tgts.all fun (sa, loc) => holdsLoc I st' sa loc then some (code, st') else none
+
+end
 
 end Rega
 end LeanQbe.T

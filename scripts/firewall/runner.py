@@ -41,6 +41,7 @@ from .rules_modsys import (
     check_m4_proof_public_imports,
     check_m5_import_all_repo_wide,
     check_m6_hub_and_leaf_tests,
+    check_rb64_a7_firewall,
 )
 
 
@@ -327,6 +328,14 @@ def run_audit(
         violations=m5_viols,
         report_only=False,
     )
+    a7_files, a7_viols = check_rb64_a7_firewall(root, all_modsys_files, cache)
+    a7_report = LeakGroupReport(
+        leak_id="A7",
+        label="RB64 A7-cleanliness (`0` `FastInterp.{Instr,CallBank,Fuse*,Pack64*}` outside bridge)",
+        files=a7_files,
+        violations=a7_viols,
+        report_only=False,
+    )
     if modsys or modsys_report_only:
         m1_files, m1_viols = check_m1_exec_meta_firewall(
             root, cache, all_files=all_modsys_files, path_exists=path_exists
@@ -378,10 +387,11 @@ def run_audit(
                     violations=m6_viols,
                     report_only=False,
                 ),
+                a7_report,
             ]
         )
     else:
-        reports.extend([h1_report, m5_report])
+        reports.extend([h1_report, m5_report, a7_report])
     return reports
 
 

@@ -65,7 +65,7 @@ private def checkArmAstRoundtrip (ins : Instr) : Except String (BitVec 32 × Str
 
 private def runStraightLineArmAst (init : MachineData) (ins : Instr) :
     Except String MachineData :=
-  let dummyLabels : Labels := { label _ := 0 }
+  let dummyLabels : Labels := { label? _ := some 0 }
   let p : Std.Rco Int64 := ⟨0x1000, 0x1004⟩
   let rec drain (h : UInt64) : Effects → Except String MachineData
     | .done st => .ok st.data

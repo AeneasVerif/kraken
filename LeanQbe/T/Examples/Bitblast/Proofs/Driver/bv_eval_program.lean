@@ -19,6 +19,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_eval_program` against `bvEval
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
@@ -32,6 +33,8 @@ open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 /-- Header-move-polymorphic WP soundness proof for `bv_eval_program`. -/
 public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
@@ -91,7 +94,7 @@ public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
                 have hnn := hok0.nn_lt
                 simp only [hok0.hdr_nn, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi32,
                   Nat.mod_eq_of_lt hnn] at *
-                omega
+                c0_grind
               have hni32 : (BitVec.ofNat 32 i).toNat < cfg.n_nodes := by
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi32]; exact hi_lt
               refine wp_call_of_spec _ _ (hNode _ _ _ _ ?_)
@@ -113,7 +116,7 @@ public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
                           show (1 : BitVec 32).toNat = 1 from rfl,
                           Nat.mod_eq_of_lt hi32, Nat.mod_eq_of_lt hi1_32]
                       rw [hi_eq32]
-                      refine ih (i + 1, hdr2, g2, so2, aw2, hts2, lp2) m2 (by omega)
+                      refine ih (i + 1, hdr2, g2, so2, aw2, hts2, lp2) m2 (by c0_grind)
                         ⟨hi_lt, hoom2, hpp2, hnc2.trans hnc1, hrt2.trans hrt1,
                           Aig.extends_trans hext1 hext2, ?_, fun hall => ?_, hm2⟩
                       · simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi32] using hinv2
@@ -129,10 +132,10 @@ public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
                         by_cases hki : k = i
                         · subst hki
                           rw [list_getD_set_self _ _ _ (by rw [hinv1.ws_ok.so_len]; exact hi_lt),
-                            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega :
+                            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by c0_grind :
                               u32At progBytes (nodesOff cfg.n_vars hdr.n_cwords.toNat + 5 * k +
                                 2) % 2 < 2 ^ 32)]
-                        · rw [list_getD_set_ne (Ne.symm hki)]; exact hprev1 k (by omega)
+                        · rw [list_getD_set_ne (Ne.symm hki)]; exact hprev1 k (by c0_grind)
                   · tactic =>
                       have hret_false : ret = false := by cases ret <;> first | rfl | contradiction
                       exact hQ false hdr2 g2 so2 aw2 hts2 lp2 m2 hok2 haig2
@@ -150,7 +153,7 @@ public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
                 have hnn := hok0.nn_lt
                 simp only [hok0.hdr_nn, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi32,
                   Nat.mod_eq_of_lt hnn] at *
-                omega
+                c0_grind
               subst hi_eq
               exact hQ true hdr1 g1 so1 aw1 hts1 lp1 ml hinv1.ws_ok hinv1.aig_inv hext1 hrt1
                 (fun _ => ⟨hoom1, hinv1⟩) (fun hall => ⟨rfl, hconst1 hall⟩) hml1

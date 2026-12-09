@@ -117,7 +117,14 @@ llvm_ar = tc_dir / "bin/llvm-ar"
 ar_bin = str(llvm_ar) if llvm_ar.is_file() else (shutil.which("llvm-ar") or shutil.which("ar") or "ar")
 
 local_ir = root / ".lake/build/ir"
-warm_ir = pathlib.Path.home() / ".cache/lean-qbe/warm-main-wt/.lake/build/ir"
+warm_wt_env = os.environ.get("WARM_MAIN_CACHE_WT", "").strip()
+if warm_wt_env:
+    warm_wt = pathlib.Path(warm_wt_env)
+else:
+    xdg_cache = os.environ.get("XDG_CACHE_HOME", "").strip()
+    cache_root = pathlib.Path(xdg_cache) if xdg_cache else (pathlib.Path.home() / ".cache")
+    warm_wt = cache_root / "lean-qbe" / "warm-main-wt"
+warm_ir = warm_wt / ".lake/build/ir"
 
 git_idx = load_git_freshness_index(root)
 _imp_cache: dict[str, list] = {}

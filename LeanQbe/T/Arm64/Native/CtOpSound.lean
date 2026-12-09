@@ -733,11 +733,9 @@ private theorem ctCheckBl_sound {target : ConstExpr} {res : InstrStepResult}
         have hspv := hlow.2.1; rw [hsp] at hspv
         have hlr : BitVec.ofInt 64 p.upper.toInt = p.upper.toBitVec :=
           (int64_toBitVec_eq_ofInt p.upper).symm
-        refine ⟨rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, hlow.2.2.1, rfl, rfl⟩
+        refine ⟨rfl, rfl, rfl, rfl, ?_, ?_, hlr, hlr, ?_, hlow.2.2.1, rfl, rfl⟩
         · simpa [Reg64s.setRegOrZr, Reg64s.setRegOrZr64, reg64s_SP_setXReg] using hspv.1
         · simpa [Reg64s.setRegOrZr, Reg64s.setRegOrZr64, reg64s_SP_setXReg] using hspv.2
-        · simp [Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setXReg, Reg64s.getXReg, hlr]
-        · simp [Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setXReg, Reg64s.getXReg, hlr]
         · intro r hne
           simpa [Reg64s.setRegOrZr, Reg64s.setRegOrZr64, reg64s_getXReg_setXReg,
             xreg_beq_false hne] using hlow.1 r

@@ -22,6 +22,8 @@ of all 14 C0 functions of `vsb1HostMod`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Sym
 
@@ -107,7 +109,7 @@ private theorem rollback_copy_wp {Γ : Env} (hCopy : Γ.Has "vsb1_copy_u32" vsb1
       array (t := i32) (work + 262144#64) permWs ⋆ array (t := i32) (work + 327680#64) markWs ⋆
       array (t := i32) (work + 393216#64) seenWs ⋆ R,
       by unfold Vsb1WorkSlices at hm; framecalc using hm,
-      by rw [hlens.1]; omega, htotLeCs, by rw [hlens.1]; decide, by omega, ?_⟩)
+      by rw [hlens.1]; wnf_omega, htotLeCs, by rw [hlens.1]; decide, by wnf_omega, ?_⟩)
   intro outR mR houtRL htkR _ hmR
   sym => fsteps; tactic =>
     have houtRL16 : outR.length = 16384 := houtRL.trans hlens.1
@@ -144,8 +146,8 @@ private theorem rollback_reset_copy_wp {Γ : Env}
       array (t := i32) (work + 131072#64) ordWs ⋆ array (t := i32) (work + 327680#64) markWs ⋆
       array (t := i32) (work + 393216#64) seenWs ⋆ R,
       by unfold Vsb1WorkSlices at hm; framecalc using hm,
-      by rw [hnvEq]; exact hnv8192, by rw [hnvEq, hlens.2.2.2.1]; omega,
-      by rw [hnvEq, hlens.2.2.2.2.1]; omega,
+      by rw [hnvEq]; exact hnv8192, by rw [hnvEq, hlens.2.2.2.1]; wnf_omega,
+      by rw [hnvEq, hlens.2.2.2.2.1]; wnf_omega,
       by rw [hlens.2.2.2.1]; decide, by rw [hlens.2.2.2.2.1]; decide, ?_⟩)
   intro suppR permR m1 hsuppRL hpermRL _ hm1
   exact rollback_copy_wp hCopy
@@ -255,16 +257,16 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
           Vsb1WorkSlices work outL' offsWs ord1 suppL' permL' markL' seenL' ⋆ R) m') → J ys m') :
     wp Γ Q X (vsb1GenCallsExpr cnf cert work nvBv nClsBv totWBv nOrdBv cpos g
       sposBv tposBv iposBv nSuppBv nTouchBv sbpLenBv needBv J) ml := by
-  have hcert60 : certs.length < 2 ^ 60 := by have := ctx.hcert32; omega
+  have hcert60 : certs.length < 2 ^ 60 := by have := ctx.hcert32; wnf_omega
   have hnv8192 := ctx.hnv8192; have hnvBvNat := ctx.hnvBvNat
   refine wp_call_of_spec _ _ (ctx.hLoadGen
     (cert, sposBv, nSuppBv, nvBv, work + 196608#64, work + 262144#64, ()) ml _ X
     ⟨certs, suppL, permL, array (t := i32) cnf cs ⋆ array (t := i32) work outL ⋆
       array (t := i32) (work + 65536#64) offsWs ⋆ array (t := i32) (work + 131072#64) ord1 ⋆
       array (t := i32) (work + 327680#64) markL ⋆ array (t := i32) (work + 393216#64) seenL ⋆ R,
-      by unfold Vsb1WorkSlices at hml; framecalc using hml, by omega,
-      by rw [hnvBvNat]; exact hnv8192, by rw [hnvBvNat, hlL.2.2.2.1]; omega,
-      by rw [hnvBvNat, hlL.2.2.2.2.1]; omega, hcert60, by rw [hlL.2.2.2.1]; decide,
+      by unfold Vsb1WorkSlices at hml; framecalc using hml, by wnf_omega,
+      by rw [hnvBvNat]; exact hnv8192, by rw [hnvBvNat, hlL.2.2.2.1]; wnf_omega,
+      by rw [hnvBvNat, hlL.2.2.2.2.1]; wnf_omega, hcert60, by rw [hlL.2.2.2.1]; decide,
       by rw [hlL.2.2.2.2.1]; decide, by rw [hnvBvNat]; exact hidL, ?_⟩)
   intro rLoad suppG permG mG hsuppGL hpermGL hrLoad01 hmG hloadOk; clear hml
   sym =>
@@ -285,9 +287,9 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
             array (t := i32) (work + 65536#64) offsWs ⋆ array (t := i32) (work + 131072#64) ord1 ⋆
             array (t := i32) (work + 262144#64) permG ⋆
             array (t := i32) (work + 327680#64) markL ⋆ R,
-            by framecalc using hmG, by omega, by rw [hnvBvNat]; exact hnv8192,
-            by rw [hsuppGL, hnvBvNat, hlL.2.2.2.1]; omega,
-            by rw [hnvBvNat, hlL.2.2.2.2.2.2]; omega, hcert60,
+            by framecalc using hmG, by wnf_omega, by rw [hnvBvNat]; exact hnv8192,
+            by rw [hsuppGL, hnvBvNat, hlL.2.2.2.1]; wnf_omega,
+            by rw [hnvBvNat, hlL.2.2.2.2.2.2]; wnf_omega, hcert60,
             by rw [hsuppGL, hlL.2.2.2.1]; decide, by rw [hlL.2.2.2.2.2.2]; decide, ?_⟩)
         intro rBij seenG mB hseenGL hrBij01 hmB; clear hmG
         have hlGB : Vsb1SliceLens outL offsWs ord1 suppG permG markL seenG :=
@@ -306,8 +308,8 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                   nv0, (cs.getD 3 0#32).toNat, F0, R,
                   by unfold Vsb1WorkSlices; framecalc using hmB, hlGB, hnv8192,
                   by rw [ctx.hnClsBvNat]; exact ctx.hnClsLe, ctx.htot4, ctx.htotCs,
-                  by have := ctx.hcs16384; omega,
-                  by omega, hcert60, by rw [ctx.hnClsBvNat]; exact ctx.hscan,
+                  by have := ctx.hcs16384; wnf_omega,
+                  by wnf_omega, hcert60, by rw [ctx.hnClsBvNat]; exact ctx.hscan,
                   hpermGBnd, hidG, hmzL, ?_⟩)
               intro rCls markG mC hmarkGL16 hrCls01 hmzG hmC hclsOk; clear hmB
               have hlGC : Vsb1SliceLens outL offsWs ord1 suppG permG markG seenG :=
@@ -332,8 +334,9 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                           array (t := i32) (work + 327680#64) markG ⋆
                           array (t := i32) (work + 393216#64) seenG ⋆ R,
                         by unfold Vsb1WorkSlices at hmC; framecalc using hmC,
-                        by rw [hlGC.2.2.1]; omega, by omega, by rw [hlGC.2.2.2.1]; omega,
-                        by rw [hlGC.2.2.2.2.1]; omega, by rw [hlGC.2.2.1]; decide, hcert60,
+                        by rw [hlGC.2.2.1]; wnf_omega, by wnf_omega,
+                        by rw [hlGC.2.2.2.1]; wnf_omega,
+                        by rw [hlGC.2.2.2.2.1]; wnf_omega, by rw [hlGC.2.2.1]; decide, hcert60,
                         by rw [hlGC.2.2.2.1]; decide, ctx.hordBnd, hidG, ?_⟩)
                     intro rPref hrPref01 hprefOk
                     sym =>
@@ -355,7 +358,8 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                                 array (t := i32) (work + 393216#64) seenG ⋆ R,
                               by unfold Vsb1WorkSlices at hmC
                                  framecalc using hmC,
-                              hlGC.1, hlGC.2.2.1, hlGC.2.2.2.2.1, by omega, by omega, hcert60,
+                              hlGC.1, hlGC.2.2.1, hlGC.2.2.2.2.1, by wnf_omega, by wnf_omega,
+                              hcert60,
                               hsbp1, hinvL.mv_le, hnv8192, hdecL, ctx.hordBnd, hpermGBnd, hidxSl,
                               ?_⟩)
                           intro rEmit outNext mE houtNextL hrEmit01 hmE hemitOk; clear hmC
@@ -381,16 +385,16 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                                     array (t := i32) (work + 327680#64) markG ⋆
                                     array (t := i32) (work + 393216#64) seenG ⋆ R,
                                     by framecalc using hmE, by rw [hnvBvNat]; exact hnv8192,
-                                    by rw [hlGE.2.2.2.1, hnvBvNat]; omega,
-                                    by rw [hlGE.2.2.2.2.1, hnvBvNat]; omega,
+                                    by rw [hlGE.2.2.2.1, hnvBvNat]; wnf_omega,
+                                    by rw [hlGE.2.2.2.2.1, hnvBvNat]; wnf_omega,
                                     by rw [hlGE.2.2.2.1]; decide, by rw [hlGE.2.2.2.2.1]; decide,
                                     ?_⟩)
                                 intro suppN permN mN hsuppNL hpermNL hidN hmN; clear hmE
                                 have hg1 : (g + 1).toNat = g.toNat + 1 := bv64_add_toNat g 1
-                                  (by show g.toNat + 1 < 2 ^ 64; omega)
+                                  (by show g.toNat + 1 < 2 ^ 64; wnf_omega)
                                 sym =>
                                   fsteps
-                                  · tactic => omega
+                                  · tactic => wnf_omega
                                   · tactic =>
                                       rw [hnvBvNat] at hidN
                                       let pairs :=
@@ -406,7 +410,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                                         ⟨houtNextL, hlGE.2.1, hlGE.2.2.1,
                                           hsuppNL.trans hlGE.2.2.2.1,
                                           hpermNL.trans hlGE.2.2.2.2.1, hlGE.2.2.2.2.2⟩,
-                                        by omega, hdecNext,
+                                        by wnf_omega, hdecNext,
                                         vsb1StreamInv_step hinvL hpresG hordPref hpB, hidN, hmzG,
                                         by unfold Vsb1WorkSlices
                                            framecalc using hmN⟩
@@ -428,13 +432,13 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
       nv0, F0, R, hm, hlens, hcwords, hcert32, hcs16384, hnv8192, hdec, hscan, hQ⟩
   obtain ⟨hcs4, _, htot4, htotCs, hnClsLe, _, hnvBvNat, hnClsBvNat, htotWBvNat⟩ :=
     Common.cnf1_hdr_bvs hlens.2.1 hdec hscan
-  have hcert60 : certs.length < 2 ^ 60 := by omega
+  have hcert60 : certs.length < 2 ^ 60 := by wnf_omega
   unfold Func.wp vsb1_verify_and_emit_body
   sym =>
     fsteps_nogrp; ftactic =>
-      let nvBv := BitVec.setWidth 64 (cs[4 / 4]'(by omega))
-      let nClsBv := BitVec.setWidth 64 (cs[8 / 4]'(by omega))
-      let totWBv := BitVec.setWidth 64 (cs[12 / 4]'(by omega))
+      let nvBv := BitVec.setWidth 64 (cs[4 / 4]'(by wnf_omega))
+      let nClsBv := BitVec.setWidth 64 (cs[8 / 4]'(by wnf_omega))
+      let totWBv := BitVec.setWidth 64 (cs[12 / 4]'(by wnf_omega))
       change nvBv.toNat = nv0 at hnvBvNat
       change nClsBv.toNat = (cs.getD 2 0#32).toNat at hnClsBvNat
       change totWBv.toNat = (cs.getD 3 0#32).toNat at htotWBvNat
@@ -444,8 +448,8 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
           array (t := i32) (work + 262144#64) permWs ⋆ array (t := i32) (work + 327680#64) markWs ⋆
           array (t := i32) (work + 393216#64) seenWs ⋆ R,
           by unfold Vsb1WorkSlices at hm; framecalc using hm,
-          by rw [htotWBvNat, hlens.1]; omega, by rw [htotWBvNat]; exact htotCs,
-          by rw [hlens.1]; decide, by omega, ?_⟩)
+          by rw [htotWBvNat, hlens.1]; wnf_omega, by rw [htotWBvNat]; exact htotCs,
+          by rw [hlens.1]; decide, by wnf_omega, ?_⟩)
       intro out0 m0 hout0L htk0 _ hm0; clear hm
       have hout0L16 : out0.length = 16384 := hout0L.trans hlens.1
       rw [htotWBvNat] at htk0
@@ -461,23 +465,19 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
         fsteps_nogrp; ftactic =>
           rename_i hc4 _ _ hnOrdLeNv0
           have hQ := hQ_box.2; clear hQ_box
-          have hcert4 : 4 ≤ certs.length := by change ¬ cwords.toNat < 4 at hc4; omega
-          let nOrdBv := BitVec.setWidth 64 (certs[4 / 4]'(by omega))
-          let nGensBv := BitVec.setWidth 64 (certs[8 / 4]'(by omega))
-          simp only [getElem_eq_getD_u32, bv32_toNat_mod64, show (4 : Nat) / 4 = 1 from rfl]
-            at hnOrdLeNv0
+          have hcert4 : 4 ≤ certs.length := by change ¬ cwords.toNat < 4 at hc4; wnf_omega
+          let nOrdBv := BitVec.setWidth 64 (certs[1]'(by wnf_omega))
+          let nGensBv := BitVec.setWidth 64 (certs[2]'(by wnf_omega))
+          simp only [getElem_eq_getD_u32, bv32_toNat_mod64] at hnOrdLeNv0
           have hnOrdNat : nOrdBv.toNat ≤ nv0 := by
             dsimp only [nOrdBv]
-            rw [bv_setWidth64_toNat, getElem_eq_getD_u32 certs _ (by omega),
-              show (4 : Nat) / 4 = 1 from rfl]; omega
+            rw [bv_setWidth64_toNat, getElem_eq_getD_u32 certs 1 (by wnf_omega)]; wnf_omega
           have h4OrdCond := hc
-          simp only [getElem_eq_getD_u32, show (4 : Nat) / 4 = 1 from rfl,
-            show (4 : BitVec 64).toNat = 4 from rfl] at h4OrdCond
+          simp only [getElem_eq_getD_u32, show (4 : BitVec 64).toNat = 4 from rfl] at h4OrdCond
           have _ := (certs.getD 1 0#32).isLt
           have h4OrdLe : 4 + nOrdBv.toNat ≤ certs.length := by
             dsimp only [nOrdBv]
-            rw [bv_setWidth64_toNat, getElem_eq_getD_u32 certs _ (by omega),
-              show (4 : Nat) / 4 = 1 from rfl]; omega
+            rw [bv_setWidth64_toNat, getElem_eq_getD_u32 certs 1 (by wnf_omega)]; wnf_omega
           refine wp_call_of_spec _ _ (hCheckOrd
             (cert, nOrdBv, nvBv, work + 131072#64, work + 393216#64, ()) m0 _ X
             ⟨certs, ordWs, seenWs, array (t := i32) work out0 ⋆ array (t := i32) cnf cs ⋆
@@ -486,7 +486,8 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
               array (t := i32) (work + 262144#64) permWs ⋆
               array (t := i32) (work + 327680#64) markWs ⋆ R,
               by unfold Vsb1WorkSlices at hm0w; framecalc using hm0w,
-              h4OrdLe, by rw [hlens.2.2.1]; omega, by rw [hnvBvNat, hlens.2.2.2.2.2.2]; omega,
+              h4OrdLe, by rw [hlens.2.2.1]; wnf_omega,
+              by rw [hnvBvNat, hlens.2.2.2.2.2.2]; wnf_omega,
               hcert60, by rw [hlens.2.2.1]; decide, by rw [hlens.2.2.2.2.2.2]; decide, ?_⟩)
           intro rOrd ord1 seen1 m1 hord1L hseen1L hrOrd01 hm1 hordOk
           clear hm0w retInit0
@@ -504,7 +505,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                 have hordBnd : ∀ q < nOrdBv.toNat, (ord1.getD q 0#32).toNat < nv0 := by
                   rw [← hnvBvNat]; exact hordOk hrOrd1
                 have h2nvEq : (nvBv * 2#64).toNat = 2 * nv0 := by
-                  rw [BitVec.toNat_mul, hnvBvNat, show (2#64).toNat = 2 from rfl]; omega
+                  rw [BitVec.toNat_mul, hnvBvNat, show (2#64).toNat = 2 from rfl]; wnf_omega
                 refine wp_call_of_spec _ _ (hReset
                   (work + 196608#64, work + 262144#64, nvBv, ()) m1 _ X
                   ⟨suppWs, permWs, array (t := i32) cert certs ⋆ array (t := i32) work out0 ⋆
@@ -513,8 +514,8 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                     array (t := i32) (work + 65536#64) offsWs ⋆
                     array (t := i32) (work + 327680#64) markWs ⋆ R,
                     by framecalc using hm1, by rw [hnvBvNat]; exact hnv8192,
-                    by rw [hnvBvNat, hlens.2.2.2.1]; omega,
-                    by rw [hnvBvNat, hlens.2.2.2.2.1]; omega,
+                    by rw [hnvBvNat, hlens.2.2.2.1]; wnf_omega,
+                    by rw [hnvBvNat, hlens.2.2.2.2.1]; wnf_omega,
                     by rw [hlens.2.2.2.1]; decide, by rw [hlens.2.2.2.2.1]; decide, ?_⟩)
                 intro supp1 perm1 m2 hsupp1L hperm1L hid1 hm2; clear hm1
                 sym =>
@@ -526,7 +527,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                         array (t := i32) work out0 ⋆ array (t := i32) (work + 131072#64) ord1 ⋆
                         array (t := i32) (work + 393216#64) seen1 ⋆ array (t := i32) cnf cs ⋆
                         array (t := i32) (work + 65536#64) offsWs ⋆ R,
-                        by framecalc using hm2, by rw [h2nvEq, hlens.2.2.2.2.2.1]; omega,
+                        by framecalc using hm2, by rw [h2nvEq, hlens.2.2.2.2.2.1]; wnf_omega,
                         by rw [hlens.2.2.2.2.2.1]; decide, ?_⟩)
                     intro mark1 m3 hmark1L hmark1Z hm3; clear hm2
                     rw [h2nvEq] at hmark1Z; rw [hnvBvNat] at hid1
@@ -584,83 +585,52 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                               · tactic => exact hrb
                               · tactic => exact hrb
                               · ftactic =>
-                                  have hcposLe : ¬ cwords.toNat < cpos.toNat := ‹_›
-                                  have hcposRem : ¬ (2 ^ 64 - cpos.toNat + cwords.toNat) % 2 ^ 64 <
-                                      (3 : BitVec 64).toNat := ‹_›
+                                  rename_i hcposLe hcposRem _ hb2 hb3 _ hb5
                                   have hcpos3 : cpos.toNat + 3 ≤ certs.length := by
                                     change ¬ (2 ^ 64 - cpos.toNat + cwords.toNat) % 2 ^ 64 < 3
                                       at hcposRem
-                                    omega
-                                  have hb2 : ¬ (cs[4 / 4]'(by omega)).toNat % 2 ^ 64 <
-                                    certs[(cpos.toNat + 0) % 2 ^ 64 *
-                                      (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat % 2 ^ 64 := ‹_›
-                                  have hb3 : ¬ (cs[8 / 4]'(by omega)).toNat % 2 ^ 64 <
-                                    certs[(cpos.toNat + 1) % 2 ^ 64 *
-                                      (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat % 2 ^ 64 := ‹_›
-                                  have hb5 : ¬ (64 : BitVec 64).toNat <
-                                    certs[(cpos.toNat + 2) % 2 ^ 64 *
-                                      (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat % 2 ^ 64 := ‹_›
+                                    wnf_omega
                                   simp only [getElem_eq_getD_u32, bv32_toNat_mod64,
-                                    show (4 : Nat) / 4 = 1 from rfl,
-                                    show (8 : Nat) / 4 = 2 from rfl,
-                                    (by omega : (cpos.toNat + 0) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                      2 ^ 64 / 4 = cpos.toNat),
-                                    (by omega : (cpos.toNat + 1) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                      2 ^ 64 / 4 = cpos.toNat + 1),
-                                    (by omega : (cpos.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                      2 ^ 64 / 4 = cpos.toNat + 2),
-                                    show (2 : BitVec 64).toNat = 2 from rfl,
-                                    show (3 : BitVec 64).toNat = 3 from rfl,
-                                    show (64 : BitVec 64).toNat = 64 from rfl] at hb2 hb3 hb5 hc
-                                  have hidxC0Eq : ((cpos + 0#64) * 4#64).toNat / 4 = cpos.toNat :=
-                                    by rw [idx32_add_bv cpos 0#64
-                                        (by change cpos.toNat + 0 < 2 ^ 60; omega)]
-                                       change cpos.toNat + 0 = cpos.toNat; omega
-                                  have hidxC1Eq :
-                                      ((cpos + 1#64) * 4#64).toNat / 4 = cpos.toNat + 1 := by
-                                    rw [idx32_add_bv cpos 1#64
-                                      (by change cpos.toNat + 1 < 2 ^ 60; omega)]; rfl
-                                  have hidxC2Eq :
-                                      ((cpos + 2#64) * 4#64).toNat / 4 = cpos.toNat + 2 := by
-                                    rw [idx32_add_bv cpos 2#64
-                                      (by change cpos.toNat + 2 < 2 ^ 60; omega)]; rfl
+                                    show (2 : Val i64).toNat = 2 from rfl,
+                                    show (3 : Val i64).toNat = 3 from rfl,
+                                    show (64 : Val i64).toNat = 64 from rfl] at hb2 hb3 hb5 hc
                                   let nSuppBv := BitVec.setWidth 64
-                                    (certs[((cpos + 0#64) * 4#64).toNat / 4]'(by omega))
+                                    (certs[cpos.toNat]'(by wnf_omega))
                                   let nTouchBv := BitVec.setWidth 64
-                                    (certs[((cpos + 1#64) * 4#64).toNat / 4]'(by omega))
+                                    (certs[cpos.toNat + 1]'(by wnf_omega))
                                   let sbpLenBv := BitVec.setWidth 64
-                                    (certs[((cpos + 2#64) * 4#64).toNat / 4]'(by omega))
+                                    (certs[cpos.toNat + 2]'(by wnf_omega))
                                   have hnS0 : nSuppBv.toNat = (certs.getD cpos.toNat 0#32).toNat :=
                                     by dsimp only [nSuppBv]; rw [bv_setWidth64_toNat,
-                                        getElem_idx_eq_getD certs (by omega) (by omega) hidxC0Eq]
+                                        getElem_eq_getD_u32 certs _ (by wnf_omega)]
                                   have hnT0 :
                                       nTouchBv.toNat = (certs.getD (cpos.toNat + 1) 0#32).toNat :=
                                     by dsimp only [nTouchBv]; rw [bv_setWidth64_toNat,
-                                        getElem_idx_eq_getD certs (by omega) (by omega) hidxC1Eq]
+                                        getElem_eq_getD_u32 certs _ (by wnf_omega)]
                                   have hsL0 :
                                       sbpLenBv.toNat = (certs.getD (cpos.toNat + 2) 0#32).toNat :=
                                     by dsimp only [sbpLenBv]; rw [bv_setWidth64_toNat,
-                                        getElem_idx_eq_getD certs (by omega) (by omega) hidxC2Eq]
+                                        getElem_eq_getD_u32 certs _ (by wnf_omega)]
                                   let sposBv := cpos + 3#64
                                   let tposBv := sposBv + nSuppBv * 2#64
                                   let iposBv := tposBv + nTouchBv * 2#64
                                   let needBv := 3#64 + nSuppBv * 2#64 + nTouchBv * 2#64 + sbpLenBv
                                   have hsposNat : sposBv.toNat = cpos.toNat + 3 :=
                                     bv64_add_toNat cpos 3#64
-                                      (by show cpos.toNat + 3 < 2 ^ 64; omega)
+                                      (by show cpos.toNat + 3 < 2 ^ 64; wnf_omega)
                                   have htposNat :
                                       tposBv.toNat = cpos.toNat + 3 + 2 * nSuppBv.toNat := by
-                                    have hmS := bv64_mul2_toNat nSuppBv (by omega)
+                                    have hmS := bv64_mul2_toNat nSuppBv (by wnf_omega)
                                     dsimp only [tposBv]
-                                    rw [bv64_add_toNat sposBv _ (by omega), hsposNat, hmS]
+                                    rw [bv64_add_toNat sposBv _ (by wnf_omega), hsposNat, hmS]
                                   have hiposNat : iposBv.toNat =
                                       cpos.toNat + 3 + 2 * nSuppBv.toNat + 2 * nTouchBv.toNat := by
-                                    have hmT := bv64_mul2_toNat nTouchBv (by omega)
+                                    have hmT := bv64_mul2_toNat nTouchBv (by wnf_omega)
                                     dsimp only [iposBv]
-                                    rw [bv64_add_toNat tposBv _ (by omega), htposNat, hmT]
+                                    rw [bv64_add_toNat tposBv _ (by wnf_omega), htposNat, hmT]
                                   have hneedFit : cpos.toNat + 3 + 2 * nSuppBv.toNat +
                                       2 * nTouchBv.toNat + sbpLenBv.toNat ≤ certs.length := by
-                                    omega
+                                    wnf_omega
                                   exact vsb1_gen_calls_wp (needBv := needBv) hctx hlL hgLt hdecL
                                     hinvL hidL hmzL hml hsposNat htposNat hiposNat hneedFit
                                     (fun ys m' hmeas hinv => ih ys m' hmeas hinv)

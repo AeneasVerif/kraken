@@ -757,51 +757,58 @@ theorem c0BitSetFi6Spec_xfree : Spec.XFree c0BitSetFi6Spec := fun _ _ _ _ _ h =>
 
 theorem has_c0_swar_popcnt64 {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_swar_popcnt64" c0SwarPopcnt64Spec :=
-  h.has (e := e_c0_swar_popcnt64) (by simp [specs]) c0SwarPopcnt64Spec_xfree
+  h.has (e := e_c0_swar_popcnt64)
+    (List.mem_of_getElem? (i := 0) rfl) c0SwarPopcnt64Spec_xfree
 
 theorem has_c0_bitset_clear {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_clear" c0BitSetClearSpec :=
-  h.has (e := e_c0_bitset_clear) (by simp [specs]) c0BitSetClearSpec_xfree
+  h.has (e := e_c0_bitset_clear)
+    (List.mem_of_getElem? (i := 1) rfl) c0BitSetClearSpec_xfree
 
 theorem has_c0_bitset_init {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_init" c0BitSetInitSpec :=
-  h.has (e := e_c0_bitset_init) (by simp [specs]) c0BitSetInitSpec_xfree
+  h.has (e := e_c0_bitset_init) (List.mem_of_getElem? (i := 2) rfl) c0BitSetInitSpec_xfree
 
 theorem has_c0_bitset_test {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_test" c0BitSetTestSpec :=
-  h.has (e := e_c0_bitset_test) (by simp [specs]) c0BitSetTestSpec_xfree
+  h.has (e := e_c0_bitset_test) (List.mem_of_getElem? (i := 3) rfl) c0BitSetTestSpec_xfree
 
 theorem has_c0_bitset_set {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_set" c0BitSetSetSpec :=
-  h.has (e := e_c0_bitset_set) (by simp [specs]) c0BitSetSetSpec_xfree
+  h.has (e := e_c0_bitset_set) (List.mem_of_getElem? (i := 4) rfl) c0BitSetSetSpec_xfree
 
 theorem has_c0_bitset_clr {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_clr" c0BitSetClrSpec :=
-  h.has (e := e_c0_bitset_clr) (by simp [specs]) c0BitSetClrSpec_xfree
+  h.has (e := e_c0_bitset_clr) (List.mem_of_getElem? (i := 5) rfl) c0BitSetClrSpec_xfree
 
 theorem has_c0_bitset_count {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_count" c0BitSetCountSpec :=
-  h.has (e := e_c0_bitset_count) (by simp [specs]) c0BitSetCountSpec_xfree
+  h.has (e := e_c0_bitset_count)
+    (List.mem_of_getElem? (i := 6) rfl) c0BitSetCountSpec_xfree
 
 theorem has_c0_bitset_next_set {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_next_set" c0BitSetNextSetSpec :=
-  h.has (e := e_c0_bitset_next_set) (by simp [specs]) c0BitSetNextSetSpec_xfree
+  h.has (e := e_c0_bitset_next_set)
+    (List.mem_of_getElem? (i := 7) rfl) c0BitSetNextSetSpec_xfree
 
 theorem has_c0_bitset_union {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_union" c0BitSetUnionSpec :=
-  h.has (e := e_c0_bitset_union) (by simp [specs]) c0BitSetUnionSpec_xfree
+  h.has (e := e_c0_bitset_union)
+    (List.mem_of_getElem? (i := 8) rfl) c0BitSetUnionSpec_xfree
 
 theorem has_c0_bitset_inter {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_inter" c0BitSetInterSpec :=
-  h.has (e := e_c0_bitset_inter) (by simp [specs]) c0BitSetInterSpec_xfree
+  h.has (e := e_c0_bitset_inter)
+    (List.mem_of_getElem? (i := 9) rfl) c0BitSetInterSpec_xfree
 
 theorem has_c0_bitset_exec {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_exec" c0BitSetExecSpec :=
-  h.has (e := e_c0_bitset_exec) (by simp [specs]) c0BitSetExecSpec_xfree
+  h.has (e := e_c0_bitset_exec)
+    (List.mem_of_getElem? (i := 10) rfl) c0BitSetExecSpec_xfree
 
 theorem has_c0_bitset_fi6 {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bitset_fi6" c0BitSetFi6Spec :=
-  h.has (e := e_c0_bitset_fi6) (by simp [specs]) c0BitSetFi6Spec_xfree
+  h.has (e := e_c0_bitset_fi6) (List.mem_of_getElem? (i := 11) rfl) c0BitSetFi6Spec_xfree
 
 end
 

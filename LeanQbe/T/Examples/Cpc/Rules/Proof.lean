@@ -163,14 +163,12 @@ def StepRuleSound (R : StepRulePred) : Prop :=
 structure ReplayScope where
   startStep : Nat
   hypTid    : TermId
-  deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Abstract L3 replay state across `CERT.STEP` transitions. -/
 structure ReplayState where
   stepIdx : Nat
   facts   : Array (Option TermId)
   scopes  : List ReplayScope
-  deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Initial L3 replay state before step `0`. -/
 def ReplayState.init : ReplayState :=
@@ -180,25 +178,6 @@ def ReplayState.init : ReplayState :=
 def ScopeStackWf : Nat → List ReplayScope → Prop
   | _, [] => True
   | bound, sc :: rest => sc.startStep < bound ∧ ScopeStackWf sc.startStep rest
-
-/-- All open scope hypotheses opened at or before fact index `j` hold in `M`. -/
-def ActiveScopeHyps (p : Prob) (c : Cert) (M : Model (dagSig p c))
-    (scopes : List ReplayScope) (j : Nat) : Prop :=
-  ∀ sc ∈ scopes, sc.startStep ≤ j → dagHolds p c M sc.hypTid
-
-/-- All currently open scope hypotheses hold in `M`. -/
-def AllScopeHyps (p : Prob) (c : Cert) (M : Model (dagSig p c))
-    (scopes : List ReplayScope) : Prop :=
-  ∀ sc ∈ scopes, dagHolds p c M sc.hypTid
-
-/-- L3 replay invariant: fact table length matches `stepIdx`, scope stack is strictly ordered,
-and every live fact `j` holds in `M` under all open scopes opened at or before `j`. -/
-def ReplayInv (p : Prob) (c : Cert) (M : Model (dagSig p c)) (st : ReplayState) : Prop :=
-  st.facts.size = st.stepIdx ∧
-  ScopeStackWf st.stepIdx st.scopes ∧
-  (∀ j tid, st.facts[j]? = some (some tid) →
-    tid.toNat < dagTotalNodes p c ∧
-    (ActiveScopeHyps p c M st.scopes j → dagHolds p c M tid))
 
 /-- Resolve premise `FactId`s against `st.facts`, enforcing strict causality (`pf < st.stepIdx`)
 and liveness (`st.facts[pf]? = some (some tid)`). -/
@@ -296,6 +275,29 @@ abbrev stripCertSteps (c : Cert) : Cert :=
     header := { c.header with nSteps := 0, stepWords := 0 }
     steps := #[] }
 
+end
+
+public section
+deriving instance DecidableEq, Repr, BEq, Inhabited for ReplayScope, ReplayState
+
+/-- All open scope hypotheses opened at or before fact index `j` hold in `M`. -/
+def ActiveScopeHyps (p : Prob) (c : Cert) (M : Model (dagSig p c))
+    (scopes : List ReplayScope) (j : Nat) : Prop :=
+  ∀ sc ∈ scopes, sc.startStep ≤ j → dagHolds p c M sc.hypTid
+
+/-- All currently open scope hypotheses hold in `M`. -/
+def AllScopeHyps (p : Prob) (c : Cert) (M : Model (dagSig p c))
+    (scopes : List ReplayScope) : Prop :=
+  ∀ sc ∈ scopes, dagHolds p c M sc.hypTid
+
+/-- L3 replay invariant: fact table length matches `stepIdx`, scope stack is strictly ordered,
+and every live fact `j` holds in `M` under all open scopes opened at or before `j`. -/
+def ReplayInv (p : Prob) (c : Cert) (M : Model (dagSig p c)) (st : ReplayState) : Prop :=
+  st.facts.size = st.stepIdx ∧
+  ScopeStackWf st.stepIdx st.scopes ∧
+  (∀ j tid, st.facts[j]? = some (some tid) →
+    tid.toNat < dagTotalNodes p c ∧
+    (ActiveScopeHyps p c M st.scopes j → dagHolds p c M tid))
 end
 
 /-! ## 3. Thin `Cpc.Dag.*` Bridges (`<= std3`, zero duplicated DAG proofs) -/

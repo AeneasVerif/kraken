@@ -14,6 +14,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=../scripts/common.sh
+source "$ROOT/scripts/common.sh"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-bench.XXXXXX")}"
 mkdir -p "$OUT"
 QBE_SRC="${QBE_SRC:-$ROOT/qbe}"
@@ -50,7 +52,7 @@ if [ "$HAS_QBE_ABLATION" = "1" ]; then
   rm -rf "$OUT/qbe-src"
   cp -r "$QBE_SRC" "$OUT/qbe-src"
 
-  python3 - "$OUT/qbe-src" <<'PY'
+  python3 -B - "$OUT/qbe-src" <<'PY'
 import sys, pathlib
 d = pathlib.Path(sys.argv[1])
 
@@ -151,10 +153,14 @@ check_row() { # $1 = label, $2 $3 $4 $5 = result hashes: UF (call), UF (inline),
 
 echo ""
 echo "== 3. C baselines (gcc -O2, clang -O2)"
+CLANG_BIN="$(leanqbe_resolve_clang "$ROOT")"
+CLANG_EXTRA=()
+leanqbe_clang_extra_flags_array CLANG_EXTRA "$CLANG_BIN" "$ROOT"
+CLANG_CMD=("$CLANG_BIN" ${CLANG_EXTRA[@]+"${CLANG_EXTRA[@]}"})
 timeout 60 gcc -std=c11 -O2 -DUF_IN_C bench/uf_bench.c -o "$OUT/uf_gcc"
-timeout 60 clang -std=c11 -O2 -DUF_IN_C bench/uf_bench.c -o "$OUT/uf_clang"
+timeout 60 "${CLANG_CMD[@]}" -std=c11 -O2 -DUF_IN_C bench/uf_bench.c -o "$OUT/uf_clang"
 timeout 60 gcc -std=c11 -O2 bench/lrat_bench.c bench/lrat_trim_bedrock2.c -o "$OUT/lrat_gcc"
-timeout 60 clang -std=c11 -O2 bench/lrat_bench.c bench/lrat_trim_bedrock2.c -o "$OUT/lrat_clang"
+timeout 60 "${CLANG_CMD[@]}" -std=c11 -O2 bench/lrat_bench.c bench/lrat_trim_bedrock2.c -o "$OUT/lrat_clang"
 
 echo "| Compiler / Variant | UF (call) ms | UF (inline) ms |UF insns| LRAT (full) ms | LRAT (rup) ms |LRAT insns| Hash check |"
 echo "|---|---:|---:|---:|---:|---:|---:|---|"

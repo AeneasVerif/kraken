@@ -35,7 +35,6 @@ abbrev NetId := Nat
 inductive NetSig where
   | const (val : Bool)
   | net (id : NetId)
-  deriving DecidableEq, Repr, Inhabited
 
 namespace NetSig
 
@@ -65,7 +64,6 @@ inductive CombNetExpr where
   | or (a b : CombNetExpr)
   | xor (a b : CombNetExpr)
   | ite (cond t f : CombNetExpr)
-  deriving DecidableEq, Repr, Inhabited
 
 namespace CombNetExpr
 
@@ -95,14 +93,12 @@ end CombNetExpr
 structure CombNetDriver where
   outId : NetId
   expr : CombNetExpr
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Elaborated enable condition `(enSig == enActive) || teSig?`. -/
 structure ElabEnable where
   enSig : NetSig
   enActive : Bool
   teSig? : Option NetSig := none
-  deriving DecidableEq, Repr, Inhabited
 
 namespace ElabEnable
 
@@ -130,7 +126,6 @@ structure ElabReset where
   setSig? : Option NetSig := none
   setActive : Bool := true
   setVal : Bool := true
-  deriving DecidableEq, Repr, Inhabited
 
 namespace ElabReset
 
@@ -151,7 +146,6 @@ structure ElabFlop where
   rst : ElabReset
   rootClock : NetSig
   clkPol : ClockPolarity
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Fully elaborated flat bit-level netlist ready for simulation or AIG lowering. -/
 structure ElabNetlist where
@@ -161,7 +155,19 @@ structure ElabNetlist where
   flops : Array ElabFlop
   drivers : List CombNetDriver
   blackboxes : List BlackboxIface := []
-  deriving Repr, Inhabited
+
+deriving instance DecidableEq, Inhabited for
+  NetSig, CombNetExpr, CombNetDriver, ElabEnable, ElabReset, ElabFlop
+deriving instance Inhabited for ElabNetlist
+
+end
+
+public section
+deriving instance Repr for
+  NetSig, CombNetExpr, CombNetDriver, ElabEnable, ElabReset, ElabFlop, ElabNetlist
+end
+
+@[expose] public section
 
 /-- Initial net valuation mapping primary inputs (`inp`) and flop `Q` outputs (`st`). -/
 def initEnv (nl : ElabNetlist) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size)
@@ -214,39 +220,6 @@ def evalNetlistNext (clkActive : Bool) (nl : ElabNetlist) (inp : Bits nl.piIds.s
     (st : Bits nl.flops.size) : Bits nl.flops.size :=
   let env := evalDrivers (initEnv nl inp st) nl.drivers
   fun j => evalFlopNext clkActive env nl.flops[j] (st j)
-
-/-- True iff flop `f` is driven by a dynamic (non-constant) root clock net. -/
-def ElabFlop.hasDynamicClock (f : ElabFlop) : Bool :=
-  f.rootClock.isDynamic
-
-/-- True iff every flop in `nl` is driven by a dynamic (non-constant) root clock net. -/
-def checkDynamicClocks (nl : ElabNetlist) : Bool :=
-  nl.flops.toList.all ElabFlop.hasDynamicClock
-
-/-- Strict single-clock-domain check: rejects BOTH constant-clocked flops (`.CLK(1'b0)` /
-`.CLK(1'b1)`, S5-04) AND multi-clock / mixed-polarity domains. -/
-def checkSingleDynamicClockDomain (nl : ElabNetlist) : Bool :=
-  match nl.flops.toList with
-  | [] => true
-  | f0 :: rest =>
-    f0.hasDynamicClock &&
-    rest.all fun f =>
-      f.hasDynamicClock && f.rootClock == f0.rootClock && f.clkPol == f0.clkPol
-
-/-- Hardware-faithful clock-aware flop next-state semantics (closes S5-04):
-a flop whose `rootClock` is tied to a constant (`.const b`) never sees a clock edge
-(`clkActive && f.rootClock.isDynamic = false`), so clocked `D`/sync-reset updates hold `curQ`
-while asynchronous reset/preset overrides still fire immediately. -/
-def evalFlopNextClockAware (clkActive : Bool) (env : NetId → Bool) (f : ElabFlop)
-    (curQ : Bool) : Bool :=
-  evalFlopNext (clkActive && f.rootClock.isDynamic) env f curQ
-
-/-- Direct netlist next-state evaluation respecting constant-tied clocks
-(`evalFlopNextClockAware`). -/
-def evalNetlistNextClockAware (clkActive : Bool) (nl : ElabNetlist) (inp : Bits nl.piIds.size)
-    (st : Bits nl.flops.size) : Bits nl.flops.size :=
-  let env := evalDrivers (initEnv nl inp st) nl.drivers
-  fun j => evalFlopNextClockAware clkActive env nl.flops[j] (st j)
 
 /-- Direct netlist primary-output evaluation. -/
 def evalNetlistOut (nl : ElabNetlist) (inp : Bits nl.piIds.size)
@@ -454,6 +427,43 @@ def lowerElabToAig (nl : ElabNetlist) :
   let outLits := nl.poSigs.map (lowerNetSig lm1)
   .ok (g2, nextLits, outLits)
 
+end
+
+public section
+
+/-- True iff flop `f` is driven by a dynamic (non-constant) root clock net. -/
+def ElabFlop.hasDynamicClock (f : ElabFlop) : Bool :=
+  f.rootClock.isDynamic
+
+/-- True iff every flop in `nl` is driven by a dynamic (non-constant) root clock net. -/
+def checkDynamicClocks (nl : ElabNetlist) : Bool :=
+  nl.flops.toList.all ElabFlop.hasDynamicClock
+
+/-- Strict single-clock-domain check: rejects BOTH constant-clocked flops (`.CLK(1'b0)` /
+`.CLK(1'b1)`, S5-04) AND multi-clock / mixed-polarity domains. -/
+def checkSingleDynamicClockDomain (nl : ElabNetlist) : Bool :=
+  match nl.flops.toList with
+  | [] => true
+  | f0 :: rest =>
+    f0.hasDynamicClock &&
+    rest.all fun f =>
+      f.hasDynamicClock && f.rootClock == f0.rootClock && f.clkPol == f0.clkPol
+
+/-- Hardware-faithful clock-aware flop next-state semantics (closes S5-04):
+a flop whose `rootClock` is tied to a constant (`.const b`) never sees a clock edge
+(`clkActive && f.rootClock.isDynamic = false`), so clocked `D`/sync-reset updates hold `curQ`
+while asynchronous reset/preset overrides still fire immediately. -/
+def evalFlopNextClockAware (clkActive : Bool) (env : NetId → Bool) (f : ElabFlop)
+    (curQ : Bool) : Bool :=
+  evalFlopNext (clkActive && f.rootClock.isDynamic) env f curQ
+
+/-- Direct netlist next-state evaluation respecting constant-tied clocks
+(`evalFlopNextClockAware`). -/
+def evalNetlistNextClockAware (clkActive : Bool) (nl : ElabNetlist) (inp : Bits nl.piIds.size)
+    (st : Bits nl.flops.size) : Bits nl.flops.size :=
+  let env := evalDrivers (initEnv nl inp st) nl.drivers
+  fun j => evalFlopNextClockAware clkActive env nl.flops[j] (st j)
+
 /-- Lower one flip-flop lane's next-state function respecting constant-tied clocks (S5-04):
 if `f.rootClock` is `.const _`, clocked capture and sync resets are permanently disabled
 (`effEnLit := 0`) so the flop holds `curLit`, while async preset/reset overrides still fire. -/
@@ -511,19 +521,31 @@ private theorem combNetExpr_eval_congr (e : CombNetExpr) (env1 env2 : NetId → 
     (h : ∀ id ∈ e.deps, env1 id = env2 id) : e.eval env1 = e.eval env2 := by
   induction e with
   | const _ => rfl
-  | net id => exact h id (by simp [CombNetExpr.deps])
+  | net id => exact h id (List.mem_singleton.mpr rfl)
   | not e ih =>
-    simp only [CombNetExpr.eval]; congr 1
-    exact ih (fun id hid => h id (by simpa [CombNetExpr.deps] using hid))
-  | and a b iha ihb | or a b iha ihb | xor a b iha ihb =>
-    simp only [CombNetExpr.eval]
-    rw [iha (fun id hid => h id (by simp [CombNetExpr.deps, hid])),
-        ihb (fun id hid => h id (by simp [CombNetExpr.deps, hid]))]
+    change (!CombNetExpr.eval env1 e) = (!CombNetExpr.eval env2 e)
+    exact congrArg Bool.not (ih fun id hid => h id hid)
+  | and a b iha ihb =>
+    change (CombNetExpr.eval env1 a && CombNetExpr.eval env1 b) =
+      (CombNetExpr.eval env2 a && CombNetExpr.eval env2 b)
+    rw [iha (fun id hid => h id (List.mem_append.mpr (Or.inl hid))),
+        ihb (fun id hid => h id (List.mem_append.mpr (Or.inr hid)))]
+  | or a b iha ihb =>
+    change (CombNetExpr.eval env1 a || CombNetExpr.eval env1 b) =
+      (CombNetExpr.eval env2 a || CombNetExpr.eval env2 b)
+    rw [iha (fun id hid => h id (List.mem_append.mpr (Or.inl hid))),
+        ihb (fun id hid => h id (List.mem_append.mpr (Or.inr hid)))]
+  | xor a b iha ihb =>
+    change (CombNetExpr.eval env1 a ^^ CombNetExpr.eval env1 b) =
+      (CombNetExpr.eval env2 a ^^ CombNetExpr.eval env2 b)
+    rw [iha (fun id hid => h id (List.mem_append.mpr (Or.inl hid))),
+        ihb (fun id hid => h id (List.mem_append.mpr (Or.inr hid)))]
   | ite c t f ihc iht ihf =>
-    simp only [CombNetExpr.eval]
-    rw [ihc (fun id hid => h id (by simp [CombNetExpr.deps, hid])),
-        iht (fun id hid => h id (by simp [CombNetExpr.deps, hid])),
-        ihf (fun id hid => h id (by simp [CombNetExpr.deps, hid]))]
+    change (if CombNetExpr.eval env1 c then CombNetExpr.eval env1 t else CombNetExpr.eval env1 f) =
+      (if CombNetExpr.eval env2 c then CombNetExpr.eval env2 t else CombNetExpr.eval env2 f)
+    rw [ihc (fun id hid => h id (List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl hid))))),
+        iht (fun id hid => h id (List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inr hid))))),
+        ihf (fun id hid => h id (List.mem_append.mpr (Or.inr hid)))]
 
 public theorem evalDrivers_preserves (env : NetId → Bool) (ds : List CombNetDriver)
     (k : NetId) (hk : !(ds.any (fun d => d.outId == k)) = true) :
@@ -544,7 +566,10 @@ public theorem evalDrivers_fixpoint (env : NetId → Bool) (ds : List CombNetDri
   induction ds generalizing env with
   | nil => intro d hd; cases hd
   | cons d0 ds ih =>
-    simp only [isTopoDrivers, Bool.and_eq_true] at htopo
+    change ((!(ds.any fun d' => d'.outId == d0.outId) &&
+      d0.expr.deps.all fun dep => dep != d0.outId && !(ds.any fun d' => d'.outId == dep)) &&
+      isTopoDrivers ds) = true at htopo
+    rw [Bool.and_eq_true, Bool.and_eq_true] at htopo
     rcases htopo with ⟨⟨hNoDup, hDeps⟩, hTail⟩
     intro d hd
     rcases List.mem_cons.mp hd with rfl | hmem
@@ -814,53 +839,66 @@ private theorem lowerCombExpr_spec {g g' : Aig} {lm : Array UInt32} {numNets : N
       g'.evalLit ρ out = e.eval env := by
   induction e generalizing g g' out with
   | const v =>
-    cases v <;> simp [lowerCombExpr, CombNetExpr.eval] at h ⊢ <;>
-      rcases h with ⟨rfl, rfl⟩ <;> exact ⟨Aig.extends_rfl g, hm.1, by simp; omega⟩
+    cases v
+    · change Except.ok (g, (0 : UInt32)) = .ok (g', out) at h
+      rcases Except.ok.inj h with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
+      exact ⟨Aig.extends_rfl g, hm.1, by simp; omega,
+        by rw [show g.evalLit ρ 0 = false from by simp]; rfl⟩
+    · change Except.ok (g, (1 : UInt32)) = .ok (g', out) at h
+      rcases Except.ok.inj h with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
+      exact ⟨Aig.extends_rfl g, hm.1, by simp; omega,
+        by rw [show g.evalLit ρ 1 = true from by simp]; rfl⟩
   | net id =>
-    unfold lowerCombExpr at h; rcases h with ⟨rfl, rfl⟩
-    have hg := litMap_getD_spec hm (he id (by simp [CombNetExpr.deps]))
-    exact ⟨Aig.extends_rfl g, hm.1, hg.1, by simpa [CombNetExpr.eval] using hg.2⟩
+    change Except.ok (g, lm.getD id 0) = .ok (g', out) at h
+    rcases Except.ok.inj h with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
+    have hg := litMap_getD_spec hm (he id (List.mem_singleton.mpr rfl))
+    exact ⟨Aig.extends_rfl g, hm.1, hg.1, hg.2⟩
   | not e ih =>
-    unfold lowerCombExpr at h
+    change Except.bind (lowerCombExpr g lm e) (fun p => .ok (p.1, p.2 ^^^ 1)) = .ok (g', out) at h
     cases h1 : lowerCombExpr g lm e with
-    | error err => simp [h1, bind, Except.bind] at h
+    | error err => rw [h1] at h; cases h
     | ok p1 =>
-      simp only [h1, bind, Except.bind, Except.ok.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      have hs := ih hm (fun id hid => he id (by simpa [CombNetExpr.deps] using hid)) h1
+      rw [h1] at h; dsimp only [Except.bind] at h
+      rcases Except.ok.inj h with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
+      have hs := ih hm he h1
       refine ⟨hs.1, hs.2.1, lsr1_xor_one_lt hs.2.2.1, ?_⟩
       rw [Aig.evalLit_xor_one, hs.2.2.2]; rfl
   | and a b iha ihb =>
     exact lowerCombBin_spec hm (fun hw ha hb => emitAnd_spec hw ha hb)
-      (fun hm' => iha hm' (fun id hid => he id (by simp [CombNetExpr.deps, hid])))
-      (fun hm' => ihb hm' (fun id hid => he id (by simp [CombNetExpr.deps, hid]))) h
+      (fun hm' => iha hm' (fun id hid => he id (List.mem_append.mpr (Or.inl hid))))
+      (fun hm' => ihb hm' (fun id hid => he id (List.mem_append.mpr (Or.inr hid)))) h
   | or a b iha ihb =>
     exact lowerCombBin_spec hm (fun hw ha hb => emitOr_spec hw ha hb)
-      (fun hm' => iha hm' (fun id hid => he id (by simp [CombNetExpr.deps, hid])))
-      (fun hm' => ihb hm' (fun id hid => he id (by simp [CombNetExpr.deps, hid]))) h
+      (fun hm' => iha hm' (fun id hid => he id (List.mem_append.mpr (Or.inl hid))))
+      (fun hm' => ihb hm' (fun id hid => he id (List.mem_append.mpr (Or.inr hid)))) h
   | xor a b iha ihb =>
     exact lowerCombBin_spec hm (fun hw ha hb => emitXor_spec hw ha hb)
-      (fun hm' => iha hm' (fun id hid => he id (by simp [CombNetExpr.deps, hid])))
-      (fun hm' => ihb hm' (fun id hid => he id (by simp [CombNetExpr.deps, hid]))) h
+      (fun hm' => iha hm' (fun id hid => he id (List.mem_append.mpr (Or.inl hid))))
+      (fun hm' => ihb hm' (fun id hid => he id (List.mem_append.mpr (Or.inr hid)))) h
   | ite c t f ihc iht ihf =>
-    unfold lowerCombExpr at h
+    change Except.bind (lowerCombExpr g lm c) (fun p1 =>
+      Except.bind (lowerCombExpr p1.1 lm t) (fun p2 =>
+        Except.bind (lowerCombExpr p2.1 lm f) (fun p3 =>
+          emitIte p3.1 p1.2 p2.2 p3.2))) = .ok (g', out) at h
     cases h1 : lowerCombExpr g lm c with
-    | error err => simp [h1, bind, Except.bind] at h
+    | error err => rw [h1] at h; cases h
     | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
-      have hsc := ihc hm (fun id hid => he id (by simp [CombNetExpr.deps, hid])) h1
+      rw [h1] at h; dsimp only [Except.bind] at h
+      have hsc := ihc hm
+        (fun id hid => he id (List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl hid))))) h1
       have hm1 := litMapMatches_extend hsc.1 hsc.2.1 hm
       cases h2 : lowerCombExpr p1.1 lm t with
-      | error err => simp [h2] at h
+      | error err => rw [h2] at h; cases h
       | ok p2 =>
-        simp only [h2] at h
-        have hst := iht hm1 (fun id hid => he id (by simp [CombNetExpr.deps, hid])) h2
+        rw [h2] at h; dsimp only [Except.bind] at h
+        have hst := iht hm1
+          (fun id hid => he id (List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inr hid))))) h2
         cases h3 : lowerCombExpr p2.1 lm f with
-        | error err => simp [h3] at h
+        | error err => rw [h3] at h; cases h
         | ok p3 =>
-          simp only [h3] at h
+          rw [h3] at h; dsimp only [Except.bind] at h
           have hsf := ihf (litMapMatches_extend hst.1 hst.2.1 hm1)
-            (fun id hid => he id (by simp [CombNetExpr.deps, hid])) h3
+            (fun id hid => he id (List.mem_append.mpr (Or.inr hid))) h3
           have hExt23 : p1.1 ≤ p3.1 := Aig.extends_trans hst.1 hsf.1
           have hsi := emitIte_spec hsf.2.1
             (lit_lt_ext hExt23 hsc.2.2.1) (lit_lt_ext hsf.1 hst.2.2.1) hsf.2.2.1 h
@@ -878,14 +916,16 @@ public theorem lowerDrivers_spec {g g' : Aig} {lm lm' : Array UInt32} {numNets :
     g ≤ g' ∧ LitMapMatches g' lm' numNets (evalDrivers env ds) ρ := by
   induction ds generalizing g lm env with
   | nil =>
-    simp [lowerDrivers] at h; rcases h with ⟨rfl, rfl⟩
+    rcases Except.ok.inj h with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
     exact ⟨Aig.extends_rfl g, hm⟩
   | cons d ds ih =>
-    unfold lowerDrivers at h
+    change Except.bind (lowerCombExpr g lm d.expr) (fun p1 =>
+      lowerDrivers p1.1 (if hOut : d.outId < lm.size then lm.set d.outId p1.2 hOut else lm) ds) =
+      .ok (g', lm') at h
     cases h1 : lowerCombExpr g lm d.expr with
-    | error err => simp [h1, bind, Except.bind] at h
+    | error err => rw [h1] at h; cases h
     | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
+      rw [h1] at h; dsimp only [Except.bind] at h
       have hdB := hbounds d List.mem_cons_self
       have hce := lowerCombExpr_spec hm hdB.2 h1
       have hOutLm : d.outId < lm.size := by rw [hm.2.1]; exact hdB.1
@@ -951,14 +991,17 @@ public theorem lowerEnableList_spec {g g' : Aig} {lm : Array UInt32} {numNets : 
       g'.evalLit ρ out = es.all (ElabEnable.eval env) := by
   induction es generalizing g g' out with
   | nil =>
-    simp [lowerEnableList] at h; rcases h with ⟨rfl, rfl⟩
-    exact ⟨Aig.extends_rfl g, hm.1, by simp; omega, by simp⟩
+    rcases Except.ok.inj h with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
+    exact ⟨Aig.extends_rfl g, hm.1, by simp; omega,
+      by rw [show g.evalLit ρ 1 = true from by simp]; rfl⟩
   | cons e es ih =>
-    unfold lowerEnableList at h
+    change Except.bind (lowerEnable g lm e) (fun p1 =>
+      Except.bind (lowerEnableList p1.1 lm es) (fun p2 => emitAnd p2.1 p1.2 p2.2)) =
+      .ok (g', out) at h
     cases h1 : lowerEnable g lm e with
-    | error err => simp [h1, bind, Except.bind] at h
+    | error err => rw [h1] at h; cases h
     | ok p1 =>
-      simp only [h1, bind, Except.bind] at h
+      rw [h1] at h; dsimp only [Except.bind] at h
       have hs1 := lowerEnable_spec hm (hes e List.mem_cons_self) h1
       cases h2 : lowerEnableList p1.1 lm es with
       | error err => simp [h2] at h
@@ -1103,8 +1146,9 @@ public theorem lowerFlopTail_spec {g0 g1 g' : Aig} {lm : Array UInt32} {numNets 
             (by simpa [rLit, rvLit] using h)
           refine ⟨Aig.extends_trans h15 hs6.1, hs6.2.1, hs6.2.2.1, ?_⟩
           rw [hs6.2.2.2, hs3.2.2.2]
-          unfold evalFlopNext evalOptActive
-          cases f.rst.kind <;> cases f.rst.setKind <;> simp
+          dsimp only [evalFlopNext, evalOptActive]
+          cases f.rst.kind <;> cases f.rst.setKind <;>
+            cases f.rst.sig? <;> cases f.rst.setSig? <;> simp
 
 public theorem getD_push_lt (acc : Array UInt32) (v : UInt32) {k : Nat} (hk : k < acc.size) :
     (acc.push v).getD k 0 = acc.getD k 0 := by
@@ -1184,7 +1228,7 @@ private theorem initLitMap_matches (nl : ElabNetlist)
     LitMapMatches g0 (initLitMap nl) nl.numNets (initEnv nl inp st) (encodeEnv nl inp st) := by
   intro g0
   refine ⟨fun i hi => by simp [g0] at hi, by simp [initLitMap], fun id hid => ?_⟩
-  unfold initLitMap initEnv
+  dsimp only [initLitMap, initEnv]
   simp only [Array.getD_eq_getD_getElem?]
   rw [Array.getElem?_eq_getElem (by simp; exact hid)]
   simp only [Option.getD_some, Array.getElem_ofFn]
@@ -1193,7 +1237,15 @@ private theorem initLitMap_matches (nl : ElabNetlist)
     have hbd : 2 * (i.val + 1) < 4294967296 := by have := i.isLt; omega
     have ha := evalLit_atom_u32 g0 (encodeEnv nl inp st) (k := i.val + 1)
       (by omega) (by simp [g0]; omega) hbd
-    exact ⟨by rw [ha.1]; simp [g0]; omega, by rw [ha.2]; simp [encodeEnv, i.isLt]⟩
+    refine ⟨by rw [ha.1]; simp [g0]; omega, ?_⟩
+    rw [ha.2]
+    change (if (i.val + 1 == 0) = true then false
+      else if h1 : i.val + 1 - 1 < nl.piIds.size then inp ⟨i.val + 1 - 1, h1⟩
+      else _) = inp i
+    have hne0 : (i.val + 1 == 0) = false := rfl
+    have h1 : i.val + 1 - 1 < nl.piIds.size := by omega
+    simp only [hne0, Bool.false_eq_true, ↓reduceIte, h1, ↓reduceDIte]
+    exact congrArg inp (Fin.ext (by simp))
   | none =>
     cases hfl : (List.finRange nl.flops.size).find? (fun j => nl.flops[j].qId == id) with
     | some j =>
@@ -1201,8 +1253,19 @@ private theorem initLitMap_matches (nl : ElabNetlist)
       have ha := evalLit_atom_u32 g0 (encodeEnv nl inp st) (k := nl.piIds.size + j.val + 1)
         (by omega) (by simp [g0]; omega) hbd
       have hnot : ¬ (nl.piIds.size + j.val < nl.piIds.size) := by omega
-      have hsub : nl.piIds.size + j.val - nl.piIds.size = j.val := by omega
-      exact ⟨by rw [ha.1]; simp [g0], by rw [ha.2]; simp [encodeEnv, hnot, hsub, j.isLt]⟩
+      refine ⟨by rw [ha.1]; simp [g0], ?_⟩
+      rw [ha.2]
+      change (if (nl.piIds.size + j.val + 1 == 0) = true then false
+        else if h1 : nl.piIds.size + j.val + 1 - 1 < nl.piIds.size then
+          inp ⟨nl.piIds.size + j.val + 1 - 1, h1⟩
+        else if h2 : nl.piIds.size + j.val + 1 - 1 - nl.piIds.size < nl.flops.size then
+          st ⟨nl.piIds.size + j.val + 1 - 1 - nl.piIds.size, h2⟩
+        else false) = st j
+      have hne0 : (nl.piIds.size + j.val + 1 == 0) = false := rfl
+      have hnot1 : ¬ (nl.piIds.size + j.val + 1 - 1 < nl.piIds.size) := by omega
+      have hsubLt : nl.piIds.size + j.val + 1 - 1 - nl.piIds.size < nl.flops.size := by omega
+      simp only [hne0, Bool.false_eq_true, ↓reduceIte, hnot1, hsubLt, ↓reduceDIte]
+      exact congrArg st (Fin.ext (by simp))
     | none => simp [g0]
 
 private theorem lowerFlopNext_spec {g g' : Aig} {lm : Array UInt32} {numNets : Nat}
@@ -1301,7 +1364,7 @@ theorem initEnv_flop_qId {nl : ElabNetlist} (hsrc : checkSourcesWf nl = true)
       List.contains_iff_mem.mpr (beq_iff_eq.mp heq ▸ hqMem)
     simp_all
   rw [evalDrivers_preserves (initEnv nl inp st) nl.drivers nl.flops[j].qId hNotDrv]
-  unfold initEnv
+  dsimp only [initEnv]
   have hNoPi : (List.finRange nl.piIds.size).find?
       (fun i => nl.piIds[i] == nl.flops[j].qId) = none := by
     apply List.find?_eq_none.mpr; intro i _ heq
@@ -1436,9 +1499,25 @@ theorem evalFlopNextClockAware_const_clock_holds (clkActive : Bool) (env : NetId
     (f : ElabFlop) (curQ : Bool) (b : Bool) (hconst : f.rootClock = .const b)
     (hNoArst : f.rst.kind ≠ .async) (hNoAset : f.rst.setKind ≠ .async) :
     evalFlopNextClockAware clkActive env f curQ = curQ := by
-  unfold evalFlopNextClockAware evalFlopNext
+  dsimp only [evalFlopNextClockAware, evalFlopNext]
   rw [hconst]
-  cases hk : f.rst.kind <;> cases hsk : f.rst.setKind <;> simp_all [NetSig.isDynamic]
+  have hdyn : NetSig.isDynamic (.const b) = false := rfl
+  rw [hdyn, Bool.and_false]
+  change (match f.rst.kind with
+    | .async => _
+    | _ => match f.rst.setKind with | .async => _ | _ => curQ) = curQ
+  cases hk : f.rst.kind with
+  | async => exact absurd hk hNoArst
+  | none =>
+    cases hsk : f.rst.setKind with
+    | async => exact absurd hsk hNoAset
+    | none => rfl
+    | sync => rfl
+  | sync =>
+    cases hsk : f.rst.setKind with
+    | async => exact absurd hsk hNoAset
+    | none => rfl
+    | sync => rfl
 
 theorem evalFlopNextClockAware_const_clock_async_rst (clkActive : Bool) (env : NetId → Bool)
     (f : ElabFlop) (curQ : Bool) (b : Bool) (rSig : NetSig)
@@ -1446,12 +1525,16 @@ theorem evalFlopNextClockAware_const_clock_async_rst (clkActive : Bool) (env : N
     (hRK : f.rst.kind = .async) (hRS : f.rst.sig? = some rSig)
     (hAct : rSig.eval env = f.rst.active) :
     evalFlopNextClockAware clkActive env f curQ = f.rst.resetVal := by
-  simp [evalFlopNextClockAware, evalFlopNext, hRK, hRS, hAct]
+  dsimp only [evalFlopNextClockAware, evalFlopNext]
+  rw [hRK, hRS]
+  rw [show (match some rSig with | none => false | some rs => rs.eval env == f.rst.active) = true
+    from beq_iff_eq.mpr hAct]
+  rfl
 
 theorem evalFlopNextClockAware_eq_of_dynamic (clkActive : Bool) (env : NetId → Bool)
     (f : ElabFlop) (curQ : Bool) (hdyn : f.rootClock.isDynamic = true) :
     evalFlopNextClockAware clkActive env f curQ = evalFlopNext clkActive env f curQ := by
-  simp [evalFlopNextClockAware, hdyn]
+  dsimp only [evalFlopNextClockAware]; rw [hdyn, Bool.and_true]
 
 private theorem lowerFlopNextClockAware_spec {g g' : Aig} {lm : Array UInt32} {numNets : Nat}
     {env : NetId → Bool} {ρ : Nat → Bool} {f : ElabFlop} {curQ : Bool} {out : UInt32}
@@ -1612,7 +1695,7 @@ theorem lowerElabToAigChecked_rejects_const_clock {nl : ElabNetlist}
       have hd := checkSingleDynamicClockDomain_implies_dynamic hc f hf
       rw [hrc] at hd
       cases hd
-  simp [lowerElabToAigChecked, hNotDyn, bind, Except.bind, Except.isOk, Except.toBool]
+  dsimp only [lowerElabToAigChecked]; rw [hNotDyn]; rfl
 
 /-- Soundness of `lowerElabToAigChecked`: every accepted netlist has a single dynamic clock
 domain and lowers faithfully to both `evalNetlistNextClockAware true` and `evalNetlistNext true`. -/

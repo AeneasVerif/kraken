@@ -580,7 +580,7 @@ private theorem wp_boolBinSelf [Host] {E : Int64 → MachineData → Prop} (op :
     rintro s' ⟨rv, st', hrvs, rfl⟩
     have ⟨hrv, hzf⟩ := hrvs a b hrd hother
     exact ⟨⟨by dsimp only [Machine.PDstHolds, GprHolds]; simp [hrv], rfl, by isel_x64_frame⟩,
-      by simp only [CondCode.interp, hzf]; cases op a b <;> rfl⟩
+      by dsimp only [CondCode.interp]; rw [hzf]; cases op a b <;> rfl⟩
   | imm _ | flag _ =>
     dsimp only [boolBinSelfIns] at hc; peel1 hc => d2 hd2
     rcases hc with ⟨rfl, rfl⟩
@@ -594,7 +594,7 @@ private theorem wp_boolBinSelf [Host] {E : Int64 → MachineData → Prop} (op :
       (by rw [Reg64s.get64_set64_of_ne _ .r10 rd _ hne.symm, hrd])
       (by rw [Reg64s.get64_set64_same, hrv10])
     exact ⟨⟨by dsimp only [Machine.PDstHolds, GprHolds]; simp [hrv], rfl, by isel_x64_frame⟩,
-      by simp only [CondCode.interp, hzf]; cases op a b <;> rfl⟩
+      by dsimp only [CondCode.interp]; rw [hzf]; cases op a b <;> rfl⟩
 
 private theorem wp_boolBinDst [Host] {E : Int64 → MachineData → Prop} (op : Bool → Bool → Bool)
     (insFn : Dst .W8 → Operand .W8 → Operation .W8)
@@ -629,7 +629,7 @@ private theorem wp_boolBinDst [Host] {E : Int64 → MachineData → Prop} (op : 
     have ⟨hrv, hzf⟩ := hrvs a b (by simp [hrv1])
       (by rw [Reg64s.get64_set64_of_ne _ rd rs _ hrs_ne.symm]; exact hsecond)
     exact ⟨⟨by dsimp only [Machine.PDstHolds, GprHolds]; simp [hrv], rfl, by isel_x64_frame⟩,
-      by simp only [CondCode.interp, hzf]; cases op a b <;> rfl⟩
+      by dsimp only [CondCode.interp]; rw [hzf]; cases op a b <;> rfl⟩
   | imm b0 =>
     dsimp only at hc
     have hd2 : boolArgTo8I .r10 (.imm b0) = some _ := rfl
@@ -647,7 +647,7 @@ private theorem wp_boolBinDst [Host] {E : Int64 → MachineData → Prop} (op : 
       (by rw [Reg64s.get64_set64_of_ne _ .r10 rd _ hne.symm, Reg64s.get64_set64_same, hrv1])
       (by simp [hrv10])
     exact ⟨⟨by dsimp only [Machine.PDstHolds, GprHolds]; simp [hrv], rfl, by isel_x64_frame⟩,
-      by simp only [CondCode.interp, hzf]; cases op a b <;> rfl⟩
+      by dsimp only [CondCode.interp]; rw [hzf]; cases op a b <;> rfl⟩
   | flag c0 =>
     dsimp only at hc
     have hd2 : boolArgTo8I .r10 (.flag c0) = some _ := rfl
@@ -665,7 +665,7 @@ private theorem wp_boolBinDst [Host] {E : Int64 → MachineData → Prop} (op : 
       (by rw [Reg64s.get64_set64_of_ne _ .r10 rd _ hne.symm, Reg64s.get64_set64_same, hrv1])
       (by simp [hrv10])
     exact ⟨⟨by dsimp only [Machine.PDstHolds, GprHolds]; simp [hrv], rfl, by isel_x64_frame⟩,
-      by simp only [CondCode.interp, hzf]; cases op a b <;> rfl⟩
+      by dsimp only [CondCode.interp]; rw [hzf]; cases op a b <;> rfl⟩
 
 public theorem opBoolBin_flag_spec [Host] {E : Int64 → MachineData → Prop} (op : Bool → Bool → Bool)
     (insFn : Dst .W8 → Operand .W8 → Operation .W8)
@@ -831,7 +831,7 @@ public theorem opBoolNot_boolFlag_spec [Host] {E : Int64 → MachineData → Pro
           dsimp only [Machine.PDstHolds, GprHolds]
           rw [Reg64s.get64_set64_same, replaceLow_setWidth_le (by decide), hxa],
           rfl, by isel_x64_frame⟩,
-          by simp only [CondCode.interp, hzf, hxa]; cases a <;> rfl⟩
+          by dsimp only [CondCode.interp]; rw [hzf, hxa]; cases a <;> rfl⟩
       · simp only [hrs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
         rcases hc with ⟨rfl, rfl⟩; simp only [emitClean_cons, emitClean_nil]
         refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movzx8 s rd rs)) ?_
@@ -848,7 +848,10 @@ public theorem opBoolNot_boolFlag_spec [Host] {E : Int64 → MachineData → Pro
           rw [Reg64s.get64_set64_same, replaceLow_setWidth_le (by decide),
             Reg64s.get64_set64_same, hxa],
           rfl, by isel_x64_frame⟩,
-          by simp only [CondCode.interp, hzf, Reg64s.get64_set64_same, hxa]; cases a <;> rfl⟩
+          by
+          dsimp only [CondCode.interp]
+          rw [hzf, Reg64s.get64_set64_same, hxa]
+          cases a <;> rfl⟩
 
 public theorem opBoolNot_imm_zext_spec [Host] {E : Int64 → MachineData → Prop}
     {a : Bool} {rd : Reg64} {c : List Instr} {clob : FlagMask} {s : MachineData}

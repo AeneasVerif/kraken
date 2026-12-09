@@ -358,6 +358,7 @@ private theorem fc_side_switch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       ((side = 0#32 → cnt = np) ∧ (side ≠ 0#32 → cnt = nn)) →
       ((side = 0#32 → off_s = 0#32) ∧ (side ≠ 0#32 → off_s = 2001#32)) →
       ((side = 0#32 → mb = 4002#32) ∧ (side ≠ 0#32 → mb = 4066#32)) →
+      ((side = 0#32 → lit_c = pl) ∧ (side ≠ 0#32 → lit_c = nl)) →
       wp Γ Q X (K side cnt off_s mb lit_c) m) :
     wp Γ Q X (fcSideSwitchExpr np nn pl nl v_st flip_sides K) m := by
   refine wp_join_group (ts := [i32])
@@ -379,16 +380,18 @@ private theorem fc_side_switch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (p_sd.fst ≠ 0#32 → p.fst = 4066#32) ∧ m_d = m) ?_ ?_
         · intro _ p_mb m_d ⟨hmb0, hmb1, hmd⟩
           cases hmd; rw [Blocks.get_here]
-          refine wp_join_group (ts := [i32]) (fun _ m_e => m_e = m) ?_ ?_
-          · intro _ p_lt m_e hme
+          refine wp_join_group (ts := [i32])
+            (fun p m_e => (p_sd.fst = 0#32 → p.fst = pl) ∧
+              (p_sd.fst ≠ 0#32 → p.fst = nl) ∧ m_e = m) ?_ ?_
+          · intro _ p_lt m_e ⟨hlt0, hlt1, hme⟩
             cases hme; rw [Blocks.get_here]
             exact hK p_sd.fst p_cn.fst p_of.fst p_mb.fst p_lt.fst
-              hside ⟨hcnt0, hcnt1⟩ ⟨hoff0, hoff1⟩ ⟨hmb0, hmb1⟩
+              hside ⟨hcnt0, hcnt1⟩ ⟨hoff0, hoff1⟩ ⟨hmb0, hmb1⟩ ⟨hlt0, hlt1⟩
           · intro _ hJl
             sym =>
               fsteps_nogrp
-              · ftactic => rfl
-              · ftactic => rfl
+              · ftactic => exact ⟨fun _ => rfl, fun hn => absurd (by assumption) hn, rfl⟩
+              · ftactic => exact ⟨fun he => absurd he (by assumption), fun _ => rfl, rfl⟩
         · intro _ hJm
           sym =>
             fsteps_nogrp
@@ -428,6 +431,7 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hb : DefHdrBounds h) (hlen : DefArrLensOk h defExtractArrs vs)
     (htmk0 : TmkZeroArr vs.tarjan_mark h.cur_vars.toNat)
     (h16k : m8MinCap ≤ h.scratch_cap.toNat)
+    (hv : v.toNat < h.cur_vars.toNat)
     (hnp : np.toNat ≤ m8NegOff) (hnn : nn.toNat ≤ m8NegOff)
     (hpos : ∀ i < np.toNat, GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[i]?.getD 0#32))
     (hneg : ∀ j < nn.toNat,
@@ -458,7 +462,11 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         0 < (scr'[fkhNv]?.getD 0#32).toNat ∧
         (scr'[fkhNv]?.getD 0#32).toNat ≤ mv ∧
         (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
-        (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat) →
+        (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat ∧
+        DefK6Inv scr' ∧ DefK6CoreUnsat scr' ∧ DefK6MaskCoversCore scr' ∧
+        ∃ exp : Nat → Nat,
+          DefK6OrigMapped vs.arena vs.scratch_buf v.toNat np.toNat nn.toNat exp scr') →
+      (r = 2#64 → DefK6TrivOk vs.arena vs.scratch_buf scr' v.toNat np.toNat nn.toNat) →
       (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
       (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = vs.scratch_buf[i]?) →
       (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' → Q (r, ()) m') :
@@ -466,6 +474,10 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       mv_s mv4 mv2 o_rsn o_qprev o_qnext o_qst o_flags o_vals o_whead
       o_cl_off o_cl_meta o_cl_aux o_cl_units o_wtail o_arena acap_s max_csz
       v np nn tick_lim flip_sides second_pass) m0 := by
+  have hcur_le := hb.cur_vars_le
+  have hmv_lt := hb.max_vars_lt
+  have hdb : Ref.dimacsBound = 2 ^ 28 := rfl
+  have hpl_nl := fc_shl1_add1_lt hv (by omega)
   have htmp_len : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
   have hexp_len : vs.wsort.length = 2 * h.max_vars.toNat := hlen .wsort (by decide)
@@ -486,11 +498,13 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             p.1.toNat ≤ mv_s.toNat ∧ p.1.toNat ≤ 2 * h.cur_vars.toNat ∧
             p.2.1.toNat ≤ 2 * mv_s.toNat ∧ p.2.2.1.toNat ≤ acap_s.toNat ∧
             p.2.2.2.1.toNat ≤ p.2.1.toNat ∧
-            (p.2.2.2.2.1 ≠ 4294967295#32 → (p.2.2.2.2.1 &&& 2047#32).toNat < 2001) ∧
+            FcTrivOk vs.arena vs.scratch_buf v.toNat np.toNat nn.toNat p.2.2.2.2.1 ∧
             tmp1.length = h.max_vars.toNat ∧ exp1.length = 2 * h.max_vars.toNat ∧
             tmk1.length = 2 * h.max_vars.toNat ∧ scr1.length = h.scratch_cap.toNat ∧
             FcTmkReg p.1.toNat h.cur_vars.toNat exp1 tmk1 ∧
             FcClsOk mv_s.toNat p.2.1.toNat p.2.2.1.toNat p.2.2.2.1.toNat scr1 ∧
+            FcSemClsOk vs.arena vs.scratch_buf v.toNat np.toNat nn.toNat mv_s.toNat
+              p.1.toNat p.2.1.toNat p.2.2.2.1.toNat exp1 scr1 ∧
             (∀ i < m8PosMask, scr1[i]? = vs.scratch_buf[i]?) ∧
             (∀ i, 4132 ≤ i → i < fidK6Base → scr1[i]? = vs.scratch_buf[i]?) ∧
             (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
@@ -504,12 +518,13 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           ftactic =>
             exact ⟨vs.tmp_lits, vs.wsort, vs.tarjan_mark, vs.scratch_buf,
               by decide, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, by decide,
-              fun hne => absurd rfl hne, htmp_len, hexp_len, htmk_len, hscr_len,
+              fc_trivOk_init _ _ _ _ _, htmp_len, hexp_len, htmk_len, hscr_len,
               fc_tmkReg_init h.cur_vars.toNat _ _ htmk0, fc_clsOk_empty _ _,
+              fc_semClsOk_empty _ _ _ _ _ _ _ _ _,
               fun _ _ => rfl, fun _ _ _ => rfl, hm0_u⟩
       · intro J ⟨v_nv, v_nc, v_al, v_nu, v_tv, v_ab, v_st, ⟨⟩⟩ m1
           ⟨tmp1, exp1, tmk1, scr1, hst_le, h1, h2, h3, h4, h5, htv,
-            htp1, hex1, htm1, hs1, hr1, hc1, hp0, hp1, hm1⟩ hcont
+            htp1, hex1, htm1, hs1, hr1, hc1, hsm1, hp0, hp1, hm1⟩ hcont
         rw [Blocks.get_here]
         let K284Inv : Tup Val [i32, i32, i32, i32, i32, Ty.bool, i32] → Mem 64 → Prop :=
           fun q m' =>
@@ -519,9 +534,11 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               q.1.toNat ≤ mv_s.toNat ∧ q.1.toNat ≤ 2 * h.cur_vars.toNat ∧
               q.2.1.toNat ≤ 2 * mv_s.toNat ∧ q.2.2.1.toNat ≤ acap_s.toNat ∧
               q.2.2.2.1.toNat ≤ q.2.1.toNat ∧
-              (q.2.2.2.2.1 ≠ 4294967295#32 → (q.2.2.2.2.1 &&& 2047#32).toNat < 2001) ∧
+              FcTrivOk vs.arena vs.scratch_buf v.toNat np.toNat nn.toNat q.2.2.2.2.1 ∧
               FcTmkReg q.1.toNat h.cur_vars.toNat exp' tmk' ∧
               FcClsOk mv_s.toNat q.2.1.toNat q.2.2.1.toNat q.2.2.2.1.toNat scr' ∧
+              FcSemClsOk vs.arena vs.scratch_buf v.toNat np.toNat nn.toNat mv_s.toNat
+                q.1.toNat q.2.1.toNat q.2.2.2.1.toNat exp' scr' ∧
               (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) ∧
               (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = vs.scratch_buf[i]?) ∧
               (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
@@ -533,7 +550,7 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           cases hme; rw [Blocks.get_here]
           exact fc_init_solve_wp hOps hWatch hSolve hCore hb hlen h16k
             hmv_lo hmv_hi hcap_eq ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho45 ho47
-            htp1 hex1 htm1 hs1 h1 h3 h4 hr1 htv hc1 hp0 hp1 hm1 hQ
+            htp1 hex1 htm1 hs1 h1 h3 h4 hr1 htv hc1 hsm1 hp0 hp1 hm1 hQ
         · intro _ hExit
           sym =>
             fsteps_nogrp
@@ -559,14 +576,24 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena
                       v_nv v_nc v_al v_nu v_tv v_ab side cnt off_s mb lit_c second_pass K284.fst)
                   hst_lt ?_
-                intro side cnt off_s mb lit_c hside hcnt_eq hoff_eq hmb_eq
+                intro side cnt off_s mb lit_c hside hcnt_eq hoff_eq hmb_eq hlit_eq
                 obtain ⟨hcnt_le, hoff_val, hent⟩ :=
                   fc_side_setup hnp hnn hside hpos hneg hcnt_eq hoff_eq hmb_eq
+                have hcnt_side : (side = 0#32 → cnt.toNat = np.toNat) ∧
+                    (side = 1#32 → cnt.toNat = nn.toNat) :=
+                  ⟨fun h0 => by rw [hcnt_eq.1 h0],
+                   fun h1 => by rw [hcnt_eq.2 (by rw [h1]; decide)]⟩
+                have hlit_side : lit_c.toNat =
+                    if side = 0#32 then 2 * v.toNat else 2 * v.toNat + 1 := by
+                  rcases hside with rfl | rfl
+                  · rw [hlit_eq.1 rfl, ite_eq_left rfl]; exact hpl_nl.1
+                  · have hne : (1#32 : BitVec 32) ≠ 0#32 := by decide
+                    rw [hlit_eq.2 hne, ite_eq_right hne]; exact hpl_nl.2
                 refine wp_join_group
                   (ts := [i32, i32, i32, i32, i32, Ty.bool, i32]) K284Inv ?_ ?_
                 · intro _ q m'
                     ⟨tmp', exp', tmk', scr', ht', hw', htm', hs',
-                      ha, hb2, hd, he, hf, hg, hr, hc', p0, p1, hm'⟩
+                      ha, hb2, hd, he, hf, hg, hr, hc', hsm', p0, p1, hm'⟩
                   rw [Blocks.get_here]
                   sym =>
                     fsteps_nogrp
@@ -574,19 +601,19 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         change 2 - (v_st + 1#32).toNat < 2 - v_st.toNat; rw [hst1]; omega
                     · ftactic =>
                         refine ⟨tmp', exp', tmk', scr', ?_,
-                          ha, hb2, hd, he, hf, hg, ht', hw', htm', hs', hr, hc', p0, p1, hm'⟩
+                          ha, hb2, hd, he, hf, hg, ht', hw', htm', hs', hr, hc', hsm', p0, p1, hm'⟩
                         change (v_st + 1#32).toNat ≤ 2; rw [hst1]; omega
                 · intro _ hK284
                   exact fc_inner_loop_wp (R := array (t := i8) h.values vs.values ⋆ F hp h vs ⋆ R)
                     hb htp1 har_len hex1 htm1
                     hs1 hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho29 ho33 ho37 ho41 ho47
-                    h1 h2 h3 h4 h5 htv hside hcnt_le hoff_val hent hr1 hc1 hp0 hp1
-                    (by framecalc)
+                    h1 h2 h3 h4 h5 htv hside hcnt_le hoff_val hcnt_side hlit_side hent
+                    hr1 hc1 hsm1 hp0 hp1 (by framecalc)
                     (fun a b d e f g j t' ex' tk' s' m'
-                      hta hwa hma hsa ha hb2 hd he hf hg hr hc' p0 p1 hm' =>
+                      hta hwa hma hsa ha hb2 hd he hf hg hr hc' hsm' p0 p1 hm' =>
                       hK284 (a, b, d, e, f, g, j, ()) m'
                         ⟨t', ex', tk', s', hta, hwa, hma, hsa,
-                          ha, hb2, hd, he, hf, hg, hr, hc', p0, p1, by framecalc⟩)
+                          ha, hb2, hd, he, hf, hg, hr, hc', hsm', p0, p1, by framecalc⟩)
             · ftactic => rfl
             · ftactic => rfl
 
@@ -603,7 +630,7 @@ public theorem kissat_def_kitten_extract_and_solve_wp_framed (Γ : Env)
     ∀ a m Q X, defKittenExtractAndSolveSpecWith F a m Q X →
       Func.wp Γ kissat_def_kitten_extract_and_solve_body a m Q X := by
   rintro ⟨hp, v, np, nn, mode, tick_lim, ⟨⟩⟩ m0 Q X
-    ⟨h, vs, R, hb, hlen, htmk0, h16k, _hv, hnp, hnn, hpos, hneg, hm0, hQ⟩
+    ⟨h, vs, R, hb, hlen, htmk0, h16k, hv, hnp, hnn, hpos, hneg, hm0, hQ⟩
   unfold Func.wp kissat_def_kitten_extract_and_solve_body
   dsimp only
   have hm0_p : (Eq (h.At hp) ⋆ (ArrSet h defExtractArrs vs ⋆ F hp h vs ⋆ R)) m0 := by
@@ -618,7 +645,7 @@ public theorem kissat_def_kitten_extract_and_solve_wp_framed (Γ : Env)
   intro mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 o47 acap_s max_csz
     flip_sides second_pass
     hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho41 ho45 ho47
-  exact fc_extract_outer_wp hOps hWatch hSolve hCore hb hlen htmk0 h16k hnp hnn hpos hneg
+  exact fc_extract_outer_wp hOps hWatch hSolve hCore hb hlen htmk0 h16k hv hnp hnn hpos hneg
     hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho41 ho45 ho47
     hm0 hQ
 
@@ -640,8 +667,8 @@ public theorem kissat_def_kitten_extract_and_solve_wp (Γ : Env)
   · unfold defGatesEmpFrame; simpa only [emp_sep, sep_assoc] using hm
   · intro r fuel' tmp' wsort' tmk' scr' m'
     dsimp only
-    intro hlen' htmk' hfuel' hr_eq hr1 hp0' hp1' hm'
-    refine hQ r fuel' tmp' wsort' tmk' scr' m' hlen' htmk' hfuel' hr_eq hr1 hp0' hp1' ?_
+    intro hlen' htmk' hfuel' hr_eq hr1 hr2 hp0' hp1' hm'
+    refine hQ r fuel' tmp' wsort' tmk' scr' m' hlen' htmk' hfuel' hr_eq hr1 hr2 hp0' hp1' ?_
     unfold defGatesEmpFrame at hm'; simpa only [emp_sep, sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

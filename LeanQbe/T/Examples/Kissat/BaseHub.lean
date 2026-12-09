@@ -383,12 +383,14 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.FlushBinHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.MoveRedBufferedHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.RewatchHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPost
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPostCopy
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectSweepStep
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClausePhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_collect_lit_rank
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_dense_collect
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_binary_watches
@@ -839,6 +841,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.Basic

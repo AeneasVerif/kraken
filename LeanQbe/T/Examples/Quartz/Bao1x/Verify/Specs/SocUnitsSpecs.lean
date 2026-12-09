@@ -20,12 +20,12 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 @[expose] public section
 
 /-!
-# Stage-5 Live-V2 SoC Datasheet Specifications
+# SoC Datasheet Specifications
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocUnitsSpecs`)
 
 Zero-custom-axiom (`<= std3`, `!isUnsafe`, `0` `sorry`, `0` `native_decide`, `0` warnings)
 datasheet & architectural specifications proved directly against the live, silicon-CEC-verified
-V2 Quartz RTL modules (`4,424 / 4,424` FF verified `rc = 20` against taped-out `cram_axi`):
+Quartz RTL modules (`4,424 / 4,424` FF verified `rc = 20` against taped-out `cram_axi`):
 
 1. **`CsrBus`:** `csrBridge_reset_establishes`, `csrPulseReg_one_cycle_pulse`,
    `eventMgr_reset_clears_pending`.
@@ -37,7 +37,7 @@ V2 Quartz RTL modules (`4,424 / 4,424` FF verified `rc = 20` against taped-out `
 6. **`SysCtrl`:** `idleSleep_reset_establishes`, `debugResetSync_reset_clears`,
    `csrWtest_offset1_spec`, `resetStatus_captures_on_rst`.
 7. **`CsrSubsys`:** `csrSubsys_aclk_aon_quiescent` (`3,062 aclk↑` + `1,362 always_on↑`).
-8. **Compile-time `Lean.collectAxioms` Gate (`!isUnsafe` & `<= std3`).**
+8. **Axiom hygiene (`audit_axioms`) (`!isUnsafe` & `<= std3`).**
 -/
 
 set_option autoImplicit false

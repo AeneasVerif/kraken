@@ -1,0 +1,52 @@
+# One per line: <module to import> <fully qualified constant>.
+# FastInterp CallBank, CallBankLemmas, and CallBankLiveLemmas invariants (0 @[extern], <= std3).
+# Note: `ctl_off0_eq` & `ctl_off1_eq` are already in `fastinterp_w5.txt`. Executor theorems referencing
+# `ByteArray.{ugetUInt32LE, ugetUInt64LE, usetUInt32LE, usetUInt64LE}` (@[extern c inline] polyfills in
+# `ByteArrayLE.lean`, e.g., `execCallCPS_eq`, `stepBank_preserves_live`) are excluded from pure `audit_axioms`.
+
+# CallBank structure, control-table capacity & slot bounds
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBankMaxDepth_toNat
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBankMaxDepth_sub1_toNat
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBankMaxDepth_add1_toNat
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_usize_add1
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_usize_sub1
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_ret_fast_props
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_depth_eq_max_or_ov
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_ctl_need_toNat
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_ctl_max_toNat
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_slot0_toNat
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_slot1_toNat
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.ctl_slot0_ok
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.ctl_slot1_ok
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.ctl_size_lt_usize
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.growCtl_size_ge
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.growCtl_size_le
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.acquireFrame_size_ge
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.acquireFrame_size_lt
+LeanQbe.T.FastInterp.CallBank LeanQbe.T.FastInterp.callBank_pcByte_add8_eq_shl3
+
+# CallBankLemmas metadata packing, USize arithmetic, BytePrefix & byte-load/store congruences
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.unpackRetBase_packRetMeta
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.unpackRetCount_packRetMeta
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.usize_toUInt64_toUSize
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.usize_shl3_shr3
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.growCtl_bytePrefix
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.ld1_congr
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.ld2_congr
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.st1_congr
+LeanQbe.T.FastInterp.CallBankLemmas LeanQbe.T.FastInterp.st2_congr
+
+# CallBankLiveLemmas ProgLiveGate structural liveness & closedness invariants
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.code_lt
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.fn_wf
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.fn_closed
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.code_get
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.fn_live_entry
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.checkInst_at
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.row_sz
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.fnLiveRow_getD_eq_liveBitGet
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.live_use
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.live_succ
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.entry_uninit
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.nonTerm_next_lt
+LeanQbe.T.FastInterp.CallBankLiveLemmas LeanQbe.T.FastInterp.ProgLiveGate.pc_add1_toNat

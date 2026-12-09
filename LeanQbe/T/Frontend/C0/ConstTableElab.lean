@@ -143,8 +143,8 @@ theorem packBvList_get_shl_64 (vals : List (BitVec 64)) (hfit : vals.length * 64
   have h := packBvList_get_shl (w := 64) (sh := 6) (by decide) rfl vals hfit idx hi
   simpa only [BitVec.setWidth_eq] using h
 
-private theorem bv64_and1_ne0_iff_setWidth1 (x : BitVec 64) :
-    ((x &&& 1#64) != 0#64) = (x.setWidth 1 == 1#1) := by
+private theorem bv64_and1_eq_ite_setWidth1 (x : BitVec 64) :
+    (x &&& 1#64) = if x.setWidth 1 == 1#1 then 1#64 else 0#64 := by
   by_cases h0 : x.getLsbD 0
   · have ha : x &&& 1#64 = 1#64 := by
       apply BitVec.eq_of_getLsbD_eq
@@ -171,6 +171,11 @@ private theorem bv64_and1_ne0_iff_setWidth1 (x : BitVec 64) :
       subst this; simpa using h0
     simp [ha, hb]
 
+private theorem bv64_and1_ne0_iff_setWidth1 (x : BitVec 64) :
+    ((x &&& 1#64) != 0#64) = (x.setWidth 1 == 1#1) := by
+  rw [bv64_and1_eq_ite_setWidth1]
+  cases (x.setWidth 1 == 1#1) <;> decide
+
 theorem packBvList_get_bool (vals : List Bool) (hfit : vals.length ≤ 64)
     (idx : BitVec 64) (hi : idx.toNat < vals.length) :
     ((packBvList 1 (vals.map fun b => if b then 1#1 else 0#1) >>>
@@ -180,6 +185,21 @@ theorem packBvList_get_bool (vals : List Bool) (hfit : vals.length ≤ 64)
     (vals.map fun b => if b then 1#1 else 0#1) (by simpa using hfit) idx.toNat (by simpa using hi)
   rw [Nat.mul_one] at hget
   rw [hmod, bv64_and1_ne0_iff_setWidth1, hget]
+  simp only [List.getElem_map]
+  cases vals[idx.toNat]'hi <;> decide
+
+/-- Bit-mask equality companion to `packBvList_get_bool` for `@[grind =]` pattern matching
+without `!= 0#64`. -/
+theorem packBvList_get_bool_and1 (vals : List Bool) (hfit : vals.length ≤ 64)
+    (idx : BitVec 64) (hi : idx.toNat < vals.length) :
+    ((packBvList 1 (vals.map fun b => if b then 1#1 else 0#1) >>>
+        (idx.toNat % 64)) &&& 1#64) =
+      if vals[idx.toNat]'hi then 1#64 else 0#64 := by
+  have hmod : idx.toNat % 64 = idx.toNat := Nat.mod_eq_of_lt (by omega)
+  have hget := packBvList_get (w := 1) (by decide)
+    (vals.map fun b => if b then 1#1 else 0#1) (by simpa using hfit) idx.toNat (by simpa using hi)
+  rw [Nat.mul_one] at hget
+  rw [hmod, bv64_and1_eq_ite_setWidth1, hget]
   simp only [List.getElem_map]
   cases vals[idx.toNat]'hi <;> decide
 
@@ -338,6 +358,7 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
   let isPubScope := (← getScope).isPublic
   let homAttr := if isPubScope then "@[simp, grind hom]" else "@[simp, local grind hom]"
   let eqAttr := if isPubScope then "@[grind =]" else "@[local grind =]"
+  let boolSimpAttr := if isPubScope then "@[simp]" else "@[local simp]"
   elabGeneratedConstCmd <|
     s!"{homAttr} theorem {tblName}_vals_length : {tblName}_vals.length = {len} := by rfl"
   let expAttr := if forceExpose then "@[expose] " else ""
@@ -354,8 +375,10 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
         s!"{expAttr}def {tblName}_lookup (idx : BitVec 64) : Bool :=\n" ++
         s!"  (({tblName}_packed >>> (idx.toNat % 64)) &&& 1#64) != 0#64"
       if hasWp then
+        -- `grind =` rejects `!= 0#64` (`[not (decide _ _)]`), so stamp `@[simp]` on
+        -- `_packed_get` and `@[grind =]` on the `&&& 1#64` companion `_packed_bit`.
         elabGeneratedConstCmd <|
-          s!"{eqAttr} theorem {tblName}_packed_get (i : BitVec 64)\n" ++
+          s!"{boolSimpAttr} theorem {tblName}_packed_get (i : BitVec 64)\n" ++
           s!"    (hi : i.toNat < {tblName}_vals.length) :\n" ++
           s!"    ((({tblName}_packed >>> (i.toNat % 64)) &&& 1#64) != 0#64) =\n" ++
           s!"      {tblName}_vals[i.toNat]'hi := by\n" ++
@@ -363,6 +386,15 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
           s!"      ({tblName}_vals.map fun b => if b then 1#1 else 0#1) := by decide\n" ++
           "  rw [hp]\n" ++
           s!"  exact LeanQbe.T.Frontend.C0.packBvList_get_bool {tblName}_vals (by decide) i hi"
+        elabGeneratedConstCmd <|
+          s!"{eqAttr} theorem {tblName}_packed_bit (i : BitVec 64)\n" ++
+          s!"    (hi : i.toNat < {tblName}_vals.length) :\n" ++
+          s!"    (({tblName}_packed >>> (i.toNat % 64)) &&& 1#64) =\n" ++
+          s!"      if {tblName}_vals[i.toNat]'hi then 1#64 else 0#64 := by\n" ++
+          s!"  have hp : {tblName}_packed = LeanQbe.T.Frontend.C0.packBvList 1\n" ++
+          s!"      ({tblName}_vals.map fun b => if b then 1#1 else 0#1) := by decide\n" ++
+          "  rw [hp]\n" ++
+          s!"  exact LeanQbe.T.Frontend.C0.packBvList_get_bool_and1 {tblName}_vals (by decide) i hi"
         elabGeneratedConstCmd <|
           "theorem " ++ tblName ++ "_get_wp {Γ : LeanQbe.T.Env} {rs : List LeanQbe.T.Ty}\n" ++
           "    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}\n" ++

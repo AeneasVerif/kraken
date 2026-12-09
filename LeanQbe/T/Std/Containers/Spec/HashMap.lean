@@ -377,35 +377,36 @@ theorem c0MapPutSpec_xfree : Spec.XFree c0MapPutSpec := fun _ _ _ _ _ h => h
 
 theorem has_c0_map_hash {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_map_hash" c0MapHashSpec :=
-  h.has (e := e_c0_map_hash) (by simp [specs]) c0MapHashSpec_xfree
+  h.has (e := e_c0_map_hash) (List.mem_of_getElem? (i := 0) rfl) c0MapHashSpec_xfree
 
 theorem has_c0_map_insert_fresh {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_map_insert_fresh" c0MapInsertFreshSpec :=
-  h.has (e := e_c0_map_insert_fresh) (by simp [specs]) c0MapInsertFreshSpec_xfree
+  h.has (e := e_c0_map_insert_fresh)
+    (List.mem_of_getElem? (i := 1) rfl) c0MapInsertFreshSpec_xfree
 
 theorem has_c0_map_rehash {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_map_rehash" c0MapRehashSpec :=
-  h.has (e := e_c0_map_rehash) (by simp [specs]) c0MapRehashSpec_xfree
+  h.has (e := e_c0_map_rehash) (List.mem_of_getElem? (i := 2) rfl) c0MapRehashSpec_xfree
 
 theorem has_c0_map_init {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_map_init" c0MapInitSpec :=
-  h.has (e := e_c0_map_init) (by simp [specs]) c0MapInitSpec_xfree
+  h.has (e := e_c0_map_init) (List.mem_of_getElem? (i := 3) rfl) c0MapInitSpec_xfree
 
 theorem has_c0_map_free {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_map_free" c0MapFreeSpec :=
-  h.has (e := e_c0_map_free) (by simp [specs]) c0MapFreeSpec_xfree
+  h.has (e := e_c0_map_free) (List.mem_of_getElem? (i := 4) rfl) c0MapFreeSpec_xfree
 
 theorem has_c0_map_get {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_map_get" c0MapGetSpec :=
-  h.has (e := e_c0_map_get) (by simp [specs]) c0MapGetSpec_xfree
+  h.has (e := e_c0_map_get) (List.mem_of_getElem? (i := 5) rfl) c0MapGetSpec_xfree
 
 theorem has_c0_map_del {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_map_del" c0MapDelSpec :=
-  h.has (e := e_c0_map_del) (by simp [specs]) c0MapDelSpec_xfree
+  h.has (e := e_c0_map_del) (List.mem_of_getElem? (i := 6) rfl) c0MapDelSpec_xfree
 
 theorem has_c0_map_put {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_map_put" c0MapPutSpec :=
-  h.has (e := e_c0_map_put) (by simp [specs]) c0MapPutSpec_xfree
+  h.has (e := e_c0_map_put) (List.mem_of_getElem? (i := 7) rfl) c0MapPutSpec_xfree
 
 theorem mapSlotArray_isArray : IsArray 24 slotCell mapSlotArray :=
   ⟨fun _ => rfl, fun _ _ _ => rfl⟩

@@ -495,12 +495,13 @@ public theorem baseWord_code_at_off {P : Prog} {pp : PackedProg}
     (hchk : checkPacked P pp = true) {w : ByteArray} (hw : w = pp.words)
     {pc' : USize} (hpc' : pc'.toNat < P.code.size)
     (hf' : (pc' * 8).toNat + 8 ≤ w.size) {k : BaseKind}
-    (hop : @pb0 w (pc' * 8) hf' = k.opcode) :
+    (hop : @pb0 w (pc' * 8) hf' = k.opcode)
+    (hnc : k.usesConsts = false := by decide) :
     P.code.uget pc' hpc' =
       decodeBaseWord k w (pc' * 8) hf' (hw ▸ checkMeta_words_lt (checkPacked_sound hchk).1) := by
   subst hw
   have hdec := decodeWord_of_checkPacked_base hchk hpc' (hop ▸ superDescOfOp?_baseKind k)
-  exact decodeBaseWord_of_decodeWord hop hdec
+  exact decodeBaseWord_of_decodeWord hop hdec hnc
 
 public theorem baseWord_tgt_align_at_off {P : Prog} {pp : PackedProg}
     (hchk : checkPacked P pp = true) {w : ByteArray} (hw : w = pp.words)
@@ -515,16 +516,14 @@ public theorem baseWord_tgt_align_at_off {P : Prog} {pp : PackedProg}
 public theorem superDescOfOp?_some_cases {op : UInt8} {d : SuperDesc}
     (h : superDescOfOp? op = some d) :
     op.toNat ≤ 40 ∨
-      op ∈ ([43, 49, 52, 53, 54, 55, 56, 59, 60, 62, 63, 64, 69, 71, 73, 76, 79] : List UInt8) := by
-  cases hidx : superIdxOfOp? op with
-  | none =>
-    unfold superDescOfOp? at h
-    rw [hidx] at h
-    cases h
-  | some _ =>
-    unfold superIdxOfOp? at hidx
-    split at hidx <;> cases hidx <;>
-      first | exact Or.inl (by decide) | exact Or.inr (by simp)
+      op ∈ ([43, 49, 52, 53, 54, 55, 56, 59, 60, 62, 63, 64, 69, 71, 73, 76, 79,
+             143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155] : List UInt8) := by
+  have hall : ∀ b : UInt8, (superDescOfOp? b).isSome = true →
+      b.toNat ≤ 40 ∨
+      b ∈ ([43, 49, 52, 53, 54, 55, 56, 59, 60, 62, 63, 64, 69, 71, 73, 76, 79,
+            143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155] : List UInt8) := by
+    decide
+  exact hall op (by rw [h]; rfl)
 
 /-! ## Unified `PackHaltsByte` / `PackLtByte` / `PackStepSpec` Scaffolding -/
 
@@ -1540,23 +1539,37 @@ public theorem packLoopInv_chain2 {env : PackEnv} {w : ByteArray} {pcByte : USiz
     {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank)
     {hf1 : pcByte.toNat + 8 ≤ w.size} {op : UInt8} (hOp : pb0 w hf1 = op)
     {k1 k2 : BaseKind} {ch : SuperChain} {sd : UInt8}
-    (hdesc : superDescOfOp? op = some ⟨op, .pair k1 k2, ch, sd⟩) :
+    (hdesc : superDescOfOp? op = some ⟨op, .pair k1 k2, ch, sd⟩)
+    (hnc2 : k2.usesConsts = false := by decide) :
     Chain2Inv w pcByte hi mem k1 k2 ch := by
   obtain ⟨P, pp, hchk, _, hw, hpB⟩ := inv
   have hm := (checkPacked_sound hchk).1
-  exact ⟨P, pp, bank, hchk, hw, packHaltsByte_pcByte hm hpB, packHaltsByte_bankHalts hm hpB,
+  exact ⟨hnc2, P, pp, bank, hchk, hw, packHaltsByte_pcByte hm hpB, packHaltsByte_bankHalts hm hpB,
     hf1, ⟨op, .pair k1 k2, ch, sd⟩, hOp ▸ hdesc, rfl, rfl⟩
+
+public theorem packLoopInv_chain2C8 {env : PackEnv} {w : ByteArray} {pcByte : USize}
+    {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank)
+    {hf1 : pcByte.toNat + 8 ≤ w.size} {op : UInt8} (hOp : pb0 w hf1 = op)
+    {k1 k2 : BaseKind} {op2 : UInt8} {ch : SuperChain} {sd : UInt8}
+    (hdesc : superDescOfOp? op = some ⟨op, .pair k1 k2, ch, sd⟩)
+    (hop2 : k2.opcode = op2 := by rfl) :
+    Chain2C8Inv env.consts w pcByte hi mem k1 op2 ch := by
+  obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
+  have hm := (checkPacked_sound hchk).1
+  exact ⟨P, pp, bank, hchk, congrArg PackEnv.consts henv, hw, packHaltsByte_pcByte hm hpB,
+    packHaltsByte_bankHalts hm hpB, hf1, ⟨op, .pair k1 k2, ch, sd⟩, k2, hOp ▸ hdesc, rfl, hop2, rfl⟩
 
 public theorem packLoopInv_chain3 {env : PackEnv} {w : ByteArray} {pcByte : USize}
     {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank)
     {hf1 : pcByte.toNat + 8 ≤ w.size} {op : UInt8} (hOp : pb0 w hf1 = op)
     {k1 k2 k3 : BaseKind} {ch : SuperChain} {sd : UInt8}
-    (hdesc : superDescOfOp? op = some ⟨op, .triple k1 k2 k3, ch, sd⟩) :
+    (hdesc : superDescOfOp? op = some ⟨op, .triple k1 k2 k3, ch, sd⟩)
+    (hnc2 : k2.usesConsts = false := by decide) (hnc3 : k3.usesConsts = false := by decide) :
     Chain3Inv w pcByte hi mem k1 k2 k3 ch := by
   obtain ⟨P, pp, hchk, _, hw, hpB⟩ := inv
   have hm := (checkPacked_sound hchk).1
-  exact ⟨P, pp, bank, hchk, hw, packHaltsByte_pcByte hm hpB, packHaltsByte_bankHalts hm hpB,
-    hf1, ⟨op, .triple k1 k2 k3, ch, sd⟩, hOp ▸ hdesc, rfl, rfl⟩
+  exact ⟨hnc2, hnc3, P, pp, bank, hchk, hw, packHaltsByte_pcByte hm hpB,
+    packHaltsByte_bankHalts hm hpB, hf1, ⟨op, .triple k1 k2 k3, ch, sd⟩, hOp ▸ hdesc, rfl, rfl⟩
 
 public theorem packLoopInv_op_safe {env : PackEnv} {w : ByteArray} {pcByte : USize}
     {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank)
@@ -1813,7 +1826,7 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
 @[expose, always_inline] public def packArm74 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 74) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op74 hOp)
-  let v := if (pimm w o hf hz).toUInt64 ≤ pg2 w o hf hz hi hhi h.2 then 1 else 0
+  let v := (decide ((pimm w o hf hz).toUInt64 ≤ pg2 w o hf hz hi hhi h.2)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm75 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 75) : PackOut :=
@@ -1829,7 +1842,7 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
 @[expose, always_inline] public def packArm78 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 78) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op78 hOp)
-  let v := if pg2 w o hf hz hi hhi h.2 < (pimm w o hf hz).toUInt64 then 1 else 0
+  let v := (decide (pg2 w o hf hz hi hhi h.2 < (pimm w o hf hz).toUInt64)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm80 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 80) : PackOut :=
@@ -1871,7 +1884,7 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
   have hcb := packLoopInv_op_prop inv hOp rfl (fun _ => dec_op86_bound hOp)
   have h : Frame.SlotOk hi (ps1 w o hf hz) ∧ Frame.SlotOk hi (ps2 w o hf hz) :=
     let ⟨_, hd, hs⟩ := packLoopInv_decBase inv hOp rfl; cast_hins (dec_op86 hOp hd) hs
-  let v := if packLdPool env.consts (pb3 w o hf hz) hcb ≤ pg2 w o hf hz hi hhi h.2 then 1 else 0
+  let v := (decide (packLdPool env.consts (pb3 w o hf hz) hcb ≤ pg2 w o hf hz hi hhi h.2)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm87 (env : PackEnv)
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 87) : PackOut :=
@@ -1883,7 +1896,7 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
 @[expose, always_inline] public def packArm88 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 88) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op88 hOp)
-  let v := if packSext8Cmp (pg2 w o hf hz hi hhi h.2) (pimm w o hf hz).toUInt64 then 1 else 0
+  let v := (packSext8Cmp (pg2 w o hf hz hi hhi h.2) (pimm w o hf hz).toUInt64).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm89 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 89) : PackOut :=
@@ -1895,7 +1908,7 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
 @[expose, always_inline] public def packArm90 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 90) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op90 hOp)
-  let v := if pg2 w o hf hz hi hhi h.2 == (pimm w o hf hz).toUInt64 then 1 else 0
+  let v := (pg2 w o hf hz hi hhi h.2 == (pimm w o hf hz).toUInt64).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm91 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 91) : PackOut :=
@@ -1917,7 +1930,7 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
 @[expose, always_inline] public def packArm94 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 94) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op94 hOp)
-  let v := if pg2 w o hf hz hi hhi h.2 != (pimm w o hf hz).toUInt64 then 1 else 0
+  let v := (pg2 w o hf hz hi hhi h.2 != (pimm w o hf hz).toUInt64).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm95 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank)
@@ -1946,18 +1959,18 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
   have hcb := packLoopInv_op_prop inv hOp rfl (fun _ => dec_op99_bound hOp)
   have h : Frame.SlotOk hi (ps1 w o hf hz) ∧ Frame.SlotOk hi (ps2 w o hf hz) :=
     let ⟨_, hd, hs⟩ := packLoopInv_decBase inv hOp rfl; cast_hins (dec_op99 hOp hd) hs
-  let v := if pg2 w o hf hz hi hhi h.2 < packLdPool env.consts (pb3 w o hf hz) hcb then 1 else 0
+  let v := (decide (pg2 w o hf hz hi hhi h.2 < packLdPool env.consts (pb3 w o hf hz) hcb)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm100 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 100) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op100 hOp)
-  let v := if pg2 w o hf hz hi hhi h.2.1 == pg3 w o hf hz hi hhi h.2.2 then 1 else 0
+  let v := (pg2 w o hf hz hi hhi h.2.1 == pg3 w o hf hz hi hhi h.2.2).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm101 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 101) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op101 hOp)
   let v :=
-    if (pg2 w o hf hz hi hhi h.2).toInt64 < (pimm w o hf hz).toUInt64.toInt64 then 1 else 0
+    (decide ((pg2 w o hf hz hi hhi h.2).toInt64 < (pimm w o hf hz).toUInt64.toInt64)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm102 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 102) : PackOut :=
@@ -1981,17 +1994,17 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
 @[expose, always_inline] public def packArm104 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 104) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op104 hOp)
-  let v := if pg3 w o hf hz hi hhi h.2.2 ≤ pg2 w o hf hz hi hhi h.2.1 then 1 else 0
+  let v := (decide (pg3 w o hf hz hi hhi h.2.2 ≤ pg2 w o hf hz hi hhi h.2.1)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm105 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 105) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op105 hOp)
-  let v := if pg3 w o hf hz hi hhi h.2.2 < pg2 w o hf hz hi hhi h.2.1 then 1 else 0
+  let v := (decide (pg3 w o hf hz hi hhi h.2.2 < pg2 w o hf hz hi hhi h.2.1)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm106 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 106) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op106 hOp)
-  let v := if pg2 w o hf hz hi hhi h.2.1 ≤ pg3 w o hf hz hi hhi h.2.2 then 1 else 0
+  let v := (decide (pg2 w o hf hz hi hhi h.2.1 ≤ pg3 w o hf hz hi hhi h.2.2)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm107 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 107) : PackOut :=
@@ -2004,22 +2017,22 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
 @[expose, always_inline] public def packArm108 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 108) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op108 hOp)
-  let v := if pg2 w o hf hz hi hhi h.2 ≤ (pimm w o hf hz).toUInt64 then 1 else 0
+  let v := (decide (pg2 w o hf hz hi hhi h.2 ≤ (pimm w o hf hz).toUInt64)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm109 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 109) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op109 hOp)
-  let v := if (pimm w o hf hz).toUInt64 < pg2 w o hf hz hi hhi h.2 then 1 else 0
+  let v := (decide ((pimm w o hf hz).toUInt64 < pg2 w o hf hz hi hhi h.2)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm110 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 110) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op110 hOp)
-  let v := if pg2 w o hf hz hi hhi h.2.1 < pg3 w o hf hz hi hhi h.2.2 then 1 else 0
+  let v := (decide (pg2 w o hf hz hi hhi h.2.1 < pg3 w o hf hz hi hhi h.2.2)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm111 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 111) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op111 hOp)
-  let v := if pg2 w o hf hz hi hhi h.2.1 != pg3 w o hf hz hi hhi h.2.2 then 1 else 0
+  let v := (pg2 w o hf hz hi hhi h.2.1 != pg3 w o hf hz hi hhi h.2.2).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm112 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 112) : PackOut :=
@@ -2088,33 +2101,29 @@ variable (w : ByteArray) (o : USize) (hi mem : ByteArray) (bank : CallBank)
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 123) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op123 hOp)
   let sh := pb3 w o hf hz
-  let v :=
-    if packSext64 sh (pg2 w o hf hz hi hhi h.2) < packSext64 sh (pimm w o hf hz).toUInt64
-    then 1 else 0
+  let v := (decide (packSext64 sh (pg2 w o hf hz hi hhi h.2) <
+    packSext64 sh (pimm w o hf hz).toUInt64)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm124 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 124) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op124 hOp)
   let sh := pb3 w o hf hz
-  let v :=
-    if packSext64 sh (pg2 w o hf hz hi hhi h.2) ≤ packSext64 sh (pimm w o hf hz).toUInt64
-    then 1 else 0
+  let v := (decide (packSext64 sh (pg2 w o hf hz hi hhi h.2) ≤
+    packSext64 sh (pimm w o hf hz).toUInt64)).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm125 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 125) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op125 hOp)
   let sh := pb3 w o hf hz
-  let v :=
-    if packSext64 sh (pimm w o hf hz).toUInt64 < packSext64 sh (pg2 w o hf hz hi hhi h.2)
-    then 1 else 0
+  let v := (decide (packSext64 sh (pimm w o hf hz).toUInt64 <
+    packSext64 sh (pg2 w o hf hz hi hhi h.2))).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm126 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 126) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op126 hOp)
   let sh := pb3 w o hf hz
-  let v :=
-    if packSext64 sh (pimm w o hf hz).toUInt64 ≤ packSext64 sh (pg2 w o hf hz hi hhi h.2)
-    then 1 else 0
+  let v := (decide (packSext64 sh (pimm w o hf hz).toUInt64 ≤
+    packSext64 sh (pg2 w o hf hz hi hhi h.2))).toUInt64
   packSet1 o hi mem bank hhi (ps1 w o hf hz) v h.1
 @[expose, always_inline] public def packArm136 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 136) : PackOut :=
@@ -2318,6 +2327,33 @@ end PackArms
   | .op140, hOp => packArm140 w pcByte hi mem bank hf hhi hz inv hmem (PackOp.byte_eq hOp)
   | .op141, hOp => packArm141 w pcByte hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op142, hOp => packArm142 w pcByte hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
+  | .op143, hOp =>
+    execSup143 env.consts w pcByte hi mem
+      (packLoopInv_chain2C8 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op144, hOp =>
+    execSup144 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op145, hOp =>
+    execSup145 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op146, hOp =>
+    execSup146 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op147, hOp =>
+    execSup147 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op148, hOp =>
+    execSup148 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op149, hOp =>
+    execSup149 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op150, hOp =>
+    execSup150 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op151, hOp =>
+    execSup151 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op152, hOp =>
+    execSup152 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op153, hOp =>
+    execSup153 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op154, hOp =>
+    execSup154 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op155, hOp =>
+    execSup155 w pcByte hi mem (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
   | .op255, _ => .doKernel
   | _, _ => .next pcByte hi mem bank
 
@@ -2360,7 +2396,9 @@ private theorem stepPackedOp_bank_eq {env : PackEnv} {w : ByteArray} {pcByte : U
         execSup20, execSup23, execSup24, execSup30, execSup33, execSup36, execSup38, execSup40,
         execSup43, execSup49, execSup52, execSup53, execSup54, execSup55, execSup56, execSup59,
         execSup60, execSup62, execSup63, execSup64, execSup69, execSup71, execSup73, execSup76,
-        execSup79] at hres;
+        execSup79, execSup143, execSup144, execSup145, execSup146, execSup147, execSup148,
+        execSup149, execSup150, execSup151, execSup152, execSup153, execSup154,
+        execSup155] at hres;
        first | (split at hres <;> (cases hres; rfl)) | (cases hres; rfl))
     | cases hres
 

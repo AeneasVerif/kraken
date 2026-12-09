@@ -261,31 +261,31 @@ theorem c0VecSetSpec_xfree : Spec.XFree c0VecSetSpec := fun _ _ _ _ _ h => h
 
 theorem has_c0_vec_init {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_vec_init" c0VecInitSpec :=
-  h.has (e := e_c0_vec_init) (by simp [specs]) c0VecInitSpec_xfree
+  h.has (e := e_c0_vec_init) (List.mem_of_getElem? (i := 0) rfl) c0VecInitSpec_xfree
 
 theorem has_c0_vec_free {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_vec_free" c0VecFreeSpec :=
-  h.has (e := e_c0_vec_free) (by simp [specs]) c0VecFreeSpec_xfree
+  h.has (e := e_c0_vec_free) (List.mem_of_getElem? (i := 1) rfl) c0VecFreeSpec_xfree
 
 theorem has_c0_vec_reserve {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_vec_reserve" c0VecReserveSpec :=
-  h.has (e := e_c0_vec_reserve) (by simp [specs]) c0VecReserveSpec_xfree
+  h.has (e := e_c0_vec_reserve) (List.mem_of_getElem? (i := 2) rfl) c0VecReserveSpec_xfree
 
 theorem has_c0_vec_push {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_vec_push" c0VecPushSpec :=
-  h.has (e := e_c0_vec_push) (by simp [specs]) c0VecPushSpec_xfree
+  h.has (e := e_c0_vec_push) (List.mem_of_getElem? (i := 3) rfl) c0VecPushSpec_xfree
 
 theorem has_c0_vec_pop {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_vec_pop" c0VecPopSpec :=
-  h.has (e := e_c0_vec_pop) (by simp [specs]) c0VecPopSpec_xfree
+  h.has (e := e_c0_vec_pop) (List.mem_of_getElem? (i := 4) rfl) c0VecPopSpec_xfree
 
 theorem has_c0_vec_get {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_vec_get" c0VecGetSpec :=
-  h.has (e := e_c0_vec_get) (by simp [specs]) c0VecGetSpec_xfree
+  h.has (e := e_c0_vec_get) (List.mem_of_getElem? (i := 5) rfl) c0VecGetSpec_xfree
 
 theorem has_c0_vec_set {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_vec_set" c0VecSetSpec :=
-  h.has (e := e_c0_vec_set) (by simp [specs]) c0VecSetSpec_xfree
+  h.has (e := e_c0_vec_set) (List.mem_of_getElem? (i := 6) rfl) c0VecSetSpec_xfree
 
 theorem Vec.empty_to_region (v : BitVec 64) :
     ∀ m, Vec.At v 0#64 0 0 [] m → region v vecHdrBytes m := by

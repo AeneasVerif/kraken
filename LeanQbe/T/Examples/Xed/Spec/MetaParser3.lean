@@ -45,7 +45,7 @@ private theorem tokSplit_space_join (ts : List String) (hs : ∀ t ∈ ts, SafeT
 -- ============================================================================
 
 /-- Parse a `feat.leaf.subleaf.reg(.bit | [bit] | [hi:lo]=val)` token. -/
-@[expose] public def parseCpuidRec (tok : String) : Except String CpuidRec := do
+public def parseCpuidRec (tok : String) : Except String CpuidRec := do
   match splitOnChar '.' tok with
   | [feat, leaf, subleaf, reg, bitStr] =>
     match parseNat? bitStr with
@@ -73,7 +73,7 @@ private theorem tokSplit_space_join (ts : List String) (hs : ∀ t ∈ ts, SafeT
   | _ => .error s!"invalid cpuid record segment count: {tok}"
 
 /-- Pretty-print a `CpuidRec`. -/
-@[expose] public def prettyCpuidRec (r : CpuidRec) : String :=
+public def prettyCpuidRec (r : CpuidRec) : String :=
   let base := r.feat ++ "." ++ r.leaf ++ "." ++ r.subleaf ++ "." ++ r.reg
   match r.bits with
   | .dotBit b => base ++ "." ++ prettyNat b
@@ -81,14 +81,14 @@ private theorem tokSplit_space_join (ts : List String) (hs : ∀ t ∈ ts, SafeT
   | .rangeEq hi lo v => base ++ "[" ++ prettyNat hi ++ ":" ++ prettyNat lo ++ "]=" ++ prettyNat v
 
 /-- Parse optional `, AVX10` / `, FBIT` flag in `all-cpuid.txt` LHS. -/
-@[expose] public def parseCpuidFlag (s : String) : Except String CpuidFlag :=
+public def parseCpuidFlag (s : String) : Except String CpuidFlag :=
   match s with
   | "FBIT" => .ok .fbit
   | "AVX10" => .ok .avx10
   | _ => .error s!"invalid cpuid flag '{s}'"
 
 /-- Parse one preprocessed line from `all-cpuid.txt`. -/
-@[expose] public def parseCpuidLine (line : String) : Except String CpuidEntry := do
+public def parseCpuidLine (line : String) : Except String CpuidEntry := do
   match splitFirstStr ":" line with
   | none => .error s!"missing ':' in cpuid line: {line}"
   | some (lhsRaw, rhsRaw) =>
@@ -109,28 +109,28 @@ private theorem tokSplit_space_join (ts : List String) (hs : ∀ t ∈ ts, SafeT
         .ok ⟨isaSet, flag, recs⟩
 
 /-- Pretty-print LHS of a `CpuidEntry`. -/
-@[expose] public def prettyCpuidLhs (isaSet : String) : Option CpuidFlag → String
+public def prettyCpuidLhs (isaSet : String) : Option CpuidFlag → String
   | none => isaSet
   | some .fbit => isaSet ++ ", FBIT"
   | some .avx10 => isaSet ++ ", AVX10"
 
 /-- Pretty-print one `CpuidEntry`. -/
-@[expose] public def prettyCpuidEntry (e : CpuidEntry) : String :=
+public def prettyCpuidEntry (e : CpuidEntry) : String :=
   let lhs := prettyCpuidLhs e.isaSet e.flag
   if e.recs.isEmpty then lhs ++ ": n/a"
   else lhs ++ ": " ++ joinWith " " (e.recs.map prettyCpuidRec)
 
 /-- Parse `all-cpuid.txt` text. -/
-@[expose] public def parseCpuidEntries (s : String) : Except String (List CpuidEntry) :=
+public def parseCpuidEntries (s : String) : Except String (List CpuidEntry) :=
   parseLineList parseCpuidLine (preprocessString false s)
 
 /-- Parse `all-cpuid.txt` raw bytes. -/
-@[expose] public def parseCpuidEntriesBytes (raw : ByteArray) :
+public def parseCpuidEntriesBytes (raw : ByteArray) :
     Except String (List CpuidEntry) := do
   parseLineList parseCpuidLine (← preprocessBytes false raw)
 
 /-- Pretty-print a list of `CpuidEntry` items. -/
-@[expose] public def prettyCpuidEntries (es : List CpuidEntry) : String :=
+public def prettyCpuidEntries (es : List CpuidEntry) : String :=
   joinWith "\n" (es.map prettyCpuidEntry)
 
 @[expose] public def CpuidPartWf (s : String) : Prop :=
@@ -253,7 +253,8 @@ private theorem parseCpuidLine_pretty (e : CpuidEntry) (he : CpuidEntryWf e) :
   have hcolL : ':' ∉ lhs.toList := by
     cases flag with
     | none => exact hisa.2.2
-    | some fl => cases fl <;> simp [lhs, prettyCpuidLhs, String.toList_append, hisa.2.2]
+    | some fl =>
+      cases fl <;> dsimp only [lhs, prettyCpuidLhs] <;> simp [String.toList_append, hisa.2.2]
   have hlhs_sp : match flag with
       | none => splitFirstStr "," lhs = none
       | some .fbit => splitFirstStr "," lhs = some (isa, " FBIT")
@@ -271,6 +272,8 @@ private theorem parseCpuidLine_pretty (e : CpuidEntry) (he : CpuidEntryWf e) :
         exact splitFirstStr_of_head_not_mem (c := ',') (by decide) hcomma
   have htr1 : trimAscii " FBIT" = "FBIT" := by decide
   have htr2 : trimAscii " AVX10" = "AVX10" := by decide
+  have hpf1 : parseCpuidFlag "FBIT" = .ok .fbit := rfl
+  have hpf2 : parseCpuidFlag "AVX10" = .ok .avx10 := rfl
   cases recs with
   | nil =>
     unfold prettyCpuidEntry
@@ -286,8 +289,9 @@ private theorem parseCpuidLine_pretty (e : CpuidEntry) (he : CpuidEntryWf e) :
       rw [hcanL.2.2.2.2.1, hts]
       rcases flag with _ | (_ | _) <;>
         (dsimp only [lhs, prettyCpuidLhs] at hlhs_sp ⊢
-         rw [hlhs_sp]
-         simp [hcanIsa.2.2.2.2.1, htr1, htr2, parseCpuidFlag, bind, Except.bind, hneIsa])
+         rw [hlhs_sp]; dsimp only
+         simp only [hcanIsa.2.2.2.2.1, htr1, htr2, hpf1, hpf2, bind, Except.bind, hneIsa,
+           Bool.false_eq_true, ↓reduceIte, beq_self_eq_true])
     · rw [show (": n/a" : String) = ": " ++ "n/a" from rfl, ← String.append_assoc]
       exact hcanL.append_mid CanonicalLine.of_decide
   | cons r rs =>
@@ -317,9 +321,9 @@ private theorem parseCpuidLine_pretty (e : CpuidEntry) (he : CpuidEntryWf e) :
     have htoks_ne : toks.isEmpty = false := by simp [toks]
     rcases flag with _ | (_ | _) <;>
       (dsimp only [lhs, prettyCpuidLhs] at hlhs_sp ⊢
-       rw [hlhs_sp]
-       simp [hcanIsa.2.2.2.2.1, htr1, htr2, parseCpuidFlag, bind, Except.bind,
-         hneIsa, hnot_na, htoks_ne, hmap])
+       rw [hlhs_sp]; dsimp only
+       simp only [hcanIsa.2.2.2.2.1, htr1, htr2, hpf1, hpf2, bind, Except.bind,
+         hneIsa, hnot_na, htoks_ne, hmap, Bool.false_eq_true, ↓reduceIte])
 
 public theorem parseCpuidEntries_pretty (es : List CpuidEntry)
     (hes : ∀ e ∈ es, CpuidEntryWf e) :
@@ -333,20 +337,20 @@ public theorem parseCpuidEntries_pretty (es : List CpuidEntry)
 -- 3. Opcode Map Description Parser (`all-map-descriptions.txt`)
 -- ============================================================================
 
-@[expose] public def parseMapSpace : String → Except String MapSpace
+public def parseMapSpace : String → Except String MapSpace
   | "legacy" => .ok .legacy
   | "vex" => .ok .vex
   | "evex" => .ok .evex
   | "xop" => .ok .xop
   | s => .error s!"invalid map space: {s}"
 
-@[expose] public def prettyMapSpace : MapSpace → String
+public def prettyMapSpace : MapSpace → String
   | .legacy => "legacy"
   | .vex => "vex"
   | .evex => "evex"
   | .xop => "xop"
 
-@[expose] public def parseMapNo (s : String) : Except String MapNo :=
+public def parseMapNo (s : String) : Except String MapNo :=
   if s == "AMD3DNOW" then .ok .amd3dnow
   else if startsWithStr s "0x" || startsWithStr s "0X" then
     match parseHexNat? s with
@@ -357,44 +361,44 @@ public theorem parseCpuidEntries_pretty (es : List CpuidEntry)
     | some n => .ok (.num n false)
     | none => .error s!"invalid mapNo: {s}"
 
-@[expose] public def prettyMapNo : MapNo → String
+public def prettyMapNo : MapNo → String
   | .amd3dnow => "AMD3DNOW"
   | .num n true => prettyHexNat n
   | .num n false => prettyNat n
 
-@[expose] public def parseMapModrmHint : String → Except String MapModrmHint
+public def parseMapModrmHint : String → Except String MapModrmHint
   | "var" => .ok .var
   | "yes" => .ok .yes
   | "no" => .ok .no
   | s => .error s!"invalid modrm hint: {s}"
 
-@[expose] public def prettyMapModrmHint : MapModrmHint → String
+public def prettyMapModrmHint : MapModrmHint → String
   | .var => "var"
   | .yes => "yes"
   | .no => "no"
 
-@[expose] public def parseMapDispHint : String → Except String MapDispHint
+public def parseMapDispHint : String → Except String MapDispHint
   | "var" => .ok .var
   | "no" => .ok .no
   | s => .error s!"invalid disp hint: {s}"
 
-@[expose] public def prettyMapDispHint : MapDispHint → String
+public def prettyMapDispHint : MapDispHint → String
   | .var => "var"
   | .no => "no"
 
-@[expose] public def parseMapImmHint (s : String) : Except String MapImmHint :=
+public def parseMapImmHint (s : String) : Except String MapImmHint :=
   if s == "var" then .ok .var
   else
     match parseNat? s with
     | some n => .ok (.const n)
     | none => .error s!"invalid imm hint: {s}"
 
-@[expose] public def prettyMapImmHint : MapImmHint → String
+public def prettyMapImmHint : MapImmHint → String
   | .var => "var"
   | .const n => prettyNat n
 
 /-- Parse one preprocessed line from `all-map-descriptions.txt`. -/
-@[expose] public def parseMapDescLine (line : String) : Except String MapDesc := do
+public def parseMapDescLine (line : String) : Except String MapDesc := do
   match ← shlexSplit line with
   | [nm, spS, escS, moS, mnS, mdS, dpS, imS, posS, pat] => do
     let sp ← parseMapSpace spS
@@ -412,7 +416,7 @@ public theorem parseCpuidEntries_pretty (es : List CpuidEntry)
   | toks => .error s!"expected 10 fields in map description, got {toks.length}: {line}"
 
 /-- Pretty-print one `MapDesc`. -/
-@[expose] public def prettyMapDesc (m : MapDesc) : String :=
+public def prettyMapDesc (m : MapDesc) : String :=
   joinWith " "
     [ m.name
     , prettyMapSpace m.space
@@ -426,15 +430,15 @@ public theorem parseCpuidEntries_pretty (es : List CpuidEntry)
     , "'" ++ m.pattern ++ "'" ]
 
 /-- Parse `all-map-descriptions.txt` text. -/
-@[expose] public def parseMapDescs (s : String) : Except String (List MapDesc) :=
+public def parseMapDescs (s : String) : Except String (List MapDesc) :=
   parseLineList parseMapDescLine (preprocessString false s)
 
 /-- Parse `all-map-descriptions.txt` raw bytes. -/
-@[expose] public def parseMapDescsBytes (raw : ByteArray) : Except String (List MapDesc) := do
+public def parseMapDescsBytes (raw : ByteArray) : Except String (List MapDesc) := do
   parseLineList parseMapDescLine (← preprocessBytes false raw)
 
 /-- Pretty-print a list of `MapDesc`s. -/
-@[expose] public def prettyMapDescs (ms : List MapDesc) : String :=
+public def prettyMapDescs (ms : List MapDesc) : String :=
   joinWith "\n" (ms.map prettyMapDesc)
 
 @[expose] public def ShlexPlainTok (s : String) : Prop :=
@@ -454,10 +458,14 @@ private theorem shlexChars_plain_acc (cs rest cur : List Char) (acc : List Strin
         (String.ofList (cs.reverse ++ cur).reverse :: acc) rest := by
   induction cs generalizing cur with
   | nil =>
-    simp [shlexChars, show isAsciiWs ' ' = true by decide]
+    dsimp only [List.nil_append, shlexChars]
+    rw [show isAsciiWs ' ' = true by decide]
+    simp only [↓reduceIte, List.reverse_nil, List.nil_append]
   | cons c cs ih =>
     have hc := hcs c List.mem_cons_self
-    simp only [List.cons_append, shlexChars, hc.1, Bool.false_eq_true, ↓reduceIte,
+    rw [List.cons_append]
+    dsimp only [shlexChars]
+    simp only [hc.1, Bool.false_eq_true, ↓reduceIte,
       beq_false_of_ne hc.2.1, beq_false_of_ne hc.2.2]
     rw [ih (c :: cur) (fun x hx => hcs x (List.mem_cons_of_mem c hx))]
     simp [List.append_assoc]
@@ -473,7 +481,9 @@ private theorem shlexChars_plain_tok (tok : String) (rest : List Char)
     have hc_ws : isAsciiWs c = false := ht.1.1.2 c hc_mem
     have hc_q1 : c ≠ '\'' := fun eq => ht.2.1 (eq ▸ hc_mem)
     have hc_q2 : c ≠ '"' := fun eq => ht.2.2 (eq ▸ hc_mem)
-    simp only [List.cons_append, shlexChars, hc_ws, Bool.false_eq_true, ↓reduceIte,
+    rw [List.cons_append]
+    dsimp only [shlexChars]
+    simp only [hc_ws, Bool.false_eq_true, ↓reduceIte,
       beq_false_of_ne hc_q1, beq_false_of_ne hc_q2]
     rw [shlexChars_plain_acc cs rest [c] acc (fun x hx => by
       have hm : x ∈ tok.toList := by rw [htl]; exact List.mem_cons_of_mem c hx
@@ -488,10 +498,14 @@ private theorem shlexChars_inSingle_end (cs cur : List Char) (acc : List String)
     shlexChars .inSingle true cur acc (cs ++ ['\'']) =
       .ok (String.ofList (cs.reverse ++ cur).reverse :: acc).reverse := by
   induction cs generalizing cur with
-  | nil => simp [shlexChars]
+  | nil =>
+    dsimp only [List.nil_append, shlexChars]
+    simp only [beq_self_eq_true, ↓reduceIte, List.reverse_nil, List.nil_append]
   | cons c cs ih =>
     have hc : c ≠ '\'' := fun eq => hcs (eq ▸ List.mem_cons_self)
-    simp only [List.cons_append, shlexChars, beq_false_of_ne hc, Bool.false_eq_true, ↓reduceIte]
+    rw [List.cons_append]
+    dsimp only [shlexChars]
+    simp only [beq_false_of_ne hc, Bool.false_eq_true, ↓reduceIte]
     rw [ih (c :: cur) (fun hm => hcs (List.mem_cons_of_mem c hm))]
     simp [List.append_assoc]
 
@@ -499,7 +513,9 @@ private theorem shlexChars_single_end (p : String) (acc : List String) (hp : '\'
     shlexChars .normal false [] acc ('\'' :: p.toList ++ ['\'']) =
       .ok (p :: acc).reverse := by
   have hws : isAsciiWs '\'' = false := by decide
-  simp only [List.cons_append, shlexChars, hws, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
+  rw [List.cons_append]
+  dsimp only [shlexChars]
+  simp only [hws, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
   rw [shlexChars_inSingle_end p.toList [] acc hp]
   simp
 
@@ -615,7 +631,8 @@ private theorem parseMapDescLine_pretty (m : MapDesc) (hm : MapDescWf m) :
       | const n =>
         have hne : (prettyNat n == "var") = false :=
           beq_false_of_ne fun h => (prettyNat_not_mem n 'v') (by rw [h]; decide)
-        simp [prettyMapImmHint, parseMapImmHint, hne, parseNat_prettyNat n]
+        dsimp only [prettyMapImmHint, parseMapImmHint]
+        simp [hne, parseNat_prettyNat n]
     simp only [hsp', hesc', hmo', hmd', hdp', him']
   · have hpat_all : pat.toList.all (fun c => c != '#' && c != '\n' && c != '\r') = true := by
       rw [List.all_eq_true]

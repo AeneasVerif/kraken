@@ -47,18 +47,16 @@ public theorem specs_sigs :
 
 public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl he)))
-  have hTr : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
-  have hWt : Γ.Sat watchDeps := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
+  have hAr : Γ.Sat Spec.Arena.specs := hDeps.left.left.left
+  have hTr : Γ.Sat Spec.Tiers.specs := hDeps.left.left.right
+  have hWt : Γ.Sat watchDeps := hDeps.left.right
+  have hExt := hDeps.right
   have hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec :=
-    hDeps.has (e := ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩)
-      (by simp [deps]) (by xfree)
+    hExt.has (e := ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩)
+      (List.mem_of_getElem? (i := 0) rfl) (by xfree)
   have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
-    hDeps.has (e := ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩)
-      (by simp [deps]) (by xfree)
+    hExt.has (e := ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩)
+      (List.mem_of_getElem? (i := 1) rfl) (by xfree)
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hRec := Spec.Tiers.has_kissat_record_glue_used hTr
   have hDefrag := has_kissat_defrag_vectors hWt

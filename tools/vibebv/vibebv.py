@@ -112,15 +112,26 @@ def _compute_build_fingerprint(root: Path, no_arisca: bool) -> str:
                 "git",
                 "-C",
                 str(root),
-                "rev-parse",
-                "HEAD:LeanQbe/T/Examples/Bitblast",
-                "HEAD:LeanQbe/T/Examples/Kissat",
-                "HEAD:LeanQbe/T/Examples/Arisca",
+                "ls-tree",
+                "-r",
+                "-z",
+                "HEAD",
+                "--",
+                "LeanQbe/T/Examples/Bitblast",
+                "LeanQbe/T/Examples/Kissat",
+                "LeanQbe/T/Examples/Arisca",
             ],
             stderr=subprocess.DEVNULL,
-            text=True,
         )
-        h.update(tree_out.encode("utf-8"))
+        for entry in sorted(tree_out.split(b"\0")):
+            if not entry:
+                continue
+            _, _, rel_b = entry.partition(b"\t")
+            rel_s = rel_b.decode("utf-8", errors="replace")
+            if "/Proofs/" in f"/{rel_s}":
+                continue
+            h.update(entry)
+            h.update(b"\0")
     except Exception:
         pass
     return h.hexdigest()[:12]

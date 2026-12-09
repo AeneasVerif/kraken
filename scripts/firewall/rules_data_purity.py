@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import os
 import re
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
@@ -152,15 +153,44 @@ def check_data_proof_files(
     return proof_viols, meta_viols
 
 
+_LEAN_WALK_SKIP_DIRS: frozenset[str] = frozenset(
+    {
+        ".lake",
+        ".git",
+        "native",
+        "third_party",
+        ".beam",
+        "__pycache__",
+        "node_modules",
+    }
+)
+
+
 def _walk_lean_files(root: Path, path_re: re.Pattern[str]) -> list[str]:
-    """Collect relative `.lean` paths under `root` matching `path_re` (skipping `.lake`/`.git`)."""
+    """Collect relative `.lean` paths under `root` matching `path_re` via pruned `os.walk`."""
     out: list[str] = []
-    for p in sorted(root.rglob("*.lean")):
-        if ".lake" in p.parts or ".git" in p.parts:
-            continue
-        rel = p.relative_to(root).as_posix()
-        if path_re.search(rel):
-            out.append(rel)
+    root_str = os.fspath(root).rstrip(os.sep) or os.sep
+    for dirpath, dirnames, filenames in os.walk(root_str, followlinks=False):
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in _LEAN_WALK_SKIP_DIRS and not os.path.islink(os.path.join(dirpath, d))
+        ]
+        if dirpath == root_str:
+            rel_dir = ""
+        elif root_str == os.sep:
+            rel_dir = dirpath[1:].replace(os.sep, "/")
+        else:
+            rel_dir = dirpath[len(root_str) + 1 :].replace(os.sep, "/")
+        for fn in filenames:
+            if not fn.endswith(".lean"):
+                continue
+            rel = f"{rel_dir}/{fn}" if rel_dir else fn
+            if path_re.search(rel):
+                full = os.path.join(dirpath, fn)
+                if not os.path.islink(full) and os.path.isfile(full):
+                    out.append(rel)
+    out.sort(key=lambda s: s.split("/"))
     return out
 
 

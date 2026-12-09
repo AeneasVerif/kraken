@@ -52,28 +52,26 @@ public theorem CacheOk.nil (B : Nat → Nat × Nat) (ρ : Nat → Nat) : CacheOk
 private theorem Cache.lookup_mem {V : Ty → Type} {cache : Cache V} {e : E} {r : Nat × Nat}
     {s : Slot V} (h : Cache.lookup cache e = some (r, s)) : (e, r, s) ∈ cache := by
   induction cache with
-  | nil => simp [Cache.lookup] at h
+  | nil => cases h
   | cons hd tl ih =>
     rcases hd with ⟨e', r', s'⟩
-    simp only [Cache.lookup] at h
+    dsimp only [Cache.lookup] at h
     cases hbeq : E.beq e' e with
     | true =>
-      rw [hbeq] at h
-      simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
+      rw [hbeq, ite_eq_left rfl] at h
+      injection h with h
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
       rw [E.eq_of_beq hbeq]
       exact List.Mem.head tl
     | false =>
-      rw [hbeq] at h
-      simp only [Bool.false_eq_true, ↓reduceIte] at h
+      rw [hbeq, ite_eq_right Bool.false_ne_true] at h
       exact List.Mem.tail _ (ih h)
 
 private theorem Slot.loArg_val_of_not_double {s : Slot Val} (h : s.isDouble = false) :
     s.loArg.val.toNat = s.val := by
   cases s with
-  | k c => rfl
-  | w x => rfl
-  | d _ _ => simp [Slot.isDouble] at h
+  | k _ | w _ => rfl
+  | d _ _ => exact Bool.noConfusion h
 
 /-! ## 2. BitVec & Emitter `wp` Lemmas -/
 
@@ -103,7 +101,8 @@ private theorem bv_fshr64_toNat (hi lo : BitVec 64) {sh : Nat} (hsh : sh < 64)
     by_cases hi64 : i < 64
     · have hnot : ¬ (64 ≤ i) := by omega
       simp only [decide_eq_false hnot, Bool.false_and, Bool.false_or]
-      simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, W64]
+      dsimp only [W64]
+      simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
       have hpow : 2 ^ 64 = 2 ^ i * 2 ^ (64 - i) := by
         rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
       have h2 : 2 ∣ 2 ^ (64 - i) := by
@@ -120,7 +119,8 @@ private theorem bv_fshr64_toNat (hi lo : BitVec 64) {sh : Nat} (hsh : sh < 64)
         apply Nat.testBit_lt_two_pow
         exact Nat.lt_of_lt_of_le lo.isLt (Nat.pow_le_pow_right (by decide) hge)
       simp only [decide_eq_true hge, Bool.true_and, hlo0, Bool.or_false]
-      simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, W64]
+      dsimp only [W64]
+      simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
       have hpow : 2 ^ i = 2 ^ 64 * 2 ^ (i - 64) := by
         rw [← Nat.pow_add, Nat.add_sub_cancel' hge]
       rw [hpow, ← Nat.div_div_eq_div_mul, Nat.mul_comm (2 ^ 64),
@@ -133,15 +133,13 @@ private theorem emitLoadLimb_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hload : loadVal m i64 (p + BitVec.ofNat 64 (8 * off)) = some v)
     (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (emitLoadLimb p off k) m := by
-  unfold emitLoadLimb
+  dsimp only [emitLoadLimb]
   by_cases hoff : off = 0
   · subst hoff
-    simp only [beq_self_eq_true, ↓reduceIte]
-    have h0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
+    have h0 : p + BitVec.ofNat 64 (8 * 0) = p := BitVec.add_zero p
     rw [h0] at hload
     exact ⟨v, hload, hk⟩
-  · simp only [beq_iff_eq, hoff, ↓reduceIte]
-    t_wp_unfold
+  · rw [ite_eq_right (fun h => hoff (beq_iff_eq.mp h))]
     exact ⟨v, hload, hk⟩
 
 private theorem emitAddW_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -151,31 +149,32 @@ private theorem emitAddW_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     (hk : ∀ s : Slot Val, s.val = sa.val + sb.val → s.isDouble = false → wp Γ Q X (k s) m) :
     wp Γ Q X (emitAddW sa sb k) m := by
   cases sa with
-  | d _ _ => simp [Slot.isDouble] at ha
+  | d _ _ => exact Bool.noConfusion ha
   | k ca =>
     cases sb with
-    | d _ _ => simp [Slot.isDouble] at hb
+    | d _ _ => exact Bool.noConfusion hb
     | k cb =>
       refine hk (.k (ca + cb)) ?_ rfl
-      simp only [Slot.val, BitVec.toNat_add] at hfit ⊢
+      dsimp only [Slot.val] at hfit ⊢
+      rw [BitVec.toNat_add]
       exact Nat.mod_eq_of_lt hfit
     | w xb =>
-      unfold emitAddW; t_wp_unfold
       refine hk (.w (ca + xb)) ?_ rfl
-      simp only [Slot.val, BitVec.toNat_add] at hfit ⊢
+      dsimp only [Slot.val] at hfit ⊢
+      rw [BitVec.toNat_add]
       exact Nat.mod_eq_of_lt hfit
   | w xa =>
     cases sb with
-    | d _ _ => simp [Slot.isDouble] at hb
+    | d _ _ => exact Bool.noConfusion hb
     | k cb =>
-      unfold emitAddW; t_wp_unfold
       refine hk (.w (xa + cb)) ?_ rfl
-      simp only [Slot.val, BitVec.toNat_add] at hfit ⊢
+      dsimp only [Slot.val] at hfit ⊢
+      rw [BitVec.toNat_add]
       exact Nat.mod_eq_of_lt hfit
     | w xb =>
-      unfold emitAddW; t_wp_unfold
       refine hk (.w (xa + xb)) ?_ rfl
-      simp only [Slot.val, BitVec.toNat_add] at hfit ⊢
+      dsimp only [Slot.val] at hfit ⊢
+      rw [BitVec.toNat_add]
       exact Nat.mod_eq_of_lt hfit
 
 private theorem emitAddD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -198,7 +197,8 @@ private theorem emitAddD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
       refine wp_addc_mk _ _ _ _ fun hi co hco => ?_
       refine hk (.d lo hi) ?_ rfl
-      simp only [Arg.val, Bool.toNat_false, Nat.add_zero] at hc hco
+      dsimp only [Slot.loArg, Arg.val] at hc hco
+      simp only [Bool.toNat_false, Nat.add_zero] at hc hco
       have halg : co.toNat * W128 + (lo.toNat + W64 * hi.toNat) =
           (loa.toNat + W64 * hia.toNat) + (lob.toNat + W64 * hib.toNat) := by
         rw [← hW128]
@@ -212,7 +212,8 @@ private theorem emitAddD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
       refine wp_addc_mk _ _ _ _ fun hi co hco => ?_
       refine hk (.d lo hi) ?_ rfl
-      simp only [Arg.val, Bool.toNat_false, Nat.add_zero, BitVec.toNat_ofNat] at hc hco
+      dsimp only [Slot.loArg, Arg.val] at hc hco
+      simp only [Bool.toNat_false, Nat.add_zero, BitVec.toNat_ofNat] at hc hco
       have halg : co.toNat * W128 + (lo.toNat + W64 * hi.toNat) =
           (loa.toNat + W64 * hia.toNat) + cb.toNat := by
         rw [← hW128]
@@ -225,7 +226,8 @@ private theorem emitAddD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
       refine wp_addc_mk _ _ _ _ fun hi co hco => ?_
       refine hk (.d lo hi) ?_ rfl
-      simp only [Arg.val, Bool.toNat_false, Nat.add_zero, BitVec.toNat_ofNat] at hc hco
+      dsimp only [Slot.loArg, Arg.val] at hc hco
+      simp only [Bool.toNat_false, Nat.add_zero, BitVec.toNat_ofNat] at hc hco
       have halg : co.toNat * W128 + (lo.toNat + W64 * hi.toNat) =
           (loa.toNat + W64 * hia.toNat) + xb.toNat := by
         rw [← hW128]
@@ -240,7 +242,8 @@ private theorem emitAddD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
       refine wp_addc_mk _ _ _ _ fun hi co hco => ?_
       refine hk (.d lo hi) ?_ rfl
-      simp only [Arg.val, Bool.toNat_false, Nat.add_zero, BitVec.toNat_ofNat] at hc hco
+      dsimp only [Slot.loArg, Arg.val] at hc hco
+      simp only [Bool.toNat_false, Nat.add_zero, BitVec.toNat_ofNat] at hc hco
       have halg : co.toNat * W128 + (lo.toNat + W64 * hi.toNat) =
           ca.toNat + (lob.toNat + W64 * hib.toNat) := by
         rw [← hW128]
@@ -251,18 +254,18 @@ private theorem emitAddD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     | k cb =>
       unfold emitAddD
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
-      t_wp_unfold
       refine hk (.d lo (BitVec.ofNat 64 c.toNat)) ?_ rfl
-      simp only [Slot.val, Arg.val, Bool.toNat_false, Nat.add_zero] at hc ⊢
+      dsimp only [Slot.val, Slot.loArg, Arg.val] at hc ⊢
+      simp only [Bool.toNat_false, Nat.add_zero] at hc
       have hct : (BitVec.ofNat 64 c.toNat).toNat = c.toNat := by
         rw [BitVec.toNat_ofNat]; cases c <;> decide
       rw [hct]; change c.toNat * W64 + lo.toNat = ca.toNat + cb.toNat at hc; grind
     | w xb =>
       unfold emitAddD
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
-      t_wp_unfold
       refine hk (.d lo (BitVec.ofNat 64 c.toNat)) ?_ rfl
-      simp only [Slot.val, Arg.val, Bool.toNat_false, Nat.add_zero] at hc ⊢
+      dsimp only [Slot.val, Slot.loArg, Arg.val] at hc ⊢
+      simp only [Bool.toNat_false, Nat.add_zero] at hc
       have hct : (BitVec.ofNat 64 c.toNat).toNat = c.toNat := by
         rw [BitVec.toNat_ofNat]; cases c <;> decide
       rw [hct]; change c.toNat * W64 + lo.toNat = ca.toNat + xb.toNat at hc; grind
@@ -273,7 +276,8 @@ private theorem emitAddD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
       refine wp_addc_mk _ _ _ _ fun hi co hco => ?_
       refine hk (.d lo hi) ?_ rfl
-      simp only [Arg.val, Bool.toNat_false, Nat.add_zero, BitVec.toNat_ofNat] at hc hco
+      dsimp only [Slot.loArg, Arg.val] at hc hco
+      simp only [Bool.toNat_false, Nat.add_zero, BitVec.toNat_ofNat] at hc hco
       have halg : co.toNat * W128 + (lo.toNat + W64 * hi.toNat) =
           xa.toNat + (lob.toNat + W64 * hib.toNat) := by
         rw [← hW128]
@@ -284,18 +288,18 @@ private theorem emitAddD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     | k cb =>
       unfold emitAddD
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
-      t_wp_unfold
       refine hk (.d lo (BitVec.ofNat 64 c.toNat)) ?_ rfl
-      simp only [Slot.val, Arg.val, Bool.toNat_false, Nat.add_zero] at hc ⊢
+      dsimp only [Slot.val, Slot.loArg, Arg.val] at hc ⊢
+      simp only [Bool.toNat_false, Nat.add_zero] at hc
       have hct : (BitVec.ofNat 64 c.toNat).toNat = c.toNat := by
         rw [BitVec.toNat_ofNat]; cases c <;> decide
       rw [hct]; change c.toNat * W64 + lo.toNat = xa.toNat + cb.toNat at hc; grind
     | w xb =>
       unfold emitAddD
       refine wp_addc_mk _ _ _ _ fun lo c hc => ?_
-      t_wp_unfold
       refine hk (.d lo (BitVec.ofNat 64 c.toNat)) ?_ rfl
-      simp only [Slot.val, Arg.val, Bool.toNat_false, Nat.add_zero] at hc ⊢
+      dsimp only [Slot.val, Slot.loArg, Arg.val] at hc ⊢
+      simp only [Bool.toNat_false, Nat.add_zero] at hc
       have hct : (BitVec.ofNat 64 c.toNat).toNat = c.toNat := by
         rw [BitVec.toNat_ofNat]; cases c <;> decide
       rw [hct]; change c.toNat * W64 + lo.toNat = xa.toNat + xb.toNat at hc; grind
@@ -312,17 +316,17 @@ private theorem emitSubW_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     have hx := x.isLt
     omega
   cases sa with
-  | d _ _ => simp [Slot.isDouble] at ha
+  | d _ _ => exact Bool.noConfusion ha
   | k ca =>
     cases sb with
-    | d _ _ => simp [Slot.isDouble] at hb
+    | d _ _ => exact Bool.noConfusion hb
     | k cb => exact hk (.k (ca - cb)) (hsub ca cb hle) rfl
-    | w xb => unfold emitSubW; t_wp_unfold; exact hk (.w (ca - xb)) (hsub ca xb hle) rfl
+    | w xb => exact hk (.w (ca - xb)) (hsub ca xb hle) rfl
   | w xa =>
     cases sb with
-    | d _ _ => simp [Slot.isDouble] at hb
-    | k cb => unfold emitSubW; t_wp_unfold; exact hk (.w (xa - cb)) (hsub xa cb hle) rfl
-    | w xb => unfold emitSubW; t_wp_unfold; exact hk (.w (xa - xb)) (hsub xa xb hle) rfl
+    | d _ _ => exact Bool.noConfusion hb
+    | k cb => exact hk (.w (xa - cb)) (hsub xa cb hle) rfl
+    | w xb => exact hk (.w (xa - xb)) (hsub xa xb hle) rfl
 
 private theorem emitMulW_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {sa sb : Slot Val} {k : Slot Val → Expr Val Cont rs}
@@ -331,31 +335,32 @@ private theorem emitMulW_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     (hk : ∀ s : Slot Val, s.val = sa.val * sb.val → s.isDouble = false → wp Γ Q X (k s) m) :
     wp Γ Q X (emitMulW sa sb k) m := by
   cases sa with
-  | d _ _ => simp [Slot.isDouble] at ha
+  | d _ _ => exact Bool.noConfusion ha
   | k ca =>
     cases sb with
-    | d _ _ => simp [Slot.isDouble] at hb
+    | d _ _ => exact Bool.noConfusion hb
     | k cb =>
       refine hk (.k (ca * cb)) ?_ rfl
-      simp only [Slot.val, BitVec.toNat_mul] at hfit ⊢
+      dsimp only [Slot.val] at hfit ⊢
+      rw [BitVec.toNat_mul]
       exact Nat.mod_eq_of_lt hfit
     | w xb =>
-      unfold emitMulW; t_wp_unfold
       refine hk (.w (ca * xb)) ?_ rfl
-      simp only [Slot.val, BitVec.toNat_mul] at hfit ⊢
+      dsimp only [Slot.val] at hfit ⊢
+      rw [BitVec.toNat_mul]
       exact Nat.mod_eq_of_lt hfit
   | w xa =>
     cases sb with
-    | d _ _ => simp [Slot.isDouble] at hb
+    | d _ _ => exact Bool.noConfusion hb
     | k cb =>
-      unfold emitMulW; t_wp_unfold
       refine hk (.w (xa * cb)) ?_ rfl
-      simp only [Slot.val, BitVec.toNat_mul] at hfit ⊢
+      dsimp only [Slot.val] at hfit ⊢
+      rw [BitVec.toNat_mul]
       exact Nat.mod_eq_of_lt hfit
     | w xb =>
-      unfold emitMulW; t_wp_unfold
       refine hk (.w (xa * xb)) ?_ rfl
-      simp only [Slot.val, BitVec.toNat_mul] at hfit ⊢
+      dsimp only [Slot.val] at hfit ⊢
+      rw [BitVec.toNat_mul]
       exact Nat.mod_eq_of_lt hfit
 
 private theorem emitMulD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -367,7 +372,7 @@ private theorem emitMulD_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   refine wp_umulw_mk _ _ _ fun lo hi hmul => ?_
   refine hk (.d lo hi) ?_ rfl
   rw [Slot.loArg_val_of_not_double ha, Slot.loArg_val_of_not_double hb] at hmul
-  simp only [Slot.val, W64]
+  dsimp only [Slot.val, W64]
   rw [Nat.mul_comm, Nat.add_comm]
   exact hmul
 
@@ -376,76 +381,83 @@ private theorem emitShr_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hfit : sa.val / 2 ^ sh < W64)
     (hk : ∀ s : Slot Val, s.val = sa.val / 2 ^ sh → s.isDouble = false → wp Γ Q X (k s) m) :
     wp Γ Q X (emitShr sa sh k) m := by
-  unfold emitShr
   cases sa with
   | k ca =>
+    dsimp only [emitShr]
     by_cases h64 : sh < 64
-    · simp only [h64, ↓reduceIte]
+    · rw [ite_eq_left h64]
       refine hk (.k (ca >>> sh)) ?_ rfl
-      simp [Slot.val, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    · simp only [h64, ↓reduceIte]
+      dsimp only [Slot.val]
+      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    · rw [ite_eq_right h64]
       refine hk (.k 0#64) ?_ rfl
       have hp : 2 ^ 64 ≤ 2 ^ sh := Nat.pow_le_pow_right (by decide) (by omega)
       have hlt : ca.toNat < 2 ^ sh := Nat.lt_of_lt_of_le ca.isLt hp
-      simp [Slot.val, Nat.div_eq_of_lt hlt]
+      dsimp only [Slot.val]
+      exact (Nat.div_eq_of_lt hlt).symm
   | w xa =>
+    dsimp only [emitShr]
     by_cases h0 : sh = 0
     · subst h0
-      simp only [beq_self_eq_true, ↓reduceIte]
-      exact hk (.w xa) (by simp [Slot.val]) rfl
-    · by_cases h64 : sh < 64
-      · simp only [beq_iff_eq, h0, h64, ↓reduceIte]
-        t_wp_unfold
+      exact hk (.w xa) (Nat.div_one _).symm rfl
+    · rw [ite_eq_right (fun h => h0 (beq_iff_eq.mp h))]
+      by_cases h64 : sh < 64
+      · rw [ite_eq_left h64]
         refine hk (.w (xa >>> ((BitVec.ofNat 64 sh).toNat % 64))) ?_ rfl
         have hsh_lt : sh < 2 ^ 64 := by omega
         have hmod : (BitVec.ofNat 64 sh).toNat % 64 = sh := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsh_lt, Nat.mod_eq_of_lt h64]
-        rw [hmod]
-        simp [Slot.val, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-      · simp only [beq_iff_eq, h0, h64, ↓reduceIte]
+        dsimp only [Slot.val]
+        rw [hmod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+      · rw [ite_eq_right h64]
         refine hk (.k 0#64) ?_ rfl
         have hp : 2 ^ 64 ≤ 2 ^ sh := Nat.pow_le_pow_right (by decide) (by omega)
         have hlt : xa.toNat < 2 ^ sh := Nat.lt_of_lt_of_le xa.isLt hp
-        simp [Slot.val, Nat.div_eq_of_lt hlt]
+        dsimp only [Slot.val]
+        exact (Nat.div_eq_of_lt hlt).symm
   | d lo hi =>
+    dsimp only [emitShr]
     by_cases h0 : sh = 0
     · subst h0
-      simp only [beq_self_eq_true, ↓reduceIte]
-      simp only [Slot.val, Nat.pow_zero, Nat.div_one] at hfit ⊢
+      dsimp only [Slot.val] at hfit
+      rw [Nat.pow_zero, Nat.div_one] at hfit
       have hhi0 : hi.toNat = 0 := by
         cases h : hi.toNat with
         | zero => rfl
         | succ _ =>
-          have : W64 ≤ W64 * hi.toNat := by rw [h]; exact Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
+          have : W64 ≤ W64 * hi.toNat := by
+            rw [h]; exact Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
           omega
-      exact hk (.w lo) (by simp [Slot.val, hhi0]) rfl
-    · by_cases h64 : sh < 64
-      · simp only [beq_iff_eq, h0, h64, ↓reduceIte]
-        t_wp_unfold
+      refine hk (.w lo) ?_ rfl
+      dsimp only [Slot.val]
+      rw [Nat.pow_zero, Nat.div_one, hhi0, Nat.mul_zero, Nat.add_zero]
+    · rw [ite_eq_right (fun h => h0 (beq_iff_eq.mp h))]
+      by_cases h64 : sh < 64
+      · rw [ite_eq_left h64]
         refine hk (.w _) ?_ rfl
         exact bv_fshr64_toNat hi lo h64 hfit
-      · by_cases heq64 : sh = 64
+      · rw [ite_eq_right h64]
+        by_cases heq64 : sh = 64
         · subst heq64
-          simp only [beq_iff_eq, h0, h64, ↓reduceIte]
           refine hk (.w hi) ?_ rfl
-          simp only [Slot.val, W64]
+          dsimp only [Slot.val, W64]
           rw [Nat.mul_comm, Nat.add_mul_div_right _ _ (by decide), Nat.div_eq_of_lt lo.isLt,
             Nat.zero_add]
-        · by_cases h128 : sh < 128
-          · simp only [beq_iff_eq, h0, h64, heq64, h128, ↓reduceIte]
-            t_wp_unfold
-            refine hk (.w _) ?_ rfl
+        · rw [ite_eq_right (fun h => heq64 (beq_iff_eq.mp h))]
+          by_cases h128 : sh < 128
+          · rw [ite_eq_left h128]
+            refine hk (.w (hi >>> ((BitVec.ofNat 64 (sh - 64)).toNat % 64))) ?_ rfl
             have hsh' : sh - 64 < 64 := by omega
             have hsh'_lt : sh - 64 < 2 ^ 64 := by omega
             have hmod : (BitVec.ofNat 64 (sh - 64)).toNat % 64 = sh - 64 := by
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsh'_lt, Nat.mod_eq_of_lt hsh']
-            rw [hmod]
-            simp only [Slot.val, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, W64]
+            dsimp only [Slot.val, W64]
+            rw [hmod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
             have hpow : 2 ^ sh = 2 ^ 64 * 2 ^ (sh - 64) := by
               rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
             rw [hpow, ← Nat.div_div_eq_div_mul, Nat.mul_comm (2 ^ 64),
               Nat.add_mul_div_right _ _ (by decide), Nat.div_eq_of_lt lo.isLt, Nat.zero_add]
-          · simp only [beq_iff_eq, h0, h64, heq64, h128, ↓reduceIte]
+          · rw [ite_eq_right h128]
             refine hk (.k 0#64) ?_ rfl
             have hv : lo.toNat + W64 * hi.toNat < W128 := by
               have hlo := lo.isLt; have hhi := hi.isLt
@@ -456,42 +468,41 @@ private theorem emitShr_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
               omega
             have hp : W128 ≤ 2 ^ sh := Nat.pow_le_pow_right (by decide) (by omega)
             have hlt : lo.toNat + W64 * hi.toNat < 2 ^ sh := Nat.lt_of_lt_of_le hv hp
-            simp [Slot.val, Nat.div_eq_of_lt hlt]
+            dsimp only [Slot.val]
+            exact (Nat.div_eq_of_lt hlt).symm
 
 private theorem emitLow_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {sa : Slot Val} {sh : Nat} {k : Slot Val → Expr Val Cont rs}
     (hsh : sh ≤ 64)
     (hk : ∀ s : Slot Val, s.val = sa.val % 2 ^ sh → s.isDouble = false → wp Γ Q X (k s) m) :
     wp Γ Q X (emitLow sa sh k) m := by
-  unfold emitLow
   by_cases h0 : sh = 0
   · subst h0
-    simp only [beq_self_eq_true, ↓reduceIte]
-    exact hk (.k 0#64) (by simp only [Nat.pow_zero, Nat.mod_one]; rfl) rfl
+    dsimp only [emitLow]
+    exact hk (.k 0#64) (by rw [Nat.pow_zero, Nat.mod_one]; rfl) rfl
   · by_cases h64 : sh = 64
     · subst h64
-      simp only [beq_iff_eq, h0, ↓reduceIte]
       cases sa with
-      | k ca => exact hk (.k ca) (by simp [Slot.val, Nat.mod_eq_of_lt ca.isLt]) rfl
-      | w xa => exact hk (.w xa) (by simp [Slot.val, Nat.mod_eq_of_lt xa.isLt]) rfl
+      | k ca => exact hk (.k ca) (Nat.mod_eq_of_lt ca.isLt).symm rfl
+      | w xa => exact hk (.w xa) (Nat.mod_eq_of_lt xa.isLt).symm rfl
       | d lo hi =>
         refine hk (.w lo) ?_ rfl
-        simp only [Slot.val, W64]
+        dsimp only [Slot.val, W64]
         rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt lo.isLt]
-    · simp only [beq_iff_eq, h0, h64, ↓reduceIte]
-      have hlt64 : sh < 64 := by omega
+    · have hlt64 : sh < 64 := by omega
+      have hb0 : (sh == 0) = false := beq_eq_false_iff_ne.mpr h0
+      have hb64 : (sh == 64) = false := beq_eq_false_iff_ne.mpr h64
       cases sa with
       | k ca =>
-        refine hk (.k (ca &&& BitVec.ofNat 64 (2 ^ sh - 1))) ?_ rfl
-        exact bv_and_mask_toNat ca hlt64
+        dsimp only [emitLow]; rw [hb0, hb64]
+        exact hk (.k (ca &&& BitVec.ofNat 64 (2 ^ sh - 1))) (bv_and_mask_toNat ca hlt64) rfl
       | w xa =>
-        t_wp_unfold
-        refine hk (.w (xa &&& BitVec.ofNat 64 (2 ^ sh - 1))) ?_ rfl
-        exact bv_and_mask_toNat xa hlt64
+        dsimp only [emitLow]; rw [hb0, hb64]
+        exact hk (.w (xa &&& BitVec.ofNat 64 (2 ^ sh - 1))) (bv_and_mask_toNat xa hlt64) rfl
       | d lo hi =>
-        t_wp_unfold
+        dsimp only [emitLow]; rw [hb0, hb64]
         refine hk (.w (lo &&& BitVec.ofNat 64 (2 ^ sh - 1))) ?_ rfl
-        simp only [Slot.val, W64]
+        dsimp only [Slot.val, W64]
         rw [bv_and_mask_toNat lo hlt64]
         have hdvd : 2 ^ sh ∣ 2 ^ 64 := Nat.pow_dvd_pow 2 (by omega)
         obtain ⟨q, hq⟩ := hdvd
@@ -520,10 +531,10 @@ private theorem lowerRecK_add_emit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       emitAddW x y fun s =>
         k (la + lb, ha' + hb') s ((.add a b, (la + lb, ha' + hb'), s) :: cache2)) m := by
   have hr_full : (E.add a b).rng B = some (la + lb, ha' + hb') := by
-    simp [E.rng, ha, hb, h128]
+    dsimp only [E.rng]; rw [ha, hb]; exact ite_eq_left h128
   have hsum_lt : x.val + y.val < W128 := Nat.lt_of_le_of_lt hle h128
   by_cases hw : W64 ≤ ha' + hb'
-  · simp only [hw, ↓reduceIte]
+  · rw [ite_eq_left hw]
     refine emitAddD_spec hsum_lt fun s hs hdbl => ?_
     have hve : (s.val : Int) = (E.add a b).eval ρ := by omega
     have hde : s.isDouble = decide (W64 ≤ ha' + hb') := by rw [hdbl, decide_eq_true hw]
@@ -531,7 +542,7 @@ private theorem lowerRecK_add_emit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     rcases List.mem_cons.mp hmem with hhead | htail
     · cases hhead; exact ⟨hr_full, hve, hde⟩
     · exact hc2 e0 r0 s0 htail
-  · simp only [hw, ↓reduceIte]
+  · rw [ite_eq_right hw]
     refine emitAddW_spec (hx_nd hw) (hy_nd hw) (by omega) fun s hs hdbl => ?_
     have hve : (s.val : Int) = (E.add a b).eval ρ := by omega
     have hde : s.isDouble = decide (W64 ≤ ha' + hb') := by rw [hdbl, decide_eq_false hw]
@@ -560,9 +571,9 @@ private theorem lowerRecK_mul_emit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       emitMulW x y fun s =>
         k (la * lb, ha' * hb') s ((.mul a b, (la * lb, ha' * hb'), s) :: cache2)) m := by
   have hr_full : (E.mul a b).rng B = some (la * lb, ha' * hb') := by
-    simp [E.rng, ha, hb, hc]
+    dsimp only [E.rng]; rw [ha, hb]; exact ite_eq_left hc
   by_cases hw : W64 ≤ ha' * hb'
-  · simp only [hw, ↓reduceIte]
+  · rw [ite_eq_left hw]
     refine emitMulD_spec hx_nd hy_nd fun s hs hdbl => ?_
     have hve : (s.val : Int) = (E.mul a b).eval ρ := by
       rw [hs]; push_cast; exact hval
@@ -571,7 +582,7 @@ private theorem lowerRecK_mul_emit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     rcases List.mem_cons.mp hmem with hhead | htail
     · cases hhead; exact ⟨hr_full, hve, hde⟩
     · exact hc2 e0 r0 s0 htail
-  · simp only [hw, ↓reduceIte]
+  · rw [ite_eq_right hw]
     refine emitMulW_spec hx_nd hy_nd (by omega) fun s hs hdbl => ?_
     have hve : (s.val : Int) = (E.mul a b).eval ρ := by
       rw [hs]; push_cast; exact hval
@@ -595,127 +606,131 @@ public theorem lowerRecK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     wp Γ Q X (lowerRecK B ins swapPred reload e cache k) m := by
   induction e generalizing r cache k with
   | var i =>
-    simp only [E.rng] at hr
-    split at hr
-    · rename_i hc
+    dsimp only [E.rng] at hr
+    by_cases hc : (B i).1 ≤ (B i).2 ∧ (B i).2 < W64
+    · rw [ite_eq_left hc] at hr
       cases hr
       have hbi := hB i
       have hlt64 : ρ i < W64 := Nat.lt_of_le_of_lt hbi.2 hc.2
       obtain ⟨p, off, hget, hload⟩ := hin i hc.1 hc.2
       have hnotw : decide (W64 ≤ (B i).2) = false := decide_eq_false (by omega)
-      simp only [lowerRecK]
-      by_cases hrel : reload = false
-      · subst hrel
-        simp only [Bool.not_false, ↓reduceIte]
+      have hval : ((Slot.w (BitVec.ofNat 64 (ρ i))).val : Int) = (E.var i).eval ρ := by
+        dsimp only [Slot.val, E.eval]
+        rw [BitVec.toNat_ofNat]
+        exact_mod_cast Nat.mod_eq_of_lt hlt64
+      cases reload with
+      | false =>
+        dsimp only [lowerRecK]
         cases hlu : Cache.lookup cache (.var i) with
         | some prs =>
           rcases prs with ⟨r', s⟩
-          obtain ⟨hr', hval, hdbl⟩ := hcache _ _ _ (Cache.lookup_mem hlu)
-          have hr_eq : r' = B i := by
-            simp only [E.rng, hc, and_self, ↓reduceIte, Option.some.injEq] at hr'
-            exact hr'.symm
-          subst hr_eq
-          exact hk s cache hval hdbl hcache
+          obtain ⟨hr', hval', hdbl⟩ := hcache _ _ _ (Cache.lookup_mem hlu)
+          dsimp only [E.rng] at hr'
+          rw [ite_eq_left hc] at hr'
+          injection hr' with hr'
+          subst hr'
+          exact hk s cache hval' hdbl hcache
         | none =>
           rw [hget]
           refine emitLoadLimb_spec hload ?_
-          have hval : ((Slot.w (BitVec.ofNat 64 (ρ i))).val : Int) = (E.var i).eval ρ := by
-            simp only [Slot.val, E.eval, BitVec.toNat_ofNat]
-            exact_mod_cast Nat.mod_eq_of_lt hlt64
           refine hk (.w (BitVec.ofNat 64 (ρ i)))
             ((.var i, B i, .w (BitVec.ofNat 64 (ρ i))) :: cache)
-            hval (by simp [Slot.isDouble, hnotw]) ?_
+            hval hnotw.symm ?_
           intro e0 r0 s0 hmem
           rcases List.mem_cons.mp hmem with hhead | htail
           · cases hhead
-            exact ⟨by simp [E.rng, hc], hval, by simp [Slot.isDouble, hnotw]⟩
+            exact ⟨by dsimp only [E.rng]; exact ite_eq_left hc, hval, hnotw.symm⟩
           · exact hcache e0 r0 s0 htail
-      · have hrt : reload = true := by cases reload <;> simp_all
-        subst hrt
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hget]
+      | true =>
+        dsimp only [lowerRecK]
+        rw [hget]
         refine emitLoadLimb_spec hload ?_
-        have hval : ((Slot.w (BitVec.ofNat 64 (ρ i))).val : Int) = (E.var i).eval ρ := by
-          simp only [Slot.val, E.eval, BitVec.toNat_ofNat]
-          exact_mod_cast Nat.mod_eq_of_lt hlt64
-        exact hk (.w (BitVec.ofNat 64 (ρ i))) cache hval (by simp [Slot.isDouble, hnotw]) hcache
-    · cases hr
+        exact hk (.w (BitVec.ofNat 64 (ρ i))) cache hval hnotw.symm hcache
+    · rw [ite_eq_right hc] at hr; cases hr
   | const c =>
-    simp only [E.rng] at hr
-    split at hr
-    · rename_i hc
+    dsimp only [E.rng] at hr
+    by_cases hc : c < W64
+    · rw [ite_eq_left hc] at hr
       cases hr
-      simp only [lowerRecK]
+      dsimp only [lowerRecK]
       have hval : ((Slot.k (BitVec.ofNat 64 c)).val : Int) = (E.const c).eval ρ := by
-        simp only [Slot.val, E.eval, BitVec.toNat_ofNat]
+        dsimp only [Slot.val, E.eval]
+        rw [BitVec.toNat_ofNat]
         exact_mod_cast Nat.mod_eq_of_lt hc
       exact hk (.k (BitVec.ofNat 64 c)) cache hval
-        (by simp [Slot.isDouble, decide_eq_false (by omega : ¬ W64 ≤ c)]) hcache
-    · cases hr
+        (decide_eq_false (by omega : ¬ W64 ≤ c)).symm hcache
+    · rw [ite_eq_right hc] at hr; cases hr
   | add a b iha ihb =>
-    simp only [E.rng] at hr
+    dsimp only [E.rng] at hr
     cases ha : a.rng B with
-    | none => simp [ha] at hr
+    | none => rw [ha] at hr; cases hr
     | some pa =>
       rcases pa with ⟨la, ha'⟩
       cases hb : b.rng B with
-      | none => simp [ha, hb] at hr
+      | none => rw [ha, hb] at hr; cases hr
       | some pb =>
         rcases pb with ⟨lb, hb'⟩
-        simp only [ha, hb] at hr
-        split at hr
-        · rename_i h128
+        rw [ha, hb] at hr
+        dsimp only at hr
+        by_cases h128 : ha' + hb' < W128
+        · rw [ite_eq_left h128] at hr
           cases hr
           have hr_full : (E.add a b).rng B = some (la + lb, ha' + hb') := by
-            simp [E.rng, ha, hb, h128]
+            dsimp only [E.rng]; rw [ha, hb]; exact ite_eq_left h128
           have hsa := E.rng_sound hB ha
           have hsb := E.rng_sound hB hb
-          simp only [lowerRecK]
+          dsimp only [lowerRecK]
           cases hlu : Cache.lookup cache (.add a b) with
           | some prs =>
             rcases prs with ⟨r', s⟩
             obtain ⟨hr', hval, hdbl⟩ := hcache _ _ _ (Cache.lookup_mem hlu)
-            rw [hr_full, Option.some.injEq] at hr'
+            rw [hr_full] at hr'
+            injection hr' with hr'
             subst hr'
             exact hk s cache hval hdbl hcache
           | none =>
             cases swapPred (.add a b)
-            · simp only [Bool.false_eq_true, ↓reduceIte]
+            · dsimp only
               refine iha ha hcache fun sa cache1 hva hda hc1 => ?_
               refine ihb hb hc1 fun sb cache2 hvb hdb hc2 => ?_
-              exact lowerRecK_add_emit ha hb h128 (by simp [E.eval, hva, hvb]) (by omega)
+              exact lowerRecK_add_emit ha hb h128
+                (by dsimp only [E.eval]; rw [hva, hvb]) (by omega)
                 (fun hw => by rw [hda]; exact decide_eq_false (by omega))
                 (fun hw => by rw [hdb]; exact decide_eq_false (by omega)) hc2 hk
-            · simp only [↓reduceIte]
+            · dsimp only
               refine ihb hb hcache fun sb cache1 hvb hdb hc1 => ?_
               refine iha ha hc1 fun sa cache2 hva hda hc2 => ?_
-              exact lowerRecK_add_emit ha hb h128 (by simp [E.eval, hva, hvb]; omega) (by omega)
+              exact lowerRecK_add_emit ha hb h128
+                (by dsimp only [E.eval]; rw [hva, hvb, Int.add_comm]) (by omega)
                 (fun hw => by rw [hdb]; exact decide_eq_false (by omega))
                 (fun hw => by rw [hda]; exact decide_eq_false (by omega)) hc2 hk
-        · cases hr
+        · rw [ite_eq_right h128] at hr; cases hr
   | sub a b iha ihb =>
-    simp only [E.rng] at hr
+    dsimp only [E.rng] at hr
     cases ha : a.rng B with
-    | none => simp [ha] at hr
+    | none => rw [ha] at hr; cases hr
     | some pa =>
       rcases pa with ⟨la, ha'⟩
       cases hb : b.rng B with
-      | none => simp [ha, hb] at hr
+      | none => rw [ha, hb] at hr; cases hr
       | some pb =>
         rcases pb with ⟨lb, hb'⟩
-        simp only [ha, hb] at hr
-        split at hr
-        · rename_i hc
+        rw [ha, hb] at hr
+        dsimp only at hr
+        by_cases hc : hb' ≤ la ∧ ha' < W64 ∧ hb' < W64
+        · rw [ite_eq_left hc] at hr
           cases hr
           have hr_full : (E.sub a b).rng B = some (la - hb', ha' - lb) := by
-            simp [E.rng, ha, hb, hc]
+            dsimp only [E.rng]; rw [ha, hb]; exact ite_eq_left hc
           have hsa := E.rng_sound hB ha
           have hsb := E.rng_sound hB hb
-          simp only [lowerRecK]
+          dsimp only [lowerRecK]
           cases hlu : Cache.lookup cache (.sub a b) with
           | some prs =>
             rcases prs with ⟨r', s⟩
             obtain ⟨hr', hval, hdbl⟩ := hcache _ _ _ (Cache.lookup_mem hlu)
-            rw [hr_full, Option.some.injEq] at hr'
+            rw [hr_full] at hr'
+            injection hr' with hr'
             subst hr'
             exact hk s cache hval hdbl hcache
           | none =>
@@ -725,78 +740,83 @@ public theorem lowerRecK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
             have hdb' : sb.isDouble = false := by rw [hdb]; exact decide_eq_false (by omega)
             have hle : sb.val ≤ sa.val := by omega
             refine emitSubW_spec hda' hdb' hle fun s hs hdbl => ?_
-            have hve : (s.val : Int) = (E.sub a b).eval ρ := by simp only [E.eval]; omega
+            have hve : (s.val : Int) = (E.sub a b).eval ρ := by
+              dsimp only [E.eval]; omega
             have hde : s.isDouble = decide (W64 ≤ ha' - lb) := by
               rw [hdbl, decide_eq_false (by omega)]
             refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
             rcases List.mem_cons.mp hmem with hhead | htail
             · cases hhead; exact ⟨hr_full, hve, hde⟩
             · exact hc2 e0 r0 s0 htail
-        · cases hr
+        · rw [ite_eq_right hc] at hr; cases hr
   | mul a b iha ihb =>
-    simp only [E.rng] at hr
+    dsimp only [E.rng] at hr
     cases ha : a.rng B with
-    | none => simp [ha] at hr
+    | none => rw [ha] at hr; cases hr
     | some pa =>
       rcases pa with ⟨la, ha'⟩
       cases hb : b.rng B with
-      | none => simp [ha, hb] at hr
+      | none => rw [ha, hb] at hr; cases hr
       | some pb =>
         rcases pb with ⟨lb, hb'⟩
-        simp only [ha, hb] at hr
-        split at hr
-        · rename_i hc
+        rw [ha, hb] at hr
+        dsimp only at hr
+        by_cases hc : ha' < W64 ∧ hb' < W64
+        · rw [ite_eq_left hc] at hr
           cases hr
           have hr_full : (E.mul a b).rng B = some (la * lb, ha' * hb') := by
-            simp [E.rng, ha, hb, hc]
+            dsimp only [E.rng]; rw [ha, hb]; exact ite_eq_left hc
           have hsa := E.rng_sound hB ha
           have hsb := E.rng_sound hB hb
-          simp only [lowerRecK]
+          dsimp only [lowerRecK]
           cases hlu : Cache.lookup cache (.mul a b) with
           | some prs =>
             rcases prs with ⟨r', s⟩
             obtain ⟨hr', hval, hdbl⟩ := hcache _ _ _ (Cache.lookup_mem hlu)
-            rw [hr_full, Option.some.injEq] at hr'
+            rw [hr_full] at hr'
+            injection hr' with hr'
             subst hr'
             exact hk s cache hval hdbl hcache
           | none =>
             cases swapPred (.mul a b)
-            · simp only [Bool.false_eq_true, ↓reduceIte]
+            · dsimp only
               refine iha ha hcache fun sa cache1 hva hda hc1 => ?_
               refine ihb hb hc1 fun sb cache2 hvb hdb hc2 => ?_
               exact lowerRecK_mul_emit ha hb hc
                 (by rw [hda]; exact decide_eq_false (by omega))
                 (by rw [hdb]; exact decide_eq_false (by omega))
-                (by simp only [E.eval, hva, hvb])
+                (by dsimp only [E.eval]; rw [hva, hvb])
                 (Nat.mul_le_mul (by omega) (by omega)) hc2 hk
-            · simp only [↓reduceIte]
+            · dsimp only
               refine ihb hb hcache fun sb cache1 hvb hdb hc1 => ?_
               refine iha ha hc1 fun sa cache2 hva hda hc2 => ?_
               exact lowerRecK_mul_emit ha hb hc
                 (by rw [hdb]; exact decide_eq_false (by omega))
                 (by rw [hda]; exact decide_eq_false (by omega))
-                (by simp only [E.eval, hva, hvb, Int.mul_comm])
+                (by dsimp only [E.eval]; rw [hva, hvb, Int.mul_comm])
                 (Nat.mul_comm sb.val sa.val ▸ Nat.mul_le_mul (by omega) (by omega)) hc2 hk
-        · cases hr
+        · rw [ite_eq_right hc] at hr; cases hr
   | shr a sh iha =>
-    simp only [E.rng] at hr
+    dsimp only [E.rng] at hr
     cases ha : a.rng B with
-    | none => simp [ha] at hr
+    | none => rw [ha] at hr; cases hr
     | some pa =>
       rcases pa with ⟨la, ha'⟩
-      simp only [ha] at hr
-      split at hr
-      · rename_i hq
+      rw [ha] at hr
+      dsimp only at hr
+      by_cases hq : ha' / 2 ^ sh < W64
+      · rw [ite_eq_left hq] at hr
         cases hr
         have hr_full : (E.shr a sh).rng B = some (la / 2 ^ sh, ha' / 2 ^ sh) := by
-          simp [E.rng, ha, hq]
+          dsimp only [E.rng]; rw [ha]; exact ite_eq_left hq
         have hsa := E.rng_sound hB ha
-        simp only [lowerRecK]
+        dsimp only [lowerRecK]
         cases hlu : Cache.lookup cache (.shr a sh) with
         | some prs =>
           rcases prs with ⟨r', s⟩
           obtain ⟨hr', hval, hdbl⟩ := hcache _ _ _ (Cache.lookup_mem hlu)
-          rw [hr_full, Option.some.injEq] at hr'
+          rw [hr_full] at hr'
+          injection hr' with hr'
           subst hr'
           exact hk s cache hval hdbl hcache
         | none =>
@@ -804,46 +824,55 @@ public theorem lowerRecK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
           have hdiv_le : sa.val / 2 ^ sh ≤ ha' / 2 ^ sh := Nat.div_le_div_right (by omega)
           refine emitShr_spec (Nat.lt_of_le_of_lt hdiv_le hq) fun s hs hdbl => ?_
           have hve : (s.val : Int) = (E.shr a sh).eval ρ := by
-            simp only [E.eval, hs, ← hva, Int.natCast_ediv]
+            dsimp only [E.eval]; rw [hs, Int.natCast_ediv, hva]
           have hde : s.isDouble = decide (W64 ≤ ha' / 2 ^ sh) := by
             rw [hdbl, decide_eq_false (by omega)]
           refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
           rcases List.mem_cons.mp hmem with hhead | htail
           · cases hhead; exact ⟨hr_full, hve, hde⟩
           · exact hc1 e0 r0 s0 htail
-      · cases hr
+      · rw [ite_eq_right hq] at hr; cases hr
   | low a sh iha =>
-    simp only [E.rng] at hr
+    dsimp only [E.rng] at hr
     cases ha : a.rng B with
-    | none => simp [ha] at hr
+    | none => rw [ha] at hr; cases hr
     | some pa =>
       rcases pa with ⟨la, ha'⟩
-      simp only [ha] at hr
-      split at hr
-      · rename_i hsh
+      rw [ha] at hr
+      dsimp only at hr
+      by_cases hsh : sh ≤ 64
+      · rw [ite_eq_left hsh] at hr
         have hm_lt : 2 ^ sh - 1 < W64 := by
           have hp : 2 ^ sh ≤ W64 := Nat.pow_le_pow_right (by decide) hsh
           have hpos : 0 < 2 ^ sh := Nat.pow_pos (by decide)
           omega
         have hr_eq : r = if ha' ≤ 2 ^ sh - 1 then (la, ha') else (0, 2 ^ sh - 1) := by
-          split at hr <;> (cases hr; simp [*])
+          by_cases hle : ha' ≤ 2 ^ sh - 1
+          · rw [ite_eq_left hle] at hr ⊢; injection hr with hr; exact hr.symm
+          · rw [ite_eq_right hle] at hr ⊢; injection hr with hr; exact hr.symm
         have hr2_lt : r.2 < W64 := by
-          rw [hr_eq]; split <;> omega
+          by_cases hle : ha' ≤ 2 ^ sh - 1
+          · rw [hr_eq, ite_eq_left hle]; omega
+          · rw [hr_eq, ite_eq_right hle]; exact hm_lt
         have hr_full : (E.low a sh).rng B = some r := by
-          rw [hr_eq]; simp only [E.rng, ha, hsh, ↓reduceIte]; split <;> rfl
-        simp only [lowerRecK]
+          dsimp only [E.rng]; rw [ha]; dsimp only; rw [ite_eq_left hsh, hr_eq]
+          by_cases hle : ha' ≤ 2 ^ sh - 1
+          · rw [ite_eq_left hle, ite_eq_left hle]
+          · rw [ite_eq_right hle, ite_eq_right hle]
+        dsimp only [lowerRecK]
         cases hlu : Cache.lookup cache (.low a sh) with
         | some prs =>
           rcases prs with ⟨r', s⟩
           obtain ⟨hr', hval, hdbl⟩ := hcache _ _ _ (Cache.lookup_mem hlu)
-          rw [hr_full, Option.some.injEq] at hr'
+          rw [hr_full] at hr'
+          injection hr' with hr'
           subst hr'
           exact hk s cache hval hdbl hcache
         | none =>
           refine iha ha hcache fun sa cache1 hva _ hc1 => ?_
           refine emitLow_spec hsh fun s hs hdbl => ?_
           have hve : (s.val : Int) = (E.low a sh).eval ρ := by
-            simp only [E.eval, hs, ← hva, Int.natCast_emod]
+            dsimp only [E.eval]; rw [hs, Int.natCast_emod, hva]
           have hde : s.isDouble = decide (W64 ≤ r.2) := by
             rw [hdbl, decide_eq_false (by omega)]
           rw [← hr_eq]
@@ -851,7 +880,7 @@ public theorem lowerRecK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
           rcases List.mem_cons.mp hmem with hhead | htail
           · cases hhead; exact ⟨hr_full, hve, hde⟩
           · exact hc1 e0 r0 s0 htail
-      · cases hr
+      · rw [ite_eq_right hsh] at hr; cases hr
 
 /-- Soundness of `lowerCoreK` for any swap predicate and reload flag. -/
 public theorem lowerCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -895,12 +924,10 @@ public theorem preLowerK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   induction pre generalizing cache with
   | nil => exact hk cache hcache
   | cons e rest ih =>
-    simp only [preLowerK]
+    dsimp only [preLowerK]
     cases hc : e.check B
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact ih hcache
-    · simp only [↓reduceIte]
-      exact lowerCoreK_spec hB hc hin hcache fun _ cache1 _ hc1 => ih hc1
+    · exact ih hcache
+    · exact lowerCoreK_spec hB hc hin hcache fun _ cache1 _ hc1 => ih hc1
 
 /-- Normative soundness for `lowerSchedK` (holds for any untrusted `order`, `swap`, `reload`). -/
 public theorem lowerSchedK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -940,7 +967,7 @@ public theorem lowerListK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     obtain ⟨lo, hi, hr, hlt⟩ := hcs e (List.Mem.head rest)
     have hrest : ∀ e' ∈ rest, ∃ lo hi, e'.rng B = some (lo, hi) ∧ hi < W64 :=
       fun e' he' => hcs e' (List.Mem.tail e he')
-    simp only [lowerListK, lowerCoreK]
+    dsimp only [lowerListK, lowerCoreK]
     refine lowerRecK_spec hB hr hin hcache fun s cache1 hval hdbl hc1 => ?_
     have hnd : s.isDouble = false := by rw [hdbl]; exact decide_eq_false (by omega)
     have hlo : (s.loArg.val.toNat : Int) = e.eval ρ := by
@@ -1007,7 +1034,7 @@ public inductive SlotListRel {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) :
 private theorem slotRel_mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
     {s₁ : Slot V₁} {s₂ : Slot V₂} (hsub : ∀ x ∈ G, x ∈ G') (h : SlotRel G s₁ s₂) :
     SlotRel G' s₁ s₂ := by
-  cases s₁ <;> cases s₂ <;> simp only [SlotRel] at h ⊢
+  cases s₁ <;> cases s₂ <;> try exact False.elim h
   · exact h
   · exact hsub _ h
   · exact ⟨hsub _ h.1, hsub _ h.2⟩
@@ -1015,7 +1042,7 @@ private theorem slotRel_mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
 private theorem slotRel_loArg {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     {s₁ : Slot V₁} {s₂ : Slot V₂} (h : SlotRel G s₁ s₂) :
     ArgRel G i64 s₁.loArg s₂.loArg := by
-  cases s₁ <;> cases s₂ <;> simp only [SlotRel, Slot.loArg] at h ⊢
+  cases s₁ <;> cases s₂ <;> try exact False.elim h
   · subst h; exact .imm _
   · exact .var h
   · exact .var h.1
@@ -1047,12 +1074,13 @@ private theorem insRel_mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
   | none =>
     cases h2 : ins₂[i]? with
     | none => trivial
-    | some _ => simp only [h1, h2] at hi
+    | some _ => rw [h1, h2] at hi; exact hi
   | some p1 =>
     cases h2 : ins₂[i]? with
-    | none => simp only [h1, h2] at hi
+    | none => rw [h1, h2] at hi; exact hi
     | some p2 =>
-      simp only [h1, h2] at hi ⊢
+      rcases p1 with ⟨_, _⟩; rcases p2 with ⟨_, _⟩
+      rw [h1, h2] at hi
       exact ⟨hi.1, hsub _ hi.2⟩
 
 private theorem cacheRel_lookup {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
@@ -1062,12 +1090,12 @@ private theorem cacheRel_lookup {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     | some (r₁, s₁), some (r₂, s₂) => r₁ = r₂ ∧ SlotRel G s₁ s₂
     | _, _ => False := by
   induction h with
-  | nil => simp [Cache.lookup]
+  | nil => trivial
   | @cons e' r' s₁ s₂ c₁ c₂ hs _ ih =>
-    simp only [Cache.lookup]
-    cases hbeq : E.beq e' e with
-    | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact ih
-    | true => simp [hs]
+    dsimp only [Cache.lookup]
+    cases E.beq e' e with
+    | false => exact ih
+    | true => exact ⟨rfl, hs⟩
 
 private theorem emitLoadLimb_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {p₁ : V₁ i64} {p₂ : V₂ i64} (off : Nat)
@@ -1076,13 +1104,13 @@ private theorem emitLoadLimb_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     (hk : ∀ G' (x₁ : V₁ i64) (x₂ : V₂ i64), (∀ z ∈ G, z ∈ G') → ⟨i64, x₁, x₂⟩ ∈ G' →
       Wf G' D (k₁ x₁) (k₂ x₂)) :
     Wf G D (emitLoadLimb p₁ off k₁) (emitLoadLimb p₂ off k₂) := by
-  unfold emitLoadLimb
+  dsimp only [emitLoadLimb]
   by_cases hoff : off = 0
   · subst hoff
-    simp only [beq_self_eq_true, ↓reduceIte]
     refine .load i64 (.var hp) fun x₁ x₂ => ?_
     exact hk _ x₁ x₂ (fun _ hz => List.Mem.tail _ hz) (List.Mem.head _)
-  · simp only [beq_iff_eq, hoff, ↓reduceIte]
+  · have hno : (off == 0) = false := beq_eq_false_iff_ne.mpr hoff
+    rw [hno]
     refine .let_ (.mk (.add i64) (.cons (.var hp) (.cons (.imm _) .nil)))
       fun (a₁, ()) (a₂, ()) => ?_
     refine .load i64 (.var (List.Mem.head _)) fun x₁ x₂ => ?_
@@ -1095,11 +1123,10 @@ private theorem emitAddW_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     (hk : ∀ G' s₁ s₂, (∀ z ∈ G, z ∈ G') → SlotRel G' s₁ s₂ → Wf G' D (k₁ s₁) (k₂ s₂)) :
     Wf G D (emitAddW sa₁ sb₁ k₁) (emitAddW sa₂ sb₂ k₂) := by
   have haA := slotRel_loArg ha; have hbA := slotRel_loArg hb
-  cases sa₁ <;> cases sa₂ <;> simp only [SlotRel] at ha <;>
-    cases sb₁ <;> cases sb₂ <;> simp only [SlotRel] at hb
+  cases sa₁ <;> cases sa₂ <;> try exact False.elim ha
+  all_goals cases sb₁ <;> cases sb₂ <;> try exact False.elim hb
   · subst ha; subst hb; exact hk G _ _ (fun _ h => h) rfl
   all_goals
-    unfold emitAddW
     exact .let_ (.mk (.add i64) (.cons haA (.cons hbA .nil))) fun (r₁, ()) (r₂, ()) =>
       hk _ (.w r₁) (.w r₂) (fun _ hz => List.mem_append_right _ hz) (List.Mem.head _)
 
@@ -1113,26 +1140,23 @@ private theorem emitAddD_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
   have hfalse : ArgRel G .bool (.imm false) (.imm false) := .imm (t := .bool) false
   have hzero : ∀ (G' : Ctx V₁ V₂), ArgRel G' i64 (.imm 0#64) (.imm 0#64) :=
     fun _ => .imm (t := i64) 0#64
-  cases sa₁ <;> cases sa₂ <;> simp only [SlotRel] at ha <;>
-    cases sb₁ <;> cases sb₂ <;> simp only [SlotRel] at hb
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons haA (.cons hbA (.cons hfalse .nil))))
+  cases sa₁ <;> cases sa₂ <;> try exact False.elim ha
+  all_goals cases sb₁ <;> cases sb₂ <;> try exact False.elim hb
+  · refine .let_ (.mk (.addc 64) (.cons haA (.cons hbA (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.ofBool 64) (.cons (.var (List.Mem.tail _ (List.Mem.head _))) .nil))
       fun (hi₁, ()) (hi₂, ()) => ?_
     exact hk _ (.d lo₁ hi₁) (.d lo₂ hi₂)
       (fun _ hz => List.mem_append_right _ (List.mem_append_right _ hz))
       ⟨List.mem_append_right _ (List.Mem.head _), List.Mem.head _⟩
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons haA (.cons hbA (.cons hfalse .nil))))
+  · refine .let_ (.mk (.addc 64) (.cons haA (.cons hbA (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.ofBool 64) (.cons (.var (List.Mem.tail _ (List.Mem.head _))) .nil))
       fun (hi₁, ()) (hi₂, ()) => ?_
     exact hk _ (.d lo₁ hi₁) (.d lo₂ hi₂)
       (fun _ hz => List.mem_append_right _ (List.mem_append_right _ hz))
       ⟨List.mem_append_right _ (List.Mem.head _), List.Mem.head _⟩
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons (.var hb.1) (.cons haA (.cons hfalse .nil))))
+  · refine .let_ (.mk (.addc 64) (.cons (.var hb.1) (.cons haA (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.addc 64) (.cons (.var (List.Mem.tail _ (List.Mem.tail _ hb.2)))
         (.cons (hzero _) (.cons (.var (List.Mem.tail _ (List.Mem.head _))) .nil))))
@@ -1140,24 +1164,21 @@ private theorem emitAddD_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     exact hk _ (.d lo₁ hi₁) (.d lo₂ hi₂)
       (fun _ hz => List.mem_append_right _ (List.mem_append_right _ hz))
       ⟨List.mem_append_right _ (List.Mem.head _), List.Mem.head _⟩
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons haA (.cons hbA (.cons hfalse .nil))))
+  · refine .let_ (.mk (.addc 64) (.cons haA (.cons hbA (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.ofBool 64) (.cons (.var (List.Mem.tail _ (List.Mem.head _))) .nil))
       fun (hi₁, ()) (hi₂, ()) => ?_
     exact hk _ (.d lo₁ hi₁) (.d lo₂ hi₂)
       (fun _ hz => List.mem_append_right _ (List.mem_append_right _ hz))
       ⟨List.mem_append_right _ (List.Mem.head _), List.Mem.head _⟩
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons haA (.cons hbA (.cons hfalse .nil))))
+  · refine .let_ (.mk (.addc 64) (.cons haA (.cons hbA (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.ofBool 64) (.cons (.var (List.Mem.tail _ (List.Mem.head _))) .nil))
       fun (hi₁, ()) (hi₂, ()) => ?_
     exact hk _ (.d lo₁ hi₁) (.d lo₂ hi₂)
       (fun _ hz => List.mem_append_right _ (List.mem_append_right _ hz))
       ⟨List.mem_append_right _ (List.Mem.head _), List.Mem.head _⟩
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons (.var hb.1) (.cons haA (.cons hfalse .nil))))
+  · refine .let_ (.mk (.addc 64) (.cons (.var hb.1) (.cons haA (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.addc 64) (.cons (.var (List.Mem.tail _ (List.Mem.tail _ hb.2)))
         (.cons (hzero _) (.cons (.var (List.Mem.tail _ (List.Mem.head _))) .nil))))
@@ -1165,8 +1186,7 @@ private theorem emitAddD_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     exact hk _ (.d lo₁ hi₁) (.d lo₂ hi₂)
       (fun _ hz => List.mem_append_right _ (List.mem_append_right _ hz))
       ⟨List.mem_append_right _ (List.Mem.head _), List.Mem.head _⟩
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons (.var ha.1) (.cons hbA (.cons hfalse .nil))))
+  · refine .let_ (.mk (.addc 64) (.cons (.var ha.1) (.cons hbA (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.addc 64) (.cons (.var (List.Mem.tail _ (List.Mem.tail _ ha.2)))
         (.cons (hzero _) (.cons (.var (List.Mem.tail _ (List.Mem.head _))) .nil))))
@@ -1174,8 +1194,7 @@ private theorem emitAddD_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     exact hk _ (.d lo₁ hi₁) (.d lo₂ hi₂)
       (fun _ hz => List.mem_append_right _ (List.mem_append_right _ hz))
       ⟨List.mem_append_right _ (List.Mem.head _), List.Mem.head _⟩
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons (.var ha.1) (.cons hbA (.cons hfalse .nil))))
+  · refine .let_ (.mk (.addc 64) (.cons (.var ha.1) (.cons hbA (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.addc 64) (.cons (.var (List.Mem.tail _ (List.Mem.tail _ ha.2)))
         (.cons (hzero _) (.cons (.var (List.Mem.tail _ (List.Mem.head _))) .nil))))
@@ -1183,8 +1202,7 @@ private theorem emitAddD_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     exact hk _ (.d lo₁ hi₁) (.d lo₂ hi₂)
       (fun _ hz => List.mem_append_right _ (List.mem_append_right _ hz))
       ⟨List.mem_append_right _ (List.Mem.head _), List.Mem.head _⟩
-  · unfold emitAddD
-    refine .let_ (.mk (.addc 64) (.cons (.var ha.1) (.cons (.var hb.1) (.cons hfalse .nil))))
+  · refine .let_ (.mk (.addc 64) (.cons (.var ha.1) (.cons (.var hb.1) (.cons hfalse .nil))))
       fun (lo₁, c₁, ()) (lo₂, c₂, ()) => ?_
     refine .let_ (.mk (.addc 64) (.cons (.var (List.mem_append_right _ ha.2))
         (.cons (.var (List.mem_append_right _ hb.2))
@@ -1201,11 +1219,10 @@ private theorem emitSubW_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     (hk : ∀ G' s₁ s₂, (∀ z ∈ G, z ∈ G') → SlotRel G' s₁ s₂ → Wf G' D (k₁ s₁) (k₂ s₂)) :
     Wf G D (emitSubW sa₁ sb₁ k₁) (emitSubW sa₂ sb₂ k₂) := by
   have haA := slotRel_loArg ha; have hbA := slotRel_loArg hb
-  cases sa₁ <;> cases sa₂ <;> simp only [SlotRel] at ha <;>
-    cases sb₁ <;> cases sb₂ <;> simp only [SlotRel] at hb
+  cases sa₁ <;> cases sa₂ <;> try exact False.elim ha
+  all_goals cases sb₁ <;> cases sb₂ <;> try exact False.elim hb
   · subst ha; subst hb; exact hk G _ _ (fun _ h => h) rfl
   all_goals
-    unfold emitSubW
     exact .let_ (.mk (.sub i64) (.cons haA (.cons hbA .nil))) fun (r₁, ()) (r₂, ()) =>
       hk _ (.w r₁) (.w r₂) (fun _ hz => List.mem_append_right _ hz) (List.Mem.head _)
 
@@ -1216,11 +1233,10 @@ private theorem emitMulW_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     (hk : ∀ G' s₁ s₂, (∀ z ∈ G, z ∈ G') → SlotRel G' s₁ s₂ → Wf G' D (k₁ s₁) (k₂ s₂)) :
     Wf G D (emitMulW sa₁ sb₁ k₁) (emitMulW sa₂ sb₂ k₂) := by
   have haA := slotRel_loArg ha; have hbA := slotRel_loArg hb
-  cases sa₁ <;> cases sa₂ <;> simp only [SlotRel] at ha <;>
-    cases sb₁ <;> cases sb₂ <;> simp only [SlotRel] at hb
+  cases sa₁ <;> cases sa₂ <;> try exact False.elim ha
+  all_goals cases sb₁ <;> cases sb₂ <;> try exact False.elim hb
   · subst ha; subst hb; exact hk G _ _ (fun _ h => h) rfl
   all_goals
-    unfold emitMulW
     exact .let_ (.mk (.mul i64) (.cons haA (.cons hbA .nil))) fun (r₁, ()) (r₂, ()) =>
       hk _ (.w r₁) (.w r₂) (fun _ hz => List.mem_append_right _ hz) (List.Mem.head _)
 
@@ -1242,34 +1258,44 @@ private theorem emitShr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     (ha : SlotRel G sa₁ sa₂)
     (hk : ∀ G' s₁ s₂, (∀ z ∈ G, z ∈ G') → SlotRel G' s₁ s₂ → Wf G' D (k₁ s₁) (k₂ s₂)) :
     Wf G D (emitShr sa₁ sh k₁) (emitShr sa₂ sh k₂) := by
-  unfold emitShr
-  cases sa₁ <;> cases sa₂ <;> simp only [SlotRel] at ha
+  cases sa₁ <;> cases sa₂ <;> try exact False.elim ha
   · subst ha
-    by_cases h64 : sh < 64 <;> simp only [h64, ↓reduceIte] <;> exact hk G _ _ (fun _ h => h) rfl
-  · by_cases h0 : sh = 0
-    · subst h0; simp only [beq_self_eq_true, ↓reduceIte]; exact hk G _ _ (fun _ h => h) ha
-    · by_cases h64 : sh < 64
-      · simp only [beq_iff_eq, h0, h64, ↓reduceIte]
+    dsimp only [emitShr]
+    by_cases h64 : sh < 64
+    · rw [ite_eq_left h64, ite_eq_left h64]; exact hk G _ _ (fun _ h => h) rfl
+    · rw [ite_eq_right h64, ite_eq_right h64]; exact hk G _ _ (fun _ h => h) rfl
+  · dsimp only [emitShr]
+    by_cases h0 : sh = 0
+    · subst h0; exact hk G _ _ (fun _ h => h) ha
+    · have hb0 : (sh == 0) = false := beq_eq_false_iff_ne.mpr h0
+      rw [hb0]
+      by_cases h64 : sh < 64
+      · rw [ite_eq_left h64, ite_eq_left h64]
         exact .let_ (.mk (.lshr i64) (.cons (.var ha) (.cons (.imm _) .nil)))
           fun (r₁, ()) (r₂, ()) =>
             hk _ (.w r₁) (.w r₂) (fun _ hz => List.mem_append_right _ hz) (List.Mem.head _)
-      · simp only [beq_iff_eq, h0, h64, ↓reduceIte]; exact hk G _ _ (fun _ h => h) rfl
-  · by_cases h0 : sh = 0
-    · subst h0; simp only [beq_self_eq_true, ↓reduceIte]; exact hk G _ _ (fun _ h => h) ha.1
-    · by_cases h64 : sh < 64
-      · simp only [beq_iff_eq, h0, h64, ↓reduceIte]
+      · rw [ite_eq_right h64, ite_eq_right h64]; exact hk G _ _ (fun _ h => h) rfl
+  · dsimp only [emitShr]
+    by_cases h0 : sh = 0
+    · subst h0; exact hk G _ _ (fun _ h => h) ha.1
+    · have hb0 : (sh == 0) = false := beq_eq_false_iff_ne.mpr h0
+      rw [hb0]
+      by_cases h64 : sh < 64
+      · rw [ite_eq_left h64, ite_eq_left h64]
         exact .let_ (.mk (.fshr 64) (.cons (.var ha.2) (.cons (.var ha.1) (.cons (.imm _) .nil))))
           fun (r₁, ()) (r₂, ()) =>
             hk _ (.w r₁) (.w r₂) (fun _ hz => List.mem_append_right _ hz) (List.Mem.head _)
-      · by_cases heq64 : sh = 64
-        · subst heq64; simp only [beq_iff_eq, h0, h64, ↓reduceIte]
-          exact hk G _ _ (fun _ h => h) ha.2
-        · by_cases h128 : sh < 128
-          · simp only [beq_iff_eq, h0, h64, heq64, h128, ↓reduceIte]
+      · rw [ite_eq_right h64, ite_eq_right h64]
+        by_cases heq64 : sh = 64
+        · subst heq64; exact hk G _ _ (fun _ h => h) ha.2
+        · have hb64 : (sh == 64) = false := beq_eq_false_iff_ne.mpr heq64
+          rw [hb64]
+          by_cases h128 : sh < 128
+          · rw [ite_eq_left h128, ite_eq_left h128]
             exact .let_ (.mk (.lshr i64) (.cons (.var ha.2) (.cons (.imm _) .nil)))
               fun (r₁, ()) (r₂, ()) =>
                 hk _ (.w r₁) (.w r₂) (fun _ hz => List.mem_append_right _ hz) (List.Mem.head _)
-          · simp only [beq_iff_eq, h0, h64, heq64, h128, ↓reduceIte]
+          · rw [ite_eq_right h128, ite_eq_right h128]
             exact hk G _ _ (fun _ h => h) rfl
 
 private theorem emitLow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -1278,23 +1304,27 @@ private theorem emitLow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     (ha : SlotRel G sa₁ sa₂)
     (hk : ∀ G' s₁ s₂, (∀ z ∈ G, z ∈ G') → SlotRel G' s₁ s₂ → Wf G' D (k₁ s₁) (k₂ s₂)) :
     Wf G D (emitLow sa₁ sh k₁) (emitLow sa₂ sh k₂) := by
-  unfold emitLow
   by_cases h0 : sh = 0
-  · subst h0; simp only [beq_self_eq_true, ↓reduceIte]; exact hk G _ _ (fun _ h => h) rfl
+  · subst h0; exact hk G _ _ (fun _ h => h) rfl
   · by_cases h64 : sh = 64
-    · subst h64; simp only [beq_iff_eq, h0, ↓reduceIte]
-      cases sa₁ <;> cases sa₂ <;> simp only [SlotRel] at ha
+    · subst h64
+      cases sa₁ <;> cases sa₂ <;> try exact False.elim ha
       · subst ha; exact hk G _ _ (fun _ h => h) rfl
       · exact hk G _ _ (fun _ h => h) ha
       · exact hk G _ _ (fun _ h => h) ha.1
-    · simp only [beq_iff_eq, h0, h64, ↓reduceIte]
-      have haA := slotRel_loArg ha
-      cases sa₁ <;> cases sa₂ <;> simp only [SlotRel] at ha
-      · subst ha; exact hk G _ _ (fun _ h => h) rfl
-      · exact .let_ (.mk (.and i64) (.cons haA (.cons (.imm _) .nil)))
+    · have haA := slotRel_loArg ha
+      have hb0 : (sh == 0) = false := beq_eq_false_iff_ne.mpr h0
+      have hb64 : (sh == 64) = false := beq_eq_false_iff_ne.mpr h64
+      cases sa₁ <;> cases sa₂ <;> try exact False.elim ha
+      · subst ha
+        dsimp only [emitLow]; rw [hb0, hb64]
+        exact hk G _ _ (fun _ h => h) rfl
+      · dsimp only [emitLow]; rw [hb0, hb64]
+        exact .let_ (.mk (.and i64) (.cons haA (.cons (.imm _) .nil)))
           fun (r₁, ()) (r₂, ()) =>
             hk _ (.w r₁) (.w r₂) (fun _ hz => List.mem_append_right _ hz) (List.Mem.head _)
-      · exact .let_ (.mk (.and i64) (.cons haA (.cons (.imm _) .nil)))
+      · dsimp only [emitLow]; rw [hb0, hb64]
+        exact .let_ (.mk (.and i64) (.cons haA (.cons (.imm _) .nil)))
           fun (r₁, ()) (r₂, ()) =>
             hk _ (.w r₁) (.w r₂) (fun _ hz => List.mem_append_right _ hz) (List.Mem.head _)
 
@@ -1311,9 +1341,8 @@ public theorem lowerRecK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
       Wf G D (lowerRecK B ins₁ swapPred reload e c₁ k₁)
              (lowerRecK B ins₂ swapPred reload e c₂ k₂)
   | .var i, G, c₁, c₂, k₁, k₂, hins, hc, hk => by
-    simp only [lowerRecK]
     cases reload
-    · simp only [Bool.not_false, ↓reduceIte]
+    · dsimp only [lowerRecK]
       have hlu := cacheRel_lookup hc (.var i)
       cases h1 : c₁.lookup (.var i) with
       | none =>
@@ -1324,90 +1353,90 @@ public theorem lowerRecK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
           | none =>
             cases hi2 : ins₂[i]? with
             | none => exact hk G _ _ _ _ _ (fun _ h => h) rfl hc
-            | some _ => simp only [hi1, hi2] at hi
+            | some _ => rw [hi1, hi2] at hi; exact False.elim hi
           | some p1 =>
             cases hi2 : ins₂[i]? with
-            | none => simp only [hi1, hi2] at hi
+            | none => rw [hi1, hi2] at hi; exact False.elim hi
             | some p2 =>
               rcases p1 with ⟨ptr1, off1⟩; rcases p2 with ⟨ptr2, off2⟩
-              simp only [hi1, hi2] at hi
+              rw [hi1, hi2] at hi
               obtain ⟨rfl, hp⟩ := hi
               exact emitLoadLimb_wf _ hp fun G' x₁ x₂ hsub hx =>
                 hk G' _ (.w x₁) (.w x₂) _ _ hsub hx (.cons hx (cacheRel_mono hsub hc))
-        | some _ => simp only [h1, h2] at hlu
+        | some _ => rw [h1, h2] at hlu; exact False.elim hlu
       | some v1 =>
         cases h2 : c₂.lookup (.var i) with
-        | none => simp only [h1, h2] at hlu
+        | none => rw [h1, h2] at hlu; exact False.elim hlu
         | some v2 =>
           rcases v1 with ⟨r1, s1⟩; rcases v2 with ⟨r2, s2⟩
-          simp only [h1, h2] at hlu
+          rw [h1, h2] at hlu
           obtain ⟨rfl, hs⟩ := hlu
           exact hk G _ _ _ _ _ (fun _ h => h) hs hc
-    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    · dsimp only [lowerRecK]
       have hi := hins.2 i
       cases hi1 : ins₁[i]? with
       | none =>
         cases hi2 : ins₂[i]? with
         | none => exact hk G _ _ _ _ _ (fun _ h => h) rfl hc
-        | some _ => simp only [hi1, hi2] at hi
+        | some _ => rw [hi1, hi2] at hi; exact False.elim hi
       | some p1 =>
         cases hi2 : ins₂[i]? with
-        | none => simp only [hi1, hi2] at hi
+        | none => rw [hi1, hi2] at hi; exact False.elim hi
         | some p2 =>
           rcases p1 with ⟨ptr1, off1⟩; rcases p2 with ⟨ptr2, off2⟩
-          simp only [hi1, hi2] at hi
+          rw [hi1, hi2] at hi
           obtain ⟨rfl, hp⟩ := hi
           exact emitLoadLimb_wf _ hp fun G' x₁ x₂ hsub hx =>
             hk G' _ (.w x₁) (.w x₂) _ _ hsub hx (cacheRel_mono hsub hc)
   | .const c, G, c₁, c₂, _, _, _, hc, hk =>
     hk G (c, c) _ _ _ _ (fun _ h => h) rfl hc
   | .add a b, G, c₁, c₂, k₁, k₂, hins, hc, hk => by
-    simp only [lowerRecK]
+    dsimp only [lowerRecK]
     have hlu := cacheRel_lookup hc (.add a b)
     cases h1 : c₁.lookup (.add a b) with
     | none =>
       cases h2 : c₂.lookup (.add a b) with
       | none =>
         cases swapPred (.add a b)
-        · simp only [Bool.false_eq_true, ↓reduceIte]
+        · dsimp only
           refine lowerRecK_wf a hins hc fun G₁ ra sa₁ sa₂ c₁' c₂' hsub1 hsa hc1 => ?_
           refine lowerRecK_wf b (insRel_mono hsub1 hins) hc1
             fun G₂ rb sb₁ sb₂ c₁'' c₂'' hsub2 hsb hc2 => ?_
           have hsa' := slotRel_mono hsub2 hsa
           by_cases hw : W64 ≤ ra.2 + rb.2
-          · simp only [hw, ↓reduceIte]
+          · rw [ite_eq_left hw, ite_eq_left hw]
             exact emitAddD_wf hsa' hsb fun G₃ s₁ s₂ hsub3 hs =>
               hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
                 (.cons hs (cacheRel_mono hsub3 hc2))
-          · simp only [hw, ↓reduceIte]
+          · rw [ite_eq_right hw, ite_eq_right hw]
             exact emitAddW_wf hsa' hsb fun G₃ s₁ s₂ hsub3 hs =>
               hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
                 (.cons hs (cacheRel_mono hsub3 hc2))
-        · simp only [↓reduceIte]
+        · dsimp only
           refine lowerRecK_wf b hins hc fun G₁ rb sb₁ sb₂ c₁' c₂' hsub1 hsb hc1 => ?_
           refine lowerRecK_wf a (insRel_mono hsub1 hins) hc1
             fun G₂ ra sa₁ sa₂ c₁'' c₂'' hsub2 hsa hc2 => ?_
           have hsb' := slotRel_mono hsub2 hsb
           by_cases hw : W64 ≤ ra.2 + rb.2
-          · simp only [hw, ↓reduceIte]
+          · rw [ite_eq_left hw, ite_eq_left hw]
             exact emitAddD_wf hsb' hsa fun G₃ s₁ s₂ hsub3 hs =>
               hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
                 (.cons hs (cacheRel_mono hsub3 hc2))
-          · simp only [hw, ↓reduceIte]
+          · rw [ite_eq_right hw, ite_eq_right hw]
             exact emitAddW_wf hsb' hsa fun G₃ s₁ s₂ hsub3 hs =>
               hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
                 (.cons hs (cacheRel_mono hsub3 hc2))
-      | some _ => simp only [h1, h2] at hlu
+      | some _ => rw [h1, h2] at hlu; exact False.elim hlu
     | some v1 =>
       cases h2 : c₂.lookup (.add a b) with
-      | none => simp only [h1, h2] at hlu
+      | none => rw [h1, h2] at hlu; exact False.elim hlu
       | some v2 =>
         rcases v1 with ⟨r1, s1⟩; rcases v2 with ⟨r2, s2⟩
-        simp only [h1, h2] at hlu
+        rw [h1, h2] at hlu
         obtain ⟨rfl, hs⟩ := hlu
         exact hk G _ _ _ _ _ (fun _ h => h) hs hc
   | .sub a b, G, c₁, c₂, k₁, k₂, hins, hc, hk => by
-    simp only [lowerRecK]
+    dsimp only [lowerRecK]
     have hlu := cacheRel_lookup hc (.sub a b)
     cases h1 : c₁.lookup (.sub a b) with
     | none =>
@@ -1419,62 +1448,62 @@ public theorem lowerRecK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
         exact emitSubW_wf (slotRel_mono hsub2 hsa) hsb fun G₃ s₁ s₂ hsub3 hs =>
           hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
             (.cons hs (cacheRel_mono hsub3 hc2))
-      | some _ => simp only [h1, h2] at hlu
+      | some _ => rw [h1, h2] at hlu; exact False.elim hlu
     | some v1 =>
       cases h2 : c₂.lookup (.sub a b) with
-      | none => simp only [h1, h2] at hlu
+      | none => rw [h1, h2] at hlu; exact False.elim hlu
       | some v2 =>
         rcases v1 with ⟨r1, s1⟩; rcases v2 with ⟨r2, s2⟩
-        simp only [h1, h2] at hlu
+        rw [h1, h2] at hlu
         obtain ⟨rfl, hs⟩ := hlu
         exact hk G _ _ _ _ _ (fun _ h => h) hs hc
   | .mul a b, G, c₁, c₂, k₁, k₂, hins, hc, hk => by
-    simp only [lowerRecK]
+    dsimp only [lowerRecK]
     have hlu := cacheRel_lookup hc (.mul a b)
     cases h1 : c₁.lookup (.mul a b) with
     | none =>
       cases h2 : c₂.lookup (.mul a b) with
       | none =>
         cases swapPred (.mul a b)
-        · simp only [Bool.false_eq_true, ↓reduceIte]
+        · dsimp only
           refine lowerRecK_wf a hins hc fun G₁ ra sa₁ sa₂ c₁' c₂' hsub1 hsa hc1 => ?_
           refine lowerRecK_wf b (insRel_mono hsub1 hins) hc1
             fun G₂ rb sb₁ sb₂ c₁'' c₂'' hsub2 hsb hc2 => ?_
           have hsa' := slotRel_mono hsub2 hsa
           by_cases hw : W64 ≤ ra.2 * rb.2
-          · simp only [hw, ↓reduceIte]
+          · rw [ite_eq_left hw, ite_eq_left hw]
             exact emitMulD_wf hsa' hsb fun G₃ s₁ s₂ hsub3 hs =>
               hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
                 (.cons hs (cacheRel_mono hsub3 hc2))
-          · simp only [hw, ↓reduceIte]
+          · rw [ite_eq_right hw, ite_eq_right hw]
             exact emitMulW_wf hsa' hsb fun G₃ s₁ s₂ hsub3 hs =>
               hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
                 (.cons hs (cacheRel_mono hsub3 hc2))
-        · simp only [↓reduceIte]
+        · dsimp only
           refine lowerRecK_wf b hins hc fun G₁ rb sb₁ sb₂ c₁' c₂' hsub1 hsb hc1 => ?_
           refine lowerRecK_wf a (insRel_mono hsub1 hins) hc1
             fun G₂ ra sa₁ sa₂ c₁'' c₂'' hsub2 hsa hc2 => ?_
           have hsb' := slotRel_mono hsub2 hsb
           by_cases hw : W64 ≤ ra.2 * rb.2
-          · simp only [hw, ↓reduceIte]
+          · rw [ite_eq_left hw, ite_eq_left hw]
             exact emitMulD_wf hsb' hsa fun G₃ s₁ s₂ hsub3 hs =>
               hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
                 (.cons hs (cacheRel_mono hsub3 hc2))
-          · simp only [hw, ↓reduceIte]
+          · rw [ite_eq_right hw, ite_eq_right hw]
             exact emitMulW_wf hsb' hsa fun G₃ s₁ s₂ hsub3 hs =>
               hk G₃ _ s₁ s₂ _ _ (fun z hz => hsub3 z (hsub2 z (hsub1 z hz))) hs
                 (.cons hs (cacheRel_mono hsub3 hc2))
-      | some _ => simp only [h1, h2] at hlu
+      | some _ => rw [h1, h2] at hlu; exact False.elim hlu
     | some v1 =>
       cases h2 : c₂.lookup (.mul a b) with
-      | none => simp only [h1, h2] at hlu
+      | none => rw [h1, h2] at hlu; exact False.elim hlu
       | some v2 =>
         rcases v1 with ⟨r1, s1⟩; rcases v2 with ⟨r2, s2⟩
-        simp only [h1, h2] at hlu
+        rw [h1, h2] at hlu
         obtain ⟨rfl, hs⟩ := hlu
         exact hk G _ _ _ _ _ (fun _ h => h) hs hc
   | .shr a sh, G, c₁, c₂, k₁, k₂, hins, hc, hk => by
-    simp only [lowerRecK]
+    dsimp only [lowerRecK]
     have hlu := cacheRel_lookup hc (.shr a sh)
     cases h1 : c₁.lookup (.shr a sh) with
     | none =>
@@ -1484,17 +1513,17 @@ public theorem lowerRecK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
         exact emitShr_wf sh hsa fun G₂ s₁ s₂ hsub2 hs =>
           hk G₂ _ s₁ s₂ _ _ (fun z hz => hsub2 z (hsub1 z hz)) hs
             (.cons hs (cacheRel_mono hsub2 hc1))
-      | some _ => simp only [h1, h2] at hlu
+      | some _ => rw [h1, h2] at hlu; exact False.elim hlu
     | some v1 =>
       cases h2 : c₂.lookup (.shr a sh) with
-      | none => simp only [h1, h2] at hlu
+      | none => rw [h1, h2] at hlu; exact False.elim hlu
       | some v2 =>
         rcases v1 with ⟨r1, s1⟩; rcases v2 with ⟨r2, s2⟩
-        simp only [h1, h2] at hlu
+        rw [h1, h2] at hlu
         obtain ⟨rfl, hs⟩ := hlu
         exact hk G _ _ _ _ _ (fun _ h => h) hs hc
   | .low a sh, G, c₁, c₂, k₁, k₂, hins, hc, hk => by
-    simp only [lowerRecK]
+    dsimp only [lowerRecK]
     have hlu := cacheRel_lookup hc (.low a sh)
     cases h1 : c₁.lookup (.low a sh) with
     | none =>
@@ -1504,13 +1533,13 @@ public theorem lowerRecK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
         exact emitLow_wf sh hsa fun G₂ s₁ s₂ hsub2 hs =>
           hk G₂ _ s₁ s₂ _ _ (fun z hz => hsub2 z (hsub1 z hz)) hs
             (.cons hs (cacheRel_mono hsub2 hc1))
-      | some _ => simp only [h1, h2] at hlu
+      | some _ => rw [h1, h2] at hlu; exact False.elim hlu
     | some v1 =>
       cases h2 : c₂.lookup (.low a sh) with
-      | none => simp only [h1, h2] at hlu
+      | none => rw [h1, h2] at hlu; exact False.elim hlu
       | some v2 =>
         rcases v1 with ⟨r1, s1⟩; rcases v2 with ⟨r2, s2⟩
-        simp only [h1, h2] at hlu
+        rw [h1, h2] at hlu
         obtain ⟨rfl, hs⟩ := hlu
         exact hk G _ _ _ _ _ (fun _ h => h) hs hc
 
@@ -1526,12 +1555,10 @@ public theorem preLowerK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
              (preLowerK B ins₂ swapPred reload pre c₂ k₂)
   | [], G, c₁, c₂, _, _, _, hc, hk => hk G c₁ c₂ (fun _ h => h) hc
   | e :: rest, G, c₁, c₂, _, _, hins, hc, hk => by
-    simp only [preLowerK]
+    dsimp only [preLowerK]
     cases e.check B
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact preLowerK_wf rest hins hc hk
-    · simp only [↓reduceIte]
-      exact lowerRecK_wf e hins hc fun G₁ _ _ _ c₁' c₂' hsub1 _ hc1 =>
+    · exact preLowerK_wf rest hins hc hk
+    · exact lowerRecK_wf e hins hc fun G₁ _ _ _ c₁' c₂' hsub1 _ hc1 =>
         preLowerK_wf rest (insRel_mono hsub1 hins) hc1 fun G₂ c₁'' c₂'' hsub2 hc2 =>
           hk G₂ c₁'' c₂'' (fun z hz => hsub2 z (hsub1 z hz)) hc2
 
@@ -1549,7 +1576,7 @@ public theorem lowerListK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
              (lowerListK B ins₂ swapPred reload es c₂ k₂)
   | [], G, c₁, c₂, _, _, _, hc, hk => hk G [] [] c₁ c₂ (fun _ h => h) .nil hc
   | e :: rest, G, c₁, c₂, _, _, hins, hc, hk => by
-    simp only [lowerListK, lowerCoreK]
+    dsimp only [lowerListK, lowerCoreK]
     refine lowerRecK_wf e hins hc fun G₁ _ s₁ s₂ c₁' c₂' hsub1 hs hc1 => ?_
     refine lowerListK_wf rest (insRel_mono hsub1 hins) hc1
       fun G₂ ss₁ ss₂ c₁'' c₂'' hsub2 hss hc2 => ?_

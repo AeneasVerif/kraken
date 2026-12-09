@@ -20,6 +20,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_eval_miter_with_retry` agains
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
@@ -36,6 +37,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
+open scoped LeanQbe.T.C0Grind
+
 private def evalRetryOuterInv (progPtr workBase maxBbAvail : BitVec 64)
     (progBytes : List UInt8) (R : Mem 64 → Prop) : BitVec 64 → Mem 64 → Prop :=
   fun bb ml =>
@@ -51,7 +54,7 @@ private theorem bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< (OfNat.ofNat 1 : Nat)).toNat = 2 * x.toNat := by
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   change (x.toNat * 2 ^ 1) % 2 ^ 64 = 2 * x.toNat
-  rw [Nat.pow_one, Nat.mod_eq_of_lt (by omega)]; omega
+  rw [Nat.pow_one, Nat.mod_eq_of_lt (by c0_grind)]; c0_grind
 
 private theorem bv64_add1_of_lt128 {zi : BitVec 64} (hc : zi.toNat < (128 : BitVec 64).toNat) :
     zi.toNat < 128 ∧ (zi + (1 : BitVec 64)).toNat = zi.toNat + 1 := by
@@ -142,10 +145,10 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
                         fsteps_nogrp
                         · ftactic =>
                             obtain ⟨hzi_lt, hzi1⟩ := bv64_add1_of_lt128 hc
-                            rw [hzi1]; omega
+                            rw [hzi1]; c0_grind
                         · ftactic =>
                             obtain ⟨hzi_lt, hzi1⟩ := bv64_add1_of_lt128 hc
-                            exact ⟨by rw [hzi1]; omega, by framecalc⟩
+                            exact ⟨by rw [hzi1]; c0_grind, by framecalc⟩
                         · ftactic =>
                             clear hc
                             have hm_split := retry_split_bb hbb_le hmax_64 hmz
@@ -156,24 +159,24 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
                               sym =>
                                 fsteps
                                 · ftactic => exact (hQ 0#64 mj).1 rfl hmj
-                                · ftactic => bv_omega
+                                · ftactic => c0_grind
                                 · ftactic => exact ⟨le_refl _, fun _ => hav_128, hmj⟩
                                 · ftactic =>
                                     rw [bv64_shr1_toNat maxBbAvail] at hc
                                     have hshl := bv64_shl1_toNat (x := bb)
-                                      (by have := maxBbAvail.isLt; omega)
-                                    rw [hshl]; omega
+                                      (by have := maxBbAvail.isLt; c0_grind)
+                                    rw [hshl]; c0_grind
                                 · ftactic =>
                                     rw [bv64_shr1_toNat maxBbAvail] at hc
                                     have hshl := bv64_shl1_toNat (x := bb)
-                                      (by have := maxBbAvail.isLt; omega)
+                                      (by have := maxBbAvail.isLt; c0_grind)
                                     exact ⟨by rw [hshl]; omega, fun _ => by rw [hshl]; omega, hmj⟩
                             · intro Js hJs
                               refine wp_call_of_spec _ _ (hInit _ _ _ _
                                 ⟨progBytes, vars, cwords, nodes, prog,
                                   region (workBase + bb) (maxBbAvail.toNat - bb.toNat) ⋆ R,
                                   rfl, hp, hprog_fit,
-                                  by dsimp only [vals, Arg.val, Prod.fst, Prod.snd]; omega,
+                                  by dsimp only [vals, Arg.val, Prod.fst, Prod.snd]; c0_grind,
                                   hm_split, init_branches ?_ ?_⟩)
                               · intro cfg hdr ab so aw ht lp m1 hcfg_wb hcfg_av hoom1 hinv1 hm1
                                 sym =>
@@ -193,7 +196,7 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
                                           obtain ⟨hoom', hinv'⟩ := hret_t ‹ret = true›
                                           exact (hQ bb m2).2
                                             (by intro h0; rw [h0, BitVec.toNat_zero] at hbb_128
-                                                omega)
+                                                c0_grind)
                                             hbb_128 hbb_le cfg hdr' g' ab so' aw' ht' lp'
                                             hcfg_wb hcfg_av hoom' hinv' (sep_ac hm2)
                                       · ftactic =>
@@ -210,7 +213,7 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
           fsteps
           · ftactic =>
               rw [show (8388608 : BitVec 64).toNat = 8388608 from rfl] at *
-              exact ⟨by omega, fun _ => by omega, rfl⟩
+              exact ⟨by c0_grind, fun _ => by c0_grind, rfl⟩
           · ftactic =>
               exact ⟨le_refl _, fun h => h, rfl⟩
 

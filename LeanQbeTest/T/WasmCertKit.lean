@@ -256,12 +256,22 @@ theorem wasm_of_returns_void {T : Target} {State : Type}
 /-- Pure target-neutral Frame ISA configuration with 8 arg/return registers. -/
 @[expose] def wasmTestFrame : FrameIsa Nat Unit :=
   { label := fun _ => (), sp := 100, scratch := [10, 11],
-    allocatable := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], calleeSaved := [8, 9], raRegs := [],
+    allocatable := [0, 1, 2, 3, 4, 5, 6, 7], calleeSaved := [8, 9], raRegs := [],
     argRegs := [0, 1, 2, 3, 4, 5, 6, 7], retRegs := [0, 1, 2, 3, 4, 5, 6, 7], raBytes := 8,
     frameSize := fun n => n * 8, prologue := fun _ => ([()], 0#8),
     epilogue := fun _ => ([()], 0#8), slotSt := fun _ _ => [()], slotLd := fun _ _ => [()],
     canonAbi := fun _ _ => ([()], 0#8), call := fun _ => [()],
     exitJmp := fun _ => [()], ret := [()] }
+
+#guard
+  let f := wasmTestFrame
+  !f.scratch.contains f.sp && !f.allocatable.contains f.sp && !f.calleeSaved.contains f.sp &&
+  !f.argRegs.contains f.sp && !f.retRegs.contains f.sp && !f.raRegs.contains f.sp &&
+  f.scratch.all (fun r =>
+    !f.allocatable.contains r && !f.calleeSaved.contains r &&
+    !f.argRegs.contains r && !f.retRegs.contains r) &&
+  f.calleeSaved.all (fun r =>
+    !f.allocatable.contains r && !f.argRegs.contains r && !f.retRegs.contains r)
 
 /-- Target-neutral `Isa` for verified end-to-end compilation tests across legal targets. -/
 @[expose] def wasmTestIsa : Isa :=

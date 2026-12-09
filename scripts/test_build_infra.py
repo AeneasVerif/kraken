@@ -6,6 +6,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,13 +15,16 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+from firewall import rules_data_purity as rdp  # noqa: E402
 import heavy_singleflight as hsf  # noqa: E402
 import lake_cache_gc as gc  # noqa: E402
+import prune_lake_stale as pls  # noqa: E402
 
 
 def _run_bash(script: str, *, env: dict[str, str] | None = None, cwd: Path = REPO_ROOT) -> subprocess.CompletedProcess[str]:
@@ -242,6 +246,468 @@ class TestLakeCacheGC(unittest.TestCase):
             self.assertTrue(a_pinned_old.exists(), "st_nlink > 1 must survive max_bytes=0")
             self.assertFalse(a_unlinked_new.exists())
             self.assertEqual(rep_zero["pinned_files"], 1)
+
+    def test_scandir_skips_symlinks_tmp_and_matches_dry_run_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cache = root / "cache"
+            art_dir = cache / "artifacts"
+            sub_art_dir = art_dir / "aa"
+            out_dir = cache / "outputs" / "LeanQbe"
+            outside = root / "outside"
+            sub_art_dir.mkdir(parents=True)
+            out_dir.mkdir(parents=True)
+            outside.mkdir(parents=True)
+
+            secret = outside / "secret.olean"
+            secret.write_bytes(b"s" * 2048)
+
+            f1 = art_dir / "1111.olean"
+            f2 = art_dir / "2222.olean"
+            f3 = sub_art_dir / "3333.olean"
+            for i, p in enumerate((f1, f2, f3), 1):
+                p.write_bytes(b"a" * 1000)
+                ts = 1_700_000_000 + i * 100
+                os.utime(p, (ts, ts))
+
+            (art_dir / "4444.olean.tmp").write_bytes(b"t" * 500)
+            (art_dir / "5555.olean.tmp.99").write_bytes(b"t" * 500)
+            (art_dir / "link_file.olean").symlink_to(secret)
+            (art_dir / "link_dir").symlink_to(outside)
+            (art_dir / "dangling.olean").symlink_to(root / "nonexistent_target")
+
+            out_ref = out_dir / "out1.json"
+            out_ref.write_text(json.dumps({"data": {"o": ["1111.olean"]}}), encoding="utf-8")
+            (out_dir / "link_out.json").symlink_to(secret)
+
+            rep_dry = gc.run_gc(cache, max_bytes=1500, dry_run=True)
+            self.assertEqual(rep_dry["total_files"], 4)  # f1, f2, f3, out_ref
+            self.assertEqual(rep_dry["total_bytes"], 3000 + out_ref.stat().st_size)
+            self.assertEqual(rep_dry["deleted_artifact_count"], 2)
+            self.assertEqual(rep_dry["deleted_artifacts"], [str(f1), str(f2)])
+            self.assertEqual(rep_dry["deleted_output_count"], 1)
+            self.assertEqual(rep_dry["deleted_outputs"], [str(out_ref)])
+
+            rep_apply = gc.run_gc(cache, max_bytes=1500, dry_run=False)
+            for k in (
+                "total_files",
+                "total_bytes",
+                "deleted_artifact_count",
+                "deleted_output_count",
+                "deleted_artifacts",
+                "deleted_outputs",
+                "reclaimed_bytes",
+                "remaining_bytes",
+            ):
+                self.assertEqual(rep_dry[k], rep_apply[k], k)
+
+            self.assertFalse(f1.exists())
+            self.assertFalse(f2.exists())
+            self.assertTrue(f3.exists())
+            self.assertFalse(out_ref.exists())
+            self.assertTrue(secret.exists(), "symlink target outside cache must never be deleted")
+
+            # Max bytes 0 still leaves symlinked targets untouched.
+            gc.run_gc(cache, max_bytes=0, dry_run=False)
+            self.assertTrue(secret.exists())
+
+
+class TestPruneLakeStale(unittest.TestCase):
+    """PR-R41-2: os.scandir stale pruning parity & symlink-escape rejection."""
+
+    def _init_repo(self, root: Path) -> Path:
+        repo = root / "repo"
+        (repo / "LeanQbe" / "Sub").mkdir(parents=True)
+        (repo / "LeanQbe" / "Keep.lean").write_text("def keep := 1\n", encoding="utf-8")
+        (repo / "LeanQbe" / "Sub" / "AlsoKeep.lean").write_text("def also := 2\n", encoding="utf-8")
+        (repo / "LeanQbe" / "Untracked.lean").write_text("def unt := 3\n", encoding="utf-8")
+        _git(repo, "init", "-b", "main")
+        _git(repo, "config", "user.name", "Test")
+        _git(repo, "config", "user.email", "test@example.com")
+        _git(repo, "config", "commit.gpgsign", "false")
+        _git(repo, "add", "LeanQbe/Keep.lean", "LeanQbe/Sub/AlsoKeep.lean")
+        _git(repo, "commit", "-m", "init")
+        return repo
+
+    def test_scandir_dry_run_apply_parity_and_symlink_escape_rejection(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = self._init_repo(root)
+            build_dir = repo / ".lake" / "build"
+            lib_dir = build_dir / "lib" / "lean"
+            ir_dir = build_dir / "ir"
+            outside = root / "outside"
+            (lib_dir / "LeanQbe" / "Sub").mkdir(parents=True)
+            (lib_dir / "LeanQbe" / "DeadDir").mkdir(parents=True)
+            (ir_dir / "LeanQbe").mkdir(parents=True)
+            outside.mkdir(parents=True)
+
+            out_olean = outside / "Secret.olean"
+            out_c = outside / "Secret.c"
+            out_olean.write_bytes(b"secret-olean")
+            out_c.write_bytes(b"secret-c")
+
+            # Tracked valid artifacts (must be preserved).
+            keep_files = [
+                lib_dir / "LeanQbe" / "Keep.olean",
+                lib_dir / "LeanQbe" / "Keep.olean.hash",
+                lib_dir / "LeanQbe" / "Sub" / "AlsoKeep.olean",
+                ir_dir / "LeanQbe" / "Keep.c",
+                ir_dir / "LeanQbe" / "Keep.c.o.export",
+                ir_dir / "LeanQbe" / "Keep.setup.json",
+            ]
+            for p in keep_files:
+                p.write_bytes(b"keep")
+
+            # Unknown non-module files (must be skipped, never deleted).
+            unk_files = [lib_dir / "LeanQbe" / "note.txt", ir_dir / "misc.bin"]
+            for p in unk_files:
+                p.write_bytes(b"unk")
+
+            # Stale orphaned artifacts.
+            stale_files = [
+                lib_dir / "LeanQbe" / "Gone.olean",
+                lib_dir / "LeanQbe" / "Gone.olean.private.tmp.42",
+                lib_dir / "LeanQbe" / "DeadDir" / "Old.ir",
+                ir_dir / "LeanQbe" / "Gone.c",
+                ir_dir / "LeanQbe" / "Gone.c.hash",
+            ]
+            for p in stale_files:
+                p.write_bytes(b"stale-data")
+
+            # Untracked-on-disk artifacts.
+            untracked_files = [
+                lib_dir / "LeanQbe" / "Untracked.olean",
+                ir_dir / "LeanQbe" / "Untracked.c",
+            ]
+            for p in untracked_files:
+                p.write_bytes(b"untracked")
+
+            # Symlink escapes (both file and directory symlinks must be ignored).
+            (lib_dir / "LeanQbe" / "EscapeFile.olean").symlink_to(out_olean)
+            (lib_dir / "EscapeDir").symlink_to(outside)
+            (ir_dir / "EscapeIrDir").symlink_to(outside)
+
+            # 1. --keep-untracked preserves untracked-on-disk artifacts.
+            r_keep = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "prune_lake_stale.py"),
+                 "--root", str(repo), "--dry-run", "--keep-untracked", "--json"],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertEqual(r_keep.returncode, 0, r_keep.stderr)
+            d_keep = json.loads(r_keep.stdout)
+            self.assertEqual(d_keep["stale_file_count"], len(stale_files))
+            self.assertEqual(d_keep["skipped_unknown_count"], 2)
+
+            # 2. Default dry-run includes stale + untracked, ignores symlinks.
+            r_dry = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "prune_lake_stale.py"),
+                 "--root", str(repo), "--dry-run", "--json"],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertEqual(r_dry.returncode, 0, r_dry.stderr)
+            d_dry = json.loads(r_dry.stdout)
+            expected_stale = stale_files + untracked_files
+            self.assertEqual(d_dry["stale_file_count"], len(expected_stale))
+            self.assertEqual(d_dry["scanned_file_count"], len(keep_files) + len(unk_files) + len(expected_stale))
+            self.assertEqual(d_dry["skipped_unknown_count"], 2)
+            self.assertEqual(d_dry["untracked_on_disk_modules"], ["LeanQbe/Untracked"])
+            for p in expected_stale:
+                self.assertTrue(p.exists(), f"dry-run must not delete {p}")
+
+            # 3. Apply matches dry-run counts/bytes and removes empty DeadDir without touching symlinks/outside.
+            r_app = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "prune_lake_stale.py"),
+                 "--root", str(repo), "--apply", "--json"],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertEqual(r_app.returncode, 0, r_app.stderr)
+            d_app = json.loads(r_app.stdout)
+            self.assertEqual(d_app["deleted_files"], d_dry["stale_file_count"])
+            self.assertEqual(d_app["deleted_bytes"], d_dry["stale_bytes"])
+            self.assertEqual(d_app["errors"], [])
+
+            for p in expected_stale:
+                self.assertFalse(p.exists(), f"stale file should be deleted: {p}")
+            self.assertFalse((lib_dir / "LeanQbe" / "DeadDir").exists(), "empty subdir should be pruned")
+            for p in keep_files + unk_files:
+                self.assertTrue(p.exists(), f"preserved file missing: {p}")
+            self.assertTrue(out_olean.exists(), "outside symlink target must NOT be touched")
+            self.assertTrue(out_c.exists(), "outside symlink target must NOT be touched")
+
+    def test_validate_build_dir_rejects_protected_subprojects(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            (repo / "bv_decide_qbe" / ".lake" / "build").mkdir(parents=True)
+            (repo / "native" / ".lake" / "build").mkdir(parents=True)
+            with self.assertRaises(ValueError):
+                pls.validate_build_dir(repo, str(repo / "bv_decide_qbe" / ".lake" / "build"))
+            with self.assertRaises(ValueError):
+                pls.validate_build_dir(repo, str(repo / "native" / ".lake" / "build"))
+
+
+class TestClangResolver(unittest.TestCase):
+    """PR-R41-3: shared leanqbe_resolve_clang & leanqbe_clang_extra_flags helpers."""
+
+    def test_resolve_clang_precedence_and_extra_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "home"
+            repo = root / "repo"
+            tc = home / ".elan" / "toolchains" / "leanprover--lean4-nightly---nightly-2026-11-08"
+            (tc / "bin").mkdir(parents=True)
+            (tc / "include" / "clang").mkdir(parents=True)
+            tc_clang = tc / "bin" / "clang"
+            tc_clang.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            tc_clang.chmod(0o755)
+
+            repo.mkdir()
+            (repo / "lean-toolchain").write_text("leanprover/lean4:nightly-2026-11-08\n", encoding="utf-8")
+
+            custom_clang = root / "custom_clang"
+            custom_clang.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            custom_clang.chmod(0o755)
+
+            path_dir = root / "path_bin"
+            path_dir.mkdir()
+            path_clang = path_dir / "clang"
+            path_clang.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            path_clang.chmod(0o755)
+
+            safe_bin = root / "safe_bin"
+            safe_bin.mkdir()
+            for tool in ("awk", "dirname", "readlink"):
+                src = shutil.which(tool)
+                if src:
+                    (safe_bin / tool).symlink_to(src)
+
+            common_sh = SCRIPTS_DIR / "common.sh"
+
+            # 1. CLANG env overrides PATH and elan toolchain; no extra flags for non-elan binary.
+            r1 = _run_bash(
+                f'PATH="{path_dir}:{safe_bin}"; source "{common_sh}"; c="$(leanqbe_resolve_clang "{repo}")"; '
+                f'flags=($(leanqbe_clang_extra_flags "$c" "{repo}")); '
+                'printf "%s|%s\\n" "$c" "${flags[*]}"',
+                env={
+                    "HOME": str(home),
+                    "ELAN_HOME": str(home / ".elan"),
+                    "CLANG": str(custom_clang),
+                    "LEANQBE_NO_LEAN_PROBE": "1",
+                },
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            self.assertEqual(r1.stdout.strip(), f"{custom_clang}|")
+
+            # 2. PATH clang overrides elan toolchain fallback.
+            r2 = _run_bash(
+                f'PATH="{path_dir}:{safe_bin}"; unset CLANG; source "{common_sh}"; c="$(leanqbe_resolve_clang "{repo}")"; '
+                f'flags=($(leanqbe_clang_extra_flags "$c" "{repo}")); '
+                'printf "%s|%s\\n" "$c" "${flags[*]}"',
+                env={
+                    "HOME": str(home),
+                    "ELAN_HOME": str(home / ".elan"),
+                    "LEANQBE_NO_LEAN_PROBE": "1",
+                },
+            )
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertEqual(r2.stdout.strip(), f"{path_clang}|")
+
+            # 3. No clang on PATH -> falls back to elan toolchain bin/clang + emits -isystem <tc>/include/clang.
+            r3 = _run_bash(
+                f'PATH="{safe_bin}"; unset CLANG; source "{common_sh}"; c="$(leanqbe_resolve_clang "{repo}")"; '
+                f'flags=($(leanqbe_clang_extra_flags "$c" "{repo}")); '
+                'printf "%s|%s\\n" "$c" "${flags[*]}"',
+                env={
+                    "HOME": str(home),
+                    "ELAN_HOME": str(home / ".elan"),
+                    "LEANQBE_NO_LEAN_PROBE": "1",
+                },
+            )
+            self.assertEqual(r3.returncode, 0, r3.stderr)
+            self.assertEqual(r3.stdout.strip(), f"{tc_clang}|-isystem {tc / 'include' / 'clang'}")
+
+            # 4. Missing everywhere -> fails non-zero loudly.
+            r4 = _run_bash(
+                f'PATH="{safe_bin}"; unset CLANG; source "{common_sh}"; leanqbe_resolve_clang "{repo}"',
+                env={
+                    "HOME": str(root / "empty_home"),
+                    "ELAN_HOME": str(root / "empty_home" / ".elan"),
+                    "LEANQBE_NO_LEAN_PROBE": "1",
+                },
+            )
+            self.assertNotEqual(r4.returncode, 0)
+            self.assertIn("no clang found", r4.stderr)
+
+    def test_resolve_cc_cmd_export_wrapper_and_clang_probe(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "home"
+            repo = root / "repo"
+            tc = home / ".elan" / "toolchains" / "leanprover--lean4-nightly---nightly-2026-11-08"
+            (tc / "bin").mkdir(parents=True)
+            (tc / "include" / "clang").mkdir(parents=True)
+            tc_clang = tc / "bin" / "clang"
+            tc_clang.write_text("#!/usr/bin/env bash\nprintf 'ARGV:%s\\n' \"$*\"\n", encoding="utf-8")
+            tc_clang.chmod(0o755)
+
+            repo.mkdir()
+            (repo / "lean-toolchain").write_text("leanprover/lean4:nightly-2026-11-08\n", encoding="utf-8")
+
+            custom_cc = root / "custom_cc"
+            custom_cc.write_text("#!/usr/bin/env bash\necho CUSTOM\n", encoding="utf-8")
+            custom_cc.chmod(0o755)
+
+            safe_bin = root / "safe_bin"
+            safe_bin.mkdir()
+            for tool in ("awk", "bash", "chmod", "dirname", "ln", "mkdir", "readlink", "rm"):
+                src = shutil.which(tool)
+                if src:
+                    (safe_bin / tool).symlink_to(src)
+            gcc_bin = root / "gcc_bin"
+            gcc_bin.mkdir()
+            fake_gcc = gcc_bin / "gcc"
+            fake_gcc.write_text("#!/usr/bin/env bash\necho FAKE_GCC\n", encoding="utf-8")
+            fake_gcc.chmod(0o755)
+
+            common_sh = SCRIPTS_DIR / "common.sh"
+            base_env = {
+                "HOME": str(home),
+                "ELAN_HOME": str(home / ".elan"),
+                "LEANQBE_NO_LEAN_PROBE": "1",
+            }
+
+            # 1. `leanqbe_resolve_cc_cmd` appends `-isystem <tc>/include/clang` on elan clang.
+            r1 = _run_bash(
+                f'PATH="{safe_bin}"; unset CC CLANG; source "{common_sh}"; '
+                f'leanqbe_resolve_cc_cmd CC_CMD "{repo}"; '
+                'printf "%s\\n" "${CC_CMD[*]}"',
+                env=base_env,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            self.assertEqual(r1.stdout.strip(), f"{tc_clang} -isystem {tc / 'include' / 'clang'}")
+
+            # 2. Explicit `CC` env overrides elan clang and adds no extra flags.
+            r2 = _run_bash(
+                f'PATH="{safe_bin}"; unset CLANG; source "{common_sh}"; '
+                f'leanqbe_resolve_cc_cmd CC_CMD "{repo}"; '
+                'printf "%s\\n" "${CC_CMD[*]}"',
+                env={**base_env, "CC": str(custom_cc)},
+            )
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertEqual(r2.stdout.strip(), str(custom_cc))
+
+            # 3. `--fallback-cc` falls back to `gcc` when clang is missing; strict mode fails.
+            no_elan_env = {
+                "HOME": str(root / "empty_home"),
+                "ELAN_HOME": str(root / "empty_home" / ".elan"),
+                "LEANQBE_NO_LEAN_PROBE": "1",
+            }
+            r3_strict = _run_bash(
+                f'PATH="{gcc_bin}:{safe_bin}"; unset CC CLANG; source "{common_sh}"; '
+                f'leanqbe_resolve_cc_cmd CC_CMD "{repo}"',
+                env=no_elan_env,
+            )
+            self.assertNotEqual(r3_strict.returncode, 0)
+            r3_fb = _run_bash(
+                f'PATH="{gcc_bin}:{safe_bin}"; unset CC CLANG; source "{common_sh}"; '
+                f'leanqbe_resolve_cc_cmd CC_CMD "{repo}" --fallback-cc; '
+                'printf "%s\\n" "${CC_CMD[*]}"',
+                env=no_elan_env,
+            )
+            self.assertEqual(r3_fb.returncode, 0, r3_fb.stderr)
+            self.assertEqual(r3_fb.stdout.strip(), str(fake_gcc))
+
+            # 4. `leanqbe_export_cc_with_wrapper` writes an executable wrapper passing `-isystem`.
+            wrap_dir = root / "wrap_bin"
+            r4 = _run_bash(
+                f'PATH="{safe_bin}"; unset CC CLANG; source "{common_sh}"; '
+                f'leanqbe_export_cc_with_wrapper "{wrap_dir}" "{repo}"; '
+                '"$CC" -std=c99 foo.c',
+                env=base_env,
+            )
+            self.assertEqual(r4.returncode, 0, r4.stderr)
+            self.assertTrue((wrap_dir / "clang").is_file())
+            self.assertIn(f"ARGV:-isystem {tc / 'include' / 'clang'} -std=c99 foo.c", r4.stdout)
+
+            # 5. `clang_probe.sh` uses `leanqbe_resolve_clang` + `leanqbe_write_clang_wrapper`.
+            probe_sh = REPO_ROOT / "test" / "common" / "clang_probe.sh"
+            probe_out = root / "probe_out"
+            probe_out.mkdir()
+            r5 = _run_bash(
+                f'PATH="{safe_bin}"; unset CC CLANG; ROOT="{repo}"; '
+                f'source "{common_sh}"; source "{probe_sh}"; '
+                f'leanqbe_probe_clang "{probe_out}" --wrap-path; '
+                'printf "HAS=%s BIN=%s FLAGS=%s\\n" "$HAS_CLANG" "$CLANG_BIN" "${CLANG_STDDEF_FLAGS[*]}"; '
+                '"$CLANG_BIN" -c bar.c',
+                env=base_env,
+            )
+            self.assertEqual(r5.returncode, 0, r5.stderr)
+            self.assertIn(f"HAS=1 BIN={probe_out / 'bin' / 'clang'} FLAGS=-isystem {tc / 'include' / 'clang'}", r5.stdout)
+            self.assertIn(f"ARGV:-isystem {tc / 'include' / 'clang'} -c bar.c", r5.stdout)
+
+            # 6. `clang_probe.sh` without `--wrap-path` exposes CLANG_BIN & CLANG_EXTRA_FLAGS.
+            probe_out2 = root / "probe_out2"
+            probe_out2.mkdir()
+            r6 = _run_bash(
+                f'PATH="{safe_bin}"; unset CC CLANG; ROOT="{repo}"; '
+                f'source "{common_sh}"; source "{probe_sh}"; '
+                f'leanqbe_probe_clang "{probe_out2}"; '
+                'printf "BIN=%s EXTRA=%s\\n" "$CLANG_BIN" "${CLANG_EXTRA_FLAGS[*]}"',
+                env=base_env,
+            )
+            self.assertEqual(r6.returncode, 0, r6.stderr)
+            self.assertIn(f"BIN={tc_clang} EXTRA=-isystem {tc / 'include' / 'clang'}", r6.stdout)
+
+    def test_clang_callers_use_unified_helpers(self) -> None:
+        solvers = (REPO_ROOT / "bench" / "fastinterp" / "solvers.sh").read_text(encoding="utf-8")
+        wasm_bench = (REPO_ROOT / "examples" / "wasm_sfi_lz4" / "run_bench.sh").read_text(encoding="utf-8")
+        cc_bench = (REPO_ROOT / "bench" / "grind_checkers" / "run_cc_bench.sh").read_text(encoding="utf-8")
+        field_bench = (REPO_ROOT / "bench" / "grind_checkers" / "field" / "run_bench.sh").read_text(encoding="utf-8")
+        lcnf_bench = (REPO_ROOT / "bench" / "lcnf" / "run_lcnf_vs_lean_bench.sh").read_text(encoding="utf-8")
+        root_bench = (REPO_ROOT / "bench" / "run.sh").read_text(encoding="utf-8")
+        clang_probe = (REPO_ROOT / "test" / "common" / "clang_probe.sh").read_text(encoding="utf-8")
+        native_ci = (REPO_ROOT / "scripts" / "native_ci.sh").read_text(encoding="utf-8")
+
+        self.assertIn("leanqbe_export_cc_with_wrapper", solvers)
+        self.assertIn("leanqbe_resolve_cc_cmd", wasm_bench)
+        self.assertIn("leanqbe_resolve_cc_cmd", cc_bench)
+        self.assertNotRegex(cc_bench, r"(?m)^\s*clang\b")
+        self.assertIn("leanqbe_resolve_cc_cmd", field_bench)
+        self.assertNotIn("elan which lean", field_bench)
+        self.assertIn("leanqbe_resolve_cc_cmd", lcnf_bench)
+        self.assertNotIn('CC_BIN="${CC:-clang}"', lcnf_bench)
+        self.assertIn("leanqbe_resolve_clang", root_bench)
+        self.assertIn("leanqbe_clang_extra_flags_array", root_bench)
+        self.assertNotRegex(root_bench, r"\bclang\s+-std=")
+        self.assertIn("leanqbe_resolve_clang", clang_probe)
+        self.assertIn("leanqbe_clang_extra_flags_array", clang_probe)
+        self.assertIn("leanqbe_write_clang_wrapper", clang_probe)
+        self.assertNotIn("leanqbe_resolve_toolchain_dir \"$ROOT\"", clang_probe)
+        self.assertIn('leanqbe_resolve_cc_cmd CC_CMD "$ROOT" --fallback-cc', native_ci)
+        self.assertIn('"${CC_CMD[@]}"', native_ci)
+        self.assertNotIn("for cand in cc gcc clang", native_ci)
+
+    def test_bench_scripts_pass_dash_b_to_python3(self) -> None:
+        targets = (
+            REPO_ROOT / "bench" / "grind_checkers" / "run_linarith_direct_bench.sh",
+            REPO_ROOT / "bench" / "run.sh",
+            REPO_ROOT / "bench" / "kissat" / "run_devrez.sh",
+        )
+        for path in targets:
+            with self.subTest(script=path.relative_to(REPO_ROOT).as_posix()):
+                saw_python3 = False
+                for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    s = raw.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    if re.search(r"\bpython3\b", s) and "command -v python3" not in s:
+                        saw_python3 = True
+                        self.assertRegex(
+                            s,
+                            r"\bpython3\s+-B\b",
+                            f"{path.name}:{lineno} invokes python3 without -B: {s}",
+                        )
+                self.assertTrue(saw_python3, f"expected python3 invocation in {path.name}")
 
 
 class TestHeavySingleFlight(unittest.TestCase):
@@ -779,6 +1245,77 @@ class TestWarmMainCache(unittest.TestCase):
                 [sha1, sha2],
             )
             _git(repo, "worktree", "remove", "--force", str(wt))
+
+
+class TestDataPurityWalkPruning(unittest.TestCase):
+    """PR-R43-2: pruned os.walk in rules_data_purity skips .lake/.git/native/third_party & symlinks."""
+
+    def test_pruned_walk_skips_excluded_dirs_symlinks_and_preserves_parts_order(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            outside = root / "outside_target"
+            (outside / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref").mkdir(parents=True)
+            (outside / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref" / "Escaped.lean").write_text(
+                "module\n", encoding="utf-8"
+            )
+
+            valid_paths = (
+                "LeanQbe/T/Examples/Kissat/Ref/Base.lean",
+                "LeanQbe/T/Examples/Arisca/Spec/Driver.lean",
+                "LeanQbe/T/Examples/Arisca/Spec/Driver/Base.lean",
+            )
+            for rel in valid_paths:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("module\n", encoding="utf-8")
+
+            # Excluded directories containing matching subtrees must be pruned before descending.
+            for skip_dir in (".lake/build", ".git/work", "native", "third_party/pkg"):
+                for leaf in (
+                    "LeanQbe/T/Examples/Kissat/Ref/Ignored.lean",
+                    "LeanQbe/T/Examples/Arisca/Spec/Ignored.lean",
+                ):
+                    p = root / skip_dir / leaf
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text("module\n", encoding="utf-8")
+
+            # Symlinked dir loop under .lake and symlinked .lean file under Ref/ must be ignored.
+            (root / ".lake" / "loop_to_root").symlink_to(root, target_is_directory=True)
+            (root / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref" / "SymLoop").symlink_to(
+                root, target_is_directory=True
+            )
+            (root / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref" / "SymFile.lean").symlink_to(
+                outside / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref" / "Escaped.lean"
+            )
+
+            visited_dirs: list[str] = []
+            orig_walk = os.walk
+
+            def spy_walk(top, *args, **kwargs):
+                for dirpath, dirnames, filenames in orig_walk(top, *args, **kwargs):
+                    visited_dirs.append(Path(dirpath).name)
+                    yield dirpath, dirnames, filenames
+
+            with mock.patch.object(rdp.os, "walk", side_effect=spy_walk):
+                refs = rdp.discover_purity_ref_files(root)
+                specs = rdp.discover_purity_spec_files(root)
+
+            self.assertEqual(refs, ["LeanQbe/T/Examples/Kissat/Ref/Base.lean"])
+            self.assertEqual(
+                specs,
+                [
+                    "LeanQbe/T/Examples/Arisca/Spec/Driver/Base.lean",
+                    "LeanQbe/T/Examples/Arisca/Spec/Driver.lean",
+                ],
+            )
+            for forbidden_dir in (".lake", ".git", "native", "third_party"):
+                self.assertNotIn(forbidden_dir, visited_dirs)
+
+    def test_pruned_walk_matches_live_repo_purity_files(self) -> None:
+        refs = rdp.discover_purity_ref_files(REPO_ROOT)
+        specs = rdp.discover_purity_spec_files(REPO_ROOT)
+        self.assertIn("LeanQbe/T/Examples/Kissat/Ref/Base.lean", refs)
+        self.assertIn("LeanQbe/T/Examples/Bitblast/Spec/HdrRecord.lean", specs)
 
 
 if __name__ == "__main__":

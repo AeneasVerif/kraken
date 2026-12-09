@@ -27,6 +27,7 @@ Provides:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
@@ -41,6 +42,8 @@ open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure `Bitblast.Ref.Aig` ↔ `Arisca.Aig` Bridge & Miter UNSAT -/
 
@@ -131,8 +134,8 @@ public theorem parsedBVP1_miter_inv {bs : List UInt8} {vars : BinTree VarEntry}
   dsimp only at hval_r
   split at hval_r
   · cases hval_r
-  · have heq_lt_r : miterEqNode bs < u32At bs 5 := by unfold miterEqNode; omega
-    have heq_lt_nn : miterEqNode bs < u32At bs 3 := by omega
+  · have heq_lt_r : miterEqNode bs < u32At bs 5 := by unfold miterEqNode; c0_grind
+    have heq_lt_nn : miterEqNode bs < u32At bs 3 := by c0_grind
     obtain ⟨_, hlhs_lt, hrhs_lt, _, _, _, ea, eb, hga, hgb, hget_eq⟩ :=
       parsed_node_eq hp heq_lt_nn he_op
     obtain ⟨nd_r, hget_r, hdec_r, _⟩ := hp.nodes_step (u32At bs 5) hr_lt
@@ -172,8 +175,8 @@ public theorem array64_split_take_drop {aigPtr : BitVec 64} {aigWords : List (Bi
 public theorem region_to_array32_2ew {p : BitVec 64} {ew : Nat} (hew : ew ≤ 128)
     {m : Mem 64} (hm : region p (8 * ew) m) :
     ∃ olit0 : List (BitVec 32), olit0.length = 2 * ew ∧ array (t := i32) p olit0 m := by
-  have hm' : region p (4 * (2 * ew)) m := by simpa [show 4 * (2 * ew) = 8 * ew by omega] using hm
-  exact region_to_array32 (2 * ew) (by omega) hm'
+  have hm' : region p (4 * (2 * ew)) m := by simpa [show 4 * (2 * ew) = 8 * ew by c0_grind] using hm
+  exact region_to_array32 (2 * ew) (by c0_grind) hm'
 
 /-- Align `u` up to 8 bytes (`(u + 7) &&& ~~~7#64`): exact `Nat` value. -/
 public theorem bv64_align8_toNat (u : BitVec 64) (hu : u.toNat + 7 < 2 ^ 64) :
@@ -186,14 +189,14 @@ public theorem bv64_align8_toNat (u : BitVec 64) (hu : u.toNat + 7 < 2 ^ 64) :
     have hm : (~~~7#64 : BitVec 64).getLsbD i = decide (3 ≤ i) := by revert i; decide
     rw [hm]
     by_cases h3 : i < 3
-    · simp [h3, show ¬ 3 ≤ i by omega]
-    · simp [show 3 ≤ i by omega, hi, h3]
+    · simp [h3, show ¬ 3 ≤ i by c0_grind]
+    · simp [show 3 ≤ i by c0_grind, hi, h3]
   have hw_nat : w.toNat = u.toNat + 7 := by
     dsimp only [w]
     rw [BitVec.toNat_add, show (7#64 : BitVec 64).toNat = 7 from rfl, Nat.mod_eq_of_lt hu]
   rw [hw_and, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
     Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 3 = 8 from rfl, hw_nat,
-    Nat.mod_eq_of_lt (by omega : (u.toNat + 7) / 8 * 8 < 2 ^ 64)]
+    Nat.mod_eq_of_lt (by c0_grind : (u.toNat + 7) / 8 * 8 < 2 ^ 64)]
 
 /-- Collapse `bvBlastMem` plus surrounding alignment/tail/pad regions back to
 `region workPtr workCap.toNat`. -/
@@ -219,6 +222,18 @@ public theorem ba_collapse_blast_to_work {cfg : BVWorkspaceCfg} {hdr : BVHdrStat
     sep_mono (fun _ h => hwb ▸ hav ▸ bvBlastMem_to_region hok h) (sep_ac hm)
   rw [show workBase + usedBb = workBase + BitVec.ofNat 64 usedBb.toNat by simp,
       show workBase + maxBb = workBase + BitVec.ofNat 64 maxBb.toNat by simp] at h2
-  framecalc using h2
+  have hm1 : ((region workBase usedBb.toNat ⋆
+      region (workBase + BitVec.ofNat 64 usedBb.toNat) (maxBb.toNat - usedBb.toNat)) ⋆
+      region (workBase + BitVec.ofNat 64 maxBb.toNat) (avail - maxBb.toNat) ⋆
+      region workPtr padNat ⋆ P ⋆ R) m := sep_ac h2
+  rw [region_merge_eq (n := maxBb.toNat) (by c0_grind) (by c0_grind)] at hm1
+  have hm2 : ((region workBase maxBb.toNat ⋆
+      region (workBase + BitVec.ofNat 64 maxBb.toNat) (avail - maxBb.toNat)) ⋆
+      region workPtr padNat ⋆ P ⋆ R) m := sep_ac hm1
+  rw [region_merge_eq (n := avail) (by c0_grind) (by c0_grind)] at hm2
+  have hm3 : ((region workPtr padNat ⋆ region (workPtr + BitVec.ofNat 64 padNat) avail) ⋆
+      P ⋆ R) m := by rw [hwb_eq] at hm2; exact sep_ac hm2
+  rw [region_merge_eq (n := workCapNat) (by c0_grind) hfit] at hm3
+  exact sep_ac hm3
 
 end LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver

@@ -28,7 +28,7 @@ specifications and symbolic proofs for the Baochip-1x `VexRiscvAxi4` Fetch→Dec
      `rfWe → rd ≠ 0`, `isAluCompare → srcUseSubLess ∧ ¬src2ForceZero`,
      `isCsr → src1Ctrl ∈ {rs1, urs1}`, `memEn → ¬(memLrsc ∧ memAmo) ∧ (memAmo → memWr)`.
    - `rv32Classify_sound_legal` and `isFenceI_spec`.
-3. **Compile-Time `Lean.collectAxioms` Gate (`!isUnsafe` & `<= std3`).**
+3. **Axiom hygiene (`audit_axioms`) (`!isUnsafe` & `<= std3`).**
 -/
 
 set_option autoImplicit false

@@ -345,8 +345,10 @@ deliberately ignoring unread `af`. -/
 
 public theorem condCode_interp_eq_of_flagsLowEq {f₁ f₂ : StatusFlags}
     (h : FlagsLowEq f₁ f₂) (cc : CondCode) : cc.interp f₁ = cc.interp f₂ := by
-  rcases h with ⟨hcf, hpf, hzf, hsf, hof⟩
-  cases cc <;> simp [CondCode.interp, hcf, hpf, hzf, hsf, hof]
+  rcases f₁ with ⟨cf₁, pf₁, af₁, zf₁, sf₁, of₁⟩
+  rcases f₂ with ⟨cf₂, pf₂, af₂, zf₂, sf₂, of₂⟩
+  rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+  cases cc <;> rfl
 
 public theorem flagsLowEq_from_result {w : Width} {v₁ v₂ : w.type}
     {r₁ r₂ : StatusFlags.from_result.Remaining}

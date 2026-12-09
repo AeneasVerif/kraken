@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
@@ -28,13 +29,15 @@ open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
 
+open scoped LeanQbe.T.C0Grind
+
 private theorem digit_u8_eq (vc : Nat) (hvc : vc < 2 ^ 32) :
     UInt8.ofBitVec (BitVec.setWidth 8 ((48 : BitVec 32) + BitVec.ofNat 32 vc % (10 : BitVec 32))) =
       (48 + vc % 10).toUInt8 := by
   apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
   change ((48#32 + BitVec.ofNat 32 vc % 10#32).setWidth 8).toNat =
     (48 + vc % 10).toUInt8.toNat
-  rw [Nat.toUInt8, UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  rw [Nat.toUInt8, UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by c0_grind)]
   wnf_omega
 
 private theorem ptr_sub1_eq (p : BitVec 64) (k : Nat) (hk : 1 ≤ k) (hfit : p.toNat + k < 2 ^ 64) :
@@ -56,7 +59,7 @@ public theorem bv_write_dec_wp (Γ : Env)
       fcall! hDecLen
       fsteps
       framecalc
-  · have hv_pos : 0 < v.toNat := by bv_omega
+  · have hv_pos : 0 < v.toNat := by c0_grind
     let len := (natToBytes v.toNat).length
     have hlen_le : len ≤ 10 := natToBytes_length_le_10 v.isLt
     sym =>
@@ -86,16 +89,16 @@ public theorem bv_write_dec_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hpos : 0 < vc := by rw [Nat.mod_eq_of_lt hvc32] at hc; bv_omega
+                have hpos : 0 < vc := by rw [Nat.mod_eq_of_lt hvc32] at hc; c0_grind
                 simp only [Nat.ne_of_gt hpos, ↓reduceIte] at hinv
                 have hk_pos : 1 ≤ len - suf.length := by
                   have h1 := congrArg List.length hinv
                   have := natToBytes_length_pos vc
-                  rw [List.length_append] at h1; omega
-                have hk64 : len - suf.length ≤ 2 ^ 64 := by omega
-                have hptr := ptr_sub1_eq p (len - suf.length) hk_pos (by omega)
+                  rw [List.length_append] at h1; c0_grind
+                have hk64 : len - suf.length ≤ 2 ^ 64 := by c0_grind
+                have hptr := ptr_sub1_eq p (len - suf.length) hk_pos (by c0_grind)
                 rw [← region_merge_eq (a := p) (n1 := len - suf.length - 1) (n2 := 1)
-                  (n := len - suf.length) (by omega) hk64, ← hptr] at hml
+                  (n := len - suf.length) (by c0_grind) hk64, ← hptr] at hml
               fsteps
               ftactic =>
                 let dig : UInt8 := (48 + vc % 10).toUInt8
@@ -103,24 +106,24 @@ public theorem bv_write_dec_wp (Γ : Env)
                     (BitVec.setWidth 8 ((48 : BitVec 32) + BitVec.ofNat 32 vc % (10 : BitVec 32))) =
                     dig := digit_u8_eq vc hvc32
                 have hsub_eq : len - (dig :: suf).length = len - suf.length - 1 := by
-                  change len - (suf.length + 1) = _; omega
+                  change len - (suf.length + 1) = _; c0_grind
                 have heq_v : BitVec.ofNat 32 vc / (10 : BitVec 32) = BitVec.ofNat 32 (vc / 10) := by
                   apply BitVec.eq_of_toNat_eq
                   rw [BitVec.toNat_udiv]
                   change vc % 2 ^ 32 / 10 = vc / 10 % 2 ^ 32
-                  rw [Nat.mod_eq_of_lt hvc32, Nat.mod_eq_of_lt (by omega)]
+                  rw [Nat.mod_eq_of_lt hvc32, Nat.mod_eq_of_lt (by c0_grind)]
                 have hinv' : (if vc / 10 = 0 then dig :: suf = natToBytes v.toNat
                     else natToBytes (vc / 10) ++ (dig :: suf) = natToBytes v.toNat) := by
                   by_cases h10 : vc < 10
                   · rw [natToBytes_lt_10 h10, List.singleton_append] at hinv
                     simp only [Nat.div_eq_of_lt h10, ↓reduceIte, dig, Nat.mod_eq_of_lt h10]
                     exact hinv
-                  · rw [natToBytes_ge_10 (by omega), List.append_assoc,
+                  · rw [natToBytes_ge_10 (by c0_grind), List.append_assoc,
                       List.singleton_append] at hinv
-                    simp only [show vc / 10 ≠ 0 by omega, ↓reduceIte, dig]; exact hinv
+                    simp only [show vc / 10 ≠ 0 by c0_grind, ↓reduceIte, dig]; exact hinv
                 rw [heq_v, hptr, ← hsub_eq]
                 refine ih (vc / 10, dig :: suf) _ (Nat.div_lt_self hpos (by decide))
-                  ⟨by omega, by change suf.length + 1 ≤ len; omega, hinv', ?_⟩
+                  ⟨by c0_grind, by change suf.length + 1 ≤ len; c0_grind, hinv', ?_⟩
                 dsimp only; rw [hsub_eq, ← List.singleton_append]
                 subst_vars
                 simp only [int_toBytes1_bv8] at *
@@ -128,7 +131,7 @@ public theorem bv_write_dec_wp (Γ : Env)
                 try rw [hptr] at *
                 framecalc
             · ftactic =>
-                have hvc0 : vc = 0 := by rw [Nat.mod_eq_of_lt hvc32] at hc; bv_omega
+                have hvc0 : vc = 0 := by rw [Nat.mod_eq_of_lt hvc32] at hc; c0_grind
                 subst hvc0; simp only [↓reduceIte] at hinv; subst hinv
                 framecalc using hml
 

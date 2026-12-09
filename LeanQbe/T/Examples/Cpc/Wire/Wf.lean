@@ -625,44 +625,54 @@ theorem checkDagWf_iff (p : Prob) (c : Cert) : checkDagWf p c = true ↔ DagWf p
   Iff.rfl
 
 theorem Prob.wellFramed_of_wf {p : Prob} (hwf : p.Wf) : p.WellFramed := by
-  unfold Prob.Wf Prob.checkWf validateProbTables? at hwf
+  dsimp only [Prob.Wf, Prob.checkWf, validateProbTables?] at hwf
   by_cases hbad : !p.wellFramedB || p.header.nDt != 0
-  · simp [hbad] at hwf
+  · simp only [hbad, ↓reduceIte] at hwf; cases hwf
   · simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq, not_or,
       Bool.not_eq_false] at hbad
     exact hbad.1
 
 theorem dagWf_imp_probWf {p : Prob} {c : Cert} (hdag : DagWf p c) :
     p.Wf ∧ c.WellFramed := by
-  unfold DagWf checkDagWf at hdag
+  dsimp only [DagWf, checkDagWf] at hdag
   cases hcw : c.wellFramedB with
-  | false => simp [hcw] at hdag
+  | false => rw [hcw] at hdag; cases hdag
   | true =>
-    simp only [hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hdag
+    rw [hcw] at hdag
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hdag
     rcases hvp : validateProbTables? p with _ | x
-    · simp [hvp] at hdag
-    · exact ⟨by simp [Prob.Wf, Prob.checkWf, hvp], hcw⟩
+    · rw [hvp] at hdag; cases hdag
+    · exact ⟨by dsimp only [Prob.Wf, Prob.checkWf]; rw [hvp]; rfl, hcw⟩
 
 theorem decodeProbWf_eq_some_iff {bs : List UInt8} {p : Prob} :
     decodeProbWf bs = some p ↔ decodeProb bs = some p ∧ p.Wf := by
-  unfold decodeProbWf; constructor
+  dsimp only [decodeProbWf]; constructor
   · intro h; peel1 h => p' hd; peel1 h => _ hw
     simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, hw⟩
-  · rintro ⟨hd, hw⟩; simp [hd, show p.checkWf = true from hw]
+  · rintro ⟨hd, hw⟩
+    dsimp only [bind, Option.bind]
+    rw [hd]; dsimp only
+    simp only [show p.checkWf = true from hw, ↓reduceIte]
 
 theorem splitIn0Wf_eq_some_iff {in0 : List UInt8} {p : Prob} {rom : List UInt8} :
     splitIn0Wf in0 = some (p, rom) ↔ splitIn0 in0 = some (p, rom) ∧ p.Wf := by
-  unfold splitIn0Wf; constructor
+  dsimp only [splitIn0Wf]; constructor
   · intro h; peel1 h => ⟨p', rom'⟩ hd; peel1 h => _ hw
     simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact ⟨rfl, hw⟩
-  · rintro ⟨hd, hw⟩; simp [hd, show p.checkWf = true from hw]
+  · rintro ⟨hd, hw⟩
+    dsimp only [bind, Option.bind]
+    rw [hd]; dsimp only
+    simp only [show p.checkWf = true from hw, ↓reduceIte]
 
 theorem decodeCertWf_eq_some_iff {p : Prob} {bs : List UInt8} {c : Cert} :
     decodeCertWf p bs = some c ↔ decodeCert bs = some c ∧ DagWf p c := by
-  unfold decodeCertWf; constructor
+  dsimp only [decodeCertWf]; constructor
   · intro h; peel1 h => c' hd; peel1 h => _ hw
     simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, hw⟩
-  · rintro ⟨hd, hw⟩; simp [hd, show checkDagWf p c = true from hw]
+  · rintro ⟨hd, hw⟩
+    dsimp only [bind, Option.bind]
+    rw [hd]; dsimp only
+    simp only [show checkDagWf p c = true from hw, ↓reduceIte]
 
 /-! ### `STR_LIT` Round-Trip & `Prob.evalNode` Unfolding Theorems -/
 
@@ -782,7 +792,7 @@ theorem evalForallVars_congr {R : Type} {U D : Nat → Type} {symLim : Nat}
   induction vars generalizing env₁ env₂ with
   | nil => exact propext (hk env₁ env₂ hag)
   | cons vp _ ih =>
-    rcases vp with ⟨vid, σ⟩; apply propext; simp only [evalForallVars]
+    rcases vp with ⟨vid, σ⟩; apply propext; dsimp only [evalForallVars]
     exact ⟨fun h v => Eq.mp (ih (envAgreeBelow_bind hag vid σ v)) (h v),
       fun h v => Eq.mpr (ih (envAgreeBelow_bind hag vid σ v)) (h v)⟩
 
@@ -794,7 +804,7 @@ theorem evalExistsVars_congr {R : Type} {U D : Nat → Type} {symLim : Nat}
   induction vars generalizing env₁ env₂ with
   | nil => exact propext (hk env₁ env₂ hag)
   | cons vp _ ih =>
-    rcases vp with ⟨vid, σ⟩; apply propext; simp only [evalExistsVars]
+    rcases vp with ⟨vid, σ⟩; apply propext; dsimp only [evalExistsVars]
     exact ⟨fun ⟨v, hv⟩ => ⟨v, Eq.mp (ih (envAgreeBelow_bind hag vid σ v)) hv⟩,
       fun ⟨v, hv⟩ => ⟨v, Eq.mpr (ih (envAgreeBelow_bind hag vid σ v)) hv⟩⟩
 
@@ -840,28 +850,42 @@ theorem Prob.evalNode_env_agree {p : Prob} {M : Model p.sig} {nodeLim symLim : N
     cases har : r.ar with
     | literal | inline0 => rfl
     | symRef =>
-      dsimp only; split <;> try rfl
-      split <;> try rfl
-      split <;> try rfl
-      split
-      · simp [hag r.a0.toNat (hno i hiLim r hr har)]
-      · rfl
+      dsimp only
+      by_cases h1 : op != .symRef || r.a1 != 0
+      · simp only [h1, ↓reduceIte]
+      · simp only [h1]
+        by_cases hSym : r.a0.toNat < p.syms.size
+        · simp only [hSym, ↓reduceDIte]
+          by_cases hAr : p.syms[r.a0.toNat].arity != 0
+          · simp only [hAr, ↓reduceIte]
+          · simp only [hAr]
+            by_cases hKind : p.syms[r.a0.toNat].kind == .varSym
+            · simp only [hKind, ↓reduceIte, hag r.a0.toNat (hno i hiLim r hr har)]
+            · simp only [hKind]; try rfl
+        · simp only [hSym, ↓reduceDIte]
     | symApp =>
-      dsimp only; split <;> try rfl
-      split <;> try rfl
-      split <;> try rfl
-      rcases extractBoundedPoolChildren? p.pool i (r.a0.toNat + 1) (r.a1.toNat - 1) with
-        _ | bArgs <;> try rfl
-      dsimp only; rw [hmapL bArgs]
+      dsimp only
+      by_cases h1 : op != .symApp || r.a1.toNat < 2 || r.a0.toNat + r.a1.toNat > p.pool.size
+      · simp only [h1, ↓reduceIte]
+      · simp only [h1]
+        by_cases hOff : r.a0.toNat < p.pool.size
+        · simp only [hOff, ↓reduceDIte]
+          by_cases hSym : p.pool[r.a0.toNat].toNat < p.syms.size
+          · simp only [hSym, ↓reduceDIte]; try dsimp only [bind, Option.bind]
+            rcases extractBoundedPoolChildren? p.pool i (r.a0.toNat + 1) (r.a1.toNat - 1) with
+              _ | bArgs <;> try rfl
+            dsimp only; rw [hmapL bArgs]
+          · simp only [hSym, ↓reduceDIte]
+        · simp only [hOff, ↓reduceDIte]
     | inline1 =>
       dsimp only; by_cases hc0 : r.a0.toNat < i
       · simp only [hc0, ↓reduceDIte, ih r.a0.toNat hc0 (Nat.lt_trans hc0 hiLim) hag]
-      · simp [hc0]
+      · simp only [hc0, ↓reduceDIte]
     | inline2 =>
       dsimp only; by_cases hc0 : r.a0.toNat < i <;> by_cases hc1 : r.a1.toNat < i
       · simp only [hc0, hc1, ↓reduceDIte, ih r.a0.toNat hc0 (Nat.lt_trans hc0 hiLim) hag,
           ih r.a1.toNat hc1 (Nat.lt_trans hc1 hiLim) hag]
-      all_goals simp [hc0, hc1]
+      all_goals simp only [hc0, hc1, ↓reduceDIte]
     | pooled =>
       dsimp only
       rcases extractBoundedPoolChildren? p.pool i r.a0.toNat r.a1.toNat with _ | bCh <;> try rfl
@@ -895,15 +919,19 @@ theorem resolveSortsTotal_step (rs : List SortRec) (acc : Array SmtSort) :
     ArrayPrefix acc (resolveSortsTotal rs acc) ∧
     (resolveSortsTotal rs acc).size = acc.size + rs.length := by
   induction rs generalizing acc with
-  | nil => exact ⟨arrayPrefix_refl acc, by simp [resolveSortsTotal]⟩
+  | nil => exact ⟨arrayPrefix_refl acc, by rfl⟩
   | cons r rs ih =>
     rcases ih (acc.push (resolveSortRecTotal acc r)) with ⟨hpfx, hsz⟩
-    exact ⟨arrayPrefix_trans (arrayPrefix_push acc _) hpfx, by
-      simpa [resolveSortsTotal, Array.size_push, Nat.add_right_comm, Nat.add_assoc] using hsz⟩
+    refine ⟨arrayPrefix_trans (arrayPrefix_push acc _) hpfx, ?_⟩
+    dsimp only [resolveSortsTotal]
+    rw [hsz, Array.size_push]
+    simp [Nat.add_right_comm, Nat.add_assoc]
 
 theorem resolveSortsTotal_append (xs ys : List SortRec) (acc : Array SmtSort) :
     resolveSortsTotal (xs ++ ys) acc = resolveSortsTotal ys (resolveSortsTotal xs acc) := by
-  induction xs generalizing acc with | nil => rfl | cons _ _ ih => simp [resolveSortsTotal, ih]
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons _ _ ih => dsimp only [List.cons_append, resolveSortsTotal]; rw [ih]
 
 end
 
@@ -917,7 +945,7 @@ inductive NodeCacheKey where
   | symRef (symId : UInt32) (sortId : SortId)
   | opNode (op : UInt16) (children : List TermId) (sortId : SortId)
   | raw    (tag : UInt16) (idx : UInt32) (sortId : SortId)
-  deriving DecidableEq, Hashable, Repr, BEq
+  deriving DecidableEq, Hashable, BEq
 
 /-- Append-only `PROB` arena builder (`sorts`, `syms`, `nodes`, `pool`, `lits`). -/
 structure ProbBuilder where
@@ -932,6 +960,25 @@ structure ProbBuilder where
 
 /-- Exclusive `u32` capacity limit (`2^32`). -/
 abbrev u32Limit : Nat := 4294967296
+
+/-- `b₁` extends monotonically into `b₂` across all five `PROB` tables. -/
+def BuilderExtends (b₁ b₂ : ProbBuilder) : Prop :=
+  ArrayPrefix b₁.sorts b₂.sorts ∧ ArrayPrefix b₁.syms b₂.syms ∧
+  ArrayPrefix b₁.nodes b₂.nodes ∧ ArrayPrefix b₁.pool b₂.pool ∧ ArrayPrefix b₁.lits b₂.lits
+
+/-- `b`'s tables are prefixes of the finalized `p : Prob`. -/
+def MatchesFinal (b : ProbBuilder) (p : Prob) : Prop :=
+  ArrayPrefix b.sorts p.sorts ∧ ArrayPrefix b.syms p.syms ∧
+  ArrayPrefix b.nodes p.nodes ∧ ArrayPrefix b.pool p.pool ∧ ArrayPrefix b.lits p.lits
+
+/-- Non-dependent symbol-bound invariant: `.symRef` nodes `< b.nodes.size` have `a0 < b.syms`. -/
+def BuilderSymBound (b : ProbBuilder) : Prop :=
+  ∀ j < b.nodes.size, ∀ r : NodeRec,
+    b.nodes[j]? = some r → r.ar = .symRef → r.a0.toNat < b.syms.size
+
+end
+
+public section
 
 /-- Validate a cached `SortId` against `Prob.sortOf`-style table resolution. -/
 def checkCachedSortB (b : ProbBuilder) (sid : SortId) (want : SmtSort) : Bool :=
@@ -960,37 +1007,41 @@ def internAtomicSort (b : ProbBuilder) (s : SmtSort) (kind : SortKind) :
   | some sid => .ok (b, sid)
   | none => pushFreshSort b s kind 0 0
 
-/-- Intern an `SmtSort` in topological order (`child < self`), returning `(builder', SortId)`. -/
-def internSort : SmtSort → ProbBuilder → Except String (ProbBuilder × SortId)
-  | .bool, b => internAtomicSort b .bool .bool
-  | .int,  b => internAtomicSort b .int .int
-  | .real, b => internAtomicSort b .real .real
-  | .char, b => internAtomicSort b .char .char
-  | .bv w, b =>
+private def internSortAux : SmtSort → ProbBuilder → Except String (ProbBuilder × SortId)
+  | .bool => fun b => internAtomicSort b .bool .bool
+  | .int  => fun b => internAtomicSort b .int .int
+  | .real => fun b => internAtomicSort b .real .real
+  | .char => fun b => internAtomicSort b .char .char
+  | .bv w => fun b =>
     match tryCachedSort? b (.bv w) with
     | some sid => .ok (b, sid)
     | none =>
       if 1 ≤ w && w < maxBvWidth then pushFreshSort b (.bv w) .bv (UInt32.ofNat w) 0
       else .error s!"invalid BitVec sort width {w}"
-  | .usort uid, b =>
+  | .usort uid => fun b =>
     match tryCachedSort? b (.usort uid) with
     | some sid => .ok (b, sid)
     | none =>
       if uid < u32Limit then pushFreshSort b (.usort uid) .usort (UInt32.ofNat uid) 0
       else .error "USORT ordinal exceeds u32 capacity"
-  | .array iS eS, b =>
+  | .array iS eS => fun b =>
     match tryCachedSort? b (.array iS eS) with
     | some sid => .ok (b, sid)
     | none => do
-      let (b1, iId) ← internSort iS b
-      let (b2, eId) ← internSort eS b1
+      let (b1, iId) ← internSortAux iS b
+      let (b2, eId) ← internSortAux eS b1
       pushFreshSort b2 (.array iS eS) .array iId eId
-  | .seq eS, b =>
+  | .seq eS => fun b =>
     match tryCachedSort? b (.seq eS) with
     | some sid => .ok (b, sid)
-    | none => do let (b1, eId) ← internSort eS b; pushFreshSort b1 (.seq eS) .seq eId 0
-  | .regLan, _ => .error "RegLan sort is outside Phase 0 PROB fragment"
-  | .dt _, _   => .error "Datatype sort is outside Phase 0 PROB fragment"
+    | none => do let (b1, eId) ← internSortAux eS b; pushFreshSort b1 (.seq eS) .seq eId 0
+  | .regLan => fun _ => .error "RegLan sort is outside Phase 0 PROB fragment"
+  | .dt _   => fun _ => .error "Datatype sort is outside Phase 0 PROB fragment"
+termination_by structural s => s
+
+/-- Intern an `SmtSort` in topological order (`child < self`), returning `(builder', SortId)`. -/
+def internSort (s : SmtSort) (b : ProbBuilder) : Except String (ProbBuilder × SortId) :=
+  internSortAux s b
 
 /-- Intern a list of `SmtSort`s sequentially. -/
 def internSortList (b : ProbBuilder) : List SmtSort → Except String (ProbBuilder × List SortId)
@@ -1135,32 +1186,13 @@ def emitIntConstant (b : ProbBuilder) (z : Int) : Except String (ProbBuilder × 
   | .ofNat n => emitLitNode b1 .intPos (natToLimbsLE n) intSid
   | .negSucc k => emitLitNode b1 .intNeg (natToLimbsLE (k + 1)) intSid
 
-/-- `b₁` extends monotonically into `b₂` across all five `PROB` tables. -/
-def BuilderExtends (b₁ b₂ : ProbBuilder) : Prop :=
-  ArrayPrefix b₁.sorts b₂.sorts ∧ ArrayPrefix b₁.syms b₂.syms ∧
-  ArrayPrefix b₁.nodes b₂.nodes ∧ ArrayPrefix b₁.pool b₂.pool ∧ ArrayPrefix b₁.lits b₂.lits
-
-/-- `b`'s tables are prefixes of the finalized `p : Prob`. -/
-def MatchesFinal (b : ProbBuilder) (p : Prob) : Prop :=
-  ArrayPrefix b.sorts p.sorts ∧ ArrayPrefix b.syms p.syms ∧
-  ArrayPrefix b.nodes p.nodes ∧ ArrayPrefix b.pool p.pool ∧ ArrayPrefix b.lits p.lits
-
-/-- Non-dependent symbol-bound invariant: `.symRef` nodes `< b.nodes.size` have `a0 < b.syms`. -/
-def BuilderSymBound (b : ProbBuilder) : Prop :=
-  ∀ j < b.nodes.size, ∀ r : NodeRec,
-    b.nodes[j]? = some r → r.ar = .symRef → r.a0.toNat < b.syms.size
-
-end
-
-public section
-
 theorem nodeOp_not_forall_of_nobind {op : NodeOp} (h : isBinderNodeOp op = false) :
     (op == .forallOp) = false := by
-  cases op <;> first | rfl | simp [isBinderNodeOp] at h
+  cases op <;> first | rfl | cases h
 
 theorem nodeOp_not_exists_of_nobind {op : NodeOp} (h : isBinderNodeOp op = false) :
     (op == .existsOp) = false := by
-  cases op <;> first | rfl | simp [isBinderNodeOp] at h
+  cases op <;> first | rfl | cases h
 
 theorem builderExtends_refl (b : ProbBuilder) : BuilderExtends b b :=
   ⟨arrayPrefix_refl _, arrayPrefix_refl _, arrayPrefix_refl _,
@@ -1207,15 +1239,16 @@ private theorem tryCachedSort?_spec {b : ProbBuilder} {s : SmtSort} {sid : SortI
     (h : tryCachedSort? b s = some sid) :
     sid.toNat < b.sorts.size ∧
     ((resolveSortsTotal b.sorts.toList #[])[sid.toNat]?).getD .bool = s := by
-  unfold tryCachedSort? at h
+  dsimp only [tryCachedSort?] at h
   rcases hmap : b.sortMap[s]? with _ | cid
-  · simp [hmap] at h
-  · simp only [hmap] at h; peel1 h => _ hchk
-    simp only [Option.some.injEq] at h; subst h
-    unfold checkCachedSortB at hchk; dsimp only at hchk
-    by_cases hlt : cid.toNat < b.sorts.size
-    · exact ⟨hlt, by simpa [hlt] using hchk⟩
-    · simp [hlt] at hchk
+  · rw [hmap] at h; cases h
+  · rw [hmap] at h; dsimp only at h
+    peel1 h => _ hchk
+    cases h
+    dsimp only [checkCachedSortB] at hchk
+    by_cases hlt : sid.toNat < b.sorts.size
+    · exact ⟨hlt, by simp only [hlt, ↓reduceDIte] at hchk; exact beq_iff_eq.mp hchk⟩
+    · simp only [hlt, ↓reduceDIte] at hchk; cases hchk
 
 private theorem cachedSort_spec {b b' : ProbBuilder} {s : SmtSort} {sid cid : SortId}
     (hc : tryCachedSort? b s = some cid)
@@ -1263,7 +1296,7 @@ private theorem pushFreshSort_spec {b b' : ProbBuilder} {s : SmtSort} {kind : So
     (resolveSortRecTotal _ _))[(UInt32.ofNat b.sorts.size).toNat]?).getD .bool = s
   have hrec : resolveSortRecTotal (resolveSortsTotal b.sorts.toList #[])
       { self := UInt32.ofNat b.sorts.size, kind, a, b := w3 } = s := by
-    simp [resolveSortRecTotal, hres hltCap]
+    dsimp only [resolveSortRecTotal]; rw [hres hltCap]; rfl
   rw [hrec, hsidNat, ← haccSz, Array.getElem?_push]; simp
 
 private theorem internAtomicSort_spec {b b' : ProbBuilder} {s : SmtSort} {kind : SortKind}
@@ -1272,13 +1305,14 @@ private theorem internAtomicSort_spec {b b' : ProbBuilder} {s : SmtSort} {kind :
     (h : internAtomicSort b s kind = .ok (b', sid)) :
     BuilderExtends b b' ∧ b'.syms = b.syms ∧ b'.nodes = b.nodes ∧ sid.toNat < b'.sorts.size ∧
     ((resolveSortsTotal b'.sorts.toList #[])[sid.toNat]?).getD .bool = s := by
-  unfold internAtomicSort at h
+  dsimp only [internAtomicSort] at h
   rcases hc : tryCachedSort? b s with _ | _
-  · simp only [hc] at h; refine pushFreshSort_spec (fun hlt => ?_) h
+  · rw [hc] at h; dsimp only at h
+    refine pushFreshSort_spec (fun hlt => ?_) h
     have haccSz := (resolveSortsTotal_step b.sorts.toList #[]).2
     simp only [Array.length_toList, Array.size_empty, Nat.zero_add] at haccSz
     rw [← haccSz] at hlt ⊢; exact hkind _ hlt
-  · simp only [hc] at h; exact cachedSort_spec hc h
+  · rw [hc] at h; exact cachedSort_spec hc h
 
 private theorem resolveSortsTotal_self_id (sorts : Array SortRec) (h : sorts.size < u32Limit) :
     (UInt32.ofNat sorts.size).toNat = (resolveSortsTotal sorts.toList #[]).size := by
@@ -1290,67 +1324,79 @@ theorem internSort_spec (s : SmtSort) (b : ProbBuilder) {b' : ProbBuilder} {sid 
     ((resolveSortsTotal b'.sorts.toList #[])[sid.toNat]?).getD .bool = s := by
   induction s generalizing b b' sid with
   | bool | int | real | char =>
-    exact internAtomicSort_spec (fun _ hlt => by simp [resolveSortRec?, Nat.mod_eq_of_lt hlt]) h
+    exact internAtomicSort_spec (fun acc hlt => by
+      dsimp only [resolveSortRec?]
+      have hmod : (UInt32.ofNat acc.size).toNat = acc.size := Nat.mod_eq_of_lt hlt
+      rw [hmod]
+      simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]; rfl) h
   | bv w =>
-    simp only [internSort] at h
+    dsimp only [internSort, internSortAux] at h
     rcases hc : tryCachedSort? b (.bv w) with _ | _
-    · simp only [hc] at h; peel1 h => _ hw
+    · rw [hc] at h; dsimp only at h; peel1 h => _ hw
       have hw' : 1 ≤ w ∧ w < maxBvWidth := by
         simpa [Bool.and_eq_true, decide_eq_true_eq] using hw
       have hmod : (UInt32.ofNat w).toNat = w :=
         Nat.mod_eq_of_lt (Nat.lt_trans hw'.2 (by decide : maxBvWidth < u32Limit))
       refine pushFreshSort_spec (fun hlt => ?_) h
-      simp [resolveSortRec?, resolveSortsTotal_self_id b.sorts hlt, hmod, hw'.1, hw'.2]
-    · simp only [hc] at h; exact cachedSort_spec hc h
+      dsimp only [resolveSortRec?]
+      rw [resolveSortsTotal_self_id b.sorts hlt]
+      simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hmod, Bool.and_eq_true,
+        decide_eq_true_eq, hw', and_self, beq_self_eq_true]
+    · rw [hc] at h; exact cachedSort_spec hc h
   | usort uid =>
-    simp only [internSort] at h
+    dsimp only [internSort, internSortAux] at h
     rcases hc : tryCachedSort? b (.usort uid) with _ | _
-    · simp only [hc] at h; peel1 h => _ huid; refine pushFreshSort_spec (fun hlt => ?_) h
-      simp [resolveSortRec?, resolveSortsTotal_self_id b.sorts hlt, Nat.mod_eq_of_lt huid]
-    · simp only [hc] at h; exact cachedSort_spec hc h
+    · rw [hc] at h; dsimp only at h; peel1 h => _ huid; refine pushFreshSort_spec (fun hlt => ?_) h
+      dsimp only [resolveSortRec?]
+      have hmod : (UInt32.ofNat uid).toNat = uid := Nat.mod_eq_of_lt huid
+      rw [resolveSortsTotal_self_id b.sorts hlt, hmod]
+      simp only [bne_self_eq_false, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+    · rw [hc] at h; exact cachedSort_spec hc h
   | array iS eS ihI ihE =>
-    simp only [internSort] at h
+    dsimp only [internSort, internSortAux] at h
     rcases hc : tryCachedSort? b (.array iS eS) with _ | _
-    · simp only [hc, bind, Except.bind] at h
+    · rw [hc] at h; dsimp only [bind, Except.bind] at h
       peel1 h => ⟨b1, iId⟩ hi; peel1 h => ⟨b2, eId⟩ he
       rcases ihI b hi with ⟨hext1, hsym1, hnod1, hiLt, hiVal⟩
       rcases ihE b1 he with ⟨hext2, hsym2, hnod2, heLt, heVal⟩
       rcases internSort_resolved_in hiLt hiVal hext2.1 with ⟨hiLt2, hiInB2⟩
       rcases internSort_resolved_in heLt heVal (arrayPrefix_refl _) with ⟨heLt2, heInB2⟩
       rcases pushFreshSort_spec (fun hlt => by
-        unfold resolveSortRec?
-        simp only [resolveSortsTotal_self_id _ hlt, bne_self_eq_false, Bool.false_eq_true,
-          ↓reduceIte, hiLt2, heLt2, ↓reduceDIte, hiInB2, heInB2]) h with
+        dsimp only [resolveSortRec?]
+        rw [resolveSortsTotal_self_id _ hlt]
+        simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hiLt2, ↓reduceDIte, heLt2]
+        rw [hiInB2, heInB2]) h with
         ⟨hext3, hsym3, hnod3, hlt3, hval3⟩
       exact ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3),
         by rw [hsym3, hsym2, hsym1], by rw [hnod3, hnod2, hnod1], hlt3, hval3⟩
-    · simp only [hc] at h; exact cachedSort_spec hc h
+    · rw [hc] at h; exact cachedSort_spec hc h
   | seq eS ihE =>
-    simp only [internSort] at h
+    dsimp only [internSort, internSortAux] at h
     rcases hc : tryCachedSort? b (.seq eS) with _ | _
-    · simp only [hc, bind, Except.bind] at h; peel1 h => ⟨b1, eId⟩ he
+    · rw [hc] at h; dsimp only [bind, Except.bind] at h; peel1 h => ⟨b1, eId⟩ he
       rcases ihE b he with ⟨hext1, hsym1, hnod1, heLt, heVal⟩
       rcases internSort_resolved_in heLt heVal (arrayPrefix_refl _) with ⟨heLt1, heInB1⟩
       rcases pushFreshSort_spec (fun hlt => by
-        unfold resolveSortRec?
-        simp only [resolveSortsTotal_self_id _ hlt, bne_self_eq_false, Bool.false_eq_true,
-          ↓reduceIte, heLt1, ↓reduceDIte, beq_self_eq_true, heInB1]) h with
+        dsimp only [resolveSortRec?]
+        rw [resolveSortsTotal_self_id _ hlt]
+        simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, heLt1, ↓reduceDIte]
+        simp only [beq_self_eq_true, ↓reduceIte, heInB1]) h with
         ⟨hext2, hsym2, hnod2, hlt2, hval2⟩
       exact ⟨builderExtends_trans hext1 hext2,
         by rw [hsym2, hsym1], by rw [hnod2, hnod1], hlt2, hval2⟩
-    · simp only [hc] at h; exact cachedSort_spec hc h
-  | regLan | dt _ => simp [internSort] at h
+    · rw [hc] at h; exact cachedSort_spec hc h
+  | regLan | dt _ => dsimp only [internSort, internSortAux] at h; cases h
 
 theorem internSortList_nodes_eq (ss : List SmtSort) :
     ∀ {b b' : ProbBuilder} {ids : List SortId},
       internSortList b ss = .ok (b', ids) → b'.nodes = b.nodes
   | _, _, _, h => by
     cases ss with
-    | nil => simp only [internSortList, Prod.mk.injEq, Except.ok.injEq] at h; rw [← h.1]
+    | nil => dsimp only [internSortList] at h; cases h; rfl
     | cons s tail =>
-      simp only [internSortList, bind, Except.bind] at h; peel_det h
-      simp only [Prod.mk.injEq, Except.ok.injEq] at h
-      rw [← h.1, internSortList_nodes_eq tail (by assumption),
+      dsimp only [internSortList, bind, Except.bind] at h; peel_det h
+      cases h
+      rw [internSortList_nodes_eq tail (by assumption),
         (internSort_spec s _ (by assumption)).2.2.1]
 
 theorem internDeclaredUsorts_nodes_eq (cur total : Nat) :
@@ -1398,9 +1444,9 @@ theorem pushPoolWords_spec {b b' : ProbBuilder} {ws : List UInt32} {off : UInt32
 theorem internDeclaredFuns_nodes_eq (fs : List FunSig) :
     ∀ {b b' : ProbBuilder}, internDeclaredFuns b fs = .ok b' → b'.nodes = b.nodes := by
   induction fs with
-  | nil => intro b b' h; simp only [internDeclaredFuns, Except.ok.injEq] at h; rw [← h]
+  | nil => intro b b' h; dsimp only [internDeclaredFuns] at h; cases h; rfl
   | cons f _ ih =>
-    intro b b' h; simp only [internDeclaredFuns, bind, Except.bind] at h; peel_det h
+    intro b b' h; dsimp only [internDeclaredFuns, bind, Except.bind] at h; peel_det h
     · rw [ih h]; dsimp only
       rw [(internSort_spec f.ret _ (by assumption)).2.2.1,
         internSortList_nodes_eq f.args (by assumption)]
@@ -1446,22 +1492,22 @@ private theorem emitInlineCached_spec {b b' : ProbBuilder} {key : NodeCacheKey} 
     have hp := hmf.2.2.1.2 tid.toNat hlt
     rwa [Option.some.inj ((Array.getElem?_eq_getElem hlt).symm.trans hrec)] at hp
   · simp only [hhit, Prod.mk.injEq, Except.ok.injEq] at h; rcases h with ⟨rfl, rfl⟩
-    unfold tryCachedInline? at hhit
+    dsimp only [tryCachedInline?] at hhit
     rcases hmap : b.nodeMap[key]? with _ | cTid'
-    · simp [hmap] at hhit
-    · simp only [hmap] at hhit
-      split at hhit
-      · peel1 hhit => _ hchk
-        simp only [Option.some.injEq] at hhit; subst hhit
-        rename_i hlt
-        unfold checkCachedInlineB at hchk
+    · rw [hmap] at hhit; cases hhit
+    · rw [hmap] at hhit; dsimp only at hhit
+      by_cases hlt : cTid'.toNat < b.nodes.size
+      · simp only [hlt, ↓reduceDIte] at hhit
+        peel1 hhit => _ hchk
+        cases hhit
+        dsimp only [checkCachedInlineB] at hchk
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
         refine ⟨builderExtends_refl b, hsb, hlt,
           fun har => by rw [har] at hchk; simpa [decide_eq_true_eq] using hchk.2,
           fun har => by
             rw [har] at hchk; simpa [Bool.and_eq_true, decide_eq_true_eq] using hchk.2,
-          fun p hmf => by rw [hmf.2.2.1.2 cTid'.toNat hlt, hchk.1]⟩
-      · cases hhit
+          fun p hmf => by rw [hmf.2.2.1.2 cTid.toNat hlt, hchk.1]⟩
+      · simp only [hlt, ↓reduceDIte] at hhit; cases hhit
 
 theorem emitLitNode_spec {b b' : ProbBuilder} {op : NodeOp} {limbs : List UInt64}
     {sortId : SortId} {tid : TermId} (hsb : BuilderSymBound b)
@@ -1518,7 +1564,12 @@ theorem emitIntConstant_spec {b b' : ProbBuilder} {z : Int} {tid : TermId}
       rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf) hsidLt1, hsidVal1]
     refine ⟨?_, fun n' hn' => ?_⟩
     · rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat env]
-      simp [evalNodeStep, hr, hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToNat_natToLimbsLE]
+      dsimp only [evalNodeStep]
+      rw [hr]; dsimp only [bind, Option.bind]
+      rw [hop, NodeOp.ofUInt16?_toUInt16]; dsimp only
+      rw [har]; dsimp only [bind, Option.bind]
+      rw [hextr]; dsimp only
+      rw [limbsToNat_natToLimbsLE]; rfl
     · obtain rfl : n' = n := Int.ofNat.inj hn'.symm
       unfold Prob.natLitAt?; rw [hr]
       simp [bind, Option.bind, har, hop, hsid, hpSort, Nat.not_lt.mpr hlim, hextr,
@@ -1528,9 +1579,13 @@ theorem emitIntConstant_spec {b b' : ProbBuilder} {z : Int} {tid : TermId}
     refine ⟨builderExtends_trans hext1 hext2, hsb2, htidLt, fun p hPfx M env hmf => ?_⟩
     rcases hnode p hmf with ⟨r, hr, har, hop, _, _, hextr⟩
     refine ⟨?_, fun _ hn' => by cases hn'⟩
-    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat env]; unfold evalNodeStep
-    simp only [hr, bind, Option.bind, hop, NodeOp.ofUInt16?_toUInt16, har, hextr,
-      limbsToNat_natToLimbsLE, Option.getD_some]
+    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat env]
+    dsimp only [evalNodeStep]
+    rw [hr]; dsimp only [bind, Option.bind]
+    rw [hop, NodeOp.ofUInt16?_toUInt16]; dsimp only
+    rw [har]; dsimp only [bind, Option.bind]
+    rw [hextr]; dsimp only
+    rw [limbsToNat_natToLimbsLE]; dsimp only [Option.getD_some]
     exact congrArg (fun x => (⟨.int, x⟩ : DynVal M.R M.U M.D))
       (rfl : -((k + 1 : Nat) : Int) = Int.negSucc k)
 
@@ -1600,7 +1655,8 @@ private theorem emitOpNode_inline_eval {p : Prob} {spSig : Sig}
       (evalPureOp? p (liftModel hPfx M) op (p.sortOf sortId.toNat) (children.map UInt32.toNat)
         (children.map fun c => p.evalNode (liftModel hPfx M) c.toNat env)).getD
         ⟨p.sortOf sortId.toNat, (liftModel hPfx M).defaultVal (p.sortOf sortId.toNat)⟩ := by
-  have hns : p.nodeSort tid.toNat = p.sortOf sortId.toNat := by simp [Prob.nodeSort, hr, hs]
+  have hns : p.nodeSort tid.toNat = p.sortOf sortId.toNat := by
+    dsimp only [Prob.nodeSort]; rw [hr]; dsimp only; rw [hs]
   exact ⟨hns, by rw [Prob.evalNode_eq]; exact hstep hr hns⟩
 
 theorem emitOpNode_spec {b b' : ProbBuilder} {op : NodeOp} {children : List TermId}
@@ -1624,7 +1680,8 @@ theorem emitOpNode_spec {b b' : ProbBuilder} {op : NodeOp} {children : List Term
       (fun har => by simp at har) h with ⟨hext, hsb', hlt, _, _, hrP⟩
     exact ⟨hext, hsb', hlt, fun p hPfx M env hmf => emitOpNode_inline_eval hPfx M env
       (hrP p hmf) rfl fun hr hns => by
-        unfold evalNodeStep; dsimp only; rw [hns]; simp [hr, NodeOp.ofUInt16?_toUInt16]⟩
+        dsimp only [evalNodeStep]; rw [hns, hr]; dsimp only [bind, Option.bind]
+        rw [NodeOp.ofUInt16?_toUInt16]; rfl⟩
   | [c0] =>
     peel1 h => _ hc0
     rcases emitInlineCached_spec hsb (fun har => by simp at har)
@@ -1632,8 +1689,8 @@ theorem emitOpNode_spec {b b' : ProbBuilder} {op : NodeOp} {children : List Term
       ⟨hext, hsb', hlt, hc0F, _, hrP⟩
     exact ⟨hext, hsb', hlt, fun p hPfx M env hmf => emitOpNode_inline_eval hPfx M env
       (hrP p hmf) rfl fun hr hns => by
-        unfold evalNodeStep; dsimp only; rw [hns]
-        simp [hr, NodeOp.ofUInt16?_toUInt16, hc0F rfl]⟩
+        dsimp only [evalNodeStep]; rw [hns, hr]; dsimp only [bind, Option.bind]
+        rw [NodeOp.ofUInt16?_toUInt16]; dsimp only; simp only [hc0F rfl, ↓reduceDIte]; rfl⟩
   | [c0, c1] =>
     peel1 h => _ hge
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hge
@@ -1643,8 +1700,8 @@ theorem emitOpNode_spec {b b' : ProbBuilder} {op : NodeOp} {children : List Term
     rcases hc12F rfl with ⟨hc0, hc1⟩
     exact ⟨hext, hsb', hlt, fun p hPfx M env hmf => emitOpNode_inline_eval hPfx M env
       (hrP p hmf) rfl fun hr hns => by
-        unfold evalNodeStep; dsimp only; rw [hns]
-        simp [hr, NodeOp.ofUInt16?_toUInt16, hc0, hc1]⟩
+        dsimp only [evalNodeStep]; rw [hns, hr]; dsimp only [bind, Option.bind]
+        rw [NodeOp.ofUInt16?_toUInt16]; dsimp only; simp only [hc0, hc1, ↓reduceDIte]; rfl⟩
   | c0 :: c1 :: c2 :: csRest =>
     dsimp only at h
     peel1 h => _ hchk
@@ -1666,9 +1723,10 @@ theorem emitOpNode_spec {b b' : ProbBuilder} {op : NodeOp} {children : List Term
     rcases extractBoundedPoolChildren?_of_getElem (bound := tid.toNat) hpool
       (fun c hc => by rw [htidEq, hnod1]; exact hallB c hc) with ⟨bcs, hbcs, hmapVal⟩
     refine emitOpNode_inline_eval hPfx M env hpNode rfl fun hr hns => ?_
-    unfold evalNodeStep; dsimp only at hbcs ⊢; rw [hns]
-    simp only [hr, bind, Option.bind, NodeOp.ofUInt16?_toUInt16, ha1Nat, hbcs,
-      hnotFa, hnotEx, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [evalNodeStep]; rw [hns, hr]; dsimp only [bind, Option.bind]
+    rw [NodeOp.ofUInt16?_toUInt16]; dsimp only
+    rw [ha1Nat, hbcs]; dsimp only [bind, Option.bind]
+    rw [hnotFa, hnotEx]; simp only [Bool.false_eq_true, ↓reduceIte]
     have hvalsEq : (bcs.map fun ⟨c, _⟩ => p.evalNode (liftModel hPfx M) c env) =
         ((c0 :: c1 :: c2 :: csRest).map fun c => p.evalNode (liftModel hPfx M) c.toNat env) := by
       simpa [List.map_map, Function.comp_def] using
@@ -1688,34 +1746,39 @@ private theorem extractValidatedDtWires?_len_and_mem {sorts : Array SmtSort}
         | _ => none
       specs.length = proj.length ∧ ∀ d ∈ proj, d.dtId ∈ specs.map Prod.fst
   | [], specs, h => by
-    simp only [extractValidatedDtWires?, Option.some.injEq] at h
-    subst h
+    dsimp only [extractValidatedDtWires?] at h
+    cases h
     simp
   | dw :: rest, specs, h => by
-    unfold extractValidatedDtWires? at h
-    split at h
-    · cases h
-    · split at h
-      · rename_i dtId hsort
-        simp only [bind, Option.bind] at h
-        cases hct : dw.ctors.toList.mapM (validateDtCtorWire? sorts syms dw.sortId dtId) with
-        | none => rw [hct] at h; cases h
-        | some ctorArgLists =>
-          rw [hct] at h
-          cases htl : extractValidatedDtWires? sorts syms rest with
-          | none => rw [htl] at h; cases h
-          | some tail =>
-            rw [htl] at h
-            simp only [Option.some.injEq] at h
-            subst h
-            have ih := extractValidatedDtWires?_len_and_mem htl
-            refine ⟨by simp [List.filterMap, hsort, ih.1], ?_⟩
-            intro d hd
-            simp only [List.filterMap, hsort, List.mem_cons] at hd
-            rcases hd with rfl | hd'
-            · simp
-            · exact List.mem_cons_of_mem _ (ih.2 d hd')
-      · cases h
+    dsimp only [extractValidatedDtWires?] at h
+    by_cases hemp : dw.ctors.isEmpty
+    · simp only [hemp, ↓reduceIte] at h; cases h
+    · simp only [hemp] at h
+      cases hsort : (sorts[dw.sortId.toNat]? : Option SmtSort) with
+      | none => rw [hsort] at h; cases h
+      | some s =>
+        rw [hsort] at h
+        cases s with
+        | dt dtId =>
+          dsimp only [bind, Option.bind] at h
+          cases hct : dw.ctors.toList.mapM (validateDtCtorWire? sorts syms dw.sortId dtId) with
+          | none => rw [hct] at h; cases h
+          | some ctorArgLists =>
+            rw [hct] at h; dsimp only at h
+            cases htl : extractValidatedDtWires? sorts syms rest with
+            | none => rw [htl] at h; cases h
+            | some tail =>
+              rw [htl] at h; dsimp only at h
+              cases h
+              have ih := extractValidatedDtWires?_len_and_mem htl
+              refine ⟨by simp [List.filterMap, hsort, ih.1], ?_⟩
+              intro d hd
+              simp only [List.filterMap, hsort, List.mem_cons] at hd
+              rcases hd with rfl | hd'
+              · simp
+              · exact List.mem_cons_of_mem _ (ih.2 d hd')
+        | bool | int | real | bv _ | array _ _ | usort _ | seq _ | char | regLan =>
+          cases h
 
 /-- Constructive inhabitation guarantee of `DtDeclsWf` (`S4-04`, `<= std3`):
 every datatype declared in `p` is inhabited in `≤ (probToDtDecls p).length` bottom-up rounds. -/
