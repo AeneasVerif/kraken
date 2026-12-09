@@ -261,6 +261,32 @@ private theorem checkStoreArmFlat_eq {rs : List Ty} (tgt : ArmTarget) (allowNewL
     rw [checkStoreTailFlat_eq tgt tail letFuel hΓ hΔ hmL hk]
   | _ => env_denote_close hΓ hΔ hmV hwf rfl
 
+private theorem checkStoreArmsBiFlat_eq {rs : List Ty} (bitsOnly : Bool) (tgt : ArmTarget)
+    (t e : TFlat rs)
+    {ΓT ΓE : List Ty} {Δ : List (List Ty)}
+    {vsT vsE : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVDT inVDE inLD outVD : Nat}
+    {inVET inVEE : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
+    (hΓT : CtxTypes ΓT vsT) (hΓE : CtxTypes ΓE vsE) (hΔ : CtxTypes Δ ls)
+    (hmVT : TrieCtxMatch inVDT inVET vsT) (hmVE : TrieCtxMatch inVDE inVEE vsE)
+    (hmL : TrieCtxMatch inLD inLE ls)
+    (ht : t.wfCheck ΓT Δ = true) (he : e.wfCheck ΓE Δ = true) :
+    checkStoreArms bitsOnly tgt outVD
+        (denote (IVal K) (JLabel KL) t vsT ls) (denote (IVal K) (JLabel KL) e vsE ls) =
+      checkStoreArmsBiFlat bitsOnly tgt inVDT inVET inVDE inVEE inLD inLE outVD t e := by
+  dsimp only [checkStoreArms, checkStoreArmsBiFlat, bind, Option.bind]
+  rw [checkStoreArmFlat_eq tgt true t 12 2 ⟨outVD, [], []⟩ [] hΓT hΔ hmVT hmL ht]
+  cases checkStoreArmFlat tgt true 12 2 ⟨outVD, [], []⟩ [] inVDT inVET inLD inLE t with
+  | none => rfl
+  | some res1 =>
+    rcases res1 with ⟨apT, tbl1⟩
+    dsimp only [guard]
+    cases isSelectTyWith bitsOnly apT.storeTy with
+    | false => simp [failure]
+    | true =>
+      simp only [↓reduceIte, Pure.pure]
+      rw [checkStoreArmFlat_eq tgt false e 12 0 tbl1 [] hΓE hΔ hmVE hmL he]; rfl
+
 private theorem checkStoreArmsFlat_eq {rs : List Ty} (bitsOnly : Bool) (tgt : ArmTarget)
     (t e : TFlat rs)
     {Γ : List Ty} {Δ : List (List Ty)}
@@ -272,19 +298,8 @@ private theorem checkStoreArmsFlat_eq {rs : List Ty} (bitsOnly : Bool) (tgt : Ar
     (ht : t.wfCheck Γ Δ = true) (he : e.wfCheck Γ Δ = true) :
     checkStoreArms bitsOnly tgt outVD
         (denote (IVal K) (JLabel KL) t vs ls) (denote (IVal K) (JLabel KL) e vs ls) =
-      checkStoreArmsFlat bitsOnly tgt inVD inVE inLD inLE outVD t e := by
-  dsimp only [checkStoreArms, checkStoreArmsFlat, bind, Option.bind]
-  rw [checkStoreArmFlat_eq tgt true t 12 2 ⟨outVD, [], []⟩ [] hΓ hΔ hmV hmL ht]
-  cases checkStoreArmFlat tgt true 12 2 ⟨outVD, [], []⟩ [] inVD inVE inLD inLE t with
-  | none => rfl
-  | some res1 =>
-    rcases res1 with ⟨apT, tbl1⟩
-    dsimp only [guard]
-    cases isSelectTyWith bitsOnly apT.storeTy with
-    | false => simp [failure]
-    | true =>
-      simp only [↓reduceIte, Pure.pure]
-      rw [checkStoreArmFlat_eq tgt false e 12 0 tbl1 [] hΓ hΔ hmV hmL he]; rfl
+      checkStoreArmsFlat bitsOnly tgt inVD inVE inLD inLE outVD t e :=
+  checkStoreArmsBiFlat_eq bitsOnly tgt t e hΓ hΓ hΔ hmV hmV hmL ht he
 
 private theorem checkDiamondFlat_eq (bitsOnly : Bool) (jId : Nat) (jTs : List Ty) {rs : List Ty}
     (tf : TFlat rs) (outVD : Nat) {Γ : List Ty} {Δ : List (List Ty)}
@@ -462,6 +477,25 @@ private theorem hoistArmFlat_eq {rs : List Ty} (jTs : List Ty)
     | _ => rfl
   | _ => env_denote_close hΓ hΔ hmV hwf (cases plan <;> rfl)
 
+private theorem hoistJnzArmsBiFlat_eq {rs : List Ty} (jTs : List Ty)
+    (pT pE : ArmPlan) (c : Arg (IVal K) .bool) (t e : TFlat rs)
+    {ΓT ΓE : List Ty} {Δ : List (List Ty)}
+    {vsT vsE : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVDT inVDE outVD outLD : Nat} {inVET inVEE : Trie ((t : Ty) × IVal K t)}
+    {fin_p : Tup (Arg K) jTs → Expr K KL rs}
+    {fin_f : Nat → Tup (Arg K) jTs → TFlat rs}
+    (hΓT : CtxTypes ΓT vsT) (hΓE : CtxTypes ΓE vsE) (hΔ : CtxTypes Δ ls)
+    (hmVT : TrieCtxMatch inVDT inVET vsT) (hmVE : TrieCtxMatch inVDE inVEE vsE)
+    (ht : t.wfCheck ΓT Δ = true) (he : e.wfCheck ΓE Δ = true)
+    (hfin : ∀ od sel, toTFlat (fin_p sel) od outLD = fin_f od sel) :
+    toTFlat (hoistJnzArms jTs pT pE outVD c (denote (IVal K) (JLabel KL) t vsT ls)
+        (denote (IVal K) (JLabel KL) e vsE ls) fin_p) outVD outLD =
+      hoistJnzArmsBiFlat jTs pT pE (iout c) t e inVDT inVET inVDE inVEE outVD fin_f := by
+  dsimp only [hoistJnzArms, hoistJnzArmsBiFlat]
+  refine hoistArmFlat_eq jTs t pT hΓT hΔ hmVT ht fun _ argsT =>
+    hoistArmFlat_eq jTs e pE hΓE hΔ hmVE he fun od₂ argsE =>
+    emitSelectTupFlat_eq (iout c) jTs od₂ outLD argsT argsE hfin
+
 private theorem hoistJnzArmsFlat_eq {rs : List Ty} (jTs : List Ty)
     (pT pE : ArmPlan) (c : Arg (IVal K) .bool) (t e : TFlat rs)
     {Γ : List Ty} {Δ : List (List Ty)}
@@ -474,11 +508,8 @@ private theorem hoistJnzArmsFlat_eq {rs : List Ty} (jTs : List Ty)
     (hfin : ∀ od sel, toTFlat (fin_p sel) od outLD = fin_f od sel) :
     toTFlat (hoistJnzArms jTs pT pE outVD c (denote (IVal K) (JLabel KL) t vs ls)
         (denote (IVal K) (JLabel KL) e vs ls) fin_p) outVD outLD =
-      hoistJnzArmsFlat jTs pT pE (iout c) t e inVD inVE outVD fin_f := by
-  dsimp only [hoistJnzArms, hoistJnzArmsFlat]
-  refine hoistArmFlat_eq jTs t pT hΓ hΔ hmV ht fun _ argsT =>
-    hoistArmFlat_eq jTs e pE hΓ hΔ hmV he fun od₂ argsE =>
-    emitSelectTupFlat_eq (iout c) jTs od₂ outLD argsT argsE hfin
+      hoistJnzArmsFlat jTs pT pE (iout c) t e inVD inVE outVD fin_f :=
+  hoistJnzArmsBiFlat_eq jTs pT pE c t e hΓ hΓ hΔ hmV hmV ht he hfin
 
 private theorem hoistStoreTailFlat_eq {rs : List Ty} (jTs : List Ty)
     (tf : TFlat rs) (tail : StoreTail)
@@ -565,6 +596,27 @@ private theorem hoistStoreStepFlat_eq {rs : List Ty} (jTs : List Ty) (st : Ty)
     | _ => rfl
   | _ => env_denote_close hΓ hΔ hmV hwf (cases step <;> rfl)
 
+private theorem hoistStoreArmsBiFlat_eq {rs : List Ty} (jTs : List Ty)
+    (sp : StoreDiamondPlan) (c : Arg (IVal K) .bool) (t e : TFlat rs)
+    {ΓT ΓE : List Ty} {Δ : List (List Ty)}
+    {vsT vsE : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVDT inVDE outVD outLD : Nat} {inVET inVEE : Trie ((t : Ty) × IVal K t)}
+    {fin_p : Tup (Arg K) jTs → Expr K KL rs}
+    {fin_f : Nat → Tup (Arg K) jTs → TFlat rs}
+    (hΓT : CtxTypes ΓT vsT) (hΓE : CtxTypes ΓE vsE) (hΔ : CtxTypes Δ ls)
+    (hmVT : TrieCtxMatch inVDT inVET vsT) (hmVE : TrieCtxMatch inVDE inVEE vsE)
+    (ht : t.wfCheck ΓT Δ = true) (he : e.wfCheck ΓE Δ = true)
+    (hfin : ∀ od sel, toTFlat (fin_p sel) od outLD = fin_f od sel) :
+    toTFlat (hoistStoreArms jTs sp outVD c (denote (IVal K) (JLabel KL) t vsT ls)
+        (denote (IVal K) (JLabel KL) e vsE ls) fin_p) outVD outLD =
+      hoistStoreArmsBiFlat jTs sp (iout c) t e inVDT inVET inVDE inVEE outVD fin_f := by
+  dsimp only [hoistStoreArms, hoistStoreArmsBiFlat]
+  refine hoistStoreStepFlat_eq jTs sp.storeTy t sp.armT [] hΓT hΔ hmVT ht fun _ _ vT _ argsT =>
+    hoistStoreStepFlat_eq jTs sp.storeTy e sp.armE _ hΓE hΔ hmVE he fun _ _ vE _ argsE =>
+    emitSelectTyFlat_eq (iout c) sp.storeTy _ outLD vT vE fun _ _ => by
+    dsimp only [toTFlat]
+    exact congrArg (TFlat.store _ _) (emitSelectTupFlat_eq (iout c) jTs _ outLD argsT argsE hfin)
+
 private theorem hoistStoreArmsFlat_eq {rs : List Ty} (jTs : List Ty)
     (sp : StoreDiamondPlan) (c : Arg (IVal K) .bool) (t e : TFlat rs)
     {Γ : List Ty} {Δ : List (List Ty)}
@@ -577,13 +629,8 @@ private theorem hoistStoreArmsFlat_eq {rs : List Ty} (jTs : List Ty)
     (hfin : ∀ od sel, toTFlat (fin_p sel) od outLD = fin_f od sel) :
     toTFlat (hoistStoreArms jTs sp outVD c (denote (IVal K) (JLabel KL) t vs ls)
         (denote (IVal K) (JLabel KL) e vs ls) fin_p) outVD outLD =
-      hoistStoreArmsFlat jTs sp (iout c) t e inVD inVE outVD fin_f := by
-  dsimp only [hoistStoreArms, hoistStoreArmsFlat]
-  refine hoistStoreStepFlat_eq jTs sp.storeTy t sp.armT [] hΓ hΔ hmV ht fun _ _ vT _ argsT =>
-    hoistStoreStepFlat_eq jTs sp.storeTy e sp.armE _ hΓ hΔ hmV he fun _ _ vE _ argsE =>
-    emitSelectTyFlat_eq (iout c) sp.storeTy _ outLD vT vE fun _ _ => by
-    dsimp only [toTFlat]
-    exact congrArg (TFlat.store _ _) (emitSelectTupFlat_eq (iout c) jTs _ outLD argsT argsE hfin)
+      hoistStoreArmsFlat jTs sp (iout c) t e inVD inVE outVD fin_f :=
+  hoistStoreArmsBiFlat_eq jTs sp c t e hΓ hΓ hΔ hmV hmV ht he hfin
 
 local macro "hd_step" plan:Lean.Parser.Tactic.elimTarget "," ctor:ident "," rest:ident ","
     pre:tacticSeq "," body:tacticSeq : tactic => `(tactic| (
@@ -638,12 +685,12 @@ private theorem hoistDiamondFlat_eq {rs : List Ty} {jTs : List Ty} (jLbl : KL jT
         (trieCtxMatch_insertTupEnv hmV _) hk)
   | _ => env_denote_close hΓ hΔ hmV hwf (cases plan <;> rfl)
 
-local macro "pure_arm" tgt:term "," sig:term "," t:ident "," e:ident "," c:ident ","
-    hΓ:ident "," hΔ:ident "," hmV:ident "," hmL:ident ","
+local macro "pure_arm_bi" tgt:term "," sig:term "," t:ident "," e:ident "," c:ident ","
+    hΓT:ident "," hΓE:ident "," hΔ:ident "," hmVT:ident "," hmVE:ident "," hmL:ident ","
     ht:ident "," he:ident : tactic => `(tactic| (
   cases isSelectSigWith _ $sig <;> simp only [Bool.false_eq_true, ↓reduceIte, Option.map_none]
-  rw [checkArmFlat_eq $tgt $t 2 4 _ $hΓ $hΔ $hmL $ht,
-    checkArmFlat_eq $tgt $e 2 4 _ $hΓ $hΔ $hmL $he]
+  rw [checkArmFlat_eq $tgt $t 2 4 _ $hΓT $hΔ $hmL $ht,
+    checkArmFlat_eq $tgt $e 2 4 _ $hΓE $hΔ $hmL $he]
   cases checkArmFlat $tgt 2 4 _ _ $t with
   | none => rfl
   | some resT =>
@@ -651,62 +698,93 @@ local macro "pure_arm" tgt:term "," sig:term "," t:ident "," e:ident "," c:ident
     | none => rfl
     | some resE =>
       exact congrArg some
-        (hoistJnzArmsFlat_eq $sig resT.1 resE.1 $c $t $e
-          $hΓ $hΔ $hmV $ht $he fun _ _ => rfl)))
+        (hoistJnzArmsBiFlat_eq $sig resT.1 resE.1 $c $t $e
+          $hΓT $hΓE $hΔ $hmVT $hmVE $ht $he fun _ _ => rfl)))
 
-private theorem tryPureJnzDiamondFlat_eq {rs : List Ty} (bitsOnly : Bool)
+private theorem tryPureJnzDiamondBiFlat_eq {rs : List Ty} (bitsOnly : Bool)
     (c : Arg (IVal K) .bool) (t e : TFlat rs)
-    {Γ : List Ty} {Δ : List (List Ty)}
-    {vs : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
-    {inVD inLD outVD outLD : Nat}
-    {inVE : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
-    (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls)
-    (hmV : TrieCtxMatch inVD inVE vs) (hmL : TrieCtxMatch inLD inLE ls)
-    (ht : t.wfCheck Γ Δ = true) (he : e.wfCheck Γ Δ = true) :
+    {ΓT ΓE : List Ty} {Δ : List (List Ty)}
+    {vsT vsE : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVDT inVDE inLD outVD outLD : Nat}
+    {inVET inVEE : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
+    (hΓT : CtxTypes ΓT vsT) (hΓE : CtxTypes ΓE vsE) (hΔ : CtxTypes Δ ls)
+    (hmVT : TrieCtxMatch inVDT inVET vsT) (hmVE : TrieCtxMatch inVDE inVEE vsE)
+    (hmL : TrieCtxMatch inLD inLE ls)
+    (ht : t.wfCheck ΓT Δ = true) (he : e.wfCheck ΓE Δ = true) :
     (tryPureJnzDiamond bitsOnly outVD c
-        (denote (IVal K) (JLabel KL) t vs ls)
-        (denote (IVal K) (JLabel KL) e vs ls)).map (fun ex => toTFlat ex outVD outLD) =
-      tryPureJnzDiamondFlat bitsOnly (iout c) t e inVD inVE inLD inLE outVD outLD := by
-  dsimp only [tryPureJnzDiamond, tryPureJnzDiamondFlat]
-  rw [findFirstJumpFlat_eq 8 t hΓ hΔ hmL ht]
+        (denote (IVal K) (JLabel KL) t vsT ls)
+        (denote (IVal K) (JLabel KL) e vsE ls)).map (fun ex => toTFlat ex outVD outLD) =
+      tryPureJnzDiamondBiFlat bitsOnly (iout c) t e
+        inVDT inVET inVDE inVEE inLD inLE outVD outLD := by
+  dsimp only [tryPureJnzDiamond, tryPureJnzDiamondBiFlat]
+  rw [findFirstJumpFlat_eq 8 t hΓT hΔ hmL ht]
   cases findFirstJumpFlat 8 inLD inLE t with
-  | none => dsimp only; pure_arm .ret, rs, t, e, c, hΓ, hΔ, hmV, hmL, ht, he
+  | none => dsimp only; pure_arm_bi .ret, rs, t, e, c, hΓT, hΓE, hΔ, hmVT, hmVE, hmL, ht, he
   | some tgt =>
     rcases tgt with ⟨jTs, jId, _⟩; dsimp only
-    pure_arm (.tag jId jTs), jTs, t, e, c, hΓ, hΔ, hmV, hmL, ht, he
+    pure_arm_bi (.tag jId jTs), jTs, t, e, c, hΓT, hΓE, hΔ, hmVT, hmVE, hmL, ht, he
 
-local macro "store_arm" tgt:term "," sig:term "," t:ident "," e:ident "," c:ident ","
-    bitsOnly:ident "," hΓ:ident "," hΔ:ident "," hmV:ident "," hmL:ident ","
-    ht:ident "," he:ident : tactic => `(tactic| (
+local macro "store_arm_bi" tgt:term "," sig:term "," t:ident "," e:ident "," c:ident ","
+    bitsOnly:ident "," hΓT:ident "," hΓE:ident "," hΔ:ident "," hmVT:ident "," hmVE:ident ","
+    hmL:ident "," ht:ident "," he:ident : tactic => `(tactic| (
   cases isSelectSigWith $bitsOnly $sig <;>
     simp only [Bool.false_eq_true, ↓reduceIte, Option.map_none]
-  rw [checkStoreArmsFlat_eq $bitsOnly $tgt $t $e $hΓ $hΔ $hmV $hmL $ht $he]
-  cases checkStoreArmsFlat $bitsOnly $tgt _ _ _ _ _ $t $e with
+  rw [checkStoreArmsBiFlat_eq $bitsOnly $tgt $t $e $hΓT $hΓE $hΔ $hmVT $hmVE $hmL $ht $he]
+  cases checkStoreArmsBiFlat $bitsOnly $tgt _ _ _ _ _ _ _ $t $e with
   | none => rfl
   | some sp =>
     exact congrArg some
-      (hoistStoreArmsFlat_eq $sig sp $c $t $e $hΓ $hΔ $hmV $ht $he fun _ _ => rfl)))
+      (hoistStoreArmsBiFlat_eq $sig sp $c $t $e
+        $hΓT $hΓE $hΔ $hmVT $hmVE $ht $he fun _ _ => rfl)))
 
-private theorem tryStoreJnzDiamondFlat_eq {rs : List Ty} (bitsOnly : Bool)
+private theorem tryStoreJnzDiamondBiFlat_eq {rs : List Ty} (bitsOnly : Bool)
     (c : Arg (IVal K) .bool) (t e : TFlat rs)
-    {Γ : List Ty} {Δ : List (List Ty)}
-    {vs : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
-    {inVD inLD outVD outLD : Nat}
-    {inVE : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
-    (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls)
-    (hmV : TrieCtxMatch inVD inVE vs) (hmL : TrieCtxMatch inLD inLE ls)
-    (ht : t.wfCheck Γ Δ = true) (he : e.wfCheck Γ Δ = true) :
+    {ΓT ΓE : List Ty} {Δ : List (List Ty)}
+    {vsT vsE : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVDT inVDE inLD outVD outLD : Nat}
+    {inVET inVEE : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
+    (hΓT : CtxTypes ΓT vsT) (hΓE : CtxTypes ΓE vsE) (hΔ : CtxTypes Δ ls)
+    (hmVT : TrieCtxMatch inVDT inVET vsT) (hmVE : TrieCtxMatch inVDE inVEE vsE)
+    (hmL : TrieCtxMatch inLD inLE ls)
+    (ht : t.wfCheck ΓT Δ = true) (he : e.wfCheck ΓE Δ = true) :
     (tryStoreJnzDiamond bitsOnly outVD c
-        (denote (IVal K) (JLabel KL) t vs ls)
-        (denote (IVal K) (JLabel KL) e vs ls)).map (fun ex => toTFlat ex outVD outLD) =
-      tryStoreJnzDiamondFlat bitsOnly (iout c) t e inVD inVE inLD inLE outVD outLD := by
-  dsimp only [tryStoreJnzDiamond, tryStoreJnzDiamondFlat]
-  rw [findFirstJumpStoreFlat_eq 16 t hΓ hΔ hmL ht]
+        (denote (IVal K) (JLabel KL) t vsT ls)
+        (denote (IVal K) (JLabel KL) e vsE ls)).map (fun ex => toTFlat ex outVD outLD) =
+      tryStoreJnzDiamondBiFlat bitsOnly (iout c) t e
+        inVDT inVET inVDE inVEE inLD inLE outVD outLD := by
+  dsimp only [tryStoreJnzDiamond, tryStoreJnzDiamondBiFlat]
+  rw [findFirstJumpStoreFlat_eq 16 t hΓT hΔ hmL ht]
   cases findFirstJumpStoreFlat 16 inLD inLE t with
-  | none => dsimp only; store_arm .ret, rs, t, e, c, bitsOnly, hΓ, hΔ, hmV, hmL, ht, he
+  | none =>
+    dsimp only; store_arm_bi .ret, rs, t, e, c, bitsOnly, hΓT, hΓE, hΔ, hmVT, hmVE, hmL, ht, he
   | some tgt =>
     rcases tgt with ⟨jTs, jId, _⟩; dsimp only
-    store_arm (.tag jId jTs), jTs, t, e, c, bitsOnly, hΓ, hΔ, hmV, hmL, ht, he
+    store_arm_bi (.tag jId jTs), jTs, t, e, c, bitsOnly, hΓT, hΓE, hΔ, hmVT, hmVE, hmL, ht, he
+
+private theorem tryJnzDiamondBiFlat_eq {rs : List Ty} (bitsOnly : Bool)
+    (c : Arg (IVal K) .bool) (t e : TFlat rs)
+    {ΓT ΓE : List Ty} {Δ : List (List Ty)}
+    {vsT vsE : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVDT inVDE inLD outVD outLD : Nat}
+    {inVET inVEE : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
+    (hΓT : CtxTypes ΓT vsT) (hΓE : CtxTypes ΓE vsE) (hΔ : CtxTypes Δ ls)
+    (hmVT : TrieCtxMatch inVDT inVET vsT) (hmVE : TrieCtxMatch inVDE inVEE vsE)
+    (hmL : TrieCtxMatch inLD inLE ls)
+    (ht : t.wfCheck ΓT Δ = true) (he : e.wfCheck ΓE Δ = true) :
+    (tryJnzDiamond bitsOnly outVD c
+        (denote (IVal K) (JLabel KL) t vsT ls)
+        (denote (IVal K) (JLabel KL) e vsE ls)).map (fun ex => toTFlat ex outVD outLD) =
+      tryJnzDiamondBiFlat bitsOnly (iout c) t e
+        inVDT inVET inVDE inVEE inLD inLE outVD outLD := by
+  dsimp only [tryJnzDiamond, tryJnzDiamondBiFlat]
+  have hp := tryPureJnzDiamondBiFlat_eq bitsOnly c t e hΓT hΓE hΔ hmVT hmVE hmL ht he
+    (outVD := outVD) (outLD := outLD)
+  cases hopt : tryPureJnzDiamond bitsOnly outVD c
+      (denote (IVal K) (JLabel KL) t vsT ls) (denote (IVal K) (JLabel KL) e vsE ls) with
+  | some ex => rw [hopt, Option.map_some] at hp; rw [← hp]; rfl
+  | none =>
+    rw [hopt, Option.map_none] at hp; rw [← hp]
+    exact tryStoreJnzDiamondBiFlat_eq bitsOnly c t e hΓT hΓE hΔ hmVT hmVE hmL ht he
 
 private theorem tryJnzDiamondFlat_eq {rs : List Ty} (bitsOnly : Bool)
     (c : Arg (IVal K) .bool) (t e : TFlat rs)
@@ -720,41 +798,276 @@ private theorem tryJnzDiamondFlat_eq {rs : List Ty} (bitsOnly : Bool)
     (tryJnzDiamond bitsOnly outVD c
         (denote (IVal K) (JLabel KL) t vs ls)
         (denote (IVal K) (JLabel KL) e vs ls)).map (fun ex => toTFlat ex outVD outLD) =
-      tryJnzDiamondFlat bitsOnly (iout c) t e inVD inVE inLD inLE outVD outLD := by
-  dsimp only [tryJnzDiamond, tryJnzDiamondFlat]
-  have hp := tryPureJnzDiamondFlat_eq bitsOnly c t e hΓ hΔ hmV hmL ht he
-    (outVD := outVD) (outLD := outLD)
-  cases hopt : tryPureJnzDiamond bitsOnly outVD c
-      (denote (IVal K) (JLabel KL) t vs ls) (denote (IVal K) (JLabel KL) e vs ls) with
-  | some ex => rw [hopt, Option.map_some] at hp; rw [← hp]; rfl
-  | none =>
-    rw [hopt, Option.map_none] at hp; rw [← hp]
-    exact tryStoreJnzDiamondFlat_eq bitsOnly c t e hΓ hΔ hmV hmL ht he
+      tryJnzDiamondFlat bitsOnly (iout c) t e inVD inVE inLD inLE outVD outLD :=
+  tryJnzDiamondBiFlat_eq bitsOnly c t e hΓ hΓ hΔ hmV hmV hmL ht he
 
-private theorem ifOptGroupBitsTrue {rs : List Ty} {sig : List (List Ty)}
-    (bodies : TBlocks rs sig) (k : TFlat rs) (depth : Nat)
+private theorem isJumpTag0Flat_eq {rs : List Ty} (bId : Nat) (tf : TFlat rs)
+    {Γ : List Ty} {Δ : List (List Ty)}
     {vs : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
-    {inVD outVD inLD outLD : Nat}
-    {inVE : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
-    (hb : toTBlocks (ifOptBWith true (depth + sig.length) outVD
-        (denoteB (IVal K) (JLabel KL) bodies vs
-          (pushTup (tagLabels depth (Tup.levels sig outLD)) ls)))
-        outVD (outLD + sig.length) =
-      ifOptBWithFlat true (depth + sig.length) bodies inVD inVE
-        (inLD + sig.length) (insertTupEnv inLD inLE (tagLabels depth (Tup.levels sig outLD)))
-        outVD (outLD + sig.length))
-    (hk : toTFlat (ifOptWith true (depth + sig.length) outVD
-        (denote (IVal K) (JLabel KL) k vs
-          (pushTup (tagLabels depth (Tup.levels sig outLD)) ls)))
-        outVD (outLD + sig.length) =
-      ifOptWithFlat true (depth + sig.length) k inVD inVE
-        (inLD + sig.length) (insertTupEnv inLD inLE (tagLabels depth (Tup.levels sig outLD)))
-        outVD (outLD + sig.length)) :
-    toTFlat (ifOptWith true depth outVD
-        (denote (IVal K) (JLabel KL) (TFlat.group bodies k) vs ls)) outVD outLD =
-      ifOptWithFlat true depth (TFlat.group bodies k) inVD inVE inLD inLE outVD outLD := by
-  dsimp only [denote]; rw [ifOptWith.eq_def, ifOptWithFlat.eq_def]
-  simp only [↓reduceIte, toTFlat]; rw [hb, hk]
+    {inLD : Nat} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
+    (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls)
+    (hmL : TrieCtxMatch inLD inLE ls) (hwf : tf.wfCheck Γ Δ = true) :
+    isJumpTag0 bId (denote (IVal K) (JLabel KL) tf vs ls) =
+      isJumpTag0Flat bId inLD inLE tf := by
+  cases tf with
+  | @jump ts j args =>
+    obtain ⟨hj, ha⟩ := wf_jump hwf
+    obtain ⟨jl, hlk, hres⟩ := lookupL_eq_some_resolveLabel hΔ hmL hj
+    obtain ⟨_, ha'⟩ := ival_args hΓ ha
+    dsimp only [denote]; rw [hlk, ha']; dsimp only [isJumpTag0, isJumpTag0Flat]
+    cases ts with
+    | cons _ _ => cases jl <;> rfl
+    | nil => rw [hres]; cases jl <;> rfl
+  | let_ op _ =>
+    obtain ⟨ha, _⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
+    dsimp only [denote]; rw [ha']; rfl
+  | exit _ args =>
+    obtain ⟨_, ha'⟩ := ival_args hΓ hwf
+    dsimp only [denote]; rw [ha']; rfl
+  | _ => ival_denote_close hΓ hΔ hwf rfl
+
+private theorem noTagJumpFlat_eq {rs : List Ty} (bId : Nat) :
+    (fuel : Nat) → (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
+    {vs : List ((t : Ty) × IVal K t)} → {ls : List ((ts : List Ty) × JLabel KL ts)} →
+    {inLD : Nat} → {inLE : Trie ((ts : List Ty) × JLabel KL ts)} →
+    CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inLD inLE ls → tf.wfCheck Γ Δ = true →
+    noTagJump fuel bId (denote (IVal K) (JLabel KL) tf vs ls) =
+      noTagJumpFlat fuel bId inLD inLE tf
+  | 0, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | fuel + 1, tf, Γ, Δ, vs, ls, inLD, inLE, hΓ, hΔ, hmL, hwf => by
+    cases tf with
+    | let_ op k =>
+      obtain ⟨ha, hk⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [noTagJump, noTagJumpFlat]
+      exact noTagJumpFlat_eq bId fuel k (CtxTypes.push _ hΓ) hΔ hmL hk
+    | load t a k =>
+      obtain ⟨ha, hk⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [noTagJump, noTagJumpFlat]
+      exact noTagJumpFlat_eq bId fuel k (.cons hΓ) hΔ hmL hk
+    | store v a k =>
+      obtain ⟨hv, ha, hk⟩ := wf_store hwf
+      obtain ⟨_, hv'⟩ := ival_arg hΓ hv; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
+      dsimp only [denote]; rw [hv', ha']; dsimp only [noTagJump, noTagJumpFlat]
+      exact noTagJumpFlat_eq bId fuel k hΓ hΔ hmL hk
+    | call _ _ args k =>
+      obtain ⟨ha, hk⟩ := wf_call hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [noTagJump, noTagJumpFlat]
+      exact noTagJumpFlat_eq bId fuel k (CtxTypes.push _ hΓ) hΔ hmL hk
+    | jnz c t e =>
+      obtain ⟨hc, ht, he⟩ := wf_jnz hwf; obtain ⟨_, hc'⟩ := ival_arg hΓ hc
+      dsimp only [denote]; rw [hc']; dsimp only [noTagJump, noTagJumpFlat]
+      rw [noTagJumpFlat_eq bId fuel t hΓ hΔ hmL ht, noTagJumpFlat_eq bId fuel e hΓ hΔ hmL he]
+    | jump j args =>
+      obtain ⟨hj, ha⟩ := wf_jump hwf
+      obtain ⟨jl, hlk, hres⟩ := lookupL_eq_some_resolveLabel hΔ hmL hj
+      obtain ⟨_, ha'⟩ := ival_args hΓ ha
+      dsimp only [denote]; rw [hlk, ha']; dsimp only [noTagJump, noTagJumpFlat]; rw [hres]
+      cases jl <;> rfl
+    | exit _ args =>
+      obtain ⟨_, ha'⟩ := ival_args hΓ hwf
+      dsimp only [denote]; rw [ha']; rfl
+    | _ => ival_denote_close hΓ hΔ hwf rfl
+
+private theorem noGroupFlat_eq {rs : List Ty} :
+    (fuel : Nat) → (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
+    {vs : List ((t : Ty) × IVal K t)} → {ls : List ((ts : List Ty) × JLabel KL ts)} →
+    CtxTypes Γ vs → CtxTypes Δ ls → tf.wfCheck Γ Δ = true →
+    noGroupExpr fuel (denote (IVal K) (JLabel KL) tf vs ls) = noGroupFlat fuel tf
+  | 0, _, _, _, _, _, _, _, _ => rfl
+  | fuel + 1, tf, Γ, Δ, vs, ls, hΓ, hΔ, hwf => by
+    cases tf with
+    | let_ op k =>
+      obtain ⟨ha, hk⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [noGroupExpr, noGroupFlat]
+      exact noGroupFlat_eq fuel k (CtxTypes.push _ hΓ) hΔ hk
+    | load t a k =>
+      obtain ⟨ha, hk⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [noGroupExpr, noGroupFlat]
+      exact noGroupFlat_eq fuel k (.cons hΓ) hΔ hk
+    | store v a k =>
+      obtain ⟨hv, ha, hk⟩ := wf_store hwf
+      obtain ⟨_, hv'⟩ := ival_arg hΓ hv; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
+      dsimp only [denote]; rw [hv', ha']; dsimp only [noGroupExpr, noGroupFlat]
+      exact noGroupFlat_eq fuel k hΓ hΔ hk
+    | call _ _ args k =>
+      obtain ⟨ha, hk⟩ := wf_call hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [noGroupExpr, noGroupFlat]
+      exact noGroupFlat_eq fuel k (CtxTypes.push _ hΓ) hΔ hk
+    | jnz c t e =>
+      obtain ⟨hc, ht, he⟩ := wf_jnz hwf; obtain ⟨_, hc'⟩ := ival_arg hΓ hc
+      dsimp only [denote]; rw [hc']; dsimp only [noGroupExpr, noGroupFlat]
+      rw [noGroupFlat_eq fuel t hΓ hΔ ht, noGroupFlat_eq fuel e hΓ hΔ he]
+    | exit _ args =>
+      obtain ⟨_, ha'⟩ := ival_args hΓ hwf
+      dsimp only [denote]; rw [ha']; rfl
+    | _ => ival_denote_close hΓ hΔ hwf rfl
+
+private theorem tryShortJnzFlat_eq {rs : List Ty} (bId : Nat)
+    (b0 : TFlat rs) (c : Arg (IVal K) .bool) (t e : TFlat rs)
+    {Γ0 Γ : List Ty} {Δ : List (List Ty)}
+    {vs0 vs : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVD0 inVD inLD outVD outLD : Nat}
+    {inVE0 inVE : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
+    (hΓ0 : CtxTypes Γ0 vs0) (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls)
+    (hmV0 : TrieCtxMatch inVD0 inVE0 vs0) (hmV : TrieCtxMatch inVD inVE vs)
+    (hmL : TrieCtxMatch inLD inLE ls)
+    (hb0 : b0.wfCheck Γ0 Δ = true) (ht : t.wfCheck Γ Δ = true) (he : e.wfCheck Γ Δ = true) :
+    (tryShortJnz bId (denote (IVal K) (JLabel KL) b0 vs0 ls) outVD c
+        (denote (IVal K) (JLabel KL) t vs ls)
+        (denote (IVal K) (JLabel KL) e vs ls)).map (fun ex => toTFlat ex outVD outLD) =
+      tryShortJnzFlat bId b0 inVD0 inVE0 (iout c) t e inVD inVE inLD inLE outVD outLD := by
+  dsimp only [tryShortJnz, tryShortJnzFlat]
+  rw [noTagJumpFlat_eq bId 32 t hΓ hΔ hmL ht, noTagJumpFlat_eq bId 32 e hΓ hΔ hmL he,
+      isJumpTag0Flat_eq bId e hΓ hΔ hmL he, isJumpTag0Flat_eq bId t hΓ hΔ hmL ht]
+  by_cases h1 : (noTagJumpFlat 32 bId inLD inLE t && noTagJumpFlat 32 bId inLD inLE e) = true
+  · simp only [h1, ↓reduceIte]
+    exact tryJnzDiamondFlat_eq true c t e hΓ hΔ hmV hmL ht he
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    by_cases h2 : (isJumpTag0Flat bId inLD inLE e && noTagJumpFlat 32 bId inLD inLE t) = true
+    · simp only [h2, ↓reduceIte]
+      exact tryJnzDiamondBiFlat_eq true c t b0 hΓ hΓ0 hΔ hmV hmV0 hmL ht hb0
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      by_cases h3 : (isJumpTag0Flat bId inLD inLE t && noTagJumpFlat 32 bId inLD inLE e) = true
+      · simp only [h3, ↓reduceIte]
+        exact tryJnzDiamondBiFlat_eq true c b0 e hΓ0 hΓ hΔ hmV0 hmV hmL hb0 he
+      · simp only [h3, Bool.false_eq_true, ↓reduceIte, Option.map_none]
+
+private theorem hasShortCandFlat_eq {rs : List Ty} (bId : Nat) (b0 : TFlat rs)
+    {Γ0 : List Ty} {Δ : List (List Ty)}
+    {vs0 : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVD0 inLD : Nat}
+    {inVE0 : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
+    (hΓ0 : CtxTypes Γ0 vs0) (hΔ : CtxTypes Δ ls)
+    (hmV0 : TrieCtxMatch inVD0 inVE0 vs0) (hmL : TrieCtxMatch inLD inLE ls)
+    (hb0 : b0.wfCheck Γ0 Δ = true) :
+    ∀ (fuel : Nat) (tf : TFlat rs) {Γ vs inVD inVE} (outVD : Nat),
+      CtxTypes Γ vs → TrieCtxMatch inVD inVE vs → tf.wfCheck Γ Δ = true →
+      hasShortCand bId (denote (IVal K) (JLabel KL) b0 vs0 ls) fuel outVD
+          (denote (IVal K) (JLabel KL) tf vs ls) =
+        hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD tf
+  | 0, _, _, _, _, _, _, _, _, _ => rfl
+  | fuel + 1, tf, Γ, vs, inVD, inVE, outVD, hΓ, hmV, hwf => by
+    cases tf with
+    | let_ op k =>
+      obtain ⟨ha, hk⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [hasShortCand, hasShortCandFlat]
+      exact hasShortCandFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k (outVD + _)
+        (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk
+    | load t a k =>
+      obtain ⟨ha, hk⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [hasShortCand, hasShortCandFlat]
+      exact hasShortCandFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k (outVD + 1)
+        (.cons hΓ) (hmV.cons t _) hk
+    | store v a k =>
+      obtain ⟨hv, ha, hk⟩ := wf_store hwf
+      obtain ⟨_, hv'⟩ := ival_arg hΓ hv; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
+      dsimp only [denote]; rw [hv', ha']; dsimp only [hasShortCand, hasShortCandFlat]
+      exact hasShortCandFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k outVD hΓ hmV hk
+    | call _ bs args k =>
+      obtain ⟨ha, hk⟩ := wf_call hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
+      dsimp only [denote]; rw [ha']; dsimp only [hasShortCand, hasShortCandFlat]
+      exact hasShortCandFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k (outVD + bs.length)
+        (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk
+    | jnz c t e =>
+      obtain ⟨hc, ht, he⟩ := wf_jnz hwf
+      dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc]
+      dsimp only [hasShortCand, hasShortCandFlat]
+      rw [noTagJumpFlat_eq bId 32 t hΓ hΔ hmL ht, noTagJumpFlat_eq bId 32 e hΓ hΔ hmL he,
+          isJumpTag0Flat_eq bId e hΓ hΔ hmL he, isJumpTag0Flat_eq bId t hΓ hΔ hmL ht,
+          hasShortCandFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel t outVD hΓ hmV ht,
+          hasShortCandFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel e outVD hΓ hmV he]
+      have hd_te : (tryJnzDiamond true outVD (resolveEnvArg inVD inVE c)
+          (denote (IVal K) (JLabel KL) t vs ls) (denote (IVal K) (JLabel KL) e vs ls)).isSome =
+        (tryJnzDiamondFlat true (iout (resolveEnvArg inVD inVE c))
+          t e inVD inVE inLD inLE outVD 0).isSome := by
+        rw [← Option.isSome_map (f := fun ex => toTFlat ex outVD 0),
+            tryJnzDiamondFlat_eq true (resolveEnvArg inVD inVE c) t e hΓ hΔ hmV hmL ht he]
+      have hd_tb : (tryJnzDiamond true outVD (resolveEnvArg inVD inVE c)
+          (denote (IVal K) (JLabel KL) t vs ls) (denote (IVal K) (JLabel KL) b0 vs0 ls)).isSome =
+        (tryJnzDiamondBiFlat true (iout (resolveEnvArg inVD inVE c))
+          t b0 inVD inVE inVD0 inVE0 inLD inLE outVD 0).isSome := by
+        rw [← Option.isSome_map (f := fun ex => toTFlat ex outVD 0),
+            tryJnzDiamondBiFlat_eq true (resolveEnvArg inVD inVE c)
+              t b0 hΓ hΓ0 hΔ hmV hmV0 hmL ht hb0]
+      have hd_be : (tryJnzDiamond true outVD (resolveEnvArg inVD inVE c)
+          (denote (IVal K) (JLabel KL) b0 vs0 ls) (denote (IVal K) (JLabel KL) e vs ls)).isSome =
+        (tryJnzDiamondBiFlat true (iout (resolveEnvArg inVD inVE c))
+          b0 e inVD0 inVE0 inVD inVE inLD inLE outVD 0).isSome := by
+        rw [← Option.isSome_map (f := fun ex => toTFlat ex outVD 0),
+            tryJnzDiamondBiFlat_eq true (resolveEnvArg inVD inVE c)
+              b0 e hΓ0 hΓ hΔ hmV0 hmV hmL hb0 he]
+      rw [hd_te, hd_tb, hd_be]
+    | exit _ args =>
+      obtain ⟨_, ha'⟩ := ival_args hΓ hwf
+      dsimp only [denote]; rw [ha']; rfl
+    | _ => ival_denote_close hΓ hΔ hwf rfl
+
+private theorem ifOptShortFlat_eq {rs : List Ty} (bId : Nat) (b0 : TFlat rs)
+    {Γ0 : List Ty} {Δ : List (List Ty)}
+    {vs0 : List ((t : Ty) × IVal K t)} {ls : List ((ts : List Ty) × JLabel KL ts)}
+    {inVD0 inLD outLD : Nat}
+    {inVE0 : Trie ((t : Ty) × IVal K t)} {inLE : Trie ((ts : List Ty) × JLabel KL ts)}
+    (hΓ0 : CtxTypes Γ0 vs0) (hΔ : CtxTypes Δ ls)
+    (hmV0 : TrieCtxMatch inVD0 inVE0 vs0) (hmL : TrieCtxMatch inLD inLE ls)
+    (hb0 : b0.wfCheck Γ0 Δ = true) :
+    ∀ (fuel : Nat) (tf : TFlat rs) {Γ vs inVD inVE} (outVD : Nat),
+      CtxTypes Γ vs → TrieCtxMatch inVD inVE vs → tf.wfCheck Γ Δ = true →
+      toTFlat (ifOptShort bId (denote (IVal K) (JLabel KL) b0 vs0 ls) fuel outVD
+          (denote (IVal K) (JLabel KL) tf vs ls)) outVD outLD =
+        ifOptShortFlat bId b0 inVD0 inVE0 fuel tf inVD inVE inLD inLE outVD outLD
+  | 0, _, _, _, _, _, _, _, _, _ => rfl
+  | fuel + 1, tf, Γ, vs, inVD, inVE, outVD, hΓ, hmV, hwf => by
+    cases tf with
+    | let_ op k =>
+      obtain ⟨ha, hk⟩ := wf_let hwf
+      dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV op.args ha]
+      dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
+      exact congrArg (TFlat.let_ _) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
+        (outVD + _) (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk)
+    | load t a k =>
+      obtain ⟨ha, hk⟩ := wf_load hwf
+      dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
+      dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
+      exact congrArg (TFlat.load t _) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
+        (outVD + 1) (.cons hΓ) (trieCtxMatch_singleton hmV t _) hk)
+    | store v a k =>
+      obtain ⟨hv, ha, hk⟩ := wf_store hwf; dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV v hv, denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
+      dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
+      exact congrArg (TFlat.store _ _)
+        (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k outVD hΓ hmV hk)
+    | call f bs args k =>
+      obtain ⟨ha, hk⟩ := wf_call hwf
+      dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
+      dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
+      exact congrArg (TFlat.call f bs _) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
+        (outVD + bs.length) (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk)
+    | jnz c t e =>
+      obtain ⟨hc, ht, he⟩ := wf_jnz hwf
+      dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc]
+      dsimp only [ifOptShort, ifOptShortFlat]
+      have htry := tryShortJnzFlat_eq bId b0 (resolveEnvArg inVD inVE c) t e
+        hΓ0 hΓ hΔ hmV0 hmV hmL hb0 ht he (outVD := outVD) (outLD := outLD)
+      cases hopt : tryShortJnz bId (denote (IVal K) (JLabel KL) b0 vs0 ls) outVD
+          (resolveEnvArg inVD inVE c)
+          (denote (IVal K) (JLabel KL) t vs ls) (denote (IVal K) (JLabel KL) e vs ls) with
+      | some _ => rw [hopt, Option.map_some] at htry; rw [← htry]; rfl
+      | none =>
+        rw [hopt, Option.map_none] at htry; rw [← htry]
+        dsimp only [Option.getD, toTFlat]
+        rw [ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel t outVD hΓ hmV ht,
+            ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel e outVD hΓ hmV he]
+    | jump j args =>
+      obtain ⟨hj, ha⟩ := wf_jump hwf
+      obtain ⟨jl, hlk, hres⟩ := lookupL_eq_some_resolveLabel hΔ hmL hj
+      dsimp only [denote]; rw [hlk, denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
+      dsimp only [ifOptShort, ifOptShortFlat]; rw [hres]; dsimp only
+      cases unwrapJLabel jl <;> rfl
+    | ret vs' =>
+      dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV vs' hwf]; rfl
+    | exit _ args =>
+      dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args hwf]; rfl
+    | hlt | group _ _ => rfl
 
 private theorem ifOptWithFlat_both (bitsOnly : Bool) {rs : List Ty} :
     (∀ (tf : TFlat rs) {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (depth : Nat),
@@ -825,12 +1138,56 @@ private theorem ifOptWithFlat_both (bitsOnly : Bool) {rs : List Ty} :
       obtain ⟨hb, hk⟩ := wf_group hwf
       cases bitsOnly with
       | true =>
-        let tagged := tagLabels depth (Tup.levels sig outLD)
-        exact ifOptGroupBitsTrue bodies k depth
-          (ihB (depth + sig.length) (ctxTypes_pushTup_rev _ hΔ)
-            (trieCtxMatch_insertTupEnv hmL tagged) hb)
-          (ihK (depth + sig.length) (ctxTypes_pushTup_rev _ hΔ)
-            (trieCtxMatch_insertTupEnv hmL tagged) hk)
+        cases sig with
+        | nil =>
+          simp only [denote, ifOptWith, ifOptWithFlat, ↓reduceIte, toTFlat,
+            List.length_nil, Nat.add_zero]
+          dsimp only [Tup.levels, tagLabels, pushTup]
+          rw [ihB depth hΔ hmL hb, ihK depth hΔ hmL hk]
+        | cons ts rest =>
+          cases rest with
+          | nil =>
+            simp only [denote, ifOptWith, ifOptWithFlat, ↓reduceIte, toTFlat,
+              List.length_cons, List.length_nil, Nat.zero_add]
+            dsimp only [Tup.levels, tagLabels, pushTup]
+            have hΔ' := CtxTypes.cons (a := ts) (v := JLabel.tag depth outLD) hΔ
+            have hmL' := trieCtxMatch_singleton hmL ts (JLabel.tag depth outLD)
+            rw [ihB (outLD' := outLD + 1) (depth + 1) hΔ' hmL' hb]
+            cases ts with
+            | cons _ _ =>
+              dsimp only [tryShortGroup, Option.getD]
+              rw [ihK (outLD' := outLD + 1) (depth + 1) hΔ' hmL' hk]
+            | nil =>
+              cases bodies with
+              | cons b0 bs =>
+                cases bs with
+                | nil =>
+                  obtain ⟨hb0, _⟩ := wf_cons hb
+                  dsimp only [pushTypes] at hb0 hk
+                  dsimp only [denoteB, pushTup, tryShortGroup, canShortGroup, canShortGroupFlat]
+                  simp only [Blocks.get]
+                  rw [noTagJumpFlat_eq depth 32 b0 hΓ hΔ' hmL' hb0,
+                      noGroupFlat_eq 32 k hΓ hΔ' hk,
+                      hasShortCandFlat_eq depth b0 hΓ hΔ' hmV hmL' hb0 32 k outVD hΓ hmV hk]
+                  by_cases hcond : (noTagJumpFlat 32 depth (inLD + 1)
+                      (inLE.insert inLD ⟨[], .tag depth outLD⟩) b0 &&
+                    noGroupFlat 32 k &&
+                    hasShortCandFlat depth b0 inVD inVE 32 inVD inVE (inLD + 1)
+                      (inLE.insert inLD ⟨[], .tag depth outLD⟩) outVD k) = true
+                  · simp only [hcond, ↓reduceIte, Option.getD]
+                    exact congrArg (TFlat.group _)
+                      (ifOptShortFlat_eq depth b0 hΓ hΔ' hmV hmL' hb0 32 k outVD hΓ hmV hk)
+                  · simp only [hcond, Bool.false_eq_true, ↓reduceIte, Option.getD]
+                    rw [ihK (outLD' := outLD + 1) (depth + 1) hΔ' hmL' hk]
+          | cons ts₂ rest' =>
+            simp only [denote, ifOptWith, ifOptWithFlat, ↓reduceIte, toTFlat]
+            let tagged := tagLabels depth (Tup.levels (ts :: ts₂ :: rest') outLD)
+            have hΔ' := ctxTypes_pushTup_rev tagged hΔ
+            have hm' := trieCtxMatch_insertTupEnv hmL tagged
+            rw [ihB (outLD' := outLD + (ts :: ts₂ :: rest').length)
+                  (depth + rest'.length + 2) hΔ' hm' hb,
+              ihK (outLD' := outLD + (ts :: ts₂ :: rest').length)
+                (depth + rest'.length + 2) hΔ' hm' hk]
       | false =>
         cases sig with
         | nil =>
@@ -1209,12 +1566,22 @@ theorem ifOptFlat_eq (bitsOnly : Bool) {as rs : List Ty} (tf : TFlat rs)
   cases bitsOnly
   · exact ifOptCoreFlat_eq false tf hwf
   · dsimp only [ifOptFlat, Func.ifOptWith]
-    have hwf1 : (ifOptCoreFlat true as tf).wfCheck (pushTypes as []) [] = true :=
+    let tf1 := ifOptCoreFlat true as tf
+    have hwf1 : tf1.wfCheck (pushTypes as []) [] = true :=
       wfCheck_of_flat_eq (Func.ifOptCore_wf true) tf hwf (ifOptCoreFlat_eq true tf hwf)
-    have hden1 : denoteFunc (as := as) (ifOptCoreFlat true as tf) =
-        Func.ifOptCore true (denoteFunc (as := as) tf) :=
+    have hden1 : denoteFunc (as := as) tf1 = Func.ifOptCore true (denoteFunc (as := as) tf) :=
       denoteFunc_of_flat_eq (Func.ifOptCore_wf true) tf hwf (ifOptCoreFlat_eq true tf hwf)
-    rw [cmpSinkFlat_eq (ifOptCoreFlat true as tf) hwf1, hden1]
+    let tf2 := ifOptCoreFlat true as tf1
+    have hwf2 : tf2.wfCheck (pushTypes as []) [] = true :=
+      wfCheck_of_flat_eq (Func.ifOptCore_wf true) tf1 hwf1 (ifOptCoreFlat_eq true tf1 hwf1)
+    have hden2 : denoteFunc (as := as) tf2 = Func.ifOptCore true (denoteFunc (as := as) tf1) :=
+      denoteFunc_of_flat_eq (Func.ifOptCore_wf true) tf1 hwf1 (ifOptCoreFlat_eq true tf1 hwf1)
+    let tf3 := ifOptCoreFlat true as tf2
+    have hwf3 : tf3.wfCheck (pushTypes as []) [] = true :=
+      wfCheck_of_flat_eq (Func.ifOptCore_wf true) tf2 hwf2 (ifOptCoreFlat_eq true tf2 hwf2)
+    have hden3 : denoteFunc (as := as) tf3 = Func.ifOptCore true (denoteFunc (as := as) tf2) :=
+      denoteFunc_of_flat_eq (Func.ifOptCore_wf true) tf2 hwf2 (ifOptCoreFlat_eq true tf2 hwf2)
+    rw [cmpSinkFlat_eq tf3 hwf3, hden3, hden2, hden1]
     simp only [↓reduceIte]
 
 theorem ifOptFlat_false_eq {as rs : List Ty} (tf : TFlat rs)

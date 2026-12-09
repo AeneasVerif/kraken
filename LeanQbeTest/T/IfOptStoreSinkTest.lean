@@ -233,6 +233,130 @@ theorem twoLoadReuseDia_spec {Γ : Env} {xs m Q X}
     Func.wp Γ (Func.ifOptBits twoLoadReuseDia) xs m Q X :=
   Func.ifOptBits_spec (by t_wf_reify) h
 
+/-- `PropSearch`-shaped `.bits 8` polarity-phase store diamond:
+`if ((blk & 1u) != 0u) ph[bv64] = (i8)(-1); else ph[bv64] = (i8)1;`. -/
+def propPhaseStoreDia : Func [i32, i64] [] :=
+  fun _ _ (blk, ph, ()) =>
+  .let_ (op2 (.lshr i32) (.var blk) (.imm 1#32)) fun (bv32, ()) =>
+  .let_ (op1 (.zext 32 64) (.var bv32)) fun (bv64, ()) =>
+  .let_ (op2 (.and i32) (.var blk) (.imm 1#32)) fun (bit, ()) =>
+  .let_ (op2 (.cmp .ne i32) (.var bit) (.imm 0#32)) fun (c, ()) =>
+  .jnz (.var c)
+    (.let_ (op2 (.add i64) (.var ph) (.var bv64)) fun (addr, ()) =>
+     .store (t := .bits 8) (.imm 255#8) (.var addr) (.ret ()))
+    (.let_ (op2 (.add i64) (.var ph) (.var bv64)) fun (addr, ()) =>
+     .store (t := .bits 8) (.imm 1#8) (.var addr) (.ret ()))
+
+theorem propPhaseStoreDia_branchless :
+    countTFlat (reifyFunc (Func.ifOptBits propPhaseStoreDia)) = (0, 0, 1, 1) := by
+  t_kernel_rfl
+
+theorem propPhaseStoreDia_flat_parity :
+    OptFlatCfg.ifOptFlat true [i32, i64] (reifyFunc propPhaseStoreDia) =
+      reifyFunc (Func.ifOptBits propPhaseStoreDia) := by
+  t_kernel_rfl
+
+theorem propPhaseStoreDia_spec {Γ : Env} {xs m Q X}
+    (h : Func.wp Γ propPhaseStoreDia xs m Q X) :
+    Func.wp Γ (Func.ifOptBits propPhaseStoreDia) xs m Q X :=
+  Func.ifOptBits_spec (by t_wf_reify) h
+
+/-- `kissat_sweep_refine_signatures`-shaped short-circuit `&&` guarded RMW store diamond:
+`if (ki < n_imp && vals[ki << 1] == 1) sig[gv] |= mask; else sig[gv] &= ~mask;`.
+Eliminates the inner 50%-random branch (`vals[ki << 1] == 1`) via 0-param `.group` forwarding
+without speculating `vals[ki << 1]` across the outer `ki < n_imp` bounds check. -/
+def shortCircuitSweepRmwDia : Func [i32, i32, i64, i64, i32, i64] [i64] :=
+  fun _ _ (ki, nImp, valsPtr, sigPtr, gv, mask, ()) =>
+  .group (sig := [[]])
+    (fun _ => .cons (fun () => .ret (.var sigPtr, ())) .nil)
+    (fun (outerJ, ()) =>
+      .group (sig := [[]])
+        (fun _ =>
+          .cons (fun () =>
+            .let_ (op1 (.zext 32 64) (.var gv)) fun (gv64, ()) =>
+            .let_ (op2 (.shl i64) (.var gv64) (.imm 3#64)) fun (off, ()) =>
+            .let_ (op2 (.add i64) (.var sigPtr) (.var off)) fun (addr, ()) =>
+            .load i64 (.var addr) fun old =>
+            .let_ (op1 (.not i64) (.var mask)) fun (nmask, ()) =>
+            .let_ (op2 (.and i64) (.var old) (.var nmask)) fun (nv, ()) =>
+            .store (.var nv) (.var addr) (.jump outerJ ())) .nil)
+        (fun (elseJ, ()) =>
+          .let_ (op2 (.cmp .ult i32) (.var ki) (.var nImp)) fun (c1, ()) =>
+          .jnz (.var c1)
+            (.let_ (op2 (.shl i32) (.var ki) (.imm 1#32)) fun (ki2, ()) =>
+             .let_ (op1 (.zext 32 64) (.var ki2)) fun (kOff, ()) =>
+             .let_ (op2 (.add i64) (.var valsPtr) (.var kOff)) fun (vAddr, ()) =>
+             .load (.bits 8) (.var vAddr) fun vb =>
+             .let_ (op2 (.cmp .eq (.bits 8)) (.var vb) (.imm 1#8)) fun (c2, ()) =>
+             .jnz (.var c2)
+               (.let_ (op1 (.zext 32 64) (.var gv)) fun (gv64, ()) =>
+                .let_ (op2 (.shl i64) (.var gv64) (.imm 3#64)) fun (off, ()) =>
+                .let_ (op2 (.add i64) (.var sigPtr) (.var off)) fun (addr, ()) =>
+                .load i64 (.var addr) fun old =>
+                .let_ (op2 (.or i64) (.var old) (.var mask)) fun (nv, ()) =>
+                .store (.var nv) (.var addr) (.jump outerJ ()))
+               (.jump elseJ ()))
+            (.jump elseJ ())))
+
+theorem shortCircuitSweepRmwDia_counts :
+    countTFlat (reifyFunc (Func.ifOptBits shortCircuitSweepRmwDia)) = (1, 3, 2, 1) := by
+  t_kernel_rfl
+
+theorem shortCircuitSweepRmwDia_flat_parity :
+    OptFlatCfg.ifOptFlat true [i32, i32, i64, i64, i32, i64]
+        (reifyFunc shortCircuitSweepRmwDia) =
+      reifyFunc (Func.ifOptBits shortCircuitSweepRmwDia) := by
+  t_kernel_rfl
+
+theorem shortCircuitSweepRmwDia_wf : shortCircuitSweepRmwDia.Wf := by t_wf_reify
+
+theorem shortCircuitSweepRmwDia_spec {Γ : Env} {xs m Q X}
+    (h : Func.wp Γ shortCircuitSweepRmwDia xs m Q X) :
+    Func.wp Γ (Func.ifOptBits shortCircuitSweepRmwDia) xs m Q X :=
+  Func.ifOptBits_spec shortCircuitSweepRmwDia_wf h
+
+theorem shortCircuitSweepRmwDia_callsOk {allowed : List SigEntry} {exits : List Sym}
+    (hc : (shortCircuitSweepRmwDia (fun _ => Unit) (fun _ => Unit)
+      (Tup.units [i32, i32, i64, i64, i32, i64])).callsOk allowed exits) :
+    ((Func.ifOptBits shortCircuitSweepRmwDia) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units [i32, i32, i64, i64, i32, i64])).callsOk allowed exits :=
+  Func.ifOptBits_callsOk shortCircuitSweepRmwDia_wf hc
+
+/-- 4-way `if / else if / else if / else` same-address store chain (`StepMiter`-shaped):
+3-round `Func.ifOptBits` peeling collapses all 3 branches into `0` `.jnz`s and `1` `.store`. -/
+def fourWayStoreChainDia : Func [i32, i64, i32, i32] [i32] :=
+  fun _ _ (w, ptr, a, freeK, ()) =>
+  .let_ (op2 (.cmp .eq i32) (.var w) (.imm 0#32)) fun (c0, ()) =>
+  .jnz (.var c0)
+    (.let_ (op2 (.add i32) (.var a) (.var freeK)) fun (v0, ()) =>
+     .let_ (op2 (.add i32) (.var freeK) (.imm 1#32)) fun (fk1, ()) =>
+     .store (.var v0) (.var ptr) (.ret (.var fk1, ())))
+    (.let_ (op2 (.cmp .eq i32) (.var w) (.imm 1#32)) fun (c1, ()) =>
+     .jnz (.var c1)
+       (.store (t := i32) (.imm 0#32) (.var ptr) (.ret (.var freeK, ())))
+       (.let_ (op2 (.cmp .eq i32) (.var w) (.imm 2#32)) fun (c2, ()) =>
+        .jnz (.var c2)
+          (.store (t := i32) (.imm 1#32) (.var ptr) (.ret (.var freeK, ())))
+          (.let_ (op2 (.xor i32) (.var a) (.var w)) fun (v3, ()) =>
+           .store (.var v3) (.var ptr) (.ret (.var freeK, ())))))
+
+theorem fourWayStoreChainDia_branchless :
+    countTFlat (reifyFunc (Func.ifOptBits fourWayStoreChainDia)) = (0, 0, 1, 4) := by
+  t_kernel_rfl
+
+theorem fourWayStoreChainDia_flat_parity :
+    OptFlatCfg.ifOptFlat true [i32, i64, i32, i32] (reifyFunc fourWayStoreChainDia) =
+      reifyFunc (Func.ifOptBits fourWayStoreChainDia) := by
+  t_kernel_rfl
+
+theorem fourWayStoreChainDia_wf : fourWayStoreChainDia.Wf := by t_wf_reify
+
+attribute [local irreducible] fourWayStoreChainDia in
+theorem fourWayStoreChainDia_spec {Γ : Env} {xs m Q X}
+    (h : Func.spec Γ fourWayStoreChainDia xs m Q X) :
+    Func.spec Γ (Func.ifOptBits fourWayStoreChainDia) xs m Q X :=
+  Func.ifOptBits_spec fourWayStoreChainDia_wf h
+
 /-! ## Negative Guard Fixtures (must keep `.jnz`) -/
 
 def negMismatchAddr : Func [i32, i64, i64, i64] [i64] :=
@@ -305,9 +429,15 @@ meta def hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
 #eval show IO Unit from do
   let rmwFn : Fn := ⟨"rmw_dia", [i32, i64, i32, i64], [i64], fullM6SweepRmwDia⟩
   let pureFn : Fn := ⟨"pure_store", [i32, i64, i64, i64], [i64], pureStoreGroupDia⟩
+  let phaseFn : Fn := ⟨"prop_phase", [i32, i64], [], propPhaseStoreDia⟩
+  let chain4Fn : Fn := ⟨"chain4_store", [i32, i64, i32, i32], [i32], fourWayStoreChainDia⟩
   let negFn : Fn := ⟨"neg_addr", [i32, i64, i64, i64], [i64], negMismatchAddr⟩
-  for (label, fn, expectBranchless) in
-      [("full_m6_rmw", rmwFn, true), ("pure_store", pureFn, true), ("neg_addr", negFn, false)] do
+  for (label, fn, expectBranchless, expectSub) in
+      [("full_m6_rmw", rmwFn, true, "cmov"),
+       ("pure_store", pureFn, true, "cmov"),
+       ("prop_phase", phaseFn, true, "set"),
+       ("chain4_store", chain4Fn, true, "cmov"),
+       ("neg_addr", negFn, false, "")] do
     let ff : TFlatFn := ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
     let hx := Fn.computeHints Amd64.x64Isa Amd64.x64LegalTarget fn
     let xDirsP ← IO.ofExcept (compileFn Amd64.x64Isa Amd64.x64LegalTarget hx fn)
@@ -317,21 +447,25 @@ meta def hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
     if xAsmP != xAsmF then
       throw <| IO.userError s!"x64 flat/phoas mismatch for {label}"
     if expectBranchless then
-      if !hasSub xAsmP "cmov" then
-        throw <| IO.userError s!"x64 {label}: expected cmov in:\n{xAsmP}"
+      if !hasSub xAsmP expectSub then
+        throw <| IO.userError s!"x64 {label}: expected {expectSub} in:\n{xAsmP}"
       for jcc in ["\nje ", "\njne ", "\tjz ", "\tjnz ", "\tjmp "] do
         if hasSub xAsmP jcc then
           throw <| IO.userError s!"x64 {label}: unexpected branch {jcc} in:\n{xAsmP}"
     else
       if !["\nje ", "\njne ", "\tjz ", "\tjnz "].any (hasSub xAsmP) then
         throw <| IO.userError s!"x64 {label}: negative case unexpectedly eliminated branch"
-  IO.println "OK (IfOptStoreSinkTest/x64): cmov + zero branches + flat parity verified"
+  IO.println "OK (IfOptStoreSinkTest/x64): cmov/setcc + zero branches + flat parity verified"
 
 #assert_std3 fullM6SweepRmwDia_spec
 #assert_std3 fullM6SweepRmwDia_callsOk
 #assert_std3 fullM6SweepRmwLoop_spec
 #assert_std3 pureStoreGroupDia_spec
 #assert_std3 twoLoadReuseDia_spec
+#assert_std3 propPhaseStoreDia_spec
+#assert_std3 shortCircuitSweepRmwDia_spec
+#assert_std3 shortCircuitSweepRmwDia_callsOk
+#assert_std3 fourWayStoreChainDia_spec
 #assert_std3 fullM6SweepRmwDia_flat_parity
 
 end LeanQbeTest.T.IfOptStoreSinkTest
