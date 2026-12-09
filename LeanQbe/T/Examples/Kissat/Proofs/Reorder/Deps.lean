@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -141,7 +142,7 @@ public theorem rescaleScoresSpecWith_le_emp :
       dsimp only [ReorderMem, reorderEmpFrame] at hm
       simpa only [sep_emp, emp_sep, sep_assoc] using hm :
         (Eq (h.At hp) ⋆ ArrSet h reorderArrs vs ⋆ R) m)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm1
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨h, vs.score, ArrSet h (reorderArrs.filter (· ∉ [.score])) vs ⋆ R, hok.score_len, hm1,
     fun scinc' sc' m' hsc' hm' => ?_⟩
   let h' := h.set_scinc scinc'
@@ -149,14 +150,14 @@ public theorem rescaleScoresSpecWith_le_emp :
   have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' [.score] vs' ⋆
       (ArrSet h (reorderArrs.filter (· ∉ [.score])) vs ⋆ R)) m' := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) (rfl : h'.CfgEq h)]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, ArrVals.set, vs', sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
     exact hm'
   have hm_out := ArrSet.merge_eq_mem (by decide : [.score] ⊆ reorderArrs) reorderArrs_nodup
     (by decide) hp (rfl : h.CfgEq h')
     (fun _ hn => ArrVals.get_set_of_not_mem (a := .score) (by decide) hn) hm_sub
   exact hQ scinc' sc' m' hsc' (by
     dsimp only [ReorderMem, reorderEmpFrame]
-    simpa only [ArrVals.set, sep_emp, emp_sep, sep_assoc] using hm_out)
+    simpa only [arrset_simp, sep_emp, emp_sep, sep_assoc] using hm_out)
 
 public theorem reorderSiftSpecWith_le_emp :
     (reorderSiftSpecWith reorderEmpFrame).Le reorderSiftSpec := by

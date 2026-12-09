@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -238,19 +239,8 @@ public theorem conn_arenaClause_lit_lt {F_cur : List (List Nat)} {cv al : Nat}
 
 public theorem conn_arrSet_congr {h : FullHdr} {arrs : List ArrayFieldTag}
     {vs1 vs2 : ArrVals} (heq : ∀ a ∈ arrs, vs1.get a = vs2.get a) :
-    ArrSet h arrs vs1 = ArrSet h arrs vs2 := by
-  induction arrs with
-  | nil => rfl
-  | cons a rest ih =>
-    simp only [ArrSet.cons]
-    have ha : arrAtom h a vs1 = arrAtom h a vs2 := by
-      have ha_eq := heq a (List.mem_cons_self ..)
-      cases a <;>
-        · dsimp only [ArrVals.get, ArrayFieldTag.elemTy, Val] at ha_eq
-          simp only [arrAtom, ha_eq]
-    have hrest : ArrSet h rest vs1 = ArrSet h rest vs2 :=
-      ih fun b hb => heq b (List.mem_cons_of_mem _ hb)
-    rw [ha, hrest]
+    ArrSet h arrs vs1 = ArrSet h arrs vs2 :=
+  ArrSet.congr_vals (h := h) heq
 
 public theorem conn_arrLensOk_congr {h : FullHdr} {arrs : List ArrayFieldTag}
     {vs1 vs2 : ArrVals} (heq : ∀ a ∈ arrs, vs1.get a = vs2.get a)
@@ -274,7 +264,7 @@ public theorem conn_vs_repack (vs : ArrVals)
   intro vs' a ha
   simp only [factorConnectArrs, List.mem_cons, List.not_mem_nil, or_false] at ha
   rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp only [vs', ArrVals.get, ArrVals.set] <;>
+    simp only [vs', arrset_simp] <;>
     first | exact hvals | exact hfl | exact hwvec | exact hrp | exact har |
       exact hwstk | exact hws | exact hws1 | exact hws2 | exact htm
 
@@ -305,7 +295,7 @@ public theorem connZeroArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connZeroArrs vs =
       (array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
        array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp [connZeroArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [connZeroArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem connBinArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connBinArrs vs =
@@ -314,14 +304,14 @@ public theorem connBinArrs_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆
        array (t := i32) h.tarjan_mark vs.tarjan_mark) := by
-  simp [connBinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [connBinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem connCandsArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connCandsArrs vs =
       (array (t := i32) h.arena vs.arena ⋆
        array (t := i8) h.values vs.values ⋆
        array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp [connCandsArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [connCandsArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem connPruneArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connPruneArrs vs =
@@ -330,7 +320,7 @@ public theorem connPruneArrs_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆
        array (t := i32) h.work_stk2 vs.work_stk2) := by
-  simp [connPruneArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [connPruneArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem connPushArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connPushArrs vs =
@@ -341,13 +331,13 @@ public theorem connPushArrs_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆
        array (t := i32) h.wsort vs.wsort) := by
-  simp [connPushArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [connPushArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem connDegArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connDegArrs vs =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.repr vs.repr) := by
-  simp [connDegArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [connDegArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem conn_cur_vars_shl1 {h : FullHdr} (hb : FactorHdrBounds h) :
     (h.cur_vars <<< (1#64 : BitVec 64)).toNat = 2 * h.cur_vars.toNat ∧

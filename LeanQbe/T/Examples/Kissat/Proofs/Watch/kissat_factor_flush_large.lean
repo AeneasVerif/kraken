@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_factor_flush_large`
@@ -52,7 +53,8 @@ private theorem ffMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     FfMem hp h h.wusable vs.watch_vec vs.watch_stk vs.wsort R m := by
   have hset : h.set_wusable h.wusable = h := by cases h; simp [FullHdr.set_wusable]
   rw [FfMem, hset]
-  simpa only [watchPushArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc] using hm
+  simpa only [watchPushArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
+    using hm
 
 private theorem ffMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' : BitVec 64}
@@ -66,7 +68,7 @@ private theorem ffMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       (array (t := i32) (h.set_wlen wlen').watch_vec wvec' ⋆
         (array (t := i32) (h.set_wlen wlen').watch_stk wstk' ⋆
           array (t := i32) (h.set_wlen wlen').wsort wsort')) := by
-    simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
+    simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
     rfl
   rw [harr]
   simpa only [FfMem, h1, sep_assoc] using hm
@@ -259,8 +261,7 @@ private theorem ff_exit_defrag {Γ : Env} {hp : BitVec 64} {h : FullHdr}
     have harr : ArrSet h0 watchPushArrs vs0 =
         (array (t := i32) h.watch_vec wvec ⋆
           (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort vs.wsort)) := by
-      simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp,
-        vs0, ArrVals.set]
+      simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, vs0]
       rfl
     rw [harr]
     simpa only [FfMem, sep_assoc] using hm

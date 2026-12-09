@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Clause` (`Proofs.Clause.Deps`)
@@ -228,8 +229,7 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
   have hm1 := ArrSet.carve_mem hsub hnd watchSortArrs_nodup hp h vs
     (by simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm :
       (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
-  simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-    ArrayFieldTag.ptr, ArrVals.get, sep_emp] at hm1
+  simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort, ArrSet h (as.filter (· ∉ watchSortArrs)) vs ⋆ R,
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
     hlen .wsort (hsub (by decide)), hlay, hc1, hc2, sep_cast hm1 (by ac_rfl), ?_⟩
@@ -238,8 +238,7 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
   let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
   have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' watchSortArrs vs' ⋆
       (ArrSet h (as.filter (· ∉ watchSortArrs)) vs ⋆ R)) m' := by
-    simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, h', vs', pushWatchHdr, sep_emp]
+    simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrset_simp, h', vs', pushWatchHdr, sep_emp]
     exact sep_cast hm' (by ac_rfl)
   have hm_out := ArrSet.merge_eq_mem hsub hnd watchSortArrs_nodup hp (rfl : h.CfgEq h')
     (fun a hn =>
@@ -248,7 +247,7 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
         ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn)
     hm_sub
   exact hQ ok wlen' wu' wvec' wstk' wsort' m' hpost
-    (by simpa only [clauseEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
+    (by simpa only [clauseEmpFrame, arrset_simp, sep_emp, sep_assoc] using hm_out)
 
 /-! ## 4. `kissat_pop_watch` (`2` Arrays) -/
 
@@ -315,8 +314,7 @@ public theorem popWatchSpecWith_of_spec {as : List ArrayFieldTag}
   have hm1 := ArrSet.carve_mem hsub hnd popWatchArrs_nodup hp h vs
     (by simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm :
       (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
-  simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-    ArrayFieldTag.ptr, ArrVals.get, sep_emp] at hm1
+  simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨h, vs.watch_vec, vs.watch_stk, ArrSet h (as.filter (· ∉ popWatchArrs)) vs ⋆ R,
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
     hlay, hlt, hc0, hcs, sep_cast hm1 (by ac_rfl), ?_⟩
@@ -326,8 +324,7 @@ public theorem popWatchSpecWith_of_spec {as : List ArrayFieldTag}
   have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' popWatchArrs vs' ⋆
       (ArrSet h (as.filter (· ∉ popWatchArrs)) vs ⋆ R)) m' := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) (rfl : h'.CfgEq h)]
-    simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, vs', sep_emp]
+    simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
     exact sep_cast hm' (by ac_rfl)
   have hm_out := ArrSet.merge_eq_mem hsub hnd popWatchArrs_nodup hp (rfl : h.CfgEq h')
     (fun a hn =>
@@ -335,7 +332,7 @@ public theorem popWatchSpecWith_of_spec {as : List ArrayFieldTag}
         ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn)
     hm_sub
   exact hQ wu' wvec' wstk' m' hpost
-    (by simpa only [clauseEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
+    (by simpa only [clauseEmpFrame, arrset_simp, sep_emp, sep_assoc] using hm_out)
 
 /-! ## 5. `kissat_has_binary` (`2` Arrays) -/
 
@@ -375,7 +372,8 @@ public theorem hasBinSpecWith_of_spec {as : List ArrayFieldTag}
           vs.watch_vec vs.watch_stk)).Le hasBinSpec := by
   rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hwc, hcv, hwl, hlen, hlay, hmw, hm, hQ⟩
   rw [ArrSet.carve (h := h) (as := as) (vs := vs) hasBinArrs hsub hnd hasBinArrs_nodup] at hm
-  simp only [hasBinArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame, sep_emp, sep_assoc] at hm
+  simp only [hasBinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, clauseEmpFrame, sep_emp,
+    sep_assoc] at hm
   exact ⟨h, vs.watch_vec, vs.watch_stk, ArrSet h (as.filter (· ∉ hasBinArrs)) vs ⋆ R,
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
     hlay, hmw, by simpa only [hasBinArrs, sep_assoc] using hm, hQ⟩
@@ -477,7 +475,7 @@ public theorem assignAtLevelSpecWith_of_spec {as : List ArrayFieldTag}
       (ArrSet h (as.filter (· ∉ assignLvlArrs)) vs ⋆ R)) m')
   exact hQ flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
     hfl hph hqp hqn hhp hps
-    (by simpa only [clauseEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
+    (by simpa only [clauseEmpFrame, arrset_simp, sep_emp, sep_assoc] using hm_out)
 
 /-! ## 6b. `kissat_mark_added_literal` Framed Helper (`Spec.Limits.markAddedLiteralSpec`) -/
 

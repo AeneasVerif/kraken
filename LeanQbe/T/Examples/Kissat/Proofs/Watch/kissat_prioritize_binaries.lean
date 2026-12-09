@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_prioritize_binaries`
@@ -49,7 +50,7 @@ private theorem prioMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h prioBinArrs vs ⋆ R) m) :
     PrioMem hp h vs.watch_vec vs.watch_stk vs.scratch_buf R m := by
-  simpa only [PrioMem, prioBinArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+  simpa only [PrioMem, prioBinArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
     sep_assoc] using hm
 
 private theorem prioMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -60,7 +61,7 @@ private theorem prioMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   have harr : ArrSet h prioBinArrs ((vs.set .watch_stk wstk').set .scratch_buf scr') =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆
         (array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.scratch_buf scr')) := by
-    simp only [prioBinArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, ArrVals.set]
+    simp only [prioBinArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
   rw [harr]
   simpa only [PrioMem, sep_assoc] using hm
 

@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Inner-Step AST Blocks & WP Lemmas (`Proofs.PropSearch.InnerHelpers`)
@@ -789,8 +790,7 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
   rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons,
     ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons,
     ArrSet.cons, ArrSet.nil, sep_emp] at hm
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy,
-    ArrVals.get] at hm
+  simp only [arrset_simp, array64_eq_array] at hm
   rw [← hvals_ptr, ← hlvl_ptr, ← hrsn_ptr, ← htr_ptr, ← htp_ptr, ← hph_ptr,
     ← hm_ptrs.2.1, ← hm_ptrs.2.2.1, ← hm_ptrs.2.2.2.1, ← hm_ptrs.2.2.2.2.1,
     ← hm_ptrs.2.2.2.2.2.1, ← hm_ptrs.2.2.2.2.2.2.1, ← hm_ptrs.2.2.2.2.2.2.2] at hm
@@ -886,8 +886,8 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
                         ⟨{ hb_nw'.dense with wlen_le := hb.dense.wlen_le }, hb.delayed_cap_lt⟩
                       have hl' : ArrLensOk h' propSearchArrs vs' := fun a ha => by
                         cases a <;>
-                          (simp only [ArrVals.get, ArrVals.set, emptyWatchHdr, emptyWatchArrs,
-                             FullHdr.set_wlen, expectedArrLen, h', vs'] at hl_nw' ⊢;
+                          (simp only [arrset_simp, emptyWatchHdr, emptyWatchArrs,
+                             FullHdr.set_wlen, h', vs'] at hl_nw' ⊢;
                            first
                              | exact hl_nw' _ ha
                              | exact hl _ ha
@@ -951,8 +951,7 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
                       rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons,
                         ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons,
                         ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
-                      simp only [arrAtom_eq_array, ArrayFieldTag.ptr,
-                        ArrayFieldTag.elemTy, ArrVals.get]
+                      simp only [arrset_simp, array64_eq_array]
                       have hmp_ptrs : hMem'.values = hMem.values ∧ hMem'.flags = hMem.flags ∧
                           hMem'.q_prev = hMem.q_prev ∧ hMem'.q_next = hMem.q_next ∧
                           hMem'.q_stamp = hMem.q_stamp ∧ hMem'.heap = hMem.heap ∧

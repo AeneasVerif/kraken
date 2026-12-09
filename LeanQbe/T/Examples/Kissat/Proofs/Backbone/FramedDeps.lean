@@ -19,6 +19,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Full-Footprint Framed Callee Specs for `Round` & `Top` (`Proofs.Backbone.FramedDeps`)
@@ -649,7 +650,7 @@ public theorem bbTopSchedSpecWith_le_emp :
   have hm_out := ArrSet.merge_eq_mem hsub bbTopArrs_nodup bbSchedArrs_nodup hp (rfl : h.CfgEq h)
     (fun _ hn => ArrVals.get_set_of_not_mem (a := .work_stk1) (by decide) hn) hm_sub
   exact hQ cn vs.flags ws1' m' rfl rfl hws hcn hlt
-    (by simpa only [backboneEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
+    (by simpa only [backboneEmpFrame, arrset_simp, sep_emp, sep_assoc] using hm_out)
 
 public theorem bbTopKeepSpecWith_le_emp :
     (bbTopKeepSpecWith backboneEmpFrame).Le keepBackboneCandidatesSpec := by
@@ -668,7 +669,7 @@ public theorem bbTopKeepSpecWith_le_emp :
   have hm_out := ArrSet.merge_eq_mem hsub bbTopArrs_nodup bbKeepArrs_nodup hp (rfl : h.CfgEq h)
     (fun _ hn => ArrVals.get_set_of_not_mem (a := .flags) (by decide) hn) hm_sub
   exact hQ fl' m' hfl
-    (by simpa only [backboneEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
+    (by simpa only [backboneEmpFrame, arrset_simp, sep_emp, sep_assoc] using hm_out)
 
 public theorem bbTopRoundSpecWith_le_emp :
     (bbTopRoundSpecWith backboneEmpFrame BbHdrFrame M6ExtW2aRel).Le backboneRoundSpec := by

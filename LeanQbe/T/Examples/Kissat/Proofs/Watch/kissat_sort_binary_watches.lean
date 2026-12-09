@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_sort_binary_watches
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -45,7 +46,7 @@ private theorem sbwMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆ R) m) :
     SbwMem hp h vs.watch_vec vs.watch_stk R m := by
-  simpa only [SbwMem, watchBaseArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+  simpa only [SbwMem, watchBaseArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
     sep_assoc] using hm
 
 private theorem sbwMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -54,7 +55,7 @@ private theorem sbwMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs (vs.set .watch_stk wstk') ⋆ R) m := by
   have harr : ArrSet h watchBaseArrs (vs.set .watch_stk wstk') =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk wstk') := by
-    simp only [watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, ArrVals.set]
+    simp only [watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
   rw [harr]
   simpa only [SbwMem, sep_assoc] using hm
 

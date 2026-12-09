@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers for `kissat_flush_binary_watches*`
@@ -50,7 +51,7 @@ public theorem flushMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   have hs : (h.set_wusable h.wusable).set_num_binary h.num_binary = h := by
     cases h; simp [FullHdr.set_wusable, FullHdr.set_num_binary]
   rw [FlushMem, hs]
-  simpa only [collectFlushArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+  simpa only [collectFlushArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
     sep_assoc] using hm
 
 public theorem flushMem_to_arrSet_nodefrag {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -70,7 +71,7 @@ public theorem flushMem_to_arrSet_nodefrag {hp : BitVec 64} {h : FullHdr} {vs : 
           (array (t := i32) h.flags fl ⋆
             (array (t := i32) h.watch_vec wvec ⋆
               (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort))))) := by
-    simp only [collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, ArrVals.set]
+    simp only [collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
     rfl
   rw [harr]
   simpa only [FlushMem, h1, sep_assoc] using hm
@@ -89,8 +90,7 @@ public theorem flushMem_to_defrag_pre {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
           (array (t := i32) h.flags fl ⋆
             (array (t := i32) h.watch_vec wvec ⋆
               (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort))))) := by
-    simp only [collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, h0, vs0,
-      ArrVals.set]
+    simp only [collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, h0, vs0]
     rfl
   rw [harr]
   simpa only [FlushMem, h0, sep_assoc] using hm
