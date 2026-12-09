@@ -872,14 +872,15 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| cld; std ⸩
 
--- Test: `jrcxz`/`jecxz` pick the address size from the mnemonic
+-- Test: `jrcxz`/`jecxz`/`jcxz` pick the address size from the mnemonic
 /--
 info: ⸨prog|
   jrcxz l
-  jecxz l⸩ : List _root_.Directive
+  jecxz l
+  jcxz l⸩ : List _root_.Directive
 -/
 #guard_msgs (whitespace := lax) in
-#check ⸨prog| jrcxz l; jecxz l ⸩
+#check ⸨prog| jrcxz l; jecxz l; jcxz l ⸩
 
 section
 variable (lbl : Kraken.Label)
@@ -887,10 +888,11 @@ variable (lbl : Kraken.Label)
 /--
 info: ⸨prog|
   jrcxz ❰lbl❱
-  jecxz ❰lbl❱⸩ : List _root_.Directive
+  jecxz ❰lbl❱
+  jcxz ❰lbl❱⸩ : List _root_.Directive
 -/
 #guard_msgs (whitespace := lax) in
-#check ⸨prog| jrcxz ❰lbl❱; jecxz ❰lbl❱ ⸩
+#check ⸨prog| jrcxz ❰lbl❱; jecxz ❰lbl❱; jcxz ❰lbl❱ ⸩
 end
 
 section string_instructions

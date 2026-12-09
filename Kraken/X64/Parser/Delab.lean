@@ -762,6 +762,9 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
     | .W32 =>
       modify ({ · with hasAddrReg := true })
       `(x64_instr| jecxz $lbl:x64_ident)
+    | .W16 =>
+      modify ({ · with hasAddrReg := true })
+      `(x64_instr| jcxz $lbl:x64_ident)
     | _ => failure
   | Operation.nop _ lenExpr =>
     unless w? == some .W64 do failure
