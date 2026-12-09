@@ -876,6 +876,11 @@ public import LeanQbe.T.Examples.Cec.Src.Header
 public import LeanQbe.T.Examples.Cec.Src.HeaderElab
 public import LeanQbe.T.Examples.Cec.Src.HybModule
 public import LeanQbe.T.Examples.Cec.Src.Module
+public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert
+public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Emit
+public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Program
+public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Proofs
+public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Spec
 public import LeanQbe.T.Examples.Cec.Witness.Build.CertCommon
 public import LeanQbe.T.Examples.Cec.Witness.Proofs.Check
 public import LeanQbe.T.Examples.Cec.Witness.Proofs.Common
