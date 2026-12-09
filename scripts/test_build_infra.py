@@ -439,9 +439,12 @@ class TestPruneLakeStale(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "repo"
             (repo / "bv_decide_qbe" / ".lake" / "build").mkdir(parents=True)
+            (repo / "sundance_tactic" / ".lake" / "build").mkdir(parents=True)
             (repo / "native" / ".lake" / "build").mkdir(parents=True)
             with self.assertRaises(ValueError):
                 pls.validate_build_dir(repo, str(repo / "bv_decide_qbe" / ".lake" / "build"))
+            with self.assertRaises(ValueError):
+                pls.validate_build_dir(repo, str(repo / "sundance_tactic" / ".lake" / "build"))
             with self.assertRaises(ValueError):
                 pls.validate_build_dir(repo, str(repo / "native" / ".lake" / "build"))
 

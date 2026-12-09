@@ -877,6 +877,38 @@ class TestFirewallRuleGroups(unittest.TestCase):
                 if extra_args:
                     self.assertEqual(cli_by_id["M3"]["violations"], [])
 
+        # `sundance_tactic/` standalone Lake sub-package: M5 enforced, M3 excluded.
+        with tempfile.TemporaryDirectory() as td:
+            st_root = _write_files(
+                Path(td),
+                {
+                    "sundance_tactic/SundanceTactic/InPkg.lean": (
+                        "module\n"
+                        "public meta import Lean\n"
+                        "import all LeanQbe.T.Core\n"
+                    ),
+                    "sundance_tactic/.lake/Ignored.lean": (
+                        "module\n"
+                        "import all LeanQbe.T.ShouldIgnore\n"
+                    ),
+                },
+            )
+            wrapper = str(SCRIPTS_DIR / "check_firewall.py")
+            res = subprocess.run(
+                [sys.executable, "-B", wrapper, "--root", str(st_root), "--modsys", "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            payload = json.loads(res.stdout)
+            st_by_id = {g["leak_id"]: g for g in payload["groups"]}
+            self.assertEqual(
+                [(v["file"], v["module"], v["kind"]) for v in st_by_id["M5"]["violations"]],
+                [("sundance_tactic/SundanceTactic/InPkg.lean", "LeanQbe.T.Core", "bad-import-all")],
+            )
+            self.assertEqual(st_by_id["M3"]["violations"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

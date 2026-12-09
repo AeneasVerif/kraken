@@ -1,0 +1,213 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import SundanceTactic.Reify
+public meta import SundanceTactic.Reify
+public meta import Lean
+
+/-!
+# Tests for the `by sundance` reification front end (`SundanceTacticTest/Reify.lean`)
+
+`sundance_reify` negates the goal, reifies the hypotheses, prints the nodes and roots, and adds
+`hall : g.Holds c` with the proof built by `reifyHyps`; the example is then closed by other means,
+so the kernel checks the reification proof when the example is added.
+-/
+
+set_option autoImplicit false
+
+open Lean Elab Tactic LeanQbe.T.Examples.Sundance.Tactic SundanceTactic
+
+elab "sundance_reify" : tactic => do
+  let g ← negateGoal (← getMainGoal)
+  g.withContext do
+    let r ← reifyHyps g
+    let nodes := r.nodes.toList.zipIdx.map fun (n, k) =>
+      s!"{k}: " ++ (toString (repr n)).replace "LeanQbe.T.Examples.Sundance.Tactic." ""
+    logInfo m!"sorts={r.numSorts} funs={r.numFuns} roots={r.roots}\n{"\n".intercalate nodes}"
+    let (_, g) ← (← g.assert `hall (mkApp2 (mkConst ``Goal.Holds) r.goal r.ctx) r.pf).intro1P
+    replaceMainGoal [g]
+
+/-! ## Prop -/
+
+/--
+info: sorts=0 funs=0 roots=[2, 3]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bool)
+3: Node.not 2
+-/
+#guard_msgs in
+example (p : Prop) (h : p) (h' : ¬p) : False := by
+  sundance_reify; exact h' h
+
+-- The goal is negated; `→`, `↔`, `∨`, `∧`, `True`, `False`.
+/--
+info: sorts=0 funs=0 roots=[5, 7, 8, 9]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bool)
+3: Node.atom (Srt.bool)
+4: Node.or 3 1
+5: Node.imp 2 4
+6: Node.atom (Srt.bool)
+7: Node.iff 3 6
+8: Node.and 2 0
+9: Node.not 6
+-/
+#guard_msgs in
+example (p q r : Prop) (h₁ : p → q ∨ False) (h₂ : q ↔ r) : p ∧ True → r := by
+  sundance_reify; rename_i hpt hnr; exact hnr (h₂.1 ((h₁ hpt.1).resolve_right id))
+
+-- `=` on `Prop` becomes `↔` (local proof `propext eq_iff_iff`); `≠` unfolds to `= → False`.
+/--
+info: sorts=0 funs=0 roots=[4, 6]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bool)
+3: Node.atom (Srt.bool)
+4: Node.iff 2 3
+5: Node.iff 3 2
+6: Node.not 5
+-/
+#guard_msgs in
+example (p q : Prop) (h : p = q) (h' : q ≠ p) : False := by
+  sundance_reify; exact h' h.symm
+
+/-! ## Int -/
+
+-- `≥`, `>` (unfolded by `shareCommon`), literals, `+ - neg`, `*` by a literal on either side
+-- (`y * 3` gets the local proof `Int.mul_comm`).
+/--
+info: sorts=0 funs=0 roots=[4, 11, 14]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.int)
+3: Node.atom (Srt.int)
+4: Node.le 2 3
+5: Node.mulLit 2 3
+6: Node.intLit 1
+7: Node.add 5 6
+8: Node.mulLit 3 2
+9: Node.neg 3
+10: Node.sub 8 9
+11: Node.lt 7 10
+12: Node.neg 6
+13: Node.mulLit (-4) 3
+14: Node.eq (Srt.int) 12 13
+-/
+#guard_msgs in
+example (x y : Int) (_h₁ : x ≥ y) (_h₂ : y * 3 - -x > 2 * x + 1) : -1 ≠ -4 * x := by
+  sundance_reify; omega
+
+-- Non-linear and non-`Int` arithmetic becomes atoms/symbols.
+/--
+info: sorts=1 funs=2 roots=[6, 8]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.int)
+3: Node.app 0 [2, 2]
+4: Node.atom (Srt.usort 0)
+5: Node.app 1 [4]
+6: Node.le 3 5
+7: Node.intLit 0
+8: Node.lt 5 7
+-/
+#guard_msgs in
+example (x : Int) (n : Nat) (_h : x * x ≤ (n : Int)) (h' : (n : Int) < 0) : False := by
+  sundance_reify; omega
+
+/-! ## Uninterpreted sorts and functions -/
+
+/--
+info: sorts=1 funs=1 roots=[4, 8]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.usort 0)
+3: Node.atom (Srt.usort 0)
+4: Node.eq (Srt.usort 0) 2 3
+5: Node.app 0 [2]
+6: Node.app 0 [3]
+7: Node.eq (Srt.int) 5 6
+8: Node.not 7
+-/
+#guard_msgs in
+example (α : Type) (a b : α) (f : α → Int) (h : a = b) : f a = f b := by
+  sundance_reify; rename_i hn; exact hn (congrArg f h)
+
+-- Curried functions, predicates, and a polymorphic constant at a fixed type.
+/--
+info: sorts=3 funs=2 roots=[4, 9]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.usort 0)
+3: Node.atom (Srt.usort 1)
+4: Node.app 0 [2, 3]
+5: Node.atom (Srt.usort 1)
+6: Node.app 1 [5]
+7: Node.atom (Srt.usort 2)
+8: Node.eq (Srt.usort 2) 6 7
+9: Node.not 8
+-/
+#guard_msgs in
+example (α : Type) (a : α) (xs : List Int) (P : α → List Int → Prop) (_h : P a xs) :
+    ([] : List Int).length = 0 := by
+  sundance_reify; rename_i hn; exact hn rfl
+
+-- Hypotheses whose terms have no fragment sort (here `Type 1`) become atoms; dependent
+-- `∀` becomes an atom.
+/--
+info: sorts=0 funs=0 roots=[2, 3, 4]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bool)
+3: Node.atom (Srt.bool)
+4: Node.not 2
+-/
+#guard_msgs in
+example (β : Type 1) (u v : β) (h : u = v) (_h' : ∀ x : Int, x ≤ x) : u = v := by
+  sundance_reify; rename_i hn; exact hn h
+
+-- Local rewrites under a function symbol and under `=` on `Prop`; shared subterms are one node.
+/--
+info: sorts=0 funs=1 roots=[8, 9, 6]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.int)
+3: Node.mulLit 2 2
+4: Node.mulLit 3 2
+5: Node.app 0 [4]
+6: Node.le 3 5
+7: Node.atom (Srt.bool)
+8: Node.iff 6 7
+9: Node.not 7
+-/
+#guard_msgs in
+example (x : Int) (p : Prop) (f : Int → Int) (h : (x * 2 ≤ f (x * 3)) = p) (hp : ¬p)
+    (h₂ : x * 2 ≤ f (x * 3)) : False := by
+  sundance_reify; exact hp (h ▸ h₂)
+
+/-! ## Sharing
+
+`h_i : f^[i] x = f^[i+1] x` for `i < 200`: every `f^[i] x` is one node, so the DAG has
+`2 + 1 + 200 + 200` nodes (`tt`, `ff`, `x`, the applications, the equations) although the
+hypotheses written as trees have `Θ(200²)` subterms; the kernel checks the `Goal.Holds` proof. -/
+
+open Meta in
+/-- info: nodes=403 roots=200 funs=1 sorts=1 -/
+#guard_msgs in
+run_meta do
+  withLocalDeclD `α (mkSort 1) fun α => withLocalDeclD `x α fun x =>
+  withLocalDeclD `f (.forallE `a α α .default) fun f => do
+    let ts := (List.range 200).foldl (fun ts _ => ts.push (mkApp f ts.back!)) #[x]
+    let hyps ← (List.range 200).toArray.mapM fun i => mkEq ts[i]! ts[i + 1]!
+    let decls := (List.range 200).toArray.map fun i => (.mkSimple s!"h{i}", hyps[i]!)
+    withLocalDeclsDND decls fun hs => do
+      let r ← reifyHyps (← mkFreshExprMVar (mkConst ``False)).mvarId!
+      let xs := #[α, x, f] ++ hs
+      addDecl (.thmDecl { name := `sharing_chain_holds, levelParams := []
+                          type := ← mkForallFVars xs (mkApp2 (mkConst ``Goal.Holds) r.goal r.ctx)
+                          value := ← mkLambdaFVars xs r.pf })
+      logInfo m!"nodes={r.nodes.size} roots={r.roots.length} funs={r.numFuns} sorts={r.numSorts}"

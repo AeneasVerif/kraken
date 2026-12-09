@@ -1,0 +1,199 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+/-!
+# Reified goals for `by sundance` (`Sundance/Tactic/Form.lean`)
+
+The Lean-side syntax that the `sundance` tactic reifies hypotheses into, and its semantics.
+
+A reified goal is a hash-consed DAG (`Goal`): a list of `Node`s whose children are indices of
+earlier nodes, plus the indices of the asserted nodes (the hypotheses). Sharing is decided once,
+by the reifier (pointer equality of maximally shared `Expr`s), so the encoder is a linear map
+from nodes to Sundance nodes.
+
+The semantics is *per node*: a `Ctx` assigns a value `c.vals[k]` to every node `k` (the reifier
+uses the original Lean subterm), and `Goal.Holds g c` says that every node's value is related to
+its children's values by the node's operation (`Node.Holds`) and that every root is true. The
+tactic proves it by `⟨⟨p₀, p₁, …, trivial⟩, ⟨h₁, …, trivial⟩⟩`, where `pₖ` is `rfl` (or a small
+local rewrite such as `Int.mul_comm a k`) and `hᵢ` are the hypotheses. The kernel therefore checks
+each shared node once, with `O(log n)` lookups (`Lean.RArray`), and never re-evaluates the
+denotation of a shared subterm.
+
+* `Srt`: `bool` (denoting `Prop`), `int` (`Int`), uninterpreted sorts `usort j` (`UTab`).
+* `Node`: the operations; `atom s` is an unconstrained node of sort `s`, `app f args` applies the
+  `f`-th function symbol (`Goal.funs`, `Ctx.funs`).
+* `Ctx`: carriers of the uninterpreted sorts (with inhabitants), values of the function symbols,
+  and the node values. Lookups at the wrong sort or out of range return defaults, so everything
+  is total.
+
+This file fixes the interface shared by the encoder (`Encode*.lean`), the final refutation
+theorem (`Refute.lean`) and the tactic front end; it imports nothing from Sundance.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Sundance.Tactic
+
+@[expose] public section
+
+/-- Goal sorts. -/
+inductive Srt where
+  | bool
+  | int
+  | usort (j : Nat)
+  deriving DecidableEq, Repr, Inhabited, Hashable
+
+/-- Carrier of a sort, given carriers `U` of the uninterpreted sorts. -/
+abbrev Srt.carrier (U : Nat → Type) : Srt → Type
+  | .bool => Prop
+  | .int => Int
+  | .usort j => U j
+
+/-- Signature of a function symbol: argument sorts and result sort. -/
+structure FnSig where
+  args : List Srt
+  ret : Srt
+  deriving DecidableEq, Repr, Inhabited, Hashable
+
+/-- Curried carrier of a function with arguments `args` and result `ret`. -/
+abbrev FnSig.funCarrier (U : Nat → Type) : List Srt → Srt → Type
+  | [], r => r.carrier U
+  | a :: as, r => a.carrier U → FnSig.funCarrier U as r
+
+/-- Semantic value of a symbol of signature `sig`. -/
+abbrev FnSig.Val (U : Nat → Type) (sig : FnSig) : Type :=
+  FnSig.funCarrier U sig.args sig.ret
+
+/-- One DAG node. Children are indices of earlier nodes of the same `Goal`. -/
+inductive Node where
+  /-- An unconstrained value of sort `s` (an atom of the goal). -/
+  | atom (s : Srt)
+  /-- Function symbol `f` (signature `Goal.funs[f]`) applied to the nodes `args`. -/
+  | app (f : Nat) (args : List Nat)
+  | tt
+  | ff
+  | not (a : Nat)
+  | and (a b : Nat)
+  | or (a b : Nat)
+  | imp (a b : Nat)
+  | iff (a b : Nat)
+  /-- Equality at a non-`bool` sort `s` (use `iff` for `Prop`). -/
+  | eq (s : Srt) (a b : Nat)
+  | intLit (k : Int)
+  | add (a b : Nat)
+  | sub (a b : Nat)
+  | neg (a : Nat)
+  /-- Multiplication by an integer literal (the fragment is linear). -/
+  | mulLit (k : Int) (a : Nat)
+  | le (a b : Nat)
+  | lt (a b : Nat)
+  deriving DecidableEq, Repr, Inhabited, Hashable
+
+/-- A reified goal: a hash-consed DAG of nodes and the asserted (root) nodes.
+
+Conventions established by the reifier (the encoder may check them and fail otherwise):
+node `0` is `tt`, node `1` is `ff`, every child index is smaller than its parent's index,
+no two nodes are equal, and `srts.get k` is the sort of node `k` (a lookup hint so that the
+encoder can check the sorts of children in `O(log n)`; the semantics does not use it). -/
+structure Goal where
+  /-- Signatures of the function symbols. -/
+  funs : List FnSig
+  /-- The nodes, in topological order. -/
+  nodes : List Node
+  /-- Sort of every node. -/
+  srts : Lean.RArray Srt
+  /-- Asserted nodes (the reified hypotheses). -/
+  roots : List Nat
+
+/-- Carriers of the uninterpreted sorts, each with an inhabitant. -/
+abbrev UTab := List (Σ α : Type, α)
+
+/-- Carrier of uninterpreted sort `j` (`PUnit` past the end of the table). -/
+abbrev UTab.U (tab : UTab) (j : Nat) : Type :=
+  (tab.getD j ⟨PUnit, PUnit.unit⟩).1
+
+/-- The inhabitant of uninterpreted sort `j`. -/
+def UTab.dflt (tab : UTab) (j : Nat) : tab.U j :=
+  (tab.getD j ⟨PUnit, PUnit.unit⟩).2
+
+/-- Default value of a sort. -/
+def Srt.dflt (tab : UTab) : (s : Srt) → s.carrier tab.U
+  | .bool => False
+  | .int => 0
+  | .usort j => tab.dflt j
+
+/-- Default (constant) function of a signature. -/
+def FnSig.dfltFun (tab : UTab) : (args : List Srt) → (r : Srt) → FnSig.funCarrier tab.U args r
+  | [], r => r.dflt tab
+  | _ :: as, r => fun _ => FnSig.dfltFun tab as r
+
+/-- A sorted value. -/
+abbrev SVal (U : Nat → Type) : Type := Σ s : Srt, s.carrier U
+
+/-- Interpretation of a reified goal: uninterpreted sorts, function symbols, node values. -/
+structure Ctx where
+  sorts : UTab
+  funs : List (Σ sig : FnSig, sig.Val sorts.U)
+  vals : Lean.RArray (SVal sorts.U)
+
+/-- Value of node `k` at sort `s` (the default if node `k` has another sort). -/
+def Ctx.get (c : Ctx) (k : Nat) (s : Srt) : s.carrier c.sorts.U :=
+  match c.vals.get k with
+  | ⟨s', v⟩ => if h : s' = s then h ▸ v else s.dflt c.sorts
+
+/-- Value of function symbol `f` at signature `sig`: its table entry if the signatures agree,
+else the default function. -/
+def Ctx.funVal (c : Ctx) (f : Nat) (sig : FnSig) : sig.Val c.sorts.U :=
+  match c.funs[f]? with
+  | some ⟨sig', v⟩ => if h : sig' = sig then h ▸ v else FnSig.dfltFun c.sorts sig.args sig.ret
+  | none => FnSig.dfltFun c.sorts sig.args sig.ret
+
+/-- Apply a curried function to the values of the nodes `args` (defaults for missing ones). -/
+def Ctx.applyArgs (c : Ctx) {r : Srt} : (ss : List Srt) → List Nat →
+    FnSig.funCarrier c.sorts.U ss r → r.carrier c.sorts.U
+  | [], _, v => v
+  | s :: ss, a :: as, v => c.applyArgs ss as (v (c.get a s))
+  | s :: ss, [], v => c.applyArgs ss [] (v (s.dflt c.sorts))
+
+/-- Node `k`, carrying operation `n`, is consistent with its children in `c`. -/
+def Node.Holds (c : Ctx) (funs : List FnSig) (k : Nat) : Node → Prop
+  | .atom _ => True
+  | .app f args =>
+    c.get k (funs.getD f default).ret =
+      c.applyArgs (funs.getD f default).args args (c.funVal f (funs.getD f default))
+  | .tt => c.get k .bool = True
+  | .ff => c.get k .bool = False
+  | .not a => c.get k .bool = ¬ c.get a .bool
+  | .and a b => c.get k .bool = (c.get a .bool ∧ c.get b .bool)
+  | .or a b => c.get k .bool = (c.get a .bool ∨ c.get b .bool)
+  | .imp a b => c.get k .bool = (c.get a .bool → c.get b .bool)
+  | .iff a b => c.get k .bool = (c.get a .bool ↔ c.get b .bool)
+  | .eq s a b => c.get k .bool = (c.get a s = c.get b s)
+  | .intLit z => c.get k .int = z
+  | .add a b => c.get k .int = c.get a .int + c.get b .int
+  | .sub a b => c.get k .int = c.get a .int - c.get b .int
+  | .neg a => c.get k .int = - c.get a .int
+  | .mulLit z a => c.get k .int = z * c.get a .int
+  | .le a b => c.get k .bool = (c.get a .int ≤ c.get b .int)
+  | .lt a b => c.get k .bool = (c.get a .int < c.get b .int)
+
+/-- Nodes `k, k+1, …` (the list `ns`) are all consistent, as a right-nested conjunction. -/
+def NodesHold (c : Ctx) (funs : List FnSig) : Nat → List Node → Prop
+  | _, [] => True
+  | k, n :: ns => n.Holds c funs k ∧ NodesHold c funs (k + 1) ns
+
+/-- All root nodes are true, as a right-nested conjunction. -/
+def RootsHold (c : Ctx) : List Nat → Prop
+  | [] => True
+  | r :: rs => c.get r .bool ∧ RootsHold c rs
+
+/-- `c` is a model of the reified goal `g`: all nodes are consistent and all roots hold. -/
+def Goal.Holds (g : Goal) (c : Ctx) : Prop :=
+  NodesHold c g.funs 0 g.nodes ∧ RootsHold c g.roots
+
+end
+
+end LeanQbe.T.Examples.Sundance.Tactic

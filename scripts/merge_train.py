@@ -94,6 +94,7 @@ INFRA_PREFIXES: tuple[str, ...] = (
     "tool/",
     "tools/",
     "bv_decide_qbe/",
+    "sundance_tactic/",
     "examples/",
     ".github/",
 )

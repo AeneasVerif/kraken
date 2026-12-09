@@ -954,6 +954,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LratParse
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Cert
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeBridge
@@ -1647,6 +1648,13 @@ public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
 public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 public import LeanQbe.T.Examples.Sundance.Src.Parser
 public import LeanQbe.T.Examples.Sundance.Src.ProofForest
+public import LeanQbe.T.Examples.Sundance.Tactic.Encode
+public import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
+public import LeanQbe.T.Examples.Sundance.Tactic.Extends
+public import LeanQbe.T.Examples.Sundance.Tactic.ExtendsDecode
+public import LeanQbe.T.Examples.Sundance.Tactic.Form
+public import LeanQbe.T.Examples.Sundance.Tactic.Refute
+public import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg
