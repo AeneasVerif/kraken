@@ -1139,6 +1139,7 @@ public import LeanQbe.T.Examples.FastInterp.CecFi
 public import LeanQbe.T.Examples.FastInterp.CecFiLemmas
 public import LeanQbe.T.Examples.FastInterp.CecHybridFi
 public import LeanQbe.T.Examples.FastInterp.CecHybridFiLemmas
+public import LeanQbe.T.Examples.FastInterp.CheckCoreFiPrepass
 public import LeanQbe.T.Examples.FastInterp.KissatFi
 public import LeanQbe.T.Examples.FastInterp.KissatFiDet
 public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
@@ -1150,6 +1151,7 @@ public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Examples.FastInterp.LratFiLemmas
 public import LeanQbe.T.Examples.FastInterp.SolverFiPrepass
 public import LeanQbe.T.Examples.FastInterp.SolverInstances
+public import LeanQbe.T.Examples.FastInterp.SundanceFiPrepass
 public import LeanQbe.T.Examples.FastInterp.VibesatFi
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDet
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
