@@ -211,6 +211,8 @@ struct DtQuantEngine {
   u64 stat_dt_splits;
   u64 stat_qi_insts;
   u64 stat_skolems;
+  u32 overflowed;
+  u32 _pad_ov;
 };
 
 bool dtq_init(DtQuantEngine * dq, ArenaBump * ab, u32 cap_terms,
@@ -242,6 +244,7 @@ u32 quant_register_explicit(DtQuantEngine * dq, DagView * d, Egraph * eg, Ematch
 u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngine * em,
                         const i32 * assignments, u32 max_var, bool allow_skolem);
 u32 quant_pop_deferred_idx(DtQuantEngine * dq);
+bool dtq_has_nested_quant(const DagView * d, u32 root_tid, u32 * stk, u32 cap);
 
 static inline u64 extract_binder_var_packed(const DagView * d, u32 entry) {
   if (entry >= d->n_nodes) { return 0xFFFFFFFFFFFFFFFFULL; }
@@ -274,15 +277,17 @@ bool dtq_init(DtQuantEngine * dq, ArenaBump * ab, u32 cap_terms,
   if (cap_dag_nodes < 32u) { cap_dag_nodes = 32u; }
   if (max_levels < 8u) { max_levels = 8u; }
 
-  u32 cap_dts = 16u;
-  u32 cap_ctors = 64u;
-  u32 cap_sels = 128u;
+  bool big = (cap_terms >= 256u);
+  u32 cap_dts = big ? 64u : 16u;
+  u32 cap_ctors = big ? 256u : 64u;
+  u32 cap_sels = big ? 512u : 128u;
   u32 cap_tasns = cap_terms * 4u;
   u32 cap_oc = cap_terms * 4u;
-  u32 cap_qs = 32u;
-  u32 cap_qv = 256u;
-  u32 cap_qi = 256u;
-  u32 cap_lem = 128u;
+  u32 cap_qs = big ? 256u : 32u;
+  u32 cap_qv = cap_qs * 8u;
+  u32 cap_qi = big ? ((cap_terms * 2u > 1024u) ? (cap_terms * 2u) : 1024u) : 256u;
+  if (cap_qi > 4096u) { cap_qi = 4096u; }
+  u32 cap_lem = big ? ((cap_terms > 512u) ? cap_terms : 512u) : 128u;
   u32 cap_llits = cap_terms * 8u;
   u32 cap_largs = cap_terms * 4u;
 
@@ -362,18 +367,17 @@ bool dtq_init(DtQuantEngine * dq, ArenaBump * ab, u32 cap_terms,
   dq->stat_dt_clashes = 0ULL; dq->stat_dt_injective = 0ULL;
   dq->stat_dt_cycles = 0ULL; dq->stat_dt_splits = 0ULL;
   dq->stat_qi_insts = 0ULL; dq->stat_skolems = 0ULL;
+  dq->overflowed = 0u; dq->_pad_ov = 0u;
   return true;
 }
 
 void dtq_clear_lemmas(DtQuantEngine * dq) {
-  dq->lemma_head = 0u;
-  dq->lemma_tail = 0u;
-  dq->n_lemma_lits = 0u;
-  dq->n_lemma_args = 0u;
+  dq->lemma_head = 0u; dq->lemma_tail = 0u;
+  dq->n_lemma_lits = 0u; dq->n_lemma_args = 0u;
 }
 
 bool dtq_push_level(DtQuantEngine * dq) {
-  if (dq->decision_level >= dq->max_levels) { return false; }
+  if (dq->decision_level >= dq->max_levels) { dq->overflowed = 1u; return false; }
   dq->tester_level_marks[dq->decision_level] = dq->n_tester_asns;
   dq->decision_level = dq->decision_level + 1u;
   return true;
@@ -437,7 +441,7 @@ static inline void dt_refresh_recursiveness(DtQuantEngine * dq) {
 u32 dt_register_sort(DtQuantEngine * dq, u32 sort_id, bool is_recursive) {
   u32 ex = dt_find_sort_idx(dq, sort_id);
   if (ex != CPC_NONE_ID) { return ex; }
-  if (dq->n_dt_sorts >= dq->cap_dt_sorts) { return CPC_NONE_ID; }
+  if (dq->n_dt_sorts >= dq->cap_dt_sorts) { dq->overflowed = 1u; return CPC_NONE_ID; }
   u32 idx = dq->n_dt_sorts;
   dq->dt_sorts[idx].sort_id = sort_id;
   dq->dt_sorts[idx].first_ctor = dq->n_dt_ctors;
@@ -453,12 +457,13 @@ u32 dt_register_ctor(DtQuantEngine * dq, DagView * d, u32 dt_idx, u32 ctor_sym,
   if (d != nullptr) { dq->dag = d; }
   if (dt_idx >= dq->n_dt_sorts || dq->n_dt_ctors >= dq->cap_dt_ctors ||
       arity > dq->cap_sels - dq->n_sels) {
+    dq->overflowed = 1u;
     return CPC_NONE_ID;
   }
   u32 dt_sort = dq->dt_sorts[dt_idx].sort_id;
   dq->subst_memo[0u] = dt_sort;
   u32 t_sym = dag_add_sym(d, SYM_FUN, 1u, d->bool_sort, dq->subst_memo);
-  if (t_sym == CPC_NONE_ID) { return CPC_NONE_ID; }
+  if (t_sym == CPC_NONE_ID) { dq->overflowed = 1u; return CPC_NONE_ID; }
 
   u32 soff = dq->n_sels;
   bool has_rec = false;
@@ -525,6 +530,8 @@ void dt_register_base_tester_lit(DtQuantEngine * dq, i32 lit) {
   if (dq->n_base_testers < dq->cap_base_testers) {
     dq->base_tester_lits[dq->n_base_testers] = lit;
     dq->n_base_testers = dq->n_base_testers + 1u;
+  } else {
+    dq->overflowed = 1u;
   }
 }
 
@@ -537,9 +544,12 @@ static inline u32 dtq_append_pf_neg_lits(DtQuantEngine * dq, const ProofForest *
       for (u32 i = 0u; i < cur_len; i = i + 1u) {
         if (dq->lemma_lits[loff + i] == -el) { dup = true; break; }
       }
-      if (!dup && loff + cur_len < dq->cap_lemma_lits) {
-        dq->lemma_lits[loff + cur_len] = -el;
-        cur_len = cur_len + 1u;
+      if (!dup) {
+        if (loff + cur_len < dq->cap_lemma_lits) {
+          dq->lemma_lits[loff + cur_len] = -el; cur_len = cur_len + 1u;
+        } else {
+          dq->overflowed = 1u;
+        }
       }
     }
   }
@@ -549,43 +559,36 @@ static inline u32 dtq_append_pf_neg_lits(DtQuantEngine * dq, const ProofForest *
 static inline void dtq_emit_clash_lemma(DtQuantEngine * dq, const Egraph * eg, ProofForest * pf,
                                         u32 u_eid, u32 u_cidx, i32 u_lit,
                                         u32 v_eid, u32 v_cidx, i32 v_lit) {
-  if (dq->lemma_tail >= dq->cap_lemmas || dq->n_lemma_args + 4u > dq->cap_lemma_args) { return; }
-  if (!pf_explain_lca(pf, eg, u_eid, v_eid)) { return; }
-  u32 loff = dq->n_lemma_lits;
-  u32 n_lits = 0u;
-  if (u_lit != 0 && loff + n_lits < dq->cap_lemma_lits) {
-    dq->lemma_lits[loff + n_lits] = -u_lit;
-    n_lits = n_lits + 1u;
+  if (dq->lemma_tail >= dq->cap_lemmas || dq->n_lemma_args + 4u > dq->cap_lemma_args) {
+    dq->overflowed = 1u; return;
   }
-  if (v_lit != 0 && v_lit != u_lit && loff + n_lits < dq->cap_lemma_lits) {
-    dq->lemma_lits[loff + n_lits] = -v_lit;
-    n_lits = n_lits + 1u;
+  if (!pf_explain_lca(pf, eg, u_eid, v_eid)) { return; }
+  u32 loff = dq->n_lemma_lits; u32 n_lits = 0u;
+  if (u_lit != 0) {
+    if (loff + n_lits < dq->cap_lemma_lits) {
+      dq->lemma_lits[loff + n_lits] = -u_lit; n_lits = n_lits + 1u;
+    } else { dq->overflowed = 1u; }
+  }
+  if (v_lit != 0 && v_lit != u_lit) {
+    if (loff + n_lits < dq->cap_lemma_lits) {
+      dq->lemma_lits[loff + n_lits] = -v_lit; n_lits = n_lits + 1u;
+    } else { dq->overflowed = 1u; }
   }
   n_lits = dtq_append_pf_neg_lits(dq, pf, loff, n_lits);
   dq->n_lemma_lits = loff + n_lits;
-
   u32 aoff = dq->n_lemma_args;
-  dq->lemma_args[aoff] = u_eid;
-  dq->lemma_args[aoff + 1u] = v_eid;
-  dq->lemma_args[aoff + 2u] = u_cidx;
-  dq->lemma_args[aoff + 3u] = v_cidx;
+  dq->lemma_args[aoff] = u_eid; dq->lemma_args[aoff + 1u] = v_eid;
+  dq->lemma_args[aoff + 2u] = u_cidx; dq->lemma_args[aoff + 3u] = v_cidx;
   dq->n_lemma_args = aoff + 4u;
-
   TheoryLemma * lem = &dq->lemmas[dq->lemma_tail];
   lem->kind = LEMMA_CONFLICT_LITS;
   lem->step_op = (u_cidx == v_cidx) ? STEP_DT_COLLAPSE_TEST : STEP_DT_CLASH;
-  lem->lits_off = loff;
-  lem->n_lits = n_lits;
-  lem->eq_lhs_eid = CPC_NONE_ID;
-  lem->eq_rhs_eid = CPC_NONE_ID;
-  lem->args_off = aoff;
-  lem->n_args = 4u;
-  lem->concl_tid = CPC_NONE_ID;
-  lem->cc_lhs_eid = u_eid;
-  lem->cc_rhs_eid = v_eid;
+  lem->lits_off = loff; lem->n_lits = n_lits;
+  lem->eq_lhs_eid = CPC_NONE_ID; lem->eq_rhs_eid = CPC_NONE_ID;
+  lem->args_off = aoff; lem->n_args = 4u; lem->concl_tid = CPC_NONE_ID;
+  lem->cc_lhs_eid = u_eid; lem->cc_rhs_eid = v_eid;
   lem->needs_cc01 = (u_eid != v_eid) ? 1u : 0u;
-  dq->lemma_tail = dq->lemma_tail + 1u;
-  dq->stat_dt_clashes = dq->stat_dt_clashes + 1ULL;
+  dq->lemma_tail = dq->lemma_tail + 1u; dq->stat_dt_clashes = dq->stat_dt_clashes + 1ULL;
 }
 
 bool dt_notify_tester(DtQuantEngine * dq, const Egraph * eg, ProofForest * pf,
@@ -620,11 +623,11 @@ bool dt_notify_tester(DtQuantEngine * dq, const Egraph * eg, ProofForest * pf,
   }
   if (dq->n_tester_asns < dq->cap_tester_asns) {
     u32 idx = dq->n_tester_asns;
-    dq->tester_asns[idx].term_eid = term_eid;
-    dq->tester_asns[idx].ctor_idx = ctor_idx;
-    dq->tester_asns[idx].tester_lit = tester_lit;
-    dq->tester_asns[idx]._pad = 0u;
+    dq->tester_asns[idx].term_eid = term_eid; dq->tester_asns[idx].ctor_idx = ctor_idx;
+    dq->tester_asns[idx].tester_lit = tester_lit; dq->tester_asns[idx]._pad = 0u;
     dq->n_tester_asns = idx + 1u;
+  } else {
+    dq->overflowed = 1u;
   }
   return true;
 }
@@ -671,28 +674,22 @@ bool dt_check_eclasses(DtQuantEngine * dq, const Egraph * eg, ProofForest * pf) 
         for (u32 j = 0u; j < ar; j = j + 1u) {
           u32 au = eg->arg_pool[uoff + j];
           u32 ap = eg->arg_pool[poff + j];
-          if (eg_find(eg, au) != eg_find(eg, ap) &&
-              dq->lemma_tail < dq->cap_lemmas &&
-              pf_explain_lca(pf, eg, prev_eid, u)) {
-            u32 loff = dq->n_lemma_lits;
-            u32 n_lits = dtq_append_pf_neg_lits(dq, pf, loff, 0u);
-            dq->n_lemma_lits = loff + n_lits;
-            TheoryLemma * lem = &dq->lemmas[dq->lemma_tail];
-            lem->kind = LEMMA_PROP_EQ;
-            lem->step_op = STEP_DT_INJECTIVE;
-            lem->lits_off = loff;
-            lem->n_lits = n_lits;
-            lem->eq_lhs_eid = ap;
-            lem->eq_rhs_eid = au;
-            lem->args_off = 0u;
-            lem->n_args = 0u;
-            lem->concl_tid = CPC_NONE_ID;
-            lem->cc_lhs_eid = prev_eid;
-            lem->cc_rhs_eid = u;
-            lem->needs_cc01 = 1u;
-            dq->lemma_tail = dq->lemma_tail + 1u;
-            dq->stat_dt_injective = dq->stat_dt_injective + 1ULL;
-            return false;
+          if (eg_find(eg, au) != eg_find(eg, ap)) {
+            if (dq->lemma_tail >= dq->cap_lemmas) { dq->overflowed = 1u; break; }
+            if (pf_explain_lca(pf, eg, prev_eid, u)) {
+              u32 loff = dq->n_lemma_lits;
+              u32 n_lits = dtq_append_pf_neg_lits(dq, pf, loff, 0u);
+              dq->n_lemma_lits = loff + n_lits;
+              TheoryLemma * lem = &dq->lemmas[dq->lemma_tail];
+              lem->kind = LEMMA_PROP_EQ; lem->step_op = STEP_DT_INJECTIVE;
+              lem->lits_off = loff; lem->n_lits = n_lits;
+              lem->eq_lhs_eid = ap; lem->eq_rhs_eid = au;
+              lem->args_off = 0u; lem->n_args = 0u; lem->concl_tid = CPC_NONE_ID;
+              lem->cc_lhs_eid = prev_eid; lem->cc_rhs_eid = u; lem->needs_cc01 = 1u;
+              dq->lemma_tail = dq->lemma_tail + 1u;
+              dq->stat_dt_injective = dq->stat_dt_injective + 1ULL;
+              return false;
+            }
           }
         }
       }
@@ -732,6 +729,7 @@ static inline u32 oc_append_lit_unique(DtQuantEngine * dq, u32 loff, u32 len, i3
     dq->lemma_lits[loff + len] = lit;
     return len + 1u;
   }
+  dq->overflowed = 1u;
   return len;
 }
 
@@ -756,15 +754,11 @@ bool dt_occurs_check(DtQuantEngine * dq, const Egraph * eg, ProofForest * pf) {
       u32 child = eg->arg_pool[aoff + j];
       u32 rc = eg_find(eg, child);
       if (n_edges < dq->cap_oc_edges) {
-        dq->oc_edges[n_edges].parent_eid = u;
-        dq->oc_edges[n_edges].child_eid = child;
-        dq->oc_edges[n_edges].child_root = rc;
-        dq->oc_edges[n_edges].guard_lit = 0;
-        dq->oc_edges[n_edges].next_edge = dq->oc_head[ru];
-        dq->oc_edges[n_edges]._pad = 0u;
-        dq->oc_head[ru] = n_edges;
-        n_edges = n_edges + 1u;
-      }
+        dq->oc_edges[n_edges].parent_eid = u; dq->oc_edges[n_edges].child_eid = child;
+        dq->oc_edges[n_edges].child_root = rc; dq->oc_edges[n_edges].guard_lit = 0;
+        dq->oc_edges[n_edges].next_edge = dq->oc_head[ru]; dq->oc_edges[n_edges]._pad = 0u;
+        dq->oc_head[ru] = n_edges; n_edges = n_edges + 1u;
+      } else { dq->overflowed = 1u; }
     }
   }
   if (n_edges == 0u) { return true; }
@@ -798,7 +792,7 @@ bool dt_occurs_check(DtQuantEngine * dq, const Egraph * eg, ProofForest * pf) {
         u32 cyc_len = (sp - 1u - cstart) + 1u;
         if (dq->lemma_tail >= dq->cap_lemmas ||
             dq->n_lemma_args + cyc_len * 2u > dq->cap_lemma_args) {
-          return false;
+          dq->overflowed = 1u; return false;
         }
         u32 loff = dq->n_lemma_lits;
         u32 n_lits = 0u;
@@ -1267,7 +1261,8 @@ u32 dtq_run_multitrigger(DtQuantEngine * dq, EmatchEngine * em, const Egraph * e
   em->task_stack[0u].target_eid = CPC_NONE_ID;
   u32 task_top = 1u; u32 root_idx = 1u;
   u32 added = 0u; bool need_bt = false;
-  u32 steps = 0u; u32 max_steps = (eg->n_terms + 4u) * (em->n_pats + 4u) * 64u;
+  u32 steps = 0u; u32 max_steps = (eg->n_terms + 4u) * (tr.n_pats + 4u) * 64u;
+  if (max_steps > 65536u) { max_steps = 65536u; }
 
   while (steps < max_steps) {
     steps = steps + 1u;
@@ -1366,6 +1361,31 @@ u32 dtq_run_multitrigger(DtQuantEngine * dq, EmatchEngine * em, const Egraph * e
     }
   }
   return added;
+}
+
+bool dtq_has_nested_quant(const DagView * d, u32 root_tid, u32 * stk, u32 cap) {
+  if (d == nullptr || root_tid >= d->n_nodes || cap == 0u) { return true; }
+  stk[0u] = root_tid; u32 sp = 1u; u32 guard = 0u;
+  while (sp > 0u && guard <= d->n_nodes * 4u + 16u) {
+    guard = guard + 1u; sp = sp - 1u; u32 u = stk[sp];
+    if (u >= d->n_nodes) { continue; }
+    NodeRec const & nd = d->nodes[u]; u32 op = node_op(nd); u32 ar = node_ar(nd);
+    if (op == OP_FORALL || op == OP_EXISTS) { return true; }
+    if (ar == AR_INLINE1) {
+      if (sp < cap) { stk[sp] = nd.a0; sp = sp + 1u; }
+    } else if (ar == AR_INLINE2) {
+      if (sp + 1u < cap) { stk[sp] = nd.a0; stk[sp + 1u] = nd.a1; sp = sp + 2u; }
+    } else if (ar == AR_SYM_APP && nd.a1 > 1u && nd.a0 + nd.a1 <= d->n_pool) {
+      for (u32 j = 1u; j < nd.a1 && sp < cap; j = j + 1u) {
+        stk[sp] = d->pool[nd.a0 + j]; sp = sp + 1u;
+      }
+    } else if (ar == AR_POOLED && nd.a0 + nd.a1 <= d->n_pool) {
+      for (u32 j = 0u; j < nd.a1 && sp < cap; j = j + 1u) {
+        stk[sp] = d->pool[nd.a0 + j]; sp = sp + 1u;
+      }
+    }
+  }
+  return false;
 }
 
 } // namespace sundance
@@ -1499,6 +1519,7 @@ u32 quant_register_explicit(DtQuantEngine * dq, DagView * d, Egraph * eg, Ematch
                             const u32 * var_sorts, u32 n_vars, u32 body_tid) {
   if (dq->n_quants >= dq->cap_quants || n_vars == 0u || n_vars > MAX_EMATCH_VARS ||
       n_vars * 2u > dq->cap_qvar_pool - dq->n_qvar_pool) {
+    dq->overflowed = 1u;
     return CPC_NONE_ID;
   }
   u32 qidx = dq->n_quants;
@@ -1537,7 +1558,9 @@ u32 quant_register(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngine * 
     return CPC_NONE_ID;
   }
   u32 n_vars = nd.a1 - 1u;
-  if (n_vars > MAX_EMATCH_VARS || n_vars * 2u > dq->cap_dag_nodes) { return CPC_NONE_ID; }
+  if (n_vars > MAX_EMATCH_VARS || n_vars * 2u > dq->cap_dag_nodes) {
+    dq->overflowed = 1u; return CPC_NONE_ID;
+  }
   u32 body_tid = d->pool[nd.a0 + n_vars];
   if (body_tid >= quant_tid) { return CPC_NONE_ID; }
   u32 * vs = dq->infer_cands;
@@ -1579,8 +1602,10 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
     i32 active_lit = var_true ? static_cast<i32>(qvar) : -static_cast<i32>(qvar);
 
     if (force_skolem) {
-      if (!allow_skolem || q->skolemized != 0u || dq->qi_tail >= dq->cap_qi ||
-          q->n_vars > dq->cap_qi_args - dq->n_qi_args) {
+      if (!allow_skolem) { dq->overflowed = 1u; continue; }
+      if (q->skolemized != 0u) { continue; }
+      if (dq->qi_tail >= dq->cap_qi || q->n_vars > dq->cap_qi_args - dq->n_qi_args) {
+        if (enqueued == 0u) { dq->overflowed = 1u; }
         continue;
       }
       u32 aoff = dq->n_qi_args;
@@ -1592,18 +1617,17 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
         if (sk_sym == CPC_NONE_ID) { ok = false; break; }
         u32 sk_tid = dag_mk_sym_app(d, sk_sym, nullptr, 0u, vsort);
         if (sk_tid == CPC_NONE_ID || eg_import_dag_term(eg, d, sk_tid) == CPC_NONE_ID) {
-          ok = false;
-          break;
+          ok = false; break;
         }
         sk_tids[v] = sk_tid;
       }
-      if (!ok) { continue; }
+      if (!ok) { dq->overflowed = 1u; continue; }
       u32 inst_tid = dag_subst_iterative(dq, d, q->body_tid,
                                          dq->qvar_pool + q->vars_off, sk_tids, q->n_vars);
-      if (inst_tid == CPC_NONE_ID) { continue; }
+      if (inst_tid == CPC_NONE_ID) { dq->overflowed = 1u; continue; }
       if (!is_ex) {
         inst_tid = dag_mk_node(d, OP_NOT, AR_INLINE1, inst_tid, 0u, d->bool_sort);
-        if (inst_tid == CPC_NONE_ID) { continue; }
+        if (inst_tid == CPC_NONE_ID) { dq->overflowed = 1u; continue; }
       }
       dq->n_qi_args = aoff + q->n_vars;
       DeferredQiItem * item = &dq->qi_queue[dq->qi_tail];
@@ -1661,6 +1685,7 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
       i32 t_active_lit = t_var_true ? static_cast<i32>(tqvar) : -static_cast<i32>(tqvar);
       u32 nv = em->match_nvars[midx];
       if (dq->qi_tail >= dq->cap_qi || nv > dq->cap_qi_args - dq->n_qi_args) {
+        if (enqueued == 0u) { dq->overflowed = 1u; }
         break;
       }
       u32 moff = em->match_offs[midx];
@@ -1714,6 +1739,7 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
       u32 vs = dq->qvar_pool[q->sorts_off + v];
       if (vs < d->n_sorts && d->sorts[vs].kind == SORT_BOOL) { need_fb = true; }
     }
+    if (need_fb && q->n_vars > 4u) { dq->overflowed = 1u; }
     if (need_fb && q->n_vars > 0u && q->n_vars <= 4u) {
       u32 nv = q->n_vars;
       u32 * cands = dq->subst_scratch + 288u;
@@ -1726,23 +1752,25 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
         if (vs == d->bool_sort) {
           if (d->false_term < d->n_nodes) { cands[v * 16u + cnt] = d->false_term; cnt += 1u; }
           if (d->true_term < d->n_nodes) { cands[v * 16u + cnt] = d->true_term; cnt += 1u; }
-        } else {
-          for (u32 e = 0u; e < eg->n_terms && cnt < 8u; e = e + 1u) {
-            if (eg_find(eg, e) != e) { continue; }
-            u32 etid = eg->node_term[e];
-            if (etid < d->n_nodes && d->nodes[etid].sort_id == vs) {
-              cands[v * 16u + cnt] = etid;
-              cnt = cnt + 1u;
-            }
+        }
+        for (u32 e = 0u; e < eg->n_terms && cnt < 16u; e = e + 1u) {
+          if (eg_find(eg, e) != e) { continue; }
+          u32 etid = eg->node_term[e];
+          if (etid < d->n_nodes && d->nodes[etid].sort_id == vs &&
+              etid != d->false_term && etid != d->true_term) {
+            cands[v * 16u + cnt] = etid;
+            cnt = cnt + 1u;
           }
         }
         if (cnt == 0u) { all_nonempty = false; break; }
         cnts[v] = cnt;
         idx_vec[v] = 0u;
       }
-      for (u32 comb = 0u; all_nonempty && comb < 16u; comb = comb + 1u) {
+      u32 last_carry = 1u;
+      for (u32 comb = 0u; all_nonempty && comb < 64u; comb = comb + 1u) {
         if (dq->qi_tail >= dq->cap_qi || nv > dq->cap_qi_args - dq->n_qi_args ||
             dq->n_qi_dedup >= dq->cap_qi_dedup) {
+          if (dq->n_qi_dedup >= dq->cap_qi_dedup || enqueued == 0u) { dq->overflowed = 1u; }
           break;
         }
         u32 aoff = dq->n_qi_args;
@@ -1784,8 +1812,10 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
           idx_vec[v] = idx_vec[v] + 1u;
           if (idx_vec[v] < cnts[v]) { carry = 0u; } else { idx_vec[v] = 0u; }
         }
+        last_carry = carry;
         if (carry != 0u) { break; }
       }
+      if (all_nonempty && last_carry == 0u) { dq->overflowed = 1u; }
     }
   }
   return enqueued;
