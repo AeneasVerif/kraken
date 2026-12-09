@@ -33,20 +33,18 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Emit
 
-@[expose] public section
-
 namespace EmitCpp
 
 open Pp
 
 /-- Target C++ emitter dialect. -/
-inductive CppDialect where
+public inductive CppDialect where
   | upstreamBitInt
   | cpp17Portable
-  deriving DecidableEq, Repr, BEq
+  deriving DecidableEq, BEq
 
 /-- Fast C++23 reserved-word lookup partitioned by first character. -/
-def isCppReserved (s : String) : Bool :=
+private def isCppReserved (s : String) : Bool :=
   match s.toList with
   | 'a' :: _ => ["alignas", "alignof", "auto", "asm"].any (· == s)
   | 'b' :: _ => ["bool", "break"].any (· == s)
@@ -84,22 +82,22 @@ def isCppReserved (s : String) : Bool :=
   | _ => false
 
 /-- Emit a compile-time error marker for the selected C++ dialect. -/
-def errDirective (d : CppDialect) (msg : String) : String :=
+private def errDirective (d : CppDialect) (msg : String) : String :=
   match d with
   | .upstreamBitInt => Pp.errBacktick msg
   | .cpp17Portable => "static_assert(false, \"" ++ msg ++ "\"); "
 
 /-- Validate a C++ identifier (`cpp.v` L26-42). -/
-def validIdent (d : CppDialect) (s : String) : String :=
+public def validIdent (d : CppDialect) (s : String) : String :=
   Pp.validIdentWith (errDirective d) false isCppReserved s
 
 /-- Shallow C++ type well-formedness check (`cpp.v` L46-56). -/
-def validTypeShallow (d : CppDialect) : QType → String :=
+private def validTypeShallow (d : CppDialect) : QType → String :=
   Pp.validTypeShallowWith (errDirective d) "one Either side must have positive size"
     (fun name nts => validIdent d (mangleStructName name nts)) (fun _ => "")
 
 /-- Render a C++ type for `d`. -/
-def ppType (d : CppDialect) (t : QType) : String :=
+private def ppType (d : CppDialect) (t : QType) : String :=
   validTypeShallow d t ++
   match d, t with
   | .upstreamBitInt, .bits 0 => "unit"
@@ -112,7 +110,7 @@ def ppType (d : CppDialect) (t : QType) : String :=
   | _, .array t' sz => s!"std::array<{ppType d t'}, {sz}>"
 
 /-- Render a C++ `struct { ... }` body. -/
-def ppStruct (d : CppDialect) (nts : QStruct) : String :=
+private def ppStruct (d : CppDialect) (nts : QStruct) : String :=
   let attr := match d with
     | .upstreamBitInt => "[[no_unique_address]] "
     | .cpp17Portable => ""
@@ -120,29 +118,73 @@ def ppStruct (d : CppDialect) (nts : QStruct) : String :=
     validIdent d n ++ attr ++ ppType d t' ++ " " ++ n ++ "; "
 
 /-- Render a C++ `typedef` for a struct type. -/
-def ppTypedef (d : CppDialect) (name : String) (nts : QStruct) : String :=
+private def ppTypedef (d : CppDialect) (name : String) (nts : QStruct) : String :=
   "typedef " ++ ppStruct d nts ++ " " ++ name ++ ";\n"
 
 /-- Render `typedef`s for all topologically sorted struct types in `ts`. -/
-def ppTypedefs (d : CppDialect) : List QType → String :=
+private def ppTypedefs (d : CppDialect) : List QType → String :=
   Pp.ppTypedefsWith (ppTypedef d)
+
+/-- Render the C++ unit literal for `d`. -/
+private def cppUnitVal : CppDialect → String
+  | .upstreamBitInt => "unit{}"
+  | .cpp17Portable => "QUnit{}"
+
+/-- Render the zero-valued C++ bitvector literal of width `w` for `d`. -/
+private def cppZeroBits : CppDialect → Nat → String
+  | .upstreamBitInt, w => s!"(unsigned _BitInt({w}))0ULL"
+  | .cpp17Portable, w => s!"QBits<{w}>\{}"
+
+/-- Render a 1-bit constant (`0` or `1`) in C++ for `d`. -/
+private def cppBit1 : CppDialect → Nat → String
+  | .upstreamBitInt, b => s!"(unsigned _BitInt(1)){b}ULL"
+  | .cpp17Portable, b => s!"QBits<1>({b})"
+
+/-- Wrap one discarded operand expression alongside a constant result. -/
+private def cppVoid (e res : String) : String :=
+  s!"((void)({e}), {res})"
+
+/-- Wrap two discarded operand expressions alongside a constant result. -/
+private def cppVoid2 (e1 e2 res : String) : String :=
+  s!"((void)({e1}), (void)({e2}), {res})"
+
+/-- Render a positive-width unary operator (`~` or `-`) in C++ for `d`. -/
+private def cppUnary (d : CppDialect) (w : Nat) (sym e1 : String) : String :=
+  match d with
+  | .upstreamBitInt => s!"((unsigned _BitInt({w}))({sym} ({e1})))"
+  | .cpp17Portable => s!"({sym}({e1}))"
+
+/-- Render a positive-width arithmetic/bitwise binary operator in C++ for `d`. -/
+private def cppArithBin (d : CppDialect) (w : Nat) (sym e1 e2 : String) : String :=
+  match d with
+  | .upstreamBitInt => s!"((unsigned _BitInt({w}))(({e1}) {sym} ({e2})))"
+  | .cpp17Portable => s!"(({e1}) {sym} ({e2}))"
+
+/-- Render a positive-width logical shift (`slu` / `sru`) in C++ for `d`. -/
+private def cppShiftBin (d : CppDialect) (w : Nat) (fn e1 e2 : String) : String :=
+  match d with
+  | .upstreamBitInt => s!"{fn}<{w}>({e1}, {e2})"
+  | .cpp17Portable => s!"({e1}).{fn}({e2})"
+
+/-- Render a `QCompare` operator symbol, optionally inverted (1-bit signed quirk). -/
+private def cppCmpOpStr (inv : Bool) : QCompare → String
+  | .lt => if inv then ">" else "<"
+  | .gt => if inv then "<" else ">"
+  | .le => if inv then ">=" else "<="
+  | .ge => if inv then "<=" else ">="
 
 mutual
   /-- Render a Quartz constant in C++ syntax for `d`. -/
-  def ppConst (d : CppDialect) : (t : QType) → t.interp → String
-    | .bits 0, _ =>
-        match d with
-        | .upstreamBitInt => "unit{}"
-        | .cpp17Portable => "QUnit{}"
+  private def ppConst (d : CppDialect) : (t : QType) → t.interp → String
+    | .bits 0, _ => cppUnitVal d
     | .bits sz, v =>
-        match d with
+        if v.toNat == 0 then cppZeroBits d sz
+        else match d with
         | .upstreamBitInt =>
-            if v.toNat == 0 then s!"(unsigned _BitInt({sz}))0ULL"
-            else if sz ≤ 64 then s!"(unsigned _BitInt({sz})){v.toNat}ULL"
+            if sz ≤ 64 then s!"(unsigned _BitInt({sz})){v.toNat}ULL"
             else s!"bitint_from_hex<{sz}>(\"{natToHex v.toNat}\")"
         | .cpp17Portable =>
-            if v.toNat == 0 then s!"QBits<{sz}>\{}"
-            else if sz ≤ 64 then s!"QBits<{sz}>(0x{natToHex v.toNat}ULL)"
+            if sz ≤ 64 then s!"QBits<{sz}>(0x{natToHex v.toNat}ULL)"
             else s!"QBits<{sz}>::fromHex(\"{natToHex v.toNat}\")"
     | .pair a b, (x, y) =>
         s!"std::make_pair({ppConst d a x}, {ppConst d b y})"
@@ -161,7 +203,7 @@ mutual
             Pp.ppArrayConstWith false (ppConst d t') v ++ " }"
 
   /-- Render C++ struct literal fields (designated for C++23, positional for C++17). -/
-  def ppStructVal (d : CppDialect) : (fs : QStruct) → QType.interpStruct fs → String
+  private def ppStructVal (d : CppDialect) : (fs : QStruct) → QType.interpStruct fs → String
     | [], _ => ""
     | [(n, t')], (v, _) =>
         match d with
@@ -175,7 +217,7 @@ mutual
 end
 
 /-- Render a C++ field/array projection or lvalue update path. -/
-def ppHole (d : CppDialect) (C : QPath) (base idx : String) : String :=
+private def ppHole (d : CppDialect) (C : QPath) (base idx : String) : String :=
   match C with
   | .hole => base
   | .pairL t1 _ => ppHole d t1 (base ++ ".first") idx
@@ -191,141 +233,110 @@ def ppHole (d : CppDialect) (C : QPath) (base idx : String) : String :=
       ppHole d t s!"at0({base}, {idxExpr})" nextIdx
 
 /-- Render a unary operator in C++. -/
-def ppUnop (d : CppDialect) {t1 t2 : QType} (op : QUnop t1 t2) (e1Str : String) : String :=
-  match d with
-  | .upstreamBitInt =>
-      match op with
-      | .isZero (n := 0) => s!"((void)({e1Str}), (unsigned _BitInt(1))1ULL)"
-      | .isZero => s!"((unsigned _BitInt(1))(! ({e1Str})))"
-      | .not (n := 0) | .opp (n := 0) => s!"((void)({e1Str}), unit\{})"
-      | .not (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(~ ({e1Str})))"
-      | .opp (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(- ({e1Str})))"
-      | .resize _ (n := 0) (m := 0) => s!"((void)({e1Str}), unit\{})"
-      | .resize _ (n := 0) (m := m + 1) =>
-          s!"((void)({e1Str}), (unsigned _BitInt({m + 1}))0ULL)"
-      | .resize _ (n := _ + 1) (m := 0) => s!"((void)({e1Str}), unit\{})"
-      | .resize false (n := _ + 1) (m := m + 1) =>
-          s!"((unsigned _BitInt({m + 1}))({e1Str}))"
-      | .resize true (n := 1) (m := m + 1) =>
-          s!"bitint_sext1<{m + 1}>({e1Str})"
-      | .resize true (n := n + 2) (m := m + 1) =>
-          s!"((unsigned _BitInt({m + 1}))((signed _BitInt({n + 2}))({e1Str})))"
-      | .left (l := l) (r := r) =>
-          s!"std::variant<{ppType d l}, {ppType d r}>(std::in_place_index<0>, {e1Str})"
-      | .right (l := l) (r := r) =>
-          s!"std::variant<{ppType d l}, {ppType d r}>(std::in_place_index<1>, {e1Str})"
-      | .slice _ 0 => s!"((void)({e1Str}), unit\{})"
-      | .slice (n := 0) _ (l + 1) =>
-          s!"((void)({e1Str}), (unsigned _BitInt({l + 1}))0ULL)"
-      | .slice (n := n + 1) s (l + 1) =>
-          s!"bitint_slice<{n + 1}, {s}, {l + 1}>({e1Str})"
-  | .cpp17Portable =>
-      match op with
-      | .isZero (n := 0) => s!"((void)({e1Str}), QBits<1>(1))"
-      | .isZero => s!"({e1Str}).isZero()"
-      | .not (n := 0) | .opp (n := 0) => s!"((void)({e1Str}), QUnit\{})"
-      | .not => s!"(~({e1Str}))"
-      | .opp => s!"(-({e1Str}))"
-      | .resize _ (n := 0) (m := 0) => s!"((void)({e1Str}), QUnit\{})"
-      | .resize _ (n := 0) (m := m + 1) => s!"((void)({e1Str}), QBits<{m + 1}>\{})"
-      | .resize _ (n := _ + 1) (m := 0) => s!"((void)({e1Str}), QUnit\{})"
-      | .resize s (n := _ + 1) (m := m + 1) =>
+private def ppUnop (d : CppDialect) {t1 t2 : QType} (op : QUnop t1 t2) (e1Str : String) : String :=
+  match op with
+  | .isZero (n := 0) => cppVoid e1Str (cppBit1 d 1)
+  | .isZero =>
+      match d with
+      | .upstreamBitInt => s!"((unsigned _BitInt(1))(! ({e1Str})))"
+      | .cpp17Portable => s!"({e1Str}).isZero()"
+  | .not (n := 0) | .opp (n := 0) | .resize _ (n := 0) (m := 0)
+  | .resize _ (n := _ + 1) (m := 0) | .slice _ 0 =>
+      cppVoid e1Str (cppUnitVal d)
+  | .not (n := n + 1) => cppUnary d (n + 1) "~" e1Str
+  | .opp (n := n + 1) => cppUnary d (n + 1) "-" e1Str
+  | .resize _ (n := 0) (m := m + 1) | .slice (n := 0) _ (m + 1) =>
+      cppVoid e1Str (cppZeroBits d (m + 1))
+  | .resize s (n := n + 1) (m := m + 1) =>
+      match d with
+      | .upstreamBitInt =>
+          if !s then s!"((unsigned _BitInt({m + 1}))({e1Str}))"
+          else match n with
+            | 0 => s!"bitint_sext1<{m + 1}>({e1Str})"
+            | k + 1 => s!"((unsigned _BitInt({m + 1}))((signed _BitInt({k + 2}))({e1Str})))"
+      | .cpp17Portable =>
           s!"({e1Str}).resize<{if s then "true" else "false"}, {m + 1}>()"
-      | .left (l := l) (r := r) =>
-          s!"std::variant<{ppType d l}, {ppType d r}>(std::in_place_index<0>, {e1Str})"
-      | .right (l := l) (r := r) =>
-          s!"std::variant<{ppType d l}, {ppType d r}>(std::in_place_index<1>, {e1Str})"
-      | .slice _ 0 => s!"((void)({e1Str}), QUnit\{})"
-      | .slice (n := 0) _ (l + 1) => s!"((void)({e1Str}), QBits<{l + 1}>\{})"
-      | .slice (n := _ + 1) s (l + 1) => s!"({e1Str}).slice<{s}, {l + 1}>()"
+  | .left (l := l) (r := r) =>
+      s!"std::variant<{ppType d l}, {ppType d r}>(std::in_place_index<0>, {e1Str})"
+  | .right (l := l) (r := r) =>
+      s!"std::variant<{ppType d l}, {ppType d r}>(std::in_place_index<1>, {e1Str})"
+  | .slice (n := n + 1) s (l + 1) =>
+      match d with
+      | .upstreamBitInt => s!"bitint_slice<{n + 1}, {s}, {l + 1}>({e1Str})"
+      | .cpp17Portable => s!"({e1Str}).slice<{s}, {l + 1}>()"
 
 /-- Render a binary operator in C++. -/
-def ppBinop (d : CppDialect) {t1 t2 t3 : QType}
+private def ppBinop (d : CppDialect) {t1 t2 t3 : QType}
     (op : QBinop t1 t2 t3) (e1Str e2Str : String) : String :=
-  match d with
-  | .upstreamBitInt =>
-      match op with
-      | .add (n := 0) | .sub (n := 0) | .and (n := 0) | .or (n := 0) | .xor (n := 0)
-      | .slu (n := 0) | .sru (n := 0) | .srs (n := 0) =>
-          s!"((void)({e1Str}), (void)({e2Str}), unit\{})"
-      | .add (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) + ({e2Str})))"
-      | .sub (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) - ({e2Str})))"
-      | .and (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) & ({e2Str})))"
-      | .or (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) | ({e2Str})))"
-      | .xor (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) ^ ({e2Str})))"
-      | .slu (n := n + 1) => s!"slu<{n + 1}>({e1Str}, {e2Str})"
-      | .sru (n := n + 1) => s!"sru<{n + 1}>({e1Str}, {e2Str})"
-      | .srs (n := 1) => s!"srs1({e1Str}, {e2Str})"
-      | .srs (n := n + 2) => s!"srs<{n + 2}>({e1Str}, {e2Str})"
-      | .mul (z := 0) => s!"((void)({e1Str}), (void)({e2Str}), unit\{})"
-      | .mul (n := 0) (z := z + 1) | .mul (m := 0) (z := z + 1) =>
-          s!"((void)({e1Str}), (void)({e2Str}), (unsigned _BitInt({z + 1}))0ULL)"
-      | .mul (n := _ + 1) (m := _ + 1) (z := z + 1) =>
+  match op with
+  | .add (n := 0) | .sub (n := 0) | .and (n := 0) | .or (n := 0) | .xor (n := 0)
+  | .slu (n := 0) | .sru (n := 0) | .srs (n := 0) | .mul (z := 0)
+  | .app (n := 0) (m := 0) =>
+      cppVoid2 e1Str e2Str (cppUnitVal d)
+  | .add (n := n + 1) => cppArithBin d (n + 1) "+" e1Str e2Str
+  | .sub (n := n + 1) => cppArithBin d (n + 1) "-" e1Str e2Str
+  | .and (n := n + 1) => cppArithBin d (n + 1) "&" e1Str e2Str
+  | .or (n := n + 1) => cppArithBin d (n + 1) "|" e1Str e2Str
+  | .xor (n := n + 1) => cppArithBin d (n + 1) "^" e1Str e2Str
+  | .slu (n := n + 1) => cppShiftBin d (n + 1) "slu" e1Str e2Str
+  | .sru (n := n + 1) => cppShiftBin d (n + 1) "sru" e1Str e2Str
+  | .srs (n := n + 1) =>
+      match d with
+      | .upstreamBitInt =>
+          match n with
+          | 0 => s!"srs1({e1Str}, {e2Str})"
+          | k + 1 => s!"srs<{k + 2}>({e1Str}, {e2Str})"
+      | .cpp17Portable => s!"({e1Str}).srs({e2Str})"
+  | .mul (n := 0) (z := z + 1) | .mul (m := 0) (z := z + 1) =>
+      cppVoid2 e1Str e2Str (cppZeroBits d (z + 1))
+  | .mul (n := _ + 1) (m := m + 1) (z := z + 1) =>
+      match d with
+      | .upstreamBitInt =>
           s!"((unsigned _BitInt({z + 1}))((unsigned _BitInt({z + 1}))({e1Str}) * " ++
           s!"(unsigned _BitInt({z + 1}))({e2Str})))"
-      | .eqBits (n := 0) =>
-          s!"((void)({e1Str}), (void)({e2Str}), (unsigned _BitInt(1))1ULL)"
-      | .eqBits (n := _ + 1) => s!"((unsigned _BitInt(1))(({e1Str}) == ({e2Str})))"
-      | .compare _ c (n := 0) =>
-          let b := match c with | .le | .ge => 1 | .lt | .gt => 0
-          s!"((void)({e1Str}), (void)({e2Str}), (unsigned _BitInt(1)){b}ULL)"
-      | .compare true c (n := 1) =>
-          let opStr := match c with
-            | .lt => ">" | .gt => "<" | .le => ">=" | .ge => "<="
-          s!"((unsigned _BitInt(1))(({e1Str}) {opStr} ({e2Str})))"
-      | .compare false c (n := _ + 1) =>
-          let opStr := match c with
-            | .lt => "<" | .gt => ">" | .le => "<=" | .ge => ">="
-          s!"((unsigned _BitInt(1))(({e1Str}) {opStr} ({e2Str})))"
-      | .compare true c (n := n + 2) =>
-          let opStr := match c with
-            | .lt => "<" | .gt => ">" | .le => "<=" | .ge => ">="
-          let e1S := s!"((signed _BitInt({n + 2}))({e1Str}))"
-          let e2S := s!"((signed _BitInt({n + 2}))({e2Str}))"
-          s!"((unsigned _BitInt(1))({e1S} {opStr} {e2S}))"
-      | .mkPair => s!"std::make_pair({e1Str}, {e2Str})"
-      | .app (n := 0) (m := 0) => s!"((void)({e1Str}), (void)({e2Str}), unit\{})"
-      | .app (n := 0) (m := _ + 1) => s!"((void)({e1Str}), ({e2Str}))"
-      | .app (n := _ + 1) (m := 0) => s!"((void)({e2Str}), ({e1Str}))"
-      | .app (n := n + 1) (m := m + 1) =>
-          let tot := n + 1 + (m + 1)
-          s!"((unsigned _BitInt({tot}))((((unsigned _BitInt({tot}))({e2Str})) << " ++
-          s!"{n + 1}) | (unsigned _BitInt({tot}))({e1Str})))"
-  | .cpp17Portable =>
-      match op with
-      | .add (n := 0) | .sub (n := 0) | .and (n := 0) | .or (n := 0) | .xor (n := 0)
-      | .slu (n := 0) | .sru (n := 0) | .srs (n := 0) =>
-          s!"((void)({e1Str}), (void)({e2Str}), QUnit\{})"
-      | .add => s!"(({e1Str}) + ({e2Str}))"
-      | .sub => s!"(({e1Str}) - ({e2Str}))"
-      | .and => s!"(({e1Str}) & ({e2Str}))"
-      | .or => s!"(({e1Str}) | ({e2Str}))"
-      | .xor => s!"(({e1Str}) ^ ({e2Str}))"
-      | .slu => s!"({e1Str}).slu({e2Str})"
-      | .sru => s!"({e1Str}).sru({e2Str})"
-      | .srs => s!"({e1Str}).srs({e2Str})"
-      | .mul (z := 0) => s!"((void)({e1Str}), (void)({e2Str}), QUnit\{})"
-      | .mul (n := 0) (z := z + 1) | .mul (m := 0) (z := z + 1) =>
-          s!"((void)({e1Str}), (void)({e2Str}), QBits<{z + 1}>\{})"
-      | .mul (n := _ + 1) (m := m + 1) (z := z + 1) =>
-          s!"({e1Str}).mul<{m + 1}, {z + 1}>({e2Str})"
-      | .eqBits (n := 0) => s!"((void)({e1Str}), (void)({e2Str}), QBits<1>(1))"
-      | .eqBits => s!"({e1Str}).eqBits({e2Str})"
-      | .compare _ c (n := 0) =>
-          let b := match c with | .le | .ge => 1 | .lt | .gt => 0
-          s!"((void)({e1Str}), (void)({e2Str}), QBits<1>({b}))"
-      | .compare signed c (n := _ + 1) =>
+      | .cpp17Portable => s!"({e1Str}).mul<{m + 1}, {z + 1}>({e2Str})"
+  | .eqBits (n := 0) => cppVoid2 e1Str e2Str (cppBit1 d 1)
+  | .eqBits (n := _ + 1) =>
+      match d with
+      | .upstreamBitInt => s!"((unsigned _BitInt(1))(({e1Str}) == ({e2Str})))"
+      | .cpp17Portable => s!"({e1Str}).eqBits({e2Str})"
+  | .compare _ c (n := 0) =>
+      let b := match c with | .le | .ge => 1 | .lt | .gt => 0
+      cppVoid2 e1Str e2Str (cppBit1 d b)
+  | .compare signed c (n := n + 1) =>
+      match d with
+      | .upstreamBitInt =>
+          if !signed then
+            s!"((unsigned _BitInt(1))(({e1Str}) {cppCmpOpStr false c} ({e2Str})))"
+          else match n with
+          | 0 => s!"((unsigned _BitInt(1))(({e1Str}) {cppCmpOpStr true c} ({e2Str})))"
+          | k + 1 =>
+              let e1S := s!"((signed _BitInt({k + 2}))({e1Str}))"
+              let e2S := s!"((signed _BitInt({k + 2}))({e2Str}))"
+              s!"((unsigned _BitInt(1))({e1S} {cppCmpOpStr false c} {e2S}))"
+      | .cpp17Portable =>
           let cStr := match c with
             | .lt => "QCmp::Lt" | .gt => "QCmp::Gt" | .le => "QCmp::Le" | .ge => "QCmp::Ge"
           s!"({e1Str}).cmp<{if signed then "true" else "false"}, {cStr}>({e2Str})"
-      | .mkPair => s!"std::make_pair({e1Str}, {e2Str})"
-      | .app (n := 0) (m := 0) => s!"((void)({e1Str}), (void)({e2Str}), QUnit\{})"
-      | .app (n := 0) (m := _ + 1) => s!"((void)({e1Str}), {e2Str})"
-      | .app (n := _ + 1) (m := 0) => s!"((void)({e2Str}), {e1Str})"
-      | .app (n := _ + 1) (m := m + 1) => s!"({e1Str}).app<{m + 1}>({e2Str})"
+  | .mkPair => s!"std::make_pair({e1Str}, {e2Str})"
+  | .app (n := 0) (m := _ + 1) =>
+      match d with
+      | .upstreamBitInt => s!"((void)({e1Str}), ({e2Str}))"
+      | .cpp17Portable => s!"((void)({e1Str}), {e2Str})"
+  | .app (n := _ + 1) (m := 0) =>
+      match d with
+      | .upstreamBitInt => s!"((void)({e2Str}), ({e1Str}))"
+      | .cpp17Portable => s!"((void)({e2Str}), {e1Str})"
+  | .app (n := n + 1) (m := m + 1) =>
+      match d with
+      | .upstreamBitInt =>
+          let tot := n + 1 + (m + 1)
+          s!"((unsigned _BitInt({tot}))((((unsigned _BitInt({tot}))({e2Str})) << " ++
+          s!"{n + 1}) | (unsigned _BitInt({tot}))({e1Str})))"
+      | .cpp17Portable => s!"({e1Str}).app<{m + 1}>({e2Str})"
 
 /-- Render a combinational `QExpr` in C++. -/
-def ppExpr (d : CppDialect) : {t : QType} → QExpr QVar QFnName t → String
+private def ppExpr (d : CppDialect) : {t : QType} → QExpr QVar QFnName t → String
   | t, .const c => ppConst d t c
   | _, .var x => x
   | _, .get p r i => ppHole d p (ppExpr d r) (ppExpr d i)
@@ -335,7 +346,7 @@ def ppExpr (d : CppDialect) : {t : QType} → QExpr QVar QFnName t → String
   | _, .call f e1 => s!"{f}({ppExpr d e1})"
 
 /-- Render an extended `QEExpr` statement block in C++. -/
-def ppEExpr (d : CppDialect) (ind : String) :
+private def ppEExpr (d : CppDialect) (ind : String) :
     {t : QType} → QEExpr QVar QFnName t → String → Nat → String × Nat
   | _, .ret exp, outVar, id => (s!"{ind}{outVar} = {ppExpr d exp};", id)
   | _, .letE nameHint a body, outVar, id =>
@@ -379,7 +390,7 @@ def ppEExpr (d : CppDialect) (ind : String) :
       (s!"{ind}{outVar} = {ppExpr d es};\n{ind}{lhs} = {ppExpr d v};", id)
 
 /-- Render one C++ function. -/
-def ppFn (d : CppDialect) {a b : QType} (fname argname : String)
+private def ppFn (d : CppDialect) {a b : QType} (fname argname : String)
     (fnBody : QVar a → QEExpr QVar QFnName b) : String :=
   let (body, _) := ppEExpr d "  " (fnBody argname) (fname ++ "_out") 0
   let unusedArg := s!"  (void){argname};\n"
@@ -388,11 +399,11 @@ def ppFn (d : CppDialect) {a b : QType} (fname argname : String)
   unusedArg ++ outInit ++ "\n" ++ body ++ s!"\n  return {fname}_out;\n}\n"
 
 /-- Render an entire `QFns` telescope in C++. -/
-def ppFns (d : CppDialect) {a b : QType} : QFns QVar QFnName a b → String :=
+private def ppFns (d : CppDialect) {a b : QType} : QFns QVar QFnName a b → String :=
   Pp.ppFnsWith "static " (ppFn d)
 
 /-- Shared `at0` bounds-checked array indexing C++ helper block. -/
-def cppAt0Helpers : List String := [
+private def cppAt0Helpers : List String := [
   "template <typename T, std::size_t N>",
   "T& at0(std::array<T, N>& arr, std::size_t idx) {",
   "  if constexpr (N > 0) { if (idx < N) return arr[idx]; }",
@@ -409,7 +420,7 @@ def cppAt0Helpers : List String := [
 
 /-- Upstream C++23 `_BitInt` prelude matching `cpp.v` L234-275 with UB-free `slice`/1-bit/`>64`-bit
 helpers. -/
-def cppUpstreamPrelude : String :=
+private def cppUpstreamPrelude : String :=
   String.intercalate "\n" ([
     "// Generated from LeanQbe Quartz (upstream cpp.v parity mode)",
     "#include <variant>",
@@ -483,7 +494,7 @@ def cppUpstreamPrelude : String :=
   ])
 
 /-- Portable ISO C++17 arbitrary-width `QBits<N>` & `QUnit` runtime prelude. -/
-def cpp17Prelude : String :=
+private def cpp17Prelude : String :=
   String.intercalate "\n" ([
     "// Generated from LeanQbe Quartz (ISO C++17 portable mode)",
     "#include <array>",
@@ -685,7 +696,7 @@ def cpp17Prelude : String :=
   ] ++ cppAt0Helpers)
 
 /-- Emit prelude + sorted struct typedefs + `QFns` definitions for `d`. -/
-def ppRaw (d : CppDialect) {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public def ppRaw (d : CppDialect) {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   let prelude := match d with
     | .upstreamBitInt => cppUpstreamPrelude
     | .cpp17Portable => cpp17Prelude
@@ -693,29 +704,29 @@ def ppRaw (d : CppDialect) {a b : QType} (fs : QFns QVar QFnName a b) : String :
   prelude ++ "\n" ++ typedefs ++ "\n" ++ ppFns d fs
 
 /-- Simplify via `QFns.simplifyForEmit` and emit C++ for `d`. -/
-def ppDialect (d : CppDialect) {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public def ppDialect (d : CppDialect) {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   ppRaw d (QFns.simplifyForEmit fs)
 
 /-- Upstream-faithful `cpp.pp` (using `unsigned _BitInt(N)`). -/
-abbrev ppUpstream {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public abbrev ppUpstream {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   ppDialect .upstreamBitInt fs
 
 /-- Raw upstream emitter without `QFns.simplifyForEmit`. -/
-abbrev ppUpstreamRaw {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public abbrev ppUpstreamRaw {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   ppRaw .upstreamBitInt fs
 
 /-- Portable ISO C++17 emitter (`g++ -std=c++17 -Wall -Wextra -Werror` compatible). -/
-abbrev ppCpp17 {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public abbrev ppCpp17 {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   ppDialect .cpp17Portable fs
 
 /-- Wrap the final `QFns.retFn` output in `QEExpr.pack` (`cpp.wrap_pack`). -/
-def wrapPack {var : QType → Type} {fn : QType → QType → Type} {a b : QType} :
+public def wrapPack {var : QType → Type} {fn : QType → QType → Type} {a b : QType} :
     QFns var fn a b → QFns var fn a (.bits b.size)
   | .letFn fh ah f cont => .letFn fh ah f (fun fVal => wrapPack (cont fVal))
   | .retFn fh ah f =>
       .retFn fh ah (fun va => .bind "res" (f va) (fun vb => QEExpr.pack b (.var vb)))
 
-def upstreamHexPrinter : String :=
+private def upstreamHexPrinter : String :=
   String.intercalate "\n" [
     "#include <cstdint>",
     "#include <iostream>",
@@ -735,7 +746,7 @@ def upstreamHexPrinter : String :=
     "}"
   ]
 
-def cpp17HexPrinter : String :=
+private def cpp17HexPrinter : String :=
   String.intercalate "\n" [
     "#include <iostream>",
     "inline void print_hex(QUnit x) { (void)x; std::cout << \"0'h0\\n\"; }",
@@ -758,7 +769,7 @@ def cpp17HexPrinter : String :=
   ]
 
 /-- Shared combinational C++ test driver wrapper. -/
-def ppTestDriverWith (d : CppDialect) (hexPrinter argExpr : String) {a b : QType}
+private def ppTestDriverWith (d : CppDialect) (hexPrinter argExpr : String) {a b : QType}
     (fs : QFns QVar QFnName a b) : String :=
   let fname := getRetFname fs
   ppDialect d (wrapPack fs) ++ "\n" ++ hexPrinter ++ "\n" ++
@@ -766,17 +777,17 @@ def ppTestDriverWith (d : CppDialect) (hexPrinter argExpr : String) {a b : QType
   ");\n  print_hex(res);\n  return 0;\n}\n"
 
 /-- Upstream `cpp.pp_test_driver`: packs output and prints `<width>'h<hex>`. -/
-def ppUpstreamTestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public def ppUpstreamTestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   ppTestDriverWith .upstreamBitInt upstreamHexPrinter "{}" fs
 
 /-- Portable ISO C++17 combinational test driver printing `<width>'h<hex>`. -/
-def ppCpp17TestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
+public def ppCpp17TestDriver {a b : QType} (fs : QFns QVar QFnName a b) : String :=
   ppTestDriverWith .cpp17Portable cpp17HexPrinter (ppConst .cpp17Portable a a.default) fs
 
 /-- Portable ISO C++17 cycle-by-cycle simulator driver for a `QSeqModule`.
 Emits `m.step` alongside `wrapPack`-style `pack_state`/`pack_out` helpers and
 prints `<State.size>'h<state_hex> <Out.size>'h<out_hex>` per input cycle. -/
-def ppSeqCpp17Driver {In State Out : QType} (m : QSeqModule In State Out)
+public def ppSeqCpp17Driver {In State Out : QType} (m : QSeqModule In State Out)
     (inputs : List In.interp) : String :=
   let stepFns := QFns.simplifyForEmit (m.step QVar QFnName)
   let stepName := getRetFname stepFns
@@ -812,51 +823,42 @@ def ppSeqCpp17Driver {In State Out : QType} (m : QSeqModule In State Out)
 
 end EmitCpp
 
-end
-
 /-! ## Soundness of `wrapPack` (`<= std3`) -/
-
-public section
 
 namespace EmitCpp
 
-theorem validIdent_dollar_rejected (d : CppDialect) : validIdent d "a$b" ≠ "" := by
+public theorem validIdent_dollar_rejected (d : CppDialect) : validIdent d "a$b" ≠ "" := by
   cases d <;> decide
 
-theorem wrapPack_interp {a b : QType} :
+public theorem wrapPack_interp {a b : QType} :
     (fs : QFns QType.interp QType.interpFn a b) → (x : a.interp) →
     (wrapPack fs).interp x = b.pack (fs.interp x)
   | .letFn _ _ body cont, x =>
       wrapPack_interp (cont (fun v => (body v).interp)) x
-  | .retFn _ _ body, x => by
-      simp only [wrapPack, QFns.interp, QEExpr.interp]
-      exact interp_eexpr_pack b (.var (body x).interp)
+  | .retFn _ _ body, x =>
+      interp_eexpr_pack b (.var (body x).interp)
 
-theorem wrapPack_simplifyForEmit_interp {a b : QType}
+public theorem wrapPack_simplifyForEmit_interp {a b : QType}
     (fs : QFns QType.interp QType.interpFn a b) (x : a.interp) :
     (QFns.simplifyForEmit (wrapPack fs)).interp x = b.pack (fs.interp x) := by
   rw [QFns.interp_simplifyForEmit, wrapPack_interp]
 
 private theorem wrapPack_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {a b : QType} :
-    {Γf : QFnCtx fn1 fn2} →
-    {fs1 : QFns var1 fn1 a b} → {fs2 : QFns var2 fn2 a b} →
-    QFnsRel Γf fs1 fs2 → QFnsRel Γf (wrapPack fs1) (wrapPack fs2)
-  | _, _, _, .letFn fnH argH hbody hcont =>
-      .letFn fnH argH hbody (fun f1 f2 => wrapPack_rel (hcont f1 f2))
-  | _, _, _, .retFn fnH argH hbody =>
-      .retFn fnH argH fun x1 x2 =>
-        .bind "res" (hbody x1 x2) fun _ _ =>
-          QEExprRel.pack b (.var (.head _))
+    {a b : QType} {Γf : QFnCtx fn1 fn2}
+    {fs1 : QFns var1 fn1 a b} {fs2 : QFns var2 fn2 a b}
+    (h : QFnsRel Γf fs1 fs2) : QFnsRel Γf (wrapPack fs1) (wrapPack fs2) := by
+  induction h with
+  | letFn fnH argH hbody _ ih => exact .letFn fnH argH hbody ih
+  | retFn fnH argH hbody =>
+      exact .retFn fnH argH fun x1 x2 =>
+        .bind "res" (hbody x1 x2) fun _ _ => QEExprRel.pack _ (.var (.head _))
 
-theorem wrapPack_wf {a b : QType}
+public theorem wrapPack_wf {a b : QType}
     (fs : ∀ var fn, QFns var fn a b) (hwf : QFns.Wf fs) :
     QFns.Wf (fun var fn => wrapPack (fs var fn)) := by
   intro var1 var2 fn1 fn2
   exact wrapPack_rel (hwf var1 var2 fn1 fn2)
 
 end EmitCpp
-
-end
 
 end LeanQbe.T.Examples.Quartz.Emit
