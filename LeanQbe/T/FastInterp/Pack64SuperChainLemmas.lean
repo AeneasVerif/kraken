@@ -247,6 +247,21 @@ public theorem set_lt_of_safe {P : Prog} {pc : USize} {hi mem : ByteArray} {d : 
     {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size} {ins : Instr}
     (_ : VM.InstrSafe P ⟨pc, Frame.set hi d v hd hhi, mem, [],
       0⟩ ins) : (Frame.set hi d v hd hhi).size < USize.size := chain_set_lt
+public theorem st4_lt_of_safe {P : Prog} {pc : USize} {hi mem : ByteArray} {a : USize} {v : UInt64}
+    {ha : a.toNat + 3 < mem.size} {hmem : mem.size < USize.size} {ins : Instr}
+    (_ : VM.InstrSafe P ⟨pc, hi, st4 mem a v ha hmem, [],
+      0⟩ ins) : (st4 mem a v ha hmem).size < USize.size := st4_size_lt
+public theorem if_bne2_eq {a a' b b' : UInt64} {t f : USize} (ha : a = a') (hb : b = b') :
+    (if (a != b) = true then t else f) = (if (a' != b') = true then t else f) := by
+  subst ha; subst hb; rfl
+public theorem if_and_bne_eq {a a' m : UInt64} {t f : USize} (ha : a = a') :
+    (if ((a &&& m) != 0) = true then t else f) =
+      (if ((a' &&& m) != 0) = true then t else f) := by
+  subst ha; rfl
+public theorem if_and_beq_eq {a a' m : UInt64} {t f : USize} (ha : a = a') :
+    (if ((a &&& m) == 0) = true then t else f) =
+      (if ((a' &&& m) == 0) = true then t else f) := by
+  subst ha; rfl
 public theorem st8_lt_of_safe {P : Prog} {pc : USize} {hi mem : ByteArray} {a : USize} {v : UInt64}
     {ha : a.toNat + 7 < mem.size} {hmem : mem.size < USize.size} {ins : Instr}
     (_ : VM.InstrSafe P ⟨pc, hi, st8 mem a v ha hmem, [],
@@ -326,7 +341,7 @@ private theorem pair_bankSteps {P : Prog} {pp : PackedProg} (hchk : checkPacked 
     (hinfo.2.2.2.trans (decodeBaseWord_off_eq hpcB.symm hf1' hf1 hz)) haux1
   have hbh1 := hbh.next hstep1
   obtain ⟨hcr2, hstep2⟩ := step_base_one hbh1.bankSafe
-    ((baseWord_code_at_off hchk hw hbh1.bankSafe.hpc hinfo.2.1 hinfo.2.2.1).trans
+    ((baseWord_code_at_off hchk hw hbh1.bankSafe.hpc hinfo.2.1 hinfo.2.2.1 hInv.1).trans
       (decodeBaseWord_off_eq ho2.symm hinfo.2.1 hf2 hz)) haux2
   refine ⟨hbh1.bankSafe, hcr1, hstep1, hcr2, hstep2,
     PackedStepRel.trans hs hstep1 _ (PackedStepRel.one hbh1.bankSafe _ hstep2), fun hbr2 => ?_⟩
@@ -348,8 +363,8 @@ private theorem triple_bankSteps {P : Prog} {pp : PackedProg} (hchk : checkPacke
         .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
     (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩
       hmem1 hhi1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
-      (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1) (hInv.h2 haux1) =
-        .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
+      (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
+        (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
     (haux3 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩
       hmem2 hhi2 superNilPoolOk false (fun hm => Bool.noConfusion hm)
       (decodeBaseWord k3 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
@@ -388,11 +403,11 @@ private theorem triple_bankSteps {P : Prog} {pp : PackedProg} (hchk : checkPacke
     (hinfo.2.2.2.2.2.trans (decodeBaseWord_off_eq hpcB.symm hf1' hf1 hz)) haux1
   have hbh1 := hbh.next hstep1
   obtain ⟨hcr2, hstep2⟩ := step_base_one hbh1.bankSafe
-    ((baseWord_code_at_off hchk hw hbh1.bankSafe.hpc hinfo.2.1 hinfo.2.2.2.1).trans
+    ((baseWord_code_at_off hchk hw hbh1.bankSafe.hpc hinfo.2.1 hinfo.2.2.2.1 hInv.1).trans
       (decodeBaseWord_off_eq ho2.symm hinfo.2.1 hf2 hz)) haux2
   have hbh2 := hbh1.next hstep2
   obtain ⟨hcr3, hstep3⟩ := step_base_one hbh2.bankSafe
-    ((baseWord_code_at_off hchk hw hbh2.bankSafe.hpc hinfo.2.2.1 hinfo.2.2.2.2.1).trans
+    ((baseWord_code_at_off hchk hw hbh2.bankSafe.hpc hinfo.2.2.1 hinfo.2.2.2.2.1 hInv.2.1).trans
       (decodeBaseWord_off_eq ho3.symm hinfo.2.2.1 hf3 hz)) haux3
   refine ⟨hbh1.bankSafe, hbh2.bankSafe, hcr1, hstep1, hcr2, hstep2, hcr3, hstep3,
     PackedStepRel.trans hs hstep1 _ (PackedStepRel.trans hbh1.bankSafe hstep2 _ (PackedStepRel.one
@@ -925,8 +940,8 @@ public theorem chain2_ft_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
     (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
-        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) (hInv.h2 haux1) =
-          .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
+        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
+          (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
     (hhiEq : hi2 = hiOut) (hmemEq : mem2 = memOut) :
     PackStepSpec P pcByte hi mem bank (.next (pcByte + 16) hiOut memOut bank) := by
   have hpcB := packHaltsByte_pcByte (checkPacked_sound hchk).1 hpB
@@ -971,8 +986,8 @@ public theorem chain2_br_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
     (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
-        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) (hInv.h2 haux1) =
-          .next pc2 hi2 mem2 ⟨[], [], 0, 0⟩)
+        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
+          (hInv.h2 haux1) = .next pc2 hi2 mem2 ⟨[], [], 0, 0⟩)
     (cond : Prop) [Decidable cond]
     (hpcEq : pc2 = if cond then (simm w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1 >>>
       3).toUSize else (pcByte >>> 3) + 2) :
@@ -1040,13 +1055,14 @@ public theorem chain3_ft_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
     (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
-        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1) (hInv.h2 haux1) =
-          .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
+        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
+          (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
     (haux3 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0,
       0⟩ hmem2 hhi2 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
         (decodeBaseWord k3 w (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1)
-          (hInv.h3 hhi1 hmem1 haux1 haux2) = .next ((pcByte >>> 3) + 3) hi3 mem3 ⟨[], [], 0, 0⟩)
+          (hInv.h3 hhi1 hmem1 haux1 haux2) = .next ((pcByte >>> 3) + 3) hi3 mem3
+            ⟨[], [], 0, 0⟩)
     (hhiEq : hi3 = hiOut) (hmemEq : mem3 = memOut) :
     PackStepSpec P pcByte hi mem bank (.next (pcByte + 24) hiOut memOut bank) := by
   have hpcB := packHaltsByte_pcByte (checkPacked_sound hchk).1 hpB
@@ -1071,8 +1087,8 @@ public theorem chain3_jmp_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked
     (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
-        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1) (hInv.h2 haux1) =
-          .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩) :
+        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
+          (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩) :
     PackStepSpec P pcByte hi mem bank (.next (simm w (pcByte + 16) hInv.props.2.2.2.2.2
       hInv.props.2.2.1).toUSize hi2 mem2 bank) := by
   obtain ⟨_, _, _, _, _, _, _, _, hrel, hal⟩ :=
@@ -1098,8 +1114,8 @@ public theorem chain3_br_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
     (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
       0⟩ hmem1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
-        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1) (hInv.h2 haux1) =
-          .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
+        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
+          (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩)
     (haux3 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0,
       0⟩ hmem2 hhi2 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
@@ -1216,8 +1232,8 @@ public theorem chain3_skip3_st_sound {P : Prog} {pp : PackedProg} (hchk : checkP
     (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi1 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
-        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1) (hInv.h2 haux1) =
-          .next ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0, 0⟩)
+        (decodeBaseWord k2 w (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1)
+          (hInv.h2 haux1) = .next ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0, 0⟩)
     (haux3 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 2) hi2 mem ⟨[], [], 0,
       0⟩ hInv.props.2.1 hhi2 superNilPoolOk
       false (fun hm => Bool.noConfusion hm)
@@ -1230,8 +1246,8 @@ public theorem chain3_skip3_st_sound {P : Prog} {pp : PackedProg} (hchk : checkP
     PackStepSpec P pcByte hi mem bank (.next (pcByte + 24) hi memOut bank) := by
   subst hw; have hm := (checkPacked_sound hchk).1; have hpcB := packHaltsByte_pcByte hm hpB
   obtain ⟨hc1, hc2, hcr0, hstep0, hcr1, hstep1, hcr2, hstep2, _, _⟩ :=
-    triple_bankSteps hchk rfl hpB hInv hOp hdesc hhi1 hInv.props.2.1 hhi2 hInv.props.2.1 haux1 haux2
-      haux3
+    triple_bankSteps hchk rfl hpB hInv hOp hdesc hhi1 hInv.props.2.1 hhi2 hInv.props.2.1 haux1
+      haux2 haux3
   have hpc0 : (pcByte >>> 3).toNat < P.code.size := (packHaltsByte_bankSafe hm hpB).hpc
   have hdescW : superDescOfOp?
       (pp.words[(pcByte >>> 3).toNat * 8]'(words_mul8_lt hm hpc0)) =
@@ -1780,5 +1796,187 @@ public theorem execSup52_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
   exact chain2_ft_sound hchk hw hpB hInv hOp rfl hhi1 hInv.props.2.1 haux1
     (aux_step2 (aux_ld8 (hhi := hhi1) (hmem := hInv.props.2.1) hs2))
     (cset2_congr rfl (cld8_congr haEq)) rfl
+
+private theorem ps1_off_eq_ss1 {w : ByteArray} {o1 o2 : USize} (heq : o1 = o2)
+    (h1 : o1.toNat + 8 ≤ w.size) (h2 : o2.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) :
+    ps1 w o1 h1 hz = ss1 w o2 h2 hz := by subst heq; rfl
+
+private theorem pb2_off_eq_sb2 {w : ByteArray} {o1 o2 : USize} (heq : o1 = o2)
+    (h1 : o1.toNat + 8 ≤ w.size) (h2 : o2.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) :
+    pb2 w o1 h1 hz = sb2 w o2 h2 hz := by subst heq; rfl
+
+private theorem pimm_off_eq_simm {w : ByteArray} {o1 o2 : USize} (heq : o1 = o2)
+    (h1 : o1.toNat + 8 ≤ w.size) (h2 : o2.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) :
+    pimm w o1 h1 hz = simm w o2 h2 hz := by subst heq; rfl
+
+private theorem ugetUInt64LE_u8_congr {consts : ByteArray} {a b : UInt8} (heq : a = b)
+    (ha : (a.toUSize * 8).toNat + 8 ≤ consts.size)
+    (hb : (b.toUSize * 8).toNat + 8 ≤ consts.size) :
+    consts.ugetUInt64LE (a.toUSize * 8) ha = consts.ugetUInt64LE (b.toUSize * 8) hb := by
+  subst heq; rfl
+
+/-- Soundness combinator for `ld4x ; jtstC8` (`op 143`, second word decodes `op 50` via
+`pp.consts`). -/
+public theorem chain2_ld4x_jtstC8_sound {P : Prog} {pp : PackedProg}
+    (hchk : checkPacked P pp = true) {consts w : ByteArray} (hc : consts = pp.consts)
+    (hw : w = pp.words) {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2C8Inv consts w pcByte hi mem .ld4x 50 .pairD1EqS1)
+    (hOp : pb0 w hInv.props.2.2.2.1 = 143) :
+    PackStepOutSpec P w pcByte hi mem bank
+      (execSup143 consts w pcByte hi mem hInv fun pc' hi' mem' => .next pc' hi' mem' bank) := by
+  subst hc; subst hw
+  have hm := (checkPacked_sound hchk).1
+  have hbh := packHaltsByte_bankHalts hm hpB
+  have hs := hbh.bankSafe
+  have hpcB := packHaltsByte_pcByte hm hpB
+  have hf1 := hInv.props.2.2.2.1
+  have hf2 := hInv.props.2.2.2.2
+  have hz := hInv.props.2.2.1
+  have hf1' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := hpcB ▸ hf1
+  have hd' : ∃ desc, superDescOfOp? (@pb0 pp.words ((pcByte >>> 3) * 8) hf1') = some desc ∧
+      desc.shape = .pair .ld4x .jtstC8 :=
+    ⟨⟨143, .pair .ld4x .jtstC8, .pairD1EqS1, 0⟩, by
+      rw [pb0_off_eq hpcB.symm hf1' hf1, hOp]; rfl, rfl⟩
+  have hinfo := superPair_info hchk rfl hs.hpc hf1' hd'
+  have ho2 : pcByte + (8 : USize) = ((pcByte >>> 3) + (1 : USize)) * 8 := by
+    rw [pack_pcByte_add8_u, ← hpcB]
+  have haux1 := aux_ld4x (hhi := hInv.props.1) (hmem := hInv.props.2.1) hInv.h1
+  obtain ⟨_, hstep1⟩ := step_base_one hs
+    (hinfo.2.2.2.trans (decodeBaseWord_off_eq hpcB.symm hf1' hf1 hz)) haux1
+  have hbh1 := hbh.next hstep1
+  have hs1 := hbh1.bankSafe
+  have hdec2 := decodeWord_of_checkPacked_base hchk hs1.hpc (by rw [hinfo.2.2.1]; decide)
+  have hcode2 := dec_op50 hinfo.2.2.1 hdec2
+  have hal2 := u32_and7_eq_zero_shr3_mul8 (imm32 := simm pp.words (pcByte + 8) hf2 hz) (by
+    rw [simm_off_eq ho2 hf2 hinfo.2.1 hz]
+    exact dec_op50_align hinfo.2.2.1 hdec2)
+  let v1 := ld4 mem (Frame.get hi (ss2 pp.words pcByte hf1 hz) hInv.h1.2.1 hInv.props.1 +
+    (Frame.get hi (ss3 pp.words pcByte hf1 hz) hInv.h1.2.2.1 hInv.props.1 <<< 2) +
+    (simm pp.words pcByte hf1 hz).toUInt64).toUSize
+    (hInv.h1.2.2.2 hInv.props.1 hInv.h1.2.1 hInv.h1.2.2.1) hInv.props.2.1
+  let hi1 := Frame.set hi (ss1 pp.words pcByte hf1 hz) v1 hInv.h1.1 hInv.props.1
+  have hstep2 : stepBank P ⟨(pcByte >>> 3) + 1, hi1, mem, bank⟩ hs1 =
+      .next (if (Frame.get hi1 (ps1 pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz)
+          (cast_hins hcode2 hs1.hins) hs1.hhi &&&
+          pp.consts.ugetUInt64LE
+            ((pb2 pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz).toUSize * 8)
+            (pack_u8_mul8_le (dec_op50_bound hinfo.2.2.1 hdec2))) != 0
+        then (pimm pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz >>> 3).toUSize
+        else (pcByte >>> 3) + 2) hi1 mem bank := by
+    rw [stepBank_of_instr_eq hs1 hcode2 (cast_hins hcode2 hs1.hins)]
+    dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux, BankOut.ofLoopOut]
+    simp only [↓reduceDIte, usize_add_one_add_one]
+    rfl
+  have hrel := PackedStepRel.trans hs hstep1 _ (PackedStepRel.one hs1 _ hstep2)
+  have hch := hInv.hch; simp only [checkSuperChainPairBytes, beq_iff_eq] at hch
+  have hs1_eq : ps1 pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz =
+      ss1 pp.words pcByte hf1 hz :=
+    (ps1_off_eq_ss1 ho2.symm hinfo.2.1 hf2 hz).trans (chain_u8_toUInt16_eq hch.symm)
+  have hvEq : Frame.get hi1 (ps1 pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz)
+      (cast_hins hcode2 hs1.hins) hs1.hhi = v1 :=
+    frame_get_set_same' hs1_eq
+  let mask := pp.consts.ugetUInt64LE ((sb2 pp.words (pcByte + 8) hf2 hz).toUSize * 8)
+    (pack_u8_mul8_le hInv.hcb50)
+  have hmEq : pp.consts.ugetUInt64LE
+        ((pb2 pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz).toUSize * 8)
+        (pack_u8_mul8_le (dec_op50_bound hinfo.2.2.1 hdec2)) = mask :=
+    ugetUInt64LE_u8_congr (pb2_off_eq_sb2 ho2.symm hinfo.2.1 hf2 hz) _ _
+  have himmEq : pimm pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz =
+      simm pp.words (pcByte + 8) hf2 hz :=
+    pimm_off_eq_simm ho2.symm hinfo.2.1 hf2 hz
+  dsimp only [execSup143, PackStepOutSpec]
+  have hpcEq : (if (Frame.get hi1 (ps1 pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz)
+      (cast_hins hcode2 hs1.hins) hs1.hhi &&&
+      pp.consts.ugetUInt64LE
+        ((pb2 pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz).toUSize * 8)
+        (pack_u8_mul8_le (dec_op50_bound hinfo.2.2.1 hdec2))) != 0
+      then (pimm pp.words (((pcByte >>> 3) + 1) * 8) hinfo.2.1 hz >>> 3).toUSize
+      else (pcByte >>> 3) + 2) =
+      (if (v1 &&& mask) != 0 then (simm pp.words (pcByte + 8) hf2 hz >>> 3).toUSize
+       else (pcByte >>> 3) + 2) := by
+    rw [hvEq, hmEq, himmEq]
+  have hrel' := packedStepRel_congr_next hpcEq rfl rfl hrel
+  cases hcond : ((v1 &&& mask) != 0) with
+  | true =>
+    simp only [↓reduceIte]
+    exact of_packedStepRel_pcByte hchk hal2.symm
+      (packedStepRel_congr_next (by rw [hcond]; rfl) rfl rfl hrel')
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact of_packedStepRel_pcByte hchk (by rw [pack_pcByte_add16_u, ← hpcB])
+      (packedStepRel_congr_next (by rw [hcond]; rfl) rfl rfl hrel')
+
+private theorem u64_branchless_sel (b : Bool) (va vb : UInt64) :
+    (if b then va else vb) = vb ^^^ ((va ^^^ vb) &&& (0 - b.toUInt64)) := by
+  cases b
+  · change vb = vb ^^^ ((va ^^^ vb) &&& 0)
+    apply UInt64.toBitVec_inj.mp
+    simp
+  · change va = vb ^^^ ((va ^^^ vb) &&& (0 - 1))
+    apply UInt64.toBitVec_inj.mp
+    have h1 : ((0 : UInt64) - 1).toBitVec = BitVec.allOnes 64 := by decide
+    simp only [UInt64.toBitVec_xor, UInt64.toBitVec_and, h1, BitVec.and_allOnes]
+    rw [BitVec.xor_comm (x := va.toBitVec), ← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
+
+/-- Shared soundness combinator for all `cmp/cmpI ; select` superinstructions (`149..155`). -/
+public theorem chain2_cmp_select_sound {P : Prog} {pp : PackedProg}
+    (hchk : checkPacked P pp = true) {w : ByteArray} (hw : w = pp.words)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank} {k1 : BaseKind} {op : UInt8}
+    (hpB : PackHaltsByte P pcByte hi mem bank)
+    (hInv : Chain2Inv w pcByte hi mem k1 .select .pairD1EqS2NeS3NeS4)
+    (hOp : pb0 w hInv.props.2.2.2.1 = op)
+    (hdesc : superDescOfOp? op = some ⟨op, .pair k1 .select, .pairD1EqS2NeS3NeS4, 0⟩)
+    (b : Bool) {hd1 : Frame.SlotOk hi (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)}
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
+      hInv.props.2.1 hInv.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
+      (decodeBaseWord k1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1) hInv.h1 =
+      .next ((pcByte >>> 3) + 1)
+        (Frame.set hi (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)
+          (if b then 1 else 0) hd1 hInv.props.1) mem ⟨[], [], 0, 0⟩)
+    {hd2 : Frame.SlotOk hi (ss1 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)}
+    {haOk : Frame.SlotOk hi (ss3 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)}
+    {hbOk : Frame.SlotOk hi (ss4 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)} :
+    PackStepSpec P pcByte hi mem bank
+      (.next (pcByte + 16)
+        (cset2 hi hInv.props.1 (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)
+          (ss1 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) b.toUInt64
+          (let va := Frame.get hi (ss3 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) haOk
+             hInv.props.1
+           let vb := Frame.get hi (ss4 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) hbOk
+             hInv.props.1
+           vb ^^^ ((va ^^^ vb) &&& (0 - b.toUInt64))) hd1 hd2) mem bank) := by
+  have hch := hInv.hch
+  simp only [checkSuperChainPairBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+  have hs2 := hInv.h2 haux1; have hhi1 := set_lt_of_safe hs2
+  have hcEq := frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.symm)
+    (hs := aux_ok hs2.2.1) (hhi' := hhi1)
+  have haEq := frame_get_set_other' (chain_u8_toUInt16_ne hch.1.2) haOk
+    (hs' := aux_ok hs2.2.2.1) (hhi' := hhi1)
+  have hbEq := frame_get_set_other' (chain_u8_toUInt16_ne hch.2) hbOk
+    (hs' := aux_ok hs2.2.2.2) (hhi' := hhi1)
+  let hi1 := Frame.set hi (ss1 w pcByte hInv.props.2.2.2.1 hInv.props.2.2.1)
+    (if b then 1 else 0) hd1 hInv.props.1
+  have hsel : (if (Frame.get hi1 (ss2 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
+      (aux_ok hs2.2.1) hhi1 != 0) = true then
+        Frame.get hi1 (ss3 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
+          (aux_ok hs2.2.2.1) hhi1
+      else Frame.get hi1 (ss4 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
+          (aux_ok hs2.2.2.2) hhi1) =
+      (let va := Frame.get hi (ss3 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) haOk
+         hInv.props.1
+       let vb := Frame.get hi (ss4 w (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1) hbOk
+         hInv.props.1
+       vb ^^^ ((va ^^^ vb) &&& (0 - b.toUInt64))) := by
+    have hsel_eq : ∀ {c c' a a' d d' : UInt64}, c = c' → a = a' → d = d' →
+        (if (c != 0) = true then a else d) = (if (c' != 0) = true then a' else d') := by
+      rintro _ _ _ _ _ _ rfl rfl rfl; rfl
+    refine (hsel_eq hcEq haEq hbEq).trans ?_
+    rw [← u64_branchless_sel b]
+    cases b <;> rfl
+  have hbEqU : (if b then (1 : UInt64) else 0) = b.toUInt64 := by cases b <;> rfl
+  exact chain2_ft_sound hchk hw hpB hInv hOp hdesc hhi1 hInv.props.2.1 haux1
+    (aux_step2 (aux_select (hhi := hhi1) (hmem := hInv.props.2.1) hs2))
+    (cset2_congr hbEqU hsel) rfl
 
 end LeanQbe.T.FastInterp
