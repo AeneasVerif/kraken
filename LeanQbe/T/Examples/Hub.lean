@@ -1440,6 +1440,7 @@ public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbe.T.Examples.Quartz.Backend.FastLower
 public import LeanQbe.T.Examples.Quartz.Backend.Flatten
 public import LeanQbe.T.Examples.Quartz.Backend.FlattenLemmas
+public import LeanQbe.T.Examples.Quartz.Backend.ModularFlatten
 public import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzRModule
