@@ -25,8 +25,6 @@ Exports `decodeNormalizeWasm` (see `LeanQbe.T.Wasm.Pipeline` for `decodeNormaliz
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Wasm
 
 open LeanQbe.T
@@ -34,7 +32,7 @@ open LeanQbe.T
 /-! ## Configuration & Raw Extended AST -/
 
 /-- Configuration for untrusted WebAssembly normalization into core `WModule`. -/
-structure WNormConfig where
+public structure WNormConfig where
   maxParams : Nat := maxWasmParams
   spSlot : UInt32 := 1020
   initFlagSlot : UInt32 := 1016
@@ -46,13 +44,13 @@ structure WNormConfig where
   inlineRounds : Nat := 2
   inlineCallerMaxInstrs : Nat := 16384
   inlineMaxAddedInstrs : Nat := 4096
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Active linear-memory data segment from WebAssembly Section 11 (aliases core `WDataSeg`). -/
-abbrev RawWDataSeg := WDataSeg
+public abbrev RawWDataSeg := WDataSeg
 
 /-- Extended WebAssembly instruction AST supporting `global.set` (`0x24`). -/
-inductive RawWInstr where
+public inductive RawWInstr where
   | block (bt : WBlockTy) (body : List RawWInstr)
   | loop (bt : WBlockTy) (body : List RawWInstr)
   | if_ (bt : WBlockTy) (thenBody : List RawWInstr) (elseBody : List RawWInstr)
@@ -61,7 +59,7 @@ inductive RawWInstr where
   deriving Inhabited
 
 /-- Raw decoded WebAssembly function before normalization. -/
-structure RawWFunc where
+public structure RawWFunc where
   name : Sym
   typeIdx : Nat
   locals : List WValTy := []
@@ -70,7 +68,7 @@ structure RawWFunc where
   deriving Inhabited
 
 /-- Raw decoded WebAssembly module before normalization. -/
-structure RawWModule where
+public structure RawWModule where
   types : List WFuncTy := []
   funcs : List RawWFunc := []
   memory : Option WMemSpec := none
@@ -83,7 +81,7 @@ structure RawWModule where
 mutual
 /-- Decode a raw instruction sequence until `0x0B` (`end`), or `0x05` (`else`) when
 `stopOnElse` is true. -/
-@[expose] def decodeRawInstrSeq (fuel : Nat) (stopOnElse : Bool) (r : Reader) :
+@[expose] public def decodeRawInstrSeq (fuel : Nat) (stopOnElse : Bool) (r : Reader) :
     Except String (List RawWInstr × Bool × Reader) :=
   match fuel with
   | 0 => .error s!"decodeRawInstrSeq: fuel exhausted at offset {r.pos}"
@@ -101,7 +99,7 @@ mutual
 
 /-- Decode one raw instruction (supporting `0x24 global.set` and rejecting
 `call_indirect` / table ops). -/
-@[expose] def decodeOneRawInstr (fuel : Nat) (opByte : UInt8) (r : Reader) :
+@[expose] public def decodeOneRawInstr (fuel : Nat) (opByte : UInt8) (r : Reader) :
     Except String (RawWInstr × Reader) :=
   match fuel with
   | 0 => .error s!"decodeOneRawInstr: fuel exhausted at offset {r.pos}"
@@ -154,7 +152,7 @@ mutual
 end
 
 /-- Parse Import section (id 2): only `0` imports allowed. -/
-@[expose] def decodeImportSectionEmpty (r : Reader) : Except String Unit := do
+public def decodeImportSectionEmpty (r : Reader) : Except String Unit := do
   let (count, r1) ← decodeU32 r
   if count != 0 then
     throw s!"imports unsupported in WebAssembly normalizer (got {count})"
@@ -162,7 +160,7 @@ end
 
 /-- Parse Table section (id 4): allow at most 1 unused table (verified empty with `0`
 elements and `0` `call_indirect`), returning declared table count (`0` or `1`). -/
-@[expose] def decodeTableSectionUnused (r : Reader) : Except String Nat := do
+@[expose] public def decodeTableSectionUnused (r : Reader) : Except String Nat := do
   let (count, cur) ← decodeU32 r
   if count > 1 then
     throw s!"multiple tables ({count}) unsupported in WebAssembly normalizer"
@@ -183,14 +181,14 @@ elements and `0` `call_indirect`), returning declared table count (`0` or `1`). 
   .ok count.toNat
 
 /-- Parse Element section (id 9): only `0` element segments allowed. -/
-@[expose] def decodeElemSectionEmpty (r : Reader) : Except String Unit := do
+public def decodeElemSectionEmpty (r : Reader) : Except String Unit := do
   let (count, r1) ← decodeU32 r
   if count != 0 then
     throw s!"non-empty element section ({count} segments) unsupported"
   r1.ensureEmpty "element section"
 
 /-- Decode a single raw function's locals and extended instruction body from `bodyBytes`. -/
-@[expose] def decodeRawFuncBody (fnIdx : Nat) (bodyBytes : ByteArray) :
+@[expose] public def decodeRawFuncBody (fnIdx : Nat) (bodyBytes : ByteArray) :
     Except String (List WValTy × List RawWInstr) := do
   let bodyReader : Reader := ⟨bodyBytes, 0⟩
   let (localDeclsCount, rLocCount) ← decodeU32 bodyReader
@@ -203,7 +201,7 @@ elements and `0` `call_indirect`), returning declared table count (`0` or `1`). 
   .ok (locals, body)
 
 /-- Build secondary export forwarding stubs for raw function `i` with extra export names `rest`. -/
-@[expose] def mkRawExportAliases (i tIdx : Nat) (types : List WFuncTy) (rest : List String) :
+@[expose] public def mkRawExportAliases (i tIdx : Nat) (types : List WFuncTy) (rest : List String) :
     List RawWFunc :=
   let paramsLen := match types[tIdx]? with | some ft => ft.params.length | none => 0
   let fwdBody := (List.range paramsLen).map (fun p => RawWInstr.leaf (.local_get p)) ++
@@ -211,7 +209,7 @@ elements and `0` `call_indirect`), returning declared table count (`0` or `1`). 
   rest.map fun aliasName => ⟨aliasName, tIdx, [], fwdBody, true⟩
 
 /-- Structurally recursive loop decoding `rem` raw code entries starting at index `i`. -/
-@[expose] def decodeRawCodeEntries (types : List WFuncTy) (typeIndices : List Nat)
+@[expose] public def decodeRawCodeEntries (types : List WFuncTy) (typeIndices : List Nat)
     (fnExports : List (Nat × String)) :
     Nat → Nat → Reader → StrSet → List RawWFunc → List RawWFunc →
     Except String (List RawWFunc × Reader)
@@ -234,7 +232,7 @@ elements and `0` `call_indirect`), returning declared table count (`0` or `1`). 
 
 /-- Parse Code section (id 10) into `RawWFunc` definitions with collision-free internal names
 and forwarding stubs for secondary function export aliases. -/
-@[expose] def decodeRawCodeSection (r : Reader) (fnCount : Nat) (types : List WFuncTy)
+@[expose] public def decodeRawCodeSection (r : Reader) (fnCount : Nat) (types : List WFuncTy)
     (typeIndices : List Nat) (fnExports : List (Nat × String)) : Except String (List RawWFunc) := do
   let (count, r1) ← decodeU32 r
   if count.toNat != fnCount then
@@ -246,7 +244,7 @@ and forwarding stubs for secondary function export aliases. -/
   .ok funcs
 
 /-- WebAssembly binary section order rank (`1..9`, `12` DataCount, `10` Code, `11` Data). -/
-@[expose] def wasmSectionRank (secId : UInt8) : Except String Nat :=
+@[expose] public def wasmSectionRank (secId : UInt8) : Except String Nat :=
   match secId with
   | 1 => .ok 1
   | 2 => .ok 2
@@ -263,7 +261,7 @@ and forwarding stubs for secondary function export aliases. -/
   | _ => .error s!"unknown section id {secId}"
 
 /-- Intermediate accumulator for `decodeRawSectionsLoop`. -/
-structure RawSecAcc where
+public structure RawSecAcc where
   lastRank : Nat := 0
   types : List WFuncTy := []
   typeIndices : List Nat := []
@@ -278,7 +276,7 @@ structure RawSecAcc where
 
 /-- Structurally recursive section-decoding loop for `decodeRawWasmBytes` (kernel-reducible,
 zero `while`/`repeatM`). -/
-@[expose] def decodeRawSectionsLoop (bs : ByteArray) :
+@[expose] public def decodeRawSectionsLoop (bs : ByteArray) :
     Nat → Reader → RawSecAcc → Except String RawWModule
   | fuel, cur, acc =>
     if cur.pos < bs.size then
@@ -345,7 +343,7 @@ zero `while`/`repeatM`). -/
             globals := acc.globals, dataSegs := acc.dataSegs }
 
 /-- Decode raw `.wasm` binary bytes into a `RawWModule` prior to AST normalization. -/
-@[expose] def decodeRawWasmBytes (bs : ByteArray) : Except String RawWModule := do
+@[expose] public def decodeRawWasmBytes (bs : ByteArray) : Except String RawWModule := do
   if bs.size < 8 then throw s!"binary too short ({bs.size} bytes < 8-byte wasm header)"
   if bs.extract 0 4 != ⟨#[0x00, 0x61, 0x73, 0x6D]⟩ then
     throw "invalid WebAssembly magic header (expected '\\0asm')"
@@ -357,14 +355,14 @@ zero `while`/`repeatM`). -/
 
 /-- Global variable lowering target: kept immutable global, linear-memory slot (legacy mode),
 or isolated auxiliary-buffer slot (`isolatedState = true`). -/
-inductive GlobalLoc where
+public inductive GlobalLoc where
   | imm (newIdx : Nat)
   | mem (addr : UInt32) (ty : WValTy)
   | aux (addr : UInt32) (ty : WValTy)
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Per-function statistics collected prior to single-pass AST rewriting. -/
-structure FnNormStats where
+public structure FnNormStats where
   usesMutI32 : Bool := false
   usesMutI64 : Bool := false
   callsSpilled : Bool := false
@@ -374,26 +372,26 @@ structure FnNormStats where
   deriving Inhabited
 
 /-- Count `(i32, i64)` items in a `WValTy` list. -/
-@[expose] def countValTys : List WValTy → Nat × Nat
+@[expose] public def countValTys : List WValTy → Nat × Nat
   | [] => (0, 0)
   | .i32 :: ts => let (n32, n64) := countValTys ts; (n32 + 1, n64)
   | .i64 :: ts => let (n32, n64) := countValTys ts; (n32, n64 + 1)
 
 /-- Pure kernel-reducible balanced binary search tree (AVL) over `Nat` (zero opaque `USize` /
 `Std.HashSet`). -/
-inductive NatSet where
+public inductive NatSet where
   | empty
   | node (h : Nat) (k : Nat) (l r : NatSet)
   deriving Inhabited
 
-@[expose] def NatSet.height : NatSet → Nat
+private def NatSet.height : NatSet → Nat
   | .empty => 0
   | .node h _ _ _ => h
 
-@[expose] def NatSet.mkNode (k : Nat) (l r : NatSet) : NatSet :=
+private def NatSet.mkNode (k : Nat) (l r : NatSet) : NatSet :=
   .node (max l.height r.height + 1) k l r
 
-@[expose] def NatSet.balance (k : Nat) (l r : NatSet) : NatSet :=
+public def NatSet.balance (k : Nat) (l r : NatSet) : NatSet :=
   let hl := l.height
   let hr := r.height
   if hl > hr + 1 then
@@ -421,7 +419,7 @@ inductive NatSet where
   else
     NatSet.mkNode k l r
 
-@[expose] def NatSet.contains (s : NatSet) (x : Nat) : Bool :=
+@[expose] public def NatSet.contains (s : NatSet) (x : Nat) : Bool :=
   match s with
   | .empty => false
   | .node _ k l r =>
@@ -429,7 +427,7 @@ inductive NatSet where
     else if x > k then r.contains x
     else true
 
-@[expose] def NatSet.insert (s : NatSet) (x : Nat) : NatSet :=
+@[expose] public def NatSet.insert (s : NatSet) (x : Nat) : NatSet :=
   match s with
   | .empty => .node 1 x .empty .empty
   | .node _ k l r =>
@@ -440,7 +438,7 @@ inductive NatSet where
 mutual
 /-- Pre-scan raw instruction sequence to validate global/call indices and compute temp-local
 requirements plus internally called function indices. -/
-@[expose] def scanRawSeq (globals : Array WGlobalDecl) (fnParams : Array (List WValTy))
+@[expose] public def scanRawSeq (globals : Array WGlobalDecl) (fnParams : Array (List WValTy))
     (maxParams : Nat) : List RawWInstr → FnNormStats → NatSet →
     Except String (FnNormStats × NatSet)
   | [], st, called => .ok (st, called)
@@ -449,7 +447,7 @@ requirements plus internally called function indices. -/
     scanRawSeq globals fnParams maxParams rest st1 called1
 
 /-- Pre-scan one raw instruction. -/
-@[expose] def scanRawInstr (globals : Array WGlobalDecl) (fnParams : Array (List WValTy))
+@[expose] public def scanRawInstr (globals : Array WGlobalDecl) (fnParams : Array (List WValTy))
     (maxParams : Nat) (instr : RawWInstr) (st : FnNormStats) (called : NatSet) :
     Except String (FnNormStats × NatSet) :=
   match instr with
@@ -495,7 +493,7 @@ requirements plus internally called function indices. -/
 end
 
 /-- Read an unsigned 64-bit little-endian value from `bs` starting at `i`. -/
-@[expose] def readU64LE (bs : ByteArray) (i : Nat) : BitVec 64 :=
+@[expose] public def readU64LE (bs : ByteArray) (i : Nat) : BitVec 64 :=
   Id.run do
     let mut acc : Nat := 0
     for k in List.range 8 do
@@ -504,7 +502,7 @@ end
     return BitVec.ofNat 64 acc
 
 /-- Read an unsigned 32-bit little-endian value from `bs` starting at `i`. -/
-@[expose] def readU32LE (bs : ByteArray) (i : Nat) : BitVec 32 :=
+@[expose] public def readU32LE (bs : ByteArray) (i : Nat) : BitVec 32 :=
   Id.run do
     let mut acc : Nat := 0
     for k in List.range 4 do
@@ -514,41 +512,42 @@ end
 
 /-- Emit packed little-endian stores (`i64.store`, tail `i32.store`, tail `i32.store8`) for one
 data segment into reversed instruction accumulator `acc`. -/
-@[expose] def emitDataSegRev (base : Nat) (bs : ByteArray) (i : Nat) (acc : List WInstr) :
-    List WInstr :=
-  if i + 8 ≤ bs.size then
-    let addr := BitVec.ofNat 32 (base + i)
-    let val := readU64LE bs i
-    let align := if (base + i) % 8 == 0 then 3 else 0
-    let acc1 :=
-      .store .i64 .w64 { offset := 0, align := align } :: .i64_const val :: .i32_const addr :: acc
-    emitDataSegRev base bs (i + 8) acc1
-  else if i + 4 ≤ bs.size then
-    let addr := BitVec.ofNat 32 (base + i)
-    let val := readU32LE bs i
-    let align := if (base + i) % 4 == 0 then 2 else 0
-    let acc1 :=
-      .store .i32 .w32 { offset := 0, align := align } :: .i32_const val :: .i32_const addr :: acc
-    emitDataSegRev base bs (i + 4) acc1
-  else if i < bs.size then
-    let addr := BitVec.ofNat 32 (base + i)
-    let val := BitVec.ofNat 32 bs[i]!.toNat
-    let acc1 :=
-      .store .i32 .w8 { offset := 0, align := 0 } :: .i32_const val :: .i32_const addr :: acc
-    emitDataSegRev base bs (i + 1) acc1
-  else
-    acc
-termination_by bs.size - i
+@[expose] public def emitDataSegRev (base : Nat) (bs : ByteArray) :
+    Nat → Nat → List WInstr → List WInstr
+  | 0, _, acc => acc
+  | fuel + 1, i, acc =>
+    if i + 8 ≤ bs.size then
+      let addr := BitVec.ofNat 32 (base + i)
+      let val := readU64LE bs i
+      let align := if (base + i) % 8 == 0 then 3 else 0
+      let acc1 :=
+        .store .i64 .w64 { offset := 0, align := align } :: .i64_const val :: .i32_const addr :: acc
+      emitDataSegRev base bs fuel (i + 8) acc1
+    else if i + 4 ≤ bs.size then
+      let addr := BitVec.ofNat 32 (base + i)
+      let val := readU32LE bs i
+      let align := if (base + i) % 4 == 0 then 2 else 0
+      let acc1 :=
+        .store .i32 .w32 { offset := 0, align := align } :: .i32_const val :: .i32_const addr :: acc
+      emitDataSegRev base bs fuel (i + 4) acc1
+    else if i < bs.size then
+      let addr := BitVec.ofNat 32 (base + i)
+      let val := BitVec.ofNat 32 bs[i]!.toNat
+      let acc1 :=
+        .store .i32 .w8 { offset := 0, align := 0 } :: .i32_const val :: .i32_const addr :: acc
+      emitDataSegRev base bs fuel (i + 1) acc1
+    else
+      acc
 
 /-- Build `__init_data` body: initialize active `Sec 11` data segments, mutable global memory
 slots, optional shadow-stack pointer, and `initFlagSlot := 1`. -/
-@[expose] def buildInitDataBody (dataSegs : List RawWDataSeg)
+@[expose] public def buildInitDataBody (dataSegs : List RawWDataSeg)
     (mutSlots : List (UInt32 × WValTy × BitVec 64)) (spInit? : Option (UInt32 × BitVec 32))
     (initFlagSlot : UInt32) : List WInstr :=
   Id.run do
     let mut acc : List WInstr := []
     for seg in dataSegs do
-      acc := emitDataSegRev seg.offset.toNat seg.data 0 acc
+      acc := emitDataSegRev seg.offset.toNat seg.data seg.data.size 0 acc
     for (addr, ty, initVal) in mutSlots do
       let addr32 := BitVec.ofNat 32 addr.toNat
       match ty with
@@ -566,13 +565,13 @@ slots, optional shadow-stack pointer, and `initFlagSlot := 1`. -/
     return acc.reverse
 
 /-- Intern a `WFuncTy` in `typesArr`, returning `(idx, typesArr')`. -/
-@[expose] def internFuncTy (typesArr : Array WFuncTy) (ft : WFuncTy) : Nat × Array WFuncTy :=
+@[expose] public def internFuncTy (typesArr : Array WFuncTy) (ft : WFuncTy) : Nat × Array WFuncTy :=
   match typesArr.findIdx? (· == ft) with
   | some idx => (idx, typesArr)
   | none => (typesArr.size, typesArr.push ft)
 
 /-- Pick a function name not colliding with `existingNames`. -/
-@[expose] def pickFreshFnName (existing : List String) (base : String) : String :=
+@[expose] public def pickFreshFnName (existing : List String) (base : String) : String :=
   if !existing.contains base then base
   else
     let rec go (fuel k : Nat) : String :=
@@ -584,11 +583,11 @@ slots, optional shadow-stack pointer, and `initFlagSlot := 1`. -/
     go (existing.length + 1) 0
 
 /-- Check half-open interval overlap `[a, a+aw)` vs `[b, b+bw)`. -/
-@[expose] def intervalsOverlap (a aw b bw : Nat) : Bool :=
+@[expose] public def intervalsOverlap (a aw b bw : Nat) : Bool :=
   a < b + bw && b < a + aw
 
 /-- Normalized slot, global, data-segment, and auxiliary-region allocation plan. -/
-structure WNormPlan where
+public structure WNormPlan where
   immGlobals : List WGlobalDecl := []
   globalLocs : Array GlobalLoc := #[]
   mutSlots : List (UInt32 × WValTy × BitVec 64) := []
@@ -604,7 +603,7 @@ structure WNormPlan where
 
 /-- Validate and allocate global slots and shadow-stack configuration (supporting both
 isolated auxiliary state and legacy linear-memory mode). -/
-@[expose] def planGlobalsAndSlots (cfg : WNormConfig) (raw : RawWModule)
+@[expose] public def planGlobalsAndSlots (cfg : WNormConfig) (raw : RawWModule)
     (hasSpilledFn : Bool) : Except String WNormPlan := do
   let hasMutGlobals := raw.globals.any (·.mut_)
   if cfg.isolatedState then
@@ -732,7 +731,7 @@ isolated auxiliary state and legacy linear-memory mode). -/
 /-! ## AST Rewriting (Mutable Globals & Call/Callee Spill) -/
 
 /-- Context for rewriting one function body. -/
-structure FnRewriteCtx where
+public structure FnRewriteCtx where
   cfg : WNormConfig
   rawTypes : Array WFuncTy
   fnParams : Array (List WValTy)
@@ -748,7 +747,7 @@ structure FnRewriteCtx where
   deriving Inhabited
 
 /-- Emit spilled caller sequence for `.call callee` when `calleeParams.length > maxParams`. -/
-@[expose] def emitSpilledCall (ctx : FnRewriteCtx) (callee : Nat) (extra : List WValTy)
+@[expose] public def emitSpilledCall (ctx : FnRewriteCtx) (callee : Nat) (extra : List WValTy)
     (acc : Array WInstr) : Array WInstr := Id.run do
   let frameBytes := ((8 * extra.length + 15) / 16) * 16
   let mut i32C := 0
@@ -820,7 +819,7 @@ structure FnRewriteCtx where
     return out
 
 /-- Remap a `WBlockTy` against `rawTypes` and intern into `typesArr`. -/
-@[expose] def remapBlockTy (rawTypes : Array WFuncTy) (typesArr : Array WFuncTy) :
+@[expose] public def remapBlockTy (rawTypes : Array WFuncTy) (typesArr : Array WFuncTy) :
     WBlockTy → Except String (WBlockTy × Array WFuncTy)
   | .empty => .ok (.empty, typesArr)
   | .val t => .ok (.val t, typesArr)
@@ -834,7 +833,7 @@ structure FnRewriteCtx where
 
 mutual
 /-- Rewrite a sequence of raw instructions into `acc`, threading `typesArr`. -/
-@[expose] def rewriteRawSeq (ctx : FnRewriteCtx) :
+@[expose] public def rewriteRawSeq (ctx : FnRewriteCtx) :
     List RawWInstr → Array WInstr → Array WFuncTy →
     Except String (Array WInstr × Array WFuncTy)
   | [], acc, typesArr => .ok (acc, typesArr)
@@ -843,7 +842,7 @@ mutual
     rewriteRawSeq ctx rest acc1 types1
 
 /-- Rewrite one raw instruction into `acc`, threading `typesArr`. -/
-@[expose] def rewriteRawInstr (ctx : FnRewriteCtx) (instr : RawWInstr)
+@[expose] public def rewriteRawInstr (ctx : FnRewriteCtx) (instr : RawWInstr)
     (acc : Array WInstr) (typesArr : Array WFuncTy) :
     Except String (Array WInstr × Array WFuncTy) :=
   match instr with
@@ -916,7 +915,7 @@ mutual
 end
 
 /-- Normalize a single raw function body and local declarations. -/
-@[expose] def normalizeOneFunc (cfg : WNormConfig) (rawTypes : Array WFuncTy)
+@[expose] public def normalizeOneFunc (cfg : WNormConfig) (rawTypes : Array WFuncTy)
     (fnParams : Array (List WValTy)) (globalLocs : Array GlobalLoc)
     (calledFns : NatSet) (spResetVal? : Option (BitVec 32))
     (needInit : Bool) (fnShift : Nat) (auxSpSlot? : Option UInt32)
@@ -993,26 +992,26 @@ end
 /-! ## Untrusted Tiny-Callee Inliner -/
 
 /-- Summary counters from `inlineRawModuleWithStats`. -/
-structure WInlineStats where
+public structure WInlineStats where
   roundsRun : Nat := 0
   beforeCalls : Nat := 0
   afterCalls : Nat := 0
   inlinedSites : Nat := 0
   forwardedSites : Nat := 0
   expandedSites : Nat := 0
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Per-callee metadata determining whether direct calls can be inlined. -/
-structure CalleeInlineInfo where
+public structure CalleeInlineInfo where
   eligible : Bool := false
   instrCount : Nat := 0
   needsWrap : Bool := false
   forwardTarget? : Option Nat := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Per-caller state during one inlining pass (reuses typed scratch locals across sibling
 sites in the same round). -/
-structure InlineState where
+public structure InlineState where
   poolI32 : Array Nat := #[]
   poolI64 : Array Nat := #[]
   addedLocals : Array WValTy := #[]
@@ -1024,12 +1023,12 @@ structure InlineState where
 
 mutual
 /-- Count instructions recursively across structured `RawWInstr` control trees. -/
-@[expose] def rawSeqCount : List RawWInstr → Nat
+@[expose] public def rawSeqCount : List RawWInstr → Nat
   | [] => 0
   | i :: rest => rawInstrCount i + rawSeqCount rest
 
 /-- Count instructions recursively inside a single `RawWInstr`. -/
-@[expose] def rawInstrCount : RawWInstr → Nat
+@[expose] public def rawInstrCount : RawWInstr → Nat
   | .block _ body | .loop _ body => 1 + rawSeqCount body
   | .if_ _ tb eb => 1 + rawSeqCount tb + rawSeqCount eb
   | .global_set _ | .leaf _ => 1
@@ -1037,12 +1036,12 @@ end
 
 mutual
 /-- Collect direct call target indices in `instrs`. -/
-@[expose] def rawSeqCalls (acc : Array Nat) : List RawWInstr → Array Nat
+@[expose] public def rawSeqCalls (acc : Array Nat) : List RawWInstr → Array Nat
   | [] => acc
   | i :: rest => rawSeqCalls (rawInstrCalls acc i) rest
 
 /-- Collect direct call target indices inside a single `RawWInstr`. -/
-@[expose] def rawInstrCalls (acc : Array Nat) : RawWInstr → Array Nat
+@[expose] public def rawInstrCalls (acc : Array Nat) : RawWInstr → Array Nat
   | .block _ body | .loop _ body => rawSeqCalls acc body
   | .if_ _ tb eb => rawSeqCalls (rawSeqCalls acc tb) eb
   | .leaf (.call idx) => acc.push idx
@@ -1050,11 +1049,11 @@ mutual
 end
 
 /-- Count total static direct `.call` instructions across a function list. -/
-@[expose] def countModuleCalls (funcs : List RawWFunc) : Nat :=
+@[expose] public def countModuleCalls (funcs : List RawWFunc) : Nat :=
   funcs.foldl (fun acc f => acc + (rawSeqCalls #[] f.body).size) 0
 
 /-- Check whether `bt` references a valid type index `< numTypes`. -/
-@[expose] def checkRawBlockTy (numTypes : Nat) : WBlockTy → Bool
+@[expose] public def checkRawBlockTy (numTypes : Nat) : WBlockTy → Bool
   | .empty | .val _ | .inline _ => true
   | .func idx => idx < numTypes
 
@@ -1062,7 +1061,7 @@ mutual
 /-- Verify a callee instruction sequence has valid local/call/branch indices and return
 whether an outer wrapper `block` is needed (`return_`, outer `br*`, or top-level
 `unreachable`). Returns `none` if any index or branch target is out of bounds. -/
-@[expose] def checkCalleeSeq (numTypes numFuncs numLocals depth : Nat) (needWrap : Bool) :
+@[expose] public def checkCalleeSeq (numTypes numFuncs numLocals depth : Nat) (needWrap : Bool) :
     List RawWInstr → Option Bool
   | [] => some needWrap
   | i :: rest => do
@@ -1070,7 +1069,7 @@ whether an outer wrapper `block` is needed (`return_`, outer `br*`, or top-level
     checkCalleeSeq numTypes numFuncs numLocals depth w1 rest
 
 /-- Verify one callee instruction at nesting `depth`. -/
-@[expose] def checkCalleeInstr (numTypes numFuncs numLocals depth : Nat) (needWrap : Bool) :
+@[expose] public def checkCalleeInstr (numTypes numFuncs numLocals depth : Nat) (needWrap : Bool) :
     RawWInstr → Option Bool
   | .block bt body | .loop bt body =>
     if checkRawBlockTy numTypes bt then
@@ -1095,7 +1094,7 @@ whether an outer wrapper `block` is needed (`return_`, outer `br*`, or top-level
 end
 
 /-- Match a prefix `[local.get 0, ..., local.get (n - 1)]`, returning the remaining tail. -/
-@[expose] def matchParamPrefix (n : Nat) : Nat → List RawWInstr → Option (List RawWInstr)
+@[expose] public def matchParamPrefix (n : Nat) : Nat → List RawWInstr → Option (List RawWInstr)
   | k, xs =>
     if k ≥ n then some xs
     else match xs with
@@ -1105,7 +1104,7 @@ end
 
 /-- Detect pure identity-forwarding thunks (`[local.get 0 .. local.get (n-1), call target]`)
 with no extra locals and identical signature to `target`. -/
-@[expose] def matchIdentityForward? (rawTypes : Array WFuncTy) (funcs : Array RawWFunc)
+@[expose] public def matchIdentityForward? (rawTypes : Array WFuncTy) (funcs : Array RawWFunc)
     (calleeIdx : Nat) (callee : RawWFunc) (calleeFt : WFuncTy) : Option Nat :=
   if !callee.locals.isEmpty then none
   else
@@ -1122,7 +1121,7 @@ with no extra locals and identical signature to `target`. -/
     | _ => none
 
 /-- Structurally recursive DFS loop for `canReachSelf` (bounded by `adj.size`, zero `while`). -/
-@[expose] def canReachSelfLoop (adj : Array (Array Nat)) (start : Nat) :
+@[expose] public def canReachSelfLoop (adj : Array (Array Nat)) (start : Nat) :
     Nat → Array Bool → Array Nat → Bool
   | 0, _, _ => false
   | fuel + 1, vis, stk =>
@@ -1143,7 +1142,7 @@ with no extra locals and identical signature to `target`. -/
 
 /-- Check whether `start` can reach itself via ≥ 1 direct `call` edges (self or mutual
 recursion). -/
-@[expose] def canReachSelf (adj : Array (Array Nat)) (start : Nat) : Bool := Id.run do
+@[expose] public def canReachSelf (adj : Array (Array Nat)) (start : Nat) : Bool := Id.run do
   let n := adj.size
   let mut vis := Array.replicate n false
   let mut stk : Array Nat := #[]
@@ -1155,7 +1154,7 @@ recursion). -/
   return canReachSelfLoop adj start n vis stk
 
 /-- Build per-function inlinability metadata over a module snapshot. -/
-@[expose] def buildCalleeInfos (cfg : WNormConfig) (rawTypes : Array WFuncTy)
+@[expose] public def buildCalleeInfos (cfg : WNormConfig) (rawTypes : Array WFuncTy)
     (funcs : Array RawWFunc) : Array CalleeInlineInfo := Id.run do
   let n := funcs.size
   let mut adj : Array (Array Nat) := Array.emptyWithCapacity n
@@ -1191,7 +1190,7 @@ recursion). -/
 mutual
 /-- Rewrite callee instructions for inlining: remap local indices and rewrite `return_` to
 `br depth` targeting the outer wrapper `block`. -/
-@[expose] def rewriteInlinedSeq (localMap : Array Nat) (depth : Nat)
+private def rewriteInlinedSeq (localMap : Array Nat) (depth : Nat)
     (acc : Array RawWInstr) : List RawWInstr → Array RawWInstr
   | [] => acc
   | i :: rest =>
@@ -1199,7 +1198,7 @@ mutual
     rewriteInlinedSeq localMap depth acc1 rest
 
 /-- Rewrite one callee instruction during inlining. -/
-@[expose] def rewriteInlinedInstr (localMap : Array Nat) (depth : Nat)
+private def rewriteInlinedInstr (localMap : Array Nat) (depth : Nat)
     (acc : Array RawWInstr) : RawWInstr → Array RawWInstr
   | .block bt body =>
     let b := rewriteInlinedSeq localMap (depth + 1) #[] body
@@ -1222,7 +1221,7 @@ end
 /-- Emit an inlined callee expansion at a direct `.call` site, reusing per-round typed scratch
 locals, zero-initializing non-param callee locals, and wrapping in a typed `block` when
 needed. -/
-@[expose] def emitInlinedCallee (baseNumLocals : Nat) (calleeFt : WFuncTy) (callee : RawWFunc)
+public def emitInlinedCallee (baseNumLocals : Nat) (calleeFt : WFuncTy) (callee : RawWFunc)
     (needsWrap : Bool) (acc : Array RawWInstr) (st : InlineState) (cost : Nat) :
     Array RawWInstr × InlineState := Id.run do
   let nParams := calleeFt.params.length
@@ -1288,7 +1287,7 @@ needed. -/
   return (out, st')
 
 /-- Attempt to inline one `.call calleeIdx` site inside `callerIdx`. -/
-@[expose] def inlineCallSite (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
+@[expose] public def inlineCallSite (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
     (rawTypes : Array WFuncTy) (snap : Array RawWFunc) (infos : Array CalleeInlineInfo)
     (calleeIdx : Nat) (acc : Array RawWInstr) (st : InlineState) :
     Array RawWInstr × InlineState :=
@@ -1319,7 +1318,7 @@ needed. -/
 
 mutual
 /-- Rewrite one caller instruction sequence, expanding eligible tiny direct calls. -/
-@[expose] def inlineRawSeq (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
+@[expose] public def inlineRawSeq (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
     (rawTypes : Array WFuncTy) (snap : Array RawWFunc) (infos : Array CalleeInlineInfo) :
     List RawWInstr → Array RawWInstr → InlineState → Array RawWInstr × InlineState
   | [], acc, st => (acc, st)
@@ -1329,7 +1328,7 @@ mutual
     inlineRawSeq cfg callerIdx baseNumLocals rawTypes snap infos rest acc1 st1
 
 /-- Rewrite one caller instruction, recursing into nested `block`/`loop`/`if_`. -/
-@[expose] def inlineRawInstr (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
+@[expose] public def inlineRawInstr (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
     (rawTypes : Array WFuncTy) (snap : Array RawWFunc) (infos : Array CalleeInlineInfo)
     (instr : RawWInstr) (acc : Array RawWInstr) (st : InlineState) :
     Array RawWInstr × InlineState :=
@@ -1355,7 +1354,7 @@ end
 
 /-- Run up to `cfg.inlineRounds` bounded snapshot rounds of tiny-callee inlining on `raw`,
 returning the transformed `RawWModule` and deterministic summary counters. -/
-@[expose] def inlineRawModuleWithStats (cfg : WNormConfig) (raw : RawWModule) :
+@[expose] public def inlineRawModuleWithStats (cfg : WNormConfig) (raw : RawWModule) :
     RawWModule × WInlineStats := Id.run do
   let beforeCalls := countModuleCalls raw.funcs
   if cfg.inlineRounds == 0 || cfg.inlineMaxInstrs == 0 then
@@ -1407,7 +1406,7 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
 /-! ## Top-Level AST Normalizer & Verified Lowering Bridge -/
 
 /-- Collect per-function parameter lists and detect whether any function exceeds `maxParams`. -/
-@[expose] def collectFnParamsLoop (rawTypes : Array WFuncTy) (maxParams : Nat) :
+@[expose] public def collectFnParamsLoop (rawTypes : Array WFuncTy) (maxParams : Nat) :
     List RawWFunc → Nat → Array (List WValTy) → Bool →
     Except String (Array (List WValTy) × Bool)
   | [], _, acc, hasSpilled => .ok (acc, hasSpilled)
@@ -1419,8 +1418,8 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
       collectFnParamsLoop rawTypes maxParams rest (i + 1) (acc.push ft.params) hasSpilled'
 
 /-- Pre-scan all raw functions to compute per-function normalization stats and called-fn set. -/
-@[expose] def scanFuncsLoop (rawGlobals : Array WGlobalDecl) (fnParamsArr : Array (List WValTy))
-    (maxParams : Nat) :
+@[expose] public def scanFuncsLoop (rawGlobals : Array WGlobalDecl)
+    (fnParamsArr : Array (List WValTy)) (maxParams : Nat) :
     List RawWFunc → Array FnNormStats → NatSet → Nat →
     Except String (Array FnNormStats × NatSet × Nat)
   | [], statsAcc, calledFns, maxFrame => .ok (statsAcc, calledFns, maxFrame)
@@ -1430,7 +1429,7 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
       (max maxFrame st.maxSpillFrameBytes)
 
 /-- Intern truncated function signatures for all functions in `fs`. -/
-@[expose] def internFuncTypesLoop (rawTypes : Array WFuncTy) (maxParams : Nat) :
+@[expose] public def internFuncTypesLoop (rawTypes : Array WFuncTy) (maxParams : Nat) :
     List RawWFunc → Array WFuncTy → Array Nat → Array WFuncTy × Array Nat
   | [], typesArr, fnIdxs => (typesArr, fnIdxs)
   | f :: rest, typesArr, fnIdxs =>
@@ -1441,7 +1440,7 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
     internFuncTypesLoop rawTypes maxParams rest t' (fnIdxs.push ti)
 
 /-- Normalize all raw functions in `fs`, threading interned `typesArr` and `outFuncs`. -/
-@[expose] def normFuncsLoop (cfg : WNormConfig) (rawTypes : Array WFuncTy)
+@[expose] public def normFuncsLoop (cfg : WNormConfig) (rawTypes : Array WFuncTy)
     (fnParamsArr : Array (List WValTy)) (globalLocs : Array GlobalLoc) (calledFns : NatSet)
     (spResetVal? : Option (BitVec 32)) (needInit : Bool) (fnShift : Nat)
     (auxSpSlot? : Option UInt32) (auxStackBase auxStackTop : UInt32)
@@ -1458,7 +1457,7 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
       fnNewTypeIdxs statsArr rest (i + 1) t' (outFuncs.push wf)
 
 /-- Inner implementation of `normalizeRawModule`. -/
-@[expose] def normalizeRawModuleBody (cfg : WNormConfig) (raw : RawWModule) :
+@[expose] public def normalizeRawModuleBody (cfg : WNormConfig) (raw : RawWModule) :
     Except String WModule := do
   if cfg.maxParams > maxWasmParams then
     throw s!"normalizeRawModule: maxParams {cfg.maxParams} exceeds maxWasmParams {maxWasmParams}"
@@ -1502,18 +1501,18 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
 
 /-- Transform a decoded `RawWModule` into a core `WModule` with `0` mutable globals and all
 functions having `≤ cfg.maxParams` parameters. -/
-@[expose] def normalizeRawModule (cfg : WNormConfig := {}) (raw : RawWModule) :
+@[expose] public def normalizeRawModule (cfg : WNormConfig := {}) (raw : RawWModule) :
     Except String WModule :=
   (normalizeRawModuleBody cfg raw).map fun wm =>
     if cfg.isolatedState then wm else { wm with dataSegs := [], auxBytes := 0, auxInits := [] }
 
 /-- Decode raw `.wasm` binary bytes and normalize into a core `WModule`. -/
-@[expose] def decodeNormalizeWasm (cfg : WNormConfig := {}) (bs : ByteArray) :
+@[expose] public def decodeNormalizeWasm (cfg : WNormConfig := {}) (bs : ByteArray) :
     Except String WModule := do
   let raw ← decodeRawWasmBytes bs
   normalizeRawModule cfg raw
 
-theorem normalizeRawModule_auxBytes_of_false {cfg : WNormConfig}
+private theorem normalizeRawModule_auxBytes_of_false {cfg : WNormConfig}
     (hiso : cfg.isolatedState = false) {raw : RawWModule} {wm : WModule}
     (h : normalizeRawModule cfg raw = .ok wm) : wm.auxBytes = 0 := by
   simp only [normalizeRawModule, Except.map] at h
@@ -1522,7 +1521,7 @@ theorem normalizeRawModule_auxBytes_of_false {cfg : WNormConfig}
   · simp only [hiso, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at h
     subst h; rfl
 
-theorem decodeNormalizeWasm_auxBytes_of_false {cfg : WNormConfig}
+public theorem decodeNormalizeWasm_auxBytes_of_false {cfg : WNormConfig}
     (hiso : cfg.isolatedState = false) {bs : ByteArray} {wm : WModule}
     (h : decodeNormalizeWasm cfg bs = .ok wm) : wm.auxBytes = 0 := by
   simp only [decodeNormalizeWasm, Bind.bind, Except.bind] at h

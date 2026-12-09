@@ -35,14 +35,14 @@ structure WValCtx where
   results : List WValTy
   labels : List (List WValTy)
   auxBytes : Nat := 0
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Abstract operand stack used during validation (head of `vals` is top of stack;
 `none` denotes an unknown polymorphic value produced in unreachable code). -/
 structure VStack where
   vals : List (Option WValTy)
   unreach : Bool := false
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Pop any single value from `s` (returns `none` type if `vals = []` in unreachable code). -/
 @[expose] def popAny (s : VStack) : Option (Option WValTy × VStack) :=

@@ -7,7 +7,7 @@ public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.PeelTactics
 public meta import Lean.Elab.Tactic
-public meta import Lean.Meta.Match.MatcherApp.Basic
+meta import Lean.Meta.Match.MatcherApp.Basic
 public meta import LeanQbe.T.Wasm.BulkLower
 
 /-!
@@ -30,9 +30,48 @@ namespace LeanQbe.T.Wasm
 
 /-! ## 1. `grind` Attribute Packs (`VStack`, `maskGet`, `CheckedBnd`, Monotonicity) -/
 
+@[grind =] public theorem popAny_cons (t : Option WValTy) (rest : List (Option WValTy))
+    (u : Bool) : popAny ⟨t :: rest, u⟩ = some (t, ⟨rest, u⟩) := rfl
+@[grind =] public theorem popAny_nil (u : Bool) :
+    popAny ⟨[], u⟩ = if u then some (none, ⟨[], u⟩) else none := rfl
+@[grind =] public theorem popExpect_some (e t : WValTy) (rest : List (Option WValTy))
+    (u : Bool) : popExpect e ⟨some t :: rest, u⟩ = if t == e then some ⟨rest, u⟩ else none := rfl
+@[grind =] public theorem popExpect_none (e : WValTy) (rest : List (Option WValTy))
+    (u : Bool) : popExpect e ⟨none :: rest, u⟩ = some ⟨rest, u⟩ := rfl
+@[grind =] public theorem popExpect_nil (e : WValTy) (u : Bool) :
+    popExpect e ⟨[], u⟩ = if u then some ⟨[], u⟩ else none := rfl
+@[grind =] public theorem popListRev_nil (s : VStack) : popListRev [] s = some s := rfl
+@[grind =] public theorem popListRev_cons (t : WValTy) (ts : List WValTy) (s : VStack) :
+    popListRev (t :: ts) s = (popExpect t s).bind (popListRev ts) := rfl
+@[grind =] public theorem validateEnd_eq (expected : List WValTy) (s : VStack) :
+    validateEnd expected s = ((popList expected s).map (·.vals.isEmpty)).getD false := by
+  dsimp only [validateEnd]; cases popList expected s <;> rfl
+@[grind =] public theorem maskGet_nil (i : Nat) : maskGet [] i = false := rfl
+@[grind =] public theorem maskGet_zero (b : Bool) (bs : List Bool) : maskGet (b :: bs) 0 = b := rfl
+@[grind =] public theorem maskGet_succ (b : Bool) (bs : List Bool) (i : Nat) :
+    maskGet (b :: bs) (i + 1) = maskGet bs i := rfl
+@[grind =] public theorem lookupLocalAux_nil (i : Nat) : lookupLocalAux [] i = 0 := rfl
+@[grind =] public theorem lookupLocalAux_cons (j e : Nat) (rest : List (Nat × Nat)) (i : Nat) :
+    lookupLocalAux ((j, e) :: rest) i = if j == i then e else lookupLocalAux rest i := rfl
+@[grind =] public theorem recordLocalAux_nil (i e : Nat) :
+    recordLocalAux [] i e = [(i, e)] := rfl
+@[grind =] public theorem recordLocalAux_cons (j old : Nat) (rest : List (Nat × Nat))
+    (i e : Nat) : recordLocalAux ((j, old) :: rest) i e =
+      if j == i then (j, max old e) :: rest else (j, old) :: recordLocalAux rest i e := rfl
+@[grind =] public theorem invalidateLocalAux_nil (i : Nat) :
+    invalidateLocalAux i [] = [] := rfl
+@[grind =] public theorem invalidateLocalAux_cons (i j e : Nat) (rest : List (Nat × Nat)) :
+    invalidateLocalAux i ((j, e) :: rest) =
+      if j == i then invalidateLocalAux i rest else (j, e) :: invalidateLocalAux i rest := rfl
+@[grind =] public theorem filterMaskLocals_nil (mask : List Bool) :
+    filterMaskLocals mask [] = [] := rfl
+@[grind =] public theorem filterMaskLocals_cons (mask : List Bool) (j e : Nat)
+    (rest : List (Nat × Nat)) : filterMaskLocals mask ((j, e) :: rest) =
+      if maskGet mask j then filterMaskLocals mask rest
+      else (j, e) :: filterMaskLocals mask rest := rfl
+
 attribute [grind =]
-  popAny popExpect popListRev popList pushList validateEnd
-  maskGet lookupLocalAux recordLocalAux invalidateLocalAux filterMaskLocals
+  popList pushList
   CheckedBnd.empty CheckedBnd.lookupLocal CheckedBnd.recordLocal
   CheckedBnd.recordConst CheckedBnd.invalidate
 
@@ -180,46 +219,53 @@ private meta def getDiscrs (e : Lean.Expr) : MetaM (Array Lean.Expr) := do
     return ma.discrs.map unwrapNestedDiscr
   return #[]
 
+private meta def evalCasesTrap (stx : Term) : TacticM Unit := do
+  let et ← `(Lean.Parser.Tactic.elimTarget| $stx:term)
+  evalTactic (← `(tactic| (
+    cases $et
+    · wasm_trap
+    try dsimp only)))
+
+private meta def evalPeelRel (relTerm : Term) (nPre : Nat) : TacticM Unit := do
+  let hn1 := mkIdent (← mkFreshUserName `_hn1)
+  let hn2 := mkIdent (← mkFreshUserName `_hn2)
+  let hp1 := mkIdent (← mkFreshUserName `_hp1)
+  let hp2 := mkIdent (← mkFreshUserName `_hp2)
+  let et ← `(Lean.Parser.Tactic.elimTarget| $relTerm:term)
+  let pat ← match nPre with
+    | 4 => `(rcasesPat| ⟨_, _, _, _, $hp1, $hp2, _, _⟩)
+    | 5 => `(rcasesPat| ⟨_, _, _, _, _, $hp1, $hp2, _, _⟩)
+    | 2 => `(rcasesPat| ⟨_, _, $hp1, $hp2, _⟩)
+    | _ => `(rcasesPat| ⟨⟨_, _, _⟩, ⟨_, _, _⟩, $hp1, $hp2, _⟩)
+  evalTactic (← `(tactic| (
+    rcases $et with ⟨$hn1, $hn2⟩ | $pat
+    · simp [$hn1:ident, $hn2:ident] <;> wasm_trap
+    simp only [$hp1:ident, $hp2:ident]; try dsimp only)))
+
 private meta def peelWfScrut (scrut : Lean.Expr) : TacticM Bool := do
   let scrut := scrut.consumeMData
   if scrut.isAppOfArity ``pop32 2 || scrut.isAppOfArity ``pop64 2 then
     let relNm := if scrut.isAppOf ``pop32 then ``pop32_rel else ``pop64_rel
     if let some fvar ← findStkRel scrut.getAppArgs[1]! then
       let hStx ← Term.exprToSyntax (.fvar fvar); let relId := mkIdent relNm
-      evalTactic (← `(tactic| (
-        rcases $relId $hStx with ⟨_hn1, _hn2⟩ | ⟨_, _, _, _, _hp1, _hp2, _, _⟩
-        · simp [_hn1, _hn2] <;> wasm_trap
-        simp only [_hp1, _hp2]; try dsimp only)))
-      return true
+      evalPeelRel (← `($relId $hStx)) 4; return true
   if scrut.isAppOfArity ``popExpectS 3 || scrut.isAppOfArity ``popArgsAux 3 then
     let args := scrut.getAppArgs
     let relNm := if scrut.isAppOf ``popExpectS then ``popExpectS_rel else ``popArgsAux_rel
     if let some fvar ← findStkRel args[2]! then
       let hStx ← Term.exprToSyntax (.fvar fvar); let relId := mkIdent relNm
       let arg0 ← Term.exprToSyntax args[1]!
-      evalTactic (← `(tactic| (
-        rcases $relId $arg0 $hStx with ⟨_hn1, _hn2⟩ | ⟨_, _, _, _, _hp1, _hp2, _, _⟩
-        · simp [_hn1, _hn2] <;> wasm_trap
-        simp only [_hp1, _hp2]; try dsimp only)))
-      return true
+      evalPeelRel (← `($relId $arg0 $hStx)) 4; return true
   if scrut.isAppOfArity ``pop32WithOrigin 2 then
     if let some fvar ← findStkRel scrut.getAppArgs[1]! then
       let hStx ← Term.exprToSyntax (.fvar fvar)
-      evalTactic (← `(tactic| (
-        rcases pop32WithOrigin_rel $hStx with ⟨_hn1, _hn2⟩ | ⟨_, _, _, _, _, _hp1, _hp2, _, _⟩
-        · simp [_hn1, _hn2] <;> wasm_trap
-        simp only [_hp1, _hp2]; try dsimp only)))
-      return true
+      evalPeelRel (← `(pop32WithOrigin_rel $hStx)) 5; return true
   if scrut.isAppOfArity ``getLocal 4 then
     let args := scrut.getAppArgs
     if let some fvar ← findTRel args[2]! then
       let hStx ← Term.exprToSyntax (.fvar fvar)
       let ltStx ← Term.exprToSyntax args[1]!; let idxStx ← Term.exprToSyntax args[3]!
-      evalTactic (← `(tactic| (
-        rcases getLocal_rel $ltStx $idxStx $hStx with ⟨_hn1, _hn2⟩ | ⟨_, _, _hp1, _hp2, _⟩
-        · simp [_hn1, _hn2] <;> wasm_trap
-        simp only [_hp1, _hp2]; try dsimp only)))
-      return true
+      evalPeelRel (← `(getLocal_rel $ltStx $idxStx $hStx)) 2; return true
   if scrut.isAppOfArity ``setLocal 5 then
     let args := scrut.getAppArgs
     if let some fLocs ← findTRel args[2]! then
@@ -230,53 +276,41 @@ private meta def peelWfScrut (scrut : Lean.Expr) : TacticM Bool := do
         let hLocs ← Term.exprToSyntax (.fvar fLocs)
         let hSv ← Term.exprToSyntax (.fvar fSv)
         let ltStx ← Term.exprToSyntax args[1]!; let idxStx ← Term.exprToSyntax args[3]!
-        evalTactic (← `(tactic| (
-          rcases setLocal_rel $ltStx $idxStx $hLocs $hSv with
-            ⟨_hn1, _hn2⟩ | ⟨_, _, _hp1, _hp2, _⟩
-          · simp [_hn1, _hn2] <;> wasm_trap
-          simp only [_hp1, _hp2]; try dsimp only)))
-        return true
+        evalPeelRel (← `(setLocal_rel $ltStx $idxStx $hLocs $hSv)) 2; return true
   if scrut.isAppOf ``GetElem?.getElem? then
     let args := scrut.getAppArgs
     if args.size ≥ 7 then
       if let some fLabs ← findLabsRel args[5]! then
         let hLabs ← Term.exprToSyntax (.fvar fLabs)
         let dStx ← Term.exprToSyntax args[6]!
-        evalTactic (← `(tactic| (
-          rcases LabsRel_getElem?_rel $hLabs $dStx with
-            ⟨_hn1, _hn2⟩ | ⟨⟨_, _, _⟩, ⟨_, _, _⟩, _hp1, _hp2, _⟩
-          · simp [_hn1, _hn2] <;> wasm_trap
-          simp only [_hp1, _hp2]; try dsimp only)))
-        return true
+        evalPeelRel (← `(LabsRel_getElem?_rel $hLabs $dStx)) 0; return true
   if (← inferType scrut).consumeMData.isAppOf ``List then
     if let some fStk ← findStkRel scrut then
-      let hStx ← Term.exprToSyntax (.fvar fStk)
-      let et ← `(Lean.Parser.Tactic.elimTarget| $hStx:term)
-      return ← tryTactic do
-        evalTactic (← `(tactic| (
-          cases $et
-          · wasm_trap
-          try dsimp only)))
+      return ← tryTactic (evalCasesTrap (← Term.exprToSyntax (.fvar fStk)))
   if scrut.isAppOf ``WBlockTy.resolve || scrut.isAppOf ``GetElem?.getElem? then
     if !scrut.hasFVar then return false
-    let scStx ← Term.exprToSyntax scrut
-    let et ← `(Lean.Parser.Tactic.elimTarget| $scStx:term)
-    evalTactic (← `(tactic| (
-      cases $et
-      · wasm_trap
-      try dsimp only)))
+    evalCasesTrap (← Term.exprToSyntax scrut)
     return true
   return false
+
+private meta def evalByCasesIte (hm : Ident) (condStx : Term) (wfMode : Bool) : TacticM Unit := do
+  if wfMode then
+    evalTactic (← `(tactic| (
+      by_cases $hm:ident : $condStx
+      rotate_left
+      · simp [$hm:ident] <;> wasm_trap
+      simp only [$hm:ident, ↓reduceIte])))
+  else
+    evalTactic (← `(tactic| (
+      by_cases $hm:ident : $condStx
+      rotate_left
+      · simp only [$hm:ident, Bool.false_eq_true, ↓reduceIte]; wasm_trap
+      simp only [$hm:ident, ↓reduceIte])))
 
 private meta def peelOneWf (e : Lean.Expr) : TacticM Bool := do
   let e := e.consumeMData
   if e.isAppOfArity ``ite 5 then
-    let condStx ← Term.exprToSyntax e.getAppArgs[1]!
-    evalTactic (← `(tactic| (
-      by_cases hm : $condStx
-      rotate_left
-      · simp [hm] <;> wasm_trap
-      simp only [hm, ↓reduceIte])))
+    evalByCasesIte (mkIdent `hm) (← Term.exprToSyntax e.getAppArgs[1]!) true
     return true
   for scrut in ← getDiscrs e do
     if ← peelWfScrut scrut then return true
@@ -314,42 +348,29 @@ private meta def peelUnaryScrut (keepEq : Bool) (scrut : Lean.Expr) : TacticM Bo
     evalTactic (← `(tactic| try dsimp only))
     return true
   if scrut.hasFVar && (← inferType scrut).consumeMData.isAppOf ``List then
-    let scStx ← Term.exprToSyntax scrut
-    let et ← `(Lean.Parser.Tactic.elimTarget| $scStx:term)
-    return ← tryTactic do
-      evalTactic (← `(tactic| (
-        cases $et
-        · wasm_trap
-        try dsimp only)))
+    return ← tryTactic (evalCasesTrap (← Term.exprToSyntax scrut))
   return false
 
 private meta def peelOneUnary (mode : Name) (e : Lean.Expr) : TacticM Bool := do
   let e := e.consumeMData
   if e.isAppOfArity ``ite 5 then
-    let cond := e.getAppArgs[1]!
-    let condStx ← Term.exprToSyntax cond
+    let condStx ← Term.exprToSyntax e.getAppArgs[1]!
     if mode == ``LeanQbe.T.wp then
       if let some hmem ← findLocalPred fun ty => do
           let ty := ty.consumeMData
           return ty.isAppOfArity ``Eq 3 &&
             ty.getAppArgs[1]!.consumeMData.isAppOf ``WLowerCtx.hasMem then
+        let hmf := mkIdent `_hmf
         let hmemStx ← Term.exprToSyntax (.fvar hmem)
+        evalByCasesIte hmf condStx false
         evalTactic (← `(tactic| (
-          by_cases _hmf : $condStx
-          rotate_left
-          · simp only [_hmf, Bool.false_eq_true, ↓reduceIte]; wasm_trap
-          simp only [_hmf, ↓reduceIte]
           first
-          | (have _hhm := (Eq.symm $hmemStx).trans _hmf; try subst _hhm)
-          | (simp only [Bool.and_eq_true] at _hmf
-             have _hhm := (Eq.symm $hmemStx).trans _hmf.1; try subst _hhm)
+          | (have _hhm := (Eq.symm $hmemStx).trans $hmf; try subst _hhm)
+          | (simp only [Bool.and_eq_true] at $hmf:ident
+             have _hhm := (Eq.symm $hmemStx).trans ($hmf).1; try subst _hhm)
           | skip)))
         return true
-    evalTactic (← `(tactic| (
-      by_cases _hm : $condStx
-      rotate_left
-      · simp only [_hm, Bool.false_eq_true, ↓reduceIte]; wasm_trap
-      simp only [_hm, ↓reduceIte])))
+    evalByCasesIte (mkIdent `_hm) condStx false
     return true
   let keepEq := mode == ``LeanQbe.T.wp || mode == ``LeanQbe.T.Expr.callsOk
   for scrut in ← getDiscrs e do
@@ -377,14 +398,11 @@ private meta def runWasmDispatch (instr : Lean.TSyntax `Lean.Parser.Tactic.elimT
     (tac : Option (Lean.TSyntax `Lean.Parser.Tactic.tacticSeq)) :
     Lean.Elab.Tactic.TacticM Unit := do
   let fnId := Lean.mkIdent `LeanQbe.T.Wasm.lowerSimpleInstr
-  match tac with
-  | none =>
-    Lean.Elab.Tactic.evalTactic (← `(tactic| (
-      cases $instr <;> simp only [$fnId:ident] <;> (try wasm_trap) <;> try wasm_pop_all)))
-  | some t =>
-    Lean.Elab.Tactic.evalTactic (← `(tactic| (
-      cases $instr <;> simp only [$fnId:ident] <;> (try wasm_trap) <;>
-        (try (wasm_pop_all; ($t); done)))))
+  let tail ← match tac with
+    | none => `(tactic| try wasm_pop_all)
+    | some t => `(tactic| try (wasm_pop_all; ($t); done))
+  Lean.Elab.Tactic.evalTactic (← `(tactic| (
+    cases $instr <;> simp only [$fnId:ident] <;> (try wasm_trap) <;> $tail)))
 
 elab "wasm_dispatch!" instr:Lean.Parser.Tactic.elimTarget : tactic =>
   runWasmDispatch instr none
