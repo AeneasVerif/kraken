@@ -1659,10 +1659,34 @@ theorem t1 : True := by
             warm_lib = xdg_cache / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "lib" / "lean"
             warm_lib.mkdir(parents=True)
             (warm_lib / "Mod.olean").write_bytes(b"")
-            with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(xdg_cache)}):
+            with mock.patch.dict(
+                os.environ,
+                {"XDG_CACHE_HOME": str(xdg_cache), "WARM_MAIN_CACHE_WT": ""},
+            ):
                 self.assertEqual(aob._default_warm_olean_dir(), warm_lib)
                 self.assertEqual(aob.resolve_olean_dirs(repo), [("warm", warm_lib)])
                 self.assertEqual(aob.build_arg_parser().parse_args([]).warm_dir, warm_lib)
+
+    def test_warm_olean_dir_honors_warm_main_cache_wt_over_xdg(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "repo"
+            repo.mkdir()
+            xdg_cache = root / "xdg_cache"
+            xdg_lib = xdg_cache / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "lib" / "lean"
+            custom_wt = root / "custom_warm_wt"
+            custom_lib = custom_wt / ".lake" / "build" / "lib" / "lean"
+            xdg_lib.mkdir(parents=True)
+            custom_lib.mkdir(parents=True)
+            (xdg_lib / "XdgMod.olean").write_bytes(b"")
+            (custom_lib / "CustomMod.olean").write_bytes(b"")
+            with mock.patch.dict(
+                os.environ,
+                {"XDG_CACHE_HOME": str(xdg_cache), "WARM_MAIN_CACHE_WT": str(custom_wt)},
+            ):
+                self.assertEqual(aob._default_warm_olean_dir(), custom_lib)
+                self.assertEqual(aob.resolve_olean_dirs(repo), [("warm", custom_lib)])
+                self.assertEqual(aob.build_arg_parser().parse_args([]).warm_dir, custom_lib)
 
 
 if __name__ == "__main__":

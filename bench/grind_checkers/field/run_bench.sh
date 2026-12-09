@@ -14,16 +14,8 @@ source "$ROOT/scripts/common.sh"
 
 REPS="${FIELD_BENCH_REPS:-5}"
 CPU_SPEC="${FIELD_BENCH_CPU:-auto}"
-CLANG_BIN="${CLANG:-clang}"
-if ! command -v "$CLANG_BIN" >/dev/null 2>&1; then
-  ELAN_LEAN="$(elan which lean 2>/dev/null || true)"
-  if [ -n "$ELAN_LEAN" ] && [ -x "$(dirname "$ELAN_LEAN")/clang" ]; then
-    CLANG_BIN="$(dirname "$ELAN_LEAN")/clang"
-    export PATH="$(dirname "$CLANG_BIN"):$PATH"
-  elif command -v gcc >/dev/null 2>&1; then
-    CLANG_BIN="gcc"
-  fi
-fi
+CC_CMD=()
+leanqbe_resolve_cc_cmd CC_CMD "$ROOT" --fallback-cc
 
 BENCH_TIMEOUT="${BENCH_TIMEOUT:-1200}"
 
@@ -46,7 +38,7 @@ mkdir -p "$TMP_DIR/payloads"
 
 echo "== 1. Extracting 27-fn C0 solver & compiling clang -O3 driver ==" >&2
 python3 -B "$BENCH_DIR/extract_field_c0.py" --root "$ROOT" --out "$TMP_DIR/field_c0.c"
-"$CLANG_BIN" -std=c99 -O3 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror \
+"${CC_CMD[@]}" -std=c99 -O3 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror \
   -I"$ROOT/LeanQbe/T/Frontend/C0" -I"$PKG_DIR" \
   "$TMP_DIR/field_c0.c" "$BENCH_DIR/c_field_bench.c" -o "$TMP_DIR/c_field_bench"
 

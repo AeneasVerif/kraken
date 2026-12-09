@@ -1322,8 +1322,155 @@ elif mode == "-dr":
                 / "FastInterp"
             )
             warm_ir.mkdir(parents=True)
-            with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": td}):
+            with mock.patch.dict(
+                os.environ,
+                {"XDG_CACHE_HOME": td, "WARM_MAIN_CACHE_WT": ""},
+            ):
                 self.assertEqual(cpvm.resolve_warm_ir_dir(), warm_ir)
+
+    def test_warm_ir_dir_honors_warm_main_cache_wt_over_xdg(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            xdg_root = base / "xdg"
+            xdg_ir = xdg_root / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "ir" / "LeanQbe" / "T" / "FastInterp"
+            custom_wt = base / "custom_warm_wt"
+            custom_ir = custom_wt / ".lake" / "build" / "ir" / "LeanQbe" / "T" / "FastInterp"
+            xdg_ir.mkdir(parents=True)
+            custom_ir.mkdir(parents=True)
+            with mock.patch.dict(
+                os.environ,
+                {"XDG_CACHE_HOME": str(xdg_root), "WARM_MAIN_CACHE_WT": str(custom_wt)},
+            ):
+                self.assertEqual(cpvm._default_warm_ir_dir(), custom_ir)
+                self.assertEqual(cpvm.resolve_warm_ir_dir(), custom_ir)
+
+    def test_expected_sources_transitive_imports_and_explicit_dir_fallback(self) -> None:
+        live_root = Path(__file__).resolve().parent.parent
+        live_step_deps = {
+            p.name
+            for p in cpvm._expected_sources_for_artifact(
+                Path("Pack64VMStep.c"), live_root, cpvm.find_lean_src(live_root, None)
+            )
+        }
+        for expected in (
+            "Pack64VMStep.lean",
+            "Pack64Op.lean",
+            "Pack64.lean",
+            "SuperOpSpec.lean",
+            "ByteArrayLE.lean",
+            "Pack64StdKernel.lean",
+            "Pack64NatDiv.lean",
+            "Pack64Float64.lean",
+            "Instr.lean",
+            "Descr.lean",
+        ):
+            self.assertIn(expected, live_step_deps)
+        self.assertGreaterEqual(len(live_step_deps), 45)
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo"
+            repo.mkdir()
+            fake_objdump = self._install_fake_objdump(base)
+
+            t0 = int(time.time()) - 10_000
+            fi_dir = repo / "LeanQbe/T/FastInterp"
+            sub_dir = fi_dir / "Sub"
+            sub_dir.mkdir(parents=True)
+            (fi_dir / "Pack64Op.lean").write_text(_make_pack64_op_src(), encoding="utf-8")
+            (fi_dir / "Pack64.lean").write_text("module\n", encoding="utf-8")
+            (fi_dir / "SuperOpSpec.lean").write_text("module\n", encoding="utf-8")
+            (fi_dir / "ByteArrayLE.lean").write_text(
+                "module\npublic import LeanQbe.T.FastInterp.Sub.DeepLeaf\n",
+                encoding="utf-8",
+            )
+            deep_leaf = sub_dir / "DeepLeaf.lean"
+            deep_leaf.write_text("module\npublic def leaf : Nat := 1\n", encoding="utf-8")
+            step_lean = fi_dir / "Pack64VMStep.lean"
+            step_lean.write_text(
+                "module\n"
+                "public import LeanQbe.T.FastInterp.Pack64Op\n"
+                "public import LeanQbe.T.FastInterp.ByteArrayLE\n"
+                + _make_lean_src(138),
+                encoding="utf-8",
+            )
+            vm_lean = fi_dir / "Pack64VM.lean"
+            vm_lean.write_text(
+                "module\npublic import LeanQbe.T.FastInterp.Pack64VMStep\n",
+                encoding="utf-8",
+            )
+            for p in (
+                fi_dir / "Pack64Op.lean",
+                fi_dir / "Pack64.lean",
+                fi_dir / "SuperOpSpec.lean",
+                fi_dir / "ByteArrayLE.lean",
+                deep_leaf,
+                step_lean,
+                vm_lean,
+            ):
+                os.utime(p, (t0, t0))
+
+            ir_dir = repo / ".lake/build/ir/LeanQbe/T/FastInterp"
+            ir_dir.mkdir(parents=True)
+            step_obj = ir_dir / "Pack64VMStep.c.o.export"
+            vm_obj = ir_dir / "Pack64VM.c.o.export"
+            step_obj.write_bytes(b"")
+            vm_obj.write_bytes(b"")
+            os.utime(step_obj, (t0 + 100, t0 + 100))
+            os.utime(vm_obj, (t0 + 100, t0 + 100))
+
+            exp_step = cpvm._expected_sources_for_artifact(step_obj, repo, step_lean)
+            self.assertEqual(exp_step[0], step_lean)
+            self.assertIn(deep_leaf, exp_step)
+            self.assertIn(fi_dir / "ByteArrayLE.lean", exp_step)
+
+            # Fallback artifact target includes Pack64.lean + SuperOpSpec.lean.
+            exp_fallback = {
+                p.name
+                for p in cpvm._expected_sources_for_artifact(
+                    ir_dir / "CustomTarget.c.o", repo, step_lean
+                )
+            }
+            self.assertTrue({"Pack64.lean", "SuperOpSpec.lean", "DeepLeaf.lean"}.issubset(exp_fallback))
+
+            base_args = [
+                "--root",
+                str(repo),
+                "--no-warm-fallback",
+                "--objdump",
+                str(fake_objdump),
+            ]
+            rc, out, err = self._run_captured([*base_args, "--require-built", "--require-fresh"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("object OK", out)
+
+            # Editing deep transitive import `Sub/DeepLeaf.lean` marks Pack64VMStep + Pack64VM stale.
+            deep_leaf.write_text("module\npublic def leaf : Nat := 2\n", encoding="utf-8")
+            os.utime(deep_leaf, (t0 + 500, t0 + 500))
+            rc_stale, _, err_stale = self._run_captured([*base_args, "--require-fresh"])
+            self.assertEqual(rc_stale, 1)
+            self.assertIn("DeepLeaf.lean", err_stale)
+            self.assertIn("Pack64VMStep.c.o.export", err_stale)
+
+            # Explicit external dir fallback resolves local override before repo `LeanQbe/T/FastInterp`.
+            ext_dir = base / "ext_fi"
+            ext_dir.mkdir()
+            ext_step = ext_dir / "Pack64VMStep.lean"
+            ext_leaf = ext_dir / "CustomExt.lean"
+            ext_step.write_text(
+                "module\n"
+                "public import LeanQbe.T.FastInterp.CustomExt\n"
+                "public import LeanQbe.T.FastInterp.ByteArrayLE\n",
+                encoding="utf-8",
+            )
+            ext_leaf.write_text("module\n", encoding="utf-8")
+            ext_deps = cpvm._expected_sources_for_artifact(
+                ext_dir / "Pack64VMStep.c", repo, ext_step, explicit_src=str(ext_step)
+            )
+            self.assertEqual(ext_deps[0], ext_step)
+            self.assertIn(ext_leaf, ext_deps)
+            self.assertIn(fi_dir / "ByteArrayLE.lean", ext_deps)
+            self.assertIn(deep_leaf, ext_deps)
 
 
 if __name__ == "__main__":

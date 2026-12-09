@@ -62,11 +62,14 @@ from lean_imports import (  # noqa: E402
 
 
 def _default_warm_ir_dir() -> Path:
-    cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    warm_wt = os.environ.get("WARM_MAIN_CACHE_WT", "").strip()
+    if warm_wt:
+        warm_root = Path(warm_wt)
+    else:
+        cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+        warm_root = cache_root / "lean-qbe" / "warm-main-wt"
     return (
-        cache_root
-        / "lean-qbe"
-        / "warm-main-wt"
+        warm_root
         / ".lake"
         / "build"
         / "ir"
@@ -382,6 +385,53 @@ def analyze_pack64_support_source(
     ]
 
 
+def _collect_fastinterp_imports(
+    root: Path,
+    seeds: Sequence[Path],
+    scan_dir: Path,
+    *,
+    prefer_scan_dir: bool = False,
+) -> list[Path]:
+    """Transitively collect `LeanQbe.T.FastInterp.*` `.lean` files reachable from `seeds`."""
+    visited: dict[Path, Path] = {}
+    queue: deque[Path] = deque()
+    for seed in seeds:
+        if not seed.is_file():
+            continue
+        res = seed.resolve()
+        if res not in visited:
+            visited[res] = seed
+            queue.append(seed)
+
+    prefix = "LeanQbe.T.FastInterp."
+    while queue:
+        cur = queue.popleft()
+        try:
+            _, imps = parse_imports(cur)
+        except OSError:
+            continue
+        for imp in imps:
+            mod = imp.module
+            if not mod.startswith(prefix):
+                continue
+            rel_mod = mod_to_rel_path(mod)
+            sub_rel = Path(*mod[len(prefix) :].split(".")).with_suffix(".lean")
+            cands = (
+                (scan_dir / sub_rel, root / rel_mod)
+                if prefer_scan_dir
+                else (root / rel_mod, scan_dir / sub_rel)
+            )
+            for cand in cands:
+                if cand.is_file():
+                    res = cand.resolve()
+                    if res not in visited:
+                        visited[res] = cand
+                        queue.append(cand)
+                    break
+
+    return sorted(visited.values(), key=lambda p: p.as_posix())
+
+
 def collect_pack64_support_sources(root: Path, lean_src: Path) -> list[Path]:
     """Transitively collect `LeanQbe.T.FastInterp.*` runtime modules imported by Pack64 VM."""
     fi_dir = root / "LeanQbe" / "T" / "FastInterp"
@@ -405,39 +455,11 @@ def collect_pack64_support_sources(root: Path, lean_src: Path) -> list[Path]:
         if op_src.is_file():
             excluded.add(op_src.resolve())
 
-    visited: dict[Path, Path] = {}
-    queue: deque[Path] = deque()
-    for seed in seed_paths:
-        res = seed.resolve()
-        if res not in visited:
-            visited[res] = seed
-            queue.append(seed)
-
-    prefix = "LeanQbe.T.FastInterp."
-    while queue:
-        cur = queue.popleft()
-        try:
-            _, imps = parse_imports(cur)
-        except OSError:
-            continue
-        for imp in imps:
-            mod = imp.module
-            if not mod.startswith(prefix):
-                continue
-            rel_mod = mod_to_rel_path(mod)
-            sub_rel = Path(*mod[len(prefix) :].split(".")).with_suffix(".lean")
-            for cand in (root / rel_mod, scan_dir / sub_rel):
-                if cand.is_file():
-                    res = cand.resolve()
-                    if res not in visited:
-                        visited[res] = cand
-                        queue.append(cand)
-                    break
-
-    return sorted(
-        (path for res, path in visited.items() if res not in excluded),
-        key=lambda p: p.as_posix(),
-    )
+    return [
+        path
+        for path in _collect_fastinterp_imports(root, seed_paths, scan_dir)
+        if path.resolve() not in excluded
+    ]
 
 
 def extract_super_table_opcodes(spec_text: str) -> list[int]:
@@ -1058,76 +1080,91 @@ def _collect_existing_deps(primary: Path, dep_names: tuple[str, ...]) -> list[Pa
     return deps
 
 
+_SUPERCHAIN_FALLBACK_DEPS: tuple[str, ...] = (
+    "SuperOpSpec.lean",
+    "Pack64Dec.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+_STEP_FALLBACK_DEPS: tuple[str, ...] = (
+    "Pack64Op.lean",
+    "SuperOpSpec.lean",
+    "Pack64SuperChain.lean",
+    "Pack64Dec.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+_VM_FALLBACK_DEPS: tuple[str, ...] = (
+    "Pack64VMStep.lean",
+    "Pack64Op.lean",
+    "SuperOpSpec.lean",
+    "Pack64SuperChain.lean",
+    "Pack64Dec.lean",
+    "Pack64.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+_DEFAULT_FALLBACK_DEPS: tuple[str, ...] = (
+    "Pack64Op.lean",
+    "SuperOpSpec.lean",
+    "Pack64SuperChain.lean",
+    "Pack64Dec.lean",
+    "Pack64VM.lean",
+    "Pack64.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+
+
 def _expected_sources_for_artifact(
     art_path: Path, root: Path, lean_src: Path, explicit_src: str | None = None
 ) -> list[Path]:
-    """Return `[primary_source, *upstream_deps]` governing `art_path` freshness."""
+    """Return `[primary_source, *transitive_fastinterp_deps]` governing `art_path` freshness."""
     name = art_path.name
     if "Pack64SuperChain" in name:
         primary = _resolve_target_primary(root, lean_src, "Pack64SuperChain.lean")
-        return _collect_existing_deps(
-            primary,
-            (
-                "SuperOpSpec.lean",
-                "Pack64Dec.lean",
-                "CallBank.lean",
-                "Pack64Mem.lean",
-                "Mem.lean",
-                "VMTypes.lean",
-            ),
-        )
-    if "Pack64VMStep" in name:
+        fallback_names = _SUPERCHAIN_FALLBACK_DEPS
+    elif "Pack64VMStep" in name:
         primary = lean_src if explicit_src else _resolve_target_primary(
             root, lean_src, "Pack64VMStep.lean"
         )
-        return _collect_existing_deps(
-            primary,
-            (
-                "Pack64Op.lean",
-                "SuperOpSpec.lean",
-                "Pack64SuperChain.lean",
-                "Pack64Dec.lean",
-                "CallBank.lean",
-                "Pack64Mem.lean",
-                "Mem.lean",
-                "VMTypes.lean",
-            ),
-        )
-    if (
+        fallback_names = _STEP_FALLBACK_DEPS
+    elif (
         name.startswith("Pack64VM.")
         or name.startswith("Pack64VM_")
         or "_Pack64VM." in name
         or art_path.stem == "Pack64VM"
     ):
         primary = _resolve_target_primary(root, lean_src, "Pack64VM.lean")
-        return _collect_existing_deps(
-            primary,
-            (
-                "Pack64VMStep.lean",
-                "Pack64Op.lean",
-                "SuperOpSpec.lean",
-                "Pack64SuperChain.lean",
-                "Pack64Dec.lean",
-                "Pack64.lean",
-                "CallBank.lean",
-                "Pack64Mem.lean",
-                "Mem.lean",
-                "VMTypes.lean",
-            ),
-        )
-    return _collect_existing_deps(
-        lean_src,
-        (
-            "Pack64Op.lean",
-            "Pack64SuperChain.lean",
-            "Pack64Dec.lean",
-            "Pack64VM.lean",
-            "CallBank.lean",
-            "Pack64Mem.lean",
-            "Mem.lean",
-            "VMTypes.lean",
-        ),
-    )
+        fallback_names = _VM_FALLBACK_DEPS
+    else:
+        primary = lean_src
+        fallback_names = _DEFAULT_FALLBACK_DEPS
+
+    deps: list[Path] = [primary]
+    seen: set[Path] = {primary.resolve()} if primary.exists() else set()
+    if primary.is_file():
+        for dep in _collect_fastinterp_imports(
+            root, [primary], primary.parent, prefer_scan_dir=True
+        ):
+            res = dep.resolve()
+            if res not in seen:
+                seen.add(res)
+                deps.append(dep)
+    for dep in _collect_existing_deps(primary, fallback_names):
+        res = dep.resolve()
+        if res not in seen:
+            seen.add(res)
+            deps.append(dep)
+    return deps
 
 
 def _expected_source_for_artifact(
