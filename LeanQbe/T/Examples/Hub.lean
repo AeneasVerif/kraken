@@ -1430,6 +1430,13 @@ public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzRModule
 public import LeanQbe.T.Examples.Quartz.Backend.SelfCompBridge
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Program
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Proofs
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ProofsCore
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ProofsIo
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ProofsOps
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Spec
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
