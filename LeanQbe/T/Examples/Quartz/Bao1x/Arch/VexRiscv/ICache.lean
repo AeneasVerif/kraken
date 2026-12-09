@@ -391,13 +391,8 @@ theorem icacheNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType �
       h)) fun _ _ => ?_
   quartz_wf_core
 
-theorem qICacheLookup_wf : qICacheLookup.Wf := by
-  dsimp only [QCombModule.Wf, qICacheLookup, mkCombE, icacheLookup, icacheWayHit, itlbFaultClass]
-  quartz_wf
-
-theorem qICacheNext_wf : qICacheNext.Wf := by
-  dsimp only [QCombModule.Wf, qICacheNext, mkCombE, icacheNext, mkWayRamFanout4, mkRamCmd]
-  quartz_wf
+theorem qICacheLookup_wf : qICacheLookup.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qICacheNext_wf : qICacheNext.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

@@ -269,21 +269,10 @@ theorem dbusAxi_dims :
     DbusAxiIn.size = 113 ∧ DbusAxiMooreOut.size = 35 ∧ DbusAxiOut.size = 193 :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-theorem dbusAxiMooreOut_wf : dbusAxiMooreOut.Wf := by
-  dsimp only [QCombModule.Wf, dbusAxiMooreOut, mkCombE]; quartz_wf
-
-theorem dbusAxiFullOut_wf : dbusAxiFullOut.Wf := by
-  dsimp only [QCombModule.Wf, dbusAxiFullOut, mkCombE, dbusAxiFullOutBody]; quartz_wf
-
-theorem dbusAxiNext_wf : dbusAxiNext.Wf := by
-  dsimp only [QCombModule.Wf, dbusAxiNext, mkCombE, dbusAxiNextBody,
-    stepFork2, stepM2sPipe, stepS2mPipe]
-  quartz_wf
-
-theorem dbusAxiStep_wf : dbusAxiStep.Wf := by
-  dsimp only [QCombModule.Wf, dbusAxiStep, dbusAxiNextBody, dbusAxiFullOutBody,
-    stepFork2, stepM2sPipe, stepS2mPipe]
-  quartz_wf
+theorem dbusAxiMooreOut_wf : dbusAxiMooreOut.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem dbusAxiFullOut_wf : dbusAxiFullOut.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem dbusAxiNext_wf : dbusAxiNext.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem dbusAxiStep_wf : dbusAxiStep.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

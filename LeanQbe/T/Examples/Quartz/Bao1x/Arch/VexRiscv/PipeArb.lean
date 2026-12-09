@@ -230,14 +230,9 @@ def wbCommitEval : QCombModule WbCommitIn WbCommit :=
 def jumpArb : QCombModule JumpArbIn JumpArbOut :=
   mkCombE "jump_arb" fun inpVar => jumpArbBody (.var inpVar)
 
-theorem fourStageArb_wf : fourStageArb.Wf := by
-  unfold QCombModule.Wf fourStageArb mkCombE fourStageArbBody; quartz_wf
-
-theorem wbCommitEval_wf : wbCommitEval.Wf := by
-  unfold QCombModule.Wf wbCommitEval mkCombE wbCommitBody; quartz_wf
-
-theorem jumpArb_wf : jumpArb.Wf := by
-  unfold QCombModule.Wf jumpArb mkCombE jumpArbBody; quartz_wf
+theorem fourStageArb_wf : fourStageArb.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem wbCommitEval_wf : wbCommitEval.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem jumpArb_wf : jumpArb.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 theorem pipeArb_types_noPadding :
     StageArbReq.wf = true ∧ StageArbReq.hasNoPadding = true ∧ StageArbReq.size = 6 ∧

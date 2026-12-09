@@ -741,39 +741,20 @@ theorem debugState_exact_412 :
     DebugOut.wf = true ∧ DebugOut.hasNoPadding = true := by
   decide
 
-theorem debugAclkMooreOut_wf : debugAclkMooreOut.Wf := by
-  unfold QCombModule.Wf debugAclkMooreOut mkCombE debugAclkMooreBody dbgPacketOf
-  quartz_wf
+theorem debugAclkMooreOut_wf : debugAclkMooreOut.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem stepDebugAclk_wf : stepDebugAclk.Wf := by
-  unfold QCombModule.Wf stepDebugAclk mkCombE stepDebugAclkBody debugAclkMooreBody
-    dbgPacketOf dbgWriteOf stepDebugPluginBody stepHwBp stepCtrlFlag
-    stepSystemDebuggerBody stepJtagBridgeAclkBody stepDebugInjectBody qRegEn qRegRst
-  quartz_wf
+theorem stepDebugAclk_wf : stepDebugAclk.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem stepJtagTckPos_wf : stepJtagTckPos.Wf := by
-  unfold QCombModule.Wf stepJtagTckPos mkCombE stepJtagTckPosBody tapFsmNext qRegEn
-  quartz_wf
+theorem stepJtagTckPos_wf : stepJtagTckPos.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem stepJtagTckNeg_wf : stepJtagTckNeg.Wf := by
-  unfold QCombModule.Wf stepJtagTckNeg mkCombE stepJtagTckNegBody tapTdoUnbuf
-  quartz_wf
+theorem stepJtagTckNeg_wf : stepJtagTckNeg.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem debugJtagTickWrap_wf : debugJtagTickWrap.Wf := by
-  refine ⟨fun var1 var2 fn1 fn2 => ?_, fun _ h => nomatch h⟩
-  have hAclk := stepDebugAclk_wf var1 var2 fn1 fn2
-  dsimp only [QCombModule.Wf, stepDebugAclk, mkCombE] at hAclk
-  cases hAclk with
-  | retFn _ _ hAclk' =>
-    unfold debugJtagTickWrap mkSeq
-    refine .letFn _ _ (fun x1 x2 => hAclk' x1 x2) fun _ _ => ?_
-    refine .letFn _ _ (fun _ _ => by
-      unfold stepJtagTckPosBody tapFsmNext qRegEn; quartz_wf) fun _ _ => ?_
-    refine .letFn _ _ (fun _ _ => by
-      unfold stepJtagTckNegBody tapTdoUnbuf; quartz_wf) fun _ _ => ?_
-    refine .retFn _ _ fun _ _ => ?_
-    dsimp only [qRegEn]
-    quartz_wf
+theorem debugJtagTickWrap_wf : debugJtagTickWrap.Wf :=
+  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end
 

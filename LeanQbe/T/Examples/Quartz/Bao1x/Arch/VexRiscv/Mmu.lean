@@ -543,24 +543,17 @@ def dtlbFaultMod :
         isAmo))))))) := inp
       $dtlbFault(wbValid, isPaging, isIo, allowRead, allowWrite, exception, isWrite, isAmo))
 
-theorem itlbFault_wf : itlbFaultMod.Wf := by
-  dsimp only [QCombModule.Wf, itlbFaultMod, mkCombE, itlbFault]
-  quartz_wf
+theorem itlbFault_wf : itlbFaultMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem dtlbFault_wf : dtlbFaultMod.Wf := by
-  dsimp only [QCombModule.Wf, dtlbFaultMod, mkCombE, dtlbFault]
-  quartz_wf
+theorem dtlbFault_wf : dtlbFaultMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem mmuLookup_wf : mmuLookup.Wf := by
-  dsimp only [QCombModule.Wf, mmuLookup, mkCombE, mmuLookupBody,
-    itlbRsp, dtlbRsp, sv32Translate, tlbMatch, sv32TagMatch, sv32PtwAddr, isIoRangeHi3]
-  quartz_wf
+theorem mmuLookup_wf : mmuLookup.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem mmuNext_wf : mmuNext.Wf := by
-  dsimp only [QCombModule.Wf, mmuNext, mmuNextFns,
-    updWayBody, updateBankBody, mkRefillEntBody, stepPtwBody,
-    sv32PteFault, sv32PtwArb, qMapArray]
-  quartz_wf
+theorem mmuNext_wf : mmuNext.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

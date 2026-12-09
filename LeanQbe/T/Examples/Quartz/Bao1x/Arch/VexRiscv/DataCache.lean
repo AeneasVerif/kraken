@@ -503,18 +503,11 @@ theorem dataCacheState_exact_264 :
     DCacheNextOut.wf = true ∧ DCacheNextOut.hasNoPadding = true := by
   decide
 
-theorem dcacheWbCombMod_wf : dcacheWbCombMod.Wf := by
-  unfold QCombModule.Wf dcacheWbCombMod dcacheWbCombFn dcacheWbCombBody amoAluBody
-  dsimp only [oneHotSelect4, oneHotIdx4, qMux4, dcacheBadPerm]
-  quartz_wf
+theorem dcacheWbCombMod_wf : dcacheWbCombMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-set_option maxHeartbeats 600000 in
-theorem dcacheNextMod_wf : dcacheNextMod.Wf := by
-  unfold QCombModule.Wf dcacheNextMod dcacheNextFn dcacheNextBody
-  dsimp only [beatLast, beatStep, victimStep, victimWayMask4, stepFlushCounter, tagWriteMux,
-    mkTagWord, wayHits4, wayTagErrors4, tagHit, tagValid, tagError, tagAddr,
-    lsuByteMask, lsuIsMisaligned, wrCollides, mkWayRamFanout4, mkRamCmd, dcacheCfg]
-  quartz_wf
+theorem dcacheNextMod_wf : dcacheNextMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

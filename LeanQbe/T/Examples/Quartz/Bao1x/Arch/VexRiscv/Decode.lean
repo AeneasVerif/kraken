@@ -608,61 +608,14 @@ theorem rvcDecompBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
   refine .letE _ hc fun _ _ => ?_
   quartz_wf_core
 
-theorem rv32Classify_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (rv32Classify i1) (rv32Classify i2) := by
-  unfold rv32Classify
-  refine .letE _ hi fun _ _ => ?_
-  quartz_wf_core
+theorem rvcDecomp_wf : rvcDecomp.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem rv32LegalOfClass_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {c1 c2 : _} (hc : QExprRel Γv Γf c1 c2) :
-    QEExprRel Γv Γf (rv32LegalOfClass c1) (rv32LegalOfClass c2) := by
-  unfold rv32LegalOfClass
-  refine .letE _ hc fun _ _ => ?_
-  quartz_wf_core
+theorem rv32Legal_wf : rv32Legal.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem ctrlOf_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 c1 c2 : _} (hi : QExprRel Γv Γf i1 i2) (hc : QExprRel Γv Γf c1 c2) :
-    QEExprRel Γv Γf (ctrlOf i1 c1) (ctrlOf i2 c2) := by
-  unfold ctrlOf
-  refine .letE _ hi fun _ _ =>
-    .letE _ (hc.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf_core
-
-theorem illegalFill_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (illegalFill i1) (illegalFill i2) := by
-  unfold illegalFill
-  refine .letE _ hi fun _ _ => ?_
-  quartz_wf_core
-
-theorem rv32DecodeBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {i1 i2 : _} (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (rv32DecodeBody i1) (rv32DecodeBody i2) := by
-  unfold rv32DecodeBody
-  refine .letE _ hi fun _ _ =>
-    .bind _ (rv32Classify_rel (.var (.head _))) fun _ _ =>
-    .bind _ (rv32LegalOfClass_rel (.var (.head _))) fun _ _ =>
-    .ite (.var (.head _))
-      (ctrlOf_rel (.var (.tail _ (.tail _ (.head _)))) (.var (.tail _ (.head _))))
-      (illegalFill_rel (.var (.tail _ (.tail _ (.head _)))))
-
-theorem rvcDecomp_wf : rvcDecomp.Wf := by
-  dsimp only [QCombModule.Wf, rvcDecomp, rvcDecompBody]; quartz_wf
-
-theorem rv32Legal_wf : rv32Legal.Wf := by
-  dsimp only [QCombModule.Wf, rv32Legal, rv32Classify, rv32LegalOfClass]; quartz_wf
-
-theorem rv32Decode_wf : rv32Decode.Wf := by
-  intro _ _ _ _
-  dsimp only [rv32Decode]
-  constructor; intro _ _; exact rv32DecodeBody_rel (.var (.head _))
+theorem rv32Decode_wf : rv32Decode.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

@@ -596,8 +596,8 @@ theorem stepCsrBridgeCore_rel
 
 end RelLemmas
 
-theorem csrBridgeFn_wf : QFns.Wf csrBridgeFn := by
-  unfold csrBridgeFn stepCsrBridgeCore; quartz_wf
+theorem csrBridgeFn_wf : QFns.Wf csrBridgeFn :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

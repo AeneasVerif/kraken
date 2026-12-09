@@ -1449,6 +1449,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DecodeRef
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocUnitsSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
+public import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 public import LeanQbe.T.Examples.Quartz.Elab.Notation
 public import LeanQbe.T.Examples.Quartz.Elab.PackageElab

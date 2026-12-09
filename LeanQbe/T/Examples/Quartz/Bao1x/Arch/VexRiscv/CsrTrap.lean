@@ -962,26 +962,14 @@ theorem csrTrapState_exact_709 :
     CsrTrapNextIn.wf = true ∧ CsrTrapNextIn.hasNoPadding = true := by
   decide
 
-set_option maxHeartbeats 600000 in
-theorem csrTrapEarlyMod_wf : csrTrapEarlyMod.Wf := by
-  unfold QCombModule.Wf csrTrapEarlyMod csrTrapEarlyFn csrTrapEarlyBody csrReadWordBody
-    trapDetectBody
-  dsimp only [medelegHit, packSstatus, packMstatusEx, packSatp, packTvec, packCause, packMisa,
-    packSbits, packMbits, packMedeleg, csel, muxWord, qOrList]
-  quartz_wf
+theorem csrTrapEarlyMod_wf : csrTrapEarlyMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-theorem csrRmwMod_wf : csrRmwMod.Wf := by
-  unfold QCombModule.Wf csrRmwMod csrRmwFn csrRmwBody
-  dsimp only [csel]
-  quartz_wf
+theorem csrRmwMod_wf : csrRmwMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
-set_option maxHeartbeats 800000 in
-theorem csrTrapNextMod_wf : csrTrapNextMod.Wf := by
-  unfold QCombModule.Wf csrTrapNextMod csrTrapNextFn csrTrapNextBody zicsrDecode37Body irqArbBody
-  dsimp only [evalZicsrDecodeMsb, CsrId.all, CsrId.addr12, CsrId.bitIdx,
-    csel, csrWr, csrWr2, unpackSbits, unpackMbits, unpackMedeleg,
-    updStatusIe, updStatusPie, updCounter64, updateTrapRegs, cpuIrqPinMask]
-  quartz_wf
+theorem csrTrapNextMod_wf : csrTrapNextMod.Wf :=
+  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

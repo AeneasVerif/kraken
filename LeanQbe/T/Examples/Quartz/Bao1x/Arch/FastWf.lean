@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 meta import Lean
@@ -234,228 +235,87 @@ theorem QFnsRel.bindClosed {var1 var2 : QType → Type} {fn1 fn2 : QType → QTy
 
 end
 
-/-! ## 4. Unified O(N) Kernel-Checked `fast_quartz_wf` Tactic (`FastCsrWf` ∪ `FastCoreWf`) -/
+/-! ## 4. O(1)-Term `fast_quartz_wf` Tactic via `Quartz.DbWf` Flat De Bruijn Roundtrip -/
 
 meta section UnifiedFastWf
 open Lean Meta Elab Tactic
 
-private structure FastVarEntry where
-  fvar1    : FVarId
-  elem     : Lean.Expr
-  tailList : Lean.Expr
+private structure DbFnEntry where
+  fa : Lean.Expr
+  fb : Lean.Expr
+  f1 : Lean.Expr
+  f2 : Lean.Expr
+  deriving Inhabited
 
-private structure FastFnEntry where
-  fvar1    : FVarId
-  elem     : Lean.Expr
-  tailList : Lean.Expr
-
-private def mkFastVarMem (vElemTy : Lean.Expr) (ctx : List FastVarEntry) (target : FVarId)
-  : MetaM Lean.Expr := do
-  let some tEntry := ctx.find? (·.fvar1 == target) | throwError "fast_quartz_wf: unbound PHOAS var"
-  let rec go : List FastVarEntry → MetaM Lean.Expr
-    | [] => throwError "fast_quartz_wf: unreachable"
-    | e :: rest =>
-      if e.fvar1 ==
-        target then return mkApp3 (mkConst ``List.Mem.head [Level.zero]) vElemTy e.elem e.tailList
-      else do
-        let hSub ← go rest
-        return mkAppN (mkConst ``List.Mem.tail [Level.zero]) #[vElemTy, tEntry.elem, e.elem,
-          e.tailList, hSub]
-  go ctx
-
-private def mkFastFnMem (fElemTy : Lean.Expr) (ctx : List FastFnEntry) (target : FVarId)
-  : MetaM Lean.Expr := do
-  let some tEntry := ctx.find? (·.fvar1 == target) | throwError "fast_quartz_wf: unbound PHOAS fn"
-  let rec go : List FastFnEntry → MetaM Lean.Expr
-    | [] => throwError "fast_quartz_wf: unreachable"
-    | e :: rest =>
-      if e.fvar1 ==
-        target then return mkApp3 (mkConst ``List.Mem.head [Level.zero]) fElemTy e.elem e.tailList
-      else do
-        let hSub ← go rest
-        return mkAppN (mkConst ``List.Mem.tail [Level.zero]) #[fElemTy, tEntry.elem, e.elem,
-          e.tailList, hSub]
-  go ctx
-
-private partial def parseFnCtx (γf : Lean.Expr) : MetaM (List FastFnEntry) := do
-  let γ0 := γf.consumeMData
+private partial def parseDbFnCtx (γf : Lean.Expr) : MetaM (List DbFnEntry) := do
+  let γ0 := (← whnf γf).consumeMData
   match γ0.getAppFnArgs with
   | (``List.cons, #[_, elem, tail]) =>
-    let rest ← parseFnCtx tail
-    let e0 := elem.consumeMData
+    let rest ← parseDbFnCtx tail
+    let e0 := (← whnf elem).consumeMData
     match e0.getAppFnArgs with
-    | (``Sigma.mk, #[_, _, _, pr]) | (``PSigma.mk, #[_, _, _, pr]) =>
-      match pr.consumeMData.getAppFnArgs with
-      | (``Prod.mk, #[_, _, f1, _]) =>
-        return { fvar1 := f1.consumeMData.fvarId!, elem := e0, tailList := tail } :: rest
-      | _ => return rest
-    | _ => return rest
-  | _ => return []
+    | (``Sigma.mk, #[_, _, sig, pr]) | (``PSigma.mk, #[_, _, sig, pr]) =>
+      let sig0 := (← whnf sig).consumeMData
+      let (fa, fb) :=
+        match sig0.getAppFnArgs with
+        | (``Prod.mk, #[_, _, fa, fb]) => (fa, fb)
+        | _ => (mkApp3 (mkConst ``Prod.fst [Level.zero, Level.zero])
+                  (mkConst ``QType) (mkConst ``QType) sig0,
+                mkApp3 (mkConst ``Prod.snd [Level.zero, Level.zero])
+                  (mkConst ``QType) (mkConst ``QType) sig0)
+      let pr0 := (← whnf pr).consumeMData
+      match pr0.getAppFnArgs with
+      | (``Prod.mk, #[_, _, f1, f2]) =>
+        return { fa, fb, f1 := f1.consumeMData, f2 := f2.consumeMData } :: rest
+      | _ => throwError "fast_quartz_wf: expected Prod.mk in QFnCtx entry, got {pr0}"
+    | _ => throwError "fast_quartz_wf: expected Sigma.mk in QFnCtx entry, got {e0}"
+  | (``List.nil, _) => return []
+  | _ => throwError "fast_quartz_wf: unexpected QFnCtx head {γ0}"
 
-private partial def whnfToCtor (ctors : List Name) (e : Lean.Expr) : MetaM Lean.Expr := do
-  let e0 := e.consumeMData
-  if let .const nm _ := e0.getAppFn then
-    if ctors.contains nm then return e0
-  return (← whnf e0).consumeMData
-
-private def qExprCtors : List Name :=
-  [``QExpr.const, ``QExpr.var, ``QExpr.get, ``QExpr.unop, ``QExpr.binop, ``QExpr.ite, ``QExpr.call]
-private def qeExprCtors : List Name :=
-  [``QEExpr.ret, ``QEExpr.letE, ``QEExpr.bind, ``QEExpr.ite, ``QEExpr.case, ``QEExpr.upd]
-private def qFnsCtors : List Name :=
-  [``QFns.letFn, ``QFns.retFn]
-
-private partial def buildUnifiedQFnsRelProof (var1 var2 fn1 fn2 γfInit fs1 fs2 : Lean.Expr)
-  : MetaM Lean.Expr := do
+private def buildDbFnEnvRel (fn1 fn2 : Lean.Expr) (entries : List DbFnEntry) :
+    MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
   let qtypeTy := mkConst ``QType
-  let vFam ← withLocalDeclD `t qtypeTy fun t =>
-    mkLambdaFVars #[t] (mkApp2 (mkConst ``Prod [Level.zero,
-      Level.zero]) (mkApp var1 t) (mkApp var2 t))
-  let vElemTy := mkApp2 (mkConst ``Sigma [Level.zero, Level.zero]) qtypeTy vFam
   let qpairTy := mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) qtypeTy qtypeTy
-  let fFam ← withLocalDeclD `sig qpairTy fun sig => do
+  let mkFam (fnE : Lean.Expr) : MetaM Lean.Expr :=
+    withLocalDeclD `sig qpairTy fun sig => do
+      let s1 := mkApp3 (mkConst ``Prod.fst [Level.zero, Level.zero]) qtypeTy qtypeTy sig
+      let s2 := mkApp3 (mkConst ``Prod.snd [Level.zero, Level.zero]) qtypeTy qtypeTy sig
+      mkLambdaFVars #[sig] (mkApp2 fnE s1 s2)
+  let fam1 ← mkFam fn1
+  let fam2 ← mkFam fn2
+  let elem1Ty := mkApp2 (mkConst ``Sigma [Level.zero, Level.zero]) qpairTy fam1
+  let elem2Ty := mkApp2 (mkConst ``Sigma [Level.zero, Level.zero]) qpairTy fam2
+  let pairFam ← withLocalDeclD `sig qpairTy fun sig => do
     let s1 := mkApp3 (mkConst ``Prod.fst [Level.zero, Level.zero]) qtypeTy qtypeTy sig
     let s2 := mkApp3 (mkConst ``Prod.snd [Level.zero, Level.zero]) qtypeTy qtypeTy sig
-    mkLambdaFVars #[sig] (mkApp2 (mkConst ``Prod [Level.zero,
-      Level.zero]) (mkApp2 fn1 s1 s2) (mkApp2 fn2 s1 s2))
-  let fElemTy := mkApp2 (mkConst ``Sigma [Level.zero, Level.zero]) qpairTy fFam
-  let emptyV := mkApp (mkConst ``List.nil [Level.zero]) vElemTy
+    mkLambdaFVars #[sig] (mkApp2 (mkConst ``Prod [Level.zero, Level.zero])
+      (mkApp2 fn1 s1 s2) (mkApp2 fn2 s1 s2))
+  let pairElemTy := mkApp2 (mkConst ``Sigma [Level.zero, Level.zero]) qpairTy pairFam
+  let nil1 := mkApp (mkConst ``List.nil [Level.zero]) elem1Ty
+  let nil2 := mkApp (mkConst ``List.nil [Level.zero]) elem2Ty
+  let nilG := mkApp (mkConst ``List.nil [Level.zero]) pairElemTy
+  let nilRel := mkApp2 (mkConst ``FlatFnEnvRel.nil) fn1 fn2
+  let rec go : List DbFnEntry → Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr
+    | [] => (nil1, nil2, nilG, nilRel)
+    | e :: rest =>
+      let (l1, l2, g, hRel) := go rest
+      let sig := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) qtypeTy qtypeTy e.fa e.fb
+      let s1 := mkApp4 (mkConst ``Sigma.mk [Level.zero, Level.zero]) qpairTy fam1 sig e.f1
+      let s2 := mkApp4 (mkConst ``Sigma.mk [Level.zero, Level.zero]) qpairTy fam2 sig e.f2
+      let pr := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero])
+        (mkApp2 fn1 e.fa e.fb) (mkApp2 fn2 e.fa e.fb) e.f1 e.f2
+      let sg := mkApp4 (mkConst ``Sigma.mk [Level.zero, Level.zero]) qpairTy pairFam sig pr
+      let l1' := mkApp3 (mkConst ``List.cons [Level.zero]) elem1Ty s1 l1
+      let l2' := mkApp3 (mkConst ``List.cons [Level.zero]) elem2Ty s2 l2
+      let g' := mkApp3 (mkConst ``List.cons [Level.zero]) pairElemTy sg g
+      let hRel' := mkAppN (mkConst ``FlatFnEnvRel.cons)
+        #[fn1, fn2, e.fa, e.fb, e.f1, e.f2, l1, l2, g, hRel]
+      (l1', l2', g', hRel')
+  let (e1, e2, _, hRel) := go entries
+  return (e1, e2, hRel)
 
-  let pushVar (tx x1 x2 γv : Lean.Expr) (ctxV : List FastVarEntry)
-    : Lean.Expr × List FastVarEntry :=
-    let pr := mkApp4 (mkConst ``Prod.mk [Level.zero,
-      Level.zero]) (mkApp var1 tx) (mkApp var2 tx) x1 x2
-    let elem := mkApp4 (mkConst ``Sigma.mk [Level.zero, Level.zero]) qtypeTy vFam tx pr
-    (mkApp3 (mkConst ``List.cons [Level.zero]) vElemTy elem γv,
-     { fvar1 := x1.fvarId!, elem, tailList := γv } :: ctxV)
-
-  let pushFn (fa fb f1 f2 γf : Lean.Expr) (ctxF : List FastFnEntry)
-    : Lean.Expr × List FastFnEntry :=
-    let sig := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) qtypeTy qtypeTy fa fb
-    let pr := mkApp4 (mkConst ``Prod.mk [Level.zero,
-      Level.zero]) (mkApp2 fn1 fa fb) (mkApp2 fn2 fa fb) f1 f2
-    let elem := mkApp4 (mkConst ``Sigma.mk [Level.zero, Level.zero]) qpairTy fFam sig pr
-    (mkApp3 (mkConst ``List.cons [Level.zero]) fElemTy elem γf,
-     { fvar1 := f1.fvarId!, elem, tailList := γf } :: ctxF)
-
-  let rec proveExpr (γv γf : Lean.Expr) (ctxV : List FastVarEntry) (ctxF : List FastFnEntry)
-      (e1 e2 : Lean.Expr) : MetaM Lean.Expr := do
-    let e1' ← whnfToCtor qExprCtors e1
-    let e2' ← whnfToCtor qExprCtors e2
-    let a1 := e1'.getAppArgs; let a2 := e2'.getAppArgs
-    let base (c : Name) := mkAppN (mkConst c) #[var1, var2, fn1, fn2, γv, γf]
-    match e1'.getAppFn with
-    | .const ``QExpr.const _ => return mkApp2 (base ``QExprRel.const) a1[2]! a1[3]!
-    | .const ``QExpr.var _ =>
-      let hmem ← mkFastVarMem vElemTy ctxV a1[3]!.fvarId!
-      return mkAppN (base ``QExprRel.var) #[a1[2]!, a1[3]!, a2[3]!, hmem]
-    | .const ``QExpr.get _ =>
-      let hr ← proveExpr γv γf ctxV ctxF a1[4]! a2[4]!
-      let hi ← proveExpr γv γf ctxV ctxF a1[5]! a2[5]!
-      return mkAppN (base ``QExprRel.get) #[a1[2]!, a1[3]!, a1[4]!, a2[4]!, a1[5]!, a2[5]!, hr, hi]
-    | .const ``QExpr.unop _ =>
-      let h1 ← proveExpr γv γf ctxV ctxF a1[5]! a2[5]!
-      return mkAppN (base ``QExprRel.unop) #[a1[2]!, a1[3]!, a1[4]!, a1[5]!, a2[5]!, h1]
-    | .const ``QExpr.binop _ =>
-      let ha ← proveExpr γv γf ctxV ctxF a1[6]! a2[6]!
-      let hb ← proveExpr γv γf ctxV ctxF a1[7]! a2[7]!
-      return mkAppN (base ``QExprRel.binop) #[a1[2]!, a1[3]!, a1[4]!, a1[5]!, a1[6]!, a2[6]!,
-        a1[7]!, a2[7]!, ha, hb]
-    | .const ``QExpr.ite _ =>
-      let hc ← proveExpr γv γf ctxV ctxF a1[3]! a2[3]!
-      let ha ← proveExpr γv γf ctxV ctxF a1[4]! a2[4]!
-      let hb ← proveExpr γv γf ctxV ctxF a1[5]! a2[5]!
-      return mkAppN (base ``QExprRel.ite) #[a1[2]!, a1[3]!, a2[3]!, a1[4]!, a2[4]!, a1[5]!, a2[5]!,
-        hc, ha, hb]
-    | .const ``QExpr.call _ =>
-      let hmem ← mkFastFnMem fElemTy ctxF a1[4]!.fvarId!
-      let harg ← proveExpr γv γf ctxV ctxF a1[5]! a2[5]!
-      return mkAppN (base ``QExprRel.call) #[a1[2]!, a1[3]!, a1[4]!, a2[4]!, a1[5]!, a2[5]!, hmem,
-        harg]
-    | fn => throwError "fast_quartz_wf: unexpected QExpr head {fn}"
-
-  let rec proveEExpr (γv γf : Lean.Expr) (ctxV : List FastVarEntry) (ctxF : List FastFnEntry)
-      (e1 e2 : Lean.Expr) : MetaM Lean.Expr := do
-    let e1' ← whnfToCtor qeExprCtors e1
-    let e2' ← whnfToCtor qeExprCtors e2
-    let a1 := e1'.getAppArgs; let a2 := e2'.getAppArgs
-    let base (c : Name) := mkAppN (mkConst c) #[var1, var2, fn1, fn2, γv, γf]
-    match e1'.getAppFn with
-    | .const ``QEExpr.ret _ =>
-      let hr ← proveExpr γv γf ctxV ctxF a1[3]! a2[3]!
-      return mkAppN (base ``QEExprRel.ret) #[a1[2]!, a1[3]!, a2[3]!, hr]
-    | .const ``QEExpr.letE _ =>
-      let tx := a1[3]!
-      let ha ← proveExpr γv γf ctxV ctxF a1[5]! a2[5]!
-      let hb ← withLocalDeclD `x1 (mkApp var1 tx) fun x1 =>
-        withLocalDeclD `x2 (mkApp var2 tx) fun x2 => do
-          let (γv', ctxV') := pushVar tx x1 x2 γv ctxV
-          mkLambdaFVars #[x1,
-            x2] (← proveEExpr γv' γf ctxV' ctxF (a1[6]!.beta #[x1]) (a2[6]!.beta #[x2]))
-      return mkAppN (base ``QEExprRel.letE) #[a1[2]!, tx, a1[4]!, a1[5]!, a2[5]!, a1[6]!, a2[6]!,
-        ha, hb]
-    | .const ``QEExpr.bind _ =>
-      let tx := a1[3]!
-      let ha ← proveEExpr γv γf ctxV ctxF a1[5]! a2[5]!
-      let hb ← withLocalDeclD `x1 (mkApp var1 tx) fun x1 =>
-        withLocalDeclD `x2 (mkApp var2 tx) fun x2 => do
-          let (γv', ctxV') := pushVar tx x1 x2 γv ctxV
-          mkLambdaFVars #[x1,
-            x2] (← proveEExpr γv' γf ctxV' ctxF (a1[6]!.beta #[x1]) (a2[6]!.beta #[x2]))
-      return mkAppN (base ``QEExprRel.bind) #[a1[2]!, tx, a1[4]!, a1[5]!, a2[5]!, a1[6]!, a2[6]!,
-        ha, hb]
-    | .const ``QEExpr.ite _ =>
-      let hc ← proveExpr γv γf ctxV ctxF a1[3]! a2[3]!
-      let ha ← proveEExpr γv γf ctxV ctxF a1[4]! a2[4]!
-      let hb ← proveEExpr γv γf ctxV ctxF a1[5]! a2[5]!
-      return mkAppN (base ``QEExprRel.ite) #[a1[2]!, a1[3]!, a2[3]!, a1[4]!, a2[4]!, a1[5]!,
-        a2[5]!, hc, ha, hb]
-    | .const ``QEExpr.upd _ =>
-      let hi ← proveExpr γv γf ctxV ctxF a1[4]! a2[4]!
-      let hs ← proveExpr γv γf ctxV ctxF a1[5]! a2[5]!
-      let hv ← proveExpr γv γf ctxV ctxF a1[6]! a2[6]!
-      return mkAppN (base ``QEExprRel.upd) #[a1[2]!, a1[3]!, a1[4]!, a2[4]!, a1[5]!, a2[5]!,
-        a1[6]!, a2[6]!, hi, hs, hv]
-    | fn => throwError "fast_quartz_wf: unexpected QEExpr head {fn}"
-
-  let rec proveFns (γf : Lean.Expr) (ctxF : List FastFnEntry) (f1 f2 : Lean.Expr)
-    : MetaM Lean.Expr := do
-    let f1' ← whnfToCtor qFnsCtors f1
-    let f2' ← whnfToCtor qFnsCtors f2
-    let a1 := f1'.getAppArgs; let a2 := f2'.getAppArgs
-    match f1'.getAppFn with
-    | .const ``QFns.letFn _ =>
-      let aa := a1[2]!; let bb := a1[3]!; let fa := a1[4]!; let fb := a1[5]!
-      let hbody ← withLocalDeclD `x1 (mkApp var1 fa) fun x1 =>
-        withLocalDeclD `x2 (mkApp var2 fa) fun x2 => do
-          let (γv', ctxV') := pushVar fa x1 x2 emptyV []
-          mkLambdaFVars #[x1,
-            x2] (← proveEExpr γv' γf ctxV' ctxF (a1[8]!.beta #[x1]) (a2[8]!.beta #[x2]))
-      let hcont ← withLocalDeclD `f1 (mkApp2 fn1 fa fb) fun fn1v =>
-        withLocalDeclD `f2 (mkApp2 fn2 fa fb) fun fn2v => do
-          let (γf', ctxF') := pushFn fa fb fn1v fn2v γf ctxF
-          mkLambdaFVars #[fn1v,
-            fn2v] (← proveFns γf' ctxF' (a1[9]!.beta #[fn1v]) (a2[9]!.beta #[fn2v]))
-      return mkAppN (mkConst ``QFnsRel.letFn)
-        #[var1, var2, fn1, fn2, γf, fa, fb, aa, bb, a1[6]!, a1[7]!, a1[8]!, a2[8]!, a1[9]!, a2[9]!,
-          hbody, hcont]
-    | .const ``QFns.retFn _ =>
-      let aa := a1[2]!; let bb := a1[3]!
-      let hbody ← withLocalDeclD `x1 (mkApp var1 aa) fun x1 =>
-        withLocalDeclD `x2 (mkApp var2 aa) fun x2 => do
-          let (γv', ctxV') := pushVar aa x1 x2 emptyV []
-          mkLambdaFVars #[x1,
-            x2] (← proveEExpr γv' γf ctxV' ctxF (a1[6]!.beta #[x1]) (a2[6]!.beta #[x2]))
-      return mkAppN (mkConst ``QFnsRel.retFn)
-        #[var1, var2, fn1, fn2, γf, aa, bb, a1[4]!, a1[5]!, a1[6]!, a2[6]!, hbody]
-    | fn => throwError "fast_quartz_wf: unexpected QFns head {fn}"
-
-  let initCtxF ← parseFnCtx γfInit
-  proveFns γfInit initCtxF fs1 fs2
-
-/-- Core elaborator for `fast_quartz_wf`: handles both `QFns.Wf` (intros 4) and open `QFnsRel`
-  goals.
--/
+/-- Core elaborator for `fast_quartz_wf`: closes `QFns.Wf` and open `QFnsRel` goals in O(1)
+proof-term size using `Quartz.DbWf` flat de Bruijn roundtrip (`QFnsRel.of_roundtrip`). -/
 elab "fast_quartz_wf_fns" : tactic => do
   let mvar ← getMainGoal
   let ty0 ← mvar.withContext (whnf (← mvar.getType))
@@ -466,17 +326,53 @@ elab "fast_quartz_wf_fns" : tactic => do
     else
       pure mvar
   mvar'.withContext do
-    let gBody ← whnf (← mvar'.getType)
+    let gBody ← whnf (← instantiateMVars (← mvar'.getType))
     unless gBody.isAppOfArity ``QFnsRel 9 do
       throwError "fast_quartz_wf_fns: expected QFnsRel goal, got {gBody}"
     let args := gBody.getAppArgs
-    mvar'.assign (← buildUnifiedQFnsRelProof args[0]! args[1]! args[2]! args[3]! args[4]! args[7]!
-      args[8]!)
+    let var1 ← instantiateMVars args[0]!
+    let var2 ← instantiateMVars args[1]!
+    let fn1 ← instantiateMVars args[2]!
+    let fn2 ← instantiateMVars args[3]!
+    let γf ← instantiateMVars args[4]!
+    let a ← instantiateMVars args[5]!
+    let b ← instantiateMVars args[6]!
+    let fs1 ← instantiateMVars args[7]!
+    let fs2 ← instantiateMVars args[8]!
+    let entries ← parseDbFnCtx γf
+    let (f1Env, f2Env, hF) ← buildDbFnEnvRel fn1 fn2 entries
+    let k := entries.length
+    let fvar1Id := var1.consumeMData.fvarId!
+    let ffn1Id := fn1.consumeMData.fvarId!
+    let mut fnMap : Std.HashMap FVarId Nat := {}
+    for idx in [:k] do
+      let e := entries[idx]!
+      let ef1 ← instantiateMVars e.f1
+      if let .fvar fid := ef1.consumeMData then
+        fnMap := fnMap.insert fid (k - 1 - idx)
+    let fsNat := fs1.replace fun e =>
+      match e with
+      | .fvar fid =>
+        if fid == fvar1Id then some (mkConst ``QLevelVar)
+        else if fid == ffn1Id then some (mkConst ``QLevelFn)
+        else (fnMap.get? fid).map mkNatLit
+      | _ => none
+    let qfnsTy1 := mkAppN (mkConst ``QFns) #[var1, fn1, a, b]
+    let qfnsTy2 := mkAppN (mkConst ``QFns) #[var2, fn2, a, b]
+    let rfl1 := mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) qfnsTy1 fs1
+    let rfl2 := mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) qfnsTy2 fs2
+    let prf := mkAppN (mkConst ``QFnsRel.of_roundtrip)
+      #[var1, var2, fn1, fn2, f1Env, f2Env, γf, hF, a, b, fsNat, fs1, fs2, rfl1, rfl2]
+    mvar'.assign prf
 
-/-- Unified O(N) PHOAS `.Wf` tactic for `QSeqModule.Wf`, `QCombModule.Wf`, `QFns.Wf`, and `QFnsRel`.
--/
+/-- O(1)-term PHOAS `.Wf` tactic via `Quartz.DbWf` flat de Bruijn roundtrip for `QSeqModule.Wf`,
+`QCombModule.Wf`, `QFns.Wf`, and open `QFnsRel` goals. -/
 macro "fast_quartz_wf" : tactic =>
-  `(tactic| first | refine ⟨by fast_quartz_wf_fns, QSeqModule.wf_bads_nil⟩ | fast_quartz_wf_fns)
+  `(tactic| first
+    | exact QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+    | exact QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+    | refine ⟨by fast_quartz_wf_fns, QSeqModule.wf_bads_nil⟩
+    | fast_quartz_wf_fns)
 
 end UnifiedFastWf
 

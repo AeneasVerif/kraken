@@ -237,24 +237,12 @@ theorem aluBranchShift_layout_checks :
     BranchOut.qtype.size = 32 ∧ BranchOut.qtype.hasNoPadding = true := by
   decide
 
-theorem qSrcPlugin_wf    : qSrcPlugin.Wf := by
-  dsimp only [QCombModule.Wf, qSrcPlugin, mkCombE,
-    srcPluginCore]; quartz_wf
-theorem qIntAlu_wf       : qIntAlu.Wf := by
-  dsimp only [QCombModule.Wf, qIntAlu, mkCombE,
-    intAluCore]; quartz_wf
-theorem qBranchUnit_wf   : qBranchUnit.Wf := by
-  dsimp only [QCombModule.Wf, qBranchUnit, mkCombE,
-    branchUnitCore]; quartz_wf
-theorem qShiftStage1_wf  : qShiftStage1.Wf := by
-  dsimp only [QCombModule.Wf, qShiftStage1,
-    mkCombE, shiftStage1Core, qRev32, qRevSlice]; quartz_wf
-theorem qShiftStage2_wf  : qShiftStage2.Wf := by
-  dsimp only [QCombModule.Wf, qShiftStage2,
-    mkCombE, shiftStage2Core, qRev32, qRevSlice]; quartz_wf
-theorem qMemResultMux_wf : qMemResultMux.Wf := by
-  dsimp only [QCombModule.Wf, qMemResultMux,
-    mkCombE, memResultMuxCore, shiftStage2Core, qRev32, qRevSlice]; quartz_wf
+theorem qSrcPlugin_wf : qSrcPlugin.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qIntAlu_wf : qIntAlu.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qBranchUnit_wf : qBranchUnit.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qShiftStage1_wf : qShiftStage1.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qShiftStage2_wf : qShiftStage2.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qMemResultMux_wf : qMemResultMux.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

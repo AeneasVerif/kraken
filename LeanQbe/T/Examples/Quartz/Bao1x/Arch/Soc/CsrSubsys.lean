@@ -18,6 +18,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CoreUser
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SysCtrl
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 
 /-!
 # Baochip-1x Clean V2 Closed-Loop CSR Subsystem
@@ -471,97 +472,12 @@ def qCsrSubsys : QSeqModule CsrSubsysIn.qtype CsrSubsysState CsrSubsysOut.qtype 
 
 /-! ## 6. O(1) Compositional `.Wf` Proofs (`<= std3`, `0` Axioms) -/
 
-private theorem stepOneIrqBankInArr_rel (entry : IrqArrayEntry)
-    {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {f1 : fn1 (.pair IrqBankState IrqBankStepIn.qtype) (.pair IrqBankState IrqBankOut.qtype)}
-    {f2 : fn2 (.pair IrqBankState IrqBankStepIn.qtype) (.pair IrqBankState IrqBankOut.qtype)}
-    (hf : ⟨(.pair IrqBankState IrqBankStepIn.qtype, .pair IrqBankState IrqBankOut.qtype), (f1,
-      f2)⟩ ∈ Γf)
-    {a1 b1 r1 : QExpr var1 fn1 .bool} {a2 b2 r2 : QExpr var2 fn2 .bool}
-    {t1 : QExpr var1 fn1 CsrTxn.qtype} {t2 : QExpr var2 fn2 CsrTxn.qtype}
-    {q1 : QExpr var1 fn1 (.bits 16)} {q2 : QExpr var2 fn2 (.bits 16)}
-    {c1 : QExpr var1 fn1 (.array IrqBankState 20)} {c2 : QExpr var2 fn2 (.array IrqBankState 20)}
-    (ha : QExprRel Γv Γf a1 a2) (hb : QExprRel Γv Γf b1 b2) (hr : QExprRel Γv Γf r1 r2)
-    (ht : QExprRel Γv Γf t1 t2) (hq : QExprRel Γv Γf q1 q2) (hc : QExprRel Γv Γf c1 c2) :
-    QEExprRel Γv Γf (stepOneIrqBankInArr f1 entry a1 b1 r1 t1 q1 c1)
-                    (stepOneIrqBankInArr f2 entry a2 b2 r2 t2 q2 c2) := by
-  unfold stepOneIrqBankInArr
-  refine .letE _ ha fun _ _ =>
-    .letE _ (hb.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hr.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (ht.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hq.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hc.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))) (fun _ h =>
-      h)) fun _ _ => ?_
-  refine .letE _ ?_ fun _ _ => ?_; · quartz_wf
-  refine .bind _ ?_ fun _ _ => ?_; · quartz_wf
-  refine .letE _ ?_ fun _ _ => ?_; · quartz_wf
-  refine .letE _ (.call hf ?_) fun _ _ => ?_; · quartz_wf
-  quartz_wf
-
-private theorem stepIrqBankGroup4_rel (e0 e1 e2 e3 : IrqArrayEntry)
-    {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {f1 : fn1 (.pair IrqBankState IrqBankStepIn.qtype) (.pair IrqBankState IrqBankOut.qtype)}
-    {f2 : fn2 (.pair IrqBankState IrqBankStepIn.qtype) (.pair IrqBankState IrqBankOut.qtype)}
-    (hf : ⟨(.pair IrqBankState IrqBankStepIn.qtype, .pair IrqBankState IrqBankOut.qtype), (f1,
-      f2)⟩ ∈ Γf)
-    {a1 b1 r1 : QExpr var1 fn1 .bool} {a2 b2 r2 : QExpr var2 fn2 .bool}
-    {t1 : QExpr var1 fn1 CsrTxn.qtype} {t2 : QExpr var2 fn2 CsrTxn.qtype}
-    {q01 q11 q21 q31 : QExpr var1 fn1 (.bits 16)} {q02 q12 q22 q32 : QExpr var2 fn2 (.bits 16)}
-    {c1 : QExpr var1 fn1 (.array IrqBankState 20)} {c2 : QExpr var2 fn2 (.array IrqBankState 20)}
-    (ha : QExprRel Γv Γf a1 a2) (hb : QExprRel Γv Γf b1 b2) (hr : QExprRel Γv Γf r1 r2)
-    (ht : QExprRel Γv Γf t1 t2)
-    (hq0 : QExprRel Γv Γf q01 q02) (hq1 : QExprRel Γv Γf q11 q12)
-    (hq2 : QExprRel Γv Γf q21 q22) (hq3 : QExprRel Γv Γf q31 q32)
-    (hc : QExprRel Γv Γf c1 c2) :
-    QEExprRel Γv Γf (stepIrqBankGroup4 f1 e0 e1 e2 e3 a1 b1 r1 t1 q01 q11 q21 q31 c1)
-                    (stepIrqBankGroup4 f2 e0 e1 e2 e3 a2 b2 r2 t2 q02 q12 q22 q32 c2) := by
-  unfold stepIrqBankGroup4
-  refine .letE _ ha fun _ _ =>
-    .letE _ (hb.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hr.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (ht.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hq0.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h =>
-      h)) fun _ _ =>
-    .letE _ (hq1.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))) (fun _ h =>
-      h)) fun _ _ =>
-    .letE _ (hq2.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hq3.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))))) (fun _ h =>
-        h)) fun _ _ =>
-    .letE _ (hc.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))))) (fun _ h =>
-        h)) fun _ _ =>
-    .bind _ (stepOneIrqBankInArr_rel e0 hf ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ =>
-    .letE _ ?_ fun _ _ => .letE _ ?_ fun _ _ =>
-    .bind _ (stepOneIrqBankInArr_rel e1 hf ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ =>
-    .letE _ ?_ fun _ _ => .letE _ ?_ fun _ _ =>
-    .bind _ (stepOneIrqBankInArr_rel e2 hf ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ =>
-    .letE _ ?_ fun _ _ => .letE _ ?_ fun _ _ =>
-    .bind _ (stepOneIrqBankInArr_rel e3 hf ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ => ?_
-  all_goals quartz_wf
 
 theorem irqClusterFn_wf : QFns.Wf irqClusterFn := by
   intro _ _ _ _
   dsimp only [irqClusterFn]
-  refine QFnsRel.bindClosed irqBankStepFn_wf fun _ _ =>
-    .retFn _ _ fun _ _ => ?_
-  repeat' first
-    | refine .letE _ (by quartz_wf) fun _ _ => ?_
-    | refine .letE _ (orIrqReadBanks_rel (by quartz_wf) 20) fun _ _ => ?_
-  refine .bind _ (stepIrqBankGroup4_rel _ _ _ _ (.head _) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ =>
-    .letE _ ?_ fun _ _ => .letE _ ?_ fun _ _ =>
-    .bind _ (stepIrqBankGroup4_rel _ _ _ _ (.head _) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ =>
-    .letE _ ?_ fun _ _ => .letE _ ?_ fun _ _ =>
-    .bind _ (stepIrqBankGroup4_rel _ _ _ _ (.head _) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ =>
-    .letE _ ?_ fun _ _ => .letE _ ?_ fun _ _ =>
-    .bind _ (stepIrqBankGroup4_rel _ _ _ _ (.head _) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ =>
-    .letE _ ?_ fun _ _ => .letE _ ?_ fun _ _ =>
-    .bind _ (stepIrqBankGroup4_rel _ _ _ _ (.head _) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) fun _ _ => ?_
-  all_goals quartz_wf
+  refine QFnsRel.bindClosed irqBankStepFn_wf fun _ _ => ?_
+  fast_quartz_wf
 
 theorem qCsrSubsys_wf : qCsrSubsys.Wf := by
   refine ⟨?_, fun _ h => by dsimp only [qCsrSubsys, mkSeq] at h; cases h⟩
@@ -577,15 +493,8 @@ theorem qCsrSubsys_wf : qCsrSubsys.Wf := by
     QFnsRel.bindClosed qIdleSleep_wf.1 fun _ _ =>
     QFnsRel.bindClosed qResetStatus_wf.1 fun _ _ =>
     QFnsRel.bindClosed qDebugResetSync_wf.1 fun _ _ =>
-    QFnsRel.bindClosed qCsrWtest_wf.1 fun _ _ =>
-    .retFn _ _ fun _ _ => ?_
-  refine .letE _ ?_ fun _ _ =>
-    .letE _ ?_ fun _ _ =>
-    .letE _ ?_ fun _ _ =>
-    .letE _ ?_ fun _ _ =>
-    .letE _ ?_ fun _ _ =>
-    .letE _ (orIrqReadBanks_rel ?_ 20) fun _ _ => ?_
-  all_goals quartz_wf
+    QFnsRel.bindClosed qCsrWtest_wf.1 fun _ _ => ?_
+  fast_quartz_wf
 
 end
 

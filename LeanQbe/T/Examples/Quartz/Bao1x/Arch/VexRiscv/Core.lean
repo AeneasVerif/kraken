@@ -842,8 +842,6 @@ theorem stepCpuAclk_wf : stepCpuAclk.Wf := by
          QFnsRel.bindClosed ICache.qICacheNext_wf fun _ _ =>
          QFnsRel.bindClosed DataCache.dcacheNextMod_wf fun _ _ =>
          QFnsRel.bindClosed DbusAxi.dbusAxiNext_wf fun _ _ => ?_
-  dsimp only [Fetch.ibusRspClass, Fetch.rvcStitcher, CsrTrap.medelegHit, qMux4,
-    mkDecExCtrl, mkCpuDbgTap, mkDcNextIn, mkCsrNextIn]
   fast_quartz_wf
 
 /-- O(1) modular `.Wf` proof of `qVexRiscvCore` (`4,625` FF) via `FastWf.QFnsRel.bindClosed`. -/
@@ -857,7 +855,6 @@ theorem qVexRiscvCore_wf : qVexRiscvCore.Wf := by
          QFnsRel.bindClosed Debug.stepDebugAclk_wf fun _ _ =>
          QFnsRel.bindClosed Debug.stepJtagTckPos_wf fun _ _ =>
          QFnsRel.bindClosed Debug.stepJtagTckNeg_wf fun _ _ => ?_
-  dsimp only [qRegEn]
   fast_quartz_wf
 
 /-- Denotational evaluation of a combinational `QCombModule`. -/
