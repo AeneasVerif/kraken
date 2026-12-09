@@ -220,25 +220,76 @@ public abbrev minShrinkAnaPushExpr {V : Ty → Type} {C : List Ty → Type} {rs 
       (.jump Js.fst ()))
 
 public abbrev minShrinkMk2LoopExpr {V : Ty → Type} {C : List Ty → Type} {rs : List Ty}
-    (h pTmp beg end_b : V i64) (Jout : C []) : Expr V C rs :=
-  .group (sig := [[i64]]) (fun Lm => .cons (fun mk2 =>
-    .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var mk2.fst, .var end_b, ())) fun cmpm =>
-    .jnz (.var cmpm.fst)
-      (.group (sig := [[]]) (fun _J => .cons (fun _ =>
-         .let_ (Op.mk (.add i64) (.var mk2.fst, .imm 1, ())) fun mk21 =>
-         .jump Lm.fst (.var mk21.fst, ())) .nil) fun Jn =>
-       .let_ (Op.mk (.mul i64) (.var mk2.fst, .imm 4, ())) fun moff =>
-       .let_ (Op.mk (.add i64) (.var pTmp, .var moff.fst, ())) fun maddr =>
-       .load i32 (.var maddr.fst) fun mlit =>
-       .call "kissat_minimize_literal" (as := [i64, i32, .bool, .bool]) (bs := [.bool])
-         (.var h, .var mlit, .imm false, .imm true, ()) fun okd =>
-       .jnz (.var okd.fst)
-         (.let_ (Op.mk (.mul i64) (.var mk2.fst, .imm 4, ())) fun soff =>
-          .let_ (Op.mk (.add i64) (.var pTmp, .var soff.fst, ())) fun saddr =>
-          .store (@Arg.imm V i32 (4294967295 : BitVec 32)) (.var saddr.fst) (.jump Jn.fst ()))
-         (.jump Jn.fst ()))
-      (.jump Jout ())) .nil)
-    (fun Lm => .jump Lm.fst (.var beg, ()))
+    (h pTmp pLvl cv beg end_b : V i64) (Jout : C []) : Expr V C rs :=
+  .group (sig := [[]]) (fun _Jd => .cons (fun _ => .jump Jout ()) .nil) fun Jd =>
+  .let_ (Op.mk (.add i64) (.var h, .imm 264, ())) fun pmd =>
+  .load i64 (.var pmd.fst) fun md =>
+  .let_ (Op.mk (.cmp .ne i64 .bool rfl) (.var md, .imm 0, ())) fun cmd =>
+  .jnz (.var cmd.fst)
+    (.group (sig := [[i64]]) (fun Lm => .cons (fun mk2 =>
+      .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var mk2.fst, .var end_b, ())) fun cmpm =>
+      .jnz (.var cmpm.fst)
+        (.let_ (Op.mk (.mul i64) (.var mk2.fst, .imm 4, ())) fun moff =>
+         .let_ (Op.mk (.add i64) (.var pTmp, .var moff.fst, ())) fun maddr =>
+         .load i32 (.var maddr.fst) fun mlit =>
+         .let_ (Op.mk (.lshr i32) (.var mlit, .imm 1, ())) fun root_v =>
+         .group (sig := [[]]) (fun _J => .cons (fun _ =>
+           .let_ (Op.mk (.add i64) (.var mk2.fst, .imm 1, ())) fun mk21 =>
+           .jump Lm.fst (.var mk21.fst, ())) .nil) fun Jn =>
+         .let_ (Op.mk (.zext 32 64) (.var root_v.fst, ())) fun rv64_1 =>
+         .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var rv64_1.fst, .var cv, ())) fun crv =>
+         .jnz (.var crv.fst)
+           (.let_ (Op.mk (.add i64) (.var h, .imm 88, ())) fun prsns =>
+            .load i64 (.var prsns.fst) fun rsns_ptr =>
+            .let_ (Op.mk (.zext 32 64) (.var root_v.fst, ())) fun rv64_2 =>
+            .let_ (Op.mk (.mul i64) (.var rv64_2.fst, .imm 4, ())) fun roff =>
+            .let_ (Op.mk (.add i64) (.var rsns_ptr, .var roff.fst, ())) fun raddr =>
+            .load i32 (.var raddr.fst) fun rval =>
+            .let_ (Op.mk (.cmp .ne i32 .bool rfl) (.var rval, .imm 4294967295, ())) fun crsn =>
+            .jnz (.var crsn.fst)
+              (.let_ (Op.mk (.zext 32 64) (.var root_v.fst, ())) fun rv64_3 =>
+               .let_ (Op.mk (.mul i64) (.var rv64_3.fst, .imm 4, ())) fun loff =>
+               .let_ (Op.mk (.add i64) (.var pLvl, .var loff.fst, ())) fun laddr =>
+               .load i32 (.var laddr.fst) fun rlvl =>
+               .group (sig := [[]]) (fun _J2 => .cons (fun _ => .jump Jn.fst ()) .nil) fun J2 =>
+               .group (sig := [[]]) (fun _Jor => .cons (fun _ =>
+                 .group (sig := [[]]) (fun _J3 => .cons (fun _ => .jump J2.fst ()) .nil) fun J3 =>
+                 .call "kissat_minimize_literal" (as := [i64, i32, .bool, .bool]) (bs := [.bool])
+                   (.var h, .var mlit, .imm false, .imm true, ()) fun okd =>
+                 .jnz (.var okd.fst)
+                   (.let_ (Op.mk (.mul i64) (.var mk2.fst, .imm 4, ())) fun soff =>
+                    .let_ (Op.mk (.add i64) (.var pTmp, .var soff.fst, ())) fun saddr =>
+                    .store (@Arg.imm V i32 (4294967295 : BitVec 32)) (.var saddr.fst)
+                      (.jump J3.fst ()))
+                   (.jump J3.fst ())) .nil) fun Jor =>
+               .let_ (Op.mk (.zext 32 64) (.var rlvl, ())) fun rl64_1 =>
+               .let_ (Op.mk (.add i64) (.var h, .imm 768, ())) fun pmv =>
+               .load i64 (.var pmv.fst) fun mv_val =>
+               .let_ (Op.mk (.cmp .uge i64 .bool rfl)
+                 (.var rl64_1.fst, .var mv_val, ())) fun cmv =>
+               .jnz (.var cmv.fst)
+                 (.jump Jor.fst ())
+                 (.let_ (Op.mk (.zext 32 64) (.var rlvl, ())) fun rl64_2 =>
+                  .let_ (Op.mk (.add i64) (.var h, .imm 160, ())) fun pcl =>
+                  .load i64 (.var pcl.fst) fun cl_val =>
+                  .let_ (Op.mk (.cmp .uge i64 .bool rfl)
+                    (.var rl64_2.fst, .var cl_val, ())) fun ccl =>
+                  .jnz (.var ccl.fst)
+                    (.jump Jor.fst ())
+                    (.let_ (Op.mk (.add i64) (.var h, .imm 856, ())) fun pws2 =>
+                     .load i64 (.var pws2.fst) fun ws2_ptr =>
+                     .let_ (Op.mk (.zext 32 64) (.var rlvl, ())) fun rl64_3 =>
+                     .let_ (Op.mk (.mul i64) (.var rl64_3.fst, .imm 4, ())) fun uoff =>
+                     .let_ (Op.mk (.add i64) (.var ws2_ptr, .var uoff.fst, ())) fun uaddr =>
+                     .load i32 (.var uaddr.fst) fun uval =>
+                     .let_ (Op.mk (.cmp .ugt i32 .bool rfl)
+                       (.var uval, .imm 1, ())) fun cu =>
+                     .jnz (.var cu.fst) (.jump Jor.fst ()) (.jump J2.fst ()))))
+              (.jump Jn.fst ()))
+           (.jump Jn.fst ()))
+        (.jump Jd.fst ())) .nil)
+      (fun Lm => .jump Lm.fst (.var beg, ())))
+    (.jump Jd.fst ())
 
 public abbrev minShrinkLoopExpr {V : Ty → Type} {C : List Ty → Type} {rs : List Ty}
     (h pTmp pLvl pTpos cv tlen : V i64) (k : Expr V C rs) : Expr V C rs :=
@@ -277,7 +328,7 @@ public abbrev minShrinkLoopExpr {V : Ty → Type} {C : List Ty → Type} {rs : L
                 (.var h, .var beg.fst, .var p30.snd.fst, .var blvl, .var p30.fst, ()) fun okb =>
               .jnz (.var okb.fst)
                 (minShrinkAnaPushExpr h pTmp cv beg.fst Jb.fst)
-                (minShrinkMk2LoopExpr h pTmp beg.fst p30.snd.fst Jb.fst))
+                (minShrinkMk2LoopExpr h pTmp pLvl cv beg.fst p30.snd.fst Jb.fst))
              (.jump Jn.fst ())) .nil) fun Jp =>
          .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var p30.snd.fst, .var tlen, ())) fun cmpe =>
          .jnz (.var cmpe.fst)
@@ -535,12 +586,13 @@ public theorem minShrink_ana_push_wp {Γ : Env} {h : FullHdr} {hp cv_bv beg_bv :
 public theorem minShrink_mk2_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {hp : Val i64} {vals mrk0 : List (BitVec 8)}
     {tmp0 tmp_s mclr0 lvl rsns ws2 sstk0 wsort0 ar trl tpos ws10 : List (BitVec 32)}
-    {orig_tlen : Nat} {beg_bv end_bv conf_bv : BitVec 64} {blvl : BitVec 32}
+    {orig_tlen : Nat} {cv_bv beg_bv end_bv conf_bv : BitVec 64} {blvl : BitVec 32}
     {b : MinShrinkScratch}
     {rs : List Ty} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post rs} {X : XPost} {Jout : Cont []}
     (hDfs : Γ.Has "kissat_minimize_literal" kissatMinimizeLiteralSpec)
     (hbds : MinBaseBounds h mrk0 mclr0 lvl rsns ws2 wsort0 ar trl vals)
     (htmp0_len : h.max_vars.toNat ≤ tmp0.length)
+    (hcv_bv : cv_bv.toNat = h.cur_vars.toNat)
     (hot_le : orig_tlen ≤ h.cur_vars.toNat)
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hs_nosent : ∀ k < orig_tlen, tmp_s[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32)
@@ -569,163 +621,326 @@ public theorem minShrink_mk2_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : F
        array (t := i32) h.min_clr b'.mclr ⋆ array (t := i32) h.arena ar ⋆
        array (t := i32) h.work_stk1 b'.ws1 ⋆ R) m' →
       wp Γ Q X (.jump Jout ()) m') :
-    wp Γ Q X (minShrinkMk2LoopExpr hp h.tmp_lits beg_bv end_bv Jout) m := by
+    wp Γ Q X (minShrinkMk2LoopExpr hp h.tmp_lits h.level cv_bv beg_bv end_bv Jout) m := by
   have hcv := hbds.cv_le
   have hmv31 := hbds.mv_lt
   dsimp only [minShrinkMk2LoopExpr]
-  refine wp_loop_group (ts := [i64]) (fun n (mk2_bv, ()) m_i =>
-      n = end_bv.toNat - mk2_bv.toNat ∧ beg_bv.toNat ≤ mk2_bv.toNat ∧
-      mk2_bv.toNat ≤ end_bv.toNat ∧
-      ∃ bi : MinShrinkScratch,
-        bi.sstk = b.sstk ∧ bi.ws1 = b.ws1 ∧ bi.resSz = b.resSz ∧
+  refine wp_join_group (ts := []) (fun () m_d =>
+      ∃ b' : MinShrinkScratch,
+        b'.sstk = b.sstk ∧ b'.ws1 = b.ws1 ∧ b'.resSz = b.resSz ∧
         MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns sstk0 wsort0 ar trl ws10
-          orig_tlen blvl beg_bv.toNat end_bv.toNat mk2_bv.toNat bi ∧
-        (Eq ((minShrinkLoopHdr h conf_bv bi).At hp) ⋆
-         array (t := i32) h.tmp_lits bi.tmp ⋆ array (t := i8) h.mark bi.mrk ⋆
+          orig_tlen blvl beg_bv.toNat end_bv.toNat end_bv.toNat b' ∧
+        (Eq ((minShrinkLoopHdr h conf_bv b').At hp) ⋆
+         array (t := i32) h.tmp_lits b'.tmp ⋆ array (t := i8) h.mark b'.mrk ⋆
          array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
          array (t := i32) h.trail trl ⋆ array (t := i32) h.trail_pos tpos ⋆
-         array (t := i32) h.shrink_stk bi.sstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-         array (t := i32) h.wsort bi.wsort ⋆
-         array (t := i32) h.min_clr bi.mclr ⋆ array (t := i32) h.arena ar ⋆
-         array (t := i32) h.work_stk1 bi.ws1 ⋆ R) m_i) ?_ ?_
-  · rintro Lm _n_i ⟨mk2_bv, ⟨⟩⟩ m_i hLm ⟨rfl, hbm, hme, bi, hbs, hbw1, hbr, hinv_i, hm_i⟩
-    rw [Blocks.get_here]
-    have hLmw : Unit → _ := fun () => hLm; clear hLm
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hmk_lt : mk2_bv.toNat < end_bv.toNat := by assumption
-          have hel := hinv_i.end_le
-          have hbg1 := hinv_i.beg_ge1
-          refine wp_join_group (ts := []) (fun () m_n =>
-              ∃ b' : MinShrinkScratch,
-                b'.sstk = b.sstk ∧ b'.ws1 = b.ws1 ∧ b'.resSz = b.resSz ∧
-                MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns sstk0 wsort0 ar trl
-                  ws10 orig_tlen blvl beg_bv.toNat end_bv.toNat (mk2_bv.toNat + 1) b' ∧
-                (Eq ((minShrinkLoopHdr h conf_bv b').At hp) ⋆
-                 array (t := i32) h.tmp_lits b'.tmp ⋆ array (t := i8) h.mark b'.mrk ⋆
-                 array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
-                 array (t := i32) h.trail trl ⋆ array (t := i32) h.trail_pos tpos ⋆
-                 array (t := i32) h.shrink_stk b'.sstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆
-                 array (t := i32) h.wsort b'.wsort ⋆
-                 array (t := i32) h.min_clr b'.mclr ⋆ array (t := i32) h.arena ar ⋆
-                 array (t := i32) h.work_stk1 b'.ws1 ⋆ R) m_n) ?_ ?_
-          · rintro _ ⟨⟩ m_n ⟨b', hbs', hbw1', hbr', hinv', hm'⟩
-            rw [Blocks.get_here]
-            have hmk1 : (mk2_bv + 1#64).toNat = mk2_bv.toNat + 1 := by bv_omega
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                exact hLmw () (end_bv.toNat - (mk2_bv.toNat + 1)) (mk2_bv + 1#64, ()) m_n
-                  (by omega) ⟨by rw [hmk1], by rw [hmk1]; omega, by rw [hmk1]; omega,
-                    b', hbs', hbw1', hbr', by rw [hmk1]; exact hinv', hm'⟩
-          · intro Jn hJn
-            have hJnw : Unit → _ := fun () => hJn; clear hJn
-            have hmk4 : (mk2_bv * 4#64).toNat / 4 = mk2_bv.toNat := by bv_omega
-            have hmk_bd : (mk2_bv * 4#64).toNat / 4 < bi.tmp.length := by
-              rw [hmk4, hinv_i.len.tmp_len]; omega
-            have hmk_arr : mk2_bv.toNat < bi.tmp.length := by rw [hinv_i.len.tmp_len]; omega
-            have hmk_eq_s : bi.tmp[mk2_bv.toNat]? = tmp_s[mk2_bv.toNat]? :=
-              hinv_i.tail_eq mk2_bv.toNat (le_refl _) (by omega)
-            have hmk_ne : bi.tmp[mk2_bv.toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
-              rw [hmk_eq_s]; exact hs_nosent mk2_bv.toNat (by omega)
-            obtain ⟨hl2v, hval_eq, _⟩ := hinv_i.kept_lits mk2_bv.toNat (by omega) hmk_ne
-            have hlvl_bd := hinv_i.kept_lvls mk2_bv.toNat (by omega) (by omega) hmk_ne
-            have hget : bi.tmp[mk2_bv.toNat]?.getD 0#32 = bi.tmp[mk2_bv.toNat]'hmk_arr := by
-              rw [List.getElem?_eq_getElem hmk_arr, Option.getD_some]
-            rw [hget] at hl2v hval_eq hlvl_bd
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hDfs
+         array (t := i32) h.shrink_stk b'.sstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆
+         array (t := i32) h.wsort b'.wsort ⋆
+         array (t := i32) h.min_clr b'.mclr ⋆ array (t := i32) h.arena ar ⋆
+         array (t := i32) h.work_stk1 b'.ws1 ⋆ R) m_d)
+    (fun _ ⟨⟩ m_d ⟨b', hbs', hbw1', hbr', hinv', hm'⟩ => by
+      rw [Blocks.get_here]; exact hJ b' m_d hbs' hbw1' hbr' hinv' hm') ?_
+  intro Jd hJd
+  have hJdw : Unit → _ := fun () => hJd; clear hJd
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine wp_loop_group (ts := [i64]) (fun n (mk2_bv, ()) m_i =>
+            n = end_bv.toNat - mk2_bv.toNat ∧ beg_bv.toNat ≤ mk2_bv.toNat ∧
+            mk2_bv.toNat ≤ end_bv.toNat ∧
+            ∃ bi : MinShrinkScratch,
+              bi.sstk = b.sstk ∧ bi.ws1 = b.ws1 ∧ bi.resSz = b.resSz ∧
+              MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns sstk0 wsort0 ar trl ws10
+                orig_tlen blvl beg_bv.toNat end_bv.toNat mk2_bv.toNat bi ∧
+              (Eq ((minShrinkLoopHdr h conf_bv bi).At hp) ⋆
+               array (t := i32) h.tmp_lits bi.tmp ⋆ array (t := i8) h.mark bi.mrk ⋆
+               array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
+               array (t := i32) h.trail trl ⋆ array (t := i32) h.trail_pos tpos ⋆
+               array (t := i32) h.shrink_stk bi.sstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆
+               array (t := i32) h.wsort bi.wsort ⋆
+               array (t := i32) h.min_clr bi.mclr ⋆ array (t := i32) h.arena ar ⋆
+               array (t := i32) h.work_stk1 bi.ws1 ⋆ R) m_i) ?_ ?_
+        · rintro Lm _n_i ⟨mk2_bv, ⟨⟩⟩ m_i hLm ⟨rfl, hbm, hme, bi, hbs, hbw1, hbr, hinv_i, hm_i⟩
+          rw [Blocks.get_here]
+          have hLmw : Unit → _ := fun () => hLm; clear hLm
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hmk_lt : mk2_bv.toNat < end_bv.toNat := by assumption
+                have hel := hinv_i.end_le
+                have hbg1 := hinv_i.beg_ge1
+                have hmk4 : (mk2_bv * 4#64).toNat / 4 = mk2_bv.toNat := by bv_omega
+                have hmk_bd : (mk2_bv * 4#64).toNat / 4 < bi.tmp.length := by
+                  rw [hmk4, hinv_i.len.tmp_len]; omega
+                have hmk_arr : mk2_bv.toNat < bi.tmp.length := by rw [hinv_i.len.tmp_len]; omega
+                have hmk_eq_s : bi.tmp[mk2_bv.toNat]? = tmp_s[mk2_bv.toNat]? :=
+                  hinv_i.tail_eq mk2_bv.toNat (le_refl _) (by omega)
+                have hmk_ne : bi.tmp[mk2_bv.toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
+                  rw [hmk_eq_s]; exact hs_nosent mk2_bv.toNat (by omega)
+                obtain ⟨hl2v, hval_eq, _⟩ := hinv_i.kept_lits mk2_bv.toNat (by omega) hmk_ne
+                have hlvl_bd := hinv_i.kept_lvls mk2_bv.toNat (by omega) (by omega) hmk_ne
+                have hget : bi.tmp[mk2_bv.toNat]?.getD 0#32 = bi.tmp[mk2_bv.toNat]'hmk_arr := by
+                  rw [List.getElem?_eq_getElem hmk_arr, Option.getD_some]
+                rw [hget] at hl2v hval_eq hlvl_bd
                 have hmlit_eq : bi.tmp[(mk2_bv * 4#64).toNat / 4]'hmk_bd =
                     bi.tmp[mk2_bv.toNat]'hmk_arr := by
                   rw [← Option.some_inj, ← List.getElem?_eq_getElem hmk_bd,
                     ← List.getElem?_eq_getElem hmk_arr, hmk4]
-                let h_cur := minShrinkLoopHdr h conf_bv bi
-                refine ⟨F_cur, h_cur, vals, bi.mrk, bi.mclr, lvl, rsns, ws2, bi.wsort, ar, trl,
-                  activeTmpLits bi.tmp orig_tlen,
-                  array (t := i32) h.tmp_lits bi.tmp ⋆ array (t := i32) h.trail trl ⋆
-                  array (t := i32) h.trail_pos tpos ⋆ array (t := i32) h.shrink_stk bi.sstk ⋆
-                  array (t := i32) h.work_stk1 bi.ws1 ⋆ R,
-                  ⟨loopHdr_bounds hbds hinv_i.len conf_bv, loopHdr_trailInv htr conf_bv bi,
-                    by rw [loopHdr_cv, loopHdr_cl, loopHdr_te, loopHdr_al, loopHdr_mcl,
-                        loopHdr_mcf]; exact hinv_i.min_inv,
-                    by rw [loopHdr_cv, hmlit_eq]; exact hl2v,
-                    by rw [hmlit_eq]; exact hval_eq,
-                    by rw [loopHdr_cl, hmlit_eq]; exact hlvl_bd.2,
-                    fun v hv _ => by rw [loopHdr_cv] at hv; exact hinv_i.no8 v hv⟩,
-                  by rw [hmlit_eq]; exact hlvl_bd.1,
-                  by rw [loopHdr_reason, loopHdr_mark, loopHdr_level, loopHdr_arena,
-                      loopHdr_wsort, loopHdr_ws2, loopHdr_mclr]; framecalc,
-                  fun ok_d mrk_d mclr_d wsort_d mcl_d mcf_d ticks_d m_d
-                    hpost_d hok_d hm_d => ?_⟩
-                rw [loopHdr_dfs_compose] at hm_d
-                rw [loopHdr_reason, loopHdr_mark, loopHdr_level, loopHdr_arena,
-                  loopHdr_wsort, loopHdr_ws2, loopHdr_mclr] at hm_d
-                have hmrk_len_d : mrk_d.length = bi.mrk.length := hpost_d.mrk_len
-                have hmclr_len_d : mclr_d.length = bi.mclr.length := hpost_d.mclr_len
-                have hw_len_d : wsort_d.length = bi.wsort.length := hpost_d.wsort_len
-                have hmcl_le_d : mcl_d.toNat ≤ h.max_vars.toNat := hpost_d.mcl_le
-                have hab_d : ∀ w, h.cur_vars.toNat ≤ w → mrk_d[w]? = bi.mrk[w]? :=
-                  fun w hw => hpost_d.mrk_hi_pres w (by rw [loopHdr_cv]; exact hw)
-                have hm2_d : ∀ w < h.cur_vars.toNat,
-                    (bi.mrk[w]?.getD 0#8 &&& 2#8) ≠ 0#8 →
-                    (mrk_d[w]?.getD 0#8 &&& 2#8) ≠ 0#8 :=
-                  fun w hw => hpost_d.bit2_mono w (by rw [loopHdr_cv]; exact hw)
-                have hbit8_d : ∀ w < h.cur_vars.toNat,
-                    (mrk_d[w]?.getD 0#8 &&& 8#8) = (bi.mrk[w]?.getD 0#8 &&& 8#8) :=
-                  fun w hw => hpost_d.bit8_pres w (by rw [loopHdr_cv]; exact hw)
-                have hmin_d : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat
-                    h.arena_len.toNat mcl_d.toNat mcf_d vals mrk_d mclr_d trl lvl rsns ar
-                    (activeTmpLits bi.tmp orig_tlen) := by
-                  have := hpost_d.min_inv
-                  rwa [loopHdr_cv, loopHdr_cl, loopHdr_te, loopHdr_al] at this
+                have hskip_inv : MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns sstk0
+                    wsort0 ar trl ws10 orig_tlen blvl beg_bv.toNat end_bv.toNat
+                    (mk2_bv.toNat + 1) bi := by
+                  have hstep0 := minDfs_step_false (ticks' := bi.ticks) hinv_i hmk_lt hblk_lvl
+                    rfl rfl hinv_i.len.mcl_le rfl (fun _ _ h => h) (fun _ _ => rfl)
+                    (fun _ _ => rfl) hinv_i.min_inv
+                  have hbi_eq :
+                      { bi with
+                        mrk := bi.mrk, mclr := bi.mclr, wsort := bi.wsort,
+                        mcl := bi.mcl, mcf := bi.mcf, ticks := bi.ticks } = bi := by
+                    cases bi; rfl
+                  rwa [hbi_eq] at hstep0
                 sym =>
                   fsteps_nogrp
-                  · ftactic =>
-                      have hok_true : ok_d = true := by assumption
-                      let bd : MinShrinkScratch :=
-                        { bi with
-                          mrk := mrk_d, mclr := mclr_d, wsort := wsort_d,
-                          mcl := mcl_d, mcf := mcf_d, ticks := ticks_d }
-                      have hroot_min : ∀ keep',
-                          (∀ l ∈ activeTmpLits bi.tmp orig_tlen,
-                            l = (bi.tmp[mk2_bv.toNat]?.getD 0#32).toNat ∨ l ∈ keep') →
-                          MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat
-                            h.arena_len.toNat mcl_d.toNat mcf_d vals mrk_d mclr_d trl lvl rsns ar
-                            keep' := by
-                        intro keep' hsub
-                        have := (hok_d hok_true).1 keep' fun l hl => by
-                          rcases hsub l hl with rfl | hmem
-                          · left; rw [hget]; exact congrArg BitVec.toNat hmlit_eq.symm
-                          · exact Or.inr hmem
-                        rwa [loopHdr_cv, loopHdr_cl, loopHdr_te, loopHdr_al] at this
+                  ftactic =>
+                    refine wp_join_group (ts := []) (fun () m_n =>
+                        ∃ b' : MinShrinkScratch,
+                          b'.sstk = b.sstk ∧ b'.ws1 = b.ws1 ∧ b'.resSz = b.resSz ∧
+                          MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns sstk0 wsort0
+                            ar trl ws10 orig_tlen blvl beg_bv.toNat end_bv.toNat
+                            (mk2_bv.toNat + 1) b' ∧
+                          (Eq ((minShrinkLoopHdr h conf_bv b').At hp) ⋆
+                           array (t := i32) h.tmp_lits b'.tmp ⋆ array (t := i8) h.mark b'.mrk ⋆
+                           array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
+                           array (t := i32) h.trail trl ⋆ array (t := i32) h.trail_pos tpos ⋆
+                           array (t := i32) h.shrink_stk b'.sstk ⋆
+                           array (t := i32) h.work_stk2 ws2 ⋆
+                           array (t := i32) h.wsort b'.wsort ⋆
+                           array (t := i32) h.min_clr b'.mclr ⋆ array (t := i32) h.arena ar ⋆
+                           array (t := i32) h.work_stk1 b'.ws1 ⋆ R) m_n) ?_ ?_
+                    · rintro _ ⟨⟩ m_n ⟨b', hbs', hbw1', hbr', hinv', hm'⟩
+                      rw [Blocks.get_here]
+                      have hmk1 : (mk2_bv + 1#64).toNat = mk2_bv.toNat + 1 := by bv_omega
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          refine hJnw () () _
-                            ⟨{ bd with tmp := bi.tmp.set mk2_bv.toNat 0xFFFFFFFF#32 },
-                            hbs, hbw1, hbr,
-                            minDfs_step_true htmp0_len hcv hot_le htr hinv_i hmk_lt hmrk_len_d
-                              hmclr_len_d hmcl_le_d hw_len_d hm2_d hbit8_d hab_d hroot_min, ?_⟩
-                          dsimp only [bd]; rw [← hmk4]; framecalc
-                  · ftactic =>
-                      exact hJnw () () m_d ⟨{ bi with
-                          mrk := mrk_d, mclr := mclr_d, wsort := wsort_d,
-                          mcl := mcl_d, mcf := mcf_d, ticks := ticks_d },
-                        hbs, hbw1, hbr,
-                        minDfs_step_false hinv_i hmk_lt hblk_lvl hmrk_len_d hmclr_len_d hmcl_le_d
-                          hw_len_d hm2_d hbit8_d hab_d hmin_d, by framecalc⟩
-      · ftactic =>
-          have hmeq : mk2_bv.toNat = end_bv.toNat := by
-            have : ¬ (mk2_bv.toNat < end_bv.toNat) := by assumption
-            omega
-          rw [hmeq] at hinv_i
-          exact hJ bi m_i hbs hbw1 hbr hinv_i hm_i
-  · intro Lm hLm
-    exact hLm (end_bv.toNat - beg_bv.toNat) (beg_bv, ()) m ⟨rfl, le_refl _, hinv.mk_end,
-      b, rfl, rfl, rfl, hinv, hm⟩
+                          exact hLmw () (end_bv.toNat - (mk2_bv.toNat + 1)) (mk2_bv + 1#64, ()) m_n
+                            (by omega) ⟨by rw [hmk1], by rw [hmk1]; omega, by rw [hmk1]; omega,
+                              b', hbs', hbw1', hbr', by rw [hmk1]; exact hinv', hm'⟩
+                    · intro Jn hJn
+                      have hJnw : Unit → _ := fun () => hJn; clear hJn
+                      let root_v : BitVec 32 :=
+                        bi.tmp[(mk2_bv * 4#64).toNat / 4]'hmk_bd >>> (1#32 : BitVec 32)
+                      have hrv_lt : root_v.toNat < h.cur_vars.toNat := by
+                        dsimp only [root_v]; rw [hmlit_eq, Common.bv32_lshr1_toNat]; omega
+                      have hrv_rsn_bd :
+                          ((bi.tmp[(mk2_bv * 4#64).toNat / 4]'hmk_bd >>>
+                            (OfNat.ofNat 1 : BitVec 32)).setWidth 64 * 4#64).toNat / 4 <
+                            rsns.length := by
+                        change (root_v.setWidth 64 * 4#64).toNat / 4 < rsns.length
+                        have := hbds.rsns_len; bv_omega
+                      have hrv_lvl_bd :
+                          ((bi.tmp[(mk2_bv * 4#64).toNat / 4]'hmk_bd >>>
+                            (OfNat.ofNat 1 : BitVec 32)).setWidth 64 * 4#64).toNat / 4 <
+                            lvl.length := by
+                        change (root_v.setWidth 64 * 4#64).toNat / 4 < lvl.length
+                        have := hbds.lvl_len; bv_omega
+                      dsimp only [minShrinkLoopHdr, minDfsHdrUpd] at hm_i
+                      have hpack : (Eq ((((((h.set_conflicts conf_bv).set_min_clr_len
+                          bi.mcl).set_min_clr_full bi.mcf).set_search_ticks
+                          bi.ticks).set_res_sz bi.resSz).At hp) ⋆
+                          array (t := i32) h.tmp_lits bi.tmp ⋆ array (t := i8) h.mark bi.mrk ⋆
+                          array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
+                          array (t := i32) h.trail trl ⋆ array (t := i32) h.trail_pos tpos ⋆
+                          array (t := i32) h.shrink_stk bi.sstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆
+                          array (t := i32) h.wsort bi.wsort ⋆
+                          array (t := i32) h.min_clr bi.mclr ⋆ array (t := i32) h.arena ar ⋆
+                          array (t := i32) h.work_stk1 bi.ws1 ⋆ R) =
+                          (Eq ((minShrinkLoopHdr h conf_bv bi).At hp) ⋆
+                          array (t := i32) h.tmp_lits bi.tmp ⋆ array (t := i8) h.mark bi.mrk ⋆
+                          array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
+                          array (t := i32) h.trail trl ⋆ array (t := i32) h.trail_pos tpos ⋆
+                          array (t := i32) h.shrink_stk bi.sstk ⋆ array (t := i32) h.work_stk2 ws2 ⋆
+                          array (t := i32) h.wsort bi.wsort ⋆
+                          array (t := i32) h.min_clr bi.mclr ⋆ array (t := i32) h.arena ar ⋆
+                          array (t := i32) h.work_stk1 bi.ws1 ⋆ R) := rfl
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            refine wp_join_group (ts := []) (fun () m_2 =>
+                                ∃ b' : MinShrinkScratch,
+                                  b'.sstk = b.sstk ∧ b'.ws1 = b.ws1 ∧ b'.resSz = b.resSz ∧
+                                  MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns sstk0
+                                    wsort0 ar trl ws10 orig_tlen blvl beg_bv.toNat end_bv.toNat
+                                    (mk2_bv.toNat + 1) b' ∧
+                                  (Eq ((minShrinkLoopHdr h conf_bv b').At hp) ⋆
+                                   array (t := i32) h.tmp_lits b'.tmp ⋆
+                                   array (t := i8) h.mark b'.mrk ⋆
+                                   array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
+                                   array (t := i32) h.trail trl ⋆
+                                   array (t := i32) h.trail_pos tpos ⋆
+                                   array (t := i32) h.shrink_stk b'.sstk ⋆
+                                   array (t := i32) h.work_stk2 ws2 ⋆
+                                   array (t := i32) h.wsort b'.wsort ⋆
+                                   array (t := i32) h.min_clr b'.mclr ⋆
+                                   array (t := i32) h.arena ar ⋆
+                                   array (t := i32) h.work_stk1 b'.ws1 ⋆ R) m_2)
+                              (fun _ ⟨⟩ m_2 h2 => by rw [Blocks.get_here]; exact hJnw () () m_2 h2)
+                              ?_
+                            intro J2 hJ2
+                            have hJ2w : Unit → _ := fun () => hJ2; clear hJ2
+                            refine wp_join_group (ts := []) (fun () m_or => m_or = m_i)
+                              ?_ ?_
+                            · rintro _ ⟨⟩ m_or rfl
+                              rw [Blocks.get_here]
+                              rw [hpack] at hm_i
+                              refine wp_join_group (ts := []) (fun () m_3 =>
+                                  ∃ b' : MinShrinkScratch,
+                                    b'.sstk = b.sstk ∧ b'.ws1 = b.ws1 ∧ b'.resSz = b.resSz ∧
+                                    MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns
+                                      sstk0 wsort0 ar trl ws10 orig_tlen blvl beg_bv.toNat
+                                      end_bv.toNat (mk2_bv.toNat + 1) b' ∧
+                                    (Eq ((minShrinkLoopHdr h conf_bv b').At hp) ⋆
+                                     array (t := i32) h.tmp_lits b'.tmp ⋆
+                                     array (t := i8) h.mark b'.mrk ⋆
+                                     array (t := i32) h.level lvl ⋆
+                                     array (t := i32) h.reason rsns ⋆
+                                     array (t := i32) h.trail trl ⋆
+                                     array (t := i32) h.trail_pos tpos ⋆
+                                     array (t := i32) h.shrink_stk b'.sstk ⋆
+                                     array (t := i32) h.work_stk2 ws2 ⋆
+                                     array (t := i32) h.wsort b'.wsort ⋆
+                                     array (t := i32) h.min_clr b'.mclr ⋆
+                                     array (t := i32) h.arena ar ⋆
+                                     array (t := i32) h.work_stk1 b'.ws1 ⋆ R) m_3)
+                                (fun _ ⟨⟩ m_3 h3 => by
+                                  rw [Blocks.get_here]; exact hJ2w () () m_3 h3) ?_
+                              intro J3 hJ3
+                              have hJ3w : Unit → _ := fun () => hJ3; clear hJ3
+                              apply wp_call_of_spec
+                              dsimp only [LeanQbe.T.vals, Arg.val]; apply hDfs
+                              let h_cur := minShrinkLoopHdr h conf_bv bi
+                              refine ⟨F_cur, h_cur, vals, bi.mrk, bi.mclr, lvl, rsns, ws2,
+                                bi.wsort, ar, trl, activeTmpLits bi.tmp orig_tlen,
+                                array (t := i32) h.tmp_lits bi.tmp ⋆ array (t := i32) h.trail trl ⋆
+                                array (t := i32) h.trail_pos tpos ⋆
+                                array (t := i32) h.shrink_stk bi.sstk ⋆
+                                array (t := i32) h.work_stk1 bi.ws1 ⋆ R,
+                                ⟨loopHdr_bounds hbds hinv_i.len conf_bv,
+                                  loopHdr_trailInv htr conf_bv bi,
+                                  by rw [loopHdr_cv, loopHdr_cl, loopHdr_te, loopHdr_al,
+                                      loopHdr_mcl, loopHdr_mcf]; exact hinv_i.min_inv,
+                                  by rw [loopHdr_cv, hmlit_eq]; exact hl2v,
+                                  by rw [hmlit_eq]; exact hval_eq,
+                                  by rw [loopHdr_cl, hmlit_eq]; exact hlvl_bd.2,
+                                  fun v hv _ => by rw [loopHdr_cv] at hv; exact hinv_i.no8 v hv⟩,
+                                by rw [hmlit_eq]; exact hlvl_bd.1,
+                                by rw [loopHdr_reason, loopHdr_mark, loopHdr_level, loopHdr_arena,
+                                    loopHdr_wsort, loopHdr_ws2, loopHdr_mclr]; framecalc,
+                                fun ok_d mrk_d mclr_d wsort_d mcl_d mcf_d ticks_d m_d
+                                  hpost_d hok_d hm_d => ?_⟩
+                              rw [loopHdr_dfs_compose] at hm_d
+                              rw [loopHdr_reason, loopHdr_mark, loopHdr_level, loopHdr_arena,
+                                loopHdr_wsort, loopHdr_ws2, loopHdr_mclr] at hm_d
+                              have hmrk_len_d : mrk_d.length = bi.mrk.length := hpost_d.mrk_len
+                              have hmclr_len_d : mclr_d.length = bi.mclr.length := hpost_d.mclr_len
+                              have hw_len_d : wsort_d.length = bi.wsort.length := hpost_d.wsort_len
+                              have hmcl_le_d : mcl_d.toNat ≤ h.max_vars.toNat := hpost_d.mcl_le
+                              have hab_d : ∀ w, h.cur_vars.toNat ≤ w → mrk_d[w]? = bi.mrk[w]? :=
+                                fun w hw => hpost_d.mrk_hi_pres w (by rw [loopHdr_cv]; exact hw)
+                              have hm2_d : ∀ w < h.cur_vars.toNat,
+                                  (bi.mrk[w]?.getD 0#8 &&& 2#8) ≠ 0#8 →
+                                  (mrk_d[w]?.getD 0#8 &&& 2#8) ≠ 0#8 :=
+                                fun w hw => hpost_d.bit2_mono w (by rw [loopHdr_cv]; exact hw)
+                              have hbit8_d : ∀ w < h.cur_vars.toNat,
+                                  (mrk_d[w]?.getD 0#8 &&& 8#8) = (bi.mrk[w]?.getD 0#8 &&& 8#8) :=
+                                fun w hw => hpost_d.bit8_pres w (by rw [loopHdr_cv]; exact hw)
+                              have hmin_d : MinMarkInv h.cur_vars.toNat h.cur_level.toNat
+                                  h.trail_end.toNat h.arena_len.toNat mcl_d.toNat mcf_d vals mrk_d
+                                  mclr_d trl lvl rsns ar (activeTmpLits bi.tmp orig_tlen) := by
+                                have := hpost_d.min_inv
+                                rwa [loopHdr_cv, loopHdr_cl, loopHdr_te, loopHdr_al] at this
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    have hok_true : ok_d = true := by assumption
+                                    let bd : MinShrinkScratch :=
+                                      { bi with
+                                        mrk := mrk_d, mclr := mclr_d, wsort := wsort_d,
+                                        mcl := mcl_d, mcf := mcf_d, ticks := ticks_d }
+                                    have hroot_min : ∀ keep',
+                                        (∀ l ∈ activeTmpLits bi.tmp orig_tlen,
+                                          l = (bi.tmp[mk2_bv.toNat]?.getD 0#32).toNat ∨
+                                          l ∈ keep') →
+                                        MinMarkInv h.cur_vars.toNat h.cur_level.toNat
+                                          h.trail_end.toNat h.arena_len.toNat mcl_d.toNat mcf_d
+                                          vals mrk_d mclr_d trl lvl rsns ar keep' := by
+                                      intro keep' hsub
+                                      have := (hok_d hok_true).1 keep' fun l hl => by
+                                        rcases hsub l hl with rfl | hmem
+                                        · left; rw [hget]; exact congrArg BitVec.toNat hmlit_eq.symm
+                                        · exact Or.inr hmem
+                                      rwa [loopHdr_cv, loopHdr_cl, loopHdr_te, loopHdr_al] at this
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        refine hJ3w () () _
+                                          ⟨{ bd with tmp := bi.tmp.set mk2_bv.toNat 0xFFFFFFFF#32 },
+                                          hbs, hbw1, hbr,
+                                          minDfs_step_true htmp0_len hcv hot_le htr hinv_i hmk_lt
+                                            hmrk_len_d hmclr_len_d hmcl_le_d hw_len_d hm2_d hbit8_d
+                                            hab_d hroot_min, ?_⟩
+                                        dsimp only [bd]; rw [← hmk4]; framecalc
+                                · ftactic =>
+                                    exact hJ3w () () m_d ⟨{ bi with
+                                        mrk := mrk_d, mclr := mclr_d, wsort := wsort_d,
+                                        mcl := mcl_d, mcf := mcf_d, ticks := ticks_d },
+                                      hbs, hbw1, hbr,
+                                      minDfs_step_false hinv_i hmk_lt hblk_lvl hmrk_len_d
+                                        hmclr_len_d hmcl_le_d hw_len_d hm2_d hbit8_d hab_d hmin_d,
+                                      by framecalc⟩
+                            · intro Jor hJor
+                              let rlvl := lvl[((bi.tmp[(mk2_bv * 4#64).toNat / 4]'hmk_bd >>>
+                                (OfNat.ofNat 1 : BitVec 32)).setWidth 64 *
+                                4#64).toNat / 4]'hrv_lvl_bd
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic => rfl
+                                · ftactic => rfl
+                                · ftactic =>
+                                    have hrl_mv : (rlvl.setWidth 64).toNat < h.max_vars.toNat := by
+                                      dsimp only [rlvl]; grind
+                                    have hrl_ws2 : (rlvl.setWidth 64 * 4#64).toNat / 4 <
+                                        ws2.length := by
+                                      have := hbds.ws2_len; bv_omega
+                                    sym =>
+                                      fsteps_nogrp
+                                      · ftactic => rfl
+                                      · ftactic =>
+                                          rw [hpack] at hm_i
+                                          exact hJ2w () () m_i ⟨bi, hbs, hbw1, hbr, hskip_inv, hm_i⟩
+                        · ftactic =>
+                            rw [hpack] at hm_i
+                            exact hJnw () () m_i ⟨bi, hbs, hbw1, hbr, hskip_inv, hm_i⟩
+                        · ftactic =>
+                            rw [hpack] at hm_i
+                            exact hJnw () () m_i ⟨bi, hbs, hbw1, hbr, hskip_inv, hm_i⟩
+            · ftactic =>
+                have hmeq : mk2_bv.toNat = end_bv.toNat := by
+                  have : ¬ (mk2_bv.toNat < end_bv.toNat) := by assumption
+                  omega
+                rw [hmeq] at hinv_i
+                exact hJdw () () m_i ⟨bi, hbs, hbw1, hbr, hinv_i, hm_i⟩
+        · intro Lm hLm
+          exact hLm (end_bv.toNat - beg_bv.toNat) (beg_bv, ()) m ⟨rfl, le_refl _, hinv.mk_end,
+            b, rfl, rfl, rfl, hinv, hm⟩
+    · ftactic =>
+        refine hJdw () () m ⟨b, rfl, rfl, rfl, ?_, hm⟩
+        exact ⟨hinv.beg_ge1, hinv.mk_end, le_refl _, hinv.end_le, hinv.len, hinv.tmp0_eq,
+          fun j hj1 hj2 => hinv.tail_eq j (Nat.le_trans hinv.mk_end hj1) hj2,
+          hinv.kept_lits, hinv.kept_lvls, hinv.kept_sorted, hinv.beg_bd,
+          fun k hk1 hk2 _ => by
+            rw [hinv.tail_eq k hk1 (Nat.lt_of_lt_of_le hk2 hinv.end_le)]
+            exact hblk_lvl k hk1 hk2,
+          hinv.nodup, hinv.min_inv, hinv.ent, hinv.no8, hinv.mrk_above⟩
 
 /-! ## 4. Main Level-Block Grouping & Shrinking Loop WP -/
 
@@ -803,7 +1018,7 @@ private theorem minShrink_block_step_wp {Γ : Env} {F_cur : List (List Nat)} {h 
              (.var hp, .var beg_bv, .var end_b, .var blvl, .var max_tr, ()) fun okb =>
            .jnz (.var okb.fst)
              (minShrinkAnaPushExpr hp h.tmp_lits cv_bv beg_bv Jb.fst)
-             (minShrinkMk2LoopExpr hp h.tmp_lits beg_bv end_b Jb.fst))
+             (minShrinkMk2LoopExpr hp h.tmp_lits h.level cv_bv beg_bv end_b Jb.fst))
           (.jump Jn.fst ())) m_e := by
   have hcv := hbds.cv_le
   have hmv31 := hbds.mv_lt
@@ -990,8 +1205,8 @@ private theorem minShrink_block_step_wp {Γ : Env} {F_cur : List (List Nat)} {h 
                       no8 := hno8_s
                       mrk_above := fun w hw => (hab_s w hw).trans (hinv_b.mrk_above w hw) }
                   have hdfs_init := minDfs_init hinv_b' hbe_lt he_le hblk_lvl
-                  refine minShrink_mk2_loop_wp hDfs hbds htmp0_len hot_le htr hs_nosent hblk_lvl
-                    hdfs_init (by framecalc) fun b' m_d _ _ _ hdfs_d hm_d => ?_
+                  refine minShrink_mk2_loop_wp hDfs hbds htmp0_len hcv_bv hot_le htr hs_nosent
+                    hblk_lvl hdfs_init (by framecalc) fun b' m_d _ _ _ hdfs_d hm_d => ?_
                   exact hJbw () () m_d ⟨b', minDfs_to_loop hdfs_d hend_strict, hm_d⟩
       · ftactic =>
           exact hJnw () () m_e ⟨bb, minShrink_block_no_shrink hinv_b hbe_lt he_le hs0_lvl hs_lvls

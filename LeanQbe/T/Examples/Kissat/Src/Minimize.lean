@@ -181,6 +181,7 @@ bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool lit
   u64 alen = h->arena_len;
   u64 clvl = h->cur_level;
   u64 mdepth = h->min_depth;
+  u64 is_prob = h->probing;
   stk[0] = root_v; stk[1] = 0u;
   u64 sp = 0ULL; bool ok = false; u64 steps = 0ULL;
   u64 max_steps = (alen + cv) * 4ULL + 64ULL;
@@ -223,7 +224,7 @@ bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool lit
     if ((u64)rsn + 3ULL > alen) { break; }
     u32 sz = ar[(u64)rsn + 2ULL];
     if (sz < 3u || (u64)rsn + 3ULL + (u64)sz > alen) { break; }
-    if (h->probing == 0ULL && pos == 0u) { h->search_ticks = h->search_ticks + 1ULL; }
+    if (pos == 0u && is_prob == 0ULL) { h->search_ticks = h->search_ticks + 1ULL; }
     if (pos < sz) {
       stk[(sp << 1) + 1ULL] = (pword & 0x80000000u) | (pos + 1u);
       u32 l = ar[(u64)rsn + 3ULL + (u64)pos];
@@ -397,10 +398,18 @@ u64 kissat_shrink_and_minimize_impl(FullHdr *h) {
           ana_s[h->res_sz] = uip_v;
           h->res_sz = h->res_sz + 1ULL;
         }
-      } else {
+      } else if (h->min_depth != 0ULL) {
         u64 mk2 = beg;
         while (mk2 < end_b) {
-          if (kissat_minimize_literal(h, tmp[mk2], false, true)) { tmp[mk2] = 0xFFFFFFFFu; }
+          u32 mlit = tmp[mk2];
+          u32 root_v = mlit >> 1;
+          if ((u64)root_v < cv && ((u32 *)h->reason)[root_v] != 0xFFFFFFFFu) {
+            u32 rlvl = lvl[root_v];
+            if ((u64)rlvl >= h->max_vars || (u64)rlvl >= h->cur_level ||
+                ((u32 *)h->work_stk2)[rlvl] > 1u) {
+              if (kissat_minimize_literal(h, mlit, false, true)) { tmp[mk2] = 0xFFFFFFFFu; }
+            }
+          }
           mk2 = mk2 + 1ULL;
         }
       }

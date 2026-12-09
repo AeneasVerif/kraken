@@ -87,13 +87,14 @@ bool kissat_analyze_reason(FullHdr *h, u32 rsn, u32 skip_var) {
       u32 *ftrl = (u32 *)h->frame_trail;
       u32 *mclr = (u32 *)h->min_clr;
       u64 cv = h->cur_vars;
+      u64 clvl = h->cur_level;
       u64 ng = 0ULL;
       u32 k = 0u;
       while (k < sz) {
         u64 kv = (u64)(ar[(u64)rsn + 3ULL + (u64)k] >> 1);
         if (kv < cv) {
           u64 kl = (u64)lv[kv];
-          if (kl <= h->cur_level && (ftrl[kl] & 0x80000000u) == 0u) {
+          if (kl <= clvl && (ftrl[kl] & 0x80000000u) == 0u) {
             ftrl[kl] = ftrl[kl] | 0x80000000u;
             mclr[ng] = (u32)kl;
             ng = ng + 1ULL;
