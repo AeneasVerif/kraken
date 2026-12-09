@@ -1164,4 +1164,94 @@ run_meta do
     catch _ => pure false
     assert! !accepted
 
+section starred_indirect_targets
+
+example : ⸨prog|
+  call *%rax
+  callq *(%rsp)
+  call *foo(%rip)
+  jmp *%r11
+  jmpq *8(%rax)
+  jmp *-8(%rsp)
+  jmp *(, %rax, 8)
+  jmp *(%eax)
+  jmp *4096
+  jmp *sym ⸩ =
+  [.instr (.regular .W64 .W64 (.call (.reg .rax))),
+   .instr (.regular .W64 .W64 (.call (.mem ⟨some (.reg .rsp), none, .int64 0⟩))),
+   .instr (.regular .W64 .W64 (.call (.mem ⟨some .rip, none, .sub (.label "foo") .after_current_instruction⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.reg .r11))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨some (.reg .rax), none, .int64 8⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨some (.reg .rsp), none, .int64 (-8)⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, some ⟨.rax, .W64⟩, .int64 0⟩))),
+   .instr (.regular .W32 .W64 (.jmp (.mem ⟨some (.reg .rax), none, .int64 0⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, none, .int64 4096⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, none, .label "sym"⟩)))] := rfl
+
+example : ⸨prog|
+  call %rax
+  callq (%rsp)
+  call foo(%rip)
+  jmp %r11
+  jmpq 8(%rax)
+  jmp -8(%rsp)
+  jmp (, %rax, 8) ⸩ = ⸨prog|
+  call *%rax
+  call *(%rsp)
+  call *foo(%rip)
+  jmp *%r11
+  jmp *8(%rax)
+  jmp *-8(%rsp)
+  jmp *(, %rax, 8) ⸩ := rfl
+
+run_meta do
+  let e ← (elabX64 "
+    call %rax
+    callq (%rsp)
+    call foo(%rip)
+    jmp %r11
+    jmpq 8(%rax)
+    jmp *-8(%rsp)
+    jmp (, %rax, 8)
+    jmp *(%eax)
+    jmp *4096
+    jmp *sym
+    call sym
+    jmp sym
+  ").run'
+  let actual := (← PrettyPrinter.ppExpr e).pretty
+  let expected := "⸨prog|\n  call *%rax\n  call *(%rsp)\n  call *foo(%rip)\n  jmp *%r11\n  jmp *8(%rax)\n  jmp *-8(%rsp)\n  jmp *(, %rax, 8)\n  jmp *(%eax)\n  jmp *4096\n  jmp *sym\n  call sym\n  jmp sym⸩"
+  unless actual == expected do
+    throwError s!"unexpected delaboration:\n{actual}"
+
+run_meta do
+  for (src, expected) in [
+    ("call 0x10", "absolute branch targets are not supported"),
+    ("jmp 0x10", "absolute branch targets are not supported"),
+    ("jmp *%eax", "expected a 64-bit register in relative addressing position")
+  ] do
+    let err? ← try
+      let _ ← (elabX64 src).run'
+      pure none
+    catch e =>
+      pure (some (← e.toMessageData.toString))
+    unless err? == some expected do
+      throwError s!"{src}: expected {repr expected}, got {repr err?}"
+
+run_meta do
+  assert! ← [⸨prog|
+    call *%rax
+    call *(%rsp)
+    call *foo(%rip)
+    jmp *%r11
+    jmp *8(%rax)
+    jmp *-8(%rsp)
+    jmp *(, %rax, 8)
+    jmp *(%eax)
+    jmp *4096
+    jmp *sym
+  ⸩].allM agreesWithCombinatorParser
+
+end starred_indirect_targets
+
 end Tests
