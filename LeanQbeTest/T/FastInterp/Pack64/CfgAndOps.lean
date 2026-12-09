@@ -57,7 +57,6 @@ open LeanQbe.T.FastInterp
     fns := #[⟨0, 1, 0, 1, 2⟩]
     fnNames := #["bad_uninit"] }
   let ppU := packProg pUninit
-  let ppForgeLimb := { ppU with limbs := #[default] }
   -- Clean caller + callee exercising recycled `CallBank` frames across repeated calls:
   -- fn 0 (`main`, 2 slots): call f(10) -> s0, call f(20) -> s1, add s0 s1 -> s0, ret s0.
   -- fn 1 (`f`, 1 arg, 4 slots): writes non-zero temporaries to slots 1..3, returns a + 7.
@@ -70,10 +69,7 @@ open LeanQbe.T.FastInterp
     fns := #[⟨0, 6, 0, 1, 2⟩, ⟨6, 5, 1, 1, 4⟩]
     fnNames := #["main", "f"] }
   let ppC := packProg pClean
-  let ppCForgeLimb := { ppC with limbs := #[default] }
-  !checkPacked pUninit ppU && !checkPacked pUninit ppForgeLimb &&
-    checkPacked pClean ppC && ppC.limbs.isEmpty &&
-    !checkPacked pClean ppCForgeLimb
+  !checkPacked pUninit ppU && checkPacked pClean ppC
 
 /-! ## 3. Promoted Opcodes (`114..126`) Zero-Cold Encoding & Decode Round-Trip -/
 

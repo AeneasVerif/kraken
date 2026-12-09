@@ -1486,8 +1486,8 @@ LEAN_EXPORT void p64_v6_prewarm(lean_object *pp) {
     V6Src src = {
         w, lean_sarray_cptr(w), lean_sarray_size(w),
         lean_ctor_get(pp, 3), co, lean_sarray_cptr(co),
-        lean_ctor_get(pp, 2), lean_ctor_get(pp, 5),
-        (n_objs >= 7) ? lean_ctor_get(pp, 6) : NULL
+        lean_ctor_get(pp, 2), (n_objs >= 7) ? lean_ctor_get(pp, 5) : NULL,
+        (n_objs >= 7) ? lean_ctor_get(pp, 6) : ((n_objs >= 6) ? lean_ctor_get(pp, 5) : NULL)
     };
     ensure_v6_prog(&src);
     if (g_v6_cache.fallback_only) return;
@@ -1534,11 +1534,12 @@ static lean_object* p64_v6_entry(
     }
     size_t pc = P64_IS_PC_BYTE ? (pc_raw >> 3) : pc_raw;
     lean_object *co = lean_ctor_get(env, 1);
+    unsigned env_objs = lean_ctor_num_objs(env);
     V6Src src = {
         w, lean_sarray_cptr(w), lean_sarray_size(w),
         lean_ctor_get(env, 0), co, lean_sarray_cptr(co),
-        lean_ctor_get(env, 2), lean_ctor_get(env, 3),
-        (lean_ctor_num_objs(env) >= 5) ? lean_ctor_get(env, 4) : NULL
+        lean_ctor_get(env, 2), (env_objs >= 5) ? lean_ctor_get(env, 3) : NULL,
+        (env_objs >= 5) ? lean_ctor_get(env, 4) : ((env_objs >= 4) ? lean_ctor_get(env, 3) : NULL)
     };
     ensure_v6_prog(&src);
     if (__builtin_expect(g_v6_cache.fallback_only || pc >= g_v6_cache.n_raw, 0)) {
@@ -1583,15 +1584,15 @@ static __attribute__((unused)) lean_object* p64_v6_run_safe_fast(
         unsigned no = lean_ctor_num_objs(pp);
         lean_object *co = lean_ctor_get(pp, 1);
         V6Src src = { g_v6_cache.key_w_obj, g_v6_cache.key_w_ptr, g_v6_cache.key_w_size, lean_ctor_get(pp, 3),
-            co, lean_sarray_cptr(co), lean_ctor_get(pp, 2), lean_ctor_get(pp, 5),
-            (no >= 7) ? lean_ctor_get(pp, 6) : NULL };
+            co, lean_sarray_cptr(co), lean_ctor_get(pp, 2), (no >= 7) ? lean_ctor_get(pp, 5) : NULL,
+            (no >= 7) ? lean_ctor_get(pp, 6) : ((no >= 6) ? lean_ctor_get(pp, 5) : NULL) };
         return p64_v6_launch(g_v6_cache.fast_fi, hi_bytes, hi, mem, ret_count, &src);
     }
     unsigned n_objs = lean_ctor_num_objs(pp);
     lean_object *w = lean_ctor_get(pp, 0), *co = lean_ctor_get(pp, 1);
     V6Src src = { w, lean_sarray_cptr(w), lean_sarray_size(w), lean_ctor_get(pp, 3),
-        co, lean_sarray_cptr(co), lean_ctor_get(pp, 2), lean_ctor_get(pp, 5),
-        (n_objs >= 7) ? lean_ctor_get(pp, 6) : NULL };
+        co, lean_sarray_cptr(co), lean_ctor_get(pp, 2), (n_objs >= 7) ? lean_ctor_get(pp, 5) : NULL,
+        (n_objs >= 7) ? lean_ctor_get(pp, 6) : ((n_objs >= 6) ? lean_ctor_get(pp, 5) : NULL) };
     ensure_v6_prog(&src);
     if (g_v6_cache.fallback_only || pc >= g_v6_cache.n_raw) return NULL;
     ensure_v6_runtime_bufs();

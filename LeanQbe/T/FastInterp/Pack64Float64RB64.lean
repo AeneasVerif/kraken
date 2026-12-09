@@ -6,8 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Descr
-public import LeanQbe.T.FastInterp.NatGcdKernel
-public import LeanQbe.T.FastInterp.Pack64NatGcd
+public import LeanQbe.T.FastInterp.Pack64Closure
 
 /-!
 # RB64 Canonical Closure Recognizer for `Pack64Float64` (`LeanQbe.T.FastInterp.Pack64Float64RB64`)

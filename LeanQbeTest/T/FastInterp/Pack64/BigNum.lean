@@ -10,7 +10,6 @@ import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
-import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Entry
@@ -19,6 +18,7 @@ meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.KitLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp Pack64 `81`-Fn BigNum Tests (`Pack64.BigNum`)
@@ -75,10 +75,10 @@ private theorem bn_pack64_sound {prog : Prog}
         let rPack := runFastInterpPacked V pp bs1 b 192 trivial hFit
         rPack == rSafe
       else false
-    P.fns.size == 81 && checkPacked V.P pp && pp.limbs.size == 5 &&
+    P.fns.size == 81 && checkPacked V.P pp &&
       checkCase 0 a4 b4 && checkCase 1 a4 b4 && checkCase 2 a4 b2
 
 
-#assert_std3 bn_pack64_sound
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``bn_pack64_sound]
 
 end LeanQbeTest.T.FastInterp.Pack64.BigNum

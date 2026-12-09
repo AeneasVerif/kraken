@@ -8,7 +8,6 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.VM
-public import LeanQbe.T.FastInterp.LimbKernelLemmas
 
 /-!
 # Pack64 Verified Live Refinement & Kernel VM Wire Soundness (`LeanQbe.T.FastInterp.Pack64Lemmas`)
@@ -42,18 +41,6 @@ public theorem pack_checkPacked_sound {P : Prog} {pp : PackedProg}
       ∀ (pc : Nat) (hpc : pc < P.code.size),
         decodePacked pp pc = some (P.code[pc]'hpc) :=
   checkPacked_sound hchk
-
-/-- Extract validated `LimbKernelDesc` soundness for any `pp.limbs[i]` from `checkPacked`. -/
-public theorem pack_checkPacked_limbs_sound {P : Prog} {pp : PackedProg}
-    (hchk : checkPacked P pp = true) {i : Nat} (hi : i < pp.limbs.size) :
-    ∃ (fnIdx : Nat) (hfn : fnIdx < P.fns.size),
-      let fn := P.fns[fnIdx]'hfn
-      let slice := extractSlice P.code fn
-      let liveIn := (computeLiveHintsBits P.fns fn slice).map (bitsToRow fn.numSlots.toNat)
-      checkFnLive P.fns fn slice liveIn = true ∧
-      checkLimbKernelAt P.fns fn slice liveIn (pp.limbs[i]'hi).headerOff = some (pp.limbs[i]'hi) ∧
-      limbDescSlotsLive (liveIn.getD (pp.limbs[i]'hi).headerOff #[]) (pp.limbs[i]'hi) = true :=
-  checkLimbSideTable_sound (checkMeta_limbs_valid (checkPacked_sound hchk).1) hi
 
 /-! ## 2. `PackStateRel` / `FrameLiveRel` Multi-Step Refinement Against `VM.runSafeSlow` -/
 
@@ -144,7 +131,7 @@ private theorem runPackedCleanLoop_mem_size (P : Prog) (pp : PackedProg)
 
 private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words) :
     ∀ (n : Nat) (s : VM.State) (pcByte pc : USize) (hi mem : ByteArray) (bank : CallBank),
       pcByte = pc * 8 →
@@ -187,7 +174,16 @@ private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg
         exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' ⟨m, hm⟩ inv').trans hrun
     · next heq =>
       rw [heq] at hspec
-      rcases stepPackLimbDispatchK_spec hchk env henv w hw pcByte hi mem bank hc inv hspec _ with
+      rcases stepPackLimbStdK_spec hchk env henv w hw pcByte hi mem bank hc inv hspec _ with
+        ⟨rs, mem', hkSpec, hkEq⟩ | ⟨pcByte', hi', mem', bank', inv', hlt, hkSpec, hkEq⟩
+      · rw [hkEq]
+        exact (hkSpec pc n s hpcB hn hsr).1
+      · rw [hkEq]
+        obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hkSpec pc n s hpcB hn hsr
+        exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' ⟨m, hm⟩ inv').trans hrun
+    · next heq =>
+      rw [heq] at hspec
+      rcases stepPackStdCold255K_spec hchk env henv w hw pcByte hi mem bank hc inv hspec _ with
         ⟨rs, mem', hkSpec, hkEq⟩ | ⟨pcByte', hi', mem', bank', inv', hlt, hkSpec, hkEq⟩
       · rw [hkEq]
         exact (hkSpec pc n s hpcB hn hsr).1
@@ -200,7 +196,7 @@ dirty-frame reuse, chain-validated superops, `LimbKernel`, and `NatDivKernel`) a
 `VM.runSafeSlow`. -/
 public theorem runPackedLoop_refines_runSafeSlow (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     {s : VM.State} {pcByte pc : USize} {hi mem : ByteArray} {bank : CallBank}
     (hpcB : pcByte = pc * 8)
@@ -243,7 +239,7 @@ public theorem runPackedSafe_refines_runSafeSlow (P : Prog) (pp : PackedProg)
           (by simpa [hfns_eq] using hfi.2.2.2.2)
           h.safeStep.hhi⟩
       exact runPackedLoop_refines_runSafeSlow P pp hchk
-        ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl
+        ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩ rfl pp.words rfl
         (pack_pc_shl3_u pc) hrel h _
     · obtain ⟨n, hn⟩ := h
       exact runPackedCleanLoop_refines_runSafeSlow_in P pp hchk n
@@ -287,7 +283,7 @@ public theorem runPackedSafe_eq_runSafe_u64 (P : Prog) (pp : PackedProg)
 
 private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words) :
     ∀ (n : Nat) (s : VM.State) (pcByte pc : USize) (hi mem : ByteArray) (bank : CallBank),
       pcByte = pc * 8 →
@@ -329,7 +325,16 @@ private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
         exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' inv').trans hsz'
     · next heq =>
       rw [heq] at hspec
-      rcases stepPackLimbDispatchK_spec hchk env henv w hw pcByte hi mem bank hc inv hspec _ with
+      rcases stepPackLimbStdK_spec hchk env henv w hw pcByte hi mem bank hc inv hspec _ with
+        ⟨rs, mem', hkSpec, hkEq⟩ | ⟨pcByte', hi', mem', bank', inv', hlt, hkSpec, hkEq⟩
+      · rw [hkEq]
+        exact (hkSpec pc n s hpcB hn hsr).2
+      · rw [hkEq]
+        obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hkSpec pc n s hpcB hn hsr
+        exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' inv').trans hsz'
+    · next heq =>
+      rw [heq] at hspec
+      rcases stepPackStdCold255K_spec hchk env henv w hw pcByte hi mem bank hc inv hspec _ with
         ⟨rs, mem', hkSpec, hkEq⟩ | ⟨pcByte', hi', mem', bank', inv', hlt, hkSpec, hkEq⟩
       · rw [hkEq]
         exact (hkSpec pc n s hpcB hn hsr).2
@@ -344,14 +349,14 @@ public theorem runPackedSafe_mem_size (P : Prog) (pp : PackedProg)
     (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
     (runPackedSafe P pp hchk pc _lo hi mem stk retCount h).2.size = mem.size := by
   have hr : ∀ (bank : CallBank)
-      (inv : PackLoopInv ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩
+      (inv : PackLoopInv ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩
         pp.words (pc <<< 3) hi mem bank),
-      (runPackedLoop ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩
+      (runPackedLoop ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩
         pp.words (pc <<< 3) hi mem bank inv).2.size = mem.size :=
     fun bank inv => by
       obtain ⟨P', pp', hchk', henv', hw', ⟨pc0, n, hpc0, s0, hn0, hsr0⟩⟩ := inv
       exact runPackedLoop_mem_size_in P' pp' hchk'
-        ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ henv'
+        ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩ henv'
         pp.words hw' n s0 (pc <<< 3) pc0 hi mem bank hpc0 hn0 hsr0
         ⟨P', pp', hchk', henv', hw', ⟨pc0, n, hpc0, s0, hn0, hsr0⟩⟩
   have hcl : ∀ (stk' : List VM.SavedFrame) (h' : VM.SafeHalts P ⟨pc, hi, mem, stk', retCount⟩),

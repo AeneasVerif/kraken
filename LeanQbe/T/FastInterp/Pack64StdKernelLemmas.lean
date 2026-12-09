@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Pack64VMStep
-public import LeanQbe.T.FastInterp.Pack64LimbLemmas
+public import LeanQbe.T.FastInterp.Pack64KernelBridge
 public import LeanQbe.T.FastInterp.MemKernelLemmas
 public import LeanQbe.T.FastInterp.LimbAddKernelLemmas
 public import LeanQbe.T.FastInterp.ScanKernelLemmas
@@ -1530,7 +1530,7 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
 /-- Soundness of unified opcode `130` (`stepPackLimbStd`) under `PackStepSpec` (`<= std3`). -/
 public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
@@ -1597,8 +1597,6 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
     exact hcoldSpec _ _ _ _ _ _
   · next exitOff hi' mem' hrun =>
     cases hdesc : ent.desc with
-    | natGcd =>
-      rw [hdesc] at hrun; unfold execStdKernelHi at hrun; dsimp only at hrun; cases hrun
     | mem d =>
       rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
       obtain ⟨hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkM⟩ :=

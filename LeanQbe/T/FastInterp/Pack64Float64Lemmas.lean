@@ -10,7 +10,7 @@ public import LeanQbe.T.FastInterp.Pack64Float64CommonLemmas
 public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.CallBankLiveLemmas
 public import LeanQbe.T.FastInterp.FrameLemmas
-public import LeanQbe.T.FastInterp.Pack64LimbLemmas
+public import LeanQbe.T.FastInterp.Pack64KernelBridge
 
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
@@ -406,7 +406,7 @@ validated `.float64 op` entry (`f64u_add` / `f64u_mul`), and `float64BankStep` s
 equivalence (`<= std3`). -/
 public theorem stepPackFloat64_refines (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     (op : Float64Op) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
