@@ -41,14 +41,9 @@ open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-private theorem bv32_ge23_slabStride {sc : BitVec 32} (h : 23 ≤ sc.toNat) :
-    slabStride sc.toNat = 16 := by unfold slabStride; split <;> first | rfl | omega
-
-private theorem bv32_ge23_slabCount {sc : BitVec 32} (h : 23 ≤ sc.toNat) :
-    slabCount sc.toNat = 0 := by unfold slabCount; split <;> first | rfl | omega
-
-private theorem bv32_ge23_slabRecip {sc : BitVec 32} (h : 23 ≤ sc.toNat) :
-    slabRecip sc.toNat = 0 := by unfold slabRecip; split <;> first | rfl | omega
+private theorem bv32_ge23_eq {f : Nat → Nat} {d : Nat} (hge : ∀ k, f (k + 23) = d)
+    {sc : BitVec 32} (h : 23 ≤ sc.toNat) : f sc.toNat = d := by
+  rw [show sc.toNat = (sc.toNat - 23) + 23 by omega, hge]
 
 private theorem bv32_rev_rev (x : BitVec 32) : x.reverse.reverse = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -125,17 +120,12 @@ private theorem bmTo256_ctz_hit (w0 w1 w2 w3 : BitVec 64) {k : Nat} (hk : k < 4)
   · simp only [List.getD_cons_zero] at hw; subst hw
     simp [show w0.reverse.clz.toNat < 256 by omega, Nat.div_eq_of_lt hlt,
       Nat.mod_eq_of_lt hlt, hbit]
-  · simp only [List.getD_cons_succ, List.getD_cons_zero] at hw; subst hw
+  all_goals
+    simp only [List.getD_cons_succ, List.getD_cons_zero] at hw; subst hw
     simp [hlt256, hd, hm, hbit]
-  · simp only [List.getD_cons_succ, List.getD_cons_zero] at hw; subst hw
-    simp [hlt256, hd, hm, hbit]
-  · simp only [List.getD_cons_succ, List.getD_cons_zero] at hw; subst hw
-    simp [hlt256, hd, hm, hbit]
-
-public section
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_size_to_class`. -/
-theorem c0_size_to_class_wp (Γ : Env) :
+public theorem c0_size_to_class_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_size_to_class.as) (m : Mem 64)
       (Q : Post c0_size_to_class.rs) (X : XPost),
     c0SizeToClassSpec xs m Q X → Func.wp Γ c0_size_to_class.body xs m Q X := by
@@ -182,7 +172,7 @@ theorem c0_size_to_class_wp (Γ : Env) :
              unfold slabSizeToClass; repeat (split <;> try (first | rfl | omega)))
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_stride`. -/
-theorem c0_slab_stride_wp (Γ : Env) :
+public theorem c0_slab_stride_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_stride.as) (m : Mem 64)
       (Q : Post c0_slab_stride.rs) (X : XPost),
     c0SlabStrideSpec xs m Q X → Func.wp Γ c0_slab_stride.body xs m Q X := by
@@ -196,11 +186,11 @@ theorem c0_slab_stride_wp (Γ : Env) :
     | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ =>
       dsimp only; sym => fsteps; all_goals tactic => exact hQ
     | _ + 23, h => omega
-  · rw [bv32_ge23_slabStride (by omega)] at hQ
+  · rw [bv32_ge23_eq (f := slabStride) (d := 16) (fun _ => rfl) (by omega)] at hQ
     sym => fsteps; all_goals tactic => exact hQ
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_count`. -/
-theorem c0_slab_count_wp (Γ : Env) :
+public theorem c0_slab_count_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_count.as) (m : Mem 64)
       (Q : Post c0_slab_count.rs) (X : XPost),
     c0SlabCountSpec xs m Q X → Func.wp Γ c0_slab_count.body xs m Q X := by
@@ -214,11 +204,11 @@ theorem c0_slab_count_wp (Γ : Env) :
     | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ =>
       dsimp only; sym => fsteps; all_goals tactic => exact hQ
     | _ + 23, h => omega
-  · rw [bv32_ge23_slabCount (by omega)] at hQ
+  · rw [bv32_ge23_eq (f := slabCount) (d := 0) (fun _ => rfl) (by omega)] at hQ
     sym => fsteps; all_goals tactic => exact hQ
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_recip`. -/
-theorem c0_slab_recip_wp (Γ : Env) :
+public theorem c0_slab_recip_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_recip.as) (m : Mem 64)
       (Q : Post c0_slab_recip.rs) (X : XPost),
     c0SlabRecipSpec xs m Q X → Func.wp Γ c0_slab_recip.body xs m Q X := by
@@ -232,11 +222,11 @@ theorem c0_slab_recip_wp (Γ : Env) :
     | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ =>
       dsimp only; sym => fsteps; all_goals tactic => exact hQ
     | _ + 23, h => omega
-  · rw [bv32_ge23_slabRecip (by omega)] at hQ
+  · rw [bv32_ge23_eq (f := slabRecip) (d := 0) (fun _ => rfl) (by omega)] at hQ
     sym => fsteps; all_goals tactic => exact hQ
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_init_word`. -/
-theorem c0_slab_init_word_wp (Γ : Env) :
+public theorem c0_slab_init_word_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_slab_init_word.as) (m : Mem 64)
       (Q : Post c0_slab_init_word.rs) (X : XPost),
     c0SlabInitWordSpec xs m Q X → Func.wp Γ c0_slab_init_word.body xs m Q X := by
@@ -262,7 +252,7 @@ theorem c0_slab_init_word_wp (Γ : Env) :
           rw [hmod]; exact hQ
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_bm_first_bit`. -/
-theorem c0_bm_first_bit_wp (Γ : Env) :
+public theorem c0_bm_first_bit_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bm_first_bit.as) (m : Mem 64)
       (Q : Post c0_bm_first_bit.rs) (X : XPost),
     c0BmFirstBitSpec xs m Q X → Func.wp Γ c0_bm_first_bit.body xs m Q X := by
@@ -295,7 +285,7 @@ theorem c0_bm_first_bit_wp (Γ : Env) :
       · tactic => exact h2'
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_bm_bit_mask`. -/
-theorem c0_bm_bit_mask_wp (Γ : Env) :
+public theorem c0_bm_bit_mask_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bm_bit_mask.as) (m : Mem 64)
       (Q : Post c0_bm_bit_mask.rs) (X : XPost),
     c0BmBitMaskSpec xs m Q X → Func.wp Γ c0_bm_bit_mask.body xs m Q X := by
@@ -322,7 +312,7 @@ theorem c0_bm_bit_mask_wp (Γ : Env) :
       unfold bmBitMaskVal; simp [heq]] at hQ; exact hQ
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_pages_to_order`. -/
-theorem c0_pages_to_order_wp (Γ : Env) :
+public theorem c0_pages_to_order_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_pages_to_order.as) (m : Mem 64)
       (Q : Post c0_pages_to_order.rs) (X : XPost),
     c0PagesToOrderSpec xs m Q X → Func.wp Γ c0_pages_to_order.body xs m Q X := by
@@ -360,7 +350,5 @@ theorem c0_pages_to_order_wp (Γ : Env) :
       · tactic =>
           change pages.toNat ≤ 1 <<< (32#32 - (BitVec.setWidth 32 (pages - 1#64)).clz).toNat
           rw [hsw, hord]; omega
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

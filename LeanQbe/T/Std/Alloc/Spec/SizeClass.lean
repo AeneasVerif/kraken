@@ -300,78 +300,37 @@ private theorem c0SizeToClass_bounds {n : Nat} (hlo : 1 ≤ n) (hhi : n ≤ 2048
     classMinSize c ≤ n ∧ n ≤ classSlotSize c := by
   dsimp only
   by_cases h128 : n ≤ 128
-  · have heq : c0SizeToClass n = (n - 1) >>> 4 := by simp [c0SizeToClass, h128]
+  · have heq : c0SizeToClass n = (n - 1) >>> 4 := by
+      dsimp only [c0SizeToClass]; rw [ite_eq_left h128]
     have hk : (n - 1) >>> 4 < 8 := by rw [Nat.shiftRight_eq_div_pow]; omega
     have hfin : (⟨c0SizeToClass n, c0SizeToClass_lt n⟩ : Fin 23) = ⟨(n - 1) >>> 4, by omega⟩ :=
       Fin.ext heq
     rw [hfin, classMinSize_small hk, classSlotSize_small hk, Nat.shiftRight_eq_div_pow]
     omega
-  · have hcases : ∀ k : Nat, (hk : k < 23) → c0SizeToClass n = k →
-        classMinSize ⟨k, hk⟩ ≤ n → n ≤ classSlotSize ⟨k, hk⟩ →
-        classMinSize ⟨c0SizeToClass n, c0SizeToClass_lt n⟩ ≤ n ∧
-        n ≤ classSlotSize ⟨c0SizeToClass n, c0SizeToClass_lt n⟩ := by
-      intro k hk heq h1 h2
-      have hfin : (⟨c0SizeToClass n, c0SizeToClass_lt n⟩ : Fin 23) = ⟨k, hk⟩ := Fin.ext heq
-      rw [hfin]; exact ⟨h1, h2⟩
-    by_cases h448 : n ≤ 448
-    · by_cases h256 : n ≤ 256
-      · by_cases h192 : n ≤ 192
-        · by_cases h160 : n ≤ 160
-          · exact hcases 8 (by decide) (by simp [c0SizeToClass, h128, h448, h256, h192, h160])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-          · exact hcases 9 (by decide) (by simp [c0SizeToClass, h128, h448, h256, h192, h160])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-        · by_cases h224 : n ≤ 224
-          · exact hcases 10 (by decide) (by simp [c0SizeToClass, h128, h448, h256, h192, h224])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-          · exact hcases 11 (by decide) (by simp [c0SizeToClass, h128, h448, h256, h192, h224])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-      · by_cases h336 : n ≤ 336
-        · by_cases h288 : n ≤ 288
-          · exact hcases 12 (by decide) (by simp [c0SizeToClass, h128, h448, h256, h336, h288])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-          · exact hcases 13 (by decide) (by simp [c0SizeToClass, h128, h448, h256, h336, h288])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-        · by_cases h400 : n ≤ 400
-          · exact hcases 14 (by decide) (by simp [c0SizeToClass, h128, h448, h256, h336, h400])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-          · exact hcases 15 (by decide) (by simp [c0SizeToClass, h128, h448, h256, h336, h400])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-    · by_cases h816 : n ≤ 816
-      · by_cases h576 : n ≤ 576
-        · by_cases h512 : n ≤ 512
-          · exact hcases 16 (by decide) (by simp [c0SizeToClass, h128, h448, h816, h576, h512])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-          · exact hcases 17 (by decide) (by simp [c0SizeToClass, h128, h448, h816, h576, h512])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-        · by_cases h672 : n ≤ 672
-          · exact hcases 18 (by decide) (by simp [c0SizeToClass, h128, h448, h816, h576, h672])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-          · exact hcases 19 (by decide) (by simp [c0SizeToClass, h128, h448, h816, h576, h672])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-      · by_cases h1360 : n ≤ 1360
-        · by_cases h1024 : n ≤ 1024
-          · exact hcases 20 (by decide) (by simp [c0SizeToClass, h128, h448, h816, h1360, h1024])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-          · exact hcases 21 (by decide) (by simp [c0SizeToClass, h128, h448, h816, h1360, h1024])
-              (by simp [classMinSize, classSlotSize]; omega)
-              (by simp [classSlotSize]; omega)
-        · exact hcases 22 (by decide) (by simp [c0SizeToClass, h128, h448, h816, h1360])
-            (by simp [classMinSize, classSlotSize]; omega)
-            (by simp [classSlotSize]; omega)
+  · have hbr : ∀ {mid a b : Nat},
+        (n ≤ mid → ∀ hlt, classMinSize ⟨a, hlt⟩ ≤ n ∧ n ≤ classSlotSize ⟨a, hlt⟩) →
+        (mid + 1 ≤ n → ∀ hlt, classMinSize ⟨b, hlt⟩ ≤ n ∧ n ≤ classSlotSize ⟨b, hlt⟩) →
+        ∀ hlt, classMinSize ⟨if n ≤ mid then a else b, hlt⟩ ≤ n ∧
+          n ≤ classSlotSize ⟨if n ≤ mid then a else b, hlt⟩ := by
+      intro mid a b ht he hlt
+      by_cases h : n ≤ mid
+      · have ha : a < 23 := by rwa [ite_eq_left h] at hlt
+        rw [show (⟨if n ≤ mid then a else b, hlt⟩ : Fin 23) = ⟨a, ha⟩ from Fin.ext (ite_eq_left h)]
+        exact ht h ha
+      · have hb : b < 23 := by rwa [ite_eq_right h] at hlt
+        rw [show (⟨if n ≤ mid then a else b, hlt⟩ : Fin 23) = ⟨b, hb⟩ from Fin.ext (ite_eq_right h)]
+        exact he (Nat.succ_le_of_lt (Nat.lt_of_not_le h)) hb
+    have h129 : 129 ≤ n := Nat.succ_le_of_lt (Nat.lt_of_not_le h128)
+    suffices h : ∀ (m : Nat) (hm : m < 23), c0SizeToClass n = m →
+        classMinSize ⟨m, hm⟩ ≤ n ∧ n ≤ classSlotSize ⟨m, hm⟩ from
+      h (c0SizeToClass n) (c0SizeToClass_lt n) rfl
+    intro m hm heq
+    dsimp only [c0SizeToClass] at heq
+    rw [ite_eq_right h128] at heq
+    subst heq
+    revert hm
+    repeat any_goals (apply hbr <;> intro _)
+    all_goals exact fun _ => ⟨by assumption, by assumption⟩
 
 /-- Exact interval characterization: `sizeToClass n = some c` iff `n ∈ [classMinSize c, slot c]`. -/
 theorem sizeToClass_eq_some_iff (n : Nat) (c : Fin 23) :
@@ -438,7 +397,8 @@ theorem sizeToClass_small_formula {n : Nat} (hlo : 1 ≤ n) (hhi : n ≤ 128) :
   rw [sizeToClass_eq_c0SizeToClass hlo (by omega)]
   congr 1
   apply Fin.ext
-  simp [c0SizeToClass, hhi]
+  dsimp only [c0SizeToClass]
+  rw [ite_eq_left hhi]
 
 /-! ## 4. Internal Fragmentation Bounds -/
 
