@@ -799,6 +799,10 @@ class TestFiArchiveWorker(unittest.TestCase):
             bad_doc = json.loads((bad_out / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(bad_doc["disagreements"], 1)
 
+    @unittest.skipUnless(
+        os.environ.get("RUN_FI_ARCHIVE_E2E") == "1",
+        "heavy E2E build/sweep; run test_fi_archive_worker.py directly or set RUN_FI_ARCHIVE_E2E=1",
+    )
     def test_end_to_end_build_smoke_and_oom_retry_timeout(self) -> None:
         staging_dir = DEFAULT_STAGING_DIR.resolve()
         work_dir = DEFAULT_WORK_DIR.resolve()
@@ -1044,8 +1048,11 @@ if __name__ == "__main__":
     ap.add_argument("--staging-dir", type=pathlib.Path, default=DEFAULT_ARCHIVE_STAGING)
     ap.add_argument("-j", "--jobs", type=int, default=DEFAULT_JOBS)
     ap.add_argument("--work-dir", type=pathlib.Path, default=DEFAULT_WORK_DIR)
+    ap.add_argument("--fast", action="store_true", help="Skip heavy E2E build/sweep test")
     args, remaining = ap.parse_known_args()
     DEFAULT_STAGING_DIR = args.staging_dir
     DEFAULT_JOBS = args.jobs
     DEFAULT_WORK_DIR = args.work_dir
+    if not args.fast and os.environ.get("CHECK_NO_LAKE_TESTS") != "1":
+        os.environ.setdefault("RUN_FI_ARCHIVE_E2E", "1")
     unittest.main(argv=[sys.argv[0], *remaining])

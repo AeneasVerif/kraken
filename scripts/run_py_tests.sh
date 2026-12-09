@@ -17,6 +17,7 @@
 #   scripts_core    scripts/test_*.py (parallel per-file)      -- core gate/infra unit tests (via check.sh)
 #   tools_cpc       tools/cpc (test_*.py)                      -- CPC corpus/mutant/scale tests
 #   tools_run       tools/leanqbe_run (test_*.py)              -- leanqbe_run CLI & Lake integration tests
+#   tools_vibebv    tools/vibebv (test_*.py)                   -- VibeBV differential SMT-LIB2 QF_BV tests
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,7 +41,8 @@ Options:
   --dark-only            Run only the PR-CLEAN-5 dark suites (perf, cec)
   --suite <name>         Run a specific suite (repeatable: fi_v6, perf, cec,
                          sundance, kissat, bench_sundance, firewall, bv_decide,
-                         tools_roundtrip, scripts_core, tools_cpc, tools_run)
+                         tools_roundtrip, scripts_core, tools_cpc, tools_run,
+                         tools_vibebv)
   -j, --jobs <N>         Max parallel suites (default: PY_TEST_JOBS or 4)
   --sequential           Run suites sequentially (same as -j 1)
   --werror               Run python3 with -W error
@@ -122,9 +124,9 @@ fi
 
 for s in "${SUITES[@]}"; do
   case "$s" in
-    fi_v6|perf|cec|sundance|kissat|bench_sundance|firewall|bv_decide|tools_roundtrip|scripts_core|tools_cpc|tools_run) ;;
+    fi_v6|perf|cec|sundance|kissat|bench_sundance|firewall|bv_decide|tools_roundtrip|scripts_core|tools_cpc|tools_run|tools_vibebv) ;;
     *)
-      echo "run_py_tests.sh: unknown suite '$s' (valid: ${ALL_SUITES[*]} scripts_core tools_cpc tools_run)" >&2
+      echo "run_py_tests.sh: unknown suite '$s' (valid: ${ALL_SUITES[*]} scripts_core tools_cpc tools_run tools_vibebv)" >&2
       exit 2
       ;;
   esac
@@ -281,6 +283,9 @@ run_one_task() {
           ;;
         tools_run)
           run_unittest_dir 300 "$ROOT/tools/leanqbe_run" 'test_*.py'
+          ;;
+        tools_vibebv)
+          run_unittest_dir 300 "$ROOT/tools/vibebv" 'test_*.py'
           ;;
       esac
     fi

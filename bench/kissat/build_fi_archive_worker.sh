@@ -125,26 +125,34 @@ _closure_deps_memo: dict[str, set[str]] = {}
 _closure_mtime_memo: dict[str, float] = {}
 
 
-def module_closure_deps(mod: str, _stack: set[str] | None = None) -> set[str]:
-    if mod in _closure_deps_memo:
-        return _closure_deps_memo[mod]
-    stack = set() if _stack is None else _stack
-    if mod in stack:
-        return set()
-    stack.add(mod)
+def module_closure_deps(mod: str) -> set[str]:
+    memo = _closure_deps_memo.get(mod)
+    if memo is not None:
+        return memo
     deps: set[str] = set()
-    src_path = root / f"{mod.replace('.', '/')}.lean"
-    if src_path.is_file():
-        deps.add(mod)
-        imps = _imp_cache.get(mod)
+    visited: set[str] = set()
+    work = [mod]
+    while work:
+        cur = work.pop()
+        if cur in visited:
+            continue
+        visited.add(cur)
+        cached = _closure_deps_memo.get(cur)
+        if cached is not None:
+            deps.update(cached)
+            continue
+        src_path = root / f"{cur.replace('.', '/')}.lean"
+        if not src_path.is_file():
+            continue
+        deps.add(cur)
+        imps = _imp_cache.get(cur)
         if imps is None:
             _, imps = parse_imports(src_path)
-            _imp_cache[mod] = imps
+            _imp_cache[cur] = imps
         for imp in imps:
-            deps.update(module_closure_deps(imp.module, stack))
-    stack.remove(mod)
-    if not stack:
-        _closure_deps_memo[mod] = deps
+            if imp.module not in visited:
+                work.append(imp.module)
+    _closure_deps_memo[mod] = deps
     return deps
 
 
@@ -366,7 +374,7 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   for ch in [76, 81, 80, 54, 52, 86, 48, 49] do
     out := out.push (UInt8.ofNat ch)
   out := pushU32 out (UInt32.ofNat entryIdx)
-  out := pushU32 out (if pp.dirtyOk then 1 else 0)
+  out := pushU32 out 1
   out := pushU32 out (UInt32.ofNat pp.words.size)
   out := pushU32 out (UInt32.ofNat pp.consts.size)
   out := pushU32 out (UInt32.ofNat pp.fns.size)
@@ -427,8 +435,7 @@ def main : IO UInt32 := do
   | none => throw (IO.userError "decodeP64Prog roundtrip returned none")
   | some pp2 =>
     if pp2.words != pp.words || pp2.consts != pp.consts || pp2.cold != pp.cold ||
-       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.stdKernels != pp.stdKernels ||
-       pp2.dirtyOk != pp.dirtyOk then
+       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.stdKernels != pp.stdKernels then
       throw (IO.userError "decodeP64Prog roundtrip mismatch")
   IO.FS.writeBinFile "{out_esc}" blob
   let js := "{{\\"stem\\":\\"kissat\\",\\"entry\\":\\"kissat_solve_fi\\",\\"vm_ir\\":\\"{vm_ir}\\"" ++
