@@ -217,13 +217,6 @@ private theorem sum8Mod_hModuleOk : HModuleOk sum8Delta sum8Mod := by
   rcases hd with rfl | rfl
   · simp only [sum8Delta, sum8LeafDecl, ↓reduceIte, sum8LeafSpec] at hcall
     rcases hcall with ⟨a0, a1, a2, a3, a4, a5, a6, a7, rfl, hq⟩
-    simp only [sum8LeafDecl, HValEnv.bindAll]
-    rw [HWp.eq_1, HVal.wp.eq_10]
-    have hnp : isPrimName "UInt64.add" = true := by decide
-    simp only [HValEnv.evalArgsOwn.eq_2, HValEnv.evalArgsOwn.eq_1, HValEnv.evalArgOwn,
-      HValEnv.set, hnp, ↓reduceIte, HPrim.wp, splitDot, Word.toBV64?, Word.i64,
-      HUintPrimWp, uintWidth?]
-    simp only [HWp.eq_5, HValEnv.evalArgAt, HValEnv.set]
     exact hq
   · simp only [sum8Delta, sum8CallerDecl, ↓reduceIte, sum8CallerSpec] at hcall
     rcases hcall with ⟨a, b, rfl, hq⟩
@@ -243,7 +236,6 @@ private theorem sum8Mod_hModuleOk : HModuleOk sum8Delta sum8Mod := by
       exact ⟨a, a, a, a, a, a, a, b, rfl, rfl, trivial⟩
     · rintro r σ' ⟨rfl, rfl⟩
       refine ⟨Word.i64 (a + b), rfl, ?_⟩
-      simp only [HWp, HValEnv.evalArgAt, HValEnv.set, LcTy.toTTy]
       exact hq extraArgs hlen
     · exact fun _ _ hf => hf.elim
 
@@ -285,18 +277,16 @@ theorem bigNatMod_rej_base : bigNatMod.inFirstOrderFragment = false := by decide
 theorem bigNatMod_rej_false : bigNatMod.inFirstOrderFragmentExts [] false = false := by decide
 
 theorem bigNatMod_fo : bigNatMod.inFirstOrderFragmentExts [] true = true := by
-  simp only [LcModule.inFirstOrderFragmentExts, LcModule.stripExts_nil, checkLcModuleExts,
-    checkC0Externs, symsNodup, bigNatMod, bigNatDecl, List.map_cons, List.map_nil,
-    List.contains_nil, Bool.not_false, Bool.and_true, List.all_cons, List.all_nil,
-    LcDecl.inFirstOrderExts, LcCode.inFirstOrderExts, LcVal.inFirstOrderExts,
-    LcTy.width, LcCode.lits, dedupNat, natToLimbs_bigNatVal]
+  have h1 : decide ((natToLimbs bigNatVal).length ≤ mpzMaxLimbs) = true := by
+    rw [natToLimbs_bigNatVal]; decide
+  rw [LcModule.inFirstOrderFragmentExts, LcModule.stripExts_nil]
+  dsimp only [checkLcModuleExts, bigNatMod, bigNatDecl, LcDecl.inFirstOrderExts,
+    LcCode.inFirstOrderExts, LcVal.inFirstOrderExts, List.all]
+  rw [h1]
   decide
 
 theorem bigNatMod_env_lits :
     (firstOrderLEnvExts bigNatMod [] true).bigNatLits = [(bigNatVal, 0)] := by
-  simp only [firstOrderLEnvExts, LcModule.stripExts_nil, bigNatMod, bigNatDecl,
-    LcCode.lits, List.map_cons, List.map_nil, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil]
   decide
 
 private def lowerBigNatDeclRes : Except String Frontend.C0.TFlatFn := do
@@ -326,16 +316,20 @@ private theorem lowerCode_bigNat (c : LCtx) :
           storeFields p 16 [imm64 7, imm64 2] (done p)) (fun r => do
         let c' := c.bind 1 r .tobject
         pure (.ret [c'.retTy.toTTy] [← argAt c' (.var 1) c'.retTy])) := by
-  have hge : (bigNatVal < 2 ^ 63) = false := by decide
+  have hge : ¬ (bigNatVal < 2 ^ 63) := by decide
   have hlen : ([imm64 7, imm64 2] : List LArg).length = 2 := rfl
   have hstj :
       selfTailJump? c (.let_ 1 .tobject (.lit (.nat bigNatVal)) (.ret (.var 1))) = none := by
-    simp [selfTailJump?]
-  simp only [bigNatDecl, lowerCodeWithExts]
+    cases c.loop? <;> rfl
+  dsimp only [bigNatDecl, lowerCodeWithExts]
   rw [hstj]
-  simp only [lowerValWithExts, lowerVal, hge, Bool.false_eq_true, ↓reduceIte,
-    bigNatMod_env_lits, List.lookup, BEq.beq, decide_true, readBigNatLit,
-    natToLimbs_bigNatVal, List.map_cons, List.map_nil, hlen]
+  dsimp only [lowerValWithExts, lowerVal]
+  rw [ite_eq_right hge, bigNatMod_env_lits]
+  change readBigNatLit c.rt 0 bigNatVal _ = _
+  dsimp only [readBigNatLit]
+  rw [natToLimbs_bigNatVal]
+  dsimp only [List.map]
+  rw [hlen]
 
 private theorem lowerBigNatDeclRes_eq :
     lowerDeclWithExts [] (firstOrderLEnvExts bigNatMod [] true) bigNatDecl =
@@ -471,7 +465,6 @@ private theorem bigNatMod_hModuleOk :
   rw [HWp.eq_1, HVal.wp.eq_1, ite_eq_right hge]
   refine ⟨hlim, hca, hwc, hwf, hcl, fun rv st' objs' a1 a2 a3 a4 a5 a6 a7 => ?_⟩
   have heq := hcont rv st' objs' a1 a2 a3 a4 a5 a6 a7
-  simp only [HWp, HValEnv.evalArgAt, HValEnv.set, ↓reduceIte, LcTy.toTTy]
   exact heq
 
 /-- Initial zero globals satisfy `OnceCellGlobalsOk` for `bigNatMod`'s once-cell table. -/

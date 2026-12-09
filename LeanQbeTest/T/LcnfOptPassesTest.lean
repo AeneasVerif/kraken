@@ -307,13 +307,37 @@ private theorem concreteOptMod_PModuleOk : PModuleOk concreteSpec concreteOptMod
   rcases hspec with ⟨hnm, n, rfl, hQ⟩
   simp only [concreteOptMod, mkMod, List.mem_singleton] at hd
   subst hd
+  let ρ4 := (((PValEnv.empty.set 1 (.nat n)).set 2 (.ctor 0 [.nat n, .nat n] [])).set 3
+    (.nat n)).set 4 (.nat 0)
+  change PWp (modArityOf concreteOptMod) concreteSpec PJEnv.empty ρ4 Q X
+    (.let_ 5 .tobject (.fap "Nat.add" [.var 3, .var 4])
+      (.let_ 6 .uint8 (.fap "Nat.decEq" [.var 5, .var 5])
+        (.cases 6
+          [ (.ctor 0 "Bool.false", .let_ 7 .tagged (.lit (.nat 99)) (.ret (.var 7)))
+          , (.ctor 1 "Bool.true", .ret (.var 5)) ])))
   have hadd : splitDot "Nat.add" = ["Nat", "add"] := by decide
   have heq : splitDot "Nat.decEq" = ["Nat", "decEq"] := by decide
-  simp only [simpCtorAndFoldCode, PWp, PVal.wp, PValEnv.bindAll, PValEnv.set,
-    PValEnv.evalArgs, PValEnv.evalArg, PVal.mkCtor, LcCtor.isScalar, pairCtor,
-    PVal.getObj?, pIsPrimName, primP, hadd, heq, primNatP, PVal.bool,
-    PWpCtorAlts, PWpDfltAlts, pNat]
-  simpa [PVal.tag?] using hQ
+  have hev1 : primP "Nat.add" [.nat n, .nat 0] = some (.nat n) := by
+    dsimp only [primP]; rw [hadd]; change some (PVal.nat (n + 0)) = _; rw [Nat.add_zero]
+  have hev2 : primP "Nat.decEq" [.nat n, .nat n] = some (.bits 8 1#8) := by
+    dsimp only [primP]; rw [heq]; change some (PVal.bool (n == n)) = _
+    rw [beq_self_eq_true]; rfl
+  rw [PWp.eq_1, PVal.wp.eq_10, show ρ4.evalArgs [.var 3, .var 4] = some [.nat n, .nat 0] from rfl]
+  dsimp only
+  rw [ite_eq_right (by decide), ite_eq_left (by decide), hev1]
+  dsimp only
+  rw [PWp.eq_1, PVal.wp.eq_10,
+    show (ρ4.set 5 (.nat n)).evalArgs [.var 5, .var 5] = some [.nat n, .nat n] from rfl]
+  dsimp only
+  rw [ite_eq_right (by decide), ite_eq_left (by decide), hev2]
+  dsimp only
+  rw [PWp.eq_4]
+  change match (some 1 : Option Nat) with
+    | some tag => PWpCtorAlts _ _ _ _ _ _ tag _ _
+    | none => False
+  dsimp only [PWpCtorAlts]
+  rw [ite_eq_right (by decide), ite_eq_left rfl, PWp.eq_5]
+  exact hQ
 
 /-- End-to-end verified optimization theorem on `concreteOptMod` via `optLcModule_PEval_sound`. -/
 theorem concreteOptMod_opt_sound {fuel : Nat} {n : Nat} {shared : Bool} {out : POutcome}
