@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.Arisca.Src.Module
 # Target-Neutral `Func.Wf` and Module Invariant Tests for `Arisca.Src` (`AriscaSrcTest`)
 
 Verifies:
-- `ariscaModule` metadata (`44` functions, `0` externs, `0` exits, `checkAcyclic = true`,
+- `ariscaModule` metadata (`45` functions, `0` externs, `0` exits, `checkAcyclic = true`,
   every fn `<= 6` args)
 - `ariscaModule_wf : ∀ f ∈ ariscaModule.fns, f.Wf` (`<= std3`)
 - `wfCheck = true` on every `TFlatFn` in `ariscaModule`.
@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Arisca.Src.Module
 private def ariscaFlatFns : List TFlatFn :=
   ariscaModule.fns.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
 
-#guard ariscaModule.fns.length == 44
+#guard ariscaModule.fns.length == 45
 #guard ariscaModule.externs.isEmpty
 #guard ariscaModule.exits.isEmpty
 #guard ariscaModule.checkAcyclic == true
