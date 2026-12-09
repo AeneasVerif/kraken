@@ -1,5 +1,8 @@
 module
 
+import Kraken.Attribute
+public import Kraken.Effects
+
 public section
 
 /-
@@ -63,3 +66,33 @@ theorem tailrec_loop {State : Type} {Ghost : Sort _}
     rintro mid_s (⟨hQ⟩ | ⟨g', hP', hlt, hQ'⟩)
     · exact .done mid_s (hpost mid_s hQ)
     · exact ih g' hlt hP' (fun t h => hpost t (hQ' t h))
+
+namespace Kraken
+
+@[expose, kstep] def Effects.All {Data : Type} (post : MachineState Data → Prop) :
+    Effects Data → Prop
+  | .done a => post a
+  | .unimplemented _ => False
+  | .gp_unaligned .. => False
+  | .divide_error => False
+  | .unaligned_sp .. => False
+  | .nonmem_load .. => False
+  | .nonmem_store .. => False
+  | @Effects.undefined _ α _ cont => ∀ v : α, (cont v).All post
+  | .require_read_access _ cont => (cont ()).All post
+  | .require_write_access _ cont => (cont ()).All post
+  | .require_exec_access _ cont => (cont ()).All post
+
+@[ksimp] theorem Effects.All_require_read_access {Data : Type} (addr : BitVec 64) (bytes : UInt64)
+    (ok : Unit → Effects Data) (post : MachineState Data → Prop) :
+    (require_access .require_read_access addr bytes ok).All post = (ok ()).All post := by
+  dsimp only [require_access]
+  split <;> rfl
+
+@[ksimp] theorem Effects.All_require_write_access {Data : Type} (addr : BitVec 64) (bytes : UInt64)
+    (ok : Unit → Effects Data) (post : MachineState Data → Prop) :
+    (require_access .require_write_access addr bytes ok).All post = (ok ()).All post := by
+  dsimp only [require_access]
+  split <;> rfl
+
+end Kraken

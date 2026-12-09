@@ -229,6 +229,15 @@ declare_affixes ext_s extends ext_z
 declare_affixes avx_ps
   | /-- Packed single-precision floating-point (32-bit lanes). -/         "ps"
 
+declare_affixes avx_dqa
+  | /-- Default aligned packed integer move. -/                           ""
+  | /-- 32-bit doubleword elements. -/                                    "32"
+  | /-- 64-bit quadword elements. -/                                      "64"
+
+declare_affixes avx_dqu extends avx_dqa
+  | /-- 8-bit byte elements. -/                                           "8"
+  | /-- 16-bit word elements. -/                                          "16"
+
 /-- Binary ALU/move mnemonics taking `(src : Operand, dst : RegOrMem)`. -/
 declare_syntax_cat x64_bin_op (behavior := both)
 /-- Integer addition (`dst ← dst + src`). -/
@@ -253,13 +262,23 @@ syntax_affixed (suffixes := bwlq) "or" : x64_bin_op
 syntax_affixed (suffixes := bwlq) "cmp" : x64_bin_op
 /-- Logical compare (`dst & src`, setting flags). -/
 syntax_affixed (suffixes := bwlq) "test" : x64_bin_op
+/-- Bit test and complement (`CF ← Bit(dst, src); Bit(dst, src) ← ~Bit(dst, src)`). -/
+syntax_affixed (suffixes := wlq) "btc" : x64_bin_op
 
-/-- Binary carry-chain mnemonics (`adcx*`, `adox*`) taking `(src : RegOrMem, dst : Reg)`. -/
+/-- Binary carry-chain and bit-count/scan mnemonics (`adcx*`, `adox*`, `tzcnt*`, `lzcnt*`, `bsr*`, `popcnt*`) taking `(src : RegOrMem, dst : Reg)`. -/
 declare_syntax_cat x64_rm_reg_op (behavior := both)
 /-- Unsigned integer addition with carry flag (`CF`). -/
 syntax_affixed (suffixes := lq) "adcx" : x64_rm_reg_op
 /-- Unsigned integer addition with overflow flag (`OF`). -/
 syntax_affixed (suffixes := lq) "adox" : x64_rm_reg_op
+/-- Count the number of trailing zero bits. -/
+syntax_affixed (suffixes := wlq) "tzcnt" : x64_rm_reg_op
+/-- Count the number of leading zero bits. -/
+syntax_affixed (suffixes := wlq) "lzcnt" : x64_rm_reg_op
+/-- Bit scan reverse (most significant set bit). -/
+syntax_affixed (suffixes := wlq) "bsr" : x64_rm_reg_op
+/-- Return the number of bits set to 1 (population count). -/
+syntax_affixed (suffixes := wlq) "popcnt" : x64_rm_reg_op
 
 /-- Conditional move (`cmov<cc>{w,l,q}`) mnemonics taking `(src : RegOrMem, dst : Reg)`. -/
 declare_syntax_cat x64_cmov_op (behavior := both)
@@ -270,6 +289,8 @@ syntax_affixed (suffixes := cc, wlq) "cmov" : x64_cmov_op
 declare_syntax_cat x64_unary_op (behavior := both)
 /-- Unsigned multiply (`%rdx:%rax ← %rax * src`). -/
 syntax_affixed (suffixes := bwlq) "mul" : x64_unary_op
+syntax_affixed (suffixes := bwlq) "div" : x64_unary_op
+syntax_affixed (suffixes := bwlq) "idiv" : x64_unary_op
 /-- Two's complement negation (`dst ← -dst`). -/
 syntax_affixed (suffixes := bwlq) "neg" : x64_unary_op
 /-- Decrement by 1 (`dst ← dst - 1`). -/
@@ -314,14 +335,18 @@ syntax_affixed (suffixes := avx_ps) "movu" : x64_avx_op
 syntax_affixed (suffixes := avx_ps) "vmovu" : x64_avx_op
 /-- Move aligned packed values. -/
 syntax_affixed (suffixes := avx_ps) "mova" : x64_avx_op
+/-- AVX move aligned packed values. -/
+syntax_affixed (suffixes := avx_ps) "vmova" : x64_avx_op
+/-- AVX move aligned packed integer values. -/
+syntax_affixed (suffixes := avx_dqa) "vmovdqa" : x64_avx_op
+/-- AVX move unaligned packed integer values. -/
+syntax_affixed (suffixes := avx_dqu) "vmovdqu" : x64_avx_op
 /-- Add packed floating-point values. -/
 syntax_affixed (suffixes := avx_ps) "add" : x64_avx_op
 /-- Subtract packed floating-point values. -/
 syntax_affixed (suffixes := avx_ps) "sub" : x64_avx_op
 /-- Move unaligned packed integer values (SSE2). -/
 syntax &"movdqu" : x64_avx_op
-/-- AVX move unaligned packed integer values (zeroing upper bits). -/
-syntax &"vmovdqu" : x64_avx_op
 /-- Move aligned packed integer values (SSE2). -/
 syntax &"movdqa" : x64_avx_op
 /-- Add packed 32-bit integers (SSE2). -/
@@ -332,10 +357,6 @@ syntax &"pshufb" : x64_avx_op
 syntax &"sha256msg1" : x64_avx_op
 /-- Perform a final calculation for the next four SHA-256 message dwords. -/
 syntax &"sha256msg2" : x64_avx_op
-/-- Move unaligned packed 32-bit integer values (AVX-512). -/
-syntax &"vmovdqu32" : x64_avx_op
-/-- Move aligned packed 32-bit integer values (AVX-512). -/
-syntax &"vmovdqa32" : x64_avx_op
 
 /-- SSE/AVX vector instruction mnemonics taking an 8-bit immediate (`$imm, src, dst`). -/
 declare_syntax_cat x64_avx_imm_op (behavior := both)
@@ -350,12 +371,51 @@ syntax &"vprord" : x64_avx_imm_op
 /-- Shift packed doublewords logical right by immediate count (AVX-512). -/
 syntax &"vpsrld" : x64_avx_imm_op
 
+/-- AVX 3-operand vector instruction mnemonics (`src2, src1, dst`). -/
+declare_syntax_cat x64_avx3_op (behavior := both)
+/-- Add packed 32-bit integers. -/
+syntax &"vpaddd" : x64_avx3_op
+/-- Packed shuffle bytes, within each 16-byte block. -/
+syntax &"vpshufb" : x64_avx3_op
+/-- Permute quadwords from two tables, overwriting the indices. -/
+syntax &"vpermi2q" : x64_avx3_op
+/-- Permute doublewords from two tables, overwriting the indices. -/
+syntax &"vpermi2d" : x64_avx3_op
+
+/-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
+declare_syntax_cat x64_avx3_imm_op (behavior := both)
+/-- Bitwise ternary logic, from a truth table. -/
+syntax &"vpternlogd" : x64_avx3_imm_op
+/-- Shuffle packed single-precision values from two sources. -/
+syntax &"vshufps" : x64_avx3_imm_op
+/-- Insert 256 bits of packed quadwords into one half of the first source. -/
+syntax &"vinserti64x4" : x64_avx3_imm_op
+
 /-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
 declare_syntax_cat x64_vmov_gp_op (behavior := both)
 /-- Move doubleword between XMM and 32-bit GPR/memory (zeroing upper bits). -/
 syntax &"vmovd" : x64_vmov_gp_op
 /-- Move quadword between XMM and 64-bit GPR/memory or XMM (zeroing upper bits). -/
 syntax &"vmovq" : x64_vmov_gp_op
+
+/-- Exchange register/memory with register (`xchg*`) mnemonics. -/
+declare_syntax_cat x64_xchg_op (behavior := both)
+/-- Exchange register/memory with register. -/
+syntax_affixed (suffixes := bwlq) "xchg" : x64_xchg_op
+
+/-- BMI2 rotate right logical without affecting flags (`rorx*`) mnemonics. -/
+declare_syntax_cat x64_rorx_op (behavior := both)
+/-- Rotate right logical without affecting flags. -/
+syntax_affixed (suffixes := lq) "rorx" : x64_rorx_op
+
+/-- BMI2 shift without affecting flags (`shlx*`, `shrx*`, `sarx*`) mnemonics. -/
+declare_syntax_cat x64_bmi2_shift_op (behavior := both)
+/-- Shift logical left without affecting flags. -/
+syntax_affixed (suffixes := lq) "shlx" : x64_bmi2_shift_op
+/-- Shift logical right without affecting flags. -/
+syntax_affixed (suffixes := lq) "shrx" : x64_bmi2_shift_op
+/-- Shift arithmetic right without affecting flags. -/
+syntax_affixed (suffixes := lq) "sarx" : x64_bmi2_shift_op
 
 /-- Shift and rotate mnemonics (1- or 2-operand forms). -/
 declare_syntax_cat x64_shift_op (behavior := both)
@@ -416,6 +476,12 @@ declare_syntax_cat x64_jcc_op (behavior := both)
 /-- Conditional relative jump to label if condition holds. -/
 syntax_affixed (suffixes := cc) "j" : x64_jcc_op
 
+declare_syntax_cat x64_prefetch_op (behavior := both)
+syntax &"prefetcht0" : x64_prefetch_op
+syntax &"prefetcht1" : x64_prefetch_op
+syntax &"prefetcht2" : x64_prefetch_op
+syntax &"prefetchnta" : x64_prefetch_op
+
 -- ============================================================================
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
@@ -439,13 +505,16 @@ syntax withPosition(x64_lea_op ppSpace lineEq x64_mem ", " lineEq x64_reg) : x64
 syntax withPosition(x64_avx_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_reg ", "  x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(&"vpaddd" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(&"vpternlogd" ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr
+syntax withPosition(x64_xchg_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
+syntax withPosition(x64_rorx_op ppSpace lineEq x64_operand ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
+syntax withPosition(x64_bmi2_shift_op ppSpace lineEq x64_reg ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_shift_op ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(x64_shift_op ppSpace lineEq x64_shift_count ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_shd_op ppSpace lineEq x64_shift_count ", " lineEq x64_reg ", " lineEq x64_operand) : x64_instr
@@ -467,6 +536,7 @@ syntax withPosition(&"jmp"   ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(&"jmpq"  ppSpace lineEq x64_operand) : x64_instr
 syntax &"nop" : x64_instr
 syntax withPosition(&"nop" ppSpace lineEq num) : x64_instr
+syntax withPosition(x64_prefetch_op ppSpace lineEq x64_mem) : x64_instr
 syntax withPosition(&"jrcxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jecxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jcxz"  ppSpace lineEq x64_ident) : x64_instr

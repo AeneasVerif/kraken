@@ -6,6 +6,7 @@ public import Kraken.X64.Semantics
 
 public section
 
+open Kraken (require_access)
 open Std
 open Std.ExtHashMap
 open List
