@@ -57,8 +57,6 @@ def canonicalAuditCaveatList : List (String × String) :=
 theorem canonicalAuditCaveatList_count :
     canonicalAuditCaveatList.length = 4 := rfl
 
-
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
-
 
 end
