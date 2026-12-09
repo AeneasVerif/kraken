@@ -28,7 +28,6 @@ import argparse
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,6 +35,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 try:
+    from _common import find_lean_toolchain_dir
     from _opt_pack64_v6_lower import _V6_MATCH_AND_LOWER_C
     from _opt_pack64_v6_rt import (
         _V6_COMPILE_AND_ENTRY_C,
@@ -50,6 +50,7 @@ except ImportError:
     _scripts_dir = str(Path(__file__).resolve().parent)
     if _scripts_dir not in sys.path:
         sys.path.insert(0, _scripts_dir)
+    from _common import find_lean_toolchain_dir  # type: ignore
     from _opt_pack64_v6_lower import _V6_MATCH_AND_LOWER_C  # type: ignore
     from _opt_pack64_v6_rt import (  # type: ignore
         _V6_COMPILE_AND_ENTRY_C,
@@ -1852,24 +1853,6 @@ def load_pack64_leanc_args(root: Path, mode: str = "256") -> list[str]:
                 if isinstance(args, list) and args:
                     return [str(a) for a in args]
     return list(DEFAULT_LEANC_ARGS)
-
-
-def find_lean_toolchain_dir(root: Path) -> Path:
-    elan = shutil.which("elan")
-    if elan:
-        res = subprocess.run(
-            [elan, "which", "lean"], cwd=str(root), capture_output=True, text=True, check=False
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            tc = Path(res.stdout.strip()).resolve().parent.parent
-            if (tc / "include" / "lean" / "lean.h").is_file():
-                return tc
-    lean_bin = shutil.which("lean")
-    if lean_bin:
-        tc = Path(lean_bin).resolve().parent.parent
-        if (tc / "include" / "lean" / "lean.h").is_file():
-            return tc
-    raise RuntimeError("could not locate Lean toolchain directory")
 
 
 def atomic_write_text(path: Path, text: str) -> None:
