@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,101 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import audit_olean_bloat as aob  # noqa: E402
+
+
+class _TestOleanPartBuilder:
+    """Builds deterministic synthetic Lean 4 v2/v4 `.olean` and `.olean.private` binaries."""
+
+    def __init__(self, base_addr: int, *, version: int = 2) -> None:
+        self.base_addr = base_addr
+        self.version = version
+        hdr_len = 88 if version == 2 else 104
+        self.buf = bytearray(hdr_len)
+
+    def _alloc(self, data: bytes) -> int:
+        pad = (-len(self.buf)) & 7
+        if pad:
+            self.buf.extend(b"\x00" * pad)
+        ptr = self.base_addr + len(self.buf)
+        self.buf.extend(data)
+        return ptr
+
+    def mk_hdr(self, cs_sz: int, other: int, tag: int) -> bytes:
+        return struct.pack("<iHBB", 0, cs_sz, other, tag)
+
+    def mk_string(self, s: str) -> int:
+        raw = s.encode("utf-8") + b"\x00"
+        return self._alloc(self.mk_hdr(0, 1, 249) + struct.pack("<QQQ", len(raw), len(raw), len(s)) + raw)
+
+    def mk_name(self, name: str) -> int:
+        ptr = 1  # Name.anonymous (scalar 0 -> 0x1)
+        if not name:
+            return ptr
+        for seg in name.split("."):
+            if seg.isdigit():
+                ptr = self._alloc(self.mk_hdr(24, 2, 2) + struct.pack("<QQ", ptr, (int(seg) << 1) | 1))
+            else:
+                sp = self.mk_string(seg)
+                ptr = self._alloc(self.mk_hdr(24, 2, 1) + struct.pack("<QQ", ptr, sp))
+        return ptr
+
+    def mk_expr_const(self, name: str) -> int:
+        return self._alloc(self.mk_hdr(24, 2, 4) + struct.pack("<QQ", self.mk_name(name), 1))
+
+    def mk_expr_app(self, fn_ptr: int, arg_ptr: int) -> int:
+        return self._alloc(self.mk_hdr(24, 2, 5) + struct.pack("<QQ", fn_ptr, arg_ptr))
+
+    def mk_expr_forall(self, binder_name: str, ty_ptr: int, body_ptr: int) -> int:
+        return self._alloc(
+            self.mk_hdr(40, 3, 7) + struct.pack("<QQQQ", self.mk_name(binder_name), ty_ptr, body_ptr, 0)
+        )
+
+    def mk_expr_str_lit(self, s: str) -> int:
+        lit = self._alloc(self.mk_hdr(16, 1, 1) + struct.pack("<Q", self.mk_string(s)))
+        return self._alloc(self.mk_hdr(16, 1, 9) + struct.pack("<Q", lit))
+
+    def mk_const_val(self, name: str, ty_ptr: int) -> int:
+        return self._alloc(self.mk_hdr(32, 3, 0) + struct.pack("<QQQ", self.mk_name(name), 1, ty_ptr))
+
+    def mk_axiom_info(self, name: str, ty_ptr: int) -> int:
+        cv = self.mk_const_val(name, ty_ptr)
+        val = self._alloc(self.mk_hdr(24, 1, 0) + struct.pack("<QQ", cv, 0))
+        return self._alloc(self.mk_hdr(16, 1, 0) + struct.pack("<Q", val))
+
+    def mk_defn_info(self, name: str, ty_ptr: int, val_ptr: int, *, cv_ptr: int | None = None) -> int:
+        cv = cv_ptr if cv_ptr is not None else self.mk_const_val(name, ty_ptr)
+        val = self._alloc(self.mk_hdr(48, 4, 0) + struct.pack("<QQQQQ", cv, val_ptr, 1, 1, 0))
+        return self._alloc(self.mk_hdr(16, 1, 1) + struct.pack("<Q", val))
+
+    def mk_thm_info(self, name: str, ty_ptr: int, val_ptr: int, *, cv_ptr: int | None = None) -> int:
+        cv = cv_ptr if cv_ptr is not None else self.mk_const_val(name, ty_ptr)
+        val = self._alloc(self.mk_hdr(32, 3, 0) + struct.pack("<QQQ", cv, val_ptr, 1))
+        return self._alloc(self.mk_hdr(16, 1, 2) + struct.pack("<Q", val))
+
+    def mk_array(self, items: list[int]) -> int:
+        hdr = self.mk_hdr(0, 0, 246) + struct.pack("<QQ", len(items), len(items))
+        body = struct.pack(f"<{len(items)}Q", *items) if items else b""
+        return self._alloc(hdr + body)
+
+    def finalize_module_data(self, ci_ptrs: list[int]) -> bytes:
+        empty_arr = self.mk_array([])
+        consts_arr = self.mk_array(ci_ptrs)
+        root_ptr = self._alloc(
+            self.mk_hdr(72, 7, 0)
+            + struct.pack("<7QQ", empty_arr, empty_arr, consts_arr, empty_arr, empty_arr, 1, 1, 1)
+        )
+        ver_bytes = b"4.38.0-nightly-test".ljust(33, b"\x00")[:33]
+        gh_bytes = (b"a" * 40)[:40]
+        self.buf[0:5] = b"olean"
+        self.buf[5] = self.version
+        self.buf[6] = 1
+        self.buf[7:40] = ver_bytes
+        self.buf[40:80] = gh_bytes
+        if self.version == 2:
+            struct.pack_into("<QQ", self.buf, 80, self.base_addr, root_ptr)
+        else:
+            struct.pack_into("<QQQ", self.buf, 80, self.base_addr, len(self.buf) - 104, root_ptr)
+        return bytes(self.buf)
 
 
 class TestAuditOleanBloat(unittest.TestCase):
@@ -261,7 +357,7 @@ theorem t2 (h : OpCode.wp c x P) : True := by
             orphan_ol.write_bytes(b"LEAN" + b"O" * 6_000)
             os.utime(orphan_ol, (commit_ts + 200, commit_ts + 200))
 
-            # Default scan flags stale modules with `[STALE]` in text and `stale=True` in JSON.
+            # Default scan excludes stale/orphaned modules (`fresh_only=True`).
             proc_txt = subprocess.run(
                 [
                     sys.executable,
@@ -278,12 +374,38 @@ theorem t2 (h : OpCode.wp c x P) : True := by
                 check=False,
             )
             self.assertEqual(proc_txt.returncode, 0, proc_txt.stderr)
-            self.assertIn("stale=3", proc_txt.stdout)
-            self.assertIn("Stale [STALE]", proc_txt.stdout)
-            self.assertIn("Dirty [STALE]", proc_txt.stdout)
-            self.assertIn("Orphaned [STALE]", proc_txt.stdout)
-            self.assertNotIn("Fresh [STALE]", proc_txt.stdout)
-            self.assertNotIn("TraceFresh [STALE]", proc_txt.stdout)
+            self.assertIn("skipped_stale=3", proc_txt.stdout)
+            self.assertNotIn("Stale", proc_txt.stdout)
+            self.assertNotIn("Dirty", proc_txt.stdout)
+            self.assertNotIn("Orphaned", proc_txt.stdout)
+            self.assertIn("Fresh", proc_txt.stdout)
+            self.assertIn("TraceFresh", proc_txt.stdout)
+
+            # `--no-fresh-only` / `--include-stale` exposes `[STALE]` modules and `stale=True`.
+            for flag in ("--no-fresh-only", "--include-stale"):
+                proc_stale_txt = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                        "--root",
+                        str(repo),
+                        "--no-warm-fallback",
+                        flag,
+                        "--top",
+                        "10",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc_stale_txt.returncode, 0, proc_stale_txt.stderr)
+                self.assertIn("stale=3", proc_stale_txt.stdout)
+                self.assertIn("Stale [STALE]", proc_stale_txt.stdout)
+                self.assertIn("Dirty [STALE]", proc_stale_txt.stdout)
+                self.assertIn("Orphaned [STALE]", proc_stale_txt.stdout)
+                self.assertNotIn("Fresh [STALE]", proc_stale_txt.stdout)
+                self.assertNotIn("TraceFresh [STALE]", proc_stale_txt.stdout)
 
             proc_json = subprocess.run(
                 [
@@ -293,6 +415,7 @@ theorem t2 (h : OpCode.wp c x P) : True := by
                     "--root",
                     str(repo),
                     "--no-warm-fallback",
+                    "--no-fresh-only",
                     "--top",
                     "10",
                     "--json",
@@ -303,6 +426,7 @@ theorem t2 (h : OpCode.wp c x P) : True := by
             )
             self.assertEqual(proc_json.returncode, 0, proc_json.stderr)
             data_all = json.loads(proc_json.stdout)
+            self.assertFalse(data_all["fresh_only"])
             self.assertEqual(data_all["olean_module_count"], 5)
             self.assertEqual(data_all["olean_stale_count"], 3)
             stale_by_mod = {row["module"]: row["stale"] for row in data_all["top_oleans"]}
@@ -317,34 +441,35 @@ theorem t2 (h : OpCode.wp c x P) : True := by
                 },
             )
 
-            # `--fresh-only` filters out stale & orphaned modules cleanly.
-            proc_fresh = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
-                    "--root",
-                    str(repo),
-                    "--no-warm-fallback",
-                    "--fresh-only",
-                    "--top",
-                    "10",
-                    "--json",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(proc_fresh.returncode, 0, proc_fresh.stderr)
-            data_fresh = json.loads(proc_fresh.stdout)
-            self.assertTrue(data_fresh["fresh_only"])
-            self.assertEqual(data_fresh["olean_module_count"], 2)
-            self.assertEqual(data_fresh["olean_stale_count"], 3)
-            self.assertEqual(data_fresh["olean_total_congr_eq"], 0)
-            self.assertEqual(
-                [row["module"] for row in data_fresh["top_oleans"]],
-                ["Fresh", "TraceFresh"],
-            )
+            # Explicit `--fresh-only` and default both filter out stale & orphaned modules cleanly.
+            for extra in ([], ["--fresh-only"]):
+                proc_fresh = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                        "--root",
+                        str(repo),
+                        "--no-warm-fallback",
+                        *extra,
+                        "--top",
+                        "10",
+                        "--json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc_fresh.returncode, 0, proc_fresh.stderr)
+                data_fresh = json.loads(proc_fresh.stdout)
+                self.assertTrue(data_fresh["fresh_only"])
+                self.assertEqual(data_fresh["olean_module_count"], 2)
+                self.assertEqual(data_fresh["olean_stale_count"], 3)
+                self.assertEqual(data_fresh["olean_total_congr_eq"], 0)
+                self.assertEqual(
+                    [row["module"] for row in data_fresh["top_oleans"]],
+                    ["Fresh", "TraceFresh"],
+                )
 
     def test_newer_of_local_vs_warm_selection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -415,7 +540,35 @@ theorem t2 (h : OpCode.wp c x P) : True := by
             self.assertEqual(by_mod["WarmOnly"]["source"], "warm")
             self.assertEqual(by_mod["LocalOnly"]["source"], "local")
 
-            # Pinning `--olean-dir` disables warm merging and scans only the pinned dir.
+            # Pinning `--olean-dir` disables warm merging; default skips stale WarmWins, `--no-fresh-only` shows it.
+            proc_pinned_fresh = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--olean-dir",
+                    str(local_dir),
+                    "--warm-dir",
+                    str(warm_dir),
+                    "--top",
+                    "10",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_pinned_fresh.returncode, 0, proc_pinned_fresh.stderr)
+            pinned_fresh = json.loads(proc_pinned_fresh.stdout)
+            self.assertEqual(pinned_fresh["olean_module_count"], 2)
+            self.assertEqual(pinned_fresh["olean_stale_count"], 1)
+            self.assertEqual(
+                {row["module"] for row in pinned_fresh["top_oleans"]},
+                {"LocalWins", "LocalOnly"},
+            )
+
             proc_pinned = subprocess.run(
                 [
                     sys.executable,
@@ -427,6 +580,7 @@ theorem t2 (h : OpCode.wp c x P) : True := by
                     str(local_dir),
                     "--warm-dir",
                     str(warm_dir),
+                    "--no-fresh-only",
                     "--top",
                     "10",
                     "--json",
@@ -462,11 +616,11 @@ theorem t2 (h : OpCode.wp c x P) : True := by
             ol_b.write_bytes(b"LEAN" + b"B" * 2_000)
             os.utime(ol_b, (t0 - 10, t0 - 10))
 
-            stats = aob.scan_olean_dir(olean_root, source_root=root)
+            stats = aob.scan_olean_dir(olean_root, source_root=root, fresh_only=False)
             by_mod = {s.module: s for s in stats}
             self.assertFalse(by_mod["ModA"].stale)
             self.assertTrue(by_mod["ModB"].stale)
-            fresh = aob.scan_olean_dir(olean_root, source_root=root, fresh_only=True)
+            fresh = aob.scan_olean_dir(olean_root, source_root=root)
             self.assertEqual([s.module for s in fresh], ["ModA"])
 
     def test_interp_simp_detection_and_exclusions(self) -> None:
@@ -914,6 +1068,418 @@ theorem t1 : True := by
             self.assertEqual(data_combo["interp_simp_hit_count"], 1)
             self.assertEqual(data_combo["arrset_simp_hit_count"], 2)
             self.assertEqual(data_combo["simp_bombs_hit_count"], 4)
+
+    def test_binary_census_v2_and_v4_multipart_and_duplication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            olean_dir = root / ".lake" / "build" / "lib" / "lean"
+            olean_dir.mkdir(parents=True)
+            t0 = int(time.time()) - 1_000
+            for name in ("ModV2", "ModV4"):
+                src = root / f"{name}.lean"
+                src.write_text("module\ntheorem ok : True := trivial\n", encoding="utf-8")
+                os.utime(src, (t0, t0))
+
+            # ModV2 (v2 header): shared DAG expr, match_eq, congr_eq, splitter, eqn, and _proof_N.
+            p2 = _TestOleanPartBuilder(0x50000000, version=2)
+            leaf = p2.mk_expr_const("Nat")
+            shared_app = p2.mk_expr_app(leaf, leaf)  # 2 DAG objs, not 3
+            pub_cv = p2.mk_const_val("ModV2.thmA", shared_app)
+            pub_ax = p2.mk_const_val("ModV2.thmA", shared_app)
+            del pub_ax
+            # Reuse `pub_cv` inside an axiomInfo in `.olean` and upgrade it to `thmInfo` in `.private`.
+            pub_ax_val = p2._alloc(p2.mk_hdr(24, 1, 0) + struct.pack("<QQ", pub_cv, 0))
+            ci_thm_pub = p2._alloc(p2.mk_hdr(16, 1, 0) + struct.pack("<Q", pub_ax_val))
+            ci_ceq = p2.mk_thm_info("Foo.big.match_1.congr_eq_1", shared_app, leaf)
+            ci_meq = p2.mk_thm_info("_private.ModV2.0.Foo.big.match_1.eq_1", leaf, leaf)
+            ci_eqn = p2.mk_thm_info("Foo.big.eq_1", leaf, leaf)
+            (olean_dir / "ModV2.olean").write_bytes(
+                p2.finalize_module_data([ci_thm_pub, ci_ceq, ci_meq, ci_eqn])
+            )
+
+            p2_priv = _TestOleanPartBuilder(0x50020000, version=2)
+            priv_val = p2_priv.mk_expr_const("True.intro")
+            # Cross-region pointer to `pub_cv` in `.olean`!
+            ci_thm_priv = p2_priv.mk_thm_info("ModV2.thmA", 0, priv_val, cv_ptr=pub_cv)
+            ci_proof = p2_priv.mk_thm_info("_private.ModV2.0.ModV2.thmA._proof_1", priv_val, priv_val)
+            (olean_dir / "ModV2.olean.private").write_bytes(
+                p2_priv.finalize_module_data([ci_thm_priv, ci_proof])
+            )
+
+            # ModV4 (12-07 v4 header): empty-body public axiom + private realizations of same root `Foo.big`.
+            p4 = _TestOleanPartBuilder(0x12115CA00000, version=4)
+            t4 = p4.mk_expr_const("True")
+            ci_pub4 = p4.mk_axiom_info("ModV4.ok", t4)
+            (olean_dir / "ModV4.olean").write_bytes(p4.finalize_module_data([ci_pub4]))
+
+            p4_priv = _TestOleanPartBuilder(0x12115CA20000, version=4)
+            v4_e = p4_priv.mk_expr_const("True.intro")
+            spl_ty = v4_e
+            for idx in range(4, 0, -1):
+                spl_ty = p4_priv.mk_expr_forall(f"h_{idx}", v4_e, spl_ty)
+            ci_spl4 = p4_priv.mk_defn_info("_private.ModV4.0.Foo.big.match_1.splitter", spl_ty, v4_e)
+            ci_ceq4 = p4_priv.mk_thm_info("Foo.big.match_1.congr_eq_2", v4_e, v4_e)
+            (olean_dir / "ModV4.olean.private").write_bytes(
+                p4_priv.finalize_module_data([ci_spl4, ci_ceq4])
+            )
+
+            for p in olean_dir.glob("*.olean*"):
+                os.utime(p, (t0 + 100, t0 + 100))
+
+            # Default `--top 15` runs fresh-only + constant-level census.
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(root),
+                    "--no-warm-fallback",
+                    "--top",
+                    "15",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertTrue(data["fresh_only"])
+            self.assertTrue(data["census_enabled"])
+            cen = data["census"]
+            self.assertIsNotNone(cen)
+            self.assertEqual(cen["binary_module_count"], 2)
+            # ModV2 pub: thmA(2 DAG) + congr_eq_1(2+1) + match_eq_1(1+1) + eqn_1(1+1) = 9 objs
+            # ModV4 pub: ok(1) => total pub_consts=5, pub_objs=10
+            self.assertEqual(cen["pub_consts"], 5)
+            self.assertEqual(cen["pub_objs"], 10)
+            # ModV2 priv: thmA value(1) + _proof_1(1+1) = 1 const, 3 objs
+            # ModV4 priv: splitter(5+1) + congr_eq_2(1+1) = 2 consts, 8 objs => total priv=3 consts, 11 objs
+            self.assertEqual(cen["priv_consts"], 3)
+            self.assertEqual(cen["priv_objs"], 11)
+            self.assertEqual(cen["pub_classes"]["congr_eq"]["objs"], 3)
+            self.assertEqual(cen["priv_classes"]["splitter"]["consts"], 1)
+            self.assertEqual(cen["priv_classes"]["_proof_N"]["consts"], 1)
+
+            roots_by_name = {r["root"]: r for r in cen["top_roots"]}
+            self.assertEqual(roots_by_name["Foo.big"]["modules"], 2)
+            self.assertEqual(roots_by_name["Foo.big"]["duplication"], 2)
+            self.assertEqual(roots_by_name["Foo.big"]["max_arms"], 4)
+
+            # `--census --top 0` skips the module table while printing full census & roots.
+            proc_top0 = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(root),
+                    "--no-warm-fallback",
+                    "--census",
+                    "--top",
+                    "0",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_top0.returncode, 0, proc_top0.stderr)
+            self.assertIn("olean census (2 binary modules)", proc_top0.stdout)
+            self.assertIn("Foo.big", proc_top0.stdout)
+            self.assertNotIn("Pub MB   Tot MB", proc_top0.stdout)
+
+            # `--no-census` disables binary census, while `census_olean_dirs` API matches CLI totals.
+            proc_nocen = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(root),
+                    "--no-warm-fallback",
+                    "--no-census",
+                    "--top",
+                    "10",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_nocen.returncode, 0, proc_nocen.stderr)
+            nocen_data = json.loads(proc_nocen.stdout)
+            self.assertFalse(nocen_data["census_enabled"])
+            self.assertIsNone(nocen_data["census"])
+
+            _, _, api_cen, _ = aob.census_olean_dirs([("local", olean_dir)], source_root=root)
+            self.assertIsNotNone(api_cen)
+            self.assertEqual(api_cen.pub_objs, 10)
+            self.assertEqual(api_cen.priv_objs, 11)
+
+    def test_pub_regression_guard_rdeps_scoping_and_baselines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base_dir = Path(tmp)
+            repo = base_dir / "repo"
+            warm_dir = base_dir / "warm" / ".lake" / "build" / "lib" / "lean"
+            local_dir = repo / ".lake" / "build" / "lib" / "lean"
+            repo.mkdir(parents=True)
+            warm_dir.mkdir(parents=True)
+            local_dir.mkdir(parents=True)
+
+            t0 = int(time.time()) - 5_000
+            env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": f"{t0} +0000",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_COMMITTER_DATE": f"{t0} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            (repo / "BaseMod.lean").write_text("module\npublic def x : Nat := 1\n", encoding="utf-8")
+            (repo / "UserMod.lean").write_text(
+                "module\npublic import BaseMod\ntheorem u : True := trivial\n",
+                encoding="utf-8",
+            )
+            (repo / "Unrelated.lean").write_text(
+                "module\ntheorem un : True := trivial\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "add", "BaseMod.lean", "UserMod.lean", "Unrelated.lean"],
+                cwd=repo,
+                check=True,
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=env, check=True)
+
+            # Warm baseline has small BaseMod + UserMod, and a huge 10 MB Unrelated.olean.
+            for nm, sz in (("BaseMod", 500_000), ("UserMod", 500_000), ("Unrelated", 10_000_000)):
+                p = warm_dir / f"{nm}.olean"
+                p.write_bytes(b"LEAN" + b"W" * sz)
+                os.utime(p, (t0 + 100, t0 + 100))
+
+            # Non-.lean edit -> 0 rdeps -> passes even with small threshold.
+            (repo / "README.md").write_text("hi\n", encoding="utf-8")
+            proc_nonlean = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--warm-dir",
+                    str(warm_dir),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-pub-regression",
+                    "0.1",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_nonlean.returncode, 0, proc_nonlean.stderr)
+            self.assertEqual(json.loads(proc_nonlean.stdout)["pub_regression"]["rdeps_count"], 0)
+
+            # Edit BaseMod.lean publicly; rebuild UserMod locally with +6 MB bloat (Unrelated untouched).
+            (repo / "BaseMod.lean").write_text("module\npublic def x : Nat := 2\n", encoding="utf-8")
+            os.utime(repo / "BaseMod.lean", (t0 + 200, t0 + 200))
+            (local_dir / "BaseMod.olean").write_bytes(b"LEAN" + b"L" * 600_000)
+            os.utime(local_dir / "BaseMod.olean", (t0 + 300, t0 + 300))
+            (local_dir / "UserMod.olean").write_bytes(b"LEAN" + b"L" * 6_500_000)
+            os.utime(local_dir / "UserMod.olean", (t0 + 300, t0 + 300))
+
+            # Unrelated is 10 MB, but only BaseMod (+0.1 MB) and rdep UserMod (+6.0 MB) = +6.1 MB count.
+            proc_pass = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--warm-dir",
+                    str(warm_dir),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-pub-regression",
+                    "7.0",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_pass.returncode, 0, proc_pass.stderr)
+            reg_ok = json.loads(proc_pass.stdout)["pub_regression"]
+            self.assertFalse(reg_ok["exceeded"])
+            self.assertEqual(reg_ok["checked_count"], 2)
+            self.assertAlmostEqual(reg_ok["total_delta_mb"], 6.1, places=2)
+
+            proc_fail = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--warm-dir",
+                    str(warm_dir),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-pub-regression",
+                    "5.0",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_fail.returncode, 1)
+            self.assertIn("FAIL (delta=+6.10 MB, limit=5.00 MB)", proc_fail.stdout)
+            self.assertIn("UserMod", proc_fail.stdout)
+
+            # `--base-json` and `--base-olean-dir` work equivalently without `warm_dir`.
+            base_json_path = base_dir / "base.json"
+            base_json_path.write_text(
+                json.dumps({
+                    "top_oleans": [
+                        {"module": "BaseMod", "pub_bytes": 500_004},
+                        {"module": "UserMod", "pub_bytes": 500_004},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            for extra_args in (["--base-json", str(base_json_path)], ["--base-olean-dir", str(warm_dir)]):
+                proc_explicit = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                        "--root",
+                        str(repo),
+                        "--no-warm-fallback",
+                        "--base",
+                        "HEAD",
+                        "--top",
+                        "0",
+                        "--fail-on-pub-regression",
+                        "5.0",
+                        *extra_args,
+                        "--json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc_explicit.returncode, 1)
+                reg_ex = json.loads(proc_explicit.stdout)["pub_regression"]
+                self.assertTrue(reg_ex["exceeded"])
+                self.assertAlmostEqual(reg_ex["total_delta_mb"], 6.1, places=2)
+
+    def test_census_driven_split_bomb_detection_and_exclusions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            olean_dir = repo / ".lake" / "build" / "lib" / "lean"
+            olean_dir.mkdir(parents=True)
+            t0 = int(time.time()) - 1_000
+
+            (repo / "ModSrc.lean").write_text("module\ndef dummy : Nat := 0\n", encoding="utf-8")
+            os.utime(repo / "ModSrc.lean", (t0, t0))
+
+            # Build `.olean` dynamically encoding:
+            # - `ModSrc.BigEnum.dispatch` (defnInfo, 16 arms, no str lit) -> bomb
+            # - `ModSrc.StrSwitch.eval` (defnInfo, 4 arms, str lit) -> bomb
+            # - `ModSrc.Tiny.ok` (defnInfo, 2 arms, str lit) -> NOT bomb (< 3 arms)
+            # - `ModSrc.Thm.proved` (thmInfo, 20 arms) -> NOT bomb (theorem)
+            b = _TestOleanPartBuilder(0x51000000, version=2)
+            t_nat = b.mk_expr_const("Nat")
+            ci_defs = [
+                b.mk_defn_info("ModSrc.BigEnum.dispatch", t_nat, t_nat),
+                b.mk_defn_info("ModSrc.StrSwitch.eval", t_nat, t_nat),
+                b.mk_defn_info("ModSrc.Tiny.ok", t_nat, t_nat),
+                b.mk_thm_info("ModSrc.Thm.proved", t_nat, t_nat),
+            ]
+            spl_16 = t_nat
+            for i in range(16, 0, -1):
+                spl_16 = b.mk_expr_forall(f"h_{i}", t_nat, spl_16)
+            ci_defs.append(b.mk_defn_info("ModSrc.BigEnum.dispatch.match_1.splitter", spl_16, t_nat))
+
+            str_pat = b.mk_expr_app(t_nat, b.mk_expr_str_lit("add"))
+            spl_4_str = str_pat
+            for i in range(4, 0, -1):
+                spl_4_str = b.mk_expr_forall(f"h_{i}", str_pat, spl_4_str)
+            ci_defs.append(b.mk_defn_info("ModSrc.StrSwitch.eval.match_1.splitter", spl_4_str, t_nat))
+
+            spl_2_str = str_pat
+            for i in range(2, 0, -1):
+                spl_2_str = b.mk_expr_forall(f"h_{i}", str_pat, spl_2_str)
+            ci_defs.append(b.mk_defn_info("ModSrc.Tiny.ok.match_1.splitter", spl_2_str, t_nat))
+
+            spl_20 = t_nat
+            for i in range(20, 0, -1):
+                spl_20 = b.mk_expr_forall(f"h_{i}", t_nat, spl_20)
+            ci_defs.append(b.mk_defn_info("ModSrc.Thm.proved.match_1.splitter", spl_20, t_nat))
+
+            (olean_dir / "ModSrc.olean").write_bytes(b.finalize_module_data(ci_defs))
+            os.utime(olean_dir / "ModSrc.olean", (t0 + 100, t0 + 100))
+
+            target_lean = repo / "ProofUser.lean"
+            target_lean.write_text(
+                "\n".join([
+                    "-- simp [BigEnum.dispatch]",
+                    'def s : String := "delta BigEnum.dispatch.match_1"',
+                    "theorem bad_all : True := by",
+                    "  simp only [BigEnum.dispatch]",
+                    "  simpa [StrSwitch.eval] using h",
+                    "  delta BigEnum.dispatch.match_1",
+                    "  exact ⟨by split <;> omega⟩",
+                    "  unfold BigEnum.dispatch at h; dsimp only at h; split at h",
+                    "  unfold StrSwitch.eval",
+                    "  split",
+                    "  dsimp only [BigEnum.dispatch]",
+                    "  simp only [BigEnum.dispatch.eq_1, Tiny.ok, Thm.proved]",
+                    "  trivial",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--no-warm-fallback",
+                    "--top",
+                    "0",
+                    "--fail-on-split-bombs",
+                    "--json",
+                    "ProofUser.lean",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+            out = json.loads(proc.stdout)
+            self.assertEqual(out["split_bombs_root_count"], 2)
+            self.assertEqual(
+                [(h["line"], h["tactic"], h["root"]) for h in out["split_bombs_hits"]],
+                [
+                    (4, "simp", "ModSrc.BigEnum.dispatch"),
+                    (5, "simpa", "ModSrc.StrSwitch.eval"),
+                    (6, "delta", "ModSrc.BigEnum.dispatch"),
+                    (8, "split", "ModSrc.BigEnum.dispatch"),
+                    (10, "split", "ModSrc.StrSwitch.eval"),
+                ],
+            )
 
 
 if __name__ == "__main__":
