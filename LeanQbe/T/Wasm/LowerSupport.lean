@@ -28,7 +28,7 @@ theorem emitPopcntCore_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List T
     (k : Arg K (.bits n) → Expr K KL rs)
     (hk : ∀ y nv' nl', (toTFlat (k y) nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitPopcntCore n m1 m2 m4 mul sh x k) nv nl).supportsSource lt = true := by
-  simp only [emitPopcntCore]; tflat_builder_ss! hv
+  dsimp only [emitPopcntCore]; tflat_builder_ss! hv
 
 theorem emitPopcnt_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty} (w : WValTy)
     (x : Arg K w.toTy) (k : Arg K w.toTy → Expr K KL rs)
@@ -51,7 +51,7 @@ theorem emitDivRemCore_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : Li
     (hk : ∀ y nv' nl', (toTFlat (k y) nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitDivRemCore retTys f n minC neg1C signed trapOvf code a b k)
       nv nl).supportsSource lt = true := by
-  cases signed <;> cases trapOvf <;> simp only [emitDivRemCore, ↓reduceIte, Bool.false_eq_true] <;>
+  cases signed <;> cases trapOvf <;> dsimp only [emitDivRemCore] <;>
     repeat (first
       | exact hk _ _ _ | exact mkTrapExpr_ss hv retTys 1#32 f _ _
       | refine tflat_let2_ss lt _ _ _ (by first | exact hop | tflat_op_ss hv) ?_
@@ -92,8 +92,8 @@ theorem emitBrTable_ss {lt : LegalTarget} (hv : lt.valid = true) (locTys retTys 
       true := by
   induction ts generalizing i nv nl with
   | nil =>
-    simpa [emitBrTable, toTFlat, TFlat.supportsSource] using
-      labelSig_supportsTy hv (maskedLocTys defLbl.modMask locTys) defLbl.argTys
+    exact tflat_jump_ss lt _ _
+      (labelSig_supportsTy hv (maskedLocTys defLbl.modMask locTys) defLbl.argTys)
   | cons t _ ih =>
     dsimp only [emitBrTable]
     cases labs[t]? with | none => exact mkTrapExpr_ss hv retTys 1#32 f nv nl | some l =>
@@ -111,7 +111,7 @@ theorem emitSelectFlag_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List T
     (c : Arg K .bool) (v1 v2 : SVal K) (k : SVal K → Expr K KL rs)
     (hk : ∀ y nv' nl', (toTFlat (k y) nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitSelectFlag trap c v1 v2 k) nv nl).supportsSource lt = true := by
-  cases v1 <;> cases v2 <;> simp only [emitSelectFlag] <;>
+  cases v1 <;> cases v2 <;> dsimp only [emitSelectFlag] <;>
     first | exact htrap nv nl | tflat_builder_ss! hv
 
 theorem emitSelect_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
@@ -119,32 +119,32 @@ theorem emitSelect_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (c : Arg K T.i32) (v1 v2 : SVal K) (k : SVal K → Expr K KL rs)
     (hk : ∀ y nv' nl', (toTFlat (k y) nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitSelect trap c v1 v2 k) nv nl).supportsSource lt = true := by
-  cases v1 <;> cases v2 <;> simp only [emitSelect] <;>
+  cases v1 <;> cases v2 <;> dsimp only [emitSelect] <;>
     first | exact htrap nv nl | tflat_builder_ss! hv
 
 theorem emitEqzFlag_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty} (w : WValTy)
     (x : Arg K w.toTy) (k : Arg K .bool → Expr K KL rs)
     (hk : ∀ y nv' nl', (toTFlat (k y) nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitEqzFlag w x k) nv nl).supportsSource lt = true := by
-  cases w <;> simp only [emitEqzFlag] <;> tflat_builder_ss! hv
+  cases w <;> dsimp only [emitEqzFlag] <;> tflat_builder_ss! hv
 
 theorem emitEqz_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty} (w : WValTy)
     (x : Arg K w.toTy) (k : Arg K T.i32 → Expr K KL rs)
     (hk : ∀ y nv' nl', (toTFlat (k y) nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitEqz w x k) nv nl).supportsSource lt = true := by
-  cases w <;> simp only [emitEqz] <;> tflat_builder_ss! hv
+  cases w <;> dsimp only [emitEqz] <;> tflat_builder_ss! hv
 
 theorem emitRelOpFlag_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty} (w : WValTy)
     (op : WRelOp) (a b : Arg K w.toTy) (k : Arg K .bool → Expr K KL rs)
     (hk : ∀ y nv' nl', (toTFlat (k y) nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitRelOpFlag w op a b k) nv nl).supportsSource lt = true := by
-  cases w <;> simp only [emitRelOpFlag] <;> tflat_builder_ss! hv
+  cases w <;> dsimp only [emitRelOpFlag] <;> tflat_builder_ss! hv
 
 theorem emitRelOp_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty} (w : WValTy)
     (op : WRelOp) (a b : Arg K w.toTy) (k : Arg K T.i32 → Expr K KL rs)
     (hk : ∀ y nv' nl', (toTFlat (k y) nv' nl').supportsSource lt = true) (nv nl : Nat) :
     (toTFlat (emitRelOp w op a b k) nv nl).supportsSource lt = true := by
-  cases w <;> simp only [emitRelOp] <;> tflat_builder_ss! hv
+  cases w <;> dsimp only [emitRelOp] <;> tflat_builder_ss! hv
 
 theorem orCmpFlag_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     {trap : Expr K KL rs} (htrap : ∀ nv nl, (toTFlat trap nv nl).supportsSource lt = true)
@@ -185,7 +185,7 @@ theorem emitBrIfBranch_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowe
   have htrap : ∀ nv' nl',
       (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f) nv' nl').supportsSource lt = true :=
     fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f nv' nl'
-  simp only [emitBrIfBranch]; wasm_pop_all
+  dsimp only [emitBrIfBranch]; wasm_pop_all
   refine hmc _ (fun _ nv' nl' => ?_) nv nl
   tflat_builder_ss! hv <;> exact hk f locs stk1 checked _ _
 
@@ -325,7 +325,7 @@ theorem lowerResolvedIf_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLow
   have htrap : ∀ nv' nl',
       (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f) nv' nl').supportsSource lt = true :=
     fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f nv' nl'
-  simp only [lowerResolvedIf]; wasm_pop_all
+  dsimp only [lowerResolvedIf]; wasm_pop_all
   refine lowerGroupJoin_ss hv ctx ft _ locs _ checked _ _ (fun _ _ hfall nv' nl' =>
     hmc _ (fun _ nv'' nl'' => by
       tflat_builder_ss! hv
@@ -351,6 +351,15 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
   | cons i rest =>
     have hlt {b : List WInstr} (h : sizeOf b < sizeOf (i :: rest)) : sizeOf b < sz :=
       Nat.lt_of_lt_of_le h hsz
+    have hsub {b : List WInstr} (hb : sizeOf b < sizeOf (i :: rest))
+        (lbl : WLabel K KL ctx.locTys) (initStk : List (SVal K))
+        (fall : WCont K KL ctx.locTys ctx.retTys)
+        (hfall : ∀ f' l' s' c' nv' nl', (toTFlat (fall f' l' s' c') nv' nl').supportsSource lt =
+          true) (nv' nl' : Nat) :
+        (toTFlat (lowerSeq ctx vc mb ml0 ab f locs initStk (lbl :: labs) checked b fall) nv'
+          nl').supportsSource lt = true :=
+      ih _ (hlt hb) vc mb ml0 ab f locs initStk (lbl :: labs) checked b (Nat.le_refl _) fall hfall
+        nv' nl'
     let hafter := fun (f' : Arg K T.i64) l' s' c' nv' nl' =>
       ih _ (hlt (by simp +arith)) vc mb ml0 ab f' l' s' labs c' rest (Nat.le_refl _) k hk nv' nl'
     cases hc : isCtrlInstr i
@@ -372,22 +381,15 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
               (fun k' h' nv'' nl'' => h' b nv'' nl'') hafter' nv' nl')
             (hfb _) nv nl
         | (refine orCmpFlag_ss hv htrap stk _ ?_ (hfb _) nv nl
-           intro b s1 nv' nl'
-           wasm_pop_all
-           refine emitSelectFlag_ss hv htrap b _ _ _ ?_ nv' nl'
-           exact fun res => hafter' f locs (res :: _) checked)
+           intro b s1 nv' nl'; wasm_pop_all
+           exact emitSelectFlag_ss hv htrap b _ _ _
+             (fun res => hafter' f locs (res :: _) checked) nv' nl')
         | (refine orCmpFlag_ss hv htrap stk _ ?_ (hfb _) nv nl
-           intro b s1 nv' nl'
-           wasm_pop_all
-           refine lowerResolvedIf_ss hv ctx f locs s1 checked ‹_› _ _ ?_ ?_ ?_
-             hafter' nv' nl'
-           · exact fun k' h' nv'' nl'' => h' b nv'' nl''
-           · exact fun _ _ _ hfall =>
-               ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked _ (Nat.le_refl _) _
-                 hfall
-           · exact fun _ _ _ hfall =>
-               ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked _ (Nat.le_refl _) _
-                 hfall))
+           intro b s1 nv' nl'; wasm_pop_all
+           refine lowerResolvedIf_ss hv ctx f locs s1 checked ‹_› _ _ ?_ ?_ ?_ hafter' nv' nl'
+           · exact fun _ h' nv'' nl'' => h' b nv'' nl''
+           · exact hsub (by simp +arith)
+           · exact hsub (by simp +arith)))
     cases i with
     | unreachable => rw [lowerSeq.eq_def]; dsimp only; exact htrap nv nl
     | br depth =>
@@ -403,9 +405,7 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
     | block bt body =>
       rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
       exact lowerGroupJoin_ss hv ctx ‹_› (writtenLocals ctx.locTys.length body) locs _ checked _ _
-        (fun _ _ hfall =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked body (Nat.le_refl _) _ hfall)
-        hafter nv nl
+        (fun lbl fall => hsub (by simp +arith) lbl _ fall) hafter nv nl
     | loop bt body =>
       rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
       let modMask := writtenLocals ctx.locTys.length body
@@ -420,15 +420,10 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
         (Nat.le_refl _) _ hfall _ _
     | if_ bt thenBody elseBody =>
       rw [lowerSeq.eq_def]; dsimp only; wasm_pop_all
-      refine lowerResolvedIf_ss hv ctx f locs _ checked ‹_› thenBody elseBody ?_ ?_ ?_
-        hafter nv nl
+      refine lowerResolvedIf_ss hv ctx f locs _ checked ‹_› thenBody elseBody ?_ ?_ ?_ hafter nv nl
       · exact fun _ hk' nv' nl' => by tflat_builder_ss! hv
-      · exact fun _ _ _ hfall =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked thenBody
-            (Nat.le_refl _) _ hfall
-      · exact fun _ _ _ hfall =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked elseBody
-            (Nat.le_refl _) _ hfall
+      · exact hsub (by simp +arith)
+      · exact hsub (by simp +arith)
     | _ => contradiction
 
 private theorem lowerFuncBodyCore_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerCtx)
@@ -436,23 +431,18 @@ private theorem lowerFuncBodyCore_ss {lt : LegalTarget} (hv : lt.valid = true) (
     (body : List WInstr) (nv nl : Nat) :
     (toTFlat (lowerFuncBodyCore (L := KL) ctx vc mb ml0 ab f locs body) nv nl).supportsSource lt =
       true := by
-  have hsig := labelSig_supportsTy_pair hv [] ctx.retTys
   have hret := wasmRetSig_supportsTy hv ctx.retTys
-  simp only [toTFlat, toTBlocks, TFlat.supportsSource, TBlocks.supportsSource,
-    labelSig, List.map_nil, List.nil_append, List.all_cons, List.all_nil,
-    Bool.and_true, Bool.and_eq_true] at hsig ⊢
-  refine ⟨⟨hsig, hsig, by simpa [toTFlat, TFlat.supportsSource] using hret⟩, ?_⟩
+  refine tflat_group1_ss lt (labelSig [] ctx.retTys) _ _ (labelSig_supportsTy hv [] ctx.retTys)
+    (by simpa [toTFlat, TFlat.supportsSource] using hret) ?_
   refine lowerSeq_ss_aux hv ctx (sizeOf body) vc mb ml0 ab f locs [] _ CheckedBnd.empty body
     (Nat.le_refl _) _ (fun f' _ s' _ _ _ => ?_) _ _
-  have htrap : ∀ nv' nl',
-      (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f') nv' nl').supportsSource lt = true :=
-    fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f' nv' nl'
+  have htrap := mkTrapExpr_ss hv ctx.retTys 1#32 f'
   wasm_pop_all; simpa [toTFlat, TFlat.supportsSource] using hret
 
 theorem lowerFuncBody_supportsSource (m : WModule) (f : WFunc) (ft : WFuncTy)
     {lt : LegalTarget} (hv : lt.valid = true) :
     (lowerFuncBody m f ft).supportsSource lt = true := by
-  simp only [Func.supportsSource, Bool.and_eq_true, lowerFuncBody]
+  dsimp only [Func.supportsSource, lowerFuncBody]; simp only [Bool.and_eq_true]
   refine ⟨⟨⟨hv, wasmAbiParams_supportsTy hv ft⟩, wasmRetSig_supportsTy hv ft.results⟩, ?_⟩
   refine withAuxBase_ss hv _ _ _ (fun _ _ _ => ?_) _ _
   split
@@ -486,8 +476,8 @@ theorem lowerModule_legalSig (m : WModule) {lt : LegalTarget}
     ∀ fn ∈ (lowerModule m).fns, lt.legalSig fn.as = fn.as ∧ lt.legalSig fn.rs = fn.rs :=
   fun _ hmem => by
     rcases List.mem_map.mp hmem with ⟨f, _, rfl⟩
-    simp only [lowerFn, wasmAbiResults, wasmRetSig, LegalTarget.legalSig, h32, h64,
-      List.cons_append, List.nil_append]
+    dsimp only [lowerFn, wasmAbiResults, wasmRetSig]
+    simp only [LegalTarget.legalSig, h32, h64, List.cons_append, List.nil_append]
     exact ⟨congrArg (T.i64 :: T.i64 :: ·) (legalSig_map_toTy h32 h64 _),
       congrArg (T.i32 :: T.i64 :: ·) (legalSig_map_toTy h32 h64 _)⟩
 

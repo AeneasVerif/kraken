@@ -293,6 +293,16 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
     (if j == idx then none else some (.local_ j)) :: clearAStkLocal idx rest
   | x :: rest => x :: clearAStkLocal idx rest
 
+@[expose] def bndUpdate (target : BndTarget) (addr : Option BndTarget) (w : WMemWidth)
+    (arg : WMemArg) (curMax : Nat) : Nat :=
+  match target, addr with
+  | .local_ i, some (.local_ j) =>
+    if i == j then max curMax (arg.offset.toNat + w.bytes) else curMax
+  | .const c0, some (.const c) =>
+    let tot := c.toNat + arg.offset.toNat + w.bytes
+    if c0.toNat ≤ tot && tot - c0.toNat ≤ 2 ^ 32 + 8 then max curMax (tot - c0.toNat) else curMax
+  | _, _ => curMax
+
 /-- Pure straight-line lookahead for ascending checked-mode bounds coalescing on a `.load`:
 scans up to `budget` non-branching, non-writing instructions in `rest` (stopping at any control
 flow, call, bulk op, division/remainder, overwrite of `target`, or immediately after a single
@@ -300,9 +310,10 @@ flow, call, bulk op, division/remainder, overwrite of `target`, or immediately a
 before any observable side effect. -/
 @[expose] def scanFutureMaxEnd (locTys : List WValTy) (target : BndTarget) :
     Nat → List (Option BndTarget) → List WInstr → Nat → Nat
-  | 0, _, _, curMax => curMax
-  | _, _, [], curMax => curMax
+  | 0, _, _, curMax | _, _, [], curMax => curMax
   | budget + 1, astk, instr :: rest, curMax =>
+    let locTgt (k : Nat) := match locTys[k]? with | some .i32 => some (.local_ k) | _ => none
+    let hitsTgt (k : Nat) := match target with | .local_ i => i == k | .const _ => false
     match instr with
     | .nop => scanFutureMaxEnd locTys target budget astk rest curMax
     | .drop =>
@@ -313,23 +324,18 @@ before any observable side effect. -/
       scanFutureMaxEnd locTys target budget (some (.const c) :: astk) rest curMax
     | .i64_const _ | .global_get _ | .memory_size =>
       scanFutureMaxEnd locTys target budget (none :: astk) rest curMax
-    | .local_get k =>
-      let t := match locTys[k]? with | some .i32 => some (.local_ k) | _ => none
-      scanFutureMaxEnd locTys target budget (t :: astk) rest curMax
+    | .local_get k => scanFutureMaxEnd locTys target budget (locTgt k :: astk) rest curMax
     | .local_set k =>
-      let stop := match target with | .local_ i => i == k | .const _ => false
-      if stop then curMax
+      if hitsTgt k then curMax
       else match astk with
         | _ :: astk1 =>
           scanFutureMaxEnd locTys target budget (clearAStkLocal k astk1) rest curMax
         | [] => curMax
     | .local_tee k =>
-      let stop := match target with | .local_ i => i == k | .const _ => false
-      if stop then curMax
+      if hitsTgt k then curMax
       else match astk with
         | _ :: astk1 =>
-          let t := match locTys[k]? with | some .i32 => some (.local_ k) | _ => none
-          scanFutureMaxEnd locTys target budget (t :: clearAStkLocal k astk1) rest curMax
+          scanFutureMaxEnd locTys target budget (locTgt k :: clearAStkLocal k astk1) rest curMax
         | [] => curMax
     | .eqz _ | .wrap_i64 | .extend_i32_s | .extend_i32_u =>
       match astk with
@@ -359,30 +365,13 @@ before any observable side effect. -/
       if !validateLoad resTy w signed then curMax
       else match astk with
         | addr :: astk1 =>
-          let curMax' := match target, addr with
-            | .local_ i, some (.local_ j) =>
-              if i == j then max curMax (arg.offset.toNat + w.bytes) else curMax
-            | .const c0, some (.const c) =>
-              let tot := c.toNat + arg.offset.toNat + w.bytes
-              if c0.toNat ≤ tot && tot - c0.toNat ≤ 2 ^ 32 + 8 then
-                max curMax (tot - c0.toNat)
-              else curMax
-            | _, _ => curMax
-          scanFutureMaxEnd locTys target budget (none :: astk1) rest curMax'
+          scanFutureMaxEnd locTys target budget (none :: astk1) rest
+            (bndUpdate target addr w arg curMax)
         | [] => curMax
     | .store srcTy w arg =>
       if !validateStore srcTy w then curMax
       else match astk with
-        | _ :: addr :: _ =>
-          match target, addr with
-          | .local_ i, some (.local_ j) =>
-            if i == j then max curMax (arg.offset.toNat + w.bytes) else curMax
-          | .const c0, some (.const c) =>
-            let tot := c.toNat + arg.offset.toNat + w.bytes
-            if c0.toNat ≤ tot && tot - c0.toNat ≤ 2 ^ 32 + 8 then
-              max curMax (tot - c0.toNat)
-            else curMax
-          | _, _ => curMax
+        | _ :: addr :: _ => bndUpdate target addr w arg curMax
         | _ => curMax
     | _ => curMax
 
@@ -696,6 +685,27 @@ and updating `checked`. -/
         mkCond fun isTrue => .jnz isTrue (brThen lbl' initStk fall) (brElse lbl' initStk fall))
       after
 
+theorem sizeOf_if_cons (bt : WBlockTy) (t e r : List WInstr) :
+    sizeOf t ≤ sizeOf (WInstr.if_ bt t e :: r) ∧ sizeOf e ≤ sizeOf (WInstr.if_ bt t e :: r) := by
+  simp +arith
+
+@[expose, reducible] def lowerFusedIf {V : Ty → Type} {L : List Ty → Type} (ctx : WLowerCtx)
+    (fuel : Arg V T.i64) (locs : Tup (Arg V) (ctx.locTys.map WValTy.toTy))
+    (stk1 : List (SVal V)) (labs : List (WLabel V L ctx.locTys)) (checked : CheckedBnd)
+    (condFlag : Arg V .bool) (bt : WBlockTy) (ft : WFuncTy) (t e r : List WInstr)
+    (k : WCont V L ctx.locTys ctx.retTys)
+    (go : (b : List WInstr) → sizeOf b ≤ sizeOf (WInstr.if_ bt t e :: r) →
+      Arg V T.i64 → Tup (Arg V) (ctx.locTys.map WValTy.toTy) → List (SVal V) →
+      List (WLabel V L ctx.locTys) → CheckedBnd → WCont V L ctx.locTys ctx.retTys →
+      Expr V L (wasmRetSig ctx.retTys)) :
+    Expr V L (wasmRetSig ctx.retTys) :=
+  lowerResolvedIf ctx fuel locs stk1 checked ft t e (fun kf => kf condFlag)
+    (fun lbl' initStk fall =>
+      go t (sizeOf_if_cons bt t e r).1 fuel locs initStk (lbl' :: labs) checked fall)
+    (fun lbl' initStk fall =>
+      go e (sizeOf_if_cons bt t e r).2 fuel locs initStk (lbl' :: labs) checked fall)
+    fun f' l' s' c' => go r (Nat.le_add_left _ _) f' l' s' labs c' k
+
 /-- Lower a WebAssembly instruction sequence using `Expr.group` for structured control flow
 (`block`, `loop`, `if_`), trapping on invalid/out-of-bounds operations without ever emitting `.hlt`.
 -/
@@ -790,49 +800,29 @@ and updating `checked`. -/
   | i :: rest, k =>
     let fallback : Unit → Expr V L (wasmRetSig ctx.retTys) := fun () =>
       lowerSimpleInstr ctx vmCtx memBase memLen0 auxBase fuel locs stk labs checked rest i
-        fun fuel' locs' stk' checked' =>
-          lowerSeq ctx vmCtx memBase memLen0 auxBase fuel' locs' stk' labs checked' rest k
+        fun f' l' s' c' => lowerSeq ctx vmCtx memBase memLen0 auxBase f' l' s' labs c' rest k
     if ctx.locTys.length ≤ 32 then
       let trap := mkTrapExpr ctx.retTys 1#32 fuel
       match rest with
       | .br_if depth :: rest' =>
-        orCmpFlag trap stk
-          (fun condFlag stk1 =>
-            emitBrIfBranch ctx fuel locs stk1 labs checked depth (fun kf => kf condFlag)
-              (fun fuel' locs' stk' checked' =>
-                lowerSeq ctx vmCtx memBase memLen0 auxBase fuel' locs' stk' labs checked' rest' k))
-          fallback i
+        orCmpFlag trap stk (fun cf s1 => emitBrIfBranch ctx fuel locs s1 labs checked depth
+          (fun kf => kf cf) fun f' l' s' c' =>
+            lowerSeq ctx vmCtx memBase memLen0 auxBase f' l' s' labs c' rest' k) fallback i
       | .select :: rest' =>
-        orCmpFlag trap stk
-          (fun condFlag stk1 =>
-            match stk1 with
-            | v2 :: v1 :: stk3 =>
-              emitSelectFlag trap condFlag v1 v2 fun res =>
-                lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs (res :: stk3) labs checked
-                  rest' k
-            | _ => trap)
-          fallback i
-      | .if_ bt thenBody elseBody :: rest' =>
-        orCmpFlag trap stk
-          (fun condFlag stk1 =>
-            match bt.resolve ctx.types with
-            | none => trap
-            | some ft =>
-              lowerResolvedIf ctx fuel locs stk1 checked ft thenBody elseBody
-                (fun kf => kf condFlag)
-                (fun lbl' initStk fall =>
-                  lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs initStk (lbl' :: labs)
-                    checked thenBody fall)
-                (fun lbl' initStk fall =>
-                  lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs initStk (lbl' :: labs)
-                    checked elseBody fall)
-                (fun fuel' locs' stk' checked' =>
-                  lowerSeq ctx vmCtx memBase memLen0 auxBase fuel' locs' stk' labs checked' rest'
-                    k))
-          fallback i
+        orCmpFlag trap stk (fun cf s1 => match s1 with
+          | v2 :: v1 :: stk3 => emitSelectFlag trap cf v1 v2 fun r =>
+              lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs (r :: stk3) labs checked rest' k
+          | _ => trap) fallback i
+      | .if_ bt t e :: rest' =>
+        orCmpFlag trap stk (fun cf s1 => match bt.resolve ctx.types with
+          | none => trap
+          | some ft => lowerFusedIf ctx fuel locs s1 labs checked cf bt ft t e rest' k
+              fun b hb f' l' s' lb' c' k' =>
+                lowerSeq ctx vmCtx memBase memLen0 auxBase f' l' s' lb' c' b k') fallback i
       | _ => fallback ()
     else fallback ()
 termination_by instrs _ => sizeOf instrs
+decreasing_by all_goals simp_wf; simp +arith at *; try omega
 
 /-- Whether an instruction is handled by a dedicated control/structural arm in `lowerSeq`. -/
 @[expose, reducible] def isCtrlInstr : WInstr → Bool
@@ -850,47 +840,26 @@ theorem lowerSeq_simple_step {V : Ty → Type} {L : List Ty → Type} (ctx : WLo
     lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs stk labs checked (i :: rest) k =
       let fallback : Unit → Expr V L (wasmRetSig ctx.retTys) := fun () =>
         lowerSimpleInstr ctx vmCtx memBase memLen0 auxBase fuel locs stk labs checked rest i
-          fun fuel' locs' stk' checked' =>
-            lowerSeq ctx vmCtx memBase memLen0 auxBase fuel' locs' stk' labs checked' rest k
+          fun f' l' s' c' => lowerSeq ctx vmCtx memBase memLen0 auxBase f' l' s' labs c' rest k
       if ctx.locTys.length ≤ 32 then
         let trap := mkTrapExpr ctx.retTys 1#32 fuel
         match rest with
         | .br_if depth :: rest' =>
-          orCmpFlag trap stk
-            (fun condFlag stk1 =>
-              emitBrIfBranch ctx fuel locs stk1 labs checked depth (fun kf => kf condFlag)
-                (fun fuel' locs' stk' checked' =>
-                  lowerSeq ctx vmCtx memBase memLen0 auxBase fuel' locs' stk' labs checked'
-                    rest' k))
-            fallback i
+          orCmpFlag trap stk (fun cf s1 => emitBrIfBranch ctx fuel locs s1 labs checked depth
+            (fun kf => kf cf) fun f' l' s' c' =>
+              lowerSeq ctx vmCtx memBase memLen0 auxBase f' l' s' labs c' rest' k) fallback i
         | .select :: rest' =>
-          orCmpFlag trap stk
-            (fun condFlag stk1 =>
-              match stk1 with
-              | v2 :: v1 :: stk3 =>
-                emitSelectFlag trap condFlag v1 v2 fun res =>
-                  lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs (res :: stk3) labs checked
-                    rest' k
-              | _ => trap)
-            fallback i
-        | .if_ bt thenBody elseBody :: rest' =>
-          orCmpFlag trap stk
-            (fun condFlag stk1 =>
-              match bt.resolve ctx.types with
-              | none => trap
-              | some ft =>
-                lowerResolvedIf ctx fuel locs stk1 checked ft thenBody elseBody
-                  (fun kf => kf condFlag)
-                  (fun lbl' initStk fall =>
-                    lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs initStk (lbl' :: labs)
-                      checked thenBody fall)
-                  (fun lbl' initStk fall =>
-                    lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs initStk (lbl' :: labs)
-                      checked elseBody fall)
-                  (fun fuel' locs' stk' checked' =>
-                    lowerSeq ctx vmCtx memBase memLen0 auxBase fuel' locs' stk' labs checked' rest'
-                      k))
-            fallback i
+          orCmpFlag trap stk (fun cf s1 => match s1 with
+            | v2 :: v1 :: stk3 => emitSelectFlag trap cf v1 v2 fun res =>
+                lowerSeq ctx vmCtx memBase memLen0 auxBase fuel locs (res :: stk3) labs checked
+                  rest' k
+            | _ => trap) fallback i
+        | .if_ bt t e :: rest' =>
+          orCmpFlag trap stk (fun cf s1 => match bt.resolve ctx.types with
+            | none => trap
+            | some ft => lowerFusedIf ctx fuel locs s1 labs checked cf bt ft t e rest' k
+                fun b _ f' l' s' lb' c' k' =>
+                  lowerSeq ctx vmCtx memBase memLen0 auxBase f' l' s' lb' c' b k') fallback i
         | _ => fallback ()
       else fallback () := by
   cases i <;> first | contradiction | rw [lowerSeq.eq_def]

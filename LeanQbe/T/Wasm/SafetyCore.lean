@@ -136,22 +136,22 @@ theorem emitStoreCast_wp {Γ : Env} {X : XPost} {hasMem : Bool}
 private theorem emitEqzFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (x : Arg Val w.toTy) (k : Arg Val .bool → Expr Val Cont rs)
     (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitEqzFlag w x k) m := by
-  cases w <;> dsimp only [emitEqzFlag] <;> (repeat' wasm_wp_let) <;> exact hk _
+  cases w <;> (rw [wp_let_]; exact hk _)
 
 theorem emitEqz_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (x : Arg Val w.toTy) (k : Arg Val T.i32 → Expr Val Cont rs)
-    (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitEqz w x k) m := by
-  cases w <;> dsimp only [emitEqz] <;> (repeat' wasm_wp_let) <;> exact hk _
+    (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitEqz w x k) m :=
+  emitEqzFlag_wp w x _ fun _ => by rw [wp_let_]; exact hk _
 
 private theorem emitRelOpFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (op : WRelOp) (a b : Arg Val w.toTy) (k : Arg Val .bool → Expr Val Cont rs)
     (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitRelOpFlag w op a b k) m := by
-  cases w <;> dsimp only [emitRelOpFlag] <;> (repeat' wasm_wp_let) <;> exact hk _
+  cases w <;> (rw [wp_let_]; exact hk _)
 
 theorem emitRelOp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (op : WRelOp) (a b : Arg Val w.toTy) (k : Arg Val T.i32 → Expr Val Cont rs)
-    (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitRelOp w op a b k) m := by
-  cases w <;> dsimp only [emitRelOp] <;> (repeat' wasm_wp_let) <;> exact hk _
+    (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitRelOp w op a b k) m :=
+  emitRelOpFlag_wp w op a b _ fun _ => by rw [wp_let_]; exact hk _
 
 theorem orCmpFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {trap : Expr Val Cont rs} (htrap : wp Γ Q X trap m) (stk : List (SVal Val))
@@ -228,27 +228,25 @@ theorem StkOriginOk.sub {locTys : List WValTy}
 
 theorem StkOriginOk.cons_none {locTys : List WValTy}
     {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} {a : Arg Val T.i32} {s : List (SVal Val)}
-    (h : StkOriginOk locTys locs s) : StkOriginOk locTys locs (.i32 a none :: s) := by
-  intro v hv
-  rcases List.mem_cons.mp hv with rfl | hv
-  · exact trivial
-  · exact h v hv
+    (h : StkOriginOk locTys locs s) : StkOriginOk locTys locs (.i32 a none :: s) :=
+  fun v hv => by rcases List.mem_cons.mp hv with rfl | hv; exact trivial; exact h v hv
 
 theorem StkOriginOk.cons_i64 {locTys : List WValTy}
     {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} {a : Arg Val T.i64} {s : List (SVal Val)}
-    (h : StkOriginOk locTys locs s) : StkOriginOk locTys locs (.i64 a :: s) := by
-  intro v hv
-  rcases List.mem_cons.mp hv with rfl | hv
-  · exact trivial
-  · exact h v hv
+    (h : StkOriginOk locTys locs s) : StkOriginOk locTys locs (.i64 a :: s) :=
+  fun v hv => by rcases List.mem_cons.mp hv with rfl | hv; exact trivial; exact h v hv
+
+private theorem StkOriginOk.cons_some {locTys : List WValTy}
+    {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} {a : Arg Val T.i32} {j : Nat}
+    {s : List (SVal Val)} (hj : getLocalVal32 locTys locs j = some a.val)
+    (h : StkOriginOk locTys locs s) : StkOriginOk locTys locs (.i32 a (some j) :: s) :=
+  fun v hv => by rcases List.mem_cons.mp hv with rfl | hv; exact hj; exact h v hv
 
 theorem StkOriginOk.cons_ofArg {locTys : List WValTy}
     {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} (t : WValTy) {a : Arg Val t.toTy}
     {s : List (SVal Val)} (h : StkOriginOk locTys locs s) :
     StkOriginOk locTys locs (SVal.ofArg t a :: s) := by
-  cases t
-  · exact h.cons_none
-  · exact h.cons_i64
+  cases t; exact h.cons_none; exact h.cons_i64
 
 theorem StkOriginOk.pushArgsAux {locTys : List WValTy}
     {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} :
@@ -274,19 +272,15 @@ theorem StkOriginOk.of_pop32 {locTys : List WValTy}
     {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} {s r : List (SVal Val)}
     {a : Arg Val T.i32} (hp : pop32 s = some (a, r)) (h : StkOriginOk locTys locs s) :
     StkOriginOk locTys locs r := by
-  cases s with | nil => cases hp | cons v tl =>
-  cases v <;> dsimp only [pop32] at hp
-  · cases hp; exact h.sub fun _ hx => List.mem_cons_of_mem _ hx
-  · cases hp
+  cases s with | nil => cases hp | cons v =>
+    cases v <;> cases hp; exact h.sub fun _ hx => List.mem_cons_of_mem _ hx
 
 theorem StkOriginOk.of_pop64 {locTys : List WValTy}
     {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} {s r : List (SVal Val)}
     {a : Arg Val T.i64} (hp : pop64 s = some (a, r)) (h : StkOriginOk locTys locs s) :
     StkOriginOk locTys locs r := by
-  cases s with | nil => cases hp | cons v tl =>
-  cases v <;> dsimp only [pop64] at hp
-  · cases hp
-  · cases hp; exact h.sub fun _ hx => List.mem_cons_of_mem _ hx
+  cases s with | nil => cases hp | cons v =>
+    cases v <;> cases hp; exact h.sub fun _ hx => List.mem_cons_of_mem _ hx
 
 theorem StkOriginOk.of_pop32WithOrigin {locTys : List WValTy}
     {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} {s r : List (SVal Val)}
@@ -361,38 +355,31 @@ theorem StkOriginOk.clearStkOrigin {locTys : List WValTy}
     (h : StkOriginOk locTys locs stk) :
     StkOriginOk locTys locs' (clearStkOrigin idx stk) := by
   induction stk with
-  | nil => exact StkOriginOk.nil
+  | nil => exact .nil
   | cons u rest ih =>
     have hrest := ih (h.sub fun _ hx => List.mem_cons_of_mem _ hx)
     cases u with
+    | i64 _ => exact hrest.cons_i64
     | i32 a o =>
       cases o with
       | none => exact hrest.cons_none
       | some j =>
-        change StkOriginOk locTys locs'
-          ((if j == idx then .i32 a none else .i32 a (some j)) :: Wasm.clearStkOrigin idx rest)
-        by_cases hjeq : j == idx
-        · simp only [hjeq, ↓reduceIte]; exact hrest.cons_none
-        · have hne : (j == idx) = false := Bool.eq_false_iff.mpr hjeq
-          simp only [hne, Bool.false_eq_true, ↓reduceIte]
-          intro w hw; rcases List.mem_cons.mp hw with rfl | hw
-          · dsimp only
-            rw [setLocal_getLocalVal32_ne locTys locs locs' idx j v hset
-              (by simpa [beq_iff_eq] using hjeq)]
-            exact h _ List.mem_cons_self
-          · exact hrest w hw
-    | i64 a => exact hrest.cons_i64
+        dsimp only [Wasm.clearStkOrigin]
+        cases hjeq : (j == idx) <;> simp only [Bool.false_eq_true, ↓reduceIte]
+        · refine hrest.cons_some ?_
+          rw [setLocal_getLocalVal32_ne locTys locs locs' idx j v hset
+            (by simpa [beq_eq_false_iff_ne] using hjeq)]
+          exact h _ List.mem_cons_self
+        · exact hrest.cons_none
 
 private theorem getLocalVal32_tupMaskMerge_of_false :
     ∀ (mask : List Bool) (ts : List WValTy) (locs : Tup (Arg Val) (ts.map WValTy.toTy))
       (upd : Tup (Arg Val) ((maskedLocTys mask ts).map WValTy.toTy)) (i : Nat),
       maskGet mask i = false →
       getLocalVal32 ts (tupMaskMerge mask ts locs upd) i = getLocalVal32 ts locs i
-  | [], _, _, _, _, _ => rfl
-  | _ :: _, [], (), (), _, _ => rfl
+  | [], _, _, _, _, _ | _ :: _, [], (), (), _, _ => rfl
   | true :: _, _ :: _, _, _, 0, h => by cases h
-  | false :: _, .i32 :: _, _, _, 0, _ => rfl
-  | false :: _, .i64 :: _, _, _, 0, _ => rfl
+  | false :: _, .i32 :: _, _, _, 0, _ | false :: _, .i64 :: _, _, _, 0, _ => rfl
   | true :: ms, _ :: ts, (_, as), (_, bs), i + 1, h =>
     getLocalVal32_tupMaskMerge_of_false ms ts as bs i h
   | false :: ms, _ :: ts, (_, as), bs, i + 1, h =>
@@ -404,26 +391,21 @@ theorem StkOriginOk.clearStkOriginMask {locTys : List WValTy} (mask : List Bool)
     (h : StkOriginOk locTys locs stk) :
     StkOriginOk locTys (tupMaskMerge mask locTys locs upd) (clearStkOriginMask mask stk) := by
   induction stk with
-  | nil => exact StkOriginOk.nil
+  | nil => exact .nil
   | cons u rest ih =>
     have hrest := ih (h.sub fun _ hx => List.mem_cons_of_mem _ hx)
     cases u with
+    | i64 _ => exact hrest.cons_i64
     | i32 a o =>
       cases o with
       | none => exact hrest.cons_none
       | some j =>
-        change StkOriginOk locTys (tupMaskMerge mask locTys locs upd)
-          ((if maskGet mask j then .i32 a none else .i32 a (some j)) ::
-            Wasm.clearStkOriginMask mask rest)
-        cases hm : maskGet mask j
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          intro w hw; rcases List.mem_cons.mp hw with rfl | hw
-          · dsimp only
-            rw [getLocalVal32_tupMaskMerge_of_false mask locTys locs upd j hm]
-            exact h _ List.mem_cons_self
-          · exact hrest w hw
-        · simp only [↓reduceIte]; exact hrest.cons_none
-    | i64 a => exact hrest.cons_i64
+        dsimp only [Wasm.clearStkOriginMask]
+        cases hm : maskGet mask j <;> simp only [Bool.false_eq_true, ↓reduceIte]
+        · refine hrest.cons_some ?_
+          rw [getLocalVal32_tupMaskMerge_of_false mask locTys locs upd j hm]
+          exact h _ List.mem_cons_self
+        · exact hrest.cons_none
 
 theorem CheckedInv.empty {locTys : List WValTy}
     {locs : Tup (Arg Val) (locTys.map WValTy.toTy)} {curLen : BitVec 64} :
@@ -527,46 +509,70 @@ theorem CheckedInv.filterMask {locTys : List WValTy} (mask : List Bool)
 
 private theorem bndUpdate_bounds (target : BndTarget) (addr : Option BndTarget) (w : WMemWidth)
     (arg : WMemArg) (curMax : Nat) (hle : curMax ≤ 2 ^ 32 + 8) :
-    let cm' := match target, addr with
-      | .local_ i, some (.local_ j) =>
-        if i == j then max curMax (arg.offset.toNat + w.bytes) else curMax
-      | .const c0, some (.const c) =>
-        let tot := c.toNat + arg.offset.toNat + w.bytes
-        if c0.toNat ≤ tot && tot - c0.toNat ≤ 2 ^ 32 + 8 then
-          max curMax (tot - c0.toNat)
-        else curMax
-      | _, _ => curMax
-    curMax ≤ cm' ∧ cm' ≤ 2 ^ 32 + 8 := by
+    curMax ≤ bndUpdate target addr w arg curMax ∧
+      bndUpdate target addr w arg curMax ≤ 2 ^ 32 + 8 := by
   have : arg.offset.toNat < 2 ^ 32 := arg.offset.toBitVec.isLt
   have : w.bytes ≤ 8 := by cases w <;> decide
-  cases target <;> cases addr <;> try exact ⟨Nat.le_refl _, hle⟩
-  rename_i t; cases t <;> dsimp only <;> try exact ⟨Nat.le_refl _, hle⟩
-  all_goals split <;> grind
+  cases addr with
+  | none => cases target <;> exact ⟨Nat.le_refl _, hle⟩
+  | some t =>
+    cases target with
+    | local_ i =>
+      cases t with
+      | local_ j =>
+        dsimp only [bndUpdate]
+        cases (i == j) <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+      | const _ => exact ⟨Nat.le_refl _, hle⟩
+    | const c0 =>
+      cases t with
+      | local_ _ => exact ⟨Nat.le_refl _, hle⟩
+      | const c =>
+        dsimp only [bndUpdate]
+        cases h : (decide (c0.toNat ≤ c.toNat + arg.offset.toNat + w.bytes) &&
+            decide (c.toNat + arg.offset.toNat + w.bytes - c0.toNat ≤ 2 ^ 32 + 8)) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+        · exact ⟨Nat.le_refl _, hle⟩
+        · simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega
 
 private theorem scanFutureMaxEnd_bounds (locTys : List WValTy) (target : BndTarget) :
     ∀ (budget : Nat) (astk : List (Option BndTarget)) (rest : List WInstr) (curMax : Nat),
       curMax ≤ 2 ^ 32 + 8 →
       curMax ≤ scanFutureMaxEnd locTys target budget astk rest curMax ∧
       scanFutureMaxEnd locTys target budget astk rest curMax ≤ 2 ^ 32 + 8
-  | 0, _, _, curMax, hle => ⟨Nat.le_refl _, hle⟩
-  | _ + 1, _, [], curMax, hle => ⟨Nat.le_refl _, hle⟩
+  | 0, _, _, curMax, hle | _ + 1, _, [], curMax, hle => ⟨Nat.le_refl _, hle⟩
   | budget + 1, astk, instr :: rest, curMax, hle => by
+    have h0 : curMax ≤ curMax ∧ curMax ≤ 2 ^ 32 + 8 := ⟨Nat.le_refl _, hle⟩
     have hstep {astk' cm'} (h1 : curMax ≤ cm') (h2 : cm' ≤ 2 ^ 32 + 8) :
         curMax ≤ scanFutureMaxEnd locTys target budget astk' rest cm' ∧
         scanFutureMaxEnd locTys target budget astk' rest cm' ≤ 2 ^ 32 + 8 :=
       let ⟨ha, hb⟩ := scanFutureMaxEnd_bounds locTys target budget astk' rest cm' h2
       ⟨Nat.le_trans h1 ha, hb⟩
-    cases instr <;> dsimp only [scanFutureMaxEnd] <;>
-      repeat' first
-      | exact ⟨Nat.le_refl _, hle⟩
-      | exact hstep (Nat.le_refl _) hle
-      | (split; exact ⟨Nat.le_refl _, hle⟩)
-      | (cases astk; exact ⟨Nat.le_refl _, hle⟩)
-      | (cases ‹List (Option BndTarget)›; exact ⟨Nat.le_refl _, hle⟩)
-      | (cases target <;> dsimp only)
-      | (cases ‹WBinOp›)
-      | exact bndUpdate_bounds _ _ _ _ _ hle
-      | exact (let h := bndUpdate_bounds _ _ _ _ _ hle; hstep h.1 h.2)
+    rcases astk with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩ <;> (
+      cases instr with
+      | local_set k | local_tee k =>
+        dsimp only [scanFutureMaxEnd]; cases target with
+        | const _ => first | exact h0 | exact hstep (Nat.le_refl _) hle
+        | local_ i =>
+          dsimp only; by_cases hik : (i == k) = true <;> simp only [hik, ↓reduceIte] <;>
+            first | exact h0 | exact hstep (Nat.le_refl _) hle
+      | unop w op =>
+        dsimp only [scanFutureMaxEnd]
+        cases (w == .i32 && op == .extend32_s) <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
+          first | exact h0 | exact hstep (Nat.le_refl _) hle
+      | binop _ op =>
+        cases op <;> dsimp only [scanFutureMaxEnd] <;>
+          first | exact h0 | exact hstep (Nat.le_refl _) hle
+      | load resTy w s arg =>
+        dsimp only [scanFutureMaxEnd]
+        cases validateLoad resTy w s <;>
+          simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte] <;>
+          first | exact h0 | exact (let h := bndUpdate_bounds _ _ _ _ _ hle; hstep h.1 h.2)
+      | store srcTy w arg =>
+        dsimp only [scanFutureMaxEnd]
+        cases validateStore srcTy w <;>
+          simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte] <;>
+          first | exact h0 | exact bndUpdate_bounds _ _ _ _ _ hle
+      | _ => dsimp only [scanFutureMaxEnd]; first | exact h0 | exact hstep (Nat.le_refl _) hle)
 
 theorem emitMemAccess_wp {Γ : Env} {X : XPost} (ctx : WLowerCtx)
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
@@ -605,7 +611,7 @@ theorem emitMemAccess_wp {Γ : Env} {X : XPost} (ctx : WLowerCtx)
     · exact scanFutureMaxEnd_bounds ctx.locTys tgt 32 _ rest _ hbaseLe
   cases idx with
   | imm c =>
-    simp only [emitMemAccess]; split
+    dsimp only [emitMemAccess]; split
     · exact emitMemAddrUnchecked_wp mb hmb (.imm c) arg _
         (hk (c.toNat + arg.offset.toNat) checked (by have := hchk.2; omega) hchk)
     · exact emitMemBounds_wp vc mb ml0 f hvc hmb hml0 hf hlen0 hm (.imm c) arg _
@@ -615,13 +621,13 @@ theorem emitMemAccess_wp {Γ : Env} {X : XPost} (ctx : WLowerCtx)
   | var v =>
     cases orig with
     | none =>
-      simp only [emitMemAccess]
+      dsimp only [emitMemAccess]
       exact emitMemBounds_wp vc mb ml0 f hvc hmb hml0 hf hlen0 hm (.var v) arg _ hbaseLe _
         fun hb => hk (v.toNat + arg.offset.toNat) checked
           (by simp only [arg_var_val] at hb; omega) hchk
     | some i =>
       have hv : getLocalVal32 ctx.locTys locs i = some v := horig i rfl
-      simp only [emitMemAccess]; split
+      dsimp only [emitMemAccess]; split
       · have := hchk.lookup hv (by omega)
         exact emitMemAddrUnchecked_wp mb hmb (.var v) arg _
           (hk (v.toNat + arg.offset.toNat) checked (by omega) hchk)
