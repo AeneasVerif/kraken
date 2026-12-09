@@ -20,7 +20,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 
 /-- Explicit, auditor-visible bundle of the 4 confirmed Baochip-1x silicon caveats
-(never hidden inside proofs; surfaced directly by `Bao1x.Silicon.AuditStatement`). -/
+(never hidden inside proofs; surfaced directly by `Bao1x/Netlist/WholeAttest.lean`). -/
 structure AuditCaveats where
   /-- **Caveat 1 (`NoAesMemStall`):** No MEM-stage stall while an AES instruction occupies MEM
       (`aes.romOut` has unconditional `.en(1'h1)` in silicon). -/

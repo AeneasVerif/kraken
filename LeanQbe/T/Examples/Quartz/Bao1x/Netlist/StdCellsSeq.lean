@@ -1,11 +1,11 @@
 module
 
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCells51
+public import StdCells51
 
 /-!
 # Canonical Sequential / ICG / Latch / SRAM Standard-Cell Library
-(`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCellsSeq`)
+(`StdCellsSeq`)
 
 Silicon-canonical TSMC 22ULP sequential cell library for `vex-redacted-clean.v` (Task BQ-1b):
 - **Design D1 (One-bit primitives only):** 12 distinct `CellKind` archetypes mapped across
@@ -22,10 +22,10 @@ Silicon-canonical TSMC 22ULP sequential cell library for `vex-redacted-clean.v` 
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCellsSeq
+namespace StdCellsSeq
 
 open LeanQbe.T.Examples.Cec.Netlist
-open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCells51
+open StdCells51
 
 @[expose] public section
 
@@ -319,4 +319,4 @@ theorem stdCellsSeqPrimEntries_in_archetypes :
 
 end
 
-end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCellsSeq
+end StdCellsSeq

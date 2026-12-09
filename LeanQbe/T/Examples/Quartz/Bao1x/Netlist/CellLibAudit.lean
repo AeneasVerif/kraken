@@ -6,40 +6,41 @@ module
 
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCells51
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCellsSeq
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
+public import StdCells51
+public import StdCellsSeq
 
 @[expose] public section
 
 /-!
-# TSMC 22ULP Standard-Cell & Sequential-Wrapper TCB Audit
-(`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit`)
+# TSMC 22ULP Standard-Cell, Sequential-Wrapper & Pinned-Artifact TCB Audit (`CellLibAudit`)
 
 Self-contained, top-to-bottom auditor module for the lowest layer of the Baochip-1x
-silicon-equivalence TCB:
-1. **Pinned SHA-256 digests** of `vex-redacted-clean.v`, `Silicon/Cells/tsmc_seq_wrappers.v`
-   (and negative-control `Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v`),
-   `Silicon/StdCells51.lean`, `stdcells_rtl.v`, and `mbdff.v` (verified against disk via
-   `sha256sum`).
+silicon-equivalence TCB (`<= std3`, `0` `sorry`, `0` `native_decide`, `0` custom axioms):
+1. **Pinned SHA-256 digests** of `vex-redacted-clean.v`, `Netlist/Cells/tsmc_seq_wrappers.v`
+   (and negative-control `Netlist/Cells/tsmc_seq_wrappers_vendor_sync.v`),
+   `Netlist/StdCells51.lean`, `stdcells_rtl.v`, and `mbdff.v` (verified live by `Sha256Attest`
+   and `LiveWholeChip` using LeanQbe's verified x86-64 `sha256HashProc`).
 2. **Explicit cell-inventory & well-formedness theorems** covering all `114` `tsmcLib`
    entries (`87` `StdCells51` combinational cells across `51` equations + `24` one-bit
    sequential/ICG/latch primitives across `12` archetypes + `3` SRAM blackboxes) and all
    `12` out-of-lib composite wrappers (`6` `SDFK*` sync clear/set + `6` `MB2*`/`MB4*`).
-3. **Kernel-checked truth-table & semantic sanity theorems** (`<= std3`, zero `sorry`,
-   zero `native_decide`, zero custom axioms) for key combinational gates and sequential
-   primitives/wrappers (`CKLNQD` ICG, `SDFQD`, `SDFKCSND`, `MB2`/`MB4` scan daisy chain,
-   `D-MB-CDN` async-clear vs vendor-sync, `SDFSNQOPPSBD` async-set, `SDFND` negedge).
-4. **Axiom hygiene (`audit_axioms`):** all exported theorems are verified safe & `<= std3`.
+3. **Kernel-checked truth-table & semantic sanity theorems** (`13` core theorems, all guarded
+   `<= std3` via `#guard_msgs`) for key combinational gates and sequential primitives/wrappers
+   (`CKLNQD` ICG, `SDFQD`, `SDFKCSND`, `MB2`/`MB4` scan daisy chain, `D-MB-CDN` async-clear vs
+   vendor-sync, `SDFSNQOPPSBD` async-set, `SDFND` negedge).
+4. **Top-level boundary assumptions & `4` confirmed silicon caveats** (`PinnedNetlistArtifacts`,
+   `TopLevelAssumptions`, `canonicalAssumptions_and_caveats_valid`, `minimal_tcb_root_valid`).
 -/
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit
+namespace CellLibAudit
 
-open Lean LeanQbe.T.Examples.Cec.Netlist LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCells51
-  LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCellsSeq
+open Lean LeanQbe.T.Examples.Cec.Netlist StdCells51 StdCellsSeq
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 
-/-! ## 1. Pinned SHA-256 Artifact Digests (Verified Against Disk via `sha256sum`) -/
+/-! ## 1. Pinned SHA-256 Artifact Digests -/
 
 def sha256_vexRedactedClean          : String :=
   "b04ba39c68267ed62adac10115cab848eff5302e3b9e0e75ba7295a0416c801b"
@@ -48,7 +49,7 @@ def sha256_tsmcSeqWrappers           : String :=
 def sha256_tsmcSeqWrappersVendorSync : String :=
   "3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f"
 def sha256_stdCells51Lean            : String :=
-  "da4a49fd43f2b7aa9f69e60eedd01fc3c4c226ec4a309e933b2e0a8074dcfd74"
+  "4f045c0b248b0d25a97ffb84368dc636d9ff6020e1e67cc30670e644b733c163"
 def sha256_stdcellsRtlV              : String :=
   "652d02b7e98376548dd9667f84f8e8db67ab172d66d1fbc15d7187b990458531"
 def sha256_mbdffV                    : String :=
@@ -58,11 +59,11 @@ def sha256_mbdffV                    : String :=
 def pinnedArtifactDigests : List (String × String) :=
   [ ("vex-redacted-clean.v",
       sha256_vexRedactedClean)
-  , ("LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers.v",
+  , ("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v",
       sha256_tsmcSeqWrappers)
-  , ("LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v",
+  , ("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers_vendor_sync.v",
       sha256_tsmcSeqWrappersVendorSync)
-  , ("LeanQbe/T/Examples/Quartz/Bao1x/Silicon/StdCells51.lean",
+  , ("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StdCells51.lean",
       sha256_stdCells51Lean)
   , ("vex-sim/lib/netlist/stdcells_rtl.v",
       sha256_stdcellsRtlV)
@@ -77,15 +78,79 @@ theorem pinnedArtifactDigests_wellFormed :
     pinnedArtifactDigests.length = 6 ∧
     pinnedArtifactDigests.all (fun p => isHex64 p.2) = true := by decide
 
+/-- Cryptographically pinned disk artifacts forming the silicon-netlist & cell-library TCB. -/
+structure PinnedNetlistArtifacts where
+  vexRedactedClean          : String := sha256_vexRedactedClean
+  tsmcSeqWrappers           : String := sha256_tsmcSeqWrappers
+  tsmcSeqWrappersVendorSync : String := sha256_tsmcSeqWrappersVendorSync
+  stdCells51Lean            : String := sha256_stdCells51Lean
+  stdcellsRtlV              : String := sha256_stdcellsRtlV
+  mbdffV                    : String := sha256_mbdffV
+  tsmcLibCellCount          : Nat    := 114
+  compositeWrapperCount     : Nat    := 12
+  deriving DecidableEq, Repr
+
+/-- Explicit top-level physical boundary & modeling assumptions at the `cram_axi` silicon boundary.
+-/
+structure TopLevelAssumptions where
+  cutSramMacroCount   : Nat         := 18
+  allowBlackboxOracle : Bool        := false
+  alwaysOnCtsNets     : List String := ["ZCTSNET_22", "ZCTSNET_24", "ZCTSNET_26"]
+  tiedLowCtsPins      : List String := ["cts0", "cts1"]
+  clockDomainCount    : Nat         := 5
+  functionalTestSeVal : BitVec 1    := 0#1
+  deriving DecidableEq, Repr
+
+def canonicalPinnedArtifacts     : PinnedNetlistArtifacts := {}
+def canonicalTopLevelAssumptions : TopLevelAssumptions    := {}
+def canonicalArtifacts           : PinnedNetlistArtifacts := canonicalPinnedArtifacts
+def canonicalAssumptions         : TopLevelAssumptions    := canonicalTopLevelAssumptions
+def canonicalSiliconCaveats      : List (String × String) := canonicalAuditCaveatList
+
+theorem canonicalArtifacts_matches_cellLibAudit :
+    canonicalArtifacts.vexRedactedClean = sha256_vexRedactedClean ∧
+    canonicalArtifacts.tsmcSeqWrappers = sha256_tsmcSeqWrappers ∧
+    canonicalArtifacts.tsmcSeqWrappersVendorSync = sha256_tsmcSeqWrappersVendorSync ∧
+    canonicalArtifacts.stdCells51Lean = sha256_stdCells51Lean ∧
+    canonicalArtifacts.stdcellsRtlV = sha256_stdcellsRtlV ∧
+    canonicalArtifacts.mbdffV = sha256_mbdffV ∧
+    pinnedArtifactDigests.length = 6 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, pinnedArtifactDigests_wellFormed.1⟩
+
+theorem canonicalAssumptions_and_caveats_valid :
+    canonicalAssumptions.cutSramMacroCount = 18 ∧
+    canonicalAssumptions.allowBlackboxOracle = false ∧
+    canonicalAssumptions.alwaysOnCtsNets.length = 3 ∧
+    canonicalAssumptions.tiedLowCtsPins.length = 2 ∧
+    canonicalAssumptions.clockDomainCount = 5 ∧
+    canonicalAssumptions.functionalTestSeVal = 0#1 ∧
+    canonicalSiliconCaveats.length = 4 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, canonicalAuditCaveatList_count⟩
+
+theorem minimal_tcb_root_valid :
+    canonicalPinnedArtifacts.vexRedactedClean = sha256_vexRedactedClean ∧
+    canonicalPinnedArtifacts.tsmcSeqWrappers = sha256_tsmcSeqWrappers ∧
+    canonicalPinnedArtifacts.tsmcSeqWrappersVendorSync = sha256_tsmcSeqWrappersVendorSync ∧
+    canonicalPinnedArtifacts.stdCells51Lean = sha256_stdCells51Lean ∧
+    canonicalPinnedArtifacts.stdcellsRtlV = sha256_stdcellsRtlV ∧
+    canonicalPinnedArtifacts.mbdffV = sha256_mbdffV ∧
+    pinnedArtifactDigests.length = 6 ∧
+    canonicalTopLevelAssumptions.cutSramMacroCount = 18 ∧
+    canonicalTopLevelAssumptions.allowBlackboxOracle = false ∧
+    canonicalTopLevelAssumptions.alwaysOnCtsNets.length = 3 ∧
+    canonicalTopLevelAssumptions.tiedLowCtsPins.length = 2 ∧
+    canonicalTopLevelAssumptions.clockDomainCount = 5 ∧
+    canonicalTopLevelAssumptions.functionalTestSeVal = 0#1 ∧
+    canonicalAuditCaveatList.length = 4 :=
+  ⟨ rfl, rfl, rfl, rfl, rfl, rfl, pinnedArtifactDigests_wellFormed.1
+  , rfl, rfl, rfl, rfl, rfl, rfl, canonicalAuditCaveatList_count ⟩
+
 /-! ## 2. Explicit Cell-Inventory & Library Well-Formedness -/
 
-/-- Check that a list of cell/pin names contains no duplicate entries. -/
 def hasNoDups : List String → Bool
   | [] => true
   | x :: rest => if rest.contains x then false else hasNoDups rest
 
-/-- Structural well-formedness check for a combinational standard-cell specification:
-distinct input/output pin names, non-empty outputs, and all equation inputs declared. -/
 def combCellWf : CellKind → Bool
   | .comb spec =>
     hasNoDups spec.inputs && !(spec.outputs.isEmpty) &&
@@ -93,8 +158,6 @@ def combCellWf : CellKind → Bool
     spec.outputs.all fun (_, expr) => expr.pins.all fun p => spec.inputs.contains p
   | _ => false
 
-/-- Exact TCB cell-inventory accounting (`87` comb + `24` seq/ICG/latch + `3` SRAM = `114`
-in `tsmcLib`, plus `12` composite Verilog wrappers provably disjoint from `tsmcLib`). -/
 theorem cell_inventory_accounting :
     stdCells51Entries.length = 87 ∧
     seqArchetypes.length = 12 ∧
@@ -105,17 +168,12 @@ theorem cell_inventory_accounting :
     compositeWrapperNames.all (fun n => !((tsmcEntries.map Prod.fst).contains n)) = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- All `114` cell names in `tsmcEntries` are pairwise distinct (zero shadow collisions). -/
 theorem tsmcEntries_names_nodup :
     hasNoDups (tsmcEntries.map Prod.fst) = true := by decide
 
-/-- Every one of the `87` `StdCells51` entries is `.comb`, has unique input/output pins,
-non-empty outputs, and references only declared input pins in every Boolean equation. -/
 theorem stdCells51_all_wf :
     stdCells51Entries.all (fun e => combCellWf e.2) = true := rfl
 
-/-- Exact partition of the `24` one-bit sequential primitives: `21` DFFs (`1` non-scan `DFQD`
-+ `20` `SDF*` scan flops), `1` `CKLNQD` ICG, and `2` lockup latches (`LHQD`/`LNQD`). -/
 theorem stdCellsSeqPrim_category_counts :
     let dffs := stdCellsSeqPrimEntries.filter fun e => match e.2 with | .dff _ => true | _ => false
     let icgs := stdCellsSeqPrimEntries.filter fun e => match e.2 with | .icg _ => true | _ => false
@@ -124,16 +182,13 @@ theorem stdCellsSeqPrim_category_counts :
     dffs.length = 21 ∧ icgs.length = 1 ∧ lats.length = 2 :=
   ⟨rfl, rfl, rfl⟩
 
-/-! ## 3. Combinational Primitive Truth-Table Sanity (`StdCells51`) -/
+/-! ## 3. Combinational & Sequential Primitive Truth-Table Sanity -/
 
-/-- Evaluate a single output pin of a combinational cell in `tsmcLibPure` under pin map `env`. -/
 def evalCombOut (cellName outPin : String) (env : String → Bool) : Option Bool :=
   match tsmcLibPure.lookup cellName with
   | some (.comb spec) => (spec.outputs.find? (fun o => o.1 == outPin)).map fun o => o.2.eval env
   | _ => none
 
-/-- Exhaustive truth-table verification of key combinational primitives (`AN2D`, `OR2D`,
-`INVD`, `MUX2D`, `FA1D`, `TIEH`, `TIEL`) directly through `tsmcLibPure`. -/
 theorem stdCells51_key_gates_truth_table (a b c : Bool) :
     let env : String → Bool
       | "A1" | "A" | "I" | "I0" => a
@@ -150,18 +205,12 @@ theorem stdCells51_key_gates_truth_table (a b c : Bool) :
     evalCombOut "TIEL" "ZN" env = some false := by
   cases a <;> cases b <;> cases c <;> decide
 
-/-! ## 4. Sequential Primitive & Wrapper Truth-Table / Sanity Theorems -/
-
-/-- Build a minimal single-lane `ElabFlop` fixture for truth-table verification of sequential
-primitives and wrappers via `evalFlopNext`. -/
 def mkTestFlop (name : String) (dId qId : NetId)
     (enConds : List ElabEnable := []) (rst : ElabReset := {})
     (clkPol : ClockPolarity := .posedge) : ElabFlop :=
   { instName := name, laneIdx := 0, qId := qId, dSig := .net dId
   , enConds := enConds, rst := rst, rootClock := .const false, clkPol := clkPol }
 
-/-- `CKLNQD` ICG specification & `CKLNQD -> DFQD` truth table:
-holds `curQ` iff `!(clkActive && (e || te))` and captures `d` otherwise. -/
 theorem cklnqd_icg_truth_table (clkActive e te d curQ : Bool) :
     tsmcLibPure.lookup "CKLNQD" = some arch10_CKLNQD ∧
     arch10_CKLNQD = .icg
@@ -174,7 +223,6 @@ theorem cklnqd_icg_truth_table (clkActive e te d curQ : Bool) :
   refine ⟨rfl, rfl, ?_⟩
   cases clkActive <;> cases e <;> cases te <;> cases d <;> cases curQ <;> rfl
 
-/-- `SDFQD` posedge scan flip-flop truth table (`d_eff = SE ? SI : D`, no reset/preset). -/
 theorem sdfqd_scan_truth_table (clkActive d si se curQ : Bool) :
     tsmcLibPure.lookup "SDFQD" = some arch02_SDFQD ∧
     let env : NetId → Bool | 0 => if se then si else d | _ => false
@@ -183,8 +231,6 @@ theorem sdfqd_scan_truth_table (clkActive d si se curQ : Bool) :
   refine ⟨rfl, ?_⟩
   cases clkActive <;> cases d <;> cases si <;> cases se <;> cases curQ <;> rfl
 
-/-- `SDFKCSND` composite sync clear/set wrapper (`INVD(SN) -> OR2D(D, ~SN) -> AN2D(ds, CN) ->
-SDFD`): verifies that scan-enable (`SE = 1`) overrides `CN = 0, SN = 0` and `CN` dominates `SN`. -/
 theorem sdfkcsnd_wrapper_truth_table (clkActive d si se cn sn curQ : Bool) :
     let env : NetId → Bool | 0 => if se then si else (d || !sn) && cn | _ => false
     evalFlopNext clkActive env (mkTestFlop "u_sdfkcsnd" 0 1) curQ =
@@ -192,7 +238,6 @@ theorem sdfkcsnd_wrapper_truth_table (clkActive d si se cn sn curQ : Bool) :
   cases clkActive <;> cases d <;> cases si <;> cases se <;> cases cn <;> cases sn <;> cases curQ <;>
     rfl
 
-/-- `MB2SRLSDFQD` (and `MB4SRLSDFQD` per-pair) internal scan daisy chain (`SI -> Q1 -> Q2`). -/
 theorem mb2_daisy_chain_truth_table (clkActive se si d1 d2 q1 q2 : Bool) :
     let env : NetId → Bool
       | 0 => if se then si else d1
@@ -205,10 +250,6 @@ theorem mb2_daisy_chain_truth_table (clkActive se si d1 d2 q1 q2 : Bool) :
   cases clkActive <;> cases se <;> cases si <;> cases d1 <;> cases d2 <;> cases q1 <;> cases q2 <;>
     exact ⟨rfl, rfl⟩
 
-/-- **`D-MB-CDN` (`MB2/MB4SRLSDFCNQD` async-clear vs vendor `mbdff.v` sync `SDFKCNQD`):**
-canonical `SDFCNQD` (`cdnAsyncClear`) clears `Q' = false` whenever `CDN = 0` regardless of
-`clkActive` or `SE`, whereas vendor sync `SDFKCNQD` holds `curQ` on `clkActive = false` and
-shifts `SI` on `clkActive = true, SE = true`. -/
 theorem mb_cdn_async_vs_vendor_sync (clkActive d si se cdn curQ : Bool) :
     tsmcLibPure.lookup "SDFCNQD" = some arch06_SDFCNQD ∧
     cdnAsyncClear = { kind := .async, pin := some "CDN", pol := .low, resetVal := false } ∧
@@ -221,10 +262,9 @@ theorem mb_cdn_async_vs_vendor_sync (clkActive d si se cdn curQ : Bool) :
     evalFlopNext clkActive envSync (mkTestFlop "u_vsync" 0 2) curQ =
       (if clkActive then (if se then si else d && cdn) else curQ) := by
   refine ⟨rfl, rfl, ?_⟩
-  cases clkActive <;> cases d <;> cases si <;> cases se <;> cases cdn <;> cases curQ <;> exact ⟨rfl,
-    rfl⟩
+  cases clkActive <;> cases d <;> cases si <;> cases se <;> cases cdn <;> cases curQ <;>
+    exact ⟨rfl, rfl⟩
 
-/-- `SDFSNQOPPSBD` active-low async set (`SDN = 0` forces `Q' = true` regardless of clock/scan). -/
 theorem sdfsnqoppsbd_async_set_truth_table (clkActive d si se sdn curQ : Bool) :
     tsmcLibPure.lookup "SDFSNQOPPSBD" = some arch09_SDFSNQOPPSBD ∧
     sdnAsyncSet = { kind := .async, pin := some "SDN", pol := .low, resetVal := true } ∧
@@ -236,7 +276,6 @@ theorem sdfsnqoppsbd_async_set_truth_table (clkActive d si se sdn curQ : Bool) :
   refine ⟨rfl, rfl, ?_⟩
   cases clkActive <;> cases d <;> cases si <;> cases se <;> cases sdn <;> cases curQ <;> rfl
 
-/-- `SDFND` negedge (`CPN`, `clkPol = .negedge`) dual-output (`Q`, `QN = !Q`) scan flip-flop. -/
 theorem sdfnd_negedge_truth_table (cpnFalling d si se curQ : Bool) :
     tsmcLibPure.lookup "SDFND" = some arch05_SDFND ∧
     arch05_SDFND = .dff
@@ -250,7 +289,67 @@ theorem sdfnd_negedge_truth_table (cpnFalling d si se curQ : Bool) :
   refine ⟨rfl, rfl, ?_⟩
   cases cpnFalling <;> cases d <;> cases si <;> cases se <;> cases curQ <;> exact ⟨rfl, rfl⟩
 
+/-! ## 4. Axiom Hygiene Self-Checks (`<= std3`, `0` Custom Axioms) -/
 
-end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit
+/-- info: 'CellLibAudit.pinnedArtifactDigests_wellFormed' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms pinnedArtifactDigests_wellFormed
+
+/-- info: 'CellLibAudit.cell_inventory_accounting' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms cell_inventory_accounting
+
+/-- info: 'CellLibAudit.tsmcEntries_names_nodup' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms tsmcEntries_names_nodup
+
+/-- info: 'CellLibAudit.stdCells51_all_wf' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms stdCells51_all_wf
+
+/-- info: 'CellLibAudit.stdCellsSeqPrim_category_counts' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in #print axioms stdCellsSeqPrim_category_counts
+
+/-- info: 'CellLibAudit.stdCells51_key_gates_truth_table' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms stdCells51_key_gates_truth_table
+
+/-- info: 'CellLibAudit.cklnqd_icg_truth_table' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms cklnqd_icg_truth_table
+
+/-- info: 'CellLibAudit.sdfqd_scan_truth_table' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms sdfqd_scan_truth_table
+
+/-- info: 'CellLibAudit.sdfkcsnd_wrapper_truth_table' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in #print axioms sdfkcsnd_wrapper_truth_table
+
+/-- info: 'CellLibAudit.mb2_daisy_chain_truth_table' depends on axioms:
+[propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in #print axioms mb2_daisy_chain_truth_table
+
+/-- info: 'CellLibAudit.mb_cdn_async_vs_vendor_sync' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms mb_cdn_async_vs_vendor_sync
+
+/-- info: 'CellLibAudit.sdfsnqoppsbd_async_set_truth_table' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms sdfsnqoppsbd_async_set_truth_table
+
+/-- info: 'CellLibAudit.sdfnd_negedge_truth_table' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms sdfnd_negedge_truth_table
+
+/-- info: 'CellLibAudit.canonicalAssumptions_and_caveats_valid' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms canonicalAssumptions_and_caveats_valid
+
+/-- info: 'CellLibAudit.minimal_tcb_root_valid' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms minimal_tcb_root_valid
+
+end CellLibAudit
 
 end

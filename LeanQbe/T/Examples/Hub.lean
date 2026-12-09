@@ -1460,10 +1460,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.PipeArb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCells51
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCellsSeq
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32

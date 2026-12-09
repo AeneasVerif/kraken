@@ -16,7 +16,7 @@ rows, 0 mismatches) for zero-Yosys structural lowering via `LeanQbe.T.Examples.C
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCells51
+namespace StdCells51
 
 open LeanQbe.T.Examples.Cec.Netlist
 
@@ -368,4 +368,4 @@ theorem stdCells51Entries_length : stdCells51Entries.length = 87 := rfl
 
 end
 
-end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCells51
+end StdCells51
