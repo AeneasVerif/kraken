@@ -239,10 +239,10 @@ def KernelTemplateExact (check : FastInterp.Prog → Nat → Bool)
     spec s.frame s.mem = some (res, m') →
     ∃ steps, FastInterp.AVM.run P steps s = .done res m'
 
-/-- PR4/PR5 compatibility invariant against post-FI-ROAD-6b `Pack64.checkPacked` (including
-`verifySuperDead` and `pp.dirtyOk = true`). -/
+/-- PR4/PR5 compatibility invariant against post-FI-ROAD-6b `Pack64.checkPacked`
+(`verifySuperDead`). -/
 def KernelCheckPackedCompat (P : FastInterp.Prog) (pp : PackedProg) : Prop :=
-  FastInterp.checkPacked P pp = true ∧ pp.dirtyOk = true
+  FastInterp.checkPacked P pp = true
 
 /-- PR5 differential parity property for one `(M, entry, args, m, fuel)` workload. -/
 def ParityCaseOk (M : Module) (entry : String) (args : List UInt64)

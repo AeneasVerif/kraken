@@ -40,8 +40,6 @@ Closes the full `RB64` verified compiler & VM stack strictly `<= std3`:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.FastInterp.RB64
 
 open LeanQbe.T
@@ -52,11 +50,11 @@ open LeanQbe.T.FastInterp.QbeToRB64
 
 /-- Closed `QBE IR → RB64` compilation soundness (`FlatInterp.interpFn → RB64.run`, `<= std3`),
 discharging `PR3`'s `compileModule_sound_of_bundle` with `PR2`'s `emitSoundBundle`. -/
-theorem compileModule_sound : CompileModuleSound :=
+public theorem compileModule_sound : CompileModuleSound :=
   compileModule_sound_of_bundle emitSoundBundle
 
 /-- Parallel `QbeToRB64.compileModulePar` well-formedness (`<= std3`). -/
-theorem compileModulePar_wf {M : Module} {R : RB64.Prog} {workers threshold : Nat}
+public theorem compileModulePar_wf {M : Module} {R : RB64.Prog} {workers threshold : Nat}
     (hc : QbeToRB64.compileModulePar M workers threshold = .ok R) :
     R.wf = true ∧
     R.closed = true ∧
@@ -72,7 +70,7 @@ theorem compileModulePar_wf {M : Module} {R : RB64.Prog} {workers threshold : Na
   exact compileModule_wf hc
 
 /-- Parallel `QbeToRB64.compileModulePar` compilation soundness (`<= std3`). -/
-theorem compileModulePar_sound {M : Module} {R : RB64.Prog} {workers threshold : Nat}
+public theorem compileModulePar_sound {M : Module} {R : RB64.Prog} {workers threshold : Nat}
     (hc : QbeToRB64.compileModulePar M workers threshold = .ok R)
     {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m m' : Mem 64} {res : Tup Val g.rs}
     (hg : g ∈ M.fns) (hinterp : interpFn M fuel g args m = .ok res m') :
@@ -80,26 +78,62 @@ theorem compileModulePar_sound {M : Module} {R : RB64.Prog} {workers threshold :
   rw [compileModulePar_eq] at hc
   exact compileModule_sound hc hg hinterp
 
+private theorem compileModuleToLIR_inv {M : Module} {P : FastInterp.Prog}
+    (hc : RB64.compileModuleToLIR M = .ok P) :
+    ∃ R, QbeToRB64.compileModule M = .ok R ∧ RB64.lower R = .ok P := by
+  dsimp only [RB64.compileModuleToLIR] at hc
+  cases hC : QbeToRB64.compileModule M with
+  | error e =>
+    rw [hC] at hc
+    have hc' : Except.error (PipelineError.compile e) = .ok P := hc
+    cases hc'
+  | ok R =>
+    rw [hC] at hc
+    have hc1 : (match RB64.lower R with
+        | .error e => Except.error (PipelineError.lower e) | .ok P => .ok P) = .ok P := hc
+    cases hL : RB64.lower R with
+    | error e =>
+      rw [hL] at hc1
+      have hc' : Except.error (PipelineError.lower e) = .ok P := hc1
+      cases hc'
+    | ok P' =>
+      rw [hL] at hc1
+      have hc' : Except.ok P' = .ok P := hc1
+      cases hc'; exact ⟨R, rfl, hL⟩
+
+private theorem compileModuleToVM_inv {M : Module} {cp : CompiledProg}
+    (hc : RB64.compileModuleToVM M = .ok cp) :
+    ∃ R, QbeToRB64.compileModule M = .ok R ∧ RB64.compileVM R = .ok cp := by
+  dsimp only [RB64.compileModuleToVM] at hc
+  cases hC : QbeToRB64.compileModule M with
+  | error e =>
+    rw [hC] at hc
+    have hc' : Except.error (PipelineError.compile e) = .ok cp := hc
+    cases hc'
+  | ok R =>
+    rw [hC] at hc
+    have hc1 : (match RB64.compileVM R with
+        | .error e => Except.error (PipelineError.lower e) | .ok cp => .ok cp) = .ok cp := hc
+    cases hV : RB64.compileVM R with
+    | error e =>
+      rw [hV] at hc1
+      have hc' : Except.error (PipelineError.lower e) = .ok cp := hc1
+      cases hc'
+    | ok cp' =>
+      rw [hV] at hc1
+      have hc' : Except.ok cp' = .ok cp := hc1
+      cases hc'; exact ⟨R, rfl, hV⟩
+
 /-- End-to-end `RB64VerifiedModSpec` for `RB64.compileModuleToLIR` (`QBE IR → RB64 → LIR`,
 `0` `@[extern]`, `<= std3`). -/
-theorem compileModuleToLIR_spec {M : Module} {P : FastInterp.Prog}
+public theorem compileModuleToLIR_spec {M : Module} {P : FastInterp.Prog}
     (hc : RB64.compileModuleToLIR M = .ok P) : RB64VerifiedModSpec M P := by
-  unfold RB64.compileModuleToLIR at hc
-  cases hC : QbeToRB64.compileModule M with
-  | error e => simp only [hC] at hc; cases hc
-  | ok R =>
-    simp only [hC] at hc
-    cases hL : RB64.lower R with
-    | error e => simp only [hL] at hc; cases hc
-    | ok P' =>
-      simp only [hL] at hc
-      cases hc
-      exact rb64_verifiedModSpec_of compileModule_wf compileModule_sound lower_shape lower_sound
-        hC hL
+  obtain ⟨R, hC, hL⟩ := compileModuleToLIR_inv hc
+  exact rb64_verifiedModSpec_of compileModule_wf compileModule_sound lower_shape lower_sound hC hL
 
 /-- Parallel `RB64.compileModuleToLIRPar` equals sequential `RB64.compileModuleToLIR` (`<= std3`).
 -/
-theorem compileModuleToLIRPar_eq (M : Module) (workers threshold : Nat) :
+public theorem compileModuleToLIRPar_eq (M : Module) (workers threshold : Nat) :
     RB64.compileModuleToLIRPar M workers threshold = RB64.compileModuleToLIR M := by
   unfold RB64.compileModuleToLIRPar RB64.compileModuleToLIR
   rw [compileModulePar_eq]
@@ -109,13 +143,13 @@ theorem compileModuleToLIRPar_eq (M : Module) (workers threshold : Nat) :
 
 /-- Pure `0`-`@[extern]`, `0`-`repeatM` end-to-end `VerifiedModProp` for `QBE → RB64 → LIR → Fuse`.
 -/
-theorem qbe_to_fusedLir_rb64_verifiedModProp {M : Module} {P : FastInterp.Prog}
+public theorem qbe_to_fusedLir_rb64_verifiedModProp {M : Module} {P : FastInterp.Prog}
     (hc : RB64.compileModuleToLIR M = .ok P) :
     VerifiedModProp M (FastInterp.fuse P) :=
   (VerifiedModProp.ofRB64 hc).fuse
 
 /-- Pure `0`-`@[extern]`, `0`-`repeatM` end-to-end AVM soundness for `QBE → RB64 → LIR → Fuse`. -/
-theorem qbe_to_fusedLir_rb64_sound {M : Module} {P : FastInterp.Prog}
+public theorem qbe_to_fusedLir_rb64_sound {M : Module} {P : FastInterp.Prog}
     (hc : RB64.compileModuleToLIR M = .ok P)
     {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m m' : Mem 64} {res : Tup Val g.rs}
     (hg : g ∈ M.fns) (hinterp : interpFn M fuel g args m = .ok res m') :
@@ -125,13 +159,13 @@ theorem qbe_to_fusedLir_rb64_sound {M : Module} {P : FastInterp.Prog}
   (qbe_to_fusedLir_rb64_verifiedModProp hc).compileSound hg hinterp
 
 /-- End-to-end `VerifiedModProp` for `QBE → RB64 → LIR → SlotAlloc → Fuse` (`<= std3`). -/
-theorem qbe_to_optLir_rb64_verifiedModProp {M : Module} {P : FastInterp.Prog}
+public theorem qbe_to_optLir_rb64_verifiedModProp {M : Module} {P : FastInterp.Prog}
     (hc : RB64.compileModuleToLIR M = .ok P) :
     VerifiedModProp M (FastInterp.fuse (FastInterp.slotAlloc P)) :=
   (VerifiedModProp.ofRB64 hc).slotAlloc.fuse
 
 /-- Pure `0`-`@[extern]` end-to-end AVM soundness for `QBE → RB64 → LIR → SlotAlloc → Fuse`. -/
-theorem qbe_to_optLir_rb64_sound {M : Module} {P : FastInterp.Prog}
+public theorem qbe_to_optLir_rb64_sound {M : Module} {P : FastInterp.Prog}
     (hc : RB64.compileModuleToLIR M = .ok P)
     {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m m' : Mem 64} {res : Tup Val g.rs}
     (hg : g ∈ M.fns) (hinterp : interpFn M fuel g args m = .ok res m') :
@@ -144,7 +178,7 @@ theorem qbe_to_optLir_rb64_sound {M : Module} {P : FastInterp.Prog}
 
 /-- Pure `0`-`@[extern]`, `0`-`repeatM` backend soundness from `RB64.Sem` through `lower ≫ fuse`
 (`<= std3`). -/
-theorem rb64_to_fusedLir_sound {R : RB64.Prog} {P : FastInterp.Prog}
+public theorem rb64_to_fusedLir_sound {R : RB64.Prog} {P : FastInterp.Prog}
     (hwf : R.wf = true) (hclosed : R.closed = true) (hl : RB64.lower R = .ok P)
     {entry : String} {args : List UInt64} {m m' : Mem 64} {res : List UInt64} {fuel : Nat}
     (hrun : RB64.run R fuel (RB64.init R entry args m) = .done res m') :
@@ -161,7 +195,7 @@ theorem rb64_to_fusedLir_sound {R : RB64.Prog} {P : FastInterp.Prog}
   exact ⟨fuse_wf _ hPwf, fuse_closed _ hPcl, s2, h2⟩
 
 /-- Backend soundness from `RB64.Sem` through `lower ≫ slotAlloc ≫ fuse` (`<= std3`). -/
-theorem rb64_to_optLir_sound {R : RB64.Prog} {P : FastInterp.Prog}
+public theorem rb64_to_optLir_sound {R : RB64.Prog} {P : FastInterp.Prog}
     (hwf : R.wf = true) (hclosed : R.closed = true) (hl : RB64.lower R = .ok P)
     {entry : String} {args : List UInt64} {m m' : Mem 64} {res : List UInt64} {fuel : Nat}
     (hrun : RB64.run R fuel (RB64.init R entry args m) = .done res m') :
@@ -187,8 +221,8 @@ private theorem lower_of_lowerWithStats {R : RB64.Prog} {P : FastInterp.Prog} {s
   rfl
 
 /-- Structural invariants of `RB64.compileVM R = .ok cp` across all internal stages (`lir`,
-`allocLir`, `optLir`, `packed`, `packedValid`, `dirtyOk`, symbol table & function arities). -/
-theorem compileVM_shape {R : RB64.Prog} {cp : CompiledProg}
+`allocLir`, `optLir`, `packed`, `packedValid`, symbol table & function arities). -/
+public theorem compileVM_shape {R : RB64.Prog} {cp : CompiledProg}
     (hwf : R.wf = true) (hclosed : R.closed = true)
     (hvm : RB64.compileVM R = .ok cp) :
     cp.src = R ∧
@@ -197,7 +231,6 @@ theorem compileVM_shape {R : RB64.Prog} {cp : CompiledProg}
     cp.optLir = FastInterp.fuse cp.allocLir ∧
     cp.packed = FastInterp.packProg cp.optLir ∧
     cp.packedValid = FastInterp.checkPacked cp.optLir cp.packed ∧
-    cp.dirtyOk = cp.packed.dirtyOk ∧
     FastInterp.Prog.wf cp.lir = true ∧
     FastInterp.Prog.closed cp.lir = true ∧
     FastInterp.Prog.wf cp.allocLir = true ∧
@@ -229,7 +262,7 @@ theorem compileVM_shape {R : RB64.Prog} {cp : CompiledProg}
       fuse_wf _ hSAwf
     have hFcl : FastInterp.Prog.closed (FastInterp.fuse (FastInterp.slotAlloc lir)) = true :=
       fuse_closed _ hSAcl
-    refine ⟨rfl, hl, rfl, rfl, rfl, rfl, rfl, hLwf, hLcl, hSAwf, hSAcl, hFwf, hFcl, ?_⟩
+    refine ⟨rfl, hl, rfl, rfl, rfl, rfl, hLwf, hLcl, hSAwf, hSAcl, hFwf, hFcl, ?_⟩
     intro nm idx rInfo hRfind hRget
     have hLfind : lir.findFn nm = some idx := by rw [hsh.2.2.2.2.1, hRfind]
     obtain ⟨lInfo, hLget, hLar, hLrc⟩ := hsh.2.2.2.2.2 idx rInfo hRget
@@ -241,7 +274,7 @@ theorem compileVM_shape {R : RB64.Prog} {cp : CompiledProg}
 
 /-- Forward AVM soundness for `RB64.VM.compileVM`: every terminating `cp.runSem` terminates with
 identical return words and memory under `cp.runLIR` (`lower ≫ slotAlloc ≫ fuse`, `<= std3`). -/
-theorem compileVM_runLIR_sound {R : RB64.Prog} {cp : CompiledProg}
+public theorem compileVM_runLIR_sound {R : RB64.Prog} {cp : CompiledProg}
     (hwf : R.wf = true) (hclosed : R.closed = true) (hvm : RB64.compileVM R = .ok cp)
     {entry : String} {args : List UInt64} {m m' : Mem 64} {res : List UInt64} {fuel : Nat}
     (hrun : cp.runSem fuel entry args m = .done res m') :
@@ -254,7 +287,7 @@ theorem compileVM_runLIR_sound {R : RB64.Prog} {cp : CompiledProg}
   exact (rb64_to_optLir_sound hwf hclosed hl hrun).2.2
 
 /-- Parallel `RB64.compileVMPar` equals sequential `RB64.compileVM` (`<= std3`). -/
-theorem compileVMPar_eq (R : RB64.Prog) (workers threshold : Nat) :
+public theorem compileVMPar_eq (R : RB64.Prog) (workers threshold : Nat) :
     RB64.compileVMPar R workers threshold = RB64.compileVM R := by
   unfold RB64.compileVMPar RB64.compileVM
   rw [lowerParWithStats_eq]
@@ -264,7 +297,7 @@ For any well-formed, closed `R : RB64.Prog` compiled via `RB64.compileVM R = .ok
 translation validator passed (`cp.packedValid = true`), every terminating `RB64.Sem` run refines
 directly to fuel-free `Pack64VM` execution (`runPackedSafe`) with identical return words and
 refined linear memory (`MemRefines`). -/
-theorem compileVM_runPackedSafe_sound {R : RB64.Prog} {cp : CompiledProg}
+public theorem compileVM_runPackedSafe_sound {R : RB64.Prog} {cp : CompiledProg}
     (hwf : R.wf = true) (hclosed : R.closed = true)
     (hvm : RB64.compileVM R = .ok cp)
     (hvalid : cp.packedValid = true)
@@ -284,7 +317,7 @@ theorem compileVM_runPackedSafe_sound {R : RB64.Prog} {cp : CompiledProg}
       let out := runPackedSafe cp.optLir cp.packed hchk
         s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
       out.1 = res ∧ MemRefines out.2 m' := by
-  obtain ⟨_, _, _, _, _, hvalEq, _, _, _, _, _, hOwf, hOcl, hfnMap⟩ :=
+  obtain ⟨_, _, _, _, _, hvalEq, _, _, _, _, hOwf, hOcl, hfnMap⟩ :=
     compileVM_shape hwf hclosed hvm
   have hchk : FastInterp.checkPacked cp.optLir cp.packed = true := hvalEq ▸ hvalid
   obtain ⟨oInfo, hOfind, hOget, hOar, _⟩ := hfnMap hfind hfn
@@ -302,45 +335,33 @@ theorem compileVM_runPackedSafe_sound {R : RB64.Prog} {cp : CompiledProg}
   exact ⟨hres, href'⟩
 
 /-- Any ready `RB64.compileVM` output (`cp.isReady = true`) satisfies `KernelCheckPackedCompat`
-against post-FI-ROAD-6b `Pack64.checkPacked` (`verifySuperDead`, `verifyMacroWords`, and
-`pp.dirtyOk = true`). -/
-theorem compileVM_kernelCheckPackedCompat {R : RB64.Prog} {cp : CompiledProg}
+against post-FI-ROAD-6b `Pack64.checkPacked` (`verifySuperDead` & `verifyMacroWords`). -/
+public theorem compileVM_kernelCheckPackedCompat {R : RB64.Prog} {cp : CompiledProg}
     (hwf : R.wf = true) (hclosed : R.closed = true)
     (hvm : RB64.compileVM R = .ok cp) (hready : cp.isReady = true) :
     KernelCheckPackedCompat cp.optLir cp.packed ∧
     verifySuperDead cp.optLir cp.packed = true ∧
-    verifyMacroWords cp.optLir cp.packed = true ∧
-    cp.packed.dirtyOk = true := by
-  obtain ⟨_, _, _, _, _, hvalEq, hdirEq, _⟩ := compileVM_shape hwf hclosed hvm
+    verifyMacroWords cp.optLir cp.packed = true := by
+  obtain ⟨_, _, _, _, _, hvalEq, _⟩ := compileVM_shape hwf hclosed hvm
   unfold CompiledProg.isReady CompiledProg.isValid at hready
   simp only [Bool.and_eq_true] at hready
-  have hchk : FastInterp.checkPacked cp.optLir cp.packed = true := hvalEq ▸ hready.1.2
-  have hdir : cp.packed.dirtyOk = true := hdirEq ▸ hready.2
-  exact ⟨⟨hchk, hdir⟩, checkPacked_verifySuperDead hchk, checkPacked_verifyMacroWords hchk, hdir⟩
+  have hchk : FastInterp.checkPacked cp.optLir cp.packed = true := hvalEq ▸ hready.2
+  exact ⟨hchk, checkPacked_verifySuperDead hchk, checkPacked_verifyMacroWords hchk⟩
 
 /-! ## 3. Full End-to-End `QBE IR → RB64 → Pack64VM` Composition (`<= std3`) -/
 
 /-- Full `QBE IR → RB64 → SlotAlloc → CopyProp → Fuse → FuseAmode` `VerifiedModProp` witness for
 `RB64.compileModuleToVM` (`<= std3`). -/
-theorem compileModuleToVM_verifiedModProp {M : Module} {cp : CompiledProg}
+public theorem compileModuleToVM_verifiedModProp {M : Module} {cp : CompiledProg}
     (hc : RB64.compileModuleToVM M = .ok cp) : VerifiedModProp M cp.optLir := by
-  unfold RB64.compileModuleToVM at hc
-  cases hC : QbeToRB64.compileModule M with
-  | error e => simp only [hC] at hc; cases hc
-  | ok R =>
-    simp only [hC] at hc
-    cases hV : RB64.compileVM R with
-    | error e => simp only [hV] at hc; cases hc
-    | ok cp' =>
-      simp only [hV] at hc
-      cases hc
-      obtain ⟨hRwf, hRcl, _⟩ := compileModule_wf hC
-      obtain ⟨_, hl, halloc, hopt, _⟩ := compileVM_shape hRwf hRcl hV
-      rw [hopt, halloc]
-      exact (VerifiedModProp.ofRB64Split hC hl).slotAlloc.fuse
+  obtain ⟨R, hC, hV⟩ := compileModuleToVM_inv hc
+  obtain ⟨hRwf, hRcl, _⟩ := compileModule_wf hC
+  obtain ⟨_, hl, halloc, hopt, _⟩ := compileVM_shape hRwf hRcl hV
+  rw [hopt, halloc]
+  exact (VerifiedModProp.ofRB64Split hC hl).slotAlloc.fuse
 
 /-- Full `QBE IR → RB64 → optLir` AVM soundness for `RB64.compileModuleToVM` (`<= std3`). -/
-theorem compileModuleToVM_sound {M : Module} {cp : CompiledProg}
+public theorem compileModuleToVM_sound {M : Module} {cp : CompiledProg}
     (hc : RB64.compileModuleToVM M = .ok cp)
     {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m m' : Mem 64} {res : Tup Val g.rs}
     (hg : g ∈ M.fns) (hinterp : interpFn M fuel g args m = .ok res m') :
@@ -348,7 +369,7 @@ theorem compileModuleToVM_sound {M : Module} {cp : CompiledProg}
   (compileModuleToVM_verifiedModProp hc).compileSound hg hinterp
 
 /-- Parallel `RB64.compileModuleToVMPar` equals sequential `RB64.compileModuleToVM` (`<= std3`). -/
-theorem compileModuleToVMPar_eq (M : Module) (workers threshold : Nat) :
+public theorem compileModuleToVMPar_eq (M : Module) (workers threshold : Nat) :
     RB64.compileModuleToVMPar M workers threshold = RB64.compileModuleToVM M := by
   unfold RB64.compileModuleToVMPar RB64.compileModuleToVM
   rw [compileModulePar_eq]
@@ -360,7 +381,7 @@ theorem compileModuleToVMPar_eq (M : Module) (workers threshold : Nat) :
 Composes `QbeToRB64.compileModule` (`PR2`+`PR3`) → `RB64.lower` (`PR1`) → `FastInterp.slotAlloc`
 (256-slot alloc + CopyProp) → `FastInterp.fuse` (Fuse + FuseAmode + CleanJmp) → `Pack64.checkPacked`
 + `Pack64VM` (`runPackedSafe`, including `PR4` kernels and `FI-ROAD-6b` chain superops). -/
-theorem compileModuleToVM_runPackedSafe_sound {M : Module} {cp : CompiledProg}
+public theorem compileModuleToVM_runPackedSafe_sound {M : Module} {cp : CompiledProg}
     (hc : RB64.compileModuleToVM M = .ok cp)
     (hvalid : cp.packedValid = true)
     {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m m' : Mem 64} {res : Tup Val g.rs}
@@ -375,41 +396,32 @@ theorem compileModuleToVM_runPackedSafe_sound {M : Module} {cp : CompiledProg}
       let out := runPackedSafe cp.optLir cp.packed hchk
         s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
       out.1 = encTup res ∧ MemRefines out.2 m' := by
-  unfold RB64.compileModuleToVM at hc
-  cases hC : QbeToRB64.compileModule M with
-  | error e => simp only [hC] at hc; cases hc
-  | ok R =>
-    simp only [hC] at hc
-    cases hV : RB64.compileVM R with
-    | error e => simp only [hV] at hc; cases hc
-    | ok cp' =>
-      simp only [hV] at hc
-      cases hc
-      obtain ⟨hRwf, hRcl, _, hRfn⟩ := compileModule_wf hC
-      obtain ⟨idx, rInfo, hRfind, hRget, hRar, _⟩ := hRfn hg
-      obtain ⟨rbSteps, hrbRun⟩ := compileModule_sound hC hg hinterp
-      have hsrc : cp.src = R := (compileVM_shape hRwf hRcl hV).1
-      have hsem : cp.runSem rbSteps g.name (encTup args) m = .done (encTup res) m' := by
-        unfold CompiledProg.runSem
-        rw [hsrc]
-        exact hrbRun
-      have hargsLen : (encTup args).length ≤ rInfo.arity.toNat := by
-        rw [encTup_length, hRar]; exact Nat.le_refl _
-      obtain ⟨oInfo, hchk, hs, hOfind, hOget, hPack⟩ :=
-        compileVM_runPackedSafe_sound hRwf hRcl hV hvalid hRfind hRget hargsLen hmemSz hmemRef hsem
-      exact ⟨idx, oInfo, hchk, hs, hOfind, hOget, hPack⟩
+  obtain ⟨R, hC, hV⟩ := compileModuleToVM_inv hc
+  obtain ⟨hRwf, hRcl, _, hRfn⟩ := compileModule_wf hC
+  obtain ⟨idx, rInfo, hRfind, hRget, hRar, _⟩ := hRfn hg
+  obtain ⟨rbSteps, hrbRun⟩ := compileModule_sound hC hg hinterp
+  have hsrc : cp.src = R := (compileVM_shape hRwf hRcl hV).1
+  have hsem : cp.runSem rbSteps g.name (encTup args) m = .done (encTup res) m' := by
+    unfold CompiledProg.runSem
+    rw [hsrc]
+    exact hrbRun
+  have hargsLen : (encTup args).length ≤ rInfo.arity.toNat := by
+    rw [encTup_length, hRar]; exact Nat.le_refl _
+  obtain ⟨oInfo, hchk, hs, hOfind, hOget, hPack⟩ :=
+    compileVM_runPackedSafe_sound hRwf hRcl hV hvalid hRfind hRget hargsLen hmemSz hmemRef hsem
+  exact ⟨idx, oInfo, hchk, hs, hOfind, hOget, hPack⟩
 
 /-- Proof-carrying end-to-end `QBE IR → RB64 → Pack64VM` compilation artifact bundling the
 `RB64.CompiledProg`, its `VerifiedModProp M cp.optLir`, and its validated `checkPacked = true`
 witness (`<= std3`). -/
-structure VerifiedPack64RB64 (M : Module) : Type where
+public structure VerifiedPack64RB64 (M : Module) : Type where
   cp : CompiledProg
   verified : VerifiedModProp M cp.optLir
   checked : FastInterp.checkPacked cp.optLir cp.packed = true
 
 /-- Compile `M` end-to-end through `RB64` (`QbeToRB64.compileModulePar → RB64.compileVMPar`)
 into a proof-carrying `VerifiedPack64RB64 M` artifact (`<= std3`). -/
-def compileToPack64RB64 (M : Module) (useParallel : Bool := true)
+public def compileToPack64RB64 (M : Module) (useParallel : Bool := true)
     (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) :
     Except String (VerifiedPack64RB64 M) :=
   let ⟨res, hEq⟩ :
@@ -434,7 +446,7 @@ def compileToPack64RB64 (M : Module) (useParallel : Bool := true)
 /-- Every `compileToPack64RB64 M` artifact executes any terminating `FlatInterp.interpFn` call
 soundly on `Pack64VM` (`runPackedSafe`) with identical return words and refined memory (`<= std3`).
 -/
-theorem compileToPack64RB64_sound {M : Module} {vp : VerifiedPack64RB64 M}
+public theorem compileToPack64RB64_sound {M : Module} {vp : VerifiedPack64RB64 M}
     {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m m' : Mem 64} {res : Tup Val g.rs}
     (hg : g ∈ M.fns) (hinterp : interpFn M fuel g args m = .ok res m')
     {mem0 : ByteArray} (hmemSz : mem0.size < USize.size) (hmemRef : MemRefines mem0 m) :

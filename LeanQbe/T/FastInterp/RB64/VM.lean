@@ -52,8 +52,6 @@ structure CompiledProg where
   packed : PackedProg
   /-- Translation-validator result `checkPacked optLir packed`. -/
   packedValid : Bool
-  /-- Uninit-entry liveness gate `packed.dirtyOk` (enables dirty-frame reuse and kernels). -/
-  dirtyOk : Bool
   /-- Lowering window hit statistics collected by `RB64.lowerWithStats`. -/
   windowStats : WindowStats
 
@@ -73,7 +71,6 @@ def compileVM (R : RB64.Prog) : Except LowerError CompiledProg :=
       optLir := optLir
       packed := packed
       packedValid := packedValid
-      dirtyOk := packed.dirtyOk
       windowStats := st
     }
 
@@ -94,7 +91,6 @@ def compileVMPar (R : RB64.Prog) (workers : Nat := 24) (threshold : Nat := 16) :
       optLir := optLir
       packed := packed
       packedValid := packedValid
-      dirtyOk := packed.dirtyOk
       windowStats := st
     }
 
@@ -138,16 +134,16 @@ def isValid (cp : CompiledProg) : Bool :=
   cp.lir.wf && cp.allocLir.wf && cp.optLir.wf &&
   cp.packedValid
 
-/-- Full production readiness check: `isValid` plus `dirtyOk = true`
-(uninit-entry liveness gate). -/
+/-- Full production readiness check (alias for `cp.isValid`; `checkMeta` enforces uninit-entry
+liveness unconditionally). -/
 def isReady (cp : CompiledProg) : Bool :=
-  cp.isValid && cp.dirtyOk
+  cp.isValid
 
 /-- One-line diagnostic summary of an RB64 `CompiledProg`. -/
 def summary (cp : CompiledProg) : String :=
   s!"fns={cp.fnCount} rb64={cp.src.code.size} lir={cp.lir.code.size} " ++
   s!"opt={cp.optLir.code.size} p64B={cp.p64Bytes} cold={cp.coldCount} " ++
-  s!"valid={cp.packedValid} dirtyOk={cp.dirtyOk} wins={cp.windowStats.total}"
+  s!"valid={cp.packedValid} wins={cp.windowStats.total}"
 
 end CompiledProg
 
