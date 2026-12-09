@@ -113,6 +113,8 @@ VM_ENGINE_CHOICES: tuple[str, ...] = (
     "threaded256",
 )
 
+VM_IR_CHOICES: tuple[str, ...] = ("fi", "rb64")
+
 
 def resolve_vm_opt_mode(arch: str, vm_engine: str) -> str:
     """Map `(arch, --vm-engine)` to `'raw'` (unmodified `leanc` C) or legacy `opt_pack64_c` mode."""
@@ -505,8 +507,11 @@ def render_stage_emit_p64_lean(
     suites: list[str],
     bytecode_dir: pathlib.Path,
     meta_json_path: pathlib.Path,
+    vm_ir: str = "fi",
 ) -> str:
     """Render `StageEmitP64.lean` compiling selected C0 suites to validated `.p64` files."""
+    if vm_ir not in VM_IR_CHOICES:
+        raise ValueError(f"Unsupported --vm-ir '{vm_ir}' (expected {'|'.join(VM_IR_CHOICES)})")
     imports = [
         "import LeanQbe.T.FastInterp.Pack64",
         "import LeanQbe.T.FastInterp.ParallelCompile",
@@ -515,6 +520,8 @@ def render_stage_emit_p64_lean(
         "import LeanQbe.T.InlinePlan",
         "import LeanQbe.T.Notation",
     ]
+    if vm_ir == "rb64":
+        imports.append("import LeanQbe.T.FastInterp.RB64")
     if "Collatz" in suites:
         imports += [
             "import LeanQbe.T.Examples.FastInterp.BenchCollatz",
@@ -759,6 +766,28 @@ def stageCecMod : Module :=
             f'"kissat_solve_fi" "{bdir_esc}/kissat.p64")'
         )
 
+    if vm_ir == "rb64":
+        compile_frontend_lean = """  let R ← match LeanQbe.T.FastInterp.QbeToRB64.compileModulePar M with
+    | .ok r => pure r
+    | .error e => throw (IO.userError s!"rb64 compile {name} failed: {reprStr e}")
+  let rb64PrivOk := R.privOk
+  let (P0, wStats) ← match LeanQbe.T.FastInterp.RB64.lowerParWithStats R with
+    | .ok p => pure p
+    | .error e => throw (IO.userError s!"rb64 lower {name} failed: {reprStr e}")
+  let rb64Extra :=
+    ",\\"rb64_insns\\":" ++ toString R.code.size ++
+    ",\\"rb64_priv_ok\\":" ++ (if rb64PrivOk then "true" else "false") ++
+    ",\\"rb64_win_w2\\":" ++ toString wStats.w2 ++
+    ",\\"rb64_win_w2p\\":" ++ toString wStats.w2p ++
+    ",\\"rb64_win_w2pp\\":" ++ toString wStats.w2pp ++
+    ",\\"rb64_win_w3\\":" ++ toString wStats.w3 ++
+    ",\\"rb64_win_w4\\":" ++ toString wStats.w4"""
+    else:
+        compile_frontend_lean = """  let P0 ← match compilePar M with
+    | .ok p => pure p
+    | .error e => throw (IO.userError s!"compile {name} failed: {reprStr e}")
+  let rb64Extra := "" """
+
     uniq_imports = "\n".join(dict.fromkeys(imports))
     return f"""{uniq_imports}
 
@@ -853,10 +882,57 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
 def countSubop (ks : Array StdKernelEntry) (sub : UInt8) : Nat :=
   ks.foldl (fun acc e => if e.desc.subop == sub then acc + 1 else acc) 0
 
+def isAmodeInstr : Instr → Bool
+  | .ld1d .. | .ld4d .. | .ld8d ..
+  | .st1d .. | .st4d .. | .st8d ..
+  | .ld1x .. | .ld4x .. | .ld8x ..
+  | .st1x .. | .st4x .. | .st8x .. => true
+  | _ => false
+
+def isAmodeOp (op : UInt8) : Bool :=
+  op == 4 || op == 18 || op == 22 || op == 66 || op == 95 || op == 102 ||
+  (137 ≤ op && op ≤ 142)
+
+def countColdLdBool (cold : Array Instr) : Nat :=
+  cold.foldl (fun acc ins => match ins with | .ldBool .. => acc + 1 | _ => acc) 0
+
+structure WordCensus where
+  op128 : Nat := 0
+  op129 : Nat := 0
+  op130 : Nat := 0
+  op255 : Nat := 0
+  superTotal : Nat := 0
+  superChain : Nat := 0
+  superSkipDead : Nat := 0
+  amodeWords : Nat := 0
+
+def scanWordCensus (w : ByteArray) : WordCensus := Id.run do
+  let n := w.size / 8
+  let mut pc := 0
+  let mut st : WordCensus := {{}}
+  while pc < n do
+    let op := rdU8 w (pc * 8)
+    match superDescOfOp? op with
+    | some d =>
+      st := {{ st with
+        superTotal := st.superTotal + 1
+        superChain := if d.chain != .none then st.superChain + 1 else st.superChain
+        superSkipDead := if d.skipDead != 0 then st.superSkipDead + 1 else st.superSkipDead
+      }}
+      pc := pc + d.shape.len
+    | none =>
+      st := {{ st with
+        op128 := if op == 128 then st.op128 + 1 else st.op128
+        op129 := if op == 129 then st.op129 + 1 else st.op129
+        op130 := if op == 130 then st.op130 + 1 else st.op130
+        op255 := if op == 255 then st.op255 + 1 else st.op255
+        amodeWords := if isAmodeOp op then st.amodeWords + 1 else st.amodeWords
+      }}
+      pc := pc + 1
+  return st
+
 def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) : IO String := do
-  let P0 ← match compilePar M with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"compile {{name}} failed: {{reprStr e}}")
+{compile_frontend_lean}
   let P := fusePar (slotAllocPar P0)
   let pp := packProg P
   if !(checkPacked P pp) then
@@ -873,14 +949,22 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
        pp2.dirtyOk != pp.dirtyOk then
       throw (IO.userError s!"decodeP64Prog roundtrip mismatch on {{name}}")
   IO.FS.writeBinFile outPath blob
+  let wc := scanWordCensus pp.words
+  let amodeInstrs := P.code.foldl (fun acc ins => if isAmodeInstr ins then acc + 1 else acc) 0
   return "{{\\"stem\\":\\"" ++ name ++ "\\",\\"entry\\":\\"" ++ entrySym ++
-    "\\",\\"fns\\":" ++ toString pp.fns.size ++
+    "\\",\\"vm_ir\\":\\"{vm_ir}\\"" ++
+    ",\\"fns\\":" ++ toString pp.fns.size ++
     ",\\"insns\\":" ++ toString P.code.size ++
     ",\\"words_bytes\\":" ++ toString pp.words.size ++
     ",\\"consts_bytes\\":" ++ toString pp.consts.size ++
     ",\\"cold_count\\":" ++ toString pp.cold.size ++
+    ",\\"cold_op255_words\\":" ++ toString wc.op255 ++
+    ",\\"cold_ldbool\\":" ++ toString (countColdLdBool pp.cold) ++
     ",\\"limb_kernels\\":" ++ toString pp.limbs.size ++
+    ",\\"op128_words\\":" ++ toString wc.op128 ++
+    ",\\"nat_div_kernels\\":" ++ toString wc.op129 ++
     ",\\"std_kernels\\":" ++ toString pp.stdKernels.size ++
+    ",\\"op130_words\\":" ++ toString wc.op130 ++
     ",\\"mem_kernels\\":" ++ toString (countSubop pp.stdKernels 0) ++
     ",\\"limb_add_kernels\\":" ++ toString (countSubop pp.stdKernels 1) ++
     ",\\"scan_kernels\\":" ++ toString (countSubop pp.stdKernels 2) ++
@@ -890,8 +974,14 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
     ",\\"indirect_scan_kernels\\":" ++ toString (countSubop pp.stdKernels 6) ++
     ",\\"sort_shift_kernels\\":" ++ toString (countSubop pp.stdKernels 7) ++
     ",\\"float64_kernels\\":" ++ toString (countSubop pp.stdKernels 8) ++
+    ",\\"add_mul_kernels\\":" ++ toString (countSubop pp.stdKernels 9) ++
+    ",\\"superop_count\\":" ++ toString wc.superTotal ++
+    ",\\"superop_chain_count\\":" ++ toString wc.superChain ++
+    ",\\"superop_skipdead_count\\":" ++ toString wc.superSkipDead ++
+    ",\\"amode_instrs\\":" ++ toString amodeInstrs ++
+    ",\\"amode_words\\":" ++ toString wc.amodeWords ++
     ",\\"dirty_ok\\":" ++ (if pp.dirtyOk then "true" else "false") ++
-    ",\\"p64_bytes\\":" ++ toString blob.size ++ "}}"
+    ",\\"p64_bytes\\":" ++ toString blob.size ++ rb64Extra ++ "}}"
 
 {"".join(wrappers)}
 
@@ -908,7 +998,8 @@ def main : IO UInt32 := do
 
 
 def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str],
-                        work_dir: pathlib.Path, jobs: int, fi_only: bool) -> None:
+                        work_dir: pathlib.Path, jobs: int, fi_only: bool,
+                        vm_ir: str = "fi") -> None:
     """Restore/build missing Lean `.olean`, `.c`, and `.c.o.export` artifacts via `build_bounded.sh`."""
     if not fi_only:
         stg_c0.ensure_export_objs(root, arches, work_dir, jobs=jobs)
@@ -920,6 +1011,8 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
         "LeanQbe.T.InlinePlan",
         "LeanQbe.T.Notation",
     ]
+    if vm_ir == "rb64":
+        need_mods.append("LeanQbe.T.FastInterp.RB64")
     if not fi_only:
         need_mods += ["LeanQbe.T.MainInline", "LeanQbe.T.Driver"]
         for arch in arches:
@@ -971,13 +1064,17 @@ def stage_p64_bytecode_and_loader_c(
     shared_wdir: pathlib.Path,
     jobs: int = 8,
     emit_bin_cache: pathlib.Path | None = None,
+    vm_ir: str = "fi",
 ) -> tuple[pathlib.Path, pathlib.Path, list[dict[str, Any]]]:
     """Emit `.p64` pure-bytecode programs + `FiPack64Loader.c` once for all target arches."""
-    bc_cache = shared_wdir / "bytecode_shared"
+    if vm_ir not in VM_IR_CHOICES:
+        raise ValueError(f"Unsupported --vm-ir '{vm_ir}' (expected {'|'.join(VM_IR_CHOICES)})")
+    ir_sfx = "" if vm_ir == "fi" else f"_{vm_ir}"
+    bc_cache = shared_wdir / f"bytecode_shared{ir_sfx}"
     bc_cache.mkdir(parents=True, exist_ok=True)
     emit_obj_dir = shared_wdir / "emit_obj"
     emit_obj_dir.mkdir(parents=True, exist_ok=True)
-    meta_json = shared_wdir / "p64_meta.json"
+    meta_json = shared_wdir / f"p64_meta{ir_sfx}.json"
     loader_lean = shared_wdir / "FiPack64Loader.lean"
     loader_c = shared_wdir / "FiPack64Loader.c"
 
@@ -1004,17 +1101,17 @@ def stage_p64_bytecode_and_loader_c(
         meta = json.loads(meta_json.read_text(encoding="utf-8"))
         return bc_cache, loader_c, meta
 
-    emit_lean = shared_wdir / "StageEmitP64.lean"
-    emit_c = emit_obj_dir / "StageEmitP64.c"
-    emit_o = emit_obj_dir / "StageEmitP64.o"
-    key = hashlib.sha256(",".join(suites).encode("utf-8")).hexdigest()[:10]
+    emit_lean = shared_wdir / f"StageEmitP64{ir_sfx}.lean"
+    emit_c = emit_obj_dir / f"StageEmitP64{ir_sfx}.c"
+    emit_o = emit_obj_dir / f"StageEmitP64{ir_sfx}.o"
+    key = hashlib.sha256(f"{vm_ir}:{','.join(suites)}".encode("utf-8")).hexdigest()[:10]
     emit_bin = (
-        emit_bin_cache.with_name(f"{emit_bin_cache.name}_p64_{key}")
+        emit_bin_cache.with_name(f"{emit_bin_cache.name}_p64_{vm_ir}_{key}")
         if emit_bin_cache is not None
-        else (emit_obj_dir / f"stage_emit_p64_{key}")
+        else (emit_obj_dir / f"stage_emit_p64_{vm_ir}_{key}")
     )
     emit_lean.write_text(
-        render_stage_emit_p64_lean(enc_fn, dec_fn, suites, bc_cache, meta_json),
+        render_stage_emit_p64_lean(enc_fn, dec_fn, suites, bc_cache, meta_json, vm_ir=vm_ir),
         encoding="utf-8",
     )
 
@@ -1586,6 +1683,7 @@ def stage_fi_arch_bundle(
     vm_flags_mode: str = "auto",
     arm64_mcpu: str = DEFAULT_ARM64_MCPU,
     vm_engine: str = "raw",
+    vm_ir: str = "fi",
     cc_override: str | None = None,
     runner_cc_override: str | None = None,
     opt_flags: str = "",
@@ -1685,6 +1783,7 @@ def stage_fi_arch_bundle(
         "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "arch": arch,
         "git_rev": git_rev,
+        "vm_ir": vm_ir,
         "pure_bytecode_only": True,
         "unmodified_leanc_c": bool(vm_codegen["unmodified_leanc_c"]),
         "opt_pack64_c_invoked": bool(vm_codegen["opt_pack64_c_invoked"]),
@@ -1848,6 +1947,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     ap.add_argument(
+        "--vm-ir",
+        choices=list(VM_IR_CHOICES),
+        default="fi",
+        help="FastInterp compiler frontend IR: fi (default legacy FastInterp.compilePar) or rb64 (RB64-PR0 QbeToRB64.compileModulePar -> RB64.lowerParWithStats)",
+    )
+    ap.add_argument(
         "--arm64-mcpu",
         default=DEFAULT_ARM64_MCPU,
         help=(
@@ -1892,6 +1997,7 @@ def main(argv: list[str] | None = None) -> int:
             "build_suites": stg_c0.expand_build_suites(suites),
             "workloads_count": len(build_3lane_workload_specs(suites)),
             "p64_stems": [st for s in suites for st in SUITE_P64_STEMS[s]],
+            "vm_ir": args.vm_ir,
             "vm_engine": args.vm_engine,
             "vm_opt_modes": {a: resolve_vm_opt_mode(a, args.vm_engine) for a in arches},
             "vm_flags": {
@@ -1912,10 +2018,14 @@ def main(argv: list[str] | None = None) -> int:
         shared_path = pathlib.Path(shared_str)
         shared_path.mkdir(parents=True, exist_ok=True)
         if not args.skip_build:
-            ensure_fi_artifacts(ROOT, arches, suites, shared_path, jobs=args.jobs, fi_only=args.fi_only)
+            ensure_fi_artifacts(
+                ROOT, arches, suites, shared_path, jobs=args.jobs, fi_only=args.fi_only,
+                vm_ir=args.vm_ir,
+            )
 
         bc_cache, loader_c, p64_meta = stage_p64_bytecode_and_loader_c(
-            ROOT, suites, shared_path, jobs=args.jobs, emit_bin_cache=args.emit_bin_cache
+            ROOT, suites, shared_path, jobs=args.jobs, emit_bin_cache=args.emit_bin_cache,
+            vm_ir=args.vm_ir,
         )
 
         for arch in arches:
@@ -1938,6 +2048,7 @@ def main(argv: list[str] | None = None) -> int:
                 vm_flags_mode=args.vm_flags,
                 arm64_mcpu=args.arm64_mcpu,
                 vm_engine=args.vm_engine,
+                vm_ir=args.vm_ir,
                 cc_override=args.cc,
                 runner_cc_override=args.runner_cc,
                 opt_flags=args.opt_flags,
@@ -1955,7 +2066,7 @@ def main(argv: list[str] | None = None) -> int:
                 else f"loop_text={vm_cg['runPackedLoop_text_bytes']}B ({vm_cg['runPackedLoop_l1i_64k_pct']}% of 64K L1i) ind_br={vm_cg['runPackedLoop_indirect_br']}"
             )
             print(
-                f"[staged {arch}] dir={dest} engine={vm_cg.get('vm_opt_mode', args.vm_engine)} "
+                f"[staged {arch}] dir={dest} vm_ir={args.vm_ir} engine={vm_cg.get('vm_opt_mode', args.vm_engine)} "
                 f"suites={len(manifest['suites'])} workloads={len(manifest['workloads'])} "
                 f"binaries={len(manifest['binaries'])} p64={len(manifest['bytecode_programs'])} "
                 f"{hot_desc} selftest='{manifest['host_selftest']}'"
