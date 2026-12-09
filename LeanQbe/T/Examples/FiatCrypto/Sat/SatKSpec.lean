@@ -123,27 +123,18 @@ theorem bvVals_inj : ∀ {xs ys : List (BitVec 64)}, bvVals xs = bvVals ys → x
 
 /-! ## 2. Static Folding Helper Lemmas (`addcOptK` & `prodPairK`) -/
 
-private theorem argIsZero_eq {a : Arg Val i64} (h : argIsZero a = true) :
-    a.val.toNat = 0 := by
-  cases a with
-  | var _ => simp [argIsZero] at h
-  | imm v =>
-    simp only [argIsZero, beq_iff_eq] at h
-    subst h; rfl
+private theorem argIsZero_eq : ∀ {a : Arg Val i64}, argIsZero a = true → a.val.toNat = 0
+  | .var _, h => Bool.noConfusion h
+  | .imm _, h => by rw [beq_iff_eq.mp h]; rfl
 
-private theorem argIsPow32_eq {a : Arg Val i64} (h : argIsPow32 a = true) :
-    a.val.toNat = 2 ^ 32 := by
-  cases a with
-  | var _ => simp [argIsPow32] at h
-  | imm v =>
-    simp only [argIsPow32, beq_iff_eq] at h
-    subst h; decide
+private theorem argIsPow32_eq : ∀ {a : Arg Val i64}, argIsPow32 a = true → a.val.toNat = 2 ^ 32
+  | .var _, h => Bool.noConfusion h
+  | .imm _, h => by rw [beq_iff_eq.mp h]; decide
 
-private theorem argIsFalse_eq {c : Arg Val .bool} (h : argIsFalse c = true) :
-    c.val = false := by
-  cases c with
-  | var _ => simp [argIsFalse] at h
-  | imm b => cases b <;> simp [argIsFalse] at h ⊢
+private theorem argIsFalse_eq : ∀ {c : Arg Val .bool}, argIsFalse c = true → c.val = false
+  | .var _, h => Bool.noConfusion h
+  | .imm false, _ => rfl
+  | .imm true, h => Bool.noConfusion h
 
 theorem shl32_lshr32_mod_div (x : BitVec 64) :
     (x <<< (32 : Nat)).toNat = (2 ^ 32 * x.toNat) % 2 ^ 64 ∧
@@ -214,8 +205,7 @@ theorem addcOptK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace 
   · exact hk _ _
   · split
     · exact hk _ _
-    · dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, vals, Arg.val]
-      exact ⟨rfl, hk _ _⟩
+    · exact ⟨rfl, hk _ _⟩
 
 theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x y : Arg Val i64) (k : Arg Val i64 → Arg Val i64 → Expr Val Cont rs)
@@ -237,8 +227,6 @@ theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
     simp [hprod0]
   · split
     · rename_i hp32
-      dsimp only [i64]
-      t_wp_unfold
       refine hk (.var (y.val <<< (32 : Nat))) (.var (y.val >>> (32 : Nat))) ?_
       have hx32 := argIsPow32_eq hp32
       have ⟨h1, h2⟩ := shl32_lshr32_mod_div y.val
@@ -251,8 +239,6 @@ theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
       exact ⟨h1, h2, hsp⟩
     · split
       · rename_i hp32
-        dsimp only [i64]
-        t_wp_unfold
         refine hk (.var (x.val <<< (32 : Nat))) (.var (x.val >>> (32 : Nat))) ?_
         have hy32 := argIsPow32_eq hp32
         have ⟨h1, h2⟩ := shl32_lshr32_mod_div x.val
@@ -282,15 +268,10 @@ theorem prodPairK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace
   split
   · exact hk _ _
   · split
-    · dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
-      simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨trivial, trivial, hk _ _⟩
+    · exact ⟨rfl, rfl, hk _ _⟩
     · split
-      · dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
-        simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-        exact ⟨trivial, trivial, hk _ _⟩
-      · dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
-        exact ⟨rfl, hk _ _⟩
+      · exact ⟨rfl, rfl, hk _ _⟩
+      · exact ⟨rfl, hk _ _⟩
 
 /-! ## 3. Pure-Model Refinement & DOIT CT Theorems for All `SatK` Combinators -/
 
@@ -499,8 +480,6 @@ theorem selectNK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
   | [], _ :: _, _, hlen, _ => by simp at hlen
   | _ :: _, [], _, hlen, _ => by simp at hlen
   | t :: ts, e :: es, k, hlen, hk => by
-    dsimp only [selectNK]
-    t_wp_unfold
     refine selectNK_spec cond ts es _ (by simp at hlen; exact hlen) fun zs hzl hzb hzv => ?_
     refine hk ((if cond.val then t.val else e.val) :: zs) (by simp [hzl]) ?_ ?_
     · simp only [bvVals_cons, argVals_cons, WS.select', hzb]
@@ -671,10 +650,8 @@ theorem subBorrowK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
       (∀ ds bo, ds.length = as.length → wpGen ObsSem.ct Γ Q X (k ds bo) m tr) →
       wpGen ObsSem.ct Γ Q X (subBorrowK as bs bin k) m tr
   | [], _, _, _, hk => hk _ _ rfl
-  | _ :: as, bs, bin, k, hk => by
-    dsimp only [subBorrowK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
-    exact ⟨rfl, subBorrowK_len_ct as bs.tail _ _ fun ds bo hlen =>
-      hk (_ :: ds) bo (by simp [hlen])⟩
+  | _ :: as, bs, bin, k, hk =>
+    ⟨rfl, subBorrowK_len_ct as bs.tail _ _ fun ds bo hlen => hk (_ :: ds) bo (by simp [hlen])⟩
 
 theorem subBorrowK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -690,9 +667,8 @@ theorem diagonalK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
       (∀ ds, wpGen ObsSem.ct Γ Q X (k ds) m tr) →
       wpGen ObsSem.ct Γ Q X (diagonalK xs k) m tr
   | [], _, hk => hk []
-  | _ :: xs, k, hk => by
-    dsimp only [diagonalK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
-    exact ⟨rfl, diagonalK_ct xs _ fun rest => hk (_ :: _ :: rest)⟩
+  | _ :: xs, _, hk =>
+    ⟨rfl, diagonalK_ct xs _ fun rest => hk (_ :: _ :: rest)⟩
 
 theorem addDiagonalK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} :
@@ -701,9 +677,8 @@ theorem addDiagonalK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
       (∀ ss co, ss.length = 2 * xs.length → wpGen ObsSem.ct Γ Q X (k ss co) m tr) →
       wpGen ObsSem.ct Γ Q X (addDiagonalK acc xs cin k) m tr
   | _, [], _, _, hk => hk _ _ rfl
-  | acc, _ :: xs, cin, k, hk => by
-    dsimp only [addDiagonalK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
-    exact ⟨rfl, addcOptK_ct _ _ cin _ fun s0 c0 =>
+  | acc, _ :: xs, cin, k, hk =>
+    ⟨rfl, addcOptK_ct _ _ cin _ fun s0 c0 =>
       addcOptK_ct _ _ c0 _ fun s1 c1 =>
         addDiagonalK_len_ct acc.tail.tail xs c1 _ fun rest co hlen =>
           hk (s0 :: s1 :: rest) co (by simp [hlen]; omega)⟩
@@ -726,10 +701,8 @@ theorem selectNK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   | [], [], _, _, hk => hk [] rfl
   | [], _ :: _, _, h, _ => by simp at h
   | _ :: _, [], _, h, _ => by simp at h
-  | _ :: ts, _ :: es, k, h, hk => by
-    dsimp only [selectNK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-      Bool.not_false]
-    exact ⟨rfl, selectNK_len_ct cond ts es _ (by simp at h; exact h) fun zs hlen =>
+  | _ :: ts, _ :: es, k, h, hk =>
+    ⟨rfl, selectNK_len_ct cond ts es _ (by simp at h; exact h) fun zs hlen =>
       hk (_ :: zs) (by simp [hlen])⟩
 
 theorem selectNK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
@@ -740,10 +713,8 @@ theorem selectNK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
       wpGen ObsSem.ct Γ Q X (selectNK cond ts es k) m tr
   | [], _, _, hk => hk []
   | _ :: _, [], _, hk => hk []
-  | _ :: ts, _ :: es, k, hk => by
-    dsimp only [selectNK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-      Bool.not_false]
-    exact ⟨rfl, selectNK_ct cond ts es _ fun zs => hk (_ :: zs)⟩
+  | _ :: ts, _ :: es, _, hk =>
+    ⟨rfl, selectNK_ct cond ts es _ fun zs => hk (_ :: zs)⟩
 
 theorem condSubK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
