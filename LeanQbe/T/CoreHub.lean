@@ -526,6 +526,7 @@ public import LeanQbe.T.Std.Containers.GenVec
 public import LeanQbe.T.Std.Containers.Proofs.Arena
 public import LeanQbe.T.Std.Containers.Proofs.BinaryHeap
 public import LeanQbe.T.Std.Containers.Proofs.BitSet
+public import LeanQbe.T.Std.Containers.Proofs.BitSetBase
 public import LeanQbe.T.Std.Containers.Proofs.Cert
 public import LeanQbe.T.Std.Containers.Proofs.HashMap
 public import LeanQbe.T.Std.Containers.Proofs.RingBuf

@@ -1476,6 +1476,7 @@ public import LeanQbe.T.Examples.Sundance.Src.ArrayTheory
 public import LeanQbe.T.Examples.Sundance.Src.BvLower
 public import LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
+public import LeanQbe.T.Examples.Sundance.Src.CdclTBase
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.Driver
 public import LeanQbe.T.Examples.Sundance.Src.DtQuant
@@ -1484,8 +1485,10 @@ public import LeanQbe.T.Examples.Sundance.Src.Ematch
 public import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 public import LeanQbe.T.Examples.Sundance.Src.Header
 public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
+public import LeanQbe.T.Examples.Sundance.Src.KissatBridgeBase
 public import LeanQbe.T.Examples.Sundance.Src.LiraBb
 public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
+public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2Base
 public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
 public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 public import LeanQbe.T.Examples.Sundance.Src.Parser
