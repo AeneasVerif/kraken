@@ -1,0 +1,753 @@
+"""Two-tier JIT/VM non-circularity firewall Rule `[J1]` (`J1-a` through `J1-e`)."""
+
+from __future__ import annotations
+
+import collections
+import json
+import os
+import re
+import tomllib
+from collections.abc import Callable, Mapping, Set as AbstractSet
+from pathlib import Path
+
+from lean_imports import (
+    ImportStmt,
+    _map_fork_or_inline,
+    list_lean_file_strs,
+    rel_path_to_mod,
+    run_git,
+    strip_lean_code,
+)
+
+from .allowlists import (
+    J1_BANNED_TOKEN_RE,
+    J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES,
+    J1_NATIVE_DECIDE_ALLOWLIST,
+    J1_PEDAGOGICAL_BASELINE_DIRS,
+    J1_TIER0_EXCLUDED_SUBDIRS,
+    J1_TIER0_ROOTS,
+    J1_TIER0_TOP_FILES,
+    J1_TIER1_ROOTS,
+    J1_TOKEN_SCAN_EXCLUDED_FILES,
+    J1_TOKEN_SCAN_EXCLUDED_PREFIXES,
+)
+from .models import Violation, load_imports, root_prefix
+from .rules_modsys import _reverse_bfs_reach, _shortest_chain_from_imps
+
+_SKIP_DIR_PARTS = frozenset({".lake", ".git", "archive", "third_party"})
+_TIER1_PKG_ROOTS = (
+    "native/",
+    "attest/",
+    "bv_decide_qbe/",
+    "sundance_tactic/",
+    "tier1/",
+    "bench/grind_checkers/",
+)
+_TIER1_SRC_SUBDIRS = ("Test/", "field/")
+_TIER0_OR_STD_MOD_PREFIXES = (
+    "LeanQbe.",
+    "LeanQbeAmd64",
+    "LeanQbeArm64",
+    "LeanQbeBootstrap0",
+    "LeanQbeClaims",
+    "LeanQbeBedrock2",
+    "LeanQbeTest",
+    "LeanQbeBootstrap0Test",
+    "Kraken",
+    "Main",
+    "Att2Intel",
+    "Bedrock2C",
+    "Init",
+    "Std",
+    "Lean",
+)
+_FORBIDDEN_LAKE_PREFIXES_LOWER = (
+    "leanqbe_native",
+    "leanqbe_attest",
+    "leanqbenative",
+    "leanqbeattest",
+    "tier1",
+    "bao1xattest",
+    "sundance_tactic",
+    "sundancetactic",
+    "bv_decide_qbe",
+    "bvdecideqbe",
+)
+_FORBIDDEN_SRC_DIRS = (
+    "native",
+    "attest",
+    "tier1",
+    "bv_decide_qbe",
+    "sundance_tactic",
+    "examples",
+    "bench",
+)
+_J1_FORBIDDEN_MOD_RE = re.compile(
+    r"^(?:"
+    + "|".join(re.escape(p) for p in J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES)
+    + r")(?:\.|$)"
+)
+_TEST_MOD_RE = re.compile(r"^(?:LeanQbeTest|LeanQbeBootstrap0Test)(?:\.|$)")
+_WORDLOOP_EXEC_RE = re.compile(r"^WordLoopExec(?:\.|$)")
+_BANNED_PRE_BYTES_RE = re.compile(
+    rb"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit|\+native"
+)
+_PREWARM_ROOT_PFX = ""
+
+
+def _parse_imports_worker(rel: str) -> list[ImportStmt]:
+    """Worker: parse header imports for `rel` under `_PREWARM_ROOT_PFX`."""
+    return load_imports(_PREWARM_ROOT_PFX + rel, {})
+
+
+def _prewarm_imports(
+    pfx: str, rel_files: list[str], cache: dict[str, list[ImportStmt]]
+) -> None:
+    """Populate `cache` for uncached files, using fork parallelism for large batches."""
+    global _PREWARM_ROOT_PFX
+    missing = [r for r in rel_files if (pfx + r) not in cache and not _is_lakefile_lean(r)]
+    if not missing:
+        return
+    if len(missing) < 512:
+        for rel in missing:
+            load_imports(pfx + rel, cache)
+        return
+    prev_pfx = _PREWARM_ROOT_PFX
+    _PREWARM_ROOT_PFX = pfx
+    try:
+        parsed = _map_fork_or_inline(_parse_imports_worker, missing, threshold=512, chunksize=128)
+    finally:
+        _PREWARM_ROOT_PFX = prev_pfx
+    for rel, imps in zip(missing, parsed):
+        cache[pfx + rel] = imps
+
+
+def _is_active_path(rel: str) -> bool:
+    """Return True if `rel` has no ignored build/VCS/archive directory component."""
+    return not any(part in _SKIP_DIR_PARTS for part in rel.split("/"))
+
+
+def _is_lakefile_lean(rel: str) -> bool:
+    """Return True if `rel` is a Lake build script rather than a Lean module."""
+    return rel == "lakefile.lean" or rel.endswith("/lakefile.lean")
+
+
+def _is_under_dirs(rel: str, dirs: tuple[str, ...]) -> bool:
+    """Return True if `rel` resides inside any relative directory in `dirs`."""
+    return any(rel == d or rel.startswith(d + "/") for d in dirs)
+
+
+def _matches_mod_prefix(mod: str, prefixes: tuple[str, ...]) -> bool:
+    """Return True if `mod` equals or is a submodule of any prefix in `prefixes`."""
+    return any(mod == pfx or mod.startswith(pfx + ".") for pfx in prefixes)
+
+
+def _discover_lean_in_dirs(root: Path, dirs: tuple[str, ...]) -> list[str]:
+    """List repo-relative active `.lean` files under existing directories in `dirs`."""
+    pfx = root_prefix(root)
+    present = tuple(d for d in dirs if os.path.isdir(pfx + d) and not os.path.islink(pfx + d))
+    if not present:
+        return []
+    rels = list_lean_file_strs(
+        root,
+        *present,
+        excludes=(".lake", ".git", "archive", "third_party"),
+    )
+    return [r for r in rels if _is_active_path(r)]
+
+
+def _discover_tier0_files(
+    root: Path, modsys_files: list[str] | None
+) -> list[str]:
+    """Collect all Tier-0 `.lean` paths under `root` (including excluded Wave-1 subdirs)."""
+    pfx = root_prefix(root)
+    if modsys_files is None:
+        seen = set(_discover_lean_in_dirs(root, (*J1_TIER0_ROOTS, "Claims")))
+    else:
+        seen = set(modsys_files)
+        extra_dirs = ("Kraken", "LeanQbe/Bedrock2", "Claims", *J1_TIER0_EXCLUDED_SUBDIRS)
+        seen.update(_discover_lean_in_dirs(root, extra_dirs))
+    for rel in J1_TIER0_TOP_FILES:
+        if os.path.isfile(pfx + rel):
+            seen.add(rel)
+    with os.scandir(root) as entries:
+        for entry in entries:
+            if (
+                entry.name.startswith("Main")
+                and entry.name.endswith(".lean")
+                and entry.is_file(follow_symlinks=False)
+            ):
+                seen.add(entry.name)
+    return sorted(seen, key=lambda s: s.split("/"))
+
+
+def _discover_tier1_files(root: Path) -> list[str]:
+    """Collect all Tier-1 and `native/` `.lean` paths under `root`."""
+    return _discover_lean_in_dirs(root, (*J1_TIER1_ROOTS, "native"))
+
+
+def _safe_tier1_mod(mod: str) -> str | None:
+    """Filter out derived module names that could shadow Tier-0 or Lean core roots."""
+    if not mod:
+        return None
+    for pfx in _TIER0_OR_STD_MOD_PREFIXES:
+        root_name = pfx.rstrip(".")
+        if mod == root_name or mod.startswith(root_name + "."):
+            return None
+    return mod
+
+
+def _tier1_rel_candidates(rel: str) -> list[str]:
+    """Return plausible Lake module names for a Tier-1 or `native/` source path."""
+    cands: list[str] = [rel_path_to_mod(rel)]
+    for pkg_pfx in _TIER1_PKG_ROOTS:
+        if rel.startswith(pkg_pfx):
+            sub = rel[len(pkg_pfx) :]
+            cands.append(rel_path_to_mod(sub))
+            for sd in _TIER1_SRC_SUBDIRS:
+                if sub.startswith(sd):
+                    cands.append(rel_path_to_mod(sub[len(sd) :]))
+            return [m for m in (_safe_tier1_mod(c) for c in cands) if m is not None]
+    if rel.startswith("examples/"):
+        parts = rel.split("/")
+        if len(parts) >= 3:
+            cands.append(rel_path_to_mod("/".join(parts[2:])))
+            if parts[1] == "_common" and len(parts) >= 5 and parts[2] == "host":
+                cands.append(rel_path_to_mod("/".join(parts[4:])))
+    return [m for m in (_safe_tier1_mod(c) for c in cands) if m is not None]
+
+
+def _collect_tier1_source_mods(tier1_files: list[str]) -> set[str]:
+    """Derive all module names defined inside `J1_TIER1_ROOTS` and `native/`."""
+    mods: set[str] = set()
+    for rel in tier1_files:
+        if _is_lakefile_lean(rel):
+            continue
+        mods.update(_tier1_rel_candidates(rel))
+    return mods
+
+
+def _scan_j1_tokens_one(args: tuple[str, str, AbstractSet[str]]) -> list[Violation]:
+    """Scan one `.lean` file for banned compiler-trust / incomplete proof tokens."""
+    root_str, rel, allowed_toks = args
+    full_str = os.path.join(root_str, rel)
+    if not os.path.isfile(full_str):
+        return []
+    with open(full_str, "rb") as fh:
+        raw_bytes = fh.read()
+    if not _BANNED_PRE_BYTES_RE.search(raw_bytes):
+        return []
+    cleaned = strip_lean_code(raw_bytes.decode("utf-8"))
+    if not J1_BANNED_TOKEN_RE.search(cleaned):
+        return []
+    cleaned_lines = cleaned.splitlines()
+    viols: list[Violation] = []
+    seen_hits: set[tuple[int, str]] = set()
+    for match in J1_BANNED_TOKEN_RE.finditer(cleaned):
+        tok = " ".join(match.group(0).split())
+        if tok in allowed_toks:
+            continue
+        lineno = cleaned.count("\n", 0, match.start()) + 1
+        if (lineno, tok) in seen_hits:
+            continue
+        seen_hits.add((lineno, tok))
+        snippet = (
+            cleaned_lines[lineno - 1].strip()[:90]
+            if 1 <= lineno <= len(cleaned_lines)
+            else tok
+        )
+        viols.append(
+            Violation(
+                leak_id="J1",
+                file=rel,
+                line=lineno,
+                module="",
+                kind="j1-banned-eval-token",
+                detail=f"forbidden token `{tok}` in `{snippet}`",
+            )
+        )
+    return viols
+
+
+def _check_j1b_tokens(
+    root: Path,
+    candidate_files: list[str],
+    allowlist: AbstractSet[str],
+) -> list[Violation]:
+    """[J1-b] Ban `native_decide`/`bv_decide`/`ofReduce*`/`trustCompiler`/`sorry`/`admit`."""
+    root_str = os.fspath(root)
+    work_items: list[tuple[str, str, AbstractSet[str]]] = []
+    for rel in candidate_files:
+        if _is_lakefile_lean(rel):
+            continue
+        if rel.startswith(J1_TOKEN_SCAN_EXCLUDED_PREFIXES) or rel in J1_TOKEN_SCAN_EXCLUDED_FILES:
+            continue
+        allowed = frozenset({"native_decide"}) if rel in allowlist else frozenset()
+        work_items.append((root_str, rel, allowed))
+    out: list[Violation] = []
+    for file_viols in _map_fork_or_inline(
+        _scan_j1_tokens_one, work_items, threshold=64, chunksize=128
+    ):
+        out.extend(file_viols)
+    return out
+
+
+def _discover_toolchains_and_lakefiles(root: Path) -> tuple[list[str], list[str]]:
+    """Collect active repo-relative `lean-toolchain` and `lakefile.{toml,lean}` paths."""
+    res = run_git(
+        root,
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "lean-toolchain",
+        "**/lean-toolchain",
+        "lakefile.toml",
+        "lakefile.lean",
+        "**/lakefile.toml",
+        "**/lakefile.lean",
+        text=False,
+    )
+    toolchains: set[str] = set()
+    lakefiles: set[str] = set()
+    if res.returncode == 0:
+        for raw_b in res.stdout.split(b"\0"):
+            if not raw_b:
+                continue
+            rel = raw_b.decode("utf-8")
+            if not _is_active_path(rel):
+                continue
+            name = rel.rsplit("/", 1)[-1]
+            if name == "lean-toolchain":
+                toolchains.add(rel)
+            elif name in ("lakefile.toml", "lakefile.lean"):
+                lakefiles.add(rel)
+        return sorted(toolchains), sorted(lakefiles)
+
+    root_str = os.fspath(root)
+    for dirpath, dirnames, filenames in os.walk(root_str, followlinks=False):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in _SKIP_DIR_PARTS and not os.path.islink(os.path.join(dirpath, d))
+        )
+        rel_dir = os.path.relpath(dirpath, root_str).replace(os.sep, "/")
+        for fname in filenames:
+            if fname not in ("lean-toolchain", "lakefile.toml", "lakefile.lean"):
+                continue
+            fpath = os.path.join(dirpath, fname)
+            if os.path.islink(fpath):
+                continue
+            rel = fname if rel_dir == "." else f"{rel_dir}/{fname}"
+            if fname == "lean-toolchain":
+                toolchains.add(rel)
+            else:
+                lakefiles.add(rel)
+    return sorted(toolchains), sorted(lakefiles)
+
+
+def _check_j1d_toolchain_parity(root: Path) -> list[Violation]:
+    """[J1-d] Enforce byte-for-byte `lean-toolchain` parity across all repo packages."""
+    toolchains, lakefiles = _discover_toolchains_and_lakefiles(root)
+    if not toolchains:
+        return []
+    root_tc = root / "lean-toolchain"
+    if not root_tc.is_file():
+        return [
+            Violation(
+                leak_id="J1",
+                file="lean-toolchain",
+                line=1,
+                module="",
+                kind="j1-missing-root-toolchain",
+                detail="missing root `lean-toolchain` while subpackage toolchains exist",
+            )
+        ]
+
+    expected = root_tc.read_bytes()
+    expected_str = expected.decode("utf-8", errors="replace").strip()
+    tc_set = set(toolchains)
+    viols: list[Violation] = []
+    for rel in toolchains:
+        if rel == "lean-toolchain":
+            continue
+        actual = (root / rel).read_bytes()
+        if actual != expected:
+            actual_str = actual.decode("utf-8", errors="replace").strip()
+            viols.append(
+                Violation(
+                    leak_id="J1",
+                    file=rel,
+                    line=1,
+                    module="",
+                    kind="j1-toolchain-mismatch",
+                    detail=(
+                        f"lean-toolchain `{actual_str}` differs byte-for-byte from "
+                        f"root `{expected_str}`"
+                    ),
+                )
+            )
+    for lake_rel in lakefiles:
+        if lake_rel in ("lakefile.toml", "lakefile.lean"):
+            continue
+        pkg_dir = lake_rel.rsplit("/", 1)[0]
+        expected_sub_tc = f"{pkg_dir}/lean-toolchain"
+        if expected_sub_tc not in tc_set and not (root / expected_sub_tc).is_file():
+            viols.append(
+                Violation(
+                    leak_id="J1",
+                    file=expected_sub_tc,
+                    line=1,
+                    module="",
+                    kind="j1-missing-subpkg-toolchain",
+                    detail=(
+                        f"subpackage `{pkg_dir}/` declares `{lake_rel}` without "
+                        "matching `lean-toolchain`"
+                    ),
+                )
+            )
+    return viols
+
+
+def _is_forbidden_lake_target(name: str) -> bool:
+    """Return True if a Lake target/module name refers to TCB-Attest/Native or Tier 1."""
+    clean = name.strip().rstrip(".+")
+    if _matches_mod_prefix(clean, J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES):
+        return True
+    low = clean.lower()
+    return any(
+        low == pfx or low.startswith((pfx + ".", pfx + "_", pfx + "-"))
+        for pfx in _FORBIDDEN_LAKE_PREFIXES_LOWER
+    )
+
+
+def _is_forbidden_src_dir(src_dir: str) -> bool:
+    """Return True if `srcDir` points into TCB-Attest/Native or Tier-1 directories."""
+    clean = src_dir.strip().strip("/")
+    return any(clean == d or clean.startswith(d + "/") for d in _FORBIDDEN_SRC_DIRS)
+
+
+def _find_line(text: str, *needles: str) -> int:
+    """Return first 1-based line number containing any non-empty needle, else 1."""
+    for needle in needles:
+        if not needle:
+            continue
+        for idx, line in enumerate(text.splitlines(), 1):
+            if needle in line:
+                return idx
+    return 1
+
+
+def _check_j1e_root_lakefile(root: Path) -> list[Violation]:
+    """[J1-e] Guard root `lakefile.toml` against `[[require]]` or TCB/Tier-1 targets."""
+    viols: list[Violation] = []
+    lake_path = root / "lakefile.toml"
+    if not lake_path.is_file():
+        if (root / "LeanQbe.lean").is_file():
+            viols.append(
+                Violation(
+                    leak_id="J1",
+                    file="lakefile.toml",
+                    line=1,
+                    module="",
+                    kind="j1-missing-root-lakefile",
+                    detail="missing root `lakefile.toml`",
+                )
+            )
+        return viols
+
+    txt = lake_path.read_text(encoding="utf-8")
+    data = tomllib.loads(txt)
+    for req in data.get("require", ()):
+        rname = req.get("name", "<unknown>") if isinstance(req, dict) else str(req)
+        viols.append(
+            Violation(
+                leak_id="J1",
+                file="lakefile.toml",
+                line=_find_line(txt, str(rname), "[[require]]"),
+                module=str(rname),
+                kind="j1-root-lakefile-require",
+                detail=(
+                    f"root `lakefile.toml` must declare zero `[[require]]` entries "
+                    f"(found `{rname}`)"
+                ),
+            )
+        )
+
+    for tgt in data.get("defaultTargets", ()):
+        tgt_s = str(tgt)
+        if _is_forbidden_lake_target(tgt_s):
+            viols.append(
+                Violation(
+                    leak_id="J1",
+                    file="lakefile.toml",
+                    line=_find_line(txt, tgt_s, "defaultTargets"),
+                    module=tgt_s,
+                    kind="j1-root-default-target",
+                    detail=(
+                        f"root `defaultTargets` includes forbidden TCB/Tier-1 "
+                        f"target `{tgt_s}`"
+                    ),
+                )
+            )
+
+    for section in ("lean_lib", "lean_exe"):
+        for entry in data.get(section, ()):
+            if not isinstance(entry, dict):
+                continue
+            ename = str(entry.get("name", ""))
+            src_dir = str(entry.get("srcDir", ""))
+            refs = [
+                ename,
+                str(entry.get("root", "")),
+                *(str(x) for x in entry.get("roots", ())),
+                *(str(x) for x in entry.get("globs", ())),
+            ]
+            bad_ref = next((r for r in refs if r and _is_forbidden_lake_target(r)), None)
+            bad_src = bool(src_dir and _is_forbidden_src_dir(src_dir))
+            if bad_ref is not None or bad_src:
+                why = f"`srcDir = {src_dir!r}`" if bad_src else f"target `{bad_ref}`"
+                viols.append(
+                    Violation(
+                        leak_id="J1",
+                        file="lakefile.toml",
+                        line=_find_line(txt, ename, bad_ref or "", src_dir, f"[[{section}]]"),
+                        module=ename,
+                        kind="j1-root-lakefile-tier1-target",
+                        detail=(
+                            f"root `lakefile.toml` `[[{section}]]` `{ename}` exposes "
+                            f"TCB/Tier-1 {why}"
+                        ),
+                    )
+                )
+
+    manifest_path = root / "lake-manifest.json"
+    if manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        pkgs = manifest.get("packages", [])
+        if pkgs:
+            viols.append(
+                Violation(
+                    leak_id="J1",
+                    file="lake-manifest.json",
+                    line=1,
+                    module="",
+                    kind="j1-root-manifest-packages",
+                    detail=(
+                        f"root `lake-manifest.json` must keep `packages = []` "
+                        f"(found {len(pkgs)} package(s))"
+                    ),
+                )
+            )
+    return viols
+
+
+def _collect_reach_violations(
+    targets: AbstractSet[str],
+    graph_rels: list[str],
+    check_rels: list[str],
+    imps_by_rel: Mapping[str, list[ImportStmt]],
+    mods_for_rel: Callable[[str], list[str]],
+    emit_for_hit: Callable[[str, ImportStmt, str, list[str]], Violation],
+) -> list[Violation]:
+    """Build reverse-import adjacency for `graph_rels` and emit violations for `check_rels`."""
+    if not targets:
+        return []
+    rev_adj: dict[str, list[str]] = collections.defaultdict(list)
+    for rel in graph_rels:
+        mods = mods_for_rel(rel)
+        for imp in imps_by_rel[rel]:
+            for mod in mods:
+                rev_adj[imp.module].append(mod)
+    dist = _reverse_bfs_reach(targets, rev_adj)
+    out: list[Violation] = []
+    for rel in check_rels:
+        hit = _shortest_chain_from_imps(imps_by_rel[rel], dist)
+        if hit is not None:
+            first_imp, sink, chain = hit
+            out.append(emit_for_hit(rel, first_imp, sink, chain))
+    return out
+
+
+def _check_j1a_and_j1c_imports(
+    tier0_all: list[str],
+    tier0_checked: list[str],
+    verified_tier1: list[str],
+    tier1_source_mods: AbstractSet[str],
+    pfx: str,
+    cache: dict[str, list[ImportStmt]],
+    mod_by_rel: Mapping[str, str] | None,
+) -> list[Violation]:
+    """Enforce `[J1-a]` Tier-0->Tier-1 import ban and `[J1-c]` test/WordLoopExec isolation."""
+    j1a_targets: set[str] = set()
+    test_targets: set[str] = set()
+    wl_targets: set[str] = set()
+    imps_by_rel: dict[str, list[ImportStmt]] = {}
+    t0_mods_all = [r for r in tier0_all if not _is_lakefile_lean(r)]
+    t0_mods_checked = [r for r in tier0_checked if not _is_lakefile_lean(r)]
+    checked_set = set(t0_mods_checked)
+    forbid_match = _J1_FORBIDDEN_MOD_RE.match
+    test_match = _TEST_MOD_RE.match
+    wl_match = _WORDLOOP_EXEC_RE.match
+
+    for rel in t0_mods_all:
+        imps = load_imports(pfx + rel, cache)
+        imps_by_rel[rel] = imps
+        is_checked = rel in checked_set
+        is_test_dir = rel.startswith(("LeanQbeTest/", "LeanQbeBootstrap0Test/"))
+        for imp in imps:
+            m = imp.module
+            if forbid_match(m) or m in tier1_source_mods:
+                j1a_targets.add(m)
+            if is_checked:
+                if wl_match(m):
+                    wl_targets.add(m)
+                if not is_test_dir and test_match(m):
+                    test_targets.add(m)
+
+    for rel in verified_tier1:
+        imps = load_imports(pfx + rel, cache)
+        imps_by_rel[rel] = imps
+        for imp in imps:
+            if wl_match(imp.module):
+                wl_targets.add(imp.module)
+
+    if not (j1a_targets or test_targets or wl_targets):
+        return []
+
+    def _t0_mods(rel: str) -> list[str]:
+        mod = (
+            mod_by_rel[rel]
+            if (mod_by_rel is not None and rel in mod_by_rel)
+            else rel_path_to_mod(rel)
+        )
+        return [mod]
+
+    t1_set = set(verified_tier1)
+
+    def _wl_mods(rel: str) -> list[str]:
+        if rel in t1_set:
+            return _tier1_rel_candidates(rel) or [rel_path_to_mod(rel)]
+        return _t0_mods(rel)
+
+    nontest_checked = [
+        rel
+        for rel in t0_mods_checked
+        if not rel.startswith(("LeanQbeTest/", "LeanQbeBootstrap0Test/"))
+    ]
+    wl_rels = sorted([*t0_mods_checked, *verified_tier1], key=lambda s: s.split("/"))
+
+    violations: list[Violation] = []
+    violations.extend(
+        _collect_reach_violations(
+            j1a_targets,
+            t0_mods_all,
+            t0_mods_checked,
+            imps_by_rel,
+            _t0_mods,
+            lambda rel, imp, sink, chain: Violation(
+                leak_id="J1",
+                file=rel,
+                line=imp.line,
+                module=sink,
+                kind="j1-tier0-to-tier1-import",
+                detail=(
+                    f"Tier-0 module reaches forbidden TCB/Tier-1 `{sink}` "
+                    f"(via `{rel}:{imp.line} -> {' -> '.join(chain)}`)"
+                ),
+            ),
+        )
+    )
+    violations.extend(
+        _collect_reach_violations(
+            test_targets,
+            nontest_checked,
+            nontest_checked,
+            imps_by_rel,
+            _t0_mods,
+            lambda rel, imp, sink, chain: Violation(
+                leak_id="J1",
+                file=rel,
+                line=imp.line,
+                module=sink,
+                kind=(
+                    "j1-claims-to-test-import"
+                    if rel.startswith(("LeanQbe/Claims/", "Claims/", "LeanQbeClaims"))
+                    else "j1-leanqbe-to-test-import"
+                ),
+                detail=(
+                    f"{'LeanQbe/Claims' if rel.startswith(('LeanQbe/Claims/', 'Claims/', 'LeanQbeClaims')) else 'Tier-0 LeanQbe'} "
+                    f"module reaches test module `{sink}` (via `{' -> '.join(chain)}`)"
+                ),
+            ),
+        )
+    )
+    violations.extend(
+        _collect_reach_violations(
+            wl_targets,
+            wl_rels,
+            wl_rels,
+            imps_by_rel,
+            _wl_mods,
+            lambda rel, imp, sink, chain: Violation(
+                leak_id="J1",
+                file=rel,
+                line=imp.line,
+                module=sink,
+                kind="j1-wordloop-exec-import",
+                detail=(
+                    f"Tier-0/verified Tier-1 module reaches `native_decide` baseline "
+                    f"`{sink}` (via `{' -> '.join(chain)}`)"
+                ),
+            ),
+        )
+    )
+    return violations
+
+
+def check_j1_jit_tier_firewall(
+    root: Path,
+    cache: dict[str, list[ImportStmt]],
+    *,
+    modsys_files: list[str] | None = None,
+    excluded_subdirs: tuple[str, ...] | None = None,
+    native_decide_allowlist: AbstractSet[str] | None = None,
+    mod_by_rel: Mapping[str, str] | None = None,
+) -> tuple[list[str], list[Violation]]:
+    """Enforce Rule `[J1]` (`J1-a`..`J1-e`) Tier-0/TCB-Attest/Tier-1 non-circularity."""
+    pfx = root_prefix(root)
+    eff_excl = J1_TIER0_EXCLUDED_SUBDIRS if excluded_subdirs is None else excluded_subdirs
+    eff_nd_allow = (
+        J1_NATIVE_DECIDE_ALLOWLIST
+        if native_decide_allowlist is None
+        else native_decide_allowlist
+    )
+
+    tier0_all = _discover_tier0_files(root, modsys_files)
+    tier1_all = _discover_tier1_files(root)
+    _prewarm_imports(pfx, [*tier0_all, *tier1_all], cache)
+
+    tier0_checked = [r for r in tier0_all if not _is_under_dirs(r, eff_excl)]
+    verified_tier1 = [
+        r
+        for r in tier1_all
+        if not _is_lakefile_lean(r) and not _is_under_dirs(r, J1_PEDAGOGICAL_BASELINE_DIRS)
+    ]
+    tier1_source_mods = _collect_tier1_source_mods(tier1_all)
+
+    violations = _check_j1a_and_j1c_imports(
+        tier0_all,
+        tier0_checked,
+        verified_tier1,
+        tier1_source_mods,
+        pfx,
+        cache,
+        mod_by_rel,
+    )
+    all_scan_files = sorted(set(tier0_all) | set(tier1_all), key=lambda s: s.split("/"))
+    violations.extend(_check_j1b_tokens(root, all_scan_files, eff_nd_allow))
+    violations.extend(_check_j1d_toolchain_parity(root))
+    violations.extend(_check_j1e_root_lakefile(root))
+    return all_scan_files, violations
