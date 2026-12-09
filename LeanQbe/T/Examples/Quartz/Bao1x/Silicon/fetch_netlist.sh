@@ -2,9 +2,10 @@
 # Fetch or locate the external Baochip-1x taped-out gate-level netlist (`vex-redacted-clean.v`)
 # and verify its pinned SHA-256 digest against `CellLibAudit.sha256_vexRedactedClean`.
 #
-# Note: All Lean modules under `LeanQbe/T/Examples/Quartz/Bao1x/` compile by default via
-# `lake build` WITHOUT this netlist present on disk. Only running the live direct-to-silicon
-# Native CEC executables (`lake env lean --run .../Baochip1xWholeCec.lean`, etc.) reads it.
+# Note: All Lean modules under `LeanQbe/T/Examples/Quartz/Bao1x/` (and default targets of
+# `Bao1x/Netlist/`) compile via `lake build` WITHOUT this netlist present on disk. Only building
+# the opt-in live whole-chip theorem (`cd LeanQbe/T/Examples/Quartz/Bao1x/Netlist && ./check.sh`
+# or `lake build LiveWholeChip`) reads it and verifies its SHA-256 in pure Lean (fail-closed).
 #
 # Usage:
 #   BAOCHIP_NETLIST_URL="https://..." ./fetch_netlist.sh [DEST_DIR]
