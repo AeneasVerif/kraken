@@ -736,7 +736,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
             "LeanQbe/T/Examples/Quartz/Bao1x/Netlist.lean",
             "LeanQbe/T/Examples/Quartz/Bao1x/NetlistExtra/Outside.lean",
             "LeanQbe/T/Examples/Quartz/Bao1x/Sibling.lean",
-            "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Clean.lean",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Verify/Clean.lean",
             "LeanQbe/T/Examples/Quartz/Other/Netlist/Outside.lean",
         ]
         expected_m5 = {
@@ -786,7 +786,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
                         "public meta import Lean\n"
                     ),
                     "LeanQbe/T/Examples/Quartz/Bao1x/Sibling.lean": "module\n",
-                    "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Clean.lean": "module\n",
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/Clean.lean": "module\n",
                     "LeanQbe/T/Examples/Quartz/Other/Netlist/Outside.lean": "module\n",
                 },
             )

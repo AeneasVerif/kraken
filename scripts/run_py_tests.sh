@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fast zero-Lake Python unittest runner for LeanQbe dark and tooling test suites.
 #
-# Suites (156 tests without optional matplotlib):
+# Suites (175 tests without optional matplotlib):
 #   fi_v6           scripts/tests (test_*.py)                  -- FastInterp V6 & C shim tests
 #   perf            scripts/perf (test_*.py)                   -- dark PR-CLEAN-5 suite
 #   cec             tools/cec (test_*.py)                      -- dark PR-CLEAN-5 suite
@@ -135,7 +135,7 @@ done
 collect_scripts_core_modules() {
   # Schedule known slowest core test files first to minimize parallel tail latency,
   # then remaining top-level `scripts/test_*.py` files in descending byte-size order.
-  local -a priority=(test_preflight_guards test_l2_train_tools test_infra_speedup)
+  local -a priority=(test_opt_pack64_c test_check_pack64_vm test_l2_train_tools test_infra_speedup test_preflight_guards test_param_firewall)
   local -a rest=()
   local f mod p skip
   for p in "${priority[@]}"; do
