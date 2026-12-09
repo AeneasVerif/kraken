@@ -394,7 +394,7 @@ public theorem propInnerInv_set_srch {mode : PropSearchMode} {F0 : CNF Nat}
         exact h0 (List.mem_cons_of_mem _ hm)
     have hdel_ne_cr : ∀ j < st'.di.toNat / 3,
         (vs'.delayed[3 * j + 2]?.getD 0#32).toNat ≠ cref.toNat := fun j hj heq => by
-      dsimp only [vs', ArrVals.set] at heq
+      simp only [vs', arrset_simp] at heq
       have h0 := inv.del_not_rem j hj
       rw [hrem_step, heq] at h0
       exact h0 (List.mem_cons_self ..)
@@ -412,10 +412,12 @@ public theorem propInnerInv_set_srch {mode : PropSearchMode} {F0 : CNF Nat}
         have har_len' : (vs.arena.set (cref.toNat + 1) nsrch).length = h.arena_cap.toNat := by
           simp [List.length_set]; exact inv.lens .arena (by decide)
         propArrLensOk_set inv.lens (a := .arena) (xs := vs.arena.set (cref.toNat + 1) nsrch)
-          (by dsimp only [expectedArrLen]; exact har_len')
+          (by rw [expectedArrLen_arena]; exact har_len')
       unowned := fun a ha => by
-        have hu := inv.unowned a ha
-        cases a <;> first | exact False.elim (ha (by decide)) | exact hu
+        dsimp only [vs']
+        rw [ArrVals.get_set_ne_get vs (a := .arena) (b := a)
+          (fun he => ha (by subst he; decide)) (vs.arena.set (cref.toNat + 1) nsrch)]
+        exact inv.unowned a ha
       nw := hnw_ar
       nd := hnd'
       srch_ok := hsrch'
@@ -520,7 +522,7 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
     · rwa [← h3]
   have ⟨ha', hperm', hsrch', hnd', hrefs_eq, hself3, hself4, hother_slots, hdisj⟩ :=
     arena_swap_watched_preserves (repl := repl) inv.nw.arena inv.srch_ok inv.nd hcref_ref hri
-      (by dsimp only [emptyWatchArrs, ArrVals.set, ArrVals.get]; rw [hrep]; rfl) hl01 hal_len
+      (by simp only [emptyWatchArrs, arrset_simp]; rw [hrep]; rfl) hl01 hal_len
   have hhref_sub : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
       r ∈ arenaClauseRefs ar' h.arena_len.toNat := fun _ hr => hrefs_eq ▸ hr
   have hsw' := splitWatchesInv_congr_refs hhref_sub inv.split_w
@@ -533,7 +535,7 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
         · exact hcr_not_rem (List.mem_map.mpr ⟨pr, hm, heq⟩)
       have hpr_ref := (inv.split_pairs.2 pr hpr).2.1
       have hslots := hother_slots pr.2.toNat hpr_ref hcr_ne
-      dsimp only [emptyWatchArrs, ArrVals.set, ArrVals.get] at hslots
+      simp only [emptyWatchArrs, arrset_simp] at hslots
       exact ⟨by dsimp only [ar']; exact hslots.1,
         by dsimp only [ar']; rw [hslots.2.1],
         by dsimp only [ar']; rw [hslots.2.2]⟩
@@ -575,7 +577,7 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
     have hdp_raw := delayedWatchesPairsOk_push hdp_ar (by omega) hoth_lt hrep_ne hcr_not_del
       hcr_not_wlp (fun _ => Or.inr (by
         dsimp only [ar']
-        dsimp only [emptyWatchArrs, ArrVals.set, ArrVals.get] at hself4
+        simp only [emptyWatchArrs, arrset_simp] at hself4
         rw [hself4]))
     simpa only [hdi_sub] using hdp_raw
   have hnw_ar0 :
@@ -610,7 +612,7 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
       have hdiv : st'.di.toNat / 3 = st.di.toNat / 3 + 1 := by
         change (st.di + 3#64).toNat / 3 = _; omega
       rw [hdiv] at hj
-      dsimp only [vs', st', ArrVals.set, ArrVals.get] at hm
+      simp only [vs', st', arrset_simp] at hm
       by_cases hjd : j = st.di.toNat / 3
       · subst hjd
         have hg : del'[3 * (st.di.toNat / 3) + 2]? = some cref := by
@@ -638,9 +640,9 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
   have hdel_len' : del'.length = 3 * h.delayed_cap.toNat := by
     simp [del', List.length_set]; exact hdel_len
   have hlen1 := propArrLensOk_set inv.lens (a := .arena) (xs := ar')
-    (by dsimp only [expectedArrLen]; exact har_len')
+    (by rw [expectedArrLen_arena]; exact har_len')
   have hlen2 := propArrLensOk_set hlen1 (a := .delayed) (xs := del')
-    (by dsimp only [expectedArrLen]; exact hdel_len')
+    (by rw [expectedArrLen_delayed]; exact hdel_len')
   refine ⟨{
     ctx_valid := inv.ctx_valid
     cfg_mem := inv.cfg_mem
@@ -653,8 +655,12 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
     bounds := inv.bounds
     lens := hlen2
     unowned := fun a ha => by
-      have hu := inv.unowned a ha
-      cases a <;> first | exact False.elim (ha (by decide)) | exact hu
+      dsimp only [vs']
+      rw [ArrVals.get_set_ne_get (vs.set .arena ar') (a := .delayed) (b := a)
+            (fun he => ha (by subst he; decide)) del',
+          ArrVals.get_set_ne_get vs (a := .arena) (b := a)
+            (fun he => ha (by subst he; decide)) ar']
+      exact inv.unowned a ha
     nw := hnw_ar
     nd := hnd'
     srch_ok := hsrch'
@@ -677,7 +683,7 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
     unfl_eq := inv.unfl_eq
     unass_eq := inv.unass_eq
     del_mul3 := by change (st.di + 3#64).toNat % 3 = 0; omega
-    del_bound := by dsimp only [vs', st', ArrVals.set, ArrVals.get]; rw [hdel_len']; omega
+    del_bound := by simp only [vs', st', arrset_simp]; rw [hdel_len']; omega
     del_not_rem := hdel_nr'
   }, hdi_bnd2, hdi3⟩
 
@@ -763,7 +769,7 @@ public theorem propInnerInv_write_large_skip {mode : PropSearchMode} {F0 : CNF N
         (vs'.delayed[3 * j + 2]?.getD 0#32).toNat ∉
           (arenaWatchLargePairs vs'.watch_stk st'.p.toNat (end_v - st'.p.toNat)).map (·.2.toNat) :=
       (fun j hj hm => by
-        dsimp only [vs', st', ArrVals.set] at hm
+        simp only [vs', st', arrset_simp] at hm
         rw [hp2, hrem_cong] at hm
         have h0 := inv.del_not_rem j hj
         rw [hrem_step] at h0
@@ -780,13 +786,13 @@ public theorem propInnerInv_write_large_skip {mode : PropSearchMode} {F0 : CNF N
       mem_pres := inv.mem_pres
       mem_tp := inv.mem_tp
       bounds := inv.bounds
-      lens := fun a ha => by
-        have hl := inv.lens a ha
-        cases a <;> first | exact hl |
-          (dsimp only [expectedArrLen, vs', ArrVals.set, ArrVals.get]; exact hlen')
+      lens := propArrLensOk_set inv.lens (a := .watch_stk) (xs := ws')
+        (by rw [expectedArrLen_watch_stk]; exact hlen')
       unowned := fun a ha => by
-        have hu := inv.unowned a ha
-        cases a <;> first | exact False.elim (ha (by decide)) | exact hu
+        dsimp only [vs']
+        rw [ArrVals.get_set_ne_get vs (a := .watch_stk) (b := a)
+          (fun he => ha (by subst he; decide)) ws']
+        exact inv.unowned a ha
       nw := hnw'
       nd := inv.nd
       srch_ok := inv.srch_ok

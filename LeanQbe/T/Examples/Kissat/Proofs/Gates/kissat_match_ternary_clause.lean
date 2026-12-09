@@ -246,13 +246,13 @@ private theorem match_clause_wp (Γ : Env)
   let vs_s := vsj.set .scratch_buf scr_s
   have hlen_s : ArrLensOk hj bveElimClauseArrs vs_s :=
     arrLensOk_set hlen_j .scratch_buf scr_s
-      (hscr_s_len.trans (by rw [expectedArrLen, hflds_j.2.2.2.1]))
+      (hscr_s_len.trans (by rw [expectedArrLen_scratch_buf, hflds_j.2.2.2.1]))
   have hrest_s : ArrSet hj matchRestArrs vs_s = ArrSet hj matchRestArrs vsj :=
     matchRestArrs_congr_set_scr hj vsj scr_s
   have hinv_s : MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj vs_s m_s := by
     refine ⟨by grind, hrel_j, hlen_s, hv_j, hwv_j, hws_j, hqs_j, hsc_j, hfl_j,
       hgarb_j, hfr_s, hhidx_s, ?_⟩
-    rw [hrest_s]; dsimp only [vs_s, ArrVals.set]; exact hm_s
+    rw [hrest_s]; simp only [vs_s, arrset_simp]; exact hm_s
   unfold matchClauseExpr
   refine wp_join_group (ts := [.bool, .bool, .bool, .bool, i32])
     (fun (ok_f, sat_f, sx_f, sy_f, k_f, _) mk =>
@@ -310,7 +310,7 @@ private theorem match_clause_wp (Γ : Env)
             have hlay_j : WatchStackLayout hj.cur_vars.toNat hj.wlen.toNat
                 vs_s.watch_vec vs_s.watch_stk := by
               rw [hflds_j.1, hflds_j.2.2.2.2.1]
-              dsimp only [vs_s, ArrVals.set]
+              simp only [vs_s, arrset_simp]
               rw [hwv_j, hws_j]; exact hlay
             have hhidx_sj : (vs_s.scratch_buf[bveHeapIdx hj]?.getD 0#32).toNat ≤
                 hj.cur_vars.toNat := by
@@ -320,7 +320,7 @@ private theorem match_clause_wp (Γ : Env)
             refine ⟨hj, vs_s, R, hb_j, hlen_s, hw_ok_j, hlay_j, hhidx_sj, ?_,
               fun h' vs' m' hrel' hlen' hv' hwv' hws' hqs' hsc' hfl' hgarb' hfr' hhidx'
                 hm' => ?_⟩
-            · rw [arrSet_bveElim_split, hrest_s]; dsimp only [vs_s, ArrVals.set]; framecalc
+            · rw [arrSet_bveElim_split, hrest_s]; simp only [vs_s, arrset_simp]; framecalc
             · have hfr_f := scrFrame_4132_4134_trans_elim hfr_s hfr'.1 (fun k' hk' hne =>
                 hfr'.2 k' hk' (by
                   rw [bveHeapIdx_eq_of_hdrRel hrel_j, hhidx_eq]
@@ -335,7 +335,7 @@ private theorem match_clause_wp (Γ : Env)
                 rw [← bveHeapIdx_eq_of_hdrRel hrel_j, ← hflds_j.1]; exact hhidx'
               have hv'_orig : vs'.values = vs.values := hv'.trans hv_j
               have hfl'_j : BveFlagsRel vs.values vsj.flags vs'.flags := by
-                dsimp only [vs_s, ArrVals.set] at hfl'
+                simp only [vs_s, arrset_simp] at hfl'
                 simpa only [hv_j] using hfl'
               have hj1_le : (j + 1#32).toNat ≤ opp_n.toNat := by
                 have := hj_lt; grind
@@ -457,9 +457,10 @@ public theorem kissat_match_ternary_clause_wp (Γ : Env)
         have hflds_j := gatesBveHdrRel_fields hrel_j
         have hb_j : GatesBveBounds hj := gatesBveHdrRel_bounds hb hrel_j
         have har_j_len : vsj.arena.length = h.arena_cap.toNat :=
-          (hlen_j .arena (by decide)).trans (by rw [expectedArrLen, hflds_j.2.2.1])
+          (hlen_j .arena (by decide)).trans (by rw [expectedArrLen_arena, hflds_j.2.2.1])
         have hscr_j_len : vsj.scratch_buf.length = h.scratch_cap.toNat :=
-          (hlen_j .scratch_buf (by decide)).trans (by rw [expectedArrLen, hflds_j.2.2.2.1])
+          (hlen_j .scratch_buf (by decide)).trans
+            (by rw [expectedArrLen_scratch_buf, hflds_j.2.2.2.1])
         have h4132_lt : 4132 < vsj.scratch_buf.length := by omega
         rw [Blocks.get_here]; dsimp only
         sym =>
@@ -472,7 +473,7 @@ public theorem kissat_match_ternary_clause_wp (Γ : Env)
               have hlen_s : ArrLensOk hj bveElimClauseArrs vs_s :=
                 arrLensOk_set hlen_j .scratch_buf scr_s
                   ((List.length_set.trans hscr_j_len).trans
-                    (by rw [expectedArrLen, hflds_j.2.2.2.1]))
+                    (by rw [expectedArrLen_scratch_buf, hflds_j.2.2.2.1]))
               have hfr_s : ScrFrame vs.scratch_buf scr_s 4132 4134 :=
                 scrFrame_trans hfr_j (scrFrame_set (by decide) (by decide))
               have hhidx_s : (scr_s[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat := by
@@ -493,14 +494,14 @@ public theorem kissat_match_ternary_clause_wp (Γ : Env)
                 refine hQ r hj vs_s m_r hrel_j hlen_s hv_j hwv_j hws_j hqs_j
                   hsc_j hfl_j hgarb_j hfr_s hhidx_s hr ?_
                 rw [arrSet_bveElim_split, hrest_s]
-                dsimp only [vs_s, ArrVals.set]
+                simp only [vs_s, arrset_simp]
                 rw [hv_j]
                 framecalc
               rename_i m_s pk_s pk_hs _ hm_s
               have hinv_s : MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj vs_s m_s := by
                 refine ⟨by grind, hrel_j, hlen_s, hv_j, hwv_j, hws_j, hqs_j, hsc_j, hfl_j,
                   hgarb_j, hfr_s, hhidx_s, ?_⟩
-                rw [hrest_s]; dsimp only [vs_s, ArrVals.set]; framecalc
+                rw [hrest_s]; simp only [vs_s, arrset_simp]; framecalc
               refine wp_join0 (fun mj' => ∃ (hj1 : FullHdr) (vs1 : ArrVals),
                 MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj1 vs1 mj') ?_ ?_
               · rintro _ mj' ⟨hj1, vs1, hinv1⟩

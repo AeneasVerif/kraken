@@ -183,7 +183,7 @@ private theorem and_clear_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         have hlen_st : pk_st.length = lm1.length := by
                           rw [hpk_eq, List.length_set, hlm2]
                         refine ⟨pk_st, hlen_st, ?_, by
-                          dsimp only [GMem, gateLens, arrSetLens, ArrVals.set, id] at hm_st ⊢
+                          simp only [GMem, gateLens, arrSetLens, id, arrset_simp] at hm_st ⊢
                           framecalc using hm_st⟩
                         rw [hpk_eq, ← bv32_setWidth64_toNat (wc &&& 0x7FFFFFFF#32)]
                         have hclr := lm_clear_step hot_lm (P := fun y =>
@@ -296,7 +296,7 @@ private theorem and_unmark_clause_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (fun y hy => hmk2 y (hlm2 ▸ hy))
                     intro x hx; exact hpr x (by rw [List.length_set, hlm2]; exact hx)
                   exact ⟨pk_st, hlen_st, hmk_st, by
-                    dsimp only [GMem, gateLens, arrSetLens, ArrVals.set, id, pk_st] at hm_st ⊢
+                    simp only [GMem, gateLens, arrSetLens, id, arrset_simp, pk_st] at hm_st ⊢
                     framecalc using hm_st⟩
               · ftactic => exact ⟨lm2, hlm2, hmk2, hm2_u⟩
               · ftactic => exact ⟨lm2, hlm2, hmk2, hm2_u⟩
@@ -404,7 +404,7 @@ private theorem and_finish_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           have hlen_st : lm_st.length = lm2.length := by
                             rw [hpk_eq, List.length_set, hlmf]
                           refine ⟨lm_st, scrf, hlen_st, hfrf, ?_, by
-                            dsimp only [GMem, gateLens, arrSetLens, ArrVals.set, id] at hm_lm ⊢
+                            simp only [GMem, gateLens, arrSetLens, id, arrset_simp] at hm_lm ⊢
                             framecalc using hm_lm⟩
                           rw [hpk_eq, ← bv32_setWidth64_toNat (wf &&& 0x7FFFFFFF#32)]
                           have hclr := lm_clear_step hot_lm (P := fun y =>
@@ -433,7 +433,7 @@ private theorem and_finish_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                               have := hmf_bd.2.2; rw [hmf_bd.1] at this; omega
                             exact scrFrame_trans hfrf (scrFrame_set hlo_m hhi_m)
                           refine ⟨lmf, scr_st, hlmf, hfr_st, fun y hy hnz => ?_, by
-                            dsimp only [GMem, gateLens, arrSetLens, ArrVals.set, id] at hm_st ⊢
+                            simp only [GMem, gateLens, arrSetLens, id, arrset_simp] at hm_st ⊢
                             framecalc using hm_st⟩
                           obtain ⟨u, hu1, hu2, hwu, hyeq⟩ := hremf y hy hnz
                           rcases Nat.eq_or_lt_of_le hu1 with rfl | hgt
@@ -474,7 +474,7 @@ private theorem and_finish_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     (scrFrame_set (lo := 4002) (hi := 4132) (by decide) (by decide)))
                     (scrFrame_set (lo := 4002) (hi := 4132) (by decide) (by decide))
                 exact hQ lmf pk_f m_f hlmf hclr_f hfr_f (by
-                  dsimp only [GMem, gateLens, arrSetLens, ArrVals.set, id] at hm_f ⊢
+                  simp only [GMem, gateLens, arrSetLens, id, arrset_simp] at hm_f ⊢
                   framecalc using hm_f)
 
 private theorem and_clause_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -626,9 +626,9 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     gatesBveHdrRel_fields hrel_i
   have hb_i : GatesBveBounds hi := gatesBveHdrRel_bounds hb hrel_i
   have har_i_len : vsi.arena.length = h.arena_cap.toNat :=
-    (hlen_i .arena (by decide)).trans (by rw [expectedArrLen, hac_i])
+    (hlen_i .arena (by decide)).trans (by rw [expectedArrLen_arena, hac_i])
   have hscr_i_len : vsi.scratch_buf.length = h.scratch_cap.toNat :=
-    (hlen_i .scratch_buf (by decide)).trans (by rw [expectedArrLen, hsc_i_cap])
+    (hlen_i .scratch_buf (by decide)).trans (by rw [expectedArrLen_scratch_buf, hsc_i_cap])
   have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   have hlo_sc : litOff.toNat + i.toNat < vsi.scratch_buf.length := by omega
   have hi1 : (i + 1).toNat = i.toNat + 1 := by c0_grind
@@ -691,7 +691,7 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rw [wsAt_eq_arrSet, bveGateM8Arrs, ArrSet.cons, arrAtom_lit_mark,
                     show ArrSet hi bveElimClauseArrs (vsi.set .lit_mark lm1) =
                       ArrSet hi bveElimClauseArrs vsi by arr_congr] at hmi_arr
-                  dsimp only [ArrVals.set] at hmi_arr
+                  simp only [arrset_simp] at hmi_arr
                   refine wp_call_of_spec _ _ (hElim _ _ _ X ?_)
                   dsimp only [bveElimClauseSpec, vals, Arg.val]
                   refine ⟨hi, vsi, array (t := i8) hi.lit_mark lm1 ⋆ R, hb_i, by arr_lens_sub,
@@ -719,12 +719,12 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   let vs'_m8 := vs'.set .lit_mark lm1
                   have hlen_m8 : ArrLensOk h' bveGateM8Arrs vs'_m8 := fun a ha => by
                     by_cases he : a = .lit_mark
-                    · subst he; dsimp only [vs'_m8, ArrVals.set, ArrVals.get, expectedArrLen]
+                    · subst he; simp only [vs'_m8, arrset_simp]
                       rw [hmv_h']; exact hlm1
                     · dsimp only [vs'_m8]; rw [ArrVals.get_set_ne vs' he lm1]
                       exact hlen' a ((List.mem_cons.mp ha).resolve_left he)
                   have hcl_j : GateClauseOk vs'_m8.arena h.cur_vars.toNat w.toNat := by
-                    dsimp only [vs'_m8, ArrVals.set]
+                    simp only [vs'_m8, arrset_simp]
                     have h2_eq : vs'.arena[w.toNat + 2]? = vsi.arena[w.toNat + 2]? := by
                       rcases hgarb'.2 (w.toNat + 2) (by omega) with heq | ⟨_, _⟩
                       · exact heq
@@ -748,7 +748,7 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     show ArrSet h' bveElimClauseArrs (vs'.set .lit_mark lm1) =
                       ArrSet h' bveElimClauseArrs vs' by arr_congr,
                     hlm_ptr_h', ← hlm_f_i]
-                  dsimp only [ArrVals.set]
+                  simp only [arrset_simp]
                   framecalc using hm'
               · ftactic =>
                   refine ⟨hi, vsi, hinv_next, fun hok_t => ⟨hw_cur,
@@ -816,9 +816,9 @@ private theorem and_search_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     obtain ⟨_, _, _, hac_i, hsc_cap_i, _, har_ptr_i, hv_ptr_i, hlm_ptr_i, hscr_ptr_i⟩ :=
       gatesBveHdrRel_fields hrel_i
     have har_i_len : vsi.arena.length = h.arena_cap.toNat :=
-      (hlen_i .arena (by decide)).trans (by rw [expectedArrLen, hac_i])
+      (hlen_i .arena (by decide)).trans (by rw [expectedArrLen_arena, hac_i])
     have hscr_i_len : vsi.scratch_buf.length = h.scratch_cap.toNat :=
-      (hlen_i .scratch_buf (by decide)).trans (by rw [expectedArrLen, hsc_cap_i])
+      (hlen_i .scratch_buf (by decide)).trans (by rw [expectedArrLen_scratch_buf, hsc_cap_i])
     have hscr_i_ge : 16384 ≤ vsi.scratch_buf.length := by omega
     have hinv0 : AndSearchInv h hp litOff litN vs lm1 R 0#32 hi vsi mi :=
       ⟨Nat.zero_le _, hrel_i, hlen_i, hv_i, hwv_i, hws_i, hqs_i, hsc_i, hfl_i,
@@ -947,7 +947,7 @@ public theorem kissat_find_and_gate_wp (Γ : Env)
     (μ := fun (_, j, _) => opp_n.toNat - j.toNat)
   · fjump
     have hm0_init : GMem hp h (vs.set .lit_mark vs.lit_mark) R m0 := by
-      unfold GMem; rwa [show vs.set .lit_mark vs.lit_mark = vs by cases vs; rfl]
+      unfold GMem; rwa [show vs.set .lit_mark vs.lit_mark = vs by rw [ArrVals.set_lit_mark]]
     exact ⟨vs.lit_mark, rfl, Nat.zero_le _, fun x hx hnz => absurd (hlm_clr x hx) hnz, hm0_init⟩
   · rename_i L1 m1 hRec1 lm1 hlm1 hj_le hmk1 hm1
     have hlm1_mv : lm1.length = 2 * h.max_vars.toNat := hlm1.trans hlm_len
@@ -1029,7 +1029,7 @@ public theorem kissat_find_and_gate_wp (Γ : Env)
                             intro x hx; simpa only [List.length_set, hlm1] using
                               hset x (by rw [List.length_set, hlm1]; exact hx)
                           exact ⟨pk_st, by rw [hpk_eq, List.length_set, hlm1], hmk_st, by
-                            dsimp only [GMem, gateLens, arrSetLens, ArrVals.set, id] at hm_st ⊢
+                            simp only [GMem, gateLens, arrSetLens, id, arrset_simp] at hm_st ⊢
                             framecalc using hm_st⟩
                       · ftactic => exact ⟨lm1, hlm1, hmk1, hm1_u⟩
                       · ftactic => exact ⟨lm1, hlm1, hmk1, hm1_u⟩
@@ -1080,7 +1080,7 @@ public theorem kissat_find_and_gate_wp (Γ : Env)
                 unfold GMem at hm'; rw [wsAt_eq_arrSet] at hm'
                 exact hQ false hf (vsf.set .lit_mark lm') m' hrel_f
                   (arrLensOk_set hlen_f .lit_mark lm'
-                    ((hlen'.trans hlm1).trans (by rw [expectedArrLen, hmv_f, hlm_len])))
+                    ((hlen'.trans hlm1).trans (by rw [expectedArrLen_lit_mark, hmv_f, hlm_len])))
                   hv_f hwv_f hws_f hqs_f hsc_f hclr' hfl_f
                   (hlo_iff ▸ hgarb_f) hscr_f_len
                   (fun i hi hor => hfr_f.2 i hi (by
@@ -1128,11 +1128,11 @@ public theorem kissat_find_and_gate_wp (Γ : Env)
                       have hlen'_1 : ArrLensOk hf bveGateM8Arrs (vsf.set .lit_mark lm') :=
                         arrLensOk_set hlen_f .lit_mark lm'
                           ((hlen'.trans (hlen2.trans hlm1)).trans
-                            (by rw [expectedArrLen, hmv_f, hlm_len]))
+                            (by rw [expectedArrLen_lit_mark, hmv_f, hlm_len]))
                       have hlen'_2 : ArrLensOk hf bveGateM8Arrs vs' :=
                         arrLensOk_set hlen'_1 .scratch_buf scr'
                           ((hfr'.1.trans (hfr_f.1.trans hscr_len)).trans
-                            (by rw [expectedArrLen, hsc_cap_f]))
+                            (by rw [expectedArrLen_scratch_buf, hsc_cap_f]))
                       have hwin_elim := scrFrame_win_elim hfr_f hfr'
                       have hhidx' : (vs'.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤
                           h.cur_vars.toNat := by

@@ -252,7 +252,6 @@ private theorem ovf_call_flush_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
               rw [h]; exact inv.bounds.delayed_cap_lt }
         have hlM0 : ArrLensOk hMem0 delayedFlushArrs vs0 := fun a ha => by
           have hlex := expectedArrLen_congr_hdr hc0M (a := a)
-          dsimp only [expectedArrLen] at hlex ⊢
           rw [hlex]
           exact inv.lens a (delayedFlushArrs_subset_propSearch ha)
         have hm_carve := hox.mem
@@ -286,11 +285,16 @@ private theorem ovf_call_flush_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
             FullHdr.CfgEq.trans hc_MM.symm (FullHdr.CfgEq.trans hc0M.symm hc_hM)
           have hhunM : ∀ a, a ∉ delayedFlushArrs → vsM.get a = vs0.get a := fun a ha => by
             dsimp only [vsM]
-            cases a <;> first | exact False.elim (ha (by decide)) | rfl
+            rw [ArrVals.get_set_ne_get ((vs0.set .watch_vec wvec').set .watch_stk wstk')
+                  (a := .wsort) (b := a) (fun he => ha (by subst he; decide)) wsort',
+                ArrVals.get_set_ne_get (vs0.set .watch_vec wvec')
+                  (a := .watch_stk) (b := a) (fun he => ha (by subst he; decide)) wstk',
+                ArrVals.get_set_ne_get vs0
+                  (a := .watch_vec) (b := a) (fun he => ha (by subst he; decide)) wvec']
           have hdelM : vsM.delayed = vs0.delayed := by
-            dsimp only [vsM, ArrVals.set, ArrVals.get]
+            simp only [vsM, arrset_simp]
           have hvsM_ar : vsM.arena = vs0.arena := by
-            dsimp only [vsM, ArrVals.set, ArrVals.get]
+            simp only [vsM, arrset_simp]
           have hbM : PropSearchHdrBounds hM :=
             { dense :=
                 { max_vars_lt := by
@@ -327,13 +331,10 @@ private theorem ovf_call_flush_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
           have hlM : ArrLensOk hM propSearchArrs vsM := fun a ha => by
             by_cases hd : a ∈ delayedFlushArrs
             · have hlex := expectedArrLen_congr_hdr hc_M_h.symm (a := a)
-              dsimp only [expectedArrLen] at hlex ⊢
               rw [← hlex]
               exact hpost.lens a hd
             · have hlex := expectedArrLen_congr_hdr hc_hM (a := a)
-              rw [hhunM a hd]
-              dsimp only [expectedArrLen] at hlex ⊢
-              rw [hlex]
+              rw [hhunM a hd, hlex]
               exact inv.lens a ha
           have hswM_raw := hpost.split_pres (by rw [hcvM0]; exact inv.not_lt)
             off st.q.toNat st.p.toNat end_v
@@ -489,7 +490,6 @@ private theorem ovf_call_push_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mM : M
           rw [hwl_MM, h]; exact hmid.hbM.dense.wlen_le }
     have hlM_w : ArrLensOk hMemM watchPushArrs vsM := fun a ha => by
       have hlex := expectedArrLen_congr_hdr hcM_h.symm (a := a)
-      dsimp only [expectedArrLen] at hlex ⊢
       rw [← hlex]
       exact hmid.hlM a (delayedFlushArrs_subset_propSearch (watchPushArrs_subset_delayedFlush ha))
     have hlayM_w : WatchStackLayout hMemM.cur_vars.toNat hMemM.wlen.toNat vsM.watch_vec
@@ -522,7 +522,12 @@ private theorem ovf_call_push_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mM : M
             FullHdr.CfgEq.trans hc_M2.symm (FullHdr.CfgEq.trans hcM_h.symm hc_h2)
           have hhun2_M : ∀ a, a ∉ watchPushArrs → vs2.get a = vsM.get a := fun a ha => by
             dsimp only [vs2]
-            cases a <;> first | exact False.elim (ha (by decide)) | rfl
+            rw [ArrVals.get_set_ne_get ((vsM.set .watch_vec wvec2).set .watch_stk wstk2)
+                  (a := .wsort) (b := a) (fun he => ha (by subst he; decide)) wsort2,
+                ArrVals.get_set_ne_get (vsM.set .watch_vec wvec2)
+                  (a := .watch_stk) (b := a) (fun he => ha (by subst he; decide)) wstk2,
+                ArrVals.get_set_ne_get vsM
+                  (a := .watch_vec) (b := a) (fun he => ha (by subst he; decide)) wvec2]
           have hhun2 : ∀ a, a ∉ delayedFlushArrs → vs2.get a = vs0.get a := fun a ha =>
             (hhun2_M a (fun hw => ha (watchPushArrs_subset_delayedFlush hw))).trans
               (hmid.hunM a ha)
@@ -546,12 +551,9 @@ private theorem ovf_call_push_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mM : M
           have hl2 : ArrLensOk h2 propSearchArrs vs2 := fun a ha => by
             by_cases hw : a ∈ watchPushArrs
             · have hlex := expectedArrLen_congr_hdr hc_M2_h2.symm (a := a)
-              dsimp only [expectedArrLen] at hlex ⊢
               rw [← hlex]; exact hl2_w a hw
             · have hlex := expectedArrLen_congr_hdr hc_h2 (a := a)
-              rw [hhun2_M a hw]
-              dsimp only [expectedArrLen] at hlex ⊢
-              rw [hlex]; exact hmid.hlM a ha
+              rw [hhun2_M a hw, hlex]; exact hmid.hlM a ha
           have hcv2 : h2.cur_vars = hM.cur_vars := by rw [heq_h2]; rfl
           have hal2 : h2.arena_len = hM.arena_len := by rw [heq_h2]; rfl
           have hwl2 : h2.wlen = wlen2 := rfl
@@ -760,9 +762,9 @@ private theorem ovf_j7_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 m2 : 
   have hun2_wp : ∀ a, a ∉ watchPushArrs → vs2.get a = vs0.get a := fun a ha => by
     by_cases hda : a = .delayed
     · subst hda; exact hpost.hdel2
-    · exact hpost.hun2 a (fun hd =>
-        ha (by cases a <;> first | exact False.elim (hda rfl) | decide |
-          exact False.elim (by simp [delayedFlushArrs] at hd)))
+    · exact hpost.hun2 a (fun hd => ha (by
+        simp only [delayedFlushArrs, List.mem_cons, List.mem_nil_iff, or_false] at hd
+        rcases hd with rfl | rfl | rfl | rfl <;> first | exact absurd rfl hda | decide))
   have har_eq2 : vs2.arena = vs0.arena := hun2_wp .arena (by decide)
   have hnot_lt0 : notLit32.toNat < 2 * h0.cur_vars.toNat := inv.not_lt
   have hsw2' : SplitWatchesInv F_cur h2.cur_vars.toNat h2.arena_len.toNat h2.wlen.toNat
@@ -795,7 +797,8 @@ private theorem ovf_j7_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 m2 : 
       · ftactic =>
           have hpres_ws : ∀ a, a ∉ [.watch_stk] → vs3.get a = vs2.get a := fun a ha => by
             dsimp only [vs3]
-            cases a <;> first | exact False.elim (ha (by decide)) | rfl
+            rw [ArrVals.get_set_ne_get vs2 (a := .watch_stk) (b := a)
+              (fun he => ha (by subst he; decide)) ws3]
           have hrst := ovf_oom_restore_invs hcv2 hal2 hun2_wp hpost.hl2 hnot_lt0 hox.cref_ref
             hox.cref_lt31 hox.cref_ng hox.ar_lits.1 hox.other_lt hox.other_flag
             hox.cref_not_pref hox.cref_not_rem inv.split_w inv.split_pairs hoff1 hq1 hp1 hed1
@@ -806,14 +809,14 @@ private theorem ovf_j7_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 m2 : 
             have ha2 : a ∉ delayedFlushArrs := fun h => ha (delayedFlushArrs_subset_propSearch h)
             exact (hpres_ws a ha1).trans (hpost.hun2 a ha2)
           refine hJ1 vs3 _ hrst.1 hrst.2.1 hrst.2.2.1 hrst.2.2.2 h_unown3
-            (by dsimp only [vs3, ArrVals.set]; exact har_eq2)
-            (by dsimp only [vs3, ArrVals.set]; exact hpost.hdel2)
-            (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .trail (by decide))
-            (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .values (by decide))
-            (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .level (by decide))
-            (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .reason (by decide))
-            (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .trail_pos (by decide))
-            (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .glue_used (by decide))
+            (by simp only [vs3, arrset_simp]; exact har_eq2)
+            (by simp only [vs3, arrset_simp]; exact hpost.hdel2)
+            (by simp only [vs3, arrset_simp]; exact hpost.hun2 .trail (by decide))
+            (by simp only [vs3, arrset_simp]; exact hpost.hun2 .values (by decide))
+            (by simp only [vs3, arrset_simp]; exact hpost.hun2 .level (by decide))
+            (by simp only [vs3, arrset_simp]; exact hpost.hun2 .reason (by decide))
+            (by simp only [vs3, arrset_simp]; exact hpost.hun2 .trail_pos (by decide))
+            (by simp only [vs3, arrset_simp]; exact hpost.hun2 .glue_used (by decide))
             hq1p2_eq (pack_wstk2 (h := h2) vs2 vs3 hwstk hpres_ws rfl rfl rfl (by framecalc))
   · obtain ⟨ps_pre, hps_eq, hcr_pre, hps_ok⟩ := hpost.on_ok rfl
     have har_len0 : vs0.arena.length = h0.arena_cap.toNat := inv.lens .arena (by decide)
@@ -858,7 +861,8 @@ private theorem ovf_j7_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 m2 : 
       · ftactic =>
           have hpres_ar : ∀ a, a ∉ [.arena] → vs3.get a = vs2.get a := fun a ha => by
             dsimp only [vs3]
-            cases a <;> first | exact False.elim (ha (by decide)) | rfl
+            rw [ArrVals.get_set_ne_get vs2 (a := .arena) (b := a)
+              (fun he => ha (by subst he; decide)) ar3]
           have hswp := ovf_swap_preserves_inv inv hox.cref_ref hox.cref_ng ⟨hox.ri_ge2, hox.ri_lt⟩
             hox.ar_lits.2 hox.ar_lits.1 hox.repl_lt hox.repl_ne_not hox.other_lt hox.other_flag
             hox.cref_not_pref hox.cref_not_rem ps_pre hps_eq hcr_pre hps_ok hpost.heqh2

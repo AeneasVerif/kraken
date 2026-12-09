@@ -109,7 +109,7 @@ public theorem propInnerInv_write_bin {mode : PropSearchMode} {F0 : CNF Nat}
     have hlen' : ArrLensOk h propSearchArrs
         (vs.set .watch_stk (vs.watch_stk.set st.q.toNat bw)) :=
       propArrLensOk_set inv.lens (a := .watch_stk) (xs := vs.watch_stk.set st.q.toNat bw)
-        (by dsimp only [expectedArrLen]; exact hxs_len)
+        (by rw [expectedArrLen_watch_stk]; exact hxs_len)
     have htr_ext' : PropTrailExt hSlice h vs0
         (vs.set .watch_stk (vs.watch_stk.set st.q.toNat bw)) := by
       refine ⟨inv.trail_ext.trail_end_ge, fun i hi => ?_, fun l hl hnz => ?_,
@@ -178,7 +178,7 @@ public theorem propInnerInv_write_bin {mode : PropSearchMode} {F0 : CNF Nat}
             rw [show end_v - st.p.toNat = (end_v - (st.p.toNat + 1)) + 1 by omega,
               arenaWatchLargePairs_succ]
             simp [hp0, hf]
-          dsimp only [ArrVals.set] at hmem
+          simp only [arrset_simp] at hmem
           rw [hrem_eq, ← hstep] at hmem
           exact inv.del_not_rem j hj hmem }
   | @large _ _ _ _ hp0 _ h0 _ _ _ =>
@@ -273,7 +273,7 @@ private theorem innerBinUnitBranch {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
     refine ⟨fun hcz => hraw.2.1 hcz, fun hnz => ?_⟩
     obtain ⟨hne, hif⟩ := hraw.2.2 hnz
     refine ⟨hne, ?_⟩
-    dsimp only [emptyWatchHdr, emptyWatchArrs, FullHdr.set_wlen, ArrVals.set] at hif ⊢
+    simp only [emptyWatchHdr, emptyWatchArrs, FullHdr.set_wlen, arrset_simp] at hif ⊢
     exact hif
   dsimp only [cLet]
   sym =>
@@ -608,7 +608,7 @@ public theorem innerBinStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
             (notLit32.setWidth 64)).set_confl_lit1 (other.setWidth 64)
           have hconfl_ok : PropConflictOkW F_cur h' vs_w :=
             have hc_raw := bin_conflict_ok inv_w.nw inv_w.not_lt hot_lt inv_w.not_false
-              (by dsimp only [emptyWatchArrs, ArrVals.set]; rwa [← hov_eq]) hent_bin
+              (by simp only [emptyWatchArrs, arrset_simp]; rwa [← hov_eq]) hent_bin
             { type_ok := Or.inl rfl
               bin := fun _ => hc_raw.bin rfl
               large := fun hc => by
@@ -649,8 +649,8 @@ public theorem innerBinStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
               mem_tp := inv_w.mem_tp
               bounds := propSearchHdrBounds_of_eqs inv_w.bounds rfl rfl rfl rfl rfl rfl rfl rfl rfl
               lens := fun a ha => by
-                have hl := inv_w.lens a ha
-                rcases a <;> exact hl
+                rw [expectedArrLen_congr_hdr (show h.CfgEq h' by dsimp only [h']; cases h; rfl)]
+                exact inv_w.lens a ha
               unowned := inv_w.unowned
               nw := hnw_ce
               nd := inv_w.nd
