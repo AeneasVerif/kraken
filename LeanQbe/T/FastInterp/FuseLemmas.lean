@@ -76,204 +76,182 @@ public theorem tryMatch3_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     rw [slice_bang_eq _ (by omega : k < (ctx.b hidx).slice.size),
       slice_bang_eq _ (by omega : k + 1 < (ctx.b hidx).slice.size),
       slice_bang_eq _ (by omega : k + 2 < (ctx.b hidx).slice.size)] at hf
-    cases hk0 : (ctx.b hidx).slice[k]'(by omega) <;>
-      (simp only [hk0] at hf; try cases hf)
-    case shlI t i amt m1 =>
-      by_cases hamt : amt = 2
-      · subst hamt
-        cases hk1 : (ctx.b hidx).slice[k + 1]'(by omega) <;>
-          (simp only [hk1] at hf; try cases hf)
-        case addM p a1 a2 m2 =>
-          cases hk2 : (ctx.b hidx).slice[k + 2]'(by omega) <;>
-            (simp only [hk2] at hf; try cases hf)
-          case ld4 d p' m =>
-            by_cases hcond : (p' == p && m1 == fullMask64 && m2 == fullMask64) = true
-            · simp only [hcond, ↓reduceIte] at hf
-              cases hmac : matchAddComm a1 a2 t with
-              | none => simp [hmac] at hf
-              | some b =>
-                rw [hmac] at hf
-                by_cases hchk : (t != b &&
-                    (t == d || deadAt (ctx.b hidx).liveIn (k + 3) t) &&
-                    (p == d || deadAt (ctx.b hidx).liveIn (k + 3) p)) = true
-                · simp only [hchk, ↓reduceIte] at hf
-                  cases hf
-                  simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne,
-                    beq_iff_eq] at hcond hchk
-                  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hcond
-                  exact sim3_ld4x ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                    hk0 hk1 hk2 (matchAddComm_eq hmac)
-                    hchk.1.1 hchk.1.2 hchk.2 hc'_fused
-                · simp [Bool.eq_false_iff.mpr hchk] at hf
-            · simp [Bool.eq_false_iff.mpr hcond] at hf
-          case st4 v p' =>
-            by_cases hcond : (p' == p && m1 == fullMask64 && m2 == fullMask64) = true
-            · simp only [hcond, ↓reduceIte] at hf
-              cases hmac : matchAddComm a1 a2 t with
-              | none => simp [hmac] at hf
-              | some b =>
-                rw [hmac] at hf
-                by_cases hchk : (t != b && t != v && p != v &&
-                    deadAt (ctx.b hidx).liveIn (k + 3) t &&
-                    deadAt (ctx.b hidx).liveIn (k + 3) p) = true
-                · simp only [hchk, ↓reduceIte] at hf
-                  cases hf
-                  simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond hchk
-                  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hcond
-                  exact sim3_st4x ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                    hk0 hk1 hk2 (matchAddComm_eq hmac)
-                    hchk.1.1.1.1 hchk.1.1.1.2 hchk.1.1.2
-                    hchk.1.2 hchk.2 hc'_fused
-                · simp [Bool.eq_false_iff.mpr hchk] at hf
-            · simp [Bool.eq_false_iff.mpr hcond] at hf
-      · split at hf <;> simp_all
-    case addI u i imm m0 =>
-      cases hk1 : (ctx.b hidx).slice[k + 1]'(by omega) <;>
-        (simp only [hk1] at hf; try cases hf)
-      case addM p a1 a2 m1 =>
-        cases hk2 : (ctx.b hidx).slice[k + 2]'(by omega) <;>
-          (simp only [hk2] at hf; try cases hf)
-        case ld1 d p' m =>
-          by_cases hcond : (p' == p && m0 == fullMask64 && m1 == fullMask64) = true
+    generalize hk0 : (ctx.b hidx).slice[k]'(by omega) = i0 at hf
+    generalize hk1 : (ctx.b hidx).slice[k + 1]'(by omega) = i1 at hf
+    generalize hk2 : (ctx.b hidx).slice[k + 2]'(by omega) = i2 at hf
+    split at hf
+    · next t i m1 p a1 a2 m2 d p' m =>
+      by_cases hcond : (p' == p && m1 == fullMask64 && m2 == fullMask64) = true
+      · simp only [hcond, ↓reduceIte] at hf
+        cases hmac : matchAddComm a1 a2 t with
+        | none => simp [hmac] at hf
+        | some b =>
+          rw [hmac] at hf
+          by_cases hchk : (t != b &&
+              (t == d || deadAt (ctx.b hidx).liveIn (k + 3) t) &&
+              (p == d || deadAt (ctx.b hidx).liveIn (k + 3) p)) = true
+          · simp only [hchk, ↓reduceIte] at hf
+            cases hf
+            simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne,
+              beq_iff_eq] at hcond hchk
+            obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hcond
+            exact sim3_ld4x ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+              hk0 hk1 hk2 (matchAddComm_eq hmac)
+              hchk.1.1 hchk.1.2 hchk.2 hc'_fused
+          · simp [Bool.eq_false_iff.mpr hchk] at hf
+      · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · next t i m1 p a1 a2 m2 v p' =>
+      by_cases hcond : (p' == p && m1 == fullMask64 && m2 == fullMask64) = true
+      · simp only [hcond, ↓reduceIte] at hf
+        cases hmac : matchAddComm a1 a2 t with
+        | none => simp [hmac] at hf
+        | some b =>
+          rw [hmac] at hf
+          by_cases hchk : (t != b && t != v && p != v &&
+              deadAt (ctx.b hidx).liveIn (k + 3) t &&
+              deadAt (ctx.b hidx).liveIn (k + 3) p) = true
+          · simp only [hchk, ↓reduceIte] at hf
+            cases hf
+            simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond hchk
+            obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hcond
+            exact sim3_st4x ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+              hk0 hk1 hk2 (matchAddComm_eq hmac)
+              hchk.1.1.1.1 hchk.1.1.1.2 hchk.1.1.2
+              hchk.1.2 hchk.2 hc'_fused
+          · simp [Bool.eq_false_iff.mpr hchk] at hf
+      · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · next u i imm m0 p a1 a2 m1 d p' m =>
+      by_cases hcond : (p' == p && m0 == fullMask64 && m1 == fullMask64) = true
+      · simp only [hcond, ↓reduceIte] at hf
+        cases hmac : matchAddComm a1 a2 u with
+        | none => simp [hmac] at hf
+        | some b =>
+          rw [hmac] at hf
+          by_cases hchk : (u != b &&
+              (u == d || deadAt (ctx.b hidx).liveIn (k + 3) u) &&
+              (p == d || deadAt (ctx.b hidx).liveIn (k + 3) p)) = true
+          · simp only [hchk, ↓reduceIte] at hf
+            cases hf
+            simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at hcond hchk
+            obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hcond
+            exact sim3_ld1x ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+              hk0 hk1 hk2 (matchAddComm_eq hmac)
+              hchk.1.1 hchk.1.2 hchk.2 hc'_fused
+          · simp [Bool.eq_false_iff.mpr hchk] at hf
+      · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · next u i imm m0 p a1 a2 m1 v p' =>
+      by_cases hcond : (p' == p && m0 == fullMask64 && m1 == fullMask64) = true
+      · simp only [hcond, ↓reduceIte] at hf
+        cases hmac : matchAddComm a1 a2 u with
+        | none => simp [hmac] at hf
+        | some b =>
+          rw [hmac] at hf
+          by_cases hchk : (u != b && u != v && p != v &&
+              deadAt (ctx.b hidx).liveIn (k + 3) u &&
+              deadAt (ctx.b hidx).liveIn (k + 3) p) = true
+          · simp only [hchk, ↓reduceIte] at hf
+            cases hf
+            simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond hchk
+            obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hcond
+            exact sim3_st1x ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+              hk0 hk1 hk2 (matchAddComm_eq hmac)
+              hchk.1.1.1.1 hchk.1.1.1.2 hchk.1.1.2
+              hchk.1.2 hchk.2 hc'_fused
+          · simp [Bool.eq_false_iff.mpr hchk] at hf
+      · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · next _ t a imm o c t' imm0 _ =>
+      by_cases himm0 : imm0 = 0
+      · subst himm0
+        simp only [beq_self_eq_true, ↓reduceIte] at hf
+        cases hmbr : matchZeroBr? i2 with
+        | none => simp [hmbr] at hf
+        | some val =>
+          rcases val with ⟨c', pos, tgt⟩
+          rw [hmbr] at hf
+          dsimp only at hf
+          by_cases hcond : (t' == t && c' == c && (o == 1 || o == 0)) = true
           · simp only [hcond, ↓reduceIte] at hf
-            cases hmac : matchAddComm a1 a2 u with
-            | none => simp [hmac] at hf
-            | some b =>
-              rw [hmac] at hf
-              by_cases hchk : (u != b &&
-                  (u == d || deadAt (ctx.b hidx).liveIn (k + 3) u) &&
-                  (p == d || deadAt (ctx.b hidx).liveIn (k + 3) p)) = true
-              · simp only [hchk, ↓reduceIte] at hf
-                cases hf
-                simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at hcond hchk
-                obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hcond
-                exact sim3_ld1x ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                  hk0 hk1 hk2 (matchAddComm_eq hmac)
-                  hchk.1.1 hchk.1.2 hchk.2 hc'_fused
-              · simp [Bool.eq_false_iff.mpr hchk] at hf
+            by_cases hdb :
+                (deadBr (ctx.b hidx).liveIn (k + 3) (tgt.toNat - P.fns[idx].entry.toNat) t &&
+                deadBr (ctx.b hidx).liveIn (k + 3) (tgt.toNat - P.fns[idx].entry.toNat) c) = true
+            · simp only [hdb, ↓reduceIte] at hf
+              cases hf
+              simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond hdb
+              obtain ⟨⟨rfl, rfl⟩, ho⟩ := hcond
+              have htgt := htgt_ok tgt (by cases pos <;> rcases ho with rfl | rfl <;> rfl)
+              exact sim3_jtst ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+                hk0 hk1 hk2 hmbr ho hdb.1 hdb.2 htgt
+                (by cases pos <;> rcases ho with rfl | rfl <;> simpa using hc'_fused)
+            · simp [Bool.eq_false_iff.mpr hdb] at hf
           · simp [Bool.eq_false_iff.mpr hcond] at hf
-        case st1 v p' =>
-          by_cases hcond : (p' == p && m0 == fullMask64 && m1 == fullMask64) = true
+      · simp [himm0] at hf
+    · next _ i i' imm m0 o c a b _ =>
+      by_cases himm : imm = 1
+      · subst himm
+        simp only [beq_self_eq_true, ↓reduceIte] at hf
+        cases hmbr : matchZeroBr? i2 with
+        | none => simp [hmbr] at hf
+        | some val =>
+          rcases val with ⟨c', pos, tgt⟩
+          rw [hmbr] at hf
+          dsimp only at hf
+          by_cases hcond : (i' == i && m0 == fullMask64 && c' == c && c != i) = true
           · simp only [hcond, ↓reduceIte] at hf
-            cases hmac : matchAddComm a1 a2 u with
-            | none => simp [hmac] at hf
-            | some b =>
-              rw [hmac] at hf
-              by_cases hchk : (u != b && u != v && p != v &&
-                  deadAt (ctx.b hidx).liveIn (k + 3) u &&
-                  deadAt (ctx.b hidx).liveIn (k + 3) p) = true
-              · simp only [hchk, ↓reduceIte] at hf
-                cases hf
-                simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond hchk
-                obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hcond
-                exact sim3_st1x ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                  hk0 hk1 hk2 (matchAddComm_eq hmac)
-                  hchk.1.1.1.1 hchk.1.1.1.2 hchk.1.1.2
-                  hchk.1.2 hchk.2 hc'_fused
-              · simp [Bool.eq_false_iff.mpr hchk] at hf
-          · simp [Bool.eq_false_iff.mpr hcond] at hf
-      case cmp o c a b sh =>
-        let br := (ctx.b hidx).slice[k + 2]'(by omega)
-        have hk2 : (ctx.b hidx).slice[k + 2]'(by omega) = br := rfl
-        by_cases himm : imm = 1
-        · subst himm
-          simp only [beq_self_eq_true, ↓reduceIte] at hf
-          cases hmbr : matchZeroBr? br with
-          | none => simp [br, hmbr] at hf
-          | some val =>
-            rcases val with ⟨c', pos, tgt⟩
-            rw [show matchZeroBr? ((ctx.b hidx).slice[k + 2]'(by omega)) = some (c', pos, tgt)
-              from hmbr] at hf
-            dsimp only at hf
-            by_cases hcond : (i == u && m0 == fullMask64 && c' == c && c != u) = true
-            · simp only [hcond, ↓reduceIte] at hf
-              simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond
-              obtain ⟨⟨⟨heq_u, rfl⟩, rfl⟩, hne_ci⟩ := hcond
-              subst heq_u
-              cases pos
-              · simp only [Bool.false_eq_true, ↓reduceIte] at hf
-                by_cases h1 : (o == 5 && a == i) = true
-                · simp only [h1, ↓reduceIte] at hf
+            simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond
+            obtain ⟨⟨⟨heq_i, rfl⟩, rfl⟩, hne_ci⟩ := hcond
+            rcases heq_i.symm with rfl
+            cases pos
+            · simp only [Bool.false_eq_true, ↓reduceIte] at hf
+              by_cases h1 : (o == 5 && a == i) = true
+              · simp only [h1, ↓reduceIte] at hf
+                by_cases hdb : deadBr (ctx.b hidx).liveIn (k + 3)
+                    (tgt.toNat - P.fns[idx].entry.toNat) c' = true
+                · simp only [hdb, ↓reduceIte] at hf; cases hf
+                  simp only [Bool.and_eq_true, beq_iff_eq] at h1
+                  exact sim3_incjlt ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+                    hk0 hk1 hk2 hmbr hne_ci (Or.inr ⟨rfl, Or.inl ⟨h1.1, h1.2, rfl⟩⟩) hdb
+                    (htgt_ok tgt rfl) hc'_fused
+                · simp [Bool.eq_false_iff.mpr hdb] at hf
+              · have h1f : (o == 5 && a == i) = false := Bool.eq_false_iff.mpr h1
+                simp only [h1f, Bool.false_eq_true, ↓reduceIte] at hf
+                by_cases h2 : (o == 3 && b == i) = true
+                · simp only [h2, ↓reduceIte] at hf
                   by_cases hdb : deadBr (ctx.b hidx).liveIn (k + 3)
                       (tgt.toNat - P.fns[idx].entry.toNat) c' = true
                   · simp only [hdb, ↓reduceIte] at hf; cases hf
-                    simp only [Bool.and_eq_true, beq_iff_eq] at h1
-                    exact sim3_incjlt ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                      hk0 hk1 hk2 hmbr hne_ci (Or.inr ⟨rfl, Or.inl ⟨h1.1, h1.2, rfl⟩⟩) hdb
-                      (htgt_ok tgt (by simp [instrTgt?])) hc'_fused
+                    simp only [Bool.and_eq_true, beq_iff_eq] at h2
+                    exact sim3_incjlt ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk
+                      hbr_next hk0 hk1 hk2 hmbr hne_ci (Or.inr ⟨rfl, Or.inr ⟨h2.1, h2.2, rfl⟩⟩)
+                      hdb (htgt_ok tgt rfl) hc'_fused
                   · simp [Bool.eq_false_iff.mpr hdb] at hf
-                · have h1f : (o == 5 && a == i) = false := Bool.eq_false_iff.mpr h1
-                  simp only [h1f, Bool.false_eq_true, ↓reduceIte] at hf
-                  by_cases h2 : (o == 3 && b == i) = true
-                  · simp only [h2, ↓reduceIte] at hf
-                    by_cases hdb : deadBr (ctx.b hidx).liveIn (k + 3)
-                        (tgt.toNat - P.fns[idx].entry.toNat) c' = true
-                    · simp only [hdb, ↓reduceIte] at hf; cases hf
-                      simp only [Bool.and_eq_true, beq_iff_eq] at h2
-                      exact sim3_incjlt ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk
-                        hbr_next hk0 hk1 hk2 hmbr hne_ci (Or.inr ⟨rfl, Or.inr ⟨h2.1, h2.2, rfl⟩⟩)
-                        hdb (htgt_ok tgt (by simp [instrTgt?])) hc'_fused
-                    · simp [Bool.eq_false_iff.mpr hdb] at hf
-                  · simp [Bool.eq_false_iff.mpr h2] at hf
-              · simp only [↓reduceIte] at hf
-                by_cases h1 : (o == 2 && a == i) = true
-                · simp only [h1, ↓reduceIte] at hf
+                · simp [Bool.eq_false_iff.mpr h2] at hf
+            · simp only [↓reduceIte] at hf
+              by_cases h1 : (o == 2 && a == i) = true
+              · simp only [h1, ↓reduceIte] at hf
+                by_cases hdb : deadBr (ctx.b hidx).liveIn (k + 3)
+                    (tgt.toNat - P.fns[idx].entry.toNat) c' = true
+                · simp only [hdb, ↓reduceIte] at hf; cases hf
+                  simp only [Bool.and_eq_true, beq_iff_eq] at h1
+                  exact sim3_incjlt ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+                    hk0 hk1 hk2 hmbr hne_ci (Or.inl ⟨rfl, Or.inl ⟨h1.1, h1.2, rfl⟩⟩) hdb
+                    (htgt_ok tgt rfl) hc'_fused
+                · simp [Bool.eq_false_iff.mpr hdb] at hf
+              · have h1f : (o == 2 && a == i) = false := Bool.eq_false_iff.mpr h1
+                simp only [h1f, Bool.false_eq_true, ↓reduceIte] at hf
+                by_cases h2 : (o == 4 && b == i) = true
+                · simp only [h2, ↓reduceIte] at hf
                   by_cases hdb : deadBr (ctx.b hidx).liveIn (k + 3)
                       (tgt.toNat - P.fns[idx].entry.toNat) c' = true
                   · simp only [hdb, ↓reduceIte] at hf; cases hf
-                    simp only [Bool.and_eq_true, beq_iff_eq] at h1
-                    exact sim3_incjlt ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                      hk0 hk1 hk2 hmbr hne_ci (Or.inl ⟨rfl, Or.inl ⟨h1.1, h1.2, rfl⟩⟩) hdb
-                      (htgt_ok tgt (by simp [instrTgt?])) hc'_fused
+                    simp only [Bool.and_eq_true, beq_iff_eq] at h2
+                    exact sim3_incjlt ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk
+                      hbr_next hk0 hk1 hk2 hmbr hne_ci (Or.inl ⟨rfl, Or.inr ⟨h2.1, h2.2, rfl⟩⟩)
+                      hdb (htgt_ok tgt rfl) hc'_fused
                   · simp [Bool.eq_false_iff.mpr hdb] at hf
-                · have h1f : (o == 2 && a == i) = false := Bool.eq_false_iff.mpr h1
-                  simp only [h1f, Bool.false_eq_true, ↓reduceIte] at hf
-                  by_cases h2 : (o == 4 && b == i) = true
-                  · simp only [h2, ↓reduceIte] at hf
-                    by_cases hdb : deadBr (ctx.b hidx).liveIn (k + 3)
-                        (tgt.toNat - P.fns[idx].entry.toNat) c' = true
-                    · simp only [hdb, ↓reduceIte] at hf; cases hf
-                      simp only [Bool.and_eq_true, beq_iff_eq] at h2
-                      exact sim3_incjlt ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk
-                        hbr_next hk0 hk1 hk2 hmbr hne_ci (Or.inl ⟨rfl, Or.inr ⟨h2.1, h2.2, rfl⟩⟩)
-                        hdb (htgt_ok tgt (by simp [instrTgt?])) hc'_fused
-                    · simp [Bool.eq_false_iff.mpr hdb] at hf
-                  · simp [Bool.eq_false_iff.mpr h2] at hf
-            · simp [Bool.eq_false_iff.mpr hcond] at hf
-        · simp [himm] at hf
-    case andI t a imm =>
-      cases hk1 : (ctx.b hidx).slice[k + 1]'(by omega) <;>
-        (simp only [hk1] at hf; try cases hf)
-      case cmpI o c t' imm0 sh =>
-        by_cases himm0 : imm0 = 0
-        · subst himm0
-          simp only [beq_self_eq_true, ↓reduceIte] at hf
-          let br := (ctx.b hidx).slice[k + 2]'(by omega)
-          have hk2 : (ctx.b hidx).slice[k + 2]'(by omega) = br := rfl
-          cases hmbr : matchZeroBr? br with
-          | none => simp [br, hmbr] at hf
-          | some val =>
-            rcases val with ⟨c', pos, tgt⟩
-            rw [show matchZeroBr? ((ctx.b hidx).slice[k + 2]'(by omega)) = some (c', pos, tgt)
-              from hmbr] at hf
-            dsimp only at hf
-            by_cases hcond : (t' == t && c' == c && (o == 1 || o == 0)) = true
-            · simp only [hcond, ↓reduceIte] at hf
-              by_cases hdb :
-                  (deadBr (ctx.b hidx).liveIn (k + 3) (tgt.toNat - P.fns[idx].entry.toNat) t &&
-                  deadBr (ctx.b hidx).liveIn (k + 3) (tgt.toNat - P.fns[idx].entry.toNat) c) = true
-              · simp only [hdb, ↓reduceIte] at hf
-                cases hf
-                simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond hdb
-                obtain ⟨⟨rfl, rfl⟩, ho⟩ := hcond
-                have htgt := htgt_ok tgt
-                  (by cases pos <;> rcases ho with rfl | rfl <;> simp [instrTgt?])
-                exact sim3_jtst ctx hidx hk3 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                  hk0 hk1 hk2 hmbr ho hdb.1 hdb.2 htgt
-                  (by cases pos <;> rcases ho with rfl | rfl <;> simp_all)
-              · simp [Bool.eq_false_iff.mpr hdb] at hf
-            · simp [Bool.eq_false_iff.mpr hcond] at hf
-        · simp [himm0] at hf
+                · simp [Bool.eq_false_iff.mpr h2] at hf
+          · simp [Bool.eq_false_iff.mpr hcond] at hf
+      · simp [himm] at hf
+    · cases hf
   · cases hm
 
 /-! ## 2. 2-Instruction Superinstruction Simulation
@@ -303,39 +281,41 @@ private theorem sim2_ld1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   have ⟨hc0, hwf0⟩ := ctx.code_get hidx (by omega : k < (ctx.b hidx).slice.size)
   have ⟨hc1, hwf1⟩ := ctx.code_get hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hc0 hwf0; rw [hk1] at hc1 hwf1
-  dsimp only [Instr.wf] at hwf0 hwf1
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0 hwf1
+  replace hwf0 := wf_addM hwf0; replace hwf1 := wf_ld1 hwf1
   have hlive0 := ctx.liveUse_at hidx (by omega : k < (ctx.b hidx).slice.size)
   rw [hk0] at hlive0
   dsimp only [forEachUse] at hlive0
   simp only [Bool.and_eq_true] at hlive0
-  have hb_eq := frameAgree_get hfa hwf0.1.2 hlive0.1
-  have hi_eq := frameAgree_get hfa hwf0.2 hlive0.2
+  have hb_eq := frameAgree_get hfa hwf0.2.1 hlive0.1
+  have hi_eq := frameAgree_get hfa hwf0.2.2 hlive0.2
   let vp := AVM.frameGet s'.frame b + AVM.frameGet s'.frame i
   let f1 := AVM.frameSet s.frame p vp
   have hs0 :
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
-    simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, hb_eq, hi_eq, u64_and_fullMask, vp, f1]; omega
+    unfold AVM.step; rw [hs_pc, hc0]; dsimp only [Instr.sem, AVM.dstep]
+    simp [hb_eq, hi_eq, u64_and_fullMask, vp, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
   have h1_p : AVM.frameGet f1 p = vp :=
-    frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1.1)
+    frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1)
   cases hld : AVM.memLoad s'.mem 1 false (AVM.frameGet s'.frame b + AVM.frameGet s'.frame i) m with
   | none =>
     have htrap :
         AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } = .trap := by
-      simp [AVM.step, hc1, AVM.dstep, Instr.sem, h1_p, vp, hmem, hld]
+      unfold AVM.step; dsimp only; rw [hc1]; dsimp only [Instr.sem, AVM.dstep]
+      simp [h1_p, vp, hmem, hld]
     exact absurd hrun1 (run_step_trap htrap n1 rs m')
   | some v =>
     have hs1 : AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } =
         .next { s with pc := P.fns[idx].entry.toNat + (k + 2), frame := AVM.frameSet f1 d v } := by
-      simp [AVM.step, hc1, AVM.dstep, Instr.sem, h1_p, vp, hmem, hld]; omega
+      unfold AVM.step; dsimp only; rw [hc1]; dsimp only [Instr.sem, AVM.dstep]
+      simp [h1_p, vp, hmem, hld]; omega
     obtain ⟨n2, rfl, _, hrun2⟩ := run_step_next hs1 n1 rs m' hrun1
     have hs' : AVM.step ctx.P' s' =
         .next { s' with pc := s'.pc + 1, frame := AVM.frameSet s'.frame d v } := by
       unfold AVM.step
       rw [show ctx.P'.code[s'.pc]? = some (.ld1x d b i 0 m) by rw [hs'_pc, hc'_fused]]
-      dsimp only
-      simp [AVM.dstep, Instr.sem, hld]
+      dsimp only [Instr.sem, AVM.dstep]
+      simp [hld]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], by simp [AVM.frameSet, hfa.f'_len],
@@ -381,8 +361,7 @@ private theorem sim2_st1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   have ⟨hc0, hwf0⟩ := ctx.code_get hidx (by omega : k < (ctx.b hidx).slice.size)
   have ⟨hc1, hwf1⟩ := ctx.code_get hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hc0 hwf0; rw [hk1] at hc1 hwf1
-  dsimp only [Instr.wf] at hwf0 hwf1
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0 hwf1
+  replace hwf0 := wf_addM hwf0; replace hwf1 := wf_st1 hwf1
   have hlive0 := ctx.liveUse_at hidx (by omega : k < (ctx.b hidx).slice.size)
   have hlive1 := ctx.liveUse_at hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hlive0; rw [hk1] at hlive1
@@ -393,17 +372,18 @@ private theorem sim2_st1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     (by
       rw [hk0]; dsimp only [isDefSlot]
       exact beq_false_of_ne (fun h => hne_pv (UInt16.toNat.inj h).symm))
-  have hb_eq := frameAgree_get hfa hwf0.1.2 hlive0.1
-  have hi_eq := frameAgree_get hfa hwf0.2 hlive0.2
+  have hb_eq := frameAgree_get hfa hwf0.2.1 hlive0.1
+  have hi_eq := frameAgree_get hfa hwf0.2.2 hlive0.2
   have hv_eq := frameAgree_get hfa hwf1.1 hv_live0
   let vp := AVM.frameGet s'.frame b + AVM.frameGet s'.frame i
   let f1 := AVM.frameSet s.frame p vp
   have hs0 :
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
-    simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, hb_eq, hi_eq, u64_and_fullMask, vp, f1]; omega
+    unfold AVM.step; rw [hs_pc, hc0]; dsimp only [Instr.sem, AVM.dstep]
+    simp [hb_eq, hi_eq, u64_and_fullMask, vp, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
   have h1_p : AVM.frameGet f1 p = vp :=
-    frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1.1)
+    frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1)
   have h1_v : AVM.frameGet f1 v = AVM.frameGet s'.frame v := by
     dsimp only [f1]; rw [frameGet_set_ne _ hne_pv.symm, hv_eq]
   cases hst : AVM.memStore s'.mem 1 (AVM.frameGet s'.frame b + AVM.frameGet s'.frame i)
@@ -411,18 +391,20 @@ private theorem sim2_st1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   | none =>
     have htrap :
         AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } = .trap := by
-      simp [AVM.step, hc1, AVM.dstep, Instr.sem, h1_p, h1_v, vp, hmem, hst]
+      unfold AVM.step; dsimp only; rw [hc1]; dsimp only [Instr.sem, AVM.dstep]
+      simp [h1_p, h1_v, vp, hmem, hst]
     exact absurd hrun1 (run_step_trap htrap n1 rs m')
   | some m1 =>
     have hs1 : AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } =
         .next { s with pc := P.fns[idx].entry.toNat + (k + 2), frame := f1, mem := m1 } := by
-      simp [AVM.step, hc1, AVM.dstep, Instr.sem, h1_p, h1_v, vp, hmem, hst]; omega
+      unfold AVM.step; dsimp only; rw [hc1]; dsimp only [Instr.sem, AVM.dstep]
+      simp [h1_p, h1_v, vp, hmem, hst]; omega
     obtain ⟨n2, rfl, _, hrun2⟩ := run_step_next hs1 n1 rs m' hrun1
     have hs' : AVM.step ctx.P' s' = .next { s' with pc := s'.pc + 1, mem := m1 } := by
       unfold AVM.step
       rw [show ctx.P'.code[s'.pc]? = some (.st1x v b i 0) by rw [hs'_pc, hc'_fused]]
-      dsimp only
-      simp [AVM.dstep, Instr.sem, hst]
+      dsimp only [Instr.sem, AVM.dstep]
+      simp [hst]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hbr_next.2]; omega, hs_rc, hs'_rc, rfl, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len, ctx.liveRow_sz hidx hk2, ?_⟩
@@ -459,8 +441,7 @@ private theorem sim2_ld8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   have ⟨hc0, hwf0⟩ := ctx.code_get hidx (by omega : k < (ctx.b hidx).slice.size)
   have ⟨hc1, hwf1⟩ := ctx.code_get hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hc0 hwf0; rw [hk1] at hc1 hwf1
-  dsimp only [Instr.wf] at hwf0 hwf1
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0 hwf1
+  replace hwf0 := wf_addI hwf0; replace hwf1 := wf_ld8 hwf1
   have hlive0 := ctx.liveUse_at hidx (by omega : k < (ctx.b hidx).slice.size)
   rw [hk0] at hlive0
   dsimp only [forEachUse] at hlive0
@@ -469,26 +450,29 @@ private theorem sim2_ld8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   let f1 := AVM.frameSet s.frame p vp
   have hs0 :
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
-    simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, hb_eq, u64_and_fullMask, vp, f1]; omega
+    unfold AVM.step; rw [hs_pc, hc0]; dsimp only [Instr.sem, AVM.dstep]
+    simp [hb_eq, u64_and_fullMask, vp, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
   have h1_p : AVM.frameGet f1 p = vp := frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1)
   cases hld : AVM.memLoad s'.mem 8 false (AVM.frameGet s'.frame b + disp) m with
   | none =>
     have htrap :
         AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } = .trap := by
-      simp [AVM.step, hc1, AVM.dstep, Instr.sem, h1_p, vp, hmem, hld]
+      unfold AVM.step; dsimp only; rw [hc1]; dsimp only [Instr.sem, AVM.dstep]
+      simp [h1_p, vp, hmem, hld]
     exact absurd hrun1 (run_step_trap htrap n1 rs m')
   | some v =>
     have hs1 : AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } =
         .next { s with pc := P.fns[idx].entry.toNat + (k + 2), frame := AVM.frameSet f1 d v } := by
-      simp [AVM.step, hc1, AVM.dstep, Instr.sem, h1_p, vp, hmem, hld]; omega
+      unfold AVM.step; dsimp only; rw [hc1]; dsimp only [Instr.sem, AVM.dstep]
+      simp [h1_p, vp, hmem, hld]; omega
     obtain ⟨n2, rfl, _, hrun2⟩ := run_step_next hs1 n1 rs m' hrun1
     have hs' : AVM.step ctx.P' s' =
         .next { s' with pc := s'.pc + 1, frame := AVM.frameSet s'.frame d v } := by
       unfold AVM.step
       rw [show ctx.P'.code[s'.pc]? = some (.ld8d d b disp m) by rw [hs'_pc, hc'_fused]]
-      dsimp only
-      simp [AVM.dstep, Instr.sem, hld]
+      dsimp only [Instr.sem, AVM.dstep]
+      simp [hld]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], by simp [AVM.frameSet, hfa.f'_len],
@@ -534,8 +518,7 @@ private theorem sim2_st8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   have ⟨hc0, hwf0⟩ := ctx.code_get hidx (by omega : k < (ctx.b hidx).slice.size)
   have ⟨hc1, hwf1⟩ := ctx.code_get hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hc0 hwf0; rw [hk1] at hc1 hwf1
-  dsimp only [Instr.wf] at hwf0 hwf1
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0 hwf1
+  replace hwf0 := wf_addI hwf0; replace hwf1 := wf_st8 hwf1
   have hlive0 := ctx.liveUse_at hidx (by omega : k < (ctx.b hidx).slice.size)
   have hlive1 := ctx.liveUse_at hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hlive0; rw [hk1] at hlive1
@@ -552,7 +535,8 @@ private theorem sim2_st8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   let f1 := AVM.frameSet s.frame p vp
   have hs0 :
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
-    simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, hb_eq, u64_and_fullMask, vp, f1]; omega
+    unfold AVM.step; rw [hs_pc, hc0]; dsimp only [Instr.sem, AVM.dstep]
+    simp [hb_eq, u64_and_fullMask, vp, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
   have h1_p : AVM.frameGet f1 p = vp := frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1)
   have h1_v : AVM.frameGet f1 v = AVM.frameGet s'.frame v := by
@@ -562,18 +546,20 @@ private theorem sim2_st8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   | none =>
     have htrap :
         AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } = .trap := by
-      simp [AVM.step, hc1, AVM.dstep, Instr.sem, h1_p, h1_v, vp, hmem, hst]
+      unfold AVM.step; dsimp only; rw [hc1]; dsimp only [Instr.sem, AVM.dstep]
+      simp [h1_p, h1_v, vp, hmem, hst]
     exact absurd hrun1 (run_step_trap htrap n1 rs m')
   | some m1 =>
     have hs1 : AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } =
         .next { s with pc := P.fns[idx].entry.toNat + (k + 2), frame := f1, mem := m1 } := by
-      simp [AVM.step, hc1, AVM.dstep, Instr.sem, h1_p, h1_v, vp, hmem, hst]; omega
+      unfold AVM.step; dsimp only; rw [hc1]; dsimp only [Instr.sem, AVM.dstep]
+      simp [h1_p, h1_v, vp, hmem, hst]; omega
     obtain ⟨n2, rfl, _, hrun2⟩ := run_step_next hs1 n1 rs m' hrun1
     have hs' : AVM.step ctx.P' s' = .next { s' with pc := s'.pc + 1, mem := m1 } := by
       unfold AVM.step
       rw [show ctx.P'.code[s'.pc]? = some (.st8d v b disp) by rw [hs'_pc, hc'_fused]]
-      dsimp only
-      simp [AVM.dstep, Instr.sem, hst]
+      dsimp only [Instr.sem, AVM.dstep]
+      simp [hst]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hbr_next.2]; omega, hs_rc, hs'_rc, rfl, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len, ctx.liveRow_sz hidx hk2, ?_⟩
@@ -615,8 +601,7 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   have ⟨hc0, hwf0⟩ := ctx.code_get hidx (by omega : k < (ctx.b hidx).slice.size)
   have ⟨hc1, hwf1⟩ := ctx.code_get hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hc0 hwf0; rw [hk1] at hc1 hwf1
-  dsimp only [Instr.wf] at hwf0 hwf1
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0 hwf1
+  replace hwf0 := wf_andI hwf0
   have hlive0 := ctx.liveUse_at hidx (by omega : k < (ctx.b hidx).slice.size)
   rw [hk0] at hlive0
   dsimp only [forEachUse] at hlive0
@@ -625,7 +610,8 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   let f1 := AVM.frameSet s.frame t vt
   have hs0 :
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
-    simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, ha_eq, vt, f1]; omega
+    unfold AVM.step; rw [hs_pc, hc0]; dsimp only [Instr.sem, AVM.dstep]
+    simp [ha_eq, vt, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
   have h1_t : AVM.frameGet f1 t = vt := frameGet_frameSet_self vt (by rw [hfa.f_len]; exact hwf0.1)
   have htgt32 := tgt_new_u32 ctx hidx htgt_ok.2.1 htgt_ok.2.2
@@ -667,8 +653,7 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       rw [show ctx.P'.code[s'.pc]? = some (remapInstr (ctx.b hidx).pcMap P.fns[idx].entry.toNat
           (ctx.fn' hidx).entry.toNat (if pos then .jtst a imm tgt else .jntst a imm tgt))
         by rw [hs'_pc, hc'_fused]]
-      dsimp only
-      cases pos <;> simp [remapInstr, AVM.dstep, Instr.sem] <;> simp_all [vt]
+      cases pos <;> dsimp only [remapInstr, Instr.sem, AVM.dstep] <;> simp_all [vt]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, tgt.toNat - P.fns[idx].entry.toNat,
       htgt_ok.2.1, htgt_ok.2.2, by dsimp only; omega, htgt32, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
@@ -685,8 +670,7 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       rw [show ctx.P'.code[s'.pc]? = some (remapInstr (ctx.b hidx).pcMap P.fns[idx].entry.toNat
           (ctx.fn' hidx).entry.toNat (if pos then .jtst a imm tgt else .jntst a imm tgt))
         by rw [hs'_pc, hc'_fused]]
-      dsimp only
-      cases pos <;> simp [remapInstr, AVM.dstep, Instr.sem] <;> simp_all [vt]
+      cases pos <;> dsimp only [remapInstr, Instr.sem, AVM.dstep] <;> simp_all [vt]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hs'_pc, hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
@@ -725,22 +709,22 @@ private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   have ⟨hc0, hwf0⟩ := ctx.code_get hidx (by omega : k < (ctx.b hidx).slice.size)
   have ⟨hc1, hwf1⟩ := ctx.code_get hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hc0 hwf0; rw [hk1] at hc1 hwf1
-  dsimp only [Instr.wf] at hwf0 hwf1
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0 hwf1
+  replace hwf0 := wf_cmp hwf0
   have hlive0 := ctx.liveUse_at hidx (by omega : k < (ctx.b hidx).slice.size)
   rw [hk0] at hlive0
   dsimp only [forEachUse] at hlive0
   simp only [Bool.and_eq_true] at hlive0
-  have ha_eq := frameAgree_get hfa hwf0.1.1.1.2 hlive0.1
-  have hb_eq := frameAgree_get hfa hwf0.1.1.2 hlive0.2
+  have ha_eq := frameAgree_get hfa hwf0.2.1 hlive0.1
+  have hb_eq := frameAgree_get hfa hwf0.2.2 hlive0.2
   let vc := evalCmp o sh (AVM.frameGet s'.frame a) (AVM.frameGet s'.frame b)
   let f1 := AVM.frameSet s.frame c vc
   have hs0 :
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
-    simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, ha_eq, hb_eq, vc, f1]; omega
+    unfold AVM.step; rw [hs_pc, hc0]; dsimp only [Instr.sem, AVM.dstep]
+    simp [ha_eq, hb_eq, vc, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
   have h1_c : AVM.frameGet f1 c = vc :=
-    frameGet_frameSet_self vc (by rw [hfa.f_len]; exact hwf0.1.1.1.1)
+    frameGet_frameSet_self vc (by rw [hfa.f_len]; exact hwf0.1)
   have hpred : ((vc != 0) == pos) = p (AVM.frameGet s'.frame x) (AVM.frameGet s'.frame y) := by
     dsimp only [vc, evalCmp]; rw [cmpBool_nz, hpred_eq]
   have htgt32 := tgt_new_u32 ctx hidx htgt_ok.2.1 htgt_ok.2.2
@@ -784,7 +768,8 @@ private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           (ctx.fn' hidx).entry.toNat ins) by rw [hs'_pc, hc'_fused]]
       dsimp only
       rw [ins_remap_descr, hsem]
-      simp [descrRemap, AVM.dstep, hcond]
+      dsimp only [descrRemap, AVM.dstep]
+      simp [hcond]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, tgt.toNat - P.fns[idx].entry.toNat,
       htgt_ok.2.1, htgt_ok.2.2, by dsimp only; omega, htgt32, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
@@ -804,7 +789,8 @@ private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           (ctx.fn' hidx).entry.toNat ins) by rw [hs'_pc, hc'_fused]]
       dsimp only
       rw [ins_remap_descr, hsem]
-      simp [descrRemap, AVM.dstep, hcf]
+      dsimp only [descrRemap, AVM.dstep]
+      simp [hcf]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hs'_pc, hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
@@ -843,20 +829,20 @@ private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   have ⟨hc0, hwf0⟩ := ctx.code_get hidx (by omega : k < (ctx.b hidx).slice.size)
   have ⟨hc1, hwf1⟩ := ctx.code_get hidx (by omega : k + 1 < (ctx.b hidx).slice.size)
   rw [hk0] at hc0 hwf0; rw [hk1] at hc1 hwf1
-  dsimp only [Instr.wf] at hwf0 hwf1
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0 hwf1
+  replace hwf0 := wf_cmpI hwf0
   have hlive0 := ctx.liveUse_at hidx (by omega : k < (ctx.b hidx).slice.size)
   rw [hk0] at hlive0
   dsimp only [forEachUse] at hlive0
-  have ha_eq := frameAgree_get hfa hwf0.1.1.2 hlive0
+  have ha_eq := frameAgree_get hfa hwf0.2 hlive0
   let vc := evalCmp o sh (AVM.frameGet s'.frame a) imm
   let f1 := AVM.frameSet s.frame c vc
   have hs0 :
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
-    simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, ha_eq, vc, f1]; omega
+    unfold AVM.step; rw [hs_pc, hc0]; dsimp only [Instr.sem, AVM.dstep]
+    simp [ha_eq, vc, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
   have h1_c : AVM.frameGet f1 c = vc :=
-    frameGet_frameSet_self vc (by rw [hfa.f_len]; exact hwf0.1.1.1)
+    frameGet_frameSet_self vc (by rw [hfa.f_len]; exact hwf0.1)
   have hpred : ((vc != 0) == pos) = p (AVM.frameGet s'.frame a) imm' := by
     dsimp only [vc, evalCmp]; rw [cmpBool_nz, hpred_eq]
   have htgt32 := tgt_new_u32 ctx hidx htgt_ok.2.1 htgt_ok.2.2
@@ -900,7 +886,8 @@ private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           (ctx.fn' hidx).entry.toNat ins) by rw [hs'_pc, hc'_fused]]
       dsimp only
       rw [ins_remap_descr, hsem]
-      simp [descrRemap, AVM.dstep, hcond]
+      dsimp only [descrRemap, AVM.dstep]
+      simp [hcond]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, tgt.toNat - P.fns[idx].entry.toNat,
       htgt_ok.2.1, htgt_ok.2.2, by dsimp only; omega, htgt32, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
@@ -919,7 +906,8 @@ private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           (ctx.fn' hidx).entry.toNat ins) by rw [hs'_pc, hc'_fused]]
       dsimp only
       rw [ins_remap_descr, hsem]
-      simp [descrRemap, AVM.dstep, hcf]
+      dsimp only [descrRemap, AVM.dstep]
+      simp [hcf]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hs'_pc, hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
@@ -981,63 +969,55 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     unfold tryMatch2Body at hf
     rw [slice_bang_eq _ (by omega : k < (ctx.b hidx).slice.size),
       slice_bang_eq _ (by omega : k + 1 < (ctx.b hidx).slice.size)] at hf
-    cases hk0 : (ctx.b hidx).slice[k]'(by omega) <;>
-      (simp only [hk0] at hf; try cases hf)
-    case addM p b i m0 =>
-      cases hk1 : (ctx.b hidx).slice[k + 1]'(by omega) <;>
-        (simp only [hk1] at hf; try cases hf)
-      case ld1 d p' m =>
-        by_cases hcond : (p' == p && m0 == fullMask64 &&
-            (p == d || deadAt (ctx.b hidx).liveIn (k + 2) p)) = true
-        · simp only [hcond, ↓reduceIte] at hf
-          cases hf
-          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
-          obtain ⟨⟨rfl, rfl⟩, hd⟩ := hcond
-          exact sim2_ld1x ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-            hk0 hk1 hd hc'_fused
-        · simp [Bool.eq_false_iff.mpr hcond] at hf
-      case st1 v p' =>
-        by_cases hcond : (p' == p && m0 == fullMask64 && p != v &&
-            deadAt (ctx.b hidx).liveIn (k + 2) p) = true
-        · simp only [hcond, ↓reduceIte] at hf
-          cases hf
-          simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond
-          obtain ⟨⟨⟨rfl, rfl⟩, hne⟩, hd⟩ := hcond
-          exact sim2_st1x ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-            hk0 hk1 hne hd hc'_fused
-        · simp [Bool.eq_false_iff.mpr hcond] at hf
-    case addI p b disp m0 =>
-      cases hk1 : (ctx.b hidx).slice[k + 1]'(by omega) <;>
-        (simp only [hk1] at hf; try cases hf)
-      case ld8 d p' m =>
-        by_cases hcond : (p' == p && m0 == fullMask64 &&
-            (p == d || deadAt (ctx.b hidx).liveIn (k + 2) p)) = true
-        · simp only [hcond, ↓reduceIte] at hf
-          cases hf
-          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
-          obtain ⟨⟨rfl, rfl⟩, hd⟩ := hcond
-          exact sim2_ld8d ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-            hk0 hk1 hd hc'_fused
-        · simp [Bool.eq_false_iff.mpr hcond] at hf
-      case st8 v p' =>
-        by_cases hcond : (p' == p && m0 == fullMask64 && p != v &&
-            deadAt (ctx.b hidx).liveIn (k + 2) p) = true
-        · simp only [hcond, ↓reduceIte] at hf
-          cases hf
-          simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond
-          obtain ⟨⟨⟨rfl, rfl⟩, hne⟩, hd⟩ := hcond
-          exact sim2_st8d ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-            hk0 hk1 hne hd hc'_fused
-        · simp [Bool.eq_false_iff.mpr hcond] at hf
-    case andI t a imm =>
-      let br := (ctx.b hidx).slice[k + 1]'(by omega)
-      have hk1 : (ctx.b hidx).slice[k + 1]'(by omega) = br := rfl
-      cases hmbr : matchZeroBr? br with
-      | none => simp [br, hmbr] at hf
+    generalize hk0 : (ctx.b hidx).slice[k]'(by omega) = i0 at hf
+    generalize hk1 : (ctx.b hidx).slice[k + 1]'(by omega) = i1 at hf
+    split at hf
+    · next p b i m0 d p' m =>
+      by_cases hcond : (p' == p && m0 == fullMask64 &&
+          (p == d || deadAt (ctx.b hidx).liveIn (k + 2) p)) = true
+      · simp only [hcond, ↓reduceIte] at hf
+        cases hf
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
+        obtain ⟨⟨rfl, rfl⟩, hd⟩ := hcond
+        exact sim2_ld1x ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+          hk0 hk1 hd hc'_fused
+      · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · next p b i m0 v p' =>
+      by_cases hcond : (p' == p && m0 == fullMask64 && p != v &&
+          deadAt (ctx.b hidx).liveIn (k + 2) p) = true
+      · simp only [hcond, ↓reduceIte] at hf
+        cases hf
+        simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond
+        obtain ⟨⟨⟨rfl, rfl⟩, hne⟩, hd⟩ := hcond
+        exact sim2_st1x ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+          hk0 hk1 hne hd hc'_fused
+      · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · next p b disp m0 d p' m =>
+      by_cases hcond : (p' == p && m0 == fullMask64 &&
+          (p == d || deadAt (ctx.b hidx).liveIn (k + 2) p)) = true
+      · simp only [hcond, ↓reduceIte] at hf
+        cases hf
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
+        obtain ⟨⟨rfl, rfl⟩, hd⟩ := hcond
+        exact sim2_ld8d ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+          hk0 hk1 hd hc'_fused
+      · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · next p b disp m0 v p' =>
+      by_cases hcond : (p' == p && m0 == fullMask64 && p != v &&
+          deadAt (ctx.b hidx).liveIn (k + 2) p) = true
+      · simp only [hcond, ↓reduceIte] at hf
+        cases hf
+        simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hcond
+        obtain ⟨⟨⟨rfl, rfl⟩, hne⟩, hd⟩ := hcond
+        exact sim2_st8d ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
+          hk0 hk1 hne hd hc'_fused
+      · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · next _ t a imm =>
+      cases hmbr : matchZeroBr? i1 with
+      | none => simp [hmbr] at hf
       | some val =>
         rcases val with ⟨t', pos, tgt⟩
-        rw [show matchZeroBr? ((ctx.b hidx).slice[k + 1]'(by omega)) = some (t', pos, tgt)
-          from hmbr] at hf
+        rw [hmbr] at hf
         dsimp only at hf
         by_cases hcond : (t' == t && deadBr (ctx.b hidx).liveIn (k + 2)
             (tgt.toNat - P.fns[idx].entry.toNat) t) = true
@@ -1046,17 +1026,14 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           simp only [Bool.and_eq_true, beq_iff_eq] at hcond
           obtain ⟨rfl, hd⟩ := hcond
           exact sim2_jtst ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-            hk0 hk1 hmbr hd (htgt_ok tgt (by cases pos <;> simp [instrTgt?])) hc'_fused
+            hk0 hk1 hmbr hd (htgt_ok tgt (by cases pos <;> rfl)) hc'_fused
         · simp [Bool.eq_false_iff.mpr hcond] at hf
-    case cmp o c a b sh =>
-      let br := (ctx.b hidx).slice[k + 1]'(by omega)
-      have hk1 : (ctx.b hidx).slice[k + 1]'(by omega) = br := rfl
-      cases hmbr : matchZeroBr? br with
-      | none => simp [br, hmbr] at hf
+    · next _ o c a b _ =>
+      cases hmbr : matchZeroBr? i1 with
+      | none => simp [hmbr] at hf
       | some val =>
         rcases val with ⟨c', pos, tgt⟩
-        rw [show matchZeroBr? ((ctx.b hidx).slice[k + 1]'(by omega)) = some (c', pos, tgt)
-          from hmbr] at hf
+        rw [hmbr] at hf
         dsimp only at hf
         by_cases hcond : (c' == c && deadBr (ctx.b hidx).liveIn (k + 2)
             (tgt.toNat - P.fns[idx].entry.toNat) c) = true
@@ -1068,75 +1045,72 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
             by_cases ho0 : o = 0
             · subst ho0; cases hf
               exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0 hk1
-                hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· != ·)) rfl
+                hmbr hd (htgt_ok tgt rfl) (p := (· != ·)) rfl
                 (by cases h : (AVM.frameGet s'.frame a == AVM.frameGet s'.frame b) <;>
                   (dsimp only [evalCmpBool]; simp only [bne, h]) <;> rfl) hc'_fused
             · by_cases ho1 : o = 1
               · subst ho1; cases hf
                 exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0 hk1
-                  hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· == ·)) rfl
+                  hmbr hd (htgt_ok tgt rfl) (p := (· == ·)) rfl
                   (by cases h : (AVM.frameGet s'.frame a == AVM.frameGet s'.frame b) <;>
                     (dsimp only [evalCmpBool]; simp only [bne, h]) <;> rfl) hc'_fused
               · by_cases ho2 : o = 2
                 · subst ho2; cases hf
                   exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0
-                    hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· ≥ ·)) rfl
+                    hk1 hmbr hd (htgt_ok tgt rfl) (p := (· ≥ ·)) rfl
                     (by dsimp only [evalCmpBool]; exact u64_lt_false_eq _ _) hc'_fused
                 · by_cases ho3 : o = 3
                   · subst ho3; cases hf
                     exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0
-                      hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· < ·)) rfl
+                      hk1 hmbr hd (htgt_ok tgt rfl) (p := (· < ·)) rfl
                       (by dsimp only [evalCmpBool]; exact u64_le_false_eq _ _) hc'_fused
                   · by_cases ho4 : o = 4
                     · subst ho4; cases hf
                       exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                        hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· ≥ ·)) rfl
+                        hk0 hk1 hmbr hd (htgt_ok tgt rfl) (p := (· ≥ ·)) rfl
                         (by dsimp only [evalCmpBool]; exact u64_lt_false_eq _ _) hc'_fused
                     · by_cases ho5 : o = 5
                       · subst ho5; cases hf
                         exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                          hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· < ·)) rfl
+                          hk0 hk1 hmbr hd (htgt_ok tgt rfl) (p := (· < ·)) rfl
                           (by dsimp only [evalCmpBool]; exact u64_le_false_eq _ _) hc'_fused
                       · split at hf <;> simp_all
           · simp only [↓reduceIte] at hf
             by_cases ho0 : o = 0
             · subst ho0; cases hf
               exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0 hk1
-                hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· == ·)) rfl rfl hc'_fused
+                hmbr hd (htgt_ok tgt rfl) (p := (· == ·)) rfl rfl hc'_fused
             · by_cases ho1 : o = 1
               · subst ho1; cases hf
                 exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0 hk1
-                  hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· != ·)) rfl rfl hc'_fused
+                  hmbr hd (htgt_ok tgt rfl) (p := (· != ·)) rfl rfl hc'_fused
               · by_cases ho2 : o = 2
                 · subst ho2; cases hf
                   exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0
-                    hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· < ·)) rfl rfl hc'_fused
+                    hk1 hmbr hd (htgt_ok tgt rfl) (p := (· < ·)) rfl rfl hc'_fused
                 · by_cases ho3 : o = 3
                   · subst ho3; cases hf
                     exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0
-                      hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· ≥ ·)) rfl rfl
+                      hk1 hmbr hd (htgt_ok tgt rfl) (p := (· ≥ ·)) rfl rfl
                       hc'_fused
                   · by_cases ho4 : o = 4
                     · subst ho4; cases hf
                       exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                        hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· < ·)) rfl rfl
+                        hk0 hk1 hmbr hd (htgt_ok tgt rfl) (p := (· < ·)) rfl rfl
                         hc'_fused
                     · by_cases ho5 : o = 5
                       · subst ho5; cases hf
                         exact sim2_brc ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                          hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· ≥ ·)) rfl
+                          hk0 hk1 hmbr hd (htgt_ok tgt rfl) (p := (· ≥ ·)) rfl
                           rfl hc'_fused
                       · split at hf <;> simp_all
         · simp [Bool.eq_false_iff.mpr hcond] at hf
-    case cmpI o c a imm sh =>
-      let br := (ctx.b hidx).slice[k + 1]'(by omega)
-      have hk1 : (ctx.b hidx).slice[k + 1]'(by omega) = br := rfl
-      cases hmbr : matchZeroBr? br with
-      | none => simp [br, hmbr] at hf
+    · next _ o c a imm sh =>
+      cases hmbr : matchZeroBr? i1 with
+      | none => simp [hmbr] at hf
       | some val =>
         rcases val with ⟨c', pos, tgt⟩
-        rw [show matchZeroBr? ((ctx.b hidx).slice[k + 1]'(by omega)) = some (c', pos, tgt)
-          from hmbr] at hf
+        rw [hmbr] at hf
         dsimp only at hf
         by_cases hcond : (c' == c && deadBr (ctx.b hidx).liveIn (k + 2)
             (tgt.toNat - P.fns[idx].entry.toNat) c) = true
@@ -1148,13 +1122,13 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
             by_cases ho0 : o = 0
             · subst ho0; cases hf
               exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0 hk1
-                hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· != ·)) rfl
+                hmbr hd (htgt_ok tgt rfl) (p := (· != ·)) rfl
                 (by cases h : (AVM.frameGet s'.frame a == imm) <;>
                   (dsimp only [evalCmpBool]; simp only [bne, h]) <;> rfl) hc'_fused
             · by_cases ho1 : o = 1
               · subst ho1; cases hf
                 exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0
-                  hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· == ·)) rfl
+                  hk1 hmbr hd (htgt_ok tgt rfl) (p := (· == ·)) rfl
                   (by cases h : (AVM.frameGet s'.frame a == imm) <;>
                     (dsimp only [evalCmpBool]; simp only [bne, h]) <;> rfl) hc'_fused
               · have h0f : (o == 0) = false := beq_false_of_ne ho0
@@ -1165,7 +1139,7 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
                   simp only [Bool.and_eq_true, beq_iff_eq] at hc3
                   obtain ⟨rfl, rfl⟩ := hc3
                   exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0
-                    hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· != ·)) rfl
+                    hk1 hmbr hd (htgt_ok tgt rfl) (p := (· != ·)) rfl
                     (by cases hx : (AVM.frameGet s'.frame a == 0) <;>
                       (dsimp only [evalCmpBool]; simp only [u64_le_zero_eq, bne, hx]) <;> rfl)
                     hc'_fused
@@ -1176,7 +1150,7 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
                     simp only [Bool.and_eq_true, beq_iff_eq] at hc4
                     obtain ⟨rfl, rfl⟩ := hc4
                     exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                      hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· == ·)) rfl
+                      hk0 hk1 hmbr hd (htgt_ok tgt rfl) (p := (· == ·)) rfl
                       (by cases hx : (AVM.frameGet s'.frame a == 0) <;>
                         (dsimp only [evalCmpBool]; simp only [u64_zero_lt_eq, bne, hx]) <;> rfl)
                       hc'_fused
@@ -1185,11 +1159,11 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
             by_cases ho0 : o = 0
             · subst ho0; cases hf
               exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0 hk1
-                hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· == ·)) rfl rfl hc'_fused
+                hmbr hd (htgt_ok tgt rfl) (p := (· == ·)) rfl rfl hc'_fused
             · by_cases ho1 : o = 1
               · subst ho1; cases hf
                 exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0
-                  hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· != ·)) rfl rfl hc'_fused
+                  hk1 hmbr hd (htgt_ok tgt rfl) (p := (· != ·)) rfl rfl hc'_fused
               · have h0f : (o == 0) = false := beq_false_of_ne ho0
                 have h1f : (o == 1) = false := beq_false_of_ne ho1
                 simp only [h0f, h1f, Bool.false_eq_true, ↓reduceIte] at hf
@@ -1198,7 +1172,7 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
                   simp only [Bool.and_eq_true, beq_iff_eq] at hc3
                   obtain ⟨rfl, rfl⟩ := hc3
                   exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next hk0
-                    hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· == ·)) rfl
+                    hk1 hmbr hd (htgt_ok tgt rfl) (p := (· == ·)) rfl
                     (by dsimp only [evalCmpBool]; simp only [beq_true_eq, u64_le_zero_eq]) hc'_fused
                 · have hc3f : (o == 3 && imm == 0) = false := Bool.eq_false_iff.mpr hc3
                   simp only [hc3f, Bool.false_eq_true, ↓reduceIte] at hf
@@ -1207,7 +1181,7 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
                     simp only [Bool.and_eq_true, beq_iff_eq] at hc4
                     obtain ⟨rfl, rfl⟩ := hc4
                     exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                      hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?])) (p := (· != ·)) rfl
+                      hk0 hk1 hmbr hd (htgt_ok tgt rfl) (p := (· != ·)) rfl
                       (by dsimp only [evalCmpBool]; simp only [beq_true_eq, u64_zero_lt_eq])
                       hc'_fused
                   · have hc4f : (o == 4 && imm == 0) = false := Bool.eq_false_iff.mpr hc4
@@ -1222,7 +1196,7 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
                         · exact evalCmpBool_8_56 (AVM.frameGet s'.frame a)
                         · exact evalCmpBool_9_56_1 (AVM.frameGet s'.frame a)
                       exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
-                        hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?]))
+                        hk0 hk1 hmbr hd (htgt_ok tgt rfl)
                         (p := fun x _ => isSgt8 x) rfl (by simpa using hev) hc'_fused
                     · have hc8f :
                           (((o == 8 && imm == 0) || (o == 9 && imm == 1)) && sh == 56) = false :=
@@ -1233,11 +1207,12 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
                         simp only [Bool.and_eq_true, beq_iff_eq] at hc6
                         obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc6
                         exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk
-                          hbr_next hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?]))
+                          hbr_next hk0 hk1 hmbr hd (htgt_ok tgt rfl)
                           (p := fun x _ => isSlt8 x) rfl
                           (by simpa using evalCmpBool_6_56 (AVM.frameGet s'.frame a)) hc'_fused
                       · simp [Bool.eq_false_iff.mpr hc6] at hf
         · simp [Bool.eq_false_iff.mpr hcond] at hf
+    · cases hf
   · cases hm
 
 /-! ## 3. Combined Fused Step Simulation & Post-Compile Soundness (`fuse_sound`) -/

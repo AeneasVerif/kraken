@@ -168,6 +168,26 @@ private theorem frameSet_get_eq (f : List UInt64) (d : Slot) (x : UInt64)
   simp only [AVM.frameGet, AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set,
     ↓reduceIte, hd, Option.getD_some]
 
+private theorem frame_pres_set1 {s : AVM.State} {d : Slot} {v : UInt64} :
+    let s₁ : AVM.State := { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v }
+    s₁.frame.length = s.frame.length ∧ s₁.pc = s.pc + 1 ∧
+    s₁.stk = s.stk ∧ s₁.retCount = s.retCount ∧
+    ∀ u : Slot, (u.toNat == d.toNat) = false →
+      AVM.frameGet s₁.frame u = AVM.frameGet s.frame u :=
+  ⟨frameSet_length s.frame d v, rfl, rfl, rfl, fun u hu =>
+    frameSet_get_ne s.frame d u v (beq_eq_false_iff_ne.mp hu)⟩
+
+private theorem frame_pres_set2 {s : AVM.State} {d0 d1 : Slot} {r0 r1 : UInt64} :
+    let f2 := AVM.frameSet (AVM.frameSet s.frame d0 r0) d1 r1
+    let s₁ : AVM.State := { s with pc := s.pc + 1, frame := f2 }
+    s₁.frame.length = s.frame.length ∧ s₁.pc = s.pc + 1 ∧
+    s₁.stk = s.stk ∧ s₁.retCount = s.retCount ∧
+    ∀ u : Slot, (u.toNat == d0.toNat || u.toNat == d1.toNat) = false →
+      AVM.frameGet s₁.frame u = AVM.frameGet s.frame u := by
+  refine ⟨by rw [frameSet_length, frameSet_length], rfl, rfl, rfl, fun u hu => ?_⟩
+  simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hu
+  rw [frameSet_get_ne _ _ _ _ hu.2, frameSet_get_ne _ _ _ _ hu.1]
+
 private theorem descr_nonBarrier_frame_pres {P : Prog} {s s₁ : AVM.State} {ins : Instr}
     (hnb : isAmodeBarrier ins = false)
     (hd : AVM.dstep P ins.sem s = .next s₁) :
@@ -182,73 +202,33 @@ private theorem descr_nonBarrier_frame_pres {P : Prog} {s s₁ : AVM.State} {ins
     cases ins <;> first | exact Bool.noConfusion hnb | trivial
   generalize hsem : ins.sem = d at hd hnotCtrl ⊢
   cases d <;> try (exact False.elim hnotCtrl)
-  case un op dst a | binI op dst a imm =>
+  case const _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _ =>
     dsimp only [AVM.dstep] at hd; cases hd
-    refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-    dsimp only [descrDef] at hu
-    exact frameSet_get_ne _ _ _ _ (beq_eq_false_iff_ne.mp hu)
-  case bin op dst a b =>
+    dsimp only [descrDef]; exact frame_pres_set1
+  case bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ =>
     dsimp only [AVM.dstep] at hd; cases hd
-    refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-    dsimp only [descrDef] at hu
-    exact frameSet_get_ne _ _ _ _ (beq_eq_false_iff_ne.mp hu)
-  case tern op dst c a b =>
-    dsimp only [AVM.dstep] at hd; cases hd
-    refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-    dsimp only [descrDef] at hu
-    exact frameSet_get_ne _ _ _ _ (beq_eq_false_iff_ne.mp hu)
-  case const dst v =>
-    dsimp only [AVM.dstep] at hd; cases hd
-    refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-    dsimp only [descrDef] at hu
-    exact frameSet_get_ne _ _ _ _ (beq_eq_false_iff_ne.mp hu)
-  case bin2 op d0 d1 a b =>
-    dsimp only [AVM.dstep] at hd; cases hd
-    refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-    simp only [descrDef, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hu
-    rw [frameSet_get_ne _ _ _ _ hu.2, frameSet_get_ne _ _ _ _ hu.1]
-  case tern2 op d0 d1 a b c =>
-    dsimp only [AVM.dstep] at hd; cases hd
-    refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-    simp only [descrDef, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hu
-    rw [frameSet_get_ne _ _ _ _ hu.2, frameSet_get_ne _ _ _ _ hu.1]
+    dsimp only [descrDef]; exact frame_pres_set2
   case binTrap op dst a b =>
     dsimp only [AVM.dstep] at hd
     cases hv : op (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
     | none => rw [hv] at hd; cases hd
-    | some v =>
-      rw [hv] at hd; cases hd
-      refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-      dsimp only [descrDef] at hu
-      exact frameSet_get_ne _ _ _ _ (beq_eq_false_iff_ne.mp hu)
+    | some v => rw [hv] at hd; cases hd; dsimp only [descrDef]; exact frame_pres_set1
   case ld k isB dst a m =>
     dsimp only [AVM.dstep] at hd
     cases hv : AVM.memLoad s.mem k isB (AVM.frameGet s.frame a) m with
     | none => rw [hv] at hd; cases hd
-    | some v =>
-      rw [hv] at hd; cases hd
-      refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-      dsimp only [descrDef] at hu
-      exact frameSet_get_ne _ _ _ _ (beq_eq_false_iff_ne.mp hu)
+    | some v => rw [hv] at hd; cases hd; dsimp only [descrDef]; exact frame_pres_set1
   case ldx k sh dst b i disp m =>
     dsimp only [AVM.dstep] at hd
     cases hv : AVM.memLoad s.mem k false
         (AVM.frameGet s.frame b + (AVM.frameGet s.frame i <<< sh) + disp) m with
     | none => rw [hv] at hd; cases hd
-    | some v =>
-      rw [hv] at hd; cases hd
-      refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-      dsimp only [descrDef] at hu
-      exact frameSet_get_ne _ _ _ _ (beq_eq_false_iff_ne.mp hu)
+    | some v => rw [hv] at hd; cases hd; dsimp only [descrDef]; exact frame_pres_set1
   case ldd k dst b disp m =>
     dsimp only [AVM.dstep] at hd
     cases hv : AVM.memLoad s.mem k false (AVM.frameGet s.frame b + disp) m with
     | none => rw [hv] at hd; cases hd
-    | some v =>
-      rw [hv] at hd; cases hd
-      refine ⟨by simp [AVM.frameSet], rfl, rfl, rfl, fun u hu => ?_⟩
-      dsimp only [descrDef] at hu
-      exact frameSet_get_ne _ _ _ _ (beq_eq_false_iff_ne.mp hu)
+    | some v => rw [hv] at hd; cases hd; dsimp only [descrDef]; exact frame_pres_set1
   case st k v a =>
     dsimp only [AVM.dstep] at hd
     cases hm : AVM.memStore s.mem k (AVM.frameGet s.frame a) (AVM.frameGet s.frame v) with
@@ -273,10 +253,12 @@ private theorem killAmodeDefs_valid {P : Prog} {ns : Nat}
     (hd : AVM.dstep P ins.sem s = .next s₁) :
     EnvValid ns (killAmodeDefs P.fns env ins) s₁.frame := by
   have ⟨hlen, _, _, _, hpres⟩ := descr_nonBarrier_frame_pres hnb hd
-  refine ⟨by simp [killAmodeDefs, hev.1], hlen.trans hev.2.1, fun sl e hsl hget => ?_⟩
+  refine ⟨by unfold killAmodeDefs; rw [Array.size_mapIdx]; exact hev.1,
+    hlen.trans hev.2.1, fun sl e hsl hget => ?_⟩
   have hlt_env : sl.toNat < env.size := hev.1 ▸ hsl
-  rw [array_getD_lt _ none (by simp [killAmodeDefs, hlt_env])] at hget
-  simp only [killAmodeDefs, Array.getElem_mapIdx] at hget
+  rw [array_getD_lt _ none
+    (by unfold killAmodeDefs; simp only [Array.size_mapIdx]; exact hlt_env)] at hget
+  unfold killAmodeDefs at hget; rw [Array.getElem_mapIdx] at hget
   split at hget
   · cases hget
   · rename_i hnd
@@ -501,36 +483,46 @@ private theorem amodeNewDef?_eval {P : Prog} {ns : Nat}
             exact u64_add_ac3 _ _ _ _
     · cases hnd
 
+private theorem amodeStepEnv_barrier {fns : Array FnInfo} {ns : Nat}
+    {env : Array (Option AddrExpr)} {ins : Instr} (h : isAmodeBarrier ins = true) :
+    amodeStepEnv fns ns env ins = Array.replicate ns none := by
+  unfold amodeStepEnv
+  split
+  · rfl
+  · next hnf => exact absurd h hnf
+
 private theorem amodeStepEnv_valid {P : Prog} {ns : Nat}
     {env : Array (Option AddrExpr)} {s s₁ : AVM.State} {ins : Instr}
     (hev : EnvValid ns env s.frame) (hnb : isAmodeBarrier ins = false)
     (hd : AVM.dstep P ins.sem s = .next s₁) :
     EnvValid ns (amodeStepEnv P.fns ns env ins) s₁.frame := by
-  unfold amodeStepEnv
-  simp only [hnb, Bool.false_eq_true, ↓reduceIte]
   have hkill := killAmodeDefs_valid hev hnb hd
-  cases hnd : amodeNewDef? env ins with
-  | none => exact hkill
-  | some p =>
-    rcases p with ⟨d, e⟩
-    dsimp only
-    split
-    · rename_i hc
-      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
-      obtain ⟨⟨hd_lt, hval_e⟩, hnoSelf⟩ := hc
-      refine ⟨by rw [Array.size_setIfInBounds]; exact hkill.1, hkill.2.1, fun sl e' hsl hget => ?_⟩
-      have hsz : (killAmodeDefs P.fns env ins).size = ns := hkill.1
-      rw [array_getD_lt _ none (by rw [Array.size_setIfInBounds, hsz]; exact hsl)] at hget
-      rw [Array.getElem_setIfInBounds] at hget
-      by_cases heq : d.toNat = sl.toNat
-      · simp only [heq, ↓reduceIte, Option.some.injEq] at hget
-        subst hget
-        have hdEq : sl = d := UInt16.toNat.inj heq.symm
-        subst hdEq
-        exact ⟨hval_e, amodeNewDef?_eval hev hd_lt hnoSelf hnd hd⟩
-      · simp only [heq, ↓reduceIte] at hget
-        exact hkill.2.2 sl e' hsl (by rw [array_getD_lt _ none (hsz ▸ hsl)]; exact hget)
-    · exact hkill
+  unfold amodeStepEnv
+  split
+  · next hbt => exact False.elim (Bool.noConfusion (hnb.symm.trans hbt))
+  · cases hnd : amodeNewDef? env ins with
+    | none => exact hkill
+    | some p =>
+      rcases p with ⟨d, e⟩
+      dsimp only
+      split
+      · rename_i hc
+        simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
+        obtain ⟨⟨hd_lt, hval_e⟩, hnoSelf⟩ := hc
+        refine ⟨by rw [Array.size_setIfInBounds]; exact hkill.1, hkill.2.1,
+          fun sl e' hsl hget => ?_⟩
+        have hsz : (killAmodeDefs P.fns env ins).size = ns := hkill.1
+        rw [array_getD_lt _ none (by rw [Array.size_setIfInBounds, hsz]; exact hsl)] at hget
+        rw [Array.getElem_setIfInBounds] at hget
+        by_cases heq : d.toNat = sl.toNat
+        · simp only [heq, ↓reduceIte, Option.some.injEq] at hget
+          subst hget
+          have hdEq : sl = d := UInt16.toNat.inj heq.symm
+          subst hdEq
+          exact ⟨hval_e, amodeNewDef?_eval hev hd_lt hnoSelf hnd hd⟩
+        · simp only [heq, ↓reduceIte] at hget
+          exact hkill.2.2 sl e' hsl (by rw [array_getD_lt _ none (hsz ▸ hsl)]; exact hget)
+      · exact hkill
 
 /-! ## 2. `amodeEnvLoop` & `computeTargets` Indexing Invariants -/
 
@@ -824,7 +816,8 @@ private theorem checkFoldProg_step {P P' : Prog}
         rw [hst]
         have hgk : (extractSlice P.code P.fns[idx])[k]'(by omega) = ins := by
           rw [← array_getD_lt _ Instr.trap (by omega)]; exact hslice_get
-        rw [hgk, amodeStepEnv, hbarT]; simp
+        rw [hgk, amodeStepEnv_barrier hbarT]
+        split <;> rfl
     have hbr_helper : ∀ (tgt : UInt32) (htgt : instrTgt? ins = some tgt),
         P.fns[idx].entry.toNat ≤ tgt.toNat ∧
         tgt.toNat - P.fns[idx].entry.toNat < P.fns[idx].codeLen.toNat ∧
@@ -850,8 +843,32 @@ private theorem checkFoldProg_step {P P' : Prog}
           P.fns[idx].entry.toNat + k by omega] at hcodeL
         have : ins = insL := Option.some.inj (hcode.symm.trans hcodeL)
         rw [this, htermL] at hnt; cases hnt
+    have brIte : ∀ (cond : Prop) [Decidable cond] (tgt : UInt32) (f' : List UInt64),
+        f'.length = P.fns[idx].numSlots.toNat →
+        instrTgt? ins = some tgt → isTerm ins = false →
+        AVM.StepResult.next
+          { s with pc := if cond then tgt.toNat else s.pc + 1, frame := f' } = .next s₁ →
+        ∃ (idx1 : Nat) (hidx1 : idx1 < P.fns.size) (k1 : Nat),
+          k1 < P.fns[idx1].codeLen.toNat ∧
+          s₁.pc = P.fns[idx1].entry.toNat + k1 ∧
+          s₁.retCount = P.fns[idx1].retCount.toNat ∧
+          EnvValid P.fns[idx1].numSlots.toNat
+            ((computeAmodeEnvs P.fns P.fns[idx1] (extractSlice P.code P.fns[idx1])).getD k1 #[])
+            s₁.frame ∧
+          FoldStackOk P s₁.retCount s₁.stk := by
+      intro cond _ tgt f' hflen htgt hnt hif
+      cases hif
+      obtain ⟨hle, hlt', hhit⟩ := hbr_helper tgt htgt
+      by_cases hc : cond
+      · refine ⟨idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, hlt', ?_, hrc, ?_, hstk⟩
+        · dsimp only; simp only [hc, ↓reduceIte]; omega
+        · rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]; exact envValid_empty hflen
+      · have hk1 := hft_lt hnt
+        refine ⟨idx, hidx, k + 1, hk1, ?_, hrc, ?_, hstk⟩
+        · dsimp only; simp only [hc, ↓reduceIte]; rw [hpc]; omega
+        · rw [hnext_empty _ hk1 (Or.inr (Or.inr rfl))]; exact envValid_empty hflen
     cases ins <;> first | exact Bool.noConfusion hbarT | skip
-    case trap => simp [Instr.sem, AVM.dstep] at hs₁
+    case trap => cases hs₁
     case jmp tgt =>
       dsimp only [Instr.sem, AVM.dstep] at hs₁; cases hs₁
       obtain ⟨hle, hlt', hhit⟩ := hbr_helper tgt rfl
@@ -860,54 +877,22 @@ private theorem checkFoldProg_step {P P' : Prog}
       rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]
       exact envValid_empty hev.2.1
     case jnz c tgt =>
-      dsimp only [Instr.sem, AVM.dstep] at hs₁; cases hs₁
-      obtain ⟨hle, hlt', hhit⟩ := hbr_helper tgt rfl
-      dsimp only
-      split
-      · refine ⟨idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, hlt', by omega, hrc, ?_, hstk⟩
-        rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]; exact envValid_empty hev.2.1
-      · have hk1 := hft_lt rfl
-        refine ⟨idx, hidx, k + 1, hk1, by rw [hpc]; omega, hrc, ?_, hstk⟩
-        rw [hnext_empty _ hk1 (Or.inr (Or.inr rfl))]; exact envValid_empty hev.2.1
+      dsimp only [Instr.sem, AVM.dstep] at hs₁
+      exact brIte _ tgt s.frame hev.2.1 rfl rfl hs₁
     case jeq a b tgt | jne a b tgt | jult a b tgt | juge a b tgt
        | jeqI a imm tgt | jneI a imm tgt | jtst a imm tgt | jntst a imm tgt
        | jsgt8 a tgt | jslt8 a tgt =>
-      dsimp only [Instr.sem, AVM.dstep] at hs₁; cases hs₁
-      obtain ⟨hle, hlt', hhit⟩ := hbr_helper tgt rfl
-      dsimp only
-      split
-      · refine ⟨idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, hlt', by omega, hrc, ?_, hstk⟩
-        rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]; exact envValid_empty hev.2.1
-      · have hk1 := hft_lt rfl
-        refine ⟨idx, hidx, k + 1, hk1, by rw [hpc]; omega, hrc, ?_, hstk⟩
-        rw [hnext_empty _ hk1 (Or.inr (Or.inr rfl))]; exact envValid_empty hev.2.1
+      dsimp only [Instr.sem, AVM.dstep] at hs₁
+      exact brIte _ tgt s.frame hev.2.1 rfl rfl hs₁
     case jvgt b i tgt | jvge b i tgt =>
       dsimp only [Instr.sem, AVM.dstep] at hs₁
       cases hm : AVM.memLoad s.mem 1 false
           (AVM.frameGet s.frame b + AVM.frameGet s.frame i) 0xff with
       | none => rw [hm] at hs₁; cases hs₁
-      | some v =>
-        rw [hm] at hs₁; cases hs₁
-        obtain ⟨hle, hlt', hhit⟩ := hbr_helper tgt rfl
-        dsimp only
-        split
-        · refine ⟨idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, hlt', by omega, hrc, ?_, hstk⟩
-          rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]; exact envValid_empty hev.2.1
-        · have hk1 := hft_lt rfl
-          refine ⟨idx, hidx, k + 1, hk1, by rw [hpc]; omega, hrc, ?_, hstk⟩
-          rw [hnext_empty _ hk1 (Or.inr (Or.inr rfl))]; exact envValid_empty hev.2.1
+      | some v => rw [hm] at hs₁; exact brIte _ tgt s.frame hev.2.1 rfl rfl hs₁
     case incjlt i lim tgt =>
-      dsimp only [Instr.sem, AVM.dstep] at hs₁; cases hs₁
-      obtain ⟨hle, hlt', hhit⟩ := hbr_helper tgt rfl
-      have hlen' : (AVM.frameSet s.frame i (AVM.frameGet s.frame i + 1)).length =
-          P.fns[idx].numSlots.toNat := by simpa [AVM.frameSet] using hev.2.1
-      dsimp only
-      split
-      · refine ⟨idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, hlt', by omega, hrc, ?_, hstk⟩
-        rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]; exact envValid_empty hlen'
-      · have hk1 := hft_lt rfl
-        refine ⟨idx, hidx, k + 1, hk1, by rw [hpc]; omega, hrc, ?_, hstk⟩
-        rw [hnext_empty _ hk1 (Or.inr (Or.inr rfl))]; exact envValid_empty hlen'
+      dsimp only [Instr.sem, AVM.dstep] at hs₁
+      exact brIte _ tgt _ (by simpa [AVM.frameSet] using hev.2.1) rfl rfl hs₁
     case call fnIdx ab rb =>
       dsimp only [Instr.sem, AVM.dstep] at hs₁
       cases hcf : P.fns[fnIdx.toNat]? with
