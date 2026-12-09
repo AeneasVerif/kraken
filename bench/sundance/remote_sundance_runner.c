@@ -3,13 +3,14 @@
  *
  * Compiles with `gcc/clang -std=c99 -O2 -Wall -Wextra -Werror -static` (x86_64)
  * and `aarch64-clang -std=c99 -O2 -Wall -Wextra -Werror -static` (aarch64) with
- * zero `-lm` or dynamic library dependencies for `gcontain` execution.
+ * zero `-lm`, `-llzma`, or dynamic library dependencies for `gcontain` execution.
  *
  * Enforces `RLIMIT_AS` + `RLIMIT_CPU` + `CLOCK_MONOTONIC` process-group `SIGKILL`
- * timeouts, Socket-0 physical core pinning (`sched_setaffinity`), inline
- * `sundance_chk_qbe` certificate verification, and 4-stage per-instance timing
- * (`solve_only_ms`, `solve_emit_ms`, `check_ms`, `total_certified_ms`, `cert_bytes`)
- * in `sundance_bench_v1` JSONL.
+ * timeouts, Socket-0 physical core pinning (`sched_setaffinity`), in-process
+ * pure-C99 `.smt2.xz` streaming into `/dev/shm`, dynamic instance scheduling with
+ * `work_mb >= 1024` heavy-slot concurrency cap, per-task `--out-mb` scaling,
+ * inline `sundance_chk_qbe`/`sundance_chk_c` verification, and 4-stage (or
+ * `--fast-certified`) timing in `sundance_bench_v1` JSONL.
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -31,21 +32,26 @@
 #include <time.h>
 #include <unistd.h>
 
-#define MAX_INSTANCES 4096
 #define MAX_LANES 16
 #define MAX_CPUS 1024
-#define MAX_WORKERS 128
+#define MAX_WORKERS 256
 #define MAX_EXEC_ARGS 64
 #define CAPTURE_CAP 65536
+#define DEFAULT_HEAVY_WORK_MB 1024ULL
+#define DEFAULT_MAX_HEAVY_SLOTS 32
+#define XZ_MAX_DECOMP_BYTES (512ULL << 20)
+#define XZ_MAX_DICT_CAP (256u << 20)
 
 typedef struct {
-  char id[128];
+  char id[160];
   char theory[64];
   char kind[32]; /* smt2 | cpc1_chk */
   char rel_path[512];
   char sha256[80];
   char expected[32]; /* sat | unsat | unknown | any */
   char cert_rel[512];
+  uint64_t work_mb;
+  double timeout_s;
 } BenchInstance;
 
 typedef struct {
@@ -119,6 +125,9 @@ typedef struct {
   uint64_t engine_id;
   uint64_t n_nodes;
   uint64_t n_asserts;
+  uint64_t work_mb;
+  uint64_t mem_limit_mb;
+  double eff_timeout_s;
   char telem_hash[32];
   char error_tag[64];
 } BenchRow;
@@ -390,15 +399,865 @@ static void resolve_rel(const char *bundle_dir, const char *rel, char *out, size
   }
 }
 
-static uint64_t file_size_u64(const char *path) {
-  struct stat st;
-  if (!path || !path[0] || stat(path, &st) != 0 || st.st_size < 0) return 0ULL;
-  return (uint64_t)st.st_size;
+static void resolve_instance_path(const char *archive_dir, const char *bundle_dir,
+                                  const char *rel, char *out, size_t cap) {
+  if (!rel || !rel[0] || strcmp(rel, "-") == 0) {
+    out[0] = '\0';
+    return;
+  }
+  if (rel[0] == '/') {
+    if (access(rel, R_OK) == 0) {
+      snprintf(out, cap, "%s", rel);
+      return;
+    }
+    const char *smt2_sub = strstr(rel, "/smt2/");
+    if (smt2_sub) {
+      const char *sub_rel = smt2_sub + 1; /* starts at "smt2/..." */
+      if (archive_dir && archive_dir[0]) {
+        snprintf(out, cap, "%s/%s", archive_dir, sub_rel);
+        if (access(out, R_OK) == 0) return;
+      }
+      if (bundle_dir && bundle_dir[0]) {
+        snprintf(out, cap, "%s/%s", bundle_dir, sub_rel);
+        if (access(out, R_OK) == 0) return;
+      }
+    }
+    snprintf(out, cap, "%s", rel);
+    return;
+  }
+  if (archive_dir && archive_dir[0]) {
+    snprintf(out, cap, "%s/%s", archive_dir, rel);
+    if (access(out, R_OK) == 0) return;
+  }
+  if (bundle_dir && bundle_dir[0]) {
+    snprintf(out, cap, "%s/%s", bundle_dir, rel);
+    if (access(out, R_OK) == 0) return;
+  }
+  if (archive_dir && archive_dir[0]) snprintf(out, cap, "%s/%s", archive_dir, rel);
+  else if (bundle_dir && bundle_dir[0]) snprintf(out, cap, "%s/%s", bundle_dir, rel);
+  else snprintf(out, cap, "%s", rel);
 }
 
 static uint32_t rd_u32_le(const uint8_t *p, size_t off) {
   return (uint32_t)p[off] | ((uint32_t)p[off + 1] << 8) |
          ((uint32_t)p[off + 2] << 16) | ((uint32_t)p[off + 3] << 24);
+}
+
+static uint64_t rd_u64_le(const uint8_t *p, size_t off) {
+  return (uint64_t)rd_u32_le(p, off) | ((uint64_t)rd_u32_le(p, off + 4) << 32);
+}
+
+/* ---- Pure-C99 Zero-Dependency XZ / LZMA2 Streaming Decoder ---- */
+
+static uint32_t g_crc32_tab[256];
+static uint64_t g_crc64_tab[256];
+static int g_crc_tabs_init = 0;
+
+static void xz_init_crc_tabs(void) {
+  if (g_crc_tabs_init) return;
+  for (uint32_t i = 0; i < 256u; i++) {
+    uint32_t c32 = i;
+    uint64_t c64 = (uint64_t)i;
+    for (int k = 0; k < 8; k++) {
+      c32 = (c32 & 1u) ? (0xEDB88320u ^ (c32 >> 1)) : (c32 >> 1);
+      c64 = (c64 & 1ULL) ? (UINT64_C(0xC96C5795D7870F42) ^ (c64 >> 1)) : (c64 >> 1);
+    }
+    g_crc32_tab[i] = c32;
+    g_crc64_tab[i] = c64;
+  }
+  g_crc_tabs_init = 1;
+}
+
+static uint32_t xz_crc32_step(uint32_t crc, const uint8_t *buf, size_t len) {
+  uint32_t c = ~crc;
+  for (size_t i = 0; i < len; i++) {
+    c = g_crc32_tab[(c ^ buf[i]) & 0xFFu] ^ (c >> 8);
+  }
+  return ~c;
+}
+
+static uint64_t xz_crc64_step(uint64_t crc, const uint8_t *buf, size_t len) {
+  uint64_t c = ~crc;
+  for (size_t i = 0; i < len; i++) {
+    c = g_crc64_tab[(c ^ buf[i]) & 0xFFu] ^ (c >> 8);
+  }
+  return ~c;
+}
+
+typedef struct {
+  FILE *fp;
+  uint8_t buf[65536];
+  size_t pos;
+  size_t len;
+  uint64_t total_read;
+} XzReader;
+
+static int xz_in_byte(XzReader *r, uint8_t *out_b) {
+  if (r->pos >= r->len) {
+    r->pos = 0;
+    r->len = fread(r->buf, 1, sizeof(r->buf), r->fp);
+    if (r->len == 0) return 0;
+  }
+  *out_b = r->buf[r->pos++];
+  r->total_read++;
+  return 1;
+}
+
+static int xz_in_exact(XzReader *r, uint8_t *dst, size_t n) {
+  size_t off = 0;
+  while (off < n) {
+    if (r->pos < r->len) {
+      size_t avail = r->len - r->pos;
+      size_t take = (n - off < avail) ? (n - off) : avail;
+      memcpy(dst + off, r->buf + r->pos, take);
+      r->pos += take;
+      r->total_read += take;
+      off += take;
+    } else {
+      r->pos = 0;
+      r->len = fread(r->buf, 1, sizeof(r->buf), r->fp);
+      if (r->len == 0) return 0;
+    }
+  }
+  return 1;
+}
+
+static int xz_read_vli_buf(const uint8_t *buf, size_t len, size_t *pos, uint64_t *out) {
+  uint64_t v = 0;
+  for (unsigned i = 0; i < 9u; i++) {
+    if (*pos >= len) return 0;
+    uint8_t b = buf[(*pos)++];
+    v |= (uint64_t)(b & 0x7Fu) << (i * 7u);
+    if ((b & 0x80u) == 0u) {
+      if (i > 0u && b == 0u) return 0;
+      *out = v;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int xz_read_vli_stream(XzReader *r, uint32_t *crc32_acc, uint64_t *bytes_acc, uint64_t *out) {
+  uint64_t v = 0;
+  for (unsigned i = 0; i < 9u; i++) {
+    uint8_t b = 0;
+    if (!xz_in_byte(r, &b)) return 0;
+    if (crc32_acc) *crc32_acc = xz_crc32_step(*crc32_acc, &b, 1u);
+    if (bytes_acc) (*bytes_acc)++;
+    v |= (uint64_t)(b & 0x7Fu) << (i * 7u);
+    if ((b & 0x80u) == 0u) {
+      if (i > 0u && b == 0u) return 0;
+      *out = v;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int write_all_fd(int fd, const uint8_t *buf, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t w = write(fd, buf + off, len - off);
+    if (w < 0) {
+      if (errno == EINTR) continue;
+      return -1;
+    }
+    off += (size_t)w;
+  }
+  return 0;
+}
+
+typedef struct {
+  int out_fd;
+  uint32_t check_id;
+  uint32_t crc32_val;
+  uint64_t crc64_val;
+  uint64_t uncomp_total;
+  uint8_t *dict;
+  size_t dict_size;
+  size_t dict_cap;
+  size_t dict_pos;
+  size_t dict_full;
+  size_t flush_pos;
+} XzDictOut;
+
+static int xz_dict_flush(XzDictOut *d) {
+  if (d->dict_pos > d->flush_pos) {
+    const uint8_t *p = d->dict + d->flush_pos;
+    size_t n = d->dict_pos - d->flush_pos;
+    if (d->check_id == 1u) d->crc32_val = xz_crc32_step(d->crc32_val, p, n);
+    else if (d->check_id == 4u) d->crc64_val = xz_crc64_step(d->crc64_val, p, n);
+    if (write_all_fd(d->out_fd, p, n) != 0) return 0;
+    d->flush_pos = d->dict_pos;
+  }
+  return 1;
+}
+
+static int xz_dict_put(XzDictOut *d, uint8_t b) {
+  if (d->uncomp_total >= XZ_MAX_DECOMP_BYTES) return 0;
+  if (d->dict_pos == d->dict_cap) {
+    if (!xz_dict_flush(d)) return 0;
+    if (d->dict_cap < d->dict_size) {
+      size_t ncap = d->dict_cap * 2u;
+      if (ncap > d->dict_size || ncap < d->dict_cap) ncap = d->dict_size;
+      uint8_t *np = (uint8_t *)realloc(d->dict, ncap);
+      if (!np) return 0;
+      d->dict = np;
+      d->dict_cap = ncap;
+    } else {
+      d->dict_pos = 0;
+      d->flush_pos = 0;
+    }
+  }
+  d->dict[d->dict_pos++] = b;
+  if (d->dict_full < d->dict_cap) d->dict_full++;
+  d->uncomp_total++;
+  return 1;
+}
+
+static uint8_t xz_dict_peek(const XzDictOut *d, size_t dist) {
+  size_t idx = (d->dict_pos >= dist) ? (d->dict_pos - dist) : (d->dict_cap - (dist - d->dict_pos));
+  return d->dict[idx];
+}
+
+typedef struct {
+  uint16_t choice;
+  uint16_t choice2;
+  uint16_t low[16][8];
+  uint16_t mid[16][8];
+  uint16_t high[256];
+} LzmaLenDec;
+
+typedef struct {
+  const uint8_t *buf;
+  size_t pos;
+  size_t end;
+  uint32_t range;
+  uint32_t code;
+  int err;
+} LzmaRc;
+
+static void lzma_probs_init(uint16_t *p, size_t n) {
+  for (size_t i = 0; i < n; i++) p[i] = 1024u;
+}
+
+typedef struct {
+  uint32_t lc, lp, pb;
+  uint32_t state;
+  uint32_t rep0, rep1, rep2, rep3;
+  uint16_t is_match[12][16];
+  uint16_t is_rep[12];
+  uint16_t is_rep_g0[12];
+  uint16_t is_rep_g1[12];
+  uint16_t is_rep_g2[12];
+  uint16_t is_rep0_long[12][16];
+  uint16_t pos_slot[4][64];
+  uint16_t pos_special[115];
+  uint16_t pos_align[16];
+  LzmaLenDec len_dec;
+  LzmaLenDec rep_len_dec;
+  uint16_t lit_probs[0x300u * 16u];
+} LzmaState;
+
+static void lzma_state_reset(LzmaState *s) {
+  s->state = 0;
+  s->rep0 = s->rep1 = s->rep2 = s->rep3 = 0;
+  lzma_probs_init(&s->is_match[0][0], sizeof(s->is_match) / sizeof(uint16_t));
+  lzma_probs_init(s->is_rep, 12u);
+  lzma_probs_init(s->is_rep_g0, 12u);
+  lzma_probs_init(s->is_rep_g1, 12u);
+  lzma_probs_init(s->is_rep_g2, 12u);
+  lzma_probs_init(&s->is_rep0_long[0][0], sizeof(s->is_rep0_long) / sizeof(uint16_t));
+  lzma_probs_init(&s->pos_slot[0][0], sizeof(s->pos_slot) / sizeof(uint16_t));
+  lzma_probs_init(s->pos_special, 115u);
+  lzma_probs_init(s->pos_align, 16u);
+  lzma_probs_init(&s->len_dec.choice, 1u);
+  lzma_probs_init(&s->len_dec.choice2, 1u);
+  lzma_probs_init(&s->len_dec.low[0][0], 16u * 8u);
+  lzma_probs_init(&s->len_dec.mid[0][0], 16u * 8u);
+  lzma_probs_init(s->len_dec.high, 256u);
+  lzma_probs_init(&s->rep_len_dec.choice, 1u);
+  lzma_probs_init(&s->rep_len_dec.choice2, 1u);
+  lzma_probs_init(&s->rep_len_dec.low[0][0], 16u * 8u);
+  lzma_probs_init(&s->rep_len_dec.mid[0][0], 16u * 8u);
+  lzma_probs_init(s->rep_len_dec.high, 256u);
+  lzma_probs_init(s->lit_probs, sizeof(s->lit_probs) / sizeof(uint16_t));
+}
+
+static inline void rc_norm(LzmaRc *rc) {
+  if (rc->range < 0x01000000u) {
+    if (rc->pos >= rc->end) { rc->err = 1; return; }
+    rc->range <<= 8;
+    rc->code = (rc->code << 8) | rc->buf[rc->pos++];
+  }
+}
+
+static inline uint32_t rc_bit(LzmaRc *rc, uint16_t *prob) {
+  uint32_t bound = (rc->range >> 11) * (*prob);
+  if (rc->code < bound) {
+    rc->range = bound;
+    *prob = (uint16_t)(*prob + ((2048u - *prob) >> 5));
+    rc_norm(rc);
+    return 0u;
+  }
+  rc->range -= bound;
+  rc->code -= bound;
+  *prob = (uint16_t)(*prob - (*prob >> 5));
+  rc_norm(rc);
+  return 1u;
+}
+
+static uint32_t rc_tree(LzmaRc *rc, uint16_t *probs, uint32_t nbits) {
+  uint32_t m = 1u;
+  for (uint32_t i = 0; i < nbits; i++) {
+    m = (m << 1) | rc_bit(rc, &probs[m]);
+  }
+  return m - (1u << nbits);
+}
+
+static uint32_t rc_rev_tree(LzmaRc *rc, uint16_t *probs, uint32_t nbits) {
+  uint32_t m = 1u;
+  uint32_t sym = 0u;
+  for (uint32_t i = 0; i < nbits; i++) {
+    uint32_t bit = rc_bit(rc, &probs[m]);
+    m = (m << 1) | bit;
+    sym |= bit << i;
+  }
+  return sym;
+}
+
+static uint32_t rc_direct(LzmaRc *rc, uint32_t nbits) {
+  uint32_t res = 0u;
+  for (uint32_t i = 0; i < nbits; i++) {
+    rc->range >>= 1;
+    res <<= 1;
+    if (rc->code >= rc->range) {
+      rc->code -= rc->range;
+      res |= 1u;
+    }
+    rc_norm(rc);
+  }
+  return res;
+}
+
+static uint32_t lzma_decode_len(LzmaRc *rc, LzmaLenDec *ld, uint32_t pos_state) {
+  if (rc_bit(rc, &ld->choice) == 0u) return rc_tree(rc, ld->low[pos_state], 3u);
+  if (rc_bit(rc, &ld->choice2) == 0u) return 8u + rc_tree(rc, ld->mid[pos_state], 3u);
+  return 16u + rc_tree(rc, ld->high, 8u);
+}
+
+static int decode_lzma_chunk(LzmaState *s, XzDictOut *d, const uint8_t *comp, size_t comp_sz,
+                             uint32_t uncomp_sz) {
+  if (comp_sz < 5u || comp[0] != 0u) return 0;
+  LzmaRc rc;
+  rc.buf = comp;
+  rc.pos = 5u;
+  rc.end = comp_sz;
+  rc.range = 0xFFFFFFFFu;
+  rc.code = ((uint32_t)comp[1] << 24) | ((uint32_t)comp[2] << 16) |
+            ((uint32_t)comp[3] << 8) | (uint32_t)comp[4];
+  rc.err = 0;
+
+  uint32_t pb_mask = (1u << s->pb) - 1u;
+  uint32_t lp_mask = (1u << s->lp) - 1u;
+  uint32_t rem = uncomp_sz;
+
+  while (rem > 0u) {
+    if (rc.err) return 0;
+    uint32_t pos_state = (uint32_t)(d->uncomp_total & pb_mask);
+    if (rc_bit(&rc, &s->is_match[s->state][pos_state]) == 0u) {
+      uint8_t prev = (d->dict_full > 0u) ? xz_dict_peek(d, 1u) : 0u;
+      uint32_t lit_st = ((uint32_t)(d->uncomp_total & lp_mask) << s->lc) +
+                        ((uint32_t)prev >> (8u - s->lc));
+      uint16_t *probs = s->lit_probs + (size_t)lit_st * 0x300u;
+      uint32_t sym = 1u;
+      if (s->state >= 7u) {
+        if ((size_t)s->rep0 + 1u > d->dict_full) return 0;
+        uint32_t mb = xz_dict_peek(d, (size_t)s->rep0 + 1u);
+        uint32_t offs = 0x100u;
+        do {
+          mb <<= 1;
+          uint32_t mbit = mb & offs;
+          uint32_t bit = rc_bit(&rc, &probs[offs + mbit + sym]);
+          sym = (sym << 1) | bit;
+          offs &= ~(mbit ^ (bit << 8));
+        } while (sym < 0x100u);
+      } else {
+        do {
+          sym = (sym << 1) | rc_bit(&rc, &probs[sym]);
+        } while (sym < 0x100u);
+      }
+      if (!xz_dict_put(d, (uint8_t)sym)) return 0;
+      s->state = (s->state < 4u) ? 0u : ((s->state < 10u) ? (s->state - 3u) : (s->state - 6u));
+      rem--;
+    } else {
+      uint32_t len;
+      if (rc_bit(&rc, &s->is_rep[s->state]) != 0u) {
+        if (rc_bit(&rc, &s->is_rep_g0[s->state]) == 0u) {
+          if (rc_bit(&rc, &s->is_rep0_long[s->state][pos_state]) == 0u) {
+            if (d->dict_full == 0u || (size_t)s->rep0 + 1u > d->dict_full) return 0;
+            s->state = (s->state < 7u) ? 9u : 11u;
+            if (!xz_dict_put(d, xz_dict_peek(d, (size_t)s->rep0 + 1u))) return 0;
+            rem--;
+            continue;
+          }
+        } else {
+          uint32_t dist;
+          if (rc_bit(&rc, &s->is_rep_g1[s->state]) == 0u) {
+            dist = s->rep1;
+          } else {
+            if (rc_bit(&rc, &s->is_rep_g2[s->state]) == 0u) {
+              dist = s->rep2;
+            } else {
+              dist = s->rep3;
+              s->rep3 = s->rep2;
+            }
+            s->rep2 = s->rep1;
+          }
+          s->rep1 = s->rep0;
+          s->rep0 = dist;
+        }
+        len = lzma_decode_len(&rc, &s->rep_len_dec, pos_state) + 2u;
+        s->state = (s->state < 7u) ? 8u : 11u;
+      } else {
+        s->rep3 = s->rep2;
+        s->rep2 = s->rep1;
+        s->rep1 = s->rep0;
+        len = lzma_decode_len(&rc, &s->len_dec, pos_state);
+        s->state = (s->state < 7u) ? 7u : 10u;
+        uint32_t l2p = (len < 4u) ? len : 3u;
+        uint32_t pslot = rc_tree(&rc, s->pos_slot[l2p], 6u);
+        if (pslot < 4u) {
+          s->rep0 = pslot;
+        } else {
+          uint32_t ndb = (pslot >> 1) - 1u;
+          uint32_t dist = (2u | (pslot & 1u)) << ndb;
+          if (pslot < 14u) {
+            dist += rc_rev_tree(&rc, &s->pos_special[dist - pslot], ndb);
+          } else {
+            dist += rc_direct(&rc, ndb - 4u) << 4;
+            dist += rc_rev_tree(&rc, s->pos_align, 4u);
+          }
+          s->rep0 = dist;
+        }
+        len += 2u;
+      }
+      if (rc.err || len > rem || (size_t)s->rep0 >= d->dict_full) return 0;
+      size_t dist1 = (size_t)s->rep0 + 1u;
+      for (uint32_t k = 0; k < len; k++) {
+        if (!xz_dict_put(d, xz_dict_peek(d, dist1))) return 0;
+      }
+      rem -= len;
+    }
+  }
+  return (!rc.err && rc.pos == rc.end && rc.code == 0u);
+}
+
+static int xz_decode_lzma2_block(XzReader *r, XzDictOut *d, uint64_t *out_comp_bytes,
+                                 char *err, size_t err_cap) {
+  LzmaState *st = (LzmaState *)calloc(1u, sizeof(LzmaState));
+  uint8_t *comp_buf = (uint8_t *)malloc(65536u);
+  if (!st || !comp_buf) {
+    free(st);
+    free(comp_buf);
+    snprintf(err, err_cap, "xz oom");
+    return 0;
+  }
+  int need_dict_reset = 1;
+  int need_props = 1;
+  uint64_t cbytes = 0;
+  int ok = 0;
+
+  for (;;) {
+    uint8_t ctrl = 0;
+    if (!xz_in_byte(r, &ctrl)) {
+      snprintf(err, err_cap, "truncated lzma2 chunk");
+      goto done;
+    }
+    cbytes++;
+    if (ctrl == 0x00u) {
+      if (!xz_dict_flush(d)) {
+        snprintf(err, err_cap, "write failed");
+        goto done;
+      }
+      ok = 1;
+      goto done;
+    }
+    if (ctrl == 0x01u || ctrl == 0x02u) {
+      if (ctrl == 0x01u) {
+        if (!xz_dict_flush(d)) { snprintf(err, err_cap, "write failed"); goto done; }
+        d->dict_pos = 0;
+        d->flush_pos = 0;
+        d->dict_full = 0;
+        need_dict_reset = 0;
+      } else if (need_dict_reset) {
+        snprintf(err, err_cap, "lzma2 missing dict reset");
+        goto done;
+      }
+      uint8_t sz_b[2];
+      if (!xz_in_exact(r, sz_b, 2u)) { snprintf(err, err_cap, "truncated raw chunk"); goto done; }
+      cbytes += 2u;
+      size_t rsz = (size_t)(((uint32_t)sz_b[0] << 8) | sz_b[1]) + 1u;
+      if (!xz_in_exact(r, comp_buf, rsz)) { snprintf(err, err_cap, "truncated raw payload"); goto done; }
+      cbytes += rsz;
+      for (size_t i = 0; i < rsz; i++) {
+        if (!xz_dict_put(d, comp_buf[i])) { snprintf(err, err_cap, "output limit/write failed"); goto done; }
+      }
+      continue;
+    }
+    if (ctrl < 0x80u) {
+      snprintf(err, err_cap, "invalid lzma2 ctrl 0x%02x", ctrl);
+      goto done;
+    }
+    int rmode = (ctrl >> 5) & 3;
+    if (rmode == 0 && (need_dict_reset || need_props)) {
+      snprintf(err, err_cap, "lzma2 missing props/dict reset");
+      goto done;
+    }
+    uint8_t hdr4[4];
+    if (!xz_in_exact(r, hdr4, 4u)) { snprintf(err, err_cap, "truncated lzma2 hdr"); goto done; }
+    cbytes += 4u;
+    uint32_t uncomp_sz = (((uint32_t)(ctrl & 0x1Fu) << 16) | ((uint32_t)hdr4[0] << 8) | hdr4[1]) + 1u;
+    size_t comp_sz = (size_t)(((uint32_t)hdr4[2] << 8) | hdr4[3]) + 1u;
+    if (rmode >= 2) {
+      uint8_t pb_byte = 0;
+      if (!xz_in_byte(r, &pb_byte) || pb_byte >= 225u) {
+        snprintf(err, err_cap, "invalid lzma2 props");
+        goto done;
+      }
+      cbytes++;
+      st->lc = pb_byte % 9u;
+      uint32_t rem_p = pb_byte / 9u;
+      st->lp = rem_p % 5u;
+      st->pb = rem_p / 5u;
+      if (st->lc + st->lp > 4u) {
+        snprintf(err, err_cap, "unsupported lc+lp>4");
+        goto done;
+      }
+      need_props = 0;
+    } else if (need_props) {
+      snprintf(err, err_cap, "lzma2 missing props");
+      goto done;
+    }
+    if (rmode >= 1) lzma_state_reset(st);
+    if (rmode == 3) {
+      if (!xz_dict_flush(d)) { snprintf(err, err_cap, "write failed"); goto done; }
+      d->dict_pos = 0;
+      d->flush_pos = 0;
+      d->dict_full = 0;
+      need_dict_reset = 0;
+    } else if (need_dict_reset) {
+      snprintf(err, err_cap, "lzma2 missing dict reset");
+      goto done;
+    }
+    if (!xz_in_exact(r, comp_buf, comp_sz)) {
+      snprintf(err, err_cap, "truncated lzma2 payload");
+      goto done;
+    }
+    cbytes += comp_sz;
+    if (!decode_lzma_chunk(st, d, comp_buf, comp_sz, uncomp_sz)) {
+      snprintf(err, err_cap, "corrupt lzma2 bitstream");
+      goto done;
+    }
+  }
+
+done:
+  *out_comp_bytes = cbytes;
+  free(comp_buf);
+  free(st);
+  return ok;
+}
+
+static int is_xz_file(const char *path) {
+  static const uint8_t XZ_MAGIC[6] = {0xFDu, '7', 'z', 'X', 'Z', 0x00u};
+  size_t n = strlen(path);
+  if (n >= 3u && path[n - 3u] == '.' &&
+      tolower((unsigned char)path[n - 2u]) == 'x' &&
+      tolower((unsigned char)path[n - 1u]) == 'z') {
+    return 1;
+  }
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return 0;
+  uint8_t hdr[6];
+  ssize_t r = read(fd, hdr, sizeof(hdr));
+  close(fd);
+  return (r == 6 && memcmp(hdr, XZ_MAGIC, 6u) == 0);
+}
+
+typedef struct {
+  uint64_t unpadded;
+  uint64_t uncomp;
+} XzBlockRec;
+
+static int xz_decompress_file(const char *src_path, const char *dst_path,
+                              char *err, size_t err_cap) {
+  static const uint8_t XZ_MAGIC[6] = {0xFDu, '7', 'z', 'X', 'Z', 0x00u};
+  static const size_t CHK_SIZES[16] = {
+      0u, 4u, 0u, 0u, 8u, 0u, 0u, 0u, 0u, 0u, 32u, 0u, 0u, 0u, 0u, 0u};
+  xz_init_crc_tabs();
+
+  FILE *in_fp = fopen(src_path, "rb");
+  if (!in_fp) {
+    snprintf(err, err_cap, "open('%s'): %s", src_path, strerror(errno));
+    return 0;
+  }
+  int out_fd = open(dst_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (out_fd < 0) {
+    snprintf(err, err_cap, "create('%s'): %s", dst_path, strerror(errno));
+    fclose(in_fp);
+    return 0;
+  }
+
+  XzReader r;
+  memset(&r, 0, sizeof(r));
+  r.fp = in_fp;
+
+  int ok = 0;
+  uint64_t total_out_all = 0;
+  uint8_t shdr[12];
+  size_t first_got = 0;
+  while (first_got < 12u) {
+    uint8_t b = 0;
+    if (!xz_in_byte(&r, &b)) break;
+    shdr[first_got++] = b;
+  }
+  if (first_got != 12u) {
+    snprintf(err, err_cap, "empty or truncated xz stream header");
+    goto fail;
+  }
+
+  for (;;) {
+    if (memcmp(shdr, XZ_MAGIC, 6u) != 0 || shdr[6] != 0u || (shdr[7] & 0xF0u) != 0u) {
+      snprintf(err, err_cap, "invalid xz stream header");
+      goto fail;
+    }
+    uint32_t check_id = shdr[7] & 0x0Fu;
+    size_t chk_sz = CHK_SIZES[check_id];
+    if (check_id != 0u && chk_sz == 0u) {
+      snprintf(err, err_cap, "unsupported xz check_id %u", check_id);
+      goto fail;
+    }
+    if (xz_crc32_step(0u, shdr + 6u, 2u) != rd_u32_le(shdr, 8u)) {
+      snprintf(err, err_cap, "xz stream header crc mismatch");
+      goto fail;
+    }
+
+    size_t blk_cap = 16u, blk_cnt = 0u;
+    XzBlockRec *blks = (XzBlockRec *)malloc(blk_cap * sizeof(XzBlockRec));
+    if (!blks) { snprintf(err, err_cap, "xz oom"); goto fail; }
+
+    for (;;) {
+      uint8_t b0 = 0;
+      if (!xz_in_byte(&r, &b0)) {
+        free(blks);
+        snprintf(err, err_cap, "unexpected eof in xz stream");
+        goto fail;
+      }
+      if (b0 == 0x00u) break; /* Index indicator */
+
+      size_t bh_len = ((size_t)b0 + 1u) * 4u;
+      uint8_t bh[1024];
+      bh[0] = b0;
+      if (!xz_in_exact(&r, bh + 1u, bh_len - 1u)) {
+        free(blks);
+        snprintf(err, err_cap, "truncated xz block header");
+        goto fail;
+      }
+      if (xz_crc32_step(0u, bh, bh_len - 4u) != rd_u32_le(bh, bh_len - 4u)) {
+        free(blks);
+        snprintf(err, err_cap, "xz block header crc mismatch");
+        goto fail;
+      }
+      uint8_t bflags = bh[1];
+      if ((bflags & 0x3Cu) != 0u) {
+        free(blks);
+        snprintf(err, err_cap, "unsupported xz block flags");
+        goto fail;
+      }
+      unsigned n_filters = (bflags & 3u) + 1u;
+      size_t p = 2u;
+      size_t bh_end = bh_len - 4u;
+      int has_csz = (bflags & 0x40u) != 0u;
+      int has_usz = (bflags & 0x80u) != 0u;
+      uint64_t exp_csz = 0, exp_usz = 0;
+      if (has_csz && !xz_read_vli_buf(bh, bh_end, &p, &exp_csz)) {
+        free(blks); snprintf(err, err_cap, "bad block comp size"); goto fail;
+      }
+      if (has_usz && !xz_read_vli_buf(bh, bh_end, &p, &exp_usz)) {
+        free(blks); snprintf(err, err_cap, "bad block uncomp size"); goto fail;
+      }
+      if (n_filters != 1u) {
+        free(blks); snprintf(err, err_cap, "unsupported xz filter chain len %u", n_filters); goto fail;
+      }
+      uint64_t fid = 0, fprop_sz = 0;
+      if (!xz_read_vli_buf(bh, bh_end, &p, &fid) || !xz_read_vli_buf(bh, bh_end, &p, &fprop_sz) ||
+          fid != 0x21ULL || fprop_sz != 1ULL || p >= bh_end) {
+        free(blks); snprintf(err, err_cap, "unsupported xz filter"); goto fail;
+      }
+      uint8_t lprop = bh[p++];
+      if (lprop > 40u) {
+        free(blks); snprintf(err, err_cap, "invalid lzma2 dict prop"); goto fail;
+      }
+      while (p < bh_end) {
+        if (bh[p++] != 0u) {
+          free(blks); snprintf(err, err_cap, "nonzero xz block header padding"); goto fail;
+        }
+      }
+
+      size_t dict_size = (lprop == 40u)
+                             ? (size_t)XZ_MAX_DICT_CAP
+                             : ((size_t)(2u | (lprop & 1u)) << (lprop / 2u + 11u));
+      if (dict_size > XZ_MAX_DICT_CAP) dict_size = XZ_MAX_DICT_CAP;
+      size_t init_cap = (dict_size < 65536u) ? dict_size : 65536u;
+
+      XzDictOut dout;
+      memset(&dout, 0, sizeof(dout));
+      dout.out_fd = out_fd;
+      dout.check_id = check_id;
+      dout.dict_size = dict_size;
+      dout.dict_cap = init_cap;
+      dout.dict = (uint8_t *)malloc(init_cap);
+      if (!dout.dict) {
+        free(blks); snprintf(err, err_cap, "xz dict oom"); goto fail;
+      }
+
+      uint64_t comp_used = 0;
+      int dok = xz_decode_lzma2_block(&r, &dout, &comp_used, err, err_cap);
+      uint64_t uncomp_used = dout.uncomp_total;
+      uint32_t b_crc32 = dout.crc32_val;
+      uint64_t b_crc64 = dout.crc64_val;
+      free(dout.dict);
+      if (!dok) { free(blks); goto fail; }
+
+      total_out_all += uncomp_used;
+      if (total_out_all > XZ_MAX_DECOMP_BYTES ||
+          (has_csz && comp_used != exp_csz) ||
+          (has_usz && uncomp_used != exp_usz)) {
+        free(blks); snprintf(err, err_cap, "xz block size mismatch"); goto fail;
+      }
+
+      size_t pad_len = (4u - (size_t)(comp_used & 3ULL)) & 3u;
+      if (pad_len > 0u) {
+        uint8_t padb[4];
+        if (!xz_in_exact(&r, padb, pad_len)) {
+          free(blks); snprintf(err, err_cap, "truncated xz block pad"); goto fail;
+        }
+        for (size_t i = 0; i < pad_len; i++) {
+          if (padb[i] != 0u) {
+            free(blks); snprintf(err, err_cap, "nonzero xz block pad"); goto fail;
+          }
+        }
+      }
+
+      if (chk_sz > 0u) {
+        uint8_t chk_buf[32];
+        if (!xz_in_exact(&r, chk_buf, chk_sz)) {
+          free(blks); snprintf(err, err_cap, "truncated xz block check"); goto fail;
+        }
+        if (check_id == 1u && b_crc32 != rd_u32_le(chk_buf, 0u)) {
+          free(blks); snprintf(err, err_cap, "xz crc32 mismatch"); goto fail;
+        }
+        if (check_id == 4u && b_crc64 != rd_u64_le(chk_buf, 0u)) {
+          free(blks); snprintf(err, err_cap, "xz crc64 mismatch"); goto fail;
+        }
+      }
+
+      if (blk_cnt == blk_cap) {
+        blk_cap *= 2u;
+        XzBlockRec *nb = (XzBlockRec *)realloc(blks, blk_cap * sizeof(XzBlockRec));
+        if (!nb) { free(blks); snprintf(err, err_cap, "xz oom"); goto fail; }
+        blks = nb;
+      }
+      blks[blk_cnt].unpadded = (uint64_t)bh_len + comp_used + (uint64_t)chk_sz;
+      blks[blk_cnt].uncomp = uncomp_used;
+      blk_cnt++;
+    }
+
+    /* Index parsing (starting at 0x00 indicator byte already read) */
+    uint8_t zero_ind = 0x00u;
+    uint32_t idx_crc = xz_crc32_step(0u, &zero_ind, 1u);
+    uint64_t idx_bytes = 1ULL;
+    uint64_t n_rec = 0;
+    if (!xz_read_vli_stream(&r, &idx_crc, &idx_bytes, &n_rec) || n_rec != (uint64_t)blk_cnt) {
+      free(blks); snprintf(err, err_cap, "xz index record count mismatch"); goto fail;
+    }
+    for (size_t i = 0; i < blk_cnt; i++) {
+      uint64_t ru = 0, rx = 0;
+      if (!xz_read_vli_stream(&r, &idx_crc, &idx_bytes, &ru) ||
+          !xz_read_vli_stream(&r, &idx_crc, &idx_bytes, &rx) ||
+          ru != blks[i].unpadded || rx != blks[i].uncomp) {
+        free(blks); snprintf(err, err_cap, "xz index record mismatch"); goto fail;
+      }
+    }
+    free(blks);
+
+    size_t idx_pad = (4u - (size_t)(idx_bytes & 3ULL)) & 3u;
+    for (size_t i = 0; i < idx_pad; i++) {
+      uint8_t pb = 0;
+      if (!xz_in_byte(&r, &pb) || pb != 0u) {
+        snprintf(err, err_cap, "bad xz index pad"); goto fail;
+      }
+      idx_crc = xz_crc32_step(idx_crc, &pb, 1u);
+      idx_bytes++;
+    }
+    uint8_t icrc_b[4];
+    if (!xz_in_exact(&r, icrc_b, 4u) || idx_crc != rd_u32_le(icrc_b, 0u)) {
+      snprintf(err, err_cap, "xz index crc mismatch"); goto fail;
+    }
+    uint64_t idx_total = idx_bytes + 4ULL;
+
+    /* Stream Footer */
+    uint8_t ftr[12];
+    if (!xz_in_exact(&r, ftr, 12u) ||
+        xz_crc32_step(0u, ftr + 4u, 6u) != rd_u32_le(ftr, 0u) ||
+        ((uint64_t)rd_u32_le(ftr, 4u) + 1ULL) * 4ULL != idx_total ||
+        ftr[8] != shdr[6] || ftr[9] != shdr[7] || ftr[10] != 'Y' || ftr[11] != 'Z') {
+      snprintf(err, err_cap, "xz stream footer invalid");
+      goto fail;
+    }
+
+    /* Optional 4-byte-aligned Stream Padding or concatenated Stream */
+    uint64_t spad = 0;
+    uint8_t nb = 0;
+    int got_next = 0;
+    while (xz_in_byte(&r, &nb)) {
+      if (nb == 0u) {
+        spad++;
+      } else {
+        if ((spad & 3ULL) != 0ULL) {
+          snprintf(err, err_cap, "misaligned xz stream padding");
+          goto fail;
+        }
+        shdr[0] = nb;
+        if (!xz_in_exact(&r, shdr + 1u, 11u)) {
+          snprintf(err, err_cap, "truncated concatenated xz stream");
+          goto fail;
+        }
+        got_next = 1;
+        break;
+      }
+    }
+    if (!got_next) {
+      if ((spad & 3ULL) != 0ULL) {
+        snprintf(err, err_cap, "misaligned trailing xz padding");
+        goto fail;
+      }
+      ok = 1;
+      break;
+    }
+  }
+
+fail:
+  close(out_fd);
+  fclose(in_fp);
+  if (!ok) (void)unlink(dst_path);
+  return ok;
+}
+
+static uint64_t file_size_u64(const char *path) {
+  struct stat st;
+  if (!path || !path[0] || stat(path, &st) != 0 || st.st_size < 0) return 0ULL;
+  return (uint64_t)st.st_size;
 }
 
 static void add_subcert_kind(CertSummary *cs, const char *k) {
@@ -726,9 +1585,10 @@ static void parse_external_verdict(const char *txt, char *verdict_out, size_t ca
 
 static void execute_bench_task(
     const BenchInstance *inst, int inst_idx, const BenchLane *lane, int lane_idx,
-    int rep, int cpu, uint64_t seq_id, const char *bundle_dir, const char *tmp_dir,
-    double timeout_s, uint64_t mem_mb, uint64_t work_mb, int check_cert, int dual_check,
-    BenchRow *row) {
+    int rep, int cpu, uint64_t seq_id, const char *bundle_dir, const char *archive_dir,
+    const char *tmp_dir, double timeout_s, int timeout_explicit, uint64_t mem_mb,
+    int mem_mb_explicit, uint64_t work_mb, uint64_t out_mb, int out_mb_explicit,
+    int check_cert, int dual_check, int fast_certified, BenchRow *row) {
   memset(row, 0, sizeof(*row));
   row->inst_idx = inst_idx;
   row->lane_idx = lane_idx;
@@ -738,15 +1598,39 @@ static void execute_bench_task(
   snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "none");
   snprintf(row->telem_hash, sizeof(row->telem_hash), "0x0000000000000000");
 
+  uint64_t eff_work_mb = (inst->work_mb > 0ULL) ? inst->work_mb : work_mb;
+  if (eff_work_mb < 4ULL) eff_work_mb = 4ULL;
+  uint64_t eff_out_mb = out_mb_explicit ? out_mb : (eff_work_mb / 4ULL);
+  if (!out_mb_explicit) {
+    if (eff_out_mb < 16ULL) eff_out_mb = 16ULL;
+    if (eff_out_mb > 256ULL) eff_out_mb = 256ULL;
+  } else if (eff_out_mb < 2ULL) {
+    eff_out_mb = 2ULL;
+  }
+  double eff_timeout_s = (!timeout_explicit && inst->timeout_s > 0.0) ? inst->timeout_s : timeout_s;
+  uint64_t eff_mem_mb = mem_mb;
+  if (!mem_mb_explicit && mem_mb > 0ULL && eff_work_mb + eff_out_mb + 512ULL > eff_mem_mb) {
+    eff_mem_mb = eff_work_mb + eff_out_mb + 512ULL;
+  }
+  row->work_mb = eff_work_mb;
+  row->mem_limit_mb = eff_mem_mb;
+  row->eff_timeout_s = eff_timeout_s;
+
   char solver_path[1024], checker_path[1024], alt_chk_path[1024], in_path[1024], cert_in_path[1024];
   resolve_rel(bundle_dir, lane->solver_bin, solver_path, sizeof(solver_path));
   resolve_rel(bundle_dir, lane->checker_bin, checker_path, sizeof(checker_path));
   resolve_rel(bundle_dir, lane->alt_checker_bin, alt_chk_path, sizeof(alt_chk_path));
-  resolve_rel(bundle_dir, inst->rel_path, in_path, sizeof(in_path));
-  resolve_rel(bundle_dir, inst->cert_rel, cert_in_path, sizeof(cert_in_path));
+  resolve_instance_path(archive_dir, bundle_dir, inst->rel_path, in_path, sizeof(in_path));
+  resolve_instance_path(archive_dir, bundle_dir, inst->cert_rel, cert_in_path, sizeof(cert_in_path));
 
-  char work_mb_str[32];
-  snprintf(work_mb_str, sizeof(work_mb_str), "%" PRIu64, work_mb);
+  char work_mb_str[32], out_mb_str[32];
+  snprintf(work_mb_str, sizeof(work_mb_str), "%" PRIu64, eff_work_mb);
+  snprintf(out_mb_str, sizeof(out_mb_str), "%" PRIu64, eff_out_mb);
+  int pass_out_mb = (out_mb_explicit || eff_out_mb > 16ULL) ? 1 : 0;
+
+  char tmp_in[1024], tmp_prob[1024], tmp_cert[1024], tmp_mdl[1024];
+  tmp_in[0] = tmp_prob[0] = tmp_cert[0] = tmp_mdl[0] = '\0';
+  int has_tmp_in = 0;
 
   /* Case 1: Standalone checker lane (`sun_chk_qbe`, `sun_chk_c0`) on `.prob` + `.cert`. */
   if (strcmp(lane->kind, "checker_only") == 0) {
@@ -779,7 +1663,7 @@ static void execute_bench_task(
     argv[ac] = NULL;
 
     ProcResult pr;
-    run_bounded_proc(argv, cpu, timeout_s, mem_mb, &pr);
+    run_bounded_proc(argv, cpu, eff_timeout_s, eff_mem_mb, &pr);
     row->peak_rss_kb = pr.peak_rss_kb;
     row->exit_code = pr.exit_code;
     if (pr.timed_out) {
@@ -819,11 +1703,32 @@ static void execute_bench_task(
     return;
   }
 
+  /* Stream `.smt2.xz` directly into `/dev/shm` tmpfs so disk footprint stays 0. */
+  pid_t self_pid = getpid();
+  const char *eff_in_path = in_path;
+  if (is_xz_file(in_path)) {
+    snprintf(tmp_in, sizeof(tmp_in), "%s/sun_in_%d_%" PRIu64 ".smt2",
+             tmp_dir, (int)self_pid, seq_id);
+    char xz_err[128];
+    xz_err[0] = '\0';
+    if (!xz_decompress_file(in_path, tmp_in, xz_err, sizeof(xz_err))) {
+      fprintf(stderr, "ERROR [%s]: xz decode failed for '%s': %s\n",
+              inst->id, in_path, xz_err);
+      snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
+      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "xz_decode_err");
+      row->exit_code = 2;
+      (void)unlink(tmp_in);
+      return;
+    }
+    has_tmp_in = 1;
+    eff_in_path = tmp_in;
+  }
+
   /* Case 2: External SMT-LIB2 solver baseline (`z3`, `cvc5`, `bitwuzla`). */
   if (strcmp(lane->kind, "external_smt2") == 0) {
-    char *argv[4] = {solver_path, in_path, NULL, NULL};
+    char *argv[4] = {solver_path, (char *)eff_in_path, NULL, NULL};
     ProcResult pr;
-    run_bounded_proc(argv, cpu, timeout_s, mem_mb, &pr);
+    run_bounded_proc(argv, cpu, eff_timeout_s, eff_mem_mb, &pr);
     row->peak_rss_kb = pr.peak_rss_kb;
     row->exit_code = pr.exit_code;
     row->solve_only_ms = pr.wall_ms;
@@ -839,25 +1744,28 @@ static void execute_bench_task(
     } else {
       parse_external_verdict(pr.stdout_buf, row->verdict, sizeof(row->verdict));
     }
-    return;
+    goto cleanup_tmp;
   }
 
-  /* Case 3: Full 4-Stage Sundance Pipeline (`solve_only` -> `solve_emit` -> `check` -> `total`). */
-  /* Stage 1: `solve-only` (proof logging disabled) */
-  {
-    char *argv1[10];
+  /* Case 3: 4-Stage (or `--fast-certified`) Sundance Pipeline (`solve_only` -> `solve_emit` -> `check`). */
+  if (!fast_certified) {
+    char *argv1[12];
     int ac = 0;
     argv1[ac++] = solver_path;
     argv1[ac++] = "--mode";
     argv1[ac++] = "solve-only";
     argv1[ac++] = "--work-mb";
     argv1[ac++] = work_mb_str;
+    if (pass_out_mb) {
+      argv1[ac++] = "--out-mb";
+      argv1[ac++] = out_mb_str;
+    }
     argv1[ac++] = "--json-telem";
-    argv1[ac++] = in_path;
+    argv1[ac++] = (char *)eff_in_path;
     argv1[ac] = NULL;
 
     ProcResult pr1;
-    run_bounded_proc(argv1, cpu, timeout_s, mem_mb, &pr1);
+    run_bounded_proc(argv1, cpu, eff_timeout_s, eff_mem_mb, &pr1);
     if (pr1.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr1.peak_rss_kb;
     if (pr1.timed_out) {
       snprintf(row->verdict, sizeof(row->verdict), "%s", "timeout");
@@ -865,7 +1773,7 @@ static void execute_bench_task(
       row->total_certified_ms = pr1.wall_ms;
       row->exit_code = pr1.exit_code;
       snprintf(row->error_tag, sizeof(row->error_tag), "%s", "timeout");
-      return;
+      goto cleanup_tmp;
     }
     if (pr1.oom_killed) {
       snprintf(row->verdict, sizeof(row->verdict), "%s", "oom");
@@ -873,7 +1781,7 @@ static void execute_bench_task(
       row->total_certified_ms = pr1.wall_ms;
       row->exit_code = pr1.exit_code;
       snprintf(row->error_tag, sizeof(row->error_tag), "%s", "oom");
-      return;
+      goto cleanup_tmp;
     }
     if (pr1.exit_code != 0 && pr1.exit_code != 10 && pr1.exit_code != 20) {
       snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
@@ -881,7 +1789,7 @@ static void execute_bench_task(
       row->total_certified_ms = pr1.wall_ms;
       row->exit_code = pr1.exit_code;
       snprintf(row->error_tag, sizeof(row->error_tag), "%s", "solve_only_err");
-      return;
+      goto cleanup_tmp;
     }
     ParsedTelem pt1;
     parse_telem_output(pr1.stdout_buf, &pt1);
@@ -889,8 +1797,6 @@ static void execute_bench_task(
   }
 
   /* Stage 2: `solve-emit` (solve + PROB & CPCP/model emission into tmpfs) */
-  char tmp_prob[1024], tmp_cert[1024], tmp_mdl[1024];
-  pid_t self_pid = getpid();
   snprintf(tmp_prob, sizeof(tmp_prob), "%s/sun_%d_%" PRIu64 ".prob", tmp_dir, (int)self_pid, seq_id);
   snprintf(tmp_cert, sizeof(tmp_cert), "%s/sun_%d_%" PRIu64 ".cert", tmp_dir, (int)self_pid, seq_id);
   snprintf(tmp_mdl, sizeof(tmp_mdl), "%s/sun_%d_%" PRIu64 ".mdl", tmp_dir, (int)self_pid, seq_id);
@@ -900,13 +1806,17 @@ static void execute_bench_task(
 
   uint64_t stage2_rc = 0ULL;
   {
-    char *argv2[18];
+    char *argv2[20];
     int ac = 0;
     argv2[ac++] = solver_path;
     argv2[ac++] = "--mode";
     argv2[ac++] = "solve-emit";
     argv2[ac++] = "--work-mb";
     argv2[ac++] = work_mb_str;
+    if (pass_out_mb) {
+      argv2[ac++] = "--out-mb";
+      argv2[ac++] = out_mb_str;
+    }
     argv2[ac++] = "--emit-prob";
     argv2[ac++] = tmp_prob;
     argv2[ac++] = "--emit-cert";
@@ -914,16 +1824,17 @@ static void execute_bench_task(
     argv2[ac++] = "--emit-model";
     argv2[ac++] = tmp_mdl;
     argv2[ac++] = "--json-telem";
-    argv2[ac++] = in_path;
+    argv2[ac++] = (char *)eff_in_path;
     argv2[ac] = NULL;
 
     ProcResult pr2;
-    run_bounded_proc(argv2, cpu, timeout_s, mem_mb, &pr2);
+    run_bounded_proc(argv2, cpu, eff_timeout_s, eff_mem_mb, &pr2);
     if (pr2.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr2.peak_rss_kb;
     row->exit_code = pr2.exit_code;
     if (pr2.timed_out) {
       snprintf(row->verdict, sizeof(row->verdict), "%s", "timeout");
       row->solve_emit_ms = pr2.wall_ms;
+      if (fast_certified) row->solve_only_ms = row->solve_emit_ms;
       row->total_certified_ms = pr2.wall_ms;
       snprintf(row->error_tag, sizeof(row->error_tag), "%s", "timeout_emit");
       goto cleanup_tmp;
@@ -931,6 +1842,7 @@ static void execute_bench_task(
     if (pr2.oom_killed) {
       snprintf(row->verdict, sizeof(row->verdict), "%s", "oom");
       row->solve_emit_ms = pr2.wall_ms;
+      if (fast_certified) row->solve_only_ms = row->solve_emit_ms;
       row->total_certified_ms = pr2.wall_ms;
       snprintf(row->error_tag, sizeof(row->error_tag), "%s", "oom_emit");
       goto cleanup_tmp;
@@ -938,6 +1850,7 @@ static void execute_bench_task(
     if (pr2.exit_code != 0 && pr2.exit_code != 10 && pr2.exit_code != 20) {
       snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
       row->solve_emit_ms = pr2.wall_ms;
+      if (fast_certified) row->solve_only_ms = row->solve_emit_ms;
       row->total_certified_ms = pr2.wall_ms;
       snprintf(row->error_tag, sizeof(row->error_tag), "%s", "solve_emit_err");
       goto cleanup_tmp;
@@ -945,6 +1858,7 @@ static void execute_bench_task(
     ParsedTelem pt2;
     parse_telem_output(pr2.stdout_buf, &pt2);
     row->solve_emit_ms = pt2.has_internal_ms ? pt2.internal_ms : pr2.wall_ms;
+    if (fast_certified) row->solve_only_ms = row->solve_emit_ms;
     stage2_rc = pt2.has_rc ? pt2.rc : (uint64_t)pr2.exit_code;
     row->engine_id = pt2.engine_id;
     row->n_nodes = pt2.n_nodes;
@@ -992,7 +1906,7 @@ static void execute_bench_task(
       argv3[ac] = NULL;
 
       ProcResult pr3;
-      run_bounded_proc(argv3, cpu, timeout_s, mem_mb, &pr3);
+      run_bounded_proc(argv3, cpu, eff_timeout_s, eff_mem_mb, &pr3);
       if (pr3.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr3.peak_rss_kb;
       ParsedTelem pt3;
       parse_telem_output(pr3.stdout_buf, &pt3);
@@ -1020,12 +1934,26 @@ static void execute_bench_task(
               alt_chk_path, "--work-mb", work_mb_str, "--json", "--exit-zero",
               tmp_prob, tmp_cert, NULL};
           ProcResult pr_alt;
-          run_bounded_proc(argv_alt, cpu, timeout_s, mem_mb, &pr_alt);
-          if (!pr_alt.timed_out && !pr_alt.oom_killed) {
+          run_bounded_proc(argv_alt, cpu, eff_timeout_s, eff_mem_mb, &pr_alt);
+          if (pr_alt.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr_alt.peak_rss_kb;
+          if (pr_alt.timed_out || pr_alt.oom_killed) {
+            snprintf(row->verdict, sizeof(row->verdict), "%s", pr_alt.timed_out ? "timeout" : "oom");
+            snprintf(row->error_tag, sizeof(row->error_tag), "%s",
+                     pr_alt.timed_out ? "timeout_alt_check" : "oom_alt_check");
+            row->exit_code = pr_alt.exit_code;
+          } else {
             ParsedTelem pt_alt;
             parse_telem_output(pr_alt.stdout_buf, &pt_alt);
             row->has_check_c0_ms = 1;
-            row->check_c0_ms = pt_alt.has_check_ms ? pt_alt.check_ms : pr_alt.wall_ms;
+            row->check_c0_ms = pt_alt.has_check_ms
+                                   ? pt_alt.check_ms
+                                   : (pt_alt.has_internal_ms ? pt_alt.internal_ms : pr_alt.wall_ms);
+            int crc_alt = pt_alt.has_check_rc ? pt_alt.check_rc : (pr_alt.exit_code == 0 ? 1 : 0);
+            if (crc_alt != 1) {
+              snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
+              snprintf(row->error_tag, sizeof(row->error_tag), "%s", "alt_cert_check_failed");
+              row->exit_code = 1;
+            }
           }
         }
       } else if (cs.has_subart) {
@@ -1059,7 +1987,7 @@ static void execute_bench_task(
       argv_m[ac] = NULL;
 
       ProcResult pr_m;
-      run_bounded_proc(argv_m, cpu, timeout_s, mem_mb, &pr_m);
+      run_bounded_proc(argv_m, cpu, eff_timeout_s, eff_mem_mb, &pr_m);
       if (pr_m.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr_m.peak_rss_kb;
       ParsedTelem pt_m;
       parse_telem_output(pr_m.stdout_buf, &pt_m);
@@ -1092,17 +2020,21 @@ static void execute_bench_task(
   }
 
 cleanup_tmp:
-  (void)unlink(tmp_prob);
-  (void)unlink(tmp_cert);
-  (void)unlink(tmp_mdl);
+  if (has_tmp_in) (void)unlink(tmp_in);
+  if (tmp_prob[0]) (void)unlink(tmp_prob);
+  if (tmp_cert[0]) (void)unlink(tmp_cert);
+  if (tmp_mdl[0]) (void)unlink(tmp_mdl);
 }
 
 static void write_jsonl_row(
     FILE *out, const BenchRow *r, const BenchInstance *inst, const BenchLane *lane,
     const char *run_id, const char *git_sha, const char *arch, const char *cpu_model,
-    const char *suite_tier, double timeout_s, uint64_t mem_mb) {
+    const char *suite_tier) {
   double proof_emit_ms =
       (r->solve_emit_ms > r->solve_only_ms) ? (r->solve_emit_ms - r->solve_only_ms) : 0.0;
+  const char *exp_norm = (strcmp(inst->expected, "sat") == 0)
+                             ? "sat"
+                             : ((strcmp(inst->expected, "unsat") == 0) ? "unsat" : "unknown");
   fputs("{\"schema\":\"sundance_bench_v1\",\"run_id\":", out);
   json_write_escaped(out, run_id);
   fputs(",\"git_sha\":", out);
@@ -1115,19 +2047,24 @@ static void write_jsonl_row(
   json_write_escaped(out, suite_tier);
   fputs(",\"theory\":", out);
   json_write_escaped(out, inst->theory);
+  fputs(",\"raw_logic\":", out);
+  json_write_escaped(out, inst->theory);
   fputs(",\"instance\":", out);
   json_write_escaped(out, inst->rel_path);
   fputs(",\"instance_id\":", out);
   json_write_escaped(out, inst->id);
   fputs(",\"instance_sha256\":", out);
   json_write_escaped(out, inst->sha256);
+  fputs(",\"expected_status\":", out);
+  json_write_escaped(out, exp_norm);
   fputs(",\"lane\":", out);
   json_write_escaped(out, lane->lane_id);
   fputs(",\"proof_mode\":", out);
   json_write_escaped(out, r->proof_mode);
   fprintf(out,
-          ",\"rep\":%d,\"cpu\":%d,\"timeout_s\":%.3f,\"mem_limit_mb\":%" PRIu64 ",\"verdict\":",
-          r->rep, r->cpu, timeout_s, mem_mb);
+          ",\"rep\":%d,\"cpu\":%d,\"timeout_s\":%.3f,\"mem_limit_mb\":%" PRIu64
+          ",\"work_mb\":%" PRIu64 ",\"verdict\":",
+          r->rep, r->cpu, r->eff_timeout_s, r->mem_limit_mb, r->work_mb);
   json_write_escaped(out, r->verdict);
   fprintf(out,
           ",\"solve_only_ms\":%.3f,\"solve_emit_ms\":%.3f,\"check_ms\":%.3f,"
@@ -1176,42 +2113,103 @@ static int split_tsv(char *line, char **cols, int max_cols) {
   return n;
 }
 
-static int load_instances_tsv(const char *path, BenchInstance *arr, int cap) {
+static int is_all_digits(const char *s) {
+  if (!s || !s[0]) return 0;
+  for (const char *p = s; *p; p++) {
+    if (*p < '0' || *p > '9') return 0;
+  }
+  return 1;
+}
+
+static BenchInstance *load_instances_tsv(const char *path, size_t *out_cnt) {
+  *out_cnt = 0;
   FILE *f = fopen(path, "r");
   if (!f) {
     fprintf(stderr, "ERROR: cannot open instances TSV '%s': %s\n", path, strerror(errno));
-    return -1;
+    return NULL;
   }
-  char line[2048];
-  int cnt = 0;
+  size_t cap = 256u;
+  size_t cnt = 0u;
+  BenchInstance *arr = (BenchInstance *)malloc(cap * sizeof(BenchInstance));
+  if (!arr) {
+    fprintf(stderr, "ERROR: out of memory allocating instances\n");
+    fclose(f);
+    return NULL;
+  }
+  char line[4096];
   while (fgets(line, sizeof(line), f)) {
-    if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
-    if (cnt >= cap) {
-      fprintf(stderr, "ERROR: instances TSV exceeds MAX_INSTANCES (%d)\n", cap);
-      fclose(f);
-      return -1;
-    }
-    char *cols[8];
-    int nc = split_tsv(line, cols, 8);
+    size_t p0 = 0;
+    while (line[p0] == ' ' || line[p0] == '\t') p0++;
+    if (line[p0] == '#' || line[p0] == '\n' || line[p0] == '\r' || line[p0] == '\0') continue;
+    char *cols[12];
+    int nc = split_tsv(line + p0, cols, 12);
     if (nc < 6) {
-      fprintf(stderr, "ERROR: malformed instances TSV row (expected >=6 cols)\n");
+      fprintf(stderr, "ERROR: malformed instances TSV row (expected >=6 cols, got %d)\n", nc);
+      free(arr);
       fclose(f);
-      return -1;
+      return NULL;
     }
-    memset(&arr[cnt], 0, sizeof(arr[cnt]));
-    snprintf(arr[cnt].id, sizeof(arr[cnt].id), "%s", cols[0]);
-    snprintf(arr[cnt].theory, sizeof(arr[cnt].theory), "%s", cols[1]);
-    snprintf(arr[cnt].kind, sizeof(arr[cnt].kind), "%s", cols[2]);
-    snprintf(arr[cnt].rel_path, sizeof(arr[cnt].rel_path), "%s", cols[3]);
-    snprintf(arr[cnt].sha256, sizeof(arr[cnt].sha256), "%s", cols[4]);
-    snprintf(arr[cnt].expected, sizeof(arr[cnt].expected), "%s", cols[5]);
-    if (nc >= 7 && strcmp(cols[6], "-") != 0) {
-      snprintf(arr[cnt].cert_rel, sizeof(arr[cnt].cert_rel), "%s", cols[6]);
+    if (cnt == cap) {
+      if (cap > SIZE_MAX / (2u * sizeof(BenchInstance))) {
+        fprintf(stderr, "ERROR: instances TSV too large\n");
+        free(arr);
+        fclose(f);
+        return NULL;
+      }
+      size_t ncap = cap * 2u;
+      BenchInstance *narr = (BenchInstance *)realloc(arr, ncap * sizeof(BenchInstance));
+      if (!narr) {
+        fprintf(stderr, "ERROR: out of memory growing instances (%zu)\n", ncap);
+        free(arr);
+        fclose(f);
+        return NULL;
+      }
+      arr = narr;
+      cap = ncap;
+    }
+    BenchInstance *bi = &arr[cnt];
+    memset(bi, 0, sizeof(*bi));
+
+    int is_lpt = (nc >= 7 &&
+                  strcmp(cols[2], "smt2") != 0 &&
+                  strcmp(cols[2], "smt2_xz") != 0 &&
+                  strcmp(cols[2], "cpc1_chk") != 0 &&
+                  is_all_digits(cols[0]) && is_all_digits(cols[4]));
+    if (is_lpt) {
+      /* LPT format: idx, id, xz_path, expected, work_mb, timeout_s, logic, tier, est_ms, sha256 */
+      snprintf(bi->id, sizeof(bi->id), "%s", cols[1]);
+      snprintf(bi->theory, sizeof(bi->theory), "%s", cols[6][0] ? cols[6] : "QF_UF");
+      snprintf(bi->kind, sizeof(bi->kind), "%s", "smt2");
+      snprintf(bi->rel_path, sizeof(bi->rel_path), "%s", cols[2]);
+      if (nc >= 10) snprintf(bi->sha256, sizeof(bi->sha256), "%s", cols[9]);
+      snprintf(bi->expected, sizeof(bi->expected), "%s",
+               (strcmp(cols[3], "sat") == 0 || strcmp(cols[3], "unsat") == 0) ? cols[3] : "unknown");
+      bi->work_mb = (uint64_t)strtoull(cols[4], NULL, 10);
+      bi->timeout_s = strtod(cols[5], NULL);
+    } else {
+      snprintf(bi->id, sizeof(bi->id), "%s", cols[0]);
+      snprintf(bi->theory, sizeof(bi->theory), "%s", cols[1]);
+      snprintf(bi->kind, sizeof(bi->kind), "%s",
+               (strcmp(cols[2], "smt2_xz") == 0) ? "smt2" : cols[2]);
+      snprintf(bi->rel_path, sizeof(bi->rel_path), "%s", cols[3]);
+      snprintf(bi->sha256, sizeof(bi->sha256), "%s", cols[4]);
+      snprintf(bi->expected, sizeof(bi->expected), "%s",
+               (strcmp(cols[5], "-") == 0) ? "unknown" : cols[5]);
+      if (nc >= 7 && strcmp(cols[6], "-") != 0) {
+        snprintf(bi->cert_rel, sizeof(bi->cert_rel), "%s", cols[6]);
+      }
+      if (nc >= 8 && cols[7][0] && strcmp(cols[7], "-") != 0) {
+        bi->work_mb = (uint64_t)strtoull(cols[7], NULL, 10);
+      }
+      if (nc >= 9 && cols[8][0] && strcmp(cols[8], "-") != 0) {
+        bi->timeout_s = strtod(cols[8], NULL);
+      }
     }
     cnt++;
   }
   fclose(f);
-  return cnt;
+  *out_cnt = cnt;
+  return arr;
 }
 
 static int load_lanes_tsv(const char *path, BenchLane *arr, int cap) {
@@ -1254,13 +2252,15 @@ static int load_lanes_tsv(const char *path, BenchLane *arr, int cap) {
 
 static void print_usage(const char *prog) {
   fprintf(stderr,
-          "usage: %s --instances <instances.tsv> --lanes <lanes.tsv> --out <results.jsonl>\n"
-          "          [--bundle-dir <dir>] [--tmp-dir <dir>] [--run-id <id>] [--git-sha <sha>]\n"
-          "          [--arch <arch>] [--cpu-model <str>] [--suite-tier <dev|heldout|micro>]\n"
-          "          [--timeout <sec>] [--mem-mb <MB>] [--work-mb <MB>] [--reps <R>]\n"
-          "          [--jobs <J>] [--order <abba|seq>] [--cpu <auto|N>] [--no-pin]\n"
-          "          [--check-cert|--no-check-cert] [--dual-check] [--limit <N>]\n"
-          "          [--strict-expected] [--fail-on-integrity|--no-fail-on-integrity] [--list]\n",
+          "usage: %s --instances <instances.tsv|tasks_lpt.tsv> --lanes <lanes.tsv> --out <results.jsonl>\n"
+          "          [--bundle-dir <dir>] [--archive-dir <dir>] [--tmp-dir <dir>]\n"
+          "          [--run-id <id>] [--git-sha <sha>] [--arch <arch>] [--cpu-model <str>]\n"
+          "          [--suite-tier <dev|heldout|micro|strat10k|full73k>]\n"
+          "          [--timeout <sec>] [--mem-mb <MB>] [--work-mb <MB>] [--out-mb <MB>]\n"
+          "          [--reps <R>] [--jobs <J>] [--max-heavy-slots <N>] [--heavy-work-mb <MB>]\n"
+          "          [--order <abba|seq>] [--cpu <auto|N>] [--no-pin]\n"
+          "          [--check-cert|--no-check-cert] [--dual-check] [--fast-certified]\n"
+          "          [--limit <N>] [--strict-expected] [--fail-on-integrity|--no-fail-on-integrity] [--list]\n",
           prog);
 }
 
@@ -1275,6 +2275,7 @@ typedef struct {
   int task_idx;
   int pipe_fd;
   int cpu;
+  int is_heavy;
 } ActiveWorker;
 
 int main(int argc, char **argv) {
@@ -1282,6 +2283,7 @@ int main(int argc, char **argv) {
   const char *lanes_path = NULL;
   const char *out_path = NULL;
   const char *bundle_dir = ".";
+  const char *archive_dir = NULL;
   const char *tmp_dir = NULL;
   const char *run_id = "local_run";
   const char *git_sha = "unknown";
@@ -1291,23 +2293,31 @@ int main(int argc, char **argv) {
   const char *cpu_spec = "auto";
   const char *order_mode = "abba";
   double timeout_s = 5.0;
+  int timeout_explicit = 0;
   uint64_t mem_mb = 4096ULL;
+  int mem_mb_explicit = 0;
   uint64_t work_mb = 64ULL;
+  uint64_t out_mb = 0ULL;
+  int out_mb_explicit = 0;
+  uint64_t heavy_work_mb = DEFAULT_HEAVY_WORK_MB;
+  int max_heavy_slots = DEFAULT_MAX_HEAVY_SLOTS;
   int reps = 1;
   int jobs = 1;
   int no_pin = 0;
   int check_cert = 1;
   int dual_check = 0;
+  int fast_certified = 0;
   int strict_expected = 0;
   int fail_on_integrity = 1;
   int list_only = 0;
-  int limit_inst = 0;
+  size_t limit_inst = 0;
 
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
       print_usage(argv[0]);
       return 0;
-    } else if (strcmp(argv[i], "--instances") == 0 && i + 1 < argc) {
+    } else if ((strcmp(argv[i], "--instances") == 0 || strcmp(argv[i], "--tasks-tsv") == 0) &&
+               i + 1 < argc) {
       instances_path = argv[++i];
     } else if (strcmp(argv[i], "--lanes") == 0 && i + 1 < argc) {
       lanes_path = argv[++i];
@@ -1315,6 +2325,8 @@ int main(int argc, char **argv) {
       out_path = argv[++i];
     } else if (strcmp(argv[i], "--bundle-dir") == 0 && i + 1 < argc) {
       bundle_dir = argv[++i];
+    } else if (strcmp(argv[i], "--archive-dir") == 0 && i + 1 < argc) {
+      archive_dir = argv[++i];
     } else if (strcmp(argv[i], "--tmp-dir") == 0 && i + 1 < argc) {
       tmp_dir = argv[++i];
     } else if (strcmp(argv[i], "--run-id") == 0 && i + 1 < argc) {
@@ -1333,16 +2345,26 @@ int main(int argc, char **argv) {
       order_mode = argv[++i];
     } else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) {
       timeout_s = strtod(argv[++i], NULL);
+      timeout_explicit = 1;
     } else if (strcmp(argv[i], "--mem-mb") == 0 && i + 1 < argc) {
       mem_mb = (uint64_t)strtoull(argv[++i], NULL, 10);
+      mem_mb_explicit = 1;
     } else if (strcmp(argv[i], "--work-mb") == 0 && i + 1 < argc) {
       work_mb = (uint64_t)strtoull(argv[++i], NULL, 10);
+    } else if (strcmp(argv[i], "--out-mb") == 0 && i + 1 < argc) {
+      out_mb = (uint64_t)strtoull(argv[++i], NULL, 10);
+      out_mb_explicit = 1;
+    } else if (strcmp(argv[i], "--max-heavy-slots") == 0 && i + 1 < argc) {
+      max_heavy_slots = atoi(argv[++i]);
+    } else if (strcmp(argv[i], "--heavy-work-mb") == 0 && i + 1 < argc) {
+      heavy_work_mb = (uint64_t)strtoull(argv[++i], NULL, 10);
     } else if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
       reps = atoi(argv[++i]);
     } else if (strcmp(argv[i], "--jobs") == 0 && i + 1 < argc) {
       jobs = atoi(argv[++i]);
     } else if (strcmp(argv[i], "--limit") == 0 && i + 1 < argc) {
-      limit_inst = atoi(argv[++i]);
+      long lv = strtol(argv[++i], NULL, 10);
+      limit_inst = (lv > 0) ? (size_t)lv : 0u;
     } else if (strcmp(argv[i], "--no-pin") == 0) {
       no_pin = 1;
     } else if (strcmp(argv[i], "--check-cert") == 0) {
@@ -1351,6 +2373,8 @@ int main(int argc, char **argv) {
       check_cert = 0;
     } else if (strcmp(argv[i], "--dual-check") == 0) {
       dual_check = 1;
+    } else if (strcmp(argv[i], "--fast-certified") == 0) {
+      fast_certified = 1;
     } else if (strcmp(argv[i], "--strict-expected") == 0) {
       strict_expected = 1;
     } else if (strcmp(argv[i], "--fail-on-integrity") == 0) {
@@ -1371,6 +2395,7 @@ int main(int argc, char **argv) {
     print_usage(argv[0]);
     return 2;
   }
+  if (!archive_dir) archive_dir = bundle_dir;
   if (reps < 1) reps = 1;
   if (jobs < 1) jobs = 1;
   if (jobs > MAX_WORKERS) jobs = MAX_WORKERS;
@@ -1379,23 +2404,35 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  static BenchInstance instances[MAX_INSTANCES];
+  size_t n_inst_sz = 0;
+  BenchInstance *instances = load_instances_tsv(instances_path, &n_inst_sz);
   static BenchLane lanes[MAX_LANES];
-  int n_inst = load_instances_tsv(instances_path, instances, MAX_INSTANCES);
   int n_lanes = load_lanes_tsv(lanes_path, lanes, MAX_LANES);
-  if (n_inst < 0 || n_lanes < 0) return 2;
-  if (n_inst == 0 || n_lanes == 0) {
-    fprintf(stderr, "ERROR: empty instances (%d) or lanes (%d)\n", n_inst, n_lanes);
+  if (!instances || n_lanes < 0) {
+    free(instances);
     return 2;
   }
-  if (limit_inst > 0 && limit_inst < n_inst) n_inst = limit_inst;
+  if (n_inst_sz == 0 || n_lanes == 0) {
+    fprintf(stderr, "ERROR: empty instances (%zu) or lanes (%d)\n", n_inst_sz, n_lanes);
+    free(instances);
+    return 2;
+  }
+  if (limit_inst > 0 && limit_inst < n_inst_sz) n_inst_sz = limit_inst;
+  if (n_inst_sz > (size_t)INT32_MAX) {
+    fprintf(stderr, "ERROR: too many instances (%zu)\n", n_inst_sz);
+    free(instances);
+    return 2;
+  }
+  int n_inst = (int)n_inst_sz;
 
   if (list_only) {
     for (int i = 0; i < n_inst; i++) {
-      printf("%s\t%s\t%s\t%s\t%s\n",
+      printf("%s\t%s\t%s\t%s\t%s\t%" PRIu64 "\n",
              instances[i].id, instances[i].theory, instances[i].kind,
-             instances[i].rel_path, instances[i].expected);
+             instances[i].rel_path, instances[i].expected,
+             instances[i].work_mb > 0ULL ? instances[i].work_mb : work_mb);
     }
+    free(instances);
     return 0;
   }
 
@@ -1409,7 +2446,10 @@ int main(int argc, char **argv) {
 
   int core_cpus[MAX_WORKERS];
   int n_cores = discover_physical_cores(cpu_spec, no_pin, core_cpus, jobs);
-  if (n_cores < 0) return 2;
+  if (n_cores < 0) {
+    free(instances);
+    return 2;
+  }
 
   /* Build deterministic task schedule matching `kind` compatibility (smt2 vs cpc1_chk). */
   size_t max_tasks = (size_t)n_inst * (size_t)n_lanes * (size_t)reps;
@@ -1417,7 +2457,7 @@ int main(int argc, char **argv) {
   BenchRow *rows = (BenchRow *)calloc(max_tasks ? max_tasks : 1u, sizeof(BenchRow));
   if (!tasks || !rows) {
     fprintf(stderr, "ERROR: out of memory allocating schedule\n");
-    free(tasks); free(rows);
+    free(tasks); free(rows); free(instances);
     return 2;
   }
 
@@ -1464,23 +2504,61 @@ int main(int argc, char **argv) {
     }
   }
 
+  double t_run_start = now_sec();
   if (jobs == 1) {
     int pin_cpu = (n_cores > 0) ? core_cpus[0] : -1;
     for (size_t ti = 0; ti < n_tasks; ti++) {
       execute_bench_task(
           &instances[tasks[ti].inst_idx], tasks[ti].inst_idx,
           &lanes[tasks[ti].lane_idx], tasks[ti].lane_idx,
-          tasks[ti].rep, pin_cpu, (uint64_t)ti, bundle_dir, tmp_dir,
-          timeout_s, mem_mb, work_mb, check_cert, dual_check, &rows[ti]);
+          tasks[ti].rep, pin_cpu, (uint64_t)ti, bundle_dir, archive_dir, tmp_dir,
+          timeout_s, timeout_explicit, mem_mb, mem_mb_explicit,
+          work_mb, out_mb, out_mb_explicit,
+          check_cert, dual_check, fast_certified, &rows[ti]);
+      if (n_tasks >= 250 && (((ti + 1u) % 250u == 0u) || (ti + 1u == n_tasks))) {
+        fprintf(stderr, "SUNDANCE_PROGRESS: %zu/%zu tasks (%.1fs)\n",
+                ti + 1u, n_tasks, now_sec() - t_run_start);
+      }
     }
   } else {
     ActiveWorker active[MAX_WORKERS];
     memset(active, 0, sizeof(active));
+    uint8_t *dispatched = (uint8_t *)calloc(n_tasks ? n_tasks : 1u, 1u);
+    if (!dispatched) {
+      fprintf(stderr, "ERROR: out of memory allocating dispatch table\n");
+      free(tasks); free(rows); free(instances);
+      return 2;
+    }
     int n_active = 0;
-    size_t next_task = 0;
+    int active_heavy = 0;
+    size_t cursor_any = 0;
+    size_t cursor_light = 0;
+    size_t dispatched_cnt = 0;
+    size_t completed_cnt = 0;
 
-    while (next_task < n_tasks || n_active > 0) {
-      while (next_task < n_tasks && n_active < jobs) {
+    while (completed_cnt < n_tasks) {
+      while (dispatched_cnt < n_tasks && n_active < jobs) {
+        while (cursor_any < n_tasks && dispatched[cursor_any]) cursor_any++;
+        if (cursor_light < cursor_any) cursor_light = cursor_any;
+
+        size_t ti = n_tasks;
+        if (max_heavy_slots <= 0 || active_heavy < max_heavy_slots) {
+          if (cursor_any < n_tasks) ti = cursor_any;
+        } else {
+          while (cursor_light < n_tasks) {
+            if (!dispatched[cursor_light]) {
+              uint64_t tw = instances[tasks[cursor_light].inst_idx].work_mb;
+              uint64_t ew = (tw > 0ULL) ? tw : work_mb;
+              if (ew < heavy_work_mb) {
+                ti = cursor_light;
+                break;
+              }
+            }
+            cursor_light++;
+          }
+        }
+        if (ti >= n_tasks) break;
+
         int slot = -1;
         for (int s = 0; s < jobs; s++) {
           if (active[s].pid == 0) { slot = s; break; }
@@ -1489,16 +2567,21 @@ int main(int argc, char **argv) {
         int pfd[2];
         if (pipe(pfd) != 0) {
           fprintf(stderr, "ERROR: worker pipe failed\n");
-          free(tasks); free(rows);
+          free(dispatched); free(tasks); free(rows); free(instances);
           return 2;
         }
         int w_cpu = (n_cores > 0) ? core_cpus[slot % n_cores] : -1;
-        size_t ti = next_task++;
+        uint64_t tw = instances[tasks[ti].inst_idx].work_mb;
+        uint64_t ew = (tw > 0ULL) ? tw : work_mb;
+        int is_heavy = (max_heavy_slots > 0 && ew >= heavy_work_mb) ? 1 : 0;
+
+        dispatched[ti] = 1u;
+        dispatched_cnt++;
         pid_t wp = fork();
         if (wp < 0) {
           close(pfd[0]); close(pfd[1]);
           fprintf(stderr, "ERROR: worker fork failed\n");
-          free(tasks); free(rows);
+          free(dispatched); free(tasks); free(rows); free(instances);
           return 2;
         }
         if (wp == 0) {
@@ -1507,8 +2590,10 @@ int main(int argc, char **argv) {
           execute_bench_task(
               &instances[tasks[ti].inst_idx], tasks[ti].inst_idx,
               &lanes[tasks[ti].lane_idx], tasks[ti].lane_idx,
-              tasks[ti].rep, w_cpu, (uint64_t)ti, bundle_dir, tmp_dir,
-              timeout_s, mem_mb, work_mb, check_cert, dual_check, &wrow);
+              tasks[ti].rep, w_cpu, (uint64_t)ti, bundle_dir, archive_dir, tmp_dir,
+              timeout_s, timeout_explicit, mem_mb, mem_mb_explicit,
+              work_mb, out_mb, out_mb_explicit,
+              check_cert, dual_check, fast_certified, &wrow);
           size_t wr = 0;
           const uint8_t *bp = (const uint8_t *)&wrow;
           while (wr < sizeof(wrow)) {
@@ -1525,9 +2610,12 @@ int main(int argc, char **argv) {
         active[slot].task_idx = (int)ti;
         active[slot].pipe_fd = pfd[0];
         active[slot].cpu = w_cpu;
+        active[slot].is_heavy = is_heavy;
         n_active++;
+        if (is_heavy) active_heavy++;
       }
 
+      if (n_active <= 0) break;
       int st = 0;
       pid_t done = waitpid(-1, &st, 0);
       if (done < 0) {
@@ -1547,13 +2635,33 @@ int main(int argc, char **argv) {
             else break;
           }
           close(active[s].pipe_fd);
-          rows[active[s].task_idx] = wrow;
+          int tidx = active[s].task_idx;
+          if (rd != sizeof(wrow)) {
+            wrow.inst_idx = tasks[tidx].inst_idx;
+            wrow.lane_idx = tasks[tidx].lane_idx;
+            wrow.rep = tasks[tidx].rep;
+            wrow.cpu = active[s].cpu;
+            snprintf(wrow.verdict, sizeof(wrow.verdict), "%s", "err");
+            snprintf(wrow.proof_mode, sizeof(wrow.proof_mode), "%s", "none");
+            snprintf(wrow.telem_hash, sizeof(wrow.telem_hash), "0x0000000000000000");
+            snprintf(wrow.error_tag, sizeof(wrow.error_tag), "%s", "worker_crashed");
+            wrow.exit_code = WIFSIGNALED(st) ? (128 + WTERMSIG(st)) : 1;
+          }
+          rows[tidx] = wrow;
+          if (active[s].is_heavy) active_heavy--;
           active[s].pid = 0;
+          active[s].is_heavy = 0;
           n_active--;
+          completed_cnt++;
+          if (n_tasks >= 250 && ((completed_cnt % 250u == 0u) || (completed_cnt == n_tasks))) {
+            fprintf(stderr, "SUNDANCE_PROGRESS: %zu/%zu tasks (%.1fs, active_heavy=%d)\n",
+                    completed_cnt, n_tasks, now_sec() - t_run_start, active_heavy);
+          }
           break;
         }
       }
     }
+    free(dispatched);
   }
 
   /* Cross-lane (and optional --strict-expected) soundness audit (`0` SAT vs UNSAT contradictions!). */
@@ -1583,6 +2691,7 @@ int main(int argc, char **argv) {
 
   for (size_t ti = 0; ti < n_tasks; ti++) {
     if (strcmp(rows[ti].error_tag, "cert_check_failed") == 0 ||
+        strcmp(rows[ti].error_tag, "alt_cert_check_failed") == 0 ||
         strcmp(rows[ti].error_tag, "missing_emitted_cert") == 0 ||
         strcmp(rows[ti].error_tag, "verdict_contradiction") == 0) {
       integrity_failures++;
@@ -1592,14 +2701,14 @@ int main(int argc, char **argv) {
   FILE *out_f = fopen(out_path, "w");
   if (!out_f) {
     fprintf(stderr, "ERROR: cannot open output JSONL '%s': %s\n", out_path, strerror(errno));
-    free(tasks); free(rows);
+    free(tasks); free(rows); free(instances);
     return 2;
   }
   size_t cnt_sat = 0, cnt_unsat = 0, cnt_unk = 0, cnt_to = 0, cnt_err = 0;
   for (size_t ti = 0; ti < n_tasks; ti++) {
     write_jsonl_row(
         out_f, &rows[ti], &instances[rows[ti].inst_idx], &lanes[rows[ti].lane_idx],
-        run_id, git_sha, arch, cpu_model, suite_tier, timeout_s, mem_mb);
+        run_id, git_sha, arch, cpu_model, suite_tier);
     if (strcmp(rows[ti].verdict, "sat") == 0) cnt_sat++;
     else if (strcmp(rows[ti].verdict, "unsat") == 0) cnt_unsat++;
     else if (strcmp(rows[ti].verdict, "unknown") == 0) cnt_unk++;
@@ -1616,6 +2725,7 @@ int main(int argc, char **argv) {
 
   free(tasks);
   free(rows);
+  free(instances);
   if (fail_on_integrity && integrity_failures > 0) return 1;
   return 0;
 }
