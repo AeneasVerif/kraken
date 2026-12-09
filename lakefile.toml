@@ -737,6 +737,8 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.AC",
   "LeanQbe.T.Logic.FrameCalc.Steps",
   "LeanQbe.T.Logic.FrameCalc.Registry",
+  "LeanQbe.T.Logic.FrameCalc.FastPropLemmas",
+  "LeanQbe.T.Logic.FrameCalc.FastPropBv",
   "LeanQbe.T.Logic.FrameCalc.FastProp",
   "LeanQbe.T.Logic.FrameCalc.Session",
   "LeanQbe.T.Logic.FrameCalc.Heap",
