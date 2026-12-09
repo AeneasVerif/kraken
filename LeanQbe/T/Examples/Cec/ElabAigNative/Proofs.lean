@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Spec
+public import LeanQbe.T.Examples.Cec.ElabAigNative.MiterLinkSpec
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Program
 public import LeanQbe.T.Logic.Mem
 import LeanQbe.T.Logic.Rules
@@ -133,7 +134,126 @@ def elabAigCheckBytesSpec : Spec [i64, i64] [i64] :=
         (rc = 1#64 → checkElabAigWire bs = true) →
         Q (rc, ()) m
 
-/-- Contract environment for `elabAigMod`. -/
+def cec2CheckAndFoldSpec : Spec [i64, i64, i64] [i64] :=
+  fun (outLit, la, lb, ()) m Q _ =>
+    ∀ rc : BitVec 64,
+      (rc ≠ 0#64 →
+        (if la.toNat == 0 || lb.toNat == 0 || la.toNat == (lb.toNat ^^^ 1) then outLit.toNat == 0
+         else if la.toNat == 1 then outLit.toNat == lb.toNat
+         else if lb.toNat == 1 || la.toNat == lb.toNat then outLit.toNat == la.toNat
+         else false) = true) →
+      Q (rc, ()) m
+
+def cec2CheckAndSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (origBuf, origBase, origNGates, outLit, la, lb, ()) m Q _ =>
+    ∃ (origBs : List UInt8) (R : Mem 64 → Prop),
+      origBuf.toNat + origBs.length < 2 ^ 64 ∧
+      4 * (offCec2Gates + 2 * origNGates.toNat) ≤ origBs.length ∧
+      (Eq (origBs.At origBuf) ⋆ R) m ∧
+      ∀ rc : BitVec 64,
+        (rc ≠ 0#64 →
+          checkCec2AndEqWords origBs origBase.toNat origNGates.toNat
+            outLit.toNat la.toNat lb.toNat = true) →
+        Q (rc, ()) m
+
+def emapRemapLitSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (mapBuf, nPi, nFlop, oGate, nAnd, lit, ()) m Q _ =>
+    ∃ (mapBs : List UInt8) (R : Mem 64 → Prop),
+      mapBuf.toNat + mapBs.length < 2 ^ 64 ∧
+      4 * (offEmapFlop nPi.toNat + nFlop.toNat) ≤ mapBs.length ∧
+      4 * (oGate.toNat + nAnd.toNat) ≤ mapBs.length ∧
+      (Eq (mapBs.At mapBuf) ⋆ R) m ∧
+      Q (BitVec.ofNat 64
+          (remapElabLitWords mapBs nPi.toNat nFlop.toNat oGate.toNat nAnd.toNat lit.toNat), ()) m
+
+def emapCheckPisSpec : Spec [i64, i64, i64] [i64] :=
+  fun (mapBuf, nPi, maxOrigLit, ()) m Q _ =>
+    ∃ (mapBs : List UInt8) (R : Mem 64 → Prop),
+      mapBuf.toNat + mapBs.length < 2 ^ 64 ∧
+      4 * (offEmapPi + nPi.toNat) ≤ mapBs.length ∧
+      (Eq (mapBs.At mapBuf) ⋆ R) m ∧
+      ∀ rc : BitVec 64,
+        (rc ≠ 0#64 →
+          allRange nPi.toNat (fun i =>
+            let e := rdWord mapBs (offEmapPi + i)
+            e < maxOrigLit.toNat || e == emapDead) = true) →
+        Q (rc, ()) m
+
+def emapCheckGatesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (elabBuf, origBuf, mapBuf, origBase, origNGates, maxOrigLit, ()) m Q _ =>
+    ∃ (elabBs origBs mapBs : List UInt8) (R : Mem 64 → Prop),
+      elabBuf.toNat + elabBs.length < 2 ^ 64 ∧
+      origBuf.toNat + origBs.length < 2 ^ 64 ∧
+      mapBuf.toNat + mapBs.length < 2 ^ 64 ∧
+      24 ≤ mapBs.length ∧
+      4 * emapTotalWords (rdWord mapBs 2) (rdWord mapBs 3)
+        (rdWord mapBs 4) (rdWord mapBs 5) ≤ mapBs.length ∧
+      4 * (offAnds + 2 * rdWord mapBs 5) ≤ elabBs.length ∧
+      4 * (offCec2Gates + 2 * origNGates.toNat) ≤ origBs.length ∧
+      (Eq (elabBs.At elabBuf) ⋆ Eq (origBs.At origBuf) ⋆ Eq (mapBs.At mapBuf) ⋆ R) m ∧
+      ∀ rc : BitVec 64,
+        (rc ≠ 0#64 →
+          checkEmapGatesSection elabBs origBs mapBs
+            (rdWord mapBs 2) (rdWord mapBs 3)
+            (offEmapGate (rdWord mapBs 2) (rdWord mapBs 3) (rdWord mapBs 4))
+            (rdWord mapBs 5) origBase.toNat origNGates.toNat maxOrigLit.toNat = true) →
+        Q (rc, ()) m
+
+def emapCheckPosSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (elabBuf, origBuf, mapBuf, offElabPo, offOrigOuts, maxOrigLit, ()) m Q _ =>
+    ∃ (elabBs origBs mapBs : List UInt8) (wNPo : Nat) (R : Mem 64 → Prop),
+      elabBuf.toNat + elabBs.length < 2 ^ 64 ∧
+      origBuf.toNat + origBs.length < 2 ^ 64 ∧
+      mapBuf.toNat + mapBs.length < 2 ^ 64 ∧
+      24 ≤ mapBs.length ∧
+      4 * emapTotalWords (rdWord mapBs 2) (rdWord mapBs 3)
+        (rdWord mapBs 4) (rdWord mapBs 5) ≤ mapBs.length ∧
+      4 * (offElabPo.toNat + 2 * wNPo) ≤ elabBs.length ∧
+      4 * (offOrigOuts.toNat + 2 * rdWord mapBs 4) ≤ origBs.length ∧
+      allRange (rdWord mapBs 4)
+        (fun j => rdWord mapBs (offEmapPo (rdWord mapBs 2) (rdWord mapBs 3) + j) < wNPo) = true ∧
+      (Eq (elabBs.At elabBuf) ⋆ Eq (origBs.At origBuf) ⋆ Eq (mapBs.At mapBuf) ⋆ R) m ∧
+      ∀ rc : BitVec 64,
+        (rc ≠ 0#64 →
+          checkEmapPosSection elabBs origBs mapBs
+            (rdWord mapBs 2) (rdWord mapBs 3) (rdWord mapBs 4) (rdWord mapBs 5)
+            offElabPo.toNat offOrigOuts.toNat maxOrigLit.toNat = true) →
+        Q (rc, ()) m
+
+def emapCheckNextsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (elabBuf, origBuf, mapBuf, offElabFlop, offOrigLatchOuts, maxOrigLit, ()) m Q _ =>
+    ∃ (elabBs origBs mapBs : List UInt8) (R : Mem 64 → Prop),
+      elabBuf.toNat + elabBs.length < 2 ^ 64 ∧
+      origBuf.toNat + origBs.length < 2 ^ 64 ∧
+      mapBuf.toNat + mapBs.length < 2 ^ 64 ∧
+      24 ≤ mapBs.length ∧
+      4 * emapTotalWords (rdWord mapBs 2) (rdWord mapBs 3)
+        (rdWord mapBs 4) (rdWord mapBs 5) ≤ mapBs.length ∧
+      4 * (offElabFlop.toNat + 3 * rdWord mapBs 3) ≤ elabBs.length ∧
+      4 * (offOrigLatchOuts.toNat + 2 * rdWord mapBs 3) ≤ origBs.length ∧
+      (Eq (elabBs.At elabBuf) ⋆ Eq (origBs.At origBuf) ⋆ Eq (mapBs.At mapBuf) ⋆ R) m ∧
+      ∀ rc : BitVec 64,
+        (rc ≠ 0#64 →
+          checkEmapNextsSection elabBs origBs mapBs
+            (rdWord mapBs 2) (rdWord mapBs 3) (rdWord mapBs 4) (rdWord mapBs 5)
+            offElabFlop.toNat offOrigLatchOuts.toNat maxOrigLit.toNat = true) →
+        Q (rc, ()) m
+
+def elabToMiterCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (elabBuf, elabLen, origBuf, origLen, mapBuf, mapLen, ()) m Q _ =>
+    ∃ (elabBs origBs mapBs : List UInt8) (R : Mem 64 → Prop),
+      elabLen.toNat = elabBs.length ∧
+      origLen.toNat = origBs.length ∧
+      mapLen.toNat = mapBs.length ∧
+      elabBuf.toNat + elabBs.length < 2 ^ 64 ∧
+      origBuf.toNat + origBs.length < 2 ^ 64 ∧
+      mapBuf.toNat + mapBs.length < 2 ^ 64 ∧
+      (Eq (elabBs.At elabBuf) ⋆ Eq (origBs.At origBuf) ⋆ Eq (mapBs.At mapBuf) ⋆ R) m ∧
+      ∀ rc : BitVec 64,
+        (rc = 1#64 → checkElabToMiterWire elabBs origBs mapBs = true) →
+        Q (rc, ()) m
+
+/-- Contract environment for all `17` functions of `elabAigMod`. -/
 def elabAigEnv : Env
   | "elab_aig_rd32", [.bits 64, .bits 64], [.bits 64] => elabAigRd32Spec
   | "elab_aig_check_and", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
@@ -150,6 +270,20 @@ def elabAigEnv : Env
   | "elab_aig_check_ops", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
       [.bits 64] => elabAigCheckOpsSpec
   | "elab_aig_check_bytes", [.bits 64, .bits 64], [.bits 64] => elabAigCheckBytesSpec
+  | "cec2_check_and_fold", [.bits 64, .bits 64, .bits 64], [.bits 64] => cec2CheckAndFoldSpec
+  | "cec2_check_and", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
+      [.bits 64] => cec2CheckAndSpec
+  | "emap_remap_lit", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
+      [.bits 64] => emapRemapLitSpec
+  | "emap_check_pis", [.bits 64, .bits 64, .bits 64], [.bits 64] => emapCheckPisSpec
+  | "emap_check_gates", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
+      [.bits 64] => emapCheckGatesSpec
+  | "emap_check_pos", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
+      [.bits 64] => emapCheckPosSpec
+  | "emap_check_nexts", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
+      [.bits 64] => emapCheckNextsSpec
+  | "elab_to_miter_check", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
+      [.bits 64] => elabToMiterCheckSpec
   | _, _, _ => fun _ _ _ _ => False
 
 end
@@ -380,7 +514,6 @@ private theorem elabAigCheckFlops_wf : Fn.Wf elabAigCheckFlopsFn := by t_wf_reif
 private theorem elabAigCheckPos_wf : Fn.Wf elabAigCheckPosFn := by t_wf_reify
 private theorem elabAigCheckOps_wf : Fn.Wf elabAigCheckOpsFn := by t_wf_reify
 private theorem elabAigCheckBytes_wf : Fn.Wf elabAigCheckBytesFn := by t_wf_reify
-private theorem elabAigMod_acyclic : elabAigMod.checkAcyclic = true := by t_kernel_rfl
 
 private theorem elabAigRd32_wp (Γ : Env) (buf idx : BitVec 64) (m : Mem 64)
     (Q : Post [i64]) (X : XPost) (h : elabAigRd32Spec (buf, idx, ()) m Q X) :
@@ -1114,35 +1247,38 @@ private theorem elabAigCheckBytes_wp (buf len : BitVec 64) (m : Mem 64)
         hS1, hS2, hS3, hS4, hS5, hS6]
   unfold elabAigTotalWords; omega
 
-/-! ## 4. Closed Module Soundness (`ModuleOk elabAigEnv elabAigMod`) -/
+/-! ## 4. Base `9`-Function `Wf` & WP Bundles (Composed into `elabAigMod_ok`) -/
 
-/-- Closed QBE-IR module soundness certificate for all `9` functions of `elabAigMod` (`<= std3`). -/
-theorem elabAigMod_ok : ModuleOk elabAigEnv elabAigMod :=
-  Module.moduleOk_of_checkAcyclic elabAigMod_acyclic
-    (fun f hf => by
-      simp only [elabAigMod, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact elabAigRd32_wf
-      · exact elabAigCheckAnd_wf
-      · exact elabAigCheckAnds_wf
-      · exact elabAigCheckNets_wf
-      · exact elabAigCheckPis_wf
-      · exact elabAigCheckFlops_wf
-      · exact elabAigCheckPos_wf
-      · exact elabAigCheckOps_wf
-      · exact elabAigCheckBytes_wf)
-    (fun f hf xs m Q X hc => by
-      simp only [elabAigMod, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · rcases xs with ⟨a, b, ⟨⟩⟩; exact elabAigRd32_wp _ a b m Q X hc
-      · rcases xs with ⟨a, b, c, d, e, g, ⟨⟩⟩; exact elabAigCheckAnd_wp a b c d e g m Q X hc
-      · rcases xs with ⟨a, b, c, ⟨⟩⟩; exact elabAigCheckAnds_wp a b c m Q X hc
-      · rcases xs with ⟨a, b, c, d, ⟨⟩⟩; exact elabAigCheckNets_wp a b c d m Q X hc
-      · rcases xs with ⟨a, b, c, d, e, ⟨⟩⟩; exact elabAigCheckPis_wp a b c d e m Q X hc
-      · rcases xs with ⟨a, b, c, d, e, g, ⟨⟩⟩; exact elabAigCheckFlops_wp a b c d e g m Q X hc
-      · rcases xs with ⟨a, b, c, d, e, ⟨⟩⟩; exact elabAigCheckPos_wp a b c d e m Q X hc
-      · rcases xs with ⟨a, b, c, d, e, g, ⟨⟩⟩; exact elabAigCheckOps_wp a b c d e g m Q X hc
-      · rcases xs with ⟨a, b, ⟨⟩⟩; exact elabAigCheckBytes_wp a b m Q X hc)
+/-- Well-formedness of all `9` base `ELAG` v1 functions (`<= std3`). -/
+theorem elabAigBase_wf : ∀ f ∈ elabAigBaseFns, f.Wf := by
+  intro f hf
+  simp only [elabAigBaseFns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact elabAigRd32_wf
+  · exact elabAigCheckAnd_wf
+  · exact elabAigCheckAnds_wf
+  · exact elabAigCheckNets_wf
+  · exact elabAigCheckPis_wf
+  · exact elabAigCheckFlops_wf
+  · exact elabAigCheckPos_wf
+  · exact elabAigCheckOps_wf
+  · exact elabAigCheckBytes_wf
+
+/-- WP soundness of all `9` base `ELAG` v1 functions under `elabAigEnv` (`<= std3`). -/
+theorem elabAigBase_wp : ∀ f ∈ elabAigBaseFns, ∀ xs m Q X,
+    elabAigEnv f.name f.as f.rs xs m Q X → Func.wp elabAigEnv f.body xs m Q X := by
+  intro f hf xs m Q X hc
+  simp only [elabAigBaseFns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · rcases xs with ⟨a, b, ⟨⟩⟩; exact elabAigRd32_wp _ a b m Q X hc
+  · rcases xs with ⟨a, b, c, d, e, g, ⟨⟩⟩; exact elabAigCheckAnd_wp a b c d e g m Q X hc
+  · rcases xs with ⟨a, b, c, ⟨⟩⟩; exact elabAigCheckAnds_wp a b c m Q X hc
+  · rcases xs with ⟨a, b, c, d, ⟨⟩⟩; exact elabAigCheckNets_wp a b c d m Q X hc
+  · rcases xs with ⟨a, b, c, d, e, ⟨⟩⟩; exact elabAigCheckPis_wp a b c d e m Q X hc
+  · rcases xs with ⟨a, b, c, d, e, g, ⟨⟩⟩; exact elabAigCheckFlops_wp a b c d e g m Q X hc
+  · rcases xs with ⟨a, b, c, d, e, ⟨⟩⟩; exact elabAigCheckPos_wp a b c d e m Q X hc
+  · rcases xs with ⟨a, b, c, d, e, g, ⟨⟩⟩; exact elabAigCheckOps_wp a b c d e g m Q X hc
+  · rcases xs with ⟨a, b, ⟨⟩⟩; exact elabAigCheckBytes_wp a b m Q X hc
 
 end
 
