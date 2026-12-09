@@ -198,7 +198,7 @@ public theorem kissat_bve_get_ternary_clause_wp (Γ : Env)
                               (List.length_set.trans (List.length_set.trans hscr_len))
                           have hidx' : (vs'.scratch_buf[bveHeapIdx h]?.getD
                               0#32).toNat ≤ h.cur_vars.toNat := by
-                            dsimp only [vs', scr', ArrVals.set]
+                            simp only [vs', scr', arrset_simp]
                             rw [List.getElem?_set_ne (by rw [ho1_eq]; omega),
                               List.getElem?_set_ne (by omega)]
                             exact hhidx
@@ -208,7 +208,7 @@ public theorem kissat_bve_get_ternary_clause_wp (Γ : Env)
                             (gateClausesMarkedGarb_refl _ vs.arena)
                             (by simp only [vs', scr', arrset_simp, List.length_set])
                             (fun k hk hor _ => ?_) hidx' ?_
-                          · dsimp only [vs', scr', ArrVals.set]
+                          · simp only [vs', scr', arrset_simp]
                             rw [List.getElem?_set_ne (by rw [ho1_eq]; omega),
                               List.getElem?_set_ne (by omega)]
                           · rw [bveElimClauseArrs]

@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Overflow Flush Expressions, Invariants & Helpers (`Proofs.PropSearch.PostOvfFlushHelpers`)
@@ -595,7 +596,7 @@ private theorem ovf_swap_core_witness {mode : PropSearchMode} {F0 : CNF Nat}
           exact hr0.1
         obtain ⟨hg, hp⟩ := hgarb3 _ h0r
         have hal_eq : (emptyWatchHdr h2).arena_len = h0.arena_len := hal2
-        dsimp only [emptyWatchArrs, ArrVals.set, ArrVals.get] at hr0 ⊢
+        simp only [emptyWatchArrs, arrset_simp] at hr0 ⊢
         rw [hal_eq]
         exact ⟨hrefs_eq3 ▸ h0r, hg.trans hr0.2.1, hp⟩
   have hev : emptyWatchArrs h2 (vs2.set .arena ar3) = (emptyWatchArrs h2 vs2).set .arena ar3 := by
@@ -842,7 +843,7 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
   have hal_len0 : h0.arena_len.toNat ≤ vs0.arena.length := by
     rw [har_len0]; exact inv.bounds.dense.arena_len_le
   have hswap := arena_swap_watched_preserves (repl := repl) inv.nw.arena inv.srch_ok inv.nd href
-    hri (by dsimp only [emptyWatchArrs, ArrVals.set, ArrVals.get]; rw [hrep]; rfl) hl01 hal_len0
+    hri (by simp only [emptyWatchArrs, arrset_simp]; rw [hrep]; rfl) hl01 hal_len0
   have hew_cv : (emptyWatchHdr h0).cur_vars = h0.cur_vars := rfl
   have hew_al : (emptyWatchHdr h0).arena_len = h0.arena_len := rfl
   have hew_ar : (emptyWatchArrs h0 vs0).arena = vs2.arena := har_eq2.symm
@@ -853,7 +854,7 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
     dsimp only [ar3]; simp only [List.length_set]
     exact hl2 .arena (by decide)
   have hl3 : ArrLensOk h2 propSearchArrs vs3 :=
-    propArrLensOk_set hl2 (a := .arena) (xs := ar3) (by rw [expectedArrLen]; exact har_len3)
+    propArrLensOk_set hl2 (a := .arena) (xs := ar3) (by rw [expectedArrLen_arena]; exact har_len3)
   have hun3 : ∀ a, a ∉ propSearchArrs → vs3.get a = vs0.get a := fun a ha => by
     have h1 : a ∉ watchPushArrs := fun hw =>
       ha (delayedFlushArrs_subset_propSearch (watchPushArrs_subset_delayedFlush hw))
@@ -943,7 +944,7 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
       no_large := fun hnol => False.elim (by
         have hnl := hnol repl.toNat
           (by rw [show hSlice3.cur_vars = h0.cur_vars from hcv2]; exact hrep_lt)
-        dsimp only [vs3, ArrVals.set, ArrVals.get] at hnl
+        simp only [vs3, arrset_simp] at hnl
         rw [hps_eq] at hnl
         exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _) hnl)
       split_w := hsw3
@@ -953,10 +954,10 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
       del_pairs := by rw [hdi0]; exact delayedWatchesPairsOk_zero _ _ _ _ _ _ _
       del_zero := fun _ => rfl
       not_lt := by rw [hcv2]; exact inv.not_lt
-      not_false := by dsimp only [vs3, ArrVals.set]; rw [hvals_eq2]; exact inv.not_false
-      not_lvl_ok := by dsimp only [vs3, ArrVals.set]; rw [hlvl_eq2, hcl2]; exact inv.not_lvl_ok
+      not_false := by simp only [vs3, arrset_simp]; rw [hvals_eq2]; exact inv.not_false
+      not_lvl_ok := by simp only [vs3, arrset_simp]; rw [hlvl_eq2, hcl2]; exact inv.not_lvl_ok
       not_on_trail := by
-        dsimp only [st3, vs3, ArrVals.set]; rw [htrl_eq2]; exact inv.not_on_trail
+        simp only [st3, vs3, arrset_simp]; rw [htrl_eq2]; exact inv.not_on_trail
       unfl_eq := fun _ => by
         have heq : ((h2.set_unflushed st.unfl).set_unassigned st.unass).trail_end = st.tend := by
           rw [← inv.hdr_sync.1, ← hte2]; cases h2; rfl
@@ -973,23 +974,23 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
     h0_M2,
     hal2,
     by
-      dsimp only [vs3, ArrVals.set, ArrVals.get]
+      simp only [vs3, arrset_simp]
       refine ⟨by rw [hperm3.1, har_eq2], fun r hr => ?_⟩
       have hm := hperm3.2 r (by rwa [har_eq2])
       exact ⟨hm.1.trans (congrArg (fun a => arenaClauseSize a r) har_eq2),
         hm.2.1.trans (congrArg (fun a => arenaClauseGarb a r) har_eq2),
         hm.2.2.trans (List.Perm.of_eq (congrArg (fun a => arenaClauseLits a r) har_eq2))⟩,
     ⟨by rw [hte2]; exact Nat.le_refl _,
-      fun i _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [htrl_eq2],
-      fun l _ _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [hvals_eq2],
-      fun i _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [hlvl_eq2],
-      fun i _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [htp_eq2]⟩,
-    fun i _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [hrsn_eq2],
+      fun i _ => by simp only [vs3, arrset_simp]; rw [htrl_eq2],
+      fun l _ _ => by simp only [vs3, arrset_simp]; rw [hvals_eq2],
+      fun i _ => by simp only [vs3, arrset_simp]; rw [hlvl_eq2],
+      fun i _ => by simp only [vs3, arrset_simp]; rw [htp_eq2]⟩,
+    fun i _ => by simp only [vs3, arrset_simp]; rw [hrsn_eq2],
     hun3,
     hdl_eq2,
-    ⟨fun l _ _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [hvals_eq2],
-     fun v _ _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [hlvl_eq2],
-     by dsimp only [vs3, ArrVals.set, ArrVals.get]; exact hun2 .glue_used (by decide)⟩⟩
+    ⟨fun l _ _ => by simp only [vs3, arrset_simp]; rw [hvals_eq2],
+     fun v _ _ => by simp only [vs3, arrset_simp]; rw [hlvl_eq2],
+     by simp only [vs3, arrset_simp]; exact hun2 .glue_used (by decide)⟩⟩
 
 /-- Re-establish compaction/watch invariants after OOM watch push-back (`wstk[q1] := other;
 wstk[q1+1] := cref`) on `notLit32`'s watch slice. -/
@@ -1049,7 +1050,8 @@ public theorem ovf_oom_restore_invs {F_cur : List (List Nat)} {h0 h2 : FullHdr}
   have har_eq2 : vs2.arena = vs0.arena := hun2 .arena (by decide)
   have hw_len2 : vs2.watch_stk.length = h2.wcap.toNat := hl2 .watch_stk (by decide)
   have hlen3 : ws3.length = expectedArrLen h2 .watch_stk := by
-    rw [expectedArrLen]; dsimp only [ws3]; rw [List.length_set, List.length_set]; exact hw_len2
+    rw [expectedArrLen_watch_stk]; dsimp only [ws3]
+    rw [List.length_set, List.length_set]; exact hw_len2
   have hl3 : ArrLensOk h2 propSearchArrs vs3 :=
     propArrLensOk_set hl2 (a := .watch_stk) (xs := ws3) hlen3
   have hsw3 : SplitWatchesInv F_cur h2.cur_vars.toNat h2.arena_len.toNat h2.wlen.toNat
@@ -1164,9 +1166,8 @@ public theorem arrSet_carve_ar {hMem h : FullHdr} {ctx : PropStaticCtx} {vs : Ar
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m) :
     (array (t := i32) ctx.arenaPtr vs.arena ⋆
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.arena])) vs ⋆ R)) m := by
-  rw [ArrSet.carve [.arena] (by decide) propSearchArrs_nodup (by decide),
-    ArrSet.cons, ArrSet.nil, arrAtom_eq_array] at hm
-  dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
+  rw [ArrSet.carve [.arena] (by decide) propSearchArrs_nodup (by decide)] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   rw [← har] at hm
   framecalc
 
@@ -1184,8 +1185,8 @@ public theorem pack_ar3_only {hMem h : FullHdr} {ctx : PropStaticCtx} (vs vs' : 
   rw [ArrSet.carve [.arena] (by decide) propSearchArrs_nodup (by decide)]
   have hrem := ArrSet.congr_vals (h := h) (as := propSearchArrs.filter (· ∉ [.arena]))
     fun a ha => hpres a (of_decide_eq_true (List.mem_filter.mp ha).2)
-  rw [hrem, ArrSet.cons, ArrSet.nil, arrAtom_eq_array]
-  dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+  rw [hrem]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   rw [← har]
   framecalc
 
@@ -1195,9 +1196,8 @@ public theorem arrSet_carve_wvec_r {hMem h : FullHdr} {ctx : PropStaticCtx} {vs 
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m) :
     (array (t := i32) ctx.wvecPtr vs.watch_vec ⋆
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec])) vs ⋆ R)) m := by
-  rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide),
-    ArrSet.cons, ArrSet.nil, arrAtom_eq_array] at hm
-  dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
+  rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide)] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   rw [← hwv] at hm
   framecalc
 
@@ -1207,9 +1207,8 @@ public theorem arrSet_pack_wvec_r {hMem h : FullHdr} {ctx : PropStaticCtx} {vs :
     (hm : (array (t := i32) ctx.wvecPtr vs.watch_vec ⋆
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec])) vs ⋆ R)) m) :
     (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m := by
-  rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide),
-    ArrSet.cons, ArrSet.nil, arrAtom_eq_array]
-  dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+  rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide)]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   rw [← hwv]
   framecalc
 

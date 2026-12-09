@@ -424,9 +424,9 @@ public theorem flushVals_lensOk {h0 h' : FullHdr} {vs0 : ArrVals}
   have hmv : h'.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hc
   have hwc : h'.wcap = h0.wcap := congrArg FullHdrCfg.wcap hc
   exact propArrLensOk_set (propArrLensOk_set (propArrLensOk_set (arrLensOk_congr_hdr hc hl0)
-    (by rw [expectedArrLen, hmv]; exact hwv))
-    (by rw [expectedArrLen, hwc]; exact hws))
-    (by rw [expectedArrLen, hmv]; exact hwso)
+    (by rw [expectedArrLen_watch_vec, hmv]; exact hwv))
+    (by rw [expectedArrLen_watch_stk, hwc]; exact hws))
+    (by rw [expectedArrLen_wsort, hmv]; exact hwso)
 
 /-- Delayed-watch bounds update when `wlen` stays within `wcap`. -/
 public theorem propSearchHdrBounds_flushHdr {h0 : FullHdr} (hb0 : PropSearchHdrBounds h0)
@@ -726,15 +726,15 @@ public theorem flush_delayed_push_call {F_cur : List (List Nat)} {hp : BitVec 64
   have hwc' : h'.wcap = h0.wcap := congrArg FullHdrCfg.wcap hc'
   have hwv_len : wvec'.length = 4 * h0.max_vars.toNat := by
     have := hl' .watch_vec (by decide)
-    dsimp only [ArrVals.get, ArrVals.set, expectedArrLen] at this
+    simp only [flushVals, arrset_simp] at this
     rwa [hmv'] at this
   have hws_len : wstk'.length = h0.wcap.toNat := by
     have := hl' .watch_stk (by decide)
-    dsimp only [ArrVals.get, ArrVals.set, expectedArrLen] at this
+    simp only [flushVals, arrset_simp] at this
     rwa [hwc'] at this
   have hwso_len : wsort'.length = 2 * h0.max_vars.toNat := by
     have := hl' .wsort (by decide)
-    dsimp only [ArrVals.get, ArrVals.set, expectedArrLen] at this
+    simp only [flushVals, arrset_simp] at this
     rwa [hmv'] at this
   have hl_ps : ArrLensOk h' delayedFlushArrs (flushVals vs0 wvec' wstk' wsort') :=
     flushVals_lensOk hc' hl0 hwv_len hws_len hwso_len
@@ -860,15 +860,15 @@ public theorem kissat_flush_delayed_slow_wp (Γ : Env)
                 have hmv : hL.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfl.cfg
                 have hwv_len : wvec.length = 4 * h0.max_vars.toNat := by
                   have h1' := hfl.lens .watch_vec (by decide)
-                  dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1'
+                  simp only [flushVals, arrset_simp] at h1'
                   rwa [hmv] at h1'
                 have hws_len : wstk.length = h0.wcap.toNat := by
                   have h1' := hfl.lens .watch_stk (by decide)
-                  dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1'
+                  simp only [flushVals, arrset_simp] at h1'
                   rwa [hcc] at h1'
                 have hwso_len : wsort.length = 2 * h0.max_vars.toNat := by
                   have h1' := hfl.lens .wsort (by decide)
-                  dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1'
+                  simp only [flushVals, arrset_simp] at h1'
                   rwa [hmv] at h1'
                 replace hm_l := flushMem_to_cfg hfl.cfg hm_l
                 clear hc ok1 h1 wvec1 wstk1 wsort1 m1 heq1 hfl1 hm1

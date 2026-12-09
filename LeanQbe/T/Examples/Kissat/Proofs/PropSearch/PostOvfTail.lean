@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Post-Scan Delayed-Watch Flush & Combined `J1` Tail (`Proofs.PropSearch.PostOvfTail`)
@@ -77,11 +78,12 @@ private theorem flushMem_to_propSearch {hp : BitVec 64} {h0 hMem h : FullHdr}
       have hm_f : a ∉ delayedFlushArrs := by
         simpa using of_decide_eq_true (List.mem_filter.mp ha).2
       dsimp only [vs', flushVals]
-      cases a <;> first
-        | exact absurd (by decide : ArrayFieldTag.watch_vec ∈ delayedFlushArrs) hm_f
-        | exact absurd (by decide : ArrayFieldTag.watch_stk ∈ delayedFlushArrs) hm_f
-        | exact absurd (by decide : ArrayFieldTag.wsort ∈ delayedFlushArrs) hm_f
-        | rfl
+      rw [ArrVals.get_set_ne ((vs.set .watch_vec wvec').set .watch_stk wstk')
+            (a := .wsort) (b := a) (fun he => hm_f (by subst he; decide)) wsort',
+          ArrVals.get_set_ne (vs.set .watch_vec wvec')
+            (a := .watch_stk) (b := a) (fun he => hm_f (by subst he; decide)) wstk',
+          ArrVals.get_set_ne vs
+            (a := .watch_vec) (b := a) (fun he => hm_f (by subst he; decide)) wvec']
   have hrem_hdr : ArrSet h0 (propSearchArrs.filter (· ∉ delayedFlushArrs)) vs' =
       ArrSet h (propSearchArrs.filter (· ∉ delayedFlushArrs)) vs' :=
     ArrSet.congr_hdr hc_h (as := propSearchArrs.filter (· ∉ delayedFlushArrs))
@@ -489,15 +491,15 @@ private theorem flushDelayedTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
             have hmv : hL.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfl.cfg
             have hwv_len : wvec.length = 4 * h0.max_vars.toNat := by
               have h1' := hfl.lens .watch_vec (by decide)
-              dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1'
+              simp only [flushVals, arrset_simp] at h1'
               rwa [hmv] at h1'
             have hws_len : wstk.length = h0.wcap.toNat := by
               have h1' := hfl.lens .watch_stk (by decide)
-              dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1'
+              simp only [flushVals, arrset_simp] at h1'
               rwa [hcc] at h1'
             have hwso_len : vs0.wsort.length = 2 * h0.max_vars.toNat := by
               have h1' := hfl.lens .wsort (by decide)
-              dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1'
+              simp only [flushVals, arrset_simp] at h1'
               rwa [hmv] at h1'
             have hdel_eq : h0.delayed = hMem.delayed :=
               (congrArg FullHdrCfg.delayed hc0).symm
@@ -1040,9 +1042,9 @@ public theorem postOvfTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
       rw [hcv1] at hl
       by_cases hln : l = notLit32.toNat
       · subst hln
-        dsimp only [vs1, ArrVals.set, ArrVals.get]
+        simp only [vs1, arrset_simp]
         rw [hself_pairs1, hq_nl, hp_nl, List.append_nil]
-      · dsimp only [vs1, ArrVals.set, ArrVals.get]
+      · simp only [vs1, arrset_simp]
         rw [hoth_pairs1 l hl hln]
         exact hoth_nl l hl hln
     exact hJ4 ⟨wp', cf', (hMem.set_wlen h'.wlen).set_wusable h'.wusable, h',
@@ -1050,7 +1052,10 @@ public theorem postOvfTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
       (postOvfTailExit_of_flush hnot rfl
         (fun a ha => by
           dsimp only [vs1]
-          cases a <;> first | exact False.elim (ha (by decide)) | rfl)
+          rw [ArrVals.get_set_ne (vs.set .watch_stk ws1)
+                (a := .watch_vec) (b := a) (fun he => ha (by subst he; decide)) wv1,
+              ArrVals.get_set_ne vs
+                (a := .watch_stk) (b := a) (fun he => ha (by subst he; decide)) ws1])
         (arrVals_set_stk_vec_arena vs ws1 wv1) rfl rfl rfl hb1 hl1 hw1 hlp_not1 hoth_pairs1
         hother hdp1 hwp' heqh' hcf' hpos hzero hnl_out hm')
 
