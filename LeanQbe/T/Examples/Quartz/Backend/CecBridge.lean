@@ -63,29 +63,28 @@ open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Netlist
 open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind LeanQbe.T.Examples.Quartz.Grind
 
-@[expose] public section
-
 /-! ## 1. Miter Builders, Fast Helpers & Structural Netlist Wrappers -/
 
 /-- Shift internal gate literals (`node > nPi`) by `+ shift`, keeping `0` and atoms `1..nPi`. -/
-def shiftLit (nPi shift : Nat) (l : UInt32) : UInt32 :=
+@[expose] public def shiftLit (nPi shift : Nat) (l : UInt32) : UInt32 :=
   if (l >>> 1).toNat ≤ nPi then l
   else UInt32.ofNat (2 * ((l >>> 1).toNat + shift) + (l &&& 1).toNat)
 
 /-- Merge two AIGs sharing `g0.A` atoms (`g0` gates followed by shifted `g1` gates). -/
-def mergeMiterAig (g0 g1 : Aig) : Aig where
+@[expose] public def mergeMiterAig (g0 g1 : Aig) : Aig where
   A := g0.A
   nodes := g0.nodes ++ g1.nodes.map fun gate =>
     (shiftLit g0.A g0.nodes.size gate.1, shiftLit g0.A g0.nodes.size gate.2)
 
 /-- Build a `CecProb` pairing `outs0` of `g0` against `outs1` of `g1`. -/
-def mergeMiterProb (g0 : Aig) (outs0 : List UInt32) (g1 : Aig) (outs1 : List UInt32) : CecProb where
+@[expose] public def mergeMiterProb (g0 : Aig) (outs0 : List UInt32)
+    (g1 : Aig) (outs1 : List UInt32) : CecProb where
   orig := mergeMiterAig g0 g1
   outs := outs0.zip (outs1.map (shiftLit g0.A g0.nodes.size))
 
 /-- List-based `O(N)` kernel-fast mirror of `mergeMiterProb` (avoids `Array.append`/`Array.map`). -/
-def fastMergeMiterProb (g0 : Aig) (outs0 : List UInt32) (g1 : Aig) (outs1 : List UInt32) :
-    CecProb where
+@[expose] public def fastMergeMiterProb (g0 : Aig) (outs0 : List UInt32)
+    (g1 : Aig) (outs1 : List UInt32) : CecProb where
   orig := {
     A := g0.A
     nodes := (g0.nodes.toList ++ g1.nodes.toList.map fun gate =>
@@ -94,7 +93,7 @@ def fastMergeMiterProb (g0 : Aig) (outs0 : List UInt32) (g1 : Aig) (outs1 : List
   outs := outs0.zip (outs1.map (shiftLit g0.A g0.nodes.size))
 
 /-- List-based `O(N)` kernel-fast mirror of `buildStepMiterProb`. -/
-def fastBuildStepMiterProb (g0 g1 : AigerSeq) (rm : RMap) : Option CecProb :=
+@[expose] public def fastBuildStepMiterProb (g0 g1 : AigerSeq) (rm : RMap) : Option CecProb :=
   if buildStepMiterOk g0 g1 rm then
     let nPiM := g0.I + g0.L + rm.nFree
     let gates0 := g0.ands.toList.map fun (r1, r0) =>
@@ -109,7 +108,7 @@ def fastBuildStepMiterProb (g0 g1 : AigerSeq) (rm : RMap) : Option CecProb :=
     none
 
 /-- Structurally recursive topological well-formedness check on gate lists. -/
-def checkAigWfList (nPi idx : Nat) : List (UInt32 × UInt32) → Bool
+@[expose] public def checkAigWfList (nPi idx : Nat) : List (UInt32 × UInt32) → Bool
   | [] => true
   | gate :: rest =>
     let lim := nPi + 1 + idx
@@ -117,11 +116,12 @@ def checkAigWfList (nPi idx : Nat) : List (UInt32 × UInt32) → Bool
       checkAigWfList nPi (idx + 1) rest
 
 /-- Decidable well-formedness check for an `Aig`. -/
-def checkAigWf (g : Aig) : Bool :=
+@[expose] public def checkAigWf (g : Aig) : Bool :=
   checkAigWfList g.A 0 g.nodes.toList
 
 /-- Decidable well-formedness & bounds check for `mergeMiterProb g0 outs0 g1 outs1`. -/
-def checkMergePairWf (g0 : Aig) (outs0 : List UInt32) (g1 : Aig) (outs1 : List UInt32) : Bool :=
+@[expose] public def checkMergePairWf (g0 : Aig) (outs0 : List UInt32)
+    (g1 : Aig) (outs1 : List UInt32) : Bool :=
   checkAigWf g0 && checkAigWf g1 &&
   (g0.A == g1.A) &&
   decide (g0.A + 1 + g0.nodes.size + g1.nodes.size < cecMaxNodes) &&
@@ -131,11 +131,11 @@ def checkMergePairWf (g0 : Aig) (outs0 : List UInt32) (g1 : Aig) (outs1 : List U
   outs1.all (fun l => decide ((l >>> 1).toNat < g1.A + 1 + g1.nodes.size))
 
 /-- Bit-vector combinational evaluation of an `AigerSeq` (`L = 0` or zero-initialized latches). -/
-def evalCombBits (g : AigerSeq) (inp : Bits g.I) : Bits g.O :=
+@[expose] public def evalCombBits (g : AigerSeq) (inp : Bits g.I) : Bits g.O :=
   fun j => g.evalLit inp (Bits.zero g.L) (g.outs.getD j.val 0)
 
 /-- `SeqCircuit` induced by an elaborated structural netlist `nl` and `(aig, nextLits, outLits)`. -/
-def mkElabSeqCircuit (nl : ElabNetlist) (aig : Aig)
+@[expose] public def mkElabSeqCircuit (nl : ElabNetlist) (aig : Aig)
     (nextLits outLits : Array UInt32) : SeqCircuit where
   nIn := nl.piIds.size
   nOut := nl.poSigs.size
@@ -146,48 +146,42 @@ def mkElabSeqCircuit (nl : ElabNetlist) (aig : Aig)
 
 /-- Build a `2 * g0.O`-output combinational `AigerSeq` miter suitable for `Arisca` `SPEC_MITER`
 (`spec = 2#32`), preserving canonical sorted gate operands (`r1 ≤ r0`). -/
-def buildAriscaMiterAiger (g0 g1 : AigerSeq) : Option AigerSeq :=
+@[expose] public def buildAriscaMiterAiger (g0 g1 : AigerSeq) : Option AigerSeq :=
   if g0.I == g1.I && g0.L == 0 && g1.L == 0 && g0.O == g1.O &&
       decide (g0.I + g0.A + g1.A ≤ aigerMaxM) then
     let shifted1 := g1.ands.map fun (r1, r0) =>
-      let s1 := shiftLit g0.I g0.A r1
-      let s0 := shiftLit g0.I g0.A r0
+      let s1 := shiftLit g0.I g0.A r1; let s0 := shiftLit g0.I g0.A r0
       if s1 > s0 then (s0, s1) else (s1, s0)
     some {
-      I := g0.I
-      L := 0
-      O := g0.O + g1.O
-      A := g0.A + g1.A
-      latchNext := #[]
-      latchReset := #[]
-      outs := g0.outs ++ g1.outs.map (shiftLit g0.I g0.A)
-      ands := g0.ands ++ shifted1
-    }
-  else
-    none
+      I := g0.I, L := 0, O := g0.O + g1.O, A := g0.A + g1.A,
+      latchNext := #[], latchReset := #[],
+      outs := g0.outs ++ g1.outs.map (shiftLit g0.I g0.A),
+      ands := g0.ands ++ shifted1 }
+  else none
 
 /-- Extract value from `Option α` witnessed by `o.isSome = true`. -/
-def optGet {α : Type} : (o : Option α) → o.isSome = true → α
+@[expose] public def optGet {α : Type} : (o : Option α) → o.isSome = true → α
   | some a, _ => a
 
 /-- Force WHNF evaluation of `n : Nat` before passing to `k` during kernel reduction. -/
-def forceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
+@[expose] public def forceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
   match Nat.add n 0 with
   | 0 => k 0
   | Nat.succ m => k (Nat.succ m)
 
 /-- Direct list recursion shifting gate literal pairs `(g1, g2)` by `(a0, n0)`. -/
-def fastShiftGates (a0 n0 : Nat) : List (UInt32 × UInt32) → List (UInt32 × UInt32)
+@[expose] public def fastShiftGates (a0 n0 : Nat) :
+    List (UInt32 × UInt32) → List (UInt32 × UInt32)
   | [] => []
   | (g1, g2) :: gs => (shiftLit a0 n0 g1, shiftLit a0 n0 g2) :: fastShiftGates a0 n0 gs
 
 /-- Direct list recursion checking `(l >>> 1).toNat < lim` over output literals. -/
-def fastCheckOutsBound (lim : Nat) : List UInt32 → Bool
+@[expose] public def fastCheckOutsBound (lim : Nat) : List UInt32 → Bool
   | [] => true
   | l :: ls => decide ((l >>> 1).toNat < lim) && fastCheckOutsBound lim ls
 
 /-- Kernel-fast `forceNat`-strict mirror of `checkMergePairWf`. -/
-def fastCheckMergePairWf (g0 : Aig) (outs0 : List UInt32)
+@[expose] public def fastCheckMergePairWf (g0 : Aig) (outs0 : List UInt32)
     (g1 : Aig) (outs1 : List UInt32) : Bool :=
   forceNat g0.A fun a0 =>
   forceNat g1.A fun a1 =>
@@ -206,7 +200,7 @@ def fastCheckMergePairWf (g0 : Aig) (outs0 : List UInt32)
     fastCheckOutsBound (a1 + 1 + n1) outs1
 
 /-- Kernel-fast `forceNat`-strict mirror of `mergeMiterProb`. -/
-def fastMergeMiter (g0 : Aig) (outs0 : List UInt32)
+@[expose] public def fastMergeMiter (g0 : Aig) (outs0 : List UInt32)
     (g1 : Aig) (outs1 : List UInt32) : CecProb :=
   forceNat g0.A fun a0 =>
   let l0 := g0.nodes.toList
@@ -217,7 +211,7 @@ def fastMergeMiter (g0 : Aig) (outs0 : List UInt32)
 
 /-- Kernel-fast combinational FRAIG CEC runner over compiled gold `Option AigerSeq` and
 lowered netlist `Except String (Aig × Array UInt32 × Array UInt32)`. -/
-def runCombCec (optGold : Option AigerSeq)
+@[expose] public def runCombCec (optGold : Option AigerSeq)
     (resLow : Except String (Aig × Array UInt32 × Array UInt32))
     (lim : Nat) (steps : List FraigStep) : Bool :=
   match optGold, resLow with
@@ -228,7 +222,7 @@ def runCombCec (optGold : Option AigerSeq)
 
 /-- Kernel-fast single-step sequential FRAIG CEC runner over compiled gold `Option AigerSeq` and
 lowered netlist `Except String (Aig × Array UInt32 × Array UInt32)`. -/
-def runSeqCec (optGold : Option AigerSeq)
+@[expose] public def runSeqCec (optGold : Option AigerSeq)
     (resLow : Except String (Aig × Array UInt32 × Array UInt32))
     (poSz flSz lim : Nat) (steps : List FraigStep) : Bool :=
   match optGold, resLow with
@@ -242,98 +236,83 @@ def runSeqCec (optGold : Option AigerSeq)
 
 /-- Kernel-fast inductive-invariant FRAIG CEC runner over compiled `Option Aiger19`,
 decidable latch-bound checker `chkWf`, and miter builder `mkProb`. -/
-def runIndInvCec {α : Type} (optG19 : Option Aiger19)
+@[expose] public def runIndInvCec {α : Type} (optG19 : Option Aiger19)
     (chkWf : Nat → α → Bool) (mkProb : Aiger19 → α → Option CecProb) (inv : α)
     (lim : Nat) (steps : List FraigStep) : Bool :=
   match optG19 with
   | none => false
-  | some g19 =>
-    chkWf g19.base.L inv &&
-    match mkProb g19 inv with
+  | some g19 => chkWf g19.base.L inv && match mkProb g19 inv with
     | none => false
     | some p => verifyCecFraig lim p steps
 
 /-- Ascending contiguous `Nat` list `[cur, cur + 1, ..., cur + k - 1]`. -/
-def gRangeGo (cur : Nat) : Nat → List Nat
+@[expose] public def gRangeGo (cur : Nat) : Nat → List Nat
   | 0 => []
   | k + 1 => cur :: gRangeGo (cur + 1) k
 
 -- Compact `FraigStep` witness builders (`open FraigDSL`).
 namespace FraigDSL
 
-def z (n : Nat) : List Nat := List.replicate n 0
-def r (lo hi : Nat) : List Nat := if lo ≤ hi then gRangeGo lo (hi - lo + 1) else []
-def fsS (c : Nat) (hs : List Nat) : FraigStep := .strash c hs
-def fsE (t ref : Nat) (cs : List Nat) : FraigStep := .equivSat t (UInt32.ofNat ref) cs
-def fsO (cs : List Nat) : FraigStep := .outputSat cs
+@[expose] public def z (n : Nat) : List Nat := List.replicate n 0
+@[expose] public def r (lo hi : Nat) : List Nat :=
+  if lo ≤ hi then gRangeGo lo (hi - lo + 1) else []
+@[expose] public def fsS (c : Nat) (hs : List Nat) : FraigStep := .strash c hs
+@[expose] public def fsE (t ref : Nat) (cs : List Nat) : FraigStep :=
+  .equivSat t (UInt32.ofNat ref) cs
+@[expose] public def fsO (cs : List Nat) : FraigStep := .outputSat cs
 
 end FraigDSL
 
-end
-
-public section
-
 /-! ## 2. Miter Soundness & `Cec.Netlist` Atom-Env Agreement -/
 
-theorem fastMergeMiterProb_eq (g0 : Aig) (outs0 : List UInt32) (g1 : Aig) (outs1 : List UInt32) :
+public theorem fastMergeMiterProb_eq (g0 : Aig) (outs0 : List UInt32)
+    (g1 : Aig) (outs1 : List UInt32) :
     fastMergeMiterProb g0 outs0 g1 outs1 = mergeMiterProb g0 outs0 g1 outs1 := by
-  unfold fastMergeMiterProb mergeMiterProb mergeMiterAig
-  congr 1; congr 1
-  apply Array.toList_inj.mp
-  simp [Array.toList_append, Array.toList_map]
+  unfold fastMergeMiterProb mergeMiterProb mergeMiterAig; congr 1; congr 1
+  apply Array.toList_inj.mp; simp [Array.toList_append, Array.toList_map]
 
-theorem fastBuildStepMiterProb_eq (g0 g1 : AigerSeq) (rm : RMap) :
+public theorem fastBuildStepMiterProb_eq (g0 g1 : AigerSeq) (rm : RMap) :
     fastBuildStepMiterProb g0 g1 rm = buildStepMiterProb g0 g1 rm := by
-  unfold fastBuildStepMiterProb buildStepMiterProb
-  split
-  · dsimp only
-    congr 1; congr 1; congr 1
-    apply Array.toList_inj.mp
-    simp [Array.toList_append, Array.toList_map]
+  unfold fastBuildStepMiterProb buildStepMiterProb; split
+  · dsimp only; congr 1; congr 1; congr 1
+    apply Array.toList_inj.mp; simp [Array.toList_append, Array.toList_map]
   · rfl
 
-theorem optGet_eq {α : Type} :
+public theorem optGet_eq {α : Type} :
     ∀ (o : Option α) (h : o.isSome = true), o = some (optGet o h)
   | some _, _ => rfl
 
-theorem forceNat_eq {β : Type} (n : Nat) (k : Nat → β) : forceNat n k = k n := by
+public theorem forceNat_eq {β : Type} (n : Nat) (k : Nat → β) : forceNat n k = k n := by
   cases n <;> rfl
 
-theorem fastShiftGates_eq (a0 n0 : Nat) (gs : List (UInt32 × UInt32)) :
+public theorem fastShiftGates_eq (a0 n0 : Nat) (gs : List (UInt32 × UInt32)) :
     fastShiftGates a0 n0 gs =
       gs.map fun gate => (shiftLit a0 n0 gate.1, shiftLit a0 n0 gate.2) := by
   induction gs with
   | nil => rfl
-  | cons g gs ih => cases g; simp only [fastShiftGates, List.map_cons, ih]
+  | cons g gs ih => cases g; dsimp only [fastShiftGates]; simp only [List.map_cons, ih]
 
-theorem fastCheckOutsBound_eq (lim : Nat) (os : List UInt32) :
+public theorem fastCheckOutsBound_eq (lim : Nat) (os : List UInt32) :
     fastCheckOutsBound lim os = os.all (fun l => decide ((l >>> 1).toNat < lim)) := by
   induction os with
   | nil => rfl
-  | cons l ls ih => simp only [fastCheckOutsBound, List.all_cons, ih]
+  | cons l ls ih => dsimp only [fastCheckOutsBound]; simp only [List.all_cons, ih]
 
-theorem fastCheckMergePairWf_eq (g0 : Aig) (o0 : List UInt32)
+public theorem fastCheckMergePairWf_eq (g0 : Aig) (o0 : List UInt32)
     (g1 : Aig) (o1 : List UInt32) :
     fastCheckMergePairWf g0 o0 g1 o1 = checkMergePairWf g0 o0 g1 o1 := by
   unfold fastCheckMergePairWf
-  rw [forceNat_eq, forceNat_eq]
-  dsimp only
-  rw [forceNat_eq, forceNat_eq, forceNat_eq, forceNat_eq]
-  simp only [fastCheckOutsBound_eq, checkMergePairWf, checkAigWf, Array.size]
+  simp only [forceNat_eq, fastCheckOutsBound_eq, checkMergePairWf, checkAigWf, Array.size]
 
-theorem fastMergeMiter_eq {a0 : Aig} {o0 : List UInt32} {a1 : Aig} {o1 : List UInt32}
+public theorem fastMergeMiter_eq {a0 : Aig} {o0 : List UInt32} {a1 : Aig} {o1 : List UInt32}
     {lim : Nat} {steps : List FraigStep}
     (h : verifyCecFraig lim (fastMergeMiter a0 o0 a1 o1) steps = true) :
     verifyCecFraig lim (mergeMiterProb a0 o0 a1 o1) steps = true := by
   suffices fastMergeMiter a0 o0 a1 o1 = mergeMiterProb a0 o0 a1 o1 by rwa [← this]
-  rw [← fastMergeMiterProb_eq]
-  unfold fastMergeMiter
-  rw [forceNat_eq]
-  dsimp only
-  rw [forceNat_eq, fastShiftGates_eq]
-  rfl
+  rw [← fastMergeMiterProb_eq]; unfold fastMergeMiter
+  simp only [forceNat_eq, fastShiftGates_eq]; rfl
 
-theorem runCombCec_sound {optGold : Option AigerSeq}
+public theorem runCombCec_sound {optGold : Option AigerSeq}
     {resLow : Except String (Aig × Array UInt32 × Array UInt32)}
     {lim : Nat} {steps : List FraigStep}
     (h : runCombCec optGold resLow lim steps = true) :
@@ -349,7 +328,7 @@ theorem runCombCec_sound {optGold : Option AigerSeq}
   exact ⟨gold, aig, nx, outs, rfl, rfl, fastCheckMergePairWf_eq _ _ _ _ ▸ h.1,
     fastMergeMiter_eq h.2⟩
 
-theorem runSeqCec_sound {optGold : Option AigerSeq}
+public theorem runSeqCec_sound {optGold : Option AigerSeq}
     {resLow : Except String (Aig × Array UInt32 × Array UInt32)}
     {poSz flSz lim : Nat} {steps : List FraigStep}
     (h : runSeqCec optGold resLow poSz flSz lim steps = true) :
@@ -368,125 +347,155 @@ theorem runSeqCec_sound {optGold : Option AigerSeq}
   exact ⟨gold, aig, nx, outs, rfl, rfl, hOutSz, hNxSz,
     fastCheckMergePairWf_eq _ _ _ _ ▸ hchk, fastMergeMiter_eq hver⟩
 
-theorem runIndInvCec_sound {α : Type} {optG19 : Option Aiger19}
+public theorem runIndInvCec_sound {α : Type} {optG19 : Option Aiger19}
     {chkWf : Nat → α → Bool} {mkProb : Aiger19 → α → Option CecProb} {inv : α}
     {lim : Nat} {steps : List FraigStep}
     (h : runIndInvCec optG19 chkWf mkProb inv lim steps = true) :
     ∃ (g19 : Aiger19) (p : CecProb),
-      optG19 = some g19 ∧
-      chkWf g19.base.L inv = true ∧
-      mkProb g19 inv = some p ∧
-      verifyCecFraig lim p steps = true := by
+      optG19 = some g19 ∧ chkWf g19.base.L inv = true ∧
+      mkProb g19 inv = some p ∧ verifyCecFraig lim p steps = true := by
   unfold runIndInvCec at h
   rcases optG19 with _ | g19
-  · simp at h
+  · cases h
   · cases hp : mkProb g19 inv <;> simp only [hp, Bool.and_eq_true, Bool.and_false] at h
     · cases h
     · exact ⟨g19, _, rfl, h.1, hp, h.2⟩
 
 private theorem checkAigWfList_sound (nPi : Nat) :
-    ∀ (idx : Nat) (gs : List (UInt32 × UInt32)),
-      checkAigWfList nPi idx gs = true →
+    ∀ (idx : Nat) (gs : List (UInt32 × UInt32)), checkAigWfList nPi idx gs = true →
       ∀ k (hk : k < gs.length),
         (gs[k].1 >>> 1).toNat < nPi + 1 + (idx + k) ∧
         (gs[k].2 >>> 1).toNat < nPi + 1 + (idx + k)
   | _, [], _, _, hk => nomatch hk
   | _, _ :: _, h, 0, _ => by
-    simp only [checkAigWfList, Bool.and_eq_true, decide_eq_true_eq] at h; simpa using h.1
+    dsimp only [checkAigWfList] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h; simpa using h.1
   | idx, _ :: rest, h, k + 1, hk => by
-    simp only [checkAigWfList, Bool.and_eq_true, decide_eq_true_eq] at h
+    dsimp only [checkAigWfList] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     simpa [Nat.add_assoc, Nat.add_comm 1 k] using
       checkAigWfList_sound nPi (idx + 1) rest h.2 k (Nat.lt_of_succ_lt_succ hk)
 
-theorem aigWf_of_checkAigWf {g : Aig} (h : checkAigWf g = true) : g.Wf := fun i hi => by
+public theorem aigWf_of_checkAigWf {g : Aig} (h : checkAigWf g = true) : g.Wf := fun i hi => by
   simpa only [Nat.zero_add, ← Array.getElem_toList] using
     checkAigWfList_sound g.A 0 g.nodes.toList h i (by simpa using hi)
 
-private theorem shiftLit_node (nPi shift : Nat) (l : UInt32)
+private theorem list_getD_eq_getElem {α : Type} {xs : List α} {i : Nat} {d : α}
+    (hi : i < xs.length) : xs.getD i d = xs[i] := by
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
+
+private theorem u32_fit_of_le_aigerMaxM {n : Nat} (h : n ≤ aigerMaxM) : 2 * n + 1 < 2 ^ 32 :=
+  Nat.lt_of_le_of_lt (Nat.succ_le_succ (Nat.mul_le_mul_left 2 h)) (by decide)
+
+private theorem u32_fit_merge {a n0 n1 : Nat} (h : a + 1 + n0 + n1 < cecMaxNodes) :
+    2 * (a + n0 + n1) + 1 < 2 ^ 32 :=
+  have hlt : a + n0 + n1 < cecMaxNodes := Nat.lt_of_le_of_lt
+    (Nat.add_le_add_right (Nat.add_le_add_right (Nat.le_add_right a 1) n0) n1) h
+  Nat.lt_trans (Nat.succ_lt_succ (Nat.mul_lt_mul_of_pos_left hlt (by decide))) (by decide)
+
+private theorem shiftLit_fit_bound {n shift bound : Nat} (hn : n ≤ bound)
+    (hfit : 2 * (bound + shift) + 1 < 2 ^ 32) : 2 * (n + shift) + 1 < 2 ^ 32 :=
+  Nat.lt_of_le_of_lt
+    (Nat.add_le_add_right (Nat.mul_le_mul_left 2 (Nat.add_le_add_right hn shift)) 1) hfit
+
+private theorem shiftLit_parts (nPi shift : Nat) (l : UInt32)
     (hfit : 2 * ((l >>> 1).toNat + shift) + 1 < 2 ^ 32) :
     ((shiftLit nPi shift l) >>> 1).toNat =
-      if (l >>> 1).toNat ≤ nPi then (l >>> 1).toNat else (l >>> 1).toNat + shift := by
-  have hb := AigGrind.u32_and1_lt2 l
-  unfold shiftLit; split
-  · rfl
-  · exact AigGrind.u32_ofNat_two_mul_add_bit_lsr1 _ _ hb (by omega)
-
-private theorem shiftLit_pol (nPi shift : Nat) (l : UInt32)
-    (hfit : 2 * ((l >>> 1).toNat + shift) + 1 < 2 ^ 32) :
+      (if (l >>> 1).toNat ≤ nPi then (l >>> 1).toNat else (l >>> 1).toNat + shift) ∧
     ((shiftLit nPi shift l) &&& 1) = (l &&& 1) := by
   have hb := AigGrind.u32_and1_lt2 l
+  have h32 := Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_of_lt_succ hb) _) hfit
   unfold shiftLit; split
-  · rfl
-  · exact AigGrind.u32_ofNat_two_mul_add_bit_and1 _ l (by omega)
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨AigGrind.u32_ofNat_two_mul_add_bit_lsr1 _ _ hb h32,
+      AigGrind.u32_ofNat_two_mul_add_bit_and1 _ l h32⟩
+
+private theorem shiftLit_lt {a s b : Nat} {l : UInt32}
+    (hl : (l >>> 1).toNat < a + 1 + b) (hfit : 2 * (a + b + s) + 1 < 2 ^ 32) :
+    ((shiftLit a s l) >>> 1).toNat < a + 1 + (b + s) := by
+  have hle := Nat.lt_succ_iff.mp (Nat.add_right_comm a 1 b ▸ hl)
+  rw [(shiftLit_parts a s l (shiftLit_fit_bound hle hfit)).1]
+  split
+  · exact Nat.lt_of_lt_of_le hl (Nat.add_le_add_left (Nat.le_add_right _ _) _)
+  · rw [Nat.add_right_comm a 1 (b + s)]
+    exact Nat.lt_succ_iff.mpr (by rw [← Nat.add_assoc]; exact Nat.add_le_add_right hle s)
 
 private theorem shiftedMerge_props {g0 g1 : Aig}
     (mkGate : UInt32 × UInt32 → UInt32 × UInt32)
     (hgate : ∀ p,
-      let s1 := shiftLit g0.A g0.nodes.size p.1
-      let s2 := shiftLit g0.A g0.nodes.size p.2
+      let s1 := shiftLit g0.A g0.nodes.size p.1; let s2 := shiftLit g0.A g0.nodes.size p.2
       mkGate p = (s1, s2) ∨ mkGate p = (s2, s1))
     (hwf0 : g0.Wf) (hwf1 : g1.Wf) (hA : g0.A = g1.A)
     (h32 : 2 * (g0.A + g0.nodes.size + g1.nodes.size) + 1 < 2 ^ 32) :
     let gM : Aig := { A := g0.A, nodes := g0.nodes ++ g1.nodes.map mkGate }
-    g0 ≤ gM ∧ gM.Wf ∧
-    (∀ (ρ : Nat → Bool) {l : UInt32}, (l >>> 1).toNat < g1.A + 1 + g1.nodes.size →
+    g0 ≤ gM ∧ gM.Wf ∧ (∀ (ρ : Nat → Bool) {l : UInt32},
+      (l >>> 1).toNat < g1.A + 1 + g1.nodes.size →
       gM.evalLit ρ (shiftLit g0.A g0.nodes.size l) = g1.evalLit ρ l) := by
   intro gM
-  have hext : g0 ≤ gM := ⟨rfl, by simp [gM], fun i hi => by
-    rw [Array.getElem?_eq_getElem (by simp [gM]; omega)]
-    simp [gM, Array.getElem_append_left hi]⟩
+  have hext : g0 ≤ gM := ⟨rfl, Array.size_append ▸ Nat.le_add_right _ _, fun i hi => by
+    have hiM : i < (g0.nodes ++ g1.nodes.map mkGate).size :=
+      Array.size_append ▸ Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)
+    rw [Array.getElem?_eq_getElem hiM, Array.getElem_append_left hi]⟩
   have hwfM : gM.Wf := fun i hi => by
-    simp only [gM, Array.size_append, Array.size_map] at hi
+    rw [show gM.nodes.size = g0.nodes.size + g1.nodes.size from by simp [gM]] at hi
     by_cases hlt : i < g0.nodes.size
     · simpa only [gM, Array.getElem_append_left hlt] using hwf0 i hlt
     · have hge := Nat.le_of_not_lt hlt
-      have hk : i - g0.nodes.size < g1.nodes.size := by omega
-      simp only [gM, Array.getElem_append_right hge, Array.getElem_map]
+      have hk : i - g0.nodes.size < g1.nodes.size := Nat.sub_lt_left_of_lt_add hge hi
       have hfan := hwf1 (i - g0.nodes.size) hk
-      have hn1 := shiftLit_node g0.A g0.nodes.size g1.nodes[i - g0.nodes.size].1 (by omega)
-      have hn2 := shiftLit_node g0.A g0.nodes.size g1.nodes[i - g0.nodes.size].2 (by omega)
-      rcases hgate g1.nodes[i - g0.nodes.size] with hmk | hmk <;>
-        (rw [hmk]; dsimp only; rw [hn1, hn2]; constructor <;> split <;> omega)
-  have hevNode : ∀ (ρ : Nat → Bool) (n : Nat), n < g1.A + 1 + g1.nodes.size →
-      gM.evalNode ρ (if n ≤ g0.A then n else n + g0.nodes.size) = g1.evalNode ρ n := by
-    intro ρ n
-    induction n using Nat.strongRecOn with
+      have hbd : ∀ l : UInt32, (l >>> 1).toNat < g1.A + 1 + (i - g0.nodes.size) →
+          ((shiftLit g0.A g0.nodes.size l) >>> 1).toNat < g0.A + 1 + i := fun l hl => by
+        have h := shiftLit_lt (hA ▸ hl) (shiftLit_fit_bound
+          (Nat.add_le_add_left (Nat.le_of_lt hk) g0.A) (Nat.add_right_comm .. ▸ h32))
+        rwa [Nat.sub_add_cancel hge] at h
+      simp only [gM, Array.getElem_append_right hge, Array.getElem_map]
+      rcases hgate g1.nodes[i - g0.nodes.size] with hmk | hmk <;> rw [hmk]
+      · exact ⟨hbd _ hfan.1, hbd _ hfan.2⟩
+      · exact ⟨hbd _ hfan.2, hbd _ hfan.1⟩
+  have hfit32 : 2 * (g1.A + g1.nodes.size + g0.nodes.size) + 1 < 2 ^ 32 := by
+    rwa [← hA, Nat.add_right_comm]
+  have hevLit : ∀ (ρ : Nat → Bool) (n : Nat), n < g1.A + 1 + g1.nodes.size →
+      ∀ (l : UInt32), (l >>> 1).toNat = n →
+      gM.evalLit ρ (shiftLit g0.A g0.nodes.size l) = g1.evalLit ρ l := by
+    intro ρ n; induction n using Nat.strongRecOn with
     | ind n ih =>
-      intro hn
+      intro hn l hln
+      have hn' : (l >>> 1).toNat < g1.A + g1.nodes.size + 1 :=
+        Nat.lt_of_lt_of_eq (hln ▸ hn) (Nat.add_right_comm g1.A 1 g1.nodes.size)
+      have hp := shiftLit_parts g0.A g0.nodes.size l (shiftLit_fit_bound
+        (by rw [← Nat.succ_eq_add_one] at hn'; exact Nat.le_of_lt_succ hn') hfit32)
+      simp only [Aig.evalLit, hp.1, hp.2, hln]
       by_cases h0 : n = 0
       · subst h0; simp [Aig.evalNode_zero]
       · by_cases hpi : n ≤ g0.A
         · simp only [hpi, ↓reduceIte]
-          rw [Aig.evalNode_atom gM ρ (by omega) hpi, Aig.evalNode_atom g1 ρ (by omega) (by omega)]
+          rw [Aig.evalNode_atom gM ρ (Nat.pos_of_ne_zero h0) hpi,
+            Aig.evalNode_atom g1 ρ (Nat.pos_of_ne_zero h0) (hA ▸ hpi)]
         · simp only [hpi, ↓reduceIte]
-          let idx := n - (g0.A + 1)
-          have hidx : idx < g1.nodes.size := by omega
-          have hgateIdx : g0.nodes.size + idx < gM.nodes.size := by simp [gM]; omega
-          rw [show n + g0.nodes.size = gM.A + 1 + (g0.nodes.size + idx) by dsimp [gM]; omega,
-            Aig.evalNode_gate hwfM ρ hgateIdx]
-          conv => rhs; rw [show n = g1.A + 1 + idx by omega, Aig.evalNode_gate hwf1 ρ hidx]
-          have hfan := hwf1 idx hidx
-          have hlit : ∀ l : UInt32, (l >>> 1).toNat < n →
-              gM.evalLit ρ (shiftLit g0.A g0.nodes.size l) = g1.evalLit ρ l := fun l hl => by
-            simp only [Aig.evalLit, shiftLit_node g0.A g0.nodes.size l (by omega),
-              shiftLit_pol g0.A g0.nodes.size l (by omega), ih _ hl (by omega)]
-          have hnd : gM.nodes[g0.nodes.size + idx]'hgateIdx = mkGate (g1.nodes[idx]'hidx) := by
-            simp [gM, Array.getElem_append_right (Nat.le_add_right _ _)]
-          rw [hnd]
-          rcases hgate (g1.nodes[idx]'hidx) with hmk | hmk <;>
-            (rw [hmk]; dsimp only; rw [hlit _ (by omega), hlit _ (by omega)])
-          exact Bool.and_comm _ _
-  refine ⟨hext, hwfM, fun ρ {l} hl => ?_⟩
-  simp only [Aig.evalLit, shiftLit_node g0.A g0.nodes.size l (by omega),
-    shiftLit_pol g0.A g0.nodes.size l (by omega), hevNode ρ _ hl]
+          have hgt : g0.A + 1 ≤ n := Nat.lt_of_not_le hpi; let idx := n - (g0.A + 1)
+          have hidx : idx < g1.nodes.size := Nat.sub_lt_left_of_lt_add hgt (hA ▸ hn)
+          have hnEq : g0.A + 1 + idx = n := Nat.add_sub_of_le hgt
+          rw [show n + g0.nodes.size = gM.A + 1 + (g0.nodes.size + idx) from by
+              rw [← hnEq, Nat.add_assoc, Nat.add_comm idx g0.nodes.size],
+            Aig.evalNode_gate hwfM ρ (by
+              simp only [gM, Array.size_append, Array.size_map]; exact Nat.add_lt_add_left hidx _)]
+          conv => rhs; rw [← show g1.A + 1 + idx = n from hA ▸ hnEq, Aig.evalNode_gate hwf1 ρ hidx]
+          simp only [gM, Array.getElem_append_right (Nat.le_add_right _ _), Array.getElem_map,
+            Nat.add_sub_cancel_left]
+          have h1 := Nat.lt_of_lt_of_eq (hwf1 idx hidx).1 (hA ▸ hnEq)
+          have h2 := Nat.lt_of_lt_of_eq (hwf1 idx hidx).2 (hA ▸ hnEq)
+          rcases hgate (g1.nodes[idx]'hidx) with hmk | hmk <;> rw [hmk] <;> dsimp only
+          · rw [ih _ h1 (Nat.lt_trans h1 hn) _ rfl, ih _ h2 (Nat.lt_trans h2 hn) _ rfl]
+          · rw [ih _ h2 (Nat.lt_trans h2 hn) _ rfl, ih _ h1 (Nat.lt_trans h1 hn) _ rfl,
+              Bool.and_comm]
+  exact ⟨hext, hwfM, fun ρ {l} hl => hevLit ρ _ hl l rfl⟩
 
-theorem mergeMiterAig_wf {g0 g1 : Aig} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
+public theorem mergeMiterAig_wf {g0 g1 : Aig} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
     (hA : g0.A = g1.A) (hbd : g0.A + 1 + g0.nodes.size + g1.nodes.size < cecMaxNodes) :
     (mergeMiterAig g0 g1).Wf :=
-  (shiftedMerge_props _ (fun _ => .inl rfl) hwf0 hwf1 hA
-    (by unfold cecMaxNodes at hbd; omega)).2.1
+  (shiftedMerge_props _ (fun _ => .inl rfl) hwf0 hwf1 hA (u32_fit_merge hbd)).2.1
 
-theorem mergeMiterProb_wf {g0 g1 : Aig} {outs0 outs1 : List UInt32}
+public theorem mergeMiterProb_wf {g0 g1 : Aig} {outs0 outs1 : List UInt32}
     (hwf0 : g0.Wf) (hwf1 : g1.Wf) (hA : g0.A = g1.A)
     (hbd : g0.A + 1 + g0.nodes.size + g1.nodes.size < cecMaxNodes)
     (hne : 1 ≤ outs0.length) (hle : outs0.length ≤ cecMaxOut) (hlen : outs0.length = outs1.length)
@@ -495,27 +504,29 @@ theorem mergeMiterProb_wf {g0 g1 : Aig} {outs0 outs1 : List UInt32}
     ProbWf (mergeMiterProb g0 outs0 g1 outs1) := by
   have hzipLen : (mergeMiterProb g0 outs0 g1 outs1).outs.length = outs0.length := by
     simp [mergeMiterProb, List.length_zip, hlen]
-  refine ⟨mergeMiterAig_wf hwf0 hwf1 hA hbd, ?_, by omega, by omega, ?_⟩
-  · simp only [mergeMiterProb, mergeMiterAig, Array.size_append, Array.size_map]; omega
-  · intro q hq
-    simp only [mergeMiterProb, List.mem_iff_getElem, List.length_zip, List.length_map, hlen,
-      Nat.min_self] at hq
-    rcases hq with ⟨k, hk, rfl⟩
-    have h0 := ho0 outs0[k] (List.getElem_mem (by omega))
-    have h1 := ho1 outs1[k] (List.getElem_mem (by omega))
-    unfold cecMaxNodes at hbd
-    simp only [mergeMiterProb, mergeMiterAig, Array.size_append, Array.size_map, List.getElem_zip,
-      List.getElem_map, shiftLit_node g0.A g0.nodes.size outs1[k] (by omega)]
-    exact ⟨by omega, by split <;> omega⟩
+  have hnodes : (mergeMiterProb g0 outs0 g1 outs1).orig.A + 1 +
+      (mergeMiterProb g0 outs0 g1 outs1).orig.nodes.size < cecMaxNodes := by
+    simpa only [mergeMiterProb, mergeMiterAig, Array.size_append, Array.size_map,
+      Nat.add_assoc] using hbd
+  refine ⟨mergeMiterAig_wf hwf0 hwf1 hA hbd, hnodes, hzipLen ▸ hne, hzipLen ▸ hle, fun q hq => ?_⟩
+  simp only [mergeMiterProb, List.mem_iff_getElem, List.length_zip, List.length_map, hlen,
+    Nat.min_self] at hq
+  rcases hq with ⟨k, hk, rfl⟩
+  have h1s := shiftLit_lt (hA ▸ ho1 _ (List.getElem_mem hk))
+    (Nat.add_right_comm g0.A g1.nodes.size g0.nodes.size ▸ u32_fit_merge hbd)
+  rw [Nat.add_comm g1.nodes.size g0.nodes.size] at h1s
+  simp only [mergeMiterProb, mergeMiterAig, Array.size_append, Array.size_map, List.getElem_zip,
+    List.getElem_map]
+  exact ⟨Nat.lt_of_lt_of_le (ho0 _ (List.getElem_mem (hlen ▸ hk)))
+    (Nat.add_le_add_left (Nat.le_add_right _ _) _), h1s⟩
 
-theorem mergeMiterAig_evalLit_right {g0 g1 : Aig} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
+public theorem mergeMiterAig_evalLit_right {g0 g1 : Aig} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
     (hA : g0.A = g1.A) (hbd : g0.A + 1 + g0.nodes.size + g1.nodes.size < cecMaxNodes)
     (ρ : Nat → Bool) {l : UInt32} (hl : (l >>> 1).toNat < g1.A + 1 + g1.nodes.size) :
     (mergeMiterAig g0 g1).evalLit ρ (shiftLit g0.A g0.nodes.size l) = g1.evalLit ρ l :=
-  (shiftedMerge_props _ (fun _ => .inl rfl) hwf0 hwf1 hA
-    (by unfold cecMaxNodes at hbd; omega)).2.2 ρ hl
+  (shiftedMerge_props _ (fun _ => .inl rfl) hwf0 hwf1 hA (u32_fit_merge hbd)).2.2 ρ hl
 
-theorem mergeMiter_equiv {g0 g1 : Aig} {outs0 outs1 : List UInt32}
+public theorem mergeMiter_equiv {g0 g1 : Aig} {outs0 outs1 : List UInt32}
     (hwf0 : g0.Wf) (hwf1 : g1.Wf) (hA : g0.A = g1.A)
     (hbd : g0.A + 1 + g0.nodes.size + g1.nodes.size < cecMaxNodes)
     (hlen : outs0.length = outs1.length)
@@ -526,18 +537,17 @@ theorem mergeMiter_equiv {g0 g1 : Aig} {outs0 outs1 : List UInt32}
       g0.evalLit ρ outs0[i] = g1.evalLit ρ (outs1[i]'(hlen ▸ hi)) := by
   obtain ⟨hext, _, hevR⟩ := shiftedMerge_props
     (fun gate => (shiftLit g0.A g0.nodes.size gate.1, shiftLit g0.A g0.nodes.size gate.2))
-    (fun _ => .inl rfl) hwf0 hwf1 hA (by unfold cecMaxNodes at hbd; omega)
+    (fun _ => .inl rfl) hwf0 hwf1 hA (u32_fit_merge hbd)
   intro ρ i hi
   have hi1 : i < outs1.length := hlen ▸ hi
   have heq := hm ρ (outs0[i], shiftLit g0.A g0.nodes.size outs1[i]) <| by
     simp only [mergeMiterProb, CecProb.toMiter, List.mem_iff_getElem]
     exact ⟨i, by simp [List.length_zip, hlen, hi1], by simp [List.getElem_zip]⟩
-  dsimp only [mergeMiterProb, CecProb.toMiter] at heq
-  unfold mergeMiterAig at heq
+  dsimp only [mergeMiterProb, CecProb.toMiter] at heq; unfold mergeMiterAig at heq
   rwa [Aig.evalLit_extend_node (ρ := ρ) hext (ho0 _ (List.getElem_mem hi)),
     hevR ρ (ho1 _ (List.getElem_mem hi1))] at heq
 
-theorem elim_checkMergePairWf {g0 g1 : Aig} {outs0 outs1 : List UInt32}
+public theorem elim_checkMergePairWf {g0 g1 : Aig} {outs0 outs1 : List UInt32}
     (h : checkMergePairWf g0 outs0 g1 outs1 = true) :
     g0.Wf ∧ g1.Wf ∧ g0.A = g1.A ∧
       g0.A + 1 + g0.nodes.size + g1.nodes.size < cecMaxNodes ∧
@@ -550,35 +560,37 @@ theorem elim_checkMergePairWf {g0 g1 : Aig} {outs0 outs1 : List UInt32}
   exact ⟨aigWf_of_checkAigWf h0, aigWf_of_checkAigWf h1, hA, hbd, hne, hle, hlen, ho0, ho1⟩
 
 /-- Exact atom-valuation agreement between `Cec.Netlist.encodeEnv` and `AigerSeq.aigEnv`. -/
-theorem encodeEnv_eq_aigEnv (nl : ElabNetlist)
+public theorem encodeEnv_eq_aigEnv (nl : ElabNetlist)
     (inp : Bits nl.piIds.size) (st : Bits nl.flops.size) :
     encodeEnv nl inp st = AigerSeq.aigEnv inp st := by
-  funext n; unfold encodeEnv AigerSeq.aigEnv; grind
+  funext n; cases n with
+  | zero => rfl
+  | succ k =>
+    dsimp only [encodeEnv, AigerSeq.aigEnv]
+    rw [ite_eq_right (by simp)]; simp only [Nat.succ_sub_succ_eq_sub]
+    split
+    · next h1 => split; rfl; next h => exact absurd ⟨Nat.succ_pos _, h1⟩ h
+    · next h1 =>
+      have hge : nl.piIds.size ≤ k := Nat.not_lt.mp h1
+      conv => rhs; rw [dite_eq_right fun h => absurd h.2 h1]
+      split
+      · split
+        · rfl
+        · next h2 h2' => exact absurd ⟨Nat.succ_le_succ hge,
+            Nat.add_comm _ nl.piIds.size ▸ Nat.sub_add_cancel hge ▸ Nat.add_lt_add_right h2 _⟩ h2'
+      · split
+        · next h2 h2' => exact absurd (Nat.sub_lt_left_of_lt_add hge h2'.2) h2
+        · rfl
 
-theorem evalComb_getD_eq_evalCombBits (g : AigerSeq) (inp : Bits g.I) (j : Fin g.O) :
+public theorem evalComb_getD_eq_evalCombBits (g : AigerSeq) (inp : Bits g.I) (j : Fin g.O) :
     (g.evalComb fun k => if hk : k < g.I then inp ⟨k, hk⟩ else false).getD j.val false =
       evalCombBits g inp j := by
-  have hlen : j.val < (g.evalComb fun k => if hk : k < g.I then inp ⟨k, hk⟩ else false).length := by
-    simp [AigerSeq.evalComb]
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlen, Option.getD_some]
+  rw [list_getD_eq_getElem (by simp [AigerSeq.evalComb])]
   simp only [AigerSeq.evalComb, List.getElem_ofFn, evalCombBits]
-  have hfn : (fun i : Fin g.I => if hk : i.val < g.I then inp ⟨i.val, hk⟩ else false) = inp := by
-    funext i; simp [i.isLt]
-  rw [hfn]
+  rw [show (fun i : Fin g.I => if hk : i.val < g.I then inp ⟨i.val, hk⟩ else false) = inp
+    from funext fun i => by simp [i.isLt]]
 
 /-! ## 3. Zero-Axiom Kernel FRAIG Bridges (`BvFraigVerify.verifyCecFraig`, `<= std3`) -/
-
-private theorem traceEquiv_eq_left {c1 c1' c2 : SeqCircuit} (heq : c1 = c1')
-    {hIn : c2.nIn = c1.nIn} {hOut : c2.nOut = c1.nOut}
-    {R0 : Bits c1.nReg → Bits c2.nReg → Prop}
-    {hIn' : c2.nIn = c1'.nIn} {hOut' : c2.nOut = c1'.nOut}
-    {R0' : Bits c1'.nReg → Bits c2.nReg → Prop}
-    (hR : ∀ sG sI, R0' (Bits.cast (congrArg SeqCircuit.nReg heq) sG) sI → R0 sG sI)
-    (h : TraceEquiv c1 c2 hIn hOut R0) :
-    TraceEquiv c1' c2 hIn' hOut' R0' := by
-  subst heq
-  intro sG0 sI0 hG hI hR0 tr _trI hAG hAI t
-  exact h sG0 sI0 hG hI (hR sG0 sI0 hR0) tr hAG hAI t
 
 private theorem traceEquiv_eq_both {c1 c1' c2 c2' : SeqCircuit}
     (heq1 : c1 = c1') (heq2 : c2 = c2')
@@ -602,14 +614,11 @@ private theorem aigEnv_cast_eq {I1 L1 I2 L2 : Nat}
     AigerSeq.aigEnv (Bits.cast hI.symm inp) (Bits.cast hL.symm st) = AigerSeq.aigEnv inp st := by
   subst hI hL; rfl
 
-private theorem bits_eq_of_zero {L : Nat} (hL : L = 0) (a b : Bits L) : a = b := by
-  subst hL; funext i; exact i.elim0
-
 private theorem aigEnv_zero_reg {I1 L1 I2 L2 : Nat}
     (hI : I1 = I2) (hL1 : L1 = 0) (hL2 : L2 = 0)
     (inp : Bits I2) (st1 : Bits L1) (st2 : Bits L2) :
     AigerSeq.aigEnv (Bits.cast hI.symm inp) st1 = AigerSeq.aigEnv inp st2 := by
-  subst hI hL1 hL2; rw [bits_eq_of_zero rfl st1 st2]; rfl
+  subst hI hL1 hL2; rw [show st1 = st2 from funext fun i => i.elim0]; rfl
 
 private theorem regCorr_cast_both {I1 I2 L1 L1' L2 L2' : Nat} {rm : RMap}
     (hL1 : L1 = L1') (hL2 : L2 = L2')
@@ -619,8 +628,47 @@ private theorem regCorr_cast_both {I1 I2 L1 L1' L2 L2' : Nat} {rm : RMap}
     (rm.toRegCorr L1 L2 hrm).Rel sG sI := by
   subst hL1 hL2; exact h
 
+private theorem wordComb_aig_bit_eq {In Out : List Nat}
+    (m : WordCombModule In Out) (hwf : m.checkWf = true)
+    {g : AigerSeq} (hc : compileWordToAigSeq m = some g) (ins : BitVecs In) (j : Fin Out.sum) :
+    g.toAig.evalLit (AigerSeq.aigEnv (packBits ins) (Bits.zero 0)) (g.outs.getD j.val 0) =
+      packBits (m.evalComb ins) j := by
+  obtain ⟨hI', hL', hO', hev⟩ := compileWordToAigSeq_eval_eq m hwf hc
+  have hj := congrFun (hev ins ()).2 (j.cast hO'.symm)
+  dsimp only [WordModule.evalComb, WordModule.step]
+  simpa only [Bits.cast, fin_cast_symm_self, Fin.val_cast, AigerSeq.evalLit,
+    aigEnv_zero_reg hI' (hL'.trans List.sum_nil) rfl _ _ (Bits.zero 0)] using hj
+
+private theorem wordComb_miter_bit_eq {In Out : List Nat}
+    (m : WordCombModule In Out) (hwf : m.checkWf = true)
+    {g : AigerSeq} (hc : compileWordToAigSeq m = some g)
+    {aig2 : Aig} {outs2 : List UInt32}
+    (hchk : checkMergePairWf g.toAig g.outs.toList aig2 outs2 = true)
+    (hm : MiterEquiv (mergeMiterProb g.toAig g.outs.toList aig2 outs2).toMiter)
+    (ins : BitVecs In) (j : Fin Out.sum) :
+    ∃ (hj2 : j.val < outs2.length),
+      aig2.evalLit (AigerSeq.aigEnv (packBits ins) (Bits.zero 0)) outs2[j.val] =
+        packBits (m.evalComb ins) j := by
+  obtain ⟨hw0, hw1, hA, hbd, _, _, hlen, ho0, ho1⟩ := elim_checkMergePairWf hchk
+  obtain ⟨hgWf, _, _, hOg, _, _⟩ := compileWordToAigSeq_sound m hwf hc
+  have hjG : j.val < g.outs.size := by rw [hgWf.outs_sz, hOg]; exact j.isLt
+  have hj2 : j.val < outs2.length := by rw [← hlen, Array.length_toList]; exact hjG
+  have hmbit := mergeMiter_equiv hw0 hw1 hA hbd hlen ho0 ho1 hm
+    (AigerSeq.aigEnv (packBits ins) (Bits.zero 0)) j.val (by simpa using hjG)
+  rw [Array.getElem_toList, ← AigGrind.aig_array_getD_eq_getElem hjG,
+    wordComb_aig_bit_eq m hwf hc ins j] at hmbit
+  exact ⟨hj2, hmbit.symm⟩
+
+private theorem verifyMergeMiter_sound {g0 g1 : Aig} {outs0 outs1 : List UInt32}
+    {fuel : Nat} {steps : List FraigStep}
+    (hchk : checkMergePairWf g0 outs0 g1 outs1 = true)
+    (hver : verifyCecFraig fuel (mergeMiterProb g0 outs0 g1 outs1) steps = true) :
+    MiterEquiv (mergeMiterProb g0 outs0 g1 outs1).toMiter := by
+  obtain ⟨hw0, hw1, hA, hbd, hne, hle, hlen, ho0, ho1⟩ := elim_checkMergePairWf hchk
+  exact verifyCecFraig_sound (mergeMiterProb_wf hw0 hw1 hA hbd hne hle hlen ho0 ho1) hver
+
 /-- Pure `<= std3` combinational equivalence of two `WordCombModule`s via `verifyCecFraig`. -/
-theorem wordComb_eq_of_fraig {In Out : List Nat}
+public theorem wordComb_eq_of_fraig {In Out : List Nat}
     (m1 m2 : WordCombModule In Out) (hwf1 : m1.checkWf = true) (hwf2 : m2.checkWf = true)
     {g1 g2 : AigerSeq}
     (hc1 : compileWordToAigSeq m1 = some g1) (hc2 : compileWordToAigSeq m2 = some g2)
@@ -629,30 +677,18 @@ theorem wordComb_eq_of_fraig {In Out : List Nat}
     (hver : verifyCecFraig fuel
       (mergeMiterProb g1.toAig g1.outs.toList g2.toAig g2.outs.toList) steps = true) :
     ∀ ins : BitVecs In, m1.evalComb ins = m2.evalComb ins := by
-  obtain ⟨hw1, hw2, hA, hbd, hne, hle, hlen, ho1, ho2⟩ := elim_checkMergePairWf hchk
-  have heq := mergeMiter_equiv hw1 hw2 hA hbd hlen ho1 ho2
-    (verifyCecFraig_sound (mergeMiterProb_wf hw1 hw2 hA hbd hne hle hlen ho1 ho2) hver)
-  obtain ⟨hg1, _, hL1, hO1, _, _⟩ := compileWordToAigSeq_sound m1 hwf1 hc1
-  obtain ⟨hg2, _, hL2, hO2, _, _⟩ := compileWordToAigSeq_sound m2 hwf2 hc2
-  obtain ⟨hI1', hL1', hO1', hev1⟩ := compileWordToAigSeq_eval_eq m1 hwf1 hc1
-  obtain ⟨hI2', hL2', hO2', hev2⟩ := compileWordToAigSeq_eval_eq m2 hwf2 hc2
+  have hm := verifyMergeMiter_sound hchk hver
+  obtain ⟨hg2, _, _, hO2, _, _⟩ := compileWordToAigSeq_sound m2 hwf2 hc2
   intro ins; apply packBits_injective; funext j
-  have ho1' := congrFun (hev1 ins ()).2 (j.cast hO1'.symm)
-  have ho2' := congrFun (hev2 ins ()).2 (j.cast hO2'.symm)
-  have hj1 : j.val < g1.outs.size := by rw [hg1.outs_sz, hO1]; exact j.isLt
-  have hj2 : j.val < g2.outs.size := by rw [hg2.outs_sz, hO2]; exact j.isLt
-  have hmbit := heq (AigerSeq.aigEnv (packBits ins) (Bits.zero 0)) j.val (by simpa using hj1)
-  simp only [Bits.cast, fin_cast_symm_self, AigerSeq.evalLit, Fin.val_cast,
-    aigEnv_zero_reg hI1' hL1 rfl _ _ (Bits.zero 0),
-    aigEnv_zero_reg hI2' hL2 rfl _ _ (Bits.zero 0),
-    AigGrind.aig_array_getD_eq_getElem hj1, AigGrind.aig_array_getD_eq_getElem hj2] at ho1' ho2'
-  dsimp only [WordModule.evalComb, WordModule.step]
-  rw [← ho1', ← ho2']
-  simpa using hmbit
+  obtain ⟨hj2, hmbit⟩ := wordComb_miter_bit_eq m1 hwf1 hc1 hchk hm ins j
+  have hj2' : j.val < g2.outs.size := by rw [hg2.outs_sz, hO2]; exact j.isLt
+  rw [Array.getElem_toList, ← AigGrind.aig_array_getD_eq_getElem hj2',
+    wordComb_aig_bit_eq m2 hwf2 hc2 ins j] at hmbit
+  exact hmbit.symm
 
 /-- Pure `<= std3` sequential `TraceEquiv` between two `WordModule`s via `verifyCecFraig`
 on `buildStepMiterProb` (under arbitrary `RMap`). -/
-theorem wordSeq_traceEquiv_of_fraig {In Reg1 Reg2 Out : List Nat}
+public theorem wordSeq_traceEquiv_of_fraig {In Reg1 Reg2 Out : List Nat}
     (m1 : WordModule In Reg1 Out) (m2 : WordModule In Reg2 Out)
     (hwf1 : m1.checkWf = true) (hwf2 : m2.checkWf = true)
     {g1 g2 : AigerSeq}
@@ -674,7 +710,7 @@ theorem wordSeq_traceEquiv_of_fraig {In Reg1 Reg2 Out : List Nat}
 
 /-- Pure `<= std3` sequential `TraceEquiv` from reset (`fun _ _ => True`) via `verifyCecFraig`
 plus `ResetCompat` (eliminating initial-state correspondence assumptions). -/
-theorem wordSeq_traceEquiv_from_reset_of_fraig {In Reg1 Reg2 Out : List Nat}
+public theorem wordSeq_traceEquiv_from_reset_of_fraig {In Reg1 Reg2 Out : List Nat}
     (m1 : WordModule In Reg1 Out) (m2 : WordModule In Reg2 Out)
     (hwf1 : m1.checkWf = true) (hwf2 : m2.checkWf = true)
     {g1 g2 : AigerSeq}
@@ -706,31 +742,18 @@ private theorem wordComb_step_core {In Out : List Nat}
     (ins : BitVecs In) (st : Bits nl.flops.size) :
     unpackBits (Bits.cast hOut (evalNetlistOut nl (Bits.cast hIn.symm (packBits ins)) st)) =
       m.evalComb ins := by
-  obtain ⟨hw0, hw1, hA, hbd, _, _, hlen, ho0, ho1⟩ := elim_checkMergePairWf hchk
-  have heq := mergeMiter_equiv hw0 hw1 hA hbd hlen ho0 ho1 hm
-  obtain ⟨hgWf, _, hLg, hOg, _, _⟩ := compileWordToAigSeq_sound m hwf hc
-  obtain ⟨hI', _, hO', hev⟩ := compileWordToAigSeq_eval_eq m hwf hc
   apply packBits_injective; rw [packBits_unpackBits]; funext j
-  have hjGs : j.val < g.outs.size := by rw [hgWf.outs_sz, hOg]; exact j.isLt
-  have hjNs : j.val < outLits.size := by
-    have : g.outs.toList.length = outLits.toList.length := hlen
-    simp at this; omega
-  have ho_j := congrFun (hev ins ()).2 (j.cast hO'.symm)
+  obtain ⟨hjNs, hmbit⟩ := wordComb_miter_bit_eq m hwf hc hchk hm ins j
   have hnlOut := hOutOk (Bits.cast hIn.symm (packBits ins)) st (j.cast hOut.symm)
   simp only [Fin.val_cast, encodeEnv_eq_aigEnv, aigEnv_zero_reg hIn hReg rfl _ _ (Bits.zero 0),
-    AigGrind.aig_array_getD_eq_getElem hjNs] at hnlOut
-  simp only [Bits.cast, fin_cast_symm_self, AigerSeq.evalLit, Fin.val_cast,
-    aigEnv_zero_reg hI' hLg rfl _ _ (Bits.zero 0),
-    AigGrind.aig_array_getD_eq_getElem hjGs] at ho_j ⊢
-  dsimp only [WordModule.evalComb, WordModule.step]
+    AigGrind.aig_array_getD_eq_getElem (Array.length_toList ▸ hjNs)] at hnlOut
+  dsimp only [Bits.cast]
   change evalNetlistOut nl (Bits.cast hIn.symm (packBits ins)) st (j.cast hOut.symm) = _
-  rw [← hnlOut, ← ho_j]
-  simpa only [← Array.getElem_toList] using
-    (heq (AigerSeq.aigEnv (packBits ins) (Bits.zero 0)) j.val (by simpa using hjGs)).symm
+  rw [← hnlOut]; simpa only [Array.getElem_toList] using hmbit
 
 /-- Combinational equivalence between `WordCombModule` and any elaborated structural netlist `nl`
 from `MiterEquiv` on `mergeMiterProb` (`Cec.Netlist.lowerElabToAig_sound`, `<= std3`). -/
-theorem wordComb_eq_elabNetlist_of_miterEquiv {In Out : List Nat}
+public theorem wordComb_eq_elabNetlist_of_miterEquiv {In Out : List Nat}
     (m : WordCombModule In Out) (hwf : m.checkWf = true)
     {g : AigerSeq} (hc : compileWordToAigSeq m = some g)
     {nl : ElabNetlist} (hnlWf : checkElabWf nl = true)
@@ -746,7 +769,7 @@ theorem wordComb_eq_elabNetlist_of_miterEquiv {In Out : List Nat}
 
 /-- Zero-axiom (`<= std3`) combinational equivalence between `WordCombModule` and an elaborated
 structural gate-level netlist closed by `BvFraigVerify.verifyCecFraig`. -/
-theorem wordComb_eq_elabNetlist_of_fraig {In Out : List Nat}
+public theorem wordComb_eq_elabNetlist_of_fraig {In Out : List Nat}
     (m : WordCombModule In Out) (hwf : m.checkWf = true)
     {g : AigerSeq} (hc : compileWordToAigSeq m = some g)
     {nl : ElabNetlist} (hnlWf : checkElabWf nl = true)
@@ -759,14 +782,13 @@ theorem wordComb_eq_elabNetlist_of_fraig {In Out : List Nat}
       (mergeMiterProb g.toAig g.outs.toList aig outLits.toList) steps = true) :
     ∀ (ins : BitVecs In) (st : Bits nl.flops.size),
       unpackBits (Bits.cast hOut (evalNetlistOut nl (Bits.cast hIn.symm (packBits ins)) st)) =
-        m.evalComb ins := by
-  obtain ⟨hw0, hw1, hA, hbd, hne, hle, hlen, ho0, ho1⟩ := elim_checkMergePairWf hchk
-  exact wordComb_eq_elabNetlist_of_miterEquiv m hwf hc hnlWf hlow hIn hReg hOut hchk
-    (verifyCecFraig_sound (mergeMiterProb_wf hw0 hw1 hA hbd hne hle hlen ho0 ho1) hver)
+        m.evalComb ins :=
+  wordComb_eq_elabNetlist_of_miterEquiv m hwf hc hnlWf hlow hIn hReg hOut hchk
+    (verifyMergeMiter_sound hchk hver)
 
 /-- Zero-axiom (`<= std3`) combinational equivalence directly via `Cec.Netlist.lower_step_sound`
 from a parsed structural `NetlistModule` (`lowerNetlist vmod lib = .ok lc`). -/
-theorem wordComb_eq_loweredNetlist_of_fraig {In Out : List Nat}
+public theorem wordComb_eq_loweredNetlist_of_fraig {In Out : List Nat}
     (m : WordCombModule In Out) (hwf : m.checkWf = true)
     {g : AigerSeq} (hc : compileWordToAigSeq m = some g)
     {vmod : NetlistModule} {lib : CellLib} {lc : LoweredCircuit}
@@ -779,11 +801,10 @@ theorem wordComb_eq_loweredNetlist_of_fraig {In Out : List Nat}
       (mergeMiterProb g.toAig g.outs.toList lc.aig lc.outLits.toList) steps = true) :
     ∀ (ins : BitVecs In) (st : Bits lc.elabNet.flops.size),
       unpackBits (Bits.cast hOut
-        (evalNetlistOut lc.elabNet (Bits.cast hIn.symm (packBits ins)) st)) = m.evalComb ins := by
-  obtain ⟨hw0, hw1, hA, hbd, hne, hle, hlen, ho0, ho1⟩ := elim_checkMergePairWf hchk
-  have hsound := lower_step_sound vmod lib lc hlow
-  exact wordComb_step_core m hwf hc hIn hReg hOut (fun i s j => congrFun (hsound.2.2 i s) j) hchk
-    (verifyCecFraig_sound (mergeMiterProb_wf hw0 hw1 hA hbd hne hle hlen ho0 ho1) hver)
+        (evalNetlistOut lc.elabNet (Bits.cast hIn.symm (packBits ins)) st)) = m.evalComb ins :=
+  wordComb_step_core m hwf hc hIn hReg hOut
+    (fun i s j => congrFun ((lower_step_sound vmod lib lc hlow).2.2 i s) j)
+    hchk (verifyMergeMiter_sound hchk hver)
 
 private theorem array_append_getElem_left {a b : Array UInt32} {j : Nat} (hj : j < a.size)
     (h : j < (a.toList ++ b.toList).length) : (a.toList ++ b.toList)[j]'h = a.getD j 0 := by
@@ -843,74 +864,59 @@ private theorem wordSeq_step_core {In Reg Out : List Nat}
     constructor
     · funext i
       have hi1 := congrFun hEval.1 (i.cast hL'.symm)
-      simp only [Bits.cast, fin_cast_symm_self] at hi1
-      have hidx : Out.sum + i.val < (g.outs.toList ++ g.latchNext.toList).length := by
-        simp [hgWf.outs_sz, hOg, hgWf.latchNext_sz, hLg, i.isLt]
       have hmbit := heq (AigerSeq.aigEnv (Bits.cast hI'.symm inp) (Bits.cast hL'.symm st))
-        (Out.sum + i.val) hidx
+        (Out.sum + i.val) (by simp [hgWf.outs_sz, hOg, hgWf.latchNext_sz, hLg, i.isLt])
       rw [array_append_getElem_right (hgWf.outs_sz.trans hOg)
             (by rw [hgWf.latchNext_sz, hLg]; exact i.isLt),
-          array_append_getElem_right (hOutSz.trans hOut) (by omega)] at hmbit
-      simp only [circ, mkElabSeqCircuit, WordModule.toSeqCircuit, WordModule.step, Bits.cast]
+          array_append_getElem_right (hOutSz.trans hOut) (by rw [hNextSz, hReg]; exact i.isLt)]
+        at hmbit
+      simp only [circ, mkElabSeqCircuit, WordModule.toSeqCircuit, WordModule.step, Bits.cast,
+        fin_cast_symm_self] at hi1 ⊢
       change aig.evalLit _ (nextLits.getD i.val 0) = _
       rw [hρ, ← hi1]; exact hmbit.symm
     · funext j
       have hj1 := congrFun hEval.2 (j.cast hO'.symm)
-      simp only [Bits.cast, fin_cast_symm_self] at hj1
-      have hidx : j.val < (g.outs.toList ++ g.latchNext.toList).length := by
-        simp [hgWf.outs_sz, hOg]; omega
-      have hmbit := heq (AigerSeq.aigEnv (Bits.cast hI'.symm inp) (Bits.cast hL'.symm st))
-        j.val hidx
-      rw [array_append_getElem_left (by rw [hgWf.outs_sz, hOg]; exact j.isLt),
-          array_append_getElem_left (by omega)] at hmbit
-      simp only [circ, mkElabSeqCircuit, WordModule.toSeqCircuit, WordModule.step, Bits.cast]
+      have hjO : j.val < g.outs.size := by rw [hgWf.outs_sz, hOg]; exact j.isLt
+      have hmbit := heq (AigerSeq.aigEnv (Bits.cast hI'.symm inp) (Bits.cast hL'.symm st)) j.val
+        (List.length_append ▸
+          Nat.lt_of_lt_of_le (Array.length_toList ▸ hjO) (Nat.le_add_right _ _))
+      rw [array_append_getElem_left hjO,
+          array_append_getElem_left (by rw [hOutSz, hOut]; exact j.isLt)] at hmbit
+      simp only [circ, mkElabSeqCircuit, WordModule.toSeqCircuit, WordModule.step, Bits.cast,
+        fin_cast_symm_self] at hj1 ⊢
       change aig.evalLit _ (outLits.getD j.val 0) = _
       rw [hρ, ← hj1]; exact hmbit.symm
   have hStepMiter : StepMiterHolds (m.toSeqCircuit []) circ hIn hOut
-      (fun sG sI => Bits.cast hReg sI = sG) (fun _ _ => True) := by
-    intro inp sG sI _ _ _ hR _
-    have hsI := (Bits.cast_eq_iff hReg sI sG).mp hR
-    subst hsI
+      (fun sG sI => Bits.cast hReg sI = sG) (fun _ _ => True) := fun inp sG sI _ _ hR _ => by
+    have hsI := (Bits.cast_eq_iff hReg sI sG).mp hR; subst hsI
     exact ⟨(hStepBits inp sG).2, (hStepBits inp sG).1, trivial⟩
-  refine ⟨fun ins regs => ?_,
-    fun sG0 sI0 hG hI hR0 tr hAG hAI t =>
+  refine ⟨fun ins regs => ?_, fun sG0 sI0 hG hI hR0 tr hAG hAI t =>
       simStep_implies_traceEquiv hStepMiter sG0 sI0 hG hI ⟨hR0, trivial⟩ tr hAG hAI t,
     fun s0 tr k => ?_⟩
   · have hsb := hStepBits (packBits ins) (packBits regs)
-    constructor <;> apply packBits_injective <;> rw [packBits_unpackBits]
-    · have h1 : Bits.cast hReg (evalNetlistNext true nl (Bits.cast hIn.symm (packBits ins))
-          (Bits.cast hReg.symm (packBits regs))) =
-          Bits.cast hReg (circ.nextState (Bits.cast hIn.symm (packBits ins))
-            (Bits.cast hReg.symm (packBits regs))) := funext fun _ => (hNextOk _ _ _).symm
-      rw [h1, hsb.1]; simp [WordModule.toSeqCircuit, unpackBits_packBits]
-    · have h2 : Bits.cast hOut (evalNetlistOut nl (Bits.cast hIn.symm (packBits ins))
-          (Bits.cast hReg.symm (packBits regs))) =
-          Bits.cast hOut (circ.outFn (Bits.cast hIn.symm (packBits ins))
-            (Bits.cast hReg.symm (packBits regs))) := funext fun _ => (hOutOk _ _ _).symm
-      rw [h2, hsb.2]; simp [WordModule.toSeqCircuit, unpackBits_packBits]
-  · have hStInv : ∀ t,
-        Bits.cast hReg (Cec.Seq.stateAt circ (Bits.cast hReg.symm (packBits s0))
-          (fun j => Bits.cast hIn.symm (packBits (tr j))) t) = packBits (m.stepN s0 tr t) := by
+    refine ⟨?_, ?_⟩ <;> (apply packBits_injective; rw [packBits_unpackBits])
+    · exact (congrArg (Bits.cast hReg) (funext fun _ => hNextOk _ _ _)).symm.trans
+        (hsb.1.trans (by simp [WordModule.toSeqCircuit, unpackBits_packBits]))
+    · exact (congrArg (Bits.cast hOut) (funext fun _ => hOutOk _ _ _)).symm.trans
+        (hsb.2.trans (by simp [WordModule.toSeqCircuit, unpackBits_packBits]))
+  · have hStInv : ∀ t, Bits.cast hReg (Cec.Seq.stateAt circ (Bits.cast hReg.symm (packBits s0))
+        (fun j => Bits.cast hIn.symm (packBits (tr j))) t) = packBits (m.stepN s0 tr t) := by
       intro t; induction t with
       | zero => funext _; rfl
       | succ t ih =>
-        have hsEq := (Bits.cast_eq_iff hReg _ _).mp ih
-        change Bits.cast hReg (circ.nextState _ (Cec.Seq.stateAt circ _ _ t)) =
-          packBits (m.step (tr t) (m.stepN s0 tr t)).1
-        rw [hsEq]
+        change Bits.cast hReg (circ.nextState _ _) = packBits (m.step (tr t) (m.stepN s0 tr t)).1
+        rw [(Bits.cast_eq_iff hReg _ _).mp ih]
         exact (hStepBits _ _).1.trans (by simp [WordModule.toSeqCircuit, unpackBits_packBits])
     refine ⟨by rw [hStInv k, unpackBits_packBits], ?_⟩
-    have hsEq := (Bits.cast_eq_iff hReg _ _).mp (hStInv k)
-    change unpackBits (Bits.cast hOut (circ.outFn _ (Cec.Seq.stateAt circ _ _ k))) =
-      (m.step (tr k) (m.stepN s0 tr k)).2
-    rw [hsEq]
+    change unpackBits (Bits.cast hOut (circ.outFn _ _)) = _
+    rw [(Bits.cast_eq_iff hReg _ _).mp (hStInv k)]
     exact (congrArg unpackBits (hStepBits _ _).2).trans
       (by simp [WordModule.toSeqCircuit, unpackBits_packBits])
 
 /-- Zero-axiom (`<= std3`) sequential step & cycle-for-cycle `TraceEquiv` between a `WordModule`
 and an elaborated structural gate-level netlist (`Cec.Netlist.lowerElabToAig_sound`), closed by
 `BvFraigVerify.verifyCecFraig`. -/
-theorem wordSeq_traceEquiv_elabNetlist_of_fraig {In Reg Out : List Nat}
+public theorem wordSeq_traceEquiv_elabNetlist_of_fraig {In Reg Out : List Nat}
     (m : WordModule In Reg Out) (hwf : m.checkWf = true)
     {g : AigerSeq} (hc : compileWordToAigSeq m = some g)
     {nl : ElabNetlist} (hnlWf : checkElabWf nl = true)
@@ -938,15 +944,14 @@ theorem wordSeq_traceEquiv_elabNetlist_of_fraig {In Reg Out : List Nat}
       unpackBits (Bits.cast hReg (Cec.Seq.stateAt circ (Bits.cast hReg.symm (packBits s0))
         (fun t => Bits.cast hIn.symm (packBits (tr t))) k)) = m.stepN s0 tr k ∧
       unpackBits (Bits.cast hOut (Cec.Seq.runTrace circ (Bits.cast hReg.symm (packBits s0))
-        (fun t => Bits.cast hIn.symm (packBits (tr t))) k).2) = (m.runTrace s0 tr k).2) := by
-  obtain ⟨hw0, hw1, hA, hbd, hne, hle, hlen, ho0, ho1⟩ := elim_checkMergePairWf hchk
-  have hm := verifyCecFraig_sound (mergeMiterProb_wf hw0 hw1 hA hbd hne hle hlen ho0 ho1) hver
+        (fun t => Bits.cast hIn.symm (packBits (tr t))) k).2) = (m.runTrace s0 tr k).2) :=
   have hsound := lowerElabToAig_sound hnlWf hlow
-  exact wordSeq_step_core m hwf hc hIn hReg hOut hOutSz hNextSz hsound.2.1 hsound.2.2 hchk hm
+  wordSeq_step_core m hwf hc hIn hReg hOut hOutSz hNextSz hsound.2.1 hsound.2.2 hchk
+    (verifyMergeMiter_sound hchk hver)
 
 /-- Zero-axiom (`<= std3`) sequential step & `TraceEquiv` via `Cec.Netlist.lower_step_sound`
 from a parsed structural `NetlistModule` (`lowerNetlist vmod lib = .ok lc`). -/
-theorem wordSeq_traceEquiv_loweredNetlist_of_fraig {In Reg Out : List Nat}
+public theorem wordSeq_traceEquiv_loweredNetlist_of_fraig {In Reg Out : List Nat}
     (m : WordModule In Reg Out) (hwf : m.checkWf = true)
     {g : AigerSeq} (hc : compileWordToAigSeq m = some g)
     {vmod : NetlistModule} {lib : CellLib} {lc : LoweredCircuit}
@@ -969,23 +974,16 @@ theorem wordSeq_traceEquiv_loweredNetlist_of_fraig {In Reg Out : List Nat}
         (Bits.cast hIn.symm (packBits ins)) (Bits.cast hReg.symm (packBits regs)))) =
         (m.step ins regs).2) ∧
     TraceEquiv (m.toSeqCircuit []) lc.toSeqCircuit hIn hOut
-      (fun sG sI => Bits.cast hReg sI = sG) := by
-  obtain ⟨hw0, hw1, hA, hbd, hne, hle, hlen, ho0, ho1⟩ := elim_checkMergePairWf hchk
-  have hm := verifyCecFraig_sound (mergeMiterProb_wf hw0 hw1 hA hbd hne hle hlen ho0 ho1) hver
+      (fun sG sI => Bits.cast hReg sI = sG) :=
   have hsound := lower_step_sound vmod lib lc hlow
-  have hNextOk : ∀ inp st (i : Fin lc.elabNet.flops.size),
-      lc.aig.evalLit (encodeEnv lc.elabNet inp st) (lc.nextLits.getD i.val 0) =
-        evalNetlistNext true lc.elabNet inp st i := fun inp st i =>
-    congrFun (hsound.2.1 inp st) i
-  have hOutOk : ∀ inp st (j : Fin lc.elabNet.poSigs.size),
-      lc.aig.evalLit (encodeEnv lc.elabNet inp st) (lc.outLits.getD j.val 0) =
-        evalNetlistOut lc.elabNet inp st j := fun inp st j =>
-    congrFun (hsound.2.2 inp st) j
-  have hCore := wordSeq_step_core m hwf hc hIn hReg hOut hOutSz hNextSz hNextOk hOutOk hchk hm
-  exact ⟨hCore.1, hCore.2.1⟩
+  let hCore := wordSeq_step_core m hwf hc hIn hReg hOut hOutSz hNextSz
+    (fun inp st i => congrFun (hsound.2.1 inp st) i)
+    (fun inp st j => congrFun (hsound.2.2 inp st) j)
+    hchk (verifyMergeMiter_sound hchk hver)
+  ⟨hCore.1, hCore.2.1⟩
 
 /-- Alias for `wordSeq_traceEquiv_loweredNetlist_of_fraig`. -/
-theorem wordSeq_eq_loweredNetlist_of_fraig {In Reg Out : List Nat}
+public theorem wordSeq_eq_loweredNetlist_of_fraig {In Reg Out : List Nat}
     (m : WordModule In Reg Out) (hwf : m.checkWf = true)
     {g : AigerSeq} (hc : compileWordToAigSeq m = some g)
     {vmod : NetlistModule} {lib : CellLib} {lc : LoweredCircuit}
@@ -1014,10 +1012,13 @@ theorem wordSeq_eq_loweredNetlist_of_fraig {In Reg Out : List Nat}
 
 /-! ## 5. `CEC2` / `CecFrontDoor` / `CecFrontDoor19` (`AigerSeq` / `Aiger19` / `RMAP1`) Bridges -/
 
+private theorem bits_zero_vacuous {L : Nat} (hL : L = 0) {P : Fin L → Prop} (i : Fin L) : P i := by
+  subst hL; exact i.elim0
+
 /-- Lift any `CEC2` acceptance (`∃ p', parseCecProb probBs = some p' ∧ MiterEquiv p'.toMiter`)
 on `encodeCecProbOf (buildStepMiterProb g0 g1 rm)` to `TraceEquiv` between `m : WordModule` and
 `g1 : AigerSeq`. -/
-theorem wordSeq_traceEquiv_of_cecAccept {In Reg Out : List Nat}
+public theorem wordSeq_traceEquiv_of_cecAccept {In Reg Out : List Nat}
     (m : WordModule In Reg Out) (hwf : m.checkWf = true) {g0 g1 : AigerSeq}
     (hc : compileWordToAigSeq m = some g0) (hg1 : g1.Wf)
     {rm : RMap} (hrm : rm.Wf g0.I g0.L g1.L)
@@ -1034,13 +1035,13 @@ theorem wordSeq_traceEquiv_of_cecAccept {In Reg Out : List Nat}
   subst hp'
   obtain ⟨hIeq, hOeq⟩ := buildStepMiterProb_io hp
   refine ⟨hIeq.symm.trans hI0, hOeq.symm.trans hO0, by rwa [hI0, hL0] at hrm,
-    traceEquiv_eq_left (hcirc0 rm.piConsts) (fun _ _ => regCorr_cast_both _ rfl)
+    traceEquiv_eq_both (hcirc0 rm.piConsts) rfl (fun _ _ => regCorr_cast_both _ rfl)
       (aigPair_stepMiter_implies_traceEquiv hg0 hg1 hrm hp hIeq.symm hOeq.symm hmeq)⟩
 
 /-- `CecFrontDoor` combinational (`L = 0`) bridge: symbolically eliminates gold AIGER parsing via
 `parseAigerSeq_encodeAigerSeq` and connects `m : WordCombModule` to raw impl AIGER bytes `aig1Bs`
 (zero kernel parsing of `aig1Bs`!). -/
-theorem wordComb_eq_parsedAig_of_fdAccept {In Out : List Nat}
+public theorem wordComb_eq_parsedAig_of_fdAccept {In Out : List Nat}
     (m : WordCombModule In Out) (hwf : m.checkWf = true) {g0 : AigerSeq}
     (hc : compileWordToAigSeq m = some g0) (hO32 : Out.sum < 2 ^ 32)
     {aig1Bs : List UInt8}
@@ -1061,7 +1062,7 @@ theorem wordComb_eq_parsedAig_of_fdAccept {In Out : List Nat}
             m.evalComb ins := by
   obtain ⟨hg0, hI0, hL0, hO0, _, _⟩ := compileWordToAigSeq_sound m hwf hc
   obtain ⟨ga, g1, rm, _, hrm, hPa, hP1, hRm, _, hIeq, hOeq, hIn', hOut', hTe⟩ := hfd
-  rw [parseAigerSeq_encodeAigerSeq hg0 (by omega), Option.some.injEq] at hPa
+  rw [parseAigerSeq_encodeAigerSeq hg0 (hO0.symm ▸ hO32), Option.some.injEq] at hPa
   subst hPa
   have hpiNil : rm.piConsts = [] := by
     unfold parseRMap at hRm; simp only [List.isEmpty_nil, ↓reduceIte] at hRm
@@ -1070,36 +1071,33 @@ theorem wordComb_eq_parsedAig_of_fdAccept {In Out : List Nat}
     · cases hRm
   refine ⟨g1, hP1, hIeq.symm.trans hI0, hOeq.symm.trans hO0, fun hL1 ins => ?_⟩
   have h0 := hTe (Bits.zero g0.L) (Bits.zero g1.L)
-    (fun i => by have := i.isLt; simp only [hL0, List.sum_nil] at this; omega)
-    (fun i => by have := i.isLt; omega)
-    ⟨fun i => by have := i.isLt; omega, trivial⟩
-    (fun _ => Bits.cast hI0.symm (packBits ins))
+    (bits_zero_vacuous (hL0.trans List.sum_nil)) (bits_zero_vacuous hL1)
+    ⟨bits_zero_vacuous hL1, trivial⟩ (fun _ => Bits.cast hI0.symm (packBits ins))
     (fun _ _ hc' => nomatch (hpiNil ▸ hc')) (fun _ _ hc' => nomatch (hpiNil ▸ hc')) 0
   simp only [Cec.Seq.runTrace_snd, Cec.Seq.stateAt_zero, AigerSeq.toSeqCircuit] at h0
-  apply packBits_injective; rw [packBits_unpackBits]
-  have hCast : Bits.cast (hOeq.symm.trans hO0)
-      (evalCombBits g1 (Bits.cast (hIeq.symm.trans hI0).symm (packBits ins))) =
-      Bits.cast hO0 (Bits.cast hOut' (evalCombBits g1
-        (Bits.cast hIn'.symm (Bits.cast hI0.symm (packBits ins))))) := by
-    funext _; simp [Bits.cast, evalCombBits]
-  rw [hCast]; unfold evalCombBits; rw [h0]
-  obtain ⟨_, hL', hO', hev⟩ := compileWordToAigSeq_eval_eq m hwf hc
-  funext j
-  have ho_j := congrFun (hev ins ()).2 (j.cast hO'.symm)
-  simp only [Bits.cast, fin_cast_symm_self, Fin.val_cast] at ho_j ⊢
-  rw [bits_eq_of_zero hL0 (Bits.zero g0.L) (Bits.cast hL'.symm (packBits ()))]
-  exact ho_j
+  apply packBits_injective; rw [packBits_unpackBits]; funext j
+  have h0j := congrFun h0 (j.cast hO0.symm)
+  simp only [Bits.cast, AigerSeq.evalLit, Fin.val_cast,
+    aigEnv_zero_reg hI0 (hL0.trans List.sum_nil) rfl _ _ (Bits.zero 0)] at h0j
+  change g1.toAig.evalLit (AigerSeq.aigEnv (Bits.cast (hIeq.symm.trans hI0).symm (packBits ins))
+      (Bits.zero g1.L)) (g1.outs.getD j.val 0) = _
+  rw [show Bits.cast (hIeq.symm.trans hI0).symm (packBits ins) =
+        Bits.cast hIn'.symm (Bits.cast hI0.symm (packBits ins)) from rfl]
+  exact h0j.trans (wordComb_aig_bit_eq m hwf hc ins j)
 
-private theorem parseRMap_encodeRMapFull_eq {rm rm' : RMap} {I0 L0 L1 L1' : Nat}
-    (hrmWf : rm.Wf I0 L0 L1) (hI0 : I0 ≤ 2 ^ 32) (hL0 : L0 ≤ 2147483646) (hL1 : L1 < 2 ^ 32)
-    (hNP : rm.piConsts.length < 2 ^ 32)
-    (hRm : parseRMap (encodeRMapFull rm) I0 L0 L1' = some rm') :
+private theorem parseRMap_encodeRMapFull_aig {g0 : AigerSeq} {rm rm' : RMap} {L1 L1' : Nat}
+    (hg0 : g0.Wf) (hrmWf : rm.Wf g0.I g0.L L1)
+    (hL1 : L1 < 2 ^ 32) (hNP : rm.piConsts.length < 2 ^ 32)
+    (hRm : parseRMap (encodeRMapFull rm) g0.I g0.L L1' = some rm') :
     L1' = L1 ∧ rm' = rm := by
-  have hround := parseRMap_encodeRMapFull hrmWf hI0 hL0 hL1 hNP
+  have hIL : g0.I + g0.L ≤ aigerMaxM := Nat.le_trans (Nat.le_add_right _ _) hg0.m_le
+  have hround := parseRMap_encodeRMapFull hrmWf
+    (Nat.le_trans (Nat.le_trans (Nat.le_add_right _ _) hIL) (by decide))
+    (Nat.le_trans (Nat.le_trans (Nat.le_add_left _ _) hIL) (by decide)) hL1 hNP
   have hL1eq : L1' = L1 := by
     unfold parseRMap at hRm hround
-    have hne : (encodeRMapFull rm).isEmpty = false := rfl
-    simp only [hne, Bool.false_eq_true, ↓reduceIte] at hRm hround
+    simp only [show (encodeRMapFull rm).isEmpty = false from rfl,
+      Bool.false_eq_true, ↓reduceIte] at hRm hround
     cases hrd : rd32List (encodeRMapFull rm) 4 0 #[] <;> simp only [hrd] at hRm hround
     · cases hRm
     · split at hRm
@@ -1110,13 +1108,12 @@ private theorem parseRMap_encodeRMapFull_eq {rm rm' : RMap} {I0 L0 L1 L1' : Nat}
           exact hc1.1.2.symm.trans hc2.1.2
         · cases hround
       · cases hRm
-  subst hL1eq
-  exact ⟨rfl, Option.some.inj (hRm.symm.trans hround)⟩
+  subst hL1eq; exact ⟨rfl, Option.some.inj (hRm.symm.trans hround)⟩
 
 /-- `CecFrontDoor` sequential (`RMAP1`) bridge: symbolically eliminates BOTH gold AIGER and
 `RMAP1` parsing via `parseAigerSeq_encodeAigerSeq` + `parseRMap_encodeRMapFull` and delivers
 `TraceEquiv` between `m : WordModule` and parsed impl AIGER bytes `aig1Bs`. -/
-theorem wordSeq_traceEquiv_parsedAig_of_fdAccept {In Reg Out : List Nat}
+public theorem wordSeq_traceEquiv_parsedAig_of_fdAccept {In Reg Out : List Nat}
     (m : WordModule In Reg Out) (hwf : m.checkWf = true) {g0 : AigerSeq}
     (hc : compileWordToAigSeq m = some g0) (hO32 : Out.sum < 2 ^ 32)
     {rm : RMap} {L1 : Nat} (hrmWf : rm.Wf In.sum Reg.sum L1)
@@ -1137,19 +1134,17 @@ theorem wordSeq_traceEquiv_parsedAig_of_fdAccept {In Reg Out : List Nat}
           hIn hOut (rm.toRegCorr Reg.sum g1.L (hL1eq.symm ▸ hrmWf)).Rel := by
   obtain ⟨hg0, hI0, hL0, hO0, _, hcirc0⟩ := compileWordToAigSeq_sound m hwf hc
   obtain ⟨ga, g1, rm', _, hrm', hPa, hP1, hRm, _, hIeq, hOeq, _, _, hTe⟩ := hfd
-  rw [parseAigerSeq_encodeAigerSeq hg0 (by omega), Option.some.injEq] at hPa
+  rw [parseAigerSeq_encodeAigerSeq hg0 (hO0.symm ▸ hO32), Option.some.injEq] at hPa
   subst hPa
-  have hM := hg0.m_le; unfold AigerSeq.M at hM
-  obtain ⟨hL1eq, hrmEq⟩ := parseRMap_encodeRMapFull_eq (by rwa [hI0, hL0])
-    (by omega) (by omega) hL1 hNP hRm
+  obtain ⟨hL1eq, hrmEq⟩ := parseRMap_encodeRMapFull_aig hg0 (by rwa [hI0, hL0]) hL1 hNP hRm
   cases hrmEq
   exact ⟨g1, hP1, hL1eq, hIeq.symm.trans hI0, hOeq.symm.trans hO0,
-    traceEquiv_eq_left (hcirc0 rm.piConsts) (fun _ _ => regCorr_cast_both _ rfl) hTe⟩
+    traceEquiv_eq_both (hcirc0 rm.piConsts) rfl (fun _ _ => regCorr_cast_both _ rfl) hTe⟩
 
 /-- `CecFrontDoor19` bridge (`Aiger19` + `ResetCompat` → `TraceEquiv` from reset): symbolically
 eliminates `parseAiger19 (encodeAigerSeq g0)` and `parseRMap (encodeRMapFull rm)` and lifts via
 `Aiger19.traceEquiv_from_reset` to `TraceEquiv` with NO initial-state correspondence hypothesis! -/
-theorem wordSeq_traceEquiv_from_reset_of_fd19Accept {In Reg Out : List Nat}
+public theorem wordSeq_traceEquiv_from_reset_of_fd19Accept {In Reg Out : List Nat}
     (m : WordModule In Reg Out) (hwf : m.checkWf = true) {g0 : AigerSeq}
     (hc : compileWordToAigSeq m = some g0) (hO32 : Out.sum < 2 ^ 32)
     {rm : RMap} {L1 : Nat} (hrmWf : rm.Wf In.sum Reg.sum L1)
@@ -1174,15 +1169,13 @@ theorem wordSeq_traceEquiv_from_reset_of_fd19Accept {In Reg Out : List Nat}
           hIn hOut (fun _ _ => True) := by
   obtain ⟨hg0, hI0, hL0, hO0, _, hcirc0⟩ := compileWordToAigSeq_sound m hwf hc
   obtain ⟨h0, h1, rm', _, hrm', hP0, hP1, _, hC1, hRm, hRst, _, hIeq, hOeq, _, _, hTe⟩ := hfd19
-  rw [parseAiger19_encodeAigerSeq hg0 (by omega), Option.some.injEq] at hP0
+  rw [parseAiger19_encodeAigerSeq hg0 (hO0.symm ▸ hO32), Option.some.injEq] at hP0
   subst hP0
   dsimp only [Aiger19.ofSeq] at hRm hRst hIeq hOeq hrm' hTe
-  have hM := hg0.m_le; unfold AigerSeq.M at hM
-  obtain ⟨_, hrmEq⟩ := parseRMap_encodeRMapFull_eq (by rwa [hI0, hL0])
-    (by omega) (by omega) hL1 hNP hRm
+  obtain ⟨_, hrmEq⟩ := parseRMap_encodeRMapFull_aig hg0 (by rwa [hI0, hL0]) hL1 hNP hRm
   cases hrmEq
   exact ⟨h1, hP1, hC1, hRst, hIeq.symm.trans hI0, hOeq.symm.trans hO0,
-    traceEquiv_eq_left (hcirc0 rm.piConsts) (fun _ _ _ => trivial)
+    traceEquiv_eq_both (hcirc0 rm.piConsts) rfl (fun _ _ _ => trivial)
       (traceEquiv_from_reset hrm' hRst hTe)⟩
 
 /-! ## 6. `Arisca` (`SPEC_MITER` & Unsigned Multiplier) Bridges -/
@@ -1198,122 +1191,119 @@ private theorem boolListToNat_bits (xs : List Bool) (i : Nat) (hi : i < xs.lengt
     | succ k =>
       have hk : k < rest.length := by simpa using hi
       have hdiv : (b.toNat + 2 * boolListToNat rest) / 2 = boolListToNat rest := by
-        cases b <;> simp <;> omega
+        cases b <;> simp [Nat.add_mul_div_left _ _ (by decide : 0 < 2)]
       simpa only [boolListToNat, Nat.testBit_succ, List.getElem_cons_succ, hdiv,
         BitVec.getLsbD_ofNat, decide_eq_true hk, Bool.true_and] using ih k hk
 
 private theorem boolList_eq_of_bv_eq {w : Nat} {xs ys : List Bool}
     (hx : xs.length = w) (hy : ys.length = w)
-    (hbv : BitVec.ofNat w (boolListToNat xs) = BitVec.ofNat w (boolListToNat ys)) :
-    xs = ys :=
+    (hbv : BitVec.ofNat w (boolListToNat xs) = BitVec.ofNat w (boolListToNat ys)) : xs = ys :=
   List.ext_getElem (hx.trans hy.symm) fun i hi1 hi2 => by
     have h1 := boolListToNat_bits xs i hi1; have h2 := boolListToNat_bits ys i hi2
     rw [hx] at h1; rw [hy] at h2; rw [← h1, ← h2, hbv]
 
+private theorem buildAriscaMiterAiger_outs_bd {g0 g1 : AigerSeq}
+    (hwf0 : g0.Wf) (hwf1 : g1.Wf) (hI : g0.I = g1.I) (hL0 : g0.L = 0) (hL1 : g1.L = 0)
+    (hMax : g0.I + g0.A + g1.A ≤ aigerMaxM) :
+    ∀ j (hj : j < (g0.outs ++ g1.outs.map (shiftLit g0.I g0.A)).size),
+      (g0.outs ++ g1.outs.map (shiftLit g0.I g0.A))[j].toNat ≤
+        2 * (g0.I + 0 + (g0.A + g1.A)) + 1 := by
+  intro j hj; rw [Array.size_append, Array.size_map] at hj
+  by_cases hj0 : j < g0.outs.size
+  · have h := AigGrind.u32_lsr1_le_of_toNat_le (hwf0.outs_bd j hj0)
+    unfold AigerSeq.M at h; rw [hL0] at h; rw [Array.getElem_append_left hj0]
+    exact AigGrind.litWf_toNat_le
+      (Nat.lt_succ_of_le (Nat.le_trans h (Nat.add_le_add_left (Nat.le_add_right _ _) _)))
+  · have hge := Nat.le_of_not_lt hj0
+    have h := AigGrind.u32_lsr1_le_of_toNat_le
+      (hwf1.outs_bd (j - g0.outs.size) (Nat.sub_lt_left_of_lt_add hge hj))
+    unfold AigerSeq.M at h; rw [hL1, ← hI, Nat.add_zero] at h
+    have hlt := shiftLit_lt (a := g0.I) (s := g0.A) (b := g1.A)
+      (by rw [Nat.add_right_comm]; exact Nat.lt_succ_of_le h)
+      (u32_fit_of_le_aigerMaxM (Nat.add_right_comm g0.I g1.A g0.A ▸ hMax))
+    rw [Array.getElem_append_right hge, Array.getElem_map]
+    rw [Nat.add_comm g1.A g0.A, Nat.add_right_comm g0.I 1 (g0.A + g1.A)] at hlt
+    exact AigGrind.litWf_toNat_le (Nat.lt_of_lt_of_eq hlt (by rw [Nat.add_zero]))
+
 /-- Well-formedness and output agreement of `buildAriscaMiterAiger`. -/
-theorem buildAriscaMiterAiger_spec {g0 g1 gM : AigerSeq} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
+public theorem buildAriscaMiterAiger_spec {g0 g1 gM : AigerSeq} (hwf0 : g0.Wf) (hwf1 : g1.Wf)
     (hm : buildAriscaMiterAiger g0 g1 = some gM) :
     gM.Wf ∧ gM.L = 0 ∧ gM.I = g0.I ∧ g0.I = g1.I ∧ g0.L = 0 ∧ g1.L = 0 ∧
     g0.O = g1.O ∧ gM.O = g0.O + g0.O ∧
     (∀ iv : Nat → Bool, gM.evalComb iv = g0.evalComb iv ++ g1.evalComb iv) := by
-  unfold buildAriscaMiterAiger at hm
-  split at hm
+  unfold buildAriscaMiterAiger at hm; split at hm
   · next hcond =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
     rcases hcond with ⟨⟨⟨⟨hI, hL0⟩, hL1⟩, hO⟩, hMax⟩
     simp only [Option.some.injEq] at hm; subst hm
     have hg0A : g0.toAig.A = g0.I := by simp [AigerSeq.toAig, hL0]
-    have hg0N : g0.toAig.nodes.size = g0.A := hwf0.ands_sz
     have hg1A : g1.toAig.A = g1.I := by simp [AigerSeq.toAig, hL1]
+    have hg0N : g0.toAig.nodes.size = g0.A := hwf0.ands_sz
     have hg1N : g1.toAig.nodes.size = g1.A := hwf1.ands_sz
-    have hMax' : 2 * (g0.toAig.A + g0.toAig.nodes.size + g1.toAig.nodes.size) + 1 < 2 ^ 32 := by
-      unfold aigerMaxM at hMax; omega
     let mkGate : UInt32 × UInt32 → UInt32 × UInt32 := fun (r1, r0) =>
-      let s1 := shiftLit g0.I g0.A r1
-      let s0 := shiftLit g0.I g0.A r0
+      let s1 := shiftLit g0.I g0.A r1; let s0 := shiftLit g0.I g0.A r0
       if s1 > s0 then (s0, s1) else (s1, s0)
-    have hgate : ∀ p,
-        let s1 := shiftLit g0.toAig.A g0.toAig.nodes.size p.1
-        let s2 := shiftLit g0.toAig.A g0.toAig.nodes.size p.2
-        mkGate p = (s1, s2) ∨ mkGate p = (s2, s1) := fun (r1, r0) => by
-      dsimp only [mkGate]; rw [hg0A, hg0N]; split
-      · exact .inr rfl
-      · exact .inl rfl
-    obtain ⟨hext0, hwfAigM, hevR⟩ := shiftedMerge_props mkGate hgate
-      (AigerSeq.toAig_wf hwf0) (AigerSeq.toAig_wf hwf1) (by omega) hMax'
+    obtain ⟨hext0, hwfAigM, hevR⟩ := shiftedMerge_props mkGate (fun (r1, r0) => by
+        dsimp only [mkGate]; rw [hg0A, hg0N]; split; exact .inr rfl; exact .inl rfl)
+      (AigerSeq.toAig_wf hwf0) (AigerSeq.toAig_wf hwf1) (hg0A.trans (hI.trans hg1A.symm))
+      (u32_fit_of_le_aigerMaxM (by rwa [hg0A, hg0N, hg1N]))
     let gM' : AigerSeq := {
-      I := g0.I, L := 0, O := g0.O + g1.O, A := g0.A + g1.A,
-      latchNext := #[], latchReset := #[],
-      outs := g0.outs ++ g1.outs.map (shiftLit g0.I g0.A),
-      ands := g0.ands ++ g1.ands.map mkGate }
+      I := g0.I, L := 0, O := g0.O + g1.O, A := g0.A + g1.A, latchNext := #[], latchReset := #[],
+      outs := g0.outs ++ g1.outs.map (shiftLit g0.I g0.A), ands := g0.ands ++ g1.ands.map mkGate }
     have htoAigEq : gM'.toAig =
         { A := g0.toAig.A, nodes := g0.toAig.nodes ++ g1.toAig.nodes.map mkGate } := by
       simp [AigerSeq.toAig, gM', hL0]
     rw [← htoAigEq] at hext0 hwfAigM hevR
     have hwfM : gM'.Wf := by
-      refine ⟨by dsimp only [AigerSeq.M, gM']; unfold aigerMaxM at hMax; omega, rfl, rfl,
+      refine ⟨by simp only [AigerSeq.M, gM', Nat.add_zero]; rwa [← Nat.add_assoc], rfl, rfl,
         by simp [gM', hwf0.outs_sz, hwf1.outs_sz], by simp [gM', hwf0.ands_sz, hwf1.ands_sz],
-        (fun _ hi => by simp [gM'] at hi), fun j hj => ?_, fun j hj => ?_⟩
-      · simp only [gM', Array.size_append, Array.size_map, hwf0.outs_sz, hwf1.outs_sz] at hj
-        by_cases hj0 : j < g0.O
-        · have hj0' : j < g0.outs.size := by rw [hwf0.outs_sz]; exact hj0
-          have h := hwf0.outs_bd j hj0'
-          simp only [gM', Array.getElem_append_left hj0', AigerSeq.M] at h ⊢; omega
-        · have hge : g0.outs.size ≤ j := by rw [hwf0.outs_sz]; omega
-          have hj1 : j - g0.outs.size < g1.outs.size := by rw [hwf0.outs_sz, hwf1.outs_sz]; omega
-          have h := hwf1.outs_bd (j - g0.outs.size) hj1
-          have hlsr : (g1.outs[j - g0.outs.size] >>> 1).toNat ≤ g1.M := by
-            rw [AigGrind.u32_lsr1_toNat]; omega
-          have hnode := shiftLit_node g0.I g0.A g1.outs[j - g0.outs.size]
-            (by unfold AigerSeq.M at hlsr; omega)
-          rw [AigGrind.u32_lsr1_toNat] at hnode
-          simp only [gM', Array.getElem_append_right hge, Array.getElem_map, AigerSeq.M]
-          unfold AigerSeq.M at hlsr; split at hnode <;> omega
-      · have hwfJ := hwfAigM j hj
-        simp only [AigerSeq.toAig, gM', Nat.add_zero] at hwfJ ⊢
-        refine ⟨hwfJ.1, hwfJ.2, ?_⟩
-        by_cases hj0 : j < g0.ands.size
-        · simpa only [Array.getElem_append_left hj0] using (hwf0.ands_wf j hj0).2.2
-        · simp only [Array.getElem_append_right (Nat.le_of_not_lt hj0), Array.getElem_map, mkGate]
-          split
-          · exact Nat.le_of_lt ‹_›
-          · next hnot => exact Nat.le_of_not_lt hnot
-    refine ⟨hwfM, rfl, rfl, hI, hL0, hL1, hO, by dsimp [gM']; omega, fun iv => ?_⟩
+        (fun _ hi => by simp [gM'] at hi),
+        buildAriscaMiterAiger_outs_bd hwf0 hwf1 hI hL0 hL1 hMax, fun j hj => ?_⟩
+      have hwfJ := hwfAigM j hj; simp only [AigerSeq.toAig, gM', Nat.add_zero] at hwfJ ⊢
+      refine ⟨hwfJ.1, hwfJ.2, ?_⟩
+      by_cases hj0 : j < g0.ands.size
+      · simpa only [Array.getElem_append_left hj0] using (hwf0.ands_wf j hj0).2.2
+      · simp only [Array.getElem_append_right (Nat.le_of_not_lt hj0), Array.getElem_map, mkGate]
+        split <;> first | exact Nat.le_of_lt ‹_› | exact Nat.le_of_not_lt ‹_›
+    refine ⟨hwfM, rfl, rfl, hI, hL0, hL1, hO, congrArg (g0.O + ·) hO.symm, fun iv => ?_⟩
     change gM'.evalComb iv = g0.evalComb iv ++ g1.evalComb iv
     apply List.ext_getElem (by simp [AigerSeq.evalComb, gM'])
     intro j hj1 _
     let ρM := AigerSeq.aigEnv (fun i : Fin g0.I => iv i.val) (Bits.zero 0)
     have hρ0 : AigerSeq.aigEnv (fun i : Fin g0.I => iv i.val) (Bits.zero g0.L) = ρM :=
-      aigEnv_zero_reg (I1 := g0.I) rfl hL0 rfl (fun i => iv i.val) _ _
+      aigEnv_zero_reg rfl hL0 rfl (fun i => iv i.val) _ _
     have hρ1 : AigerSeq.aigEnv (fun i : Fin g1.I => iv i.val) (Bits.zero g1.L) = ρM :=
-      aigEnv_zero_reg (I1 := g1.I) hI.symm hL1 rfl (fun i => iv i.val) _ _
+      aigEnv_zero_reg hI.symm hL1 rfl (fun i => iv i.val) _ _
+    have hjM : j < gM'.outs.size := by
+      simp only [AigerSeq.evalComb, gM', List.length_ofFn] at hj1
+      rw [Array.size_append, Array.size_map, hwf0.outs_sz, hwf1.outs_sz]; exact hj1
     by_cases hj0 : j < g0.O
-    · have hj0s : j < g0.outs.size := by rw [hwf0.outs_sz]; exact hj0
-      have hjM : j < gM'.outs.size := by simp [gM', hwf0.outs_sz, hwf1.outs_sz]; omega
+    · have hj0s : j < g0.outs.size := hwf0.outs_sz ▸ hj0
       rw [List.getElem_append_left (by simp [AigerSeq.evalComb, hj0])]
       simp only [AigerSeq.evalComb, List.getElem_ofFn, AigerSeq.evalLit, hρ0, ρM,
-        AigGrind.aig_array_getD_eq_getElem hjM, AigGrind.aig_array_getD_eq_getElem hj0s]
-      simp only [gM', Array.getElem_append_left hj0s]
-      have hbd0 := hwf0.outs_bd j hj0s
+        AigGrind.aig_array_getD_eq_getElem hjM, AigGrind.aig_array_getD_eq_getElem hj0s,
+        gM', Array.getElem_append_left hj0s]
+      have hbd0 := AigGrind.u32_lsr1_le_of_toNat_le (hwf0.outs_bd j hj0s)
+      rw [AigerSeq.M, hL0, Nat.add_zero] at hbd0
       exact Aig.evalLit_extend_node hext0
-        (by rw [AigGrind.u32_lsr1_toNat, hg0A, hg0N]; unfold AigerSeq.M at hbd0; omega)
-    · have hj1s : j - g0.O < g1.outs.size := by
-        simp only [AigerSeq.evalComb, gM', List.length_ofFn] at hj1; rw [hwf1.outs_sz]; omega
-      have hjM : j < gM'.outs.size := by simp [gM', hwf0.outs_sz]; omega
-      have hgeS : g0.outs.size ≤ j := by rw [hwf0.outs_sz]; omega
-      rw [List.getElem_append_right (by simp [AigerSeq.evalComb]; omega)]
-      simp only [AigerSeq.evalComb, List.getElem_ofFn, AigerSeq.evalLit, List.length_ofFn, hρ1, ρM,
-        AigGrind.aig_array_getD_eq_getElem hjM, AigGrind.aig_array_getD_eq_getElem hj1s]
-      simp only [gM', Array.getElem_append_right hgeS, Array.getElem_map, hwf0.outs_sz]
-      have hbd1 := hwf1.outs_bd (j - g0.O) hj1s
-      rw [hg0A, hg0N] at hevR
-      exact hevR _ (by rw [AigGrind.u32_lsr1_toNat, hg1A, hg1N]; unfold AigerSeq.M at hbd1; omega)
+        (by rw [hg0A, hg0N, Nat.add_right_comm]; exact Nat.lt_succ_of_le hbd0)
+    · have hgeO := Nat.le_of_not_lt hj0
+      have hj1s : j - g0.O < g1.outs.size := by
+        simp only [AigerSeq.evalComb, gM', List.length_ofFn] at hj1
+        exact hwf1.outs_sz ▸ Nat.sub_lt_left_of_lt_add hgeO hj1
+      rw [List.getElem_append_right (by simpa [AigerSeq.evalComb] using hgeO)]
+      simp only [AigerSeq.evalComb, List.getElem_ofFn, AigerSeq.evalLit, List.length_ofFn,
+        hρ1, ρM, AigGrind.aig_array_getD_eq_getElem hjM,
+        AigGrind.aig_array_getD_eq_getElem hj1s, gM',
+        Array.getElem_append_right (hwf0.outs_sz ▸ hgeO), Array.getElem_map, hwf0.outs_sz]
+      have hbd1 := AigGrind.u32_lsr1_le_of_toNat_le (hwf1.outs_bd (j - g0.O) hj1s)
+      rw [AigerSeq.M, hL1, Nat.add_zero] at hbd1; rw [hg0A, hg0N] at hevR
+      exact hevR _ (by rw [hg1A, hg1N, Nat.add_right_comm]; exact Nat.lt_succ_of_le hbd1)
   · cases hm
 
 private theorem iv_of_bits_cast {I W : Nat} (hI : W = I) (b : Bits W) :
     (fun k => if hk : k < I then Bits.cast hI b ⟨k, hk⟩ else false) =
-    (fun k => if hk : k < W then b ⟨k, hk⟩ else false) := by
-  subst hI; rfl
+    (fun k => if hk : k < W then b ⟨k, hk⟩ else false) := by subst hI; rfl
 
 private theorem evalComb_cast_getD {g : AigerSeq} {W : Nat} (hI : W = g.I) (b : Bits W)
     (j : Fin g.O) :
@@ -1324,7 +1314,7 @@ private theorem evalComb_cast_getD {g : AigerSeq} {W : Nat} (hI : W = g.I) (b : 
 /-- `Arisca` `SPEC_MITER` (`spec = 2#32`) bridge for arbitrary combinational `WordCombModule` specs
 (including signed, unsigned, and mixed-width multipliers up to 128 bits): symbolically eliminates
 `Arisca.parseAig` via `arisca_parseAig_encodeAigerSeq`! -/
-theorem wordComb_eq_of_ariscaMiter {In : List Nat} {w : Nat}
+public theorem wordComb_eq_of_ariscaMiter {In : List Nat} {w : Nat}
     (m : WordCombModule In [w]) (hwf : m.checkWf = true) (hw : w ≤ 128)
     {g0 g1 gM : AigerSeq}
     (hc : compileWordToAigSeq m = some g0) (hg1 : g1.Wf)
@@ -1342,49 +1332,49 @@ theorem wordComb_eq_of_ariscaMiter {In : List Nat} {w : Nat}
   have hO1w : g1.O = w := hO01.symm.trans hO0w
   have hI1 : g1.I = In.sum := hI01.symm.trans hI0
   obtain ⟨ga, hPa, hProp⟩ := har
-  rw [arisca_parseAig_encodeAigerSeq hwfM hLM (by omega), Option.some.injEq] at hPa
+  rw [arisca_parseAig_encodeAigerSeq hwfM hLM (by
+      rw [hOM, hO0w]; exact Nat.lt_of_le_of_lt (Nat.add_le_add hw hw) (by decide)),
+    Option.some.injEq] at hPa
   subst hPa
-  simp only [ariscaCircuitProp, ↓reduceIte] at hProp
+  dsimp only [ariscaCircuitProp] at hProp; simp only [↓reduceIte] at hProp
   have hHalf : gM.toArisca.outs.length / 2 = w := by
-    simp [AigerSeq.toArisca, hwfM.outs_sz, hOM, hO0w]; omega
-  obtain ⟨hI', hL', _, hev⟩ := compileWordToAigSeq_eval_eq m hwf hc
+    simp only [AigerSeq.toArisca, List.length_map, Array.length_toList, hwfM.outs_sz, hOM, hO0w]
+    rw [← Nat.two_mul, Nat.mul_div_right _ (by decide)]
   refine ⟨hI1, hO1w, fun ins => ?_⟩
   let iv : Nat → Bool := fun k => if hk : k < In.sum then packBits ins ⟨k, hk⟩ else false
   have hSliceEq := hProp.2.2.2 iv
-  rw [hHalf, toArisca_outSlice gM hwfM hLM iv 0 w, toArisca_outSlice gM hwfM hLM iv w w,
-    hCombM iv] at hSliceEq
   have hLen0 : (g0.evalComb iv).length = w := by simp [AigerSeq.evalComb, hO0w]
   have hLen1 : (g1.evalComb iv).length = w := by simp [AigerSeq.evalComb, hO1w]
-  rw [List.drop_zero, ← hLen0, List.take_left, List.drop_left, hLen0, ← hLen1, List.take_length,
-    hLen1] at hSliceEq
-  have hListEq := boolList_eq_of_bv_eq hLen0 hLen1 hSliceEq
+  rw [hHalf, toArisca_outSlice gM hwfM hLM iv 0 w, toArisca_outSlice gM hwfM hLM iv w w,
+    hCombM iv, List.drop_zero, ← hLen0, List.take_left, List.drop_left, hLen0, ← hLen1,
+    List.take_length, hLen1] at hSliceEq
   apply packBits_injective; rw [packBits_unpackBits]; funext j
-  have hjw : j.val < w := by simpa using j.isLt
-  have hbitEq := congrArg (fun xs : List Bool => xs.getD j.val false) hListEq
-  have h1 := evalComb_cast_getD (g := g1) hI1.symm (packBits ins) ⟨j.val, by omega⟩
-  have h0 := evalComb_cast_getD (g := g0) hI'.symm (packBits ins) ⟨j.val, by omega⟩
-  have ho_j := congrFun (hev ins ()).2 ⟨j.val, by omega⟩
-  simp only [Bits.cast] at ho_j ⊢
+  have hjw : j.val < w := by simpa only [List.sum_cons, List.sum_nil, Nat.add_zero] using j.isLt
+  have hbitEq := congrArg (fun xs : List Bool => xs.getD j.val false)
+    (boolList_eq_of_bv_eq hLen0 hLen1 hSliceEq)
   change evalCombBits g1 (Bits.cast hI1.symm (packBits ins)) (j.cast hO1w.symm) = _
-  rw [show j.cast hO1w.symm = ⟨j.val, by omega⟩ from rfl, ← h1, ← hbitEq, h0]
-  unfold evalCombBits
-  rw [bits_eq_of_zero hL0 (Bits.zero g0.L) (Bits.cast hL'.symm (packBits ())), ho_j]
-  congr 1
+  rw [show j.cast hO1w.symm = ⟨j.val, hO1w ▸ hjw⟩ from rfl,
+    ← evalComb_cast_getD (g := g1) hI1.symm (packBits ins) ⟨j.val, hO1w ▸ hjw⟩, ← hbitEq,
+    evalComb_cast_getD (g := g0) hI0.symm (packBits ins) ⟨j.val, hO0w ▸ hjw⟩, evalCombBits]
+  simp only [aigEnv_zero_reg hI0 hL0 rfl _ _ (Bits.zero 0), AigerSeq.evalLit]
+  exact wordComb_aig_bit_eq m hwf hc ins j
 
 private theorem inWordL_false_range' (n : Nat) (iv : Nat → Bool) (off : Nat) :
-    ∀ (k s : Nat),
-      Arisca.inWordL false n iv off (List.range' s k) =
-        ((2 ^ s : Nat) : Int) * ((bitsToNat k fun i : Fin k => iv (off + s + i.val) : Nat) : Int)
+    ∀ (k s : Nat), Arisca.inWordL false n iv off (List.range' s k) =
+      ((2 ^ s : Nat) : Int) * ((bitsToNat k fun i : Fin k => iv (off + s + i.val) : Nat) : Int)
   | 0, _ => by simp [List.range', Arisca.inWordL, bitsToNat]
   | k + 1, s => by
     rw [List.range'_succ, Arisca.inWordL, inWordL_false_range' n iv off k (s + 1)]
+    have hidx : (fun i : Fin k => iv (off + (s + 1) + i.val)) =
+        (fun i : Fin k => iv (off + s + (i.val + 1))) := by
+      funext i; rw [← Nat.add_assoc off s 1, Nat.add_assoc, Nat.add_comm 1 i.val]
     simp only [Bool.false_eq_true, false_and, ↓reduceIte, bitsToNat, Nat.add_zero, Nat.pow_succ,
-      show (fun i : Fin k => iv (off + (s + 1) + i.val)) =
-        (fun i : Fin k => iv (off + s + (i.val + 1))) by funext; congr 1; omega]
+      hidx]
     rcases Bool.eq_false_or_eq_true (iv (off + s)) with hb | hb <;> simp only [hb]
     · simp only [Bool.toNat_true, ↓reduceIte]; push_cast
       rw [Int.mul_add, Int.mul_one, ← Int.mul_assoc]
-    · simp only [Bool.toNat_false, Bool.false_eq_true, ↓reduceIte]; push_cast; simp [Int.mul_assoc]
+    · simp only [Bool.toNat_false, Bool.false_eq_true, ↓reduceIte]; push_cast
+      simp [Int.mul_assoc]
 
 private theorem inWord_false_bv {w : Nat} (iv : Nat → Bool) (off : Nat) (v : BitVec w)
     (h : ∀ j < w, iv (off + j) = v.getLsbD j) :
@@ -1399,51 +1389,44 @@ private theorem inWord_false_bv {w : Nat} (iv : Nat → Bool) (off : Nat) (v : B
 /-- Direct `Arisca` unsigned-multiplier (`spec = 0#32`) bridge (zero miter needed!):
 proves that any combinational `AigerSeq` certified with `ariscaCircuitProp 0#32 g.toArisca`
 computes exact `BitVec` unsigned multiplication `(a.setWidth outW * b.setWidth outW, ())`. -/
-theorem wordMul_eq_of_ariscaUnsigned {w outW : Nat} {g : AigerSeq}
+public theorem wordMul_eq_of_ariscaUnsigned {w outW : Nat} {g : AigerSeq}
     (hwf : g.Wf) (hL : g.L = 0) (hI : g.I = w + w) (hO : g.O = outW)
     (har : ariscaCircuitProp 0#32 g.toArisca) :
     ∀ (a b : BitVec w),
       unpackBits (ws := [outW]) (Bits.cast hO
         (evalCombBits g (Bits.cast (by simp [hI]) (packBits (ws := [w, w]) (a, b, ()))))) =
         (a.setWidth outW * b.setWidth outW, ()) := by
-  simp only [ariscaCircuitProp, show (0#32 : BitVec 32) ≠ 2#32 by decide, ↓reduceIte] at har
+  dsimp only [ariscaCircuitProp] at har
+  simp only [show (0#32 : BitVec 32) ≠ 2#32 by decide, ↓reduceIte] at har
   intro a b
   let iv : Nat → Bool := fun k =>
     if hk : k < w + w then packBits (ws := [w, w]) (a, b, ()) ⟨k, by simp [hk]⟩ else false
   have hWord := har.2 iv
   rw [toArisca_outWord g hwf hL iv, show g.toArisca.outs.length = outW by
       simp [AigerSeq.toArisca, hwf.outs_sz, hO],
-    show g.toArisca.I / 2 = w by simp [AigerSeq.toArisca, hI]; omega,
+    show g.toArisca.I / 2 = w by rw [AigerSeq.toArisca, hI, ← Nat.two_mul]; simp,
     show decide ((0#32 : BitVec 32) = 1#32) = false by decide,
-    inWord_false_bv iv 0 a (fun j hj => by
-      dsimp [iv]; simp [show j < w + w by omega, packBits, hj]),
-    inWord_false_bv iv w b (fun j hj => by
-      dsimp [iv]; simp [show w + j < w + w by omega, packBits, show ¬(w + j < w) by omega, hj])]
+    inWord_false_bv iv 0 a fun j hj => by
+      simp [iv, Nat.lt_of_lt_of_le hj (Nat.le_add_right _ _), packBits, hj],
+    inWord_false_bv iv w b fun j hj => by
+      simp [iv, Nat.add_lt_add_left hj w, packBits, Nat.not_lt_of_ge (Nat.le_add_right w j), hj]]
     at hWord
   have hofInt : ∀ x : BitVec w, BitVec.ofInt outW (x.toNat : Int) = x.setWidth outW := fun x =>
-    BitVec.eq_of_toNat_eq (by
-      rw [BitVec.toNat_ofInt, BitVec.toNat_setWidth, ← Int.natCast_emod, Int.toNat_natCast])
+    BitVec.eq_of_toNat_eq <| by
+      rw [BitVec.toNat_ofInt, BitVec.toNat_setWidth, ← Int.natCast_emod, Int.toNat_natCast]
   rw [hofInt a, hofInt b] at hWord
   apply packBits_injective; rw [packBits_unpackBits]; funext j
   have hjo : j.val < outW := by simpa using j.isLt
   have h1 := evalComb_getD_eq_evalCombBits g
-    (Bits.cast (by simp [hI]) (packBits (ws := [w, w]) (a, b, ()))) ⟨j.val, by omega⟩
-  have hivEq : (fun k => if hk : k < g.I then
-      Bits.cast (by simp [hI]) (packBits (ws := [w, w]) (a, b, ())) ⟨k, hk⟩ else false) = iv := by
-    rw [iv_of_bits_cast (by simp [hI])]; funext k; dsimp only [iv]
-    by_cases hk : k < w + w <;> simp [hk]
-  rw [hivEq] at h1
+    (Bits.cast (by simp [hI]) (packBits (ws := [w, w]) (a, b, ()))) ⟨j.val, hO ▸ hjo⟩
+  rw [show (fun k => if hk : k < g.I then
+      Bits.cast (by simp [hI]) (packBits (ws := [w, w]) (a, b, ())) ⟨k, hk⟩ else false) = iv by
+    rw [iv_of_bits_cast (by simp [hI])]; funext k; by_cases hk : k < w + w <;> simp [iv, hk]]
+    at h1
   have hlenC : (g.evalComb iv).length = outW := by simp [AigerSeq.evalComb, hO]
-  have hbit := boolListToNat_bits (g.evalComb iv) j.val (by omega)
-  have hbitEq :
-      (BitVec.ofNat (g.evalComb iv).length (boolListToNat (g.evalComb iv))).getLsbD j.val =
-      (a.setWidth outW * b.setWidth outW).getLsbD j.val := by
-    rw [← hWord, BitVec.getLsbD_ofNat, BitVec.getLsbD_ofNat, hlenC]
-  change evalCombBits g _ ⟨j.val, by omega⟩ = _
-  rw [← h1, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some,
-    ← hbit, hbitEq]
-  simp only [packBits, hjo, ↓reduceDIte]
-
-end
+  have hbit := boolListToNat_bits (g.evalComb iv) j.val (hlenC.symm ▸ hjo)
+  change evalCombBits g _ ⟨j.val, hO ▸ hjo⟩ = _
+  rw [← h1, list_getD_eq_getElem (hlenC.symm ▸ hjo), ← hbit]
+  simp only [← hWord, BitVec.getLsbD_ofNat, hlenC, packBits, hjo, ↓reduceDIte]
 
 end LeanQbe.T.Examples.Quartz.Backend
