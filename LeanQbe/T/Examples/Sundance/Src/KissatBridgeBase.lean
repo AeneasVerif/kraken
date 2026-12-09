@@ -41,10 +41,38 @@ cpp0_header! "sundance_kissat_bridge.hpp" "
 namespace sundance::bv {
 
 static constexpr u64 BV_TRIVIAL_SAT_SENTINEL = 0x4256545249565341ULL;
+static constexpr u64 KB_BV_HDR_BYTES         = 128ULL;
 static constexpr u64 KISSAT_M6_EXT_BYTES     = 2304ULL;
 static constexpr u64 KISSAT_VALUES_OFF       = 64ULL;
 static constexpr u64 DEFAULT_SOLVE_FUEL      = 4000000ULL;
 static constexpr u32 SCPR_RES_MAGIC          = 0x52504353u; // \"SCPR\" LE
+
+struct KbBvHdr {
+  u64 work_base;
+  u64 work_end;
+  u64 prog_ptr;
+  u64 aig_ptr;
+  u64 ht_ptr;
+  u64 atom_base_ptr;
+  u64 slice_off_ptr;
+  u64 lits_ptr;
+  u64 marks_ptr;
+  u64 dimacs_start;
+  u32 n_vars;
+  u32 n_nodes;
+  u32 n_cwords;
+  u32 root_node;
+  u32 num_atoms;
+  u32 aig_len;
+  u32 aig_cap;
+  u32 ht_mask;
+  u32 lits_len;
+  u32 lits_cap;
+  u32 oom;
+  u32 dimacs_len;
+};
+
+static_assert(sizeof(KbBvHdr) == 128, \"KbBvHdr must match 128-byte Bitblast BVHdr\");
 
 static constexpr u32 NOP_STR_LIT             = 0x0007u;
 static constexpr u32 NOP_FORALL              = 0x00A0u;
@@ -79,14 +107,24 @@ struct LratCapCtx {
   u32 qhead;
   u32 dec_lvl;
   u32 learned_len;
+  u32 vmtf_head;
+  u32 vmtf_tail;
+  u32 vmtf_search;
+  u32 cur_stamp;
   u32 *cl_off;
   u32 *cl_len;
   i32 *lit_pool;
+  u32 *w_head;
+  u32 *w_next;
+  u32 *vmtf_prev;
+  u32 *vmtf_next;
+  u32 *vmtf_stamp;
   i8  *vals;       // 1..mv: 0 unassigned, 1 true, -1 false
+  i8  *phase;      // 1..mv: saved polarity (+1 or -1)
   u32 *var_lvl;    // 1..mv
   u32 *var_rsn;    // 1..mv: 0 decision, >0 clause id
   u8  *seen;       // 1..mv
-  u8  *res_d;      // 1..mv
+  u8  *res_d;      // 1..mv: 1 resolved at dec_lvl, 2 minimized
   i32 *trail;      // 0..mv
   i32 *learned;    // 0..mv
   u8  *prf_out;
@@ -127,16 +165,51 @@ struct LratCapCtx {
 
   inline void assign_lit(i32 lit, u32 lvl, u32 rsn) {
     u32 v = static_cast<u32>((lit > 0) ? lit : -lit);
-    vals[v] = (lit > 0) ? static_cast<i8>(1) : static_cast<i8>(-1);
+    i8 s = (lit > 0) ? static_cast<i8>(1) : static_cast<i8>(-1);
+    vals[v] = s;
+    phase[v] = s;
     var_lvl[v] = lvl;
     var_rsn[v] = rsn;
     trail[trail_len] = lit;
     trail_len = trail_len + 1u;
   }
+
+  inline void watch_add(i32 lit, u32 node) {
+    u32 li = (lit > 0) ? (static_cast<u32>(lit) << 1)
+                       : ((static_cast<u32>(-lit) << 1) | 1u);
+    w_next[node] = w_head[li];
+    w_head[li] = node;
+  }
+
+  inline void vmtf_bump(u32 v) {
+    if (v == 0u || v > mv) { return; }
+    if (v == vmtf_head) {
+      cur_stamp = cur_stamp + 1u;
+      vmtf_stamp[v] = cur_stamp;
+      return;
+    }
+    u32 p = vmtf_prev[v];
+    u32 n = vmtf_next[v];
+    if (p != 0u) { vmtf_next[p] = n; }
+    if (n != 0u) { vmtf_prev[n] = p; } else { vmtf_tail = p; }
+    vmtf_prev[v] = 0u;
+    vmtf_next[v] = vmtf_head;
+    if (vmtf_head != 0u) { vmtf_prev[vmtf_head] = v; }
+    vmtf_head = v;
+    if (vmtf_tail == 0u) { vmtf_tail = v; }
+    cur_stamp = cur_stamp + 1u;
+    vmtf_stamp[v] = cur_stamp;
+    if (vals[v] == static_cast<i8>(0)) { vmtf_search = v; }
+  }
 };
 
 static inline u32 abs_lit32(i32 lit) {
   return static_cast<u32>((lit > 0) ? lit : -lit);
+}
+
+static inline u32 lit_watch_idx(i32 lit) {
+  return (lit > 0) ? (static_cast<u32>(lit) << 1)
+                   : ((static_cast<u32>(-lit) << 1) | 1u);
 }
 
 static inline bool is_ascii_ws(u8 c) {
@@ -236,36 +309,106 @@ bool parse_dimacs_for_lrat(LratCapCtx & g, const u8 *cnf, u64 cnf_len) {
   return true;
 }
 
+static optional<u64> peek_dimacs_hdr(const u8 *cnf, u64 cnf_len) {
+  u64 pos = skip_dimacs_ws(cnf, 0ULL, cnf_len);
+  if (pos + 6ULL > cnf_len || cnf[pos] != 112u) { return std::nullopt; }
+  pos = pos + 1ULL;
+  while (pos < cnf_len && is_ascii_ws(cnf[pos])) { pos = pos + 1ULL; }
+  if (pos + 3ULL > cnf_len || cnf[pos] != 99u || cnf[pos + 1ULL] != 110u ||
+      cnf[pos + 2ULL] != 102u) {
+    return std::nullopt;
+  }
+  pos = pos + 3ULL;
+  while (pos < cnf_len && is_ascii_ws(cnf[pos])) { pos = pos + 1ULL; }
+  if (pos >= cnf_len || cnf[pos] < 48u || cnf[pos] > 57u) { return std::nullopt; }
+  u64 mv = 0ULL;
+  while (pos < cnf_len && cnf[pos] >= 48u && cnf[pos] <= 57u) {
+    mv = mv * 10ULL + static_cast<u64>(cnf[pos] - 48u);
+    if (mv > 262144ULL) { return std::nullopt; }
+    pos = pos + 1ULL;
+  }
+  while (pos < cnf_len && is_ascii_ws(cnf[pos])) { pos = pos + 1ULL; }
+  if (pos >= cnf_len || cnf[pos] < 48u || cnf[pos] > 57u) { return std::nullopt; }
+  u64 nc = 0ULL;
+  while (pos < cnf_len && cnf[pos] >= 48u && cnf[pos] <= 57u) {
+    nc = nc * 10ULL + static_cast<u64>(cnf[pos] - 48u);
+    if (nc > 262144ULL) { return std::nullopt; }
+    pos = pos + 1ULL;
+  }
+  return optional<u64>::some((mv << 32) | nc);
+}
+
+static void lrat_backtrack_to(LratCapCtx & g, u32 bt_lvl) {
+  while (g.trail_len > 0u) {
+    i32 top_lit = g.trail[g.trail_len - 1u];
+    u32 tv = abs_lit32(top_lit);
+    if (g.var_lvl[tv] <= bt_lvl) { break; }
+    g.vals[tv] = static_cast<i8>(0);
+    g.var_lvl[tv] = 0u;
+    g.var_rsn[tv] = 0u;
+    if (g.vmtf_search == 0u || g.vmtf_stamp[tv] > g.vmtf_stamp[g.vmtf_search]) {
+      g.vmtf_search = tv;
+    }
+    g.trail_len = g.trail_len - 1u;
+  }
+  g.qhead = g.trail_len;
+  g.dec_lvl = bt_lvl;
+}
+
 u32 lrat_bcp(LratCapCtx & g) {
-  while (true) {
-    bool prop_any = false;
-    for (u32 cid = 1u; cid < g.next_cid; cid = cid + 1u) {
+  while (g.qhead < g.trail_len) {
+    i32 p = g.trail[g.qhead];
+    g.qhead = g.qhead + 1u;
+    i32 flit = -p;
+    u32 fli = lit_watch_idx(flit);
+    u32 node = g.w_head[fli];
+    g.w_head[fli] = 0u;
+    u32 confl = 0u;
+    while (node != 0u) {
+      u32 nxt = g.w_next[node];
+      if (confl != 0u) {
+        g.w_next[node] = g.w_head[fli];
+        g.w_head[fli] = node;
+        node = nxt;
+        continue;
+      }
+      u32 cid = node >> 1;
+      u32 slot = node & 1u;
       u32 off = g.cl_off[cid];
       u32 len = g.cl_len[cid];
-      bool sat = false;
-      u32 open_cnt = 0u;
-      i32 open_lit = 0;
-      for (u32 k = 0u; k < len; k = k + 1u) {
-        i32 lit = g.lit_pool[off + k];
-        i8 lv = g.lit_val(lit);
-        if (lv > static_cast<i8>(0)) {
-          sat = true;
+      i32 other = g.lit_pool[off + (1u - slot)];
+      i8 oval = g.lit_val(other);
+      if (oval > static_cast<i8>(0)) {
+        g.w_next[node] = g.w_head[fli];
+        g.w_head[fli] = node;
+        node = nxt;
+        continue;
+      }
+      bool moved = false;
+      for (u32 k = 2u; k < len; k = k + 1u) {
+        i32 cand = g.lit_pool[off + k];
+        if (g.lit_val(cand) >= static_cast<i8>(0)) {
+          g.lit_pool[off + slot] = cand;
+          g.lit_pool[off + k] = flit;
+          g.watch_add(cand, node);
+          moved = true;
           break;
         }
-        if (lv == static_cast<i8>(0)) {
-          open_cnt = open_cnt + 1u;
-          open_lit = lit;
+      }
+      if (!moved) {
+        g.w_next[node] = g.w_head[fli];
+        g.w_head[fli] = node;
+        if (oval < static_cast<i8>(0)) {
+          confl = cid;
+        } else {
+          g.assign_lit(other, g.dec_lvl, cid);
         }
       }
-      if (sat) { continue; }
-      if (open_cnt == 0u) { return cid; }
-      if (open_cnt == 1u) {
-        g.assign_lit(open_lit, g.dec_lvl, cid);
-        prop_any = true;
-      }
+      node = nxt;
     }
-    if (!prop_any) { return 0u; }
+    if (confl != 0u) { return confl; }
   }
+  return 0u;
 }
 
 bool lrat_analyze_and_emit(LratCapCtx & g, u32 confl_cid) {
@@ -311,6 +454,7 @@ bool lrat_analyze_and_emit(LratCapCtx & g, u32 confl_cid) {
     u32 v = abs_lit32(g.lit_pool[coff + k]);
     if (g.seen[v] == 0u) {
       g.seen[v] = 1u;
+      g.vmtf_bump(v);
       if (g.var_lvl[v] == g.dec_lvl) { open_d = open_d + 1u; }
     }
   }
@@ -335,12 +479,59 @@ bool lrat_analyze_and_emit(LratCapCtx & g, u32 confl_cid) {
         u32 qv = abs_lit32(g.lit_pool[roff + j]);
         if (g.seen[qv] == 0u) {
           g.seen[qv] = 1u;
+          g.vmtf_bump(qv);
           if (g.var_lvl[qv] == g.dec_lvl) { open_d = open_d + 1u; }
         }
       }
     }
   }
   if (uip_lit == 0) { return false; }
+  g.learned[0] = -uip_lit;
+  g.learned_len = 1u;
+  u32 bt_lvl = 0u;
+  u32 bt_idx = 1u;
+  for (u32 t = 0u; t < g.trail_len; t = t + 1u) {
+    i32 tlit = g.trail[t];
+    u32 v = abs_lit32(tlit);
+    u32 lv = g.var_lvl[v];
+    if (g.seen[v] != 0u && lv > 0u && lv < g.dec_lvl) {
+      u32 rsn = g.var_rsn[v];
+      bool red = false;
+      if (rsn != 0u) {
+        red = true;
+        u32 roff = g.cl_off[rsn];
+        u32 rlen = g.cl_len[rsn];
+        for (u32 j = 0u; j < rlen; j = j + 1u) {
+          u32 qv = abs_lit32(g.lit_pool[roff + j]);
+          if (qv != v && g.var_lvl[qv] != 0u && g.seen[qv] == 0u) {
+            red = false;
+            break;
+          }
+        }
+        if (red) {
+          g.res_d[v] = 2u;
+          for (u32 j = 0u; j < rlen; j = j + 1u) {
+            u32 qv = abs_lit32(g.lit_pool[roff + j]);
+            if (g.var_lvl[qv] == 0u) { g.seen[qv] = 1u; }
+          }
+        }
+      }
+      if (!red) {
+        u32 idx = g.learned_len;
+        g.learned[idx] = -tlit;
+        g.learned_len = idx + 1u;
+        if (lv > bt_lvl) {
+          bt_lvl = lv;
+          bt_idx = idx;
+        }
+      }
+    }
+  }
+  if (g.learned_len >= 2u && bt_idx != 1u) {
+    i32 tmp = g.learned[1];
+    g.learned[1] = g.learned[bt_idx];
+    g.learned[bt_idx] = tmp;
+  }
   u32 zt = g.trail_len;
   while (zt > 0u) {
     zt = zt - 1u;
@@ -352,19 +543,6 @@ bool lrat_analyze_and_emit(LratCapCtx & g, u32 confl_cid) {
         u32 qv = abs_lit32(g.lit_pool[roff + j]);
         if (g.var_lvl[qv] == 0u) { g.seen[qv] = 1u; }
       }
-    }
-  }
-  g.learned[0] = -uip_lit;
-  g.learned_len = 1u;
-  u32 bt_lvl = 0u;
-  for (u32 t = 0u; t < g.trail_len; t = t + 1u) {
-    i32 tlit = g.trail[t];
-    u32 v = abs_lit32(tlit);
-    u32 lv = g.var_lvl[v];
-    if (g.seen[v] != 0u && lv > 0u && lv < g.dec_lvl) {
-      g.learned[g.learned_len] = -tlit;
-      g.learned_len = g.learned_len + 1u;
-      if (lv > bt_lvl) { bt_lvl = lv; }
     }
   }
   if (g.next_cid >= g.max_clauses ||
@@ -384,40 +562,105 @@ bool lrat_analyze_and_emit(LratCapCtx & g, u32 confl_cid) {
     u32 v = abs_lit32(g.trail[t]);
     u32 rsn = g.var_rsn[v];
     if (rsn == 0u) { continue; }
-    if ((g.var_lvl[v] == 0u && g.seen[v] != 0u) ||
-        (g.var_lvl[v] == g.dec_lvl && g.res_d[v] != 0u)) {
+    if ((g.var_lvl[v] == 0u && g.seen[v] != 0u) || g.res_d[v] != 0u) {
       g.emit_leb128(static_cast<u64>(rsn) << 1);
     }
   }
   g.emit_leb128(static_cast<u64>(confl_cid) << 1);
   g.emit_byte(0u);
   if (g.oom != 0u) { return false; }
-  g.cl_off[new_cid] = g.pool_len;
+  u32 loff = g.pool_len;
+  g.cl_off[new_cid] = loff;
   g.cl_len[new_cid] = g.learned_len;
   for (u32 j = 0u; j < g.learned_len; j = j + 1u) {
-    g.lit_pool[g.pool_len + j] = g.learned[j];
+    g.lit_pool[loff + j] = g.learned[j];
   }
-  g.pool_len = g.pool_len + g.learned_len;
-  while (g.trail_len > 0u) {
-    i32 top_lit = g.trail[g.trail_len - 1u];
-    u32 tv = abs_lit32(top_lit);
-    if (g.var_lvl[tv] <= bt_lvl) { break; }
-    g.vals[tv] = static_cast<i8>(0);
-    g.var_lvl[tv] = 0u;
-    g.var_rsn[tv] = 0u;
-    g.trail_len = g.trail_len - 1u;
+  g.pool_len = loff + g.learned_len;
+  if (g.learned_len >= 2u) {
+    g.watch_add(g.lit_pool[loff], new_cid << 1);
+    g.watch_add(g.lit_pool[loff + 1u], (new_cid << 1) | 1u);
   }
-  g.dec_lvl = bt_lvl;
+  lrat_backtrack_to(g, bt_lvl);
   g.assign_lit(-uip_lit, bt_lvl, new_cid);
   return true;
+}
+
+static u32 lrat_luby_u32(u32 i) {
+  u32 k = 1u;
+  while (k < (1u << 30) && (k << 1) - 1u < i) { k = k << 1; }
+  while (i != (k << 1) - 1u) {
+    if (i >= k) { i = i - (k - 1u); }
+    k = k >> 1;
+  }
+  return k;
+}
+
+static u32 lrat_init_watches(LratCapCtx & g) {
+  for (u32 v = 0u; v <= g.mv; v = v + 1u) {
+    g.vals[v] = static_cast<i8>(0);
+    g.phase[v] = static_cast<i8>(-1);
+    g.var_lvl[v] = 0u;
+    g.var_rsn[v] = 0u;
+    g.seen[v] = 0u;
+  }
+  u32 wlim = 2u * g.mv + 2u;
+  for (u32 i = 0u; i <= wlim; i = i + 1u) { g.w_head[i] = 0u; }
+  g.vmtf_head = g.mv;
+  g.vmtf_tail = (g.mv > 0u) ? 1u : 0u;
+  g.vmtf_search = g.mv;
+  g.cur_stamp = g.mv;
+  for (u32 v = 1u; v <= g.mv; v = v + 1u) {
+    g.vmtf_prev[v] = (v < g.mv) ? (v + 1u) : 0u;
+    g.vmtf_next[v] = (v > 1u) ? (v - 1u) : 0u;
+    g.vmtf_stamp[v] = v;
+  }
+  g.trail_len = 0u;
+  g.qhead = 0u;
+  g.dec_lvl = 0u;
+  for (u32 cid = 1u; cid <= g.nc; cid = cid + 1u) {
+    u32 off = g.cl_off[cid];
+    u32 len = g.cl_len[cid];
+    bool taut = false;
+    u32 wlen = 0u;
+    for (u32 k = 0u; k < len; k = k + 1u) {
+      i32 lit = g.lit_pool[off + k];
+      u32 v = abs_lit32(lit);
+      u8 tag = (lit > 0) ? 1u : 2u;
+      if (g.seen[v] == tag) { continue; }
+      if (g.seen[v] != 0u) { taut = true; break; }
+      g.seen[v] = tag;
+      g.lit_pool[off + wlen] = lit;
+      wlen = wlen + 1u;
+    }
+    for (u32 k = 0u; k < wlen; k = k + 1u) {
+      g.seen[abs_lit32(g.lit_pool[off + k])] = 0u;
+    }
+    if (taut) { continue; }
+    g.cl_len[cid] = wlen;
+    if (wlen == 0u) { return cid; }
+    if (wlen == 1u) {
+      i32 l0 = g.lit_pool[off];
+      i8 lv = g.lit_val(l0);
+      if (lv < static_cast<i8>(0)) { return cid; }
+      if (lv == static_cast<i8>(0)) { g.assign_lit(l0, 0u, cid); }
+    } else {
+      g.watch_add(g.lit_pool[off], cid << 1);
+      g.watch_add(g.lit_pool[off + 1u], (cid << 1) | 1u);
+    }
+  }
+  return 0u;
 }
 
 u64 capture_binary_lrat_fueled(const u8 *cnf_ptr, u64 cnf_len,
                                u8 *prf_out, u64 prf_cap_and_fuel,
                                u8 *work_ptr, u64 work_cap) {
   u64 prf_cap = prf_cap_and_fuel & 0xFFFFFFFFULL;
-  u32 max_steps = static_cast<u32>(prf_cap_and_fuel >> 32);
-  if (max_steps == 0u) { max_steps = 262144u; }
+  u32 max_confls = static_cast<u32>(prf_cap_and_fuel >> 32);
+  if (max_confls == 0u) { max_confls = 262144u; }
+  auto hdr_opt = peek_dimacs_hdr(cnf_ptr, cnf_len);
+  if (!hdr_opt.has_value()) { return 0ULL; }
+  u32 hdr_mv = static_cast<u32>(hdr_opt.value_unchecked() >> 32);
+  u32 hdr_nc = static_cast<u32>(hdr_opt.value_unchecked() & 0xFFFFFFFFULL);
   u64 waddr = reinterpret_cast<u64>(work_ptr);
   u64 pad = (8ULL - (waddr & 7ULL)) & 7ULL;
   if (work_cap < pad + static_cast<u64>(sizeof(LratCapCtx)) + 2048ULL) { return 0ULL; }
@@ -425,51 +668,75 @@ u64 capture_binary_lrat_fueled(const u8 *cnf_ptr, u64 cnf_len,
   u64 avail = work_cap - pad;
   LratCapCtx *g = reinterpret_cast<LratCapCtx *>(wbase);
   u64 off = align8_u64(static_cast<u64>(sizeof(LratCapCtx)));
-  u32 max_v = 4096u;
-  u32 max_c = 16384u;
-  u64 v_i8_b  = align8_u64(static_cast<u64>(max_v + 2u));
-  u64 v_u32_b = align8_u64(static_cast<u64>(max_v + 2u) * 4ULL);
+  u64 v_i8_b  = align8_u64(static_cast<u64>(hdr_mv + 2u));
+  u64 v_u32_b = align8_u64(static_cast<u64>(hdr_mv + 2u) * 4ULL);
+  u64 w_hd_b  = align8_u64(static_cast<u64>(2u * hdr_mv + 4u) * 4ULL);
+  u64 vfixed  = off + 4ULL * v_i8_b + 7ULL * v_u32_b + w_hd_b;
+  if (avail <= vfixed + 1024ULL) { return 0ULL; }
+  u64 rem = avail - vfixed;
+  u64 max_c64 = rem >> 5;
+  if (max_c64 > 262144ULL) { max_c64 = 262144ULL; }
+  if (max_c64 <= static_cast<u64>(hdr_nc) + 16ULL) { max_c64 = rem / 24ULL; }
+  if (max_c64 <= static_cast<u64>(hdr_nc) + 3ULL) { return 0ULL; }
+  u32 max_c = static_cast<u32>(max_c64);
   u64 c_u32_b = align8_u64(static_cast<u64>(max_c) * 4ULL);
-  u64 fixed = off + 3ULL * v_i8_b + 4ULL * v_u32_b + 2ULL * c_u32_b;
-  if (avail <= fixed || avail - fixed < 1024ULL) { return 0ULL; }
-  g->vals     = reinterpret_cast<i8 *>(wbase + off);  off = off + v_i8_b;
-  g->seen     = wbase + off;                          off = off + v_i8_b;
-  g->res_d    = wbase + off;                          off = off + v_i8_b;
-  g->var_lvl  = reinterpret_cast<u32 *>(wbase + off); off = off + v_u32_b;
-  g->var_rsn  = reinterpret_cast<u32 *>(wbase + off); off = off + v_u32_b;
-  g->trail    = reinterpret_cast<i32 *>(wbase + off); off = off + v_u32_b;
-  g->learned  = reinterpret_cast<i32 *>(wbase + off); off = off + v_u32_b;
-  g->cl_off   = reinterpret_cast<u32 *>(wbase + off); off = off + c_u32_b;
-  g->cl_len   = reinterpret_cast<u32 *>(wbase + off); off = off + c_u32_b;
-  g->lit_pool = reinterpret_cast<i32 *>(wbase + off);
-  g->pool_cap = static_cast<u32>((avail - off) >> 2);
+  u64 wn_b    = align8_u64(static_cast<u64>(2u * max_c + 2u) * 4ULL);
+  if (rem <= 2ULL * c_u32_b + wn_b + 512ULL) { return 0ULL; }
+  g->vals       = reinterpret_cast<i8 *>(wbase + off);  off = off + v_i8_b;
+  g->phase      = reinterpret_cast<i8 *>(wbase + off);  off = off + v_i8_b;
+  g->seen       = wbase + off;                          off = off + v_i8_b;
+  g->res_d      = wbase + off;                          off = off + v_i8_b;
+  g->var_lvl    = reinterpret_cast<u32 *>(wbase + off); off = off + v_u32_b;
+  g->var_rsn    = reinterpret_cast<u32 *>(wbase + off); off = off + v_u32_b;
+  g->trail      = reinterpret_cast<i32 *>(wbase + off); off = off + v_u32_b;
+  g->learned    = reinterpret_cast<i32 *>(wbase + off); off = off + v_u32_b;
+  g->vmtf_prev  = reinterpret_cast<u32 *>(wbase + off); off = off + v_u32_b;
+  g->vmtf_next  = reinterpret_cast<u32 *>(wbase + off); off = off + v_u32_b;
+  g->vmtf_stamp = reinterpret_cast<u32 *>(wbase + off); off = off + v_u32_b;
+  g->w_head     = reinterpret_cast<u32 *>(wbase + off); off = off + w_hd_b;
+  g->cl_off     = reinterpret_cast<u32 *>(wbase + off); off = off + c_u32_b;
+  g->cl_len     = reinterpret_cast<u32 *>(wbase + off); off = off + c_u32_b;
+  g->w_next     = reinterpret_cast<u32 *>(wbase + off); off = off + wn_b;
+  g->lit_pool   = reinterpret_cast<i32 *>(wbase + off);
+  g->pool_cap   = static_cast<u32>((avail - off) >> 2);
   g->max_clauses = max_c;
   g->prf_out = prf_out;
   g->prf_pos = 0ULL;
   g->prf_cap = prf_cap;
   g->oom = 0u;
-  if (!parse_dimacs_for_lrat(*g, cnf_ptr, cnf_len) || g->mv > max_v) { return 0ULL; }
-  for (u32 v = 0u; v <= g->mv; v = v + 1u) {
-    g->vals[v] = static_cast<i8>(0);
-    g->var_lvl[v] = 0u;
-    g->var_rsn[v] = 0u;
+  if (!parse_dimacs_for_lrat(*g, cnf_ptr, cnf_len) || g->mv != hdr_mv || g->nc != hdr_nc) {
+    return 0ULL;
   }
-  g->trail_len = 0u;
-  g->dec_lvl = 0u;
-  for (u32 step = 0u; step < max_steps; step = step + 1u) {
+  u32 init_confl = lrat_init_watches(*g);
+  if (init_confl != 0u) {
+    return lrat_analyze_and_emit(*g, init_confl) ? g->prf_pos : 0ULL;
+  }
+  u32 confls = 0u;
+  u32 luby_idx = 1u;
+  u32 next_restart = 64u;
+  while (confls < max_confls) {
     u32 confl = lrat_bcp(*g);
     if (confl != 0u) {
+      confls = confls + 1u;
       bool was_lvl0 = (g->dec_lvl == 0u);
       if (!lrat_analyze_and_emit(*g, confl)) { return 0ULL; }
       if (was_lvl0) { return g->prf_pos; }
-    } else {
-      u32 pick = 0u;
-      for (u32 v = 1u; v <= g->mv; v = v + 1u) {
-        if (g->vals[v] == static_cast<i8>(0)) { pick = v; break; }
+      if (confls >= next_restart) {
+        luby_idx = luby_idx + 1u;
+        next_restart = confls + 64u * lrat_luby_u32(luby_idx);
+        lrat_backtrack_to(*g, 0u);
       }
+    } else {
+      u32 pick = g->vmtf_search;
+      while (pick != 0u && g->vals[pick] != static_cast<i8>(0)) {
+        pick = g->vmtf_next[pick];
+      }
+      g->vmtf_search = pick;
       if (pick == 0u) { return 0ULL; }
       g->dec_lvl = g->dec_lvl + 1u;
-      g->assign_lit(static_cast<i32>(pick), g->dec_lvl, 0u);
+      i32 dlit = (g->phase[pick] > static_cast<i8>(0))
+                     ? static_cast<i32>(pick) : -static_cast<i32>(pick);
+      g->assign_lit(dlit, g->dec_lvl, 0u);
     }
   }
   return 0ULL;
