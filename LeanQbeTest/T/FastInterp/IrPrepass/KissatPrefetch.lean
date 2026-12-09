@@ -89,13 +89,33 @@ private theorem kissatOptDualNoInl_opaque_inst {prog : Prog}
   let ks := planFor kissatFiPlan "kitten_solve"
   let km := planFor kissatFiPlan "kissat_minimize_literal"
   let ksb := planFor kissatFiPlan "kissat_shrink_block"
+  let kbt := planFor kissatFiPlan "kissat_backtrack_without_updating_phases"
+  let kba := planFor kissatFiPlan "kissat_bump_analyzed"
+  let kdu := planFor kissatFiPlan "kissat_deduce_first_uip_clause"
+  let knc := planFor kissatFiPlan "kissat_new_clause"
+  let kpc := planFor kissatFiPlan "kissat_parse_clause"
+  let kfu := planFor kissatFiPlan "f64u_from_u64"
+  let krp := planFor kissatFiPlan "f64u_round_pack"
+  !(kissatFiPlan.any fun (_, cs) => cs.contains "f64u_add") &&
+  !(ks.contains "kitten_propagate") &&
+  ka.contains "kitten_add_ticks" &&
   ka.contains "kitten_move_to_front" &&
-  ka.contains "kitten_watch_clause" &&
-  ka.contains "kitten_backtrack" &&
-  ks.contains "kitten_propagate" &&
+  ka.contains "kitten_assign" &&
+  ka.contains "kitten_analyze_clause" &&
   ks.contains "kitten_analyze" &&
+  ks.contains "kitten_assign" &&
+  ks.contains "kitten_analyze_clause" &&
   km.contains "kissat_minimize_mark" &&
   ksb.contains "kissat_shrink_lower_literal" &&
+  kbt.contains "kissat_push_heap" &&
+  kba.contains "kissat_bump_variable" &&
+  kba.contains "kissat_move_to_front" &&
+  kdu.contains "kissat_analyze_reason" &&
+  knc.contains "kissat_mark_added_literal" &&
+  knc.contains "kissat_push_watch" &&
+  kpc.contains "kissat_activate_literal" &&
+  kfu.contains "f64u_msb64" &&
+  !(krp.contains "f64u_msb64") &&
   (kissatFiPlan.map Prod.fst).eraseDups == kissatFiPlan.map Prod.fst
 
 /-! ## Synthetic `.prefetch` in `419`-Fn `KissatFi` (`0` Traps, Raw & Prepass) -/

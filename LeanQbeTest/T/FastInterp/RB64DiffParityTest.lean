@@ -655,7 +655,7 @@ private def stageCecMod : Module :=
       diffParity6 db "cec_check_fi" (cecFiInput1 ByteArray.empty) ByteArray.empty 4096 200000
         (some 0)
 
--- Suite 8: Kissat (`stageKissatMod`, `coldOp255: 147 -> 21`, UNSAT `20` & SAT `10`)
+-- Suite 8: Kissat (`stageKissatMod`, `coldOp255: 88 -> 21`, UNSAT `20` & SAT `10`)
 private def stageKissatMod : Module :=
   fiPrepassPar kissatFiPlan kissatFiMod
 
@@ -672,7 +672,7 @@ private def stageKissatMod : Module :=
       db.cRb.stdSubops.getD 6 0 == 9 &&
       db.cRb.stdSubops.getD 7 0 == 1 &&
       db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
-      db.cRb.coldOp255 < 30 && db.cFi.coldOp255 > 140 &&
+      db.cRb.coldOp255 < 30 && db.cFi.coldOp255 > 80 &&
       db.cRb.superSkipDead > 800 && db.cRb.amodeWords ≥ db.cFi.amodeWords &&
       diffParity6 db "kissat_solve_fi" bsUnsat ByteArray.empty 65536 500000 (some 20) &&
       diffParity6 db "kissat_solve_fi" bsSat ByteArray.empty 65536 500000 (some 10)

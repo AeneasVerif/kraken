@@ -20,8 +20,8 @@ SAT+UNSAT Kissat (`kissatFiMod`), with **zero** kernel unfolding of `kissatFiMod
 **zero** solver re-proof, and **zero** TCB change (`<= std3`):
 
 * `kissatFiOptDualModOf`: parametric `fiPrepass plan (kissatFiModOfDual P)`.
-* `kissatFiOptDualMod`: concrete `fiPrepass fullPlan kissatFiMod` (inlines Kissat internals via
-  `fullPlan` while preserving `kissat_solve_fi` as the base-0 entry).
+* `kissatFiOptDualMod`: concrete `fiPrepass kissatFiPlan kissatFiMod` (inlines Kissat internals
+  via `kissatFiPlan` while preserving `kissat_solve_fi` as the base-0 entry).
 * `mkKissatFiOptDualNoInlMod`: lazy builder for `fiPrepassNoInl kissatFiMod`.
 * `kissatFiOptDual_verified6` / `kissatFiOptDual_runFastInterpRc_sound` /
   `kissatFiOptDual_runFastInterpWith_sound`: concrete end-to-end dual SAT+UNSAT soundness
@@ -102,25 +102,38 @@ preserving `base` order so `planFor` finds the merged callee list on the first m
   let newCallers := dedupSyms [] ((extra.map Prod.fst).filter fun k => !baseSyms.contains k)
   mergedBase ++ newCallers.map fun k => (k, dedupSyms [] (extraTargetsFor extra k))
 
-/-- Additional FastInterp-tuned inlining edges atop `fullPlan` (purely under `W0i` flat
-`ByteArray` frames, leaving native `FullInlPolicy` / `Kissat/Src` untouched). Measured on
-18-CNF Kissat: inlining integer-only Kitten (`kitten_move_to_front`, `kitten_propagate`,
-`kitten_analyze`) and Minimize (`kissat_minimize_mark`, `kissat_shrink_lower_literal`)
-keeps `compile_ms` neutral while cutting `runSafe_ms`, whereas `f64u_*` callees are kept
-out-of-line (bloating code without improving `runSafe_ms` absent a 64-bit constant pool). -/
+/-- Remove `callee` from every caller's target list in `plan`, dropping empty caller entries. -/
+@[expose] public def stripCalleeFromPlan (callee : Sym) (plan : InlPlan) : InlPlan :=
+  plan.filterMap fun (caller, cs) =>
+    let cs' := cs.filter (· != callee)
+    if cs'.isEmpty then none else some (caller, cs')
+
+/-- Additional FastInterp-tuned inlining edges atop `fullPlan` (leaving `FullInlPolicy` and
+`Kissat/Src` untouched). Keeps `kitten_propagate` out-of-line so its `op 130`
+`indirectScan.link32U8` and `u32U8` kernels fire, keeps `f64u_round_pack` un-inlined to preserve
+the `Pack64Float64` canonical call closures for `f64u_add` and `f64u_mul`, and lists
+`kitten_assign` / `kitten_analyze_clause` on both `kitten_analyze` and `kitten_solve` for
+single-pass callee-first `inlineFnsPlan`. -/
 @[expose] public def kissatFiExtraPlan : InlPlan :=
-  [ ("kitten_analyze", ["kitten_move_to_front"])
-  , ("kitten_solve", ["kitten_propagate", "kitten_analyze"])
+  [ ("f64u_from_u64", ["f64u_msb64"])
+  , ("kissat_backtrack_without_updating_phases", ["kissat_push_heap"])
+  , ("kissat_new_clause", ["kissat_mark_added_literal", "kissat_push_watch"])
+  , ("kissat_bump_analyzed", ["kissat_bump_variable", "kissat_move_to_front"])
+  , ("kissat_parse_clause", ["kissat_activate_literal"])
+  , ("kissat_deduce_first_uip_clause", ["kissat_analyze_reason"])
   , ("kissat_minimize_literal", ["kissat_minimize_mark"])
   , ("kissat_shrink_lower_literal", ["kissat_minimize_mark"])
   , ("kissat_shrink_block", ["kissat_minimize_mark", "kissat_shrink_lower_literal"])
   , ("kissat_shrink_and_minimize_impl", ["kissat_minimize_mark"])
+  , ("kitten_analyze", ["kitten_move_to_front", "kitten_assign", "kitten_analyze_clause"])
+  , ("kitten_solve", ["kitten_analyze", "kitten_assign", "kitten_analyze_clause"])
   ]
 
-/-- Merged FastInterp-only `InlPlan` for `kissatFiMod` (`fullPlan` extended with measured
-FastInterp winners). -/
+/-- Merged FastInterp-only `InlPlan` for `kissatFiMod`: strips `"f64u_add"` from `fullPlan` so
+all callers emit direct `call f64u_add` into whole-function `op 130 float64.add`, then merges
+`kissatFiExtraPlan`. -/
 @[expose] public def kissatFiPlan : InlPlan :=
-  mergeInlPlan fullPlan kissatFiExtraPlan
+  mergeInlPlan (stripCalleeFromPlan "f64u_add" fullPlan) kissatFiExtraPlan
 
 /-- Concrete `455`-function base-0 Kissat module optimized by `fiPrepass kissatFiPlan`
 (`inlinePlan kissatFiPlan` + flat `Fn.opt` + `tailDup` + cleanup). `kissat_solve_fi` is
