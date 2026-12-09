@@ -382,8 +382,8 @@ theorem gap6_memFill_atomic_on_oof (Γ : Env) (vmCtx memBase memLen memCap : Bit
   have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
   repeat
     rw [lowerSeq_simple_step (hi := rfl)]
-    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, getLocalWithOrigin, hLen,
-      ↓reduceIte]
+    dsimp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, getLocalWithOrigin]
+    simp only [hLen, ↓reduceIte]
   simp only [lowerSeq, emitMemFill, emitLoadMemLen]
   wasm_wp_let
   rw [wp_load_, arg_var_val]

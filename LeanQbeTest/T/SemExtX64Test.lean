@@ -117,7 +117,7 @@ theorem incrMmioX64_read32_step [Labels] (s : MachineData) (p : Std.Rco Int64)
   refine x64MmioRead32_interp_ext incrMmioX64 s p nextAddr _ _
     (by rwa [hrdi]) ?_
   refine ⟨hrdi, rfl, fun _ => ⟨rfl, ?_, rfl, by simp [hrdi], rfl⟩⟩
-  simp [Reg64s.get64, Reg64s.set, Reg64s.set64]
+  simp only [Reg64s.get64_set_low32, ↓reduceIte]
 
 /-! ## 3. Axiom Audit (`<= std3`) -/
 

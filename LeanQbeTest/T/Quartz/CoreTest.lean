@@ -151,7 +151,7 @@ private def redundantFns (var : QType → Type) (fn : QType → QType → Type) 
 example (x : BitVec 8) :
     (QFns.simplifyForEmit (redundantFns QType.interp QType.interpFn)).interp x = x := by
   rw [QFns.interp_simplifyForEmit]
-  simp only [redundantFns, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
+  dsimp only [redundantFns, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_cast, BitVec.getLsbD_append]
@@ -310,9 +310,8 @@ theorem fifo1_bad_never_fires (t : QType)
   simp only [QSeqModule.badAt]
   generalize (fifo1SeqMod t).stateAt s0 inputs k = st
   rcases st with ⟨v, p, u⟩
-  simp only [fifo1SeqMod, List.any_cons, List.any_nil, Bool.or_false,
-    fifo1BadFullAndEmpty, QFns.interp, QEExpr.interp, QExpr.interp, QPath.get,
-    QType.structGetAt, QUnop.interp, QBinop.interp]
+  dsimp only [fifo1SeqMod, fifo1BadFullAndEmpty, QFns.interp, QEExpr.interp, QExpr.interp,
+    QPath.get, QType.structGetAt, QUnop.interp, QBinop.interp, List.any]
   rcases QType.bool_cases v with rfl | rfl <;> decide
 
 -- 2-cycle concrete simulation trace on 8-bit `Fifo1`: enqueue `0x42`, then dequeue `0x42`
