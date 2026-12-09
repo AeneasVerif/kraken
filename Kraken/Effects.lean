@@ -43,4 +43,24 @@ def require_access {Data : Type}
     access ⟨start, Fin.last UInt64.size⟩ fun () =>
       access ⟨0, ⟨stop - UInt64.size, by have := bytes.toNat_lt_size; omega⟩⟩ ok
 
+def Effects.run {Data : Type} (h : UInt64) : Effects Data → Except String (MachineState Data)
+  | .done s => .ok s
+  | .unimplemented msg => .error msg
+  | .gp_unaligned addr w =>
+    .error s!"#GP: Memory op at {repr addr} did not have mandatory alignment of {w}"
+  | .unaligned_sp sp => .error s!"SP={sp} (is not 16-byte aligned)"
+  | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
+    (ok ()).run h
+  | .nonmem_load _ addr _ _ => .error s!"Load at unmapped address {repr addr}"
+  | .nonmem_store _ addr _ _ => .error s!"Store at unmapped address {repr addr}"
+  | @Effects.undefined _ _ t cont => (cont (t.from_hash h)).run h
+
+def Effects.eval {Data : Type} (h : UInt64) (sawUndef : Bool := false) :
+    Effects Data → Option (Data × Bool)
+  | .done st => some (st.data, sawUndef)
+  | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
+    (ok ()).eval h sawUndef
+  | @Effects.undefined _ _ t cont => (cont (t.from_hash h)).eval h true
+  | _ => none
+
 end Kraken
