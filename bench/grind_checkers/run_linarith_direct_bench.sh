@@ -9,6 +9,7 @@ set -euo pipefail
 
 BENCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$BENCH_DIR/../.." && pwd)"
+TIER1_DIR="$ROOT/tier1"
 # shellcheck source=../../scripts/common.sh
 source "$ROOT/scripts/common.sh"
 
@@ -26,15 +27,15 @@ fi
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-lfk-direct-bench.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-echo "== 1. Building bench_exec & BenchKernel in bench/grind_checkers ==" >&2
-(cd "$BENCH_DIR" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" lake build --wfail bench_exec BenchKernel >&2)
+echo "== 1. Building bench_exec & BenchKernel in tier1 ==" >&2
+(cd "$TIER1_DIR" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" lake build --wfail bench_exec BenchKernel >&2)
 
 EXEC_OUT="$TMP_DIR/exec.tsv"
 KERN_OUT="$TMP_DIR/kern.tsv"
 : >"$KERN_OUT"
 
 echo "== 2. Running compiled native bench_exec --direct (pinned core $PIN_CORE) ==" >&2
-(cd "$BENCH_DIR" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" "${PIN[@]}" ./.lake/build/bin/bench_exec --direct) \
+(cd "$TIER1_DIR" && run_bounded --mem "$BENCH_MEM" --timeout "$BENCH_TIMEOUT" "${LAKE_ENV[@]}" "${PIN[@]}" ./.lake/build/bin/bench_exec --direct) \
   | tee "$EXEC_OUT" >&2
 
 echo "== 3. Running pure C++ kernel BenchKernel (grind + denoteK, ${GRIND_CASE_TIMEOUT}s cap/case) ==" >&2
@@ -43,12 +44,12 @@ run_kcase() {
   local grind_expr="$2"
   local label="$3"
   echo "  -> $label" >&2
-  (cd "$BENCH_DIR" && timeout "$GRIND_CASE_TIMEOUT" env -u LAKE_CACHE_DIR LEAN_NUM_THREADS=2 \
+  (cd "$TIER1_DIR" && timeout "$GRIND_CASE_TIMEOUT" env -u LAKE_CACHE_DIR LEAN_NUM_THREADS=2 \
     lake env "${PIN[@]}" lean --stdin >>"$KERN_OUT" 2>&1) <<EOF
 import BenchKernel
 #eval $denk_expr
 EOF
-  (cd "$BENCH_DIR" && timeout "$GRIND_CASE_TIMEOUT" env -u LAKE_CACHE_DIR LEAN_NUM_THREADS=2 \
+  (cd "$TIER1_DIR" && timeout "$GRIND_CASE_TIMEOUT" env -u LAKE_CACHE_DIR LEAN_NUM_THREADS=2 \
     lake env "${PIN[@]}" lean --stdin >>"$KERN_OUT" 2>&1) <<EOF || \
     echo -e "GRIND\t${label}\tTIMEOUT\tTIMEOUT" >>"$KERN_OUT"
 import BenchKernel

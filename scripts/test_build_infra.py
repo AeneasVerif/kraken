@@ -438,7 +438,7 @@ class TestPruneLakeStale(unittest.TestCase):
     def test_validate_build_dir_rejects_protected_subprojects(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "repo"
-            for sub in ("bv_decide_qbe", "sundance_tactic", "tier1", "attest", "native"):
+            for sub in ("bv_decide_qbe", "tier1", "attest", "native"):
                 (repo / sub / ".lake" / "build").mkdir(parents=True)
                 with self.assertRaises(ValueError):
                     pls.validate_build_dir(repo, str(repo / sub / ".lake" / "build"))

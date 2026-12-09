@@ -13,7 +13,32 @@ package regex_c0 where
 require leanqbe_native from "../../native"
 require LeanQbe from "../.."
 require leanqbe_attest from "../../attest"
-require examples_common from "../_common"
+require tier1 from "../../tier1"
+
+/-- Select the static `Tier1.Host.QbeCompiler.{X64,Arm64,None}` re-export for the build host. -/
+def qbeCompilerDir : System.FilePath :=
+  let override := run_io (IO.getEnv "LEANQBE_NATIVE_HOST")
+  if override == some "none" then
+    "../../tier1/host/none"
+  else if override == some "x64" || override == some "x86_64" then
+    "../../tier1/host/x64"
+  else if override == some "arm64" || override == some "aarch64" then
+    "../../tier1/host/arm64"
+  else
+    let t := System.Platform.target
+    let isLinux := !System.Platform.isOSX && !System.Platform.isWindows &&
+      (t.splitOn "linux").length > 1
+    if !isLinux || t.startsWith "aarch64_be" then
+      "../../tier1/host/none"
+    else if t.startsWith "x86_64" then
+      "../../tier1/host/x64"
+    else if t.startsWith "aarch64" || t.startsWith "arm64" then
+      "../../tier1/host/arm64"
+    else
+      "../../tier1/host/none"
+
+lean_lib QbeCompiler where
+  srcDir := qbeCompilerDir
 
 /-- Regex semantics and Brzozowski derivatives: Lean core only. -/
 @[default_target]

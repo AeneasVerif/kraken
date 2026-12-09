@@ -10,6 +10,11 @@ defaultTargets = [
   "Tier1QbeCompilerNone",
   "Tier1Test",
   "Tier1TestX64",
+  "SundanceTactic",
+  "NativeExamplesCore",
+  "LratDemo",
+  "NativeExamplesX64",
+  "PolyDenote",
 ]
 requiresModuleSystem = true
 enableArtifactCache = true
@@ -98,3 +103,116 @@ roots = ["Tier1HostX64Test"]
 name = "Tier1TestArm64"
 srcDir = "Test"
 roots = ["Tier1HostArm64Test"]
+
+# The `by sundance` reflection tactic (reification, untrusted solver client, CheckCoreExt runner).
+[[lean_lib]]
+name = "SundanceTactic"
+roots = [
+  "SundanceTactic",
+  "SundanceTactic.Checker",
+  "SundanceTactic.Reify",
+  "SundanceTactic.Solve",
+  "SundanceTactic.Tactic",
+]
+
+[[lean_lib]]
+name = "SundanceTacticTest"
+srcDir = "Test"
+globs = ["SundanceTacticTest.+"]
+
+# Arch-free Tier-1 native execution showcases (`Tier1.Host.None` -> `.interp` + shared tactics).
+[[lean_lib]]
+name = "NativeExamplesCore"
+roots = [
+  "Examples.NativeCollatz",
+  "Examples.NativeLimbs",
+  "Examples.NativeCec.FastBvMiter",
+  "Examples.NativeCec.CecCore",
+  "Examples.NativeCec.CecCircuitCore",
+  "Examples.NativeCec.CecFdCore",
+  "Examples.NativeCec.NativeCecInterpDemo",
+]
+
+[[lean_lib]]
+name = "NativeCecInterpDemo"
+roots = ["Examples.NativeCec.NativeCecInterpDemo"]
+
+[[lean_lib]]
+name = "LratDemo"
+srcDir = "../examples/native_lrat"
+roots = ["LratDemo"]
+
+[[lean_lib]]
+name = "NativeExamplesX64"
+roots = [
+  "Examples.NativeCollatzX64",
+  "Examples.NativeLratX64",
+  "Examples.NativeLimbsX64",
+]
+
+[[lean_lib]]
+name = "NativeExamplesArm64"
+roots = [
+  "Examples.NativeCollatzArm64",
+  "Examples.NativeLratArm64",
+  "Examples.NativeLimbsArm64",
+]
+
+[[lean_lib]]
+name = "NativeCecX64"
+roots = [
+  "Examples.NativeCec.NativeCecDemoX64",
+  "Examples.NativeCec.NativeCecCircuitDemoX64",
+  "Examples.NativeCec.NativeCecFdDemoX64",
+]
+
+[[lean_lib]]
+name = "NativeCecArm64"
+roots = [
+  "Examples.NativeCec.NativeCecDemoArm64",
+  "Examples.NativeCec.NativeCecCircuitDemoArm64",
+  "Examples.NativeCec.NativeCecFdDemoArm64",
+]
+
+# Kernel-fast Nat-packed W16 polynomial denotation and verified 5-function C0 normalizer.
+[[lean_lib]]
+name = "PolyDenote"
+srcDir = "Examples/PolyDenote"
+globs = ["PolyDenote.+"]
+
+[[lean_lib]]
+name = "PolyNorm"
+srcDir = "Examples/PolyDenote"
+globs = ["PolyNorm.+"]
+
+# Freestanding LZ4 + CRC32 Wasm-SFI `Pack64VM` Verified6 benchmark & differential oracle.
+[[lean_exe]]
+name = "lz4_pack64_bench"
+srcDir = "Examples/WasmSfiLz4"
+root = "Lz4Pack64Bench"
+
+# 4-way `grind` C0 checker empirical benchmark drivers (`Common`, `BenchKernel`, `bench_exec`, ...).
+[[lean_lib]]
+name = "Common"
+srcDir = "Bench/GrindCheckers"
+roots = ["Common.MetaBench", "Common.ExecJit", "Common.BenchCases"]
+
+[[lean_lib]]
+name = "BenchKernel"
+srcDir = "Bench/GrindCheckers"
+roots = ["BenchKernel"]
+
+[[lean_exe]]
+name = "bench_exec"
+srcDir = "Bench/GrindCheckers"
+root = "BenchExec"
+
+[[lean_exe]]
+name = "fi_bench"
+srcDir = "Bench/GrindCheckers"
+root = "FiBench"
+
+[[lean_exe]]
+name = "field_bench"
+srcDir = "Bench/GrindCheckers/field"
+root = "FieldBench"

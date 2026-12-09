@@ -10,7 +10,7 @@ consumes.
 | [WordLoopQbeCollatz.lean](WordLoopQbeCollatz.lean) | the Collatz example as a verified `LeanQbe.T` module |
 | [WordLoopQbeConst.lean](WordLoopQbeConst.lean) | a verified `WordLoop` module with chained `letconst` bindings |
 | [WordLoopQbeExec.lean](WordLoopQbeExec.lean) | running the compiled Collatz checker inside a proof |
-| [WordLoopHost.lean](WordLoopHost.lean) | compiles the example for the build machine via `examples/_common` (`QbeCompiler`), or does nothing on `host/none` |
+| [WordLoopHost.lean](WordLoopHost.lean) | compiles the example for the build machine via `tier1/` (`Tier1.Host.QbeCompiler`), or does nothing on `host/none` |
 
 Build with `lake build` in this directory.
 
@@ -50,7 +50,7 @@ execution requires of a function.
 ## Running the compiled code
 
 `WordLoopHost` compiles the translated module with LeanQbe's verified compiler (`qbe_realize` via
-`QbeCompiler` in `examples/_common`), which selects x86-64 Linux, AArch64 Linux, or a no-op `none`.
+`Tier1.Host.QbeCompiler` in `tier1/`), which selects x86-64 Linux, AArch64 Linux, or a no-op `none`.
 
 `WordLoopQbeExec.lean` then proves Collatz statements with the tactic `qbe_collatz`, which runs
 `collatz_check` through LeanQbe's attestation hook:

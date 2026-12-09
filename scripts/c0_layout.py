@@ -835,7 +835,7 @@ def check_changed_file(
 ) -> list[str]:
     """Run R1-R9 on a single `.lean` file if it resides in any scope's `Spec/` or `Proofs/`."""
     if (
-        rel.startswith(("bv_decide_qbe/", "sundance_tactic/", "tier1/", "native/", "archive/"))
+        rel.startswith(("bv_decide_qbe/", "tier1/", "native/", "archive/"))
         or is_kraken_path(rel)
     ):
         return []

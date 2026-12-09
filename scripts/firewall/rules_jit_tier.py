@@ -42,13 +42,21 @@ _TIER1_PKG_ROOTS = (
     "native/",
     "attest/",
     "bv_decide_qbe/",
-    "sundance_tactic/",
     "tier1/",
-    "bench/grind_checkers/",
     "bench/lcnf/",
     "bench/",
 )
-_TIER1_SRC_SUBDIRS = ("Test/", "field/")
+_TIER1_SRC_SUBDIRS = (
+    "Test/",
+    "field/",
+    "Examples/PolyDenote/",
+    "Examples/WasmSfiLz4/",
+    "Bench/GrindCheckers/",
+    "Bench/GrindCheckers/field/",
+    "host/x64/",
+    "host/arm64/",
+    "host/none/",
+)
 _TIER0_OR_STD_MOD_PREFIXES = (
     "LeanQbe.",
     "LeanQbeAmd64",

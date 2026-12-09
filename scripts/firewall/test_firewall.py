@@ -903,17 +903,17 @@ class TestFirewallRuleGroups(unittest.TestCase):
                 if extra_args:
                     self.assertEqual(cli_by_id["M3"]["violations"], [])
 
-        # `sundance_tactic/` standalone Lake sub-package: M5 enforced, M3 excluded.
+        # `tier1/` standalone Lake sub-package: M5 enforced, M3 excluded.
         with tempfile.TemporaryDirectory() as td:
             st_root = _write_files(
                 Path(td),
                 {
-                    "sundance_tactic/SundanceTactic/InPkg.lean": (
+                    "tier1/SundanceTactic/InPkg.lean": (
                         "module\n"
                         "public meta import Lean\n"
                         "import all LeanQbe.T.Core\n"
                     ),
-                    "sundance_tactic/.lake/Ignored.lean": (
+                    "tier1/.lake/Ignored.lean": (
                         "module\n"
                         "import all LeanQbe.T.ShouldIgnore\n"
                     ),
@@ -931,7 +931,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
             st_by_id = {g["leak_id"]: g for g in payload["groups"]}
             self.assertEqual(
                 [(v["file"], v["module"], v["kind"]) for v in st_by_id["M5"]["violations"]],
-                [("sundance_tactic/SundanceTactic/InPkg.lean", "LeanQbe.T.Core", "bad-import-all")],
+                [("tier1/SundanceTactic/InPkg.lean", "LeanQbe.T.Core", "bad-import-all")],
             )
             self.assertEqual(st_by_id["M3"]["violations"], [])
 
@@ -960,7 +960,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             "LeanQbe/Claims/X64/Compiler.lean",
             "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
             "bv_decide_qbe/BvDecideQbe/Tactic.lean",
-            "sundance_tactic/SundanceTactic/Tactic.lean",
+            "tier1/SundanceTactic/Tactic.lean",
             "attest/LeanQbeAttest.lean",
             "native/LeanQbeNative.lean",
             "scripts/GenOracleX64.lean",
@@ -1110,7 +1110,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                         "  decide\n"
                         "    +native\n"
                     ),
-                    "sundance_tactic/SundanceTactic/Bad.lean": (
+                    "tier1/Examples/Bad.lean": (
                         "module\n"
                         "theorem t_st : True := by bv_decide\n"
                     ),
@@ -1136,7 +1136,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 {
                     "bv_decide_qbe/BvDecideQbe/Bad.lean",
                     "tier1/SundanceTactic/Bad.lean",
-                    "sundance_tactic/SundanceTactic/Bad.lean",
+                    "tier1/Examples/Bad.lean",
                     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Bad.lean",
                     "LeanQbe/T/Bad.lean",
                     "attest/Bad.lean",
@@ -1251,7 +1251,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "attest/lean-toolchain": tc,
                     "tier1/lean-toolchain": tc,
                     "bv_decide_qbe/lean-toolchain": tc,
-                    "sundance_tactic/lean-toolchain": tc,
+                    "examples/regex_c0/lean-toolchain": tc,
                     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/lean-toolchain": tc,
                     "tier1/lakefile.toml": 'name = "tier1"\n',
                     "bv_decide_qbe/lakefile.lean": "import Lake\n",
@@ -1264,17 +1264,17 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 {
                     "tier1/lean-toolchain": stale,
                     "bv_decide_qbe/lean-toolchain": stale,
-                    "sundance_tactic/lakefile.toml": 'name = "sundance_tactic"\n',
+                    "examples/regex_c0/lakefile.lean": "import Lake\n",
                 },
             )
-            (root / "sundance_tactic/lean-toolchain").unlink()
+            (root / "examples/regex_c0/lean-toolchain").unlink()
             j1 = _by_id(fw.run_audit(root))["J1"]
             self.assertEqual(
                 {(v.file, v.kind) for v in j1.violations},
                 {
                     ("tier1/lean-toolchain", "j1-toolchain-mismatch"),
                     ("bv_decide_qbe/lean-toolchain", "j1-toolchain-mismatch"),
-                    ("sundance_tactic/lean-toolchain", "j1-missing-subpkg-toolchain"),
+                    ("examples/regex_c0/lean-toolchain", "j1-missing-subpkg-toolchain"),
                 },
             )
 

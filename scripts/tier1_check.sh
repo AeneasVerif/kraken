@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Unified Tier-1 Lake workspace build + tiered `audit_axioms --allow-attest-obs` gate.
-# Usage: scripts/tier1_check.sh [--suite <core|bv_decide|bao1x|sundance|examples|bench|all>] [--all]
+# Usage: scripts/tier1_check.sh [--suite <core|bv_decide|bao1x|sundance|examples|bench|all>] [--with-oracle] [--all]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,6 +10,7 @@ source "$ROOT/scripts/common.sh"
 leanqbe_export_lake_cache "$ROOT"
 
 SUITES=()
+WITH_ORACLE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --suite)
@@ -19,6 +20,10 @@ while [ $# -gt 0 ]; do
       ;;
     --suite=*)
       SUITES+=("${1#--suite=}")
+      shift
+      ;;
+    --with-oracle)
+      WITH_ORACLE=1
       shift
       ;;
     --all)
@@ -41,34 +46,65 @@ if [ "${#SUITES[@]}" -eq 0 ]; then
 fi
 
 RUN_CORE=0
+RUN_SUNDANCE=0
+RUN_EXAMPLES=0
+RUN_BENCH=0
 RUN_BV_DECIDE=0
 EXTRA_MANIFESTS=()
+add_manifest() {
+  local mf="$1"
+  [ -f "$mf" ] || return 0
+  local existing
+  for existing in "${EXTRA_MANIFESTS[@]+"${EXTRA_MANIFESTS[@]}"}"; do
+    [ "$existing" = "$mf" ] && return 0
+  done
+  EXTRA_MANIFESTS+=("$mf")
+}
+
 for s in "${SUITES[@]}"; do
   case "$s" in
-    core|tier1)
+    core)
       RUN_CORE=1
+      ;;
+    tier1)
+      RUN_CORE=1
+      RUN_SUNDANCE=1
+      RUN_EXAMPLES=1
+      RUN_BENCH=1
       for opt_m in bao1x sundance examples; do
-        if [ "$s" = "tier1" ] && [ -f "$ROOT/scripts/headlines.d/tier1/${opt_m}.txt" ]; then
-          EXTRA_MANIFESTS+=("$ROOT/scripts/headlines.d/tier1/${opt_m}.txt")
-        fi
+        add_manifest "$ROOT/scripts/headlines.d/tier1/${opt_m}.txt"
       done
+      ;;
+    sundance)
+      RUN_CORE=1
+      RUN_SUNDANCE=1
+      add_manifest "$ROOT/scripts/headlines.d/tier1/sundance.txt"
+      ;;
+    examples)
+      RUN_CORE=1
+      RUN_EXAMPLES=1
+      add_manifest "$ROOT/scripts/headlines.d/tier1/examples.txt"
+      ;;
+    bench)
+      RUN_CORE=1
+      RUN_BENCH=1
+      add_manifest "$ROOT/scripts/headlines.d/tier1/bench.txt"
+      ;;
+    bao1x)
+      RUN_CORE=1
+      add_manifest "$ROOT/scripts/headlines.d/tier1/bao1x.txt"
       ;;
     bv_decide|bv_decide_qbe)
       RUN_BV_DECIDE=1
       ;;
-    bao1x|sundance|examples|bench)
-      RUN_CORE=1
-      if [ -f "$ROOT/scripts/headlines.d/tier1/${s}.txt" ]; then
-        EXTRA_MANIFESTS+=("$ROOT/scripts/headlines.d/tier1/${s}.txt")
-      fi
-      ;;
     all)
       RUN_CORE=1
+      RUN_SUNDANCE=1
+      RUN_EXAMPLES=1
+      RUN_BENCH=1
       RUN_BV_DECIDE=1
-      for opt_m in bao1x sundance examples; do
-        if [ -f "$ROOT/scripts/headlines.d/tier1/${opt_m}.txt" ]; then
-          EXTRA_MANIFESTS+=("$ROOT/scripts/headlines.d/tier1/${opt_m}.txt")
-        fi
+      for opt_m in bao1x sundance examples bench; do
+        add_manifest "$ROOT/scripts/headlines.d/tier1/${opt_m}.txt"
       done
       ;;
     *)
@@ -104,8 +140,14 @@ ensure_audit_axioms() {
 
 echo "== [tier1] 1. static forbidden-token scan & firewall [J1] =="
 timeout 60 python3 -B "$ROOT/scripts/lean_imports.py" scan-forbidden --dir tier1 "$ROOT"
+timeout 60 python3 -B "$ROOT/scripts/lean_imports.py" scan-forbidden --dir examples/native_lrat "$ROOT"
 timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" \
   --require-isa --data-proof --purity-ref --modsys
+
+if [ "$RUN_SUNDANCE" -eq 1 ]; then
+  echo "== [tier1] 1b. build C99 sundance-solve worker (tier1/SundanceTactic/native/build.sh) =="
+  timeout 600 bash "$ROOT/tier1/SundanceTactic/native/build.sh"
+fi
 
 if [ "$RUN_CORE" -eq 1 ]; then
   HOST_ARCH="x64"
@@ -119,14 +161,47 @@ if [ "$RUN_CORE" -eq 1 ]; then
     Tier1QbeCompiler
     Tier1QbeCompilerNone
     Tier1Test
+    NativeExamplesCore
+    LratDemo
   )
   if [ "$HOST_ARCH" = "arm64" ]; then
-    TIER1_TARGETS+=(Tier1HostArm64 Tier1QbeCompilerArm64 Tier1TestArm64)
+    TIER1_TARGETS+=(
+      Tier1HostArm64
+      Tier1QbeCompilerArm64
+      Tier1TestArm64
+      NativeExamplesArm64
+    )
     HOST_MANIFEST="$ROOT/scripts/headlines.d/tier1/tier1_host_arm64.txt"
+    if [ "$WITH_ORACLE" -eq 1 ]; then
+      TIER1_TARGETS+=(Tier1HostOracleArm64 NativeCecArm64)
+      add_manifest "$ROOT/scripts/headlines.d/tier1/tier1_oracle_arm64.txt"
+    fi
   else
-    TIER1_TARGETS+=(Tier1HostX64 Tier1QbeCompilerX64 Tier1TestX64)
+    TIER1_TARGETS+=(
+      Tier1HostX64
+      Tier1QbeCompilerX64
+      Tier1TestX64
+      NativeExamplesX64
+    )
     HOST_MANIFEST="$ROOT/scripts/headlines.d/tier1/tier1_host_x64.txt"
+    if [ "$WITH_ORACLE" -eq 1 ]; then
+      TIER1_TARGETS+=(Tier1HostOracleX64 NativeCecX64)
+      add_manifest "$ROOT/scripts/headlines.d/tier1/tier1_oracle_x64.txt"
+    fi
   fi
+  if [ "$RUN_SUNDANCE" -eq 1 ]; then
+    TIER1_TARGETS+=(SundanceTactic SundanceTacticTest)
+  fi
+  if [ "$RUN_EXAMPLES" -eq 1 ]; then
+    TIER1_TARGETS+=(PolyDenote PolyNorm lz4_pack64_bench)
+  fi
+  if [ "$RUN_BENCH" -eq 1 ]; then
+    TIER1_TARGETS+=(BenchKernel)
+    if [ "$HOST_ARCH" = "x64" ]; then
+      TIER1_TARGETS+=(Common bench_exec fi_bench field_bench)
+    fi
+  fi
+
   JOBS="${LAKE_JOBS:-${LEAN_NUM_THREADS:-auto}}"
   [ "$JOBS" = "auto" ] && JOBS="$(leanqbe_adaptive_jobs 16)"
   echo "== [tier1] 2. lake build --wfail (${TIER1_TARGETS[*]}) =="
@@ -142,6 +217,12 @@ if [ "$RUN_CORE" -eq 1 ]; then
   for m in "${EXTRA_MANIFESTS[@]+"${EXTRA_MANIFESTS[@]}"}"; do
     (cd "$ROOT/tier1" && timeout 300 lake env "$AUDIT_BIN" --allow-attest-obs "$m")
   done
+fi
+
+if [ "$RUN_SUNDANCE" -eq 1 ]; then
+  echo "== [tier1] 4. sundance-solve native/interp parity smoke (tier1/SundanceTactic/native/test.sh) =="
+  timeout 600 env SUNDANCE_PARITY_INTERP="${SUNDANCE_PARITY_INTERP:-0}" \
+    bash "$ROOT/tier1/SundanceTactic/native/test.sh"
 fi
 
 if [ "$RUN_BV_DECIDE" -eq 1 ]; then

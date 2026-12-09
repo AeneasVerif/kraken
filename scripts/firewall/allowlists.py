@@ -401,7 +401,6 @@ J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES: tuple[str, ...] = (
 J1_TIER1_ROOTS: tuple[str, ...] = (
     "tier1",
     "bv_decide_qbe",
-    "sundance_tactic",
     "attest",
     "examples",
     "bench",

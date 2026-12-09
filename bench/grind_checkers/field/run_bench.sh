@@ -9,6 +9,7 @@ set -euo pipefail
 BENCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_DIR="$(cd "$BENCH_DIR/.." && pwd)"
 ROOT="$(cd "$BENCH_DIR/../../.." && pwd)"
+TIER1_DIR="$ROOT/tier1"
 # shellcheck source=../../../scripts/common.sh
 source "$ROOT/scripts/common.sh"
 
@@ -43,7 +44,7 @@ python3 -B "$BENCH_DIR/extract_field_c0.py" --root "$ROOT" --out "$TMP_DIR/field
   "$TMP_DIR/field_c0.c" "$BENCH_DIR/c_field_bench.c" -o "$TMP_DIR/c_field_bench"
 
 echo "== 2. Building compiled Lean 4 benchmark binary (field_bench + Common) ==" >&2
-(cd "$PKG_DIR" && run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR lake build --wfail Common field_bench)
+(cd "$TIER1_DIR" && run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR lake build --wfail Common field_bench)
 
 pick_idle_cpu() {
   python3 -B - <<'PY'
@@ -82,12 +83,12 @@ KER_OUT="$TMP_DIR/ker_rows.tsv"
 C_OUT="$TMP_DIR/c_rows.tsv"
 
 echo "  -> [3a] FastInterp (Pack64) + LeanQbeNative W^X x86-64 JIT" >&2
-run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR "${PIN_CMD[@]}" "$PKG_DIR/.lake/build/bin/field_bench" \
+run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR "${PIN_CMD[@]}" "$TIER1_DIR/.lake/build/bin/field_bench" \
   "$TMP_DIR/payloads" "$REPS" | tee "$EXEC_OUT" >&2
 
 echo "  -> [3b] Lean 4 grind (FieldNormNum / FieldSolver) + C++ Kernel (addDeclCore)" >&2
-(cd "$PKG_DIR" && FIELD_BENCH_REPS="$REPS" \
-  run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR "${PIN_CMD[@]}" lake lean "$BENCH_DIR/GrindKernelBench.lean") \
+(cd "$TIER1_DIR" && FIELD_BENCH_REPS="$REPS" \
+  run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR "${PIN_CMD[@]}" lake lean "$TIER1_DIR/Bench/GrindCheckers/field/GrindKernelBench.lean") \
   | tee "$KER_OUT" >&2
 
 C_SPECS=()

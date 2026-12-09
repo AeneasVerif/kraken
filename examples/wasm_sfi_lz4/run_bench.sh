@@ -96,7 +96,7 @@ PY
 
 if [ "$SKIP_PACK64" -eq 0 ]; then
   echo "== 5. Build & Run Verified FastInterp Pack64 64 KiB Benchmark =="
-  (cd "$SCRIPT_DIR" && LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-2}" \
+  (cd "$ROOT/tier1" && LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-2}" \
     timeout 300 lake build --wfail lz4_pack64_bench)
   PIN_ARG=()
   if command -v taskset >/dev/null 2>&1; then
@@ -111,5 +111,5 @@ print(pick_idle_cpu(0.1))
       PIN_ARG=(taskset -c "$CPU_SPEC")
     fi
   fi
-  "${PIN_ARG[@]}" "$SCRIPT_DIR/.lake/build/bin/lz4_pack64_bench" "$PACK64_ITERS"
+  "${PIN_ARG[@]}" "$ROOT/tier1/.lake/build/bin/lz4_pack64_bench" "$PACK64_ITERS"
 fi

@@ -27,6 +27,8 @@ from typing import Dict, List, Optional, Tuple
 
 BENCH_DIR = pathlib.Path(__file__).resolve().parent
 ROOT = BENCH_DIR.parents[1]
+TIER1_DIR = ROOT / "tier1"
+TIER1_GRIND_DIR = TIER1_DIR / "Bench" / "GrindCheckers"
 ATTEST_DIR = ROOT / "attest"
 LRAT_C_SRC = ROOT / "bench" / "fastinterp" / "lrat_bytes_c.c"
 
@@ -236,7 +238,7 @@ int main(int argc, char **argv) {
 def run_grind_bench(cases: List[Tuple[str, int, str]], timeout_sec: int,
                     cpu: Optional[int]) -> Dict[Tuple[str, int], dict]:
     results: Dict[Tuple[str, int], dict] = {}
-    subprocess.run(["lake", "build", "--wfail", "Common"], cwd=str(BENCH_DIR), check=True)
+    subprocess.run(["lake", "build", "--wfail", "Common"], cwd=str(TIER1_DIR), check=True)
     for sid, sz, expr in cases:
         snippet = (
             "import Common.MetaBench\nimport LeanQbe.T.Examples.GrindCheckers.BenchHarness\n"
@@ -245,7 +247,7 @@ def run_grind_bench(cases: List[Tuple[str, int, str]], timeout_sec: int,
         )
         try:
             proc = subprocess.run(wrap_pinned(["lake", "env", "lean", "--stdin"], cpu),
-                                  cwd=str(BENCH_DIR), input=snippet, capture_output=True,
+                                  cwd=str(TIER1_DIR), input=snippet, capture_output=True,
                                   text=True, timeout=timeout_sec)
             found = False
             for ln in (proc.stdout + "\n" + proc.stderr).splitlines():
@@ -345,9 +347,9 @@ def run_standalone_lfk(cpu: Optional[int], cc: str, timeout_sec: int) -> int:
                         f"-I{ROOT / 'LeanQbe/T/Frontend/C0'}", f"-I{BENCH_DIR}",
                         str(lfk_c0), str(BENCH_DIR / "lfk_order_ref.c"), "-o", str(ref_bin)], check=True)
         subprocess.run(["timeout", "900", *prefix, "lake", "build", "--wfail", "bench_exec", "BenchKernel"],
-                       cwd=str(BENCH_DIR), check=True)
-        exec_res = subprocess.run(wrap_pinned([str(BENCH_DIR / ".lake/build/bin/bench_exec"), str(ref_bin)], cpu),
-                                  cwd=str(BENCH_DIR), capture_output=True, text=True, check=True, timeout=300)
+                       cwd=str(TIER1_DIR), check=True)
+        exec_res = subprocess.run(wrap_pinned([str(TIER1_DIR / ".lake/build/bin/bench_exec"), str(ref_bin)], cpu),
+                                  cwd=str(TIER1_DIR), capture_output=True, text=True, check=True, timeout=300)
         exec_rows, order, setup_line = {}, [], ""
         for ln in exec_res.stdout.splitlines():
             ps = ln.strip().split("\t")
@@ -362,14 +364,14 @@ def run_standalone_lfk(cpu: Optional[int], cc: str, timeout_sec: int) -> int:
         den_rows, grind_rows, kto = {}, {}, str(max(timeout_sec, 45))
         for de, ge, lbl in k_cases:
             dr = subprocess.run(wrap_pinned(["timeout", kto, "lake", "env", "lean", "--stdin"], cpu),
-                                cwd=str(BENCH_DIR), input=f"import BenchKernel\n#eval {de}\n",
+                                cwd=str(TIER1_DIR), input=f"import BenchKernel\n#eval {de}\n",
                                 capture_output=True, text=True, check=True)
             for ln in dr.stdout.splitlines():
                 ps = ln.strip().split("\t")
                 if ps and ps[0] == "DENK" and len(ps) >= 3:
                     den_rows[ps[1]] = float(ps[2])
             gr = subprocess.run(wrap_pinned(["timeout", kto, "lake", "env", "lean", "--stdin"], cpu),
-                                cwd=str(BENCH_DIR), input=f"import BenchKernel\n#eval {ge}\n",
+                                cwd=str(TIER1_DIR), input=f"import BenchKernel\n#eval {ge}\n",
                                 capture_output=True, text=True, check=False)
             for ln in gr.stdout.splitlines():
                 ps = ln.strip().split("\t")
@@ -397,17 +399,17 @@ def run_standalone_ac(cpu: Optional[int], cc: str) -> int:
         subprocess.run(["timeout", "900", *prefix, "lake", "build", "--wfail", "LeanQbeAttest"],
                        cwd=str(ATTEST_DIR), check=True)
         subprocess.run(["timeout", "900", *prefix, "lake", "build", "--wfail", "Common", "fi_bench"],
-                       cwd=str(BENCH_DIR), check=True)
+                       cwd=str(TIER1_DIR), check=True)
         ac_c0, ac_bin = tdir / "ac_c0.c", tdir / "ac_bench_c"
         subprocess.run(["python3", "-B", str(BENCH_DIR / "extract_cutsat_c0.py"),
                         "--suite", "ac", "--root", str(ROOT), "--out", str(ac_c0)], check=True)
         subprocess.run([cc, "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing", "-Wall", "-Wextra", "-Werror",
                         f"-I{ROOT / 'LeanQbe/T/Frontend/C0'}", f"-I{BENCH_DIR}",
                         str(ac_c0), str(BENCH_DIR / "ac_bench.c"), "-o", str(ac_bin)], check=True)
-        env = {**os.environ, "AC_FI_BENCH_BIN": str(BENCH_DIR / ".lake/build/bin/fi_bench"),
+        env = {**os.environ, "AC_FI_BENCH_BIN": str(TIER1_DIR / ".lake/build/bin/fi_bench"),
                "AC_BENCH_C_BIN": str(ac_bin), "AC_BENCH_TMP": str(tdir)}
-        subprocess.run(wrap_pinned(["timeout", "900", *prefix, "lake", "lean", str(BENCH_DIR / "AcBench.lean")], cpu),
-                       cwd=str(BENCH_DIR), env=env, check=True)
+        subprocess.run(wrap_pinned(["timeout", "900", *prefix, "lake", "lean", str(TIER1_GRIND_DIR / "AcBench.lean")], cpu),
+                       cwd=str(TIER1_DIR), env=env, check=True)
     return 0
 
 
@@ -453,10 +455,10 @@ def main() -> int:
         include_lrat = "lrat" in active_ids
 
         if not args.no_lean_runner and include_lrat:
-            subprocess.run(["lake", "build", "--wfail", "fi_bench", "BenchKernel"], cwd=str(BENCH_DIR), check=True)
-            rr = subprocess.run(wrap_pinned([str(BENCH_DIR / ".lake/build/bin/fi_bench"),
+            subprocess.run(["lake", "build", "--wfail", "fi_bench", "BenchKernel"], cwd=str(TIER1_DIR), check=True)
+            rr = subprocess.run(wrap_pinned([str(TIER1_DIR / ".lake/build/bin/fi_bench"),
                                              "--4way-lrat", str(args.reps), str(tmp_dir)], cpu),
-                                cwd=str(BENCH_DIR), capture_output=True, text=True, timeout=300)
+                                cwd=str(TIER1_DIR), capture_output=True, text=True, timeout=300)
             for ln in rr.stdout.splitlines():
                 cols = ln.split("|")
                 if ln.startswith("FI|") and len(cols) >= 4:
@@ -467,7 +469,7 @@ def main() -> int:
             nat_so = ROOT / "native" / ".lake" / "build" / "lib" / "libleanqbe__native_LeanQbeNative.so"
             dynlibs = [f"--load-dynlib={p}" for p in (ba_so, nat_so) if p.exists()]
             ar = subprocess.run(wrap_pinned(["lake", "env", "lean", *dynlibs, "--stdin"], cpu),
-                                cwd=str(BENCH_DIR), input="import BenchKernel\n#eval benchLratAttestHookPrint\n",
+                                cwd=str(TIER1_DIR), input="import BenchKernel\n#eval benchLratAttestHookPrint\n",
                                 capture_output=True, text=True, timeout=120)
             for ln in ar.stdout.splitlines():
                 if ln.startswith("ATTEST|"):

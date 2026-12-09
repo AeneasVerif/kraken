@@ -1,13 +1,12 @@
 # Native Binary LRAT Proof Checker Showcase (`examples/native_lrat`)
 
-Mechanism-agnostic showcase (`LratDemo.lean`) verifying Binary LRAT (`RUP + RAT + deletion`)
-unsatisfiability certificates through `LeanQbe.Attest.runExec` with zero ISA or `LeanQbeNative`
-imports:
+Consolidated into the unified `tier1/` workspace ([LratDemo.lean](LratDemo.lean),
+[NativeLratX64.lean](../../tier1/Examples/NativeLratX64.lean),
+[NativeLratArm64.lean](../../tier1/Examples/NativeLratArm64.lean)):
 
 - **`lratProc`** (`LeanQbe.T.Examples.Native.LratBytes`): arch-free verified `NativeProc`
   (`<= std3`) with length-only kernel domain checks.
-- **`LratHost`** (`examples/_common`): registers the host `@[native_realization]` on Linux
-  x86-64/AArch64, or an empty shim under `LEANQBE_NATIVE_HOST=none`.
+- **`Tier1.Host.{X64,Arm64,None}`**: static host `@[native_realization]` bundles.
 - **Tactic & theorems:** `native_lrat_unsat` proves `rup_del_unsat` (`'a'` RUP + `'d'` deletion),
   genuine non-RUP RAT `non_rup_rat_bytes_unsat`, and `nvRatCnf_unsat_attested`, while
   `invalid_rup_rejected` and `omitted_rat_hint_rejected` verify clean rejection (`0` extra axioms).
@@ -15,16 +14,9 @@ imports:
 ## Build & Run
 
 ```bash
-# Default (.auto): native JIT on Linux x86-64/AArch64
-lake build --wfail
-lake lean LratDemo.lean
-
-# Forced verified interpreter
-lake env lean -Dleanqbe.exec.policy=interp LratDemo.lean
-
-# Zero-ISA host/none build
-LEANQBE_NATIVE_HOST=none lake -R build --wfail
-LEANQBE_NATIVE_HOST=none lake lean LratDemo.lean
+(cd tier1 && lake build --wfail LratDemo NativeExamplesX64)
+(cd tier1 && lake lean Examples/NativeLratX64.lean)
+(cd tier1 && lake lean ../examples/native_lrat/LratDemo.lean)  # zero-ISA .interp fallback
 ```
 
 Also exercised across native, `.interp`, W^X fallback, 64 KiB page check, and `host/none` in
