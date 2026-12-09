@@ -203,9 +203,14 @@ structure BlackboxCellSpec where
 
 end
 
+@[expose] public section
+deriving instance DecidableEq for
+  CombExpr, CombCellSpec
+end
+
 public section
 deriving instance DecidableEq for
-  CombExpr, CombCellSpec, BlackboxPortSpec, BlackboxCellSpec
+  BlackboxPortSpec, BlackboxCellSpec
 end
 
 @[expose] public section
@@ -342,7 +347,7 @@ namespace CellLib
 def empty : CellLib := ⟨fun _ => none⟩
 
 /-- Construct a `CellLib` from an association list of `(cellType, CellKind)` entries. -/
-def ofList (entries : List (String × CellKind)) : CellLib :=
+@[expose] def ofList (entries : List (String × CellKind)) : CellLib :=
   let map : Std.HashMap String CellKind :=
     entries.foldl (fun m (k, v) => m.insert k v) {}
   ⟨fun name => map.get? name⟩
