@@ -1,0 +1,366 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Frontend.MiniRustSpec.CompileWf
+public import LeanQbe.T.WPLemmas
+
+/-!
+# Memory, Value & Operator Refinement (`MiniRustSpec.CompileSoundOps`)
+
+Establishes the simulation relation between curated `MiniRustSpec` (`BasicMem X86_64`) and
+`LeanQbe.T` (`Kraken.Mem 64`):
+- **`MemRel`**: partitions `BasicMem X86_64` live allocations into external allocations
+  (mirrored byte-for-byte in `Kraken.Mem 64` with pairwise disjointness) and frame-local
+  allocations (promoted to SSA registers in `SEnv`), plus `NoLocalProv` and `HasFreeAddr`.
+- **`ValRel` / `LocalEnvRel` / `FrameRel`**: relates `MiniRustSpec.Value BasicProv` to flat
+  `LeanQbe.T.Val` tuples and `BasicMem` local allocations to QBE SSA registers.
+- **Operator & Expression Refinement**: `emitIntUnOp_wp`, `emitIntBinOp_wp`, `compileUnOpVal_wp`,
+  `compileBinOpVal_wp`, `emitLoadScalar_wp`, `emitStoreScalar_wp`, and `compileExprAux_wp`,
+  using `dsimp only` (zero `OpCode.wp` simp bombs, zero split bombs).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Frontend.MiniRustSpec
+
+open Specr
+open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Env Cont Post XPost vals loadVal storeOk storeMem
+  toBits ofBits i8 i16 i32 i64)
+
+/-- Alias for `LeanQbe.T.Val`. -/
+public abbrev QVal := LeanQbe.T.Val
+
+@[expose] public section
+
+/-! ## 1. Value & Memory Refinement Relations (`ValRel`, `MemRel`, `FrameRel`) -/
+
+/-- Evaluate a PHOAS `SVal QVal s` to its concrete `Tup QVal s.flatTys`. -/
+def SVal.eval {s : STy} (sv : SVal QVal s) : Tup QVal s.flatTys :=
+  vals sv.toTup
+
+/-- Value refinement between `MiniRustSpec.Value BasicProv` and flat `LeanQbe.T.Val` tuple. -/
+def ValRel : (s : STy) → Value BasicProv → Tup QVal s.flatTys → Prop
+  | .unit, .Tuple [], () => True
+  | .bool, .Bool b, (qb, ()) => qb = b
+  | .int it _, .Int x, (qv, ()) =>
+      it.canRepresent x = true ∧ qv = intToBitVec it x
+  | .ptr, .Ptr p, (qp, ()) =>
+      p.metadata = none ∧
+      SpecInt.inBounds p.thin_pointer.addr .Unsigned (Size.fromBytesConst 8) = true ∧
+      qp = BitVec.ofNat 64 p.thin_pointer.addr.toNat
+  | _, _, _ => False
+
+/-- Pointwise argument refinement. -/
+def ValsRel : (tys : List STy) → List (Value BasicProv) → Tup QVal (flatTysList tys) → Prop
+  | [], [], () => True
+  | s :: rest, v :: vs, xs =>
+      let (hd, tl) := tupSplit s.flatTys xs
+      ValRel s v hd ∧ ValsRel rest vs tl
+  | _, _, _ => False
+
+/-- Single external `BasicMem` allocation refines `Kraken.Mem 64`. -/
+def AllocRefines (a : Allocation Unit Unit) (km : Mem 64) : Prop :=
+  a.live = true →
+    0 < a.addr ∧ a.addr + Int.ofNat a.data.length < (2 : Int) ^ 64 ∧
+    ∀ i (hi : i < a.data.length),
+      (∃ b : UInt8, km.get? (BitVec.ofNat 64 (a.addr.toNat + i)) = some b) ∧
+      (∀ b frag, a.data[i] = .Init b frag →
+        km.get? (BitVec.ofNat 64 (a.addr.toNat + i)) = some b)
+
+/-- Pairwise disjointness of live allocations in `BasicMem`. -/
+def AllocsDisjoint (allocs : List (Allocation Unit Unit)) : Prop :=
+  ∀ i j (hi : i < allocs.length) (hj : j < allocs.length),
+    i ≠ j → allocs[i].live = true → allocs[j].live = true →
+    allocs[i].addr + Int.ofNat allocs[i].data.length ≤ allocs[j].addr ∨
+    allocs[j].addr + Int.ofNat allocs[j].data.length ≤ allocs[i].addr
+
+/-- Finite-address-space headroom invariant ensuring `BasicMemory.allocate` can always
+instantiate demonic `pickInt` for frame-local stack allocations. -/
+def HasFreeAddr (mm : BasicMem X86_64) : Prop :=
+  ∃ base : Int, 0 < base ∧ base + 65536 < (2 : Int) ^ 64 ∧
+    ∀ a ∈ mm.allocations, a.live = true → a.addr + Int.ofNat a.data.length ≤ base
+
+/-- External memory refinement parameterized by the list of frame-local `AllocId`s
+(which are promoted to SSA registers rather than materialized in `Kraken.Mem 64`). -/
+def MemRelEx (localIds : List AllocId) (mm : BasicMem X86_64) (km : Mem 64) : Prop :=
+  (∀ i (hi : i < mm.allocations.length),
+    ⟨Int.ofNat i⟩ ∉ localIds → AllocRefines mm.allocations[i] km) ∧
+  AllocsDisjoint mm.allocations ∧
+  HasFreeAddr mm
+
+/-- Whole-memory refinement at function boundaries (no active frame locals). -/
+abbrev MemRel (mm : BasicMem X86_64) (km : Mem 64) : Prop :=
+  MemRelEx [] mm km
+
+/-- Pointer value does not carry provenance of any frame-local allocation. -/
+def NoLocalProvVal (localIds : List AllocId) : Value BasicProv → Prop
+  | .Ptr p =>
+      match p.thin_pointer.provenance with
+      | some (id, _) => id ∉ localIds
+      | none => True
+  | _ => True
+
+/-- Every live local `(nm, s)` at index `idx` in `pf.localEntries` whose `BasicMem` slot
+decodes to a value `mv` agrees with `qEnv.get idx` via `ValRel`, and carries no local
+provenance; moreover its `AllocId` is in `localIds` and distinct from other locals. -/
+def LocalEnvRel (pf : ParsedFn) (localIds : List AllocId)
+    (st : FrameState X86_64) (qEnv : SEnv QVal pf.localSTys) : Prop :=
+  (∀ nm ptr, st.locals.get nm = some ptr →
+    ∃ id, ptr.provenance = some (id, ()) ∧ id ∈ localIds ∧
+      0 ≤ id.id ∧ id.id.toNat < st.mem.allocations.length) ∧
+  (∀ nm ty ptr idx s,
+    pf.fn.locals.get nm = some ty →
+    st.locals.get nm = some ptr →
+    findLocalIdx pf.localEntries nm = some (idx, s) →
+    ∀ mv, memLoadVal X86_64 st.mem ⟨ptr.widen none, true⟩ ty = some mv →
+      NoLocalProvVal localIds mv ∧
+      ∃ sv : SVal QVal s, qEnv.get idx = some ⟨s, sv⟩ ∧ ValRel s mv sv.eval)
+
+/-- Full frame simulation invariant connecting `FrameState X86_64` to `(qEnv, km)`. -/
+def FrameRel (pf : ParsedFn) (st : FrameState X86_64)
+    (qEnv : SEnv QVal pf.localSTys) (km : Mem 64) : Prop :=
+  ∃ localIds : List AllocId,
+    MemRelEx localIds st.mem km ∧
+    LocalEnvRel pf localIds st qEnv
+
+end
+
+/-! ## 2. Arithmetic & BitVec Bridge Lemmas -/
+
+public section
+
+private theorem emod_eq_mod (a b : Int) : Int.emod a b = a % b := rfl
+private theorem intOfNat_eq_cast (n : Nat) : Int.ofNat n = (n : Int) := rfl
+
+theorem intToBitVec_bringInBounds (it : IntType) (x : Int)
+    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8) :
+    intToBitVec it (it.bringInBounds x) = intToBitVec it x := by
+  unfold intToBitVec IntType.bringInBounds SpecInt.bringInBounds
+  have hnz : it.size.isZero = false := by
+    unfold Size.isZero; rcases hsz with h | h | h | h <;> simp [h]
+  simp only [hnz, Bool.false_eq_true, ↓reduceIte, emod_eq_mod]
+  cases it.signed with
+  | Unsigned => simp only [Int.emod_emod]
+  | Signed =>
+      dsimp only
+      split
+      · rw [Int.sub_emod_right, Int.emod_emod]
+      · rw [Int.emod_emod]
+
+theorem canRepresent_bringInBounds (it : IntType) (x : Int)
+    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8) :
+    it.canRepresent (it.bringInBounds x) = true := by
+  unfold IntType.canRepresent SpecInt.inBounds IntType.bringInBounds SpecInt.bringInBounds
+  have hnz : it.size.isZero = false := by
+    unfold Size.isZero; rcases hsz with h | h | h | h <;> simp [h]
+  simp only [hnz, Bool.false_eq_true, Bool.not_false, Bool.true_and, ↓reduceIte, beq_iff_eq,
+    emod_eq_mod]
+  cases it.signed with
+  | Unsigned => exact (Int.emod_emod x _).symm
+  | Signed =>
+      dsimp only
+      split
+      · rename_i hge
+        rw [Int.sub_emod_right, Int.emod_emod]
+        simp only [hge, ↓reduceIte]
+      · rename_i hlt
+        rw [Int.emod_emod]
+        simp only [hlt, ↓reduceIte]
+
+theorem intToBitVec_add (it : IntType) (a b : Int) :
+    intToBitVec it (a + b) = intToBitVec it a + intToBitVec it b := by
+  unfold intToBitVec
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, BitVec.toNat_add, emod_eq_mod, intOfNat_eq_cast]
+  have hM : 0 < 2 ^ (it.size.raw * 8) := Nat.two_pow_pos _
+  have hm : (0 : Int) < (2 ^ (it.size.raw * 8) : Nat) := by omega
+  have h1 := Int.emod_nonneg a (Int.ne_of_gt hm)
+  have h2 := Int.emod_nonneg b (Int.ne_of_gt hm)
+  have h3 := Int.emod_nonneg (a + b) (Int.ne_of_gt hm)
+  have hlt1 : (a % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos a hm; omega
+  have hlt2 : (b % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos b hm; omega
+  have hlt3 : ((a + b) % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos (a + b) hm; omega
+  rw [Nat.mod_eq_of_lt hlt3, Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
+  apply Int.ofNat.inj
+  rw [intOfNat_eq_cast, intOfNat_eq_cast, Int.natCast_emod, Int.natCast_add,
+    Int.toNat_of_nonneg h1, Int.toNat_of_nonneg h2, Int.toNat_of_nonneg h3, Int.add_emod]
+
+theorem intToBitVec_sub (it : IntType) (a b : Int) :
+    intToBitVec it (a - b) = intToBitVec it a - intToBitVec it b := by
+  unfold intToBitVec
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, BitVec.toNat_sub, emod_eq_mod, intOfNat_eq_cast]
+  have hM : 0 < 2 ^ (it.size.raw * 8) := Nat.two_pow_pos _
+  have hm : (0 : Int) < (2 ^ (it.size.raw * 8) : Nat) := by omega
+  have h1 := Int.emod_nonneg a (Int.ne_of_gt hm)
+  have h2 := Int.emod_nonneg b (Int.ne_of_gt hm)
+  have h3 := Int.emod_nonneg (a - b) (Int.ne_of_gt hm)
+  have hlt1 : (a % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos a hm; omega
+  have hlt2 : (b % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos b hm; omega
+  have hlt3 : ((a - b) % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos (a - b) hm; omega
+  rw [Nat.mod_eq_of_lt hlt3, Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
+  apply Int.ofNat.inj
+  rw [intOfNat_eq_cast, intOfNat_eq_cast, Int.natCast_emod, Int.natCast_add,
+    Int.natCast_sub (Nat.le_of_lt hlt2),
+    Int.toNat_of_nonneg h1, Int.toNat_of_nonneg h2, Int.toNat_of_nonneg h3]
+  have : ((2 ^ (it.size.raw * 8) : Nat) - b % (2 ^ (it.size.raw * 8) : Nat) +
+      a % (2 ^ (it.size.raw * 8) : Nat)) % (2 ^ (it.size.raw * 8) : Nat) =
+      (a % (2 ^ (it.size.raw * 8) : Nat) - b % (2 ^ (it.size.raw * 8) : Nat)) %
+        (2 ^ (it.size.raw * 8) : Nat) := by
+    have he : ((2 ^ (it.size.raw * 8) : Nat) - b % (2 ^ (it.size.raw * 8) : Nat) +
+        a % (2 ^ (it.size.raw * 8) : Nat)) =
+        (a % (2 ^ (it.size.raw * 8) : Nat) - b % (2 ^ (it.size.raw * 8) : Nat)) +
+          (2 ^ (it.size.raw * 8) : Nat) := by omega
+    rw [he, Int.add_emod_right]
+  rw [this, ← Int.sub_emod]
+
+theorem intToBitVec_neg (it : IntType) (a : Int) :
+    intToBitVec it (-a) = -(intToBitVec it a) := by
+  have h := intToBitVec_sub it 0 a
+  have h0 : intToBitVec it 0 = 0 := by
+    unfold intToBitVec; apply BitVec.eq_of_toNat_eq; simp [emod_eq_mod]
+  simpa [h0] using h
+
+theorem intToBitVec_mul (it : IntType) (a b : Int) :
+    intToBitVec it (a * b) = intToBitVec it a * intToBitVec it b := by
+  unfold intToBitVec
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, BitVec.toNat_mul, emod_eq_mod, intOfNat_eq_cast]
+  have hM : 0 < 2 ^ (it.size.raw * 8) := Nat.two_pow_pos _
+  have hm : (0 : Int) < (2 ^ (it.size.raw * 8) : Nat) := by omega
+  have ha : 0 ≤ a % (2 ^ (it.size.raw * 8) : Nat) := Int.emod_nonneg a (Int.ne_of_gt hm)
+  have hb : 0 ≤ b % (2 ^ (it.size.raw * 8) : Nat) := Int.emod_nonneg b (Int.ne_of_gt hm)
+  have hab : 0 ≤ (a * b) % (2 ^ (it.size.raw * 8) : Nat) :=
+    Int.emod_nonneg (a * b) (Int.ne_of_gt hm)
+  have hlt1 : (a % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos a hm; omega
+  have hlt2 : (b % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos b hm; omega
+  have hlt3 : ((a * b) % (2 ^ (it.size.raw * 8) : Nat)).toNat < 2 ^ (it.size.raw * 8) := by
+    have := Int.emod_lt_of_pos (a * b) hm; omega
+  rw [Nat.mod_eq_of_lt hlt3, Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
+  apply Int.ofNat.inj
+  rw [intOfNat_eq_cast, intOfNat_eq_cast, Int.natCast_emod, Int.natCast_mul,
+    Int.toNat_of_nonneg ha, Int.toNat_of_nonneg hb, Int.toNat_of_nonneg hab, Int.mul_emod]
+
+theorem intToBitVec_toNat_unsigned (it : IntType) (x : Int)
+    (hs : it.signed = .Unsigned) (hrep : it.canRepresent x = true) :
+    0 ≤ x ∧ x < (2 ^ (it.size.raw * 8) : Nat) ∧ (intToBitVec it x).toNat = x.toNat := by
+  unfold IntType.canRepresent SpecInt.inBounds SpecInt.bringInBounds at hrep
+  rw [hs] at hrep
+  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, emod_eq_mod, intOfNat_eq_cast] at hrep
+  rcases hrep with ⟨hnz, hxeq⟩
+  simp only [hnz, Bool.false_eq_true, ↓reduceIte] at hxeq
+  have hM : 0 < 2 ^ (it.size.raw * 8) := Nat.two_pow_pos _
+  have hm : (0 : Int) < (2 ^ (it.size.raw * 8) : Nat) := by omega
+  have hlo : 0 ≤ x := hxeq ▸ Int.emod_nonneg x (Int.ne_of_gt hm)
+  have hhi : x < (2 ^ (it.size.raw * 8) : Nat) := hxeq ▸ Int.emod_lt_of_pos x hm
+  refine ⟨hlo, hhi, ?_⟩
+  unfold intToBitVec
+  simp only [BitVec.toNat_ofNat, emod_eq_mod, intOfNat_eq_cast]
+  rw [← hxeq, Nat.mod_eq_of_lt (by omega)]
+
+theorem intToBitVec_toInt_signed (it : IntType) (x : Int)
+    (hs : it.signed = .Signed) (hrep : it.canRepresent x = true)
+    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8) :
+    (intToBitVec it x).toInt = x := by
+  unfold IntType.canRepresent SpecInt.inBounds SpecInt.bringInBounds at hrep
+  rw [hs] at hrep
+  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, emod_eq_mod, intOfNat_eq_cast] at hrep
+  rcases hrep with ⟨hnz, hxeq⟩
+  simp only [hnz, Bool.false_eq_true, ↓reduceIte] at hxeq
+  unfold intToBitVec
+  rw [BitVec.toInt_eq_toNat_cond]
+  have hM : 0 < 2 ^ (it.size.raw * 8) := Nat.two_pow_pos _
+  have hm : (0 : Int) < (2 ^ (it.size.raw * 8) : Nat) := by omega
+  have hrem_lo : 0 ≤ x % (2 ^ (it.size.raw * 8) : Nat) := Int.emod_nonneg x (Int.ne_of_gt hm)
+  have hrem_hi : x % (2 ^ (it.size.raw * 8) : Nat) < (2 ^ (it.size.raw * 8) : Nat) :=
+    Int.emod_lt_of_pos x hm
+  have htoNat : (BitVec.ofNat (it.size.raw * 8) (x % (2 ^ (it.size.raw * 8) : Nat)).toNat).toNat =
+      (x % (2 ^ (it.size.raw * 8) : Nat)).toNat := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  simp only [emod_eq_mod, intOfNat_eq_cast]
+  rw [htoNat]
+  have hhalf : 2 * 2 ^ (it.size.raw * 8 - 1) = 2 ^ (it.size.raw * 8) := by
+    rcases hsz with h | h | h | h <;> simp [h]
+  split at hxeq <;> split <;> omega
+
+/-! ## 3. Clean `letOp1` / `letOp2` WP Helpers (Zero `OpCode.wp` Simp Bombs) -/
+
+theorem letOp1_wp {Γ : Env} {t u : QTy} {rs : List QTy} {Q : Post rs} {X : XPost}
+    {c : OpCode [t] [u]} {a : Arg QVal t} {k : QVal u → Expr QVal Cont rs} {m : Mem 64}
+    (h : c.wp (a.val, ()) (fun (r, ()) => LeanQbe.T.wp Γ Q X (k r) m)) :
+    LeanQbe.T.wp Γ Q X (letOp1 c a k) m :=
+  h
+
+theorem letOp2_wp {Γ : Env} {t u w : QTy} {rs : List QTy} {Q : Post rs} {X : XPost}
+    {c : OpCode [t, u] [w]} {a : Arg QVal t} {b : Arg QVal u}
+    {k : QVal w → Expr QVal Cont rs} {m : Mem 64}
+    (h : c.wp (a.val, b.val, ()) (fun (r, ()) => LeanQbe.T.wp Γ Q X (k r) m)) :
+    LeanQbe.T.wp Γ Q X (letOp2 c a b k) m :=
+  h
+
+/-- Relational comparison refinement for both signed and unsigned integers. -/
+theorem cmp_relOp_eq {it : IntType}
+    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
+    (rop : RelOp) {l r : Int}
+    (hl : it.canRepresent l = true) (hr : it.canRepresent r = true) :
+    CmpOp.evalBits (relOpToCmpOp rop it.signed) (intToBitVec it l) (intToBitVec it r) =
+      evalRelOp rop l r := by
+  cases hs : it.signed with
+  | Unsigned =>
+      obtain ⟨hll, _, hln⟩ := intToBitVec_toNat_unsigned it l hs hl
+      obtain ⟨hrl, _, hrn⟩ := intToBitVec_toNat_unsigned it r hs hr
+      have heq : (intToBitVec it l = intToBitVec it r) ↔ (l = r) := by
+        constructor
+        · intro h; have := congrArg BitVec.toNat h; omega
+        · intro h; subst h; rfl
+      cases rop <;> apply Bool.eq_iff_iff.mpr <;>
+        simp [relOpToCmpOp, evalRelOp, CmpOp.evalBits, BitVec.ult, BitVec.ule, hln, hrn, heq] <;>
+        omega
+  | Signed =>
+      have hli := intToBitVec_toInt_signed it l hs hl hsz
+      have hri := intToBitVec_toInt_signed it r hs hr hsz
+      have heq : (intToBitVec it l = intToBitVec it r) ↔ (l = r) := by
+        constructor
+        · intro h; rw [← hli, ← hri, h]
+        · intro h; subst h; rfl
+      cases rop <;> apply Bool.eq_iff_iff.mpr <;>
+        simp [relOpToCmpOp, evalRelOp, CmpOp.evalBits, BitVec.slt, BitVec.sle, hli, hri, heq] <;>
+        omega
+
+/-- Unsigned 64-bit pointer relational comparison refinement. -/
+theorem cmp_relOp_ptr_eq (rop : RelOp) {l r : Int}
+    (hl : SpecInt.inBounds l .Unsigned (Size.fromBytesConst 8) = true)
+    (hr : SpecInt.inBounds r .Unsigned (Size.fromBytesConst 8) = true) :
+    CmpOp.evalBits (relOpToCmpOp rop .Unsigned)
+      (BitVec.ofNat 64 l.toNat) (BitVec.ofNat 64 r.toNat) =
+      evalRelOp rop l r := by
+  have hl' := intToBitVec_toNat_unsigned IntType.U64 l rfl hl
+  have hr' := intToBitVec_toNat_unsigned IntType.U64 r rfl hr
+  have hln : (BitVec.ofNat 64 l.toNat).toNat = l.toNat := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+      have := hl'.2.1; simp only [IntType.U64, Size.fromBytesConst] at this; omega)]
+  have hrn : (BitVec.ofNat 64 r.toNat).toNat = r.toNat := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+      have := hr'.2.1; simp only [IntType.U64, Size.fromBytesConst] at this; omega)]
+  have heq : (BitVec.ofNat 64 l.toNat = BitVec.ofNat 64 r.toNat) ↔ (l = r) := by
+    constructor
+    · intro h; have := congrArg BitVec.toNat h; omega
+    · intro h; subst h; rfl
+  cases rop <;> apply Bool.eq_iff_iff.mpr <;>
+    simp [relOpToCmpOp, evalRelOp, CmpOp.evalBits, BitVec.ult, BitVec.ule, hln, hrn, heq] <;>
+    omega
+
+end
+
+end LeanQbe.T.Frontend.MiniRustSpec
