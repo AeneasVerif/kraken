@@ -347,7 +347,6 @@ TARGETED_EXACT = frozenset(
         "LeanQbeTest/T/AsmV2NativeBridgeX64Test.lean",
         "LeanQbeTest/T/AsmV2NativeBridgeArm64Test.lean",
         "bv_decide_qbe/BvDecideQbe/FFI.lean",
-        "LeanQbeTest/T/WasmAriscaBVFfi.lean",
         "LeanQbeTest/T/Std3GuardTest.lean",
         "examples/collatz_onefile/CollatzOneFile.lean",
         "LeanQbeTest/T/CompilerCoverageFixture.lean",
@@ -531,6 +530,17 @@ for rel, clean_blob in to_scan:
     if not hit and ("xiom" in txt or "addDeclWithoutChecking" in txt) and axiom_bypass_re.search(txt):
         hit = True
     if not hit and ("terpHook" in txt or "_interp_hook_obs" in txt):
+        hit = True
+    if (
+        not hit
+        and "ByteArrayLE" in txt
+        and not rel.startswith(("LeanQbe/T/FastInterp/", "LeanQbeTest/", "examples/", "bench/", "tier1/"))
+        and re.search(
+            r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?LeanQbe\.T\.FastInterp\.ByteArrayLE\b",
+            txt,
+            re.M,
+        )
+    ):
         hit = True
     if hit:
         rc = run_full_static()

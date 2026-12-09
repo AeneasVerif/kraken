@@ -65,6 +65,14 @@ _GOOD_NATIVE_SRC = (
 )
 
 
+def _write_files(root: Path, files: dict[str, str]) -> Path:
+    for rel, body in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+    return root
+
+
 @contextlib.contextmanager
 def _c0_memoized_scope_maps():
     """Memoize `c0_layout` per-scope source/fn maps across audit checks."""
@@ -360,11 +368,14 @@ class TestPreflightGuards(unittest.TestCase):
         )
         self.assertNotIn("forbidden TCB token `unsafe`", res_allowed.stderr)
 
-        # Reject non-allowlisted `unsafe` in tracked, untracked, and `AuditAxioms.lean` edits.
+        # Reject non-allowlisted `unsafe` in tracked, untracked, `bv_decide_qbe/`, `sundance_tactic/`,
+        # and `AuditAxioms.lean` edits.
         res_unsafe_bad = self._run_guards(
             {"scripts/AuditAxioms.lean": "module\nunsafe enableInitializersExecution\n"},
             {
                 "examples/wordloop/WordLoopCollatz.lean": unsafe_src,
+                "bv_decide_qbe/BadUnsafe.lean": unsafe_src,
+                "sundance_tactic/BadUnsafe.lean": unsafe_src,
                 "scripts/AuditAxioms.lean": (
                     "module\nunsafe enableInitializersExecution\nunsafe def bad : Nat := 1\n"
                 ),
@@ -376,6 +387,8 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertIn("forbidden TCB token `unsafe`", res_unsafe_bad.stderr)
         for bad_path in (
             "examples/wordloop/WordLoopCollatz.lean",
+            "bv_decide_qbe/BadUnsafe.lean",
+            "sundance_tactic/BadUnsafe.lean",
             "scripts/AuditAxioms.lean",
             "LeanQbeTest/T/NewUnsafe.lean",
         ):
@@ -383,7 +396,7 @@ class TestPreflightGuards(unittest.TestCase):
                 self.assertIn(f"{bad_path}:", res_unsafe_bad.stderr)
 
         # Existing untouched `unsafe` in a modified file (plus mid-block-comment edit,
-        # string literals, identifiers, `bv_decide_qbe/`, `archive/`) must NOT fail.
+        # string literals, identifiers, `archive/`) must NOT fail.
         base_existing = (
             "module\n"
             "/- multi-line block comment\n"
@@ -424,7 +437,6 @@ class TestPreflightGuards(unittest.TestCase):
                     "theorem bv_decide_eq_ext : True := trivial\n"
                     "def isUnsafe : Bool := false\n"
                 ),
-                "bv_decide_qbe/Harness.lean": "unsafe def skip : Nat := 1\n",
                 "archive/Old.lean": "unsafe def skip2 : Nat := 1\n",
             },
         )
@@ -462,23 +474,16 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
     def test_kissat_proofs_public_section_guard(self) -> None:
+        kp = "LeanQbe/T/Examples/Kissat"
         bad_pub_sec = {
-            "LeanQbe/T/Examples/Kissat/Proofs/Tiers/kissat_tiers_init.lean": (
-                "module\npublic section\ntheorem ok : True := trivial\nend\n"
-            ),
-            "LeanQbe/T/Examples/Kissat/Proofs/Arena/Basic.lean": (
-                "module\n@[expose] public section\ndef h : Nat := 1\nend\n"
-            ),
-            "LeanQbe/T/Examples/Kissat/Proofs/Tiers.lean": (
-                "module\npublic section\ntheorem cert : True := trivial\nend\n"
-            ),
+            f"{kp}/Proofs/Tiers/kissat_tiers_init.lean": "module\npublic section\ntheorem ok : True := trivial\nend\n",
+            f"{kp}/Proofs/Arena/Basic.lean": "module\n@[expose] public section\ndef h : Nat := 1\nend\n",
+            f"{kp}/Proofs/Tiers.lean": "module\npublic section\ntheorem cert : True := trivial\nend\n",
         }
-        dimacs_digit = "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_digit.lean"
+        dimacs_digit = f"{kp}/Proofs/Dimacs/kissat_is_digit.lean"
         if dimacs_digit not in c0_layout.KISSAT_GF_PUBLIC_SECTION:
-            bad_pub_sec[dimacs_digit] = (
-                "module\npublic section\ntheorem ok_dimacs : True := trivial\nend\n"
-            )
-        res_pub_bad = self._run_guards({"README.md": "ok\n"}, bad_pub_sec, mode="tcb_c0")
+            bad_pub_sec[dimacs_digit] = "module\npublic section\ntheorem ok_dimacs : True := trivial\nend\n"
+        res_pub_bad = self._run_guards(_OK_README, bad_pub_sec, mode="tcb_c0")
         self.assertNotEqual(res_pub_bad.returncode, 0, res_pub_bad.stdout + res_pub_bad.stderr)
         self.assertIn("module-wide `public section` forbidden", res_pub_bad.stderr)
         for path in bad_pub_sec:
@@ -488,101 +493,55 @@ class TestPreflightGuards(unittest.TestCase):
         # Clean Proofs/ leaves using `public theorem` + `private def`, comment mention,
         # Spec/ files, and legacy Proof/ files must pass.
         ok_files = {
-            "LeanQbe/T/Examples/Kissat/Proofs/Tiers/kissat_tiers_init.lean": (
-                "module\n"
-                "-- Do not use `public section` here.\n"
-                "private def helper : Nat := 1\n"
-                "public theorem kissat_tiers_init_wp : helper = 1 := rfl\n"
+            f"{kp}/Proofs/Tiers/kissat_tiers_init.lean": (
+                "module\n-- Do not use `public section` here.\n"
+                "private def helper : Nat := 1\npublic theorem kissat_tiers_init_wp : helper = 1 := rfl\n"
             ),
-            dimacs_digit: (
-                "module\n"
-                "public theorem ok_dimacs : True := trivial\n"
-            ),
-            "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean": (
-                "module\npublic section\n@[expose] def tiersInitSpec : Nat := 1\nend\n"
-            ),
-            "LeanQbe/T/Examples/Kissat/Proof/Arena/Wp0.lean": (
-                "module\npublic section\ntheorem legacy_ok : True := trivial\nend\n"
-            ),
+            dimacs_digit: "module\npublic theorem ok_dimacs : True := trivial\n",
+            f"{kp}/Spec/Tiers/kissat_tiers_init.lean": "module\npublic section\n@[expose] def tiersInitSpec : Nat := 1\nend\n",
+            f"{kp}/Proof/Arena/Wp0.lean": "module\npublic section\ntheorem legacy_ok : True := trivial\nend\n",
         }
         if c0_layout.KISSAT_GF_PUBLIC_SECTION:
             gf_path = sorted(c0_layout.KISSAT_GF_PUBLIC_SECTION)[0]
             ok_files[gf_path] = "module\npublic section\ntheorem ok_gf : True := trivial\nend\n"
-        res_ok = self._run_guards({"README.md": "ok\n"}, ok_files)
+        res_ok = self._run_guards(_OK_README, ok_files)
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
         if not c0_layout.KISSAT_GF_PUBLIC_SECTION:
-            syn_scope = dataclasses.replace(
-                c0_layout.KISSAT, gf_public_section=frozenset({dimacs_digit})
-            )
+            syn_scope = dataclasses.replace(c0_layout.KISSAT, gf_public_section=frozenset({dimacs_digit}))
             pub_sec_src = "module\npublic section\ntheorem ok_dimacs : True := trivial\nend\n"
-            with tempfile.TemporaryDirectory() as td, mock.patch.object(
-                c0_layout, "SCOPES", (syn_scope,)
-            ):
+            with tempfile.TemporaryDirectory() as td, mock.patch.object(c0_layout, "SCOPES", (syn_scope,)):
                 gf_errs = c0_layout.check_changed_file(
-                    dimacs_digit,
-                    pub_sec_src,
-                    strip_lean_code(pub_sec_src).splitlines(),
-                    {2},
-                    Path(td),
+                    dimacs_digit, pub_sec_src, strip_lean_code(pub_sec_src).splitlines(), {2}, Path(td)
                 )
                 self.assertEqual(gf_errs, [])
 
     def test_kissat_spec_base_no_spec_contracts(self) -> None:
+        kp = "LeanQbe/T/Examples/Kissat/Spec"
         bad_specs = [
-            (
-                "expose_def",
-                "fooSpec",
-                "module\n@[expose] def fooSpec : Spec [i64] [] := fun _ _ _ _ => True\n",
-            ),
-            (
-                "public_def",
-                "barSpec",
-                "module\npublic def barSpec : Spec [] [] := fun _ _ _ _ => True\n",
-            ),
-            (
-                "plain_def",
-                "bazSpec",
-                "module\ndef bazSpec (x : Nat) : Spec [i64] [] := fun _ _ _ _ => True\n",
-            ),
-            (
-                "multiline_def",
-                "wrapSpec",
-                "module\n@[expose] def wrapSpec\n    (x : Nat) : Spec [i64] [] :=\n  fun _ _ _ _ => True\n",
-            ),
+            ("expose_def", "fooSpec", "module\n@[expose] def fooSpec : Spec [i64] [] := fun _ _ _ _ => True\n"),
+            ("public_def", "barSpec", "module\npublic def barSpec : Spec [] [] := fun _ _ _ _ => True\n"),
+            ("plain_def", "bazSpec", "module\ndef bazSpec (x : Nat) : Spec [i64] [] := fun _ _ _ _ => True\n"),
+            ("multiline_def", "wrapSpec", "module\n@[expose] def wrapSpec\n    (x : Nat) : Spec [i64] [] :=\n  fun _ _ _ _ => True\n"),
         ]
-        combined_base = "module\n" + "".join(
-            src.removeprefix("module\n") for _, _, src in bad_specs
-        )
-        res_base_bad = self._run_guards(
-            _OK_README,
-            {"LeanQbe/T/Examples/Kissat/Spec/Tiers/Base.lean": combined_base},
-            mode="tcb_c0",
-        )
+        combined_base = "module\n" + "".join(src.removeprefix("module\n") for _, _, src in bad_specs)
+        res_base_bad = self._run_guards(_OK_README, {f"{kp}/Tiers/Base.lean": combined_base}, mode="tcb_c0")
         self.assertNotEqual(res_base_bad.returncode, 0, res_base_bad.stdout + res_base_bad.stderr)
         self.assertIn("not Base.lean", res_base_bad.stderr)
         for label, sym, src in bad_specs:
             with self.subTest(label=label):
                 self.assertIn(sym, res_base_bad.stderr)
                 errs = c0_layout.check_changed_file(
-                    "LeanQbe/T/Examples/Kissat/Spec/Tiers/Base.lean",
-                    src,
-                    strip_lean_code(src).splitlines(),
-                    set(range(1, len(src.splitlines()) + 1)),
-                    REPO_ROOT,
+                    f"{kp}/Tiers/Base.lean", src, strip_lean_code(src).splitlines(),
+                    set(range(1, len(src.splitlines()) + 1)), REPO_ROOT,
                 )
                 self.assertTrue(any("not Base.lean" in e for e in errs), errs)
 
         # Adding a `: Spec` (including former `wmGetSpec`) in Config/Base.lean must fail.
+        cfg_base = f"{kp}/Config/Base.lean"
         res_cfg_new = self._run_guards(
-            {"LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": "module\n"},
-            {
-                "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": (
-                    "module\n"
-                    "@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n"
-                    "@[expose] def newUnexpectedSpec : Spec [] [] := id\n"
-                )
-            },
+            {cfg_base: "module\n"},
+            {cfg_base: "module\n@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n@[expose] def newUnexpectedSpec : Spec [] [] := id\n"},
             mode="tcb_c0",
         )
         self.assertNotEqual(res_cfg_new.returncode, 0)
@@ -591,45 +550,26 @@ class TestPreflightGuards(unittest.TestCase):
 
         # Valid Base.lean helpers (including `(s : Spec ...)` param) and per-fn Spec files must pass.
         res_ok = self._run_guards(
-            {"README.md": "ok\n"},
+            _OK_README,
             {
-                "LeanQbe/T/Examples/Kissat/Spec/Tiers/Base.lean": (
-                    "module\n"
-                    "public section\n"
-                    "@[expose] def tiersOk (n : Nat) : Prop := n > 0\n"
+                f"{kp}/Tiers/Base.lean": (
+                    "module\npublic section\n@[expose] def tiersOk (n : Nat) : Prop := n > 0\n"
                     "@[expose] def specPred (s : Spec [i64] []) : Prop := True\n"
-                    "@[expose] def specRec : SpecRec := default\n"
-                    "end\n"
+                    "@[expose] def specRec : SpecRec := default\nend\n"
                 ),
-                "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": (
-                    "module\npublic section\n@[expose] def cfgOk (n : Nat) : Prop := n > 0\nend\n"
-                ),
-                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean": (
-                    "module\n"
-                    "@[expose] def tiersInitSpec : Spec [i64] [] := id\n"
-                ),
-                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_get_watermark.lean": (
-                    "module\n"
-                    "@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n"
-                ),
-                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_set_watermark.lean": (
-                    "module\n"
-                    "@[expose] def wmSetSpec : Spec [i64, i64, i64] [] := id\n"
-                ),
+                cfg_base: "module\npublic section\n@[expose] def cfgOk (n : Nat) : Prop := n > 0\nend\n",
+                f"{kp}/Tiers/kissat_tiers_init.lean": "module\n@[expose] def tiersInitSpec : Spec [i64] [] := id\n",
+                f"{kp}/Tiers/kissat_get_watermark.lean": "module\n@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n",
+                f"{kp}/Tiers/kissat_set_watermark.lean": "module\n@[expose] def wmSetSpec : Spec [i64, i64, i64] [] := id\n",
             },
         )
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
     def test_kissat_spec_hub_no_spec_contracts(self) -> None:
+        kp = "LeanQbe/T/Examples/Kissat/Spec"
         res_hub_bad = self._run_guards(
-            {"README.md": "ok\n"},
-            {
-                "LeanQbe/T/Examples/Kissat/Spec/Tiers.lean": (
-                    "module\n"
-                    "@[expose] def tiersInitSpec : Spec [i64] [] := id\n"
-                    "abbrev tiersAbbrevSpec : Spec [] [] := id\n"
-                ),
-            },
+            _OK_README,
+            {f"{kp}/Tiers.lean": "module\n@[expose] def tiersInitSpec : Spec [i64] [] := id\nabbrev tiersAbbrevSpec : Spec [] [] := id\n"},
             mode="tcb_c0",
         )
         self.assertNotEqual(res_hub_bad.returncode, 0, res_hub_bad.stdout + res_hub_bad.stderr)
@@ -638,37 +578,21 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertIn("tiersAbbrevSpec", res_hub_bad.stderr)
 
         res_ok = self._run_guards(
-            {"README.md": "ok\n"},
+            _OK_README,
             {
-                "LeanQbe/T/Examples/Kissat/Spec/Tiers.lean": (
-                    "module\n"
-                    "@[expose] def specs : List SpecEntry := []\n"
-                    "def helper (s : Spec [i64] []) : Prop := True\n"
-                ),
-                "LeanQbe/T/Examples/Kissat/Spec/UnsatPkg.lean": (
-                    "module\n@[expose] def solveBytesSpec : Spec [i64, i64] [.bool] := id\n"
-                ),
-                "LeanQbe/T/Examples/Kissat/Spec/HdrRecord.lean": "module\ndef h : Nat := 1\n",
-                "LeanQbe/T/Examples/Kissat/Spec/HdrFrame.lean": "module\ndef f : Nat := 1\n",
-                "LeanQbe/T/Examples/Kissat/Spec/Ref.lean": "module\ndef r : Nat := 1\n",
+                f"{kp}/Tiers.lean": "module\n@[expose] def specs : List SpecEntry := []\ndef helper (s : Spec [i64] []) : Prop := True\n",
+                f"{kp}/UnsatPkg.lean": "module\n@[expose] def solveBytesSpec : Spec [i64, i64] [.bool] := id\n",
+                f"{kp}/HdrRecord.lean": "module\ndef h : Nat := 1\n",
+                f"{kp}/HdrFrame.lean": "module\ndef f : Nat := 1\n",
+                f"{kp}/Ref.lean": "module\ndef r : Nat := 1\n",
             },
         )
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
     def test_kissat_spec_no_grab_bag_filenames(self) -> None:
-        bad_fnames = (
-            "Spec.lean",
-            "Specs.lean",
-            "Contracts.lean",
-            "Contracts0.lean",
-            "Contracts12.lean",
-            "All.lean",
-        )
-        res_gb = self._run_guards(
-            {"README.md": "ok\n"},
-            {f"LeanQbe/T/Examples/Kissat/Spec/Tiers/{fname}": "" for fname in bad_fnames},
-            mode="tcb_c0",
-        )
+        kp = "LeanQbe/T/Examples/Kissat/Spec"
+        bad_fnames = ("Spec.lean", "Specs.lean", "Contracts.lean", "Contracts0.lean", "Contracts12.lean", "All.lean")
+        res_gb = self._run_guards(_OK_README, {f"{kp}/Tiers/{f}": "" for f in bad_fnames}, mode="tcb_c0")
         self.assertNotEqual(res_gb.returncode, 0, res_gb.stdout + res_gb.stderr)
         self.assertIn("grab-bag Spec filename", res_gb.stderr)
         for fname in bad_fnames:
@@ -677,11 +601,10 @@ class TestPreflightGuards(unittest.TestCase):
 
         # Shared combinator library Spec/Lib/Contracts.lean is explicitly exempted.
         res_ok = self._run_guards(
-            {"README.md": "ok\n"},
+            _OK_README,
             {
-                "LeanQbe/T/Examples/Kissat/Spec/Lib/Contracts.lean": (
-                    "module\n"
-                    "@[expose] def PureContract.toSpec : Spec [] [] := id\n"
+                f"{kp}/Lib/Contracts.lean": (
+                    "module\n@[expose] def PureContract.toSpec : Spec [] [] := id\n"
                     "@[expose] def PureContract.det : Spec [] [] := id\n"
                     "@[expose] def StateContract.toSpec : Spec [] [] := id\n"
                 ),
@@ -1602,6 +1525,7 @@ class TestNativeStaticGuard(unittest.TestCase):
             ({"attest/Test/AttestTest.lean": good_test + "-- " + "x" * 100 + "\n"}, "line width"),
             ({"LeanQbe/T/Bypass.lean": "module\ndef f := runAttestedWith\n"}, "`runAttestedWith` may be referenced under attest/Test/ only"),
             ({"examples/demo/Demo.lean": "module\ndef f := Lean.addDecl (.axiomDecl x)\n"}, "`.axiomDecl` outside the allowlist"),
+            ({"LeanQbeTest/T/WasmAriscaBVFfi.lean": "module\ndef f := addDecl (.axiomDecl x)\n"}, "`.axiomDecl` outside the allowlist"),
             ({"LeanQbeTest/T/M.lean": "module\ndef f := addDecl <| Declaration.axiomDecl x\n"}, "`.axiomDecl` outside the allowlist"),
             ({"LeanQbeTest/T/Raw.lean": "module\ndef f := env.add (.axiomInfo v)\n"}, "`axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the allowlist"),
             ({"LeanQbe/T/Raw.lean": "module\ndef v : AxiomVal := sorry\n"}, "`axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the allowlist"),
@@ -1693,14 +1617,29 @@ class TestNativeStaticGuard(unittest.TestCase):
             ({ec_path: good_exec_elab.replace("def abiToExpr : Nat := 0\n", "")}, "expected exactly 1 `abiToExpr` declaration"),
             ({ec_path: good_exec_elab.replace("-- END TCB_RUNTIME_ENCODE", "".join(f"-- c\ndef kWhnf_{i} : Nat := 0\n" for i in range(42)) + "-- END TCB_RUNTIME_ENCODE")}, "exceeds <= 40 limit"),
             ({ec_path: good_exec_elab.replace("def kWhnf : Nat := 0", "def kWhnf : Nat := addDecl 0")}, "forbidden token in TCB_RUNTIME_ENCODE"),
+            *[(
+                {ec_path: good_exec_elab + line + "\n"},
+                "forbidden token in ExecConfigElab",
+            ) for line in (
+                "unsafe def e := 0", '@[extern "c"] opaque e : Nat',
+                "@[implemented_by f] def e := 0", "def e := addDecl 0",
+                "def e := evalExpr Nat", "def e := evalConst Nat",
+            )],
+            ({ec_path: good_exec_elab + "-- " + ("x" * 102) + "\n"}, "line width 105 > 100"),
+            ({ec_path: good_exec_elab + "@[implemented_by\n  f] def e := 0\n"}, "forbidden multi-line"),
             ({ec_path: good_exec_elab.replace("-- END TCB_RUNTIME_ENCODE", "def tryInterpHook : Nat := 0\n-- END TCB_RUNTIME_ENCODE")}, "forbidden sealed `.interp` hook identifier `tryInterpHook`"),
+            ({"LeanQbe/T/Native/Interp.lean": "module\nimport LeanQbe.T.FastInterp.ByteArrayLE\n"}, "LeanQbe.T.FastInterp.ByteArrayLE"),
+            ({
+                "LeanQbe/T/Native/Portable.lean": "module\nimport LeanQbe.T.Flat\n",
+                "LeanQbe/T/Flat.lean": "module\nprivate meta import LeanQbe.T.FastInterp.ByteArrayLE\n",
+            }, "transitive import reaches forbidden `LeanQbe.T.FastInterp.ByteArrayLE`"),
             ({s3_path: good_std3.replace("public meta import Lean\n", "public meta import Lean\nimport LeanQbe.T.Native.Spec\n")}, "forbidden import `LeanQbe.T.Native.Spec`"),
-            ({s3_path: good_std3 + "unsafe def bad : Nat := 0\n"}, "forbidden token"),
-            ({s3_path: good_std3 + "def bad := addDecl 0\n"}, "forbidden token"),
-            ({s3_path: good_std3 + "@[implemented_by foo] def bad : Nat := 0\n"}, "forbidden token"),
-            ({"LeanQbe/T/Native/Interp.lean": "module\n@[implemented_by foo] def f := 0\n"}, "forbidden token in compiled runtime"),
-            ({"LeanQbe/T/Native/InterpCodec.lean": 'module\n@[extern "c_fn"] def f := 0\n'}, "forbidden token in compiled runtime"),
-            ({"LeanQbe/T/Native/Portable.lean": "module\nunsafe def f : Nat := 0\n"}, "forbidden token in compiled runtime"),
+            *[({s3_path: good_std3 + line + "\n"}, "forbidden token") for line in ("unsafe def bad := 0", "def bad := addDecl 0", "@[implemented_by f] def bad := 0")],
+            *[({"LeanQbe/T/Native/" + f: "module\n" + line + "\n"}, "forbidden token in compiled runtime") for f, line in (
+                ("Interp.lean", "@[implemented_by f] def x := 0"),
+                ("InterpCodec.lean", '@[extern "c"] def x := 0'),
+                ("Portable.lean", "unsafe def x := 0"),
+            )],
             ({"LeanQbe/T/Native/Portable.lean": "module\nmeta import Lean\n"}, "forbidden `meta import` in pure runtime"),
         ]
         for overrides, needle in cases:
@@ -1785,15 +1724,19 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             p.start()
             cls.addClassCleanup(p.stop)
 
+    _BASE_AUDIT_FILES: dict[str, str] = {
+        "lean-toolchain": _TC_VERSION,
+        "LeanQbe.lean": "module\n",
+        "scripts/sync_hubs.py": "import sys\nsys.exit(0)\n",
+        "scripts/check_firewall.py": "import sys\nprint('{}')\nsys.exit(0)\n",
+    }
+
     def _init_repo(self, root: Path, files: dict[str, str]) -> str:
         git_ok(root, "init", "-q", "-b", "leanqbe/main")
         return self._commit_files(root, files, "base")
 
     def _commit_files(self, root: Path, files: dict[str, str], msg: str) -> str:
-        for rel, body in files.items():
-            p = root / rel
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(body, encoding="utf-8")
+        _write_files(root, files)
         git_ok(root, "add", "-A")
         git_ok(root, "commit", "-m", msg)
         return git_ok(root, "rev-parse", "HEAD").stdout.strip()
@@ -1827,15 +1770,7 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            base_sha = self._init_repo(
-                repo,
-                {
-                    "lean-toolchain": _TC_VERSION,
-                    "LeanQbe.lean": "module\n",
-                    "scripts/sync_hubs.py": "import sys\nsys.exit(0)\n",
-                    "scripts/check_firewall.py": "import sys\nprint('{}')\nsys.exit(0)\n",
-                },
-            )
+            base_sha = self._init_repo(repo, self._BASE_AUDIT_FILES)
 
             # 1. Clean native-only change: ok=True, native_check=pass, build_targets=[].
             native_only_sha = self._commit_files(
@@ -1932,10 +1867,7 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             base_sha = self._init_repo(
                 repo,
                 {
-                    "lean-toolchain": _TC_VERSION,
-                    "LeanQbe.lean": "module\n",
-                    "scripts/sync_hubs.py": "import sys\nsys.exit(0)\n",
-                    "scripts/check_firewall.py": "import sys\nprint('{}')\nsys.exit(0)\n",
+                    **self._BASE_AUDIT_FILES,
                     "native/lean-toolchain": _TC_VERSION,
                     "native/check.sh": native_check_src,
                     "native/lakefile.toml": 'name = "leanqbe_native"\n',
@@ -2124,6 +2056,38 @@ class TestByteArrayLEPolyfillAllowlist(unittest.TestCase):
 
         res = self._repo.run({"README.md": "ok\n"}, {other_rel: self._GOOD_SRC})
         self.assertNotEqual(res.returncode, 0)
+
+    def test_scan_forbidden_tokens_covers_bv_decide_qbe_sundance_and_native(self) -> None:
+        bvd = "bv_decide_qbe/BvDecideQbe"
+        ok_files = {
+            "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC,
+            f"{bvd}Plugin.lean": 'module\n@[extern c inline "0"] private opaque f : IO Unit\n',
+            **{
+                f"{bvd}/{s}.lean": 'module\n@[extern c inline "0"] public opaque f : ByteArray\n'
+                for s in ("FFI", "AriscaFFI", "CecFFI", "FFIUtil")
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), ok_files)
+            self.assertEqual(li.scan_forbidden_tokens(root), [])
+            bad = [
+                (f"{bvd}/Bad.lean", "theorem b : True := by sorry"),
+                (f"{bvd}/BadBvd.lean", "theorem b : True := by bv_decide"),
+                (f"{bvd}/BadExt.lean", '@[extern "f"] opaque b : Nat'),
+                (f"{bvd}/FFI.lean", "@[implemented_by f] def b := 0"),
+                (f"{bvd}/CecFFI.lean", '@[extern "f"] opaque b : Nat'),
+                ("sundance_tactic/SundanceTactic/Bad.lean", "theorem b : 1=1 := by native_decide"),
+                ("sundance_tactic/SundanceTactic/BadAx.lean", "axiom b : False"),
+                ("native/Test/Bad.lean", '@[extern c inline "0"] private opaque b : IO Unit'),
+            ]
+            for rel, line in bad:
+                with self.subTest(rel=rel):
+                    p = root / rel
+                    prev = p.read_text(encoding="utf-8") if p.exists() else None
+                    _write_files(root, {rel: f"module\n{line}\n"})
+                    hits = li.scan_forbidden_tokens(root)
+                    self.assertTrue(any(rel in h for h in hits), (rel, hits))
+                    p.write_text(prev, encoding="utf-8") if prev is not None else p.unlink()
 
 
 if __name__ == "__main__":

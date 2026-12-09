@@ -22,7 +22,8 @@ and procedures of `AttestToy`, with real machine code for the host architecture.
    procedure), metavariable, wrong `Realization` type (other unit, not a realization, not a
    procedure), unpinned semantics (another family), production pins absent, no pin for the
    host, `proc.fn ∉ real.exports`, out-of-domain input (default and custom domain), wrong
-   architecture, image that is not a `CodeImage.ofNat` literal.
+   architecture, image that is not a `CodeImage.ofNat` literal, staged bootstrap from an earlier
+   observation axiom (procedure via `runAttestedWith`/`runExec` and realization).
 8. Pin spoofing: this file declares its own constants named `LeanQbe.T.Amd64.Native.byteSem`
    and `LeanQbe.T.Arm64.Native.byteSem`. They pass every other gate, and the production
    `runAttested` rejects them because they do not come from the pinning modules.
@@ -255,9 +256,33 @@ run_meta do
   -- Image whose text is not `decodeByteArray` of a literal.
   expectReject "raw image" "not `decodeByteArray` of a literal" <|
     run lenP (host ``rawX64 ``rawArm64) one
+  -- Staged/chained bootstrap: proofs depending on an earlier minted observation axiom
+  -- (`seven_sync._native_obs_unpinned_1`) must be rejected before loading or interpreting.
+  let f0 ← loadedFlatModules
+  withoutModifyingEnv do
+    let hSeven := mkConst ``seven_sync
+    let hSevenTy ← inferType hSeven
+    let stagedSpec := `AttestTest.stagedBootSpec
+    let specTy := mkAppN (mkConst ``QbeCallSpec) lenParts
+    let specVal := mkApp (mkLambda `_ .default hSevenTy (mkConst ``toyLen_spec)) hSeven
+    addDecl (.thmDecl { name := stagedSpec, levelParams := [], type := specTy, value := specVal })
+    let stagedProc := mkAppN (mkConst ``NativeProc.mk) (lenParts.push (mkConst stagedSpec))
+    expectReject "staged bootstrap (proc via runAttestedWith)" "disallowed axiom outside std3" <|
+      run stagedProc trap one
+    expectReject "staged bootstrap (proc via runExec)" "disallowed axiom outside std3" <|
+      (fun (r, h) => (⟨r.rc, r.outputs⟩, h)) <$>
+        runExec stagedProc one { policy := some .interpOnly }
+    let stagedLift := `AttestTest.stagedBootLift
+    let trapLift ← mkAppM ``Realization.lift #[trap]
+    let liftVal := mkApp (mkLambda `_ .default hSevenTy trapLift) hSeven
+    addDecl (.thmDecl { name := stagedLift, levelParams := [], type := liftTy, value := liftVal })
+    expectReject "staged bootstrap (realization)" "disallowed axiom outside std3" <|
+      run lenP (realOf (mkConst stagedLift)) one
+  unless (← loadedFlatModules) == f0 do
+    throwError "CRITICAL: a FlatModule was decoded by a rejected staged-bootstrap call"
   unless (← loadedImages) == n0 do throwError "CRITICAL: an image was loaded by a negative test"
-  unless (← count.get) == 18 do throwError "expected 18 rejections, counted {← count.get}"
-  logInfo "attest negative tests: PASS (18 calls rejected for the intended reason, 0 images \
+  unless (← count.get) == 21 do throwError "expected 21 rejections, counted {← count.get}"
+  logInfo "attest negative tests: PASS (21 calls rejected for the intended reason, 0 images \
     loaded, 0 executions)"
 
 /-! ## 8. Pin Spoofing -/

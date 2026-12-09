@@ -4,10 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
-public import Std.Tactic.BVDecide.Reflect
-public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
-public import LeanQbeTest.T.WasmAriscaBVBlast
+import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
+import Std.Tactic.BVDecide.Reflect
+import LeanQbe.T.Examples.Arisca.WasmFull.Proof
+import LeanQbeTest.T.WasmAriscaBVBlast
 import Init.Data.BitVec.Bitblast
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.CopyWiden
@@ -31,7 +31,7 @@ open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Proofs.BitblastBri
 open LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbeTest.T.WasmAriscaBVBlast
 
-public section
+section
 
 /-! ## 1. `BVDagProg` AST, Evaluation & Well-Formedness -/
 
@@ -44,31 +44,31 @@ structure BVDagProg where
   rhs : BVExpr width
 
 /-- Variable valuation reading `w` consecutive 1-based AIG atoms starting at `base`. -/
-@[expose] def evalVar (σ : Nat → Bool) (base w : Nat) : BitVec w :=
+def evalVar (σ : Nat → Bool) (base w : Nat) : BitVec w :=
   (BitVec.ofBoolListLE ((List.range w).map fun i => σ (base + i))).cast (by simp)
 
 /-- Auxiliary helper for mixed-width variable valuation `envBits`. -/
-@[expose] def envBitsAux : List (Σ w, BitVec w) → Nat → Bool
+def envBitsAux : List (Σ w, BitVec w) → Nat → Bool
   | [], _ => false
   | ⟨w, v⟩ :: rest, k => if k < w then v.getLsbD k else envBitsAux rest (k - w)
 
 /-- Heterogeneous atom valuation packing mixed-width `BitVec` variables sequentially at `1..`. -/
-@[expose] def envBits (xs : List (Σ w, BitVec w)) : Nat → Bool
+def envBits (xs : List (Σ w, BitVec w)) : Nat → Bool
   | 0 => false
   | n + 1 => envBitsAux xs n
 
 /-- Reconstruct mixed-width `BitVec` inputs from AIG valuation `σ` and width list. -/
-@[expose] def mkVarVals (σ : Nat → Bool) : Nat → List Nat → List (Σ w, BitVec w)
+def mkVarVals (σ : Nat → Bool) : Nat → List Nat → List (Σ w, BitVec w)
   | _, [] => []
   | base, w :: ws => ⟨w, evalVar σ base w⟩ :: mkVarVals σ (base + w) ws
 
 /-- Look up primary input (`idx < xs.length`) or DAG step (`idx = xs.length + s`). -/
-@[expose] def lookupBVVar (xs env : List (Σ w, BitVec w)) (idx w : Nat) : BitVec w :=
+def lookupBVVar (xs env : List (Σ w, BitVec w)) (idx w : Nat) : BitVec w :=
   if idx < xs.length then (xs.getD idx ⟨0, 0#0⟩).2.setWidth w
   else (env.getD (env.length - 1 - (idx - xs.length)) ⟨0, 0#0⟩).2.setWidth w
 
 /-- Pure `BitVec w` evaluation of `Std.Tactic.BVDecide.BVExpr w` over `(xs, env)`. -/
-@[expose] def evalBVExpr (xs env : List (Σ w, BitVec w)) : {w : Nat} → BVExpr w → BitVec w
+def evalBVExpr (xs env : List (Σ w, BitVec w)) : {w : Nat} → BVExpr w → BitVec w
   | w, .var idx => lookupBVVar xs env idx w
   | _, .const val => val
   | _, .extract start len e => BitVec.extractLsb' start len (evalBVExpr xs env e)
@@ -82,17 +82,17 @@ structure BVDagProg where
     BitVec.sshiftRight' (evalBVExpr xs env lhs) (evalBVExpr xs env rhs)
 
 /-- Evaluate reverse-ordered `let`-DAG `steps` (`head` = newest binding) under primary `xs`. -/
-@[expose] def evalBVSteps (xs : List (Σ w, BitVec w)) :
+def evalBVSteps (xs : List (Σ w, BitVec w)) :
     List (Σ w, BVExpr w) → List (Σ w, BitVec w)
   | [] => []
   | ⟨w, e⟩ :: rest => let env := evalBVSteps xs rest; ⟨w, evalBVExpr xs env e⟩ :: env
 
 /-- Width table of reverse-ordered `BVExpr` steps. -/
-@[expose] def bvStepsWidths (steps : List (Σ w, BVExpr w)) : List Nat :=
+def bvStepsWidths (steps : List (Σ w, BVExpr w)) : List Nat :=
   steps.map Sigma.fst
 
 /-- Check that every `.var` index and width in `e` matches `varWs` or `stepWs`. -/
-@[expose] def varsInBVExpr (varWs stepWs : List Nat) : {w : Nat} → BVExpr w → Bool
+def varsInBVExpr (varWs stepWs : List Nat) : {w : Nat} → BVExpr w → Bool
   | w, .var idx =>
     if idx < varWs.length then varWs.getD idx 0 == w
     else
@@ -104,12 +104,12 @@ structure BVDagProg where
   | _, .arithShiftRight l r => varsInBVExpr varWs stepWs l && varsInBVExpr varWs stepWs r
 
 /-- Well-formedness check for reverse-ordered `steps`. -/
-@[expose] def varsInBVSteps (varWs : List Nat) : List (Σ w, BVExpr w) → Bool
+def varsInBVSteps (varWs : List Nat) : List (Σ w, BVExpr w) → Bool
   | [] => true
   | ⟨_, e⟩ :: rest => varsInBVExpr varWs (bvStepsWidths rest) e && varsInBVSteps varWs rest
 
 /-- Full variable/step well-formedness check for `BVDagProg`. -/
-@[expose] def BVDagProg.varsIn (p : BVDagProg) : Bool :=
+def BVDagProg.varsIn (p : BVDagProg) : Bool :=
   let stepWs := bvStepsWidths p.steps
   varsInBVSteps p.varWidths p.steps &&
     varsInBVExpr p.varWidths stepWs p.lhs && varsInBVExpr p.varWidths stepWs p.rhs
@@ -117,18 +117,18 @@ structure BVDagProg where
 /-! ## 2. AIG Bitblast Operations & `BVExpr` Lowering -/
 
 /-- Count leading zeros matching `BitVec.clzAuxRec` (`<= 3 * w * w` gates). -/
-@[expose] def blastClzAux (w : Nat) (xs : List UInt32) :
+def blastClzAux (w : Nat) (xs : List UInt32) :
     Nat → Aig → List UInt32 → Aig × List UInt32
   | 0, g, acc => (g, acc)
   | k + 1, g, acc =>
     let r0 := blastClzAux w xs k g acc
     blastIte r0.1 (xs.getD k 0) (blastConst w (BitVec.ofNat w (w - 1 - k))) r0.2
 
-@[expose] def blastClz (w : Nat) (g : Aig) (xs : List UInt32) : Aig × List UInt32 :=
+def blastClz (w : Nat) (g : Aig) (xs : List UInt32) : Aig × List UInt32 :=
   blastClzAux w xs w g (blastConst w (BitVec.ofNat w w))
 
 /-- Population count loop matching `BitVec.cpopNatRec` (`<= 9 * w * w` gates). -/
-@[expose] def blastCpopAux (w : Nat) (xs : List UInt32) :
+def blastCpopAux (w : Nat) (xs : List UInt32) :
     Nat → Aig → List UInt32 → Aig × List UInt32
   | 0, g, acc => (g, acc)
   | n + 1, g, acc =>
@@ -136,32 +136,32 @@ structure BVDagProg where
     else let rAdd := blastAdd g acc (xs.getD n 0 :: List.replicate (w - 1) 0)
          blastCpopAux w xs n rAdd.1 rAdd.2
 
-@[expose] def blastCpop (w : Nat) (g : Aig) (xs : List UInt32) : Aig × List UInt32 :=
+def blastCpop (w : Nat) (g : Aig) (xs : List UInt32) : Aig × List UInt32 :=
   blastCpopAux w xs w g (List.replicate w 0)
 
 /-- Generic barrel-shifter loop over distance bits `0 .. k-1` (`<= 3 * m * n` gates). -/
-@[expose] def blastVarShiftAux (stepConst : Nat → List UInt32 → List UInt32)
+def blastVarShiftAux (stepConst : Nat → List UInt32 → List UInt32)
     (g : Aig) (acc ys : List UInt32) : Nat → Aig × List UInt32
   | 0 => (g, acc)
   | k + 1 =>
     let r0 := blastVarShiftAux stepConst g acc ys k
     blastIte r0.1 (ys.getD k 0) (stepConst (2 ^ k) r0.2) r0.2
 
-@[expose] def blastVarShift (stepConst : Nat → List UInt32 → List UInt32)
+def blastVarShift (stepConst : Nat → List UInt32 → List UInt32)
     (g : Aig) (xs ys : List UInt32) : Aig × List UInt32 :=
   blastVarShiftAux stepConst g xs ys ys.length
 
 
 /-- Primary variable atom slices starting sequentially at `base`. -/
-@[expose] def varAtoms (base w : Nat) : List UInt32 :=
+def varAtoms (base w : Nat) : List UInt32 :=
   (List.range w).map fun i => UInt32.ofNat (2 * (base + i))
 
-@[expose] def mkVarSlices : Nat → List Nat → List (List UInt32)
+def mkVarSlices : Nat → List Nat → List (List UInt32)
   | _, [] => []
   | base, w :: ws => varAtoms base w :: mkVarSlices (base + w) ws
 
 /-- Bitblast `BVBinOp` and `BVUnOp`. -/
-@[expose] def blastBVBinOp (w : Nat) (op : BVBinOp) (g : Aig) (xs ys : List UInt32) :
+def blastBVBinOp (w : Nat) (op : BVBinOp) (g : Aig) (xs ys : List UInt32) :
     Aig × List UInt32 :=
   match op with
   | .and => blastZip mkAnd g xs ys | .or => blastZip mkOr g xs ys
@@ -169,7 +169,7 @@ structure BVDagProg where
   | .mul => blastMul w g xs ys | .udiv => blastDivMod false w g xs ys
   | .umod => blastDivMod true w g xs ys
 
-@[expose] def blastBVUnOp (w : Nat) (op : BVUnOp) (g : Aig) (xs : List UInt32) :
+def blastBVUnOp (w : Nat) (op : BVUnOp) (g : Aig) (xs : List UInt32) :
     Aig × List UInt32 :=
   match op with
   | .not => (g, xs.map (· ^^^ 1)) | .rotateLeft d => (g, blastRotL w d xs)
@@ -178,7 +178,7 @@ structure BVDagProg where
   | .reverse => (g, xs.reverse) | .clz => blastClz w g xs | .cpop => blastCpop w g xs
 
 /-- Pure AIG bitblaster for `BVExpr w` with primary slices `varSlices` and step slices. -/
-@[expose] def blastBVExpr (g : Aig) (varSlices stepSlices : List (List UInt32)) :
+def blastBVExpr (g : Aig) (varSlices stepSlices : List (List UInt32)) :
     {w : Nat} → BVExpr w → Aig × List UInt32
   | _, .var idx =>
     if idx < varSlices.length then (g, varSlices.getD idx [])
@@ -221,7 +221,7 @@ structure BVDagProg where
     blastVarShift (blastAshrConst m) rr.1 rl.2 rr.2
 
 /-- Bitblast reverse-ordered `steps` and top-level `BVDagProg`. -/
-@[expose] def blastBVSteps (g : Aig) (varSlices : List (List UInt32)) :
+def blastBVSteps (g : Aig) (varSlices : List (List UInt32)) :
     List (Σ w, BVExpr w) → Aig × List (List UInt32)
   | [] => (g, [])
   | ⟨_, e⟩ :: rest =>
@@ -229,7 +229,7 @@ structure BVDagProg where
     let rCur := blastBVExpr rRest.1 varSlices rRest.2 e
     (rCur.1, rCur.2 :: rRest.2)
 
-@[expose] def blastBVDag (p : BVDagProg) : Aig × List UInt32 × List UInt32 :=
+def blastBVDag (p : BVDagProg) : Aig × List UInt32 × List UInt32 :=
   let g0 : Aig := { A := p.varWidths.sum, nodes := #[] }
   let varSlices := mkVarSlices 1 p.varWidths
   let rSteps := blastBVSteps g0 varSlices p.steps
@@ -239,15 +239,15 @@ structure BVDagProg where
 
 /-! ## 3. Algebraic Node-Count Bounds & `O(A)` `ByteArray` AIGER Encoder -/
 
-@[expose] def bvBinOpNodesBound (w : Nat) : BVBinOp → Nat
+def bvBinOpNodesBound (w : Nat) : BVBinOp → Nat
   | .and | .or => w | .xor => 3 * w | .add => 9 * w
   | .mul => 10 * w * w | .udiv | .umod => 28 * w * w
 
-@[expose] def bvUnOpNodesBound (w : Nat) : BVUnOp → Nat
+def bvUnOpNodesBound (w : Nat) : BVUnOp → Nat
   | .not | .rotateLeft _ | .rotateRight _ | .arithShiftRightConst _ | .reverse => 0
   | .clz => 3 * w * w | .cpop => 9 * w * w
 
-@[expose] def bvExprNodesBound : {w : Nat} → BVExpr w → Nat
+def bvExprNodesBound : {w : Nat} → BVExpr w → Nat
   | _, .var _ | _, .const _ => 0
   | _, .extract _ _ e | _, .replicate _ e _ => bvExprNodesBound e
   | w, .bin l op r => bvExprNodesBound l + bvExprNodesBound r + bvBinOpNodesBound w op
@@ -256,11 +256,11 @@ structure BVDagProg where
   | m, .shiftLeft (n := n) l r | m, .shiftRight (n := n) l r
   | m, .arithShiftRight (n := n) l r => bvExprNodesBound l + bvExprNodesBound r + 3 * m * n
 
-@[expose] def bvStepsNodesBound : List (Σ w, BVExpr w) → Nat
+def bvStepsNodesBound : List (Σ w, BVExpr w) → Nat
   | [] => 0
   | ⟨_, e⟩ :: rest => bvExprNodesBound e + bvStepsNodesBound rest
 
-@[expose] def BVDagProg.dagSizeBound (p : BVDagProg) : Nat :=
+def BVDagProg.dagSizeBound (p : BVDagProg) : Nat :=
   p.varWidths.sum + 1 + bvStepsNodesBound p.steps + bvExprNodesBound p.lhs + bvExprNodesBound p.rhs
 
 private def pushNatAsciiAux (n : Nat) : List UInt8 → ByteArray → ByteArray
@@ -1369,7 +1369,7 @@ private theorem mkVarVals_envBits (xs pref : List (Σ w, BitVec w)) :
     simp only [List.cons_append, List.nil_append] at hrec
     dsimp only [List.map]; rw [mkVarVals, hv, hrec]
 
-public section
+section
 
 /-- Fast-capacity DAG soundness bridge using algebraic `dagSizeBound` (`0` kernel AIG reduction). -/
 theorem arisca_wasm_sound_bv_dag_fast (p : BVDagProg) (hw1 : 1 ≤ p.width) (hw128 : p.width ≤ 128)
