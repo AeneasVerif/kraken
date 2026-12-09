@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -174,56 +175,74 @@ def scan_area(
         return stale, skipped_unknown, scanned_count
 
     area_resolved = area_dir.resolve()
-    for path in sorted(area_dir.rglob("*")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        if not path.resolve().is_relative_to(area_resolved):
-            continue
-        scanned_count += 1
-        rel = path.relative_to(area_dir).as_posix()
-        parsed = strip_artifact_suffix(rel, suffixes, allow_tmp=allow_tmp)
-        if parsed is None:
-            skipped_unknown.append(f"{area_name}/{rel}")
-            continue
-        mod_stem, sfx = parsed
-        src_rel = f"{mod_stem}.lean"
-        if src_rel in tracked:
-            continue
-        untracked_on_disk = (repo_root / src_rel).is_file()
-        if keep_untracked and untracked_on_disk:
-            continue
-        stale.append(
-            StaleArtifact(
-                area=area_name,
-                rel_path=f"{area_name}/{rel}",
-                module_stem=mod_stem,
-                suffix=sfx,
-                size_bytes=path.stat().st_size,
-                untracked_on_disk=untracked_on_disk,
-            )
-        )
+    repo_root_str = os.fspath(repo_root)
+    # Walk from area_resolved skipping all symlinks so every visited path stays within area_resolved.
+    stack: list[tuple[str, str]] = [(os.fspath(area_resolved), "")]
+    while stack:
+        dir_path, rel_prefix = stack.pop()
+        with os.scandir(dir_path) as it:
+            for entry in it:
+                if entry.is_symlink():
+                    continue
+                rel = f"{rel_prefix}/{entry.name}" if rel_prefix else entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append((entry.path, rel))
+                    continue
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                scanned_count += 1
+                parsed = strip_artifact_suffix(rel, suffixes, allow_tmp=allow_tmp)
+                if parsed is None:
+                    skipped_unknown.append(f"{area_name}/{rel}")
+                    continue
+                mod_stem, sfx = parsed
+                src_rel = f"{mod_stem}.lean"
+                if src_rel in tracked:
+                    continue
+                untracked_on_disk = os.path.isfile(os.path.join(repo_root_str, src_rel))
+                if keep_untracked and untracked_on_disk:
+                    continue
+                stale.append(
+                    StaleArtifact(
+                        area=area_name,
+                        rel_path=f"{area_name}/{rel}",
+                        module_stem=mod_stem,
+                        suffix=sfx,
+                        size_bytes=entry.stat(follow_symlinks=False).st_size,
+                        untracked_on_disk=untracked_on_disk,
+                    )
+                )
+    stale.sort(key=lambda item: item.rel_path.split("/"))
+    skipped_unknown.sort(key=lambda rel: rel.split("/"))
     return stale, skipped_unknown, scanned_count
+
+
+def _prune_empty_children(dir_path: str) -> int:
+    removed = 0
+    try:
+        with os.scandir(dir_path) as it:
+            entries = list(it)
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.is_symlink() and entry.is_dir(follow_symlinks=False):
+            removed += _prune_empty_children(entry.path)
+            try:
+                with os.scandir(entry.path) as sub:
+                    is_empty = next(sub, None) is None
+                if is_empty:
+                    os.rmdir(entry.path)
+                    removed += 1
+            except OSError:
+                continue
+    return removed
 
 
 def remove_empty_subdirs(area_dir: Path) -> int:
     """Remove empty directories strictly beneath `area_dir` (bottom-up)."""
     if not area_dir.is_dir():
         return 0
-    removed = 0
-    dirs = sorted(
-        (p for p in area_dir.rglob("*") if p.is_dir() and not p.is_symlink()),
-        key=lambda p: len(p.parts),
-        reverse=True,
-    )
-    for d in dirs:
-        try:
-            next(d.iterdir())
-        except StopIteration:
-            d.rmdir()
-            removed += 1
-        except OSError:
-            continue
-    return removed
+    return _prune_empty_children(os.fspath(area_dir))
 
 
 def apply_pruning(

@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 import lzma
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -241,6 +244,217 @@ class TestTelemetryParserAndFaultInjection(unittest.TestCase):
         )
         self.assertTrue(any("conflicts(got=142,golden=100)" in e for e in errs_rc5), errs_rc5)
         self.assertTrue(any("live C0 vs C1 parity mismatch" in e for e in errs_rc5), errs_rc5)
+
+
+class TestTier1TimingRetryAndScale(unittest.TestCase):
+    def _setup_tier1_fixture(self, td: Path, spec: dict[str, object], base_telem: dict[str, object]) -> tuple[Path, dict[str, object]]:
+        (td / "s15.cnf").write_text("p cnf 1 1\n1 0\n", encoding="utf-8")
+        gen_sha = "0" * 64
+        manifest = {
+            "generator_sha256": gen_sha,
+            "sentinels": [spec],
+        }
+        golden_path = td / "golden.json"
+        golden_doc = {
+            "schema_version": 1,
+            "kissat_ref_version": "4.0.4",
+            "generator_sha256": gen_sha,
+            "sentinels": {
+                spec["id"]: {
+                    "name": spec["name"],
+                    "ref_ms": 260.0,
+                    "telem": {k: int(base_telem[k]) for k in cfs.GOLDEN_EXACT_KEYS},
+                }
+            },
+        }
+        golden_path.write_text(cfs.format_golden_json(golden_doc), encoding="utf-8")
+        return golden_path, manifest
+
+    def test_split_errors_and_timing_scale_validation(self) -> None:
+        base_telem = cfs.parse_bench_main_telemetry(
+            _make_telem_line("/tmp/s15.cnf", status=20, ms=200.0, bve=2000)
+        )
+        golden_entry = {
+            "name": "s15_bve_high_fanout_gates",
+            "ref_ms": 260.0,
+            "telem": {k: int(base_telem[k]) for k in cfs.GOLDEN_EXACT_KEYS},
+        }
+        spec = {
+            "id": "s15",
+            "name": "s15_bve_high_fanout_gates",
+            "expected_status": 20,
+            "max_ms_per_1k_bve": 240.0,
+        }
+        # Timing-only spike: ms_per_1k_bve = 280.0 (> 240.0), deterministic counters match.
+        t_spike = cfs.parse_bench_main_telemetry(
+            _make_telem_line("/tmp/s15.cnf", status=20, ms=560.0, bve=2000)
+        )
+        det_errs, time_errs = cfs.evaluate_tier1_sentinel_split(
+            spec, t_spike, golden_entry=golden_entry, timing_scale=1.0
+        )
+        self.assertEqual(det_errs, [])
+        self.assertEqual(len(time_errs), 1)
+        self.assertIn("ms_per_1k_bve=280.0 > ceiling 240.0", time_errs[0])
+
+        # With KISSAT_FID_TIMING_SCALE=1.5, ceiling becomes 360.0 and passes.
+        with mock.patch.dict(os.environ, {"KISSAT_FID_TIMING_SCALE": "1.5"}):
+            det_scaled, time_scaled = cfs.evaluate_tier1_sentinel_split(
+                spec, t_spike, golden_entry=golden_entry
+            )
+        self.assertEqual(det_scaled, [])
+        self.assertEqual(time_scaled, [])
+
+        for bad_scale in ("0.5", "0", "-1", "nan", "inf", "nope"):
+            with mock.patch.dict(os.environ, {"KISSAT_FID_TIMING_SCALE": bad_scale}):
+                with self.assertRaises(ValueError):
+                    cfs.resolve_timing_scale()
+
+    def test_deterministic_fail_does_not_retry(self) -> None:
+        base_telem = cfs.parse_bench_main_telemetry(
+            _make_telem_line("/tmp/s15.cnf", status=20, ms=560.0, bve=2000)
+        )
+        spec = {
+            "id": "s15",
+            "name": "s15_bve_high_fanout_gates",
+            "file": "s15.cnf",
+            "expected_status": 20,
+            "max_ms_per_1k_bve": 240.0,
+        }
+        with tempfile.TemporaryDirectory() as td_str:
+            td = Path(td_str)
+            golden_path, manifest = self._setup_tier1_fixture(td, spec, base_telem)
+            # Divergent conflicts (deterministic) + timing spike -> must NOT retry.
+            t_bad = cfs.parse_bench_main_telemetry(
+                _make_telem_line("/tmp/s15.cnf", status=20, ms=560.0, bve=2000, conflicts=999)
+            )
+            calls: list[threading.Thread] = []
+
+            def _fake_cand(*_args: object, **_kwargs: object) -> dict[str, object]:
+                calls.append(threading.current_thread())
+                return dict(t_bad)
+
+            with (
+                mock.patch.dict(os.environ, {"KISSAT_FID_TIMING_SCALE": "1.0"}),
+                mock.patch.object(cfs.gfs, "default_cache_dir", return_value=td),
+                mock.patch.object(cfs.gfs, "generate_sentinels", return_value=manifest),
+                mock.patch.object(cfs, "_run_cand_once", side_effect=_fake_cand),
+            ):
+                rc, report, _md = cfs.run_tier1(
+                    cand_bin="/bin/true",
+                    c1_bin=None,
+                    hermetic=True,
+                    asan_smoke=False,
+                    update_golden=False,
+                    golden_path=golden_path,
+                    jobs=2,
+                    timeout_s=5.0,
+                )
+            self.assertEqual(rc, 1)
+            self.assertEqual(len(calls), 1)
+            self.assertFalse(report["sentinels"][0]["retried"])
+            self.assertEqual(report["retry_notes"], [])
+
+    def test_timing_only_fail_retries_once_sequentially_and_passes(self) -> None:
+        base_telem = cfs.parse_bench_main_telemetry(
+            _make_telem_line("/tmp/s15.cnf", status=20, ms=240.0, bve=2000)
+        )
+        spec = {
+            "id": "s15",
+            "name": "s15_bve_high_fanout_gates",
+            "file": "s15.cnf",
+            "expected_status": 20,
+            "max_ms_per_1k_bve": 240.0,
+        }
+        with tempfile.TemporaryDirectory() as td_str:
+            td = Path(td_str)
+            golden_path, manifest = self._setup_tier1_fixture(td, spec, base_telem)
+            t_spike = cfs.parse_bench_main_telemetry(
+                _make_telem_line("/tmp/s15.cnf", status=20, ms=560.0, bve=2000)
+            )
+            t_clean = cfs.parse_bench_main_telemetry(
+                _make_telem_line("/tmp/s15.cnf", status=20, ms=240.0, bve=2000)
+            )
+            call_threads: list[threading.Thread] = []
+
+            def _fake_cand(*_args: object, **_kwargs: object) -> dict[str, object]:
+                call_threads.append(threading.current_thread())
+                return dict(t_spike if len(call_threads) == 1 else t_clean)
+
+            stderr_buf = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {"KISSAT_FID_TIMING_SCALE": "1.0"}),
+                mock.patch.object(cfs.gfs, "default_cache_dir", return_value=td),
+                mock.patch.object(cfs.gfs, "generate_sentinels", return_value=manifest),
+                mock.patch.object(cfs, "_run_cand_once", side_effect=_fake_cand),
+                mock.patch.object(sys, "stderr", stderr_buf),
+            ):
+                rc, report, md = cfs.run_tier1(
+                    cand_bin="/bin/true",
+                    c1_bin=None,
+                    hermetic=True,
+                    asan_smoke=False,
+                    update_golden=False,
+                    golden_path=golden_path,
+                    jobs=4,
+                    timeout_s=5.0,
+                )
+            self.assertEqual(rc, 0, report["errors"])
+            self.assertEqual(len(call_threads), 2)
+            # Initial run happened on worker thread; retry ran sequentially on main thread.
+            self.assertIsNot(call_threads[0], threading.main_thread())
+            self.assertIs(call_threads[1], threading.main_thread())
+            self.assertTrue(report["sentinels"][0]["retried"])
+            self.assertTrue(report["sentinels"][0]["ok"])
+            self.assertEqual(len(report["retry_notes"]), 1)
+            self.assertIn("[retry-ok]", report["retry_notes"][0])
+            self.assertIn("[retry-ok]", md)
+            self.assertIn("[retry-ok]", stderr_buf.getvalue())
+
+    def test_timing_fail_twice_fails_gate_after_single_retry(self) -> None:
+        base_telem = cfs.parse_bench_main_telemetry(
+            _make_telem_line("/tmp/s15.cnf", status=20, ms=240.0, bve=2000)
+        )
+        spec = {
+            "id": "s15",
+            "name": "s15_bve_high_fanout_gates",
+            "file": "s15.cnf",
+            "expected_status": 20,
+            "max_ms_per_1k_bve": 240.0,
+        }
+        with tempfile.TemporaryDirectory() as td_str:
+            td = Path(td_str)
+            golden_path, manifest = self._setup_tier1_fixture(td, spec, base_telem)
+            t_spike = cfs.parse_bench_main_telemetry(
+                _make_telem_line("/tmp/s15.cnf", status=20, ms=560.0, bve=2000)
+            )
+            calls: list[int] = []
+
+            def _fake_cand(*_args: object, **_kwargs: object) -> dict[str, object]:
+                calls.append(1)
+                return dict(t_spike)
+
+            with (
+                mock.patch.dict(os.environ, {"KISSAT_FID_TIMING_SCALE": "1.0"}),
+                mock.patch.object(cfs.gfs, "default_cache_dir", return_value=td),
+                mock.patch.object(cfs.gfs, "generate_sentinels", return_value=manifest),
+                mock.patch.object(cfs, "_run_cand_once", side_effect=_fake_cand),
+            ):
+                rc, report, _md = cfs.run_tier1(
+                    cand_bin="/bin/true",
+                    c1_bin=None,
+                    hermetic=True,
+                    asan_smoke=False,
+                    update_golden=False,
+                    golden_path=golden_path,
+                    jobs=4,
+                    timeout_s=5.0,
+                )
+            self.assertEqual(rc, 1)
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(report["sentinels"][0]["retried"])
+            self.assertFalse(report["sentinels"][0]["ok"])
+            self.assertEqual(report["retry_notes"], [])
+            self.assertTrue(any("ms_per_1k_bve=280.0 > ceiling 240.0" in e for e in report["errors"]))
 
 
 class TestTier2AlertsAndTier3ReleaseGates(unittest.TestCase):

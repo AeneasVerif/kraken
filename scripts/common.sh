@@ -90,6 +90,71 @@ leanqbe_export_lake_cache() {
   fi
 }
 
+leanqbe_resolve_clang() {
+  local root="${1:-}"
+  if [ -z "$root" ]; then
+    root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  fi
+  if [ -n "${CLANG:-}" ]; then
+    if [ -f "$CLANG" ] && [ -x "$CLANG" ]; then
+      printf '%s\n' "$CLANG"
+      return 0
+    fi
+    local env_clang=""
+    env_clang="$(command -v "$CLANG" 2>/dev/null || true)"
+    if [ -n "$env_clang" ] && [ -f "$env_clang" ] && [ -x "$env_clang" ]; then
+      printf '%s\n' "$env_clang"
+      return 0
+    fi
+  fi
+  local path_clang=""
+  path_clang="$(command -v clang 2>/dev/null || true)"
+  if [ -n "$path_clang" ] && [ -f "$path_clang" ] && [ -x "$path_clang" ]; then
+    printf '%s\n' "$path_clang"
+    return 0
+  fi
+  local tc=""
+  tc="$(leanqbe_resolve_toolchain_dir "$root" 2>/dev/null || true)"
+  if [ -n "$tc" ] && [ -f "${tc}/bin/clang" ] && [ -x "${tc}/bin/clang" ]; then
+    printf '%s\n' "${tc}/bin/clang"
+    return 0
+  fi
+  echo "leanqbe_resolve_clang: no clang found (checked CLANG, PATH, and elan toolchain)" >&2
+  return 1
+}
+
+leanqbe_clang_extra_flags() {
+  local clang_bin="${1:-}"
+  local root="${2:-}"
+  [ -n "$clang_bin" ] || return 0
+  if [ -z "$root" ]; then
+    root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  fi
+  local resolved_bin="$clang_bin"
+  if [[ "$resolved_bin" != */* ]]; then
+    resolved_bin="$(command -v "$resolved_bin" 2>/dev/null || printf '%s' "$resolved_bin")"
+  fi
+  if command -v readlink >/dev/null 2>&1 && [ -e "$resolved_bin" ]; then
+    resolved_bin="$(readlink -f "$resolved_bin" 2>/dev/null || printf '%s' "$resolved_bin")"
+  fi
+  local bin_dir=""
+  bin_dir="$(cd "$(dirname "$resolved_bin")" 2>/dev/null && pwd -P || true)"
+  local tc=""
+  tc="$(leanqbe_resolve_toolchain_dir "$root" 2>/dev/null || true)"
+  if [ -n "$tc" ]; then
+    local tc_real=""
+    tc_real="$(cd "$tc" 2>/dev/null && pwd -P || printf '%s' "$tc")"
+    if [ "$bin_dir" = "${tc_real}/bin" ] && [ -d "${tc}/include/clang" ]; then
+      printf '%s\n' "-isystem" "${tc}/include/clang"
+      return 0
+    fi
+  fi
+  local cand_tc="${bin_dir%/bin}"
+  if [ "$cand_tc" != "$bin_dir" ] && [[ "$cand_tc" == *"/toolchains/"* ]] && [ -d "${cand_tc}/include/clang" ]; then
+    printf '%s\n' "-isystem" "${cand_tc}/include/clang"
+  fi
+}
+
 leanqbe_mem_total_mib() {
   if [ -n "${LEANQBE_TEST_MEM_TOTAL_MIB:-}" ]; then
     printf '%s\n' "$LEANQBE_TEST_MEM_TOTAL_MIB"
