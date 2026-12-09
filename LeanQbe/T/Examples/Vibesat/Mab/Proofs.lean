@@ -211,7 +211,7 @@ private theorem searchSparseInv_set_gu_lt23 {F0 : CNF Nat} {h : FullHdr} {vs : A
   exact ⟨F_cur,
     { hw with
       witness := { hw.witness with }
-      swp_sched_len_le := by simpa [ArrVals.set, h23] using hw.swp_sched_len_le }⟩
+      swp_sched_len_le := by simpa [arrset_simp, h23] using hw.swp_sched_len_le }⟩
 
 private theorem searchSparseInv_mab_apply {F0 : CNF Nat} {h : FullHdr} {vs : ArrVals}
     {hl' : BitVec 64} {hpa' ps' : List (BitVec 32)} {sc' : List (BitVec 64)}
@@ -240,7 +240,7 @@ private theorem searchMem_carve_gu {hp : BitVec 64} {h : FullHdr}
     (hm : (SearchMem hp h ext vs ⋆ R) m) :
     GuMem hp h ext vs R vs.glue_used m := by
   unfold SearchMem at hm; fcarve [.glue_used] at hm
-  simp only [GuMem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm ⊢
+  simp only [GuMem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm ⊢
   framecalc using hm
 
 private theorem searchMem_merge_gu {hp : BitVec 64} {h : FullHdr}
@@ -250,7 +250,7 @@ private theorem searchMem_merge_gu {hp : BitVec 64} {h : FullHdr}
   unfold SearchMem; fcarve [.glue_used]
   rw [show ArrSet h (searchArrs.filter (· ∉ [.glue_used])) (vs.set .glue_used gu') =
     ArrSet h (searchArrs.filter (· ∉ [.glue_used])) vs by arr_congr]
-  simp only [GuMem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set] at hm ⊢
+  simp only [GuMem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm ⊢
   framecalc using hm
 
 private theorem finish_mab_q {F0 : CNF Nat} {hp : BitVec 64} {h h' : FullHdr}
@@ -312,8 +312,8 @@ private theorem searchMem_merge_mabApply {hp : BitVec 64} {h : FullHdr}
         (((vs.set .heap hpa').set .pos ps').set .score sc') =
       ArrSet h (searchArrs.filter (· ∉ mabApplyArrs)) vs by arr_congr]
   unfold MabApplyMem at hm
-  simp only [mabApplyArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp,
-    ArrVals.set, FullHdr.set_heap_len]
+  simp only [mabApplyArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    FullHdr.set_heap_len]
   framecalc using hm
 
 private theorem mab_apply_tail {Γ : Env}
@@ -355,7 +355,8 @@ private theorem mab_apply_tail {Γ : Env}
     by have : vs3.pos.length = h1.max_vars.toNat := hlen3 .pos (by decide); omega,
     by have : vs3.score.length = h1.max_vars.toNat := hlen3 .score (by decide); omega,
     by have : vs3.q_stamp.length = h1.max_vars.toNat := hlen3 .q_stamp (by decide); omega,
-    by simp only [MabApplyMem, mabApplyArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hsm3 ⊢
+    by simp only [MabApplyMem, mabApplyArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+         vs3] at hsm3 ⊢
        framecalc using hsm3, ?_⟩
   intro hl4 hpa4 ps4 sc4 m4 hh4 hp4 hs4 hm4
   exact finish_mab_q hm6_1 (by cases h1; exact hview1) (by cases h1; exact hfl1)

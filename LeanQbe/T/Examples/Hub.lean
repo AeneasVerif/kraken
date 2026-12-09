@@ -1591,6 +1591,7 @@ public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg
 public import LeanQbe.T.Examples.VecPairDemo
+public import LeanQbe.T.Examples.Vibesat.Common.WasmCnfKit
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Boundary
 public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryCanon
 public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryCarve

@@ -86,7 +86,7 @@ private theorem vig3BuildMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrV
     (hm : (Eq (h.At hp) ⋆ ArrSet h sbvaVig3BuildArrs vs ⋆ R) m) :
     Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk vs.work_stk2 R m := by
   unfold Vig3BuildMem
-  simp only [sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   framecalc using hm
 
 private theorem vig3BuildMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -94,7 +94,7 @@ private theorem vig3BuildMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrV
     (hm : Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2' R m) :
     (Eq (h.At hp) ⋆ ArrSet h sbvaVig3BuildArrs (vs.set .work_stk2 w2') ⋆ R) m := by
   unfold Vig3BuildMem at hm
-  simp only [sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+  simp only [sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   framecalc using hm
 
 private theorem vig3EvalMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -102,7 +102,7 @@ private theorem vig3EvalMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
     (hm : (Eq (h.At hp) ⋆ ArrSet h sbvaVig3EvalArrs vs ⋆ R) m) :
     (Vig3EvalMem hp h vs.watch_vec vs.arena vs.watch_stk vs.work_stk2 ⋆ R) m := by
   unfold Vig3EvalMem
-  simp only [sbvaVig3EvalArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [sbvaVig3EvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   framecalc using hm
 
 /-! ## 2. `vibesat_sbva_vig3_hop1_lit`, `hop2_lit`, and `build` WP Proofs -/
@@ -554,7 +554,7 @@ private theorem scanTie_carve {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (ScanTieMem hp h vs.repr vs.wsort vs.work_stk1 vs.scratch_buf ⋆
       (ArrSet h (factorScanArrs.filter (· ∉ ScanTieArrs)) vs ⋆ R)) m := by
   fcarve for ScanTieArrs at hm
-  simp only [ScanTieMem, ScanTieArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm ⊢
+  simp only [ScanTieMem, ScanTieArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm ⊢
   framecalc using hm
 
 private theorem arrVals_scan_projs (v : ArrVals) (ar ws wk1 wk2 : List (BitVec 32)) :
@@ -581,8 +581,7 @@ private theorem scanTie_merge {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ((vs.set .wsort cnt').set .work_stk1 cntd') =
       ArrSet h (factorScanArrs.filter (· ∉ ScanTieArrs)) vs := by arr_congr
   rw [hrem]
-  simp only [ScanTieMem, ScanTieArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp,
-    ArrVals.set] at hm ⊢
+  simp only [ScanTieMem, ScanTieArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm ⊢
   framecalc using hm
 
 private theorem scanTie_uncarve {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
