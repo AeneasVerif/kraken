@@ -1358,13 +1358,12 @@ private theorem checkScanU32ShlEqForm1_sound {P : Prog} {fn : FnInfo} {slice : A
   have hOkBase : sBase.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hBaseLt
   have hOkTgt : sTarget.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hTgtLt
   unfold execScanU32ShlEqHi execScanU32ShlEqStep at hexec
-  have hnotAnd :
-      ScanU32ShlEqDesc.isAndNz {
-        sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTarget,
-        sh := sh, maskSh := maskSh, idx32 := idx32, isRotated := false,
-        headerOff := st, foundOff := foundPc.toNat - fn.entry.toNat, exitOff := st + 1 } = false :=
-    sk_isAndNz_false_of_lt64 hShLt
-  simp only [hOkIdx, hOkLim, hOkBase, hOkTgt, hnotAnd, Bool.false_eq_true, ↓reduceDIte,
+  have hnotAnd : ((sh &&& 0x80) != 0) = false :=
+    sk_isAndNz_false_of_lt64 (d := ⟨0, 0, 0, 0, sh, 0, false, false, 0, 0, 0, false⟩) hShLt
+  have hnotNe : (sh == 0x40) = false :=
+    sk_isNeSent_false_of_lt64 (d := ⟨0, 0, 0, 0, sh, 0, false, false, 0, 0, 0, false⟩) hShLt
+  dsimp only [ScanU32ShlEqDesc.isAndNz, ScanU32ShlEqDesc.isNeSent] at hexec
+  simp only [hOkIdx, hOkLim, hOkBase, hOkTgt, hnotAnd, hnotNe, Bool.false_eq_true, ↓reduceDIte,
     ↓reduceIte] at hexec
   cases hrun : scanU32ShlEq idx32 false sh maskSh (Frame.get hi sIdx hOkIdx hhi)
       (Frame.get hi sLim hOkLim hhi) (Frame.get hi sBase hOkBase hhi)
@@ -1850,8 +1849,11 @@ public theorem checkScanU32ShlEqAt_sound {P : Prog} {fn : FnInfo} {slice : Array
       · rename_i d2 hf2; simp only [Option.some.injEq] at hchk; subst d2
         exact checkScanU32ShlEqForm2_sound hwf hcode hsz hhi hns hbank hpc hf2 hexec
       · rename_i hnf2; clear hnf2
-        exact checkScanU32AndNzAt_sound hwf hcode hsz hhi hns hbank hpc hchk hexec
-
+        split at hchk
+        · rename_i d3 hf3; simp only [Option.some.injEq] at hchk; subst d3
+          exact checkScanU32AndNzAt_sound hwf hcode hsz hhi hns hbank hpc hf3 hexec
+        · rename_i hnf3; clear hnf3
+          exact checkScanU32NeSentAt_sound hwf hcode hsz hhi hns hbank hpc hchk hexec
 
 /-! ## 5. Mode C (`u32_u32_count`) Soundness -/
 
