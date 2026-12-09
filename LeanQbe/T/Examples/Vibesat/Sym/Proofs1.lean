@@ -19,6 +19,8 @@ Proves `Func.wp` (`set_option framecalc.check true`, `<= std3`, `0` sorry) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Sym
 
@@ -96,23 +98,24 @@ public theorem vsb1_reset_perm_wp (Γ : Env) :
           (array (t := i32) supp ss' ⋆ array (t := i32) permVar ps' ⋆ R) ml)
         (fun (v, ()) _ => nv.toNat - v.toNat) (fun J hJ => ?_) (fun J (v, ()) ml hi _ => ?_)
       · sym => fsteps; tactic =>
-          exact ⟨ss, ps, rfl, rfl, Nat.zero_le _, fun _ hu => by simp at hu, hm⟩
+          exact ⟨ss, ps, rfl, rfl, Nat.zero_le _, fun _ hu => by wnf_omega, hm⟩
       · rcases hi with ⟨ss', ps', hsl, hpl, hle, hid, hml⟩
         sym =>
           fsteps
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
               rename_i hc m1 pkS hpkeqS hlenS hsep1 m2 pkP hpkeqP hlenP hmem
-              have hv1 : (v + 1).toNat = v.toNat + 1 := by bv_omega
-              simp only [idx32_bv _ (by omega : v.toNat < 2 ^ 60)] at hpkeqS hpkeqP
-              refine ⟨pkS, pkP, by omega, by omega, by omega, fun u hu => ?_, by framecalc⟩
+              have hv1 : (v + 1).toNat = v.toNat + 1 := by wnf_omega
+              refine ⟨pkS, pkP, by wnf_omega, by wnf_omega, by wnf_omega, fun u hu => ?_,
+                by framecalc⟩
               rw [hv1] at hu; rw [hpkeqS, hpkeqP]
               by_cases huv : u = v.toNat
-              · subst huv; rw [getD_set_self _ _ _ _ (by omega), getD_set_self _ _ _ _ (by omega)]
-                exact ⟨rfl, by bv_omega⟩
+              · subst huv
+                rw [getD_set_self _ _ _ _ (by wnf_omega), getD_set_self _ _ _ _ (by wnf_omega)]
+                exact ⟨rfl, by wnf_omega⟩
               · rw [getD_set_ne _ _ _ (Ne.symm huv), getD_set_ne _ _ _ (Ne.symm huv)]
-                exact hid u (by omega)
-          · tactic => exact hQ ss' ps' ml hsl hpl ((show v.toNat = nv.toNat by omega) ▸ hid) hml
+                exact hid u (by wnf_omega)
+          · tactic => exact hQ ss' ps' ml hsl hpl ((show v.toNat = nv.toNat by wnf_omega) ▸ hid) hml
 
 /-! ## 3. `vsb1_check_ord`, `vsb1_load_gen_perm`, `vsb1_check_bijective` -/
 
@@ -133,7 +136,7 @@ public theorem vsb1_check_ord_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32" vsb1
             array (t := i32) seen sn' ⋆ R) ml)
         (fun (i, ()) _ => nOrd.toNat - i.toNat) (fun J hJ => ?_) (fun J (i, ()) ml hi _ => ?_)
       · sym => fsteps; tactic =>
-          exact ⟨oa, sn0, rfl, hsn0Len, Nat.zero_le _, fun _ hq => by simp at hq, by framecalc⟩
+          exact ⟨oa, sn0, rfl, hsn0Len, Nat.zero_le _, fun _ hq => by wnf_omega, by framecalc⟩
       · rcases hi with ⟨oa', sn', hoal, hsnl, hle, hordBnd, hml⟩
         have ret0 : wp (rs := [i64]) Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "vsb1_zero_u32"
             (Arg.var seen, Arg.var nv, ()) fun _ => .ret (Arg.imm 0, ())) ml := by
@@ -144,33 +147,25 @@ public theorem vsb1_check_ord_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32" vsb1
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hidx4 : ((4#64 + i) * 4#64).toNat / 4 = 4 + i.toNat :=
-                idx32_add_bv 4#64 i (by change 4 + i.toNat < 2 ^ 60; omega)
               sym =>
                 fsteps
                 · ftactic => exact ret0
                 · ftactic => exact ret0
-                · tactic => have : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                            omega
+                · tactic => wnf_omega
                 · tactic =>
                     rename_i m1 pkSn hpkeqSn hlenSn hsep1 m2 pkOa hpkeqOa hlenOa hmem2
-                    have hvLt : ¬ nv.toNat ≤
-                        certs[(4 + i.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat %
-                          2 ^ 64 := ‹_›
-                    rw [getElem_eq_idx certs (by omega) (by omega) (by omega :
-                      (4 + i.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 4 + i.toNat),
-                      bv32_toNat_mod64] at hvLt
-                    have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                    simp only [idx32_bv i (by omega)] at hpkeqOa
-                    refine ⟨pkOa, pkSn, by omega, by omega, by omega, fun q hq => ?_, by framecalc⟩
+                    have hvLt : ¬ nv.toNat ≤ certs[i.toNat + 4].toNat % 2 ^ 64 := ‹_›
+                    rw [bv32_toNat_mod64] at hvLt
+                    have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+                    refine ⟨pkOa, pkSn, by wnf_omega, by wnf_omega, by wnf_omega, fun q hq => ?_,
+                      by framecalc⟩
                     rw [hi1] at hq; rw [hpkeqOa]
                     by_cases hqi : q = i.toNat
                     · subst hqi
-                      rw [getD_set_self _ _ _ _ (by omega),
-                        getElem_eq_idx certs (by omega) (by omega) hidx4]; omega
-                    · rw [getD_set_ne _ _ _ (Ne.symm hqi)]; exact hordBnd q (by omega)
+                      rw [getD_set_self _ _ _ _ (by wnf_omega)]; wnf_omega
+                    · rw [getD_set_ne _ _ _ (Ne.symm hqi)]; exact hordBnd q (by wnf_omega)
           · ftactic =>
-              have hiEq : i.toNat = nOrd.toNat := by omega
+              have hiEq : i.toNat = nOrd.toNat := by wnf_omega
               sym =>
                 fcall hZero using hml; rename_i snZ mZ hsnZLen _; fsteps; tactic =>
                   exact hQ 1#64 oa' snZ mZ hoal (hsnZLen.trans hsnl) (Or.inr rfl)
@@ -199,35 +194,20 @@ public theorem vsb1_load_gen_perm_wp (Γ : Env) :
         (fun J hJ => ?_) (fun J (prevV, i, ()) ml hi _ => ?_)
       · sym => fsteps; tactic =>
           exact ⟨ss, ps, rfl, rfl, Nat.zero_le _,
-            fun v hv => by rw [(hid0 v hv).2]; omega, fun v hv _ => (hid0 v hv).2, hm⟩
+            fun v hv => by rw [(hid0 v hv).2]; wnf_omega, fun v hv _ => (hid0 v hv).2, hm⟩
       · rcases hi with ⟨ss', ps', hsl, hpl, hle, hpsBnd, hidInv, hml⟩
         by_cases hiLt : i.toNat < nSupp.toNat
-        · have hmul : (i * 2#64).toNat = 2 * i.toNat := by bv_omega
-          have hidxV : ((spos + i * 2#64) * 4#64).toNat / 4 = spos.toNat + 2 * i.toNat := by
-            rw [idx32_add_bv spos (i * 2#64) (by omega), hmul]
-          have hidxImg : ((spos + i * 2#64 + 1#64) * 4#64).toNat / 4 =
-              spos.toNat + 2 * i.toNat + 1 := by
-            rw [idx32_add3_bv spos (i * 2#64) 1#64
-              (by change spos.toNat + (i * 2#64).toNat + 1 < 2 ^ 60; omega), hmul]; rfl
-          have hloadV : ((spos + i * 2#64) * 4#64).toNat / 4 < certs.length := by omega
-          have hloadImg : ((spos + i * 2#64 + 1#64) * 4#64).toNat / 4 < certs.length := by omega
-          have hVN : (spos.toNat + i.toNat * (2 % 2 ^ 64)) % 2 ^ 64 *
-              (4 % 2 ^ 64) % 2 ^ 64 / 4 = ((spos + i * 2#64) * 4#64).toNat / 4 := by
-            rw [hidxV]; omega
-          have hIN : (spos.toNat + i.toNat * (2 % 2 ^ 64) + 1) % 2 ^ 64 *
-              (4 % 2 ^ 64) % 2 ^ 64 / 4 = ((spos + i * 2#64 + 1#64) * 4#64).toNat / 4 := by
-            rw [hidxImg]; omega
-          have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-          have h2nv : (nv * 2#64).toNat = 2 * nv.toNat := by bv_omega
+        · have hloadV : spos.toNat + 2 * i.toNat < certs.length := by wnf_omega
+          have hloadImg : spos.toNat + 2 * i.toNat + 1 < certs.length := by wnf_omega
+          have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
           have hstore_inv : ∀ (pkS pkP : List (BitVec 32)) (m2 : Mem 64),
-              ¬ nv.toNat ≤ certs[(spos.toNat + i.toNat * (2 % 2 ^ 64)) % 2 ^ 64 *
-                (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat % 2 ^ 64 →
-              ¬ (nv * 2#64).toNat ≤ certs[(spos.toNat + i.toNat * (2 % 2 ^ 64) + 1) % 2 ^ 64 *
-                (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat % 2 ^ 64 →
-              pkS = ss'.set certs[((spos + i * 2#64) * 4#64).toNat / 4].toNat 1#32 →
+              ¬ nv.toNat ≤ (certs[spos.toNat + 2 * i.toNat]'hloadV).toNat % 2 ^ 64 →
+              ¬ nv.toNat * BitVec.toNat (2 : BitVec 64) % 2 ^ 64 ≤
+                (certs[spos.toNat + 2 * i.toNat + 1]'hloadImg).toNat % 2 ^ 64 →
+              pkS = ss'.set (certs[spos.toNat + 2 * i.toNat]'hloadV).toNat 1#32 →
               pkS.length = ss'.length →
-              pkP = ps'.set certs[((spos + i * 2#64) * 4#64).toNat / 4].toNat
-                certs[((spos + i * 2#64 + 1#64) * 4#64).toNat / 4] →
+              pkP = ps'.set (certs[spos.toNat + 2 * i.toNat]'hloadV).toNat
+                (certs[spos.toNat + 2 * i.toNat + 1]'hloadImg) →
               pkP.length = ps'.length →
               (array (t := i32) cert certs ⋆ array (t := i32) supp pkS ⋆
                 array (t := i32) permVar pkP ⋆ R) m2 →
@@ -238,19 +218,20 @@ public theorem vsb1_load_gen_perm_wp (Γ : Env) :
                 (array (t := i32) cert certs ⋆ array (t := i32) supp ss'' ⋆
                   array (t := i32) permVar ps'' ⋆ R) m2 := by
             intro pkS pkP m2 hv0 hi0 hpkeqS hlenS hpkeqP hlenP hm2
-            rw [getElem_eq_idx certs (by omega) hloadV hVN, bv32_toNat_mod64] at hv0
-            rw [getElem_eq_idx certs (by omega) hloadImg hIN, bv32_toNat_mod64] at hi0
-            let vCur := certs[((spos + i * 2#64) * 4#64).toNat / 4].toNat
-            refine ⟨pkS, pkP, by omega, by omega, by omega, fun v hv => ?_,
+            rw [bv32_toNat_mod64] at hv0 hi0
+            change ¬ (nv.toNat * 2) % 2 ^ 64 ≤ _ at hi0
+            let vCur := (certs[spos.toNat + 2 * i.toNat]'hloadV).toNat
+            refine ⟨pkS, pkP, by wnf_omega, by wnf_omega, by wnf_omega, fun v hv => ?_,
               fun v hv hz => ?_, hm2⟩
             · rw [hpkeqP]
               by_cases hvv : v = vCur
-              · subst hvv; rw [getD_set_self ps' vCur _ _ (by dsimp only [vCur]; omega)]; omega
+              · subst hvv
+                rw [getD_set_self ps' vCur _ _ (by dsimp only [vCur]; wnf_omega)]; wnf_omega
               · rw [getD_set_ne _ _ _ (Ne.symm hvv)]; exact hpsBnd v hv
             · rw [hpkeqS] at hz; rw [hpkeqP]
               by_cases hvv : v = vCur
               · subst hvv
-                rw [getD_set_self ss' vCur _ _ (by dsimp only [vCur]; omega)] at hz; cases hz
+                rw [getD_set_self ss' vCur _ _ (by dsimp only [vCur]; wnf_omega)] at hz; cases hz
               · rw [getD_set_ne _ _ _ (Ne.symm hvv)] at hz ⊢; exact hidInv v hv hz
           sym =>
             fsteps
@@ -258,13 +239,13 @@ public theorem vsb1_load_gen_perm_wp (Γ : Env) :
             · tactic => exact fail0 ss' ps' ml hsl hpl hml
             · tactic => exact fail0 ss' ps' ml hsl hpl hml
             · tactic => exact fail0 ss' ps' ml hsl hpl hml
-            · tactic => omega
+            · tactic => wnf_omega
             · tactic =>
                 rename_i m1 pkS hpkeqS hlenS hsep1 m2 pkP hpkeqP hlenP hmem2
                 exact hstore_inv pkS pkP m2 ‹_› ‹_› hpkeqS hlenS hpkeqP hlenP (by framecalc)
             · tactic => exact fail0 ss' ps' ml hsl hpl hml
             · tactic => exact fail0 ss' ps' ml hsl hpl hml
-            · tactic => omega
+            · tactic => wnf_omega
             · tactic =>
                 rename_i m1 pkS hpkeqS hlenS hsep1 m2 pkP hpkeqP hlenP hmem2
                 exact hstore_inv pkS pkP m2 ‹_› ‹_› hpkeqS hlenS hpkeqP hlenP (by framecalc)
@@ -291,23 +272,23 @@ public theorem vsb1_check_bijective_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hmul : (i * 2#64).toNat = 2 * i.toNat := by bv_omega
+              have hmul : (i * 2#64).toNat = 2 * i.toNat := by wnf_omega
               have hloadImg : ((spos + i * 2#64 + 1#64) * 4#64).toNat / 4 < certs.length := by
                 rw [idx32_add3_bv spos (i * 2#64) 1#64
-                  (by change spos.toNat + (i * 2#64).toNat + 1 < 2 ^ 60; omega), hmul]
-                change spos.toNat + 2 * i.toNat + 1 < certs.length; omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+                  (by change spos.toNat + (i * 2#64).toNat + 1 < 2 ^ 60; wnf_omega), hmul]
+                change spos.toNat + 2 * i.toNat + 1 < certs.length; wnf_omega
+              have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
               sym =>
                 fsteps
-                · tactic => omega
-                · tactic => exact ⟨sn', hsnl, Or.inl rfl, by omega, hml⟩
-                · tactic => omega
-                · tactic => exact ⟨sn', hsnl, Or.inl rfl, by omega, hml⟩
-                · tactic => omega
-                · tactic => exact ⟨sn', hsnl, Or.inl rfl, by omega, hml⟩
-                · tactic => omega
+                · tactic => wnf_omega
+                · tactic => exact ⟨sn', hsnl, Or.inl rfl, by wnf_omega, hml⟩
+                · tactic => wnf_omega
+                · tactic => exact ⟨sn', hsnl, Or.inl rfl, by wnf_omega, hml⟩
+                · tactic => wnf_omega
+                · tactic => exact ⟨sn', hsnl, Or.inl rfl, by wnf_omega, hml⟩
+                · tactic => wnf_omega
                 · tactic => rename_i m1 pkSn hpkeqSn hlenSn hmem2
-                            exact ⟨pkSn, by omega, hok, by omega, by framecalc⟩
+                            exact ⟨pkSn, by wnf_omega, hok, by wnf_omega, by framecalc⟩
           · ftactic =>
               sym =>
                 fcall hZero using hml; rename_i snZ mZ hsnZLen _; fsteps; tactic =>
@@ -317,10 +298,12 @@ public theorem vsb1_check_bijective_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32
 
 public theorem vsb1_check_untouched_wp (Γ : Env) :
     ∀ xs m Q X, vsb1CheckUntouchedSpec xs m Q X → Func.wp Γ vsb1_check_untouched_body xs m Q X := by
-  rintro ⟨cnf, cOff, supp, ⟨⟩⟩ mem Q X
+  rintro ⟨(cnf : BitVec 64), (cOff : BitVec 64), (supp : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨cs, ss, nv, R, hm, hcLt, hcBnd, hlitsLt, hssLen, hfCs, _, hQ⟩
   let clLen := (cs.getD cOff.toNat 0#32).toNat
-  obtain ⟨hcBnd', hjCondIff, hstepC⟩ := Common.clause_lit_step_bounds hcLt hcBnd hfCs hlitsLt
+  have hclMod : (cs[cOff.toNat]'hcLt).toNat % 2 ^ 64 = clLen := by
+    rw [bv32_toNat_mod64, getElem_eq_getD_u32 cs cOff.toNat hcLt]
+  obtain ⟨_, _, hstepC⟩ := Common.clause_lit_step_bounds hcLt hcBnd hfCs hlitsLt
   unfold Func.wp vsb1_check_untouched_body
   sym =>
     fsteps_nogrp; ftactic =>
@@ -328,45 +311,39 @@ public theorem vsb1_check_untouched_wp (Γ : Env) :
         (fun (j, ()) ml => ml = mem ∧ j.toNat ≤ clLen ∧
           ∀ l ∈ (slice32 cs (cOff.toNat + 1) j.toNat).map BitVec.toNat,
             ss.getD (l / 2) 0#32 = 0#32)
-        (fun (j, ()) _ => clLen - j.toNat) (fun J hJ => ?_) (fun J (j, ()) ml hj _ => ?_)
-      · sym => fsteps; tactic => exact ⟨rfl, Nat.zero_le _, fun _ h => by simp [slice32] at h⟩
+        (fun (j, ()) _ => clLen - j.toNat)
+        (fun J hJ => ?_) (fun J ((j : BitVec 64), ()) ml hj _ => ?_)
+      · sym => fsteps; tactic => exact ⟨rfl, Nat.zero_le _, fun _ h => nomatch h⟩
       · rcases hj with ⟨rfl, hjLe, hjZero⟩
         sym =>
           fsteps
           · ftactic =>
-              have hjLt : j.toNat < clLen := (hjCondIff j.toNat).mp hc
-              obtain ⟨hjIn, hidxJ, hidxJN, hj1, hlt2⟩ := hstepC j hjLt
-              have hshEq : (cs[((cOff + 1#64 + j) * 4#64).toNat / 4] >>> (1 : BitVec 32)).toNat =
-                  (cs[cOff.toNat + 1 + j.toNat]'hjIn).toNat / 2 := by
-                rw [getElem_eq_idx cs (by omega) hjIn hidxJ]; exact bv32_ushr1_toNat _
-              have hloadSs : ((BitVec.setWidth 64
-                  (cs[((cOff + 1#64 + j) * 4#64).toNat / 4] >>> (1 : BitVec 32))) *
-                    4#64).toNat / 4 < ss.length := by
-                rw [idx32_bv _ (by rw [bv_setWidth64_toNat, hshEq]; omega),
-                  bv_setWidth64_toNat, hshEq]; omega
+              have hjLt : j.toNat < clLen := by rw [← hclMod]; exact hc
+              obtain ⟨hjIn, _, _, hj1, hlt2⟩ := hstepC j hjLt
+              have hjIn' : cOff.toNat + j.toNat + 1 < cs.length := by wnf_omega
+              have hcsEq : cs[cOff.toNat + j.toNat + 1]'hjIn' = cs[cOff.toNat + 1 + j.toNat]'hjIn :=
+                getElem_eq_idx cs hjIn' hjIn (by wnf_omega)
+              have hloadSs : (cs[cOff.toNat + j.toNat + 1]'hjIn').toNat / 2 < ss.length := by
+                rw [hcsEq]; wnf_omega
               sym =>
                 fsteps
                 · tactic => exact Or.inl rfl
                 · tactic => intro h; exact absurd h (by decide)
-                · tactic => dsimp only [clLen]; omega
+                · tactic => dsimp only [clLen]; wnf_omega
                 · tactic =>
-                    have hssZero := hc
-                    have hshN :
-                        (cs[(cOff.toNat + 1 + j.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4] >>>
-                          (1 : BitVec 32)).toNat =
-                        (cs[cOff.toNat + 1 + j.toNat]'hjIn).toNat / 2 := by
-                      rw [getElem_eq_idx cs (by omega) hjIn hidxJN]; exact bv32_ushr1_toNat _
-                    refine ⟨rfl, by omega, fun l hl => ?_⟩
+                    have hssZero : ss[(cs[cOff.toNat + j.toNat + 1]'hjIn').toNat / 2]'hloadSs =
+                        0#32 := hc
+                    refine ⟨rfl, by wnf_omega, fun l hl => ?_⟩
                     rw [hj1, Common.slice32_snoc_mem_iff cs (cOff.toNat + 1) j.toNat hjIn] at hl
                     rcases hl with hl | rfl
                     · exact hjZero l hl
-                    · rw [← getElem_idx_eq_getD ss (by rw [hshN]; omega) (by omega) hshN]
+                    · rw [← getElem_idx_eq_getD ss hloadSs (by wnf_omega) (by rw [hcsEq])]
                       exact hssZero
           · tactic => exact Or.inr rfl
           · tactic =>
               intro _
-              have hjNot : ¬ j.toNat < clLen := mt (hjCondIff j.toNat).mpr hc
-              have hjEq : j.toNat = clLen := by dsimp only [clLen] at hjLe hjNot ⊢; omega
+              have hjNot : ¬ j.toNat < clLen := by rw [← hclMod]; exact hc
+              have hjEq : j.toNat = clLen := by dsimp only [clLen] at hjLe hjNot ⊢; wnf_omega
               unfold decodeClauseAt; dsimp only [clLen] at hjEq; rwa [← hjEq]
 
 private theorem bv32_evalPerm_eq (ps : List (BitVec 32)) (l : BitVec 32) {nv : Nat}
@@ -375,11 +352,11 @@ private theorem bv32_evalPerm_eq (ps : List (BitVec 32)) (l : BitVec 32) {nv : N
       evalPerm (fun v => (ps.getD v 0#32).toNat) l.toNat ∧
     evalPerm (fun v => (ps.getD v 0#32).toNat) l.toNat < 2 * nv := by
   have hv := bv32_ushr1_toNat l
-  refine ⟨?_, evalPerm_lt hl (by omega) (hps (l.toNat / 2) (by omega))⟩
+  refine ⟨?_, evalPerm_lt hl (by wnf_omega) (hps (l.toNat / 2) (by wnf_omega))⟩
   rw [hv]; unfold evalPerm
   change ((ps.getD (l.toNat / 2) 0#32) ^^^ (l &&& 1#32)).toNat =
     (ps.getD (l.toNat / 2) 0#32).toNat ^^^ (l.toNat % 2)
-  rcases (by omega : l.toNat % 2 = 0 ∨ l.toNat % 2 = 1) with h0 | h1
+  rcases (by wnf_omega : l.toNat % 2 = 0 ∨ l.toNat % 2 = 1) with h0 | h1
   · have ha : l &&& 1#32 = 0#32 := BitVec.eq_of_toNat_eq
       (by rw [BitVec.toNat_and]; change l.toNat &&& 1 = 0; rw [Nat.and_one_is_mod, h0])
     rw [ha, h0, BitVec.xor_zero, Nat.xor_zero]
@@ -388,50 +365,34 @@ private theorem bv32_evalPerm_eq (ps : List (BitVec 32)) (l : BitVec 32) {nv : N
     rw [ha, h1, bv32_xor1_eq_nat]
 
 private theorem subsumed_mark_idx_bounds (cs ps : List (BitVec 32)) (cOff idx : BitVec 64)
-    (nv lmLen : Nat) (hidx60 : cOff.toNat + 1 + idx.toNat < 2 ^ 60)
-    (hin : cOff.toNat + 1 + idx.toNat < cs.length)
+    (nv lmLen : Nat) (hin : cOff.toNat + 1 + idx.toNat < cs.length)
     (hlLt : (cs[cOff.toNat + 1 + idx.toNat]'hin).toNat < 2 * nv)
     (hpsLen : nv ≤ ps.length) (hlmLen : 2 * nv ≤ lmLen)
     (hpsBnd : ∀ v < nv, (ps.getD v 0#32).toNat < 2 * nv) :
-    ∃ hraw : ((cOff + 1#64 + idx) * 4#64).toNat / 4 < cs.length,
-      ((BitVec.setWidth 64
-          (cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw >>> (1 : BitVec 32))) *
-        4#64).toNat / 4 < ps.length ∧
-      ∃ hps : (cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw >>> (1 : BitVec 32)).toNat <
-          ps.length,
-        ((ps[(cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw >>> (1 : BitVec 32)).toNat]'hps) ^^^
-          (cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw &&& (1 : BitVec 32))).toNat < lmLen ∧
-        ((ps.getD ((cs.getD (((cOff + 1#64 + idx) * 4#64).toNat / 4) 0#32) >>>
-            (1 : Nat)).toNat 0#32) ^^^
-          ((cs.getD (((cOff + 1#64 + idx) * 4#64).toNat / 4) 0#32) &&& 1#32)).toNat =
-          evalPerm (fun v => (ps.getD v 0#32).toNat)
-            (cs[cOff.toNat + 1 + idx.toNat]'hin).toNat ∧
+    ∃ (hcIn : cOff.toNat + idx.toNat + 1 < cs.length)
+      (hps : (cs[cOff.toNat + idx.toNat + 1]'hcIn).toNat / 2 < ps.length),
+      ((ps[(cs[cOff.toNat + idx.toNat + 1]'hcIn).toNat / 2]'hps) ^^^
+        ((cs[cOff.toNat + idx.toNat + 1]'hcIn) &&& 1#32)).toNat =
         evalPerm (fun v => (ps.getD v 0#32).toNat)
-          (cs[cOff.toNat + 1 + idx.toNat]'hin).toNat < lmLen := by
-  have hrawEq : ((cOff + 1#64 + idx) * 4#64).toNat / 4 = cOff.toNat + 1 + idx.toNat :=
-    idx32_add3_bv cOff 1#64 idx
-      (by change cOff.toNat + 1 + idx.toNat < 2 ^ 60; exact hidx60)
-  have hraw : ((cOff + 1#64 + idx) * 4#64).toNat / 4 < cs.length := by rw [hrawEq]; exact hin
-  have hcsEq := getElem_eq_idx cs hraw hin hrawEq
-  have hshEq : ((cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw) >>> (1 : BitVec 32)).toNat =
-      (cs[cOff.toNat + 1 + idx.toNat]'hin).toNat / 2 := by rw [hcsEq]; exact bv32_ushr1_toNat _
-  have hps : ((cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw) >>> (1 : BitVec 32)).toNat <
-      ps.length := by rw [hshEq]; omega
+          (cs[cOff.toNat + 1 + idx.toNat]'hin).toNat ∧
+      ((ps[(cs[cOff.toNat + idx.toNat + 1]'hcIn).toNat / 2]'hps) ^^^
+        ((cs[cOff.toNat + idx.toNat + 1]'hcIn) &&& 1#32)).toNat < lmLen ∧
+      evalPerm (fun v => (ps.getD v 0#32).toNat)
+        (cs[cOff.toNat + 1 + idx.toNat]'hin).toNat < lmLen := by
+  have hcIn : cOff.toNat + idx.toNat + 1 < cs.length := by wnf_omega
+  have hcsEq := getElem_eq_idx cs hcIn hin (by wnf_omega)
+  have hps : (cs[cOff.toNat + idx.toNat + 1]'hcIn).toNat / 2 < ps.length := by
+    rw [hcsEq]; wnf_omega
   have himg := bv32_evalPerm_eq ps (cs[cOff.toNat + 1 + idx.toNat]'hin) hlLt hpsBnd
-  have hpGet : ps[((cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw) >>>
-      (1 : BitVec 32)).toNat]'hps =
-      ps.getD ((cs[cOff.toNat + 1 + idx.toNat]'hin) >>> (1 : BitVec 32)).toNat 0#32 := by
-    rw [getElem_idx_eq_getD ps hps (by omega) hshEq, bv32_ushr1_toNat]
-  refine ⟨hraw, ?_, hps, ?_, ?_, Nat.lt_of_lt_of_le himg.2 hlmLen⟩
-  · rw [idx32_bv _ (by rw [bv_setWidth64_toNat, hshEq]; omega), bv_setWidth64_toNat, hshEq]; omega
-  · have himg1 : ((ps[((cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw) >>>
-          (1 : BitVec 32)).toNat]'hps) ^^^
-        ((cs[((cOff + 1#64 + idx) * 4#64).toNat / 4]'hraw) &&& (1 : BitVec 32))).toNat =
-        evalPerm (fun v => (ps.getD v 0#32).toNat)
-          (cs[cOff.toNat + 1 + idx.toNat]'hin).toNat := by
-      rw [hpGet, hcsEq]; exact himg.1
-    rw [himg1]; exact Nat.lt_of_lt_of_le himg.2 hlmLen
-  · rw [hrawEq, ← getElem_eq_getD_u32 cs _ hin]; exact himg.1
+  have heq : ((ps[(cs[cOff.toNat + idx.toNat + 1]'hcIn).toNat / 2]'hps) ^^^
+      ((cs[cOff.toNat + idx.toNat + 1]'hcIn) &&& 1#32)).toNat =
+      evalPerm (fun v => (ps.getD v 0#32).toNat)
+        (cs[cOff.toNat + 1 + idx.toNat]'hin).toNat := by
+    rw [getElem_idx_eq_getD ps hps (by wnf_omega)
+      (by rw [hcsEq, ← bv32_ushr1_toNat]), hcsEq]
+    exact himg.1
+  have hlt := Nat.lt_of_lt_of_le himg.2 hlmLen
+  exact ⟨hcIn, hps, heq, heq ▸ hlt, hlt⟩
 
 public theorem vsb1_check_subsumed_wp (Γ : Env) :
     ∀ xs m Q X, vsb1CheckSubsumedSpec xs m Q X → Func.wp Γ vsb1_check_subsumed_body xs m Q X := by
@@ -441,10 +402,14 @@ public theorem vsb1_check_subsumed_wp (Γ : Env) :
   let clLen := (cs.getD cOff.toNat 0#32).toNat
   let wlLen := (cs.getD wOff.toNat 0#32).toNat
   let permFn : Nat → Nat := fun v => (ps.getD v 0#32).toNat
-  obtain ⟨hcBnd', hjCondIff, hstepC⟩ := Common.clause_lit_step_bounds hcLt hcBnd hfCs hcLits
-  obtain ⟨hwBnd', hkCondIff, hstepW⟩ := Common.clause_lit_step_bounds hwLt hwBnd hfCs hwLits
+  have hclMod : (cs[cOff.toNat]'hcLt).toNat % 2 ^ 64 = clLen := by
+    rw [bv32_toNat_mod64, getElem_eq_getD_u32 cs cOff.toNat hcLt]
+  have hwlMod : (cs[wOff.toNat]'hwLt).toNat % 2 ^ 64 = wlLen := by
+    rw [bv32_toNat_mod64, getElem_eq_getD_u32 cs wOff.toNat hwLt]
+  obtain ⟨_, _, hstepC⟩ := Common.clause_lit_step_bounds hcLt hcBnd hfCs hcLits
+  obtain ⟨_, _, hstepW⟩ := Common.clause_lit_step_bounds hwLt hwBnd hfCs hwLits
   have hcl_in : ∀ j < clLen, cOff.toNat + 1 + j < cs.length := fun j hj =>
-    by dsimp only [clLen] at hj; omega
+    by dsimp only [clLen] at hj; wnf_omega
   unfold Func.wp vsb1_check_subsumed_body
   sym =>
     fsteps_nogrp; ftactic =>
@@ -462,19 +427,18 @@ public theorem vsb1_check_subsumed_wp (Γ : Env) :
         sym =>
           fsteps
           · ftactic =>
-              have hjLt : j.toNat < clLen := (hjCondIff j.toNat).mp hc
+              have hjLt : j.toNat < clLen := by rw [← hclMod]; exact hc
               obtain ⟨hjIn, _, _, hj1, hlt2⟩ := hstepC j hjLt
-              obtain ⟨hraw, hloadPs0, hloadPs, hstoreLm, himgGetD, _⟩ :=
-                subsumed_mark_idx_bounds cs ps cOff j nv lm1.length (by omega) hjIn hlt2
-                  hpsLen (by omega) hpsBnd
+              obtain ⟨hcIn, hloadPs, himgEq, hstoreLm, _⟩ :=
+                subsumed_mark_idx_bounds cs ps cOff j nv lm1.length hjIn hlt2
+                  hpsLen (by wnf_omega) hpsBnd
               sym =>
                 fsteps
-                · tactic => dsimp only [clLen]; omega
+                · tactic => dsimp only [clLen]; wnf_omega
                 · tactic =>
                     rename_i pkLm hpkeqLm hlenLm hmem1
-                    simp only [getElem_eq_getD_u32] at hpkeqLm
-                    change pkLm = lm1.set _ 1#32 at hpkeqLm; rw [himgGetD] at hpkeqLm
-                    refine ⟨pkLm, by omega, by omega, fun x hx hne => ?_, by framecalc⟩
+                    rw [himgEq] at hpkeqLm
+                    refine ⟨pkLm, by wnf_omega, by wnf_omega, fun x hx hne => ?_, by framecalc⟩
                     rw [hj1, slice32_snoc cs (cOff.toNat + 1) j.toNat hjIn,
                       List.map_append, List.map_append, List.mem_append]
                     rw [hpkeqLm] at hne
@@ -482,8 +446,8 @@ public theorem vsb1_check_subsumed_wp (Γ : Env) :
                     · subst hxi; exact Or.inr (List.mem_singleton.mpr rfl)
                     · rw [getD_set_ne _ _ _ (Ne.symm hxi)] at hne; exact Or.inl (hmark1 x hx hne)
           · ftactic =>
-              have hjNot : ¬ j.toNat < clLen := mt (hjCondIff j.toNat).mpr hc
-              have hjEq : j.toNat = clLen := by dsimp only [clLen] at hjLe hjNot ⊢; omega
+              have hjNot : ¬ j.toNat < clLen := by rw [← hclMod]; exact hc
+              have hjEq : j.toNat = clLen := by dsimp only [clLen] at hjLe hjNot ⊢; wnf_omega
               have hmarkFull : ∀ x < 2 * nv, lm1.getD x 0#32 ≠ 0#32 →
                   x ∈ (decodeClauseAt cs cOff.toNat).map (evalPerm permFn) := by
                 unfold decodeClauseAt; dsimp only [clLen] at hjEq; rwa [← hjEq]
@@ -494,43 +458,40 @@ public theorem vsb1_check_subsumed_wp (Γ : Env) :
                 (fun (_, k, ()) _ => wlLen - k.toNat)
                 (fun J2 hJ2 => ?_) (fun J2 (ok, k, ()) ml2 hk _ => ?_)
               · sym => fsteps; tactic =>
-                  exact ⟨rfl, Or.inr rfl, Nat.zero_le _, fun _ _ h => by simp [slice32] at h⟩
+                  exact ⟨rfl, Or.inr rfl, Nat.zero_le _, fun _ _ h => nomatch h⟩
               · rcases hk with ⟨rfl, hok01, hkLe, hokInv⟩
                 sym =>
                   fsteps
                   · ftactic =>
-                      have hkLt : k.toNat < wlLen := (hkCondIff k.toNat).mp hc
-                      obtain ⟨hkIn, hidxK, hidxKN, hk1, hqLt⟩ := hstepW k hkLt
-                      have hloadLm1 : ((BitVec.setWidth 64
-                          cs[((wOff + 1#64 + k) * 4#64).toNat / 4]) * 4#64).toNat / 4 <
-                          lm1.length := by
-                        have hq60 : (BitVec.setWidth 64
-                            cs[((wOff + 1#64 + k) * 4#64).toNat / 4]).toNat < 2 ^ 60 := by
-                          rw [bv_setWidth64_toNat, getElem_eq_idx cs (by omega) hkIn hidxK]; omega
-                        rw [idx32_bv _ hq60, bv_setWidth64_toNat,
-                          getElem_eq_idx cs (by omega) hkIn hidxK]; omega
+                      have hkLt : k.toNat < wlLen := by rw [← hwlMod]; exact hc
+                      obtain ⟨hkIn, _, _, hk1, hqLt⟩ := hstepW k hkLt
+                      have hkIn' : wOff.toNat + k.toNat + 1 < cs.length := by wnf_omega
+                      have hcsK : cs[wOff.toNat + k.toNat + 1]'hkIn' =
+                          cs[wOff.toNat + 1 + k.toNat]'hkIn :=
+                        getElem_eq_idx cs hkIn' hkIn (by wnf_omega)
+                      have hloadLm1 : (cs[wOff.toNat + k.toNat + 1]'hkIn').toNat < lm1.length := by
+                        rw [hcsK]; wnf_omega
                       sym =>
                         fsteps
-                        · tactic => dsimp only [wlLen]; omega
-                        · tactic => exact ⟨rfl, Or.inl rfl, by omega, fun h => absurd h (by decide)⟩
-                        · tactic => dsimp only [wlLen]; omega
+                        · tactic => dsimp only [wlLen]; wnf_omega
                         · tactic =>
-                            have hlmNz := hc
-                            have hcsKN :
-                                cs[(wOff.toNat + 1 + k.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 /
-                                    4].toNat = (cs[wOff.toNat + 1 + k.toNat]'hkIn).toNat := by
-                              rw [getElem_eq_idx cs (by omega) hkIn hidxKN]
-                            refine ⟨rfl, hok01, by omega, fun hok1 q hq => ?_⟩
+                            exact ⟨rfl, Or.inl rfl, by wnf_omega, fun h => absurd h (by decide)⟩
+                        · tactic => dsimp only [wlLen]; wnf_omega
+                        · tactic =>
+                            have hlmNz : lm1[(cs[wOff.toNat + k.toNat + 1]'hkIn').toNat]'hloadLm1 ≠
+                                0#32 := hc
+                            refine ⟨rfl, hok01, by wnf_omega, fun hok1 q hq => ?_⟩
                             rw [hk1,
                               Common.slice32_snoc_mem_iff cs (wOff.toNat + 1) k.toNat hkIn] at hq
                             rcases hq with hq | rfl
                             · exact hokInv hok1 q hq
                             · refine hmarkFull _ hqLt ?_
-                              rwa [← getElem_idx_eq_getD lm1 (by rw [hcsKN]; omega)
-                                (by omega) hcsKN]
+                              rwa [← getElem_idx_eq_getD lm1 hloadLm1 (by wnf_omega)
+                                (by rw [hcsK])]
                   · ftactic =>
-                      have hkNot : ¬ k.toNat < wlLen := mt (hkCondIff k.toNat).mpr hc
-                      have hkEq : k.toNat = wlLen := by dsimp only [wlLen] at hkLe hkNot ⊢; omega
+                      have hkNot : ¬ k.toNat < wlLen := by rw [← hwlMod]; exact hc
+                      have hkEq : k.toNat = wlLen := by
+                        dsimp only [wlLen] at hkLe hkNot ⊢; wnf_omega
                       have hokFull : ok = 1#64 → ∀ q ∈ decodeClauseAt cs wOff.toNat,
                           q ∈ (decodeClauseAt cs cOff.toNat).map (evalPerm permFn) := by
                         unfold decodeClauseAt; dsimp only [wlLen] at hkEq; rwa [← hkEq]
@@ -552,44 +513,42 @@ public theorem vsb1_check_subsumed_wp (Γ : Env) :
                           rcases List.mem_map.mp hl with ⟨bv, hbv, rfl⟩
                           obtain ⟨r, hr, hget⟩ := List.mem_iff_getElem.mp hbv
                           have hrLt : r < clLen := by
-                            simp only [List.length_take, List.length_drop] at hr; omega
+                            simp only [List.length_take, List.length_drop] at hr; wnf_omega
                           refine ⟨r, hrLt, Nat.zero_le _, ?_⟩
                           rw [← hget]; simp only [List.getElem_take, List.getElem_drop]
                       · rcases hmLoop with ⟨lm2, hlm2Len, hmLe, hrem, hml3⟩
                         sym =>
                           fsteps
                           · ftactic =>
-                              have hmLt : m.toNat < clLen := (hjCondIff m.toNat).mp hc
-                              obtain ⟨hmIn, _, _, hm1, hlt2⟩ := hstepC m hmLt
-                              obtain ⟨hraw, hloadPs0, hloadPs, hstoreLm2, himgGetD, himgLm2⟩ :=
-                                subsumed_mark_idx_bounds cs ps cOff m nv lm2.length (by omega) hmIn
-                                  hlt2 hpsLen (by omega) hpsBnd
-                              sym =>
-                                fsteps
-                                · tactic => dsimp only [clLen]; omega
-                                · tactic =>
-                                    rename_i pkLm2 hpkeqLm2 hlenLm2 hmem3
-                                    simp only [getElem_eq_getD_u32] at hpkeqLm2
-                                    change pkLm2 = lm2.set _ 0#32 at hpkeqLm2
-                                    rw [himgGetD] at hpkeqLm2
-                                    refine ⟨pkLm2, by omega, by omega, fun x hx hne => ?_,
-                                      by framecalc⟩
-                                    rw [hm1]; rw [hpkeqLm2] at hne
-                                    by_cases hxi :
-                                        x = evalPerm permFn
-                                          (cs[cOff.toNat + 1 + m.toNat]'hmIn).toNat
-                                    · subst hxi; rw [getD_set_self lm2 _ _ _ himgLm2] at hne
-                                      exact absurd rfl hne
-                                    · rw [getD_set_ne _ _ _ (Ne.symm hxi)] at hne
-                                      obtain ⟨r, hrLt, hmr, hxEq⟩ := hrem x hx hne
-                                      have hne_rm : r ≠ m.toNat :=
-                                        fun h => hxi (by subst h; exact hxEq)
-                                      exact ⟨r, hrLt, by omega, hxEq⟩
+                                have hmLt : m.toNat < clLen := by rw [← hclMod]; exact hc
+                                obtain ⟨hmIn, _, _, hm1, hlt2⟩ := hstepC m hmLt
+                                obtain ⟨hcIn, hloadPs, himgEq, hstoreLm2, himgLm2⟩ :=
+                                  subsumed_mark_idx_bounds cs ps cOff m nv lm2.length
+                                    hmIn hlt2 hpsLen (by wnf_omega) hpsBnd
+                                sym =>
+                                  fsteps
+                                  · tactic => dsimp only [clLen]; wnf_omega
+                                  · tactic =>
+                                      rename_i pkLm2 hpkeqLm2 hlenLm2 hmem3
+                                      rw [himgEq] at hpkeqLm2
+                                      refine ⟨pkLm2, by wnf_omega, by wnf_omega, fun x hx hne => ?_,
+                                        by framecalc⟩
+                                      rw [hm1]; rw [hpkeqLm2] at hne
+                                      by_cases hxi :
+                                          x = evalPerm permFn
+                                            (cs[cOff.toNat + 1 + m.toNat]'hmIn).toNat
+                                      · subst hxi; rw [getD_set_self lm2 _ _ _ himgLm2] at hne
+                                        exact absurd rfl hne
+                                      · rw [getD_set_ne _ _ _ (Ne.symm hxi)] at hne
+                                        obtain ⟨r, hrLt, hmr, hxEq⟩ := hrem x hx hne
+                                        have hne_rm : r ≠ m.toNat :=
+                                          fun h => hxi (by subst h; exact hxEq)
+                                        exact ⟨r, hrLt, by wnf_omega, hxEq⟩
                           · tactic =>
-                              have hmNot : ¬ m.toNat < clLen := mt (hjCondIff m.toNat).mpr hc
+                              have hmNot : ¬ m.toNat < clLen := by rw [← hclMod]; exact hc
                               refine hQ ok lm2 ml3 hlm2Len hok01 (fun x hx => ?_) hml3 hokFull
                               refine Classical.byContradiction fun hne => ?_
                               obtain ⟨r, hrLt, hmr, _⟩ := hrem x hx hne
-                              dsimp only [clLen] at hmLe hmNot hrLt; omega
+                              dsimp only [clLen] at hmLe hmNot hrLt; wnf_omega
 
 end LeanQbe.T.Examples.Vibesat.Sym
