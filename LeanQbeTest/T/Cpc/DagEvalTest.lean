@@ -562,10 +562,10 @@ private theorem coreDag_wf : coreDag.Wf := by
         simp [symAppArgsMatchB, coreDag, finalizeProb]))
     apply validateNodeTable?_cons
       (validateNodeRec?_inline2 rfl rfl rfl (by decide) (by decide) (by
-        simp [checkOpTypingB, allEqSort, pSorts]))
+        simp [pSorts]; dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply validateNodeTable?_cons
       (validateNodeRec?_inline2 rfl rfl rfl (by decide) (by decide) (by
-        simp [checkOpTypingB, allEqSort, pSorts]))
+        simp [pSorts]; dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply validateNodeTable?_cons (validateNodeRec?_symRef rfl rfl)
     rfl
   have hcN : validateNodeTable? coreDag.cert.poolX coreDag.cert.litsX aSorts aSyms
@@ -573,17 +573,18 @@ private theorem coreDag_wf : coreDag.Wf := by
     apply validateNodeTable?_cons (validateNodeRec?_intPos rfl (by decide) rfl rfl)
     apply validateNodeTable?_cons
       (validateNodeRec?_inline2 rfl rfl rfl (by decide) (by decide) (by
-        simp [checkOpTypingB, sumBvWidths?, sumBvWidths?.loop, maxBvWidth, pNodes, aSorts]))
+        simp [pNodes, aSorts]; dsimp only [checkOpTypingB]
+        simp [sumBvWidths?, sumBvWidths?.loop, maxBvWidth]))
     apply validateNodeTable?_cons
       (validateNodeRec?_inline2 rfl rfl rfl (by decide) (by decide) (by
-        simp [checkOpTypingB, allEqSort, aSorts]))
+        simp [aSorts]; dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply validateNodeTable?_cons
       (validateNodeRec?_forall rfl (by decide) (by decide) rfl (by
-        simp [checkOpTypingB, splitInitLast?, allVarSymNodesB, pNodes, aSorts, coreDag,
-          finalizeCert]))
+        simp [pNodes, aSorts, coreDag, finalizeCert]; dsimp only [checkOpTypingB]
+        simp [splitInitLast?, allVarSymNodesB]))
     apply validateNodeTable?_cons
       (validateNodeRec?_inline2 rfl rfl rfl (by decide) (by decide) (by
-        simp [checkOpTypingB, pNodes, aSorts]))
+        simp [pNodes, aSorts]; dsimp only [checkOpTypingB]; simp))
     rfl
   have hAss : allBoolNodeIdsB pNodes coreDag.prob.asserts.toList = true := by
     simp [coreDag, finalizeProb, pNodes, allBoolNodeIdsB]
@@ -756,121 +757,21 @@ private meta def buildSyntheticCertExt (p : Prob) : Cert :=
   let _ := idNot; let _ := idInt; let _ := idBv
   finalizeCertMeta sortsX symsX nodesX #[] litsX steps 2
 
-/-- Test-only Stage-1 `NodeOp` -> `Wire.NodeOp` remapper (disambiguates polymorphic Stage-1
-arithmetic ops via resolved node sorts; returns `none` for Phase-3/Stage1-only ops). -/
-private meta def remapStage1NodeOp? (d : DagView) (nid : Nat) (r : NodeRec) : Option NodeOp := do
-  let s1op ← LeanQbe.T.Examples.Cpc.Stage1.NodeOp.ofCode? r.op.toUInt32
-  let nodeS := d.sortOf r.sortId.toNat
-  let child0Sort? : Option SmtSort :=
-    match r.ar with
-    | .inline1 | .inline2 => some (d.nodeSort r.a0.toNat)
-    | .pooled =>
-      let pool := d.poolForNode nid
-      (pool[r.a0.toNat]?).map fun cid => d.nodeSort cid.toNat
-    | _ => none
-  let isRealArith : Bool :=
-    match child0Sort? with
-    | some .real => true
-    | _ => nodeS == .real
-  match s1op with
-  | .symRef => some .symRef
-  | .symApp => some .symApp
-  | .boolTrue => some .boolTrue
-  | .boolFalse => some .boolFalse
-  | .intPos => some .intPos
-  | .intNeg => some .intNeg
-  | .bvLit => some .bvLit
-  | .strLit => some .strLit
-  | .not => some .not
-  | .and => some .and
-  | .or => some .or
-  | .xor => some .xor
-  | .implies => some .implies
-  | .eq => some .eq
-  | .distinct => some .distinct
-  | .ite => some .ite
-  | .neg => some (if isRealArith then .realNegOp else .intNegOp)
-  | .add => some (if isRealArith then .realAdd else .intAdd)
-  | .sub => some (if isRealArith then .realSub else .intSub)
-  | .mul => some (if isRealArith then .realMul else .intMul)
-  | .abs => some (if isRealArith then .realAbs else .intAbs)
-  | .lt => some (if isRealArith then .realLt else .intLt)
-  | .le => some (if isRealArith then .realLe else .intLe)
-  | .gt => some (if isRealArith then .realGt else .intGt)
-  | .ge => some (if isRealArith then .realGe else .intGe)
-  | .intDiv => some .intDiv
-  | .intMod => some .intMod
-  | .intDivTotal => some .intDivTotal
-  | .intModTotal => some .intModTotal
-  | .realDiv => some .realDiv
-  | .realDivTotal => some .realDivTotal
-  | .toReal => some .toReal
-  | .toInt => some .toInt
-  | .isInt => some .isInt
-  | .intPow2 => some .intPow2
-  | .intLog2 => some .intLog2
-  | .intIsPow2 => some .intIsPow2
-  | .intDivByZero => some .intDivByZero
-  | .intModByZero => some .modByZero
-  | .bvSize => some .bvSize
-  | .bvNot => some .bvnot
-  | .bvNeg => some .bvneg
-  | .bvAnd => some .bvand
-  | .bvOr => some .bvor
-  | .bvXor => some .bvxor
-  | .bvNand => some .bvnand
-  | .bvNor => some .bvnor
-  | .bvXnor => some .bvxnor
-  | .bvAdd => some .bvadd
-  | .bvSub => some .bvsub
-  | .bvMul => some .bvmul
-  | .bvUdiv => some .bvudiv
-  | .bvUrem => some .bvurem
-  | .bvSdiv => some .bvsdiv
-  | .bvSrem => some .bvsrem
-  | .bvSmod => some .bvsmod
-  | .bvShl => some .bvshl
-  | .bvLshr => some .bvlshr
-  | .bvAshr => some .bvashr
-  | .bvComp => some .bvcomp
-  | .bvConcat => some .bvconcat
-  | .bvUlt => some .bvult
-  | .bvUle => some .bvule
-  | .bvUgt => some .bvugt
-  | .bvUge => some .bvuge
-  | .bvSlt => some .bvslt
-  | .bvSle => some .bvsle
-  | .bvSgt => some .bvsgt
-  | .bvSge => some .bvsge
-  | .bvUaddo => some .bvuaddo
-  | .bvSaddo => some .bvsaddo
-  | .bvUsubo => some .bvusubo
-  | .bvSsubo => some .bvssubo
-  | .bvUmulo => some .bvumulo
-  | .bvSmulo => some .bvsmulo
-  | .bvSdivo => some .bvsdivo
-  | .bvNego => some .bvnego
-  | .bvExtract => some .bvextract
-  | .bvZeroExt => some .bvZeroExtend
-  | .bvSignExt => some .bvSignExtend
-  | .bvRepeat => some .bvRepeat
-  | .bvRotateLeft => some .bvRotateLeft
-  | .bvRotateRight => some .bvRotateRight
-  | .intToBv => some .intToBv
-  | .ubvToInt => some .ubvToInt
-  | .sbvToInt => some .sbvToInt
-  | .select => some .arraySelect
-  | .store => some .arrayStore
-  | .arrayConst => some .arrayConst
-  | .arrayDeqDiff => some .arrayDeqDiff
-  | .seqEmpty => some .seqEmpty
-  | .seqUnit => some .seqUnit
-  | .seqLen => some .seqLen
-  | .seqConcat => some .seqConcat
-  | .purify => some .purify
-  | .forallB => some .forallOp
-  | .existsB => some .existsOp
-  | _ => none
+/-- Test-only filter accepting canonical Phase-0/1/2 `Wire.NodeOp` codes (rejecting
+Phase-3/Stage1-only ops outside `checkOpTypingB`). -/
+private meta def isPhase012WireNodeOp (r : NodeRec) : Bool :=
+  match NodeOp.ofUInt16? r.op with
+  | none => false
+  | some wop =>
+    match wop with
+    | .quantSkolemize | .lambdaOp | .dtTester | .dtUpdater
+    | .seqExtract | .seqIndexOf | .seqAt | .seqNth | .seqContains | .seqPrefixOf
+    | .seqSuffixOf | .seqReplace | .seqReplaceAll | .seqUpdate | .seqRev
+    | .strLt | .strLe | .strToCode | .strFromCode | .strToInt | .strFromInt
+    | .strToUpper | .strToLower | .strIsDigit | .strInRe | .strToRe
+    | .reNone | .reAll | .reAllChar | .reConcat | .reUnion | .reInter
+    | .reStar | .rePlus | .reOpt | .reComp | .reRange | .reDiff => false
+    | _ => true
 
 /-- Test-only Stage-1 `StepOpc` -> `Wire.StepOp` remapper preserving `ASSUME`/`LEMMA`/`PUSH`/
 `POP` control semantics for Pass-1 `DagView.checkWf` validation. -/
@@ -883,26 +784,16 @@ private meta def remapStage1StepOp? (opc : UInt16) : Option StepOp := do
   | .pop    => some .pop
   | _       => some .refl
 
-/-- Remap a decoded Stage-1 `(Prob, Cert)` pair into `Wire.Opcodes` numbering when all nodes and
-steps fall inside the Phase 0/1/2 `Wire.Wf` fragment. -/
+/-- Filter a decoded Stage-1 `(Prob, Cert)` pair to the Phase 0/1/2 `Wire.NodeOp` fragment and
+remap `Stage1.StepOpc` step opcodes for Pass-1 `DagView.checkWf`. -/
 private meta def remapStage1DagToWire? (d : DagView) : Option DagView := do
-  let mut pNodes : Array NodeRec := Array.emptyWithCapacity d.prob.nodes.size
-  for i in [0:d.prob.nodes.size] do
-    let r := d.prob.nodes[i]!
-    let wop ← remapStage1NodeOp? d i r
-    pNodes := pNodes.push { r with op := wop.toUInt16 }
-  let mut cNodesX : Array NodeRec := Array.emptyWithCapacity d.cert.nodesX.size
-  for j in [0:d.cert.nodesX.size] do
-    let r := d.cert.nodesX[j]!
-    let wop ← remapStage1NodeOp? d (d.prob.nodes.size + j) r
-    cNodesX := cNodesX.push { r with op := wop.toUInt16 }
+  if !(d.prob.nodes.all isPhase012WireNodeOp && d.cert.nodesX.all isPhase012WireNodeOp) then
+    none
   let mut cSteps : Array StepRec := Array.emptyWithCapacity d.cert.steps.size
   for s in d.cert.steps do
     let wopc ← remapStage1StepOp? s.header.opc
     cSteps := cSteps.push { s with header := { s.header with opc := wopc.toUInt16 } }
-  let prob' := { d.prob with nodes := pNodes }
-  let cert' := { d.cert with nodesX := cNodesX, steps := cSteps }
-  some { prob := prob', cert := cert' }
+  some { prob := d.prob, cert := { d.cert with steps := cSteps } }
 
 private meta def runRealCorpusDagChecks : IO Unit := do
   let cpcDir : System.FilePath := s!"{corpusRoot}/Cpc"

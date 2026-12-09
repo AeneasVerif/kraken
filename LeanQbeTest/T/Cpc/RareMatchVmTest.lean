@@ -556,30 +556,34 @@ private theorem bvKernel_validateNodeTable :
       { a0 := 0, a1 := 1, op := NodeOp.bvadd.toUInt16, ar := .inline2, sortId := 1 } =
       some { sort := .bv 8 } := by
     unfold validateNodeRec?
-    simp [NodeOp.ofUInt16?_toUInt16, bvKernelSorts, isNonOpNodeTag, isBinderNodeOp,
-      checkOpTypingB, allEqSort]
+    simp [NodeOp.ofUInt16?_toUInt16, bvKernelSorts]
+    dsimp only [isNonOpNodeTag, isBinderNodeOp, checkOpTypingB]
+    simp [allEqSort]
   have h3 : validateNodeRec? bvKernelProb.pool bvKernelProb.lits bvKernelSorts bvKernelSyms
       #[{ sort := .bv 8 }, { sort := .bv 8 }, { sort := .bv 8 }]
       { a0 := 2, a1 := 0, op := NodeOp.eq.toUInt16, ar := .inline2, sortId := 0 } =
       some { sort := .bool } := by
     unfold validateNodeRec?
-    simp [NodeOp.ofUInt16?_toUInt16, bvKernelSorts, isNonOpNodeTag, isBinderNodeOp,
-      checkOpTypingB, allEqSort]
+    simp [NodeOp.ofUInt16?_toUInt16, bvKernelSorts]
+    dsimp only [isNonOpNodeTag, isBinderNodeOp, checkOpTypingB]
+    simp [allEqSort]
   have h4 : validateNodeRec? bvKernelProb.pool bvKernelProb.lits bvKernelSorts bvKernelSyms
       #[{ sort := .bv 8 }, { sort := .bv 8 }, { sort := .bv 8 }, { sort := .bool }]
       { a0 := 3, a1 := 0, op := NodeOp.not.toUInt16, ar := .inline1, sortId := 0 } =
       some { sort := .bool } := by
     unfold validateNodeRec?
-    simp [NodeOp.ofUInt16?_toUInt16, bvKernelSorts, isNonOpNodeTag, isBinderNodeOp,
-      checkOpTypingB]
+    simp [NodeOp.ofUInt16?_toUInt16, bvKernelSorts]
+    dsimp only [isNonOpNodeTag, isBinderNodeOp, checkOpTypingB]
+    simp
   have h5 : validateNodeRec? bvKernelProb.pool bvKernelProb.lits bvKernelSorts bvKernelSyms
       #[{ sort := .bv 8 }, { sort := .bv 8 }, { sort := .bv 8 }, { sort := .bool },
         { sort := .bool }]
       { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 } =
       some { sort := .bool } := by
     unfold validateNodeRec?
-    simp [NodeOp.ofUInt16?_toUInt16, bvKernelSorts, isNonOpNodeTag, isBinderNodeOp,
-      checkOpTypingB]
+    simp [NodeOp.ofUInt16?_toUInt16, bvKernelSorts]
+    dsimp only [isNonOpNodeTag, isBinderNodeOp, checkOpTypingB]
+    simp
   apply vNode_cons h0
   apply vNode_cons h1
   apply vNode_cons h2
