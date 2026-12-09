@@ -158,14 +158,21 @@ public theorem cecLayoutInv_work_bounds {s : CecCtxState} {b : CecBufs}
     s.sub_work.toNat ≤ s.work_end.toNat ∧
     s.work_end.toNat - s.work_base.toNat ≤ 2 ^ 64 := by
   have hwe : s.work_end.toNat < 2 ^ 64 := s.work_end.isLt
-  have hwb : s.work_base.toNat < 2 ^ 64 := s.work_base.isLt
   have hcb : cecCtxBytesNat = 240 := rfl
   have hsubw := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hlt := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hbase_lt : s.work_base.toNat < s.work_end.toNat := by omega
-  refine ⟨hbase_lt, ?_, by omega, by omega⟩
-  rw [BitVec.toNat_sub]
-  omega
+  have hwb_le_subw : s.work_base.toNat + 240 ≤ s.sub_work.toNat := by
+    rw [hsubw, hcb]
+    exact Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))))))
+  have hbase_lt : s.work_base.toNat < s.work_end.toNat :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) hwb_le_subw) hlt
+  have hsub_eq : (s.work_end - s.work_base).toNat = s.work_end.toNat - s.work_base.toNat :=
+    BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_of_lt hbase_lt))
+  refine ⟨hbase_lt, hsub_eq, Nat.le_of_lt hlt, Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt hwe)⟩
 
 private theorem bytesMem_sep_join {a p : BitVec 64} {xs ys : List UInt8}
     (hp : p = a + BitVec.ofNat 64 xs.length) {m : Mem 64}
@@ -236,8 +243,7 @@ public theorem cecArenaMem_collapse_toNat {s : CecCtxState} {b : CecBufs}
   have hp4 : s.ht = s.work_base + BitVec.ofNat 64
       (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
         b.subPad.length) := by
-    rw [h_ht, hp2, ptr_add_ofNat_assoc]
-    exact congrArg (s.work_base + BitVec.ofNat 64 ·) (by omega)
+    rw [h_ht, hp2, ptr_add_ofNat_assoc, ← Nat.add_assoc]
   obtain ⟨bs, hbs, hm⟩ := join_step_frame hbs
     (fun _ hx => by obtain ⟨xs, hxl, hxb⟩ := array_i32_to_bytesMem _ _ hx
                     exact ⟨xs, by rw [hxl, hl_ht], hxb⟩) hp4 hm
@@ -293,8 +299,14 @@ public theorem cecArenaMem_collapse_toNat {s : CecCtxState} {b : CecBufs}
   obtain ⟨bs, hbs, hm⟩ := join_step_last hbs
     (fun _ hx => cecSubWorkMem_to_raw hx) hp11 hm
   refine ⟨bs, ?_, hm⟩
+  rw [hbs]
+  have h12 : ∀ a b : Nat, a + 4 * b + 4 * b + 4 * b = a + 12 * b := fun _ _ => by omega
   rw [hcb] at h_subw_nat
-  omega
+  rw [h12]
+  have hsub : ∀ wp sw we d : Nat, sw = wp + d → sw < we → d + (we - sw) = we - wp :=
+    fun _ _ _ _ h1 h2 => by omega
+  exact hsub s.work_base.toNat s.sub_work.toNat s.work_end.toNat _
+    (by simpa only [Nat.add_assoc] using h_subw_nat) h_subw_lt
 
 public theorem cecArenaMem_collapse_toNat_frame {s : CecCtxState} {b : CecBufs}
     {R : Mem 64 → Prop} (hlay : CecLayoutInv s b) {m : Mem 64}
@@ -391,23 +403,40 @@ private theorem split_arena_part1 (s : CecCtxState) {tailBs : List UInt8} {m : M
         bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) subPad ⋆
         array (t := i32) s.ht ht ⋆ array64 s.out_pairs outW) ⋆
         bytesMem s.node_to_local rem) m := by
-  have h1 : s.orig_len.toNat < 2 ^ 32 := s.orig_len.isLt
-  have h2 : s.new_cap.toNat < 2 ^ 32 := s.new_cap.isLt
-  have h3 : s.ht_cap.toNat < 2 ^ 32 := s.ht_cap.isLt
-  have h4 : s.n_out.toNat < 2 ^ 32 := s.n_out.isLt
+  have h8 : ∀ x : BitVec 32, 8 * x.toNat ≤ 2 ^ 64 := fun x =>
+    Nat.le_trans (Nat.mul_le_mul_left 8 (Nat.le_of_lt x.isLt)) (by decide)
+  have h4 : ∀ x : BitVec 32, 4 * x.toNat ≤ 2 ^ 64 := fun x =>
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.le_of_lt x.isLt)) (by decide)
+  have hL5 := Nat.le_trans (Nat.le_add_right _ _) hlen
+  have hL4 := Nat.le_trans (Nat.le_add_right _ _) hL5
+  have hL3 := Nat.le_trans (Nat.le_add_right _ _) hL4
+  have hL2 := Nat.le_trans (Nat.le_add_right _ _) hL3
+  have hL1 := Nat.le_trans (Nat.le_add_right _ _) hL2
   rw [← horig] at hm
-  obtain ⟨origW, t1, l1, lt1, hm⟩ := push_arr64 s.orig_len.toNat (by omega) (by omega) hm
+  obtain ⟨origW, t1, l1, lt1, hm⟩ := push_arr64 s.orig_len.toNat hL1 (h8 _) hm
   rw [← hnew] at hm
-  obtain ⟨newW, t2, l2, lt2, hm⟩ := push_arr64 s.new_cap.toNat (by omega) (by omega) hm
+  obtain ⟨newW, t2, l2, lt2, hm⟩ :=
+    push_arr64 s.new_cap.toNat (by rw [lt1]; exact Nat.le_sub_of_add_le' hL2) (h8 _) hm
   rw [← hsub] at hm
-  obtain ⟨sub, t3, l3, lt3, hm⟩ := push_arri32 s.orig_len.toNat (by omega) (by omega) hm
-  obtain ⟨subPad, t4, l4, lt4, hm⟩ := push_bytes (4 * (s.orig_len.toNat % 2)) (by omega) hm
+  obtain ⟨sub, t3, l3, lt3, hm⟩ :=
+    push_arri32 s.orig_len.toNat
+      (by rw [lt2, lt1, Nat.sub_sub]; exact Nat.le_sub_of_add_le' hL3) (h4 _) hm
+  obtain ⟨subPad, t4, l4, lt4, hm⟩ :=
+    push_bytes (4 * (s.orig_len.toNat % 2))
+      (by rw [lt3, lt2, lt1]; simp only [Nat.sub_sub]; exact Nat.le_sub_of_add_le' hL4) hm
   rw [ptr_add_ofNat_assoc, ← hht] at hm
-  obtain ⟨ht, t5, l5, lt5, hm⟩ := push_arri32 s.ht_cap.toNat (by omega) (by omega) hm
+  obtain ⟨ht, t5, l5, lt5, hm⟩ :=
+    push_arri32 s.ht_cap.toNat
+      (by rw [lt4, lt3, lt2, lt1]; simp only [Nat.sub_sub]; exact Nat.le_sub_of_add_le' hL5)
+      (h4 _) hm
   rw [← hout] at hm
-  obtain ⟨outW, t6, l6, lt6, hm⟩ := push_arr64 s.n_out.toNat (by omega) (by omega) hm
+  obtain ⟨outW, t6, l6, lt6, hm⟩ :=
+    push_arr64 s.n_out.toNat
+      (by rw [lt5, lt4, lt3, lt2, lt1]; simp only [Nat.sub_sub]; exact Nat.le_sub_of_add_le' hlen)
+      (h8 _) hm
   rw [← hn2l] at hm
-  exact ⟨origW, newW, sub, subPad, ht, outW, t6, l1, l2, l3, l4, l5, l6, by omega, hm⟩
+  exact ⟨origW, newW, sub, subPad, ht, outW, t6, l1, l2, l3, l4, l5, l6,
+    by rw [lt6, lt5, lt4, lt3, lt2, lt1]; simp only [Nat.sub_sub], hm⟩
 
 private theorem split_arena_part2 {Done : Mem 64 → Prop} (s : CecCtxState) {rem : List UInt8}
     {m : Mem 64}
@@ -426,19 +455,40 @@ private theorem split_arena_part2 {Done : Mem 64 → Prop} (s : CecCtxState) {re
         array (t := i32) s.local_to_node l2n ⋆ array (t := i32) s.cone_buf cone ⋆
         array (t := i32) s.lits_buf lits ⋆ bytesMem s.dimacs_buf dimBs) ⋆
         bytesMem s.sub_work rem2) m := by
-  have h2 : s.new_cap.toNat < 2 ^ 32 := s.new_cap.isLt
-  obtain ⟨n2l, t7, l7, lt7, hm⟩ := push_arri32 s.new_cap.toNat (by omega) (by omega) hm
+  have h4 : 4 * s.new_cap.toNat ≤ 2 ^ 64 :=
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.le_of_lt s.new_cap.isLt)) (by decide)
+  have h12 : 4 * s.new_cap.toNat + 4 * s.new_cap.toNat + 4 * s.new_cap.toNat =
+      12 * s.new_cap.toNat := by
+    have : ∀ n : Nat, 4 * n + 4 * n + 4 * n = 12 * n := fun _ => by omega
+    exact this _
+  have hlen' : 4 * s.new_cap.toNat + 4 * s.new_cap.toNat + 4 * s.new_cap.toNat + 16 +
+      s.dimacs_cap.toNat ≤ rem.length := by rwa [h12]
+  have hL4 := Nat.le_trans (Nat.le_add_right _ _) hlen'
+  have hL3 := Nat.le_trans (Nat.le_add_right _ _) hL4
+  have hL2 := Nat.le_trans (Nat.le_add_right _ _) hL3
+  have hL1 := Nat.le_trans (Nat.le_add_right _ _) hL2
+  obtain ⟨n2l, t7, l7, lt7, hm⟩ := push_arri32 s.new_cap.toNat hL1 h4 hm
   rw [← hl2n] at hm
-  obtain ⟨l2n, t8, l8, lt8, hm⟩ := push_arri32 s.new_cap.toNat (by omega) (by omega) hm
+  obtain ⟨l2n, t8, l8, lt8, hm⟩ :=
+    push_arri32 s.new_cap.toNat (by rw [lt7]; exact Nat.le_sub_of_add_le' hL2) h4 hm
   rw [← hcone] at hm
-  obtain ⟨cone, t9, l9, lt9, hm⟩ := push_arri32 s.new_cap.toNat (by omega) (by omega) hm
+  obtain ⟨cone, t9, l9, lt9, hm⟩ :=
+    push_arri32 s.new_cap.toNat
+      (by rw [lt8, lt7, Nat.sub_sub]; exact Nat.le_sub_of_add_le' hL3) h4 hm
   rw [← hlits] at hm
-  obtain ⟨lits, t10, l10, lt10, hm⟩ := push_arri32 4 (by omega) (by decide) hm
+  obtain ⟨lits, t10, l10, lt10, hm⟩ :=
+    push_arri32 4
+      (by rw [lt9, lt8, lt7]; simp only [Nat.sub_sub]; exact Nat.le_sub_of_add_le' hL4)
+      (by decide) hm
   rw [show 4 * 4 = 16 by decide,
     show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ← hdim] at hm
-  obtain ⟨dimBs, t11, l11, lt11, hm⟩ := push_bytes s.dimacs_cap.toNat (by omega) hm
+  obtain ⟨dimBs, t11, l11, lt11, hm⟩ :=
+    push_bytes s.dimacs_cap.toNat
+      (by rw [lt10, lt9, lt8, lt7]; simp only [Nat.sub_sub]
+          exact Nat.le_sub_of_add_le' hlen') hm
   rw [← hsubw] at hm
-  exact ⟨n2l, l2n, cone, lits, dimBs, t11, l7, l8, l9, l10, l11, by omega, hm⟩
+  exact ⟨n2l, l2n, cone, lits, dimBs, t11, l7, l8, l9, l10, l11,
+    by rw [lt11, lt10, lt9, lt8, lt7]; simp only [Nat.sub_sub, h12], hm⟩
 
 private theorem cecArenaMem_of_raw_tail_base {s : CecCtxState} {tailBs : List UInt8}
     {m : Mem 64}
@@ -469,16 +519,40 @@ private theorem cecArenaMem_of_raw_tail_base {s : CecCtxState} {tailBs : List UI
     (hm : (cecCtxMem s.work_base s ⋆
       bytesMem (s.work_base + BitVec.ofNat 64 cecCtxBytesNat) tailBs) m) :
     ∃ b : CecBufs, CecLayoutInv s b ∧ cecArenaMem s b m := by
-  have hcb : cecCtxBytesNat = 240 := rfl
+  have htot_le : 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
+      4 * (s.orig_len.toNat % 2) + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat +
+      (12 * s.new_cap.toNat + 16 + s.dimacs_cap.toNat) ≤ tailBs.length := by
+    have hlt' : s.work_base.toNat + cecCtxBytesNat +
+        (8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
+          4 * (s.orig_len.toNat % 2) + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat +
+          (12 * s.new_cap.toNat + 16 + s.dimacs_cap.toNat)) ≤
+        s.work_base.toNat + cecCtxBytesNat + tailBs.length := by
+      rw [htail_len]
+      have hsw' : s.work_base.toNat + cecCtxBytesNat +
+          (8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
+            4 * (s.orig_len.toNat % 2) + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat +
+            (12 * s.new_cap.toNat + 16 + s.dimacs_cap.toNat)) < s.work_end.toNat := by
+        rw [hsubw_nat] at hsubw_lt
+        simpa only [Nat.add_assoc] using hsubw_lt
+      exact Nat.le_of_lt hsw'
+    exact Nat.le_of_add_le_add_left hlt'
   have hp1_le : 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
-      4 * (s.orig_len.toNat % 2) + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat ≤ tailBs.length := by
-    omega
+      4 * (s.orig_len.toNat % 2) + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat ≤ tailBs.length :=
+    Nat.le_trans (Nat.le_add_right _ _) htot_le
   obtain ⟨origW, newW, sub, subPad, ht, outW, rem1, l1, l2, l3, l4, l5, l6, hrem1, hm1⟩ :=
     split_arena_part1 s hp1_le horig hnew hsub hht hout hn2l hm
-  have hp2_le : 12 * s.new_cap.toNat + 16 + s.dimacs_cap.toNat ≤ rem1.length := by omega
+  have hp2_le : 12 * s.new_cap.toNat + 16 + s.dimacs_cap.toNat ≤ rem1.length := by
+    rw [hrem1]; exact Nat.le_sub_of_add_le' htot_le
   obtain ⟨n2l, l2n, cone, lits, dimBs, rem2, l7, l8, l9, l10, l11, hrem2, hm2⟩ :=
     split_arena_part2 s hp2_le hl2n hcone hlits hdim hsubw hm1
-  have hrem2' : rem2.length = s.work_end.toNat - s.sub_work.toNat := by omega
+  have hrem2' : rem2.length = s.work_end.toNat - s.sub_work.toNat := by
+    rw [hrem2, hrem1, Nat.sub_sub, ← htail_len, hsubw_nat]
+    have hsubEq : ∀ a b c : Nat, b - c = a + b - (a + c) := fun _ _ _ => by omega
+    simpa only [Nat.add_assoc] using
+      hsubEq (s.work_base.toNat + cecCtxBytesNat) tailBs.length
+        (8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
+          4 * (s.orig_len.toNat % 2) + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat +
+          (12 * s.new_cap.toNat + 16 + s.dimacs_cap.toNat))
   have hkokb : (s.kitten_ok != 0#32) = false := by simp [hkok]
   refine ⟨⟨origW, newW, sub, subPad, ht, outW, n2l, l2n, cone, lits, dimBs⟩, ?_, ?_⟩
   · exact ⟨hbase, hnewcap, hhtcap, hdimcap, l4, horig, hnew, hsub,

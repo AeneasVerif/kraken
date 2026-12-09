@@ -58,9 +58,50 @@ private theorem lit_bytes_bv_u32 (x : BitVec 32) :
   rw [hx] at h
   rw [h]
 
-private theorem bv32_ofNat_toNat_lt {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+private theorem cdb_lit_bytes_ofNat {n : Nat} (hn : n < 2 ^ 32) :
+    BitVec.ofNat 64 (encodeDimacsLit (litToDimacs (UInt32.ofBitVec (BitVec.ofNat 32 n)))).length =
+      BitVec.ofNat 64 (litBytesNat n) := by
+  rw [lit_bytes_bv_u32, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+
+private theorem bv32_add1_lt_cdb {i n : BitVec 32} (h : i.toNat < n.toNat) :
+    (i + 1).toNat = i.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
+
+private theorem cdb_sub_succ_lt {i n : Nat} (h : i < n) : n - (i + 1) < n - i := by omega
+private theorem cdb_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
+private theorem cdb_nv_half {nv newCap : Nat} (h1 : nv ≤ newCap)
+    (h2 : newCap ≤ cecMaxNodesNat + 4 * cecMaxOutNat) : nv < 0x80000000 := by
+  have : cecMaxNodesNat + 4 * cecMaxOutNat < 0x80000000 := by decide
+  omega
+private theorem cdb_3nc_lt {nCone newLen newCap : Nat} (h1 : nCone ≤ newLen) (h2 : newLen ≤ newCap)
+    (h3 : newCap ≤ cecMaxNodesNat + 4 * cecMaxOutNat) : 3 * nCone + 2 < 2 ^ 32 := by
+  have := cecMaxNodes_add_4out_3mul_lt
+  have hdb : Kissat.Ref.dimacsBound < 2 ^ 32 := by decide
+  omega
+private theorem cdb_nc_lt {nCone rhs : Nat} (h : 3 * nCone + 2 < 2 ^ 32) :
+    3 * nCone + (if rhs ≤ 1 then 1 else 2) < 2 ^ 32 := by split <;> omega
+private theorem cdb_vo_lt_2p31 {v nv : Nat} (h1 : v < nv) (h2 : nv < 0x80000000) :
+    v < 2 ^ 31 := by omega
+private theorem cdb_vo_mul2_lt {v nv : Nat} (h1 : v < nv) (h2 : nv < 0x80000000) :
+    v * 2 < 2 ^ 32 := by omega
+private theorem cdb_step_add_assoc (h acc a b c d e f g : Nat) :
+    h + acc + a + b + 2 + c + d + 2 + e + f + g + 2 =
+      h + (acc + (a + b + 2 + c + d + 2 + e + f + g + 2)) := by omega
+private theorem cdb_target2_add_assoc (a b c d e : Nat) :
+    a + b + c + 2 + d + e + 2 = a + b + (c + 2) + (d + e + 2) := by omega
+private theorem cdb_rhs_le1 {rhs : BitVec 32} (h : rhs.toNat ≤ (1 : BitVec 32).toNat) :
+    rhs.toNat ≤ 1 := h
+private theorem cdb_rhs_gt1 {rhs : BitVec 32} (h : ¬ rhs.toNat ≤ (1 : BitVec 32).toNat) :
+    ¬ rhs.toNat ≤ 1 ∧ 2 ≤ rhs.toNat := by
+  change ¬ rhs.toNat ≤ 1 at h; exact ⟨h, by omega⟩
+private theorem cdb_mod2_lt_2p32 (x : Nat) : x % 2 < 2 ^ 32 := by omega
+private theorem cdb_nc_bv_le1 {nCone rhs : BitVec 32} (hr : rhs.toNat ≤ 1) :
+    3#32 * nCone + 1#32 = BitVec.ofNat 32 (3 * nCone.toNat + (if rhs.toNat ≤ 1 then 1 else 2)) := by
+  apply BitVec.eq_of_toNat_eq; simp [hr, BitVec.toNat_add, BitVec.toNat_mul]
+private theorem cdb_nc_bv_gt1 {nCone rhs : BitVec 32} (hr : ¬ rhs.toNat ≤ 1) :
+    3#32 * nCone + 2#32 = BitVec.ofNat 32 (3 * nCone.toNat + (if rhs.toNat ≤ 1 then 1 else 2)) := by
+  apply BitVec.eq_of_toNat_eq; simp [hr, BitVec.toNat_add, BitVec.toNat_mul]
 
 /-! ## `cec_cone_dimacs_bytes_wp` -/
 
@@ -75,14 +116,8 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
   rcases hinv with ⟨hcap_bd, hncone_le, hlhs_ge2, hpm, hgates, hmap, hmap_lhs, hmap_rhs, hnv_pos⟩
   have hnv_le_cap : nv.toNat ≤ s.new_cap.toNat := Nat.le_trans hpm.2.2.1 hpm.2.2.2.1
   have hn2l_len : n2l.length = s.new_cap.toNat := hpm.1
-  have hnv_half : nv.toNat < 0x80000000 := by
-    have : cecMaxNodesNat + 4 * cecMaxOutNat < 0x80000000 := by decide
-    omega
-  have h3nc_lt : 3 * nCone.toNat + 2 < 2 ^ 32 := by
-    have := cecMaxNodes_add_4out_3mul_lt
-    have hnew_len_le : s.new_len.toNat ≤ s.new_cap.toNat := hpm.2.2.2.1
-    have hdb : Kissat.Ref.dimacsBound < 2 ^ 32 := by decide
-    omega
+  have hnv_half : nv.toNat < 0x80000000 := cdb_nv_half hnv_le_cap hcap_bd
+  have h3nc_lt : 3 * nCone.toNat + 2 < 2 ^ 32 := cdb_3nc_lt hncone_le hpm.2.2.2.1 hcap_bd
   rw [coneMapMem, cecCtxMem_eq_At] at hm
   let ncNat : Nat := 3 * nCone.toNat + (if rhs.toNat ≤ 1 then 1 else 2)
   let hdrNat : Nat := 8 + decLenNat nv.toNat + decLenNat ncNat
@@ -106,7 +141,7 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
         subst hml_eq
         have hnc_to : (BitVec.ofNat 32 ncNat).toNat = ncNat := by
           dsimp only [ncNat] at *
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by split <;> omega)]
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (cdb_nc_lt h3nc_lt)]
         sym =>
           fsteps
           fcall! hDecLen
@@ -139,7 +174,7 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
               sym =>
                 fstep; fstep
                 · tactic =>
-                    have hi_lt : i.toNat < nCone.toNat := by bv_omega
+                    have hi_lt : i.toNat < nCone.toNat := ‹i.toNat < nCone.toNat›
                     obtain ⟨nd, l0, l1, hci, hwg, hl0_ge, hl1_ge, hl0_lt, hl1_lt⟩ :=
                       hgates i.toNat hi_lt
                     obtain ⟨nd', l0', l1', hci', hwg', ⟨vo, hn2l_o, hvo⟩,
@@ -171,11 +206,13 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                     have hhi_eq : BitVec.setWidth 32
                         (newW[nd.toNat]'hnd_w >>> 32) = l1.toBitVec := by
                       rw [hwg_get]; exact encodeGate64_hi_u32 l0 l1
+                    have hvo31 : vo.toNat < 2 ^ 31 := cdb_vo_lt_2p31 hvo hnv_half
+                    have hvo2 : vo.toNat * 2 < 2 ^ 32 := cdb_vo_mul2_lt hvo hnv_half
                     have ho_bv : n2l[nd.toNat]'hnd_n <<< 1 =
                         BitVec.ofNat 32 (vo.toNat * 2) := by
                       have h1 : n2l[nd.toNat]'hnd_n = vo :=
                         Option.some.inj (by rw [← List.getElem?_eq_getElem hnd_n, hn2l_o])
-                      rw [h1]; exact bv32_shl1_eq_ofNat (by omega)
+                      rw [h1]; exact bv32_shl1_eq_ofNat hvo31
                     have ha_bv : (n2l[l0.toNat / 2]'ha_n <<< 1) |||
                         (l0.toBitVec &&& (1 : BitVec 32)) =
                         BitVec.ofNat 32 (mapLocalLit n2l l0).toNat :=
@@ -197,6 +234,7 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                         (newW[(cone[i.toNat]'hi_cone).toNat]'hnd_w' >>> 32) >>>
                         1).toNat < n2l.length := by
                       simp only [hci_get, hhi_eq, bv32_ushr1_div2]; exact hb_n
+                    have hi1 : (i + 1).toNat = i.toNat + 1 := bv32_add1_lt_cdb hi_lt
                     sym =>
                       fsteps
                       fcall! hLitBytes
@@ -213,10 +251,9 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                       fsteps
                       fcall! hLitBytes
                       fsteps
-                      · tactic => bv_omega
+                      · tactic => rw [hi1]; exact cdb_sub_succ_lt hi_lt
                       · tactic =>
-                          have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                          refine ⟨by bv_omega, ?_⟩
+                          refine ⟨hi1.symm ▸ Nat.succ_le_of_lt hi_lt, ?_⟩
                           rw [hi1, range_foldl_append_step, htot]
                           have hstep_eq :
                               stepFn ((List.range i.toNat).foldl stepFn 0) i.toNat =
@@ -236,27 +273,26 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                             UInt32.toNat_toBitVec, ha_bv, hb_bv,
                             show BitVec.ofNat 32 (vo.toNat * 2) ^^^ (1 : BitVec 32) =
                               BitVec.ofNat 32 (vo.toNat * 2 ^^^ 1) from
-                              bv32_xor1_eq_ofNat (by omega),
+                              bv32_xor1_eq_ofNat hvo2,
                             show BitVec.ofNat 32 (mapLocalLit n2l l0).toNat ^^^ (1 : BitVec 32) =
                               BitVec.ofNat 32 ((mapLocalLit n2l l0).toNat ^^^ 1) from
                               bv32_xor1_eq_ofNat (UInt32.toNat_lt _),
                             show BitVec.ofNat 32 (mapLocalLit n2l l1).toNat ^^^ (1 : BitVec 32) =
                               BitVec.ofNat 32 ((mapLocalLit n2l l1).toNat ^^^ 1) from
                               bv32_xor1_eq_ofNat (UInt32.toNat_lt _),
-                            lit_bytes_bv_u32,
-                            bv32_ofNat_toNat_lt (Nat.xor_lt_two_pow
-                              (by omega : vo.toNat * 2 < 2 ^ 32) (by decide : 1 < 2 ^ 32)),
-                            bv32_ofNat_toNat_lt (UInt32.toNat_lt _),
-                            bv32_ofNat_toNat_lt (by omega : vo.toNat * 2 < 2 ^ 32),
-                            bv32_ofNat_toNat_lt (Nat.xor_lt_two_pow
+                            cdb_lit_bytes_ofNat (Nat.xor_lt_two_pow hvo2 (by decide : 1 < 2 ^ 32)),
+                            cdb_lit_bytes_ofNat (UInt32.toNat_lt _),
+                            cdb_lit_bytes_ofNat hvo2,
+                            cdb_lit_bytes_ofNat (Nat.xor_lt_two_pow
                               (UInt32.toNat_lt _) (by decide : 1 < 2 ^ 32))]
                           rw [hstep_eq]
                           simp only [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl,
                             ← BitVec.ofNat_add]
-                          congr 1; omega
+                          exact congrArg (BitVec.ofNat 64) (cdb_step_add_assoc _ _ _ _ _ _ _ _ _)
                       · tactic => rw [Std.ExtHashMap.sep_emp]
                 · tactic =>
-                    have hi_eq : i.toNat = nCone.toNat := by bv_omega
+                    have hi_eq : i.toNat = nCone.toNat :=
+                      cdb_eq_of_le_not_lt hi_le ‹¬ i.toNat < nCone.toNat›
                     rw [hi_eq] at htot
                     have htl_n : lhs.toNat / 2 < n2l.length := by
                       obtain ⟨vt, hn2l_t, _⟩ := hmap_lhs hlhs_ge2
@@ -268,7 +304,7 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                     sym =>
                       fsteps
                       · tactic =>
-                          have hr1 : rhs.toNat ≤ 1 := by bv_omega
+                          have hr1 : rhs.toNat ≤ 1 := cdb_rhs_le1 ‹_›
                           sym =>
                             fcall! hLitBytes
                             fsteps
@@ -286,22 +322,21 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                                     (hdrNat + (List.range nCone.toNat).foldl stepFn 0) := htot
                               rw [htot']
                               simp only [bv32_ushr1_div2, htl_bv,
-                                  show BitVec.ofNat 32
-                                      (mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat ^^^
-                                      (rhs &&& (1 : BitVec 32)) =
-                                    BitVec.ofNat 32
-                                      ((mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat ^^^
-                                        (UInt32.ofBitVec rhs).toNat % 2) from
-                                    bv32_xor_rhs_and1 (UInt32.toNat_lt _) (UInt32.ofBitVec rhs),
-                                lit_bytes_bv_u32,
-                                bv32_ofNat_toNat_lt (Nat.xor_lt_two_pow (UInt32.toNat_lt _)
-                                  (by omega : (UInt32.ofBitVec rhs).toNat % 2 < 2 ^ 32)),
+                                show BitVec.ofNat 32
+                                    (mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat ^^^
+                                    (rhs &&& (1 : BitVec 32)) =
+                                  BitVec.ofNat 32
+                                    ((mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat ^^^
+                                      (UInt32.ofBitVec rhs).toNat % 2) from
+                                  bv32_xor_rhs_and1 (UInt32.toNat_lt _) (UInt32.ofBitVec rhs),
+                                cdb_lit_bytes_ofNat (Nat.xor_lt_two_pow (UInt32.toNat_lt _)
+                                  (cdb_mod2_lt_2p32 _)),
                                 show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl,
                                 ← BitVec.ofNat_add]
                               exact hQ
                       · tactic =>
-                          have hr2 : ¬ rhs.toNat ≤ 1 := by bv_omega
-                          obtain ⟨vr, hn2l_r, hvr⟩ := hmap_rhs (show 2 ≤ rhs.toNat by omega)
+                          have ⟨hr2, hr2Ge⟩ := cdb_rhs_gt1 ‹¬ rhs.toNat ≤ (1 : BitVec 32).toNat›
+                          obtain ⟨vr, hn2l_r, hvr⟩ := hmap_rhs hr2Ge
                           have hrl_n : rhs.toNat / 2 < n2l.length :=
                             (List.getElem?_eq_some_iff.mp hn2l_r).1
                           have hrl_bv : (n2l[rhs.toNat / 2]'hrl_n <<< 1) |||
@@ -341,47 +376,21 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                                       (1 : BitVec 32) =
                                     BitVec.ofNat 32
                                       ((mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat ^^^ 1) from
-                                    bv32_xor1_eq_ofNat (UInt32.toNat_lt _),
+                                  bv32_xor1_eq_ofNat (UInt32.toNat_lt _),
                                 show BitVec.ofNat 32
                                       (mapLocalLit n2l (UInt32.ofBitVec rhs)).toNat ^^^
                                       (1 : BitVec 32) =
                                     BitVec.ofNat 32
                                       ((mapLocalLit n2l (UInt32.ofBitVec rhs)).toNat ^^^ 1) from
-                                    bv32_xor1_eq_ofNat (UInt32.toNat_lt _),
-                                lit_bytes_bv_u32, bv32_ofNat_toNat_lt (UInt32.toNat_lt _),
-                                bv32_ofNat_toNat_lt (Nat.xor_lt_two_pow (UInt32.toNat_lt _)
+                                  bv32_xor1_eq_ofNat (UInt32.toNat_lt _),
+                                cdb_lit_bytes_ofNat (UInt32.toNat_lt _),
+                                cdb_lit_bytes_ofNat (Nat.xor_lt_two_pow (UInt32.toNat_lt _)
                                   (by decide : 1 < 2 ^ 32)),
                                 show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl,
                                 ← BitVec.ofNat_add]
-                              have hnat : hdrNat + (List.range nCone.toNat).foldl stepFn 0 +
-                                  litBytesNat (mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat +
-                                  litBytesNat (mapLocalLit n2l (UInt32.ofBitVec rhs)).toNat + 2 +
-                                  litBytesNat
-                                    ((mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat ^^^ 1) +
-                                  litBytesNat
-                                    ((mapLocalLit n2l (UInt32.ofBitVec rhs)).toNat ^^^ 1) +
-                                  2 =
-                                  hdrNat + (List.range nCone.toNat).foldl stepFn 0 +
-                                    litBytesNat (mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat +
-                                    (litBytesNat (mapLocalLit n2l (UInt32.ofBitVec rhs)).toNat +
-                                      2) +
-                                    (litBytesNat
-                                      ((mapLocalLit n2l (UInt32.ofBitVec lhs)).toNat ^^^ 1) +
-                                    litBytesNat
-                                      ((mapLocalLit n2l (UInt32.ofBitVec rhs)).toNat ^^^ 1) +
-                                      2) := by
-                                omega
-                              simpa only [← hnat] using hQ
+                              simpa only [← cdb_target2_add_assoc] using hQ
     · fsteps
-      · tactic =>
-          refine ⟨?_, rfl⟩
-          dsimp only [ncNat]; apply BitVec.eq_of_toNat_eq
-          have hr1 : rhs.toNat ≤ 1 := by bv_omega
-          simp [hr1, BitVec.toNat_add, BitVec.toNat_mul]
-      · tactic =>
-          refine ⟨?_, rfl⟩
-          dsimp only [ncNat]; apply BitVec.eq_of_toNat_eq
-          have hr2 : ¬ rhs.toNat ≤ 1 := by bv_omega
-          simp [hr2, BitVec.toNat_add, BitVec.toNat_mul]
+      · tactic => exact ⟨cdb_nc_bv_le1 (cdb_rhs_le1 ‹_›), rfl⟩
+      · tactic => exact ⟨cdb_nc_bv_gt1 (cdb_rhs_gt1 ‹_›).1, rfl⟩
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSat

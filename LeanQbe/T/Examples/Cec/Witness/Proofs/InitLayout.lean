@@ -80,6 +80,124 @@ private theorem parseAigerHdr19_of_parts {bs : List UInt8} {M I L O A : BitVec 3
 private theorem align8Nat_le_add7 (n : Nat) : align8Nat n ≤ n + 7 := by
   unfold align8Nat; omega
 
+private theorem il_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private theorem il_cap_of_not_lt {cap : BitVec 64} (hNlt : ¬ cap < 168#64) :
+    wcCtxBytesNat ≤ cap.toNat := by
+  rw [BitVec.lt_def] at hNlt
+  change ¬ cap.toNat < wcCtxBytesNat at hNlt
+  omega
+
+private theorem il_u32_lt_u64 (x : BitVec 32) : x.toNat < 2 ^ 64 :=
+  Nat.lt_trans x.isLt (by decide)
+
+private theorem il_mul4_eq (x : BitVec 32) :
+    4#64 * BitVec.setWidth 64 x = BitVec.ofNat 64 (4 * x.toNat) :=
+  BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_mul, BitVec.toNat_setWidth,
+      show (4#64 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (il_u32_lt_u64 x)])
+
+private theorem il_sw_eq (x : BitVec 32) :
+    BitVec.setWidth 64 x = BitVec.ofNat 64 x.toNat :=
+  BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (il_u32_lt_u64 x)])
+
+private theorem il_4x_add7_lt {a : Nat} (ha : a < 2 ^ 32) : 4 * a + 7 < 2 ^ 64 := by omega
+
+private theorem il_x_add7_lt {a : Nat} (ha : a < 2 ^ 32) : a + 7 < 2 ^ 64 := by omega
+
+private theorem il_x_add1_lt {a : Nat} (ha : a < 2 ^ 32) : a + 1 < 2 ^ 64 := by omega
+
+private theorem il_x_add1_add7_lt {a : Nat} (ha : a < 2 ^ 32) : a + 1 + 7 < 2 ^ 64 := by omega
+
+private theorem il_al4_lt {x y : Nat} (hx : x < 2 ^ 32) (hy : y ≤ 4 * x + 7) :
+    y < 2 ^ 64 := by omega
+
+private theorem il_al1_lt {x y : Nat} (hx : x < 2 ^ 32) (hy : y ≤ x + 7) :
+    y < 2 ^ 64 := by omega
+
+private theorem il_alM_lt {x y : Nat} (hx : x < 2 ^ 32) (hy : y ≤ x + 1 + 7) :
+    y < 2 ^ 64 := by omega
+
+private theorem il_sum64_lt {a1 a2 a3 a4 a5 l nb c a m : Nat}
+    (hl : l < 2 ^ 32) (hnb : nb < 2 ^ 32) (hc : c < 2 ^ 32) (ha : a < 2 ^ 32)
+    (hm : m < 2 ^ 32) (h1 : a1 ≤ 4 * l + 7) (h2 : a2 ≤ l + 7) (h3 : a3 ≤ 4 * nb + 7)
+    (h4 : a4 ≤ 4 * c + 7) (h5 : a5 ≤ m + 1 + 7) :
+    168 + a1 + a2 + a3 + a4 + 8 * a + a5 + a2 < 2 ^ 64 := by omega
+
+private theorem il_align4_bv (x : BitVec 32) :
+    ((4#64 * BitVec.setWidth 64 x + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
+      BitVec.ofNat 64 (align8Nat (4 * x.toNat)) := by
+  rw [il_mul4_eq]; exact bv64_align8_eq (il_4x_add7_lt x.isLt)
+
+private theorem il_align1_bv (x : BitVec 32) :
+    ((BitVec.setWidth 64 x + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
+      BitVec.ofNat 64 (align8Nat x.toNat) := by
+  rw [il_sw_eq]; exact bv64_align8_eq (il_x_add7_lt x.isLt)
+
+private theorem il_mul8_bv (x : BitVec 32) :
+    8#64 * BitVec.setWidth 64 x = BitVec.ofNat 64 (8 * x.toNat) :=
+  BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_mul, BitVec.toNat_setWidth,
+      show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (il_u32_lt_u64 x)])
+
+private theorem il_alignM_bv (x : BitVec 32) :
+    ((BitVec.setWidth 64 x + 8#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
+      BitVec.ofNat 64 (align8Nat (x.toNat + 1)) := by
+  rw [show BitVec.setWidth 64 x + 8#64 = BitVec.ofNat 64 (x.toNat + 1) + 7#64 from
+    BitVec.eq_of_toNat_eq (by
+      rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_setWidth,
+        show (8#64 : BitVec 64).toNat = 8 from rfl,
+        show (7#64 : BitVec 64).toNat = 7 from rfl, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (il_u32_lt_u64 x),
+        Nat.mod_eq_of_lt (il_x_add1_lt x.isLt)])]
+  exact bv64_align8_eq (il_x_add1_add7_lt x.isLt)
+
+private theorem wc_layout_need_le (s : WcCtxState)
+    (hNgt : ¬ s.work_cap.toNat <
+      ((168 : BitVec 64).toNat +
+        ((4 * BitVec.setWidth 64 s.L + 7 &&& 18446744073709551608) : BitVec 64).toNat +
+        ((BitVec.setWidth 64 s.L + 7 &&& 18446744073709551608) : BitVec 64).toNat +
+        ((4 * BitVec.setWidth 64 s.n_bad + 7 &&& 18446744073709551608) : BitVec 64).toNat +
+        ((4 * BitVec.setWidth 64 s.C + 7 &&& 18446744073709551608) : BitVec 64).toNat +
+        (8 : BitVec 64).toNat * (s.A.toNat % 2 ^ 64) +
+        ((BitVec.setWidth 64 s.M + 8 &&& 18446744073709551608) : BitVec 64).toNat +
+        ((BitVec.setWidth 64 s.L + 7 &&& 18446744073709551608) : BitVec 64).toNat) % 2 ^ 64) :
+    wcNeedBytes s ≤ s.work_cap.toNat := by
+  have hAl1 := align8Nat_le_add7 (4 * s.L.toNat)
+  have hAl2 := align8Nat_le_add7 s.L.toNat
+  have hAl3 := align8Nat_le_add7 (4 * s.n_bad.toNat)
+  have hAl4 := align8Nat_le_add7 (4 * s.C.toNat)
+  have hAl5 := align8Nat_le_add7 (s.M.toNat + 1)
+  rw [show (4 * BitVec.setWidth 64 s.L + 7 &&& 18446744073709551608) =
+      BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) from il_align4_bv s.L,
+    show (BitVec.setWidth 64 s.L + 7 &&& 18446744073709551608) =
+      BitVec.ofNat 64 (align8Nat s.L.toNat) from il_align1_bv s.L,
+    show (4 * BitVec.setWidth 64 s.n_bad + 7 &&& 18446744073709551608) =
+      BitVec.ofNat 64 (align8Nat (4 * s.n_bad.toNat)) from il_align4_bv s.n_bad,
+    show (4 * BitVec.setWidth 64 s.C + 7 &&& 18446744073709551608) =
+      BitVec.ofNat 64 (align8Nat (4 * s.C.toNat)) from il_align4_bv s.C,
+    show (BitVec.setWidth 64 s.M + 8 &&& 18446744073709551608) =
+      BitVec.ofNat 64 (align8Nat (s.M.toNat + 1)) from il_alignM_bv s.M] at hNgt
+  have hA1 : align8Nat (4 * s.L.toNat) < 2 ^ 64 := il_al4_lt s.L.isLt hAl1
+  have hA2 : align8Nat s.L.toNat < 2 ^ 64 := il_al1_lt s.L.isLt hAl2
+  have hA3 : align8Nat (4 * s.n_bad.toNat) < 2 ^ 64 := il_al4_lt s.n_bad.isLt hAl3
+  have hA4 : align8Nat (4 * s.C.toNat) < 2 ^ 64 := il_al4_lt s.C.isLt hAl4
+  have hA5 : align8Nat (s.M.toNat + 1) < 2 ^ 64 := il_alM_lt s.M.isLt hAl5
+  have hSum64 := il_sum64_lt s.L.isLt s.n_bad.isLt s.C.isLt s.A.isLt s.M.isLt
+    hAl1 hAl2 hAl3 hAl4 hAl5
+  unfold wcNeedBytes wcCtxBytesNat
+  simp only [BitVec.toNat_ofNat] at hNgt
+  rw [show (168 : BitVec 64).toNat = 168 from rfl,
+    show (8 : BitVec 64).toNat = 8 from rfl,
+    Nat.mod_eq_of_lt hA1, Nat.mod_eq_of_lt hA2, Nat.mod_eq_of_lt hA3,
+    Nat.mod_eq_of_lt hA4, Nat.mod_eq_of_lt hA5,
+    Nat.mod_eq_of_lt (il_u32_lt_u64 s.A), Nat.mod_eq_of_lt hSum64] at hNgt
+  exact Nat.le_of_not_lt hNgt
+
 /-! ## 2. `wc_init_wp` -/
 
 /-- FrameCalc V2 WP soundness for `wc_init`. -/
@@ -98,19 +216,16 @@ public theorem wc_init_wp (Γ : Env) :
       have hWNz : d.wit_ptr ≠ 0#64 := ‹_›
       have hWkNz : d.work_ptr ≠ 0#64 := ‹_›
       have hMod8 : d.work_ptr.toNat % 8 = 0 := bv64_mod8_zero_of_and7 ‹_›
-      have hCap : wcCtxBytesNat ≤ d.work_cap.toNat := by
-        have hNlt : ¬ d.work_cap < 168#64 := ‹_›
-        rw [BitVec.lt_def] at hNlt
-        change ¬ d.work_cap.toNat < wcCtxBytesNat at hNlt
-        omega
+      have hCap : wcCtxBytesNat ≤ d.work_cap.toNat := il_cap_of_not_lt ‹_›
       have hAigNw : d.aig_ptr.toNat + d.aig_len.toNat < 2 ^ 64 :=
         bv64_no_wrap_of_not_lt ‹_›
       have hWitNw : d.wit_ptr.toNat + d.wit_len.toNat < 2 ^ 64 :=
         bv64_no_wrap_of_not_lt ‹_›
       have hWkNw : d.work_ptr.toNat + d.work_cap.toNat < 2 ^ 64 :=
         bv64_no_wrap_of_not_lt ‹_›
-      have hmReg := bytesMem_split_prefix_region_frame (m := m) hWorkLen hCap (by omega)
-        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (by framecalc using hm)
+      have hmReg := bytesMem_split_prefix_region_frame (m := m) hWorkLen hCap
+        (Nat.le_of_lt d.work_cap.isLt)
+        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (il_sep_of_eq hm (by ac_rfl))
       obtain ⟨s0, hm0⟩ := region_to_wcCtxMem_frame hmReg
       rw [wcCtxMem_eq_At] at hm0
       clear hm hmReg
@@ -133,7 +248,7 @@ public theorem wc_init_wp (Γ : Env) :
                   0#64).set_wit_ptr d.wit_ptr).set_wit_len d.wit_len).set_wit_pos
                     0#64).set_work_ptr d.work_ptr).set_work_cap d.work_cap := rfl
             rw [hEq]
-            framecalc
+            exact il_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 3. `wc_parse_hdr_wp` -/
 
@@ -225,6 +340,87 @@ private theorem wc_parse_hdr_finish {cx : BitVec 64} {s : WcCtxState} {aigBs : L
   · simp [s', hBV_M, hBV_I, hBV_L, hBV_O, hBV_A, hBV_B, hBV_C, hBV_J, hBV_F, hNbadBv, hBV_p]
   · exact ⟨rfl, rfl, rfl, rfl, rfl, hbEq, hcEq, hjEq, hfEq, hNbadNat, hMax, hSum⟩
 
+private theorem wc_parse_hdr_pfx_and_tail {aigBs : List UInt8}
+    {mV iV lV oV aV bV cV jV fV : BitVec 32}
+    {p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 pEndB pEndC pEndJ pEndF : BitVec 64}
+    {ok0 ok1 ok2 ok3 ok4 ok5 ok6 ok7 ok8 ok9 ok10 ok11 ok12 okB okC okJ okF : Bool}
+    {aigLen : BitVec 64} (hTake : aigBs.take aigLen.toNat = aigBs)
+    (h0T : ok0 = true → parseCh (aigBs.take aigLen.toNat) (0#64).toNat ⟨97#8⟩ = some p1.toNat)
+    (h1T : ok1 = true → parseCh (aigBs.take aigLen.toNat) p1.toNat ⟨105#8⟩ = some p2.toNat)
+    (h2T : ok2 = true → parseCh (aigBs.take aigLen.toNat) p2.toNat ⟨103#8⟩ = some p3.toNat)
+    (h3T : ok3 = true → parseCh (aigBs.take aigLen.toNat) p3.toNat ⟨32#8⟩ = some p4.toNat)
+    (h4T : ok4 = true → parseDec (aigBs.take aigLen.toNat) p4.toNat =
+      some (UInt32.ofBitVec mV, p5.toNat))
+    (h5T : ok5 = true → parseCh (aigBs.take aigLen.toNat) p5.toNat ⟨32#8⟩ = some p6.toNat)
+    (h6T : ok6 = true → parseDec (aigBs.take aigLen.toNat) p6.toNat =
+      some (UInt32.ofBitVec iV, p7.toNat))
+    (h7T : ok7 = true → parseCh (aigBs.take aigLen.toNat) p7.toNat ⟨32#8⟩ = some p8.toNat)
+    (h8T : ok8 = true → parseDec (aigBs.take aigLen.toNat) p8.toNat =
+      some (UInt32.ofBitVec lV, p9.toNat))
+    (h9T : ok9 = true → parseCh (aigBs.take aigLen.toNat) p9.toNat ⟨32#8⟩ = some p10.toNat)
+    (h10T : ok10 = true → parseDec (aigBs.take aigLen.toNat) p10.toNat =
+      some (UInt32.ofBitVec oV, p11.toNat))
+    (h11T : ok11 = true → parseCh (aigBs.take aigLen.toNat) p11.toNat ⟨32#8⟩ = some p12.toNat)
+    (h12T : ok12 = true → parseDec (aigBs.take aigLen.toNat) p12.toNat =
+      some (UInt32.ofBitVec aV, p13.toNat))
+    (hBT : okB = true → ∃ fs, parseHdr19Tail (aigBs.take aigLen.toNat) p13.toNat 4 [] =
+      some (fs, pEndB.toNat) ∧ bV.toNat = fs.getD 0 0)
+    (hCT : okC = true → ∃ fs, parseHdr19Tail (aigBs.take aigLen.toNat) p13.toNat 4 [] =
+      some (fs, pEndC.toNat) ∧ cV.toNat = fs.getD 1 0)
+    (hJT : okJ = true → ∃ fs, parseHdr19Tail (aigBs.take aigLen.toNat) p13.toNat 4 [] =
+      some (fs, pEndJ.toNat) ∧ jV.toNat = fs.getD 2 0)
+    (hFT : okF = true → ∃ fs, parseHdr19Tail (aigBs.take aigLen.toNat) p13.toNat 4 [] =
+      some (fs, pEndF.toNat) ∧ fV.toNat = fs.getD 3 0)
+    (hok0 : ok0 = true) (hok1 : ok1 = true) (hok2 : ok2 = true) (hok3 : ok3 = true)
+    (hok4 : ok4 = true) (hok5 : ok5 = true) (hok6 : ok6 = true) (hok7 : ok7 = true)
+    (hok8 : ok8 = true) (hok9 : ok9 = true) (hok10 : ok10 = true) (hok11 : ok11 = true)
+    (hok12 : ok12 = true) (hokB : okB = true) (hokC : okC = true) (hokJ : okJ = true)
+    (hokF : okF = true) :
+    parseAigerHdrPrefix aigBs =
+      some (mV.toNat, iV.toNat, lV.toNat, oV.toNat, aV.toNat, p13.toNat) ∧
+    ∃ fieldsB,
+      parseHdr19Tail aigBs p13.toNat 4 [] = some (fieldsB, pEndB.toNat) ∧
+      bV.toNat = fieldsB.getD 0 0 ∧ cV.toNat = fieldsB.getD 1 0 ∧
+      jV.toNat = fieldsB.getD 2 0 ∧ fV.toNat = fieldsB.getD 3 0 ∧
+      pEndB.toNat = pEndF.toNat := by
+  obtain ⟨fieldsB, hTailB, hbEq⟩ := hBT hokB
+  obtain ⟨fieldsC, hTailC, hcEq⟩ := hCT hokC
+  obtain ⟨fieldsJ, hTailJ, hjEq⟩ := hJT hokJ
+  obtain ⟨fieldsF, hTailF, hfEq⟩ := hFT hokF
+  rw [hTake] at hTailB hTailC hTailJ hTailF
+  rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailC
+  rcases hTailC with ⟨rfl, _⟩
+  rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailJ
+  rcases hTailJ with ⟨rfl, _⟩
+  rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailF
+  rcases hTailF with ⟨rfl, hPEq⟩
+  have hPfx : parseAigerHdrPrefix aigBs =
+      some (mV.toNat, iV.toNat, lV.toNat, oV.toNat, aV.toNat, p13.toNat) := by
+    have c0 := parseCh0_bv_some 97 h0T hok0
+    have c1 := parseCh_bv_some 105 h1T hok1
+    have c2 := parseCh_bv_some 103 h2T hok2
+    have c3 := parseCh_bv_some 32 h3T hok3
+    have d4 := h4T hok4
+    have c5 := parseCh_bv_some 32 h5T hok5
+    have d6 := h6T hok6
+    have c7 := parseCh_bv_some 32 h7T hok7
+    have d8 := h8T hok8
+    have c9 := parseCh_bv_some 32 h9T hok9
+    have d10 := h10T hok10
+    have c11 := parseCh_bv_some 32 h11T hok11
+    have d12 := h12T hok12
+    rw [hTake] at c0 c1 c2 c3 d4 c5 d6 c7 d8 c9 d10 c11 d12
+    unfold parseAigerHdrPrefix
+    simp only [bind, Option.bind]
+    rw [c0]; dsimp only; rw [c1]; dsimp only
+    rw [c2]; dsimp only; rw [c3]; dsimp only
+    rw [d4]; dsimp only; rw [c5]; dsimp only
+    rw [d6]; dsimp only; rw [c7]; dsimp only
+    rw [d8]; dsimp only; rw [c9]; dsimp only
+    rw [d10]; dsimp only; rw [c11]; dsimp only
+    rw [d12]; rfl
+  exact ⟨hPfx, fieldsB, hTailB, hbEq, hcEq, hjEq, hfEq, hPEq⟩
+
 /-- FrameCalc V2 WP soundness for `wc_parse_hdr`. -/
 public theorem wc_parse_hdr_wp (Γ : Env)
     (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec)
@@ -233,6 +429,7 @@ public theorem wc_parse_hdr_wp (Γ : Env)
   rintro ⟨cx, ⟨⟩⟩ m Q X ⟨s, aigBs, R, hLen, hNw, hm, hQ⟩
   have hTake : aigBs.take s.aig_len.toNat = aigBs := by rw [hLen]; exact List.take_length
   simp only [wcCtxMem_eq_At] at hm hQ
+  have hFailM : Q (false, ()) m := hQ false s m (fun h => by cases h) (fun _ => rfl) hm
   sym =>
     fsteps_nogrp
     fcall hPch; rename_i ok0 p1 h0T _; fsteps_nogrp
@@ -254,49 +451,17 @@ public theorem wc_parse_hdr_wp (Γ : Env)
                                   · fcall hTail; rename_i okF pEndF fV mF hFT _; fsteps_nogrp
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (by framecalc)
+                                          (il_sep_of_eq ‹_› (by ac_rfl))
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (by framecalc)
+                                          (il_sep_of_eq ‹_› (by ac_rfl))
                                     · fsteps
                                       · ftactic =>
-                                          obtain ⟨fieldsB, hTailB, hbEq⟩ := hBT ‹okB = true›
-                                          obtain ⟨fieldsC, hTailC, hcEq⟩ := hCT ‹okC = true›
-                                          obtain ⟨fieldsJ, hTailJ, hjEq⟩ := hJT ‹okJ = true›
-                                          obtain ⟨fieldsF, hTailF, hfEq⟩ := hFT ‹okF = true›
-                                          rw [hTake] at hTailB hTailC hTailJ hTailF
-                                          rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailC
-                                          rcases hTailC with ⟨rfl, _⟩
-                                          rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailJ
-                                          rcases hTailJ with ⟨rfl, _⟩
-                                          rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailF
-                                          rcases hTailF with ⟨rfl, hPEq⟩
-                                          have hPfx : parseAigerHdrPrefix aigBs =
-                                              some (mV.toNat, iV.toNat, lV.toNat, oV.toNat,
-                                                aV.toNat, p13.toNat) := by
-                                            have c0 := parseCh0_bv_some 97 h0T ‹ok0 = true›
-                                            have c1 := parseCh_bv_some 105 h1T ‹ok1 = true›
-                                            have c2 := parseCh_bv_some 103 h2T ‹ok2 = true›
-                                            have c3 := parseCh_bv_some 32 h3T ‹ok3 = true›
-                                            have d4 := h4T ‹ok4 = true›
-                                            have c5 := parseCh_bv_some 32 h5T ‹ok5 = true›
-                                            have d6 := h6T ‹ok6 = true›
-                                            have c7 := parseCh_bv_some 32 h7T ‹ok7 = true›
-                                            have d8 := h8T ‹ok8 = true›
-                                            have c9 := parseCh_bv_some 32 h9T ‹ok9 = true›
-                                            have d10 := h10T ‹ok10 = true›
-                                            have c11 := parseCh_bv_some 32 h11T ‹ok11 = true›
-                                            have d12 := h12T ‹ok12 = true›
-                                            rw [hTake] at c0 c1 c2 c3 d4 c5 d6 c7 d8 c9 d10 c11 d12
-                                            unfold parseAigerHdrPrefix
-                                            simp only [bind, Option.bind]
-                                            rw [c0]; dsimp only; rw [c1]; dsimp only
-                                            rw [c2]; dsimp only; rw [c3]; dsimp only
-                                            rw [d4]; dsimp only; rw [c5]; dsimp only
-                                            rw [d6]; dsimp only; rw [c7]; dsimp only
-                                            rw [d8]; dsimp only; rw [c9]; dsimp only
-                                            rw [d10]; dsimp only; rw [c11]; dsimp only
-                                            rw [d12]; rfl
+                                          obtain ⟨hPfx, _, hTailB, hbEq, hcEq, hjEq, hfEq, hPEq⟩ :=
+                                            wc_parse_hdr_pfx_and_tail hTake h0T h1T h2T h3T h4T h5T
+                                              h6T h7T h8T h9T h10T h11T h12T hBT hCT hJT hFT ‹_›
+                                              ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
+                                              ‹_› ‹_› ‹_›
                                           have hMS : mV.toNat ≤ aigerMaxM ∧
                                               mV.toNat = iV.toNat + lV.toNat + aV.toNat :=
                                             (fd19_aig_hdr_check_iff mV iV lV aV).mp ⟨‹_›, ‹_›⟩
@@ -312,45 +477,13 @@ public theorem wc_parse_hdr_wp (Γ : Env)
                                               (((((((((((toWcCtx s).set_M mV).set_I iV).set_L
                                                 lV).set_O oV).set_A aV).set_B bV).set_C cV).set_J
                                                 jV).set_F fV).set_n_bad oV).set_aig_pos pEndF := rfl
-                                          rw [hEq]; framecalc
+                                          rw [hEq]; exact il_sep_of_eq ‹_› (by ac_rfl)
                                       · ftactic =>
-                                          obtain ⟨fieldsB, hTailB, hbEq⟩ := hBT ‹okB = true›
-                                          obtain ⟨fieldsC, hTailC, hcEq⟩ := hCT ‹okC = true›
-                                          obtain ⟨fieldsJ, hTailJ, hjEq⟩ := hJT ‹okJ = true›
-                                          obtain ⟨fieldsF, hTailF, hfEq⟩ := hFT ‹okF = true›
-                                          rw [hTake] at hTailB hTailC hTailJ hTailF
-                                          rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailC
-                                          rcases hTailC with ⟨rfl, _⟩
-                                          rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailJ
-                                          rcases hTailJ with ⟨rfl, _⟩
-                                          rw [hTailB, Option.some.injEq, Prod.mk.injEq] at hTailF
-                                          rcases hTailF with ⟨rfl, hPEq⟩
-                                          have hPfx : parseAigerHdrPrefix aigBs =
-                                              some (mV.toNat, iV.toNat, lV.toNat, oV.toNat,
-                                                aV.toNat, p13.toNat) := by
-                                            have c0 := parseCh0_bv_some 97 h0T ‹ok0 = true›
-                                            have c1 := parseCh_bv_some 105 h1T ‹ok1 = true›
-                                            have c2 := parseCh_bv_some 103 h2T ‹ok2 = true›
-                                            have c3 := parseCh_bv_some 32 h3T ‹ok3 = true›
-                                            have d4 := h4T ‹ok4 = true›
-                                            have c5 := parseCh_bv_some 32 h5T ‹ok5 = true›
-                                            have d6 := h6T ‹ok6 = true›
-                                            have c7 := parseCh_bv_some 32 h7T ‹ok7 = true›
-                                            have d8 := h8T ‹ok8 = true›
-                                            have c9 := parseCh_bv_some 32 h9T ‹ok9 = true›
-                                            have d10 := h10T ‹ok10 = true›
-                                            have c11 := parseCh_bv_some 32 h11T ‹ok11 = true›
-                                            have d12 := h12T ‹ok12 = true›
-                                            rw [hTake] at c0 c1 c2 c3 d4 c5 d6 c7 d8 c9 d10 c11 d12
-                                            unfold parseAigerHdrPrefix
-                                            simp only [bind, Option.bind]
-                                            rw [c0]; dsimp only; rw [c1]; dsimp only
-                                            rw [c2]; dsimp only; rw [c3]; dsimp only
-                                            rw [d4]; dsimp only; rw [c5]; dsimp only
-                                            rw [d6]; dsimp only; rw [c7]; dsimp only
-                                            rw [d8]; dsimp only; rw [c9]; dsimp only
-                                            rw [d10]; dsimp only; rw [c11]; dsimp only
-                                            rw [d12]; rfl
+                                          obtain ⟨hPfx, _, hTailB, hbEq, hcEq, hjEq, hfEq, hPEq⟩ :=
+                                            wc_parse_hdr_pfx_and_tail hTake h0T h1T h2T h3T h4T h5T
+                                              h6T h7T h8T h9T h10T h11T h12T hBT hCT hJT hFT ‹_›
+                                              ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
+                                              ‹_› ‹_› ‹_›
                                           have hMS : mV.toNat ≤ aigerMaxM ∧
                                               mV.toNat = iV.toNat + lV.toNat + aV.toNat :=
                                             (fd19_aig_hdr_check_iff mV iV lV aV).mp ⟨‹_›, ‹_›⟩
@@ -366,46 +499,32 @@ public theorem wc_parse_hdr_wp (Γ : Env)
                                               (((((((((((toWcCtx s).set_M mV).set_I iV).set_L
                                                 lV).set_O oV).set_A aV).set_B bV).set_C cV).set_J
                                                 jV).set_F fV).set_n_bad bV).set_aig_pos pEndF := rfl
-                                          rw [hEq]; framecalc
+                                          rw [hEq]; exact il_sep_of_eq ‹_› (by ac_rfl)
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (by framecalc)
+                                          (il_sep_of_eq ‹_› (by ac_rfl))
                                   · ftactic =>
                                       exact hQ false s mJ (fun h => by cases h) (fun _ => rfl)
-                                        (by framecalc)
+                                        (il_sep_of_eq ‹_› (by ac_rfl))
                                 · ftactic =>
                                     exact hQ false s mC (fun h => by cases h) (fun _ => rfl)
-                                      (by framecalc)
+                                      (il_sep_of_eq ‹_› (by ac_rfl))
                               · ftactic =>
                                   exact hQ false s mB (fun h => by cases h) (fun _ => rfl)
-                                    (by framecalc)
-                            · ftactic =>
-                                exact hQ false s _ (fun h => by cases h) (fun _ => rfl)
-                                  (by framecalc)
-                          · ftactic =>
-                              exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-                        · ftactic =>
-                            exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-                      · ftactic =>
-                          exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-                    · ftactic =>
-                        exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-                  · ftactic =>
-                      exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-                · ftactic =>
-                    exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-              · ftactic =>
-                  exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-            · ftactic =>
-                exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-          · ftactic =>
-              exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-        · ftactic =>
-            exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-      · ftactic =>
-          exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
-    · ftactic =>
-        exact hQ false s _ (fun h => by cases h) (fun _ => rfl) (by framecalc)
+                                    (il_sep_of_eq ‹_› (by ac_rfl))
+                            · ftactic => exact hFailM
+                          · ftactic => exact hFailM
+                        · ftactic => exact hFailM
+                      · ftactic => exact hFailM
+                    · ftactic => exact hFailM
+                  · ftactic => exact hFailM
+                · ftactic => exact hFailM
+              · ftactic => exact hFailM
+            · ftactic => exact hFailM
+          · ftactic => exact hFailM
+        · ftactic => exact hFailM
+      · ftactic => exact hFailM
+    · ftactic => exact hFailM
 
 /-! ## 4. `wc_layout_wp` -/
 
@@ -422,10 +541,13 @@ private theorem wc_layout_ok_of_mem {s s' : WcCtxState} {R : Mem 64 → Prop} {m
         st.length = s.L.toNat ∧ (wcArenaMem s' lnxt lrst bad cons ands val st ⋆ R) m' := by
   obtain ⟨lnxt, lrst, bad, cons, ands, val, st, h1, h2, h3, h4, h5, h6, h7, hArena⟩ :=
     wcArenaMem_of_region hPtrs hm'
-  rcases hPres with
-    ⟨h1p, h2p, h3p, h4p, h5p, h6p, h7p, h8p, hM, hI, hL, hO, hA, hB, hC, hJ, hF, hNb⟩
-  exact ⟨s', lnxt, lrst, bad, cons, ands, val, st,
-    ⟨h1p, h2p, h3p, h4p, h5p, h6p, h7p, h8p, hM, hI, hL, hO, hA, hB, hC, hJ, hF, hNb⟩, hPtrs,
+  have h8 := hPres.2.2.2.2.2.2.2.2
+  have hM := h8.1
+  have hL := h8.2.2.1
+  have hA := h8.2.2.2.2.1
+  have hC := h8.2.2.2.2.2.2.1
+  have hNb := h8.2.2.2.2.2.2.2.2.2
+  exact ⟨s', lnxt, lrst, bad, cons, ands, val, st, hPres, hPtrs,
     hL ▸ h1, hL ▸ h2, hNb ▸ h3, hC ▸ h4, hA ▸ h5, hM ▸ h6, hL ▸ h7, hArena⟩
 
 /-- FrameCalc V2 WP soundness for `wc_layout`. -/
@@ -440,65 +562,7 @@ public theorem wc_layout_wp (Γ : Env) :
     · ftactic => intro _; rw [← wcCtxMem_eq_At] at hm; exact hm
     · ftactic =>
         intro _
-        have hL : s.L.toNat < 2 ^ 32 := s.L.isLt
-        have hNb : s.n_bad.toNat < 2 ^ 32 := s.n_bad.isLt
-        have hC : s.C.toNat < 2 ^ 32 := s.C.isLt
-        have hA : s.A.toNat < 2 ^ 32 := s.A.isLt
-        have hMlt : s.M.toNat < 2 ^ 32 := s.M.isLt
-        have hLnxtBv : ((4#64 * BitVec.setWidth 64 s.L + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
-            BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) := by
-          rw [show 4#64 * BitVec.setWidth 64 s.L = BitVec.ofNat 64 (4 * s.L.toNat) by
-            apply BitVec.eq_of_toNat_eq; wnf; omega]
-          exact bv64_align8_eq (by omega)
-        have hLrstBv : ((BitVec.setWidth 64 s.L + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
-            BitVec.ofNat 64 (align8Nat s.L.toNat) := by
-          rw [show BitVec.setWidth 64 s.L = BitVec.ofNat 64 s.L.toNat by
-            apply BitVec.eq_of_toNat_eq; wnf; omega]
-          exact bv64_align8_eq (by omega)
-        have hBadBv : ((4#64 * BitVec.setWidth 64 s.n_bad + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
-            BitVec.ofNat 64 (align8Nat (4 * s.n_bad.toNat)) := by
-          rw [show 4#64 * BitVec.setWidth 64 s.n_bad = BitVec.ofNat 64 (4 * s.n_bad.toNat) by
-            apply BitVec.eq_of_toNat_eq; wnf; omega]
-          exact bv64_align8_eq (by omega)
-        have hConsBv : ((4#64 * BitVec.setWidth 64 s.C + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
-            BitVec.ofNat 64 (align8Nat (4 * s.C.toNat)) := by
-          rw [show 4#64 * BitVec.setWidth 64 s.C = BitVec.ofNat 64 (4 * s.C.toNat) by
-            apply BitVec.eq_of_toNat_eq; wnf; omega]
-          exact bv64_align8_eq (by omega)
-        have hAndsBv : 8#64 * BitVec.setWidth 64 s.A = BitVec.ofNat 64 (8 * s.A.toNat) := by
-          apply BitVec.eq_of_toNat_eq; wnf; omega
-        have hValBv : ((BitVec.setWidth 64 s.M + 8#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
-            BitVec.ofNat 64 (align8Nat (s.M.toNat + 1)) := by
-          rw [show BitVec.setWidth 64 s.M + 8#64 = BitVec.ofNat 64 (s.M.toNat + 1) + 7#64 by
-            apply BitVec.eq_of_toNat_eq; wnf; omega]
-          exact bv64_align8_eq (by omega)
-        have hNeedLe : wcNeedBytes s ≤ s.work_cap.toNat := by
-          have hAl1 := align8Nat_le_add7 (4 * s.L.toNat)
-          have hAl2 := align8Nat_le_add7 s.L.toNat
-          have hAl3 := align8Nat_le_add7 (4 * s.n_bad.toNat)
-          have hAl4 := align8Nat_le_add7 (4 * s.C.toNat)
-          have hAl5 := align8Nat_le_add7 (s.M.toNat + 1)
-          have hNgt := hc
-          rw [show (4 * BitVec.setWidth 64 s.L + 7 &&& 18446744073709551608) =
-              BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) from hLnxtBv,
-            show (BitVec.setWidth 64 s.L + 7 &&& 18446744073709551608) =
-              BitVec.ofNat 64 (align8Nat s.L.toNat) from hLrstBv,
-            show (4 * BitVec.setWidth 64 s.n_bad + 7 &&& 18446744073709551608) =
-              BitVec.ofNat 64 (align8Nat (4 * s.n_bad.toNat)) from hBadBv,
-            show (4 * BitVec.setWidth 64 s.C + 7 &&& 18446744073709551608) =
-              BitVec.ofNat 64 (align8Nat (4 * s.C.toNat)) from hConsBv,
-            show (BitVec.setWidth 64 s.M + 8 &&& 18446744073709551608) =
-              BitVec.ofNat 64 (align8Nat (s.M.toNat + 1)) from hValBv] at hNgt
-          unfold wcNeedBytes wcCtxBytesNat
-          simp only [BitVec.toNat_ofNat] at hNgt
-          rw [show (168 : BitVec 64).toNat = 168 from rfl,
-            show (8 : BitVec 64).toNat = 8 from rfl,
-            Nat.mod_eq_of_lt (by omega : align8Nat (4 * s.L.toNat) < 2 ^ 64),
-            Nat.mod_eq_of_lt (by omega : align8Nat s.L.toNat < 2 ^ 64),
-            Nat.mod_eq_of_lt (by omega : align8Nat (4 * s.n_bad.toNat) < 2 ^ 64),
-            Nat.mod_eq_of_lt (by omega : align8Nat (4 * s.C.toNat) < 2 ^ 64),
-            Nat.mod_eq_of_lt (by omega : align8Nat (s.M.toNat + 1) < 2 ^ 64)] at hNgt
-          omega
+        have hNeedLe : wcNeedBytes s ≤ s.work_cap.toNat := wc_layout_need_le s hc
         let s' : WcCtxState := {
           s with
           lnxt := s.work_ptr + BitVec.ofNat 64 wcCtxBytesNat
@@ -571,9 +635,10 @@ public theorem wc_layout_wp (Γ : Env) :
           rw [h0]
           dsimp only [s']
           rw [show BitVec.ofNat 64 wcCtxBytesNat = 168#64 from rfl,
-            ← hLnxtBv, ← hLrstBv, ← hBadBv, ← hConsBv, ← hAndsBv, ← hValBv]
+            ← il_align4_bv s.L, ← il_align1_bv s.L, ← il_align4_bv s.n_bad,
+            ← il_align4_bv s.C, ← il_mul8_bv s.A, ← il_alignM_bv s.M]
         rw [hEq]
-        framecalc
+        exact il_sep_of_eq ‹_› (by ac_rfl)
     · ftactic => intro h; cases h
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

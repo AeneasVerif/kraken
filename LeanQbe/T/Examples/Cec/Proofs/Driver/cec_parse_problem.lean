@@ -27,6 +27,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -44,6 +45,48 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Bitblast.Ref
 
+
+private theorem pp_cap_eq {wb we len : Nat} (h : wb + cecCtxBytesNat + len = we) :
+    cecCtxBytesNat + len = we - wb := by omega
+
+private theorem pp_orig_max {nPi nGates : BitVec 32} (hnPiLt : nPi.toNat < cecMaxNodesNat - 1)
+    (hlt : decide ((67108864#32 - 1#32 - nPi).toNat ≤ nGates.toNat) = false) :
+    nPi.toNat + 1 + nGates.toNat < cecMaxNodesNat := by
+  have hlt2 := of_decide_eq_false hlt
+  unfold cecMaxNodesNat at hnPiLt ⊢; bv_omega
+
+private theorem pp_out_bd {nOut : BitVec 32} (hnz : decide (nOut = 0#32) = false)
+    (hle : decide ((1048576#32).toNat < nOut.toNat) = false) :
+    1 ≤ nOut.toNat ∧ nOut.toNat ≤ cecMaxOutNat := by
+  have hnz2 := of_decide_eq_false hnz
+  have hle2 := of_decide_eq_false hle
+  unfold cecMaxOutNat; bv_omega
+
+private theorem pp_newcap_facts {nPi nGates nOut : BitVec 32}
+    (horigMax : nPi.toNat + 1 + nGates.toNat < cecMaxNodesNat)
+    (houtBd : 1 ≤ nOut.toNat ∧ nOut.toNat ≤ cecMaxOutNat) :
+    let origLen := nPi + 1#32 + nGates
+    let newCap := (origLen + 4#32 * nOut + 1#32) &&& 4294967294#32
+    nPi.toNat + 1 + nGates.toNat = origLen.toNat ∧
+    ((origLen.toNat + 4 * nOut.toNat + 1) / 2) * 2 = newCap.toNat ∧
+    newCap.toNat ≤ cecMaxNodesNat + 4 * cecMaxOutNat := by
+  intro origLen newCap
+  have horigSum : nPi.toNat + 1 + nGates.toNat = origLen.toNat := by
+    dsimp only [origLen]; unfold cecMaxNodesNat at horigMax; bv_omega
+  have hncNat : (origLen + 4#32 * nOut + 1#32).toNat =
+      origLen.toNat + 4 * nOut.toNat + 1 := by
+    unfold cecMaxNodesNat cecMaxOutNat at *; bv_omega
+  have hncAlign : ((origLen.toNat + 4 * nOut.toNat + 1) / 2) * 2 = newCap.toNat := by
+    dsimp only [newCap]
+    rw [show (4294967294#32 : BitVec 32) = 0xFFFFFFFE#32 from rfl, bv32_align2_toNat, hncNat]
+  have hncBd : newCap.toNat ≤ cecMaxNodesNat + 4 * cecMaxOutNat := by
+    rw [← hncAlign]; unfold cecMaxNodesNat cecMaxOutNat at *; omega
+  exact ⟨horigSum, hncAlign, hncBd⟩
+
+private theorem pp_npi_lt {nPi : BitVec 32}
+    (hnot : ¬ (67108864#32 - 1#32 : BitVec 32).toNat ≤ nPi.toNat) :
+    nPi.toNat < cecMaxNodesNat - 1 := by
+  unfold cecMaxNodesNat; bv_omega
 
 private theorem wp_parse_hdr_tail {Γ : Env}
     (hNext : ∀ xs m Q X, cecNextU32Spec xs m Q X →
@@ -227,7 +270,8 @@ private theorem wp_parse_hdr_tail {Γ : Env}
                                                                           ()))))))))))
                       (Expr.ret (Arg.imm (t := .bool) false, ()))))
           (Expr.ret (Arg.imm (t := .bool) false, ()))) m3 := by
-  have hcap : cecCtxBytesNat + tailBs.length = s.work_end.toNat - s.work_base.toNat := by omega
+  have hcap : cecCtxBytesNat + tailBs.length = s.work_end.toNat - s.work_base.toNat :=
+    pp_cap_eq htailLen
   let bDummy : CecBufs := ⟨[], [], [], [], [], [], [], [], [], [], []⟩
   have hfailRaw : ∀ (k' : Nat) m',
       (cecCtxMem cxPtr { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 k' } ⋆
@@ -266,10 +310,8 @@ private theorem wp_parse_hdr_tail {Γ : Env}
   generalize hnG_eq : (rd32At probBs 12).toBitVec = nGates
   have horigMax : nPi.toNat + 1 + nGates.toNat < cecMaxNodesNat := by
     rw [hnG_eq] at hlt
-    have hlt2 := of_decide_eq_false
-      (show decide ((67108864#32 - 1#32 - nPi).toNat ≤ nGates.toNat) = false from hlt)
-    unfold cecMaxNodesNat at hnPiLt ⊢; bv_omega
-  apply wp_next_u32_prob hNext _ 16 (by omega) hm4 hpend h16
+    exact pp_orig_max hnPiLt hlt
+  apply wp_next_u32_prob hNext _ 16 (by decide) hm4 hpend h16
   · intro hmF
     dsimp only [Prod.fst]
     rw [wp_jnz]; refine ⟨fun h => (by cases h), fun _ => ?_⟩
@@ -290,10 +332,7 @@ private theorem wp_parse_hdr_tail {Γ : Env}
   generalize hnO_eq : (rd32At probBs 16).toBitVec = nOut
   have houtBd : 1 ≤ nOut.toNat ∧ nOut.toNat ≤ cecMaxOutNat := by
     rw [hnO_eq] at hnz hle
-    have hnz2 := of_decide_eq_false (show decide (nOut = 0#32) = false from hnz)
-    have hle2 := of_decide_eq_false
-      (show decide ((1048576#32).toNat < nOut.toNat) = false from hle)
-    unfold cecMaxOutNat; bv_omega
+    exact pp_out_bd hnz hle
   let origLen := nPi + 1#32 + nGates
   let newCap := (origLen + 4#32 * nOut + 1#32) &&& 4294967294#32
   let s5 : CecCtxState :=
@@ -307,29 +346,11 @@ private theorem wp_parse_hdr_tail {Γ : Env}
   sym =>
     fsteps
     ftactic =>
-      have horigSum : s6.n_pi.toNat + 1 + s6.n_gates.toNat = s6.orig_len.toNat := by
-        dsimp only [s6, s5d, origLen]; unfold cecMaxNodesNat at horigMax; bv_omega
-      have hncSumLe : s6.orig_len.toNat + 4 * s6.n_out.toNat + 1 ≤
-          cecMaxNodesNat + 4 * cecMaxOutNat := by
-        rw [← horigSum]
-        dsimp only [s6, s5d]; unfold cecMaxNodesNat cecMaxOutNat at *; omega
-      have hncNat : (origLen + 4#32 * nOut + 1#32).toNat =
-          s6.orig_len.toNat + 4 * s6.n_out.toNat + 1 := by
-        rw [show origLen = s6.orig_len from rfl]
-        have horigMax2 : s6.orig_len.toNat < cecMaxNodesNat := by
-          rw [← horigSum]; dsimp only [s6, s5d]; exact horigMax
-        dsimp only [s6, s5d] at horigMax2 ⊢
-        unfold cecMaxNodesNat cecMaxOutNat at *; bv_omega
-      have hncAlign : ((s6.orig_len.toNat + 4 * s6.n_out.toNat + 1) / 2) * 2 =
-          s6.new_cap.toNat := by
-        dsimp only [s6, newCap]
-        rw [show (4294967294#32 : BitVec 32) = 0xFFFFFFFE#32 from rfl,
-          bv32_align2_toNat, hncNat]
-      have hncBd : s6.new_cap.toNat ≤ cecMaxNodesNat + 4 * cecMaxOutNat := by
-        rw [← hncAlign]; omega
-      refine wp_parse_problem_after_hdr hLay hTab hGates hOuts hQ rfl
+      have ⟨horigSum, hncAlign, hncBd⟩ := pp_newcap_facts horigMax houtBd
+      refine wp_parse_problem_after_hdr (s6 := s6) hLay hTab hGates hOuts hQ rfl
         hcx hwb8 htailLen hk0 hpend h20 ⟨hmagic, hver⟩ hnPiEq hnG_eq.symm hnO_eq.symm
-        horigSum (by rw [← horigSum]; exact horigMax) hncAlign hncBd houtBd ?_
+        horigSum (by change origLen.toNat < cecMaxNodesNat; rw [← horigSum]; exact horigMax)
+        hncAlign hncBd houtBd ?_
       rw [cecCtxMem_eq_At, ← toCecCtx_set_new_cap s5d newCap]
       dsimp only [s5d, s5]
       framecalc
@@ -350,7 +371,8 @@ public theorem cec_parse_problem_wp (Γ : Env)
       Func.wp Γ cec_parse_problem_body xs m Q X := by
   rintro ⟨cxPtr, ⟨⟩⟩ m Q X
     ⟨s, tailBs, probBs, R, hcx, hwb8, htailLen, hstr0, hpos0, hk0, hm, hQ⟩
-  have hcap : cecCtxBytesNat + tailBs.length = s.work_end.toNat - s.work_base.toNat := by omega
+  have hcap : cecCtxBytesNat + tailBs.length = s.work_end.toNat - s.work_base.toNat :=
+    pp_cap_eq htailLen
   let bDummy : CecBufs := ⟨[], [], [], [], [], [], [], [], [], [], []⟩
   have hfailRaw : ∀ (k' : Nat) m',
       (cecCtxMem cxPtr { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 k' } ⋆
@@ -408,10 +430,8 @@ public theorem cec_parse_problem_wp (Γ : Env)
                 · ftactic => exact hfailRaw 12 m3 hm3
                 · ftactic =>
                     generalize hnPi_eq : (rd32At probBs 8).toBitVec = nPi
-                    have hnPiLt : nPi.toNat < cecMaxNodesNat - 1 := by
-                      have hnot : ¬ (67108864#32 - 1#32 : BitVec 32).toNat ≤ nPi.toNat := by
-                        rw [← hnPi_eq]; assumption
-                      unfold cecMaxNodesNat; bv_omega
+                    have hnPiLt : nPi.toNat < cecMaxNodesNat - 1 :=
+                      pp_npi_lt (by rw [← hnPi_eq]; assumption)
                     rw [show BitVec.ofNat 64 (8 + 4) = BitVec.ofNat 64 12 from rfl] at hm3
                     dsimp only [Prod.fst, Prod.snd]
                     exact wp_parse_hdr_tail hNext hLay hTab hGates hOuts hQ hcx hwb8 htailLen hk0

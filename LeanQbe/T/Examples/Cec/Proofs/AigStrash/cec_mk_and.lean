@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.AigStrash
 
@@ -25,6 +26,30 @@ open LeanQbe.T.Examples.Cec.Src.AigStrash
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.AigStrash
 open LeanQbe.T.Examples.Cec.Proofs.Common
+
+private theorem ma_pos_of_ge {n : Nat} (h : 16 ≤ n) : 0 < n := by omega
+
+private theorem ma_pres_push {s : CecCtxState}
+    (hLt : s.new_len.toNat < s.new_cap.toNat) :
+    StrashHdrPreserved s { s with new_len := s.new_len + 1#32 } := by
+  have hCapLt := s.new_cap.isLt
+  refine ⟨rfl, ?_⟩
+  change s.new_len.toNat ≤ (s.new_len + 1#32).toNat
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+  omega
+
+private theorem ma_ext_push {s : CecCtxState} {ng : Bitblast.Ref.Aig} (a b : BitVec 32)
+    (hSz : s.new_len.toNat = ng.A + 1 + ng.nodes.size)
+    (hLt : s.new_len.toNat < s.new_cap.toNat)
+    (hCapB : s.new_cap.toNat ≤ cecMaxNodesNat + 4 * cecMaxOutNat) :
+    NgExtends ng { ng with nodes := ng.nodes.push (⟨a⟩, ⟨b⟩) } := by
+  have hMax : cecMaxNodesNat + 4 * cecMaxOutNat < 2 ^ 30 := by decide
+  exact ngExtends_push a b (by omega)
+
+private theorem ma_sub_succ_lt {p n : Nat} (h : p < n) : n - (p + 1) < n - p := by omega
+private theorem ma_lt_prev {t p : Nat} (h1 : t < p + 1) (h2 : t ≠ p) : t < p := by omega
+private theorem ma_ld_lt {x nl nc len : Nat} (h1 : x < nl) (h2 : nl ≤ nc) (h3 : len = nc) :
+    x < len := by omega
 
 public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHashPairSpec) :
     ∀ xs m Q X, cecMkAndSpec xs m Q X → Func.wp Γ cec_mk_and_body xs m Q X := by
@@ -103,10 +128,10 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
           · tactic =>
               rename_i _J a b m1 hm1 ha2 hb2 hab haLen hbLen hNe hOpp hEv
               subst hm1
+              have hCapPos : 0 < s.ht_cap.toNat := ma_pos_of_ge hInv.2.2.1
               have hStartMod : ((cecHashPairSpecVal a b) &&& (s.ht_cap - 1#32)).toNat =
-                  (cecHashPairSpecVal a b).toNat % s.ht_cap.toNat := by
-                have hCapPos : 0 < s.ht_cap.toNat := by have := hInv.2.2.1; omega
-                exact and_pow2_sub_one_toNat _ _ hInv.2.2.2.2.1 hCapPos
+                  (cecHashPairSpecVal a b).toNat % s.ht_cap.toNat :=
+                and_pow2_sub_one_toNat _ _ hInv.2.2.2.2.1 hCapPos
               sym =>
                 fsteps
                 fcall hHash
@@ -126,27 +151,23 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
                         (0#32 : BitVec 32).toNat) % s.ht_cap.toNat =
                         (cecHashPairSpecVal a b &&& (s.ht_cap - 1#32)).toNat := by
                       rw [show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.add_zero,
-                        Nat.mod_eq_of_lt (Nat.mod_lt _ (by have := hInv.2.2.1; omega)),
-                        hStartMod]
+                        Nat.mod_eq_of_lt (Nat.mod_lt _ hCapPos), hStartMod]
                     exact ⟨(), hMod0, Nat.zero_le _,
                       fun _ ht => absurd ht (Nat.not_lt_zero _), rfl⟩
                   · subst hm
-                    have hCapPos : 0 < s.ht_cap.toNat := by
-                      have := hInv.2.2.1; omega
                     have hSlotLt : slot.toNat < s.ht_cap.toNat := by
                       rw [← hMod]; exact Nat.mod_lt _ hCapPos
-                    have hSlotLtHt : slot.toNat < ht.length := by
-                      rw [hInv.2.1]; exact hSlotLt
+                    have hSlotLtHt : slot.toNat < ht.length := hInv.2.1.symm ▸ hSlotLt
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
                           exact hQ 4294967295#32 s newW ht ng mL hInv hPresRefl
                             hNgRefl hMem0 (fun h => absurd rfl h)
                       · ftactic =>
-                          have hNewLt : s.new_len.toNat < newW.length := by
-                            have := hInv.1.2.2.2.2.2.1; omega
                           have hLtCap : s.new_len.toNat < s.new_cap.toNat :=
                             Nat.lt_of_not_le ‹¬ s.new_cap.toNat ≤ s.new_len.toNat›
+                          have hNewLt : s.new_len.toNat < newW.length :=
+                            hInv.1.2.2.2.2.2.1.symm ▸ hLtCap
                           have hPrLt : probe.toNat < s.ht_cap.toNat :=
                             ‹probe.toNat < s.ht_cap.toNat›
                           have hEmpty : ht[slot.toNat]? = some cecNone32 := by
@@ -169,22 +190,11 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
                                 rw [hPkNew, hPkHt]
                                 exact htInv_insert hInv.1 hInv.2 hLtCap hSlotLt hEmpty
                                   hPrLt hMod hChain
-                              have hPres' : StrashHdrPreserved s s' := ⟨rfl, by
-                                have hCapB := hInv.1.2.2.2.2.1
-                                have hMax : cecMaxNodesNat + 4 * cecMaxOutNat < 2 ^ 32 :=
-                                  by decide
-                                rw [BitVec.toNat_add,
-                                  show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                                omega⟩
-                              have hExt' : NgExtends ng ng' := by
-                                have hSz := hInv.1.2.2.1
-                                have hCapB := hInv.1.2.2.2.2.1
-                                have hMax : cecMaxNodesNat + 4 * cecMaxOutNat < 2 ^ 30 :=
-                                  by decide
-                                exact ngExtends_push a b (by omega)
-                              have hMem' : (strashStateMem cx s' pkNew pkHt ⋆ R) mF :=
-                                by
+                              have hPres' : StrashHdrPreserved s s' :=
+                                ma_pres_push hLtCap
+                              have hExt' : NgExtends ng ng' :=
+                                ma_ext_push a b hInv.1.2.2.1 hLtCap hInv.1.2.2.2.2.1
+                              have hMem' : (strashStateMem cx s' pkNew pkHt ⋆ R) mF := by
                                 rw [strashStateMem, cecCtxMem_eq_At]
                                 dsimp only [s']
                                 rw [← toCecCtx_set_new_len]
@@ -218,25 +228,24 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
                                 sym =>
                                   fsteps
                                   ftactic =>
-                                    refine ⟨(), ⟨?_, ?_, ?_, rfl⟩, ?_⟩
-                                    · rw [hP2]; exact hP1.symm
-                                    · rw [hP2]; omega
-                                    · intro t htLt
-                                      rw [hP2] at htLt
-                                      by_cases htEq : t = probe.toNat
-                                      · subst htEq
-                                        rw [hMod, List.getElem?_eq_getElem hSlotLtHt]
-                                        exact ⟨ht[slot.toNat], rfl, hOcc⟩
-                                      · exact hChain t (by omega)
-                                    · rw [hP2]; omega
+                                    refine ⟨(), ⟨hP2.symm ▸ hP1.symm,
+                                      hP2.symm ▸ Nat.succ_le_of_lt hPrLt, ?_, rfl⟩,
+                                      hP2.symm ▸ ma_sub_succ_lt hPrLt⟩
+                                    intro t htLt
+                                    rw [hP2] at htLt
+                                    by_cases htEq : t = probe.toNat
+                                    · subst htEq
+                                      rw [hMod, List.getElem?_eq_getElem hSlotLtHt]
+                                      exact ⟨ht[slot.toNat], rfl, hOcc⟩
+                                    · exact hChain t (ma_lt_prev htLt htEq)
                             · fsteps
                               · tactic =>
-                                  have hLdLtNew : ht[slot.toNat].toNat < newW.length :=
-                                    by have := hInv.1.2.2.2.1; have := hInv.1.2.2.2.2.2.1; omega
                                   have hNpiLt : s.n_pi.toNat < ht[slot.toNat].toNat :=
                                     ‹s.n_pi.toNat < ht[slot.toNat].toNat›
                                   have hLenLt : ht[slot.toNat].toNat < s.new_len.toNat :=
                                     ‹ht[slot.toNat].toNat < s.new_len.toNat›
+                                  have hLdLtNew : ht[slot.toNat].toNat < newW.length :=
+                                    ma_ld_lt hLenLt hInv.1.2.2.2.1 hInv.1.2.2.2.2.2.1
                                   sym =>
                                     fsteps_nogrp
                                     · tactic =>
@@ -259,10 +268,10 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
           · fsteps_nogrp
             · tactic =>
                 refine ⟨rfl, bv32_ge2_of_ne01 hR0 hR1, bv32_ge2_of_ne01 hL0 hL1,
-                  by omega, hR, hLhsLen, Ne.symm hLR, xor1_ne_comm hLO, fun ρ => ?_⟩
-                rw [Bool.and_comm]
+                  Nat.le_of_lt ‹rhs.toNat < lhs.toNat›, hR, hLhsLen, Ne.symm hLR,
+                  xor1_ne_comm hLO, fun ρ => by rw [Bool.and_comm]⟩
             · tactic =>
                 exact ⟨rfl, bv32_ge2_of_ne01 hL0 hL1, bv32_ge2_of_ne01 hR0 hR1,
-                  by omega, hLhsLen, hR, hLR, hLO, fun _ => rfl⟩
+                  Nat.le_of_not_lt ‹¬ rhs.toNat < lhs.toNat›, hLhsLen, hR, hLR, hLO, fun _ => rfl⟩
 
 end LeanQbe.T.Examples.Cec.Proofs.AigStrash

@@ -46,6 +46,7 @@ Proves:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs.Full
 
@@ -72,6 +73,83 @@ open LeanQbe.T.Examples.Cec.Bmc.Proofs
 
 /-! ## 1. `aig_bmc_wp` -/
 
+private theorem bv64_ofNat_sub_eq {a b : Nat} (hle : b ≤ a) :
+    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
+  have h1 : BitVec.ofNat 64 (a - b) + BitVec.ofNat 64 b = BitVec.ofNat 64 a := by
+    rw [← BitVec.ofNat_add, Nat.sub_add_cancel hle]
+  rw [← h1, BitVec.add_sub_cancel]
+
+private theorem bmcFull_pp_pl_eq {wPtr wCap pp pl : BitVec 64} {preLen probLen postLen : Nat}
+    (hPl : pl.toNat = probLen) (hPp : pp = wPtr + BitVec.ofNat 64 preLen)
+    (hLen : preLen + probLen + postLen = wCap.toNat)
+    (hFit : wPtr.toNat + wCap.toNat < 2 ^ 64) :
+    pp.toNat = wPtr.toNat + preLen ∧
+    pl = BitVec.ofNat 64 probLen ∧
+    pp + pl = BitVec.ofNat 64 (wPtr.toNat + (preLen + probLen)) := by
+  have hPreLt : preLen < 2 ^ 64 := by omega
+  have hProbLt : probLen < 2 ^ 64 := by omega
+  have hSumLt : wPtr.toNat + preLen < 2 ^ 64 := by omega
+  have hppN : pp.toNat = wPtr.toNat + preLen := by
+    rw [hPp, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hPreLt,
+      Nat.mod_eq_of_lt hSumLt]
+  have hplEq : pl = BitVec.ofNat 64 probLen := by
+    apply BitVec.eq_of_toNat_eq; rw [hPl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hProbLt]
+  have hEnd64 : pp + pl = BitVec.ofNat 64 (wPtr.toNat + (preLen + probLen)) := by
+    rw [hPp, hplEq, BitVec.add_assoc, ← BitVec.ofNat_add]
+    have hwp : wPtr = BitVec.ofNat 64 wPtr.toNat := by simp [BitVec.ofNat_toNat]
+    conv => lhs; rw [hwp]
+    rw [← BitVec.ofNat_add]
+  exact ⟨hppN, hplEq, hEnd64⟩
+
+private theorem bmcFull_pad_facts {wPtr wCap : BitVec 64} {preLen probLen postLen : Nat}
+    (hLen : preLen + probLen + postLen = wCap.toNat)
+    (hFit : wPtr.toNat + wCap.toNat < 2 ^ 64)
+    (hNotLe : ¬ (2 ^ 64 - (wPtr.toNat + preLen + probLen) % 2 ^ 64 +
+      (wPtr.toNat + wCap.toNat)) % 2 ^ 64 ≤ 8) :
+    let e := wPtr.toNat + (preLen + probLen)
+    let padN := align8Nat e - e
+    e + 7 < 2 ^ 64 ∧ padN ≤ postLen ∧
+    BitVec.ofNat 64 e + BitVec.ofNat 64 padN = BitVec.ofNat 64 (align8Nat e) ∧
+    postLen - padN = (wPtr + wCap - BitVec.ofNat 64 (align8Nat e)).toNat := by
+  have hMod : (2 ^ 64 - (wPtr.toNat + preLen + probLen) % 2 ^ 64 +
+      (wPtr.toNat + wCap.toNat)) % 2 ^ 64 = postLen := by
+    rw [Nat.mod_eq_of_lt (by omega : wPtr.toNat + preLen + probLen < 2 ^ 64),
+      show 2 ^ 64 - (wPtr.toNat + preLen + probLen) + (wPtr.toNat + wCap.toNat) =
+        postLen + 2 ^ 64 by omega,
+      Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+  rw [hMod] at hNotLe
+  have hA1 := align8Nat_le (wPtr.toNat + (preLen + probLen))
+  have hA2 := align8Nat_le_add7 (wPtr.toNat + (preLen + probLen))
+  have hE7 : wPtr.toNat + (preLen + probLen) + 7 < 2 ^ 64 := by omega
+  have hPadLe : align8Nat (wPtr.toNat + (preLen + probLen)) -
+      (wPtr.toNat + (preLen + probLen)) ≤ postLen := by omega
+  have hCwEq : BitVec.ofNat 64 (wPtr.toNat + (preLen + probLen)) +
+      BitVec.ofNat 64 (align8Nat (wPtr.toNat + (preLen + probLen)) -
+        (wPtr.toNat + (preLen + probLen))) =
+      BitVec.ofNat 64 (align8Nat (wPtr.toNat + (preLen + probLen))) := by
+    rw [← BitVec.ofNat_add, Nat.add_sub_of_le hA1]
+  have hAlLe : align8Nat (wPtr.toNat + (preLen + probLen)) ≤ wPtr.toNat + wCap.toNat := by omega
+  have hwcN : (wPtr + wCap).toNat = wPtr.toNat + wCap.toNat := by
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hFit]
+  have hwcBv : wPtr + wCap = BitVec.ofNat 64 (wPtr.toNat + wCap.toNat) := by
+    apply BitVec.eq_of_toNat_eq; rw [hwcN, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hFit]
+  have hRest : postLen - (align8Nat (wPtr.toNat + (preLen + probLen)) -
+      (wPtr.toNat + (preLen + probLen))) =
+      (wPtr + wCap - BitVec.ofNat 64 (align8Nat (wPtr.toNat + (preLen + probLen)))).toNat := by
+    rw [hwcBv, bv64_ofNat_sub_eq hAlLe, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : wPtr.toNat + wCap.toNat -
+        align8Nat (wPtr.toNat + (preLen + probLen)) < 2 ^ 64)]
+    omega
+  exact ⟨hE7, hPadLe, hCwEq, hRest⟩
+
+private theorem bmcFull_ret_len {preLen probLen postLen padN restLen wCap : Nat}
+    (hLen : preLen + probLen + postLen = wCap)
+    (hPad : padN ≤ postLen) (hRest : restLen = postLen - padN) :
+    preLen + probLen + (padN + restLen) = wCap := by omega
+
+private theorem bf_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
 /-- FrameCalc V2 WP soundness for `aig_bmc`. -/
 public theorem aig_bmc_wp (Γ : Env)
     (hBuild : Γ.Has "bmc_build" bmcBuildSpec)
@@ -85,7 +163,7 @@ public theorem aig_bmc_wp (Γ : Env)
     ftactic =>
       have hmB : (bmcDescMem descPtr d ⋆ bytesMem d.aig_ptr aigBs ⋆ bytesMem d.work_ptr workBs ⋆
           (bytesMem hintsPtr hintsBs ⋆ R)) m := by
-        rw [bmcDescMem_eq_At]; framecalc using hm
+        rw [bmcDescMem_eq_At]; exact bf_sep_of_eq hm (by ac_rfl)
       apply wp_call_of_spec; apply hBuild
       dsimp only [vals, Arg.val]
       refine ⟨d, aigBs, workBs, bytesMem hintsPtr hintsBs ⋆ R, hDescNz, hA, hW, hmB, ?_⟩
@@ -97,17 +175,11 @@ public theorem aig_bmc_wp (Γ : Env)
           fsteps
           ftactic =>
             exact hQ 0#64 workBs' m1 hW' (Or.inr (Or.inr rfl)) (fun h => absurd h (by decide))
-              (fun h => absurd h (by decide)) (by framecalc using hm1)
+              (fun h => absurd h (by decide)) (bf_sep_of_eq hm1 (by ac_rfl))
       · obtain ⟨g, p, pre, post, hP, hProb, hPl, hPp, hLen, hFit, hm1⟩ := hT rfl
         have hwf := parseAiger19_wf hP
         have hRound := parseCecProb_encodeCecProbOf (bmcProb_wf hwf hProb)
-        have hPreLe : pre.length ≤ d.work_cap.toNat := by omega
-        have hppN : pp.toNat = d.work_ptr.toNat + pre.length := by
-          rw [hPp, BitVec.toNat_add, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega : pre.length < 2 ^ 64)]
-          omega
-        have hplEq : pl = BitVec.ofNat 64 (encodeCecProbOf p).length := by
-          apply BitVec.eq_of_toNat_eq; rw [hPl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have ⟨hppN, hplEq, hE64⟩ := bmcFull_pp_pl_eq hPl hPp hLen hFit
         have hEnd : pp + pl = d.work_ptr + BitVec.ofNat 64 (pre ++ encodeCecProbOf p).length := by
           rw [hPp, hplEq, List.length_append, BitVec.add_assoc, BitVec.ofNat_add]
         have hJoin : (bytesMem d.work_ptr pre ⋆ bytesMem pp (encodeCecProbOf p) ⋆
@@ -117,41 +189,29 @@ public theorem aig_bmc_wp (Γ : Env)
         sym =>
           fsteps
           · ftactic =>
-              refine hQ 0#64 (pre ++ encodeCecProbOf p ++ post) m1 (by simp; omega)
+              refine hQ 0#64 (pre ++ encodeCecProbOf p ++ post) m1
+                (by rw [List.length_append, List.length_append]; exact hLen)
                 (Or.inr (Or.inr rfl)) (fun h => absurd h (by decide))
                 (fun h => absurd h (by decide)) ?_
               rw [← hJoin] at *
-              framecalc using hm1
+              exact bf_sep_of_eq hm1 (by ac_rfl)
           · ftactic =>
               have h8 : (8 : BitVec 64).toNat = 8 := rfl
               rw [h8, hppN, hPl] at hc
-              have hPostGt : 8 < post.length := by omega
-              have hEL : (pre ++ encodeCecProbOf p).length =
-                  pre.length + (encodeCecProbOf p).length := List.length_append
-              have hE64 : pp + pl = BitVec.ofNat 64
-                  (d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length) := by
-                rw [hEnd]; apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
-              have hENat : d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length + 7 < 2 ^ 64 := by
-                omega
+              have ⟨hENat, hPadLe, hCwEq0, hRest0⟩ := bmcFull_pad_facts hLen hFit hc
               have hCw : (pp + pl + 7 &&& 18446744073709551608) = BitVec.ofNat 64
-                  (align8Nat (d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length)) := by
+                  (align8Nat (d.work_ptr.toNat + (pre.length + (encodeCecProbOf p).length))) := by
                 rw [hE64]; exact align8_bv64 _ hENat
-              have hA1 := align8Nat_le (d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length)
-              have hA2 := align8Nat_le_add7 (d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length)
-              let padN := align8Nat (d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length) -
-                (d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length)
-              have hPadLe : padN ≤ post.length := by omega
+              let padN := align8Nat (d.work_ptr.toNat + (pre.length + (encodeCecProbOf p).length)) -
+                (d.work_ptr.toNat + (pre.length + (encodeCecProbOf p).length))
               have hSplit := bytesMem_split (pp + pl) post hPadLe
               have hCwEq : pp + pl + BitVec.ofNat 64 padN = BitVec.ofNat 64
-                  (align8Nat (d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length)) := by
-                rw [hE64, ← BitVec.ofNat_add]; congr 1; omega
+                  (align8Nat (d.work_ptr.toNat + (pre.length + (encodeCecProbOf p).length))) := by
+                rw [hE64]; exact hCwEq0
               have hRestLen : (post.drop padN).length = (d.work_ptr + d.work_cap - BitVec.ofNat 64
-                  (align8Nat (d.work_ptr.toNat + (pre ++ encodeCecProbOf p).length))).toNat := by
-                rw [List.length_drop, BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega : align8Nat (d.work_ptr.toNat +
-                    (pre ++ encodeCecProbOf p).length) < 2 ^ 64)]
-                omega
+                  (align8Nat (d.work_ptr.toNat +
+                    (pre.length + (encodeCecProbOf p).length)))).toNat := by
+                rw [List.length_drop]; exact hRest0
               rw [hCw]
               rw [hSplit, hCwEq] at hm1
               apply wp_call_of_spec; apply hCheck
@@ -159,20 +219,20 @@ public theorem aig_bmc_wp (Γ : Env)
               refine ⟨encodeCecProbOf p, hintsBs, post.drop padN,
                 bytesMem d.work_ptr pre ⋆ bytesMem (pp + pl) (post.take padN) ⋆
                   Eq ((toBmcDesc d).toBytes.At descPtr) ⋆ bytesMem d.aig_ptr aigBs ⋆ R,
-                hPl.symm, hH, hRestLen, by framecalc using hm1, ?_⟩
+                hPl.symm, hH, hRestLen, bf_sep_of_eq hm1 (by ac_rfl), ?_⟩
               intro resC rest' m2 hRest' hResC hAcc hSat hm2
               rw [wp_ret]
               have hPadL : (post.take padN).length = padN := by
-                simp only [List.length_take]; omega
+                rw [List.length_take, Nat.min_eq_left hPadLe]
               have hCw' : BitVec.ofNat 64 (align8Nat (d.work_ptr.toNat +
-                  (pre ++ encodeCecProbOf p).length)) =
+                  (pre.length + (encodeCecProbOf p).length))) =
                   pp + pl + BitVec.ofNat 64 (post.take padN).length := by
                 rw [hPadL, hCwEq]
               refine hQ resC (pre ++ encodeCecProbOf p ++ (post.take padN ++ rest')) m2 ?_ hResC
                 ?_ ?_ ?_
-              · rw [List.length_append, List.length_append, List.length_append, hPadL, hRest',
-                  ← hRestLen, List.length_drop]
-                omega
+              · rw [List.length_append, List.length_append, List.length_append, hPadL]
+                exact bmcFull_ret_len hLen hPadLe
+                  (hRest'.trans (hRestLen.symm.trans List.length_drop))
               · intro hEq
                 obtain ⟨p', hP', hMeq⟩ := hAcc hEq
                 rw [hRound, Option.some.injEq] at hP'
@@ -186,7 +246,7 @@ public theorem aig_bmc_wp (Γ : Env)
               · rw [← bytesMem_join (a := d.work_ptr) (xs := pre ++ encodeCecProbOf p) hEnd,
                   ← bytesMem_join (a := d.work_ptr) (xs := pre) hPp,
                   ← bytesMem_join (a := pp + pl) (xs := post.take padN) hCw']
-                framecalc using hm2
+                exact bf_sep_of_eq hm2 (by ac_rfl)
 
 /-! ## 2. Canonical `25`-Row Specification Table & `ModuleOk` -/
 

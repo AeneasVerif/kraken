@@ -36,6 +36,68 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Bitblast.Ref
 
+private theorem ccp_op_ge4 {opLen : BitVec 32} (h : ¬ opLen.toNat < (4#32 : BitVec 32).toNat) :
+    4 ≤ opLen.toNat := Nat.le_of_not_lt h
+
+private theorem ccp_step4_stream {s : CecCtxState} {hintsBs : List UInt8}
+    (hstr0 : StreamReadable s.hints_ptr s.hints_pos s.hints_end hintsBs)
+    (hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧ 4 ≤ s.hints_end.toNat - s.hints_pos.toNat) :
+    (s.hints_pos + 4#64).toNat = s.hints_pos.toNat + 4 ∧
+    StreamReadable s.hints_ptr (s.hints_pos + 4#64) s.hints_end hintsBs := by
+  have heLt := s.hints_end.isLt
+  have hp4Lt : s.hints_pos.toNat + 4 < 2 ^ 64 := by omega
+  have hp4 : (s.hints_pos + 4#64).toNat = s.hints_pos.toNat + 4 := by
+    rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt hp4Lt]
+  have h1 := hstr0.1
+  exact ⟨hp4, ⟨by omega, by omega, hstr0.2.2⟩⟩
+
+private theorem ccp_nwords_arith {hptr hpos hend nWords hintsLen : Nat}
+    (h1 : hptr ≤ hpos + 4) (hleEnd : hpos + 4 ≤ hend) (hlen : hend = hptr + hintsLen)
+    (heLt : hend < 2 ^ 64) (hnwLt : nWords < 2 ^ 30)
+    (hnot : ¬ (2 ^ 64 - (hpos + 4) % 2 ^ 64 + hend) % 2 ^ 64 <
+      nWords % 2 ^ 64 * 4 % 2 ^ 64) :
+    hpos + 4 + 4 * nWords < 2 ^ 64 ∧
+    hptr ≤ hpos + 4 + 4 * nWords ∧
+    hpos + 4 + 4 * nWords ≤ hend ∧
+    (hpos + 4 - hptr) + 4 * nWords ≤ hintsLen ∧
+    4 * nWords ≤ min (4 * nWords) (hintsLen - (hpos + 4 - hptr)) := by
+  have hlt1 : hpos + 4 < 2 ^ 64 := by omega
+  have hlt2 : nWords < 2 ^ 64 := by omega
+  have hlt3 : nWords * 4 < 2 ^ 64 := by omega
+  rw [Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2, Nat.mod_eq_of_lt hlt3] at hnot
+  have hsum : 2 ^ 64 - (hpos + 4) + hend = 2 ^ 64 + (hend - (hpos + 4)) := by omega
+  rw [hsum, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)] at hnot
+  omega
+
+private theorem ccp_nwords_facts {s : CecCtxState} {opLen nWords : BitVec 32}
+    {hintsBs : List UInt8}
+    (hp4 : (s.hints_pos + 4#64).toNat = s.hints_pos.toNat + 4)
+    (hstr1 : StreamReadable s.hints_ptr (s.hints_pos + 4#64) s.hints_end hintsBs)
+    (hnwEq : nWords = (opLen - 4#32) >>> 2)
+    (hnot : ¬ (2 ^ 64 - (s.hints_pos.toNat + 4) % 2 ^ 64 + s.hints_end.toNat) % 2 ^ 64 <
+      nWords.toNat % 2 ^ 64 * (4#64 : BitVec 64).toNat % 2 ^ 64) :
+    StreamReadable s.hints_ptr ((s.hints_pos + 4#64) + BitVec.setWidth 64 nWords * 4#64)
+      s.hints_end hintsBs ∧
+    ((s.hints_pos + 4#64).toNat - s.hints_ptr.toNat) + 4 * nWords.toNat ≤ hintsBs.length ∧
+    4 * nWords.toNat ≤ ((hintsBs.drop ((s.hints_pos + 4#64).toNat - s.hints_ptr.toNat)).take
+      (4 * nWords.toNat)).length := by
+  have hnwLt : nWords.toNat < 2 ^ 30 := by
+    rw [hnwEq, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    exact Nat.div_lt_of_lt_mul (opLen - 4#32).isLt
+  have hbl : (BitVec.setWidth 64 nWords * 4#64).toNat = 4 * nWords.toNat :=
+    bv32_setWidth64_mul4_toNat nWords
+  have ⟨hlt64, hgePtr, hleEnd, hoffLen, hmin⟩ :=
+    ccp_nwords_arith (hp4 ▸ hstr1.1) (hp4 ▸ hstr1.2.1) hstr1.2.2 s.hints_end.isLt hnwLt hnot
+  have hs2Pos : ((s.hints_pos + 4#64) + BitVec.setWidth 64 nWords * 4#64).toNat =
+      s.hints_pos.toNat + 4 + 4 * nWords.toNat := by
+    rw [BitVec.toNat_add, hp4, hbl, Nat.mod_eq_of_lt hlt64]
+  refine ⟨⟨hs2Pos.symm ▸ hgePtr, hs2Pos.symm ▸ hleEnd, hstr1.2.2⟩, hp4.symm ▸ hoffLen, ?_⟩
+  rw [List.length_take, List.length_drop, hp4]
+  exact hmin
+
+private theorem ccp_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
 /-- WP soundness proof for `cec_check_cex_pi`. -/
 public theorem cec_check_cex_pi_wp (Γ : Env)
     (hHint : ∀ xs m Q X, cecHintU32Spec xs m Q X →
@@ -53,13 +115,13 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
     · ftactic =>
         exact hQ false s l2n m rfl rfl hstr0 hm (fun h => by cases h) (fun _ => rfl)
     · ftactic =>
-        have hopGe4 : 4 ≤ opLen.toNat := by bv_omega
+        have hopGe4 : 4 ≤ opLen.toNat := ccp_op_ge4 ‹_›
         apply wp_call_of_spec
         apply hHint
         unfold vals Arg.val; dsimp only
         refine ⟨s, hintsBs, array64 s.orig_aig origW ⋆ array64 s.out_pairs outW ⋆
           array (t := i32) s.local_to_node l2n ⋆ R,
-          hstr0.1, hstr0.2.2, by framecalc using hm, ?_⟩
+          hstr0.1, hstr0.2.2, ccp_sep_of_eq hm (by ac_rfl), ?_⟩
         by_cases hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧
             4 ≤ s.hints_end.toNat - s.hints_pos.toNat
         · simp only [hrem]
@@ -67,75 +129,27 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
           let nWords : BitVec 32 :=
             (rd32At hintsBs (s.hints_pos.toNat - s.hints_ptr.toNat)).toBitVec
           let s1 : CecCtxState := { s with hints_pos := s.hints_pos + 4#64 }
-          have hp4Lt : s.hints_pos.toNat + 4 < 2 ^ 64 := by
-            have := s.hints_end.isLt; omega
-          have hp4 : s1.hints_pos.toNat = s.hints_pos.toNat + 4 := by
-            change (s.hints_pos + 4#64).toNat = _
-            rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl,
-              Nat.mod_eq_of_lt hp4Lt]
-          have hstr1 : StreamReadable s1.hints_ptr s1.hints_pos s1.hints_end hintsBs := by
-            dsimp only [s1]
-            have hadd : (s.hints_pos + 4#64).toNat = s.hints_pos.toNat + 4 := hp4
-            exact ⟨by rw [hadd]; have := hstr0.1; omega,
-              by have := hrem.2; rw [hadd]; omega, hstr0.2.2⟩
+          have ⟨hp4, hstr1⟩ := ccp_step4_stream hstr0 hrem
           rw [cecCtxMem_eq_At] at hm1
           sym =>
             fsteps_nogrp
             · ftactic =>
                 refine hQ false s1 l2n m1 rfl rfl hstr1 ?_ (fun h => by cases h) (fun _ => rfl)
-                rw [cecCtxMem_eq_At]; framecalc using hm1
+                rw [cecCtxMem_eq_At]; exact ccp_sep_of_eq hm1 (by ac_rfl)
             · ftactic =>
                 refine hQ false s1 l2n m1 rfl rfl hstr1 ?_ (fun h => by cases h) (fun _ => rfl)
-                rw [cecCtxMem_eq_At]; framecalc using hm1
+                rw [cecCtxMem_eq_At]; exact ccp_sep_of_eq hm1 (by ac_rfl)
             · ftactic =>
                 have hnwEq : nWords = (opLen - 4#32) >>> 2 := by assumption
-                have hnwLt : nWords.toNat < 2 ^ 30 := by
-                  simp only [hnwEq, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                  have := (opLen - 4#32).isLt
-                  omega
-                have hbl : (BitVec.setWidth 64 nWords * 4#64).toNat = 4 * nWords.toNat :=
-                  bv32_setWidth64_mul4_toNat nWords
-                have hleEnd : s1.hints_pos.toNat ≤ s1.hints_end.toNat := hstr1.2.1
-                have hblLe : 4 * nWords.toNat ≤ s1.hints_end.toNat - s1.hints_pos.toNat := by
-                  have hnot :
-                      ¬ (2 ^ 64 - (s.hints_pos.toNat + 4) % 2 ^ 64 + s.hints_end.toNat) % 2 ^ 64 <
-                        (rd32At hintsBs (s.hints_pos.toNat - s.hints_ptr.toNat)).toBitVec.toNat
-                          % 2 ^ 64 * (4#64 : BitVec 64).toNat % 2 ^ 64 := by assumption
-                  change ¬ _ < nWords.toNat % 2 ^ 64 * 4 % 2 ^ 64 at hnot
-                  have hp4m : (s.hints_pos.toNat + 4) % 2 ^ 64 = s1.hints_pos.toNat := by
-                    rw [hp4, Nat.mod_eq_of_lt (by omega)]
-                  have hnm : nWords.toNat % 2 ^ 64 = nWords.toNat := Nat.mod_eq_of_lt (by omega)
-                  have hm4 : nWords.toNat * 4 % 2 ^ 64 = 4 * nWords.toNat := by
-                    rw [Nat.mod_eq_of_lt (by omega)]; omega
-                  rw [hp4m, hnm, hm4] at hnot
-                  have hsum : 2 ^ 64 - s1.hints_pos.toNat + s1.hints_end.toNat =
-                      2 ^ 64 + (s1.hints_end.toNat - s1.hints_pos.toNat) := by omega
-                  rw [hsum, Nat.add_mod_left,
-                    Nat.mod_eq_of_lt (by have := s1.hints_end.isLt; omega)] at hnot
-                  omega
+                have ⟨hstr2, hoffLen, hpiLen⟩ := ccp_nwords_facts hp4 hstr1 hnwEq (by assumption)
                 let bitsPtr := s1.hints_pos
                 let s2 : CecCtxState :=
                   { s1 with hints_pos := (bitsPtr + BitVec.setWidth 64 nWords * 4#64) }
-                have hbp : bitsPtr.toNat + 4 * nWords.toNat ≤ s1.hints_end.toNat := by
-                  dsimp only [bitsPtr]; omega
-                have hbpLt : bitsPtr.toNat + 4 * nWords.toNat < 2 ^ 64 := by
-                  have := s1.hints_end.isLt; omega
-                have hs2Pos : s2.hints_pos.toNat = bitsPtr.toNat + 4 * nWords.toNat := by
-                  change (bitsPtr + BitVec.setWidth 64 nWords * 4#64).toNat = _
-                  rw [BitVec.toNat_add, hbl, Nat.mod_eq_of_lt hbpLt]
-                have hstr2 : StreamReadable s2.hints_ptr s2.hints_pos s2.hints_end hintsBs :=
-                  ⟨by change s1.hints_ptr.toNat ≤ _; rw [hs2Pos]; dsimp only [bitsPtr]
-                      have := hstr1.1; omega,
-                   by change _ ≤ s1.hints_end.toNat; rw [hs2Pos]; omega, hstr1.2.2⟩
                 let off := bitsPtr.toNat - s1.hints_ptr.toNat
                 let len := 4 * nWords.toNat
-                have hoffLen : off + len ≤ hintsBs.length := by
-                  have := hstr1.1; have := hstr1.2.2; omega
                 have hptrOff : bitsPtr = s1.hints_ptr + BitVec.ofNat 64 off :=
                   (ptr_add_sub_cancel_toNat hstr1.1).symm
                 let piBs := (hintsBs.drop off).take len
-                have hpiLen : 4 * nWords.toNat ≤ piBs.length := by
-                  simp [piBs, List.length_take, List.length_drop]; omega
                 have hs2Eq : { s with hints_pos := s2.hints_pos } = s2 := rfl
                 have hslice := bytesMem_slice s1.hints_ptr hintsBs hoffLen
                 rw [← hptrOff] at hslice
@@ -149,7 +163,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
                     (cecCtxMem cxPtr s2 ⋆ array64 s2.orig_aig origW ⋆
                       array64 s2.out_pairs outW ⋆ array (t := i32) s2.local_to_node l2n ⋆
                       bytesMem s1.hints_ptr hintsBs ⋆ R) := by
-                  dsimp only [Rrem]; rw [hslice]; ac_rfl
+                  dsimp only [Rrem, piBs, off, len]; rw [hslice]; ac_rfl
                 apply wp_call_of_spec
                 apply hEval
                 unfold vals Arg.val; dsimp only
@@ -163,8 +177,9 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
                   have hm3' : (cecCtxMem cxPtr s2 ⋆ array64 s2.orig_aig origW ⋆
                       array64 s2.out_pairs outW ⋆ array (t := i32) s2.local_to_node l2n' ⋆
                       bytesMem s1.hints_ptr hintsBs ⋆ R) m3 := by
-                    dsimp only [Rrem] at hm3
-                    rw [hslice]; framecalc using hm3
+                    dsimp only [Rrem, piBs, off, len, bitsPtr, s1] at hm3 ⊢
+                    rw [hslice]
+                    exact ccp_sep_of_eq hm3 (by dsimp only [piBs, off, len, bitsPtr, s1]; ac_rfl)
                   clear hm3
                   rw [cecCtxMem_eq_At] at hm3'
                   sym =>
@@ -177,7 +192,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
                           (fun _ => ⟨hopGe4, rfl, hNonEq (by assumption)⟩)
                           (fun h => by cases h)
                         rw [cecCtxMem_eq_At, ← toCecCtx_set_cex_found]
-                        framecalc
+                        exact ccp_sep_of_eq ‹_› (by ac_rfl)
                     · ftactic =>
                         rw [← cecCtxMem_eq_At] at hm3'
                         exact hQ false s2 l2n' m3 hl2n' hs2Eq hstr2 hm3'

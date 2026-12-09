@@ -57,6 +57,151 @@ open LeanQbe.T.Examples.Cec.Src.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.Proofs.Driver
 
+private theorem aux_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private theorem aux_work_unpack
+    {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
+      Mem 64 → Prop} {m : Mem 64}
+    (h : (Ctx ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆
+      B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m) :
+    (Ctx ⋆ D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5 ⋆ H2 ⋆ H3 ⋆
+      ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C) ⋆
+        H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m := by
+  have h1 : (Ctx ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆
+      (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C)) m :=
+    aux_sep_of_eq h (by ac_rfl)
+  exact aux_sep_of_eq h1 (by ac_rfl)
+
+private theorem aux_work_repack
+    {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
+      Mem 64 → Prop} {m : Mem 64}
+    (h : (Ctx ⋆ D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5 ⋆ H2 ⋆ H3 ⋆
+      ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C) ⋆
+        H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m) :
+    (Ctx ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆
+      B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m := by
+  have h1 : (Ctx ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆
+      (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C)) m :=
+    aux_sep_of_eq h (by ac_rfl)
+  exact aux_sep_of_eq h1 (by ac_rfl)
+
+private theorem wp_aux_cmp_ne20_jnz {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {ret : BitVec 64} {k : Expr Val Cont [.bool]} {m : Mem 64}
+    (hNe : ret ≠ 20#64 → Q (false, ()) m)
+    (hEq : ret = 20#64 → wp Γ Q X k m) :
+    wp Γ Q X
+      (Expr.let_
+        { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 .bool rfl,
+          args := (Arg.var ret, Arg.imm 20#64, ()) }
+        fun p => Expr.jnz (Arg.var p.1) (Expr.ret (Arg.imm false, ())) k) m := by
+  change ((ret != 20#64) = true → Q (false, ()) m) ∧ ((ret != 20#64) = false → wp Γ Q X k m)
+  exact ⟨fun h => hNe (by simpa using h), fun h => hEq (by simpa using h)⟩
+
+private theorem wp_aux_fill_desc {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {cxPtr hdPtr descPtr aigPtr olitPtr aigP0 olitP0 arWorkPtr arWorkCap : BitVec 64}
+    {nCut nCone nAux wTot M0 I0 A0 O0 : BitVec 32} {sCur : CecCtxState}
+    {RdescO : Mem 64 → Prop} {m : Mem 64}
+    {K : Tup Val [i64] → Expr Val Cont [.bool]}
+    (hm : (Eq ((toCecCtx sCur).toBytes.At cxPtr) ⋆
+        cell64 descPtr aigP0 ⋆ cell64 (descPtr + 8#64) olitP0 ⋆
+        cell (t := i32) (descPtr + 16#64) M0 ⋆
+        cell (t := i32) (descPtr + 20#64) I0 ⋆
+        cell (t := i32) (descPtr + 24#64) A0 ⋆
+        cell (t := i32) (descPtr + 28#64) O0 ⋆
+        cell64 (hdPtr + 16#64) arWorkPtr ⋆
+        cell64 (hdPtr + 24#64) arWorkCap ⋆ RdescO) m)
+    (hCont : ∀ m',
+      (Eq ((toCecCtx sCur).toBytes.At cxPtr) ⋆
+        cell64 descPtr aigPtr ⋆ cell64 (descPtr + 8#64) olitPtr ⋆
+        cell (t := i32) (descPtr + 16#64) (nCut + nCone + nAux) ⋆
+        cell (t := i32) (descPtr + 20#64) nCut ⋆
+        cell (t := i32) (descPtr + 24#64) (nCone + nAux) ⋆
+        cell (t := i32) (descPtr + 28#64) (2#32 * wTot) ⋆
+        cell64 (hdPtr + 16#64) arWorkPtr ⋆
+        cell64 (hdPtr + 24#64) arWorkCap ⋆ RdescO) m' →
+      wp Γ Q X
+        (Expr.call (rs := [.bool]) (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+          "arisca_full_solve_and_check_aig"
+          (Arg.var descPtr, Arg.imm 2#64, Arg.var sCur.vm_ctx, Arg.var sCur.wasm_fuel,
+            Arg.var arWorkPtr, Arg.var arWorkCap, ()) K) m') :
+    wp Γ Q X
+      (Expr.store (Arg.var (t := i64) aigPtr) (Arg.var descPtr)
+        (Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var descPtr, Arg.imm 8#64, ()) } fun p =>
+          Expr.store (Arg.var (t := i64) olitPtr) (Arg.var p.1)
+            (Expr.let_
+              { sig := [i32, i32], code := OpCode.add i32,
+                args := (Arg.var nCut, Arg.var nCone, ()) } fun pM0 =>
+              Expr.let_
+                { sig := [i32, i32], code := OpCode.add i32,
+                  args := (Arg.var pM0.1, Arg.var nAux, ()) } fun pM =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var descPtr, Arg.imm 16#64, ()) } fun p16 =>
+                  Expr.store (Arg.var (t := i32) pM.1) (Arg.var p16.1)
+                    (Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var descPtr, Arg.imm 20#64, ()) } fun p20 =>
+                      Expr.store (Arg.var (t := i32) nCut) (Arg.var p20.1)
+                        (Expr.let_
+                          { sig := [i32, i32], code := OpCode.add i32,
+                            args := (Arg.var nCone, Arg.var nAux, ()) } fun pA =>
+                          Expr.let_
+                            { sig := [i64, i64], code := OpCode.add i64,
+                              args := (Arg.var descPtr, Arg.imm 24#64, ()) } fun p24 =>
+                            Expr.store (Arg.var (t := i32) pA.1) (Arg.var p24.1)
+                              (Expr.let_
+                                { sig := [i32, i32], code := OpCode.mul i32,
+                                  args := (Arg.imm 2#32, Arg.var wTot, ()) } fun pO =>
+                                Expr.let_
+                                  { sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var descPtr, Arg.imm 28#64, ()) } fun p28 =>
+                                  Expr.store (Arg.var (t := i32) pO.1) (Arg.var p28.1)
+                                    (Expr.let_
+                                      { sig := [i64, i64], code := OpCode.add i64,
+                                        args := (Arg.var cxPtr, Arg.imm 160#64, ()) } fun pVm =>
+                                      Expr.load i64 (Arg.var pVm.1) fun ld =>
+                                        Expr.let_
+                                          { sig := [i64, i64], code := OpCode.add i64,
+                                            args := (Arg.var cxPtr, Arg.imm 168#64, ()) }
+                                          fun pFl =>
+                                          Expr.load i64 (Arg.var pFl.1) fun ld1 =>
+                                            Expr.let_
+                                              { sig := [i64, i64], code := OpCode.add i64,
+                                                args := (Arg.var hdPtr, Arg.imm 16#64, ()) }
+                                              fun pWp =>
+                                              Expr.load i64 (Arg.var pWp.1) fun ld2 =>
+                                                Expr.let_
+                                                  { sig := [i64, i64], code := OpCode.add i64,
+                                                    args := (Arg.var hdPtr, Arg.imm 24#64, ()) }
+                                                  fun pWc =>
+                                                  Expr.load i64 (Arg.var pWc.1) fun ld3 =>
+                                                    Expr.call (rs := [.bool])
+                                                      (as := [i64, i64, i64, i64, i64, i64])
+                                                      (bs := [i64])
+                                                      "arisca_full_solve_and_check_aig"
+                                                      (Arg.var descPtr, Arg.imm 2#64,
+                                                        Arg.var ld, Arg.var ld1,
+                                                        Arg.var ld2, Arg.var ld3, ())
+                                                      K))))))) m := by
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hCont _ (aux_sep_of_eq (by assumption) (by ac_rfl))
+
+private theorem aux_add3_lt32 {a b c : Nat} (h : 1 + a + b + c < 2 ^ 31) :
+    a + b < 2 ^ 32 ∧ a + b + c < 2 ^ 32 ∧ b + c < 2 ^ 32 ∧ 1 + a + (b + c) = 1 + a + b + c := by
+  omega
+
+private theorem aux_dim_aig_lt31 {wHi wLo nCut nCone nAux dimCap : Nat}
+    (hneed : 32 + 8 * wHi + 8 * (wLo + wHi) + ((wHi + 1) / 2) * 8 +
+      8 * (1 + nCut + nCone + nAux) ≤ dimCap)
+    (hdim : dimCap < 2 ^ 32) :
+    1 + nCut + nCone + nAux < 2 ^ 31 := by omega
+
+private theorem aux_mul2_lt32 {w : Nat} (hw : w ≤ 128) : 2 * w < 2 ^ 32 := by omega
+
 private theorem wp_aux_read_aux_step {Γ : Env}
     (hReadAux : Γ.Has "cec_art_read_aux" cecArtReadAuxSpec)
     {cxPtr aigArg : BitVec 64} {nAux nv2 : BitVec 32} {wLo wHi nCut nCone : Nat}
@@ -114,13 +259,13 @@ private theorem wp_aux_read_aux_step {Γ : Env}
     hstr8, ha1L, hbd31, ?_, ?_⟩
   · unfold artGenWorkMem at hm
     rw [hcx, show s8.hints_ptr = s.hints_ptr by rw [hs80], haigArg]
-    framecalc using hm
+    exact aux_sep_of_eq hm (by ac_rfl)
   · intro okA nvTot s9 aig2 m10 hs9 hstr9 ha2L hokA hm10
     have hs90 : s9 = { s with hints_pos := s9.hints_pos } := by rw [hs9, hs80]
     refine hCont okA nvTot s9 aig2 m10 hs90 hstr9 (ha2L.trans ha1L) hokA ?_
     unfold artGenWorkMem
     rw [hcx, show s8.hints_ptr = s.hints_ptr by rw [hs80], haigArg] at hm10
-    framecalc using hm10
+    exact aux_sep_of_eq hm10 (by ac_rfl)
 
 private theorem wp_aux_read_aux_olits_step {Γ : Env}
     (hReadOlits : Γ.Has "cec_art_read_aux_olits" cecArtReadAuxOlitsSpec)
@@ -192,14 +337,14 @@ private theorem wp_aux_read_aux_olits_step {Γ : Env}
   · unfold artGenWorkMem at hm
     rw [hcx, show s9.node_to_local = s.node_to_local by rw [hs90],
       show s9.hints_ptr = s.hints_ptr by rw [hs90], hpArg, hoArg]
-    framecalc using hm
+    exact aux_sep_of_eq hm (by ac_rfl)
   · intro okOl s10 olit1 m11 hs10 hstr10 ho1L hokOl hm11
     have hs100 : s10 = { s with hints_pos := s10.hints_pos } := by rw [hs10, hs90]
     refine hCont okOl s10 olit1 m11 hs100 hstr10 ho1L hokOl ?_
     unfold artGenWorkMem
     rw [hcx, show s9.node_to_local = s.node_to_local by rw [hs90],
       show s9.hints_ptr = s.hints_ptr by rw [hs90], hpArg, hoArg] at hm11
-    framecalc using hm11
+    exact aux_sep_of_eq hm11 (by ac_rfl)
 
 private theorem aux_unpack_bounds
     {wLo wHi nCut nCone nAux : BitVec 32} {newLen newCap dimCap : Nat}
@@ -260,9 +405,13 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
       Func.wp Γ cec_check_equiv_art_cut_aux_body xs m Q X := by
   rintro ⟨cxPtr, hdPtr, opLen, ⟨⟩⟩ m Q X
     ⟨s, b, d, probBs, hintsBs, orig, ng, outs, memBase, memCap, R, hcx, hex, hne, hm, hQ⟩
-  have hmAt := hm
-  unfold cecFullMem cecArenaMem at hmAt
-  rw [← hcx, cecCtxMem_eq_At] at hmAt
+  have hmAt : ∃ R0 : Mem 64 → Prop, (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ R0) m := by
+    have hm' := hm
+    unfold cecFullMem cecArenaMem at hm'
+    rw [← hcx, cecCtxMem_eq_At] at hm'
+    simp only [sep_assoc] at hm'
+    exact ⟨_, hm'⟩
+  obtain ⟨R0, hmAt⟩ := hmAt
   unfold Func.wp cec_check_equiv_art_cut_aux_body
   sym =>
     fsteps_nogrp
@@ -308,9 +457,13 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
       apply wp_jnz_bool (fun h => by cases h); intro _
       have hs50 : s5 = { s with hints_pos := s5.hints_pos } := by rw [← hs5, ← hs40]
       have hcx5 : cxPtr = s5.work_base := by rw [hs50]; exact hcx
-      have hm5At := hm5
-      unfold cecFullMem cecArenaMem at hm5At
-      rw [← hcx5, cecCtxMem_eq_At] at hm5At
+      have hm5At : ∃ R5 : Mem 64 → Prop, (Eq ((toCecCtx s5).toBytes.At cxPtr) ⋆ R5) m5 := by
+        have hm' := hm5
+        unfold cecFullMem cecArenaMem at hm'
+        rw [← hcx5, cecCtxMem_eq_At] at hm'
+        simp only [sep_assoc] at hm'
+        exact ⟨_, hm'⟩
+      obtain ⟨R5, hm5At⟩ := hm5At
       sym =>
         fsteps_nogrp
         · ftactic => exact hQ false s5 b m5 hex5 hs50 hm5
@@ -325,7 +478,8 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
           have hnewCapBd : s.new_cap.toNat ≤ cecMaxNodesNat + 4 * cecMaxOutNat :=
             hex.1.2.2.1.2.2.2.2.1
           have hnewLeCap : s.new_len.toNat ≤ s.new_cap.toNat := hex.1.2.2.1.2.2.2.1
-          have hnew1 : 1 ≤ s.new_len.toNat := by have := hex.1.2.2.1.2.2.1; omega
+          have hnew1 : 1 ≤ s.new_len.toNat := by
+            rw [hex.1.2.2.1.2.2.1]; exact Nat.le_add_right_of_le (Nat.le_add_left 1 _)
           have hnl5 : s5.new_len = s.new_len := by rw [hs50]
           have hdimCapEq : s5.dimacs_cap = s.dimacs_cap := by rw [hs50]
           have hdimBufEq : s5.dimacs_buf = s.dimacs_buf := by rw [hs50]
@@ -337,24 +491,31 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
                   (((1#64).toNat + nCut.toNat + nCone.toNat + nAux.toNat) % 2 ^ 64)) % 2 ^ 64 := by
             have h := hc
             rw [hdimCapEq] at h
-            have hwHi64 : wHi.toNat < 2 ^ 64 := Nat.lt_trans wHi.isLt (by decide)
-            have hdc64 : s.dimacs_cap.toNat < 2 ^ 64 := Nat.lt_trans s.dimacs_cap.isLt (by decide)
+            have h32_64 : ∀ x : BitVec 32, x.toNat < 2 ^ 64 :=
+              fun x => Nat.lt_trans x.isLt (by decide)
             have hsum64 : (wLo.toNat + wHi.toNat) % 2 ^ 32 < 2 ^ 64 :=
-              Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
-            simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
-              BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
-              Nat.mod_eq_of_lt hwHi64, Nat.mod_eq_of_lt hdc64,
-              Nat.mod_eq_of_lt hsum64] at h ⊢
-            bv_omega
+              Nat.lt_trans (Nat.mod_lt (wLo.toNat + wHi.toNat) (by decide)) (by decide)
+            have hsh : ((BitVec.setWidth 64 wHi + 1#64) >>> (1 : Nat)).toNat =
+                (wHi.toNat + (1#64).toNat) % 2 ^ 64 / 2 ^ (1 : Nat) := by
+              rw [BitVec.toNat_ushiftRight, BitVec.toNat_add, BitVec.toNat_setWidth,
+                Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt (h32_64 wHi)]
+            rw [Nat.mod_eq_of_lt (h32_64 s.dimacs_cap), Nat.mod_eq_of_lt (h32_64 wHi),
+              Nat.mod_eq_of_lt hsum64, show ((BitVec.setWidth 64 wHi + 1) >>> OfNat.ofNat 1).toNat =
+                ((BitVec.setWidth 64 wHi + 1#64) >>> (1 : Nat)).toNat from rfl, hsh] at h
+            exact h
           have h4raw : ¬ s.new_len.toNat ≤ (nCut.toNat + nCone.toNat) % 2 ^ 64 := by
-            rw [← hnl5]; bv_omega
+            have h' : ¬ s5.new_len.toNat % 2 ^ 64 ≤ (nCut.toNat + nCone.toNat) % 2 ^ 64 := by
+              assumption
+            rw [Nat.mod_eq_of_lt (Nat.lt_trans s5.new_len.isLt (by decide)), hnl5] at h'
+            exact h'
           obtain ⟨hwHi1, hwLo128, hwHi128, hwTot128, hcutConeLt, hneedLe⟩ :=
             aux_unpack_bounds (wLo := wLo) (wHi := wHi) (nCut := nCut) (nCone := nCone)
               (nAux := nAux) hnewCapBd hnewLeCap hnew1 (by assumption) (by assumption)
               (by assumption) (by assumption) h4raw h5raw
-          have hwSumEq : (wLo + wHi).toNat = wLo.toNat + wHi.toNat := by bv_omega
-          have haigTotBd : 1 + nCut.toNat + nCone.toNat + nAux.toNat < 2 ^ 31 := by
-            have := s.dimacs_cap.isLt; omega
+          have hwSumEq : (wLo + wHi).toNat = wLo.toNat + wHi.toNat := by
+            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hwTot128 (by decide))]
+          have haigTotBd : 1 + nCut.toNat + nCone.toNat + nAux.toNat < 2 ^ 31 :=
+            aux_dim_aig_lt31 hneedLe s.dimacs_cap.isLt
           have hdimLen5 : b.dimBs.length = s.dimacs_cap.toNat :=
             hex.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
           have hlayL2n : b.l2n.length = s.new_cap.toNat :=
@@ -425,11 +586,11 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
               v ≠ cecNone32 → v.toNat < s.new_len.toNat := by
             intro nd v hnd hv hneV
             have hlt := conePartialMap_lookup_v_lt hconeInv.2.2.1 s.new_cap.isLt hnd hv hneV
-            have := hconeInv.2.2.1.2.2.1; omega
+            exact Nat.lt_of_lt_of_le hlt hconeInv.2.2.1.2.2.1
           -- Step 5: cec_art_read_aux
           apply wp_aux_read_aux_step hReadAux hcx hs80
             (bv64_gen_aig_ptr_eq hdimBufEq hwHi128 hwTot128 hwSumEq) hstr8 hnv2Eq
-            (by rw [haig1L, hnv2Eq]) (by omega) hm9
+            (by rw [haig1L, hnv2Eq]) (hnv2Eq.symm ▸ haigTotBd) hm9
           intro okA nvTot s9 aig2 m10 hs90 hstr9 haig2L hokA hm10; clear hm9
           apply wp_jnz_bool
           · intro _
@@ -472,74 +633,88 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
               (by rw [haig2L, hnv2Eq]) htailL hneedLe hm13 hQ)
           intro hokTt
           have htgtsOk := hokT hokTt
-          have hm13Unf := artGenWorkMem_unfold_desc hcx hdimBufEq hm13
+          unfold artGenWorkMem arAigDescMem cecHybExtraMem cecHybDescMem at hm13
+          rw [← hcx, cecCtxMem_eq_At,
+            show (toCecCtx s11).At cxPtr = (toCecCtx s11).toBytes.At cxPtr from rfl,
+            ← hdimBufEq] at hm13
+          have hm13Unf := aux_work_unpack hm13
           clear hm13
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              -- Step 9: arisca_full_solve_and_check_aig
-              refine wp_art_gen_arisca_step (nAnds := nCone.toNat + nAux.toNat)
-                (b := b) (probBs := probBs) (hintsBs := hintsBs)
-                (hdPtr := hdPtr) (memBase := memBase) (memCap := memCap)
-                (sub := b.sub) (n2l := n2l3) (l2n := l2n2) (cone := cone1)
-                (pairs := pairs1) (olit := olit1) (tgts := tgts1) (aig := aig2)
-                (tgtsPad := tgtsPad) (dimTail := dimTail)
-                (wPairs := wHi.toNat) (wOlit := wLo.toNat + wHi.toNat)
-                (nAig := 1 + nCut.toNat + nCone.toNat + nAux.toNat) (R := R)
-                (M_bv := nCut + nCone + nAux) (nCut := nCut)
-                (A_bv := nCone + nAux) (O_bv := 2#32 * (wLo + wHi))
-                (aigVal := s5.dimacs_buf + 32#64 + 8#64 * wHi.setWidth 64 +
-                  8#64 * (wLo + wHi).setWidth 64 +
-                  ((wHi.setWidth 64 + 1#64) >>> 1) * 8#64)
-                (olitVal := s5.dimacs_buf + 32#64 + 8#64 * wHi.setWidth 64)
-                hArisca ?_ hdimBufEq rfl (by rw [hs110]) rfl rfl rfl
-                (bv64_gen_aig_ptr_eq hdimBufEq hwHi128 hwTot128 hwSumEq)
-                (bv64_olit_ptr_eq hdimBufEq hwHi128)
-                (by rw [haig2L, hnv2Eq]; omega) ho1L
-                (by bv_omega) (by bv_omega) (by bv_omega) ?_
-              · unfold artGenWorkMem arAigDescMem cecHybExtraMem cecHybDescMem
-                rw [← hcx, cecCtxMem_eq_At, ← hdimBufEq]
-                framecalc
-              intro ret m14 hret hm14
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                  exact art_gen_exit_clean false hex hs110
-                    (by rw [hs110]; exact hex.1.2.2.2.2.1) (by rw [hs110]; exact hex.2.1)
-                    hclr3 hl2n2L hcone1L hstr11 hne hp1L ho1L ht1L hpadL
-                    (by rw [haig2L, hnv2Eq]) htailL hneedLe hm14 hQ
-                · ftactic =>
-                  have haig2Pre :
-                      aig2.take (1 + nCut.toNat + nCone.toNat) =
-                        (aig1.take (1 + nCut.toNat + nCone.toNat)).take
-                          (1 + nCut.toNat + nCone.toNat) := by
-                    have h1 := hauxOk.2.1; rw [hnv2Eq] at h1
-                    rw [h1, List.take_take, Nat.min_self]
-                  have hauxGates : ∀ j, j < nAux.toNat →
-                      let g := decodeGate64 (aig2[1 + nCut.toNat + nCone.toNat + j]?.getD 0#64)
-                      (g.1 >>> 1).toNat < 1 + nCut.toNat + nCone.toNat + j ∧
-                      (g.2 >>> 1).toNat < 1 + nCut.toNat + nCone.toNat + j := by
-                    intro j hj; have h1 := hauxOk.2.2 j hj; rwa [hnv2Eq] at h1
-                  have hmiter := cut_aux_miter_sound hconeInv (by rw [haig2L, hnv2Eq])
-                    haig2Pre hauxGates hp1L ho1L holitMap.1 holitMap.2 (hret (by assumption))
-                  have hequiv : ∀ j, j < wHi.toNat → ∃ l r,
-                      pairs1[j]? = some l ∧ pairs1[wHi.toNat + j]? = some r ∧
-                      r.toNat / 2 < s.new_len.toNat ∧
-                      ∀ ρ : Nat → Bool,
-                        ng.evalLit ρ (UInt32.ofBitVec l) = ng.evalLit ρ (UInt32.ofBitVec r) := by
-                    intro j hj
-                    obtain ⟨l, r, hpl, hpr, hev⟩ := hmiter j hj
-                    obtain ⟨r', hpr', hrBd⟩ := hpairsBd (wHi.toNat + j) (by omega)
-                    rw [Option.some.inj (hpr'.symm.trans hpr)] at hrBd
-                    exact ⟨l, r, hpl, hpr, hrBd, hev⟩
-                  -- Step 10: cec_art_commit
-                  apply wp_art_gen_commit_step hCommit hcx hs110
-                    (bv64_pairs_ptr_eq hdimBufEq)
-                    (bv64_gen_tgts_ptr_eq hdimBufEq hwHi128 hwTot128 hwSumEq) hwHi128
-                    hex.1.2.2.1.2.2.1 hex.1.2.2.2.2.1 hex.2.1 htgtsOk hp1L hequiv hm14
-                  intro sub1 m15 hsub1 hsok1 hm15
-                  exact wp_ret_imm (art_gen_exit_clean true hex hs110 hsub1 hsok1
-                    hclr3 hl2n2L hcone1L hstr11 hne hp1L ho1L ht1L
-                    hpadL (by rw [haig2L, hnv2Eq]) htailL hneedLe hm15 hQ)
+          refine wp_aux_fill_desc
+            (aigPtr := s5.dimacs_buf + 32#64 + 8#64 * wHi.setWidth 64 +
+              8#64 * (wLo + wHi).setWidth 64 +
+              ((wHi.setWidth 64 + 1#64) >>> 1) * 8#64)
+            (olitPtr := s5.dimacs_buf + 32#64 + 8#64 * wHi.setWidth 64)
+            hm13Unf fun m13F hmF => ?_
+          have ⟨hcc32, hcca32, hca32, haigAssoc⟩ := aux_add3_lt32 haigTotBd
+          -- Step 9: arisca_full_solve_and_check_aig
+          refine wp_art_gen_arisca_step (nAnds := nCone.toNat + nAux.toNat)
+            (b := b) (probBs := probBs) (hintsBs := hintsBs)
+            (hdPtr := hdPtr) (memBase := memBase) (memCap := memCap)
+            (sub := b.sub) (n2l := n2l3) (l2n := l2n2) (cone := cone1)
+            (pairs := pairs1) (olit := olit1) (tgts := tgts1) (aig := aig2)
+            (tgtsPad := tgtsPad) (dimTail := dimTail)
+            (wPairs := wHi.toNat) (wOlit := wLo.toNat + wHi.toNat)
+            (nAig := 1 + nCut.toNat + nCone.toNat + nAux.toNat) (R := R)
+            (M_bv := nCut + nCone + nAux) (nCut := nCut)
+            (A_bv := nCone + nAux) (O_bv := 2#32 * (wLo + wHi))
+            (aigVal := s5.dimacs_buf + 32#64 + 8#64 * wHi.setWidth 64 +
+              8#64 * (wLo + wHi).setWidth 64 +
+              ((wHi.setWidth 64 + 1#64) >>> 1) * 8#64)
+            (olitVal := s5.dimacs_buf + 32#64 + 8#64 * wHi.setWidth 64)
+            hArisca ?_ hdimBufEq rfl (by rw [hs110]) rfl rfl rfl
+            (bv64_gen_aig_ptr_eq hdimBufEq hwHi128 hwTot128 hwSumEq)
+            (bv64_olit_ptr_eq hdimBufEq hwHi128)
+            (by rw [haig2L, hnv2Eq, haigAssoc]) ho1L
+            (by
+              rw [BitVec.toNat_add, BitVec.toNat_add,
+                Nat.mod_eq_of_lt hcc32, Nat.mod_eq_of_lt hcca32, Nat.add_assoc])
+            (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hca32])
+            (by
+              rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl, hwSumEq,
+                Nat.mod_eq_of_lt (aux_mul2_lt32 hwTot128)]) ?_
+          · unfold artGenWorkMem arAigDescMem cecHybExtraMem cecHybDescMem
+            rw [← hcx, cecCtxMem_eq_At,
+              show (toCecCtx s11).At cxPtr = (toCecCtx s11).toBytes.At cxPtr from rfl,
+              ← hdimBufEq]
+            exact aux_work_repack hmF
+          intro ret m14 hret hm14
+          refine wp_aux_cmp_ne20_jnz
+            (fun _ => art_gen_exit_clean false hex hs110
+              (by rw [hs110]; exact hex.1.2.2.2.2.1) (by rw [hs110]; exact hex.2.1)
+              hclr3 hl2n2L hcone1L hstr11 hne hp1L ho1L ht1L hpadL
+              (by rw [haig2L, hnv2Eq]) htailL hneedLe hm14 hQ)
+            (fun hretEq => ?_)
+          have haig2Pre :
+              aig2.take (1 + nCut.toNat + nCone.toNat) =
+                (aig1.take (1 + nCut.toNat + nCone.toNat)).take
+                  (1 + nCut.toNat + nCone.toNat) := by
+            have h1 := hauxOk.2.1; rw [hnv2Eq] at h1
+            rw [h1, List.take_take, Nat.min_self]
+          have hauxGates : ∀ j, j < nAux.toNat →
+              let g := decodeGate64 (aig2[1 + nCut.toNat + nCone.toNat + j]?.getD 0#64)
+              (g.1 >>> 1).toNat < 1 + nCut.toNat + nCone.toNat + j ∧
+              (g.2 >>> 1).toNat < 1 + nCut.toNat + nCone.toNat + j := by
+            intro j hj; have h1 := hauxOk.2.2 j hj; rwa [hnv2Eq] at h1
+          have hmiter := cut_aux_miter_sound hconeInv (by rw [haig2L, hnv2Eq])
+            haig2Pre hauxGates hp1L ho1L holitMap.1 holitMap.2 (hret hretEq)
+          have hequiv : ∀ j, j < wHi.toNat → ∃ l r,
+              pairs1[j]? = some l ∧ pairs1[wHi.toNat + j]? = some r ∧
+              r.toNat / 2 < s.new_len.toNat ∧
+              ∀ ρ : Nat → Bool,
+                ng.evalLit ρ (UInt32.ofBitVec l) = ng.evalLit ρ (UInt32.ofBitVec r) := by
+            intro j hj
+            obtain ⟨l, r, hpl, hpr, hev⟩ := hmiter j hj
+            obtain ⟨r', hpr', hrBd⟩ := hpairsBd (wHi.toNat + j) (by omega)
+            rw [Option.some.inj (hpr'.symm.trans hpr)] at hrBd
+            exact ⟨l, r, hpl, hpr, hrBd, hev⟩
+          -- Step 10: cec_art_commit
+          apply wp_art_gen_commit_step hCommit hcx hs110
+            (bv64_pairs_ptr_eq hdimBufEq)
+            (bv64_gen_tgts_ptr_eq hdimBufEq hwHi128 hwTot128 hwSumEq) hwHi128
+            hex.1.2.2.1.2.2.1 hex.1.2.2.2.2.1 hex.2.1 htgtsOk hp1L hequiv hm14
+          intro sub1 m15 hsub1 hsok1 hm15
+          exact wp_ret_imm (art_gen_exit_clean true hex hs110 hsub1 hsok1
+            hclr3 hl2n2L hcone1L hstr11 hne hp1L ho1L ht1L
+            hpadL (by rw [haig2L, hnv2Eq]) htailL hneedLe hm15 hQ)
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

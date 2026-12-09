@@ -42,6 +42,9 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Bitblast.Ref
 
+private theorem pph_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
 public theorem wp_next_u32_prob {Γ : Env}
     (hNext : ∀ xs m Q X, cecNextU32Spec xs m Q X →
       Γ "cec_next_u32" [i64] [.bool, i32] xs m Q X)
@@ -83,7 +86,7 @@ public theorem wp_next_u32_prob {Γ : Env}
   apply hNext
   simp only [vals, Arg.val]
   refine ⟨s, probBs, bytesMem (cxPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆ R,
-    hge, hpend, by framecalc using hm, ?_⟩
+    hge, hpend, by dsimp only [s]; exact pph_sep_of_eq hm (by ac_rfl), ?_⟩
   by_cases hrem : s.pos_ptr.toNat ≤ s.prob_end.toNat ∧ 4 ≤ s.prob_end.toNat - s.pos_ptr.toNat
   · simp only [hrem]
     intro m' hm'
@@ -98,7 +101,8 @@ public theorem wp_next_u32_prob {Γ : Env}
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_add_mod, Nat.add_mod_mod]
     rw [hoff]
     rw [hadd4] at hm'
-    exact hOk m' hk4 (by framecalc using hm')
+    dsimp only [s] at hm'
+    exact hOk m' hk4 (pph_sep_of_eq hm' (by ac_rfl))
   · simp only [hrem, ↓reduceIte]
     exact hFail hm
 
@@ -174,54 +178,23 @@ private theorem cecModelInv_after_gates_outs
       { A := s8.n_pi.toNat, nodes := #[] } outs ∧
     SubstOk orig { A := s8.n_pi.toNat, nodes := #[] }
       (b8.sub.map UInt32.ofBitVec).toArray s10.cur.toNat := by
-  have hpi9 : s9.n_pi = s8.n_pi := by rw [← hs9]
-  have hol9 : s9.orig_len = s8.orig_len := by rw [← hs9]
-  have hpi10 : s10.n_pi = s9.n_pi := by rw [← hs10]
-  have hol10 : s10.orig_len = s9.orig_len := by rw [← hs10]
-  have hnl10 : s10.new_len = s8.new_len := by rw [← hs10, ← hs9]
-  have hnc10 : s10.new_cap = s8.new_cap := by rw [← hs10, ← hs9]
-  have hhc10 : s10.ht_cap = s8.ht_cap := by rw [← hs10, ← hs9]
-  have hcu10 : s10.cur = s8.cur := by rw [← hs10, ← hs9]
-  have horig10 : OrigAigInv s10 origW' orig := by
-    rcases horig9 with ⟨h1, h2, h3, h4, h5, h6⟩
-    exact ⟨h1, by rw [hpi10]; exact h2, by rw [hol10]; exact h3, by rw [hol10]; exact h4,
-      by rw [hol10]; exact h5, fun i hi1 hi2 => by rw [hol10] at hi2; exact h6 i hi1 hi2⟩
+  have horig10 : OrigAigInv s10 origW' orig := by rw [← hs10]; exact horig9
   have hnew10 : NewAigInv s10 b8.newW { A := s8.n_pi.toNat, nodes := #[] } := by
-    rcases hnew8 with ⟨h1, h2, h3, h4, h5, h6, h7⟩
-    exact ⟨h1, by rw [hpi10, hpi9], by rw [hnl10]; exact h3,
-      by rw [hnl10, hnc10]; exact h4, by rw [hnc10]; exact h5, by rw [hnc10]; exact h6,
-      fun i hi1 hi2 => by rw [hnl10] at hi2; exact h7 i hi1 hi2⟩
-  have hht10 : HtInv s10 b8.newW b8.ht := by
-    rcases hht8 with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
-    refine ⟨by rw [hhc10]; exact h1, by rw [hhc10]; exact h2, by rw [hhc10]; exact h3,
-      by rw [hhc10]; exact h4, by rw [hhc10, hnc10]; exact h5,
-      fun sl hsl => by rw [hhc10] at hsl; rw [hpi10, hpi9, hnl10]; exact h6 sl hsl,
-      fun i j hi hj => by rw [hhc10] at hi hj; exact h7 i j hi hj,
-      fun nid hn1 hn2 => by
-        rw [hpi10, hpi9] at hn1; rw [hnl10] at hn2; rw [hhc10]; exact h8 nid hn1 hn2,
-      fun sl idx hsl => by rw [hhc10] at hsl; rw [hhc10]; exact h9 sl idx hsl⟩
-  have hsub10 : SubstInv s10 b8.sub := by
-    rcases hsub8 with ⟨h1, h2, h3, h4, h5, h6⟩
-    refine ⟨by rw [hol10, hol9]; exact h1, by rw [hpi10, hpi9, hcu10]; exact h2,
-      by rw [hcu10, hol10, hol9]; exact h3, h4,
-      fun i hi1 hi2 => by rw [hpi10, hpi9] at hi2; exact h5 i hi1 hi2,
-      fun i hi => by
-        rw [hcu10] at hi; obtain ⟨v, hv, hlt⟩ := h6 i hi
-        exact ⟨v, hv, by rw [hnl10]; exact hlt⟩⟩
-  have hn2l10 : LocalClearInv s10.new_cap.toNat b8.n2l := by
-    rw [hnc10]
-    exact hn2l8
+    rw [← hs10, ← hs9]; exact hnew8
+  have hht10 : HtInv s10 b8.newW b8.ht := by rw [← hs10, ← hs9]; exact hht8
+  have hsub10 : SubstInv s10 b8.sub := by rw [← hs10, ← hs9]; exact hsub8
+  have hn2l10 : LocalClearInv s10.new_cap.toNat b8.n2l := by rw [← hs10, ← hs9]; exact hn2l8
   have hmod10 : CecModelInv s10 { b8 with origW := origW', outW := outW' } orig
       { A := s8.n_pi.toNat, nodes := #[] } outs :=
     ⟨hlay10, horig10, hnew10, hht10, hsub10, hout10, hn2l10⟩
   have hok10 : SubstOk orig { A := s8.n_pi.toNat, nodes := #[] }
       (b8.sub.map UInt32.ofBitVec).toArray s10.cur.toNat := by
-    have hcur10 : s10.cur.toNat = s10.n_pi.toNat + 1 := by
-      rw [hcu10, hpi10, hpi9]; exact hcur8
+    have hpi : s10.n_pi = s8.n_pi := by rw [← hs10, ← hs9]
+    have hcur10 : s10.cur.toNat = s10.n_pi.toNat + 1 := by rw [← hs10, ← hs9]; exact hcur8
     have hnew' : NewAigInv s10 b8.newW { A := s10.n_pi.toNat, nodes := #[] } := by
-      rw [hpi10, hpi9]; exact hnew10
+      rw [hpi]; exact hnew10
     have hsok := substOk_init horig10 hnew' hsub10 hcur10
-    rw [hpi10, hpi9] at hsok
+    rw [hpi] at hsok
     exact hsok
   exact ⟨hmod10, hok10⟩
 
@@ -327,11 +300,8 @@ private theorem wp_parse_problem_gates_outs {Γ : Env}
   apply wp_call_of_spec
   apply hGates
   simp only [vals, Arg.val]
-  have horigLen8 : b8.origW.length = s8.orig_len.toNat := by
-    have hlay8' := hlay8
-    rcases hlay8' with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      hO8, _⟩
-    exact hO8
+  have horigLen8 : b8.origW.length = s8.orig_len.toNat :=
+    hlay8.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   refine ⟨s8, b8.origW, probBs,
     array64 s8.new_aig b8.newW ⋆ array (t := i32) s8.subst b8.sub ⋆
       bytesMem (s8.subst + BitVec.ofNat 64 (4 * s8.orig_len.toNat)) b8.subPad ⋆
@@ -346,43 +316,22 @@ private theorem wp_parse_problem_gates_outs {Γ : Env}
     by rw [hol8]; exact horigMax, ?_, ?_⟩
   · rw [cecArenaMem_eq_parseGates] at hm8Arena
     rw [← hwb8'', hprob8]
-    framecalc using hm8Arena
+    exact pph_sep_of_eq hm8Arena (by ac_rfl)
   · intro okG s9 origW9 m9 horigLen9 hs9 hm9 hOkG
     let b9 : CecBufs := { b8 with origW := origW9 }
     have hlay9 : CecLayoutInv s9 b9 := by
-      have hlay8' := hlay8
-      rcases hlay8' with ⟨_, _, _, _, hspL, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-        _, hNewL', hSubL', hHtL', hOutL', hN2lL', hL2nL', hConeL', hLitsL', hDimL'⟩
-      exact cecLayoutInv_of_eq hlay8 (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9])
-        (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9])
-        (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9])
-        (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9]) (by rw [← hs9])
-        (by rw [← hs9]; exact horigLen9) (by rw [← hs9]; exact hNewL')
-        (by rw [← hs9]; exact hSubL') (by rw [← hs9]; exact hspL)
-        (by rw [← hs9]; exact hHtL') (by rw [← hs9]; exact hOutL')
-        (by rw [← hs9]; exact hN2lL') (by rw [← hs9]; exact hL2nL')
-        (by rw [← hs9]; exact hConeL') hLitsL' (by rw [← hs9]; exact hDimL')
+      rw [← hs9]
+      unfold CecLayoutInv at hlay8 ⊢
+      dsimp only [b9]
+      rw [horigLen9.trans horigLen8.symm]
+      exact hlay8
     have hm9Arena : (cecArenaMem s9 b9 ⋆ bytesMem s.prob_ptr probBs ⋆ R) m9 := by
       rw [cecArenaMem_eq_parseGates]
-      rw [show s9.work_base = cxPtr by rw [← hs9, hwb8''],
-        show s9.orig_aig = s8.orig_aig by rw [← hs9],
-        show s9.new_aig = s8.new_aig by rw [← hs9],
-        show s9.subst = s8.subst by rw [← hs9],
-        show s9.orig_len = s8.orig_len by rw [← hs9],
-        show s9.ht = s8.ht by rw [← hs9],
-        show s9.out_pairs = s8.out_pairs by rw [← hs9],
-        show s9.node_to_local = s8.node_to_local by rw [← hs9],
-        show s9.local_to_node = s8.local_to_node by rw [← hs9],
-        show s9.cone_buf = s8.cone_buf by rw [← hs9],
-        show s9.lits_buf = s8.lits_buf by rw [← hs9],
-        show s9.dimacs_buf = s8.dimacs_buf by rw [← hs9],
-        show s9.sub_work = s8.sub_work by rw [← hs9],
-        show s9.work_end = s8.work_end by rw [← hs9],
-        show s9.kitten_ok = s8.kitten_ok by rw [← hs9],
-        show s9.kitten_max_v = s8.kitten_max_v by rw [← hs9],
-        show s9.kissat_hdr = s8.kissat_hdr by rw [← hs9]]
-      rw [hprob8] at hm9
-      framecalc using hm9
+      rw [hprob8, ← hwb8''] at hm9
+      dsimp only [b9]
+      rw [← hs9] at hm9 ⊢
+      dsimp only at hm9 ⊢
+      exact pph_sep_of_eq hm9 (by ac_rfl)
     by_cases hokG' : okG
     · subst hokG'
       obtain ⟨hstr9, orig, hOrig9, hpGates, hpos9⟩ := hOkG rfl
@@ -395,11 +344,8 @@ private theorem wp_parse_problem_gates_outs {Γ : Env}
           have hwb9 : s9.work_base = cxPtr := by rw [← hs9, hwb8'']
           have hprob9 : s9.prob_ptr = s.prob_ptr := by rw [← hs9, hprob8]
           have hno9 : s9.n_out = s6.n_out := by rw [← hs9, hs8, hs7]
-          have houtLen9 : b9.outW.length = s9.n_out.toNat := by
-            have h9' := hlay9
-            rcases h9' with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-              _, _, _, _, hOut9, _⟩
-            exact hOut9
+          have houtLen9 : b9.outW.length = s9.n_out.toNat :=
+            hlay9.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
           refine ⟨s9, b9.outW, probBs,
             array64 s9.orig_aig b9.origW ⋆ array64 s9.new_aig b9.newW ⋆
               array (t := i32) s9.subst b9.sub ⋆
@@ -415,46 +361,23 @@ private theorem wp_parse_problem_gates_outs {Γ : Env}
             ?_, ?_⟩
           · rw [cecArenaMem_eq_parseOuts] at hm9Arena
             rw [← hwb9, hprob9]
-            framecalc using hm9Arena
+            exact pph_sep_of_eq hm9Arena (by ac_rfl)
           · intro okO s10 outW10 m10 houtLen10 hs10 hm10 hOkO
             let b10 : CecBufs := { b9 with outW := outW10 }
             have hlay10 : CecLayoutInv s10 b10 := by
-              have h9' := hlay9
-              rcases h9' with ⟨_, _, _, _, hspL, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-                _, hOrig9L, hNew9L, hSub9L, hHt9L, _, hN2l9L, hL2n9L, hCone9L, hLits9L,
-                hDim9L⟩
-              exact cecLayoutInv_of_eq hlay9 (by rw [← hs10]) (by rw [← hs10])
-                (by rw [← hs10]) (by rw [← hs10]) (by rw [← hs10]) (by rw [← hs10])
-                (by rw [← hs10]) (by rw [← hs10]) (by rw [← hs10]) (by rw [← hs10])
-                (by rw [← hs10]) (by rw [← hs10]) (by rw [← hs10]) (by rw [← hs10])
-                (by rw [← hs10]) (by rw [← hs10]) (by rw [← hs10]) (by rw [← hs10])
-                (by rw [← hs10]; exact hOrig9L) (by rw [← hs10]; exact hNew9L)
-                (by rw [← hs10]; exact hSub9L) (by rw [← hs10]; exact hspL)
-                (by rw [← hs10]; exact hHt9L) (by rw [← hs10]; exact houtLen10)
-                (by rw [← hs10]; exact hN2l9L) (by rw [← hs10]; exact hL2n9L)
-                (by rw [← hs10]; exact hCone9L) hLits9L (by rw [← hs10]; exact hDim9L)
+              rw [← hs10]
+              unfold CecLayoutInv at hlay9 ⊢
+              dsimp only [b10]
+              rw [houtLen10.trans houtLen9.symm]
+              exact hlay9
             have hm10Arena :
                 (cecArenaMem s10 b10 ⋆ bytesMem s.prob_ptr probBs ⋆ R) m10 := by
-              rw [hprob9] at hm10
+              rw [hprob9, ← hwb9] at hm10
               rw [cecArenaMem_eq_parseOuts]
-              rw [show s10.work_base = cxPtr by rw [← hs10, hwb9],
-                show s10.out_pairs = s9.out_pairs by rw [← hs10],
-                show s10.orig_aig = s9.orig_aig by rw [← hs10],
-                show s10.new_aig = s9.new_aig by rw [← hs10],
-                show s10.subst = s9.subst by rw [← hs10],
-                show s10.orig_len = s9.orig_len by rw [← hs10],
-                show s10.ht = s9.ht by rw [← hs10],
-                show s10.node_to_local = s9.node_to_local by rw [← hs10],
-                show s10.local_to_node = s9.local_to_node by rw [← hs10],
-                show s10.cone_buf = s9.cone_buf by rw [← hs10],
-                show s10.lits_buf = s9.lits_buf by rw [← hs10],
-                show s10.dimacs_buf = s9.dimacs_buf by rw [← hs10],
-                show s10.sub_work = s9.sub_work by rw [← hs10],
-                show s10.work_end = s9.work_end by rw [← hs10],
-                show s10.kitten_ok = s9.kitten_ok by rw [← hs10],
-                show s10.kitten_max_v = s9.kitten_max_v by rw [← hs10],
-                show s10.kissat_hdr = s9.kissat_hdr by rw [← hs10]]
-              framecalc using hm10
+              dsimp only [b10]
+              rw [← hs10] at hm10 ⊢
+              dsimp only at hm10 ⊢
+              exact pph_sep_of_eq hm10 (by ac_rfl)
             sym =>
               fsteps
               ftactic =>
@@ -652,7 +575,7 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
   apply hLay
   simp only [vals, Arg.val]
   refine ⟨s6, tailBs, bytesMem s.prob_ptr probBs ⋆ R, hcx6, hwb8_6, htail6, hk6,
-    ⟨horigSum, horigMax⟩, hncAlign, hncBd, houtBd, by framecalc using hm, ?_⟩
+    ⟨horigSum, horigMax⟩, hncAlign, hncBd, houtBd, pph_sep_of_eq hm (by ac_rfl), ?_⟩
   intro okLay s7 b7 m7 hLayOut
   by_cases hokL : okLay
   · subst hokL
@@ -667,9 +590,11 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
         have hpi7 : s7.n_pi = s6.n_pi := by rw [hs7]
         have hol7 : s7.orig_len = s6.orig_len := by rw [hs7]
         have hnc7 : s7.new_cap = s6.new_cap := by rw [hs7]
-        have hlay7' := hlay7
-        rcases hlay7' with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-          _, hNewL, hSubL, hHtL, _, hN2lL, _, _, _, _⟩
+        have hL7 := hlay7.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+        have hNewL : b7.newW.length = s7.new_cap.toNat := hL7.2.1
+        have hSubL : b7.sub.length = s7.orig_len.toNat := hL7.2.2.1
+        have hHtL : b7.ht.length = s7.ht_cap.toNat := hL7.2.2.2.1
+        have hN2lL : b7.n2l.length = s7.new_cap.toNat := hL7.2.2.2.2.2.1
         apply wp_call_of_spec
         apply hTab
         simp only [vals, Arg.val]
@@ -686,57 +611,28 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
           by rw [hnc7]; exact hncBd, ⟨hNewL, hSubL⟩, ⟨hHtL, hN2lL⟩, ⟨hhtLo, hhtHi⟩, hht2, hhtPow,
           ?_, ?_⟩
         · rw [cecArenaMem_eq_initTables] at hm7
-          framecalc using hm7
+          rw [hc7] at hm7
+          exact pph_sep_of_eq hm7 (by ac_rfl)
         · dsimp only
           intro s8 sub8 ht8 n2l8 m8 hNew8 hHt8 hSub8 hn2l8 hs8 hm8
           let b8 : CecBufs := { b7 with sub := sub8, ht := ht8, n2l := n2l8 }
           have hlay8 : CecLayoutInv s8 b8 := by
-            have hw : s8.work_base = s7.work_base := by rw [hs8]
-            have hwe : s8.work_end = s7.work_end := by rw [hs8]
-            have hol : s8.orig_len = s7.orig_len := by rw [hs8]
-            have hnc : s8.new_cap = s7.new_cap := by rw [hs8]
-            have hhc : s8.ht_cap = s7.ht_cap := by rw [hs8]
-            have hdc : s8.dimacs_cap = s7.dimacs_cap := by rw [hs8]
-            have hno : s8.n_out = s7.n_out := by rw [hs8]
-            have hoa : s8.orig_aig = s7.orig_aig := by rw [hs8]
-            have hna : s8.new_aig = s7.new_aig := by rw [hs8]
-            have hsu : s8.subst = s7.subst := by rw [hs8]
-            have hh : s8.ht = s7.ht := by rw [hs8]
-            have hou : s8.out_pairs = s7.out_pairs := by rw [hs8]
-            have hn2 : s8.node_to_local = s7.node_to_local := by rw [hs8]
-            have hl2 : s8.local_to_node = s7.local_to_node := by rw [hs8]
-            have hcb : s8.cone_buf = s7.cone_buf := by rw [hs8]
-            have hlb : s8.lits_buf = s7.lits_buf := by rw [hs8]
-            have hdb : s8.dimacs_buf = s7.dimacs_buf := by rw [hs8]
-            have hsw : s8.sub_work = s7.sub_work := by rw [hs8]
-            have hlay7'' := hlay7
-            rcases hlay7'' with ⟨_, _, _, _, hspL, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-              hOrigL, hNewL', _, _, hOutL, _, hL2nL, hConeL, hLitsL, hDimL⟩
-            exact cecLayoutInv_of_eq hlay7 hw hwe hol hnc hhc hdc hno hoa hna hsu hh hou hn2 hl2 hcb
-              hlb hdb hsw (by rw [hol]; exact hOrigL) (by rw [hnc]; exact hNewL')
-              hSub8.1 (by rw [hol]; exact hspL)
-              hHt8.1 (by rw [hno]; exact hOutL)
-              (by rw [hnc]; exact hn2l8.1) (by rw [hnc]; exact hL2nL)
-              (by rw [hnc]; exact hConeL) hLitsL (by rw [hdc]; exact hDimL)
+            have hsub8L : sub8.length = s7.orig_len.toNat := by
+              have h := hSub8.1; rw [hs8] at h; exact h
+            have hht8L : ht8.length = s7.ht_cap.toNat := by
+              have h := hHt8.1; rw [hs8] at h; exact h
+            rw [hs8]
+            unfold CecLayoutInv at hlay7 ⊢
+            dsimp only [b8]
+            rw [hsub8L.trans hSubL.symm, hht8L.trans hHtL.symm, hn2l8.1.trans hN2lL.symm]
+            exact hlay7
           have hm8Arena : (cecArenaMem s8 b8 ⋆ bytesMem s.prob_ptr probBs ⋆ R) m8 := by
-            have hk8 : s8.kitten_ok = s7.kitten_ok := by rw [hs8]
-            have hkm8 : s8.kitten_max_v = s7.kitten_max_v := by rw [hs8]
-            have hkh8 : s8.kissat_hdr = s7.kissat_hdr := by rw [hs8]
-            have hwb8' : s8.work_base = cxPtr := by rw [hs8, hc7]
             rw [cecArenaMem_eq_initTables]
-            rw [hwb8', show s8.new_aig = s7.new_aig by rw [hs8],
-              show s8.subst = s7.subst by rw [hs8], show s8.ht = s7.ht by rw [hs8],
-              show s8.node_to_local = s7.node_to_local by rw [hs8],
-              show s8.orig_aig = s7.orig_aig by rw [hs8],
-              show s8.orig_len = s7.orig_len by rw [hs8],
-              show s8.out_pairs = s7.out_pairs by rw [hs8],
-              show s8.local_to_node = s7.local_to_node by rw [hs8],
-              show s8.cone_buf = s7.cone_buf by rw [hs8],
-              show s8.lits_buf = s7.lits_buf by rw [hs8],
-              show s8.dimacs_buf = s7.dimacs_buf by rw [hs8],
-              show s8.sub_work = s7.sub_work by rw [hs8],
-              show s8.work_end = s7.work_end by rw [hs8], hk8, hkm8, hkh8]
-            framecalc using hm8
+            rw [← hc7] at hm8
+            dsimp only [b8]
+            rw [hs8] at hm8 ⊢
+            dsimp only at hm8 ⊢
+            exact pph_sep_of_eq hm8 (by ac_rfl)
           exact wp_parse_problem_gates_outs hGates hOuts hQ hs6 hcx hcx6 hpend h20 hmHdr
             hnPiEq hnGatesEq hnOutEq horigSum horigMax (by omega) houtBd hs7 hc7 hpi7 hol7 hs8
             hlay8 (by rw [show s8.n_pi = s7.n_pi by rw [hs8]]; exact hNew8) hHt8 hSub8
@@ -756,11 +652,10 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
         have h7he : s7.hints_end = s.hints_end := by rw [hs7, hs6]
         rw [hcx] at hm7
         obtain ⟨rawW, hrl, hrm⟩ := cecCtx_tail_collapse hcap hm7
-        rw [← h7base] at hrm
         let bDummy : CecBufs := ⟨[], [], [], [], [], [], [], [], [], [], []⟩
         exact hQ false s7 bDummy m7 (fun h => by cases h)
           (fun _ => ⟨h7base, h7end, h7pp, h7pe, h7hp, h7he, rawW, hrl,
-            by framecalc using hrm⟩)
+            pph_sep_of_eq hrm (by ac_rfl)⟩)
 
 public theorem wp_parse_hdr_store4 {Γ : Env}
     {cxPtr : BitVec 64} {s5 s5d : CecCtxState} {tailBs probBs : List UInt8}

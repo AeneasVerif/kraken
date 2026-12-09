@@ -78,6 +78,79 @@ private theorem evalSimNode_gate_step {ng : Aig} {n2l l2n : List (BitVec 32)}
   have h1' : v1.toNat < nCut + i + 1 := by omega
   simp only [h0', h1', ↓reduceDIte]
 
+private theorem bv32_add1_lt_ck {x n : BitVec 32} (h : x.toNat < n.toNat) :
+    (x + 1).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
+
+private theorem bv32_add_1_nCut_i {nCut i nCone newLen : BitVec 32}
+    (hi : i.toNat < nCone.toNat) (hbd : 1 + nCut.toNat + nCone.toNat ≤ newLen.toNat) :
+    (1 + nCut + i).toNat = 1 + nCut.toNat + i.toNat := by
+  have hlt := newLen.isLt
+  have h1 : (1 + nCut).toNat = 1 + nCut.toNat := by
+    rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
+
+private theorem bv32_add_1_j {j nCut nCone newLen : BitVec 32}
+    (hj : j.toNat < nCut.toNat) (hbd : 1 + nCut.toNat + nCone.toNat ≤ newLen.toNat) :
+    (1 + j).toNat = 1 + j.toNat := by
+  have hlt := newLen.isLt
+  have _ := hbd
+  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+
+private theorem ck_sub_succ_lt {i n : Nat} (h : i < n) : n - (i + 1) < n - i := by omega
+private theorem ck_lt_prev {v a i : Nat} (h1 : v < a + (i + 1)) (h2 : v ≠ a + i) : v < a + i := by
+  omega
+private theorem ck_lt_prev_u {u j : Nat} (h1 : u < j + 1) (h2 : u ≠ j) : u < j := by omega
+private theorem ck_zero_ne_add1 (j : Nat) : 0 ≠ 1 + j := by omega
+private theorem ck_add1_ne_add1 {u j : Nat} (h : u ≠ j) : 1 + u ≠ 1 + j := by omega
+private theorem ck_pos_add3 (a b : Nat) : 0 < 1 + a + b := by omega
+private theorem ck_add1_lt_add3 {j a b : Nat} (hj : j < a) : 1 + j < 1 + a + b := by omega
+private theorem ck_add3_lt_add3 {a i b : Nat} (hi : i < b) : 1 + a + i < 1 + a + b := by omega
+private theorem ck_lt_of_lt_add3 {v a i b : Nat} (hv : v < 1 + a + i) (hi : i < b) :
+    v < 1 + a + b := by omega
+private theorem ck_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
+private theorem ck_lt_zero_false {u : Nat} (h : u < BitVec.toNat (0 : BitVec 32)) : False := by
+  rw [show (0 : BitVec 32).toNat = 0 from rfl] at h; exact Nat.not_lt_zero u h
+private theorem ck_add_zero_lt {v a : Nat} (h : v < a + BitVec.toNat (0 : BitVec 32)) : v < a := by
+  rw [show (0 : BitVec 32).toNat = 0 from rfl, Nat.add_zero] at h; exact h
+private theorem ck_succ_lt_of_lt {u n : Nat} (h : u + 1 < 1 + n) : u < n := by omega
+
+private theorem ck_encodeGate64_lo (l0 l1 : UInt32) :
+    BitVec.setWidth 32 (encodeGate64 l0 l1 &&& 4294967295#64) = l0.toBitVec := by
+  have hmask : ∀ k < 32, (4294967295#64 : BitVec 64).getLsbD k = true :=
+    fun k hk =>
+      (by decide : ∀ j : Fin 32, (4294967295#64 : BitVec 64).getLsbD j.1 = true) ⟨k, hk⟩
+  have h1 : BitVec.setWidth 32 (encodeGate64 l0 l1 &&& 4294967295#64) =
+      (encodeGate64 l0 l1).truncate 32 := by
+    apply BitVec.eq_of_getLsbD_eq; intro k hk
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_and,
+      BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth]
+    simp [hk, hmask k hk]
+  rw [h1]
+  exact congrArg (UInt32.toBitVec ∘ Prod.fst) (decodeGate64_encodeGate64 l0 l1)
+
+private theorem ck_encodeGate64_hi (l0 l1 : UInt32) :
+    BitVec.setWidth 32 (encodeGate64 l0 l1 >>> (BitVec.signExtend 64 32#32).toNat) =
+      l1.toBitVec := by
+  rw [show (BitVec.signExtend 64 32#32).toNat = 32 from rfl]
+  exact congrArg (UInt32.toBitVec ∘ Prod.snd) (decodeGate64_encodeGate64 l0 l1)
+
+private theorem ck_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private def simChunkGateRest (cxPtr : BitVec 64) (s : CecCtxState) (nCut nCone : BitVec 32)
+    (tailBs : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  cecCtxMem cxPtr s ⋆
+    bytesMem (s.dimacs_buf + BitVec.ofNat 64 (8 * (1 + nCut.toNat + nCone.toNat))) tailBs ⋆ R
+
+private def simChunkCutRest (cxPtr : BitVec 64) (s : CecCtxState) (newW : List (BitVec 64))
+    (n2l cone : List (BitVec 32)) (nCut nCone : BitVec 32)
+    (tailBs : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
+    array (t := i32) s.cone_buf cone ⋆
+    bytesMem (s.dimacs_buf + BitVec.ofNat 64 (8 * (1 + nCut.toNat + nCone.toNat))) tailBs ⋆ R
+
 private theorem wp_sim_mask64 {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (lit : BitVec 32) (m : Mem 64) (k : Tup Val [i64] → Expr Val Cont [.bool])
     (hk : wp Γ Q X
@@ -120,7 +193,7 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (R : Mem 64 → Prop) (m0 : Mem 64)
     (_hcut : nCut.toNat ≤ cecSimMaxCutNat)
     (hnvBound : 1 + nCut.toNat + nCone.toNat ≤ s.new_len.toNat)
-    (hdimFit : dimBs.length ≤ 2 ^ 64)
+    (_hdimFit : dimBs.length ≤ 2 ^ 64)
     (_hlhsLt : (lhs >>> 1).toNat < s.new_len.toNat)
     (_hrhsLt : (rhs >>> 1).toNat < s.new_len.toNat)
     (haig : NewAigInv s newW ng)
@@ -164,17 +237,16 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (∀ v, v < 1 + nCut.toNat + st.1.toNat → ∀ b, b < 64 →
           (valsL[v]?.getD 0#64).getLsbD b =
             evalSimNode ng n2l l2n nCut.toNat (chunk.toNat * 64 + b) v) ∧
-        (cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆
-          array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.cone_buf cone ⋆
-          array64 s.dimacs_buf valsL ⋆
-          bytesMem (s.dimacs_buf + BitVec.ofNat 64 (8 * (1 + nCut.toNat + nCone.toNat)))
-            tailBs ⋆ R) ml)
+        (array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
+          array (t := i32) s.cone_buf cone ⋆ array64 s.dimacs_buf valsL ⋆
+          simChunkGateRest cxPtr s nCut nCone tailBs R) ml)
       (R := emp)
     · fsteps
       · tactic => exact Nat.zero_le _
       · tactic =>
           rw [Std.ExtHashMap.sep_emp]
-          exact ⟨vals0, hvals0Len, fun v hv => hbase v (by bv_omega), hm0⟩
+          refine ⟨vals0, hvals0Len, fun v hv => hbase v (ck_add_zero_lt hv), ?_⟩
+          unfold simChunkGateRest; exact ck_sep_of_eq hm0 (by ac_rfl)
     · tactic =>
         rename_i st ml hiLe hmem ih
         rcases st with ⟨i, ⟨⟩⟩
@@ -184,25 +256,16 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
         sym =>
           fsteps_nogrp
           · tactic =>
-              have hiLt : i.toNat < nCone.toNat := by bv_omega
+              have hiLt : i.toNat < nCone.toNat := ‹i.toNat < nCone.toNat›
               obtain ⟨nd, gate, v0, v1, hconeI, hndA, hndLen, hlk, hngGate, hv0, hv0Lt, hv1,
                 hv1Lt⟩ := hsim.gates_ok i.toNat hiLt
               have hndConeLen : i.toNat < cone.length :=
                 (List.getElem?_eq_some_iff.mp hconeI).1
-              have hndNewLen : nd.toNat < s.new_len.toNat := by
-                have := haig.2.2.1; omega
+              have hndNewLen : nd.toNat < s.new_len.toNat := haig.2.2.1.symm ▸ hndLen
               obtain ⟨g, hg, hnewW, _⟩ := haig.2.2.2.2.2.2 nd.toNat hndA hndNewLen
-              rw [show nd.toNat - (ng.A + 1) = nd.toNat - (ng.A + 1) from rfl, hngGate] at hg
+              rw [hngGate] at hg
               have hgEq : g = gate := Option.some.inj hg.symm
               rw [hgEq] at hnewW
-              have hl0Eq : UInt32.ofBitVec
-                  (BitVec.truncate 32 (newW[nd.toNat]?.getD 0#64)) = gate.1 := by
-                rw [hnewW, Option.getD_some]
-                exact (Prod.ext_iff.mp (decodeGate64_encodeGate64 gate.1 gate.2)).1
-              have hl1Eq : UInt32.ofBitVec
-                  (BitVec.truncate 32 (newW[nd.toNat]?.getD 0#64 >>> 32)) = gate.2 := by
-                rw [hnewW, Option.getD_some]
-                exact (Prod.ext_iff.mp (decodeGate64_encodeGate64 gate.1 gate.2)).2
               have hconeAt : cone[i.toNat]'hndConeLen = nd :=
                 Option.some.inj (by rw [← List.getElem?_eq_getElem hndConeLen, hconeI])
               have hndNewW : nd.toNat < newW.length := (List.getElem?_eq_some_iff.mp hnewW).1
@@ -223,27 +286,11 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hl0Val : BitVec.setWidth 32
                       (newW[(cone[i.toNat]'hndConeLen).toNat]'hconeNewW &&& 4294967295#64) =
                       gate.1.toBitVec := by
-                    have hmask : ∀ k < 32, (4294967295#64 : BitVec 64).getLsbD k = true :=
-                      fun k hk =>
-                        (by decide : ∀ j : Fin 32,
-                          (4294967295#64 : BitVec 64).getLsbD j.1 = true) ⟨k, hk⟩
-                    have h1 : BitVec.setWidth 32
-                          (encodeGate64 gate.1 gate.2 &&& 4294967295#64) =
-                        (encodeGate64 gate.1 gate.2).truncate 32 := by
-                      apply BitVec.eq_of_getLsbD_eq; intro k hk
-                      rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_and,
-                        BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth]
-                      simp [hk, hmask k hk]
-                    have h2 := congrArg (UInt32.toBitVec ∘ Prod.fst)
-                      (decodeGate64_encodeGate64 gate.1 gate.2)
-                    rw [hnewAt, h1]; exact h2
+                    rw [hnewAt]; exact ck_encodeGate64_lo gate.1 gate.2
                   have hl1Val : BitVec.setWidth 32
                       (newW[(cone[i.toNat]'hndConeLen).toNat]'hconeNewW >>>
                         (BitVec.signExtend 64 32#32).toNat) = gate.2.toBitVec := by
-                    have h2 := congrArg (UInt32.toBitVec ∘ Prod.snd)
-                      (decodeGate64_encodeGate64 gate.1 gate.2)
-                    rw [hnewAt, show (BitVec.signExtend 64 32#32).toNat = 32 from rfl]
-                    exact h2
+                    rw [hnewAt]; exact ck_encodeGate64_hi gate.1 gate.2
                   have hl0Div : (gate.1 >>> 1).toNat < n2l.length :=
                     (List.getElem?_eq_some_iff.mp hv0).1
                   have hl1Div : (gate.2 >>> 1).toNat < n2l.length :=
@@ -265,7 +312,7 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     have h : n2l[(gate.1 >>> 1).toNat]'hl0Div = v0 :=
                       Option.some.inj (by rw [← List.getElem?_eq_getElem hl0Div, hv0])
                     change n2l[(gate.1 >>> 1).toNat].toNat < valsL.length
-                    rw [h]; omega
+                    rw [h, hvalsLen]; exact ck_lt_of_lt_add3 hv0Lt hiLt
                   have hv1Val : (n2l[((BitVec.setWidth 32
                       (newW[(cone[i.toNat]'hndConeLen).toNat]'hconeNewW >>>
                         (BitVec.signExtend 64 32#32).toNat)) >>> 1).toNat]'hl1N2l).toNat <
@@ -274,17 +321,18 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     have h : n2l[(gate.2 >>> 1).toNat]'hl1Div = v1 :=
                       Option.some.inj (by rw [← List.getElem?_eq_getElem hl1Div, hv1])
                     change n2l[(gate.2 >>> 1).toNat].toNat < valsL.length
-                    rw [h]; omega
-                  have hdstIdx : (1 + nCut + i).toNat = 1 + nCut.toNat + i.toNat := by bv_omega
-                  have hdstLt : (1 + nCut + i).toNat < valsL.length := by omega
+                    rw [h, hvalsLen]; exact ck_lt_of_lt_add3 hv1Lt hiLt
+                  have hdstIdx : (1 + nCut + i).toNat = 1 + nCut.toNat + i.toNat :=
+                    bv32_add_1_nCut_i hiLt hnvBound
+                  have hdstLtNat : 1 + nCut.toNat + i.toNat < valsL.length :=
+                    hvalsLen.symm ▸ ck_add3_lt_add3 hiLt
+                  have hdstLt : (1 + nCut + i).toNat < valsL.length := hdstIdx.symm ▸ hdstLtNat
+                  have hi1 : (i + 1).toNat = i.toNat + 1 := bv32_add1_lt_ck hiLt
                   sym =>
                     fsteps
-                    · tactic => bv_omega
+                    · tactic => rw [hi1]; exact ck_sub_succ_lt hiLt
+                    · tactic => rw [hi1]; exact Nat.succ_le_of_lt hiLt
                     · tactic =>
-                        have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                        rw [hi1]; omega
-                    · tactic =>
-                        have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
                         let l0Bv := BitVec.setWidth 32
                           (newW[(cone[i.toNat]'hndConeLen).toNat]'hconeNewW &&& 4294967295#64)
                         let l1Bv := BitVec.setWidth 32
@@ -301,7 +349,7 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         · intro v hv b hb
                           by_cases hvi : v = 1 + nCut.toNat + i.toNat
                           · subst hvi
-                            rw [List.getElem?_set_self (by omega), Option.getD_some]
+                            rw [List.getElem?_set_self hdstLtNat, Option.getD_some]
                             rw [evalSimNode_gate_step hiLt hlk hngGate hv0 hv0Lt hv1 hv1Lt]
                             have h0ValEq :
                                 valsL[(n2l[(l0Bv >>> 1).toNat]'hl0N2l).toNat]'hv0Val =
@@ -345,10 +393,11 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             have h1v := hvalsOk v1.toNat hv1Lt b hb
                             rw [h0m, h1m, h0v, h1v]
                           · rw [List.getElem?_set_ne (Ne.symm hvi)]
-                            exact hvalsOk v (by omega) b hb
+                            exact hvalsOk v (ck_lt_prev (hi1 ▸ hv) hvi) b hb
                         · rw [← hdstIdx]; framecalc
           · tactic =>
-              have hiEq : i.toNat = nCone.toNat := by bv_omega
+              have hiEq : i.toNat = nCone.toNat :=
+                ck_eq_of_le_not_lt hiLe ‹¬ i.toNat < nCone.toNat›
               rw [hiEq] at hvalsOk
               rcases hvl with ⟨vl, hvlEq, hvlNe⟩
               rcases hvr with ⟨vr, hvrEq, hvrNe⟩
@@ -365,11 +414,11 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
               have hlhsIdx : (n2l[(lhs >>> 1).toNat]'hlhsN2l).toNat < valsL.length := by
                 have h : n2l[(lhs >>> 1).toNat]'hlhsN2l = vl :=
                   Option.some.inj (by rw [← List.getElem?_eq_getElem hlhsN2l, hvlEq])
-                rw [h]; omega
+                rw [h, hvalsLen]; exact hvlLt
               have hrhsIdx : (n2l[(rhs >>> 1).toNat]'hrhsN2l).toNat < valsL.length := by
                 have h : n2l[(rhs >>> 1).toNat]'hrhsN2l = vr :=
                   Option.some.inj (by rw [← List.getElem?_eq_getElem hrhsN2l, hvrEq])
-                rw [h]; omega
+                rw [h, hvalsLen]; exact hvrLt
               apply wp_sim_mask64
               dsimp only
               apply wp_sim_mask64
@@ -384,10 +433,10 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆
                         array (t := i32) s.node_to_local n2l ⋆
                         array (t := i32) s.cone_buf cone ⋆ R)) ml := by
-                    framecalc using hml
+                    unfold simChunkGateRest at hml; exact ck_sep_of_eq hml (by ac_rfl)
                   obtain ⟨dimBs', hdimLen', hmJoined⟩ :=
                     dimBs_join_sim hvalsLen htailLen hdimNeed hm_arr
-                  refine hQ _ dimBs' _ hdimLen' (by framecalc using hmJoined) ?_
+                  refine hQ _ dimBs' _ hdimLen' (ck_sep_of_eq hmJoined (by ac_rfl)) ?_
                   intro hok b hb
                   have hbeq :
                       ((valsL[(n2l[(lhs >>> 1).toNat]'hlhsN2l).toNat]'(hlhsIdx)) ^^^ _) =
@@ -435,7 +484,7 @@ public theorem cec_sim_chunk_wp (Γ : Env)
   have hmDim : (bytesMem s.dimacs_buf dimBs ⋆
       (cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆
         array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.cone_buf cone ⋆ R)) m := by
-    framecalc using hm
+    exact ck_sep_of_eq hm (by ac_rfl)
   obtain ⟨vals, tailBs, hvalsLen, htailLen, hmSplit⟩ :=
     dimBs_split_sim hdimNeed hdimFit hmDim
   rw [cecCtxMem_eq_At] at hmSplit
@@ -452,19 +501,17 @@ public theorem cec_sim_chunk_wp (Γ : Env)
         (∀ u, u < st.1.toNat → ∀ b, b < 64 →
           (valsL[1 + u]?.getD 0#64).getLsbD b =
             evalSimNode ng n2l l2n nCut.toNat (chunk.toNat * 64 + b) (1 + u)) ∧
-        (cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆
-          array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.cone_buf cone ⋆
-          array64 s.dimacs_buf valsL ⋆
-          bytesMem (s.dimacs_buf + BitVec.ofNat 64 (8 * (1 + nCut.toNat + nCone.toNat)))
-            tailBs ⋆ R) ml)
+        (array64 s.dimacs_buf valsL ⋆
+          simChunkCutRest cxPtr s newW n2l cone nCut nCone tailBs R) ml)
       (R := emp)
     · fsteps
       · tactic => exact Nat.zero_le _
       · tactic =>
           rw [Std.ExtHashMap.sep_emp]
-          exact ⟨vals.set 0 0#64, by simp [hvalsLen],
-            List.getElem?_set_self (by omega), fun u hu => by bv_omega,
-            by rw [cecCtxMem_eq_At]; framecalc⟩
+          refine ⟨vals.set 0 0#64, by simp [hvalsLen],
+            List.getElem?_set_self (hvalsLen.symm ▸ ck_pos_add3 _ _),
+            fun _ hu => False.elim (ck_lt_zero_false hu), ?_⟩
+          unfold simChunkCutRest; rw [cecCtxMem_eq_At]; framecalc
     · tactic =>
         rename_i st ml hjLe hmem ih
         rcases st with ⟨j, ⟨⟩⟩
@@ -474,36 +521,38 @@ public theorem cec_sim_chunk_wp (Γ : Env)
         sym =>
           fsteps
           · tactic =>
-              have hjLt : j.toNat < nCut.toNat := by bv_omega
+              have hjLt : j.toNat < nCut.toNat := ‹j.toNat < nCut.toNat›
               apply LeanQbe.T.wp_call_of_spec
               apply hCutWord
               simp only [T.vals, Arg.val]
               refine ⟨Nat.lt_of_lt_of_le hjLt hcut, ?_⟩
               intro w hw
-              have h1j : (1 + j).toNat = 1 + j.toNat := by bv_omega
-              have h1jLt : (1 + j).toNat < valsL.length := by omega
+              have h1j : (1 + j).toNat = 1 + j.toNat := bv32_add_1_j hjLt hnvBound
+              have h1jLtNat : 1 + j.toNat < valsL.length :=
+                hvalsL.symm ▸ ck_add1_lt_add3 hjLt
+              have h1jLt : (1 + j).toNat < valsL.length := h1j.symm ▸ h1jLtNat
+              have hj1 : (j + 1).toNat = j.toNat + 1 := bv32_add1_lt_ck hjLt
               sym =>
                 fsteps
-                · tactic => bv_omega
+                · tactic => rw [hj1]; exact ck_sub_succ_lt hjLt
+                · tactic => rw [hj1]; exact Nat.succ_le_of_lt hjLt
                 · tactic =>
-                    have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
-                    rw [hj1]; omega
-                · tactic =>
-                    have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
                     rw [Std.ExtHashMap.sep_emp]
                     refine ⟨valsL.set (1 + j.toNat) w, by simp [hvalsL],
-                      by rw [List.getElem?_set_ne (by omega)]; exact hv0Eq, ?_, ?_⟩
+                      by rw [List.getElem?_set_ne (ck_zero_ne_add1 j.toNat).symm]; exact hv0Eq,
+                      ?_, ?_⟩
                     · intro u hu b hb
                       by_cases huj : u = j.toNat
                       · subst huj
-                        rw [List.getElem?_set_self (by omega), Option.getD_some,
+                        rw [List.getElem?_set_self h1jLtNat, Option.getD_some,
                           evalSimNode_input hjLt]
                         exact hw b hb
-                      · rw [List.getElem?_set_ne (by omega)]
-                        exact hcuts u (by omega) b hb
+                      · rw [List.getElem?_set_ne (ck_add1_ne_add1 huj).symm]
+                        exact hcuts u (ck_lt_prev_u (hj1 ▸ hu) huj) b hb
                     · rw [← h1j]; framecalc
           · tactic =>
-              have hjEq : j.toNat = nCut.toNat := by bv_omega
+              have hjEq : j.toNat = nCut.toNat :=
+                ck_eq_of_le_not_lt hjLe ‹¬ j.toNat < nCut.toNat›
               rw [hjEq] at hcuts
               have hbase : ∀ v, v < 1 + nCut.toNat → ∀ b, b < 64 →
                   (valsL[v]?.getD 0#64).getLsbD b =
@@ -514,9 +563,15 @@ public theorem cec_sim_chunk_wp (Γ : Env)
                   rw [hv0Eq, Option.getD_some, BitVec.getLsbD_zero, evalSimNode.eq_1]
                 | succ u =>
                   rw [Nat.add_comm u 1]
-                  exact hcuts u (by omega) b hb
+                  exact hcuts u (ck_succ_lt_of_lt hv) b hb
+              have hml' : (cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆
+                  array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.cone_buf cone ⋆
+                  array64 s.dimacs_buf valsL ⋆
+                  bytesMem (s.dimacs_buf + BitVec.ofNat 64 (8 * (1 + nCut.toNat + nCone.toNat)))
+                    tailBs ⋆ R) ml := by
+                unfold simChunkCutRest at hml; exact ck_sep_of_eq hml (by ac_rfl)
               exact wp_sim_chunk_gates cxPtr lhs rhs nCut nCone chunk s newW n2l l2n cone
                 valsL tailBs dimBs ng R ml hcut hnvBound hdimFit hlhsLt hrhsLt haig hconeInv
-                hvl hvr hvalsL htailLen hdimNeed hbase hml hQ
+                hvl hvr hvalsL htailLen hdimNeed hbase hml' hQ
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSim

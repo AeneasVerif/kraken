@@ -28,6 +28,7 @@ Proves `cec_init_kitten_wp` (`Γ`-parametric `Func.wp` soundness for `cec_init_k
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -60,6 +61,9 @@ c0_subexpr! initKittenPostWsExpr from cec_init_kitten_body at
   , letSkip 3, storeSkip 1
   , letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, letSkip 1, loadSkip 1
   , callSkip 1 ]
+
+private theorem ik_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
 
 private def kInitCnf10 : List UInt8 :=
   [112, 32, 99, 110, 102, 32, 49, 32, 48, 10]
@@ -112,6 +116,73 @@ private theorem finish_init_kitten_fail (Q : Post [Ty.bool])
   exact hQ false s' dimBs' m_ret hs'_eq hdim_len hm_out
     (fun h => False.elim (Bool.noConfusion h)) (fun _ => ⟨rfl, rfl⟩)
 
+private theorem ik_sub_ne0 {a b : BitVec 64}
+    (h1 : cecKittenMinAvailNat ≤ a.toNat - b.toNat)
+    (h2 : b.toNat + (a.toNat - b.toNat) < 2 ^ 64) : b + 2304#64 ≠ 0#64 := by
+  have hc : cecKittenMinAvailNat = 524288 := rfl
+  intro hEq
+  have ht := congrArg BitVec.toNat hEq
+  rw [BitVec.toNat_add, show (2304#64 : BitVec 64).toNat = 2304 from rfl,
+    show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht
+  omega
+
+private theorem ik_setWidth32_ofNat64 (n : Nat) :
+    BitVec.setWidth 32 (BitVec.ofNat 64 n) = BitVec.ofNat 32 n := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64)]
+
+private theorem ik_min_3456 {n : Nat} (h : cecKittenMinAvailNat ≤ n) : 3456 ≤ n := by
+  have hc : cecKittenMinAvailNat = 524288 := rfl; omega
+
+private theorem ik_mv32_toNat {mv : Nat} (h : mv ≤ 8192) :
+    (BitVec.ofNat 32 mv).toNat = mv := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+private theorem ik_sub_facts {a b : BitVec 64} (hle : b.toNat ≤ a.toNat) :
+    (a - b).toNat = a.toNat - b.toNat ∧
+    a.toNat - b.toNat ≤ 2 ^ 64 ∧
+    b.toNat + (a.toNat - b.toNat) < 2 ^ 64 := by
+  have := a.isLt
+  refine ⟨by rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle)], by omega, by omega⟩
+
+private theorem ik_min_le_of_not_lt {a b : BitVec 64}
+    (hsub : (a - b).toNat = a.toNat - b.toNat)
+    (hc : ¬ (a - b).toNat < (524288#64 : BitVec 64).toNat) :
+    cecKittenMinAvailNat ≤ a.toNat - b.toNat := by
+  have hc1 : (524288#64 : BitVec 64).toNat = 524288 := rfl
+  have hcm : cecKittenMinAvailNat = 524288 := rfl
+  omega
+
+private theorem ik_dim10_le {cap len : Nat} (h1 : 64 ≤ cap) (h2 : len = cap) : 10 ≤ len := by omega
+
+private theorem ik_dimBs1_len {dimBs : List UInt8} {cap : Nat}
+    (h1 : 64 ≤ cap) (h2 : dimBs.length = cap) :
+    (kInitCnf10 ++ dimBs.drop 10).length = cap := by
+  rw [List.length_append, kInitCnf10_len, List.length_drop, h2]; omega
+
+private theorem ik_dim10_fit {buf cap : Nat} (h1 : 64 ≤ cap) (h2 : buf + cap < 2 ^ 64) :
+    buf + kInitCnf10.length < 2 ^ 64 := by
+  rw [kInitCnf10_len]; omega
+
+private def ikPostWsRest (s : CecCtxState) (dimBs : List UInt8) (hdrExt : List (BitVec 64))
+    (h : FullHdr) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  bytes (s.sub_work + 2304#64) (h.toBytes.take 928) ⋆
+    bytes ((s.sub_work + 2304#64) + 936#64) (h.toBytes.drop 936) ⋆
+    bytes s.dimacs_buf kInitCnf10 ⋆ array64 s.sub_work hdrExt ⋆
+    region ((s.sub_work + 2304#64) + 1152#64) ((s.work_end - s.sub_work).toNat - 3456) ⋆
+    bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R
+
+private def ikCtxRest (s : CecCtxState) (dimBs : List UInt8) (R : Mem 64 → Prop) :
+    Mem 64 → Prop :=
+  bytesMem s.dimacs_buf dimBs ⋆
+    cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R
+
+private def ikWsRest (cxPtr : Val i64) (s : CecCtxState) (dimBs : List UInt8)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
+    bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R
+
 private theorem wp_init_kitten_postWs (Γ : Env)
     (hMaxVars : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
     (Q : Post [Ty.bool]) (X : XPost)
@@ -142,57 +213,46 @@ private theorem wp_init_kitten_postWs (Γ : Env)
       (ok = false → s'.kitten_ok = 0#32 ∧ s'.kitten_max_v = 0#32) →
       Q (ok, ()) m') :
     wp Γ Q X (initKittenPostWsExpr cxPtr (s.sub_work + 2304#64)) m := by
-  have hne0 : s.sub_work + 2304#64 ≠ 0#64 := by
-    have hlt := hsub_bound
-    have hc : cecKittenMinAvailNat = 524288 := rfl
-    wnf_omega
+  have hne0 : s.sub_work + 2304#64 ≠ 0#64 := ik_sub_ne0 hmin_le hsub_bound
   have h_hdr_slice :
       bytes (s.sub_work + 2304#64) h.toBytes =
         (bytes ((s.sub_work + 2304#64) + 928#64) (Int.toBytes 8 h.scratch_cap.toInt) ⋆
           (bytes (s.sub_work + 2304#64) (h.toBytes.take 928) ⋆
             bytes ((s.sub_work + 2304#64) + 936#64) (h.toBytes.drop 936))) := by
     have hs := FC.bytes_slice (s.sub_work + 2304#64) h.toBytes 928 8
-      (by rw [h.toBytes_length]; omega) (by rw [h.toBytes_length]; omega)
+      (by rw [h.toBytes_length]; decide) (by rw [h.toBytes_length]; decide)
     rw [h.slice_scratch_cap] at hs
     exact hs
   have hm_scr :
       (bytes ((s.sub_work + 2304#64) + 928#64) (Int.toBytes 8 h.scratch_cap.toInt) ⋆
-        bytes (s.sub_work + 2304#64) (h.toBytes.take 928) ⋆
-        bytes ((s.sub_work + 2304#64) + 936#64) (h.toBytes.drop 936) ⋆
-        bytes s.dimacs_buf kInitCnf10 ⋆ array64 s.sub_work hdrExt ⋆
-        region ((s.sub_work + 2304#64) + 1152#64)
-          ((s.work_end - s.sub_work).toNat - 3456) ⋆
         Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
-        bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R) m := by
+        ikPostWsRest s dimBs hdrExt h R) m := by
     have hm_hdr : (bytes (s.sub_work + 2304#64) h.toBytes ⋆
         (bytes s.dimacs_buf kInitCnf10 ⋆ array64 s.sub_work hdrExt ⋆
           region ((s.sub_work + 2304#64) + 1152#64)
             ((s.work_end - s.sub_work).toNat - 3456) ⋆
           Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
           bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R)) m := by
-      framecalc using hm
+      rw [FC.eq_At_eq_bytes] at hm
+      exact ik_sep_of_eq hm (by ac_rfl)
     rw [h_hdr_slice] at hm_hdr
-    framecalc using hm_hdr
+    unfold ikPostWsRest; exact ik_sep_of_eq hm_hdr (by ac_rfl)
   have hm_unslice : ∀ {P : Mem 64 → Prop} {x},
       (bytes ((s.sub_work + 2304#64) + 928#64) (Int.toBytes 8 h.scratch_cap.toInt) ⋆
-        bytes (s.sub_work + 2304#64) (h.toBytes.take 928) ⋆
-        bytes ((s.sub_work + 2304#64) + 936#64) (h.toBytes.drop 936) ⋆
-        bytes s.dimacs_buf kInitCnf10 ⋆ array64 s.sub_work hdrExt ⋆
-        region ((s.sub_work + 2304#64) + 1152#64)
-          ((s.work_end - s.sub_work).toNat - 3456) ⋆
-        P ⋆ bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R) x →
+        P ⋆ ikPostWsRest s dimBs hdrExt h R) x →
       ((array64 s.sub_work hdrExt ⋆ Eq (h.At (s.sub_work + 2304#64)) ⋆
           region ((s.sub_work + 2304#64) + 1152#64)
             ((s.work_end.toNat - s.sub_work.toNat) - 3456)) ⋆
         (bytesMem s.dimacs_buf (kInitCnf10 ++ dimBs.drop 10) ⋆ P ⋆ R)) x := by
     intro P x hx
+    unfold ikPostWsRest at hx
     have hx_hdr : (bytes (s.sub_work + 2304#64) h.toBytes ⋆
         bytes s.dimacs_buf kInitCnf10 ⋆ array64 s.sub_work hdrExt ⋆
         region ((s.sub_work + 2304#64) + 1152#64)
           ((s.work_end - s.sub_work).toNat - 3456) ⋆
         P ⋆ bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R) x := by
       rw [h_hdr_slice]
-      framecalc using hx
+      exact ik_sep_of_eq hx (by ac_rfl)
     have hx_hdr' : (Eq (h.At (s.sub_work + 2304#64)) ⋆
         bytes s.dimacs_buf kInitCnf10 ⋆ array64 s.sub_work hdrExt ⋆
         region ((s.sub_work + 2304#64) + 1152#64)
@@ -202,20 +262,20 @@ private theorem wp_init_kitten_postWs (Γ : Env)
         (array64 s.sub_work hdrExt ⋆ Eq (h.At (s.sub_work + 2304#64)) ⋆
           region ((s.sub_work + 2304#64) + 1152#64)
             ((s.work_end - s.sub_work).toNat - 3456) ⋆
-          P ⋆ bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R)) x := by
-      framecalc using hx_hdr'
+          P ⋆ bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R)) x :=
+      ik_sep_of_eq hx_hdr' (by ac_rfl)
     have hx_a := bytes_to_bytesMem_frame (by decide : kInitCnf10.length ≤ 2 ^ 64) hx_b
     rw [hsub_toNat] at hx_a
     have hx_c : ((bytesMem s.dimacs_buf kInitCnf10 ⋆
         bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10)) ⋆
         ((array64 s.sub_work hdrExt ⋆ Eq (h.At (s.sub_work + 2304#64)) ⋆
             region ((s.sub_work + 2304#64) + 1152#64)
-              ((s.work_end.toNat - s.sub_work.toNat) - 3456)) ⋆ P ⋆ R)) x := by
-      framecalc using hx_a
+              ((s.work_end.toNat - s.sub_work.toNat) - 3456)) ⋆ P ⋆ R)) x :=
+      ik_sep_of_eq hx_a (by ac_rfl)
     have hj := bytesMem_join (a := s.dimacs_buf) (p := s.dimacs_buf + 10#64)
       (xs := kInitCnf10) (ys := dimBs.drop 10) rfl
     rw [hj] at hx_c
-    framecalc using hx_c
+    exact ik_sep_of_eq hx_c (by ac_rfl)
   clear hm
   unfold initKittenPostWsExpr
   sym =>
@@ -231,12 +291,11 @@ private theorem wp_init_kitten_postWs (Γ : Env)
             rename_i m_ret hm_ret
             have hm_sw := hm_unslice
               (P := Eq ((((toCecCtx s).set_kitten_ok 0#32).set_kitten_max_v 0#32).toBytes.At cxPtr))
-              (x := m_ret) (by framecalc using hm_ret)
-            have hm_raw := initWorkspace_to_cecSubWorkRaw
-              (by have : cecKittenMinAvailNat = 524288 := rfl; omega)
+              (x := m_ret) (ik_sep_of_eq hm_ret (by ac_rfl))
+            have hm_raw := initWorkspace_to_cecSubWorkRaw (ik_min_3456 hmin_le)
               hsub_fit rfl hext hm_sw
             exact finish_init_kitten_fail Q cxPtr s (kInitCnf10 ++ dimBs.drop 10) R m_ret
-              hdim1 (by framecalc using hm_raw) hQ
+              hdim1 (ik_sep_of_eq hm_raw (by ac_rfl)) hQ
         · tactic =>
             rename_i m_ret hm_ret
             have hmv_pos : 0 < kittenMaxVars h.scratch_cap.toNat := by
@@ -256,12 +315,10 @@ private theorem wp_init_kitten_postWs (Γ : Env)
                 (BitVec.setWidth 32
                   (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)))).set_kitten_ok
                 1#32).toBytes.At cxPtr))
-              (x := m_ret) (by framecalc using hm_ret)
+              (x := m_ret) (ik_sep_of_eq hm_ret (by ac_rfl))
             let mv32 : BitVec 32 := BitVec.ofNat 32 (kittenMaxVars h.scratch_cap.toNat)
-            have hmv32_toNat : mv32.toNat = kittenMaxVars h.scratch_cap.toNat := by
-              have hbd := hmv_bd.2
-              dsimp only [mv32]
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+            have hmv32_toNat : mv32.toNat = kittenMaxVars h.scratch_cap.toNat :=
+              ik_mv32_toNat hmv_bd.2.2
             let s' : CecCtxState :=
               { s with kissat_hdr := s.sub_work + 2304#64, kitten_max_v := mv32,
                        kitten_ok := 1#32 }
@@ -269,8 +326,8 @@ private theorem wp_init_kitten_postWs (Γ : Env)
                 { s with kissat_hdr := s'.kissat_hdr, kitten_ok := s'.kitten_ok,
                          kitten_max_v := s'.kitten_max_v } := rfl
             have hsw : BitVec.setWidth 32
-                (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)) = mv32 := by
-              dsimp only [mv32]; wnf_omega
+                (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)) = mv32 :=
+              ik_setWidth32_ofNat64 _
             have hm_k : (cecKittenMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
                   (s.sub_work + 2304#64) (kittenMaxVars h.scratch_cap.toNat) ⋆
                 (bytesMem s.dimacs_buf (kInitCnf10 ++ dimBs.drop 10) ⋆
@@ -295,8 +352,8 @@ private theorem wp_init_kitten_postWs (Γ : Env)
               simp only [↓reduceIte, cecCtxMem_eq_At]
               rw [show s'.kitten_max_v.toNat =
                   kittenMaxVars h.scratch_cap.toNat from hmv32_toNat]
-              change (Eq ((toCecCtx s').toBytes.At cxPtr) ⋆ _ ⋆ _ ⋆ R) m_ret
-              framecalc using hm_k
+              rw [show (toCecCtx s').At cxPtr = (toCecCtx s').toBytes.At cxPtr from rfl]
+              exact ik_sep_of_eq hm_k (by ac_rfl)
             exact hQ true s' (kInitCnf10 ++ dimBs.drop 10) m_ret hs'_eq hdim1 hm3_ret
               (fun _ => ⟨rfl, by rw [hmv32_toNat]; exact hmv_pos⟩)
               (fun h => False.elim (Bool.noConfusion h))
@@ -310,99 +367,85 @@ public theorem cec_init_kitten_wp (Γ : Env)
     ∀ xs m Q X, cecInitKittenSpec xs m Q X → Func.wp Γ cec_init_kitten_body xs m Q X := by
   rintro ⟨cxPtr, ⟨⟩⟩ m Q X
     ⟨s, dimBs, R, hdim_lo, hdim_fit, hdim_len, hsubw_le, hkok0, hm, hQ⟩
-  let Rctx : Mem 64 → Prop :=
-    bytesMem s.dimacs_buf dimBs ⋆
-    cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R
-  have hm_at : (Eq ((toCecCtx s).At cxPtr) ⋆ Rctx) m := by
+  have hm_at : (Eq ((toCecCtx s).At cxPtr) ⋆ ikCtxRest s dimBs R) m := by
     rw [cecCtxMem_eq_At] at hm
-    dsimp only [Rctx]
-    framecalc using hm
-  have hsub_toNat : (s.work_end - s.sub_work).toNat = s.work_end.toNat - s.sub_work.toNat := by
-    rw [BitVec.toNat_sub]; have := s.work_end.isLt; omega
-  have hsub_fit : (s.work_end.toNat - s.sub_work.toNat) ≤ 2 ^ 64 := by
-    have := s.work_end.isLt; omega
-  have hsub_bound : s.sub_work.toNat + (s.work_end.toNat - s.sub_work.toNat) < 2 ^ 64 := by
-    have := s.work_end.isLt; omega
+    unfold ikCtxRest; exact ik_sep_of_eq hm (by ac_rfl)
+  have ⟨hsub_toNat, hsub_fit, hsub_bound⟩ := ik_sub_facts hsubw_le
   unfold Func.wp cec_init_kitten_body
   sym =>
     fsteps
     · tactic =>
         rename_i m_1 hm_1
         exact finish_init_kitten_fail Q cxPtr s dimBs R m_1 hdim_len
-          (by simpa only [Rctx, ← sep_assoc] using hm_1) hQ
+          (by unfold ikCtxRest at hm_1; exact hm_1) hQ
     · tactic =>
-        have hmin_le : cecKittenMinAvailNat ≤ s.work_end.toNat - s.sub_work.toNat := by
-          have hc : (524288#64 : BitVec 64).toNat = 524288 := rfl
-          have hcm : cecKittenMinAvailNat = 524288 := rfl
-          bv_omega
+        have hmin_le : cecKittenMinAvailNat ≤ s.work_end.toNat - s.sub_work.toNat :=
+          ik_min_le_of_not_lt hsub_toNat ‹_›
+        have h10_le : 10 ≤ dimBs.length := ik_dim10_le hdim_lo hdim_len
         have hm_split : (Eq ((toCecCtx s).At cxPtr) ⋆
             array (t := i8) s.dimacs_buf ((dimBs.take 10).map UInt8.toBitVec) ⋆
             (bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆
               cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R)) m := by
-          have hsp := bytesMem_split s.dimacs_buf dimBs (by omega : 10 ≤ dimBs.length)
+          have hsp := bytesMem_split s.dimacs_buf dimBs h10_le
           rw [cecCtxMem_eq_At, hsp] at hm
           rw [show bytesMem s.dimacs_buf (dimBs.take 10) =
               array (t := i8) s.dimacs_buf ((dimBs.take 10).map UInt8.toBitVec) from rfl] at hm
-          framecalc using hm
+          exact ik_sep_of_eq hm (by ac_rfl)
         have htake_len : ((dimBs.take 10).map UInt8.toBitVec).length = 10 := by
-          simp [List.length_take, Nat.min_eq_left (by omega : 10 ≤ dimBs.length)]
-        clear hm hm_at Rctx
+          simp [List.length_take, Nat.min_eq_left h10_le]
+        clear hm hm_at
         sym =>
           fsteps
           tactic =>
             rename_i hm1
             subst_vars
             have hset_eq := list_set_10_cnf ((dimBs.take 10).map UInt8.toBitVec) htake_len
-            rw [show (9 / 1 : Nat) = 9 from rfl, show (8 / 1 : Nat) = 8 from rfl,
-              show (7 / 1 : Nat) = 7 from rfl, show (6 / 1 : Nat) = 6 from rfl,
-              show (5 / 1 : Nat) = 5 from rfl, show (4 / 1 : Nat) = 4 from rfl,
-              show (3 / 1 : Nat) = 3 from rfl, show (2 / 1 : Nat) = 2 from rfl,
-              show (1 / 1 : Nat) = 1 from rfl, show (0 / 1 : Nat) = 0 from rfl,
-              hset_eq, show array (t := i8) s.dimacs_buf (kInitCnf10.map UInt8.toBitVec) =
+            rw [hset_eq, show array (t := i8) s.dimacs_buf (kInitCnf10.map UInt8.toBitVec) =
                 bytesMem s.dimacs_buf kInitCnf10 from rfl] at hm1
             let dimBs1 : List UInt8 := kInitCnf10 ++ dimBs.drop 10
-            have hdimBs1_len : dimBs1.length = s.dimacs_cap.toNat := by
-              simp [dimBs1, kInitCnf10_len]; omega
+            have hdimBs1_len : dimBs1.length = s.dimacs_cap.toNat :=
+              ik_dimBs1_len hdim_lo hdim_len
             clear hm_split
-            let R_ws : Mem 64 → Prop :=
-              Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
-                bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R
             apply wp_call_of_spec
             apply hInitWs
             dsimp only [kissatInitWorkspaceSpec, vals, Arg.val]
-            refine ⟨kInitCnf10, R_ws,
+            refine ⟨kInitCnf10, ikWsRest cxPtr s dimBs R,
               by rw [kInitCnf10_len]; rfl,
-              by rw [kInitCnf10_len]; omega, by rw [hsub_toNat]; exact hsub_bound, ?_, ?_, ?_⟩
+              ik_dim10_fit hdim_lo hdim_fit, by rw [hsub_toNat]; exact hsub_bound, ?_, ?_, ?_⟩
             · rw [hsub_toNat, sep_assoc]
               apply sep_mono_r
-                (Q := cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R_ws)
+                (Q := cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
+                  ikWsRest cxPtr s dimBs R)
                 (fun _ hx => sep_mono (P := cecSubWorkRaw s.sub_work
                   (s.work_end.toNat - s.sub_work.toNat))
                 (fun _ hr => cecSubWorkRaw_to_region hsub_fit hr) hx)
               apply bytesMem_to_bytes_frame (by decide : kInitCnf10.length ≤ 2 ^ 64)
-              dsimp only [R_ws]
-              framecalc using hm1
+              unfold ikWsRest
+              exact ik_sep_of_eq hm1 (by ac_rfl)
             · intro m2 hm2 _
               have hm2_raw : (Eq ((toCecCtx s).At cxPtr) ⋆
                   (bytesMem s.dimacs_buf dimBs1 ⋆
                     cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R)) m2 := by
                 rw [sep_assoc, hsub_toNat] at hm2
                 have h2a := bytes_to_bytesMem_frame (a := s.dimacs_buf) (bs := kInitCnf10)
-                  (by rw [kInitCnf10_len]; omega) hm2
+                  (by decide : kInitCnf10.length ≤ 2 ^ 64) hm2
                 have h2b : (bytesMem s.dimacs_buf kInitCnf10 ⋆
-                    (cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R_ws)) m2 :=
+                    (cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
+                      ikWsRest cxPtr s dimBs R)) m2 :=
                   sep_mono_r (fun _ hx => sep_mono (fun _ hr =>
                     region_to_cecSubWorkRaw hsub_fit hr) hx) h2a
                 have h2c : ((bytesMem s.dimacs_buf kInitCnf10 ⋆
                     bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10)) ⋆
                     (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
                       cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R)) m2 := by
-                  dsimp only [R_ws] at h2b
-                  framecalc using h2b
+                  unfold ikWsRest at h2b
+                  exact ik_sep_of_eq h2b (by ac_rfl)
                 have hj := bytesMem_join (a := s.dimacs_buf) (p := s.dimacs_buf + 10#64)
                   (xs := kInitCnf10) (ys := dimBs.drop 10) rfl
                 rw [hj] at h2c
-                framecalc using h2c
+                dsimp only [dimBs1]
+                rw [show (toCecCtx s).At cxPtr = (toCecCtx s).toBytes.At cxPtr from rfl]
+                exact ik_sep_of_eq h2c (by ac_rfl)
               clear hm2
               sym =>
                 fsteps
@@ -417,8 +460,8 @@ public theorem cec_init_kitten_wp (Γ : Env)
                       ((s.work_end - s.sub_work).toNat - 3456) ⋆
                     (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆
                       bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R))) m2 := by
-                dsimp only [R_ws] at hm2
-                framecalc using hm2
+                unfold ikWsRest at hm2
+                exact ik_sep_of_eq hm2 (by ac_rfl)
               exact wp_init_kitten_postWs Γ hMaxVars Q X cxPtr s dimBs R hdrExt h j rest m2
                 hmin_le hsub_fit hsub_bound hsub_toNat hdimBs1_len
                 hext hiwhok hm2_post hQ

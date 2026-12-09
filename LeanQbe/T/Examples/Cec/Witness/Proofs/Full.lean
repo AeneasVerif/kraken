@@ -41,6 +41,7 @@ Proves:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs.Full
 
@@ -80,6 +81,9 @@ private def wcFullPads (s : WcCtxState) : Mem 64 → Prop :=
   region (s.state + BitVec.ofNat 64 s.L.toNat) (szSt - s.L.toNat) ⋆
   region (s.work_ptr + BitVec.ofNat 64 need) (s.work_cap.toNat - need)
 
+private theorem wf_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
 private theorem wcArenaMem_unpack_full {s : WcCtxState}
     {lnxt : List (BitVec 32)} {lrst : List UInt8}
     {bad cons ands : List (BitVec 32)} {val st : List UInt8}
@@ -92,7 +96,7 @@ private theorem wcArenaMem_unpack_full {s : WcCtxState}
   unfold wcArenaMem at hm
   unfold wcFullPads
   dsimp only at hm ⊢
-  framecalc using hm
+  exact wf_sep_of_eq hm (by ac_rfl)
 
 private theorem wcFull_collapse_arena {s sCur : WcCtxState}
     {lnxt : List (BitVec 32)} {lrst : List UInt8}
@@ -116,7 +120,7 @@ private theorem wcFull_collapse_arena {s sCur : WcCtxState}
     unfold wcArenaMem
     unfold wcFullPads at hm
     dsimp only [s', wcNeedBytes] at hm ⊢
-    framecalc using hm
+    exact wf_sep_of_eq hm (by ac_rfl)
   have hPtrs' : WcArenaPtrs s' := hPtrs
   exact wcArenaMem_to_bytesMem (s := s') hPtrs' hLn hLr hBd hCn hAn hVl hSt hArena
 
@@ -146,7 +150,7 @@ private theorem wcFull_collapse_wit_post {d : WitDescState} {descPtr : BitVec 64
         bytesMem d.work_ptr workBs' ⋆ R) m := by
   rw [← hWp] at hm
   obtain ⟨workBs', hWLen, hm'⟩ := wcFull_collapse_arena hPtrs hSame
-    hLn hLr hBd hCn hAn hVl hSt (by framecalc using hm :
+    hLn hLr hBd hCn hAn hVl hSt (wf_sep_of_eq hm (by ac_rfl) :
       (wcCtxMem s.work_ptr sCur ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
         array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
         array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
@@ -154,7 +158,30 @@ private theorem wcFull_collapse_wit_post {d : WitDescState} {descPtr : BitVec 64
           bytesMem d.wit_ptr witBs ⋆ R)) m)
   refine ⟨workBs', by rw [← hWc]; exact hWLen, ?_⟩
   rw [hWp] at hm'
-  framecalc using hm'
+  exact wf_sep_of_eq hm' (by ac_rfl)
+
+private def wcFullPreRest (descPtr : BitVec 64) (d : WitDescState) (witBs : List UInt8)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  witDescMem descPtr d ⋆ bytesMem d.wit_ptr witBs ⋆ R
+
+private def wcFullBaseRest (s : WcCtxState) (descPtr : BitVec 64) (d : WitDescState)
+    (aigBs : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  wcFullPads s ⋆ witDescMem descPtr d ⋆ bytesMem d.aig_ptr aigBs ⋆ R
+
+private def wcFullKeepRest (s : WcCtxState) (g : Aiger19) (descPtr : BitVec 64)
+    (d : WitDescState) (aigBs : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
+    array (t := i32) s.bad (wcU32List g.badLits) ⋆
+    array (t := i32) s.cons (wcU32List g.cons) ⋆
+    array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
+    wcFullBaseRest s descPtr d aigBs R
+
+private theorem wcFull_hdrMatch_of_pres {s1 s2 : WcCtxState} {hdr : AigerHdr19}
+    (hPres : WcLayoutPreserves s2 s1) (hMatch : WcHdrMatch s1 hdr) : WcHdrMatch s2 hdr := by
+  rcases hPres with ⟨_, _, _, _, _, _, _, _, hM, hI, hL, hO, hA, hB, hC, hJ, hF, hNb⟩
+  rcases hMatch with ⟨mM, mI, mL, mO, mA, mB, mC, mJ, mF, mNb, mBd, mSum⟩
+  exact ⟨hM ▸ mM, hI ▸ mI, hL ▸ mL, hO ▸ mO, hA ▸ mA, hB ▸ mB,
+    hC ▸ mC, hJ ▸ mJ, hF ▸ mF, hNb ▸ mNb, mBd, mSum⟩
 
 /-! ## 2. `aig_check_witness_wp` -/
 
@@ -180,252 +207,308 @@ public theorem aig_check_witness_wp (Γ : Env)
     exact hQ wcReject64 workBs' m' hLen (Or.inr rfl) hm' (fun h => by cases h)
   sym =>
     fsteps_nogrp
-    fcall hInit
-    rename_i ctxAddr m0 hInit0 hInitNz
-    fsteps_nogrp
-    · ftactic =>
-        obtain ⟨workBs', hLen, hm0'⟩ := hInit0 ‹ctxAddr = 0#64›
-        exact hFinishRej m0 ⟨workBs', hLen, by framecalc using hm0'⟩
-    · tactic =>
-        obtain ⟨hCtxEq, _, _, _, _, hCap, hAigFit, hWitFit, hWorkFit,
-          s0, hs0Ap, hs0Al, _, hs0Wp, hs0Wl, _, hs0Work, hs0Cap, hm0⟩ :=
-          hInitNz ‹ctxAddr ≠ 0#64›
-        subst hCtxEq
-        let RPre : Mem 64 → Prop := witDescMem descPtr d ⋆ bytesMem d.wit_ptr witBs ⋆ R
-        have hm0' : (wcCtxMem d.work_ptr s0 ⋆ bytesMem d.aig_ptr aigBs ⋆
-            region (d.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-              (d.work_cap.toNat - wcCtxBytesNat) ⋆ RPre) m0 := by
-          dsimp only [RPre]; framecalc using hm0
-        clear hm0
-        sym =>
-          fcall hHdr
-          rename_i okH s1 m1 hHT hHF
-          fsteps_nogrp
-          · tactic =>
-              obtain ⟨hdr, p1, hHdrP, hs1Eq, hMatch, hs1Pos⟩ := hHT ‹okH = true›
-              have hs1W : s1.work_ptr = d.work_ptr ∧ s1.work_cap = d.work_cap := by
-                rw [hs1Eq, hs0Work, hs0Cap]; exact ⟨rfl, rfl⟩
-              have hS1MBd : s1.M.toNat ≤ wcAigerMaxMNat := by
-                rw [hMatch.1]; exact hMatch.2.2.2.2.2.2.2.2.2.2.1
-              rw [← hs1W.1, ← hs1W.2] at hm
-              sym =>
-                fcall hLayout
-                rename_i okL m2 hLT hLF
-                fsteps_nogrp
-                · tactic =>
-                    obtain ⟨s2, ln0, lr0, bd0, cn0, an0, vl0, st0, hPres, hPtrs2,
-                      hLn0, hLr0, hBd0, hCn0, hAn0, hVl0, hSt0, hm2⟩ := hLT ‹okL = true›
-                    have hs2F : s2.work_ptr = d.work_ptr ∧ s2.work_cap = d.work_cap ∧
-                        s2.aig_ptr = d.aig_ptr ∧ s2.aig_len = d.aig_len ∧
-                        s2.wit_ptr = d.wit_ptr ∧ s2.wit_len = d.wit_len ∧
-                        s2.M = s1.M ∧ s2.I = s1.I ∧ s2.L = s1.L ∧ s2.O = s1.O ∧
-                        s2.A = s1.A ∧ s2.B = s1.B ∧ s2.C = s1.C ∧ s2.J = s1.J ∧
-                        s2.F = s1.F ∧ s2.n_bad = s1.n_bad ∧ s2.aig_pos = s1.aig_pos := by
-                      rcases hPres with ⟨h1, h2, h3, h4, h5, _, h7, h8, h9, h10, h11, h12, h13,
-                        h14, h15, h16, h17, h18⟩
-                      rw [hs1Eq] at h1 h2 h4 h5 h7 h8
-                      exact ⟨by rw [h7, hs0Work], by rw [h8, hs0Cap], by rw [h1, hs0Ap],
-                        by rw [h2, hs0Al], by rw [h4, hs0Wp], by rw [h5, hs0Wl],
-                        h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h3⟩
-                    have hMatch2 : WcHdrMatch s2 hdr := by
-                      rcases hMatch with ⟨mM, mI, mL, mO, mA, mB, mC, mJ, mF, mNb, mBd, mSum⟩
-                      exact ⟨by rw [hs2F.2.2.2.2.2.2.1]; exact mM,
-                        by rw [hs2F.2.2.2.2.2.2.2.1]; exact mI,
-                        by rw [hs2F.2.2.2.2.2.2.2.2.1]; exact mL,
-                        by rw [hs2F.2.2.2.2.2.2.2.2.2.1]; exact mO,
-                        by rw [hs2F.2.2.2.2.2.2.2.2.2.2.1]; exact mA,
-                        by rw [hs2F.2.2.2.2.2.2.2.2.2.2.2.1]; exact mB,
-                        by rw [hs2F.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact mC,
-                        by rw [hs2F.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact mJ,
-                        by rw [hs2F.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact mF,
-                        by rw [hs2F.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact mNb,
-                        mBd, mSum⟩
-                    have hHdrP2 : parseAigerHdr19 aigBs = some (hdr, s2.aig_pos.toNat) := by
-                      rw [hs2F.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2, hs1Pos]; exact hHdrP
-                    sym =>
-                      fcall hLoadAig
-                      rename_i okA s3 ln1 lr1 bd1 cn1 an1 m3 hLn1 hLr1 hBd1 hCn1 hAn1
-                        hAT pA hs3Eq
-                      fsteps_nogrp
-                      · tactic =>
-                          obtain ⟨g, hParseG, hGI, hGL, hGO, hGA, hGM, hGBad, hGCons,
-                            hLn1Eq, hLr1Eq, hBd1Eq, hCn1Eq, hAn1Eq⟩ := hAT ‹okA = true›
-                          have hwfG : g.Wf := parseAiger19_wf hParseG
-                          have hs3F : s3.work_ptr = d.work_ptr ∧ s3.work_cap = d.work_cap ∧
-                              s3.wit_ptr = d.wit_ptr ∧ s3.wit_len = d.wit_len := by
-                            rw [hs3Eq, hs2F.1, hs2F.2.1, hs2F.2.2.2.2.1, hs2F.2.2.2.2.2.1]
-                            exact ⟨rfl, rfl, rfl, rfl⟩
-                          have hPtrs3 : WcArenaPtrs s3 := by
-                            rw [hs3Eq]; exact wcArenaPtrs_aigPos hPtrs2
-                          have hGI3 : g.base.I = s3.I.toNat := by rw [hs3Eq]; exact hGI
-                          have hGL3 : g.base.L = s3.L.toNat := by rw [hs3Eq]; exact hGL
-                          have hGA3 : g.base.A = s3.A.toNat := by rw [hs3Eq]; exact hGA
-                          have hGM3 : g.base.M = s3.M.toNat := by rw [hs3Eq]; exact hGM
-                          have hGBad3 : g.badLits.size = s3.n_bad.toNat := by
-                            rw [hs3Eq]; exact hGBad
-                          have hGCons3 : g.cons.size = s3.C.toNat := by
-                            rw [hs3Eq]; exact hGCons
-                          have hLn3 : (wcU32List g.base.latchNext).length = s3.L.toNat := by
-                            rw [wcU32List_length, hwfG.base_wf.latchNext_sz, hGL3]
-                          have hLr3 : (wcRstBytes g.base.latchReset).length = s3.L.toNat := by
-                            rw [wcRstBytes_length, hwfG.base_wf.latchReset_sz, hGL3]
-                          have hBd3 : (wcU32List g.badLits).length = s3.n_bad.toNat := by
-                            rw [wcU32List_length, hGBad3]
-                          have hCn3 : (wcU32List g.cons).length = s3.C.toNat := by
-                            rw [wcU32List_length, hGCons3]
-                          have hAn3 : (wcAndsFlat g.base.ands).length = 2 * s3.A.toNat := by
-                            rw [wcAndsFlat_length, hwfG.base_wf.ands_sz, hGA3]
-                          have hVl3 : vl0.length = s3.M.toNat + 1 := by
-                            rw [hs3Eq, hs2F.2.2.2.2.2.2.1]; exact hVl0
-                          have hSt3 : st0.length = s3.L.toNat := by
-                            rw [hs3Eq, hs2F.2.2.2.2.2.2.2.2.1]; exact hSt0
-                          have hm3u := wcArenaMem_unpack_full
-                            (by framecalc using hm :
-                              (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
-                                (bytesMem d.aig_ptr aigBs ⋆ RPre)) m3)
-                          rw [hLn1Eq, hLr1Eq, hBd1Eq, hCn1Eq, hAn1Eq, hs3F.1] at hm3u
-                          let RBase : Mem 64 → Prop :=
-                            wcFullPads s3 ⋆ witDescMem descPtr d ⋆ bytesMem d.aig_ptr aigBs ⋆ R
-                          let RKeep : Mem 64 → Prop :=
-                            array (t := i32) s3.lnxt (wcU32List g.base.latchNext) ⋆
-                            array (t := i32) s3.bad (wcU32List g.badLits) ⋆
-                            array (t := i32) s3.cons (wcU32List g.cons) ⋆
-                            array (t := i32) s3.ands (wcAndsFlat g.base.ands) ⋆ RBase
-                          have hRejOf : ∀ (sCur : WcCtxState) (valC stC : List UInt8) (mC : Mem 64),
-                              (∃ p2 p3, sCur = { s3 with prop := p2, wit_pos := p3 }) →
-                              valC.length = s3.M.toNat + 1 → stC.length = s3.L.toNat →
-                              (wcCtxMem d.work_ptr sCur ⋆ bytesMem s3.lrst
-                                (wcRstBytes g.base.latchReset) ⋆ bytesMem s3.val valC ⋆
-                                bytesMem s3.state stC ⋆ bytesMem d.wit_ptr witBs ⋆ RKeep) mC →
-                              QRej mC := by
-                            rintro sCur valC stC mC ⟨p2, p3, hsC⟩ hV hS hmC
-                            dsimp only [RKeep, RBase] at hmC
-                            exact wcFull_collapse_wit_post hs3F.1 hs3F.2.1 hPtrs3
-                              ⟨s3.aig_pos, p2, p3, hsC⟩ hLn3 hLr3 hBd3 hCn3 hAn3 hV hS
-                              (by framecalc using hmC)
-                          have hm3b : (wcCtxMem d.work_ptr s3 ⋆ bytesMem d.wit_ptr witBs ⋆
-                              (bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
-                                bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆ RKeep)) m3 := by
-                            dsimp only [RKeep, RBase, RPre] at hm3u ⊢; framecalc using hm3u
-                          clear hm3u hm
-                          sym =>
-                            fcall hWitHead
-                            rename_i okW s4 m4 hWT hWF
-                            fsteps_nogrp
-                            · tactic =>
-                                obtain ⟨p1w, p2w, p3w, p4w, p5w, prop32, hc1, hc2, hc3, hDec, hc4,
-                                  hPropNb, hs4Eq, hs4Pos⟩ := hWT ‹okW = true›
-                                have hPropLt : prop32.toNat < g.badLits.size := by
-                                  rw [hGBad3]; exact hPropNb
-                                have hRstSz : g.base.latchReset.size = g.base.L :=
-                                  hwfG.base_wf.latchReset_sz
-                                have hm4b : (wcCtxMem d.work_ptr s4 ⋆ bytesMem d.wit_ptr witBs ⋆
-                                    bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
-                                    bytesMem s3.state st0 ⋆ (bytesMem s3.val vl0 ⋆ RKeep)) m4 := by
-                                  framecalc using hm
-                                clear hm
-                                sym =>
-                                  fcall hInitSt
-                                  rename_i okI s5 st1 m5 hSt1Len hIT hIF
-                                  fsteps_nogrp
-                                  · tactic =>
-                                      obtain ⟨init, p6w, hInitLine, hs5Eq, hs5Pos, hCompat,
-                                        hSt1Eq⟩ := hIT ‹okI = true›
-                                      rw [hs4Pos] at hInitLine
-                                      have hs5S : s5 = { s3 with
-                                          prop := prop32.toBitVec,
-                                          wit_pos := BitVec.ofNat 64 p6w } := by
-                                        rw [hs5Eq, hs4Eq]
-                                      have hs5Prop : s5.prop = prop32.toBitVec := by rw [hs5S]
-                                      have hVlG : vl0.length = g.base.M + 1 := by
-                                        rw [hGM3]; exact hVl3
-                                      have hm5b : (wcCtxMem d.work_ptr s5 ⋆
-                                          array (t := i32) s3.lnxt (wcU32List g.base.latchNext) ⋆
-                                          array (t := i32) s3.bad (wcU32List g.badLits) ⋆
-                                          array (t := i32) s3.cons (wcU32List g.cons) ⋆
-                                          array (t := i32) s3.ands (wcAndsFlat g.base.ands) ⋆
-                                          bytesMem s3.val vl0 ⋆
-                                          bytesMem s3.state (wcBitsVecBytes
-                                            (Witness19.groundInit g
-                                              { prop := 0, init := init, frames := #[] })) ⋆
-                                          bytesMem d.wit_ptr witBs ⋆
-                                          (bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
-                                            RBase)) m5 := by
-                                        rw [hSt1Eq] at hm; dsimp only [RKeep] at hm
-                                        framecalc using hm
-                                      clear hm
-                                      sym =>
-                                        fcall hRunFrames
-                                        rename_i res s6 val6 st6 m6 hVal6 hSt6 hRes hSat6 p6f hs6Eq
-                                        fsteps_nogrp
-                                        ftactic =>
-                                          have hs6S : s6 = { s3 with
-                                              prop := prop32.toBitVec, wit_pos := p6f } := by
-                                            rw [hs6Eq, hs5S]
-                                          obtain ⟨workBs', hWLen', hmW'⟩ :=
-                                            hRejOf s6 val6 st6 m6 ⟨prop32.toBitVec, p6f, hs6S⟩
-                                              (by rw [← hGM3]; exact hVal6)
-                                              (by rw [← hGL3]; exact hSt6)
-                                              (by dsimp only [RKeep]; framecalc using hm)
-                                          exact hQ res workBs' m6 hWLen' hRes hmW' (fun hEq => by
-                                            obtain ⟨w, t, hPw, hTLe, hHits, hBad⟩ := hSat6 hEq
-                                            exact ⟨g, w, t, hParseG, hPw, hTLe, hHits, hBad⟩)
-                                  · ftactic =>
-                                      have hs5Eq := hIF ‹okI = false›
-                                      have hs5S : s5 = { s3 with
-                                          prop := prop32.toBitVec,
-                                          wit_pos := BitVec.ofNat 64 p5w } := by
-                                        rw [hs5Eq, hs4Eq]
-                                      exact hFinishRej m5 (hRejOf s5 vl0 st1 m5
-                                        ⟨prop32.toBitVec, BitVec.ofNat 64 p5w, hs5S⟩
-                                        hVl3 (by rw [hs4Eq] at hSt1Len; exact hSt1Len)
-                                        (by framecalc using hm))
-                            · ftactic =>
-                                have hs4Eq := hWF ‹okW = false›
-                                exact hFinishRej m4 (hRejOf s4 vl0 st0 m4
-                                  ⟨s3.prop, s3.wit_pos, hs4Eq⟩ hVl3 hSt3 (by framecalc using hm))
-                      · ftactic =>
-                          obtain ⟨workBs', hWLen', hmW'⟩ := wcArenaMem_to_bytesMem
-                            (by rw [hs3Eq]; exact wcArenaPtrs_aigPos hPtrs2)
-                            (by rw [hs3Eq]; exact hLn1) (by rw [hs3Eq]; exact hLr1)
-                            (by rw [hs3Eq]; exact hBd1) (by rw [hs3Eq]; exact hCn1)
-                            (by rw [hs3Eq]; exact hAn1)
-                            (by rw [hs3Eq, hs2F.2.2.2.2.2.2.1]; exact hVl0)
-                            (by rw [hs3Eq, hs2F.2.2.2.2.2.2.2.2.1]; exact hSt0)
-                            (by framecalc using hm :
-                              (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
-                                (bytesMem d.aig_ptr aigBs ⋆ RPre)) m3)
-                          rw [hs3Eq, hs2F.2.1] at hWLen'
-                          rw [hs3Eq, hs2F.1] at hmW'
-                          dsimp only [RPre] at hmW'
-                          exact hFinishRej m3 ⟨workBs', hWLen', by framecalc using hmW'⟩
-                · ftactic =>
-                    have hmF := hLF ‹okL = false›
-                    obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
-                      (by rw [hs1W.2]; exact hCap)
-                      (by framecalc using hmF :
-                        (wcCtxMem s1.work_ptr s1 ⋆
-                          region (s1.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-                            (s1.work_cap.toNat - wcCtxBytesNat) ⋆
-                          (bytesMem d.aig_ptr aigBs ⋆ RPre)) m2)
-                    rw [hs1W.2] at hWLen'
-                    rw [hs1W.1] at hmW'
-                    dsimp only [RPre] at hmW'
-                    exact hFinishRej m2 ⟨workBs', hWLen', by framecalc using hmW'⟩
-          · ftactic =>
-              have hs1Eq := hHF ‹okH = false›
-              rw [hs1Eq, ← hs0Work, ← hs0Cap] at hm
-              obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
-                (by rw [hs0Cap]; exact hCap)
-                (by framecalc using hm :
-                  (wcCtxMem s0.work_ptr s0 ⋆
-                    region (s0.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-                      (s0.work_cap.toNat - wcCtxBytesNat) ⋆
-                    (bytesMem d.aig_ptr aigBs ⋆ RPre)) m1)
-              rw [hs0Cap] at hWLen'
-              rw [hs0Work] at hmW'
-              dsimp only [RPre] at hmW'
-              exact hFinishRej m1 ⟨workBs', hWLen', by framecalc using hmW'⟩
+    ftactic =>
+      apply wp_call_of_spec; apply hInit; dsimp only [vals, Arg.val]
+      refine ⟨d, workBs, bytesMem d.aig_ptr aigBs ⋆ bytesMem d.wit_ptr witBs ⋆ R,
+        hDescNz, hWorkLen, wf_sep_of_eq hm (by ac_rfl), ?_⟩
+      intro ctxAddr m0 hInit0 hInitNz
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            obtain ⟨workBs', hLen, hm0'⟩ := hInit0 ‹ctxAddr = 0#64›
+            exact hFinishRej m0 ⟨workBs', hLen, wf_sep_of_eq hm0' (by ac_rfl)⟩
+        · ftactic =>
+            obtain ⟨hCtxEq, _, _, _, _, hCap, hAigFit, hWitFit, hWorkFit,
+              s0, hs0Ap, hs0Al, _, hs0Wp, hs0Wl, _, hs0Work, hs0Cap, hm0⟩ :=
+              hInitNz ‹ctxAddr ≠ 0#64›
+            subst hCtxEq
+            have hm0' : (wcCtxMem d.work_ptr s0 ⋆ bytesMem s0.aig_ptr aigBs ⋆
+                (region (d.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
+                  (d.work_cap.toNat - wcCtxBytesNat) ⋆ wcFullPreRest descPtr d witBs R)) m0 := by
+              rw [hs0Ap]; unfold wcFullPreRest; exact wf_sep_of_eq hm0 (by ac_rfl)
+            clear hm0
+            apply wp_call_of_spec; apply hHdr; dsimp only [vals, Arg.val]
+            refine ⟨s0, aigBs,
+              region (d.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
+                (d.work_cap.toNat - wcCtxBytesNat) ⋆ wcFullPreRest descPtr d witBs R,
+              by rw [hs0Al, hAigLen], by rw [hs0Ap, hs0Al]; exact hAigFit, hm0', ?_⟩
+            intro okH s1 m1 hHT hHF hm1
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  obtain ⟨hdr, p1, hHdrP, hs1Eq, hMatch, hs1Pos⟩ := hHT ‹okH = true›
+                  have hs1Work : s1.work_ptr = d.work_ptr := by rw [hs1Eq, hs0Work]
+                  have hs1Cap : s1.work_cap = d.work_cap := by rw [hs1Eq, hs0Cap]
+                  have hS1MBd : s1.M.toNat ≤ wcAigerMaxMNat :=
+                    hMatch.1.symm ▸ hMatch.2.2.2.2.2.2.2.2.2.2.1
+                  rw [← hs1Work, ← hs1Cap, hs0Ap] at hm1
+                  apply wp_call_of_spec; apply hLayout; dsimp only [vals, Arg.val]
+                  refine ⟨s1, bytesMem d.aig_ptr aigBs ⋆ wcFullPreRest descPtr d witBs R,
+                    hs1Work.symm, by rw [hs1Cap]; exact hCap,
+                    by rw [hs1Work, hs1Cap]; exact hWorkFit, hS1MBd,
+                    wf_sep_of_eq hm1 (by ac_rfl), ?_⟩
+                  intro okL m2 hLT hLF
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        obtain ⟨s2, ln0, lr0, bd0, cn0, an0, vl0, st0, hPres, hPtrs2,
+                          hLn0, hLr0, hBd0, hCn0, hAn0, hVl0, hSt0, hm2⟩ := hLT ‹okL = true›
+                        have hMatch2 : WcHdrMatch s2 hdr := wcFull_hdrMatch_of_pres hPres hMatch
+                        rcases hPres with ⟨h2Ap0, h2Al0, h2Apos, h2Wp0, h2Wl0, _, h2Work0, h2Cap0,
+                          h2M, _, h2L, _, h2A, _, h2C, _, _, h2Nb⟩
+                        have h2Work : s2.work_ptr = d.work_ptr := by rw [h2Work0, hs1Work]
+                        have h2Cap : s2.work_cap = d.work_cap := by rw [h2Cap0, hs1Cap]
+                        have h2Ap : s2.aig_ptr = d.aig_ptr := by rw [h2Ap0, hs1Eq, hs0Ap]
+                        have h2Al : s2.aig_len = d.aig_len := by rw [h2Al0, hs1Eq, hs0Al]
+                        have h2Wp : s2.wit_ptr = d.wit_ptr := by rw [h2Wp0, hs1Eq, hs0Wp]
+                        have h2Wl : s2.wit_len = d.wit_len := by rw [h2Wl0, hs1Eq, hs0Wl]
+                        have hHdrP2 : parseAigerHdr19 aigBs = some (hdr, s2.aig_pos.toNat) := by
+                          rw [h2Apos, hs1Pos]; exact hHdrP
+                        apply wp_call_of_spec; apply hLoadAig; dsimp only [vals, Arg.val]
+                        refine ⟨s2, hdr, aigBs, ln0, lr0, bd0, cn0, an0, vl0, st0,
+                          wcFullPreRest descPtr d witBs R, h2Work.symm,
+                          by rw [h2Al, hAigLen], by rw [h2Ap, h2Al]; exact hAigFit, hHdrP2, hMatch2,
+                          by rw [h2L]; exact hLn0, by rw [h2L]; exact hLr0,
+                          by rw [h2Nb]; exact hBd0, by rw [h2C]; exact hCn0,
+                          by rw [h2A]; exact hAn0, by rw [h2M]; exact hVl0,
+                          by rw [h2L]; exact hSt0,
+                          by rw [h2Ap]; exact wf_sep_of_eq hm2 (by ac_rfl), ?_⟩
+                        intro okA s3 ln1 lr1 bd1 cn1 an1 m3 hLn1 hLr1 hBd1 hCn1 hAn1
+                          hs3Ex hAT hm3
+                        rcases hs3Ex with ⟨pA, hs3Eq⟩
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic =>
+                              obtain ⟨g, hParseG, hGI, hGL, hGO, hGA, hGM, hGBad, hGCons,
+                                hLn1Eq, hLr1Eq, hBd1Eq, hCn1Eq, hAn1Eq⟩ := hAT ‹okA = true›
+                              have hwfG : g.Wf := parseAiger19_wf hParseG
+                              have h3Work : s3.work_ptr = d.work_ptr := by rw [hs3Eq, h2Work]
+                              have h3Cap : s3.work_cap = d.work_cap := by rw [hs3Eq, h2Cap]
+                              have h3Wp : s3.wit_ptr = d.wit_ptr := by rw [hs3Eq, h2Wp]
+                              have h3Wl : s3.wit_len = d.wit_len := by rw [hs3Eq, h2Wl]
+                              have hPtrs3 : WcArenaPtrs s3 := by
+                                rw [hs3Eq]; exact wcArenaPtrs_aigPos hPtrs2
+                              have hGI3 : g.base.I = s3.I.toNat := by rw [hs3Eq]; exact hGI
+                              have hGL3 : g.base.L = s3.L.toNat := by rw [hs3Eq]; exact hGL
+                              have hGA3 : g.base.A = s3.A.toNat := by rw [hs3Eq]; exact hGA
+                              have hGM3 : g.base.M = s3.M.toNat := by rw [hs3Eq]; exact hGM
+                              have hGBad3 : g.badLits.size = s3.n_bad.toNat := by
+                                rw [hs3Eq]; exact hGBad
+                              have hGCons3 : g.cons.size = s3.C.toNat := by
+                                rw [hs3Eq]; exact hGCons
+                              have hLn3 : (wcU32List g.base.latchNext).length = s3.L.toNat := by
+                                rw [wcU32List_length, hwfG.base_wf.latchNext_sz, hGL3]
+                              have hLr3 : (wcRstBytes g.base.latchReset).length = s3.L.toNat := by
+                                rw [wcRstBytes_length, hwfG.base_wf.latchReset_sz, hGL3]
+                              have hBd3 : (wcU32List g.badLits).length = s3.n_bad.toNat := by
+                                rw [wcU32List_length, hGBad3]
+                              have hCn3 : (wcU32List g.cons).length = s3.C.toNat := by
+                                rw [wcU32List_length, hGCons3]
+                              have hAn3 : (wcAndsFlat g.base.ands).length = 2 * s3.A.toNat := by
+                                rw [wcAndsFlat_length, hwfG.base_wf.ands_sz, hGA3]
+                              have hVl3 : vl0.length = s3.M.toNat + 1 := by
+                                rw [hs3Eq, h2M]; exact hVl0
+                              have hSt3 : st0.length = s3.L.toNat := by
+                                rw [hs3Eq, h2L]; exact hSt0
+                              rw [h2Ap] at hm3
+                              have hm3u := wcArenaMem_unpack_full
+                                (wf_sep_of_eq hm3 (by ac_rfl) :
+                                  (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
+                                    (bytesMem d.aig_ptr aigBs ⋆
+                                      wcFullPreRest descPtr d witBs R)) m3)
+                              rw [hLn1Eq, hLr1Eq, hBd1Eq, hCn1Eq, hAn1Eq, h3Work] at hm3u
+                              have hRejOf : ∀ (sCur : WcCtxState) (valC stC : List UInt8)
+                                  (mC : Mem 64),
+                                  (∃ p2 p3, sCur = { s3 with prop := p2, wit_pos := p3 }) →
+                                  valC.length = s3.M.toNat + 1 → stC.length = s3.L.toNat →
+                                  (wcCtxMem d.work_ptr sCur ⋆ bytesMem s3.lrst
+                                    (wcRstBytes g.base.latchReset) ⋆ bytesMem s3.val valC ⋆
+                                    bytesMem s3.state stC ⋆ bytesMem d.wit_ptr witBs ⋆
+                                    wcFullKeepRest s3 g descPtr d aigBs R) mC →
+                                  QRej mC := by
+                                rintro sCur valC stC mC ⟨p2, p3, hsC⟩ hV hS hmC
+                                unfold wcFullKeepRest wcFullBaseRest at hmC
+                                exact wcFull_collapse_wit_post h3Work h3Cap hPtrs3
+                                  ⟨s3.aig_pos, p2, p3, hsC⟩ hLn3 hLr3 hBd3 hCn3 hAn3 hV hS
+                                  (wf_sep_of_eq hmC (by ac_rfl))
+                              have hm3b : (wcCtxMem d.work_ptr s3 ⋆ bytesMem s3.wit_ptr witBs ⋆
+                                  (bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
+                                    bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆
+                                    wcFullKeepRest s3 g descPtr d aigBs R)) m3 := by
+                                rw [h3Wp]; unfold wcFullPreRest at hm3u
+                                unfold wcFullKeepRest wcFullBaseRest
+                                exact wf_sep_of_eq hm3u (by ac_rfl)
+                              clear hm3u hm3
+                              apply wp_call_of_spec; apply hWitHead; dsimp only [vals, Arg.val]
+                              refine ⟨s3, witBs,
+                                bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
+                                  bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆
+                                  wcFullKeepRest s3 g descPtr d aigBs R,
+                                by rw [h3Wl, hWitLen], by rw [h3Wp, h3Wl]; exact hWitFit, hm3b, ?_⟩
+                              intro okW s4 m4 hWT hWF hm4
+                              rw [h3Wp] at hm4
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    obtain ⟨p1w, p2w, p3w, p4w, p5w, prop32, hc1, hc2, hc3, hDec,
+                                      hc4, hPropNb, hs4Eq, hs4Pos⟩ := hWT ‹okW = true›
+                                    have hPropLt : prop32.toNat < g.badLits.size := by
+                                      rw [hGBad3]; exact hPropNb
+                                    have hRstSz : g.base.latchReset.size = g.base.L :=
+                                      hwfG.base_wf.latchReset_sz
+                                    have h4Wp : s4.wit_ptr = d.wit_ptr := by rw [hs4Eq, h3Wp]
+                                    have h4Wl : s4.wit_len = d.wit_len := by rw [hs4Eq, h3Wl]
+                                    have h4Lrst : s4.lrst = s3.lrst := by rw [hs4Eq]
+                                    have h4St : s4.state = s3.state := by rw [hs4Eq]
+                                    have h4L : s4.L = s3.L := by rw [hs4Eq]
+                                    have hm4b : (wcCtxMem d.work_ptr s4 ⋆
+                                        bytesMem s4.wit_ptr witBs ⋆
+                                        bytesMem s4.lrst (wcRstBytes g.base.latchReset) ⋆
+                                        bytesMem s4.state st0 ⋆
+                                        (bytesMem s3.val vl0 ⋆
+                                          wcFullKeepRest s3 g descPtr d aigBs R)) m4 := by
+                                      rw [h4Wp, h4Lrst, h4St]
+                                      exact wf_sep_of_eq hm4 (by ac_rfl)
+                                    clear hm4
+                                    apply wp_call_of_spec; apply hInitSt; dsimp only [vals, Arg.val]
+                                    refine ⟨s4, g, witBs, st0,
+                                      bytesMem s3.val vl0 ⋆ wcFullKeepRest s3 g descPtr d aigBs R,
+                                      by rw [h4Wl, hWitLen], by rw [h4Wp, h4Wl]; exact hWitFit,
+                                      by rw [h4L]; exact hGL3, hRstSz, by rw [h4L]; exact hSt3,
+                                      hm4b, ?_⟩
+                                    intro okI s5 st1 m5 hSt1Len hIT hIF hm5
+                                    rw [h4Wp, h4Lrst, h4St] at hm5
+                                    sym =>
+                                      fsteps_nogrp
+                                      · ftactic =>
+                                          obtain ⟨init, p6w, hInitLine, hs5Eq, hs5Pos, hCompat,
+                                            hSt1Eq⟩ := hIT ‹okI = true›
+                                          rw [hs4Pos] at hInitLine
+                                          have hs5S : s5 = { s3 with
+                                              prop := prop32.toBitVec,
+                                              wit_pos := BitVec.ofNat 64 p6w } := by
+                                            rw [hs5Eq, hs4Eq]
+                                          have hs5Prop : s5.prop = prop32.toBitVec := by rw [hs5S]
+                                          have hVlG : vl0.length = g.base.M + 1 := by
+                                            rw [hGM3]; exact hVl3
+                                          have h5Wp : s5.wit_ptr = d.wit_ptr := by rw [hs5S, h3Wp]
+                                          have h5Wl : s5.wit_len = d.wit_len := by rw [hs5S, h3Wl]
+                                          have h5Lnxt : s5.lnxt = s3.lnxt := by rw [hs5S]
+                                          have h5Bad : s5.bad = s3.bad := by rw [hs5S]
+                                          have h5Cons : s5.cons = s3.cons := by rw [hs5S]
+                                          have h5Ands : s5.ands = s3.ands := by rw [hs5S]
+                                          have h5Val : s5.val = s3.val := by rw [hs5S]
+                                          have h5St : s5.state = s3.state := by rw [hs5S]
+                                          have hm5b : (wcCtxMem d.work_ptr s5 ⋆
+                                              array (t := i32) s5.lnxt
+                                                (wcU32List g.base.latchNext) ⋆
+                                              array (t := i32) s5.bad (wcU32List g.badLits) ⋆
+                                              array (t := i32) s5.cons (wcU32List g.cons) ⋆
+                                              array (t := i32) s5.ands (wcAndsFlat g.base.ands) ⋆
+                                              bytesMem s5.val vl0 ⋆
+                                              bytesMem s5.state (wcBitsVecBytes
+                                                (Witness19.groundInit g
+                                                  { prop := 0, init := init, frames := #[] })) ⋆
+                                              bytesMem s5.wit_ptr witBs ⋆
+                                              (bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
+                                                wcFullBaseRest s3 descPtr d aigBs R)) m5 := by
+                                            rw [hSt1Eq] at hm5; unfold wcFullKeepRest at hm5
+                                            rw [h5Lnxt, h5Bad, h5Cons, h5Ands, h5Val, h5St, h5Wp]
+                                            exact wf_sep_of_eq hm5 (by ac_rfl)
+                                          clear hm5
+                                          apply wp_call_of_spec; apply hRunFrames
+                                          dsimp only [vals, Arg.val]
+                                          refine ⟨s5, g, witBs, vl0, init, p1w, p2w, p3w, p4w, p5w,
+                                            p6w, prop32,
+                                            bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
+                                              wcFullBaseRest s3 descPtr d aigBs R,
+                                            hwfG, by rw [h5Wl, hWitLen],
+                                            by rw [h5Wp, h5Wl]; exact hWitFit,
+                                            by rw [hs5S]; exact hGI3, by rw [hs5S]; exact hGL3,
+                                            by rw [hs5S]; exact hGA3, by rw [hs5S]; exact hGM3,
+                                            by rw [hs5S]; exact hGBad3, by rw [hs5S]; exact hGCons3,
+                                            hVlG, hc1, hc2, hc3, hDec, hc4, hInitLine, hPropLt,
+                                            hs5Prop, hs5Pos, hCompat, hm5b, ?_⟩
+                                          intro res s6 val6 st6 m6 hVal6 hSt6 hs6Ex hRes hSat6 hm6
+                                          rcases hs6Ex with ⟨p6f, hs6Eq⟩
+                                          rw [h5Lnxt, h5Bad, h5Cons, h5Ands, h5Val, h5St, h5Wp]
+                                            at hm6
+                                          sym =>
+                                            fsteps_nogrp
+                                            ftactic =>
+                                              have hs6S : s6 = { s3 with
+                                                  prop := prop32.toBitVec, wit_pos := p6f } := by
+                                                rw [hs6Eq, hs5S]
+                                              obtain ⟨workBs', hWLen', hmW'⟩ :=
+                                                hRejOf s6 val6 st6 m6 ⟨prop32.toBitVec, p6f, hs6S⟩
+                                                  (by rw [← hGM3]; exact hVal6)
+                                                  (by rw [← hGL3]; exact hSt6)
+                                                  (by
+                                                    unfold wcFullKeepRest
+                                                    exact wf_sep_of_eq hm6 (by ac_rfl))
+                                              exact hQ res workBs' m6 hWLen' hRes hmW'
+                                                (fun hEq => by
+                                                obtain ⟨w, t, hPw, hTLe, hHits, hBad⟩ := hSat6 hEq
+                                                exact ⟨g, w, t, hParseG, hPw, hTLe, hHits, hBad⟩)
+                                      · ftactic =>
+                                          have hs5Eq := hIF ‹okI = false›
+                                          have hs5S : s5 = { s3 with
+                                              prop := prop32.toBitVec,
+                                              wit_pos := BitVec.ofNat 64 p5w } := by
+                                            rw [hs5Eq, hs4Eq]
+                                          exact hFinishRej m5 (hRejOf s5 vl0 st1 m5
+                                            ⟨prop32.toBitVec, BitVec.ofNat 64 p5w, hs5S⟩
+                                            hVl3 (by rw [h4L] at hSt1Len; exact hSt1Len)
+                                            (wf_sep_of_eq hm5 (by ac_rfl)))
+                                · ftactic =>
+                                    have hs4Eq := hWF ‹okW = false›
+                                    exact hFinishRej m4 (hRejOf s4 vl0 st0 m4
+                                      ⟨s3.prop, s3.wit_pos, hs4Eq⟩ hVl3 hSt3
+                                      (wf_sep_of_eq hm4 (by ac_rfl)))
+                          · ftactic =>
+                              rw [h2Ap] at hm3
+                              obtain ⟨workBs', hWLen', hmW'⟩ := wcArenaMem_to_bytesMem
+                                (by rw [hs3Eq]; exact wcArenaPtrs_aigPos hPtrs2)
+                                (by rw [hs3Eq]; exact hLn1) (by rw [hs3Eq]; exact hLr1)
+                                (by rw [hs3Eq]; exact hBd1) (by rw [hs3Eq]; exact hCn1)
+                                (by rw [hs3Eq]; exact hAn1)
+                                (by rw [hs3Eq, h2M]; exact hVl0)
+                                (by rw [hs3Eq, h2L]; exact hSt0)
+                                (wf_sep_of_eq hm3 (by ac_rfl) :
+                                  (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
+                                    (bytesMem d.aig_ptr aigBs ⋆
+                                      wcFullPreRest descPtr d witBs R)) m3)
+                              rw [hs3Eq, h2Cap] at hWLen'
+                              rw [hs3Eq, h2Work] at hmW'
+                              unfold wcFullPreRest at hmW'
+                              exact hFinishRej m3 ⟨workBs', hWLen', wf_sep_of_eq hmW' (by ac_rfl)⟩
+                    · ftactic =>
+                        have hmF := hLF ‹okL = false›
+                        obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
+                          (by rw [hs1Cap]; exact hCap)
+                          (wf_sep_of_eq hmF (by ac_rfl) :
+                            (wcCtxMem s1.work_ptr s1 ⋆
+                              region (s1.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
+                                (s1.work_cap.toNat - wcCtxBytesNat) ⋆
+                              (bytesMem d.aig_ptr aigBs ⋆ wcFullPreRest descPtr d witBs R)) m2)
+                        rw [hs1Cap] at hWLen'
+                        rw [hs1Work] at hmW'
+                        unfold wcFullPreRest at hmW'
+                        exact hFinishRej m2 ⟨workBs', hWLen', wf_sep_of_eq hmW' (by ac_rfl)⟩
+              · ftactic =>
+                  have hs1Eq := hHF ‹okH = false›
+                  rw [hs1Eq, hs0Ap, ← hs0Work, ← hs0Cap] at hm1
+                  obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
+                    (by rw [hs0Cap]; exact hCap)
+                    (wf_sep_of_eq hm1 (by ac_rfl) :
+                      (wcCtxMem s0.work_ptr s0 ⋆
+                        region (s0.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
+                          (s0.work_cap.toNat - wcCtxBytesNat) ⋆
+                        (bytesMem d.aig_ptr aigBs ⋆ wcFullPreRest descPtr d witBs R)) m1)
+                  rw [hs0Cap] at hWLen'
+                  rw [hs0Work] at hmW'
+                  unfold wcFullPreRest at hmW'
+                  exact hFinishRej m1 ⟨workBs', hWLen', wf_sep_of_eq hmW' (by ac_rfl)⟩
 
 /-! ## 3. Canonical `23`-Row Specification Table & Closed `ModuleOk` -/
 

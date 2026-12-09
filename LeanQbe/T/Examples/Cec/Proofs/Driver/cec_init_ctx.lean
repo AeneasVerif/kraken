@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -40,6 +41,15 @@ open LeanQbe.T.Examples.Cec.Spec.ConeSat
 open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Bitblast.Ref
+
+private theorem ic_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private theorem bv64_add_no_ov {a b : BitVec 64} (h : ¬ (a + b).toNat < a.toNat) :
+    a.toNat + b.toNat < 2 ^ 64 := by
+  have ha := a.isLt; have hb := b.isLt
+  rw [BitVec.toNat_add] at h
+  omega
 
 private theorem wp_hint_u32_init {Γ : Env}
     (hHint : ∀ xs m Q X, cecHintU32Spec xs m Q X →
@@ -75,7 +85,7 @@ private theorem wp_hint_u32_init {Γ : Env}
     bytesMem (workPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆
       bytesMem s.prob_ptr probBs ⋆ R,
     hstr.1, hstr.2.2, ?_, ?_⟩
-  · framecalc using hm
+  · exact ic_sep_of_eq hm (by ac_rfl)
   · by_cases hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧
         4 ≤ s.hints_end.toNat - s.hints_pos.toNat
     · simp only [hrem]
@@ -86,7 +96,7 @@ private theorem wp_hint_u32_init {Γ : Env}
           Nat.mod_eq_of_lt hp4Lt]
       have hstr' : StreamReadable s.hints_ptr (s.hints_pos + 4#64) s.hints_end hintsBs :=
         ⟨by rw [hadd]; have := hstr.1; omega, by rw [hadd]; omega, hstr.2.2⟩
-      exact hOk _ m' hstr' (by framecalc using hm')
+      exact hOk _ m' hstr' (ic_sep_of_eq hm' (by ac_rfl))
     · simp only [hrem, ↓reduceIte]
       exact hFail hm
 
@@ -160,7 +170,7 @@ private theorem wp_init_ctx_js {Γ : Env}
   simp only [vals, Arg.val]
   refine ⟨sJ, tailBs, probBs, bytesMem hintsPtr hintsBs ⋆ R,
     hwb.symm, hwb8', htailFit, hstrP, hpPos, hk0, ?_, ?_⟩
-  · rw [hpp]; framecalc using hm
+  · rw [hpp]; exact ic_sep_of_eq hm (by ac_rfl)
   · intro okP sP b mP hTrueP hFalseP
     by_cases hokP : okP
     · subst hokP
@@ -170,8 +180,10 @@ private theorem wp_init_ctx_js {Γ : Env}
         ftactic =>
           have hlayP := hmodP.1
           have hdimFitP := cecLayoutInv_dimacs_fit hlayP
-          rcases hlayP with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hswLt,
-            hdimLo, _, _, _, _, _, _, _, _, _, _, hDimL⟩
+          have hL17 := hlayP.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+          have hswLt := hL17.1
+          have hdimLo := hL17.2.1
+          have hDimL := hL17.2.2.2.2.2.2.2.2.2.2.2.2
           have hsPwb : sP.work_base = workPtr := by rw [hsP, hwb]
           have hsPwe : sP.work_end = workPtr + workCap := by rw [hsP, hwe]
           have hsPpp : sP.prob_ptr = probPtr := by rw [hsP, hpp]
@@ -198,8 +210,9 @@ private theorem wp_init_ctx_js {Γ : Env}
             hdimLo, hdimFitP, hDimL, by omega, hsPhk, ?_, ?_⟩
           · rw [cecArenaMem_to_initKitten, cecSubWorkMem, hsPhk] at hmP
             simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hmP
-            rw [← hsPpp]
-            framecalc using hmP
+            rw [hpp] at hmP
+            rw [← hsPwb]
+            exact ic_sep_of_eq hmP (by ac_rfl)
           · intro okK sK dimBsK mK hsK hDimK hmK _ _
             let bK : CecBufs := { b with dimBs := dimBsK }
             have hsKwb : sK.work_base = workPtr := by rw [hsK, hsPwb]
@@ -230,30 +243,18 @@ private theorem wp_init_ctx_js {Γ : Env}
                 fun h => False.elim (h hsKoo), fun h => False.elim (h hsKcf),
                 (by rw [hsK]; exact hleCapP)⟩
             have hmFullK : (cecFullMem sK bK probBs hintsBs ⋆ R) mK := by
-              unfold cecFullMem
-              rw [cecArenaMem_to_initKitten]
-              dsimp only [bK]
-              rw [hsKwb,
-                show sK.orig_aig = sP.orig_aig by rw [hsK],
-                show sK.new_aig = sP.new_aig by rw [hsK],
-                show sK.subst = sP.subst by rw [hsK],
-                show sK.orig_len = sP.orig_len by rw [hsK],
-                show sK.ht = sP.ht by rw [hsK],
-                show sK.out_pairs = sP.out_pairs by rw [hsK],
-                show sK.node_to_local = sP.node_to_local by rw [hsK],
-                show sK.local_to_node = sP.local_to_node by rw [hsK],
-                show sK.cone_buf = sP.cone_buf by rw [hsK],
-                show sK.lits_buf = sP.lits_buf by rw [hsK],
-                show sK.dimacs_buf = sP.dimacs_buf by rw [hsK],
-                show sK.sub_work = sP.sub_work by rw [hsK],
-                show sK.work_end = sP.work_end by rw [hsK]]
               have hhpMem : bytesMem sK.hints_ptr hintsBs = bytesMem hintsPtr hintsBs := by
                 by_cases hemp : hintsBs.isEmpty
                 · have hnil : hintsBs = [] := List.isEmpty_iff.mp hemp
                   subst hnil; simp only [bytesMem_nil]
                 · rw [hhpK hemp]
-              rw [hsKpp, hhpMem]
-              framecalc using hmK
+              unfold cecFullMem
+              rw [cecArenaMem_to_initKitten, hsKpp, hhpMem]
+              dsimp only [bK]
+              rw [hsK] at hmK ⊢
+              dsimp only at hmK ⊢
+              rw [← hsPwb] at hmK
+              exact ic_sep_of_eq hmK (by ac_rfl)
             sym =>
               fsteps
               · ftactic =>
@@ -272,7 +273,7 @@ private theorem wp_init_ctx_js {Γ : Env}
             intro _
             rw [hwb, hwendNat] at hrl
             rw [hwb, hpp] at hrm
-            exact ⟨rawW, by omega, by framecalc using hrm⟩
+            exact ⟨rawW, by omega, ic_sep_of_eq hrm (by ac_rfl)⟩
 
 /-- WP soundness proof for `cec_init_ctx`. -/
 public theorem cec_init_ctx_wp (Γ : Env)
@@ -302,19 +303,15 @@ public theorem cec_init_ctx_wp (Γ : Env)
         have hwpNe : workPtr ≠ 0#64 := by assumption
         have hcap240 : 240 ≤ workCap.toNat := by
           have hnot : ¬ workCap.toNat < (240#64 : BitVec 64).toNat := by assumption
-          bv_omega
+          exact Nat.le_of_not_lt hnot
         have hwp8 : workPtr.toNat % 8 = 0 := by
           have hnot : workPtr &&& 7#64 = 0#64 := by assumption
           have h1 := congrArg BitVec.toNat hnot
           simp only [BitVec.toNat_and, BitVec.toNat_ofNat] at h1
           rw [show 7 % 2 ^ 64 = 2 ^ 3 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod] at h1
           exact h1
-        have hwNoOv : workPtr.toNat + workCap.toNat < 2 ^ 64 := by
-          have hnot : ¬ (workPtr + workCap).toNat < workPtr.toNat := by assumption
-          bv_omega
-        have hpNoOv : probPtr.toNat + probLen.toNat < 2 ^ 64 := by
-          have hnot : ¬ (probPtr + probLen).toNat < probPtr.toNat := by assumption
-          bv_omega
+        have hwNoOv : workPtr.toNat + workCap.toNat < 2 ^ 64 := bv64_add_no_ov (by assumption)
+        have hpNoOv : probPtr.toNat + probLen.toNat < 2 ^ 64 := bv64_add_no_ov (by assumption)
         let hdrBs := workBs.take 240
         let tailBs := workBs.drop 240
         have htakeLen : hdrBs.length = 240 := List.length_take_of_le (by omega)
@@ -331,12 +328,12 @@ public theorem cec_init_ctx_wp (Γ : Env)
           have hsp := bytesMem_append workPtr hdrBs tailBs
           rw [htakeLen, List.take_append_drop 240 workBs] at hsp
           rw [hsp] at hm
-          framecalc using hm
+          exact ic_sep_of_eq hm (by ac_rfl)
         obtain ⟨s0, hmS0⟩ : ∃ s0 : CecCtxState,
             (cecCtxMem workPtr s0 ⋆
               (bytesMem (workPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆
                 bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ R)) m :=
-          bytesMem_to_cecCtxMem_frame htakeLen (by framecalc using hmSplit)
+          bytesMem_to_cecCtxMem_frame htakeLen (ic_sep_of_eq hmSplit (by ac_rfl))
         let s1 : CecCtxState := { s0 with
           work_base := workPtr, work_end := workPtr + workCap,
           prob_ptr := probPtr, pos_ptr := probPtr, prob_end := probPtr + probLen,
@@ -363,12 +360,15 @@ public theorem cec_init_ctx_wp (Γ : Env)
           rw [hwbC, hweC, BitVec.toNat_add, Nat.mod_eq_of_lt hwNoOv] at hrl
           rw [hwbC] at hrm
           exact hQ 0#64 m' (fun h => False.elim (h rfl))
-            (fun _ => ⟨rawW, by omega, by framecalc using hrm⟩)
+            (fun _ => ⟨rawW, by omega, ic_sep_of_eq hrm (by ac_rfl)⟩)
         rw [cecCtxMem_eq_At] at hmS0
+        generalize hRtail :
+          (bytesMem (workPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆
+            bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ R) = Rtail at hmS0
         sym =>
           fsteps_nogrp
           ftactic =>
-            rename_i hm10
+            rename_i m10 hm10
             have hm1 := hm10
             clear hm10
             simp only [toCecCtx_set_work_base, toCecCtx_set_work_end, toCecCtx_set_prob_ptr,
@@ -382,7 +382,10 @@ public theorem cec_init_ctx_wp (Γ : Env)
                 kitten_ok := 0#32, kitten_max_v := 0#32 } = s1 from rfl] at hm1
             rw [show (toCecCtx s1).toBytes.At workPtr = (toCecCtx s1).At workPtr from rfl] at hm1
             rw [← cecCtxMem_eq_At] at hm1
-            simp only [← Std.ExtHashMap.sep_assoc] at hm1
+            have hm1Un : (cecCtxMem workPtr s1 ⋆
+                bytesMem (workPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆
+                bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ R) m10 := by
+              rw [← hRtail] at hm1; simp only [← Std.ExtHashMap.sep_assoc] at hm1; exact hm1
             let P : Mem 64 → Prop := fun mJ =>
               ∃ sJ : CecCtxState,
                 sJ.work_base = workPtr ∧ sJ.work_end = workPtr + workCap ∧
@@ -413,24 +416,32 @@ public theorem cec_init_ctx_wp (Γ : Env)
                     let s2  : CecCtxState := { s2c with n_ops := 0#32 }
                     have hm1' := hm1
                     rw [cecCtxMem_eq_At] at hm1'
-                    clear hm1
+                    clear hm1 hm1Un
                     sym =>
                       fsteps
                       ftactic =>
                         refine ⟨s2, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
                         · simp only [hemp, ↓reduceIte]; exact ⟨rfl, rfl⟩
-                        · rw [cecCtxMem_eq_At]
-                          rw [show s2 = { s2c with n_ops := 0#32 } from rfl]
-                          rw [← toCecCtx_set_n_ops s2c 0#32, ← toCecCtx_set_hints_end s2b 0#64,
-                            ← toCecCtx_set_hints_pos s2a 0#64, ← toCecCtx_set_hints_ptr s1 0#64]
-                          framecalc
-                · ftactic => exact hfailCtx s1 _ rfl rfl hm1
-                · ftactic => exact hfailCtx s1 _ rfl rfl hm1
+                        · rename_i hm2s
+                          rw [toCecCtx_set_hints_ptr, toCecCtx_set_hints_pos,
+                            toCecCtx_set_hints_end, toCecCtx_set_n_ops] at hm2s
+                          have hs2eq : { s1 with
+                              hints_ptr := 0#64, hints_pos := 0#64,
+                              hints_end := 0#64, n_ops := 0#32 } = s2 := by
+                            dsimp only [s2, s2c, s2b, s2a]
+                          rw [hs2eq,
+                            show (toCecCtx s2).toBytes.At workPtr =
+                              (toCecCtx s2).At workPtr from rfl,
+                            ← cecCtxMem_eq_At, ← hRtail] at hm2s
+                          simp only [← Std.ExtHashMap.sep_assoc] at hm2s
+                          exact hm2s
+                · ftactic => exact hfailCtx s1 _ rfl rfl hm1Un
+                · ftactic => exact hfailCtx s1 _ rfl rfl hm1Un
                 · ftactic =>
                     have hhlNz : hintsLen ≠ 0#64 := by assumption
                     have hhpNz : hintsPtr ≠ 0#64 := by assumption
-                    have hnotOvH : ¬ (hintsPtr + hintsLen).toNat < hintsPtr.toNat := by assumption
-                    have hhintsNoOv : hintsPtr.toNat + hintsLen.toNat < 2 ^ 64 := by bv_omega
+                    have hhintsNoOv : hintsPtr.toNat + hintsLen.toNat < 2 ^ 64 :=
+                      bv64_add_no_ov (by assumption)
                     have hempFalse : hintsBs.isEmpty = false := by
                       cases hemp : hintsBs.isEmpty with
                       | false => rfl
@@ -442,7 +453,7 @@ public theorem cec_init_ctx_wp (Γ : Env)
                     let s2  : CecCtxState := { s2b with hints_end := hintsPtr + hintsLen }
                     have hm1' := hm1
                     rw [cecCtxMem_eq_At] at hm1'
-                    clear hm1
+                    clear hm1 hm1Un
                     sym =>
                       fsteps
                       ftactic =>
@@ -456,7 +467,7 @@ public theorem cec_init_ctx_wp (Γ : Env)
                           dsimp only [s2, s2b, s2a]] at hm2
                         rw [show (toCecCtx s2).toBytes.At workPtr =
                           (toCecCtx s2).At workPtr from rfl] at hm2
-                        rw [← cecCtxMem_eq_At] at hm2
+                        rw [← cecCtxMem_eq_At, ← hRtail] at hm2
                         rw [show probPtr = s2.prob_ptr from rfl,
                           show hintsPtr = s2.hints_ptr from rfl] at hm2
                         simp only [← Std.ExtHashMap.sep_assoc] at hm2
@@ -471,29 +482,36 @@ public theorem cec_init_ctx_wp (Γ : Env)
                         · intro hmF
                           sym =>
                             fsteps
-                            ftactic => exact hfailCtx s2 _ rfl rfl (by framecalc using hmF)
+                            ftactic => exact hfailCtx s2 _ rfl rfl hmF
                         intro v1 m3 s3 hstr3 hm3
                         sym =>
                           fsteps_nogrp
-                          · ftactic => exact hfailCtx s3 m3 rfl rfl (by framecalc using hm3)
+                          · ftactic => exact hfailCtx s3 m3 rfl rfl hm3
                           · ftactic =>
                               apply wp_hint_u32_init hHint _ rfl hstr3 hm3
                               · intro hmF
                                 sym =>
                                   fsteps
-                                  ftactic =>
-                                    exact hfailCtx s3 _ rfl rfl (by framecalc using hmF)
+                                  ftactic => exact hfailCtx s3 _ rfl rfl hmF
                               intro v2 m4 s4 hstr4 hm4
                               let s5 : CecCtxState := { s4 with n_ops := v2 }
                               rw [cecCtxMem_eq_At] at hm4
+                              simp only [Std.ExtHashMap.sep_assoc] at hm4
+                              generalize hR4 :
+                                (bytesMem (s3.work_base + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆
+                                  (bytesMem s3.prob_ptr probBs ⋆
+                                    (bytesMem s3.hints_ptr hintsBs ⋆ R))) = R4 at hm4
                               sym =>
                                 fsteps
                                 ftactic =>
                                   refine ⟨s5, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
                                   · simp only [hempFalse, Bool.false_eq_true, ↓reduceIte]
                                     exact ⟨rfl, hstr4⟩
-                                  · rw [cecCtxMem_eq_At]
-                                    rw [show s5 = { s4 with n_ops := v2 } from rfl]
-                                    rw [← toCecCtx_set_n_ops s4 v2]
-                                    framecalc
+                                  · rename_i hm4s
+                                    rw [toCecCtx_set_n_ops] at hm4s
+                                    rw [show (toCecCtx s5).toBytes.At workPtr =
+                                        (toCecCtx s5).At workPtr from rfl, ← cecCtxMem_eq_At,
+                                      ← hR4] at hm4s
+                                    simp only [← Std.ExtHashMap.sep_assoc] at hm4s
+                                    exact hm4s
 end LeanQbe.T.Examples.Cec.Proofs.Driver

@@ -164,6 +164,81 @@ private structure EvalGateSt (orig : Aig) (ρ : Nat → Bool) (origLen len : Nat
   hlen : l2n.length = len
   hall : ∀ u, u < i.toNat → l2n[u]? = some (bitBv (orig.evalNode ρ u))
 
+private theorem bv32_add1_lt_eo {x n : BitVec 32} (h : x.toNat < n.toNat) :
+    (x + 1#32).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
+
+private theorem bv32_add1_le_eo {x n : BitVec 32} (h1 : x.toNat ≤ n.toNat)
+    (h2 : n.toNat + 1 < 2 ^ 32) : (x + 1#32).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+
+private theorem bv32_sub1_ge1_eo {x : BitVec 32} (h : 1 ≤ x.toNat) :
+    (x - 1#32).toNat = x.toNat - 1 := by bv_omega
+
+private theorem bv32_ofNat_sub1_eq {x : BitVec 32} (h : 1 ≤ x.toNat) :
+    BitVec.ofNat 32 (x.toNat - 1) = x - 1#32 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [bv32_sub1_ge1_eo h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := x.isLt; omega)]
+
+private theorem eo_origLen_bounds {a sz origLen l2nLen : Nat}
+    (hOrigLen : origLen = a + 1 + sz) (hl2nLe : origLen ≤ l2nLen) :
+    a + 1 ≤ origLen ∧ 0 < l2nLen := by omega
+
+private theorem eo_pi_init_le (a : Nat) : (1#32 : BitVec 32).toNat ≤ a + 1 := by
+  rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega
+
+private theorem eo_eq_zero_of_lt1 {u : Nat} (h : u < (1#32 : BitVec 32).toNat) : u = 0 := by
+  rw [show (1#32 : BitVec 32).toNat = 1 from rfl] at h; omega
+
+private theorem eo_pi_step_bounds {i a origLen l2nLen : Nat}
+    (hige : 1 ≤ i) (hle : i ≤ a) (hnpiLt : a + 1 ≤ origLen) (hl2nLe : origLen ≤ l2nLen) :
+    i < l2nLen ∧ 1 ≤ i + 1 ∧ i + 1 ≤ a + 1 ∧ a + 1 - (i + 1) < a + 1 - i := by omega
+
+private theorem eo_lt_prev {u i : Nat} (h1 : u < i + 1) (h2 : u ≠ i) : u < i := by omega
+
+private theorem eo_rd32_bounds {widx nWords piLen : Nat}
+    (hltw : widx < nWords) (hpiLen : 4 * nWords ≤ piLen) :
+    4 * widx ≤ piLen ∧ 4 ≤ piLen - 4 * widx := by omega
+
+private theorem eo_and31_mod32_lt (x : BitVec 32) : (x &&& 31#32).toNat < 32 := by
+  rw [u32_and31_toNat]; exact Nat.mod_lt _ (by decide)
+
+private theorem eo_pi_exit_eq {i a : Nat} (hle : i ≤ a + 1) (hnot : ¬ i ≤ a) : i = a + 1 := by
+  omega
+
+private theorem eo_gate_step_bounds {i a sz origLen origWLen l2nLen : Nat}
+    (hige : a + 1 ≤ i) (hlt : i < origLen) (hOrigLen : origLen = a + 1 + sz)
+    (hOrigWLen : origWLen = origLen) (hl2nLe : origLen ≤ l2nLen) :
+    i < origWLen ∧ i < l2nLen ∧ i - (a + 1) < sz ∧ a + 1 + (i - (a + 1)) = i ∧
+    a + 1 ≤ i + 1 ∧ i + 1 ≤ origLen ∧ origLen - (i + 1) < origLen - i := by omega
+
+private theorem eo_div2_lt_l2n {g i origLen l2nLen : Nat}
+    (hg : g / 2 < i) (hi : i < origLen) (hl2n : origLen ≤ l2nLen) : g / 2 < l2nLen := by omega
+
+private theorem eo_div2_lt_l2n_out {p origLen l2nLen : Nat}
+    (hp : p / 2 < origLen) (hl2n : origLen ≤ l2nLen) : p / 2 < l2nLen := by omega
+
+private theorem eo_out_step_bounds {j nOut : Nat} (h : j < nOut) :
+    j + 1 ≤ nOut ∧ nOut - (j + 1) < nOut - j := by omega
+
+private theorem eo_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
+
+private theorem eo_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private def evalCexR1 (s : CecCtxState) (origW outW : List (BitVec 64))
+    (bitsPtr : BitVec 64) (piBytes : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 s.orig_aig origW ⋆ array64 s.out_pairs outW ⋆ bytesMem bitsPtr piBytes ⋆ R
+
+private def evalCexGateR (s : CecCtxState) (outW : List (BitVec 64))
+    (bitsPtr : BitVec 64) (piBytes : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 s.out_pairs outW ⋆ bytesMem bitsPtr piBytes ⋆ R
+
+private def evalCexOutR (s : CecCtxState) (origW : List (BitVec 64))
+    (bitsPtr : BitVec 64) (piBytes : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 s.orig_aig origW ⋆ bytesMem bitsPtr piBytes ⋆ R
+
 /-- WP soundness proof for `cec_eval_orig_cex`. -/
 public theorem cec_eval_orig_cex_wp (Γ : Env)
     (hRd32 : ∀ xs m Q X, cecRd32Spec xs m Q X → Γ "cec_rd32" [i64] [i32] xs m Q X) :
@@ -172,16 +247,17 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
     ⟨s, origW, outW, l2n, piBytes, orig, outs, R, hOrigInv, hOutInv, hl2nLe, hpiLen, hm, hQ⟩
   rcases hOrigInv with ⟨hwf, hnPi, hOrigLen, hOrigBd, hOrigWLen, hOrigGates⟩
   rcases hOutInv with ⟨hOutGe, hOutLe, hOutsLen, hOutWLen, hOutPairs⟩
-  have hcm : cecMaxNodesNat = 0x04000000 := rfl
-  have hco : cecMaxOutNat = 1048576 := rfl
   have hol32 : s.orig_len.toNat < 2 ^ 32 := s.orig_len.isLt
-  have hnpiLt : orig.A + 1 ≤ s.orig_len.toNat := by omega
-  have hl2nPos : 0 < l2n.length := by omega
+  have ⟨hnpiLt, hl2nPos⟩ := eo_origLen_bounds hOrigLen hl2nLe
+  have hnpiAdd1Lt : s.n_pi.toNat + 1 < 2 ^ 32 :=
+    Nat.lt_of_le_of_lt (hnPi ▸ hnpiLt) hol32
   let piWords := Array.ofFn (fun j : Fin nWords.toNat => rd32At piBytes (4 * j.1))
   let ρ := assignOfPiBits orig.A piWords
   rw [cecCtxMem_eq_At] at hm
-  let R1 := array64 s.orig_aig origW ⋆ array64 s.out_pairs outW ⋆
-    bytesMem bitsPtr piBytes ⋆ R
+  have hmR1 : (Eq ((toCecCtx s).At cxPtr) ⋆ array (t := i32) s.local_to_node l2n ⋆
+      evalCexR1 s origW outW bitsPtr piBytes R) m := by
+    unfold evalCexR1; exact eo_sep_of_eq hm (by ac_rfl)
+  clear hm
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -191,19 +267,19 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
           (Inv := fun _ => True)
           (MemPred := fun st => Eq ((toCecCtx s).At cxPtr) ⋆
             array (t := i32) s.local_to_node st.l2n)
-          (R := R1) ?_ ?_
+          (R := evalCexR1 s origW outW bitsPtr piBytes R) ?_ ?_
         · intro J hJ
           sym =>
             fsteps
             ftactic =>
               refine hJ ⟨1#32, l2n.set 0 0#32, by decide,
-                by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega, by simp, fun u hu => ?_⟩
+                eo_pi_init_le orig.A, by simp, fun u hu => ?_⟩
                 _ trivial ?_
-              · have hu0 : u = 0 := by
-                  have h1 : (1#32 : BitVec 32).toNat = 1 := rfl; omega
+              · have hu0 : u = 0 := eo_eq_zero_of_lt1 hu
                 subst hu0
                 rw [List.getElem?_set_self hl2nPos, Aig.evalNode_zero]; rfl
-              · dsimp only [R1]; framecalc
+              · dsimp only; rename_i pk pk_h _ hm; rw [pk_h] at hm
+                exact eo_sep_of_eq hm (by ac_rfl)
         · rintro J st ml _ hm1 ih
           dsimp only
           rw [Blocks.get_here]
@@ -211,49 +287,48 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hilt : st.i.toNat ≤ s.n_pi.toNat := by bv_omega
-                have hi1 : (st.i + 1#32).toNat = st.i.toNat + 1 := by bv_omega
-                have hkEq : (st.i - 1#32).toNat = st.i.toNat - 1 := by
-                  have := st.hi_ge; bv_omega
+                have hilt : st.i.toNat ≤ s.n_pi.toNat := ‹st.i.toNat ≤ s.n_pi.toNat›
+                have hi1 : (st.i + 1#32).toNat = st.i.toNat + 1 :=
+                  bv32_add1_le_eo hilt hnpiAdd1Lt
+                have hkEq : (st.i - 1#32).toNat = st.i.toNat - 1 :=
+                  bv32_sub1_ge1_eo st.hi_ge
                 have hwidxEq : ((st.i - 1#32) >>> 5#32).toNat = (st.i.toNat - 1) / 32 := by
                   rw [u32_lsr5_toNat, hkEq]
+                have hileA : st.i.toNat ≤ orig.A := hnPi ▸ hilt
                 refine wp_join_state (ts := [i32]) (proj := fun bit : BitVec 32 => (bit, ()))
                   (Inv := fun bit m' =>
                     bit = bitBv (ρ st.i.toNat) ∧
-                    (Eq ((toCecCtx s).At cxPtr) ⋆
-                      array (t := i32) s.local_to_node st.l2n ⋆ R1) m') ?_ ?_
+                    (Eq ((toCecCtx s).At cxPtr) ⋆ array (t := i32) s.local_to_node st.l2n ⋆
+                      evalCexR1 s origW outW bitsPtr piBytes R) m') ?_ ?_
                 · intro Jbit bit m' ⟨hbit, hm'⟩
                   rw [Blocks.get_here]
                   dsimp only
                   have hslen := st.hlen
-                  have hib : st.i.toNat < st.l2n.length := by omega
+                  have ⟨hib, hge1, hle1, hdec1⟩ :=
+                    eo_pi_step_bounds st.hi_ge hileA hnpiLt hl2nLe
+                  have hib' : st.i.toNat < st.l2n.length := hslen.symm ▸ hib
                   sym =>
                     fsteps
                     ftactic =>
                       refine ih ⟨st.i + 1#32, st.l2n.set st.i.toNat bit,
-                        by rw [hi1]; have := st.hi_ge; omega, by rw [hi1]; omega,
-                        by simp [hslen], fun u hu => ?_⟩ _ (by rw [hi1]; omega) trivial ?_
+                        hi1 ▸ hge1, hi1 ▸ hle1, by simp [hslen], fun u hu => ?_⟩
+                        _ (hi1 ▸ hdec1) trivial ?_
                       · rw [hi1] at hu
                         by_cases hue : u = st.i.toNat
                         · subst hue
-                          rw [List.getElem?_set_self hib, hbit,
-                            Aig.evalNode_atom orig ρ st.hi_ge (by omega)]
+                          rw [List.getElem?_set_self hib', hbit,
+                            Aig.evalNode_atom orig ρ st.hi_ge hileA]
                         · rw [List.getElem?_set_ne (Ne.symm hue)]
-                          exact st.hall u (by omega)
-                      · dsimp only
-                        framecalc
+                          exact st.hall u (eo_lt_prev hu hue)
+                      · dsimp only; rename_i pk pk_h _ hm; rw [pk_h] at hm
+                        exact eo_sep_of_eq hm (by ac_rfl)
                 · intro Jbit hJbit
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
                         have hltw : ((st.i - 1#32) >>> 5#32).toNat < nWords.toNat := by
                           assumption
-                        have hoff : 4 * ((st.i - 1#32) >>> 5#32).toNat + 4 ≤ piBytes.length := by
-                          have := nWords.isLt; omega
-                        have hoff0 : 4 * ((st.i - 1#32) >>> 5#32).toNat ≤ piBytes.length := by
-                          omega
-                        have h4fit : 4 * ((st.i - 1#32) >>> 5#32).toNat < 2 ^ 64 := by
-                          have := nWords.isLt; omega
+                        have ⟨hoff0, hdrop4⟩ := eo_rd32_bounds hltw hpiLen
                         have hmSplit : (bytesMem (bitsPtr +
                               BitVec.ofNat 64 (4 * ((st.i - 1#32) >>> 5#32).toNat))
                               (piBytes.drop (4 * ((st.i - 1#32) >>> 5#32).toNat)) ⋆
@@ -263,38 +338,38 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                             array (t := i32) s.local_to_node st.l2n ⋆
                             array64 s.orig_aig origW ⋆
                             array64 s.out_pairs outW ⋆ R)) ml := by
-                          dsimp only [R1] at hm1
+                          unfold evalCexR1 at hm1
                           rw [bytesMem_split bitsPtr piBytes hoff0] at hm1
-                          framecalc using hm1
+                          exact eo_sep_of_eq hm1 (by ac_rfl)
                         have hpa := bv64_add_u32_mul4 bitsPtr ((st.i - 1#32) >>> 5#32)
                         apply wp_call_of_spec
                         refine hRd32 _ _ _ _
                           ⟨piBytes.drop (4 * ((st.i - 1#32) >>> 5#32).toNat), _,
-                            by simp only [List.length_drop]; omega, hpa ▸ hmSplit, ?_⟩
+                            by rw [List.length_drop]; exact hdrop4, hpa ▸ hmSplit, ?_⟩
                         dsimp only
                         sym =>
                           fsteps
                           ftactic =>
                             have hrd := rd32At_drop piBytes (4 * ((st.i - 1#32) >>> 5#32).toNat)
                             have hbit := piWord_bit_eq orig.A nWords.toNat st.i.toNat piBytes
-                              st.hi_ge (by omega)
+                              st.hi_ge hileA
                               (rd32At
                                 (piBytes.drop (4 * ((st.i - 1#32) >>> 5#32).toNat)) 0).toBitVec
                               (fun _ => by rw [hrd, hwidxEq, Nat.add_zero])
-                              (fun hge => absurd (hwidxEq ▸ hltw) hge) (by omega)
+                              (fun hge => absurd (hwidxEq ▸ hltw) hge) st.i.isLt
                             have hmJoin : (Eq ((toCecCtx s).At cxPtr) ⋆
-                                array (t := i32) s.local_to_node st.l2n ⋆ R1) ml := by
-                              dsimp only [R1]
+                                array (t := i32) s.local_to_node st.l2n ⋆
+                                evalCexR1 s origW outW bitsPtr piBytes R) ml := by
+                              unfold evalCexR1
                               rw [bytesMem_split bitsPtr piBytes hoff0]
-                              framecalc using hmSplit
-                            have hkBv : BitVec.ofNat 32 (st.i.toNat - 1) = st.i - 1#32 := by
-                              apply BitVec.eq_of_toNat_eq; rw [hkEq, BitVec.toNat_ofNat,
-                                Nat.mod_eq_of_lt (by omega)]
+                              exact eo_sep_of_eq hmSplit (by ac_rfl)
+                            have hkBv : BitVec.ofNat 32 (st.i.toNat - 1) = st.i - 1#32 :=
+                              bv32_ofNat_sub1_eq st.hi_ge
                             rw [hkBv] at hbit
                             simp only [hwidxEq ▸ hltw, ↓reduceIte] at hbit
                             have handMod : ((st.i - 1#32) &&& 31#32).toNat % 32 =
                                 ((st.i - 1#32) &&& 31#32).toNat :=
-                              Nat.mod_eq_of_lt (by rw [u32_and31_toNat]; omega)
+                              Nat.mod_eq_of_lt (eo_and31_mod32_lt _)
                             have hshEq : ((rd32At (piBytes.drop
                                 (4 * ((st.i - 1#32) >>> 5#32).toNat)) 0).toBitVec >>>
                                 ((st.i - 1 &&& 31).toNat % 32)) =
@@ -312,27 +387,32 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                         have hgew : ¬ ((st.i - 1#32) >>> 5#32).toNat < nWords.toNat := by
                           assumption
                         have hbit := piWord_bit_eq orig.A nWords.toNat st.i.toNat piBytes
-                          st.hi_ge (by omega) 0#32
-                          (fun hlt => absurd (hwidxEq ▸ hlt) hgew) (fun _ => rfl) (by omega)
+                          st.hi_ge hileA 0#32
+                          (fun hlt => absurd (hwidxEq ▸ hlt) hgew) (fun _ => rfl) st.i.isLt
                         simp only [hwidxEq ▸ hgew, ↓reduceIte] at hbit
                         exact ⟨hbit, hm1⟩
             · ftactic =>
-                have hige := st.hi_ge; have hile := st.hi_le
-                have hiEq : st.i.toNat = orig.A + 1 := by bv_omega
+                have hiEq : st.i.toNat = orig.A + 1 :=
+                  eo_pi_exit_eq st.hi_le (hnPi ▸ ‹¬ st.i.toNat ≤ s.n_pi.toNat›)
+                have hm1G : (Eq ((toCecCtx s).At cxPtr) ⋆
+                    array (t := i32) s.local_to_node st.l2n ⋆ array64 s.orig_aig origW ⋆
+                    evalCexGateR s outW bitsPtr piBytes R) ml := by
+                  unfold evalCexR1 at hm1; unfold evalCexGateR; exact eo_sep_of_eq hm1 (by ac_rfl)
+                clear hm1
                 refine wp_while_record (ts := [i32])
                   (proj := fun st2 : EvalGateSt orig ρ s.orig_len.toNat l2n.length =>
                     (st2.i, ()))
                   (μ := fun st2 => s.orig_len.toNat - st2.i.toNat)
                   (Inv := fun _ => True)
                   (MemPred := fun st2 => Eq ((toCecCtx s).At cxPtr) ⋆
-                    array (t := i32) s.local_to_node st2.l2n)
-                  (R := R1) ?_ ?_
+                    array (t := i32) s.local_to_node st2.l2n ⋆ array64 s.orig_aig origW)
+                  (R := evalCexGateR s outW bitsPtr piBytes R) ?_ ?_
                 · intro J2 hJ2
                   sym =>
                     fsteps
                     ftactic =>
-                      exact hJ2 ⟨st.i, st.l2n, by omega, by omega, st.hlen, st.hall⟩
-                        _ trivial hm1
+                      exact hJ2 ⟨st.i, st.l2n, Nat.le_of_eq hiEq.symm, hiEq ▸ hnpiLt,
+                        st.hlen, st.hall⟩ _ trivial hm1G
                 · rintro J2 st2 ml2 _ hm2 ih2
                   dsimp only
                   rw [Blocks.get_here]
@@ -340,23 +420,22 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hlt : st2.i.toNat < s.orig_len.toNat := by bv_omega
-                        have hi1 : (st2.i + 1#32).toNat = st2.i.toNat + 1 := by bv_omega
+                        have hlt : st2.i.toNat < s.orig_len.toNat :=
+                          ‹st2.i.toNat < s.orig_len.toNat›
+                        have hi1 : (st2.i + 1#32).toNat = st2.i.toNat + 1 := bv32_add1_lt_eo hlt
                         have hige2 := st2.hi_ge
                         obtain ⟨g, hgNodes, hOrigW, hg1, hg2⟩ :=
                           hOrigGates st2.i.toNat hige2 hlt
-                        have hoLen := hOrigWLen
                         have hslen := st2.hlen
-                        have hib : st2.i.toNat < origW.length := by omega
-                        have hibL : st2.i.toNat < st2.l2n.length := by omega
-                        have hg1n : g.1.toBitVec.toNat = g.1.toNat := rfl
-                        have hg2n : g.2.toBitVec.toNat = g.2.toNat := rfl
+                        have ⟨hib, hibL0, hidx, hsum, hge2', hle2', hdec2⟩ :=
+                          eo_gate_step_bounds hige2 hlt hOrigLen hOrigWLen hl2nLe
+                        have hibL : st2.i.toNat < st2.l2n.length := hslen.symm ▸ hibL0
                         have hlt0 : (g.1.toBitVec >>> (1 : Nat)).toNat < st2.l2n.length := by
-                          rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
-                            hg1n]; omega
+                          rw [u32_nat_lsr1_toNat, hslen]
+                          exact Nat.lt_of_lt_of_le (Nat.lt_trans hg1 hlt) hl2nLe
                         have hlt1 : (g.2.toBitVec >>> (1 : Nat)).toNat < st2.l2n.length := by
-                          rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
-                            hg2n]; omega
+                          rw [u32_nat_lsr1_toNat, hslen]
+                          exact Nat.lt_of_lt_of_le (Nat.lt_trans hg2 hlt) hl2nLe
                         have hOrigEq : origW[st2.i.toNat]'hib = encodeGate64 g.1 g.2 :=
                           Option.some.inj ((List.getElem?_eq_getElem hib).symm.trans hOrigW)
                         have hlo : BitVec.setWidth 32 (encodeGate64 g.1 g.2 &&& 0xFFFFFFFF#64) =
@@ -375,16 +454,12 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                           exact st2.hall _ hg2
                         have hevGate : orig.evalNode ρ st2.i.toNat =
                             (orig.evalLit ρ g.1 && orig.evalLit ρ g.2) := by
-                          have hidx : st2.i.toNat - (orig.A + 1) < orig.nodes.size := by omega
                           have hgEq : orig.nodes[st2.i.toNat - (orig.A + 1)] = g := by
                             have := List.getElem?_eq_getElem (by simpa using hidx :
                               st2.i.toNat - (orig.A + 1) < orig.nodes.toList.length)
                             rw [← Array.getElem?_toList] at hgNodes
                             rw [hgNodes] at this; exact Option.some.inj this.symm
-                          have hsum : orig.A + 1 + (st2.i.toNat - (orig.A + 1)) =
-                              st2.i.toNat := by omega
                           rw [← hsum, Aig.evalNode_gate hwf ρ hidx, hgEq]
-                        dsimp only [R1] at hm2
                         sym =>
                           fsteps
                           ftactic =>
@@ -393,18 +468,23 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                               evalLit_bitBv, bitBv_and, ← hevGate] at *
                             refine ih2 ⟨st2.i + 1#32,
                               st2.l2n.set st2.i.toNat (bitBv (orig.evalNode ρ st2.i.toNat)),
-                              by rw [hi1]; omega, by rw [hi1]; omega, by simp [hslen], ?_⟩
-                              _ (by rw [hi1]; omega) trivial ?_
+                              hi1 ▸ hge2', hi1 ▸ hle2', by simp [hslen], ?_⟩
+                              _ (hi1 ▸ hdec2) trivial ?_
                             · intro u hu; rw [hi1] at hu
                               by_cases hue : u = st2.i.toNat
                               · subst hue; exact List.getElem?_set_self hibL
                               · rw [List.getElem?_set_ne (Ne.symm hue)]
-                                exact st2.hall u (by omega)
-                            · dsimp only [R1]
-                              framecalc
+                                exact st2.hall u (eo_lt_prev hu hue)
+                            · framecalc
                     · ftactic =>
-                        have hle2 := st2.hi_le
-                        have hiEq2 : st2.i.toNat = s.orig_len.toNat := by bv_omega
+                        have hiEq2 : st2.i.toNat = s.orig_len.toNat :=
+                          eo_eq_of_le_not_lt st2.hi_le ‹¬ st2.i.toNat < s.orig_len.toNat›
+                        have hm2O : (Eq ((toCecCtx s).At cxPtr) ⋆
+                            array (t := i32) s.local_to_node st2.l2n ⋆ array64 s.out_pairs outW ⋆
+                            evalCexOutR s origW bitsPtr piBytes R) ml2 := by
+                          unfold evalCexGateR at hm2; unfold evalCexOutR
+                          exact eo_sep_of_eq hm2 (by ac_rfl)
+                        clear hm2
                         refine wp_while_state_pure (ts := [i32])
                           (proj := fun j : BitVec 32 => (j, ()))
                           (μ := fun j => s.n_out.toNat - j.toNat)
@@ -412,28 +492,25 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                         · intro J3 hJ3
                           sym =>
                             fsteps
-                            ftactic => rw [show (0 : BitVec 32).toNat = 0 from rfl]; omega
+                            ftactic => exact Nat.zero_le _
                         · rintro J3 j hjle ih3
                           rw [Blocks.get_here]
                           dsimp only
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                have hlt : j.toNat < s.n_out.toNat := by bv_omega
+                                have hlt : j.toNat < s.n_out.toNat := ‹j.toNat < s.n_out.toNat›
                                 obtain ⟨p, hpOuts, hpOutW, hp1, hp2⟩ := hOutPairs j.toNat hlt
-                                have howLen := hOutWLen
                                 have hslen := st2.hlen
-                                have hibO : j.toNat < outW.length := by omega
-                                have hp1n : p.1.toBitVec.toNat = p.1.toNat := rfl
-                                have hp2n : p.2.toBitVec.toNat = p.2.toNat := rfl
+                                have hibO : j.toNat < outW.length := hOutWLen.symm ▸ hlt
                                 have hlt0 : (p.1.toBitVec >>> (1 : Nat)).toNat <
                                     st2.l2n.length := by
-                                  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-                                    Nat.pow_one, hp1n]; omega
+                                  rw [u32_nat_lsr1_toNat, hslen]
+                                  exact Nat.lt_of_lt_of_le hp1 hl2nLe
                                 have hlt1 : (p.2.toBitVec >>> (1 : Nat)).toNat <
                                     st2.l2n.length := by
-                                  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-                                    Nat.pow_one, hp2n]; omega
+                                  rw [u32_nat_lsr1_toNat, hslen]
+                                  exact Nat.lt_of_lt_of_le hp2 hl2nLe
                                 have hOutEq : outW[j.toNat]'hibO = encodeGate64 p.1 p.2 :=
                                   Option.some.inj
                                     ((List.getElem?_eq_getElem hibO).symm.trans hpOutW)
@@ -467,16 +544,17 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                                   rw [← Option.some_inj, ← List.getElem?_eq_getElem hlt1,
                                     u32_nat_lsr1_toNat]
                                   exact st2.hall _ hp2i
-                                dsimp only [R1] at hm2
+                                have hj1 : (j + 1#32).toNat = j.toNat + 1 := bv32_add1_lt_eo hlt
+                                have ⟨hjle', hjdec'⟩ := eo_out_step_bounds hlt
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
                                       refine hQ true st2.l2n _ st2.hlen ?_ ?_
-                                      · rw [← cecCtxMem_eq_At] at hm2
-                                        framecalc using hm2
+                                      · unfold evalCexOutR at hm2O; rw [← cecCtxMem_eq_At] at hm2O
+                                        exact eo_sep_of_eq hm2O (by ac_rfl)
                                       · intro _
                                         have hpMem : p ∈ outs := by
-                                          have hje : j.toNat < outs.length := by omega
+                                          have hje : j.toNat < outs.length := hOutsLen.symm ▸ hlt
                                           have := List.getElem?_eq_getElem hje
                                           rw [hpOuts] at this; cases this
                                           exact List.getElem_mem hje
@@ -486,17 +564,15 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                                           show (1 : BitVec 32) = 1#32 from rfl] at *
                                         exact by assumption
                                   · ftactic =>
-                                      have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
-                                      rw [show (1 : BitVec 32) = 1#32 from rfl, hj1]; omega
+                                      rw [show (1 : BitVec 32) = 1#32 from rfl, hj1]; exact hjdec'
                                   · ftactic =>
-                                      have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
-                                      rw [show (1 : BitVec 32) = 1#32 from rfl, hj1]; omega
+                                      rw [show (1 : BitVec 32) = 1#32 from rfl, hj1]; exact hjle'
                             · ftactic =>
                                 sym =>
                                   fsteps
                                   ftactic =>
                                     refine hQ false st2.l2n _ st2.hlen ?_ (fun h => by cases h)
-                                    dsimp only [R1] at hm2; rw [← cecCtxMem_eq_At] at hm2
-                                    framecalc using hm2
+                                    unfold evalCexOutR at hm2O; rw [← cecCtxMem_eq_At] at hm2O
+                                    exact eo_sep_of_eq hm2O (by ac_rfl)
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

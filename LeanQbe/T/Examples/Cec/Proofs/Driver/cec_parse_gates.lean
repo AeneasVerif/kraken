@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -59,12 +60,27 @@ private def GateParseInv (s0 : CecCtxState) (probBs : List UInt8) (d : GateParse
     parseGates probBs s0.n_pi.toNat s0.n_gates.toNat
       (s.pos_ptr.toNat - s0.prob_ptr.toNat) (g.toNat - (s0.n_pi.toNat + 1)) nodes
 
+private theorem bv32_add1_lt_pg {x n : BitVec 32} (h : x.toNat < n.toNat) :
+    (x + 1#32).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
+
+private theorem pg_sub_succ_lt {g n : Nat} (h : g < n) : n - (g + 1) < n - g := by omega
+private theorem pg_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
+private theorem pg_sub_eq_of_sum {a b c : Nat} (h : a + b = c) : c - a = b := by omega
+private theorem pg_add4_add4_pos (p0 : BitVec 64) {k : Nat} :
+    (p0 + BitVec.ofNat 64 (8 * k) + 4#64) + 4#64 = p0 + BitVec.ofNat 64 (8 * (k + 1)) := by
+  rw [BitVec.add_assoc, BitVec.add_assoc]
+  congr 1
+  change BitVec.ofNat 64 (8 * k) + (BitVec.ofNat 64 4 + BitVec.ofNat 64 4) = _
+  rw [← BitVec.ofNat_add, ← BitVec.ofNat_add]
+  congr 1
+
 private theorem gateParseInv_push {s0 s : CecCtxState} {probBs : List UInt8}
     {g : BitVec 32} {origW : List (BitVec 64)} {nodes : Array (UInt32 × UInt32)}
     (hinv : GateParseInv s0 probBs (g, s, origW, nodes))
     (hng : g.toNat < s0.orig_len.toNat)
     (horigSum : s0.n_pi.toNat + 1 + s0.n_gates.toNat = s0.orig_len.toNat)
-    (hmax : s0.orig_len.toNat < cecMaxNodesNat)
     (l0 l1 : BitVec 32)
     (hl0 : (l0 >>> 1).toNat < g.toNat) (hl1 : (l1 >>> 1).toNat < g.toNat)
     (hrem : 4 ≤ s.prob_end.toNat - s.pos_ptr.toNat)
@@ -77,10 +93,7 @@ private theorem gateParseInv_push {s0 s : CecCtxState} {probBs : List UInt8}
        origW.set g.toNat (BitVec.setWidth 64 l0 ||| (BitVec.setWidth 64 l1 <<< (32 : BitVec 64))),
        nodes.push (UInt32.ofBitVec l0, UInt32.ofBitVec l1)) := by
   rcases hinv with ⟨hsEq, hstr, hgGe, _, hpos, horigLen, hnodesSz, hwf, hgate, hpref⟩
-  have hg1 : (g + 1#32).toNat = g.toNat + 1 := by
-    have := hmax; unfold cecMaxNodesNat at *
-    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hg1 : (g + 1#32).toNat = g.toNat + 1 := bv32_add1_lt_pg hng
   have hl0Div : l0.toNat / 2 < g.toNat := by rwa [← bv32_lsr1_toNat]
   have hl1Div : l1.toNat / 2 < g.toNat := by rwa [← bv32_lsr1_toNat]
   obtain ⟨hsEq', hstr', hp8Sub, hr1, hr2⟩ :=
@@ -89,17 +102,11 @@ private theorem gateParseInv_push {s0 s : CecCtxState} {probBs : List UInt8}
   let origW' := origW.set g.toNat
     (BitVec.setWidth 64 l0 ||| (BitVec.setWidth 64 l1 <<< (32 : BitVec 64)))
   let nodes' := nodes.push (UInt32.ofBitVec l0, UInt32.ofBitVec l1)
+  have hgSub : (g + 1#32).toNat - (s0.n_pi.toNat + 1) =
+      (g.toNat - (s0.n_pi.toNat + 1)) + 1 := by omega
   have hpos' : (s.pos_ptr + 4#64) + 4#64 =
       s0.pos_ptr + BitVec.ofNat 64 (8 * ((g + 1#32).toNat - (s0.n_pi.toNat + 1))) := by
-    rw [hg1, hpos, BitVec.add_assoc, BitVec.add_assoc]
-    congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have hm2 : 8 * (g.toNat - (s0.n_pi.toNat + 1)) < 2 ^ 64 := by
-      have := hmax; unfold cecMaxNodesNat at *; omega
-    rw [Nat.mod_eq_of_lt hm2, Nat.mod_eq_of_lt (by omega : 4 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 4 + 4 < 2 ^ 64),
-      show 8 * (g.toNat - (s0.n_pi.toNat + 1)) + (4 + 4) =
-        8 * (g.toNat + 1 - (s0.n_pi.toNat + 1)) by omega]
+    rw [hpos, hgSub]; exact pg_add4_add4_pos s0.pos_ptr
   have hwf' : Aig.Wf ⟨s0.n_pi.toNat, nodes'⟩ := by
     intro idx hidx
     simp only [nodes', Array.size_push] at hidx
@@ -137,8 +144,6 @@ private theorem gateParseInv_push {s0 s : CecCtxState} {probBs : List UInt8}
     rw [hpref]
     have hidxLt : g.toNat - (s0.n_pi.toNat + 1) < s0.n_gates.toNat := by omega
     have hnd : s0.n_pi.toNat + 1 + (g.toNat - (s0.n_pi.toNat + 1)) = g.toNat := by omega
-    have hgSub : (g + 1#32).toNat - (s0.n_pi.toNat + 1) =
-        (g.toNat - (s0.n_pi.toNat + 1)) + 1 := by omega
     have hguard : (decide ((UInt32.ofBitVec l0 >>> 1).toNat < g.toNat) &&
         decide ((UInt32.ofBitVec l1 >>> 1).toNat < g.toNat)) = true := by
       simp [UInt32.toNat_shiftRight, Nat.shiftRight_eq_div_pow, hl0Div, hl1Div]
@@ -148,8 +153,21 @@ private theorem gateParseInv_push {s0 s : CecCtxState} {probBs : List UInt8}
     simp only [hnd, hguard, ↓reduceIte]
     rw [← hp8Sub, ← hgSub]
   exact ⟨hsEq', hstr', by rw [hg1]; omega, by rw [hg1]; omega, hpos',
-    by simp [horigLen], by simp [hnodesSz, hg1]; omega,
+    by simp [horigLen], by simp only [Array.size_push, hnodesSz, hgSub],
     hwf', hgate', hprefOut⟩
+
+private theorem gateParseInv_init {s0 : CecCtxState} {origW0 : List (BitVec 64)}
+    {probBs : List UInt8}
+    (hstr0 : StreamReadable s0.prob_ptr s0.pos_ptr s0.prob_end probBs)
+    (horigLen0 : origW0.length = s0.orig_len.toNat)
+    (horigSum : s0.n_pi.toNat + 1 + s0.n_gates.toNat = s0.orig_len.toNat)
+    (hmax : s0.orig_len.toNat < cecMaxNodesNat) :
+    GateParseInv s0 probBs (s0.n_pi + 1#32, s0, origW0, #[]) := by
+  have hgInitNat : (s0.n_pi + 1#32).toNat = s0.n_pi.toNat + 1 := by
+    unfold cecMaxNodesNat at hmax
+    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+  exact ⟨rfl, hstr0, by omega, by omega, by simp [hgInitNat], horigLen0, by simp [hgInitNat],
+    fun _ hi => by simp at hi, fun _ h1 h2 => by omega, by simp [hgInitNat]⟩
 
 /-- WP soundness proof for `cec_parse_gates`. -/
 public theorem cec_parse_gates_wp (Γ : Env)
@@ -159,13 +177,7 @@ public theorem cec_parse_gates_wp (Γ : Env)
       Func.wp Γ cec_parse_gates_body xs m Q X := by
   rintro ⟨cxPtr, ⟨⟩⟩ m Q X
     ⟨s0, origW0, probBs, R, hstr0, horigLen0, horigSum, hmax, hm0, hQ⟩
-  have hgInitNat : (s0.n_pi + 1#32).toNat = s0.n_pi.toNat + 1 := by
-    have := hmax; unfold cecMaxNodesNat at *
-    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  have hinv0 : GateParseInv s0 probBs (s0.n_pi + 1#32, s0, origW0, #[]) :=
-    ⟨rfl, hstr0, by omega, by omega, by simp [hgInitNat], horigLen0, by simp [hgInitNat],
-      fun i hi => by simp at hi, fun i h1 h2 => by omega, by simp [hgInitNat]⟩
+  have hinv0 := gateParseInv_init hstr0 horigLen0 horigSum hmax
   rw [cecCtxMem_eq_At] at hm0
   sym =>
     fsteps_nogrp
@@ -190,7 +202,7 @@ public theorem cec_parse_gates_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hglt : g.toNat < s0.orig_len.toNat := by bv_omega
+                have hglt : g.toNat < s0.orig_len.toNat := hol ▸ ‹g.toNat < s.orig_len.toNat›
                 sym =>
                   fsteps
                   ftactic =>
@@ -235,10 +247,10 @@ public theorem cec_parse_gates_wp (Γ : Env)
                                 Nat.lt_of_not_le (by assumption)
                               have hl1 : (l1 >>> 1).toNat < g.toNat :=
                                 Nat.lt_of_not_le (by assumption)
-                              have hgLtLen : g.toNat < origW.length := by
-                                rw [hinv.2.2.2.2.2.1]; exact hglt
+                              have hgLtLen : g.toNat < origW.length :=
+                                hinv.2.2.2.2.2.1.symm ▸ hglt
                               have hinv' := gateParseInv_push hinv hglt
-                                horigSum hmax l0 l1 hl0 hl1 hrem1 hrem2 rfl rfl
+                                horigSum l0 l1 hl0 hl1 hrem1 hrem2 rfl rfl
                               sym =>
                                 fsteps
                                 ftactic =>
@@ -248,14 +260,18 @@ public theorem cec_parse_gates_wp (Γ : Env)
                                       (BitVec.setWidth 64 l1 <<< (32 : BitVec 64))),
                                     nodes.push (UInt32.ofBitVec l0, UInt32.ofBitVec l1)),
                                     true, l0, l1⟩ _
-                                    (by dsimp only; bv_omega) hinv' ?_
+                                    (by dsimp only; rw [bv32_add1_lt_pg hglt]
+                                        exact pg_sub_succ_lt hglt) hinv' ?_
                                   dsimp only; framecalc
             · ftactic =>
                 rcases hinv with
                   ⟨hsEq, hstr, _, hgLe, hpos, horigLen, hnodesSz, hwf, hgate, hpref⟩
-                have hdone : g.toNat = s0.orig_len.toNat := by bv_omega
+                have hdone : g.toNat = s0.orig_len.toNat :=
+                  pg_eq_of_le_not_lt hgLe (hol ▸ ‹¬ g.toNat < s.orig_len.toNat›)
+                have hsubNg : s0.orig_len.toNat - (s0.n_pi.toNat + 1) = s0.n_gates.toNat :=
+                  pg_sub_eq_of_sum horigSum
                 have hgNodes : nodes.size = s0.n_gates.toNat := by
-                  rw [hnodesSz, hdone]; omega
+                  rw [hnodesSz, hdone, hsubNg]
                 let ga : Aig := { A := s0.n_pi.toNat, nodes := nodes }
                 have hOrigInv : OrigAigInv s origW ga := by
                   refine ⟨hwf, by rw [← hsEq], by rw [← hsEq, hgNodes]; exact horigSum.symm,
@@ -264,12 +280,11 @@ public theorem cec_parse_gates_wp (Γ : Env)
                   exact hgate i h1 h2
                 have hposEnd : s.pos_ptr =
                     s0.pos_ptr + BitVec.ofNat 64 (8 * s0.n_gates.toNat) := by
-                  rw [hpos, hdone]; congr 2; omega
+                  rw [hpos, hdone, hsubNg]
                 have hprefEnd : parseGates probBs s0.n_pi.toNat s0.n_gates.toNat
                     (s0.pos_ptr.toNat - s0.prob_ptr.toNat) 0 #[] =
                     some (ga.nodes, s.pos_ptr.toNat - s0.prob_ptr.toNat) := by
-                  rw [hpref, hdone,
-                    show s0.orig_len.toNat - (s0.n_pi.toNat + 1) = s0.n_gates.toNat by omega]
+                  rw [hpref, hdone, hsubNg]
                   unfold parseGates
                   simp [ga]
                 refine hQ true s origW ml horigLen hsEq ?_

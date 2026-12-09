@@ -44,15 +44,29 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 
 /-! ## Pure Layout & Equivalence Helpers -/
 
+private theorem cos_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
 private theorem layout_dimacs_lt {s : CecCtxState} {b : CecBufs} (hlay : CecLayoutInv s b) :
     s.dimacs_buf.toNat + s.dimacs_cap.toNat < 2 ^ 64 := by
   have hcb : cecCtxBytesNat = 240 := rfl
-  rcases hlay with ⟨_, _, _, _, _, h_orig, h_new, h_sub, h_ht, h_out, h_n2l, h_l2n, h_cone,
-    h_lits, h_dim, _, h_subw_nat, h_subw_lt, _⟩
-  have h_dim_eq : s.dimacs_buf = s.work_base + BitVec.ofNat 64
-      (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
-        b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat + 4 * s.new_cap.toNat +
-        4 * s.new_cap.toNat + 4 * s.new_cap.toNat + 16) := by
+  have h5 := hlay.2.2.2.2.2
+  have h_orig := h5.1
+  have h_new := h5.2.1
+  have h_sub := h5.2.2.1
+  have h_ht := h5.2.2.2.1
+  have h_out := h5.2.2.2.2.1
+  have h_n2l := h5.2.2.2.2.2.1
+  have h_l2n := h5.2.2.2.2.2.2.1
+  have h_cone := h5.2.2.2.2.2.2.2.1
+  have h_lits := h5.2.2.2.2.2.2.2.2.1
+  have h_dim := h5.2.2.2.2.2.2.2.2.2.1
+  have h_subw_nat := h5.2.2.2.2.2.2.2.2.2.2.2.1
+  have h_subw_lt := h5.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have h12 : ∀ n : Nat, 4 * n + (4 * n + 4 * n) = 12 * n := fun _ => by omega
+  let D := 240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
+    b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat + 12 * s.new_cap.toNat + 16
+  have h_dim_eq : s.dimacs_buf = s.work_base + BitVec.ofNat 64 D := by
     have hp1 : s.new_aig = s.work_base + BitVec.ofNat 64 (240 + 8 * s.orig_len.toNat) := by
       rw [h_new, h_orig, hcb, ptr_add_ofNat_assoc]
     have hp2 : s.subst = s.work_base +
@@ -61,8 +75,7 @@ private theorem layout_dimacs_lt {s : CecCtxState} {b : CecBufs} (hlay : CecLayo
     have hp4 : s.ht = s.work_base + BitVec.ofNat 64
         (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
           b.subPad.length) := by
-      rw [h_ht, hp2, ptr_add_ofNat_assoc]
-      exact congrArg (s.work_base + BitVec.ofNat 64 ·) (by omega)
+      rw [h_ht, hp2, ptr_add_ofNat_assoc, ← Nat.add_assoc]
     have hp5 : s.out_pairs = s.work_base + BitVec.ofNat 64
         (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
           b.subPad.length + 4 * s.ht_cap.toNat) := by
@@ -71,29 +84,23 @@ private theorem layout_dimacs_lt {s : CecCtxState} {b : CecBufs} (hlay : CecLayo
         (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
           b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat) := by
       rw [h_n2l, hp5, ptr_add_ofNat_assoc]
-    have hp7 : s.local_to_node = s.work_base + BitVec.ofNat 64
-        (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
-          b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat + 4 * s.new_cap.toNat) := by
-      rw [h_l2n, hp6, ptr_add_ofNat_assoc]
-    have hp8 : s.cone_buf = s.work_base + BitVec.ofNat 64
-        (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
-          b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat + 4 * s.new_cap.toNat +
-          4 * s.new_cap.toNat) := by
-      rw [h_cone, hp7, ptr_add_ofNat_assoc]
     have hp9 : s.lits_buf = s.work_base + BitVec.ofNat 64
         (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
-          b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat + 4 * s.new_cap.toNat +
-          4 * s.new_cap.toNat + 4 * s.new_cap.toNat) := by
-      rw [h_lits, hp8, ptr_add_ofNat_assoc]
+          b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat + 12 * s.new_cap.toNat) := by
+      rw [h_lits, h_cone, h_l2n, hp6, ptr_add_ofNat_assoc, ptr_add_ofNat_assoc,
+        ptr_add_ofNat_assoc, h12]
     rw [h_dim, hp9, show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ptr_add_ofNat_assoc]
-  have hwe : s.work_end.toNat < 2 ^ 64 := s.work_end.isLt
-  rw [h_dim_eq, BitVec.toNat_add, BitVec.toNat_ofNat]
-  have hsum_lt : s.work_base.toNat + (240 + 8 * s.orig_len.toNat + 8 * s.new_cap.toNat +
-      4 * s.orig_len.toNat + b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat +
-      4 * s.new_cap.toNat + 4 * s.new_cap.toNat + 4 * s.new_cap.toNat + 16) +
-      s.dimacs_cap.toNat < 2 ^ 64 := by
-    rw [hcb] at h_subw_nat; omega
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  have hsum_eq : s.work_base.toNat + D + s.dimacs_cap.toNat = s.sub_work.toNat := by
+    rw [h_subw_nat, hcb]
+    dsimp only [D]
+    simp only [Nat.add_assoc]
+  have hsum_lt : s.work_base.toNat + D + s.dimacs_cap.toNat < 2 ^ 64 :=
+    hsum_eq ▸ Nat.lt_trans h_subw_lt s.work_end.isLt
+  have hwbD_lt : s.work_base.toNat + D < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hsum_lt
+  have hD_lt : D < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hwbD_lt
+  rw [h_dim_eq, BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hD_lt, Nat.mod_eq_of_lt hwbD_lt]
   exact hsum_lt
 
 private theorem evalLit_zero (g : Aig) (ρ : Nat → Bool) :
@@ -136,26 +143,17 @@ private theorem cecModelInv_after_fold {s s1 : CecCtxState} {b : CecBufs}
   rcases hmod with ⟨hlay, horig, haig, _, hsub, hout, hclr⟩
   have hnew_le : s.new_len.toNat ≤ s1.new_len.toNat := by
     have := haig.2.2.1; have := haig1.2.2.1; have := hng.1; have := hng.2.1; omega
-  have hs1_newcap : s1.new_cap = s.new_cap := by rw [hs1]
-  have hs1_htcap : s1.ht_cap = s.ht_cap := by rw [hs1]
   have hlay1 : CecLayoutInv s1 { b with newW := newW1, ht := ht1 } := by
-    rcases hlay with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-      h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30⟩
-    have hl_nw1 : newW1.length = s1.new_cap.toNat := haig1.2.2.2.2.2.1
-    have hl_ht1 : ht1.length = s1.ht_cap.toNat := hht1.1
-    rw [hs1]
-    refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-      h19, h20, h21, by simpa [← hs1_newcap] using hl_nw1, h23,
-      by simpa [← hs1_htcap] using hl_ht1, h25, h26, h27, h28, h29, h30⟩
-  have horig1 : OrigAigInv s1 b.origW orig := by
-    rcases horig with ⟨o1, o2, o3, o4, o5, o6⟩
-    rw [hs1]; exact ⟨o1, o2, o3, o4, o5, o6⟩
-  have hout1 : OutPairsInv s1 b.outW outs := by
-    rcases hout with ⟨u1, u2, u3, u4, u5⟩
-    rw [hs1]; exact ⟨u1, u2, u3, u4, u5⟩
-  have hclr1 : LocalClearInv s1.new_cap.toNat b.n2l := by
-    rw [hs1_newcap]; exact hclr
-  exact ⟨hlay1, horig1, haig1, hht1, substInv_mono_newLen hsub hs1 hnew_le, hout1, hclr1⟩
+    have hL := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    have hnw1 : newW1.length = s.new_cap.toNat := by
+      have h := haig1.2.2.2.2.2.1; rw [hs1] at h; exact h
+    have hht1L : ht1.length = s.ht_cap.toNat := by
+      have h := hht1.1; rw [hs1] at h; exact h
+    rw [hs1]; unfold CecLayoutInv at hlay ⊢; dsimp only
+    rw [hnw1.trans hL.2.1.symm, hht1L.trans hL.2.2.2.1.symm]
+    exact hlay
+  exact ⟨hlay1, by rw [hs1]; exact horig, haig1, hht1,
+    substInv_mono_newLen hsub hs1 hnew_le, by rw [hs1]; exact hout, by rw [hs1]; exact hclr⟩
 
 private theorem cecModelInv_after_readCone {s1 s2 : CecCtxState} {b1 : CecBufs}
     {cone2 : List (BitVec 32)} {orig ng1 : Aig} {outs : List (UInt32 × UInt32)}
@@ -164,45 +162,11 @@ private theorem cecModelInv_after_readCone {s1 s2 : CecCtxState} {b1 : CecBufs}
     (hclen : cone2.length = b1.cone.length) :
     CecModelInv s2 { b1 with cone := cone2 } orig ng1 outs := by
   rcases hmod with ⟨hlay, horig, haig, hht, hsub, hout, hclr⟩
-  have hs2_eq : s2 = { s1 with hints_pos := s2.hints_pos } := hs2.symm
-  have hs2_wb : s2.work_base = s1.work_base := by rw [hs2_eq]
-  have hs2_ncap : s2.new_cap = s1.new_cap := by rw [hs2_eq]
-  have hs2_htcap : s2.ht_cap = s1.ht_cap := by rw [hs2_eq]
-  have hs2_npi : s2.n_pi = s1.n_pi := by rw [hs2_eq]
-  have hs2_origlen : s2.orig_len = s1.orig_len := by rw [hs2_eq]
-  have hs2_newlen : s2.new_len = s1.new_len := by rw [hs2_eq]
-  have hs2_cur : s2.cur = s1.cur := by rw [hs2_eq]
-  have hs2_nout : s2.n_out = s1.n_out := by rw [hs2_eq]
   have hlay2 : CecLayoutInv s2 { b1 with cone := cone2 } := by
-    rcases hlay with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-      h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30⟩
-    rw [hs2_eq]
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-      h19, h20, h21, h22, h23, h24, h25, h26, h27, by simpa [hclen] using h28, h29, h30⟩
-  have horig2 : OrigAigInv s2 b1.origW orig := by
-    rcases horig with ⟨o1, o2, o3, o4, o5, o6⟩
-    rw [hs2_eq]; exact ⟨o1, o2, o3, o4, o5, o6⟩
-  have haig2 : NewAigInv s2 b1.newW ng1 := by
-    rcases haig with ⟨a1, a2, a3, a4, a5, a6, a7⟩
-    rw [hs2_eq]; exact ⟨a1, a2, a3, a4, a5, a6, a7⟩
-  have hht2 : HtInv s2 b1.newW b1.ht := by
-    rcases hht with ⟨t1, t2, t3, t4, t5, t6, t7, t8, t9⟩
-    exact ⟨by rw [hs2_htcap]; exact t1, by rw [hs2_htcap]; exact t2,
-      by rw [hs2_htcap]; exact t3, by rw [hs2_htcap]; exact t4,
-      by rw [hs2_htcap, hs2_ncap]; exact t5,
-      by rw [hs2_htcap, hs2_npi, hs2_newlen]; exact t6,
-      by rw [hs2_htcap]; exact t7,
-      by rw [hs2_htcap, hs2_npi, hs2_newlen]; exact t8,
-      by rw [hs2_htcap]; exact t9⟩
-  have hsub2 : SubstInv s2 b1.sub := by
-    rcases hsub with ⟨s_1, s_2, s_3, s_4, s_5, s_6⟩
-    rw [hs2_eq]; exact ⟨s_1, s_2, s_3, s_4, s_5, s_6⟩
-  have hout2 : OutPairsInv s2 b1.outW outs := by
-    rcases hout with ⟨u1, u2, u3, u4, u5⟩
-    rw [hs2_eq]; exact ⟨u1, u2, u3, u4, u5⟩
-  have hclr2 : LocalClearInv s2.new_cap.toNat b1.n2l := by
-    rw [hs2_ncap]; exact hclr
-  exact ⟨hlay2, horig2, haig2, hht2, hsub2, hout2, hclr2⟩
+    rw [← hs2]; unfold CecLayoutInv at hlay ⊢; dsimp only; rw [hclen]; exact hlay
+  refine ⟨hlay2, ?_⟩
+  rw [← hs2]
+  exact ⟨horig, haig, hht, hsub, hout, hclr⟩
 
 private theorem cecModelInv_after_refute {s2 s3 : CecCtxState} {b2 : CecBufs}
     {n2l3 l2n3 lits3 : List (BitVec 32)} {dimBs3 : List UInt8} {orig ng1 : Aig}
@@ -217,79 +181,23 @@ private theorem cecModelInv_after_refute {s2 s3 : CecCtxState} {b2 : CecBufs}
     CecModelInv s3
       { b2 with n2l := n2l3, l2n := l2n3, lits := lits3, dimBs := dimBs3 } orig ng1 outs := by
   rcases hmod with ⟨hlay, horig, haig, hht, hsub, hout, _⟩
-  have hs3_ncap : s3.new_cap = s2.new_cap := by rw [hs3]
-  have hs3_htcap : s3.ht_cap = s2.ht_cap := by rw [hs3]
-  have hs3_npi : s3.n_pi = s2.n_pi := by rw [hs3]
-  have hs3_newlen : s3.new_len = s2.new_len := by rw [hs3]
   have hlay3 : CecLayoutInv s3
       { b2 with n2l := n2l3, l2n := l2n3, lits := lits3, dimBs := dimBs3 } := by
-    rcases hlay with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-      h17, h18, h19, h20, h21, h22, h23, h24, h25, _, _, h28, _, _⟩
-    rw [hs3]
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-      h19, h20, h21, h22, h23, h24, h25,
-      by simpa [← hs3_ncap] using hclr3.1,
-      by simpa [← hs3_ncap] using hl2n3, h28, hlits3, hdim3⟩
-  have horig3 : OrigAigInv s3 b2.origW orig := by
-    rcases horig with ⟨o1, o2, o3, o4, o5, o6⟩
-    rw [hs3]; exact ⟨o1, o2, o3, o4, o5, o6⟩
-  have haig3 : NewAigInv s3 b2.newW ng1 := by
-    rcases haig with ⟨a1, a2, a3, a4, a5, a6, a7⟩
-    rw [hs3]; exact ⟨a1, a2, a3, a4, a5, a6, a7⟩
-  have hht3 : HtInv s3 b2.newW b2.ht := by
-    rcases hht with ⟨t1, t2, t3, t4, t5, t6, t7, t8, t9⟩
-    exact ⟨by rw [hs3_htcap]; exact t1, by rw [hs3_htcap]; exact t2,
-      by rw [hs3_htcap]; exact t3, by rw [hs3_htcap]; exact t4,
-      by rw [hs3_htcap, hs3_ncap]; exact t5,
-      by rw [hs3_htcap, hs3_npi, hs3_newlen]; exact t6,
-      by rw [hs3_htcap]; exact t7,
-      by rw [hs3_htcap, hs3_npi, hs3_newlen]; exact t8,
-      by rw [hs3_htcap]; exact t9⟩
-  have hsub3 : SubstInv s3 b2.sub := by
-    rcases hsub with ⟨s_1, s_2, s_3, s_4, s_5, s_6⟩
-    rw [hs3]; exact ⟨s_1, s_2, s_3, s_4, s_5, s_6⟩
-  have hout3 : OutPairsInv s3 b2.outW outs := by
-    rcases hout with ⟨u1, u2, u3, u4, u5⟩
-    rw [hs3]; exact ⟨u1, u2, u3, u4, u5⟩
-  exact ⟨hlay3, horig3, haig3, hht3, hsub3, hout3, by rw [hs3_ncap]; exact hclr3⟩
+    have hL := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    rw [hs3]; unfold CecLayoutInv at hlay ⊢; dsimp only
+    rw [hclr3.1.trans hL.2.2.2.2.2.1.symm, hl2n3.trans hL.2.2.2.2.2.2.1.symm,
+      hlits3.trans hL.2.2.2.2.2.2.2.2.1.symm, hdim3.trans hL.2.2.2.2.2.2.2.2.2.symm]
+    exact hlay
+  refine ⟨hlay3, ?_⟩
+  rw [hs3]
+  exact ⟨horig, haig, hht, hsub, hout, hclr3⟩
 
 private theorem cecModelInv_after_outOk {s3 s4 : CecCtxState} {b3 : CecBufs}
     {orig ng1 : Aig} {outs : List (UInt32 × UInt32)}
     (hmod : CecModelInv s3 b3 orig ng1 outs)
     (hs4 : s4 = { s3 with out_ok := 1#32 }) :
     CecModelInv s4 b3 orig ng1 outs := by
-  rcases hmod with ⟨hlay, horig, haig, hht, hsub, hout, hclr⟩
-  have hs4_ncap : s4.new_cap = s3.new_cap := by rw [hs4]
-  have hs4_htcap : s4.ht_cap = s3.ht_cap := by rw [hs4]
-  have hs4_npi : s4.n_pi = s3.n_pi := by rw [hs4]
-  have hs4_newlen : s4.new_len = s3.new_len := by rw [hs4]
-  have hlay4 : CecLayoutInv s4 b3 := by
-    rcases hlay with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-      h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30⟩
-    rw [hs4]; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-      h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30⟩
-  have horig4 : OrigAigInv s4 b3.origW orig := by
-    rcases horig with ⟨o1, o2, o3, o4, o5, o6⟩
-    rw [hs4]; exact ⟨o1, o2, o3, o4, o5, o6⟩
-  have haig4 : NewAigInv s4 b3.newW ng1 := by
-    rcases haig with ⟨a1, a2, a3, a4, a5, a6, a7⟩
-    rw [hs4]; exact ⟨a1, a2, a3, a4, a5, a6, a7⟩
-  have hht4 : HtInv s4 b3.newW b3.ht := by
-    rcases hht with ⟨t1, t2, t3, t4, t5, t6, t7, t8, t9⟩
-    exact ⟨by rw [hs4_htcap]; exact t1, by rw [hs4_htcap]; exact t2,
-      by rw [hs4_htcap]; exact t3, by rw [hs4_htcap]; exact t4,
-      by rw [hs4_htcap, hs4_ncap]; exact t5,
-      by rw [hs4_htcap, hs4_npi, hs4_newlen]; exact t6,
-      by rw [hs4_htcap]; exact t7,
-      by rw [hs4_htcap, hs4_npi, hs4_newlen]; exact t8,
-      by rw [hs4_htcap]; exact t9⟩
-  have hsub4 : SubstInv s4 b3.sub := by
-    rcases hsub with ⟨s_1, s_2, s_3, s_4, s_5, s_6⟩
-    rw [hs4]; exact ⟨s_1, s_2, s_3, s_4, s_5, s_6⟩
-  have hout4 : OutPairsInv s4 b3.outW outs := by
-    rcases hout with ⟨u1, u2, u3, u4, u5⟩
-    rw [hs4]; exact ⟨u1, u2, u3, u4, u5⟩
-  exact ⟨hlay4, horig4, haig4, hht4, hsub4, hout4, by rw [hs4_ncap]; exact hclr⟩
+  rw [hs4]; exact hmod
 
 private theorem fold_refute_miter_equiv {orig ng ng1 : Aig} {s : CecCtxState}
     {b : CecBufs} {outs : List (UInt32 × UInt32)} {acc : BitVec 32}
@@ -414,8 +322,13 @@ private theorem check_output_post_readCone_wp (Γ : Env)
   have hs2_wb : s2.work_base = s0.work_base := by rw [hs2_eq_s]
   have hdim_fit2 : s2.dimacs_buf.toNat + s2.dimacs_cap.toNat < 2 ^ 64 :=
     layout_dimacs_lt hmod2.1
-  rcases hmod2.1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hsw_lt2, hdim_lo2, _, _, _, _, _, _, _, hl2n_len2, _, hlits_len2, hdim_len2⟩
+  have h17 := hmod2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hsw_lt2 := h17.1
+  have hdim_lo2 := h17.2.1
+  have hL2 := h17.2.2.2
+  have hl2n_len2 := hL2.2.2.2.2.2.2.1
+  have hlits_len2 := hL2.2.2.2.2.2.2.2.2.1
+  have hdim_len2 := hL2.2.2.2.2.2.2.2.2.2
   unfold checkOutputPostReadConeExpr
   refine LeanQbe.T.wp_call_of_spec _ _ (hRefute _ _ _ _ ?_)
   dsimp only [vals, Arg.val]
@@ -442,11 +355,9 @@ private theorem check_output_post_readCone_wp (Γ : Env)
         array64 s3.out_pairs b3.outW ⋆ array64 s3.orig_aig b3.origW ⋆
         bytesMem (s3.subst + BitVec.ofNat 64 (4 * s3.orig_len.toNat)) b3.subPad ⋆
         bytesMem s3.hints_ptr hintsBs ⋆ R)) m3 := by
-    rw [show s3.ht = s2.ht by rw [hs3_eq], show s3.subst = s2.subst by rw [hs3_eq],
-      show s3.out_pairs = s2.out_pairs by rw [hs3_eq],
-      show s3.orig_aig = s2.orig_aig by rw [hs3_eq],
-      show s3.orig_len = s2.orig_len by rw [hs3_eq],
-      show s3.hints_ptr = s2.hints_ptr by rw [hs3_eq]]
+    dsimp only [b3]
+    rw [hs3_eq] at hm3 ⊢
+    dsimp only at hm3 ⊢
     exact hm3
   clear hm3
   cases okRef
@@ -454,7 +365,7 @@ private theorem check_output_post_readCone_wp (Γ : Env)
       rw [cecArenaMem_eq_coneSatMem, show s0.hints_ptr = s3.hints_ptr by rw [hs3_eq_s]]
       unfold coneSatMem at hm3_s3 ⊢
       dsimp only [b3]
-      framecalc using hm3_s3
+      exact cos_sep_of_eq hm3_s3 (by ac_rfl)
     simp only [wp_jnz, Arg.val, Bool.false_eq_true, false_implies, true_implies, true_and, wp_ret]
     exact hQ false s3 b3 ng1 m3 hmod3 hsok3 hstr3 hs3_eq_s hm3_ret
       (fun h => False.elim (Bool.noConfusion h)) (fun _ => by rw [hs3_eq, hs2_outok])
@@ -475,7 +386,7 @@ private theorem check_output_post_readCone_wp (Γ : Env)
       unfold coneSatMem at hm3_s3
       rw [cecCtxMem_eq_At] at hm3_s3
       dsimp only [R3_tail]
-      framecalc using hm3_s3
+      exact cos_sep_of_eq hm3_s3 (by ac_rfl)
     clear hm3_s3
     simp only [wp_jnz, Arg.val, true_implies, Bool.true_eq_false, false_implies, and_true]
     sym =>
@@ -497,8 +408,9 @@ private theorem check_output_post_readCone_wp (Γ : Env)
           rw [cecArenaMem_eq_coneSatMem, show s0.hints_ptr = s4.hints_ptr by rw [hs4_eq_s]]
           unfold coneSatMem
           rw [show s4.work_base = s0.work_base by rw [hs4_eq_s], cecCtxMem_eq_At]
+          rw [show (toCecCtx s4).At s0.work_base = (toCecCtx s4).toBytes.At s0.work_base from rfl]
           dsimp only [s4, b3, R3_tail] at hm4 ⊢
-          framecalc using hm4
+          exact cos_sep_of_eq hm4 (by ac_rfl)
         have hmeq : MiterEquiv ⟨orig, outs⟩ :=
           fold_refute_miter_equiv hmod0.2.1 hmod0.2.2.2.2.2.1 hsok0 hcur0 hacc_eval (href_ok rfl)
         have hcb4 : ConeBufValid s4.n_pi.toNat s4.new_len.toNat nCone.toNat b3.cone := by
@@ -571,7 +483,7 @@ private theorem check_output_post_fold_wp (Γ : Env)
         have hm1_ret : (cecArenaMem s1 b1 ⋆ bytesMem s0.hints_ptr hintsBs ⋆ R) m1 := by
           rw [show s0.hints_ptr = s1.hints_ptr by rw [hs1_eq]]
           unfold cecArenaMem
-          framecalc using hm1
+          exact cos_sep_of_eq hm1 (by ac_rfl)
         exact hQ false s1 b1 ng1 m1 hmod1 hsok1 hstr1
           (by rw [hs1_eq]) hm1_ret (fun h => False.elim (Bool.noConfusion h))
           (fun _ => hs1_outok)
@@ -590,7 +502,7 @@ private theorem check_output_post_fold_wp (Γ : Env)
               cecSubWorkMem s1.sub_work (s1.work_end.toNat - s1.sub_work.toNat)
                 (s1.kitten_ok != 0#32) s1.kissat_hdr s1.kitten_max_v.toNat ⋆ R)) m1 := by
           rw [← hs1_wb]
-          framecalc using hm1
+          exact cos_sep_of_eq hm1 (by ac_rfl)
         clear hm1
         refine LeanQbe.T.wp_call_of_spec _ _ (hReadCone _ _ _ _ ?_)
         dsimp only [vals, Arg.val]
@@ -619,25 +531,10 @@ private theorem check_output_post_fold_wp (Γ : Env)
             rw [cecArenaMem_eq_coneSatMem, show s0.hints_ptr = s2.hints_ptr by rw [hs2_eq_s]]
             unfold coneSatMem
             rw [show s2.work_base = s0.work_base by rw [hs2_eq_s]]
-            rw [show s1.cone_buf = s2.cone_buf by rw [hs2_eq'],
-              show s1.hints_ptr = s2.hints_ptr by rw [hs2_eq'],
-              show s1.new_aig = s2.new_aig by rw [hs2_eq'],
-              show s1.ht = s2.ht by rw [hs2_eq'],
-              show s1.subst = s2.subst by rw [hs2_eq'],
-              show s1.out_pairs = s2.out_pairs by rw [hs2_eq'],
-              show s1.orig_aig = s2.orig_aig by rw [hs2_eq'],
-              show s1.orig_len = s2.orig_len by rw [hs2_eq'],
-              show s1.node_to_local = s2.node_to_local by rw [hs2_eq'],
-              show s1.local_to_node = s2.local_to_node by rw [hs2_eq'],
-              show s1.lits_buf = s2.lits_buf by rw [hs2_eq'],
-              show s1.dimacs_buf = s2.dimacs_buf by rw [hs2_eq'],
-              show s1.sub_work = s2.sub_work by rw [hs2_eq'],
-              show s1.work_end = s2.work_end by rw [hs2_eq'],
-              show s1.kitten_ok = s2.kitten_ok by rw [hs2_eq'],
-              show s1.kissat_hdr = s2.kissat_hdr by rw [hs2_eq'],
-              show s1.kitten_max_v = s2.kitten_max_v by rw [hs2_eq']] at hm2
             dsimp only [b2]
-            framecalc using hm2
+            rw [hs2_eq'] at hm2 ⊢
+            dsimp only at hm2 ⊢
+            exact cos_sep_of_eq hm2 (by ac_rfl)
           simp only [wp_jnz, Arg.val, Bool.false_eq_true, false_implies, true_implies, true_and,
             wp_ret]
           exact hQ false s2 b2 ng1 m2 hmod2 hsok2 hstr2 hs2_eq_s hm2_ret
@@ -672,24 +569,10 @@ private theorem check_output_post_fold_wp (Γ : Env)
                 bytesMem s2.hints_ptr hintsBs ⋆ R)) m2 := by
             unfold coneSatMem
             rw [show s2.work_base = s0.work_base by rw [hs2_eq_s]]
-            rw [show s1.cone_buf = s2.cone_buf by rw [hs2_eq'],
-              show s1.hints_ptr = s2.hints_ptr by rw [hs2_eq'],
-              show s1.new_aig = s2.new_aig by rw [hs2_eq'],
-              show s1.ht = s2.ht by rw [hs2_eq'],
-              show s1.subst = s2.subst by rw [hs2_eq'],
-              show s1.out_pairs = s2.out_pairs by rw [hs2_eq'],
-              show s1.orig_aig = s2.orig_aig by rw [hs2_eq'],
-              show s1.orig_len = s2.orig_len by rw [hs2_eq'],
-              show s1.node_to_local = s2.node_to_local by rw [hs2_eq'],
-              show s1.local_to_node = s2.local_to_node by rw [hs2_eq'],
-              show s1.lits_buf = s2.lits_buf by rw [hs2_eq'],
-              show s1.dimacs_buf = s2.dimacs_buf by rw [hs2_eq'],
-              show s1.sub_work = s2.sub_work by rw [hs2_eq'],
-              show s1.work_end = s2.work_end by rw [hs2_eq'],
-              show s1.kitten_ok = s2.kitten_ok by rw [hs2_eq'],
-              show s1.kissat_hdr = s2.kissat_hdr by rw [hs2_eq'],
-              show s1.kitten_max_v = s2.kitten_max_v by rw [hs2_eq']] at hm2
-            framecalc using hm2
+            dsimp only [b2]
+            rw [hs2_eq'] at hm2 ⊢
+            dsimp only at hm2 ⊢
+            exact cos_sep_of_eq hm2 (by ac_rfl)
           have hcbv2 : ConeBufValid s2.n_pi.toNat s2.new_len.toNat nCone.toNat b2.cone := by
             rw [hs2_eq']; exact hread2.2.2.1
           simp only [wp_jnz, Arg.val, true_implies, Bool.true_eq_false, false_implies, and_true]
@@ -725,7 +608,7 @@ public theorem cec_check_output_sat_wp (Γ : Env)
     unfold cecArenaMem at hm'
     rw [cecCtxMem_eq_At] at hm'
     dsimp only [Rctx]
-    framecalc using hm'
+    exact cos_sep_of_eq hm' (by ac_rfl)
   unfold Func.wp cec_check_output_sat_body
   sym =>
     fsteps
@@ -752,7 +635,7 @@ public theorem cec_check_output_sat_wp (Γ : Env)
                 (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
               (bytesMem s.hints_ptr hintsBs ⋆ R))) m := by
           unfold cecArenaMem at hm
-          framecalc using hm
+          exact cos_sep_of_eq hm (by ac_rfl)
         clear hm hm_at Rctx
         refine LeanQbe.T.wp_call_of_spec _ _ (hFold _ _ _ _ ?_)
         dsimp only [vals, Arg.val]
@@ -780,29 +663,13 @@ public theorem cec_check_output_sat_wp (Γ : Env)
               cecSubWorkMem s1.sub_work (s1.work_end.toNat - s1.sub_work.toNat)
                 (s1.kitten_ok != 0#32) s1.kissat_hdr s1.kitten_max_v.toNat ⋆
               (bytesMem s1.hints_ptr hintsBs ⋆ R))) m1 := by
-          rw [show s1.work_base = s.work_base by rw [hs1_eq],
-            show s1.orig_aig = s.orig_aig by rw [hs1_eq],
-            show s1.new_aig = s.new_aig by rw [hs1_eq],
-            show s1.subst = s.subst by rw [hs1_eq],
-            show s1.orig_len = s.orig_len by rw [hs1_eq],
-            show s1.ht = s.ht by rw [hs1_eq],
-            show s1.out_pairs = s.out_pairs by rw [hs1_eq],
-            show s1.node_to_local = s.node_to_local by rw [hs1_eq],
-            show s1.local_to_node = s.local_to_node by rw [hs1_eq],
-            show s1.cone_buf = s.cone_buf by rw [hs1_eq],
-            show s1.lits_buf = s.lits_buf by rw [hs1_eq],
-            show s1.dimacs_buf = s.dimacs_buf by rw [hs1_eq],
-            show s1.sub_work = s.sub_work by rw [hs1_eq],
-            show s1.work_end = s.work_end by rw [hs1_eq],
-            show s1.kitten_ok = s.kitten_ok by rw [hs1_eq],
-            show s1.kissat_hdr = s.kissat_hdr by rw [hs1_eq],
-            show s1.kitten_max_v = s.kitten_max_v by rw [hs1_eq],
-            show s1.hints_ptr = s.hints_ptr by rw [hs1_eq]]
+          dsimp only [b1]
+          rw [hs1_eq] at hm1 ⊢
+          dsimp only at hm1 ⊢
           exact hm1
         clear hm1
         have haig1_len : s1.new_len.toNat ≤ b1.cone.length := by
-          rcases hmod1.1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-            _, _, _, _, _, _, _, hcl, _, _⟩
+          have hcl := hmod1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
           rw [hcl]; exact haig1.2.2.2.1
         exact check_output_post_fold_wp Γ hReadCone hRefute nCone acc s s1 b b1 orig ng ng1
           outs hintsBs R m1 Q X hmod hsok ‹s.cur = s.orig_len› ‹s.out_ok = 0#32›

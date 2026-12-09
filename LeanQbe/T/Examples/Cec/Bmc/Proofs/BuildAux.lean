@@ -212,9 +212,11 @@ private theorem bmc_arenaPre_to_bytesMem {s : WcCtxState}
     unfold bmcPads at hm0
     framecalc using hm0
   clear hm0
-  rcases hPtrs with ⟨hLnxt, hLrst, hBad, hCons, hAnds, hVal, hSt, hNeed⟩
-  have hAl : ∀ k, k ≤ align8Nat k := fun k => by unfold align8Nat; omega
-  unfold wcNeedBytes at hNeed
+  rcases hPtrs with ⟨hLnxt, hLrst, hBad, hCons, hAnds, hVal, hSt, -⟩
+  have align8_pad_le : ∀ x : Nat, align8Nat x - x ≤ 2 ^ 64 := fun x => by
+    unfold align8Nat; omega
+  have add_align8_sub : ∀ a x : Nat, a + x + (align8Nat x - x) = a + align8Nat x := fun a x => by
+    unfold align8Nat; omega
   let szLnxt := align8Nat (4 * s.L.toNat)
   let szLrst := align8Nat s.L.toNat
   let szBad  := align8Nat (4 * s.n_bad.toNat)
@@ -232,9 +234,9 @@ private theorem bmc_arenaPre_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b1.length := by
     rw [ptr_add_ofNat_assoc, hb1L, hLnxtL]
   rw [hp1] at hm1
-  obtain ⟨b2, hb2L, hm2⟩ := join_region_bytes_bmc (by omega) hm1
+  obtain ⟨b2, hb2L, hm2⟩ := join_region_bytes_bmc (align8_pad_le _) hm1
   have hb2Le : b2.length = wcCtxBytesNat + szLnxt := by
-    have := hAl (4 * s.L.toNat); omega
+    rw [hb2L, hb1L, hb0L, hLnxtL]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm2
   have hp2 : s.lrst = s.work_ptr + BitVec.ofNat 64 b2.length := by
     rw [hLrst, hLnxt, ptr_add_ofNat_assoc, hb2Le]
@@ -248,9 +250,9 @@ private theorem bmc_arenaPre_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b3.length := by
     rw [ptr_add_ofNat_assoc, hb2Le, hb3L]
   rw [hp3] at hm3
-  obtain ⟨b4, hb4L, hm4⟩ := join_region_bytes_bmc (by omega) hm3
+  obtain ⟨b4, hb4L, hm4⟩ := join_region_bytes_bmc (align8_pad_le _) hm3
   have hb4Le : b4.length = wcCtxBytesNat + szLnxt + szLrst := by
-    have := hAl s.L.toNat; simp only [List.length_append] at hb4L; omega
+    rw [hb4L, hb3L]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm4
   have hp4 : s.bad = s.work_ptr + BitVec.ofNat 64 b4.length := by
     rw [hBad, hLrst, hLnxt, hb4Le]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc]; rfl
@@ -261,9 +263,9 @@ private theorem bmc_arenaPre_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b5.length := by
     rw [ptr_add_ofNat_assoc, hb5L, hBadL]
   rw [hp5] at hm5
-  obtain ⟨b6, hb6L, hm6⟩ := join_region_bytes_bmc (by omega) hm5
+  obtain ⟨b6, hb6L, hm6⟩ := join_region_bytes_bmc (align8_pad_le _) hm5
   have hb6Le : b6.length = wcCtxBytesNat + szLnxt + szLrst + szBad := by
-    have := hAl (4 * s.n_bad.toNat); omega
+    rw [hb6L, hb5L, hb4Le, hBadL]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm6
   have hp6 : s.cons = s.work_ptr + BitVec.ofNat 64 b6.length := by
     rw [hCons, hBad, hLrst, hLnxt, hb6Le]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc]; rfl
@@ -274,9 +276,9 @@ private theorem bmc_arenaPre_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b7.length := by
     rw [ptr_add_ofNat_assoc, hb7L, hConsL]
   rw [hp7] at hm7
-  obtain ⟨b8, hb8L, hm8⟩ := join_region_bytes_bmc (by omega) hm7
+  obtain ⟨b8, hb8L, hm8⟩ := join_region_bytes_bmc (align8_pad_le _) hm7
   have hb8Le : b8.length = wcCtxBytesNat + szLnxt + szLrst + szBad + szCons := by
-    have := hAl (4 * s.C.toNat); omega
+    rw [hb8L, hb7L, hb6Le, hConsL]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm8
   have hp8 : s.ands = s.work_ptr + BitVec.ofNat 64 b8.length := by
     rw [hAnds, hCons, hBad, hLrst, hLnxt, hb8Le]
@@ -284,7 +286,7 @@ private theorem bmc_arenaPre_to_bytesMem {s : WcCtxState}
   rw [hp8] at hm8
   obtain ⟨b9, hb9L, hm9⟩ := join_array32_bytes_bmc hm8
   have hb9Le : b9.length = wcCtxBytesNat + szLnxt + szLrst + szBad + szCons + szAnds := by
-    omega
+    rw [hb9L, hb8Le, hAndsL]; simp only [szAnds, ← Nat.mul_assoc]
   rw [← sep_assoc] at hm9
   have hp9 : s.val = s.work_ptr + BitVec.ofNat 64 b9.length := by
     rw [hVal, hAnds, hCons, hBad, hLrst, hLnxt, hb9Le]
@@ -300,10 +302,10 @@ private theorem bmc_arenaPre_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b10.length := by
     rw [ptr_add_ofNat_assoc, hb9Le, hb10L]
   rw [hp10] at hm10
-  obtain ⟨b11, hb11L, hm11⟩ := join_region_bytes_bmc (by omega) hm10
+  obtain ⟨b11, hb11L, hm11⟩ := join_region_bytes_bmc (align8_pad_le _) hm10
   have hb11Le : b11.length =
       wcCtxBytesNat + szLnxt + szLrst + szBad + szCons + szAnds + szVal := by
-    have := hAl (s.M.toNat + 1); simp only [List.length_append] at hb11L; omega
+    rw [hb11L, hb10L]; exact add_align8_sub _ _
   rw [← sep_assoc] at hm11
   have hp11 : s.state = s.work_ptr + BitVec.ofNat 64 b11.length := by
     rw [hSt, hVal, hAnds, hCons, hBad, hLrst, hLnxt, hb11Le]
@@ -319,9 +321,9 @@ private theorem bmc_arenaPre_to_bytesMem {s : WcCtxState}
       s.work_ptr + BitVec.ofNat 64 b12.length := by
     rw [ptr_add_ofNat_assoc, hb11Le, hb12L]
   rw [hp12] at hm12
-  obtain ⟨b13, hb13L, hm13⟩ := join_region_bytes_bmc (by omega) hm12
+  obtain ⟨b13, hb13L, hm13⟩ := join_region_bytes_bmc (align8_pad_le _) hm12
   have hb13Le : b13.length = wcNeedBytes s := by
-    unfold wcNeedBytes; have := hAl s.L.toNat; simp only [List.length_append] at hb13L; omega
+    rw [hb13L, hb12L]; exact add_align8_sub _ _
   exact ⟨b13, hb13Le, hm13⟩
 
 /-! ## 3. BmcCtx, Latch Maps, CEC2 Buffer & Rest -/
@@ -444,37 +446,71 @@ public theorem bmc_final_collapse {s : WcCtxState} {b : BmcCtxState} {g : Aiger1
   obtain ⟨hnpi, hblk, -, hk, -⟩ := hCM
   have hNeed : wcNeedBytes s ≤ s.work_cap.toNat := hPtrs.2.2.2.2.2.2.2
   simp only [bmcCtxBytesNat, hk, hblk] at hBound ho0
-  have hTailN : (bmcTail s).toNat = s.work_ptr.toNat + wcNeedBytes s := by
-    unfold bmcTail; rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  have bv64_add_toNat : ∀ {p : BitVec 64} {a : Nat},
+      p.toNat + a < 2 ^ 64 → (p + BitVec.ofNat 64 a).toNat = p.toNat + a := fun {p a} h => by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (a := a) (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h),
+      Nat.mod_eq_of_lt h]
+  have hTailN : (bmcTail s).toNat = s.work_ptr.toNat + wcNeedBytes s :=
+    bv64_add_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hNeed _) hFit)
+  have hB : s.work_ptr.toNat + wcNeedBytes s + 48 + 8 * s.L.toNat +
+      (20 + 8 * ((k + 1) * Bmc.blk g) + 8 * (k + 1)) < 2 ^ 64 := by
+    rw [← hTailN]; exact Nat.lt_of_le_of_lt hBound hFit
   have hLm0N : b.lm0.toNat = s.work_ptr.toNat + wcNeedBytes s + 48 := by
-    rw [hlm0, BitVec.toNat_add, BitVec.toNat_ofNat, hTailN]; simp only [bmcCtxBytesNat]; omega
+    rw [hlm0, bv64_add_toNat (by
+      rw [hTailN]; simp only [bmcCtxBytesNat]
+      exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) hB),
+      hTailN]; rfl
   have hLm1N : b.lm1.toNat = s.work_ptr.toNat + wcNeedBytes s + 48 + 4 * s.L.toNat := by
-    rw [hlm1, BitVec.toNat_add, BitVec.toNat_ofNat, hLm0N]; omega
+    rw [hlm1, bv64_add_toNat (by
+      rw [hLm0N]
+      have h4le8 : 4 * s.L.toNat ≤ 8 * s.L.toNat := Nat.mul_le_mul_right _ (by decide)
+      exact Nat.lt_of_le_of_lt
+        (Nat.le_trans (Nat.add_le_add_left h4le8 _) (Nat.le_add_right _ _)) hB), hLm0N]
   have hG0N : b.gate0.toNat =
       s.work_ptr.toNat + wcNeedBytes s + 48 + 8 * s.L.toNat + 20 := by
-    rw [hg0, BitVec.toNat_add, BitVec.toNat_ofNat, hLm1N]; omega
+    have h44 : ∀ a l : Nat, a + 4 * l + (4 * l + 20) = a + 8 * l + 20 := fun a l => by omega
+    rw [hg0, bv64_add_toNat (by
+      rw [hLm1N, h44]
+      exact Nat.lt_of_le_of_lt
+        (Nat.add_le_add_left (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) _)
+        hB), hLm1N, h44]
   have hO0N : b.out0.toNat = s.work_ptr.toNat + wcNeedBytes s + 48 + 8 * s.L.toNat + 20 +
       8 * ((k + 1) * Bmc.blk g) := by
-    rw [ho0, BitVec.toNat_add, BitVec.toNat_ofNat, hG0N]; omega
-  have hRestLe : bmcRestBytes s b ≤ 2 ^ 64 := by unfold bmcRestBytes; omega
+    rw [ho0, bv64_add_toNat (by
+      rw [hG0N]
+      exact Nat.lt_of_le_of_lt (by
+        rw [Nat.add_assoc (s.work_ptr.toNat + wcNeedBytes s + 48 + 8 * s.L.toNat)]
+        exact Nat.add_le_add_left (Nat.le_add_right _ _) _) hB), hG0N]
+  have hRestLe : bmcRestBytes s b ≤ 2 ^ 64 := by
+    unfold bmcRestBytes
+    exact Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt hFit)
   obtain ⟨post, hpost, h5⟩ := region_to_bytesMem_frame hRestLe h4
   have hEncL := bmc_enc_length hwf hp
   have hPre : b.gate0 - 20#64 = s.work_ptr + BitVec.ofNat 64 pre.length := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hG0N, hpre]
-    simp only [bmcCtxBytesNat]
-    omega
+    rw [hg0, hlm1, hlm0, hpre]
+    unfold bmcTail
+    simp only [ptr_add_ofNat_assoc, bmcCtxBytesNat]
+    have h44 : ∀ a l : Nat, a + 4 * l + (4 * l + 20) = a + 8 * l + 20 := fun a l => by omega
+    rw [h44, BitVec.ofNat_add, ← BitVec.add_assoc]
+    exact BitVec.add_sub_cancel _ 20#64
   have hRest : b.gate0 - 20#64 + pl = b.out0 + BitVec.ofNat 64 (8 * (k + 1)) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat,
-      BitVec.toNat_ofNat, hG0N, hO0N, hpl]
-    omega
+    rw [show pl = BitVec.ofNat 64 pl.toNat from (BitVec.ofNat_toNat 64 pl).symm, hpl, ho0]
+    rw [Nat.add_assoc 20, BitVec.ofNat_add, ← BitVec.add_assoc,
+      show BitVec.ofNat 64 20 = 20#64 from rfl,
+      BitVec.sub_add_cancel, BitVec.ofNat_add, BitVec.add_assoc]
   refine ⟨pre, post, hPre, by rw [hpl, hEncL], ?_, ?_⟩
   · rw [hpre, hEncL, hpost]
     unfold bmcRestBytes
     rw [hO0N, hk]
     simp only [bmcCtxBytesNat]
-    omega
+    have hEq : ∀ wp wc w b c d : Nat,
+        wp + w + 48 + b + (20 + c + d) ≤ wp + wc →
+        w + 48 + b + (20 + c + d) + (wp + wc - (wp + w + 48 + b + 20 + c + d)) = wc :=
+      fun _ _ _ _ _ _ h => by omega
+    rw [hTailN] at hBound
+    exact hEq s.work_ptr.toNat s.work_cap.toNat (wcNeedBytes s) (8 * s.L.toNat)
+      (8 * ((k + 1) * Bmc.blk g)) (8 * (k + 1)) hBound
   · rw [hRest]
     simp only [sep_assoc]
     exact sep_mono_r (fun _ h => sep_lcomm' h) (sep_lcomm' h5)

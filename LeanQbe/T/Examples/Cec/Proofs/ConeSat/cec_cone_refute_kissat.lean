@@ -163,6 +163,34 @@ private theorem coneDimacsLenNat_lt64 {s : CecCtxState} {newW : List (BitVec 64)
         litBytesNat ((mapLocalLit n2l rhs).toNat ^^^ 1) + 2) < 2 ^ 64
     omega
 
+private theorem kissat_le_of_not_lt {need : Nat} {cap : BitVec 32}
+    (hneed : need < 2 ^ 64)
+    (hc : ¬ cap.toNat % 2 ^ 64 < need % 2 ^ 64) :
+    need ≤ cap.toNat := by
+  have hcap : cap.toNat < 2 ^ 64 := Nat.lt_trans cap.isLt (by decide)
+  rw [Nat.mod_eq_of_lt hcap, Nat.mod_eq_of_lt hneed] at hc
+  exact Nat.le_of_not_lt hc
+
+private theorem kissat_sub_fit (a b : BitVec 64) : a.toNat - b.toNat ≤ 2 ^ 64 := by
+  have := a.isLt; omega
+
+private theorem kissat_bv64_sub_eq_ofNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+    a - b = BitVec.ofNat 64 (a.toNat - b.toNat) := by
+  apply BitVec.eq_of_toNat_eq; bv_omega
+
+private theorem kissat_add_sub_lt {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+    b.toNat + (a.toNat - b.toNat) < 2 ^ 64 := by
+  have := a.isLt; omega
+
+private theorem kr_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private def kissatArraysRest (s : CecCtxState) (newW : List (BitVec 64))
+    (n2l l2n cone lits : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
+    array (t := i32) s.local_to_node l2n ⋆ array (t := i32) s.cone_buf cone ⋆
+    array (t := i32) s.lits_buf lits ⋆ R
+
 /-! ## `cec_cone_refute_kissat_wp` -/
 
 /-- WP soundness proof for `cec_cone_refute_kissat` against `cecConeRefuteKissatSpec`. -/
@@ -186,7 +214,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
       (array (t := i32) s.lits_buf lits ⋆ bytesMem s.dimacs_buf dimBs ⋆
         cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R)) m := by
-    rw [coneSatMem_eq_coneMapMem] at hm; framecalc using hm
+    rw [coneSatMem_eq_coneMapMem] at hm; exact kr_sep_of_eq hm (by ac_rfl)
   unfold Func.wp cec_cone_refute_kissat_body
   sym =>
     fsteps
@@ -198,37 +226,29 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
           cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
             (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R), hinv,
         hm_map, ?_⟩
-      have hm_ctx : (Eq ((toCecCtx s).toBytes.At s.work_base) ⋆ array64 s.new_aig newW ⋆
-          array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
-          array (t := i32) s.cone_buf cone ⋆ array (t := i32) s.lits_buf lits ⋆
-          bytesMem s.dimacs_buf dimBs ⋆
+      have hm_ctx : (Eq ((toCecCtx s).toBytes.At s.work_base) ⋆ bytesMem s.dimacs_buf dimBs ⋆
           cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-            (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R) m := by
-        unfold coneSatMem at hm; rw [cecCtxMem_eq_At] at hm; framecalc using hm
+            (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
+          kissatArraysRest s newW n2l l2n cone lits R) m := by
+        unfold coneSatMem at hm; rw [cecCtxMem_eq_At] at hm
+        unfold kissatArraysRest; exact kr_sep_of_eq hm (by ac_rfl)
       clear hm hm_map
       sym =>
         fsteps
         · tactic =>
-            have hgt : s.dimacs_cap.toNat < need := by
-              have hc : (BitVec.setWidth 64 s.dimacs_cap).toNat = s.dimacs_cap.toNat := by
-                rw [BitVec.toNat_setWidth,
-                  Nat.mod_eq_of_lt (Nat.lt_trans s.dimacs_cap.isLt (by decide))]
-              bv_omega
             have hm_orig : (coneSatMem s newW n2l l2n cone lits dimBs ⋆ R) m := by
-              unfold coneSatMem; rw [cecCtxMem_eq_At]; framecalc using hm_ctx
+              unfold coneSatMem; rw [cecCtxMem_eq_At]
+              unfold kissatArraysRest at hm_ctx; exact kr_sep_of_eq hm_ctx (by ac_rfl)
             exact hQ false s dimBs m rfl hdim_len hm_orig (fun h => by cases h)
         · tactic =>
-            have hneed_le : need ≤ s.dimacs_cap.toNat := by
-              have hc : (BitVec.setWidth 64 s.dimacs_cap).toNat = s.dimacs_cap.toNat := by
-                rw [BitVec.toNat_setWidth,
-                  Nat.mod_eq_of_lt (Nat.lt_trans s.dimacs_cap.isLt (by decide))]
-              bv_omega
+            have hneed_le : need ≤ s.dimacs_cap.toNat := kissat_le_of_not_lt hneed_lt64 ‹_›
             have hm_wr : (coneMapMem s.work_base s newW n2l l2n cone ⋆
                 bytesMem s.dimacs_buf dimBs ⋆
                 (array (t := i32) s.lits_buf lits ⋆
                   cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
                     (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R)) m := by
-              rw [coneMapMem, cecCtxMem_eq_At]; framecalc using hm_ctx
+              rw [coneMapMem, cecCtxMem_eq_At]
+              unfold kissatArraysRest at hm_ctx; exact kr_sep_of_eq hm_ctx (by ac_rfl)
             clear hm_ctx
             refine LeanQbe.T.wp_call_of_spec _ _ (hWriteDimacs _ _ _ _ ?_)
             dsimp only [vals, Arg.val]
@@ -243,14 +263,15 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
             sym =>
               fsteps
               tactic =>
-                have hm1' : (Eq ((toCecCtx s).toBytes.At s.work_base) ⋆ array64 s.new_aig newW ⋆
-                    array (t := i32) s.node_to_local n2l ⋆
-                    array (t := i32) s.local_to_node l2n ⋆ array (t := i32) s.cone_buf cone ⋆
-                    array (t := i32) s.lits_buf lits ⋆ bytesMem s.dimacs_buf dimBs' ⋆
+                have hm1' : (Eq ((toCecCtx s).toBytes.At s.work_base) ⋆
+                    bytesMem s.dimacs_buf dimBs' ⋆
                     cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-                      (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R) m1 := by
-                  rw [coneMapMem, cecCtxMem_eq_At] at hm1
-                  framecalc using hm1
+                      (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
+                    kissatArraysRest s newW n2l l2n cone lits R) m1 := by
+                  rw [coneMapMem, cecCtxMem_eq_At,
+                    show (toCecCtx s).At s.work_base = (toCecCtx s).toBytes.At s.work_base from rfl]
+                    at hm1
+                  unfold kissatArraysRest; exact kr_sep_of_eq hm1 (by dsimp only [i32]; ac_rfl)
                 clear hm1
                 sym =>
                   fsteps
@@ -258,142 +279,99 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                     let s0 : CecCtxState := { s with kitten_ok := 0#32, kitten_max_v := 0#32 }
                     let m_st := Mem.storeInt (Mem.storeInt m1 (s.work_base + 224#64) 4 (0#32).toInt)
                       (s.work_base + 228#64) 4 (0#32).toInt
-                    have hsub_fit : s.work_end.toNat - s.sub_work.toNat ≤ 2 ^ 64 := by
-                      have := s.work_end.isLt; omega
+                    have hsub_fit : s.work_end.toNat - s.sub_work.toNat ≤ 2 ^ 64 :=
+                      kissat_sub_fit s.work_end s.sub_work
                     have hm1_st : (Eq ((((toCecCtx s).set_kitten_ok 0#32).set_kitten_max_v
                         0#32).toBytes.At s.work_base) ⋆
-                        (array64 s.new_aig newW ⋆
-                          (array (t := i32) s.node_to_local n2l ⋆
-                            (array (t := i32) s.local_to_node l2n ⋆
-                              (array (t := i32) s.cone_buf cone ⋆
-                                (array (t := i32) s.lits_buf lits ⋆
-                                  (bytesMem s.dimacs_buf dimBs' ⋆
-                                    (cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-                                      (s.kitten_ok != 0#32) s.kissat_hdr
-                                      s.kitten_max_v.toNat ⋆ R)))))))) m_st := by
+                        (bytesMem s.dimacs_buf dimBs' ⋆
+                          (cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
+                            (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
+                            kissatArraysRest s newW n2l l2n cone lits R))) m_st := by
                       assumption
                     rw [toCecCtx_set_kitten_ok, toCecCtx_set_kitten_max_v,
                       ← cecCtxMem_eq_At] at hm1_st
-                    have hm1_raw : (cecCtxMem s0.work_base s0 ⋆ array64 s.new_aig newW ⋆
-                        array (t := i32) s.node_to_local n2l ⋆
-                        array (t := i32) s.local_to_node l2n ⋆
-                        array (t := i32) s.cone_buf cone ⋆
-                        array (t := i32) s.lits_buf lits ⋆
-                        bytesMem s.dimacs_buf dimBs' ⋆
-                        region s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R) m_st := by
+                    have hm1_raw : (cecCtxMem s0.work_base s0 ⋆ bytesMem s.dimacs_buf dimBs' ⋆
+                        region s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
+                        kissatArraysRest s newW n2l l2n cone lits R) m_st := by
                       have hsub_front : (cecSubWorkMem s.sub_work
                           (s.work_end.toNat - s.sub_work.toNat)
                           (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
-                          (cecCtxMem s0.work_base s0 ⋆ array64 s.new_aig newW ⋆
-                            array (t := i32) s.node_to_local n2l ⋆
-                            array (t := i32) s.local_to_node l2n ⋆
-                            array (t := i32) s.cone_buf cone ⋆
-                            array (t := i32) s.lits_buf lits ⋆
-                            bytesMem s.dimacs_buf dimBs' ⋆ R)) m_st := by
-                        framecalc using hm1_st
+                          (cecCtxMem s0.work_base s0 ⋆ bytesMem s.dimacs_buf dimBs' ⋆
+                            kissatArraysRest s newW n2l l2n cone lits R)) m_st :=
+                        kr_sep_of_eq hm1_st (by ac_rfl)
                       have hreg_front := cecSubWorkMem_to_region_frame hsub_fit hsub_front
-                      framecalc using hreg_front
+                      exact kr_sep_of_eq hreg_front (by ac_rfl)
                     let cnfBs := dimBs'.take need
+                    have hneed_le_dim' : need ≤ dimBs'.length := hdim'_len.symm ▸ hneed_le
                     have hc_len : cnfBs.length = need := by
-                      simp only [cnfBs, List.length_take,
-                        Nat.min_eq_left (by omega : need ≤ dimBs'.length)]
+                      simp only [cnfBs, List.length_take, Nat.min_eq_left hneed_le_dim']
+                    have hc_fit : cnfBs.length ≤ 2 ^ 64 := hc_len.symm ▸ Nat.le_of_lt hneed_lt64
                     have hm1_solve : (solveBytesMem s.dimacs_buf s.sub_work cnfBs
                         (s.work_end.toNat - s.sub_work.toNat) ⋆
-                        (cecCtxMem s0.work_base s0 ⋆ array64 s.new_aig newW ⋆
-                          array (t := i32) s.node_to_local n2l ⋆
-                          array (t := i32) s.local_to_node l2n ⋆
-                          array (t := i32) s.cone_buf cone ⋆
-                          array (t := i32) s.lits_buf lits ⋆
-                          bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆ R))
+                        (cecCtxMem s0.work_base s0 ⋆
+                          bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆
+                          kissatArraysRest s newW n2l l2n cone lits R))
                         m_st := by
-                      have hsplit := bytesMem_split s.dimacs_buf dimBs'
-                        (by omega : need ≤ dimBs'.length)
-                      rw [hsplit] at hm1_raw
-                      have hc_fit : cnfBs.length ≤ 2 ^ 64 := by omega
+                      rw [bytesMem_split s.dimacs_buf dimBs' hneed_le_dim'] at hm1_raw
                       have hm1_front : (bytesMem s.dimacs_buf cnfBs ⋆
-                          (cecCtxMem s0.work_base s0 ⋆ array64 s.new_aig newW ⋆
-                            array (t := i32) s.node_to_local n2l ⋆
-                            array (t := i32) s.local_to_node l2n ⋆
-                            array (t := i32) s.cone_buf cone ⋆
-                            array (t := i32) s.lits_buf lits ⋆
+                          (cecCtxMem s0.work_base s0 ⋆
                             bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆
-                            region s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R)) m_st := by
-                        framecalc using hm1_raw
+                            region s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
+                            kissatArraysRest s newW n2l l2n cone lits R)) m_st :=
+                        kr_sep_of_eq hm1_raw (by ac_rfl)
                       have hm1_bytes : (bytes s.dimacs_buf cnfBs ⋆
-                          (cecCtxMem s0.work_base s0 ⋆ array64 s.new_aig newW ⋆
-                            array (t := i32) s.node_to_local n2l ⋆
-                            array (t := i32) s.local_to_node l2n ⋆
-                            array (t := i32) s.cone_buf cone ⋆
-                            array (t := i32) s.lits_buf lits ⋆
+                          (cecCtxMem s0.work_base s0 ⋆
                             bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆
-                            region s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆ R)) m_st :=
+                            region s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
+                            kissatArraysRest s newW n2l l2n cone lits R)) m_st :=
                         sep_mono (fun _ => bytesMem_to_bytes hc_fit) hm1_front
                       unfold solveBytesMem
-                      framecalc using hm1_bytes
+                      exact kr_sep_of_eq hm1_bytes (by ac_rfl)
                     clear hm1' hm1_raw
                     refine LeanQbe.T.wp_call_of_spec _ _ (hSolve _ _ _ _ ?_)
                     dsimp only [vals, Arg.val]
                     refine ⟨(cnfBs, s.work_end.toNat - s.sub_work.toNat), _, ?_, hm1_solve, ?_⟩
-                    · refine ⟨congrArg (BitVec.ofNat 64) hc_len.symm, ?_, ?_, ?_⟩
-                      · change s.work_end - s.sub_work =
-                          BitVec.ofNat 64 (s.work_end.toNat - s.sub_work.toNat)
-                        apply BitVec.eq_of_toNat_eq
-                        bv_omega
-                      · omega
-                      · have := s.work_end.isLt; omega
+                    · refine ⟨congrArg (BitVec.ofNat 64) hc_len.symm,
+                        kissat_bv64_sub_eq_ofNat hsubw_le,
+                        Nat.lt_of_le_of_lt
+                          (Nat.add_le_add_left (hc_len.symm ▸ hneed_le) _) hdim_fit,
+                        kissat_add_sub_lt hsubw_le⟩
                     · rintro ⟨res, ⟨⟩⟩ ⟨⟩ m2 ⟨_, hres_unsat, _⟩ hm2
                       dsimp only
                       have hm2_init : (cecCtxMem s0.work_base s0 ⋆ bytesMem s0.dimacs_buf dimBs' ⋆
                           cecSubWorkRaw s0.sub_work (s0.work_end.toNat - s0.sub_work.toNat) ⋆
-                          (array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
-                            array (t := i32) s.local_to_node l2n ⋆
-                            array (t := i32) s.cone_buf cone ⋆
-                            array (t := i32) s.lits_buf lits ⋆ R)) m2 := by
+                          kissatArraysRest s newW n2l l2n cone lits R) m2 := by
                         unfold solveBytesMem at hm2
                         have h1 : ((bytesMem s.dimacs_buf cnfBs ⋆
                             cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat)) ⋆
-                            (cecCtxMem s0.work_base s0 ⋆ array64 s.new_aig newW ⋆
-                              array (t := i32) s.node_to_local n2l ⋆
-                              array (t := i32) s.local_to_node l2n ⋆
-                              array (t := i32) s.cone_buf cone ⋆
-                              array (t := i32) s.lits_buf lits ⋆
+                            (cecCtxMem s0.work_base s0 ⋆
                               bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need) ⋆
-                              R)) m2 :=
+                              kissatArraysRest s newW n2l l2n cone lits R)) m2 :=
                           sep_mono
                             (fun _ hm =>
-                              sep_mono (fun _ => bytes_to_bytesMem (by omega))
+                              sep_mono (fun _ => bytes_to_bytesMem hc_fit)
                                 (sep_mono_r (fun _ => region_to_cecSubWorkRaw hsub_fit) hm))
                             hm2
                         have hback : (bytesMem s.dimacs_buf cnfBs ⋆
                             bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need)) =
                             bytesMem s.dimacs_buf dimBs' := by
                           simpa [cnfBs] using
-                            (bytesMem_split s.dimacs_buf dimBs'
-                              (by omega : need ≤ dimBs'.length)).symm
+                            (bytesMem_split s.dimacs_buf dimBs' hneed_le_dim').symm
                         have hm2' : (bytesMem s.dimacs_buf dimBs' ⋆
                             cecSubWorkRaw s.sub_work (s.work_end.toNat - s0.sub_work.toNat) ⋆
-                            (cecCtxMem s0.work_base s0 ⋆ array64 s.new_aig newW ⋆
-                              array (t := i32) s.node_to_local n2l ⋆
-                              array (t := i32) s.local_to_node l2n ⋆
-                              array (t := i32) s.cone_buf cone ⋆
-                              array (t := i32) s.lits_buf lits ⋆ R)) m2 := by
+                            (cecCtxMem s0.work_base s0 ⋆
+                              kissatArraysRest s newW n2l l2n cone lits R)) m2 := by
                           have h1' : ((bytesMem s.dimacs_buf cnfBs ⋆
                               bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs'.drop need)) ⋆
                               cecSubWorkRaw s.sub_work (s.work_end.toNat - s0.sub_work.toNat) ⋆
-                              (cecCtxMem s0.work_base s0 ⋆ array64 s.new_aig newW ⋆
-                                array (t := i32) s.node_to_local n2l ⋆
-                                array (t := i32) s.local_to_node l2n ⋆
-                                array (t := i32) s.cone_buf cone ⋆
-                                array (t := i32) s.lits_buf lits ⋆ R)) m2 := by
-                            framecalc using h1
+                              (cecCtxMem s0.work_base s0 ⋆
+                                kissatArraysRest s newW n2l l2n cone lits R)) m2 :=
+                            kr_sep_of_eq h1 (by ac_rfl)
                           rwa [hback] at h1'
                         change (cecCtxMem s.work_base s0 ⋆ bytesMem s.dimacs_buf dimBs' ⋆
                             cecSubWorkRaw s.sub_work (s.work_end.toNat - s.sub_work.toNat) ⋆
-                            (array64 s.new_aig newW ⋆ array (t := i32) s.node_to_local n2l ⋆
-                              array (t := i32) s.local_to_node l2n ⋆
-                              array (t := i32) s.cone_buf cone ⋆
-                              array (t := i32) s.lits_buf lits ⋆ R)) m2
-                        framecalc using hm2'
+                            kissatArraysRest s newW n2l l2n cone lits R) m2
+                        exact kr_sep_of_eq hm2' (by ac_rfl)
                       clear hm2 hm1_solve
                       refine LeanQbe.T.wp_call_of_spec _ _ (hInitKitten _ _ _ _ ?_)
                       dsimp only [vals, Arg.val]
@@ -412,10 +390,16 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                           rw [hs']
                         have hbuf_s : s0.dimacs_buf = s'.dimacs_buf := by rw [hs']
                         have hsubp_s : s0.sub_work = s'.sub_work := by rw [hs']
-                        have hbase_s : s0.work_base = s'.work_base := by rw [hs']
+                        have hwb_s : s'.work_base = s.work_base := by rw [hs'_eq]
+                        have hna_s : s'.new_aig = s.new_aig := by rw [hs'_eq]
+                        have hn2l_s : s'.node_to_local = s.node_to_local := by rw [hs'_eq]
+                        have hl2n_s : s'.local_to_node = s.local_to_node := by rw [hs'_eq]
+                        have hc_s : s'.cone_buf = s.cone_buf := by rw [hs'_eq]
+                        have hl_s : s'.lits_buf = s.lits_buf := by rw [hs'_eq]
                         rw [hsub_w, hbuf_s, hsubp_s] at hm3
-                        rw [coneSatMem_eq_initKitten, ← hbase_s]
-                        framecalc using hm3
+                        rw [coneSatMem_eq_initKitten, hwb_s, hna_s, hn2l_s, hl2n_s, hc_s, hl_s]
+                        unfold kissatArraysRest at hm3
+                        exact kr_sep_of_eq hm3 (by ac_rfl)
                       sym =>
                         fsteps
                         tactic =>

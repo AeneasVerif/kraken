@@ -23,6 +23,7 @@ Proves `wc_run_frames_wp` against `wcRunFramesSpec` (`set_option framecalc.check
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
 
@@ -236,7 +237,51 @@ private theorem wcRun_badHit_of_ne_zero {g : AigerSeq} {inp : Bits g.I} {st : Bi
     rw [hByteB]
     exact bv32_zext_xor_eq_zero hEq0
 
+private theorem wcRun_witLenFit {n : Nat} {w : BitVec 64} (h : w.toNat = n) : n ≤ 2 ^ 64 := by
+  have := w.isLt; omega
+
+private theorem wcRun_im_le {I L A M : Nat} (hM : M = I + L + A) : I ≤ M := by omega
+
+private theorem wcRun_blShrLt {bl : UInt32} {M : Nat} (h : bl.toNat ≤ 2 * M + 1) :
+    (bl >>> 1).toNat < M + 1 := by
+  change bl.toNat / 2 < M + 1; omega
+
+private theorem wcRun_val_split_bound {I M len : Nat} (hIM : I ≤ M) (hLen : len = M + 1) :
+    1 + I ≤ len := by omega
+
+private theorem wcRun_val1_len {I M : Nat} {curVal dst1 : List UInt8}
+    (hIM : I ≤ M) (hVLen : curVal.length = M + 1) (hDst : dst1.length = I) :
+    (curVal.take 1 ++ dst1 ++ curVal.drop (1 + I)).length = M + 1 := by
+  simp [List.length_append, hDst, hVLen]; omega
+
+private theorem wcRun_evalFit {M : Nat} {mBv : BitVec 32} (hGM : mBv.toNat = M) :
+    M + 1 ≤ 2 ^ 64 := by
+  have := mBv.isLt; omega
+
+private theorem wcRun_sub_lt {pCur pNext witLen : Nat}
+    (h1 : pCur < pNext) (h2 : pCur < witLen) : witLen - pNext < witLen - pCur := by omega
+
+private def wcRunBadRest (s : WcCtxState) (g : Aiger19) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) s.bad (wcU32List g.badLits) ⋆ R
+
+private def wcRunIterRest (s : WcCtxState) (g : Aiger19) (st : Bits g.base.L)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
+    array (t := i32) s.cons (wcU32List g.cons) ⋆
+    array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
+    bytesMem s.state (wcBitsVecBytes st) ⋆ wcRunBadRest s g R
+
+private def wcRunLoopRest (s : WcCtxState) (g : Aiger19) (curVal : List UInt8)
+    (st : Bits g.base.L) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
+    array (t := i32) s.cons (wcU32List g.cons) ⋆
+    array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
+    bytesMem s.val curVal ⋆ bytesMem s.state (wcBitsVecBytes st) ⋆ wcRunBadRest s g R
+
 /-! ## 2. `wc_run_frames_wp` -/
+
+private theorem wr_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
 
 /-- FrameCalc V2 WP soundness for `wc_run_frames`. -/
 public theorem wc_run_frames_wp (Γ : Env)
@@ -249,41 +294,39 @@ public theorem wc_run_frames_wp (Γ : Env)
   rintro ⟨cx, ⟨⟩⟩ m Q X ⟨s, g, witBs, val0, init, p1, p2, p3, p4, p5, p6, prop32, R,
     hwf, hWitLen, hWitFit, hGI, hGL, hGA, hGM, hGBad, hGCons, hVal0Len,
     hc1, hc2, hc3, hDec, hc4, hInitLine, hPropLt, hsProp, hsPos, hCompat, hm, hQ⟩
-  have hWitLenFit : witBs.length ≤ 2 ^ 64 := by have := s.wit_len.isLt; omega
+  have hWitLenFit : witBs.length ≤ 2 ^ 64 := wcRun_witLenFit hWitLen
   have hBaseWf : g.base.Wf := hwf.base_wf
-  have hIM : s.I.toNat ≤ s.M.toNat := by unfold AigerSeq.M at hGM; omega
+  have hIM : s.I.toNat ≤ s.M.toNat :=
+    wcRun_im_le (L := g.base.L) (A := g.base.A) (by rw [← hGM, ← hGI]; rfl)
   let bl : UInt32 := g.badLits[prop32.toNat]'hPropLt
   have hBlAt : (wcU32List g.badLits)[prop32.toNat]'(by rw [wcU32List_length]; exact hPropLt) =
       bl.toBitVec := by simp [wcU32List, bl, Array.getElem_toList]
   have hBlBd : bl.toNat ≤ 2 * g.base.M + 1 := hwf.badLits_bd _ hPropLt
-  have hBlShrLt : (bl >>> 1).toNat < g.base.M + 1 := by
-    change bl.toNat / 2 < g.base.M + 1; omega
+  have hBlShrLt : (bl >>> 1).toNat < g.base.M + 1 := wcRun_blShrLt hBlBd
   let s0Bits : Bits g.base.L :=
     Witness19.groundInit g { prop := 0, init := init, frames := #[] }
-  let RBad : Mem 64 → Prop := array (t := i32) s.bad (wcU32List g.badLits) ⋆ R
   have hQRej : ∀ (sCur : WcCtxState) (valC stC : List UInt8) (mC : Mem 64),
       valC.length = g.base.M + 1 → stC.length = g.base.L →
       (∃ p', sCur = { s with wit_pos := p' }) →
       (wcCtxMem cx sCur ⋆ array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
         array (t := i32) s.cons (wcU32List g.cons) ⋆
         array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
-        bytesMem s.val valC ⋆ bytesMem s.state stC ⋆ bytesMem s.wit_ptr witBs ⋆ RBad) mC →
+        bytesMem s.val valC ⋆ bytesMem s.state stC ⋆ bytesMem s.wit_ptr witBs ⋆
+        wcRunBadRest s g R) mC →
       Q (wcReject64, ()) mC := by
     intro sCur valC stC mC hV hS hP hmC
-    dsimp only [RBad] at hmC
+    unfold wcRunBadRest at hmC
     exact hQ wcReject64 sCur valC stC mC hV hS hP (Or.inr rfl) (fun h => by cases h)
-      (by framecalc using hmC)
+      (wr_sep_of_eq hmC (by ac_rfl))
   have hBadLen : (wcU32List g.badLits).length = g.badLits.size := wcU32List_length _
   rw [wcCtxMem_eq_At] at hm
   sym =>
     fsteps_nogrp
     tactic =>
-      have hmL0 : (wcCtxMem cx s ⋆ array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
-          array (t := i32) s.cons (wcU32List g.cons) ⋆
-          array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
-          bytesMem s.val val0 ⋆ bytesMem s.state (wcBitsVecBytes s0Bits) ⋆
-          bytesMem s.wit_ptr witBs ⋆ RBad) m := by
-        rw [← wcCtxMem_eq_At] at hm; dsimp only [RBad]; framecalc using hm
+      have hmL0 : (wcCtxMem cx s ⋆ bytesMem s.wit_ptr witBs ⋆
+          wcRunLoopRest s g val0 s0Bits R) m := by
+        rw [← wcCtxMem_eq_At] at hm
+        unfold wcRunLoopRest wcRunBadRest; exact wr_sep_of_eq hm (by ac_rfl)
       clear hm
       sym =>
         floop at mL
@@ -302,26 +345,20 @@ public theorem wc_run_frames_wp (Γ : Env)
                 (stateAt g.base.toSeqCircuit s0Bits
                   (wcGroundTraceOfAcc g.base.I acc) u) c = true)
           mem
-            (wcCtxMem cx sCur ⋆ array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
-              array (t := i32) s.cons (wcU32List g.cons) ⋆
-              array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
-              bytesMem s.val curVal ⋆ bytesMem s.state (wcBitsVecBytes st) ⋆
-              bytesMem s.wit_ptr witBs ⋆ RBad)
+            (wcCtxMem cx sCur ⋆ bytesMem s.wit_ptr witBs ⋆ wcRunLoopRest s g curVal st R)
           decreasing (s.wit_len.toNat - sCur.wit_pos.toNat)
         · fsteps_nogrp
           ftactic =>
             exact ⟨(s, s.wit_pos, val0, 0, #[], s0Bits), rfl, hVal0Len, rfl,
               by rw [hsPos], rfl, fun _ hu => absurd hu (Nat.not_lt_zero _), hmL0⟩
         · tactic =>
-            have hsCF : sCur.wit_ptr = s.wit_ptr ∧ sCur.wit_len = s.wit_len ∧
-                sCur.val = s.val ∧ sCur.I = s.I ∧ sCur.wit_pos = pCur := by
-              rw [hsCur]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+            subst hsCur
             rw [wcCtxMem_eq_At] at hm
             sym =>
               fsteps_nogrp
               · tactic =>
                   have hpLt : pCur.toNat < witBs.length := by
-                    rw [← hWitLen, ← hsCF.2.2.2.2]; exact ‹sCur.wit_pos.toNat < s.wit_len.toNat›
+                    rw [← hWitLen]; exact ‹pCur.toNat < s.wit_len.toNat›
                   have hByteW :
                       BitVec.ofInt 8 (Int.ofBytes ((witBs.drop pCur.toNat).take 1)) =
                         (witBs[pCur.toNat]'hpLt).toBitVec :=
@@ -332,53 +369,55 @@ public theorem wc_run_frames_wp (Γ : Env)
                     · ftactic =>
                         rw [← wcCtxMem_eq_At,
                           ← bytesMem_eq_bytes s.wit_ptr witBs hWitLenFit] at hm
-                        exact hQRej sCur curVal _ mL hVLen (wcBitsVecBytes_length st)
-                          ⟨pCur, hsCur⟩ hm
+                        unfold wcRunLoopRest at hm
+                        exact hQRej _ curVal _ mL hVLen (wcBitsVecBytes_length st)
+                          ⟨pCur, rfl⟩ (wr_sep_of_eq hm (by ac_rfl))
                     · tactic =>
                         have hNDot : witBs[pCur.toNat] ≠ 46 := by
                           intro h46; apply hc
                           have h46Eq : BitVec.setWidth 32 (46#8) = 46#32 := by decide
                           have hB46 : BitVec.ofInt 8 (Int.ofBytes
-                              ((witBs.drop sCur.wit_pos.toNat).take 1)) = 46#8 := by
-                            rw [hsCF.2.2.2.2, hByteW, h46]; rfl
+                              ((witBs.drop pCur.toNat).take 1)) = 46#8 := by
+                            rw [hByteW, h46]; rfl
                           exact (congrArg (BitVec.setWidth 32) hB46).trans h46Eq
                         rw [← wcCtxMem_eq_At,
                           ← bytesMem_eq_bytes s.wit_ptr witBs hWitLenFit] at hm
-                        let RIter : Mem 64 → Prop :=
-                          array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
-                          array (t := i32) s.cons (wcU32List g.cons) ⋆
-                          array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
-                          bytesMem s.state (wcBitsVecBytes st) ⋆ RBad
-                        have hmSplit := bytesMem_split3_val (I := s.I.toNat) (by omega)
-                          (by dsimp only [RIter]; framecalc using hm :
+                        have hmSplit := bytesMem_split3_val (I := s.I.toNat)
+                          (wcRun_val_split_bound (hGM ▸ hIM) hVLen)
+                          (by unfold wcRunLoopRest at hm; unfold wcRunIterRest
+                              exact wr_sep_of_eq hm (by ac_rfl) :
                             (bytesMem s.val curVal ⋆
-                              (wcCtxMem cx sCur ⋆ bytesMem s.wit_ptr witBs ⋆ RIter)) mL)
+                              (wcCtxMem cx { s with wit_pos := pCur } ⋆
+                                bytesMem s.wit_ptr witBs ⋆ wcRunIterRest s g st R)) mL)
                         clear hm
                         sym =>
-                          fcall hParseBits
+                          fcall hParseBits using hmSplit
                           rename_i okB sB dst1 mB hDst1 hBT hBF
                           fsteps_nogrp
                           · tactic =>
                               obtain ⟨bits, pNext, hLine, hsBEq, hsBPos, hGt, hDst1Eq⟩ :=
                                 hBT ‹okB = true›
                               have hsBS : sB = { s with wit_pos := BitVec.ofNat 64 pNext } := by
-                                rw [hsBEq, hsCur]
+                                rw [hsBEq]
                               have hLine' : parseWitBitsLine witBs g.base.I pCur.toNat =
                                   some (bits, pNext) := by
-                                rw [hsCF.2.2.2.1, hsCF.2.2.2.2, ← hGI] at hLine; exact hLine
+                                rw [← hGI] at hLine; exact hLine
                               have hBitsSz : bits.size = g.base.I :=
                                 (parseWitBitsLine_props hLine').1
                               let curVal1 := curVal.take 1 ++ dst1 ++ curVal.drop (1 + s.I.toNat)
-                              have hV1Len : curVal1.length = g.base.M + 1 := by
-                                simp [curVal1, hDst1, hsCF.2.2.2.1, hVLen]; omega
+                              have hV1Len : curVal1.length = g.base.M + 1 :=
+                                wcRun_val1_len (hGM ▸ hIM) hVLen hDst1
                               have hmJoin := bytesMem_join3_val (I := s.I.toNat)
-                                (by simp [hVLen]) (by rw [hDst1, hsCF.2.2.2.1])
-                                (by framecalc using hm :
+                                (by simp [hVLen]) hDst1
+                                (by
+                                  rw [show s.val + BitVec.ofNat 64 1 = s.val + 1#64 from rfl] at hm
+                                  exact wr_sep_of_eq hm (by ac_rfl) :
                                   (bytesMem s.val (curVal.take 1) ⋆
                                     bytesMem (s.val + 1#64) dst1 ⋆
                                     bytesMem (s.val + 1#64 + BitVec.ofNat 64 s.I.toNat)
                                       (curVal.drop (1 + s.I.toNat)) ⋆
-                                    (wcCtxMem cx sB ⋆ bytesMem s.wit_ptr witBs ⋆ RIter)) mB)
+                                    (wcCtxMem cx sB ⋆ bytesMem s.wit_ptr witBs ⋆
+                                      wcRunIterRest s g st R)) mB)
                               clear hm
                               have hmEv0 : (wcCtxMem cx sB ⋆
                                   array (t := i32) s.ands (wcAndsFlat g.base.ands) ⋆
@@ -386,9 +425,9 @@ public theorem wc_run_frames_wp (Γ : Env)
                                   bytesMem s.state (wcBitsVecBytes st) ⋆
                                   (array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
                                     array (t := i32) s.cons (wcU32List g.cons) ⋆
-                                    bytesMem s.wit_ptr witBs ⋆ RBad)) mB := by
-                                dsimp only [RIter] at hmJoin; dsimp only [curVal1]
-                                framecalc using hmJoin
+                                    bytesMem s.wit_ptr witBs ⋆ wcRunBadRest s g R)) mB := by
+                                unfold wcRunIterRest at hmJoin; dsimp only [curVal1]
+                                exact wr_sep_of_eq hmJoin (by ac_rfl)
                               clear hmJoin
                               let inp : Bits g.base.I := wcGroundFrame g.base.I bits
                               have hInpBytes : ∀ i : Fin g.base.I,
@@ -396,7 +435,7 @@ public theorem wc_run_frames_wp (Γ : Env)
                                 intro i; dsimp only [curVal1]; rw [hDst1Eq]
                                 exact wcGroundFrame_val_bytes (by simp [hVLen]) hBitsSz i
                               sym =>
-                                fcall hEval
+                                fcall hEval using hmEv0
                                 rename_i mE
                                 fcall hCons
                                 rename_i okC hConsT
@@ -407,10 +446,11 @@ public theorem wc_run_frames_wp (Γ : Env)
                                         (wcEvalVals g.base inp st).length = g.base.M + 1 :=
                                       wcEvalVals_length g.base inp st
                                     have hEvalFit :
-                                        (wcEvalVals g.base inp st).length ≤ 2 ^ 64 := by
-                                      have := s.M.isLt; omega
+                                        (wcEvalVals g.base inp st).length ≤ 2 ^ 64 :=
+                                      hEvalLen.symm ▸ wcRun_evalFit hGM.symm
                                     rw [wcCtxMem_eq_At,
                                       bytesMem_eq_bytes s.val _ hEvalFit] at hm
+                                    unfold wcRunBadRest at hm
                                     sym =>
                                       fsteps_nogrp
                                       · tactic =>
@@ -424,11 +464,12 @@ public theorem wc_run_frames_wp (Γ : Env)
                                               exact hEq0)
                                           have hmDr0 : (wcCtxMem cx sB ⋆ bytesMem s.wit_ptr witBs ⋆
                                               bytesMem s.val (wcEvalVals g.base inp st) ⋆
-                                              RIter) mE := by
-                                            dsimp only [RIter]; framecalc using hm
+                                              wcRunIterRest s g st R) mE := by
+                                            unfold wcRunIterRest wcRunBadRest
+                                            exact wr_sep_of_eq hm (by ac_rfl)
                                           clear hm
                                           sym =>
-                                            fcall hDrain
+                                            fcall hDrain using hmDr0
                                             rename_i okD sD valD mD hValD hDrainT pD hsDEq
                                             fsteps_nogrp
                                             · ftactic =>
@@ -449,21 +490,23 @@ public theorem wc_run_frames_wp (Γ : Env)
                                                   hCompat hConsPrev
                                                   (by rw [← hStEq]; exact hConsCur)
                                                   (by rw [← hStEq]; exact hBadHit)
-                                                dsimp only [RIter, RBad] at hm
+                                                unfold wcRunIterRest wcRunBadRest at hm
                                                 exact hQ wcSat64 sD valD _ mD
                                                   (by rw [hsBS] at hValD; rw [hGM]; exact hValD)
                                                   (wcBitsVecBytes_length st) ⟨pD, hsDS⟩
                                                   (Or.inl rfl)
                                                   (fun _ => ⟨_, t, hWit.1, hWit.2.1, hWit.2.2.1,
                                                     hWit.2.2.2⟩)
-                                                  (by framecalc using hm)
+                                                  (wr_sep_of_eq hm (by ac_rfl))
                                             · ftactic =>
                                                 have hsDS : sD = { s with wit_pos := pD } := by
                                                   rw [hsDEq, hsBS]
                                                 exact hQRej sD valD _ mD
                                                   (by rw [hsBS] at hValD; rw [hGM]; exact hValD)
                                                   (wcBitsVecBytes_length st) ⟨pD, hsDS⟩
-                                                  (by dsimp only [RIter] at hm; framecalc using hm)
+                                                  (by
+                                                    unfold wcRunIterRest at hm
+                                                    exact wr_sep_of_eq hm (by ac_rfl))
                                       · tactic =>
                                           rw [← wcCtxMem_eq_At,
                                             ← bytesMem_eq_bytes s.val _ hEvalFit] at hm
@@ -481,7 +524,7 @@ public theorem wc_run_frames_wp (Γ : Env)
                                                 by have h := hsBPos; rw [hsBS] at h; exact h
                                               let stNext : Bits g.base.L :=
                                                 g.base.toSeqCircuit.nextState inp st
-                                              have hm' : (wcCtxMem cx sB ⋆
+                                              have hm0 : (wcCtxMem cx sB ⋆
                                                   (array (t := i32) s.ands
                                                     (wcAndsFlat g.base.ands) ⋆
                                                     (bytesMem s.val (wcEvalVals g.base inp st) ⋆
@@ -490,39 +533,55 @@ public theorem wc_run_frames_wp (Γ : Env)
                                                           (wcU32List g.base.latchNext) ⋆
                                                           (array (t := i32) s.cons
                                                             (wcU32List g.cons) ⋆
-                                                            (bytesMem s.wit_ptr witBs ⋆ RBad)))))))
+                                                            (bytesMem s.wit_ptr witBs ⋆
+                                                              (array (t := i32) s.bad
+                                                                (wcU32List g.badLits) ⋆ R))))))))
                                                   mS := hm
+                                              have hm' : (wcCtxMem cx sB ⋆
+                                                  bytesMem s.wit_ptr witBs ⋆
+                                                  wcRunLoopRest s g (wcEvalVals g.base inp st)
+                                                    stNext R) mS := by
+                                                unfold wcRunLoopRest wcRunBadRest
+                                                exact wr_sep_of_eq hm0 (by ac_rfl)
                                               refine ⟨(sB, BitVec.ofNat 64 pNext,
                                                 wcEvalVals g.base inp st, t + 1, acc.push bits,
                                                 stNext),
                                                 ⟨hsBS, hEvalLen, by simp [hAccSz],
-                                                  by rw [hPosEq]; exact hFrN, hStN, hCnN,
-                                                  by framecalc using hm'⟩,
-                                                by dsimp only; rw [hsBPos]; omega⟩
+                                                  by rw [hPosEq]; exact hFrN, hStN, hCnN, hm'⟩,
+                                                by dsimp only; rw [hsBPos]
+                                                   exact wcRun_sub_lt hGt
+                                                     ‹pCur.toNat < s.wit_len.toNat›⟩
                                 · ftactic =>
                                     exact hQRej sB _ _ mE (wcEvalVals_length g.base inp st)
                                       (wcBitsVecBytes_length st) ⟨BitVec.ofNat 64 pNext, hsBS⟩
-                                      (by framecalc using hm)
+                                      (wr_sep_of_eq hm (by ac_rfl))
                           · ftactic =>
                               have hsBEq := hBF ‹okB = false›
-                              have hsBS : sB = { s with wit_pos := pCur } := by rw [hsBEq, hsCur]
+                              have hsBS : sB = { s with wit_pos := pCur } := by rw [hsBEq]
                               have hV1Len :
                                   (curVal.take 1 ++ dst1 ++ curVal.drop (1 + s.I.toNat)).length =
-                                    g.base.M + 1 := by
-                                simp [hDst1, hsCF.2.2.2.1, hVLen]; omega
+                                    g.base.M + 1 :=
+                                wcRun_val1_len (hGM ▸ hIM) hVLen hDst1
                               have hmJoin := bytesMem_join3_val (I := s.I.toNat)
-                                (by simp [hVLen]) (by rw [hDst1, hsCF.2.2.2.1])
-                                (by framecalc using hm :
+                                (by simp [hVLen]) hDst1
+                                (by
+                                  rw [show s.val + BitVec.ofNat 64 1 = s.val + 1#64 from rfl] at hm
+                                  exact wr_sep_of_eq hm (by ac_rfl) :
                                   (bytesMem s.val (curVal.take 1) ⋆
                                     bytesMem (s.val + 1#64) dst1 ⋆
                                     bytesMem (s.val + 1#64 + BitVec.ofNat 64 s.I.toNat)
                                       (curVal.drop (1 + s.I.toNat)) ⋆
-                                    (wcCtxMem cx sB ⋆ bytesMem s.wit_ptr witBs ⋆ RIter)) mB)
+                                    (wcCtxMem cx sB ⋆ bytesMem s.wit_ptr witBs ⋆
+                                      wcRunIterRest s g st R)) mB)
                               exact hQRej sB _ _ mB hV1Len (wcBitsVecBytes_length st)
                                 ⟨pCur, hsBS⟩
-                                (by dsimp only [RIter] at hmJoin; framecalc using hmJoin)
+                                (by
+                                  unfold wcRunIterRest at hmJoin
+                                  exact wr_sep_of_eq hmJoin (by ac_rfl))
               · ftactic =>
                   rw [← wcCtxMem_eq_At] at hm
-                  exact hQRej sCur curVal _ mL hVLen (wcBitsVecBytes_length st) ⟨pCur, hsCur⟩ hm
+                  unfold wcRunLoopRest at hm
+                  exact hQRej _ curVal _ mL hVLen (wcBitsVecBytes_length st) ⟨pCur, rfl⟩
+                    (wr_sep_of_eq hm (by ac_rfl))
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs
