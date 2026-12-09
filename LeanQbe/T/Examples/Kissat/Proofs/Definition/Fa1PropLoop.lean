@@ -9,25 +9,29 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1PropHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.KittenScrOff
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Watch-List Loop for `kissat_def_kitten_propagate` (`Proofs.Definition.Fa1PropLoop`)
 
 Provides `fidPropWatchLoopExpr` and `fidProp_watch_loop_wp` over `(Eq (h.At hp) ⋆ array scr ⋆ R)`
-with `framecalc.check = true` (`0` legacy `Full*` imports; `0` `Proof.*` imports).
+using `KittenScrOff` direct scratch-step combinators (`framecalc.check`, `framecalc.canonAddr`,
+`framecalc.foldPk`; `0` legacy `Full*` imports; `0` `Proof.*` imports).
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open LeanQbe.T
 open LeanQbe.T.FC
+open FC.Head
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
@@ -281,260 +285,146 @@ public theorem fidProp_watch_loop_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (h
   have h4193 : 4193 < scr0.length := by omega
   have h4207 : 4207 < scr0.length := by omega
   dsimp only [fidPropWatchLoopExpr]
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_group (ts := [i64, i64, i32, i32, i32])
-        (fun rem (ticks, props, prev, cid, wsteps, ()) m =>
-          ∃ scra : List (BitVec 32), FidPropKeep scr0 mv.toNat scra ∧
-            scra[4196]? = scr_in[4196]? ∧ wsteps.toNat ≤ 8 * mv.toNat ∧
-            rem = 8 * mv.toNat - wsteps.toNat ∧
-            (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scra ⋆ R) m) ?_ ?_
-      · rintro L2 rem ⟨ticks, props, prev, cid, wsteps, ⟨⟩⟩ m hL2
-          ⟨scra, hka, h4196a, hw_le, hrem, hma⟩
-        subst hrem
-        have hla : scra.length = scr0.length := hka.1
-        let invExit : Mem 64 → Prop := fun m' => ∃ scrb : List (BitVec 32),
-          FidPropKeep scr0 mv.toNat scrb ∧ scrb[4196]? = scr_in[4196]? ∧
-          (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) m'
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            refine wp_join0 invExit ?_ ?_
-            · rintro _ mb ⟨scrb, hkb, h4196b, hmb⟩
-              sym =>
-                fsteps
-                ftactic => exact hJout scrb _ mb hkb h4196b hmb
-            · intro Jexit hJexit
-              have hw_ok : wsteps.toNat < (mv4 <<< 1#32).toNat →
-                  wsteps.toNat < 8 * mv.toNat ∧ (wsteps + 1#32).toNat = wsteps.toNat + 1 := by
-                intro hhc
-                rw [fa1_bv32_shl1 (x := mv4) (by omega), hmv4] at hhc
-                exact ⟨by omega, fa1_bv32_add1 (by omega)⟩
-              have hcid_ok : cid.toNat < (nc <<< 1#32).toNat →
-                  cid.toNat < 2 * nc.toNat ∧ (cid >>> 1#32).toNat < nc.toNat := by
-                intro hhc
-                rw [fa1_bv32_shl1 (x := nc) (by omega)] at hhc
-                exact ⟨hhc, by rw [fa1_bv32_lshr1]; omega⟩
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have ⟨_, hw1⟩ := hw_ok (by assumption)
-                    exact hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
-                      (ticks, props + 1#64, cid, _, wsteps + 1#32, ()) m (by omega)
-                      ⟨scra, hka, h4196a, by omega, rfl, hma⟩
-                · ftactic =>
-                    have ⟨_, hw1⟩ := hw_ok (by assumption)
-                    exact hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
-                      (ticks, props + 1#64, cid, _, wsteps + 1#32, ()) m (by omega)
-                      ⟨scra, hka, h4196a, by omega, rfl, hma⟩
-                · ftactic =>
-                    exact fidProp_call_add_ticks hTicks hFr hmin hma hka
-                      (fun scrb mb hkb _ hmb => hQret _ scrb mb hkb hmb)
-                · ftactic =>
-                    have ⟨_, hw1⟩ := hw_ok (by assumption)
-                    refine wp_join0 invExit ?_ ?_
-                    · rintro _ mb ⟨scrb, hkb, h4196b, hmb⟩
-                      sym =>
-                        fsteps
-                        ftactic =>
-                          exact hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
-                            (ticks, props + 1#64, cid, _, wsteps + 1#32, ())
-                            mb (by omega)
-                            ⟨scrb, hkb, h4196b, by omega, rfl, hmb⟩
-                    · intro Js hJs
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            exact fidProp_call_assign hAssign hFr hok h4214 hmv_eq
-                              hmv_hi hbge hma hka (fun scrb mb hkb h4196_b hmb => by
-                                sym =>
-                                  fsteps
-                                  ftactic =>
-                                    exact ⟨scrb, hkb, h4196_b.trans h4196a, hmb⟩)
-                        · ftactic => exact ⟨scra, hka, h4196a, hma⟩
-                · ftactic =>
-                    have ⟨_, hw1⟩ := hw_ok (by assumption)
-                    exact hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
-                      (ticks, props + 1#64, cid, _, wsteps + 1#32, ()) m (by omega)
-                      ⟨scra, hka, h4196a, by omega, rfl, hma⟩
-                · ftactic =>
-                    have ⟨_, hw1⟩ := hw_ok (by assumption)
-                    exact hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
-                      (ticks, props + 1#64, cid, _, wsteps + 1#32, ()) m (by omega)
-                      ⟨scra, hka, h4196a, by omega, rfl, hma⟩
-                · ftactic =>
-                    have ⟨hcid, hc_id⟩ := hcid_ok (by assumption)
-                    have ⟨_, hw1⟩ := hw_ok (by assumption)
-                    have hwn_n : (4224#32 + 13#32 * mv + cid).toNat =
-                        4224 + 13 * mv.toNat + cid.toNat :=
-                      fa1_k6_off_add mv cid (k := 13) hmv_hi (by decide) (by omega)
-                    have hwn_lt : (4224#32 + 13#32 * mv + cid).toNat < scra.length := by
-                      rw [hla, hwn_n]; exact fidProp_k_lt 13 (by omega) hmv_lo hbge
-                    have hwb_n : (4224#32 + 21#32 * mv + cid).toNat =
-                        4224 + 21 * mv.toNat + cid.toNat :=
-                      fa1_k6_off_add mv cid (k := 21) hmv_hi (by decide) (by omega)
-                    have hwb_lt : (4224#32 + 21#32 * mv + cid).toNat < scra.length := by
-                      rw [hla, hwb_n]; exact fidProp_k_lt 21 (by omega) hmv_lo hbge
-                    have hco_n : (4224#32 + 29#32 * mv + (cid >>> 1#32)).toNat =
-                        4224 + 29 * mv.toNat + (cid >>> 1#32).toNat :=
-                      fa1_k6_off_add mv (cid >>> 1#32) (k := 29) hmv_hi
-                        (by decide) (by omega)
-                    have hcm_n : (4224#32 + 33#32 * mv + (cid >>> 1#32)).toNat =
-                        4224 + 33 * mv.toNat + (cid >>> 1#32).toNat :=
-                      fa1_k6_off_add mv (cid >>> 1#32) (k := 33) hmv_hi
-                        (by decide) (by omega)
-                    have hco_lt : (4224#32 + 29#32 * mv + (cid >>> 1#32)).toNat <
-                        scra.length := by rw [hla, hco_n]; omega
-                    have hcm_lt : (4224#32 + 33#32 * mv + (cid >>> 1#32)).toNat <
-                        scra.length := by rw [hla, hcm_n]; omega
-                    let next := scra[(4224#32 + 13#32 * mv + cid).toNat]'hwn_lt
-                    let off := scra[(4224#32 + 29#32 * mv + (cid >>> 1#32)).toNat]'hco_lt
-                    let cm := scra[(4224#32 + 33#32 * mv + (cid >>> 1#32)).toNat]'hcm_lt
-                    let sz := cm &&& 65535#32
-                    have hsz_le : sz.toNat ≤ 65535 := fa1_bv32_and_ffff_le cm
-                    have hcm_mod : (4224 + 33 % 2 ^ 32 * mv.toNat + (cid >>> 1).toNat) % 2 ^ 32 =
-                        (4224#32 + 33#32 * mv + (cid >>> 1#32)).toNat := by
-                      show (4224 + 33 * mv.toNat + (cid >>> 1#32).toNat) % 2 ^ 32 = _
-                      rw [hcm_n]; apply Nat.mod_eq_of_lt; omega
-                    have hcm_get : scra[(4224 + 33 % 2 ^ 32 * mv.toNat +
-                          (cid >>> 1).toNat) % 2 ^ 32]'(by
-                        rw [hcm_mod]; exact hcm_lt) = cm := by
-                      rw [← Option.some_inj,
-                        ← List.getElem?_eq_getElem (by rw [hcm_mod]; exact hcm_lt),
-                        hcm_mod, List.getElem?_eq_getElem hcm_lt]
-                    have hsz_ge : 2 ≤ sz.toNat := by
-                      have hnot : ¬ (scra[(4224 + 33 % 2 ^ 32 * mv.toNat +
-                            (cid >>> 1).toNat) % 2 ^ 32]'(by
-                          rw [hcm_mod]; exact hcm_lt) &&& 65535).toNat < 2 := by assumption
-                      rw [hcm_get] at hnot; exact Nat.le_of_not_lt hnot
-                    have hcl := (fidPropKeep_bufOk hok h4214 hmv_eq
-                      hka).2.2.2.2.2.2 (cid >>> 1#32).toNat (by
-                        have hk_nc := hka.2.1 4193 (by decide)
-                        unfold fkhNc
-                        rw [hk_nc, List.getElem?_eq_getElem h4193,
-                          Option.getD_some]
-                        exact hc_id)
-                    have hco_eq : scra[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat +
-                        (cid >>> 1#32).toNat]?.getD 0#32 = off := by
-                      have hk_mv := hka.2.2.2.1 4214 (by decide) (by decide)
-                      change scra[4224 + 29 * (scra[4214]?.getD 0#32).toNat +
-                        (cid >>> 1#32).toNat]?.getD 0#32 = off
-                      rw [hk_mv, hmv_eq, List.getElem?_eq_getElem (by omega),
-                        Option.getD_some]
-                      dsimp only [off]; congr 1; exact hco_n.symm
-                    have hcm_eq : scra[4224 + 33 * (scra[fkhMaxV]?.getD 0#32).toNat +
-                        (cid >>> 1#32).toNat]?.getD 0#32 = cm := by
-                      have hk_mv := hka.2.2.2.1 4214 (by decide) (by decide)
-                      change scra[4224 + 33 * (scra[4214]?.getD 0#32).toNat +
-                        (cid >>> 1#32).toNat]?.getD 0#32 = cm
-                      rw [hk_mv, hmv_eq, List.getElem?_eq_getElem (by omega),
-                        Option.getD_some]
-                      dsimp only [cm]; congr 1; exact hcm_n.symm
-                    have hk_ac := hka.2.2.2.1 4207 (by decide) (by decide)
-                    have hac_eq : scra[fkhAcap]?.getD 0#32 = acap := by
-                      change scra[4207]?.getD 0#32 = acap
-                      rw [hk_ac, List.getElem?_eq_getElem h4207,
-                        Option.getD_some]
-                    dsimp only at hcl
-                    rw [hco_eq, hcm_eq, hac_eq] at hcl
-                    have hos_le : off.toNat + sz.toNat ≤ acap.toNat :=
-                      hcl.1
-                    have hslot_lt : (cid &&& 1#32).toNat < 2 := by
-                      rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat =
-                        1 from rfl]
-                      have := Nat.and_le_right (n := cid.toNat) (m := 1)
-                      omega
-                    have hslotx_lt : ((cid &&& 1#32) ^^^ 1#32).toNat < 2 :=
-                      fa1_slot_xor1_lt cid
-                    have hoi_n : (4224#32 + 47#32 * mv + off +
-                        ((cid &&& 1#32) ^^^ 1#32)).toNat =
-                        4224 + 47 * mv.toNat + off.toNat +
-                          ((cid &&& 1#32) ^^^ 1#32).toNat :=
-                      fa1_k6_off_add2 mv off ((cid &&& 1#32) ^^^ 1#32)
-                        (k := 47) hmv_hi (by decide) (by omega)
-                    have hoi_lt : (4224#32 + 47#32 * mv + off +
-                        ((cid &&& 1#32) ^^^ 1#32)).toNat < scra.length := by
-                      rw [hla, hoi_n]; omega
-                    let other := scra[(4224#32 + 47#32 * mv + off +
-                      ((cid &&& 1#32) ^^^ 1#32)).toNat]'hoi_lt
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          exact hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
-                            (ticks, props + 1#64, cid, next,
-                              wsteps + 1#32, ()) m (by omega)
-                            ⟨scra, hka, h4196a, by omega, rfl, hma⟩
-                      · ftactic =>
-                          have h4196_1 : ∀ {v : BitVec 32} (x : List (BitVec 32)),
-                              x = scra.set (4224#32 + 21#32 * mv + cid).toNat v →
-                              x[4196]? = scr_in[4196]? := fun x hx => by
-                            subst hx; rw [List.getElem?_set_ne (by rw [hwb_n]; omega)]; exact h4196a
-                          refine hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
-                            (ticks + 1#64, props + 1#64, cid, next, wsteps + 1#32, ()) _
-                            (by omega) ⟨_, ?_, ?_, by omega, rfl, by framecalc⟩
-                          · exact fidPropKeep_eq_w 21 (by assumption) hmv_hi (Or.inr (Or.inr rfl))
-                              (by omega) hka
-                          · exact h4196_1 _ (by assumption)
-                      · ftactic =>
-                          have hco_mod : (4224 + 29 % 2 ^ 32 * mv.toNat +
-                              (cid >>> 1).toNat) % 2 ^ 32 =
-                              (4224#32 + 29#32 * mv + (cid >>> 1#32)).toNat := by
-                            show (4224 + 29 * mv.toNat + (cid >>> 1#32).toNat) % 2 ^ 32 = _
-                            rw [hco_n]; apply Nat.mod_eq_of_lt; omega
-                          have hco_get : scra[(4224 + 29 % 2 ^ 32 * mv.toNat +
-                              (cid >>> 1).toNat) % 2 ^ 32]'(by rw [hco_mod]; exact hco_lt) =
-                              off := by
-                            rw [← Option.some_inj,
-                              ← List.getElem?_eq_getElem (by rw [hco_mod]; exact hco_lt),
-                              hco_mod, List.getElem?_eq_getElem hco_lt]
-                          have hoi_mod : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat +
-                              ((cid &&& 1#32) ^^^ 1#32).toNat) % 2 ^ 32 =
-                              (4224#32 + 47#32 * mv + off + ((cid &&& 1#32) ^^^ 1#32)).toNat := by
-                            show (4224 + 47 * mv.toNat + off.toNat +
-                              ((cid &&& 1#32) ^^^ 1#32).toNat) % 2 ^ 32 = _
-                            rw [hoi_n]; apply Nat.mod_eq_of_lt; omega
-                          have hoi_get : scra[(4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat +
-                              ((cid &&& 1#32) ^^^ 1#32).toNat) % 2 ^ 32]'(by
-                                rw [hoi_mod]; exact hoi_lt) = other := by
-                            rw [← Option.some_inj,
-                              ← List.getElem?_eq_getElem (by rw [hoi_mod]; exact hoi_lt),
-                              hoi_mod, List.getElem?_eq_getElem hoi_lt]
-                          have hother_lt : other.toNat < 2 * nv.toNat := by
-                            have hnot : ¬ (nv <<< 1#32).toNat ≤
-                                (scra[(4224 + 47 % 2 ^ 32 * mv.toNat +
-                                  (scra[(4224 + 29 % 2 ^ 32 * mv.toNat + (cid >>> 1).toNat) %
-                                    2 ^ 32]'(by rw [hco_mod]; exact hco_lt)).toNat +
-                                  ((cid &&& 1#32) ^^^ 1#32).toNat) % 2 ^ 32]'(by
-                                    rw [hco_get, hoi_mod]; exact hoi_lt)).toNat := by assumption
-                            simp only [hco_get] at hnot
-                            rw [hoi_get, fa1_bv32_shl1 (x := nv) (by omega)] at hnot
-                            omega
-                          exact fidProp_repl_wp Γ Fr h hp R Q X scr0
-                            scra mv4 flit cid prev next (wsteps + 1#32)
-                            other (cid &&& 1#32) off sz (cid >>> 1#32)
-                            (ticks + 1#64) (props + 1#64) L2 m
-                            hTicks hAssign hFr hok h4214 hmv_lo hmv_hi
-                            hnv_le hnc_le hlen_scr hbge hcap_lt hmv4 hflit
-                            hcid hother_lt hslot_lt hsz_ge hsz_le
-                            hos_le hka hma
-                            (fun scrb prev' mb hkb h4196b hmb =>
-                              hL2 (8 * mv.toNat -
-                                  (wsteps + 1#32).toNat)
-                                (ticks + 1#64, props + 1#64, prev',
-                                  next, wsteps + 1#32, ()) mb
-                                (by omega)
-                                ⟨scrb, hkb, h4196b.trans h4196a,
-                                  by omega, rfl, hmb⟩)
-                            (hQret (cid >>> 1#32))
-                · ftactic => exact ⟨scra, hka, h4196a, hma⟩
-                · ftactic => exact ⟨scra, hka, h4196a, hma⟩
-      · intro L2 hL2
-        sym =>
-          fsteps
-          ftactic =>
-            exact hL2 (8 * mv.toNat)
-              (ticks0, 0#64, 4294967295#32, whead_flit, 0#32, ()) m_in
-              ⟨scr_in, hkin, rfl, by simp, rfl, hm_in⟩
+  refine wp_loop_group (ts := [i64, i64, i32, i32, i32])
+    (fun rem (ticks, props, prev, cid, wsteps, ()) m =>
+      ∃ scra : List (BitVec 32), FidPropKeep scr0 mv.toNat scra ∧
+        scra[4196]? = scr_in[4196]? ∧ wsteps.toNat ≤ 8 * mv.toNat ∧
+        rem = 8 * mv.toNat - wsteps.toNat ∧
+        (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scra ⋆ R) m) ?_
+    (fun L2 hL2 => head_wp_jump rfl rfl (hL2 (8 * mv.toNat)
+      (ticks0, 0#64, 4294967295#32, whead_flit, 0#32, ()) m_in
+      ⟨scr_in, hkin, rfl, by simp, rfl, hm_in⟩))
+  rintro L2 rem ⟨ticks, props, prev, cid, wsteps, ⟨⟩⟩ m hL2
+    ⟨scra, hka, h4196a, hw_le, hrem, hma⟩
+  subst hrem
+  rw [Blocks.get_here]; dsimp only
+  have hla : scra.length = scr0.length := hka.1
+  let invExit : Mem 64 → Prop := fun m' => ∃ scrb : List (BitVec 32),
+    FidPropKeep scr0 mv.toNat scrb ∧ scrb[4196]? = scr_in[4196]? ∧
+    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) m'
+  refine wp_join0 invExit
+    (fun _ mb ⟨scrb, hkb, h4196b, hmb⟩ => by
+      rw [Blocks.get_here]
+      refine head_wp_sext rfl (by decide) <| head_wp_lshr rfl rfl <|
+        head_wp_add rfl rfl <| head_wp_add rfl rfl ?_
+      exact hJout scrb _ mb hkb h4196b hmb)
+    (fun Jexit hJexit => ?_)
+  refine head_wp_shl_imm (va := nc) (c := 1) rfl rfl ?_; dsimp only
+  refine scr_jnz_ult (fun hcid_sh => ?_)
+    (fun _ => head_wp_jump rfl rfl (hJexit m ⟨scra, hka, h4196a, hma⟩))
+  have hcid : cid.toNat < 2 * nc.toNat := by
+    rw [scr_bv32_shl1_nat (by omega)] at hcid_sh; exact hcid_sh
+  refine head_wp_shl_imm (va := mv4) (c := 1) rfl rfl ?_; dsimp only
+  refine scr_jnz_ult (fun hw_sh => ?_)
+    (fun _ => head_wp_jump rfl rfl (hJexit m ⟨scra, hka, h4196a, hma⟩))
+  have hw_lt : wsteps.toNat < 8 * mv.toNat := by
+    rw [scr_bv32_shl1_nat (by omega), hmv4] at hw_sh; omega
+  have hw1 : (wsteps + 1#32).toNat = wsteps.toNat + 1 := scr_bv32_add1 (by omega)
+  refine head_wp_add (va := wsteps) (vb := 1#32) rfl rfl ?_; dsimp only
+  have hcid8 : cid.toNat < 8 * mv.toNat := by omega
+  have hbgea : 4224 + 47 * mv.toNat ≤ scra.length := hla ▸ hbge
+  have hcapa : scra.length < 2 ^ 30 := hla ▸ hcap_lt
+  have hi13 := scr_reg_lt 13 8 hcid8 hbgea
+  have hi21 := scr_reg_lt 21 8 hcid8 hbgea
+  refine scr_off_load_wp (scr_off_k_add_lt 13 hi13 hcapa) hi13 hma ?_
+  generalize scra[4224 + 13 * mv.toNat + cid.toNat]'hi13 = next
+  refine head_wp_add (va := props) (vb := 1#64) rfl rfl ?_; dsimp only
+  refine scr_off_load_wp (scr_off_k_add_lt 21 hi21 hcapa) hi21 hma ?_
+  generalize scra[4224 + 21 * mv.toNat + cid.toNat]'hi21 = wblk
+  have hstep : ∀ (t' : BitVec 64) scrb mb, FidPropKeep scr0 mv.toNat scrb →
+      scrb[4196]? = scr_in[4196]? →
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) mb →
+      wp Γ Q X (.jump L2 (Arg.var t', Arg.var (props + 1#64), Arg.var cid, Arg.var next,
+        Arg.var (wsteps + 1#32), ())) mb := fun t' scrb mb hkb h4196b hmb =>
+    head_wp_jump rfl rfl (hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
+      (t', props + 1#64, cid, next, wsteps + 1#32, ()) mb (by omega)
+      ⟨scrb, hkb, h4196b, by omega, rfl, hmb⟩)
+  refine head_wp_and (va := wblk) (vb := 2147483647#32) rfl rfl ?_; dsimp only
+  generalize wblk &&& 2147483647#32 = blit
+  refine head_wp_shl_imm (va := nv) (c := 1) rfl rfl ?_; dsimp only
+  refine scr_jnz_uge (fun _ => hstep ticks scra m hka h4196a hma) (fun hblit_sh => ?_)
+  have hblit : blit.toNat < 2 * nv.toNat := by
+    rw [scr_bv32_shl1_nat (by omega)] at hblit_sh; exact hblit_sh
+  have hi9 := scr_reg_lt 9 2 (Nat.lt_of_lt_of_le hblit (Nat.mul_le_mul_left 2 hnv_le)) hbgea
+  refine scr_off_load_wp (scr_off_k_add_lt 9 hi9 hcapa) hi9 hma ?_
+  generalize scra[4224 + 9 * mv.toNat + blit.toNat]'hi9 = bval
+  refine scr_jnz_eq_imm (fun _ => hstep ticks scra m hka h4196a hma) (fun _ => ?_)
+  refine head_wp_lshr_imm (va := cid) (c := 1) rfl rfl ?_; dsimp only
+  have hc_id : (cid >>> (1 : Nat)).toNat < nc.toNat := by rw [scr_bv32_lshr1_nat]; omega
+  refine scr_jnz_and_ne0 (fun _ => ?_) (fun _ => ?_)
+  · refine scr_jnz_eq_imm (fun _ => ?_) (fun _ => ?_)
+    · refine head_wp_sext rfl (by decide) <| head_wp_lshr rfl rfl <|
+        head_wp_add rfl rfl <| head_wp_add rfl rfl ?_
+      exact fidProp_call_add_ticks hTicks hFr hmin hma hka
+        (fun scrb mb hkb _ hmb => hQret _ scrb mb hkb hmb)
+    · refine wp_join0 invExit
+        (fun _ mb ⟨scrb, hkb, h4196b, hmb⟩ => by
+          rw [Blocks.get_here]; exact hstep ticks scrb mb hkb h4196b hmb)
+        (fun _ hJs => ?_)
+      refine scr_jnz_eq_imm (fun _ => ?_)
+        (fun _ => head_wp_jump rfl rfl (hJs m ⟨scra, hka, h4196a, hma⟩))
+      exact fidProp_call_assign hAssign hFr hok h4214 hmv_eq hmv_hi hbge hma hka
+        (fun scrb mb hkb h4196_b hmb =>
+          head_wp_jump rfl rfl (hJs mb ⟨scrb, hkb, h4196_b.trans h4196a, hmb⟩))
+  · refine head_wp_and (va := cid) (vb := 1#32) rfl rfl ?_; dsimp only
+    have hc4 : (cid >>> (1 : Nat)).toNat < 4 * mv.toNat := Nat.lt_of_lt_of_le hc_id hnc_le
+    have hi29 := scr_reg_lt 29 4 hc4 hbgea
+    have hi33 := scr_reg_lt 33 4 hc4 hbgea
+    refine scr_off_load_wp (scr_off_k_add_lt 29 hi29 hcapa) hi29 hma ?_
+    generalize hoff : scra[4224 + 29 * mv.toNat + (cid >>> (1 : Nat)).toNat]'hi29 = off
+    refine scr_off_load_wp (scr_off_k_add_lt 33 hi33 hcapa) hi33 hma ?_
+    refine head_wp_and (va := scra[4224 + 33 * mv.toNat + (cid >>> (1 : Nat)).toNat]'hi33)
+      (vb := 65535#32) rfl rfl ?_; dsimp only
+    generalize hsz :
+      scra[4224 + 33 * mv.toNat + (cid >>> (1 : Nat)).toNat]'hi33 &&& 65535#32 = sz
+    refine scr_jnz_ult_imm (fun _ => hstep ticks scra m hka h4196a hma) (fun hsz_ge => ?_)
+    change 2 ≤ sz.toNat at hsz_ge
+    refine head_wp_add (va := off) (vb := sz) rfl rfl ?_; dsimp only
+    refine scr_jnz_ugt (fun _ => hstep ticks scra m hka h4196a hma) (fun _ => ?_)
+    have hcl := (fidPropKeep_bufOk hok h4214 hmv_eq hka).2.2.2.2.2.2 (cid >>> (1 : Nat)).toNat (by
+      have hk_nc := hka.2.1 4193 (by decide)
+      unfold fkhNc; rw [hk_nc, List.getElem?_eq_getElem h4193, Option.getD_some]; exact hc_id)
+    have hk_mv : scra[fkhMaxV]?.getD 0#32 = mv := by
+      change scra[4214]?.getD 0#32 = mv
+      rw [hka.2.2.2.1 4214 (by decide) (by decide), hmv_eq]
+    have hk_ac : scra[fkhAcap]?.getD 0#32 = acap := by
+      change scra[4207]?.getD 0#32 = acap
+      rw [hka.2.2.2.1 4207 (by decide) (by decide), List.getElem?_eq_getElem h4207,
+        Option.getD_some]
+    dsimp only at hcl
+    rw [hk_mv, hk_ac, ← scr_getElem_getD hi29, ← scr_getElem_getD hi33, hoff, hsz] at hcl
+    have hos_le : off.toNat + sz.toNat ≤ acap.toNat := hcl.1
+    have hsz_le : sz.toNat ≤ 65535 := hsz ▸ scr_bv32_and_ffff_le _
+    have hslot_lt : (cid &&& 1#32).toNat < 2 := by
+      rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl]
+      have := Nat.and_le_right (n := cid.toNat) (m := 1); omega
+    have hslotx_lt : ((cid &&& 1#32) ^^^ 1#32).toNat < 2 := fa1_slot_xor1_lt cid
+    refine head_wp_add (va := 4224 + 47 * mv) (vb := off) rfl rfl ?_; dsimp only
+    refine head_wp_xor (va := cid &&& 1#32) (vb := 1#32) rfl rfl ?_; dsimp only
+    refine scr_off_load_wp (scr_off_k_add2 47 (by omega)) (by omega) hma ?_
+    generalize scra[4224 + 47 * mv.toNat + off.toNat +
+      ((cid &&& 1#32) ^^^ 1#32).toNat]'(by omega) = other
+    refine head_wp_shl_imm (va := nv) (c := 1) rfl rfl ?_; dsimp only
+    refine scr_jnz_uge (fun _ => hstep ticks scra m hka h4196a hma) (fun hoth_sh => ?_)
+    have hother_lt : other.toNat < 2 * nv.toNat := by
+      rw [scr_bv32_shl1_nat (by omega)] at hoth_sh; exact hoth_sh
+    have hi9o := scr_reg_lt 9 2 (Nat.lt_of_lt_of_le hother_lt (Nat.mul_le_mul_left 2 hnv_le)) hbgea
+    refine head_wp_add (va := ticks) (vb := 1#64) rfl rfl ?_; dsimp only
+    refine scr_off_load_wp (scr_off_k_add_lt 9 hi9o hcapa) hi9o hma ?_
+    refine scr_jnz_eq_imm (fun _ => ?_) (fun _ => ?_)
+    · refine scr_off_store_wp (scr_off_k_add_lt 21 hi21 hcapa) hi21 hma fun m' hm' => ?_
+      have hwb_n := scr_off_k_add_lt 21 hi21 hcapa
+      refine hstep (ticks + 1#64) _ m' ?_ ?_ hm'
+      · exact fidPropKeep_eq_w 21 (by rw [hwb_n]) hmv_hi (Or.inr (Or.inr rfl)) hcid8 hka
+      · rw [List.getElem?_set_ne (by omega)]; exact h4196a
+    · exact fidProp_repl_wp Γ Fr h hp R Q X scr0 scra mv4 flit cid prev next (wsteps + 1#32)
+        other (cid &&& 1#32) off sz (cid >>> (1 : Nat)) (ticks + 1#64) (props + 1#64) L2 m
+        hTicks hAssign hFr hok h4214 hmv_lo hmv_hi hnv_le hnc_le hlen_scr hbge hcap_lt hmv4
+        hflit hcid hother_lt hslot_lt hsz_ge hsz_le hos_le hka hma
+        (fun scrb prev' mb hkb h4196b hmb =>
+          head_wp_jump rfl rfl (hL2 (8 * mv.toNat - (wsteps + 1#32).toNat)
+            (ticks + 1#64, props + 1#64, prev', next, wsteps + 1#32, ()) mb (by omega)
+            ⟨scrb, hkb, h4196b.trans h4196a, by omega, rfl, hmb⟩))
+        (hQret (cid >>> (1 : Nat)))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

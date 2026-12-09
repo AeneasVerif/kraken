@@ -580,6 +580,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcShrinkCompact
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcShrinkHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcShrinkShuffle
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.KittenScrOff
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_certify_unit
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze

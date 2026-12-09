@@ -5,10 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2Helpers
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.KittenScrOff
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -16,18 +15,21 @@ import LeanQbe.T.Logic.ControlComb
 (`Proofs.Definition.Fa2CorePhases`)
 
 Splits the trail-traceback loop (`core_phase2_trace_wp`) and Phase-3 active-clause closure
-(`core_phase3_clause_wp`) into separate declarations so each stays well within the default
-heartbeat budget (`set_option framecalc.check true`).
+(`core_phase3_clause_wp`) into separate declarations using `KittenScrOff` direct scratch-step
+combinators (`framecalc.check`, `framecalc.canonAddr`, `framecalc.foldPk`).
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
+open FC.Head
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
@@ -98,9 +100,8 @@ public theorem core_step_flags {h : FullHdr} {hp : BitVec 64} {R : Mem 64 → Pr
 
 public theorem bv32_off_toNat (k : Nat) {mv x : BitVec 32}
     (hfit : 4224 + k * mv.toNat + x.toNat < 2 ^ 32) (hk : k < 2 ^ 32 := by decide) :
-    (4224#32 + BitVec.ofNat 32 k * mv + x).toNat = 4224 + k * mv.toNat + x.toNat := by
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt hk]; omega
+    (4224#32 + BitVec.ofNat 32 k * mv + x).toNat = 4224 + k * mv.toNat + x.toNat :=
+  scr_off_k_add k hfit hk
 
 /-! ## 2. Compact C0 Scratch-Array Sub-AST Combinators -/
 
@@ -244,10 +245,6 @@ public theorem bv32_off_toNat (k : Nat) {mv x : BitVec 32}
          Expr.jump Js.fst (Arg.imm 0, ()))) Blocks.nil) fun Js =>
   Expr.jump Js.fst (Arg.var ti0, ())
 
-@[reducible] private def getAt {xs : List (BitVec 32)} {n : Nat}
-    (hlen : xs.length = n) (i : Nat) (hi : i < n) : BitVec 32 :=
-  xs[i]'(hlen ▸ hi)
-
 /-- Inner literal-marking loop inside `corePhase2TraceExpr`. -/
 @[expose] public def coreTraceMarkExpr (pScr : BitVec 64)
     (mv nv v roff rsz : BitVec 32) (Jc : Cont []) : Expr Val Cont [] :=
@@ -308,47 +305,29 @@ private theorem core_trace_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
   dsimp only [coreTraceMarkExpr, fa2ScrOffPtr, fa2ScrPtr]
   refine wp_while_state1 (α := BitVec 32 × List (BitVec 32))
     (fun st => st.1) (fun st => rsz.toNat - st.1.toNat)
-    (fun st mj => st.1.toNat ≤ rsz.toNat ∧ CoreMem st.2 mj) ?_ ?_
-  · intro _ hLj
-    sym =>
-      fsteps_nogrp
-      ftactic => exact hLj (0#32, scrb) mb ⟨Nat.zero_le _, hikb, hmb⟩
-  · rintro _ ⟨k, scrk⟩ mk ⟨hk_le, hikk, hmk⟩ hLj
-    dsimp only at hk_le hikk hmk hLj
-    rw [Blocks.get_here]
-    have hlk : scrk.length = scr0.length := hikk.2.1
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        have hk_lt : k.toNat < rsz.toNat := hc
-        have hk1 : (k + 1#32).toNat = k.toNat + 1 := fa2_bv32_add1_toNat (by omega)
-        have har_off : (4224#32 + 47#32 * mv + roff + k).toNat =
-            4224 + 47 * mv.toNat + roff.toNat + k.toNat := by
-          simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.reduceToNat]; omega
-        refine wp_join0 (fun ms => ∃ scrs, CoreMem scrs ms) ?_ ?_
-        · rintro _ ms ⟨scrs, hiks, hms⟩
-          rw [Blocks.get_here]
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              exact hLj (k + 1#32, scrs) ms (by dsimp only; rw [hk1]; omega)
-                ⟨by dsimp only; rw [hk1]; omega, hiks, hms⟩
-        · intro _ hJs
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-              let lv := scrk[(4224#32 + 47#32 * mv + roff + k).toNat]'(by omega) >>> 1#32
-              have hlv_lt : lv.toNat < nv.toNat := by
-                have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + roff.toNat + k.toNat) % 2 ^ 32 =
-                    (4224#32 + 47#32 * mv + roff + k).toNat := by omega
-                grind
-              have hidx_f := bv32_off_toNat 6 (mv := mv) (x := lv) (by omega)
-              have hstep_f := core_step_flags hmv_n hikk (by omega) hidx_f
-                (by assumption) (by assumption)
-              exact ⟨_, hstep_f⟩
-            · ftactic => exact ⟨scrk, hikk, hmk⟩
-            · ftactic => exact ⟨scrk, hikk, hmk⟩
-      · ftactic => exact hJc scrk mk hikk hmk
+    (fun st mj => st.1.toNat ≤ rsz.toNat ∧ CoreMem st.2 mj)
+    (fun _ hLj => head_wp_jump rfl rfl (hLj (0#32, scrb) mb ⟨Nat.zero_le _, hikb, hmb⟩)) ?_
+  rintro _ ⟨k, scrk⟩ mk ⟨hk_le, hikk, hmk⟩ hLj
+  dsimp only at hk_le hikk hmk hLj
+  rw [Blocks.get_here]; dsimp only
+  have hlk : scrk.length = scr0.length := hikk.2.1
+  refine scr_jnz_ult (fun hk_lt => ?_) (fun _ => head_wp_jump rfl rfl (hJc scrk mk hikk hmk))
+  have hk1 : (k + 1#32).toNat = k.toNat + 1 := scr_bv32_add1 (by omega)
+  refine scr_add2_load_wp (scr_off_k_add2 47 (by omega)) (by omega) hmk ?_
+  refine head_wp_lshr_imm rfl rfl ?_
+  refine wp_join0 (fun ms => ∃ scrs, CoreMem scrs ms)
+    (fun _ ms ⟨scrs, hiks, hms⟩ => by
+      rw [Blocks.get_here]
+      refine head_wp_add rfl rfl ?_
+      exact head_wp_jump rfl rfl (hLj (k + 1#32, scrs) ms (by dsimp only; rw [hk1]; omega)
+        ⟨by dsimp only; rw [hk1]; omega, hiks, hms⟩))
+    (fun _ hJs => ?_)
+  refine scr_jnz_ult (fun hlv_lt => ?_)
+    (fun _ => head_wp_jump rfl rfl (hJs mk ⟨scrk, hikk, hmk⟩))
+  refine scr_jnz_ne (fun _ => ?_)
+    (fun _ => head_wp_jump rfl rfl (hJs mk ⟨scrk, hikk, hmk⟩))
+  refine scr_off_or_store_wp (scr_off_k_add 6 (by omega)) (by omega) hmk fun m' hm' =>
+    head_wp_jump rfl rfl (hJs m' ⟨_, fidCoreInv_set_flags hmv_n hikk (by omega) _, hm'⟩)
 
 /-- FrameCalc WP proof for Phase 2 trail traceback + `flags & 2` clear. -/
 public theorem core_phase2_trace_wp {Γ : Env} {Q : Post []} {X : XPost}
@@ -374,124 +353,67 @@ public theorem core_phase2_trace_wp {Γ : Env} {Q : Post []} {X : XPost}
   dsimp only [corePhase2TraceExpr, fa2ScrOffPtr, fa2ScrPtr]
   refine wp_while_state1 (α := BitVec 32 × List (BitVec 32))
     (fun st => st.1) (fun st => st.1.toNat)
-    (fun st mt => st.1.toNat ≤ mv.toNat ∧ CoreMem st.2 mt) ?_ ?_
-  · intro _ hLt
-    sym =>
-      fsteps_nogrp
-      ftactic => exact hLt (ti0, scrm) mm ⟨hti0, hikm, hmm⟩
-  · rintro _ ⟨ti, scrt⟩ mt ⟨hti_le, hikt, hmt⟩ hLt
-    dsimp only at hti_le hikt hmt hLt
-    rw [Blocks.get_here]
-    have hlt_t : scrt.length = scr0.length := hikt.2.1
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        have hti_pos : 0 < ti.toNat := by assumption
-        have hti1 : (ti - 1#32).toNat = ti.toNat - 1 := fa2_bv32_sub1_toNat hti_pos
-        exact hLt (ti - 1#32, scrt) mt (by dsimp only; rw [hti1]; omega)
-          ⟨by dsimp only; rw [hti1]; omega, hikt, hmt⟩
-      · ftactic =>
-        have hti_pos : 0 < ti.toNat := by assumption
-        have hti1 : (ti - 1#32).toNat = ti.toNat - 1 := fa2_bv32_sub1_toNat hti_pos
-        exact hLt (ti - 1#32, scrt) mt (by dsimp only; rw [hti1]; omega)
-          ⟨by dsimp only; rw [hti1]; omega, hikt, hmt⟩
-      · ftactic =>
-        have hti_pos : 0 < ti.toNat := by assumption
-        have hti1 : (ti - 1#32).toNat = ti.toNat - 1 := fa2_bv32_sub1_toNat hti_pos
-        have htr_off : (4224#32 + 5#32 * mv + (ti - 1#32)).toNat =
-            4224 + 5 * mv.toNat + (ti.toNat - 1) := by
-          simp only [BitVec.toNat_add, BitVec.toNat_mul, hti1, BitVec.reduceToNat]; omega
-        let v := scrt[(4224#32 + 5#32 * mv + (ti - 1#32)).toNat]'(by omega) >>> 1#32
-        have hv_lt : v.toNat < nv.toNat := by
-          have h1 : (4224 + 5 % 2 ^ 32 * mv.toNat + (2 ^ 32 - 1 % 2 ^ 32 + ti.toNat)) % 2 ^ 32 =
-              (4224#32 + 5#32 * mv + (ti - 1#32)).toNat := by omega
-          grind
-        have hidx_fl := bv32_off_toNat 6 (mv := mv) (x := v) (by omega)
-        have hstep1 := core_step_flags hmv_n hikt (by omega) hidx_fl
-          (by assumption) (by assumption)
-        exact hLt (ti - 1#32, _) _ (by dsimp only; rw [hti1]; omega)
-          ⟨by dsimp only; rw [hti1]; omega, hstep1⟩
-      · ftactic =>
-        have hti_pos : 0 < ti.toNat := by assumption
-        have hti1 : (ti - 1#32).toNat = ti.toNat - 1 := fa2_bv32_sub1_toNat hti_pos
-        have htr_off : (4224#32 + 5#32 * mv + (ti - 1#32)).toNat =
-            4224 + 5 * mv.toNat + (ti.toNat - 1) := by
-          simp only [BitVec.toNat_add, BitVec.toNat_mul, hti1, BitVec.reduceToNat]; omega
-        let v := scrt[(4224#32 + 5#32 * mv + (ti - 1#32)).toNat]'(by omega) >>> 1#32
-        have hv_lt : v.toNat < nv.toNat := by
-          have h1 : (4224 + 5 % 2 ^ 32 * mv.toNat + (2 ^ 32 - 1 % 2 ^ 32 + ti.toNat)) % 2 ^ 32 =
-              (4224#32 + 5#32 * mv + (ti - 1#32)).toNat := by omega
-          grind
-        have hidx_fl := bv32_off_toNat 6 (mv := mv) (x := v) (by omega)
-        have hik1 := core_inv_flags hmv_n hikt (by omega) hidx_fl (by assumption)
-        have hrs_off : (4224#32 + mv + v).toNat = 4224 + mv.toNat + v.toNat := by
-          simp only [BitVec.toNat_add, BitVec.reduceToNat]; omega
-        let rsn := getAt hik1.2.1 (4224#32 + mv + v).toNat (by omega)
-        have hrsn_lt : rsn.toNat < nc.toNat := by
-          have h1 : (4224 + 5 % 2 ^ 32 * mv.toNat + (2 ^ 32 - 1 % 2 ^ 32 + ti.toNat)) % 2 ^ 32 =
-              (4224#32 + 5#32 * mv + (ti - 1#32)).toNat := by omega
-          have h2 : (4224 + mv.toNat + v.toNat) % 2 ^ 32 = (4224#32 + mv + v).toNat := by omega
-          grind
-        have hidx_mr := bv32_off_toNat 33 (mv := mv) (x := rsn) (by omega)
-        have hstep2 := core_step_meta_or hmv_n hnc_le hik1 hrsn_lt hidx_mr
-          (by have := hik1.2.1; omega) (by assumption) (by assumption)
-        refine wp_join0 (fun mj => ∃ scrj, CoreMem scrj mj) ?_ ?_
-        · rintro _ mj ⟨scrj, hikj, hmj⟩
-          rw [Blocks.get_here]
-          exact hLt (ti - 1#32, scrj) mj (by dsimp only; rw [hti1]; omega)
-            ⟨by dsimp only; rw [hti1]; omega, hikj, hmj⟩
-        · intro _ hJc
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-              have hcl := fidCoreInv_clause_ok hmv_n hnc_n hstep2.1 hrsn_lt
-              rw [hac_n] at hcl
-              have hor_off := bv32_off_toNat 29 (mv := mv) (x := rsn) (by omega)
-              let roff := getAt hstep2.1.2.1 (4224#32 + 29#32 * mv + rsn).toNat (by omega)
-              let rmeta := getAt hstep2.1.2.1 (4224#32 + 33#32 * mv + rsn).toNat (by omega)
-              let rsz := rmeta &&& 0xFFFF#32
-              have hrsz_le : rsz.toNat ≤ 65535 := fa2_bv32_and_ffff_le _
-              have hroff_bnd : roff.toNat + rsz.toNat ≤ acap.toNat := by
-                have h1 := hcl.1
-                have hlt2 := hstep2.1.2.1
-                have ho_eq : getAt hstep2.1.2.1 (4224 + 29 * mv.toNat + rsn.toNat) (by omega) =
-                    roff := by
-                  dsimp only [roff, getAt]; congr 1; exact hor_off.symm
-                have hm_eq : getAt hstep2.1.2.1 (4224 + 33 * mv.toNat + rsn.toNat) (by omega) =
-                    rmeta := by
-                  dsimp only [rmeta, getAt]; congr 1; exact hidx_mr.symm
-                rw [fa2_list_getElem?_getD_eq (by omega), fa2_list_getElem?_getD_eq (by omega)]
-                  at h1
-                change (getAt hstep2.1.2.1 (4224 + 29 * mv.toNat + rsn.toNat) (by omega)).toNat +
-                  (getAt hstep2.1.2.1 (4224 + 33 * mv.toNat + rsn.toNat) (by omega) &&&
-                    0xFFFF#32).toNat ≤ acap.toNat at h1
-                rw [ho_eq, hm_eq] at h1; exact h1
-              exact core_trace_mark_wp hmv_n hmv_lo hmv_hi hnv_le hfit hlt_cap hrsz_le hroff_bnd
-                hstep2.1 hstep2.2 (fun scr' m' h1 h2 => hJc m' ⟨scr', h1, h2⟩)
-            · ftactic => exact ⟨_, hstep2⟩
-      · ftactic =>
-        refine wp_while_state1 (α := BitVec 32 × List (BitVec 32))
-          (fun st => st.1) (fun st => nv.toNat - st.1.toNat)
-          (fun st mf => st.1.toNat ≤ nv.toNat ∧ CoreMem st.2 mf) ?_ ?_
-        · intro _ hLf
-          sym =>
-            fsteps_nogrp
-            ftactic => exact hLf (0#32, scrt) mt ⟨Nat.zero_le _, hikt, hmt⟩
-        · rintro _ ⟨f, scrf⟩ mf ⟨hf_le, hikf, hmf⟩ hLf
-          dsimp only at hf_le hikf hmf hLf
-          rw [Blocks.get_here]
-          have hlf : scrf.length = scr0.length := hikf.2.1
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-              have hf_lt : f.toNat < nv.toNat := hc
-              have hf1 : (f + 1#32).toNat = f.toNat + 1 := fa2_bv32_add1_toNat (by omega)
-              have hidx := bv32_off_toNat 6 (mv := mv) (x := f) (by omega)
-              have hstep := core_step_flags hmv_n hikf (by omega) hidx
-                (by assumption) (by assumption)
-              exact hLf (f + 1#32, _) _ (by dsimp only; rw [hf1]; omega)
-                ⟨by dsimp only; rw [hf1]; omega, hstep⟩
-            · ftactic => exact hJ2 f scrf mf hikf hmf
+    (fun st mt => st.1.toNat ≤ mv.toNat ∧ CoreMem st.2 mt)
+    (fun _ hLt => head_wp_jump rfl rfl (hLt (ti0, scrm) mm ⟨hti0, hikm, hmm⟩)) ?_
+  rintro Jt ⟨ti, scrt⟩ mt ⟨hti_le, hikt, hmt⟩ hLt
+  dsimp only at hti_le hikt hmt hLt
+  rw [Blocks.get_here]; dsimp only
+  have hlt_t : scrt.length = scr0.length := hikt.2.1
+  refine scr_jnz_ugt_imm (fun hti_pos => ?_) (fun _ => ?_)
+  · refine head_wp_sub (va := ti) (vb := 1#32) rfl rfl ?_; dsimp only
+    have hti1 : (ti - 1#32).toNat = ti.toNat - 1 := scr_bv32_sub1 hti_pos
+    have hstep_t : ∀ scr' m', CoreMem scr' m' →
+        wp Γ Q X (.jump Jt (Arg.var (ti - 1#32), ())) m' := fun scr' m' hcm =>
+      head_wp_jump rfl rfl (hLt (ti - 1#32, scr') m' (by dsimp only; rw [hti1]; omega)
+        ⟨by dsimp only; rw [hti1]; omega, hcm⟩)
+    refine scr_off_load_wp (scr_off_k_add 5 (by omega)) (by omega) hmt ?_
+    refine head_wp_lshr_imm (va := scrt[4224 + 5 * mv.toNat + (ti - 1#32).toNat]'(by omega))
+      (c := 1) rfl rfl ?_; dsimp only
+    generalize scrt[4224 + 5 * mv.toNat + (ti - 1#32).toNat]'(by omega) >>> 1 = v
+    refine scr_jnz_uge (fun _ => hstep_t scrt mt ⟨hikt, hmt⟩) (fun hv_lt => ?_)
+    refine scr_off_load_wp (scr_off_k_add 6 (by omega)) (by omega) hmt ?_
+    refine scr_jnz_and_eq0 (fun _ => hstep_t scrt mt ⟨hikt, hmt⟩) (fun _ => ?_)
+    refine scr_off_andnot_store_wp (scr_off_k_add 6 (by omega)) (by omega) hmt fun m1 hm1 => ?_
+    generalize hscr1 : scrt.set (4224 + 6 * mv.toNat + v.toNat)
+      (scrt[4224 + 6 * mv.toNat + v.toNat]'(by omega) &&& ~~~2) = scr1 at hm1
+    have hik1 := core_inv_flags hmv_n hikt (Nat.lt_of_lt_of_le hv_lt hnv_le) rfl hscr1.symm
+    have hl1 : scr1.length = scr0.length := hik1.2.1
+    refine scr_off_load_wp (scr_off1_add hmv_hi (by omega)) (by omega) hm1 ?_
+    generalize scr1[4224 + mv.toNat + v.toNat]'(by omega) = rsn
+    refine scr_jnz_uge (fun _ => hstep_t scr1 m1 ⟨hik1, hm1⟩) (fun hrsn_lt => ?_)
+    refine scr_off_or_store_wp (scr_off_k_add 33 (by omega)) (by omega) hm1 fun m2 hm2 => ?_
+    generalize hscr2 : scr1.set (4224 + 33 * mv.toNat + rsn.toNat)
+      (scr1[4224 + 33 * mv.toNat + rsn.toNat]'(by omega) ||| 2147483648) = scr2 at hm2
+    have hik2 := core_inv_meta_or hmv_n hnc_le hik1 hrsn_lt rfl (by omega) hscr2.symm
+    have hl2 : scr2.length = scr0.length := hik2.2.1
+    refine scr_off_load_wp (scr_off_k_add 29 (by omega)) (by omega) hm2 ?_
+    refine scr_off_load_wp (scr_off_k_add 33 (by omega)) (by omega) hm2 ?_
+    refine head_wp_and rfl rfl ?_
+    refine wp_join0 (fun mj => ∃ scrj, CoreMem scrj mj)
+      (fun _ mj ⟨scrj, hikj, hmj⟩ => by
+        rw [Blocks.get_here]; exact hstep_t scrj mj ⟨hikj, hmj⟩)
+      (fun _ hJc => ?_)
+    refine head_wp_add rfl rfl ?_
+    refine scr_jnz_ule (fun _ => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJc m2 ⟨scr2, hik2, hm2⟩))
+    have hcl := fidCoreInv_clause_ok hmv_n hnc_n hik2 hrsn_lt
+    rw [hac_n, ← scr_getElem_getD (by omega), ← scr_getElem_getD (by omega)] at hcl
+    exact core_trace_mark_wp hmv_n hmv_lo hmv_hi hnv_le hfit hlt_cap (scr_bv32_and_ffff_le _)
+      hcl.1 hik2 hm2 (fun scr' m' h1 h2 => hJc m' ⟨scr', h1, h2⟩)
+  · refine wp_while_state1 (α := BitVec 32 × List (BitVec 32))
+      (fun st => st.1) (fun st => nv.toNat - st.1.toNat)
+      (fun st mf => st.1.toNat ≤ nv.toNat ∧ CoreMem st.2 mf)
+      (fun _ hLf => head_wp_jump rfl rfl (hLf (0#32, scrt) mt ⟨Nat.zero_le _, hikt, hmt⟩)) ?_
+    rintro _ ⟨f, scrf⟩ mf ⟨hf_le, hikf, hmf⟩ hLf
+    dsimp only at hf_le hikf hmf hLf
+    rw [Blocks.get_here]; dsimp only
+    have hlf : scrf.length = scr0.length := hikf.2.1
+    refine scr_jnz_ult (fun hf_lt => ?_) (fun _ => head_wp_jump rfl rfl (hJ2 f scrf mf hikf hmf))
+    have hf1 : (f + 1#32).toNat = f.toNat + 1 := scr_bv32_add1 (by omega)
+    refine scr_off_andnot_store_wp (scr_off_k_add 6 (by omega)) (by omega) hmf fun m' hm' => ?_
+    refine head_wp_add rfl rfl ?_
+    exact head_wp_jump rfl rfl (hLf (f + 1#32, _) m' (by dsimp only; rw [hf1]; omega)
+      ⟨by dsimp only; rw [hf1]; omega, fidCoreInv_set_flags hmv_n hikf (by omega) _, hm'⟩)
 
 /-! ## 4. Phase 3 Active-Clause Closure Sub-WP -/
 
@@ -658,166 +580,108 @@ public theorem core_phase3_clause_wp {Γ : Env} {Q : Post []} {X : XPost}
   · rintro _ ⟨chg_m, scrm⟩ mm ⟨hikm, hmm⟩
     dsimp only at hikm hmm
     rw [Blocks.get_here]
-    have hlm : scrm.length = scr0.length := hikm.2.1
     refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
-      (fun st mj => CoreMem st.2 mj) ?_ ?_
-    · rintro _ ⟨chg_w, scrw⟩ mw ⟨hikw, hmw⟩
-      dsimp only at hikw hmw
-      rw [Blocks.get_here]
-      exact hJc chg_w scrw mw hikw hmw
-    · intro _ hJw
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-          refine wp_while_state (ts := [.bool, i32])
-            (α := Bool × BitVec 32 × List (BitVec 32))
-            (fun st => (st.1, st.2.1, ()))
-            (fun st => sz.toNat - st.2.1.toNat)
-            (fun st mj => st.2.1.toNat ≤ sz.toNat ∧ CoreMem st.2.2 mj) ?_ ?_
-          · intro _ hLj
-            sym =>
-              fsteps_nogrp
-              ftactic => exact hLj (chg_m, 0#32, scrm) mm ⟨Nat.zero_le _, hikm, hmm⟩
-          · rintro _ ⟨chgj, j, scrj⟩ mj ⟨hj_le, hikj, hmj⟩ hLj
-            dsimp only at hj_le hikj hmj hLj
-            rw [Blocks.get_here]
-            have hlj : scrj.length = scr0.length := hikj.2.1
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                have hj_lt : j.toNat < sz.toNat := hc
-                have hj1 : (j + 1#32).toNat = j.toNat + 1 := fa2_bv32_add1_toNat (by omega)
-                refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
-                  (fun st mk => CoreMem st.2 mk) ?_ ?_
-                · rintro _ ⟨chgk, scrk⟩ mk ⟨hikk, hmk⟩
-                  dsimp only at hikk hmk
-                  rw [Blocks.get_here]
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      exact hLj (chgk, j + 1#32, scrk) mk (by dsimp only; rw [hj1]; omega)
-                        ⟨by dsimp only; rw [hj1]; omega, hikk, hmk⟩
-                · intro _ hJk
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                      refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
-                        (fun st m9 => CoreMem st.2 m9) ?_ ?_
-                      · rintro _ ⟨chg9, scr9⟩ m9 ⟨hik9, hm9⟩
-                        dsimp only at hik9 hm9
-                        rw [Blocks.get_here]
-                        exact hJk (chg9, scr9) m9 ⟨hik9, hm9⟩
-                      · intro _ hJ9
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                            have har_off : (4224#32 + 47#32 * mv + off + j).toNat =
-                                4224 + 47 * mv.toNat + off.toNat + j.toNat := by
-                              simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.reduceToNat]
-                              omega
-                            let lv := scrj[(4224#32 + 47#32 * mv + off + j).toNat]'(by omega) >>>
-                              1#32
-                            have hlv_lt : lv.toNat < nv.toNat := by
-                              have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + j.toNat) %
-                                  2 ^ 32 = (4224#32 + 47#32 * mv + off + j).toNat := by omega
-                              grind
-                            have hrs_off : (4224#32 + mv + lv).toNat =
-                                4224 + mv.toNat + lv.toNat := by
-                              simp only [BitVec.toNat_add, BitVec.reduceToNat]; omega
-                            let r0 := scrj[(4224#32 + mv + lv).toNat]'(by omega)
-                            have hr0_lt : r0.toNat < nc.toNat := by
-                              have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + j.toNat) %
-                                  2 ^ 32 = (4224#32 + 47#32 * mv + off + j).toNat := by omega
-                              have h2 : (4224 + mv.toNat + lv.toNat) % 2 ^ 32 =
-                                  (4224#32 + mv + lv).toNat := by omega
-                              grind
-                            have hidx := bv32_off_toNat 33 (mv := mv) (x := r0) (by omega)
-                            have hstep := core_step_meta_or hmv_n hnc_le hikj hr0_lt hidx
-                              (by omega) (by assumption) (by assumption)
-                            exact hJ9 (true, _) _ hstep
-                          · ftactic => exact hJ9 (chgj, scrj) mj ⟨hikj, hmj⟩
-                          · ftactic => exact hJ9 (chgj, scrj) mj ⟨hikj, hmj⟩
-                    · ftactic => exact hJk (chgj, scrj) mj ⟨hikj, hmj⟩
-                    · ftactic => exact hJk (chgj, scrj) mj ⟨hikj, hmj⟩
-              · ftactic => exact hJw (chgj, scrj) mj ⟨hikj, hmj⟩
+      (fun st mj => CoreMem st.2 mj)
+      (fun _ ⟨chg_w, scrw⟩ mw ⟨hikw, hmw⟩ => by
+        dsimp only at hikw hmw; rw [Blocks.get_here]
+        exact head_wp_jump rfl rfl (hJc chg_w scrw mw hikw hmw))
+      (fun _ hJw => ?_)
+    refine head_wp_add rfl rfl ?_
+    refine scr_jnz_ule (fun _ => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJw (chg_m, scrm) mm ⟨hikm, hmm⟩))
+    refine wp_while_state (ts := [.bool, i32]) (α := Bool × BitVec 32 × List (BitVec 32))
+      (fun st => (st.1, st.2.1, ())) (fun st => sz.toNat - st.2.1.toNat)
+      (fun st mj => st.2.1.toNat ≤ sz.toNat ∧ CoreMem st.2.2 mj)
+      (fun _ hLj => head_wp_jump rfl rfl (hLj (chg_m, 0#32, scrm) mm ⟨Nat.zero_le _, hikm, hmm⟩)) ?_
+    rintro _ ⟨chgj, j, scrj⟩ mj ⟨hj_le, hikj, hmj⟩ hLj
+    dsimp only at hj_le hikj hmj hLj
+    rw [Blocks.get_here]; dsimp only
+    have hlj : scrj.length = scr0.length := hikj.2.1
+    refine scr_jnz_ult (fun hj_lt => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJw (chgj, scrj) mj ⟨hikj, hmj⟩))
+    have hj1 : (j + 1#32).toNat = j.toNat + 1 := scr_bv32_add1 (by omega)
+    refine scr_add2_load_wp (scr_off_k_add2 47 (by omega)) (by omega) hmj ?_
+    refine head_wp_lshr_imm rfl rfl ?_
+    refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
+      (fun st mk => CoreMem st.2 mk)
+      (fun _ ⟨chgk, scrk⟩ mk ⟨hikk, hmk⟩ => by
+        dsimp only at hikk hmk; rw [Blocks.get_here]; dsimp only
+        refine head_wp_add rfl rfl ?_
+        exact head_wp_jump rfl rfl (hLj (chgk, j + 1#32, scrk) mk
+          (by dsimp only; rw [hj1]; omega) ⟨by dsimp only; rw [hj1]; omega, hikk, hmk⟩))
+      (fun _ hJk => ?_)
+    refine scr_jnz_ult (fun hlv_lt => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJk (chgj, scrj) mj ⟨hikj, hmj⟩))
+    refine scr_imm_off_load_wp (scr_off0_add (by omega)) (by omega) hmj ?_
+    refine scr_jnz_eq_imm (fun _ => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJk (chgj, scrj) mj ⟨hikj, hmj⟩))
+    refine scr_off_load_wp (scr_off1_add hmv_hi (by omega)) (by omega) hmj ?_
+    refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
+      (fun st m9 => CoreMem st.2 m9)
+      (fun _ ⟨chg9, scr9⟩ m9 ⟨hik9, hm9⟩ => by
+        dsimp only at hik9 hm9; rw [Blocks.get_here]
+        exact head_wp_jump rfl rfl (hJk (chg9, scr9) m9 ⟨hik9, hm9⟩))
+      (fun _ hJ9 => ?_)
+    refine scr_jnz_ult (fun hr0_lt => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJ9 (chgj, scrj) mj ⟨hikj, hmj⟩))
+    have hr0_4 : _ < 4 * mv.toNat := Nat.lt_of_lt_of_le hr0_lt hnc_le
+    have hi33 := scr_reg_lt_ac 33 4 hr0_4 (hlj ▸ hfit)
+    have hltj : scrj.length < 2 ^ 30 := hlj ▸ hlt_cap
+    refine scr_off_load_wp (scr_off_k_add_lt 33 hi33 hltj) hi33 hmj ?_
+    refine scr_jnz_and_eq0 (fun _ => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJ9 (chgj, scrj) mj ⟨hikj, hmj⟩))
+    refine scr_off_or_store_wp (scr_off_k_add_lt 33 hi33 hltj) hi33 hmj fun m' hm' =>
+      head_wp_jump rfl rfl (hJ9 (true, _) m'
+        ⟨core_inv_meta_or hmv_n hnc_le hikj hr0_lt rfl (by omega) rfl, hm'⟩)
   · intro _ hJm
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        have haux_idx := bv32_off_toNat 37 (mv := mv) (x := cid') (by omega)
-        have hna_eq : scrc[4224 + 37 * mv.toNat + cid'.toNat]?.getD 0#32 =
-            scrc[(4224#32 + 37#32 * mv + cid').toNat]'(by omega) := by
-          rw [fa2_list_getElem?_getD_eq (by omega)]; congr 1; exact haux_idx.symm
-        have hosn_le : off.toNat + sz.toNat +
-            (scrc[(4224#32 + 37#32 * mv + cid').toNat]'(by omega)).toNat ≤ acap.toNat := by
-          have h1 := hlrn_le hc
-          rwa [hna_eq] at h1
-        refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
-          (fun st mj => CoreMem st.2 mj) ?_ ?_
-        · rintro _ ⟨chg_w, scrw⟩ mw ⟨hikw, hmw⟩
-          dsimp only at hikw hmw
-          rw [Blocks.get_here]
-          exact hJm (chg_w, scrw) mw ⟨hikw, hmw⟩
-        · intro _ hJw
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-              refine wp_while_state (ts := [.bool, i32])
-                (α := Bool × BitVec 32 × List (BitVec 32))
-                (fun st => (st.1, st.2.1, ()))
-                (fun st => (scrc[(4224#32 + 37#32 * mv + cid').toNat]'(by omega)).toNat -
-                  st.2.1.toNat)
-                (fun st mj => st.2.1.toNat ≤
-                  (scrc[(4224#32 + 37#32 * mv + cid').toNat]'(by omega)).toNat ∧
-                  CoreMem st.2.2 mj) ?_ ?_
-              · intro _ hLj
-                sym =>
-                  fsteps_nogrp
-                  ftactic => exact hLj (chg_c, 0#32, scrc) mc ⟨Nat.zero_le _, hikc, hmc⟩
-              · rintro _ ⟨chgj, j, scrj⟩ mj ⟨hj_le, hikj, hmj⟩ hLj
-                dsimp only at hj_le hikj hmj hLj
-                rw [Blocks.get_here]
-                have hlj : scrj.length = scr0.length := hikj.2.1
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                    have hj_lt : j.toNat <
-                        (scrc[(4224#32 + 37#32 * mv + cid').toNat]'(by omega)).toNat := by
-                      have h1 : (4224 + 37 % 2 ^ 32 * mv.toNat + cid'.toNat) % 2 ^ 32 =
-                          (4224#32 + 37#32 * mv + cid').toNat := by omega
-                      grind
-                    have hj1 : (j + 1#32).toNat = j.toNat + 1 := fa2_bv32_add1_toNat (by omega)
-                    refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
-                      (fun st mk => CoreMem st.2 mk) ?_ ?_
-                    · rintro _ ⟨chgk, scrk⟩ mk ⟨hikk, hmk⟩
-                      dsimp only at hikk hmk
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          exact hLj (chgk, j + 1#32, scrk) mk (by dsimp only; rw [hj1]; omega)
-                            ⟨by dsimp only; rw [hj1]; omega, hikk, hmk⟩
-                    · intro _ hJk
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                          have hj_off : (4224#32 + 47#32 * mv + off + sz + j).toNat =
-                              4224 + 47 * mv.toNat + off.toNat + sz.toNat + j.toNat := by
-                            simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.reduceToNat]
-                            omega
-                          let ant := scrj[(4224#32 + 47#32 * mv + off + sz + j).toNat]'(by omega)
-                          have hant_lt : ant.toNat < nc.toNat := by
-                            have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + sz.toNat +
-                                j.toNat) % 2 ^ 32 =
-                                (4224#32 + 47#32 * mv + off + sz + j).toNat := by omega
-                            grind
-                          have hidx := bv32_off_toNat 33 (mv := mv) (x := ant) (by omega)
-                          have hstep := core_step_meta_or hmv_n hnc_le hikj hant_lt hidx
-                            (by omega) (by assumption) (by assumption)
-                          exact hJk (true, _) _ hstep
-                        · ftactic => exact hJk (chgj, scrj) mj ⟨hikj, hmj⟩
-                        · ftactic => exact hJk (chgj, scrj) mj ⟨hikj, hmj⟩
-                  · ftactic => exact hJw (chgj, scrj) mj ⟨hikj, hmj⟩
-      · ftactic => exact hJm (chg_c, scrc) mc ⟨hikc, hmc⟩
+    refine scr_jnz_and_ne0 (fun hlrn => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJm (chg_c, scrc) mc ⟨hikc, hmc⟩))
+    have hi37 := scr_reg_lt_ac 37 4 (Nat.lt_of_lt_of_le hcid'_lt hnc_le) (hlc ▸ hfit)
+    refine scr_off_load_wp (scr_off_k_add_lt 37 hi37 (hlc ▸ hlt_cap)) hi37 hmc ?_
+    have hosn_le : off.toNat + sz.toNat +
+        (scrc[4224 + 37 * mv.toNat + cid'.toNat]'hi37).toNat ≤ acap.toNat := by
+      have h1 := hlrn_le hlrn
+      rwa [← scr_getElem_getD hi37] at h1
+    refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
+      (fun st mj => CoreMem st.2 mj)
+      (fun _ ⟨chg_w, scrw⟩ mw ⟨hikw, hmw⟩ => by
+        dsimp only at hikw hmw; rw [Blocks.get_here]
+        exact head_wp_jump rfl rfl (hJm (chg_w, scrw) mw ⟨hikw, hmw⟩))
+      (fun _ hJw => ?_)
+    refine head_wp_add rfl rfl <| head_wp_add rfl rfl ?_
+    refine scr_jnz_ule (fun _ => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJw (chg_c, scrc) mc ⟨hikc, hmc⟩))
+    let n_ant := scrc[4224 + 37 * mv.toNat + cid'.toNat]'hi37
+    refine wp_while_state (ts := [.bool, i32]) (α := Bool × BitVec 32 × List (BitVec 32))
+      (fun st => (st.1, st.2.1, ())) (fun st => n_ant.toNat - st.2.1.toNat)
+      (fun st mj => st.2.1.toNat ≤ n_ant.toNat ∧ CoreMem st.2.2 mj)
+      (fun _ hLj => head_wp_jump rfl rfl (hLj (chg_c, 0#32, scrc) mc ⟨Nat.zero_le _, hikc, hmc⟩)) ?_
+    rintro _ ⟨chgj, j, scrj⟩ mj ⟨hj_le, hikj, hmj⟩ hLj
+    dsimp only at hj_le hikj hmj hLj
+    rw [Blocks.get_here]; dsimp only
+    have hlj : scrj.length = scr0.length := hikj.2.1
+    refine scr_jnz_ult (fun hj_lt => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJw (chgj, scrj) mj ⟨hikj, hmj⟩))
+    have hj1 : (j + 1#32).toNat = j.toNat + 1 := scr_bv32_add1 (by omega)
+    refine scr_add3_load_wp (scr_off_k_add3 47 (by omega)) (by omega) hmj ?_
+    refine wp_join_state1 (α := Bool × List (BitVec 32)) (fun st => st.1)
+      (fun st mk => CoreMem st.2 mk)
+      (fun _ ⟨chgk, scrk⟩ mk ⟨hikk, hmk⟩ => by
+        dsimp only at hikk hmk; rw [Blocks.get_here]; dsimp only
+        refine head_wp_add rfl rfl ?_
+        exact head_wp_jump rfl rfl (hLj (chgk, j + 1#32, scrk) mk
+          (by dsimp only [n_ant]; rw [hj1]; omega)
+          ⟨by dsimp only [n_ant]; rw [hj1]; omega, hikk, hmk⟩))
+      (fun _ hJk => ?_)
+    refine scr_jnz_ult (fun hant_lt => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJk (chgj, scrj) mj ⟨hikj, hmj⟩))
+    have hi33 := scr_reg_lt_ac 33 4 (Nat.lt_of_lt_of_le hant_lt hnc_le) (hlj ▸ hfit)
+    have hltj : scrj.length < 2 ^ 30 := hlj ▸ hlt_cap
+    refine scr_off_load_wp (scr_off_k_add_lt 33 hi33 hltj) hi33 hmj ?_
+    refine scr_jnz_and_eq0 (fun _ => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJk (chgj, scrj) mj ⟨hikj, hmj⟩))
+    refine scr_off_or_store_wp (scr_off_k_add_lt 33 hi33 hltj) hi33 hmj fun m' hm' =>
+      head_wp_jump rfl rfl (hJk (true, _) m'
+        ⟨core_inv_meta_or hmv_n hnc_le hikj hant_lt rfl (by omega) rfl, hm'⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition
