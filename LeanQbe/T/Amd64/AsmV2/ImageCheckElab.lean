@@ -81,33 +81,51 @@ private def sketchProgram (rcE progE : Lean.Expr) (pc0 : Nat := 0) (br0 : Nat :=
     throwError "x64_native_image: program does not reduce to a list literal:{indentExpr cur}"
   return (items, pc, br)
 
-/-- Path-indexed `LabelTree` literal over `es` (entry `k` at index `k + 1`). -/
-private partial def mkTree (es : Array Lean.Expr) (d b : Nat) : Lean.Expr :=
+/-- Path-indexed `LabelTree` literal over 16-label `LabelBlock`s `bs` (`k` at index `k + 1`). -/
+private partial def mkTree (bs : Array Lean.Expr) (d b : Nat) : Lean.Expr :=
   let idx := b + (1 <<< d)
-  if idx > es.size then mkConst ``LabelTree.leaf
-  else mkApp3 (mkConst ``LabelTree.node) (mkTree es (d + 1) b) es[idx - 1]!
-    (mkTree es (d + 1) idx)
+  if idx > bs.size then mkConst ``LabelTree.leaf
+  else mkApp3 (mkConst ``LabelTree.node) (mkTree bs (d + 1) b) bs[idx - 1]!
+    (mkTree bs (d + 1) idx)
 
 private def buildLabelTreeAndEntries (labels : Array (String × Nat))
     (idxOf : Std.HashMap String Nat) (globals : List String) :
     MetaM (Lean.Expr × Lean.Expr × Lean.Expr × Array (String × Nat) × Array Nat) := do
   let nL := labels.size
-  let codes := labels.map fun p => p.1.toList.map Char.toNat
-  let keys := codes.map codeKey
+  unless nL < (1 <<< 32) do
+    throwError "x64_native_image: label count {nL} exceeds 32-bit packed rank limit"
+  let keys := labels.map fun p => labelKey p.1
   let order := (Array.range nL).qsort (fun i j => keys[i]! < keys[j]!)
   let mut rank : Array Nat := Array.replicate nL 0
   for r in [0:nL] do
     rank := rank.set! order[r]! (r + 1)
-  let entryEs : Array Lean.Expr := (Array.range nL).map fun i =>
-    mkApp4 (mkConst ``LabelEntry.mk) (mkNatList codes[i]!) (lit labels[i]!.2) (lit rank[i]!)
-      (lit (order[i]! + 1))
+  let nBlocks := (nL + 15) / 16
+  let emptyStrE := mkStrLit ""
+  let mut blockEs : Array Lean.Expr := Array.mkEmpty nBlocks
+  for bi in [0:nBlocks] do
+    let mut infos : Nat := 0
+    let mut args : Array Lean.Expr := Array.mkEmpty 17
+    args := args.push (lit 0)
+    for si in [0:16] do
+      let idx := bi * 16 + si
+      if idx < nL then
+        let (nm, off) := labels[idx]!
+        unless off < (1 <<< 64) do
+          throwError "x64_native_image: label '{nm}' offset {off} exceeds 64 bits"
+        let recBits := off ||| (rank[idx]! <<< 64) ||| ((order[idx]! + 1) <<< 96)
+        infos := infos ||| (recBits <<< (128 * si))
+        args := args.push (mkStrLit nm)
+      else
+        args := args.push emptyStrE
+    args := args.set! 0 (lit infos)
+    blockEs := blockEs.push (mkAppN (mkConst ``LabelBlock.mk) args)
   let mut entries : Array (String × Nat) := #[]
   let mut entryHints : Array Nat := #[]
   for g in globals do
     let some h := idxOf[g]? | throwError "x64_native_image: missing entry symbol '{g}'"
     entries := entries.push (g, labels[h - 1]!.2)
     entryHints := entryHints.push h
-  return (mkTree entryEs 0 0, mkStrNatList entries, mkNatList entryHints.toList,
+  return (mkTree blockEs 0 0, mkStrNatList entries, mkNatList entryHints.toList,
     entries, entryHints)
 
 /-- Pass 2: resolve label references via `instrBytesAt` and collect bytes, hints, and syms. -/
@@ -214,16 +232,26 @@ private partial def collectTreeLabels (e : Lean.Expr) (d b : Nat)
     unless w.isAppOfArity ``LabelTree.node 3 do
       throwError "x64_encode_shard: malformed LabelTree node{indentExpr w}"
     return (← collectTreeLabels w d b out)
-  let idx := b + (1 <<< d)
-  let entry := (cur.getArg! 1).consumeMData
-  unless entry.isAppOfArity ``LabelEntry.mk 4 do
-    throwError "x64_encode_shard: malformed LabelEntry{indentExpr entry}"
-  let name ← codesExprToString "x64_encode_shard" (entry.getArg! 0)
-  let off ← match (entry.getArg! 1).consumeMData with
+  let blkIdx := b + (1 <<< d)
+  let blk := (cur.getArg! 1).consumeMData
+  unless blk.isAppOfArity ``LabelBlock.mk 17 do
+    throwError "x64_encode_shard: malformed LabelBlock{indentExpr blk}"
+  let args := blk.getAppArgs
+  let infos ← match args[0]!.consumeMData with
     | .lit (.natVal n) => pure n
-    | x => natOf "x64_encode_shard" "label offset" x
-  let out ← collectTreeLabels (cur.getArg! 0) (d + 1) b out
-  collectTreeLabels (cur.getArg! 2) (d + 1) idx (out.push (idx, name, off))
+    | x => natOf "x64_encode_shard" "block infos" x
+  let mut out ← collectTreeLabels (cur.getArg! 0) (d + 1) b out
+  for si in [0:16] do
+    let w := infos >>> (128 * si)
+    let sorted := (w >>> 96) % (1 <<< 32)
+    if sorted != 0 then
+      let idx := (blkIdx - 1) * 16 + si + 1
+      let off := w % (1 <<< 64)
+      let name ← match args[1 + si]!.consumeMData with
+        | .lit (.strVal s) => pure s
+        | x => strOfExpr "x64_encode_shard" "label name" x
+      out := out.push (idx, name, off)
+  collectTreeLabels (cur.getArg! 2) (d + 1) blkIdx out
 
 private def readLabelTable (metaNm : Name) (nL : Nat) :
     MetaM (Array (String × Nat) × Std.HashMap String Nat) := do
