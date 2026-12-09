@@ -448,8 +448,8 @@ J1_BANNED_TOKEN_PRE_RE = re.compile(
     rf"|{NATIVE_CFG_PRE_RE_S}"
 )
 J1_BANNED_TOKEN_RE = re.compile(
-    r"\b(?:native_decide|evalNativeDecide|ofReduceBool|ofReduceNat|trustCompiler"
-    r"|bv_decide|sorry|sorryAx|mkSorry|admit|elabAxiom)\b"
+    r"\b(?:native_decide|evalNativeDecide|evalDecideCore|elabDecideConfig"
+    r"|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|sorryAx|mkSorry|admit|elabAxiom)\b"
     r"|(?<!«)\baxiom\b"
     rf"|{NATIVE_CFG_RE_S}",
     re.MULTILINE,

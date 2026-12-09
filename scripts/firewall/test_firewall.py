@@ -1851,6 +1851,103 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 {("LeanQbe/T/UniBypass.lean", "j1-tier0-to-tier1-import")},
             )
 
+    def test_r51_p0_1_to_p1_1_lexer_decide_config_prefilters_and_cache(self) -> None:
+        # P0-1: non-interpolated `<id>!` + `"{"` must NOT enter interp mode or hide trailing code.
+        p0_1_bad = {
+            "LeanQbe/T/PanicBrace.lean": 'module\ndef a : Nat := panic! "{"\ntheorem bad : False := by sorry\n',
+            "LeanQbe/T/UnreachBrace.lean": 'module\ndef a : Nat := unreachable! "{"\naxiom badAx : False\n',
+            "LeanQbe/T/DbgTraceBang.lean": 'module\ndef a : Nat := dbg_trace! "{"\ntheorem bad : 1 = 1 := by native_decide\n',
+            "LeanQbe/T/LogInfoBang.lean": 'module\ndef a : Nat := logInfo! "{"\ntheorem bad : False := by admit\n',
+            "LeanQbe/T/PrimeIdentBang.lean": 'module\ndef foo\'s! (x : String) := x\ndef a := foo\'s! "{"\ntheorem bad : False := by sorry\n',
+            "LeanQbe/T/DotIdentBang.lean": 'module\ndef a := foo.s! "{"\ntheorem bad : False := by sorry\n',
+            "LeanQbe/T/C0FileBrace.lean": 'module\nc0_file! "void f() { char *s = \\"{\\"; }"\ntheorem bad : False := by sorry\n',
+            "LeanQbe/T/UnclosedThrowError.lean": 'module\nimport Lean\nopen Lean in def a := throwError "{\'\"\'}"\ntheorem bad : False := by sorry\n',
+            "LeanQbe/T/UnclosedStr.lean": 'module\ndef a := "unclosed\ntheorem bad : False := by sorry\n',
+            "LeanQbe/T/UnclosedComment.lean": 'module\n/- unclosed\ntheorem bad : False := by sorry\n',
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), p0_1_bad)
+            j1_files = {v.file for v in _by_id(fw.run_audit(root))["J1"].violations}
+            hits = li.scan_forbidden_tokens(root)
+            for rel, src in p0_1_bad.items():
+                self.assertTrue(li.audit_lean_source(rel, src)["banned_hits"], rel)
+                self.assertIn(rel, j1_files, rel)
+                self.assertTrue(any(rel in h for h in hits), (rel, hits))
+
+        # Std interpolated-string prefixes (`s!`, `m!`, `f!`, `println!`) still strip cleanly.
+        clean_p0_1 = (
+            'module\n'
+            'def a := panic! "{" ++ "hidden_secret"\n'
+            'def b := s! "{\'\"\'}" ++ "hidden_secret"\n'
+            'def c := m! "{\'\"\'}" ++ "hidden_secret"\n'
+            'def d := f! "{\'\"\'}" ++ "hidden_secret"\n'
+            'def e := println! "{\'\"\'}" ++ "hidden_secret"\n'
+            'theorem after_ok : True := trivial\n'
+        )
+        cleaned, err = li.strip_lean_code_checked(clean_p0_1)
+        self.assertIsNone(err)
+        self.assertIn("theorem after_ok : True := trivial", cleaned)
+        self.assertNotIn("hidden_secret", cleaned)
+
+        # P0-2 + P0-3: positional `DecideConfig`, `«decide»`, `evalDecideCore`, `{ «native» := true }`,
+        # `{ native /- c -/ := true }`, and multiline/commented `decide (config := ...)`.
+        p0_2_3_bad = {
+            "LeanQbe/T/DecAnon.lean": "module\ntheorem t : 1 + 1 = 2 := by decide (config := ⟨false, true, false, false⟩)\n",
+            "LeanQbe/T/DecMk.lean": "module\ntheorem t : 1 + 1 = 2 := by decide (config := .mk false true false false)\n",
+            "LeanQbe/T/DecGuillCfg.lean": "module\ntheorem t : 1 + 1 = 2 := by decide («config» := ⟨false, true, false, false⟩)\n",
+            "LeanQbe/T/DecRevCfg.lean": "module\ntheorem t : 1 + 1 = 2 := by decide +revert (config := ⟨false, true, false, false⟩)\n",
+            "LeanQbe/T/DecKernCfg.lean": "module\ntheorem t : 1 + 1 = 2 := by decide (kernel := false) (config := ⟨false, true, false, false⟩)\n",
+            "LeanQbe/T/DecMlCfg.lean": "module\ntheorem t : 1 + 1 = 2 := by\n  decide\n    (config := ⟨false, true, false, false⟩)\n",
+            "LeanQbe/T/DecCmtCfg.lean": "module\ntheorem t : 1 + 1 = 2 := by decide (config /- c -/ := ⟨false, true, false, false⟩)\n",
+            "LeanQbe/T/DecCfgTy.lean": "module\ndef c : DecideConfig := ⟨false, true, false, false⟩\n",
+            "LeanQbe/T/DecGuill.lean": "module\ntheorem t : 1 = 1 := by «decide»\n",
+            "LeanQbe/T/EvalDecCore.lean": "module\nimport Lean\nelab \"x\" : tactic => Lean.Elab.Tactic.evalDecideCore `d ⟨false, true, false, false⟩\n",
+            "LeanQbe/T/ElabDecCfg.lean": "module\nimport Lean\ndef f := Lean.Elab.Tactic.elabDecideConfig\n",
+            "LeanQbe/T/NatGuillBrace.lean": "module\ntheorem t : 1 + 1 = 2 := by decide (config := { «native» := true })\n",
+            "LeanQbe/T/NatCmtBrace.lean": "module\ntheorem t : 1 + 1 = 2 := by decide (config := { native /- c -/ := true })\n",
+            "LeanQbe/T/RawGuillNat.lean": "module\ndef cfg := { «native» := true }\n",
+            "LeanQbe/T/RawCmtNat.lean": "module\ndef cfg := { native /- c -/ := true }\n",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), p0_2_3_bad)
+            j1_files = {v.file for v in _by_id(fw.run_audit(root))["J1"].violations}
+            hits = li.scan_forbidden_tokens(root)
+            for rel, src in p0_2_3_bad.items():
+                self.assertRegex(src.encode("utf-8"), rjt._BANNED_PRE_BYTES_RE, rel)
+                self.assertRegex(src, li.FORBIDDEN_TOKENS_PRE_RE, rel)
+                self.assertRegex(src, fw_allowlists.J1_BANNED_TOKEN_PRE_RE, rel)
+                self.assertIn(rel, j1_files, rel)
+                self.assertTrue(li.audit_lean_source(rel, src)["banned_hits"], rel)
+                self.assertTrue(any(rel in h for h in hits), (rel, hits))
+
+        # Benign `decide` terms, `BVDecideConfig`, and kernel-only `decide` must stay clean.
+        clean_decide = (
+            "module\n"
+            "def f (config : Nat) : Bool := decide (config = 0) && decide (1 = 1)\n"
+            "def bv : BVDecideConfig := {}\n"
+            "theorem ok : 1 + 1 = 2 := by decide (kernel := true)\n"
+        )
+        self.assertIsNone(fw_allowlists.J1_BANNED_TOKEN_RE.search(clean_decide))
+        self.assertIsNone(li.BANNED_TOKEN_RE.search(clean_decide))
+        self.assertEqual(li.audit_lean_source("LeanQbe/T/CleanDecide.lean", clean_decide)["banned_hits"], [])
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), {"LeanQbe/T/CleanDecide.lean": clean_decide})
+            self.assertEqual(li.scan_forbidden_tokens(root), [])
+            self.assertEqual(_by_id(fw.run_audit(root))["J1"].violations, [])
+
+        # P1-1: `_scan_cache_version()` must hash actual `_lean_lexer.py` bytes (not a static tag).
+        v_cur = li._scan_cache_version()
+        orig_read_bytes = Path.read_bytes
+        lexer_resolved = Path(li._strip_lean_lines.__globals__["__file__"]).resolve()
+
+        def patched_read_bytes(self_p: Path) -> bytes:
+            data = orig_read_bytes(self_p)
+            return data + b"\n# bump\n" if self_p.resolve() == lexer_resolved else data
+
+        with mock.patch.object(Path, "read_bytes", patched_read_bytes):
+            v_next = li._scan_cache_version()
+        self.assertNotEqual(v_cur, v_next)
+
 
 if __name__ == "__main__":
     unittest.main()

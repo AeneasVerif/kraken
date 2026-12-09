@@ -544,7 +544,8 @@ axiom_bypass_re = re.compile(
     r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
 )
 p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|evalNativeDecide)\b|\+(?:«)?native|\bnative\s*:="
+    r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+    r"|DecideConfig|native|config)\b|«decide»"
 )
 
 

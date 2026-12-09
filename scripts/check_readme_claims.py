@@ -37,6 +37,7 @@ from lean_imports import (  # noqa: E402
     expand_braces as _expand_braces,
     parse_imports_text,
     strip_lean_code as strip_lean_comments_and_strings,
+    strip_lean_code_checked as strip_lean_comments_and_strings_checked,
 )
 
 
@@ -1176,7 +1177,9 @@ def check_claims_dir_hygiene(root: Path) -> list[str]:
                 f"{rel}: Claims/ file has {len(lines)} lines (limit <= {CLAIMS_MAX_LINES})"
             )
 
-        stripped = strip_lean_comments_and_strings(raw)
+        stripped, unclosed_err = strip_lean_comments_and_strings_checked(raw)
+        if unclosed_err is not None:
+            errors.append(f"{rel}: {unclosed_err}")
         rel_parts = path.relative_to(claims_dir).parts
         dir_parts = rel_parts[:-1]
 
