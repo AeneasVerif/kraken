@@ -1,5 +1,7 @@
 module
 
+public import LeanQbe.T.FastInterp.Core.Slot
+
 /-!
 # FastInterp Bytecode Instructions and Program Representation
 
@@ -16,13 +18,6 @@ set_option autoImplicit false
 @[expose] public section
 
 namespace LeanQbe.T.FastInterp
-
-/-- Frame slot index (`< 16` in unboxed `R16` registers, `≥ 16` in spill storage). -/
-abbrev Slot := UInt16
-
-/-- Comparison predicate codes encoded as `UInt8` for scalar `Instr` storage.
-`0 = eq, 1 = ne, 2 = ult, 3 = ule, 4 = ugt, 5 = uge, 6 = slt, 7 = sle, 8 = sgt, 9 = sge`. -/
-abbrev CmpCode := UInt8
 
 /-- Flat register-bytecode instruction set with strictly scalar operands. -/
 inductive Instr where
@@ -198,15 +193,6 @@ inductive Instr where
   | incjlt (i lim : Slot) (tgt : UInt32)
   deriving DecidableEq, Repr, Inhabited
 
-/-- Compiled function metadata (scalar fields only). -/
-structure FnInfo where
-  entry : UInt32
-  codeLen : UInt32
-  arity : UInt16
-  retCount : UInt16
-  numSlots : UInt16
-  deriving DecidableEq, Repr, Inhabited
-
 /-- Compiled bytecode program. `fnNames[i]` holds the symbol name of `fns[i]`. -/
 structure Prog where
   code : Array Instr
@@ -217,11 +203,6 @@ structure Prog where
 /-- Find function index by symbol name (used once at initialization, not in the dispatch loop). -/
 def Prog.findFn (P : Prog) (name : String) : Option Nat :=
   P.fnNames.findIdx? (· == name)
-
-/-- Check that a PC target `tgt` falls inside `caller`'s code range. -/
-def tgtInRange (caller : FnInfo) (tgt : UInt32) : Bool :=
-  caller.entry.toNat ≤ tgt.toNat &&
-    tgt.toNat < caller.entry.toNat + caller.codeLen.toNat
 
 /-- Check slot and scalar-field invariants for a single instruction inside `caller`. -/
 def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
@@ -309,11 +290,6 @@ def wfRange (code : Array Instr) (fns : Array FnInfo) (caller : FnInfo)
     match code[start]? with
     | none => false
     | some ins => ins.wf fns caller && wfRange code fns caller (start + 1) k
-
-/-- Check distinctness of symbol names in `names`. -/
-def namesNodup : List String → Bool
-  | [] => true
-  | x :: xs => !(xs.contains x) && namesNodup xs
 
 /-- Well-formedness of a compiled `Prog`: valid tables, function ranges, jump targets, and slots. -/
 def Prog.wf (P : Prog) : Bool :=
