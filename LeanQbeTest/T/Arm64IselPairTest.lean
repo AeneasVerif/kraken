@@ -773,6 +773,139 @@ run_meta do
   IO.println (s!"OK (Arm64IselPairTest): orig={orig.length}, paired={paired.length}, " ++
     s!"+stp={stpPaired}, +ldp={ldpPaired}")
 
+/-! ## 4b. Wave-9 Peepholes (`pairDupAddIdxClob?`, `pairDupAddIdxSame?`, `pairStep3Add?`,
+`selfOrrStep?` 64->32 ALU + `UBFM` `lsr`) & `Arm64.AsmV2` Encode/Decode Roundtrip -/
+
+def addIdxLslD (rd rb ri : XReg) (sh : Int) : Directive :=
+  .instr ⟨.W64, .ADD_s (gpr .W64 rd) (gpr .W64 rb)
+    { reg := gpr .W64 ri, amount := Int64.ofInt sh, shift := .LSL }⟩
+
+def addIdxUxtwD (rd rb ri : XReg) (amt : ExtendAmount) : Directive :=
+  .instr ⟨.W64, .ADD_e (baseReg rd) (baseReg rb)
+    (.ext { reg := ⟨.W32, gpr .W32 ri⟩, ext := { type := .UXTW, amount := amt } })⟩
+
+-- 1a. `pairDupAddIdxClob?`: `kissat_minimize_literal` (`244ccc..244cd8`), `4 -> 2`
+#guard pairDirs [addIdxLslD .X3 .X10 .X1 3, ldrD .W32 (gpr .W32 .X3) (baseReg .X3) 0,
+    addIdxLslD .X5 .X10 .X1 3, ldrD .W32 (gpr .W32 .X7) (baseReg .X5) 4] ==
+  [addIdxLslD .X5 .X10 .X1 3, ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X7) (baseReg .X5) 0]
+
+-- 1b. `pairDupAddIdxClob?`: `kissat_pop_watch` (`rd2 == rb`!), `4 -> 2`
+#guard pairDirs [addIdxLslD .X5 .X8 .X1 3, ldrD .W32 (gpr .W32 .X5) (baseReg .X5) 0,
+    addIdxLslD .X8 .X8 .X1 3, ldrD .W32 (gpr .W32 .X6) (baseReg .X8) 4] ==
+  [addIdxLslD .X8 .X8 .X1 3, ldpD .W32 (gpr .W32 .X5) (gpr .W32 .X6) (baseReg .X8) 0]
+
+-- 1c. `pairDupAddIdxClob?`: `UXTW` variant (`kissat_has_binary`), `4 -> 2`
+#guard pairDirs [addIdxUxtwD .X0 .X3 .X4 .E3, ldrD .W32 (gpr .W32 .X0) (baseReg .X0) 0,
+    addIdxUxtwD .X3 .X3 .X4 .E3, ldrD .W32 (gpr .W32 .X4) (baseReg .X3) 4] ==
+  [addIdxUxtwD .X3 .X3 .X4 .E3, ldpD .W32 (gpr .W32 .X0) (gpr .W32 .X4) (baseReg .X3) 0]
+
+-- 1d. `pairDupAddIdxClob?` negative: `rd1 == rb` must NOT fire
+#guard pairDupAddIdxClob? [addIdxLslD .X8 .X8 .X1 3, ldrD .W32 (gpr .W32 .X8) (baseReg .X8) 0,
+    addIdxLslD .X5 .X8 .X1 3, ldrD .W32 (gpr .W32 .X6) (baseReg .X5) 4] == none
+
+-- 1e. `pairDupAddIdxClob?` negative: duplicate `LDP` dest (`t1 == t2`) must NOT fire
+#guard pairDupAddIdxClob? [addIdxLslD .X5 .X8 .X1 3, ldrD .W32 (gpr .W32 .X5) (baseReg .X5) 0,
+    addIdxLslD .X8 .X8 .X1 3, ldrD .W32 (gpr .W32 .X5) (baseReg .X8) 4] == none
+
+-- 2a. `pairDupAddIdxSame?`: same `rd` adjacent `LDR` (`kissat_prioritize_binaries`), `4 -> 2`
+#guard pairDirs [addIdxLslD .X1 .X14 .X11 3, ldrD .W32 (gpr .W32 .X4) (baseReg .X1) 0,
+    addIdxLslD .X1 .X14 .X11 3, ldrD .W32 (gpr .W32 .X5) (baseReg .X1) 4] ==
+  [addIdxLslD .X1 .X14 .X11 3, ldpD .W32 (gpr .W32 .X4) (gpr .W32 .X5) (baseReg .X1) 0]
+
+-- 2b. `pairDupAddIdxSame?`: same `rd` adjacent `STR`, `4 -> 2`
+#guard pairDirs [addIdxLslD .X1 .X14 .X11 3, strD .W32 (gpr .W32 .X4) (baseReg .X1) 0,
+    addIdxLslD .X1 .X14 .X11 3, strD .W32 (gpr .W32 .X5) (baseReg .X1) 4] ==
+  [addIdxLslD .X1 .X14 .X11 3, stpD .W32 (gpr .W32 .X4) (gpr .W32 .X5) (baseReg .X1) 0]
+
+-- 2c. `pairDupAddIdxSame?`: gapped redundant `ADD_idx` (`forward_subsume`), `5 -> 4`
+#guard pairDirs [addIdxLslD .X9 .X19 .X2 3, ldrD .W32 (gpr .W32 .X0) (baseReg .X9) 0,
+    strD .W32 (gpr .W32 .X0) (baseReg .X4) 0, addIdxLslD .X9 .X19 .X2 3,
+    ldrD .W32 (gpr .W32 .X0) (baseReg .X9) 4] ==
+  [addIdxLslD .X9 .X19 .X2 3, ldrD .W32 (gpr .W32 .X0) (baseReg .X9) 0,
+   strD .W32 (gpr .W32 .X0) (baseReg .X4) 0, ldrD .W32 (gpr .W32 .X0) (baseReg .X9) 4]
+
+-- 2d. `pairDupAddIdxSame?` negative: intervening write to `rb` must NOT fire
+#guard pairDupAddIdxSame? [addIdxLslD .X9 .X19 .X2 3, ldrD .W32 (gpr .W32 .X19) (baseReg .X9) 0,
+    addIdxLslD .X9 .X19 .X2 3, ldrD .W32 (gpr .W32 .X0) (baseReg .X9) 4] == none
+
+-- 3a. `pairStep3Add?`: nonzero offset on `[rd, #4]` rebased to `[rb, #16]`
+#guard pairDirs [mkAddImm64 .X2 .X4 12, strD .W32 (gpr .W32 .X23) (baseReg .X2) 4,
+    strD .W32 (gpr .W32 .X6) (baseReg .X4) 20] ==
+  [mkAddImm64 .X2 .X4 12, stpD .W32 (gpr .W32 .X23) (gpr .W32 .X6) (baseReg .X4) 16]
+
+-- 3b. `pairStep3Add?`: reverse order `STR` (`[rb, #16]` then `[rd, #0]`)
+#guard pairDirs [mkAddImm64 .X2 .X4 12, strD .W32 (gpr .W32 .X6) (baseReg .X4) 16,
+    strD .W32 (gpr .W32 .X23) (baseReg .X2) 0] ==
+  [mkAddImm64 .X2 .X4 12, stpD .W32 (gpr .W32 .X23) (gpr .W32 .X6) (baseReg .X4) 12]
+
+-- 3c. `pairStep3Add?`: reverse order `LDR` (`[rb, #16]` then `[rd, #0]`)
+#guard pairDirs [mkAddImm64 .X2 .X4 12, ldrD .W32 (gpr .W32 .X6) (baseReg .X4) 16,
+    ldrD .W32 (gpr .W32 .X23) (baseReg .X2) 0] ==
+  [mkAddImm64 .X2 .X4 12, ldpD .W32 (gpr .W32 .X23) (gpr .W32 .X6) (baseReg .X4) 12]
+
+-- 3d. `pairStep3Add?` negative: reverse order `LDR` clobbering `rd` must NOT fire
+#guard pairStep3Add? (mkAddImm64 .X2 .X4 12) (ldrD .W32 (gpr .W32 .X2) (baseReg .X4) 16)
+    (ldrD .W32 (gpr .W32 .X23) (baseReg .X2) 0) == none
+
+-- 4a. `selfOrrStep?`: 64->32 `ADD_e .imm`, `SUB_e .imm`, `ADD_e .UXTW`, `ADD_s`/`ORR_s`/`ORR_i`,
+-- and `UBFM` `lsr` narrowing
+#guard pairDirs [mkAddImm64 .X2 .X0 1, mkSelfMov32 .X2] ==
+  [.instr ⟨.W32, .ADD_e (.low (.reg .X2) .W32) (.low (.reg .X0) .W32)
+    (.imm { imm := .int64 1, shift := .S0 })⟩]
+#guard pairDirs [mkSubImm64 .X2 .X0 1, mkSelfMov32 .X2] ==
+  [.instr ⟨.W32, .SUB_e (.low (.reg .X2) .W32) (.low (.reg .X0) .W32)
+    (.imm { imm := .int64 1, shift := .S0 })⟩]
+#guard pairDirs [addIdxUxtwD .X24 .X24 .X0 .E0, mkSelfMov32 .X24] ==
+  [.instr ⟨.W32, .ADD_s (gpr .W32 .X24) (gpr .W32 .X24)
+    { reg := gpr .W32 .X0, amount := 0, shift := .LSL }⟩]
+#guard pairDirs [.instr ⟨.W64, .ORR_s (gpr .W64 .X1) (gpr .W64 .X24)
+    { reg := gpr .W64 .X28, amount := 1, shift := .LSL }⟩, mkSelfMov32 .X1] ==
+  [.instr ⟨.W32, .ORR_s (gpr .W32 .X1) (gpr .W32 .X24)
+    { reg := gpr .W32 .X28, amount := 1, shift := .LSL }⟩]
+#guard pairDirs [.instr ⟨.W64, .ORR_i (baseReg .X0) (gpr .W64 .X8) (.int64 1)⟩,
+    mkSelfMov32 .X0] ==
+  [.instr ⟨.W32, .ORR_i (.low (.reg .X0) .W32) (gpr .W32 .X8) (.int64 1)⟩]
+#guard pairDirs [.instr ⟨.W64, .UBFM (gpr .W64 .X0) (gpr .W64 .X0) 16 63⟩, mkSelfMov32 .X0] ==
+  [.instr ⟨.W64, .UBFM (gpr .W64 .X0) (gpr .W64 .X0) 16 47⟩]
+-- Negative: `ADD_s` with `amount = 32` or `LSR` must NOT narrow
+#guard selfOrrStep? (.instr ⟨.W64, .ADD_s (gpr .W64 .X1) (gpr .W64 .X2)
+    { reg := gpr .W64 .X3, amount := 32, shift := .LSL }⟩) (mkSelfMov32 .X1) == none
+#guard selfOrrStep? (.instr ⟨.W64, .ADD_s (gpr .W64 .X1) (gpr .W64 .X2)
+    { reg := gpr .W64 .X3, amount := 1, shift := .LSR }⟩) (mkSelfMov32 .X1) == none
+
+-- 4b. `Arm64.AsmV2` encode + decode roundtrip for ALL new Wave-9 peephole outputs
+run_meta do
+  let wave9Seq : List Directive :=
+    pairDirs [addIdxLslD .X3 .X10 .X1 3, ldrD .W32 (gpr .W32 .X3) (baseReg .X3) 0,
+              addIdxLslD .X5 .X10 .X1 3, ldrD .W32 (gpr .W32 .X7) (baseReg .X5) 4] ++
+    pairDirs [addIdxUxtwD .X0 .X3 .X4 .E3, ldrD .W32 (gpr .W32 .X0) (baseReg .X0) 0,
+              addIdxUxtwD .X3 .X3 .X4 .E3, ldrD .W32 (gpr .W32 .X4) (baseReg .X3) 4] ++
+    pairDirs [addIdxLslD .X1 .X14 .X11 3, strD .W32 (gpr .W32 .X4) (baseReg .X1) 0,
+              addIdxLslD .X1 .X14 .X11 3, strD .W32 (gpr .W32 .X5) (baseReg .X1) 4] ++
+    pairDirs [mkAddImm64 .X2 .X4 12, strD .W32 (gpr .W32 .X6) (baseReg .X4) 16,
+              strD .W32 (gpr .W32 .X23) (baseReg .X2) 0] ++
+    pairDirs [mkAddImm64 .X2 .X0 1, mkSelfMov32 .X2] ++
+    pairDirs [mkSubImm64 .X2 .X0 1, mkSelfMov32 .X2] ++
+    pairDirs [addIdxUxtwD .X24 .X24 .X0 .E0, mkSelfMov32 .X24] ++
+    pairDirs [.instr ⟨.W64, .ADD_s (gpr .W64 .X0) (gpr .W64 .X0)
+                { reg := gpr .W64 .X24, amount := 0, shift := .LSL }⟩, mkSelfMov32 .X0] ++
+    pairDirs [.instr ⟨.W64, .SUB_s (gpr .W64 .X0) (gpr .W64 .X0)
+                { reg := gpr .W64 .X20, amount := 0, shift := .LSL }⟩, mkSelfMov32 .X0] ++
+    pairDirs [.instr ⟨.W64, .ORR_s (gpr .W64 .X1) (gpr .W64 .X24)
+                { reg := gpr .W64 .X28, amount := 1, shift := .LSL }⟩, mkSelfMov32 .X1] ++
+    pairDirs [.instr ⟨.W64, .ORR_i (baseReg .X0) (gpr .W64 .X8) (.int64 1)⟩, mkSelfMov32 .X0] ++
+    pairDirs [.instr ⟨.W64, .UBFM (gpr .W64 .X0) (gpr .W64 .X0) 16 63⟩, mkSelfMov32 .X0]
+  let lm ← match lowerDirectives ["wave9_test"] (.label "wave9_test" :: wave9Seq) false true with
+    | .ok o => pure o
+    | .error e => throwError "lowerDirectives failed on Wave-9 peephole outputs: {e}"
+  let mut off := 0
+  while off < lm.blob.codeEnd do
+    let w := readU32LE lm.blob.bytes off
+    if (decodeWord w).isNone then
+      throwError "decodeWord failed on Wave-9 output at +0x{off}: {w}"
+    off := off + 4
+  IO.println s!"OK (Wave-9 AsmV2 roundtrip): {wave9Seq.length} directives, {lm.blob.codeEnd} bytes"
+
 /-! ## 5. End-to-end semantic correctness witness & axiom audit (`<= std3`) -/
 
 theorem armTarget_postPairOk : PostPairOk armTarget := inferInstance

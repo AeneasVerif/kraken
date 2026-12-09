@@ -1081,6 +1081,15 @@ public theorem mkSubImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : Mac
   dsimp only [ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, wr]
   simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All]
 
+private theorem add_imm_offset_eq (base : BitVec 64) (imm o : Int64) :
+    BitVec.ofInt 64 ((base + BitVec.ofInt 64 imm.toInt).signed + o.toInt) =
+      BitVec.ofInt 64 (base.signed + (imm + o).toInt) := by
+  have h1 : (imm + o).toBitVec = imm.toBitVec + o.toBitVec := rfl
+  have h2 : ∀ x : Int64, BitVec.ofInt 64 x.toInt = x.toBitVec := fun x => by
+    change BitVec.ofInt 64 x.toBitVec.toInt = x.toBitVec; exact BitVec.ofInt_toInt
+  rw [BitVec.ofInt_add, BitVec.ofInt_add, BitVec.signed, BitVec.signed,
+    BitVec.ofInt_toInt, BitVec.ofInt_toInt, h2, h2, h2, h1, BitVec.add_assoc]
+
 private theorem pairStep3Add_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2))
     [Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
@@ -1092,27 +1101,55 @@ private theorem pairStep3Add_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
     (dp1.interp s q1 (fun s₁ =>
       dp2.interp s₁ q2 next j2) j1).All post := by
   delta pairStep3Add? at h
-  cases ha : addImm64? d1 with
-  | none => rw [ha] at h; exact opt_none_ne_some h
-  | some a =>
-    rcases a with ⟨rd, rb, imm⟩; rw [ha] at h
-    cases hc2 : pairCand? d2 with
-    | none => rw [hc2] at h; exact opt_none_ne_some h
-    | some c2 =>
-      rw [hc2] at h
-      have hd1 := addImm64_eq ha; have hd2 := pairCand_toDir hc2; subst hd1 hd2
-      cases c2 <;> (
-        obtain ⟨⟨hne, hb2, ho2⟩, h'⟩ := ite_opt_eq_some h; subst hb2 ho2
-        obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h'
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
-        rw [mkAddImm64_all_iff, mkAddImm64_all_iff,
-          ← pairStep_effects_iff hq p2 p3 q2 _ next jmp2 jmp3 j2 post]
-        dsimp only [PairCand.toDir]
-        simp only [str_unindexed_all_iff, ldr_unindexed_all_iff, wr,
-          Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_same,
-          Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne, UInt64.toBitVec_ofBitVec, Int64.toInt_zero,
-          Int.add_zero, BitVec.signed, BitVec.ofInt_toInt, BitVec.ofInt_add,
-          RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and])
+  cases ha : addImm64? d1 with | none => rw [ha] at h; exact opt_none_ne_some h | some a =>
+  rcases a with ⟨rd, rb, imm⟩; rw [ha] at h
+  cases hc2 : pairCand? d2 with | none => rw [hc2] at h; exact opt_none_ne_some h | some c2 =>
+  rw [hc2] at h
+  cases hc3 : pairCand? d3 with | none => rw [hc3] at h; exact opt_none_ne_some h | some c3 =>
+  rw [hc3] at h; obtain ⟨hne, h1⟩ := ite_opt_eq_some h
+  have hd1 := addImm64_eq ha; have hd2 := pairCand_toDir hc2; have hd3 := pairCand_toDir hc3
+  subst hd1 hd2 hd3
+  cases c2 <;> cases c3 <;> try exact opt_none_ne_some h1
+  · rcases ite_elim_eq h1 with ⟨hb2, h2⟩ | ⟨_, h2⟩
+    · subst hb2; obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h2
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+      rw [mkAddImm64_all_iff, mkAddImm64_all_iff,
+        ← pairStep_effects_iff hq p2 p3 q2 _ next jmp2 jmp3 j2 post]
+      dsimp only [PairCand.toDir]
+      simp only [str_unindexed_all_iff, wr, Reg64s.getRegOrSp_reg64,
+        Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
+        UInt64.toBitVec_ofBitVec, add_imm_offset_eq,
+        RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
+    · obtain ⟨hb3, h3⟩ := ite_opt_eq_some h2; subst hb3
+      obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h3; obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+      rw [mkAddImm64_all_iff, mkAddImm64_all_iff,
+        ← pairStep_effects_iff hq p2 p3 q2 _ next jmp2 jmp3 j2 post]
+      dsimp only [PairCand.toDir]
+      simp only [str_unindexed_all_iff, wr, Reg64s.getRegOrSp_reg64,
+        Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
+        UInt64.toBitVec_ofBitVec, add_imm_offset_eq,
+        RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
+  · rcases ite_elim_eq h1 with ⟨hb2, h2⟩ | ⟨_, h2⟩
+    · subst hb2; obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h2
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+      rw [mkAddImm64_all_iff, mkAddImm64_all_iff,
+        ← pairStep_effects_iff hq p2 p3 q2 _ next jmp2 jmp3 j2 post]
+      dsimp only [PairCand.toDir]
+      simp only [ldr_unindexed_all_iff, wr, Reg64s.getRegOrSp_reg64,
+        Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
+        UInt64.toBitVec_ofBitVec, add_imm_offset_eq,
+        RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
+    · obtain ⟨⟨hb3, hnd, hnb⟩, h3⟩ := ite_opt_eq_some h2; subst hb3
+      obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h3; obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+      rw [mkAddImm64_all_iff, mkAddImm64_all_iff,
+        ← pairStep_effects_iff hq p2 p3 q2 _ next jmp2 jmp3 j2 post]
+      dsimp only [PairCand.toDir]
+      simp only [ldr_unindexed_all_iff, wr, Reg64s.getRegOrSp_reg64,
+        getXReg_setRegOrZr_of_noConflict _ _ _ _ hnd,
+        getXReg_setRegOrZr_of_noConflict _ _ _ _ hnb,
+        Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
+        UInt64.toBitVec_ofBitVec, add_imm_offset_eq,
+        RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
 
 public theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2))
@@ -1237,21 +1274,27 @@ private theorem pairStep3Add_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
     isPureDir d1 = true ∧ isPureDir d2 = true ∧ isPureDir d3 = true ∧
     isPureDir dp1 = true ∧ isPureDir dp2 = true := by
   delta pairStep3Add? at h
-  cases ha : addImm64? d1 with
-  | none => rw [ha] at h; exact opt_none_ne_some h
-  | some a =>
-    rcases a with ⟨rd, rb, imm⟩; rw [ha] at h
-    cases hc2 : pairCand? d2 with
-    | none => rw [hc2] at h; exact opt_none_ne_some h
-    | some c2 =>
-      rw [hc2] at h
-      have hp1 : isPureDir d1 = true := by rw [addImm64_eq ha]; rfl
-      cases c2 <;> (
-        obtain ⟨_, h⟩ := ite_opt_eq_some h
-        obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
-        exact ⟨hp1, pairCand_isPureDir hc2, (pairStep_isPureDir hq).2, hp1,
-          pairStep_dp_isPureDir hq⟩)
+  cases ha : addImm64? d1 with | none => rw [ha] at h; exact opt_none_ne_some h | some a =>
+  rcases a with ⟨rd, rb, imm⟩; rw [ha] at h
+  cases hc2 : pairCand? d2 with | none => rw [hc2] at h; exact opt_none_ne_some h | some c2 =>
+  rw [hc2] at h
+  cases hc3 : pairCand? d3 with | none => rw [hc3] at h; exact opt_none_ne_some h | some c3 =>
+  rw [hc3] at h; obtain ⟨_, h⟩ := ite_opt_eq_some h
+  have hp1 : isPureDir d1 = true := by rw [addImm64_eq ha]; rfl
+  have finish : ∀ {x : Option Directive}, x.map (d1, ·) = some (dp1, dp2) →
+      (∀ dp, x = some dp → isPureDir dp = true) →
+      isPureDir d1 = true ∧ isPureDir d2 = true ∧ isPureDir d3 = true ∧
+      isPureDir dp1 = true ∧ isPureDir dp2 = true := fun hmap hi => by
+    obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp hmap
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+    exact ⟨hp1, pairCand_isPureDir hc2, pairCand_isPureDir hc3, hp1, hi q hq⟩
+  cases c2 <;> cases c3 <;> try exact opt_none_ne_some h
+  · rcases ite_elim_eq h with ⟨_, h⟩ | ⟨_, h⟩
+    · exact finish h (fun _ => pairStep_dp_isPureDir)
+    · exact finish (ite_opt_eq_some h).2 (fun _ => pairStep_dp_isPureDir)
+  · rcases ite_elim_eq h with ⟨_, h⟩ | ⟨_, h⟩
+    · exact finish h (fun _ => pairStep_dp_isPureDir)
+    · exact finish (ite_opt_eq_some h).2 (fun _ => pairStep_dp_isPureDir)
 
 public theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :

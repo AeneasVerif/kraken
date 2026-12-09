@@ -157,6 +157,10 @@ def mkSelfMov32 (d : XReg) : Directive :=
 def regOrZr32 : RegOrZr .W64 → RegOrZr .W32
   | .low r _ => .low r .W32
 
+/-- Convert an arithmetic `ExtendAmount` (`E0..E4`) to its `Int64` shift count (`0..4`). -/
+def extAmtToInt64 : ExtendAmount → Int64
+  | .E0 => 0 | .E1 => 1 | .E2 => 2 | .E3 => 3 | .E4 => 4
+
 /-- True iff `dir` is `ORR wd, wzr, wd` (`mov wd, wd`) for `d`. -/
 def isSelfMov32Reg (d : XReg) : Directive → Bool
   | .instr ⟨.W32, .ORR_s (.low (.reg d1) .W32) (.low .XZR .W32)
@@ -204,6 +208,50 @@ def selfOrrStep? (d1 d2 : Directive) : Option Directive :=
     if immr ≤ imms ∧ imms ≤ 63 ∧ imms < immr + 32 ∧ isSelfMov32Reg d d2 = true then some d1
     else if 33 ≤ immr ∧ immr ≤ 63 ∧ imms + 1 = immr ∧ isSelfMov32Reg d d2 = true then
       some (.instr ⟨.W32, .UBFM (.low (.reg d) .W32) (regOrZr32 rn) (immr - 32) (imms - 32)⟩)
+    else if 1 ≤ immr ∧ immr ≤ 31 ∧ imms = 63 ∧ isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn immr (immr + 31)⟩)
+    else none
+  | .instr ⟨.W64, .ADD_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+      (.imm { imm := .int64 imv, shift := sh })⟩ =>
+    if isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .ADD_e (.low (.reg d) .W32) (.low (.reg rn) .W32)
+        (.imm { imm := .int64 imv, shift := sh })⟩)
+    else none
+  | .instr ⟨.W64, .ADD_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+      (.ext { reg := ⟨.W32, rm⟩, ext := { type := .UXTW, amount := amt } })⟩ =>
+    if isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .ADD_s (.low (.reg d) .W32) (.low (.reg rn) .W32)
+        { reg := rm, amount := extAmtToInt64 amt, shift := .LSL }⟩)
+    else none
+  | .instr ⟨.W64, .SUB_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+      (.imm { imm := .int64 imv, shift := sh })⟩ =>
+    if isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .SUB_e (.low (.reg d) .W32) (.low (.reg rn) .W32)
+        (.imm { imm := .int64 imv, shift := sh })⟩)
+    else none
+  | .instr ⟨.W64, .ADD_s (.low (.reg d) .W64) rn { reg := rm, amount := amt, shift := .LSL }⟩ =>
+    if 0 ≤ amt.toInt ∧ amt.toInt < 32 ∧ isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .ADD_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩)
+    else none
+  | .instr ⟨.W64, .SUB_s (.low (.reg d) .W64) rn { reg := rm, amount := amt, shift := .LSL }⟩ =>
+    if 0 ≤ amt.toInt ∧ amt.toInt < 32 ∧ isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .SUB_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩)
+    else none
+  | .instr ⟨.W64, .AND_s (.low (.reg d) .W64) rn { reg := rm, amount := amt, shift := .LSL }⟩ =>
+    if 0 ≤ amt.toInt ∧ amt.toInt < 32 ∧ isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .AND_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩)
+    else none
+  | .instr ⟨.W64, .EOR_s (.low (.reg d) .W64) rn { reg := rm, amount := amt, shift := .LSL }⟩ =>
+    if 0 ≤ amt.toInt ∧ amt.toInt < 32 ∧ isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .EOR_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩)
+    else none
+  | .instr ⟨.W64, .ORR_i (.low (.reg d) .W64) rn (.int64 imm)⟩ =>
+    if imm.toInt = 1 ∧ isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .ORR_i (.low (.reg d) .W32) (regOrZr32 rn) (.int64 1)⟩)
     else none
   | .instr ⟨.W64, .CSINC (.low (.reg d) .W64) rn rm cc⟩ =>
     if isSelfMov32Reg d d2 = true then
@@ -223,15 +271,14 @@ def selfOrrStep? (d1 d2 : Directive) : Option Directive :=
     if isSelfMov32Reg d d2 = true then
       some (.instr ⟨.W32, .CSNEG (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
     else none
-  | .instr ⟨.W64, .ORR_s (.low (.reg d) .W64) (.low .XZR .W64)
-      { reg := rn, amount := amt, shift := .LSL }⟩ =>
-    if amt = 0 then
-      if isSelfMov32Reg d d2 = true then
-        some (.instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (.low .XZR .W32)
-          { reg := regOrZr32 rn, amount := 0, shift := .LSL }⟩)
-      else match selfUbfm64Imms? d d2 with
-        | some imms => some (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn 0 imms⟩)
-        | none => none
+  | .instr ⟨.W64, .ORR_s (.low (.reg d) .W64) rn { reg := rm, amount := amt, shift := .LSL }⟩ =>
+    if 0 ≤ amt.toInt ∧ amt.toInt < 32 ∧ isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩)
+    else if rn = .low .XZR .W64 ∧ amt = 0 then
+      match selfUbfm64Imms? d d2 with
+      | some imms => some (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rm 0 imms⟩)
+      | none => none
     else none
   | .instr ⟨.W64, .MOVZ (.low (.reg d) .W64) (.int64 imm) .LSL0⟩ =>
     if 0 ≤ imm.toInt ∧ imm.toInt < 65536 then
@@ -392,19 +439,32 @@ def addImm64? : Directive → Option (XReg × XReg × Int64)
       (.imm { imm := .int64 imm, shift := .S0 })⟩ => some (rd, rn, imm)
   | _ => none
 
-/-- Match `ADD rd, rb, #imm; STR/LDR t1, [rd]; STR/LDR t2, [rb, #o3]` (`rd ≠ rb`) ->
-`[d1, STP/LDP [rb, #lo]]` by pairing the rebased first access `[rb, #imm]` with `[rb, #o3]`. -/
+/-- Match `ADD rd, rb, #imm` (`rd ≠ rb`) followed by two `STR`/`LDR` ops where one uses `[rd, #o]`
+and the other uses `[rb, #o']` (in either order), rebasing `[rd, #o]` onto `[rb, #(imm + o)]`
+into `[d1, STP/LDP [rb, #lo]]`. -/
 def pairStep3Add? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
-  match addImm64? d1, pairCand? d2 with
-  | some (rd, rb, imm), some (.store w t1 b2 o2) =>
-    if rd ≠ rb ∧ b2 = .low (.reg rd) .W64 ∧ o2 = 0 then
-      (pairStep? (PairCand.store w t1 (.low (.reg rb) .W64) imm).toDir d3).map (d1, ·)
+  match addImm64? d1, pairCand? d2, pairCand? d3 with
+  | some (rd, rb, imm), some c2, some c3 =>
+    if rd ≠ rb then
+      let brd : RegOrSp .W64 := .low (.reg rd) .W64
+      let brb : RegOrSp .W64 := .low (.reg rb) .W64
+      match c2, c3 with
+      | .store w t1 b2 o2, .store w3 t3 b3 o3 =>
+        if b2 = brd then
+          (pairStep? (PairCand.store w t1 brb (imm + o2)).toDir d3).map (d1, ·)
+        else if b3 = brd then
+          (pairStep? d2 (PairCand.store w3 t3 brb (imm + o3)).toDir).map (d1, ·)
+        else none
+      | .load w t1 b2 o2, .load w3 t3 b3 o3 =>
+        if b2 = brd then
+          (pairStep? (PairCand.load w t1 brb (imm + o2)).toDir d3).map (d1, ·)
+        else if b3 = brd ∧ regOrZrConflictsBase t1 brd = false ∧
+            regOrZrConflictsBase t1 brb = false then
+          (pairStep? d2 (PairCand.load w3 t3 brb (imm + o3)).toDir).map (d1, ·)
+        else none
+      | _, _ => none
     else none
-  | some (rd, rb, imm), some (.load w t1 b2 o2) =>
-    if rd ≠ rb ∧ b2 = .low (.reg rd) .W64 ∧ o2 = 0 then
-      (pairStep? (PairCand.load w t1 (.low (.reg rb) .W64) imm).toDir d3).map (d1, ·)
-    else none
-  | _, _ => none
+  | _, _, _ => none
 
 /-- Combined `3 -> 2` peephole matcher (`indexed`, `movImm` hoist, commuting `LDR`/`STR`, and
 `ADD`-rebased pairs). -/
@@ -1126,8 +1186,57 @@ def pairDupUbfmAdd? (orig : List Directive) : Option (List Directive) :=
     | _, _, _ => none
   | _ => none
 
-/-- Unified multi-directive block peephole (`OOB anchor`, `dup ADD_idx CSE`, `dup UBFM+ADD`, or
-`k ≤ 6` window). -/
+/-- Match `[ADD rd1, rb, ri, ext; LDR t1, [rd1, #o1]; ADD rd2, rb, ri, ext; LDR t2, [rd2, #o2]]`
+where `t1` overwrites `rd1` (`rd1 ≠ rb, ri, rd2`, while `rd2` may equal `rb` or `ri`) and
+rebased `[rd2, #o1]` pairs with `[rd2, #o2]` into `LDP` (`4 -> 2`, zero `mov`). -/
+def pairDupAddIdxClob? (orig : List Directive) : Option (List Directive) :=
+  match orig with
+  | [dAdd1, dMem1, dAdd2, dMem2] =>
+    match addIdxExpr? dAdd1, addIdxExpr? dAdd2, pairCand? dMem1, pairCand? dMem2 with
+    | some (rd1, rb1, ri1, z1, a1), some (rd2, rb2, ri2, z2, a2),
+      some (.load w1 t1 cb1 o1), some (.load _ _ cb2 _) =>
+      let b1 : RegOrSp .W64 := .low (.reg rd1) .W64
+      let b2 : RegOrSp .W64 := .low (.reg rd2) .W64
+      if rd1 != rb1 && rd1 != ri1 && rd2 != rd1 &&
+         rb1 == rb2 && ri1 == ri2 && z1 == z2 && a1 == a2 &&
+         cb1 == b1 && cb2 == b2 && regOrZrConflictsBase t1 b1 then
+        (pairStep? (PairCand.load w1 t1 b2 o1).toDir dMem2).map fun dp => [dAdd2, dp]
+      else none
+    | _, _, _, _ => none
+  | _ => none
+
+/-- Match `dAdd1 :: mid ++ [dAdd2, dLast]` (`4 ≤ orig.length ≤ 8`) where `dAdd1` and `dAdd2`
+compute the identical `ADD rd1, rb1, ri1, ext` (`rd1 ≠ rb1, ri1`), no directive in `mid` writes
+`rd1`, `rb1`, or `ri1`, and `dLast` is a pure memory op (`isPurePairMem dLast = true`). Elides
+the redundant `dAdd2`, and fuses `[dMem1, dLast]` into `[dp]` when `mid` ends in a pairable op. -/
+def pairDupAddIdxSame? (orig : List Directive) : Option (List Directive) :=
+  if 4 ≤ orig.length ∧ orig.length ≤ 8 then
+    match orig with
+    | dAdd1 :: rest =>
+      match rest.reverse with
+      | dLast :: dAdd2 :: midRev =>
+        let mid := midRev.reverse
+        match addIdxExpr? dAdd1, addIdxExpr? dAdd2 with
+        | some (rd1, rb1, ri1, z1, a1), some (rd2, rb2, ri2, z2, a2) =>
+          if rd1 != rb1 && rd1 != ri1 && rd1 == rd2 &&
+             rb1 == rb2 && ri1 == ri2 && z1 == z2 && a1 == a2 &&
+             isPurePairMem dLast &&
+             mid.all (fun d => dirNoWriteReg d rd1 && dirNoWriteReg d rb1 &&
+               dirNoWriteReg d ri1) then
+            match midRev with
+            | dMem1 :: preRev =>
+              match pairStep? dMem1 dLast with
+              | some dp => some (dAdd1 :: (preRev.reverse ++ [dp]))
+              | none => some (dAdd1 :: (mid ++ [dLast]))
+            | [] => some (dAdd1 :: (mid ++ [dLast]))
+          else none
+        | _, _ => none
+      | _ => none
+    | [] => none
+  else none
+
+/-- Unified multi-directive block peephole (`OOB anchor`, `dup ADD_idx CSE`/`clob`/`same`,
+`dup UBFM+ADD`, or `k ≤ 6` window). -/
 def pairBlock? (orig : List Directive) : Option (List Directive) :=
   match pairAnchorCluster? orig with
   | some out => some out
@@ -1135,9 +1244,15 @@ def pairBlock? (orig : List Directive) : Option (List Directive) :=
     match pairDupAddIdx? orig with
     | some out => some out
     | none =>
-      match pairDupUbfmAdd? orig with
+      match pairDupAddIdxClob? orig with
       | some out => some out
-      | none => pairWindow? orig
+      | none =>
+        match pairDupAddIdxSame? orig with
+        | some out => some out
+        | none =>
+          match pairDupUbfmAdd? orig with
+          | some out => some out
+          | none => pairWindow? orig
 
 def trimCandRevLen : List Directive → Nat
   | [] => 0
@@ -1163,7 +1278,10 @@ def findDupAddLen (ds : List Directive) : Nat → Option Nat :=
   else let rec go : Nat → Option Nat
     | 0 => none
     | k + 1 => let len := 8 - k
-      if len ≤ n && (pairDupAddIdx? (ds8.take len)).isSome then some len else go k
+      let sl := ds8.take len
+      if len ≤ n &&
+         ((pairDupAddIdx? sl).isSome || (pairDupAddIdxClob? sl).isSome ||
+          (pairDupAddIdxSame? sl).isSome) then some len else go k
     go
 
 def findWindowLen? (ds : List Directive) : Option Nat :=
