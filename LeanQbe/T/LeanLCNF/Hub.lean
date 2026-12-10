@@ -38,6 +38,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.LeanLCNF.Mono.Basic
 public import LeanQbe.T.LeanLCNF.Mono.ExplicitBoxing
 public import LeanQbe.T.LeanLCNF.Mono.ExtractElab

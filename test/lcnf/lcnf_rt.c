@@ -1469,6 +1469,7 @@ void lcnf_rt_init(u64 rt) {
   memset(s, 0, sizeof(*s));
 #ifndef LCNF_TQBE
   memset((void *)(uintptr_t)rt, 0, LCNF_RT_T_BYTES);
+  memset((void *)((uintptr_t)rt + LCNF_HI_EXTRA_OFF), 0, 8 * LCNF_HI_EXTRA_SLOTS);
 #endif
 }
 

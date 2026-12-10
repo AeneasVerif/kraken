@@ -1581,7 +1581,7 @@ theorem spillExtras_track (rt : LArg) :
     ∀ (i : Nat) (args : List (LArg × Ty)), CPS0Track (spillExtras rt i args)
   | _, [] => fun _ _ m _ _ hk => hk m (Nat.le_refl _)
   | i, (a, t) :: rest => fun cfg base m k₁ k₂ hk =>
-    storeAt_track t a rt (rtExtraOff + 8 * i) cfg base m _ _ fun u hu =>
+    storeAt_track t a rt (extraSlotOff i) cfg base m _ _ fun u hu =>
       spillExtras_track rt (i + 1) rest cfg base u k₁ k₂ fun v hv => hk v (Nat.le_trans hu hv)
 
 theorem callFn_track (rt : LArg) (sym : Sym) (args : List (LArg × Ty)) (ret : Ty) :

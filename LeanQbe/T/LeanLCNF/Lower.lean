@@ -30,9 +30,9 @@ Runtime conventions (shared with `test/lcnf/lcnf_rt.c`):
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.LeanLCNF
+
+@[expose] public section
 
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 (LExpr LVar LArg LOp)
@@ -49,6 +49,17 @@ def rtExtraSlots : Nat := 32
 def rtGlobalsOff : Nat := 256
 /-- Number of global once-cells. -/
 def rtGlobalSlots : Nat := 4096
+/-- Offset of overflow `extra_hi[0]` (immediately after `33,688`-byte `LcnfC0FullRt`). -/
+def rtHiExtraOff : Nat := 33688
+/-- Number of overflow `extra_hi` spill slots (parameters `37..292`). -/
+def rtHiExtraSlots : Nat := 256
+/-- Total `extra_args` + `extra_hi` spill capacity (`32 + 256 = 288` spilled arguments). -/
+def rtMaxExtraSlots : Nat := rtExtraSlots + rtHiExtraSlots
+/-- Byte offset in `rt` for extra-argument slot `i`: slots `0..31` sit at `rtExtraOff + 8 * i`
+(`0..248`), while overflow slots `32..` sit at `rtHiExtraOff + 8 * (i - 32)` (`33688..`). -/
+def extraSlotOff (i : Nat) : Nat :=
+  if i < rtExtraSlots then rtExtraOff + 8 * i
+  else rtHiExtraOff + 8 * (i - rtExtraSlots)
 /-- Closure object tag (`LeanClosure`). -/
 def closureTag : Nat := 245
 
@@ -705,5 +716,21 @@ def externPrim (rt : LArg) (name : String) (as : List LArg) (k : LArg → LM LEx
     | some w => uintPrim rt w op as k
     | none => lfail s!"LeanLCNF: unsupported imported callee '{name}'"
   | _ => lfail s!"LeanLCNF: unsupported imported callee '{name}'"
+
+end
+
+public section
+
+/-- Slots `0..31` map identically to `rtExtraOff + 8 * i` (preserving `LcnfC0FullRt` layout). -/
+theorem extraSlotOff_of_lt {i : Nat} (hi : i < rtExtraSlots) :
+    extraSlotOff i = rtExtraOff + 8 * i :=
+  ite_eq_left hi
+
+/-- Overflow slots `32..` map to `rtHiExtraOff + 8 * (i - rtExtraSlots)` (`33688..`). -/
+theorem extraSlotOff_of_ge {i : Nat} (hi : rtExtraSlots ≤ i) :
+    extraSlotOff i = rtHiExtraOff + 8 * (i - rtExtraSlots) :=
+  ite_eq_right (Nat.not_lt_of_ge hi)
+
+end
 
 end LeanQbe.T.LeanLCNF

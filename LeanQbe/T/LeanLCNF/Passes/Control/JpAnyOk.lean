@@ -774,14 +774,14 @@ private theorem spillExtras_cat (rt : LArg) :
     exact CAT0.id
   | i, (a, t) :: rest => by
     conv => arg 1; ext k; unfold spillExtras
-    exact CAT0.comp (storeAt_cat t a rt (rtExtraOff + 8 * i)) (spillExtras_cat rt (i + 1) rest)
+    exact CAT0.comp (storeAt_cat t a rt (extraSlotOff i)) (spillExtras_cat rt (i + 1) rest)
 
 private theorem callFn_anyOk (rt₁ rt₂ : LArg) (sym : Sym)
     {args₁ args₂ : List (LArg × Ty)} (hlen : args₁.length = args₂.length) (ret : Ty)
     {k₁ k₂ : LArg → LM LExpr} (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (callFn rt₁ sym args₁ ret k₁) (callFn rt₂ sym args₂ ret k₂) := by
   unfold callFn; rw [← hlen]
-  by_cases hgt : args₁.length > regArgs + rtExtraSlots
+  by_cases hgt : args₁.length > regArgs + rtMaxExtraSlots
   · simp only [hgt, ↓reduceIte]; exact LMAnyOk.lfail _ _
   · simp only [hgt, ↓reduceIte]
     have hc (rt : LArg) (args : List (LArg × Ty)) :

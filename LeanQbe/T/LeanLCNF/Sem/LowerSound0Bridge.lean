@@ -378,7 +378,9 @@ public theorem loadExtras_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       ⟨(), rfl, by unfold wordsOfTup spilledWords; dsimp only [List.map_nil]; rfl⟩
   | i, t :: ts, k, n, n', e, ρ, J, hrun, hrtLt, hrtEv, hlen, hk => by
     have hi : i < σ.st.extraArgs.length := by simp only [List.length_cons] at hlen; omega
+    have hiSlot : i < rtExtraSlots := by rw [σ.st.extraLen] at hi; exact hi
     have hload := loadVal_extraArgs_bits (w := t.width) hi (lcTy_width_cases t) hm
+    rw [← extraSlotOff_of_lt hiSlot] at hload
     refine loadAt_wp hrun hrtEv hload ?_
     intro lv ek1 ρ1 hlvGe hlvTy hrun1 hlvEv hpres1
     have hrtLt1 : argIdsBelow rtArg (lv.id + 1) := argIdsBelow_mono (by omega) hrtLt

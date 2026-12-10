@@ -55,3 +55,8 @@ LeanQbe.T.LeanLCNF.Sem.Perceus LeanQbe.T.LeanLCNF.Sem.perceus_sound_ho_idx
 LeanQbe.T.LeanLCNF.Sem.Perceus LeanQbe.T.LeanLCNF.Sem.perceus_sound_res_ho
 LeanQbe.T.LeanLCNF.Sem.Perceus LeanQbe.T.LeanLCNF.Sem.perceus_sound_res_ho_idx
 LeanQbe.T.LeanLCNF.Sem.H LeanQbe.T.LeanLCNF.Sem.lowerModuleHo_eq_lowerModule_of_no_closures
+LeanQbe.T.LeanLCNF.Lower LeanQbe.T.LeanLCNF.extraSlotOff_of_lt
+LeanQbe.T.LeanLCNF.Lower LeanQbe.T.LeanLCNF.extraSlotOff_of_ge
+LeanQbe.T.LeanLCNF.Lower1Fast LeanQbe.T.LeanLCNF.lowerModuleFast_eq
+LeanQbe.T.LeanLCNF.Lower1Fast LeanQbe.T.LeanLCNF.lowerModuleHoFast_eq
+LeanQbeTest.T.SelfHostWaveA1Test LeanQbeTest.T.SelfHostWaveA1Test.sh1_wave_a1_test_suite_std3
