@@ -10,9 +10,16 @@ import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.SlotAlloc
 import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.IrPrepass
+import LeanQbe.T.FastInterp.IrPrepassLemmas
+import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.MemSoaKernel
 import LeanQbe.T.FastInterp.MemSoaKernelLemmas
+import LeanQbe.T.FastInterp.Pack64
+import LeanQbe.T.FastInterp.Pack64StdKernel
+import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
+import LeanQbe.T.FastInterp.Pack64VM
+import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.Examples.FastInterp.SolverFiPrepass
 import LeanQbe.T.Examples.Arisca.Src.Module
 import LeanQbe.T.Examples.UnionFindProg
@@ -22,10 +29,16 @@ meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.SlotAlloc
+meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.IrPrepass
+meta import LeanQbe.T.FastInterp.IrPrepassLemmas
 meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.MemSoaKernel
+meta import LeanQbe.T.FastInterp.Pack64
+meta import LeanQbe.T.FastInterp.Pack64StdKernel
+meta import LeanQbe.T.FastInterp.Pack64VM
+meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.Examples.FastInterp.SolverFiPrepass
 meta import LeanQbe.T.Examples.Arisca.Src.Module
 meta import LeanQbe.T.Examples.UnionFindProg
@@ -76,6 +89,7 @@ open LeanQbeTest.T.Common.MemFixtures
 #assert_std3 LeanQbe.T.FastInterp.checkMemSoaSideTable_sound
 #assert_std3 LeanQbe.T.FastInterp.soaTargetByte_at_src
 #assert_std3 LeanQbe.T.FastInterp.soaTargetByte_zeros
+#assert_std3 LeanQbe.T.FastInterp.checkStdKernelWord_memSoa
 
 /-- info:
 'LeanQbe.T.FastInterp.runMemCpyU_size' depends on axioms:
@@ -125,6 +139,34 @@ open LeanQbeTest.T.Common.MemFixtures
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.checkMemSoaAt_vmStepSafe_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.checkStdKernelWord_memSoa' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.checkStdKernelWord_memSoa
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbStd_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbStd_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackStdMemSoaK' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackStdMemSoaK
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbStdK_spec' depends on axioms:
+[propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbStdK_spec
 
 /-! ## 2. Compilation & Differential Parity Helpers -/
 
@@ -534,5 +576,151 @@ private def negMismatchedDstIdxProg : Prog :=
   let (fi, d) := validEntries[0]!
   !checkMemSoaSideTable synthUnrot2Prog #[(fi, { d with idx32 := true })] &&
   !checkMemSoaSideTable synthUnrot2Prog #[(fi + 1, d)]
+
+/-! ## 5. `Pack64` Opcode `130` (`subop = 10`) Wiring, `.p64` Codec & `runFastInterpPackedRc` -/
+
+private def sampleSoaStdEntries : Array StdKernelEntry :=
+  let sA : SoaStreamDesc :=
+    { width := .w1
+      src := { sBase := 2, sOff? := none, off32 := false, disp := 0 }
+      dst := { sBase := 3, sOff? := some 4, off32 := true, disp := 16 } }
+  let sB : SoaStreamDesc :=
+    { width := .w4
+      src := { sBase := 5, sOff? := some 6, off32 := false, disp := 8 }
+      dst := { sBase := 7, sOff? := none, off32 := false, disp := 24 } }
+  let sC : SoaStreamDesc :=
+    { width := .w8
+      src := { sBase := 8, sOff? := none, off32 := false, disp := 0 }
+      dst := { sBase := 9, sOff? := none, off32 := false, disp := 64 } }
+  let sD : SoaStreamDesc :=
+    { width := .w8
+      src := { sBase := 10, sOff? := some 11, off32 := true, disp := 128 }
+      dst := { sBase := 12, sOff? := none, off32 := false, disp := 0 } }
+  #[
+    ⟨24, .memSoa {
+      s0 := sA, s1 := sB, s2? := none, s3? := none
+      sIdx := 0, sDstIdx? := none, lim := .imm 128
+      inclusive := true, idx32 := false, isRotated := false
+      headerOff := 4, bodyOff := 5, exitOff := 12 }⟩,
+    ⟨24, .memSoa {
+      s0 := sA, s1 := sB, s2? := some sC, s3? := none
+      sIdx := 1, sDstIdx? := some 2, lim := .slot 3
+      inclusive := false, idx32 := true, isRotated := true
+      headerOff := 10, bodyOff := 10, exitOff := 22 }⟩,
+    ⟨24, .memSoa {
+      s0 := sB, s1 := sC, s2? := some sC, s3? := some sD
+      sIdx := 2, sDstIdx? := some 0, lim := .slot 8
+      inclusive := false, idx32 := true, isRotated := true
+      headerOff := 194, bodyOff := 194, exitOff := 213 }⟩
+  ]
+
+private def codecRoundtripOk (xs : Array StdKernelEntry) : Bool :=
+  let singleOk := xs.all fun e =>
+    let ba := packStdKernelFlat e
+    match decodeStdKernelEntry ba 0 with
+    | some (e', oEnd) => e' == e && oEnd == ba.size
+    | none => false
+  let blob := xs.foldl encodeStdKernelEntry ByteArray.empty
+  let batchOk := match decodeStdKernelsLoop blob xs.size 0 0 #[] with
+    | some (ys, oEnd) => ys == xs && oEnd == blob.size
+    | none => false
+  singleOk && batchOk
+
+-- 5a. Flat LE `.p64` codec roundtrip across 2/3/4-stream `MemSoaDesc` variants (`subop = 10`)
+#guard codecRoundtripOk sampleSoaStdEntries
+
+private def u32BytesLE (w : UInt32) : List UInt8 :=
+  [ w.toUInt8, (w >>> 8).toUInt8, (w >>> 16).toUInt8, (w >>> 24).toUInt8 ]
+
+private def mul2AigBA : ByteArray :=
+  ByteArray.mk #[
+    97, 105, 103, 32, 49, 52, 32, 52, 32, 48, 32, 52, 32, 49, 48, 10,
+    49, 48, 10, 50, 50, 10, 50, 56, 10, 50, 52, 10,
+    4, 4, 4, 6, 8, 2, 8, 4, 4, 2, 5, 2, 1, 2, 6, 2, 7, 2, 1, 2
+  ]
+
+private def mul2ArtBA : ByteArray :=
+  ByteArray.mk (([ 0x31545241, 1, 0, 4, 4, 12, 6, 0, 6, 62
+    , 2, 4, 6, 8, 10, 12, 14, 16, 18, 22, 24, 28
+    , 0, 1, 2, 3, 8, 18, 22, 20
+    , 1, 4, 0, 4, 1, 5, 0, 6, 1, 6, 2, 4, 1, 7, 2, 6
+    , 6, 8, 9, 10, 12, 6, 10, 11, 14, 16
+    , 22, 18, 14, 12, 10, 8 ] : List UInt32).flatMap u32BytesLE).toArray
+
+-- 5b. Live RB64 `packProg` on Arisca `ariscaFiPlan`: `fn[24]` (`ar_merge_products`) emits
+-- `op 130` (`subop = 10`) in `pp.stdKernels` & `pp.words`, `.p64` codec roundtrips, and
+-- `checkPacked` rejects tampered `.memSoa` descriptors.
+#guard
+  match compileRB64Plan ariscaFiPlan ariscaFiMod with
+  | none => false
+  | some P =>
+    let pp := packProg P
+    checkPacked P pp &&
+    codecRoundtripOk pp.stdKernels &&
+    match pp.stdKernels.findIdx? (fun e => e.desc.subop == stdSubMemSoa) with
+    | none => false
+    | some kIdx =>
+      if h : kIdx < pp.stdKernels.size then
+        let ent := pp.stdKernels[kIdx]
+        match ent.desc, P.fns[ent.fnIdx.toNat]? with
+        | .memSoa d, some fn =>
+          let pc := fn.entry.toNat + d.headerOff
+          let wOp := pp.words.get! (pc * 8)
+          let wSub := pp.words.get! (pc * 8 + 1)
+          let wIdx := (pp.words.get! (pc * 8 + 2)).toNat +
+            (pp.words.get! (pc * 8 + 3)).toNat * 256
+          let bad := { pp with
+            stdKernels := pp.stdKernels.set kIdx ⟨ent.fnIdx, .memSoa { d with idx32 := !d.idx32 }⟩ h
+          }
+          P.fnNames[ent.fnIdx.toNat]? == some "ar_merge_products" &&
+          checkAriscaMergeDescShape ent.fnIdx.toNat d &&
+          wOp == stdKernelOpcode && wSub == stdSubMemSoa && wIdx == kIdx &&
+          !(checkPacked P bad)
+        | _, _ => false
+      else false
+
+-- 5c. End-to-end `Verified6` (`ariscaFiPlan` + `V.pack64`) execution & `.p64` roundtrip test:
+-- confirms Arisca `fn[24]` (`ar_merge_products`) emits `op 130` (`subop = 10`) in
+-- `V.pack64.stdKernels`, `.p64` deserialized `pp2` passes `checkPacked`, and
+-- `runFastInterpPackedRc` / `runFastInterpPackedWith` execute bit-identically to
+-- `runFastInterpRc` / `runFastInterpWith` (`rc = 20`)!
+#guard
+  match hc : FastInterp.compilePar (fiPrepassPar ariscaFiPlan ariscaFiMod) with
+  | .error _ => false
+  | .ok _ =>
+    let V0 := Verified6.ofPrepassPar ariscaFiPlan ariscaFiMod_moduleOk ariscaFiMod_externs
+      ariscaFiMod_entry_mem ariscaFi_spec6At (hc := hc)
+    let V := V0.slotAlloc.fuse
+    let pp := V.pack64
+    let soaOk := match pp.stdKernels.findIdx? (fun e => e.desc.subop == stdSubMemSoa) with
+      | none => false
+      | some kIdx =>
+        let ent := pp.stdKernels[kIdx]!
+        match ent.desc, V.P.fns[ent.fnIdx.toNat]? with
+        | .memSoa d, some fn =>
+          let pc := fn.entry.toNat + d.headerOff
+          V.P.fnNames[ent.fnIdx.toNat]? == some "ar_merge_products" &&
+          checkAriscaMergeDescShape ent.fnIdx.toNat d &&
+          pp.words.get! (pc * 8) == stdKernelOpcode &&
+          pp.words.get! (pc * 8 + 1) == stdSubMemSoa
+        | _, _ => false
+    let blob := pp.stdKernels.foldl encodeStdKernelEntry ByteArray.empty
+    let p64Ok := match decodeStdKernelsLoop blob pp.stdKernels.size 0 0 #[] with
+      | some (ks2, oEnd) =>
+        oEnd == blob.size && ks2 == pp.stdKernels &&
+        checkPacked V.P { pp with stdKernels := ks2 }
+      | none => false
+    let bs1 := ariscaFiInput1 mul2AigBA
+    let bs2 := mul2ArtBA
+    if hFit : bs1.size + bs2.size + 16384 < USize.size then
+      let rcRef := runFastInterpRc V bs1 bs2 16384 trivial hFit
+      let rcPack := runFastInterpPackedRc V pp bs1 bs2 16384 trivial hFit
+      let memParity :=
+        runFastInterpWith V bs1 bs2 16384 trivial hFit fun rRef memRef =>
+          runFastInterpPackedWith V pp bs1 bs2 16384 trivial hFit fun rPk memPk =>
+            rPk == rRef && memPk == memRef
+      checkPacked V.P pp && soaOk && p64Ok &&
+      rcPack == rcRef && rcPack == 20 && memParity
+    else false
 
 end LeanQbeTest.T.FastInterpMemSoaKernelTest

@@ -91,9 +91,11 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Core.Slot",
     "LeanQbe.T.FastInterp.Pack64Closure",
     "LeanQbe.T.FastInterp.Pack64StdKernel",
+    "LeanQbe.T.FastInterp.Pack64StdKernelCodec",
     "LeanQbe.T.FastInterp.Pack64StdKernelIndExt",
     "LeanQbe.T.FastInterp.MemKernel",
     "LeanQbe.T.FastInterp.MemKernelLin",
+    "LeanQbe.T.FastInterp.MemSoaKernel",
     "LeanQbe.T.FastInterp.LimbAddKernel",
     "LeanQbe.T.FastInterp.ScanKernel",
     "LeanQbe.T.FastInterp.ScanKernelLin",
@@ -923,6 +925,7 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
     ",\\"sort_shift_kernels\\":" ++ toString (countSubop pp.stdKernels 7) ++
     ",\\"float64_kernels\\":" ++ toString (countSubop pp.stdKernels 8) ++
     ",\\"add_mul_kernels\\":" ++ toString (countSubop pp.stdKernels 9) ++
+    ",\\"mem_soa_kernels\\":" ++ toString (countSubop pp.stdKernels 10) ++
     ",\\"superop_count\\":" ++ toString wc.superTotal ++
     ",\\"superop_chain_count\\":" ++ toString wc.superChain ++
     ",\\"superop_skipdead_count\\":" ++ toString wc.superSkipDead ++

@@ -680,6 +680,44 @@ Isolated from other subops so `CallBank` fields are only unpacked on `float64` c
       (fun hi' mem' h1 h2 _ => kCold hi' mem' h1 h2)
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
+/-- Zero-alloc 6-arg CPS handler for `.memSoa` (`opcode 130`, `subop = 10`: `2..4`-stream SoA
+counted `memcpy` loops, `0` RC churn on `ent.desc`, `0` heap allocs). -/
+@[expose, specialize, noinline] public def stepPackStdMemSoaK
+    (env : PackEnv) (w : ByteArray) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (inv : PackLoopInv env w pcByte hi mem bank)
+    (hOpEx : ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = stdKernelOpcode)
+    (k : (env' : PackEnv) → (w' : ByteArray) → (pcByte' : USize) →
+      (hi' mem' : ByteArray) → (bank' : CallBank) →
+      (inv' : PackLoopInv env' w' pcByte' hi' mem' bank') →
+      PackLoopLt ⟨env', w', pcByte', hi', mem', bank', inv'⟩
+        ⟨env, w, pcByte, hi, mem, bank, inv⟩ →
+      List UInt64 × ByteArray) : List UInt64 × ByteArray :=
+  have hp := packLoopInv_props inv
+  let kIdxU := (pfn23 w pcByte hOpEx.1 hp.2.2.2.1).toUSize
+  have hk := stepPackStd_hk inv hOpEx.2
+  let ent := env.stdKernels.uget kIdxU hk
+  have hfn := stepPackStd_hfn inv hOpEx.2 hk
+  let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
+  let kCold (hi' mem' : ByteArray) (h1 : hi' = hi) (h2 : mem' = mem) :
+      List UInt64 × ByteArray :=
+    stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k
+  let kOk (exitOffU : USize) (hi' mem' : ByteArray)
+      (hOk : ∃ ex, exitOffU = USize.ofNat ex ∧
+        execStdKernelHi ent.desc hi mem hp.2.1 = .ok ex hi' mem') :
+      List UInt64 × ByteArray :=
+    stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
+      exitOffU hi' mem' hOk k
+  match hdesc : ent.desc with
+  | .memSoa d =>
+    execMemSoaHiCPS d hi mem hp.2.1
+      (fun hi' mem' h =>
+        kOk (USize.ofNat d.exitOff) hi' mem'
+          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, h]⟩)
+      (fun hi' mem' h =>
+        have hEq := execMemSoaHi_fallback_eq h
+        kCold hi' mem' hEq.1 hEq.2)
+  | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
+
 /-- Zero-alloc 6-arg CPS handler for `.sortShift`, `.limbAdd`, and `.memBit`. -/
 @[expose, specialize, noinline] public def stepPackStdMiscK
     (env : PackEnv) (w : ByteArray) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
@@ -738,8 +776,8 @@ Isolated from other subops so `CallBank` fields are only unpacked on `float64` c
 /-- Zero-alloc 6-arg CPS dispatcher for `StdKernel` (`opcode 130`).
 Zero-chase `pb1` byte switch sibling-tail-calling per-subop 6-arg CPS handlers (`stepPackStdMemK`,
 `stepPackStdScanK`, `stepPackStdLeb128K`, `stepPackStdIndScanK`, `stepPackStdFloat64K`,
-`stepPackStdAddMulK`, `stepPackStdMiscK`, `stepPackStdColdK`) with `0` `env.stdKernels` lookups
-in the router (`O(1)` stack depth, `0` `BankOut`/`KernelLinOut` allocations). -/
+`stepPackStdAddMulK`, `stepPackStdMemSoaK`, `stepPackStdMiscK`, `stepPackStdColdK`) with `0`
+`env.stdKernels` lookups in the router (`O(1)` stack depth, `0` `BankOut`/`KernelLinOut` allocs). -/
 @[expose, specialize, noinline] public def stepPackLimbStdK
     (env : PackEnv) (w : ByteArray) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (inv : PackLoopInv env w pcByte hi mem bank)
@@ -758,6 +796,7 @@ in the router (`O(1)` stack depth, `0` `BankOut`/`KernelLinOut` allocations). -/
   | 6 => stepPackStdIndScanK env w pcByte hi mem bank inv hOpEx k
   | 8 => stepPackStdFloat64K env w pcByte hi mem bank inv hOpEx k
   | 9 => stepPackStdAddMulK env w pcByte hi mem bank inv hOpEx k
+  | 10 => stepPackStdMemSoaK env w pcByte hi mem bank inv hOpEx k
   | 1 | 4 | 7 => stepPackStdMiscK env w pcByte hi mem bank inv hOpEx k
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
@@ -1118,6 +1157,18 @@ public theorem stepPackLimbStdK_spec
         (fun hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
           ⟨d.exitOff, rfl, by rw [hdesc, execStdKernelHi_addMul_eq, hrun]⟩))
         (fun _ => hColdKEq hi mem rfl rfl)
+    · exact hColdK
+  · -- subop 10: memSoa
+    unfold stepPackStdMemSoaK; dsimp only
+    split
+    · next d hdesc =>
+      rw [execMemSoaHiCPS_eq]
+      exact (hDispUnit (execMemSoaHi d hi mem hp.2.1) _ _
+        (fun hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩))
+        (fun hi' mem' hrun =>
+          have hEq := execMemSoaHi_fallback_eq hrun
+          hColdKEq hi' mem' hEq.1 hEq.2)).2
     · exact hColdK
   · -- subop 1: limbAdd
     exact hMiscSpec

@@ -925,6 +925,7 @@ def stdKernelSpan : StdKernelDesc → Option (Nat × Nat × Nat)
       max (max d.headerOff d.breakOff) d.endOff)
   | .sortShift d =>
     some (d.headerOff, min d.headerOff d.exitOff, max (d.headerOff + 11) d.exitOff)
+  | .memSoa _ => none
   | .float64 _ => none
 
 /-- Compute per-function protection masks for all already-recognized macro-kernels in `P`,
