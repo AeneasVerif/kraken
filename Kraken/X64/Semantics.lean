@@ -848,11 +848,11 @@ match i with
   | .subps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp 32 (sseBinOp (· - ·)) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· - ·)) b a) p next))
   | .addps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp 32 (sseBinOp (· + ·)) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· + ·)) b a) p next))
   -- Legacy SSE memory operands must be 16-byte aligned, except for `movdqu`.
   | .movdqu dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
   | .movdqa dst src =>
@@ -861,7 +861,7 @@ match i with
   | .paddd dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp 32 (· + ·) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (· + ·) b a) p next))
   | .pshufb dst src =>
     src.interp s p (checkAlign := true) (fun m s =>
     dst.interp s p (fun a s =>
@@ -903,15 +903,15 @@ match i with
   | .vpaddd dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.packedBinOp 32 (· + ·) a b) p next))
+      s.setAvx dst (BitVec.packedBinOp .W32 (· + ·) a b) p next))
   | .vprord dst src imm =>
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % 32
-      s.setAvx dst (a.mapLanes 32 (·.rotateRight count)) p next)
+      s.setAvx dst (a.mapLanes .W32 (·.rotateRight count)) p next)
   | .vpsrld dst src imm =>
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat
-      s.setAvx dst (a.mapLanes 32 (fun x => if count < 32 then x >>> count else 0#32)) p next)
+      s.setAvx dst (a.mapLanes .W32 (fun x => if count < 32 then x >>> count else 0#32)) p next)
   | .vpternlogd dst src2 src3 imm =>
     src3.interp s p (fun c s =>
     src2.interp s p (fun b s =>
