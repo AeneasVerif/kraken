@@ -1219,6 +1219,12 @@ public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Spec
 public import LeanQbe.T.Examples.FiatCrypto.WideMath.P384Curve448Math
 public import LeanQbe.T.Examples.FlatMatElab
 public import LeanQbe.T.Examples.Flint.Build.Arf.Flat
+public import LeanQbe.T.Examples.Flint.Proofs.AcbArith
+public import LeanQbe.T.Examples.Flint.Proofs.AcbCore
+public import LeanQbe.T.Examples.Flint.Proofs.AcbKit
+public import LeanQbe.T.Examples.Flint.Proofs.AcbMath
+public import LeanQbe.T.Examples.Flint.Proofs.AcbPolar
+public import LeanQbe.T.Examples.Flint.Proofs.AcbTrans
 public import LeanQbe.T.Examples.Flint.Proofs.ArfConv
 public import LeanQbe.T.Examples.Flint.Proofs.ArfCore
 public import LeanQbe.T.Examples.Flint.Proofs.ArfMath
@@ -1275,8 +1281,11 @@ public import LeanQbe.T.Examples.Flint.Ref.Ca
 public import LeanQbe.T.Examples.Flint.Ref.Poly
 public import LeanQbe.T.Examples.Flint.Ref.Real
 public import LeanQbe.T.Examples.Flint.Ref.UlongExtras
+public import LeanQbe.T.Examples.Flint.Spec.AcbFull
 public import LeanQbe.T.Examples.Flint.Spec.Arb
+public import LeanQbe.T.Examples.Flint.Spec.ArbFull
 public import LeanQbe.T.Examples.Flint.Spec.Arf
+public import LeanQbe.T.Examples.Flint.Spec.ArfOom
 public import LeanQbe.T.Examples.Flint.Spec.BigNumOom
 public import LeanQbe.T.Examples.Flint.Spec.Ca
 public import LeanQbe.T.Examples.Flint.Spec.CaCert
