@@ -738,7 +738,7 @@ def compileProgram (prog : Program) (symOf : FnName → Sym := defaultFnSym) :
   | none => none
   | some sigs =>
       (prog.functions.entries.mapM fun (nm, fn) => compileFunc sigs (symOf nm) fn).map
-        fun fns => ⟨fns, [], []⟩
+        fun fns => ⟨fns, [], [], []⟩
 
 end
 

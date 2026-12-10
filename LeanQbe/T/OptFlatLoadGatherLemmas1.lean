@@ -251,6 +251,9 @@ private theorem loadGatherSweepFlat_wfCheck {rs : List Ty} :
     | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
       exact fallback .leaf
+  | .roAddr _ k, Γ, _, _, inD, _, _, _, _, _, he, _, hwf =>
+    loadGatherSweepFlat_wfCheck k (he.cons_fresh i64)
+      (GatherMapWf.empty (i64 :: Γ) (inD + 1)) hwf
   | .load t a k, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, hgm, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     dsimp only [loadGatherSweepFlat]
@@ -268,6 +271,13 @@ private theorem loadGatherSweepFlat_wfCheck {rs : List Ty} :
     dsimp only [loadGatherSweepFlat]
     simp only [TFlat.wfCheck, Bool.and_eq_true]
     exact ⟨checkArgs_remapArgs he args hwf.1,
+      loadGatherSweepFlat_wfCheck k (he.pushTypes bs)
+        (GatherMapWf.empty (LeanQbe.T.pushTypes bs Γ) (inD + bs.length)) hwf.2⟩
+  | .callTable tbl bs idx args k, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, _, hwf => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    dsimp only [loadGatherSweepFlat]
+    simp only [TFlat.wfCheck, Bool.and_eq_true]
+    exact ⟨⟨checkArg_remapArg he idx hwf.1.1, checkArgs_remapArgs he args hwf.1.2⟩,
       loadGatherSweepFlat_wfCheck k (he.pushTypes bs)
         (GatherMapWf.empty (LeanQbe.T.pushTypes bs Γ) (inD + bs.length)) hwf.2⟩
   | .jnz c t e, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, _, hwf => by
@@ -340,9 +350,12 @@ private theorem loadGatherSweepFlat_callsOkTF {allowed : List SigEntry} {exits :
     | leaf | node1 _ | node2 _ _ | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
       exact loadGatherSweepFlat_callsOkTF k hc
+  | .roAddr _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .load _ _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .store _ _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .call _ _ _ k, _, _, _, _, _, _, hc =>
+    ⟨hc.1, loadGatherSweepFlat_callsOkTF k hc.2⟩
+  | .callTable _ _ _ _ k, _, _, _, _, _, _, hc =>
     ⟨hc.1, loadGatherSweepFlat_callsOkTF k hc.2⟩
   | .jnz _ t e, _, _, _, _, _, _, hc =>
     ⟨loadGatherSweepFlat_callsOkTF t hc.1, loadGatherSweepFlat_callsOkTF e hc.2⟩
@@ -596,6 +609,8 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
     | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
       exact fallback .leaf
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
+    dsimp only [loadGatherSweepFlat, denote, wp]; rfl
   | .load t a k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
       he, hΔ, hρ, hm, hgmWf, hwf, m, hgm => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
@@ -632,6 +647,21 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
           loadGatherSweepFlat_wp k (he.pushTup r) hΔ (hρ.pushTup r) (hm.upd_fupdTup r)
             (GatherMapWf.empty (LeanQbe.T.pushTypes bs Γ) (inD + bs.length)) hwf.2 m'
             (GatherMapOk.empty (fupdTup ρ inD r) m' (inD + bs.length))
+  | .callTable tbl bs idx args k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
+      he, hΔ, hρ, hm, _, hwf, m, _ => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨iv, hdi1, hdi2⟩ := denoteArg_remapArg he idx hwf.1.1
+    obtain ⟨avs, hda1, hda2⟩ := denoteArgs_remapArgs he args hwf.1.2
+    dsimp only [loadGatherSweepFlat, denote]
+    rw [hdi1, hdi2, hda1, hda2]
+    dsimp only [wp]
+    exact exists_congr fun f => and_congr_right fun _ =>
+      exists_congr fun P => exists_congr fun E =>
+        and_congr_right fun _ => and_congr_left fun _ =>
+          forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
+            loadGatherSweepFlat_wp k (he.pushTup r) hΔ (hρ.pushTup r) (hm.upd_fupdTup r)
+              (GatherMapWf.empty (LeanQbe.T.pushTypes bs Γ) (inD + bs.length)) hwf.2 m'
+              (GatherMapOk.empty (fupdTup ρ inD r) m' (inD + bs.length))
   | .jnz c t e, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
       he, hΔ, hρ, hm, _, hwf, m, _ => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf

@@ -24,16 +24,16 @@ open LeanQbe.T.Notation
 
 /-! ## Module Definitions and Sanity Checks -/
 
-def tracerModule  : Module := ⟨[tracer], [], []⟩
-def ifelseModule  : Module := ⟨[ifelse], [], []⟩
-def sumtoModule   : Module := ⟨[sumto], [], []⟩
-def evenoddModule : Module := ⟨[evenodd], [], []⟩
-def nestedModule  : Module := ⟨[nested], [], []⟩
-def swapModule    : Module := ⟨[swap], [], []⟩
-def spill10Module : Module := ⟨[spill10], [], []⟩
-def callincModule : Module := ⟨[inc, callinc], [], []⟩
-def twiceModule   : Module := ⟨[check, twice], [], ["fail"]⟩
-def sumcallModule : Module := ⟨[inc, sumcall], [], []⟩
+def tracerModule  : Module := ⟨[tracer], [], [], []⟩
+def ifelseModule  : Module := ⟨[ifelse], [], [], []⟩
+def sumtoModule   : Module := ⟨[sumto], [], [], []⟩
+def evenoddModule : Module := ⟨[evenodd], [], [], []⟩
+def nestedModule  : Module := ⟨[nested], [], [], []⟩
+def swapModule    : Module := ⟨[swap], [], [], []⟩
+def spill10Module : Module := ⟨[spill10], [], [], []⟩
+def callincModule : Module := ⟨[inc, callinc], [], [], []⟩
+def twiceModule   : Module := ⟨[check, twice], [], ["fail"], []⟩
+def sumcallModule : Module := ⟨[inc, sumcall], [], [], []⟩
 
 /-- All 7 single-function scalar litmus modules. -/
 def allSingleModules : List Module :=

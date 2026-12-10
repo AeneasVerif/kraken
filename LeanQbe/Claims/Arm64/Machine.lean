@@ -12,9 +12,9 @@ public import LeanQbe.T.Arm64.Targ
 Arch-specific `KeyDefinitions` for the Kraken AArch64 omnisemantic machine model and AAPCS64 ABI
 adapter (`armMach`, `armFrame`, `armFramePreds`, `armTarget`):
 1. **Kraken AArch64 step & effects (`step1`, `Effects.All`, `Host.exe`)**: Restates via
-   `rfl` / `Iff.rfl` that every machine fault (`unimplemented`, `unaligned_sp`, `nonmem_load`,
-   `nonmem_store`) evaluates to `False`, `undefined` universally quantifies over all
-   nondeterministic values, and memory/exec access checks are no-ops.
+   `rfl` / `Iff.rfl` that every machine fault (`unimplemented`, `gp_unaligned`, `divide_error`,
+   `unaligned_sp`, `nonmem_load`, `nonmem_store`) evaluates to `False`, `undefined` universally
+   quantifies over all nondeterministic values, and memory/exec access checks are no-ops.
 2. **AAPCS64 calling convention (`ArgsIn`, `RetsIn`, `Restored`, `Entry`, `Exit`)**:
    - `argRegs = [X0..X7]`, `retRegs = [X0..X7]` (multi-value return bank matching `armFrame`),
      `calleeSaved = [X19..X29]`, `raRegs = [X30]`, `sp = SP`, `raBytes = 0`;
@@ -68,6 +68,12 @@ theorem Effects.All_done_def (post : MachineState → Prop) (a : MachineState) :
 /-- `Effects.All`: every AArch64 machine fault evaluates strictly to `False`. -/
 theorem Effects.All_unimplemented_def (post : MachineState → Prop) (msg : String) :
     Kraken.Effects.All post (.unimplemented msg : Effects) ↔ False := Iff.rfl
+
+theorem Effects.All_gp_unaligned_def (post : MachineState → Prop) (a : BitVec 64) (w : Nat) :
+    Kraken.Effects.All post (.gp_unaligned a w) ↔ False := Iff.rfl
+
+theorem Effects.All_divide_error_def (post : MachineState → Prop) :
+    Kraken.Effects.All post (.divide_error : Effects) ↔ False := Iff.rfl
 
 theorem Effects.All_unaligned_sp_def (post : MachineState → Prop) (sp : BitVec 64) :
     Kraken.Effects.All post (.unaligned_sp sp) ↔ False := Iff.rfl

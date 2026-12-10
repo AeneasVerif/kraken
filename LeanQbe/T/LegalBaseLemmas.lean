@@ -359,7 +359,11 @@ theorem isLegal_let_op2_normal (target : LegalTarget) {Γ : List (Ty × VarKind)
   | _, _, .mkpair _ _ | _, _, .unpair _ _
   | _, _, .bitcast _ _ _ | _, _, .shufd _ _ | _, _, .shufb _
   | _, _, .alignr _ _ | _, _, .blendw _ _ | _, _, .sha256rnds2
-  | _, _, .sha256msg1 | _, _, .sha256msg2 | _, _, .fadd _ | _, _, .fsub _
+  | _, _, .sha256msg1 | _, _, .sha256msg2
+  | _, _, .pcmpMask _ _ | _, _, .vmovemask _ | _, _, .splat _ _
+  | _, _, .insertLane _ _ _ | _, _, .extractLane _ _ _
+  | _, _, .perm128 _ _ | _, _, .permd _ _
+  | _, _, .fadd _ | _, _, .fsub _
   | _, _, .fmul _ | _, _, .fdiv _ | _, _, .ffma _ | _, _, .fsqrt _
   | _, _, .fneg _ | _, _, .fabs _ | _, _, .fcmp _ _ _ _
   | _, _, .fptoui _ _ | _, _, .fptosi _ _ | _, _, .uitofp _ _
@@ -371,12 +375,57 @@ theorem supportsTy_mask (target : LegalTarget) : ∀ (t : Ty), target.supportsTy
   | .pair a b => by
       simp [LegalTarget.supportsTy, supportsTy_mask target a, supportsTy_mask target b]
 
-theorem legalBlocks_get (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+theorem legalBlocks_get (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    {allowTables : Bool} :
     {sig : List (List Ty)} → (bs : Blocks (LVar target V) (LLab target L) rs sig) →
     {ts : List Ty} → (i : Member ts sig) → (xs : Tup V (target.legalSig ts)) →
-    (legalBlocks target bs).get (Member.map target.legalSig i) xs =
-      legalExpr target (bs.get i (splitParams target ts xs))
+    (legalBlocks target bs allowTables).get (Member.map target.legalSig i) xs =
+      legalExpr target (bs.get i (splitParams target ts xs)) allowTables
   | _ :: _, .cons _ _, _, .here, _ => rfl
   | _ :: _, .cons _ bs, _, .there i, xs => legalBlocks_get target bs i xs
+
+mutual
+theorem TFlat.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs : List Ty} :
+    ∀ (tf : TFlat rs), tf.supportsSource target = true → tf.supportsSourceTables target = true
+  | .let_ _ k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
+  | .roAddr _ k, h => k.supportsSourceTables_of_supportsSource target h
+  | .load _ _ k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
+  | .store _ _ k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
+  | .call _ _ _ k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
+  | .callTable _ _ _ _ _, h => by simp [TFlat.supportsSource] at h
+  | .jnz _ t e, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨t.supportsSourceTables_of_supportsSource target h.1,
+      e.supportsSourceTables_of_supportsSource target h.2⟩
+  | .jump _ _, h | .ret _, h | .exit _ _, h => h
+  | .hlt, _ => rfl
+  | .group bodies k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1, bodies.supportsSourceTables_of_supportsSource target h.1.2⟩,
+      k.supportsSourceTables_of_supportsSource target h.2⟩
+
+theorem TBlocks.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig),
+      bs.supportsSource target = true → bs.supportsSourceTables target = true
+  | _, .nil, _ => rfl
+  | _, .cons b bs, h => by
+    simp only [TBlocks.supportsSource, TBlocks.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1, b.supportsSourceTables_of_supportsSource target h.1.2⟩,
+      bs.supportsSourceTables_of_supportsSource target h.2⟩
+end
+
+theorem Func.supportsSourceTables_of_supportsSource (target : LegalTarget) {as rs : List Ty}
+    {f : Func as rs} (h : f.supportsSource target = true) :
+    f.supportsSourceTables target = true := by
+  simp only [Func.supportsSource, Func.supportsSourceTables, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, TFlat.supportsSourceTables_of_supportsSource target _ h.2⟩
 
 end LeanQbe.T

@@ -78,9 +78,11 @@ mutual
 /-- Collect callee symbols of all `.call` sites in `Expr` in exact DFS preorder. -/
 def exprCallSyms {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → List Sym
   | .let_ _ k => exprCallSyms (k (Tup.units _))
+  | .roAddr _ k => exprCallSyms (k ())
   | .load _ _ k => exprCallSyms (k ())
   | .store _ _ k => exprCallSyms k
   | .call f (bs := bs) _ k => f :: exprCallSyms (k (Tup.units bs))
+  | .callTable _ (bs := bs) _ _ k => exprCallSyms (k (Tup.units bs))
   | .jnz _ t e => exprCallSyms t ++ exprCallSyms e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => []
   | .group (sig := sig) bodies k =>
@@ -103,6 +105,7 @@ returning the tree and any unconsumed trailing decisions. -/
 def splitSiteExpr {rs : List Ty} (ds : List (Option Sym)) :
     Expr (fun _ => Unit) (fun _ => Unit) rs → SiteTree × List (Option Sym)
   | .let_ _ k => splitSiteExpr ds (k (Tup.units _))
+  | .roAddr _ k => splitSiteExpr ds (k ())
   | .load _ _ k => splitSiteExpr ds (k ())
   | .store _ _ k => splitSiteExpr ds k
   | .call _ (bs := bs) _ k =>
@@ -111,6 +114,7 @@ def splitSiteExpr {rs : List Ty} (ds : List (Option Sym)) :
       | d :: rest =>
           let (tk, ds') := splitSiteExpr rest (k (Tup.units bs))
           (.call d tk, ds')
+  | .callTable _ (bs := bs) _ _ k => splitSiteExpr ds (k (Tup.units bs))
   | .jnz _ t e =>
       let (tt, ds1) := splitSiteExpr ds t
       let (te, ds2) := splitSiteExpr ds1 e
@@ -139,6 +143,7 @@ Only splices at a `.call f` when the tree node carries `some nm` with `nm == f` 
 def inlineExprSiteTree (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (t : SiteTree) : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => inlineExprSiteTree cands t (k xs)
+  | .roAddr sym k => .roAddr sym fun v => inlineExprSiteTree cands t (k v)
   | .load ty a k => .load ty a fun v => inlineExprSiteTree cands t (k v)
   | .store v a k => .store v a (inlineExprSiteTree cands t k)
   | .call f (as := as) (bs := bs) args k =>
@@ -158,6 +163,8 @@ def inlineExprSiteTree (cands : List Fn) {V : Ty → Type} {L : List Ty → Type
             .call f args fun xs => inlineExprSiteTree cands tk (k xs)
       | none =>
           .call f args fun xs => inlineExprSiteTree cands tk (k xs)
+  | .callTable tbl idx args k =>
+      .callTable tbl idx args fun xs => inlineExprSiteTree cands t (k xs)
   | .jnz c te ee =>
       let (tt, tf) := match t with
         | .jnz a b => (a, b)
@@ -341,12 +348,17 @@ def toInlSiteCNode {rs : List Ty} (nv nl : Nat) :
   | .let_ (ts := ts) op k =>
       let c := if isZeroCostInlOp op.code then 0 else 1
       .step c nv (inlOpVars op) (toInlSiteCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
+  | .roAddr _ k =>
+      .step 1 nv [] (toInlSiteCNode (nv + 1) nl (k nv))
   | .load _ a k =>
       .step 1 nv (inlArgVars a) (toInlSiteCNode (nv + 1) nl (k nv))
   | .store v a k =>
       .step 1 nv (inlNatUnion (inlArgVars v) (inlArgVars a)) (toInlSiteCNode nv nl k)
   | .call f (bs := bs) args k =>
       .call f nv (inlTupVars args) (inlCountImmArgs args)
+        (toInlSiteCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
+  | .callTable _ (bs := bs) idx args k =>
+      .step 1 nv (inlNatUnion (inlArgVars idx) (inlTupVars args))
         (toInlSiteCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
   | .jnz c t e =>
       .jnz (inlArgVars c) (toInlSiteCNode nv nl t) (toInlSiteCNode nv nl e)

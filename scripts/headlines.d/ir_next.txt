@@ -1,0 +1,32 @@
+# One per line: <module to import> <fully qualified constant>.
+# exp/ir-next: CT-by-default (ObsSem.ctDefault, SmoothCT, PassLeakRefines, PublicFlow, OptPublic),
+# C0 call_table WP (LExpr.wp_callTable), and callTable legalization / Rega / BlockLayout table
+# correctness plus callTable-aware Det/Reloc lockstep (Theorem B).
+LeanQbe.T.CT.Semantics LeanQbe.T.ObsSem.ctDefault_mono
+LeanQbe.T.CT.Semantics LeanQbe.T.Func.wpCt_balanced
+LeanQbe.T.CT.Refines LeanQbe.T.Func.wpCt_mapCallBrackets
+LeanQbe.T.CT.Refines LeanQbe.T.CT.PassLeakRefines.refl
+LeanQbe.T.CT.Refines LeanQbe.T.CT.PassLeakRefines.renorm
+LeanQbe.T.CT.Refines LeanQbe.T.CT.PassLeakRefines.comp
+LeanQbe.T.CT.Refines LeanQbe.T.CT.PassLeakRefines.ofRel
+LeanQbe.T.CT.SmoothCT LeanQbe.T.Func.smoothCT_noninterference
+LeanQbe.T.CT.SmoothCT LeanQbe.T.CT.PassLeakRefines.preserves_isSmoothCT
+LeanQbe.T.CT.SmoothCT LeanQbe.T.CT.PassLeakRefines.smoothCT_noninterference
+LeanQbe.T.CT.SmoothCT LeanQbe.T.CT.secret_cannot_leak
+LeanQbe.T.CT.SmoothCT LeanQbe.T.CT.unspec_declassify_not_isSmoothCT
+LeanQbe.T.CT.SmoothCT LeanQbe.T.CT.float_nan_declassify_not_isSmoothCT
+LeanQbe.T.CT.SmoothCT LeanQbe.T.CT.secret_select_to_branch_not_passLeakRefines
+LeanQbe.T.CT.PublicFlow LeanQbe.T.CT.inferPublicPlan_valid
+LeanQbe.T.CT.PublicFlow LeanQbe.T.CT.PublicFlow.sound
+LeanQbe.T.CT.PublicFlow LeanQbe.T.CT.PublicFlow.sound_two_runs
+LeanQbe.T.CT.OptPublic LeanQbe.T.CT.OptPublic_wf
+LeanQbe.T.CT.OptPublic LeanQbe.T.CT.OptPublic_passLeakRefines
+LeanQbe.T.CT.OptPublic LeanQbe.T.Func.optPublic_wf
+LeanQbe.T.CT.OptPublic LeanQbe.T.Func.optPublic_passLeakRefines
+LeanQbe.T.LeanLCNF.LExprSem LeanQbe.T.Frontend.C0.LExpr.wp_callTable
+LeanQbe.T.Frontend.C0.ProjectElab LeanQbe.T.Frontend.C0.c0_wf_of_denote
+LeanQbe.T.LegalMemLemmas LeanQbe.T.Fn.legal_tables_spec
+LeanQbe.T.RegaLemmas4 LeanQbe.T.Rega.lowerFn_tables_correct
+LeanQbe.T.BlockLayoutTarget LeanQbe.T.BlockLayout.layoutDirs_lowerFn_tables_correct
+LeanQbe.T.Det.RelocLockstep LeanQbe.T.Module.relocCheck_sound
+LeanQbe.T.Det.RelocLockstep LeanQbe.T.Fn.detOutcome_reloc_any_valid

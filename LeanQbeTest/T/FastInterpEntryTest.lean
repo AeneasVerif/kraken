@@ -224,7 +224,7 @@ private def mockTagFn : Fn :=
   }
 
 private def mockTagMod : Module :=
-  ⟨[mockTagFn], [], []⟩
+  ⟨[mockTagFn], [], [], []⟩
 
 private def mockTagExpected (bs1 bs2 : List UInt8) (n : Nat) : BitVec 64 × List UInt8 :=
   (BitVec.ofNat 64 (bs1.length + bs2.length), 171 :: List.replicate (n - 1) 0)
@@ -413,7 +413,7 @@ private def mockLenDiff4Fn : Fn :=
   }
 
 private def multiEntryMod : Module :=
-  ⟨[collatzCheckFn, mockLenDiff4Fn], [], []⟩
+  ⟨[collatzCheckFn, mockLenDiff4Fn], [], [], []⟩
 
 private def multiEntryEnv : Env
   | "collatz_check", [.bits 64, .bits 64], [.bits 64] =>

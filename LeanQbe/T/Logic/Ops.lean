@@ -107,6 +107,11 @@ theorem wp_let_copy_eq (t : Ty) (args : Tup (Arg Val) [t]) (k : Tup Val [t] → 
     wp Γ Q X (.let_ (Op.mk (.copy t) args) k) m = wp Γ Q X (k (args.1.val, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
+theorem wp_let_declassify_eq (t : Ty) (args : Tup (Arg Val) [t])
+    (k : Tup Val [t] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.declassify t) args) k) m = wp Γ Q X (k (args.1.val, ())) m := by
+  rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
+
 theorem wp_let_add_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.add t) args) k) m =
       wp Γ Q X (k (lift2 (· + ·) (· ^^ ·) t args.1.val args.2.1.val, ())) m := by
@@ -328,6 +333,48 @@ theorem wp_let_shufb_eq (t : Ty) (args : Tup (Arg Val) [t, t])
         else args.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
+theorem wp_let_pcmpMask_eq (o : CmpOp) (t : Ty) (args : Tup (Arg Val) [t, t])
+    (k : Tup Val [t] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.pcmpMask o t) args) k) m =
+      wp Γ Q X (k (evalPcmpMask o t args.1.val args.2.1.val, ())) m := by
+  rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
+
+theorem wp_let_vmovemask_eq (t : Ty) (args : Tup (Arg Val) [t])
+    (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.vmovemask t) args) k) m =
+      wp Γ Q X (k (evalVmovemask t args.1.val, ())) m := by
+  rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
+
+theorem wp_let_splat_eq (s v : Ty) (args : Tup (Arg Val) [s])
+    (k : Tup Val [v] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.splat s v) args) k) m =
+      wp Γ Q X (k (evalSplat s v args.1.val, ())) m := by
+  rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
+
+theorem wp_let_insertLane_eq (v e : Ty) (i : Nat) (args : Tup (Arg Val) [v, e])
+    (k : Tup Val [v] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.insertLane v e i) args) k) m =
+      wp Γ Q X (k (evalInsertLane v e i args.1.val args.2.1.val, ())) m := by
+  rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
+
+theorem wp_let_extractLane_eq (v e : Ty) (i : Nat) (args : Tup (Arg Val) [v])
+    (k : Tup Val [e] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.extractLane v e i) args) k) m =
+      wp Γ Q X (k (evalExtractLane v e i args.1.val, ())) m := by
+  rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
+
+theorem wp_let_perm128_eq (t : Ty) (imm : BitVec 8) (args : Tup (Arg Val) [t, t])
+    (k : Tup Val [t] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.perm128 t imm) args) k) m =
+      wp Γ Q X (k (evalPerm128 t imm args.1.val args.2.1.val, ())) m := by
+  rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
+
+theorem wp_let_permd_eq (idxTy t : Ty) (args : Tup (Arg Val) [idxTy, t])
+    (k : Tup Val [t] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.permd idxTy t) args) k) m =
+      wp Γ Q X (k (evalPermd idxTy t args.1.val args.2.1.val, ())) m := by
+  rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
+
 theorem wp_let_alignr_eq (t : Ty) (imm : BitVec 8) (args : Tup (Arg Val) [t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.alignr t imm) args) k) m =
@@ -537,6 +584,11 @@ theorem wp_copy {t : Ty} (a : Arg Val t) (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = a.val → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.copy t) (a, ())) k) m := by
   rw [wp_let_copy_eq]; exact h _ rfl
+
+theorem wp_declassify {t : Ty} (a : Arg Val t) (k : Tup Val [t] → Expr Val Cont rs)
+    (h : ∀ r : Val t, r = a.val → wp Γ Q X (k (r, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.declassify t) (a, ())) k) m := by
+  rw [wp_let_declassify_eq]; exact h _ rfl
 
 theorem wp_add {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val + b.val → wp Γ Q X (k (r, ())) m) :

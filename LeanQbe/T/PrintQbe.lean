@@ -387,7 +387,7 @@ def emitSDiv0Rem0 (isRem : Bool) (n : Nat) (a b : Arg SV (.bits n)) : M (Tup SV 
 
 /-- Emit a scalar operation into fresh `%v*` result temporaries. -/
 def emitOp : {sig rs : List Ty} → OpCode sig rs → Tup (Arg SV) sig → M (Tup SV rs)
-  | _, _, .copy t, (a, ()) => do
+  | _, _, .copy t, (a, ()) | _, _, .declassify t, (a, ()) => do
     liftE (checkScalarTy t)
     let v ← freshVar
     ins s!"{v} =l copy {argStr a}"
@@ -721,6 +721,13 @@ def emitOp : {sig rs : List Ty} → OpCode sig rs → Tup (Arg SV) sig → M (Tu
   | _, _, .sha256rnds2, _ => throw "PrintQbe: vector opcode sha256rnds2 is not supported"
   | _, _, .sha256msg1, _ => throw "PrintQbe: vector opcode sha256msg1 is not supported"
   | _, _, .sha256msg2, _ => throw "PrintQbe: vector opcode sha256msg2 is not supported"
+  | _, _, .pcmpMask _ _, _ => throw "PrintQbe: vector opcode pcmpMask is not supported"
+  | _, _, .vmovemask _, _ => throw "PrintQbe: vector opcode vmovemask is not supported"
+  | _, _, .splat _ _, _ => throw "PrintQbe: vector opcode splat is not supported"
+  | _, _, .insertLane _ _ _, _ => throw "PrintQbe: vector opcode insertLane is not supported"
+  | _, _, .extractLane _ _ _, _ => throw "PrintQbe: vector opcode extractLane is not supported"
+  | _, _, .perm128 _ _, _ => throw "PrintQbe: vector opcode perm128 is not supported"
+  | _, _, .permd _ _, _ => throw "PrintQbe: vector opcode permd is not supported"
   | _, _, .fadd _, _ => throw "PrintQbe: float opcode fadd is not supported"
   | _, _, .fsub _, _ => throw "PrintQbe: float opcode fsub is not supported"
   | _, _, .fmul _, _ => throw "PrintQbe: float opcode fmul is not supported"
@@ -781,6 +788,65 @@ def emitCall (f : Sym) {as : List Ty} : (bs : List Ty) → Tup (Arg SV) as → M
   | bs@(_ :: _ :: _), _ =>
     throw s!"PrintQbe: call ${f} returns {bs.length} values; stock QBE supports at most 1"
 
+def emitCallTableAux (tbl : CallTable) {as : List Ty} (hasRet : Bool)
+    (idx : Arg SV i32) (args : Tup (Arg SV) as) : M (List String) := do
+  for f in tbl.targets do
+    checkSym "callTable" f
+  let argList ← formatCallArgs args
+  let argStrList := ", ".intercalate argList
+  if tbl.targets.isEmpty then
+    ins "hlt"
+    pure []
+  else
+    let jJoin ← freshJ
+    let jOob ← freshJ
+    let idxW ← freshTmp "cti"
+    ins s!"{idxW} =w copy {argStr idx}"
+    let mut phiPairs : List String := []
+    let n := tbl.targets.length
+    let mut nextChk : Option Nat := none
+    for (f, i) in tbl.targets.zipIdx do
+      if let some jc := nextChk then
+        emit s!"@j{jc}"
+      let jArm ← freshJ
+      let jElse ← if i + 1 < n then freshJ else pure jOob
+      nextChk := if i + 1 < n then some jElse else none
+      let cmpVar ← freshTmp "ctc"
+      ins s!"{cmpVar} =w ceqw {idxW}, {i}"
+      ins s!"jnz {cmpVar}, @j{jArm}, @j{jElse}"
+      emit s!"@j{jArm}"
+      if hasRet then
+        let rVar ← freshTmp "ctr"
+        ins s!"{rVar} =l call ${f}({argStrList})"
+        phiPairs := phiPairs ++ [s!"@j{jArm} {rVar}"]
+      else
+        ins s!"call ${f}({argStrList})"
+      ins s!"jmp @j{jJoin}"
+    emit s!"@j{jOob}"
+    ins "hlt"
+    emit s!"@j{jJoin}"
+    pure phiPairs
+
+def emitCallTable (tbl : CallTable) {as : List Ty} :
+    (bs : List Ty) → Arg SV i32 → Tup (Arg SV) as → M (Tup SV bs)
+  | [], idx, args => do
+    let _ ← emitCallTableAux tbl false idx args
+    pure ()
+  | [bt], idx, args => do
+    liftE (checkScalarTy bt)
+    let phiPairs ← emitCallTableAux tbl true idx args
+    let v ← freshVar
+    if !phiPairs.isEmpty then
+      let phiArgs := ", ".intercalate phiPairs
+      if bt == .bits 64 then
+        ins s!"{v} =l phi {phiArgs}"
+      else
+        ins s!"{v}_raw =l phi {phiArgs}"
+        emitMask v s!"{v}_raw" (tyWidth bt)
+    pure (v, ())
+  | bs@(_ :: _ :: _), _, _ =>
+    throw s!"PrintQbe: callTable ${tbl.name} returns {bs.length} values; stock QBE supports <= 1"
+
 def emitJumpArgs : {ts : List Ty} → Tup SV ts → Tup (Arg SV) ts → M Unit
   | [], _, _ => pure ()
   | t :: _, (p, ps), (a, as) => do
@@ -814,6 +880,7 @@ mutual
     | .let_ op k => do
       let outs ← emitOp op.code op.args
       goExpr (k outs)
+    | .roAddr _ _ => throw "PrintQbe: roAddr is not supported by stock QBE"
     | .load t a k => do
       let op ← liftE (loadInstr t)
       let v ← freshVar
@@ -826,6 +893,12 @@ mutual
     | .call f (bs := bs) args k => do
       let outs ← emitCall f bs args
       goExpr (k outs)
+    | .callTable tbl (bs := bs) idx args k => do
+      if tbl.targets.isEmpty then
+        let _ ← emitCallTable tbl bs idx args
+      else
+        let outs ← emitCallTable tbl bs idx args
+        goExpr (k outs)
     | .jnz c t e => do
       let jt ← freshJ
       let je ← freshJ

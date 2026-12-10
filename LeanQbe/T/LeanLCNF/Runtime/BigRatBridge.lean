@@ -282,7 +282,9 @@ public theorem bigRatC0Externs_check_bigNum :
 
 public theorem bigRatC0Externs_check_full :
     checkC0Externs bigRatC0Externs (some rtC0FullWithBigRatMod) = true := by
-  have hDelta : checkC0Externs bigRatC0Externs (some ⟨bigRatDeltaFns, [], []⟩) = true := by decide
+  have hDelta :
+      checkC0Externs bigRatC0Externs (some ⟨bigRatDeltaFns, [], [], []⟩) = true := by
+    decide
   simp only [checkC0Externs, Bool.and_eq_true, List.all_eq_true] at hDelta ⊢
   refine ⟨hDelta.1, fun e he => ?_⟩
   have hmem := hDelta.2 e he

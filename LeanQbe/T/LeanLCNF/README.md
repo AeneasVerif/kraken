@@ -2,27 +2,43 @@
 
 This component pairs two subsystems indexed together in [`LeanQbe-README.md`](../../../LeanQbe-README.md):
 
-1. **`LeanQbe.T.LeanLCNF` ([`LeanQbe/T/LeanLCNF/`](.), `357` files: `355` `.lean` modules [`151,985` LOC] + `2` C0 sources [`1,127` LOC], re-exported by [`Hub.lean`](Hub.lean)):**
+1. **`LeanQbe.T.LeanLCNF` ([`LeanQbe/T/LeanLCNF/`](.), `409` files: `403` `.lean` modules [`220,814` LOC] + `5` C0 sources [`2,471` LOC] + `README.md`, `402` direct modules re-exported by [`Hub.lean`](Hub.lean)):**
    An extraction, Perceus reference-counting verification, SSA lowering, and pure-[Extended C0](../Frontend/C0/README.md)
    runtime pipeline compiling Lean 4's final compiler IR (`Decl .impure`) to **x86-64** and **AArch64**:
-   - **Impure `LCNF` extraction & total SSA lowering ([`Basic.lean`](Basic.lean), [`BasicElab.lean`](BasicElab.lean), [`FromIRElab.lean`](FromIRElab.lean), [`LExprSem.lean`](LExprSem.lean), [`Lower.lean`](Lower.lean), [`Lower1.lean`](Lower1.lean), [`C0Extern.lean`](C0Extern.lean), [`C0ExternElab.lean`](C0ExternElab.lean)):**
+   - **Impure `LCNF` extraction, total `O(N log N)` lowering, & Self-Hosting (`SH-1` / `SH-3`) ([`Basic.lean`](Basic.lean), [`BasicElab.lean`](BasicElab.lean), [`FromIRElab.lean`](FromIRElab.lean), [`LExprSem.lean`](LExprSem.lean), [`Lower.lean`](Lower.lean), [`Lower1.lean`](Lower1.lean), [`Lower1Fast.lean`](Lower1Fast.lean), [`C0Extern.lean`](C0Extern.lean), [`C0ExternElab.lean`](C0ExternElab.lean)):**
      `lcnf_of_lean!` reads `Lean.Compiler.LCNF.Decl .impure` from `impureExt` (`getLocalImpureDecl?`), discovers
      transitive `fap`/`pap` callees, synthesizes `_boxed` wrappers from persisted impure signatures, drops
      `persistent` RC ops (matching `EmitC`), and splices kernel `LcModule`s (`lcnf_of_lean_with_exts!` checks `@&`
-     borrow parity for `C0Extern`s; `lcnf_ir_of_lean!` walks cross-module `Lean.IR.Decl`s). Kernel-reducible
+     borrow parity for `C0Extern`s; `lcnf_ir_of_lean!` walks cross-module `Lean.IR.Decl`s and auto-enqueues
+     `IO.FS.Stream.ofHandle` when `IO.{getStdout,getStderr,getStdin}` are referenced). Kernel-reducible
      `lowerModule` / `lowerModuleWithExts` lowers `LcModule` into named SSA (`LExpr`, `lExprToTFlat_func_sound`) and
      scope-checked `TFlatFn` (`tflatFnsToFns_wf`), passing `(rt : i64)` + `5` register args (`rt->extra_args[0..31]`
-     spills), inline `2 * n + 1` scalar/fixnum fast paths, inline `m_rc` updates + cold `lcnf_dec_ref_cold`, `O(1)`
-     self-tail `loop1` headers, `rt->globals[0..4095]` once-cells, and codegen-only `lcnf_apply_k` closure dispatchers.
-   - **3-tier semantics, Perceus RC checker, & E2E bridges ([`Sem/`](Sem/), `62` `.lean` files, `69,325` LOC):**
+     at offsets `0..248`, plus `SH-1` overflow `extra_hi[0..255]` at `33,688..` via `extraSlotOff` for `> 37` up to
+     `293` params while preserving `LcnfC0Rt.sizeof = 33,672` and `LcnfC0FullRt.sizeof = 33,688`), inline `2 * n + 1`
+     scalar/fixnum fast paths, inline `m_rc` updates + cold `lcnf_dec_ref_cold`, `O(1)` self-tail `loop1` headers,
+     `rt->globals[0..4095]` once-cells, and `lcnf_apply_k` closure dispatchers; `lowerModuleHo` ([`Lower1.lean`](Lower1.lean),
+     `LP-4`, topologically split around `lcnf_apply_k` in `SH-1`) lowers closure application to `O(1)` `callTable`
+     dispatch (`applyTbl`) over per-arity saturation thunks and shared panic stubs, coinciding with `lowerModule` on
+     closure-free modules (`lowerModuleHo_eq_lowerModule_of_no_closures`). **`SH-1`** (`9b5e9e3f8`) adds total
+     kernel-reducible `O(N log N)` [`Lower1Fast.lean`](Lower1Fast.lean) backed by `≤ std3` binary `LeanQbe.T.Trie`
+     (`StrTrie`/`NatMap`, zero `panicCore` closure; `lowerModuleFast_eq`, `lowerModuleHoFast_eq`), table-aware
+     `Driver.compileTFlatFnsWith`/`compileFnsWith`, and Wave A1 native x86-64 parity (`6/6` PASS + `LEAKCHECK ok` in
+     [`SelfHostWaveA1Test.lean`](../../../LeanQbeTest/T/SelfHostWaveA1Test.lean)). **`SH-3`** (`1cbe62323`) adds
+     table-driven `extPrimSpec?` / irreducible `runExtPrim` lowering in [`Lower.lean`](Lower.lean) for `Init`/`Std` and
+     unboxed-`RealWorld` POSIX IO primitives (`mixHash`, `String`/`String.Slice`/`ByteArray` hash & UTF-8/slice/copy
+     ops, `Int{8,16,32,64}`, `panicCore`, `IO.FS.*`, `IO.getArgs`, `IO.monoMsNow`, `IO.Process.exit`), closing `6/6`
+     formerly-blocked cross-module lowering targets (including `Driver.compileFns`, `6,893` decls) and building `3/3`
+     standalone IO ELF64 binaries (`lrat_check_lean`, `aiger_cec_lean`, `sh3_stress_lean`) with bit-exact CLI parity
+     across `15` invocations vs. `leanc -O3` and `0` leaks ([`SelfHostWaveA3IoTest.lean`](../../../LeanQbeTest/T/SelfHostWaveA3IoTest.lean)).
+   - **3-tier semantics, Perceus RC checker, & E2E bridges ([`Sem/`](Sem/), `66` `.lean` files, `77,993` LOC):**
      [`Sem/P.lean`](Sem/P.lean) (pure RC-erased `PWp` + resource `PRWp`), [`Sem/H.lean`](Sem/H.lean) / [`Sem/HPrim.lean`](Sem/HPrim.lean)
      (heap `HWp`, `HInv`, `ValRep`), decidable λRC ownership checker [`Sem/RcCheck.lean`](Sem/RcCheck.lean) +
-     [`Sem/Perceus.lean`](Sem/Perceus.lean) (`perceus_sound{,_idx}` lifting `PModuleOk` → `HModuleOk` with
+     [`Sem/Perceus.lean`](Sem/Perceus.lean) (`perceus_sound{,_idx}` lifting `PModuleOk` → `HModuleOk`, and `perceus_sound_ho{,_idx}` for higher-order closures, with
      `HandlesRcSound` + `CallPreserve`), [`Sem/LowerSound0.lean`](Sem/LowerSound0.lean)–[`Sem/LowerSound4.lean`](Sem/LowerSound4.lean)
-     (`lowerModule_moduleOk{,_idx}`, `lowerModule_semScc`), and [`Sem/E2E.lean`](Sem/E2E.lean) (`PEnc`, `encDeclSpec`,
+     (`lowerModule_moduleOk{,_idx}`, `lowerModule_semScc`; `LowerSound2{b..e}` public `.olean` cut `10.07 → 0.25 MB`, `-97.5%` in `d5597156b`, preserved at `66 KB`/`84 KB` for `2c`/`2d` under `SH-3`), and [`Sem/E2E.lean`](Sem/E2E.lean) (`PEnc`, `encDeclSpec`,
      target-generic `lean_fn_compiled_{acyclic,loop,scc,acyclic_bigNat}`, and `F3` `lean_fn_compiled_exts_{rtFfi,c0RtFfi,c0RtFfi_scc}`),
      automated by `lcnf_sim` / `lcnf_res_sim` ([`Sem/Tactic.lean`](Sem/Tactic.lean)).
-   - **Verified pure-C0 runtime & GMP-competitive `BigNum` ([`Runtime/`](Runtime/), `254` `.lean` files [`63,491` LOC]; [`LcnfC0Full.lean`](LcnfC0Full.lean)):**
+   - **Verified pure-C0 runtimes (`rtC0CoreMod` & `SH-3` `rtC0IoMod`) & GMP-competitive `BigNum` ([`Runtime/`](Runtime/), `258` `.lean` files [`68,421` LOC]; [`LcnfC0Full.lean`](LcnfC0Full.lean), [`LcnfC0Io.lean`](LcnfC0Io.lean)):**
      Closed `80`-function `rtC0CoreMod` (`0` externs, `exits = ["lcnf_panic"]`, `35/38` `Lower.rtCalls`, unified
      `33,688 B` `LcnfC0FullRt` slab, stack `≤ 272 B` on x86-64 and AArch64): `R0` ([`LcnfC0Rt.lean`](LcnfC0Rt.lean),
      `5` fns: 64-class freelist/bump `lcnf_alloc`, `lcnf_free_obj`, iterative worklist DFS `lcnf_dec_ref_cold` &
@@ -33,7 +49,13 @@ This component pairs two subsystems indexed together in [`LeanQbe-README.md`](..
      fns: COW `Array` & `ByteArray`), and `R2b` ([`LcnfC0Strings.lean`](LcnfC0Strings.lean) /
      [`lcnf_c0_strings.c`](c0/lcnf_c0_strings.c), `19` fns: UTF-8 `String`, `Char`, `String.Pos.Raw`,
      `lcnf_nat_to_str`), plus `15` zero-exit C0 FFI adapters (`ffiMod` → `95`-fn `rtC0WithFfiMod` in
-     [`LcnfC0Ffi.lean`](LcnfC0Ffi.lean)). *(A stale docstring in `LcnfC0Full.lean` cites `25` R2b fns; live `rtR2bMod` has `19`.)*
+     [`LcnfC0Ffi.lean`](LcnfC0Ffi.lean)). Alongside it (leaving `rtC0CoreMod` and `Claims/*` untouched),
+     **`SH-3`** adds the `123`-function pure-C0 dynamic-heap IO runtime `rtC0IoMod` (`19` POSIX host externs;
+     [`LcnfC0Io.lean`](LcnfC0Io.lean), [`Runtime/Io/Program.lean`](Runtime/Io/Program.lean),
+     [`c0/lcnf_c0_r0_dyn.c`](c0/lcnf_c0_r0_dyn.c), [`c0/lcnf_c0_sh3_ext.c`](c0/lcnf_c0_sh3_ext.c),
+     [`c0/lcnf_c0_io_prim.c`](c0/lcnf_c0_io_prim.c), paired with POSIX host shim
+     [`test/lcnf/lcnf_io_shim.c`](../../../test/lcnf/lcnf_io_shim.c)) supporting multi-chunk `mmap` heap growth and
+     dynamic DFS worklist doubling. *(A stale docstring in `LcnfC0Full.lean` cites `25` R2b fns; live `rtR2bMod` has `19`.)*
 2. **Standalone Verified Algorithmic & Crypto Kernels ([`X64/Kernels`](../../Claims/X64/Kernels.lean), [`Arm64/Kernels`](../../Claims/Arm64/Kernels.lean), [`NativeCurve25519Limbs`](../Amd64/Examples/NativeCurve25519Limbs.lean)):**
    Closed dual-arch Kraken assembly (`step1`, `∀ Host`) proofs for **ChaCha20** single-block
    permutation ([`ChaCha.lean`](../Examples/ChaCha.lean), RFC 8439 §2.3.2; `v4i32` SSE2 SIMD on
@@ -53,7 +75,7 @@ This component pairs two subsystems indexed together in [`LeanQbe-README.md`](..
 | **1. First-order `LeanLCNF` E2E & `F3` FFI** | `lcnf_of_lean!`, `splice_lcnf_tflat{,_scc}!`, `lcnf_of_lean_with_exts!`, [`E2EDemos.lean`](E2EDemos.lean), [`Sem/E2E.lean`](Sem/E2E.lean) | Dual-arch `LinkedCert{,Scc}` (`step1`, `∀ Host`) + `rtC0CoreMod` (`80` fns) / `rtC0WithFfiMod` (`95` fns) | `lean_fn_compiled_{acyclic,loop,scc,acyclic_bigNat}` & `lean_fn_compiled_exts_*` (`≤ std3`, `0` hand-written Tier-H/T WP) |
 | **2. `LcnfC0BigNum` & `FastInterp` `Pack64VM`** | [`LcnfC0BigNum.lean`](LcnfC0BigNum.lean), [`BigNumFiPrepass.lean`](../Examples/FastInterp/BigNumFiPrepass.lean) (`bignumFiOpt_verified6`), [`fastinterp_bench`](../FastInterp/BenchMain.lean) | Dual-arch Kraken Assembly (`rtC0CoreCert`), `FastInterp` (`LimbKernel` + `NatDivKernel`), [`GrindCheckers`](../Examples/GrindCheckers/README.md) `LFK1` | Full multi-limb functional specs + fuel-free `Pack64VM` `BignumFiPost` (`≤ std3`, `5/5` macro-kernels preserved; conditional on runtime `compile = .ok P` and `hFit < USize.size`) |
 | **3. Standalone verified kernels & `byteSem` JIT** | [`X64/Kernels`](../../Claims/X64/Kernels.lean), [`Arm64/Kernels`](../../Claims/Arm64/Kernels.lean), `qbe_realize curve25519Unit` ([x64](../Amd64/Examples/NativeCurve25519Limbs.lean)/[arm64](../Arm64/Examples/NativeCurve25519Limbs.lean)), [`examples/native_limbs/`](../../../examples/native_limbs/README.md) | Dual-arch Kraken `step1` (`ChaCha20`, `Curve25519`, `UnionFind`) + dual-arch `byteSem` JIT / `.interp` / `.kernelOnly` (`Curve25519Limbs`) | `∀ Host` `step1` + `abiClean` host-free `byteSem` (`≤ std3`; `runExec` mints `1` obs axiom unless `.kernelOnly`) |
-| **4. `PrintC`/`PrintCpp` & `lean -c` diff parity** | [`PrintC.lean`](../PrintC.lean), [`PrintCpp.lean`](../PrintCpp.lean), [`Demo.lean`](Demo.lean), [`Coverage.lean`](Coverage.lean), [`test/lcnf/run.sh`](../../../test/lcnf/run.sh), [`run_c0rt.sh`](../../../test/lcnf/run_c0rt.sh) | Native x86-64, AArch64 (`qemu-aarch64`), `PrintCpp` ASan/UBSan, & `rtC0CoreMod` vs. `lean -c` (`leanc -O2`) | `Fn.Wf` (`audit_tflat_wf`, `≤ std3`); C99/C++20 emission & higher-order/FBIP execution are differential-tested only |
+| **4. `PrintC`/`PrintCpp`, `SH-1`/`SH-3` self-hosting, & `lean -c` diff parity** | [`Lower1Fast.lean`](Lower1Fast.lean), [`LcnfC0Io.lean`](LcnfC0Io.lean), [`SelfHostWaveA1Test`](../../../LeanQbeTest/T/SelfHostWaveA1Test.lean), [`SelfHostWaveA3IoTest`](../../../LeanQbeTest/T/SelfHostWaveA3IoTest.lean), [`test/lcnf/run.sh`](../../../test/lcnf/run.sh), [`run_c0rt.sh`](../../../test/lcnf/run_c0rt.sh) | Native x86-64 (`rtC0CoreMod` Wave A1 & `123`-fn `rtC0IoMod` + `lcnf_io_shim.c` Wave A3 ELF64), AArch64 (`qemu-aarch64`), `PrintCpp` ASan/UBSan vs. `leanc -O2`/`-O3` | `Lower1Fast` exact equivalence (`lowerModule{,Ho}Fast_eq`), `extraSlotOff` bounds, and `rtC0IoMod` `Fn.Wf`/acyclic/ABI/signature checks (`≤ std3`, in `scripts/headlines.d/lcnf.txt`); C99/C++20 emission, dynamic-heap IO runtime behavior, and higher-order/FBIP execution are differential-tested only |
 
 ### 1. Extracting & Proving First-Order Lean 4 Functions (`lcnf_of_lean!`, `E2EDemos`, `C0Extern`)
 
@@ -132,6 +154,7 @@ Every kernel theorem below uses only Lean's three standard axioms (`propext`, `C
 | **Dual-arch `5` E2E certs, `5` demos, & `F3` `C0Extern`** | **Assembly** (`step1`, `∀ Host` / `cert.host`) | `≤ 2,048 B` (`MutRec` `1,040 B`) | [`LcnfC0E2ECertX64`](../Amd64/LcnfC0E2ECertX64.lean), [`Arm64/LcnfRuntime`](../../Claims/Arm64/LcnfRuntime.lean) (`e2e{AddNat,FactAcc,ListSum,TreeSum,TreeSize}*_fnSpec`), [`X64/LcnfRuntime`](../../Claims/X64/LcnfRuntime.lean), [`LcnfC0MutRecDemoCertArm64`](../Arm64/LcnfC0MutRecDemoCertArm64.lean), [`LcnfC0ExternF3Test`](../../../LeanQbeTest/T/LcnfC0ExternF3Test.lean), [`LcnfC0ExternF3Arm64Test`](../../../LeanQbeTest/T/LcnfC0ExternF3Arm64Test.lean) | Arbitrary-host `FnSpec` for `5` extracted E2E fns + `97`-fn 3-tier `F3` `C0Extern` (`weakenNoExit`), plus `cert.host` `FnSpec`s and concrete runs for `RecDemo`, `TreeDemo`, `FactLoop`, `ArrayDemo` COW, & 2-fn `MutRecDemo` |
 | **Heap-allocating zero-leak non-vacuity (`25/25 ≤ std3`)** | **Assembly** (`step1`) + **QBE** | `34,264 B` `nvEmptyMem` (`objs = [] → []`) | [`LcnfE2EHeapNvTest.lean`](../../../LeanQbeTest/T/LcnfE2EHeapNvTest.lean) (`decColdRel_ranked_nil`, `mkList_4_x64_run`, `mkTree_2_1_x64_run`, `arrFull_x64_run`, `baFull_x64_run`, `bigMul_2pow80_x64_run`, `listSum_compiled`) | Ranked exclusive `rc = 1#32` graphs cascade under `lcnf_dec_ref_cold` to **`objs' = []`** (`lcnfHeap [] = emp`); concrete x86-64 runs from empty heap allocate, fold, and Perceus-reclaim `List`, `NvTree`, `Array`, `ByteArray`, & `2^80` `MPZ` |
 | **GMP-parity `BigNum` (`P1`/`P2`) & `Pack64VM`** | **QBE** (`≤ std3`) | Caller `rt->scratch` (`0` scratch in `divmod`) | [`Runtime/Proofs/BigNum`](Runtime/Proofs/BigNum.lean) (`bn_{add,sub,mul,mul_sqr,divmod,nat_gcd}_sound`), [`BigNumGmpP1Test`](../../../LeanQbeTest/T/BigNumGmpP1Test.lean), [`BigNumGmpP2Test`](../../../LeanQbeTest/T/BigNumGmpP2Test.lean), [`BigNumFiPrepass`](../Examples/FastInterp/BigNumFiPrepass.lean) (`bignumFiOpt_verified6`) | Exact multi-limb `Nat`/`Int` functional specs across 4× `add`/`sub`/`mul`, `mul4x4`, `sqr_basecase`, Möller-Granlund `inv21` `bn_divmod`, and Lehmer `bn_nat_gcd`, plus fuel-free `Pack64VM` soundness (conditional on runtime `compile = .ok P` & `hFit < USize.size`) |
+| **Self-Hosting `SH-1` (`Lower1Fast`) & `SH-3` (`rtC0IoMod`)** | **QBE** (`≤ std3`) | `extra_hi[0..255]` (`≤ 293` params) / dynamic `mmap` heap | [`Lower1Fast`](Lower1Fast.lean) (`lowerModuleFast_eq`, `lowerModuleHoFast_eq`), [`Lower`](Lower.lean) (`extraSlotOff_of_{lt,ge}`), [`LcnfC0Io`](LcnfC0Io.lean) (`rtC0IoMod_{fns_wf,checkAcyclic,namesNodup,sysv_args_le_6,rtCalls_sigs_match}`), [`SelfHostWaveA1Test`](../../../LeanQbeTest/T/SelfHostWaveA1Test.lean), [`SelfHostWaveA3IoTest`](../../../LeanQbeTest/T/SelfHostWaveA3IoTest.lean) | Exact `O(N log N)` lowering equivalence to `Lower1`, `> 37`-param slot-offset bounds preserving `LcnfC0FullRt.sizeof = 33,688`, and `123`-fn `rtC0IoMod` well-formedness/acyclicity/SysV-ABI/runtime-signature checks (`64` total `≤ std3` headlines in `scripts/headlines.d/lcnf.txt`); full `ModuleOk` functional proofs cover `80`-fn `rtC0CoreMod` / `95`-fn `rtC0WithFfiMod`, not `rtC0IoMod` or `runExtPrim` IO lowering yet |
 | **Verified Kernels (`ChaCha20`, `Curve25519`, `UnionFind`)** | **Assembly** (`∀ Host` `step1` + `byteSem`) | `≤ 2,048 B` (`byteSem`) | [`X64/Kernels`](../../Claims/X64/Kernels.lean), [`Arm64/Kernels`](../../Claims/Arm64/Kernels.lean) (`chacha20Block_*_correct`, `rfc8439_vector_*_nonvacuous`, `{mul4x4,addMod25519,subMod25519}_*_correct`, `{find,union,unionInline}_*_correct`), [`NativeCurve25519Limbs`](../Amd64/Examples/NativeCurve25519Limbs.lean) ([Arm64](../Arm64/Examples/NativeCurve25519Limbs.lean)) | Dual-arch `∀ Host` `step1` correctness + concrete RFC 8439 / limb / UF witnesses, **plus** closed dual-arch host-free `byteSem` (`stepB`, `abiClean`) `CodeImage.Spec` & totality for `mul4x4_limbs`, `addMod25519_limbs`, and `subMod25519_limbs` |
 
 ### Trusted Computing Base & Explicit Non-Claims
@@ -146,7 +169,8 @@ Every kernel theorem below uses only Lean's three standard axioms (`propext`, `C
   Although `Lower1.lowerModule` lowers full `LcModule`s (`Fn.Wf` proved in [`LcnfAudit.lean`](../../../LeanQbeTest/T/LcnfAudit.lean))
   and `RcCheck`/`Perceus` model `isShared`/`oset`/`reset`/`reuse`, **verified IR lowering**
   ([`Sem/LowerSound0.lean`](Sem/LowerSound0.lean)) explicitly excludes: (1) **higher-order closures & indirect calls**
-  (`LcVal.pap`, `LcVal.ap`, `lcnf_apply_k`, `lcnf_clo_under`), (2) **FBIP in-place mutation & constructor recycling**
+  (`LcVal.pap`, `LcVal.ap`, `lcnf_apply_k`, `lcnf_clo_under`; `LP-4` proves Perceus RC soundness for
+  closures via `perceus_sound_ho{,_idx}` but not `lowerModuleHo` closure lowering), (2) **FBIP in-place mutation & constructor recycling**
   (`reset`, `reuse`, `isShared`, `oset`, `uset`, `sset`, `setTag`, `del`), and (3) **non-`Nat` once-cells & `Float`
   externs** (`.lit (.str _)` and `0`-arg non-scalar closed constants are excluded, whereas big-`Nat` once-cells `≥ 2^63`
   **are** proved under `allowBigNat = true` via `OnceCellGlobalsOk` in [`LowerSound3aOnce.lean`](Sem/LowerSound3aOnce.lean);
@@ -195,6 +219,21 @@ O(1) size-class freelists):
 | **`collatz_sweep`** (`800k` unboxed seeds, no `cmov`) | `91.531 ms` | `209.575 ms` | `2.290×` | `736 / 729 B` (`1.010×`) | `0` (`—`) |
 | **Geomean / Whole-Object `.text`** | `244.391 ms` (sum) | `365.837 ms` (sum) | **`1.448×` `p25`** (`1.473×` med) | **`0.819×` whole `.o`** (`10,440 / 12,742 B`; `1.130×` matched GM) | **`5,570,526`** (`0` live exit; `rt_c0_x64.o` = **`20,131 B`**) |
 
+- **Self-Hosting Wave A1 (`9b5e9e3f8`) & Wave A3 (`1cbe62323`) native parity vs. `leanc -O3`:**
+  - *Wave A1 (`SH-1`, [`SelfHostWaveA1Test.lean`](../../../LeanQbeTest/T/SelfHostWaveA1Test.lean)):*
+    Compiles `6/6` cross-module Lean 4 kernels (`Dimacs.parseDimacs`, `LRAT.check`,
+    `Cec.Seq.parseAiger19`, `Cec.Model.cecCheckWith`, `Rega.lowerFlatFn`, and `64`-/`96`-param
+    spilling) with `rtC0CoreMod` (`80` pure-C0 fns, `0` `lcnf_rt.c` fns) to native x86-64:
+    `6/6` bit-exact checksum parity + `LEAKCHECK ok`, running faster than `leanc -O3` on `cec`
+    (`0.72×`) and `rega` (`0.85×`).
+  - *Wave A3 (`SH-3`, [`SelfHostWaveA3IoTest.lean`](../../../LeanQbeTest/T/SelfHostWaveA3IoTest.lean)):*
+    Closes `6/6` formerly-blocked cross-module lowering targets (`parseLRATProof`, `serializeElf64`,
+    `lowerDirectives`, `ppTModule`, `lowerModule`, `Driver.compileFns` `6,893` decls) and builds
+    `3/3` standalone IO ELF64 binaries (`lrat_check_lean`, `aiger_cec_lean`, `sh3_stress_lean`) on
+    `123`-fn `rtC0IoMod` + `lcnf_io_shim.c`: bit-exact `stdout`/`stderr`/`--out`/exit-code parity
+    across `15` CLI invocations vs. `leanc -O3` with `0` leaks (`> 64 MiB` multi-chunk `mmap`
+    growth, `20,000`-deep dynamic DFS worklist doubling).
+
 ### 2. `LcnfC0BigNum` vs. GMP 6.3.0 (`ea9134388`, `baa9375fb`) & Dual-Arch Kernel Census (`6f898710a`, `37596ed12`)
 
 - **Pinned 13-round x86-64 `LcnfC0BigNum` vs. `libgmp.so.10` (`29/29` bit-exact limb parity):**
@@ -233,11 +272,11 @@ bash bench/lcnf/run_lcnf_vs_lean_bench.sh --rounds 7
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/LeanLCNF/`](.) (`39` root `.lean`, `19,169` LOC; [`c0/`](c0/) `2` `.c`, `1,127` LOC) | `Basic{,Elab}`, `FromIRElab`, `LExprSem`, `Lower{,1}`, `C0Extern{,Elab}`, `LcnfC0{Rt,BigNum,Containers,Strings,Full,FullFlat,Ffi,LinkKit,CertCommon}`, `E2EDemos`, `LcnfC0{,Rec,Tree,Loop,Array,MutRec}Demo*`, `Demo`, `Coverage`, `Hub` |
-| [`Sem/`](Sem/) (`62` `.lean`, `69,325` LOC) & [`Runtime/`](Runtime/) (`254` `.lean`, `63,491` LOC) | `Sem`: `P*`, `H*`, `ValRep`, `RcCheck`, `Perceus*` (`26`), `LowerSound*` (`21`), `Tactic`, `E2E`; `Runtime`: [`Ref/`](Runtime/Ref/) (`1`), [`Spec/`](Runtime/Spec/) (`107`), [`Proofs/`](Runtime/Proofs/) (`146`, `framecalc.check true`, `0` `maxHeartbeats`) |
-| `Amd64/Lcnf*` (`24` `.lean`, `2,366` LOC) & `Arm64/Lcnf*` (`24` `.lean`, `2,432` LOC) | Sharded static-oracle [`LcnfC0FullCertX64`](../Amd64/LcnfC0FullCertX64.lean) / [`Arm64`](../Arm64/LcnfC0FullCertArm64.lean), `LcnfC0FfiCert*`, `LcnfC0E2ECert*`, and `5` dual-arch `LcnfC0*DemoCert*` modules |
+| [`LeanQbe/T/LeanLCNF/`](.) (`41` root `.lean`, `21,886` LOC; [`c0/`](c0/) `5` `.c`, `2,471` LOC) | `Basic{,Elab}`, `FromIRElab`, `LExprSem`, `Lower{,1,1Fast}`, `C0Extern{,Elab}`, `LcnfC0{Rt,BigNum,Containers,Strings,Full,FullFlat,Ffi,Io,LinkKit,CertCommon}`, `E2EDemos`, `LcnfC0{,Rec,Tree,Loop,Array,MutRec}Demo*`, `Demo`, `Coverage`, `Hub` |
+| [`Sem/`](Sem/) (`66` `.lean`, `77,993` LOC) & [`Runtime/`](Runtime/) (`258` `.lean`, `68,421` LOC) | `Sem`: `P*`, `H*`, `ValRep`, `RcCheck`, `Perceus*`, `LowerSound*`, `Tactic`, `E2E`; `Runtime`: [`Ref/`](Runtime/Ref/) (`1`), [`Io/`](Runtime/Io/) (`1`), `SoftFloat/` (`4`), [`Spec/`](Runtime/Spec/) (`107`), [`Proofs/`](Runtime/Proofs/) (`144`, `framecalc.check true`, `0` `maxHeartbeats`) |
+| `Amd64/Lcnf*` (`24` `.lean`, `2,441` LOC) & `Arm64/Lcnf*` (`24` `.lean`, `2,506` LOC) | Sharded static-oracle [`LcnfC0FullCertX64`](../Amd64/LcnfC0FullCertX64.lean) / [`Arm64`](../Arm64/LcnfC0FullCertArm64.lean), `LcnfC0FfiCert*`, `LcnfC0E2ECert*`, and `5` dual-arch `LcnfC0*DemoCert*` modules |
 | [`X64/Kernels`](../../Claims/X64/Kernels.lean), [`Arm64/Kernels`](../../Claims/Arm64/Kernels.lean), & listed `Examples/` kernels (`15` `.lean`, `2,724` LOC) | Dual-arch [`ChaCha`](../Examples/ChaCha.lean), [`Bignum`](../Examples/Bignum.lean) (`Curve25519`), [`UnionFind`](../Examples/UnionFind.lean), `NativeCurve25519Limbs`, [`WorkloadsAuditX64`](../../../LeanQbeTest/T/WorkloadsAuditX64.lean) / [`Arm64`](../../../LeanQbeTest/T/WorkloadsAuditArm64.lean), and [`examples/native_limbs/`](../../../examples/native_limbs/README.md) |
-| `LeanQbeTest/T/*Lcnf*` (`39` `.lean`, `10,847` LOC; plus `BigNumGmpP{1,2}Test`), [`test/lcnf/`](../../../test/lcnf/) (`12`), [`bench/lcnf/`](../../../bench/lcnf/) (`4`) | [`LcnfE2EHeapNvTest`](../../../LeanQbeTest/T/LcnfE2EHeapNvTest.lean), `BigNumGmpP{1,2}Test`, `LcnfC0ExternF3*`, `LcnfP103CoverageTest`, `run.sh` / `run_c0rt.sh` `lean -c` parity suite, and `run_lcnf_vs_lean_bench.sh` |
+| `LeanQbeTest/T/*Lcnf*` (`50` `.lean`, `17,696` LOC; plus `BigNumGmpP{1,2}Test` & `SelfHostWaveA{1,3Io}*`), [`test/lcnf/`](../../../test/lcnf/) (`13`), [`bench/lcnf/`](../../../bench/lcnf/) (`4`) | [`LcnfE2EHeapNvTest`](../../../LeanQbeTest/T/LcnfE2EHeapNvTest.lean), `BigNumGmpP{1,2}Test`, `LcnfC0ExternF3*`, `LcnfP103CoverageTest`, [`SelfHostWaveA1Test`](../../../LeanQbeTest/T/SelfHostWaveA1Test.lean), [`SelfHostWaveA3IoTest`](../../../LeanQbeTest/T/SelfHostWaveA3IoTest.lean), `run.sh` / `run_c0rt.sh` `lean -c` parity suite, `lcnf_io_shim.c`, and `run_lcnf_vs_lean_bench.sh` |
 
 **Further reading:** [LeanQbe-README.md](../../../LeanQbe-README.md) · [LeanQbe/T/README.md](../README.md) ·
 [Frontend/C0/README.md](../Frontend/C0/README.md) · [FastInterp/README.md](../FastInterp/README.md) ·

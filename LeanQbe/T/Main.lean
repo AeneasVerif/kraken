@@ -104,10 +104,14 @@ mutual
     Expr (fun _ => Unit) (fun _ => Unit) rs →
     List SigEntry → List Sym → List SigEntry × List Sym
   | .let_ (ts := ts) _ k, cs, xs => Expr.extAux (k (Tup.units ts)) cs xs
+  | .roAddr _ k, cs, xs => Expr.extAux (k ()) cs xs
   | .load _ _ k, cs, xs => Expr.extAux (k ()) cs xs
   | .store _ _ k, cs, xs => Expr.extAux k cs xs
   | .call g (as := as) (bs := bs) _ k, cs, xs =>
     Expr.extAux (k (Tup.units bs)) (addCalleeSig g as bs cs) xs
+  | .callTable tbl (as := as) (bs := bs) _ _ k, cs, xs =>
+    let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
+    Expr.extAux (k (Tup.units bs)) cs₁ xs
   | .jnz (.imm b) t e, cs, xs =>
     if b then Expr.extAux t cs xs else Expr.extAux e cs xs
   | .jnz (.var _) t e, cs, xs =>
@@ -575,5 +579,404 @@ theorem PostPairOk.lowerFn_correct {T : Target} [h : PostPairOk T]
     T.FnSpec host f.name (Func.spec Γ f.body) n nX :=
   @PostPairOkAux.lowerFn_correct T T.toIsa.hasPostPair h rfl host hints E f Γ n nX bound
     origCode k₀ hwf hl hc hu hfr hn hcal hex
+
+/-! ## Table-aware (`*Tables`) mid-end, lowering, and module-compilation siblings (`IC-4a`) -/
+
+/-- Insert `tbl` into `ts` if not already present (by `CallTable.beq`). -/
+@[expose] def addCallTable (tbl : CallTable) (ts : List CallTable) : List CallTable :=
+  if ts.any (CallTable.beq tbl) then ts else tbl :: ts
+
+mutual
+/-- Collect deduplicated `CallTable` descriptors reachable during `Rega.lowerExpr` traversal
+(pruning the statically dead arm of `.jnz (.imm b)`). -/
+@[expose] def Expr.tablesAux {rs : List Ty} :
+    Expr (fun _ => Unit) (fun _ => Unit) rs → List CallTable → List CallTable
+  | .let_ (ts := ts) _ k, acc => Expr.tablesAux (k (Tup.units ts)) acc
+  | .roAddr _ k, acc => Expr.tablesAux (k ()) acc
+  | .load _ _ k, acc => Expr.tablesAux (k ()) acc
+  | .store _ _ k, acc => Expr.tablesAux k acc
+  | .call _ (bs := bs) _ k, acc => Expr.tablesAux (k (Tup.units bs)) acc
+  | .callTable tbl (bs := bs) _ _ k, acc =>
+    Expr.tablesAux (k (Tup.units bs)) (addCallTable tbl acc)
+  | .jnz (.imm b) t e, acc =>
+    if b then Expr.tablesAux t acc else Expr.tablesAux e acc
+  | .jnz (.var _) t e, acc =>
+    Expr.tablesAux t (Expr.tablesAux e acc)
+  | .jump _ _, acc | .ret _, acc | .exit _ _, acc | .hlt, acc => acc
+  | .group (sig := sig) bodies k, acc =>
+    let ls := Tup.units sig
+    Blocks.tablesAux (bodies ls) (Expr.tablesAux (k ls) acc)
+
+/-- Mutual helper for `Expr.tablesAux` over `Blocks`. -/
+@[expose] def Blocks.tablesAux {rs : List Ty} :
+    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig →
+    List CallTable → List CallTable
+  | _, .nil, acc => acc
+  | _, .cons (ts := ts) b bs, acc =>
+    Blocks.tablesAux bs (Expr.tablesAux (b (Tup.units ts)) acc)
+end
+
+/-- Extract deduplicated `CallTable`s referenced by a typed function `f`. -/
+@[expose] def Fn.tables (f : Fn) : List CallTable :=
+  (Expr.tablesAux (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) []).reverse
+
+/-- Collect deduplicated `CallTable`s across a list of lowered functions in first-seen order. -/
+@[expose] def collectFnsTables (fs : List Fn) : List CallTable :=
+  (fs.foldl (fun acc f => f.tables.foldl (fun a t => addCallTable t a) acc) []).reverse
+
+/-- Check that every `CallTable` in `used` appears verbatim in `allowed`. -/
+@[expose] def checkTablesIn (used allowed : List CallTable) : Bool :=
+  used.all (fun t => allowed.any (CallTable.beq t))
+
+/-- Emit `.text` trampoline directives for all `tables` in order. -/
+@[expose] def emitTables (I : Isa) (tables : List CallTable) : List I.Directive :=
+  tables.flatMap I.frame.emitTable
+
+/-- Table-aware pre-`lateCondThread` prefix (`legalTables → lateCorePre → lateCorePost →
+lateCfgPreWith → lateLoopRotate`). -/
+@[expose, reducible] def Fn.midStagePreTables (lt : LegalTarget) (ef : Fn) : Fn :=
+  let lf := ef.legalTables lt
+  let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePre lf.body⟩
+  let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePost s1.body⟩
+  let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs,
+    Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32) s2.body⟩
+  Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotate s3.body⟩
+
+/-- Table-aware post-`earlyOpt` mid-end pipeline (`Fn.legalTables lt → lateOpt`). -/
+@[expose] def Fn.midStageTables (lt : LegalTarget) (ef : Fn) :
+    MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
+  let s4 := Fn.midStagePreTables lt ef
+  ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThread s4.body⟩).body⟩
+
+theorem Fn.midStageTables_eq (lt : LegalTarget) (ef : Fn) :
+    (Fn.midStageTables lt ef).body =
+      Func.renorm (Func.lateCondThread (Func.renorm (Func.lateLoopRotate
+        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32)
+          (Func.renorm (Func.lateCorePost
+            (Func.renorm (Func.lateCorePre (Func.legalTables lt ef.body)))))))))) := by
+  dsimp only [Fn.midStageTables, Fn.midStagePreTables, Fn.renorm, Fn.legalTables, Fn.legal,
+    Func.legalTables, Func.renorm]
+
+attribute [irreducible] Fn.midStageTables
+
+/-- Table-aware `Fn.midFromEarly`. -/
+@[expose] def Fn.midFromEarlyTables (lt : LegalTarget) (ef : Fn) : Fn :=
+  ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, (Fn.midStageTables lt ef).body⟩
+
+/-- Table-aware `Fn.mid` (`earlyOpt → LegalTables lt → lateOpt`). -/
+@[expose] def Fn.midTables (lt : LegalTarget) (f : Fn) : Fn :=
+  Fn.midFromEarlyTables lt f.earlyOpt
+
+/-- Table-aware `Fn.midStageWith` accepting optional `CrossPlan` pairs. -/
+@[expose] def Fn.midStageWithTables (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
+  match p12?, p34? with
+  | none, none => Fn.midStageTables lt ef
+  | _, _ =>
+    let s4 := Fn.midStagePreTables lt ef
+    ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThreadWith p12? p34? s4.body⟩).body⟩
+
+theorem Fn.midStageWithTables_eq (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    (Fn.midStageWithTables lt p12? p34? ef).body =
+      Func.renorm (Func.lateCondThreadWith p12? p34? (Func.renorm (Func.lateLoopRotate
+        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32)
+          (Func.renorm (Func.lateCorePost
+            (Func.renorm (Func.lateCorePre (Func.legalTables lt ef.body)))))))))) := by
+  unfold Fn.midStageWithTables
+  cases p12? <;> cases p34?
+  · rw [Fn.midStageTables_eq, Func.lateCondThreadWith_eq, Func.lateCondThread_eq]
+  all_goals dsimp only [Fn.midStagePreTables, Fn.renorm, Fn.legalTables, Fn.legal,
+    Func.legalTables, Func.renorm]
+
+attribute [irreducible] Fn.midStageWithTables
+
+/-- Table-aware `Fn.midStageWithCfg`. -/
+@[expose] def Fn.midStageWithCfgTables (cfg : OptConfig) (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
+  let lf := ef.legalTables lt
+  if !cfg.enableLate then ⟨(Fn.renorm lf).body⟩
+  else
+    let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePreWith cfg lf.body⟩
+    let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePostWith cfg s1.body⟩
+    let s3 :=
+      Fn.renorm ⟨s2.name, s2.as, s2.rs,
+        Func.lateCfgPreWithCfg cfg lt.foldAddrDisp (lt.keepsPacked v4i32) s2.body⟩
+    let s4 := Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotateWith cfg s3.body⟩
+    ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThreadWithCfg cfg p12? p34? s4.body⟩).body⟩
+
+theorem Fn.midStageWithCfgTables_eq (cfg : OptConfig) (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    (Fn.midStageWithCfgTables cfg lt p12? p34? ef).body =
+      if !cfg.enableLate then Func.renorm (Func.legalTables lt ef.body)
+      else
+        Func.renorm (Func.lateCondThreadWithCfg cfg p12? p34?
+          (Func.renorm (Func.lateLoopRotateWith cfg
+            (Func.renorm (Func.lateCfgPreWithCfg cfg lt.foldAddrDisp (lt.keepsPacked v4i32)
+              (Func.renorm (Func.lateCorePostWith cfg
+                (Func.renorm (Func.lateCorePreWith cfg (Func.legalTables lt ef.body)))))))))) := by
+  dsimp only [Fn.midStageWithCfgTables, Fn.renorm, Fn.legalTables, Fn.legal, Func.legalTables,
+    Func.renorm]
+  cases cfg.enableLate <;> rfl
+
+attribute [irreducible] Fn.midStageWithCfgTables
+
+/-- Table-aware `Fn.midFromEarlyWithCfg`. -/
+@[expose] def Fn.midFromEarlyWithCfgTables (cfg : OptConfig) (lt : LegalTarget)
+    (crossData : List Nat) (ef : Fn) : Fn :=
+  ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
+    if !cfg.enableLate || crossData.isEmpty then (Fn.midStageWithCfgTables cfg lt none none ef).body
+    else
+      match CondThreadOpt.decodeCrossPlans crossData with
+      | none => (Fn.midStageWithCfgTables cfg lt none none ef).body
+      | some (p1, p2, p34?) => (Fn.midStageWithCfgTables cfg lt (some (p1, p2)) p34? ef).body⟩
+
+/-- Table-aware `Fn.midWithCfg`. -/
+@[expose] def Fn.midWithCfgTables (cfg : OptConfig) (lt : LegalTarget) (crossData : List Nat)
+    (f : Fn) : Fn :=
+  Fn.midFromEarlyWithCfgTables cfg lt crossData (f.earlyOptWith cfg)
+
+/-- Table-aware `Fn.midFromEarlyWith`. -/
+@[expose] def Fn.midFromEarlyWithTables (lt : LegalTarget) (crossData : List Nat) (ef : Fn) : Fn :=
+  ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
+    if crossData.isEmpty then (Fn.midStageTables lt ef).body
+    else
+      match CondThreadOpt.decodeCrossPlans crossData with
+      | none => (Fn.midStageTables lt ef).body
+      | some (p1, p2, p34?) => (Fn.midStageWithTables lt (some (p1, p2)) p34? ef).body⟩
+
+/-- Table-aware `Fn.midWith`. -/
+@[expose] def Fn.midWithTables (lt : LegalTarget) (crossData : List Nat) (f : Fn) : Fn :=
+  Fn.midFromEarlyWithTables lt crossData f.earlyOpt
+
+/-- Shared table-aware single-function backend lowering (`midFn → Rega.lowerFn ... mf.tables →
+I.postPair`). -/
+@[expose, reducible] def compileFnWithMidTables (I : Isa) (midFn : I.Hints → Fn → Fn)
+    (hints : I.Hints) (f : Fn) : Except String (List I.Directive) :=
+  let mf := midFn hints f
+  match Rega.lowerFn I hints mf.ext mf mf.tables with
+  | .ok c => .ok (I.postPair c)
+  | .error e => .error e
+
+/-- Table-aware `compileFn`. -/
+@[expose] def compileFnTables (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
+    Except String (List I.Directive) :=
+  compileFnWithMidTables I (fun _ fn => fn.midTables lt) hints f
+
+/-- Table-aware `compileFnWithCfg`. -/
+@[expose] def compileFnWithCfgTables (cfg : OptConfig) (I : Isa) (lt : LegalTarget)
+    (hints : I.Hints) (f : Fn) : Except String (List I.Directive) :=
+  compileFnWithMidTables I (fun h fn => Fn.midWithCfgTables cfg lt h.crossData fn) hints f
+
+/-- Table-aware `compileFnWith`. -/
+@[expose] def compileFnWithTables (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
+    Except String (List I.Directive) :=
+  compileFnWithMidTables I (fun h fn => Fn.midWithTables lt h.crossData fn) hints f
+
+/-- Table-aware `compile`. -/
+@[expose] def compileTables (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive) :=
+  compileList I (compileFnTables I lt)
+
+/-- Table-aware `compileWith`. -/
+@[expose] def compileWithTables (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive) :=
+  compileList I (compileFnWithTables I lt)
+
+/-- Table-aware `compileWithCfg`. -/
+@[expose] def compileWithCfgTables (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive) :=
+  compileList I (compileFnWithCfgTables cfg I lt)
+
+/-- Table-aware `checkAndBoundExt` accounting for `fnTables` in `Rega.effFrame` (Pitfall 5). -/
+@[expose] def checkAndBoundExtTables (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
+    (bounds : List (SigEntry × Nat)) (h : I.Hints) (ext : Rega.Ext)
+    (fnTables : List CallTable) : Option Nat :=
+  match calleesBound (Rega.effFrame I h ext fnTables) raBytes bounds ext.callees with
+  | none => none
+  | some n₁ =>
+    if ext.exits.all (fun g => exits.contains g) then
+      let n := if ext.exits.isEmpty then n₁ else Nat.max n₁ nX
+      if Nat.ble (n + raBytes) (2 ^ 64) then some n else none
+    else none
+
+/-- Table-aware `checkAndBoundMid`. -/
+@[expose] def checkAndBoundMidTables (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
+    (bounds : List (SigEntry × Nat)) (h : I.Hints) (mf : Fn) : Option Nat :=
+  checkAndBoundExtTables I raBytes exits nX bounds h mf.ext mf.tables
+
+/-- Table-aware `checkAndBound`. -/
+@[expose] def checkAndBoundTables (I : Isa) (lt : LegalTarget) (raBytes : Nat) (exits : List Sym)
+    (nX : Nat) (bounds : List (SigEntry × Nat)) (f : Fn) (h : I.Hints) : Option Nat :=
+  checkAndBoundMidTables I raBytes exits nX bounds h (f.midTables lt)
+
+/-- Per-chunk function-list lowering helper for `compileModuleWithCfgTables` (before appending
+`emitTables I tables`). -/
+@[expose] def compileModuleWithCfgTablesAux (cfg : OptConfig) (I : Isa) (lt : LegalTarget)
+    (raBytes : Nat) (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) :
+    List Fn → List I.Hints → Except String (List I.Directive × List (Sym × Nat))
+  | [], [] => .ok ([], [])
+  | f :: fs, h :: hs =>
+    let ef := f.earlyOptWith cfg
+    if ef.body.supportsSourceTables lt then
+      let mf := Fn.midFromEarlyWithCfgTables cfg lt h.crossData ef
+      let ext := mf.ext
+      let ftbls := mf.tables
+      if checkTablesIn ftbls tables then
+        match Rega.lowerFn I h ext mf ftbls,
+              checkAndBoundExtTables I raBytes exits nX extCallees h ext ftbls with
+        | .ok c, some b =>
+          match compileModuleWithCfgTablesAux cfg I lt raBytes ((mf.sig, b) :: extCallees)
+              exits nX tables fs hs with
+          | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
+          | .error e => .error e
+        | .error e, _ => .error s!"{f.name}: {e}"
+        | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"
+      else
+        .error s!"{f.name}: undeclared call table"
+    else
+      .error s!"{f.name}: unsupported source op for target"
+  | _, _ => .error "compileModuleWithCfgTables: fn/hints length mismatch"
+
+/-- Config-parameterized `compileModuleTables` appending `emitTables I tables`. -/
+@[expose] def compileModuleWithCfgTables (cfg : OptConfig) (I : Isa) (lt : LegalTarget)
+    (raBytes : Nat) (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) (fs : List Fn) (hs : List I.Hints) :
+    Except String (List I.Directive × List (Sym × Nat)) :=
+  match compileModuleWithCfgTablesAux cfg I lt raBytes extCallees exits nX tables fs hs with
+  | .ok (cs, bs) => .ok (cs ++ emitTables I tables, bs)
+  | .error e => .error e
+
+/-- Per-chunk function-list lowering helper for `compileModuleTables` (before appending
+`emitTables I tables` once at the module/linked level). -/
+@[expose] def compileModuleTablesAux (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) :
+    List Fn → List I.Hints → Except String (List I.Directive × List (Sym × Nat))
+  | [], [] => .ok ([], [])
+  | f :: fs, h :: hs =>
+    let ef := f.earlyOpt
+    if ef.body.supportsSourceTables lt then
+      let mf := Fn.midFromEarlyWithTables lt h.crossData ef
+      let ext := mf.ext
+      let ftbls := mf.tables
+      if checkTablesIn ftbls tables then
+        match Rega.lowerFn I h ext mf ftbls,
+              checkAndBoundExtTables I raBytes exits nX extCallees h ext ftbls with
+        | .ok c, some b =>
+          match compileModuleTablesAux I lt raBytes ((mf.sig, b) :: extCallees)
+              exits nX tables fs hs with
+          | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
+          | .error e => .error e
+        | .error e, _ => .error s!"{f.name}: {e}"
+        | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"
+      else
+        .error s!"{f.name}: undeclared call table"
+    else
+      .error s!"{f.name}: unsupported source op for target"
+  | _, _ => .error "compileModuleTables: fn/hints length mismatch"
+
+/-- Compile an acyclic callee-first list of functions supporting `.callTable` indirect dispatch
+against declared `tables`, appending `.text` trampoline tables `emitTables I tables`. -/
+@[expose] def compileModuleTables (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) (fs : List Fn) (hs : List I.Hints) :
+    Except String (List I.Directive × List (Sym × Nat)) :=
+  match compileModuleTablesAux I lt raBytes extCallees exits nX tables fs hs with
+  | .ok (cs, bs) => .ok (cs ++ emitTables I tables, bs)
+  | .error e => .error e
+
+/-- Structural result checker for `compileModuleTables`, validating `fnNameOk` and pairwise
+distinctness across `fnNames ++ tableNames ++ exits`. -/
+@[expose] def checkCompileTablesResult {D : Type} (label : Sym → D) (progSmall : List D → Bool)
+    (res : Except String (List D × List (Sym × Nat)))
+    (fnNames tableNames exits : List Sym) (maxBound : Nat) : Bool :=
+  match res with
+  | .error _ => false
+  | .ok (code, bounds) =>
+    let prog := code ++ exits.map label
+    fnNames.all fnNameOk &&
+    tableNames.all fnNameOk &&
+    exits.all fnNameOk &&
+    stringsNodup (fnNames ++ tableNames ++ exits) &&
+    progSmall prog &&
+    bounds.all (fun p => Nat.ble p.2 maxBound) &&
+    fnNames.all (fun nm => (lookupFnBound bounds nm).isSome)
+
+/-- Variant of `checkCompileTablesResult` using an explicit `labelsNodup` directive checker. -/
+@[expose] def checkCompileTablesResultWithLabels {D : Type} (label : Sym → D)
+    (labelsNodup progSmall : List D → Bool)
+    (res : Except String (List D × List (Sym × Nat)))
+    (fnNames tableNames exits : List Sym) (maxBound : Nat) : Bool :=
+  match res with
+  | .error _ => false
+  | .ok (code, bounds) =>
+    let prog := code ++ exits.map label
+    stringsNodup (fnNames ++ tableNames ++ exits) &&
+    labelsNodup prog &&
+    progSmall prog &&
+    bounds.all (fun p => Nat.ble p.2 maxBound) &&
+    fnNames.all (fun nm => (lookupFnBound bounds nm).isSome)
+
+/-- Structural label-hygiene predicate for `I.frame.emitTable`: each emitted jump table begins
+with `I.frame.label tbl.name` followed only by non-label directives (`Rega.NoLab`). -/
+@[expose] def EmitTableClean (I : Isa) : Prop :=
+  ∀ (tbl : CallTable), ∃ body,
+    I.frame.emitTable tbl = I.frame.label tbl.name :: body ∧ Rega.NoLab I body
+
+/-- Indexed table-aware soundness contract for `Isa.postPair?` (`Ruling Q1`). -/
+class PostPairOkTablesAux (T : Target) (hasPP : Bool) : Prop where
+  label_mem : T.toIsa.hasPostPair = hasPP →
+    ∀ (ds : List T.Directive) (l : Sym),
+      T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds
+  lowerFn_tables_correct : T.toIsa.hasPostPair = hasPP →
+    ∀ (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
+      (tables : List CallTable) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+      {origCode : List T.Directive} {k₀ : Nat},
+      f.Wf → Rega.lowerFn T.toIsa hints E f tables = .ok origCode →
+      (T.toIsa.postPair origCode).IsInfixAt (T.mach.prog host) k₀ →
+      T.LabelsUnique host → Rega.effFrame T.toIsa hints E tables ≤ n →
+      n + T.frame.raBytes ≤ 2 ^ 64 →
+      (∀ g as bs, (g, as, bs) ∈ E.callees →
+        T.FnSpec host g (Γ g as bs) (bound g) nX ∧
+          Rega.effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n) →
+      (∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n) →
+      T.TablesOk host tables →
+      T.FnSpec host f.name (Func.spec Γ f.body) n nX
+
+/-- Table-aware soundness contract for `Isa.postPair?` (`Ruling Q1`). -/
+abbrev PostPairOkTables (T : Target) : Prop := PostPairOkTablesAux T T.toIsa.hasPostPair
+
+theorem PostPairOkTables.label_mem {T : Target} [h : PostPairOkTables T]
+    (ds : List T.Directive) (l : Sym) :
+    T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds :=
+  @PostPairOkTablesAux.label_mem T T.toIsa.hasPostPair h rfl ds l
+
+theorem PostPairOkTables.lowerFn_tables_correct {T : Target} [h : PostPairOkTables T]
+    (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
+    (tables : List CallTable) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn T.toIsa hints E f tables = .ok origCode)
+    (hc : (T.toIsa.postPair origCode).IsInfixAt (T.mach.prog host) k₀)
+    (hu : T.LabelsUnique host) (hfr : Rega.effFrame T.toIsa hints E tables ≤ n)
+    (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
+    (htables : T.TablesOk host tables) :
+    T.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  @PostPairOkTablesAux.lowerFn_tables_correct T T.toIsa.hasPostPair h rfl host hints E tables f Γ
+    n nX bound origCode k₀ hwf hl hc hu hfr hn hcal hex htables
+
+/-- Every `PostPairOkTables T` target also satisfies 0-table `PostPairOk T`. -/
+theorem PostPairOkTables.toPostPairOk {T : Target} [h : PostPairOkTables T] : PostPairOk T where
+  label_mem hpp := @PostPairOkTablesAux.label_mem T T.toIsa.hasPostPair h hpp
+  lowerFn_correct hpp host hints E f Γ n nX bound {_ _} hwf hl hc hu hfr hn hcal hex :=
+    @PostPairOkTablesAux.lowerFn_tables_correct T T.toIsa.hasPostPair h hpp host hints E [] f Γ
+      n nX bound _ _ hwf hl hc hu hfr hn hcal hex (T.TablesOk_nil host)
 
 end LeanQbe.T

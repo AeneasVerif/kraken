@@ -385,9 +385,76 @@ theorem simd128Ok_eq_true {t : Ty} :
     OpCode.wp .sha256msg2 args post =
       post (ofBits v4i32 (Sha256.msg2 (toBits v4i32 args.1) (toBits v4i32 args.2.1)), ()) := rfl
 
+@[simp] theorem OpCode.wp_pcmpMask (o : CmpOp) (t : Ty) (args : Tup Val [t, t])
+    (post : Tup Val [t] → Prop) :
+    OpCode.wp (.pcmpMask o t) args post =
+      post (evalPcmpMask o t args.1 args.2.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_vmovemask (t : Ty) (args : Tup Val [t])
+    (post : Tup Val [i64] → Prop) :
+    OpCode.wp (.vmovemask t) args post =
+      post (evalVmovemask t args.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_splat (s v : Ty) (args : Tup Val [s])
+    (post : Tup Val [v] → Prop) :
+    OpCode.wp (.splat s v) args post =
+      post (evalSplat s v args.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_insertLane (v e : Ty) (i : Nat) (args : Tup Val [v, e])
+    (post : Tup Val [v] → Prop) :
+    OpCode.wp (.insertLane v e i) args post =
+      post (evalInsertLane v e i args.1 args.2.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_extractLane (v e : Ty) (i : Nat) (args : Tup Val [v])
+    (post : Tup Val [e] → Prop) :
+    OpCode.wp (.extractLane v e i) args post =
+      post (evalExtractLane v e i args.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_perm128 (t : Ty) (imm : BitVec 8) (args : Tup Val [t, t])
+    (post : Tup Val [t] → Prop) :
+    OpCode.wp (.perm128 t imm) args post =
+      post (evalPerm128 t imm args.1 args.2.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_permd (idxTy t : Ty) (args : Tup Val [idxTy, t])
+    (post : Tup Val [t] → Prop) :
+    OpCode.wp (.permd idxTy t) args post =
+      post (evalPermd idxTy t args.1 args.2.1, ()) := rfl
+
+theorem OpCode.pcmpMask_wp_total (o : CmpOp) (t : Ty) (a b : Val t) :
+    ∃ r, ∀ post, OpCode.wp (.pcmpMask o t) (a, b, ()) post ↔ post (r, ()) :=
+  ⟨evalPcmpMask o t a b, fun _ => Iff.rfl⟩
+
+theorem OpCode.vmovemask_wp_total (t : Ty) (a : Val t) :
+    ∃ r, ∀ post, OpCode.wp (.vmovemask t) (a, ()) post ↔ post (r, ()) :=
+  ⟨evalVmovemask t a, fun _ => Iff.rfl⟩
+
+theorem OpCode.splat_wp_total (s v : Ty) (a : Val s) :
+    ∃ r, ∀ post, OpCode.wp (.splat s v) (a, ()) post ↔ post (r, ()) :=
+  ⟨evalSplat s v a, fun _ => Iff.rfl⟩
+
+theorem OpCode.insertLane_wp_total (v e : Ty) (i : Nat) (a : Val v) (b : Val e) :
+    ∃ r, ∀ post, OpCode.wp (.insertLane v e i) (a, b, ()) post ↔ post (r, ()) :=
+  ⟨evalInsertLane v e i a b, fun _ => Iff.rfl⟩
+
+theorem OpCode.extractLane_wp_total (v e : Ty) (i : Nat) (a : Val v) :
+    ∃ r, ∀ post, OpCode.wp (.extractLane v e i) (a, ()) post ↔ post (r, ()) :=
+  ⟨evalExtractLane v e i a, fun _ => Iff.rfl⟩
+
+theorem OpCode.perm128_wp_total (t : Ty) (imm : BitVec 8) (a b : Val t) :
+    ∃ r, ∀ post, OpCode.wp (.perm128 t imm) (a, b, ()) post ↔ post (r, ()) :=
+  ⟨evalPerm128 t imm a b, fun _ => Iff.rfl⟩
+
+theorem OpCode.permd_wp_total (idxTy t : Ty) (idx : Val idxTy) (src : Val t) :
+    ∃ r, ∀ post, OpCode.wp (.permd idxTy t) (idx, src, ()) post ↔ post (r, ()) :=
+  ⟨evalPermd idxTy t idx src, fun _ => Iff.rfl⟩
+
 @[simp] theorem OpCode.wp_prefetch (h : PrefetchHint) (args : Tup Val [i64])
     (post : Tup Val [] → Prop) :
     OpCode.wp (.prefetch h) args post = post () := rfl
+
+@[simp] theorem OpCode.wp_declassify (t : Ty) (args : Tup Val [t])
+    (post : Tup Val [t] → Prop) :
+    OpCode.wp (.declassify t) args post = post (args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_fadd (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fadd t) args post =
@@ -935,10 +1002,14 @@ theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args 
   | _, _, .shufb _, (_, _, ()), _, hw | _, _, .alignr _ _, (_, _, ()), _, hw
   | _, _, .blendw _ _, (_, _, ()), _, hw | _, _, .sha256rnds2, (_, _, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw
+  | _, _, .pcmpMask _ _, (_, _, ()), _, hw | _, _, .vmovemask _, (_, ()), _, hw
+  | _, _, .splat _ _, (_, ()), _, hw | _, _, .insertLane _ _ _, (_, _, ()), _, hw
+  | _, _, .extractLane _ _ _, (_, ()), _, hw | _, _, .perm128 _ _, (_, _, ()), _, hw
+  | _, _, .permd _ _, (_, _, ()), _, hw
   | _, _, .fneg _, (_, ()), _, hw | _, _, .fabs _, (_, ()), _, hw
   | _, _, .fcmp _ _ _ rfl, (_, _, ()), _, hw
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
-  | _, _, .prefetch _, (_, ()), _, hw => ⟨_, hw⟩
+  | _, _, .prefetch _, (_, ()), _, hw | _, _, .declassify _, (_, ()), _, hw => ⟨_, hw⟩
 
 /-- Any satisfied `OpCode.wp` with postcondition `False` derives `False`. -/
 theorem OpCode.wp_false {sig rs : List Ty} (c : OpCode sig rs) (args : Tup Val sig)

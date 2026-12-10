@@ -76,25 +76,8 @@ private theorem matchIndLinkPrefix_local {P : Prog} {fn : FnInfo} {slice : Array
       getSlotD hi10 sP0 = p0 ∧ getSlotD hi10 sP1 = p1 ∧ getSlotD hi10 sBv = bv ∧
       (∀ s : Slot, s ≠ sVis → s ≠ sNxt → s ≠ sWb → s ≠ sP0 → s ≠ sP1 → s ≠ sBv →
         s ≠ tWp → s ≠ tA0 → s ≠ tA1 → getSlotD hi10 s = getSlotD hi s) := by
-  unfold matchIndLinkPrefix at hpref
-  split at hpref; rotate_left; cases hpref
-  split at hpref <;> try cases hpref
-  rename_i tWp' sW' tA0' tWp1 sP0' a2 b2 sNxt' sP0'' tWp4d tWp4s tA1' tWp5 sP1' a6 b6
-    sWb' sP1'' sVis' sVis8 sBv' sWb9 mask'
-    hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hs8 hs9
-  split at hpref <;> try cases hpref
-  rename_i sLink0 sLink1 hmL0 hmL1
-  split at hpref; rotate_left; cases hpref
-  rename_i hEqs
-  simp only [Option.some.injEq, Prod.mk.injEq] at hpref
-  obtain ⟨heqW, heqVis, heqL0, heqNxt, heqWb, heqP0, heqP1, heqBv, heqWp, heqM, heqA0, heqA1,
-    heqWp2⟩ := hpref
-  subst sW'; subst sVis'; subst sLink0; subst sNxt'; subst sWb'; subst sP0'; subst sP1'
-  subst sBv'; subst tWp'; subst mask'; subst tA0'; subst tA1'; subst tWp2
-  simp only [Bool.and_eq_true, beq_iff_eq] at hEqs
-  rcases hEqs with ⟨⟨⟨⟨⟨⟨⟨⟨htWp1, hsP0''⟩, htWp4d⟩, htWp4s⟩, htWp5⟩, hsL1⟩, hsP1''⟩, hsVis8⟩, hsWb9⟩
-  subst tWp1; subst sP0''; subst tWp4d; subst tWp4s; subst tWp5; subst sLink1; subst sP1''
-  subst sVis8; subst sWb9
+  refine matchIndLinkPrefix_spec hpref fun a2 b2 a6 b6
+      hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hs8 hs9 hmL0 hmL1 => ?_
   rcases hBds with ⟨hWLt, hVisLt, hLinkLt, hNxtLt, hWbLt, hP0Lt, hP1Lt, hBvLt, hWpLt, hA0Lt, hA1Lt⟩
   rcases hDisj with ⟨hWVis, hWNxt, hWWb, hWP0, hWP1, hWBv,
     hVisNxt, hVisWb, hVisP0, hVisP1, hVisBv, hNxtWb, hNxtP0, hNxtP1, hNxtBv,
@@ -277,25 +260,10 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem ∧
       FrameLiveAgree fn.numSlots (liveIn.getD nextOff #[]) hiEnd hi' := by
-  unfold checkIndLink32U8D1At at hd1; dsimp only at hd1
-  split at hd1; rotate_left; cases hd1; rename_i hst13
-  split at hd1 <;> try cases hd1
-  rename_i sW sVis sLink sNxt sWb sP0 sP1 sBv tWp mask tA0 tA1 tWp2 sPv a10 b10
-    sBvv sPv' sBvv' imm contPc hpref hs10 hs11 hs12
-  split at hd1 <;> try cases hd1
-  rename_i sTbl hmTbl
-  split at hd1; rotate_left; cases hd1; rename_i hTailC
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hTailC
-  rcases hTailC with ⟨⟨heqPv, heqBvv⟩, hContLe⟩; subst sPv'; subst sBvv'
-  split at hd1; rotate_left; cases hd1; rename_i hCont3
-  split at hd1 <;> try cases hd1
-  rename_i sNxtC sent endPc sPrev sWm1 sWm2 sNxtM backPc hc0 hc1 hc2 hc3
-  split at hd1; rotate_left; cases hd1; rename_i hContRegs
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hContRegs
-  rcases hContRegs with ⟨⟨⟨⟨⟨hsNxtC, hsWm1⟩, hsWm2⟩, hsNxtM⟩, hBkEq⟩, hEndLe⟩
-  subst sNxtC; subst sWm1; subst sWm2; subst sNxtM
-  split at hd1; rotate_left; cases hd1; rename_i hcond
-  simp only [Option.some.injEq] at hd1; subst hd1
+  refine checkIndLink32U8D1At_spec hd1 fun sW sPrev sVis sLink sTbl sNxt sWb sP0 sP1 sBv sPv
+      sBvv tWp tA0 tA1 _ a10 b10 mask imm sent contPc endPc backPc
+      hst13 hContLe hCont3 hBkEq hEndLe hpref hs10 hs11 hs12 hmTbl hc0 hc1 hc2 hc3 hcond hdEq => ?_
+  rw [hdEq] at hpc hexec; dsimp only at hpc; clear hdEq hd1; unfold indLinkD1Cond at hcond
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
     List.all_cons, List.all_nil, Bool.and_true, indSlotNotIn, List.contains_eq_mem,
     List.mem_cons, List.not_mem_nil, or_false, Bool.not_eq_true'] at hcond
@@ -320,7 +288,9 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
   have okWb := indOk hns hWbLt; have okP0 := indOk hns hP0Lt; have okP1 := indOk hns hP1Lt
   have okBv := indOk hns hBvLt; have okPv := indOk hns hPvLt; have okBvv := indOk hns hBvvLt
   unfold execIndLink32U8Hi at hexec; dsimp only at hexec
-  simp only [hsz, okW, okPr, okVis, okL, okT, okN, okWb, okP0, okP1, ↓reduceDIte] at hexec
+  rw [dite_eq_left hsz, dite_eq_left okW, dite_eq_left okPr, dite_eq_left okVis, dite_eq_left okL,
+    dite_eq_left okT, dite_eq_left okN, dite_eq_left okWb, dite_eq_left okP0,
+    dite_eq_left okP1] at hexec
   cases hcore : indLink32U8Core false (Frame.get hi sLink okL hhi) (Frame.get hi sTbl okT hhi)
       mask imm sent none mem hsz 65536 (Frame.get hi sW okW hhi) (Frame.get hi sPrev okPr hhi)
       (Frame.get hi sVis okVis hhi) with
@@ -496,7 +466,8 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
           rw [h12Nxt] at stc0
           by_cases hsent : (nxt == sent) = true
           · simp only [hsent, ↓reduceIte, Option.some.injEq] at stc0 hrun'; subst hrun'
-            exact ⟨endPc.toUSize, hi12, by rw [UInt32.toNat_toUSize]; simp only [↓reduceIte]; omega,
+            exact ⟨endPc.toUSize, hi12,
+              by rw [UInt32.toNat_toUSize]; exact (Nat.add_sub_of_le hEndLe).symm,
               h012.trans stc0, hsz12, h12W, h12Pr, h12Vis, h12Nxt, h12Wb, h12P0, h12P1,
               h12Bv, h12Pv, h12Bvv, h12Pres⟩
           · have hsentF : (nxt == sent) = false := Bool.eq_false_iff.mpr hsent
@@ -601,29 +572,11 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem ∧
       FrameLiveAgree fn.numSlots (liveIn.getD nextOff #[]) hiEnd hi' := by
-  unfold checkIndLink32U8D2At at hd2; dsimp only at hd2
-  split at hd2; rotate_left; cases hd2; rename_i hst1
-  split at hd2 <;> try cases hd2
-  rename_i sWh sent bodyPc hsHdr
-  split at hd2; rotate_left; cases hd2; rename_i hBodyLe
-  split at hd2; rotate_left; cases hd2; rename_i hBt15
-  split at hd2 <;> try cases hd2
-  rename_i sW sVis sLink sNxt sWb sP0 sP1 tBv tWp mask tA0 tA1 tWp2
-    a10 b10 breakPc1 tBvv sTbl tBv11 tBvv' imm breakPc2 sPrev sWm1 sWm2 sNxtM backPc
-    hpref hb10 hb11 hb12 hb13 hb14 hb15
-  split at hd2 <;> try cases hd2
-  rename_i sSkip hmSkip
-  by_cases hRegs : (sWh == sW && tBv11 == tBv && tBvv' == tBvv && breakPc2 == breakPc1 &&
-      sWm1 == sW && sWm2 == sW && sNxtM == sNxt &&
-      backPc.toNat == fn.entry.toNat + st && decide (fn.entry.toNat ≤ breakPc1.toNat)) = true
-  rotate_left
-  · simp [hRegs] at hd2
-  simp only [hRegs, ↓reduceIte] at hd2
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hRegs
-  rcases hRegs with ⟨⟨⟨⟨⟨⟨⟨⟨hsWh, htBv11⟩, htBvv'⟩, hBrkEq⟩, hsWm1⟩, hsWm2⟩, hsNxtM⟩, hBkEq⟩,
-    hBrkLe⟩
-  subst sWh; subst tBv11; subst tBvv'; subst breakPc2; subst sWm1; subst sWm2; subst sNxtM
-  obtain ⟨hcond, hdEq⟩ := ite_some_eq_some hd2; subst hdEq
+  refine checkIndLink32U8D2At_spec hd2 fun sW sPrev sVis sLink sTbl sSkip sNxt sWb sP0 sP1
+      tWp tA0 tA1 _ tBv tBvv a10 b10 mask imm sent bodyPc breakPc1 backPc
+      hst1 hBodyLe hBt15 hBkEq hBrkLe hsHdr hpref hb10 hb11 hb12 hb13 hb14 hb15 hmSkip
+      hcond hdEq => ?_
+  rw [hdEq] at hpc hexec; dsimp only at hpc; clear hdEq hd2; unfold indLinkD2Cond at hcond
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
     List.all_cons, List.all_nil, Bool.and_true, indSlotNotIn, List.contains_eq_mem,
     List.mem_cons, List.not_mem_nil, or_false, Bool.not_eq_true'] at hcond
@@ -646,7 +599,9 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
   have okWb := indOk hns hWbLt; have okP0 := indOk hns hP0Lt; have okP1 := indOk hns hP1Lt
   have okSk := indOk hns hSkipLt
   unfold execIndLink32U8Hi at hexec; dsimp only at hexec
-  simp only [hsz, okW, okPr, okVis, okL, okT, okN, okWb, okP0, okP1, okSk, ↓reduceDIte] at hexec
+  rw [dite_eq_left hsz, dite_eq_left okW, dite_eq_left okPr, dite_eq_left okVis, dite_eq_left okL,
+    dite_eq_left okT, dite_eq_left okN, dite_eq_left okWb, dite_eq_left okP0,
+    dite_eq_left okP1, dite_eq_left okSk] at hexec; (try dsimp only at hexec)
   cases hcore : indLink32U8Core true (Frame.get hi sLink okL hhi) (Frame.get hi sTbl okT hhi)
       mask imm sent (some (Frame.get hi sSkip okSk hhi)) mem hsz 65536
       (Frame.get hi sW okW hhi) (Frame.get hi sPrev okPr hhi) (Frame.get hi sVis okVis hhi) with
@@ -806,7 +761,7 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
               by_cases hsk : (bv == getSlotD hi sSkip) = true
               · simp only [hsk, ↓reduceIte, Option.some.injEq] at stb10 hrun'; subst hrun'
                 refine ⟨breakPc1.toUSize, hi10,
-                  by rw [UInt32.toNat_toUSize]; simp only [Bool.false_eq_true, ↓reduceIte]; omega,
+                  by rw [UInt32.toNat_toUSize]; exact (Nat.add_sub_of_le hBrkLe).symm,
                   (stHdr.trans hst09).trans stb10, hsz10', h10W, h10Pr, h10Vis,
                   fun _ => ⟨h10Nxt', h10Wb', h10P0', h10P1'⟩,
                   fun s hW hPr hVi hRest hlv => by
@@ -863,8 +818,7 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
                   by_cases hneI : (bvv != imm) = true
                   · simp only [hneI, ↓reduceIte, Option.some.injEq] at stb12 hrun2; subst hrun2
                     refine ⟨breakPc1.toUSize, hi11,
-                      by rw [UInt32.toNat_toUSize]; simp only [Bool.false_eq_true,
-                        ↓reduceIte]; omega,
+                      by rw [UInt32.toNat_toUSize]; exact (Nat.add_sub_of_le hBrkLe).symm,
                       (((stHdr.trans hst09).trans stb10).trans stb11).trans stb12, hsz11,
                       h11W, h11Pr, h11Vis, fun _ => ⟨h11Nxt, h11Wb, h11P0, h11P1⟩,
                       fun s hW hPr hVi hRest hlv => by
@@ -1893,8 +1847,9 @@ private theorem checkIndWatchSkipAt_local {P : Prog} {fn : FnInfo} {slice : Arra
   have okCref := indOk hns hCrefLt; have okBlk := indOk hns hBlkLt
   have okVptr := indOk hns hVptrLt; have okBv := indOk hns hBvLt
   unfold execIndWatchSkipHi at hexec; dsimp only at hexec
-  simp only [hsz, okP, okQ, okEnd, okWstk, okVals, okW0, okCref, okBlk, okVptr, okBv,
-    ↓reduceDIte] at hexec
+  rw [dite_eq_left hsz, dite_eq_left okP, dite_eq_left okQ, dite_eq_left okEnd,
+    dite_eq_left okWstk, dite_eq_left okVals, dite_eq_left okW0, dite_eq_left okCref,
+    dite_eq_left okBlk, dite_eq_left okVptr, dite_eq_left okBv] at hexec
   split at hexec; rotate_left; cases hexec; rename_i hrg
   have hszEq := ind_usize_toUInt64 hsz
   have hrgP : Frame.get hi sQ okQ hhi < Frame.get hi sP okP hhi ∧
@@ -2377,14 +2332,14 @@ public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi'
     unfold execIndirectScanHi at hexec; dsimp only at hexec
     cases hws : d.watchSkip? with
     | some ws =>
-      rw [hws] at hexec; unfold execIndWatchSkipHi at hexec; dsimp only at hexec
+      rw [hws] at hexec; unfold execIndWatchSkipHi at hexec
       obtain ⟨_, hexec⟩ := dite_ok_elim hexec
       obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
       obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
       obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
       obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
       obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; dsimp only at hexec
       split at hexec
       · split at hexec
         · split at hexec

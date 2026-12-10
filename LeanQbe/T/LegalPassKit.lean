@@ -62,6 +62,11 @@ theorem TFlat.supportsSource_let {target : LegalTarget} {rs ts : List Ty}
       target.supportsOpCode op.code = true ∧ k.supportsSource target = true := by
   simp [TFlat.supportsSource]
 
+theorem TFlat.supportsSource_roAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : TFlat rs} :
+    (TFlat.roAddr sym k).supportsSource target = true ↔ k.supportsSource target = true := by
+  simp [TFlat.supportsSource]
+
 theorem TFlat.supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).supportsSource target = true ↔
@@ -80,6 +85,14 @@ theorem TFlat.supportsSource_call {target : LegalTarget} {rs : List Ty}
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         k.supportsSource target = true := by
   simp [TFlat.supportsSource, Bool.and_assoc, and_assoc]
+
+theorem TFlat.supportsSourceTables_callTable {target : LegalTarget} {rs : List Ty}
+    {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as}
+    {k : TFlat rs} :
+    (TFlat.callTable tbl bs idx args k).supportsSourceTables target = true ↔
+      (32 ∈ target.bitWidths ∧ as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
+        k.supportsSourceTables target = true := by
+  simp [TFlat.supportsSourceTables, Bool.and_assoc, and_assoc]
 
 theorem TFlat.supportsSource_jnz {target : LegalTarget} {rs : List Ty}
     {c : Arg K .bool} {t e : TFlat rs} :
@@ -100,6 +113,12 @@ theorem toTFlat_supportsSource_let {target : LegalTarget} {rs ts : List Ty}
       target.supportsOpCode op.code = true ∧
         (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target = true :=
   TFlat.supportsSource_let
+
+theorem toTFlat_supportsSource_roAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : K i64 → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.roAddr sym k) nv nl).supportsSource target = true ↔
+      (toTFlat (k nv) (nv + 1) nl).supportsSource target = true :=
+  TFlat.supportsSource_roAddr
 
 theorem toTFlat_supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : K t → Expr K KL rs} {nv nl : Nat} :
@@ -122,6 +141,14 @@ theorem toTFlat_supportsSource_call {target : LegalTarget} {rs : List Ty}
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl).supportsSource target = true :=
   TFlat.supportsSource_call
+
+theorem toTFlat_supportsSourceTables_callTable {target : LegalTarget} {rs : List Ty}
+    {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as}
+    {k : Tup K bs → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.callTable tbl (bs := bs) idx args k) nv nl).supportsSourceTables target = true ↔
+      (32 ∈ target.bitWidths ∧ as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
+        (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl).supportsSourceTables target = true :=
+  TFlat.supportsSourceTables_callTable
 
 theorem toTFlat_supportsSource_jnz {target : LegalTarget} {rs : List Ty}
     {c : Arg K .bool} {t e : Expr K KL rs} {nv nl : Nat} :

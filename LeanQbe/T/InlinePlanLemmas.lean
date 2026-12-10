@@ -287,6 +287,10 @@ private theorem spliceRet_supportsSource (target : LegalTarget) {calleeRs caller
       intro _ _ _ _ hs; cases hop
       dsimp only [spliceRet, flattenOp, toTFlat, TFlat.supportsSource] at hs ⊢
       exact bool_and_keep_left hs (ih _ _ _ _ _ _)
+  | roAddr _ _ ih =>
+      intro _ _ _ _ hs
+      dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
+      exact ih _ _ _ _ _ _ hs
   | load _ _ _ ih =>
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -299,6 +303,7 @@ private theorem spliceRet_supportsSource (target : LegalTarget) {calleeRs caller
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact bool_and_keep_left hs (ih _ _ _ _ _ _)
+  | callTable _ _ _ _ _ => intro _ _ _ _ hs; cases hs
   | jnz _ _ _ iht ihe =>
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -327,6 +332,10 @@ private theorem inlineExpr_supportsSource (target : LegalTarget) {cands : List F
       intro _ _ _ _ hs; cases hop
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢
       exact bool_and_keep_left hs (ih _ _ _ _ _ _)
+  | roAddr _ _ ih =>
+      intro _ _ _ _ hs
+      dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢
+      exact ih _ _ _ _ _ _ hs
   | load _ _ _ ih =>
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -356,6 +365,7 @@ private theorem inlineExpr_supportsSource (target : LegalTarget) {cands : List F
             spliceRet_supportsSource target
               (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
               nv₁ (nl₁ + 1) fn.as.length 0 hsupp_fn.2⟩
+  | callTable _ _ _ _ _ => intro _ _ _ _ hs; cases hs
   | jnz _ _ _ iht ihe =>
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -383,6 +393,8 @@ private theorem toTFlat_denote_supportsSource (target : LegalTarget) :
       cases denoteArgs vs op.args <;> first
         | rfl
         | exact bool_and_keep_left hs fun h => toTFlat_denote_supportsSource target k h _ ls _ nl
+  | _, .roAddr _ k, hs, vs, ls, _, nl =>
+      toTFlat_denote_supportsSource target k hs _ ls _ nl
   | _, .load _ a k, hs, vs, ls, _, nl => by
       dsimp only [TFlat.supportsSource, denote] at hs ⊢
       cases denoteArg vs a <;> first

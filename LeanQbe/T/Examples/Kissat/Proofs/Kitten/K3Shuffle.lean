@@ -646,11 +646,9 @@ public theorem k3sh_wp_rng_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       Expr.let_
         { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var p.fst, ()) } fun p =>
       k p_93.fst p.fst) m := by
-  rw [wp_let_mul_eq, wp_let_add_eq, wp_let_zext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_lshr_eq, wp_let_mul_eq, wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_lshr_eq, wp_let_trunc_eq]; refine ⟨by decide, ?_⟩
-  simpa [Arg.val, lift2, Ty.hasFloat,
+  rw [wp_let_mul_eq, wp_let_add_eq, wp_let_zext_eq, wp_let_sext_eq, wp_let_lshr_eq,
+    wp_let_mul_eq, wp_let_sext_eq, wp_let_lshr_eq, wp_let_trunc_eq]
+  simpa [Arg.val, lift2,
     show (BitVec.signExtend 64 (BitVec.ofNat 32 32)).toNat % 64 = 32 from rfl] using hk
 
 public theorem k3sh_units_loop_wp {Γ : Env} {Q : Post []} {X : XPost}

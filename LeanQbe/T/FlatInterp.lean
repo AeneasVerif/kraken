@@ -135,6 +135,7 @@ structure GroupFrame (rs : List Ty) where
       match evalOp vs op with
       | some r => interpFlat M fuel ls (pushTup r vs) k m
       | none => .ub
+    | .roAddr _ _ => .ub
     | .load t a k =>
       match evalArg vs a with
       | some a_val =>
@@ -142,6 +143,22 @@ structure GroupFrame (rs : List Ty) where
         | some v => interpFlat M fuel ls (⟨t, v⟩ :: vs) k m
         | none => .ub
       | none => .ub
+    | .callTable tbl (as := as) bs idx args k =>
+      match evalArg vs idx, evalArgs vs args with
+      | some vidx, some vargs =>
+        match tbl.targets[vidx.toNat]? with
+        | some f =>
+          match lookupFn M f as bs with
+          | some calleeBody =>
+            let calleeTf := reifyFunc calleeBody
+            match interpFlat M fuel [] (pushTup vargs []) calleeTf m with
+            | .ok rets m' => interpFlat M fuel ls (pushTup rets vs) k m'
+            | .outOfFuel => .outOfFuel
+            | .ub => .ub
+            | .exit sym eargs m' => .exit sym eargs m'
+          | none => .ub
+        | none => .ub
+      | _, _ => .ub
     | .store (t := t) v a k =>
       match evalArg vs v, evalArg vs a with
       | some v_val, some a_val =>
@@ -322,7 +339,8 @@ theorem evalFloat3_isSome (op : Float.Model.Format → Float.Model.UnpackedFloat
     satisfying `post`. -/
 theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {post : Tup Val rs → Prop} → c.wp args post → ∃ res, c.eval? args = some res ∧ post res
-  | _, _, .copy _, (_, ()), _, hw | _, _, .neg _, (_, ()), _, hw
+  | _, _, .copy _, (_, ()), _, hw | _, _, .declassify _, (_, ()), _, hw
+  | _, _, .neg _, (_, ()), _, hw
   | _, _, .not _, (_, ()), _, hw | _, _, .bswap _, (_, ()), _, hw
   | _, _, .clz _, (_, ()), _, hw | _, _, .cls _, (_, ()), _, hw
   | _, _, .rbit _, (_, ()), _, hw | _, _, .ctz _, (_, ()), _, hw
@@ -331,6 +349,8 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .ofBool _, (_, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
   | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .shufd _ _, (_, ()), _, hw
   | _, _, .fneg _, (_, ()), _, hw | _, _, .fabs _, (_, ()), _, hw
+  | _, _, .vmovemask _, (_, ()), _, hw | _, _, .splat _ _, (_, ()), _, hw
+  | _, _, .extractLane _ _ _, (_, ()), _, hw
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
   | _, _, .fcvt f g, (a, ()), _, hw => by
@@ -346,6 +366,8 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .srem0 _, (_, _, ()), _, hw | _, _, .mkpair _ _, (_, _, ()), _, hw
   | _, _, .shufb _, (_, _, ()), _, hw | _, _, .alignr _ _, (_, _, ()), _, hw
   | _, _, .blendw _ _, (_, _, ()), _, hw
+  | _, _, .pcmpMask _ _, (_, _, ()), _, hw | _, _, .insertLane _ _ _, (_, _, ()), _, hw
+  | _, _, .perm128 _ _, (_, _, ()), _, hw | _, _, .permd _ _, (_, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
   | _, _, .ternlog _ _, (_, _, _, ()), _, hw | _, _, .fshl _, (_, _, _, ()), _, hw
@@ -678,6 +700,8 @@ theorem interpFlat_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound Γ M) :
           rw [heval]
           dsimp only
           exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup r vs) k m hrel_fuel hwp_k
+      | roAddr _ _ =>
+        exact False.elim hwp
       | load t a k =>
         dsimp only [denote] at hwp
         cases ha : denoteArg vs a with
@@ -745,6 +769,48 @@ theorem interpFlat_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound Γ M) :
             dsimp only [InterpOk] at hcall_sound
             dsimp only [InterpOk]
             exact hE sym _ eargs m' hcall_sound
+      | callTable tbl bs idx args k =>
+        dsimp only [denote] at hwp
+        cases hidx : denoteArg vs idx with
+        | none => rw [hidx] at hwp; exact False.elim hwp
+        | some didx =>
+          cases hargs : denoteArgs vs args with
+          | none => rw [hidx, hargs] at hwp; exact False.elim hwp
+          | some dargs =>
+            rw [hidx, hargs] at hwp
+            dsimp only [wp] at hwp
+            rcases hwp with ⟨f, hf, P, E, hΓ, hP, hE⟩
+            have heval_idx : evalArg vs idx = some didx.val := evalArg_of_denoteArg hidx
+            have heval_args : evalArgs vs args = some (vals dargs) := evalArgs_of_denoteArgs hargs
+            rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeBody, hlook, hwp_callee⟩
+            have hcall_sound :=
+              ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
+                (reifyFunc calleeBody) m .nil hwp_callee
+            dsimp only [interpFlat]
+            rw [heval_idx, heval_args]
+            dsimp only
+            rw [hf]
+            dsimp only
+            rw [hlook]
+            dsimp only
+            cases hres :
+                interpFlat M fuel [] (pushTup (vals dargs) []) (reifyFunc calleeBody) m with
+            | ok rets m' =>
+              rw [hres] at hcall_sound
+              dsimp only [InterpOk] at hcall_sound
+              have hwp_k := hP rets m' hcall_sound
+              dsimp only
+              exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup rets vs) k m' hrel_fuel hwp_k
+            | outOfFuel =>
+              dsimp only [InterpOk]
+            | ub =>
+              rw [hres] at hcall_sound
+              exact False.elim hcall_sound
+            | exit sym eargs m' =>
+              rw [hres] at hcall_sound
+              dsimp only [InterpOk] at hcall_sound
+              dsimp only [InterpOk]
+              exact hE sym _ eargs m' hcall_sound
       | jnz c t e =>
         dsimp only [denote] at hwp
         cases hc : denoteArg vs c with
@@ -947,6 +1013,559 @@ theorem ModuleOk.env_sound {Γ : Env} {M : Module} (hM : ModuleOk Γ M) (hext : 
   have hwp_spec := hwp xs m P E ⟨by simp [Module.sigs, hsplit, Fn.sig], hG⟩
   have hrenorm := Func.renorm_spec hwf hwp_spec
   dsimp only [Func.wp, Func.renorm, denoteFunc] at hrenorm
+  exact ⟨fn.body, hlook, hrenorm⟩
+
+/-! ## SLRO Read-Only Data Interpreter (`interpFlatRo`) & Soundness -/
+
+/-- Fuel-indexed SLRO interpreter for `TFlat` with immutable `.rodata` state `ro`.
+Loads read from `roLoadMem ro.mem m` (`ro.mem.union m`); stores strictly check and mutate `m`
+so writes to disjoint `.rodata` deterministically return `.ub`. -/
+@[expose] def interpFlatRo (M : Module) (ro : RoState) (fuel : Nat) {rs : List Ty}
+    (ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
+    (tf : TFlat rs) (m : Mem 64) : InterpResult rs :=
+  match fuel with
+  | 0 => .outOfFuel
+  | fuel + 1 =>
+    match tf with
+    | .let_ op k =>
+      match evalOp vs op with
+      | some r => interpFlatRo M ro fuel ls (pushTup r vs) k m
+      | none => .ub
+    | .roAddr sym k =>
+      match ro.addr sym with
+      | some p => interpFlatRo M ro fuel ls (⟨i64, p⟩ :: vs) k m
+      | none => .ub
+    | .load t a k =>
+      match evalArg vs a with
+      | some a_val =>
+        match loadVal (roLoadMem ro.mem m) t a_val with
+        | some v => interpFlatRo M ro fuel ls (⟨t, v⟩ :: vs) k m
+        | none => .ub
+      | none => .ub
+    | .store (t := t) v a k =>
+      match evalArg vs v, evalArg vs a with
+      | some v_val, some a_val =>
+        match m.loadInt a_val t.bytes with
+        | some _ => interpFlatRo M ro fuel ls vs k (storeMem m t a_val v_val)
+        | none => .ub
+      | _, _ => .ub
+    | .call f (as := as) bs args k =>
+      match evalArgs vs args with
+      | some vargs =>
+        match lookupFn M f as bs with
+        | some calleeBody =>
+          let calleeTf := reifyFunc calleeBody
+          match interpFlatRo M ro fuel [] (pushTup vargs []) calleeTf m with
+          | .ok rets m' => interpFlatRo M ro fuel ls (pushTup rets vs) k m'
+          | .outOfFuel => .outOfFuel
+          | .ub => .ub
+          | .exit sym eargs m' => .exit sym eargs m'
+        | none => .ub
+      | none => .ub
+    | .callTable tbl (as := as) bs idx args k =>
+      match evalArg vs idx, evalArgs vs args with
+      | some vidx, some vargs =>
+        match tbl.targets[vidx.toNat]? with
+        | some f =>
+          match lookupFn M f as bs with
+          | some calleeBody =>
+            let calleeTf := reifyFunc calleeBody
+            match interpFlatRo M ro fuel [] (pushTup vargs []) calleeTf m with
+            | .ok rets m' => interpFlatRo M ro fuel ls (pushTup rets vs) k m'
+            | .outOfFuel => .outOfFuel
+            | .ub => .ub
+            | .exit sym eargs m' => .exit sym eargs m'
+          | none => .ub
+        | none => .ub
+      | _, _ => .ub
+    | .jnz c t e =>
+      match evalArg vs c with
+      | some true => interpFlatRo M ro fuel ls vs t m
+      | some false => interpFlatRo M ro fuel ls vs e m
+      | none => .ub
+    | .jump (ts := ts) j args =>
+      match evalArgs vs args with
+      | some vargs =>
+        match lookupLabel ls j with
+        | some ⟨ts', b, vs_tgt, ls_tgt⟩ =>
+          match listTyDecEq ts' ts with
+          | isTrue hts =>
+            let vargs' : Tup Val ts' := hts ▸ vargs
+            interpFlatRo M ro fuel ls_tgt (pushTup vargs' vs_tgt) b m
+          | isFalse _ => .ub
+        | none => .ub
+      | none => .ub
+    | .ret vs' =>
+      match evalArgs vs vs' with
+      | some rets => .ok rets m
+      | none => .ub
+    | .exit f args =>
+      match evalArgs vs args with
+      | some eargs => .exit f eargs m
+      | none => .ub
+    | .hlt => .ub
+    | .group bodies k =>
+      let frame := GroupFrame.ofTBlocks bodies vs
+      interpFlatRo M ro fuel (frame :: ls) vs k m
+
+/-- Interpret a `Func` under immutable `.rodata` state `ro`. -/
+@[expose] def interpFuncRo (M : Module) (ro : RoState) (fuel : Nat) {as rs : List Ty}
+    (f : Func as rs) (args : Tup Val as) (m : Mem 64) : InterpResult rs :=
+  interpFlatRo M ro fuel [] (pushTup args []) (reifyFunc f) m
+
+/-- Interpret a top-level `Fn` under immutable `.rodata` state `ro`. -/
+@[expose] def interpFnRo (M : Module) (ro : RoState) (fuel : Nat) (fn : Fn)
+    (args : Tup Val fn.as) (m : Mem 64) : InterpResult fn.rs :=
+  interpFuncRo M ro fuel fn.body args m
+
+/-- Interpret a module entry point under explicit `.rodata` state `ro`. -/
+@[expose] def interpModuleRo (M : Module) (ro : RoState) (fuel : Nat) (entry : Sym)
+    (as rs : List Ty) (args : Tup Val as) (m : Mem 64) : InterpResult rs :=
+  match lookupFn M entry as rs with
+  | some f => interpFuncRo M ro fuel f args m
+  | none => .ub
+
+/-- Pack `M.rodata` at `base` via `RoState.ofModule` and interpret `entry`. -/
+@[expose] def interpModuleRoAuto (M : Module) (fuel : Nat) (entry : Sym)
+    (as rs : List Ty) (args : Tup Val as) (m : Mem 64)
+    (base : BitVec 64 := 0x1000#64) : InterpResult rs :=
+  match RoState.ofModule base M with
+  | .ok ro => interpModuleRo M ro fuel entry as rs args m
+  | .error _ => .ub
+
+/-- Soundness predicate for an SLRO call environment `Γ` with respect to `M` and `ro`. -/
+def ModuleEnvSoundRo (ro : RoState) (Γ : Env) (M : Module) : Prop :=
+  ∀ (f : Sym) (as bs : List Ty) (xs : Tup Val as) (m : Mem 64) (P : Post bs) (E : XPost),
+    Γ f as bs xs m P E →
+    ∃ (fnBody : Func as bs),
+      lookupFn M f as bs = some fnBody ∧
+      wpRo ro Γ P E (denote Val Cont (reifyFunc fnBody) (pushTup xs []) []) m
+
+def mkJsRo (M : Module) (ro : RoState) (fuel : Nat) {rs : List Ty}
+    (Q : Post rs) (X : XPost) {sig : List (List Ty)} (bodies : TBlocks rs sig)
+    (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) : Tup Cont sig :=
+  match sig, bodies with
+  | [], .nil => ()
+  | _ :: _, .cons b bs =>
+      (fun xs m' => ∀ f ≤ fuel, InterpOk Q X (interpFlatRo M ro f frame_ls (pushTup xs vs) b m'),
+       mkJsRo M ro fuel Q X bs frame_ls vs)
+
+inductive FrameEntriesRelRo (M : Module) (ro : RoState) (fuel : Nat) {rs : List Ty}
+    (Q : Post rs) (X : XPost)
+    (ls_tgt : List (GroupFrame rs)) (vs_saved : List ((t : Ty) × Val t)) :
+    List ((ts : List Ty) × TFlat rs) → List ((ts : List Ty) × Cont ts) → Prop
+  | nil : FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved [] []
+  | cons {ts : List Ty} (b : TFlat rs) (J : Cont ts)
+      {entries : List ((ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)} :
+      (∀ f ≤ fuel, ∀ xs m', J xs m' →
+        InterpOk Q X (interpFlatRo M ro f ls_tgt (pushTup xs vs_saved) b m')) →
+      FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved entries seg →
+      FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved (⟨ts, b⟩ :: entries) (⟨ts, J⟩ :: seg)
+
+private theorem frameEntriesRelRo_mono {M : Module} {ro : RoState} {fuel fuel' : Nat}
+    (hle : fuel ≤ fuel') {rs : List Ty} {Q : Post rs} {X : XPost}
+    {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
+    {entries : List ((ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)}
+    (h : FrameEntriesRelRo M ro fuel' Q X ls_tgt vs_saved entries seg) :
+    FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved entries seg := by
+  induction h with
+  | nil => exact .nil
+  | cons b J hJ _ ih => exact .cons b J (fun f hf => hJ f (Nat.le_trans hf hle)) ih
+
+private theorem frameEntriesRelRo_append {M : Module} {ro : RoState} {fuel : Nat}
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
+    {e1 e2 : List ((ts : List Ty) × TFlat rs)} {s1 s2 : List ((ts : List Ty) × Cont ts)}
+    (h1 : FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved e1 s1)
+    (h2 : FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved e2 s2) :
+    FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved (e1 ++ e2) (s1 ++ s2) := by
+  induction h1 generalizing e2 s2 with
+  | nil => exact h2
+  | cons b J hJ _ ih => exact .cons b J hJ (ih h2)
+
+private theorem frameEntriesRelRo_length {M : Module} {ro : RoState} {fuel : Nat}
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
+    {entries : List ((ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)}
+    (h : FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved entries seg) :
+    entries.length = seg.length := by
+  induction h with
+  | nil => rfl
+  | cons _ _ _ _ ih => simp [ih]
+
+private theorem frameEntriesRelRo_listGet? {M : Module} {ro : RoState} {fuel : Nat}
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
+    {entries : List ((ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)}
+    (hrel : FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved entries seg) :
+    ∀ idx, match listGet? entries idx, listGet? seg idx with
+      | some ⟨ts, b⟩, some ⟨ts', J⟩ =>
+          ∃ h : ts = ts', ∀ f ≤ fuel, ∀ xs m', (h ▸ J) xs m' →
+            InterpOk Q X (interpFlatRo M ro f ls_tgt (pushTup xs vs_saved) b m')
+      | none, none => True
+      | _, _ => False
+  | 0 => by
+    cases hrel with
+    | nil => trivial
+    | cons b J hJ _ => exact ⟨rfl, hJ⟩
+  | idx + 1 => by
+    cases hrel with
+    | nil => trivial
+    | cons _ _ _ hrest => exact frameEntriesRelRo_listGet? hrest idx
+
+private theorem frameEntriesRelRo_ofTBlocks (M : Module) (ro : RoState) (fuel : Nat)
+    {rs : List Ty} (Q : Post rs) (X : XPost)
+    (ls_tgt : List (GroupFrame rs)) (vs_saved : List ((t : Ty) × Val t)) :
+    {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
+    FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved
+      (pushTBlocks bodies []) (pushTup (mkJsRo M ro fuel Q X bodies ls_tgt vs_saved) [])
+  | [], .nil => .nil
+  | _ :: _, .cons b bs => by
+    change FrameEntriesRelRo M ro fuel Q X ls_tgt vs_saved
+      (pushTBlocks bs [⟨_, b⟩])
+      (pushTup (mkJsRo M ro fuel Q X bs ls_tgt vs_saved) [⟨_, _⟩])
+    rw [pushTBlocks_append bs [⟨_, b⟩], pushTup_append _ [⟨_, _⟩]]
+    exact frameEntriesRelRo_append
+      (frameEntriesRelRo_ofTBlocks M ro fuel Q X ls_tgt vs_saved bs)
+      (.cons b _ (fun f hf xs m' hJ => hJ f hf) .nil)
+
+inductive FramesRelRo (M : Module) (ro : RoState) (fuel : Nat) {rs : List Ty}
+    (Q : Post rs) (X : XPost) :
+    List (GroupFrame rs) → List ((ts : List Ty) × Cont ts) → Prop
+  | nil : FramesRelRo M ro fuel Q X [] []
+  | cons (frame : GroupFrame rs) (rest_i : List (GroupFrame rs))
+      (seg : List ((ts : List Ty) × Cont ts)) (rest_d : List ((ts : List Ty) × Cont ts)) :
+      FrameEntriesRelRo M ro fuel Q X (frame :: rest_i) frame.vs frame.entries seg →
+      FramesRelRo M ro fuel Q X rest_i rest_d →
+      FramesRelRo M ro fuel Q X (frame :: rest_i) (seg ++ rest_d)
+
+private theorem framesRelRo_mono {M : Module} {ro : RoState} {fuel fuel' : Nat}
+    (hle : fuel ≤ fuel') {rs : List Ty} {Q : Post rs} {X : XPost}
+    {ls_i : List (GroupFrame rs)} {ls_d : List ((ts : List Ty) × Cont ts)}
+    (h : FramesRelRo M ro fuel' Q X ls_i ls_d) :
+    FramesRelRo M ro fuel Q X ls_i ls_d := by
+  induction h with
+  | nil => exact .nil
+  | cons frame rest_i seg rest_d hent _ ih =>
+    exact .cons frame rest_i seg rest_d (frameEntriesRelRo_mono hle hent) ih
+
+private theorem framesRelRo_lookup {M : Module} {ro : RoState} {fuel : Nat}
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {ls_i : List (GroupFrame rs)} {ls_d : List ((ts : List Ty) × Cont ts)}
+    (h : FramesRelRo M ro fuel Q X ls_i ls_d) :
+    ∀ (ts : List Ty) (j : Nat) (J : Cont ts),
+      lookupL ls_d ts j = some J →
+      ∃ (b : TFlat rs) (vs_tgt : List ((t : Ty) × Val t)) (ls_tgt : List (GroupFrame rs)),
+        lookupLabel ls_i j = some ⟨ts, b, vs_tgt, ls_tgt⟩ ∧
+        ∀ f ≤ fuel, ∀ xs m', J xs m' →
+          InterpOk Q X (interpFlatRo M ro f ls_tgt (pushTup xs vs_tgt) b m') := by
+  induction h with
+  | nil =>
+    intro ts j j' hj
+    dsimp only [lookupL, listGet?] at hj
+    contradiction
+  | cons frame rest seg ls_d' hEntries _ ih =>
+    intro ts j j' hj
+    have hlen : frame.entries.length = seg.length := frameEntriesRelRo_length hEntries
+    dsimp only [lookupLabel]
+    by_cases hj_lt : j < frame.entries.length
+    · simp only [hj_lt, ↓reduceIte]
+      have hj_lt_seg : j < seg.length := hlen ▸ hj_lt
+      dsimp only [lookupL] at hj
+      rw [listGet?_append_left seg ls_d' j hj_lt_seg] at hj
+      have hget := frameEntriesRelRo_listGet? hEntries j
+      cases hg1 : listGet? frame.entries j with
+      | none =>
+        cases hg2 : listGet? seg j with
+        | none => rw [hg2] at hj; contradiction
+        | some entry => rw [hg1, hg2] at hget; contradiction
+      | some entry =>
+        cases hg2 : listGet? seg j with
+        | none => rw [hg1, hg2] at hget; contradiction
+        | some entry' =>
+          rcases entry with ⟨ts_e, b⟩
+          rcases entry' with ⟨ts_s, J⟩
+          rw [hg1, hg2] at hget
+          rcases hget with ⟨rfl, hJ⟩
+          rw [hg2] at hj
+          dsimp only [lookupL, castListTy] at hj
+          revert hj
+          cases h_dec : listTyDecEq ts_e ts with
+          | isTrue heq =>
+            intro hj
+            cases hj
+            cases heq
+            exact ⟨b, frame.vs, frame :: rest, rfl, hJ⟩
+          | isFalse _ =>
+            intro hj
+            contradiction
+    · simp only [hj_lt, ↓reduceIte]
+      have hle_seg : seg.length ≤ j := by
+        rw [← hlen]
+        exact Nat.le_of_not_lt hj_lt
+      dsimp only [lookupL] at hj
+      rw [listGet?_append_right seg ls_d' j hle_seg] at hj
+      rw [hlen]
+      exact ih ts (j - seg.length) j' hj
+
+private theorem closedRo_of_mkJsRo (M : Module) (ro : RoState) (fuel : Nat) (Γ : Env)
+    {rs : List Ty} (Q : Post rs) (X : XPost)
+    (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
+    (ls_d : List ((ts : List Ty) × Cont ts)) :
+    {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
+    (∀ {ts : List Ty} (b : TFlat rs) (xs : Tup Val ts) (m' : Mem 64),
+      wpRo ro Γ Q X (denote Val Cont b (pushTup xs vs) ls_d) m' →
+      ∀ f ≤ fuel, InterpOk Q X (interpFlatRo M ro f frame_ls (pushTup xs vs) b m')) →
+    ClosedRo ro Γ Q X (denoteB Val Cont bodies vs ls_d)
+      (mkJsRo M ro fuel Q X bodies frame_ls vs)
+  | [], .nil, _ => trivial
+  | _ :: _, .cons b bs, hstep =>
+    ⟨fun xs m' hwp f hf => hstep b xs m' hwp f hf,
+     closedRo_of_mkJsRo M ro fuel Γ Q X frame_ls vs ls_d bs hstep⟩
+
+/-- Core SLRO soundness theorem for `interpFlatRo`: `wpRo` implies `InterpOk`. -/
+theorem interpFlatRo_sound (M : Module) (ro : RoState) (Γ : Env)
+    (hEnv : ModuleEnvSoundRo ro Γ M) :
+    (fuel : Nat) → ∀ {rs : List Ty} (Q : Post rs) (X : XPost)
+      (ls_i : List (GroupFrame rs)) (ls_d : List ((ts : List Ty) × Cont ts))
+      (vs : List ((t : Ty) × Val t)) (tf : TFlat rs) (m : Mem 64),
+      FramesRelRo M ro fuel Q X ls_i ls_d →
+      wpRo ro Γ Q X (denote Val Cont tf vs ls_d) m →
+      InterpOk Q X (interpFlatRo M ro fuel ls_i vs tf m) := by
+  intro fuel
+  induction fuel using nat_strong_induction with
+  | h fuel ih =>
+    intro rs Q X ls_i ls_d vs tf m hrel hwp
+    cases fuel with
+    | zero => dsimp only [interpFlatRo, InterpOk]
+    | succ fuel =>
+      have hle_fuel : fuel ≤ fuel + 1 := Nat.le_succ fuel
+      have hrel_fuel : FramesRelRo M ro fuel Q X ls_i ls_d := framesRelRo_mono hle_fuel hrel
+      have hlt_fuel : fuel < fuel + 1 := Nat.lt_succ_self fuel
+      cases tf with
+      | let_ op k =>
+        dsimp only [denote] at hwp
+        cases hargs : denoteArgs vs op.args with
+        | none => rw [hargs] at hwp; exact False.elim hwp
+        | some dargs =>
+          rw [hargs] at hwp
+          dsimp only [wpRo] at hwp
+          have heval_args : evalArgs vs op.args = some (vals dargs) := evalArgs_of_denoteArgs hargs
+          rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r, heval_op, hwp_k⟩
+          have heval : evalOp vs op = some r := by
+            dsimp only [evalOp]; rw [heval_args]; exact heval_op
+          dsimp only [interpFlatRo]; rw [heval]; dsimp only
+          exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup r vs) k m hrel_fuel hwp_k
+      | roAddr sym k =>
+        dsimp only [denote, wpRo] at hwp
+        rcases hwp with ⟨p, hp, hwp_k⟩
+        dsimp only [interpFlatRo]; rw [hp]; dsimp only
+        exact ih fuel hlt_fuel Q X ls_i ls_d (⟨i64, p⟩ :: vs) k m hrel_fuel hwp_k
+      | load t a k =>
+        dsimp only [denote] at hwp
+        cases ha : denoteArg vs a with
+        | none => rw [ha] at hwp; exact False.elim hwp
+        | some da =>
+          rw [ha] at hwp
+          dsimp only [wpRo] at hwp
+          rcases hwp with ⟨v, hload, hwp_k⟩
+          have heval_a : evalArg vs a = some da.val := evalArg_of_denoteArg ha
+          dsimp only [interpFlatRo]; rw [heval_a]; dsimp only; rw [hload]; dsimp only
+          exact ih fuel hlt_fuel Q X ls_i ls_d (⟨t, v⟩ :: vs) k m hrel_fuel hwp_k
+      | store v a k =>
+        dsimp only [denote] at hwp
+        cases hv : denoteArg vs v with
+        | none => rw [hv] at hwp; exact False.elim hwp
+        | some dv =>
+          cases ha : denoteArg vs a with
+          | none => rw [hv, ha] at hwp; exact False.elim hwp
+          | some da =>
+            rw [hv, ha] at hwp
+            dsimp only [wpRo] at hwp
+            rcases hwp with ⟨⟨i, hload_int⟩, hwp_k⟩
+            have heval_v : evalArg vs v = some dv.val := evalArg_of_denoteArg hv
+            have heval_a : evalArg vs a = some da.val := evalArg_of_denoteArg ha
+            dsimp only [interpFlatRo]; rw [heval_v, heval_a]; dsimp only; rw [hload_int]; dsimp only
+            exact ih fuel hlt_fuel Q X ls_i ls_d vs k (storeMem m _ da.val dv.val) hrel_fuel hwp_k
+      | call f bs args k =>
+        dsimp only [denote] at hwp
+        cases hargs : denoteArgs vs args with
+        | none => rw [hargs] at hwp; exact False.elim hwp
+        | some dargs =>
+          rw [hargs] at hwp
+          dsimp only [wpRo] at hwp
+          rcases hwp with ⟨P, E, hΓ, hP, hE⟩
+          have heval_args : evalArgs vs args = some (vals dargs) := evalArgs_of_denoteArgs hargs
+          rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeBody, hlook, hwp_callee⟩
+          have hcall_sound :=
+            ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
+              (reifyFunc calleeBody) m .nil hwp_callee
+          dsimp only [interpFlatRo]; rw [heval_args, hlook]; dsimp only
+          cases hres : interpFlatRo M ro fuel [] (pushTup (vals dargs) [])
+              (reifyFunc calleeBody) m with
+          | ok rets m' =>
+            rw [hres] at hcall_sound; dsimp only [InterpOk] at hcall_sound
+            exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup rets vs) k m' hrel_fuel
+              (hP rets m' hcall_sound)
+          | outOfFuel => dsimp only [InterpOk]
+          | ub => rw [hres] at hcall_sound; exact False.elim hcall_sound
+          | exit sym eargs m' =>
+            rw [hres] at hcall_sound; dsimp only [InterpOk] at hcall_sound ⊢
+            exact hE sym _ eargs m' hcall_sound
+      | callTable tbl bs idx args k =>
+        dsimp only [denote] at hwp
+        cases hidx : denoteArg vs idx with
+        | none => rw [hidx] at hwp; exact False.elim hwp
+        | some didx =>
+          cases hargs : denoteArgs vs args with
+          | none => rw [hidx, hargs] at hwp; exact False.elim hwp
+          | some dargs =>
+            rw [hidx, hargs] at hwp
+            dsimp only [wpRo] at hwp
+            rcases hwp with ⟨f, hget, P, E, hΓ, hP, hE⟩
+            have heval_idx : evalArg vs idx = some didx.val := evalArg_of_denoteArg hidx
+            have heval_args : evalArgs vs args = some (vals dargs) := evalArgs_of_denoteArgs hargs
+            rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeBody, hlook, hwp_callee⟩
+            have hcall_sound :=
+              ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
+                (reifyFunc calleeBody) m .nil hwp_callee
+            dsimp only [interpFlatRo]; rw [heval_idx, heval_args]; dsimp only
+            rw [hget]; dsimp only; rw [hlook]; dsimp only
+            cases hres : interpFlatRo M ro fuel [] (pushTup (vals dargs) [])
+                (reifyFunc calleeBody) m with
+            | ok rets m' =>
+              rw [hres] at hcall_sound; dsimp only [InterpOk] at hcall_sound
+              exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup rets vs) k m' hrel_fuel
+                (hP rets m' hcall_sound)
+            | outOfFuel => dsimp only [InterpOk]
+            | ub => rw [hres] at hcall_sound; exact False.elim hcall_sound
+            | exit sym eargs m' =>
+              rw [hres] at hcall_sound; dsimp only [InterpOk] at hcall_sound ⊢
+              exact hE sym _ eargs m' hcall_sound
+      | jnz c t e =>
+        dsimp only [denote] at hwp
+        cases hc : denoteArg vs c with
+        | none => rw [hc] at hwp; exact False.elim hwp
+        | some dc =>
+          rw [hc] at hwp; dsimp only [wpRo] at hwp
+          have heval_c : evalArg vs c = some dc.val := evalArg_of_denoteArg hc
+          dsimp only [interpFlatRo]; rw [heval_c]
+          cases hval : dc.val with
+          | true => exact ih fuel hlt_fuel Q X ls_i ls_d vs t m hrel_fuel (hwp.1 hval)
+          | false => exact ih fuel hlt_fuel Q X ls_i ls_d vs e m hrel_fuel (hwp.2 hval)
+      | jump j args =>
+        dsimp only [denote] at hwp
+        cases hj : lookupL ls_d _ j with
+        | none => rw [hj] at hwp; exact False.elim hwp
+        | some j' =>
+          cases hargs : denoteArgs vs args with
+          | none => rw [hj, hargs] at hwp; exact False.elim hwp
+          | some dargs =>
+            rw [hj, hargs] at hwp; dsimp only [wpRo] at hwp
+            have heval_args : evalArgs vs args = some (vals dargs) := evalArgs_of_denoteArgs hargs
+            rcases framesRelRo_lookup hrel _ j j' hj with ⟨b, vs_tgt, ls_tgt, hlook, hcont⟩
+            dsimp only [interpFlatRo]; rw [heval_args, hlook]; dsimp only
+            cases hdec : listTyDecEq _ _ with
+            | isTrue heq => cases heq; dsimp only; exact hcont fuel hle_fuel (vals dargs) m hwp
+            | isFalse _ => contradiction
+      | ret vs' =>
+        dsimp only [denote] at hwp
+        cases hvs' : denoteArgs vs vs' with
+        | none => rw [hvs'] at hwp; exact False.elim hwp
+        | some dargs =>
+          rw [hvs'] at hwp; dsimp only [wpRo] at hwp
+          dsimp only [interpFlatRo]; rw [evalArgs_of_denoteArgs hvs']; exact hwp
+      | exit f args =>
+        dsimp only [denote] at hwp
+        cases hargs : denoteArgs vs args with
+        | none => rw [hargs] at hwp; exact False.elim hwp
+        | some dargs =>
+          rw [hargs] at hwp; dsimp only [wpRo] at hwp
+          dsimp only [interpFlatRo]; rw [evalArgs_of_denoteArgs hargs]; exact hwp
+      | hlt => exact False.elim hwp
+      | group bodies k =>
+        dsimp only [denote, wpRo] at hwp
+        let frame := GroupFrame.ofTBlocks bodies vs
+        let Js := mkJsRo M ro fuel Q X bodies (frame :: ls_i) vs
+        have hrel_frame : FrameEntriesRelRo M ro fuel Q X (frame :: ls_i) vs
+            (pushTBlocks bodies []) (pushTup Js []) :=
+          frameEntriesRelRo_ofTBlocks M ro fuel Q X (frame :: ls_i) vs bodies
+        have hrel' : FramesRelRo M ro fuel Q X (frame :: ls_i) (pushTup Js ls_d) := by
+          rw [pushTup_append Js ls_d]
+          exact .cons frame ls_i (pushTup Js []) ls_d hrel_frame hrel_fuel
+        have hclosed : ClosedRo ro Γ Q X (denoteB Val Cont bodies vs (pushTup Js ls_d)) Js := by
+          apply closedRo_of_mkJsRo M ro fuel Γ Q X (frame :: ls_i) vs (pushTup Js ls_d) bodies
+          intro ts b' xs' m' hwp_b f hf
+          have hrel_f := framesRelRo_mono hf hrel'
+          have hlt_f : f < fuel + 1 := Nat.lt_succ_of_le (Nat.le_trans hf (Nat.le_refl fuel))
+          exact ih f hlt_f Q X (frame :: ls_i) (pushTup Js ls_d) (pushTup xs' vs) b' m'
+            hrel_f hwp_b
+        dsimp only [interpFlatRo]
+        exact ih fuel hlt_fuel Q X (frame :: ls_i) (pushTup Js ls_d) vs k m hrel' (hwp Js hclosed)
+
+/-- Soundness for SLRO `Func` execution (`Func.wpRo` implies `InterpOk`). -/
+theorem interpFuncRo_sound (M : Module) (ro : RoState) (Γ : Env)
+    (hEnv : ModuleEnvSoundRo ro Γ M)
+    {as rs : List Ty} (f : Func as rs) (args : Tup Val as) (m : Mem 64)
+    (Q : Post rs) (X : XPost) (hf : f.Wf)
+    (hwp : Func.wpRo ro Γ f args m Q X) (fuel : Nat) :
+    InterpOk Q X (interpFuncRo M ro fuel f args m) := by
+  have hrenorm := (Func.renorm_wpRo_iff hf args m Q X).mpr hwp
+  dsimp only [Func.wpRo, Func.renorm, denoteFunc] at hrenorm
+  dsimp only [interpFuncRo]
+  exact interpFlatRo_sound M ro Γ hEnv fuel Q X [] [] (pushTup args []) (reifyFunc f) m
+    .nil hrenorm
+
+/-- Soundness for SLRO `Fn` execution. -/
+theorem interpFnRo_sound (M : Module) (ro : RoState) (Γ : Env)
+    (hEnv : ModuleEnvSoundRo ro Γ M)
+    (fn : Fn) (args : Tup Val fn.as) (m : Mem 64)
+    (Q : Post fn.rs) (X : XPost) (hfn : fn.Wf)
+    (hwp : Func.wpRo ro Γ fn.body args m Q X) (fuel : Nat) :
+    InterpOk Q X (interpFnRo M ro fuel fn args m) :=
+  interpFuncRo_sound M ro Γ hEnv fn.body args m Q X hfn hwp fuel
+
+/-- Soundness for whole-module SLRO entry point execution. -/
+theorem interpModuleRo_sound (M : Module) (ro : RoState) (Γ : Env)
+    (hEnv : ModuleEnvSoundRo ro Γ M)
+    (entry : Sym) (as rs : List Ty) (args : Tup Val as) (m : Mem 64)
+    (Q : Post rs) (X : XPost) (fnBody : Func as rs)
+    (hlook : lookupFn M entry as rs = some fnBody)
+    (hWf : fnBody.Wf) (hwp : Func.wpRo ro Γ fnBody args m Q X) (fuel : Nat) :
+    InterpOk Q X (interpModuleRo M ro fuel entry as rs args m) := by
+  dsimp only [interpModuleRo]
+  rw [hlook]
+  exact interpFuncRo_sound M ro Γ hEnv fnBody args m Q X hWf hwp fuel
+
+/-- A verified closed SLRO module (`ModuleOkRo Γ M`, `M.externs = []`) produces a sound SLRO
+evaluation environment `ModuleEnvSoundRo ro (Env.ofModule M (Γ ro)) M` for any conforming `ro`. -/
+theorem ModuleOkRo.env_sound {Γ : RoState → Env} {M : Module} (hM : ModuleOkRo Γ M)
+    (hext : M.externs = []) {ro : RoState} (hconf : RoState.Conforms M ro) :
+    ModuleEnvSoundRo ro (Env.ofModule M (Γ ro)) M := by
+  intro f as bs xs m P E hspec
+  dsimp only [Env.ofModule, Env.restrict] at hspec
+  obtain ⟨hsig, hG⟩ := hspec
+  simp only [Module.sigs, hext, List.map_nil, List.append_nil, List.mem_map] at hsig
+  rcases hsig with ⟨fn, hfn_mem, hsig_eq⟩
+  have hname : fn.name = f := congrArg (·.1) hsig_eq
+  have has : fn.as = as := congrArg (·.2.1) hsig_eq
+  have hrs : fn.rs = bs := congrArg (·.2.2) hsig_eq
+  subst hname has hrs
+  have hnodup : M.namesNodup := (List.nodup_append.mp hM.allNodup).1
+  have hlook : lookupFn M fn.name fn.as fn.rs = some fn.body := lookupFn_of_mem hnodup hfn_mem
+  rcases List.mem_iff_append.mp hfn_mem with ⟨pre, post, hsplit⟩
+  have ⟨hwf, hcalls, _, _⟩ := hM.fnsOk ro hconf pre fn post hsplit
+  have hwp_rest := hM.wpRo_restrict hconf hsplit hG
+  have hwp_mod : Func.wpRo ro (Env.ofModule M (Γ ro)) fn.body xs m P E := by
+    refine wpRo_env_agree_of_callsOk
+      (hwf Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as))
+      hcalls (fun g as' bs' hmem ys m' P' E' hg => ?_) m hwp_rest
+    rcases List.mem_append.mp hmem with hp | he
+    · exact ⟨List.mem_append_left _
+        (by rw [hsplit, List.map_append]; exact List.mem_append_left _ hp), hg.2⟩
+    · exact ⟨List.mem_append_right _ he, hg.2⟩
+  have hrenorm := (Func.renorm_wpRo_iff hwf xs m P E).mpr hwp_mod
+  dsimp only [Func.wpRo, Func.renorm, denoteFunc] at hrenorm
   exact ⟨fn.body, hlook, hrenorm⟩
 
 end LeanQbe.T

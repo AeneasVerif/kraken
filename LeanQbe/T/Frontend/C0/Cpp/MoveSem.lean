@@ -327,8 +327,8 @@ def moveHooks : ResolveHooks := {
                 if let some subCls := classNameOfQualType? ctx.sym fi.ty then
                   if let some subCi := ctx.sym.classes.get? subCls then
                     if subCi.isMoveOnly || subCi.hasMoveAssign || subCi.hasDeletedCopyAssign then
-                      if fi.access == .private_ && ctx.enclosingClass != some ownerCls then
-                        throw s!"cannot access private field '{ownerCls}::{fld}'"
+                      checkMemberAccess ctx.sym ctx.enclosingClass ownerCls fi.access
+                        s!"field '{ownerCls}::{fld}'"
                       if op?.isSome then
                         throw s!"compound assignment is disallowed on '{subCls}'"
                       let tr ← chk ctx rhsRaw

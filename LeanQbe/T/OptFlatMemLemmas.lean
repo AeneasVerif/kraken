@@ -50,6 +50,10 @@ private theorem analyzeMemFlat_both :
       dsimp only [analyzeMem]
       have hk := ih (stepBaseOff vs.length baseOff op.code (lvlArgs vs.length op.args), immCache)
       rw [pushTup_length] at hk; rw [hk],
+    fun ⟨baseOff, immCache⟩ _ k _ _ _ _ ih => by
+      dsimp only [analyzeMemFlat, denote, analyzeMem]
+      have hk := ih (baseOff, immCache)
+      rw [List.length_cons] at hk; rw [hk],
     fun ⟨baseOff, immCache⟩ t a k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       dsimp only [analyzeMemFlat, denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
@@ -64,6 +68,11 @@ private theorem analyzeMemFlat_both :
     fun ⟨baseOff, _immCache⟩ f bs args k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_call hwf
       dsimp only [analyzeMemFlat, denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl args ha]
+      dsimp only [analyzeMem]; have hk := ih (baseOff, []); rw [pushTup_length] at hk; rw [hk],
+    fun ⟨baseOff, _immCache⟩ _ bs idx args k hΓ hvl _ hwf ih => by
+      obtain ⟨hi, ha, _⟩ := wf_callTable hwf
+      dsimp only [analyzeMemFlat, denote]
+      rw [denoteArg_eq_some_levelArg hΓ hvl idx hi, denoteArgs_eq_some_levelArgs hΓ hvl args ha]
       dsimp only [analyzeMem]; have hk := ih (baseOff, []); rw [pushTup_length] at hk; rw [hk],
     fun ⟨baseOff, immCache⟩ c t e hΓ hvl _ hwf iht ihe => by
       obtain ⟨hc, _, _⟩ := wf_jnz hwf
@@ -177,6 +186,12 @@ private theorem memLoadSweepFlat_both :
           (stepBaseOff inD baseOff op.code (tupMKey (resolveMArgVals inD inE op.args)),
             (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
           (ctxTypes_pushTup_rev _ hΓ) hm' hk),
+    @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ sym k hΓ _ _ hm hwf ih => by
+      have hk := wf_roAddr hwf
+      simp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih (baseOff, (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
+          (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk),
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       obtain ⟨a', hda, haout, hakey, _, _⟩ := resolveMVal_eq hΓ hm a ha
@@ -217,6 +232,18 @@ private theorem memLoadSweepFlat_both :
       rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
         (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at hm'
       exact congrArg (TFlat.call f bs _)
+        (ih (baseOff, [], mstNode1 (mstBody mst))
+          (ctxTypes_pushTup_rev _ hΓ) hm' hk),
+    @fun rs as Γ Δ vs ls inD outD inE ⟨baseOff, _, mst⟩ tbl bs idx args k hΓ _ _ hm hwf ih => by
+      obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
+      obtain ⟨idx', hdi, hiout, _, _, _⟩ := resolveMVal_eq hΓ hm idx hi
+      obtain ⟨args', hda, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
+      simp only [memLoadSweepFlat, denote]; rw [hdi, hda]; simp only [memLoadSweep, toTFlat]
+      rw [← hiout, houts]
+      have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm bs outD
+      rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
+        (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at hm'
+      exact congrArg (TFlat.callTable tbl bs _ _)
         (ih (baseOff, [], mstNode1 (mstBody mst))
           (ctxTypes_pushTup_rev _ hΓ) hm' hk),
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ c t e hΓ _ _ hm hwf iht ihe => by
@@ -324,8 +351,10 @@ private abbrev assumeBitsSpec : SweepSim assumeBitsSweep where
   exit_p _ _ _ _ := by rw [assumeBits.eq_def]; simp only [assumeBitsSweep, tupAOut_eq]
   jump_p _ _ _ _ := by rw [assumeBits.eq_def]; simp only [assumeBitsSweep, tupAOut_eq]
   store_p _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
+  roAddr_p _ _ _ _ := by rw [assumeBits.eq_def]
   load_p _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [assumeBits.eq_def]
+  callTable_p _ _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
   group_p _ _ _ _ := by rw [assumeBits.eq_def]
   nil_p _ _ := by rw [assumeBitsB.eq_def]
   cons_p _ _ _ _ := by rw [assumeBitsB.eq_def]
@@ -479,6 +508,11 @@ private theorem denote_divConst_eq_of_noDivRem {V : Ty → Type} {L : List Ty �
     refine congrArg (Expr.let_ _) (funext fun xs => ?_)
     rw [liftEnv_pushTup]
     exact denote_divConst_eq_of_noDivRem k (ctxTypes_pushTup_rev xs hΓ) hΔ hk hdiv.2
+  | .roAddr sym k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
+    have hk := wf_roAddr hwf
+    dsimp only [denote, LeanQbe.T.divConst]
+    exact congrArg (Expr.roAddr sym)
+      (funext fun v => denote_divConst_eq_of_noDivRem k (.cons hΓ) hΔ hk hdiv)
   | .load t a k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
     obtain ⟨ha, hk⟩ := wf_load hwf
     obtain ⟨a', h1, h2⟩ := denoteArg_liftEnv hΓ a ha
@@ -499,6 +533,15 @@ private theorem denote_divConst_eq_of_noDivRem {V : Ty → Type} {L : List Ty �
     dsimp only [denote, LeanQbe.T.divConst]; rw [h1, h2]; dsimp only [LeanQbe.T.divConst]
     rw [flattenArgs_varLift]
     refine congrArg (Expr.call f args') (funext fun xs => ?_)
+    rw [liftEnv_pushTup]
+    exact denote_divConst_eq_of_noDivRem k (ctxTypes_pushTup_rev xs hΓ) hΔ hk hdiv
+  | .callTable tbl bs idx args k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
+    obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
+    obtain ⟨idx', hi1, hi2⟩ := denoteArg_liftEnv hΓ idx hi
+    obtain ⟨args', h1, h2⟩ := denoteArgs_liftEnv hΓ args ha
+    dsimp only [denote, LeanQbe.T.divConst]; rw [hi1, hi2, h1, h2]; dsimp only [LeanQbe.T.divConst]
+    rw [flattenArg_varLift, flattenArgs_varLift]
+    refine congrArg (Expr.callTable tbl idx' args') (funext fun xs => ?_)
     rw [liftEnv_pushTup]
     exact denote_divConst_eq_of_noDivRem k (ctxTypes_pushTup_rev xs hΓ) hΔ hk hdiv
   | .jnz c t e, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
@@ -745,8 +788,10 @@ private abbrev divConstSpec : SweepSim divConstSweep where
   exit_p _ _ _ _ := by dsimp only [divConstSweep, LeanQbe.T.divConst]; rw [flattenArgs_eq]
   jump_p _ _ _ _ := by dsimp only [divConstSweep, LeanQbe.T.divConst]; rw [flattenArgs_eq]
   store_p _ _ _ _ _ := rfl
+  roAddr_p _ _ _ _ := rfl
   load_p _ _ _ _ _ := rfl
   call_p _ _ _ _ _ := rfl
+  callTable_p _ _ _ _ _ _ := rfl
   group_p _ _ _ _ := rfl
   nil_p _ _ := rfl
   cons_p _ _ _ _ := rfl

@@ -391,6 +391,9 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                 (hGk p))
               hDk hD m hpost
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ hw2
+    exact False.elim hw2
   | load t ha _ ih =>
     intro Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨v, hv, hw2⟩
     rcases hwk.rhs_load with ⟨_, kk, rfl, _, hkk⟩
@@ -423,6 +426,21 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       dsimp only [rewriteSpecExpr, wp]
       rw [flattenArgs_vals hG hargs]
       exact ⟨P, E, hΓ, fun r m' hp =>
+        ih (toArgTup r) r (hkk (toArgTup (Tup.units _)) (toArgTup r)) pk hval
+          (ctx_val_append (toArgTup_zip_val r) hG)
+          (fun p hp' => (List.mem_append.1 hp').elim
+            (trel_mem_zip_argShape (toArgTup_shape_trel _ _) p) (hGk p))
+          hDk hD m' (hP r m' hp), hE⟩
+    | _ => dsimp only [validateSpecPlan] at hval; cases hval
+  | callTable tbl hidx hargs _ ih =>
+    intro Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rcases hwk.rhs_callTable with ⟨_, _, kk, rfl, _, _, hkk⟩
+    cases plan with
+    | node1 pk =>
+      dsimp only [validateSpecPlan] at hval
+      dsimp only [rewriteSpecExpr, wp]
+      rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
+      exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
         ih (toArgTup r) r (hkk (toArgTup (Tup.units _)) (toArgTup r)) pk hval
           (ctx_val_append (toArgTup_zip_val r) hG)
           (fun p hp' => (List.mem_append.1 hp').elim
@@ -592,6 +610,9 @@ private theorem rewriteSpecExpr_callsOk {allowed : List SigEntry} {exits : List 
         | none => exact ih _ (Tup.units _) pk hc
         | some out => exact ih out (Tup.units _) pk hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hc
+    cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial
   | load _ _ _ ih =>
     intro p hc
     cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial
@@ -599,6 +620,9 @@ private theorem rewriteSpecExpr_callsOk {allowed : List SigEntry} {exits : List 
     intro p hc
     cases p with | node1 pk => exact ih pk hc | _ => trivial
   | call _ _ _ ih =>
+    intro p ⟨hf, hc⟩
+    cases p with | node1 pk => exact ⟨hf, ih _ (Tup.units _) pk hc⟩ | _ => trivial
+  | callTable _ _ _ _ ih =>
     intro p ⟨hf, hc⟩
     cases p with | node1 pk => exact ⟨hf, ih _ (Tup.units _) pk hc⟩ | _ => trivial
   | jnz _ _ _ iht ihe =>

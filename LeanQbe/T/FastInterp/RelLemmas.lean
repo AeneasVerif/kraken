@@ -21,8 +21,6 @@ Defines:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T
@@ -31,7 +29,7 @@ open LeanQbe.T
 
 /-- Continuation relation for executing a compiled function to completion (`stk = []`) or back
 into its saved caller continuation (`stk = saved :: rest`). -/
-@[expose] def SimCont (P : Prog) (s : AVM.State) {rs : List Ty}
+@[expose] public def SimCont (P : Prog) (s : AVM.State) {rs : List Ty}
     (rets : Tup Val rs) (m' : Mem 64) : Prop :=
   match s.stk with
   | [] => ∃ n, AVM.run P n s = .done (encTup rets) m'
@@ -43,7 +41,7 @@ into its saved caller continuation (`stk = saved :: rest`). -/
         mem := m'
         stk := rest }
 
-theorem simCont_of_reachIn {P : Prog} {k : Nat} {s1 s2 : AVM.State}
+public theorem simCont_of_reachIn {P : Prog} {k : Nat} {s1 s2 : AVM.State}
     {rs : List Ty} {rets : Tup Val rs} {m' : Mem 64}
     (hr : ReachIn P k s1 s2) (hstk : s2.stk = s1.stk)
     (hsim : SimCont P s2 rets m') :
@@ -61,7 +59,7 @@ theorem simCont_of_reachIn {P : Prog} {k : Nat} {s1 s2 : AVM.State}
     rcases hsim with ⟨k2, hr2⟩
     exact ⟨k + k2, reachIn_trans hr hr2⟩
 
-theorem simCont_done_of_nil {P : Prog} {s : AVM.State} {rs : List Ty}
+public theorem simCont_done_of_nil {P : Prog} {s : AVM.State} {rs : List Ty}
     {rets : Tup Val rs} {m' : Mem 64} (hst : s.stk = []) (hsim : SimCont P s rets m') :
     ∃ n, AVM.run P n s = .done (encTup rets) m' := by
   dsimp only [SimCont] at hsim
@@ -72,17 +70,17 @@ theorem simCont_done_of_nil {P : Prog} {s : AVM.State} {rs : List Ty}
 
 /-- Captured environment depths decrease monotonically down the group-frame stack `ls`,
 all bounded by `vsLen`. -/
-@[expose] def LsDepthOk {rs : List Ty} (vsLen : Nat) : List (GroupFrame rs) → Prop
+@[expose] public def LsDepthOk {rs : List Ty} (vsLen : Nat) : List (GroupFrame rs) → Prop
   | [] => True
   | f :: rest => f.vs.length ≤ vsLen ∧ LsDepthOk f.vs.length rest
 
-theorem lsDepthOk_mono {rs : List Ty} {d1 d2 : Nat} {ls : List (GroupFrame rs)}
+public theorem lsDepthOk_mono {rs : List Ty} {d1 d2 : Nat} {ls : List (GroupFrame rs)}
     (hle : d1 ≤ d2) (hok : LsDepthOk d1 ls) : LsDepthOk d2 ls := by
   cases ls with
   | nil => trivial
   | cons f rest => exact ⟨Nat.le_trans hok.1 hle, hok.2⟩
 
-theorem lsDepthOk_mem_le {rs : List Ty} :
+public theorem lsDepthOk_mem_le {rs : List Ty} :
     ∀ {d : Nat} {ls : List (GroupFrame rs)},
     LsDepthOk d ls → ∀ f ∈ ls, f.vs.length ≤ d
   | _, [], _, _, hmem => by cases hmem
@@ -93,8 +91,8 @@ theorem lsDepthOk_mem_le {rs : List Ty} :
     · exact Nat.le_trans (lsDepthOk_mem_le hok.2 f hmem) hok.1
 
 /-- One `GroupFrame` matches a contiguous prefix `lblsPrefix` of `fullLbls`. -/
-@[expose] def LblFrameOk (P : Prog) (sigs : List SigEntry) (fnInfo : FnInfo)
-    (fnTable : List FnEntry) {rs : List Ty} (frame : GroupFrame rs)
+@[expose] public def LblFrameOk (P : Prog) (sigs : List SigEntry) (fnInfo : FnInfo)
+    (fnTable : List FnEntry) (ctTable : List CallTableKey) {rs : List Ty} (frame : GroupFrame rs)
     (lblsPrefix fullLbls : List LblInfo) : Prop :=
   lblsPrefix.length = frame.entries.length ∧
   frame.vs.length ≤ fnInfo.numSlots.toNat ∧
@@ -109,20 +107,37 @@ theorem lsDepthOk_mem_le {rs : List Ty} :
         { depth := frame.vs.length + ts.length, lbls := fullLbls.map (·.savedDepth) } b ≤
         fnInfo.entry.toNat + fnInfo.codeLen.toNat ∧
       CodeAt P infoLbl.pc
-        { depth := frame.vs.length + ts.length, lbls := fullLbls, fnTable := fnTable } b ∧
-      tflatFiSupported sigs b = true)
+        { depth := frame.vs.length + ts.length, lbls := fullLbls,
+          fnTable := fnTable, ctTable := ctTable } b ∧
+      tflatFiSupported sigs b = true ∧
+      tflatCallTablesIn ctTable b)
 
 /-- Correspondence between the interpreter group stack `ls` and compiled `ctx.lbls`. -/
-@[expose] def LblRel (P : Prog) (sigs : List SigEntry) (fnInfo : FnInfo)
-    (fnTable : List FnEntry) {rs : List Ty} :
+@[expose] public def LblRel (P : Prog) (sigs : List SigEntry) (fnInfo : FnInfo)
+    (fnTable : List FnEntry) (ctTable : List CallTableKey) {rs : List Ty} :
     List (GroupFrame rs) → List LblInfo → Prop
   | [], [] => True
   | frame :: rest, lbls =>
     ∃ lblsPrefix restLbls,
       lbls = lblsPrefix ++ restLbls ∧
-      LblFrameOk P sigs fnInfo fnTable frame lblsPrefix lbls ∧
-      LblRel P sigs fnInfo fnTable rest restLbls
+      LblFrameOk P sigs fnInfo fnTable ctTable frame lblsPrefix lbls ∧
+      LblRel P sigs fnInfo fnTable ctTable rest restLbls
   | _, _ => False
+
+private theorem pushTBlocks_mem_callTablesIn (ct : List CallTableKey) {rs : List Ty} :
+    {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
+    (acc : List ((_ : List Ty) × TFlat rs)) →
+    tblocksCallTablesIn ct bodies →
+    (∀ e ∈ acc, tflatCallTablesIn ct e.2) →
+    ∀ e ∈ pushTBlocks bodies acc, tflatCallTablesIn ct e.2
+  | _, .nil, _, _, hacc, e, he => hacc e he
+  | _, .cons b bs, acc, hct, hacc, e, he => by
+    apply pushTBlocks_mem_callTablesIn ct bs _ hct.2 _ e he
+    intro x hx
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact hct.1
+    · exact hacc x hx
 
 private theorem pushTBlocks_mem_supported (sigs : List SigEntry) {rs : List Ty} :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
@@ -144,7 +159,7 @@ private theorem pushTBlocks_length_eq {rs : List Ty} :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
     (acc : List ((_ : List Ty) × TFlat rs)) →
     (pushTBlocks bodies acc).length = acc.length + sig.length
-  | _, .nil, acc => by simp [pushTBlocks]
+  | _, .nil, acc => rfl
   | _ :: _, .cons (ts := ts) b bs, acc => by
     change (pushTBlocks bs (⟨ts, b⟩ :: acc)).length = _
     rw [pushTBlocks_length_eq bs _]
@@ -156,7 +171,7 @@ private theorem collectGroupLbls_append_eq {rs : List Ty} (dctx' : DepthCtx) (sd
     (acc : List LblInfo) →
     collectGroupLbls dctx' sd bodies pc acc =
       collectGroupLbls dctx' sd bodies pc [] ++ acc
-  | _, .nil, _, acc => by simp [collectGroupLbls]
+  | _, .nil, _, acc => rfl
   | _, .cons (ts := ts) b bs, pc, acc => by
     dsimp only [collectGroupLbls]
     let info : LblInfo := ⟨pc, sd, ts.length⟩
@@ -168,24 +183,25 @@ private theorem collectGroupLbls_len_eq {rs : List Ty} (dctx' : DepthCtx) (sd : 
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (pc : Nat) →
     (acc : List LblInfo) →
     (collectGroupLbls dctx' sd bodies pc acc).length = acc.length + sig.length
-  | _, .nil, _, acc => by simp [collectGroupLbls]
+  | _, .nil, _, acc => rfl
   | _, .cons _ bs, pc, acc => by
     dsimp only [collectGroupLbls]
     rw [collectGroupLbls_len_eq dctx' sd bs _ _]
     simp only [List.length_cons]
     omega
 
-theorem lblRel_group {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
+public theorem lblRel_group {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
     {rs : List Ty} {sig : List (List Ty)} {pc : Nat} {ctx : Ctx}
     {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
     {bodies : TBlocks rs sig} {k : TFlat rs}
-    (hlbl : LblRel P sigs fnInfo ctx.fnTable ls ctx.lbls)
+    (hlbl : LblRel P sigs fnInfo ctx.fnTable ctx.ctTable ls ctx.lbls)
     (hcode : CodeAt P pc ctx (.group bodies k))
     (hlo : fnInfo.entry.toNat ≤ pc)
     (hhi : pc + size ctx.toDepth (.group bodies k) ≤ fnInfo.entry.toNat + fnInfo.codeLen.toNat)
     (hdepth : vs.length = ctx.depth) (hvsLe : vs.length ≤ fnInfo.numSlots.toNat)
-    (hsup : tblocksFiSupported sigs bodies = true) :
-    LblRel P sigs fnInfo ctx.fnTable (GroupFrame.ofTBlocks bodies vs :: ls)
+    (hsup : tblocksFiSupported sigs bodies = true)
+    (hct : tblocksCallTablesIn ctx.ctTable bodies) :
+    LblRel P sigs fnInfo ctx.fnTable ctx.ctTable (GroupFrame.ofTBlocks bodies vs :: ls)
       (groupInnerCtx pc ctx bodies k).lbls := by
   let ctx' := groupInnerCtx pc ctx bodies k
   let dctx' : DepthCtx :=
@@ -234,9 +250,13 @@ theorem lblRel_group {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
       have hsupB : tflatFiSupported sigs b = true :=
         pushTBlocks_mem_supported sigs bodies [] hsup (fun _ hm => by cases hm)
           ⟨ts, b⟩ (List.mem_of_getElem? he)
+      have hctB : tflatCallTablesIn ctx.ctTable b :=
+        pushTBlocks_mem_callTablesIn ctx.ctTable bodies [] hct (fun _ hm => by cases hm)
+          ⟨ts, b⟩ (List.mem_of_getElem? he)
       have hszGrp : size ctx.toDepth (.group bodies k) =
           size dctx' k + sizeBlocks dctx' bodies := rfl
       have hfnCtx : ctx'.fnTable = ctx.fnTable := rfl
+      have hctCtx : ctx'.ctTable = ctx.ctTable := rfl
       have hbd : infoLbl.pc + size (dctx'.pushDepth ts.length) b ≤
           fnInfo.entry.toNat + fnInfo.codeLen.toNat := by omega
       have hpushTo : dctx'.pushDepth ts.length =
@@ -244,16 +264,16 @@ theorem lblRel_group {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
             lbls := (groupInnerCtx pc ctx bodies k).lbls.map (·.savedDepth) } := by
         rw [← hto]; dsimp only [Ctx.toDepth, DepthCtx.pushDepth]
         rw [hdepth]; rfl
-      refine ⟨ts, b, infoLbl, rfl, rfl, hsd.trans hdepth.symm, har, by omega, ?_, ?_, hsupB⟩
+      refine ⟨ts, b, infoLbl, rfl, rfl, hsd.trans hdepth.symm, har, by omega, ?_, ?_, hsupB, hctB⟩
       · rw [← hpushTo]; exact hbd
-      · simpa only [ctx', Ctx.pushDepth, groupInnerCtx, hdepth, hfnCtx, hlblEq] using hcb
+      · simpa only [ctx', Ctx.pushDepth, groupInnerCtx, hdepth, hfnCtx, hctCtx, hlblEq] using hcb
 
-theorem lblRel_lookupLabel {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
-    {fnTable : List FnEntry} {rs : List Ty} :
+public theorem lblRel_lookupLabel {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
+    {fnTable : List FnEntry} {ctTable : List CallTableKey} {rs : List Ty} :
     ∀ {ls : List (GroupFrame rs)} {lbls : List LblInfo} {j : Nat}
       {ts' : List Ty} {b : TFlat rs} {vs_tgt : List ((t : Ty) × Val t)}
       {ls_tgt : List (GroupFrame rs)},
-    LblRel P sigs fnInfo fnTable ls lbls →
+    LblRel P sigs fnInfo fnTable ctTable ls lbls →
     lookupLabel ls j = some ⟨ts', b, vs_tgt, ls_tgt⟩ →
     ∃ infoLbl lbls_tgt,
       listLblGet? lbls j = some infoLbl ∧
@@ -265,16 +285,18 @@ theorem lblRel_lookupLabel {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
         { depth := vs_tgt.length + ts'.length, lbls := lbls_tgt.map (·.savedDepth) } b ≤
         fnInfo.entry.toNat + fnInfo.codeLen.toNat ∧
       CodeAt P infoLbl.pc
-        { depth := vs_tgt.length + ts'.length, lbls := lbls_tgt, fnTable := fnTable } b ∧
+        { depth := vs_tgt.length + ts'.length, lbls := lbls_tgt,
+          fnTable := fnTable, ctTable := ctTable } b ∧
       tflatFiSupported sigs b = true ∧
-      LblRel P sigs fnInfo fnTable ls_tgt lbls_tgt
-  | [], _, _, _, _, _, _, hrel, hlu => by simp [lookupLabel] at hlu
+      tflatCallTablesIn ctTable b ∧
+      LblRel P sigs fnInfo fnTable ctTable ls_tgt lbls_tgt
+  | [], _, _, _, _, _, _, hrel, hlu => by dsimp only [lookupLabel] at hlu; cases hlu
   | frame :: rest, lbls, j, ts', b, vs_tgt, ls_tgt, hrel, hlu => by
     rcases hrel with ⟨lblsPrefix, restLbls, rfl, hframe, hrest⟩
     rcases hframe with ⟨hlenPref, hvsLe, hall⟩
     dsimp only [lookupLabel] at hlu
-    split at hlu
-    · rename_i hj
+    by_cases hj : j < frame.entries.length
+    · simp only [hj, ↓reduceIte] at hlu
       rw [listGet?_eq_getElem?] at hlu
       cases he : frame.entries[j]? with
       | none => rw [he] at hlu; cases hlu
@@ -288,7 +310,7 @@ theorem lblRel_lookupLabel {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
         injection htuple with hb hrem
         injection hrem with hvs hls
         subst hb; subst hvs; subst hls
-        rcases hall j hj with ⟨ts1, b1, infoLbl, he1, hl1, hsd, har, hpc1, hpc2, hcb, hsupB⟩
+        rcases hall j hj with ⟨ts1, b1, infoLbl, he1, hl1, hsd, har, hpc1, hpc2, hcb, hsupB, hctB⟩
         rw [he] at he1
         simp only [Option.some.injEq, Sigma.mk.injEq] at he1
         rcases he1 with ⟨rfl, heqB⟩
@@ -298,8 +320,8 @@ theorem lblRel_lookupLabel {P : Prog} {sigs : List SigEntry} {fnInfo : FnInfo}
           rw [listLblGet?_eq_getElem?, List.getElem?_append_left (by omega)]
           exact hl1
         exact ⟨infoLbl, lblsPrefix ++ restLbls, hgetLbl, hsd, hvsLe, har, hpc1, hpc2, hcb, hsupB,
-          ⟨lblsPrefix, restLbls, rfl, ⟨hlenPref, hvsLe, hall⟩, hrest⟩⟩
-    · rename_i hnj
+          hctB, ⟨lblsPrefix, restLbls, rfl, ⟨hlenPref, hvsLe, hall⟩, hrest⟩⟩
+    · simp only [hj, ↓reduceIte] at hlu
       have hih := lblRel_lookupLabel hrest hlu
       rcases hih with ⟨infoLbl, lbls_tgt, hgetR, hrest'⟩
       have hgetLbl : listLblGet? (lblsPrefix ++ restLbls) j = some infoLbl := by
@@ -487,11 +509,13 @@ private theorem collectJumpMoves_savedDepth_le {P : Prog} {info : FnInfo}
     have hwfIns := codeSliceAt_wf hwf hcode hlo hhi hins
     cases src with
     | slot sv =>
-      simp only [emitSrcMove, Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwfIns
+      dsimp only [emitSrcMove, Instr.wf] at hwfIns
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfIns
       rw [u16_toNat_ofNat_lt h65] at hwfIns
       omega
     | imm v =>
-      simp only [emitSrcMove, Instr.wf, decide_eq_true_eq] at hwfIns
+      dsimp only [emitSrcMove, Instr.wf] at hwfIns
+      simp only [decide_eq_true_eq] at hwfIns
       rw [u16_toNat_ofNat_lt h65] at hwfIns
       omega
   · have hnof : noOverwrite [] (collectJumpMoves vs.length savedDepth args) = false :=
@@ -509,7 +533,8 @@ private theorem collectJumpMoves_savedDepth_le {P : Prog} {info : FnInfo}
       refine List.mem_iff_getElem?.mpr ⟨idx, ?_⟩
       rw [List.getElem?_mapIdx, List.getElem?_eq_getElem hidx, hget]; rfl
     have hwfIns := codeSliceAt_wf hwf hcode hlo hhi hins
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwfIns
+    dsimp only [Instr.wf] at hwfIns
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfIns
     rw [u16_toNat_ofNat_lt h65] at hwfIns
     omega
 
@@ -735,12 +760,14 @@ private theorem reachIn_jumpPhase1_take {P : Prog} {info : FnInfo}
       cases hsrcK : ms[k].2 with
       | slot sv =>
         rw [hsrcK] at hwfK
-        simp only [emitSrcMove, Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwfK
+        dsimp only [emitSrcMove, Instr.wf] at hwfK
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfK
         rw [u16_toNat_ofNat_lt hscLt65] at hwfK
         omega
       | imm v =>
         rw [hsrcK] at hwfK
-        simp only [emitSrcMove, Instr.wf, decide_eq_true_eq] at hwfK
+        dsimp only [emitSrcMove, Instr.wf] at hwfK
+        simp only [decide_eq_true_eq] at hwfK
         rw [u16_toNat_ofNat_lt hscLt65] at hwfK
         omega
     have hsrcEq : evalJumpSrc sk.frame ms[k].2 = evalJumpSrc s.frame ms[k].2 := by
@@ -853,7 +880,7 @@ private theorem reachIn_jumpPhase2_take {P : Prog} (s : AVM.State) (origFrame : 
       rw [List.getElem?_set_ne hneK.symm]
       exact hnotK idx hidx (fun j hj m hm => hnot j (by omega) m hm)
 
-theorem reachIn_emitJumpMoves {P : Prog} {info : FnInfo}
+public theorem reachIn_emitJumpMoves {P : Prog} {info : FnInfo}
     (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
     (h65 : info.numSlots.toNat < 65536) (h32 : info.entry.toNat + info.codeLen.toNat < 2 ^ 32)
     (s : AVM.State) (vs : List ((t : Ty) × Val t))
@@ -978,7 +1005,7 @@ private theorem bytes_cases_of_memSupported {n : Nat}
   rcases h with ⟨⟨h0, hn⟩, hb⟩
   exact ⟨h0, hn, by omega⟩
 
-theorem reachIn_emitLoad {P : Prog} {info : FnInfo}
+public theorem reachIn_emitLoad {P : Prog} {info : FnInfo}
     (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
     (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
     (t : Ty) (a : Arg K i64) (aVal : BitVec 64) (v : Val t)
@@ -1007,18 +1034,24 @@ theorem reachIn_emitLoad {P : Prog} {info : FnInfo}
   have hltNum : vs.length < info.numSlots.toNat := by
     cases t with
     | bool =>
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwfLast
+      dsimp only [Instr.wf] at hwfLast
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfLast
       rw [u16_toNat_ofNat_lt (by omega)] at hwfLast
       exact hwfLast.1
     | bits n =>
+      dsimp only at hwfLast
       rcases bytes_cases_of_memSupported hsup with ⟨_, _, hb1 | hb2 | hb4 | hb8⟩
-      · simp only [hb1, Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwfLast
+      · rw [hb1] at hwfLast; dsimp only [Instr.wf] at hwfLast
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfLast
         rw [u16_toNat_ofNat_lt (by omega)] at hwfLast; exact hwfLast.1
-      · simp only [hb2, Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwfLast
+      · rw [hb2] at hwfLast; dsimp only [Instr.wf] at hwfLast
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfLast
         rw [u16_toNat_ofNat_lt (by omega)] at hwfLast; exact hwfLast.1
-      · simp only [hb4, Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwfLast
+      · rw [hb4] at hwfLast; dsimp only [Instr.wf] at hwfLast
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfLast
         rw [u16_toNat_ofNat_lt (by omega)] at hwfLast; exact hwfLast.1
-      · simp only [hb8, Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwfLast
+      · rw [hb8] at hwfLast; dsimp only [Instr.wf] at hwfLast
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfLast
         rw [u16_toNat_ofNat_lt (by omega)] at hwfLast; exact hwfLast.1
     | float _ | pair _ _ => simp [tyFiMemSupported] at hsup
   have hmat := reachIn_materializeArg_ex h1 hrel heva (Nat.le_refl _)
@@ -1044,23 +1077,32 @@ theorem reachIn_emitLoad {P : Prog} {info : FnInfo}
       rw [hfget, hmem, memLoad_bool_eq, hload]
       rfl
     | bits n =>
+      dsimp only
       rcases bytes_cases_of_memSupported hsup with ⟨_, hn, hb1 | hb2 | hb4 | hb8⟩
-      · simp only [hb1, Instr.sem, AVM.dstep]
+      · rw [hb1]
+        change AVM.dstep P (Instr.ld1 _ _ _).sem s1 = _
+        dsimp only [Instr.sem, AVM.dstep]
         have hm := memLoad_bits_eq s.mem hn aVal
         change AVM.memLoad s.mem ((n + 7) / 8) false _ _ = _ at hm
         rw [hb1] at hm
         rw [hfget, hmem, hm, hload]; rfl
-      · simp only [hb2, Instr.sem, AVM.dstep]
+      · rw [hb2]
+        change AVM.dstep P (Instr.ld2 _ _ _).sem s1 = _
+        dsimp only [Instr.sem, AVM.dstep]
         have hm := memLoad_bits_eq s.mem hn aVal
         change AVM.memLoad s.mem ((n + 7) / 8) false _ _ = _ at hm
         rw [hb2] at hm
         rw [hfget, hmem, hm, hload]; rfl
-      · simp only [hb4, Instr.sem, AVM.dstep]
+      · rw [hb4]
+        change AVM.dstep P (Instr.ld4 _ _ _).sem s1 = _
+        dsimp only [Instr.sem, AVM.dstep]
         have hm := memLoad_bits_eq s.mem hn aVal
         change AVM.memLoad s.mem ((n + 7) / 8) false _ _ = _ at hm
         rw [hb4] at hm
         rw [hfget, hmem, hm, hload]; rfl
-      · simp only [hb8, Instr.sem, AVM.dstep]
+      · rw [hb8]
+        change AVM.dstep P (Instr.ld8 _ _ _).sem s1 = _
+        dsimp only [Instr.sem, AVM.dstep]
         have hm := memLoad_bits_eq s.mem hn aVal
         change AVM.memLoad s.mem ((n + 7) / 8) false _ _ = _ at hm
         rw [hb8] at hm
@@ -1078,7 +1120,7 @@ theorem reachIn_emitLoad {P : Prog} {info : FnInfo}
   rw [List.getElem?_set_ne (by rw [u16_toNat_ofNat_lt (by omega)]; omega)]
   exact hpres k hk
 
-theorem reachIn_emitStore {P : Prog} {info : FnInfo}
+public theorem reachIn_emitStore {P : Prog} {info : FnInfo}
     (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
     (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {t : Ty} (v : Arg K t) (a : Arg K i64) (vVal : Val t) (aVal : BitVec 64)
@@ -1172,7 +1214,7 @@ private theorem simCont_ret_dstep {P : Prog} {s : AVM.State} {rs : List Ty}
       rw [hread, hstk]
     exact reachIn_dstep hget hd
 
-theorem simCont_emitRet {P : Prog} {info : FnInfo}
+public theorem simCont_emitRet {P : Prog} {info : FnInfo}
     (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
     (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {rs : List Ty} (vs' : Tup (Arg K) rs) (rets : Tup Val rs)
@@ -1209,8 +1251,8 @@ theorem simCont_emitRet {P : Prog} {info : FnInfo}
           have hl := envRel_lookupV hrel (by omega) ha
           have hread : AVM.readSlice s.frame (slotOf vs.length i).toNat s.retCount =
               encTup (ts := [r0]) (va, ()) := by
-            rw [hretc, hretLen]
-            simp only [List.length_singleton, AVM.readSlice, encTup]
+            rw [hretc, hretLen, List.length_singleton]
+            dsimp only [AVM.readSlice, encTup]
             dsimp only [AVM.frameGet] at hl
             rw [hl]
           exact simCont_ret_dstep (rs := [r0]) (va, ()) (slotOf vs.length i)
@@ -1225,7 +1267,8 @@ theorem simCont_emitRet {P : Prog} {info : FnInfo}
           rw [List.length_append, emitArgsTo_length (ts := [r0])]; rfl
         have hwfLast := codeSliceAt_wf hwf hc2 (by omega)
           (by rw [hlenTot] at hhi; exact hhi) (List.mem_singleton.mpr rfl)
-        simp only [Instr.wf, decide_eq_true_eq] at hwfLast
+        dsimp only [Instr.wf] at hwfLast
+        simp only [decide_eq_true_eq] at hwfLast
         rw [u16_toNat_ofNat_lt (by omega)] at hwfLast
         have hr1 := reachIn_emitArgsTo (P := P) h65 (ts := [r0]) vs.length (Arg.imm c, ())
           (v0, ()) s hc1 hrel hev (Nat.le_refl _) (by rw [← hretLen]; exact hwfLast) hlen
@@ -1254,7 +1297,8 @@ theorem simCont_emitRet {P : Prog} {info : FnInfo}
         rw [List.length_append, emitArgsTo_length (ts := r0 :: r1 :: rs1)]; rfl
       have hwfLast := codeSliceAt_wf hwf hc2 (by omega)
         (by rw [hlenTot] at hhi; exact hhi) (List.mem_singleton.mpr rfl)
-      simp only [Instr.wf, decide_eq_true_eq] at hwfLast
+      dsimp only [Instr.wf] at hwfLast
+      simp only [decide_eq_true_eq] at hwfLast
       rw [u16_toNat_ofNat_lt (by omega)] at hwfLast
       have hr1 := reachIn_emitArgsTo (P := P) h65 (ts := r0 :: r1 :: rs1) vs.length (a0, as0)
         (v0, vs0) s hc1 hrel hev (Nat.le_refl _) (by rw [← hretLen]; exact hwfLast) hlen

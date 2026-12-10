@@ -137,6 +137,13 @@ and memory `m` (same contract shape as `T.wp`). -/
     ∀ Js : Tup Cont (lBlockSig blocks),
       LExpr.closed Γ Q X blocks ρ (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) Js →
       LExpr.wp Γ Q X k ρ (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) m
+  | .callTable tbl as bs idx args binders k, ρ, J, m =>
+    binders.map (·.ty) = bs ∧
+    ∃ iv xs, LArg.eval ρ i32 idx = some iv ∧ evalArgs ρ as args = some xs ∧
+      ∃ f, tbl.targets[iv.toNat]? = some f ∧
+        ∃ (P : Post bs) (E : XPost), Γ f as bs xs m P E ∧
+          (∀ r m', P r m' → LExpr.wp Γ Q X k (ρ.bind binders bs r) J m') ∧
+          (∀ g cs ys m', E g cs ys m' → X g cs ys m')
 
 /-- Every block of a group implies its join continuation in `Js` (the named `T.Closed`). -/
 @[expose] def LExpr.closed (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
@@ -616,6 +623,28 @@ theorem lExprToTFlat_sound (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
         exact lExprToTFlat_sound Γ Q X k c' tk hk ρ
           (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) vs (pushTup Js ls) hv' hj' m
           (hsrc Js hcl)
+  | .callTable tbl as bs idx args binders k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases hidx : toFlatArg c i32 idx with
+    | error err => simp [hidx, Bind.bind, Except.bind] at hflat
+    | ok fidx =>
+      cases hargs : toFlatArgs c as args with
+      | error err => simp [hidx, hargs, Bind.bind, Except.bind] at hflat
+      | ok fargs =>
+        cases hk : lExprToTFlat (c.pushVars binders) rs k with
+        | error err => simp [hidx, hargs, hk, Bind.bind, Except.bind] at hflat
+        | ok tk =>
+          simp only [hidx, hargs, hk, Bind.bind, Except.bind, Pure.pure,
+            Except.pure, Except.ok.injEq] at hflat
+          subst hflat
+          rcases hsrc with ⟨hbs, iv, xs, hevIdx, heval, f, hget, P, E, hΓ, hP, hE⟩
+          obtain ⟨idx', hdi, hvi⟩ := toFlatArg_sound hv hidx hevIdx
+          obtain ⟨args', hda, hvals⟩ := toFlatArgs_sound hv hargs heval
+          dsimp only [denote]; rw [hdi, hda]; dsimp only [wp]; rw [hvi, hvals]
+          refine ⟨f, hget, P, E, hΓ, fun r m' hr => ?_, hE⟩
+          exact lExprToTFlat_sound Γ Q X k (c.pushVars binders) tk hk
+            (ρ.bind binders bs r) J (pushTup r vs) ls
+            (VOk.pushVars binders bs r c ρ vs hbs hv) (hj.pushVars binders) m' (hP r m' hr)
 
 /-- Soundness of `lBlocksToTBlocks` for a group's block list. -/
 theorem lBlocksToTBlocks_sound (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
@@ -669,5 +698,18 @@ theorem TFlatFn.wp_of_lExpr {nm : Sym} {ps : List LVar} {rs : List Ty} {body : L
     Func.wp Γ ({ name := nm, as := ps.map (·.ty), rs, flat := tf } : TFlatFn).toFn.body
       xs m Q X :=
   lExprToTFlat_func_sound h Γ xs m Q X hwp
+
+/-- Named-SSA `LExpr.wp` step helper for `.callTable` (shared by `C0` and `LeanLCNF` closures). -/
+theorem LExpr.wp_callTable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {tbl : CallTable} {as bs : List Ty} {idx : LArg} {args : List LArg}
+    {binders : List LVar} {k : LExpr} {ρ : VEnv} {J : JEnv} {m : Mem 64}
+    (hbs : binders.map (·.ty) = bs) {iv : BitVec 32} {xs : Tup Val as}
+    (hidx : LArg.eval ρ i32 idx = some iv) (hev : evalArgs ρ as args = some xs)
+    {f : Sym} (hget : tbl.targets[iv.toNat]? = some f)
+    {P : Post bs} {E : XPost} (hcall : Γ f as bs xs m P E)
+    (hP : ∀ r m', P r m' → LExpr.wp Γ Q X k (ρ.bind binders bs r) J m')
+    (hE : ∀ g cs ys m', E g cs ys m' → X g cs ys m') :
+    LExpr.wp Γ Q X (.callTable tbl as bs idx args binders k) ρ J m :=
+  ⟨hbs, iv, xs, hidx, hev, f, hget, P, E, hcall, hP, hE⟩
 
 end LeanQbe.T.Frontend.C0

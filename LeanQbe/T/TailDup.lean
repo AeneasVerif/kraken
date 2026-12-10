@@ -360,13 +360,13 @@ def collectSpecTreeAux {rs : List Ty} (vd : Nat) (env : SelConstEnv) (nl : Nat) 
   | .let_ (ts := dts) ⟨code, args⟩ k =>
     let (sk, m) := collectSpecTreeAux (vd + dts.length) (extendSelConstEnv vd env code args) nl k
     (.node1 sk, m)
-  | .load _ _ k =>
+  | .roAddr _ k | .load _ _ k =>
     let (sk, m) := collectSpecTreeAux (vd + 1) env nl k
     (.node1 sk, m)
   | .store _ _ k =>
     let (sk, m) := collectSpecTreeAux vd env nl k
     (.node1 sk, m)
-  | .call _ bs _ k =>
+  | .call _ bs _ k | .callTable _ bs _ _ k =>
     let (sk, m) := collectSpecTreeAux (vd + bs.length) env nl k
     (.node1 sk, m)
   | .jnz _ t e =>
@@ -405,7 +405,9 @@ def collectSpecStats {rs : List Ty} (nl : Nat) (_acc : SpecStatTrie) (tf : TFlat
 mutual
 /-- Exact AST node count of `TFlat rs`. -/
 def specFlatSize {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => 1 + specFlatSize k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k =>
+    1 + specFlatSize k
   | .jnz _ t e => 1 + specFlatSize t + specFlatSize e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
   | .group bs k => 1 + specBlocksSize bs + specFlatSize k
@@ -506,6 +508,12 @@ def simSpecDetail {rs : List Ty} (fuel : Nat) (nv : Nat) (env : SpecSimEnv) :
         | none =>
           let sub := simSpecDetail fuel' (nv + dts.length) (specSimPushNones env nv dts) k
           ⟨sub.resJnz, sub.resSel, 1 + sub.survSz, sub.condPath⟩
+  | .roAddr _ k =>
+    match fuel with
+    | 0 => ⟨false, false, 1 + specFlatSize k, []⟩
+    | fuel' + 1 =>
+      let sub := simSpecDetail fuel' (nv + 1) (specSimPushNones env nv [i64]) k
+      ⟨sub.resJnz, sub.resSel, 1 + sub.survSz, sub.condPath⟩
   | .load t _ k =>
     match fuel with
     | 0 => ⟨false, false, 1 + specFlatSize k, []⟩
@@ -561,11 +569,11 @@ def selPairSurvSz? {rs : List Ty} (ts : List Ty) (b : TFlat rs) (bSize p : Nat) 
 mutual
 /-- Scan `tf` for `(hasCall, hasMem, termsOk)` under `cfg`. -/
 def scanSelJoinFlags (cfg : TailDupConfig) {rs : List Ty} : TFlat rs → Bool × Bool × Bool
-  | .let_ _ k => scanSelJoinFlags cfg k
+  | .let_ _ k | .roAddr _ k => scanSelJoinFlags cfg k
   | .load _ _ k | .store _ _ k =>
     let (hc, _, hok) := scanSelJoinFlags cfg k
     (hc, true, hok)
-  | .call _ _ _ k =>
+  | .call _ _ _ k | .callTable _ _ _ _ k =>
     let (_, hm, hok) := scanSelJoinFlags cfg k
     (true, hm, hok)
   | .jnz _ t e =>
@@ -840,14 +848,14 @@ mutual
 and label depth `nl`. -/
 def buildPlanWithHdrs (cfg : TailDupConfig) (stats : SpecStatTree) {rs : List Ty}
     (loopHdrs : List Nat) (nl : Nat) : TFlat rs → DupPlan × PlanInfo
-  | .let_ _ k =>
+  | .let_ _ k | .roAddr _ k =>
     let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
     (.node1 pk, ⟨ik.jumps, ik.bareJnzJumps, ik.tailInstrs?.map (· + 1), ik.changed⟩)
   | .load _ _ k | .store _ _ k =>
     let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
     let ti := if cfg.allowMem then ik.tailInstrs?.map (· + 1) else none
     (.node1 pk, ⟨ik.jumps, ik.bareJnzJumps, ti, ik.changed⟩)
-  | .call _ _ _ k =>
+  | .call _ _ _ k | .callTable _ _ _ _ k =>
     let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
     let ti := if cfg.allowCall then ik.tailInstrs?.map (· + 1) else none
     (.node1 pk, ⟨ik.jumps, ik.bareJnzJumps, ti, ik.changed⟩)
@@ -968,11 +976,15 @@ targets a dropped (`.dead`) label. -/
 def validatePlan {rs : List Ty} (plan : DupPlan) : Expr UnitV BoolL rs → Bool
   | .let_ (ts := ts) _ k =>
     match plan with | .node1 pk => validatePlan pk (k (Tup.units ts)) | _ => false
+  | .roAddr _ k =>
+    match plan with | .node1 pk => validatePlan pk (k ()) | _ => false
   | .load _ _ k =>
     match plan with | .node1 pk => validatePlan pk (k ()) | _ => false
   | .store _ _ k =>
     match plan with | .node1 pk => validatePlan pk k | _ => false
   | .call _ (bs := bs) _ k =>
+    match plan with | .node1 pk => validatePlan pk (k (Tup.units bs)) | _ => false
+  | .callTable _ (bs := bs) _ _ k =>
     match plan with | .node1 pk => validatePlan pk (k (Tup.units bs)) | _ => false
   | .jnz _ t e =>
     match plan with | .node2 pt pe => validatePlan pt t && validatePlan pe e | _ => false
@@ -1025,6 +1037,10 @@ def rewriteExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (plan : 
     match plan with
     | .node1 pk => .let_ (flattenOp op) fun xs => rewriteExpr pk (k (toArgTup xs))
     | _ => .hlt
+  | .roAddr sym k =>
+    match plan with
+    | .node1 pk => .roAddr sym fun v => rewriteExpr pk (k (.var v))
+    | _ => .hlt
   | .load t a k =>
     match plan with
     | .node1 pk => .load t (flattenArg a) fun v => rewriteExpr pk (k (.var v))
@@ -1036,6 +1052,11 @@ def rewriteExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (plan : 
   | .call f args k =>
     match plan with
     | .node1 pk => .call f (flattenArgs args) fun xs => rewriteExpr pk (k (toArgTup xs))
+    | _ => .hlt
+  | .callTable tbl idx args k =>
+    match plan with
+    | .node1 pk =>
+      .callTable tbl (flattenArg idx) (flattenArgs args) fun xs => rewriteExpr pk (k (toArgTup xs))
     | _ => .hlt
   | .jnz c t e =>
     match plan with
@@ -1185,7 +1206,9 @@ def hasImmArgAt : Nat → {ts : List Ty} → Tup (Arg K) ts → Bool
 mutual
 /-- Count self-recursive jumps inside `tf` targeting `selfIdx` (`immCount, totalSelf`). -/
 def countSelfImmJumps {rs : List Ty} (selfIdx p : Nat) : TFlat rs → Nat × Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countSelfImmJumps selfIdx p k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k =>
+    countSelfImmJumps selfIdx p k
   | .jnz _ t e =>
     let (a1, b1) := countSelfImmJumps selfIdx p t
     let (a2, b2) := countSelfImmJumps selfIdx p e
@@ -1213,7 +1236,9 @@ end
 mutual
 /-- True iff `tf` contains a jump targeting `targetIdx`. -/
 def specJumpsTo {rs : List Ty} (targetIdx : Nat) : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => specJumpsTo targetIdx k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k =>
+    specJumpsTo targetIdx k
   | .jnz _ t e => specJumpsTo targetIdx t || specJumpsTo targetIdx e
   | .jump j _ => j == targetIdx
   | .ret _ | .exit _ _ | .hlt => false
@@ -1333,7 +1358,8 @@ def chooseBlockSpecAct {rs : List Ty} (selfIdx : Nat) (ts : List Ty) (b : TFlat 
 mutual
 /-- Top-down `O(N)` `TFlat` planner building a `SpecPlan` from scoped `SpecStatTree`. -/
 def buildSpecPlan {rs : List Ty} (nl : Nat) (stats : SpecStatTrie) : TFlat rs → SpecPlan
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k =>
     .node1 (buildSpecPlan nl stats.sub1 k)
   | .jnz _ t e => .node2 (buildSpecPlan nl stats.subT t) (buildSpecPlan nl stats.subE e)
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => .leaf
@@ -1524,9 +1550,11 @@ def validateSpecPlan {rs : List Ty} : SpecPlan → Expr (Arg UnitV) SpecValidL r
     match evalSpecLet? code args' with
     | some out => validateSpecPlan pk (k out)
     | none => validateSpecPlan pk (k (toArgTup (Tup.units dts)))
+  | .node1 pk, .roAddr _ k => validateSpecPlan pk (k (.var ()))
   | .node1 pk, .load _ _ k => validateSpecPlan pk (k (.var ()))
   | .node1 pk, .store _ _ k => validateSpecPlan pk k
   | .node1 pk, .call _ (bs := bs) _ k => validateSpecPlan pk (k (toArgTup (Tup.units bs)))
+  | .node1 pk, .callTable _ (bs := bs) _ _ k => validateSpecPlan pk (k (toArgTup (Tup.units bs)))
   | .node2 pt pe, .jnz c t e =>
     match flattenArg c with
     | .imm true => validateSpecPlan pt t
@@ -1567,12 +1595,17 @@ def rewriteSpecExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     match evalSpecLet? code args' with
     | some out => rewriteSpecExpr pk (k out)
     | none => .let_ ⟨code, args'⟩ fun xs => rewriteSpecExpr pk (k (toArgTup xs))
+  | .node1 pk, .roAddr sym k =>
+    .roAddr sym fun v => rewriteSpecExpr pk (k (.var v))
   | .node1 pk, .load t a k =>
     .load t (flattenArg a) fun v => rewriteSpecExpr pk (k (.var v))
   | .node1 pk, .store v a k =>
     .store (flattenArg v) (flattenArg a) (rewriteSpecExpr pk k)
   | .node1 pk, .call f args k =>
     .call f (flattenArgs args) fun xs => rewriteSpecExpr pk (k (toArgTup xs))
+  | .node1 pk, .callTable tbl idx args k =>
+    .callTable tbl (flattenArg idx) (flattenArgs args) fun xs =>
+      rewriteSpecExpr pk (k (toArgTup xs))
   | .node2 pt pe, .jnz c t e =>
     match flattenArg c with
     | .imm true => rewriteSpecExpr pt t

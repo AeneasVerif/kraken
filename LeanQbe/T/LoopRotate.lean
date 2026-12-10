@@ -323,6 +323,7 @@ def validateLeaf {rs : List Ty} : Expr K BoolL rs → Nat → Option (Trie Unit)
   | .let_ (ts := ts) op k, nv => do
     let s ← validateLeaf (k (Tup.levels ts nv)) (nv + ts.length)
     pure (addArgsSet op.args s)
+  | .roAddr _ k, nv => validateLeaf (k nv) (nv + 1)
   | .load _ a k, nv => do
     let s ← validateLeaf (k nv) (nv + 1)
     pure (addArgKey a s)
@@ -332,6 +333,9 @@ def validateLeaf {rs : List Ty} : Expr K BoolL rs → Nat → Option (Trie Unit)
   | .call _ (bs := bs) args k, nv => do
     let s ← validateLeaf (k (Tup.levels bs nv)) (nv + bs.length)
     pure (addArgsSet args s)
+  | .callTable _ (bs := bs) idx args k, nv => do
+    let s ← validateLeaf (k (Tup.levels bs nv)) (nv + bs.length)
+    pure (addArgKey idx (addArgsSet args s))
   | .jnz c t e, nv => do
     let st ← validateLeaf t nv
     let se ← validateLeaf e nv
@@ -423,6 +427,7 @@ def validateRotPlanWith {rs : List Ty} (allowHdr : Bool) :
   | .letP p, .let_ (ts := ts) op k, nv => do
     let s ← validateRotPlanWith allowHdr p (k (Tup.levels ts nv)) (nv + ts.length)
     pure (addArgsSet op.args s)
+  | .loadP p, .roAddr _ k, nv => validateRotPlanWith allowHdr p (k nv) (nv + 1)
   | .loadP p, .load _ a k, nv => do
     let s ← validateRotPlanWith allowHdr p (k nv) (nv + 1)
     pure (addArgKey a s)
@@ -432,6 +437,9 @@ def validateRotPlanWith {rs : List Ty} (allowHdr : Bool) :
   | .callP p, .call _ (bs := bs) args k, nv => do
     let s ← validateRotPlanWith allowHdr p (k (Tup.levels bs nv)) (nv + bs.length)
     pure (addArgsSet args s)
+  | .callP p, .callTable _ (bs := bs) idx args k, nv => do
+    let s ← validateRotPlanWith allowHdr p (k (Tup.levels bs nv)) (nv + bs.length)
+    pure (addArgKey idx (addArgsSet args s))
   | .jnzP tp ep, .jnz c t e, nv => do
     let st ← validateRotPlanWith allowHdr tp t nv
     let se ← validateRotPlanWith allowHdr ep e nv
@@ -519,9 +527,12 @@ def validateRotPlan {rs : List Ty} (plan : RotPlan) (ek : Expr K BoolL rs) (nv :
 def flatExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     Expr (OptArg V) (RotL V L rs) rs → Expr V L rs
   | .let_ op k => .let_ (flatOptOp op) fun xs => flatExpr (k (someVarsToOpt xs))
+  | .roAddr sym k => .roAddr sym fun p => flatExpr (k (some (.var p)))
   | .load t a k => .load t (flatOptArg a) fun v => flatExpr (k (some (.var v)))
   | .store v a k => .store (flatOptArg v) (flatOptArg a) (flatExpr k)
   | .call f args k => .call f (flatOptArgs args) fun xs => flatExpr (k (someVarsToOpt xs))
+  | .callTable tbl idx args k =>
+    .callTable tbl (flatOptArg idx) (flatOptArgs args) fun xs => flatExpr (k (someVarsToOpt xs))
   | .jnz c t e => .jnz (flatOptArg c) (flatExpr t) (flatExpr e)
   | .jump (.keep l) args => .jump l (flatOptArgs args)
   | .jump (.expand f) args | .jump (.expandOrKeep f _) args => f (flatOptArgs args)
@@ -649,12 +660,17 @@ def rewriteRotWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | _, .leaf, e => flatExpr e
   | allowHdr, .letP p, .let_ op k =>
     .let_ (flatOptOp op) fun xs => rewriteRotWith allowHdr p (k (someVarsToOpt xs))
+  | allowHdr, .loadP p, .roAddr sym k =>
+    .roAddr sym fun v => rewriteRotWith allowHdr p (k (some (.var v)))
   | allowHdr, .loadP p, .load t a k =>
     .load t (flatOptArg a) fun v => rewriteRotWith allowHdr p (k (some (.var v)))
   | allowHdr, .storeP p, .store v a k =>
     .store (flatOptArg v) (flatOptArg a) (rewriteRotWith allowHdr p k)
   | allowHdr, .callP p, .call f args k =>
     .call f (flatOptArgs args) fun xs => rewriteRotWith allowHdr p (k (someVarsToOpt xs))
+  | allowHdr, .callP p, .callTable tbl idx args k =>
+    .callTable tbl (flatOptArg idx) (flatOptArgs args) fun xs =>
+      rewriteRotWith allowHdr p (k (someVarsToOpt xs))
   | allowHdr, .jnzP tp ep, .jnz c t e =>
     .jnz (flatOptArg c) (rewriteRotWith allowHdr tp t) (rewriteRotWith allowHdr ep e)
   | true, .jnzP .leaf .leaf, .jump j args =>
@@ -895,7 +911,9 @@ def countTrues (ms : List (List Bool)) : Nat :=
 mutual
 /-- Whether `tf` contains at least one `.jump` targeting label index `tgt`. -/
 def hasBackJump (tgt : Nat) : {rs : List Ty} → TFlat rs → Bool
-  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k => hasBackJump tgt k
+  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
+  | _, .callTable _ _ _ _ k =>
+    hasBackJump tgt k
   | _, .jnz _ t e => hasBackJump tgt t || hasBackJump tgt e
   | _, .jump j _ => j == tgt
   | _, .ret _ | _, .exit _ _ | _, .hlt => false
@@ -911,7 +929,9 @@ end
 mutual
 /-- Count `.jump` occurrences targeting label `tgt` inside `tf`. -/
 def countBackJumps (tgt : Nat) : {rs : List Ty} → TFlat rs → Nat
-  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k => countBackJumps tgt k
+  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
+  | _, .callTable _ _ _ _ k =>
+    countBackJumps tgt k
   | _, .jnz _ t e => countBackJumps tgt t + countBackJumps tgt e
   | _, .jump j _ => if j == tgt then 1 else 0
   | _, .ret _ | _, .exit _ _ | _, .hlt => 0
@@ -947,7 +967,7 @@ def markColdContJumps {rs : List Ty} (tgt : Nat) :
     let pk := match p with | .letP q => q | _ => .leaf
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .letP k' kp, e, kp)
-  | .load _ _ k, p =>
+  | .roAddr _ k, p | .load _ _ k, p =>
     let pk := match p with | .loadP q => q | _ => .leaf
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .loadP k' kp, e, kp)
@@ -956,6 +976,10 @@ def markColdContJumps {rs : List Ty} (tgt : Nat) :
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .storeP k' kp, e, kp)
   | .call _ _ _ k, p =>
+    let pk := match p with | .callP q => q | _ => .leaf
+    let (k', e, kp) := markColdContJumps tgt k pk
+    (wrapStepPlan .callP k' kp, e, kp)
+  | .callTable _ _ _ _ k, p =>
     let pk := match p with | .callP q => q | _ => .leaf
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .callP k' kp, e, kp)
@@ -1153,6 +1177,11 @@ def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → Plan
       let cands := if isSafeHdrOp op.code then prependStepCands (.let_ ts) opCap kcands else []
       let p := if kr then .letP kp else .leaf
       ⟨p, kr, 1 + ksz, kng, kmc, addIdxArgs nv op.args kl, kj, kcj, cands, none⟩
+  | .roAddr _ k =>
+    match analyzeTFlat cfg (nv + 1) k with
+    | ⟨kp, kr, ksz, kng, kmc, kl, kj, kcj, _, _⟩ =>
+      let p := if kr then .loadP kp else .leaf
+      ⟨p, kr, 1 + ksz, kng, kmc, kl, kj, kcj, [], none⟩
   | .load t a k =>
     match analyzeTFlat cfg (nv + 1) k with
     | ⟨kp, kr, ksz, kng, _, kl, kj, kcj, kcands, _⟩ =>
@@ -1171,6 +1200,12 @@ def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → Plan
     | ⟨kp, kr, ksz, kng, _, kl, kj, kcj, _, _⟩ =>
       let p := if kr then .callP kp else .leaf
       ⟨p, kr, 1 + ksz, kng, true, addIdxArgs nv args kl, kj, kcj, [], none⟩
+  | .callTable _ (bs := bs) idx args k =>
+    match analyzeTFlat cfg (nv + bs.length) k with
+    | ⟨kp, kr, ksz, kng, _, kl, kj, kcj, _, _⟩ =>
+      let p := if kr then .callP kp else .leaf
+      let l := addIdxArgs nv (ts := [i32]) (idx, ()) (addIdxArgs nv args kl)
+      ⟨p, kr, 1 + ksz, kng, true, l, kj, kcj, [], none⟩
   | .jnz c t e =>
     match analyzeTFlat cfg nv t, analyzeTFlat cfg nv e with
     | ⟨tp, tr, tsz, tng, tmc, tl, tj, tcj, tcands, _⟩,

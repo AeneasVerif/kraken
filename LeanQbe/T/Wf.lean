@@ -42,6 +42,9 @@ inductive Wf {rs : List Ty} : Ctx V₁ V₂ → Ctx L₁ L₂ → Expr V₁ L₁
       (∀ (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts),
         Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) →
       Wf G D (.let_ (ts := ts) op₁ k₁) (.let_ op₂ k₂)
+  | roAddr {G D} (sym : Sym) {k₁ k₂} :
+      (∀ (v₁ : V₁ i64) (v₂ : V₂ i64), Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)) →
+      Wf G D (.roAddr sym k₁) (.roAddr sym k₂)
   | load {G D} (t : Ty) {a₁ a₂ k₁ k₂} :
       ArgRel G i64 a₁ a₂ →
       (∀ (v₁ : V₁ t) (v₂ : V₂ t), Wf (⟨t, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)) →
@@ -54,6 +57,13 @@ inductive Wf {rs : List Ty} : Ctx V₁ V₂ → Ctx L₁ L₂ → Expr V₁ L₁
       (∀ (xs₁ : Tup V₁ bs) (xs₂ : Tup V₂ bs),
         Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) →
       Wf G D (.call f (as := as) (bs := bs) args₁ k₁) (.call f args₂ k₂)
+  | callTable {G D} (tbl : CallTable) {as bs idx₁ idx₂ args₁ args₂ k₁ k₂} :
+      ArgRel G i32 idx₁ idx₂ →
+      TRel (ArgRel G) args₁ args₂ →
+      (∀ (xs₁ : Tup V₁ bs) (xs₂ : Tup V₂ bs),
+        Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) →
+      Wf G D (.callTable tbl (as := as) (bs := bs) idx₁ args₁ k₁)
+        (.callTable tbl idx₂ args₂ k₂)
   | jnz {G D c₁ c₂ t₁ t₂ e₁ e₂} :
       ArgRel G .bool c₁ c₂ → Wf G D t₁ t₂ → Wf G D e₁ e₂ →
       Wf G D (.jnz c₁ t₁ e₁) (.jnz c₂ t₂ e₂)
@@ -118,9 +128,11 @@ scoped macro "t_wf_tac" : tactic =>
         | ((try dsimp only); refine ArgRel.var ?_; simp [Tup.zip, *])
         | (focus (simp [Tup.zip, *]; done))
         | refine Wf.let_ ?_ ?_
+        | refine Wf.roAddr _ ?_
         | refine Wf.load _ ?_ ?_
         | refine Wf.store ?_ ?_ ?_
         | refine Wf.call _ ?_ ?_
+        | refine Wf.callTable _ ?_ ?_ ?_
         | refine Wf.jnz ?_ ?_ ?_
         | refine Wf.jump (by simp [Tup.zip, *]) ?_
         | refine Wf.jump ?_ ?_

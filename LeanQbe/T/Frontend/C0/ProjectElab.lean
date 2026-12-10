@@ -185,6 +185,11 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     · exact .hlt
     · exact .let_ (.mk op.code hr) fun xs₁ xs₂ =>
         denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .roAddr sym k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    dsimp only [denote]
+    exact .roAddr sym fun v₁ v₂ =>
+      denote_wf k
+        (.cons List.mem_cons_self (hvs.mono fun _ hp => List.mem_cons_of_mem _ hp)) hls
   | .load t a k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs a
     dsimp only [denote]
@@ -211,6 +216,18 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     · exact .hlt
     · exact .call f hr fun xs₁ xs₂ =>
         denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .callTable tbl _ idx args k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    have hidx := denoteArg_rel hvs idx
+    have hr := denoteArgs_rel hvs args
+    dsimp only [denote]
+    cases e₁ : denoteArg vs₁ idx <;> cases e₂ : denoteArg vs₂ idx <;> rw [e₁, e₂] at hidx <;>
+      dsimp only [ORel] at hidx ⊢
+    · exact .hlt
+    · cases f₁ : denoteArgs vs₁ args <;> cases f₂ : denoteArgs vs₂ args <;> rw [f₁, f₂] at hr <;>
+        dsimp only [ORel] at hr ⊢
+      · exact .hlt
+      · exact .callTable tbl hidx hr fun xs₁ xs₂ =>
+          denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
   | .jnz c t e, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs c
     dsimp only [denote]
@@ -306,6 +323,16 @@ def readSym (cs : List Char) : String × List Char :=
   let (len, cs1) := readNat cs
   let (chars, cs2) := takeChars len [] cs1
   (String.ofList chars, cs2)
+
+def readSymListAux : Nat → List String → List Char → List String × List Char
+  | 0, acc, cs => (acc.reverse, cs)
+  | k + 1, acc, cs =>
+    let (s, cs1) := readSym cs
+    readSymListAux k (s :: acc) cs1
+
+def readSymList (cs : List Char) : List String × List Char :=
+  let (n, cs1) := readNat cs
+  readSymListAux n [] cs1
 
 def readFmt (cs : List Char) : Fmt × List Char :=
   let (tag, cs1) := readNat cs
@@ -511,12 +538,14 @@ inductive FlatStep : Type
   | load (t : Ty) (a : Arg K i64)
   | store (t : Ty) (v : Arg K t) (a : Arg K i64)
   | call (f : Sym) (as bs : List Ty) (args : Tup (Arg K) as)
+  | callTable (tbl : CallTable) (as bs : List Ty) (idx : Arg K i32) (args : Tup (Arg K) as)
 
 def FlatStep.apply {rs : List Ty} (k : TFlat rs) : FlatStep → TFlat rs
   | .let_ op => .let_ op k
   | .load t a => .load t a k
   | .store _ v a => .store v a k
   | .call f _ bs args => .call f bs args k
+  | .callTable tbl _ bs idx args => .callTable tbl bs idx args k
 
 def decodeStep (cs : List Char) : FlatStep × List Char :=
   let (tag, cs1) := readNat cs
@@ -533,12 +562,20 @@ def decodeStep (cs : List Char) : FlatStep × List Char :=
     let (v, cs3) := readArg t cs2
     let (a, cs4) := readArg i64 cs3
     (.store t v a, cs4)
-  | _ =>
+  | 3 =>
     let (f, cs2) := readSym cs1
     let (as, cs3) := readTyList cs2
     let (bs, cs4) := readTyList cs3
     let (args, cs5) := readArgs as cs4
     (.call f as bs args, cs5)
+  | _ =>
+    let (nm, cs2) := readSym cs1
+    let (tgts, cs3) := readSymList cs2
+    let (as, cs4) := readTyList cs3
+    let (bs, cs5) := readTyList cs4
+    let (idx, cs6) := readArg i32 cs5
+    let (args, cs7) := readArgs as cs6
+    (.callTable ⟨nm, tgts⟩ as bs idx args, cs7)
 
 def decodeSteps : Nat → List FlatStep → List Char → List FlatStep × List Char
   | 0, acc, cs => (acc, cs)
@@ -730,6 +767,17 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
     let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
       #[rsE, mkStrLit f, asE, bsE, argsE, kE]
+  | .callTable tbl as bs idx args binders k => do
+    let tblE := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
+      (mkStrLit tbl.name)
+      (listLit (Lean.mkConst ``LeanQbe.T.Sym) (tbl.targets.map mkStrLit))
+    let asE := listLit tyConst (as.map tyToExpr)
+    let bsE := listLit tyConst (bs.map tyToExpr)
+    let idxE ← flatArgToExpr c i32 idx
+    let argsE ← flatArgsToTupExpr c as args
+    let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callTable)
+      #[rsE, tblE, asE, bsE, idxE, argsE, kE]
   | .jnz cond t e => do
     let condE ← flatArgToExpr c .bool cond
     let tE ← lExprToTFlatExpr c rs rsE t
@@ -795,6 +843,9 @@ private partial def pushNat (buf : String) (n : Nat) : String :=
 
 private def pushSym (buf : String) (s : String) : String :=
   pushNat buf s.toList.length ++ s
+
+private def pushSymList (buf : String) (ss : List String) : String :=
+  ss.foldl pushSym (pushNat buf ss.length)
 
 private def pushFmt (buf : String) : Fmt → String
   | .h => pushNat buf 0 | .s => pushNat buf 1 | .d => pushNat buf 2 | .q => pushNat buf 3
@@ -894,7 +945,8 @@ private def pushOpCode {sig rs : List Ty} (buf : String) : OpCode sig rs → Exc
   | _ => throw "encodeLFnTFlat: unsupported OpCode"
 
 private partial def countLinearSteps (acc : Nat) : LExpr → Nat
-  | .let_ _ _ k | .load _ _ _ k | .store _ _ _ k | .call _ _ _ _ _ k =>
+  | .let_ _ _ k | .load _ _ _ k | .store _ _ _ k | .call _ _ _ _ _ k
+  | .callTable _ _ _ _ _ _ k =>
     countLinearSteps (acc + 1) k
   | _ => acc
 
@@ -915,6 +967,12 @@ private partial def encodeLinearSteps (c : FastTFlatCtx) (buf : String) :
     let b1 := pushTyList (pushTyList (pushSym (pushNat buf 3) f) as) bs
     let b2 ← pushArgs c b1 as args
     encodeLinearSteps (c.pushVars binders) b2 k
+  | .callTable tbl as bs idx args binders k => do
+    let b0 := pushSymList (pushSym (pushNat buf 4) tbl.name) tbl.targets
+    let b1 := pushTyList (pushTyList b0 as) bs
+    let b2 ← pushArg c b1 i32 idx
+    let b3 ← pushArgs c b2 as args
+    encodeLinearSteps (c.pushVars binders) b3 k
   | term => pure (c, buf, term)
 
 private partial def encodeBlock (c : FastTFlatCtx) (rs : List Ty) (buf : String) (e : LExpr) :
@@ -1063,10 +1121,11 @@ def elabProjectC0 (pfx : Name) (src : String) (postlude : Bool := false)
     (wfOfReifyName : Name := ``c0_wf_of_reify)
     (pruneInline : Bool := false)
     (flattenElseIf : Bool := false)
-    (balancedSwitch : Bool := true) : CommandElabM Unit := do
+    (balancedSwitch : Bool := true)
+    (cyclic : Bool := false) : CommandElabM Unit := do
   elabC0Module (some pfx) src (forceExpose := true) (emitModule := false)
     (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
-    (balancedSwitch := balancedSwitch)
+    (balancedSwitch := balancedSwitch) (cyclic := cyclic)
   if postlude then
     elabProjectSrcPostlude pfx tag wfOfReifyName
 

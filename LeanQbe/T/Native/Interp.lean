@@ -764,6 +764,28 @@ public theorem specInterpFlat_sound (fm : FlatModule) (Γ : Env)
         | exit sym eargs m' =>
           rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound ⊢
           exact hE sym _ eargs m' hcall_sound
+      | callTable tbl bs idx args k =>
+        dsimp only [denote] at hwp
+        tflat_wp_arg hidx didx : denoteArg vs idx
+        tflat_wp_arg hargs dargs : denoteArgs vs args
+        rcases hwp with ⟨f, hf, P, E, hΓ, hP, hE⟩
+        rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeTf, hlook, hwp_callee⟩
+        have hcall_sound := ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
+          calleeTf m .nil hwp_callee
+        dsimp only [specInterpFlat]
+        rw [specEvalArg_of_denoteArg hidx, specEvalArgs_of_denoteArgs hargs]; dsimp only
+        rw [hf]; dsimp only
+        rw [hlook]; dsimp only
+        cases hres : specInterpFlat fm fuel [] (pushTup (vals dargs) []) calleeTf m with
+        | ok rets m' =>
+          rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound
+          exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup rets vs) k m' hrel_fuel
+            (hP rets m' hcall_sound)
+        | outOfFuel => dsimp only [SpecOk]
+        | ub => rw [hres] at hcall_sound; exact False.elim hcall_sound
+        | exit sym eargs m' =>
+          rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound ⊢
+          exact hE sym _ eargs m' hcall_sound
       | jnz c t e =>
         dsimp only [denote] at hwp
         tflat_wp_arg hc dc : denoteArg vs c
@@ -790,6 +812,7 @@ public theorem specInterpFlat_sound (fm : FlatModule) (Γ : Env)
         tflat_wp_arg hargs dargs : denoteArgs vs args
         dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]; dsimp only [SpecOk]
         exact hwp
+      | roAddr _ _ => exact False.elim hwp
       | hlt => exact False.elim hwp
       | group bodies k =>
         dsimp only [denote, wp] at hwp
@@ -951,6 +974,28 @@ private theorem specInterpFlat_fuel_mono (fm : FlatModule) :
           (by rw [h1]; trivial), h1]
         dsimp only at ht ⊢
         exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (pushTup rets vs) k m' ht
+    | callTable tbl bs idx args k =>
+      dsimp only [specInterpFlat] at ht ⊢
+      tflat_fuel_arg hidx vidx : specEvalArg vs idx
+      tflat_fuel_arg hargs vargs : specEvalArgs vs args
+      tflat_fuel_arg htgt f : tbl.targets[vidx.toNat]?
+      tflat_fuel_arg hlook calleeTf : lookupFnLinear fm f _ bs
+      cases h1 : specInterpFlat fm f₁ [] (pushTup vargs []) calleeTf m with
+      | outOfFuel => rw [h1] at ht; exact False.elim ht
+      | ub =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+      | exit sym eargs m' =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+      | ok rets m' =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+        dsimp only at ht ⊢
+        exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (pushTup rets vs) k m' ht
     | jnz c t e =>
       dsimp only [specInterpFlat] at ht ⊢
       tflat_fuel_arg hc b : specEvalArg vs c
@@ -968,6 +1013,7 @@ private theorem specInterpFlat_fuel_mono (fm : FlatModule) :
       | isFalse _ => rfl
     | ret _ => rfl
     | exit _ _ => rfl
+    | roAddr _ _ => rfl
     | hlt => rfl
     | group bodies k =>
       dsimp only [specInterpFlat] at ht ⊢
@@ -1028,6 +1074,7 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
       dsimp only [specEvalOp]; rw [specEvalArgs_of_denoteArgs hargs]; exact heval_op
     refine ⟨f + 1, res, ?_, hok⟩
     dsimp only [specInterpFlat]; rw [heval]; exact hrun
+  | roAddr _ _ => exact False.elim hwp
   | load t a k =>
     dsimp only [denote] at hwp
     tflat_wp_arg ha da : denoteArg vs a
@@ -1079,6 +1126,43 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
       refine ⟨fm_ + 1, res, ?_, hok⟩
       dsimp only [specInterpFlat]
       rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
+      rw [hcm, hrunc]; dsimp only
+      rw [hkm, hrunk]
+  | callTable tbl bs idx args k =>
+    dsimp only [denote] at hwp
+    tflat_wp_arg hidx didx : denoteArg vs idx
+    tflat_wp_arg hargs dargs : denoteArgs vs args
+    rcases hwp with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rcases hCalls f _ bs (vals dargs) m P E hΓ with ⟨calleeTf, hlook, fc, resc, hrunc, hokc⟩
+    cases resc with
+    | outOfFuel => exact False.elim hokc
+    | ub => exact False.elim hokc
+    | exit g eargs m' =>
+      refine ⟨fc + 1, .exit g eargs m', ?_, hE g _ eargs m' hokc⟩
+      dsimp only [specInterpFlat]
+      rw [specEvalArg_of_denoteArg hidx, specEvalArgs_of_denoteArgs hargs]; dsimp only
+      rw [hf]; dsimp only
+      rw [hlook]; dsimp only
+      rw [hrunc]
+    | ok rets m' =>
+      obtain ⟨fk, res, hrunk, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
+        (pushTup rets vs) k m' hrel (hP rets m' hokc)
+      let fm_ := max fc fk
+      have htc : interpResultTerminates
+          (specInterpFlat fm fc [] (pushTup (vals dargs) []) calleeTf m) := by
+        rw [hrunc]; trivial
+      have htk :
+          interpResultTerminates (specInterpFlat fm fk ls_i (pushTup rets vs) k m') := by
+        rw [hrunk]; exact termOk_terminates hok
+      have hcm := specInterpFlat_fuel_mono fm fc fm_ (Nat.le_max_left _ _) []
+        (pushTup (vals dargs) []) calleeTf m htc
+      have hkm := specInterpFlat_fuel_mono fm fk fm_ (Nat.le_max_right _ _) ls_i
+        (pushTup rets vs) k m' htk
+      refine ⟨fm_ + 1, res, ?_, hok⟩
+      dsimp only [specInterpFlat]
+      rw [specEvalArg_of_denoteArg hidx, specEvalArgs_of_denoteArgs hargs]; dsimp only
+      rw [hf]; dsimp only
+      rw [hlook]; dsimp only
       rw [hcm, hrunc]; dsimp only
       rw [hkm, hrunk]
   | jnz c t e =>

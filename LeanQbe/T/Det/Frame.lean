@@ -43,6 +43,7 @@ public theorem interpFlat_frame {M : Module} :
       dsimp only [interpFlat] at hrun ⊢
       peel1 hrun => _ hev
       exact interpFlat_frame hdj hrun
+    | roAddr _ _ => dsimp only [interpFlat] at hrun; cases hrun
     | load t a _ =>
       dsimp only [interpFlat] at hrun ⊢
       peel1 hrun => _ ha
@@ -63,6 +64,18 @@ public theorem interpFlat_frame {M : Module} :
     | call f bs args _ =>
       dsimp only [interpFlat] at hrun ⊢
       peel1 hrun => _ ha
+      peel1 hrun => _ hlook
+      cases hc : interpFlat M fuel [] (pushTup _ []) (reifyFunc _) m with
+      | outOfFuel | ub | exit _ _ _ => rw [hc] at hrun; cases hrun
+      | ok _ _ =>
+        rw [hc] at hrun; dsimp only at hrun ⊢
+        obtain ⟨hdj_mid, hc'⟩ := interpFlat_frame hdj hc
+        rw [hc']; exact interpFlat_frame hdj_mid hrun
+    | callTable tbl bs idx args _ =>
+      dsimp only [interpFlat] at hrun ⊢
+      peel1 hrun => _ hi
+      peel1 hrun => _ ha
+      peel1 hrun => _ htgt
       peel1 hrun => _ hlook
       cases hc : interpFlat M fuel [] (pushTup _ []) (reifyFunc _) m with
       | outOfFuel | ub | exit _ _ _ => rw [hc] at hrun; cases hrun
@@ -180,6 +193,7 @@ public theorem interpFlat_mono_mod {M₁ M₂ : Module}
     cases tf with
     | let_ op _ =>
       dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ hev; exact interpFlat_mono_mod hsub hrun
+    | roAddr _ _ => dsimp only [interpFlat] at hrun; cases hrun
     | load t a _ =>
       dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ ha; peel1 hrun => _ hl
       exact interpFlat_mono_mod hsub hrun
@@ -188,6 +202,14 @@ public theorem interpFlat_mono_mod {M₁ M₂ : Module}
       peel1 hrun => _ hl; exact interpFlat_mono_mod hsub hrun
     | call f bs args _ =>
       dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ ha; peel1 hrun => _ hlook
+      rw [hsub _ _ _ _ hlook]; dsimp only at hrun ⊢
+      cases hc : interpFlat M₁ fuel [] (pushTup _ []) (reifyFunc _) m with
+      | outOfFuel | ub | exit _ _ _ => rw [hc] at hrun; cases hrun
+      | ok _ _ =>
+        rw [hc] at hrun; rw [interpFlat_mono_mod hsub hc]; exact interpFlat_mono_mod hsub hrun
+    | callTable tbl bs idx args _ =>
+      dsimp only [interpFlat] at hrun ⊢
+      peel1 hrun => _ hi; peel1 hrun => _ ha; peel1 hrun => _ htgt; peel1 hrun => _ hlook
       rw [hsub _ _ _ _ hlook]; dsimp only at hrun ⊢
       cases hc : interpFlat M₁ fuel [] (pushTup _ []) (reifyFunc _) m with
       | outOfFuel | ub | exit _ _ _ => rw [hc] at hrun; cases hrun

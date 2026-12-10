@@ -958,7 +958,7 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
   letI := h
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
   cases code with
-  | copy t =>
+  | copy t | declassify t =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try cases t
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
@@ -1209,6 +1209,8 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
       simp [tupDstGprs, armScratch]) (fun _ hf => hf) (by simp)
   | ternlog _ _ | popcnt _ | blend _ _ _ | mkpair _ _ | unpair _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
     dsimp only [armOpIns] at hc; cases hc
@@ -1236,7 +1238,7 @@ public theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode 
     obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
     have _ := hrd
     cases code with
-    | copy _ =>
+    | copy _ | declassify _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
       exact armOp_zero32_fallsTo (armCopyBits_wp (by decide) d hc (trel1_inv hrel)) hwp
@@ -1393,6 +1395,7 @@ public theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode 
     | cmp _ t _ hm =>
       cases t <;> cases hm <;> dsimp only [armOpIns] at hc <;> cases hc
     | ternlog _ _ | popcnt _ | blend _ _ _ | shufd _ _ | shufb _ | alignr _ _
+    | pcmpMask _ _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _ | perm128 _ _ | permd _ _
     | blendw _ _ | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _
     | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ =>
       dsimp only [armOpIns] at hc; cases hc
@@ -2236,7 +2239,7 @@ public theorem armOpIns_pure {sig rs} {code : OpCode sig rs} {pas dsts vh ci cl}
     (h : armOpIns code pas dsts vh = some (ci, cl)) : PureIns 16 ci := by
   dsimp only [armOpIns] at h
   cases code with
-  | copy t | and t | or t | xor t =>
+  | copy t | declassify t | and t | or t | xor t =>
     cases t <;> try cases h
     all_goals arm_op_dst1 dsts h
   | not t | neg t =>

@@ -1415,6 +1415,7 @@ def isPairMemDir : Directive → Bool
 /-- True iff `d` can appear inside a multi-directive pairing chunk (never a label, NOP,
 branch, call, return, or PC-relative op). -/
 def isPairMidDir : Directive → Bool
+  | .instr ⟨_, .ADD_e _ _ (.imm ⟨.lo12 _, _⟩)⟩ => false
   | .instr ⟨_, .ADD_e ..⟩ | .instr ⟨_, .SUB_e ..⟩ | .instr ⟨_, .ADDS_e ..⟩
   | .instr ⟨_, .SUBS_e ..⟩ | .instr ⟨_, .ADD_s ..⟩ | .instr ⟨_, .SUB_s ..⟩
   | .instr ⟨_, .ADDS_s ..⟩ | .instr ⟨_, .SUBS_s ..⟩ | .instr ⟨_, .AND_i ..⟩

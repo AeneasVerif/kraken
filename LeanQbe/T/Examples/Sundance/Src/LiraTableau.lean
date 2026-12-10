@@ -158,6 +158,7 @@ struct LiraTableau {
   u32 *slack_var;    u32 *slack_def_off; u32 *slack_def_len;
   u32 n_slack_defs;  u32 cap_slack_defs;
   u32 *slack_def_vars; BigRat *slack_def_rats;
+  u32 cap_slack_ht;  u32 *slack_ht_head; u32 *slack_ht_next;
 
   u32 n_hyps;        u32 cap_hyps;      LiraHyp *hyps;
   u32 n_hyp_terms;   u32 cap_hyp_terms; u32 *hyp_vars;     u64 *hyp_coeffs;
@@ -466,6 +467,7 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
   tab->cap_prov = 128u;
   tab->cap_slacks = 32u;
   tab->cap_slack_defs = 128u;
+  tab->cap_slack_ht = 128u;
   tab->cap_elim = 32u;
   tab->cap_elim_terms = 128u;
   tab->cap_trail = 128u;
@@ -485,6 +487,8 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
   tab->slack_def_vars = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_slack_defs, 4ULL));
   tab->slack_def_rats = reinterpret_cast<BigRat *>(
       c0_calloc(h, tab->cap_slack_defs, sizeof(BigRat)));
+  tab->slack_ht_head = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_slack_ht, 4ULL));
+  tab->slack_ht_next = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_slacks, 4ULL));
   tab->elim_rules = reinterpret_cast<EqElimRule *>(
       c0_calloc(h, tab->cap_elim, sizeof(EqElimRule)));
   tab->elim_vars = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_elim_terms, 4ULL));
@@ -498,11 +502,15 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
       tab->prov_off == nullptr || tab->prov_len == nullptr || tab->hyp_assert_idx == nullptr ||
       tab->prov_pool == nullptr || tab->slack_var == nullptr || tab->slack_def_off == nullptr ||
       tab->slack_def_len == nullptr || tab->slack_def_vars == nullptr ||
-      tab->slack_def_rats == nullptr || tab->elim_rules == nullptr ||
+      tab->slack_def_rats == nullptr || tab->slack_ht_head == nullptr ||
+      tab->slack_ht_next == nullptr || tab->elim_rules == nullptr ||
       tab->elim_vars == nullptr || tab->elim_rats == nullptr ||
       tab->bound_trail == nullptr || tab->level_lim == nullptr ||
       tab->conf_hyps == nullptr || tab->conf_weights == nullptr) {
     return nullptr;
+  }
+  for (u32 i = 0u; i < tab->cap_slack_ht; i = i + 1u) {
+    tab->slack_ht_head[i] = LIRA_NONE;
   }
   return tab;
 }
@@ -552,9 +560,6 @@ namespace sundance::lira {
 bool lira_col_add_row(LiraTableau *tab, u32 col_var, u32 row_idx) {
   u32 len = tab->col_len[col_var];
   u32 *arr = reinterpret_cast<u32 *>(tab->col_rows[col_var]);
-  for (u32 i = 0u; i < len; i = i + 1u) {
-    if (arr[i] == row_idx) { return true; }
-  }
   if (len >= tab->col_cap[col_var]) {
     u32 nc = (tab->col_cap[col_var] == 0u) ? 8u : (tab->col_cap[col_var] * 2u);
     u64 np = c0_realloc(tab->heap, tab->col_rows[col_var], static_cast<u64>(nc) * 4ULL);
@@ -606,27 +611,37 @@ bool lira_row_find_coeff(const LiraTableau *tab, u32 row_idx, u32 col_var, BigRa
 bool lira_row_set_sorted(LiraTableau *tab, u32 row_idx,
                          const u32 *cols, BigRat *coeffs, u32 len) {
   u32 old_len = tab->row_len[row_idx];
-  const u32 *old_cols = reinterpret_cast<const u32 *>(tab->row_cols[row_idx]);
-  for (u32 i = 0u; i < old_len; i = i + 1u) {
-    lira_col_rem_row(tab, old_cols[i], row_idx);
-  }
   if (len > tab->row_cap[row_idx]) {
     u32 nc = (tab->row_cap[row_idx] < 8u) ? 8u : tab->row_cap[row_idx];
     while (nc < len) { nc = nc * 2u; }
     u64 nc_p = c0_realloc(tab->heap, tab->row_cols[row_idx], static_cast<u64>(nc) * 4ULL);
+    if (nc_p == 0ULL) { tab->oom_flag = 1u; return false; }
+    tab->row_cols[row_idx] = nc_p;
     u64 nr_p = c0_realloc(tab->heap, tab->row_coeffs[row_idx],
                           static_cast<u64>(nc) * sizeof(BigRat));
-    if (nc_p == 0ULL || nr_p == 0ULL) { tab->oom_flag = 1u; return false; }
-    tab->row_cols[row_idx] = nc_p;
+    if (nr_p == 0ULL) { tab->oom_flag = 1u; return false; }
     tab->row_coeffs[row_idx] = nr_p;
     tab->row_cap[row_idx] = nc;
   }
   u32 *dst_c = reinterpret_cast<u32 *>(tab->row_cols[row_idx]);
   BigRat *dst_r = reinterpret_cast<BigRat *>(tab->row_coeffs[row_idx]);
+  u32 oi = 0u;
+  u32 ni = 0u;
+  while (oi < old_len || ni < len) {
+    if (oi < old_len && ni < len && dst_c[oi] == cols[ni]) {
+      oi = oi + 1u;
+      ni = ni + 1u;
+    } else if (ni >= len || (oi < old_len && dst_c[oi] < cols[ni])) {
+      lira_col_rem_row(tab, dst_c[oi], row_idx);
+      oi = oi + 1u;
+    } else {
+      if (!lira_col_add_row(tab, cols[ni], row_idx)) { return false; }
+      ni = ni + 1u;
+    }
+  }
   for (u32 i = 0u; i < len; i = i + 1u) {
     dst_c[i] = cols[i];
     br_copy(&dst_r[i], &coeffs[i]);
-    if (!lira_col_add_row(tab, cols[i], row_idx)) { return false; }
   }
   tab->row_len[row_idx] = len;
   return true;
@@ -718,15 +733,6 @@ bool lira_pivot_row_algebra(LiraTableau *tab, u32 row_r, u32 entering_nb) {
     new_r_len = new_r_len + 1u;
   }
 
-  if (!lira_row_set_sorted(tab, row_r, tab->merge_cols, tab->merge_rats, new_r_len)) {
-    return false;
-  }
-  tab->row_basic[row_r] = entering_nb;
-  tab->var_is_basic[leaving_b] = static_cast<u8>(0u);
-  tab->var_row[leaving_b] = LIRA_NONE;
-  tab->var_is_basic[entering_nb] = static_cast<u8>(1u);
-  tab->var_row[entering_nb] = row_r;
-
   u32 snap_n = tab->col_len[entering_nb];
   if (snap_n > tab->cap_col_snap) {
     u32 nsc = (tab->cap_col_snap < 32u) ? 32u : tab->cap_col_snap;
@@ -739,6 +745,16 @@ bool lira_pivot_row_algebra(LiraTableau *tab, u32 row_r, u32 entering_nb) {
   }
   const u32 *col_arr = reinterpret_cast<const u32 *>(tab->col_rows[entering_nb]);
   for (u32 s = 0u; s < snap_n; s = s + 1u) { tab->col_snap[s] = col_arr[s]; }
+  tab->col_len[entering_nb] = 0u;
+
+  if (!lira_row_set_sorted(tab, row_r, tab->merge_cols, tab->merge_rats, new_r_len)) {
+    return false;
+  }
+  tab->row_basic[row_r] = entering_nb;
+  tab->var_is_basic[leaving_b] = static_cast<u8>(0u);
+  tab->var_row[leaving_b] = LIRA_NONE;
+  tab->var_is_basic[entering_nb] = static_cast<u8>(1u);
+  tab->var_row[entering_nb] = row_r;
 
   const u32 *piv_cols = reinterpret_cast<const u32 *>(tab->row_cols[row_r]);
   BigRat *piv_rats = reinterpret_cast<BigRat *>(tab->row_coeffs[row_r]);
@@ -765,6 +781,14 @@ bool lira_pivot_row_algebra(LiraTableau *tab, u32 row_r, u32 entering_nb) {
   return true;
 }
 
+static inline u32 lira_slack_hash(const u32 *vars, u32 n_terms) {
+  u32 h = n_terms * 2654435761u;
+  for (u32 k = 0u; k < n_terms; k = k + 1u) {
+    h = (h ^ (vars[k] + 0x9E3779B9u)) * 2654435761u;
+  }
+  return h ^ (h >> 16u);
+}
+
 u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_terms) {
   if (n_terms == 0u) { return LIRA_NONE; }
   if (!lira_ensure_bipool(tab, static_cast<u64>(n_terms) * 64ULL + 4096ULL)) {
@@ -775,17 +799,19 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
   for (u32 k = 0u; k < n_terms; k = k + 1u) {
     if (vars[k] >= tab->n_vars) { return LIRA_NONE; }
   }
-  for (u32 s = 0u; s < tab->n_slacks; s = s + 1u) {
+  u32 hval = lira_slack_hash(vars, n_terms);
+  u32 ht_b = hval & (tab->cap_slack_ht - 1u);
+  for (u32 s = tab->slack_ht_head[ht_b]; s != LIRA_NONE; s = tab->slack_ht_next[s]) {
     if (tab->slack_def_len[s] != n_terms) { continue; }
     u32 off = tab->slack_def_off[s];
     bool same = true;
     for (u32 k = 0u; k < n_terms; k = k + 1u) {
+      if (tab->slack_def_vars[off + k] != vars[k]) { same = false; break; }
+      const BigRat *sr = &tab->slack_def_rats[off + k];
+      if (sr->num == rats[k].num && sr->den == rats[k].den) { continue; }
       i64 cmp = br_cmp(pool, &tab->slack_def_rats[off + k], &rats[k]);
       if (cmp == -2) { tab->oom_flag = 1u; return LIRA_NONE; }
-      if (tab->slack_def_vars[off + k] != vars[k] || cmp != 0) {
-        same = false;
-        break;
-      }
+      if (cmp != 0) { same = false; break; }
     }
     if (same) { return tab->slack_var[s]; }
   }
@@ -796,11 +822,34 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
     u64 p_sv = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_var), oc, nc, 4ULL);
     u64 p_so = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_def_off), oc, nc, 4ULL);
     u64 p_sl = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_def_len), oc, nc, 4ULL);
-    if (p_sv == 0ULL || p_so == 0ULL || p_sl == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
+    u64 p_sn = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_ht_next), oc, nc, 4ULL);
+    if (p_sv == 0ULL || p_so == 0ULL || p_sl == 0ULL || p_sn == 0ULL) {
+      tab->oom_flag = 1u;
+      return LIRA_NONE;
+    }
     tab->slack_var = reinterpret_cast<u32 *>(p_sv);
     tab->slack_def_off = reinterpret_cast<u32 *>(p_so);
     tab->slack_def_len = reinterpret_cast<u32 *>(p_sl);
+    tab->slack_ht_next = reinterpret_cast<u32 *>(p_sn);
     tab->cap_slacks = nc;
+  }
+  if ((tab->n_slacks + 1u) * 2u > tab->cap_slack_ht) {
+    u32 nht = tab->cap_slack_ht * 2u;
+    u64 p_ht = c0_malloc(tab->heap, static_cast<u64>(nht) * 4ULL);
+    if (p_ht == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
+    u32 *nh = reinterpret_cast<u32 *>(p_ht);
+    for (u32 b = 0u; b < nht; b = b + 1u) { nh[b] = LIRA_NONE; }
+    u32 nmask = nht - 1u;
+    for (u32 s = 0u; s < tab->n_slacks; s = s + 1u) {
+      u32 hs = lira_slack_hash(&tab->slack_def_vars[tab->slack_def_off[s]],
+                               tab->slack_def_len[s]);
+      u32 b = hs & nmask;
+      tab->slack_ht_next[s] = nh[b];
+      nh[b] = s;
+    }
+    c0_free(tab->heap, reinterpret_cast<u64>(tab->slack_ht_head));
+    tab->slack_ht_head = nh;
+    tab->cap_slack_ht = nht;
   }
   if (tab->n_slack_defs + n_terms > tab->cap_slack_defs) {
     u32 oc = tab->cap_slack_defs;
@@ -904,6 +953,9 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
   tab->slack_var[s_idx] = sv;
   tab->slack_def_off[s_idx] = d_off;
   tab->slack_def_len[s_idx] = n_terms;
+  u32 ins_b = hval & (tab->cap_slack_ht - 1u);
+  tab->slack_ht_next[s_idx] = tab->slack_ht_head[ins_b];
+  tab->slack_ht_head[ins_b] = s_idx;
   tab->n_slacks = s_idx + 1u;
   tab->n_slack_defs = d_off + n_terms;
   return sv;

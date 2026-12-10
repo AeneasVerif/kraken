@@ -1230,29 +1230,27 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
         cases hint with
         | t2 | nta => cases hm
         | t0 =>
-          rcases hm with ⟨rfl, hic, hosz, o0, m, hops, hmem, _, _⟩
+          rcases hm with ⟨rfl, hic, hosz, o0, m, hops, hmem, _, hm'⟩
+          obtain ⟨a', _, ha', _, _, _, _⟩ := @decodeAddr?_of_matches L _ _ pc x.len hm'
           refine ⟨by rw [hic]; rfl,
-            { len := x.len,
-              instr := .regular .W64 .W64 (.prefetch .t0 ⟨none, none, .int64 0⟩) },
+            { len := x.len, instr := .regular .W64 .W64 (.prefetch .t0 a') },
             ?_, rfl, fun _ _ _ => rfl⟩
           delta decodeToKrakenBody; rw [hic, hops, hosz]
-          change ((if o0.mem?.isSome then
-              some { len := x.len,
-                     instr := .regular .W64 .W64 (.prefetch .t0 ⟨none, none, .int64 0⟩) }
-            else none) >>= guardDirClean) = _
-          rw [hmem]; rfl
+          change ((decodeMem? o0 >>= fun a1 =>
+            some { len := x.len, instr := .regular .W64 .W64 (.prefetch .t0 a1) }) >>=
+              guardDirClean) = _
+          delta decodeMem?; rw [hmem]; dsimp only [Option.bind]; rw [ha']; rfl
         | t1 =>
-          rcases hm with ⟨rfl, hic, hosz, o0, m, hops, hmem, _, _⟩
+          rcases hm with ⟨rfl, hic, hosz, o0, m, hops, hmem, _, hm'⟩
+          obtain ⟨a', _, ha', _, _, _, _⟩ := @decodeAddr?_of_matches L _ _ pc x.len hm'
           refine ⟨by rw [hic]; rfl,
-            { len := x.len,
-              instr := .regular .W64 .W64 (.prefetch .t1 ⟨none, none, .int64 0⟩) },
+            { len := x.len, instr := .regular .W64 .W64 (.prefetch .t1 a') },
             ?_, rfl, fun _ _ _ => rfl⟩
           delta decodeToKrakenBody; rw [hic, hops, hosz]
-          change ((if o0.mem?.isSome then
-              some { len := x.len,
-                     instr := .regular .W64 .W64 (.prefetch .t1 ⟨none, none, .int64 0⟩) }
-            else none) >>= guardDirClean) = _
-          rw [hmem]; rfl
+          change ((decodeMem? o0 >>= fun a1 =>
+            some { len := x.len, instr := .regular .W64 .W64 (.prefetch .t1 a1) }) >>=
+              guardDirClean) = _
+          delta decodeMem?; rw [hmem]; dsimp only [Option.bind]; rw [ha']; rfl
       | nop len =>
         rcases hm with ⟨rfl, h1, h9, hlenEq, hic, hlo, hhi⟩
         exact decNop L len h1 h9 hlenEq hic (fun h => (hlo h).1)

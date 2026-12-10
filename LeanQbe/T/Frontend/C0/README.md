@@ -17,14 +17,26 @@ specifications using **`FrameCalc`** ([`FrameCalc.lean`](../../Logic/FrameCalc.l
   elaboration) or [`ToFlat.lean`](ToFlat.lean) (scope-checked `TFlatFn`). The elaborated SSA IR
   also emits wrapping-safe pure C99 via [`PrintC.lean`](../../PrintC.lean) +
   [`tqbe_rt.h`](../../Runtime/tqbe_rt.h) (and C++20 via [`PrintCpp.lean`](../../PrintCpp.lean)).
-- **C++0 frontend ([`Cpp/`](Cpp/), `10` `.lean` files, `8,527` LOC):** A small C++0 subset
+- **C++0 frontend ([`Cpp/`](Cpp/), `29` `.lean` files, `32,324` LOC):** A small C++0 subset
   (`Syntax`, `Lexer`, `Parser`, `Mangle`, `ConstRef`, `ClassRaii`, `ClassRaiiLower`, `EmitC0`,
-  `ElabCore`, [`CoreElab.lean`](Cpp/CoreElab.lean)) exposing `cpp0_core_{header,decl,record_bytes,decl_and_record_bytes}!`
+  `ElabCore`, [`CoreElab.lean`](Cpp/CoreElab.lean), plus templates / monomorphization, move
+  semantics, lambdas, and function pointers) exposing `cpp0_core_{header,decl,record_bytes,decl_and_record_bytes}!`
   and `#cpp0_core_desugar`, desugaring namespaces, `const` references, and value/RAII classes into
-  Extended C0 (taking its formal meaning from the elaborated SSA IR, just like Extended C0).
+  Extended C0 (taking its formal meaning from the elaborated SSA IR, just like Extended C0). Tier-2
+  objects ([`Obj/Hierarchy.lean`](Cpp/Obj/Hierarchy.lean), [`Obj/VTable.lean`](Cpp/Obj/VTable.lean),
+  [`Obj/ObjLower.lean`](Cpp/Obj/ObjLower.lean)) add `virtual` / `override` / `final` / pure `= 0`
+  methods, virtual destructors, and `cpp0::is_a` / `cpp0::dyn_cast`, with slot-indexed `vthunkName`
+  (`<Sub>__<k>__<slotKey>__vthunk`) and fail-closed `topoSortFnDefs` rejecting duplicate function
+  definitions (Audit R67 P1-1, `9afb0766e`), lowering vtables and function pointers / lambdas
+  ([`FnPtrLower.lean`](Cpp/FnPtrLower.lean), [`LambdaDesugar.lean`](Cpp/LambdaDesugar.lean)) to C0
+  `call_table` (`CO-2` + `CPP-LAM-1`, [`CppVirtualBoringTest`](../../../../LeanQbeTest/T/CppVirtualBoringTest.lean))
+  and verifying a 4-subsystem polymorphic dispatch demo down to closed dual-arch x86-64 and AArch64
+  `byteSem` (`CO-3` Wave-2 finale, `9afb0766e`: [`BoringSslDispatchDemoTest`](../../../../LeanQbeTest/T/BoringSslDispatchDemoTest.lean),
+  [`BoringSslDispatchDemoX64Test`](../../../../LeanQbeTest/T/BoringSslDispatchDemoX64Test.lean),
+  [`BoringSslDispatchDemoArm64Test`](../../../../LeanQbeTest/T/BoringSslDispatchDemoArm64Test.lean)).
 - **`FrameCalc` engine ([`FrameCalc/`](../../Logic/FrameCalc/), [`FrameCalcExt/`](../../Logic/FrameCalcExt/)):**
   Runs AC heap framing (`framecalc`/`fframe`), record/array/byte slicing with automatic repacking,
-  and symbolic C0 `wp` stepping (`fstep`/`fsteps`/`fsteps_nogrp`/`fcall`/`fcall!`) inside a single
+  and symbolic C0 `wp` stepping (`fstep`/`fsteps`/`fsteps_nogrp`/`fcall`/`fcall!`/`fcall_tbl`) inside a single
   persistent `sym =>` Grind E-graph and `Sym` hash-consing table. Paired with
   [`RecordBytesElab.lean`](RecordBytesElab.lean) (`c0_record_bytes!`), [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean)
   (`floop`/`floop_tailrec`), [`WnfTactics.lean`](../../Logic/FrameCalc/WnfTactics.lean) (`wnf`),
@@ -53,8 +65,11 @@ specifications using **`FrameCalc`** ([`FrameCalc.lean`](../../Logic/FrameCalc.l
 - **Headers, modules, & diagnostics:** `c0_header! "my.h" "..."` registers headers for `#include`.
   `c0_decl! [(opts)] [pfx] "..."` and `c0_file! [(opts)] [pfx] "path.c0"` elaborate acyclic,
   callees-first C0 into `<fn>_body : Func as rs`, `<fn> : Fn`, optional `<fn>_wf`, `<pfx>_fns`, and
-  `<pfx>_module`, with options `(wf, prune_inline, flattenElseIf, balancedSwitch)` (default
-  `balancedSwitch := true`). `c0_export_consts!` exports `enum`/`#define` constants; `#c0_shape`
+  `<pfx>_module`, with options `(wf, prune_inline, flattenElseIf, balancedSwitch, cyclic)` (default
+  `balancedSwitch := true`; `cyclic := true` admits mutually recursive modules whose cycles go
+  through bounded `call_table`s, checked by `LinkRec.checkCyclic`). Bounded indirect calls use C0
+  `call_table` declarations and call sites, lowered to IR `Expr.callTable` and stepped in proofs
+  with `fcall_tbl` (`CO-1`, [`C0CallTableTest`](../../../../LeanQbeTest/T/C0CallTableTest.lean)). `c0_export_consts!` exports `enum`/`#define` constants; `#c0_shape`
   prints join/loop parameter shapes; `#c0_audit` prints `#pragma c0_upstream`/`@fidelity`/loop-bound
   audits. Large suites (`Kissat`, `Cec`, `Bitblast`, `Arisca`) wrap `ProjectElab.elabProjectC0` in
   thin `*/Src/HeaderElab.lean` shims (`kissat_c0!`, `cec_c0!`, `bv_c0!`, `arisca_c0!`) so `Src/`
@@ -183,12 +198,14 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
     managed by an explicit verified C0 allocator such as `LeanLCNF/Runtime`'s `lcnf_alloc`).
   - **Calling convention & acyclicity:** Multi-return C0 functions obey dual-arch register-only
     bounds (`≤ 6` args, `≤ 7` return regs, no `f64` in multi-return tuples; `checkMultiRetAbi` in
-    [`LowerBase.lean`](LowerBase.lean)), and `c0_decl!`/`c0_file!` enforce strictly **acyclic,
-    callees-first** modules (`checkLModuleAcyclic` rejects direct/mutual recursion, forward calls,
-    and recursive `static inline` helpers — C0 uses iterative loops, while cyclic SCCs live at the
-    IR/Wasm/LCNF linker level via `Env.semScc`).
+    [`LowerBase.lean`](LowerBase.lean)), and `c0_decl!`/`c0_file!` enforce **acyclic,
+    callees-first** modules by default (`checkLModuleAcyclic` rejects direct/mutual recursion, forward calls,
+    and recursive `static inline` helpers); `(cyclic := true)` instead admits mutually recursive
+    modules whose cycles pass through `call_table`s (`LinkRec.ModuleRecOk`), while other cyclic
+    SCCs live at the IR/Wasm/LCNF linker level via `Env.semScc`.
   - **Rejected C features & no pointer-casting UB:** No mutable globals, `static`/`extern` locals,
-    `&local`, local arrays, by-value aggregates `> 8` B, or function pointers. Pointer
+    `&local`, local arrays, by-value aggregates `> 8` B, or raw function pointers (indirect calls go
+    only through bounded `call_table`s). Pointer
     reinterpretation in proofs requires explicit byte-slice/union/`ArrayView` bridges; scalar `f64`
     is unsupported by verified `AsmV2`/`byteSem` codegen (verified C0 uses `u64` bits/soft-float).
   - **Shared downstream TCB:** Lean 4's kernel, `Kraken.{X64,AArch64}`, `XedSpec`/`ArmXmlSpec`, and
@@ -241,9 +258,9 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/Frontend/C0/`](.) (`28` total / `26` `.lean` files, `19,744` `.lean` LOC) & [`../C0.lean`](../C0.lean) | `Syntax`, `Lexer`, `Parser`, `Layout`, `Lower{Base,,Switch}`, `Elab`, `ProjectElab`, `ToFlat`, `RecordBytes{,Spec}Elab`, `LayoutElab`, `ConstTableElab`, `BlobElab`, `Hub`, [`c0.h`](c0.h), plus [`Cpp/`](Cpp/) (`10` `.lean` files, `8,527` LOC: C++0 subset frontend) |
-| [`../../PrintC.lean`](../../PrintC.lean) (`1,364` LOC), [`../../PrintCpp.lean`](../../PrintCpp.lean) (`504` LOC), [`../../Runtime/tqbe_rt.h`](../../Runtime/tqbe_rt.h) (`2,523` LOC) | Untrusted wrapping-safe C99 & C++20 emitters and UB-free C99 runtime header |
-| [`../../Logic/FrameCalc/`](../../Logic/FrameCalc/) (`39` `.lean` files, `19,807` LOC), [`../../Logic/FrameCalcExt/`](../../Logic/FrameCalcExt/) (`3` files, `1,226` LOC), & companions | Framing/repacking engine (`AC`, `Match`, `Rules`, `Session`, `FastProp`, `Repack`, `C0Stepper`, `WnfTactics`, `KStep`), `15` `Std/*` modules, `FrameCalcExt/{SubExpr,LoopTactic,ListSimp}`, [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean) (`1,571` LOC), [`C0Switch.lean`](../../Logic/C0Switch.lean) (`1,144` LOC), [`C0Grind.lean`](../../Logic/C0Grind.lean) (`607` LOC) |
+| [`LeanQbe/T/Frontend/C0/`](.) (`50` total / `47` `.lean` files, `46,720` `.lean` LOC) & [`../C0.lean`](../C0.lean) | `Syntax`, `Lexer`, `Parser`, `Layout`, `Lower{Base,,Switch}`, `Elab`, `ProjectElab`, `ToFlat`, `RecordBytes{,Spec}Elab`, `LayoutElab`, `ConstTableElab`, `BlobElab`, `Hub`, [`c0.h`](c0.h), plus [`Cpp/`](Cpp/) (`29` `.lean` files, `32,324` LOC: C++0 subset frontend) |
+| [`../../PrintC.lean`](../../PrintC.lean) (`1,585` LOC), [`../../PrintCpp.lean`](../../PrintCpp.lean) (`652` LOC), [`../../Runtime/tqbe_rt.h`](../../Runtime/tqbe_rt.h) (`2,536` LOC) | Untrusted wrapping-safe C99 & C++20 emitters and UB-free C99 runtime header |
+| [`../../Logic/FrameCalc/`](../../Logic/FrameCalc/) (`53` `.lean` files, `24,620` LOC), [`../../Logic/FrameCalcExt/`](../../Logic/FrameCalcExt/) (`13` files, `4,806` LOC), & companions | Framing/repacking engine (`AC`, `Match`, `Rules`, `Session`, `FastProp`, `Repack`, `C0Stepper`, `WnfTactics`, `KStep`), `22` `Std/*` modules, `FrameCalcExt/{SubExpr,LoopTactic,ListSimp}`, [`C0Switch.lean`](../../Logic/C0Switch.lean) (`1,144` LOC), and thin post-R66 meta-split facades [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean) (`15` LOC) & [`C0Grind.lean`](../../Logic/C0Grind.lean) (`14` LOC) |
 | [`test/c0/`](../../../../test/c0/) (`124` files), [`test/c/run.sh`](../../../../test/c/run.sh), [`LeanQbeTest/T/FrameCalc/`](../../../../LeanQbeTest/T/FrameCalc/) (`57` files), [`C0LogicAudit.lean`](../../../../LeanQbeTest/T/C0LogicAudit.lean) | `111` differential probes, `libFuzzer`/`trace-pc` UBSan harness, `9` Bedrock2 C0 ports, `PerfTest`/`Record*ScaleTest` budgets, and `≤ std3` logic audit |
 | [`examples/regex_c0/`](../../../../examples/regex_c0/README.md) & [`examples/poly_denote/`](../../../../examples/poly_denote/README.md) | Self-contained verified C0 tactic packages (`regex_c0!`, `poly_c0`/`poly_c0!`) |
 

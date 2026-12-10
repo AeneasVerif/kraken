@@ -250,9 +250,109 @@ def ppFCmpOp : FCmpOp → String
   | .ord => "ord"
   | .uno => "uno"
 
+/-- `.first`/`.second` field path to the `i`-th `e`-typed subtree of `v`. -/
+def cppLanePath? (e : Ty) : Ty → Nat → Option String
+  | .bool, i => if e.beq .bool && i == 0 then some "" else none
+  | .bits n, i => if e.beq (.bits n) && i == 0 then some "" else none
+  | .float f, i => if e.beq (.float f) && i == 0 then some "" else none
+  | .pair a b, i =>
+    if e.beq (.pair a b) then
+      if i == 0 then some "" else none
+    else match factorLanes e a, factorLanes e b with
+      | some na, some nb =>
+        if i < na then (cppLanePath? e a i).map (".first" ++ ·)
+        else if i < na + nb then (cppLanePath? e b (i - na)).map (".second" ++ ·)
+        else none
+      | _, _ => none
+
+def wrapCppDo (body : String) : String :=
+  "  do { " ++ body ++ " } while (0);\n"
+
+def ppCppPcmpMaskAux (op : CmpOp) : Ty → String → String → String → String
+  | .bool, dst, a, _ | .float _, dst, a, _ => s!"{dst} = {a};"
+  | .bits n, dst, a, b =>
+    let co := s!"::tqbe::op_cmp<::tqbe::CmpOp::{PrintUtil.cmpOpName op}>({a}, {b})"
+    s!"{dst} = ({co} ? ::tqbe::op_not(::tqbe::bits<{n}>(0ULL)) : ::tqbe::bits<{n}>(0ULL));"
+  | .pair x y, dst, a, b =>
+    let s1 := ppCppPcmpMaskAux op x s!"{dst}.first" s!"{a}.first" s!"{b}.first"
+    let s2 := ppCppPcmpMaskAux op y s!"{dst}.second" s!"{a}.second" s!"{b}.second"
+    s!"{s1} {s2}"
+
+def ppCppPcmpMask (op : CmpOp) (t : Ty) (dst a b : String) : String :=
+  wrapCppDo s!"auto _pa = {a}; auto _pb = {b}; (void)_pb; {ppCppPcmpMaskAux op t dst "_pa" "_pb"}"
+
+def ppCppVmovemask (t : Ty) (dst a : String) : String :=
+  if !(isPosBitsTree t && leafCount t ≤ 64) then
+    wrapCppDo s!"(void)({a}); {dst} = ::tqbe::bits<64>(0ULL);"
+  else
+    let rec go (u : Ty) (expr : String) (idx : Nat) : String × Nat :=
+      match u with
+      | .bits n =>
+        let sh := s!"::tqbe::bits<{n}>({n - 1}ULL)"
+        let one := s!"::tqbe::bits<{n}>(1ULL)"
+        let zr := s!"::tqbe::bits<{n}>(0ULL)"
+        let lsh := s!"::tqbe::op_lshr({expr}, {sh})"
+        let bit := s!"::tqbe::op_and({lsh}, {one})"
+        let cond := s!"::tqbe::op_cmp<::tqbe::CmpOp::ne>({bit}, {zr})"
+        (s!"if ({cond}) \{ _m |= (1ULL << {idx}U); }", idx + 1)
+      | .pair x y =>
+        let (s1, i1) := go x s!"{expr}.first" idx
+        let (s2, i2) := go y s!"{expr}.second" i1
+        (s!"{s1} {s2}", i2)
+      | _ => ("", idx + 1)
+    wrapCppDo <| s!"auto _va = {a}; uint64_t _m = 0ULL; {(go t "_va" 0).1} "
+      ++ s!"{dst} = ::tqbe::bits<64>(_m);"
+
+def ppCppSplat (s v : Ty) (dst a : String) : String :=
+  match factorLanes s v with
+  | none => wrapCppDo s!"(void)({a}); {dst} = {ppTy v}\{};"
+  | some n =>
+    let assigns := (List.range n).filterMap fun i =>
+      (cppLanePath? s v i).map fun p => s!"{dst}{p} = _sa;"
+    wrapCppDo (s!"auto _sa = {a}; " ++ String.intercalate " " assigns)
+
+def ppCppInsertLane (v e : Ty) (i : Nat) (dst a b : String) : String :=
+  match cppLanePath? e v i with
+  | some p => wrapCppDo s!"auto _va = {a}; auto _ve = {b}; {dst} = _va; {dst}{p} = _ve;"
+  | none => wrapCppDo s!"{dst} = {a}; (void)({b});"
+
+def ppCppExtractLane (v e : Ty) (i : Nat) (dst a : String) : String :=
+  match cppLanePath? e v i with
+  | some p => wrapCppDo s!"auto _va = {a}; {dst} = _va{p};"
+  | none => wrapCppDo s!"(void)({a}); {dst} = {ppTy e}\{};"
+
+def ppCppPerm128 (t : Ty) (imm : BitVec 8) (dst a b : String) : String :=
+  match t with
+  | .pair h1 h2 =>
+    if h1.beq h2 && h1.size == 128 then
+      let pick (ctl : Nat) (z : Bool) : String :=
+        if z then s!"{ppTy h1}\{}"
+        else match ctl % 4 with
+          | 0 => "_pa.first" | 1 => "_pa.second" | 2 => "_pb.first" | _ => "_pb.second"
+      let lo := pick (imm.toNat % 4) (imm.getLsbD 3)
+      let hi := pick ((imm.toNat / 16) % 4) (imm.getLsbD 7)
+      wrapCppDo <| s!"auto _pa = {a}; auto _pb = {b}; (void)_pa; (void)_pb; "
+        ++ s!"{dst}.first = {lo}; {dst}.second = {hi};"
+    else wrapCppDo s!"{dst} = {a}; (void)({b});"
+  | _ => wrapCppDo s!"{dst} = {a}; (void)({b});"
+
+def ppCppPermd (idxTy t : Ty) (dst idx src : String) : String :=
+  if idxTy.beq v8i32 && t.beq v8i32 then
+    let paths := (List.range 8).map fun k => (cppLanePath? i32 v8i32 k).getD ""
+    let sElems := String.intercalate ", " (paths.map fun p => s!"_ps{p}")
+    let iElems := String.intercalate ", " <|
+      paths.map fun p => s!"static_cast<uint32_t>(_pi{p}.data)"
+    let assigns := String.intercalate " " <| (List.range 8).map fun k =>
+      let p := (cppLanePath? i32 v8i32 k).getD ""
+      s!"{dst}{p} = _arrS[_arrI[{k}U] & 7U];"
+    wrapCppDo <| s!"auto _pi = {idx}; auto _ps = {src}; "
+      ++ s!"::tqbe::bits<32> _arrS[8] = \{{sElems}}; uint32_t _arrI[8] = \{{iElems}}; {assigns}"
+  else wrapCppDo s!"(void)({idx}); {dst} = {src};"
+
 /-- Totally render any `OpCode sig rs` statement binding `outs` from `args`. -/
 def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig → String
-  | _, _, .copy _, (v, _), (a, _) => s!"  {v} = ::tqbe::op_copy({ppArg a});\n"
+  | _, _, .copy _, (v, _), (a, _) | _, _, .declassify _, (v, _), (a, _) =>
+    s!"  {v} = ::tqbe::op_copy({ppArg a});\n"
   | _, _, .add _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_add({ppArg a}, {ppArg b});\n"
   | _, _, .sub _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_sub({ppArg a}, {ppArg b});\n"
   | _, _, .mul _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_mul({ppArg a}, {ppArg b});\n"
@@ -320,6 +420,20 @@ def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg S
     s!"  {v} = ::tqbe::op_sha256msg1({ppArg w0123}, {ppArg w4});\n"
   | _, _, .sha256msg2, (v, _), (sums, w, _) =>
     s!"  {v} = ::tqbe::op_sha256msg2({ppArg sums}, {ppArg w});\n"
+  | _, _, .pcmpMask op t, (v, _), (a, b, _) =>
+    ppCppPcmpMask op t v (ppArg a) (ppArg b)
+  | _, _, .vmovemask t, (v, _), (a, _) =>
+    ppCppVmovemask t v (ppArg a)
+  | _, _, .splat s dstTy, (v, _), (a, _) =>
+    ppCppSplat s dstTy v (ppArg a)
+  | _, _, .insertLane vecTy elemTy i, (v, _), (a, b, _) =>
+    ppCppInsertLane vecTy elemTy i v (ppArg a) (ppArg b)
+  | _, _, .extractLane vecTy elemTy i, (v, _), (a, _) =>
+    ppCppExtractLane vecTy elemTy i v (ppArg a)
+  | _, _, .perm128 t imm, (v, _), (a, b, _) =>
+    ppCppPerm128 t imm v (ppArg a) (ppArg b)
+  | _, _, .permd idxTy t, (v, _), (idx, src, _) =>
+    ppCppPermd idxTy t v (ppArg idx) (ppArg src)
   | _, _, .fadd _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_fadd({ppArg a}, {ppArg b});\n"
   | _, _, .fsub _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_fsub({ppArg a}, {ppArg b});\n"
   | _, _, .fmul _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_fmul({ppArg a}, {ppArg b});\n"
@@ -350,6 +464,35 @@ def ppAssignCall : {bs : List Ty} → Tup SV bs → String → List String → S
     let argStr := String.intercalate ", " ("mem" :: args)
     let vs := String.intercalate ", " (ppTupVars outs)
     s!"  ::std::tie({vs}) = {callee}({argStr});\n"
+
+/-- Render a C++20 `callTable` indirect dispatch via a `static const` function-pointer table
+with explicit unsigned bounds check (`TQBE_UB` on empty or out-of-bounds index). -/
+def ppAssignCallTable (tbl : CallTable) (as bs : List Ty) (outs : Tup SV bs)
+    (idxExpr : String) (args : List String) (symMap : SymMap) : String :=
+  if tbl.targets.isEmpty then
+    let voids := s!"(void)({idxExpr});" :: args.map (fun a => s!"(void)({a});")
+    "  do { " ++ String.intercalate " " voids
+      ++ " TQBE_UB(\"callTable out of bounds\"); } while (0);\n"
+  else
+    let paramTys := String.intercalate ", " ("::tqbe::Mem&" :: as.map ppTy)
+    let retTy := ppRetTy bs
+    let entries := String.intercalate ", " (tbl.targets.map fun f => s!"&{symMap f}")
+    let n := tbl.targets.length
+    let argStr := String.intercalate ", " ("mem" :: args)
+    let callExpr := s!"_ct[_cti]({argStr})"
+    let callStmt := match bs, outs with
+      | [], _ => s!"(void){callExpr};"
+      | [_], (v, _) => s!"{v} = {callExpr};"
+      | _, _ =>
+        let vs := String.intercalate ", " (ppTupVars outs)
+        s!"::std::tie({vs}) = {callExpr};"
+    "  do {\n" ++
+    s!"    using _ct_fn = {retTy}(*)({paramTys});\n" ++
+    s!"    static const _ct_fn _ct[{n}] = \{{entries}};\n" ++
+    s!"    uint32_t _cti = static_cast<uint32_t>(({idxExpr}).word(0));\n" ++
+    s!"    if (_cti >= {n}U) \{ TQBE_UB(\"callTable out of bounds\"); }\n" ++
+    s!"    {callStmt}\n" ++
+    "  } while (0);\n"
 
 /-- Render a return statement from a tuple of result arguments. -/
 def ppRetStmt : {rs : List Ty} → Tup (Arg SV) rs → String
@@ -388,6 +531,7 @@ mutual
       let s := ppOpCode op.code outs op.args
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
+    | .roAddr _ _ => pure "  TQBE_HLT();\n"
     | .load t a k => do
       let out ← freshVar t
       let s := s!"  {out} = ::tqbe::load<{ppTy t}>(mem, {ppArg a});\n"
@@ -400,6 +544,11 @@ mutual
     | .call f (bs := bs) args k => do
       let outs ← freshTup bs
       let s := ppAssignCall outs (symMap f) (ppArgsList args)
+      let rest ← ppE symMap (k outs)
+      pure (s ++ rest)
+    | .callTable tbl (as := as) (bs := bs) idx args k => do
+      let outs ← freshTup bs
+      let s := ppAssignCallTable tbl as bs outs (ppArg idx) (ppArgsList args) symMap
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
     | .jnz c t e => do

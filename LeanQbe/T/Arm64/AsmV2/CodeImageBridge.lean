@@ -474,7 +474,7 @@ private theorem arm64V2Layout_mapIdx_map_size (baseAddr : Int64) :
     · simpa only [Nat.add_assoc, Nat.add_comm 1, Nat.add_left_comm] using
         arm64V2Layout_mapIdx_map_size baseAddr rest (s + 1)
 
-private theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Program)
+public theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Program)
     (k : Nat) :
     ((mkArm64V2Layout baseAddr).apply p).sizeBefore k =
       ((p.take k).map arm64DirSize).sum := by
@@ -1218,5 +1218,61 @@ public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : Lis
     entry_addr := fun e he => by
       obtain ⟨k, _, hgk, hoff, hlab⟩ := hsym e.1 e.2 (hspec.2.2.2.2.2.1 e he)
       exact ⟨k, hgk, hoff, hlab⟩ }⟩
+
+/-- **AArch64 `CodeImage` Trampoline-Table Realization (`IC-4c`)**:
+For ANY host `h` satisfying `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h` (whether
+produced by `ImageCheck.checkImage` or `assembleArm64CodeImage`), every emitted 4-byte `.text`
+trampoline table `armFrame.emitTable tbl` present in `h.prog` automatically satisfies
+`armTarget.TablesOk h tables` (since `ArmXmlKrakenDecodeRel` forces every instruction directive to
+occupy exactly `4` bytes and `Arm64V2CodeLoaded` carries `LabelsUnique`). -/
+public theorem arm64_tablesOk_of_codeImage {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
+    armTarget.TablesOk h tables := by
+  obtain ⟨labelsNat, poolAddr, _, href⟩ := hload.refines_prog
+  refine armEmitTable_tablesOk h (fun i j l hi hj => hload.labels_unique i j l hi hj)
+    fun tbl hmem => ?_
+  obtain ⟨k, hinf⟩ := htbl tbl hmem
+  refine ⟨k, hinf, fun j hj => ?_⟩
+  have hlenE : (armFrame.emitTable tbl).length = tbl.targets.length + 1 := by
+    simp [armEmitTable, emitClean]
+  have hget : h.prog[k + 1 + j]? = some (.instr (armJmpI (tbl.targets[j]'hj))) := by
+    have h1 := List.isInfixAt_iff_getElem?.mp hinf (j + 1) (by rw [hlenE]; omega)
+    rw [show k + (j + 1) = k + 1 + j by omega] at h1
+    simpa [armEmitTable, emitClean] using h1
+  have hlt : k + 1 + j < h.prog.length := (List.getElem?_eq_some_iff.mp hget).1
+  have heq : h.prog[k + 1 + j]'hlt = .instr (armJmpI (tbl.targets[j]'hj)) :=
+    Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans hget)
+  have hcur := href.2.2 (k + 1 + j) hlt
+  simp only [heq] at hcur
+  exact (hcur.2.2 []).1
+
+/-- Contiguous `tables.flatMap armFrame.emitTable` corollary of `arm64_tablesOk_of_codeImage`. -/
+public theorem arm64_tablesOk_of_codeImage_flatMap {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    {tables : List CallTable} {k₀ : Nat}
+    (hinf : (tables.flatMap armFrame.emitTable).IsInfixAt h.prog k₀) :
+    armTarget.TablesOk h tables :=
+  arm64_tablesOk_of_codeImage hload (emitTables_infix_of_flatMap hinf)
+
+/-- Direct `assembleArm64CodeImage {}` corollary of `arm64_tablesOk_of_codeImage`. -/
+public theorem arm64_tablesOk_of_build (globals : List String) (dirs : _root_.Program)
+    (img : CodeImage) (hbuild : assembleArm64CodeImage {} globals dirs = .ok img)
+    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt dirs k) :
+    armTarget.TablesOk (arm64V2HostOfBuild {} globals dirs img hbuild baseAddr) tables := by
+  obtain ⟨hprog, _, hload⟩ := arm64V2HostOfBuild_loaded {} globals dirs img hbuild baseAddr hfit
+  refine arm64_tablesOk_of_codeImage hload fun tbl hmem => ?_
+  obtain ⟨k, r, hr⟩ := htbl tbl hmem
+  refine ⟨k, r ++ arm64PoolTailDirs (assembleArm64CodeImage_spec {} globals dirs img hbuild).choose,
+    ?_⟩
+  rw [hprog, arm64AssembledProg, expandArm64Nops_default]
+  have hle : k ≤ dirs.length := by
+    have := congrArg List.length hr
+    simp only [List.length_append, List.length_drop, armEmitTable, List.length_cons] at this
+    omega
+  rw [List.drop_append_of_le_length hle, ← hr, List.append_assoc]
 
 end LeanQbe.T.Arm64.AsmV2.NativeBridge

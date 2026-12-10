@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Native.Machine
+public import LeanQbe.T.Native.EffectsSem
 public import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
 public import LeanQbe.T.Arm64.BenchAbi
 import LeanQbe.T.Native.ByteSemCommon
@@ -35,37 +36,15 @@ open LeanQbe.T.BenchmarkCertKit
 /-! ## 1. Kraken AArch64 Operational Step Relation & Stack-Region Init -/
 
 /-- Dual angelic/operational reachability of a single Kraken AArch64 `Effects` tree. -/
-@[expose] public def arm64EffectsReach (st' : MachineState) : Effects → Prop
-  | .done a => st' = a
-  | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
-  | .nonmem_load .. | .nonmem_store .. => False
-  | @Kraken.Effects.undefined _ _ α _ cont => ∃ v : α, arm64EffectsReach st' (cont v)
-  | .require_read_access _ cont | .require_write_access _ cont
-  | .require_exec_access _ cont => arm64EffectsReach st' (cont ())
+public abbrev arm64EffectsReach : MachineState → Effects → Prop := effectsReach
 
 public theorem arm64EffectsReach_sound (eff : Effects) {P : MachineState → Prop}
-    {st' : MachineState} (hall : eff.All P) (hr : arm64EffectsReach st' eff) : P st' := by
-  induction eff with
-  | done _ => cases hr; exact hall
-  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
-    exact hr.elim
-  | undefined _ ih => rcases hr with ⟨v, hv⟩; exact ih v (hall v) hv
-  | require_read_access _ _ ih | require_write_access _ _ ih
-  | require_exec_access _ _ ih => exact ih () hall hr
+    {st' : MachineState} (hall : eff.All P) (hr : arm64EffectsReach st' eff) : P st' :=
+  effectsReach_sound eff hall hr
 
 public theorem arm64EffectsReach_exists (eff : Effects) {P : MachineState → Prop}
-    (hall : eff.All P) : ∃ st', arm64EffectsReach st' eff ∧ P st' := by
-  induction eff with
-  | done a => exact ⟨a, rfl, hall⟩
-  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
-    exact hall.elim
-  | @undefined α inst _ ih =>
-    let v : α := inst.from_hash 0
-    obtain ⟨st', hr, hp⟩ := ih v (hall v); exact ⟨st', ⟨v, hr⟩, hp⟩
-  | require_read_access _ _ ih | require_write_access _ _ ih
-  | require_exec_access _ _ ih => exact ih () hall
+    (hall : eff.All P) : ∃ st', arm64EffectsReach st' eff ∧ P st' :=
+  effectsReach_exists eff hall
 
 /-- Operational single-step transition relation dual to `Kraken.AArch64.step1`. -/
 @[expose] public def arm64StepRel (e : Executable) (s st' : MachineState) : Prop :=

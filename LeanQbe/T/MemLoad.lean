@@ -529,7 +529,7 @@ def analyzeMem {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let baseOff' := stepBaseOff next baseOff op.code op.args
     let (s, r, kt) := analyzeMem (next + ts.length) nl baseOff' immCache (k (Tup.levels ts next))
     (s, r, .node1 kt)
-  | .load _ _ k =>
+  | .roAddr _ k | .load _ _ k =>
     let (s, r, kt) := analyzeMem (next + 1) nl baseOff immCache (k next)
     (s, r, .node1 kt)
   | .store (t := t) v a k =>
@@ -539,6 +539,9 @@ def analyzeMem {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let w : WriteSpan := ⟨ak, t.bytes⟩
     (MemSummary.addWrite w s, trieMap (fun rt => { rt with sum := rt.sum.addWrite w }) r, .node1 kt)
   | .call _ (bs := bs) _ k =>
+    let (_, r, kt) := analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))
+    (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
+  | .callTable _ (bs := bs) _ _ k =>
     let (_, r, kt) := analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))
     (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
   | .jnz _ t e =>
@@ -616,6 +619,10 @@ def memLoadSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       let baseOff' := stepBaseOff next baseOff op.code (tupMKey op.args)
       memLoadSweep (next + ts.length) baseOff' sc.1 (mstNode1 sc.2)
         (k (letMVals ts xs next op.code op.args))
+  | .roAddr sym k =>
+    .roAddr sym fun p =>
+      let sc := applySeed cache mst
+      memLoadSweep (next + 1) baseOff sc.1 (mstNode1 sc.2) (k (MVal.fresh p next))
   | .load t a k =>
     let sc := applySeed cache mst
     let ak := resolveKey baseOff a.mkey
@@ -637,6 +644,10 @@ def memLoadSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       memLoadSweep next baseOff cache'' (mstNode1 sc.2) k)
   | .call f (bs := bs) args k =>
     .call f (tupMOut args) fun xs =>
+      memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
+        (k (freshMVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    .callTable tbl idx.mout (tupMOut args) fun xs =>
       memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
         (k (freshMVals bs xs next))
   | .jnz c t e =>
@@ -692,11 +703,13 @@ mutual
 /-- Eliminate impossible branches leading to `.hlt` anywhere in `Expr`. -/
 def assumeElim {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => assumeElim (k xs)
+  | .roAddr sym k => .roAddr sym fun p => assumeElim (k p)
   | .load t a k => .load t a fun v => assumeElim (k v)
   | .store v a k =>
     let k' := assumeElim k
     if k'.isHlt then .hlt else .store v a k'
   | .call f args k => .call f args fun xs => assumeElim (k xs)
+  | .callTable tbl idx args k => .callTable tbl idx args fun xs => assumeElim (k xs)
   | .jnz c t e => mkJnzAssume c (assumeElim t) (assumeElim e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
@@ -733,6 +746,7 @@ def TFlat.assumeElim {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ op k =>
     let k' := k.assumeElim
     if k'.isHlt then .hlt else .let_ op k'
+  | .roAddr sym k => .roAddr sym k.assumeElim
   | .load t a k =>
     let k' := k.assumeElim
     if k'.isHlt then .hlt else .load t a k'
@@ -740,6 +754,7 @@ def TFlat.assumeElim {rs : List Ty} : TFlat rs → TFlat rs
     let k' := k.assumeElim
     if k'.isHlt then .hlt else .store v a k'
   | .call f bs args k => .call f bs args k.assumeElim
+  | .callTable tbl bs idx args k => .callTable tbl bs idx args k.assumeElim
   | .jnz c t e => TFlat.mkJnzAssume c t.assumeElim e.assumeElim
   | .jump j args => .jump j args
   | .ret vs => .ret vs

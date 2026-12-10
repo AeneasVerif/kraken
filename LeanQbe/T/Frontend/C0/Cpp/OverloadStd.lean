@@ -461,6 +461,17 @@ partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : 
   `T* -> const T*`, `T* -> void*`, `T[N] -> T*`, `span<T> -> span<const T>`, mutable `>8B`
   lvalue `T -> const T &`).
 * `none` = Incompatible. -/
+private def isStrictUpcastCppTy (sym : SymbolTable) (srcTy tgtTy : CppType) : Bool :=
+  let clsOf : CppType → Option String
+    | .structTag [nm] _ | .named [nm] _ =>
+      match sym.classes.get? nm with
+      | some ci => if ci.isUnion then none else some nm
+      | none => none
+    | _ => none
+  match clsOf srcTy, clsOf tgtTy with
+  | some sc, some tc => isStrictDerivedOf sym sc tc
+  | _, _ => false
+
 partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedExpr)
     (abiOverride? : Option RefAbi := none) : Option Nat :=
   let srcVal := arg.ty.stripRef
@@ -470,6 +481,7 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
       if isStdTemplateCppTy inner.ty then none
       else if !arg.isLVal || srcVal.isConst || !arg.isMemBacked then none
       else if canonTypeEq sym inner.ty srcVal.ty then some 0
+      else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 1
       else none
     else if isStdTemplateCppTy inner.ty then
       match inner.ty with
@@ -489,9 +501,11 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
         if canonTypeEq sym inner.ty srcVal.ty then some 0
         else rankParamArg sym { inner with isConst := false } arg
       | .memPtr =>
-        if !arg.isMemBacked || !canonTypeEq sym inner.ty srcVal.ty then none
-        else if srcVal.isConst then some 0
-        else some 1
+        if !arg.isMemBacked then none
+        else if canonTypeEq sym inner.ty srcVal.ty then
+          if srcVal.isConst then some 0 else some 1
+        else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 1
+        else none
   | .rvalRef inner =>
     if arg.isLVal then none
     else if !inner.isConst && srcVal.isConst then none
@@ -509,7 +523,8 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
       if (checkPtrConstCompat srcInner tgtInner "").isOk then
         if canonTypeEq sym srcInner.ty tgtInner.ty then
           if srcInner.isConst == tgtInner.isConst then some 0 else some 1
-        else if tgtInner.ty == .void then some 1
+        else if tgtInner.ty == .void || isStrictUpcastCppTy sym srcInner.ty tgtInner.ty then
+          some 1
         else none
       else none
     | .array elemInner _ =>
@@ -668,12 +683,9 @@ private def classNameOfType? (sym : SymbolTable) (qt : QualType) : Option String
     if sym.classes.contains nm then some nm else none
   | _ => none
 
-private def checkMemberOpAccess (ctx : CheckCtx) (mi : MethodInfo) : Except String Unit := do
-  if mi.access == .private_ then
-    let curCls? := (activeEnclosingClass? ctx).map (·.1)
-    if !hasClassAccess ctx.sym curCls? mi.className then
-      throw (s!"cannot call private operator '{mi.className}::{mi.methodName}' " ++
-        s!"outside class '{mi.className}'")
+private def checkMemberOpAccess (ctx : CheckCtx) (mi : MethodInfo) : Except String Unit :=
+  checkMemberAccess ctx.sym ((activeEnclosingClass? ctx).map (·.1)) mi.className mi.access
+    s!"operator '{mi.className}::{mi.methodName}'"
 
 private def buildResolvedCallExpr (ctx : CheckCtx) (chk : CheckExprFn) (fi : FnInfo)
     (targs : List TypedExpr) : Except String TypedExpr := do
@@ -1525,7 +1537,8 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
     | .ctorCall rawTy args =>
       resolveStdCtorExpr? ctx chk rawTy args
     | .stdCall fn tyArgs args =>
-      some <$> resolveStdUtilityExpr ctx chk fn tyArgs args
+      if fn.startsWith "cpp0::" then pure none
+      else some <$> resolveStdUtilityExpr ctx chk fn tyArgs args
     | _ => pure none
 
   resolveSpecialStmt := fun ctx chk s =>

@@ -57,7 +57,8 @@ theorem evalConvertFloat_sound (src dst : Fmt) (b : BitVec src.width)
 theorem OpCode.eval?_sound : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {res : Tup Val rs} → (post : Tup Val rs → Prop) →
     c.eval? args = some res → c.wp args post → post res
-  | _, _, .copy _, (_, ()), _, _, h, hw | _, _, .neg _, (_, ()), _, _, h, hw
+  | _, _, .copy _, (_, ()), _, _, h, hw | _, _, .declassify _, (_, ()), _, _, h, hw
+  | _, _, .neg _, (_, ()), _, _, h, hw
   | _, _, .not _, (_, ()), _, _, h, hw | _, _, .bswap _, (_, ()), _, _, h, hw
   | _, _, .clz _, (_, ()), _, _, h, hw | _, _, .cls _, (_, ()), _, _, h, hw
   | _, _, .rbit _, (_, ()), _, _, h, hw | _, _, .ctz _, (_, ()), _, _, h, hw
@@ -67,6 +68,8 @@ theorem OpCode.eval?_sound : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .bitcast _ _ _, (_, ()), _, _, h, hw | _, _, .shufd _ _, (_, ()), _, _, h, hw
   | _, _, .fneg _, (_, ()), _, _, h, hw | _, _, .fabs _, (_, ()), _, _, h, hw
   | _, _, .uitofp _ _, (_, ()), _, _, h, hw | _, _, .sitofp _ _, (_, ()), _, _, h, hw
+  | _, _, .vmovemask _, (_, ()), _, _, h, hw | _, _, .splat _ _, (_, ()), _, _, h, hw
+  | _, _, .extractLane _ _ _, (_, ()), _, _, h, hw
   | _, _, .add _, (_, _, ()), _, _, h, hw | _, _, .sub _, (_, _, ()), _, _, h, hw
   | _, _, .mul _, (_, _, ()), _, _, h, hw | _, _, .and _, (_, _, ()), _, _, h, hw
   | _, _, .or _, (_, _, ()), _, _, h, hw | _, _, .xor _, (_, _, ()), _, _, h, hw
@@ -80,6 +83,8 @@ theorem OpCode.eval?_sound : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .shufb _, (_, _, ()), _, _, h, hw | _, _, .alignr _ _, (_, _, ()), _, _, h, hw
   | _, _, .blendw _ _, (_, _, ()), _, _, h, hw
   | _, _, .sha256msg1, (_, _, ()), _, _, h, hw | _, _, .sha256msg2, (_, _, ()), _, _, h, hw
+  | _, _, .pcmpMask _ _, (_, _, ()), _, _, h, hw | _, _, .insertLane _ _ _, (_, _, ()), _, _, h, hw
+  | _, _, .perm128 _ _, (_, _, ()), _, _, h, hw | _, _, .permd _ _, (_, _, ()), _, _, h, hw
   | _, _, .ternlog _ _, (_, _, _, ()), _, _, h, hw | _, _, .fshl _, (_, _, _, ()), _, _, h, hw
   | _, _, .fshr _, (_, _, _, ()), _, _, h, hw | _, _, .select _, (_, _, _, ()), _, _, h, hw
   | _, _, .addc _, (_, _, _, ()), _, _, h, hw | _, _, .subb _, (_, _, _, ()), _, _, h, hw

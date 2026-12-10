@@ -99,6 +99,8 @@ def forEachUse (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) (p : Nat →
     match fns[fnIdx.toNat]? with
     | none => false
     | some callee => rangeAll argBase.toNat callee.arity.toNat p
+  | .callTable _ idxSlot argBase _ arity _ =>
+    p idxSlot.toNat && rangeAll argBase.toNat arity.toNat p
   | .ret resBase =>
     rangeAll resBase.toNat caller.retCount.toNat p
 
@@ -123,6 +125,8 @@ def isDefSlot (fns : Array FnInfo) (ins : Instr) (v : Nat) : Bool :=
     match fns[fnIdx.toNat]? with
     | none => false
     | some callee => inRange retBase.toNat callee.retCount.toNat v
+  | .callTable _ _ _ retBase _ retCount =>
+    inRange retBase.toNat retCount.toNat v
   | .st1 .. | .st2 .. | .st4 .. | .st8 .. | .st4x .. | .st1x .. | .st8d ..
   | .st8x .. | .st4d .. | .st1d ..
   | .jmp _ | .jnz .. | .ret _ | .trap
@@ -236,6 +240,8 @@ def addUseBits (fns : Array FnInfo) (caller : FnInfo) (ins : Instr)
     match fns[fnIdx.toNat]? with
     | none => row
     | some callee => setRange row argBase.toNat callee.arity.toNat
+  | .callTable _ idxSlot argBase _ arity _ =>
+    setRange (setBit row idxSlot) argBase.toNat arity.toNat
   | .ret resBase =>
     setRange row resBase.toNat caller.retCount.toNat
 
@@ -380,6 +386,8 @@ def addUseWordBits (fns : Array FnInfo) (caller : FnInfo) (ins : Instr)
     match fns[fnIdx.toNat]? with
     | none => row
     | some callee => liveBitSetRange row argBase.toNat callee.arity.toNat
+  | .callTable _ idxSlot argBase _ arity _ =>
+    liveBitSetRange (liveBitSet row idxSlot.toNat) argBase.toNat arity.toNat
   | .ret resBase =>
     liveBitSetRange row resBase.toNat caller.retCount.toNat
 
@@ -405,6 +413,8 @@ def clearDefWordBits (fns : Array FnInfo) (ins : Instr)
     match fns[fnIdx.toNat]? with
     | none => row
     | some callee => liveBitClearRange row retBase.toNat callee.retCount.toNat
+  | .callTable _ _ _ retBase _ retCount =>
+    liveBitClearRange row retBase.toNat retCount.toNat
   | .st1 .. | .st2 .. | .st4 .. | .st8 .. | .st4x .. | .st1x .. | .st8d ..
   | .st8x .. | .st4d .. | .st1d ..
   | .jmp _ | .jnz .. | .ret _ | .trap

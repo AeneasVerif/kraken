@@ -336,6 +336,17 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     dsimp only [Instr.sem, AVM.dstep]
     rw [Array.getElem?_eq_getElem hins.1]
     exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
+  | callTable tblIdx idxSlot argBase retBase arity retCount =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.sem, AVM.dstep]
+    rw [hslot_eq idxSlot hins.1 hinsWf.1.1]
+    have hv := hins.2.2 hs.hhi hins.1 hins.2.1
+    have hfs := hv.2.2 hv.2.1
+    have hcal := hfs.2 hfs.1
+    simp only [hv.1, Array.getElem?_eq_getElem hins.2.1,
+      Array.getElem?_eq_getElem hv.2.1, Array.getElem?_eq_getElem hfs.1,
+      hcal.1, hcal.2.1, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+    exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | ret resBase =>
     dsimp only [Instr.sem, AVM.dstep]
     cases a.stk with

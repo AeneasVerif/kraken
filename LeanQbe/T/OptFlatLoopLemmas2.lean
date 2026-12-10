@@ -14,8 +14,6 @@ Shared helper lemmas (`flatExprFlat_both`, `validateHdrFlat_*`, `hdrPeelFlat_of_
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 namespace OptFlatLoop
 
@@ -25,7 +23,7 @@ open LoopRotate
 
 /-! ## 1. `RotLFlatMatch`, `flatExprFlat`, and `validateHdrFlat` helpers -/
 
-@[expose] def RotLFlatMatch {rs : List Ty} :
+@[expose] public def RotLFlatMatch {rs : List Ty} :
     (ts : List Ty) → RotLFlat rs ts → RotL K KL rs ts → Prop
   | _, .keep l₁, .keep l₂ => l₁ = l₂
   | _, .expand f₁, .expand f₂ =>
@@ -38,13 +36,13 @@ open LoopRotate
   | _, .dead, .dead => True
   | _, _, _ => False
 
-theorem wrapKeepLabelsFlat_rel {rs : List Ty} :
+public theorem wrapKeepLabelsFlat_rel {rs : List Ty} :
     {sig : List (List Ty)} → (ls : Tup KL sig) →
     TRel (RotLFlatMatch (rs := rs)) (wrapKeepLabelsFlat ls) (wrapKeepLabels ls)
   | [], () => TRel.nil
   | _ :: _, (_, ls) => TRel.cons rfl (wrapKeepLabelsFlat_rel ls)
 
-theorem flatExprFlat_both {rs : List Ty} :
+public theorem flatExprFlat_both {rs : List Ty} :
     (∀ (tf : TFlat rs) {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (_ : Unit),
       CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs →
       (CtxTypes Δ ls ∧ TrieRelMatch (RotLFlatMatch (rs := rs)) inLD inLE ls) →
@@ -68,6 +66,11 @@ theorem flatExprFlat_both {rs : List Ty} :
       exact congrArg (TFlat.let_ _)
         (ih () (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels ts outVD))) hlr hk),
+    @fun _ _ _ _ _ outVD _ _ _ _ _ sym k hΓ _ hm hlr hwf ih => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote, flatExprFlat, flatExpr, toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih () (.cons hΓ) (hm.cons i64 (some (.var outVD))) hlr hk),
     @fun _ _ _ _ _ outVD _ _ _ _ _ t a k hΓ _ hm hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       have ha' := denoteArg_eq_some_resolveEnvArg hΓ hm a ha
@@ -86,6 +89,14 @@ theorem flatExprFlat_both {rs : List Ty} :
       exact congrArg (TFlat.call f bs _)
         (ih () (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels bs outVD))) hlr hk),
+    @fun _ _ _ _ _ _ outVD _ _ _ _ _ tbl bs idx args k hΓ _ hm hlr hwf ih => by
+      obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
+      have hidx := denoteArg_eq_some_resolveEnvArg hΓ hm idx hi
+      have hargs := denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha
+      dsimp only [denote, flatExprFlat]; rw [hidx, hargs]; dsimp only [flatExpr, toTFlat]
+      exact congrArg (TFlat.callTable tbl bs _ _)
+        (ih () (CtxTypes.push _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels bs outVD))) hlr hk),
     fun _ c t e hΓ _ hm _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       have hca := denoteArg_eq_some_resolveEnvArg hΓ hm c hc
@@ -96,7 +107,7 @@ theorem flatExprFlat_both {rs : List Ty} :
       obtain ⟨w₁, w₂, hres, hlk, hmrel⟩ := hlr.2.resolveLabel_rel hlr.1 hj
       have hargs := denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha
       dsimp only [denote, flatExprFlat]; rw [hlk, hargs, hres]
-      cases w₁ <;> cases w₂ <;> simp only [RotLFlatMatch] at hmrel
+      cases w₁ <;> cases w₂ <;> dsimp only [RotLFlatMatch] at hmrel <;> try contradiction
       · subst hmrel; rfl
       · exact (hmrel outVD outLD _).symm
       · exact (hmrel.2 outVD outLD _).symm
@@ -133,7 +144,7 @@ private theorem hdr_inj_eq {rs : List Ty} {sh2 sh : Trie Unit} {tF2 eF2 tF eF : 
   injection h with h0
   exact ⟨congrArg (·.2.1) h0, congrArg (·.2.2.1) h0, congrArg (·.2.2.2) h0⟩
 
-theorem validateHdrFlat_let_some {rs dts dts' : List Ty} {ss : HdrPlan}
+public theorem validateHdrFlat_let_some {rs dts dts' : List Ty} {ss : HdrPlan}
     {op : Op K dts'} {k : TFlat rs} {nv inLD : Nat}
     {inLE : Trie ((ts : List Ty) × BoolL ts)} {sh : Trie Unit} {tF eF : TFlat rs} {nv' : Nat}
     (hvh : validateHdrFlat (.let_ dts :: ss) (.let_ op k) nv inLD inLE =
@@ -148,7 +159,7 @@ theorem validateHdrFlat_let_some {rs dts dts' : List Ty} {ss : HdrPlan}
   | isTrue heq =>
     subst heq; rw [hdec] at hvh; dsimp only at hvh
     cases hsafe : isSafeHdrOp op.code with
-    | false => simp [hsafe] at hvh
+    | false => rw [hsafe] at hvh; contradiction
     | true =>
       simp only [hsafe, ↓reduceIte] at hvh
       cases hvh2 : validateHdrFlat ss k (nv + dts.length) inLD inLE with
@@ -158,7 +169,7 @@ theorem validateHdrFlat_let_some {rs dts dts' : List Ty} {ss : HdrPlan}
         rcases hdr_inj_eq hvh with ⟨rfl, rfl, rfl⟩
         exact ⟨rfl, sh2, rfl, rfl, rfl⟩
 
-theorem validateHdrFlat_load_some {rs : List Ty} {t t' : Ty} {ss : HdrPlan}
+public theorem validateHdrFlat_load_some {rs : List Ty} {t t' : Ty} {ss : HdrPlan}
     {a : Arg K i64} {k : TFlat rs} {nv inLD : Nat}
     {inLE : Trie ((ts : List Ty) × BoolL ts)} {sh : Trie Unit} {tF eF : TFlat rs} {nv' : Nat}
     (hvh : validateHdrFlat (.load t :: ss) (.load t' a k) nv inLD inLE =
@@ -178,7 +189,7 @@ theorem validateHdrFlat_load_some {rs : List Ty} {t t' : Ty} {ss : HdrPlan}
       rcases hdr_inj_eq hvh with ⟨rfl, rfl, rfl⟩
       exact ⟨rfl, sh2, rfl, rfl⟩
 
-theorem validateHdrFlat_test_some {rs : List Ty} {tdir : Bool} {ss : HdrPlan}
+public theorem validateHdrFlat_test_some {rs : List Ty} {tdir : Bool} {ss : HdrPlan}
     {c : Arg K .bool} {t e : TFlat rs} {nv inLD : Nat}
     {inLE : Trie ((ts : List Ty) × BoolL ts)} {sh : Trie Unit} {tF eF : TFlat rs} {nv' : Nat}
     (hvh : validateHdrFlat (.test tdir :: ss) (.jnz c t e) nv inLD inLE =
@@ -199,7 +210,7 @@ theorem validateHdrFlat_test_some {rs : List Ty} {tdir : Bool} {ss : HdrPlan}
 
 /-! ## 2. Header Peel & Emit Equivalence (`hdrPeelFlat`, `hdrEmitFlat`) -/
 
-theorem hdrPeelFlat_of_validateHdr {rs tail : List Ty} (dir wantCont : Bool) :
+public theorem hdrPeelFlat_of_validateHdr {rs tail : List Ty} (dir wantCont : Bool) :
     (hdr : HdrPlan) → (ms : List (List Bool)) →
     (params : Tup K (stepMasksSig hdr ms tail)) →
     (b : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
@@ -270,7 +281,7 @@ theorem hdrPeelFlat_of_validateHdr {rs tail : List Ty} (dir wantCont : Bool) :
           (inVE := inVE.insert inVD ⟨t, y1⟩)
           hvh2 (.cons hΓ) (hm.cons t y1) hk
       refine ⟨iv', ie', Γ', vs', ?_, ?_, hΓ', hm', hwf', ?_⟩
-      · simp only [hdrStepCount, HdrStep.tys, List.length_cons, List.length_nil] at hiv' ⊢; omega
+      · dsimp only [hdrStepCount, HdrStep.tys, List.length] at hiv' ⊢; omega
       · dsimp only [hdrPeelFlat]; rw [hdec]; exact hpeel
       · intro ls hΔ
         have ha' := denoteArg_eq_some_resolveEnvArg hΓ hm a ha
@@ -299,7 +310,7 @@ theorem hdrPeelFlat_of_validateHdr {rs tail : List Ty} (dir wantCont : Bool) :
         cases tdir <;> exact hden ls hΔ
     | _ => dsimp only [validateHdrFlat] at hvh; contradiction
 
-theorem hdrEmitFlat_eq {rs tailC tailX : List Ty} (dir : Bool)
+public theorem hdrEmitFlat_eq {rs tailC tailX : List Ty} (dir : Bool)
     (tailCArgs : Tup (Arg K) tailC) (tailXArgs : Tup (Arg K) tailX) :
     (hdr : HdrPlan) → (cMs xMs : List (List Bool)) →
     (b : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
@@ -341,7 +352,7 @@ theorem hdrEmitFlat_eq {rs tailC tailX : List Ty} (dir : Bool)
       dsimp only [validateHdrFlat] at hvh; cases hvh
       have hca := denoteArg_eq_some_resolveEnvArg hΓ hm c hc
       dsimp only [denote, hdrEmitFlat]; rw [hca]; dsimp only [hdrEmit]
-      cases dir <;> simp only [Bool.false_eq_true, ↓reduceIte, toTFlat]
+      cases dir <;> (simp only [Bool.false_eq_true, ↓reduceIte]; dsimp only [toTFlat])
       · exact congr (congrArg (TFlat.jnz _) (hkX inVD inVE Γ vs outVD tailXArgs rfl hΓ hm ht))
           (hkC outVD tailCArgs)
       · exact congr (congrArg (TFlat.jnz _) (hkC outVD tailCArgs))
@@ -388,8 +399,7 @@ theorem hdrEmitFlat_eq {rs tailC tailX : List Ty} (dir : Bool)
         (fun ex rest => kX ex (LoopRotate.tupAppend selX rest))
         (fun ex iv ie od rest => kXFlat ex iv ie od (LoopRotate.tupAppend selX rest))
         (fun iv' ie' Γ' vs' od _ hiv' hΓ' hm' hwf' => hkX iv' ie' Γ' vs' od _
-          (by simp only [hdrStepCount, HdrStep.tys, List.length_cons, List.length_nil] at hiv' ⊢
-              omega)
+          (by dsimp only [hdrStepCount, HdrStep.tys, List.length] at hiv' ⊢; omega)
           hΓ' hm' hwf'))
     | _ => dsimp only [validateHdrFlat] at hvh; contradiction
   | .test tdir :: ss, cMs, xMs, b, Γ, Δ, vs, ls, inVD, inLD, outVD, outLD, nv, _, inVE, inLE, _,
@@ -415,28 +425,28 @@ theorem hdrEmitFlat_eq {rs tailC tailX : List Ty} (dir : Bool)
 
 /-! ## 3. Validator Existence Extractors & `.groupRotJoin` Flat Equivalence -/
 
-abbrev ValEx (allowHdr : Bool) (p : RotPlan) {rs : List Ty}
+public abbrev ValEx (allowHdr : Bool) (p : RotPlan) {rs : List Ty}
     (tf : TFlat rs) (nv inLD : Nat) : Prop :=
   ∃ inLEb, (validateRotPlanWithFlat allowHdr p tf nv inLD inLEb).isSome
 
-abbrev ValExB (allowHdr : Bool) (ps : List RotPlan) {rs : List Ty}
+public abbrev ValExB (allowHdr : Bool) (ps : List RotPlan) {rs : List Ty}
     {sig : List (List Ty)} (tb : TBlocks rs sig) (nv inLD : Nat) : Prop :=
   ∃ inLEb, (validateRotPlanWithFlat.validateKeepBFlat allowHdr ps tb nv inLD inLEb).isSome
 
-theorem isSome_bind {α β : Type} {x : Option α} {f : α → Option β}
+public theorem isSome_bind {α β : Type} {x : Option α} {f : α → Option β}
     (h : (Option.bind x f).isSome) : x.isSome := by
-  cases x with | none => simp at h | some _ => rfl
+  cases x with | none => contradiction | some _ => rfl
 
-theorem isSome_bind2 {α β γ : Type} {x : Option α} {y : Option β}
+public theorem isSome_bind2 {α β γ : Type} {x : Option α} {y : Option β}
     {f : α → β → Option γ} (h : (Option.bind x (fun a => Option.bind y (f a))).isSome) :
     y.isSome := by
   cases hx : x with
-  | none => simp [hx] at h
+  | none => rw [hx] at h; contradiction
   | some a =>
     rw [hx] at h; dsimp only [Option.bind] at h
     exact isSome_bind h
 
-theorem valEx_groupRot {rs ts : List Ty} {allowHdr dir : Bool} {hdr : HdrPlan}
+public theorem valEx_groupRot {rs ts : List Ty} {allowHdr dir : Bool} {hdr : HdrPlan}
     {contMasks : List (List Bool)} {exitMode : ExitMode} {contP exitP entryP : RotPlan}
     {b k : TFlat rs} {inVD inLD : Nat} {inLEb : Trie ((ts : List Ty) × BoolL ts)}
     {shF : Trie Unit} {armTF armEF : TFlat rs} {nv'F : Nat}
@@ -451,7 +461,7 @@ theorem valEx_groupRot {rs ts : List Ty} {allowHdr dir : Bool} {hdr : HdrPlan}
         (inVD + ts.length + hdrStepCount hdr) (inLD + 1) ∧
       ValEx allowHdr entryP k inVD (inLD + 1) := by
   dsimp only [validateRotPlanWithFlat] at hval; rw [hvhF] at hval
-  simp only [Bind.bind, Option.bind] at hval
+  dsimp only [Bind.bind, Option.bind] at hval
   cases hsc : validateRotPlanWithFlat (allowHdr || isPartialMasks hdr contMasks) contP
       (if dir then armTF else armEF) (inVD + ts.length + hdrStepCount hdr) (inLD + 1)
       (inLEb.insert inLD ⟨ts, true⟩) with
@@ -469,7 +479,7 @@ theorem valEx_groupRot {rs ts : List Ty} {allowHdr dir : Bool} {hdr : HdrPlan}
       | none => rw [hse] at hval; contradiction
       | some _ => rfl
 
-theorem valEx_groupRotJoin {rs ts tsJoin : List Ty} {allowHdr dir : Bool} {hdr : HdrPlan}
+public theorem valEx_groupRotJoin {rs ts tsJoin : List Ty} {allowHdr dir : Bool} {hdr : HdrPlan}
     {contMasks : List (List Bool)} {exitMode : ExitMode} {joinMask : List Bool}
     {joinP contP exitP entryP : RotPlan} {b joinBody hdrBody k : TFlat rs}
     {inVD inLD : Nat} {inLEb : Trie ((ts : List Ty) × BoolL ts)}
@@ -495,7 +505,7 @@ theorem valEx_groupRotJoin {rs ts tsJoin : List Ty} {allowHdr dir : Bool} {hdr :
   cases hchkJ : checkDeadMask inVD sj ts joinMask with
   | false => rw [hchkJ] at hval; contradiction
   | true =>
-    rw [hchkJ] at hval; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hval
+    rw [hchkJ] at hval; rw [Bool.not_true, ite_eq_right Bool.false_ne_true] at hval
     rw [hvhF] at hval; dsimp only [Bind.bind, Option.bind] at hval
     cases hsc : validateRotPlanWithFlat (allowHdr || isPartialMasks hdr contMasks) contP
         (if dir then armTF else armEF) (inVD + ts.length + hdrStepCount hdr) (inLD + 2)
@@ -635,9 +645,11 @@ private theorem emitLoopJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : 
   have mkJoinRel (args : Tup (Arg K) ts) :
       RotLFlatMatch tsJoin (mkJoinLblFlat (rs := rs) ts tsJoin joinMask outLD_J args)
         (mkJoinLblPhoas (rs := rs) ts tsJoin joinMask outLD_J args) := fun _ _ _ => rfl
-  cases hpart : isPartialMasks hdr contMasks <;>
-    simp only [Bool.false_eq_true, ↓reduceIte, toTFlat, toTBlocks, Tup.levels]
-  · let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
+  cases hpart : isPartialMasks hdr contMasks with
+  | false =>
+    rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
+    dsimp only [toTFlat, toTBlocks, Tup.levels]
+    let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
     let xs := splitTail hdr contMasks rotParams
     let xsArgs := toArgTup xs
     have hpeel := hdrPeelFlat_of_validateHdr dir true hdr contMasks rotParams hdrBody
@@ -664,7 +676,10 @@ private theorem emitLoopJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : 
       (CtxTypes.cons (v := RotL.expand (mkHdrCont outLD_l)) hΔ)
       (hrl.cons hrel_exp) hk0 (outVD := outVD) (outLD := outLD_l + 1)
     exact congr (congrArg TFlat.group (congrArg (TBlocks.cons · .nil) (hden_c ▸ hb0))) hk'
-  · let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
+  | true =>
+    rw [ite_eq_left rfl, ite_eq_left rfl]
+    dsimp only [toTFlat, toTBlocks, Tup.levels]
+    let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
     let xs := splitTail hdr contMasks rotParams
     let xsArgs := toArgTup xs
     have hpeel := hdrPeelFlat_of_validateHdr dir true hdr contMasks rotParams hdrBody
@@ -698,7 +713,25 @@ private theorem emitLoopJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : 
     exact congr (congrArg TFlat.group (congr (congrArg TBlocks.cons (hden_c ▸ hb0))
       (congrArg (TBlocks.cons · .nil) hb1))) hk'
 
-theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
+private theorem blocks_get_here {V : Ty → Type} {L : List Ty → Type} {rs ts : List Ty}
+    {sig : List (List Ty)} (b : Tup V ts → Expr V L rs) (bs : Blocks V L rs sig)
+    (xs : Tup V ts) : (Blocks.cons b bs).get .here xs = b xs := rfl
+
+private theorem unwrapJoinBody_cons_self {V : Ty → Type} {L : List Ty → Type}
+    {rs ts tsJoin : List Ty}
+    (joinBs : Tup (RotL V L rs) [ts] → Tup (OptArg V) ts →
+      Tup (RotL V L rs) [tsJoin] → Blocks (OptArg V) (RotL V L rs) rs [tsJoin])
+    (hdrBody : Tup (RotL V L rs) [ts] → Tup (OptArg V) ts →
+      Tup (RotL V L rs) [tsJoin] → Expr (OptArg V) (RotL V L rs) rs)
+    (jLoop : RotL V L rs ts) (xs : Tup (OptArg V) ts) (joinLbl : RotL V L rs tsJoin) :
+    unwrapJoinBody (fun Js => .cons (fun x =>
+      .group (sig := [tsJoin]) (joinBs Js x) (hdrBody Js x)) .nil) jLoop xs joinLbl =
+      hdrBody (jLoop, ()) xs (joinLbl, ()) := by
+  dsimp only [unwrapJoinBody, unwrapJoinExpr]
+  rw [blocks_get_here]; dsimp only
+  rw [tysDecEq_self tsJoin]
+
+public theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
     (contMasks : List (List Bool)) (exitMode : ExitMode) (joinMask : List Bool)
     (joinP contP exitP entryP : RotPlan)
     (ih_join : ∀ {Γ Δ vs ls inVD inLD outVD outLD inVE inLE} (tf : TFlat rs),
@@ -748,7 +781,7 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
         tf inVD inVE inLD inLE outVD outLD := by
   rcases hval with ⟨inLEb, hval⟩
   cases tf with
-  | let_ | load | store | call | jnz | jump | ret | exit | hlt =>
+  | let_ | roAddr | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
     dsimp only [validateRotPlanWithFlat] at hval; contradiction
   | group bs k =>
     rename_i sig
@@ -773,7 +806,7 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
             dsimp only [validateRotPlanWithFlat] at hvalCopy
             rw [has] at hvalCopy; dsimp only at hvalCopy
             cases b with
-            | let_ | load | store | call | jnz | jump | ret | exit | hlt =>
+            | let_ | roAddr | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
               dsimp only [asSingleJoinGroup] at has; contradiction
             | group joinBs hdrBody' =>
               rename_i jSig
@@ -799,7 +832,7 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
                       | false => rw [hchkJ] at hvalCopy; contradiction
                       | true =>
                         rw [hchkJ] at hvalCopy
-                        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hvalCopy
+                        rw [Bool.not_true, ite_eq_right Bool.false_ne_true] at hvalCopy
                         cases hvhF : validateHdrFlat hdr hdrBody (inVD + ts.length) (inLD + 2)
                             ((inLEb.insert inLD ⟨ts, false⟩).insert
                               (inLD + 1) ⟨tsJoin, true⟩) with
@@ -825,9 +858,9 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
                             have mkJoinRel (args : Tup (Arg K) ts) :
                                 RotLFlatMatch tsJoin (mkJoinFlat args) (mkJoinLbl args) :=
                               fun _ _ _ => rfl
-                            dsimp only [denote, denoteB, rewriteRotWithFlat, asSingleJoinGroup]
-                            rw [rewriteRotWith.eq_14]; dsimp only
-                            simp only [Blocks.get, tysDecEq_self tsJoin]
+                            dsimp only [denote, denoteB, rewriteRotWithFlat, asSingleJoinGroup,
+                              rewriteRotWith]
+                            rw [blocks_get_here]; dsimp only
                             let joinParams := Tup.levels (filterTys ts joinMask ++ tsJoin) outVD
                             let xsLive := (LoopRotate.tupSplit (filterTys ts joinMask) joinParams).1
                             let joinVars :=
@@ -853,11 +886,12 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
                             let outLD_loop := outLD + 1
                             cases exitMode with
                             | inline =>
-                              dsimp only [toTFlat, toTBlocks, Tup.levels, unwrapJoinBody,
-                                unwrapJoinExpr, exitLabels, pushTup]
-                              simp only [Blocks.get, List.length_cons, List.length_nil,
-                                Nat.zero_add]
-                              simp only [tysDecEq_self tsJoin]
+                              dsimp only [toTFlat, toTBlocks, Tup.levels, exitLabels, pushTup,
+                                List.length]
+                              rw [blocks_get_here]; dsimp only
+                              rw [tysDecEq_self tsJoin]; dsimp only
+                              rw [blocks_get_here]
+                              simp only [unwrapJoinBody_cons_self, Nat.zero_add]
                               have heloop := emitLoopJoinFlat_eq allowHdr dir hdr contMasks
                                 joinMask contP entryP hdrBody k hvhF hhb0 hk0 hsc_val hse_val
                                 hΓ hm hΔ hrl ih_cont ih_entry (outVD := outVD) outLD outLD_loop
@@ -891,11 +925,12 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
                                   (CtxTypes.cons (v := mkJoinLbl args) hΔ_b)
                                   (hrl_dead.cons (mkJoinRel args)) hwf'
                             | wrap xsMask hMasks =>
-                              dsimp only [toTFlat, toTBlocks, Tup.levels, unwrapJoinBody,
-                                unwrapJoinExpr, exitLabels, pushTup]
-                              simp only [Blocks.get, List.length_cons, List.length_nil,
-                                Nat.zero_add]
-                              simp only [tysDecEq_self tsJoin]
+                              dsimp only [toTFlat, toTBlocks, Tup.levels, exitLabels, pushTup,
+                                List.length]
+                              rw [blocks_get_here]; dsimp only
+                              rw [tysDecEq_self tsJoin]; dsimp only
+                              rw [blocks_get_here]
+                              simp only [unwrapJoinBody_cons_self, Nat.zero_add]
                               let J_exit := outLD_loop
                               let outLD_w := outLD_loop + 1
                               let exitParams := Tup.levels (exitSig hdr hMasks xsMask ts) outVD

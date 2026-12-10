@@ -40,9 +40,13 @@ mutual
   | _, .let_ (ts := ts) op k =>
     let ⟨code, args⟩ := op
     .let_ ⟨code, shiftTupAbove d n args⟩ (shiftTFlat (d + ts.length) n k)
+  | _, .roAddr sym k => .roAddr sym (shiftTFlat (d + 1) n k)
   | _, .load t a k => .load t (shiftArgAbove d n a) (shiftTFlat (d + 1) n k)
   | _, .store v a k => .store (shiftArgAbove d n v) (shiftArgAbove d n a) (shiftTFlat d n k)
   | _, .call f bs args k => .call f bs (shiftTupAbove d n args) (shiftTFlat (d + bs.length) n k)
+  | _, .callTable tbl bs idx args k =>
+    .callTable tbl bs (shiftArgAbove d n idx) (shiftTupAbove d n args)
+      (shiftTFlat (d + bs.length) n k)
   | _, .jnz c t e => .jnz (shiftArgAbove d n c) (shiftTFlat d n t) (shiftTFlat d n e)
   | _, .jump j args => .jump j (shiftTupAbove d n args)
   | _, .ret vs => .ret (shiftTupAbove d n vs)
@@ -61,9 +65,11 @@ mutual
 /-- Shift free de Bruijn label indices `≥ dl` by `+nl` inside a `TFlat` term. -/
 @[expose] def shiftLabelsTFlat (dl nl : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
   | _, .let_ op k => .let_ op (shiftLabelsTFlat dl nl k)
+  | _, .roAddr sym k => .roAddr sym (shiftLabelsTFlat dl nl k)
   | _, .load t a k => .load t a (shiftLabelsTFlat dl nl k)
   | _, .store v a k => .store v a (shiftLabelsTFlat dl nl k)
   | _, .call f bs args k => .call f bs args (shiftLabelsTFlat dl nl k)
+  | _, .callTable tbl bs idx args k => .callTable tbl bs idx args (shiftLabelsTFlat dl nl k)
   | _, .jnz c t e => .jnz c (shiftLabelsTFlat dl nl t) (shiftLabelsTFlat dl nl e)
   | _, .jump j args => .jump (if j >= dl then j + nl else j) args
   | _, .ret vs => .ret vs

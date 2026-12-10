@@ -322,7 +322,7 @@ def emitSignedDiv (depth n : Nat) (a b : Arg K (.bits n))
 
 /-- Lower one supported `Op K ts` at value depth `depth`. -/
 def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
-  | _, ⟨.copy _, (a, ())⟩ => emitMoveArg depth a
+  | _, ⟨.copy _, (a, ())⟩ | _, ⟨.declassify _, (a, ())⟩ => emitMoveArg depth a
   | _, ⟨.add .bool, (a, b, ())⟩ => emitBinComm depth a b .xor .xori
   | _, ⟨.add (.bits n), (a, b, ())⟩ =>
     let d := UInt16.ofNat depth

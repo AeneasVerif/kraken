@@ -31,6 +31,8 @@ theorem ObsSem.plain_mono : ObsSem.plain.Mono where
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
 theorem ObsSem.prod_mono {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem W₂}
@@ -47,6 +49,11 @@ theorem ObsSem.prod_mono {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem 
     h₁.jump_mono _ _ _ (fun _ hw => h₂.jump_mono _ _ _ (fun _ => h _) hw) hk
   call_mono f _ _ _ h hk :=
     h₁.call_mono f _ _ _ (fun _ hw => h₂.call_mono f _ _ _ (fun _ => h _) hw) hk
+  callTable_mono tbl idx f _ _ _ h hk :=
+    h₁.callTable_mono tbl idx f _ _ _
+      (fun _ hw => h₂.callTable_mono tbl idx f _ _ _ (fun _ => h _) hw) hk
+  ret_mono _ _ _ h hk :=
+    h₁.ret_mono _ _ _ (fun _ hw => h₂.ret_mono _ _ _ (fun _ => h _) hw) hk
   exit_mono f _ _ _ h hk :=
     h₁.exit_mono f _ _ _ (fun _ hw => h₂.exit_mono f _ _ _ (fun _ => h _) hw) hk
 
@@ -58,6 +65,8 @@ theorem ObsSem.plain_frameInv : ObsSem.plain.FrameInv (fun _ => True) where
   jnz_frame _ _ h := h
   jump_frame _ h := h
   call_frame _ _ h := h
+  callTable_frame _ _ _ _ h := h
+  ret_frame _ h := h
   exit_frame _ _ h := h
 
 /-! ## `ClosedG` indexing & join-point relation helpers -/
@@ -119,6 +128,8 @@ theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
     refine OpCode.wp_mono code _ ?_ hw
     intro vs hs
     exact hS.let_mono code _ w _ _ (fun _ => ih vs vs (hG.append vs) hD m _) hs
+  | roAddr _ _ _ =>
+    intro _ _ _ _ hw; exact hw
   | load t ha _ ih =>
     intro hG hD m w ⟨v, hv, hs⟩
     simp only [wpGen]
@@ -140,6 +151,20 @@ theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
       exact ih r r (hG.append r) hD m' w'' (hk r m' w'' hp)
     · intro g cs xs m' w'' he
       exact hX g cs xs m' w'' (hex g cs xs m' w'' he)
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m w hw
+    simp only [wpGen] at hw ⊢
+    rw [← argRel_val hG hidx]
+    rcases hw with ⟨f, hf, hcall⟩
+    refine ⟨f, hf, ?_⟩
+    refine hS.callTable_mono tbl _ f w _ _ (fun w' hbody => ?_) hcall
+    rcases hbody with ⟨P, E, hsp, hk, hex⟩
+    refine ⟨P, E, hΓ f _ _ _ m w' P E ?_, ?_, ?_⟩
+    · rwa [← trel_vals hG hargs]
+    · intro r m' w'' hp
+      exact ih r r (hG.append r) hD m' w'' (hk r m' w'' hp)
+    · intro g cs xs m' w'' he
+      exact hX g cs xs m' w'' (hex g cs xs m' w'' he)
   | jnz hc _ _ iht ihe =>
     intro hG hD m w hw
     simp only [wpGen] at hw ⊢
@@ -155,8 +180,9 @@ theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
   | ret hvs =>
     intro hG _ m w hw
     simp only [wpGen] at hw ⊢
+    refine hS.ret_mono w _ _ (fun w' hq => ?_) hw
     rw [← trel_vals hG hvs]
-    exact hQ _ m w hw
+    exact hQ _ m w' hq
   | exit f hargs =>
     intro hG _ m w hw
     simp only [wpGen] at hw ⊢
@@ -343,6 +369,8 @@ theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [← trel_vals hG hargs]
     exact ⟨OpCode.wp_mono code _ fun vs hw => (ih vs vs (hG.append vs) hD m).mp hw,
            OpCode.wp_mono code _ fun vs hw => (ih vs vs (hG.append vs) hD m).mpr hw⟩
+  | roAddr _ _ _ =>
+    intro _ _ _; exact Iff.rfl
   | load t ha _ ih =>
     intro hG hD m
     simp only [wp, wpGen, ObsSem.plain]
@@ -367,6 +395,19 @@ theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       refine ⟨P.toPlain, E.toPlain, hcall,
         fun r m' hp => (ih r r (hG.append r) hD m').mpr (hk r m' () hp),
         fun g cs xs m' he => hex g cs xs m' () he⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m
+    simp only [wp, wpGen, ObsSem.plain, WpEnvG.ofEnv, Spec.toG]
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    constructor
+    · rintro ⟨f, hf, P, E, hcall, hk, hex⟩
+      refine ⟨f, hf, P.toG, E.toG, hcall,
+        fun r m' _ hp => (ih r r (hG.append r) hD m').mp (hk r m' hp),
+        fun g cs xs m' _ he => hex g cs xs m' he⟩
+    · rintro ⟨f, hf, P, E, hcall, hk, hex⟩
+      refine ⟨f, hf, P.toPlain, E.toPlain, hcall,
+        fun r m' hp => (ih r r (hG.append r) hD m').mpr (hk r m' () hp),
+        fun g cs xs m' he => hex g cs xs m' () he⟩
   | jnz hc _ _ iht ihe =>
     intro hG hD m
     simp only [wp, wpGen, ObsSem.plain]
@@ -379,7 +420,7 @@ theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact hD _ hj _ m
   | ret hvs =>
     intro hG _ m
-    simp only [wp, wpGen, Post.toG]
+    simp only [wp, wpGen, ObsSem.plain, Post.toG]
     rw [← trel_vals hG hvs]
   | exit f hargs =>
     intro hG _ m
@@ -468,6 +509,8 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
     refine OpCode.wp_mono code _ (fun vs hvs => ?_) hw
     exact hF.mono.let_mono code _ w _ _ (fun w' hw' => ih vs vs (hG.append vs) hD m w' hw' hvs)
       (hF.let_frame code _ w hwR)
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro hG hD m w hwR ⟨v, hv, hk⟩
     simp only [wpGen]
@@ -492,6 +535,21 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
       exact ih r r (hG.append r) hD m' w'' hrw (hk r m' hp)
     · rintro g cs xs m' w'' ⟨hrw, he⟩
       exact ⟨hex g cs xs m' he, hrw⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m w hwR hw
+    simp only [wp, wpGen, WpEnvG.liftFrame, Spec.liftFrame, XPost.liftFrame] at hw ⊢
+    rw [← argRel_val hG hidx]
+    rcases hw with ⟨f, hf, P, E, hcall, hk, hex⟩
+    refine ⟨f, hf, ?_⟩
+    refine hF.mono.callTable_mono tbl _ f w _ _ (fun w' hw' => ?_)
+      (hF.callTable_frame tbl _ f w hwR)
+    refine ⟨fun r m'' wr => R wr ∧ P r m'', fun g cs xs m'' wr => R wr ∧ E g cs xs m'',
+      ⟨hw', P, E, ?_, fun _ _ _ hr hp => ⟨hr, hp⟩, fun _ _ _ _ _ hr he => ⟨hr, he⟩⟩, ?_, ?_⟩
+    · rwa [← trel_vals hG hargs]
+    · rintro r m' w'' ⟨hrw, hp⟩
+      exact ih r r (hG.append r) hD m' w'' hrw (hk r m' hp)
+    · rintro g cs xs m' w'' ⟨hrw, he⟩
+      exact ⟨hex g cs xs m' he, hrw⟩
   | jnz hc _ _ iht ihe =>
     intro hG hD m w hwR hw
     simp only [wp, wpGen] at hw ⊢
@@ -507,7 +565,7 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
     intro hG _ m w hwR hw
     simp only [wp, wpGen, Post.liftFrame] at hw ⊢
     rw [← trel_vals hG hvs]
-    exact ⟨hw, hwR⟩
+    exact hF.mono.ret_mono w _ _ (fun w' hw' => ⟨hw, hw'⟩) (hF.ret_frame w hwR)
   | exit f hargs =>
     intro hG _ m w hwR hw
     simp only [wp, wpGen, XPost.liftFrame] at hw ⊢

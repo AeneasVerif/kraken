@@ -46,7 +46,7 @@ def isOdd : Fn := tqbe $isOdd(%n:l) -> l {
 }
 
 /-- Cyclic mutual-recursion module `{isEven, isOdd}`. -/
-def evenOddRecMod : Module := ⟨[isEven, isOdd], [], []⟩
+def evenOddRecMod : Module := ⟨[isEven, isOdd], [], [], []⟩
 
 /-- Fuel-guarded recursive countdown `recSum(n, fuel)`:
 exits to `"out_of_fuel"(n)` at `fuel == 0`, else returns `0` or `n + recSum(n-1, fuel-1)`. -/
@@ -69,7 +69,7 @@ def recSum : Fn := tqbe $recSum(%n:l, %fuel:l) -> l {
 }
 
 /-- Fuel-guarded cyclic module `{recSum}` with declared exit `"out_of_fuel"`. -/
-def recSumMod : Module := ⟨[recSum], [], ["out_of_fuel"]⟩
+def recSumMod : Module := ⟨[recSum], [], ["out_of_fuel"], []⟩
 
 theorem isEven_wf : Fn.Wf isEven := by t_wf_reify
 theorem isOdd_wf : Fn.Wf isOdd := by t_wf_reify

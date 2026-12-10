@@ -123,21 +123,32 @@ private theorem avm_dstep_empty_mem_pres {P : Prog} {d : Descr} {a a1 : AVM.Stat
   | br cond _ =>
     cases cond <;> (dsimp only [AVM.dstep] at hd; injection hd with hEq; rw [← hEq]; exact hempty)
   | trap => dsimp only [AVM.dstep] at hd; cases hd
-  | binTrap _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | ld _ _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | ldx _ _ _ _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | ldd _ _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
-  | brv _ _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
+  | binTrap f _ x y =>
+    dsimp only [AVM.dstep] at hd
+    cases h : f (AVM.frameGet a.frame x) (AVM.frameGet a.frame y) with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | ld bytes isBool _ x mask =>
+    dsimp only [AVM.dstep] at hd
+    cases h : AVM.memLoad a.mem bytes isBool (AVM.frameGet a.frame x) mask with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | ldx bytes sc _ b i disp mask =>
+    dsimp only [AVM.dstep] at hd
+    cases h : AVM.memLoad a.mem bytes false
+        (AVM.frameGet a.frame b + (AVM.frameGet a.frame i <<< sc) + disp) mask with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | ldd bytes _ b disp mask =>
+    dsimp only [AVM.dstep] at hd
+    cases h : AVM.memLoad a.mem bytes false (AVM.frameGet a.frame b + disp) mask with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | brv _ b i _ =>
+    dsimp only [AVM.dstep] at hd
+    cases h : AVM.memLoad a.mem 1 false (AVM.frameGet a.frame b + AVM.frameGet a.frame i) 0xff with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
   | st bytes _ _ =>
     dsimp only [AVM.dstep] at hd
     rw [hempty, f64Empty_memStore_none (hposSt.1 bytes _ _ rfl)] at hd; cases hd
@@ -147,9 +158,31 @@ private theorem avm_dstep_empty_mem_pres {P : Prog} {d : Descr} {a a1 : AVM.Stat
   | std bytes _ _ _ =>
     dsimp only [AVM.dstep] at hd
     rw [hempty, f64Empty_memStore_none (hposSt.2.2 bytes _ _ _ rfl)] at hd; cases hd
-  | call _ _ _ =>
-    dsimp only [AVM.dstep] at hd; split at hd; · cases hd
-    · injection hd with hEq; rw [← hEq]; exact hempty
+  | call fnIdx _ _ =>
+    dsimp only [AVM.dstep] at hd
+    cases h : P.fns[fnIdx.toNat]? with
+    | none => rw [h] at hd; cases hd
+    | some _ => rw [h] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+  | callTable tblIdx idxSlot _ _ arity retCount =>
+    dsimp only [AVM.dstep] at hd
+    by_cases hlt : (AVM.frameGet a.frame idxSlot).toNat < 2 ^ 32
+    · rw [ite_eq_left hlt] at hd
+      cases ht : P.callTables[tblIdx.toNat]? with
+      | none => rw [ht] at hd; cases hd
+      | some tbl =>
+        rw [ht] at hd; dsimp only at hd
+        cases hi : tbl[(AVM.frameGet a.frame idxSlot).toNat]? with
+        | none => rw [hi] at hd; cases hd
+        | some fnIdx =>
+          rw [hi] at hd; dsimp only at hd
+          cases hf : P.fns[fnIdx.toNat]? with
+          | none => rw [hf] at hd; cases hd
+          | some callee =>
+            rw [hf] at hd; dsimp only at hd
+            by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+            · rw [ite_eq_left hsig] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+            · rw [ite_eq_right hsig] at hd; cases hd
+    · rw [ite_eq_right hlt] at hd; cases hd
   | ret _ =>
     dsimp only [AVM.dstep] at hd
     cases hst : a.stk with
@@ -160,7 +193,10 @@ private theorem instr_sem_posSt (ins : Instr) :
     (∀ b v p, ins.sem = .st b v p → 0 < b) ∧
     (∀ b sc v p i disp, ins.sem = .stx b sc v p i disp → 0 < b) ∧
     (∀ b v p disp, ins.sem = .std b v p disp → 0 < b) := by
-  cases ins <;> simp [Instr.sem] <;> omega
+  cases ins <;> dsimp only [Instr.sem] <;>
+    exact ⟨fun _ _ _ h => by cases h <;> decide,
+           fun _ _ _ _ _ _ h => by cases h <;> decide,
+           fun _ _ _ _ h => by cases h <;> decide⟩
 
 private theorem avm_step_empty_mem_pres {P : Prog} {a a1 : AVM.State}
     (hempty : a.mem = f64EmptyMem) (hst : AVM.step P a = .next a1) :
@@ -684,6 +720,10 @@ private theorem vm_pure_prefix_step {P : Prog} {baseStk : List VM.SavedFrame}
         dsimp only [VM.stepSafeAux]
         rw [VM.execCall_nil_toStepOut, VM.execCall_nil_toStepOut]
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+      | callTable tblIdx idxSlot argBase retBase arity retCount =>
+        dsimp only [VM.stepSafeAux]
+        rw [VM.execCallTable_nil_toStepOut, VM.execCallTable_nil_toStepOut]
+        exact ⟨rfl, rfl, rfl, rfl, rfl⟩
       | ret resBase =>
         dsimp only [VM.stepSafeAux, VM.execRet]
         cases stkP with
@@ -699,11 +739,67 @@ private theorem avm_dstep_done_is_ret {P : Prog} {d : Descr} {a : AVM.State}
     ∃ rb, d = .ret rb := by
   cases d with
   | ret rb => exact ⟨rb, rfl⟩
-  | br cond? tgt =>
-    cases cond? <;> (dsimp only [AVM.dstep] at hst; repeat (first | split at hst | cases hst))
-  | _ =>
+  | const _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
+  | bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ | brc _ _ _ _ | brcI _ _ _ _ | incbr _ _ _ | trap =>
+    dsimp only [AVM.dstep] at hst; cases hst
+  | br cond? _ =>
+    cases cond? <;> (dsimp only [AVM.dstep] at hst; cases hst)
+  | binTrap f _ x y =>
     dsimp only [AVM.dstep] at hst
-    repeat (first | split at hst | cases hst)
+    cases h : f (AVM.frameGet a.frame x) (AVM.frameGet a.frame y) <;> rw [h] at hst <;> cases hst
+  | ld bytes isBool _ x mask =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memLoad a.mem bytes isBool (AVM.frameGet a.frame x) mask <;>
+      rw [h] at hst <;> cases hst
+  | ldx bytes sc _ b i disp mask =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memLoad a.mem bytes false
+        (AVM.frameGet a.frame b + (AVM.frameGet a.frame i <<< sc) + disp) mask <;>
+      rw [h] at hst <;> cases hst
+  | ldd bytes _ b disp mask =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memLoad a.mem bytes false (AVM.frameGet a.frame b + disp) mask <;>
+      rw [h] at hst <;> cases hst
+  | brv _ b i _ =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memLoad a.mem 1 false (AVM.frameGet a.frame b + AVM.frameGet a.frame i) 0xff <;>
+      rw [h] at hst <;> cases hst
+  | st bytes v p =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memStore a.mem bytes (AVM.frameGet a.frame p) (AVM.frameGet a.frame v) <;>
+      rw [h] at hst <;> cases hst
+  | stx bytes sc v b i disp =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memStore a.mem bytes
+        (AVM.frameGet a.frame b + (AVM.frameGet a.frame i <<< sc) + disp)
+        (AVM.frameGet a.frame v) <;> rw [h] at hst <;> cases hst
+  | std bytes v b disp =>
+    dsimp only [AVM.dstep] at hst
+    cases h : AVM.memStore a.mem bytes (AVM.frameGet a.frame b + disp) (AVM.frameGet a.frame v) <;>
+      rw [h] at hst <;> cases hst
+  | call fnIdx _ _ =>
+    dsimp only [AVM.dstep] at hst
+    cases h : P.fns[fnIdx.toNat]? <;> rw [h] at hst <;> cases hst
+  | callTable tblIdx idxSlot _ _ arity retCount =>
+    dsimp only [AVM.dstep] at hst
+    by_cases hlt : (AVM.frameGet a.frame idxSlot).toNat < 2 ^ 32
+    · rw [ite_eq_left hlt] at hst
+      cases ht : P.callTables[tblIdx.toNat]? with
+      | none => rw [ht] at hst; cases hst
+      | some tbl =>
+        rw [ht] at hst; dsimp only at hst
+        cases hi : tbl[(AVM.frameGet a.frame idxSlot).toNat]? with
+        | none => rw [hi] at hst; cases hst
+        | some fnIdx =>
+          rw [hi] at hst; dsimp only at hst
+          cases hf : P.fns[fnIdx.toNat]? with
+          | none => rw [hf] at hst; cases hst
+          | some callee =>
+            rw [hf] at hst; dsimp only at hst
+            by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+            · rw [ite_eq_left hsig] at hst; cases hst
+            · rw [ite_eq_right hsig] at hst; cases hst
+    · rw [ite_eq_right hlt] at hst; cases hst
 
 private theorem frame_copySlice_one_eq {src dst : ByteArray} {rb db rc : Slot}
     (hrc : rc = 1) (hsrc : Frame.SliceOk src rb rc) (hdst : Frame.SliceOk dst db rc)
@@ -788,7 +884,8 @@ private theorem vm_float64_reach_ret_aux {P : Prog} (hwf : Prog.wf P = true)
         rw [hstkNilA, haRc1] at hst; injection hst with hread _
         simpa [AVM.readSlice, AVM.frameGet, List.getD_eq_getElem?_getD] using hread
       have hrbLt : rb.toNat < fn.numSlots.toNat := by
-        simp only [Instr.wf, decide_eq_true_eq] at hins_wf; omega
+        dsimp only [Instr.wf] at hins_wf
+        simp only [decide_eq_true_eq] at hins_wf; omega
       refine ⟨n, c, rb, Nat.le_refl _, hn, hstkBase, rfl, hcRc1, hsC, h_ugetC, ?_, ?_⟩
       · intro hrb
         have hhiEq : c.hi = cPad.hi := hpre.2.1

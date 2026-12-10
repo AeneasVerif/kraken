@@ -40,6 +40,7 @@ inductive LeakEvent where
   | prefetch (addr : BitVec 64)
   | branch (taken : Bool)
   | call (callee : Sym)
+  | callTable (tbl : Sym) (idx : BitVec 32)
   | exit (callee : Sym)
   deriving DecidableEq, Repr
 
@@ -60,15 +61,18 @@ def OpCode.isDoitSafe {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
   | .copy t | .and t | .or t | .xor t | .not t | .ternlog t _ | .bswap t | .select t
   | .blend t _ _ => !t.hasFloat
   | .bitcast t u _ | .mkpair t u | .unpair t u => !t.hasFloat && !u.hasFloat
-  | .shufd t _ | .shufb t | .alignr t _ | .blendw t _ => !t.hasFloat
+  | .shufd t _ | .shufb t | .alignr t _ | .blendw t _
+  | .pcmpMask _ t | .vmovemask t | .perm128 t _ => !t.hasFloat
+  | .splat s v | .insertLane v s _ | .extractLane v s _
+  | .permd s v => !s.hasFloat && !v.hasFloat
   | .fshl _ | .fshr _ | .clz _ | .cls _ | .rbit _ | .ctz _ | .popcnt _
   | .zext _ _ | .sext _ _ | .trunc _ _ | .ofBool _ | .addc _ | .subb _ | .umulw _ | .smulw _
-  | .sha256rnds2 | .sha256msg1 | .sha256msg2 | .prefetch _ => true
+  | .sha256rnds2 | .sha256msg1 | .sha256msg2 | .prefetch _ | .declassify _ => true
 
 /-- DOIT constant-time observation semantics: enforces `OpCode.isDoitSafe` on every `.let_` and
 records all memory addresses (including `.prefetch` cache/TLB hints), branch directions (`.jnz`,
 NOT branchless `.select`), calls, and exits. -/
-def ObsSem.ct : ObsSem LeakTrace where
+@[reducible] def ObsSem.ct : ObsSem LeakTrace where
   onLet {sig rs} c args tr k :=
     OpCode.isDoitSafe c = true ∧
       match rs, c with
@@ -82,6 +86,7 @@ def ObsSem.ct : ObsSem LeakTrace where
   onJnz b tr k := k (tr ++ [.branch b])
   onJump tr k := k tr
   onCall f tr k := k (tr ++ [.call f])
+  onCallTable tbl idx f tr k := k (tr ++ [.callTable tbl.name idx, .call f])
   onExit f tr k := k (tr ++ [.exit f])
   onHlt _ := False
 
@@ -92,6 +97,8 @@ theorem ObsSem.ct_mono : ObsSem.ct.Mono where
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
 /-- `Func.renorm` preserves DOIT constant-time `wpGen ObsSem.ct` specifications identically. -/
@@ -150,9 +157,11 @@ mutual
 /-- Computable syntactic check that every `.let_` opcode in `TFlat rs` satisfies `isDoitSafe`. -/
 def tflatIsDoitSafe {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => OpCode.isDoitSafe op.code && tflatIsDoitSafe k
+  | .roAddr _ k => tflatIsDoitSafe k
   | .load _ _ k => tflatIsDoitSafe k
   | .store _ _ k => tflatIsDoitSafe k
   | .call _ _ _ k => tflatIsDoitSafe k
+  | .callTable _ _ _ _ _ => false
   | .jnz _ t e => tflatIsDoitSafe t && tflatIsDoitSafe e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group bodies k => tblocksIsDoitSafe bodies && tflatIsDoitSafe k

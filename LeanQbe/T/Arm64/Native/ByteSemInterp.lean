@@ -539,4 +539,256 @@ public theorem instr_interp_eq_of_decodeRel
   refine ⟨hsz, dec, ins', hdec, hins', ?_⟩
   exact instr_interp_eq_of_normInstr hlab hnorm (tbz_bit_lt32_of_matches hm) s next jmp
 
+private theorem bv_and_not_fff_eq_mul_4096 (x : BitVec 64) :
+    (x &&& ~~~0xFFF#64) = BitVec.ofNat 64 ((x.toNat / 4096) * 4096) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_ofNat, hi, decide_true,
+    Bool.true_and]
+  have hmul : (x.toNat / 4096) * 4096 = (x.toNat >>> 12) <<< 12 := by
+    rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
+  rw [hmul, Nat.testBit_shiftLeft, Nat.testBit_shiftRight]
+  by_cases hi12 : i < 12
+  · have h1 : (4095 : Nat).testBit i = true := by
+      have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨
+          i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 := by omega
+      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        decide
+    simp [h1, show ¬ (12 ≤ i) by omega]
+  · have h1 : (4095 : Nat).testBit i = false := Nat.testBit_lt_two_pow (by
+      have h12 : 2 ^ 12 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
+      omega)
+    have hge : 12 ≤ i := by omega
+    simp [h1, hge, Nat.add_sub_cancel' hge]
+    rfl
+
+private theorem bv_and_fff_eq_mod_4096 (x : BitVec 64) :
+    (x &&& 0xFFF#64) = BitVec.ofNat 64 (x.toNat % 4096) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat]
+  change x.toNat &&& (2 ^ 12 - 1) = (x.toNat % 2 ^ 12) % 2 ^ 64
+  rw [Nat.and_two_pow_sub_one_eq_mod]
+  have hlt : x.toNat % 2 ^ 12 < 2 ^ 64 := Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
+  exact (Nat.mod_eq_of_lt hlt).symm
+
+private theorem adrp_page_eq_of_base4096 {base : Int64} {off tgtPc : Nat}
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfitOff : base.toUInt64.toNat + off < 2 ^ 64)
+    (hfitTgt : base.toUInt64.toNat + tgtPc < 2 ^ 64) :
+    (BitVec.ofInt 64
+      ((base + Int64.ofNat off).toInt +
+        (Int64.ofInt ((Int.ofNat (tgtPc / 4096) - Int.ofNat (off / 4096)) * 4096)).toInt) &&&
+      ~~~0xFFF#64) =
+      (BitVec.ofInt 64 (base + Int64.ofNat tgtPc).toInt &&& ~~~0xFFF#64) := by
+  have hbNat : base.toBitVec.toNat = base.toUInt64.toNat := rfl
+  have hpcBv : (base + Int64.ofNat off).toBitVec.toNat = base.toUInt64.toNat + off := by
+    rw [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.toNat_add, BitVec.toNat_ofNat, hbNat]
+    omega
+  have htgtBv : (base + Int64.ofNat tgtPc).toBitVec.toNat = base.toUInt64.toNat + tgtPc := by
+    rw [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.toNat_add, BitVec.toNat_ofNat, hbNat]
+    omega
+  have hlhsBv :
+      BitVec.ofInt 64
+        ((base + Int64.ofNat off).toInt +
+          (Int64.ofInt ((Int.ofNat (tgtPc / 4096) - Int.ofNat (off / 4096)) * 4096)).toInt) =
+      BitVec.ofNat 64 (base.toUInt64.toNat + (tgtPc / 4096) * 4096 + off % 4096) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.ofInt_add]
+    have h1 : BitVec.ofInt 64 (base + Int64.ofNat off).toInt = (base + Int64.ofNat off).toBitVec :=
+      BitVec.ofInt_toInt
+    have h2 :
+        BitVec.ofInt 64
+          (Int64.ofInt ((Int.ofNat (tgtPc / 4096) - Int.ofNat (off / 4096)) * 4096)).toInt =
+        BitVec.ofNat 64 ((tgtPc / 4096) * 4096) - BitVec.ofNat 64 ((off / 4096) * 4096) := by
+      rw [← Int64.toInt_toBitVec, Int64.toBitVec_ofInt, BitVec.ofInt_toInt]
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_ofInt, BitVec.toNat_sub, BitVec.toNat_ofNat, Int.ofNat_eq_natCast]
+      omega
+    rw [h1, h2]
+    have hoffSplit : (base + Int64.ofNat off).toBitVec =
+        BitVec.ofNat 64 (base.toUInt64.toNat + off % 4096) +
+        BitVec.ofNat 64 ((off / 4096) * 4096) := by
+      apply BitVec.eq_of_toNat_eq
+      rw [hpcBv, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+      omega
+    rw [hoffSplit]
+    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]
+    omega
+  have hrhsBv :
+      BitVec.ofInt 64 (base + Int64.ofNat tgtPc).toInt =
+      BitVec.ofNat 64 (base.toUInt64.toNat + tgtPc) := by
+    rw [show BitVec.ofInt 64 (base + Int64.ofNat tgtPc).toInt = (base + Int64.ofNat tgtPc).toBitVec
+      from BitVec.ofInt_toInt]
+    apply BitVec.eq_of_toNat_eq
+    rw [htgtBv, BitVec.toNat_ofNat]
+    omega
+  rw [hlhsBv, hrhsBv, bv_and_not_fff_eq_mul_4096, bv_and_not_fff_eq_mul_4096]
+  apply congrArg (BitVec.ofNat 64)
+  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  have hlt1 : base.toUInt64.toNat + (tgtPc / 4096) * 4096 + off % 4096 < 2 ^ 64 := by omega
+  rw [Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hfitTgt]
+  omega
+
+private theorem adrp_page_eq_of_base4096_mod {base : Int64} {off pcOff tgtPc : Nat}
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfitOff : base.toUInt64.toNat + off < 2 ^ 64)
+    (hfitTgt : base.toUInt64.toNat + tgtPc < 2 ^ 64)
+    (hmod64 : off % 2 ^ 64 = pcOff % 2 ^ 64) :
+    (BitVec.ofInt 64
+      ((base + Int64.ofNat off).toInt +
+        (Int64.ofInt ((Int.ofNat (tgtPc / 4096) - Int.ofNat (pcOff / 4096)) * 4096)).toInt) &&&
+      ~~~0xFFF#64) =
+      (BitVec.ofInt 64 (base + Int64.ofNat tgtPc).toInt &&& ~~~0xFFF#64) := by
+  have hdeltaEq :
+      Int64.ofInt ((Int.ofNat (tgtPc / 4096) - Int.ofNat (pcOff / 4096)) * 4096) =
+      Int64.ofInt ((Int.ofNat (tgtPc / 4096) - Int.ofNat (off / 4096)) * 4096) := by
+    apply int64_eq_of_toBitVec_eq
+    rw [Int64.toBitVec_ofInt, Int64.toBitVec_ofInt]
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_ofInt, Int.ofNat_eq_natCast]
+    omega
+  rw [hdeltaEq]
+  exact adrp_page_eq_of_base4096 hbase4096 hfitOff hfitTgt
+
+/-- Page-aligned (`base % 4096 = 0`) NX `.rodata` sibling of `instr_interp_eq_of_decodeRel`:
+handles both `ADRP (.label sym)` and `ADD :lo12:sym` (`.S0`) in addition to all instructions
+covered by `instr_interp_eq_of_decodeRel`. -/
+public theorem instr_interp_eq_of_decodeRel_ro
+    {base : Int64} {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
+    {text : ByteArray} (hpool : Arm64PoolSound text poolAddr)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfitImg : base.toUInt64.toNat + text.size < 2 ^ 64)
+    (hsz : text.size < 2 ^ 63)
+    (hlabelsBound : ∀ sym tgt, labelsNat sym = some tgt → tgt ≤ text.size)
+    {off : Nat} (hoff : off + 4 ≤ text.size) {tail : List UInt8}
+    {sz : Nat} {ins : _root_.Instr} {L dummy : Labels}
+    (hno : noLitAddrInstrRo ins = true)
+    (hrel : ArmXmlKrakenDecodeRel base labelsNat poolAddr
+      ((text.extract off (off + 4)).data.toList ++ tail) sz ins (base + Int64.ofNat off) L.label!)
+    (s : MachineData) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
+    sz = 4 ∧ ∃ dec ins',
+      decodeWord (readU32LE text off) = some dec ∧
+      decodeToKraken text off dec = some ins' ∧
+      opClean ins'.operation = opClean ins.operation ∧
+      let p : Std.Rco Int64 := ⟨base + Int64.ofNat off, base + Int64.ofNat (off + 4)⟩
+      (@_root_.Instr.interp L ins s p next jmp) =
+        (@_root_.Instr.interp dummy ins' s p next jmp) := by
+  have hnoSplit :
+      (∃ dst l, ins = ⟨.W64, .ADRP dst (.label l)⟩) ∨
+      (∃ w rd rn l, ins = ⟨w, .ADD_e rd rn (.imm ⟨.lo12 (.label l), .S0⟩)⟩) ∨
+      noLitAddrInstr ins = true := by
+    rcases ins with ⟨w, op⟩
+    cases op with
+    | ADRP dst tgt =>
+      cases tgt with
+      | label l => exact Or.inl ⟨dst, l, rfl⟩
+      | _ => exact Or.inr (Or.inr rfl)
+    | ADD_e rd rn rhs =>
+      cases rhs with
+      | ext _ => exact Or.inr (Or.inr rfl)
+      | imm im =>
+        rcases im with ⟨imm, sh⟩
+        cases imm with
+        | lo12 inner =>
+          cases inner with
+          | label l =>
+            cases sh with
+            | S0 => exact Or.inr (Or.inl ⟨w, rd, rn, l, rfl⟩)
+            | S12 => simp [noLitAddrInstrRo] at hno
+          | _ => exact Or.inr (Or.inr rfl)
+        | _ => exact Or.inr (Or.inr rfl)
+    | LDR _ src =>
+      cases src with
+      | addr _ => exact Or.inr (Or.inr rfl)
+      | lit lit =>
+        cases lit with
+        | addr _ => simp [noLitAddrInstrRo] at hno
+        | pool _ => exact Or.inr (Or.inr rfl)
+    | LDRSW _ src =>
+      cases src with
+      | addr _ => exact Or.inr (Or.inr rfl)
+      | lit lit =>
+        cases lit with
+        | addr _ => simp [noLitAddrInstrRo] at hno
+        | pool _ => exact Or.inr (Or.inr rfl)
+    | _ => exact Or.inr (Or.inr rfl)
+  rcases hnoSplit with ⟨dst, l, rfl⟩ | ⟨w, rd, rn, l, rfl⟩ | hnoOld
+  · -- Case 1: ADRP dst (.label l)
+    rcases hrel with ⟨hsz4, w32, dec, pcOff, hword, hdec, hpcEq, hlab, hm⟩
+    have hwEq : readU32LE text off = w32 := by
+      have h1 := armDecodeWordList_of_readU32LE_local text off hoff tail
+      rw [hword] at h1; exact (Option.some.inj h1).symm
+    have hmod64 : off % 2 ^ 64 = pcOff % 2 ^ 64 := by
+      have hbv := congrArg (fun x => x.toBitVec.toNat) hpcEq
+      simp only [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.toNat_add,
+        BitVec.toNat_ofNat] at hbv
+      have := base.toBitVec.isLt
+      omega
+    rcases dec with ⟨raw, dop, dw, vals⟩
+    rcases hm with ⟨hop, _, hrd, tgtPc, hlt, hdelta⟩
+    dsimp only at hop hrd hdelta
+    subst hop
+    have hdecK : decodeToKraken text off ⟨raw, .adrp, dw, vals⟩ =
+        some ⟨.W64, .ADRP dst
+          (.int64 (Int64.ofInt
+            ((Int.ofNat (tgtPc / 4096) - Int.ofNat (pcOff / 4096)) * 4096)))⟩ := by
+      unfold decodeToKraken decodeToKrakenWith
+      simp only [hrd, decRegOrZr_regZrCode, hdelta]
+    refine ⟨hsz4, ⟨raw, .adrp, dw, vals⟩,
+      ⟨.W64, .ADRP dst
+        (.int64 (Int64.ofInt ((Int.ofNat (tgtPc / 4096) - Int.ofNat (pcOff / 4096)) * 4096)))⟩,
+      by rw [hwEq]; exact hdec, hdecK, rfl, ?_⟩
+    dsimp only [_root_.Instr.interp, Operation.interp, ConstExpr.interp!]
+    rw [show @Labels.label! L l = base + Int64.ofNat tgtPc from hlab l tgtPc hlt]
+    have htgtLe := hlabelsBound l tgtPc hlt
+    rw [adrp_page_eq_of_base4096_mod hbase4096 (by omega) (by omega) hmod64]
+  · -- Case 2: ADD_e rd rn (.imm ⟨.lo12 (.label l), .S0⟩)
+    rcases hrel with ⟨hsz4, w32, dec, pcOff, hword, hdec, _, hlab, hm⟩
+    have hwEq : readU32LE text off = w32 := by
+      have h1 := armDecodeWordList_of_readU32LE_local text off hoff tail
+      rw [hword] at h1; exact (Option.some.inj h1).symm
+    rcases dec with ⟨raw, dop, dw, vals⟩
+    rcases hm with ⟨hw, hrd, hrn, hop, hsh, ⟨v, hev, _⟩ | ⟨_, l', tgtPc, himmEq, hlt, hlo⟩⟩
+    · simp [evalConstInt, bind, Except.bind] at hev
+    · dsimp only at hw hrd hrn hop hsh hlo
+      subst hw; subst hop
+      injection himmEq with hlEq'; injection hlEq' with hlEq''
+      subst hlEq''
+      have hdecK : decodeToKraken text off ⟨raw, .addImm, dw, vals⟩ =
+          some ⟨dw, .ADD_e rd rn (.imm ⟨.int64 (Int64.ofNat (tgtPc % 4096)), .S0⟩)⟩ := by
+        unfold decodeToKraken decodeToKrakenWith
+        simp only [decAddSubImmOp, hrd, hrn, hsh, hlo,
+          decRegOrSp_regSpCode, decImmShift_immShiftCode]; rfl
+      refine ⟨hsz4, ⟨raw, .addImm, dw, vals⟩,
+        ⟨dw, .ADD_e rd rn (.imm ⟨.int64 (Int64.ofNat (tgtPc % 4096)), .S0⟩)⟩,
+        by rw [hwEq]; exact hdec, hdecK, rfl, ?_⟩
+      dsimp only [_root_.Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!]
+      rw [show @Labels.label! L l = base + Int64.ofNat tgtPc from hlab l tgtPc hlt]
+      have htgtLe := hlabelsBound l tgtPc hlt
+      have htgtBv : (base + Int64.ofNat tgtPc).toBitVec.toNat = base.toUInt64.toNat + tgtPc := by
+        have hb : base.toBitVec.toNat = base.toUInt64.toNat := rfl
+        rw [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.toNat_add, BitVec.toNat_ofNat, hb]
+        omega
+      have hloEq :
+          Int64.ofNat (BitVec.ofInt 64 (base + Int64.ofNat tgtPc).toInt &&& 0xFFF#64).toNat =
+          Int64.ofNat (tgtPc % 4096) := by
+        rw [show BitVec.ofInt 64 (base + Int64.ofNat tgtPc).toInt =
+              (base + Int64.ofNat tgtPc).toBitVec
+          from BitVec.ofInt_toInt, bv_and_fff_eq_mod_4096, BitVec.toNat_ofNat, htgtBv]
+        congr 1
+        have hmod : (base.toUInt64.toNat + tgtPc) % 4096 = tgtPc % 4096 := by omega
+        rw [hmod]
+        exact Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))
+      rw [hloEq]
+  · -- Case 3: all other instructions delegate directly to `instr_interp_eq_of_decodeRel`
+    have hrelCopy := hrel
+    obtain ⟨hsz4, dec, ins', hdec, hins', hinterp⟩ :=
+      instr_interp_eq_of_decodeRel hpool hsz hoff hnoOld hrel s next jmp
+    obtain ⟨_, dec2, hdec2, hnormEq, ins2, hins2⟩ :=
+      decodeToKraken_of_decodeRel hpool hsz hoff hnoOld hrelCopy
+    have hdecEq : dec = dec2 := Option.some.inj (hdec.symm.trans hdec2)
+    subst hdecEq
+    have hnorm : normInstr off labelsNat ins = some ins' := hnormEq.trans hins'
+    exact ⟨hsz4, dec, ins', hdec, hins', opClean_of_normInstr hnorm, hinterp⟩
+
 end LeanQbe.T.Arm64.Native

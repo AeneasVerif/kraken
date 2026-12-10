@@ -357,6 +357,13 @@ def OpCode.eval? :
     some (ofBits v4i32 (Sha256.msg1 (toBits v4i32 w0123) (toBits v4i32 w4)), ())
   | _, _, .sha256msg2, (sums, w, ()) =>
     some (ofBits v4i32 (Sha256.msg2 (toBits v4i32 sums) (toBits v4i32 w)), ())
+  | _, _, .pcmpMask o t, (a, b, ()) => some (evalPcmpMask o t a b, ())
+  | _, _, .vmovemask t, (a, ()) => some (evalVmovemask t a, ())
+  | _, _, .splat s v, (a, ()) => some (evalSplat s v a, ())
+  | _, _, .insertLane v e i, (a, b, ()) => some (evalInsertLane v e i a b, ())
+  | _, _, .extractLane v e i, (a, ()) => some (evalExtractLane v e i a, ())
+  | _, _, .perm128 t imm, (a, b, ()) => some (evalPerm128 t imm a b, ())
+  | _, _, .permd idxTy t, (idx, src, ()) => some (evalPermd idxTy t idx src, ())
   | _, _, .fadd t, (a, b, ()) =>
     (evalFloat2 Float.Model.UnpackedFloat.add t a b).map (·, ())
   | _, _, .fsub t, (a, b, ()) =>
@@ -391,6 +398,7 @@ def OpCode.eval? :
   | _, _, .fcvt f g, (a, ()) =>
     some (evalConvertFloat f g a, ())
   | _, _, .prefetch _, (_, ()) => some ()
+  | _, _, .declassify _, (a, ()) => some (a, ())
 
 /-! ## Leaf-wise constants for algebraic identities and annihilators -/
 
@@ -1439,11 +1447,15 @@ def peekFlagsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | fuel + 1, nk, .let_ (ts := ts) op k =>
     stepFlags op.code (tupMapArg (fun _ => Arg.fkey) op.args) |||
       peekFlagsExpr stepFlags fuel (nk + ts.length) (k (dummyFVals ts nk))
+  | fuel + 1, nk, .roAddr _ k =>
+    peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .load _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .store _ _ k =>
     peekFlagsExpr stepFlags fuel nk k
   | fuel + 1, nk, .call _ (bs := bs) _ k =>
+    peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
+  | fuel + 1, nk, .callTable _ (bs := bs) _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
   | _, _, _ => 0
 
@@ -1543,6 +1555,8 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
       | none =>
         let step := op.foldEmit next k
         .let_ step.op fun xs => fold (next + step.ts'.length) (k (step.wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => fold (next + 1) (k (FVal.fresh p next))
   | .load t a k =>
     .load t a.fout fun v => fold (next + 1) (k (FVal.fresh v next))
   | .store v a k =>
@@ -1550,6 +1564,17 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
   | .call f (bs := bs) args k =>
     .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
       fold (next + bs.length) (k (freshFVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    match idx.fout with
+    | .imm c =>
+      match tbl.targets[c.toNat]? with
+      | some f =>
+        .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+          fold (next + bs.length) (k (freshFVals bs xs next))
+      | none => .hlt
+    | .var v =>
+      .callTable tbl (.var v) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+        fold (next + bs.length) (k (freshFVals bs xs next))
   | .jnz c t e =>
     match c.fout with
     | .imm true => fold next t

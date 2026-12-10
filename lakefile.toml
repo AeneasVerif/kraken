@@ -341,6 +341,11 @@ roots = ["KrakenRISCV"]
 globs = ["KrakenRISCV", "Kraken.RISCV.+"]
 
 [[lean_lib]]
+name = "LeanQbeRv32"
+roots = []
+globs = ["LeanQbe.T.Rv32.+"]
+
+[[lean_lib]]
 name = "LeanQbeBedrock2"
 roots = ["LeanQbeBedrock2"]
 globs = ["LeanQbeBedrock2", "LeanQbe.Bedrock2.+"]
@@ -402,6 +407,7 @@ roots = [
   "LeanQbe.T.Module",
   "LeanQbe.T.Ops",
   "LeanQbe.T.OpsLemmas",
+  "LeanQbe.T.Rodata",
   "LeanQbe.T.Ty",
   "LeanQbe.T.TyLemmas",
   "LeanQbe.T.WP",
@@ -519,6 +525,7 @@ globs = [
   "LeanQbe.T.RegaW62",
   "LeanQbe.T.RegaZero",
   "LeanQbe.T.RegaZext",
+  "LeanQbe.T.RodataLemmas",
   "LeanQbe.T.SimplifyGroupPlan",
   "LeanQbe.T.Slice",
   "LeanQbe.T.TFlatShiftKit",
@@ -754,6 +761,7 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.FastPropLemmas",
   "LeanQbe.T.Logic.FrameCalc.FastPropBv",
   "LeanQbe.T.Logic.FrameCalc.FastProp",
+  "LeanQbe.T.Logic.FrameCalc.SessionTactics",
   "LeanQbe.T.Logic.FrameCalc.Session",
   "LeanQbe.T.Logic.FrameCalc.Heap",
   "LeanQbe.T.Logic.FrameCalc.Match",
@@ -765,10 +773,22 @@ globs = [
 precompileLibrary = true
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcWnfAttr"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.WnfAttr"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcWnfLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.WnfLemmas"]
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcWnf"
 roots = []
 globs = [
-  "LeanQbe.T.Logic.FrameCalc.WnfAttr",
+  "LeanQbe.T.Logic.FrameCalc.WnfTacticsCore",
+  "LeanQbe.T.Logic.FrameCalc.WnfSyntax",
   "LeanQbe.T.Logic.FrameCalc.WnfTactics",
 ]
 precompileLibrary = true
@@ -783,12 +803,19 @@ globs = [
 ]
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcStdBytesLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.Std.BytesLemmas"]
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcStd"
 roots = []
 globs = [
   "LeanQbe.T.Logic.FrameCalc.Std.Addr",
   "LeanQbe.T.Logic.FrameCalc.Std.List",
   "LeanQbe.T.Logic.FrameCalc.Std.AddrCanon",
+  "LeanQbe.T.Logic.FrameCalc.Std.BytesTactics",
+  "LeanQbe.T.Logic.FrameCalc.Std.BytesSyntax",
   "LeanQbe.T.Logic.FrameCalc.Std.Bytes",
   "LeanQbe.T.Logic.FrameCalc.Std.Region",
   "LeanQbe.T.Logic.FrameCalc.Std.Cell",
@@ -828,7 +855,11 @@ precompileLibrary = true
 [[lean_lib]]
 name = "LeanQbeFrameCalcStepper"
 roots = []
-globs = ["LeanQbe.T.Logic.FrameCalc.C0Stepper"]
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.C0StepperLemmas",
+  "LeanQbe.T.Logic.FrameCalc.C0StepperTactics",
+  "LeanQbe.T.Logic.FrameCalc.C0Stepper",
+]
 precompileLibrary = true
 
 [[lean_lib]]
@@ -847,9 +878,43 @@ globs = ["LeanQbe.T.Logic.FrameCalcExt.ListSimp"]
 precompileLibrary = true
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas"]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopTactics"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopSyntax"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticSyntax"]
+precompileLibrary = true
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcExtLoop"
 roots = []
 globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTactic"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprLemmas"]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprTactics"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprSyntax"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprSyntax"]
 precompileLibrary = true
 
 [[lean_lib]]
@@ -866,7 +931,13 @@ roots = []
 globs = []
 needs = [
   "LeanQbeFrameCalcExtListSimp",
+  "LeanQbeFrameCalcExtLoopLemmas",
+  "LeanQbeFrameCalcExtLoopTactics",
+  "LeanQbeFrameCalcExtLoopSyntax",
   "LeanQbeFrameCalcExtLoop",
+  "LeanQbeFrameCalcExtSubExprLemmas",
+  "LeanQbeFrameCalcExtSubExprTactics",
+  "LeanQbeFrameCalcExtSubExprSyntax",
   "LeanQbeFrameCalcExtSubExpr",
 ]
 defaultFacets = ["extraDep"]

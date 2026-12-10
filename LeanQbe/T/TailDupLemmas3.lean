@@ -197,7 +197,7 @@ theorem evalSpecLet?_wp {sig dts : List Ty} (code : OpCode sig dts)
         rw [specImmsTup_vals cs]
         exact OpCode.eval?_sound _ vts post hev hw
       · cases heval
-  | prefetch _ => cases heval
+  | prefetch _ | declassify _ => cases heval
   | _ =>
     all_goals
       dsimp only [evalSpecLet?] at heval
@@ -461,6 +461,13 @@ theorem rewriteSpecExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
         · rw [he₁, he₂]
           exact ih o₁ o₂ pk (ctx_argRel_append_same (mem_zip_argRel ho) hG) hD
     | _ => exact .hlt
+  | roAddr sym _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      exact .roAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) pk (ctx_argRel_cons_var hG v₁ v₂) hD
+    | _ => exact .hlt
   | load t ha _ ih =>
     intro p G' D' hG hD
     cases p with
@@ -479,6 +486,15 @@ theorem rewriteSpecExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     cases p with
     | node1 pk =>
       exact .call f (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂) pk
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+          (fun p hp => (hD p hp).weaken fun _ => id)
+    | _ => exact .hlt
+  | callTable tbl hidx hargs _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      exact .callTable tbl (ArgRel.flattenArg hG hidx) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂) pk
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
           (fun p hp => (hD p hp).weaken fun _ => id)

@@ -376,7 +376,7 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     (xs : Tup Val as) (ys : Tup Val rs) (h : c.eval? xs = some ys) :
     evalWord c (encWordTup xs) = some (encWordTup ys) := by
   cases c with
-  | copy t =>
+  | copy t | declassify t =>
     rcases xs with ⟨a, ⟨⟩⟩
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
@@ -637,6 +637,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
   | ternlog _ _ | fshl _ | fshr _ | cls _ | rbit _ | blend _ _ _
   | mkpair _ _ | unpair _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
   | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | urem0 _ | srem0 _ =>

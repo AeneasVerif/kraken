@@ -1599,6 +1599,9 @@ theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         dsimp only [wp]
         exact Op.wp_mono (fun ys hy =>
           ih (wrap ys) ys hD (next + ts.length) _ F hy.2 (hF.updTup ys) m hy.1) hstep
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro hD next ρ F hG hF m hw
     dsimp only [wp, pathCondOpt] at hw ⊢
@@ -1617,6 +1620,14 @@ theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rcases hw with ⟨P, E, hΓ, hP, hE⟩
     rw [trel_pOut_vals hG hargs]
     exact ⟨P, E, hΓ, fun r m' hp =>
+      ih (freshPVals _ r next) r hD (next + _) (PEnv.updTup ρ next r) F (hG.freshPVals r)
+        (hF.updTup r) m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hD next ρ F hG hF m hw
+    dsimp only [wp, pathCondOpt] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [(argRel_pGood hG hidx).1, trel_pOut_vals hG hargs]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
       ih (freshPVals _ r next) r hD (next + _) (PEnv.updTup ρ next r) F (hG.freshPVals r)
         (hF.updTup r) m' (hP r m' hp), hE⟩
   | jnz hc _ _ iht ihe =>

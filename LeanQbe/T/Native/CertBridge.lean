@@ -112,14 +112,15 @@ a contract of the chunk's least-fixed-point semantics over `Γprev`, provided `�
 on the chunk's external signatures. -/
 private theorem acycFns_le_semScc {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
     (fs : List Fn) (exits : List Sym) (extSigs : List SigEntry) (Γprev : Env)
-    (hacyc : (⟨fs, externsOfSigs extSigs, exits⟩ : Module).checkAcyclic = true)
+    (hacyc : ({ fns := fs, externs := externsOfSigs extSigs, exits := exits } :
+      Module).checkAcyclic = true)
     (hsub : ∀ f ∈ fs, f ∈ M.fns)
     (hext : ∀ g as bs, (g, as, bs) ∈ extSigs →
       ∀ xs m Q X, Γ g as bs xs m Q X → Γprev g as bs xs m Q X) :
     ∀ (i : Nat) (hi : i < fs.length) (xs : Tup Val (fs[i]).as) (m : Mem 64)
       (Q : Post (fs[i]).rs) (X : XPost),
       Γ (fs[i]).name (fs[i]).as (fs[i]).rs xs m Q X →
-      Env.semScc ⟨fs, externsOfSigs extSigs, exits⟩ Γprev
+      Env.semScc { fns := fs, externs := externsOfSigs extSigs, exits := exits } Γprev
         (fs[i]).name (fs[i]).as (fs[i]).rs xs m Q X := by
   have hcalls_all : Module.checkFnsCallsOk exits extSigs [] fs = true := by
     have h2 := ((Bool.and_eq_true _ _).mp hacyc).2
@@ -172,7 +173,8 @@ public theorem semChunks_of_moduleOk {T : Target} {lt : LegalTarget} {exits : Li
   | c :: cs, extSigs, Γprev, hall, hcalls, hsub, hext, g, as, bs, hsig, xs, m, Q, X, h => by
     obtain ⟨cc, rfl⟩ := hall c List.mem_cons_self
     simp only [checkChunksCalls, Bool.and_eq_true] at hcalls
-    have hc_acyc : (⟨cc.fs, externsOfSigs extSigs, exits⟩ : Module).checkAcyclic = true :=
+    have hc_acyc : ({ fns := cc.fs, externs := externsOfSigs extSigs, exits := exits } :
+        Module).checkAcyclic = true :=
       hcalls.1
     have hstep : ∀ g as bs, (g, as, bs) ∈ cc.fs.map Fn.sig ++ extSigs →
         ∀ xs m Q X, Γ g as bs xs m Q X →

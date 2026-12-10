@@ -672,7 +672,7 @@ def crpBnLimbFns : List Fn :=
 (`0` externs!). -/
 def crpIntFns : List Fn := crpBnLimbFns ++ crpMon_fns ++ crpIntCore_fns
 
-def crpIntModule : Module := ⟨crpIntFns, [], []⟩
+def crpIntModule : Module := ⟨crpIntFns, [], [], []⟩
 
 /-! ## Profile B Workspace State Invariant & Contracts -/
 

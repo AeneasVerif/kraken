@@ -851,9 +851,23 @@ public theorem armSymAddrReg_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg} {s
 private theorem arm_signed_ofBitVec (v : BitVec 64) : Int64.ofInt v.signed = Int64.ofBitVec v := by
   rw [← Int64.toBitVec_ofBitVec v]; simp [BitVec.signed]
 
+public theorem armAdr_spec {h : Host} {k : Nat} {d : XReg} {sym : Sym} {s : MachineData}
+    {post : MachineState → Prop} :
+    armMach.FallsTo armCondReads h k [armAdr d sym] [.reg d] [] maskNone s
+      (fun s' => get s' (.reg d) = (armMach.labelAddr h sym).toBitVec ∧ s'.dmem = s.dmem)
+      post := by
+  letI := h; intro hc hk
+  refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
+  dsimp only [armAdr]; simp only [t_step_simp, RegWidth.bits, BitVec.setWidth_eq]
+  rw [show BitVec.ofInt 64 (Kraken.label! sym).toInt = (Kraken.label! sym).toBitVec by
+    rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]]
+  exact hk (wr s d (Kraken.label! sym).toBitVec) ⟨get_wr_same _ _ _, rfl⟩
+    (armFrame_upd_regs2 (fun r hr => get_wr_of_ne s d _ r (fun e => hr (e ▸ List.mem_cons_self)))
+      (Or.inr rfl))
+
 public theorem armCallReg_spec {h : Host} {k : Nat} {r : Reg} {s : MachineData}
     {G : Mem 64 → Prop} {post : MachineState → Prop}
-    (hr : r ∈ armFrame.allocatable) (hc : (armCallReg r).IsInfixAt Host.prog k)
+    (hr : r ≠ .SP) (hc : (armCallReg r).IsInfixAt Host.prog k)
     (hmem : s.dmem =⋆ region (get s .SP - 0#64) 0 ⋆ G)
     (hk : ∀ s' : MachineData, get s' .SP = get s .SP - 0#64 →
       armMach.Frame armCondReads s s' (.SP :: [.reg .X30] ++ armScratch) [] maskAll →
@@ -861,7 +875,7 @@ public theorem armCallReg_spec {h : Host} {k : Nat} {r : Reg} {s : MachineData}
       (s'.dmem =⋆ region (get s' .SP) 0 ⋆ G) →
       Eventually (step1 Host.exe) post ⟨s', Int64.ofBitVec (get s r)⟩) :
     armMach.Run h k s post := by
-  cases r with | SP => simp at hr | reg x =>
+  cases r with | SP => exact absurd rfl hr | reg x =>
     letI := h; refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
     simp only [t_step_simp, Reg64s.setRegOrZr_reg64, getRegOrZr_zr, RegWidth.bits, MemWidth.bits,
       BitVec.setWidth_eq]
@@ -875,15 +889,62 @@ public theorem armCallReg_spec {h : Host} {k : Nat} {r : Reg} {s : MachineData}
 
 public theorem armJmpReg_spec {h : Host} {k : Nat} {r : Reg} {s : MachineData}
     {post : MachineState → Prop}
-    (hr : r ∈ armFrame.allocatable) (hc : (armJmpReg r).IsInfixAt Host.prog k)
+    (hr : r ≠ .SP) (hc : (armJmpReg r).IsInfixAt Host.prog k)
     (hk : ∀ s' : MachineData, armMach.Frame armCondReads s s' armScratch [] maskNone →
       s'.dmem = s.dmem → Eventually (step1 Host.exe) post ⟨s', Int64.ofBitVec (get s r)⟩) :
     armMach.Run h k s post := by
-  cases r with | SP => simp at hr | reg x =>
+  cases r with | SP => exact absurd rfl hr | reg x =>
     letI := h; refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
     simp only [t_step_simp, getRegOrZr_zr, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq,
       arm_signed_ofBitVec]
     exact hk s (Machine.Frame.refl (M := armMach) armCondReads s armScratch [] maskNone) rfl
+
+private theorem armCallTable_spec {h : Host} {k : Nat} {tblName : Sym} {r : Reg}
+    {idx : BitVec 32} {s : MachineData} {G : Mem 64 → Prop} {post : MachineState → Prop}
+    (hr : armFrame.callIdxReg? = some r)
+    (hc : (armFrame.callTable tblName r).IsInfixAt Host.prog k)
+    (hidx : AbiGprHolds (get s r) i32 idx)
+    (hmem : s.dmem =⋆ region (get s .SP - 0#64) 0 ⋆ G)
+    (hk : ∀ s' : MachineData, get s' .SP = get s .SP - 0#64 →
+      armMach.Frame armCondReads s s' (.SP :: [.reg .X30] ++ armScratch) [] maskAll →
+      get s' (.reg .X30) = (Host.addrOf (k + (armFrame.callTable tblName r).length)).toBitVec →
+      (s'.dmem =⋆ region (get s' .SP) 0 ⋆ G) →
+      Eventually (step1 Host.exe) post
+        ⟨s', Int64.ofBitVec ((hostLabel h tblName).toBitVec + BitVec.ofNat 64 (4 * idx.toNat))⟩) :
+    armMach.Run h k s post := by
+  cases hr; letI := h
+  have hlen : (armCallTable tblName (.reg .X9)).length = 3 := rfl
+  have hget : ∀ (i : Nat) (hi : i < 3),
+      Host.prog[k + i]? = some ((armCallTable tblName (.reg .X9))[i]'(hlen ▸ hi)) :=
+    fun i hi => List.isInfixAt_iff_getElem?.mp hc i (hlen ▸ hi)
+  have h0 : [armAdr .X16 tblName].IsInfixAt Host.prog k :=
+    List.isInfixAt_singleton.mpr (hget 0 (by decide))
+  have h1 : Host.prog[k + 1]? = some (.instr (armInsI (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+      { reg := zr .X9 .W64, amount := 2, shift := .LSL }))) := hget 1 (by decide)
+  have h2 : (armCallReg (.reg .X16)).IsInfixAt Host.prog (k + 2) :=
+    List.isInfixAt_singleton.mpr (hget 2 (by decide))
+  refine armAdr_spec h0 fun s₁ ⟨hx16, hdm1⟩ hfr1 => ?_
+  have hsp1 : get s₁ .SP = get s .SP := hfr1.1 .SP (by simp)
+  have hx9 : (s₁.regs.getXReg .X9).toBitVec = idx.setWidth 64 :=
+    (hfr1.1 (.reg .X9) (by simp)).trans hidx.2
+  refine Host.eventually_of_interp_cps h1 ?_
+  simp only [t_step_simp, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq]
+  rw [show (Int64.toInt 2).toNat = 2 from rfl, hx9,
+      show (s₁.regs.getXReg .X16).toBitVec = (hostLabel h tblName).toBitVec from hx16,
+      show idx.setWidth 64 <<< 2 = BitVec.ofNat 64 (4 * idx.toNat) by
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, Nat.shiftLeft_eq]; omega]
+  let s₂ := wr s₁ .X16 ((hostLabel h tblName).toBitVec + BitVec.ofNat 64 (4 * idx.toNat))
+  have hsp2 : get s₂ .SP = get s .SP := (get_wr_of_ne _ _ _ _ (by decide)).trans hsp1
+  refine armCallReg_spec (s := s₂) (by decide) h2 (by rwa [dmem_wr, hdm1, hsp2])
+    fun s' hsp' hfr3 hra' hm' => hk s' (by rwa [hsp2] at hsp') ?_
+      (by
+        rw [show (armCallReg (.reg .X16)).length = 1 from rfl, Nat.add_assoc] at hra'
+        rwa [show (armFrame.callTable tblName (.reg .X9)).length = 3 from rfl])
+      (by simpa [get_wr_same] using hm')
+  refine armFrame_upd_regs (fun r₀ hr₀ => (hfr3.1 r₀ hr₀).trans ?_) (Or.inl rfl)
+  exact (get_wr_of_ne _ _ _ _ (fun e => hr₀ (by simp [e, armScratch]))).trans
+    (hfr1.1 r₀ (fun e => hr₀ (by simp at e; simp [e, armScratch])))
 
 /-! ## 5. `armFrameSpec : FrameTarget armMach armFrame armCondReads` -/
 
@@ -1595,7 +1656,12 @@ public theorem armFrameSpec_spec : FrameSpec armMach armFrame armCondReads armFr
     letI := h; armCanonAbi_spec ht hr hh,
   call_spec := fun {h} {_} {_} {_} {_} {_} hc hm hk => letI := h; armCall_spec hc hm hk,
   exitJmp_spec := fun {h} {_} {_} {_} {_} hc hk => letI := h; armExitJmp_spec hc hk,
-  ret_spec := fun {h} {_} {_} {_} {_} {_} hc hra _ hk => letI := h; armRet_spec hc hra hk }
+  ret_spec := fun {h} {_} {_} {_} {_} {_} hc hra _ hk => letI := h; armRet_spec hc hra hk,
+  callIdxReg_disj := fun hr => by cases hr; simp [armScratch],
+  callTable_spec := fun hr hc hidx hm hk => armCallTable_spec hr hc hidx hm hk,
+  roAddr_spec := fun {fn h k rd sym s post} hfn hns hnsp => by
+    cases hfn
+    exact armSymAddrReg_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s) ⟨hnsp, hns⟩ }
 
 @[expose] public def armFrameSpec : FrameTarget armMach armFrame armCondReads where
   toFramePreds := armFramePreds; spec := armFrameSpec_spec
@@ -1646,6 +1712,8 @@ public theorem armCallReg_noLab (r : Reg) (l : Sym) : Directive.label l ∉ armC
   emitClean_noLab _ l
 public theorem armJmpReg_noLab (r : Reg) (l : Sym) : Directive.label l ∉ armJmpReg r :=
   emitClean_noLab _ l
+public theorem armCallTable_noLab (tblName : Sym) (r : Reg) (l : Sym) :
+    Directive.label l ∉ armFrame.callTable tblName r := emitClean_noLab _ l
 end NoLab
 
 /-! ## 6b. `PureB` & `NonPair` lemmas -/
@@ -1823,6 +1891,20 @@ public theorem armExitJmp_nonpair (sym : Sym) : NonPair (armFrame.exitJmp sym) :
   ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl, fun _ => rfl⟩
 public theorem armRet_nonpair : NonPair armFrame.ret :=
   ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl, fun _ => rfl⟩
+public theorem armCallTable_nonpair (tblName : Sym) {r : Reg}
+    (hr : armFrame.callIdxReg? = some r) : NonPair (armFrame.callTable tblName r) := by
+  cases hr
+  exact NonPair.of_emitClean (by simp [armCallTableIns])
+    (fun i hi => by
+      simp only [armCallTableIns, List.mem_cons, List.not_mem_nil, or_false] at hi
+      rcases hi with rfl | rfl | rfl <;> rfl) rfl
+
+public theorem armSymAddrReg_nonpair (sym : Sym) (rd : Reg) (hnsp : rd ≠ armFrame.sp) :
+    NonPair (armSymAddrReg sym rd) := by
+  cases rd with | SP => exact absurd rfl hnsp | reg x =>
+    exact ⟨by simp [armSymAddrReg, armSymAddr], fun d hd => by
+      simp only [armSymAddrReg, armSymAddr, List.mem_cons, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl | rfl <;> rfl, fun _ => rfl⟩
 
 /-! ## 7. `ParserChecks` (`Kraken.AArch64.Parser`) -/
 
@@ -1909,6 +1991,13 @@ example : ⸨prog|
 ⸩ = armSymAddrReg "f" (.reg .X0) := rfl
 example : ⸨prog| blr x8 ⸩ = armCallReg (.reg .X8) := rfl
 example : ⸨prog| br x8 ⸩ = armJmpReg (.reg .X8) := rfl
+example : ⸨prog| adr x16, tbl ⸩ = [armAdr .X16 "tbl"] := rfl
+example : ⸨prog| adr x16, tbl
+  add x16, x16, x9, lsl #2
+  blr x16 ⸩ = armFrame.callTable "tbl" (.reg .X9) := rfl
+example : ⸨prog| tbl:
+  b f0
+  b f1 ⸩ = armFrame.emitTable ⟨"tbl", ["f0", "f1"]⟩ := rfl
 
 end ParserChecks
 

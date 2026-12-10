@@ -51,7 +51,7 @@ private def c0Keywords : Std.HashSet String :=
     , "i8", "i16", "i32", "i64", "ref", "if", "else", "while", "do", "for"
     , "switch", "case", "default", "break", "continue", "return", "goto"
     , "fallthrough", "sizeof", "offsetof", "__builtin_offsetof"
-    , "_Static_assert", "static_assert"
+    , "_Static_assert", "static_assert", "call_table"
     , "true", "false", "NULL"
     ]
 

@@ -200,6 +200,11 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
       let hk ← assignHead1 g (if isMk then ``head_wp_copy else ``head_wp_op1_copy)
         #[Γ, rs, Q, X, m, t, a, va, k, mkRefl0 (mkValTy t) va]
       return some [hk]
+    | some ``LeanQbe.T.OpCode.declassify, 1 =>
+      let t := code.getArg! 0; let va := reduceArgVal t a
+      let hk ← assignHead1 g (if isMk then ``head_wp_declassify else ``head_wp_op1_declassify)
+        #[Γ, rs, Q, X, m, t, a, va, k, mkRefl0 (mkValTy t) va]
+      return some [hk]
     | some ``LeanQbe.T.OpCode.neg, 1 =>
       if let some (nE, _) := tyBitsWidthExpr? (code.getArg! 0) then
         return ← doUnaryBits ``head_wp_neg ``head_wp_op1_neg nE a

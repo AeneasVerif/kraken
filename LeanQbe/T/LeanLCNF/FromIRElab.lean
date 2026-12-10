@@ -174,6 +174,20 @@ private def isOpaqueStub : IR.Decl → Bool
     | _ => false
   | _ => false
 
+/-- Extra reference IR declarations auto-enqueued when an `@[extern]` primitive lowers to a
+defunctionalized Lean helper (`IO.FS.Stream.ofHandle` or `String.Internal.*Impl`). -/
+private def externExtraDeps (n : Name) : Array Name :=
+  if n == `IO.getStdout || n == `IO.getStderr || n == `IO.getStdin then
+    #[`IO.FS.Stream.ofHandle]
+  else if n == `String.Internal.foldl then #[`String.Internal.foldlImpl]
+  else if n == `String.Internal.trim then #[`String.Internal.trimImpl]
+  else if n == `String.Internal.drop then #[`String.Internal.dropImpl]
+  else if n == `String.Internal.dropRight then #[`String.Internal.dropRightImpl]
+  else if n == `String.Internal.nextWhile then #[`String.Internal.nextWhileImpl]
+  else if n == `String.Internal.intercalate then #[`String.Internal.intercalateImpl]
+  else if n == `String.Internal.capitalize then #[`String.Internal.capitalizeImpl]
+  else #[]
+
 /-- Walk all `Lean.IR.Decl`s reachable from `roots` via `fap`/`pap` edges using
 `Lean.IR.findEnvDecl`. Each symbol is queued at most once in deterministic BFS order. -/
 def extractIRClosure (env : Environment) (roots : List Name) : Except String IRClosure :=
@@ -196,7 +210,8 @@ def extractIRClosure (env : Environment) (roots : List Name) : Except String IRC
           if isOpaqueStub d then
             go fuel rest rear seen fdecls exts missing (opq.push n)
           else
-            go fuel rest rear seen fdecls (exts.push d) missing opq
+            let (seen', rear') := pushUnseen seen rear (externExtraDeps n)
+            go fuel rest rear' seen' fdecls (exts.push d) missing opq
         | none =>
           go fuel rest rear seen fdecls exts (missing.push n) opq
   let maxSteps := env.allImportedModuleNames.size * 4096 + 65536
@@ -227,6 +242,64 @@ private def previewNames (names : Array Name) (limit : Nat := 8) : String :=
   let head := String.intercalate ", " (names.toList.take limit |>.map toString)
   if names.size > limit then s!"{head}, ... (+{names.size - limit} more)" else head
 
+private def renameValFns (ren : Std.HashMap String String) : LcVal → LcVal
+  | .fap f as => .fap (ren.getD f f) as
+  | .pap f as => .pap (ren.getD f f) as
+  | v => v
+
+mutual
+private def renameCodeFns (ren : Std.HashMap String String) : LcCode → LcCode
+  | .let_ x ty v k => .let_ x ty (renameValFns ren v) (renameCodeFns ren k)
+  | .jp j ps b k => .jp j ps (renameCodeFns ren b) (renameCodeFns ren k)
+  | .cases x alts => .cases x (renameAltsFns ren alts)
+  | .oset x i y k => .oset x i y (renameCodeFns ren k)
+  | .uset x i y k => .uset x i y (renameCodeFns ren k)
+  | .sset x n off y ty k => .sset x n off y ty (renameCodeFns ren k)
+  | .setTag x c k => .setTag x c (renameCodeFns ren k)
+  | .inc x n c k => .inc x n c (renameCodeFns ren k)
+  | .dec x n c k => .dec x n c (renameCodeFns ren k)
+  | .del x k => .del x (renameCodeFns ren k)
+  | c@(.jmp _ _) | c@(.ret _) | c@.unreach => c
+
+private def renameAltsFns (ren : Std.HashMap String String) :
+    List (LcPat × LcCode) → List (LcPat × LcCode)
+  | [] => []
+  | (p, b) :: rest => (p, renameCodeFns ren b) :: renameAltsFns ren rest
+end
+
+/-- Disambiguate distinct `LcDecl` names whose ASCII-punctuation `mangleLc` symbols collide
+(e.g. `List.head?._redArg` vs `List.head!._redArg`), rewriting definitions, roots, and
+`.fap`/`.pap` call sites consistently while leaving non-colliding symbols untouched. -/
+private def disambiguateMangledDecls (roots : List String) (decls : Array LcDecl)
+    (exts : Array LcExtern) : List String × List LcDecl := Id.run do
+  let mut allOrig : Std.HashSet String := {}
+  for d in decls do allOrig := allOrig.insert d.name
+  for e in exts do allOrig := allOrig.insert e.name
+  let mut usedMangled : Std.HashSet String := {}
+  let mut renames : Std.HashMap String String := {}
+  for d in decls do
+    let m0 := mangleLc d.name
+    if !usedMangled.contains m0 then
+      usedMangled := usedMangled.insert m0
+    else
+      let mut k : Nat := 1
+      let mut chosen := s!"{d.name}__mc1"
+      for _ in [0 : decls.size + 2] do
+        let cand := s!"{d.name}__mc{k}"
+        if !allOrig.contains cand && !usedMangled.contains (mangleLc cand) then
+          chosen := cand
+          break
+        k := k + 1
+      allOrig := allOrig.insert chosen
+      usedMangled := usedMangled.insert (mangleLc chosen)
+      renames := renames.insert d.name chosen
+  if renames.isEmpty then
+    return (roots, decls.toList)
+  let roots' := roots.map fun r => renames.getD r r
+  let decls' := decls.toList.map fun d =>
+    { d with name := renames.getD d.name d.name, body := renameCodeFns renames d.body }
+  return (roots', decls')
+
 /-- Convert a closed `IRClosure` into an `LcModule`, failing loudly on missing decls, opaque
 stubs (missing `meta import`), or unsupported `IRType`s. -/
 def irClosureToLcModule (modName : String) (c : IRClosure) : Except String LcModule := do
@@ -241,9 +314,10 @@ def irClosureToLcModule (modName : String) (c : IRClosure) : Except String LcMod
   let mut exts : Array LcExtern := Array.mkEmpty c.externs.size
   for d in c.externs do
     exts := exts.push (← irDeclToLcExtern d)
+  let (roots', decls') := disambiguateMangledDecls (c.roots.map (·.toString)) decls exts
   .ok { name := modName
-        roots := c.roots.map (·.toString)
-        decls := decls.toList
+        roots := roots'
+        decls := decls'
         externs := exts.toList
         snaps := [] }
 

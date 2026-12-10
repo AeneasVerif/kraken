@@ -542,7 +542,7 @@ open LeanQbe.T.Examples.Crypto.CtKit
    sha256CtxUpdateFn, sha256CtxFinalFn, sha256HashKFn, sha256HashFn, hmacNormKeyFn,
    hmacOuterHashFn, hmacSha256Fn, hmacSha256VerifyFn, hkdfExtractFn, hkdfExpandFn,
    hmacHkdfFiExecFn]
-@[expose] public def hmacHkdfMod : Module := ⟨hmacHkdfFns, [], []⟩
+@[expose] public def hmacHkdfMod : Module := ⟨hmacHkdfFns, [], [], []⟩
 public theorem sha256InitK_wf : Fn.Wf sha256InitKFn := by t_wf_reify
 public theorem sha256InitIv_wf : Fn.Wf sha256InitIvFn := by t_wf_reify
 public theorem sha256StoreBe_wf : Fn.Wf sha256StoreBeFn := by t_wf_reify

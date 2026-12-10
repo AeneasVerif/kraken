@@ -2188,11 +2188,14 @@ private theorem matchContigI64Stores_wf {rs : List Ty} {w ptrIdx halfN iIdx : Na
       exact hget
     · cases hm
   | k, .let_ _ (.let_ ..), _, _, _, _, _, _, hm | k, .let_ _ (.load ..), _, _, _, _, _, _, hm
-  | k, .let_ _ (.call ..), _, _, _, _, _, _, hm | k, .let_ _ (.jnz ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.call ..), _, _, _, _, _, _, hm | k, .let_ _ (.roAddr ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.callTable ..), _, _, _, _, _, _, hm | k, .let_ _ (.jnz ..), _, _, _, _, _, _, hm
   | k, .let_ _ (.ret ..), _, _, _, _, _, _, hm | k, .let_ _ (.exit ..), _, _, _, _, _, _, hm
   | k, .let_ _ .hlt, _, _, _, _, _, _, hm | k, .let_ _ (.group ..), _, _, _, _, _, _, hm
   | k, .load .., _, _, _, _, _, _, hm | k, .store .., _, _, _, _, _, _, hm
-  | k, .call .., _, _, _, _, _, _, hm | k, .jnz .., _, _, _, _, _, _, hm
+  | k, .call .., _, _, _, _, _, _, hm | k, .callTable .., _, _, _, _, _, _, hm
+  | k, .roAddr .., _, _, _, _, _, _, hm
+  | k, .jnz .., _, _, _, _, _, _, hm
   | k, .jump .., _, _, _, _, _, _, hm | k, .ret .., _, _, _, _, _, _, hm
   | k, .exit .., _, _, _, _, _, _, hm | k, .hlt, _, _, _, _, _, _, hm
   | k, .group .., _, _, _, _, _, _, hm => by
@@ -2323,7 +2326,8 @@ private theorem wfCheck_buildFillVec16Prefix {rs : List Ty} {w hdrDepth : Nat}
             have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then _ else none) = some sp := hm
             rw [ite_eq_right hptr] at h1; cases h1
     · cases hm
-  | .load .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm | .jnz .., _, _, _, _, _, hm
+  | .load .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm | .callTable .., _, _, _, _, _, hm
+  | .jnz .., _, _, _, _, _, hm
   | .jump .., _, _, _, _, _, hm | .ret .., _, _, _, _, _, hm | .exit .., _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, hm | .group .., _, _, _, _, _, hm => by
     dsimp only [matchFillVec16Prefix] at hm; cases hm
@@ -2357,6 +2361,7 @@ private theorem wfCheck_buildFillVec16Body {rs : List Ty} {w : Nat}
         by rw [wfCheck_shiftTFlat]; exact hwf.2⟩⟩
     · cases hm
   | .load .., _, _, _, _, _, hm | .store .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm
+  | .callTable .., _, _, _, _, _, hm
   | .jump .., _, _, _, _, _, hm | .ret .., _, _, _, _, _, hm | .exit .., _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, hm | .group .., _, _, _, _, _, hm => by
     dsimp only [matchFillVec16Header] at hm; cases hm
@@ -2419,7 +2424,8 @@ private theorem wfCheck_buildFillVec16EntryPrefix {rs : List Ty} {w hdrDepth : N
               · cases hm
           · cases hm
     · cases hm
-  | .load .., _, _, _, _, hm | .call .., _, _, _, _, hm | .jnz .., _, _, _, _, hm
+  | .load .., _, _, _, _, hm | .call .., _, _, _, _, hm | .callTable .., _, _, _, _, hm
+  | .jnz .., _, _, _, _, hm
   | .jump .., _, _, _, _, hm | .ret .., _, _, _, _, hm | .exit .., _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group .., _, _, _, _, hm => by
     dsimp only [matchFillVec16Prefix] at hm; cases hm
@@ -2457,6 +2463,7 @@ private theorem wfCheck_buildFillVec16Entry {rs : List Ty} {w : Nat}
       simpa using hu.trans hwf.2
     · cases hm
   | .load .., _, _, _, _, hm | .store .., _, _, _, _, hm | .call .., _, _, _, _, hm
+  | .callTable .., _, _, _, _, hm
   | .jump .., _, _, _, _, hm | .ret .., _, _, _, _, hm | .exit .., _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group .., _, _, _, _, hm => by
     dsimp only [matchFillVec16Header] at hm; cases hm

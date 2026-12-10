@@ -1430,14 +1430,16 @@ def refineColorsArr {I : Isa} (c : Ctx I) (p : ColorPre I) (order : List (Nat ×
     (aSum0 pSum0 : Array Nat := #[]) (gPbArr0 : Array Nat := #[]) : Array (Home I.Cond) :=
   let forceArr := markForceArr p.nv forceEv
   let shareFn := armShareArr p armEvArr
-  let pass := refinePassArrCore c order p.interfDedup p.gVpArr p.gCpArr p.affNonInterfArr
-    p.antiArr p.abiGArr p.zextArr armEvArr p.crossArr bkArr forceArr usedCs shareFn p.useJumps
-    p.numG p.varAnti
+  let pass (st : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat) :=
+    refinePassArrCore c order p.interfDedup p.gVpArr p.gCpArr p.affNonInterfArr
+      p.antiArr p.abiGArr p.zextArr armEvArr p.crossArr bkArr forceArr usedCs shareFn p.useJumps
+      p.numG p.varAnti st p.numV p.abiVArr
   let (h1, a1, p1, gPb1) := pass (hArr0, aSum0, pSum0, gPbArr0)
   let (h2, a2, p2) :=
     if c.cfg.joinCoal then
       swapColorsArrCore c order p.interfDedup p.affNonInterfArr p.antiArr p.abiGArr p.zextArr
         armEvArr p.varBlksArr forceEv usedCs shareFn p.useJumps p.numG p.varAnti h1 a1 p1
+        p.abiVArr
     else (h1, a1, p1)
   let st3 := pass (h2, a2, p2, gPb1)
   let st4 := clusterColorsArrCore c order p.interfDedup p.gVpArr p.gCpArr p.affNonInterfArr
@@ -1485,7 +1487,8 @@ def colorVarsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
     if Nat.beq u v then a else pushArr (pushArr a u (v, w)) v (u, w)) (Array.replicate nv [])
   let hasAffOrAbi0 : Array Bool := Id.run do
     let mut a := Array.mkEmpty nv
-    for x in [0:nv] do a := a.push (!((abiGArr[x]!).isEmpty && (affArr0[x]!).isEmpty))
+    for x in [0:nv] do
+      a := a.push (!((abiGArr[x]!).isEmpty && (abiVArr[x]!).isEmpty && (affArr0[x]!).isEmpty))
     a
   let di0 := fnParams.foldl (fun d p => (p, fnParams) :: d) acc.defInterf
   let order := sortByWeight nv ((dedupKeysFast nv di0).map fun x => (wArr.getD x 0, x))
@@ -1494,7 +1497,8 @@ def colorVarsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
   let affArr := if Nat.blt c.nGpr 12 then affArr0 else affNonInterfArr
   let hasAffOrAbi : Array Bool := if Nat.blt c.nGpr 12 then hasAffOrAbi0 else Id.run do
     let mut a := Array.mkEmpty nv
-    for x in [0:nv] do a := a.push (!((abiGArr[x]!).isEmpty && (affArr[x]!).isEmpty))
+    for x in [0:nv] do
+      a := a.push (!((abiGArr[x]!).isEmpty && (abiVArr[x]!).isEmpty && (affArr[x]!).isEmpty))
     a
   let nGprPts := acc.gprPts.length
   let (gPb0, gVpArr, gCpArr, _) := acc.gprPts.foldl
@@ -2049,6 +2053,7 @@ def hints (I : Isa) (f : Fn)
       | some (el2, out2, c2, a2, fh2, t2, bs2, _, _) =>
         (el2, out2, c2, a2, fh2, t2, bs2)
       | none => (elideIps, outBase, cBase, accBase, fhBase, tBase, tBlocksBase)
+  let elideIps := outF.vecElideIps.foldl (fun m ip => m.insert ip true) elideIps
   let destT := optArrToTrie outF.destArr
   let entryT := optArrToTrie outF.entArr
   let preT := optArrToTrie outF.preArr

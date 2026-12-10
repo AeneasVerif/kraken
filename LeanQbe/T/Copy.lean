@@ -160,12 +160,17 @@ def copy {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     match op.copyLet next with
     | .elim res => copy next (k res)
     | .emit op' next' wrap => .let_ op' fun xs => copy next' (k (wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => copy (next + 1) (k (CVal.fresh p next))
   | .load t a k =>
     .load t a.cout fun v => copy (next + 1) (k (CVal.fresh v next))
   | .store v a k =>
     .store v.cout a.cout (copy next k)
   | .call f (bs := bs) args k =>
     .call f (tupCOut args) fun xs =>
+      copy (next + bs.length) (k (freshCVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    .callTable tbl idx.cout (tupCOut args) fun xs =>
       copy (next + bs.length) (k (freshCVals bs xs next))
   | .jnz c t e =>
     .jnz c.cout (copy next t) (copy next e)

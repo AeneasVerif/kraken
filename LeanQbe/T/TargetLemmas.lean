@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Target
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Shared Combinators and Framing Lemmas for `LeanQbe.T.Target`
@@ -420,7 +421,52 @@ theorem leaveFn_spec (ft : FrameTarget M f condReads) :
           region (M.getGpr s f.sp) (f.frameSize (nslots + saved.length)) ⋆ G)) post :=
   ft.spec.leaveFn_spec
 
+theorem callIdxReg_disj (ft : FrameTarget M f condReads) : ∀ {r}, f.callIdxReg? = some r →
+    r ∈ f.allocatable ∧ r ∉ f.argRegs ∧ r ∉ f.scratch ∧ r ∉ f.calleeSaved ∧
+    r ∉ f.raRegs ∧ r ≠ f.sp :=
+  ft.spec.callIdxReg_disj
+
+theorem callTable_spec (ft : FrameTarget M f condReads) : ∀ {h k tblName r} {idx : BitVec 32}
+    {s G post},
+    f.callIdxReg? = some r →
+    (f.callTable tblName r).IsInfixAt (M.prog h) k →
+    AbiGprHolds (M.getGpr s r) i32 idx →
+    (M.mem s =⋆ region (M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes) f.raBytes ⋆ G) →
+    (∀ s', M.getGpr s' f.sp = M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes →
+      M.Frame condReads s s' (f.sp :: f.raRegs ++ f.scratch) [] FlagMask.all →
+      ft.raReg s' (M.addrOf h (k + (f.callTable tblName r).length)) →
+      (M.mem s' =⋆
+        ft.RetAddr (M.getGpr s' f.sp) (M.addrOf h (k + (f.callTable tblName r).length)) ⋆ G) →
+      Eventually (M.step h) post
+        (M.mkState s' (M.ofBits
+          (M.addrBits (M.labelAddr h tblName) +
+            BitVec.ofNat 64 (f.tableStride * idx.toNat))))) →
+    M.Run h k s post :=
+  ft.spec.callTable_spec
+
+theorem roAddr_spec (ft : FrameTarget M f condReads) : ∀ {fn h k rd sym s post},
+    f.roAddr? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
+    M.FallsTo condReads h k (fn rd sym) (rd :: f.scratch) [] FlagMask.none s
+      (fun s' => M.getGpr s' rd = M.addrBits (M.labelAddr h sym) ∧ M.mem s' = M.mem s) post :=
+  ft.spec.roAddr_spec
+
 end FrameTarget
+
+theorem Target.TablesOk.mono {T : Target} {h : T.mach.Host} {t₁ t₂ : List CallTable}
+    (ht : T.TablesOk h t₂) (hsub : ∀ tbl ∈ t₁, tbl ∈ t₂) : T.TablesOk h t₁ :=
+  fun tbl hmem => ht tbl (hsub tbl hmem)
+
+theorem Target.FnSpecRo_empty_iff (T : Target) {h : T.mach.Host} {sym : Sym} {as bs : List Ty}
+    {spec : Spec as bs} {n nX : Nat} :
+    T.FnSpecRo h RoState.empty sym spec n nX ↔ T.FnSpec h sym spec n nX := by
+  have hemp : ∀ (R : Mem 64 → Prop), (Eq (∅ : Mem 64) ⋆ R) = R := fun R => by
+    rw [eq_empty_eq_emp]; exact Std.ExtHashMap.emp_sep R
+  constructor
+  · intro hf args m Q X hspec s ra R hargs hra hsp hmem
+    have h1 := hf args m Q X hspec s ra R hargs hra hsp (by simpa [RoState.empty, hemp] using hmem)
+    simpa [RoState.empty, hemp] using h1
+  · intro hf
+    exact Target.FnSpecRo.of_fnSpec T hf
 
 /-! ## 3. Shared BitVec Flag Bridges (`sub` zero, carry/no-borrow, and signed `(N != V)`) -/
 

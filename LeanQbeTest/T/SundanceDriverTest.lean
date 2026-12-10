@@ -294,6 +294,102 @@ private def buildScpr (verdict : UInt32) (probBA payBA : ByteArray)
   for i in [0:payBA.size] do out := out.set! (payOff + i) (payBA.get! i)
   return out
 
+/-- Pack `(origProbBA, scprBA)` into the `"GSCP"` (`0x50435347`) envelope expected by
+`sundance_certify_scpr_for_prob` so `drv_gate_scpr_core`'s `PROB` boundary gate can be tested
+directly across all 3 execution lanes. -/
+private def buildGscp (origProbBA scprBA : ByteArray) : ByteArray := Id.run do
+  let scprOff := align8 (16 + origProbBA.size)
+  let tot := scprOff + scprBA.size
+  let mut out := ByteArray.mk (Array.replicate tot 0)
+  out := wrU32 out 0  0x50435347
+  out := wrU32 out 4  origProbBA.size.toUInt32
+  out := wrU32 out 8  scprOff.toUInt32
+  out := wrU32 out 12 scprBA.size.toUInt32
+  for i in [0:origProbBA.size] do out := out.set! (16 + i) (origProbBA.get! i)
+  for i in [0:scprBA.size] do out := out.set! (scprOff + i) (scprBA.get! i)
+  return out
+
+/-- Forge a `PROB` binary from `origProb` by appending a `BOOL_FALSE` node and either appending it
+to `PROB.ASSERTS` (`mode = 0`), overwriting `PROB.ASSERTS[0]` (`mode = 1`), or appending it to
+`PROB.LEMMAS` (`mode = 2`). Returns `(forgedProb, falseTid, slotIdx)`. -/
+private def forgeProbInjectFalse (orig : ByteArray) (mode : Nat) :
+    ByteArray × UInt32 × UInt32 := Id.run do
+  let ns  := (rdU32 orig 8).toNat
+  let nsy := (rdU32 orig 12).toNat
+  let nn  := (rdU32 orig 16).toNat
+  let np  := (rdU32 orig 20).toNat
+  let nl  := (rdU32 orig 24).toNat
+  let na  := (rdU32 orig 28).toNat
+  let nlm := (rdU32 orig 32).toNat
+  let ndt := (rdU32 orig 36).toNat
+  let mut boolSid : UInt32 := 0
+  for s in [0:ns] do
+    if rdU32 orig (64 + s * 16 + 4) == 0 then boolSid := s.toUInt32
+  let oSyo := align8 (64 + ns * 16)
+  let oNo  := align8 (oSyo + nsy * 16)
+  let oPo  := align8 (oNo + nn * 16)
+  let oLo  := align8 (oPo + np * 4)
+  let oAo  := align8 (oLo + nl * 8)
+  let oLmo := align8 (oAo + na * 4)
+  let oDto := align8 (oLmo + nlm * 4)
+  let eNn  := nn + 1
+  let eNa  := if mode == 0 then na + 1 else na
+  let eNlm := if mode == 2 then nlm + 1 else nlm
+  let eSyo := oSyo
+  let eNo  := oNo
+  let ePo  := align8 (eNo + eNn * 16)
+  let eLo  := align8 (ePo + np * 4)
+  let eAo  := align8 (eLo + nl * 8)
+  let eLmo := align8 (eAo + eNa * 4)
+  let eDto := align8 (eLmo + eNlm * 4)
+  let eTot := align8 (eDto + ndt * 4)
+  let mut out := ByteArray.mk (Array.replicate eTot 0)
+  for i in [0:64] do out := out.set! i (orig.get! i)
+  out := wrU32 out 16 eNn.toUInt32
+  out := wrU32 out 28 eNa.toUInt32
+  out := wrU32 out 32 eNlm.toUInt32
+  out := wrU32 out 40 eTot.toUInt32
+  for i in [0:(ns * 16)]  do out := out.set! (64 + i)   (orig.get! (64 + i))
+  for i in [0:(nsy * 16)] do out := out.set! (eSyo + i) (orig.get! (oSyo + i))
+  for i in [0:(nn * 16)]  do out := out.set! (eNo + i)  (orig.get! (oNo + i))
+  -- Append `BOOL_FALSE` (`op = 0x0003`, `ar = 0 = INLINE0`, `a0 = 0`, `a1 = 0`, `sort = boolSid`)
+  let fnOff := eNo + nn * 16
+  out := wrU32 out (fnOff + 8) 0x0003
+  out := wrU32 out (fnOff + 12) boolSid
+  for i in [0:(np * 4)]   do out := out.set! (ePo + i)  (orig.get! (oPo + i))
+  for i in [0:(nl * 8)]   do out := out.set! (eLo + i)  (orig.get! (oLo + i))
+  for i in [0:(na * 4)]   do out := out.set! (eAo + i)  (orig.get! (oAo + i))
+  for i in [0:(nlm * 4)]  do out := out.set! (eLmo + i) (orig.get! (oLmo + i))
+  for i in [0:(ndt * 4)]  do out := out.set! (eDto + i) (orig.get! (oDto + i))
+  let falseTid : UInt32 := nn.toUInt32
+  let slot : UInt32 :=
+    if mode == 0 then na.toUInt32
+    else if mode == 1 then 0
+    else nlm.toUInt32
+  if mode == 0 then
+    out := wrU32 out (eAo + na * 4) falseTid
+  else if mode == 1 then
+    out := wrU32 out eAo falseTid
+  else
+    out := wrU32 out (eLmo + nlm * 4) falseTid
+  return (out, falseTid, slot)
+
+/-- Build a minimal 1-step `CPCP` cert (`ASSUME = 0x0001` or `LEMMA = 0x0002`) concluding
+`falseTid` from `slot`. -/
+private def buildSingleRefCert (opc falseTid slot : UInt32) : ByteArray := Id.run do
+  let mut c := ByteArray.mk (Array.replicate 88 0)
+  c := wrU32 c 0  0x50435043
+  c := wrU32 c 4  1
+  c := wrU32 c 28 1
+  c := wrU32 c 32 5
+  c := wrU32 c 40 4096
+  c := wrU32 c 64 opc
+  c := wrU32 c 68 falseTid
+  c := wrU32 c 72 0
+  c := wrU32 c 76 1
+  c := wrU32 c 80 slot
+  return c
+
 private def extractCertSteps (cert : ByteArray) : Option (Array (UInt32 × UInt32)) := do
   if cert.size < 64 || rdU32 cert 0 != 0x50435043 || rdU32 cert 4 != 1 then failure
   let nSteps := (rdU32 cert 28).toNat
@@ -436,6 +532,8 @@ private def unifiedDriverC : String :=
   "uint64_t,uint64_t);\n" ++
   "extern uint64_t sundance_certify_scpr_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
   "uint64_t,uint64_t);\n" ++
+  "extern uint64_t sundance_certify_scpr_for_prob(uint64_t,uint64_t,uint64_t,uint64_t," ++
+  "uint64_t,uint64_t);\n" ++
   "extern uint64_t sundance_validate_model_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
   "uint64_t,uint64_t);\n" ++
   "extern uint64_t cpc_check_sundance_core_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
@@ -485,6 +583,9 @@ private def unifiedDriverC : String :=
   "(uint64_t)(uintptr_t)wb, (uint64_t)wcap);\n" ++
   "  else if (strcmp(mode, \"gate\") == 0)\n" ++
   "    rc = sundance_certify_scpr_bytes((uint64_t)(uintptr_t)ib, (uint64_t)ilen, " ++
+  "(uint64_t)(uintptr_t)ob, (uint64_t)ocap, (uint64_t)(uintptr_t)wb, (uint64_t)wcap);\n" ++
+  "  else if (strcmp(mode, \"gate_prob\") == 0)\n" ++
+  "    rc = sundance_certify_scpr_for_prob((uint64_t)(uintptr_t)ib, (uint64_t)ilen, " ++
   "(uint64_t)(uintptr_t)ob, (uint64_t)ocap, (uint64_t)(uintptr_t)wb, (uint64_t)wcap);\n" ++
   "  if (argc >= 8 && ocap >= 64) {\n" ++
   "    size_t pe = rd32(ob, 40) ? (size_t)rd32(ob, 36) + (size_t)rd32(ob, 40) : 64;\n" ++
@@ -1015,6 +1116,47 @@ private def runSuiteIncrementalAndAdversarial (H : TestHarness)
   unless rcForg == 0 && bForg.verdict == 0 && (bForg.flags &&& 4) != 0 do
     throwError "adv_forged_unsat_on_sat: failed to reject forged cert!"
   verifyCert3Lanes H "adv_forged_lra_on_sat_chk" bLiraSat.probBA bLraU.certBA 0
+
+  -- 6b'. Audit R64 `P1-1` regression: forged extra/mutated `PROB.ASSERTS` & `PROB.LEMMAS` with a
+  --      CheckCoreExt-valid CPCP proof for the forged `PROB` MUST be rejected by
+  --      `drv_gate_scpr_core` (`sundance_certify_scpr_for_prob`) across ALL 3 LANES!
+  let validGscp := buildGscp bPropUnsat.probBA
+    (buildScpr 20 bPropUnsat.probBA bPropUnsat.certBA bPropUnsat.nCertSteps)
+  let (rcOkG, _, bOkG) ← run3LaneParity H "gscp_valid_unsat" "gate_prob"
+    "sundance_certify_scpr_for_prob" validGscp 16384 262144 true
+  unless rcOkG == 20 && bOkG.verdict == 20 && bOkG.checkRc == 1 && (bOkG.flags &&& 1) != 0 do
+    throwError "gscp_valid_unsat: valid SCPR rejected!"
+
+  let (fProbAdd, fTidAdd, fSlotAdd) := forgeProbInjectFalse bPropSat.probBA 0
+  let fCertAdd := buildSingleRefCert 0x0001 fTidAdd fSlotAdd
+  -- Confirm the forged (PROB, CERT) passes CheckCoreExt in isolation (proving the attack vector!)
+  verifyCert3Lanes H "adv_forged_extra_assert_chk" fProbAdd fCertAdd 1
+  let (rcAdd, _, bAdd) ← run3LaneParity H "adv_forged_extra_assert" "gate_prob"
+    "sundance_certify_scpr_for_prob"
+    (buildGscp bPropSat.probBA (buildScpr 20 fProbAdd fCertAdd 1)) 16384 262144 true
+  unless rcAdd == 0 && bAdd.verdict == 0 && bAdd.checkRc == 0 &&
+         (bAdd.flags &&& 4) != 0 && bAdd.certBA.isEmpty && bAdd.probBA == bPropSat.probBA do
+    throwError "adv_forged_extra_assert: drv_gate_scpr_core failed to reject injected PROB.ASSERTS!"
+
+  let (fProbMut, fTidMut, fSlotMut) := forgeProbInjectFalse bPropSat.probBA 1
+  let fCertMut := buildSingleRefCert 0x0001 fTidMut fSlotMut
+  verifyCert3Lanes H "adv_forged_mut_assert_chk" fProbMut fCertMut 1
+  let (rcMut, _, bMut) ← run3LaneParity H "adv_forged_mut_assert" "gate_prob"
+    "sundance_certify_scpr_for_prob"
+    (buildGscp bPropSat.probBA (buildScpr 20 fProbMut fCertMut 1)) 16384 262144 true
+  unless rcMut == 0 && bMut.verdict == 0 && bMut.checkRc == 0 &&
+         (bMut.flags &&& 4) != 0 && bMut.certBA.isEmpty && bMut.probBA == bPropSat.probBA do
+    throwError "adv_forged_mut_assert: drv_gate_scpr_core failed to reject mutated PROB.ASSERTS!"
+
+  let (fProbLem, fTidLem, fSlotLem) := forgeProbInjectFalse bPropSat.probBA 2
+  let fCertLem := buildSingleRefCert 0x0002 fTidLem fSlotLem
+  verifyCert3Lanes H "adv_forged_extra_lemma_chk" fProbLem fCertLem 1
+  let (rcLem, _, bLem) ← run3LaneParity H "adv_forged_extra_lemma" "gate_prob"
+    "sundance_certify_scpr_for_prob"
+    (buildGscp bPropSat.probBA (buildScpr 20 fProbLem fCertLem 1)) 16384 262144 true
+  unless rcLem == 0 && bLem.verdict == 0 && bLem.checkRc == 0 &&
+         (bLem.flags &&& 4) != 0 && bLem.certBA.isEmpty && bLem.probBA == bPropSat.probBA do
+    throwError "adv_forged_extra_lemma: drv_gate_scpr_core failed to reject injected PROB.LEMMAS!"
 
   -- 6c. Adversarial SAT model corruption across `SATM`, `LRMD`, `UFMD` (congruence violation), and
   --     `DTMD` (cyclic constructor occurs-check) -> MUST degrade to `0` (`MODEL_FAILCLOSE` = 8)!

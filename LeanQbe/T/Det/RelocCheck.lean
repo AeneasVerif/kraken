@@ -238,6 +238,22 @@ def checkAllScalArgs (nv : Nat) (env : Trie VarInfo) :
       | some vi => vi.kind.isScal && checkAllScalArgs nv env as
       | none => false
 
+/-- Pointwise join of two `RKind` lists of equal length (returns `none` on mismatch). -/
+def joinRKindLists : List RKind → List RKind → Option (List RKind)
+  | [], [] => some []
+  | k₁ :: ks₁, k₂ :: ks₂ =>
+      match k₁.join k₂, joinRKindLists ks₁ ks₂ with
+      | some k, some ks => some (k :: ks)
+      | _, _ => none
+  | _, _ => none
+
+/-- Pointwise subtyping check `ks₁ ≤ ks₂` at IR types `ts` under `cfg` (with fast `==` path). -/
+def rkindListLe (cfg : RelocCfg) : List Ty → List RKind → List RKind → Bool
+  | [], [], [] => true
+  | t :: ts, k₁ :: ks₁, k₂ :: ks₂ =>
+      (k₁ == k₂ || k₁.le cfg t k₂) && rkindListLe cfg ts ks₁ ks₂
+  | _, _, _ => false
+
 /-- Maximum natural-number offset allowed for a `hdr r` pointer (`max relocSlack sd.size`). -/
 def maxHdrOff (cfg : RelocCfg) (r : RegionId) : Nat :=
   match cfg.struct? r with
@@ -565,7 +581,7 @@ def checkCmpBits (cfg : RelocCfg) (n : Nat) (o : CmpOp)
 /-- Compute resulting `VarInfo`s for a deterministic `OpCode` applied to operands `args`. -/
 def checkOpCode (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) :
     {sig rs : List Ty} → OpCode sig rs → Tup (Arg K) sig → Option (List VarInfo)
-  | _, _, .copy t, (a, ()) =>
+  | _, _, .copy t, (a, ()) | _, _, .declassify t, (a, ()) =>
       (argInfo nv env t a).map fun vi => [vi]
   | _, _, .prefetch _, (a, ()) =>
       (argInfo nv env i64 a).map fun _ => []
@@ -822,6 +838,31 @@ abbrev BlockHints := Trie (List RKind)
 /-- Callee relocation signature lookup function. -/
 abbrev SigLookup := Sym → Option RelocSig
 
+/-- Infer a joined return-kind list across all `targets` of a `.callTable` (`[]` defaults to
+`.scal .any` per return type; independent of `cfg` so region extension preserves it). -/
+def inferCallTableRetKinds (sigs : SigLookup) (bs : List Ty) : List Sym → Option (List RKind)
+  | [] => some (bs.map fun _ => .scal .any)
+  | [f] =>
+      match sigs f with
+      | some sig => if sig.retKinds.length == bs.length then some sig.retKinds else none
+      | none => none
+  | f :: rest =>
+      match sigs f, inferCallTableRetKinds sigs bs rest with
+      | some sig, some rks =>
+          if sig.retKinds.length == bs.length then joinRKindLists sig.retKinds rks else none
+      | _, _ => none
+
+/-- Check that a single `.callTable` target `f` has a signature in `sigs`, matches `(as, bs)`,
+accepts `args` via `checkArgSubtypes`, and returns kinds subsumed by `retKs`. -/
+def checkCallTableTarget (cfg : RelocCfg) (sigs : SigLookup) (nv : Nat) (env : Trie VarInfo)
+    {as : List Ty} (bs : List Ty) (args : Tup (Arg K) as) (retKs : List RKind) (f : Sym) : Bool :=
+  match sigs f with
+  | some sig =>
+      sig.argKinds.length == as.length && sig.retKinds.length == bs.length &&
+      checkArgSubtypes cfg nv env args sig.argKinds &&
+      rkindListLe cfg bs sig.retKinds retKs
+  | none => false
+
 /-- Concrete association-list signature table for kernel-`rfl` checking. -/
 abbrev SigTable := List (Sym × RelocSig)
 
@@ -956,6 +997,7 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
               (insertVarInfos env nv vis) hid k hdrOnly
           else none
       | none => none
+  | .roAddr _ _ => none
   | .load t a k =>
       match argInfo nv env i64 a with
       | some ai =>
@@ -988,6 +1030,20 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
              checkArgSubtypes cfg nv env args sig.argKinds then
             relocCheckFlatAux cfg sigs hints retKinds ls (nv + bs.length)
               (insertRKinds env nv sig.retKinds) hid k hdrOnly
+          else none
+      | none => none
+  | .callTable tbl bs idx args k =>
+      match argInfo nv env i32 idx with
+      | some ii =>
+          if ii.kind.isScal then
+            match inferCallTableRetKinds sigs bs tbl.targets with
+            | some retKs =>
+                if retKs.length == bs.length &&
+                   tbl.targets.all (checkCallTableTarget cfg sigs nv env bs args retKs) then
+                  relocCheckFlatAux cfg sigs hints retKinds ls (nv + bs.length)
+                    (insertRKinds env nv retKs) hid k hdrOnly
+                else none
+            | none => none
           else none
       | none => none
   | .jnz c t e =>
@@ -1134,6 +1190,7 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
         rw [hdet, Bool.true_and]
         exact relocCheckFlatAux_opsDet k h
       · cases h
+  | .roAddr _ _, h => by cases h
   | .load _ a k, h => by
       dsimp only [relocCheckFlatAux] at h
       peel_det h <;> exact relocCheckFlatAux_opsDet k h
@@ -1144,6 +1201,15 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
       dsimp only [relocCheckFlatAux] at h
       peel_det h
       exact relocCheckFlatAux_opsDet k h
+  | .callTable _ _ _ _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => ii hii
+      split at h
+      · peel1 h => retKs hret
+        split at h
+        · exact relocCheckFlatAux_opsDet k h
+        · cases h
+      · cases h
   | .jnz c t e, h => by
       dsimp only [relocCheckFlatAux] at h
       peel1 h => ci hci

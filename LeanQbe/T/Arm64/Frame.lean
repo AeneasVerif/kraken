@@ -399,8 +399,34 @@ def armJmpRegIns : Reg → List Instr
 def armJmpReg (r : Reg) : List Directive :=
   emitClean (armJmpRegIns r)
 
+/-- PC-relative symbol address `adr xd, sym` (`±1 MiB`). -/
+abbrev armAdrI (d : XReg) (sym : Sym) : Instr :=
+  armInsI (.ADR (zr d .W64) (.label sym))
+
+/-- PC-relative symbol address `adr xd, sym` (`±1 MiB`). -/
+def armAdr (d : XReg) (sym : Sym) : Directive :=
+  .instr (armAdrI d sym)
+
+/-- Indirect jump-table call sequence `[adr x16, tbl; add x16, x16, xr, lsl #2; blr x16]`
+(no-op for unallocatable `.SP`). -/
+def armCallTableIns (tblName : Sym) : Reg → List Instr
+  | .reg x =>
+    [ armAdrI .X16 tblName
+    , armInsI (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+        { reg := zr x .W64, amount := 2, shift := .LSL })
+    , armInsI (.BLR (zr .X16 .W64)) ]
+  | .SP => []
+
+/-- Indirect jump-table call sequence `adr x16, tbl; add x16, x16, r, lsl #2; blr x16`. -/
+def armCallTable (tblName : Sym) (r : Reg) : List Directive :=
+  emitClean (armCallTableIns tblName r)
+
+/-- Executable `.text` 4-byte trampoline table `.label tbl.name; b f₀; b f₁; …`. -/
+def armEmitTable (tbl : CallTable) : List Directive :=
+  .label tbl.name :: emitClean (tbl.targets.map armJmpI)
+
 /-- AAPCS64 Arm64 `FrameIsa` instance (`allocatable`: `x0..x15`, `calleeSaved`: `x19..x29`,
-`scratch`: `x16..x17`, `raRegs`: `[x30]`, `argRegs`/`retRegs`: `x0..x7`). -/
+`scratch`: `x16..x17`, `raRegs`: `[x30]`, `argRegs`/`retRegs`: `x0..x7`, `callIdxReg?`: `x9`). -/
 @[reducible] def armFrame : FrameIsa Reg Directive where
   label := .label
   sp := .SP
@@ -430,6 +456,11 @@ def armJmpReg (r : Reg) : List Directive :=
   exitJmp sym := emitClean [armJmpI sym]
   ret := emitClean [armRetI]
   leafZeroFrame := true
+  callIdxReg? := some (.reg .X9)
+  tableStride := 4
+  callTable := armCallTable
+  emitTable := armEmitTable
+  roAddr? := some (fun rd sym => armSymAddrReg sym rd)
 
 /-- AAPCS64 Arm64 frame predicates (`Prop`-valued invariants, zero `*Lemmas*` imports). -/
 @[reducible] def armFramePreds : FramePreds armMach where

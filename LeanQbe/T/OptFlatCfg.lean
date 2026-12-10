@@ -40,6 +40,9 @@ mutual
       (addArgKeys (levelArgs b op.args) s, .letNode true kt)
     else
       (s, .letNode false kt)
+  | .roAddr _ k =>
+    let (s, kt) := liveVarsFlat dropLets dropLoads (b + 1) k
+    (s, .node1 kt)
   | .load _ a k =>
     let (s, kt) := liveVarsFlat dropLets dropLoads (b + 1) k
     if !dropLoads || (s.find? b).isSome then
@@ -52,6 +55,9 @@ mutual
   | .call _ bs args k =>
     let (s, kt) := liveVarsFlat dropLets dropLoads (b + bs.length) k
     (addArgKeys (levelArgs b args) s, .node1 kt)
+  | .callTable _ bs idx args k =>
+    let (s, kt) := liveVarsFlat dropLets dropLoads (b + bs.length) k
+    (addArgKey (levelArg b idx) (addArgKeys (levelArgs b args) s), .node1 kt)
   | .jnz c t e =>
     let (st, ktt) := liveVarsFlat dropLets dropLoads b t
     let (se, kte) := liveVarsFlat dropLets dropLoads b e
@@ -89,6 +95,11 @@ mutual
     | .letNode false kt' =>
       dceSweepFlat kt' k (inD + ts.length) (insertTupEnv inD inE (noneTup ts)) outD
     | _ => .hlt
+  | .roAddr sym k, inD, inE, outD =>
+    match kt with
+    | .node1 kt' =>
+      .roAddr sym (dceSweepFlat kt' k (inD + 1) (inE.insert inD ⟨i64, some outD⟩) (outD + 1))
+    | _ => .hlt
   | .load t a k, inD, inE, outD =>
     match kt with
     | .letNode true kt' =>
@@ -110,6 +121,15 @@ mutual
       let args' := idxArgs outD (argsSweep (resolveEnvArgs inD inE args))
       let wrapped := someTup bs (Tup.levels bs outD)
       .call f bs args'
+        (dceSweepFlat kt' k (inD + bs.length) (insertTupEnv inD inE wrapped) (outD + bs.length))
+    | _ => .hlt
+  | .callTable tbl bs idx args k, inD, inE, outD =>
+    match kt with
+    | .node1 kt' =>
+      let idx' := idxArg outD (argSweep (resolveEnvArg inD inE idx))
+      let args' := idxArgs outD (argsSweep (resolveEnvArgs inD inE args))
+      let wrapped := someTup bs (Tup.levels bs outD)
+      .callTable tbl bs idx' args'
         (dceSweepFlat kt' k (inD + bs.length) (insertTupEnv inD inE wrapped) (outD + bs.length))
     | _ => .hlt
   | .jnz c t e, inD, inE, outD =>
@@ -187,6 +207,9 @@ plan, mirroring `DceParam.liveVarsP`. -/
       (addArgKeys (levelArgs b op.args) s, .letNode true kt, ok)
     else
       (s, .letNode false kt, ok)
+  | .roAddr _ k =>
+    let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + 1) inLD inLE k
+    (s, .node1 kt, ok)
   | .load _ a k =>
     let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + 1) inLD inLE k
     if !dropLoads || (s.find? b).isSome then
@@ -199,6 +222,9 @@ plan, mirroring `DceParam.liveVarsP`. -/
   | .call _ bs args k =>
     let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + bs.length) inLD inLE k
     (addArgKeys (levelArgs b args) s, .node1 kt, ok)
+  | .callTable _ bs idx args k =>
+    let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + bs.length) inLD inLE k
+    (addArgKey (levelArg b idx) (addArgKeys (levelArgs b args) s), .node1 kt, ok)
   | .jnz c t e =>
     let (st, ktt, okt) := liveVarsPFlat dropLets dropLoads g.subT b inLD inLE t
     let (se, kte, oke) := liveVarsPFlat dropLets dropLoads g.subE b inLD inLE e
@@ -248,6 +274,13 @@ mutual
       dceSweepPFlat kt' k (inVD + ts.length) (insertTupEnv inVD inVE (noneTup ts))
         inLD inLE outVD outLD
     | _ => .hlt
+  | .roAddr sym k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    match kt with
+    | .node1 kt' =>
+      .roAddr sym
+        (dceSweepPFlat kt' k (inVD + 1) (inVE.insert inVD ⟨i64, some outVD⟩)
+          inLD inLE (outVD + 1) outLD)
+    | _ => .hlt
   | .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
     match kt with
     | .letNode true kt' =>
@@ -271,6 +304,16 @@ mutual
       let args' := idxArgs outVD (argsSweep (resolveEnvArgs inVD inVE args))
       let wrapped := someTup bs (Tup.levels bs outVD)
       .call f bs args'
+        (dceSweepPFlat kt' k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
+          inLD inLE (outVD + bs.length) outLD)
+    | _ => .hlt
+  | .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    match kt with
+    | .node1 kt' =>
+      let idx' := idxArg outVD (argSweep (resolveEnvArg inVD inVE idx))
+      let args' := idxArgs outVD (argsSweep (resolveEnvArgs inVD inVE args))
+      let wrapped := someTup bs (Tup.levels bs outVD)
+      .callTable tbl bs idx' args'
         (dceSweepPFlat kt' k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
           inLD inLE (outVD + bs.length) outLD)
     | _ => .hlt
@@ -868,9 +911,11 @@ termination_by structural tf
     Nat → Nat → Nat → Trie ((ts : List Ty) × JLabel KL ts) → {rs : List Ty} → TFlat rs → Bool
   | 0, _, _, _, _, _ => false
   | fuel + 1, bId, inLD, inLE, _, .let_ _ k => noTagJumpFlat fuel bId inLD inLE k
+  | fuel + 1, bId, inLD, inLE, _, .roAddr _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .load _ _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .store _ _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .call _ _ _ k => noTagJumpFlat fuel bId inLD inLE k
+  | fuel + 1, bId, inLD, inLE, _, .callTable _ _ _ _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .jnz _ t e =>
     noTagJumpFlat fuel bId inLD inLE t && noTagJumpFlat fuel bId inLD inLE e
   | _ + 1, bId, inLD, inLE, _, .jump (ts := ts) j _ =>
@@ -885,9 +930,11 @@ termination_by structural tf
 @[expose] def noGroupFlat : Nat → {rs : List Ty} → TFlat rs → Bool
   | 0, _, _ => false
   | fuel + 1, _, .let_ _ k => noGroupFlat fuel k
+  | fuel + 1, _, .roAddr _ k => noGroupFlat fuel k
   | fuel + 1, _, .load _ _ k => noGroupFlat fuel k
   | fuel + 1, _, .store _ _ k => noGroupFlat fuel k
   | fuel + 1, _, .call _ _ _ k => noGroupFlat fuel k
+  | fuel + 1, _, .callTable _ _ _ _ k => noGroupFlat fuel k
   | fuel + 1, _, .jnz _ t e => noGroupFlat fuel t && noGroupFlat fuel e
   | _ + 1, _, .jump _ _ | _ + 1, _, .ret _ | _ + 1, _, .exit _ _ | _ + 1, _, .hlt => true
   | _ + 1, _, .group _ _ => false
@@ -923,6 +970,10 @@ termination_by structural tf
   | fuel + 1, inVD, inVE, inLD, inLE, outVD, .store _ _ k =>
     hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD k
   | fuel + 1, inVD, inVE, inLD, inLE, outVD, .call _ bs _ k =>
+    let wrapped := dummyIVals (V := K) bs outVD
+    hasShortCandFlat bId b0 inVD0 inVE0 fuel
+      (inVD + bs.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + bs.length) k
+  | fuel + 1, inVD, inVE, inLD, inLE, outVD, .callTable _ bs _ _ k =>
     let wrapped := dummyIVals (V := K) bs outVD
     hasShortCandFlat bId b0 inVD0 inVE0 fuel
       (inVD + bs.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + bs.length) k
@@ -964,6 +1015,10 @@ termination_by structural tf
     .let_ ⟨op.code, idxArgs outVD (tupIOut args')⟩
       (ifOptShortFlat bId b0 inVD0 inVE0 fuel k
         (inVD + ts.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + ts.length) outLD)
+  | fuel + 1, .roAddr sym k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let inVE' := inVE.insert inVD ⟨i64, (.var outVD, .var outVD)⟩
+    .roAddr sym
+      (ifOptShortFlat bId b0 inVD0 inVE0 fuel k (inVD + 1) inVE' inLD inLE (outVD + 1) outLD)
   | fuel + 1, .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let a' := iout (resolveEnvArg inVD inVE a)
     let inVE' := inVE.insert inVD ⟨t, (.var outVD, .var outVD)⟩
@@ -978,6 +1033,13 @@ termination_by structural tf
     let args' := resolveEnvArgs inVD inVE args
     let wrapped := freshIVals bs (Tup.levels bs outVD) outVD
     .call f bs (idxArgs outVD (tupIOut args'))
+      (ifOptShortFlat bId b0 inVD0 inVE0 fuel k
+        (inVD + bs.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + bs.length) outLD)
+  | fuel + 1, .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let idx' := iout (resolveEnvArg inVD inVE idx)
+    let args' := resolveEnvArgs inVD inVE args
+    let wrapped := freshIVals bs (Tup.levels bs outVD) outVD
+    .callTable tbl bs (idxArg outVD idx') (idxArgs outVD (tupIOut args'))
       (ifOptShortFlat bId b0 inVD0 inVE0 fuel k
         (inVD + bs.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + bs.length) outLD)
   | fuel + 1, .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
@@ -1013,6 +1075,10 @@ mutual
     .let_ ⟨op.code, idxArgs outVD (tupIOut args')⟩
       (ifOptWithFlat bitsOnly depth k (inVD + ts.length) (insertTupEnv inVD inVE wrapped)
         inLD inLE (outVD + ts.length) outLD)
+  | .roAddr sym k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let inVE' := inVE.insert inVD ⟨i64, (.var outVD, .var outVD)⟩
+    .roAddr sym
+      (ifOptWithFlat bitsOnly depth k (inVD + 1) inVE' inLD inLE (outVD + 1) outLD)
   | .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let a' := iout (resolveEnvArg inVD inVE a)
     let inVE' := inVE.insert inVD ⟨t, (.var outVD, .var outVD)⟩
@@ -1027,6 +1093,13 @@ mutual
     let args' := resolveEnvArgs inVD inVE args
     let wrapped := freshIVals bs (Tup.levels bs outVD) outVD
     .call f bs (idxArgs outVD (tupIOut args'))
+      (ifOptWithFlat bitsOnly depth k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
+        inLD inLE (outVD + bs.length) outLD)
+  | .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let idx' := iout (resolveEnvArg inVD inVE idx)
+    let args' := resolveEnvArgs inVD inVE args
+    let wrapped := freshIVals bs (Tup.levels bs outVD) outVD
+    .callTable tbl bs (idxArg outVD idx') (idxArgs outVD (tupIOut args'))
       (ifOptWithFlat bitsOnly depth k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
         inLD inLE (outVD + bs.length) outLD)
   | .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
@@ -1231,6 +1304,9 @@ mutual
         .let_ ⟨code, idxArgs od' margs⟩
           (cmpSinkWithFlat k (inVD + ts.length) (insertTupEnv inVD inVE wrapped)
             (od' + ts.length) mat')
+  | .roAddr sym k, inVD, inVE, outVD, mat =>
+    let inVE' := inVE.insert inVD ⟨i64, .val (.var outVD) inVD⟩
+    .roAddr sym (cmpSinkWithFlat k (inVD + 1) inVE' (outVD + 1) mat)
   | .load t a k, inVD, inVE, outVD, mat =>
     matArgFlat outVD mat (resolveEnvArg inVD inVE a) fun od' mat' a' =>
       let inVE' := inVE.insert inVD ⟨t, .val (.var od') inVD⟩
@@ -1243,6 +1319,13 @@ mutual
     matArgsFlat outVD mat (resolveEnvArgs inVD inVE args) fun od' mat' args' =>
       let wrapped := freshSVals bs (Tup.levels bs od') inVD
       .call f bs (idxArgs od' args')
+        (cmpSinkWithFlat k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
+          (od' + bs.length) mat')
+  | .callTable tbl bs idx args k, inVD, inVE, outVD, mat =>
+    matArgFlat outVD mat (resolveEnvArg inVD inVE idx) fun od₁ mat₁ idx' =>
+    matArgsFlat od₁ mat₁ (resolveEnvArgs inVD inVE args) fun od' mat' args' =>
+      let wrapped := freshSVals bs (Tup.levels bs od') inVD
+      .callTable tbl bs (idxArg od' idx') (idxArgs od' args')
         (cmpSinkWithFlat k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
           (od' + bs.length) mat')
   | .jnz c t e, inVD, inVE, outVD, mat =>

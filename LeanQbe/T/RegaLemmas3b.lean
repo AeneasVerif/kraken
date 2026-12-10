@@ -1500,13 +1500,46 @@ public theorem lowerOp_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr
     simp only [hel, ↓reduceIte] at hl
     cases hop with | mk code hargs =>
     rename_i sig args₁ args
-    cases hd : recordDefC T.toIsa.gpr.addrCse st.defs code args with
-    | none => rw [hd] at hl; cases hl
-    | some df =>
-      rw [hd] at hl; simp only [Option.some.injEq, Prod.mk.injEq] at hl
-      rcases hl with ⟨rfl, rfl⟩
-      obtain ⟨w, hrs, rvs, hP, hdef⟩ := recordDefC_elide_ok hA.defs hargs hA.ctx_lt hwp hd
-      exact elide_push (.bits w) hrs (fun _ _ h => by cases h) rvs df rfl rfl hP hdef
+    rcases orElse_eq_some hl with hl | hl
+    · cases hd : recordDefC T.toIsa.gpr.addrCse st.defs code args with
+      | none => rw [hd] at hl; cases hl
+      | some df =>
+        rw [hd] at hl; simp only [Option.some.injEq, Prod.mk.injEq] at hl
+        rcases hl with ⟨rfl, rfl⟩
+        obtain ⟨w, hrs, rvs, hP, hdef⟩ := recordDefC_elide_ok hA.defs hargs hA.ctx_lt hwp hd
+        exact elide_push (.bits w) hrs (fun _ _ h => by cases h) rvs df rfl rfl hP hdef
+    · cases hv : recordDefVec T.toIsa code args with
+      | none => rw [hv] at hl; cases hl
+      | some wc =>
+        rcases wc with ⟨w, c512⟩
+        simp only [hv, Option.some.injEq, Prod.mk.injEq] at hl
+        rcases hl with ⟨rfl, rfl⟩
+        obtain ⟨a, b, hrs, rvs, hw, hP, hdef⟩ := recordDefVec_elide_ok hargs hA.ctx_lt hwp hv
+        subst hrs; rcases rvs with ⟨rv, ⟨⟩⟩
+        have hA1 := hA.bindIns rv hw
+        refine kont (rv, ()) s hP ?_ (hMgrow (rv, ())) hI
+        simpa only [Tup.zip, Tup.levels, List.cons_append, List.nil_append,
+          List.length_cons, List.length_nil] using
+          ({ hA1 with
+             defs := fun x d hx => by
+               dsimp only at hx; rw [Trie.find?_insert] at hx; split at hx
+               · cases hx; subst_vars
+                 simpa only [Tup.zip, Tup.levels, List.cons_append, List.nil_append,
+                   List.length_cons, List.length_nil] using hdef
+               · exact hA1.defs x d hx
+             defs_lt := fun x d hx => by
+               dsimp only at hx; rw [Trie.find?_insert] at hx; split at hx
+               · subst_vars; exact Nat.lt_succ_self _
+               · exact hA1.defs_lt x d hx
+             subZext_ok := fun y m1 c1 hsf => by
+               obtain ⟨hy, hm, hnd, vx, hG, hR, hSg, hSz⟩ := hA1.subZext_ok y m1 c1 hsf
+               refine ⟨hy, hm, fun bd dd => ?_, vx, hG, hR, hSg, hSz⟩
+               dsimp only
+               rw [Trie.find?_insert_ne _ _ (Nat.ne_of_lt (hA.subZext_ok y m1 c1 hsf).1)]
+               exact hnd bd dd } :
+            Agree T (⟨.pair a b, rv, nv⟩ :: G) (nv + 1)
+              { st with defs := st.defs.insert nv (.vecConst w c512),
+                        vecWidths := st.vecWidths.insert nv w } s σ)
   | false =>
   simp only [hel, Bool.false_eq_true, ↓reduceIte] at hl
   rcases orElse_eq_some hl with hmul0 | hl

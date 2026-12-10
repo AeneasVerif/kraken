@@ -110,7 +110,7 @@ theorem instr_nonCall_wf_of_reqSlots (fnMeta : Array (Nat × Nat)) (caller : FnI
     | (rcases hok with ⟨h1, h2⟩; try rcases h2 with ⟨h2, h3⟩; omega)
     | exact hok
 
-private theorem materializeArg_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
+theorem materializeArg_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     {depth scratch : Nat} {t : Ty} {a : Arg K t} {ins : Instr}
     (hmem : ins ∈ (materializeArg depth scratch a).1)
     (hreq : instrReqSlots fnMeta caller.retCount.toNat ins ≤ caller.numSlots.toNat) :
@@ -412,7 +412,8 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     instrWfMeta fnMeta caller ins = true := by
   rcases op with ⟨c, args⟩
   cases c with
-  | copy _ => rcases args with ⟨a, ⟨⟩⟩; exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
+  | copy _ | declassify _ =>
+    rcases args with ⟨a, ⟨⟩⟩; exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
   | add t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
@@ -763,6 +764,8 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     cases hmem
   | ternlog _ _ | fshl _ | fshr _ | cls _ | rbit _ | blend _ _ _ | mkpair _ _ | unpair _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | urem0 _ | srem0 _ =>

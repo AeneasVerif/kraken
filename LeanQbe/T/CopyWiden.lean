@@ -871,10 +871,10 @@ structure FillVec16Spec where
 mutual
 /-- True iff `tf` contains no `.call` or `.exit` nodes. -/
 @[expose] def noCallsBool {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k => noCallsBool k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => noCallsBool k
   | .jnz _ t e => noCallsBool t && noCallsBool e
   | .jump _ _ | .ret _ | .hlt => true
-  | .call .. | .exit .. => false
+  | .call .. | .callTable .. | .exit .. => false
   | .group bs k => noCallsBoolB bs && noCallsBool k
 
 /-- Block-list companion of `noCallsBool`. -/
@@ -1315,10 +1315,14 @@ mutual
   | .let_ op k =>
     .let_ op (copyWidenTFAux cfg (cenv ++ (ZeroPeel.evalConstOp cenv op).toArray)
       (benv ++ (evalBaseOffOp benv op).toArray) k)
+  | .roAddr sym k => .roAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
   | .load t a k => .load t a (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
   | .store v a k => .store v a (copyWidenTFAux cfg cenv benv k)
   | .call f bs args k =>
     .call f bs args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+      (benv ++ (bs.map fun _ => none).toArray) k)
+  | .callTable tbl bs idx args k =>
+    .callTable tbl bs idx args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
       (benv ++ (bs.map fun _ => none).toArray) k)
   | .jnz c t e => .jnz c (copyWidenTFAux cfg cenv benv t) (copyWidenTFAux cfg cenv benv e)
   | .jump j args => .jump j args

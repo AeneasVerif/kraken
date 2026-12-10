@@ -53,7 +53,7 @@ def instrDef0? : Instr → Option Slot
     some d
   | .st1 .. | .st2 .. | .st4 .. | .st8 .. | .st4x .. | .st1x .. | .st8d ..
   | .st8x .. | .st4d .. | .st1d ..
-  | .jmp _ | .jnz .. | .call .. | .ret _ | .trap
+  | .jmp _ | .jnz .. | .call .. | .callTable .. | .ret _ | .trap
   | .jeq .. | .jne .. | .jult .. | .juge ..
   | .jeqI .. | .jneI .. | .jtst .. | .jntst ..
   | .jvgt .. | .jvge .. | .jsgt8 .. | .jslt8 .. =>
@@ -65,9 +65,10 @@ def instrDef1? : Instr → Option Slot
   | .addc _ d1 .. | .subb _ d1 .. | .umulw _ d1 .. | .smulw _ d1 .. => some d1
   | _ => none
 
-/-- Extract `(argBase, retBase)` from `.call`, or `(0, 0)` otherwise. -/
+/-- Extract `(argBase, retBase)` from `.call` / `.callTable`, or `(0, 0)` otherwise. -/
 def instrCallBases : Instr → Slot × Slot
   | .call _ argBase retBase => (argBase, retBase)
+  | .callTable _ _ argBase retBase _ _ => (argBase, retBase)
   | _ => (0, 0)
 
 /-- Extract `resBase` from `.ret`, or `0` otherwise. -/
@@ -137,6 +138,8 @@ def remapSlots (src : Slot → Slot) (d0 d1 argB retB resB : Slot) : Instr → I
   | .jmp tgt => .jmp tgt
   | .jnz c tgt => .jnz (src c) tgt
   | .call fnIdx _ _ => .call fnIdx argB retB
+  | .callTable tblIdx idxSlot _ _ arity retCount =>
+    .callTable tblIdx (src idxSlot) argB retB arity retCount
   | .ret _ => .ret resB
   | .trap => .trap
   | .ld4x _ b i disp m => .ld4x d0 (src b) (src i) disp m
@@ -203,6 +206,8 @@ def slotReqOf (fns : Array FnInfo) (retCount : Nat) : Instr → Nat
     | none => 0
     | some callee =>
       max (argBase.toNat + callee.arity.toNat) (retBase.toNat + callee.retCount.toNat)
+  | .callTable _ idxSlot argBase retBase arity retCount =>
+    max (idxSlot.toNat + 1) (max (argBase.toNat + arity.toNat) (retBase.toNat + retCount.toNat))
   | .ret resBase => resBase.toNat + retCount
 
 /-! ## 2. Trusted Boolean Validator (`checkFnSlotAlloc`) -/
@@ -223,6 +228,7 @@ def checkExtraOperands (fns : Array FnInfo) (fn : FnInfo) (ins : Instr)
     match fns[fnIdx.toNat]? with
     | none => false
     | some callee => checkSliceMap row argBase.toNat callee.arity.toNat argB
+  | .callTable _ _ argBase _ arity _ => checkSliceMap row argBase.toNat arity.toNat argB
   | .ret resBase => checkSliceMap row resBase.toNat fn.retCount.toNat resB
   | _ => true
 
@@ -257,6 +263,12 @@ def checkSuccMap (fns : Array FnInfo) (ns : Nat) (ins : Instr) (row : Array Slot
             else
               let cv := row.getD v 0
               cv' == cv && !(inRange retB.toNat callee.retCount.toNat cv.toNat)
+        | .callTable _ _ _ retBase _ retCount =>
+          if inRange retBase.toNat retCount.toNat v then
+            cv'.toNat == retB.toNat + (v - retBase.toNat)
+          else
+            let cv := row.getD v 0
+            cv' == cv && !(inRange retB.toNat retCount.toNat cv.toNat)
         | _ => cv' == row.getD v 0
 
 /-- Unsigned/equality comparison evaluation (`o < 6`) for constant folding. -/
@@ -577,6 +589,7 @@ def nextOutVC (fns : Array FnInfo) (vc : Array (Option UInt64)) (ins : Instr) :
     match fns[fnIdx.toNat]? with
     | none => vc
     | some callee => clearOptRange retBase.toNat callee.retCount.toNat vc
+  | .callTable _ _ _ retBase _ retCount => clearOptRange retBase.toNat retCount.toNat vc
   | _ =>
     match instrDef1? ins, instrDef0? ins with
     | some sd1, some sd0 =>
@@ -596,6 +609,8 @@ def nextOutVCFast (fns : Array FnInfo) (ns : Nat) (vc : Array (Option UInt64)) (
     else match fns[fnIdx.toNat]? with
       | none => vc
       | some callee => clearOptRange retBase.toNat callee.retCount.toNat vc
+  | .callTable _ _ _ retBase _ retCount =>
+    if vc.isEmpty then vc else clearOptRange retBase.toNat retCount.toNat vc
   | _ =>
     match instrDef1? ins, instrDef0? ins with
     | some sd1, some sd0 =>
@@ -630,6 +645,9 @@ def nextOutPhys (fns : Array FnInfo) (pc : Array (Option UInt64)) (pe : Array (O
     | some callee =>
       let rc := callee.retCount.toNat
       (clearOptRange retB.toNat rc pc, peKillRange retB.toNat rc pe)
+  | .callTable _ _ _ retB _ retCount =>
+    let rc := retCount.toNat
+    (clearOptRange retB.toNat rc pc, peKillRange retB.toNat rc pe)
   | _ =>
     match instrDef1? ins', instrDef0? ins' with
     | some d1, some d0 =>
@@ -666,6 +684,11 @@ def nextOutPhysFast (fns : Array FnInfo) (ns' : Nat) (pc : Array (Option UInt64)
       | some callee =>
         let rc := callee.retCount.toNat
         (clearOptRange retB.toNat rc pc, peKillRange retB.toNat rc pe)
+  | .callTable _ _ _ retB _ retCount =>
+    if pc.isEmpty && pe.isEmpty then (pc, pe)
+    else
+      let rc := retCount.toNat
+      (clearOptRange retB.toNat rc pc, peKillRange retB.toNat rc pe)
   | _ =>
     match instrDef1? ins', instrDef0? ins' with
     | some d1, some d0 =>
@@ -740,6 +763,13 @@ local macro "edgeLiveVarBody(" fns:term "," ins:term "," row:term "," dfPre:term
               let cv := ($row).getD $v 0
               !($dfPre).getD $v false && cv' == cv &&
                 !(inRange ($retB).toNat callee.retCount.toNat cv.toNat)
+        | .callTable _ _ _ retBase _ retCount =>
+          if inRange retBase.toNat retCount.toNat $v then
+            cv'.toNat == ($retB).toNat + ($v - retBase.toNat)
+          else
+            let cv := ($row).getD $v 0
+            !($dfPre).getD $v false && cv' == cv &&
+              !(inRange ($retB).toNat retCount.toNat cv.toNat)
         | _ => !($dfPre).getD $v false && cv' == ($row).getD $v 0)
 
 /-- Single live-variable frame preservation / copy-coalescing check across edge `k -> s`. -/
@@ -1176,6 +1206,7 @@ def nextOutVCSp (fns : Array FnInfo) (vc : Array (Nat × UInt64)) (ins : Instr) 
     match fns[fnIdx.toNat]? with
     | none => vc
     | some callee => spEraseRange vc retBase.toNat callee.retCount.toNat
+  | .callTable _ _ _ retBase _ retCount => spEraseRange vc retBase.toNat retCount.toNat
   | _ =>
     match instrDef1? ins, instrDef0? ins with
     | some sd1, some sd0 => spErase (spErase vc sd0.toNat) sd1.toNat
@@ -1226,6 +1257,9 @@ def computeCopyPropCert (fns : Array FnInfo) (fn fn' : FnInfo) (slice pre : Arra
         | some callee =>
           let rc := callee.retCount.toNat
           (spEraseRange pc0 retB.toNat rc, peKillRangeSp retB.toNat rc pe0)
+      | .callTable _ _ _ retB _ retCount =>
+        let rc := retCount.toNat
+        (spEraseRange pc0 retB.toNat rc, peKillRangeSp retB.toNat rc pe0)
       | _ =>
         match instrDef1? ins', instrDef0? ins' with
         | some d1, some d0 =>
@@ -1324,6 +1358,8 @@ def computeCopyPropCert (fns : Array FnInfo) (fn fn' : FnInfo) (slice pre : Arra
                   | some callee =>
                     let rc := callee.retCount.toNat
                     dfPre.filter fun v => !(inRange retBase.toNat rc v)
+                | .callTable _ _ _ retBase _ retCount =>
+                  dfPre.filter fun v => !(inRange retBase.toNat retCount.toNat v)
                 | _ =>
                   match instrDef1? ins, instrDef0? ins with
                   | some sd1, some sd0 => dfPre.filter fun v => v != sd0.toNat && v != sd1.toNat

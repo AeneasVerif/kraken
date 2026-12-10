@@ -227,6 +227,76 @@ theorem armTarget_toIsa :
         postPair? := some (fun ds => pairDirs (armLayoutDirs ds)) } :=
   rfl
 
+/-- Extract per-table `IsInfixAt` witnesses from a contiguous `tables.flatMap armFrame.emitTable`
+program suffix/slice. -/
+theorem emitTables_infix_of_flatMap {tables : List CallTable} {prog : List Directive}
+    {k₀ : Nat} (hinf : (tables.flatMap armFrame.emitTable).IsInfixAt prog k₀) :
+    ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt prog k := by
+  induction tables generalizing k₀ with
+  | nil => intro _ hm; nomatch hm
+  | cons t₀ ts ih =>
+    intro tbl hm
+    rcases hinf with ⟨rest, hrest⟩
+    simp only [List.flatMap_cons, List.append_assoc] at hrest
+    rcases List.mem_cons.mp hm with rfl | hts
+    · exact ⟨k₀, _, hrest⟩
+    · refine ih (k₀ := k₀ + (armFrame.emitTable t₀).length) ?_ tbl hts
+      refine ⟨rest, ?_⟩
+      rw [← List.drop_drop, ← hrest, List.drop_left]
+
+/-- Discharge `armTarget.TablesOk h tables` on any `Host` with unique labels where each emitted
+4-byte trampoline table `armFrame.emitTable tbl` appears in `h.prog` with 4-byte branch slots. -/
+theorem armEmitTable_tablesOk (h : Host) (hu : armTarget.LabelsUnique h)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k ∧
+      ∀ j < tbl.targets.length, (@Host.layout h).instrSize (k + 1 + j) = 4) :
+    armTarget.TablesOk h tables := by
+  letI := h
+  have hu' : Host.LabelsUnique := fun i j l hi hj => hu i j l hi hj
+  dsimp only [Target.TablesOk]
+  intro tbl hmem i f hget s
+  obtain ⟨k, hinf, hsz⟩ := htbl tbl hmem
+  have hi : i < tbl.targets.length := (List.getElem?_eq_some_iff.mp hget).1
+  have hfi : tbl.targets[i]'hi = f :=
+    Option.some.inj ((List.getElem?_eq_getElem hi).symm.trans hget)
+  have hlenE : (armFrame.emitTable tbl).length = tbl.targets.length + 1 := by
+    simp [armEmitTable, emitClean]
+  have h0 : Host.prog[k]? = some (.label tbl.name) := by
+    simpa [armEmitTable] using List.isInfixAt_iff_getElem?.mp hinf 0 (by rw [hlenE]; omega)
+  have hjProg : ∀ (j : Nat) (hj : j < tbl.targets.length),
+      Host.prog[k + 1 + j]? = some (.instr (armJmpI (tbl.targets[j]'hj))) := fun j hj => by
+    have h1 := List.isInfixAt_iff_getElem?.mp hinf (j + 1) (by rw [hlenE]; omega)
+    rw [show k + (j + 1) = k + 1 + j by omega] at h1
+    simpa [armEmitTable, emitClean] using h1
+  have hwalk : ∀ j ≤ tbl.targets.length,
+      Host.addrOf (k + 1 + j) = Host.addrOf k + Int64.ofNat (4 * j) := by
+    intro j hjle
+    induction j with
+    | zero =>
+      simpa [Kraken.Layout.size, h0] using Host.addrOf_succ h0
+    | succ j' ih =>
+      have hj' : j' < tbl.targets.length := Nat.lt_of_succ_le hjle
+      have hstep := Host.addrOf_succ (hjProg j' hj')
+      rw [Kraken.Layout.size, hjProg j' hj', hsz j' hj'] at hstep
+      rw [show k + 1 + (j' + 1) = (k + 1 + j') + 1 by omega, hstep, ih (Nat.le_of_lt hj')]
+      apply Int64.toBitVec_inj.mp
+      simp only [Int64.toBitVec_add]
+      change (Host.addrOf k).toBitVec + BitVec.ofNat 64 (4 * j') + BitVec.ofNat 64 4 =
+        (Host.addrOf k).toBitVec + BitVec.ofNat 64 (4 * (j' + 1))
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 4 * j' + 4 = 4 * (j' + 1) by omega]
+  have hslot : Int64.ofBitVec ((hostLabel h tbl.name).toBitVec + BitVec.ofNat 64 (4 * i)) =
+      Host.addrOf (k + 1 + i) := by
+    have hlbl : hostLabel h tbl.name = Host.addrOf k :=
+      Host.label!_eq_addrOf_of_unique hu' h0
+    rw [hlbl, hwalk i (Nat.le_of_lt hi)]
+    change Int64.ofBitVec ((Host.addrOf k).toBitVec + (Int64.ofNat (4 * i)).toBitVec) = _
+    rw [← Int64.toBitVec_add, Int64.ofBitVec_toBitVec]
+  rw [hslot]
+  have hiProg : (armFrame.exitJmp f).IsInfixAt Host.prog (k + 1 + i) := by
+    rw [← hfi]; exact List.isInfixAt_singleton.mpr (hjProg i hi)
+  exact arm_frameSpec.exitJmp_spec hiProg fun s' hfr hm =>
+    Eventually.done _ ⟨rfl, hfr, hm⟩
+
 /-! ## 2. Parity Theorems (`armLegalTarget` ↔ `armTarget.toIsa`) & Kernel Checks -/
 
 private theorem arm_w3264_imp (n : Nat) :

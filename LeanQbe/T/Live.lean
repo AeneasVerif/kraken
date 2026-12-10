@@ -146,6 +146,9 @@ def toTreeExpr {rs : List Ty} :
     let (tk, r) := toTreeExpr (k (Tup.levels ts nv)) (nv + ts.length) nl (ip + 1)
       (recordTypes (levelTypes nv ts) tys)
     (.let_ [] ip nv ts op tk, r)
+  | .roAddr _ k, nv, nl, ip, tys =>
+    let (tk, r) := toTreeExpr (k nv) (nv + 1) nl (ip + 1) (tys.insert nv i64)
+    (.let_ [] ip nv [i64] ⟨.copy i64, (.imm 1#64, ())⟩ tk, r)
   | .load t a k, nv, nl, ip, tys =>
     let (tk, r) := toTreeExpr (k nv) (nv + 1) nl (ip + 1) (tys.insert nv t)
     (.load [] ip nv t a tk, r)
@@ -156,6 +159,10 @@ def toTreeExpr {rs : List Ty} :
     let (tk, r) := toTreeExpr (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1)
       (recordTypes (levelTypes nv bs) tys)
     (.call [] ip nv g as bs args tk, r)
+  | .callTable tbl (as := as) (bs := bs) idx args k, nv, nl, ip, tys =>
+    let (tk, r) := toTreeExpr (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1)
+      (recordTypes (levelTypes nv bs) tys)
+    (.call [] ip nv tbl.name (i32 :: as) bs (idx, args) tk, r)
   | .jnz (.imm b) t e, nv, nl, ip, tys =>
     let (tk, r) := if b then toTreeExpr t nv nl (ip + 1) tys else toTreeExpr e nv nl (ip + 1) tys
     (.skip [] ip tk, r)

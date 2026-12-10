@@ -29,6 +29,7 @@ public theorem assumeElim_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (e : Expr Val Cont rs) : ∀ m, wp Γ Q X e m → wp Γ Q X (assumeElim e) m := by
   induction e using Expr.induct with
   | let_ _ _ ih => exact fun m h => Op.wp_mono (fun r => ih r m) h
+  | roAddr _ _ _ => exact fun _ h => False.elim h
   | load _ _ _ ih => exact fun m ⟨v, hv, hk⟩ => ⟨v, hv, ih v m hk⟩
   | store _ _ k ih =>
     intro m ⟨hok, hk⟩; dsimp only [assumeElim]; cases hk' : (assumeElim k).isHlt with
@@ -36,6 +37,9 @@ public theorem assumeElim_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     | true => exact False.elim (by have h := ih _ hk; rwa [Expr.isHlt_true_eq hk'] at h)
   | call _ _ _ ih =>
     exact fun m ⟨P, E, hΓ, hP, hE⟩ => ⟨P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
+  | callTable _ _ _ _ ih =>
+    exact fun m ⟨f, hf, P, E, hΓ, hP, hE⟩ =>
+      ⟨f, hf, P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
   | jnz c t e iht ihe =>
     intro m h; dsimp only [assumeElim, mkJnzAssume]; cases he : (assumeElim e).isHlt with
     | true =>
@@ -62,10 +66,12 @@ public theorem assumeElim_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {e₁ : Expr V₁ L₁ rs} {e₂ : Expr V₂ L₂ rs}
     (hwf : Wf G D e₁ e₂) : Wf G D (assumeElim e₁) (assumeElim e₂) := by
   induction hwf using Wf.induct with
-  | let_ hop _ ih => exact .let_ hop ih | load t ha _ ih => exact .load t ha ih
+  | let_ hop _ ih => exact .let_ hop ih | roAddr sym _ ih => exact .roAddr sym ih
+  | load t ha _ ih => exact .load t ha ih
   | store hv ha _ ih =>
     dsimp only [assumeElim]; rw [ih.isHlt_eq]; split; exact .hlt; exact .store hv ha ih
   | call f hargs _ ih => exact .call f hargs ih
+  | callTable tbl hidx hargs _ ih => exact .callTable tbl hidx hargs ih
   | jnz hc _ _ iht ihe => dsimp only [assumeElim, mkJnzAssume]; rw [iht.isHlt_eq, ihe.isHlt_eq]
                           split; exact iht; split; exact ihe; exact .jnz hc iht ihe
   | jump hj hargs => exact .jump hj hargs | ret hvs => exact .ret hvs
@@ -83,10 +89,14 @@ mutual
 public theorem TFlat.wfCheck_assumeElim {rs : List Ty} :
     {Γ : List Ty} → {Δ : List (List Ty)} → {tf : TFlat rs} →
     tf.wfCheck Γ Δ = true → tf.assumeElim.wfCheck Γ Δ = true
+  | _, _, .roAddr _ k, hwf => TFlat.wfCheck_assumeElim (tf := k) hwf
   | Γ, Δ, .let_ _ k, hwf | Γ, Δ, .load _ _ k, hwf | Γ, Δ, .store _ _ k, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf; dsimp only [TFlat.assumeElim]
     split <;> simp_all [TFlat.wfCheck, TFlat.wfCheck_assumeElim]
   | Γ, Δ, .call f bs args k, hwf => by
+    simp only [TFlat.wfCheck, TFlat.assumeElim, Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, TFlat.wfCheck_assumeElim hwf.2⟩
+  | Γ, Δ, .callTable tbl bs idx args k, hwf => by
     simp only [TFlat.wfCheck, TFlat.assumeElim, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, TFlat.wfCheck_assumeElim hwf.2⟩
   | Γ, Δ, .jnz c t e, hwf => by
@@ -148,6 +158,7 @@ public theorem TFlat.assumeElim_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
           (Op.wp_mono (fun r hr => TFlat.assumeElim_wp k (pushTup r vs) ls m hr) hw))
       · simpa [denote, ha, wp] using
           Op.wp_mono (fun r => TFlat.assumeElim_wp k (pushTup r vs) ls m) hw
+  | .roAddr _ _, _, _, _, hw => False.elim hw
   | .load t a k, vs, ls, m, hw => by
     dsimp only [TFlat.assumeElim, denote] at hw ⊢; cases ha : denoteArg vs a with
     | none => rw [ha] at hw; split; exact hw; simpa [denote, ha] using hw
@@ -169,6 +180,17 @@ public theorem TFlat.assumeElim_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     | none => rw [ha] at hw; exact hw
     | some _ => rw [ha] at hw; obtain ⟨P, E, hΓ, hP, hE⟩ := hw; exact ⟨P, E, hΓ,
         fun r m' hr => TFlat.assumeElim_wp k (pushTup r vs) ls m' (hP r m' hr), hE⟩
+  | .callTable tbl bs idx args k, vs, ls, m, hw => by
+    dsimp only [TFlat.assumeElim, denote] at hw ⊢
+    cases hi : denoteArg vs idx with
+    | none => rw [hi] at hw; exact hw
+    | some _ =>
+      cases ha : denoteArgs vs args with
+      | none => rw [hi, ha] at hw; exact hw
+      | some _ =>
+        rw [hi, ha] at hw; obtain ⟨f, hf, P, E, hΓ, hP, hE⟩ := hw
+        exact ⟨f, hf, P, E, hΓ,
+          fun r m' hr => TFlat.assumeElim_wp k (pushTup r vs) ls m' (hP r m' hr), hE⟩
   | .jnz c t e, vs, ls, m, hw => by
     dsimp only [denote] at hw; cases hc : denoteArg vs c with
     | none => rw [hc] at hw; exact False.elim hw

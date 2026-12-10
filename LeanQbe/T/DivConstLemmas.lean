@@ -1015,6 +1015,7 @@ theorem divConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     intro m hG hD hw; dsimp only [wp, divConst] at hw ⊢
     exact divConstOp_wp hG hop
       (fun r₁ r₂ hr hkr => ih r₁ r₂ m (ctx_val_append (tup_zip_vals_val r₁ r₂ hr) hG) hD hkr) hw
+  | roAddr _ _ _ => intro _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro m hG hD ⟨v, hv, hk⟩; dsimp only [divConst, wp]; rw [flattenArg_val hG ha]
     exact ⟨v, hv, ih (.var v) v m (ctx_val_cons_var hG v) hD hk⟩
@@ -1025,6 +1026,11 @@ theorem divConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     intro m hG hD ⟨P, E, hΓ, hP, hE⟩; dsimp only [divConst, wp]
     rw [flattenArgs_vals hG hargs]
     exact ⟨P, E, hΓ, fun r m' hr =>
+      ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro m hG hD ⟨f, hf, P, E, hΓ, hP, hE⟩; dsimp only [divConst, wp]
+    rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hr =>
       ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr), hE⟩
   | jnz hc _ _ iht ihe =>
     intro m hG hD ⟨ht, he⟩; dsimp only [divConst, wp]; rw [flattenArg_val hG hc]
@@ -1351,6 +1357,9 @@ theorem divConst_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
     rcases List.mem_append.1 hp with hp | hp
     · exact mem_zip_argRel hr p hp
     · exact (hG p hp).weaken hsub
+  | roAddr sym _ ih =>
+    intro G hG; exact .roAddr sym fun v₁ v₂ =>
+      ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂)
   | load t ha _ ih =>
     intro G hG; exact .load t (ha.flattenArg hG) fun v₁ v₂ =>
       ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂)
@@ -1358,6 +1367,9 @@ theorem divConst_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
     intro G hG; exact .store (hv.flattenArg hG) (ha.flattenArg hG) (ih hG)
   | call f hargs _ ih =>
     intro G hG; exact .call f (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+      ih (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+  | callTable tbl hidx hargs _ ih =>
+    intro G hG; exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
       ih (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
   | jnz hc _ _ iht ihe =>
     intro G hG; exact .jnz (hc.flattenArg hG) (iht hG) (ihe hG)

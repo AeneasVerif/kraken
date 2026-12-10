@@ -212,6 +212,15 @@ structure LabelClean (I : Isa) : Prop where
     I.frame.leaveFn? = some fn → NoLab I (fn nslots saved).1 :=
     by intro _ _ _ h; cases h
   (canonAbi : ∀ t r, NoLab I (I.frame.canonAbi t r).1) (call : ∀ f, NoLab I (I.frame.call f))
+  callTable : ∀ r tblName,
+    I.frame.callIdxReg? = some r → NoLab I (I.frame.callTable tblName r) :=
+    by intro _ _ h; cases h
+  preCallVzero : ∀ vz,
+    I.frame.preCallVzero? = some vz → NoLab I vz :=
+    by intro _ h; cases h
+  roAddr : ∀ fn rd sym,
+    I.frame.roAddr? = some fn → NoLab I (fn rd sym) :=
+    by intro _ _ _ h; cases h
   (exitJmp : ∀ f, NoLab I (I.frame.exitJmp f)) (ret : NoLab I I.frame.ret)
   postPair_label_mem : ∀ (ds : List I.Directive) (fn l : Sym),
     ds.head? = some (I.frame.label fn) →

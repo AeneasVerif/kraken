@@ -134,16 +134,6 @@ public def Arm64ExecCT {img : CodeImage} {entry : String} {abi : NativeAbi}
     (st'.data.regs.getXReg .X0).toBitVec = obs.rc ∧
     ArenaReadsOuts st'.data.dmem d.scrBufs abi.outs obs.outs
 
-private theorem arm64EffectsTrace_ne_nil (eff : Effects) {tr : LeakTrace} {st' : MachineState}
-    (h : arm64EffectsTrace tr st' eff) : tr ≠ [] := by
-  induction eff generalizing tr with
-  | done a => rw [h.1]; exact List.cons_ne_nil _ _
-  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact h.elim
-  | undefined _ ih => rcases h with ⟨v, hv⟩; exact ih v hv
-  | require_exec_access _ _ _ | require_read_access _ _ _ | require_write_access _ _ _ =>
-    rcases h with ⟨_, rfl, _⟩; exact List.cons_ne_nil _ _
-
 private theorem arm64_swap_conforming {img : CodeImage} {entry : String} {abi : NativeAbi}
     (d : Arm64ArenaData img entry abi) {ins : NativeInputs}
     (hlen : ins.toList.map List.length = [32, 32]) :
@@ -216,7 +206,7 @@ public theorem arm64ExecCT_sound {img : CodeImage} {entry : String} {abi : Nativ
   cases hsteps with
   | refl hpc => exact absurd hpc hnePc
   | step _ hstep _ =>
-    exact List.append_ne_nil_of_left_ne_nil (arm64EffectsTrace_ne_nil _ hstep) _
+    exact List.append_ne_nil_of_left_ne_nil (effectsTrace_ne_nil _ hstep) _
 #assert_std3 arm64ExecCT_sound
 
 private theorem arm64ExecCT_constantTime_of_ct {img : CodeImage} {hostOf : Int64 → _root_.Host}

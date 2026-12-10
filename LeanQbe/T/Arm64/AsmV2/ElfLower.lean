@@ -215,6 +215,25 @@ public def assembleDirectivesToElf64 (globals : List String) (dirs : List Direct
   emitLoweredElf64 (lowerDirectives globals dirs loopAlign bindDefinedGlobalsLocally)
     (toElf64Input · exportSyms?)
 
+/-- Convert a lowered AArch64 `ElfLoweredModule` and packed `.rodata` image into an `Elf64Input`
+with separate `.rodata` (`SHF_ALLOC`, `STT_OBJECT`, `st_shndx = 2`). -/
+@[expose] public def toElf64InputRo (lm : ElfLoweredModule) (packed : LeanQbe.T.PackedRodata)
+    (exportSyms? : Option (List String) := none) : Elf64Input :=
+  mkElf64InputWithRodata .aarch64 lm.blob.bytes
+    (if lm.blob.poolEntries.isEmpty then 4 else 8)
+    lm.blob.codeEnd lm.labels lm.relocs packed (buildMapSyms lm.blob) exportSyms?
+
+/-- Lower `dirs` with exported `.globl` symbols `globals` and read-only data definitions `rodata`,
+emitting an AArch64 ELF64 `.o` object with separate `.rodata` section
+(`R_AARCH64_ADR_PREL_PG_HI21` + `R_AARCH64_ADD_ABS_LO12_NC`). -/
+public def assembleDirectivesToElf64Ro (globals : List String) (dirs : List Directive)
+    (rodata : List LeanQbe.T.RodataDef)
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false)
+    (exportSyms? : Option (List String) := none) : Except String ByteArray := do
+  let packed ← LeanQbe.T.packRodataImage rodata
+  let lm ← lowerDirectives globals dirs loopAlign bindDefinedGlobalsLocally
+  serializeElf64 (toElf64InputRo lm packed exportSyms?)
+
 /-! ## Constructive Soundness Theorems (`<= std3`) -/
 
 private theorem mkRelocStep_offset {err sym : String} {emit : Bool} {curPc : Nat}

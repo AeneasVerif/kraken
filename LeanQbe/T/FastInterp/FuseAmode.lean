@@ -68,7 +68,7 @@ def isAmodeBarrier : Instr → Bool
   | .jmp _ | .jnz .. | .jeq .. | .jne .. | .jult .. | .juge ..
   | .jeqI .. | .jneI .. | .jtst .. | .jntst ..
   | .jvgt .. | .jvge .. | .jsgt8 .. | .jslt8 .. | .incjlt ..
-  | .call .. | .ret _ | .trap => true
+  | .call .. | .callTable .. | .ret _ | .trap => true
   | _ => false
 
 /-- Invalidate any binding in `env` defined at `v` or depending on `v`. -/
@@ -629,6 +629,7 @@ def checkFoldSlice (fns : Array FnInfo) (fn : FnInfo) (slice out : Array Instr) 
 def checkFoldProg (P P' : Prog) : Bool :=
   P'.fns == P.fns &&
   P'.fnNames == P.fnNames &&
+  P'.callTables == P.callTables &&
   P'.code.size == P.code.size &&
   allBelow P.fns.size fun i =>
     match P.fns[i]? with
@@ -1447,7 +1448,7 @@ def amodeRemapFnSlice (slice : Array Instr) (oldEntry newEntry : Nat) : Array In
 
 /-- Pack `0`-based slices into a contiguous `Prog` (`FuseAmode` copy). -/
 def amodePackSlices0 (fnNames : Array String) (fns : Array FnInfo)
-    (slices : Array (Array Instr)) : Prog :=
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32) := #[]) : Prog :=
   let rec go (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo) : Prog :=
     if hi : i < fns.size then
       let fn := fns[i]
@@ -1458,7 +1459,7 @@ def amodePackSlices0 (fnNames : Array String) (fns : Array FnInfo)
       go (i + 1) (newEntry + remapped.size)
         (remapped.foldl Array.push codeAcc) (fnsAcc.push fn')
     else
-      { code := codeAcc, fns := fnsAcc, fnNames := fnNames }
+      { code := codeAcc, fns := fnsAcc, fnNames := fnNames, callTables := callTables }
   termination_by fns.size - i
   let tot := slices.foldl (fun acc s => acc + s.size) 0
   go 0 0 (Array.mkEmpty tot) (Array.mkEmpty fns.size)
@@ -1500,7 +1501,7 @@ def elimDeadProg1 (P : Prog) (prot : Array (Array Bool)) (wholeFn : Array Bool) 
     let slices0 := elimDeadSlices0 P prot wholeFn
     if !(elimDeadAnyDropped P slices0) then (P, prot, false)
     else
-      let out := amodePackSlices0 P.fnNames P.fns slices0
+      let out := amodePackSlices0 P.fnNames P.fns slices0 P.callTables
       if out.wf && progClosed out then
         (out, elimDeadProt0 P prot wholeFn, true)
       else (P, prot, false)

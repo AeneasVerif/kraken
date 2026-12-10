@@ -104,7 +104,7 @@ def paritySum : Fn := tqbe $paritySum(%n:l) -> l {
   }
 }
 
-def paritySumMod : Module := ⟨[paritySum], [⟨"isEven", [i64], [i64]⟩], []⟩
+def paritySumMod : Module := ⟨[paritySum], [⟨"isEven", [i64], [i64]⟩], [], []⟩
 
 theorem paritySum_wf : Fn.Wf paritySum := by t_wf_reify
 theorem paritySumMod_checkCyclic : checkCyclic paritySumMod = true := by t_kernel_rfl
@@ -396,7 +396,7 @@ private theorem ackNat_lt_succ_left (m n : Nat) : ackNat (m + 1) n < ackNat (m +
   }
 }
 
-@[expose] def ackMod : Module := ⟨[ackFn], [], []⟩
+@[expose] def ackMod : Module := ⟨[ackFn], [], [], []⟩
 
 theorem ackFn_wf : Fn.Wf ackFn := by t_wf_reify
 theorem ackMod_checkCyclic : checkCyclic ackMod = true := by t_kernel_rfl

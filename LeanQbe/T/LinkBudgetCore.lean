@@ -29,16 +29,17 @@ structure BudgetModule where
   fns : List BudgetFn
   externs : List Extern := []
   exits : List Sym := []
+  rodata : List RodataDef := []
 
 @[expose] def BudgetModule.toModule (M : BudgetModule) : Module :=
-  { fns := M.fns.map BudgetFn.toFn, externs := M.externs, exits := M.exits }
+  { fns := M.fns.map BudgetFn.toFn, externs := M.externs, exits := M.exits, rodata := M.rodata }
 
 @[expose] def BudgetModule.fnSigs (M : BudgetModule) : List SigEntry := M.fns.map (·.toFn.sig)
 @[expose] def BudgetModule.extSigs (M : BudgetModule) : List SigEntry := M.externs.map Extern.sig
 
 @[expose] def BudgetModule.ofModule (frame : Fn → Nat) (M : Module) : BudgetModule :=
   { fns := M.fns.map (fun fn => { toFn := fn, maxFrame := frame fn }),
-    externs := M.externs, exits := M.exits }
+    externs := M.externs, exits := M.exits, rodata := M.rodata }
 
 @[expose] def checkBudgetCallees (F raBytes minEntry : Nat) (recSigs : List SigEntry)
     (extCallees : List (SigEntry × Nat)) (gs : List SigEntry) : Bool :=
@@ -51,6 +52,16 @@ structure BudgetModule where
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (h : I.Hints) (ext : Rega.Ext) (bfn : BudgetFn) : Bool :=
   let F := Rega.effFrame I h ext
+  Nat.ble (F + raBytes) bfn.maxFrame &&
+  checkBudgetCallees F raBytes bfn.minEntry recSigs extCallees ext.callees &&
+  ext.exits.all (fun g => exits.contains g) && (ext.exits.isEmpty || Nat.ble nX bfn.minEntry)
+
+/-- Table-aware `checkAndBoundBudgetRecExt` accounting for `fnTables` in `Rega.effFrame`
+(Pitfall 5: non-empty `fnTables` disables 0-leaf frame elision even when `ext.callees = []`). -/
+@[expose] def checkAndBoundBudgetRecExtTables (I : Isa) (raBytes : Nat) (recSigs : List SigEntry)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (h : I.Hints) (ext : Rega.Ext) (fnTables : List CallTable) (bfn : BudgetFn) : Bool :=
+  let F := Rega.effFrame I h ext fnTables
   Nat.ble (F + raBytes) bfn.maxFrame &&
   checkBudgetCallees F raBytes bfn.minEntry recSigs extCallees ext.callees &&
   ext.exits.all (fun g => exits.contains g) && (ext.exits.isEmpty || Nat.ble nX bfn.minEntry)

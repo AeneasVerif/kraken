@@ -129,6 +129,10 @@ theorem wf_let {rs ts : List Ty} {Γ Δ} {op : Op K ts} {k : TFlat rs}
     checkArgs Γ op.args = true ∧ k.wfCheck (pushTypes ts Γ) Δ = true := by
   dsimp only [TFlat.wfCheck] at h; simpa only [Bool.and_eq_true] using h
 
+theorem wf_roAddr {rs : List Ty} {Γ Δ} {sym : Sym} {k : TFlat rs}
+    (h : (TFlat.roAddr sym k).wfCheck Γ Δ = true) :
+    k.wfCheck (i64 :: Γ) Δ = true := h
+
 theorem wf_load {rs : List Ty} {Γ Δ} {t : Ty} {a : Arg K i64} {k : TFlat rs}
     (h : (TFlat.load t a k).wfCheck Γ Δ = true) :
     checkArg Γ i64 a = true ∧ k.wfCheck (t :: Γ) Δ = true := by
@@ -145,6 +149,13 @@ theorem wf_call {rs as : List Ty} {Γ Δ} {f : Sym} {bs : List Ty}
     (h : (TFlat.call f bs args k).wfCheck Γ Δ = true) :
     checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true := by
   dsimp only [TFlat.wfCheck] at h; simpa only [Bool.and_eq_true] using h
+
+theorem wf_callTable {rs as : List Ty} {Γ Δ} {tbl : CallTable} {bs : List Ty}
+    {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true) :
+    checkArg Γ i32 idx = true ∧ checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true := by
+  dsimp only [TFlat.wfCheck] at h; simp only [Bool.and_eq_true] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
 
 theorem wf_jnz {rs : List Ty} {Γ Δ} {c : Arg K .bool} {t e : TFlat rs}
     (h : (TFlat.jnz c t e).wfCheck Γ Δ = true) :
@@ -482,6 +493,13 @@ private structure CoreSteps {rs : List Ty} (W : Ty → Type) (L₁ L₂ : List T
       VM Γ' inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
       P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
     P s (.let_ op k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
+  onRoAddr : ∀ {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (sym : Sym) (k : TFlat rs),
+    CtxTypes Γ vs → VM Γ inVD inVE vs → LR Δ inLD inLE ls →
+    (TFlat.roAddr sym k).wfCheck Γ Δ = true →
+    (∀ {Γ' vs' inVD' outVD' inLD' outLD' inVE' inLE'} (s' : S), CtxTypes Γ' vs' →
+      VM Γ' inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
+      P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
+    P s (.roAddr sym k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
   onLoad : ∀ {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (t : Ty) (a : Arg K i64)
     (k : TFlat rs), CtxTypes Γ vs → VM Γ inVD inVE vs → LR Δ inLD inLE ls →
     (TFlat.load t a k).wfCheck Γ Δ = true →
@@ -503,6 +521,14 @@ private structure CoreSteps {rs : List Ty} (W : Ty → Type) (L₁ L₂ : List T
       VM Γ' inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
       P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
     P s (.call f bs args k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
+  onCallTable : ∀ {as Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (tbl : CallTable)
+    (bs : List Ty) (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs),
+    CtxTypes Γ vs → VM Γ inVD inVE vs → LR Δ inLD inLE ls →
+    (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true →
+    (∀ {Γ' vs' inVD' outVD' inLD' outLD' inVE' inLE'} (s' : S), CtxTypes Γ' vs' →
+      VM Γ' inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
+      P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
+    P s (.callTable tbl bs idx args k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
   onJnz : ∀ {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (c : Arg K .bool) (t e : TFlat rs),
     CtxTypes Γ vs → VM Γ inVD inVE vs → LR Δ inLD inLE ls → (TFlat.jnz c t e).wfCheck Γ Δ = true →
     (∀ (s' : S), t.wfCheck Γ Δ = true → P s' t Γ Δ vs ls inVD inVE inLD inLE outVD outLD) →
@@ -554,6 +580,9 @@ private theorem coreSim_go {rs : List Ty} {W : Ty → Type} {L₁ L₂ : List Ty
       tf.wfCheck Γ Δ = true → P s tf Γ Δ vs ls inVD inVE inLD inLE outVD outLD
   | .let_ op k, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
     st.onLet s op k hΓ hmV hmL hwf (fun s' hΓ' hmV' hmL' hk => coreSim_go st k s' hΓ' hmV' hmL' hk)
+  | .roAddr sym k, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
+    st.onRoAddr s sym k hΓ hmV hmL hwf
+      (fun s' hΓ' hmV' hmL' hk => coreSim_go st k s' hΓ' hmV' hmL' hk)
   | .load t a k, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
     st.onLoad s t a k hΓ hmV hmL hwf
       (fun s' hΓ' hmV' hmL' hk => coreSim_go st k s' hΓ' hmV' hmL' hk)
@@ -562,6 +591,9 @@ private theorem coreSim_go {rs : List Ty} {W : Ty → Type} {L₁ L₂ : List Ty
       (fun s' hΓ' hmV' hmL' hk => coreSim_go st k s' hΓ' hmV' hmL' hk)
   | .call f bs args k, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
     st.onCall s f bs args k hΓ hmV hmL hwf
+      (fun s' hΓ' hmV' hmL' hk => coreSim_go st k s' hΓ' hmV' hmL' hk)
+  | .callTable tbl bs idx args k, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
+    st.onCallTable s tbl bs idx args k hΓ hmV hmL hwf
       (fun s' hΓ' hmV' hmL' hk => coreSim_go st k s' hΓ' hmV' hmL' hk)
   | .jnz c t e, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
     have ⟨_, ht, he⟩ := wf_jnz hwf
@@ -608,6 +640,12 @@ structure KLSteps (W : Ty → Type) (S SB : Type)
     (∀ {Γ' vs' inD' outD' inE'} (s' : S), CtxTypes Γ' vs' → TrieCtxMatch inD' inE' vs' →
       k.wfCheck Γ' Δ = true → P s' k Γ' Δ vs' ls inD' inE' outD') →
     P s (.let_ op k) Γ Δ vs ls inD inE outD
+  onRoAddr : ∀ {rs Γ Δ vs ls inD outD inE} (s : S) (sym : Sym) (k : TFlat rs),
+    CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls → TrieCtxMatch inD inE vs →
+    (TFlat.roAddr sym k).wfCheck Γ Δ = true →
+    (∀ {Γ' vs' inD' outD' inE'} (s' : S), CtxTypes Γ' vs' → TrieCtxMatch inD' inE' vs' →
+      k.wfCheck Γ' Δ = true → P s' k Γ' Δ vs' ls inD' inE' outD') →
+    P s (.roAddr sym k) Γ Δ vs ls inD inE outD
   onLoad : ∀ {rs Γ Δ vs ls inD outD inE} (s : S) (t : Ty) (a : Arg K i64) (k : TFlat rs),
     CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls → TrieCtxMatch inD inE vs →
     (TFlat.load t a k).wfCheck Γ Δ = true →
@@ -626,6 +664,13 @@ structure KLSteps (W : Ty → Type) (S SB : Type)
     (∀ {Γ' vs' inD' outD' inE'} (s' : S), CtxTypes Γ' vs' → TrieCtxMatch inD' inE' vs' →
       k.wfCheck Γ' Δ = true → P s' k Γ' Δ vs' ls inD' inE' outD') →
     P s (.call f bs args k) Γ Δ vs ls inD inE outD
+  onCallTable : ∀ {rs as Γ Δ vs ls inD outD inE} (s : S) (tbl : CallTable) (bs : List Ty)
+    (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs),
+    CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls →
+    TrieCtxMatch inD inE vs → (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true →
+    (∀ {Γ' vs' inD' outD' inE'} (s' : S), CtxTypes Γ' vs' → TrieCtxMatch inD' inE' vs' →
+      k.wfCheck Γ' Δ = true → P s' k Γ' Δ vs' ls inD' inE' outD') →
+    P s (.callTable tbl bs idx args k) Γ Δ vs ls inD inE outD
   onJnz : ∀ {rs Γ Δ vs ls inD outD inE} (s : S) (c : Arg K .bool) (t e : TFlat rs),
     CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls → TrieCtxMatch inD inE vs →
     (TFlat.jnz c t e).wfCheck Γ Δ = true →
@@ -687,12 +732,17 @@ theorem klSim_mutual {W : Ty → Type} {S SB : Type}
     fun {rs} => ⟨
       fun s op k hΓ hm hll hwf ih => st.onLet s op k hΓ hll.1 hll.2 hm hwf
         (fun s' hΓ' hm' hk => ih (inLD' := 0) (inLE' := .empty) (outLD' := 0) s' hΓ' hm' hll hk),
+      fun s sym k hΓ hm hll hwf ih => st.onRoAddr s sym k hΓ hll.1 hll.2 hm hwf
+        (fun s' hΓ' hm' hk => ih (inLD' := 0) (inLE' := .empty) (outLD' := 0) s' hΓ' hm' hll hk),
       fun s t a k hΓ hm hll hwf ih => st.onLoad s t a k hΓ hll.1 hll.2 hm hwf
         (fun s' hΓ' hm' hk => ih (inLD' := 0) (inLE' := .empty) (outLD' := 0) s' hΓ' hm' hll hk),
       fun s v a k hΓ hm hll hwf ih => st.onStore s v a k hΓ hll.1 hll.2 hm hwf
         (fun s' hΓ' hm' hk => ih (inLD' := 0) (inLE' := .empty) (outLD' := 0) s' hΓ' hm' hll hk),
       fun s f bs args k hΓ hm hll hwf ih => st.onCall s f bs args k hΓ hll.1 hll.2 hm hwf
         (fun s' hΓ' hm' hk => ih (inLD' := 0) (inLE' := .empty) (outLD' := 0) s' hΓ' hm' hll hk),
+      fun s tbl bs idx args k hΓ hm hll hwf ih =>
+        st.onCallTable s tbl bs idx args k hΓ hll.1 hll.2 hm hwf
+          (fun s' hΓ' hm' hk => ih (inLD' := 0) (inLE' := .empty) (outLD' := 0) s' hΓ' hm' hll hk),
       fun s c t e hΓ hm hll hwf iht ihe => st.onJnz s c t e hΓ hll.1 hll.2 hm hwf iht ihe,
       fun s j args hΓ hm hll hwf => st.onJump s j args hΓ hll.1 hll.2 hm hwf,
       fun s vs' hΓ hm hll hwf => st.onRet s vs' hΓ hll.1 hll.2 hm hwf,
@@ -729,6 +779,13 @@ structure RelSteps {rs : List Ty} (W : Ty → Type) (L₁ L₂ : List Ty → Typ
       TrieCtxMatch inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
       P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
     P s (.let_ op k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
+  onRoAddr : ∀ {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (sym : Sym) (k : TFlat rs),
+    CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs →
+    LR Δ inLD inLE ls → (TFlat.roAddr sym k).wfCheck Γ Δ = true →
+    (∀ {Γ' vs' inVD' outVD' inLD' outLD' inVE' inLE'} (s' : S), CtxTypes Γ' vs' →
+      TrieCtxMatch inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
+      P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
+    P s (.roAddr sym k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
   onLoad : ∀ {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (t : Ty) (a : Arg K i64)
     (k : TFlat rs), CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs →
     LR Δ inLD inLE ls → (TFlat.load t a k).wfCheck Γ Δ = true →
@@ -750,6 +807,14 @@ structure RelSteps {rs : List Ty} (W : Ty → Type) (L₁ L₂ : List Ty → Typ
       TrieCtxMatch inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
       P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
     P s (.call f bs args k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
+  onCallTable : ∀ {as Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (tbl : CallTable)
+    (bs : List Ty) (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs),
+    CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs → LR Δ inLD inLE ls →
+    (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true →
+    (∀ {Γ' vs' inVD' outVD' inLD' outLD' inVE' inLE'} (s' : S), CtxTypes Γ' vs' →
+      TrieCtxMatch inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
+      P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
+    P s (.callTable tbl bs idx args k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
   onJnz : ∀ {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (c : Arg K .bool) (t e : TFlat rs),
     CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs → LR Δ inLD inLE ls →
     (TFlat.jnz c t e).wfCheck Γ Δ = true →
@@ -817,12 +882,17 @@ theorem relSim_mutual {rs : List Ty} {W : Ty → Type} {L₁ L₂ : List Ty → 
       (fun Δ inLD inLE ls => CtxTypes Δ ls ∧ LR Δ inLD inLE ls) P PB := ⟨
     fun s op k hΓ hm hlr hwf ih => st.onLet s op k hΓ hlr.1 hm hlr.2 hwf
       (fun s' hΓ' hm' hmr hk => ih s' hΓ' hm' ⟨hlr.1, hmr⟩ hk),
+    fun s sym k hΓ hm hlr hwf ih => st.onRoAddr s sym k hΓ hlr.1 hm hlr.2 hwf
+      (fun s' hΓ' hm' hmr hk => ih s' hΓ' hm' ⟨hlr.1, hmr⟩ hk),
     fun s t a k hΓ hm hlr hwf ih => st.onLoad s t a k hΓ hlr.1 hm hlr.2 hwf
       (fun s' hΓ' hm' hmr hk => ih s' hΓ' hm' ⟨hlr.1, hmr⟩ hk),
     fun s v a k hΓ hm hlr hwf ih => st.onStore s v a k hΓ hlr.1 hm hlr.2 hwf
       (fun s' hΓ' hm' hmr hk => ih s' hΓ' hm' ⟨hlr.1, hmr⟩ hk),
     fun s f bs args k hΓ hm hlr hwf ih => st.onCall s f bs args k hΓ hlr.1 hm hlr.2 hwf
       (fun s' hΓ' hm' hmr hk => ih s' hΓ' hm' ⟨hlr.1, hmr⟩ hk),
+    fun s tbl bs idx args k hΓ hm hlr hwf ih =>
+      st.onCallTable s tbl bs idx args k hΓ hlr.1 hm hlr.2 hwf
+        (fun s' hΓ' hm' hmr hk => ih s' hΓ' hm' ⟨hlr.1, hmr⟩ hk),
     fun s c t e hΓ hm hlr hwf iht ihe => st.onJnz s c t e hΓ hlr.1 hm hlr.2 hwf iht ihe,
     fun s j args hΓ hm hlr hwf => st.onJump s j args hΓ hlr.1 hm hlr.2 hwf,
     fun s vs' hΓ hm hlr hwf => st.onRet s vs' hΓ hlr.1 hm hlr.2 hwf,
@@ -853,6 +923,10 @@ structure ScanSteps (L₁ L₂ : List Ty → Type) (S SB : Type)
     CtxTypes Γ vs → CtxLevels vs → LR Δ inLD inLE ls → (TFlat.let_ op k).wfCheck Γ Δ = true →
     (∀ (s' : S), P s' k (pushTypes ts Γ) Δ (pushTup (Tup.levels ts vs.length) vs) ls inLD inLE) →
     P s (.let_ op k) Γ Δ vs ls inLD inLE
+  onRoAddr : ∀ {rs Γ Δ vs ls inLD inLE} (s : S) (sym : Sym) (k : TFlat rs),
+    CtxTypes Γ vs → CtxLevels vs → LR Δ inLD inLE ls → (TFlat.roAddr sym k).wfCheck Γ Δ = true →
+    (∀ (s' : S), P s' k (i64 :: Γ) Δ (⟨i64, vs.length⟩ :: vs) ls inLD inLE) →
+    P s (.roAddr sym k) Γ Δ vs ls inLD inLE
   onLoad : ∀ {rs Γ Δ vs ls inLD inLE} (s : S) (t : Ty) (a : Arg K i64) (k : TFlat rs),
     CtxTypes Γ vs → CtxLevels vs → LR Δ inLD inLE ls → (TFlat.load t a k).wfCheck Γ Δ = true →
     (∀ (s' : S), P s' k (t :: Γ) Δ (⟨t, vs.length⟩ :: vs) ls inLD inLE) →
@@ -865,6 +939,12 @@ structure ScanSteps (L₁ L₂ : List Ty → Type) (S SB : Type)
     (TFlat.call f bs args k).wfCheck Γ Δ = true →
     (∀ (s' : S), P s' k (pushTypes bs Γ) Δ (pushTup (Tup.levels bs vs.length) vs) ls inLD inLE) →
     P s (.call f bs args k) Γ Δ vs ls inLD inLE
+  onCallTable : ∀ {rs as Γ Δ vs ls inLD inLE} (s : S) (tbl : CallTable) (bs : List Ty)
+    (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs),
+    CtxTypes Γ vs → CtxLevels vs → LR Δ inLD inLE ls →
+    (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true →
+    (∀ (s' : S), P s' k (pushTypes bs Γ) Δ (pushTup (Tup.levels bs vs.length) vs) ls inLD inLE) →
+    P s (.callTable tbl bs idx args k) Γ Δ vs ls inLD inLE
   onJnz : ∀ {rs Γ Δ vs ls inLD inLE} (s : S) (c : Arg K .bool) (t e : TFlat rs),
     CtxTypes Γ vs → CtxLevels vs → LR Δ inLD inLE ls → (TFlat.jnz c t e).wfCheck Γ Δ = true →
     (∀ (s' : S), P s' t Γ Δ vs ls inLD inLE) → (∀ (s' : S), P s' e Γ Δ vs ls inLD inLE) →
@@ -926,6 +1006,9 @@ theorem scanSim_mutual {L₁ L₂ : List Ty → Type} {S SB : Type}
       fun s op k hΓ hvl hlr hwf ih => st.onLet s op k hΓ hvl hlr hwf (fun s' =>
         ih (inVD' := 0) (outVD' := 0) (inLD' := _) (outLD' := 0) (inVE' := .empty) (inLE' := _)
           s' (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ) hvl.pushTup hlr (wf_let hwf).2),
+      fun s sym k hΓ hvl hlr hwf ih => st.onRoAddr s sym k hΓ hvl hlr hwf (fun s' =>
+        ih (inVD' := 0) (outVD' := 0) (inLD' := _) (outLD' := 0) (inVE' := .empty) (inLE' := _)
+          s' (.cons hΓ) (hvl.cons i64) hlr (wf_roAddr hwf)),
       fun s t a k hΓ hvl hlr hwf ih => st.onLoad s t a k hΓ hvl hlr hwf (fun s' =>
         ih (inVD' := 0) (outVD' := 0) (inLD' := _) (outLD' := 0) (inVE' := .empty) (inLE' := _)
           s' (.cons hΓ) (hvl.cons t) hlr (wf_load hwf).2),
@@ -935,6 +1018,10 @@ theorem scanSim_mutual {L₁ L₂ : List Ty → Type} {S SB : Type}
       fun s f bs args k hΓ hvl hlr hwf ih => st.onCall s f bs args k hΓ hvl hlr hwf (fun s' =>
         ih (inVD' := 0) (outVD' := 0) (inLD' := _) (outLD' := 0) (inVE' := .empty) (inLE' := _)
           s' (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ) hvl.pushTup hlr (wf_call hwf).2),
+      fun s tbl bs idx args k hΓ hvl hlr hwf ih =>
+        st.onCallTable s tbl bs idx args k hΓ hvl hlr hwf (fun s' =>
+          ih (inVD' := 0) (outVD' := 0) (inLD' := _) (outLD' := 0) (inVE' := .empty) (inLE' := _)
+            s' (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ) hvl.pushTup hlr (wf_callTable hwf).2.2),
       fun s c t e hΓ hvl hlr hwf iht ihe => st.onJnz s c t e hΓ hvl hlr hwf
         (fun s' => iht s' (wf_jnz hwf).2.1) (fun s' => ihe s' (wf_jnz hwf).2.2),
       fun s j args hΓ hvl hlr hwf => st.onJump s j args hΓ hvl hlr hwf,
@@ -985,6 +1072,9 @@ structure SweepSim {W : Ty → Type} {S : Type} (sw : OptFlatPlanKit.SweepKL W S
     phoasE (rs := rs) s outD (.jump l args) = .jump l (sw.termArgs s args)
   store_p : ∀ {rs t} (s : S) (outD : Nat) (v : Arg W t) (a : Arg W i64) (k : Expr W KL rs),
     phoasE s outD (.store v a k) = .store (sw.argOut v) (sw.argOut a) (phoasE s outD k)
+  roAddr_p : ∀ {rs} (s : S) (outD : Nat) (sym : Sym) (k : W i64 → Expr W KL rs),
+    phoasE s outD (.roAddr sym k) =
+      .roAddr sym (fun x => phoasE s (outD + 1) (k (bindSingle outD x)))
   load_p : ∀ {rs} (s : S) (outD : Nat) (t : Ty) (a : Arg W i64) (k : W t → Expr W KL rs),
     phoasE s outD (.load t a k) =
       .load t (sw.argOut a) (fun x => phoasE s (outD + 1) (k (bindSingle outD x)))
@@ -992,6 +1082,11 @@ structure SweepSim {W : Ty → Type} {S : Type} (sw : OptFlatPlanKit.SweepKL W S
       (k : Tup W bs → Expr W KL rs),
     phoasE s outD (.call f args k) =
       .call f (outArgs s args) (fun xs => phoasE s (outD + bs.length) (k (bindTup bs outD xs)))
+  callTable_p : ∀ {rs as bs} (s : S) (outD : Nat) (tbl : CallTable) (idx : Arg W i32)
+      (args : Tup (Arg W) as) (k : Tup W bs → Expr W KL rs),
+    phoasE s outD (.callTable tbl idx args k) =
+      .callTable tbl (sw.argOut idx) (outArgs s args)
+        (fun xs => phoasE s (outD + bs.length) (k (bindTup bs outD xs)))
   group_p : ∀ {rs sig} (s : S) (outD : Nat)
       (bs : Tup KL sig → Blocks W KL rs sig) (k : Tup KL sig → Expr W KL rs),
     phoasE s outD (.group bs k) =
@@ -1044,6 +1139,13 @@ theorem sweepKLSim_mutual {W : Ty → Type} {S : Type} {sw : OptFlatPlanKit.Swee
     fun s op k hΓ hΔ hll hm hwf ih => by
       have ⟨ha, hk⟩ := wf_let hwf
       exact hLet s op k hΓ hΔ hll hm ha hk ih,
+    @fun _ _ _ _ _ inD _ _ s sym k hΓ _ _ hm hwf ih => by
+      have hk := wf_roAddr hwf
+      simp only [denote]
+      dsimp only [OptFlatPlanKit.SweepKL.run]
+      rw [sp.roAddr_p, sp.mkW_eq i64 inD _]; simp only [toTFlat]; rw [sp.bindSingle_eq]
+      exact congrArg (TFlat.roAddr sym)
+        (ih s (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk),
     @fun _ _ _ _ _ inD _ _ s t a k hΓ _ _ hm hwf ih => by
       have ⟨ha, hk⟩ := wf_load hwf
       simp only [denote]
@@ -1067,6 +1169,16 @@ theorem sweepKLSim_mutual {W : Ty → Type} {S : Type} {sw : OptFlatPlanKit.Swee
       dsimp only [OptFlatPlanKit.SweepKL.run]
       rw [sp.call_p, sp.outArgs_eq s _, sp.freshTup_eq]; simp only [toTFlat]
       exact congrArg (TFlat.call f bs _)
+        (ih s (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ)
+          (OptFlatPlanKit.trieCtxMatch_insertTupEnv hm _) hk),
+    fun s tbl bs idx args k hΓ _ _ hm hwf ih => by
+      have ⟨hi, ha, hk⟩ := wf_callTable hwf
+      simp only [denote]
+      rw [OptFlatPlanKit.denoteArg_eq_some_resolveEnvArg hΓ hm idx hi sw.dflt,
+          OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha sw.dflt]
+      dsimp only [OptFlatPlanKit.SweepKL.run]
+      rw [sp.callTable_p, sp.outArgs_eq s _, sp.freshTup_eq]; simp only [toTFlat]
+      exact congrArg (TFlat.callTable tbl bs _ _)
         (ih s (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ)
           (OptFlatPlanKit.trieCtxMatch_insertTupEnv hm _) hk),
     fun s c t e hΓ hΔ hll hm hwf iht ihe => by

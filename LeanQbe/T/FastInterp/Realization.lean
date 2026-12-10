@@ -1145,6 +1145,32 @@ private def checkInstrSafe (P : Prog) (s : VM.State) (hhi : s.hi.size < USize.si
         else none
       | none => none
     else none
+  | .callTable tblIdx idxSlot argBase _ arity retCount =>
+    if hidx : Frame.SlotOk s.hi idxSlot then
+      if htbl : tblIdx.toNat < P.callTables.size then
+        let vidx := Frame.get s.hi idxSlot hidx hhi
+        let tbl := P.callTables[tblIdx.toNat]
+        if hv32 : vidx.toNat < 2 ^ 32 then
+          if hv : vidx.toNat < tbl.size then
+            let fnIdx := tbl[vidx.toNat]
+            if hfn : fnIdx.toNat < P.fns.size then
+              let callee := P.fns[fnIdx.toNat]
+              if harEq : callee.arity = arity then
+                if hrcEq : callee.retCount = retCount then
+                  match checkSliceOk s.hi argBase callee.arity with
+                  | some ⟨hsl⟩ =>
+                    if har : callee.arity.toNat ≤ callee.numSlots.toNat then
+                      some ⟨⟨hidx, htbl, fun _ _ _ =>
+                        ⟨hv32, hv, fun _ => ⟨hfn, fun _ => ⟨harEq, hrcEq, hsl, har⟩⟩⟩⟩⟩
+                    else none
+                  | none => none
+                else none
+              else none
+            else none
+          else none
+        else none
+      else none
+    else none
   | .ret resBase =>
     match checkSliceOk s.hi resBase s.retCount with
     | none => none

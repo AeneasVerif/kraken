@@ -62,7 +62,8 @@ private theorem callOk_all (M : Module) (P : Prog) (hc : compile M = .ok P) :
     let ctx : Ctx :=
       { depth := fn.as.length
         lbls := []
-        fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
+        fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+        ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
     have hhi : s.pc + size ctx.toDepth (reifyFunc fn.body) ≤
         calleeInfo.entry.toNat + calleeInfo.codeLen.toNat := by
       rw [hpc, hcodeLenEq]
@@ -77,8 +78,8 @@ private theorem callOk_all (M : Module) (P : Prog) (hc : compile M = .ok P) :
       hrc hrcEq hwfr h32 h65 (by omega) hhi
       (by simp only [ctx, pushTup_length, List.length_nil, Nat.zero_add])
       (by simp only [pushTup_length, List.length_nil, Nat.zero_add]; omega)
-      hlenF hmem hrel trivial trivial (fun _ hm => by cases hm) rfl
-      (by rw [hpc]; exact hcode) hsupFn hinterp
+      hlenF hmem hrel trivial trivial (fun _ hm => by cases hm) rfl rfl
+      (by rw [hpc]; exact hcode) hsupFn (collectFnsCallTables_in hfnMem) hinterp
 
 /-- Soundness of FastInterp compilation (`compile M = .ok P`) relative to the pure-Lean
 `FlatInterp.interpFn` evaluator. -/

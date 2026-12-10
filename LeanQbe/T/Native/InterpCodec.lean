@@ -35,9 +35,10 @@ public inductive OpPayload where
   | fpNat (f : Fmt) (n : Nat)
   | natFp (n : Nat) (f : Fmt)
   | fcvt (f g : Fmt)
+  | ty2Nat (t u : Ty) (i : Nat)
 
 public inductive OpPayloadKind where
-  | none | ty | tyImm | nat1 | nat2 | ty2 | cmp | fcmp | fpNat | natFp | fcvt
+  | none | ty | tyImm | nat1 | nat2 | ty2 | cmp | fcmp | fpNat | natFp | fcvt | ty2Nat
 
 @[expose] public def opTagAndPayload {as rs : List Ty} : OpCode as rs → Nat × OpPayload
   | .copy t => (0, .ty t)
@@ -108,20 +109,29 @@ public inductive OpPayloadKind where
   | .prefetch .t1 => (65, .none)
   | .urem0 n => (66, .nat1 n)
   | .srem0 n => (67, .nat1 n)
+  | .declassify t => (68, .ty t)
+  | .pcmpMask o t => (69, .cmp o t)
+  | .vmovemask t => (70, .ty t)
+  | .splat s v => (71, .ty2 s v)
+  | .insertLane v e i => (72, .ty2Nat v e i)
+  | .extractLane v e i => (73, .ty2Nat v e i)
+  | .perm128 t imm => (74, .tyImm t imm)
+  | .permd idxTy t => (75, .ty2 idxTy t)
 
 @[expose] public def tagPayloadKind : Nat → Option OpPayloadKind
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 10 | 11 | 12 | 13 | 14
-  | 17 | 24 | 25 | 44 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 => some .ty
-  | 9 | 43 | 45 | 46 => some .tyImm
+  | 17 | 24 | 25 | 44 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 68 | 70 => some .ty
+  | 9 | 43 | 45 | 46 | 74 => some .tyImm
   | 15 | 16 | 18 | 19 | 20 | 21 | 22 | 29 | 30 | 31
   | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 66 | 67 => some .nat1
   | 26 | 27 | 28 => some .nat2
-  | 40 | 41 | 42 => some .ty2
-  | 23 => some .cmp
+  | 40 | 41 | 42 | 71 | 75 => some .ty2
+  | 23 | 69 => some .cmp
   | 58 => some .fcmp
   | 59 | 60 => some .fpNat
   | 61 | 62 => some .natFp
   | 63 => some .fcvt
+  | 72 | 73 => some .ty2Nat
   | 47 | 48 | 49 | 64 | 65 => some .none
   | _ => none
 
@@ -194,12 +204,20 @@ public inductive OpPayloadKind where
   | 65, .none => some ⟨[i64], [], .prefetch .t1⟩
   | 66, .nat1 n => some ⟨[.bits n, .bits n], [.bits n], .urem0 n⟩
   | 67, .nat1 n => some ⟨[.bits n, .bits n], [.bits n], .srem0 n⟩
+  | 68, .ty t => some ⟨[t], [t], .declassify t⟩
+  | 69, .cmp o t => some ⟨[t, t], [t], .pcmpMask o t⟩
+  | 70, .ty t => some ⟨[t], [i64], .vmovemask t⟩
+  | 71, .ty2 s v => some ⟨[s], [v], .splat s v⟩
+  | 72, .ty2Nat v e i => some ⟨[v, e], [v], .insertLane v e i⟩
+  | 73, .ty2Nat v e i => some ⟨[v], [e], .extractLane v e i⟩
+  | 74, .tyImm t imm => some ⟨[t, t], [t], .perm128 t imm⟩
+  | 75, .ty2 idxTy t => some ⟨[idxTy, t], [t], .permd idxTy t⟩
   | _, _ => none
 
 @[expose] public def OpPayload.kind : OpPayload → OpPayloadKind
   | .none => .none | .ty _ => .ty | .tyImm _ _ => .tyImm | .nat1 _ => .nat1
   | .nat2 _ _ => .nat2 | .ty2 _ _ => .ty2 | .cmp _ _ => .cmp | .fcmp _ _ => .fcmp
-  | .fpNat _ _ => .fpNat | .natFp _ _ => .natFp | .fcvt _ _ => .fcvt
+  | .fpNat _ _ => .fpNat | .natFp _ _ => .natFp | .fcvt _ _ => .fcvt | .ty2Nat _ _ _ => .ty2Nat
 
 public def opPayloadBytes : OpPayload → List UInt8
   | .none => []
@@ -213,6 +231,7 @@ public def opPayloadBytes : OpPayload → List UInt8
   | .fpNat f n => fmtBytes f ++ varNatBytes n
   | .natFp n f => varNatBytes n ++ fmtBytes f
   | .fcvt f g => fmtBytes f ++ fmtBytes g
+  | .ty2Nat t u i => tyBytes t ++ tyBytes u ++ varNatBytes i
 
 @[expose] public def emitOpPayload : OpPayload → ChunkWriter → ChunkWriter
   | .none, w => w
@@ -226,6 +245,7 @@ public def opPayloadBytes : OpPayload → List UInt8
   | .fpNat f n, w => emitVarNat n (emitFmt f w)
   | .natFp n f, w => emitFmt f (emitVarNat n w)
   | .fcvt f g, w => emitFmt g (emitFmt f w)
+  | .ty2Nat t u i, w => emitVarNat i (emitTy u (emitTy t w))
 
 private theorem toChunk_emitOpPayload (p : OpPayload) (w : ChunkWriter) :
     (emitOpPayload p w).toChunk =
@@ -266,6 +286,11 @@ private theorem toChunk_emitOpPayload (p : OpPayload) (w : ChunkWriter) :
   | fcvt f g =>
     simp only [emitOpPayload, opPayloadBytes]
     rw [toChunk_emitFmt g, toChunk_emitFmt f, ByteChunk.append_assoc, ByteChunk.ofBytes_append]
+  | ty2Nat t u i =>
+    simp only [emitOpPayload, opPayloadBytes]
+    rw [toChunk_emitVarNat i, toChunk_emitTy u, toChunk_emitTy t, ByteChunk.append_assoc,
+      ByteChunk.append_assoc, ByteChunk.ofBytes_append, ByteChunk.ofBytes_append,
+      List.append_assoc]
 
 @[expose] public def decodeOpPayload : OpPayloadKind → ByteArray → Nat → Option (OpPayload × Nat)
   | .none, _, pos => some (.none, pos)
@@ -305,6 +330,11 @@ private theorem toChunk_emitOpPayload (p : OpPayload) (w : ChunkWriter) :
     let (f, pos1) ← decodeFmt ba pos
     let (g, pos2) ← decodeFmt ba pos1
     some (.fcvt f g, pos2)
+  | .ty2Nat, ba, pos => do
+    let (t, pos1) ← decodeTy ba pos
+    let (u, pos2) ← decodeTy ba pos1
+    let (i, pos3) ← decodeVarNat ba pos2
+    some (.ty2Nat t u i, pos3)
 
 private theorem decodeOpPayload_spec (p : OpPayload) (ba : ByteArray) (pref suf : List UInt8)
     (hba : ba.data.toList = pref ++ opPayloadBytes p ++ suf) :
@@ -375,6 +405,22 @@ private theorem decodeOpPayload_spec (p : OpPayload) (ba : ByteArray) (pref suf 
     rw [decodes_seq decodeFmt_decodes f _ ba pref suf hba]; dsimp only
     rw [decodes_tail decodeFmt_decodes g ba (pref ++ fmtBytes f) suf (hba_shift hba)]
     simp only [bind, Option.bind, List.length_append, Nat.add_assoc]
+  | ty2Nat t u i =>
+    unfold OpPayload.kind decodeOpPayload; dsimp only
+    unfold opPayloadBytes at hba ⊢
+    have hba1 :
+        ba.data.toList = pref ++ (tyBytes t ++ (tyBytes u ++ varNatBytes i)) ++ suf := by
+      simpa [List.append_assoc] using hba
+    rw [decodes_seq decodeTy_decodes t (tyBytes u ++ varNatBytes i) ba pref suf hba1]; dsimp only
+    have hba2 :
+        ba.data.toList = (pref ++ tyBytes t) ++ (tyBytes u ++ varNatBytes i) ++ suf := by
+      simpa [List.append_assoc] using hba
+    rw [decodes_seq decodeTy_decodes u (varNatBytes i) ba (pref ++ tyBytes t) suf hba2]; dsimp only
+    have hba3 :
+        ba.data.toList = (pref ++ tyBytes t ++ tyBytes u) ++ varNatBytes i ++ suf := by
+      simpa [List.append_assoc] using hba
+    rw [decodes_tail decodeVarNat_decodes i ba (pref ++ tyBytes t ++ tyBytes u) suf hba3]
+    simp only [bind, Option.bind, List.length_append, Nat.add_assoc]
 
 public def opCodeBytes {as rs : List Ty} (c : OpCode as rs) : List UInt8 :=
   let (tag, payload) := opTagAndPayload c
@@ -387,7 +433,7 @@ public def opCodeBytes {as rs : List Ty} (c : OpCode as rs) : List UInt8 :=
   emitOpPayload payload (w.emitRawByte tag)
 
 private theorem opTagAndPayload_bounds {as rs : List Ty} (c : OpCode as rs) :
-    (opTagAndPayload c).1 < 68 ∧
+    (opTagAndPayload c).1 < 76 ∧
     tagPayloadKind (opTagAndPayload c).1 = some (opTagAndPayload c).2.kind ∧
     buildOpFromPayload (opTagAndPayload c).1 (opTagAndPayload c).2 = some ⟨as, rs, c⟩ := by
   cases c with
@@ -483,15 +529,81 @@ private theorem decodeOp_decodes : Decodes decodeOp opSigmaBytes := by
 
 /-! ## 2. `TFlat`, `TBlocks`, `FlatFn`, and `FlatModule` Codecs -/
 
+public def symListBytes (ss : List Sym) : List UInt8 :=
+  varNatBytes ss.length ++ (ss.map symBytes).flatten
+
+@[expose] public def emitSymListElems : List Sym → ChunkWriter → ChunkWriter
+  | [], w => w
+  | s :: rest, w => emitSymListElems rest (emitSym s w)
+
+@[expose] public def emitSymList (ss : List Sym) (w : ChunkWriter) : ChunkWriter :=
+  emitSymListElems ss (emitVarNat ss.length w)
+
+private theorem toChunk_emitSymListElems (ss : List Sym) (w : ChunkWriter) :
+    (emitSymListElems ss w).toChunk =
+      ByteChunk.append w.toChunk (ByteChunk.ofBytes (ss.map symBytes).flatten) := by
+  induction ss generalizing w with
+  | nil =>
+    simp only [emitSymListElems, List.map_nil, List.flatten_nil, ByteChunk.ofBytes_nil]
+    exact (ByteChunk.append_empty w.toChunk).symm
+  | cons s rest ih =>
+    simp only [emitSymListElems, List.map_cons, List.flatten_cons]
+    rw [ih (emitSym s w), toChunk_emitSym, ByteChunk.append_assoc, ByteChunk.ofBytes_append]
+
+private theorem toChunk_emitSymList (ss : List Sym) (w : ChunkWriter) :
+    (emitSymList ss w).toChunk =
+      ByteChunk.append w.toChunk (ByteChunk.ofBytes (symListBytes ss)) := by
+  unfold emitSymList symListBytes
+  rw [toChunk_emitSymListElems, toChunk_emitVarNat,
+    ByteChunk.append_assoc, ByteChunk.ofBytes_append]
+
+@[expose] public def decodeSymListAux : Nat → ByteArray → Nat → List Sym → Option (List Sym × Nat)
+  | 0, _, pos, acc => some (acc.reverse, pos)
+  | k + 1, ba, pos, acc => do
+    let (s, pos1) ← decodeSym ba pos
+    decodeSymListAux k ba pos1 (s :: acc)
+
+@[expose] public def decodeSymList (ba : ByteArray) (pos : Nat) : Option (List Sym × Nat) := do
+  let (len, pos1) ← decodeVarNat ba pos
+  decodeSymListAux len ba pos1 []
+
+private theorem decodeSymListAux_spec :
+    ∀ (ss acc : List Sym) (ba : ByteArray) (pref suf : List UInt8),
+      ba.data.toList = pref ++ (ss.map symBytes).flatten ++ suf →
+      decodeSymListAux ss.length ba pref.length acc =
+        some (acc.reverse ++ ss, pref.length + (ss.map symBytes).flatten.length)
+  | [], acc, ba, pref, suf, _ => by simp [decodeSymListAux]
+  | s :: rest, acc, ba, pref, suf, hba => by
+    simp only [List.length_cons, List.map_cons, List.flatten_cons] at hba ⊢
+    unfold decodeSymListAux
+    rw [decodes_seq decodeSym_decodes s _ ba pref suf hba]; dsimp only
+    have hrec := decodeSymListAux_spec rest (s :: acc) ba (pref ++ symBytes s) suf (hba_shift hba)
+    rw [hrec]
+    simp only [List.length_append, List.reverse_cons, List.append_assoc, List.singleton_append,
+      Nat.add_assoc]
+
+private theorem decodeSymList_decodes : Decodes decodeSymList symListBytes := by
+  intro ss ba pref suf hba
+  unfold symListBytes at hba ⊢; unfold decodeSymList
+  rw [decodes_seq decodeVarNat_decodes ss.length _ ba pref suf hba]; dsimp only
+  have hrec := decodeSymListAux_spec ss [] ba (pref ++ varNatBytes ss.length) suf (hba_shift hba)
+  rw [hrec]
+  simp only [List.reverse_nil, List.nil_append, List.length_append, Nat.add_assoc]
+
 mutual
 public def tflatBytes {rs : List Ty} : TFlat rs → List UInt8
   | .let_ op k => [UInt8.ofNat 0] ++ (opBytes op ++ tflatBytes k)
+  | .roAddr sym k => [UInt8.ofNat 11] ++ (symBytes sym ++ tflatBytes k)
   | .load t a k => [UInt8.ofNat 1] ++ (tyBytes t ++ (argBytes a ++ tflatBytes k))
   | .store (t := t) v a k =>
     [UInt8.ofNat 2] ++ (tyBytes t ++ (argBytes v ++ (argBytes a ++ tflatBytes k)))
   | .call f (as := as) bs args k =>
     [UInt8.ofNat 3] ++
       (symBytes f ++ (tyListBytes as ++ (tyListBytes bs ++ (argsBytes args ++ tflatBytes k))))
+  | .callTable tbl (as := as) bs idx args k =>
+    [UInt8.ofNat 10] ++
+      (symBytes tbl.name ++ (symListBytes tbl.targets ++
+        (tyListBytes as ++ (tyListBytes bs ++ (argBytes idx ++ (argsBytes args ++ tflatBytes k))))))
   | .jnz c t e => [UInt8.ofNat 4] ++ (argBytes c ++ (tflatBytes t ++ tflatBytes e))
   | .jump (ts := ts) j args =>
     [UInt8.ofNat 5] ++ (tyListBytes ts ++ (varNatBytes j ++ argsBytes args))
@@ -508,10 +620,14 @@ end
 mutual
 @[expose] public def emitTFlat {rs : List Ty} : TFlat rs → ChunkWriter → ChunkWriter
   | .let_ op k, w => emitTFlat k (emitOp op (w.emitRawByte 0))
+  | .roAddr sym k, w => emitTFlat k (emitSym sym (w.emitRawByte 11))
   | .load t a k, w => emitTFlat k (emitArg a (emitTy t (w.emitRawByte 1)))
   | .store (t := t) v a k, w => emitTFlat k (emitArg a (emitArg v (emitTy t (w.emitRawByte 2))))
   | .call f (as := as) bs args k, w =>
     emitTFlat k (emitArgs args (emitTyList bs (emitTyList as (emitSym f (w.emitRawByte 3)))))
+  | .callTable tbl (as := as) bs idx args k, w =>
+    emitTFlat k (emitArgs args (emitArg idx (emitTyList bs (emitTyList as
+      (emitSymList tbl.targets (emitSym tbl.name (w.emitRawByte 10)))))))
   | .jnz c t e, w => emitTFlat e (emitTFlat t (emitArg c (w.emitRawByte 4)))
   | .jump (ts := ts) j args, w => emitArgs args (emitVarNat j (emitTyList ts (w.emitRawByte 5)))
   | .ret vs, w => emitArgs vs (w.emitRawByte 6)
@@ -533,6 +649,10 @@ private theorem toChunk_emitTFlat {rs : List Ty} :
     simp only [emitTFlat, tflatBytes]
     rw [toChunk_emitTFlat k, toChunk_emitOp, toChunk_emitRawByte (by decide) w]
     simp only [ByteChunk.append_assoc, ByteChunk.ofBytes_append, List.append_assoc]
+  | .roAddr sym k, w => by
+    simp only [emitTFlat, tflatBytes]
+    rw [toChunk_emitTFlat k, toChunk_emitSym, toChunk_emitRawByte (by decide) w]
+    simp only [ByteChunk.append_assoc, ByteChunk.ofBytes_append, List.append_assoc]
   | .load t a k, w => by
     simp only [emitTFlat, tflatBytes]
     rw [toChunk_emitTFlat k, toChunk_emitArg, toChunk_emitTy, toChunk_emitRawByte (by decide) w]
@@ -546,6 +666,12 @@ private theorem toChunk_emitTFlat {rs : List Ty} :
     simp only [emitTFlat, tflatBytes]
     rw [toChunk_emitTFlat k, toChunk_emitArgs, toChunk_emitTyList bs, toChunk_emitTyList as,
       toChunk_emitSym, toChunk_emitRawByte (by decide) w]
+    simp only [ByteChunk.append_assoc, ByteChunk.ofBytes_append, List.append_assoc]
+  | .callTable tbl (as := as) bs idx args k, w => by
+    simp only [emitTFlat, tflatBytes]
+    rw [toChunk_emitTFlat k, toChunk_emitArgs, toChunk_emitArg, toChunk_emitTyList bs,
+      toChunk_emitTyList as, toChunk_emitSymList, toChunk_emitSym,
+      toChunk_emitRawByte (by decide) w]
     simp only [ByteChunk.append_assoc, ByteChunk.ofBytes_append, List.append_assoc]
   | .jnz c t e, w => by
     simp only [emitTFlat, tflatBytes]
@@ -638,6 +764,19 @@ mutual
       let (⟨_sig, bodies⟩, pos2) ← decodeTBlocksFuel fuel rs ba pos1
       let (k, pos3) ← decodeTFlatFuel fuel rs ba pos2
       some (.group bodies k, pos3)
+    | 10 =>
+      let (tname, pos2) ← decodeSym ba pos1
+      let (tgts, pos3) ← decodeSymList ba pos2
+      let (as, pos4) ← decodeTyList ba pos3
+      let (bs, pos5) ← decodeTyList ba pos4
+      let (idx, pos6) ← decodeArg i32 ba pos5
+      let (args, pos7) ← decodeArgs as ba pos6
+      let (k, pos8) ← decodeTFlatFuel fuel rs ba pos7
+      some (.callTable ⟨tname, tgts⟩ bs idx args k, pos8)
+    | 11 =>
+      let (sym, pos2) ← decodeSym ba pos1
+      let (k, pos3) ← decodeTFlatFuel fuel rs ba pos2
+      some (.roAddr sym k, pos3)
     | _ => none
 
 @[expose] public def decodeTBlocksFuel :
@@ -711,6 +850,13 @@ private theorem decodeTFlatFuel_spec :
       rw [h2]
       simp only [bind, Option.bind, opSigmaBytes, List.length_append, List.length_singleton,
         Nat.add_assoc]
+    | roAddr sym k =>
+      codec_tag 11 in tflatBytes
+      codec_field h1 := hba with decodeSym_decodes, sym
+      have h2 := decodeTFlatFuel_spec fuel k ba ((pref ++ [UInt8.ofNat 11]) ++ symBytes sym)
+        suf (by omega) (hba_shift h1)
+      rw [h2]
+      simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
     | load t a k =>
       codec_tag 1 in tflatBytes
       codec_field h1 := hba with decodeTy_decodes, t
@@ -739,6 +885,20 @@ private theorem decodeTFlatFuel_spec :
         (((((pref ++ [UInt8.ofNat 3]) ++ symBytes f) ++ tyListBytes as) ++
           tyListBytes bs) ++ argsBytes args) suf (by omega) (hba_shift h4)
       rw [h5]
+      simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
+    | @callTable tbl as bs idx args k =>
+      codec_tag 10 in tflatBytes
+      codec_field h1 := hba with decodeSym_decodes, tbl.name
+      codec_field h2 := h1 with decodeSymList_decodes, tbl.targets
+      codec_field h3 := h2 with decodeTyList_decodes, as
+      codec_field h4 := h3 with decodeTyList_decodes, bs
+      codec_field h5 := h4 with decodeArg_decodes i32, idx
+      codec_field h6 := h5 with decodeArgs_decodes as, args
+      have h7 := decodeTFlatFuel_spec fuel k ba
+        (((((((pref ++ [UInt8.ofNat 10]) ++ symBytes tbl.name) ++ symListBytes tbl.targets) ++
+          tyListBytes as) ++ tyListBytes bs) ++ argBytes idx) ++ argsBytes args)
+        suf (by omega) (hba_shift h6)
+      rw [h7]
       simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
     | jnz c t e =>
       codec_tag 4 in tflatBytes
@@ -942,7 +1102,7 @@ private theorem flatten_map_flatten {α : Type _} {β : Type _} (f : α → β) 
 
 public theorem combineFnSliceChunks_eq (slices : List (List Fn)) :
     combineFnSliceChunks slices.flatten.length (slices.map encodeFnSliceChunk) =
-      encodeModuleToNat ⟨slices.flatten, [], []⟩ := by
+      encodeModuleToNat { fns := slices.flatten, externs := [], exits := [] } := by
   unfold combineFnSliceChunks encodeModuleToNat ChunkWriter.finish
   dsimp only
   rw [encodeFlatFnList_eq_encodeBytes]

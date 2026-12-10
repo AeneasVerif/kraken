@@ -175,7 +175,7 @@ def p256MulFn : Fn := ⟨"p256_mul", [i64, i64, i64], [], p256Mul⟩
 def p256SqrFn : Fn := ⟨"p256_sqr", [i64, i64], [], p256Sqr⟩
 
 /-- Standalone 2-function module exporting `p256_mul` and `p256_sqr`. -/
-def p256Module : Module := ⟨[p256MulFn, p256SqrFn], [], []⟩
+def p256Module : Module := ⟨[p256MulFn, p256SqrFn], [], [], []⟩
 
 end
 

@@ -37,6 +37,7 @@ private structure ParseState where
   pendingLoopBound : Option String := none
   curLoopIdx : Nat := 0
   loopBounds : List (Nat × String) := []
+  callTables : List CallTableDecl := []
 
 private abbrev ParserM := StateT ParseState (Except String)
 
@@ -397,6 +398,7 @@ mutual
       | .sym "(" =>
         match e with
         | .var fn => e := .call fn (← parseCallArgs)
+        | .index (.var tbl) idx => e := Expr.callTable tbl idx (← parseCallArgs)
         | _ => failAt s!"indirect function calls are not supported in C0 (got {tokDesc tok.kind})"
       | _ => break
     pure e
@@ -628,7 +630,12 @@ private def parseAssignOp? : ParserM (Option (Option BinOp)) := do
 
 private def parseSimpleCall : ParserM (String × List Expr) := do
   let fn ← expectIdent
-  pure (fn, ← parseCallArgs)
+  if ← matchSym "[" then
+    let idx ← parseExpr
+    expectSym "]"
+    pure (mkCallTableCallee fn, idx :: (← parseCallArgs))
+  else
+    pure (fn, ← parseCallArgs)
 
 private def parseInitVal : ParserM InitVal := do
   expectSym "="
@@ -700,6 +707,8 @@ private def parseLocalDeclStmts : ParserM (List Stmt) := do
   while more do
     let ty ← parsePtrStars base
     let name ← expectIdent
+    if name.startsWith callTableCalleePrefix then
+      failAt s!"reserved identifier prefix '{name}'"
     if (← peekTok).kind == .sym "[" then
       failAt s!"stack arrays are not supported in C0 (variable '{name}', got '[')"
     stmts := stmts ++ [.decl ty name (← parseInitVal)]
@@ -748,6 +757,8 @@ private def parseCallTarget : ParserM CallTarget := do
   else if ← isTypeStart then
     let ty ← parseType
     let name ← expectIdent
+    if name.startsWith callTableCalleePrefix then
+      failAt s!"reserved identifier prefix '{name}'"
     if (← peekTok).kind == .sym "[" then
       failAt s!"stack arrays are not supported in C0 (variable '{name}', got '[')"
     pure (.decl ty name)
@@ -1011,9 +1022,54 @@ private def parseParams : ParserM (List (C0Type × Option String)) := do
     expectSym ")"
     pure ps
 
+private def parseCallTableDecl : ParserM (List Decl) := do
+  let _ ← nextTok
+  let name ← expectIdent
+  if name.startsWith callTableCalleePrefix then
+    failAt s!"reserved identifier prefix in call_table '{name}'"
+  expectSym ":"
+  let params ← parseParams
+  expectSym "->"
+  let retTy ←
+    if ← matchSym "(" then
+      if ← matchSym ")" then
+        pure .void
+      else if (← peekTok).kind == .kw "void" && (← peekTok 1).kind == .sym ")" then
+        let _ ← nextTok; let _ ← nextTok
+        pure .void
+      else
+        let t0 ← parseType
+        if ← matchSym "," then
+          let mut ts := [t0, ← parseType]
+          while ← matchSym "," do
+            ts := ts ++ [← parseType]
+          expectSym ")"
+          pure (.tuple ts)
+        else
+          expectSym ")"
+          pure t0
+    else
+      parseType
+  expectSym "="
+  expectSym "{"
+  let mut targets : List String := []
+  if !(← matchSym "}") then
+    while true do
+      targets := targets ++ [← expectIdent]
+      if ← matchSym "," then
+        if ← matchSym "}" then break
+      else
+        expectSym "}"
+        break
+  expectSym ";"
+  let decl : CallTableDecl := { name, paramTys := params.map (·.1), retTy, targets }
+  modify fun st => { st with callTables := st.callTables ++ [decl] }
+  pure []
+
 private def parseTopDecl : ParserM (List Decl) := do
   let tok ← peekTok
   match tok.kind with
+  | .kw "call_table" => parseCallTableDecl
   | .pragma p =>
     let _ ← nextTok
     modify fun st => { st with pendingPragmas := st.pendingPragmas ++ [p] }
@@ -1186,6 +1242,8 @@ where
         skipQualifiers
         parsePtrStars base
     let name ← expectIdent
+    if name.startsWith callTableCalleePrefix then
+      failAt s!"reserved identifier prefix '{name}'"
     if (← peekTok).kind == .sym "[" then
       return ← parseConstTableTail isExtern isInline isConst retTy name
     let nextKind := (← peekTok).kind
@@ -1258,8 +1316,8 @@ def parseC0 (src : String) (headers : Std.HashMap String String := {}) :
         decls := decls ++ [.enumConsts inlineItems]
       decls := decls ++ ds
     pure decls
-  let (decls, _) ← go.run initState
-  pure { decls }
+  let (decls, finalSt) ← go.run initState
+  pure { decls, callTables := finalSt.callTables }
 
 /-- Parse a single expression from preprocessed tokens (`c0_export_consts!` helper), requiring
 all tokens up to `.eof` to be consumed. -/

@@ -56,6 +56,8 @@ inductive LExpr : Type
   | exit (f : Sym) (as : List Ty) (args : List LArg)
   | hlt
   | group (blocks : List (Nat × List LVar × LExpr)) (k : LExpr)
+  | callTable (tbl : CallTable) (as bs : List Ty) (idx : LArg) (args : List LArg)
+      (binders : List LVar) (k : LExpr)
 
 structure GroupShape : Type where
   kind : String
@@ -90,6 +92,16 @@ structure LModule : Type where
   fns : List LFn
   externs : List Extern
   exits : List Sym
+  callTables : List CallTable := []
+
+/-- Resolved top-level `call_table` signature and target list for C0 lowering. -/
+structure ResolvedCallTable : Type where
+  tbl : CallTable
+  paramTys : List C0Type
+  retTy : C0Type
+  asTys : List Ty
+  bsTys : List Ty
+  deriving Repr, Inhabited
 
 /-! ## Lowering Monad & Environment -/
 
@@ -116,6 +128,7 @@ structure LowerCtx : Type where
   externs : Std.HashMap String FnSig
   enums : Std.HashMap String Int := {}
   constTables : Std.HashMap String ResolvedConstTable := {}
+  callTables : Std.HashMap String ResolvedCallTable := {}
   inlineStack : List String := []
   assertAsCheck : Bool := false
   flattenElseIf : Bool := false
@@ -391,14 +404,20 @@ def inferTy (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
     | some { val := .scalar t _, .. } => pure t
     | some { val := .tup _, .. } => throw s!"tuple variable '{nm}' cannot be used as scalar"
     | none =>
-      match ctx.constTables.get? nm with
-      | some tbl => pure (.array tbl.elemTy (some tbl.vals.length))
-      | none =>
-        match ctx.enums.get? nm with
-        | some v => pure (intLitType v .none true)
-        | none => throw s!"unbound local '{nm}'"
+      if ctx.callTables.contains nm then
+        throw s!"call_table '{nm}' cannot be used as a scalar value"
+      else
+        match ctx.constTables.get? nm with
+        | some tbl => pure (.array tbl.elemTy (some tbl.vals.length))
+        | none =>
+          match ctx.enums.get? nm with
+          | some v => pure (intLitType v .none true)
+          | none => throw s!"unbound local '{nm}'"
   let lookupFnRet (fn : String) : Except String C0Type :=
-    if let some fd := ctx.fns.get? fn then pure fd.retTy
+    if let some tblNm := parseCallTableCallee? fn then
+      if let some ct := ctx.callTables.get? tblNm then pure ct.retTy
+      else throw s!"unknown call_table '{tblNm}'"
+    else if let some fd := ctx.fns.get? fn then pure fd.retTy
     else if let some sg := ctx.externs.get? fn then pure sg.retTy
     else throw s!"unknown function '{fn}'"
   inferExprType ctx.layout lookupVar lookupFnRet e decayArray forSizeof
@@ -543,6 +562,8 @@ mutual
   | .exit f as args => .exit f as args
   | .hlt => .hlt
   | .group blks k => .group (promoteExitBlocks exits blks) (promoteExitCalls exits k)
+  | .callTable tbl as bs idx args binders k =>
+    .callTable tbl as bs idx args binders (promoteExitCalls exits k)
 
 /-- Promote exit calls inside a list of lowered `group` blocks. -/
 @[expose] def promoteExitBlocks (exits : List Sym) :

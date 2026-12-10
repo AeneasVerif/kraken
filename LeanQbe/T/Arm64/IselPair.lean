@@ -725,6 +725,14 @@ private theorem aluRW_props {d : Directive} {p : List XRegOrSp × Option XReg}
   | instr ins =>
     rcases ins with ⟨_, op⟩
     induction op with
+    | ADD_e dst _ rhs =>
+      cases rhs with
+      | ext _ => exact ⟨⟨_, rfl⟩, rfl⟩
+      | imm im =>
+        rcases im with ⟨imm, sh⟩
+        cases imm with
+        | lo12 _ => rcases dst with ⟨rx, _⟩; cases rx <;> exact opt_none_ne_some h
+        | _ => exact ⟨⟨_, rfl⟩, rfl⟩
     | LDR _ src =>
       cases src with
       | addr _ => exact opt_none_ne_some h
@@ -786,7 +794,17 @@ private theorem addIdxExpr_props {d : Directive} {p : XReg × XReg × XReg × Bo
   cases d with
   | instr ins =>
     rcases ins with ⟨_, op⟩
-    induction op <;>
+    induction op with
+    | ADD_e dst rn rhs =>
+      cases rhs with
+      | ext _ => exact ⟨⟨_, rfl⟩, rfl⟩
+      | imm _ =>
+        cases ‹RegWidth› with
+        | W32 => exact opt_none_ne_some h
+        | W64 =>
+          rcases dst with ⟨dx, _⟩; rcases rn with ⟨rx, _⟩
+          cases dx <;> cases rx <;> exact opt_none_ne_some h
+    | _ =>
       first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩ |
         (cases ‹RegWidth› <;> first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩)
   | _ => exact opt_none_ne_some h

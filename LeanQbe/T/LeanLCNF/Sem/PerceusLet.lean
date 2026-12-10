@@ -1,6 +1,10 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLetPrim
+public import LeanQbe.T.LeanLCNF.Sem.Closures
+import LeanQbe.T.LeanLCNF.Sem.ClosuresPrim
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Perceus `let_` Simulation Dispatcher (`PerceusLet`)
@@ -22,35 +26,11 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 public section
 
 /-! ### Step helpers -/
-
-private theorem checkLive_bind_ok {α : Type} {ctx : RcCtx} {y : Nat} {vy : RcVar}
-    {f : α} {r : α} (hgety : ctx.get? y = some vy)
-    (heq : (do ctx.checkLive y; pure f) = Except.ok r) :
-    r = f ∧ vy.isLive = true := by
-  unfold RcCtx.checkLive at heq
-  simp only [hgety] at heq
-  cases hlv : vy.isLive
-  · simp only [hlv, ↓reduceIte, Bool.false_eq_true, Bind.bind, Except.bind] at heq
-    cases heq
-  · simp only [hlv, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure] at heq
-    cases heq; exact ⟨rfl, rfl⟩
-
-private theorem readNatLE_p_eq (bs : List UInt8) (k off : Nat) :
-    PVal.readNatLE bs off k = readNatLE bs off k := by
-  induction k generalizing off with
-  | zero => rfl
-  | succ k ih =>
-    change (bs.getD off 0).toNat + 256 * PVal.readNatLE bs (off + 1) k =
-      (bs.getD off 0).toNat + 256 * readNatLE bs (off + 1) k
-    rw [ih]
-
-private theorem readBitsLE_p_eq (w : Nat) (bs : List UInt8) (off : Nat) :
-    PVal.readBitsLE w bs off = readBitsLE w bs off := by
-  unfold PVal.readBitsLE readBitsLE; rw [readNatLE_p_eq]
 
 private structure LetStepInv (rt : BitVec 64) (rf0 : RcFrame) (σ0 : HState)
     (Jp : PResJEnv) (Jh : HJEnv) (jpsOk : List JpEntry)
@@ -267,7 +247,7 @@ private theorem uproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
                   simpa [LcTy.toTTy, Ty.bytes, Ty.size, LcTy.width] using hsv
               obtain ⟨bv_y, o_y, hbv, ho_y, ha_y, hwf_y, hle244, hi_o, hb_o, hKh⟩ :=
                 scalarProj_core inv hsv' hgety hns_y' hlive_y hsc hfr hrho hfl hbb' hK' hcont
-              simp only [HVal.wp, hbv]
+              dsimp only [HVal.wp]; simp only [hbv]
               refine ⟨o_y, ho_y, ha_y, hwf_y, hle244, hi_o, ?_, ?_⟩
               · rcases hty64 with rfl | rfl | rfl <;> exact hb_o
               · rcases hty64 with rfl | rfl | rfl <;>
@@ -315,7 +295,7 @@ private theorem sproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
               obtain ⟨bv_y, o_y, hbv, ho_y, ha_y, hwf_y, hle244, hi_o, hb_o, hKh⟩ :=
                 scalarProj_core inv (by simpa [valScalarWf] using hsv)
                   hgety hns_y' hlive_y hsc hfr hrho hfl hbb hpr hcont
-              simp only [HVal.wp, hbv]
+              dsimp only [HVal.wp]; simp only [hbv]
               exact ⟨o_y, ho_y, ha_y, hwf_y, hle244, hi_o, hb_o, hKh⟩
             · simp [hbb] at hgs
           · simp [hfl] at hgs
@@ -419,7 +399,7 @@ private theorem oproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
                   simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at hfr
                   exact (hfr.1.2 p hp).2⟩
               (fun z hz => by simp [rf', PValEnv.set, HValEnv.set, hz]) rfl
-            simp only [HVal.wp, getBV64_of_envH hev_hy]
+            dsimp only [HVal.wp]; simp only [getBV64_of_envH hev_hy]
             refine ⟨o_y, ho_y, ha_y, hle244, hi_o, ?_⟩
             exact hcont (rf' := rf') (ρP' := ρP.set x pv_res) (pv := pv_res)
               (rw := Word.i64 o_y.fields[i]) hpr_env rfl rfl rfl rfl
@@ -504,7 +484,7 @@ private theorem isShared_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HSta
             simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at hfr
             exact (hfr.1.2 p hp1).2⟩
         (fun z hz => by simp [rf', PValEnv.set, HValEnv.set, hz]) rfl
-      simp only [HVal.wp, getBV64_of_envH hev_hy]
+      dsimp only [HVal.wp]; simp only [getBV64_of_envH hev_hy]
       refine ⟨o_y, ho_y, ha_y, ?_⟩
       exact hcont (rf' := rf') (ρP' := ρP.set x (.bool b)) (pv := .bool b) (rw := rw)
         (hK b) rfl rfl rfl rfl h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
@@ -554,7 +534,7 @@ private theorem unbox_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
         unfold ValRep at hvr_y
         simp only [hns_y, Bool.false_eq_true, ↓reduceIte] at hvr_y
         rcases hvr_y with ⟨bv_y, rfl, hobj_y, _⟩
-        simp only [HVal.wp, getBV64_of_envH hev_hy]
+        dsimp only [HVal.wp]; simp only [getBV64_of_envH hev_hy]
         by_cases hbig : ty = .uint64 ∨ ty = .usize ∨ ty = .float
         · have hbig' : ∃ v : BitVec 64, pv_y = .bits 64 v := by
             rcases hbig with rfl | rfl | rfl <;> exact hsafe
@@ -660,18 +640,6 @@ private theorem unbox_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
             hK hcont
           rcases hsm with rfl | rfl | rfl <;> exact hwrap
 
-private theorem scalarRep_extract_box {t : LcTy} (ht : t.isScalar = true)
-    {pv_y : PVal} {w_y : Word} (hsr : ScalarRep t.width pv_y w_y) :
-    ∃ bv : BitVec t.width, w_y = ⟨t.toTTy, bv⟩ ∧ PVal.box t pv_y = some (.bits t.width bv) := by
-  rcases hsr with ⟨bv, rfl, rfl⟩ | ⟨c, rfl, _, rfl⟩ | ⟨rfl, rfl⟩
-  · refine ⟨bv, rfl, ?_⟩
-    cases t <;> simp_all [PVal.box, LcTy.width, LcTy.isScalar] <;>
-      exact congrArg (PVal.bits _) (BitVec.setWidth_eq _)
-  · refine ⟨BitVec.ofNat t.width c, rfl, ?_⟩
-    cases t <;> simp_all [PVal.box, LcTy.width, LcTy.isScalar]
-  · refine ⟨0#t.width, rfl, ?_⟩
-    cases t <;> simp_all [PVal.box, LcTy.width, LcTy.isScalar]
-
 private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {x : Nat} {t : LcTy} {y : Nat} {ty : LcTy}
     {env : RcModEnv} {Δr : PResEnv} {jpsOk : List JpEntry} {Jp : PResJEnv} {Jh : HJEnv}
@@ -731,7 +699,7 @@ private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     have hev_at : rf.envH.evalArgAt (.var y) t = some ⟨t.toTTy, bv_y⟩ := by
       simp [HValEnv.evalArgAt, hev_hy]
     simp only [hev_py, Option.bind_some, hbox_eq] at hpr
-    simp only [HVal.wp, hev_at]
+    dsimp only [HVal.wp]; simp only [hev_at]
     by_cases hbig : (t == .uint64 || t == .usize || t == .float) = true
     · have hctx'_true : ctx' = rf.ctx.bindOwned x ty true := hctx'_eq.trans (by simp [hbig])
       subst hctx'_true
@@ -835,7 +803,7 @@ private theorem ctor_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
       have hmask : ctorBindMask x ci sm = sm.filter (·.1 != x) := by
         simp [ctorBindMask, hsc_ci]
       simp only [PVal.mkCtor, hsc_ci, ↓reduceIte] at hpr
-      simp only [HVal.wp, hsc_ci, ↓reduceIte]
+      dsimp only [HVal.wp]; simp only [hsc_ci, ↓reduceIte]
       by_cases hty_sc : ty.isScalar = true
       · simp only [hty_sc, ↓reduceIte] at hpr hty_m ⊢
         have hvr : ValRep ty (.bits ty.width (.ofNat ty.width ci.cidx))
@@ -899,7 +867,7 @@ private theorem ctor_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
           have hbvs_len : bvs.length = ci.size := (objFieldsRep_length hfrep).symm.trans hpvs_len
           have hcan : canAllocBytes σ.st ci.byteSize := Or.inr (Nat.le_trans hbytes hres.1)
           have hty_tag : ty ≠ .tagged := (ty_needsRc_ne_tagged htynrc).1
-          simp only [HVal.wp, hsc_ci, Bool.false_eq_true, ↓reduceIte, hev_obj]
+          dsimp only [HVal.wp]; simp only [hsc_ci, Bool.false_eq_true, ↓reduceIte, hev_obj]
           refine ⟨hbvs_len, hcidx, hsize, hmin, hmax, hcan, fun p st' scal hpne hpmod hpfresh
               hpmeta _ hprem hscal => ?_⟩
           have hsteps := ctor_fresh_alloc_step_invs hrc hcl hpo hno hpcb hsth hhih hep hsbp hex
@@ -926,13 +894,6 @@ private theorem ctor_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
           exact hcont (rf' := rf') (σ' := σ') (ρP' := ρP.set x pv_res) (pv := pv_res)
             (rw := Word.i64 p) hK rfl rfl rfl rfl h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
             (shadowSmWf_ctorBindMask hsmwf x ci) h12 h13 hjsc' hjok' rfl
-
-/-- Compute the updated scalar-initialization shadow mask after binding `x` to `v`. -/
-def letNextMask (x : Nat) (v : LcVal)
-    (sm : List (Nat × Nat × List Bool)) : List (Nat × Nat × List Bool) :=
-  match v with
-  | .ctor ci _ => ctorBindMask x ci sm
-  | _ => sm.filter (·.1 != x)
 
 theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)}
@@ -996,7 +957,7 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
             (fun h => by rw [h] at hnoobj; cases hnoobj),
             (fun _ => bv_odd_of_mul2_add1 n)⟩
           simp [ObjRep, natRep, hn]
-        simp only [HVal.wp, hn, ↓reduceIte]
+        dsimp only [HVal.wp]; simp only [hn, ↓reduceIte]
         exact let_nonPtr_wrap inv hfr hvr (fun _ => ⟨_, rfl, bv_odd_of_mul2_add1 n⟩) hpr hcont
       · have ⟨hlimbs, hty_tobj⟩ : (natToLimbs n).length ≤ mpzMaxLimbs ∧ ty = .tobject := by
           rcases hn_or with hlt | ⟨hl, hty⟩
@@ -1010,7 +971,7 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
         subst hctx'_eq
         simp only [PRValWp, hn, ↓reduceIte] at hpr
         rcases hpr with ⟨_, hbytes_le, hwr_le, hprK⟩
-        simp only [HVal.wp, hn, ↓reduceIte]
+        dsimp only [HVal.wp]; simp only [hn, ↓reduceIte]
         refine ⟨hlimbs, Or.inr (Nat.le_trans hbytes_le hres.1),
           Nat.le_trans (by omega) hres.2.1, hrc.1.1.2.1, hrc.1.1.2.2.1,
           fun p st' objs' hmeta hwc hle_rem hlb_rem hnatRep hp_obj hor => ?_⟩
@@ -1032,7 +993,7 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
           ⟨ty.toTTy, .ofNat ty.width n⟩ σ.objs := by
         simp only [ValRep, hsc, ↓reduceIte, ScalarRep]
         exact Or.inl ⟨.ofNat ty.width n, rfl, rfl⟩
-      simp only [HVal.wp]
+      dsimp only [HVal.wp]
       exact let_nonPtr_wrap inv hfr hvr (fun h => absurd hsc (by simp [h])) hpr hcont
     | str s =>
       unfold perceusValWf at hpvwf
@@ -1044,7 +1005,7 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
       subst hctx'_eq
       unfold PRValWp at hpr
       rcases hpr with ⟨hbs, hslen, hbytes_le, hwr_le, hprK⟩
-      simp only [HVal.wp]
+      dsimp only [HVal.wp]
       refine ⟨hbs, hslen, Or.inr (Nat.le_trans hbytes_le hres.1),
         Nat.le_trans (by omega) hres.2.1, hrc.1.1.2.1, hrc.1.1.2.2.1,
         fun p st' objs' hmeta hwc hle_rem hlb_rem hstr_ex hor => ?_⟩
@@ -1075,7 +1036,7 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
         Word.i64 1#64 := by
       simp only [LcTy.toTTy, Word.i64, hns_f, Bool.false_eq_true, ↓reduceIte]
       rw [hw64]
-    simp only [HVal.wp, hw_eq]
+    dsimp only [HVal.wp]; simp only [hw_eq]
     exact let_nonPtr_wrap inv hfr hvr (fun _ => ⟨1#64, rfl, by decide⟩) hpr hcont
   | oproj i y => exact oproj_step hpvwf hcv hpr inv hcont
   | uproj i y => exact uproj_step hpvwf hsv hcv hpr inv hcont
@@ -1121,10 +1082,9 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     | none =>
       exact prim_step hfind hpvwf hinit hcv hpr hjok hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp
         hex hsh hsmwf hres hjsc hcont hx
-  | pap _ _ => simp [perceusValWf] at hpvwf
-  | ap _ _ => simp [perceusValWf] at hpvwf
-  | reset _ _ => simp [perceusValWf] at hpvwf
-  | reuse _ _ _ _ => simp [perceusValWf] at hpvwf
+  | pap _ _ | ap _ _ | reset _ _ | reuse _ _ _ _ =>
+    exact False.elim (Bool.false_ne_true (Bool.and_eq_true _ _ |>.mp hpvwf).2)
+
 
 theorem let_step {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {Jh : HJEnv} {Jp : PResJEnv} {Qp : PResPost} {Xp : PResXPost}
@@ -1219,3 +1179,1178 @@ theorem let_step {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     rw [← hjmp] at hcc hpw_k hK
     subst hctx1; subst hrho1; subst hjmap
     exact hk hcc hpw_k hK h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 hjsc' hjok' hjmut' hpb'
+
+theorem lift_rcInvWith_mono {ct : CloTab} {rt : BitVec 64} {rf rf' : RcFrame}
+    {σ σ' : HState} {x : Nat} {ty : LcTy} {pv_h : PVal} {rw : Word}
+    (hrc : RcInvWith ct rt rf σ) (hcln' : HeapClean rt σ')
+    (hpres : ∀ o ∈ σ.objs, o.Wf → ∃ o' ∈ σ'.objs, ObjDataEq o o')
+    (hrc_e' : RcInv rt (eraseCloFrame rf') (eraseCloState σ'))
+    (hstep_ctx : ∀ z, z ≠ x → (rf'.ctx.get? z).map (·.ty) = (rf.ctx.get? z).map (·.ty) ∧
+      ((rf'.ctx.get? z).map RcVar.isLive = some true →
+        (rf.ctx.get? z).map RcVar.isLive = some true))
+    (henv_ne : ∀ z, z ≠ x → rf'.envP z = rf.envP z ∧ rf'.envH z = rf.envH z)
+    (henv_x : rf'.envP x = some pv_h ∧ rf'.envH x = some (ty, rw) ∧
+      (∀ vx ∈ rf'.ctx.vars, vx.id = x → vx.ty = ty)) (hvr_h : ValRepWith ct ty pv_h rw σ'.objs) :
+    RcInvWith ct rt rf' σ' := by
+  have hrc_iff := rcInvWith_iff.mp hrc
+  have hnd' := hrc_e'.2.1
+  refine rcInvWith_of_rcInv_erased hcln' hrc_e' fun u hu hlu => ?_
+  by_cases hux : u.id = x
+  · have hut : u.ty = ty := henv_x.2.2 u hu hux
+    exact ⟨pv_h, rw, hux ▸ henv_x.1, hux ▸ hut ▸ henv_x.2.1, hut ▸ hvr_h⟩
+  · have hgu' : rf'.ctx.get? u.id = some u := rcCtx_get?_of_mem (ctx := rf'.ctx) hnd' hu
+    have hl0 := (hstep_ctx u.id hux).2 (by simp [hgu', hlu])
+    cases hg0 : rf.ctx.get? u.id with
+    | none => simp [hg0] at hl0
+    | some u0 =>
+      simp only [hg0, Option.map_some, Option.some.injEq] at hl0
+      have hty_eq : u.ty = u0.ty := Option.some.inj (by
+        have ht := (hstep_ctx u.id hux).1; rwa [hgu', hg0] at ht)
+      obtain ⟨pu, wu, hPu, hHu, hvru, _⟩ :=
+        (varInvWith_iff.mp (hrc_iff.2.2.2.1 u0 (RcCtx.get?_mem hg0).1)) hl0
+      rw [(RcCtx.get?_mem hg0).2] at hPu hHu
+      have hvru' : ValRepWith ct u.ty pu wu σ'.objs :=
+        valRepWith_mono_pred
+          (fun o ho howf _ => hpres o ho howf)
+          (fun _ _ _ _ _ _ _ => trivial) (hty_eq ▸ hvru) (fun _ _ _ _ => trivial)
+      exact ⟨pu, wu, (henv_ne u.id hux).1.trans hPu,
+        (henv_ne u.id hux).2.trans (hty_eq ▸ hHu), hvru'⟩
+theorem shadowOk_filter_set_same {sm : List (Nat × Nat × List Bool)} {ctx ctx' : RcCtx}
+    {ρP envP : PValEnv} {x : Nat} {pv : PVal} (hnd' : (ctx'.vars.map RcVar.id).Nodup)
+    (hsh : ShadowOk sm ctx ρP envP) (hstep_ctx : ∀ z, z ≠ x →
+      ((ctx'.get? z).map RcVar.isLive = some true → (ctx.get? z).map RcVar.isLive = some true)) :
+    ShadowOk (sm.filter (·.1 != x)) ctx' (ρP.set x pv) (envP.set x pv) := by
+  intro u hu hlu
+  by_cases hux : u.id = x
+  · have his : isVarScalarInit (sm.filter (·.1 != x)) u.id = true := by
+      rw [hux]; simp [isVarScalarInit]
+    rw [his]; simp [PValEnv.set, hux]
+  · have hgu' := rcCtx_get?_of_mem hnd' hu
+    have hl0 := hstep_ctx u.id hux (by simp [hgu', hlu])
+    cases hg0 : ctx.get? u.id with
+    | none => simp [hg0] at hl0
+    | some u0 =>
+      simp only [hg0, Option.map_some, Option.some.injEq] at hl0
+      have h0 := hsh u0 (RcCtx.get?_mem hg0).1 hl0
+      rw [(RcCtx.get?_mem hg0).2] at h0
+      have his : isVarScalarInit (sm.filter (·.1 != x)) u.id = isVarScalarInit sm u.id := by
+        simp only [isVarScalarInit, List.all_filter]; congr 1; ext e
+        by_cases hex : e.1 = x <;> simp [hex, Ne.symm hux]
+      rw [his]; simp only [PValEnv.set, hux, ↓reduceIte]
+      by_cases hisu : isVarScalarInit sm u.id = true
+      · simp only [hisu, ↓reduceIte] at h0 ⊢; exact h0
+      · simp only [hisu, Bool.false_eq_true, ↓reduceIte] at h0 ⊢
+        rw [find?_filter_ne sm hux]; exact h0
+theorem checkVal_nondecl_binds_x {env : RcModEnv} {ctx ctx' : RcCtx} {x : Nat}
+    {ty : LcTy} {v : LcVal} (hnd : (ctx.vars.map RcVar.id).Nodup)
+    (hpvwf : perceusValWf env ctx x ty v = true) (hcv : checkVal env ctx x ty v = .ok ctx') :
+    ∃ vx ∈ ctx'.vars, vx.id = x ∧ vx.ty = ty ∧ vx.isLive = true := by
+  have hput_live : ∀ (c : RcCtx) (excl pers rtok : Bool), (c.vars.map RcVar.id).Nodup →
+      ∃ vx ∈ (c.bindOwned x ty excl pers rtok).vars, vx.id = x ∧ vx.ty = ty ∧ vx.isLive = true := by
+    intro c excl pers rtok hndc
+    cases hn : ty.needsRc <;> cases pers <;> cases rtok <;>
+      refine ⟨_, (RcCtx.put_mem_iff hndc).mpr (Or.inl rfl), rfl, rfl, ?_⟩ <;>
+      simp [RcVar.isLive, hn]
+  have hbor_live : ∀ (c : RcCtx) (p? : Option Nat) (pers : Bool), (c.vars.map RcVar.id).Nodup →
+      ∃ vx ∈ (c.bindBorrowed x ty p? pers).vars, vx.id = x ∧ vx.ty = ty ∧ vx.isLive = true := by
+    intro c p? pers hndc
+    cases hn : ty.needsRc <;> cases pers <;>
+      refine ⟨_, (RcCtx.put_mem_iff hndc).mpr (Or.inl rfl), rfl, rfl, ?_⟩ <;>
+      simp [RcVar.isLive, hn]
+  cases v with
+  | lit l =>
+    unfold checkVal at hcv
+    cases l with
+    | nat n =>
+      by_cases h1 : (!ty.needsRc) = true
+      · simp [h1, pure, Except.pure] at hcv; subst hcv; exact hput_live ctx false false false hnd
+      · by_cases h2 : n < 2 ^ 63 <;> simp [h1, h2, pure, Except.pure] at hcv <;> subst hcv <;>
+          exact hput_live ctx false _ false hnd
+    | scalar _ => cases hcv; exact hput_live ctx false false false hnd
+    | str _ => cases hcv; exact hput_live ctx false true false hnd
+  | erased => unfold checkVal at hcv; cases hcv; exact hput_live ctx false false false hnd
+  | ctor ci as =>
+    unfold checkVal at hcv
+    by_cases hsc : ci.isScalar = true
+    · simp [hsc, pure, Except.pure] at hcv; subst hcv; exact hput_live ctx false false false hnd
+    · simp only [hsc, Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure] at hcv
+      cases ha : ctx.applyArgs as (List.replicate as.length false) with
+      | error _ => rw [ha] at hcv; cases hcv
+      | ok c1 =>
+        rw [ha] at hcv; cases hcv
+        exact hput_live c1 true false false (applyArgs_nodup hnd ha)
+  | oproj _ obj =>
+    unfold checkVal at hcv
+    cases hp : ctx.projBacking obj with
+    | error _ => simp [hp, bind, Except.bind] at hcv
+    | ok bp =>
+      rcases bp with ⟨p?, pers⟩
+      simp [hp, bind, Except.bind, pure, Except.pure] at hcv; subst hcv
+      exact hbor_live ctx p? pers hnd
+  | uproj _ obj | sproj _ _ obj | unbox obj =>
+    unfold checkVal at hcv
+    cases hc : ctx.checkLive obj with
+    | error _ => simp [hc, bind, Except.bind] at hcv
+    | ok _ =>
+      simp [hc, bind, Except.bind, pure, Except.pure] at hcv; subst hcv
+      exact hput_live ctx false false false hnd
+  | box t obj =>
+    dsimp only [checkVal] at hcv
+    by_cases ht_ns : (!t.isScalar) = true
+    · rw [ite_eq_left ht_ns] at hcv; cases hcv
+    · rw [ite_eq_right ht_ns] at hcv
+      by_cases hty_sc : ty.isScalar = true
+      · rw [ite_eq_left hty_sc] at hcv; cases hcv
+      · rw [ite_eq_right hty_sc] at hcv
+        cases hgy : ctx.get? obj with
+        | none => rw [hgy] at hcv; cases hcv
+        | some vy =>
+          rw [hgy] at hcv; dsimp only at hcv
+          by_cases hdead : (!vy.isLive) = true
+          · rw [ite_eq_left hdead] at hcv; cases hcv
+          · rw [ite_eq_right hdead] at hcv
+            by_cases hmis : (!vy.ty.isScalar || vy.ty.width != t.width) = true
+            · rw [ite_eq_left hmis] at hcv; cases hcv
+            · rw [ite_eq_right hmis] at hcv
+              by_cases hbig_nr :
+                  ((t == .uint64 || t == .usize || t == .float) && !ty.needsRc) = true
+              · rw [ite_eq_left hbig_nr] at hcv; cases hcv
+              · rw [ite_eq_right hbig_nr] at hcv
+                by_cases hsm_obj :
+                    (!(t == .uint64 || t == .usize || t == .float) && ty == .object) = true
+                · rw [ite_eq_left hsm_obj] at hcv; cases hcv
+                · rw [ite_eq_right hsm_obj] at hcv
+                  cases hcv
+                  exact hput_live ctx (t == .uint64 || t == .usize || t == .float) false false hnd
+  | isShared obj =>
+    unfold checkVal at hcv
+    cases hc : ctx.checkLive obj with
+    | error _ => simp [hc, bind, Except.bind] at hcv
+    | ok _ =>
+      simp [hc, bind, Except.bind, pure, Except.pure] at hcv; subst hcv
+      obtain ⟨vx, hvxm, hid, hty, hlv⟩ := hput_live ctx false false false hnd
+      exact ⟨vx, hvxm, hid, hty, hlv⟩
+  | fap f as =>
+    unfold checkVal at hcv
+    cases hfd : env.decls.find? (·.1 == f) with
+    | some di =>
+      rcases di with ⟨_, brs, _, _, isC⟩; simp only [hfd] at hcv
+      by_cases hc : (isC && as.isEmpty) = true
+      · simp [hc, pure, Except.pure] at hcv; subst hcv; exact hput_live ctx false true false hnd
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure] at hcv
+        cases ha : ctx.applyArgs as brs with
+        | error _ => rw [ha] at hcv; cases hcv
+        | ok c1 =>
+          rw [ha] at hcv; cases hcv
+          exact hput_live c1 false false false (applyArgs_nodup hnd ha)
+    | none =>
+      simp only [hfd] at hcv
+      cases hsig : primRcSig f as.length with
+      | none => simp [hsig] at hcv
+      | some sr =>
+        rcases sr with ⟨brs, rk⟩; simp only [hsig, bind, Except.bind] at hcv
+        cases ha : ctx.applyArgs as brs with
+        | error _ => rw [ha] at hcv; cases hcv
+        | ok c1 =>
+          rw [ha] at hcv; have hnd1 := applyArgs_nodup hnd ha
+          cases rk with
+          | owned =>
+            simp [pure, Except.pure] at hcv; subst hcv
+            exact hput_live c1 false false false hnd1
+          | persistent =>
+            simp [pure, Except.pure] at hcv; subst hcv
+            exact hput_live c1 false true false hnd1
+          | borrowed idx =>
+            dsimp only at hcv
+            cases hget : as[idx]? with
+            | none =>
+              rw [hget] at hcv; simp [pure, Except.pure] at hcv; subst hcv
+              exact hbor_live c1 none false hnd1
+            | some ai =>
+              rw [hget] at hcv
+              cases ai with
+              | erased =>
+                simp [pure, Except.pure] at hcv; subst hcv
+                exact hbor_live c1 none false hnd1
+              | var src =>
+                dsimp only at hcv
+                cases hp : c1.projBacking src with
+                | error _ => rw [hp] at hcv; cases hcv
+                | ok bp =>
+                  rcases bp with ⟨p?, pers⟩; rw [hp] at hcv
+                  simp [pure, Except.pure] at hcv; subst hcv; exact hbor_live c1 p? pers hnd1
+  | pap _ _ | ap _ _ | reset _ _ | reuse _ _ _ _ =>
+    exact False.elim (Bool.false_ne_true (Bool.and_eq_true _ _ |>.mp hpvwf).2)
+theorem unerase_let_frame {ct : CloTab} {rt : BitVec 64} {rf0 rf rf'_e : RcFrame}
+    {σ0 σ σ' : HState} {sm' : List (Nat × Nat × List Bool)} {ρP : PValEnv}
+    {x : Nat} {ty : LcTy} {pv pv_h : PVal} {rw : Word} {rem' wr' rcr' : Nat}
+    (hrc : RcInvWith ct rt rf σ) (hep : EntryPres rf0 σ0 rf σ)
+    (hwf_σ' : ∀ o' ∈ σ'.objs, o'.Wf)
+    (hpres : ∀ o ∈ σ.objs, o.Wf → ∃ o' ∈ σ'.objs, ObjDataEq o o')
+    (hdeq_lift : ∀ q ∈ σ.objs, ∀ q' ∈ σ'.objs,
+      ObjDataEq (eraseCloObj q) (eraseCloObj q') → ObjDataEq q q')
+    (hstep_ctx : ∀ z, z ≠ x → (rf'_e.ctx.get? z).map (·.ty) = (rf.ctx.get? z).map (·.ty) ∧
+      ((rf'_e.ctx.get? z).map RcVar.isLive = some true →
+        (rf.ctx.get? z).map RcVar.isLive = some true))
+    (hx_ty : ∀ vx ∈ rf'_e.ctx.vars, vx.id = x → vx.ty = ty)
+    (henvH : rf'_e.envH = rf.envH.set x ty rw) (hrc_e' : RcInv rt rf'_e (eraseCloState σ'))
+    (hpcb_e' : ParentChildBacked rf'_e (eraseCloState σ').objs)
+    (hsth_e' : SharedTargetsHeap rf'_e)
+    (hhih_e' : HandlesInHeap (rf'_e.extH ++ rf'_e.ghostH) (eraseCloState σ').objs)
+    (hep_e' : EntryPres (eraseCloFrame rf) (eraseCloState σ) rf'_e (eraseCloState σ'))
+    (hex_e' : ExclCtorHeap rf'_e)
+    (hsh_e' : ShadowOk sm' rf'_e.ctx ((eraseCloEnvP ρP).set x (eraseCloPVal pv)) rf'_e.envP)
+    (hres_e' : ResStateInv (eraseCloState σ') rem' wr' rcr')
+    (hvr_h : ValRepWith ct ty pv_h rw σ'.objs)
+    (hsh' : ShadowOk sm' rf'_e.ctx (ρP.set x pv) (rf.envP.set x pv_h)) :
+    let rf' : RcFrame := { rf'_e with envP := rf.envP.set x pv_h }
+    rf'.extH = rf.extH ∧
+    RcInvWith ct rt rf' σ' ∧ ParentChildBacked rf' σ'.objs ∧ SharedTargetsHeap rf' ∧
+    HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs ∧ EntryPres rf0 σ0 rf' σ' ∧
+    ExclCtorHeap rf' ∧ ShadowOk sm' rf'.ctx (ρP.set x pv) rf'.envP ∧
+    ResStateInv σ' rem' wr' rcr' := by
+  have hrc_iff := rcInvWith_iff.mp hrc
+  have hcln' : HeapClean rt σ' := heapClean_of_erased_wf hwf_σ' hrc_e'.1
+  let rf' : RcFrame := { rf'_e with envP := rf.envP.set x pv_h }
+  have htag_agree : ∀ u ∈ rf'_e.ctx.vars, u.isLive = true →
+      (rf'_e.envP u.id).bind PVal.tag? = (rf'.envP u.id).bind PVal.tag? ∧
+      (∀ cidx fs sc, rf'.envP u.id = some (.ctor cidx fs sc) →
+        ∃ fs_e sc_e, rf'_e.envP u.id = some (.ctor cidx fs_e sc_e)) := by
+    intro u hu hlu
+    have hs1 := hsh_e' u hu hlu
+    have hs2 := hsh' u hu hlu
+    have hρ_eq : ((eraseCloEnvP ρP).set x (eraseCloPVal pv)) u.id =
+        ((ρP.set x pv) u.id).map eraseCloPVal := by
+      rw [← eraseCloEnvP_set]; rfl
+    by_cases his : isVarScalarInit sm' u.id = true
+    · simp only [his, ↓reduceIte] at hs1 hs2
+      dsimp only [rf']; rw [← hs1, ← hs2, hρ_eq]
+      refine ⟨?_, fun cidx fs sc hctor => ?_⟩
+      · cases (ρP.set x pv) u.id with
+        | none => rfl
+        | some p0 => exact eraseCloPVal_tag? p0
+      · rw [hctor]; exact ⟨eraseCloPVals fs, sc, rfl⟩
+    · simp only [his, Bool.false_eq_true, ↓reduceIte] at hs1 hs2
+      rcases hs1 with ⟨_, _, _, c1, fs1, _, sc1, hρ1, he1, _⟩
+      rcases hs2 with ⟨_, _, _, c2, fs2, _, sc2, hρ2, he2, _⟩
+      rw [hρ_eq, hρ2] at hρ1
+      dsimp only [Option.map, eraseCloPVal] at hρ1
+      injection hρ1 with hc_eq; injection hc_eq with hc12 _ _
+      subst hc12; dsimp only [rf']; rw [he1, he2]
+      refine ⟨rfl, fun _ _ _ h => ?_⟩
+      injection h with h; injection h with h _ _; subst h; exact ⟨fs1, sc1, rfl⟩
+  have hspi_er : SharedPredInv (eraseCloFrame rf') (eraseCloState σ').objs := by
+    intro pr hpr vb vt hgb hgt hbl hno_t hps_t
+    have h0 := hrc_e'.2.2.2.2 pr hpr vb vt hgb hgt hbl hno_t hps_t
+    have hvb_m := (RcCtx.get?_mem hgb).1
+    have hvb_id := (RcCtx.get?_mem hgb).2
+    have hteq : ((eraseCloFrame rf').envP pr.1).bind PVal.tag? =
+        (rf'_e.envP pr.1).bind PVal.tag? := by
+      have ha := (htag_agree vb hvb_m hbl).1
+      rw [hvb_id] at ha
+      rw [ha]; dsimp only [eraseCloFrame, eraseCloEnvP]
+      cases rf'.envP pr.1 with
+      | none => rfl
+      | some p0 => exact eraseCloPVal_tag? p0
+    dsimp only [rf'] at hteq ⊢
+    rwa [hteq]
+  have hrc_er' : RcInv rt (eraseCloFrame rf') (eraseCloState σ') := by
+    refine ⟨hrc_e'.1, hrc_e'.2.1, hrc_e'.2.2.1, fun v hv hlv => ?_, hspi_er⟩
+    obtain ⟨pv_v, w_v, _, hH_v, hvr_v, hnon_v⟩ := hrc_e'.2.2.2.1 v hv hlv
+    by_cases hvx : v.id = x
+    · have hvt : v.ty = ty := hx_ty v hv hvx
+      have hw_eq : w_v = rw := by
+        rw [henvH, hvx] at hH_v; simp [HValEnv.set] at hH_v; exact hH_v.2.symm
+      rw [hw_eq] at hH_v hnon_v
+      exact ⟨eraseCloPVal pv_h, rw,
+        by dsimp only [eraseCloFrame, eraseCloEnvP, rf']; simp [hvx, PValEnv.set],
+        hH_v, hvt ▸ valRep_eraseClo hvr_h, hnon_v⟩
+    · have hgu' : rf'_e.ctx.get? v.id = some v := rcCtx_get?_of_mem hrc_e'.2.1 hv
+      have hl0 := (hstep_ctx v.id hvx).2 (by simp [hgu', hlv])
+      cases hg0 : rf.ctx.get? v.id with
+      | none => simp [hg0] at hl0
+      | some v0 =>
+        simp only [hg0, Option.map_some, Option.some.injEq] at hl0
+        have hty_eq : v.ty = v0.ty := Option.some.inj (by
+          have ht := (hstep_ctx v.id hvx).1; rwa [hgu', hg0] at ht)
+        obtain ⟨pv0, w0, hP0, hH0, hvr0, _⟩ :=
+          (varInvWith_iff.mp (hrc_iff.2.2.2.1 v0 (RcCtx.get?_mem hg0).1)) hl0
+        rw [(RcCtx.get?_mem hg0).2] at hP0 hH0
+        have hw_eq : w_v = w0 := by
+          have hh := hH_v
+          rw [henvH] at hh; simp [HValEnv.set, hvx] at hh
+          rw [hH0] at hh; injection hh with hp; exact (congrArg Prod.snd hp).symm
+        rw [hw_eq] at hH_v hnon_v
+        have hvr0' : ValRepWith ct v.ty pv0 w0 σ'.objs :=
+          valRepWith_mono_pred
+            (fun o ho howf _ => hpres o ho howf)
+            (fun _ _ _ _ _ _ _ => trivial) (hty_eq ▸ hvr0) (fun _ _ _ _ => trivial)
+        exact ⟨eraseCloPVal pv0, w0,
+          by dsimp only [eraseCloFrame, eraseCloEnvP, rf']; simp [PValEnv.set, hvx, hP0],
+          hH_v, valRep_eraseClo hvr0', hnon_v⟩
+  have hrc' : RcInvWith ct rt rf' σ' :=
+    lift_rcInvWith_mono hrc hcln' hpres hrc_er' hstep_ctx
+      (fun z hz => ⟨by simp [rf', PValEnv.set, hz], by rw [henvH]; simp [HValEnv.set, hz]⟩)
+      ⟨by simp [rf', PValEnv.set], by dsimp only [rf']; rw [henvH]; simp [HValEnv.set], hx_ty⟩
+      hvr_h
+  have hep_step_e : EntryPres (eraseCloFrame rf) (eraseCloState σ)
+      (eraseCloFrame rf') (eraseCloState σ') :=
+    ⟨hep_e'.1, hep_e'.2.1, hep_e'.2.2⟩
+  have hep_step : EntryPres rf σ rf' σ' :=
+    entryPres_of_erased_step hrc_iff.1.1.2.1 hwf_σ' hdeq_lift hep_step_e
+  have hex' : ExclCtorHeap rf' := by
+    intro u hu hlu hexu hnou hpsu cidx fs sc hPu
+    obtain ⟨fs_e, sc_e, hPu_e⟩ := (htag_agree u hu hlu).2 cidx fs sc hPu
+    exact hex_e' u hu hlu hexu hnou hpsu cidx fs_e sc_e hPu_e
+  exact ⟨hep_e'.2.2.1, hrc',
+    parentChildBacked_eraseClo_iff.mp (show ParentChildBacked (eraseCloFrame rf') _ from hpcb_e'),
+    hsth_e', handlesInHeap_eraseCloObj_iff.mp hhih_e',
+    entryPres_trans hrc_iff.1.1.2.1 hrc_iff.1.2 hep hep_step,
+    hex', hsh', resStateInv_eraseCloState_iff.mp hres_e'⟩
+theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : RcCtx}
+    {ρP : PValEnv} {x : Nat} {ty : LcTy} {v : LcVal} {rem wr rcr : Nat}
+    {K : PResPost} {Xp : PResXPost} (hpvwf : perceusValWf env ctx x ty v = true)
+    (hnondecl : ∀ f as, v = .fap f as →
+      env.decls.find? (·.1 == f) = none ∧ f ≠ "outOfBounds._redArg")
+    (hpr : PRValWp env Δr ρP ty v rem wr rcr K Xp) :
+    PRValWp env PResEnv.bot (eraseCloEnvP ρP) ty v rem wr rcr
+      (fun pv_e rem' wr' rcr' =>
+        ∃ pv, eraseCloPVal pv = pv_e ∧ K pv rem' wr' rcr' ∧ nondeclValTag ρP ty v pv) Xp := by
+  cases v with
+  | lit l =>
+    cases l with
+    | nat n =>
+      dsimp only [PRValWp] at hpr ⊢
+      by_cases hn : n < 2 ^ 63
+      · simp only [hn, ↓reduceIte] at hpr ⊢; exact ⟨.nat n, rfl, hpr, rfl⟩
+      · simp only [hn, ↓reduceIte] at hpr ⊢
+        exact ⟨hpr.1, hpr.2.1, hpr.2.2.1, fun r' w' a1 a2 a3 a4 =>
+          ⟨.nat n, rfl, hpr.2.2.2 r' w' a1 a2 a3 a4, rfl⟩⟩
+    | scalar n => exact ⟨.bits ty.width (BitVec.ofNat ty.width n), rfl, hpr, rfl⟩
+    | str s =>
+      dsimp only [PRValWp] at hpr ⊢
+      exact ⟨hpr.1, hpr.2.1, hpr.2.2.1, hpr.2.2.2.1, fun r' w' a1 a2 a3 a4 =>
+        ⟨.str s, rfl, hpr.2.2.2.2 r' w' a1 a2 a3 a4, rfl⟩⟩
+  | erased => exact ⟨.erased, rfl, hpr, rfl⟩
+  | ctor ci as =>
+    dsimp only [PRValWp] at hpr ⊢; rw [eraseCloEnvP_evalArgs]
+    cases hevp : ρP.evalArgs as with
+    | none => simp [hevp] at hpr
+    | some pvs =>
+      simp only [hevp, Option.map_some] at hpr ⊢
+      by_cases hsc : ci.isScalar = true
+      · simp only [PVal.mkCtor, hsc, ↓reduceIte] at hpr ⊢
+        by_cases hts : ty.isScalar = true <;> simp only [hts, ↓reduceIte] at hpr ⊢
+        · exact ⟨_, rfl, hpr, by simp [nondeclValTag, hsc, noCloRec]⟩
+        · exact ⟨_, rfl, hpr, by simp [nondeclValTag, hsc, noCloRec]⟩
+      · simp only [PVal.mkCtor, hsc, Bool.false_eq_true, ↓reduceIte, List.length_map] at hpr ⊢
+        by_cases hsz : (pvs.length == ci.size) = true
+        · simp only [hsz, ↓reduceIte] at hpr ⊢
+          exact ⟨hpr.1, hpr.2.1, _, by simp [eraseCloPVal, eraseCloPVals_eq_map], hpr.2.2,
+            by simp [nondeclValTag, hsc, hevp, beq_iff_eq.mp hsz]⟩
+        · simp [hsz] at hpr
+  | oproj i y =>
+    dsimp only [PRValWp, eraseCloEnvP] at hpr ⊢
+    cases hy : ρP y with
+    | none => simp [hy] at hpr
+    | some yv =>
+      cases yv <;> simp [hy, PVal.getObj?] at hpr
+      case ctor cidx fs sc =>
+        cases hfi : fs[i]? with
+        | none => simp [hfi] at hpr
+        | some pv =>
+          simp only [hfi] at hpr
+          have hfi_e : (eraseCloPVals fs)[i]? = some (eraseCloPVal pv) := by
+            rw [eraseCloPVals_eq_map, List.getElem?_map, hfi]; rfl
+          simp [eraseCloPVal, PVal.getObj?, hfi_e]
+          exact ⟨pv, rfl, hpr, by simp [nondeclValTag, hy, PVal.getObj?, hfi]⟩
+  | uproj i y =>
+    dsimp only [PRValWp, eraseCloEnvP] at hpr ⊢
+    cases hy : ρP y with
+    | none => simp [hy] at hpr
+    | some yv =>
+      cases yv <;> try (simp [hy, PVal.getUsize?] at hpr; done)
+      case ctor cidx fs sc =>
+        simp only [hy, Option.map_some, Option.bind_some, eraseCloPVal, PVal.getUsize?,
+          eraseCloPVals_length] at hpr ⊢
+        by_cases h1 : fs.length ≤ i <;> by_cases h2 : 8 * (i - fs.length) + 8 ≤ sc.length <;>
+          simp only [h1, h2, ↓reduceIte] at hpr ⊢
+        exact ⟨_, rfl, hpr, rfl⟩
+  | sproj n off y =>
+    dsimp only [PRValWp, eraseCloEnvP] at hpr ⊢
+    cases hy : ρP y with
+    | none => simp [hy] at hpr
+    | some yv =>
+      cases yv <;> try (simp [hy, PVal.getScalar?] at hpr; done)
+      case ctor cidx fs sc =>
+        simp only [hy, Option.map_some, Option.bind_some, eraseCloPVal, PVal.getScalar?,
+          eraseCloPVals_length] at hpr ⊢
+        by_cases h1 : fs.length ≤ n <;>
+          by_cases h2 : 8 * (n - fs.length) + off + ty.toTTy.bytes ≤ sc.length <;>
+          simp only [h1, h2, ↓reduceIte] at hpr ⊢
+        exact ⟨_, rfl, hpr, rfl⟩
+  | box t y =>
+    have htsc : t.isScalar = true := by
+      unfold perceusValWf at hpvwf; exact ((Bool.and_eq_true _ _).mp hpvwf).2 |>
+        (Bool.and_eq_true _ _).mp |>.1
+    dsimp only [PRValWp, eraseCloEnvP] at hpr ⊢
+    cases hy : ρP y with
+    | none => simp [hy] at hpr
+    | some yv =>
+      simp only [hy, Option.map_some, Option.bind_some] at hpr ⊢
+      have hbox_eq : (eraseCloPVal yv).box t = yv.box t ∧
+          ∀ r, yv.box t = some r → noCloRec r = true := by
+        cases t <;> try (cases htsc; done)
+        all_goals (
+          cases yv with
+          | ctor c fs sc =>
+            cases fs with
+            | nil => cases sc <;> simp [eraseCloPVal, eraseCloPVals, PVal.box, noCloRec]
+            | cons _ _ => simp [eraseCloPVal, eraseCloPVals, PVal.box]
+          | _ => simp [eraseCloPVal, PVal.box, noCloRec])
+      rw [hbox_eq.1]
+      cases hb : yv.box t with
+      | none => simp [hb] at hpr
+      | some r =>
+        have hnc := hbox_eq.2 r hb
+        simp only [hb] at hpr ⊢
+        by_cases hbig : (t == .uint64 || t == .usize || t == .float) = true
+        · simp only [hbig, ↓reduceIte] at hpr ⊢
+          exact ⟨hpr.1, hpr.2.1, r, eraseCloPVal_of_noCloRec hnc, hpr.2.2, hnc⟩
+        · simp only [hbig, Bool.false_eq_true, ↓reduceIte] at hpr ⊢
+          exact ⟨r, eraseCloPVal_of_noCloRec hnc, hpr, hnc⟩
+  | unbox y =>
+    dsimp only [PRValWp, eraseCloEnvP] at hpr ⊢
+    cases hy : ρP y with
+    | none => simp [hy] at hpr
+    | some yv =>
+      cases hub : yv.unbox ty with
+      | none => simp [hy, hub] at hpr
+      | some r =>
+        simp only [hy, Option.bind_some, hub] at hpr
+        have hno_yv : noCloRec yv = true := by
+          cases yv with
+          | ctor c fs sc =>
+            cases fs <;> cases sc <;> simp [PVal.unbox] at hub; rfl
+          | str _ | arr _ | barr _ | int _ | clo _ _ _ => simp [PVal.unbox] at hub
+          | _ => rfl
+        have hno_r : noCloRec r = true := by
+          cases yv <;> simp [PVal.unbox] at hub <;> try (subst hub; rfl)
+          case ctor c fs sc =>
+            cases fs <;> cases sc <;> simp at hub; subst hub; rfl
+        simp only [Option.map_some, eraseCloPVal_of_noCloRec hno_yv, Option.bind_some, hub]
+        exact ⟨hpr.1, r, eraseCloPVal_of_noCloRec hno_r, hpr.2, hno_r⟩
+  | isShared y =>
+    dsimp only [PRValWp, eraseCloEnvP] at hpr ⊢
+    cases hy : ρP y with
+    | none => simp [hy] at hpr
+    | some yv =>
+      simp only [hy, Option.map_some, isTaggedPVal_eraseCloPVal] at hpr ⊢
+      exact ⟨hpr.1, fun b => ⟨.bool b, rfl, hpr.2 b, rfl⟩⟩
+  | fap f as =>
+    obtain ⟨hnone, hne_oob⟩ := hnondecl f as rfl
+    dsimp only [PRValWp] at hpr ⊢; rw [eraseCloEnvP_evalArgs]
+    cases hevp : ρP.evalArgs as with
+    | none => simp [hevp] at hpr
+    | some pvs =>
+      have hfind_f : (env.decls.find? (·.1 == f)).isSome = false := by simp [hnone]
+      have hoob_f : (f == "outOfBounds._redArg") = false := beq_false_of_ne hne_oob
+      simp only [hevp, Option.map_some, hfind_f, hoob_f, Bool.false_eq_true, ↓reduceIte] at hpr ⊢
+      rcases hpr with ⟨hpprim, hm⟩
+      cases hpval : primP f pvs with
+      | none => simp [hpval] at hm
+      | some pv_res =>
+        simp only [hpval] at hm
+        have hpw : perceusPrimWf f as.length = true := by
+          unfold perceusValWf at hpvwf; simp only [hnone, Bool.and_eq_true] at hpvwf
+          exact hpvwf.2.1.1.1.1.1
+        have hpvs_len : pvs.length = as.length := by
+          have aux : ∀ (xs : List LcArg) (ys : List PVal),
+              ρP.evalArgs xs = some ys → ys.length = xs.length := by
+            intro xs; induction xs with
+            | nil => intro ys h; simp [PValEnv.evalArgs] at h; subst h; rfl
+            | cons u us ih =>
+              intro ys h; simp only [PValEnv.evalArgs] at h
+              cases h1 : ρP.evalArg u <;> cases h2 : ρP.evalArgs us <;> simp [h1, h2] at h
+              subst h; simp [ih _ h2]
+          exact aux as pvs hevp
+        obtain ⟨hsafe_e, hpval_e, hnc⟩ := primP_eraseClo hpw hpvs_len hm.1 hpval
+        rw [hpval_e]
+        refine ⟨hpprim, hsafe_e, pv_res, rfl, hm.2, ?_⟩
+        unfold nondeclValTag
+        by_cases h1 : (f == "Array.get!InternalBorrowed") = true
+        · simp [h1, hevp, hm.1, hpval]
+        · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+          by_cases h2 : (f == "Array.propagateMark" || f == "ByteArray.propagateMark" ||
+              f == "String.propagateMark") = true
+          · simp only [h2, ↓reduceIte]
+            refine ⟨pvs, hevp, ?_⟩
+            simp only [Bool.or_eq_true, beq_iff_eq] at h2
+            rcases h2 with (rfl | rfl) | rfl
+            · rcases pvs with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨ys, _ | _⟩⟩⟩⟩ <;>
+                try (rw [← hpvs_len] at hpw; cases hpw)
+              change some ys = some pv_res at hpval; cases hpval; rfl
+            · rcases pvs with _ | ⟨_, _ | ⟨ys, _ | _⟩⟩ <;>
+                try (rw [← hpvs_len] at hpw; cases hpw)
+              change some ys = some pv_res at hpval; cases hpval; rfl
+            · rcases pvs with _ | ⟨_, _ | ⟨ys, _ | _⟩⟩ <;>
+                try (rw [← hpvs_len] at hpw; cases hpw)
+              change some ys = some pv_res at hpval; cases hpval; rfl
+          · have h2f : (f == "Array.propagateMark" || f == "ByteArray.propagateMark" ||
+                f == "String.propagateMark") = false := Bool.eq_false_iff.mpr h2
+            simp only [h2f, Bool.false_eq_true, ↓reduceIte]
+            exact hnc (fun heq => h1 (beq_iff_eq.mpr heq)) h2f
+  | pap _ _ | ap _ _ | reset _ _ | reuse _ _ _ _ =>
+    exact False.elim (Bool.false_ne_true (Bool.and_eq_true _ _ |>.mp hpvwf).2)
+@[simp] private theorem lcTy_beq_eq {t1 t2 : LcTy} : (t1 == t2) = true ↔ t1 = t2 := by
+  cases t1 <;> cases t2 <;> decide
+theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δh : HEnv}
+    {rt : BitVec 64} {rf : RcFrame} {σ : HState} {sm : List (Nat × Nat × List Bool)}
+    {ρP : PValEnv} {rem wr rcr x : Nat} {ty : LcTy} {f : String} {as : List LcArg} {ctx' : RcCtx}
+    {K : PResPost} {Xp : PResXPost} {Kh_e Kh : HPost} {Xh : HXPost}
+    (hfind : (mkRcModEnv m).decls.find? (·.1 == f) = none)
+    (hne_oob : f ≠ "outOfBounds._redArg")
+    (hpvwf : perceusValWf (mkRcModEnv m) rf.ctx x ty (.fap f as) = true)
+    (hsv : valScalarWf sm ty (.fap f as) = true)
+    (hcv : checkVal (mkRcModEnv m) rf.ctx x ty (.fap f as) = .ok ctx')
+    (hpr : PRValWp (mkRcModEnv m) Δr ρP ty (.fap f as) rem wr rcr K Xp)
+    (hrc : RcInvWith ct rt rf σ) (hcl : CleanVars rf.ctx)
+    (hno : NoRcCorrect rf.ctx) (hsbp : SharedBoolPreds rf.ctx)
+    (hsh : ShadowOk sm rf.ctx ρP rf.envP) (hKe : ∀ rw σ'_e, Kh_e rw σ'_e → ∀ (σ' : HState),
+        σ'_e = eraseCloState σ' → (∀ o ∈ σ.objs, o ∈ σ'.objs) →
+        (∀ o' ∈ σ'.objs, o' ∈ σ.objs ∨ o'.tag ≠ closureTag) →
+        (∀ pv, (∀ o_e ∈ (eraseCloState σ').objs, o_e.Wf) → nondeclValTag ρP ty (.fap f as) pv →
+          (noCloRec pv = true ∧ ∀ ci args, (.fap f as : LcVal) = .ctor ci args →
+            ci.isScalar = true) ∨ ∃ pv_h, ValRepWith ct ty pv_h rw σ'.objs ∧
+            ShadowOk (letNextMask x (.fap f as) sm) ctx' (ρP.set x pv) (rf.envP.set x pv_h)) →
+        Kh rw σ')
+    (hwp : HVal.wp HEnv.bot rt rf.envH ty (.fap f as) Kh_e (fun c _ => Xh c σ) (eraseCloState σ)) :
+    HVal.wp Δh rt rf.envH ty (.fap f as) Kh Xh σ := by
+  have hrc_iff := rcInvWith_iff.mp hrc
+  have hstep_ag := checkVal_step_agree hrc_iff.2.1 hcv hpvwf
+  have hnd_ctx' : (ctx'.vars.map RcVar.id).Nodup :=
+    (checkVal_static_invs (ctxStaticInv_of hrc_iff.2.1 hcl hno hsbp) hpvwf hcv).1.1
+  have hpvwf0 := hpvwf
+  unfold perceusValWf at hpvwf0; simp only [hfind, Bool.and_eq_true] at hpvwf0
+  rcases hpvwf0 with ⟨_, ⟨⟨⟨⟨⟨hpw, hpretw⟩, hpaw⟩, hpm_ty⟩, _⟩, _⟩⟩
+  have hlive : ∀ a ∈ as, a = .erased ∨
+      ∃ z v, a = .var z ∧ rf.ctx.get? z = some v ∧ v.isLive = true := by
+    unfold checkVal at hcv; simp only [hfind] at hcv
+    cases hsig : primRcSig f as.length with
+    | none => simp [hsig] at hcv
+    | some sr =>
+      rcases sr with ⟨brs, rk⟩; simp only [hsig, Bind.bind, Except.bind] at hcv
+      cases ha : rf.ctx.applyArgs as brs with
+      | error _ => rw [ha] at hcv; cases hcv
+      | ok c1 => exact applyArgs_var_live hrc_iff.2.1 hcl ha
+  have hl_eval : ∀ a ∈ as, argIsLiveHo rf.ctx a := by
+    intro a ha
+    rcases hlive a ha with rfl | ⟨z, v, rfl, hgz, hlv⟩
+    · trivial
+    · exact ⟨v, hgz, hlv⟩
+  dsimp only [PRValWp] at hpr
+  cases hevp : ρP.evalArgs as with
+  | none => simp [hevp] at hpr
+  | some pvs =>
+    have hevp_rf : rf.envP.evalArgs as = some pvs := by
+      rw [← shadowOk_evalArgs_init hsh (List.all_eq_true.mp hsv) hl_eval]; exact hevp
+    have hfind_f : ((mkRcModEnv m).decls.find? (·.1 == f)).isSome = false := by simp [hfind]
+    simp only [hevp, hfind_f, Bool.false_eq_true, ↓reduceIte] at hpr
+    dsimp only [HVal.wp] at hwp ⊢
+    cases hws : rf.envH.evalArgsOwn as with
+    | none => simp [hws] at hwp
+    | some ws =>
+      have hlen_p : pvs.length = as.length := evalArgs_len_eq hevp_rf
+      have hlen_w : ws.length = as.length := evalArgsOwn_len_eq hws
+      have his_prim : isPrimName f = true := by
+        by_cases hoob : (f == "outOfBounds._redArg") = true
+        · simp only [beq_iff_eq] at hoob; subst hoob; rfl
+        · simp only [hoob, Bool.false_eq_true, ↓reduceIte] at hpr; exact hpr.1
+      simp only [hws, his_prim, ↓reduceIte] at hwp ⊢
+      by_cases hoob : (f == "outOfBounds._redArg") = true
+      · exact absurd (beq_iff_eq.mp hoob) hne_oob
+      · simp only [hoob, Bool.false_eq_true, ↓reduceIte] at hpr
+        rcases hpr with ⟨_, hm_prim⟩
+        cases hpval : primP f pvs with
+        | none => simp [hpval] at hm_prim
+        | some pv_res =>
+          simp only [hpval] at hm_prim
+          rcases hm_prim with ⟨hsafe, _⟩
+          by_cases hf_get : (f == "Array.get!InternalBorrowed") = true
+          · simp only [beq_iff_eq] at hf_get; subst hf_get
+            have hty_eq : ty = .tobject := lcTy_beq_eq.mp hpretw
+            subst hty_eq
+            rcases as with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
+              try (cases hpw; done)
+            rcases pvs with _ | ⟨p0, _ | ⟨pdv, _ | ⟨pa, _ | ⟨pi, _ | _⟩⟩⟩⟩ <;> simp at hlen_p
+            rcases ws with _ | ⟨w0, _ | ⟨wdv, _ | ⟨wa, _ | ⟨wi, _ | _⟩⟩⟩⟩ <;> simp at hlen_w
+            cases pa with
+            | arr xs =>
+              cases pi with
+              | nat idxNat =>
+                change some (xs.getD idxNat pdv) = some pv_res at hpval; cases hpval
+                change idxNat < 2 ^ 63 ∧ idxNat < xs.length at hsafe
+                obtain ⟨_, _, hep2, hew2⟩ := evalArgs_getElem_pair hevp_rf hws (i := 2) (by simp)
+                obtain ⟨_, _, hep3, hew3⟩ := evalArgs_getElem_pair hevp_rf hws (i := 3) (by simp)
+                simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hep2 hew2 hep3 hew3
+                have hans2 : argsNonScalar rf.ctx [a2] = true := by
+                  have hpa : argsNonScalar rf.ctx [a0, a1, a2, a3] = true := hpaw
+                  have h2 := (List.all_eq_true.mp hpa) a2 (by simp)
+                  simp [argsNonScalar, h2]
+                obtain ⟨arrBv, hwa_eq, harr_rep⟩ :=
+                  evalArg_nonSc_objRepWith hrc (hlive a2 (by simp)) hans2 hep2 hew2
+                subst hwa_eq
+                have hwi_eq : wi = Word.i64 (BitVec.ofNat 64 (2 * idxNat + 1)) := by
+                  rcases hlive a3 (by simp) with ha3_er | ⟨z3, vz3, rfl, hgz3, hlz3⟩
+                  · rw [ha3_er] at hep3; simp [PValEnv.evalArg] at hep3
+                  · obtain ⟨pv3, w3, hP3, hH3, hvr3, _⟩ :=
+                      (varInvWith_iff.mp (hrc_iff.2.2.2.1 vz3 (RcCtx.get?_mem hgz3).1)) hlz3
+                    rw [(RcCtx.get?_mem hgz3).2] at hP3 hH3
+                    simp only [PValEnv.evalArg, hP3, Option.some.injEq] at hep3; subst pv3
+                    simp only [HValEnv.evalArgOwn, hH3, Option.map_some, Option.some.injEq] at hew3
+                    subst w3
+                    have hvr3' := valRepWith_iff.mp hvr3
+                    by_cases hsc3 : vz3.ty.isScalar = true
+                    · simp only [hsc3, ↓reduceIte, ScalarRep] at hvr3'
+                      rcases hvr3' with ⟨_, h1, _⟩ | ⟨_, h1, _⟩ | ⟨h1, _⟩ <;> cases h1
+                    · simp only [hsc3, Bool.false_eq_true, ↓reduceIte] at hvr3'
+                      rcases hvr3' with ⟨bv3, rfl, hobj3, _⟩
+                      dsimp only [ObjRepWith] at hobj3; rw [(natRep_small hsafe.1).mp hobj3]
+                subst hwi_eq
+                have hsp : splitDot "Array.get!InternalBorrowed" =
+                    ["Array", "get!InternalBorrowed"] := rfl
+                unfold HPrim.wp at hwp ⊢; rw [hsp] at hwp ⊢
+                rcases hwp with hwp_a | hwp_ext
+                · left
+                  change (match wdv.toBV64?, some arrBv,
+                      some (BitVec.ofNat 64 (2 * idxNat + 1)) with
+                    | some dv, some arr, some idx =>
+                      ∃ arrObj ∈ (eraseCloState σ).objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
+                        (∀ o ∈ (eraseCloState σ).objs, o.Wf) ∧
+                        let ret :=
+                          if (idx &&& 1#64) ≠ 0#64 then
+                            if h : (idx >>> 1).toNat < arrObj.fields.length then
+                              arrObj.fields[(idx >>> 1).toNat]'h
+                            else dv
+                          else dv
+                        Kh_e (Word.i64 ret) (eraseCloState σ)
+                    | _, _, _ => False) at hwp_a
+                  change (match wdv.toBV64?, some arrBv,
+                      some (BitVec.ofNat 64 (2 * idxNat + 1)) with
+                    | some dv, some arr, some idx =>
+                      ∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
+                        (∀ o ∈ σ.objs, o.Wf) ∧
+                        let ret :=
+                          if (idx &&& 1#64) ≠ 0#64 then
+                            if h : (idx >>> 1).toNat < arrObj.fields.length then
+                              arrObj.fields[(idx >>> 1).toNat]'h
+                            else dv
+                          else dv
+                        Kh (Word.i64 ret) σ
+                    | _, _, _ => False)
+                  cases hwdv : wdv.toBV64? with
+                  | none => rw [hwdv] at hwp_a; exact False.elim hwp_a
+                  | some dv =>
+                    rw [hwdv] at hwp_a; dsimp only at hwp_a ⊢
+                    rcases hwp_a with ⟨arrObj, hm_e, haddr, hcanon, _, hk_e⟩
+                    have hev_arr : (arrBv &&& 1#64) = 0#64 :=
+                      haddr ▸ obj_addr_and1_zero ((rcInv_erased_of_rcInvWith hrc).1.1.2.1 _ hm_e)
+                    have hm_orig : arrObj ∈ σ.objs :=
+                      obj_in_orig_of_erased_addr hrc harr_rep hev_arr
+                        (fun _ _ _ h => by cases h) hm_e haddr
+                    dsimp only [ObjRepWith] at harr_rep
+                    rcases harr_rep with ⟨o1, ho1, hoa1, _, _, hfrep_xs⟩
+                    have ho_eq := obj_eq_of_addr_nodup hrc_iff.1.2 hm_orig ho1
+                      (haddr.trans hoa1.symm)
+                    subst ho_eq
+                    have hflen : arrObj.fields.length = xs.length :=
+                      (objFieldsRepWith_length hfrep_xs).symm
+                    have hidx_sh : (BitVec.ofNat 64 (2 * idxNat + 1) >>> 1).toNat = idxNat := by
+                      have := hsafe.1
+                      simp [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+                        Nat.shiftRight_eq_div_pow]; omega
+                    have hlt_f : (BitVec.ofNat 64 (2 * idxNat + 1) >>> 1).toNat <
+                        arrObj.fields.length := by
+                      rw [hidx_sh, hflen]; exact hsafe.2
+                    refine ⟨arrObj, hm_orig, haddr, hcanon, hrc_iff.1.1.2.1, ?_⟩
+                    simp only [hlt_f, ↓reduceDIte] at hk_e ⊢
+                    rw [ite_eq_left (boxNat_and1_ne_zero idxNat)] at hk_e ⊢
+                    refine hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_
+                    intro pv _ htag
+                    right
+                    simp only [nondeclValTag, beq_self_eq_true, ↓reduceIte] at htag
+                    rcases htag with ⟨pvs', hevp', _, hpval'⟩
+                    rw [hevp] at hevp'; injection hevp' with hpvs_eq; subst hpvs_eq
+                    change some (xs.getD idxNat pdv) = some pv at hpval'
+                    injection hpval' with hpv_eq
+                    have hgetd : xs.getD idxNat pdv = xs[idxNat]'hsafe.2 := by
+                      simp [List.getD, List.getElem?_eq_getElem hsafe.2]
+                    rw [← hpv_eq, hgetd]
+                    have hf_rep := objFieldsRepWith_getElem hfrep_xs hsafe.2
+                      (by rw [hflen]; exact hsafe.2)
+                    have hidx_elem : arrObj.fields[(BitVec.ofNat 64 (2 * idxNat + 1) >>> 1).toNat] =
+                        arrObj.fields[idxNat]'(by rw [hflen]; exact hsafe.2) := by
+                      simp [hidx_sh]
+                    rw [hidx_elem]
+                    refine ⟨xs[idxNat]'hsafe.2, ?_,
+                      shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
+                    rw [valRepWith_iff]
+                    exact ⟨_, rfl, hf_rep, (fun h => by cases h), (fun h => by cases h)⟩
+                · exact False.elim hwp_ext
+              | _ => cases hpval
+            | _ => cases hpval
+          · by_cases hf_pm : (f == "Array.propagateMark" || f == "ByteArray.propagateMark" ||
+                f == "String.propagateMark") = true
+            · have hpm_vr : ∀ {a_l : LcArg} {pv_l : PVal} {w_l : Word},
+                  a_l ∈ as → as.getLast? = some a_l →
+                  rf.envP.evalArg a_l = some pv_l → rf.envH.evalArgOwn a_l = some w_l →
+                  ValRepWith ct ty pv_l w_l σ.objs := by
+                intro a_l pv_l w_l hmem_l hlast_l hep_l hew_l
+                have hty_nrc : ty.needsRc = true := by
+                  simp only [Bool.or_eq_true, beq_iff_eq] at hf_pm
+                  rcases hf_pm with (rfl | rfl) | rfl <;> exact hpretw
+                have hty_ns : ty.isScalar = false := by
+                  cases ty <;> simp_all [LcTy.isScalar, LcTy.needsRc]
+                have hty_nt : ty ≠ .tagged := (ty_needsRc_ne_tagged hty_nrc).1
+                have hans_l : argsNonScalar rf.ctx [a_l] = true := by
+                  simp only [Bool.or_eq_true, beq_iff_eq] at hf_pm
+                  have hpa : argsNonScalar rf.ctx as = true := by
+                    rcases hf_pm with (rfl | rfl) | rfl
+                    · rcases as with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;>
+                        first | exact hpaw | cases hpw
+                    · rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> first | exact hpaw | cases hpw
+                    · rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> first | exact hpaw | cases hpw
+                  have := List.all_eq_true.mp hpa a_l hmem_l
+                  simp [argsNonScalar, this]
+                obtain ⟨bv_l, hwl_eq, hobj_l⟩ :=
+                  evalArg_nonSc_objRepWith hrc (hlive a_l hmem_l) hans_l hep_l hew_l
+                subst hwl_eq
+                rw [valRepWith_iff]; simp only [hty_ns, Bool.false_eq_true, ↓reduceIte]
+                refine ⟨bv_l, rfl, hobj_l, fun hty_obj => ?_, fun h => absurd h hty_nt⟩
+                simp only [hf_pm, ↓reduceIte, hlast_l, hty_obj] at hpm_ty
+                cases a_l with
+                | erased => simp at hpm_ty
+                | var y_l =>
+                  simp only [Bool.or_eq_true, lcTy_beq_eq] at hpm_ty
+                  rcases hpm_ty with h0 | hy_obj
+                  · cases h0
+                  · cases hgy_l : rf.ctx.get? y_l with
+                    | none => simp [hgy_l] at hy_obj
+                    | some vy_l =>
+                      simp only [hgy_l, lcTy_beq_eq] at hy_obj
+                      rcases hlive (.var y_l) hmem_l with h0 | ⟨_, vz_l, heq_z, hgz_l, hlz_l⟩
+                      · cases h0
+                      · cases heq_z; rw [hgy_l] at hgz_l; injection hgz_l with hveq; subst hveq
+                        obtain ⟨_, w0_l, _, hH_l, hvr_l, _⟩ :=
+                          (varInvWith_iff.mp (hrc_iff.2.2.2.1 vy_l (RcCtx.get?_mem hgy_l).1)) hlz_l
+                        rw [(RcCtx.get?_mem hgy_l).2] at hH_l
+                        simp only [HValEnv.evalArgOwn, hH_l, Option.map_some,
+                          Option.some.injEq] at hew_l
+                        subst w0_l
+                        have hvr_l' := valRepWith_iff.mp (hy_obj ▸ hvr_l)
+                        dsimp only [LcTy.isScalar, ↓reduceIte] at hvr_l'
+                        rcases hvr_l' with ⟨bv0, hw0_eq, _, hev0, _⟩
+                        cases hw0_eq; exact hev0 rfl
+              have hf_get_f : (f == "Array.get!InternalBorrowed") = false :=
+                Bool.eq_false_iff.mpr hf_get
+              have hpm_all := hf_pm
+              simp only [Bool.or_eq_true, beq_iff_eq] at hpm_all
+              rcases hpm_all with (rfl | rfl) | rfl
+              · rcases as with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
+                  try (cases hpw; done)
+                rcases pvs with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | _⟩⟩⟩⟩ <;> simp at hlen_p
+                rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> simp at hlen_w
+                obtain ⟨_, _, hep3, hew3⟩ := evalArgs_getElem_pair hevp_rf hws (i := 3) (by simp)
+                simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hep3 hew3
+                rcases hwp with hwp_a | hwp_ext
+                · left
+                  refine ⟨hwp_a.1, hKe _ _ hwp_a.2 σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_⟩
+                  intro pv _ htag; right
+                  simp only [nondeclValTag, hf_get_f, hf_pm, Bool.false_eq_true, ↓reduceIte] at htag
+                  rcases htag with ⟨pvs', hevp', hlast_p⟩
+                  rw [hevp] at hevp'; injection hevp' with hp_eq; subst hp_eq
+                  simp only [List.getLast?_cons_cons, List.getLast?_singleton,
+                    Option.some.injEq] at hlast_p
+                  subst hlast_p
+                  exact ⟨p3, hpm_vr (by simp) rfl hep3 hew3,
+                    shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
+                · exact False.elim hwp_ext
+              · rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> try (cases hpw; done)
+                rcases pvs with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩ <;> simp at hlen_p
+                rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> simp at hlen_w
+                obtain ⟨_, _, hep1, hew1⟩ := evalArgs_getElem_pair hevp_rf hws (i := 1) (by simp)
+                simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hep1 hew1
+                rcases hwp with hwp_a | hwp_ext
+                · left
+                  refine ⟨hwp_a.1, hKe _ _ hwp_a.2 σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_⟩
+                  intro pv _ htag; right
+                  simp only [nondeclValTag, hf_get_f, hf_pm, Bool.false_eq_true, ↓reduceIte] at htag
+                  rcases htag with ⟨pvs', hevp', hlast_p⟩
+                  rw [hevp] at hevp'; injection hevp' with hp_eq; subst hp_eq
+                  simp only [List.getLast?_cons_cons, List.getLast?_singleton,
+                    Option.some.injEq] at hlast_p
+                  subst hlast_p
+                  exact ⟨p1, hpm_vr (by simp) rfl hep1 hew1,
+                    shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
+                · exact False.elim hwp_ext
+              · rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> try (cases hpw; done)
+                rcases pvs with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩ <;> simp at hlen_p
+                rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> simp at hlen_w
+                obtain ⟨_, _, hep1, hew1⟩ := evalArgs_getElem_pair hevp_rf hws (i := 1) (by simp)
+                simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hep1 hew1
+                rcases hwp with hwp_a | hwp_ext
+                · left
+                  refine ⟨hwp_a.1, hKe _ _ hwp_a.2 σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_⟩
+                  intro pv _ htag; right
+                  simp only [nondeclValTag, hf_get_f, hf_pm, Bool.false_eq_true, ↓reduceIte] at htag
+                  rcases htag with ⟨pvs', hevp', hlast_p⟩
+                  rw [hevp] at hevp'; injection hevp' with hp_eq; subst hp_eq
+                  simp only [List.getLast?_cons_cons, List.getLast?_singleton,
+                    Option.some.injEq] at hlast_p
+                  subst hlast_p
+                  exact ⟨p1, hpm_vr (by simp) rfl hep1 hew1,
+                    shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
+                · exact False.elim hwp_ext
+            · have hf_get_f : (f == "Array.get!InternalBorrowed") = false :=
+                Bool.eq_false_iff.mpr hf_get
+              have hf_pm_f : (f == "Array.propagateMark" || f == "ByteArray.propagateMark" ||
+                  f == "String.propagateMark") = false := Bool.eq_false_iff.mpr hf_pm
+              exact hprim_wp_unerase hrc hpw hpaw hlive hevp_rf hws hsafe hpval
+                (fun rw hk_e => hKe rw _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+                  fun pv _ htag => Or.inl ⟨by
+                    simpa [nondeclValTag, hf_get_f, hf_pm_f] using htag,
+                    fun _ _ h => nomatch h⟩) hwp
+theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δh : HEnv}
+    {rt : BitVec 64} {rf : RcFrame} {σ : HState} {sm : List (Nat × Nat × List Bool)}
+    {ρP : PValEnv} {rem wr rcr x : Nat} {ty : LcTy} {v : LcVal} {ctx' : RcCtx}
+    {K : PResPost} {Xp : PResXPost} {Kh_e Kh : HPost} {Xh : HXPost}
+    (hpvwf : perceusValWf (mkRcModEnv m) rf.ctx x ty v = true) (hsv : valScalarWf sm ty v = true)
+    (hcv : checkVal (mkRcModEnv m) rf.ctx x ty v = .ok ctx')
+    (hnondecl : ∀ f as, v = .fap f as →
+      (mkRcModEnv m).decls.find? (·.1 == f) = none ∧ f ≠ "outOfBounds._redArg")
+    (hpr : PRValWp (mkRcModEnv m) Δr ρP ty v rem wr rcr K Xp)
+    (hrc : RcInvWith ct rt rf σ) (hcl : CleanVars rf.ctx)
+    (hno : NoRcCorrect rf.ctx) (hsbp : SharedBoolPreds rf.ctx)
+    (hsh : ShadowOk sm rf.ctx ρP rf.envP) (hKe : ∀ rw σ'_e, Kh_e rw σ'_e → ∀ (σ' : HState),
+        σ'_e = eraseCloState σ' → (∀ o ∈ σ.objs, o ∈ σ'.objs) →
+        (∀ o' ∈ σ'.objs, o' ∈ σ.objs ∨ o'.tag ≠ closureTag) →
+        (∀ pv, (∀ o_e ∈ (eraseCloState σ').objs, o_e.Wf) → nondeclValTag ρP ty v pv →
+          (noCloRec pv = true ∧ ∀ ci as, v = .ctor ci as → ci.isScalar = true) ∨
+          ∃ pv_h, ValRepWith ct ty pv_h rw σ'.objs ∧
+            ShadowOk (letNextMask x v sm) ctx' (ρP.set x pv) (rf.envP.set x pv_h)) → Kh rw σ')
+    (hwp : HVal.wp HEnv.bot rt rf.envH ty v Kh_e (fun c _ => Xh c σ) (eraseCloState σ)) :
+    HVal.wp Δh rt rf.envH ty v Kh Xh σ := by
+  have hrc_iff := rcInvWith_iff.mp hrc
+  have hstep_ag := checkVal_step_agree hrc_iff.2.1 hcv hpvwf
+  have hnd_ctx' : (ctx'.vars.map RcVar.id).Nodup :=
+    (checkVal_static_invs (ctxStaticInv_of hrc_iff.2.1 hcl hno hsbp) hpvwf hcv).1.1
+  cases v with
+  | lit l => exact hval_wp_lit_unerase hrc hKe hwp
+  | erased =>
+    exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+      fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩
+  | ctor ci as =>
+    dsimp only [HVal.wp] at hwp ⊢
+    by_cases hsc : ci.isScalar = true
+    · simp only [hsc, ↓reduceIte] at hwp ⊢
+      exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+        fun _ _ htag => Or.inl ⟨by simpa [nondeclValTag, hsc] using htag,
+          fun ci' _ h => by injection h with h _; subst h; exact hsc⟩
+    · simp only [hsc, Bool.false_eq_true, ↓reduceIte] at hwp ⊢
+      cases hev_obj : rf.envH.evalObjArgs as with
+      | none => simp [hev_obj] at hwp
+      | some bvs =>
+        simp only [hev_obj] at hwp ⊢
+        rcases hwp with ⟨h1, h2, h3, h4, h5, h6, hk⟩
+        refine ⟨h1, h2, h3, h4, h5, h6,
+          fun p st' scal hpne hpmod hpfresh hpmeta hle hlb hscal => ?_⟩
+        let newObj : LcnfObj := {
+          addr := p, rc := 1#32, csSz := ci.byteSize, other := ci.size, tag := ci.cidx,
+          fields := bvs, scalarData := scal }
+        have hne_new : newObj.tag ≠ closureTag := by dsimp only [newObj]; unfold closureTag; omega
+        have hfr_e : ∀ o_e ∈ (eraseCloState σ).objs, o_e.addr ≠ p := by
+          intro o_e ho_e; obtain ⟨o0, ho0, rfl⟩ := List.mem_map.mp ho_e
+          rw [eraseCloObj_addr]; exact hpfresh o0 ho0
+        have hk_e := hk p st' scal hpne hpmod hfr_e hpmeta hle hlb hscal
+        let σ' : HState := { σ with st := st', objs := newObj :: σ.objs }
+        have her_σ' : ({
+            eraseCloState σ with
+            st := st'
+            objs := newObj :: (eraseCloState σ).objs } : HState) = eraseCloState σ' := by
+          simp [σ', eraseCloState, eraseCloObj_eq_self hne_new]
+        rw [her_σ'] at hk_e
+        refine hKe _ _ hk_e σ' rfl (fun o ho => List.mem_cons_of_mem newObj ho)
+          (fun o' ho' => by
+            rcases List.mem_cons.mp ho' with rfl | hold
+            · exact Or.inr hne_new
+            · exact Or.inl hold) ?_
+        intro pv hwf_e' htag
+        right
+        simp only [nondeclValTag, hsc, Bool.false_eq_true, ↓reduceIte] at htag
+        rcases htag with ⟨pvs, hevp, hpvs_len, rfl⟩
+        unfold perceusValWf at hpvwf
+        simp only [hsc, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+          decide_eq_true_eq] at hpvwf
+        rcases hpvwf with ⟨_, ⟨⟨⟨⟨⟨⟨htynrc, _⟩, _⟩, hmin⟩, _⟩, hans⟩, _⟩⟩
+        unfold checkVal at hcv
+        simp only [hsc, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
+          Pure.pure, Except.pure] at hcv
+        cases happ : rf.ctx.applyArgs as (List.replicate as.length false) with
+        | error _ => rw [happ] at hcv; cases hcv
+        | ok ctx1 =>
+          rw [happ, Except.ok.injEq] at hcv; subst hcv
+          have hlive := applyArgs_var_live hrc_iff.2.1 hcl happ
+          have hl_eval : ∀ a ∈ as, argIsLiveHo rf.ctx a := by
+            intro a ha
+            rcases hlive a ha with rfl | ⟨z, v0, rfl, hgz, hlv⟩
+            · trivial
+            · exact ⟨v0, hgz, hlv⟩
+          have hevp_rf : rf.envP.evalArgs as = some pvs := by
+            rw [← shadowOk_evalArgs_init hsh (List.all_eq_true.mp hsv) hl_eval]; exact hevp
+          obtain ⟨bvs', hev_obj', _, hfrep⟩ :=
+            evalObjArgs_sim_ho hrc_iff.2.2.2.1 hans hl_eval hevp_rf
+          rw [hev_obj] at hev_obj'; injection hev_obj' with hb_eq; subst hb_eq
+          have hfrep' : objFieldsRepWith ct pvs bvs σ'.objs :=
+            objFieldsRepWith_mono_pred
+              (fun o ho howf _ => ⟨o, List.mem_cons_of_mem newObj ho, objDataEq_refl o howf⟩)
+              (fun _ _ _ _ _ _ _ => trivial) hfrep (fun _ _ _ => trivial)
+          have hnew_wf : newObj.Wf :=
+            hwf_e' newObj (by simp [σ', eraseCloState, eraseCloObj_eq_self hne_new])
+          have hne_pair : ¬(pvs = [] ∧ scal = []) := by
+            rintro ⟨hp_nil, hs_nil⟩
+            have hsz0 : ci.size = 0 := by rw [← hpvs_len, hp_nil]; rfl
+            have hsc0 : 8 * ci.usize + ci.ssize = 0 := by rw [← hscal, hs_nil]; rfl
+            simp only [LcCtor.byteSize, hsz0, show 8 * ci.usize = 0 by omega,
+              show ci.ssize = 0 by omega, rtMinObjBytes] at hmin
+            omega
+          have hty_ns : ty.isScalar = false := by
+            cases ty <;> simp_all [LcTy.isScalar, LcTy.needsRc]
+          have hty_nt : ty ≠ .tagged := (ty_needsRc_ne_tagged htynrc).1
+          have hvr_h : ValRepWith ct ty (.ctor ci.cidx pvs scal) (Word.i64 p) σ'.objs := by
+            rw [valRepWith_iff]; simp only [hty_ns, Bool.false_eq_true, ↓reduceIte]
+            exact ⟨p, rfl, Or.inr ⟨hne_pair, newObj, List.mem_cons_self, rfl, hnew_wf,
+              rfl, h2, rfl, hfrep'⟩,
+              fun _ => bv64_and1_zero_of_mod8_val hpmod,
+              fun h => absurd h hty_nt⟩
+          have hsh1 := shadowOk_applyArgs hrc_iff.2.1 hsh happ
+          have hsh' : ShadowOk (ctorBindMask x ci sm) (ctx1.bindOwned x ty true)
+              (ρP.set x (.ctor ci.cidx pvs (List.replicate (8 * ci.usize + ci.ssize) 0)))
+              (rf.envP.set x (.ctor ci.cidx pvs scal)) := by
+            let vx : RcVar := {
+              id := x, ty := ty, noRc := !ty.needsRc,
+              persistent := if (!ty.needsRc) = true then false else false,
+              owned := if (!ty.needsRc || false) = true then 0 else 1,
+              excl := if (!ty.needsRc || false) = true then false else true,
+              resetTok := if (!ty.needsRc || false) = true then false else false }
+            have hput_eq : ctx1.bindOwned x ty true = ctx1.put vx := by
+              simp [RcCtx.bindOwned, vx, htynrc]
+            rw [hput_eq]
+            exact shadowOk_bind_ctor (applyArgs_nodup hrc_iff.2.1 happ) hsh1 (vx := vx) rfl
+              (by simp [hsc]) hpvs_len hscal
+          exact ⟨.ctor ci.cidx pvs scal, hvr_h, hsh'⟩
+  | oproj i y =>
+    dsimp only [HVal.wp] at hwp ⊢
+    cases hgy_bv : rf.envH.getBV64? y with
+    | none => simp [hgy_bv] at hwp
+    | some addr =>
+      simp only [hgy_bv] at hwp ⊢
+      rcases hwp with ⟨o_e, hm_e, hoa, hotle, hi, hk_e⟩
+      have hm_orig : o_e ∈ σ.objs :=
+        eraseCloObj_mem_of_tag_ne_array hm_e (by unfold arrayTag; omega)
+      refine ⟨o_e, hm_orig, hoa, hotle, hi, ?_⟩
+      refine hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_
+      intro pv _ htag
+      right
+      dsimp only [nondeclValTag] at htag; unfold perceusValWf at hpvwf
+      simp only [Bool.and_eq_true, lcTy_beq_eq] at hpvwf
+      rcases hpvwf with ⟨_, rfl, hvy_m⟩
+      cases hgy : rf.ctx.get? y with
+      | none => simp [hgy] at hvy_m
+      | some vy =>
+        simp only [hgy, Bool.and_eq_true, Bool.not_eq_true'] at hvy_m
+        have hlive_y : vy.isLive = true := by
+          unfold checkVal RcCtx.projBacking at hcv; simp only [hgy] at hcv
+          cases hly : vy.isLive <;> simp [hly, Bind.bind, Except.bind] at hcv
+          rfl
+        cases hρy : ρP y with
+        | none => simp [hρy] at htag
+        | some yv =>
+          cases yv <;> try (simp [hρy, PVal.getObj?] at htag; done)
+          case ctor cidx fs pscal =>
+            simp only [hρy, Option.bind_some, PVal.getObj?] at htag
+            have hi_fs : i < fs.length ∧ fs[i]? = some pv := by
+              cases hfi : fs[i]? with
+              | none => rw [hfi] at htag; cases htag
+              | some p0 =>
+                rw [hfi] at htag; cases htag
+                obtain ⟨hi', _⟩ := List.getElem?_eq_some_iff.mp hfi
+                exact ⟨hi', rfl⟩
+            have hsh_y := hsh vy (RcCtx.get?_mem hgy).1 hlive_y
+            rw [(RcCtx.get?_mem hgy).2] at hsh_y
+            have hey_fs : ∃ hscal, rf.envP y = some (.ctor cidx fs hscal) := by
+              by_cases his_y : isVarScalarInit sm y = true
+              · simp only [his_y, ↓reduceIte] at hsh_y
+                exact ⟨pscal, hsh_y.symm.trans hρy⟩
+              · simp only [his_y, Bool.false_eq_true, ↓reduceIte] at hsh_y
+                rcases hsh_y with ⟨_, _, _, c1, fs1, ps1, hs1, hρ1, he1, _⟩
+                rw [hρy] at hρ1; injection hρ1 with h1; injection h1 with h1 h2 _
+                subst h1; subst h2; exact ⟨hs1, he1⟩
+            obtain ⟨hscal, hEy⟩ := hey_fs
+            obtain ⟨pv0, w0, hP0, hH0, hvr0, _⟩ :=
+              (varInvWith_iff.mp (hrc_iff.2.2.2.1 vy (RcCtx.get?_mem hgy).1)) hlive_y
+            rw [(RcCtx.get?_mem hgy).2] at hP0 hH0
+            rw [hEy] at hP0; injection hP0 with hp0_eq; subst pv0
+            have hw0_eq : w0 = Word.i64 addr := by
+              have hvr0' := valRepWith_iff.mp hvr0
+              simp only [hvy_m.1, Bool.false_eq_true, ↓reduceIte] at hvr0'
+              rcases hvr0' with ⟨bv0, rfl, _⟩
+              simp only [HValEnv.getBV64?, HValEnv.evalArgOwn, hH0, Option.map_some,
+                Option.bind_some, Word.toBV64?, Word.i64, Option.some.injEq] at hgy_bv
+              subst bv0; rfl
+            subst hw0_eq
+            have hvr0' := valRepWith_iff.mp hvr0
+            simp only [hvy_m.1, Bool.false_eq_true, ↓reduceIte] at hvr0'
+            rcases hvr0' with ⟨_, hw_inj, hobj_y, _⟩
+            cases hw_inj
+            have hev_addr : (addr &&& 1#64) = 0#64 :=
+              hoa ▸ obj_addr_and1_zero (hrc_iff.1.1.2.1 o_e hm_orig)
+            dsimp only [ObjRepWith] at hobj_y
+            rcases hobj_y with ⟨_, _, _, hbox⟩ | ⟨_, o1, ho1, hoa1, _, _, _, _, hfrep_y⟩
+            · rw [hbox] at hev_addr; exact absurd hev_addr (boxNat_and1_ne_zero _)
+            · have ho_eq := obj_eq_of_addr_nodup hrc_iff.1.2 hm_orig ho1 (hoa.trans hoa1.symm)
+              subst ho_eq
+              have hrep_i := objFieldsRepWith_getElem hfrep_y hi_fs.1 hi
+              have hfs_i : fs[i]'hi_fs.1 = pv := by
+                have := hi_fs.2; rw [List.getElem?_eq_getElem hi_fs.1] at this
+                exact Option.some.inj this
+              rw [hfs_i] at hrep_i
+              refine ⟨pv, ?_,
+                shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
+              rw [valRepWith_iff]; dsimp only [LcTy.isScalar, ↓reduceIte]
+              exact ⟨_, rfl, hrep_i, (fun h => by cases h), (fun h => by cases h)⟩
+  | uproj i y =>
+    dsimp only [HVal.wp] at hwp ⊢
+    cases hgy : rf.envH.getBV64? y with
+    | none => simp [hgy] at hwp
+    | some addr =>
+      simp only [hgy] at hwp ⊢
+      rcases hwp with ⟨o_e, hm_e, hoa, howf, hotle, hfl, hsc, hk_e⟩
+      exact ⟨o_e, eraseCloObj_mem_of_tag_ne_array hm_e (by unfold arrayTag; omega),
+        hoa, howf, hotle, hfl, hsc,
+        hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+          fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩⟩
+  | sproj n off y =>
+    dsimp only [HVal.wp] at hwp ⊢
+    cases hgy : rf.envH.getBV64? y with
+    | none => simp [hgy] at hwp
+    | some addr =>
+      simp only [hgy] at hwp ⊢
+      rcases hwp with ⟨o_e, hm_e, hoa, howf, hotle, hfl, hsc, hk_e⟩
+      exact ⟨o_e, eraseCloObj_mem_of_tag_ne_array hm_e (by unfold arrayTag; omega),
+        hoa, howf, hotle, hfl, hsc,
+        hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+          fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩⟩
+  | box t y =>
+    dsimp only [HVal.wp] at hwp ⊢
+    cases hy : rf.envH.evalArgAt (.var y) t with
+    | none => simp [hy] at hwp
+    | some w =>
+      simp only [hy] at hwp ⊢
+      by_cases hbig : t = .uint64 ∨ t = .usize ∨ t = .float
+      · have h64_run :
+            (match w.toBV64? with
+             | none => False
+             | some v =>
+               canAllocBytes (eraseCloState σ).st 16 ∧ ∀ (p : BitVec 64) (st' : RtC0State),
+                 p ≠ 0#64 → p.toNat % 8 = 0 → (∀ o ∈ (eraseCloState σ).objs, o.addr ≠ p) →
+                 st'.PreservesMeta (eraseCloState σ).st → st'.rem ≤ (eraseCloState σ).st.rem →
+                 (eraseCloState σ).st.rem - 16 ≤ st'.rem →
+                 let newObj : LcnfObj := {
+                   addr := p, rc := 1#32, csSz := 16, other := 0, tag := 0,
+                   scalarData := writeNatLE v.toNat 8 }; Kh_e (Word.i64 p) {
+                   eraseCloState σ with
+                   st := st', objs := newObj :: (eraseCloState σ).objs }) →
+            (match w.toBV64? with
+             | none => False
+             | some v =>
+               canAllocBytes σ.st 16 ∧ ∀ (p : BitVec 64) (st' : RtC0State),
+                 p ≠ 0#64 → p.toNat % 8 = 0 → (∀ o ∈ σ.objs, o.addr ≠ p) →
+                 st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem → σ.st.rem - 16 ≤ st'.rem →
+                 let newObj : LcnfObj := {
+                   addr := p, rc := 1#32, csSz := 16, other := 0, tag := 0,
+                   scalarData := writeNatLE v.toNat 8 }
+                 Kh (Word.i64 p) { σ with st := st', objs := newObj :: σ.objs }) := by
+          intro hwp0
+          cases hbv : w.toBV64? with
+          | none => simp [hbv] at hwp0
+          | some bv =>
+            simp only [hbv] at hwp0 ⊢
+            rcases hwp0 with ⟨hcan, hk⟩
+            refine ⟨hcan, fun p st' hpne hpmod hpfresh hpmeta hle hlb => ?_⟩
+            let newObj : LcnfObj := {
+              addr := p, rc := 1#32, csSz := 16, other := 0, tag := 0,
+              scalarData := writeNatLE bv.toNat 8 }
+            have hne_new : newObj.tag ≠ closureTag := by dsimp only [newObj]; decide
+            have hfr_e : ∀ o_e ∈ (eraseCloState σ).objs, o_e.addr ≠ p := by
+              intro o_e ho_e; obtain ⟨o0, ho0, rfl⟩ := List.mem_map.mp ho_e
+              rw [eraseCloObj_addr]; exact hpfresh o0 ho0
+            have hk_e := hk p st' hpne hpmod hfr_e hpmeta hle hlb
+            let σ' : HState := { σ with st := st', objs := newObj :: σ.objs }
+            have her_σ' : ({
+                eraseCloState σ with
+                st := st'
+                objs := newObj :: (eraseCloState σ).objs } : HState) = eraseCloState σ' := by
+              simp [σ', eraseCloState, eraseCloObj_eq_self hne_new]
+            rw [her_σ'] at hk_e
+            exact hKe _ _ hk_e σ' rfl (fun o ho => List.mem_cons_of_mem newObj ho)
+              (fun o' ho' => by
+                rcases List.mem_cons.mp ho' with rfl | hold
+                · exact Or.inr hne_new
+                · exact Or.inl hold)
+              fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩
+        rcases hbig with rfl | rfl | rfl <;> exact h64_run hwp
+      · by_cases hsm : t = .uint8 ∨ t = .uint16 ∨ t = .uint32
+        · rcases hsm with rfl | rfl | rfl <;> (
+            dsimp only at hwp ⊢
+            cases h64 : (w.toWidth 64).bind Word.toBV64? with
+            | none => simp [h64] at hwp
+            | some x64 =>
+              simp only [h64] at hwp ⊢
+              exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+                fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩)
+        · cases t <;> try (exfalso; simp at hbig hsm; done)
+          all_goals (
+            dsimp only at hwp ⊢
+            exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+              fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩)
+  | unbox y =>
+    dsimp only [HVal.wp] at hwp ⊢
+    cases hgy : rf.envH.getBV64? y with
+    | none => simp [hgy] at hwp
+    | some addr =>
+      simp only [hgy] at hwp ⊢
+      cases ty <;> dsimp only at hwp ⊢ <;> try (
+        exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+          fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩)
+      all_goals (
+        rcases hwp with ⟨o_e, hm_e, hoa, howf, htag0, hfl0, hsc0, hk_e⟩
+        exact ⟨o_e, eraseCloObj_mem_of_tag_ne_array hm_e (by rw [htag0]; decide),
+          hoa, howf, htag0, hfl0, hsc0,
+          hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+            fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩⟩)
+  | isShared y =>
+    dsimp only [HVal.wp] at hwp ⊢
+    cases hgy : rf.envH.getBV64? y with
+    | none => simp [hgy] at hwp
+    | some addr =>
+      simp only [hgy] at hwp ⊢
+      rcases hwp with ⟨o_e, hm_e, hoa, hk_e⟩
+      obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hm_e
+      rw [eraseCloObj_addr] at hoa; rw [eraseCloObj_rc] at hk_e
+      exact ⟨o, ho, hoa, hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+        fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩⟩
+  | fap f as =>
+    exact hval_wp_fap_prim_unerase (hnondecl f as rfl).1 (hnondecl f as rfl).2 hpvwf hsv hcv hpr
+      hrc hcl hno hsbp hsh hKe hwp
+  | pap _ _ | ap _ _ | reset _ _ | reuse _ _ _ _ =>
+    exact False.elim (Bool.false_ne_true (Bool.and_eq_true _ _ |>.mp hpvwf).2)

@@ -994,7 +994,7 @@ public theorem stepSafeAux_nonCallRet_next {P : Prog} (pc : USize) (hi mem : Byt
       VM.stepSafeAux P P.fns rfl pc hi mem ctl2 hmem hhi hp2 false
         (fun h => Bool.noConfusion h) ins h2 = .next pc' hi' mem' ctl2 := by
   cases ins <;> dsimp only [VM.stepSafeAux]
-  case call | ret => simp [isCallOrRet] at hcr
+  case call | callTable | ret => simp [isCallOrRet] at hcr
   case trap => exact False.elim h1
   case umulw dlo dhi a b n m =>
     by_cases h64 : (n == 64) = true

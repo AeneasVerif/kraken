@@ -77,7 +77,8 @@ private def countPrefetchTF {rs : List Ty} : TFlat rs → Nat
       | [], ⟨.prefetch _, _⟩ => 1
       | _, _ => 0
     here + countPrefetchTF k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countPrefetchTF k
+  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+      countPrefetchTF k
   | .jnz _ t e => countPrefetchTF t + countPrefetchTF e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countPrefetchBs bs + countPrefetchTF k
@@ -215,7 +216,7 @@ private def scaleEntryFn : Fn :=
   }
 
 private def scaleMod : Module :=
-  ⟨[scale4Fn, scaleEntryFn], [], []⟩
+  ⟨[scale4Fn, scaleEntryFn], [], [], []⟩
 
 private def scaleEnv : Env
   | "scale4", [.bits 64], [.bits 64] =>
@@ -328,7 +329,7 @@ private def divConstFn : Fn :=
   }
 
 private def divConstMod : Module :=
-  ⟨[divConstFn], [], []⟩
+  ⟨[divConstFn], [], [], []⟩
 
 private def divConstExpected (l1 : BitVec 64) : BitVec 64 :=
   let q := l1 / 10#64
@@ -354,7 +355,6 @@ private theorem divConstMod_ok : ModuleOk divConstEnv divConstMod := by
   dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2,
     i64, Ty.hasFloat] at hc ⊢
   refine ⟨by decide, by decide, ?_⟩
-  simp only [Bool.false_eq_true, ↓reduceIte]
   refine ⟨fun h10 => ?_, fun hge10 => ?_⟩
   · simpa [show BitVec.ult l1 10#64 = true from h10] using hc
   · simpa [show BitVec.ult l1 10#64 = false from hge10] using hc
@@ -404,7 +404,7 @@ private def prefetchDeadAddrFn : Fn :=
       .ret (.var res, ())⟩
 
 private def prefetchDeadAddrMod : Module :=
-  ⟨[prefetchDeadAddrFn], [], []⟩
+  ⟨[prefetchDeadAddrFn], [], [], []⟩
 
 private def prefetchDeadAddrEnv : Env
   | "prefetch_dead_addr",

@@ -54,6 +54,9 @@ private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List
       cases toRealOp? op' with
       | none => trivial
       | some _ => exact ih _ (Tup.units ts) (next + ts.length) F hc
+  | roAddr _ _ ih =>
+    intro next F hc
+    exact ih _ () (next + 1) F hc
   | load _ _ _ ih =>
     intro next F hc
     unfold rewriteCrossTail
@@ -70,6 +73,11 @@ private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List
     cases toRealArgs? _ with
     | none => trivial
     | some _ => exact ⟨hf, ih _ (Tup.units _) (next + _) F hc⟩
+  | callTable _ _ _ _ ih =>
+    intro next F ⟨hf, hc⟩
+    unfold rewriteCrossTail
+    cases toRealArg? _ <;> cases toRealArgs? _ <;>
+      first | trivial | exact ⟨hf, ih _ (Tup.units _) (next + _) F hc⟩
   | jnz _ _ _ iht ihe =>
     intro next F ⟨ht, he⟩
     unfold rewriteCrossTail
@@ -141,7 +149,8 @@ private theorem rewriteCrossInlineHead_callsOk {allowed : List SigEntry} {exits 
         | true => exact rewriteCrossTail_callsOk ht next F hc.1
         | false => exact rewriteCrossTail_callsOk he next F hc.2
       | none => trivial
-    | load _ _ _ | store _ _ _ | call _ _ _ | jump _ _ | ret _ | exit _ _ | hlt => trivial
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
+    | exit _ _ | hlt => trivial
 
 private theorem attachCrossInlines_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {G : Ctx (PVal (CTOptV UnitV)) (fun _ => Unit)}
@@ -232,6 +241,11 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
         | none => trivial
         | some _ => exact ih _ (Tup.units ts) (next + ts.length) F pk hD hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro next F p hD hc
+    cases p with
+    | node1 pk => exact ih _ () (next + 1) F pk hD hc
+    | _ => trivial
   | load _ _ _ ih =>
     intro next F p hD hc
     cases p with
@@ -257,6 +271,15 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
       cases toRealArgs? _ with
       | none => trivial
       | some _ => exact ⟨hc.1, ih _ (Tup.units _) (next + _) F pk hD hc.2⟩
+    | _ => trivial
+  | callTable _ _ _ _ ih =>
+    intro next F p hD hc
+    dsimp only [Expr.callsOk] at hc
+    cases p with
+    | node1 pk =>
+      unfold rewriteCrossPlan
+      cases toRealArg? _ <;> cases toRealArgs? _ <;>
+        first | trivial | exact ⟨hc.1, ih _ (Tup.units _) (next + _) F pk hD hc.2⟩
     | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro next F p hD hc
@@ -346,6 +369,9 @@ private theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List S
     cases denoteArgs vs (idxArgs nv op₁.args) with
     | none => trivial
     | some _ => exact ih (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hc
+  | roAddr _ _ ih =>
+    intro nv nl vs ls hc
+    exact ih nv () (nv + 1) nl _ ls hc
   | load _ _ _ ih =>
     intro nv nl vs ls hc
     dsimp only [toTFlat, denote]
@@ -362,6 +388,11 @@ private theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List S
     cases denoteArgs vs _ with
     | none => trivial
     | some _ => exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | callTable _ _ _ _ ih =>
+    intro nv nl vs ls ⟨hf, hc⟩
+    dsimp only [toTFlat, denote]
+    cases denoteArg vs _ <;> cases denoteArgs vs _ <;>
+      first | trivial | exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
   | jnz _ _ _ iht ihe =>
     intro nv nl vs ls ⟨ht, he⟩
     dsimp only [toTFlat, denote]

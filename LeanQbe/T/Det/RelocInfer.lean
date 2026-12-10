@@ -100,6 +100,9 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (cur : BlockHints) {rs : L
             | none => (.scal (loadScalInfo t), env)
         | none => (.scal (loadScalInfo t), env)
       inferFlatPass cfg sigs cur ls (nv + 1) (env'.insert nv (.ofKind resK)) reach hid acc k
+  | .roAddr _ k =>
+      inferFlatPass cfg sigs cur ls (nv + 1)
+        (env.insert nv (.ofKind (.scal .any))) reach hid acc k
   | .store (t := t) v a k =>
       let env' := match argInfo nv env t v, argInfo nv env i64 a with
         | some vi, some ai =>
@@ -113,6 +116,11 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (cur : BlockHints) {rs : L
         | some sig =>
             if sig.retKinds.length == bs.length then sig.retKinds
             else bs.map fun _ => .scal .any
+        | none => bs.map fun _ => .scal .any
+      inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
+  | .callTable tbl bs _ _ k =>
+      let rk := match inferCallTableRetKinds sigs bs tbl.targets with
+        | some ks => ks
         | none => bs.map fun _ => .scal .any
       inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
   | .jnz c t e =>
@@ -230,7 +238,8 @@ def addSlotIfNew (q : Nat) (acc : List Nat) : List Nat :=
 
 def scanOpCodeSlotTag (nv : Nat) (tags : Trie SlotTag) :
     {sig rs : List Ty} → OpCode sig rs → Tup (Arg K) sig → Trie SlotTag
-  | _, _, .copy _, (a, ()) => tags.insert nv (argSlotTag nv tags a)
+  | _, _, .copy _, (a, ()) | _, _, .declassify _, (a, ()) =>
+      tags.insert nv (argSlotTag nv tags a)
   | _, _, .add (.bits 64), (a, b, ()) =>
       let t := match argSlotTag nv tags a, b with
         | .hdrOff off, .imm c => .hdrOff (off + c.toNat)
@@ -257,6 +266,8 @@ def scanPtrSlotsFlat (hdrSize : Nat) {rs : List Ty}
     (nv : Nat) (tags : Trie SlotTag) (acc : List Nat) : TFlat rs → List Nat
   | .let_ (ts := ts) op k =>
       scanPtrSlotsFlat hdrSize (nv + ts.length) (scanOpSlotTag nv tags op) acc k
+  | .roAddr _ k =>
+      scanPtrSlotsFlat hdrSize (nv + 1) (tags.insert nv .none) acc k
   | .load t a k =>
       let atag := argSlotTag nv tags a
       let (resTag, acc') := match atag with
@@ -272,6 +283,8 @@ def scanPtrSlotsFlat (hdrSize : Nat) {rs : List Ty}
         | _ => acc
       scanPtrSlotsFlat hdrSize nv tags acc' k
   | .call _ bs _ k =>
+      scanPtrSlotsFlat hdrSize (nv + bs.length) (insertSlotNones tags nv bs.length) acc k
+  | .callTable _ bs _ _ k =>
       scanPtrSlotsFlat hdrSize (nv + bs.length) (insertSlotNones tags nv bs.length) acc k
   | .jnz _ t e =>
       let acc1 := scanPtrSlotsFlat hdrSize nv tags acc t

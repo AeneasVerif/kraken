@@ -49,9 +49,12 @@ mutual
 /-- True iff free de Bruijn variable index `d` occurs anywhere in `tf`. -/
 def hasVarTFlat (d : Nat) {rs : List Ty} : TFlat rs → Bool
   | .let_ (ts := ts) op k => hasVarArgs d op.args || hasVarTFlat (d + ts.length) k
+  | .roAddr _ k => hasVarTFlat (d + 1) k
   | .load _ a k => hasVarArg d a || hasVarTFlat (d + 1) k
   | .store v a k => hasVarArg d v || hasVarArg d a || hasVarTFlat d k
   | .call _ bs args k => hasVarArgs d args || hasVarTFlat (d + bs.length) k
+  | .callTable _ bs idx args k =>
+    hasVarArg d idx || hasVarArgs d args || hasVarTFlat (d + bs.length) k
   | .jnz c t e => hasVarArg d c || hasVarTFlat d t || hasVarTFlat d e
   | .jump _ args => hasVarArgs d args
   | .ret vs => hasVarArgs d vs
@@ -82,9 +85,12 @@ when `hasVarTFlat d tf = false`). -/
 def unshiftTFlat (d : Nat) {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ (ts := ts) ⟨code, args⟩ k =>
     .let_ ⟨code, unshiftArgs d args⟩ (unshiftTFlat (d + ts.length) k)
+  | .roAddr sym k => .roAddr sym (unshiftTFlat (d + 1) k)
   | .load t a k => .load t (unshiftArg d a) (unshiftTFlat (d + 1) k)
   | .store v a k => .store (unshiftArg d v) (unshiftArg d a) (unshiftTFlat d k)
   | .call f bs args k => .call f bs (unshiftArgs d args) (unshiftTFlat (d + bs.length) k)
+  | .callTable tbl bs idx args k =>
+    .callTable tbl bs (unshiftArg d idx) (unshiftArgs d args) (unshiftTFlat (d + bs.length) k)
   | .jnz c t e => .jnz (unshiftArg d c) (unshiftTFlat d t) (unshiftTFlat d e)
   | .jump j args => .jump j (unshiftArgs d args)
   | .ret vs => .ret (unshiftArgs d vs)
@@ -114,9 +120,12 @@ mutual
 def swapVarTFlat (d : Nat) {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ (ts := ts) ⟨code, args⟩ k =>
     .let_ ⟨code, swapVarArgs d args⟩ (swapVarTFlat (d + ts.length) k)
+  | .roAddr sym k => .roAddr sym (swapVarTFlat (d + 1) k)
   | .load t a k => .load t (swapVarArg d a) (swapVarTFlat (d + 1) k)
   | .store v a k => .store (swapVarArg d v) (swapVarArg d a) (swapVarTFlat d k)
   | .call f bs args k => .call f bs (swapVarArgs d args) (swapVarTFlat (d + bs.length) k)
+  | .callTable tbl bs idx args k =>
+    .callTable tbl bs (swapVarArg d idx) (swapVarArgs d args) (swapVarTFlat (d + bs.length) k)
   | .jnz c t e => .jnz (swapVarArg d c) (swapVarTFlat d t) (swapVarTFlat d e)
   | .jump j args => .jump j (swapVarArgs d args)
   | .ret vs => .ret (swapVarArgs d vs)
@@ -328,9 +337,12 @@ def scWalkTFlat (addSubOnly : Bool) (dupB : Nat) {rs : List Ty} : TFlat rs → T
     let k' := scWalkTFlat addSubOnly dupB k
     (sinkLet? addSubOnly 8 dupB false op k').getD (.let_ op k')
   | .let_ op k => .let_ op (scWalkTFlat addSubOnly dupB k)
+  | .roAddr sym k => .roAddr sym (scWalkTFlat addSubOnly dupB k)
   | .load t a k => .load t a (scWalkTFlat addSubOnly dupB k)
   | .store v a k => .store v a (scWalkTFlat addSubOnly dupB k)
   | .call f bs args k => .call f bs args (scWalkTFlat addSubOnly dupB k)
+  | .callTable tbl bs idx args k =>
+    .callTable tbl bs idx args (scWalkTFlat addSubOnly dupB k)
   | .jnz c t e => .jnz c (scWalkTFlat addSubOnly dupB t) (scWalkTFlat addSubOnly dupB e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs

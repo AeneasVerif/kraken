@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Native.CtTrace
 public import LeanQbe.T.Native.CtMem
+public import LeanQbe.T.Native.EffectsSem
 public import LeanQbe.T.Arm64.Native.ByteSem
 public import LeanQbe.T.Arm64.Native.AbiClean
 meta import LeanQbe.T.Native.Std3Guard
@@ -34,123 +35,42 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
 /-! ## 1. Hardware Leakage Trace Semantics over `Effects` -/
 
-/-- Leakage-instrumented single-step operational semantics of a Kraken AArch64 `Effects` tree.
-Rejects fault/unimplemented/MMIO branches (`False`), existentially quantifies `Effects.undefined`
-nondeterminism, and records every `require_exec_access`, `require_read_access`,
-`require_write_access`, and terminal `done` PC in exact execution order. -/
-@[expose] public def arm64EffectsTrace (tr : LeakTrace) (st' : MachineState) : Effects → Prop
-  | .done a => tr = [.next a.pc] ∧ st' = a
-  | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
-  | .nonmem_load .. | .nonmem_store .. => False
-  | @Kraken.Effects.undefined _ _ α _ cont => ∃ v : α, arm64EffectsTrace tr st' (cont v)
-  | .require_exec_access p cont =>
-      ∃ tr', tr = .exec p.lower p.upper :: tr' ∧ arm64EffectsTrace tr' st' (cont ())
-  | .require_read_access span cont =>
-      ∃ tr', tr = .read span.lower.val (span.upper.val - span.lower.val) :: tr' ∧
-        arm64EffectsTrace tr' st' (cont ())
-  | .require_write_access span cont =>
-      ∃ tr', tr = .write span.lower.val (span.upper.val - span.lower.val) :: tr' ∧
-        arm64EffectsTrace tr' st' (cont ())
+/-- Leakage-instrumented single-step operational semantics of a Kraken AArch64 `Effects` tree
+(instantiating canonical `LeanQbe.T.Native.effectsTrace`). -/
+public abbrev arm64EffectsTrace : LeakTrace → MachineState → Effects → Prop :=
+  effectsTrace
 
 /-- Forgetful projection from `arm64EffectsTrace` to `arm64EffectsReach`. -/
 public theorem arm64EffectsTrace_to_reach (eff : Effects) {tr : LeakTrace} {st' : MachineState}
-    (htr : arm64EffectsTrace tr st' eff) : arm64EffectsReach st' eff := by
-  induction eff generalizing tr with
-  | done _ => exact htr.2
-  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
-    exact htr.elim
-  | undefined _ ih => rcases htr with ⟨v, hv⟩; exact ⟨v, ih v hv⟩
-  | require_exec_access _ _ ih | require_read_access _ _ ih
-  | require_write_access _ _ ih =>
-    rcases htr with ⟨tr', _, hrest⟩
-    exact ih () hrest
+    (htr : arm64EffectsTrace tr st' eff) : arm64EffectsReach st' eff :=
+  effectsTrace_to_reach eff htr
 #assert_std3 arm64EffectsTrace_to_reach
 
 /-- Soundness of `arm64EffectsTrace` against omnisemantic `Effects.All`. -/
 public theorem arm64EffectsTrace_sound (eff : Effects) {P : MachineState → Prop}
     {tr : LeakTrace} {st' : MachineState}
     (hall : eff.All P) (htr : arm64EffectsTrace tr st' eff) : P st' :=
-  arm64EffectsReach_sound eff hall (arm64EffectsTrace_to_reach eff htr)
+  effectsTrace_sound eff hall htr
 #assert_std3 arm64EffectsTrace_sound
 
 /-- Every `Effects.All`-safe `Effects` tree admits at least one concrete leakage trace. -/
 public theorem arm64EffectsTrace_exists (eff : Effects) {P : MachineState → Prop}
-    (hall : eff.All P) : ∃ tr st', arm64EffectsTrace tr st' eff ∧ P st' := by
-  induction eff with
-  | done a => exact ⟨[.next a.pc], a, ⟨rfl, rfl⟩, hall⟩
-  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
-    exact hall.elim
-  | @undefined α inst _ ih =>
-    let v : α := inst.from_hash 0
-    obtain ⟨tr, st', htr, hp⟩ := ih v (hall v)
-    exact ⟨tr, st', ⟨v, htr⟩, hp⟩
-  | require_exec_access p _ ih =>
-    obtain ⟨tr', st', htr, hp⟩ := ih () hall
-    exact ⟨.exec p.lower p.upper :: tr', st', ⟨tr', rfl, htr⟩, hp⟩
-  | require_read_access span _ ih =>
-    obtain ⟨tr', st', htr, hp⟩ := ih () hall
-    exact ⟨.read span.lower.val (span.upper.val - span.lower.val) :: tr', st',
-      ⟨tr', rfl, htr⟩, hp⟩
-  | require_write_access span _ ih =>
-    obtain ⟨tr', st', htr, hp⟩ := ih () hall
-    exact ⟨.write span.lower.val (span.upper.val - span.lower.val) :: tr', st',
-      ⟨tr', rfl, htr⟩, hp⟩
+    (hall : eff.All P) : ∃ tr st', arm64EffectsTrace tr st' eff ∧ P st' :=
+  effectsTrace_exists eff hall
 #assert_std3 arm64EffectsTrace_exists
-
-/-- Exact list of `LeakEvent`s emitted by `Kraken.require_access` for a read (`isWrite = false`)
-or write (`isWrite = true`) at `(addr, bytes)`, including wrap-split spans. -/
-@[expose] public def accessEvents (isWrite : Bool) (addr : BitVec 64) (bytes : BitVec 64) :
-    LeakTrace :=
-  let mk (lo len : Nat) :=
-    if isWrite then LeakEvent.write lo len else LeakEvent.read lo len
-  let start := addr.toFin.val
-  let stop := start + bytes.toNat
-  if stop ≤ 2 ^ 64 then
-    [mk start (stop - start)]
-  else
-    [mk start (2 ^ 64 - start), mk 0 (stop - 2 ^ 64)]
-
-private theorem arm64EffectsTrace_read {r : Std.Rco (Fin (2 ^ 64 + 1))} {k : Unit → Effects}
-    {tr : LeakTrace} {st' : MachineState} :
-    arm64EffectsTrace tr st' (.require_read_access r k) ↔
-      ∃ tr', tr = .read r.lower.val (r.upper.val - r.lower.val) :: tr' ∧
-        arm64EffectsTrace tr' st' (k ()) := Iff.rfl
-
-private theorem arm64EffectsTrace_write {r : Std.Rco (Fin (2 ^ 64 + 1))} {k : Unit → Effects}
-    {tr : LeakTrace} {st' : MachineState} :
-    arm64EffectsTrace tr st' (.require_write_access r k) ↔
-      ∃ tr', tr = .write r.lower.val (r.upper.val - r.lower.val) :: tr' ∧
-        arm64EffectsTrace tr' st' (k ()) := Iff.rfl
-
-private theorem arm64EffectsTrace_require_access {isWrite : Bool} {addr : BitVec 64}
-    {bytes : BitVec 64} {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
-    arm64EffectsTrace tr st'
-      (require_access (if isWrite then require_write_access else require_read_access)
-        addr bytes ok) ↔
-      ∃ tr', tr = accessEvents isWrite addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) := by
-  cases isWrite <;> by_cases h : addr.toNat + bytes.toNat ≤ 2 ^ 64 <;>
-    simp only [require_access, accessEvents, arm64EffectsTrace_read, arm64EffectsTrace_write, h,
-      ↓reduceDIte, ↓reduceIte, Bool.false_eq_true, BitVec.val_toFin, Fin.val_castSucc,
-      Fin.val_last, Fin.val_zero, Nat.sub_zero, List.cons_append, List.nil_append]
-  all_goals first
-    | rfl
-    | exact ⟨fun ⟨_, h1, tr', h2, hok⟩ => ⟨tr', by rw [h1, h2], hok⟩,
-             fun ⟨tr', h1, hok⟩ => ⟨_, h1, tr', rfl, hok⟩⟩
 
 public theorem arm64EffectsTrace_require_read_access {addr : BitVec 64} {bytes : BitVec 64}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
     arm64EffectsTrace tr st' (require_access require_read_access addr bytes ok) ↔
       ∃ tr', tr = accessEvents false addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) :=
-  arm64EffectsTrace_require_access (isWrite := false)
+  effectsTrace_require_read_access
 #assert_std3 arm64EffectsTrace_require_read_access
 
 public theorem arm64EffectsTrace_require_write_access {addr : BitVec 64} {bytes : BitVec 64}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
     arm64EffectsTrace tr st' (require_access require_write_access addr bytes ok) ↔
       ∃ tr', tr = accessEvents true addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) :=
-  arm64EffectsTrace_require_access (isWrite := true)
+  effectsTrace_require_write_access
 #assert_std3 arm64EffectsTrace_require_write_access
 
 /-! ## 2. Leakage-Instrumented `byteSem` Step Relations (`byteStepCT` & `ByteStepsCT`) -/

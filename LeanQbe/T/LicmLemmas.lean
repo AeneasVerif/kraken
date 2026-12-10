@@ -56,14 +56,19 @@ theorem OpCode.isLicmPure_spec : {as rs : List Ty} → (c : OpCode as rs) →
   | _, _, .shufd _ _, _, (_, ()) | _, _, .shufb _, _, (_, _, ())
   | _, _, .alignr _ _, _, (_, _, ()) | _, _, .blendw _ _, _, (_, _, ())
   | _, _, .sha256rnds2, _, (_, _, _, ()) | _, _, .sha256msg1, _, (_, _, ())
-  | _, _, .sha256msg2, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
+  | _, _, .sha256msg2, _, (_, _, ())
+  | _, _, .pcmpMask _ _, _, (_, _, ()) | _, _, .vmovemask _, _, (_, ())
+  | _, _, .splat _ _, _, (_, ()) | _, _, .insertLane _ _ _, _, (_, _, ())
+  | _, _, .extractLane _ _ _, _, (_, ()) | _, _, .perm128 _ _, _, (_, _, ())
+  | _, _, .permd _ _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .udiv _, h, _ | _, _, .sdiv _, h, _ | _, _, .urem _, h, _ | _, _, .srem _, h, _
   | _, _, .mkpair _ _, h, _
   | _, _, .unpair _ _, h, _ | _, _, .fadd _, h, _ | _, _, .fsub _, h, _
   | _, _, .fmul _, h, _ | _, _, .fdiv _, h, _ | _, _, .ffma _, h, _ | _, _, .fsqrt _, h, _
   | _, _, .fneg _, h, _ | _, _, .fabs _, h, _ | _, _, .fcmp _ _ _ _, h, _
   | _, _, .fptoui _ _, h, _ | _, _, .fptosi _ _, h, _ | _, _, .uitofp _ _, h, _
-  | _, _, .sitofp _ _, h, _ | _, _, .fcvt _ _, h, _ | _, _, .prefetch _, h, _ => nomatch h
+  | _, _, .sitofp _ _, h, _ | _, _, .fcvt _ _, h, _ | _, _, .prefetch _, h, _
+  | _, _, .declassify _, h, _ => nomatch h
 
 /-! ## Lexical environment WP invariants (`EnvWp`, `resolveArgs_wp`, `emitHoists_wp`) -/
 
@@ -242,6 +247,9 @@ theorem licmSweep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           ih (freshGVals ts xs b) xs hD (b + ts.length) (fupdTup ρ b xs)
             (envInsertTup env b xs) tbl _ (hG.freshGVals xs) (hE.insertTup xs)
             (hT.upd_all xs) m hk2) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro hD b ρ env tbl plan hG hE hT m hw
     dsimp only [wp, licmSweep] at hw ⊢
@@ -261,6 +269,14 @@ theorem licmSweep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rcases hw with ⟨P, E, hΓ, hP, hE_ex⟩
     rw [hargs.gout_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
+      ih (freshGVals _ r b) r hD (b + _) (fupdTup ρ b r) (envInsertTup env b r) tbl _
+        (hG.freshGVals r) (hE.insertTup r) (hT.upd_all r) m' (hP r m' hp), hE_ex⟩
+  | callTable ctbl hidx hargs _ ih =>
+    intro hD b ρ env tbl plan hG hE hT m hw
+    dsimp only [wp, licmSweep] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE_ex⟩
+    rw [hidx.gout_val hG, hargs.gout_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
       ih (freshGVals _ r b) r hD (b + _) (fupdTup ρ b r) (envInsertTup env b r) tbl _
         (hG.freshGVals r) (hE.insertTup r) (hT.upd_all r) m' (hP r m' hp), hE_ex⟩
   | jnz hc _ _ iht ihe =>
@@ -374,6 +390,12 @@ theorem licmSweep_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
         exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + ts.length)
           (envInsertTup env₁ b xs₁) (envInsertTup env₂ b xs₂) tbl₁ tbl₂ _
           (hE.insertTup xs₁ xs₂ b) (hT.weaken hsub)
+  | roAddr sym _ ih =>
+    intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
+    refine .roAddr sym fun v₁ v₂ => ?_
+    have hsub : ∀ p ∈ G', p ∈ (⟨i64, v₁, v₂⟩ :: G') := fun _ hq => List.mem_cons_of_mem _ hq
+    exact ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) (env₁.insert b ⟨i64, v₁⟩) (env₂.insert b ⟨i64, v₂⟩)
+      tbl₁ tbl₂ _ ((hE.weaken hsub).insert b List.mem_cons_self) (hT.weaken hsub)
   | load t ha _ ih =>
     intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
     refine .load t (ha.gout hG) fun v₁ v₂ => ?_
@@ -386,6 +408,12 @@ theorem licmSweep_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
   | call f hargs _ ih =>
     intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
     refine .call f (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
+    have hsub : ∀ p ∈ G', p ∈ Tup.zip xs₁ xs₂ ++ G' := fun _ hq => List.mem_append_right _ hq
+    exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) (envInsertTup env₁ b xs₁)
+      (envInsertTup env₂ b xs₂) tbl₁ tbl₂ _ (hE.insertTup xs₁ xs₂ b) (hT.weaken hsub)
+  | callTable ctbl hidx hargs _ ih =>
+    intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
+    refine .callTable ctbl (hidx.gout hG) (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
     have hsub : ∀ p ∈ G', p ∈ Tup.zip xs₁ xs₂ ++ G' := fun _ hq => List.mem_append_right _ hq
     exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) (envInsertTup env₁ b xs₁)
       (envInsertTup env₂ b xs₂) tbl₁ tbl₂ _ (hE.insertTup xs₁ xs₂ b) (hT.weaken hsub)
@@ -468,6 +496,9 @@ private theorem scanTFlat_supports (target : LegalTarget) {rs : List Ty} :
             · exact scanTFlat_supports target k _ _ st hsupp.2 hacc
         · exact scanTFlat_supports target k _ _ st hsupp.2 hacc
       · exact scanTFlat_supports target k _ _ st hsupp.2 hacc
+  | .roAddr _ k, senv, rt, st, hsupp, hacc => by
+    dsimp only [TFlat.supportsSource] at hsupp
+    exact scanTFlat_supports target k _ _ st hsupp hacc
   | .load _ _ k, senv, rt, st, hsupp, hacc => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact scanTFlat_supports target k _ _ st hsupp.2 hacc
@@ -529,6 +560,9 @@ private theorem analyzeTFlat_supports (target : LegalTarget) {rs : List Ty} :
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     simp only [Licm.analyzeTFlat]
     split <;> exact analyzeTFlat_supports target k _ _ tbl hsupp.2
+  | .roAddr _ k, next, env, tbl, hsupp => by
+    dsimp only [TFlat.supportsSource] at hsupp
+    exact analyzeTFlat_supports target k _ _ tbl hsupp
   | .load _ _ k, next, env, tbl, hsupp => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact analyzeTFlat_supports target k _ _ tbl hsupp.2
@@ -630,6 +664,12 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
         exact ⟨hsupp.1,
           ih (Tup.levels ts nv₁) (freshGVals ts (Tup.levels ts nv₂) b)
             (b + ts.length) _ tbl _ (nv₁ + ts.length) nl₁ (nv₂ + ts.length) nl₂ hsupp.2 hp'⟩
+  | roAddr _ _ ih =>
+    intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
+    dsimp only [toTFlat, TFlat.supportsSource] at hsupp
+    dsimp only [licmSweep, toTFlat, TFlat.supportsSource]
+    exact ih nv₁ (nv₂, b) (b + 1) _ tbl _ (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp
+      (HoistPlan.supports_node1 hplan)
   | load t _ _ ih =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
     dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
@@ -648,6 +688,9 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
     exact ⟨hsupp.1,
       ih (Tup.levels _ nv₁) (freshGVals _ (Tup.levels _ nv₂) b) (b + _) _ tbl _
         (nv₁ + _) nl₁ (nv₂ + _) nl₂ hsupp.2 (HoistPlan.supports_node1 hplan)⟩
+  | callTable _ _ _ _ _ =>
+    intro _ _ _ _ _ _ _ _ hsupp _
+    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; cases hsupp
   | jnz _ _ _ iht ihe =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
     dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp

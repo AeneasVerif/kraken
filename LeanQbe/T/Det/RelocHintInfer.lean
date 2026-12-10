@@ -133,9 +133,11 @@ def pushLabelIds : List (List Ty) → Nat → List LabelIdEntry → List LabelId
 /-- Fast structural check: true iff `tf` contains any nested `.group` constructor. -/
 def hasGroupFlat {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k => hasGroupFlat k
+  | .roAddr _ k => hasGroupFlat k
   | .load _ _ k => hasGroupFlat k
   | .store _ _ k => hasGroupFlat k
   | .call _ _ _ k => hasGroupFlat k
+  | .callTable _ _ _ _ k => hasGroupFlat k
   | .jnz _ t e => hasGroupFlat t || hasGroupFlat e
   | .jump _ _ => false
   | .ret _ => false
@@ -173,9 +175,11 @@ mutual
 sequential `hid` alignment with `relocCheckFlatAux`. -/
 def countHidsFlat {rs : List Ty} (hid : Nat) : TFlat rs → Nat
   | .let_ _ k => countHidsFlat hid k
+  | .roAddr _ k => countHidsFlat hid k
   | .load _ _ k => countHidsFlat hid k
   | .store _ _ k => countHidsFlat hid k
   | .call _ _ _ k => countHidsFlat hid k
+  | .callTable _ _ _ _ k => countHidsFlat hid k
   | .jnz _ t e => countHidsFlat (countHidsFlat hid t) e
   | .jump _ _ => hid
   | .ret _ => hid
@@ -204,6 +208,9 @@ def inferHintFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : 
         | none => ts.map fun _ => .ofKind (.scal .any)
       inferHintFlatPass cfg sigs preserveScalRanges ls (nv + ts.length)
         (insertVarInfos env nv vis) hid acc changed k
+  | .roAddr _ k =>
+      inferHintFlatPass cfg sigs preserveScalRanges ls (nv + 1)
+        (env.insert nv (.ofKind (.scal .any))) hid acc changed k
   | .load t a k =>
       let (resK, env') :=
         match argInfo nv env i64 a with
@@ -229,6 +236,12 @@ def inferHintFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : 
         | some sig =>
             if sig.retKinds.length == bs.length then sig.retKinds
             else bs.map fun _ => .scal .any
+        | none => bs.map fun _ => .scal .any
+      inferHintFlatPass cfg sigs preserveScalRanges ls (nv + bs.length)
+        (insertRKinds env nv rks) hid acc changed k
+  | .callTable tbl bs _ _ k =>
+      let rks := match inferCallTableRetKinds sigs bs tbl.targets with
+        | some ks => ks
         | none => bs.map fun _ => .scal .any
       inferHintFlatPass cfg sigs preserveScalRanges ls (nv + bs.length)
         (insertRKinds env nv rks) hid acc changed k

@@ -127,38 +127,68 @@ def applyOptFlag (cfg : OptConfig) (rawTok : String) : Except String OptConfig :
 def parseOptFlags (base : OptConfig) (spec : String) : Except String OptConfig :=
   (spec.splitOn ",").foldlM applyOptFlag base
 
+/-- Lower a first-order `TFlatFn` under `cfg : OptConfig` (`earlyOptFlatWith →
+midStageFlatWithCfgTables → Spill.hints → TFlat.ext → Rega.lowerFlatFnTables`), returning both
+the post-paired target directives and any deduplicated `CallTable`s referenced by the body. -/
+def compileTFlatFnTablesWith (cfg : OptConfig) (I : Isa) (lt : LegalTarget)
+    (ff : TFlatFn) (checkWf : Bool := true) :
+    Except String (List I.Directive × List CallTable) :=
+  if checkWf && !ff.wfCheck then .error s!"{ff.name}: flat wfCheck failed"
+  else
+    let mf := midStageFlatWithCfgTables cfg lt [] (earlyOptFlatWith cfg ff)
+    let h := Spill.hints I mf.toFn
+    let tbls := TFlat.tables mf.body
+    match Rega.lowerFlatFnTables I h (TFlat.ext mf.body) mf tbls with
+    | .ok c => .ok (I.postPair c, tbls)
+    | .error e => .error s!"{ff.name}: {e}"
+
 /-- Config-parameterized single-function first-order lowering (`reifyFunc → earlyOptFlatWith →
-`midStageFlatWithCfg → Spill.hints → TFlat.ext → Rega.lowerFlatFn`). -/
+`midStageFlatWithCfgTables → Spill.hints → TFlat.ext → Rega.lowerFlatFnTables`). -/
 def compileFnFlatWith (cfg : OptConfig) (I : Isa) (lt : LegalTarget) (f : Fn) :
     Except String (List I.Directive) :=
-  let ff := toFlatFn f
-  if !ff.wfCheck then .error s!"{f.name}: flat wfCheck failed"
-  else
-    let mf := midStageFlatWithCfg cfg lt [] (earlyOptFlatWith cfg ff)
-    let h := Spill.hints I mf.toFn
-    match Rega.lowerFlatFn I h (TFlat.ext mf.body) mf with
-    | .ok c => .ok (I.postPair c)
-    | .error e => .error s!"{f.name}: {e}"
+  (compileTFlatFnTablesWith cfg I lt (toFlatFn f)).map (·.1)
 
 /-- Lower a single function through the first-order `TFlat` pipeline (`reifyFunc → earlyOptFlat →
-`midStageFlat → Spill.hints → TFlat.ext → Rega.lowerFlatFn`), sharing `midStageFlat` across
-`Spill.hints`, `TFlat.ext`, and `Rega.lowerFlatFn` (matching `LeanQbe.T.compileFlatFn`). -/
+`midStageFlatTables → Spill.hints → TFlat.ext → Rega.lowerFlatFnTables`), sharing `midStageFlat`
+across `Spill.hints`, `TFlat.ext`, and `Rega.lowerFlatFnTables`. -/
 def compileFnFlat (I : Isa) (lt : LegalTarget) (f : Fn) :
     Except String (List I.Directive) :=
   compileFnFlatWith {} I lt f
 
-/-- Lower each function under `cfg : OptConfig` through the first-order `TFlat` pipeline. -/
-def compileFnsWith (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
-    List Fn → Except String (List I.Directive)
-  | [] => .ok []
-  | f :: fs =>
-    match compileFnFlatWith cfg I lt f, compileFnsWith cfg I lt fs with
-    | .ok c, .ok cs => .ok (c ++ cs)
-    | .error e, _ => .error e
-    | _, .error e => .error e
+/-- Lower a list of `TFlatFn`s under `cfg : OptConfig` (appending `.text` trampoline tables
+`emitTables I tables` once at the end when any function uses `.callTable`). -/
+def compileTFlatFnsWith (cfg : OptConfig) (I : Isa) (lt : LegalTarget)
+    (ffs : List TFlatFn) (checkWf : Bool := true) :
+    Except String (List I.Directive) :=
+  let rec go (revChunks : List (List I.Directive)) (revTbls : List CallTable) :
+      List TFlatFn → Except String (List I.Directive)
+    | [] =>
+      let fnDirs := revChunks.reverse.flatten
+      match revTbls.reverse with
+      | [] => .ok fnDirs
+      | tables => .ok (fnDirs ++ emitTables I tables)
+    | ff :: rest =>
+      match compileTFlatFnTablesWith cfg I lt ff checkWf with
+      | .ok (c, tbls) =>
+        let revTbls' := tbls.foldl (fun acc t => addCallTable t acc) revTbls
+        go (c :: revChunks) revTbls' rest
+      | .error e => .error e
+  go [] [] ffs
 
-/-- Lower each function through the first-order `TFlat` pipeline (`reifyFunc → earlyOptFlat →
-`midStageFlat → Spill.hints → Rega.lowerFlatFn`), eliminating PHOAS runtime overhead. -/
+/-- Lower a list of `TFlatFn`s under default `OptConfig`. -/
+def compileTFlatFns (I : Isa) (lt : LegalTarget) (ffs : List TFlatFn)
+    (checkWf : Bool := true) : Except String (List I.Directive) :=
+  compileTFlatFnsWith {} I lt ffs checkWf
+
+/-- Lower each function under `cfg : OptConfig` through the table-aware first-order `TFlat`
+pipeline, appending `emitTables I tables` when `.callTable` trampolines are referenced. -/
+def compileFnsWith (cfg : OptConfig) (I : Isa) (lt : LegalTarget)
+    (fs : List Fn) : Except String (List I.Directive) :=
+  compileTFlatFnsWith cfg I lt (fs.map toFlatFn) true
+
+/-- Lower each function through the table-aware first-order `TFlat` pipeline (`reifyFunc →
+earlyOptFlat → midStageFlatTables → Spill.hints → Rega.lowerFlatFnTables`), eliminating PHOAS
+runtime overhead. -/
 def compileFns (I : Isa) (lt : LegalTarget) (fs : List Fn) :
     Except String (List I.Directive) :=
   compileFnsWith {} I lt fs

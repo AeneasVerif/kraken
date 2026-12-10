@@ -111,7 +111,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
           dsimp only [InsMem] at hm1; framecalc using hm1
         refine bv_load_u32 hm1_ana hi_ana <| bv_tarjan_join _ hm1_qs hcv_qs _ fun q => ?_
         refine rdx_addr_u64 <| rdx_zext_32_64 <| rdx_sext_32_64 ?_
-        rw [wp_let_shl_eq, ite_eq_right (by decide)]
+        rw [wp_let_shl_eq]
         refine rdx_zext_32_64 ?_; rw [wp_let_or_eq]; dsimp only [lift2, Arg.val]
         have hsh32 : ((32 : BitVec 32).signExtend 64).toNat % 64 = 32 := rfl
         refine rdx_store_at_u64 (im_rk hm1) hi_rk1 fun m2 hm2 => ?_
@@ -138,7 +138,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
           have hip1 : (i2 + 1#64).toNat = i2.toNat + 1 := by bv_arith
           let x := rk2[i2.toNat]'hi_rk2
           refine rdx_load_u64 (im_rk hm2) hi_rk2 <| rdx_sext_32_64 ?_
-          rw [wp_let_lshr_eq, ite_eq_right (by decide)]
+          rw [wp_let_lshr_eq]
           refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 64))
             (·.1) (fun (j, _) => j.toNat)
             (fun (j, rk3) m3 => rk3.length = rp.length / 2 ∧ j.toNat ≤ i2.toNat ∧
@@ -173,7 +173,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
               hrk3 ▸ (hrk0_len ▸ Nat.lt_of_lt_of_le (Nat.lt_of_le_of_lt hj_le hi_lt2) hn_rk0)
             have hjm1_rk3 : (j - 1#64).toNat < rk3.length := by rw [hj1]; pruned_omega
             refine bv_sub_u64 <| rdx_load_u64 (im_rk hm3) hjm1_rk3 <| rdx_sext_32_64 ?_
-            rw [wp_let_lshr_eq, ite_eq_right (by decide)]
+            rw [wp_let_lshr_eq]
             refine rdx_jnz_ugt (fun _ => ?_) (fun _ => hbrk)
             refine rdx_addr_u64 <| bv_sub_u64 <| rdx_load_u64 (im_rk hm3) hjm1_rk3 <|
               rdx_store_at_u64 (im_rk hm3) hj_rk3 fun m4 hm4 => ?_

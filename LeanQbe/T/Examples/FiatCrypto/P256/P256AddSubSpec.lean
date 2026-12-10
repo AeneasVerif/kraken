@@ -411,8 +411,8 @@ public theorem p256SelectznzCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {
   unfold p256SelectznzCoreK
   dsimp only [OpCode.ne]
   rw [wp_let_cmp_eq]
-  dsimp only [vals, Arg.val, i64, liftCmp, Ty.hasFloat, Ty.isFloatTree]
-  rw [ite_eq_right (by decide), evalBits_ne_bne]
+  dsimp only [vals, Arg.val, i64, liftCmp]
+  rw [evalBits_ne_bne]
   dsimp only [cast_eq]
   refine selectNK_spec (.var (cond.val != 0#64)) [b0, b1, b2, b3] [a0, a1, a2, a3] _ rfl
     fun out4 hoLen hsel hval => ?_

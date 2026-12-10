@@ -1,12 +1,12 @@
 module
 
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
@@ -116,6 +116,7 @@ def counts {rs : List Ty} : TFlat rs → Nat × Nat × Nat × Nat × Nat × Nat
   | .load _ _ k => let (a, b, c, d, e, f) := counts k; (a, b + 1, c, d, e, f)
   | .store _ _ k => let (a, b, c, d, e, f) := counts k; (a, b, c + 1, d, e, f)
   | .call _ _ _ k => let (a, b, c, d, e, f) := counts k; (a, b, c, d + 1, e, f)
+  | .callTable _ _ _ _ k => let (a, b, c, d, e, f) := counts k; (a, b, c, d + 1, e, f)
   | .jnz _ t e =>
     let (a, b, c, d, x, f) := counts t
     let (a', b', c', d', x', f') := counts e
@@ -154,7 +155,7 @@ def traced : List String :=
 /-- Write `lcnf_gen.hpp`, traces and metrics into `outDir`. -/
 def generateArtifacts (outDir : System.FilePath) : IO Unit := do
   IO.FS.createDirAll outDir
-  let tfs ← IO.ofExcept (lowerModule Demo.lcnfProgram)
+  let tfs ← IO.ofExcept (lowerModuleHoFast Demo.lcnfProgram)
   let m := lcnfTModule tfs
   IO.FS.writeFile (outDir / "lcnf_gen.hpp") (← IO.ofExcept (PrintCpp.ppTModule m))
   IO.FS.writeFile (outDir / "metrics.txt") (String.intercalate "\n" (tfs.map metricsLine) ++ "\n")

@@ -96,7 +96,9 @@ private theorem castDynArgs?_spec {R : Type} {U D : Nat → Type} :
     subst h0
     rcases castDynArgs?_spec σs vs (by simp at hlen; omega)
       (fun k hk => hs (k + 1) (Nat.succ_lt_succ hk)) with ⟨xs, hxs, hget⟩
-    refine ⟨.cons v xs, by simp [castDynArgs?, castDynVal?_self, hxs], fun k hk => ?_⟩
+    refine ⟨.cons v xs, by
+      dsimp only [castDynArgs?, Bind.bind, Option.bind]
+      rw [castDynVal?_self, hxs], fun k hk => ?_⟩
     cases k with
     | zero => rfl
     | succ k' => exact hget k' (Nat.lt_of_succ_lt_succ hk)
@@ -108,8 +110,8 @@ private theorem symAppArgsMatchB_get {acc : Array ValidNodeInfo} :
         ∀ k (hk : k < dom.length),
           ∃ hc : (argIds[k]'(by omega)) < acc.size, (acc[argIds[k]'(by omega)]'hc).sort = dom[k]
   | [], [], _ => ⟨rfl, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
-  | [], _ :: _, h => by simp [symAppArgsMatchB] at h
-  | _ :: _, [], h => by simp [symAppArgsMatchB] at h
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
   | c :: cs, σ :: σs, h => by
     unfold symAppArgsMatchB at h
     by_cases hc : c < acc.size; rotate_left; · simp [hc] at h
@@ -247,7 +249,8 @@ private theorem holdsNodeExt_eq_iff
   rcases pureDag_in2_spec hctx hi hr har hopS (by decide) with ⟨hc0, hc1, pref, _, hprefS, hty⟩
   have hc0P : nr.a0.toNat < pref.size := by omega
   have hc1P : nr.a1.toNat < pref.size := by omega
-  simp only [checkOpTypingB, List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+  dsimp only [checkOpTypingB] at hty
+  simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
     allEqSort, Bool.and_eq_true, beq_iff_eq] at hty
   have hsEq : d.nodeSortExt nr.a0.toNat = d.nodeSortExt nr.a1.toNat :=
     (hprefS _ hc0P).symm.trans (hty.1.1.symm.trans (hprefS _ hc1P))
@@ -294,7 +297,7 @@ private theorem holdsNodeExt_dtTester_iff
   cases Option.some.inj (hr'.symm.trans hr)
   rcases validateNodeRecMode?_full_meta hrec with ⟨_, op, hopS, _, _, _, _, hext⟩
   have hopEq : op = .dtTester := Option.some.inj (hopS.symm.trans (by rw [hop]; rfl))
-  rw [ExtNodeSpec, har] at hext
+  dsimp only [ExtNodeSpec] at hext; rw [har] at hext
   rcases hext (by rw [hopEq]; rfl) with ⟨_, hScrutP, dtId, hscrSort, _⟩
   have hScrut : nr.a1.toNat < i := hpsz ▸ hScrutP
   have ha1Lt : nr.a1.toNat < d.nNodes := Nat.lt_trans hScrut hi
@@ -313,7 +316,8 @@ private theorem holdsNodeExt_dtTester_iff
   unfold evalDagStepExt?
   simp only [hr, hop, NodeOp.ofUInt16?_toUInt16, har,
     show (NodeOp.dtTester == .dtTester) = true from rfl, ↓reduceIte, hScrut, ↓reduceDIte,
-    hev1', Bind.bind, Option.bind, dynHolds]
+    hev1', Bind.bind, Option.bind]
+  rfl
 
 private theorem evalNodeExt?_symRef_nonVar
     (hvt : validateDagTablesMode? .fullDtQuant d = some (allSorts, allSyms, allNodes))
@@ -333,7 +337,7 @@ private theorem evalNodeExt?_symRef_nonVar
   cases Option.some.inj (hr'.symm.trans hr)
   rcases validateNodeRecMode?_full_meta hrec with ⟨hs, op, hopS, _, _, _, _, hext⟩
   have hopEq : op = .symRef := Option.some.inj (hopS.symm.trans (by rw [hop]; rfl))
-  rw [ExtNodeSpec, har, hopEq] at hext
+  dsimp only [ExtNodeSpec] at hext; rw [har, hopEq] at hext
   rcases hext with ⟨hbad, hSymL, hargs0, hretL⟩
   rcases validateDagTablesMode?_full_decomp hvt with ⟨_, _, _, _, haSySz, _⟩
   have hSym : nr.a0.toNat < d.nSyms := by have := hpfxSy.1; omega
@@ -384,7 +388,7 @@ private theorem evalNodeExt?_symApp_spec
   cases Option.some.inj (hr'.symm.trans hr)
   rcases validateNodeRecMode?_full_meta hrec with ⟨hs, op, hopS, _, _, _, _, hext⟩
   have hopEq : op = .symApp := Option.some.inj (hopS.symm.trans (by rw [hop]; rfl))
-  rw [ExtNodeSpec, har, hopEq] at hext
+  dsimp only [ExtNodeSpec] at hext; rw [har, hopEq] at hext
   rcases hext with ⟨hbad, hOff, hSymL0, argIds, hretL0, hpc, hmArgs0⟩
   have hcsymEq : (d.poolForNode i)[nr.a0.toNat]'hOff = csym :=
     Option.some.inj ((Array.getElem?_eq_getElem hOff).symm.trans hp0)
@@ -1212,6 +1216,13 @@ private theorem varSym_eval_step
       show (SymKind.varSym == .varSym) = true from rfl, Bind.bind, Option.bind]
     rfl
 
+private instance : LawfulBEq NodeOp where
+  eq_of_beq {a b} h :=
+    have hidx : a.ctorIdx = b.ctorIdx := _root_.of_decide_eq_true h
+    (NodeOp.ofNat_ctorIdx a).symm.trans
+      ((congrArg NodeOp.ofNat hidx).trans (NodeOp.ofNat_ctorIdx b))
+  rfl {a} := by change decide (a.ctorIdx = a.ctorIdx) = true; simp
+
 private theorem extractPoolChildren?_of_extractBoundedPoolChildren?
     (pool : Array UInt32) (bound : Nat) :
     ∀ (off cnt : Nat) (bcs : List { c : Nat // c < bound }),
@@ -1219,9 +1230,7 @@ private theorem extractPoolChildren?_of_extractBoundedPoolChildren?
       ∃ cs : List Nat,
         extractPoolChildren? pool bound off cnt = some cs ∧
         bcs.map Subtype.val = cs
-  | _, 0, bcs, h => by
-    simp only [extractBoundedPoolChildren?, Option.some.injEq] at h
-    subst h; exact ⟨[], rfl, rfl⟩
+  | _, 0, _, h => by cases Option.some.inj h; exact ⟨[], rfl, rfl⟩
   | off, cnt + 1, bcs, h => by
     unfold extractBoundedPoolChildren? at h
     by_cases hoff : off < pool.size; rotate_left; · simp [hoff] at h
@@ -1301,10 +1310,8 @@ private theorem dagSubstRel_eval_eq
                 have hbF : (op != .symRef || unr.a1 != 0) = false := Bool.eq_false_iff.mpr hb
                 simp only [Bool.or_eq_false_iff] at hbF
                 have hopC : unr.op = NodeOp.symRef.toUInt16 := by
-                  rw [← toUInt16_of_nodeOpOfUInt16? hop]
-                  cases hop' : op <;> first
-                    | rfl
-                    | (exfalso; rw [hop'] at hbF; exact Bool.noConfusion hbF.1)
+                  rw [← toUInt16_of_nodeOpOfUInt16? hop,
+                    beq_iff_eq.mp (by simpa [bne] using hbF.1 : (op == .symRef) = true)]
                 have ha10 : unr.a1 = 0 :=
                   Classical.byContradiction fun h =>
                     Bool.false_ne_true (hbF.2.symm.trans (bne_iff_ne.mpr h))
@@ -1370,8 +1377,8 @@ private theorem dagSubstRel_eval_eq
     cases hop : NodeOp.ofUInt16? unr.op with
     | none => rfl
     | some op =>
-      have hnoTB : (op == .dtTester) = false := by
-        cases op <;> first | exact (hNotT (toUInt16_of_nodeOpOfUInt16? hop).symm).elim | rfl
+      have hnoTB : (op == .dtTester) = false :=
+        beq_false_of_ne fun h => hNotT (by rw [← toUInt16_of_nodeOpOfUInt16? hop, h])
       rw [hop] at hU0 hW0
       rw [hAr] at hU0 ⊢; rw [hwAr] at hW0 ⊢
       dsimp only at hU0 hW0 ⊢
@@ -1500,9 +1507,7 @@ private theorem dagSubstRel_eval_eq
       rw [hop] at hU0 hW0; dsimp only at hU0 hW0 ⊢
       by_cases hdtU : op == .dtUpdater
       · have hopU : unr.op = NodeOp.dtUpdater.toUInt16 := by
-          rw [← hopCode]; cases hop' : op <;> first
-            | rfl
-            | (exfalso; rw [hop'] at hdtU; exact Bool.noConfusion hdtU)
+          rw [← hopCode, beq_iff_eq.mp hdtU]
         have hopUB : (unr.op == NodeOp.dtUpdater.toUInt16) = true := beq_iff_eq.mpr hopU
         simp only [hdtU, ↓reduceIte] at hU0 hW0 ⊢
         cases hbU : (unr.a1.toNat != 3 ||
@@ -1549,11 +1554,11 @@ private theorem dagSubstRel_eval_eq
           · have : op = .dtUpdater := Option.some.inj (hop.symm.trans (by rw [he]; rfl))
             subst this; exact absurd rfl hdtU
           · exact beq_false_of_ne he
-        have hnotQ : (op == .forallOp || op == .existsOp) = false := by
-          cases op <;> first
-            | exact (hNotFa hopCode.symm).elim
-            | exact (hNotEx hopCode.symm).elim
-            | rfl
+        have hnotFa : (op == .forallOp) = false :=
+          beq_false_of_ne fun h => hNotFa (by rw [← hopCode, h])
+        have hnotEx : (op == .existsOp) = false :=
+          beq_false_of_ne fun h => hNotEx (by rw [← hopCode, h])
+        have hnotQ : (op == .forallOp || op == .existsOp) = false := by rw [hnotFa, hnotEx]; rfl
         simp only [hdtU, Bool.false_eq_true, ↓reduceIte] at hU0 hW0 ⊢
         cases hbUcs : extractBoundedPoolChildren? (d.poolForNode u) u
             unr.a0.toNat unr.a1.toNat with
@@ -1653,7 +1658,9 @@ private theorem splitBoundedInitLast?_inv {i : Nat} :
     | cons z zs =>
       rcases splitBoundedInitLast?_inv (y :: z :: zs) (by simp) with ⟨bVars, bBody, hs, heq⟩
       refine ⟨x :: bVars, bBody, ?_, by rw [heq]; rfl⟩
-      unfold splitBoundedInitLast?; simp [hs]
+      change (match splitBoundedInitLast? (y :: z :: zs) with
+        | some (init, last) => some (x :: init, last) | none => none) = _
+      rw [hs]
 
 private theorem resolveBinderVarsExt?_get
     (hvt : validateDagTablesMode? .fullDtQuant d = some (allSorts, allSyms, allNodes))
@@ -1832,7 +1839,8 @@ private theorem dagQuantSubstOk_eval
     · unfold DagView.holdsNodeExt
       conv => lhs; rw [evalNodeExt?_eq d M qTid VarEnv.empty]; unfold evalDagStepExt?
       simp only [hqr, hopQ, hqar, hnotUpd, Bool.false_eq_true, ↓reduceIte, hbcs, hisQ,
-        hsplit, hresVars, hiteTrue, hbBodyEq, Bind.bind, Option.bind, dynHolds]
+        hsplit, hresVars, hiteTrue, hbBodyEq, Bind.bind, Option.bind]
+      exact Iff.rfl
     · unfold DagView.holdsNodeExt; rw [hevSubst]
 
 private theorem rawDtQuantStepOk_eval

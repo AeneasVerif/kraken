@@ -1,0 +1,89 @@
+# `LeanQbe/T/Rv32`: Verified RV32IM Backend (`LeanQbeRv32`, Milestone 2)
+
+A slot-backed compiler from first-order `TFlat` modules to Kraken RISC-V RV32IM assembly, a
+position-independent assembler, and proofs that any `LeanQbe.T.Func.wp` specification of a
+checked module carries over to Kraken's byte-fetching semantics
+(`Kraken.RISCV.byteStep1 .rv32im img baseAddr`, `Kraken/RISCV/ByteSem.lean`). The directory also
+holds a bridge to the independent Quartz RV32IM specification and core, plus M4-lite end-to-end
+examples on that core.
+
+Landed in `31734515c` (merge of `655d4fbc5`: 17 Lean modules, `lake build LeanQbeRv32` 467 jobs,
+0 warnings, all print-axioms guards `<= std3`, 0/17 firewall). `e4fa276b0` later added `.callTable`
+arms to `CompileDefs` / `CompileProofBase`, and `0b73b6ba8` (`SIMD1`) added the 7 total vector
+`OpCode` arms to `IselProof`. Milestone 4 (`69b7dafe9`) now composes `ByteSemBridge` and
+`Examples/CompiledBytes*` here with `Bao1x/Verify/KrakenRefines` into TCB-free whole-system
+Bao1x silicon execution theorems in
+[`Bao1xEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xEndToEnd.lean).
+
+## Key theorems
+
+| Theorem | File | Statement (informal) |
+| :--- | :--- | :--- |
+| `compileTFlatModule_fnSpec`, `compileTFlatModule_phoas_fnSpec` | [`CompileProof.lean`](CompileProof.lean) | Directive-level compiler soundness against `LeanQbe.T.WP` for acyclic modules (first-order and PHOAS). |
+| `host_to_byteSem_of_check` | [`Assemble.lean`](Assemble.lean) | `step1` derivations over the assembled host lift to `byteStep1` on the checked image. |
+| `compileRv32_byteSem_sound{,_of_check,_phoas,_framed}` (Connection Theorem 1) | [`ByteSemBridge.lean`](ByteSemBridge.lean) | `Func.wp` spec -> `Eventually (byteStep1 .rv32im img baseAddr)` from `baseAddr + entryOff`, optionally framing a disjoint code region. |
+| `kraken_agrees_with_rv32imFullStep` | [`OracleRv32im.lean`](OracleRv32im.lean) | Kraken and Quartz `rv32imFullStep` agree on every RV32IM instruction except Zifencei `FENCE.I` (excluded via `NoFenceI`). |
+| `rv32imFullCore_refines_kraken_riscv`, `rv32imFullCore_sound_of_kraken_eventually` | [`OracleRv32im.lean`](OracleRv32im.lean) | The live Quartz `rv32imFullCore` circuit simulates `byteStep1 .rv32im` and inherits its `Eventually` postconditions. |
+| `rv32imFullCore_runs_{addMul32,sumArray32}_correct`, `{addMul32,sumArray32}_nonvacuous` | [`Examples/Rv32imEndToEnd.lean`](Examples/Rv32imEndToEnd.lean) | Safety and termination of the compiled benchmark images on `rv32imFullCore`, with concrete witness runs returning 42 in `a0`. |
+
+## Modules
+
+| Module | Role |
+| :--- | :--- |
+| [`Wp.lean`](Wp.lean) | `Kraken.RISCV.Host` and `Kraken.RISCV.Program.wp` over `Kraken.RISCV.OmniSemantics` (no edits to `Kraken/`). |
+| [`Base.lean`](Base.lean) | Memory embedding `MemEmb`, `Rv32ValHolds`, `rv32LegalTy` / `rv32SupportedOp` whitelists, ILP32 ABI, `SlotMem` stack frames. |
+| [`Isel.lean`](Isel.lean) | Straight-line instruction builders: `SW`-only stores, byte-safe loads, scratch registers `t0`-`t3`. |
+| [`IselProofCore.lean`](IselProofCore.lean) | Single-instruction `wp_*` rules and core helper proofs (`emitLi32_wp`, `emitCmp_wp`, ...). |
+| [`IselProof.lean`](IselProof.lean) | `emitOp_wp`, heap load/store, and parallel-move proofs. |
+| [`CompileDefs.lean`](CompileDefs.lean) | Frame sizing, `moduleStackBounds`, `checkTFlatModule`, and lowering `compileTFlatModule`. |
+| [`Compile.lean`](Compile.lean) | Label uniqueness, completeness on checked inputs, closed labels, stack-bound lemmas. |
+| [`CompileProofBase.lean`](CompileProofBase.lean) | `wpAligned`, `Rv32HostOk`, `Rv32FnSpec`, slot/frame relations and helper WP lemmas. |
+| [`CompileProof.lean`](CompileProof.lean) | Body, function, and module soundness plus the PHOAS bridge. |
+| [`Assemble.lean`](Assemble.lean) | `assembleProg`, `checkRv32Image`, `allStoresFullWord`, and `hostOfProg` host-to-byteSem bridge. |
+| [`ByteSemBridge.lean`](ByteSemBridge.lean) | `compileTFlatModuleToBytes` and Connection Theorem 1. |
+| [`OracleRv32imBase.lean`](OracleRv32imBase.lean) | Coupling relation `Rv32imRel`, `NoFenceI` / `noFenceIBool`, closed-loop core runner, step-reduction helpers. |
+| [`OracleRv32im.lean`](OracleRv32im.lean) | Oracle agreement and live-core refinement (above). |
+| [`Examples/SumArray32Spec.lean`](Examples/SumArray32Spec.lean) | `addMul32` / `sumArray32` source programs and `Func.wp` specs. |
+| [`Examples/CompiledBytesLiteral.lean`](Examples/CompiledBytesLiteral.lean) | Import-free machine-code byte literals, entry offsets, stack bounds. |
+| [`Examples/CompiledBytes.lean`](Examples/CompiledBytes.lean) | Kernel-reduced proofs that the literals equal compiler/assembler output (image, stack bound, `allStoresFullWord`, `NoFenceI`). |
+| [`Examples/Rv32imEndToEnd.lean`](Examples/Rv32imEndToEnd.lean) | M4-lite end-to-end theorems on `rv32imFullCore`. |
+
+The independent oracle is the Quartz RV32IM specification and core in
+[`LeanQbe/T/Examples/Quartz/Rv32im/`](../Examples/Quartz/Rv32im/) (`Isa.lean`: `rv32imFullStep`;
+`Cpu.lean`: `rv32imFullCore`; `Refinement.lean`: `rv32imFullCore_step_equiv_spec`), whose
+headlines are in `scripts/headlines.d/quartz_v2_rv32im.txt`.
+
+## TCB firewall of `Rv32imEndToEnd`
+
+Its public imports are only `CompiledBytesLiteral` and the Quartz RV32I/RV32IM modules; the
+compiler, `ByteSemBridge`, and `OracleRv32im` are private imports. A `run_meta` audit at the end of
+the file checks that the statements of the four exported theorems mention no `Kraken.*`,
+`LeanQbe.T.{IL,WP,Flat,Logic}`, or compiler/bridge constants, and that they use only `<= std3`
+axioms.
+
+## Build & axiom status
+
+`LeanQbeRv32` is an opt-in library (`globs = ["LeanQbe.T.Rv32.+"]` in `lakefile.toml`). It is not
+in `defaultTargets`, and `scripts/sync_hubs.py` keeps `LeanQbe.T.Rv32.*` out of every hub:
+
+```bash
+lake build LeanQbeRv32
+```
+
+Headline theorems carry in-file `#guard_msgs in #print axioms` guards pinned to
+`[propext, Classical.choice, Quot.sound]` (`<= std3`); module docstrings state zero `sorry`,
+`native_decide`, and `bv_decide`. No `LeanQbe.T.Rv32` theorem is listed in `scripts/headlines.d/`.
+
+## Related
+
+- [`Kraken/RISCV/Test/README.md`](../../../Kraken/RISCV/Test/README.md): QEMU differential tests for
+  Kraken's RISC-V semantics.
+- [`../Examples/Quartz/Bao1x/Verify/KrakenRefines/README.md`](../Examples/Quartz/Bao1x/Verify/KrakenRefines/README.md):
+  Milestone 3 refinement of the Bao1x core, chip, and silicon against the same `byteStep1`
+  semantics (the `SW`-only store discipline and `allStoresFullWord` check here serve that core's
+  word-level SRAM model) and Milestone 4 TCB-free end-to-end execution
+  ([`Bao1xEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xEndToEnd.lean), `9`
+  exported `<= std3` theorems with `TCB_FIREWALL_OK`, removing both `Kraken.RISCV` and `LeanQbeRv32`
+  internals from the exported TCB).
+- [`../Examples/Quartz/Bao1x/Netlist/README.md`](../Examples/Quartz/Bao1x/Netlist/README.md): Bao1x
+  silicon TCB.

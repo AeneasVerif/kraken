@@ -76,6 +76,10 @@ def rewriteCrossTailFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVa
             (insertTupEnv inD inE (wrap (toOptTup (Tup.levels ts outD))))
             inLD inLE (outD + ts.length) outLD facts k)
       | none => .hlt
+  | .roAddr sym k =>
+    .roAddr sym
+      (rewriteCrossTailFlat (inD + 1) (inE.insert inD ⟨i64, PVal.fresh i64 (some outD) outD⟩)
+        inLD inLE (outD + 1) outLD facts k)
   | .load t a k =>
     match toRealArg? (pOut (resolveEnvArg inD inE a (fun _ => .imm default))) with
     | some ra =>
@@ -98,6 +102,15 @@ def rewriteCrossTailFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVa
           (insertTupEnv inD inE (freshOptPVals bs (Tup.levels bs outD) outD))
           inLD inLE (outD + bs.length) outLD facts k)
     | none => .hlt
+  | .callTable tbl bs idx args k =>
+    match toRealArg? (pOut (resolveEnvArg inD inE idx (fun _ => .imm default))),
+          toRealArgs? (tupPOut (resolveEnvArgs inD inE args (fun _ => .imm default))) with
+    | some ridx, some rargs =>
+      .callTable tbl bs (idxArg outD ridx) (idxArgs outD rargs)
+        (rewriteCrossTailFlat (inD + bs.length)
+          (insertTupEnv inD inE (freshOptPVals bs (Tup.levels bs outD) outD))
+          inLD inLE (outD + bs.length) outLD facts k)
+    | _, _ => .hlt
   | .jnz c t e =>
     let cw := resolveEnvArg inD inE c (fun _ => .imm default)
     match resolveBool? facts cw with
@@ -218,6 +231,10 @@ def rewriteCrossPlanFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVa
             (insertTupEnv inD inE (wrap (toOptTup (Tup.levels ts outD))))
             inLD inLE inLE_tgt (outD + ts.length) outLD facts pk k)
       | none => .hlt
+  | .node1 pk, .roAddr sym k =>
+    .roAddr sym
+      (rewriteCrossPlanFlat (inD + 1) (inE.insert inD ⟨i64, PVal.fresh i64 (some outD) outD⟩)
+        inLD inLE inLE_tgt (outD + 1) outLD facts pk k)
   | .node1 pk, .load t a k =>
     match toRealArg? (pOut (resolveEnvArg inD inE a (fun _ => .imm default))) with
     | some ra =>
@@ -240,6 +257,15 @@ def rewriteCrossPlanFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVa
           (insertTupEnv inD inE (freshOptPVals bs (Tup.levels bs outD) outD))
           inLD inLE inLE_tgt (outD + bs.length) outLD facts pk k)
     | none => .hlt
+  | .node1 pk, .callTable tbl bs idx args k =>
+    match toRealArg? (pOut (resolveEnvArg inD inE idx (fun _ => .imm default))),
+          toRealArgs? (tupPOut (resolveEnvArgs inD inE args (fun _ => .imm default))) with
+    | some ridx, some rargs =>
+      .callTable tbl bs (idxArg outD ridx) (idxArgs outD rargs)
+        (rewriteCrossPlanFlat (inD + bs.length)
+          (insertTupEnv inD inE (freshOptPVals bs (Tup.levels bs outD) outD))
+          inLD inLE inLE_tgt (outD + bs.length) outLD facts pk k)
+    | _, _ => .hlt
   | .node2 pt pe, .jnz c t e =>
     let cw := resolveEnvArg inD inE c (fun _ => .imm default)
     match resolveBool? facts cw with

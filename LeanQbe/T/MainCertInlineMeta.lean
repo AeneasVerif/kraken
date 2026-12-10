@@ -129,6 +129,7 @@ private def mkCmpOpExpr (nm : Name) (opE : Lean.Expr) (t m : Ty) : Lean.Expr :=
 
 def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Lean.Expr
   | .copy t => mkTyOpExpr ``LeanQbe.T.OpCode.copy t
+  | .declassify t => mkTyOpExpr ``LeanQbe.T.OpCode.declassify t
   | .add t => mkTyOpExpr ``LeanQbe.T.OpCode.add t
   | .sub t => mkTyOpExpr ``LeanQbe.T.OpCode.sub t
   | .mul t => mkTyOpExpr ``LeanQbe.T.OpCode.mul t
@@ -185,6 +186,17 @@ def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Lean.Expr
   | .sha256rnds2 => Lean.mkConst ``LeanQbe.T.OpCode.sha256rnds2
   | .sha256msg1 => Lean.mkConst ``LeanQbe.T.OpCode.sha256msg1
   | .sha256msg2 => Lean.mkConst ``LeanQbe.T.OpCode.sha256msg2
+  | .pcmpMask o t =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.pcmpMask) (cmpOpToExpr o) (tyToExpr t)
+  | .vmovemask t => mkTyOpExpr ``LeanQbe.T.OpCode.vmovemask t
+  | .splat s v => mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.splat) (tyToExpr s) (tyToExpr v)
+  | .insertLane v e i =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.OpCode.insertLane) (tyToExpr v) (tyToExpr e) (mkNatLit i)
+  | .extractLane v e i =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.OpCode.extractLane) (tyToExpr v) (tyToExpr e) (mkNatLit i)
+  | .perm128 t imm => mkTyImmOpExpr ``LeanQbe.T.OpCode.perm128 t imm
+  | .permd idxTy t =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.permd) (tyToExpr idxTy) (tyToExpr t)
   | .fadd t => mkTyOpExpr ``LeanQbe.T.OpCode.fadd t
   | .fsub t => mkTyOpExpr ``LeanQbe.T.OpCode.fsub t
   | .fmul t => mkTyOpExpr ``LeanQbe.T.OpCode.fmul t
@@ -214,6 +226,9 @@ def tflatToExpr (rs : List Ty) : TFlat rs → Lean.Expr
   | .let_ (ts := ts) op k =>
     mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.let_) (listTyToExpr rs) (listTyToExpr ts)
       (opKToExpr op) (tflatToExpr rs k)
+  | .roAddr sym k =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) (listTyToExpr rs) (Lean.toExpr sym)
+      (tflatToExpr rs k)
   | .load t a k =>
     mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.load) (listTyToExpr rs) (tyToExpr t)
       (argKToExpr i64 a) (tflatToExpr rs k)
@@ -223,6 +238,12 @@ def tflatToExpr (rs : List Ty) : TFlat rs → Lean.Expr
   | .call f (as := as) bs args k =>
     mkApp6 (Lean.mkConst ``LeanQbe.T.TFlat.call) (listTyToExpr rs) (Lean.toExpr f)
       (listTyToExpr as) (listTyToExpr bs) (tupArgKToExpr as args) (tflatToExpr rs k)
+  | .callTable tbl (as := as) bs idx args k =>
+    let tblE := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
+      (Lean.toExpr tbl.name) (Lean.toExpr tbl.targets)
+    mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callTable)
+      #[listTyToExpr rs, tblE, listTyToExpr as, listTyToExpr bs,
+        argKToExpr i32 idx, tupArgKToExpr as args, tflatToExpr rs k]
   | .jnz c t e =>
     mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.jnz) (listTyToExpr rs) (argKToExpr .bool c)
       (tflatToExpr rs t) (tflatToExpr rs e)
@@ -326,8 +347,9 @@ open InlineMeta
 
 def matModExpr (fnConsts : List Lean.Expr) (m : MatModData) : Lean.Expr :=
   let fnsE := mkListLit .one (Lean.mkConst ``LeanQbe.T.Fn) fnConsts
-  mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk) fnsE
+  mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk) fnsE
     (listExternToExpr m.externs) (listSymToExpr m.exits)
+    (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
 
 
 end

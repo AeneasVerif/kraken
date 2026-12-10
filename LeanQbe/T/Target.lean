@@ -325,14 +325,15 @@ splits `hasBitCounts` from `hasPopcnt`. -/
     {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   match sig, rs, code with
-  | _, _, .copy (.bits n) | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
+  | _, _, .copy (.bits n) | _, _, .declassify (.bits n)
+  | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
   | _, _, .neg (.bits n) | _, _, .and (.bits n) | _, _, .or (.bits n) | _, _, .xor (.bits n)
   | _, _, .not (.bits n) | _, _, .shl (.bits n) | _, _, .lshr (.bits n) | _, _, .ashr (.bits n)
   | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) | _, _, .fshl n | _, _, .fshr n | _, _, .ofBool n
   | _, _, .addc n | _, _, .subb n | _, _, .umulw n | _, _, .smulw n | _, _, .udiv n | _, _, .sdiv n
   | _, _, .urem n | _, _, .srem n | _, _, .cmp _ (.bits n) _ _
   | _, _, .select (.bits n) => ws.contains n
-  | _, _, .copy .bool | _, _, .and .bool | _, _, .or .bool
+  | _, _, .copy .bool | _, _, .declassify .bool | _, _, .and .bool | _, _, .or .bool
   | _, _, .xor .bool | _, _, .not .bool => true
   | _, _, .clz n | _, _, .cls n | _, _, .rbit n | _, _, .ctz n => hasBitCounts && ws.contains n
   | _, _, .popcnt n => hasPopcnt && ws.contains n
@@ -720,6 +721,33 @@ structure FrameIsa (Reg Directive : Type) where
   `(nslots, saved)` and replacing `restoreCs ++ epilogue (nslots + saved.length)` with
   `enterFn?`. -/
   leaveFn? : Option (Nat → List Reg → List Directive × FlagMask) := none
+  /-- Optional caller-saved allocatable register carrying the `i32` table index into
+  `callTable` (`none` = target does not enable indirect call tables). -/
+  callIdxReg? : Option Reg := none
+  /-- Fixed byte stride between consecutive trampoline entries emitted by `emitTable`
+  (e.g. `8` on x86-64, `4` on AArch64). -/
+  tableStride : Nat := 0
+  /-- Emit an indirect call sequence through jump table `tbl` using zero-extended index
+  register `idxReg`. -/
+  callTable : Sym → Reg → List Directive := fun _ _ => []
+  /-- Emit the executable `.text` trampoline table for `tbl`. -/
+  emitTable : CallTable → List Directive := fun _ => []
+  /-- Optional `vzeroupper` transition snippet emitted before ABI calls and function returns/exits
+  when a function touches >128-bit (`ymm`/`zmm`) vectors (`none` = no transition directive). -/
+  preCallVzero? : Option (List Directive) := none
+  /-- Optional materialization of a 64-bit symbol address (`Expr.roAddr sym`) into GPR `rd`
+  preserving all flags (`none` = target does not enable `.roAddr`). -/
+  roAddr? : Option (Reg → Sym → List Directive) := none
+
+/-- Pre-call `vzeroupper` directive sequence (`[]` when `!usesYmm` or `preCallVzero? = none`). -/
+@[reducible] def FrameIsa.preCallVzero {Reg Directive : Type}
+    (f : FrameIsa Reg Directive) (usesYmm : Bool) : List Directive :=
+  if usesYmm then f.preCallVzero?.getD [] else []
+
+/-- Epilogue `vzeroupper` directive sequence (`[]` when `!usesYmm` or `preCallVzero? = none`). -/
+@[reducible] def FrameIsa.epilogueVzero {Reg Directive : Type}
+    (f : FrameIsa Reg Directive) (usesYmm : Bool) : List Directive :=
+  if usesYmm then f.preCallVzero?.getD [] else []
 
 structure Isa where
   Reg : Type
@@ -815,10 +843,14 @@ mutual
     Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ (ts := ts) op k =>
     I.supportsOp op.code op.args && (k (Tup.units ts)).backendOk I
+  | .roAddr _ k => I.frame.roAddr?.isSome && I.isLegalTy i64 && (k ()).backendOk I
   | .load t _ k => I.isLegalTy i64 && I.isLegalTy t && (k ()).backendOk I
   | .store (t := t) _ _ k => I.isLegalTy i64 && I.isLegalTy t && k.backendOk I
   | .call _ (as := as) (bs := bs) _ k =>
     (I.assignArgs as).isSome && (I.assignRets bs).isSome && (k (Tup.units bs)).backendOk I
+  | .callTable _ (as := as) (bs := bs) _ _ k =>
+    I.frame.callIdxReg?.isSome && I.isLegalTy i32 &&
+      (I.assignArgs as).isSome && (I.assignRets bs).isSome && (k (Tup.units bs)).backendOk I
   | .jnz _ t e => I.isLegalTy .bool && t.backendOk I && e.backendOk I
   | .jump (ts := ts) _ _ => ts.all I.isLegalTy
   | .ret _ => (I.assignRets rs).isSome
@@ -1769,6 +1801,38 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
             ra ⋆
           region (M.getGpr s f.sp) (f.frameSize (nslots + saved.length)) ⋆ G)) post :=
     by intros; contradiction
+  callIdxReg_disj : ∀ {r}, f.callIdxReg? = some r →
+    r ∈ f.allocatable ∧ r ∉ f.argRegs ∧ r ∉ f.scratch ∧ r ∉ f.calleeSaved ∧
+    r ∉ f.raRegs ∧ r ≠ f.sp :=
+    by intros; contradiction
+  callTable_spec : ∀ {h k tblName r} {idx : BitVec 32} {s G post},
+    f.callIdxReg? = some r →
+    (f.callTable tblName r).IsInfixAt (M.prog h) k →
+    AbiGprHolds (M.getGpr s r) i32 idx →
+    (M.mem s =⋆ region (M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes) f.raBytes ⋆ G) →
+    (∀ s', M.getGpr s' f.sp = M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes →
+      M.Frame condReads s s' (f.sp :: f.raRegs ++ f.scratch) [] FlagMask.all →
+      P.raReg s' (M.addrOf h (k + (f.callTable tblName r).length)) →
+      (M.mem s' =⋆
+        P.RetAddr (M.getGpr s' f.sp) (M.addrOf h (k + (f.callTable tblName r).length)) ⋆ G) →
+      Eventually (M.step h) post
+        (M.mkState s' (M.ofBits
+          (M.addrBits (M.labelAddr h tblName) +
+            BitVec.ofNat 64 (f.tableStride * idx.toNat))))) →
+    M.Run h k s post :=
+    by intros; contradiction
+  preCallVzero_spec : ∀ {vz},
+    f.preCallVzero? = some vz →
+    ∃ vClob : List V, ∀ {h k s post},
+      M.FallsTo condReads h k vz [] vClob FlagMask.none s
+        (fun s' => (∀ vr, (M.getVec s' vr).setWidth 128 = (M.getVec s vr).setWidth 128) ∧
+          M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  roAddr_spec : ∀ {fn h k rd sym s post},
+    f.roAddr? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
+    M.FallsTo condReads h k (fn rd sym) (rd :: f.scratch) [] FlagMask.none s
+      (fun s' => M.getGpr s' rd = M.addrBits (M.labelAddr h sym) ∧ M.mem s' = M.mem s) post :=
+    by intros; contradiction
 
 structure FrameTarget {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
     (condReads : C → FlagMask) : Type extends FramePreds M where
@@ -2244,6 +2308,66 @@ variable (T : Target)
             (T.mach.mem (T.mach.data st) =⋆
               Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆ F ⋆ R)))
       (T.mach.mkState s (T.mach.labelAddr h sym))
+
+/-- Behavioral contract for emitted `.text` trampoline tables (`Ruling Q1`): for every
+`tbl ∈ tables` and entry `tbl.targets[i]? = some f`, jumping to `labelAddr h tbl.name +
+tableStride * i` steps cleanly to `labelAddr h f` preserving memory and all non-scratch
+registers/flags. Vacuously `True` when `tables = []`. -/
+@[expose] def TablesOk (h : T.mach.Host) (tables : List CallTable) : Prop :=
+  ∀ tbl ∈ tables, ∀ (i : Nat) (f : Sym), tbl.targets[i]? = some f →
+    let slotAddr := T.mach.ofBits
+      (T.mach.addrBits (T.mach.labelAddr h tbl.name) +
+        BitVec.ofNat 64 (T.frame.tableStride * i))
+    ∀ s, Eventually (T.mach.step h)
+      (fun st => T.mach.pc st = T.mach.labelAddr h f ∧
+        T.mach.Frame T.gpr.condReads s (T.mach.data st) T.frame.scratch [] FlagMask.none ∧
+        T.mach.mem (T.mach.data st) = T.mach.mem s)
+      (T.mach.mkState s slotAddr)
+
+theorem TablesOk_nil (h : T.mach.Host) : T.TablesOk h [] :=
+  fun _ hmem => nomatch hmem
+
+/-- Host-level `.rodata` symbol address agreement: every symbol mapped by `ro.addr`
+resolves to the same 64-bit address as `T.mach.labelAddr h sym`. -/
+@[expose] def RoAddrOk (h : T.mach.Host) (ro : RoState) : Prop :=
+  ∀ sym p, ro.addr sym = some p → T.mach.addrBits (T.mach.labelAddr h sym) = p
+
+theorem RoAddrOk_empty (h : T.mach.Host) : T.RoAddrOk h RoState.empty :=
+  fun _ _ hp => by cases hp
+
+/-- SLRO sibling of `Target.FnSpec` fixing immutable `Eq ro.mem` in the caller frame `R`.
+At `ro = RoState.empty`, equivalent to `Target.FnSpec`; any `FnSpec` lifts trivially to
+`FnSpecRo` for any `ro`. -/
+@[expose] def FnSpecRo (h : T.mach.Host) (ro : RoState) (sym : Sym) {as bs : List Ty}
+    (spec : Spec as bs) (n nX : Nat) : Prop :=
+  ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+  ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
+    T.ArgsIn args s → T.frameSpec.raReg s ra → T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
+    (T.mach.mem s =⋆ Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆ (Eq ro.mem ⋆ R)) →
+    Eventually (T.mach.step h)
+      (fun st =>
+        (T.mach.pc st = ra ∧
+          ∃ (rets : Tup Val bs) (m' : Mem 64),
+            Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s (T.mach.data st) ∧
+            (T.mach.mem (T.mach.data st) =⋆
+              Eq m' ⋆ T.Exit (T.mach.getGpr s T.frame.sp) n ⋆ (Eq ro.mem ⋆ R))) ∨
+        (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
+          X sym' cs xs m' ∧ T.Defined h sym' ∧ T.mach.pc st = T.mach.labelAddr h sym' ∧
+          T.ArgsIn xs (T.mach.data st) ∧
+          T.frameSpec.spEntry (T.mach.getGpr (T.mach.data st) T.frame.sp) ∧
+          ∃ (ra' : T.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+            nX ≤ n' ∧ n' + T.frame.raBytes ≤ 2 ^ 64 ∧ T.frameSpec.raReg (T.mach.data st) ra' ∧
+            (T.mach.mem (T.mach.data st) =⋆
+              Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆
+                F ⋆ (Eq ro.mem ⋆ R))))
+      (T.mach.mkState s (T.mach.labelAddr h sym))
+
+theorem FnSpecRo.of_fnSpec {h : T.mach.Host} {ro : RoState} {sym : Sym} {as bs : List Ty}
+    {spec : Spec as bs} {n nX : Nat} (hf : T.FnSpec h sym spec n nX) :
+    T.FnSpecRo h ro sym spec n nX :=
+  fun args m Q X hspec s ra R hargs hra hsp hmem =>
+    hf args m Q X hspec s ra (Eq ro.mem ⋆ R) hargs hra hsp hmem
+
 end Target
 
 theorem core_bitcount_and_fp_gates (n : Nat) (f : Fmt)
