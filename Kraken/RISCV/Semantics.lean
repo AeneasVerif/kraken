@@ -5,6 +5,7 @@ public import Kraken.RISCV.Syntax
 public section
 
 structure Regs (w : Nat) where
+  X0 : BitVec w := 0
   X1 : BitVec w := 0
   X2 : BitVec w := 0
   X3 : BitVec w := 0
@@ -142,4 +143,4 @@ def step {w} (op : RISCV.Operation) (state : MachineState w) : MachineState w :=
   let initialState : MachineState 32 :=
     { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
   let afterAdd := step (.ADD .X0 .X2 .X1) initialState
-  afterAdd.regs.X3.toNat
+  afterAdd.regs.X0.toNat
