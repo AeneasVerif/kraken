@@ -189,15 +189,15 @@ private def countProbDtTesters (prob : ByteArray) : Except String Nat := do
     let opAr := readU32LE prob (nodeOff + ni * 16 + 8)
     let sid := (readU32LE prob (nodeOff + ni * 16 + 12)).toNat
     if (opAr &&& 0xFFFF) == 0x00A3 then
-      if (opAr >>> 16) != 1 then
-        throw s!"DT_TESTER[{ni}] must use canonical ArityCode::INLINE1 (1), got {opAr >>> 16}"
-      if a0 ≥ ni then throw s!"DT_TESTER[{ni}] child a0={a0} >= self"
-      if a1 ≥ ph.nSyms.toNat then throw s!"DT_TESTER[{ni}] ctorSym a1={a1} OOB"
-      let xSid := (readU32LE prob (nodeOff + a0 * 16 + 12)).toNat
+      if (opAr >>> 16) != 2 then
+        throw s!"DT_TESTER[{ni}] must use canonical ArityCode::INLINE2 (2), got {opAr >>> 16}"
+      if a0 ≥ ph.nSyms.toNat then throw s!"DT_TESTER[{ni}] ctorSym a0={a0} OOB"
+      if a1 ≥ ni then throw s!"DT_TESTER[{ni}] child a1={a1} >= self"
+      let xSid := (readU32LE prob (nodeOff + a1 * 16 + 12)).toNat
       let xKind := readU32LE prob (sortOff + xSid * 16 + 4)
       let rKind := readU32LE prob (sortOff + sid * 16 + 4)
-      let symW1 := readU32LE prob (symOff + a1 * 16 + 4)
-      let symRet := (readU32LE prob (symOff + a1 * 16 + 8)).toNat
+      let symW1 := readU32LE prob (symOff + a0 * 16 + 4)
+      let symRet := (readU32LE prob (symOff + a0 * 16 + 8)).toNat
       if xKind != 9 || rKind != 0 || (symW1 &&& 0xFF) != 2 || symRet != xSid then
         throw s!"DT_TESTER[{ni}] bad typing: xKind={xKind} rKind={rKind} symW1={symW1}"
       cnt := cnt + 1
@@ -630,7 +630,7 @@ private def failClosedCases : Array (String × String × UInt32) :=
       | .ok n => pure n
       | .error e => throwError "countProbDtTesters failed: {e}"
     unless nDtTesters ≥ 4 do
-      throwError "dt_mono_par expected >= 4 canonical INLINE1 DT_TESTER nodes, got {nDtTesters}"
+      throwError "dt_mono_par expected >= 4 canonical INLINE2 DT_TESTER nodes, got {nDtTesters}"
 
     let (sQ, _, _, _, _) ← checkCase "quant_annot" smtQuantAnnot.toUTF8 ocap hcap true
     unless (sQ.theoryMask &&& 64) != 0 && sQ.nPatterns == 2 && sQ.nNamed == 2 do

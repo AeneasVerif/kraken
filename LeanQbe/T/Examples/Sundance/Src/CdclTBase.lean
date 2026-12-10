@@ -77,7 +77,8 @@ struct CdclTState {
   u32 trail_len, trail_notified, root_unsat;
   u32 qhead, act_inc, restart_lim, confl_since_rst, theory_incomplete;
   u64 stat_conflicts, stat_decisions, stat_propagations;
-  u32 cpcp_mode, cpcp_failed, saw_top_false, orig_n_syms, orig_n_nodes;
+  u32 cpcp_mode, cpcp_failed, saw_top_false, top_false_steps, top_false_words;
+  u32 orig_n_syms, orig_n_nodes;
   u32 n_prob_lits, n_prob_asserts, n_prob_dt, n_base_cl, cap_base_cl, n_base_lits, cap_base_lits;
   const u8 * annot_ptr; u64 annot_len;
   u64 * prob_lits; u32 * prob_asserts, * prob_dt, * not_alias_var, * var_fact_step;
@@ -292,8 +293,8 @@ i32 cdclt_mk_dt_tester_lit_eid(CdclTState * st, u32 ctor_idx, u32 term_eid) {
   u32 app_tid = CPC_NONE_ID;
   if (t_tid != CPC_NONE_ID) {
     if (st->cpcp_mode != 0u) {
-      app_tid = dag_mk_node(st->dag, OP_DT_TESTER, AR_INLINE1, t_tid,
-                            st->dq->dt_ctors[ctor_idx].ctor_sym, st->dag->bool_sort);
+      app_tid = dag_mk_node(st->dag, OP_DT_TESTER, AR_INLINE2,
+                            st->dq->dt_ctors[ctor_idx].ctor_sym, t_tid, st->dag->bool_sort);
     } else {
       st->scratch_tids[0u] = t_tid;
       app_tid = dag_mk_sym_app(st->dag, t_sym, st->scratch_tids, 1u, st->dag->bool_sort);
@@ -396,10 +397,10 @@ i32 cdclt_intern_formula_lit(CdclTState * st, u32 tid) {
     i32 v = cdclt_mk_eq_lit_eids(st, le, re);
     return -sign * v;
   }
-  if (op == OP_DT_TESTER && ar == AR_INLINE1) {
+  if (op == OP_DT_TESTER && ar == AR_INLINE2) {
     for (u32 c = 0u; c < st->dq->n_dt_ctors; c = c + 1u) {
-      if (st->dq->dt_ctors[c].ctor_sym == nd.a1) {
-        u32 teid = eg_import_dag_term(st->eg, st->dag, nd.a0);
+      if (st->dq->dt_ctors[c].ctor_sym == nd.a0) {
+        u32 teid = eg_import_dag_term(st->eg, st->dag, nd.a1);
         pf_sync_from_egraph(st->pf, st->eg);
         if (teid == CPC_NONE_ID) { st->theory_incomplete = 1u; return 0; }
         return sign * cdclt_mk_dt_tester_lit_eid(st, c, teid);
@@ -506,6 +507,7 @@ bool cdclt_cpcp_add_base_cl(CdclTState * st, const i32 * lits, u32 nl) {
 }
 
 u32 cdclt_cpcp_mk_pooled_or(DagView * d, const u32 * lits, u32 n_lits) {
+  if (n_lits == 2u) { return cdclt_mk_or2(d, lits[0], lits[1]); }
   if (n_lits == 0u || n_lits > d->cap_pool - d->n_pool) { return CPC_NONE_ID; }
   u32 saved = d->n_pool;
   for (u32 i = 0u; i < n_lits; i = i + 1u) {
@@ -819,7 +821,6 @@ static bool cdclt_cpcp_emit_cc_step(CdclTState * st, bool mode_diseq,
   }
   u32 concl = cdclt_cpcp_lits_to_or(st, st->scratch_lits, concl_clen);
   if (concl == CPC_NONE_ID) { st->cpcp_failed = 1u; return false; }
-  if (concl == st->dag->false_term) { st->saw_top_false = 1u; }
   u32 np = (prem_id != CPC_NONE_ID) ? 1u : 0u;
   if (4u + np + 4u > st->cap_step_words - st->n_step_words) { st->cpcp_failed = 1u; return false; }
   u32 off = st->n_step_words;
@@ -829,6 +830,10 @@ static bool cdclt_cpcp_emit_cc_step(CdclTState * st, bool mode_diseq,
   st->step_words[off + 4u + np] = cc_off;  st->step_words[off + 5u + np] = cc_len;
   st->step_words[off + 6u + np] = map_off; st->step_words[off + 7u + np] = n_cc;
   st->n_step_words = off + 8u + np; st->n_steps = st->n_steps + 1u;
+  if (concl == st->dag->false_term && st->saw_top_false == 0u) {
+    st->saw_top_false = 1u;
+    st->top_false_steps = st->n_steps; st->top_false_words = st->n_step_words;
+  }
   cdclt_cpcp_add_base_cl(st, st->scratch_lits, clen);
   cdclt_queue_ext_clause(st, st->scratch_lits, clen); return true;
 }

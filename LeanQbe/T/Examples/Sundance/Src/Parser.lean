@@ -355,16 +355,15 @@ expected<void, FeErr> load_prob_bytes(TermArena &a, const u8 *buf, u64 len) {
       if (op == static_cast<u32>(NodeOp::BOOL_TRUE)) { a.tid_true = i; }
       else if (op == static_cast<u32>(NodeOp::BOOL_FALSE)) { a.tid_false = i; }
     } else if (ar == 1u) {
-      if (a0 >= i) { return err_v(FeErr::BAD_CPC1); }
+      if (a0 >= i || a1 != 0u) { return err_v(FeErr::BAD_CPC1); }
+    } else if (ar == 2u) {
       if (op == static_cast<u32>(NodeOp::DT_TESTER)) {
-        if (a1 >= nsy || (a.syms[a1].kind_arity & 0xFFu) != static_cast<u32>(SymKind::CTOR) ||
-            a.syms[a1].ret_sort != a.nodes[a0].sort_id) {
+        if (a0 >= nsy || a1 >= i ||
+            (a.syms[a0].kind_arity & 0xFFu) != static_cast<u32>(SymKind::CTOR) ||
+            a.syms[a0].ret_sort != a.nodes[a1].sort_id) {
           return err_v(FeErr::BAD_CPC1);
         }
-      } else if (a1 != 0u) {
-        return err_v(FeErr::BAD_CPC1);
-      }
-    } else if (ar == 2u) { if (a0 >= i || a1 >= i) { return err_v(FeErr::BAD_CPC1); }
+      } else if (a0 >= i || a1 >= i) { return err_v(FeErr::BAD_CPC1); }
     } else if (ar == 3u) {
       if (static_cast<u64>(a0) + static_cast<u64>(a1) > static_cast<u64>(np)) {
         return err_v(FeErr::BAD_CPC1);

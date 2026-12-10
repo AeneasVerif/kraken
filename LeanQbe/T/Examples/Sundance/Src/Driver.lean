@@ -292,17 +292,19 @@ static inline u64 pv_lit(DrvProbView const &pv, u32 i) {
   return drv_rd64(pv.base, pv.lit_off + static_cast<u64>(i) * 8ULL);
 }
 static inline u32 pv_nch(DrvProbView const &pv, u32 i) {
-  u32 ar = pv_node_oa(pv, i) >> 16;
+  u32 oa = pv_node_oa(pv, i); u32 ar = oa >> 16;
   if (ar == 1u) { return 1u; }
-  if (ar == 2u) { return 2u; }
+  if (ar == 2u) { return ((oa & 0xFFFFu) == 0x00A3u) ? 1u : 2u; }
   if (ar == 3u) { return pv_node_a1(pv, i); }
   if (ar == 6u) { u32 a1 = pv_node_a1(pv, i); return (a1 >= 1u) ? (a1 - 1u) : 0u; }
   return 0u;
 }
 static inline u32 pv_ch(DrvProbView const &pv, u32 i, u32 k) {
-  u32 ar = pv_node_oa(pv, i) >> 16;
+  u32 oa = pv_node_oa(pv, i); u32 ar = oa >> 16;
   if (ar == 1u) { return pv_node_a0(pv, i); }
-  if (ar == 2u) { return (k == 0u) ? pv_node_a0(pv, i) : pv_node_a1(pv, i); }
+  if (ar == 2u) {
+    return (k == 0u && (oa & 0xFFFFu) != 0x00A3u) ? pv_node_a0(pv, i) : pv_node_a1(pv, i);
+  }
   if (ar == 3u) { return pv_pool(pv, pv_node_a0(pv, i) + k); }
   if (ar == 6u) { return pv_pool(pv, pv_node_a0(pv, i) + 1u + k); }
   return CPC_NONE_ID;
@@ -362,7 +364,10 @@ bool drv_parse_prob(const u8 *p, u64 plen, DrvProbView &pv) {
     u32 a0 = pv_node_a0(pv, i); u32 a1 = pv_node_a1(pv, i);
     if (pv_node_sid(pv, i) >= ns || ar > 6u) { return false; }
     if (ar == 1u && a0 >= i) { return false; }
-    if (ar == 2u && (a0 >= i || a1 >= i)) { return false; }
+    if (ar == 2u) {
+      if (op == 0x00A3u) { if (a0 >= nsy || a1 >= i) { return false; } }
+      else if (a0 >= i || a1 >= i) { return false; }
+    }
     if (ar == 3u) {
       if (static_cast<u64>(a0) + static_cast<u64>(a1) > np) { return false; }
       if (op != 0x00A0u && op != 0x00A1u) {
@@ -1690,13 +1695,13 @@ static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
     }
     return;
   }
-  if (op == 0x00A3u && ar == 1u) {
-    DrvVal const &v0 = ws.vals[pv_node_a0(ws.pv, tid)];
+  if (op == 0x00A3u && ar == 2u) {
+    DrvVal const &v0 = ws.vals[pv_node_a1(ws.pv, tid)];
     if (v0.kind != DVAL_DOM) { return; }
     u32 ci = drv_find_dt_cls(ws, v0.aux);
     if (ci != CPC_NONE_ID && ws.dt_csym[ci] != CPC_NONE_ID) {
       ws.vals[tid].kind = DVAL_BOOL;
-      ws.vals[tid].aux = (ws.dt_csym[ci] == pv_node_a1(ws.pv, tid)) ? 1u : 0u;
+      ws.vals[tid].aux = (ws.dt_csym[ci] == pv_node_a0(ws.pv, tid)) ? 1u : 0u;
     }
     return;
   }

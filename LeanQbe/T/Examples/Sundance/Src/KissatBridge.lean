@@ -659,7 +659,10 @@ bool kb_validate_cert_ext(ProbView const & pv, const u8 *cert_ptr, u64 cert_len)
     if (sid >= tot_sorts || ar > AR_SYMAPP) { return false; }
     if (ar == AR_INLINE0 && (a0 != 0u || a1 != 0u)) { return false; }
     if (ar == AR_INLINE1 && a0 >= gid) { return false; }
-    if (ar == AR_INLINE2 && (a0 >= gid || a1 >= gid)) { return false; }
+    if (ar == AR_INLINE2 &&
+        ((op == NOP_DT_TESTER) ? (a0 >= tot_syms || a1 >= gid) : (a0 >= gid || a1 >= gid))) {
+      return false;
+    }
     if (ar == AR_LITERAL && static_cast<u64>(a0) + static_cast<u64>(a1) > n_lit_x) {
       return false;
     }

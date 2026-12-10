@@ -950,7 +950,10 @@ bool ws_cpcp_emit_assertions(SmtLiraWs *ws) {
   for (u32 a = 0u; a < n_asrt; a = a + 1u) {
     u32 root = ar->asserts[a]; ws->u32_scr[0] = a;
     if (!ws_cpcp_push_step(ws, 0x0001u, root, 1u, ws->u32_scr)) { return false; }
-    if (node_op(ar->nodes[root]) == NodeOp::BOOL_FALSE) { ws->saw_top_false = 1u; }
+    if (node_op(ar->nodes[root]) == NodeOp::BOOL_FALSE && ws->saw_top_false == 0u) {
+      ws->saw_top_false = 1u;
+      ws->top_false_steps = ws->n_cpcp_steps; ws->top_false_words = ws->n_step_words;
+    }
     i32 lit = ws->tid_to_lit[root]; ws->unit3[0] = lit;
     if (lit == 0 || !ws_add_cl1(ws, lit) || !ws_cpcp_add_base_cl(ws, ws->unit3, 1u)) {
       return false;
@@ -1111,10 +1114,13 @@ bool ws_cpcp_record_theory_conflict(SmtLiraWs *ws, const i32 *cl_lits, u32 nc) {
   if (w == 0ULL) {
     return ws_cpcp_record_bb_as_lfk(ws, cl_lits, dtids, nc);
   }
-  if (nc == 0u) { ws->saw_top_false = 1u; }
   ws->n_cert_aux = ws->n_cert_aux + static_cast<u32>(w);
   if (!ws_cpcp_push_step(ws, ws->step_meta6[0], concl, ws->step_meta6[1], &ws->step_meta6[2])) {
     return false;
+  }
+  if (nc == 0u && ws->saw_top_false == 0u) {
+    ws->saw_top_false = 1u;
+    ws->top_false_steps = ws->n_cpcp_steps; ws->top_false_words = ws->n_step_words;
   }
   return (nc == 0u) ? true : ws_cpcp_add_base_cl(ws, cl_lits, nc);
 }
@@ -1775,19 +1781,20 @@ u64 ws_cpcp_finalize(SmtLiraWs *ws, u64 verdict, u8 *out_buf, u64 out_cap) {
     return LIRA_SAT;
   }
   if (ws->saw_top_false != 0u) {
-    u64 c_ax = (64ULL + static_cast<u64>(ws->n_step_words) * 4ULL + 7ULL) & ~7ULL;
+    u32 ns_f = ws->top_false_steps; u32 nw_f = ws->top_false_words;
+    u64 c_ax = (64ULL + static_cast<u64>(nw_f) * 4ULL + 7ULL) & ~7ULL;
     u64 c_tot = (c_ax + static_cast<u64>(ws->n_cert_aux) + 7ULL) & ~7ULL;
     if (c_tot > pay_cap) { return LIRA_UNKNOWN; }
     for (u64 z = 0ULL; z < c_tot; z = z + 1ULL) { pay[z] = static_cast<u8>(0u); }
     write_u32_le(pay + 0ULL,  0x50435043u); write_u32_le(pay + 4ULL,  1u);
-    write_u32_le(pay + 28ULL, ws->n_cpcp_steps); write_u32_le(pay + 32ULL, ws->n_step_words);
+    write_u32_le(pay + 28ULL, ns_f);        write_u32_le(pay + 32ULL, nw_f);
     write_u32_le(pay + 40ULL, 65536u); write_u32_le(pay + 44ULL, ws->n_cert_aux);
-    for (u32 i = 0u; i < ws->n_step_words; i = i + 1u) {
+    for (u32 i = 0u; i < nw_f; i = i + 1u) {
       write_u32_le(pay + 64ULL + static_cast<u64>(i) * 4ULL, ws->step_words[i]);
     }
     for (u32 b = 0u; b < ws->n_cert_aux; b = b + 1u) { pay[c_ax + b] = ws->cert_aux[b]; }
     ws_write_scpr(out_buf, 20u | (1u << 16u), static_cast<u32>(plen),
-                  static_cast<u32>(pay_off), static_cast<u32>(c_tot), ws->n_cpcp_steps);
+                  static_cast<u32>(pay_off), static_cast<u32>(c_tot), ns_f);
     return LIRA_UNSAT;
   }
   u32 *v2t = reinterpret_cast<u32 *>(

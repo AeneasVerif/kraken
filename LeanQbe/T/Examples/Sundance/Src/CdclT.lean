@@ -537,6 +537,8 @@ static bool cd_import_ground_nodes(CdclTState * st, u32 orig_nn, u8 * has_var) {
       hv = 1u;
     } else if (ar == AR_INLINE1 && nd.a0 < i) {
       hv = has_var[nd.a0];
+    } else if (op == OP_DT_TESTER && ar == AR_INLINE2 && nd.a1 < i) {
+      hv = has_var[nd.a1];
     } else if (ar == AR_INLINE2 && nd.a0 < i && nd.a1 < i) {
       hv = has_var[nd.a0] | has_var[nd.a1];
     } else if (ar == AR_SYM_APP && nd.a1 > 1u) {
@@ -572,7 +574,11 @@ static bool cd_encode_prob_asserts(CdclTState * st) {
     u32 root_step = st->n_steps;
     cdclt_emit_step(st, STEP_ASSUME, root, st->u32_scr, 1u);
     if (node_op(d->nodes[root]) == OP_BOOL_FALSE) {
-      st->saw_top_false = 1u; st->root_unsat = 1u;
+      if (st->saw_top_false == 0u) {
+        st->saw_top_false = 1u;
+        st->top_false_steps = st->n_steps; st->top_false_words = st->n_step_words;
+      }
+      st->root_unsat = 1u;
     }
     stk[0] = root; stk[1] = root_step; u32 sp = 1u;
     while (sp > 0u) {
@@ -594,7 +600,11 @@ static bool cd_encode_prob_asserts(CdclTState * st) {
           }
           st->u32_scr[2u + (k % 12u)] = cstep;
           if (node_op(d->nodes[ch]) == OP_BOOL_FALSE) {
-            st->saw_top_false = 1u; st->root_unsat = 1u;
+            if (st->saw_top_false == 0u) {
+              st->saw_top_false = 1u;
+              st->top_false_steps = st->n_steps; st->top_false_words = st->n_step_words;
+            }
+            st->root_unsat = 1u;
           }
           stk[(sp + (nc - 1u - k)) * 2u] = ch;
           stk[(sp + (nc - 1u - k)) * 2u + 1u] = cstep;
@@ -639,6 +649,7 @@ bool cdclt_load_prob_bytes(CdclTState * st, const u8 * prob_ptr, u64 prob_len,
   if (ns + 2u > d->cap_sorts || nsy + 64u > d->cap_syms ||
       nn + 32u > d->cap_nodes || np + 128u > d->cap_pool) { return false; }
   st->cpcp_mode = 1u; st->cpcp_failed = 0u; st->saw_top_false = 0u;
+  st->top_false_steps = 0u; st->top_false_words = 0u;
   st->annot_ptr = annot_ptr; st->annot_len = annot_len;
   st->cap_base_cl = st->cap_clauses; st->cap_base_lits = st->cap_cdb_lits;
   st->n_base_cl = 0u; st->n_base_lits = 0u;
@@ -994,17 +1005,19 @@ static u64 cd_format_lrat_cpcp(CdclTState * st, const CdLratSt * g, u8 * out_cer
 u64 cd_emit_unsat_cpcp(CdclTState * st, u8 * out_cert, u64 out_cap) {
   if (st->cpcp_failed != 0u) { return 0ULL; }
   if (st->saw_top_false != 0u) {
-    u64 c_ax = (64ULL + static_cast<u64>(st->n_step_words) * 4ULL + 7ULL) & (~7ULL);
+    u32 ns_f = st->top_false_steps; u32 nw_f = st->top_false_words;
+    u64 c_ax = (64ULL + static_cast<u64>(nw_f) * 4ULL + 7ULL) & (~7ULL);
     u64 c_tot = (c_ax + static_cast<u64>(st->n_aux_bytes) + 7ULL) & (~7ULL);
     if (c_tot > out_cap) { return 0ULL; }
     for (u64 z = 0ULL; z < c_tot; z = z + 1ULL) { out_cert[z] = 0u; }
     cl_wr32(out_cert, 0ULL, CPC_CERT_MAGIC); cl_wr32(out_cert, 4ULL, CPC_WIRE_VERSION);
-    cl_wr32(out_cert, 28ULL, st->n_steps);   cl_wr32(out_cert, 32ULL, st->n_step_words);
+    cl_wr32(out_cert, 28ULL, ns_f);          cl_wr32(out_cert, 32ULL, nw_f);
     cl_wr32(out_cert, 40ULL, 65536u);        cl_wr32(out_cert, 44ULL, st->n_aux_bytes);
-    for (u32 i = 0u; i < st->n_step_words; i = i + 1u) {
+    for (u32 i = 0u; i < nw_f; i = i + 1u) {
       cl_wr32(out_cert, 64ULL + i * 4ULL, st->step_words[i]);
     }
     for (u32 b = 0u; b < st->n_aux_bytes; b = b + 1u) { out_cert[c_ax + b] = st->aux_bytes[b]; }
+    st->n_steps = ns_f;
     return c_tot;
   }
   u32 mv = st->n_vars; u32 max_cl = st->n_base_cl * 8u + 1024u;

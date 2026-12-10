@@ -308,6 +308,7 @@ u32 dag_add_sym(DagView * d, u32 kind, u32 arity, u32 ret_sort, const u32 * arg_
 u32 dag_mk_node(DagView * d, u32 op, u32 ar, u32 a0, u32 a1, u32 sort_id);
 u32 dag_mk_sym_app(DagView * d, u32 sym_id, const u32 * args, u32 n_args, u32 sort_id);
 u32 dag_mk_or(DagView * d, const u32 * lits, u32 n_lits);
+bool dag_term_is_closed(const DagView * d, u32 root_tid, u32 * stk, u32 cap);
 
 bool eg_init(Egraph * eg, ArenaBump * ab, u32 cap_terms, u32 cap_dag_terms, u32 max_levels);
 u32 eg_find(const Egraph * eg, u32 x);
@@ -427,7 +428,10 @@ u32 dag_mk_node(DagView * d, u32 op, u32 ar, u32 a0, u32 a1, u32 sort_id) {
       if (d->n_nodes >= d->cap_nodes) { return CPC_NONE_ID; }
       u32 nid = d->n_nodes;
       if (ar == AR_INLINE1 && a0 >= nid) { return CPC_NONE_ID; }
-      if (ar == AR_INLINE2 && (a0 >= nid || a1 >= nid)) { return CPC_NONE_ID; }
+      if (ar == AR_INLINE2 &&
+          ((op == OP_DT_TESTER) ? (a0 >= d->n_syms || a1 >= nid) : (a0 >= nid || a1 >= nid))) {
+        return CPC_NONE_ID;
+      }
       d->nodes[nid].a0 = a0;
       d->nodes[nid].a1 = a1;
       d->nodes[nid].op_ar = op_ar;
@@ -523,6 +527,50 @@ u32 dag_mk_or(DagView * d, const u32 * lits, u32 n_lits) {
     d->n_pool = saved_pool;
   }
   return nid;
+}
+
+bool dag_term_is_closed(const DagView * d, u32 root_tid, u32 * stk, u32 cap) {
+  if (d == nullptr || root_tid >= d->n_nodes || stk == nullptr || cap == 0u) { return false; }
+  stk[0u] = root_tid;
+  u32 sp = 1u;
+  u32 guard = d->n_nodes * 8u + 64u;
+  while (sp > 0u && guard > 0u) {
+    guard = guard - 1u;
+    sp = sp - 1u;
+    u32 tid = stk[sp];
+    if (tid >= d->n_nodes) { return false; }
+    NodeRec const & nd = d->nodes[tid];
+    u32 op = node_op(nd);
+    u32 ar = node_ar(nd);
+    if (op == OP_SYM_REF && ar == AR_SYM_REF) {
+      if (nd.a0 >= d->n_syms || sym_kind(d->syms[nd.a0]) == SYM_VAR) { return false; }
+    } else if (op == OP_FORALL || op == OP_EXISTS) {
+      return false;
+    } else if (ar == AR_INLINE1) {
+      if (sp >= cap) { return false; }
+      stk[sp] = nd.a0; sp = sp + 1u;
+    } else if (ar == AR_INLINE2) {
+      if (op == OP_DT_TESTER) {
+        if (sp >= cap) { return false; }
+        stk[sp] = nd.a1; sp = sp + 1u;
+      } else {
+        if (sp + 2u > cap) { return false; }
+        stk[sp] = nd.a0; stk[sp + 1u] = nd.a1; sp = sp + 2u;
+      }
+    } else if (ar == AR_SYM_APP && nd.a1 > 1u && nd.a0 + nd.a1 <= d->n_pool) {
+      for (u32 j = 1u; j < nd.a1; j = j + 1u) {
+        if (sp >= cap) { return false; }
+        stk[sp] = d->pool[nd.a0 + j]; sp = sp + 1u;
+      }
+    } else if (ar == AR_POOLED && nd.a0 + nd.a1 <= d->n_pool) {
+      u32 lo = (op == 0x00A4u) ? 1u : 0u;
+      for (u32 j = lo; j < nd.a1; j = j + 1u) {
+        if (sp >= cap) { return false; }
+        stk[sp] = d->pool[nd.a0 + j]; sp = sp + 1u;
+      }
+    }
+  }
+  return sp == 0u;
 }
 
 } // namespace sundance

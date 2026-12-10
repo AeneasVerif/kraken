@@ -171,7 +171,7 @@ struct SmtLiraWs {
   u32 n_unit_cls, cap_unit_cls, act_inc;
   u32 cur_lvl, prop_conf_cl, cap_conf_scr, cap_dfs_scr;
   u32 cap_lvar_is_int, err, has_nl, nl_incomplete, cpcp_unprovable, t_dirty;
-  u32 cpcp_mode, orig_nn, orig_na, saw_top_false, n_cpcp_steps;
+  u32 cpcp_mode, orig_nn, orig_na, saw_top_false, top_false_steps, top_false_words, n_cpcp_steps;
   u32 n_step_words, cap_step_words, n_cert_aux, cap_cert_aux, cap_aux_u32;
   u32 n_base_cl, cap_base_cl, cap_base_cl2, n_base_lits, cap_base_lits;
   u32 *step_words, *base_cl_off, *base_cl_len, *not_alias_bv, *aux_u32;
@@ -670,8 +670,13 @@ static u32 ws_commit_hyp_bignum(SmtLiraWs *ws, u32 kind, i32 lit, u32 tid) {
 }
 
 u32 ws_acc_commit_hyp(SmtLiraWs *ws, u32 kind, i32 lit, u32 tid) {
+  TermArena const *ar = ws->arena;
   u32 nt = ws->acc_len;
-  if (kind == HYP_LT && ws_rat_is_int(&ws->acc_c)) {
+  bool int_ok = (tid != WS_NONE_U32)
+    ? (tid < ar->n_nodes && node_nch(ar, tid) >= 1u &&
+       ar->nodes[node_ch(ar, tid, 0u)].sort_id == ar->sid_int)
+    : (nt > 0u);
+  if (kind == HYP_LT && ws_rat_is_int(&ws->acc_c) && int_ok) {
     bool all_int = true;
     for (u32 i = 0u; i < nt; i = i + 1u) {
       u32 v = ws->acc_terms[i].var;
@@ -1750,7 +1755,9 @@ static bool ws_cpcp_emit_ack_cc(SmtLiraWs *ws, u32 idx_a, u32 idx_b,
       if (leaves[x] == ub) { ib = x; }
     }
     if (ia == WS_NONE_U32) { ia = n_leaves; leaves[n_leaves] = ua; n_leaves = n_leaves + 1u; }
-    if (ib == WS_NONE_U32) { ib = n_leaves; leaves[n_leaves] = ub; n_leaves = n_leaves + 1u; }
+    if (ub == ua) { ib = ia; } else if (ib == WS_NONE_U32) {
+      ib = n_leaves; leaves[n_leaves] = ub; n_leaves = n_leaves + 1u;
+    }
     arg_idx[m] = ia; arg_idx[2u + m] = ib;
     if (ua != ub) { n_eqs = n_eqs + 1u; }
   }
