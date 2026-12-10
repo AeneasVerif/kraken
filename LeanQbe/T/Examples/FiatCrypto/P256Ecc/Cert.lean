@@ -93,10 +93,12 @@ end
 public theorem p256EccMod_externs : p256EccMod.externs = [] := rfl
 
 public theorem p256ScalarmultFn_mem : p256ScalarmultFn ∈ p256EccMod.fns := by
-  simp [p256EccMod]
+  dsimp only [p256EccMod]
+  repeat (first | exact List.Mem.head _ | apply List.Mem.tail)
 
 public theorem p256ScalarmultBytesFn_mem : p256ScalarmultBytesFn ∈ p256EccMod.fns := by
-  simp [p256EccMod]
+  dsimp only [p256EccMod]
+  repeat (first | exact List.Mem.head _ | apply List.Mem.tail)
 
 private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
     xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
@@ -122,10 +124,14 @@ private theorem p256Ecc_arena_unpack {ins : NativeInputs}
         p256ScalarmultAbi.scratch.toList.sum ≤ maxNativeArenaBytes)) ins = true := hdom
   have hsum : (ins.toList.map List.length).sum + 768 ≤ maxNativeArenaBytes := by
     have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [p256ScalarmultAbi, NativeAbi.ofArgs] using hx
+    dsimp only [p256ScalarmultAbi, NativeAbi.ofArgs] at hx
+    simpa only [List.toList_toArray, List.sum_cons, List.sum_nil, Nat.add_zero] using hx
   have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
   have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, p256ScalarmultAbi, NativeAbi.ofArgs] at hwfAbi; omega
+    dsimp only [NativeAbi.wellFormed, p256ScalarmultAbi, NativeAbi.ofArgs,
+      List.toList_toArray, List.all_cons, List.all_nil] at hwfAbi
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfAbi
+    omega
   rcases hin with ⟨hinLen, hinEq⟩
   rcases hscr with ⟨hscrLen, hscrEq⟩
   have hinLen2 : 2 ≤ inBufs.length := by omega
@@ -172,10 +178,7 @@ private theorem arenaReadsOuts_prefix64 {m' : Mem 64} {p2 : BitVec 64} {b2 outBs
 private theorem p256Scalarmult_callSpec_aux :
     QbeCallSpec p256EccUnit "p256_scalarmult_bytes"
       p256ScalarmultAbi p256ScalarmultDom p256ScalarmultPost := by
-  refine ⟨p256ScalarmultBytesFn.body,
-    by simp [p256EccUnit, p256EccMod, p256ScalarmultBytesFn,
-      nativeSig, p256ScalarmultAbi, NativeAbi.ofArgs],
-    rfl, fun _ h => h, ?_⟩
+  refine ⟨p256ScalarmultBytesFn.body, p256ScalarmultBytesFn_mem, rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
   obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1, ⟨hinsLen, hb0, hb1⟩, hb2, hm'⟩ :=
     p256Ecc_arena_unpack hdom hin hscr hm
@@ -193,7 +196,7 @@ private theorem p256Scalarmult_callSpec_aux :
     have hmOut' :
         (Eq (outBs.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := sep_ac hmOut
     exact arenaReadsOuts_prefix64 hout768 hmOut'
-  refine ⟨#[outBs.take 64], by simpa [p256ScalarmultAbi, NativeAbi.ofArgs] using hro,
+  refine ⟨#[outBs.take 64], hro,
     rfl, htake64, h01,
     fun _ => by
       rw [← hb0, ← hb1]
@@ -231,12 +234,11 @@ end
 private theorem p256ScalarmultDom_of_len_le_aux {s pt : List UInt8}
     (h : s.length + pt.length + 768 ≤ maxNativeArenaBytes) :
     p256ScalarmultDom #[s, pt] = true := by
-  simp only [p256ScalarmultDom, nativeArenaDom, NativeAbi.guardDom,
-    Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed,
-    p256ScalarmultAbi, NativeAbi.ofArgs], ?_⟩
-  simp only [p256ScalarmultAbi, NativeAbi.ofArgs, List.toList_toArray,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+  dsimp only [p256ScalarmultDom, nativeArenaDom, NativeAbi.guardDom]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨show p256ScalarmultAbi.wellFormed 2 = true by decide, ?_⟩
+  dsimp only [p256ScalarmultAbi, NativeAbi.ofArgs]
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
   omega
 
 /-- Sufficient length bound for `p256ScalarmultDom #[s, pt] = true`. -/
@@ -320,7 +322,10 @@ private theorem DualArchP256EccCert.cross_arch_eq_aux {x64Sem arm64Sem : NativeS
   have hpA := CodeImage.post_of_returns c.dual_spec.2 hdom hrA
   have hins2 : 1 < ins.size := by
     have hwf := p256Scalarmult_callSpec.abi_wellFormed_of_dom hdom
-    simp [NativeAbi.wellFormed, p256ScalarmultAbi, NativeAbi.ofArgs] at hwf; omega
+    dsimp only [NativeAbi.wellFormed, p256ScalarmultAbi, NativeAbi.ofArgs,
+      List.toList_toArray, List.all_cons, List.all_nil] at hwf
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
+    omega
   have ⟨_, _, hrcX, hiffX, hvalX, h0X⟩ := hpX
   have ⟨_, _, hrcA, hiffA, hvalA, h0A⟩ := hpA
   have hrcEq : obsX.rc = obsA.rc := by
@@ -361,6 +366,62 @@ structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W) (M : Module) : Pro
     fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
       ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X →
         Func.wpGen S Γ fn.body xs m w Q X
+
+/-- Public pointer inputs `(out, pp)` for `p256_point_neg`. -/
+structure P256PointNegPub where
+  out : BitVec 64
+  pp : BitVec 64
+
+/-- Secret memory state for `p256_point_neg` (supports both disjoint and `out = pp`). -/
+structure P256PointNegSec where
+  R : Mem 64 → Prop
+  m : Mem 64
+
+/-- Two-layout memory validity (`disjoint ∨ out = pp`) for `p256_point_neg`. -/
+def p256PointNegValid (pub : P256PointNegPub) (sec : P256PointNegSec) : Prop :=
+  (jacAny pub.out ⋆ jacAny pub.pp ⋆ sec.R) sec.m ∨
+  (pub.out = pub.pp ∧ (jacAny pub.pp ⋆ sec.R) sec.m)
+
+/-- Public pointer inputs `(out, pscalar, ppt, ws)` for `p256_scalarmult`. -/
+structure P256ScalarmultPub where
+  out : BitVec 64
+  pscalar : BitVec 64
+  ppt : BitVec 64
+  ws : BitVec 64
+
+/-- Secret witness state for `p256_scalarmult`. -/
+structure P256ScalarmultSec where
+  ks : List (BitVec 64)
+  R : Mem 64 → Prop
+  m : Mem 64
+
+/-- Public buffer-pointer inputs `(pscalar, ppt, pout)` for `p256_scalarmult_bytes`. -/
+structure P256ScalarmultBytesPub where
+  pscalar : BitVec 64
+  ppt : BitVec 64
+  pout : BitVec 64
+
+/-- Secret byte-buffer state for valid-input `p256_scalarmult_bytes` (`slen=32, plen=64, olen=768`,
+canonical `x, y < p256`). -/
+structure P256ScalarmultBytesSec where
+  sBs : List UInt8
+  ptBs : List UInt8
+  out0 : List UInt8
+  R : Mem 64 → Prop
+  m : Mem 64
+
+/-- Valid-length (`32, 64, 768`) & canonical-coordinate (`x, y < p256`) precondition for
+`p256_scalarmult_bytes`. -/
+def p256ScalarmultBytesValid (pub : P256ScalarmultBytesPub)
+    (sec : P256ScalarmultBytesSec) : Prop :=
+  sec.sBs.length = 32 ∧ sec.ptBs.length = 64 ∧ sec.out0.length = 768 ∧
+  littleEndian (sec.ptBs.take 32) < p256 ∧ littleEndian (sec.ptBs.drop 32) < p256 ∧
+  (Eq (sec.sBs.At pub.pscalar) ⋆ Eq (sec.ptBs.At pub.ppt) ⋆
+    Eq (sec.out0.At pub.pout) ⋆ sec.R) sec.m
+
+end
+
+public section
 
 abbrev eccLoad4Leak := Kit.load4Leak
 abbrev eccStore4Leak := Kit.store4Leak
@@ -470,37 +531,9 @@ def scalarmultLoopLeak (ws : BitVec 64) : Nat → LeakTrace
       eccPointSelLeak (ws + 480#64) (ws + 480#64) (ws + 576#64) ++ [.branch true] ++
       scalarmultLoopLeak ws (k + 1)
 
-/-- Public pointer inputs `(out, pp)` for `p256_point_neg`. -/
-structure P256PointNegPub where
-  out : BitVec 64
-  pp : BitVec 64
-
-/-- Secret memory state for `p256_point_neg` (supports both disjoint and `out = pp`). -/
-structure P256PointNegSec where
-  R : Mem 64 → Prop
-  m : Mem 64
-
-/-- Two-layout memory validity (`disjoint ∨ out = pp`) for `p256_point_neg`. -/
-def p256PointNegValid (pub : P256PointNegPub) (sec : P256PointNegSec) : Prop :=
-  (jacAny pub.out ⋆ jacAny pub.pp ⋆ sec.R) sec.m ∨
-  (pub.out = pub.pp ∧ (jacAny pub.pp ⋆ sec.R) sec.m)
-
 /-- Deterministic public leakage trace for `p256_point_neg`. -/
 def p256PointNegPubLeak (pub : P256PointNegPub) : LeakTrace :=
   pointNegBodyLeak pub.out pub.pp
-
-/-- Public pointer inputs `(out, pscalar, ppt, ws)` for `p256_scalarmult`. -/
-structure P256ScalarmultPub where
-  out : BitVec 64
-  pscalar : BitVec 64
-  ppt : BitVec 64
-  ws : BitVec 64
-
-/-- Secret witness state for `p256_scalarmult`. -/
-structure P256ScalarmultSec where
-  ks : List (BitVec 64)
-  R : Mem 64 → Prop
-  m : Mem 64
 
 /-- Complete public leakage trace of `p256_scalarmult(out, pscalar, ppt, ws)` — depends ONLY on
 the 4 public buffer pointers, never on the secret scalar or secret point coordinates! -/
@@ -521,30 +554,6 @@ def p256ScalarmultPubLeak (pub : P256ScalarmultPub) : LeakTrace :=
   eccStore4Leak pCst ++ eccCall3Leak "p256_mul" out (pTmp + 32#64) pCst ++
   eccCall3Leak "p256_mul" (out + 32#64) (pTmp + 64#64) pCst
 
-/-- Public buffer-pointer inputs `(pscalar, ppt, pout)` for `p256_scalarmult_bytes`. -/
-structure P256ScalarmultBytesPub where
-  pscalar : BitVec 64
-  ppt : BitVec 64
-  pout : BitVec 64
-
-/-- Secret byte-buffer state for valid-input `p256_scalarmult_bytes` (`slen=32, plen=64, olen=768`,
-canonical `x, y < p256`). -/
-structure P256ScalarmultBytesSec where
-  sBs : List UInt8
-  ptBs : List UInt8
-  out0 : List UInt8
-  R : Mem 64 → Prop
-  m : Mem 64
-
-/-- Valid-length (`32, 64, 768`) & canonical-coordinate (`x, y < p256`) precondition for
-`p256_scalarmult_bytes`. -/
-def p256ScalarmultBytesValid (pub : P256ScalarmultBytesPub)
-    (sec : P256ScalarmultBytesSec) : Prop :=
-  sec.sBs.length = 32 ∧ sec.ptBs.length = 64 ∧ sec.out0.length = 768 ∧
-  littleEndian (sec.ptBs.take 32) < p256 ∧ littleEndian (sec.ptBs.drop 32) < p256 ∧
-  (Eq (sec.sBs.At pub.pscalar) ⋆ Eq (sec.ptBs.At pub.ppt) ⋆
-    Eq (sec.out0.At pub.pout) ⋆ sec.R) sec.m
-
 /-- Complete public leakage trace of `p256_scalarmult_bytes` on valid-length canonical inputs —
 depends strictly on the 3 public buffer pointers `(pscalar, ppt, pout)`. -/
 def p256ScalarmultBytesBodyLeak (pscalar ppt pout : BitVec 64) : LeakTrace :=
@@ -563,7 +572,8 @@ def ctPres (P : Mem 64 → Prop) (l : LeakTrace) (m : Mem 64) (tr : LeakTrace)
 
 /-- Five-layout `ObsSem.ct` spec for binary 4-limb field ops (`disjoint ∨ out=pa ∨ out=pb ∨
 out=pa=pb ∨ pa=pb`). -/
-def feBinCtSpec : SpecG LeakTrace [i64, i64, i64] [] := fun (out, pa, pb, ()) m tr Q _ =>
+def feBinCtSpec : SpecG LeakTrace [i64, i64, i64] [] := fun args m tr Q _ =>
+  let out := args.1; let pa := args.2.1; let pb := args.2.2.1
   let l := eccBinLeak out pa pb
   ctPres (feAny out ⋆ feAny pa ⋆ feAny pb) l m tr Q ∨
   (out = pa ∧ ctPres (feAny pa ⋆ feAny pb) l m tr Q) ∨
@@ -572,12 +582,14 @@ def feBinCtSpec : SpecG LeakTrace [i64, i64, i64] [] := fun (out, pa, pb, ()) m 
   (pa = pb ∧ ctPres (feAny out ⋆ feAny pa) l m tr Q)
 
 /-- Two-layout `ObsSem.ct` spec for unary 4-limb field ops (`disjoint ∨ out=a`). -/
-def feUnCtSpec : SpecG LeakTrace [i64, i64] [] := fun (out, pa, ()) m tr Q _ =>
+def feUnCtSpec : SpecG LeakTrace [i64, i64] [] := fun args m tr Q _ =>
+  let out := args.1; let pa := args.2.1
   let l := eccUnLeak out pa
   ctPres (feAny out ⋆ feAny pa) l m tr Q ∨ (out = pa ∧ ctPres (feAny pa) l m tr Q)
 
 /-- Five-layout `ObsSem.ct` spec for `p256_selectznz` (`cond` is secret!). -/
-def feSelCtSpec : SpecG LeakTrace [i64, i64, i64, i64] [] := fun (out, _, pa, pb, ()) m tr Q _ =>
+def feSelCtSpec : SpecG LeakTrace [i64, i64, i64, i64] [] := fun args m tr Q _ =>
+  let out := args.1; let pa := args.2.2.1; let pb := args.2.2.2.1
   let l := eccBinLeak out pa pb
   ctPres (feAny out ⋆ feAny pa ⋆ feAny pb) l m tr Q ∨
   (out = pa ∧ ctPres (feAny pa ⋆ feAny pb) l m tr Q) ∨
@@ -585,77 +597,81 @@ def feSelCtSpec : SpecG LeakTrace [i64, i64, i64, i64] [] := fun (out, _, pa, pb
   (out = pa ∧ pb = pa ∧ ctPres (feAny pa) l m tr Q) ∨
   (pa = pb ∧ ctPres (feAny out ⋆ feAny pa) l m tr Q)
 
-def feSqrNCtSpec : SpecG LeakTrace [i64, i64] [] := fun (px, n, ()) m tr Q _ =>
+def feSqrNCtSpec : SpecG LeakTrace [i64, i64] [] := fun args m tr Q _ =>
+  let px := args.1; let n := args.2.1
   1 ≤ n.toNat ∧ ctPres (feAny px) (feSqrNBodyLeak px n.toNat) m tr Q
 
-def feInvCtSpec : SpecG LeakTrace [i64, i64, i64] [] := fun (out, pa, ws, ()) m tr Q _ =>
+def feInvCtSpec : SpecG LeakTrace [i64, i64, i64] [] := fun args m tr Q _ =>
+  let out := args.1; let pa := args.2.1; let ws := args.2.2.1
   let l := feInvBodyLeak out pa ws
   ctPres (feAny out ⋆ feAny pa ⋆ wsMem 6 ws) l m tr Q ∨
   (out = pa ∧ ctPres (feAny pa ⋆ wsMem 6 ws) l m tr Q)
 
-def pointNegCtSpec : SpecG LeakTrace [i64, i64] [] := fun (out, pp, ()) m tr Q _ =>
+def pointNegCtSpec : SpecG LeakTrace [i64, i64] [] := fun args m tr Q _ =>
+  let out := args.1; let pp := args.2.1
   let l := pointNegBodyLeak out pp
   ctPres (jacAny out ⋆ jacAny pp) l m tr Q ∨
   (out = pp ∧ ctPres (jacAny pp) l m tr Q)
 
-def pointDoubleCtSpec : SpecG LeakTrace [i64, i64, i64] [] := fun (out, pp, ws, ()) m tr Q _ =>
+def pointDoubleCtSpec : SpecG LeakTrace [i64, i64, i64] [] := fun args m tr Q _ =>
+  let out := args.1; let pp := args.2.1; let ws := args.2.2.1
   let l := pointDoubleBodyLeak out pp ws
   ctPres (jacAny out ⋆ jacAny pp ⋆ wsMem 6 ws) l m tr Q ∨
   (out = pp ∧ ctPres (jacAny pp ⋆ wsMem 6 ws) l m tr Q)
 
-def pointAddCtSpec : SpecG LeakTrace [i64, i64, i64, i64] [] :=
-  fun (out, pp, pq, ws, ()) m tr Q _ =>
-    ctPres (jacAny out ⋆ jacAny pp ⋆ jacAny pq ⋆ wsMem 12 ws) (pointAddBodyLeak out pp pq ws) m tr Q
+def pointAddCtSpec : SpecG LeakTrace [i64, i64, i64, i64] [] := fun args m tr Q _ =>
+  let out := args.1; let pp := args.2.1; let pq := args.2.2.1; let ws := args.2.2.2.1
+  ctPres (jacAny out ⋆ jacAny pp ⋆ jacAny pq ⋆ wsMem 12 ws) (pointAddBodyLeak out pp pq ws) m tr Q
 
-def scalarmultCtSpec : SpecG LeakTrace [i64, i64, i64, i64] [] :=
-  fun (out, pscalar, ppt, ws, ()) m tr Q _ =>
-    ctPres (affAny out ⋆ feAny pscalar ⋆ affAny ppt ⋆ wsMem 22 ws)
-      (p256ScalarmultPubLeak ⟨out, pscalar, ppt, ws⟩) m tr Q
+def scalarmultCtSpec : SpecG LeakTrace [i64, i64, i64, i64] [] := fun args m tr Q _ =>
+  let out := args.1; let pscalar := args.2.1; let ppt := args.2.2.1; let ws := args.2.2.2.1
+  ctPres (affAny out ⋆ feAny pscalar ⋆ affAny ppt ⋆ wsMem 22 ws)
+    (p256ScalarmultPubLeak ⟨out, pscalar, ppt, ws⟩) m tr Q
 
 def scalarmultBytesCtSpec : SpecG LeakTrace [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (pscalar, slen, ppt, plen, pout, olen, ()) m tr Q _ =>
+  fun args m tr Q _ =>
+    let pscalar := args.1; let slen := args.2.1
+    let ppt := args.2.2.1; let plen := args.2.2.2.1
+    let pout := args.2.2.2.2.1; let olen := args.2.2.2.2.2.1
     slen = 32#64 ∧ plen = 64#64 ∧ olen = 768#64 ∧
     ∃ (x y : Nat) (R : Mem 64 → Prop),
       (feAny pscalar ⋆ affMem ppt x y ⋆ wsMem 24 pout ⋆ R) m ∧
       ∀ m', (feAny pscalar ⋆ affAny ppt ⋆ wsMem 24 pout ⋆ R) m' →
         Q (1#64, ()) m' (tr ++ p256ScalarmultBytesBodyLeak pscalar ppt pout)
 
+end
+
+/-- Declarative list-backed `WpEnvG LeakTrace` lookup replacing nested string `if`/`dite` chains. -/
+private noncomputable def ctEnvOfEntries
+    (entries : List (Σ as rs, Sym × SpecG LeakTrace as rs)) : WpEnvG LeakTrace where
+  call f as rs :=
+    entries.foldr (fun e rest =>
+      if f = e.2.2.1 then
+        if has : e.1 = as then
+          if hrs : e.2.1 = rs then has ▸ hrs ▸ e.2.2.2 else rest
+        else rest
+      else rest) (fun _ _ _ _ _ => False)
+
+/-- Declarative 13-entry DOIT contract table for `p256EccMod` (in module declaration order). -/
+private noncomputable def p256EccCtEntries : List (Σ as rs, Sym × SpecG LeakTrace as rs) :=
+  [ ⟨[i64, i64, i64], [], "p256_mul", feBinCtSpec⟩
+  , ⟨[i64, i64], [], "p256_sqr", feUnCtSpec⟩
+  , ⟨[i64, i64, i64], [], "p256_add", feBinCtSpec⟩
+  , ⟨[i64, i64, i64], [], "p256_sub", feBinCtSpec⟩
+  , ⟨[i64, i64], [], "p256_opp", feUnCtSpec⟩
+  , ⟨[i64, i64, i64, i64], [], "p256_selectznz", feSelCtSpec⟩
+  , ⟨[i64, i64], [], "p256_fe_sqr_n", feSqrNCtSpec⟩
+  , ⟨[i64, i64, i64], [], "p256_fe_inv", feInvCtSpec⟩
+  , ⟨[i64, i64], [], "p256_point_neg", pointNegCtSpec⟩
+  , ⟨[i64, i64, i64], [], "p256_point_double", pointDoubleCtSpec⟩
+  , ⟨[i64, i64, i64, i64], [], "p256_point_add", pointAddCtSpec⟩
+  , ⟨[i64, i64, i64, i64], [], "p256_scalarmult", scalarmultCtSpec⟩
+  , ⟨[i64, i64, i64, i64, i64, i64], [i64], "p256_scalarmult_bytes", scalarmultBytesCtSpec⟩ ]
+
 /-- Complete 13-function DOIT constant-time procedure environment `WpEnvG LeakTrace` for
 `p256EccMod` (every single function in `p256EccMod` has a non-vacuous, closed specification). -/
-def p256EccCtEnv : WpEnvG LeakTrace where
-  call f as rs :=
-    if h : as = [i64, i64, i64] ∧ rs = [] then
-      Eq.ndrec (motive := fun a => SpecG LeakTrace a rs)
-        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64] r)
-          (if f = "p256_mul" then feBinCtSpec
-           else if f = "p256_add" then feBinCtSpec
-           else if f = "p256_sub" then feBinCtSpec
-           else if f = "p256_fe_inv" then feInvCtSpec
-           else if f = "p256_point_double" then pointDoubleCtSpec
-           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
-    else if h : as = [i64, i64] ∧ rs = [] then
-      Eq.ndrec (motive := fun a => SpecG LeakTrace a rs)
-        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64] r)
-          (if f = "p256_sqr" then feUnCtSpec
-           else if f = "p256_opp" then feUnCtSpec
-           else if f = "p256_fe_sqr_n" then feSqrNCtSpec
-           else if f = "p256_point_neg" then pointNegCtSpec
-           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
-    else if h : as = [i64, i64, i64, i64] ∧ rs = [] then
-      Eq.ndrec (motive := fun a => SpecG LeakTrace a rs)
-        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64, i64] r)
-          (if f = "p256_selectznz" then feSelCtSpec
-           else if f = "p256_point_add" then pointAddCtSpec
-           else if f = "p256_scalarmult" then scalarmultCtSpec
-           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
-    else if h : as = [i64, i64, i64, i64, i64, i64] ∧ rs = [i64] then
-      Eq.ndrec (motive := fun a => SpecG LeakTrace a rs)
-        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64, i64, i64, i64] r)
-          (if f = "p256_scalarmult_bytes" then scalarmultBytesCtSpec
-           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
-    else fun _ _ _ _ _ => False
-
-end
+public noncomputable def p256EccCtEnv : WpEnvG LeakTrace :=
+  ctEnvOfEntries p256EccCtEntries
 
 /-! ## 5. Static DOIT Audit, Closed `ModuleOkG ObsSem.ct`, & `Func.IsCT` Noninterference -/
 
@@ -805,7 +821,10 @@ private theorem eccStoreConst4K_ct {p c0 c1 c2 c3 : BitVec 64} {R : Mem 64 → P
   unfold storeConst4K
   refine ct_store_step h0 <| ct_add_step p 8#64 _ <| ct_store_step h1 <|
     ct_add_step p 16#64 _ <| ct_store_step h2 <| ct_add_step p 24#64 _ <| ct_store_step h3 ?_
-  simpa [eccStore4Leak, Kit.store4Leak, List.append_assoc] using hk _ (feAny_intro rfl hm')
+  have h := hk _ (feAny_intro rfl hm')
+  dsimp only [eccStore4Leak, Kit.store4Leak] at h
+  dsimp only [Arg.val]
+  simpa only [List.append_assoc, List.cons_append, List.nil_append] using h
 
 private theorem eccCopy4K_ct {dst src : BitVec 64} {R : Mem 64 → Prop}
     {k : Expr Val (ContG LeakTrace) rs} (hm : (feAny dst ⋆ feAny src ⋆ R) m)
@@ -815,7 +834,9 @@ private theorem eccCopy4K_ct {dst src : BitVec 64} {R : Mem 64 → Prop}
   unfold copy4K
   refine eccLoad4K_ct (R := feAny dst ⋆ R) (sep_ac hm) fun _ _ _ _ =>
     eccStore4K_ct (R := feAny src ⋆ R) (sep_ac hm) fun m' hm' => ?_
-  simpa [eccCopy4Leak, List.append_assoc] using hk m' (sep_ac hm')
+  have h := hk m' (sep_ac hm')
+  dsimp only [eccCopy4Leak] at h
+  simpa only [List.append_assoc] using h
 
 private theorem eccCopy4K_alias_ct {p : BitVec 64} {R : Mem 64 → Prop}
     {k : Expr Val (ContG LeakTrace) rs} (hm : (feAny p ⋆ R) m)
@@ -823,7 +844,9 @@ private theorem eccCopy4K_alias_ct {p : BitVec 64} {R : Mem 64 → Prop}
     wpGen ObsSem.ct Γ Q X (copy4K p p k) m tr := by
   unfold copy4K
   refine eccLoad4K_ct hm fun _ _ _ _ => eccStore4K_ct hm fun m' hm' => ?_
-  simpa [eccCopy4Leak, List.append_assoc] using hk m' hm'
+  have h := hk m' hm'
+  dsimp only [eccCopy4Leak] at h
+  simpa only [List.append_assoc] using h
 
 private theorem eccIsZero4K_ct {p : BitVec 64} {R : Mem 64 → Prop}
     {k : BitVec 64 → Expr Val (ContG LeakTrace) rs} (hm : (feAny p ⋆ R) m)
@@ -1044,7 +1067,8 @@ private theorem ctBinDisj {f : Sym} {out pa pb : BitVec 64} {H R₁ R₂ R₃ : 
       p256EccCtEnv.call f [i64, i64, i64] [] args m tr Q X := by exact fun _ _ _ _ _ h => h) :
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid3K f out pa pb k) m tr :=
   let h0 : (feAny out ⋆ feAny pa ⋆ feAny pb ⋆ R₃) m := split3_fwd hm
-  ct_void_call (hf _ m _ _ _ (Or.inl ⟨R₃, h0, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩))
+  ct_void_call (hf _ m _ _ _ (Or.inl ⟨R₃, h0, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩))
     fun m' (hm' : (feAny out ⋆ feAny pa ⋆ feAny pb ⋆ R₃) m') => hk m' (split3_bwd_of hm hm')
 
 private theorem ctBinAliasA {f : Sym} {pa pb : BitVec 64} {H R₁ R₂ : Mem 64 → Prop}
@@ -1056,7 +1080,7 @@ private theorem ctBinAliasA {f : Sym} {pa pb : BitVec 64} {H R₁ R₂ : Mem 64 
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid3K f pa pa pb k) m tr :=
   let h0 : (feAny pa ⋆ feAny pb ⋆ R₂) m := split2_fwd hm
   ct_void_call (hf _ m _ _ _ (Or.inr <| Or.inl ⟨rfl, R₂, h0,
-    fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩))
+    fun _ h => ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩))
     fun m' (hm' : (feAny pa ⋆ feAny pb ⋆ R₂) m') => hk m' (split2_bwd_of hm hm')
 
 private theorem ctBinAliasB {f : Sym} {pa pb : BitVec 64} {H R₁ R₂ : Mem 64 → Prop}
@@ -1068,7 +1092,7 @@ private theorem ctBinAliasB {f : Sym} {pa pb : BitVec 64} {H R₁ R₂ : Mem 64 
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid3K f pb pa pb k) m tr :=
   let h0 : (feAny pa ⋆ feAny pb ⋆ R₂) m := split2_fwd hm
   ct_void_call (hf _ m _ _ _ (Or.inr <| Or.inr <| Or.inl ⟨rfl, R₂, h0,
-    fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩))
+    fun _ h => ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩))
     fun m' (hm' : (feAny pa ⋆ feAny pb ⋆ R₂) m') => hk m' (split2_bwd_of hm hm')
 
 private theorem ctBinAliasAB {f : Sym} {pa : BitVec 64} {H R : Mem 64 → Prop}
@@ -1080,7 +1104,7 @@ private theorem ctBinAliasAB {f : Sym} {pa : BitVec 64} {H R : Mem 64 → Prop}
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid3K f pa pa pa k) m tr :=
   let h0 : (feAny pa ⋆ R) m := split1_fwd hm
   ct_void_call (hf _ m _ _ _ (Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨rfl, rfl, R, h0,
-    fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩))
+    fun _ h => ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩))
     fun m' (hm' : (feAny pa ⋆ R) m') => hk m' (split1_bwd_of hm hm')
 
 private theorem ctBinSameIn {f : Sym} {out pa : BitVec 64} {H R₁ R₂ : Mem 64 → Prop}
@@ -1092,7 +1116,7 @@ private theorem ctBinSameIn {f : Sym} {out pa : BitVec 64} {H R₁ R₂ : Mem 64
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid3K f out pa pa k) m tr :=
   let h0 : (feAny out ⋆ feAny pa ⋆ R₂) m := split2_fwd hm
   ct_void_call (hf _ m _ _ _ (Or.inr <| Or.inr <| Or.inr <| Or.inr ⟨rfl, R₂, h0,
-    fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩))
+    fun _ h => ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩))
     fun m' (hm' : (feAny out ⋆ feAny pa ⋆ R₂) m') => hk m' (split2_bwd_of hm hm')
 
 private theorem ctUnDisj {f : Sym} {out pa : BitVec 64} {H R₁ R₂ : Mem 64 → Prop}
@@ -1103,7 +1127,8 @@ private theorem ctUnDisj {f : Sym} {out pa : BitVec 64} {H R₁ R₂ : Mem 64 �
       p256EccCtEnv.call f [i64, i64] [] args m tr Q X := by exact fun _ _ _ _ _ h => h) :
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid2K f out pa k) m tr :=
   let h0 : (feAny out ⋆ feAny pa ⋆ R₂) m := split2_fwd hm
-  ct_void_call (hf _ m _ _ _ (Or.inl ⟨R₂, h0, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩))
+  ct_void_call (hf _ m _ _ _ (Or.inl ⟨R₂, h0, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩))
     fun m' (hm' : (feAny out ⋆ feAny pa ⋆ R₂) m') => hk m' (split2_bwd_of hm hm')
 
 private theorem ctUnAlias {f : Sym} {pa : BitVec 64} {H R : Mem 64 → Prop}
@@ -1115,7 +1140,7 @@ private theorem ctUnAlias {f : Sym} {pa : BitVec 64} {H R : Mem 64 → Prop}
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid2K f pa pa k) m tr :=
   let h0 : (feAny pa ⋆ R) m := split1_fwd hm
   ct_void_call (hf _ m _ _ _ (Or.inr ⟨rfl, R, h0,
-    fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩))
+    fun _ h => ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩))
     fun m' (hm' : (feAny pa ⋆ R) m') => hk m' (split1_bwd_of hm hm')
 
 private theorem callCtSelDisj
@@ -1126,7 +1151,8 @@ private theorem callCtSelDisj
     (hk : ∀ m', (feAny out ⋆ feAny pa ⋆ feAny pb ⋆ R) m' →
       wpGen ObsSem.ct Γ Q X k m' (tr ++ eccCallSelLeak out pa pb)) :
     wpGen ObsSem.ct Γ Q X (callVoid4K "p256_selectznz" out cond pa pb k) m tr :=
-  ct_void_call (hSel _ m _ _ _ (Or.inl ⟨R, hm, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩)) hk
+  ct_void_call (hSel _ m _ _ _ (Or.inl ⟨R, hm, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩)) hk
 
 private theorem callCtSelAliasA
     (hSel : ∀ args m tr Q X, feSelCtSpec args m tr Q X →
@@ -1136,8 +1162,8 @@ private theorem callCtSelAliasA
     (hk : ∀ m', (feAny pa ⋆ feAny pb ⋆ R) m' →
       wpGen ObsSem.ct Γ Q X k m' (tr ++ eccCallSelLeak pa pa pb)) :
     wpGen ObsSem.ct Γ Q X (callVoid4K "p256_selectznz" pa cond pa pb k) m tr :=
-  ct_void_call (hSel _ m _ _ _ (Or.inr <| Or.inl ⟨rfl, R, hm,
-    fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩)) hk
+  ct_void_call (hSel _ m _ _ _ (Or.inr <| Or.inl ⟨rfl, R, hm, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩)) hk
 
 private theorem pointSelectK_ct_disj
     (hSel : ∀ args m tr Q X, feSelCtSpec args m tr Q X →
@@ -1156,8 +1182,9 @@ private theorem pointSelectK_ct_disj
   have hm := split3_bwd_of hm hm'
   refine ct_offsetK_step out 64#64 _ <| ct_offsetK_step pa 64#64 _ <| ct_offsetK_step pb 64#64 _ ?_
   refine callCtSelDisj hSel (split3_fwd hm) fun m' hm' => ?_
-  simpa [eccPointSelLeak, List.append_assoc] using
-    hk m' (by rw [jacAny_eq out, jacAny_eq pa, jacAny_eq pb]; exact split3_bwd_of hm hm')
+  have h := hk m' (by rw [jacAny_eq out, jacAny_eq pa, jacAny_eq pb]; exact split3_bwd_of hm hm')
+  dsimp only [eccPointSelLeak] at h
+  simpa only [List.append_assoc] using h
 
 private theorem pointSelectK_ct_aliasA
     (hSel : ∀ args m tr Q X, feSelCtSpec args m tr Q X →
@@ -1176,8 +1203,9 @@ private theorem pointSelectK_ct_aliasA
   have hm := split2_bwd_of hm hm'
   refine ct_offsetK_step pa 64#64 _ <| ct_offsetK_step pa 64#64 _ <| ct_offsetK_step pb 64#64 _ ?_
   refine callCtSelAliasA hSel (split2_fwd hm) fun m' hm' => ?_
-  simpa [eccPointSelLeak, List.append_assoc] using
-    hk m' (by rw [jacAny_eq pa, jacAny_eq pb]; exact split2_bwd_of hm hm')
+  have h := hk m' (by rw [jacAny_eq pa, jacAny_eq pb]; exact split2_bwd_of hm hm')
+  dsimp only [eccPointSelLeak] at h
+  simpa only [List.append_assoc] using h
 
 private theorem ctFeSqrN {px n : BitVec 64} {H R : Mem 64 → Prop} [MemSplit (feAny px) H R]
     {k : Expr Val (ContG LeakTrace) rs} (hm : H m)
@@ -1186,7 +1214,8 @@ private theorem ctFeSqrN {px n : BitVec 64} {H R : Mem 64 → Prop} [MemSplit (f
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid2ImmK "p256_fe_sqr_n" px n k) m tr :=
   let h0 : (feAny px ⋆ R) m := split1_fwd hm
   ct_void_call (Γ := p256EccCtEnv) (P := feAny px ⋆ R)
-    ⟨hn, R, h0, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩
+    ⟨hn, R, h0, fun _ h =>
+      ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩
     fun m' (hm' : (feAny px ⋆ R) m') => hk m' (split1_bwd_of hm hm')
 
 end CtSteps
@@ -1263,7 +1292,9 @@ private theorem p256FeInv_ct_gen {m : Mem 64} {tr : LeakTrace} {Q : PostG LeakTr
 public theorem p256FeInv_ct_ok :
     ∀ args m tr Q X, feInvCtSpec args m tr Q X →
       p256FeInv.wpGen ObsSem.ct p256EccCtEnv args m tr Q X := by
-  rintro ⟨out, pa, ws, ⟨⟩⟩ m tr Q X (⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩)
+  rintro ⟨out, pa, ws, ⟨⟩⟩ m tr Q X h
+  dsimp only [feInvCtSpec] at h
+  rcases h with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
   · refine p256FeInv_ct_gen (R := feAny out ⋆ R) (sep_ac hm) fun _ hm => ?_
     rw [wsMem_6_eq] at hm
     refine ctBinDisj hm fun _ hm => ?_
@@ -1283,7 +1314,9 @@ public theorem p256FeInv_ct_ok :
 public theorem p256PointNeg_ct_ok :
     ∀ args m tr Q X, pointNegCtSpec args m tr Q X →
       p256PointNeg.wpGen ObsSem.ct p256EccCtEnv args m tr Q X := by
-  rintro ⟨out, pp, ⟨⟩⟩ m tr Q X (⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩)
+  rintro ⟨out, pp, ⟨⟩⟩ m tr Q X h
+  dsimp only [pointNegCtSpec] at h
+  rcases h with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
   · dsimp only [Func.wpGen, p256PointNeg]
     rw [jacAny_eq out, jacAny_eq pp] at hm
     refine ctCopy4K hm fun _ hm => ?_
@@ -1319,8 +1352,10 @@ public theorem p256PointNeg_isCT :
   rintro ⟨out, pp⟩ ⟨R, m⟩ tr₀ h
   dsimp only [p256PointNegValid] at h
   rcases h with hm | ⟨rfl, hm⟩
-  · exact p256PointNeg_ct_ok _ m tr₀ _ _ (Or.inl ⟨R, sep_ac hm, fun _ _ => rfl⟩)
-  · exact p256PointNeg_ct_ok _ m tr₀ _ _ (Or.inr ⟨rfl, R, hm, fun _ _ => rfl⟩)
+  · refine p256PointNeg_ct_ok (out, pp, ()) m tr₀ _ _ ?_
+    dsimp only [pointNegCtSpec]; exact Or.inl ⟨R, sep_ac hm, fun _ _ => rfl⟩
+  · refine p256PointNeg_ct_ok (out, out, ()) m tr₀ _ _ ?_
+    dsimp only [pointNegCtSpec]; exact Or.inr ⟨rfl, R, hm, fun _ _ => rfl⟩
 
 /-- Two-run DOIT constant-time noninterference for `p256_point_neg(out, pp)`. -/
 public theorem p256PointNeg_ct_noninterference
@@ -1384,7 +1419,9 @@ private theorem p256PointDouble_copyOut_ct {m : Mem 64} {tr : LeakTrace} {Q : Po
 public theorem p256PointDouble_ct_ok :
     ∀ args m tr Q X, pointDoubleCtSpec args m tr Q X →
       p256PointDouble.wpGen ObsSem.ct p256EccCtEnv args m tr Q X := by
-  rintro ⟨out, pp, ws, ⟨⟩⟩ m tr Q X (⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩)
+  rintro ⟨out, pp, ws, ⟨⟩⟩ m tr Q X h
+  dsimp only [pointDoubleCtSpec] at h
+  rcases h with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
   · exact p256PointDouble_ct_gen (R := jacAny out ⋆ R) (sep_ac hm) fun _ hm =>
       p256PointDouble_copyOut_ct (R := jacAny pp ⋆ R) (sep_ac hm) fun m' hm' =>
         hk m' (sep_ac hm')
@@ -1399,28 +1436,32 @@ private theorem callCtPointDoubleDisj {out pp ws : BitVec 64}
     (hk : ∀ m', (jacAny out ⋆ jacAny pp ⋆ wsMem 6 ws ⋆ R) m' →
       wpGen ObsSem.ct p256EccCtEnv Q X k m' (tr ++ pointDoubleCallLeak out pp ws)) :
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid3K "p256_point_double" out pp ws k) m tr :=
-  ct_void_call (Or.inl ⟨R, hm, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩) hk
+  ct_void_call (Or.inl ⟨R, hm, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩) hk
 
 private theorem callCtPointDoubleAlias {pp ws : BitVec 64}
     (hm : (jacAny pp ⋆ wsMem 6 ws ⋆ R) m)
     (hk : ∀ m', (jacAny pp ⋆ wsMem 6 ws ⋆ R) m' →
       wpGen ObsSem.ct p256EccCtEnv Q X k m' (tr ++ pointDoubleCallLeak pp pp ws)) :
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid3K "p256_point_double" pp pp ws k) m tr :=
-  ct_void_call (Or.inr ⟨rfl, R, hm, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩) hk
+  ct_void_call (Or.inr ⟨rfl, R, hm, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩) hk
 
 private theorem callCtPointAddDisj {out pp pq ws : BitVec 64}
     (hm : (jacAny out ⋆ jacAny pp ⋆ jacAny pq ⋆ wsMem 12 ws ⋆ R) m)
     (hk : ∀ m', (jacAny out ⋆ jacAny pp ⋆ jacAny pq ⋆ wsMem 12 ws ⋆ R) m' →
       wpGen ObsSem.ct p256EccCtEnv Q X k m' (tr ++ pointAddCallLeak out pp pq ws)) :
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid4K "p256_point_add" out pp pq ws k) m tr :=
-  ct_void_call ⟨R, hm, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩ hk
+  ct_void_call ⟨R, hm, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩ hk
 
 private theorem callCtFeInvDisj {out pa ws : BitVec 64}
     (hm : (feAny out ⋆ feAny pa ⋆ wsMem 6 ws ⋆ R) m)
     (hk : ∀ m', (feAny out ⋆ feAny pa ⋆ wsMem 6 ws ⋆ R) m' →
       wpGen ObsSem.ct p256EccCtEnv Q X k m' (tr ++ feInvCallLeak out pa ws)) :
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid3K "p256_fe_inv" out pa ws k) m tr :=
-  ct_void_call (Or.inl ⟨R, hm, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩) hk
+  ct_void_call (Or.inl ⟨R, hm, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩) hk
 
 private theorem callCtScalarmult {out pscalar ppt ws : BitVec 64}
     (hm : ((affAny out ⋆ feAny pscalar ⋆ affAny ppt ⋆ wsMem 22 ws) ⋆ R) m)
@@ -1428,7 +1469,8 @@ private theorem callCtScalarmult {out pscalar ppt ws : BitVec 64}
       wpGen ObsSem.ct p256EccCtEnv Q X k m'
         (tr ++ (.call "p256_scalarmult" :: p256ScalarmultPubLeak ⟨out, pscalar, ppt, ws⟩))) :
     wpGen ObsSem.ct p256EccCtEnv Q X (callVoid4K "p256_scalarmult" out pscalar ppt ws k) m tr :=
-  ct_void_call ⟨R, hm, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩ hk
+  ct_void_call ⟨R, hm, fun _ h =>
+    ⟨h, by dsimp only [vals, Arg.val]; rw [List.append_assoc, List.singleton_append]⟩⟩ hk
 
 end CtEccCalls
 
@@ -1545,7 +1587,9 @@ public theorem p256PointAdd_ct_ok :
 public theorem p256Scalarmult_ct_ok :
     ∀ args m tr Q X, scalarmultCtSpec args m tr Q X →
       p256Scalarmult.wpGen ObsSem.ct p256EccCtEnv args m tr Q X := by
-  rintro ⟨out, pscalar, ppt, ws, ⟨⟩⟩ m tr₀ Q X ⟨R, hm, hk⟩
+  rintro ⟨out, pscalar, ppt, ws, ⟨⟩⟩ m tr₀ Q X h
+  dsimp only [scalarmultCtSpec] at h
+  rcases h with ⟨R, hm, hk⟩
   rw [wsMem_22_eq, wsMem_12_eq, wsMem_6_eq, affAny_eq ppt,
     jacAny_eq (ws + 384#64), jacAny_eq (ws + 480#64)] at hm
   dsimp only [Func.wpGen, p256Scalarmult]
@@ -1656,7 +1700,9 @@ public theorem p256Scalarmult_isCT :
   rintro ⟨out, pscalar, ppt, ws⟩ ⟨ks, R, m⟩ tr₀ ⟨hks, hm⟩
   have hm1 : (feAny pscalar ⋆ (affAny out ⋆ affAny ppt ⋆ wsMem 22 ws ⋆ R)) m :=
     feAny_intro hks (sep_ac hm)
-  exact p256Scalarmult_ct_ok _ m tr₀ _ _ ⟨R, sep_ac hm1, fun _ _ => rfl⟩
+  refine p256Scalarmult_ct_ok (out, pscalar, ppt, ws, ()) m tr₀ _ _ ?_
+  dsimp only [scalarmultCtSpec]
+  exact ⟨R, sep_ac hm1, fun _ _ => rfl⟩
 
 /-- Two-run DOIT constant-time noninterference (`Func.ct_noninterference`) for `p256_scalarmult`:
 any two runs with identical public buffer pointers `(out, pscalar, ppt, ws)` and arbitrary secret
@@ -1685,8 +1731,9 @@ private theorem wsMem_24_split22 (p : BitVec 64) :
 public theorem p256ScalarmultBytes_ct_ok :
     ∀ args m tr Q X, scalarmultBytesCtSpec args m tr Q X →
       p256ScalarmultBytes.wpGen ObsSem.ct p256EccCtEnv args m tr Q X := by
-  rintro ⟨pscalar, slen, ppt, plen, pout, olen, ⟨⟩⟩ m tr Q X
-    ⟨rfl, rfl, rfl, x, y, R, hm, hk⟩
+  rintro ⟨pscalar, slen, ppt, plen, pout, olen, ⟨⟩⟩ m tr Q X h
+  dsimp only [scalarmultBytesCtSpec] at h
+  rcases h with ⟨rfl, rfl, rfl, x, y, R, hm, hk⟩
   dsimp only [Func.wpGen, p256ScalarmultBytes]
   refine ct_ceql_self_jnz 32#64 _ _ <| ct_ceql_self_jnz 64#64 _ _ <| ct_ceql_self_jnz 768#64 _ _ ?_
   have hmX : (feMem ppt x ⋆ (feMem (ppt + 32#64) y ⋆ feAny pscalar ⋆ wsMem 24 pout ⋆ R)) m := by
@@ -1814,91 +1861,62 @@ public theorem p256ScalarmultBytes_functional_and_ct
     (fun (rc, ()) m' w ⟨⟨hrc, hout⟩, htr⟩ => ⟨hrc, hout, htr⟩)
     (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
 
-private theorem p256EccMod_sigs_eq : p256EccMod.sigs =
-    [ ("p256_mul", [i64, i64, i64], []), ("p256_sqr", [i64, i64], [])
-    , ("p256_add", [i64, i64, i64], []), ("p256_sub", [i64, i64, i64], [])
-    , ("p256_opp", [i64, i64], []), ("p256_selectznz", [i64, i64, i64, i64], [])
-    , ("p256_fe_sqr_n", [i64, i64], []), ("p256_fe_inv", [i64, i64, i64], [])
-    , ("p256_point_neg", [i64, i64], []), ("p256_point_double", [i64, i64, i64], [])
-    , ("p256_point_add", [i64, i64, i64, i64], []), ("p256_scalarmult", [i64, i64, i64, i64], [])
-    , ("p256_scalarmult_bytes", [i64, i64, i64, i64, i64, i64], [i64]) ] := rfl
-
-private theorem dite_sig_mem {sigs : List (Sym × List Ty × List Ty)} {as₀ rs₀ as rs : List Ty}
-    {f : Sym} {F : SpecG LeakTrace as₀ rs₀} {E : SpecG LeakTrace as rs} {xs m tr Q X}
-    (hF : ∀ xs₀ Q₀, F xs₀ m tr Q₀ X → (f, as₀, rs₀) ∈ sigs)
-    (hE : E xs m tr Q X → (f, as, rs) ∈ sigs)
-    (h : (if hs : as = as₀ ∧ rs = rs₀ then Eq.ndrec (motive := fun a => SpecG LeakTrace a rs)
-            (Eq.ndrec (motive := fun r => SpecG LeakTrace as₀ r) F hs.2.symm) hs.1.symm
-          else E) xs m tr Q X) : (f, as, rs) ∈ sigs := by
-  by_cases hs : as = as₀ ∧ rs = rs₀
-  · rw [dite_eq_left hs] at h; rcases hs with ⟨rfl, rfl⟩; exact hF xs Q h
-  · rw [dite_eq_right hs] at h; exact hE h
-
-private theorem ite_fn_mem {sigs : List (Sym × List Ty × List Ty)} {name f : Sym}
-    {as₀ rs₀ : List Ty} {S E : SpecG LeakTrace as₀ rs₀} {xs m tr Q X}
-    (hmem : (name, as₀, rs₀) ∈ sigs) (hE : E xs m tr Q X → (f, as₀, rs₀) ∈ sigs)
-    (h : (if f = name then S else E) xs m tr Q X) : (f, as₀, rs₀) ∈ sigs := by
-  by_cases hf : f = name
-  · rwa [hf]
-  · rw [ite_eq_right hf] at h; exact hE h
-
-private theorem p256EccCtEnv_only_mod_sigs_aux :
-    ∀ f as rs xs m tr Q X, p256EccCtEnv.call f as rs xs m tr Q X →
-      (f, as, rs) ∈ p256EccMod.sigs := by
-  intro f as rs xs m tr Q X hc
-  rw [p256EccMod_sigs_eq]
-  unfold p256EccCtEnv at hc; dsimp only at hc
-  repeat (
-    refine dite_sig_mem (fun _ _ hc => ?_) (fun hc => ?_) hc
-    · repeat (
-        refine ite_fn_mem
-          (by repeat (first | exact List.Mem.head _ | apply List.Mem.tail)) (fun hc => ?_) hc)
-      exact False.elim hc)
-  exact False.elim hc
+private theorem ctEnvOfEntries_only_sigs
+    (entries : List (Σ as rs, Sym × SpecG LeakTrace as rs))
+    (f : Sym) (as rs : List Ty) {xs m tr Q X}
+    (h : (ctEnvOfEntries entries).call f as rs xs m tr Q X) :
+    (f, as, rs) ∈ entries.map (fun e => (e.2.2.1, e.1, e.2.1)) := by
+  induction entries with
+  | nil => exact False.elim h
+  | cons e rest ih =>
+    rcases e with ⟨as₀, rs₀, name, spec⟩
+    dsimp only [ctEnvOfEntries, List.foldr] at h
+    by_cases hf : f = name
+    · subst hf; rw [ite_eq_left rfl] at h
+      by_cases has : as₀ = as
+      · subst has; rw [dite_eq_left rfl] at h
+        by_cases hrs : rs₀ = rs
+        · subst hrs; exact List.Mem.head _
+        · rw [dite_eq_right hrs] at h; exact List.Mem.tail _ (ih h)
+      · rw [dite_eq_right has] at h; exact List.Mem.tail _ (ih h)
+    · rw [ite_eq_right hf] at h; exact List.Mem.tail _ (ih h)
 
 /-- Every specification in `p256EccCtEnv` belongs to one of the 13 declared functions of
 `p256EccMod` (`0` unproved external or undeclared environment assumptions). -/
 public theorem p256EccCtEnv_only_mod_sigs :
     ∀ f as rs xs m tr Q X, p256EccCtEnv.call f as rs xs m tr Q X →
       (f, as, rs) ∈ p256EccMod.sigs :=
-  p256EccCtEnv_only_mod_sigs_aux
+  fun f as rs _ _ _ _ _ hc => ctEnvOfEntries_only_sigs p256EccCtEntries f as rs hc
+
+private theorem moduleOkG_of_moduleOk {W : Type} {S : ObsSem W} {Γ₀ : Env} {Γ : WpEnvG W}
+    {M : Module} (hM : ModuleOk Γ₀ M)
+    (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
+      Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
+    ModuleOkG S Γ M where
+  nodup := hM.nodup
+  fnsOk pre fn post hsplit :=
+    have hok := hM.fnsOk pre fn post hsplit
+    ⟨hok.1, hok.2.1, hwp fn (hsplit ▸ List.mem_append_right _ (List.Mem.head _))⟩
 
 /-- Closed 13-function `ModuleOkG ObsSem.ct p256EccCtEnv p256EccMod` certificate:
 discharges every function in `p256EccMod` (`p256_mul` through `p256_scalarmult_bytes`) in
 topological call order with zero unclosed `p256EccCtEnv` hypotheses (`<= std3`). -/
 public theorem p256EccMod_ct_ok : ModuleOkG ObsSem.ct p256EccCtEnv p256EccMod := by
-  refine moduleOkG_of_checkAcyclic p256EccMod_checkAcyclic ?_ ?_
-  · intro fn hmem
-    simp only [p256EccMod, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact p256Mul_wf
-    · exact p256Sqr_wf
-    · exact p256Add_wf
-    · exact p256Sub_wf
-    · exact p256Opp_wf
-    · exact p256Selectznz_wf
-    · exact p256FeSqrN_wf
-    · exact p256FeInv_wf
-    · exact p256PointNeg_wf
-    · exact p256PointDouble_wf
-    · exact p256PointAdd_wf
-    · exact p256Scalarmult_wf
-    · exact p256ScalarmultBytes_wf
-  · intro fn hmem
-    simp only [p256EccMod, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact p256Mul_ct_ok p256EccCtEnv
-    · exact p256Sqr_ct_ok p256EccCtEnv
-    · exact p256Add_ct_ok p256EccCtEnv
-    · exact p256Sub_ct_ok p256EccCtEnv
-    · exact p256Opp_ct_ok p256EccCtEnv
-    · exact p256Selectznz_ct_ok p256EccCtEnv
-    · exact p256FeSqrN_ct_ok
-    · exact p256FeInv_ct_ok
-    · exact p256PointNeg_ct_ok
-    · exact p256PointDouble_ct_ok
-    · exact p256PointAdd_ct_ok
-    · exact p256Scalarmult_ct_ok
-    · exact p256ScalarmultBytes_ct_ok
+  refine moduleOkG_of_moduleOk p256EccMod_ok fun fn hmem => ?_
+  simp only [p256EccMod, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact p256Mul_ct_ok p256EccCtEnv
+  · exact p256Sqr_ct_ok p256EccCtEnv
+  · exact p256Add_ct_ok p256EccCtEnv
+  · exact p256Sub_ct_ok p256EccCtEnv
+  · exact p256Opp_ct_ok p256EccCtEnv
+  · exact p256Selectznz_ct_ok p256EccCtEnv
+  · exact p256FeSqrN_ct_ok
+  · exact p256FeInv_ct_ok
+  · exact p256PointNeg_ct_ok
+  · exact p256PointDouble_ct_ok
+  · exact p256PointAdd_ct_ok
+  · exact p256Scalarmult_ct_ok
+  · exact p256ScalarmultBytes_ct_ok
 
 end LeanQbe.T.Examples.FiatCrypto.P256Ecc
