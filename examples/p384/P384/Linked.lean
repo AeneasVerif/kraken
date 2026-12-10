@@ -20,9 +20,7 @@ set_option maxRecDepth 65536
 open Std.ExtHashMap
 open Kraken (Layout WellFormedLayout Labels label!)
 open Kraken.X64
-open Kraken.X64.Stack
 open P384.Asm (fullProg)
-open P384.MontCommon
 open P384.OrdSpec
 open P384.AvxRules
 open P384.SelectW5 (select1)
@@ -662,7 +660,7 @@ theorem ecp_nistz384_neg_spec [WellFormedLayout fullProg]
         SysV.Call 16 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = -a.toFp ∧ res.toFpMont = -a.toFpMont ∧
+        res.Canonical ∧ res.toFp = -a.toFp ∧
         SysV.Ret 16 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_neg" (mem_labels_of_hasSlice fullSlices.hk_neg rfl) := by
@@ -675,7 +673,7 @@ theorem ecp_nistz384_neg_inplace_spec [WellFormedLayout fullProg]
       (fun t => a.Canonical ∧ t.regs.rdi = t.regs.rsi ∧
         SysV.Call 16 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec a ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = -a.toFp ∧ res.toFpMont = -a.toFpMont ∧
+        res.Canonical ∧ res.toFp = -a.toFp ∧
         SysV.Ret 16 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
       "ecp_nistz384_neg" (mem_labels_of_hasSlice fullSlices.hk_neg rfl) := by
   link_ro (callSpec_of_slice fullSlices.hk_neg
@@ -688,8 +686,7 @@ theorem ecp_nistz384_mul_mont_nohw_spec [WellFormedLayout fullProg]
         SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b ⋆ Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * b.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * b.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * b.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b ⋆ Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_mul_nohw rfl) := by
@@ -706,8 +703,7 @@ theorem ecp_nistz384_mul_mont_nohw_inplace_a_spec [WellFormedLayout fullProg]
         SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rdi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * b.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * b.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * b.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rdi.toBitVec res ⋆
           Limbs6At t.regs.rdx.toBitVec b) ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_mul_nohw rfl) := by
@@ -724,8 +720,7 @@ theorem ecp_nistz384_mul_mont_nohw_inplace_b_spec [WellFormedLayout fullProg]
         SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec b) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * b.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * b.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * b.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_mul_nohw rfl) := by
@@ -742,8 +737,7 @@ theorem ecp_nistz384_mul_mont_nohw_alias_ab_spec [WellFormedLayout fullProg]
         SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * a.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_mul_nohw rfl) := by
@@ -759,8 +753,7 @@ theorem ecp_nistz384_mul_mont_nohw_inplace_ab_spec [WellFormedLayout fullProg]
       (fun t => a.Canonical ∧ t.regs.rdi = t.regs.rsi ∧ t.regs.rdi = t.regs.rdx ∧
         SysV.Call 112 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec a ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * a.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_mul_nohw rfl) := by
   link_ro (callSpec_of_split fullSlices.hk_mul_nohw fullSlices.hk_mul_q rfl
@@ -776,8 +769,7 @@ theorem ecp_nistz384_mul_mont_adx_spec [WellFormedLayout fullProg]
         SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b ⋆ Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * b.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * b.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * b.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b ⋆ Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_mul_adx rfl) := by
@@ -794,8 +786,7 @@ theorem ecp_nistz384_mul_mont_adx_inplace_a_spec [WellFormedLayout fullProg]
         SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rdi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * b.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * b.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * b.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rdi.toBitVec res ⋆
           Limbs6At t.regs.rdx.toBitVec b) ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_mul_adx rfl) := by
@@ -812,8 +803,7 @@ theorem ecp_nistz384_mul_mont_adx_inplace_b_spec [WellFormedLayout fullProg]
         SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec b) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * b.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * b.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * b.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_mul_adx rfl) := by
@@ -830,8 +820,7 @@ theorem ecp_nistz384_mul_mont_adx_alias_ab_spec [WellFormedLayout fullProg]
         SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * a.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_mul_adx rfl) := by
@@ -847,8 +836,7 @@ theorem ecp_nistz384_mul_mont_adx_inplace_ab_spec [WellFormedLayout fullProg]
       (fun t => a.Canonical ∧ t.regs.rdi = t.regs.rsi ∧ t.regs.rdi = t.regs.rdx ∧
         SysV.Call 112 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec a ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * a.toFpMont ∧
         SysV.Ret 112 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
       "ecp_nistz384_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_mul_adx rfl) := by
   link_ro (callSpec_of_split fullSlices.hk_mul_adx fullSlices.hk_mul_x rfl
@@ -864,8 +852,7 @@ theorem ecp_nistz384_sqr_mont_nohw_spec [WellFormedLayout fullProg]
         SysV.Call 160 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * a.toFpMont ∧
         SysV.Ret 160 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_sqr_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_sqr_nohw rfl) := by
@@ -881,8 +868,7 @@ theorem ecp_nistz384_sqr_mont_nohw_inplace_spec [WellFormedLayout fullProg]
       (fun t => a.Canonical ∧ t.regs.rdi = t.regs.rsi ∧
         SysV.Call 160 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec a ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * a.toFpMont ∧
         SysV.Ret 160 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
       "ecp_nistz384_sqr_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_sqr_nohw rfl) := by
   link_ro (callSpec_of_split fullSlices.hk_sqr_nohw fullSlices.hk_sqr_q rfl
@@ -898,8 +884,7 @@ theorem ecp_nistz384_sqr_mont_adx_spec [WellFormedLayout fullProg]
         SysV.Call 160 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * a.toFpMont ∧
         SysV.Ret 160 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_sqr_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_sqr_adx rfl) := by
@@ -915,8 +900,7 @@ theorem ecp_nistz384_sqr_mont_adx_inplace_spec [WellFormedLayout fullProg]
       (fun t => a.Canonical ∧ t.regs.rdi = t.regs.rsi ∧
         SysV.Call 160 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec a ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
-        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        res.Canonical ∧ res.toFpMont = a.toFpMont * a.toFpMont ∧
         SysV.Ret 160 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
       "ecp_nistz384_sqr_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_sqr_adx rfl) := by
   link_ro (callSpec_of_split fullSlices.hk_sqr_adx fullSlices.hk_sqr_x rfl
@@ -932,8 +916,7 @@ theorem ecp_nistz384_ord_mul_mont_nohw_spec [WellFormedLayout fullProg]
         SysV.Call 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b ⋆ Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * b.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * b.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * b.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b ⋆ Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_q rfl) := by
@@ -948,8 +931,7 @@ theorem ecp_nistz384_ord_mul_mont_nohw_inplace_a_spec [WellFormedLayout fullProg
         SysV.Call 48 (fullRodata ⋆ (Limbs6At t.regs.rdi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * b.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * b.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * b.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ (Limbs6At t.regs.rdi.toBitVec res ⋆
           Limbs6At t.regs.rdx.toBitVec b) ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_q rfl) := by
@@ -964,8 +946,7 @@ theorem ecp_nistz384_ord_mul_mont_nohw_inplace_b_spec [WellFormedLayout fullProg
         SysV.Call 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec b) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * b.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * b.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * b.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_q rfl) := by
@@ -980,8 +961,7 @@ theorem ecp_nistz384_ord_mul_mont_nohw_alias_ab_spec [WellFormedLayout fullProg]
         SysV.Call 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * a.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * a.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * a.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_q rfl) := by
@@ -995,8 +975,7 @@ theorem ecp_nistz384_ord_mul_mont_nohw_inplace_ab_spec [WellFormedLayout fullPro
       (fun t => a.CanonicalOrd ∧ t.regs.rdi = t.regs.rsi ∧ t.regs.rdi = t.regs.rdx ∧
         SysV.Call 48 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec a ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * a.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * a.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * a.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_q rfl) := by
   link_ro (callSpec_of_slice fullSlices.hk_ord_mul_q
@@ -1010,8 +989,7 @@ theorem ecp_nistz384_ord_mul_mont_adx_spec [WellFormedLayout fullProg]
         SysV.Call 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b ⋆ Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * b.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * b.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * b.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b ⋆ Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_x rfl) := by
@@ -1026,8 +1004,7 @@ theorem ecp_nistz384_ord_mul_mont_adx_inplace_a_spec [WellFormedLayout fullProg]
         SysV.Call 48 (fullRodata ⋆ (Limbs6At t.regs.rdi.toBitVec a ⋆
           Limbs6At t.regs.rdx.toBitVec b) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * b.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * b.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * b.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ (Limbs6At t.regs.rdi.toBitVec res ⋆
           Limbs6At t.regs.rdx.toBitVec b) ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_x rfl) := by
@@ -1042,8 +1019,7 @@ theorem ecp_nistz384_ord_mul_mont_adx_inplace_b_spec [WellFormedLayout fullProg]
         SysV.Call 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec b) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * b.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * b.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * b.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_x rfl) := by
@@ -1058,8 +1034,7 @@ theorem ecp_nistz384_ord_mul_mont_adx_alias_ab_spec [WellFormedLayout fullProg]
         SysV.Call 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * a.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * a.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * a.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
           Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_x rfl) := by
@@ -1073,8 +1048,7 @@ theorem ecp_nistz384_ord_mul_mont_adx_inplace_ab_spec [WellFormedLayout fullProg
       (fun t => a.CanonicalOrd ∧ t.regs.rdi = t.regs.rsi ∧ t.regs.rdi = t.regs.rdx ∧
         SysV.Call 48 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec a ⋆ R) ra t)
       (fun t st => ∃ res : Limbs6,
-        res.CanonicalOrd ∧ res.toFq = a.toFq * a.toFq * (R_inv_n : Fq) ∧
-        res.toFqMont = a.toFqMont * a.toFqMont ∧
+        res.CanonicalOrd ∧ res.toFqMont = a.toFqMont * a.toFqMont ∧
         SysV.Ret 48 (fullRodata ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
       "ecp_nistz384_ord_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_ord_mul_x rfl) := by
   link_ro (callSpec_of_slice fullSlices.hk_ord_mul_x

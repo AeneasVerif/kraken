@@ -209,10 +209,6 @@ theorem step_mov_mr_add_owned {L : Kraken.Labels} {prog : Program} [WellFormedLa
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact store64_bytes hbs hlen (hk _ (storeInt_bytes hbs hlen))
 
-theorem ne_of_nodup {l : List Reg64} (h : l.Nodup) {i j : Nat}
-    (hi : i < l.length) (hj : j < l.length) (hij : i ≠ j) : l[i] ≠ l[j] :=
-  fun heq => hij ((List.Nodup.getElem_inj_iff h).mp heq)
-
 private theorem prog_split_of_slice {p sub : Program} {k : Nat}
     (hdrop : (p.drop k).take sub.length = sub) :
     p = (p.take k ++ sub) ++ p.drop (k + sub.length) := by
@@ -404,6 +400,33 @@ private def normalizeGoalPcIdx (mvarId : Lean.MVarId) : Lean.MetaM Lean.MVarId :
       return .continue)
     mvarId.change ty'
 
+theorem step_append_frag {L : Kraken.Labels} {sub rest : Program}
+    [layout : WellFormedLayout (sub ++ rest)]
+    {Pre : MachineData → Prop} {Post : MachineData → MachineData → Prop}
+    {s : MachineData} {post : MachineState → Prop}
+    (hs : ∀ [WellFormedLayout sub], FragmentSpec sub Pre Post L)
+    (hp : Pre s)
+    (hcont : ∀ [l₂ : WellFormedLayout rest], l₂ = layout.drop sub →
+      ∀ s₁, Post s s₁ →
+        Eventually (step1 rest.toExecutable L) post ⟨s₁, rest.toExecutable.addrOf 0⟩) :
+    Eventually (step1 (sub ++ rest).toExecutable L) post ⟨s, (sub ++ rest).toExecutable.addrOf 0⟩ := by
+  let l₁ : WellFormedLayout sub := layout.take sub
+  let l₂ : WellFormedLayout rest := layout.drop sub
+  have hstart : (sub ++ rest).toExecutable.addrOf 0 = l₁.start :=
+    (Kraken.Program.addrOf_take sub rest 0 (Nat.zero_le _) (l := layout.toLayout)).symm.trans
+      (Kraken.Executable.addrOf_zero (e := sub.toExecutable))
+  have hend : sub.toExecutable.addrOf sub.length = rest.toExecutable.addrOf 0 := by
+    have h1 := Kraken.Program.addrOf_take sub rest sub.length (Nat.le_refl _) (l := layout.toLayout)
+    have h2 := Kraken.Program.addrOf_drop sub rest 0 (l := layout.toLayout)
+    rw [Nat.add_zero] at h2
+    exact h1.trans h2.symm
+  rw [hstart]
+  refine eventually_trans _ _ _ _ (Eventually.append_left sub rest _ _ (@hs l₁ s hp)) ?_
+  rintro ⟨s₁, pc₁⟩ ⟨hpc₁, hp₁⟩
+  dsimp only at hpc₁ hp₁
+  rw [hpc₁, hend]
+  exact Eventually.append_right sub rest post _ (@hcont l₂ rfl s₁ hp₁)
+
 scoped elab "kfrag " hs:term:max hp:term:max : tactic => Lean.Elab.Tactic.withMainContext do
   let goal ← Lean.Elab.Tactic.getMainGoal
   let kVal ← extractGoalPcIdx (← goal.getType)
@@ -421,3 +444,40 @@ scoped elab "kret " hs:term:max hp:term:max : tactic => Lean.Elab.Tactic.withMai
     refine step_call_slice (k := $kStx) $hs $hp ?_))
 
 end P384.MontCommon
+
+namespace P384.MontSep
+
+open P384.MontCommon
+
+scoped macro "dsimp_regs" loc?:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec] $[$loc?:location]?)
+
+scoped macro "reg_frame " hs:ident,+ : tactic => do
+  let steps ← hs.getElems.mapM fun h =>
+    `(tactic| (first | exact $h | (refine Eq.trans (by apply $h <;> decide) ?_; (repeat rw [get64_set64_ne _ (by decide)]))))
+  `(tactic| (
+    (repeat rw [get64_set64_ne _ (by decide)])
+    $[$steps]*
+    try rfl))
+
+scoped macro "sep_lift " hp:term:max hm:term:max : term =>
+  `(sep_mp ((Std.ExtHashMap.sep_assoc _ _ _).trans (congrArg _ (Std.ExtHashMap.sep_comm _ _)))
+    (Std.ExtHashMap.sep_lift_right $hp (sep_mp (Std.ExtHashMap.sep_comm _ _) $hm)))
+
+scoped macro "step_ld_rm " v:term:max h:tactic : tactic =>
+  `(tactic| (refine step_mov_rm rfl (val := $v) (by dsimp only [Reg64s.get64]; $h) ?_; dsimp_regs))
+
+scoped macro "step_regs " e:ident : tactic =>
+  `(tactic| (refine $e rfl ?_; dsimp_regs))
+
+scoped macro "reg_ne " h:ident : tactic =>
+  `(tactic| intro heq <;> cases heq <;>
+    simp only [eq_self, or_true, true_or, not_true_eq_false, and_false, false_and] at $h:ident)
+
+scoped macro "simp_reg" : tactic =>
+  `(tactic| simp (disch := first | decide | grind) only [get64_set64_self, get64_set64_ne])
+
+scoped macro "simp_reg" " at " h:ident : tactic =>
+  `(tactic| simp (disch := first | decide | grind) only [get64_set64_self, get64_set64_ne] at $h:ident)
+
+end P384.MontSep

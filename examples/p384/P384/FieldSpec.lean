@@ -14,7 +14,7 @@ def p : ℕ :=
 theorem p_formula : p = 2 ^ 384 - 2 ^ 128 - 2 ^ 96 + 2 ^ 32 - 1 := by
   unfold p; norm_num
 
-theorem p_pos : 0 < p := by
+private theorem p_pos : 0 < p := by
   unfold p; norm_num
 
 instance : NeZero p := ⟨Nat.ne_of_gt p_pos⟩
@@ -28,32 +28,22 @@ def C : ℕ := 2 ^ 384 - p
 theorem p_lt_R : p < R := by
   unfold p R; norm_num
 
-theorem p_add_C : p + C = R := by
+private theorem p_add_C : p + C = R := by
   unfold C R
   exact Nat.add_sub_of_le (Nat.le_of_lt p_lt_R)
 
-theorem C_lt_p : C < p := by
+private theorem C_lt_p : C < p := by
   unfold C p; norm_num
 
 def R_inv_p : ℕ :=
   0x00000014000000140000000c00000002fffffffcfffffffafffffffbfffffffdffffffebffffffd8ffffffe100000006
 
-theorem R_mul_R_inv_p_mod : (R * R_inv_p) % p = 1 := by
-  unfold R R_inv_p p; norm_num
-
 theorem R_mul_R_inv_p : (R : Fp) * (R_inv_p : Fp) = 1 := by
-  rw [← Nat.cast_mul]
-  have h : ((R * R_inv_p : ℕ) : Fp) = ((1 : ℕ) : Fp) :=
-    (ZMod.natCast_eq_natCast_iff' _ _ p).mpr (by rw [R_mul_R_inv_p_mod]; unfold p; norm_num)
-  simpa using h
+  rw [← Nat.cast_mul, ← Nat.cast_one, ZMod.natCast_eq_natCast_iff']
+  unfold R R_inv_p p; norm_num
 
 theorem R_inv_p_mul_R : (R_inv_p : Fp) * (R : Fp) = 1 := by
   rw [mul_comm, R_mul_R_inv_p]
-
-theorem C_cast_fp : (C : Fp) = (R : Fp) := by
-  have h := congrArg (Nat.cast (R := Fp)) p_add_C
-  push_cast at h
-  simpa [ZMod.natCast_self] using h
 
 def n : ℕ :=
   0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973
@@ -79,14 +69,9 @@ def nK : ℕ := 0x6ed46089e88fdc45
 def R_inv_n : ℕ :=
   0x355ca87de39dbb1fa150206ce4f194ac78d4ba5866d61787e29f9fb70a9da219d26d4aeba664edb0610ae855f2c0d911
 
-theorem R_mul_R_inv_n_mod : (R * R_inv_n) % n = 1 := by
-  unfold R R_inv_n n; norm_num
-
 theorem R_mul_R_inv_n : (R : Fq) * (R_inv_n : Fq) = 1 := by
-  rw [← Nat.cast_mul]
-  have h : ((R * R_inv_n : ℕ) : Fq) = ((1 : ℕ) : Fq) :=
-    (ZMod.natCast_eq_natCast_iff' _ _ n).mpr (by rw [R_mul_R_inv_n_mod]; unfold n; norm_num)
-  simpa using h
+  rw [← Nat.cast_mul, ← Nat.cast_one, ZMod.natCast_eq_natCast_iff']
+  unfold R R_inv_n n; norm_num
 
 @[ext]
 structure Limbs6 where
@@ -109,16 +94,8 @@ def toNat (x : Limbs6) : ℕ :=
   2 ^ 320 * x.l5.toNat
 
 theorem toNat_lt (x : Limbs6) : x.toNat < 2 ^ 384 := by
-  unfold toNat
-  have h0 := x.l0.isLt
-  have h1 := x.l1.isLt
-  have h2 := x.l2.isLt
-  have h3 := x.l3.isLt
-  have h4 := x.l4.isLt
-  have h5 := x.l5.isLt
-  omega
+  unfold toNat; grind
 
-abbrev toInt (x : Limbs6) : ℤ := (x.toNat : ℤ)
 abbrev toFp (x : Limbs6) : Fp := (x.toNat : Fp)
 abbrev toFq (x : Limbs6) : Fq := (x.toNat : Fq)
 
@@ -153,8 +130,12 @@ theorem LONE_mont_canonical : LONE_mont.Canonical := by
   unfold Canonical; rw [LONE_mont_toNat]; exact C_lt_p
 
 theorem LONE_mont_toFpMont : LONE_mont.toFpMont = 1 := by
+  have hC : (C : Fp) = (R : Fp) := by
+    have h := congrArg (Nat.cast (R := Fp)) p_add_C
+    push_cast at h
+    simpa [ZMod.natCast_self] using h
   unfold toFpMont toFp
-  rw [LONE_mont_toNat, C_cast_fp, R_mul_R_inv_p]
+  rw [LONE_mont_toNat, hC, R_mul_R_inv_p]
 
 def Lord : Limbs6 :=
   ⟨0xecec196accc52973#64, 0x581a0db248b0a77a#64, 0xc7634d81f4372ddf#64,
@@ -172,33 +153,10 @@ theorem toFpMont_eq_sub {r a b : Limbs6} (h : r.toFp = a.toFp - b.toFp) :
     r.toFpMont = a.toFpMont - b.toFpMont := by
   unfold toFpMont; rw [h, sub_mul]
 
-theorem toFpMont_eq_mul_of_mont {r a b : Limbs6}
-    (h : r.toFp = a.toFp * b.toFp * (R_inv_p : Fp)) :
-    r.toFpMont = a.toFpMont * b.toFpMont := by
-  unfold toFpMont; rw [h]; ring
-
 theorem or_all_eq_zero_iff (x : Limbs6) :
     (x.l0 ||| x.l1 ||| x.l2 ||| x.l3 ||| x.l4 ||| x.l5 = 0#64) ↔ x.toNat = 0 := by
-  constructor
-  · intro h
-    have hbv : x.l0 = 0#64 ∧ x.l1 = 0#64 ∧ x.l2 = 0#64 ∧
-        x.l3 = 0#64 ∧ x.l4 = 0#64 ∧ x.l5 = 0#64 := by
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-        (apply BitVec.eq_of_getLsbD_eq; intro i _;
-         have hi := congrArg (fun v => v.getLsbD i) h;
-         simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, Bool.or_eq_false_iff] at hi ⊢;
-         tauto)
-    rcases hbv with ⟨h0, h1, h2, h3, h4, h5⟩
-    simp [toNat, h0, h1, h2, h3, h4, h5]
-  · intro h
-    unfold toNat at h
-    have h0 : x.l0 = 0#64 := BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; omega)
-    have h1 : x.l1 = 0#64 := BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; omega)
-    have h2 : x.l2 = 0#64 := BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; omega)
-    have h3 : x.l3 = 0#64 := BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; omega)
-    have h4 : x.l4 = 0#64 := BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; omega)
-    have h5 : x.l5 = 0#64 := BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; omega)
-    simp [h0, h1, h2, h3, h4, h5]
+  simp only [BitVec.or_eq_zero_iff, toNat]
+  grind
 
 end Limbs6
 
@@ -219,19 +177,14 @@ theorem sub_masked_C_int {a b d r : ℕ} (ha : a < p) (hb : b < p)
     r < p ∧ (r : Fp) = (a : Fp) - (b : Fp) := by
   have hpC : p + C = 2 ^ 384 := p_add_C
   have hpR : p < 2 ^ 384 := p_lt_R
-  cases borrow1 <;> cases borrow2 <;> simp only [Bool.false_eq_true, ↓reduceIte, sub_zero] at h1 h2
-  · have hr_eq : r = a - b := by omega
-    subst hr_eq
-    exact ⟨by omega, by rw [Nat.cast_sub (by omega)]⟩
-  · omega
-  · have hr_eq : r = a + p - b := by omega
-    subst hr_eq
-    refine ⟨by omega, ?_⟩
-    rw [Nat.cast_sub (by omega), Nat.cast_add, ZMod.natCast_self, add_zero]
-  · omega
+  refine ⟨by grind, ?_⟩
+  have hcast := congrArg (Int.cast (R := Fp))
+    (show (r : ℤ) = (a : ℤ) - (b : ℤ) + (if borrow1 then (p : ℤ) else 0) by grind)
+  push_cast at hcast
+  simpa [ZMod.natCast_self] using hcast
 
 theorem add_cond_sub_int {a b s t : ℕ} (ha : a < p) (hb : b < p)
-    (hs_lt : s < 2 ^ 384) (ht_lt : t < 2 ^ 384)
+    (_hs_lt : s < 2 ^ 384) (ht_lt : t < 2 ^ 384)
     (c1 : Bool) (c2 : Bool)
     (h1 : (s : ℤ) + (if c1 then (2 ^ 384 : ℤ) else 0) = (a : ℤ) + (b : ℤ))
     (h2 : (t : ℤ) - (if c2 then (2 ^ 384 : ℤ) else 0) =
@@ -239,17 +192,11 @@ theorem add_cond_sub_int {a b s t : ℕ} (ha : a < p) (hb : b < p)
     (if c2 then s else t) < p ∧
     (((if c2 then s else t) : ℕ) : Fp) = (a : Fp) + (b : Fp) := by
   have hpR : p < 2 ^ 384 := p_lt_R
-  cases c1 <;> cases c2 <;> simp only [Bool.false_eq_true, ↓reduceIte, add_zero, sub_zero] at h1 h2 ⊢
-  · have hle : p ≤ a + b := by omega
-    have ht_eq : t = a + b - p := by omega
-    refine ⟨by omega, ?_⟩
-    rw [ht_eq, Nat.cast_sub hle, Nat.cast_add, ZMod.natCast_self, sub_zero]
-  · have hs_eq : s = a + b := by omega
-    exact ⟨by omega, by rw [hs_eq]; push_cast; rfl⟩
-  · have hle : p ≤ a + b := by omega
-    have ht_eq : t = a + b - p := by omega
-    refine ⟨by omega, ?_⟩
-    rw [ht_eq, Nat.cast_sub hle, Nat.cast_add, ZMod.natCast_self, sub_zero]
-  · omega
+  refine ⟨by grind, ?_⟩
+  have hcast := congrArg (Int.cast (R := Fp))
+    (show ((if c2 then s else t : ℕ) : ℤ) =
+      (a : ℤ) + (b : ℤ) - (if c2 then 0 else (p : ℤ)) by grind)
+  push_cast at hcast
+  simpa [ZMod.natCast_self] using hcast
 
 end P384

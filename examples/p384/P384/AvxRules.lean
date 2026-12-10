@@ -6,8 +6,6 @@ set_option autoImplicit false
 set_option relaxedAutoImplicit false
 set_option exponentiation.threshold 512
 
-open Std
-open Std.ExtHashMap
 open Kraken (WellFormedLayout)
 open Kraken.X64
 open Kraken.X64.Stack
@@ -22,16 +20,12 @@ theorem abstract_zmms {L : Kraken.Labels} {prog : Program} [WellFormedLayout pro
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, z, st, df, dm⟩, pc⟩ :=
   hk z rfl
 
-theorem aligned_add {a : BitVec 64} {n m : Nat} (hm : m ∣ 2 ^ 64)
+private theorem aligned_add {a : BitVec 64} {n m : Nat} (hm : m ∣ 2 ^ 64)
     (ha : a.toNat % m = 0) (hn : n % m = 0) :
     (a + BitVec.ofNat 64 n).toNat % m = 0 := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
   rcases hm with ⟨k, hk⟩
-  have h1 : (a.toNat + n % 2 ^ 64) % 2 ^ 64 % m = (a.toNat + n % 2 ^ 64) % m := by
-    rw [hk, Nat.mod_mul_right_mod]
-  have h2 : n % 2 ^ 64 % m = n % m := by
-    rw [hk, Nat.mod_mul_right_mod]
-  rw [h1, Nat.add_mod, h2, ha, hn]
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, hk, Nat.mod_mul_right_mod,
+      Nat.add_mod, Nat.mod_mul_right_mod, ha, hn]
   simp
 
 theorem aligned16_add {a : BitVec 64} {n : Nat}
@@ -47,33 +41,19 @@ theorem aligned32_add {a : BitVec 64} {n : Nat}
 theorem aligned16_of_sub {a : BitVec 64} {n : Nat}
     (ha : a.toNat % 16 = 8) (hn : n % 16 = 8) (hle : n ≤ 2 ^ 64) :
     (a - BitVec.ofNat 64 n).toNat % 16 = 0 := by
-  rw [BitVec.toNat_sub, BitVec.toNat_ofNat]
-  have ha_lt := a.isLt
-  have : 2 ^ 64 = 16 * 2 ^ 60 := by norm_num
-  by_cases hlt : n < 2 ^ 64
-  · rw [Nat.mod_eq_of_lt hlt]; omega
-  · have : n = 2 ^ 64 := by omega
-    omega
+  have hlt : n < 2 ^ 64 := by omega
+  have := a.isLt
+  rw [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  omega
 
 private theorem toBytes_bitvec_eq_toNat {w n : Nat} (hw : w = 8 * n) (v : BitVec w) :
     Int.toBytes n v.toInt = Int.toBytes n (v.toNat : ℤ) := by
   rw [← Int.toBytes_emod n v.toInt, ← Int.toBytes_emod n (v.toNat : ℤ)]
   congr 1
-  dsimp only [Int.take]
-  rw [← hw]
-  have hv := v.isLt
-  have hmod : v.toInt % (2 : ℤ) ^ w = (v.toNat : ℤ) := by
-    rw [BitVec.toInt_eq_toNat_cond]
-    have h2 : (2 : ℤ) ^ w = ((2 ^ w : ℕ) : ℤ) := by push_cast; rfl
-    have hlt_z : (v.toNat : ℤ) < (2 : ℤ) ^ w := by exact_mod_cast hv
-    have hnn : (0 : ℤ) ≤ (v.toNat : ℤ) := Int.natCast_nonneg _
-    rw [h2] at hlt_z ⊢
-    split_ifs with h
-    · exact Int.emod_eq_of_lt hnn hlt_z
-    · rw [Int.sub_emod_right, Int.emod_eq_of_lt hnn hlt_z]
-  rw [hmod]
-  have hlt : (v.toNat : ℤ) < (2 : ℤ) ^ w := by exact_mod_cast hv
-  exact (Int.emod_eq_of_lt (Int.natCast_nonneg _) hlt).symm
+  simp only [Int.take, ← hw, BitVec.toInt_eq_toNat_cond]
+  split_ifs
+  · rfl
+  · rw [Int.natCast_pow]; exact Int.sub_emod_right _ _
 
 private theorem toBytes_nat_add (n m v : Nat) :
     Int.toBytes (n + m) (v : ℤ) =
@@ -165,27 +145,21 @@ abbrev Word128At (addr : BitVec 64) (v : BitVec 128) : DataMem → Prop :=
 abbrev Word256At (addr : BitVec 64) (v : BitVec 256) : DataMem → Prop :=
   Eq ((Int.toBytes 32 v.toInt).At addr)
 
-theorem word128At_eq_word64x2 (a : BitVec 64) (lo hi : BitVec 64) :
+private theorem word128At_eq_word64x2 (a : BitVec 64) (lo hi : BitVec 64) :
     Word128At a (hi ++ lo) = (Word64At a lo ⋆ Word64At (a + 8#64) hi) := by
   dsimp only [Word128At, Word64At]
-  have htb : Int.toBytes 16 (hi ++ lo).toInt =
-      Int.toBytes 8 lo.toInt ++ Int.toBytes 8 hi.toInt :=
-    toBytes_append_bv (w1 := 64) (w2 := 64) (n1 := 8) (n2 := 8) rfl rfl hi lo
-  rw [htb]
-  have h := eq_At_append_sep (bs1 := Int.toBytes 8 lo.toInt) (bs2 := Int.toBytes 8 hi.toInt)
-    (a := a) (by simp [Int.toBytes_length])
-  simpa [Int.toBytes_length] using h
+  rw [toBytes_append_bv (w1 := 64) (w2 := 64) (n1 := 8) (n2 := 8) rfl rfl hi lo]
+  simpa [Int.toBytes_length] using
+    eq_At_append_sep (bs1 := Int.toBytes 8 lo.toInt) (bs2 := Int.toBytes 8 hi.toInt)
+      (a := a) (by simp [Int.toBytes_length])
 
-theorem word256At_eq_word128x2 (a : BitVec 64) (lo hi : BitVec 128) :
+private theorem word256At_eq_word128x2 (a : BitVec 64) (lo hi : BitVec 128) :
     Word256At a (hi ++ lo) = (Word128At a lo ⋆ Word128At (a + 16#64) hi) := by
   dsimp only [Word256At, Word128At]
-  have htb : Int.toBytes 32 (hi ++ lo).toInt =
-      Int.toBytes 16 lo.toInt ++ Int.toBytes 16 hi.toInt :=
-    toBytes_append_bv (w1 := 128) (w2 := 128) (n1 := 16) (n2 := 16) rfl rfl hi lo
-  rw [htb]
-  have h := eq_At_append_sep (bs1 := Int.toBytes 16 lo.toInt) (bs2 := Int.toBytes 16 hi.toInt)
-    (a := a) (by simp [Int.toBytes_length])
-  simpa [Int.toBytes_length] using h
+  rw [toBytes_append_bv (w1 := 128) (w2 := 128) (n1 := 16) (n2 := 16) rfl rfl hi lo]
+  simpa [Int.toBytes_length] using
+    eq_At_append_sep (bs1 := Int.toBytes 16 lo.toInt) (bs2 := Int.toBytes 16 hi.toInt)
+      (a := a) (by simp [Int.toBytes_length])
 
 theorem limbs6At_eq_word128x3 (a : BitVec 64) (x : Limbs6) :
     Limbs6At a x =
@@ -193,13 +167,8 @@ theorem limbs6At_eq_word128x3 (a : BitVec 64) (x : Limbs6) :
        Word128At (a + 16#64) (x.l3 ++ x.l2) ⋆
        Word128At (a + 32#64) (x.l5 ++ x.l4)) := by
   rw [word128At_eq_word64x2, word128At_eq_word64x2, word128At_eq_word64x2]
-  rw [show a + 16#64 + 8#64 = a + 24#64 by rw [BitVec.add_assoc]; rfl]
-  rw [show a + 32#64 + 8#64 = a + 40#64 by rw [BitVec.add_assoc]; rfl]
-  dsimp only [Limbs6At]
+  simp only [Limbs6At, BitVec.add_assoc, BitVec.reduceAdd]
   ecancel
-
-theorem word128_zero_eq_append : (0#128 : BitVec 128) = (0#64 ++ 0#64) := by decide
-theorem word256_zero_eq_append : (0#256 : BitVec 256) = (0#128 ++ 0#128) := by decide
 
 theorem owned16_to_word128 {m : DataMem} {a : BitVec 64} {R : DataMem → Prop}
     (h : m =⋆ Owned 16 a ⋆ R) : ∃ v : BitVec 128, m =⋆ Word128At a v ⋆ R := by
@@ -207,12 +176,7 @@ theorem owned16_to_word128 {m : DataMem} {a : BitVec 64} {R : DataMem → Prop}
   refine ⟨BitVec.ofInt 128 (Int.ofBytes bs), bs.At a, m2, hu, hd, ?_, hm2⟩
   dsimp only [Word128At]
   congr 1
-  have hb : Int.toBytes 16 (BitVec.ofInt 128 (Int.ofBytes bs)).toInt = bs := by
-    have hmod : (BitVec.ofInt 128 (Int.ofBytes bs)).toInt = (Int.ofBytes bs).bmod (256 ^ 16) := by
-      simp [BitVec.toInt_ofInt]
-    rw [hmod]
-    exact Int.toBytes_bmod_ofBytes 16 bs hlen
-  exact hb
+  simpa [BitVec.toInt_ofInt] using Int.toBytes_bmod_ofBytes 16 bs hlen
 
 abbrev JacAt (addr : BitVec 64) (P : RawJacobianPoint) : DataMem → Prop :=
   Limbs6At addr P.X ⋆ Limbs6At (addr + 48#64) P.Y ⋆ Limbs6At (addr + 96#64) P.Z
@@ -248,10 +212,7 @@ theorem jacAt_eq_w128x9 (a : BitVec 64) (P : RawJacobianPoint) :
     RawJacobianPoint.w3, RawJacobianPoint.w4, RawJacobianPoint.w5,
     RawJacobianPoint.w6, RawJacobianPoint.w7, RawJacobianPoint.w8]
   rw [limbs6At_eq_word128x3, limbs6At_eq_word128x3, limbs6At_eq_word128x3]
-  rw [show a + 48#64 + 16#64 = a + 64#64 by rw [BitVec.add_assoc]; rfl]
-  rw [show a + 48#64 + 32#64 = a + 80#64 by rw [BitVec.add_assoc]; rfl]
-  rw [show a + 96#64 + 16#64 = a + 112#64 by rw [BitVec.add_assoc]; rfl]
-  rw [show a + 96#64 + 32#64 = a + 128#64 by rw [BitVec.add_assoc]; rfl]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
   ecancel
 
 theorem jacAt_eq_w256x4_w128 (a : BitVec 64) (P : RawJacobianPoint) :
@@ -262,9 +223,7 @@ theorem jacAt_eq_w256x4_w128 (a : BitVec 64) (P : RawJacobianPoint) :
   rw [jacAt_eq_w128x9]
   dsimp only [RawJacobianPoint.y0, RawJacobianPoint.y1, RawJacobianPoint.y2, RawJacobianPoint.y3]
   rw [word256At_eq_word128x2, word256At_eq_word128x2, word256At_eq_word128x2, word256At_eq_word128x2]
-  rw [show a + 32#64 + 16#64 = a + 48#64 by rw [BitVec.add_assoc]; rfl]
-  rw [show a + 64#64 + 16#64 = a + 80#64 by rw [BitVec.add_assoc]; rfl]
-  rw [show a + 96#64 + 16#64 = a + 112#64 by rw [BitVec.add_assoc]; rfl]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
   ecancel
 
 theorem jac_zero_ws :
@@ -273,17 +232,13 @@ theorem jac_zero_ws :
     RawJacobianPoint.zero.w4 = 0#128 ∧ RawJacobianPoint.zero.w5 = 0#128 ∧
     RawJacobianPoint.zero.w6 = 0#128 ∧ RawJacobianPoint.zero.w7 = 0#128 ∧
     RawJacobianPoint.zero.w8 = 0#128 := by
-  simp [RawJacobianPoint.zero, Limbs6.zero, RawJacobianPoint.w0, RawJacobianPoint.w1,
-    RawJacobianPoint.w2, RawJacobianPoint.w3, RawJacobianPoint.w4, RawJacobianPoint.w5,
-    RawJacobianPoint.w6, RawJacobianPoint.w7, RawJacobianPoint.w8, word128_zero_eq_append]
+  decide
 
 theorem jac_zero_ys :
     RawJacobianPoint.zero.y0 = 0#256 ∧ RawJacobianPoint.zero.y1 = 0#256 ∧
     RawJacobianPoint.zero.y2 = 0#256 ∧ RawJacobianPoint.zero.y3 = 0#256 ∧
     RawJacobianPoint.zero.w8 = 0#128 := by
-  have ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8⟩ := jac_zero_ws
-  simp [RawJacobianPoint.y0, RawJacobianPoint.y1, RawJacobianPoint.y2, RawJacobianPoint.y3,
-    h0, h1, h2, h3, h4, h5, h6, h7, h8, word256_zero_eq_append]
+  decide
 
 def _root_.P384.RawAffinePoint.w0 (P : RawAffinePoint) : BitVec 128 := P.X.l1 ++ P.X.l0
 def _root_.P384.RawAffinePoint.w1 (P : RawAffinePoint) : BitVec 128 := P.X.l3 ++ P.X.l2
@@ -303,8 +258,7 @@ theorem affAt_eq_w128x6 (a : BitVec 64) (P : RawAffinePoint) :
   dsimp only [AffAt, RawAffinePoint.w0, RawAffinePoint.w1, RawAffinePoint.w2,
     RawAffinePoint.w3, RawAffinePoint.w4, RawAffinePoint.w5]
   rw [limbs6At_eq_word128x3, limbs6At_eq_word128x3]
-  rw [show a + 48#64 + 16#64 = a + 64#64 by rw [BitVec.add_assoc]; rfl]
-  rw [show a + 48#64 + 32#64 = a + 80#64 by rw [BitVec.add_assoc]; rfl]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
   ecancel
 
 theorem affAt_eq_w256x3 (a : BitVec 64) (P : RawAffinePoint) :
@@ -313,24 +267,19 @@ theorem affAt_eq_w256x3 (a : BitVec 64) (P : RawAffinePoint) :
   rw [affAt_eq_w128x6]
   dsimp only [RawAffinePoint.y0, RawAffinePoint.y1, RawAffinePoint.y2]
   rw [word256At_eq_word128x2, word256At_eq_word128x2, word256At_eq_word128x2]
-  rw [show a + 32#64 + 16#64 = a + 48#64 by rw [BitVec.add_assoc]; rfl]
-  rw [show a + 64#64 + 16#64 = a + 80#64 by rw [BitVec.add_assoc]; rfl]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
   ecancel
 
 theorem aff_zero_ws :
     RawAffinePoint.zero.w0 = 0#128 ∧ RawAffinePoint.zero.w1 = 0#128 ∧
     RawAffinePoint.zero.w2 = 0#128 ∧ RawAffinePoint.zero.w3 = 0#128 ∧
     RawAffinePoint.zero.w4 = 0#128 ∧ RawAffinePoint.zero.w5 = 0#128 := by
-  simp [RawAffinePoint.zero, Limbs6.zero, RawAffinePoint.w0, RawAffinePoint.w1,
-    RawAffinePoint.w2, RawAffinePoint.w3, RawAffinePoint.w4, RawAffinePoint.w5,
-    word128_zero_eq_append]
+  decide
 
 theorem aff_zero_ys :
     RawAffinePoint.zero.y0 = 0#256 ∧ RawAffinePoint.zero.y1 = 0#256 ∧
     RawAffinePoint.zero.y2 = 0#256 := by
-  have ⟨h0, h1, h2, h3, h4, h5⟩ := aff_zero_ws
-  simp [RawAffinePoint.y0, RawAffinePoint.y1, RawAffinePoint.y2,
-    h0, h1, h2, h3, h4, h5, word256_zero_eq_append]
+  decide
 
 def JacTableAt (addr : BitVec 64) : List RawJacobianPoint → DataMem → Prop
   | [] => Eq ∅
@@ -414,12 +363,7 @@ private theorem getLsbD_broadcast8 (x : BitVec 32) {i : Nat} (hi : i < 256) :
     (broadcast8 x).getLsbD i = x.getLsbD (i % 32) :=
   ofLanes_getLsbD 256 32 (by omega) ⟨8, rfl⟩ (fun _ => x) hi
 
-theorem broadcast4_zero : broadcast4 0#32 = 0#128 := by decide
-theorem broadcast4_allOnes : broadcast4 0xffffffff#32 = BitVec.allOnes 128 := by decide
-theorem broadcast8_zero : broadcast8 0#32 = 0#256 := by decide
-theorem broadcast8_allOnes : broadcast8 0xffffffff#32 = BitVec.allOnes 256 := by decide
-
-theorem broadcast8_eq_append (x : BitVec 32) :
+private theorem broadcast8_eq_append (x : BitVec 32) :
     broadcast8 x = broadcast4 x ++ broadcast4 x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   rw [getLsbD_broadcast8 x hi, BitVec.getLsbD_append]
@@ -441,6 +385,13 @@ theorem pshufd_0_zeroExtend (v : BitVec 32) :
   have hq : i / 32 / 4 = 0 := by omega
   simp [BitVec.lane, hq, BitVec.zeroExtend,
     show i % 32 < 32 by omega, show i % 32 < 128 by omega]
+
+theorem zeroExtend_128_256 (x : BitVec 32) :
+    (x.zeroExtend 128).zeroExtend 256 = x.zeroExtend 256 := by
+  apply BitVec.eq_of_toNat_eq
+  have := x.isLt
+  simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
+  omega
 
 theorem vpermd_0_zeroExtend (v : BitVec 32) :
     BitVec.ofLanes 256 32
@@ -505,53 +456,43 @@ private theorem packedBinOp_getLsbD (c : Nat) (hc : 0 < c) (op : BitVec c → Bi
         rw [decide_eq_true h2, Bool.true_and, h1]
       rw [hlane a, hlane b, hmod]
 
-theorem packedBinOp_broadcast4 (op : BitVec 32 → BitVec 32 → BitVec 32) (a b : BitVec 32) :
-    BitVec.packedBinOp 32 op (broadcast4 a) (broadcast4 b) = broadcast4 (op a b) := by
+private theorem packedBinOp_ofLanes_const (k : Nat) (op : BitVec 32 → BitVec 32 → BitVec 32)
+    (a b : BitVec 32) :
+    BitVec.packedBinOp 32 op (BitVec.ofLanes (32 * k) 32 (fun _ => a))
+      (BitVec.ofLanes (32 * k) 32 (fun _ => b)) =
+      BitVec.ofLanes (32 * k) 32 (fun _ => op a b) := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [packedBinOp_getLsbD 32 (by omega) op 4 (broadcast4 a) (broadcast4 b) i hi,
-      getLsbD_broadcast4 _ hi]
-  have hl (x : BitVec 32) : (broadcast4 x).lane 32 (i / 32) = x := by
+  rw [packedBinOp_getLsbD 32 (by omega) op k _ _ i hi,
+      ofLanes_getLsbD (32 * k) 32 (by omega) ⟨k, rfl⟩ _ hi]
+  have hl (x : BitVec 32) : (BitVec.ofLanes (32 * k) 32 (fun _ => x)).lane 32 (i / 32) = x := by
     apply BitVec.eq_of_getLsbD_eq; intro j hj
-    have hlt : 32 * (i / 32) + j < 128 := by omega
-    simp [BitVec.lane, hj, getLsbD_broadcast4 x hlt,
-      show (32 * (i / 32) + j) % 32 = j by omega]
-  rw [hl a, hl b]
-
-theorem packedBinOp_broadcast8 (op : BitVec 32 → BitVec 32 → BitVec 32) (a b : BitVec 32) :
-    BitVec.packedBinOp 32 op (broadcast8 a) (broadcast8 b) = broadcast8 (op a b) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [packedBinOp_getLsbD 32 (by omega) op 8 (broadcast8 a) (broadcast8 b) i hi,
-      getLsbD_broadcast8 _ hi]
-  have hl (x : BitVec 32) : (broadcast8 x).lane 32 (i / 32) = x := by
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    have hlt : 32 * (i / 32) + j < 256 := by omega
-    simp [BitVec.lane, hj, getLsbD_broadcast8 x hlt,
+    have hlt : 32 * (i / 32) + j < 32 * k := by omega
+    simp [BitVec.lane, hj, ofLanes_getLsbD (32 * k) 32 (by omega) ⟨k, rfl⟩ _ hlt,
       show (32 * (i / 32) + j) % 32 = j by omega]
   rw [hl a, hl b]
 
 theorem paddd_broadcast4 (a b : BitVec 32) :
     BitVec.packedBinOp 32 (· + ·) (broadcast4 a) (broadcast4 b) = broadcast4 (a + b) :=
-  packedBinOp_broadcast4 (· + ·) a b
+  packedBinOp_ofLanes_const 4 (· + ·) a b
 
 theorem vpaddd_broadcast8 (a b : BitVec 32) :
     BitVec.packedBinOp 32 (· + ·) (broadcast8 a) (broadcast8 b) = broadcast8 (a + b) :=
-  packedBinOp_broadcast8 (· + ·) a b
+  packedBinOp_ofLanes_const 8 (· + ·) a b
 
 theorem pcmpeqd_broadcast4 (a b : BitVec 32) :
     BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
       (broadcast4 a) (broadcast4 b) =
       if a == b then BitVec.allOnes 128 else 0#128 := by
-  rw [packedBinOp_broadcast4]
-  split_ifs <;> simp [broadcast4_allOnes, broadcast4_zero]
+  rw [broadcast4, broadcast4, packedBinOp_ofLanes_const 4]
+  split_ifs <;> decide
 
 theorem vpcmpeqd_broadcast8 (a b : BitVec 32) :
     BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32)
       (broadcast8 a) (broadcast8 b) =
       if a == b then BitVec.allOnes 256 else 0#256 := by
-  rw [packedBinOp_broadcast8]
-  split_ifs <;> simp [broadcast8_allOnes, broadcast8_zero]
+  rw [broadcast8, broadcast8, packedBinOp_ofLanes_const 8]
+  split_ifs <;> decide
 
-theorem allOnes256_take_128 : (BitVec.allOnes 256).take 128 = BitVec.allOnes 128 := by decide
 theorem zero256_take_128 : (0#256).take 128 = 0#128 := by decide
 
 theorem mask_select_or {w : Nat} (c : Bool) (acc v : BitVec w) :
@@ -564,19 +505,12 @@ theorem mask_select_xor {w : Nat} (c : Bool) (acc v : BitVec w) :
       if c then acc ^^^ v else acc := by
   cases c <;> simp
 
-theorem mask_select_xor_comm {w : Nat} (c : Bool) (acc v : BitVec w) :
-    acc ^^^ (v &&& (if c then BitVec.allOnes w else 0#w)) =
-      if c then acc ^^^ v else acc := by
-  cases c <;> simp
-
 theorem ct_select128 (c : Bool) (a b : BitVec 128) :
     let m : BitVec 128 := if c then BitVec.allOnes 128 else 0#128
     (m &&& b) ||| (~~~m &&& a) = if c then b else a := by
-  cases c
-  · simp only [Bool.false_eq_true, ↓reduceIte, BitVec.zero_and, BitVec.zero_or,
-      BitVec.not_zero, BitVec.allOnes_and]
-  · simp only [↓reduceIte, BitVec.allOnes_and, BitVec.not_allOnes, BitVec.zero_and,
-      BitVec.or_zero]
+  cases c <;>
+    simp only [Bool.false_eq_true, ↓reduceIte, BitVec.zero_and, BitVec.zero_or,
+      BitVec.or_zero, BitVec.not_zero, BitVec.not_allOnes, BitVec.allOnes_and]
 
 theorem sse_is_zero_mask_eq (x : BitVec 128) :
     let s1 := x ||| x.shuffleDwords 0xb1#8
@@ -654,7 +588,7 @@ theorem sse_is_zero_mask_eq (x : BitVec 128) :
   · simp only [↓reduceIte, show (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 from rfl,
       BitVec.getLsbD_allOnes, hi, show i % 32 < 32 by omega, decide_true]
 
-theorem take128_replaceLow128 (old : BitVec 512) (v : BitVec 128) :
+private theorem take128_replaceLow128 (old : BitVec 512) (v : BitVec 128) :
     (old.replaceLow v).take 128 = v := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.take, BitVec.replaceLow, BitVec.getLsbD_extractLsb',
@@ -663,32 +597,26 @@ theorem take128_replaceLow128 (old : BitVec 512) (v : BitVec 128) :
   change (old.drop 128 ++ v).getLsbD i = v.getLsbD i
   rw [BitVec.getLsbD_append, ite_eq_left hi]
 
-theorem take128_zeroExtend128 (v : BitVec 128) :
-    (v.zeroExtend 512).take 128 = v := by
+private theorem take_zeroExtend_self {w₁ w₂ : Nat} (h : w₁ ≤ w₂) (v : BitVec w₁) :
+    (v.zeroExtend w₂).take w₁ = v := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [BitVec.take, BitVec.zeroExtend, hi, show i < 512 by omega]
+  simp [BitVec.take, BitVec.zeroExtend, hi, show i < w₂ by omega]
 
-theorem take256_zeroExtend256 (v : BitVec 256) :
-    (v.zeroExtend 512).take 256 = v := by
+private theorem take_zeroExtend_le {w₁ w₂ w₃ : Nat} (h : w₂ ≤ w₃) (v : BitVec w₁) :
+    (v.zeroExtend w₃).take w₂ = v.zeroExtend w₂ := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [BitVec.take, BitVec.zeroExtend, hi, show i < 512 by omega]
+  simp [BitVec.take, BitVec.zeroExtend, hi, show i < w₃ by omega]
 
-theorem take256_zeroExtend128 (v : BitVec 128) :
-    (v.zeroExtend 512).take 256 = v.zeroExtend 256 := by
+private theorem take_zeroExtend_ge {w₁ w₂ w₃ : Nat} (h1 : w₂ ≤ w₁) (h2 : w₁ ≤ w₃) (v : BitVec w₁) :
+    (v.zeroExtend w₃).take w₂ = v.take w₂ := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [BitVec.take, BitVec.zeroExtend, hi, show i < 512 by omega]
-
-theorem take128_zeroExtend256 (v : BitVec 256) :
-    (v.zeroExtend 512).take 128 = v.take 128 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [BitVec.take, BitVec.zeroExtend, hi, show i < 256 by omega, show i < 512 by omega]
+  simp [BitVec.take, BitVec.zeroExtend, hi, show i < w₁ by omega, show i < w₃ by omega]
 
 theorem take64_zeroExtend64_128 (v : BitVec 64) :
-    (v.zeroExtend 128).take 64 = v := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [BitVec.take, BitVec.zeroExtend, hi, show i < 128 by omega]
+    (v.zeroExtend 128).take 64 = v :=
+  take_zeroExtend_self (by omega) v
 
-theorem get512_set512_self (z : RegZmms) (r : RegMm) (v : BitVec 512) :
+private theorem get512_set512_self (z : RegZmms) (r : RegMm) (v : BitVec 512) :
     (z.set512 r v).get512 r = v := by
   cases r <;> rfl
 
@@ -709,22 +637,22 @@ theorem get_xmm_setLegacy_ne (z : RegZmms) {r r' : RegMm} (h : r ≠ r') (v : Bi
 theorem get_xmm_set_self (z : RegZmms) (r : RegMm) (v : BitVec 128) :
     (z.set (.xmm r) v).get (.xmm r) = v := by
   dsimp only [RegZmms.get, RegZmms.set, AvxReg.base, AvxWidth.bits]
-  rw [get512_set512_self, take128_zeroExtend128]
+  rw [get512_set512_self, take_zeroExtend_self (by omega)]
 
 theorem get_ymm_set_self (z : RegZmms) (r : RegMm) (v : BitVec 256) :
     (z.set (.ymm r) v).get (.ymm r) = v := by
   dsimp only [RegZmms.get, RegZmms.set, AvxReg.base, AvxWidth.bits]
-  rw [get512_set512_self, take256_zeroExtend256]
+  rw [get512_set512_self, take_zeroExtend_self (by omega)]
 
 theorem get_ymm_set_xmm_self (z : RegZmms) (r : RegMm) (v : BitVec 128) :
     (z.set (.xmm r) v).get (.ymm r) = v.zeroExtend 256 := by
   dsimp only [RegZmms.get, RegZmms.set, AvxReg.base, AvxWidth.bits]
-  rw [get512_set512_self, take256_zeroExtend128]
+  rw [get512_set512_self, take_zeroExtend_le (by omega)]
 
 theorem get_xmm_set_ymm_self (z : RegZmms) (r : RegMm) (v : BitVec 256) :
     (z.set (.ymm r) v).get (.xmm r) = v.take 128 := by
   dsimp only [RegZmms.get, RegZmms.set, AvxReg.base, AvxWidth.bits]
-  rw [get512_set512_self, take128_zeroExtend256]
+  rw [get512_set512_self, take_zeroExtend_ge (by omega) (by omega)]
 
 theorem get_ymm_set_ymm_ne (z : RegZmms) {r r' : RegMm} (h : r ≠ r') (v : BitVec 256) :
     (z.set (.ymm r) v).get (.ymm r') = z.get (.ymm r') := by
@@ -746,87 +674,59 @@ theorem get_xmm_set_xmm_ne (z : RegZmms) {r r' : RegMm} (h : r ≠ r') (v : BitV
   dsimp only [RegZmms.get, RegZmms.set, AvxReg.base, AvxWidth.bits]
   rw [get512_set512_ne z h]
 
-theorem loadAvx128_word {s : MachineData} {addr : BitVec 64} {v : BitVec 128}
-    {R : DataMem → Prop} {checkAlign : Bool}
-    {ret : BitVec 128 → MachineData → Effects} {post : MachineState → Prop}
-    (halign : checkAlign = true → addr.toNat % 16 = 0)
-    (hmem : s.dmem =⋆ Word128At addr v ⋆ R)
+scoped macro "zmm_simp" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (simp only [$[$hs],*,
+    get_xmm_setLegacy_self, get_ymm_set_self, get_xmm_set_self,
+    get_xmm_set_ymm_self, get_ymm_set_xmm_self,
+    get_xmm_setLegacy_ne, get_ymm_set_ymm_ne,
+    get_xmm_set_ymm_ne, get_ymm_set_xmm_ne, get_xmm_set_xmm_ne,
+    ne_eq, reduceCtorEq, not_false_eq_true]; try rfl))
+
+private theorem loadAvx_word {w : AvxWidth} {s : MachineData} {addr : BitVec 64}
+    {v : BitVec w.bits} {R : DataMem → Prop} {checkAlign : Bool}
+    {ret : BitVec w.bits → MachineData → Effects} {post : MachineState → Prop}
+    (halign : checkAlign = true → addr.toNat % w.bytes = 0)
+    (hmem : s.dmem =⋆ Eq ((Int.toBytes w.bytes v.toInt).At addr) ⋆ R)
     (hk : (ret v s).All post) :
-    (s.loadAvx addr .W128 ret checkAlign).All post := by
+    (s.loadAvx addr w ret checkAlign).All post := by
   unfold MachineData.loadAvx
-  have hc : (checkAlign && !isAligned AvxWidth.W128.bytes addr) = false := by
+  have hc : (checkAlign && !isAligned w.bytes addr) = false := by
     cases checkAlign
     · rfl
-    · simp [isAligned, AvxWidth.bytes, halign rfl]
+    · simp [isAligned, halign rfl]
+  have hbits : w.bits = 8 * w.bytes := by cases w <;> rfl
+  have hle : w.bytes ≤ 2 ^ 64 := by cases w <;> decide
   rw [hc, ite_eq_right Bool.false_ne_true]
-  simp only [AvxWidth.bytes,
-    Mem.loadInt_sep (Int.toBytes 16 v.toInt) addr 16 R s.dmem hmem (Int.toBytes_length 16 _) (by omega)]
+  simp only [Mem.loadInt_sep (Int.toBytes w.bytes v.toInt) addr w.bytes R s.dmem hmem
+    (Int.toBytes_length w.bytes _) hle]
   rw [Effects.All_require_read_access]
-  simpa [AvxWidth.bits, BitVec.ofInt_ofBytes_toBytes 128 16 rfl] using hk
+  simpa [BitVec.ofInt_ofBytes_toBytes w.bits w.bytes hbits] using hk
 
-theorem loadAvx256_word {s : MachineData} {addr : BitVec 64} {v : BitVec 256}
-    {R : DataMem → Prop} {checkAlign : Bool}
-    {ret : BitVec 256 → MachineData → Effects} {post : MachineState → Prop}
-    (halign : checkAlign = true → addr.toNat % 32 = 0)
-    (hmem : s.dmem =⋆ Word256At addr v ⋆ R)
-    (hk : (ret v s).All post) :
-    (s.loadAvx addr .W256 ret checkAlign).All post := by
-  unfold MachineData.loadAvx
-  have hc : (checkAlign && !isAligned AvxWidth.W256.bytes addr) = false := by
-    cases checkAlign
-    · rfl
-    · simp [isAligned, AvxWidth.bytes, halign rfl]
-  rw [hc, ite_eq_right Bool.false_ne_true]
-  simp only [AvxWidth.bytes,
-    Mem.loadInt_sep (Int.toBytes 32 v.toInt) addr 32 R s.dmem hmem (Int.toBytes_length 32 _) (by omega)]
-  rw [Effects.All_require_read_access]
-  simpa [AvxWidth.bits, BitVec.ofInt_ofBytes_toBytes 256 32 rfl] using hk
-
-theorem storeAvx128_word {s : MachineData} {addr : BitVec 64} {old v : BitVec 128}
-    {R : DataMem → Prop} {checkAlign : Bool}
+private theorem storeAvx_word {w : AvxWidth} {s : MachineData} {addr : BitVec 64}
+    {old v : BitVec w.bits} {R : DataMem → Prop} {checkAlign : Bool}
     {ret : MachineData → Effects} {post : MachineState → Prop}
-    (halign : checkAlign = true → addr.toNat % 16 = 0)
-    (hmem : s.dmem =⋆ Word128At addr old ⋆ R)
-    (hk : (ret { s with dmem := Mem.storeInt s.dmem addr 16 v.toInt }).All post) :
-    (s.storeAvx addr (w := .W128) v ret checkAlign).All post := by
+    (halign : checkAlign = true → addr.toNat % w.bytes = 0)
+    (hmem : s.dmem =⋆ Eq ((Int.toBytes w.bytes old.toInt).At addr) ⋆ R)
+    (hk : (ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post) :
+    (s.storeAvx addr (w := w) v ret checkAlign).All post := by
   unfold MachineData.storeAvx
-  have hc : (checkAlign && !isAligned AvxWidth.W128.bytes addr) = false := by
+  have hc : (checkAlign && !isAligned w.bytes addr) = false := by
     cases checkAlign
     · rfl
-    · simp [isAligned, AvxWidth.bytes, halign rfl]
+    · simp [isAligned, halign rfl]
+  have hle : w.bytes ≤ 2 ^ 64 := by cases w <;> decide
   rw [hc, ite_eq_right Bool.false_ne_true]
-  simp only [AvxWidth.bytes,
-    Mem.loadInt_sep (Int.toBytes 16 old.toInt) addr 16 R s.dmem hmem (Int.toBytes_length 16 _) (by omega)]
+  simp only [Mem.loadInt_sep (Int.toBytes w.bytes old.toInt) addr w.bytes R s.dmem hmem
+    (Int.toBytes_length w.bytes _) hle]
   rw [Effects.All_require_write_access]
   exact hk
 
-theorem storeAvx256_word {s : MachineData} {addr : BitVec 64} {old v : BitVec 256}
-    {R : DataMem → Prop} {checkAlign : Bool}
-    {ret : MachineData → Effects} {post : MachineState → Prop}
-    (halign : checkAlign = true → addr.toNat % 32 = 0)
-    (hmem : s.dmem =⋆ Word256At addr old ⋆ R)
-    (hk : (ret { s with dmem := Mem.storeInt s.dmem addr 32 v.toInt }).All post) :
-    (s.storeAvx addr (w := .W256) v ret checkAlign).All post := by
-  unfold MachineData.storeAvx
-  have hc : (checkAlign && !isAligned AvxWidth.W256.bytes addr) = false := by
-    cases checkAlign
-    · rfl
-    · simp [isAligned, AvxWidth.bytes, halign rfl]
-  rw [hc, ite_eq_right Bool.false_ne_true]
-  simp only [AvxWidth.bytes,
-    Mem.loadInt_sep (Int.toBytes 32 old.toInt) addr 32 R s.dmem hmem (Int.toBytes_length 32 _) (by omega)]
-  rw [Effects.All_require_write_access]
-  exact hk
-
-theorem storeInt128_word {m : DataMem} {addr : BitVec 64} {old v : BitVec 128}
-    {R : DataMem → Prop} (hmem : m =⋆ Word128At addr old ⋆ R) :
-    Mem.storeInt m addr 16 v.toInt =⋆ Word128At addr v ⋆ R :=
-  Mem.storeInt_sep addr 16 (Int.toBytes 16 old.toInt) R m ⟨hmem, Int.toBytes_length 16 _⟩ v.toInt
-
-theorem storeInt256_word {m : DataMem} {addr : BitVec 64} {old v : BitVec 256}
-    {R : DataMem → Prop} (hmem : m =⋆ Word256At addr old ⋆ R) :
-    Mem.storeInt m addr 32 v.toInt =⋆ Word256At addr v ⋆ R :=
-  Mem.storeInt_sep addr 32 (Int.toBytes 32 old.toInt) R m ⟨hmem, Int.toBytes_length 32 _⟩ v.toInt
+private theorem storeInt_word {w : AvxWidth} {m : DataMem} {addr : BitVec 64}
+    {old v : BitVec w.bits} {R : DataMem → Prop}
+    (hmem : m =⋆ Eq ((Int.toBytes w.bytes old.toInt).At addr) ⋆ R) :
+    Mem.storeInt m addr w.bytes v.toInt =⋆ Eq ((Int.toBytes w.bytes v.toInt).At addr) ⋆ R :=
+  Mem.storeInt_sep addr w.bytes (Int.toBytes w.bytes old.toInt) R m
+    ⟨hmem, Int.toBytes_length w.bytes _⟩ v.toInt
 
 theorem step_prefetcht0 {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {a : AddrExpr}
     (hd : prog[k]? = some (.instr (.regular .W64 .W64 (.prefetcht0 a))))
@@ -852,7 +752,7 @@ theorem step_movdqa_r_rip {L : Kraken.Labels} {prog : Program} [WellFormedLayout
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, rip_addr_base_interp hlbl]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx128_word (fun _ => halign) hmem hk
+  exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
 theorem step_movdqa_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {base : Reg64} {off : Int64} {val : BitVec 128} {R : DataMem → Prop}
@@ -868,7 +768,7 @@ theorem step_movdqa_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx128_word (fun _ => halign) hmem hk
+  exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
 theorem step_movdqa_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {base : Reg64}
     {off : Int64} {src : RegMm} {old : BitVec 128} {R : DataMem → Prop}
@@ -886,7 +786,7 @@ theorem step_movdqa_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     MachineData.setAvxLegacy]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact storeAvx128_word (fun _ => halign) hmem (hk _ (storeInt128_word hmem))
+  exact storeAvx_word (w := .W128) (fun _ => halign) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
 theorem step_movdqa_mr_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {base : Reg64}
     {d1 d2 : Int64} {src : RegMm} {old : BitVec 128} {R : DataMem → Prop}
@@ -904,7 +804,7 @@ theorem step_movdqa_mr_add {L : Kraken.Labels} {prog : Program} [WellFormedLayou
     MachineData.setAvxLegacy]
   rw [Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact storeAvx128_word (fun _ => halign) hmem (hk _ (storeInt128_word hmem))
+  exact storeAvx_word (w := .W128) (fun _ => halign) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
 theorem step_movdqa_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
@@ -931,7 +831,7 @@ theorem step_movdqu_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx128_word (fun h => by contradiction) hmem hk
+  exact loadAvx_word (w := .W128) (fun h => by contradiction) hmem hk
 
 theorem step_movdqu_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {base : Reg64}
     {off : Int64} {src : RegMm} {old : BitVec 128} {R : DataMem → Prop}
@@ -948,7 +848,7 @@ theorem step_movdqu_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
     MachineData.setAvxLegacy]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact storeAvx128_word (fun h => by contradiction) hmem (hk _ (storeInt128_word hmem))
+  exact storeAvx_word (w := .W128) (fun h => by contradiction) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
 theorem step_movdqu_mr_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {base : Reg64}
     {d1 d2 : Int64} {src : RegMm} {old : BitVec 128} {R : DataMem → Prop}
@@ -965,7 +865,7 @@ theorem step_movdqu_mr_add {L : Kraken.Labels} {prog : Program} [WellFormedLayou
     MachineData.setAvxLegacy]
   rw [Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact storeAvx128_word (fun h => by contradiction) hmem (hk _ (storeInt128_word hmem))
+  exact storeAvx_word (w := .W128) (fun h => by contradiction) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
 theorem step_movd_r32_xmm {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {src : Reg64}
@@ -1010,7 +910,7 @@ theorem step_movq_xmm_r64 {L : Kraken.Labels} {prog : Program} [WellFormedLayout
   simpa only [Directive.interp, Instr.interp, AvxOperation.interp, MachineData.set,
     MachineData.setReg, Reg64s.set, Width.bits, Effects.All] using hk
 
-theorem step_pxor_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
+private theorem step_pxor_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
       (.pxor (.avx (.xmm dst)) (.avx (.xmm src))))))
     {s : MachineData} {post : @Post MachineState}
@@ -1099,7 +999,7 @@ theorem step_pand_rm_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout 
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx128_word (fun _ => halign) hmem hk
+  exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
 theorem step_pand_r_rip_off {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {lbl : Label} {laddr off : Int64} {val : BitVec 128} {R : DataMem → Prop}
@@ -1118,7 +1018,7 @@ theorem step_pand_r_rip_off {L : Kraken.Labels} {prog : Program} [WellFormedLayo
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, rip_addr_interp hlbl]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx128_word (fun _ => halign) hmem hk
+  exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
 theorem step_pandn_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
@@ -1148,7 +1048,7 @@ theorem step_pandn_rm_add {L : Kraken.Labels} {prog : Program} [WellFormedLayout
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, reg_addr_add_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx128_word (fun _ => halign) hmem hk
+  exact loadAvx_word (w := .W128) (fun _ => halign) hmem hk
 
 theorem step_por_rr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst src : RegMm}
     (hd : prog[k]? = some (.instr (.avx .W64 .W128
@@ -1187,7 +1087,7 @@ theorem step_vmovdqa_r_rip {L : Kraken.Labels} {prog : Program} [WellFormedLayou
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, rip_addr_base_interp hlbl]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx256_word (fun _ => halign) hmem hk
+  exact loadAvx_word (w := .W256) (fun _ => halign) hmem hk
 
 theorem step_vmovdqa_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {base : Reg64} {off : Int64} {val : BitVec 256} {R : DataMem → Prop}
@@ -1203,7 +1103,7 @@ theorem step_vmovdqa_rm {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx256_word (fun _ => halign) hmem hk
+  exact loadAvx_word (w := .W256) (fun _ => halign) hmem hk
 
 theorem step_vmovdqu_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {base : Reg64}
     {off : Int64} {src : RegMm} {old : BitVec 256} {R : DataMem → Prop}
@@ -1220,7 +1120,7 @@ theorem step_vmovdqu_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout p
     MachineData.setAvx]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact storeAvx256_word (fun h => by contradiction) hmem (hk _ (storeInt256_word hmem))
+  exact storeAvx_word (w := .W256) (fun h => by contradiction) hmem (hk _ (storeInt_word (w := .W256) hmem))
 
 theorem step_vmovdqu_xmm_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {base : Reg64}
     {off : Int64} {src : RegMm} {old : BitVec 128} {R : DataMem → Prop}
@@ -1237,7 +1137,7 @@ theorem step_vmovdqu_xmm_mr {L : Kraken.Labels} {prog : Program} [WellFormedLayo
     MachineData.setAvx]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact storeAvx128_word (fun h => by contradiction) hmem (hk _ (storeInt128_word hmem))
+  exact storeAvx_word (w := .W128) (fun h => by contradiction) hmem (hk _ (storeInt_word (w := .W128) hmem))
 
 theorem step_vmovd_r32_xmm {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst : RegMm}
     {src : Reg64}
@@ -1355,7 +1255,7 @@ theorem step_vpand_rrm {L : Kraken.Labels} {prog : Program} [WellFormedLayout pr
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx256_word (fun h => by contradiction) hmem hk
+  exact loadAvx_word (w := .W256) (fun h => by contradiction) hmem hk
 
 theorem step_vpand_xmm_rrm {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {dst s1 : RegMm}
     {base : Reg64} {off : Int64} {val : BitVec 128} {R : DataMem → Prop}
@@ -1371,6 +1271,24 @@ theorem step_vpand_xmm_rrm {L : Kraken.Labels} {prog : Program} [WellFormedLayou
   dsimp only [Directive.interp, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp]
   rw [Effects.All, reg_addr_interp]
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
-  exact loadAvx128_word (fun h => by contradiction) hmem hk
+  exact loadAvx_word (w := .W128) (fun h => by contradiction) hmem hk
+
+scoped macro "store128" k:term "," oldv:term "," off:term "," hdi:ident "," hmem:ident "," hz:ident "," m:ident "," hm:ident : tactic =>
+  `(tactic| (
+    refine step_movdqu_mr (k := $k) rfl (old := $oldv)
+      (by simp only [$hdi:ident, show ($off : Int64).toBitVec = BitVec.ofNat 64 $off from rfl, BitVec.add_zero];
+          ecancel using $hmem)
+      fun $m $hm => ?_
+    dsimp only
+    simp only [$hdi:ident, show ($off : Int64).toBitVec = BitVec.ofNat 64 $off from rfl, BitVec.add_zero, $hz:ident] at $hm:ident))
+
+scoped macro "store256" k:term "," oldv:term "," off:term "," hdi:ident "," hmem:ident "," hz:ident "," m:ident "," hm:ident : tactic =>
+  `(tactic| (
+    refine step_vmovdqu_mr (k := $k) rfl (old := $oldv)
+      (by simp only [$hdi:ident, show ($off : Int64).toBitVec = BitVec.ofNat 64 $off from rfl, BitVec.add_zero];
+          ecancel using $hmem)
+      fun $m $hm => ?_
+    dsimp only
+    simp only [$hdi:ident, show ($off : Int64).toBitVec = BitVec.ofNat 64 $off from rfl, BitVec.add_zero, $hz:ident] at $hm:ident))
 
 end P384.AvxRules

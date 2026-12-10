@@ -38,12 +38,14 @@ private def splitSepOrEmp? (e : Expr) : MetaM (Option (Option (Expr × Expr × E
     return some res
   return splitSepOrEmpPure? (← whnfR e)
 
-private partial def reifyClauses (e : Expr) : MetaM (List Expr) := do
-  match ← splitSepOrEmp? e with
+private partial def reifyClausesWith
+    (split : Expr → MetaM (Option (Option (Expr × Expr × Expr))))
+    (e : Expr) : MetaM (List Expr) := do
+  match ← split e with
   | some none => return []
   | some (some (_, p, q)) =>
-    let ps ← reifyClauses p
-    let qs ← reifyClauses q
+    let ps ← reifyClausesWith split p
+    let qs ← reifyClausesWith split q
     return ps ++ qs
   | none => return [← instantiateMVars e]
 
@@ -332,9 +334,15 @@ private def solveSepEq (lhs rhs : Expr) : MetaM (Option Expr) := do
     return some (← mkEqRefl lhs)
   if lhs.hasExprMVar || rhs.hasExprMVar then
     let predType ← inferType lhs
-    let lhsClauses ← reifyClauses lhs
-    let rhsClauses ← reifyClauses rhs
-    unless ← cancelClauses predType lhsClauses rhsClauses do return none
+    let ok ← commitWhen do
+      cancelClauses predType
+        (← reifyClausesWith splitSepOrEmpSyntactic? lhs)
+        (← reifyClausesWith splitSepOrEmpSyntactic? rhs)
+    unless ok do
+      let ok' ← cancelClauses predType
+        (← reifyClausesWith splitSepOrEmp? lhs)
+        (← reifyClausesWith splitSepOrEmp? rhs)
+      unless ok' do return none
   proveSeqEq lhs rhs
 
 private def solveFromHypothesis (target : Expr) (localDecl : LocalDecl) : MetaM (Option Expr) :=
