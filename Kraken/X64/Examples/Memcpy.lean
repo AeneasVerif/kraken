@@ -4,7 +4,7 @@ import Kraken.SeparationTactics
 import Kraken.Tactics
 import Kraken.X64.Parser
 import Kraken.X64.Sep
-public import Kraken.X64.ProcSpec
+public import Kraken.X64.OmniSemantics
 public import Kraken.X64.SysV
 
 /-!
@@ -45,13 +45,6 @@ done:
   ret
 ⸩
 
-abbrev lbl [WellFormedLayout memcpy] (l : String) : Int64 :=
-  @Labels.label! memcpy.toExecutable.labels l
-
-private theorem lbl_memcpy [WellFormedLayout memcpy] :
-    lbl "memcpy" = memcpy.toExecutable.addrOf 0 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
 private theorem byte_roundtrip (b : UInt8) :
     Int.toBytes 1 (BitVec.ofInt 8 (Int.ofBytes [b])).toInt = [b] := by
   have h := UInt8.toBytes_ofBytes [b] (Nat.le_refl 1)
@@ -74,7 +67,7 @@ private theorem sep_cons (b : UInt8) (bs : List UInt8) (p : BitVec 64)
   simpa [Nat.add_comm] using Mem.At_append_sep [b] bs p (by simp; omega)
 
 /-- Symbolic execution of one iteration of `memcpy`'s loop body (`loop:` through `jnz loop`). -/
-private theorem memcpy_step [layout : WellFormedLayout memcpy] (s : MachineData)
+private theorem memcpy_step [WellFormedLayout memcpy] (s : MachineData)
     (b0 d0 : UInt8) (R_src R_dst : Mem 64 → Prop)
     (h_src : s.dmem =⋆ Eq ([b0].At s.regs.rsi.toBitVec) ⋆ R_src)
     (h_dst : s.dmem =⋆ Eq ([d0].At s.regs.rdi.toBitVec) ⋆ R_dst) :
@@ -142,10 +135,10 @@ private structure LoopGhost where
   src : List UInt8
   frame : Mem 64 → Prop
 
-theorem memcpy_correct [layout : WellFormedLayout memcpy]
+theorem memcpy_correct [WellFormedLayout memcpy]
     (dst_ptr src_ptr : BitVec 64) (dst src : List UInt8) (n : Nat)
     (R : Mem 64 → Prop) (ra : Int64) :
-    memcpy.toExecutable.ProcSpec (lbl "memcpy") ra
+    CallSpec memcpy "memcpy" ra
       (fun t =>
         SysV.Call 0 (Eq (dst.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t ∧
         t.regs.rdi.toBitVec = dst_ptr ∧
@@ -155,7 +148,7 @@ theorem memcpy_correct [layout : WellFormedLayout memcpy]
       (fun t s =>
         SysV.Ret 0 (Eq (src.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t s ∧
         SysV.RetU64 s dst_ptr) := by
-  rw [lbl_memcpy]
+  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   rintro t ⟨⟨_, hdf, hmem⟩, h_rdi, h_rsi, h_rdx, h_dst_len, h_src_len⟩
   simp only [Owned.zero, emp_sep] at hmem
   let frame₀ : Mem 64 → Prop := RetCell ra t.regs.rsp.toBitVec ⋆ R

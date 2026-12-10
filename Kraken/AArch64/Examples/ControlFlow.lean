@@ -18,11 +18,9 @@ start:
   cbnz x0, start
   mov x1, #42⸩
 
-theorem cbnzNotTaken_correct [layout : WellFormedLayout cbnzNotTaken] (s : MachineData) :
-    Eventually (step1 cbnzNotTaken.toExecutable)
-      (fun s' =>
-        s'.pc = cbnzNotTaken.toExecutable.addrOf cbnzNotTaken.length ∧ s'.data.regs.X1 = 42)
-      ⟨s, layout.start⟩ := by
+theorem cbnzNotTaken_correct [WellFormedLayout cbnzNotTaken] :
+    FragmentSpec cbnzNotTaken (fun _ => True) fun _ s' => s'.regs.X1 = 42 := by
+  intro s _
   kprologue cbnzNotTaken with s
   sym => kstep; tactic =>
   rw [ite_eq_right_iff.mpr (by grind)]
@@ -36,10 +34,9 @@ loop:
   cbnz x0, loop
   mov x1, #42⸩
 
-theorem cbnzTaken_correct [layout : WellFormedLayout cbnzTaken] (s : MachineData) :
-    Eventually (step1 cbnzTaken.toExecutable)
-      (fun s' => s'.pc = cbnzTaken.toExecutable.addrOf cbnzTaken.length ∧ s'.data.regs.X1 = 42)
-      ⟨s, layout.start⟩ := by
+theorem cbnzTaken_correct [WellFormedLayout cbnzTaken] :
+    FragmentSpec cbnzTaken (fun _ => True) fun _ s' => s'.regs.X1 = 42 := by
+  intro s _
   kprologue cbnzTaken with s
   sym => kstep; tactic =>
   rw [ite_eq_left_iff.mpr (by grind)]
