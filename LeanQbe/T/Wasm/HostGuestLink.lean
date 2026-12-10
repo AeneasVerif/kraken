@@ -127,6 +127,7 @@ private theorem expr_callsOk_mono {allowed₁ allowed₂ : List SigEntry} {exits
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     e.callsOk allowed₁ exits → e.callsOk allowed₂ exits
   | .let_ _ k, h => expr_callsOk_mono hsub (k (Tup.units _)) h
+  | .roAddr _ k, h => expr_callsOk_mono hsub (k ()) h
   | .load _ _ k, h => expr_callsOk_mono hsub (k ()) h
   | .store _ _ k, h => expr_callsOk_mono hsub k h
   | .call _ _ k, h => ⟨hsub _ h.1, expr_callsOk_mono hsub (k (Tup.units _)) h.2⟩
@@ -179,7 +180,7 @@ theorem wasmSandboxEnv_le_semChunks_gen {T : Target} {lt : LegalTarget}
       obtain ⟨cc, rfl⟩ := hacyc c List.mem_cons_self
       dsimp only [checkChunksCalls, Chunk.callsOk] at hcalls
       simp only [Bool.and_eq_true] at hcalls
-      let M : Module := ⟨cc.fs, externsOfSigs extSigs, []⟩
+      let M : Module := ⟨cc.fs, externsOfSigs extSigs, [], []⟩
       have hMacyc : M.checkAcyclic = true := hcalls.1
       have hsccW := lowerModule_moduleSccOk hv haux (fun _ _ _ _ _ _ _ => False)
       have hMscc : ModuleSccOk wasmLexRecIdx (WasmSandboxLexEnv wm) Γ₀ false M := by

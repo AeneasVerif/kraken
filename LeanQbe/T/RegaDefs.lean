@@ -246,6 +246,7 @@ mutual
 def exprUsesYmm {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ (ts := ts) op k =>
     tysHasYmm op.sig || tysHasYmm ts || exprUsesYmm (k (Tup.units ts))
+  | .roAddr _ k => exprUsesYmm (k ())
   | .load t _ k => tyIsYmm t || exprUsesYmm (k ())
   | .store (t := t) _ _ k => tyIsYmm t || exprUsesYmm k
   | .call _ (as := as) (bs := bs) _ k =>

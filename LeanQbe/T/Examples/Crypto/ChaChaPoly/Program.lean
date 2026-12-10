@@ -686,6 +686,6 @@ def chaChaPolyFns : List Fn :=
   , aeadSealFn
   , aeadOpenFn ]
 
-def chaChaPolyMod : Module := ⟨chaChaPolyFns, [], []⟩
+def chaChaPolyMod : Module := ⟨chaChaPolyFns, [], [], []⟩
 
 end LeanQbe.T.Examples.Crypto.ChaChaPoly

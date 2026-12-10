@@ -1042,6 +1042,9 @@ private theorem validateCrossTail_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List
       | emit _ hw =>
         exact ih _ _ (PValShapeEq.append_tup hG (pRelG_shape_trel (hw _ _))) hD
           (next + ts.length) F
+  | roAddr _ _ ih =>
+    intro hG hD next F
+    exact ih _ _ (PValShapeEq.cons_of hG (pValShapeEq_freshOne i64 _ _ next)) hD (next + 1) F
   | load t _ _ ih =>
     intro hG hD next F
     exact ih _ _ (PValShapeEq.cons_of hG (pValShapeEq_freshOne t _ _ next)) hD (next + 1) F
@@ -1136,8 +1139,8 @@ public theorem validateCrossInlineHead_eq {V₁ V₂ : Ty → Type} {L₁ L₂ :
         cases b with
         | true => exact validateCrossTail_eq ht hG hD next F
         | false => exact validateCrossTail_eq he hG hD next F
-    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _ | exit _ _
-    | hlt => rfl
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
+    | exit _ _ | hlt => rfl
 
 /-- Label relation sufficient for `validateCrossPlan` equivalence. -/
 @[expose] public def CrossLabelSim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -1340,6 +1343,12 @@ private theorem validateCrossPlan_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List
         | emit _ hw =>
           exact ih _ _ (PValShapeEq.append_tup hG (pRelG_shape_trel (hw _ _))) hD
             (next + ts.length) F pk
+    | _ => rfl
+  | roAddr _ _ ih =>
+    intro hG hD next F plan
+    cases plan with
+    | node1 pk =>
+      exact ih _ _ (PValShapeEq.cons_of hG (pValShapeEq_freshOne i64 _ _ next)) hD (next + 1) F pk
     | _ => rfl
   | load t _ _ ih =>
     intro hG hD next F plan
@@ -1741,6 +1750,12 @@ private theorem rewriteCrossTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
         exact ih _ _ (hG'.append_tup (optPRelG_of_trel_lift hw'))
           (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
           (next + ts.length) F
+  | roAddr sym _ ih =>
+    intro G' D' hG hD next F
+    exact .roAddr sym fun v₁ v₂ =>
+      ih _ _ ((hG.weaken (fun _ hq => List.mem_cons_of_mem _ hq)).cons
+          ⟨by rw [fresh_out, fresh_out]; exact .var List.mem_cons_self, rfl⟩)
+        (hD.weaken (fun _ hq => List.mem_cons_of_mem _ hq) (fun _ hq => hq)) (next + 1) F
   | load t ha _ ih =>
     intro G' D' hG hD next F
     have hra := argRel_liftOptCtx_iff.1 (argRel_pRel (pRelG_of_opt hG) ha).1
@@ -1894,8 +1909,8 @@ private theorem rewriteCrossInlineHead_wf {V₁ V₂ : Ty → Type} {L₁ L₂ :
         cases b with
         | true => exact rewriteCrossTail_wf ht hG hD next F
         | false => exact rewriteCrossTail_wf he hG hD next F
-    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _ | exit _ _
-    | hlt => exact .hlt
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
+    | exit _ _ | hlt => exact .hlt
 
 private theorem attachCrossInlines_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (PVal (CTOptV V₁)) (PVal (CTOptV V₂))}
@@ -2127,6 +2142,15 @@ private theorem rewriteCrossPlan_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
           exact ih _ _ (hG'.append_tup (optPRelG_of_trel_lift hw'))
             (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
             (next + ts.length) F pk
+    | _ => exact .hlt
+  | roAddr sym _ ih =>
+    intro G' D' hG hD next F plan
+    cases plan with
+    | node1 pk =>
+      exact .roAddr sym fun v₁ v₂ =>
+        ih _ _ ((hG.weaken (fun _ hq => List.mem_cons_of_mem _ hq)).cons
+            ⟨by rw [fresh_out, fresh_out]; exact .var List.mem_cons_self, rfl⟩)
+          (hD.weaken (fun _ hq => List.mem_cons_of_mem _ hq) (fun _ hq => hq)) (next + 1) F pk
     | _ => exact .hlt
   | load t ha _ ih =>
     intro G' D' hG hD next F plan

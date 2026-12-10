@@ -236,6 +236,8 @@ def canon {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
   | .let_ (ts := ts) op k =>
     let step := op.canonLet next
     .let_ step.op fun xs => canon (next + ts.length) (k (step.wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => canon (next + 1) (k (CanonVal.fresh p next))
   | .load t a k =>
     .load t a.cnout fun v => canon (next + 1) (k (CanonVal.fresh v next))
   | .store v a k =>

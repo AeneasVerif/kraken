@@ -226,6 +226,9 @@ def tflatToExpr (rs : List Ty) : TFlat rs → Lean.Expr
   | .let_ (ts := ts) op k =>
     mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.let_) (listTyToExpr rs) (listTyToExpr ts)
       (opKToExpr op) (tflatToExpr rs k)
+  | .roAddr sym k =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) (listTyToExpr rs) (Lean.toExpr sym)
+      (tflatToExpr rs k)
   | .load t a k =>
     mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.load) (listTyToExpr rs) (tyToExpr t)
       (argKToExpr i64 a) (tflatToExpr rs k)
@@ -344,8 +347,9 @@ open InlineMeta
 
 def matModExpr (fnConsts : List Lean.Expr) (m : MatModData) : Lean.Expr :=
   let fnsE := mkListLit .one (Lean.mkConst ``LeanQbe.T.Fn) fnConsts
-  mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk) fnsE
+  mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk) fnsE
     (listExternToExpr m.externs) (listSymToExpr m.exits)
+    (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
 
 
 end

@@ -43,6 +43,7 @@ public theorem interpFlat_frame {M : Module} :
       dsimp only [interpFlat] at hrun ⊢
       peel1 hrun => _ hev
       exact interpFlat_frame hdj hrun
+    | roAddr _ _ => dsimp only [interpFlat] at hrun; cases hrun
     | load t a _ =>
       dsimp only [interpFlat] at hrun ⊢
       peel1 hrun => _ ha
@@ -192,6 +193,7 @@ public theorem interpFlat_mono_mod {M₁ M₂ : Module}
     cases tf with
     | let_ op _ =>
       dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ hev; exact interpFlat_mono_mod hsub hrun
+    | roAddr _ _ => dsimp only [interpFlat] at hrun; cases hrun
     | load t a _ =>
       dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ ha; peel1 hrun => _ hl
       exact interpFlat_mono_mod hsub hrun

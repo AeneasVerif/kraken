@@ -289,6 +289,9 @@ private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
           (lvlMatch_pushTupV hvs xs) hls m w').2
         rw [pushTup_length xs vs] at hk
         exact hk hw'
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _
+    rfl
   | load t ha _ ih =>
     intro vs ls hvs hls m w
     have hda := denoteArg_idxArg' hvs ha
@@ -515,6 +518,7 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
       exact hS₁.let_mono op.code _ w₁ _ _ (fun w₁' hw₁' =>
         hS₂.let_mono op.code _ w₂ _ _ (fun w₂' hw₂' =>
           denote_conj_prod hS₁ hS₂ hQ hX k (pushTup r vs) hls m w₁' w₂' hw₁' hw₂') hr₂) hr₁
+  | .roAddr _ _, _, _, _, _, _, _, _, _, h₁, h₂ => ⟨h₁, h₂⟩
   | .load t a k, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArg vs a <;> simp only [hda] at h₁ h₂ ⊢

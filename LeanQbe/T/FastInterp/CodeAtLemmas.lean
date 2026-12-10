@@ -361,6 +361,7 @@ theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
     dsimp only [emit, size]
     rw [List.length_append, emitOp_length, emit_length _ (ctx.pushDepth _) k]
     rfl
+  | .roAddr _ _ => rfl
   | .load t a k => by
     dsimp only [emit, size]
     rw [List.length_append, emitLoad_length, emit_length _ (ctx.pushDepth 1) k]
@@ -419,6 +420,7 @@ end
 theorem size_pos (dctx : DepthCtx) {rs : List Ty} : (tf : TFlat rs) → 0 < size dctx tf
   | .let_ (ts := ts) _ k => by
     dsimp only [size]; have := size_pos (dctx.pushDepth ts.length) k; omega
+  | .roAddr _ _ => by dsimp only [size]; omega
   | .load _ _ _ => by dsimp only [size]; omega
   | .store _ _ _ => by dsimp only [size]; omega
   | .call _ _ _ _ => by dsimp only [size]; omega

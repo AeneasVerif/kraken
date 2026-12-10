@@ -153,7 +153,7 @@ meta section
 
 mutual
 private def tflatCalleesAux {rs : List Ty} : TFlat rs → List SigEntry → List SigEntry
-  | .let_ _ k, cs | .load _ _ k, cs | .store _ _ k, cs => tflatCalleesAux k cs
+  | .let_ _ k, cs | .roAddr _ k, cs | .load _ _ k, cs | .store _ _ k, cs => tflatCalleesAux k cs
   | .call f (as := as) bs _ k, cs =>
       tflatCalleesAux k (addCalleeEntry (f, as, bs) cs)
   | .callTable tbl (as := as) bs _ _ k, cs =>
@@ -170,7 +170,8 @@ end
 
 mutual
 private def tflatExitsOk (exits : List Sym) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k =>
       tflatExitsOk exits k
   | .jnz _ t e => tflatExitsOk exits t && tflatExitsOk exits e
   | .jump _ _ | .ret _ | .hlt => true

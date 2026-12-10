@@ -59,7 +59,7 @@ def fe51CarryLimbsFn : Fn :=
 
 def fe51NativeMod : Module :=
   ⟨[fe51MulFn, fe51SqrFn, fe51AddFn, fe51SubFn, fe51CarryFn,
-    fe51MulLimbsFn, fe51SqrLimbsFn, fe51AddLimbsFn, fe51SubLimbsFn, fe51CarryLimbsFn], [], []⟩
+    fe51MulLimbsFn, fe51SqrLimbsFn, fe51AddLimbsFn, fe51SubLimbsFn, fe51CarryLimbsFn], [], [], []⟩
 
 /-! ## 2. Byte-Buffer ABIs, Domains, Postconditions & Environment Specs -/
 

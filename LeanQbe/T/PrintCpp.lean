@@ -531,6 +531,7 @@ mutual
       let s := ppOpCode op.code outs op.args
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
+    | .roAddr _ _ => pure "  TQBE_HLT();\n"
     | .load t a k => do
       let out ← freshVar t
       let s := s!"  {out} = ::tqbe::load<{ppTy t}>(mem, {ppArg a});\n"

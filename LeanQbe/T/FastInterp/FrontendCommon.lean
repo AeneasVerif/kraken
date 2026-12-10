@@ -87,6 +87,7 @@ mutual
 /-- Supported `TFlat` term predicate against module signature table `sigs`. -/
 def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeFiSupported op.code && tflatFiSupported sigs k
+  | .roAddr _ _ => false
   | .load t _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .call f (as := as) bs _ k =>
@@ -277,7 +278,7 @@ mutual
 /-- Collect all `(tbl, as, bs)` call-table sites in `tf` (deduplicated, preserving order). -/
 def collectTFlatCallTables {rs : List Ty} (acc : List CallTableKey) :
     TFlat rs → List CallTableKey
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
     collectTFlatCallTables acc k
   | .callTable tbl (as := as) bs _ _ k =>
     let key : CallTableKey := (tbl, as, bs)
@@ -344,6 +345,7 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
   | .let_ op k =>
     if opCodeFiSupported op.code then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported OpCode")
+  | .roAddr _ _ => .error (.unsupportedConstruct fnName "roAddr not supported")
   | .load t _ k =>
     if tyFiMemSupported t then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported load type")
@@ -441,7 +443,7 @@ def reifyCheckFns (sigs : List SigEntry) : List Fn → Except CompileError (List
 mutual
 /-- Check that `tf` contains no `.callTable` instructions (used by backends without `callTable`). -/
 def tflatNoCallTable {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatNoCallTable k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatNoCallTable k
   | .callTable _ _ _ _ _ => false
   | .jnz _ t e => tflatNoCallTable t && tflatNoCallTable e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true

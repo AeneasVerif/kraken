@@ -104,6 +104,7 @@ mutual
     Expr (fun _ => Unit) (fun _ => Unit) rs →
     List SigEntry → List Sym → List SigEntry × List Sym
   | .let_ (ts := ts) _ k, cs, xs => Expr.extAux (k (Tup.units ts)) cs xs
+  | .roAddr _ k, cs, xs => Expr.extAux (k ()) cs xs
   | .load _ _ k, cs, xs => Expr.extAux (k ()) cs xs
   | .store _ _ k, cs, xs => Expr.extAux k cs xs
   | .call g (as := as) (bs := bs) _ k, cs, xs =>
@@ -591,6 +592,7 @@ mutual
 @[expose] def Expr.tablesAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List CallTable → List CallTable
   | .let_ (ts := ts) _ k, acc => Expr.tablesAux (k (Tup.units ts)) acc
+  | .roAddr _ k, acc => Expr.tablesAux (k ()) acc
   | .load _ _ k, acc => Expr.tablesAux (k ()) acc
   | .store _ _ k, acc => Expr.tablesAux k acc
   | .call _ (bs := bs) _ k, acc => Expr.tablesAux (k (Tup.units bs)) acc

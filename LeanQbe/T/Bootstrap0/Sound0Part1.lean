@@ -384,6 +384,7 @@ mutual
 /-- Decidable check that all de Bruijn var/label indices fit in `UInt32` (for `Bridge0`). -/
 @[expose] def tflatIdxLtU32 {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => argsIdxLtU32 op.args && tflatIdxLtU32 k
+  | .roAddr _ k => tflatIdxLtU32 k
   | .load _ a k => argIdxLtU32 a && tflatIdxLtU32 k
   | .store v a k => argIdxLtU32 v && argIdxLtU32 a && tflatIdxLtU32 k
   | .call _ _ args k => argsIdxLtU32 args && tflatIdxLtU32 k
@@ -1061,6 +1062,7 @@ theorem bridge_tflatToTFlat0_wp_aux {tbl : List (Sym × Sym0)} {Γ : Env}
                 subst hty
                 rw [wp0_store, hev1, hev2]
                 exact ⟨hwp.1, bridge_tflatToTFlat0_wp_aux hsym k k0 hk0 hi.2 _ _ Q X _ hwp.2⟩
+  | .roAddr .. => dsimp only [tflatToTFlat0] at htf; cases htf
   | .callTable .. => dsimp only [tflatToTFlat0] at htf; cases htf
   | .call f (as := as) bs args k =>
     dsimp only [tflatToTFlat0, tflatIdxLtU32] at htf hi

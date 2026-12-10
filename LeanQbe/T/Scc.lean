@@ -32,6 +32,7 @@ mutual
 def Expr.calleesAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List SigEntry → List SigEntry
   | .let_ (ts := ts) _ k, cs => Expr.calleesAux (k (Tup.units ts)) cs
+  | .roAddr _ k, cs => Expr.calleesAux (k ()) cs
   | .load _ _ k, cs => Expr.calleesAux (k ()) cs
   | .store _ _ k, cs => Expr.calleesAux k cs
   | .call f (as := as) (bs := bs) _ k, cs =>

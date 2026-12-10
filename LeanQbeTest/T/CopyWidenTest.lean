@@ -224,7 +224,8 @@ def nonCopyArithLoop : Func [i64, i64, i64] [i64] := fun _ _ (dst, src, n, ()) =
 
 mutual
 private def countLoadTy {rs : List Ty} (ty : Ty) : TFlat rs → Nat
-  | .let_ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => countLoadTy ty k
+  | .let_ _ k | .roAddr _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+      countLoadTy ty k
   | .load t _ k => (if t == ty then 1 else 0) + countLoadTy ty k
   | .jnz _ t e => countLoadTy ty t + countLoadTy ty e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
@@ -237,7 +238,8 @@ end
 
 mutual
 private def countStoreTy {rs : List Ty} (ty : Ty) : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => countStoreTy ty k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+      countStoreTy ty k
   | .store (t := t) _ _ k => (if t == ty then 1 else 0) + countStoreTy ty k
   | .jnz _ t e => countStoreTy ty t + countStoreTy ty e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0

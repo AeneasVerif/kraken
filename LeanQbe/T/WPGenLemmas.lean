@@ -128,6 +128,8 @@ theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
     refine OpCode.wp_mono code _ ?_ hw
     intro vs hs
     exact hS.let_mono code _ w _ _ (fun _ => ih vs vs (hG.append vs) hD m _) hs
+  | roAddr _ _ _ =>
+    intro _ _ _ _ hw; exact hw
   | load t ha _ ih =>
     intro hG hD m w ⟨v, hv, hs⟩
     simp only [wpGen]
@@ -367,6 +369,8 @@ theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [← trel_vals hG hargs]
     exact ⟨OpCode.wp_mono code _ fun vs hw => (ih vs vs (hG.append vs) hD m).mp hw,
            OpCode.wp_mono code _ fun vs hw => (ih vs vs (hG.append vs) hD m).mpr hw⟩
+  | roAddr _ _ _ =>
+    intro _ _ _; exact Iff.rfl
   | load t ha _ ih =>
     intro hG hD m
     simp only [wp, wpGen, ObsSem.plain]
@@ -505,6 +509,8 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
     refine OpCode.wp_mono code _ (fun vs hvs => ?_) hw
     exact hF.mono.let_mono code _ w _ _ (fun w' hw' => ih vs vs (hG.append vs) hD m w' hw' hvs)
       (hF.let_frame code _ w hwR)
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro hG hD m w hwR ⟨v, hv, hk⟩
     simp only [wpGen]

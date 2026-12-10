@@ -385,6 +385,9 @@ theorem canon_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       have hstep := OpRel.canonLet_wp hG b hargs hw
       dsimp only [canon, wp]
       exact Op.wp_mono (fun ys ⟨hk2, hG'⟩ => ih _ ys hD (b + ts.length) hG' m hk2) hstep
+  | roAddr _ _ _ =>
+    intro _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro hD b hG m hw
     dsimp only [wp, canon] at hw ⊢
@@ -755,6 +758,9 @@ theorem canon_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : 
       have hG' : CanonRelG (Tup.zip xs₁ xs₂ ++ G') G :=
         hG.weaken fun _ hq => List.mem_append_right _ hq
       exact ih _ _ (hG'.append_tup (hrel.wrap xs₁ xs₂)) (b + ts.length)
+  | roAddr sym _ ih =>
+    intro G' hG b
+    exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
   | load t ha _ ih =>
     intro G' hG b
     exact .load t (ha.cnout hG) fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)

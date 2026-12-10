@@ -23,6 +23,9 @@ private inductive ExprSupports (target : LegalTarget) (allowTables : Bool) :
     target.supportsOpCode op.code = true →
     (∀ xs, ExprSupports target allowTables (k xs)) →
     ExprSupports target allowTables (.let_ op k)
+  | roAddr {rs : List Ty} (sym : Sym) (k : Val i64 → Expr Val Cont rs) :
+    (∀ p, ExprSupports target allowTables (k p)) →
+    ExprSupports target allowTables (.roAddr sym k)
   | load {rs : List Ty} (t : Ty) (a : Arg Val i64) (k : Val t → Expr Val Cont rs) :
     target.supportsTy t = true → t.bytes ≤ 2 ^ 64 →
     (∀ v, ExprSupports target allowTables (k v)) →
@@ -102,6 +105,13 @@ private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTab
         ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
       exact ExprSupports.let_ _ k₂ hs.1 fun xs =>
         ih (Tup.levels ts nv) xs (nv + ts.length) nl (by simpa using hs.2)
+  | @roAddr G D sym k₁ k₂ hk ih =>
+    intro nv nl hs
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true] at hs <;>
+      exact ExprSupports.roAddr sym k₂ fun p =>
+        ih nv p (nv + 1) nl (by simpa using hs)
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro nv nl hs
     cases allowTables <;>
@@ -238,6 +248,9 @@ private theorem legalExpr_wp (target : LegalTarget) (allowTables : Bool)
     cases hSupp with | let_ _ _ hs_op hs_k =>
     refine legalOp_wp target hv hG hop hs_op hwp fun r lr hrel hr => ?_
     exact ih r lr (CGoodWp.pushTRel target hG hrel) hD (hs_k r) hr
+  | @roAddr G D sym k₁ k₂ hk ih =>
+    intro _ _ _ _ _ _ hwp
+    exact False.elim hwp
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro hG hD hSupp Q X m hwp
     rw [wp_load] at hwp

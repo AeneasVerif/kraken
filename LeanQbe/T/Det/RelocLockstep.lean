@@ -340,6 +340,7 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
         · obtain ⟨_, henv'⟩ := checkOp_sound hg henv op hcop hop1 hop2
           exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm hchk h1 hne2
         · cases hchk
+      | roAddr _ _ => cases hchk
       | load t a k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk

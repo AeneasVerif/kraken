@@ -77,6 +77,11 @@ private theorem peekFlagsExpr_denote_eq {rs : List Ty}
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args ha]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       rw [ih (nk + ts.length) k (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk]
+    | roAddr _ k =>
+      have hk := wf_roAddr hwf
+      simp only [denote]
+      dsimp only [peekFlagsExpr, peekFlagsFlat]
+      exact ih (nk + 1) k (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk
     | load t a k =>
       have ⟨ha, hk⟩ := wf_load hwf
       simp only [denote]
@@ -159,7 +164,7 @@ private theorem foldFlatAux_both :
       TrieCtxMatch inD inE vs → tb.wfCheck Γ Δ = true →
       toTBlocks (foldB outD (denoteB (FVal K) KL tb vs ls)) outD ls.length =
         foldFlatRunB tb inD inE outD) := by
-  refine klSim_mutual ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine klSim_mutual ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro rs ts Γ Δ vs ls inD outD inE _ op k hΓ _ _ hm hwf ih
     have ⟨ha, hk⟩ := wf_let hwf
     simp only [denote]
@@ -182,6 +187,13 @@ private theorem foldFlatAux_both :
         simp only [toTFlat]
         exact congrArg (TFlat.let_ _)
           (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
+  · intro rs Γ Δ vs ls inD outD inE _ sym k hΓ _ _ hm hwf ih
+    have hk := wf_roAddr hwf
+    simp only [denote]
+    rw [foldFlatRun.eq_def, fold.eq_def]
+    simp only [toTFlat]
+    exact congrArg (TFlat.roAddr sym)
+      (ih () (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk)
   · intro rs Γ Δ vs ls inD outD inE _ t a k hΓ _ _ hm hwf ih
     have ⟨ha, hk⟩ := wf_load hwf
     simp only [denote]
@@ -346,6 +358,7 @@ private abbrev copySpec : SweepSim copySweep where
   exit_p _ _ _ _ := by rw [copy.eq_def]; simp only [copySweep, tupCOut_eq]
   jump_p _ _ _ _ := by rw [copy.eq_def]; simp only [copySweep, tupCOut_eq]
   store_p _ _ _ _ _ := by rw [copy.eq_def]; rfl
+  roAddr_p _ _ _ _ := by rw [copy.eq_def]
   load_p _ _ _ _ _ := by rw [copy.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [copy.eq_def]
   callTable_p _ _ _ _ _ _ := by rw [copy.eq_def]; rfl
@@ -423,6 +436,7 @@ private abbrev canonSpec : SweepSim canonSweep where
   exit_p _ _ _ _ := by rw [canon.eq_def]; simp only [canonSweep, tupCnOut_eq]
   jump_p _ _ _ _ := by rw [canon.eq_def]; simp only [canonSweep, tupCnOut_eq]
   store_p _ _ _ _ _ := by rw [canon.eq_def]; rfl
+  roAddr_p _ _ _ _ := by rw [canon.eq_def]
   load_p _ _ _ _ _ := by rw [canon.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [canon.eq_def]
   callTable_p _ _ _ _ _ _ := by rw [canon.eq_def]; rfl
@@ -513,6 +527,7 @@ private abbrev gvnSpec : SweepSim gvnSweep where
   exit_p _ _ _ _ := by rw [gvn.eq_def]; simp only [gvnSweep, tupGOut_eq]
   jump_p _ _ _ _ := by rw [gvn.eq_def]; simp only [gvnSweep, tupGOut_eq]
   store_p _ _ _ _ _ := by rw [gvn.eq_def]; rfl
+  roAddr_p _ _ _ _ := by rw [gvn.eq_def]
   load_p _ _ _ _ _ := by rw [gvn.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [gvn.eq_def]
   callTable_p _ _ _ _ _ _ := by rw [gvn.eq_def]; rfl

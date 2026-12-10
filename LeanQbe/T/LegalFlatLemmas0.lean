@@ -376,6 +376,16 @@ theorem expr_let_gen_heq {V : Ty → Type} {L : List Ty → Type}
   subst this
   exact HEq.rfl
 
+theorem expr_roAddr_heq {V : Ty → Type} {L : List Ty → Type}
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (sym : Sym)
+    {k₁ : V i64 → Expr V L rs₁} {k₂ : V i64 → Expr V L rs₂}
+    (hk : ∀ v₁ v₂, v₁ = v₂ → HEq (k₁ v₁) (k₂ v₂)) :
+    HEq (Expr.roAddr sym k₁) (Expr.roAddr sym k₂) := by
+  subst hrs
+  have : k₁ = k₂ := funext fun v => eq_of_heq (hk v v rfl)
+  subst this
+  exact HEq.rfl
+
 theorem expr_load_heq {V : Ty → Type} {L : List Ty → Type}
     {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) {t₁ t₂ : Ty} (ht : t₁ = t₂)
     {a₁ a₂ : Arg V i64} (ha : a₁ = a₂)

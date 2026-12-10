@@ -95,7 +95,7 @@ def mrSpecGcdQbeFn : Fn :=
   compileParsedFn [] mrSpecGcdParsed
 
 /-- Compiled QBE `Module` for `mrSpecGcd`. -/
-def mrSpecGcdMod : Module := ⟨[mrSpecGcdQbeFn], [], []⟩
+def mrSpecGcdMod : Module := ⟨[mrSpecGcdQbeFn], [], [], []⟩
 
 /-- QBE environment contract for `"mr_spec_gcd"`: computes `Nat.gcd a.toNat b.toNat` without
 modifying memory. -/

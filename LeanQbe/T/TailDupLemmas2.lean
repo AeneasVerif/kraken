@@ -377,6 +377,9 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           ih (toArgTup r) r (hkk (Tup.units _) (toArgTup r)) pk hval
             (ctx_val_append (toArgTup_zip_val r) hG) hDk hD m) hw2
     | _ => dsimp only [validatePlan] at hval; cases hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ hw2
+    exact False.elim hw2
   | load t ha _ ih =>
     intro Gk Dk ek hwk plan hval hG hDk hD m ⟨v, hv, hw2⟩
     rcases hwk.rhs_load with ⟨_, kk, rfl, _, hkk⟩

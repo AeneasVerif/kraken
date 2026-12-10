@@ -303,7 +303,7 @@ theorem chacha20Block_wf : Func.Wf chacha20Block := by
 
 /-! ## `Module`, `Env`, and `ModuleOk` bundle -/
 
-def chacha20Module : Module := ⟨[chacha20Fn], [], []⟩
+def chacha20Module : Module := ⟨[chacha20Fn], [], [], []⟩
 
 def chacha20Env : Env
   | "chacha20Block", [.bits 64, .bits 64], [] => chacha20BlockSpec

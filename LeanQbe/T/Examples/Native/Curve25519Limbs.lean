@@ -72,7 +72,7 @@ canonical field range `< 2^255 - 19` before calling `callee(out, pa, pb)`. -/
 
 @[expose] public def curve25519Mod : Module :=
   ⟨[mul4x4Fn, addMod25519Fn, subMod25519Fn,
-    mul4x4LimbsFn, addMod25519LimbsFn, subMod25519LimbsFn], [], []⟩
+    mul4x4LimbsFn, addMod25519LimbsFn, subMod25519LimbsFn], [], [], []⟩
 
 /-! ## 2. Byte-Buffer ABI, Domain, and `Nat`-Level Postconditions -/
 

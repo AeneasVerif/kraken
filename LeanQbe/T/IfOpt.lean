@@ -644,6 +644,7 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
     Nat → Nat → {rs : List Ty} → Expr (IVal V) (JLabel L) rs → Bool
   | 0, _, _, _ => false
   | fuel + 1, bId, _, .let_ (ts := ts) _ k => noTagJump fuel bId (k (dummyIVals ts 0))
+  | fuel + 1, bId, _, .roAddr _ k => noTagJump fuel bId (k (.imm default, .var 0))
   | fuel + 1, bId, _, .load _ _ k => noTagJump fuel bId (k (.imm default, .var 0))
   | fuel + 1, bId, _, .store _ _ k => noTagJump fuel bId k
   | fuel + 1, bId, _, .call _ (bs := bs) _ k => noTagJump fuel bId (k (dummyIVals bs 0))
@@ -659,6 +660,7 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
     Nat → {rs : List Ty} → Expr (IVal V) (JLabel L) rs → Bool
   | 0, _, _ => false
   | fuel + 1, _, .let_ (ts := ts) _ k => noGroupExpr fuel (k (dummyIVals ts 0))
+  | fuel + 1, _, .roAddr _ k => noGroupExpr fuel (k (.imm default, .var 0))
   | fuel + 1, _, .load _ _ k => noGroupExpr fuel (k (.imm default, .var 0))
   | fuel + 1, _, .store _ _ k => noGroupExpr fuel k
   | fuel + 1, _, .call _ (bs := bs) _ k => noGroupExpr fuel (k (dummyIVals bs 0))
@@ -723,6 +725,9 @@ short-circuit guarded diamond. -/
   | fuel + 1, next, .let_ (ts := ts) op k =>
     .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
       ifOptShort bId b0 fuel (next + ts.length) (k (freshIVals ts xs next))
+  | fuel + 1, next, .roAddr sym k =>
+    .roAddr sym fun p =>
+      ifOptShort bId b0 fuel (next + 1) (k (.var p, .var next))
   | fuel + 1, next, .load t a k =>
     .load t (iout a) fun v =>
       ifOptShort bId b0 fuel (next + 1) (k (.var v, .var next))
@@ -907,6 +912,8 @@ that `.select`. -/
       matArgs mat args fun mat' args' =>
         .let_ ⟨code, args'⟩ fun xs =>
           cmpSink (next + ts.length) mat' (k (freshSVals ts xs next))
+  | .roAddr sym k =>
+    .roAddr sym fun p => cmpSink (next + 1) mat (k (.val (.var p) next))
   | .load t a k =>
     matArg mat a fun mat' a' =>
       .load t a' fun v => cmpSink (next + 1) mat' (k (.val (.var v) next))
@@ -959,6 +966,8 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
   | .let_ (ts := ts) op k =>
     .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
       ifOptWith bitsOnly depth (next + ts.length) (k (freshIVals ts xs next))
+  | .roAddr sym k =>
+    .roAddr sym fun p => ifOptWith bitsOnly depth (next + 1) (k (.var p, .var next))
   | .load t a k =>
     .load t (iout a) fun v => ifOptWith bitsOnly depth (next + 1) (k (.var v, .var next))
   | .store v a k =>

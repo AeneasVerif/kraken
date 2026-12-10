@@ -86,6 +86,7 @@ theorem Expr.callsOk_mono {allowed allowed' : List SigEntry} {exits : List Sym}
     e.callsOk allowed exits → e.callsOk allowed' exits := by
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
+  | roAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call _ _ _ ih => intro ⟨hm, hk⟩; exact ⟨hsub _ hm, ih (Tup.units _) hk⟩
@@ -124,6 +125,7 @@ theorem spliceRet_wp {Γ : Env} {calleeRs callerRs : List Ty}
           rw [flattenArgs_vals hG hargs]
           exact OpCode.wp_mono code (vals _)
             (fun r hr => ih (toArgTup r) r m (ctx_val_append (toArgTup_zip_val r) hG) hD hr) h
+  | roAddr _ _ _ => intro _ _ _ h; exact False.elim h
   | load t ha _ ih =>
       intro m hG hD ⟨v, hv, hk⟩
       dsimp only [spliceRet, wp]
@@ -205,6 +207,10 @@ theorem spliceRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
       exact .let_ (hop.flattenOp hG) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂)
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD hjoin
+  | roAddr sym _ ih =>
+      intro G D hG hD hjoin
+      exact .roAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂) hD hjoin
   | load t ha _ ih =>
       intro G D hG hD hjoin
       exact .load t (ha.flattenArg hG) fun v₁ v₂ =>
@@ -258,6 +264,7 @@ theorem spliceRet_callsOk {allowed : List SigEntry} {exits : List Sym}
     (spliceRet (callerRs := callerRs) () e₁).callsOk allowed exits := by
   induction hwf using Wf.induct with
   | let_ _ _ ih => exact ih (toArgTup (Tup.units _)) (Tup.units _) hcalls
+  | roAddr _ _ ih => exact ih (.var ()) () hcalls
   | load _ _ _ ih => exact ih (.var ()) () hcalls
   | store _ _ _ ih => exact ih hcalls
   | call _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
@@ -310,6 +317,7 @@ theorem inline_wp {Γ : Env} {cands : List Fn} (hcands : CandsWpOk Γ cands)
   | let_ op k ih =>
       intro m h
       exact Op.wp_mono (fun r => ih r m) h
+  | roAddr _ _ _ => intro _ h; exact False.elim h
   | load t a k ih =>
       intro m ⟨v, hv, h⟩
       exact ⟨v, hv, ih v m h⟩
@@ -357,6 +365,7 @@ theorem inline_wf {cands : List Fn} (hcands : CandsWfOk cands)
     Wf G D (inlineExpr cands e₁) (inlineExpr cands e₂) := by
   induction hwf using Wf.induct with
   | let_ hop _ ih => exact .let_ hop ih
+  | roAddr sym _ ih => exact .roAddr sym ih
   | load t ha _ ih => exact .load t ha ih
   | store hv ha _ ih => exact .store hv ha ih
   | call f hargs _ ih =>
@@ -392,6 +401,7 @@ theorem inline_callsOk {allowed : List SigEntry} {exits : List Sym} {cands : Lis
     e.callsOk allowed exits → (inlineExpr cands e).callsOk allowed exits := by
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
+  | roAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call f args k ih =>
@@ -753,6 +763,7 @@ theorem Expr.checkCallsOk_of_callsOk {allowed : List SigEntry} {exits : List Sym
     e.callsOk allowed exits → e.checkCallsOk allowed exits = true := by
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
+  | roAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call f args _ ih =>

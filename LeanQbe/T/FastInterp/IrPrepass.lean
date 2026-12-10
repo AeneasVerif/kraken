@@ -58,6 +58,7 @@ de Bruijn indices and lets subsequent `dcePFlat` eliminate dead address computat
     match ts, op with
     | [], ⟨.prefetch _, _⟩ => stripPrefetchFlat k
     | _, op' => .let_ op' (stripPrefetchFlat k)
+  | .roAddr sym k => .roAddr sym (stripPrefetchFlat k)
   | .load t a k => .load t a (stripPrefetchFlat k)
   | .store v a k => .store v a (stripPrefetchFlat k)
   | .call f bs args k => .call f bs args (stripPrefetchFlat k)
@@ -107,7 +108,8 @@ mutual
 /-- True iff `tf` contains any `.jump` instruction (used to block deletion cascades across
 non-emittable labels in `fiDecideBlockAct`). -/
 @[expose] public def fiHasAnyJump {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => fiHasAnyJump k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k => fiHasAnyJump k
   | .jnz _ t e => fiHasAnyJump t || fiHasAnyJump e
   | .jump _ _ => true
   | .ret _ | .exit _ _ | .hlt => false

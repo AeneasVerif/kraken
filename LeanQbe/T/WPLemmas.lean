@@ -29,6 +29,8 @@ set_option linter.unusedSectionVars false
 variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr V L rs → Prop}
   (let_ : ∀ {ts} (op : Op V ts) (k : Tup V ts → Expr V L rs), (∀ xs, motive (k xs)) →
     motive (.let_ op k))
+  (roAddr : ∀ (sym : Sym) (k : V i64 → Expr V L rs), (∀ p, motive (k p)) →
+    motive (.roAddr sym k))
   (load : ∀ t (a : Arg V i64) (k : V t → Expr V L rs), (∀ v, motive (k v)) →
     motive (.load t a k))
   (store : ∀ {t} (v : Arg V t) (a : Arg V i64) (k : Expr V L rs), motive k →
@@ -46,12 +48,13 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr 
     (∀ Js {ts} (i : Member ts sig) xs, motive ((bodies Js).get i xs)) → (∀ Js, motive (k Js)) →
     motive (.group bodies k))
 
-include let_ load store call callTable jnz jump ret exit hlt group
+include let_ roAddr load store call callTable jnz jump ret exit hlt group
 
 mutual
 /-- One-motive structural induction on `Expr`, usable with `induction e using Expr.induct`. -/
 theorem Expr.induct : (e : Expr V L rs) → motive e
   | .let_ op k => let_ op k fun xs => Expr.induct (k xs)
+  | .roAddr sym k => roAddr sym k fun p => Expr.induct (k p)
   | .load t a k => load t a k fun v => Expr.induct (k v)
   | .store v a k => store v a k (Expr.induct k)
   | .call f args k => call f args k fun xs => Expr.induct (k xs)
@@ -91,6 +94,23 @@ theorem closed_iff (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
     · intro h
       exact ⟨fun xs m => h .here xs m, fun i xs m => h (.there i) xs m⟩
 
+/-- Positional characterization of `ClosedRo`. -/
+theorem closedRo_iff (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+    {sig : List (List Ty)} → (bs : Blocks Val Cont rs sig) → (Js : Tup Cont sig) →
+    (ClosedRo ro Γ Q X bs Js ↔
+      ∀ {ts} (i : Member ts sig) xs m, wpRo ro Γ Q X (bs.get i xs) m → Js.get i xs m)
+  | [], .nil, () => by dsimp only [ClosedRo]; simp only [true_iff]; intro _ i; exact nomatch i
+  | _ :: _, .cons b bs, (J, Js) => by
+    change ((∀ xs m, wpRo ro Γ Q X (b xs) m → J xs m) ∧ ClosedRo ro Γ Q X bs Js) ↔ _
+    rw [closedRo_iff ro Γ Q X bs Js]
+    constructor
+    · rintro ⟨hb, hbs⟩ _ i xs m h
+      cases i with
+      | here => exact hb xs m h
+      | there i => exact hbs i xs m h
+    · intro h
+      exact ⟨fun xs m => h .here xs m, fun i xs m => h (.there i) xs m⟩
+
 /-! ## Monotonicity of `wp` and `Func.spec` -/
 
 private theorem wp_conseq {Γ Γ' : Env} {rs : List Ty} {Q Q' : Post rs} {X X' : XPost}
@@ -102,6 +122,9 @@ private theorem wp_conseq {Γ Γ' : Env} {rs : List Ty} {Q Q' : Post rs} {X X' :
     intro m h
     dsimp only [wp] at h ⊢
     exact Op.wp_mono (fun r => ih r m) h
+  | roAddr _ _ _ =>
+    intro _ h
+    exact False.elim h
   | load t a k ih =>
     intro m ⟨v, hv, h⟩
     exact ⟨v, hv, ih v m h⟩

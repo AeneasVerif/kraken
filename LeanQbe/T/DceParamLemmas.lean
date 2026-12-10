@@ -268,6 +268,9 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
             (b + ts.length) (kk (Tup.levels ts b))
             (hkk (Tup.levels ts b) (noneTup ts)) hMk hok
             (NoneDead.append_none_of_not_keep b hkeep hnd) m hxs₂
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_load with ⟨ak, kk, rfl, hak, hkk⟩
@@ -489,6 +492,14 @@ theorem dceP_wf (dl dld : Bool) {rs : List Ty}
             (b + ts.length) (kk (Tup.levels ts b))
             (hkk (Tup.levels ts b) (noneTup ts)) hMk hok
             (NoneDead.append_none_of_not_keep b hkeep hnd)
+  | roAddr sym _ ih =>
+    intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
+    rcases hwk.rhs_roAddr with ⟨kk, rfl, hkk⟩
+    dsimp only [liveVarsP] at hnd hok ⊢
+    dsimp only [dceSweepP]
+    refine .roAddr sym fun v₁ v₂ => ?_
+    exact ih (some v₁) (some v₂) (DceRel.cons_some hrel v₁ v₂) hD g.sub1 (b + 1) (kk b)
+      (hkk b (some v₁)) hMk hok (NoneDead.cons_some hnd b v₁)
   | load t ha _ ih =>
     intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
     rcases hwk.rhs_load with ⟨ak, kk, rfl, hak, hkk⟩
@@ -622,6 +633,9 @@ theorem liveVarsP_leaf_ok (dl dld : Bool) {rs : List Ty} :
     by_cases hc : (!dl || op.code.isEffectful || anyLive b ts.length
         (liveVarsP dl dld PTree.leaf (b + ts.length) (k (Tup.levels ts b))).1) = true <;>
       simp only [hc, Bool.false_eq_true, ↓reduceIte] <;> exact ih
+  | b, .roAddr _ k => by
+    dsimp only [liveVarsP, PTree.sub1]
+    exact liveVarsP_leaf_ok dl dld (b + 1) (k b)
   | b, .load _ _ k => by
     have ih := liveVarsP_leaf_ok dl dld (b + 1) (k b)
     dsimp only [liveVarsP, PTree.sub1]

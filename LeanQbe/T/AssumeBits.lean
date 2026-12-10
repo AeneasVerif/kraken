@@ -391,6 +391,8 @@ def assumeBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : N
     match op.abLet F next with
     | .elim res => assumeBits next F (k res)
     | .emit op' wrap => .let_ op' fun xs => assumeBits (next + ts.length) F (k (wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => assumeBits (next + 1) F (k (ABVal.fresh p next))
   | .load t a k =>
     .load t a.abOut fun v => assumeBits (next + 1) F (k (ABVal.fresh v next))
   | .store v a k =>

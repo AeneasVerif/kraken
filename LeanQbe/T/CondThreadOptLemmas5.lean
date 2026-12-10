@@ -121,6 +121,9 @@ theorem rewriteCrossTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                 hDs (next + ts.length) (PEnv.updTup ρ next ys) F hG' (hF.updTup ys)
                 (hD.mono (Nat.le_add_right _ _) (fun _ hk => PEnv.updTup_lt ρ ys hk))
                 hval m hk3) hopw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro G_s D_s e_s hwf_s hGs hDs next ρ F hG hF hD hval m ⟨v, hv, hk⟩
     cases hwf_s with
@@ -350,8 +353,8 @@ theorem rewriteCrossInlineHead_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           | true =>
             dsimp only at hval
             exact rewriteCrossTail_wp ht ht_s hGs hDs next ρ F hG hF hD hval m (hw.1 hbv)
-    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _ | exit _ _
-    | hlt =>
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
+    | exit _ _ | hlt =>
       cases hwf_s <;> cases hval
 
 /-- Source continuation tuple used for `Closed` in the `.group` case of `rewriteCrossPlan_wp`. -/
@@ -648,6 +651,9 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                         (hD.mono (Nat.le_add_right _ _) (fun _ hk' => PEnv.updTup_lt ρ ys hk'))
                         hval m hk3) hopw
               | _ => cases hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m ⟨v, hv, hk⟩
     cases hwk with

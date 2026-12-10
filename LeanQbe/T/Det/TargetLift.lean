@@ -88,6 +88,7 @@ private theorem expr_callsOk_mono {allowed allowed' : List SigEntry} {exits : Li
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     e.callsOk allowed exits → e.callsOk allowed' exits
   | .let_ _ k, h => expr_callsOk_mono hsub (k (Tup.units _)) h
+  | .roAddr _ k, h => expr_callsOk_mono hsub (k ()) h
   | .load _ _ k, h => expr_callsOk_mono hsub (k ()) h
   | .store _ _ k, h => expr_callsOk_mono hsub k h
   | .call _ (bs := bs) _ k, h => ⟨hsub _ h.1, expr_callsOk_mono hsub (k (Tup.units bs)) h.2⟩
@@ -122,7 +123,7 @@ private theorem runEnvLt_chunk_step {T : Target} {lt : LegalTarget} {exits : Lis
     ∀ bound : Nat, ∀ fn ∈ seenFns ++ cc.fs, ∀ xs m Q X,
       runEnvLt mod bound fn.name fn.as fn.rs xs m Q X →
       (Chunk.acyc cc).sem extSigs Γ₀ fn.name fn.as fn.rs xs m Q X := by
-  let M_c : Module := ⟨cc.fs, externsOfSigs extSigs, exits⟩
+  let M_c : Module := { fns := cc.fs, externs := externsOfSigs extSigs, exits := exits }
   have hcheck : M_c.checkAcyclic = true := hcalls
   simp only [Module.checkAcyclic, Bool.and_eq_true] at hcheck
   intro bound

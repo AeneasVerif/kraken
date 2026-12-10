@@ -755,7 +755,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables)
       Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
       CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
       CcmpJnzMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf).1
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf).1
   · -- let_
     intro G D ts op₁ op₂ k₁ k₂ hop _ ih
     refine ⟨?_, ccmpMotive_let hy hop (fun xs₁ xs₂ => (ih xs₁ xs₂).2.2),
@@ -788,6 +788,13 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables)
           (ip + 1) st2 ft fwd fwdTgts ck nv' nl' ip' _ s2 σ1 m hlk hck
           (FT_congr (by simp [Nat.add_assoc]) hft) hFb hSc
           (hD.weaken fun _ hp => List.mem_append_right _ hp) hA2 hM2 hI2 hP)
+  · -- roAddr
+    intro G D sym k₁ k₂ _ _
+    refine ⟨?_,
+      ccmpChain_none (by simp [lowerCcmpChain]),
+      ccmpJnz_none (by simp [lowerCcmpJnz])⟩
+    intro nv nl ip st ft fwd fwdTgts c nv' nl' ip' k s σ m hl
+    simp [lowerExpr] at hl
   · -- load
     intro G D t a₁ a₂ k₁ k₂ ha _ ih
     refine ⟨?_,

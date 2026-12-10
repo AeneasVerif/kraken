@@ -157,7 +157,7 @@ private def prefetchNoopFn : Fn :=
       .ret (.var s, ())⟩
 
 private def prefetchNoopModule : Module :=
-  ⟨[prefetchNoopFn], [], []⟩
+  ⟨[prefetchNoopFn], [], [], []⟩
 
 theorem prefetch_compile_sound_example :
     ∃ P n m', compile prefetchNoopModule = .ok P ∧

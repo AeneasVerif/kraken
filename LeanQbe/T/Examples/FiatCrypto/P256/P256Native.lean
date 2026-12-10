@@ -43,7 +43,7 @@ def p256SqrLimbsFn : Fn :=
     fiatUnaryLt4LimbsBody P256ADX.p256_0 P256ADX.p256_1 P256ADX.p256_2 P256ADX.p256_3 "p256_sqr"⟩
 
 def p256NativeMod : Module :=
-  ⟨[p256MulFn, p256SqrFn, p256MulLimbsFn, p256SqrLimbsFn], [], []⟩
+  ⟨[p256MulFn, p256SqrFn, p256MulLimbsFn, p256SqrLimbsFn], [], [], []⟩
 
 def p256MulAbi : NativeAbi := fiatBinAbi 32
 def p256SqrAbi : NativeAbi := fiatUnaryAbi 32

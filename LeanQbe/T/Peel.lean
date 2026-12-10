@@ -73,7 +73,8 @@ mutual
 /-- Compute AST node size and jump counts to `targetId` and `.subst` labels directly on `TFlat`. -/
 def peelMetricsFlat {rs : List Ty} (targetId nextId : Nat)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × PeelLFlat rs ts)) : TFlat rs → Metrics
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k =>
     let m := peelMetricsFlat targetId nextId inLD inLE k
     ⟨1 + m.size, m.targetJumps, m.substJumps⟩
   | .jnz _ t e =>
@@ -117,7 +118,7 @@ mutual
 `canPeel budget mb me`. -/
 def hasPeelSite {rs : List Ty} (budget : Nat) :
     TFlat rs → Nat → Trie ((ts : List Ty) × PeelLFlat rs ts) → Bool
-  | .let_ _ k, inLD, inLE | .load _ _ k, inLD, inLE
+  | .let_ _ k, inLD, inLE | .roAddr _ k, inLD, inLE | .load _ _ k, inLD, inLE
   | .store _ _ k, inLD, inLE | .call _ _ _ k, inLD, inLE | .callTable _ _ _ _ k, inLD, inLE =>
     hasPeelSite budget k inLD inLE
   | .jnz _ t e, inLD, inLE =>
@@ -158,6 +159,10 @@ def peelAuxFlat {rs : List Ty} (budget depth : Nat) :
       (peelAuxFlat budget depth k (inVD + ts.length)
         (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
         inLD inLE (outVD + ts.length) outLD)
+  | .roAddr sym k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    .roAddr sym
+      (peelAuxFlat budget depth k (inVD + 1) (inVE.insert inVD ⟨i64, .var outVD⟩)
+        inLD inLE (outVD + 1) outLD)
   | .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let a' := flattenArg (resolveEnvArg inVD inVE a)
     .load t (idxArg outVD a')

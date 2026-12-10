@@ -107,7 +107,7 @@ def p256SelectznzFn : Fn := ⟨"p256_selectznz", [i64, i64, i64, i64], [], p256S
 
 /-- Standalone 4-function NIST P-256 `add`/`sub`/`opp`/`selectznz` module. -/
 def p256AddSubModule : Module :=
-  ⟨[p256AddFn, p256SubFn, p256OppFn, p256SelectznzFn], [], []⟩
+  ⟨[p256AddFn, p256SubFn, p256OppFn, p256SelectznzFn], [], [], []⟩
 
 end
 

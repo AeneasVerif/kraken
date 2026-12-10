@@ -166,8 +166,8 @@ theorem mixedFlatCert_rec_bound_eq :
 
 /-! ## 2. Negative Validation Checks -/
 
-#guard !Module.checkAcyclic ⟨[fnEven, fnOdd], [], []⟩
-#guard !LinkRec.checkCyclic ⟨[fnTop], [], []⟩
+#guard !Module.checkAcyclic ⟨[fnEven, fnOdd], [], [], []⟩
+#guard !LinkRec.checkCyclic ⟨[fnTop], [], [], []⟩
 
 private def fnUnsupportedW128 : Fn :=
   ⟨"bad_w128", [.bits 128], [.bits 128], fun _ _ (x, ()) => .ret (.var x, ())⟩

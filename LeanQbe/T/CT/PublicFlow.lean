@@ -297,6 +297,7 @@ mutual
 def checkPubTFlat (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty} :
     TFlat rs → PubPlan → Bool
   | .let_ op k, plan => checkPubTFlat (stepLetPub pubEnv op) blkPub k plan.seqK
+  | .roAddr _ k, plan => checkPubTFlat (true :: pubEnv) blkPub k plan.seqK
   | .load _ a k, plan => checkPubTFlat (false :: markArgPublic pubEnv a) blkPub k plan.seqK
   | .store _ a k, plan => checkPubTFlat (markArgPublic pubEnv a) blkPub k plan.seqK
   | .call _ bs _ k, plan | .callTable _ bs _ _ k, plan =>
@@ -353,6 +354,7 @@ def refineMasksTFlat (pubEnv : List Bool) (blkPub : List (List Bool))
     (depth numBlocks : Nat) (curMasks : List (List Bool)) {rs : List Ty} :
     TFlat rs → List (List Bool)
   | .let_ op k => refineMasksTFlat (stepLetPub pubEnv op) blkPub depth numBlocks curMasks k
+  | .roAddr _ k => refineMasksTFlat (true :: pubEnv) blkPub depth numBlocks curMasks k
   | .load _ a k =>
     refineMasksTFlat (false :: markArgPublic pubEnv a) blkPub depth numBlocks curMasks k
   | .store _ a k =>
@@ -411,6 +413,7 @@ mutual
 def inferPublicPlanAux (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty} :
     TFlat rs → PubPlan
   | .let_ op k => .seq (inferPublicPlanAux (stepLetPub pubEnv op) blkPub k)
+  | .roAddr _ k => .seq (inferPublicPlanAux (true :: pubEnv) blkPub k)
   | .load _ a k => .seq (inferPublicPlanAux (false :: markArgPublic pubEnv a) blkPub k)
   | .store _ a k => .seq (inferPublicPlanAux (markArgPublic pubEnv a) blkPub k)
   | .call _ bs _ k | .callTable _ bs _ _ k =>
@@ -455,6 +458,7 @@ def inferPublicPlan (as : List Ty) {rs : List Ty} (tf : TFlat rs) : PubPlan :=
 def publicReturnMaskAux (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty} :
     TFlat rs → PubPlan → Option (List Bool)
   | .let_ op k, plan => publicReturnMaskAux (stepLetPub pubEnv op) blkPub k plan.seqK
+  | .roAddr _ k, plan => publicReturnMaskAux (true :: pubEnv) blkPub k plan.seqK
   | .load _ a k, plan => publicReturnMaskAux (false :: markArgPublic pubEnv a) blkPub k plan.seqK
   | .store _ a k, plan => publicReturnMaskAux (markArgPublic pubEnv a) blkPub k plan.seqK
   | .call _ bs _ k, plan | .callTable _ bs _ _ k, plan =>
@@ -888,7 +892,7 @@ def buildGroupJs₁ {rs : List Ty}
 
 mutual
 def nodeCountTFlat {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
     nodeCountTFlat k + 1
   | .jnz _ t e => nodeCountTFlat t + nodeCountTFlat e + 1
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
@@ -911,6 +915,7 @@ mutual
 def noVarRangeTFlat (d count : Nat) {rs : List Ty} : TFlat rs → Bool
   | .let_ (ts := ts) op k =>
     noVarRangeArgs d count op.args && noVarRangeTFlat (d + ts.length) count k
+  | .roAddr _ k => noVarRangeTFlat (d + 1) count k
   | .load _ a k => noVarRangeArg d count a && noVarRangeTFlat (d + 1) count k
   | .store v a k =>
     noVarRangeArg d count v && noVarRangeArg d count a && noVarRangeTFlat d count k
@@ -946,6 +951,7 @@ mutual
 def collapseTFlat (d count : Nat) {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ (ts := ts) ⟨code, args⟩ k =>
     .let_ ⟨code, collapseArgs d count args⟩ (collapseTFlat (d + ts.length) count k)
+  | .roAddr sym k => .roAddr sym (collapseTFlat (d + 1) count k)
   | .load t a k => .load t (collapseArg d count a) (collapseTFlat (d + 1) count k)
   | .store v a k =>
     .store (collapseArg d count v) (collapseArg d count a) (collapseTFlat d count k)
@@ -1072,6 +1078,7 @@ theorem checkPubTFlat_leaf_of_allNil {rs : List Ty} (pubEnv : List Bool)
     (blkPub : List (List Bool)) (hblk : ∀ j, (listGet? blkPub j).getD [] = []) :
     (tf : TFlat rs) → checkPubTFlat pubEnv blkPub tf .leaf = true
   | .let_ op k => checkPubTFlat_leaf_of_allNil (stepLetPub pubEnv op) blkPub hblk k
+  | .roAddr _ k => checkPubTFlat_leaf_of_allNil (true :: pubEnv) blkPub hblk k
   | .load _ a k => checkPubTFlat_leaf_of_allNil (false :: markArgPublic pubEnv a) blkPub hblk k
   | .store _ a k => checkPubTFlat_leaf_of_allNil (markArgPublic pubEnv a) blkPub hblk k
   | .call _ bs _ k | .callTable _ bs _ _ k =>
@@ -1113,6 +1120,7 @@ theorem inferPublicPlanAux_valid_of_allNil {rs : List Ty} (pubEnv : List Bool)
     (blkPub : List (List Bool)) (hblk : ∀ j, (listGet? blkPub j).getD [] = []) :
     (tf : TFlat rs) → checkPubTFlat pubEnv blkPub tf (inferPublicPlanAux pubEnv blkPub tf) = true
   | .let_ op k => inferPublicPlanAux_valid_of_allNil (stepLetPub pubEnv op) blkPub hblk k
+  | .roAddr _ k => inferPublicPlanAux_valid_of_allNil (true :: pubEnv) blkPub hblk k
   | .load _ a k =>
     inferPublicPlanAux_valid_of_allNil (false :: markArgPublic pubEnv a) blkPub hblk k
   | .store _ a k =>
@@ -2035,6 +2043,7 @@ private theorem wpCt_traceRecon_of_denote (prof : DoitProfile)
         · intro g cs ys m' Δ_rem out htr hx₀
           rw [List.append_assoc] at hx₀ ⊢
           exact hX g cs ys m' _ ⟨bound ++ out.ssaLog, out.retVals⟩ (.let_ (hstep Δ_rem) htr) hx₀
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hw => hw
   | .load t a k, plan, pubEnv, blkPub, hchk, hopt, vs, pv, hm, benv, ls₁, ls₂, hls,
       m, tr_src, hQ, hX, hw => by
     dsimp only [denote] at hw ⊢
@@ -2392,102 +2401,6 @@ theorem PublicFlow.sound_two_runs (prof : DoitProfile) {Γ : WpEnvG LeakTrace} (
   refine ⟨hq₂, fun heq => ?_⟩
   subst heq
   exact hret₁.symm.trans hret₂
-
-theorem shiftArgAbove_collapseArg (d count : Nat) {t : Ty} :
-    (a : Arg K t) → noVarRangeArg d count a = true →
-    TFlatShiftKit.shiftArgAbove d count (collapseArg d count a) = a
-  | .imm _, _ => rfl
-  | .var i, h => by
-    let n : Nat := i
-    change noVarRangeArg d count (.var n : Arg K t) = true at h
-    change TFlatShiftKit.shiftArgAbove d count (collapseArg d count (.var n : Arg K t)) = .var n
-    dsimp only [noVarRangeArg, collapseArg, TFlatShiftKit.shiftArgAbove] at h ⊢
-    have hor : n < d ∨ d + count ≤ n := of_decide_eq_true h
-    rcases hor with hlt | hge_sum
-    · have hnge : ¬ (n ≥ d) := by omega
-      simp only [hlt, hnge, ↓reduceIte]
-    · have hnlt : ¬ (n < d) := by omega
-      have hge : n - count ≥ d := by omega
-      simp only [hnlt, hge, ↓reduceIte]
-      exact congrArg Arg.var (Nat.sub_add_cancel (by omega))
-
-theorem shiftTupAbove_collapseArgs (d count : Nat) :
-    {ts : List Ty} → (args : Tup (Arg K) ts) → noVarRangeArgs d count args = true →
-    TFlatShiftKit.shiftTupAbove d count (collapseArgs d count args) = args
-  | [], (), _ => rfl
-  | _ :: _, (a, as), h => by
-    simp only [noVarRangeArgs, Bool.and_eq_true] at h
-    dsimp only [collapseArgs, TFlatShiftKit.shiftTupAbove]
-    rw [shiftArgAbove_collapseArg d count a h.1, shiftTupAbove_collapseArgs d count as h.2]
-
-mutual
-theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
-    (tf : TFlat rs) → noVarRangeTFlat d count tf = true →
-    TFlatShiftKit.shiftTFlat d count (collapseTFlat d count tf) = tf
-  | .let_ (ts := ts) ⟨code, args⟩ k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat; dsimp only
-    rw [shiftTupAbove_collapseArgs d count args h.1,
-      shiftTFlat_collapseTFlat (d + ts.length) count k h.2]
-  | .load _ a k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftArgAbove_collapseArg d count a h.1, shiftTFlat_collapseTFlat (d + 1) count k h.2]
-  | .store v a k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftArgAbove_collapseArg d count v h.1.1, shiftArgAbove_collapseArg d count a h.1.2,
-      shiftTFlat_collapseTFlat d count k h.2]
-  | .call _ bs args k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftTupAbove_collapseArgs d count args h.1,
-      shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
-  | .callTable _ bs idx args k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftArgAbove_collapseArg d count idx h.1.1,
-      shiftTupAbove_collapseArgs d count args h.1.2,
-      shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
-  | .jnz c t e, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftArgAbove_collapseArg d count c h.1.1,
-      shiftTFlat_collapseTFlat d count t h.1.2, shiftTFlat_collapseTFlat d count e h.2]
-  | .jump _ args, h => by
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftTupAbove_collapseArgs d count args h]
-  | .ret vs, h => by
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftTupAbove_collapseArgs d count vs h]
-  | .exit _ args, h => by
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftTupAbove_collapseArgs d count args h]
-  | .hlt, _ => by dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat; rfl
-  | .group bs k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
-    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
-    rw [shiftTBlocks_collapseTBlocks d count bs h.1, shiftTFlat_collapseTFlat d count k h.2]
-
-theorem shiftTBlocks_collapseTBlocks (d count : Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : TBlocks rs sig) → noVarRangeTBlocks d count bs = true →
-    TFlatShiftKit.shiftTBlocks d count (collapseTBlocks d count bs) = bs
-  | _, .nil, _ => by dsimp only [collapseTBlocks]; unfold TFlatShiftKit.shiftTBlocks; rfl
-  | _, .cons (ts := ts) b bs, h => by
-    simp only [noVarRangeTBlocks, Bool.and_eq_true] at h
-    dsimp only [collapseTBlocks]; unfold TFlatShiftKit.shiftTBlocks
-    rw [shiftTFlat_collapseTFlat (d + ts.length) count b h.1,
-      shiftTBlocks_collapseTBlocks d count bs h.2]
-end
-
-theorem denote_collapseTFlat (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    (pre mid post : List ((u : Ty) × V u)) (ls : List ((ts : List Ty) × L ts))
-    (tf : TFlat rs) (hno : noVarRangeTFlat pre.length mid.length tf = true) :
-    denote V L (collapseTFlat pre.length mid.length tf) (pre ++ post) ls =
-      denote V L tf (pre ++ (mid ++ post)) ls := by
-  have hsh := TFlatShiftKit.denote_shiftTFlat V L
-    (collapseTFlat pre.length mid.length tf) pre mid post ls
-  simpa [shiftTFlat_collapseTFlat pre.length mid.length tf hno] using hsh.symm
 
 end LeanQbe.T.CT
 end

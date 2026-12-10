@@ -158,7 +158,7 @@ public theorem wfCheck_stripJnzTrue {rs : List Ty} :
     exact ⟨h.1, wfCheck_stripJnzTrue k _ D h.2⟩
   | .jnz _ _ _, _, _, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h; exact h.1.2
-  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
   | .callTable _ _ _ _ _, _, _, h | .jump _ _, _, _, h
   | .ret _, _, _, h | .exit _ _, _, _, h | .hlt, _, _, h | .group _ _, _, _, h => h
 public theorem wfCheck_stripJnzFalse {rs : List Ty} :
@@ -169,7 +169,7 @@ public theorem wfCheck_stripJnzFalse {rs : List Ty} :
     exact ⟨h.1, wfCheck_stripJnzFalse k _ D h.2⟩
   | .jnz _ _ _, _, _, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h; exact h.2
-  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
   | .callTable _ _ _ _ _, _, _, h | .jump _ _, _, _, h
   | .ret _, _, _, h | .exit _ _, _, _, h | .hlt, _, _, h | .group _ _, _, _, h => h
 
@@ -238,6 +238,13 @@ public theorem wfCheck_inlineJumpTarget2 {rs : List Ty} (nb : TFlat rs) (t0 t1 :
     have hRec := wfCheck_inlineJumpTarget2 nb t0 t1 GOuter DOuter hNext k (pushTypes ts GLocal)
       DLocal hk
     rw [pushTypes_length] at hRec; simpa [pushTypes_append, Nat.add_comm] using hRec
+  | .roAddr sym k, GLocal, DLocal, h => by
+    rw [wfCheck_roAddr_eq] at h
+    show (TFlat.roAddr sym
+      (inlineJumpTarget2 nb t0 t1 DLocal.length (GLocal.length + 1) k)).wfCheck _ _ = true
+    rw [wfCheck_roAddr_eq]
+    simpa [List.length_cons] using
+      wfCheck_inlineJumpTarget2 nb t0 t1 GOuter DOuter hNext k (i64 :: GLocal) DLocal h
   | .load t _ k, GLocal, DLocal, h => by
     rw [inlineJumpTarget2_load]; rw [wfCheck_load_eq, Bool.and_eq_true] at h ⊢; refine ⟨h.1, ?_⟩
     simpa [List.length_cons] using

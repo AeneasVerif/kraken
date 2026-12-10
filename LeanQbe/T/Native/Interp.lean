@@ -812,6 +812,7 @@ public theorem specInterpFlat_sound (fm : FlatModule) (Γ : Env)
         tflat_wp_arg hargs dargs : denoteArgs vs args
         dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]; dsimp only [SpecOk]
         exact hwp
+      | roAddr _ _ => exact False.elim hwp
       | hlt => exact False.elim hwp
       | group bodies k =>
         dsimp only [denote, wp] at hwp
@@ -1012,6 +1013,7 @@ private theorem specInterpFlat_fuel_mono (fm : FlatModule) :
       | isFalse _ => rfl
     | ret _ => rfl
     | exit _ _ => rfl
+    | roAddr _ _ => rfl
     | hlt => rfl
     | group bodies k =>
       dsimp only [specInterpFlat] at ht ⊢
@@ -1072,6 +1074,7 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
       dsimp only [specEvalOp]; rw [specEvalArgs_of_denoteArgs hargs]; exact heval_op
     refine ⟨f + 1, res, ?_, hok⟩
     dsimp only [specInterpFlat]; rw [heval]; exact hrun
+  | roAddr _ _ => exact False.elim hwp
   | load t a k =>
     dsimp only [denote] at hwp
     tflat_wp_arg ha da : denoteArg vs a

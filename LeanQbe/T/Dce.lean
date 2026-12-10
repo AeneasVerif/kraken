@@ -58,6 +58,9 @@ def liveVarsWith (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
       (addArgKeys op.args s, .letNode true kt)
     else
       (s, .letNode false kt)
+  | .roAddr _ k =>
+    let (s, kt) := liveVarsWith dropLets dropLoads (b + 1) (k b)
+    (s, .node1 kt)
   | .load _ a k =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + 1) (k b)
     if !dropLoads || (s.find? b).isSome then
@@ -105,6 +108,10 @@ def dceSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       .let_ ⟨op.code, argsSweep op.args⟩ (fun xs => dceSweep kt' (k (someTup ts xs)))
     | .letNode false kt' =>
       dceSweep kt' (k (noneTup ts))
+    | _ => .hlt
+  | .roAddr sym k =>
+    match kt with
+    | .node1 kt' => .roAddr sym (fun p => dceSweep kt' (k (some p)))
     | _ => .hlt
   | .load t a k =>
     match kt with

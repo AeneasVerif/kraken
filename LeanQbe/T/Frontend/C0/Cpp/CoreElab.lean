@@ -250,8 +250,9 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
         mkApp3 (Lean.mkConst ``LeanQbe.T.Extern.mk) (mkStrLit ex.name)
           (listLit tyConst (ex.as.map tyToExpr)) (listLit tyConst (ex.rs.map tyToExpr))
       let exitsExpr := listLit (Lean.mkConst ``LeanQbe.T.Sym) (lmod.exits.map mkStrLit)
-      let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
-        (Lean.mkConst fnsName) extsExpr exitsExpr
+      let roExpr := listLit (Lean.mkConst ``LeanQbe.T.RodataDef) []
+      let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
+        (Lean.mkConst fnsName) extsExpr exitsExpr roExpr
       let (modTy, modVal) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Module, modVal)
       liftCoreM <| addExposedDecl modName modTy modVal forceExpose
 

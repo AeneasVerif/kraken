@@ -361,7 +361,7 @@ checking (`mul_cut_check` + `mul_cut_link_check`). -/
 def mulCutMod : Module :=
   ⟨[ mulCutReadU32Fn, mulCutMapLaneFn, mulCutMapShellFn, mulCutGateMatchFn
    , mulCutPassTgtFn, mulCutPassCutFn, mulCutPassLaneFn, mulCutPassShellFn
-   , mulCutPassOutFn, mulCutCheckFn ] ++ mulCutLinkFns, [], []⟩
+   , mulCutPassOutFn, mulCutCheckFn ] ++ mulCutLinkFns, [], [], []⟩
 
 theorem mulCutReadU32_wf : Fn.Wf mulCutReadU32Fn := by t_wf_reify
 theorem mulCutMapLane_wf : Fn.Wf mulCutMapLaneFn := by t_wf_reify

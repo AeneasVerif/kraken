@@ -526,6 +526,8 @@ public import LeanQbe.T.RegaW62Lemmas
 public import LeanQbe.T.RegaW62Lemmas2
 public import LeanQbe.T.RegaZero
 public import LeanQbe.T.RegaZext
+public import LeanQbe.T.Rodata
+public import LeanQbe.T.RodataLemmas
 public import LeanQbe.T.Scc
 public import LeanQbe.T.SccLemmas
 public import LeanQbe.T.SemExt.CT

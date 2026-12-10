@@ -42,9 +42,9 @@ theorem memLoadSweep_blockSeed {V : Ty → Type} {L : List Ty → Type} {rs : Li
 theorem MemSumTree.noSeed_eq {rs : List Ty} :
     ∀ (next nl : Nat) (bo : BaseOffMap) (ic : List SymImmEntry) (e : Expr K KL rs),
       (analyzeMem next nl bo ic e).2.2.noSeed = true
-  | _, _, _, _, .let_ _ _ | _, _, _, _, .load _ _ _ | _, _, _, _, .store _ _ _
-  | _, _, _, _, .call _ _ _ | _, _, _, _, .callTable _ _ _ _ | _, _, _, _, .jnz _ _ _
-  | _, _, _, _, .jump _ _
+  | _, _, _, _, .let_ _ _ | _, _, _, _, .roAddr _ _ | _, _, _, _, .load _ _ _
+  | _, _, _, _, .store _ _ _ | _, _, _, _, .call _ _ _ | _, _, _, _, .callTable _ _ _ _
+  | _, _, _, _, .jnz _ _ _ | _, _, _, _, .jump _ _
   | _, _, _, _, .ret _ | _, _, _, _, .exit _ _ | _, _, _, _, .hlt
   | _, _, _, _, .group _ _ => rfl
 def memberIdx : {sig : List (List Ty)} → {ts : List Ty} → Member ts sig → Nat
@@ -163,6 +163,7 @@ theorem analyzeMem_reach_sum {rs : List Ty} :
       SummaryPreserves (analyzeMem next nl bo ic e).1 inv → SummaryPreserves rt.sum inv
   | next, nl, bo, ic, .let_ _ _, inv, lvl, rt, hf, hsp =>
     analyzeMem_reach_sum (next + _) nl _ ic _ inv lvl rt hf hsp
+  | next, nl, bo, ic, .roAddr _ _, inv, lvl, rt, hf, hsp
   | next, nl, bo, ic, .load _ _ _, inv, lvl, rt, hf, hsp =>
     analyzeMem_reach_sum (next + 1) nl bo ic _ inv lvl rt hf hsp
   | next, nl, bo, ic, .store _ _ k, inv, lvl, rt, hf, hsp => by
@@ -935,6 +936,10 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rcases hwk.rhs_exit with ⟨_, rfl, _⟩; rcases hw2.rhs_exit with ⟨args₂, rfl, hargs2⟩
     dsimp only [memLoadSweep, wp] at hw ⊢; rw [hargs.mout_vals hG]
     rwa [DiagCtx.trel_eq hG2 hargs2] at hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    rcases hw2.rhs_roAddr with ⟨_, rfl, _⟩
+    exact False.elim hw
   | hlt =>
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ e₂ hwk hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
     rw [hw2.rhs_hlt] at hw; rw [hwk.rhs_hlt]; exact hw

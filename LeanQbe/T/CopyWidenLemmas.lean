@@ -2071,6 +2071,9 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
       exact evalBaseOffOp_wp hB op hd (fun xs hB' ⟨hC', hx⟩ =>
         copyWidenTFAux_wp cfg _ _ k (pushTypes ts G) D (evalBaseOffOp_wf hBenvWf op hwf.1) hwf.2
           (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV) hC' hB' hD₁ hD₂ hLe hx) hStep1
+  | _, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by
+    rw [denote_roAddr_eq] at hwp
+    exact False.elim hwp
   | cenv, benv, .load t a k, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_load_eq, Bool.and_eq_true] at hwf

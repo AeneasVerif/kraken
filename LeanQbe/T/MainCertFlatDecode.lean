@@ -303,6 +303,8 @@ partial def decodeTFlatWithEnv (env? : Option Lean.Environment) (rs : List Ty) (
   if e.isAppOfArity ``LeanQbe.T.TFlat.let_ 4 then
     let ts ← decodeList decodeTy (e.getArg! 1)
     return .let_ (← decodeOpK ts (e.getArg! 2)) (← decodeTFlatWithEnv env? rs (e.getArg! 3))
+  else if e.isAppOfArity ``LeanQbe.T.TFlat.roAddr 3 then
+    return .roAddr (← decodeString (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.load 4 then
     return .load (← decodeTy (e.getArg! 1)) (← decodeArgK i64 (e.getArg! 2))
       (← decodeTFlatWithEnv env? rs (e.getArg! 3))
@@ -414,7 +416,7 @@ private partial def resolveModFnsField (mkNm : Name) (allowLcnf : Bool)
   | 0 => failure
   | fuel' + 1 =>
     let m := modE.consumeMData
-    if m.isAppOfArity mkNm 3 then return m.getArg! 0
+    if m.isAppOfArity mkNm 4 then return m.getArg! 0
     else if allowLcnf && m.isAppOfArity lcnfProgModName 1 then
       return mkApp (Lean.mkConst c0TFlatFnsToFnsName) (m.getArg! 0)
     else if m.isAppOfArity qbeUnitModName 1 then

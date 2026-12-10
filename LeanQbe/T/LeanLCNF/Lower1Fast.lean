@@ -303,6 +303,8 @@ def wfCheckFast {rs : List Ty} (vd : Nat) (vm : NatMap Ty) (Δ : List (List Ty))
   | .let_ (ts := ts) op k =>
     let (vd', vm') := pushTypesTrie ts (vd, vm)
     checkArgsFast vd vm op.args && wfCheckFast vd' vm' Δ k
+  | .roAddr _ k =>
+    wfCheckFast (vd + 1) (vm.insert vd i64) Δ k
   | .load t a k =>
     checkArgFast vd vm i64 a && wfCheckFast (vd + 1) (vm.insert vd t) Δ k
   | .store (t := t) v a k =>
@@ -1140,6 +1142,8 @@ theorem wfCheckFast_eq {rs : List Ty} :
     rcases hp : pushTypesTrie ts (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
     simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
+  | vd, vm, Γ, h, Δ, .roAddr _ k => by
+    simp only [wfCheckFast, TFlat.wfCheck, wfCheckFast_eq (h.cons i64) Δ k]
   | vd, vm, Γ, h, Δ, .load t a k => by
     simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq (h.cons t) Δ k]
   | vd, vm, Γ, h, Δ, .store v a k => by

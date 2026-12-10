@@ -105,6 +105,7 @@ private theorem Expr.checkCallsOk_mono {a b : List SigEntry} (hsub : ∀ x ∈ a
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     e.checkCallsOk a exits = true → e.checkCallsOk b exits = true
   | .let_ _ k, h => Expr.checkCallsOk_mono hsub (k (Tup.units _)) h
+  | .roAddr _ k, h => Expr.checkCallsOk_mono hsub (k ()) h
   | .load _ _ k, h => Expr.checkCallsOk_mono hsub (k ()) h
   | .store _ _ k, h => Expr.checkCallsOk_mono hsub k h
   | .call _ _ k, h => by

@@ -2242,6 +2242,8 @@ private theorem peekFlagsExpr_eq {L₁ L₂ : List Ty → Type} {D : Ctx L₁ L�
       cases hop with | mk _ hargs =>
         dsimp only [peekFlagsExpr]; rw [TRel.fkey_eq_of_keyRel hK hargs,
           peekFlagsExpr_eq stepFlags fuel (nk + _) (hK.dummyTup _ nk) (hwk _ _)]
+    | roAddr _ hwk =>
+      exact peekFlagsExpr_eq stepFlags fuel (nk + 1) (hK.dummyOne i64 nk) (hwk _ _)
     | load t _ hwk => exact peekFlagsExpr_eq stepFlags fuel (nk + 1) (hK.dummyOne t nk) (hwk _ _)
     | store _ _ hwk => exact peekFlagsExpr_eq stepFlags fuel nk hK hwk
     | call _ _ hwk => exact peekFlagsExpr_eq stepFlags fuel (nk + _) (hK.dummyTup _ nk) (hwk _ _)
@@ -2335,6 +2337,8 @@ theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             ih _ ys hD (b + _) (fupdTup ρ b xs) hG' m hys)
             (OpRel.foldEmitCore_wp hG hargs
               (({ code := code, args := args₁ } : Op (FVal Val) ts).peekWant2 b k₁) hw)
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rcases hw with ⟨v, hv, hk⟩
     exact ⟨v, ha.fout_val hG ▸ hv,
@@ -2418,6 +2422,8 @@ theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
         · exact False.elim hpr
         · exact False.elim hpr
         · exact ih _ _ hpr b
+  | roAddr sym _ ih =>
+    intro _ hG b; exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
   | load t ha _ ih =>
     intro _ hG b; exact .load t (ha.fout hG) fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
   | store hv ha _ ih => intro _ hG b; exact .store (hv.fout hG) (ha.fout hG) (ih hG b)

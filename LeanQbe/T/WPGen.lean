@@ -174,6 +174,7 @@ def wpGen {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty}
     (Q : PostG W rs) (X : XPostG W) : Expr Val (ContG W) rs → Mem 64 → W → Prop
   | .let_ op k, m, w =>
     op.wp (fun r => S.onLet op.code (vals op.args) w fun w' => wpGen S Γ Q X (k r) m w')
+  | .roAddr _ _, _, w => S.onHlt w
   | .load t a k, m, w =>
     ∃ v, loadVal m t a.val = some v ∧ S.onLoad t a.val w fun w' => wpGen S Γ Q X (k v) m w'
   | .store (t := t) v a k, m, w =>

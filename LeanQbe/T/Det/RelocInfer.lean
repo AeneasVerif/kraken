@@ -100,6 +100,9 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (cur : BlockHints) {rs : L
             | none => (.scal (loadScalInfo t), env)
         | none => (.scal (loadScalInfo t), env)
       inferFlatPass cfg sigs cur ls (nv + 1) (env'.insert nv (.ofKind resK)) reach hid acc k
+  | .roAddr _ k =>
+      inferFlatPass cfg sigs cur ls (nv + 1)
+        (env.insert nv (.ofKind (.scal .any))) reach hid acc k
   | .store (t := t) v a k =>
       let env' := match argInfo nv env t v, argInfo nv env i64 a with
         | some vi, some ai =>
@@ -263,6 +266,8 @@ def scanPtrSlotsFlat (hdrSize : Nat) {rs : List Ty}
     (nv : Nat) (tags : Trie SlotTag) (acc : List Nat) : TFlat rs → List Nat
   | .let_ (ts := ts) op k =>
       scanPtrSlotsFlat hdrSize (nv + ts.length) (scanOpSlotTag nv tags op) acc k
+  | .roAddr _ k =>
+      scanPtrSlotsFlat hdrSize (nv + 1) (tags.insert nv .none) acc k
   | .load t a k =>
       let atag := argSlotTag nv tags a
       let (resTag, acc') := match atag with

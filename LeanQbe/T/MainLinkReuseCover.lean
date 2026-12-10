@@ -79,6 +79,8 @@ private theorem extAux_callees_sub {allowed : List SigEntry} {exits : List Sym} 
     ∀ g ∈ (e.extAux cs xs).1, g ∈ allowed
   | .let_ _ k, hcs, hc =>
     extAux_callees_sub cs xs (k (Tup.units _)) hcs hc
+  | .roAddr _ k, hcs, hc =>
+    extAux_callees_sub cs xs (k ()) hcs hc
   | .load _ _ k, hcs, hc =>
     extAux_callees_sub cs xs (k ()) hcs hc
   | .store _ _ k, hcs, hc =>
@@ -174,6 +176,7 @@ private theorem rawLegalCallsAux_acc (lt : LegalTarget) {rs : List Ty}
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     ∀ {g}, g ∈ cs → g ∈ Expr.rawLegalCallsAux lt e cs
   | .let_ _ k, _, hg => rawLegalCallsAux_acc lt cs (k (Tup.units _)) hg
+  | .roAddr _ k, _, hg => rawLegalCallsAux_acc lt cs (k ()) hg
   | .load _ _ k, _, hg => rawLegalCallsAux_acc lt cs (k ()) hg
   | .store _ _ k, _, hg => rawLegalCallsAux_acc lt cs k hg
   | .call (as := as) (bs := bs) nm _ k, _, hg =>
@@ -210,6 +213,8 @@ private theorem calleesAux_mem_or (lt : LegalTarget) {rs : List Ty}
       g ∈ cs ∨ sigEntryLegal lt g ∈ Expr.rawLegalCallsAux lt e cs'
   | .let_ _ k, g, hg =>
     calleesAux_mem_or lt cs cs' (k (Tup.units _)) hg
+  | .roAddr _ k, g, hg =>
+    calleesAux_mem_or lt cs cs' (k ()) hg
   | .load _ _ k, g, hg =>
     calleesAux_mem_or lt cs cs' (k ()) hg
   | .store _ _ k, g, hg =>

@@ -107,6 +107,7 @@ mutual
     (allowTables : Bool := false) : Bool :=
   match tf with
   | .let_ op k => isDirectLegalOp lt op.code && k.isLegalDirect lt allowTables
+  | .roAddr _ k => lt.widenWidth 64 == 64 && k.isLegalDirect lt allowTables
   | .load t _ k => lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables
   | .store (t := t) _ _ k =>
     lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables
@@ -146,6 +147,11 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
     | some args' =>
       legalOp lt ⟨op.code, args'⟩ fun res => legalTFlatExpr lt k (pushTup res vs) ls allowTables
     | none => .hlt
+  | .roAddr sym k =>
+    if h64 : lt.widenWidth 64 = 64 then
+      .roAddr sym fun p =>
+        legalTFlatExpr lt k (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs) ls allowTables
+    else .hlt
   | .load t a k =>
     match denoteArg vs a with
     | some a' =>

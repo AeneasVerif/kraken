@@ -514,6 +514,7 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
       | some rets => some (rets, s)
       | none => none
     | .exit _ _ => none
+    | .roAddr _ _ => none
     | .hlt => none
     | .group bodies k =>
       interp tbl fuel (SlabFrame.ofTBlocks bodies vs :: ls) vs k s
@@ -773,6 +774,7 @@ theorem interp_wp_sound {Γ : Env} {tbl : List TFlatFn}
               · cases hop
             subst hr
             exact ih fuel hlt Q X ls_i ls_d (pushTup r' vs) k s s' res m hFrel' hSrel hwp_k hrun
+      | roAddr _ _ => cases hrun
       | load t a k =>
         dsimp only [denote] at hwp
         cases ha : denoteArg vs a with
@@ -1162,6 +1164,7 @@ theorem interp_wp_complete {tbl : List TFlatFn} {Γ : Env}
               dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]; rw [hvals]
               exact opCode_wp_of_det_eval? op.code vargs _ hdet hop
                 (ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s s' res m hFrel' hSrel hrun hQ)
+      | roAddr _ _ => cases hrun
       | load t a k =>
         dsimp only [interp] at hrun
         cases ha : slabEvalArg vs a with

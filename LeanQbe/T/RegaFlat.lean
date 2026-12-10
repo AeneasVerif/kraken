@@ -296,6 +296,9 @@ def exprIpCountFlat {rs : List Ty} : TFlat rs → Nat → Nat → Nat × Nat × 
   | .let_ (ts := ts) _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCountFlat k (nv + ts.length) nl
     (nv1, nl1, d + 1)
+  | .roAddr _ k, nv, nl =>
+    let (nv1, nl1, d) := exprIpCountFlat k (nv + 1) nl
+    (nv1, nl1, d + 1)
   | .load _ _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCountFlat k (nv + 1) nl
     (nv1, nl1, d + 1)
@@ -390,6 +393,8 @@ def exprFreeOfVarFlat {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     !argsHaveVar (flatArgs vd ve op.args) x &&
       exprFreeOfVarFlat h x k (vd + ts.length) (insertVLevels ts.length vd nv ve) le
         (nv + ts.length) nl
+  | .roAddr _ k, vd, ve, le, nv, nl =>
+    exprFreeOfVarFlat h x k (vd + 1) (ve.insert vd nv) le (nv + 1) nl
   | .load _ a k, vd, ve, le, nv, nl =>
     !argHasVar (flatArg vd ve a) x &&
       exprFreeOfVarFlat h x k (vd + 1) (ve.insert vd nv) le (nv + 1) nl
@@ -658,6 +663,7 @@ mutual
 def flatUsesYmm {rs : List Ty} : TFlat rs → Bool
   | .let_ (ts := ts) op k =>
     tysHasYmm op.sig || tysHasYmm ts || flatUsesYmm k
+  | .roAddr _ k => flatUsesYmm k
   | .load t _ k => tyIsYmm t || flatUsesYmm k
   | .store (t := t) _ _ k => tyIsYmm t || flatUsesYmm k
   | .call _ (as := as) bs _ k =>
@@ -707,6 +713,7 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
         prepend (mc ++ c)
           (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts
             tables usesYmm)
+  | .roAddr _ _ => .error "roAddr: unsupported"
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"

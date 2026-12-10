@@ -411,6 +411,7 @@ theorem interpFlat_simCont (M : Module) (P : Prog) (hc : compile M = .ok P)
       hcode hsup hctIn hinterp => by
     have ih := interpFlat_simCont M P hc fuelBound hcall fuel' (by omega)
     cases tf with
+    | roAddr _ _ => simp [tflatFiSupported] at hsup
     | callTable tbl bs idxArg args k =>
       exact simCont_callTable_step M P hc fuelBound hcall fuel' (by omega) info ls vs tbl bs idxArg
         args k m m' res ctx s hretc hretLen hwf h32 h65 hlo hhi hdepth hdepLe hlen hmem hrel hls

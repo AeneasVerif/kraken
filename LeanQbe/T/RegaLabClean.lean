@@ -1807,6 +1807,7 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
         obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k (Tup.levels ts nv)) _ _ _ _ _ _ _ _ _ _ _ hr
         exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
           (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerOp_clean hcl hop))⟩
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, he => err_ok_elim he
   | .load t a k, nv, nl, ip, st, ft, fwd, fwdTgts, c, nv', nl', ip', he => by
     change (match stepPre I h ip st with
       | none => Except.error "load: pre" | some (mc, st1) =>
@@ -2277,6 +2278,7 @@ private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List
   | .let_ (ts := .pair _ _ :: _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .let_ (ts := .bool :: _ :: _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .call _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
@@ -2338,6 +2340,7 @@ private theorem lowerCcmpJnz_labels_aux {h : I.Hints} {E : Ext} {tables : List C
           (fun _ _ _ _ h1 => lowerExpr_labels_aux eArm _ _ _ _ _ _ _ _ _ _ _ h1)
   | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .let_ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .call _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he

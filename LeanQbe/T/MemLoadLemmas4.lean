@@ -249,6 +249,11 @@ public theorem memLoad_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
       obtain ⟨hc', hmst'⟩ := hc.applySeed mst; rw [hmst']
       exact ih _ _ (next + ts.length) _ _ _ _ (hG.letMVals xs₁ xs₂ next code hargs)
         (hc'.weaken fun _ => List.mem_append_right _)
+  | roAddr sym _ ih =>
+    intro G' next baseOff c₁ c₂ mst hG hc; dsimp only [memLoadSweep]
+    obtain ⟨hc', hmst'⟩ := hc.applySeed mst; rw [hmst']
+    exact .roAddr sym fun v₁ v₂ => ih (MVal.fresh v₁ next) (MVal.fresh v₂ next) (next + 1)
+      baseOff _ _ _ (hG.freshOne v₁ v₂ next) (hc'.weaken fun _ => List.mem_cons_of_mem _)
   | @load G D t a₁ a₂ k₁ k₂ ha _ ih =>
     intro G' next baseOff c₁ c₂ mst hG hc
     rw [memLoadSweep_load', memLoadSweep_load', ha.mkey_eq hG]; dsimp only

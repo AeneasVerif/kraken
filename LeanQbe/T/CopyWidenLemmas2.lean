@@ -1525,6 +1525,7 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
   | k, .let_ _ (.load ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.call ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.callTable ..), _, _, _, _, _, _, _, hm, _
+  | k, .let_ _ (.roAddr ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.jnz ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.ret ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.exit ..), _, _, _, _, _, _, _, hm, _
@@ -1532,6 +1533,7 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
   | k, .let_ _ (.group ..), _, _, _, _, _, _, _, hm, _
   | k, .load .., _, _, _, _, _, _, _, hm, _ | k, .store .., _, _, _, _, _, _, _, hm, _
   | k, .call .., _, _, _, _, _, _, _, hm, _ | k, .callTable .., _, _, _, _, _, _, _, hm, _
+  | k, .roAddr .., _, _, _, _, _, _, _, hm, _
   | k, .jnz .., _, _, _, _, _, _, _, hm, _
   | k, .jump .., _, _, _, _, _, _, _, hm, _ | k, .ret .., _, _, _, _, _, _, _, hm, _
   | k, .exit .., _, _, _, _, _, _, _, hm, _ | k, .hlt, _, _, _, _, _, _, _, hm, _
@@ -2274,6 +2276,11 @@ public theorem CopyWiden.wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : Li
     rw [wfCheck_load_eq, Bool.and_eq_true]
     exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
       (CopyWiden.baseOffEnvWf_push hBenv t none fun _ _ h0 => by cases h0) h.2⟩
+  | cenv, benv, .roAddr _ k, G, D, hBenv, h => by
+    rw [wfCheck_roAddr_eq] at h; dsimp only [CopyWiden.copyWidenTFAux]
+    rw [wfCheck_roAddr_eq]
+    exact CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
+      (CopyWiden.baseOffEnvWf_push hBenv i64 none fun _ _ h0 => by cases h0) h
   | cenv, benv, .store v a k, G, D, hBenv, h => by
     rw [wfCheck_store_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
     rw [wfCheck_store_eq, Bool.and_eq_true]

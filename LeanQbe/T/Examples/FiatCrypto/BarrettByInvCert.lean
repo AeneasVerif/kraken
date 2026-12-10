@@ -48,7 +48,7 @@ open LeanQbe.T.Examples.FiatCrypto.ByInv
 /-- Constant-time division-free, branch-free module (`barrett_reduce32`, `barrett_reduce64`,
 `divstep64`, `divstep4`). -/
 def ctBarrettByInvMod : Module :=
-  ⟨[barrettReduce32Fn, barrettReduce64Fn, divstep64Fn, divstep4Fn], [], []⟩
+  ⟨[barrettReduce32Fn, barrettReduce64Fn, divstep64Fn, divstep4Fn], [], [], []⟩
 
 def ctBarrettByInvEnv : Env
   | "barrett_reduce32", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => barrettReduce32Spec
@@ -59,7 +59,7 @@ def ctBarrettByInvEnv : Env
 
 /-- BoringSSL `mod_u16` module (functionally verified; separated from the DOIT-only unit because
 of its public-divisor `udiv`). -/
-def modU16Mod : Module := ⟨[modU16Fn], [], []⟩
+def modU16Mod : Module := ⟨[modU16Fn], [], [], []⟩
 
 def modU16Env : Env
   | "mod_u16", [.bits 64, .bits 64], [.bits 64] => modU16Spec

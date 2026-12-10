@@ -278,6 +278,7 @@ mutual
 @[expose] def Expr.checkCallsTrie (t : SigTrie) (exits : List Sym) {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ _ k => Expr.checkCallsTrie t exits (k (Tup.units _))
+  | .roAddr _ k => Expr.checkCallsTrie t exits (k ())
   | .load _ _ k => Expr.checkCallsTrie t exits (k ())
   | .store _ _ k => Expr.checkCallsTrie t exits k
   | .call f (as := as) (bs := bs) _ k =>
@@ -505,6 +506,7 @@ private theorem Expr.callsOk_of_checkCallsTrie {t : SigTrie} {sigs : List SigEnt
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     Expr.checkCallsTrie t exits e = true → e.callsOk sigs exits
   | .let_ _ k, h => Expr.callsOk_of_checkCallsTrie hm (k (Tup.units _)) h
+  | .roAddr _ k, h => Expr.callsOk_of_checkCallsTrie hm (k ()) h
   | .load _ _ k, h => Expr.callsOk_of_checkCallsTrie hm (k ()) h
   | .store _ _ k, h => Expr.callsOk_of_checkCallsTrie hm k h
   | .call f (as := as) (bs := bs) _ k, h => by

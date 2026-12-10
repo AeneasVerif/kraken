@@ -338,6 +338,7 @@ mutual
 /-- Exact emitted bytecode length for `TFlat rs` under depth context `dctx`, independent of PCs. -/
 def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .let_ (ts := ts) op k => sizeOp op + size (dctx.pushDepth ts.length) k
+  | .roAddr _ _ => 1
   | .load _ a k => argImmCost a + 1 + size (dctx.pushDepth 1) k
   | .store v a k => argImmCost v + argImmCost a + 1 + size dctx k
   | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
@@ -380,6 +381,7 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List Instr
   | .let_ (ts := ts) op k =>
     let codeOp := emitOp ctx.depth op
     codeOp ++ emit (base + codeOp.length) (ctx.pushDepth ts.length) k
+  | .roAddr _ _ => [.trap]
   | .load t a k =>
     let codeLd := emitLoad ctx.depth t a
     codeLd ++ emit (base + codeLd.length) (ctx.pushDepth 1) k

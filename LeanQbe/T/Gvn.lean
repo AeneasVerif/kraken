@@ -249,6 +249,8 @@ def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
         .let_ op' fun xs =>
           let gs := freshGVals ts xs next
           gvn (next + ts.length) (tbl.insert op.sig ts op.code kArgs gs) (k gs)
+  | .roAddr sym k =>
+    .roAddr sym fun p => gvn (next + 1) tbl (k (p, next))
   | .load t a k =>
     .load t a.gout fun v => gvn (next + 1) tbl (k (v, next))
   | .store v a k =>

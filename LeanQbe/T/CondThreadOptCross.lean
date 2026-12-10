@@ -22,7 +22,8 @@ open OptFlatPlanKit
 
 /-- Check whether `TFlat` contains any `.group` node. -/
 def tflatHasGroup {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => tflatHasGroup k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k => tflatHasGroup k
   | .jnz _ t e => tflatHasGroup t || tflatHasGroup e
   | .group _ _ => true
   | _ => false
@@ -560,6 +561,9 @@ def collectGroupJumps {rs : List Ty} (baseD baseLvl nBlks nl : Nat) (facts : Lis
     | .emit _ wrap =>
       collectGroupJumps baseD baseLvl nBlks nl facts k (inD + ts.length)
         (insertTupEnv inD inE (wrap (Tup.levels ts outD))) (outD + ts.length) acc
+  | .roAddr _ k =>
+    collectGroupJumps baseD baseLvl nBlks nl facts k (inD + 1)
+      (inE.insert inD ⟨i64, PVal.fresh i64 outD outD⟩) (outD + 1) acc
   | .load t _ k =>
     collectGroupJumps baseD baseLvl nBlks nl facts k (inD + 1)
       (inE.insert inD ⟨t, PVal.fresh t outD outD⟩) (outD + 1) acc
@@ -648,6 +652,9 @@ def buildCrossPlan {rs : List Ty} (nl : Nat) (facts : List BoolFact)
     | .emit _ wrap =>
       .node1 (buildCrossPlan nl facts k (inD + ts.length)
         (insertTupEnv inD inE (wrap (Tup.levels ts outD))) (outD + ts.length) env)
+  | .roAddr _ k =>
+    .node1 (buildCrossPlan nl facts k (inD + 1)
+      (inE.insert inD ⟨i64, PVal.fresh i64 outD outD⟩) (outD + 1) env)
   | .load t _ k =>
     .node1 (buildCrossPlan nl facts k (inD + 1)
       (inE.insert inD ⟨t, PVal.fresh t outD outD⟩) (outD + 1) env)
@@ -778,6 +785,8 @@ def validateCrossTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     match pcStep op facts next with
     | .elim res => validateCrossTail next facts (k res)
     | .emit _ wrap => validateCrossTail (next + ts.length) facts (k (wrap (noneOptTup ts)))
+  | next, facts, .roAddr _ k =>
+    validateCrossTail (next + 1) facts (k (PVal.fresh i64 none next))
   | next, facts, .load t _ k => validateCrossTail (next + 1) facts (k (PVal.fresh t none next))
   | next, facts, .store _ _ k => validateCrossTail next facts k
   | next, facts, .call _ (bs := bs) _ k
@@ -808,6 +817,8 @@ def rewriteCrossTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
       | some rop' =>
         .let_ rop' fun xs => rewriteCrossTail (next + ts.length) facts (k (wrap (toOptTup xs)))
       | none => .hlt
+  | next, facts, .roAddr sym k =>
+    .roAddr sym fun p => rewriteCrossTail (next + 1) facts (k (PVal.fresh i64 (some p) next))
   | next, facts, .load t a k =>
     match toRealArg? (pOut a) with
     | some ra =>
@@ -971,6 +982,8 @@ def validateCrossPlan {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match pcStep op facts next with
     | .elim res => validateCrossPlan next facts pk (k res)
     | .emit _ wrap => validateCrossPlan (next + ts.length) facts pk (k (wrap (noneOptTup ts)))
+  | .node1 pk, .roAddr _ k =>
+    validateCrossPlan (next + 1) facts pk (k (PVal.fresh i64 none next))
   | .node1 pk, .load t _ k => validateCrossPlan (next + 1) facts pk (k (PVal.fresh t none next))
   | .node1 pk, .store _ _ k => validateCrossPlan next facts pk k
   | .node1 pk, .call _ (bs := bs) _ k
@@ -1030,6 +1043,8 @@ def rewriteCrossPlan {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       | some rop' =>
         .let_ rop' fun xs => rewriteCrossPlan (next + ts.length) facts pk (k (wrap (toOptTup xs)))
       | none => .hlt
+  | .node1 pk, .roAddr sym k =>
+    .roAddr sym fun p => rewriteCrossPlan (next + 1) facts pk (k (PVal.fresh i64 (some p) next))
   | .node1 pk, .load t a k =>
     match toRealArg? (pOut a) with
     | some ra =>
@@ -1172,6 +1187,9 @@ def validateCrossTailFlat {V : Ty → Type} {rs : List Ty}
     | .emit _ wrap =>
       validateCrossTailFlat (inD + ts.length) (insertTupEnv inD inE (wrap (noneOptTup ts)))
         inLD inLE (outD + ts.length) facts k
+  | .roAddr _ k =>
+    validateCrossTailFlat (inD + 1) (inE.insert inD ⟨i64, PVal.fresh i64 none outD⟩)
+      inLD inLE (outD + 1) facts k
   | .load t _ k =>
     validateCrossTailFlat (inD + 1) (inE.insert inD ⟨t, PVal.fresh t none outD⟩)
       inLD inLE (outD + 1) facts k
@@ -1267,6 +1285,9 @@ def validateCrossPlanFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PV
     | .emit _ wrap =>
       validateCrossPlanFlat (inD + ts.length) (insertTupEnv inD inE (wrap (noneOptTup ts)))
         inLD inLE inLE_tgt (outD + ts.length) facts pk k
+  | .node1 pk, .roAddr _ k =>
+    validateCrossPlanFlat (inD + 1) (inE.insert inD ⟨i64, PVal.fresh i64 none outD⟩)
+      inLD inLE inLE_tgt (outD + 1) facts pk k
   | .node1 pk, .load t _ k =>
     validateCrossPlanFlat (inD + 1) (inE.insert inD ⟨t, PVal.fresh t none outD⟩)
       inLD inLE inLE_tgt (outD + 1) facts pk k
@@ -1354,6 +1375,9 @@ def collectBadJumps {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVal (CT
     | .emit _ wrap =>
       collectBadJumps (inD + ts.length) (insertTupEnv inD inE (wrap (noneOptTup ts)))
         inLD inLE inLE_tgt inLE_ref (outD + ts.length) facts pk k acc
+  | .node1 pk, .roAddr _ k, acc =>
+    collectBadJumps (inD + 1) (inE.insert inD ⟨i64, PVal.fresh i64 none outD⟩)
+      inLD inLE inLE_tgt inLE_ref (outD + 1) facts pk k acc
   | .node1 pk, .load t _ k, acc =>
     collectBadJumps (inD + 1) (inE.insert inD ⟨t, PVal.fresh t none outD⟩)
       inLD inLE inLE_tgt inLE_ref (outD + 1) facts pk k acc

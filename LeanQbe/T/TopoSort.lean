@@ -23,6 +23,7 @@ def collectCalls (f : Fn) (useEarlyOpt : Bool := true) : List String :=
   let ff := if useEarlyOpt then f.earlyOpt else f
   let rec goExpr {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → List String
     | .let_ _ k => goExpr (k (Tup.units _))
+    | .roAddr _ k => goExpr (k ())
     | .load _ _ k => goExpr (k ())
     | .store _ _ k => goExpr k
     | .call g _ k => g :: goExpr (k (Tup.units _))

@@ -169,6 +169,9 @@ def liveVarsP (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree) (b : Nat) :
     if !dropLets || op.code.isEffectful || anyLive b ts.length s then
       (addArgKeys op.args s, .letNode true kt, ok)
     else (s, .letNode false kt, ok)
+  | .roAddr _ k =>
+    let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 (b + 1) (k b)
+    (s, .node1 kt, ok)
   | .load _ a k =>
     let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 (b + 1) (k b)
     if !dropLoads || (s.find? b).isSome then (addArgKey a s, .letNode true kt, ok)
@@ -221,6 +224,10 @@ def dceSweepP {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     | .letNode true kt' =>
       .let_ ⟨op.code, argsSweep op.args⟩ (fun xs => dceSweepP kt' (k (someTup ts xs)))
     | .letNode false kt' => dceSweepP kt' (k (noneTup ts))
+    | _ => .hlt
+  | .roAddr sym k =>
+    match kt with
+    | .node1 kt' => .roAddr sym (fun p => dceSweepP kt' (k (some p)))
     | _ => .hlt
   | .load t a k =>
     match kt with

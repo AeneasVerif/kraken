@@ -56,7 +56,7 @@ def c448SubLimbsFn : Fn := mkC448LimbsFn "c448_sub_limbs" "c448_sub"
 def p384C448NativeMod : Module :=
   ⟨[p384MulFn, p384AddFn, p384SubFn, c448MulFn, c448AddFn, c448SubFn,
     p384MulLimbsFn, p384AddLimbsFn, p384SubLimbsFn,
-    c448MulLimbsFn, c448AddLimbsFn, c448SubLimbsFn], [], []⟩
+    c448MulLimbsFn, c448AddLimbsFn, c448SubLimbsFn], [], [], []⟩
 
 def p384Abi : NativeAbi := fiatBinAbi 48
 def c448Abi : NativeAbi := fiatBinAbi 64
