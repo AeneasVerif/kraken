@@ -1275,6 +1275,12 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarNewtonMath
 public import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
 public import LeanQbe.T.Examples.Flint.Proofs.RealGrind
+public import LeanQbe.T.Examples.Flint.Proofs.RealTrans
+public import LeanQbe.T.Examples.Flint.Proofs.RealTransAtan
+public import LeanQbe.T.Examples.Flint.Proofs.RealTransBase
+public import LeanQbe.T.Examples.Flint.Proofs.RealTransExp
+public import LeanQbe.T.Examples.Flint.Proofs.RealTransLog
+public import LeanQbe.T.Examples.Flint.Proofs.RealTransTrig
 public import LeanQbe.T.Examples.Flint.Proofs.UlongExtras
 public import LeanQbe.T.Examples.Flint.Proofs.UlongMath
 public import LeanQbe.T.Examples.Flint.Ref.Ca
