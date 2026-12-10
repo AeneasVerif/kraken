@@ -43,7 +43,7 @@ public section
   ⟨[⟨0, base, bs, true⟩], 1⟩
 
 theorem memRel_empty (km : Mem 64) : MemRel MrMem.empty km :=
-  ⟨by simp [MrMem.empty], (fun _ h => nomatch h), (fun _ _ h => nomatch h)⟩
+  ⟨List.nodup_nil, (fun _ h => nomatch h), (fun _ _ h => nomatch h)⟩
 
 private theorem memRel_single_of_sep_At {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {km : Mem 64}
@@ -81,7 +81,10 @@ private theorem mrMemSingle_inAlloc {base : BitVec 64} {bs : List MrByte} {off l
   have hadd : (base + BitVec.ofNat 64 off).toNat = base.toNat + off := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.mod_eq_of_lt (by omega)]
-  simp only [MrMem.inAlloc, hadd, Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
+  delta MrMem.inAlloc
+  dsimp only
+  rw [hadd]
+  simp only [Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
   omega
 
 private theorem mrMemSingle_storeBytes {base : BitVec 64} {bs : List MrByte}
@@ -94,8 +97,16 @@ private theorem mrMemSingle_storeBytes {base : BitVec 64} {bs : List MrByte}
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.mod_eq_of_lt (by omega)]
     omega
-  simp only [mrMemSingle, MrMem.storeBytes, List.find?_cons, hin, List.map_cons, List.map_nil,
-    beq_self_eq_true, ↓reduceIte, hsub]
+  have hfind : [MrAlloc.mk 0 base bs true].find?
+      (fun a => MrMem.inAlloc a (base + BitVec.ofNat 64 off) newBs.length) =
+      some ⟨0, base, bs, true⟩ := by
+    rw [List.find?_cons, hin]
+  delta mrMemSingle MrMem.storeBytes
+  dsimp only
+  rw [hfind]
+  dsimp only
+  rw [hsub]
+  rfl
 
 private theorem mrMemSingle_loadBytes {base : BitVec 64} {bs : List MrByte}
     {off n : Nat} {out : List UInt8}
@@ -107,8 +118,23 @@ private theorem mrMemSingle_loadBytes {base : BitVec 64} {bs : List MrByte}
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.mod_eq_of_lt (by omega)]
     omega
-  simp only [mrMemSingle, MrMem.loadBytes, MrMem.readSlice, List.find?_cons, hin, hsub, hslice,
-    readInitBytes_initBytes, hout, beq_self_eq_true, ↓reduceIte]
+  have hfind : [MrAlloc.mk 0 base bs true].find?
+      (fun a => MrMem.inAlloc a (base + BitVec.ofNat 64 off) n) =
+      some ⟨0, base, bs, true⟩ := by
+    rw [List.find?_cons, hin]
+  have hread : MrMem.readSlice bs off n = some out := by
+    delta MrMem.readSlice
+    rw [hslice, readInitBytes_initBytes]
+  delta mrMemSingle MrMem.loadBytes
+  dsimp only
+  rw [hfind]
+  dsimp only
+  rw [hsub, hread]
+  dsimp only
+  rw [hout]
+  change (if (n == n) = true then some out else none) = some out
+  rw [beq_self_eq_true]
+  rfl
 
 private theorem writeSlice_length {bs : List MrByte} {off : Nat} {newBs : List UInt8}
     (hb : off + newBs.length ≤ bs.length) :
@@ -144,36 +170,20 @@ private theorem writeSlice_read_left {bs : List MrByte} {off1 n1 off2 : Nat} {ne
        | none => 0#64) :: decodeU64Words rest
   | _ => []
 
-private theorem evalValue_addrOf (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (p : PlaceExpr) :
-    evalValue tgt env mem (.addrOf p) = (evalPlaceAddr tgt env mem p).map MrVal.ptr := by
-  rw [evalValue]
+private theorem loadMrVal_int {tgt : TargetSpec} {m : MrMem} {it : IntType}
+    {addr : BitVec 64} {bs : List UInt8} {bv : BitVec it.bits}
+    (hld : m.loadBytes addr it.bytes = some bs) (hdec : decodeInt it.size bs = some bv) :
+    loadMrVal tgt m (.int it) addr = some (.int it bv) := by
+  change (m.loadBytes addr it.bytes).bind
+    (fun bs => (decodeInt it.size bs).map (MrVal.int it)) = _
+  rw [hld]
+  change (decodeInt it.size bs).map (MrVal.int it) = _
+  rw [hdec]
+  rfl
 
-private theorem evalValue_readDiscriminant (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (p : PlaceExpr) (tagTy : IntType) :
-    evalValue tgt env mem (.readDiscriminant p tagTy) =
-      (evalPlaceAddr tgt env mem p).bind fun a => loadMrVal tgt mem (.int tagTy) a := by
-  rw [evalValue]
-
-private theorem evalPlaceAddr_local (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (id : LocalId) :
-    evalPlaceAddr tgt env mem (.local id) =
-      match getLocal env id with | some (.inMem a _) => some a | _ => none := by
-  rw [evalPlaceAddr]; rfl
-
-private theorem evalPlaceAddr_downcast (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (base : PlaceExpr) (tagTy : IntType) (variant : Nat) (payloadTy : MrType) :
-    evalPlaceAddr tgt env mem (.downcast base tagTy variant payloadTy) =
-      (evalPlaceAddr tgt env mem base).map fun a =>
-        a + BitVec.ofNat 64 (enumPayloadOffset tgt tagTy payloadTy) := by
-  rw [evalPlaceAddr]
-
-private theorem evalPlaceLoad_downcast (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (base : PlaceExpr) (tagTy : IntType) (variant : Nat) (payloadTy : MrType) :
-    evalPlaceLoad tgt env mem (.downcast base tagTy variant payloadTy) =
-      (evalPlaceAddr tgt env mem (.downcast base tagTy variant payloadTy)).bind fun a =>
-        loadMrVal tgt mem payloadTy a := by
-  rw [evalPlaceLoad]
+private theorem evalValue_constInt' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
+    (it : IntType) (v : BitVec it.bits) :
+    evalValue tgt env mem (.constInt it v) = some (.int it v) := by rw [evalValue]
 
 private theorem evalValue_load' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
     (p : PlaceExpr) :
@@ -185,9 +195,21 @@ private theorem evalValue_binOp' (tgt : TargetSpec) (env : MrLocalEnv) (mem : Mr
       (evalValue tgt env mem e1).bind fun v1 =>
         (evalValue tgt env mem e2).bind fun v2 => evalBinOp op v1 v2 := by rw [evalValue]
 
-private theorem evalValue_constInt' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (it : IntType) (v : BitVec it.bits) :
-    evalValue tgt env mem (.constInt it v) = some (.int it v) := by rw [evalValue]
+private theorem evalValue_cast' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
+    (op : CastOp) (e : ValueExpr) :
+    evalValue tgt env mem (.cast op e) = (evalValue tgt env mem e).bind (evalCast op) := by
+  rw [evalValue]
+
+private theorem evalValue_addrOf' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
+    (p : PlaceExpr) :
+    evalValue tgt env mem (.addrOf p) = (evalPlaceAddr tgt env mem p).map MrVal.ptr := by
+  rw [evalValue]
+
+private theorem evalValue_readDiscriminant' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
+    (p : PlaceExpr) (tagTy : IntType) :
+    evalValue tgt env mem (.readDiscriminant p tagTy) =
+      (evalPlaceAddr tgt env mem p).bind fun a => loadMrVal tgt mem (.int tagTy) a := by
+  rw [evalValue]
 
 private theorem evalPlaceLoad_local' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
     (id : LocalId) :
@@ -205,6 +227,225 @@ private theorem evalPlaceLoad_deref' (tgt : TargetSpec) (env : MrLocalEnv) (mem 
       | some (.ptr a) => loadMrVal tgt mem ty a
       | _ => none := by
   rw [evalPlaceLoad]; rfl
+
+private theorem evalPlaceLoad_downcast' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
+    (base : PlaceExpr) (tagTy : IntType) (variant : Nat) (payloadTy : MrType) :
+    evalPlaceLoad tgt env mem (.downcast base tagTy variant payloadTy) =
+      (evalPlaceAddr tgt env mem (.downcast base tagTy variant payloadTy)).bind fun a =>
+        loadMrVal tgt mem payloadTy a := by
+  rw [evalPlaceLoad]
+
+private theorem evalPlaceAddr_local' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
+    (id : LocalId) :
+    evalPlaceAddr tgt env mem (.local id) =
+      match getLocal env id with | some (.inMem a _) => some a | _ => none := by
+  rw [evalPlaceAddr]; rfl
+
+private theorem evalPlaceAddr_downcast' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
+    (base : PlaceExpr) (tagTy : IntType) (variant : Nat) (payloadTy : MrType) :
+    evalPlaceAddr tgt env mem (.downcast base tagTy variant payloadTy) =
+      (evalPlaceAddr tgt env mem base).map fun a =>
+        a + BitVec.ofNat 64 (enumPayloadOffset tgt tagTy payloadTy) := by
+  rw [evalPlaceAddr]
+
+private theorem step_storageLive_mem {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {id : LocalId} {addr : BitVec 64} {ty : MrType}
+    (hblk : f.blocks[bb]? = some blk)
+    (hstmt : blk.stmts[stmtIdx]? = some (.storageLive id))
+    (hslot : getLocal locs id = some (.inMem addr ty))
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A
+      ⟨bb, stmtIdx + 1, setLocal locs id (.inMem addr ty), mm⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hstmt]; delta stepStmt; dsimp only
+  rw [hslot]; exact hnext
+
+private theorem step_storageDead {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {id : LocalId}
+    (hblk : f.blocks[bb]? = some blk)
+    (hstmt : blk.stmts[stmtIdx]? = some (.storageDead id))
+    (hlt : id < locs.length)
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A
+      ⟨bb, stmtIdx + 1, setLocal locs id .dead, mm⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hstmt]; delta stepStmt; dsimp only
+  rw [ite_eq_left hlt]; exact hnext
+
+private theorem step_assign_reg {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {id : LocalId} {rhs : ValueExpr}
+    {v : MrVal} {sl : MrSlot} {ty : MrType}
+    (hblk : f.blocks[bb]? = some blk)
+    (hstmt : blk.stmts[stmtIdx]? = some (.assign (.local id) rhs))
+    (heval : evalValue TargetSpec.x64 locs mm rhs = some v)
+    (hslot : getLocal locs id = some sl)
+    (hlive : sl = .uninit ∨ ∃ v0, sl = .val v0)
+    (hty : f.locals[id]? = some ty)
+    (hhas : v.hasType ty = true)
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A
+      ⟨bb, stmtIdx + 1, setLocal locs id (.val v), mm⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hstmt]; delta stepStmt; dsimp only
+  rw [heval]; dsimp only
+  rw [hslot, hty]
+  rcases hlive with rfl | ⟨_, rfl⟩ <;>
+    (dsimp only; rw [ite_eq_left hhas]; exact hnext)
+
+private theorem step_assign_mem {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm mm' : MrMem}
+    {blk : BasicBlock} {id : LocalId} {rhs : ValueExpr}
+    {v : MrVal} {addr : BitVec 64} {sty ty : MrType}
+    (hblk : f.blocks[bb]? = some blk)
+    (hstmt : blk.stmts[stmtIdx]? = some (.assign (.local id) rhs))
+    (heval : evalValue TargetSpec.x64 locs mm rhs = some v)
+    (hslot : getLocal locs id = some (.inMem addr sty))
+    (hty : f.locals[id]? = some ty)
+    (hstore : storeMrVal TargetSpec.x64 mm ty addr v = some mm')
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx + 1, locs, mm'⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hstmt]; delta stepStmt; dsimp only
+  rw [heval]; dsimp only
+  rw [hslot, hty]; dsimp only
+  rw [hstore]; exact hnext
+
+private theorem step_assign_deref {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm mm' : MrMem}
+    {blk : BasicBlock} {ptrExpr rhs : ValueExpr} {ty : MrType}
+    {v : MrVal} {addr : BitVec 64}
+    (hblk : f.blocks[bb]? = some blk)
+    (hstmt : blk.stmts[stmtIdx]? = some (.assign (.deref ptrExpr ty) rhs))
+    (heval : evalValue TargetSpec.x64 locs mm rhs = some v)
+    (hptr : evalValue TargetSpec.x64 locs mm ptrExpr = some (.ptr addr))
+    (hstore : storeMrVal TargetSpec.x64 mm ty addr v = some mm')
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx + 1, locs, mm'⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hstmt]; delta stepStmt; dsimp only
+  rw [heval]; dsimp only
+  rw [hptr]; dsimp only
+  rw [hstore]; exact hnext
+
+private theorem step_assign_downcast {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm mm' : MrMem}
+    {blk : BasicBlock} {base : PlaceExpr} {tagTy : IntType} {variant : Nat}
+    {payloadTy : MrType} {rhs : ValueExpr} {v : MrVal} {addr : BitVec 64}
+    (hblk : f.blocks[bb]? = some blk)
+    (hstmt : blk.stmts[stmtIdx]? = some (.assign (.downcast base tagTy variant payloadTy) rhs))
+    (heval : evalValue TargetSpec.x64 locs mm rhs = some v)
+    (haddr : evalPlaceAddr TargetSpec.x64 locs mm (.downcast base tagTy variant payloadTy) =
+      some addr)
+    (hstore : storeMrVal TargetSpec.x64 mm payloadTy addr v = some mm')
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx + 1, locs, mm'⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hstmt]; delta stepStmt; dsimp only
+  rw [heval]; dsimp only
+  rw [haddr]; dsimp only
+  rw [hstore]; exact hnext
+
+private theorem step_setDiscriminant {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm mm' : MrMem}
+    {blk : BasicBlock} {dst : PlaceExpr} {tagTy : IntType} {tagVal : BitVec tagTy.bits}
+    {addr : BitVec 64}
+    (hblk : f.blocks[bb]? = some blk)
+    (hstmt : blk.stmts[stmtIdx]? = some (.setDiscriminant dst tagTy tagVal))
+    (haddr : evalPlaceAddr TargetSpec.x64 locs mm dst = some addr)
+    (hstore : storeMrVal TargetSpec.x64 mm (.int tagTy) addr (.int tagTy tagVal) = some mm')
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx + 1, locs, mm'⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hstmt]; delta stepStmt; dsimp only
+  rw [haddr]; dsimp only
+  rw [hstore]; exact hnext
+
+private theorem step_term_goto {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {target : BbId}
+    (hblk : f.blocks[bb]? = some blk)
+    (hnone : blk.stmts[stmtIdx]? = none)
+    (hlen : (stmtIdx == blk.stmts.length) = true)
+    (hterm : blk.term = .goto target)
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨target, 0, locs, mm⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hnone]; dsimp only
+  rw [ite_eq_left hlen, hterm]
+  exact hnext
+
+private theorem step_term_switchInt {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {discr : ValueExpr} {it : IntType}
+    {targets : List (BitVec it.bits × BbId)} {otherwise target : BbId} {v : BitVec it.bits}
+    (hblk : f.blocks[bb]? = some blk)
+    (hnone : blk.stmts[stmtIdx]? = none)
+    (hlen : (stmtIdx == blk.stmts.length) = true)
+    (hterm : blk.term = .switchInt discr it targets otherwise)
+    (heval : evalValue TargetSpec.x64 locs mm discr = some (.int it v))
+    (hlookup : lookupSwitchTarget v targets otherwise = target)
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨target, 0, locs, mm⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hnone]; dsimp only
+  rw [ite_eq_left hlen, hterm]
+  delta stepTerm; dsimp only
+  rw [heval]; dsimp only
+  rw [dite_eq_left rfl, hlookup]
+  exact hnext
+
+private theorem step_term_ret_reg {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {v : MrVal} {ty : MrType}
+    (hblk : f.blocks[bb]? = some blk)
+    (hnone : blk.stmts[stmtIdx]? = none)
+    (hlen : (stmtIdx == blk.stmts.length) = true)
+    (hterm : blk.term = .ret)
+    (hslot : getLocal locs f.retLocal = some (.val v))
+    (hty : f.locals[f.retLocal]? = some ty)
+    (hhas : v.hasType ty = true)
+    (hpost : Q v mm) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  delta step
+  rw [hblk]; dsimp only
+  rw [hnone]; dsimp only
+  rw [ite_eq_left hlen, hterm]
+  delta stepTerm; dsimp only
+  rw [hslot, hty]; dsimp only
+  rw [ite_eq_left hhas]
+  exact hpost
 
 /-! ## 2. Verified Example 3: `mrMutRefSwap` (`&mut local` + Stack Frame + `StorageLive`/`Dead`) -/
 
@@ -297,102 +538,80 @@ theorem mrMutRefSwap_mrWp (a b frameBase : BitVec 64) (bs : List MrByte)
   have hfit3 : frameBase.toNat + bs3.length < 2 ^ 64 := by rw [hlen3]; exact hfit
   have hfit4 : frameBase.toNat + bs4.length < 2 ^ 64 := by rw [hlen4]; exact hfit
   have hst1 : storeMrVal TargetSpec.x64 (mrMemSingle frameBase bs) (.int .u64)
-      frameBase (.int .u64 a) = some (mrMemSingle frameBase bs1) := by
-    simp only [storeMrVal, ↓reduceDIte]
-    simpa using mrMemSingle_storeBytes (off := 0) (newBs := encodeInt .b64 a) hfit0 (by omega)
+      (frameBase + 0#64) (.int .u64 a) = some (mrMemSingle frameBase bs1) :=
+    mrMemSingle_storeBytes (off := 0) (newBs := encodeInt .b64 a) hfit0 (by omega)
   have hst2 : storeMrVal TargetSpec.x64 (mrMemSingle frameBase bs1) (.int .u64)
-      (frameBase + 8#64) (.int .u64 b) = some (mrMemSingle frameBase bs2) := by
-    simp only [storeMrVal, ↓reduceDIte]
-    exact mrMemSingle_storeBytes hfit1 (by omega)
+      (frameBase + 8#64) (.int .u64 b) = some (mrMemSingle frameBase bs2) :=
+    mrMemSingle_storeBytes (off := 8) (newBs := encodeInt .b64 b) hfit1 (by omega)
   have hld2_a : loadMrVal TargetSpec.x64 (mrMemSingle frameBase bs2) (.int .u64)
-      frameBase = some (.int .u64 a) := by
+      (frameBase + 0#64) = some (.int .u64 a) := by
     have hsl : (bs2.drop 0).take 8 = initBytes (encodeInt .b64 a) := by
       rw [writeSlice_read_left (by omega) (by omega)]
       simpa [hea] using writeSlice_read_self (bs := bs) (off := 0) (newBs := encodeInt .b64 a)
         (by omega)
-    have hld : (mrMemSingle frameBase bs2).loadBytes frameBase 8 = some (encodeInt .b64 a) := by
-      simpa using mrMemSingle_loadBytes hfit2 (by omega) hsl hea
-    simp only [loadMrVal, hld, Option.bind, decodeInt_encodeInt, Option.map]
+    exact loadMrVal_int (mrMemSingle_loadBytes (n := 8) hfit2 (by omega) hsl hea)
+      (decodeInt_encodeInt .b64 a)
   have hld2_b : loadMrVal TargetSpec.x64 (mrMemSingle frameBase bs2) (.int .u64)
       (frameBase + 8#64) = some (.int .u64 b) := by
     have hsl : (bs2.drop 8).take 8 = initBytes (encodeInt .b64 b) := by
       simpa [heb] using writeSlice_read_self (bs := bs1) (off := 8) (newBs := encodeInt .b64 b)
         (by omega)
-    have hld := mrMemSingle_loadBytes hfit2 (by omega) hsl heb
-    simp only [loadMrVal, hld, Option.bind, decodeInt_encodeInt, Option.map]
+    exact loadMrVal_int (mrMemSingle_loadBytes (n := 8) hfit2 (by omega) hsl heb)
+      (decodeInt_encodeInt .b64 b)
   have hst3 : storeMrVal TargetSpec.x64 (mrMemSingle frameBase bs2) (.int .u64)
-      frameBase (.int .u64 b) = some (mrMemSingle frameBase bs3) := by
-    simp only [storeMrVal, ↓reduceDIte]
-    simpa using mrMemSingle_storeBytes (off := 0) (newBs := encodeInt .b64 b) hfit2 (by omega)
+      (frameBase + 0#64) (.int .u64 b) = some (mrMemSingle frameBase bs3) :=
+    mrMemSingle_storeBytes (off := 0) (newBs := encodeInt .b64 b) hfit2 (by omega)
   have hst4 : storeMrVal TargetSpec.x64 (mrMemSingle frameBase bs3) (.int .u64)
-      (frameBase + 8#64) (.int .u64 a) = some (mrMemSingle frameBase bs4) := by
-    simp only [storeMrVal, ↓reduceDIte]
-    exact mrMemSingle_storeBytes hfit3 (by omega)
+      (frameBase + 8#64) (.int .u64 a) = some (mrMemSingle frameBase bs4) :=
+    mrMemSingle_storeBytes (off := 8) (newBs := encodeInt .b64 a) hfit3 (by omega)
   have hld4_b : loadMrVal TargetSpec.x64 (mrMemSingle frameBase bs4) (.int .u64)
-      frameBase = some (.int .u64 b) := by
+      (frameBase + 0#64) = some (.int .u64 b) := by
     have hsl : (bs4.drop 0).take 8 = initBytes (encodeInt .b64 b) := by
       rw [writeSlice_read_left (by omega) (by omega)]
       simpa [heb] using writeSlice_read_self (bs := bs2) (off := 0) (newBs := encodeInt .b64 b)
         (by omega)
-    have hld : (mrMemSingle frameBase bs4).loadBytes frameBase 8 = some (encodeInt .b64 b) := by
-      simpa using mrMemSingle_loadBytes hfit4 (by omega) hsl heb
-    simp only [loadMrVal, hld, Option.bind, decodeInt_encodeInt, Option.map]
+    exact loadMrVal_int (mrMemSingle_loadBytes (n := 8) hfit4 (by omega) hsl heb)
+      (decodeInt_encodeInt .b64 b)
   -- 1. storageLive 3
-  apply MrSafeExec.step_intro
-  simp [step, mrMutRefSwap, stepStmt, getLocal, setLocal, List.set, MrITree.bind, MrITree.wp]
+  refine step_storageLive_mem rfl rfl rfl ?_
   -- 2. storageLive 4
-  apply MrSafeExec.step_intro
-  simp [step, stepStmt, getLocal, setLocal, List.set, MrITree.bind, MrITree.wp]
+  refine step_storageLive_mem rfl rfl rfl ?_
   -- 3. x = a
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, hst1, MrITree.bind, MrITree.wp]
+  refine step_assign_mem rfl rfl (by rw [evalValue_load', evalPlaceLoad_local']; rfl)
+    rfl rfl hst1 ?_
   -- 4. y = b
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, hst2, MrITree.bind, MrITree.wp]
+  refine step_assign_mem rfl rfl (by rw [evalValue_load', evalPlaceLoad_local']; rfl)
+    rfl rfl hst2 ?_
   -- 5. px = &mut x
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_addrOf, evalPlaceAddr_local]
-  simp [getLocal, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+  refine step_assign_reg rfl rfl (by rw [evalValue_addrOf', evalPlaceAddr_local']; rfl)
+    rfl (Or.inl rfl) rfl rfl ?_
   -- 6. py = &mut y
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_addrOf, evalPlaceAddr_local]
-  simp [getLocal, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+  refine step_assign_reg rfl rfl (by rw [evalValue_addrOf', evalPlaceAddr_local']; rfl)
+    rfl (Or.inl rfl) rfl rfl ?_
   -- 7. tmp = *px
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_load', evalPlaceLoad_deref', evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, hld2_a, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+  refine step_assign_reg rfl rfl
+    (by rw [evalValue_load', evalPlaceLoad_deref', evalValue_load', evalPlaceLoad_local']
+        exact hld2_a)
+    rfl (Or.inl rfl) rfl rfl ?_
   -- 8. *px = *py
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_load', evalPlaceLoad_deref', evalValue_load', evalPlaceLoad_local',
-    evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, hld2_b, hst3, MrITree.bind, MrITree.wp]
+  refine step_assign_deref rfl rfl
+    (by rw [evalValue_load', evalPlaceLoad_deref', evalValue_load', evalPlaceLoad_local']
+        exact hld2_b)
+    (by rw [evalValue_load', evalPlaceLoad_local']; rfl) hst3 ?_
   -- 9. *py = tmp
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_load', evalPlaceLoad_local', evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, hst4, MrITree.bind, MrITree.wp]
+  refine step_assign_deref rfl rfl
+    (by rw [evalValue_load', evalPlaceLoad_local']; rfl)
+    (by rw [evalValue_load', evalPlaceLoad_local']; rfl) hst4 ?_
   -- 10. _0 = x
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, hld4_b, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+  refine step_assign_reg rfl rfl
+    (by rw [evalValue_load', evalPlaceLoad_local']; exact hld4_b)
+    rfl (Or.inl rfl) rfl rfl ?_
   -- 11. storageDead 4
-  apply MrSafeExec.step_intro
-  simp [step, stepStmt, setLocal, MrITree.bind, MrITree.wp]
+  refine step_storageDead rfl rfl (by change 4 < 8; decide) ?_
   -- 12. storageDead 3
-  apply MrSafeExec.step_intro
-  simp [step, stepStmt, setLocal, MrITree.bind, MrITree.wp]
+  refine step_storageDead rfl rfl (by change 3 < 8; decide) ?_
   -- 13. ret
-  apply MrSafeExec.step_intro
-  simp [step, stepTerm, getLocal, MrVal.hasType, MrITree.wp]
+  exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl rfl
 
 /-- End-to-end verified lowering of `mrMutRefSwap` to `LeanQbe.T.Func.wp` (`<= std3`). -/
 theorem mrMutRefSwap_compiled_wp (Γ : Env) (a b frameBase : BitVec 64)
@@ -501,64 +720,51 @@ theorem mrOptionAdd_mrWp (hasVal x y frameBase : BitVec 64) (bs : List MrByte)
   rw [hinit]
   have hfit0 : frameBase.toNat + bs.length < 2 ^ 64 := by omega
   -- bb0: storageLive 4
-  apply MrSafeExec.step_intro
-  simp [step, mrOptionAdd, stepStmt, getLocal, setLocal, MrITree.bind, MrITree.wp]
-  -- bb0: switchInt(hasVal)
-  apply MrSafeExec.step_intro
-  simp only [step, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    List.getElem?_nil, List.length, Nat.reduceAdd, beq_self_eq_true, ↓reduceIte]
-  rw [evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, lookupSwitchTarget, MrITree.wp]
+  refine step_storageLive_mem rfl rfl rfl ?_
   by_cases hhv : hasVal = 0#64
-  · simp only [hhv, optionAddSpec, beq_self_eq_true, ↓reduceIte]
+  · subst hhv
+    -- bb0: switchInt(0) => bb1
+    refine step_term_switchInt rfl rfl rfl rfl
+      (by rw [evalValue_load', evalPlaceLoad_local']; rfl) rfl ?_
     have ht0 : (encodeInt .b8 0#8).length = 1 := encodeInt_length .b8 0#8
     let bs1 := MrMem.writeSlice bs 0 (encodeInt .b8 0#8)
     have hlen1 : bs1.length = 16 := (writeSlice_length (by omega)).trans hlen
     have hfit1 : frameBase.toNat + bs1.length < 2 ^ 64 := by rw [hlen1]; exact hfit
     have hstTag : storeMrVal TargetSpec.x64 (mrMemSingle frameBase bs) (.int .u8)
-        frameBase (.int .u8 0#8) = some (mrMemSingle frameBase bs1) := by
-      simp only [storeMrVal, ↓reduceDIte]
-      simpa using mrMemSingle_storeBytes (off := 0) (newBs := encodeInt .b8 0#8) hfit0 (by omega)
+        (frameBase + 0#64) (.int .u8 0#8) = some (mrMemSingle frameBase bs1) :=
+      mrMemSingle_storeBytes (off := 0) (newBs := encodeInt .b8 0#8) hfit0 (by omega)
     have hldTag : loadMrVal TargetSpec.x64 (mrMemSingle frameBase bs1) (.int .u8)
-        frameBase = some (.int .u8 0#8) := by
+        (frameBase + 0#64) = some (.int .u8 0#8) := by
       have hsl : (bs1.drop 0).take 1 = initBytes (encodeInt .b8 0#8) := by
         simpa [ht0] using writeSlice_read_self (bs := bs) (off := 0)
           (newBs := encodeInt .b8 0#8) (by omega)
-      have hld : (mrMemSingle frameBase bs1).loadBytes frameBase 1 = some (encodeInt .b8 0#8) := by
-        simpa using mrMemSingle_loadBytes hfit1 (by omega) hsl ht0
-      simp only [loadMrVal, hld, Option.bind, decodeInt_encodeInt, Option.map]
+      exact loadMrVal_int (mrMemSingle_loadBytes (n := 1) hfit1 (by omega) hsl ht0)
+        (decodeInt_encodeInt .b8 0#8)
     -- bb1: setDiscriminant 0
-    apply MrSafeExec.step_intro
-    simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [evalPlaceAddr_local]
-    simp [getLocal, hstTag, MrITree.bind, MrITree.wp]
+    refine step_setDiscriminant rfl rfl (by rw [evalPlaceAddr_local']; rfl) hstTag ?_
     -- bb1: goto 3
-    apply MrSafeExec.step_intro
-    simp [step, stepTerm, MrITree.wp]
+    refine step_term_goto rfl rfl rfl rfl ?_
     -- bb3: tag = readDiscriminant
-    apply MrSafeExec.step_intro
-    simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [evalValue_readDiscriminant, evalPlaceAddr_local]
-    simp [getLocal, hldTag, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+    refine step_assign_reg rfl rfl
+      (by rw [evalValue_readDiscriminant', evalPlaceAddr_local']; exact hldTag)
+      rfl (Or.inl rfl) rfl rfl ?_
     -- bb3: switchInt(tag = 0) => bb5
-    apply MrSafeExec.step_intro
-    simp only [step, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      List.getElem?_nil, List.length, Nat.reduceAdd, beq_self_eq_true, ↓reduceIte]
-    rw [evalValue_load', evalPlaceLoad_local']
-    simp [getLocal, lookupSwitchTarget, MrITree.wp]
+    refine step_term_switchInt rfl rfl rfl rfl
+      (by rw [evalValue_load', evalPlaceLoad_local']; rfl) rfl ?_
     -- bb5: _0 = 0
-    apply MrSafeExec.step_intro
-    simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [evalValue_constInt']
-    simp [getLocal, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+    refine step_assign_reg rfl rfl (evalValue_constInt' ..) rfl (Or.inl rfl) rfl rfl ?_
     -- bb5: storageDead 4
-    apply MrSafeExec.step_intro
-    simp [step, stepStmt, setLocal, MrITree.bind, MrITree.wp]
+    refine step_storageDead rfl rfl (by change 4 < 7; decide) ?_
     -- bb5: ret
-    apply MrSafeExec.step_intro
-    simp [step, stepTerm, getLocal, MrVal.hasType, MrITree.wp]
+    exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl rfl
   · have hbeq : (hasVal == 0#64) = false := beq_false_of_ne hhv
-    simp only [hhv, optionAddSpec, hbeq, Bool.false_eq_true, ↓reduceIte]
+    have hspec : optionAddSpec hasVal x y = x + y := by
+      delta optionAddSpec; rw [hbeq]; rfl
+    rw [hspec]
+    -- bb0: switchInt(hasVal != 0) => bb2
+    refine step_term_switchInt rfl rfl rfl rfl
+      (by rw [evalValue_load', evalPlaceLoad_local']; rfl)
+      (by change (if (hasVal == 0#64) = true then 1 else 2) = 2; rw [hbeq]; rfl) ?_
     have ht1 : (encodeInt .b8 1#8).length = 1 := encodeInt_length .b8 1#8
     have hex : (encodeInt .b64 x).length = 8 := encodeInt_length .b64 x
     let bs1 := MrMem.writeSlice bs 0 (encodeInt .b8 1#8)
@@ -568,71 +774,59 @@ theorem mrOptionAdd_mrWp (hasVal x y frameBase : BitVec 64) (bs : List MrByte)
     have hfit1 : frameBase.toNat + bs1.length < 2 ^ 64 := by rw [hlen1]; exact hfit
     have hfit2 : frameBase.toNat + bs2.length < 2 ^ 64 := by rw [hlen2]; exact hfit
     have hstTag : storeMrVal TargetSpec.x64 (mrMemSingle frameBase bs) (.int .u8)
-        frameBase (.int .u8 1#8) = some (mrMemSingle frameBase bs1) := by
-      simp only [storeMrVal, ↓reduceDIte]
-      simpa using mrMemSingle_storeBytes (off := 0) (newBs := encodeInt .b8 1#8) hfit0 (by omega)
+        (frameBase + 0#64) (.int .u8 1#8) = some (mrMemSingle frameBase bs1) :=
+      mrMemSingle_storeBytes (off := 0) (newBs := encodeInt .b8 1#8) hfit0 (by omega)
     have hstPay : storeMrVal TargetSpec.x64 (mrMemSingle frameBase bs1) (.int .u64)
-        (frameBase + 8#64) (.int .u64 x) = some (mrMemSingle frameBase bs2) := by
-      simp only [storeMrVal, ↓reduceDIte]
-      exact mrMemSingle_storeBytes hfit1 (by omega)
+        (frameBase + 0#64 + 8#64) (.int .u64 x) = some (mrMemSingle frameBase bs2) := by
+      rw [BitVec.add_zero]
+      exact mrMemSingle_storeBytes (off := 8) (newBs := encodeInt .b64 x) hfit1 (by omega)
     have hldTag2 : loadMrVal TargetSpec.x64 (mrMemSingle frameBase bs2) (.int .u8)
-        frameBase = some (.int .u8 1#8) := by
+        (frameBase + 0#64) = some (.int .u8 1#8) := by
       have hsl : (bs2.drop 0).take 1 = initBytes (encodeInt .b8 1#8) := by
         rw [writeSlice_read_left (by omega) (by omega)]
         simpa [ht1] using writeSlice_read_self (bs := bs) (off := 0)
           (newBs := encodeInt .b8 1#8) (by omega)
-      have hld : (mrMemSingle frameBase bs2).loadBytes frameBase 1 = some (encodeInt .b8 1#8) := by
-        simpa using mrMemSingle_loadBytes hfit2 (by omega) hsl ht1
-      simp only [loadMrVal, hld, Option.bind, decodeInt_encodeInt, Option.map]
+      exact loadMrVal_int (mrMemSingle_loadBytes (n := 1) hfit2 (by omega) hsl ht1)
+        (decodeInt_encodeInt .b8 1#8)
     have hldPay : loadMrVal TargetSpec.x64 (mrMemSingle frameBase bs2) (.int .u64)
-        (frameBase + 8#64) = some (.int .u64 x) := by
+        (frameBase + 0#64 + 8#64) = some (.int .u64 x) := by
+      rw [BitVec.add_zero]
       have hsl : (bs2.drop 8).take 8 = initBytes (encodeInt .b64 x) := by
         simpa [hex] using writeSlice_read_self (bs := bs1) (off := 8)
           (newBs := encodeInt .b64 x) (by omega)
-      have hld := mrMemSingle_loadBytes hfit2 (by omega) hsl hex
-      simp only [loadMrVal, hld, Option.bind, decodeInt_encodeInt, Option.map]
-    have hoff : enumPayloadOffset TargetSpec.x64 .u8 (.int .u64) = 8 := rfl
+      exact loadMrVal_int (mrMemSingle_loadBytes (n := 8) hfit2 (by omega) hsl hex)
+        (decodeInt_encodeInt .b64 x)
     -- bb2: setDiscriminant 1
-    apply MrSafeExec.step_intro
-    simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [evalPlaceAddr_local]
-    simp [getLocal, hstTag, MrITree.bind, MrITree.wp]
+    refine step_setDiscriminant rfl rfl (by rw [evalPlaceAddr_local']; rfl) hstTag ?_
     -- bb2: downcast(opt, Some) = x
-    apply MrSafeExec.step_intro
-    simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [evalValue_load', evalPlaceLoad_local', evalPlaceAddr_downcast, evalPlaceAddr_local]
-    simp [getLocal, hoff, hstPay, MrITree.bind, MrITree.wp]
+    refine step_assign_downcast rfl rfl
+      (by rw [evalValue_load', evalPlaceLoad_local']; rfl)
+      (by rw [evalPlaceAddr_downcast', evalPlaceAddr_local']; rfl) hstPay ?_
     -- bb2: goto 3
-    apply MrSafeExec.step_intro
-    simp [step, stepTerm, MrITree.wp]
+    refine step_term_goto rfl rfl rfl rfl ?_
     -- bb3: tag = readDiscriminant
-    apply MrSafeExec.step_intro
-    simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [evalValue_readDiscriminant, evalPlaceAddr_local]
-    simp [getLocal, hldTag2, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+    refine step_assign_reg rfl rfl
+      (by rw [evalValue_readDiscriminant', evalPlaceAddr_local']; exact hldTag2)
+      rfl (Or.inl rfl) rfl rfl ?_
     -- bb3: switchInt(tag = 1) => bb4
-    apply MrSafeExec.step_intro
-    simp only [step, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      List.getElem?_nil, List.length, Nat.reduceAdd, beq_self_eq_true, ↓reduceIte]
-    rw [evalValue_load', evalPlaceLoad_local']
-    simp [getLocal, lookupSwitchTarget, MrITree.wp]
+    refine step_term_switchInt rfl rfl rfl rfl
+      (by rw [evalValue_load', evalPlaceLoad_local']; rfl) rfl ?_
     -- bb4: v = load (downcast(opt, Some))
-    apply MrSafeExec.step_intro
-    simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [evalValue_load', evalPlaceLoad_downcast, evalPlaceAddr_downcast, evalPlaceAddr_local]
-    simp [getLocal, hoff, hldPay, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+    refine step_assign_reg rfl rfl
+      (by rw [evalValue_load', evalPlaceLoad_downcast', evalPlaceAddr_downcast',
+              evalPlaceAddr_local']
+          exact hldPay)
+      rfl (Or.inl rfl) rfl rfl ?_
     -- bb4: _0 = v + y
-    apply MrSafeExec.step_intro
-    simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-    rw [evalValue_binOp', evalValue_load', evalPlaceLoad_local',
-      evalValue_load', evalPlaceLoad_local']
-    simp [getLocal, evalBinOp, MrVal.hasType, setLocal, MrITree.bind, MrITree.wp]
+    refine step_assign_reg rfl rfl
+      (by rw [evalValue_binOp', evalValue_load', evalPlaceLoad_local',
+              evalValue_load', evalPlaceLoad_local']
+          rfl)
+      rfl (Or.inl rfl) rfl rfl ?_
     -- bb4: storageDead 4
-    apply MrSafeExec.step_intro
-    simp [step, stepStmt, setLocal, MrITree.bind, MrITree.wp]
+    refine step_storageDead rfl rfl (by change 4 < 7; decide) ?_
     -- bb4: ret
-    apply MrSafeExec.step_intro
-    simp [step, stepTerm, getLocal, MrVal.hasType, MrITree.wp]
+    exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl rfl
 
 /-- End-to-end verified lowering of `mrOptionAdd` to `LeanQbe.T.Func.wp` (`<= std3`). -/
 theorem mrOptionAdd_compiled_wp (Γ : Env) (hasVal x y frameBase : BitVec 64)
@@ -685,11 +879,6 @@ theorem mrCheckedAddTrap_parse : parseFunc mrCheckedAddTrap = some mrCheckedAddT
 theorem mrCheckedAddTrap_wf : mrCheckedAddTrapFn.Wf :=
   compileParsedFn_wf [] mrCheckedAddTrapParsed
 
-private theorem evalValue_cast' (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (op : CastOp) (e : ValueExpr) :
-    evalValue tgt env mem (.cast op e) = (evalValue tgt env mem e).bind (evalCast op) := by
-  rw [evalValue]
-
 theorem mrCheckedAddTrap_mrWp (a b : BitVec 64) (mm : MrMem)
     (hnoOv : ¬ (a + b).ult a = true) :
     MrWp TargetSpec.x64 MrFnEnv.empty mrCheckedAddTrap [.int .u64 a, .int .u64 b] mm
@@ -699,26 +888,22 @@ theorem mrCheckedAddTrap_mrWp (a b : BitVec 64) (mm : MrMem)
   have hinit : initFrame mrCheckedAddTrap [.int .u64 a, .int .u64 b] mm =
       ⟨0, 0, [.uninit, .val (.int .u64 a), .val (.int .u64 b), .uninit], mm⟩ := rfl
   rw [hinit]
-  apply MrSafeExec.step_intro
-  simp only [step, mrCheckedAddTrap, stepStmt, List.getElem?_cons_zero]
-  rw [evalValue_binOp', evalValue_load', evalPlaceLoad_local',
-    evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, evalBinOp, MrVal.hasType, MrITree.bind, MrITree.wp, setLocal]
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_cast', evalValue_binOp', evalValue_load', evalPlaceLoad_local',
-    evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, evalBinOp, evalCast, IntType.isSigned, MrVal.hasType, MrITree.bind,
-    MrITree.wp, setLocal]
-  apply MrSafeExec.step_intro
-  simp only [step, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    List.getElem?_nil, List.length, Nat.reduceAdd, beq_self_eq_true, ↓reduceIte]
-  rw [evalValue_load', evalPlaceLoad_local']
-  simp [getLocal, lookupSwitchTarget, MrITree.wp]
   have hf : (a + b).ult a = false := Bool.eq_false_iff.mpr hnoOv
-  simp only [hf, Bool.false_eq_true, ↓reduceIte]
-  apply MrSafeExec.step_intro
-  simp [step, stepTerm, getLocal, MrVal.hasType, MrITree.wp]
+  refine step_assign_reg rfl rfl
+    (by rw [evalValue_binOp', evalValue_load', evalPlaceLoad_local',
+            evalValue_load', evalPlaceLoad_local']
+        rfl)
+    rfl (Or.inl rfl) rfl rfl ?_
+  refine step_assign_reg rfl rfl
+    (by rw [evalValue_cast', evalValue_binOp', evalValue_load', evalPlaceLoad_local',
+            evalValue_load', evalPlaceLoad_local']
+        change some (MrVal.int .u8 (if (a + b).ult a = true then 1#8 else 0#8)) =
+          some (MrVal.int .u8 0#8)
+        rw [hf]; rfl)
+    rfl (Or.inl rfl) rfl rfl ?_
+  refine step_term_switchInt rfl rfl rfl rfl
+    (by rw [evalValue_load', evalPlaceLoad_local']; rfl) rfl ?_
+  exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl ⟨rfl, rfl⟩
 
 theorem mrCheckedAddTrap_compiled_wp (Γ : Env) (a b : BitVec 64) (mm : MrMem) (km : Mem 64)
     (hmem : MemRel mm km) (hnoOv : ¬ (a + b).ult a = true) :
@@ -841,10 +1026,15 @@ private theorem arrayInMrMem_single (base : BitVec 64) (full : List UInt8)
       have hdec : ∃ w, decodeInt .b64 [b0, b1, b2, b3, b4, b5, b6, b7] = some w := by
         exact ⟨_, rfl⟩
       obtain ⟨w, hw⟩ := hdec
-      dsimp only [decodeU64Words, arrayInMrMem]
+      change loadMrVal TargetSpec.x64 (mrMemSingle base (initBytes full)) (.int .u64)
+          (base + BitVec.ofNat 64 off) = some (.int .u64
+            (match decodeInt .b64 [b0, b1, b2, b3, b4, b5, b6, b7] with
+             | some w => w | none => 0#64)) ∧
+        arrayInMrMem (mrMemSingle base (initBytes full)) (base + BitVec.ofNat 64 off + 8#64)
+          (decodeU64Words rest)
       rw [hw]
       constructor
-      · simp only [loadMrVal, hld, Option.bind, hw, Option.map]
+      · exact loadMrVal_int hld hw
       · have hadd : (base + BitVec.ofNat 64 off) + 8#64 = base + BitVec.ofNat 64 (off + 8) := by
           rw [BitVec.add_assoc, BitVec.ofNat_add]
         rw [hadd]
@@ -870,7 +1060,6 @@ private theorem decodeU64Words_length_of_mul8 :
       match bs with
       | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
           simp only [List.length_cons] at hlen
-          simp only [decodeU64Words, List.length_cons]
           exact congrArg Nat.succ (decodeU64Words_length_of_mul8 k rest (by omega))
       | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _]
       | [_, _, _, _, _] | [_, _, _, _, _, _] | [_, _, _, _, _, _, _] =>
@@ -882,13 +1071,14 @@ theorem mrSumArray_callSpec (wordCount : UInt64) :
   refine ⟨mrSumArrayFn.body,
     List.mem_cons_of_mem _ List.mem_cons_self, rfl, ?_, ?_⟩
   · intro ins hdom
-    unfold mrSumArrayDom at hdom
-    simp only [Bool.and_eq_true] at hdom
+    delta mrSumArrayDom at hdom
+    rw [Bool.and_eq_true, Bool.and_eq_true] at hdom
     exact hdom.1.1
   · intro ins hdom inBufs scrBufs hinMatch _ hinNoWrap _ m hm
-    unfold mrSumArrayDom at hdom
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdom
-    obtain ⟨⟨_, hsz1⟩, hlen0⟩ := hdom
+    delta mrSumArrayDom at hdom
+    rw [Bool.and_eq_true, Bool.and_eq_true] at hdom
+    obtain ⟨⟨_, hsz1'⟩, hlen0⟩ := hdom
+    have hsz1 : ins.size = 1 := of_decide_eq_true hsz1'
     have h0lt : 0 < ins.size := by omega
     have hins0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem h0lt
     rw [hins0] at hlen0
@@ -920,7 +1110,7 @@ theorem mrSumArray_callSpec (wordCount : UInt64) :
         exact LeanQbe.T.wp_mono
           (e := mrSumArrayFn.body Val Cont (ptr, wordCount.toBitVec, ()))
           (fun (r, ()) _ ⟨_, hr⟩ =>
-            ⟨#[], ArenaReadsOuts.empty, by simp [mrSumArrayPost, hins0, hr]⟩)
+            ⟨#[], ArenaReadsOuts.empty, by delta mrSumArrayPost; dsimp only; rw [hins0]; exact hr⟩)
           (fun _ _ _ _ hf => False.elim hf)
           m hwp
 
