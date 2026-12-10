@@ -939,6 +939,9 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| vinserti64x4 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr (width? := some .W512) do
       mkAvx3ImmOp (mkConst ``AvxOperation.vinserti64x4) imm src2 src1 dst (src2Width? := some .W256)
+  | `(x64_instr| vperm2i128 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W256) do
+      mkAvx3ImmOp (mkConst ``AvxOperation.vperm2i128) imm src2 src1 dst
   | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       mkAvx3ImmOp (← elabAvx3ImmOp op) imm src2 src1 dst

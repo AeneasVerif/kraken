@@ -1106,6 +1106,8 @@ vpunpckhbw %zmm1, %zmm2, %zmm3
 vpunpckhwd %ymm4, %ymm5, %ymm6
 vpunpckhdq (%rax), %xmm7, %xmm8
 vpunpckhqdq %ymm9, %ymm10, %ymm11
+vperm2i128 $0x20, %ymm1, %ymm2, %ymm3
+vperm2i128 $0x31, (%rax), %ymm4, %ymm5
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1337,6 +1339,13 @@ section unpack
   Instr.avx .W64 .W256 (.vpunpckl .W16 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
 #guard ⸨instr| vpunpckhdq %zmm1, %zmm2, %zmm3 ⸩ =
   Instr.avx .W64 .W512 (.vpunpckh .W32 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| vperm2i128 $0x20, (%rax), %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vperm2i128 (.avx (.ymm .mm3)) (.avx (.ymm .mm2))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x20))
+
+/-- error: type error: w256 != w128 -/
+#guard_msgs in
+#check ⸨prog| vperm2i128 $0x20, %xmm1, %xmm2, %xmm3 ⸩
 
 /--
 info: ⸨prog|
@@ -1347,7 +1356,8 @@ info: ⸨prog|
   vpunpcklwd (%rax), %ymm4, %ymm5
   vpunpcklqdq %zmm6, %zmm7, %zmm8
   vpunpckhbw %xmm1, %xmm2, %xmm3
-  vpunpckhdq 32(%rsp), %ymm9, %ymm10⸩ : List _root_.Directive
+  vpunpckhdq 32(%rsp), %ymm9, %ymm10
+  vperm2i128 $49, (%rax), %ymm4, %ymm5⸩ : List _root_.Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1359,6 +1369,7 @@ info: ⸨prog|
   vpunpcklqdq %zmm6, %zmm7, %zmm8
   vpunpckhbw %xmm1, %xmm2, %xmm3
   vpunpckhdq 32(%rsp), %ymm9, %ymm10
+  vperm2i128 $0x31, (%rax), %ymm4, %ymm5
 ⸩
 
 end unpack

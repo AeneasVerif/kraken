@@ -1010,6 +1010,10 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (BitVec.unpack n.bits (high := true) a b) p next))
+  | .vperm2i128 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.permute2Halves b ((imm.interp! p).toBitVec.take 8)) p next))
 
 @[kstep]
 def Instr.interp [Labels]
