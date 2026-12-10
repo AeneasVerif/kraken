@@ -122,6 +122,15 @@ Tracking `curSize` explicitly makes `entries` and `offsetOf` independent of `cur
 public def RoDataImage.byteList (img : RoDataImage) : List UInt8 :=
   img.bytes.data.toList
 
+/-- Convert a `RoConst` descriptor into a first-class PIC `LeanQbe.T.RodataDef`. -/
+@[expose] public def RoConst.toRodataDef (rc : RoConst) (isGlobal : Bool := false) : RodataDef :=
+  RodataDef.ofBytes rc.sym rc.bytes rc.align isGlobal
+
+/-- Convert all constants of a `RoDataImage` into first-class PIC `LeanQbe.T.RodataDef`s. -/
+@[expose] public def RoDataImage.toRodataDefs (img : RoDataImage) (isGlobal : Bool := false) :
+    List RodataDef :=
+  img.consts.map (·.toRodataDef isGlobal)
+
 /-- Look up the `RoEntry` of symbol `s` in `img`. -/
 public def RoDataImage.findEntry? (img : RoDataImage) (s : Sym) : Option RoEntry :=
   img.entries.find? (·.sym == s)

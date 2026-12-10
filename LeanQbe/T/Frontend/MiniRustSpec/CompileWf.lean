@@ -18,21 +18,21 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
-open Specr
-open LeanQbe.T (Arg Tup TRel Ctx ArgRel Wf WfB OpCode Expr Fn Sym)
+open Specr MiniRust
+open LeanQbe.T (Arg Tup TRel Ctx ArgRel Wf WfB OpCode Expr Fn Module Sym)
 
 public section
 
 /-! ## 1. Tuple, Label-Lookup, `SVal` & `SEnv` Parametricity Helpers -/
 
-theorem tupSplit_tupAppend {f : QTy → Type} :
+private theorem tupSplit_tupAppend {f : QTy → Type} :
     ∀ {xs ys : List QTy} (a : Tup f xs) (b : Tup f ys),
       tupSplit xs (tupAppend a b) = (a, b)
   | [], _, (), _ => rfl
   | _ :: _, _, (_, xs), b => by
       simp only [tupAppend, tupSplit, tupSplit_tupAppend xs b]
 
-theorem tupAppend_vals :
+private theorem tupAppend_vals :
     ∀ {xs ys : List QTy}
       (a : Tup (Arg LeanQbe.T.Val) xs) (b : Tup (Arg LeanQbe.T.Val) ys),
       LeanQbe.T.vals (tupAppend a b) = tupAppend (LeanQbe.T.vals a) (LeanQbe.T.vals b)
@@ -229,8 +229,11 @@ theorem emitIntUnOp_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type
     (hk : ∀ G' (v₁ : SVal V₁ (.int it hsz)) (v₂ : SVal V₂ (.int it hsz)),
       (∀ x, x ∈ G → x ∈ G') → SVal.rel G' v₁ v₂ → Wf G' D (k₁ v₁) (k₂ v₂)) :
     Wf G D (emitIntUnOp op hsz a₁ k₁) (emitIntUnOp op hsz a₂ k₂) := by
-  cases op <;> exact letOp1_wf _ ha fun v₁ v₂ =>
-    hk _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx) (.int (.var (List.mem_cons_self ..)))
+  cases op with
+  | Neg | BitNot =>
+      exact letOp1_wf _ ha fun v₁ v₂ =>
+        hk _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx) (.int (.var (List.mem_cons_self ..)))
+  | CountOnes => exact .hlt
 
 theorem emitIntBinOp_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {rs : List QTy}
@@ -336,7 +339,20 @@ theorem compileUnOpVal_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
       | _ => exact .hlt
   | Cast cop =>
       cases cop with
-      | Transmute _ => exact .hlt
+      | Transmute dstTy =>
+          cases dstTy with
+          | Int dst =>
+              cases hav with
+              | bool hb =>
+                  dsimp only [compileUnOpVal]
+                  by_cases h1 : dst.size.raw = 1
+                  · rw [dite_eq_left h1, dite_eq_left h1]
+                    exact letOp1_wf _ hb fun v₁ v₂ =>
+                      hk _ _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx)
+                        (.int (.var (List.mem_cons_self ..)))
+                  · rw [dite_eq_right h1, dite_eq_right h1]; exact .hlt
+              | _ => exact .hlt
+          | _ => exact .hlt
       | IntToInt dst =>
           cases hav with
           | int ha =>
@@ -346,21 +362,11 @@ theorem compileUnOpVal_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
               | some s' =>
                   cases s' with
                   | int _ _ =>
-                      exact emitIntCast_wf _ _ ha fun G' rv₁ rv₂ hsub hrv => hk G' _ rv₁ rv₂ hsub
-                        hrv
-                  | _ => exact .hlt
-          | bool hb =>
-              dsimp only [compileUnOpVal]
-              cases STy.ofTy (.Int dst) with
-              | none => exact .hlt
-              | some s' =>
-                  cases s' with
-                  | int _ _ =>
-                      exact letOp1_wf _ hb fun v₁ v₂ =>
-                        hk _ _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx)
-                          (.int (.var (List.mem_cons_self ..)))
+                      exact emitIntCast_wf _ _ ha fun G' rv₁ rv₂ hsub hrv =>
+                        hk G' _ rv₁ rv₂ hsub hrv
                   | _ => exact .hlt
           | _ => exact .hlt
+  | _ => exact .hlt
 
 theorem compileBinOpVal_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {rs : List QTy}
@@ -394,17 +400,24 @@ theorem compileBinOpVal_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → 
               dsimp only [compileBinOpVal]
               by_cases heq : it2 = it1
               · subst heq; simp only [↓reduceDIte]
-                exact letOp2_wf _ hla hra fun v₁ v₂ =>
-                  hk _ _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx) (.bool (.var
-                    (List.mem_cons_self ..)))
+                cases relOpToCmpOp? rop it2.signed with
+                | none => exact .hlt
+                | some _ =>
+                    exact letOp2_wf _ hla hra fun v₁ v₂ =>
+                      hk _ _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx)
+                        (.bool (.var (List.mem_cons_self ..)))
               · simp only [heq, ↓reduceDIte]; exact .hlt
           | _ => exact .hlt
       | ptr hlp =>
           cases hrv with
           | ptr hrp =>
-              exact letOp2_wf _ hlp hrp fun v₁ v₂ =>
-                hk _ _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx) (.bool (.var
-                  (List.mem_cons_self ..)))
+              dsimp only [compileBinOpVal]
+              cases relOpToCmpOp? rop .Unsigned with
+              | none => exact .hlt
+              | some _ =>
+                  exact letOp2_wf _ hlp hrp fun v₁ v₂ =>
+                    hk _ _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx)
+                      (.bool (.var (List.mem_cons_self ..)))
           | _ => exact .hlt
       | _ => exact .hlt
   | PtrOffset _ =>
@@ -421,7 +434,7 @@ theorem compileBinOpVal_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → 
                       (.ptr (.var (List.mem_cons_self ..)))
           | _ => exact .hlt
       | _ => exact .hlt
-  | IntWithOverflow _ => exact .hlt
+  | _ => exact .hlt
 
 /-! ## 3. Expression, Statement, Terminator & Function `Wf` -/
 
@@ -553,7 +566,7 @@ theorem compileExprAux_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
                   cases s with
                   | unit => exact hk G _ _ (fun _ h => h) (.inr .unit)
                   | _ => exact .hlt
-      | Variant _ _ _ | GetDiscriminant _ => exact .hlt
+      | Union _ _ _ | Variant _ _ _ | GetDiscriminant _ => exact .hlt
       | Load pe =>
           cases pe with
           | Local nm =>
@@ -652,8 +665,12 @@ theorem compileStmt_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type
     (hk : ∀ G' e₁' e₂', (∀ y, y ∈ G → y ∈ G') → SEnv.rel G' e₁' e₂' → Wf G' D (k₁ e₁') (k₂ e₂')) :
     Wf G D (compileStmt pf e₁ s k₁) (compileStmt pf e₂ s k₂) := by
   cases s with
-  | StorageLive _ | StorageDead _ | Validate _ _ | Deinit _ | PlaceMention _ =>
+  | StorageLive _ | StorageDead _ =>
       exact hk G e₁ e₂ (fun _ h => h) henv
+  | Validate pe _ | Deinit pe | PlaceMention pe =>
+      cases pe with
+      | Local _ => exact hk G e₁ e₂ (fun _ h => h) henv
+      | _ => exact .hlt
   | SetDiscriminant _ _ => exact .hlt
   | Assign dst rhs =>
       cases dst with
@@ -791,11 +808,6 @@ theorem compileTerm_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type
       cases hv with
       | int hdv =>
           exact compileSwitchCases_wf pf hD fallback cases.entries (SEnv.rel_mono hsub henv) hdv
-      | bool hbv =>
-          exact letOp1_wf _ hbv fun d₁ d₂ =>
-            compileSwitchCases_wf pf hD fallback cases.entries
-              (SEnv.rel_mono (fun y hy => List.mem_cons_of_mem _ (hsub y hy)) henv)
-              (.var (List.mem_cons_self ..))
       | _ => exact .hlt
   | Unreachable => exact .hlt
   | Intrinsic intr args _ nextBb =>
@@ -819,17 +831,18 @@ theorem compileTerm_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type
                           | some idx =>
                               dsimp only
                               have hm := lookupRepLabel_mem_zip pf.bbEntries.length Js₁ Js₂ idx hD
-                              cases h1 : lookupRepLabel Js₁ idx <;> cases h2 : lookupRepLabel Js₂
-                                idx <;>
+                              cases h1 : lookupRepLabel Js₁ idx <;>
+                                cases h2 : lookupRepLabel Js₂ idx <;>
                                 rw [h1, h2] at hm
                               · exact .hlt
                               · exact hm.elim
                               · exact hm.elim
-                              · exact .jnz hbv (.jump hm (SEnv.rel_toTup (SEnv.rel_mono hsub
-                                henv))) .hlt
+                              · exact .jnz hbv (.jump hm
+                                  (SEnv.rel_toTup (SEnv.rel_mono hsub henv))) .hlt
                       | _ => exact .hlt
               | nil => exact .hlt
-  | Call callee _ args ret nextBb =>
+      | _ => exact .hlt
+  | Call callee _ args ret nextBb unwindBb =>
       cases callee with
       | Constant c _ =>
           cases c with
@@ -838,45 +851,50 @@ theorem compileTerm_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type
               | Local dest =>
                   cases nextBb with
                   | some nb =>
-                      dsimp only [compileTerm]
-                      cases sigs.lookup calleeNm with
-                      | none => exact .hlt
-                      | some sig =>
-                          cases findLocalIdx pf.localEntries dest with
+                      cases unwindBb with
+                      | some _ => exact .hlt
+                      | none =>
+                          dsimp only [compileTerm]
+                          cases sigs.lookup calleeNm with
                           | none => exact .hlt
-                          | some dpair =>
-                              rcases dpair with ⟨destIdx, destSTy⟩
-                              cases findBbIdx pf.bbEntries nb with
+                          | some sig =>
+                              cases findLocalIdx pf.localEntries dest with
                               | none => exact .hlt
-                              | some nbIdx =>
-                                  dsimp only
-                                  split
-                                  · rename_i hret; subst hret
-                                    have hm :=
-                                      lookupRepLabel_mem_zip pf.bbEntries.length Js₁ Js₂ nbIdx hD
-                                    cases h1 : lookupRepLabel Js₁ nbIdx <;>
-                                      cases h2 : lookupRepLabel Js₂ nbIdx <;>
-                                      rw [h1, h2] at hm
-                                    · exact .hlt
-                                    · exact hm.elim
-                                    · exact hm.elim
-                                    · refine compileCallArgs_wf pf sig.argTys args henv
-                                        fun G' qa₁ qa₂ hsub hqa => .call sig.sym hqa fun rv₁ rv₂
-                                          => ?_
-                                      have hsub' : ∀ y, y ∈ G' → y ∈ Tup.zip rv₁ rv₂ ++ G' :=
-                                        fun _ hy => List.mem_append_right _ hy
-                                      have hrv : SVal.rel (Tup.zip rv₁ rv₂ ++ G')
-                                          (SVal.ofTup rv₁) (SVal.ofTup rv₂) :=
-                                        SVal.rel_ofTup rv₁ rv₂ fun _ hx => List.mem_append_left _ hx
-                                      exact .jump hm (SEnv.rel_toTup
-                                        (SEnv.rel_set destIdx
-                                          (SEnv.rel_mono (fun y hy => hsub' y (hsub y hy)) henv)
-                                            hrv))
-                                  · exact .hlt
+                              | some dpair =>
+                                  rcases dpair with ⟨destIdx, destSTy⟩
+                                  cases findBbIdx pf.bbEntries nb with
+                                  | none => exact .hlt
+                                  | some nbIdx =>
+                                      dsimp only
+                                      split
+                                      · rename_i hret; subst hret
+                                        have hm := lookupRepLabel_mem_zip
+                                          pf.bbEntries.length Js₁ Js₂ nbIdx hD
+                                        cases h1 : lookupRepLabel Js₁ nbIdx <;>
+                                          cases h2 : lookupRepLabel Js₂ nbIdx <;>
+                                          rw [h1, h2] at hm
+                                        · exact .hlt
+                                        · exact hm.elim
+                                        · exact hm.elim
+                                        · refine compileCallArgs_wf pf sig.argTys args henv
+                                            fun G' qa₁ qa₂ hsub hqa =>
+                                              .call sig.sym hqa fun rv₁ rv₂ => ?_
+                                          have hsub' : ∀ y, y ∈ G' → y ∈ Tup.zip rv₁ rv₂ ++ G' :=
+                                            fun _ hy => List.mem_append_right _ hy
+                                          have hrv : SVal.rel (Tup.zip rv₁ rv₂ ++ G')
+                                              (SVal.ofTup rv₁) (SVal.ofTup rv₂) :=
+                                            SVal.rel_ofTup rv₁ rv₂ fun _ hx =>
+                                              List.mem_append_left _ hx
+                                          exact .jump hm (SEnv.rel_toTup
+                                            (SEnv.rel_set destIdx
+                                              (SEnv.rel_mono (fun y hy => hsub' y (hsub y hy)) henv)
+                                              hrv))
+                                      · exact .hlt
                   | none => exact .hlt
               | _ => exact .hlt
           | _ => exact .hlt
       | _ => exact .hlt
+  | StartUnwind _ _ | StopUnwind _ | ResumeUnwind => exact .hlt
   | Return =>
       dsimp only [compileTerm]
       have hget := SEnv.rel_get pf.retIdx henv
@@ -931,8 +949,8 @@ theorem compileParsedFn_wf (sigs : FnSigEnv) (pf : ParsedFn) :
       · exact hm.elim
       · exact .jump hm (SEnv.rel_toTup henv0))
 
-/-- Structural PHOAS well-formedness (`Fn.Wf`) of any `MiniRustSpec.Function` compiled by
-`compileFunc`. -/
+/-- Structural PHOAS well-formedness (`Fn.Wf`) of any upstream `MiniRust.Function`
+(`Upstream/Lang/Syntax.lean`) compiled by `compileFunc`. -/
 theorem compileFunc_wf {sigs : FnSigEnv} {sym : Sym} {fn : Function} {qfn : Fn}
     (hc : compileFunc sigs sym fn = some qfn) : Fn.Wf qfn := by
   unfold compileFunc at hc
@@ -941,6 +959,49 @@ theorem compileFunc_wf {sigs : FnSigEnv} {sym : Sym} {fn : Function} {qfn : Fn}
   | some pf =>
       rw [hp] at hc; cases hc
       exact compileParsedFn_wf sigs pf
+
+private theorem compileFuncs_loop_wf (sigs : FnSigEnv) (symOf : FnName → Sym) :
+    ∀ (entries : List (FnName × Function)) (acc fns : List Fn),
+      (∀ f ∈ acc, Fn.Wf f) →
+      List.mapM.loop (m := Option) (fun (nm, fn) => compileFunc sigs (symOf nm) fn)
+        entries acc = some fns →
+      ∀ f ∈ fns, Fn.Wf f
+  | [], acc, fns, hacc, hloop => by
+      simp only [List.mapM.loop, pure, Option.some.injEq] at hloop
+      subst hloop
+      intro f hf
+      exact hacc f (List.mem_reverse.mp hf)
+  | (nm, fn) :: rest, acc, fns, hacc, hloop => by
+      simp only [List.mapM.loop, bind] at hloop
+      cases hcf : compileFunc sigs (symOf nm) fn with
+      | none => rw [hcf] at hloop; cases hloop
+      | some qfn =>
+          rw [hcf] at hloop
+          refine compileFuncs_loop_wf sigs symOf rest (qfn :: acc) fns ?_ hloop
+          intro f hf
+          rcases List.mem_cons.mp hf with rfl | hmem
+          · exact compileFunc_wf hcf
+          · exact hacc f hmem
+
+/-- Structural PHOAS well-formedness (`Fn.Wf`) of every function in a `LeanQbe.T.Module`
+compiled by `compileProgram`. -/
+theorem compileProgram_wf {prog : Program} {symOf : FnName → Sym} {M : Module}
+    (hc : compileProgram prog symOf = some M) :
+    ∀ f ∈ M.fns, Fn.Wf f := by
+  unfold compileProgram at hc
+  cases hsig : buildSigEnv symOf prog with
+  | none => rw [hsig] at hc; cases hc
+  | some sigs =>
+      rw [hsig] at hc
+      dsimp only at hc
+      cases hmap :
+          prog.functions.entries.mapM (fun (nm, fn) => compileFunc sigs (symOf nm) fn) with
+      | none => rw [hmap] at hc; cases hc
+      | some fns =>
+          rw [hmap] at hc
+          cases hc
+          exact compileFuncs_loop_wf sigs symOf prog.functions.entries [] fns
+            (fun _ h => nomatch h) hmap
 
 end
 

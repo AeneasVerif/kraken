@@ -60,7 +60,7 @@ public section
     rets := shard23Rets, memOut := shard23Out }
 
 private theorem shard23_eval :
-    interpUMemo 4 cecTier2UTbl [shard22Memo] 141 []
+    interpUMemo 4 cecTier2UTbl [shard22Memo] 150 []
       (pushListRev shard23Args []) uf_204 shard23In =
       some (shard23Rets, shard23Out) := by
   t_kernel_rfl
@@ -85,7 +85,7 @@ theorem shard23_run :
     rets := shard24Rets, memOut := shard24Out }
 
 private theorem shard24_eval :
-    interpUMemo 4 cecTier2UTbl [shard23Memo] 158 []
+    interpUMemo 4 cecTier2UTbl [shard23Memo] 170 []
       (pushListRev shard24Args []) uf_206 shard24In =
       some (shard24Rets, shard24Out) := by
   t_kernel_rfl

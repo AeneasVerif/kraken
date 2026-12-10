@@ -756,6 +756,10 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
       #[Lean.mkConst ``LeanQbe.T.K, tsE, sigE, codeE, argsE]
     let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
     pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.let_) rsE tsE opE kE
+  | .roAddr sym binder k => do
+    if binder.ty != i64 then throw s!"lFnToTFlatExpr: roAddr binder {binder.id} must have type i64"
+    let kE ← lExprToTFlatExpr (c.pushVar binder) rs rsE k
+    pure <| mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) rsE (mkStrLit sym) kE
   | .load t addr binder k => do
     let tE := tyToExpr t
     let addrE ← flatArgToExpr c i64 addr
@@ -1129,10 +1133,12 @@ def elabProjectC0 (pfx : Name) (src : String) (postlude : Bool := false)
     (pruneInline : Bool := false)
     (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) : CommandElabM Unit := do
+    (cyclic : Bool := false)
+    (rodataTables : Bool := false) : CommandElabM Unit := do
   elabC0Module (some pfx) src (forceExpose := true) (emitModule := false)
     (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
     (balancedSwitch := balancedSwitch) (cyclic := cyclic)
+    (rodataTables := rodataTables)
   if postlude then
     elabProjectSrcPostlude pfx tag wfOfReifyName
 

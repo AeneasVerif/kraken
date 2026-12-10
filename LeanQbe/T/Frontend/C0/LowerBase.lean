@@ -58,6 +58,7 @@ inductive LExpr : Type
   | group (blocks : List (Nat × List LVar × LExpr)) (k : LExpr)
   | callTable (tbl : CallTable) (as bs : List Ty) (idx : LArg) (args : List LArg)
       (binders : List LVar) (k : LExpr)
+  | roAddr (sym : Sym) (binder : LVar) (k : LExpr)
 
 structure GroupShape : Type where
   kind : String
@@ -93,6 +94,22 @@ structure LModule : Type where
   externs : List Extern
   exits : List Sym
   callTables : List CallTable := []
+  rodata : List RodataDef := []
+
+/-- Byte width of one element of a `ResolvedConstTable` (`1` for `bool`/`i8`/`u8`,
+`2`/`4`/`8` for 16/32/64-bit integer elements). -/
+def ResolvedConstTable.elemBytes (tbl : ResolvedConstTable) : Nat :=
+  if tbl.isBool then 1 else tbl.elemBits / 8
+
+/-- Convert a resolved C0 `static const` byte/word/bool table into a PIC little-endian
+`RodataDef` aligned to its element byte width (`1`/`2`/`4`/`8`). -/
+def ResolvedConstTable.toRodataDef (tbl : ResolvedConstTable) (isGlobal : Bool := false) :
+    RodataDef :=
+  let eb := tbl.elemBytes
+  let bs := tbl.vals.foldl (fun acc v =>
+    (List.range eb).foldl (fun bAcc k =>
+      bAcc.push (UInt8.ofNat ((v >>> (8 * k)) &&& 0xFF))) acc) ByteArray.empty
+  RodataDef.ofBytes tbl.name bs (max 1 eb) isGlobal
 
 /-- Resolved top-level `call_table` signature and target list for C0 lowering. -/
 structure ResolvedCallTable : Type where
@@ -128,6 +145,7 @@ structure LowerCtx : Type where
   externs : Std.HashMap String FnSig
   enums : Std.HashMap String Int := {}
   constTables : Std.HashMap String ResolvedConstTable := {}
+  rodataTables : Bool := false
   callTables : Std.HashMap String ResolvedCallTable := {}
   inlineStack : List String := []
   assertAsCheck : Bool := false
@@ -268,6 +286,11 @@ def emitOp (rs sig : List Ty) (code : OpCode sig rs) (args : List LArg) (nm : St
 def emitOp1 (r : Ty) (sig : List Ty) (code : OpCode sig [r]) (args : List LArg)
     (nm : String := "t") (k : LArg → LowerM LExpr) : LowerM LExpr :=
   emitOp [r] sig code args nm fun | [o] => k o | _ => pure .hlt
+
+def emitRoAddr (sym : Sym) (nm : String := "ro") (k : LArg → LowerM LExpr) : LowerM LExpr := do
+  let b ← freshLVar nm i64
+  let rest ← k (.var b.id i64)
+  pure (.roAddr sym b rest)
 
 def emitLoad (t : Ty) (addr : LArg) (nm : String := "ld")
     (k : LArg → LowerM LExpr) : LowerM LExpr := do
@@ -551,6 +574,7 @@ mutual
 /-- Promote calls to designated exit symbols into `.exit` terminators. -/
 @[expose] def promoteExitCalls (exits : List Sym) : LExpr → LExpr
   | .let_ op bs k => .let_ op bs (promoteExitCalls exits k)
+  | .roAddr sym b k => .roAddr sym b (promoteExitCalls exits k)
   | .load t a b k => .load t a b (promoteExitCalls exits k)
   | .store t v a k => .store t v a (promoteExitCalls exits k)
   | .call f as bs args binders k =>
