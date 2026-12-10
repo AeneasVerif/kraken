@@ -66,6 +66,7 @@ def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
         ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
           (∀ r m', P r m' → wpAligned Γ Q X (k r) m') ∧
           (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .stackalloc _ _ _ _, _ => False
   | .jnz c t e, m =>
       (c.val = true → wpAligned Γ Q X t m) ∧ (c.val = false → wpAligned Γ Q X e m)
   | .jump j args, m => j (vals args) m
@@ -95,6 +96,7 @@ def noStoresFlat {rs : List Ty} : TFlat rs → Bool
   | .store _ _ _ => false
   | .call _ _ _ k => noStoresFlat k
   | .callTable _ _ _ _ k => noStoresFlat k
+  | .stackalloc _ _ _ _ _ => false
   | .jnz _ t e => noStoresFlat t && noStoresFlat e
   | .jump _ _ => true
   | .ret _ => true
@@ -127,6 +129,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
               fun h => Op.wp_mono
                 (fun r hr => (wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m hns).mpr hr) h⟩
   | .roAddr _ _, _, _, _, _ => Iff.rfl
+  | .stackalloc _ _ _ _ _, _, _, _, hns => by cases hns
   | .load t a k, vs, ls, m, hns => by
     simp only [noStoresFlat] at hns
     dsimp only [denote]

@@ -140,6 +140,8 @@ def tflatToTFlat0 (tbl : List (Sym × Sym0)) {rs : List Ty} :
     opToTFlat0 op.code op.args k0
   | .roAddr sym _ =>
     .error s!"ofTFlatModule: roAddr '{sym}' is not supported in Stage A leanqbe0"
+  | .stackalloc .. =>
+    .error "ofTFlatModule: stackalloc is not supported in Stage A leanqbe0"
   | .load t a k => do
     let t0 ← tyToTy0 t
     let a0 ← argToArg0 i64 a

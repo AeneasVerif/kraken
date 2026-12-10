@@ -604,6 +604,10 @@ public def tflatBytes {rs : List Ty} : TFlat rs → List UInt8
     [UInt8.ofNat 10] ++
       (symBytes tbl.name ++ (symListBytes tbl.targets ++
         (tyListBytes as ++ (tyListBytes bs ++ (argBytes idx ++ (argsBytes args ++ tflatBytes k))))))
+  | .stackalloc size align ts body k =>
+    [UInt8.ofNat 12] ++
+      (varNatBytes size ++ (varNatBytes align ++
+        (tyListBytes ts ++ (tflatBytes body ++ tflatBytes k))))
   | .jnz c t e => [UInt8.ofNat 4] ++ (argBytes c ++ (tflatBytes t ++ tflatBytes e))
   | .jump (ts := ts) j args =>
     [UInt8.ofNat 5] ++ (tyListBytes ts ++ (varNatBytes j ++ argsBytes args))
@@ -628,6 +632,9 @@ mutual
   | .callTable tbl (as := as) bs idx args k, w =>
     emitTFlat k (emitArgs args (emitArg idx (emitTyList bs (emitTyList as
       (emitSymList tbl.targets (emitSym tbl.name (w.emitRawByte 10)))))))
+  | .stackalloc size align ts body k, w =>
+    emitTFlat k (emitTFlat body (emitTyList ts (emitVarNat align (emitVarNat size
+      (w.emitRawByte 12)))))
   | .jnz c t e, w => emitTFlat e (emitTFlat t (emitArg c (w.emitRawByte 4)))
   | .jump (ts := ts) j args, w => emitArgs args (emitVarNat j (emitTyList ts (w.emitRawByte 5)))
   | .ret vs, w => emitArgs vs (w.emitRawByte 6)
@@ -672,6 +679,11 @@ private theorem toChunk_emitTFlat {rs : List Ty} :
     rw [toChunk_emitTFlat k, toChunk_emitArgs, toChunk_emitArg, toChunk_emitTyList bs,
       toChunk_emitTyList as, toChunk_emitSymList, toChunk_emitSym,
       toChunk_emitRawByte (by decide) w]
+    simp only [ByteChunk.append_assoc, ByteChunk.ofBytes_append, List.append_assoc]
+  | .stackalloc size align ts body k, w => by
+    simp only [emitTFlat, tflatBytes]
+    rw [toChunk_emitTFlat k, toChunk_emitTFlat body, toChunk_emitTyList ts,
+      toChunk_emitVarNat, toChunk_emitVarNat, toChunk_emitRawByte (by decide) w]
     simp only [ByteChunk.append_assoc, ByteChunk.ofBytes_append, List.append_assoc]
   | .jnz c t e, w => by
     simp only [emitTFlat, tflatBytes]
@@ -777,6 +789,13 @@ mutual
       let (sym, pos2) ← decodeSym ba pos1
       let (k, pos3) ← decodeTFlatFuel fuel rs ba pos2
       some (.roAddr sym k, pos3)
+    | 12 =>
+      let (size, pos2) ← decodeVarNat ba pos1
+      let (align, pos3) ← decodeVarNat ba pos2
+      let (ts, pos4) ← decodeTyList ba pos3
+      let (body, pos5) ← decodeTFlatFuel fuel rs ba pos4
+      let (k, pos6) ← decodeTFlatFuel fuel rs ba pos5
+      some (.stackalloc size align ts body k, pos6)
     | _ => none
 
 @[expose] public def decodeTBlocksFuel :
@@ -900,6 +919,27 @@ private theorem decodeTFlatFuel_spec :
         suf (by omega) (hba_shift h6)
       rw [h7]
       simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
+    | stackalloc size align ts body k =>
+      codec_tag 12 in tflatBytes
+      codec_field h1 := hba with decodeVarNat_decodes, size
+      codec_field h2 := h1 with decodeVarNat_decodes, align
+      codec_field h3 := h2 with decodeTyList_decodes, ts
+      let h4 := hba_shift h3
+      have hb : ba.data.toList = ((((pref ++ [UInt8.ofNat 12]) ++ varNatBytes size) ++
+          varNatBytes align) ++ tyListBytes ts) ++ tflatBytes body ++ (tflatBytes k ++ suf) := by
+        simpa [List.append_assoc] using h4
+      have h5 := decodeTFlatFuel_spec fuel body ba
+        ((((pref ++ [UInt8.ofNat 12]) ++ varNatBytes size) ++ varNatBytes align) ++ tyListBytes ts)
+        (tflatBytes k ++ suf) (by omega) hb
+      rw [h5]; dsimp only [bind, Option.bind]
+      have hk : ba.data.toList = (((((pref ++ [UInt8.ofNat 12]) ++ varNatBytes size) ++
+          varNatBytes align) ++ tyListBytes ts) ++ tflatBytes body) ++ tflatBytes k ++ suf := by
+        simpa [List.append_assoc] using hb
+      have h6 := decodeTFlatFuel_spec fuel k ba
+        (((((pref ++ [UInt8.ofNat 12]) ++ varNatBytes size) ++ varNatBytes align) ++
+          tyListBytes ts) ++ tflatBytes body) suf (by omega) hk
+      rw [← List.length_append, h6]
+      simp only [List.length_append, List.length_singleton, Nat.add_assoc]
     | jnz c t e =>
       codec_tag 4 in tflatBytes
       codec_field h1 := hba with decodeArg_decodes .bool, c

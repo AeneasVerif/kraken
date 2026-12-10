@@ -109,6 +109,13 @@ def legalExpr (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {r
             legalExpr target (k (splitParams target bs res)) allowTables
       else .hlt
     else .hlt
+  | .stackalloc size align (ts := ts) body k =>
+    if h64 : target.widenWidth 64 = 64 then
+      .stackalloc size align (ts := target.legalSig ts)
+        (fun p d =>
+          legalExpr target (body (castArgBits h64.symm (.var p), ()) d) allowTables)
+        (fun res => legalExpr target (k (splitParams target ts res)) allowTables)
+    else .hlt
   | .jnz c t e =>
     .jnz (legalArg target c).1 (legalExpr target t allowTables) (legalExpr target e allowTables)
   | .jump j args => .jump j (joinArgs target args)
@@ -458,6 +465,10 @@ def TFlat.isLegal (target : LegalTarget) {rs : List Ty}
     target.isLegalTy i32 && target.isLegalSig as && target.isLegalSig bs &&
       checkLegalArg Γ i32 idx && checkLegalArgs Γ args &&
       k.isLegal target (pushNormal bs Γ) Δ
+  | .stackalloc _ _ ts body k =>
+    target.isLegalTy i64 && target.isLegalSig ts &&
+      body.isLegal target ((i64, .normal) :: Γ) [ts] &&
+      k.isLegal target (pushNormal ts Γ) Δ
   | .jnz c t e =>
     checkLegalArg Γ .bool c && t.isLegal target Γ Δ && e.isLegal target Γ Δ
   | .jump (ts := ts) j args =>
@@ -544,6 +555,8 @@ def TFlat.supportsSource (target : LegalTarget) {rs : List Ty} : TFlat rs → Bo
   | .call _ (as := as) bs _ k =>
     as.all target.supportsTy && bs.all target.supportsTy && k.supportsSource target
   | .callTable _ _ _ _ _ => false
+  | .stackalloc _ _ ts body k =>
+    ts.all target.supportsTy && body.supportsSource target && k.supportsSource target
   | .jnz _ t e => t.supportsSource target && e.supportsSource target
   | .jump (ts := ts) _ _ => ts.all target.supportsTy
   | .ret _ => rs.all target.supportsTy
@@ -579,6 +592,8 @@ def TFlat.supportsSourceTables (target : LegalTarget) {rs : List Ty} : TFlat rs 
   | .callTable _ (as := as) bs _ _ k =>
     (32 ∈ target.bitWidths) && as.all target.supportsTy && bs.all target.supportsTy &&
       k.supportsSourceTables target
+  | .stackalloc _ _ ts body k =>
+    ts.all target.supportsTy && body.supportsSourceTables target && k.supportsSourceTables target
   | .jnz _ t e => t.supportsSourceTables target && e.supportsSourceTables target
   | .jump (ts := ts) _ _ => ts.all target.supportsTy
   | .ret _ => rs.all target.supportsTy

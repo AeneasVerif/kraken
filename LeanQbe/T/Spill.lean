@@ -2076,7 +2076,9 @@ def hints (I : Isa) (f : Fn)
   let (preFinal, varFinal) := csePreReloads I h1.saved elideIps destT fh.distinctOps entryFinal
     pre1 varT tFinal tBlocksFinal
   { h1 with mulHiIps, flagOnlyBool, entry := entryFinal, pre := preFinal, variant := varFinal,
-            nslots := nslotsFinal }
+            nslots := nslotsFinal,
+            allocBytes := Rega.exprMaxStackBytes 0
+              (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) }
 
 end Spill
 end LeanQbe.T

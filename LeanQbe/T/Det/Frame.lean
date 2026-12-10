@@ -83,6 +83,7 @@ public theorem interpFlat_frame {M : Module} :
         rw [hc] at hrun; dsimp only at hrun ⊢
         obtain ⟨hdj_mid, hc'⟩ := interpFlat_frame hdj hc
         rw [hc']; exact interpFlat_frame hdj_mid hrun
+    | stackalloc _ _ _ _ _ => dsimp only [interpFlat] at hrun; cases hrun
     | jnz c _ _ =>
       dsimp only [interpFlat] at hrun ⊢
       peel1 hrun => b hc
@@ -155,7 +156,7 @@ public theorem detOutcome_frame_sep {M : Module} {fn : Fn} {args : Tup Val fn.as
   exact ⟨rfl, hF'⟩
 
 /-- Disjoint-union framing for `detOutcome` discharged directly from a total-correctness `wp`. -/
-public theorem detOutcome_frame_of_wp {Γ : Env} {M : Module}
+public theorem detOutcome_frame_of_wp {Γ : Env} {M : Module} [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {fn : Fn} (hfn : fn ∈ M.fns) {args : Tup Val fn.as} {m F : Mem 64} {Q : Post fn.rs}
     (hdj : m.inter F = ∅)
@@ -167,7 +168,7 @@ public theorem detOutcome_frame_of_wp {Γ : Env} {M : Module}
   exact detOutcome_frame hdj ⟨fuel, res, m', hrun⟩
 
 /-- Disjoint-union framing for `detOutcome` discharged from an environment contract `Γ`. -/
-public theorem detOutcome_frame_of_env {Γ : Env} {M : Module}
+public theorem detOutcome_frame_of_env {Γ : Env} {M : Module} [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {fn : Fn} (hfn : fn ∈ M.fns) {args : Tup Val fn.as} {m F : Mem 64} {Q : Post fn.rs}
     (hdj : m.inter F = ∅)
@@ -179,6 +180,148 @@ public theorem detOutcome_frame_of_env {Γ : Env} {M : Module}
     (hM.ofModule.wp_mem hfn ⟨List.mem_append_left _ (List.mem_map_of_mem hfn), h⟩)
 
 /-! ## 3. Module-Extension Monotonicity for `interpFlat`, `interpFn`, and `detOutcome` -/
+
+private theorem interpCore_mono_mod {M₁ M₂ : Module}
+    (hsub : ∀ f as bs body, lookupFn M₁ f as bs = some body → lookupFn M₂ f as bs = some body) :
+    ∀ {fuel sp : Nat} {doneSig? : Option (List Ty)} {rs : List Ty}
+      {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
+      {tf : TFlat rs} {m : Mem 64} {res : CoreResult rs},
+      res ≠ .outOfFuel → res ≠ .ub →
+      interpCore M₁ sp fuel doneSig? ls vs tf m = res →
+      interpCore M₂ sp fuel doneSig? ls vs tf m = res
+  | 0, _, _, _, _, _, _, _, _, hne, _, h => by dsimp only [interpCore] at h; exact absurd h.symm hne
+  | fuel + 1, sp, doneSig?, rs, ls, vs, tf, m, res, hne, hnu, h => by
+    cases tf with
+    | let_ op k =>
+      dsimp only [interpCore] at h ⊢
+      cases hop : evalOp vs op with
+      | none => rw [hop] at h; exact absurd h.symm hnu
+      | some v => rw [hop] at h; exact interpCore_mono_mod hsub hne hnu h
+    | roAddr _ _ => dsimp only [interpCore] at h; exact absurd h.symm hnu
+    | load t a k =>
+      dsimp only [interpCore] at h ⊢
+      cases ha : evalArg vs a with
+      | none => rw [ha] at h; exact absurd h.symm hnu
+      | some av =>
+        rw [ha] at h; dsimp only at h ⊢
+        cases hl : loadVal m t av with
+        | none => rw [hl] at h; exact absurd h.symm hnu
+        | some v => rw [hl] at h; exact interpCore_mono_mod hsub hne hnu h
+    | store v a k =>
+      dsimp only [interpCore] at h ⊢
+      cases hv : evalArg vs v with
+      | none => rw [hv] at h; exact absurd h.symm hnu
+      | some vv =>
+        cases ha : evalArg vs a with
+        | none => rw [hv, ha] at h; exact absurd h.symm hnu
+        | some av =>
+          rw [hv, ha] at h; dsimp only at h ⊢
+          cases hl : m.loadInt av _ with
+          | none => rw [hl] at h; exact absurd h.symm hnu
+          | some _ => rw [hl] at h; exact interpCore_mono_mod hsub hne hnu h
+    | call f bs args k =>
+      dsimp only [interpCore] at h ⊢
+      cases ha : evalArgs vs args with
+      | none => rw [ha] at h; exact absurd h.symm hnu
+      | some vargs =>
+        rw [ha] at h; dsimp only at h ⊢
+        cases hl : lookupFn M₁ f _ bs with
+        | none => rw [hl] at h; exact absurd h.symm hnu
+        | some calleeBody =>
+          rw [hl] at h; rw [hsub _ _ _ _ hl]; dsimp only at h ⊢
+          cases hc : interpCore M₁ sp fuel none [] (pushTup vargs []) (reifyFunc calleeBody) m with
+          | outOfFuel => rw [hc] at h; exact absurd h.symm hne
+          | ub | done _ _ _ => rw [hc] at h; exact absurd h.symm hnu
+          | exit _ _ _ =>
+            rw [hc] at h
+            rw [interpCore_mono_mod hsub (by intro x; cases x) (by intro x; cases x) hc]
+            exact h
+          | ok _ _ =>
+            rw [hc] at h
+            rw [interpCore_mono_mod hsub (by intro x; cases x) (by intro x; cases x) hc]
+            exact interpCore_mono_mod hsub hne hnu h
+    | callTable tbl bs idx args k =>
+      dsimp only [interpCore] at h ⊢
+      cases hi : evalArg vs idx with
+      | none => rw [hi] at h; exact absurd h.symm hnu
+      | some vidx =>
+        cases ha : evalArgs vs args with
+        | none => rw [hi, ha] at h; exact absurd h.symm hnu
+        | some vargs =>
+          rw [hi, ha] at h; dsimp only at h ⊢
+          cases htgt : tbl.targets[vidx.toNat]? with
+          | none => rw [htgt] at h; exact absurd h.symm hnu
+          | some f =>
+            rw [htgt] at h; dsimp only at h ⊢
+            cases hl : lookupFn M₁ f _ bs with
+            | none => rw [hl] at h; exact absurd h.symm hnu
+            | some calleeBody =>
+              rw [hl] at h; rw [hsub _ _ _ _ hl]; dsimp only at h ⊢
+              cases hc :
+                  interpCore M₁ sp fuel none [] (pushTup vargs []) (reifyFunc calleeBody) m with
+              | outOfFuel => rw [hc] at h; exact absurd h.symm hne
+              | ub | done _ _ _ => rw [hc] at h; exact absurd h.symm hnu
+              | exit _ _ _ =>
+                rw [hc] at h
+                rw [interpCore_mono_mod hsub (by intro x; cases x) (by intro x; cases x) hc]
+                exact h
+              | ok _ _ =>
+                rw [hc] at h
+                rw [interpCore_mono_mod hsub (by intro x; cases x) (by intro x; cases x) hc]
+                exact interpCore_mono_mod hsub hne hnu h
+    | stackalloc size align ts body k =>
+      dsimp only [interpCore] at h ⊢
+      cases hchk : checkStackAllocOk size align with
+      | false =>
+        rw [hchk] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h; exact absurd h.symm hnu
+      | true =>
+        simp only [hchk, ↓reduceIte] at h ⊢
+        cases hsp : nextGuestSp sp size with
+        | none => rw [hsp] at h; exact absurd h.symm hne
+        | some pair =>
+          rcases pair with ⟨sp', p⟩; rw [hsp] at h; dsimp only at h ⊢
+          cases hfr : memRangeFree m p size with
+          | false =>
+            rw [hfr] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h; exact absurd h.symm hne
+          | true =>
+            simp only [hfr, ↓reduceIte] at h ⊢
+            cases hb : interpCore M₁ sp' fuel (some ts) [] (⟨i64, p⟩ :: vs) body
+                (m.union ((List.replicate size (0 : UInt8)).At p)) with
+            | outOfFuel => rw [hb] at h; exact absurd h.symm hne
+            | ub => rw [hb] at h; exact absurd h.symm hnu
+            | ok _ _ | exit _ _ _ =>
+              rw [hb] at h
+              rw [interpCore_mono_mod hsub (by intro x; cases x) (by intro x; cases x) hb]
+              exact h
+            | done ts' _ _ =>
+              rw [hb] at h
+              rw [interpCore_mono_mod hsub (by intro x; cases x) (by intro x; cases x) hb]
+              dsimp only at h ⊢
+              cases hd : listTyDecEq ts' ts with
+              | isFalse => rw [hd] at h; exact absurd h.symm hnu
+              | isTrue => rw [hd] at h; exact interpCore_mono_mod hsub hne hnu h
+    | jnz c t e =>
+      dsimp only [interpCore] at h ⊢
+      cases hc : evalArg vs c with
+      | none => rw [hc] at h; exact absurd h.symm hnu
+      | some b => rw [hc] at h; cases b <;> exact interpCore_mono_mod hsub hne hnu h
+    | jump j args =>
+      dsimp only [interpCore] at h ⊢
+      cases ha : evalArgs vs args with
+      | none => rw [ha] at h; exact absurd h.symm hnu
+      | some vargs =>
+        rw [ha] at h; dsimp only at h ⊢
+        cases hl : lookupLabel ls j with
+        | none => rw [hl] at h; exact h
+        | some entry =>
+          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
+          rw [hl] at h; dsimp only at h ⊢
+          cases hd : listTyDecEq ts' _ with
+          | isFalse => rw [hd] at h; exact absurd h.symm hnu
+          | isTrue => rw [hd] at h; exact interpCore_mono_mod hsub hne hnu h
+    | ret _ | exit _ _ => exact h
+    | hlt => dsimp only [interpCore] at h; exact absurd h.symm hnu
+    | group _ _ => dsimp only [interpCore] at h ⊢; exact interpCore_mono_mod hsub hne hnu h
 
 /-- Any `.ok` execution of `interpFlat` in `M₁` transfers unchanged to any module `M₂` whose
 `lookupFn` extends `M₁`'s. -/
@@ -215,6 +358,7 @@ public theorem interpFlat_mono_mod {M₁ M₂ : Module}
       | outOfFuel | ub | exit _ _ _ => rw [hc] at hrun; cases hrun
       | ok _ _ =>
         rw [hc] at hrun; rw [interpFlat_mono_mod hsub hc]; exact interpFlat_mono_mod hsub hrun
+    | stackalloc _ _ _ _ _ => dsimp only [interpFlat] at hrun; cases hrun
     | jnz c _ _ =>
       dsimp only [interpFlat] at hrun ⊢; peel1 hrun => b hc
       cases b <;> exact interpFlat_mono_mod hsub hrun

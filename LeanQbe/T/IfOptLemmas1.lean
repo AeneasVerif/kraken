@@ -58,6 +58,7 @@ theorem hoistArm_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂} :
       rw [hoistArm_jump_eq, hoistArm_jump_eq]
       exact hcont G' next args₁ args₂ (fun _ h => h) hG (trel_iargRel hG hargs)
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .ret, next, G, G', D, _, _, hwf, hsh, hG, cont₁, cont₂, hcont => by
     cases hwf with
@@ -67,6 +68,7 @@ theorem hoistArm_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂} :
       rw [hoistArm_ret_eq, hoistArm_ret_eq]
       exact hcont G' next _ _ (fun _ h => h) hG (trel_iargRel hG hvs)
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jnz _ _ _ | jump _ _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .let_ rest, next, G, G', D, e₁, e₂, hwf, hsh, hG, cont₁, cont₂, hcont => by
     cases hwf with
@@ -82,7 +84,8 @@ theorem hoistArm_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂} :
           (hsh (freshIVals _ xs₁ next)) hG'' fun G₃ next' a₁ a₂ hsub hrel3 ha => ?_
         refine hcont G₃ next' a₁ a₂ (fun p hp => hsub p (List.mem_append_right _ hp)) ?_ ha
         exact fun p hp => hrel3 p (List.mem_append_right _ hp)
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .jnz pT pE, next, G, G', D, _, _, hwf, hsh, hG, cont₁, cont₂, hcont => by
     cases hwf with
@@ -98,6 +101,7 @@ theorem hoistArm_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂} :
       refine hcont G₃ next₃ sel₁ sel₂ ?_ (hG₂.weaken hsub₃) hsel
       exact fun p hp => hsub₃ p (hsub₂ p (hsub₁ p hp))
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
 
 theorem hoistJnzArms_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂}
@@ -156,6 +160,7 @@ theorem hoistStoreTail_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂} :
       rw [hoistStoreTail_jump_eq, hoistStoreTail_jump_eq]
       exact hcont G' next args₁ args₂ (fun _ h => h) hG (trel_iargRel hG hargs)
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .ret, next, _, G', _, _, _, hwf, hsh, hG, cont₁, cont₂, hcont => by
     cases hwf with
@@ -164,6 +169,7 @@ theorem hoistStoreTail_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂} :
       rw [hoistStoreTail_ret_eq, hoistStoreTail_ret_eq]
       exact hcont G' next _ _ (fun _ h => h) hG (trel_iargRel hG hvs)
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jnz _ _ _ | jump _ _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .let_ rest, next, _, G', _, _, _, hwf, hsh, hG, cont₁, cont₂, hcont => by
     cases hwf with
@@ -180,7 +186,8 @@ theorem hoistStoreTail_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂} :
           hsub p (List.mem_append_right _ hp)
         have hG' : IRelG G'' _ := fun p hp => hG'' p (List.mem_append_right _ hp)
         exact hcont G'' next' a₁ a₂ hsub' hG' ha
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
 
 theorem hoistStoreStep_wf {rs : List Ty} (jTs : List Ty) (st : Ty) {D' : Ctx L₁ L₂} :
@@ -215,7 +222,8 @@ theorem hoistStoreStep_wf {rs : List Ty} (jTs : List Ty) (st : Ty) {D' : Ctx L�
         exact hcont G'' next' l₁' l₂' v₁ v₂ a₁ a₂ args₁ args₂
           (fun p hp => hsub p (hsub0 p hp))
           (fun p hp => hG'' p (List.mem_append_right _ hp)) hL' hv ha hargs'
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .loadEmit rest, next, l₁, l₂, _, G', _, _, _, hwf, hsh, hG, hL, cont₁, cont₂, hcont => by
     cases hwf with
@@ -233,7 +241,8 @@ theorem hoistStoreStep_wf {rs : List Ty} (jTs : List Ty) (st : Ty) {D' : Ctx L�
       exact hcont G'' next' l₁' l₂' rv₁ rv₂ ra₁ ra₂ args₁ args₂
         (fun p hp => hsub p (hsub0 p hp))
         (fun p hp => hG'' p (List.mem_cons_of_mem _ hp)) hL' hv' ha' hargs'
-    | let_ _ _ | roAddr _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | let_ _ _ | roAddr _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .loadReuse slot rest, next, l₁, l₂, _, G', _, _, _, hwf, hsh, hG, hL, cont₁, cont₂, hcont => by
     cases hwf with
@@ -251,7 +260,8 @@ theorem hoistStoreStep_wf {rs : List Ty} (jTs : List Ty) (st : Ty) {D' : Ctx L�
             fun G'' next' l₁' l₂' rv₁ rv₂ ra₁ ra₂ args₁ args₂ hsub hG'' hL' hv' ha' hargs' => ?_
           exact hcont G'' next' l₁' l₂' rv₁ rv₂ ra₁ ra₂ args₁ args₂ hsub
             (fun p hp => hG'' p (List.mem_cons_of_mem _ hp)) hL' hv' ha' hargs'
-    | let_ _ _ | roAddr _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | let_ _ _ | roAddr _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .store tail, next, l₁, l₂, _, G', _, _, _, hwf, hsh, hG, hL, cont₁, cont₂, hcont => by
     cases hwf with
@@ -265,7 +275,8 @@ theorem hoistStoreStep_wf {rs : List Ty} (jTs : List Ty) (st : Ty) {D' : Ctx L�
           fun G'' next' args₁ args₂ hsub hG'' hargs => ?_
         exact hcont G'' next' l₁ l₂ _ _ _ _ args₁ args₂ hsub hG''
           (hL.weaken hsub) (argRel_iargRel hG'' hv) (argRel_iargRel hG'' ha) hargs
-    | let_ _ _ | roAddr _ _ | load _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | let_ _ _ | roAddr _ _ | load _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
 
 theorem hoistStoreArms_wf {rs : List Ty} (jTs : List Ty) {D' : Ctx L₁ L₂}
@@ -317,6 +328,7 @@ theorem hoistDiamond_wf {rs : List Ty} {jTs : List Ty} {D' : Ctx L₁ L₂}
       dsimp only [hoistDiamond]
       exact hoistJnzArms_wf jTs pT pE next hc ht he hshT hshE hG fun _ _ _ _ hsel => .jump hj hsel
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .jnzStore sp, next, _, G', _, _, _, hwf, hsh, hG => by
     cases hwf with
@@ -325,6 +337,7 @@ theorem hoistDiamond_wf {rs : List Ty} {jTs : List Ty} {D' : Ctx L₁ L₂}
       dsimp only [hoistDiamond]
       exact hoistStoreArms_wf jTs sp next hc ht he hshT hshE hG fun _ _ _ _ hsel => .jump hj hsel
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .let_ rest, next, _, G', _, _, _, hwf, hsh, hG => by
     cases hwf with
@@ -336,7 +349,8 @@ theorem hoistDiamond_wf {rs : List Ty} {jTs : List Ty} {D' : Ctx L₁ L₂}
         exact hoistDiamond_wf hj rest (next + _)
           (hk (freshIVals _ xs₁ next) (freshIVals _ xs₂ next))
           (hsh (freshIVals _ xs₁ next)) (hG.freshIVals xs₁ xs₂ next)
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .load rest, next, _, G', _, _, _, hwf, hsh, hG => by
     cases hwf with
@@ -345,14 +359,16 @@ theorem hoistDiamond_wf {rs : List Ty} {jTs : List Ty} {D' : Ctx L₁ L₂}
       refine .load t (argRel_iout hG ha) fun v₁ v₂ => ?_
       exact hoistDiamond_wf hj rest (next + 1) (hk (.var v₁, .var next) (.var v₂, .var next))
         (hsh (.var v₁, .var next)) (hG.freshOne v₁ v₂ next)
-    | let_ _ _ | roAddr _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | let_ _ _ | roAddr _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .store rest, next, _, G', _, _, _, hwf, hsh, hG => by
     cases hwf with
     | store hv ha hk =>
       dsimp only [hoistDiamond]
       exact .store (argRel_iout hG hv) (argRel_iout hG ha) (hoistDiamond_wf hj rest next hk hsh hG)
-    | let_ _ _ | roAddr _ _ | load _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | let_ _ _ | roAddr _ _ | load _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .call rest, next, _, G', _, _, _, hwf, hsh, hG => by
     cases hwf with
@@ -362,7 +378,8 @@ theorem hoistDiamond_wf {rs : List Ty} {jTs : List Ty} {D' : Ctx L₁ L₂}
       exact hoistDiamond_wf hj rest (next + _)
         (hk (freshIVals _ xs₁ next) (freshIVals _ xs₂ next))
         (hsh (freshIVals _ xs₁ next)) (hG.freshIVals xs₁ xs₂ next)
-    | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
 
 end WfSelect
@@ -474,7 +491,7 @@ theorem findFirstJump_eq_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       | exact False.elim hjl
       | (rcases hjl with ⟨rfl, hl⟩; exact Or.inr ⟨ts, _, _, _, rfl, rfl, hl⟩)
   | _ + 1, _, _, .roAddr _ _ | _ + 1, _, _, .load _ _ _ | _ + 1, _, _, .store _ _ _
-  | _ + 1, _, _, .call _ _ _ | _ + 1, _, _, .callTable _ _ _ _
+  | _ + 1, _, _, .call _ _ _ | _ + 1, _, _, .callTable _ _ _ _ | _ + 1, _, _, .stackalloc _ _ _ _
   | _ + 1, _, _, .ret _ | _ + 1, _, _, .exit _ _ | _ + 1, _, _, .hlt
   | _ + 1, _, _, .group _ _ => Or.inl ⟨rfl, rfl⟩
 
@@ -501,9 +518,8 @@ theorem findFirstJumpStore_eq_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
       | exact False.elim hjl
       | (rcases hjl with ⟨rfl, hl⟩; exact Or.inr ⟨ts, _, _, _, rfl, rfl, hl⟩)
   | _ + 1, _, _, .roAddr _ _ | _ + 1, _, _, .jnz _ _ _ | _ + 1, _, _, .call _ _ _
-  | _ + 1, _, _, .callTable _ _ _ _
-  | _ + 1, _, _, .ret _ | _ + 1, _, _, .exit _ _ | _ + 1, _, _, .hlt
-  | _ + 1, _, _, .group _ _ => Or.inl ⟨rfl, rfl⟩
+  | _ + 1, _, _, .callTable _ _ _ _ | _ + 1, _, _, .stackalloc _ _ _ _ | _ + 1, _, _, .ret _
+  | _ + 1, _, _, .exit _ _ | _ + 1, _, _, .hlt | _ + 1, _, _, .group _ _ => Or.inl ⟨rfl, rfl⟩
 
 
 
@@ -1335,8 +1351,8 @@ theorem checkStoreArm_tblWf {rs : List Ty} (tgt : ArmTarget) (allowNew : Bool) (
     rcases hc with ⟨_, _, heq⟩
     cases heq
     exact ⟨hTwf, Nat.le_refl _, argRel_ikey_flt hLt ha, fun _ => rfl⟩
-  | roAddr _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt
-  | group _ _ =>
+  | roAddr _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
+  | exit _ _ | hlt | group _ _ =>
     intro _ _ _ _ _ _ _ _ hc
     simp [checkStoreArm] at hc
 
@@ -1411,8 +1427,8 @@ private theorem storeStepSpec_of_checkStoreArm {rs jTs : List Ty}
     cases heq
     have hsp := ikey_spec_of_symGIn hSym ha
     exact ⟨rfl, hsp.1, hsp.2.1, hQend, htail hk htp⟩
-  | roAddr _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt
-  | group _ _ =>
+  | roAddr _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
+  | exit _ _ | hlt | group _ _ =>
     intro _ _ _ _ _ _ _ _ _ _ _ hc _
     simp [checkStoreArm] at hc
 
@@ -1560,6 +1576,7 @@ private theorem hoistArm_untaken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         exact hcont next ρ args₁ (vals args₂) (Nat.le_refl _) (fun _ _ => rfl)
           (IArgsGood.of_trel hG hargs)
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jnz _ _ _ | ret _ | exit _ _ | hlt
     | group _ _ => exact False.elim (by cases tgt <;> exact hsp)
   | .ret, next, ρ, G, D, e₁, e₂, hwf, hsp, hG, cont, hcont => by
@@ -1571,6 +1588,7 @@ private theorem hoistArm_untaken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         rw [hoistArm_ret_eq]
         exact hcont next ρ _ _ (Nat.le_refl _) (fun _ _ => rfl) (IArgsGood.of_trel hG hvs)
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jnz _ _ _ | jump _ _ | exit _ _ | hlt
     | group _ _ => exact False.elim (by cases tgt <;> exact hsp)
   | .let_ rest, next, ρ, G, D, e₁, e₂, hwf, hsp, hG, cont, hcont => by
@@ -1586,7 +1604,8 @@ private theorem hoistArm_untaken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         refine hcont next' ρ' args₁ vs₂ (Nat.le_trans (Nat.le_add_right _ _) hle)
           (fun {u} k hk => ?_) hargs'
         exact (hev k (hk.le (Nat.le_add_right _ _))).trans (FKey.fev_fupdTup r hk)
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
   | .jnz pT pE, next, ρ, G, D, e₁, e₂, hwf, hsp, hG, cont, hcont => by
     cases hwf with
@@ -1606,6 +1625,7 @@ private theorem hoistArm_untaken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         ((hev₂ k (hk.le hle₁)).trans (hev₁ k hk))
       exact hcont next₃ ρ₃ sel _ hle_all hev_all hsel_g
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
 
 private theorem hoistArm_taken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -1630,6 +1650,7 @@ private theorem hoistArm_taken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         exact hcont next ρ args₁ (vals args₂) (Nat.le_refl _) (fun _ _ => rfl)
           (IArgsGood.of_trel hG hargs) hwp
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jnz _ _ _ | ret _ | exit _ _ | hlt
     | group _ _ => exact False.elim (by cases tgt <;> exact hsp)
   | .ret, next, ρ, G, D, e₁, e₂, hwf, hsp, hG, hwp, cont, hcont => by
@@ -1642,6 +1663,7 @@ private theorem hoistArm_taken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         dsimp only [wp] at hwp
         exact hcont next ρ _ _ (Nat.le_refl _) (fun _ _ => rfl) (IArgsGood.of_trel hG hvs) hwp
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jnz _ _ _ | jump _ _ | exit _ _ | hlt
     | group _ _ => exact False.elim (by cases tgt <;> exact hsp)
   | .let_ rest, next, ρ, G, D, e₁, e₂, hwf, hsp, hG, hwp, cont, hcont => by
@@ -1658,7 +1680,8 @@ private theorem hoistArm_taken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         refine hcont next' ρ' args₁ vs₂ (Nat.le_trans (Nat.le_add_right _ _) hle)
           (fun {u} k hk => ?_) hargs' hj
         exact (hev k (hk.le (Nat.le_add_right _ _))).trans (FKey.fev_fupdTup r hk)
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jnz _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
   | .jnz pT pE, next, ρ, G, D, e₁, e₂, hwf, hsp, hG, hwp, cont, hcont => by
     cases hwf with
@@ -1694,6 +1717,7 @@ private theorem hoistArm_taken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         simp only [hcv1, Bool.false_eq_true, ↓reduceIte] at hsel_g
         exact hcont next₃ ρ₃ sel vsE hle_all hev_all hsel_g hjE
     | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | stackalloc _ _ _ _
     | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
 
 theorem hoistJnzArms_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}

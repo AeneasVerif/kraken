@@ -321,6 +321,11 @@ partial def decodeTFlatWithEnv (env? : Option Lean.Environment) (rs : List Ty) (
     return .callTable (← decodeCallTable env? (e.getArg! 1)) (← decodeList decodeTy (e.getArg! 3))
       (← decodeArgK i32 (e.getArg! 4)) (← decodeTupArgK as (e.getArg! 5))
       (← decodeTFlatWithEnv env? rs (e.getArg! 6))
+  else if e.isAppOfArity ``LeanQbe.T.TFlat.stackalloc 6 then
+    return .stackalloc (← decodeNat (e.getArg! 1)) (← decodeNat (e.getArg! 2))
+      (← decodeList decodeTy (e.getArg! 3))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 4))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 5))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.jnz 4 then
     return .jnz (← decodeArgK .bool (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
       (← decodeTFlatWithEnv env? rs (e.getArg! 3))

@@ -225,6 +225,14 @@ theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs :
         | exact .hlt
         | exact .callTable tbl hi hr fun xs₁ xs₂ =>
             denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .stackalloc size align ts body k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    dsimp only [denote]
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ =>
+        denote_wf body
+          (.cons List.mem_cons_self (hvs.mono fun _ hm => List.mem_cons_of_mem _ hm))
+          (.cons List.mem_cons_self .nil))
+      (fun xs₁ xs₂ => denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls)
   | .jnz c t e, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs c
     dsimp only [denote]
@@ -397,6 +405,9 @@ inductive Expr.NoHlt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
       Expr.NoHlt (.call f (as := as) (bs := bs) args k)
   | callTable {tbl as bs idx args k} : (∀ xs, Expr.NoHlt (k xs)) →
       Expr.NoHlt (.callTable tbl (as := as) (bs := bs) idx args k)
+  | stackalloc {size align ts body k} :
+      (∀ p d, Expr.NoHlt (body p d)) → (∀ xs, Expr.NoHlt (k xs)) →
+      Expr.NoHlt (.stackalloc size align (ts := ts) body k)
   | jnz {c t e} : Expr.NoHlt t → Expr.NoHlt e → Expr.NoHlt (.jnz c t e)
   | jump {ts j args} : Expr.NoHlt (.jump (ts := ts) j args)
   | ret {vs} : Expr.NoHlt (.ret vs)
@@ -457,6 +468,13 @@ theorem denote_noHlt_of_wfCheck {V : Ty → Type} {L : List Ty → Type} {rs : L
     rcases Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2) with ⟨args', ha⟩
     dsimp only [denote]; rw [hi, ha]
     exact .callTable fun xs => denote_noHlt_of_wfCheck k (CtxTypes.push xs hΓ) hΔ hwf.2 hno
+  | .stackalloc size align ts body k, _, _, vs, ls, hΓ, hΔ, hwf, hno => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [TFlat.noHlt] at hno; simp only [Bool.and_eq_true] at hno
+    dsimp only [denote]
+    exact .stackalloc
+      (fun p d => denote_noHlt_of_wfCheck body (.cons hΓ) (.cons .nil) hwf.1 hno.1)
+      (fun xs => denote_noHlt_of_wfCheck k (CtxTypes.push xs hΓ) hΔ hwf.2 hno.2)
   | .jnz c t e, _, _, vs, ls, hΓ, hΔ, hwf, hno => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [TFlat.noHlt] at hno; simp only [Bool.and_eq_true] at hno
@@ -652,112 +670,146 @@ theorem denoteB_toTBlocks_get {V : Ty → Type} {L : List Ty → Type} {rs : Lis
   | _, _, .cons _ _, .here, _ => rfl
   | _, _, .cons _ bs, .there i, xs => denoteB_toTBlocks_get nv nl vs ls bs i xs
 
-/-- Reification-denotation round-trip preserves `wp` identically under `Wf`. -/
-theorem denote_wp_iff {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem denote_wp_iff_aux {Γ : Env} {rs : List Ty}
     {G : Ctx K Val} {D : Ctx KL Cont}
     {e₁ : Expr K KL rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
-    ∀ (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)),
+    ∀ (Q : Post rs) (X : XPost)
+      (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)),
     CtxMatch lookupV G vs → CtxMatch lookupL D ls → ∀ m,
     wp Γ Q X (denote Val Cont (toTFlat e₁ vs.length ls.length) vs ls) m ↔ wp Γ Q X e₂ m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     cases hop with
     | @mk _ _ code args₁ args₂ hargs =>
       have hda := denoteArgs_idxArgs hvs hargs
       dsimp only [toTFlat, denote]; rw [hda]; dsimp only [wp]
       refine ⟨fun h => OpCode.wp_mono code _ (fun xs hxs => ?_) h,
               fun h => OpCode.wp_mono code _ (fun xs hxs => ?_) h⟩
-      · have hk := (ih (Tup.levels ts vs.length) xs (pushTup xs vs) ls
+      · have hk := (ih (Tup.levels ts vs.length) xs Q X (pushTup xs vs) ls
           (ctxMatch_pushTupV hvs xs) hls m).1
         rw [pushTup_length xs vs] at hk
         exact hk hxs
-      · have hk := (ih (Tup.levels ts vs.length) xs (pushTup xs vs) ls
+      · have hk := (ih (Tup.levels ts vs.length) xs Q X (pushTup xs vs) ls
           (ctxMatch_pushTupV hvs xs) hls m).2
         rw [pushTup_length xs vs] at hk
         exact hk hxs
   | roAddr _ _ _ =>
-    intro _ _ _ _ _
+    intro _ _ _ _ _ _ _
     dsimp only [toTFlat, denote, wp]
     rfl
   | load t ha _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hda := denoteArg_idxArg hvs ha
     dsimp only [toTFlat, denote]; rw [hda]; dsimp only [wp]
     constructor
     · rintro ⟨v, hv, hk⟩
       have h1 := CtxMatch.cons lookupV_head (fun _ _ _ _ _ => rfl) hvs t v
-      exact ⟨v, hv, (ih vs.length v (⟨t, v⟩ :: vs) ls h1 hls m).1 hk⟩
+      exact ⟨v, hv, (ih vs.length v Q X (⟨t, v⟩ :: vs) ls h1 hls m).1 hk⟩
     · rintro ⟨v, hv, hk⟩
       have h1 := CtxMatch.cons lookupV_head (fun _ _ _ _ _ => rfl) hvs t v
-      exact ⟨v, hv, (ih vs.length v (⟨t, v⟩ :: vs) ls h1 hls m).2 hk⟩
+      exact ⟨v, hv, (ih vs.length v Q X (⟨t, v⟩ :: vs) ls h1 hls m).2 hk⟩
   | store hv ha _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hdv := denoteArg_idxArg hvs hv
     have hda := denoteArg_idxArg hvs ha
     dsimp only [toTFlat, denote]; rw [hdv, hda]; dsimp only [wp]
-    exact and_congr_right fun _ => ih vs ls hvs hls _
+    exact and_congr_right fun _ => ih Q X vs ls hvs hls _
   | call f hargs _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hda := denoteArgs_idxArgs hvs hargs
     dsimp only [toTFlat, denote]; rw [hda]; dsimp only [wp]
     constructor
     · rintro ⟨P, E, hΓ, hP, hE⟩
       refine ⟨P, E, hΓ, fun r m' hr => ?_, hE⟩
-      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+      have hk := (ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
         (ctxMatch_pushTupV hvs r) hls m').1
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' hr)
     · rintro ⟨P, E, hΓ, hP, hE⟩
       refine ⟨P, E, hΓ, fun r m' hr => ?_, hE⟩
-      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+      have hk := (ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
         (ctxMatch_pushTupV hvs r) hls m').2
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' hr)
   | callTable tbl hidx hargs _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hdi := denoteArg_idxArg hvs hidx
     have hda := denoteArgs_idxArgs hvs hargs
     dsimp only [toTFlat, denote]; rw [hdi, hda]; dsimp only [wp]
     constructor
     · rintro ⟨f, hf, P, E, hΓ, hP, hE⟩
       refine ⟨f, hf, P, E, hΓ, fun r m' hr => ?_, hE⟩
-      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+      have hk := (ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
         (ctxMatch_pushTupV hvs r) hls m').1
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' hr)
     · rintro ⟨f, hf, P, E, hΓ, hP, hE⟩
       refine ⟨f, hf, P, E, hΓ, fun r m' hr => ?_, hE⟩
-      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+      have hk := (ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
         (ctxMatch_pushTupV hvs r) hls m').2
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' hr)
+  | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
+    intro Q X vs ls hvs hls m
+    dsimp only [toTFlat, denote, wp]
+    refine and_congr_right fun _ => ?_
+    refine forall₂_congr fun p bs => imp_congr_right fun _ => imp_congr_right fun _ =>
+      forall₂_congr fun m_all _ => forall_congr' fun done => ?_
+    have hk_eq : ∀ res m',
+        wp Γ Q X (denote Val Cont
+          (toTFlat (k₁ (Tup.levels ts vs.length)) (vs.length + ts.length) ls.length)
+          (pushTup res vs) ls) m' ↔
+        wp Γ Q X (k₂ res) m' := by
+      intro res m'
+      have hk := ihk (Tup.levels ts vs.length) res Q X (pushTup res vs) ls
+        (ctxMatch_pushTupV hvs res) hls m'
+      rwa [pushTup_length res vs] at hk
+    have hdone_iff :
+        (∀ res m_out, (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wp Γ Q X (denote Val Cont (toTFlat (k₁ (Tup.levels ts vs.length))
+            (vs.length + ts.length) ls.length) (pushTup res vs) ls) m') → done res m_out) ↔
+        (∀ res m_out, (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wp Γ Q X (k₂ res) m') → done res m_out) := by
+      refine forall₂_congr fun res m_out => imp_congr_left ?_
+      exact exists_congr fun m' => and_congr_right fun _ => hk_eq res m'
+    have hvs_p : CtxMatch lookupV (⟨i64, vs.length, p⟩ :: G) (⟨i64, p⟩ :: vs) :=
+      CtxMatch.cons lookupV_head (fun _ _ _ _ _ => rfl) hvs i64 p
+    have hls_nil : CtxMatch lookupL ([] : Ctx KL Cont) [] := fun _ hp => nomatch hp
+    have hls_done : CtxMatch lookupL [⟨ts, 0, done⟩] [⟨ts, done⟩] :=
+      CtxMatch.cons lookupL_head (fun _ _ _ _ _ => rfl) hls_nil ts done
+    have hb := ihb vs.length p 0 done
+      (fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+      (fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
+      (⟨i64, p⟩ :: vs) [⟨ts, done⟩] hvs_p hls_done m_all
+    dsimp only [List.length_cons, List.length_nil] at hb
+    exact imp_congr hdone_iff hb
   | jnz hc _ _ iht ihe =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hdc := denoteArg_idxArg hvs hc
     dsimp only [toTFlat, denote]; rw [hdc]; dsimp only [wp]
     exact and_congr
-      (imp_congr_right fun _ => iht vs ls hvs hls m)
-      (imp_congr_right fun _ => ihe vs ls hvs hls m)
+      (imp_congr_right fun _ => iht Q X vs ls hvs hls m)
+      (imp_congr_right fun _ => ihe Q X vs ls hvs hls m)
   | @jump G D ts j₁ j₂ args₁ args₂ hj hargs =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     obtain ⟨hlt, hl⟩ := hls _ hj
     have hda := denoteArgs_idxArgs hvs hargs
     dsimp only [toTFlat]; simp only [hlt, ↓reduceIte]; dsimp only [denote]; rw [hl, hda]
   | ret hvs' =>
-    intro vs ls hvs _ _
+    intro Q X vs ls hvs _ _
     have hda := denoteArgs_idxArgs hvs hvs'
     dsimp only [toTFlat, denote]; rw [hda]
   | exit f hargs =>
-    intro vs ls hvs _ _
+    intro Q X vs ls hvs _ _
     have hda := denoteArgs_idxArgs hvs hargs
     dsimp only [toTFlat, denote]; rw [hda]
   | hlt =>
-    intro _ _ _ _ _
+    intro _ _ _ _ _ _ _
     rfl
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     dsimp only [toTFlat, denote, wp]
     refine forall_congr' fun Js => ?_
     have hcl : Closed Γ Q X
@@ -768,15 +820,25 @@ theorem denote_wp_iff {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       rw [closed_iff, closed_iff]
       refine forall₂_congr fun ts i => forall₂_congr fun xs m' => ?_
       rw [denoteB_toTBlocks_get]
-      have hbw := ihb (Tup.levels sig ls.length) Js i (Tup.levels ts vs.length) xs
+      have hbw := ihb (Tup.levels sig ls.length) Js i (Tup.levels ts vs.length) xs Q X
         (pushTup xs vs) (pushTup Js ls) (ctxMatch_pushTupV hvs xs)
         (ctxMatch_pushTupL hls Js) m'
       rw [pushTup_length xs vs, pushTup_length Js ls] at hbw
       exact imp_congr_left hbw
-    have hkw := ihk (Tup.levels sig ls.length) Js vs (pushTup Js ls) hvs
+    have hkw := ihk (Tup.levels sig ls.length) Js Q X vs (pushTup Js ls) hvs
       (ctxMatch_pushTupL hls Js) m
     rw [pushTup_length Js ls] at hkw
     exact imp_congr hcl hkw
+
+/-- Reification-denotation round-trip preserves `wp` identically under `Wf`. -/
+theorem denote_wp_iff {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx K Val} {D : Ctx KL Cont}
+    {e₁ : Expr K KL rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    ∀ (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)),
+    CtxMatch lookupV G vs → CtxMatch lookupL D ls → ∀ m,
+    wp Γ Q X (denote Val Cont (toTFlat e₁ vs.length ls.length) vs ls) m ↔ wp Γ Q X e₂ m :=
+  denote_wp_iff_aux hwf Q X
 
 /-- Forward direction of `denote_wp_iff`: source `wp` implies reified-and-denoted `wp`. -/
 theorem denote_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -818,63 +880,63 @@ theorem Func.renorm_spec {as rs : List Ty} {Γ : Env} {f : Func as rs} (h : f.Wf
   have hd := denote_wp hwf (pushTup xs []) [] hvs hls hw
   simpa [Func.wp, Func.renorm, denoteFunc, reifyFunc, pushTup_length] using hd
 
-/-- Reification-denotation round-trip preserves `wpRo` identically under `Wf`. -/
-theorem denote_wpRo_iff {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem denote_wpRo_iff_aux {ro : RoState} {Γ : Env} {rs : List Ty}
     {G : Ctx K Val} {D : Ctx KL Cont}
     {e₁ : Expr K KL rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
-    ∀ (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)),
+    ∀ (Q : Post rs) (X : XPost)
+      (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)),
     CtxMatch lookupV G vs → CtxMatch lookupL D ls → ∀ m,
     wpRo ro Γ Q X (denote Val Cont (toTFlat e₁ vs.length ls.length) vs ls) m ↔
       wpRo ro Γ Q X e₂ m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     cases hop with
     | @mk _ _ code args₁ args₂ hargs =>
       have hda := denoteArgs_idxArgs hvs hargs
       dsimp only [toTFlat, denote]; rw [hda]; dsimp only [wpRo]
       refine ⟨fun h => OpCode.wp_mono code _ (fun xs hxs => ?_) h,
               fun h => OpCode.wp_mono code _ (fun xs hxs => ?_) h⟩
-      · have hk := (ih (Tup.levels ts vs.length) xs (pushTup xs vs) ls
+      · have hk := (ih (Tup.levels ts vs.length) xs Q X (pushTup xs vs) ls
           (ctxMatch_pushTupV hvs xs) hls m).1
         rw [pushTup_length xs vs] at hk
         exact hk hxs
-      · have hk := (ih (Tup.levels ts vs.length) xs (pushTup xs vs) ls
+      · have hk := (ih (Tup.levels ts vs.length) xs Q X (pushTup xs vs) ls
           (ctxMatch_pushTupV hvs xs) hls m).2
         rw [pushTup_length xs vs] at hk
         exact hk hxs
   | roAddr sym _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     dsimp only [toTFlat, denote, wpRo]
     refine exists_congr fun p => and_congr_right fun _ => ?_
     have h1 := CtxMatch.cons lookupV_head (fun _ _ _ _ _ => rfl) hvs i64 p
-    simpa [List.length_cons] using ih vs.length p (⟨i64, p⟩ :: vs) ls h1 hls m
+    simpa [List.length_cons] using ih vs.length p Q X (⟨i64, p⟩ :: vs) ls h1 hls m
   | load t ha _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hda := denoteArg_idxArg hvs ha
     dsimp only [toTFlat, denote]; rw [hda]; dsimp only [wpRo]
     refine exists_congr fun v => and_congr_right fun _ => ?_
     have h1 := CtxMatch.cons lookupV_head (fun _ _ _ _ _ => rfl) hvs t v
-    simpa [List.length_cons] using ih vs.length v (⟨t, v⟩ :: vs) ls h1 hls m
+    simpa [List.length_cons] using ih vs.length v Q X (⟨t, v⟩ :: vs) ls h1 hls m
   | store hv ha _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hdv := denoteArg_idxArg hvs hv
     have hda := denoteArg_idxArg hvs ha
     dsimp only [toTFlat, denote]; rw [hdv, hda]; dsimp only [wpRo]
-    exact and_congr_right fun _ => ih vs ls hvs hls _
+    exact and_congr_right fun _ => ih Q X vs ls hvs hls _
   | call f hargs _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hda := denoteArgs_idxArgs hvs hargs
     dsimp only [toTFlat, denote]; rw [hda]; dsimp only [wpRo]
     refine exists_congr fun P => exists_congr fun E =>
       and_congr_right fun _ => and_congr_left fun _ =>
         forall₂_congr fun r m' => imp_congr_right fun _ => ?_
-    have hk := ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+    have hk := ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
       (ctxMatch_pushTupV hvs r) hls m'
     rwa [pushTup_length r vs] at hk
   | callTable tbl hidx hargs _ ih =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hdi := denoteArg_idxArg hvs hidx
     have hda := denoteArgs_idxArgs hvs hargs
     dsimp only [toTFlat, denote]; rw [hdi, hda]; dsimp only [wpRo]
@@ -882,32 +944,66 @@ theorem denote_wpRo_iff {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {
       exists_congr fun P => exists_congr fun E =>
         and_congr_right fun _ => and_congr_left fun _ =>
           forall₂_congr fun r m' => imp_congr_right fun _ => ?_
-    have hk := ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+    have hk := ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
       (ctxMatch_pushTupV hvs r) hls m'
     rwa [pushTup_length r vs] at hk
+  | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
+    intro Q X vs ls hvs hls m
+    dsimp only [toTFlat, denote, wpRo]
+    refine and_congr_right fun _ => ?_
+    refine forall₂_congr fun p bs => imp_congr_right fun _ => imp_congr_right fun _ =>
+      forall₂_congr fun m_all _ => forall_congr' fun done => ?_
+    have hk_eq : ∀ res m',
+        wpRo ro Γ Q X (denote Val Cont
+          (toTFlat (k₁ (Tup.levels ts vs.length)) (vs.length + ts.length) ls.length)
+          (pushTup res vs) ls) m' ↔
+        wpRo ro Γ Q X (k₂ res) m' := by
+      intro res m'
+      have hk := ihk (Tup.levels ts vs.length) res Q X (pushTup res vs) ls
+        (ctxMatch_pushTupV hvs res) hls m'
+      rwa [pushTup_length res vs] at hk
+    have hdone_iff :
+        (∀ res m_out, (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wpRo ro Γ Q X (denote Val Cont (toTFlat (k₁ (Tup.levels ts vs.length))
+            (vs.length + ts.length) ls.length) (pushTup res vs) ls) m') → done res m_out) ↔
+        (∀ res m_out, (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wpRo ro Γ Q X (k₂ res) m') → done res m_out) := by
+      refine forall₂_congr fun res m_out => imp_congr_left ?_
+      exact exists_congr fun m' => and_congr_right fun _ => hk_eq res m'
+    have hvs_p : CtxMatch lookupV (⟨i64, vs.length, p⟩ :: G) (⟨i64, p⟩ :: vs) :=
+      CtxMatch.cons lookupV_head (fun _ _ _ _ _ => rfl) hvs i64 p
+    have hls_nil : CtxMatch lookupL ([] : Ctx KL Cont) [] := fun _ hp => nomatch hp
+    have hls_done : CtxMatch lookupL [⟨ts, 0, done⟩] [⟨ts, done⟩] :=
+      CtxMatch.cons lookupL_head (fun _ _ _ _ _ => rfl) hls_nil ts done
+    have hb := ihb vs.length p 0 done
+      (fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+      (fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
+      (⟨i64, p⟩ :: vs) [⟨ts, done⟩] hvs_p hls_done m_all
+    dsimp only [List.length_cons, List.length_nil] at hb
+    exact imp_congr hdone_iff hb
   | jnz hc _ _ iht ihe =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     have hdc := denoteArg_idxArg hvs hc
     dsimp only [toTFlat, denote]; rw [hdc]; dsimp only [wpRo]
     exact and_congr
-      (imp_congr_right fun _ => iht vs ls hvs hls m)
-      (imp_congr_right fun _ => ihe vs ls hvs hls m)
+      (imp_congr_right fun _ => iht Q X vs ls hvs hls m)
+      (imp_congr_right fun _ => ihe Q X vs ls hvs hls m)
   | @jump G D ts j₁ j₂ args₁ args₂ hj hargs =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     obtain ⟨hlt, hl⟩ := hls _ hj
     have hda := denoteArgs_idxArgs hvs hargs
     dsimp only [toTFlat]; simp only [hlt, ↓reduceIte]; dsimp only [denote]; rw [hl, hda]
   | ret hvs' =>
-    intro vs ls hvs _ _
+    intro Q X vs ls hvs _ _
     have hda := denoteArgs_idxArgs hvs hvs'
     dsimp only [toTFlat, denote]; rw [hda]
   | exit f hargs =>
-    intro vs ls hvs _ _
+    intro Q X vs ls hvs _ _
     have hda := denoteArgs_idxArgs hvs hargs
     dsimp only [toTFlat, denote]; rw [hda]
-  | hlt => intro _ _ _ _ _; rfl
+  | hlt => intro _ _ _ _ _ _ _; rfl
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro vs ls hvs hls m
+    intro Q X vs ls hvs hls m
     dsimp only [toTFlat, denote, wpRo]
     refine forall_congr' fun Js => ?_
     have hcl : ClosedRo ro Γ Q X
@@ -918,15 +1014,26 @@ theorem denote_wpRo_iff {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {
       rw [closedRo_iff, closedRo_iff]
       refine forall₂_congr fun ts i => forall₂_congr fun xs m' => ?_
       rw [denoteB_toTBlocks_get]
-      have hbw := ihb (Tup.levels sig ls.length) Js i (Tup.levels ts vs.length) xs
+      have hbw := ihb (Tup.levels sig ls.length) Js i (Tup.levels ts vs.length) xs Q X
         (pushTup xs vs) (pushTup Js ls) (ctxMatch_pushTupV hvs xs)
         (ctxMatch_pushTupL hls Js) m'
       rw [pushTup_length xs vs, pushTup_length Js ls] at hbw
       exact imp_congr_left hbw
-    have hkw := ihk (Tup.levels sig ls.length) Js vs (pushTup Js ls) hvs
+    have hkw := ihk (Tup.levels sig ls.length) Js Q X vs (pushTup Js ls) hvs
       (ctxMatch_pushTupL hls Js) m
     rw [pushTup_length Js ls] at hkw
     exact imp_congr hcl hkw
+
+/-- Reification-denotation round-trip preserves `wpRo` identically under `Wf`. -/
+theorem denote_wpRo_iff {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx K Val} {D : Ctx KL Cont}
+    {e₁ : Expr K KL rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    ∀ (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)),
+    CtxMatch lookupV G vs → CtxMatch lookupL D ls → ∀ m,
+    wpRo ro Γ Q X (denote Val Cont (toTFlat e₁ vs.length ls.length) vs ls) m ↔
+      wpRo ro Γ Q X e₂ m :=
+  denote_wpRo_iff_aux hwf Q X
 
 /-- Reification-denotation round-trip preserves `Func.wpRo` identically under `Wf`. -/
 theorem Func.renorm_wpRo_iff {ro : RoState} {Γ : Env} {as rs : List Ty} {f : Func as rs}

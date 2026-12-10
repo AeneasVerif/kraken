@@ -175,6 +175,9 @@ theorem rewriteCrossTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           (next + _) (PEnv.updTup ρ next r) F (hG.freshOptPVals r) (hF.updTup r)
           (hD.mono (Nat.le_add_right _ _) (fun _ hk => PEnv.updTup_lt ρ r hk)) hval m' (hP r m' hp),
         hE⟩
+  | stackalloc _ _ _ _ _ _ =>
+    intro G_s D_s e_s hwf_s _ _ _ _ _ _ _ _ hval
+    cases hwf_s; cases hval
   | jnz hc _ _ iht ihe =>
     intro G_s D_s e_s hwf_s hGs hDs next ρ F hG hF hD hval m hw
     cases hwf_s with
@@ -353,8 +356,8 @@ theorem rewriteCrossInlineHead_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           | true =>
             dsimp only at hval
             exact rewriteCrossTail_wp ht ht_s hGs hDs next ρ F hG hF hD hval m (hw.1 hbv)
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt =>
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt =>
       cases hwf_s <;> cases hval
 
 /-- Source continuation tuple used for `Closed` in the `.group` case of `rewriteCrossPlan_wp`. -/
@@ -586,11 +589,12 @@ private theorem attachCrossInlines_base_eq {V : Ty → Type} {L : List Ty → Ty
   | _ :: inls, _ :: _, .cons _ bs, (_, ls), h, _, .there i =>
     attachCrossInlines_base_eq next inls bs ls (fun j => h (.there j)) i
 
-theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem rewriteCrossPlan_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (PVal (CTOptV Val)) Val} {D : Ctx (CrossLabel Val Cont rs) Cont}
     {e₂ : Expr (PVal (CTOptV Val)) (CrossLabel Val Cont rs) rs} {e₃ : Expr Val Cont rs}
     (hwf : Wf G D e₂ e₃) :
-    ∀ {Gk : Ctx (PVal (CTOptV UnitV)) (PVal (CTOptV Val))}
+    ∀ {Q : Post rs} {X : XPost}
+      {Gk : Ctx (PVal (CTOptV UnitV)) (PVal (CTOptV Val))}
       {Dk : Ctx (CrossLabel UnitV (fun _ => Unit) rs) (CrossLabel Val Cont rs)}
       {ek : Expr (PVal (CTOptV UnitV)) (CrossLabel UnitV (fun _ => Unit) rs) rs}
       (_hwk : Wf Gk Dk ek e₂)
@@ -605,7 +609,7 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     ∀ m, wp Γ Q X e₃ m → wp Γ Q X (rewriteCrossPlan next F plan e₂) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₂ _ k₂ k₃ hop _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m hw
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m hw
     cases hwk with
     | let_ hop_k hk_k =>
       cases hwf_s with
@@ -652,10 +656,11 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                         hval m hk3) hopw
               | _ => cases hval
   | roAddr _ _ _ =>
-    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
     exact False.elim hw
   | load t ha _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m ⟨v, hv, hk⟩
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m
+      ⟨v, hv, hk⟩
     cases hwk with
     | load _ _ hk_k =>
       cases hwf_s with
@@ -678,7 +683,8 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             hval m hk⟩
         | _ => cases hval
   | store hv ha _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m ⟨hok, hk⟩
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m
+      ⟨hok, hk⟩
     cases hwk with
     | store _ _ hk_k =>
       cases hwf_s with
@@ -693,7 +699,7 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           exact ⟨hok, ih hk_k hk_s hGk hDk hGs hDs next ρ F pk hG hF hD hval _ hk⟩
         | _ => cases hval
   | call f hargs _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m
       ⟨P, E, hΓ, hP, hE⟩
     cases hwk with
     | call _ _ hk_k =>
@@ -714,7 +720,7 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
               hval m' (hP r m' hp), hE⟩
         | _ => cases hval
   | callTable tbl hidx hargs _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m
       ⟨f, hf, P, E, hΓ, hP, hE⟩
     cases hwk with
     | callTable _ _ _ hk_k =>
@@ -735,8 +741,70 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
               (hD.mono (Nat.le_add_right _ _) (fun _ hk' => PEnv.updTup_lt ρ r hk'))
               hval m' (hP r m' hp), hE⟩
         | _ => cases hval
+  | @stackalloc _ _ size align ts _ _ _ k₃ _ _ ihb ihk =>
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m
+      ⟨hok, hw⟩
+    cases hwk with
+    | stackalloc _ _ hbody_k hk_k =>
+      cases hwf_s with
+      | stackalloc _ _ hbody_s hk_s =>
+        cases plan with
+        | node2 pb pk =>
+          unfold validateCrossPlan at hval; simp only [Bool.and_eq_true] at hval
+          unfold rewriteCrossPlan; dsimp only [wp]
+          refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+          have hdone₂ : ∀ res m_out,
+              (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₃ res) m') →
+              done res m_out :=
+            fun res m_out ⟨m', hm', hkr⟩ =>
+              hdone res m_out ⟨m', hm',
+                ihk (freshOptPVals ts res next) res (hk_k _ _) (hk_s _ _)
+                  (PValShapeEq.append_tup hGk
+                    (freshPVals_shape (noneOptTup ts) (toOptTup res) next)) hDk
+                  (PValShapeEq.append_tup hGs
+                    (freshPVals_shape (toOptTup res) (toOptTup res) next)) hDs
+                  (next + ts.length) (PEnv.updTup ρ next res) F pk (hG.freshOptPVals res)
+                  (hF.updTup res)
+                  (hD.mono (Nat.le_add_right _ _) (fun _ hk' => PEnv.updTup_lt ρ res hk'))
+                  hval.2 m' hkr⟩
+          have hDk_done : CrossLabelSim
+              ([⟨ts, (⟨⟨none, next, []⟩, fun _ _ _ => none⟩ :
+                  CrossLabel UnitV (fun _ => Unit) rs ts),
+                (⟨⟨some done, next, []⟩, fun _ _ _ => none⟩ : CrossLabel Val Cont rs ts)⟩] :
+                Ctx (CrossLabel UnitV (fun _ => Unit) rs) (CrossLabel Val Cont rs)) :=
+            ⟨fun q hq => by rcases List.mem_singleton.1 hq with rfl; exact ⟨rfl, rfl⟩,
+              fun q hq _ _ _ _ _ => by rcases List.mem_singleton.1 hq with rfl; rfl⟩
+          have hDs_done : CrossLabelSim
+              ([⟨ts, (⟨⟨some done, next, []⟩, fun _ _ _ => none⟩ : CrossLabel Val Cont rs ts),
+                (⟨⟨some done, next, []⟩, fun _ _ _ => none⟩ : CrossLabel Val Cont rs ts)⟩] :
+                Ctx (CrossLabel Val Cont rs) (CrossLabel Val Cont rs)) :=
+            ⟨fun q hq => by rcases List.mem_singleton.1 hq with rfl; exact ⟨rfl, rfl⟩,
+              fun q hq _ _ _ _ _ => by rcases List.mem_singleton.1 hq with rfl; rfl⟩
+          have hD_done : CrossWpD Γ
+              (fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+              (fun f cs xs => Std.ExtHashMap.sep (X f cs xs) (region p size))
+              (PEnv.upd ρ next (t := i64) p) (next + 1)
+              ([⟨ts, ⟨⟨some done, next, []⟩, fun _ _ _ => none⟩, done⟩] :
+                Ctx (CrossLabel Val Cont rs) Cont) := fun q hq => by
+            rcases List.mem_singleton.1 hq with rfl
+            exact ⟨Nat.le_succ next, fun _ _ _ h => h, fun _ _ _ _ _ _ _ he => by cases he⟩
+          exact ihb (PVal.fresh i64 (some p) next) p
+            ⟨⟨some done, next, []⟩, fun _ _ _ => none⟩ done
+            (hbody_k (PVal.fresh i64 none next) (PVal.fresh i64 (some p) next)
+              ⟨⟨none, next, []⟩, fun _ _ _ => none⟩ ⟨⟨some done, next, []⟩, fun _ _ _ => none⟩)
+            (hbody_s (PVal.fresh i64 (some p) next) (PVal.fresh i64 (some p) next)
+              ⟨⟨some done, next, []⟩, fun _ _ _ => none⟩ ⟨⟨some done, next, []⟩, fun _ _ _ => none⟩)
+            (PValShapeEq.cons_of hGk (pValShapeEq_freshOne i64 _ _ next)) hDk_done
+            (PValShapeEq.cons_of hGs
+              (pValShapeEq_freshOne (V₁ := CTOptV Val) (V₂ := CTOptV Val)
+                i64 (some p) (some p) next)) hDs_done
+            (next + 1) (PEnv.upd ρ next (t := i64) p) F pb
+            (hG.freshOne (t := i64) p)
+            (by simpa [PEnv.updTup] using hF.updTup (ts := [i64]) (p, ()))
+            hD_done hval.1 m_all (hw p bs hal hlen m_all hm done hdone₂)
+        | _ => cases hval
   | jnz hc _ _ iht ihe =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m hw
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m hw
     cases hwk with
     | jnz hc_k ht_k he_k =>
       cases hwf_s with
@@ -766,7 +834,7 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             | true => exact iht ht_k ht_s hGk hDk hGs hDs next ρ F pt hG hF hD hval m (hw.1 hbv)
         | _ => cases hval
   | @jump _ _ _ l₂ _ args₂ _ hj hargs =>
-    intro Gk Dk ek hwk _ _ _ _ hGk hDk _ _ next ρ F plan hG hF hD hval m hw
+    intro Q X Gk Dk ek hwk _ _ _ _ hGk hDk _ _ next ρ F plan hG hF hD hval m hw
     cases hwk with
     | @jump _ _ _ lk _ args_k _ hj_k hargs_k =>
       cases plan with
@@ -815,7 +883,7 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
               (by simpa [wp, hvals] using hw)
       | _ => cases hval
   | ret hvs =>
-    intro Gk Dk ek hwk _ _ _ _ _ _ _ _ next ρ F plan hG hF _ hval m hw
+    intro Q X Gk Dk ek hwk _ _ _ _ _ _ _ _ next ρ F plan hG hF _ hval m hw
     cases hwk with
     | ret _ =>
       cases plan with
@@ -824,7 +892,7 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         unfold rewriteCrossPlan; rw [hr]; dsimp only [wp]; rw [hvals]; exact hw
       | _ => cases hval
   | exit f hargs =>
-    intro Gk Dk ek hwk _ _ _ _ _ _ _ _ next ρ F plan hG hF _ hval m hw
+    intro Q X Gk Dk ek hwk _ _ _ _ _ _ _ _ next ρ F plan hG hF _ hval m hw
     cases hwk with
     | exit _ _ =>
       cases plan with
@@ -833,10 +901,10 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         unfold rewriteCrossPlan; rw [hr]; dsimp only [wp]; rw [hvals]; exact hw
       | _ => cases hval
   | hlt =>
-    intro _ _ _ hwk _ _ _ _ _ _ _ _ _ _ _ plan _ _ _ hval m hw
+    intro _ _ _ _ _ hwk _ _ _ _ _ _ _ _ _ _ _ plan _ _ _ hval m hw
     cases hwk with | hlt => cases plan with | leaf => exact hw | _ => cases hval
   | @group G D sig b₂ b₃ k₂ k₃ hb _ ihb ihk =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m hw
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m hw
     cases hwk with
     | @group _ _ _ bk _ kk _ hbk hkk =>
       cases hwf_s with
@@ -922,6 +990,25 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             hGk (hBodySim.append hDk) hGs (hBodySelf.append hDs)
             next ρ F pk hG hF hD_body hvalk m (hw Js_src hcl_src)
         | _ => cases hval
+
+theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (PVal (CTOptV Val)) Val} {D : Ctx (CrossLabel Val Cont rs) Cont}
+    {e₂ : Expr (PVal (CTOptV Val)) (CrossLabel Val Cont rs) rs} {e₃ : Expr Val Cont rs}
+    (hwf : Wf G D e₂ e₃) :
+    ∀ {Gk : Ctx (PVal (CTOptV UnitV)) (PVal (CTOptV Val))}
+      {Dk : Ctx (CrossLabel UnitV (fun _ => Unit) rs) (CrossLabel Val Cont rs)}
+      {ek : Expr (PVal (CTOptV UnitV)) (CrossLabel UnitV (fun _ => Unit) rs) rs}
+      (_hwk : Wf Gk Dk ek e₂)
+      {G_s : Ctx (PVal (CTOptV Val)) (PVal (CTOptV Val))}
+      {D_s : Ctx (CrossLabel Val Cont rs) (CrossLabel Val Cont rs)}
+      {e_s : Expr (PVal (CTOptV Val)) (CrossLabel Val Cont rs) rs}
+      (_hwf_s : Wf G_s D_s e_s e₂),
+    (∀ p ∈ Gk, PValShapeEq p.2.1 p.2.2) → CrossLabelSim Dk →
+    (∀ p ∈ G_s, PValShapeEq p.2.1 p.2.2) → CrossLabelSim D_s →
+    ∀ next ρ F plan, PGoodOptCtx ρ next G → FactsOk ρ next F →
+    CrossWpD Γ Q X ρ next D → validateCrossPlan next F plan ek = true →
+    ∀ m, wp Γ Q X e₃ m → wp Γ Q X (rewriteCrossPlan next F plan e₂) m :=
+  rewriteCrossPlan_wp_aux hwf
 
 end CondThreadOptImpl
 

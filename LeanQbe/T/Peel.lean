@@ -77,6 +77,10 @@ def peelMetricsFlat {rs : List Ty} (targetId nextId : Nat)
   | .callTable _ _ _ _ k =>
     let m := peelMetricsFlat targetId nextId inLD inLE k
     ⟨1 + m.size, m.targetJumps, m.substJumps⟩
+  | .stackalloc _ _ ts body k =>
+    let mb := peelMetricsFlat targetId (nextId + 1) 1 (Trie.empty.insert 0 ⟨ts, .probe nextId⟩) body
+    let mk := peelMetricsFlat targetId nextId inLD inLE k
+    ⟨1 + mb.size + mk.size, mk.targetJumps, mk.substJumps⟩
   | .jnz _ t e =>
     let mt := peelMetricsFlat targetId nextId inLD inLE t
     let me := peelMetricsFlat targetId nextId inLD inLE e
@@ -120,6 +124,9 @@ def hasPeelSite {rs : List Ty} (budget : Nat) :
     TFlat rs → Nat → Trie ((ts : List Ty) × PeelLFlat rs ts) → Bool
   | .let_ _ k, inLD, inLE | .roAddr _ k, inLD, inLE | .load _ _ k, inLD, inLE
   | .store _ _ k, inLD, inLE | .call _ _ _ k, inLD, inLE | .callTable _ _ _ _ k, inLD, inLE =>
+    hasPeelSite budget k inLD inLE
+  | .stackalloc _ _ ts body k, inLD, inLE =>
+    hasPeelSite budget body 1 (Trie.empty.insert 0 ⟨ts, .outer 0⟩) ||
     hasPeelSite budget k inLD inLE
   | .jnz _ t e, inLD, inLE =>
     hasPeelSite budget t inLD inLE || hasPeelSite budget e inLD inLE
@@ -186,6 +193,13 @@ def peelAuxFlat {rs : List Ty} (budget depth : Nat) :
       (peelAuxFlat budget depth k (inVD + bs.length)
         (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
         inLD inLE (outVD + bs.length) outLD)
+  | .stackalloc size align ts body k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    .stackalloc size align ts
+      (peelAuxFlat budget depth body (inVD + 1) (inVE.insert inVD ⟨i64, .var outVD⟩)
+        1 (Trie.empty.insert 0 ⟨ts, .outer 0⟩) (outVD + 1) 1)
+      (peelAuxFlat budget depth k (inVD + ts.length)
+        (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
+        inLD inLE (outVD + ts.length) outLD)
   | .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
     let c' := flattenArg (resolveEnvArg inVD inVE c)
     .jnz (idxArg outVD c')

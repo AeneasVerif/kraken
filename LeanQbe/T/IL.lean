@@ -52,6 +52,12 @@ inductive Expr (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : Type
   /-- `(%r₁, …, %rₖ) = call_table $tbl[%idx](args)` -/
   | callTable (tbl : CallTable) {as bs : List Ty}
       (idx : Arg V i32) (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
+  /-- Lexically scoped static stack allocation (`D5` continuation-label form): allocates `size`
+  bytes aligned to `align` (`align ∣ 16`) for `body`, binding pointer `p : V i64` and normal
+  continuation label `done : L ts`. Reclaims `[p, p + size)` on `.jump done`, `.ret`, and `.exit`.
+  `Wf` isolates `body` to `D = [⟨ts, d₁, d₂⟩]`. Keeps `rs` as a uniform parameter. -/
+  | stackalloc (size align : Nat) {ts : List Ty}
+      (body : V i64 → L ts → Expr V L rs) (k : Tup V ts → Expr V L rs)
   /-- `jnz c, t, e` -/
   | jnz (c : Arg V .bool) (t e : Expr V L rs)
   /-- `jump j(args)` -/
@@ -72,6 +78,23 @@ inductive Blocks (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : List 
   | cons {ts : List Ty} {sig : List (List Ty)} (b : Tup V ts → Expr V L rs)
       (bs : Blocks V L rs sig) : Blocks V L rs (ts :: sig)
 end
+
+/-- Valid static stack allocation parameters: `align ∈ {1, 2, 4, 8, 16}` (`align ∣ 16`) and
+`size < 2^31` (fits signed 32-bit displacement arithmetic). -/
+def StackAllocOk (size align : Nat) : Prop :=
+  0 < align ∧ align ∣ 16 ∧ size < 2 ^ 31
+
+/-- Decidable boolean check for `StackAllocOk`. -/
+def checkStackAllocOk (size align : Nat) : Bool :=
+  Nat.blt 0 align && Nat.beq (16 % align) 0 && Nat.blt size 0x80000000
+
+/-- Modular 64-bit pointer alignment predicate. -/
+def aligned (p : BitVec 64) (align : Nat) : Prop :=
+  p.toNat % align = 0
+
+/-- Round `n` up to the next multiple of `align` (returns `n` when `align = 0`). -/
+def stackAlignUp (n align : Nat) : Nat :=
+  if align == 0 then n else ((n + align - 1) / align) * align
 
 /-- A closed function body taking `as` and returning `rs`. -/
 abbrev Func (as rs : List Ty) : Type 1 :=

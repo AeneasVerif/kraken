@@ -92,6 +92,11 @@ private theorem liveVarsFlat_both (dl dld : Bool) :
       dsimp only [liveVarsWith, liveVarsFlat]; rw [ih ()],
     lv_call liveVarsWith, liveVarsFlat, (fun _ => ()),
     lv_callTable liveVarsWith, liveVarsFlat, (fun _ => ()),
+    fun _ _ _ ts _ _ _ _ _ _ ihb ihk => by
+      dsimp only [denote, liveVarsWith, liveVarsFlat]
+      have hb := ihb (ls' := [⟨ts, ()⟩]) (inLD' := 0) (inLE' := .empty) () (.cons .nil)
+      have hk := ihk ()
+      rw [List.length_cons] at hb; rw [pushTup_length] at hk; rw [hb, hk],
     fun _ c t e hΓ hvl _ hwf iht ihe => by
       obtain ⟨hc, _, _⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl c hc]
@@ -173,6 +178,19 @@ private theorem dceSweepFlat_both :
         denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
       dce_node1 kt, dceSweep, dceSweepFlat, TFlat.callTable tbl bs _ _,
         (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk),
+    fun kt size align ts body k hΓ _ _ hm hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      cases kt with
+      | node2 ktb ktk =>
+        dsimp only [denote, dceSweep, dceSweepFlat, toTFlat]
+        have hcl : CtxLevels ([⟨ts, (0 : KL ts)⟩] : List ((ts : List Ty) × KL ts)) :=
+          CtxLevels.nil.cons ts
+        exact congr
+          (congrArg (TFlat.stackalloc size align ts)
+            (ihb (ls' := [⟨ts, 0⟩]) ktb (.cons hΓ) (.cons .nil) hcl
+              (trieCtxMatch_singleton hm i64 _) hb))
+          (ihk ktk (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
+      | _ => rfl,
     fun kt c t e hΓ _ _ hm hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hm c hc]
@@ -293,6 +311,16 @@ private theorem liveVarsPFlat_both (dl dld : Bool) :
       dsimp only [liveVarsP, liveVarsPFlat]; rw [ih g.sub1],
     lv_call liveVarsP, liveVarsPFlat, DceParam.PTree.sub1,
     lv_callTable liveVarsP, liveVarsPFlat, DceParam.PTree.sub1,
+    fun g _ _ ts _ _ _ _ _ _ ihb ihk => by
+      dsimp only [denote, liveVarsP, liveVarsPFlat]
+      have hmLb : TrieCtxMatch 1 (Trie.empty.insert 0 ⟨ts, maskOf ts []⟩)
+          ([⟨ts, maskOf ts []⟩] : List ((ts : List Ty) × Mask ts)) := by
+        simpa only [insertTupEnv, pushTup, List.length_singleton, Nat.zero_add] using
+          trieCtxMatch_insertTupEnv (TrieCtxMatch.empty (f := Mask))
+            (ts := [ts]) (maskOf ts [], ())
+      have hb := ihb g.subT ⟨.cons .nil, hmLb⟩
+      have hk := ihk g.subE
+      rw [List.length_cons] at hb; rw [pushTup_length] at hk; rw [hb, hk],
     fun g c t e hΓ hvl _ hwf iht ihe => by
       obtain ⟨hc, _, _⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl c hc]
@@ -375,6 +403,21 @@ private theorem dceSweepPFlat_both {rs : List Ty} :
         denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
       dce_node1 kt, dceSweepP, dceSweepPFlat, TFlat.callTable tbl bs _ _,
         (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
+    fun kt size align ts body k hΓ _ hmV hmL hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      cases kt with
+      | node2 ktb ktk =>
+        dsimp only [denote, dceSweepP, dceSweepPFlat, toTFlat]
+        have hmLb : TrieCtxMatch 1 (Trie.empty.insert 0 ⟨ts, NLabel.keepAll (0 : KL ts)⟩)
+            ([⟨ts, NLabel.keepAll 0⟩] : List ((ts : List Ty) × NLabel KL ts)) := by
+          simpa only [insertTupEnv, pushTup, List.length_singleton, Nat.zero_add] using
+            trieCtxMatch_insertTupEnv (TrieCtxMatch.empty (f := NLabel KL))
+              (ts := [ts]) (NLabel.keepAll 0, ())
+        exact congr
+          (congrArg (TFlat.stackalloc size align ts)
+            (ihb ktb (.cons hΓ) (.cons .nil) (trieCtxMatch_singleton hmV i64 _) hmLb hb))
+          (ihk ktk (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk)
+      | _ => rfl,
     fun kt c t e hΓ _ hmV hmL hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc]

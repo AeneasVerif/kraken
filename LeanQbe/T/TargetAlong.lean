@@ -928,6 +928,10 @@ theorem frameSpec_along :
     L.fallsTo (T.frameSpec.spec.roAddr_spec hfn hns hnsp) fun s' h _ =>
       ⟨by rw [L.getGpr_eq, h.1, ← L.labelAddr_eq, ← L.addrBits_ro_eq hfn],
        by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
+  spOff_spec {fn h k rd off s post} hfn hrd hsp :=
+    L.fallsTo (T.frameSpec.spec.spOff_spec hfn hrd hsp) fun s' h _ =>
+      ⟨by simpa [L.getGpr_eq] using h.1, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
+  spFrame_aligned := T.frameSpec.spec.spFrame_aligned
 
 @[expose] def frameTarget_along : FrameTarget M' T.frame T.gpr.condReads where
   toFramePreds := L.framePreds T.frameSpec.toFramePreds

@@ -132,6 +132,15 @@ def licmSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (tbl : GvnTbl K)
     r.wrap (.group
       (licmSweepBFlat r.next r.env r.tbl bsPlan bodies inD inE r.outDepth)
       (licmSweepFlat r.next r.env r.tbl kPlan k inD inE r.outDepth))
+  | .stackalloc size align ts body k, inD, inE, outD =>
+    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
+    let xs := Tup.levels ts outD
+    let gs := freshGVals ts xs next
+    .stackalloc size align ts
+      (licmSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) tbl pb body
+        (inD + 1) (inE.insert inD ⟨i64, (outD, next)⟩) (outD + 1))
+      (licmSweepFlat (next + ts.length) (envInsertTup env next xs) tbl pk k
+        (inD + ts.length) (insertTupEnv inD inE gs) (outD + ts.length))
 
 /-- Block-list companion of `licmSweepFlat`. -/
 def licmSweepBFlat {rs : List Ty} (next : Nat) (env : VEnv K) (tbl : GvnTbl K)
@@ -255,6 +264,14 @@ def roSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoPlan) :
     r.wrap (.group
       (roSweepBFlat r.next r.env bsPlan bodies inD inE r.outDepth)
       (roSweepFlat r.next r.env kPlan k inD inE r.outDepth))
+  | .stackalloc size align ts body k, inD, inE, outD =>
+    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
+    let xs := Tup.levels ts outD
+    .stackalloc size align ts
+      (roSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) pb body
+        (inD + 1) (inE.insert inD ⟨i64, outD⟩) (outD + 1))
+      (roSweepFlat (next + ts.length) (envInsertTup env next xs) pk k
+        (inD + ts.length) (insertTupEnv inD inE xs) (outD + ts.length))
 
 /-- Block-list companion of `roSweepFlat`. -/
 def roSweepBFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoBlocks) :
@@ -340,6 +357,10 @@ def validateLeafFlat {rs : List Ty} :
     let sb ← validateLeafBFlat bs nv inLD' inLE'
     let sk ← validateLeafFlat k nv inLD' inLE'
     pure (trieUnion sb sk)
+  | .stackalloc _ _ ts body k, nv, inLD, inLE => do
+    let sb ← validateLeafFlat body (nv + 1) 1 (Trie.empty.insert 0 ⟨ts, true⟩)
+    let sk ← validateLeafFlat k (nv + ts.length) inLD inLE
+    pure (trieUnion sb sk)
 
 /-- Block-list companion of `validateLeafFlat`. -/
 def validateLeafBFlat {rs : List Ty} :
@@ -394,7 +415,7 @@ def asSingleJoinGroup {rs : List Ty} :
       | _ :: _ => none
     | [] => none
   | .let_ _ _ | .roAddr _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ | .callTable _ _ _ _ _
-  | .jnz _ _ _ | .jump _ _ | .ret _ | .exit _ _ | .hlt => none
+  | .jnz _ _ _ | .jump _ _ | .ret _ | .exit _ _ | .hlt | .stackalloc _ _ _ _ _ => none
 
 /-- Native `TFlat` mirror of `LoopRotate.validateRotPlanWith`
 (structurally recursive on `RotPlan`). -/
@@ -503,6 +524,10 @@ def validateRotPlanWithFlat {rs : List Ty} (allowHdr : Bool) :
         | none => none
       | .cons _ _ => none
     | .nil => none
+  | .jnzP bp kp, .stackalloc _ _ ts body k, nv, inLD, inLE => do
+    let sb ← validateRotPlanWithFlat false bp body (nv + 1) 1 (Trie.empty.insert 0 ⟨ts, true⟩)
+    let sk ← validateRotPlanWithFlat allowHdr kp k (nv + ts.length) inLD inLE
+    pure (trieUnion sb sk)
   | _, _, _, _, _ => none
 where
   /-- Block-list companion of `validateRotPlanWithFlat`. -/
@@ -582,6 +607,13 @@ def flatExprFlat {rs : List Ty} :
     .group
       (flatBlocksFlat bs inVD inVE inLD' inLE' outVD outLD')
       (flatExprFlat k inVD inVE inLD' inLE' outVD outLD')
+  | .stackalloc size align ts body k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let xs := Tup.levels ts outVD
+    .stackalloc size align ts
+      (flatExprFlat body (inVD + 1) (inVE.insert inVD ⟨i64, some (.var outVD)⟩)
+        1 (Trie.empty.insert 0 ⟨ts, .keep 0⟩) (outVD + 1) 1)
+      (flatExprFlat k (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs))
+        inLD inLE (outVD + ts.length) outLD)
 
 /-- Block-list companion of `flatExprFlat`. -/
 def flatBlocksFlat {rs : List Ty} :
@@ -929,6 +961,13 @@ def rewriteRotWithFlat {rs : List Ty} (allowHdr : Bool) :
         | none => .hlt
       | .cons _ _ => .hlt
     | .nil => .hlt
+  | .jnzP bp kp, .stackalloc size align ts body k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let xs := Tup.levels ts outVD
+    .stackalloc size align ts
+      (rewriteRotWithFlat false bp body (inVD + 1) (inVE.insert inVD ⟨i64, some (.var outVD)⟩)
+        1 (Trie.empty.insert 0 ⟨ts, .keep 0⟩) (outVD + 1) 1)
+      (rewriteRotWithFlat allowHdr kp k (inVD + ts.length)
+        (insertTupEnv inVD inVE (someVarsToOpt xs)) inLD inLE (outVD + ts.length) outLD)
   | _, _, _, _, _, _, _, _ => .hlt
 where
   /-- Block-list companion of `rewriteRotWithFlat`. -/

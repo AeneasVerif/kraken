@@ -1573,16 +1573,16 @@ theorem pathCondOptB_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | _, _, .cons _ _, .here, _ => rfl
   | _, _, .cons _ bs, .there i, xs => pathCondOptB_get next F bs i xs
 
-theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem pathCondOpt_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (PVal Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (PVal Val) Cont rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
-    (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ {Q : Post rs} {X : XPost}, (∀ p ∈ D, p.2.1 = p.2.2) →
     ∀ next ρ F, PGoodCtx ρ next G → FactsOk ρ next F →
       ∀ m, wp Γ Q X e₂ m → wp Γ Q X (pathCondOpt next F e₁) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro hD next ρ F hG hF m hw
+    intro Q X hD next ρ F hG hF m hw
     dsimp only [wp] at hw
     cases hop with
     | @mk sig _ code args₁ args₂ hargs =>
@@ -1600,22 +1600,22 @@ theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         exact Op.wp_mono (fun ys hy =>
           ih (wrap ys) ys hD (next + ts.length) _ F hy.2 (hF.updTup ys) m hy.1) hstep
   | roAddr _ _ _ =>
-    intro _ _ _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ _ _ hw
     exact False.elim hw
   | load t ha _ ih =>
-    intro hD next ρ F hG hF m hw
+    intro Q X hD next ρ F hG hF m hw
     dsimp only [wp, pathCondOpt] at hw ⊢
     rcases hw with ⟨v, hv, hk⟩
     exact ⟨v, (argRel_pGood hG ha).1 ▸ hv,
       ih (PVal.fresh t v next) v hD (next + 1) (PEnv.upd ρ next v) F (hG.freshOne v)
         (hF.updTup (ts := [t]) (v, ())) m hk⟩
   | store hv ha _ ih =>
-    intro hD next ρ F hG hF m hw
+    intro Q X hD next ρ F hG hF m hw
     dsimp only [wp, pathCondOpt] at hw ⊢
     rw [(argRel_pGood hG ha).1, (argRel_pGood hG hv).1]
     exact ⟨hw.1, ih hD next ρ F hG hF _ hw.2⟩
   | call f hargs _ ih =>
-    intro hD next ρ F hG hF m hw
+    intro Q X hD next ρ F hG hF m hw
     dsimp only [wp, pathCondOpt] at hw ⊢
     rcases hw with ⟨P, E, hΓ, hP, hE⟩
     rw [trel_pOut_vals hG hargs]
@@ -1623,15 +1623,32 @@ theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       ih (freshPVals _ r next) r hD (next + _) (PEnv.updTup ρ next r) F (hG.freshPVals r)
         (hF.updTup r) m' (hP r m' hp), hE⟩
   | callTable tbl hidx hargs _ ih =>
-    intro hD next ρ F hG hF m hw
+    intro Q X hD next ρ F hG hF m hw
     dsimp only [wp, pathCondOpt] at hw ⊢
     rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
     rw [(argRel_pGood hG hidx).1, trel_pOut_vals hG hargs]
     exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
       ih (freshPVals _ r next) r hD (next + _) (PEnv.updTup ρ next r) F (hG.freshPVals r)
         (hF.updTup r) m' (hP r m' hp), hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X hD next ρ F hG hF m ⟨hok, hw⟩
+    dsimp only [pathCondOpt, wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (freshPVals ts res next) res hD (next + ts.length) (PEnv.updTup ρ next res) F
+            (hG.freshPVals res) (hF.updTup res) m' hkr⟩
+    have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    exact ihb (PVal.fresh i64 p next) p done done hD_done (next + 1)
+      (PEnv.upd ρ next (t := i64) p) F (hG.freshOne (t := i64) p)
+      (by simpa [PEnv.updTup] using hF.updTup (ts := [i64]) (p, ())) m_all
+      (hw p bs hal hlen m_all hm done hdone₂)
   | jnz hc _ _ iht ihe =>
-    intro hD next ρ F hG hF m hw
+    intro Q X hD next ρ F hG hF m hw
     dsimp only [pathCondOpt]
     have hcg := argRel_pGood hG hc
     cases hres : resolveBool? F _ with
@@ -1648,26 +1665,26 @@ theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         fun hf => ihe hD next ρ (pushFacts (pInfo _).ff F) hG
           (FactsOk.take 48 ((hcg.2.2.1.2 hf).append hF)) m (hw.2 hf)⟩
   | jump hj hargs =>
-    intro hD next ρ F hG hF m hw
+    intro Q X hD next ρ F hG hF m hw
     have hj' := hD _ hj
     dsimp only at hj'
     dsimp only [wp, pathCondOpt] at hw ⊢
     rw [hj', trel_resolveBoolArgs_vals hF hG hargs]
     exact hw
   | ret hvs =>
-    intro _ next ρ F hG hF m hw
+    intro Q X _ next ρ F hG hF m hw
     dsimp only [wp, pathCondOpt] at hw ⊢
     rw [trel_resolveBoolArgs_vals hF hG hvs]
     exact hw
   | exit f hargs =>
-    intro _ next ρ F hG hF m hw
+    intro Q X _ next ρ F hG hF m hw
     dsimp only [wp, pathCondOpt] at hw ⊢
     rw [trel_resolveBoolArgs_vals hF hG hargs]
     exact hw
   | hlt =>
-    intro _ _ _ _ _ _ _ hw; exact hw
+    intro _ _ _ _ _ _ _ _ _ hw; exact hw
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD next ρ F hG hF m hw
+    intro Q X hD next ρ F hG hF m hw
     dsimp only [wp, pathCondOpt] at hw ⊢
     intro Js hclosed
     refine ihk Js Js (tup_zip_self_eq hD Js) next ρ F hG hF m (hw Js ?_)
@@ -1677,6 +1694,15 @@ theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (PEnv.updTup ρ next xs) F (hG.freshPVals xs) (hF.updTup xs) m' hb
     rw [← pathCondOptB_get next F (b₁ Js) i xs] at h
     exact hclosed i xs m' h
+
+theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (PVal Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (PVal Val) Cont rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ next ρ F, PGoodCtx ρ next G → FactsOk ρ next F →
+      ∀ m, wp Γ Q X e₂ m → wp Γ Q X (pathCondOpt next F e₁) m :=
+  pathCondOpt_wp_aux hwf
 
 /-! ### `pathCondOpt_wf` and `pathCondOpt_callsOk` -/
 

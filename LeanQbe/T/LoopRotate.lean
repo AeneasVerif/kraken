@@ -336,6 +336,10 @@ def validateLeaf {rs : List Ty} : Expr K BoolL rs → Nat → Option (Trie Unit)
   | .callTable _ (bs := bs) idx args k, nv => do
     let s ← validateLeaf (k (Tup.levels bs nv)) (nv + bs.length)
     pure (addArgKey idx (addArgsSet args s))
+  | .stackalloc _ _ (ts := ts) body k, nv => do
+    let sb ← validateLeaf (body nv true) (nv + 1)
+    let sk ← validateLeaf (k (Tup.levels ts nv)) (nv + ts.length)
+    pure (trieUnion sb sk)
   | .jnz c t e, nv => do
     let st ← validateLeaf t nv
     let se ← validateLeaf e nv
@@ -503,6 +507,10 @@ def validateRotPlanWith {rs : List Ty} (allowHdr : Bool) :
               pure (trieUnion sh (trieUnion sj (trieUnion sc (trieUnion sx se))))
             else none
     | _, _ => none
+  | .jnzP bp kp, .stackalloc _ _ (ts := ts) body k, nv => do
+    let sb ← validateRotPlanWith false bp (body nv true) (nv + 1)
+    let sk ← validateRotPlanWith allowHdr kp (k (Tup.levels ts nv)) (nv + ts.length)
+    pure (trieUnion sb sk)
   | _, _, _ => none
 where
   /-- Block-list companion matching `.groupKeep` plans against block bodies. -/
@@ -533,6 +541,10 @@ def flatExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | .call f args k => .call f (flatOptArgs args) fun xs => flatExpr (k (someVarsToOpt xs))
   | .callTable tbl idx args k =>
     .callTable tbl (flatOptArg idx) (flatOptArgs args) fun xs => flatExpr (k (someVarsToOpt xs))
+  | .stackalloc size align body k =>
+    .stackalloc size align
+      (fun p d => flatExpr (body (some (.var p)) (.keep d)))
+      (fun xs => flatExpr (k (someVarsToOpt xs)))
   | .jnz c t e => .jnz (flatOptArg c) (flatExpr t) (flatExpr e)
   | .jump (.keep l) args => .jump l (flatOptArgs args)
   | .jump (.expand f) args | .jump (.expandOrKeep f _) args => f (flatOptArgs args)
@@ -797,6 +809,10 @@ def rewriteRotWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
                     bBody (fun rotArgs => .jump J_rot rotArgs)
                     (fun _ exitArgs => .jump J_exit exitArgs)))
     | _ => .hlt
+  | allowHdr, .jnzP bp kp, .stackalloc size align body k =>
+    .stackalloc size align
+      (fun p d => rewriteRotWith false bp (body (some (.var p)) (.keep d)))
+      (fun xs => rewriteRotWith allowHdr kp (k (someVarsToOpt xs)))
   | _, _, _ => .hlt
 where
   /-- Block-list companion for `.groupKeep`. -/
@@ -912,7 +928,7 @@ mutual
 /-- Whether `tf` contains at least one `.jump` targeting label index `tgt`. -/
 def hasBackJump (tgt : Nat) : {rs : List Ty} → TFlat rs → Bool
   | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
-  | _, .callTable _ _ _ _ k =>
+  | _, .callTable _ _ _ _ k | _, .stackalloc _ _ _ _ k =>
     hasBackJump tgt k
   | _, .jnz _ t e => hasBackJump tgt t || hasBackJump tgt e
   | _, .jump j _ => j == tgt
@@ -930,7 +946,7 @@ mutual
 /-- Count `.jump` occurrences targeting label `tgt` inside `tf`. -/
 def countBackJumps (tgt : Nat) : {rs : List Ty} → TFlat rs → Nat
   | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
-  | _, .callTable _ _ _ _ k =>
+  | _, .callTable _ _ _ _ k | _, .stackalloc _ _ _ _ k =>
     countBackJumps tgt k
   | _, .jnz _ t e => countBackJumps tgt t + countBackJumps tgt e
   | _, .jump j _ => if j == tgt then 1 else 0
@@ -983,6 +999,11 @@ def markColdContJumps {rs : List Ty} (tgt : Nat) :
     let pk := match p with | .callP q => q | _ => .leaf
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .callP k' kp, e, kp)
+  | .stackalloc _ _ _ _ k, p =>
+    let (pb, pk) := match p with | .jnzP b1 k1 => (b1, k1) | _ => (.leaf, .leaf)
+    let (k', e, kp) := markColdContJumps tgt k pk
+    let p' := if kp > 0 || pb.hasRot || k'.hasRot then .jnzP pb k' else .leaf
+    (p', e, kp)
   | .jnz _ t e, p =>
     let (pt, pe) := match p with | .jnzP t1 e1 => (t1, e1) | _ => (.leaf, .leaf)
     let isJT := match t with | .jump j _ => j == tgt | _ => false
@@ -1206,6 +1227,13 @@ def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → Plan
       let p := if kr then .callP kp else .leaf
       let l := addIdxArgs nv (ts := [i32]) (idx, ()) (addIdxArgs nv args kl)
       ⟨p, kr, 1 + ksz, kng, true, l, kj, kcj, [], none⟩
+  | .stackalloc _ _ ts body k =>
+    match analyzeTFlat cfg (nv + 1) body, analyzeTFlat cfg (nv + ts.length) k with
+    | ⟨bp, br, bsz, bng, _, bl, _, _, _, _⟩,
+      ⟨kp, kr, ksz, kng, _, kl, kj, kcj, _, _⟩ =>
+      let hr := br || kr
+      let p := if hr then .jnzP bp kp else .leaf
+      ⟨p, hr, 1 + bsz + ksz, bng && kng, true, trieUnion bl kl, kj, kcj, [], none⟩
   | .jnz c t e =>
     match analyzeTFlat cfg nv t, analyzeTFlat cfg nv e with
     | ⟨tp, tr, tsz, tng, tmc, tl, tj, tcj, tcands, _⟩,

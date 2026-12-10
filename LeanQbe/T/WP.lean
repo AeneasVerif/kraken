@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.IL
 public import LeanQbe.T.Rodata
+public import Kraken.Separation
 
 /-!
 # Weakest precondition of the typed IL
@@ -24,6 +25,16 @@ set_option autoImplicit false
 @[expose] public section
 
 namespace LeanQbe.T
+
+open Std.ExtHashMap
+
+/-- Concrete byte slice `bs` at address `a`. -/
+def bytes (a : BitVec 64) (bs : List UInt8) : Mem 64 → Prop :=
+  Eq (bs.At a)
+
+/-- `n` mapped bytes starting at `a` (wrapping around), with arbitrary contents. -/
+def region (a : BitVec 64) (n : Nat) : Mem 64 → Prop :=
+  fun f => ∃ bs : List UInt8, bs.length = n ∧ f = bs.At a
 
 /-- Continuation predicate for a join point taking parameter tuple `ts`. -/
 abbrev Cont (ts : List Ty) : Type := Tup Val ts → Mem 64 → Prop
@@ -58,6 +69,20 @@ def wp (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) : Expr Val Cont rs �
         ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
           (∀ r m', P r m' → wp Γ Q X (k r) m') ∧
           (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .stackalloc size align (ts := ts) body k, m =>
+      StackAllocOk size align ∧
+      ∀ (p : BitVec 64) (bs : List UInt8),
+        aligned p align →
+        bs.length = size →
+        ∀ m_all, (Eq m ⋆ bytes p bs) m_all →
+          ∀ (done : Cont ts),
+            (∀ res m_out,
+              (∃ m', (Eq m' ⋆ region p size) m_out ∧ wp Γ Q X (k res) m') →
+              done res m_out) →
+            wp Γ
+              (fun r m_out => ∃ m', (Eq m' ⋆ region p size) m_out ∧ Q r m')
+              (fun g cs xs m_out => (X g cs xs ⋆ region p size) m_out)
+              (body p done) m_all
   | .jnz c t e, m => (c.val = true → wp Γ Q X t m) ∧ (c.val = false → wp Γ Q X e m)
   | .jump j args, m => j (vals args) m
   | .ret vs, m => Q (vals vs) m
@@ -102,6 +127,20 @@ def wpRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
         ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
           (∀ r m', P r m' → wpRo ro Γ Q X (k r) m') ∧
           (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .stackalloc size align (ts := ts) body k, m =>
+      StackAllocOk size align ∧
+      ∀ (p : BitVec 64) (bs : List UInt8),
+        aligned p align →
+        bs.length = size →
+        ∀ m_all, (Eq m ⋆ bytes p bs) m_all →
+          ∀ (done : Cont ts),
+            (∀ res m_out,
+              (∃ m', (Eq m' ⋆ region p size) m_out ∧ wpRo ro Γ Q X (k res) m') →
+              done res m_out) →
+            wpRo ro Γ
+              (fun r m_out => ∃ m', (Eq m' ⋆ region p size) m_out ∧ Q r m')
+              (fun g cs xs m_out => (X g cs xs ⋆ region p size) m_out)
+              (body p done) m_all
   | .jnz c t e, m =>
       (c.val = true → wpRo ro Γ Q X t m) ∧ (c.val = false → wpRo ro Γ Q X e m)
   | .jump j args, m => j (vals args) m

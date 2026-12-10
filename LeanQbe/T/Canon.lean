@@ -248,6 +248,10 @@ def canon {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.cnout (tupCnOut args) fun xs =>
       canon (next + bs.length) (k (freshCanonVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => canon (next + 1) (body (CanonVal.fresh p next) d))
+      (fun xs => canon (next + ts.length) (k (freshCanonVals ts xs next)))
   | .jnz c t e =>
     .jnz c.cnout (canon next t) (canon next e)
   | .jump j args => .jump j (tupCnOut args)

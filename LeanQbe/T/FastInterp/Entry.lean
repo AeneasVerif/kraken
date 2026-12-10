@@ -208,6 +208,7 @@ private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
   | _, .ret vs => emitRet_last_isTerminator ctx.depth vs
   | _, .exit _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
   | _, .hlt => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
+  | _, .stackalloc _ _ _ _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
   | rs, .group (sig := sig) bodies k => by
     match sig, bodies with
     | [], .nil =>
@@ -406,6 +407,7 @@ public structure VerifiedProg (M : Module) (P : Prog) (fn : Fn)
     (Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop) : Prop where
   wf : Prog.wf P = true
   closed : P.closed = true
+  noStackAlloc : ModuleNoStackAlloc M
   fnSpec : ∀ {g : Fn}, g ∈ M.fns →
     ∃ idx info, P.findFn g.name = some idx ∧ P.fns[idx]? = some info ∧
       info.arity.toNat = g.as.length
@@ -491,6 +493,7 @@ public theorem VerifiedProg.ofSpec {Γ : Env} {M : Module} {fn : Fn}
     {P : Prog} (hc : compile M = .ok P) : VerifiedProg M P fn Pre Post where
   wf := compile_wf hc
   closed := compile_closed hc
+  noStackAlloc := compile_noStackAlloc hc
   fnSpec := by
     intro g hg
     rcases compile_fn_info hc hg with
@@ -499,6 +502,7 @@ public theorem VerifiedProg.ofSpec {Γ : Env} {M : Module} {fn : Fn}
   compileSound := fun hg hrun => compile_sound hc hg hrun
   avmSpec := by
     intro bs1 bs2 n hPre hfit64
+    haveI := compile_noStackAlloc hc
     have hwp := hspec.wp bs1 bs2 n hPre hfit64
     obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
     have hAVM := compile_sound hc hfn hrun
@@ -514,6 +518,7 @@ public theorem VerifiedProg.fuse {M : Module} {P : Prog} {fn : Fn}
     VerifiedProg M (FastInterp.fuse P) fn Pre Post where
   wf := fuse_wf P hr.wf
   closed := fuse_closed P hr.closed
+  noStackAlloc := hr.noStackAlloc
   fnSpec := by
     intro g hg
     obtain ⟨idx, info, hfind, hget, har⟩ := hr.fnSpec hg
@@ -1350,6 +1355,7 @@ compilation (possibly followed by `FastInterp.fuse`) of `M`. -/
 public structure VerifiedModProp (M : Module) (P : Prog) : Prop where
   wf : Prog.wf P = true
   closed : P.closed = true
+  noStackAlloc : ModuleNoStackAlloc M
   fnSpec : ∀ {g : Fn}, g ∈ M.fns →
     ∃ idx info, P.findFn g.name = some idx ∧ P.fns[idx]? = some info ∧
       info.arity.toNat = g.as.length
@@ -1362,6 +1368,7 @@ public theorem VerifiedModProp.ofCompile {M : Module} {P : Prog}
     (hc : compile M = .ok P) : VerifiedModProp M P where
   wf := compile_wf hc
   closed := compile_closed hc
+  noStackAlloc := compile_noStackAlloc hc
   fnSpec := by
     intro g hg
     rcases compile_fn_info hc hg with
@@ -1379,6 +1386,8 @@ public theorem VerifiedModProp.ofRB64Split {M : Module} {R : RB64.Prog} {P : Pro
     RB64.lower_shape RB64.lower_sound hc hl
   { wf := hSpec.wf
     closed := hSpec.closed
+    noStackAlloc := ⟨List.all_eq_true.mpr fun fn hfn =>
+      tflat_noStackAlloc_of_fiSupported (reifyFunc fn.body) (RB64.compileModule_fiSupported hc hfn)⟩
     fnSpec := hSpec.fnSpec
     compileSound := hSpec.compileSound }
 
@@ -1402,6 +1411,7 @@ public theorem VerifiedModProp.fuse {M : Module} {P : Prog}
     (hm : VerifiedModProp M P) : VerifiedModProp M (FastInterp.fuse P) where
   wf := fuse_wf P hm.wf
   closed := fuse_closed P hm.closed
+  noStackAlloc := hm.noStackAlloc
   fnSpec := by
     intro g hg
     obtain ⟨idx, info, hfind, hget, har⟩ := hm.fnSpec hg
@@ -1440,11 +1450,13 @@ public theorem VerifiedProg.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog}
     (hm : VerifiedModProp M P) : VerifiedProg M P fn Pre Post where
   wf := hm.wf
   closed := hm.closed
+  noStackAlloc := hm.noStackAlloc
   fnSpec := hm.fnSpec
   compileSound := hm.compileSound
   avmSpec := by
     intro bs1 bs2 n hPre hfit64
     have hwp := hspec.wp bs1 bs2 n hPre hfit64
+    haveI := hm.noStackAlloc
     obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
     have hAVM := hm.compileSound hfn hrun
     rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs, encTup_ret_i64 hspec.sig.2] at hAVM
@@ -1560,6 +1572,7 @@ public theorem VerifiedMod.progAt {Sig : List Ty} {Γ : Env}
   compileSound := VM.hMod.compileSound
   avmSpec := by
     intro args bs hPre hfit64
+    haveI := VM.hMod.noStackAlloc
     have hwp := hspec.wp args bs hPre hfit64
     obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
     have hAVM := VM.hMod.compileSound hfn hrun

@@ -352,11 +352,11 @@ private theorem dupSrcConts_closed (Γ : Env) {rs : List Ty} (Q : Post rs) (X : 
       hvNo, _, _, _, _ => by cases a <;> cases hvNo
 
 /-- `rewriteExpr` refines `wp` whenever `validatePlan` accepts the plan. -/
-theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem rewriteExpr_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (Arg Val) Val} {D : Ctx (DupL Val Cont rs) Cont}
     {e₁ : Expr (Arg Val) (DupL Val Cont rs) rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
-    ∀ {Gk : Ctx UnitV (Arg Val)} {Dk : Ctx BoolL (DupL Val Cont rs)}
+    ∀ {Q : Post rs} {X : XPost} {Gk : Ctx UnitV (Arg Val)} {Dk : Ctx BoolL (DupL Val Cont rs)}
       {ek : Expr UnitV BoolL rs} (_hwk : Wf Gk Dk ek e₁)
       (plan : DupPlan) (_hval : validatePlan plan ek = true),
       (∀ p ∈ G, p.2.1.val = p.2.2) →
@@ -364,7 +364,7 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       ∀ m, wp Γ Q X e₂ m → wp Γ Q X (rewriteExpr plan e₁) m := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro Gk Dk ek hwk plan hval hG hDk hD m hw2
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m hw2
     rcases hwk.rhs_let with ⟨_, kk, rfl, _, hkk⟩
     cases plan with
     | node1 pk =>
@@ -378,10 +378,10 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             (ctx_val_append (toArgTup_zip_val r) hG) hDk hD m) hw2
     | _ => dsimp only [validatePlan] at hval; cases hval
   | roAddr _ _ _ =>
-    intro _ _ _ _ _ _ _ _ _ _ hw2
+    intro _ _ _ _ _ _ _ _ _ _ _ _ hw2
     exact False.elim hw2
   | load t ha _ ih =>
-    intro Gk Dk ek hwk plan hval hG hDk hD m ⟨v, hv, hw2⟩
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m ⟨v, hv, hw2⟩
     rcases hwk.rhs_load with ⟨_, kk, rfl, _, hkk⟩
     cases plan with
     | node1 pk =>
@@ -392,7 +392,7 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         (ctx_val_cons_var hG v) hDk hD m hw2⟩
     | _ => dsimp only [validatePlan] at hval; cases hval
   | store hv ha _ ih =>
-    intro Gk Dk ek hwk plan hval hG hDk hD m ⟨hok, hw2⟩
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m ⟨hok, hw2⟩
     rcases hwk.rhs_store with ⟨_, _, kk, rfl, _, _, hkk⟩
     cases plan with
     | node1 pk =>
@@ -402,7 +402,7 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       exact ⟨hok, ih hkk pk hval hG hDk hD _ hw2⟩
     | _ => dsimp only [validatePlan] at hval; cases hval
   | call f hargs _ ih =>
-    intro Gk Dk ek hwk plan hval hG hDk hD m ⟨P, E, hΓ, hP, hE⟩
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m ⟨P, E, hΓ, hP, hE⟩
     rcases hwk.rhs_call with ⟨_, kk, rfl, _, hkk⟩
     cases plan with
     | node1 pk =>
@@ -414,7 +414,7 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           (ctx_val_append (toArgTup_zip_val r) hG) hDk hD m' (hP r m' hp), hE⟩
     | _ => dsimp only [validatePlan] at hval; cases hval
   | callTable tbl hidx hargs _ ih =>
-    intro Gk Dk ek hwk plan hval hG hDk hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
     rcases hwk.rhs_callTable with ⟨_, _, kk, rfl, _, _, hkk⟩
     cases plan with
     | node1 pk =>
@@ -425,8 +425,35 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         ih (toArgTup r) r (hkk (Tup.units _) (toArgTup r)) pk hval
           (ctx_val_append (toArgTup_zip_val r) hG) hDk hD m' (hP r m' hp), hE⟩
     | _ => dsimp only [validatePlan] at hval; cases hval
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m ⟨hok, hw2⟩
+    rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+    cases plan with
+    | node2 pb pk =>
+      dsimp only [validatePlan] at hval; simp only [Bool.and_eq_true] at hval
+      dsimp only [rewriteExpr, wp]
+      refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+      have hdone₂ : ∀ res m_out,
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+          done res m_out :=
+        fun res m_out ⟨m', hm', hkr⟩ =>
+          hdone res m_out ⟨m', hm',
+            ihk (toArgTup res) res (hkk (Tup.units _) (toArgTup res)) pk hval.2
+              (ctx_val_append (toArgTup_zip_val res) hG) hDk hD m' hkr⟩
+      have hDk_done : ValidDk ([⟨ts, true, (.keep done : DupL Val Cont rs ts)⟩] :
+          Ctx BoolL (DupL Val Cont rs)) := fun q hq _ => by
+        rcases List.mem_singleton.1 hq with rfl; rfl
+      have hD_done : DupWpD Γ
+          (fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+          (fun f cs xs => Std.ExtHashMap.sep (X f cs xs) (region p size))
+          ([⟨ts, .keep done, done⟩] : Ctx (DupL Val Cont rs) Cont) := fun q hq => by
+        rcases List.mem_singleton.1 hq with rfl; rfl
+      exact ihb (.var p) p (.keep done) done (hbodyk () (.var p) true (.keep done)) pb hval.1
+        (ctx_val_cons_var hG (t := i64) p) hDk_done hD_done m_all
+        (hw2 p bs hal hlen m_all hm done hdone₂)
+    | _ => dsimp only [validatePlan] at hval; cases hval
   | jnz hc _ _ iht ihe =>
-    intro Gk Dk ek hwk plan hval hG hDk hD m hw2
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m hw2
     rcases hwk.rhs_jnz with ⟨_, tk, ek', rfl, _, htk, hek⟩
     cases plan with
     | node2 pt pe =>
@@ -437,7 +464,7 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
              fun h => ihe hek pe hval.2 hG hDk hD m (hw2.2 h)⟩
     | _ => dsimp only [validatePlan] at hval; cases hval
   | @jump _ _ _ j₁ _ _ _ hj hargs =>
-    intro Gk Dk ek hwk plan hval hG hDk hD m hw2
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m hw2
     rcases hwk.rhs_jump with ⟨ok, _, rfl, hjk, _⟩
     cases plan with
     | leaf =>
@@ -456,7 +483,7 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         exact hd _ m (by rw [flattenArgs_vals hG hargs]; exact hw2)
     | _ => dsimp only [validatePlan] at hval; cases hval
   | ret hvs =>
-    intro Gk Dk ek hwk plan hval hG _ _ m hw2
+    intro Q X Gk Dk ek hwk plan hval hG _ _ m hw2
     rcases hwk.rhs_ret with ⟨_, rfl, _⟩
     cases plan with
     | leaf =>
@@ -464,7 +491,7 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       rwa [flattenArgs_vals hG hvs]
     | _ => dsimp only [validatePlan] at hval; cases hval
   | exit f hargs =>
-    intro Gk Dk ek hwk plan hval hG _ _ m hw2
+    intro Q X Gk Dk ek hwk plan hval hG _ _ m hw2
     rcases hwk.rhs_exit with ⟨_, rfl, _⟩
     cases plan with
     | leaf =>
@@ -472,13 +499,13 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       rwa [flattenArgs_vals hG hargs]
     | _ => dsimp only [validatePlan] at hval; cases hval
   | hlt =>
-    intro Gk Dk ek hwk plan hval _ _ _ _ hw2
+    intro Q X Gk Dk ek hwk plan hval _ _ _ _ hw2
     rcases hwk.rhs_hlt with rfl
     cases plan with
     | leaf => exact hw2
     | _ => dsimp only [validatePlan] at hval; cases hval
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro Gk Dk ek hwk plan hval hG hDk hD m hw2
+    intro Q X Gk Dk ek hwk plan hval hG hDk hD m hw2
     rcases hwk.rhs_group with ⟨bk, kk, rfl, hbk, hkk⟩
     cases plan with
     | group acts pbs pk =>
@@ -535,6 +562,18 @@ theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         simpa [hexp] using hstep
     | _ => dsimp only [validatePlan] at hval; cases hval
 
+/-- `rewriteExpr` refines `wp` whenever `validatePlan` accepts the plan. -/
+theorem rewriteExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (Arg Val) Val} {D : Ctx (DupL Val Cont rs) Cont}
+    {e₁ : Expr (Arg Val) (DupL Val Cont rs) rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    ∀ {Gk : Ctx UnitV (Arg Val)} {Dk : Ctx BoolL (DupL Val Cont rs)}
+      {ek : Expr UnitV BoolL rs} (_hwk : Wf Gk Dk ek e₁)
+      (plan : DupPlan) (_hval : validatePlan plan ek = true),
+      (∀ p ∈ G, p.2.1.val = p.2.2) →
+      ValidDk Dk → DupWpD Γ Q X D →
+      ∀ m, wp Γ Q X e₂ m → wp Γ Q X (rewriteExpr plan e₁) m :=
+  rewriteExpr_wp_aux hwf
 
 end TailDupImpl
 

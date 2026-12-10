@@ -121,6 +121,7 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   call := armCall_noLab
   callTable := fun _ tblName hr l => by cases hr; exact armCallTable_noLab tblName (.reg .X9) l
   roAddr := fun _ rd sym hfn l => by cases hfn; exact armSymAddrReg_noLab sym rd l
+  spOff := fun _ rd off h l => by cases h; exact armSpOff_noLab rd off l
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
   postPair_label_mem := fun ds fn l h0 h =>

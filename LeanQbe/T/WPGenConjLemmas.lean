@@ -5,6 +5,7 @@ public import LeanQbe.T.Wf
 public import LeanQbe.T.Flat
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Conjunction (`wpGen_conj_prod`), Reification Round-Trip, and Relational Simulation for `WPGen`
@@ -261,18 +262,19 @@ private theorem denoteArgs_idxArgs' {V : Ty → Type} {G : Ctx K V} {vs : List (
   | _ :: _, (_, _), (_, _), .cons h hs => by
     dsimp only [idxArgs, denoteArgs]; rw [denoteArg_idxArg' hvs h, denoteArgs_idxArgs' hvs hs]
 
-private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
-    {Γ : WpEnvG W} {rs : List Ty} {Q : PostG W rs} {X : XPostG W}
+private theorem denote_wpGen_iff_aux {W : Type} {S : ObsSem W} (hS : S.Mono)
+    {Γ : WpEnvG W} {rs : List Ty}
     {G : Ctx K Val} {D : Ctx KL (ContG W)}
     {e₁ : Expr K KL rs} {e₂ : Expr Val (ContG W) rs}
     (hwf : Wf G D e₁ e₂) :
-    ∀ (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × ContG W ts)),
+    ∀ (Q : PostG W rs) (X : XPostG W)
+      (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × ContG W ts)),
     LvlMatch lookupV G vs → LvlMatch lookupL D ls → ∀ m w,
     wpGen S Γ Q X (denote Val (ContG W) (toTFlat e₁ vs.length ls.length) vs ls) m w ↔
       wpGen S Γ Q X e₂ m w := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro vs ls hvs hls m w
+    intro Q X vs ls hvs hls m w
     cases hop with
     | @mk _ _ code args₁ args₂ hargs =>
       have hda := denoteArgs_idxArgs' hvs hargs
@@ -280,20 +282,20 @@ private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
       refine ⟨fun h => OpCode.wp_mono code _ (fun xs hxs => ?_) h,
               fun h => OpCode.wp_mono code _ (fun xs hxs => ?_) h⟩
       · refine hS.let_mono code _ w _ _ (fun w' hw' => ?_) hxs
-        have hk := (ih (Tup.levels ts vs.length) xs (pushTup xs vs) ls
+        have hk := (ih (Tup.levels ts vs.length) xs Q X (pushTup xs vs) ls
           (lvlMatch_pushTupV hvs xs) hls m w').1
         rw [pushTup_length xs vs] at hk
         exact hk hw'
       · refine hS.let_mono code _ w _ _ (fun w' hw' => ?_) hxs
-        have hk := (ih (Tup.levels ts vs.length) xs (pushTup xs vs) ls
+        have hk := (ih (Tup.levels ts vs.length) xs Q X (pushTup xs vs) ls
           (lvlMatch_pushTupV hvs xs) hls m w').2
         rw [pushTup_length xs vs] at hk
         exact hk hw'
   | roAddr _ _ _ =>
-    intro _ _ _ _ _ _
+    intro _ _ _ _ _ _ _ _
     rfl
   | load t ha _ ih =>
-    intro vs ls hvs hls m w
+    intro Q X vs ls hvs hls m w
     have hda := denoteArg_idxArg' hvs ha
     dsimp only [toTFlat, denote]; rw [hda]; dsimp only [wpGen]
     have h1 := fun v => lvlMatch_cons (fun t v _ => castTy_self_eq' t v)
@@ -301,35 +303,35 @@ private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
     constructor
     · rintro ⟨v, hv, hk⟩
       exact ⟨v, hv, hS.load_mono t _ w _ _ (fun w' hw' =>
-        (ih vs.length v (⟨t, v⟩ :: vs) ls (h1 v) hls m w').1 hw') hk⟩
+        (ih vs.length v Q X (⟨t, v⟩ :: vs) ls (h1 v) hls m w').1 hw') hk⟩
     · rintro ⟨v, hv, hk⟩
       exact ⟨v, hv, hS.load_mono t _ w _ _ (fun w' hw' =>
-        (ih vs.length v (⟨t, v⟩ :: vs) ls (h1 v) hls m w').2 hw') hk⟩
+        (ih vs.length v Q X (⟨t, v⟩ :: vs) ls (h1 v) hls m w').2 hw') hk⟩
   | store hv ha _ ih =>
-    intro vs ls hvs hls m w
+    intro Q X vs ls hvs hls m w
     have hdv := denoteArg_idxArg' hvs hv
     have hda := denoteArg_idxArg' hvs ha
     dsimp only [toTFlat, denote]; rw [hdv, hda]; dsimp only [wpGen]
     refine and_congr_right fun _ => ⟨?_, ?_⟩
-    · exact hS.store_mono _ _ w _ _ fun w' hw' => (ih vs ls hvs hls _ w').1 hw'
-    · exact hS.store_mono _ _ w _ _ fun w' hw' => (ih vs ls hvs hls _ w').2 hw'
+    · exact hS.store_mono _ _ w _ _ fun w' hw' => (ih Q X vs ls hvs hls _ w').1 hw'
+    · exact hS.store_mono _ _ w _ _ fun w' hw' => (ih Q X vs ls hvs hls _ w').2 hw'
   | call f hargs _ ih =>
-    intro vs ls hvs hls m w
+    intro Q X vs ls hvs hls m w
     have hda := denoteArgs_idxArgs' hvs hargs
     dsimp only [toTFlat, denote]; rw [hda]; dsimp only [wpGen]
     constructor
     · refine hS.call_mono f w _ _ fun w' ⟨P, E, hΓ, hP, hE⟩ => ⟨P, E, hΓ, fun r m' w'' hr => ?_, hE⟩
-      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+      have hk := (ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
         (lvlMatch_pushTupV hvs r) hls m' w'').1
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' w'' hr)
     · refine hS.call_mono f w _ _ fun w' ⟨P, E, hΓ, hP, hE⟩ => ⟨P, E, hΓ, fun r m' w'' hr => ?_, hE⟩
-      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+      have hk := (ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
         (lvlMatch_pushTupV hvs r) hls m' w'').2
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' w'' hr)
   | callTable tbl hidx hargs _ ih =>
-    intro vs ls hvs hls m w
+    intro Q X vs ls hvs hls m w
     have hdi := denoteArg_idxArg' hvs hidx
     have hda := denoteArgs_idxArgs' hvs hargs
     dsimp only [toTFlat, denote]; rw [hdi, hda]; dsimp only [wpGen]
@@ -337,46 +339,95 @@ private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
     · rintro ⟨f, hf, hcall⟩
       refine ⟨f, hf, hS.callTable_mono tbl _ f w _ _ (fun w' ⟨P, E, hΓ, hP, hE⟩ =>
         ⟨P, E, hΓ, fun r m' w'' hr => ?_, hE⟩) hcall⟩
-      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+      have hk := (ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
         (lvlMatch_pushTupV hvs r) hls m' w'').1
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' w'' hr)
     · rintro ⟨f, hf, hcall⟩
       refine ⟨f, hf, hS.callTable_mono tbl _ f w _ _ (fun w' ⟨P, E, hΓ, hP, hE⟩ =>
         ⟨P, E, hΓ, fun r m' w'' hr => ?_, hE⟩) hcall⟩
-      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+      have hk := (ih (Tup.levels _ vs.length) r Q X (pushTup r vs) ls
         (lvlMatch_pushTupV hvs r) hls m' w'').2
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' w'' hr)
+  | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
+    intro Q X vs ls hvs hls m w
+    dsimp only [toTFlat, denote, wpGen]
+    refine and_congr_right fun _ => forall₂_congr fun p bs =>
+      imp_congr_right fun _ => imp_congr_right fun _ => forall₂_congr fun m_all _ => ?_
+    have hk_eq : ∀ res m' w'',
+        wpGen S Γ Q X (denote Val (ContG W)
+          (toTFlat (k₁ (Tup.levels ts vs.length)) (vs.length + ts.length) ls.length)
+          (pushTup res vs) ls) m' w'' ↔
+        wpGen S Γ Q X (k₂ res) m' w'' := by
+      intro res m' w''
+      have hk := ihk (Tup.levels ts vs.length) res Q X (pushTup res vs) ls
+        (lvlMatch_pushTupV hvs res) hls m' w''
+      rwa [pushTup_length res vs] at hk
+    have hdone_iff : ∀ done : ContG W ts,
+        (∀ res m_out w'', (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wpGen S Γ Q X (denote Val (ContG W) (toTFlat (k₁ (Tup.levels ts vs.length))
+            (vs.length + ts.length) ls.length) (pushTup res vs) ls) m' w'') →
+          done res m_out w'') ↔
+        (∀ res m_out w'', (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wpGen S Γ Q X (k₂ res) m' w'') → done res m_out w'') := fun done =>
+      forall₃_congr fun res m_out w'' => imp_congr_left
+        (exists_congr fun m' => and_congr_right fun _ => hk_eq res m' w'')
+    have hvs_p : LvlMatch lookupV (⟨i64, vs.length, p⟩ :: G) (⟨i64, p⟩ :: vs) :=
+      lvlMatch_cons (fun t v _ => castTy_self_eq' t v) (fun _ _ _ _ _ => rfl) hvs i64 p
+    have hls_nil : LvlMatch lookupL ([] : Ctx KL (ContG W)) [] := fun _ hp => nomatch hp
+    have hls_done : ∀ done : ContG W ts, LvlMatch lookupL [⟨ts, 0, done⟩] [⟨ts, done⟩] :=
+      fun done =>
+        lvlMatch_cons (fun ts' l _ => castListTy_self_eq' ts' l) (fun _ _ _ _ _ => rfl)
+          hls_nil ts done
+    constructor
+    · refine hS.stackalloc_mono size align p w _ _ fun w' hb done hdone => ?_
+      have hbody := ihb vs.length p 0 done
+        (fun r m_out w'' =>
+          ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m' w'')
+        (fun g cs xs m_out w'' =>
+          (Std.ExtHashMap.sep (fun m' => X g cs xs m' w'') (region p size)) m_out)
+        (⟨i64, p⟩ :: vs) [⟨ts, done⟩] hvs_p (hls_done done) m_all w'
+      dsimp only [List.length_cons, List.length_nil] at hbody
+      exact hbody.mp (hb done ((hdone_iff done).mpr hdone))
+    · refine hS.stackalloc_mono size align p w _ _ fun w' hb done hdone => ?_
+      have hbody := ihb vs.length p 0 done
+        (fun r m_out w'' =>
+          ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m' w'')
+        (fun g cs xs m_out w'' =>
+          (Std.ExtHashMap.sep (fun m' => X g cs xs m' w'') (region p size)) m_out)
+        (⟨i64, p⟩ :: vs) [⟨ts, done⟩] hvs_p (hls_done done) m_all w'
+      dsimp only [List.length_cons, List.length_nil] at hbody
+      exact hbody.mpr (hb done ((hdone_iff done).mp hdone))
   | jnz hc _ _ iht ihe =>
-    intro vs ls hvs hls m w
+    intro Q X vs ls hvs hls m w
     have hdc := denoteArg_idxArg' hvs hc
     dsimp only [toTFlat, denote]; rw [hdc]; dsimp only [wpGen]
     constructor
     · exact hS.jnz_mono _ w _ _ fun w' ⟨ht, he⟩ =>
-        ⟨fun h1 => (iht vs ls hvs hls m w').1 (ht h1),
-         fun h0 => (ihe vs ls hvs hls m w').1 (he h0)⟩
+        ⟨fun h1 => (iht Q X vs ls hvs hls m w').1 (ht h1),
+         fun h0 => (ihe Q X vs ls hvs hls m w').1 (he h0)⟩
     · exact hS.jnz_mono _ w _ _ fun w' ⟨ht, he⟩ =>
-        ⟨fun h1 => (iht vs ls hvs hls m w').2 (ht h1),
-         fun h0 => (ihe vs ls hvs hls m w').2 (he h0)⟩
+        ⟨fun h1 => (iht Q X vs ls hvs hls m w').2 (ht h1),
+         fun h0 => (ihe Q X vs ls hvs hls m w').2 (he h0)⟩
   | @jump G D ts j₁ j₂ args₁ args₂ hj hargs =>
-    intro vs ls hvs hls m w
+    intro Q X vs ls hvs hls m w
     obtain ⟨hlt, hl⟩ := hls _ hj
     have hda := denoteArgs_idxArgs' hvs hargs
     dsimp only [toTFlat]; simp only [hlt, ↓reduceIte]; dsimp only [denote]; rw [hl, hda]
   | ret hvs' =>
-    intro vs _ hvs _ _ _
+    intro Q X vs _ hvs _ _ _
     have hda := denoteArgs_idxArgs' hvs hvs'
     dsimp only [toTFlat, denote]; rw [hda]
   | exit f hargs =>
-    intro vs _ hvs _ _ _
+    intro Q X vs _ hvs _ _ _
     have hda := denoteArgs_idxArgs' hvs hargs
     dsimp only [toTFlat, denote]; rw [hda]
   | hlt =>
-    intro _ _ _ _ _ _
+    intro _ _ _ _ _ _ _ _
     rfl
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro vs ls hvs hls m w
+    intro Q X vs ls hvs hls m w
     dsimp only [toTFlat, denote, wpGen]
     refine forall_congr' fun Js => ?_
     have hcl : ClosedG S Γ Q X
@@ -387,15 +438,26 @@ private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
       rw [closedG_iff, closedG_iff]
       refine forall₂_congr fun ts i => forall₃_congr fun xs m' w' => ?_
       rw [denoteB_toTBlocks_get]
-      have hbw := ihb (Tup.levels sig ls.length) Js i (Tup.levels ts vs.length) xs
+      have hbw := ihb (Tup.levels sig ls.length) Js i (Tup.levels ts vs.length) xs Q X
         (pushTup xs vs) (pushTup Js ls) (lvlMatch_pushTupV hvs xs)
         (lvlMatch_pushTupL hls Js) m' w'
       rw [pushTup_length xs vs, pushTup_length Js ls] at hbw
       exact imp_congr_left hbw
-    have hkw := ihk (Tup.levels sig ls.length) Js vs (pushTup Js ls) hvs
+    have hkw := ihk (Tup.levels sig ls.length) Js Q X vs (pushTup Js ls) hvs
       (lvlMatch_pushTupL hls Js) m w
     rw [pushTup_length Js ls] at hkw
     exact imp_congr hcl hkw
+
+private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
+    {Γ : WpEnvG W} {rs : List Ty} {Q : PostG W rs} {X : XPostG W}
+    {G : Ctx K Val} {D : Ctx KL (ContG W)}
+    {e₁ : Expr K KL rs} {e₂ : Expr Val (ContG W) rs}
+    (hwf : Wf G D e₁ e₂) :
+    ∀ (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × ContG W ts)),
+    LvlMatch lookupV G vs → LvlMatch lookupL D ls → ∀ m w,
+    wpGen S Γ Q X (denote Val (ContG W) (toTFlat e₁ vs.length ls.length) vs ls) m w ↔
+      wpGen S Γ Q X e₂ m w :=
+  denote_wpGen_iff_aux hS hwf Q X
 
 /-- `Func.renorm` preserves `Func.wpGen` up to logical equivalence for any monotone `ObsSem`. -/
 theorem Func.renorm_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
@@ -493,12 +555,12 @@ private theorem lookupL_conjLs {W₁ W₂ : Type}
 mutual
 
 private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem W₂}
-    (hS₁ : S₁.Mono) (hS₂ : S₂.Mono) {Γ₁ : WpEnvG W₁} {Γ₂ : WpEnvG W₂}
-    {rs : List Ty} {Q₁ : PostG W₁ rs} {Q₂ : PostG W₂ rs} {X₁ : XPostG W₁} {X₂ : XPostG W₂}
-    {Q : PostG (W₁ × W₂) rs} {X : XPostG (W₁ × W₂)}
-    (hQ : ∀ vs m w₁ w₂, Q₁ vs m w₁ → Q₂ vs m w₂ → Q vs m (w₁, w₂))
-    (hX : ∀ f cs xs m w₁ w₂, X₁ f cs xs m w₁ → X₂ f cs xs m w₂ → X f cs xs m (w₁, w₂)) :
+    (hS₁ : S₁.Mono) (hS₂ : S₂.Mono) {Γ₁ : WpEnvG W₁} {Γ₂ : WpEnvG W₂} {rs : List Ty} :
     (tf : TFlat rs) →
+    {Q₁ : PostG W₁ rs} → {Q₂ : PostG W₂ rs} → {X₁ : XPostG W₁} → {X₂ : XPostG W₂} →
+    {Q : PostG (W₁ × W₂) rs} → {X : XPostG (W₁ × W₂)} →
+    (∀ vs m w₁ w₂, Q₁ vs m w₁ → Q₂ vs m w₂ → Q vs m (w₁, w₂)) →
+    (∀ f cs xs m w₁ w₂, X₁ f cs xs m w₁ → X₂ f cs xs m w₂ → X f cs xs m (w₁, w₂)) →
     (vs : List ((t : Ty) × Val t)) →
     {ls₁ : List ((ts : List Ty) × ContG W₁ ts)} →
     {ls₂ : List ((ts : List Ty) × ContG W₂ ts)} →
@@ -508,7 +570,7 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
       wpGen S₁ Γ₁ Q₁ X₁ (denote Val (ContG W₁) tf vs ls₁) m w₁ →
       wpGen S₂ Γ₂ Q₂ X₂ (denote Val (ContG W₂) tf vs ls₂) m w₂ →
       wpGen (S₁.prod S₂) (Γ₁.Prod Γ₂) Q X (denote Val (ContG (W₁ × W₂)) tf vs ls₁₂) m (w₁, w₂)
-  | .let_ op k, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
+  | .let_ op k, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArgs vs op.args <;> simp only [hda] at h₁ h₂ ⊢
     · exact ⟨h₁, h₂⟩
@@ -517,9 +579,9 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
         (OpCode.wp_conj op.code _ h₁ h₂)
       exact hS₁.let_mono op.code _ w₁ _ _ (fun w₁' hw₁' =>
         hS₂.let_mono op.code _ w₂ _ _ (fun w₂' hw₂' =>
-          denote_conj_prod hS₁ hS₂ hQ hX k (pushTup r vs) hls m w₁' w₂' hw₁' hw₂') hr₂) hr₁
-  | .roAddr _ _, _, _, _, _, _, _, _, _, h₁, h₂ => ⟨h₁, h₂⟩
-  | .load t a k, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
+          denote_conj_prod hS₁ hS₂ k hQ hX (pushTup r vs) hls m w₁' w₂' hw₁' hw₂') hr₂) hr₁
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h₁, h₂ => ⟨h₁, h₂⟩
+  | .load t a k, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArg vs a <;> simp only [hda] at h₁ h₂ ⊢
     · exact ⟨h₁, h₂⟩
@@ -529,8 +591,8 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
       subst hv
       exact ⟨v₁, hv₁, hS₁.load_mono t _ w₁ _ _ (fun w₁' hw₁' =>
         hS₂.load_mono t _ w₂ _ _ (fun w₂' hw₂' =>
-          denote_conj_prod hS₁ hS₂ hQ hX k (⟨t, v₁⟩ :: vs) hls m w₁' w₂' hw₁' hw₂') hs₂) hs₁⟩
-  | .store v a k, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
+          denote_conj_prod hS₁ hS₂ k hQ hX (⟨t, v₁⟩ :: vs) hls m w₁' w₂' hw₁' hw₂') hs₂) hs₁⟩
+  | .store v a k, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hdv : denoteArg vs v <;> cases hda : denoteArg vs a <;>
       simp only [hdv, hda] at h₁ h₂ ⊢
@@ -541,8 +603,8 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
       rcases h₂ with ⟨_, hs₂⟩
       exact ⟨hok, hS₁.store_mono _ _ w₁ _ _ (fun w₁' hw₁' =>
         hS₂.store_mono _ _ w₂ _ _ (fun w₂' hw₂' =>
-          denote_conj_prod hS₁ hS₂ hQ hX k vs hls _ w₁' w₂' hw₁' hw₂') hs₂) hs₁⟩
-  | .call f bs args k, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
+          denote_conj_prod hS₁ hS₂ k hQ hX vs hls _ w₁' w₂' hw₁' hw₂') hs₂) hs₁⟩
+  | .call f bs args k, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArgs vs args <;> simp only [hda] at h₁ h₂ ⊢
     · exact ⟨h₁, h₂⟩
@@ -554,11 +616,12 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
           fun _ _ _ _ hp₁ hp₂ => ⟨hp₁, hp₂⟩,
           fun _ _ _ _ _ _ he₁ he₂ => ⟨he₁, he₂⟩⟩,
         fun r m' ⟨w₁'', w₂''⟩ ⟨hp₁, hp₂⟩ =>
-          denote_conj_prod hS₁ hS₂ hQ hX k (pushTup r vs) hls m' w₁'' w₂''
+          denote_conj_prod hS₁ hS₂ k hQ hX (pushTup r vs) hls m' w₁'' w₂''
             (hk₁ r m' w₁'' hp₁) (hk₂ r m' w₂'' hp₂),
         fun g cs xs m' ⟨w₁'', w₂''⟩ ⟨he₁, he₂⟩ =>
           hX g cs xs m' w₁'' w₂'' (hex₁ g cs xs m' w₁'' he₁) (hex₂ g cs xs m' w₂'' he₂)⟩
-  | .callTable tbl bs idx args k, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
+  | .callTable tbl bs idx args k, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂,
+      h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hdi : denoteArg vs idx <;> cases hda : denoteArgs vs args <;>
       simp only [hdi, hda] at h₁ h₂ ⊢
@@ -577,20 +640,60 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
           fun _ _ _ _ hp₁ hp₂ => ⟨hp₁, hp₂⟩,
           fun _ _ _ _ _ _ he₁ he₂ => ⟨he₁, he₂⟩⟩,
         fun r m' ⟨w₁'', w₂''⟩ ⟨hp₁, hp₂⟩ =>
-          denote_conj_prod hS₁ hS₂ hQ hX k (pushTup r vs) hls m' w₁'' w₂''
+          denote_conj_prod hS₁ hS₂ k hQ hX (pushTup r vs) hls m' w₁'' w₂''
             (hk₁ r m' w₁'' hp₁) (hk₂ r m' w₂'' hp₂),
         fun g cs xs m' ⟨w₁'', w₂''⟩ ⟨he₁, he₂⟩ =>
           hX g cs xs m' w₁'' w₂'' (hex₁ g cs xs m' w₁'' he₁) (hex₂ g cs xs m' w₂'' he₂)⟩
-  | .jnz c t e, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
+  | .stackalloc size align ts body k, Q₁, Q₂, X₁, X₂, Q, X, hQ, hX,
+      vs, ls₁, ls₂, ls₁₂, hls, m, w₁, w₂, h₁, h₂ => by
+    dsimp only [denote, wpGen, ObsSem.prod] at h₁ h₂ ⊢
+    refine ⟨h₁.1, fun p bs hal hlen m_all hm => ?_⟩
+    refine hS₁.stackalloc_mono size align p w₁ _ _ (fun w₁' hb₁ => ?_)
+      (h₁.2 p bs hal hlen m_all hm)
+    refine hS₂.stackalloc_mono size align p w₂ _ _ (fun w₂' hb₂ done hdone => ?_)
+      (h₂.2 p bs hal hlen m_all hm)
+    let done₁ : ContG W₁ ts := fun res m_out w₁'' =>
+      ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+        wpGen S₁ Γ₁ Q₁ X₁ (denote Val (ContG W₁) k (pushTup res vs) ls₁) m' w₁''
+    let done₂ : ContG W₂ ts := fun res m_out w₂'' =>
+      ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+        wpGen S₂ Γ₂ Q₂ X₂ (denote Val (ContG W₂) k (pushTup res vs) ls₂) m' w₂''
+    have hdone_rel : ∀ res m_out w₁'' w₂'',
+        done₁ res m_out w₁'' → done₂ res m_out w₂'' → done res m_out (w₁'', w₂'') := by
+      rintro res m_out w₁'' w₂'' ⟨m₁', hm₁', hkr₁⟩ ⟨m₂', hm₂', hkr₂⟩
+      obtain ⟨a, b, hu, hi, ⟨ha₁, ha₂⟩, hreg⟩ := sep_iff.mp (sep_region_unique hm₁' hm₂')
+      exact hdone res m_out (w₁'', w₂'') ⟨a, sep_iff.mpr ⟨a, b, hu, hi, rfl, hreg⟩,
+        denote_conj_prod hS₁ hS₂ k hQ hX (pushTup res vs) hls a w₁'' w₂''
+          (ha₁ ▸ hkr₁) (ha₂ ▸ hkr₂)⟩
+    have hQ_rel : ∀ r m_out w₁'' w₂'',
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q₁ r m' w₁'') →
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q₂ r m' w₂'') →
+        ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m' (w₁'', w₂'') := by
+      rintro r m_out w₁'' w₂'' ⟨m₁', hm₁', hq₁⟩ ⟨m₂', hm₂', hq₂⟩
+      obtain ⟨a, b, hu, hi, ⟨ha₁, ha₂⟩, hreg⟩ := sep_iff.mp (sep_region_unique hm₁' hm₂')
+      exact ⟨a, sep_iff.mpr ⟨a, b, hu, hi, rfl, hreg⟩,
+        hQ r a w₁'' w₂'' (ha₁ ▸ hq₁) (ha₂ ▸ hq₂)⟩
+    have hX_rel : ∀ g cs xs m_out w₁'' w₂'',
+        (Std.ExtHashMap.sep (fun m' => X₁ g cs xs m' w₁'') (region p size)) m_out →
+        (Std.ExtHashMap.sep (fun m' => X₂ g cs xs m' w₂'') (region p size)) m_out →
+        (Std.ExtHashMap.sep (fun m' => X g cs xs m' (w₁'', w₂'')) (region p size)) m_out :=
+      fun g cs xs _ w₁'' w₂'' hx₁ hx₂ =>
+        Std.ExtHashMap.sep_mono (fun m' h12 => hX g cs xs m' w₁'' w₂'' h12.1 h12.2)
+          (fun _ hr => hr) (sep_region_unique hx₁ hx₂)
+    exact denote_conj_prod hS₁ hS₂ body hQ_rel hX_rel (⟨i64, p⟩ :: vs)
+      (.cons hdone_rel .nil) m_all w₁' w₂'
+      (hb₁ done₁ fun _ _ _ h => h) (hb₂ done₂ fun _ _ _ h => h)
+  | .jnz c t e, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hdc : denoteArg vs c <;> simp only [hdc] at h₁ h₂ ⊢
     · exact ⟨h₁, h₂⟩
     · dsimp only [wpGen, ObsSem.prod] at h₁ h₂ ⊢
       exact hS₁.jnz_mono _ w₁ _ _ (fun w₁' ⟨ht₁, he₁⟩ =>
         hS₂.jnz_mono _ w₂ _ _ (fun w₂' ⟨ht₂, he₂⟩ =>
-          ⟨fun hc1 => denote_conj_prod hS₁ hS₂ hQ hX t vs hls m w₁' w₂' (ht₁ hc1) (ht₂ hc1),
-           fun hc0 => denote_conj_prod hS₁ hS₂ hQ hX e vs hls m w₁' w₂' (he₁ hc0) (he₂ hc0)⟩) h₂) h₁
-  | .jump (ts := ts) j args, vs, ls₁, ls₂, ls₁₂, hls, m, w₁, w₂, h₁, h₂ => by
+          ⟨fun hc1 => denote_conj_prod hS₁ hS₂ t hQ hX vs hls m w₁' w₂' (ht₁ hc1) (ht₂ hc1),
+           fun hc0 => denote_conj_prod hS₁ hS₂ e hQ hX vs hls m w₁' w₂' (he₁ hc0) (he₂ hc0)⟩) h₂) h₁
+  | .jump (ts := ts) j args, _, _, _, _, _, _, _, _, vs, ls₁, ls₂, ls₁₂, hls, m, w₁, w₂,
+      h₁, h₂ => by
     have hlk := lookupL_conjLs hls ts j
     dsimp only [denote] at h₁ h₂ ⊢
     cases e₁ : lookupL ls₁ ts j <;> cases e₂ : lookupL ls₂ ts j <;>
@@ -603,22 +706,23 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
       · dsimp only [wpGen, ObsSem.prod] at h₁ h₂ ⊢
         exact hS₁.jump_mono w₁ _ _ (fun w₁' hj₁ =>
           hS₂.jump_mono w₂ _ _ (fun w₂' hj₂ => hlk _ m w₁' w₂' hj₁ hj₂) h₂) h₁
-  | .ret vs', vs, _, _, _, _, m, w₁, w₂, h₁, h₂ => by
+  | .ret vs', _, _, _, _, _, _, hQ, _, vs, _, _, _, _, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArgs vs vs' <;> simp only [hda] at h₁ h₂ ⊢
     · exact ⟨h₁, h₂⟩
     · dsimp only [wpGen, ObsSem.prod] at h₁ h₂ ⊢
       exact hS₁.ret_mono w₁ _ _ (fun w₁' hq₁ =>
         hS₂.ret_mono w₂ _ _ (fun w₂' hq₂ => hQ _ m w₁' w₂' hq₁ hq₂) h₂) h₁
-  | .exit f args, vs, _, _, _, _, m, w₁, w₂, h₁, h₂ => by
+  | .exit f args, _, _, _, _, _, _, _, hX, vs, _, _, _, _, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArgs vs args <;> simp only [hda] at h₁ h₂ ⊢
     · exact ⟨h₁, h₂⟩
     · dsimp only [wpGen, ObsSem.prod] at h₁ h₂ ⊢
       exact hS₁.exit_mono f w₁ _ _ (fun w₁' hx₁ =>
         hS₂.exit_mono f w₂ _ _ (fun w₂' hx₂ => hX f _ _ m w₁' w₂' hx₁ hx₂) h₂) h₁
-  | .hlt, _, _, _, _, _, _, _, _, h₁, h₂ => ⟨h₁, h₂⟩
-  | .group (sig := sig) bodies k, vs, ls₁, ls₂, ls₁₂, hls, m, w₁, w₂, h₁, h₂ => by
+  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h₁, h₂ => ⟨h₁, h₂⟩
+  | .group (sig := sig) bodies k, Q₁, Q₂, X₁, X₂, Q, X, hQ, hX,
+      vs, ls₁, ls₂, ls₁₂, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote, wpGen] at h₁ h₂ ⊢
     intro Js hcl
     let bodies₂ : Tup (ContG W₂) sig → Blocks Val (ContG W₂) rs sig :=
@@ -646,17 +750,18 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
       intro w₂' hj₂
       have hb₂ : wpGen S₂ Γ₂ Q₂ X₂ ((bodies₂ Js₂).get i xs) m' w₂' :=
         lfpG_unfold hS₂ Γ₂ Q₂ X₂ (diagV_diagCtxV vs) (monoDG_diagCtxL ls₂) hwfB₂ i xs m' w₂' hj₂
-      have hb₁₂ := denoteB_get_conj_prod hS₁ hS₂ hQ hX bodies i vs hls' xs m' w₁' w₂' hb₁ hb₂
+      have hb₁₂ := denoteB_get_conj_prod hS₁ hS₂ bodies hQ hX i vs hls' xs m' w₁' w₂' hb₁ hb₂
       exact (closedG_iff (S₁.prod S₂) (Γ₁.Prod Γ₂) Q X _ Js).mp hcl ts i xs m' (w₁', w₂') hb₁₂
-    exact denote_conj_prod hS₁ hS₂ hQ hX k vs hls' m w₁ w₂ (h₁ Js₁ hcl₁) (h₂ Js₂ hcl₂)
+    exact denote_conj_prod hS₁ hS₂ k hQ hX vs hls' m w₁ w₂ (h₁ Js₁ hcl₁) (h₂ Js₂ hcl₂)
 
 private theorem denoteB_get_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem W₂}
-    (hS₁ : S₁.Mono) (hS₂ : S₂.Mono) {Γ₁ : WpEnvG W₁} {Γ₂ : WpEnvG W₂}
-    {rs : List Ty} {Q₁ : PostG W₁ rs} {Q₂ : PostG W₂ rs} {X₁ : XPostG W₁} {X₂ : XPostG W₂}
-    {Q : PostG (W₁ × W₂) rs} {X : XPostG (W₁ × W₂)}
-    (hQ : ∀ vs m w₁ w₂, Q₁ vs m w₁ → Q₂ vs m w₂ → Q vs m (w₁, w₂))
-    (hX : ∀ f cs xs m w₁ w₂, X₁ f cs xs m w₁ → X₂ f cs xs m w₂ → X f cs xs m (w₁, w₂)) :
-    {sig : List (List Ty)} → (tb : TBlocks rs sig) → {ts : List Ty} → (i : Member ts sig) →
+    (hS₁ : S₁.Mono) (hS₂ : S₂.Mono) {Γ₁ : WpEnvG W₁} {Γ₂ : WpEnvG W₂} {rs : List Ty} :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
+    {Q₁ : PostG W₁ rs} → {Q₂ : PostG W₂ rs} → {X₁ : XPostG W₁} → {X₂ : XPostG W₂} →
+    {Q : PostG (W₁ × W₂) rs} → {X : XPostG (W₁ × W₂)} →
+    (∀ vs m w₁ w₂, Q₁ vs m w₁ → Q₂ vs m w₂ → Q vs m (w₁, w₂)) →
+    (∀ f cs xs m w₁ w₂, X₁ f cs xs m w₁ → X₂ f cs xs m w₂ → X f cs xs m (w₁, w₂)) →
+    {ts : List Ty} → (i : Member ts sig) →
     (vs : List ((t : Ty) × Val t)) →
     {ls₁ : List ((ts : List Ty) × ContG W₁ ts)} →
     {ls₂ : List ((ts : List Ty) × ContG W₂ ts)} →
@@ -667,10 +772,12 @@ private theorem denoteB_get_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S
       wpGen S₂ Γ₂ Q₂ X₂ ((denoteB Val (ContG W₂) tb vs ls₂).get i xs) m w₂ →
       wpGen (S₁.prod S₂) (Γ₁.Prod Γ₂) Q X
         ((denoteB Val (ContG (W₁ × W₂)) tb vs ls₁₂).get i xs) m (w₁, w₂)
-  | _ :: _, .cons b _, _, .here, vs, _, _, _, hls, xs, m, w₁, w₂, h₁, h₂ =>
-    denote_conj_prod hS₁ hS₂ hQ hX b (pushTup xs vs) hls m w₁ w₂ h₁ h₂
-  | _ :: _, .cons _ bs, _, .there i, vs, _, _, _, hls, xs, m, w₁, w₂, h₁, h₂ =>
-    denoteB_get_conj_prod hS₁ hS₂ hQ hX bs i vs hls xs m w₁ w₂ h₁ h₂
+  | _ :: _, .cons b _, _, _, _, _, _, _, hQ, hX, _, .here, vs, _, _, _, hls, xs, m, w₁, w₂,
+      h₁, h₂ =>
+    denote_conj_prod hS₁ hS₂ b hQ hX (pushTup xs vs) hls m w₁ w₂ h₁ h₂
+  | _ :: _, .cons _ bs, _, _, _, _, _, _, hQ, hX, _, .there i, vs, _, _, _, hls, xs, m, w₁, w₂,
+      h₁, h₂ =>
+    denoteB_get_conj_prod hS₁ hS₂ bs hQ hX i vs hls xs m w₁ w₂ h₁ h₂
 
 end
 
@@ -689,10 +796,10 @@ theorem Func.wpGen_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : Obs
   rw [← Func.renorm_wpGen_iff hS₁₂ hf]
   have hr₁ := (Func.renorm_wpGen_iff hS₁ hf).mpr h₁
   have hr₂ := (Func.renorm_wpGen_iff hS₂ hf).mpr h₂
-  exact denote_conj_prod hS₁ hS₂
+  exact denote_conj_prod hS₁ hS₂ (reifyFunc f)
     (fun _ _ _ _ hp₁ hp₂ => ⟨hp₁, hp₂⟩)
     (fun _ _ _ _ _ _ he₁ he₂ => ⟨he₁, he₂⟩)
-    (reifyFunc f) (pushTup args []) .nil m w₁ w₂ hr₁ hr₂
+    (pushTup args []) .nil m w₁ w₂ hr₁ hr₂
 
 /-! ## Relational simulation `ObsSim` across worlds -/
 

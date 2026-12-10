@@ -163,6 +163,16 @@ def toTreeExpr {rs : List Ty} :
     let (tk, r) := toTreeExpr (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1)
       (recordTypes (levelTypes nv bs) tys)
     (.call [] ip nv tbl.name (i32 :: as) bs (idx, args) tk, r)
+  | .stackalloc _ _ (ts := ts) body k, nv, nl, ip, tys =>
+    let exitLbl := nl
+    let (tb, nv1, nl1, ip1, tys1) :=
+      toTreeExpr (body nv exitLbl) (nv + 1) (nl + 1) (ip + 1) (tys.insert nv i64)
+    let ps := levelTypes nv1 ts
+    let (tk, nv2, nl2, ip2, tys2) :=
+      toTreeExpr (k (Tup.levels ts nv1)) (nv1 + ts.length) nl1 ip1 (recordTypes ps tys1)
+    (.group [] (.cons exitLbl ps tk .nil)
+      (.let_ [] ip nv [i64] ⟨.popcnt 64, (.imm 0#64, ())⟩ tb),
+     nv2, nl2, ip2, tys2)
   | .jnz (.imm b) t e, nv, nl, ip, tys =>
     let (tk, r) := if b then toTreeExpr t nv nl (ip + 1) tys else toTreeExpr e nv nl (ip + 1) tys
     (.skip [] ip tk, r)

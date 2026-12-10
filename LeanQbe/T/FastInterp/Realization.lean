@@ -624,6 +624,7 @@ private theorem qbeCallSpec_vm_eval {U : QbeUnit} (fi : FastInterpRealization U)
             rw [hsplit, List.map_append]; exact List.mem_append_left _ hp)
         · exact List.mem_append_right _ he, hg⟩)
       m0 hwp0
+  haveI := fi.verified.noStackAlloc
   obtain ⟨fuel, rets, m', hrun, outs, hro, hpost⟩ :=
     interpFn_terminates_of_wp U.modOk fi.noExterns hmemFn hwpMod
   obtain ⟨steps, hrunAVM⟩ := fi.verified.compileSound hmemFn hrun
@@ -876,6 +877,7 @@ public theorem FastInterpRealization.mayReturn_iff_of_fit {U : QbeUnit}
           subst heq; exact hdom) (P.spec.mono (fun _ _ _ _ => trivial))
       let P1 : NativeProc :=
         ⟨P.unit, P.fn, P.abi, (fun ins' => decide (ins' = ins)), (fun _ _ => True), hspec1⟩
+      haveI : ModuleNoStackAlloc P1.unit.mod := fi.verified.noStackAlloc
       obtain ⟨obs, hret, _⟩ := interpModule_exists_returns (P := P1) (ins := ins)
         fi.noExterns (by simp [P1])
       exact ⟨obs, Or.inr ⟨hFit, hspec1, hret⟩⟩

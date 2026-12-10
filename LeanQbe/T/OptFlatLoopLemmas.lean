@@ -158,6 +158,21 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
             · rw [rewriteRotWith.eq_12]; rfl
         | _ => rot_miss
       | _ => rot_miss
+    | stackalloc size align ts body k =>
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [validateRotPlanWithFlat] at hval
+      have hbval : ValEx false tp body (inVD + 1) 1 :=
+        ⟨Trie.empty.insert 0 ⟨ts, true⟩, isSome_bind hval⟩
+      have hkval : ValEx allowHdr ep k (inVD + ts.length) inLD := ⟨inLEb, isSome_bind2 hval⟩
+      dsimp only [denote, rewriteRotWithFlat]
+      rw [rewriteRotWith.eq_def]; dsimp only [toTFlat]
+      have hrlB : TrieRelMatch (RotLFlatMatch (rs := rs)) 1
+          (Trie.empty.insert 0 ⟨ts, .keep 0⟩) [⟨ts, .keep 0⟩] :=
+        (TrieRelMatch.empty (RotLFlatMatch (rs := rs))).cons rfl
+      rw [rewriteRotWithFlat_eq false tp body hbval (.cons hΓ) (hm.cons i64 (some (.var outVD)))
+          (.cons .nil) hrlB hb (outVD := outVD + 1) (outLD := 1),
+        rewriteRotWithFlat_eq allowHdr ep k hkval (CtxTypes.push _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels ts outVD))) hΔ hrl hk]
     | _ => rot_miss
   | .groupKeep bsP kP, tf, Γ, Δ, vs, ls, inVD, inLD, outVD, outLD,
       inVE, inLE, hval, hΓ, hm, hΔ, hrl, hwf => by

@@ -24,6 +24,7 @@ open OptFlatPlanKit
 def tflatHasGroup {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
   | .callTable _ _ _ _ k => tflatHasGroup k
+  | .stackalloc _ _ _ body k => tflatHasGroup body || tflatHasGroup k
   | .jnz _ t e => tflatHasGroup t || tflatHasGroup e
   | .group _ _ => true
   | _ => false
@@ -571,6 +572,9 @@ def collectGroupJumps {rs : List Ty} (baseD baseLvl nBlks nl : Nat) (facts : Lis
   | .call _ bs _ k | .callTable _ bs _ _ k =>
     collectGroupJumps baseD baseLvl nBlks nl facts k (inD + bs.length)
       (insertTupEnv inD inE (freshPVals bs (Tup.levels bs outD) outD)) (outD + bs.length) acc
+  | .stackalloc _ _ ts _ k =>
+    collectGroupJumps baseD baseLvl nBlks nl facts k (inD + ts.length)
+      (insertTupEnv inD inE (freshPVals ts (Tup.levels ts outD) outD)) (outD + ts.length) acc
   | .jnz c t e =>
     let cw := resolveEnvArg inD inE c (fun _ => .imm default)
     match resolveBool? facts cw with
@@ -736,6 +740,12 @@ def buildCrossPlan {rs : List Ty} (nl : Nat) (facts : List BoolFact)
     let env' := newCtxs.reverse ++ env
     .group blkFacts blkInl (buildCrossPlanB nl' blkFacts bs inD inE outD env')
       (buildCrossPlan nl' facts k inD inE outD env')
+  | .stackalloc _ _ ts body k =>
+    .node2
+      (buildCrossPlan 1 facts body (inD + 1)
+        (inE.insert inD ⟨i64, PVal.fresh i64 outD outD⟩) (outD + 1) [none])
+      (buildCrossPlan nl facts k (inD + ts.length)
+        (insertTupEnv inD inE (freshPVals ts (Tup.levels ts outD) outD)) (outD + ts.length) env)
 
 /-- Block-list companion of `buildCrossPlan`. -/
 def buildCrossPlanB {rs : List Ty} (nl : Nat) (bfs : List (List BoolFact)) :
@@ -804,7 +814,7 @@ def validateCrossTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     let rargs := resolveBoolArgs facts args
     j.target.baseD ≤ next && factsImpliedAtJump j.target.baseD facts rargs j.target.reqFacts
   | _, _, .ret _ | _, _, .exit _ _ | _, _, .hlt => true
-  | _, _, .group _ _ => false
+  | _, _, .group _ _ | _, _, .stackalloc _ _ _ _ => false
 
 /-- Emit a validated `.group`-free inlined arm / tiny forwarder body. -/
 def rewriteCrossTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
@@ -864,7 +874,7 @@ def rewriteCrossTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     | some rargs => .exit f rargs
     | none => .hlt
   | _, _, .hlt => .hlt
-  | _, _, .group _ _ => .hlt
+  | _, _, .group _ _ | _, _, .stackalloc _ _ _ _ => .hlt
 
 /-- Block-list companion of `validateCrossTail`. -/
 def validateCrossTailB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -989,6 +999,10 @@ def validateCrossPlan {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | .node1 pk, .call _ (bs := bs) _ k
   | .node1 pk, .callTable _ (bs := bs) _ _ k =>
     validateCrossPlan (next + bs.length) facts pk (k (freshPVals bs (noneOptTup bs) next))
+  | .node2 pb pk, .stackalloc _ _ (ts := ts) body k =>
+    validateCrossPlan (next + 1) facts pb
+      (body (PVal.fresh i64 none next) ⟨⟨none, next, []⟩, fun _ _ _ => none⟩) &&
+    validateCrossPlan (next + ts.length) facts pk (k (freshPVals ts (noneOptTup ts) next))
   | .node2 pt pe, .jnz c t e =>
     match resolveBool? facts c with
     | some true => validateCrossPlan next facts pt t
@@ -1066,6 +1080,11 @@ def rewriteCrossPlan {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       .callTable tbl ridx rargs fun xs =>
         rewriteCrossPlan (next + bs.length) facts pk (k (freshOptPVals bs xs next))
     | _, _ => .hlt
+  | .node2 pb pk, .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => rewriteCrossPlan (next + 1) facts pb
+        (body (PVal.fresh i64 (some p) next) ⟨⟨some d, next, []⟩, fun _ _ _ => none⟩))
+      (fun xs => rewriteCrossPlan (next + ts.length) facts pk (k (freshOptPVals ts xs next)))
   | .node2 pt pe, .jnz c t e =>
     match resolveBool? facts c with
     | some true => rewriteCrossPlan next facts pt t
@@ -1213,7 +1232,7 @@ def validateCrossTailFlat {V : Ty → Type} {rs : List Ty}
     | some tgt => tgt.baseD ≤ outD && factsImpliedAtJump tgt.baseD facts rargs tgt.reqFacts
     | none => false
   | .ret _ | .exit _ _ | .hlt => true
-  | .group _ _ => false
+  | .group _ _ | .stackalloc _ _ _ _ _ => false
 
 /-- Block-list companion of `validateCrossTailFlat`. -/
 def validateCrossTailFlatB {V : Ty → Type} {rs : List Ty}
@@ -1296,6 +1315,13 @@ def validateCrossPlanFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PV
     validateCrossPlanFlat (inD + bs.length)
       (insertTupEnv inD inE (freshPVals bs (noneOptTup bs) outD))
       inLD inLE inLE_tgt (outD + bs.length) facts pk k
+  | .node2 pb pk, .stackalloc _ _ ts body k =>
+    validateCrossPlanFlat (inD + 1) (inE.insert inD ⟨i64, PVal.fresh i64 none outD⟩)
+      1 (Trie.empty.insert 0 ⟨ts, ⟨⟨0, outD, []⟩, none⟩⟩)
+      (Trie.empty.insert 0 ⟨ts, ⟨0, outD, []⟩⟩) (outD + 1) facts pb body &&
+    validateCrossPlanFlat (inD + ts.length)
+      (insertTupEnv inD inE (freshPVals ts (noneOptTup ts) outD))
+      inLD inLE inLE_tgt (outD + ts.length) facts pk k
   | .node2 pt pe, .jnz c t e =>
     let cw := resolveEnvArg inD inE c (fun _ => .imm default)
     match resolveBool? facts cw with
@@ -1386,6 +1412,14 @@ def collectBadJumps {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVal (CT
   | .node1 pk, .call _ bs _ k, acc | .node1 pk, .callTable _ bs _ _ k, acc =>
     collectBadJumps (inD + bs.length) (insertTupEnv inD inE (freshPVals bs (noneOptTup bs) outD))
       inLD inLE inLE_tgt inLE_ref (outD + bs.length) facts pk k acc
+  | .node2 pb pk, .stackalloc _ _ ts body k, acc =>
+    let acc1 := collectBadJumps (inD + 1) (inE.insert inD ⟨i64, PVal.fresh i64 none outD⟩)
+      1 (Trie.empty.insert 0 ⟨ts, ⟨⟨0, outD, []⟩, none⟩⟩)
+      (Trie.empty.insert 0 ⟨ts, ⟨0, outD, []⟩⟩)
+      (Trie.empty.insert 0 ⟨ts, ⟨0, outD, []⟩⟩) (outD + 1) facts pb body acc
+    collectBadJumps (inD + ts.length)
+      (insertTupEnv inD inE (freshPVals ts (noneOptTup ts) outD))
+      inLD inLE inLE_tgt inLE_ref (outD + ts.length) facts pk k acc1
   | .node2 pt pe, .jnz c t e, acc =>
     let cw := resolveEnvArg inD inE c (fun _ => .imm default)
     match resolveBool? facts cw with

@@ -712,6 +712,7 @@ private theorem entryReloc_flat {cfg : RelocCfg} {sigs : SigLookup} {hints : Blo
                 rw [hlook_e]; dsimp only; rw [hc2']; exact hk2'
         · cases hchk
       · cases hchk
+  | .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hchk, _ => by cases hchk
   | .call f bs args k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp
@@ -927,6 +928,7 @@ end
 
 /-- Core entry-wrapper relocation soundness (ZERO `GoodPair`, arbitrary `ValidPair`). -/
 theorem Fn.relocCheckEntry_exec {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
+    [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {ρ₁ ρ₂ : Placement} (hvp : ValidPair cfg ρ₁ ρ₂)
     (hcal : CalleeBoundaryReloc cfg ρ₁ ρ₂ Γ M sigs)
@@ -957,6 +959,7 @@ theorem Fn.relocCheckEntry_exec {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {
 (e.g. `kissat_init_state_impl` → `kissat_init_state` → `kissat_init_workspace` →
 `kissat_solve_bytes_seeded` → `kissat_solve_bytes`). -/
 theorem Fn.relocCheckEntry_cal {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
+    [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {ρ₁ ρ₂ : Placement} (hvp : ValidPair cfg ρ₁ ρ₂)
     (hcal : CalleeBoundaryReloc cfg ρ₁ ρ₂ Γ M sigs)
@@ -973,6 +976,7 @@ theorem Fn.relocCheckEntry_cal {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M
 
 /-- Core entry-wrapper `detOutcome` relocation soundness (ZERO `GoodPair`). -/
 theorem Fn.relocCheckEntry_sound_valid {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
+    [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement cfg ρ₁) (hV₂ : ValidPlacement cfg ρ₂)
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
@@ -993,6 +997,7 @@ theorem Fn.relocCheckEntry_sound_valid {cfg : RelocCfg} {sigs : SigLookup} {Γ :
 
 /-- Blueprint §2.2 entry-wrapper relocation soundness (NO `GoodPair`, `TotalFit` parameters). -/
 theorem Fn.relocCheckEntry_sound {cfg : RelocCfg} {sigs : SigLookup} {Γ : Env} {M : Module}
+    [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement cfg ρ₁) (hV₂ : ValidPlacement cfg ρ₂)
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)

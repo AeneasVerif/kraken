@@ -43,12 +43,4 @@ def array64 (a : BitVec 64) : List (BitVec 64) → Mem 64 → Prop
   | [] => emp
   | v :: vs => cell64 a v ⋆ array64 (a + 8) vs
 
-/-- Concrete byte slice `bs` at address `a`. -/
-def bytes (a : BitVec 64) (bs : List UInt8) : Mem 64 → Prop :=
-  Eq (bs.At a)
-
-/-- `n` mapped bytes starting at `a` (wrapping around), with arbitrary contents. -/
-def region (a : BitVec 64) (n : Nat) : Mem 64 → Prop :=
-  fun f => ∃ bs : List UInt8, bs.length = n ∧ f = bs.At a
-
 end LeanQbe.T

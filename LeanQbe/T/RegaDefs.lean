@@ -99,7 +99,37 @@ structure SymState (I : Isa) where
 structure Ext where
   callees : List (Sym × List Ty × List Ty) := []
   exits : List Sym := []
+  hasStackAlloc : Bool := false
   deriving DecidableEq, Repr, Inhabited
+
+mutual
+/-- Maximum simultaneous stack-allocation byte watermark (automatic `max` overlay across
+sequential `body`/`k`, `jnz` arms, and group blocks). -/
+def exprMaxStackBytes {rs : List Ty} (spCur : Nat) :
+    Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
+  | .let_ _ k => exprMaxStackBytes spCur (k (Tup.units _))
+  | .roAddr _ k => exprMaxStackBytes spCur (k ())
+  | .load _ _ k => exprMaxStackBytes spCur (k ())
+  | .store _ _ k => exprMaxStackBytes spCur k
+  | .call _ (bs := bs) _ k => exprMaxStackBytes spCur (k (Tup.units bs))
+  | .callTable _ (bs := bs) _ _ k => exprMaxStackBytes spCur (k (Tup.units bs))
+  | .stackalloc size align (ts := ts) body k =>
+    let spNext := stackAlignUp spCur align + size
+    max (max spNext (exprMaxStackBytes spNext (body () ())))
+      (exprMaxStackBytes spCur (k (Tup.units ts)))
+  | .jnz _ t e => max (exprMaxStackBytes spCur t) (exprMaxStackBytes spCur e)
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => spCur
+  | .group (sig := sig) bodies k =>
+    max (blocksMaxStackBytes spCur (bodies (Tup.units sig)))
+      (exprMaxStackBytes spCur (k (Tup.units sig)))
+
+/-- Block-list companion of `exprMaxStackBytes`. -/
+def blocksMaxStackBytes {rs : List Ty} (spCur : Nat) :
+    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Nat
+  | _, .nil => spCur
+  | _, .cons b bs =>
+    max (exprMaxStackBytes spCur (b (Tup.units _))) (blocksMaxStackBytes spCur bs)
+end
 
 abbrev Res (I : Isa) := Except String (List I.Directive × Nat × Nat × Nat)
 
@@ -253,6 +283,8 @@ def exprUsesYmm {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Boo
     tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))
   | .callTable _ (as := as) (bs := bs) _ _ k =>
     tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))
+  | .stackalloc _ _ (ts := ts) body k =>
+    tysHasYmm ts || exprUsesYmm (body () ()) || exprUsesYmm (k (Tup.units ts))
   | .jnz _ t e => exprUsesYmm t || exprUsesYmm e
   | .jump (ts := ts) _ _ => tysHasYmm ts
   | .ret _ => tysHasYmm rs

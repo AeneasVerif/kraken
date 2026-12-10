@@ -443,15 +443,16 @@ private theorem copy_let {V : Ty → Type} {L : List Ty → Type} {ts rs : List 
   delta copy; dsimp only [Expr.brecOn, Expr.rec, copy._f]
   cases op.copyLet next <;> rfl
 
-theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem copy_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (CVal Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (CVal Val) Cont rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
+    ∀ {Q : Post rs} {X : XPost},
     (∀ p ∈ D, p.2.1 = p.2.2) →
     ∀ b ρ, CGoodCtx ρ b G → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (copy b e₁) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp] at hw
     cases hop with
     | @mk sig _ code args₁ args₂ hargs =>
@@ -467,59 +468,75 @@ theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         dsimp only [wp]
         exact Op.wp_mono (fun ys ⟨hk2, ρ', hG'⟩ => ih (wrap ys) ys hD next' ρ' hG' m hk2) hstep
   | roAddr _ _ _ =>
-    intro _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ hw
     exact False.elim hw
   | load t ha _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rcases hw with ⟨v, hv, hk⟩
     exact ⟨v, ha.cout_val hG ▸ hv,
       ih (CVal.fresh v b) v hD (b + 1) (cupd ρ b v) (hG.freshOne v) m hk⟩
   | store hv ha _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rw [ha.cout_val hG, hv.cout_val hG]
     exact ⟨hw.1, ih hD b ρ hG _ hw.2⟩
   | call f hargs _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rcases hw with ⟨P, E, hΓ, hP, hE⟩
     rw [hargs.cout_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshCVals _ r b) r hD (b + _) (cupdTup ρ b r) (hG.freshCVals r) m' (hP r m' hp), hE⟩
   | callTable tbl hidx hargs _ ih =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
     rw [hidx.cout_val hG, hargs.cout_vals hG]
     exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
       ih (freshCVals _ r b) r hD (b + _) (cupdTup ρ b r) (hG.freshCVals r) m' (hP r m' hp), hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X hD b ρ hG m ⟨hok, hw⟩
+    dsimp only [copy, wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (freshCVals ts res b) res hD (b + ts.length) (cupdTup ρ b res)
+            (hG.freshCVals res) m' hkr⟩
+    have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    exact ihb (CVal.fresh (t := i64) p b) p done done hD_done (b + 1) (cupd ρ b (t := i64) p)
+      (hG.freshOne (t := i64) p) m_all
+      (hw p bs hal hlen m_all hm done hdone₂)
   | jnz hc _ _ iht ihe =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rw [hc.cout_val hG]
     exact ⟨fun h => iht hD b ρ hG m (hw.1 h), fun h => ihe hD b ρ hG m (hw.2 h)⟩
   | jump hj hargs =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     have hj' := hD _ hj; dsimp only at hj'
     dsimp only [wp, copy] at hw ⊢
     rw [hj', hargs.cout_vals hG]
     exact hw
   | ret hvs =>
-    intro _ b ρ hG m hw
+    intro Q X _ b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rw [hvs.cout_vals hG]
     exact hw
   | exit f hargs =>
-    intro _ b ρ hG m hw
+    intro Q X _ b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     rw [hargs.cout_vals hG]
     exact hw
   | hlt =>
-    intro _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ hw
     exact hw
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD b ρ hG m hw
+    intro Q X hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
     intro Js hclosed
     refine ihk Js Js (tup_zip_self_eq hD Js) b ρ hG m (hw Js ?_)
@@ -529,6 +546,14 @@ theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (b + ts.length) (cupdTup ρ b xs) (hG.freshCVals xs) m' hb
     rw [← copyB_get b (b₁ Js) i xs] at hcopy
     exact hclosed i xs m' hcopy
+
+theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (CVal Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (CVal Val) Cont rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ b ρ, CGoodCtx ρ b G → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (copy b e₁) m :=
+  copy_wp_aux hwf
 
 /-! ## Relational well-formedness for `copy` (`CRel` and `copy_wf`) -/
 
@@ -831,6 +856,11 @@ theorem copy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
     intro G' hG b
     exact .callTable tbl (hidx.cout hG) (TRel.cout hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshCVals xs₁ xs₂ b) (b + _)
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' hG b
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb _ _ d₁ d₂ (hG.freshOne p₁ p₂ b) (b + 1))
+      (fun xs₁ xs₂ => ihk _ _ (hG.freshCVals xs₁ xs₂ b) (b + _))
   | jnz hc _ _ iht ihe =>
     intro G' hG b
     exact .jnz (hc.cout hG) (iht hG b) (ihe hG b)

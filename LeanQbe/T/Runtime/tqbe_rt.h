@@ -24,12 +24,16 @@ extern "C" {
 
 #if defined(__cplusplus) && (__cplusplus >= 201103L)
 #define TQBE_C_ALIGNAS(n) alignas(n)
+#define TQBE_ALIGNED(n) alignas(n)
 #elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
 #define TQBE_C_ALIGNAS(n) _Alignas(n)
+#define TQBE_ALIGNED(n) _Alignas(n)
 #elif defined(__GNUC__) || defined(__clang__)
 #define TQBE_C_ALIGNAS(n) __attribute__((aligned(n)))
+#define TQBE_ALIGNED(n) __attribute__((aligned(n)))
 #else
 #define TQBE_C_ALIGNAS(n)
+#define TQBE_ALIGNED(n)
 #endif
 
 #if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && \

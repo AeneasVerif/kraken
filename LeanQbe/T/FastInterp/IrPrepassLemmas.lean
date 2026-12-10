@@ -300,6 +300,9 @@ public theorem stripPrefetchFlat_wfCheck {rs : List Ty} :
   | .callTable _ _ _ _ k, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+  | .stackalloc _ _ _ b k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨stripPrefetchFlat_wfCheck b hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
   | .jnz _ t e, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨⟨hwf.1.1, stripPrefetchFlat_wfCheck t hwf.1.2⟩, stripPrefetchFlat_wfCheck e hwf.2⟩
@@ -336,6 +339,8 @@ private theorem stripPrefetchFlat_callsOkTF {allowed : List SigEntry} {exits : L
   | .store _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .call _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
   | .callTable _ _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
+  | .stackalloc _ _ _ b k, hc => ⟨stripPrefetchFlat_callsOkTF b hc.1,
+      stripPrefetchFlat_callsOkTF k hc.2⟩
   | .jnz _ t e, hc => ⟨stripPrefetchFlat_callsOkTF t hc.1, stripPrefetchFlat_callsOkTF e hc.2⟩
   | .jump _ _, hc => hc
   | .ret _, hc => hc
@@ -353,10 +358,10 @@ private theorem stripPrefetchBFlat_callsOkBs {allowed : List SigEntry} {exits : 
 end
 
 mutual
-private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} :
     (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
     {vs : List ((t : Ty) × Val t)} → {ls : List ((ts : List Ty) × Cont ts)} →
-    CtxTypes Γ vs → CtxTypes Δ ls → tf.wfCheck Γ Δ = true → ∀ m,
+    CtxTypes Γ vs → CtxTypes Δ ls → tf.wfCheck Γ Δ = true → ∀ m, ∀ {Q : Post rs} {X : XPost},
     wp Γ_env Q X (denote Val Cont (stripPrefetchFlat tf) vs ls) m ↔
       wp Γ_env Q X (denote Val Cont tf vs ls) m
   | .let_ op k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
@@ -367,13 +372,7 @@ private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs}
     · next hint args =>
       dsimp only [denote]
       rw [hda]
-      have hpref :
-          wp Γ_env Q X (.let_ ⟨.prefetch hint, args'⟩ fun xs =>
-            denote Val Cont k (pushTup xs vs) ls) m =
-          wp Γ_env Q X (denote Val Cont k vs ls) m := by
-        rcases args' with ⟨a, ⟨⟩⟩
-        rfl
-      rw [hpref]
+      rcases args' with ⟨a, ⟨⟩⟩
       exact stripPrefetchFlat_wp k hΓ hΔ hwf.2 m
     · dsimp only [denote]
       rw [hda]
@@ -421,6 +420,18 @@ private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs}
         and_congr_right fun _ => and_congr_left fun _ =>
           forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
             stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m'
+  | .stackalloc sz al ts b k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    dsimp only [stripPrefetchFlat, denote, wp]
+    refine and_congr_right fun _ =>
+      forall_congr' fun p => forall_congr' fun bs =>
+        imp_congr_right fun _ => imp_congr_right fun _ =>
+          forall_congr' fun m_all => imp_congr_right fun _ =>
+            forall_congr' fun done => ?_
+    refine imp_congr (forall_congr' fun res => forall_congr' fun m_out =>
+      imp_congr_left (exists_congr fun m' => and_congr_right fun _ =>
+        stripPrefetchFlat_wp k (CtxTypes.push res hΓ) hΔ hwf.2 m')) ?_
+    exact stripPrefetchFlat_wp b (.cons hΓ) (.cons .nil) hwf.1 m_all
   | .jnz c t e, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨c', hdc⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
@@ -442,10 +453,11 @@ private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs}
         (stripPrefetchBFlat_closed bs hΓ (CtxTypes.push Js hΔ) hwf.1 Js)
         (stripPrefetchFlat_wp k hΓ (CtxTypes.push Js hΔ) hwf.2 m)
 
-private theorem stripPrefetchBFlat_closed {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+private theorem stripPrefetchBFlat_closed {Γ_env : Env} {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) → {Γ : List Ty} → {Δ : List (List Ty)} →
     {vs : List ((t : Ty) × Val t)} → {ls : List ((ts : List Ty) × Cont ts)} →
     CtxTypes Γ vs → CtxTypes Δ ls → bs.wfCheck Γ Δ = true → (Js : Tup Cont sig) →
+    ∀ {Q : Post rs} {X : XPost},
     Closed Γ_env Q X (denoteB Val Cont (stripPrefetchBFlat bs) vs ls) Js ↔
       Closed Γ_env Q X (denoteB Val Cont bs vs ls) Js
   | _, .nil, _, _, _, _, _, _, _, () => Iff.rfl

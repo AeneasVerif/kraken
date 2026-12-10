@@ -64,6 +64,13 @@ inductive Wf {rs : List Ty} : Ctx V₁ V₂ → Ctx L₁ L₂ → Expr V₁ L₁
         Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) →
       Wf G D (.callTable tbl (as := as) (bs := bs) idx₁ args₁ k₁)
         (.callTable tbl idx₂ args₂ k₂)
+  | stackalloc {G D} (size align : Nat) {ts body₁ body₂ k₁ k₂} :
+      (∀ (p₁ : V₁ i64) (p₂ : V₂ i64) (d₁ : L₁ ts) (d₂ : L₂ ts),
+        Wf (⟨i64, p₁, p₂⟩ :: G) [⟨ts, d₁, d₂⟩] (body₁ p₁ d₁) (body₂ p₂ d₂)) →
+      (∀ (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts),
+        Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) →
+      Wf G D (.stackalloc size align (ts := ts) body₁ k₁)
+        (.stackalloc size align body₂ k₂)
   | jnz {G D c₁ c₂ t₁ t₂ e₁ e₂} :
       ArgRel G .bool c₁ c₂ → Wf G D t₁ t₂ → Wf G D e₁ e₂ →
       Wf G D (.jnz c₁ t₁ e₁) (.jnz c₂ t₂ e₂)
@@ -121,6 +128,7 @@ scoped macro "t_wf_tac" : tactic =>
     (try intro _ _ _ _ _ _)
     repeat (
       first
+        | intro _ _ _ _
         | intro _ _
         | exact TRel.nil'
         | apply TRel.cons'
@@ -133,6 +141,7 @@ scoped macro "t_wf_tac" : tactic =>
         | refine Wf.store ?_ ?_ ?_
         | refine Wf.call _ ?_ ?_
         | refine Wf.callTable _ ?_ ?_ ?_
+        | refine Wf.stackalloc _ _ ?_ ?_
         | refine Wf.jnz ?_ ?_ ?_
         | refine Wf.jump (by simp [Tup.zip, *]) ?_
         | refine Wf.jump ?_ ?_

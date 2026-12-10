@@ -95,7 +95,7 @@ private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List
     intro _ F _; unfold rewriteCrossTail; cases tupPOutReal? _ <;> trivial
   | exit _ _ =>
     intro _ F hc; unfold rewriteCrossTail; cases tupPOutReal? _ <;> first | trivial | exact hc
-  | hlt | group _ _ _ _ => intro _ _ _; trivial
+  | hlt | group _ _ _ _ | stackalloc _ _ _ _ _ _ => intro _ _ _; trivial
 
 private theorem rewriteCrossTailB_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty}
@@ -149,8 +149,8 @@ private theorem rewriteCrossInlineHead_callsOk {allowed : List SigEntry} {exits 
         | true => exact rewriteCrossTail_callsOk ht next F hc.1
         | false => exact rewriteCrossTail_callsOk he next F hc.2
       | none => trivial
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt => trivial
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt => trivial
 
 private theorem attachCrossInlines_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {G : Ctx (PVal (CTOptV UnitV)) (fun _ => Unit)}
@@ -281,6 +281,19 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
       cases toRealArg? _ <;> cases toRealArgs? _ <;>
         first | trivial | exact ⟨hc.1, ih _ (Tup.units _) (next + _) F pk hD hc.2⟩
     | _ => trivial
+  | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
+    intro next F p hD ⟨hb, hk⟩
+    cases p with
+    | node2 pb pk =>
+      unfold rewriteCrossPlan; dsimp only [Expr.callsOk]
+      have hDb : CrossCallsOkD allowed exits
+          ([⟨ts, (⟨⟨some (), next, []⟩, fun _ _ _ => none⟩ :
+              CrossLabel UnitV (fun _ => Unit) rs ts), ()⟩] :
+            Ctx (CrossLabel UnitV (fun _ => Unit) rs) (fun _ => Unit)) :=
+        fun q hq _ _ _ _ he => by rcases List.mem_singleton.1 hq with rfl; cases he
+      exact ⟨ihb _ () _ () (next + 1) F pb hDb hb,
+        ihk _ (Tup.units ts) (next + ts.length) F pk hD hk⟩
+    | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro next F p hD hc
     dsimp only [Expr.callsOk] at hc
@@ -393,6 +406,11 @@ private theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List S
     dsimp only [toTFlat, denote]
     cases denoteArg vs _ <;> cases denoteArgs vs _ <;>
       first | trivial | exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
+    intro nv nl vs ls ⟨hb, hk⟩
+    dsimp only [toTFlat, denote, Expr.callsOk]
+    exact ⟨ihb nv () 0 () (nv + 1) 1 _ _ hb,
+      ihk (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hk⟩
   | jnz _ _ _ iht ihe =>
     intro nv nl vs ls ⟨ht, he⟩
     dsimp only [toTFlat, denote]

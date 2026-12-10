@@ -6,6 +6,7 @@ public import LeanQbe.T.TargetLemmas
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.Logic.MemLemmas
+public import LeanQbe.T.Logic.Bytes
 
 /-!
 # `RegaLemmas` Part 1: Semantic Invariants, Frame `Inv`, Checked Moves, and `shuffle`
@@ -307,15 +308,15 @@ abbrev baseZ (zl : Bool) : BitVec 64 :=
   T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 (frameZ T hints zl)
 
 @[expose] def csSlots : Mem 64 → Prop :=
-  array64 (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
+  array64 (base T hints s₀ + BitVec.ofNat 64 (8 * hints.frameLocalSlots))
     (hints.saved.map (T.mach.getGpr s₀))
 @[expose] def csSlotsZ (zl : Bool) : Mem 64 → Prop :=
-  array64 (baseZ T hints s₀ zl + BitVec.ofNat 64 (8 * hints.nslots))
+  array64 (baseZ T hints s₀ zl + BitVec.ofNat 64 (8 * hints.frameLocalSlots))
     (hints.saved.map (T.mach.getGpr s₀))
 
 @[expose] def csSaved : Mem 64 → Prop :=
   if T.frame.enterFn?.isSome && T.frame.leaveFn?.isSome then
-    T.frameSpec.CsFrame (T.mach.getGpr s₀ T.frame.sp) ra hints.nslots
+    T.frameSpec.CsFrame (T.mach.getGpr s₀ T.frame.sp) ra hints.frameLocalSlots
       (hints.saved.map (T.mach.getGpr s₀))
   else
     csSlots T hints s₀ ⋆
@@ -337,7 +338,148 @@ def Inv (m : Mem 64) (s : T.mach.MData) (σ : List (BitVec 64)) (zl : Bool := fa
   (∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) ∧ hints.saved.Nodup ∧
   (zl = true → hints.totalSlots = 0 ∧ T.frameSpec.raReg s ra)
 
+abbrev slabBase : BitVec 64 :=
+  base T hints s₀ + BitVec.ofNat 64 (8 * hints.slabBaseSlot)
+
+@[expose] def slabRegion : Mem 64 → Prop :=
+  region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
+    (8 * (hints.frameLocalSlots - hints.nslots))
+
+@[expose] def SlabPad : Mem 64 → Prop :=
+  region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
+    (8 * (hints.slabBaseSlot - hints.nslots)) ⋆
+  region (slabBase T hints s₀ + BitVec.ofNat 64 hints.allocBytes)
+    (8 * hints.slabSlots - hints.allocBytes)
+
+@[expose] def FreeSlab (spCur : Nat) : Mem 64 → Prop :=
+  region (slabBase T hints s₀ + BitVec.ofNat 64 spCur) (hints.allocBytes - spCur)
+
 end Frame
+
+@[expose] def RfTop (T : Target) (hints : T.toIsa.Hints) (s₀ : T.mach.MData)
+    (zl : Bool) (Rf : Mem 64 → Prop) : Mem 64 → Prop :=
+  if zl then Rf else slabRegion T hints s₀ ⋆ Rf
+
+@[expose] def RfAt (T : Target) (hints : T.toIsa.Hints) (s₀ : T.mach.MData)
+    (zl : Bool) (spCur : Nat) (Rest : Mem 64 → Prop) : Mem 64 → Prop :=
+  if zl then Rest else FreeSlab T hints s₀ spCur ⋆ Rest
+
+theorem hints_nslots_le_slabBaseSlot {R V C : Type} (h : Hints R V C) :
+    h.nslots ≤ h.slabBaseSlot := by
+  unfold Hints.slabBaseSlot; split <;> omega
+
+theorem hints_slabBaseSlot_le_frameLocalSlots {R V C : Type} (h : Hints R V C) :
+    h.slabBaseSlot ≤ h.frameLocalSlots := Nat.le_add_right _ _
+
+theorem hints_nslots_le_frameLocalSlots {R V C : Type} (h : Hints R V C) :
+    h.nslots ≤ h.frameLocalSlots :=
+  Nat.le_trans (hints_nslots_le_slabBaseSlot h) (hints_slabBaseSlot_le_frameLocalSlots h)
+
+theorem hints_nslots_le_totalSlots {R V C : Type} (h : Hints R V C) :
+    h.nslots ≤ h.totalSlots :=
+  Nat.le_trans (hints_nslots_le_frameLocalSlots h) (Nat.le_add_right _ _)
+
+theorem hints_allocBytes_le_8_slabSlots {R V C : Type} (h : Hints R V C) :
+    h.allocBytes ≤ 8 * h.slabSlots := by
+  unfold Hints.slabSlots; split <;> omega
+
+theorem hints_slabBaseSlot_even_of_pos {R V C : Type} {h : Hints R V C} (hp : 0 < h.allocBytes) :
+    h.slabBaseSlot % 2 = 0 := by
+  unfold Hints.slabBaseSlot; split <;> omega
+
+theorem slabRegion_eq_freeSlab_pad {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
+    (hb : 8 * hints.frameLocalSlots ≤ 2 ^ 64) :
+    slabRegion T hints s₀ = (FreeSlab T hints s₀ 0 ⋆ SlabPad T hints s₀) := by
+  have hns : hints.nslots ≤ hints.slabBaseSlot := hints_nslots_le_slabBaseSlot hints
+  have hal : hints.allocBytes ≤ 8 * hints.slabSlots := hints_allocBytes_le_8_slabSlots hints
+  have hfl : hints.frameLocalSlots = hints.slabBaseSlot + hints.slabSlots := rfl
+  have hlen1 : 8 * (hints.frameLocalSlots - hints.nslots) =
+      8 * (hints.slabBaseSlot - hints.nslots) + 8 * hints.slabSlots := by omega
+  have hlen2 : 8 * hints.slabSlots =
+      hints.allocBytes + (8 * hints.slabSlots - hints.allocBytes) := by
+    omega
+  unfold slabRegion FreeSlab SlabPad slabBase
+  rw [hlen1, region_split (by omega)]
+  have ha1 : base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots) +
+      BitVec.ofNat 64 (8 * (hints.slabBaseSlot - hints.nslots)) =
+      base T hints s₀ + BitVec.ofNat 64 (8 * hints.slabBaseSlot) := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+  have hsp := region_split (a := base T hints s₀ + BitVec.ofNat 64 (8 * hints.slabBaseSlot))
+    (n1 := hints.allocBytes) (n2 := 8 * hints.slabSlots - hints.allocBytes) (by omega)
+  rw [← hlen2] at hsp
+  rw [ha1, hsp, Nat.sub_zero, BitVec.add_zero]
+  ac_rfl
+
+theorem freeSlab_carve {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
+    {spCur relOff size : Nat} (h1 : spCur ≤ relOff) (h2 : relOff + size ≤ hints.allocBytes)
+    (hb : hints.allocBytes ≤ 2 ^ 64) :
+    FreeSlab T hints s₀ spCur =
+      (region (slabBase T hints s₀ + BitVec.ofNat 64 spCur) (relOff - spCur) ⋆
+        (region (slabBase T hints s₀ + BitVec.ofNat 64 relOff) size ⋆
+          FreeSlab T hints s₀ (relOff + size))) := by
+  unfold FreeSlab
+  have hl1 : hints.allocBytes - spCur = (relOff - spCur) + (hints.allocBytes - relOff) := by omega
+  have hl2 : hints.allocBytes - relOff = size + (hints.allocBytes - (relOff + size)) := by omega
+  rw [hl1, region_split (by omega)]
+  have ha1 : slabBase T hints s₀ + BitVec.ofNat 64 spCur + BitVec.ofNat 64 (relOff - spCur) =
+      slabBase T hints s₀ + BitVec.ofNat 64 relOff := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+  have ha2 : slabBase T hints s₀ + BitVec.ofNat 64 relOff + BitVec.ofNat 64 size =
+      slabBase T hints s₀ + BitVec.ofNat 64 (relOff + size) := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  rw [ha1, hl2, region_split (by omega), ha2]
+
+theorem stackAlignUp_ge (n align : Nat) : n ≤ stackAlignUp n align := by
+  unfold stackAlignUp
+  by_cases ha : align = 0
+  · simp [ha]
+  · simp only [beq_iff_eq, ha, ↓reduceIte]
+    have hpos : 0 < align := Nat.pos_of_ne_zero ha
+    have hmod := Nat.div_add_mod (n + align - 1) align
+    have hlt := Nat.mod_lt (n + align - 1) hpos
+    rw [Nat.mul_comm] at hmod
+    omega
+
+theorem stackAlignUp_mod (n align : Nat) (hpos : 0 < align) : stackAlignUp n align % align = 0 := by
+  unfold stackAlignUp
+  have hne : align ≠ 0 := by omega
+  simp only [beq_iff_eq, hne, ↓reduceIte]
+  exact Nat.mul_mod_left _ _
+
+theorem aligned_add_of_dvd16 {a : BitVec 64} {off align : Nat}
+    (ha : a.toNat % 16 = 0) (hdvd : align ∣ 16) (hoff : off % align = 0) :
+    aligned (a + BitVec.ofNat 64 off) align := by
+  unfold aligned
+  rcases hdvd with ⟨k, hk⟩
+  have h264 : 2 ^ 64 = align * (k * 2 ^ 60) := by
+    have : 2 ^ 64 = 16 * 2 ^ 60 := by decide
+    rw [this, hk, Nat.mul_assoc]
+  have hmod1 : a.toNat % align = 0 := by
+    have h1 := Nat.mod_mul_right_mod a.toNat align k
+    rw [← hk, ha] at h1
+    exact h1.symm.trans (Nat.zero_mod align)
+  have hmod2 : ∀ x, (x % 2 ^ 64) % align = x % align := fun x => by
+    rw [h264]; exact Nat.mod_mul_right_mod x align (k * 2 ^ 60)
+  have hadd : (a + BitVec.ofNat 64 off).toNat = (a.toNat + off % 2 ^ 64) % 2 ^ 64 := by
+    simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+  rw [hadd, hmod2, Nat.add_mod, hmod1, hmod2, hoff, Nat.zero_add, Nat.zero_mod]
+
+theorem Inv.reframe {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData} {ra : T.mach.Addr}
+    {n : Nat} {Rf Rf' : Mem 64 → Prop} {m m' : Mem 64} {s : T.mach.MData}
+    {σ : List (BitVec 64)} {zl : Bool}
+    (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (hmap : ∀ M, (Eq m ⋆ Rf) M → (Eq m' ⋆ Rf') M) :
+    Inv T hints s₀ ra n Rf' m' s σ zl := by
+  refine ⟨hI.1, hI.2.1, hI.2.2.1, ?_, hI.2.2.2.2⟩
+  have h1 : T.mach.mem s =⋆ (Eq m ⋆ Rf) ⋆
+      (array64 (baseZ T hints s₀ zl) σ ⋆
+        ((if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
+          else csSaved T hints s₀ ra) ⋆
+          region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
+            (n - frameZ T hints zl))) :=
+    sep_cast hI.2.2.2.1 (by unfold FrZ; ac_rfl)
+  have h2 := sep_mono hmap h1
+  exact sep_cast h2 (by unfold FrZ; ac_rfl)
 
 /-! ## `clearSlotRange` -/
 
@@ -1026,7 +1168,8 @@ theorem spOk_of_inv (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T.frame.sp))
   | false => rw [hI.2.1]; exact T.frameSpec.spOk_frame _ _ hspE
   | true =>
     have h0 := (hI.2.2.2.2.2.2 rfl).1
-    simp only [Hints.totalSlots] at h0; omega
+    have hle := hints_nslots_le_totalSlots hints
+    omega
 
 theorem Agree.addKillZ (hA : Agree T G nv st s σ)
     {gC : List T.Reg} {vC : List T.VReg} {fC : FlagMask}

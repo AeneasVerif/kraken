@@ -2044,18 +2044,18 @@ private theorem labelLe_pushTup {sig : List (List Ty)} (Js : Tup Cont sig)
   labelLe_pushTup2 (fun _ _ _ hx => hx) h
 
 mutual
-private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List Ty}
-    {Q : Post rs} {X : XPost} :
+private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List Ty} :
     ∀ (cenv : ZeroPeel.ConstEnv) (benv : BaseOffEnv) (tf : TFlat rs)
       (G : List Ty) (D : List (List Ty)),
       BaseOffEnvWf G benv → tf.wfCheck G D = true →
-      ∀ (vs : List ((t : Ty) × Val t)) (ls₁ ls₂ : List ((ts : List Ty) × Cont ts)),
+      ∀ (Q : Post rs) (X : XPost)
+        (vs : List ((t : Ty) × Val t)) (ls₁ ls₂ : List ((ts : List Ty) × Cont ts)),
         CtxTypes G vs → ZeroPeel.ConstEnvMatch vs cenv → BaseOffEnvMatch vs benv →
         CtxTypes D ls₁ → CtxTypes D ls₂ → LabelLe ls₁ ls₂ →
         ∀ {m : Mem 64},
           wp Γ Q X (denote Val Cont tf vs ls₁) m →
           wp Γ Q X (denote Val Cont (copyWidenTFAux cfg cenv benv tf) vs ls₂) m
-  | cenv, benv, .let_ (ts := ts) op k, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | cenv, benv, .let_ (ts := ts) op k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_let_eq, Bool.and_eq_true] at hwf
     rw [denote_let_eq] at hwp
@@ -2070,11 +2070,11 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
         ZeroPeel.evalConstOp_wp hC op hd (fun xs hC' hx => ⟨hC', hx⟩) hwp
       exact evalBaseOffOp_wp hB op hd (fun xs hB' ⟨hC', hx⟩ =>
         copyWidenTFAux_wp cfg _ _ k (pushTypes ts G) D (evalBaseOffOp_wf hBenvWf op hwf.1) hwf.2
-          (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV) hC' hB' hD₁ hD₂ hLe hx) hStep1
-  | _, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by
+          Q X (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV) hC' hB' hD₁ hD₂ hLe hx) hStep1
+  | _, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by
     rw [denote_roAddr_eq] at hwp
     exact False.elim hwp
-  | cenv, benv, .load t a k, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | cenv, benv, .load t a k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_load_eq, Bool.and_eq_true] at hwf
     rw [denote_load_eq] at hwp
@@ -2086,13 +2086,13 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
       obtain ⟨v, hlv, hk⟩ := hwp
       refine ⟨v, hlv, copyWidenTFAux_wp cfg _ _ k (t :: G) D
         (baseOffEnvWf_push hBenvWf t none fun _ _ h => by cases h) hwf.2
-        (⟨t, v⟩ :: vs) ls₁ ls₂ (.cons hCtxV)
+        Q X (⟨t, v⟩ :: vs) ls₁ ls₂ (.cons hCtxV)
         (by
           rw [Array.push_eq_append]
           exact ZeroPeel.constEnvMatch_push hC v none fun _ _ h => by cases h)
         (baseOffEnvMatch_push hB v none fun _ _ h => by cases h)
         hD₁ hD₂ hLe hk⟩
-  | cenv, benv, .store v a k, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | cenv, benv, .store v a k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_store_eq, Bool.and_eq_true] at hwf
     rw [denote_store_eq] at hwp
@@ -2104,9 +2104,9 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
       | none => rw [hv, ha] at hwp; exact hwp
       | some va =>
         rw [hv, ha] at hwp; dsimp only [wp] at hwp ⊢
-        exact ⟨hwp.1, copyWidenTFAux_wp cfg cenv benv k G D hBenvWf hwf.2 vs ls₁ ls₂
+        exact ⟨hwp.1, copyWidenTFAux_wp cfg cenv benv k G D hBenvWf hwf.2 Q X vs ls₁ ls₂
           hCtxV hC hB hD₁ hD₂ hLe hwp.2⟩
-  | cenv, benv, .call f bs args k, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | cenv, benv, .call f bs args k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at hwf
     rw [denote_call_eq] at hwp
@@ -2118,10 +2118,10 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
       obtain ⟨P, E, hcall, hP, hE⟩ := hwp
       exact ⟨P, E, hcall, fun xs m' hx =>
         copyWidenTFAux_wp cfg _ _ k (pushTypes bs G) D (baseOffEnvWf_push_nones hBenvWf bs) hwf.2
-          (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
+          Q X (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
           (ZeroPeel.constEnvMatch_push_nones hC xs) (baseOffEnvMatch_push_nones hB xs)
           hD₁ hD₂ hLe (hP xs m' hx), hE⟩
-  | cenv, benv, .callTable tbl bs idx args k, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | cenv, benv, .callTable tbl bs idx args k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
     rw [denote_callTable_eq] at hwp
@@ -2136,10 +2136,41 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
         obtain ⟨f, hf, P, E, hcall, hP, hE⟩ := hwp
         exact ⟨f, hf, P, E, hcall, fun xs m' hx =>
           copyWidenTFAux_wp cfg _ _ k (pushTypes bs G) D (baseOffEnvWf_push_nones hBenvWf bs) hwf.2
-            (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
+            Q X (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
             (ZeroPeel.constEnvMatch_push_nones hC xs) (baseOffEnvMatch_push_nones hB xs)
             hD₁ hD₂ hLe (hP xs m' hx), hE⟩
-  | cenv, benv, .jnz c t e, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | cenv, benv, .stackalloc size align ts body k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
+      hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at hwf
+    rw [denote_stackalloc_eq] at hwp
+    dsimp only [copyWidenTFAux]; rw [denote_stackalloc_eq]
+    dsimp only [wp] at hwp ⊢
+    refine ⟨hwp.1, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₁ : ∀ res m_out,
+        (∃ m', (Eq m' ⋆ region p size) m_out ∧
+          wp Γ Q X (denote Val Cont k (pushTup res vs) ls₁) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          copyWidenTFAux_wp cfg _ _ k (pushTypes ts G) D (baseOffEnvWf_push_nones hBenvWf ts) hwf.2
+            Q X (pushTup res vs) ls₁ ls₂ (CtxTypes_pushTup res hCtxV)
+            (ZeroPeel.constEnvMatch_push_nones hC res) (baseOffEnvMatch_push_nones hB res)
+            hD₁ hD₂ hLe hkr⟩
+    have hLeDone : LabelLe [⟨ts, done⟩] [⟨ts, done⟩] :=
+      labelLe_cons (fun _ _ h => h)
+        (fun j _ _ hj => by cases j <;> simp [lookupL, listGet?] at hj)
+    exact copyWidenTFAux_wp cfg _ _ body (i64 :: G) [ts]
+      (baseOffEnvWf_push hBenvWf i64 none fun _ _ h => by cases h) hwf.1
+      (fun r m_out => ∃ m', (Eq m' ⋆ region p size) m_out ∧ Q r m')
+      (fun g cs xs m_out => (X g cs xs ⋆ region p size) m_out)
+      (⟨i64, p⟩ :: vs) [⟨ts, done⟩] [⟨ts, done⟩] (.cons hCtxV)
+      (by
+        rw [Array.push_eq_append]
+        exact ZeroPeel.constEnvMatch_push hC (t := i64) p none fun _ _ h => by cases h)
+      (baseOffEnvMatch_push hB (t := i64) p none fun _ _ h => by cases h)
+      (.cons .nil) (.cons .nil) hLeDone
+      (hwp.2 p bs hal hlen m_all hm done hdone₁)
+  | cenv, benv, .jnz c t e, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
     rw [denote_jnz_eq] at hwp
@@ -2148,11 +2179,11 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
     | none => rw [hc] at hwp; exact hwp
     | some vc =>
       rw [hc] at hwp; dsimp only [wp] at hwp ⊢
-      exact ⟨fun ht => copyWidenTFAux_wp cfg cenv benv t G D hBenvWf hwf.1.2 vs ls₁ ls₂
+      exact ⟨fun ht => copyWidenTFAux_wp cfg cenv benv t G D hBenvWf hwf.1.2 Q X vs ls₁ ls₂
           hCtxV hC hB hD₁ hD₂ hLe (hwp.1 ht),
-        fun he => copyWidenTFAux_wp cfg cenv benv e G D hBenvWf hwf.2 vs ls₁ ls₂
+        fun he => copyWidenTFAux_wp cfg cenv benv e G D hBenvWf hwf.2 Q X vs ls₁ ls₂
           hCtxV hC hB hD₁ hD₂ hLe (hwp.2 he)⟩
-  | _, _, .jump (ts := ts) j args, _, _, _, _, vs, ls₁, ls₂, _, _, _, _, _, hLe, m, hwp => by
+  | _, _, .jump (ts := ts) j args, _, _, _, _, _, _, vs, ls₁, ls₂, _, _, _, _, _, hLe, m, hwp => by
     dsimp only [copyWidenTFAux]
     rw [denote_jump_eq] at hwp ⊢
     cases hl₁ : lookupL ls₁ ts j with
@@ -2165,10 +2196,10 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
         rw [hda] at hwp
         obtain ⟨l₂, hl₂, himp⟩ := hLe j ts l₁ hl₁
         rw [hl₂]; exact himp _ _ hwp
-  | _, _, .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
-  | _, _, .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
-  | _, _, .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
-  | cenv, benv, .group (sig := sig) bs k, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | _, _, .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
+  | _, _, .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
+  | _, _, .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => hwp
+  | cenv, benv, .group (sig := sig) bs k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_group_eq, Bool.and_eq_true] at hwf
     have hG := ctx_diagV_of_vs (vs := vs)
@@ -2196,10 +2227,10 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
       have hCl₁ : Closed Γ Q X (bodies₁ L₂) L₂ := by
         rw [closed_iff]; intro ts' i xs m' hbi
         exact (closed_iff Γ Q X (bodies₂ L₂) L₂).mp (lfp_closed hG hD2 hWfB₂) i xs m'
-          (copyWidenBsAux_wp cfg cenv benv bs G (pushTypes sig D) hBenvWf hwf.1 vs
+          (copyWidenBsAux_wp cfg cenv benv bs G (pushTypes sig D) hBenvWf hwf.1 Q X vs
             (pushTup L₂ ls₁) (pushTup L₂ ls₂) hCtxV hC hB (CtxTypes_pushTup L₂ hD₁)
             (CtxTypes_pushTup L₂ hD₂) (labelLe_pushTup L₂ hLe) i xs m' hbi)
-      exact copyWidenTFAux_wp cfg cenv benv k G (pushTypes sig D) hBenvWf hwf.2 vs
+      exact copyWidenTFAux_wp cfg cenv benv k G (pushTypes sig D) hBenvWf hwf.2 Q X vs
         (pushTup L₁ ls₁) (pushTup L₂ ls₂) hCtxV hC hB (CtxTypes_pushTup L₁ hD₁)
         (CtxTypes_pushTup L₂ hD₂)
         (labelLe_pushTup2 (fun i xs m' h => lfp_le hCl₁ i xs m' h) hLe) hwp
@@ -2243,31 +2274,31 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
                     exact ZeroPeel.trySmallConstFillSingle_wp hCtxV hD₂ hC hGrpWf hs hGroupStep
                   | none => exact hGroupStep
 
-private theorem copyWidenBsAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List Ty}
-    {Q : Post rs} {X : XPost} :
+private theorem copyWidenBsAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List Ty} :
     ∀ (cenv : ZeroPeel.ConstEnv) (benv : BaseOffEnv)
       {sig : List (List Ty)} (bs : TBlocks rs sig) (G : List Ty) (D : List (List Ty)),
       BaseOffEnvWf G benv → bs.wfCheck G D = true →
-      ∀ (vs : List ((t : Ty) × Val t)) (ls₁ ls₂ : List ((ts : List Ty) × Cont ts)),
+      ∀ (Q : Post rs) (X : XPost)
+        (vs : List ((t : Ty) × Val t)) (ls₁ ls₂ : List ((ts : List Ty) × Cont ts)),
         CtxTypes G vs → ZeroPeel.ConstEnvMatch vs cenv → BaseOffEnvMatch vs benv →
         CtxTypes D ls₁ → CtxTypes D ls₂ → LabelLe ls₁ ls₂ →
         ∀ {ts : List Ty} (i : Member ts sig) (xs : Tup Val ts) (m : Mem 64),
           wp Γ Q X ((denoteB Val Cont bs vs ls₁).get i xs) m →
           wp Γ Q X ((denoteB Val Cont (copyWidenBsAux cfg cenv benv bs) vs ls₂).get i xs) m
-  | _, _, _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, i, _, _, _ => nomatch i
-  | cenv, benv, ts :: _, .cons b bs, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | _, _, _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, i, _, _, _ => nomatch i
+  | cenv, benv, ts :: _, .cons b bs, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, _, .here, xs, m, hwp => by
     rw [wfCheckB_cons_eq, Bool.and_eq_true] at hwf
     dsimp only [copyWidenBsAux]; rw [denoteB_cons_eq]; rw [denoteB_cons_eq] at hwp
     exact copyWidenTFAux_wp cfg _ _ b (pushTypes ts G) D (baseOffEnvWf_push_nones hBenvWf ts) hwf.1
-      (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
+      Q X (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
       (ZeroPeel.constEnvMatch_push_nones hC xs) (baseOffEnvMatch_push_nones hB xs)
       hD₁ hD₂ hLe hwp
-  | cenv, benv, _ :: _, .cons b bs, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+  | cenv, benv, _ :: _, .cons b bs, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, _, .there i, xs, m, hwp => by
     rw [wfCheckB_cons_eq, Bool.and_eq_true] at hwf
     dsimp only [copyWidenBsAux]; rw [denoteB_cons_eq]; rw [denoteB_cons_eq] at hwp
-    exact copyWidenBsAux_wp cfg cenv benv bs G D hBenvWf hwf.2 vs ls₁ ls₂
+    exact copyWidenBsAux_wp cfg cenv benv bs G D hBenvWf hwf.2 Q X vs ls₁ ls₂
       hCtxV hC hB hD₁ hD₂ hLe i xs m hwp
 end
 
@@ -2278,7 +2309,7 @@ private theorem copyWidenTF_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List Ty}
     (hCtxV : CtxTypes G vs) (hD₁ : CtxTypes D ls₁) (hD₂ : CtxTypes D ls₂) (hLe : LabelLe ls₁ ls₂)
     {m : Mem 64} (hwp : wp Γ Q X (denote Val Cont tf vs ls₁) m) :
     wp Γ Q X (denote Val Cont (copyWidenTF cfg tf) vs ls₂) m :=
-  copyWidenTFAux_wp cfg #[] #[] tf G D baseOffEnvWf_empty hwf vs ls₁ ls₂
+  copyWidenTFAux_wp cfg #[] #[] tf G D baseOffEnvWf_empty hwf Q X vs ls₁ ls₂
     hCtxV ZeroPeel.constEnvMatch_empty baseOffEnvMatch_empty hD₁ hD₂ hLe hwp
 
 end CopyWiden

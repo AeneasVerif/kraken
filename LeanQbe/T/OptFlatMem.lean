@@ -61,6 +61,10 @@ def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
   | .call _ bs _ k | .callTable _ bs _ _ k =>
     let (_, r, kt) := analyzeMemFlat (next + bs.length) nl baseOff [] k
     (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
+  | .stackalloc _ _ ts body k =>
+    let (_, _, ktb) := analyzeMemFlat (next + 1) 1 baseOff [] body
+    let (_, r, ktk) := analyzeMemFlat (next + ts.length) nl baseOff [] k
+    (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node2 ktb ktk)
   | .jnz _ t e =>
     let (st, rt, ktt) := analyzeMemFlat next nl baseOff immCache t
     let (se, re, kte) := analyzeMemFlat next nl baseOff immCache e
@@ -193,6 +197,15 @@ def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffM
     .callTable tbl bs idxOut outs
       (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff []
         (mstNode1 (mstBody mst)) k inEnv')
+  | .stackalloc size align ts body k, inEnv =>
+    let bodyMst := mstBody mst
+    let inEnvB := inEnv.insert inDepth ⟨i64, MVal.fresh outDepth inDepth⟩
+    let inEnvK := insertFreshWith (fun _ inD outD => MVal.fresh outD inD)
+      inDepth outDepth ts inEnv
+    .stackalloc size align ts
+      (memLoadSweepFlat (inDepth + 1) (outDepth + 1) baseOff [] (mstNode2L bodyMst) body inEnvB)
+      (memLoadSweepFlat (inDepth + ts.length) (outDepth + ts.length) baseOff []
+        (mstNode2R bodyMst) k inEnvK)
   | .jnz c t e, inEnv =>
     let sc := applySeed cache mst
     let mc := resolveMVal inDepth inEnv c
@@ -260,6 +273,7 @@ mutual
 def hasDivRem {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeIsDivRem op.code || hasDivRem k
   | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => hasDivRem k
+  | .stackalloc _ _ _ body k => hasDivRem body || hasDivRem k
   | .jnz _ t e => hasDivRem t || hasDivRem e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group bodies k => hasDivRemB bodies || hasDivRem k

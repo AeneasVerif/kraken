@@ -627,6 +627,10 @@ private theorem layoutFrameSpec (S : LayoutHostSpec T ops) :
     have hrel_true := hl.hrel _ (List.mem_of_getElem? hget_c)
     rw [hnot_rel] at hrel_true
     cases hrel_true
+  spOff_spec hfn h1 h2 :=
+    S.lift_fallsTo (S.labelClean.spOff _ _ _ hfn)
+      (fun _ _ _ => T.frameSpec.spec.spOff_spec hfn h1 h2)
+  spFrame_aligned := T.frameSpec.spec.spFrame_aligned
 
 @[reducible] private def layoutFrameTarget (S : LayoutHostSpec T ops) :
     FrameTarget (layoutMach T ops S.padDir) T.frame T.gpr.condReads where

@@ -129,6 +129,12 @@ partial def spliceTFlat (rsE : Lean.Expr) {rs : List Ty} : TFlat rs → Except S
     let kE ← spliceTFlat rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callTable)
       #[rsE, tblE, asE, bsE, idxE, argsE, kE]
+  | .stackalloc size align ts body k => do
+    let tsE := listLit tyConst (ts.map tyExpr0)
+    let bodyE ← spliceTFlat rsE body
+    let kE ← spliceTFlat rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.stackalloc)
+      #[rsE, mkNatLit size, mkNatLit align, tsE, bodyE, kE]
   | .jnz c t e => do
     let cE := spliceArgK boolTyExpr c
     let tE ← spliceTFlat rsE t
@@ -179,6 +185,7 @@ partial def collectCallsTFlat {rs : List Ty} : TFlat rs → List String
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => collectCallsTFlat k
   | .call f _ _ k => f :: collectCallsTFlat k
   | .callTable tbl _ _ _ k => tbl.targets ++ collectCallsTFlat k
+  | .stackalloc _ _ _ body k => collectCallsTFlat body ++ collectCallsTFlat k
   | .jnz _ t e => collectCallsTFlat t ++ collectCallsTFlat e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => []
   | .group bodies k => collectCallsTBlocks bodies ++ collectCallsTFlat k

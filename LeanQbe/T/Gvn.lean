@@ -261,6 +261,10 @@ def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | .callTable ctbl (bs := bs) idx args k =>
     .callTable ctbl idx.gout (tupGOut args) fun xs =>
       gvn (next + bs.length) tbl (k (freshGVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => gvn (next + 1) tbl (body (p, next) d))
+      (fun xs => gvn (next + ts.length) tbl (k (freshGVals ts xs next)))
   | .jnz c t e =>
     .jnz c.gout (gvn next tbl t) (gvn next tbl e)
   | .jump j args => .jump j (tupGOut args)

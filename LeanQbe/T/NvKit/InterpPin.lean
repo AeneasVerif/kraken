@@ -493,6 +493,7 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
           | none => none
         | none => none
       | _, _ => none
+    | .stackalloc _ _ _ _ _ => none
     | .jnz c t e =>
       match slabEvalArg vs c with
       | some true => interp tbl fuel ls vs t s
@@ -872,6 +873,7 @@ theorem interp_wp_sound {Γ : Env} {tbl : List TFlatFn}
                   calleeTf s s1 rets m .nil hSrel hwp_c hc
                 exact ih fuel hlt Q X ls_i ls_d (pushTup rets vs) k s1 s' res m1 hFrel' hrel1
                   (hP rets m1 hPrets) hrun
+      | stackalloc _ _ _ _ _ => cases hrun
       | jnz c t e =>
         dsimp only [denote] at hwp
         cases hc : denoteArg vs c with
@@ -1255,6 +1257,7 @@ theorem interp_wp_complete {tbl : List TFlatFn} {Γ : Env}
                     fun _ _ _ _ hX => hX⟩
                   subst hr
                   exact ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s1 s' res m1 hFrel' hm1 hrun hQ
+      | stackalloc _ _ _ _ _ => cases hrun
       | jnz c t e =>
         dsimp only [interp] at hrun
         cases hc : slabEvalArg vs c with

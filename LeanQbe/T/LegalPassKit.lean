@@ -94,6 +94,13 @@ theorem TFlat.supportsSourceTables_callTable {target : LegalTarget} {rs : List T
         k.supportsSourceTables target = true := by
   simp [TFlat.supportsSourceTables, Bool.and_assoc, and_assoc]
 
+theorem TFlat.supportsSource_stackalloc {target : LegalTarget} {rs : List Ty}
+    {size align : Nat} {ts : List Ty} {body k : TFlat rs} :
+    (TFlat.stackalloc size align ts body k).supportsSource target = true ↔
+      ts.all target.supportsTy = true ∧ body.supportsSource target = true ∧
+        k.supportsSource target = true := by
+  simp [TFlat.supportsSource, Bool.and_assoc]
+
 theorem TFlat.supportsSource_jnz {target : LegalTarget} {rs : List Ty}
     {c : Arg K .bool} {t e : TFlat rs} :
     (TFlat.jnz c t e).supportsSource target = true ↔
@@ -149,6 +156,15 @@ theorem toTFlat_supportsSourceTables_callTable {target : LegalTarget} {rs : List
       (32 ∈ target.bitWidths ∧ as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl).supportsSourceTables target = true :=
   TFlat.supportsSourceTables_callTable
+
+theorem toTFlat_supportsSource_stackalloc {target : LegalTarget} {rs ts : List Ty}
+    {size align : Nat} {body : K i64 → KL ts → Expr K KL rs}
+    {k : Tup K ts → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.stackalloc size align (ts := ts) body k) nv nl).supportsSource target = true ↔
+      ts.all target.supportsTy = true ∧
+        (toTFlat (body nv 0) (nv + 1) 1).supportsSource target = true ∧
+        (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target = true :=
+  TFlat.supportsSource_stackalloc
 
 theorem toTFlat_supportsSource_jnz {target : LegalTarget} {rs : List Ty}
     {c : Arg K .bool} {t e : Expr K KL rs} {nv nl : Nat} :

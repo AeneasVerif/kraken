@@ -107,6 +107,17 @@ private theorem validateDupPlanFlat_both {rs : List Ty} :
         exact ih (outVD' := 0) (outLD' := 0) _ (CtxTypes.push (Tup.units bs) hΓ)
           (trieCtxMatch_insertTupEnv hmV _) hlr hk
       | leaf | node2 _ _ | group _ _ _ => rfl,
+    fun plan _ _ ts body k hΓ _ hmV hlr hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [validateDupPlanFlat, validatePlan]
+        rw [ihb (outVD' := 0) (outLD' := 0) pb (.cons hΓ) (.cons .nil) (hmV.cons i64 ())
+            ⟨.cons .nil, TrieCtxMatch.empty.cons ts (true : BoolL ts)⟩ hb,
+          ihk (outVD' := 0) (outLD' := 0) pk (CtxTypes.push (Tup.units ts) hΓ)
+            (trieCtxMatch_insertTupEnv hmV _) hlr hk]
+      | leaf | node1 _ | group _ _ _ => rfl,
     fun plan c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       obtain ⟨_, hc'⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hc)
@@ -296,6 +307,24 @@ private theorem rewriteDupFlat_both {rs : List Ty} :
         rw [mkFreshVar_eq_toArgTup] at hfresh
         exact ih _ (ctxTypes_pushTup_rev _ hΓ) hfresh hmL hk
       | leaf | node2 _ _ | group _ _ _ => rfl,
+    @fun _ Δ _ _ inVD outVD _ _ inVE _ plan size align ts body k hΓ _ hmV hmL hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [rewriteExpr, rewriteDupFlat, toTFlat]
+        have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV ts outVD
+        rw [mkFreshVar_eq_toArgTup] at hfresh
+        have hmL' : TrieRelMatch (f₁ := PlanLFlat rs) (f₂ := DupL K KL rs)
+            (fun ts => DupLFlatMatch (rs := rs) (ts := ts)) 1
+            (Trie.empty.insert 0 ⟨ts, (PlanLFlat.keep 0 : PlanLFlat rs ts)⟩)
+            ([⟨ts, (DupL.keep 0 : DupL K KL rs ts)⟩] : List ((ts : List Ty) × DupL K KL rs ts)) :=
+          (TrieRelMatch.empty (R := fun ts => DupLFlatMatch (rs := rs) (ts := ts))).cons
+            (show DupLFlatMatch (rs := rs) (PlanLFlat.keep 0) (DupL.keep 0) from rfl)
+        rw [ihb (outVD' := outVD + 1) (outLD' := 1) pb (.cons hΓ) (.cons .nil)
+            (hmV.cons i64 (Arg.var outVD)) hmL' hb,
+          ihk (outVD' := outVD + ts.length) pk (ctxTypes_pushTup_rev _ hΓ) hfresh hmL hk]
+      | leaf | node1 _ | group _ _ _ => rfl,
     fun plan c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc]; dsimp only
@@ -503,6 +532,17 @@ private theorem validateSpecPlanFlat_both {rs : List Ty} :
         exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
           (trieCtxMatch_insertTupEnv hmV _) hlr hk
       | leaf | node2 _ _ | group _ _ _ => rfl,
+    fun plan _ _ ts body k hΓ _ hmV hlr hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [validateSpecPlanFlat, validateSpecPlan]
+        rw [ihb (outVD' := 0) (outLD' := 0) pb (.cons hΓ) (.cons .nil) (hmV.cons i64 (Arg.var ()))
+            ⟨.cons .nil, TrieCtxMatch.empty.cons ts (SpecL.keep () : SpecValidL ts)⟩ hb,
+          ihk (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
+            (trieCtxMatch_insertTupEnv hmV _) hlr hk]
+      | leaf | node1 _ | group _ _ _ => rfl,
     fun plan c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote]
@@ -770,6 +810,20 @@ private theorem rewriteSpecFlat_both {rs : List Ty} :
           (ih (outVD' := outVD + bs.length) (outLD' := outLD) pk
             (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | leaf | node2 _ _ | group _ _ _ => rfl,
+    @fun _ Δ _ _ inVD outVD _ outLD inVE _ plan size align ts body k hΓ _ hmV hlr hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [rewriteSpecExpr, rewriteSpecFlat, toTFlat]
+        have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV ts outVD
+        rw [mkFreshVar_eq_toArgTup] at hfresh
+        rw [ihb (outVD' := outVD + 1) (outLD' := 1) pb (.cons hΓ) (.cons .nil)
+            (hmV.cons i64 (Arg.var outVD))
+            ⟨.cons .nil, TrieCtxMatch.empty.cons ts (SpecL.keep 0)⟩ hb,
+          ihk (outVD' := outVD + ts.length) (outLD' := outLD) pk
+            (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk]
+      | leaf | node1 _ | group _ _ _ => rfl,
     fun plan c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc]; dsimp only

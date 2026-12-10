@@ -115,6 +115,10 @@ private theorem Expr.checkCallsOk_mono {a b : List SigEntry} (hsub : ∀ x ∈ a
       simp only [Expr.checkCallsOk, Bool.and_eq_true, List.all_eq_true] at h ⊢
       exact ⟨fun f hf => any_sigBeq_mono hsub (h.1 f hf),
         Expr.checkCallsOk_mono hsub (k (Tup.units _)) h.2⟩
+  | .stackalloc _ _ (ts := ts) body k, h => by
+      simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+      exact ⟨Expr.checkCallsOk_mono hsub (body () ()) h.1,
+        Expr.checkCallsOk_mono hsub (k (Tup.units ts)) h.2⟩
   | .jnz _ t e, h => by
       simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
       exact ⟨Expr.checkCallsOk_mono hsub t h.1, Expr.checkCallsOk_mono hsub e h.2⟩

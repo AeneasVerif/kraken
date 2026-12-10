@@ -79,6 +79,12 @@ def validateDupPlanFlat {rs : List Ty} (plan : TailDup.DupPlan)
       validateKeptBlocksFlat acts pbs inLD' (insertTupEnv inLD inLE lsYes) bodies &&
       validateDupPlanFlat pk inLD' (insertTupEnv inLD inLE lsYes) k
     | _ => false
+  | .stackalloc _ _ ts body k =>
+    match plan with
+    | .node2 pb pk =>
+      validateDupPlanFlat pb 1 (Trie.empty.insert 0 ⟨ts, true⟩) body &&
+      validateDupPlanFlat pk inLD inLE k
+    | _ => false
 termination_by structural plan
 
 /-- Validate every `.dup` block under `lsNo` matching `TailDup.validateDupBlocks`. -/
@@ -224,6 +230,16 @@ def rewriteDupFlat {rs : List Ty} (plan : TailDup.DupPlan)
         let inLEDup := insertTupEnv inLD inLE lsDup
         rewriteDupFlat pk inVD inVE inLD' inLEDup outVD outLD k
     | _ => .hlt
+  | .stackalloc size align ts body k =>
+    match plan with
+    | .node2 pb pk =>
+      .stackalloc size align ts
+        (rewriteDupFlat pb (inVD + 1) (inVE.insert inVD ⟨i64, .var outVD⟩)
+          1 (Trie.empty.insert 0 ⟨ts, .keep 0⟩) (outVD + 1) 1 body)
+        (rewriteDupFlat pk (inVD + ts.length)
+          (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
+          inLD inLE (outVD + ts.length) outLD k)
+    | _ => .hlt
 termination_by structural plan
 
 /-- Native `TFlat` mirror of `TailDup.buildDupLabels`, structurally recursive on `pbs`. -/
@@ -359,6 +375,14 @@ def validateSpecPlanFlat {rs : List Ty} (plan : TailDup.SpecPlan)
       let inLE' := insertTupEnv inLD inLE ls
       validateSpecBlocksFlat acts pbs inVD inVE inLD' inLE' bodies &&
       validateSpecPlanFlat pk inVD inVE inLD' inLE' k
+    | _ => false
+  | .stackalloc _ _ ts body k =>
+    match plan with
+    | .node2 pb pk =>
+      validateSpecPlanFlat pb (inVD + 1) (inVE.insert inVD ⟨i64, .var ()⟩)
+        1 (Trie.empty.insert 0 ⟨ts, .keep ()⟩) body &&
+      validateSpecPlanFlat pk (inVD + ts.length)
+        (insertTupEnv inVD inVE (toArgTup (Tup.units ts))) inLD inLE k
     | _ => false
 termination_by structural plan
 
@@ -530,6 +554,16 @@ def rewriteSpecFlat {rs : List Ty} (plan : TailDup.SpecPlan)
     | .leaf => .exit f (idxArgs outVD (flattenArgs (resolveEnvArgs inVD inVE args)))
     | _ => .hlt
   | .hlt => .hlt
+  | .stackalloc size align ts body k =>
+    match plan with
+    | .node2 pb pk =>
+      .stackalloc size align ts
+        (rewriteSpecFlat pb (inVD + 1) (inVE.insert inVD ⟨i64, .var outVD⟩)
+          1 (Trie.empty.insert 0 ⟨ts, .keep 0⟩) (outVD + 1) 1 body)
+        (rewriteSpecFlat pk (inVD + ts.length)
+          (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
+          inLD inLE (outVD + ts.length) outLD k)
+    | _ => .hlt
   | .group (sig := sig) bodies k =>
     match plan with
     | .group acts pbs pk =>
@@ -861,7 +895,7 @@ def rewriteCTInlineFlat {rs : List Ty}
       | some rargs => .exit f (idxArgs outVD rargs)
       | none => .hlt
     | _ => .hlt
-  | .hlt | .group _ _ => .hlt
+  | .hlt | .group _ _ | .stackalloc _ _ _ _ _ => .hlt
 termination_by structural plan
 
 /-- Build validation-time `ValidLFlat` targets matching `CondThreadOpt.validTargets`. -/
@@ -990,6 +1024,14 @@ def validateCTPlanFlat {rs : List Ty} (plan : CTPlan)
       let inLEBody := insertTupEnv inLD inLE lsBody
       validateCTBlocksFlat acts pbs inVD inVE inLD' inLEBody bodies &&
       validateCTPlanFlat pk inVD inVE inLD' inLEBody k
+    | _ => false
+  | .stackalloc _ _ ts body k =>
+    match plan with
+    | .node2 pb pk =>
+      validateCTPlanFlat pb (inVD + 1) (inVE.insert inVD ⟨i64, .var (some ())⟩)
+        1 (Trie.empty.insert 0 ⟨ts, ⟨.keep (), fun _ => false⟩⟩) body &&
+      validateCTPlanFlat pk (inVD + ts.length)
+        (insertTupEnv inVD inVE (toOptArgTup (Tup.units ts))) inLD inLE k
     | _ => false
 termination_by structural plan
 
@@ -1278,6 +1320,16 @@ def rewriteCTFlat {rs : List Ty} (plan : CTPlan)
       .group
         (rewriteCTBlocksFlat acts pbs inVD inVE inLD' inLEBody outVD outLD' bodies lsNoInl)
         (rewriteCTFlat pk inVD inVE inLD' inLEBody outVD outLD' k)
+    | _ => .hlt
+  | .stackalloc size align ts body k =>
+    match plan with
+    | .node2 pb pk =>
+      .stackalloc size align ts
+        (rewriteCTFlat pb (inVD + 1) (inVE.insert inVD ⟨i64, .var (some outVD)⟩)
+          1 (Trie.empty.insert 0 ⟨ts, CTLabelFlat.noInline (.keep 0)⟩) (outVD + 1) 1 body)
+        (rewriteCTFlat pk (inVD + ts.length)
+          (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD ts inVE)
+          inLD inLE (outVD + ts.length) outLD k)
     | _ => .hlt
 termination_by structural plan
 end

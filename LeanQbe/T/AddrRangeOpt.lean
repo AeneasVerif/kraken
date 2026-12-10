@@ -97,6 +97,10 @@ same-depth address reassociation runs in loop-free functions too. -/
   | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
     let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
     (.node1 false tk, wk, ak)
+  | .stackalloc _ _ _ body k =>
+    let (tb, wb, ab) := buildLoopTreeAux inLoop body allAdd64
+    let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
+    (.node2 tb tk, wb || wk, ab || ak)
   | .jnz _ t e =>
     let (tt, wt, at_) := buildLoopTreeAux inLoop t allAdd64
     let (te, we, ae) := buildLoopTreeAux inLoop e allAdd64
@@ -402,6 +406,13 @@ mutual
     let (uid', env') := planInsertFresh curD bs.length inD uid env
     let (tk, uid'', tbl') := collectDispSites curD kPlan k (inD + bs.length) uid' env' tbl
     (.node1 none tk, uid'', tbl')
+  | plan, .stackalloc _ _ ts body k, inD, uid, env, tbl =>
+    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
+    let (sb, uid1, tbl1) :=
+      collectDispSites curD pb body (inD + 1) (uid + 1) (env.insert inD ⟨uid, curD, none⟩) tbl
+    let (uid2, env2) := planInsertFresh curD ts.length inD uid1 env
+    let (sk, uid3, tbl2) := collectDispSites curD pk k (inD + ts.length) uid2 env2 tbl1
+    (.node2 sb sk, uid3, tbl2)
   | plan, .jnz _ t e, inD, uid, env, tbl =>
     let (pt, pe) := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
     let (st, uid1, tbl1) := collectDispSites curD pt t inD uid env tbl
@@ -1077,6 +1088,14 @@ under an untrusted `LoopTree`. -/
     .callTable tbl bs (idxArg outDepth idx') (idxArgs outDepth args')
       (addrRangeSweepFlat curD (next + bs.length) plan.step1 k
         (inDepth + bs.length) (insertTupEnv inDepth inEnv wrapped) (outDepth + bs.length) sameDepth)
+  | .stackalloc size align ts body k =>
+    let (pb, pk) := plan.step2
+    let inEnvB := inEnv.insert inDepth ⟨i64, ARVal.fresh outDepth next curD⟩
+    let wrapped := freshARVals curD ts (Tup.levels ts outDepth) next
+    .stackalloc size align ts
+      (addrRangeSweepFlat curD (next + 1) pb body (inDepth + 1) inEnvB (outDepth + 1) sameDepth)
+      (addrRangeSweepFlat curD (next + ts.length) pk k
+        (inDepth + ts.length) (insertTupEnv inDepth inEnv wrapped) (outDepth + ts.length) sameDepth)
   | .jnz c t e =>
     let (pt, pe) := plan.step2
     match (resolveEnvArg inDepth inEnv c).arOut with

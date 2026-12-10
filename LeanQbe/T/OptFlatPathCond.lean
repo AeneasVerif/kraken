@@ -140,7 +140,7 @@ def rewriteCrossTailFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVa
     | some rargs => .exit f (idxArgs outD rargs)
     | none => .hlt
   | .hlt => .hlt
-  | .group _ _ => .hlt
+  | .group _ _ | .stackalloc _ _ _ _ _ => .hlt
 
 /-- Block-list companion of `rewriteCrossTailFlat`. -/
 def rewriteCrossTailFlatB {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVal (CTOptV K) t))
@@ -266,6 +266,14 @@ def rewriteCrossPlanFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVa
           (insertTupEnv inD inE (freshOptPVals bs (Tup.levels bs outD) outD))
           inLD inLE inLE_tgt (outD + bs.length) outLD facts pk k)
     | _, _ => .hlt
+  | .node2 pb pk, .stackalloc size align ts body k =>
+    .stackalloc size align ts
+      (rewriteCrossPlanFlat (inD + 1) (inE.insert inD ⟨i64, PVal.fresh i64 (some outD) outD⟩)
+        1 (Trie.empty.insert 0 ⟨ts, ⟨⟨0, outD, []⟩, none⟩⟩)
+        (Trie.empty.insert 0 ⟨ts, ⟨0, outD, []⟩⟩) (outD + 1) 1 facts pb body)
+      (rewriteCrossPlanFlat (inD + ts.length)
+        (insertTupEnv inD inE (freshOptPVals ts (Tup.levels ts outD) outD))
+        inLD inLE inLE_tgt (outD + ts.length) outLD facts pk k)
   | .node2 pt pe, .jnz c t e =>
     let cw := resolveEnvArg inD inE c (fun _ => .imm default)
     match resolveBool? facts cw with

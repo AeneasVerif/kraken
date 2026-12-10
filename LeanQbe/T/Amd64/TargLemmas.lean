@@ -90,6 +90,7 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
   preCallVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
   roAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
+  spOff _ rd off h l := by cases h; exact x64SpOff_noLab rd off l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
   postPair_label_mem := x64LayoutDirs_label_mem_or_syn

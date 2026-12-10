@@ -33,13 +33,11 @@ namespace ZeroPeel
 
 export TFlatShiftKit (denoteArgs_nil_eq denoteArgs_cons_eq
   wfCheck_let_eq wfCheck_roAddr_eq wfCheck_load_eq wfCheck_store_eq wfCheck_call_eq
-  wfCheck_callTable_eq
-  wfCheck_jnz_eq
+  wfCheck_callTable_eq wfCheck_stackalloc_eq wfCheck_jnz_eq
   wfCheck_group_eq wfCheckB_cons_eq wfCheck_jump_eq wfCheck_ret_eq wfCheck_exit_eq
   wfCheck_hlt_eq wfCheckB_nil_eq
   denote_let_eq denote_roAddr_eq denote_load_eq denote_store_eq denote_call_eq
-  denote_callTable_eq
-  denote_jnz_eq
+  denote_callTable_eq denote_stackalloc_eq denote_jnz_eq
   denote_group_eq denoteB_cons_eq denote_jump_eq denote_ret_eq denote_exit_eq
   denote_hlt_eq denoteB_nil_eq
   pushTypes_nil_eq pushTypes_cons_eq pushTup_nil_eq pushTup_cons_eq
@@ -217,6 +215,15 @@ public theorem wfCheck_inlineJump0 {rs : List Ty} {ts0 : List Ty} {G : List Ty}
     have hrec := wfCheck_inlineJump0 hbody k (GLocal := pushTypes bs GLocal) hg
       (by rw [← pushTypes_append]; exact hk.2)
     rw [← pushTypes_append, pushTypes_length] at hrec; exact hrec
+  | .stackalloc size align ts b k, GLocal, hg, hk => by
+    dsimp only [hasGroup] at hg
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at hk
+    dsimp only [inlineJump0]
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true]
+    refine ⟨hk.1, ?_⟩
+    have hrec := wfCheck_inlineJump0 hbody k (GLocal := pushTypes ts GLocal) hg
+      (by rw [← pushTypes_append]; exact hk.2)
+    rw [← pushTypes_append, pushTypes_length] at hrec; exact hrec
   | .jnz c t e, GLocal, hg, hk => by
     dsimp only [hasGroup] at hg; rw [Bool.or_eq_false_iff] at hg
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hk
@@ -353,6 +360,20 @@ public theorem inlineJump0_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : X
           (by rw [← pushTypes_append]; exact hk.2)
           (by rw [← pushTup_append]; exact hP res m' hres)
         rw [pushTypes_length, ← pushTup_append] at hrec; exact hrec
+  | .stackalloc size align ts b k, GLocal, vsLocal, m, hvLoc, hg, hk, hwp => by
+    dsimp only [hasGroup] at hg
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at hk
+    rw [denote_stackalloc_eq] at hwp
+    dsimp only [inlineJump0]
+    rw [denote_stackalloc_eq]
+    dsimp only [wp] at hwp ⊢
+    refine ⟨hwp.1, fun p bs hal hlen m_all hsep done hd₂ =>
+      hwp.2 p bs hal hlen m_all hsep done fun res m_out ⟨m', hm', hkr⟩ =>
+        hd₂ res m_out ⟨m', hm', ?_⟩⟩
+    have hrec := inlineJump0_wp hvs hls hUnroll k (GLocal := pushTypes ts GLocal)
+      (vsLocal := pushTup res vsLocal) (CtxTypes.push res hvLoc) hg
+      (by rw [← pushTypes_append]; exact hk.2) (by rw [← pushTup_append]; exact hkr)
+    rw [pushTypes_length, ← pushTup_append] at hrec; exact hrec
   | .jnz c t e, GLocal, vsLocal, m, hvLoc, hg, hk, hwp => by
     dsimp only [hasGroup] at hg; rw [Bool.or_eq_false_iff] at hg
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hk
@@ -1127,6 +1148,12 @@ public theorem wfCheck_inlineJumpTarget {rs : List Ty} (nextBody : TFlat rs) (iv
     have hk := wfCheck_inlineJumpTarget nextBody ivTy hNext k (pushTypes bs GLocal) DPre
       (by rw [← pushTypes_append]; exact h.2)
     rwa [← pushTypes_append, pushTypes_length] at hk
+  | .stackalloc _ _ ts _ k, GLocal, DPre, h => by
+    dsimp only [inlineJumpTarget]; rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at h ⊢
+    refine ⟨h.1, ?_⟩
+    have hk := wfCheck_inlineJumpTarget nextBody ivTy hNext k (pushTypes ts GLocal) DPre
+      (by rw [← pushTypes_append]; exact h.2)
+    rwa [← pushTypes_append, pushTypes_length] at hk
   | .jnz c t e, GLocal, DPre, h => by
     dsimp only [inlineJumpTarget]
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h ⊢
@@ -1192,7 +1219,7 @@ public theorem wfCheck_stripJnzTrue {rs : List Ty} :
     dsimp only [stripJnzTrue]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     exact h.1.2
   | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
-  | .callTable _ _ _ _ _, _, _, h
+  | .callTable _ _ _ _ _, _, _, h | .stackalloc _ _ _ _ _, _, _, h
   | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
   | .hlt, _, _, h | .group _ _, _, _, h => h
 
@@ -1206,7 +1233,7 @@ public theorem wfCheck_stripJnzFalse {rs : List Ty} :
     dsimp only [stripJnzFalse]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     exact h.2
   | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
-  | .callTable _ _ _ _ _, _, _, h
+  | .callTable _ _ _ _ _, _, _, h | .stackalloc _ _ _ _ _, _, _, h
   | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
   | .hlt, _, _, h | .group _ _, _, _, h => h
 
@@ -1364,6 +1391,9 @@ public theorem callsOk_inlineJumpTarget {allowed : List SigEntry} {exits : List 
   | targetL, d, .callTable _ bs _ _ k, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
     exact ⟨h.1, callsOk_inlineJumpTarget nextBody ivTy hNext targetL (d + bs.length) k h.2⟩
+  | targetL, d, .stackalloc _ _ ts _ k, h => by
+    dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
+    exact ⟨h.1, callsOk_inlineJumpTarget nextBody ivTy hNext targetL (d + ts.length) k h.2⟩
   | targetL, d, .jnz _ t e, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢
     exact ⟨callsOk_inlineJumpTarget nextBody ivTy hNext targetL d t h.1,
@@ -1412,7 +1442,7 @@ public theorem callsOk_stripJnzTrue {allowed : List SigEntry} {exits : List Sym}
   | .jnz _ _ _, h => by
     dsimp only [stripJnzTrue]; simp only [PassFlatKit.callsOkTF_jnz] at h; exact h.1
   | .roAddr _ _, h | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _, h
-  | .callTable _ _ _ _ _, h
+  | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h
   | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h | .group _ _, h => h
 
 public theorem callsOk_stripJnzFalse {allowed : List SigEntry} {exits : List Sym}
@@ -1424,7 +1454,7 @@ public theorem callsOk_stripJnzFalse {allowed : List SigEntry} {exits : List Sym
   | .jnz _ _ _, h => by
     dsimp only [stripJnzFalse]; simp only [PassFlatKit.callsOkTF_jnz] at h; exact h.2
   | .roAddr _ _, h | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _, h
-  | .callTable _ _ _ _ _, h
+  | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h
   | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h | .group _ _, h => h
 
 public theorem callsOk_mkDoWhileBody {allowed : List SigEntry} {exits : List Sym}
@@ -1843,6 +1873,9 @@ public theorem wfCheck_unshiftLabelsTFlat {rs : List Ty} (G : List Ty) (ts0 : Li
   | .callTable _ _ _ _ k, hz => by
     unfold unshiftLabelsTFlat; rw [wfCheck_callTable_eq, wfCheck_callTable_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .stackalloc _ _ _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_stackalloc_eq, wfCheck_stackalloc_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .jnz _ t e, hz => by
     unfold unshiftLabelsTFlat; rw [wfCheck_jnz_eq, wfCheck_jnz_eq]
     have hzt : zpJumps DPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
@@ -1940,6 +1973,10 @@ public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type
       | some _ =>
         dsimp only; congr 1; funext res
         exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
+  | .stackalloc size align ts b k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_stackalloc_eq, denote_stackalloc_eq]
+    congr 1; funext res
+    exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
   | .jnz c t e, vs, lsPre, lsPost, hz => by
     unfold unshiftLabelsTFlat; rw [denote_jnz_eq, denote_jnz_eq]
     have hzt : zpJumps lsPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
@@ -2041,6 +2078,9 @@ public theorem callsOk_unshiftLabelsTFlat {allowed : List SigEntry} {exits : Lis
     exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
   | .callTable _ _ _ _ k, h => by
     unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
+    exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
+  | .stackalloc _ _ _ _ k, h => by
+    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
     exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
   | .jnz _ t e, h => by
     unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢

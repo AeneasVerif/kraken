@@ -1575,6 +1575,10 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     | .var v =>
       .callTable tbl (.var v) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
         fold (next + bs.length) (k (freshFVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => fold (next + 1) (body (FVal.fresh p next) d))
+      (fun xs => fold (next + ts.length) (k (freshFVals ts xs next)))
   | .jnz c t e =>
     match c.fout with
     | .imm true => fold next t

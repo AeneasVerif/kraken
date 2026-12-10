@@ -244,6 +244,10 @@ def tflatToExpr (rs : List Ty) : TFlat rs → Lean.Expr
     mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callTable)
       #[listTyToExpr rs, tblE, listTyToExpr as, listTyToExpr bs,
         argKToExpr i32 idx, tupArgKToExpr as args, tflatToExpr rs k]
+  | .stackalloc size align ts body k =>
+    mkApp6 (Lean.mkConst ``LeanQbe.T.TFlat.stackalloc) (listTyToExpr rs)
+      (mkNatLit size) (mkNatLit align) (listTyToExpr ts)
+      (tflatToExpr rs body) (tflatToExpr rs k)
   | .jnz c t e =>
     mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.jnz) (listTyToExpr rs) (argKToExpr .bool c)
       (tflatToExpr rs t) (tflatToExpr rs e)

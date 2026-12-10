@@ -1126,7 +1126,7 @@ private theorem tryNormSmallFillSingle_match8_neg {rs : List Ty}
     rw [dite_eq_right h32', dite_eq_right h64']
   · rintro w t1 ts' (rfl | rfl) <;> rfl
   · rintro w hw hNJ
-    have hNB : Nat.hasNotBit 128 k.ctorIdx := by
+    have hNB : Nat.hasNotBit 256 k.ctorIdx := by
       cases k with
       | @jump ts' j args => exact absurd rfl (hNJ ts' j args)
       | _ => dsimp only [TFlat.ctorIdx, Nat.hasNotBit]; exact Nat.ne_of_beq_eq_false rfl
@@ -1340,7 +1340,7 @@ private theorem unrollCountedSingle_match7_neg {rs : List Ty}
     rw [dite_eq_right h32', dite_eq_right h64']
   · rintro w t1 ts' (rfl | rfl) <;> rfl
   · rintro w hw hNJ
-    have hNB : Nat.hasNotBit 128 k.ctorIdx := by
+    have hNB : Nat.hasNotBit 256 k.ctorIdx := by
       cases k with
       | @jump ts' j args => exact absurd rfl (hNJ ts' j args)
       | _ => dsimp only [TFlat.ctorIdx, Nat.hasNotBit]; exact Nat.ne_of_beq_eq_false rfl

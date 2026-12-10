@@ -76,6 +76,10 @@ def liveVarsWith (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
   | .callTable _ (bs := bs) idx args k =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + bs.length) (k (Tup.levels bs b))
     (addArgKey idx (addArgKeys args s), .node1 kt)
+  | .stackalloc _ _ (ts := ts) body k =>
+    let (sb, ktb) := liveVarsWith dropLets dropLoads (b + 1) (body b ())
+    let (sk, ktk) := liveVarsWith dropLets dropLoads (b + ts.length) (k (Tup.levels ts b))
+    (trieUnion sb sk, .node2 ktb ktk)
   | .jnz c t e =>
     let (st, ktt) := liveVarsWith dropLets dropLoads b t
     let (se, kte) := liveVarsWith dropLets dropLoads b e
@@ -131,6 +135,13 @@ def dceSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' =>
       .callTable tbl (argSweep idx) (argsSweep args) (fun xs => dceSweep kt' (k (someTup bs xs)))
+    | _ => .hlt
+  | .stackalloc size align (ts := ts) body k =>
+    match kt with
+    | .node2 ktb ktk =>
+      .stackalloc size align
+        (fun p d => dceSweep ktb (body (some p) d))
+        (fun xs => dceSweep ktk (k (someTup ts xs)))
     | _ => .hlt
   | .jnz c t e =>
     match kt with

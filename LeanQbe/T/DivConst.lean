@@ -262,6 +262,10 @@ def divConst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     .call f (flattenArgs args) fun xs => divConst (k (toArgTup xs))
   | .callTable tbl idx args k =>
     .callTable tbl (flattenArg idx) (flattenArgs args) fun xs => divConst (k (toArgTup xs))
+  | .stackalloc size align body k =>
+    .stackalloc size align
+      (fun p d => divConst (body (.var p) d))
+      (fun xs => divConst (k (toArgTup xs)))
   | .jnz c t e => .jnz (flattenArg c) (divConst t) (divConst e)
   | .jump j args => .jump j (flattenArgs args)
   | .ret vs => .ret (flattenArgs vs)

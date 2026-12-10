@@ -1583,6 +1583,12 @@ theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry} {exit
   | callTable _ _ _ _ _ =>
     intro _
     trivial
+  | stackalloc _ _ _ _ ihb ihk =>
+    intro ⟨hb, hk⟩
+    dsimp only [legalExpr]
+    split
+    · exact ⟨ihb _ () () () hb, ihk _ (Tup.units _) hk⟩
+    · trivial
   | jnz _ _ _ iht ihe =>
     intro ⟨ht, he⟩
     dsimp only [legalExpr, Expr.callsOk]

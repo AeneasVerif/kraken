@@ -344,6 +344,7 @@ def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
   | .callTable _ (as := as) bs idx _ k =>
     as.length + argImmCost idx + 1 + size (dctx.pushDepth bs.length) k
+  | .stackalloc _ _ _ _ _ => 1
   | .jnz (.imm true) t _ => size dctx t
   | .jnz (.imm false) _ e => size dctx e
   | .jnz (.var _) t e => 1 + size dctx e + size dctx t
@@ -405,6 +406,7 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List Instr
       | none => .trap
     preArgs ++ preIdx ++ [callIns] ++
       emit (base + preArgs.length + preIdx.length + 1) (ctx.pushDepth bs.length) k
+  | .stackalloc _ _ _ _ _ => [.trap]
   | .jnz (.imm true) t _ => emit base ctx t
   | .jnz (.imm false) _ e => emit base ctx e
   | .jnz (.var i) t e =>

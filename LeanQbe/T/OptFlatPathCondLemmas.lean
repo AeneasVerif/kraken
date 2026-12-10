@@ -319,6 +319,7 @@ private abbrev pathCondSpec : SweepSim pathCondSweep where
   load_p _ _ _ _ _ := rfl
   call_p _ _ _ _ _ := rfl
   callTable_p _ _ _ _ _ _ := rfl
+  stackalloc_p _ _ _ _ _ _ := rfl
   group_p _ _ _ _ := rfl
   nil_p _ _ := rfl
   cons_p _ _ _ _ := rfl
@@ -546,6 +547,8 @@ private theorem validateCrossTailFlat_both {W : Ty → Type} {L : List Ty → Ty
         (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]
       exact ih (outVD' := _ + bs.length) (outLD' := 0) facts
         (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk,
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ => by
+      rw [validateCrossTailFlat.eq_def, denote.eq_def, validateCrossTail.eq_def],
     fun facts c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       rw [denote_jnz_some (denoteArg_eq_some_resolveEnvArg hΓ hmV c hc)]
@@ -633,6 +636,7 @@ private theorem validateCrossInlineHeadFlat_eq {W : Ty → Type} {L : List Ty �
       obtain ⟨hi, ha, _⟩ := wf_callTable hwf
       rw [denote_callTable_some (denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi)
         (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]; rfl
+    | stackalloc _ _ _ _ _ => rfl
     | jump j args =>
       obtain ⟨hj, ha⟩ := wf_jump hwf
       obtain ⟨_, _, _, hlk, _⟩ := TrieRelMatch.resolveLabel_rel hΔ hmL hj
@@ -735,6 +739,8 @@ private theorem rewriteCrossTailFlat_both {rs : List Ty} :
           exact congrArg (TFlat.callTable _ bs _ _)
             (ih (outVD' := _ + bs.length) facts (ctxTypes_pushTup_rev _ hΓ)
               (trieCtxMatch_insertTupEnv hmV _) hlr hk),
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ => by
+      rw [rewriteCrossTail.eq_def, denote.eq_def, rewriteCrossTailFlat.eq_def]; rfl,
     fun facts c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       rw [denote_jnz_some (denoteArg_eq_some_resolveEnvArg hΓ hmV c hc)]
@@ -847,6 +853,7 @@ private theorem rewriteCrossInlineHeadFlat_eq {rs : List Ty} : (fuel : Nat) → 
       obtain ⟨hi, ha, _⟩ := wf_callTable hwf
       rw [denote_callTable_some (denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi)
         (denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha)]; rfl
+    | stackalloc _ _ _ _ _ => rfl
     | jump j args =>
       obtain ⟨hj, ha⟩ := wf_jump hwf
       obtain ⟨_, _, _, hlk, _⟩ := TrieRelMatch.resolveLabel_rel hΔ hmL hj
@@ -1032,6 +1039,36 @@ private theorem validateCrossPlanFlat_both {rs : List Ty} :
         exact ih (outVD' := _ + bs.length) (outLD' := 0) (pk, facts)
           (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt
       | _ => rfl,
+    @fun _ _ _ _ _ outD _ _ _ _ ⟨plan, facts⟩ _ _ ts body k hΓ _ hmV hlr hwf ihb ihk
+        inLE_tgt htgt => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [validateCrossPlanFlat, validateCrossPlan]
+        have hmLb : TrieRelMatch (f₁ := CrossLabelFlat UnitV rs)
+            (f₂ := CrossLabel UnitV (fun _ => Unit) rs)
+            (fun ts => CrossLabelValidMatch (rs := rs) (ts := ts)) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨⟨0, outD, []⟩, none⟩ : CrossLabelFlat UnitV rs ts)⟩)
+            ([⟨ts, (⟨⟨none, outD, []⟩, fun _ _ _ => none⟩ :
+                CrossLabel UnitV (fun _ => Unit) rs ts)⟩] :
+              List ((ts : List Ty) × CrossLabel UnitV (fun _ => Unit) rs ts)) :=
+          (TrieRelMatch.empty (R := fun ts => CrossLabelValidMatch (rs := rs) (ts := ts))).cons
+            ⟨⟨rfl, rfl⟩, fun _ _ _ => rfl⟩
+        have htgtB : TrieRelMatch (f₁ := CrossTargetFlat)
+            (f₂ := CrossLabel UnitV (fun _ => Unit) rs)
+            (fun _ tgt j => CrossTargetValidMatch tgt j.target) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨0, outD, []⟩ : CrossTargetFlat ts)⟩)
+            ([⟨ts, (⟨⟨none, outD, []⟩, fun _ _ _ => none⟩ :
+                CrossLabel UnitV (fun _ => Unit) rs ts)⟩] :
+              List ((ts : List Ty) × CrossLabel UnitV (fun _ => Unit) rs ts)) :=
+          (TrieRelMatch.empty (R := fun _ tgt (j : CrossLabel UnitV (fun _ => Unit) rs _) =>
+            CrossTargetValidMatch tgt j.target)).cons ⟨rfl, rfl⟩
+        rw [ihb (outVD' := outD + 1) (outLD' := 0) (pb, facts) (.cons hΓ) (.cons .nil)
+            (hmV.cons i64 _) ⟨.cons .nil, hmLb⟩ hb _ htgtB,
+          ihk (outVD' := outD + ts.length) (outLD' := 0) (pk, facts)
+            (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt]
+      | _ => rfl,
     fun ⟨plan, facts⟩ c t e hΓ _ hmV _ hwf iht ihe inLE_tgt htgt => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       rw [denote_jnz_some (denoteArg_eq_some_resolveEnvArg hΓ hmV c hc)]
@@ -1212,6 +1249,34 @@ private theorem rewriteCrossPlanFlat_both {rs : List Ty} :
             exact congrArg (TFlat.callTable _ bs _ _)
               (ih (outVD' := _ + bs.length) (pk, facts) (ctxTypes_pushTup_rev _ hΓ)
                 (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt)
+      | _ => rfl,
+    @fun _ _ _ _ _ outD _ outLD _ _ ⟨plan, facts⟩ size align ts body k hΓ _ hmV hlr hwf ihb ihk
+        inLE_tgt htgt => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote]
+      cases plan with
+      | node2 pb pk =>
+        dsimp only [rewriteCrossPlan, rewriteCrossPlanFlat, toTFlat]
+        have hmLb : TrieRelMatch (f₁ := CrossLabelFlat K rs) (f₂ := CrossLabel K KL rs)
+            (fun ts => CrossLabelRealMatch (rs := rs) (ts := ts)) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨⟨0, outD, []⟩, none⟩ : CrossLabelFlat K rs ts)⟩)
+            ([⟨ts, (⟨⟨some 0, outD, []⟩, fun _ _ _ => none⟩ : CrossLabel K KL rs ts)⟩] :
+              List ((ts : List Ty) × CrossLabel K KL rs ts)) :=
+          (TrieRelMatch.empty (R := fun ts => CrossLabelRealMatch (rs := rs) (ts := ts))).cons
+            ⟨⟨rfl, rfl, rfl⟩, fun _ _ _ _ => trivial⟩
+        have htgtB : TrieRelMatch (f₁ := CrossTargetFlat) (f₂ := CrossLabel K KL rs)
+            (fun _ tgt j => CrossTargetRealMatch tgt j.target) 1
+            (Trie.empty.insert 0 ⟨ts, (⟨0, outD, []⟩ : CrossTargetFlat ts)⟩)
+            ([⟨ts, (⟨⟨some 0, outD, []⟩, fun _ _ _ => none⟩ : CrossLabel K KL rs ts)⟩] :
+              List ((ts : List Ty) × CrossLabel K KL rs ts)) :=
+          (TrieRelMatch.empty (R := fun _ tgt (j : CrossLabel K KL rs _) =>
+            CrossTargetRealMatch tgt j.target)).cons ⟨rfl, rfl, rfl⟩
+        exact congr
+          (congrArg (TFlat.stackalloc size align ts)
+            (ihb (outVD' := outD + 1) (outLD' := 1) (pb, facts) (.cons hΓ) (.cons .nil)
+              (hmV.cons i64 _) ⟨.cons .nil, hmLb⟩ hb _ htgtB))
+          (ihk (outVD' := outD + ts.length) (outLD' := outLD) (pk, facts)
+            (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt)
       | _ => rfl,
     fun ⟨plan, facts⟩ c t e hΓ _ hmV _ hwf iht ihe inLE_tgt htgt => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf

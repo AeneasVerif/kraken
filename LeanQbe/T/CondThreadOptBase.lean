@@ -525,6 +525,10 @@ def pathCondOpt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl (pOut idx) (tupPOut args) fun xs =>
       pathCondOpt (next + bs.length) facts (k (freshPVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => pathCondOpt (next + 1) facts (body (PVal.fresh i64 p next) d))
+      (fun xs => pathCondOpt (next + ts.length) facts (k (freshPVals ts xs next)))
   | .jnz c t e =>
     match resolveBool? facts c with
     | some true => pathCondOpt next facts t

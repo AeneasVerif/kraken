@@ -283,6 +283,13 @@ public theorem memLoad_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     exact .callTable tbl (hidx.mout hG) (TRel.mout hG hargs) fun xs₁ xs₂ => ih
       (freshMVals _ xs₁ next) (freshMVals _ xs₂ next) (next + _) baseOff [] [] _
       (hG.freshTup _ xs₁ xs₂ next) .nil
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' next baseOff _ _ _ hG _
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb (MVal.fresh p₁ next) (MVal.fresh p₂ next) d₁ d₂
+        (next + 1) baseOff [] [] _ (hG.freshOne p₁ p₂ next) .nil)
+      (fun xs₁ xs₂ => ihk (freshMVals _ xs₁ next) (freshMVals _ xs₂ next)
+        (next + _) baseOff [] [] _ (hG.freshTup _ xs₁ xs₂ next) .nil)
   | jnz hcj _ _ iht ihe =>
     intro G' next baseOff c₁ c₂ mst hG hc; dsimp only [memLoadSweep]
     obtain ⟨hc', hmst'⟩ := hc.applySeed mst; rw [hmst']

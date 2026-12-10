@@ -204,6 +204,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
       change ctx.depth ≤ _ at hge; omega
     cases tf with
     | roAddr _ _ => simp [tflatFiSupported] at hsup
+    | stackalloc _ _ _ _ _ => simp [tflatFiSupported] at hsup
     | let_ op k =>
       rename_i ts
       dsimp only [interpFlat] at hinterp

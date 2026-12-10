@@ -98,6 +98,7 @@ theorem ObsSem.ct_mono : ObsSem.ct.Mono where
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
   callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
@@ -162,6 +163,7 @@ def tflatIsDoitSafe {rs : List Ty} : TFlat rs → Bool
   | .store _ _ k => tflatIsDoitSafe k
   | .call _ _ _ k => tflatIsDoitSafe k
   | .callTable _ _ _ _ _ => false
+  | .stackalloc _ _ _ body k => tflatIsDoitSafe body && tflatIsDoitSafe k
   | .jnz _ t e => tflatIsDoitSafe t && tflatIsDoitSafe e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group bodies k => tblocksIsDoitSafe bodies && tflatIsDoitSafe k

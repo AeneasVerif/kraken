@@ -58,6 +58,10 @@ mutual
   | .callTable _ bs idx args k =>
     let (s, kt) := liveVarsFlat dropLets dropLoads (b + bs.length) k
     (addArgKey (levelArg b idx) (addArgKeys (levelArgs b args) s), .node1 kt)
+  | .stackalloc _ _ ts body k =>
+    let (sb, ktb) := liveVarsFlat dropLets dropLoads (b + 1) body
+    let (sk, ktk) := liveVarsFlat dropLets dropLoads (b + ts.length) k
+    (trieUnion sb sk, .node2 ktb ktk)
   | .jnz c t e =>
     let (st, ktt) := liveVarsFlat dropLets dropLoads b t
     let (se, kte) := liveVarsFlat dropLets dropLoads b e
@@ -131,6 +135,14 @@ mutual
       let wrapped := someTup bs (Tup.levels bs outD)
       .callTable tbl bs idx' args'
         (dceSweepFlat kt' k (inD + bs.length) (insertTupEnv inD inE wrapped) (outD + bs.length))
+    | _ => .hlt
+  | .stackalloc size align ts body k, inD, inE, outD =>
+    match kt with
+    | .node2 ktb ktk =>
+      let wrapped := someTup ts (Tup.levels ts outD)
+      .stackalloc size align ts
+        (dceSweepFlat ktb body (inD + 1) (inE.insert inD ⟨i64, some outD⟩) (outD + 1))
+        (dceSweepFlat ktk k (inD + ts.length) (insertTupEnv inD inE wrapped) (outD + ts.length))
     | _ => .hlt
   | .jnz c t e, inD, inE, outD =>
     match kt with
@@ -225,6 +237,11 @@ plan, mirroring `DceParam.liveVarsP`. -/
   | .callTable _ bs idx args k =>
     let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + bs.length) inLD inLE k
     (addArgKey (levelArg b idx) (addArgKeys (levelArgs b args) s), .node1 kt, ok)
+  | .stackalloc _ _ ts body k =>
+    let (sb, ktb, okb) := liveVarsPFlat dropLets dropLoads g.subT (b + 1) 1
+      (Trie.empty.insert 0 ⟨ts, maskOf ts []⟩) body
+    let (sk, ktk, okk) := liveVarsPFlat dropLets dropLoads g.subE (b + ts.length) inLD inLE k
+    (trieUnion sb sk, .node2 ktb ktk, okb && okk)
   | .jnz c t e =>
     let (st, ktt, okt) := liveVarsPFlat dropLets dropLoads g.subT b inLD inLE t
     let (se, kte, oke) := liveVarsPFlat dropLets dropLoads g.subE b inLD inLE e
@@ -316,6 +333,16 @@ mutual
       .callTable tbl bs idx' args'
         (dceSweepPFlat kt' k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
           inLD inLE (outVD + bs.length) outLD)
+    | _ => .hlt
+  | .stackalloc size align ts body k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    match kt with
+    | .node2 ktb ktk =>
+      let wrapped := someTup ts (Tup.levels ts outVD)
+      .stackalloc size align ts
+        (dceSweepPFlat ktb body (inVD + 1) (inVE.insert inVD ⟨i64, some outVD⟩)
+          1 (Trie.empty.insert 0 ⟨ts, NLabel.keepAll 0⟩) (outVD + 1) 1)
+        (dceSweepPFlat ktk k (inVD + ts.length) (insertTupEnv inVD inVE wrapped)
+          inLD inLE (outVD + ts.length) outLD)
     | _ => .hlt
   | .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
     match kt with
@@ -924,7 +951,7 @@ termination_by structural tf
     | _ => true
   | _ + 1, _, _, _, _, .ret _ | _ + 1, _, _, _, _, .exit _ _
   | _ + 1, _, _, _, _, .hlt => true
-  | _ + 1, _, _, _, _, .group _ _ => false
+  | _ + 1, _, _, _, _, .stackalloc _ _ _ _ _ | _ + 1, _, _, _, _, .group _ _ => false
 
 /-- Direct `TFlat` mirror of `IfOptImpl.noGroupExpr`. -/
 @[expose] def noGroupFlat : Nat → {rs : List Ty} → TFlat rs → Bool
@@ -937,7 +964,7 @@ termination_by structural tf
   | fuel + 1, _, .callTable _ _ _ _ k => noGroupFlat fuel k
   | fuel + 1, _, .jnz _ t e => noGroupFlat fuel t && noGroupFlat fuel e
   | _ + 1, _, .jump _ _ | _ + 1, _, .ret _ | _ + 1, _, .exit _ _ | _ + 1, _, .hlt => true
-  | _ + 1, _, .group _ _ => false
+  | _ + 1, _, .stackalloc _ _ _ _ _ | _ + 1, _, .group _ _ => false
 
 /-- Direct `TFlat` mirror of `IfOptImpl.tryShortJnz`. -/
 @[expose] def tryShortJnzFlat {rs : List Ty}
@@ -1062,6 +1089,7 @@ termination_by structural tf
   | _ + 1, .exit f args, inVD, inVE, _, _, outVD, _ =>
     .exit f (idxArgs outVD (tupIOut (resolveEnvArgs inVD inVE args)))
   | _ + 1, .hlt, _, _, _, _, _, _ => .hlt
+  | _ + 1, .stackalloc _ _ _ _ _, _, _, _, _, _, _
   | _ + 1, .group _ _, _, _, _, _, _, _ => .hlt
 
 mutual
@@ -1102,6 +1130,14 @@ mutual
     .callTable tbl bs (idxArg outVD idx') (idxArgs outVD (tupIOut args'))
       (ifOptWithFlat bitsOnly depth k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
         inLD inLE (outVD + bs.length) outLD)
+  | .stackalloc size align ts body k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let wrapped := freshIVals ts (Tup.levels ts outVD) outVD
+    .stackalloc size align ts
+      (ifOptWithFlat bitsOnly depth body (inVD + 1)
+        (inVE.insert inVD ⟨i64, (.var outVD, .var outVD)⟩)
+        1 (Trie.empty.insert 0 ⟨ts, .outer 0⟩) (outVD + 1) 1)
+      (ifOptWithFlat bitsOnly depth k (inVD + ts.length) (insertTupEnv inVD inVE wrapped)
+        inLD inLE (outVD + ts.length) outLD)
   | .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
     let c' := iout (resolveEnvArg inVD inVE c)
     let fallback :=
@@ -1328,6 +1364,13 @@ mutual
       .callTable tbl bs (idxArg od' idx') (idxArgs od' args')
         (cmpSinkWithFlat k (inVD + bs.length) (insertTupEnv inVD inVE wrapped)
           (od' + bs.length) mat')
+  | .stackalloc size align ts body k, inVD, inVE, outVD, mat =>
+    let wrapped := freshSVals ts (Tup.levels ts outVD) inVD
+    .stackalloc size align ts
+      (cmpSinkWithFlat body (inVD + 1) (inVE.insert inVD ⟨i64, .val (.var outVD) inVD⟩)
+        (outVD + 1) mat)
+      (cmpSinkWithFlat k (inVD + ts.length) (insertTupEnv inVD inVE wrapped)
+        (outVD + ts.length) mat)
   | .jnz c t e, inVD, inVE, outVD, mat =>
     matArgFlat outVD mat (resolveEnvArg inVD inVE c) fun od' mat' c' =>
       .jnz (idxArg od' c')

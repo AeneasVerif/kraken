@@ -344,6 +344,10 @@ private theorem wfCheck_mergeRetsAux {rs : List Ty} (consts : List (Tup Val rs))
     dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
     simp only [Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, wfCheck_mergeRetsAux consts k _ hwf.2 hex hcs hpre⟩
+  | .stackalloc _ _ _ _ k, _, _, _, _, hwf, hex, hcs, hpre => by
+    dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
+    simp only [Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, wfCheck_mergeRetsAux consts k _ hwf.2 hex hcs hpre⟩
   | .jnz _ t e, _, _, _, _, hwf, hex, hcs, hpre => by
     dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
     simp only [Bool.and_eq_true] at hwf ⊢
@@ -543,6 +547,20 @@ private theorem mergeRetsAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     exact ⟨f, hf, P, E, hG', fun r m' hr =>
       mergeRetsAux_wp consts hexitQ k baseIdx (CtxTypes.push r hG) hΔ hwf.2 hex hc hpre m'
         (hP r m' hr), hE⟩
+  | .stackalloc size align ts body k, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre,
+      m, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [TFlat.mergeRetsAux, denote, wp] at h ⊢
+    refine ⟨h.1, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₀ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wp Γ Q X (denote Val Cont k (pushTup res vs) ls) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          mergeRetsAux_wp consts hexitQ k baseIdx (CtxTypes.push res hG) hΔ hwf.2
+            hex hc hpre m' hkr⟩
+    exact h.2 p bs hal hlen m_all hm done hdone₀
   | .jnz cond t e, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hG hwf.1.1)
@@ -1303,6 +1321,11 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
       | none => trivial
       | some _ =>
         exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | stackalloc _ _ _ _ ihb ihk =>
+    intro nv nl vs ls ⟨hb, hk⟩
+    dsimp only [toTFlat, denote, Expr.callsOk]
+    exact ⟨ihb nv () 0 () (nv + 1) 1 (⟨i64, ()⟩ :: vs) [⟨_, ()⟩] hb,
+      ihk (Tup.levels _ nv) (Tup.units _) (nv + _) nl (pushTup (Tup.units _) vs) ls hk⟩
   | jnz _ _ _ iht ihe =>
     intro nv nl vs ls ⟨ht, he⟩
     dsimp only [toTFlat, denote]
