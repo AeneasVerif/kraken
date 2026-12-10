@@ -608,6 +608,37 @@ public theorem nonSuppOps_3 {form : XedForm} {env : FieldEnv} {r0 r1 r2 : OpRole
   rw [← evalFormOperands_eq_map] at hf
   exact rolesMatch_3 hf
 
+public theorem nonSuppOps_4 {form : XedForm} {env : FieldEnv} {r0 r1 r2 r3 : OpRole}
+    (hc : collectOpRoles form.operands = some [r0, r1, r2, r3]) :
+    ∃ o0 o1 o2 o3, (evalFormOperands form env).filter (fun o => o.vis != "SUPP") = [o0, o1, o2, o3] ∧
+      RoleOpMatches env r0 o0 ∧ RoleOpMatches env r1 o1 ∧
+      RoleOpMatches env r2 o2 ∧ RoleOpMatches env r3 o3 := by
+  have hf := collectOpRoles_evalOps env form.operands hc
+  rw [← evalFormOperands_eq_map] at hf
+  cases h : (evalFormOperands form env).filter (fun o => o.vis != "SUPP") with
+  | nil => rw [h] at hf; cases hf
+  | cons o0 t0 =>
+    rw [h] at hf; cases hf with
+    | cons h0 hf1 =>
+      cases t0 with
+      | nil => cases hf1
+      | cons o1 t1 =>
+        cases hf1 with
+        | cons h1 hf2 =>
+          cases t1 with
+          | nil => cases hf2
+          | cons o2 t2 =>
+            cases hf2 with
+            | cons h2 hf3 =>
+              cases t2 with
+              | nil => cases hf3
+              | cons o3 t3 =>
+                cases hf3 with
+                | cons h3 hf4 =>
+                  cases t3 with
+                  | nil => exact ⟨o0, o1, o2, o3, rfl, h0, h1, h2, h3⟩
+                  | cons _ _ => cases hf4
+
 /-! ## 3. Register, Displacement, Memory, Rm & Immediate Resolution Soundness -/
 
 @[expose] public def widthEosz (w : Width) : Nat :=

@@ -208,6 +208,17 @@ def BitVec.packedBinOp {w : Nat} (c : Nat) (op : BitVec c → BitVec c → BitVe
 termination_by w
 decreasing_by omega
 
+def BitVec.packedTerOp {w : Nat} (c : Nat)
+    (op : BitVec c → BitVec c → BitVec c → BitVec c) (a b d : BitVec w) : BitVec w :=
+  if _ : c = 0 ∨ w < c then
+    a
+  else
+    let res_low := op (a.take c) (b.take c) (d.take c)
+    let res_high := BitVec.packedTerOp c op (a.drop c) (b.drop c) (d.drop c)
+    (BitVec.append res_high res_low).setWidth _
+termination_by w
+decreasing_by omega
+
 /-- Lane `i` of `v`, cut into lanes of `c` bits from the least significant end. -/
 def BitVec.lane {w : Nat} (c i : Nat) (v : BitVec w) : BitVec c :=
   v.extractLsb' (c * i) c
@@ -1210,6 +1221,63 @@ match i with
   | .vcvttsd2si n dst src =>
     src.interp64 s p (fun a s =>
       next (s.setReg dst (sseCvtTsd2Si n a)))
+  | .vpand dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1) &&& b)))
+  | .vpxor dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1) ^^^ b)))
+  | .vpcmpeqd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      next (s.setAvxReg dst
+        (BitVec.packedBinOp 32 (fun x y => if x == y then BitVec.allOnes 32 else 0#32) a b)))
+  | .vpsrlq dst src imm =>
+    let a := s.zmms.get src
+    let count := ((imm.interp! p).toBitVec.take 8).toNat
+    next (s.setAvxReg dst (a.mapLanes 64 (fun x => if count < 64 then x >>> count else 0#64)))
+  | .vpsllq dst src imm =>
+    let a := s.zmms.get src
+    let count := ((imm.interp! p).toBitVec.take 8).toNat
+    next (s.setAvxReg dst (a.mapLanes 64 (fun x => if count < 64 then x <<< count else 0#64)))
+  | .vaddpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst (BitVec.packedBinOp 64 (sseBinOp64 (· + ·)) (s.zmms.get src1) b)))
+  | .vsubpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst (BitVec.packedBinOp 64 (sseBinOp64 (· - ·)) (s.zmms.get src1) b)))
+  | .vmulpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst (BitVec.packedBinOp 64 (sseBinOp64 (· * ·)) (s.zmms.get src1) b)))
+  | .vfmadd231pd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      let c := s.zmms.get dst
+      next (s.setAvxReg dst (BitVec.packedTerOp 64 sseFma231_64 c a b)))
+  | .vbroadcastsd dst src =>
+    src.interp64 s p (fun a s =>
+      next (s.setAvxReg dst (BitVec.ofLanes w.bits 64 (fun _ => a))))
+  | .vunpcklpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      next (s.setAvxReg dst
+        (BitVec.packedBinOp 128
+          (fun x y => ((y.extractLsb' 0 64) ++ (x.extractLsb' 0 64)).setWidth 128) a b)))
+  | .vinsertf128 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      let bit := (imm.interp! p).toBitVec.getLsbD 0
+      let res :=
+        if bit then
+          (((b.setWidth w.bits) <<< 128) ||| (a.extractLsb' 0 128).setWidth w.bits)
+        else
+          (((a.extractLsb' 128 (w.bits - 128)).setWidth w.bits <<< 128) ||| b.setWidth w.bits)
+      next (s.setAvxReg dst res))
+  | .vextractf128 dst src imm =>
+    let a := s.zmms.get src
+    let bit := (imm.interp! p).toBitVec.getLsbD 0
+    let res : BitVec 128 := if bit then a.extractLsb' 128 128 else a.extractLsb' 0 128
+    s.setAvx dst res p next
 
 @[kstep]
 def Instr.interp [Labels]

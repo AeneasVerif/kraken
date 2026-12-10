@@ -246,7 +246,7 @@ where
   c0TypeToString : C0Type → String
     | .u8 => "u8" | .u16 => "u16" | .u32 => "u32" | .u64 => "u64"
     | .i8 => "i8" | .i16 => "i16" | .i32 => "i32" | .i64 => "i64"
-    | .bool => "bool" | .void => "void" | .f64 => "f64"
+    | .bool => "bool" | .void => "void" | .f64 => "f64" | .v4f64 => "v4f64"
     | .ptr t => s!"{c0TypeToString t}*"
     | .structRef s => s!"struct {s}"
     | .unionRef s => s!"union {s}"

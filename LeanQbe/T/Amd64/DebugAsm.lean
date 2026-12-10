@@ -119,6 +119,15 @@ private def scrubAvx {w : AvxWidth} (fn : Sym) (nonLocal : HashSet Sym) :
   | .vucomisd s1 s2 => .vucomisd s1 (sa s2)
   | .vcvtsi2sd n d s1 s2 => .vcvtsi2sd n d s1 (scrubRM fn nonLocal s2)
   | .vcvttsd2si n d s => .vcvttsd2si n d (sa s)
+  | .vpand d s1 s2 => .vpand d s1 (sa s2) | .vpxor d s1 s2 => .vpxor d s1 (sa s2)
+  | .vpcmpeqd d s1 s2 => .vpcmpeqd d s1 (sa s2)
+  | .vpsrlq d s c => .vpsrlq d s (kc c) | .vpsllq d s c => .vpsllq d s (kc c)
+  | .vaddpd d s1 s2 => .vaddpd d s1 (sa s2) | .vsubpd d s1 s2 => .vsubpd d s1 (sa s2)
+  | .vmulpd d s1 s2 => .vmulpd d s1 (sa s2) | .vfmadd231pd d s1 s2 => .vfmadd231pd d s1 (sa s2)
+  | .vbroadcastsd d s => .vbroadcastsd d (scrubAvxRM fn nonLocal s)
+  | .vunpcklpd d s1 s2 => .vunpcklpd d s1 (sa s2)
+  | .vinsertf128 d s1 s2 c => .vinsertf128 d s1 (scrubAvxRM fn nonLocal s2) (kc c)
+  | .vextractf128 d s c => .vextractf128 (scrubAvxRM fn nonLocal d) s (kc c)
   | op => op
 
 private def scrubDir (fn : Sym) (nonLocal : HashSet Sym) : Directive → Directive
@@ -192,6 +201,12 @@ private def isNonLeafOrFrameDir : Directive → Bool
   | .instr (.avx _ _ (.vsqrtsd _ _ s)) | .instr (.avx _ _ (.vfmadd231sd _ _ s))
   | .instr (.avx _ _ (.vucomisd _ s)) | .instr (.avx _ _ (.vcvttsd2si _ _ s)) => avxRmUsesRsp s
   | .instr (.avx _ _ (.vcvtsi2sd _ _ _ s)) => rmUsesRsp s
+  | .instr (.avx _ _ (.vpand _ _ s)) | .instr (.avx _ _ (.vpxor _ _ s))
+  | .instr (.avx _ _ (.vpcmpeqd _ _ s)) | .instr (.avx _ _ (.vaddpd _ _ s))
+  | .instr (.avx _ _ (.vsubpd _ _ s)) | .instr (.avx _ _ (.vmulpd _ _ s))
+  | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s)) => avxRmUsesRsp s
+  | .instr (.avx _ _ (.vbroadcastsd _ s)) | .instr (.avx _ _ (.vinsertf128 _ _ s _))
+  | .instr (.avx _ _ (.vextractf128 s _ _)) => avxRmUsesRsp s
   | _ => false
 
 private def inferFnFrame (fn : Sym) (_nonLocal : HashSet Sym) (body : List Directive) :

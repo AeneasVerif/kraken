@@ -423,7 +423,8 @@ structure PatScanState where
     else if d.key.iclass == "VCVTSI2SD" then
       if d.key.reqRexW? == some true then "q" else "d"
     else if d.key.iclass ∈ ["VMOVQ", "VADDSD", "VSUBSD", "VMULSD", "VDIVSD",
-        "VSQRTSD", "VFMADD231SD", "VUCOMISD", "VCVTTSD2SI"] then "q"
+        "VSQRTSD", "VFMADD231SD", "VUCOMISD", "VCVTTSD2SI", "VBROADCASTSD"] then "q"
+    else if d.key.iclass ∈ ["VINSERTF128", "VEXTRACTF128"] then "dq"
     else if rolesUseYmm d.roles then "qq"
     else "dq"
   else

@@ -90,6 +90,13 @@ def x64AvxOpPure {w : AvxWidth} : AvxOperation w → Bool
   | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
   | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s => x64AvxRmPure s
   | .vcvtsi2sd _ _ _ s => x64RmPure s
+  | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
+  | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
+  | .vunpcklpd _ _ s => x64AvxRmPure s
+  | .vbroadcastsd _ s => x64AvxRmPure s
+  | .vpsrlq _ _ i | .vpsllq _ _ i => x64ConstPure i
+  | .vinsertf128 _ _ s i => x64AvxRmPure s && x64ConstPure i
+  | .vextractf128 d _ i => x64AvxRmPure d && x64ConstPure i
 
 /-- True iff `d : Directive` is safely relocatable by `BlockLayout` (either a `.label`,
 canonical relative `jmp`/`jcc`/`call`, `ret`, or PC/label-independent straightline instruction). -/
@@ -157,6 +164,12 @@ def x64DirHasMem : Directive → Bool
   | .instr (.avx _ _ (.vsqrtsd _ _ s)) | .instr (.avx _ _ (.vfmadd231sd _ _ s))
   | .instr (.avx _ _ (.vucomisd _ s)) | .instr (.avx _ _ (.vcvttsd2si _ _ s)) => x64AvxRmMem s
   | .instr (.avx _ _ (.vcvtsi2sd _ _ _ s)) => x64RmMem s
+  | .instr (.avx _ _ (.vpand _ _ s)) | .instr (.avx _ _ (.vpxor _ _ s))
+  | .instr (.avx _ _ (.vpcmpeqd _ _ s)) | .instr (.avx _ _ (.vaddpd _ _ s))
+  | .instr (.avx _ _ (.vsubpd _ _ s)) | .instr (.avx _ _ (.vmulpd _ _ s))
+  | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s)) => x64AvxRmMem s
+  | .instr (.avx _ _ (.vbroadcastsd _ s)) | .instr (.avx _ _ (.vinsertf128 _ _ s _))
+  | .instr (.avx _ _ (.vextractf128 s _ _)) => x64AvxRmMem s
   | _ => false
 
 /-- SysV x86-64 `LayoutOps` instantiation. -/

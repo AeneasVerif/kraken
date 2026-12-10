@@ -34,7 +34,10 @@ rejects legacy SSE packed `f32` (`addps`, `subps`); permits AVX VEX scalar `f64`
   | .sha256msg2 .. | .vmovdqu32 .. | .vmovdqa32 .. | .vpaddd .. | .vprord ..
   | .vpsrld .. | .vpternlogd ..
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
-  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si .. => true
+  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
+  | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
+  | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
+  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 .. => true
 
 /-- Rejects raw `.byteArray` / `.word` directives that could encode unmodeled opcodes
 such as `ldmxcsr` or `fldcw`, and checks instruction constructors via `opClean`/`avxOpClean`. -/

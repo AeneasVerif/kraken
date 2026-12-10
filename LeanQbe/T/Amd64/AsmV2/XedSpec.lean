@@ -295,9 +295,12 @@ structure FieldEnv where
 @[expose] def parseOpSpecsU8 : List (List UInt8) → Except String (List XedOpSpec)
   | [] => .ok []
   | t :: rest => do
-    let op ← parseOpSpecU8 t
-    let tl ← parseOpSpecsU8 rest
-    .ok (op :: tl)
+    if t.take 14 == [69, 77, 88, 95, 66, 82, 79, 65, 68, 67, 65, 83, 84, 95] then
+      parseOpSpecsU8 rest
+    else
+      let op ← parseOpSpecU8 t
+      let tl ← parseOpSpecsU8 rest
+      .ok (op :: tl)
 
 @[expose] def inferSpaceAndMapU8 (toks : List (List UInt8)) : XedSpace × Nat :=
   let strs := toks.map u8sToString

@@ -133,6 +133,7 @@ private def builtinTypeMap (s : String) : Option C0Type :=
   | "i32" | "int32_t" => some C0Type.i32
   | "i64" | "int64_t" | "intptr_t" | "ptrdiff_t" => some C0Type.i64
   | "f64" | "double" => some .f64
+  | "v4f64" => some .v4f64
   | _ => none
 
 private def isTypeStart : ParserM Bool := do
@@ -142,7 +143,7 @@ private def isTypeStart : ParserM Bool := do
   set saved
   match tok.kind with
   | .kw "void" | .kw "bool" | .kw "_Bool" | .kw "char" | .kw "short" | .kw "int"
-  | .kw "long" | .kw "signed" | .kw "unsigned" | .kw "double" | .kw "f64"
+  | .kw "long" | .kw "signed" | .kw "unsigned" | .kw "double" | .kw "f64" | .kw "v4f64"
   | .kw "u8" | .kw "u16" | .kw "u32" | .kw "u64"
   | .kw "i8" | .kw "i16" | .kw "i32" | .kw "i64" | .kw "ref"
   | .kw "struct" | .kw "union" | .kw "enum" => pure true

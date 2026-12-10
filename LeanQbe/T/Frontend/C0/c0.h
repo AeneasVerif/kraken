@@ -246,4 +246,138 @@ static inline void c0_prefetch1(const void *p) {
   (void)p;
 }
 
+/* Packed 256-bit 4xf64 vector type and intrinsics (exact parity with LeanQbe.T Ty.vec 2 f64) */
+#if defined(__AVX2__)
+#include <immintrin.h>
+typedef __m256d v4f64;
+
+static inline v4f64 c0_v4f64_zero(void) {
+  return _mm256_setzero_pd();
+}
+
+static inline v4f64 c0_v4f64_splat(f64 x) {
+  return _mm256_set1_pd(x);
+}
+
+static inline v4f64 c0_v4f64_loadu(const f64 *p) {
+  return _mm256_loadu_pd(p);
+}
+
+static inline void c0_v4f64_storeu(f64 *p, v4f64 v) {
+  _mm256_storeu_pd(p, v);
+}
+
+static inline v4f64 c0_v4f64_add(v4f64 a, v4f64 b) {
+  return _mm256_add_pd(a, b);
+}
+
+static inline v4f64 c0_v4f64_sub(v4f64 a, v4f64 b) {
+  return _mm256_sub_pd(a, b);
+}
+
+static inline v4f64 c0_v4f64_mul(v4f64 a, v4f64 b) {
+  return _mm256_mul_pd(a, b);
+}
+
+static inline v4f64 c0_v4f64_fma(v4f64 a, v4f64 b, v4f64 c) {
+#if defined(__FMA__)
+  return _mm256_fmadd_pd(a, b, c);
+#else
+  f64 sa[4], sb[4], sc[4], sr[4];
+  _mm256_storeu_pd(sa, a);
+  _mm256_storeu_pd(sb, b);
+  _mm256_storeu_pd(sc, c);
+  sr[0] = c0_f64_fma(sa[0], sb[0], sc[0]);
+  sr[1] = c0_f64_fma(sa[1], sb[1], sc[1]);
+  sr[2] = c0_f64_fma(sa[2], sb[2], sc[2]);
+  sr[3] = c0_f64_fma(sa[3], sb[3], sc[3]);
+  return _mm256_loadu_pd(sr);
+#endif
+}
+
+static inline v4f64 c0_v4f64_abs(v4f64 a) {
+  __m256i z = _mm256_setzero_si256();
+  __m256i m = _mm256_srli_epi64(_mm256_cmpeq_epi32(z, z), 1);
+  return _mm256_and_pd(a, _mm256_castsi256_pd(m));
+}
+
+static inline f64 c0_v4f64_hsum(v4f64 v) {
+  __m128d lo = _mm256_castpd256_pd128(v);
+  __m128d hi = _mm256_extractf128_pd(v, 1);
+  f64 s0 = _mm_cvtsd_f64(lo);
+  f64 s1 = _mm_cvtsd_f64(_mm_unpackhi_pd(lo, lo));
+  f64 s2 = _mm_cvtsd_f64(hi);
+  f64 s3 = _mm_cvtsd_f64(_mm_unpackhi_pd(hi, hi));
+  return (s0 + s1) + (s2 + s3);
+}
+#else
+typedef struct {
+  f64 _0;
+  f64 _1;
+  f64 _2;
+  f64 _3;
+} v4f64;
+
+static inline v4f64 c0_v4f64_zero(void) {
+  v4f64 r = { 0.0, 0.0, 0.0, 0.0 };
+  return r;
+}
+
+static inline v4f64 c0_v4f64_splat(f64 x) {
+  v4f64 r = { x, x, x, x };
+  return r;
+}
+
+static inline v4f64 c0_v4f64_loadu(const f64 *p) {
+  v4f64 r = { p[0], p[1], p[2], p[3] };
+  return r;
+}
+
+static inline void c0_v4f64_storeu(f64 *p, v4f64 v) {
+  p[0] = v._0;
+  p[1] = v._1;
+  p[2] = v._2;
+  p[3] = v._3;
+}
+
+static inline v4f64 c0_v4f64_add(v4f64 a, v4f64 b) {
+  v4f64 r = { a._0 + b._0, a._1 + b._1, a._2 + b._2, a._3 + b._3 };
+  return r;
+}
+
+static inline v4f64 c0_v4f64_sub(v4f64 a, v4f64 b) {
+  v4f64 r = { a._0 - b._0, a._1 - b._1, a._2 - b._2, a._3 - b._3 };
+  return r;
+}
+
+static inline v4f64 c0_v4f64_mul(v4f64 a, v4f64 b) {
+  v4f64 r = { a._0 * b._0, a._1 * b._1, a._2 * b._2, a._3 * b._3 };
+  return r;
+}
+
+static inline v4f64 c0_v4f64_fma(v4f64 a, v4f64 b, v4f64 c) {
+  v4f64 r = {
+    c0_f64_fma(a._0, b._0, c._0),
+    c0_f64_fma(a._1, b._1, c._1),
+    c0_f64_fma(a._2, b._2, c._2),
+    c0_f64_fma(a._3, b._3, c._3)
+  };
+  return r;
+}
+
+static inline v4f64 c0_v4f64_abs(v4f64 a) {
+  v4f64 r = {
+    c0_f64_abs(a._0),
+    c0_f64_abs(a._1),
+    c0_f64_abs(a._2),
+    c0_f64_abs(a._3)
+  };
+  return r;
+}
+
+static inline f64 c0_v4f64_hsum(v4f64 v) {
+  return (v._0 + v._1) + (v._2 + v._3);
+}
+#endif
+
 #endif /* LEANQBE_T_FRONTEND_C0_H */
