@@ -22,6 +22,7 @@ public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
+public import LeanQbe.T.Examples.Sundance.Src.NopCombine
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Std.Alloc.Src.Slab
@@ -39,6 +40,7 @@ meta import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 meta import LeanQbe.T.Examples.Sundance.Src.CdclT
 meta import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 meta import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
+meta import LeanQbe.T.Examples.Sundance.Src.NopCombine
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 
 /-!
@@ -96,6 +98,7 @@ open LeanQbe.T.Examples.Sundance.Src.LraSimplex
 open LeanQbe.T.Examples.Sundance.Src.LiraBb
 open LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 open LeanQbe.T.Examples.Sundance.Src.LiraSmt2
+open LeanQbe.T.Examples.Sundance.Src.NopCombine
 
 @[expose] public section
 
@@ -139,6 +142,8 @@ u64 sundance_cdclt_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_it,
                                   u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
 u64 sundance_lira_solve_cpcp(u64 in_ptr, u64 in_len_and_query,
                              u64 out_ptr, u64 out_cap, u64 heap_ptr, u64 heap_cap);
+u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fuel,
+                                u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
 u64 sundance_check_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
                          u64 work_ptr, u64 work_len);
 }
@@ -163,6 +168,7 @@ static constexpr u32 ENG_PROP  = 1u;
 static constexpr u32 ENG_BV    = 2u;
 static constexpr u32 ENG_CDCLT = 3u;
 static constexpr u32 ENG_LIRA  = 4u;
+static constexpr u32 ENG_NOP   = 5u;
 
 static constexpr u32 SUND_FLAG_CERT_CHECKED    = 1u << 0;
 static constexpr u32 SUND_FLAG_MODEL_CHECKED   = 1u << 1;
@@ -382,7 +388,7 @@ bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_l
   u32 c_cls = nn + nsy + 64u;  u32 c_dargs = c_cls * 4u + 64u;
   u32 c_fwords = static_cast<u32>((mdl_len >> 2) + 64ULL);
   u32 c_arrs = nn + nsy + 32u; u32 c_apairs = c_fwords + nn * 2u + 32u;
-  u32 c_drats = nn + 32u;      u32 c_qdom = 256u;
+  u32 c_drats = nn + nsy + 64u; u32 c_qdom = 256u;
   u32 c_lscr = 256u;
   u64 cur = 0ULL;
   u64 b_vals = align8_u64(static_cast<u64>(nn) * sizeof(DrvVal));
@@ -689,7 +695,35 @@ static bool drv_load_uf_sym_entries(DrvEvalWs &ws, const u8 *mdl, u64 tot, u64 p
     pos = pos + 16ULL;
     if (kind == 4u) {
       if (sid >= ws.pv.n_nodes) { return false; }
-      ws.node_dom_eid[sid] = w2;
+      ws.node_dom_eid[sid] = w2; continue;
+    }
+    if (kind == 5u) {
+      u64 neg = ((w2 & 0x80000000u) != 0u) ? 1ULL : 0ULL;
+      u32 nnm = w2 & 0x7FFFFFFFu; u32 ndn = w3;
+      if (ndn == 0u || nnm > ws.cap_limb_scr || ndn > ws.cap_limb_scr ||
+          ws.n_dom_rats >= ws.cap_dom_rats ||
+          pos + static_cast<u64>(nnm + ndn) * 8ULL > tot) { return false; }
+      for (u32 k = 0u; k < nnm; k = k + 1u) {
+        ws.limb_scr[k] = drv_rd64(mdl, pos + static_cast<u64>(k) * 8ULL);
+      }
+      pos = pos + static_cast<u64>(nnm) * 8ULL;
+      u64 hn = (nnm == 0u) ? BI_ZERO : bi_pack_limbs(&ws.bi_pool, neg, ws.limb_scr, nnm);
+      for (u32 k = 0u; k < ndn; k = k + 1u) {
+        ws.limb_scr[k] = drv_rd64(mdl, pos + static_cast<u64>(k) * 8ULL);
+      }
+      pos = pos + static_cast<u64>(ndn) * 8ULL;
+      u64 hd = bi_pack_limbs(&ws.bi_pool, 0ULL, ws.limb_scr, ndn);
+      if (hn == BI_OOM || hd == BI_OOM || hd == BI_ZERO ||
+          br_normalize(&ws.bi_pool, &ws.br0, hn, hd) == 0ULL) { return false; }
+      for (u32 k = 0u; k < ws.n_dom_rats; k = k + 1u) {
+        ws.br1.num = ws.dom_rat_num[k]; ws.br1.den = ws.dom_rat_den[k];
+        if (ws.dom_rat_eid[k] == sid || br_cmp(&ws.bi_pool, &ws.br0, &ws.br1) == 0) {
+          return false;
+        }
+      }
+      u32 idx = ws.n_dom_rats; ws.n_dom_rats = idx + 1u; ws.dom_rat_eid[idx] = sid;
+      ws.dom_rat_num[idx] = ws.br0.num; ws.dom_rat_den[idx] = ws.br0.den;
+      if (sid >= ws.next_fresh_eid && sid < 0x60000000u) { ws.next_fresh_eid = sid + 1u; }
       continue;
     }
     if (sid >= ws.pv.n_syms) { return false; }
@@ -1569,6 +1603,16 @@ static i32 drv_vals_equal(DrvEvalWs &ws, DrvVal const &a, DrvVal const &b) {
   return -1;
 }
 
+static bool drv_arg_matches(DrvEvalWs const &ws, u32 ch_tid, u32 want) {
+  DrvVal const &v = ws.vals[ch_tid];
+  if (v.kind != DVAL_ARR) { return v.aux == want; }
+  for (u32 t = 0u; t < ws.pv.n_nodes; t = t + 1u) {
+    if (ws.node_dom_eid[t] == want && ws.vals[t].kind == DVAL_ARR &&
+        drv_arr_equal(ws, v.aux, ws.vals[t].aux) == 1) { return true; }
+  }
+  return false;
+}
+
 static bool drv_lookup_fun_table(DrvEvalWs &ws, u32 sy, u32 tid, u32 nc, u32 sk) {
   if (ws.fun_arity[sy] != nc || ws.fun_nrows[sy] == 0u) { return false; }
   u32 foff = ws.fun_off[sy];
@@ -1576,7 +1620,7 @@ static bool drv_lookup_fun_table(DrvEvalWs &ws, u32 sy, u32 tid, u32 nc, u32 sk)
     const u32 *row = ws.fun_words + foff + r * (nc + 1u);
     bool m = true;
     for (u32 c = 0u; c < nc; c = c + 1u) {
-      if (row[c] != ws.vals[pv_ch(ws.pv, tid, c)].aux) { m = false; break; }
+      if (!drv_arg_matches(ws, pv_ch(ws.pv, tid, c), row[c])) { m = false; break; }
     }
     if (m) {
       ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
@@ -1611,7 +1655,7 @@ static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
     if (syk == 0u) {
       for (u32 k = 0u; k < nc; k = k + 1u) {
         u32 ck = ws.vals[pv_ch(ws.pv, tid, k)].kind;
-        if (ck != DVAL_DOM && ck != DVAL_BOOL) { return; }
+        if (ck != DVAL_DOM && ck != DVAL_BOOL && ck != DVAL_ARR) { return; }
       }
       if (!drv_lookup_fun_table(ws, sy, tid, nc, sk)) {
         ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
@@ -1940,35 +1984,27 @@ extern \"C\" u64 sundance_validate_abv_model(const u8 *p, u64 pl, const u8 *m, u
 
 static bool drv_prob_has_arith_preds_or_div(const u8 *p, u64 plen) {
   if (p == nullptr || plen < 64ULL) { return false; }
-  u32 ns  = drv_rd32(p, 8ULL);
-  u32 nsy = drv_rd32(p, 12ULL);
-  u32 nn  = drv_rd32(p, 16ULL);
+  u32 ns = drv_rd32(p, 8ULL); u32 nsy = drv_rd32(p, 12ULL); u32 nn = drv_rd32(p, 16ULL);
   u64 node_off = align8_u64(align8_u64(64ULL + static_cast<u64>(ns) * 16ULL) +
                             static_cast<u64>(nsy) * 16ULL);
   if (node_off + static_cast<u64>(nn) * 16ULL > plen) { return false; }
   for (u32 i = 0u; i < nn; i = i + 1u) {
     u32 op = drv_rd32(p, node_off + static_cast<u64>(i) * 16ULL + 8ULL) & 0xFFFFu;
-    if (op >= 0x0025u && op <= 0x003Eu) { return true; }
+    if (op >= 0x0020u && op <= 0x003Eu) { return true; }
   }
   return false;
 }
 
 static u64 drv_cert_exact_bytes(const u8 *c, u64 max_cap) {
   if (max_cap < 64ULL || drv_rd32(c, 0ULL) != CPC_CERT_MAGIC ||
-      drv_rd32(c, 4ULL) != CPC_WIRE_VERSION) {
-    return 0ULL;
-  }
-  u64 nsx  = static_cast<u64>(drv_rd32(c, 8ULL));
-  u64 nsyx = static_cast<u64>(drv_rd32(c, 12ULL));
-  u64 nnx  = static_cast<u64>(drv_rd32(c, 16ULL));
-  u64 npx  = static_cast<u64>(drv_rd32(c, 20ULL));
-  u64 nlx  = static_cast<u64>(drv_rd32(c, 24ULL));
-  u64 sw   = static_cast<u64>(drv_rd32(c, 32ULL));
-  u64 ab   = static_cast<u64>(drv_rd32(c, 44ULL));
+      drv_rd32(c, 4ULL) != CPC_WIRE_VERSION) { return 0ULL; }
+  u64 nsx = static_cast<u64>(drv_rd32(c, 8ULL)); u64 nsyx = static_cast<u64>(drv_rd32(c, 12ULL));
+  u64 nnx = static_cast<u64>(drv_rd32(c, 16ULL)); u64 npx = static_cast<u64>(drv_rd32(c, 20ULL));
+  u64 nlx = static_cast<u64>(drv_rd32(c, 24ULL)); u64 sw = static_cast<u64>(drv_rd32(c, 32ULL));
+  u64 ab  = static_cast<u64>(drv_rd32(c, 44ULL));
   u64 step_off = 64ULL + nsx * 16ULL + nsyx * 16ULL + nnx * 16ULL +
                  align8_u64(npx * 4ULL) + nlx * 8ULL;
-  u64 aux_off  = align8_u64(step_off + sw * 4ULL);
-  u64 tot      = align8_u64(aux_off + ab);
+  u64 tot = align8_u64(align8_u64(step_off + sw * 4ULL) + ab);
   return (tot <= max_cap && tot <= 0xFFFFFFFFULL) ? tot : 0ULL;
 }
 
@@ -2002,20 +2038,16 @@ static u64 drv_solve_bv_prob_to_scpr(const u8 *prob_ptr, u64 prob_len_and_fuel,
 
 static void drv_reset_sund_hdr(u8 *out_ptr, u32 eng, u32 flags, u32 tmask, u32 lid) {
   for (u64 i = 0ULL; i < 64ULL; i = i + 1ULL) { out_ptr[i] = 0u; }
-  drv_wr32(out_ptr, 0ULL,  SUND_MAGIC_U32);
-  drv_wr32(out_ptr, 4ULL,  SUND_VERSION);
-  drv_wr32(out_ptr, 8ULL,  SUND_UNKNOWN);
-  drv_wr32(out_ptr, 12ULL, eng);
-  drv_wr32(out_ptr, 16ULL, flags);
-  drv_wr32(out_ptr, 20ULL, tmask);
+  drv_wr32(out_ptr, 0ULL, SUND_MAGIC_U32); drv_wr32(out_ptr, 4ULL, SUND_VERSION);
+  drv_wr32(out_ptr, 8ULL, SUND_UNKNOWN);   drv_wr32(out_ptr, 12ULL, eng);
+  drv_wr32(out_ptr, 16ULL, flags);         drv_wr32(out_ptr, 20ULL, tmask);
   drv_wr32(out_ptr, 24ULL, lid);
 }
 
 static void drv_copy_prob_to_sund(u8 *out_ptr, u64 out_cap, const u8 *prob_ptr, u64 plen) {
   if (plen > 0ULL && plen <= 0xFFFFFFFFULL && 64ULL + plen <= out_cap) {
     for (u64 i = 0ULL; i < plen; i = i + 1ULL) { out_ptr[64ULL + i] = prob_ptr[i]; }
-    drv_wr32(out_ptr, 36ULL, 64u);
-    drv_wr32(out_ptr, 40ULL, static_cast<u32>(plen));
+    drv_wr32(out_ptr, 36ULL, 64u); drv_wr32(out_ptr, 40ULL, static_cast<u32>(plen));
   }
 }
 
@@ -2190,11 +2222,25 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     eng = ENG_CDCLT;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
     rc = sundance_cdclt_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
+    if ((tmask & THEORY_LIA) != 0u && (tmask & THEORY_DT) == 0u &&
+        (rc == 0ULL || (rc == 10ULL && drv_rd32(scpr_buf, 0ULL) == SCPR_MAGIC_U32 &&
+          static_cast<u64>(drv_rd32(scpr_buf, 16ULL)) +
+            static_cast<u64>(drv_rd32(scpr_buf, 20ULL)) <= scpr_cap &&
+          sundance_validate_model_bytes(scpr_buf + 32ULL, drv_rd32(scpr_buf, 12ULL),
+            scpr_buf + drv_rd32(scpr_buf, 16ULL), drv_rd32(scpr_buf, 20ULL),
+            eng_work, eng_wcap) != 1ULL))) {
+      eng = ENG_NOP;
+      rc = sundance_nop_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
+    }
   } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     eng = ENG_LIRA;
     rc = sundance_lira_solve_cpcp(reinterpret_cast<u64>(in_ptr), in_len_and_query,
                                   reinterpret_cast<u64>(scpr_buf), scpr_cap,
                                   reinterpret_cast<u64>(eng_work), eng_wcap);
+  } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {
+    eng = ENG_NOP;
+    u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
+    rc = sundance_nop_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
   } else {
     drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
     return 0ULL;
@@ -2268,6 +2314,7 @@ def sundanceSolverFns : List Fn :=
   ++ liraBbFns
   ++ farkasEmitFns
   ++ liraSmt2Fns
+  ++ nopCombineFns
   ++ sundanceDriverFns
 
 /-- Closed, acyclic, `0`-extern, `0`-exit unified self-certifying Sundance SMT-LIB2 / `CPC1`
@@ -2405,9 +2452,9 @@ theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf := by
 theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf := by
   intro f hf
   simp only [sundanceSolverMod, sundanceSolverFns, List.mem_append] at hf
-  rcases hf with ((((((((((((((((((((((((((h1 | h2) | h3) | h4) | h5) | h6) | h7) | h8) | h9) |
+  rcases hf with (((((((((((((((((((((((((((h1 | h2) | h3) | h4) | h5) | h6) | h7) | h8) | h9) |
     h10) | h11) | h12) | h13) | h14) | h15) | h16) | h17) | h18) | h19) | h20) | h21) | h22) |
-    h23) | h24) | h25) | h26) | h27)
+    h23) | h24) | h25) | h26) | h27) | h28)
   · exact allocAndBigNum_wf_local f (List.mem_append_left _ h1)
   · exact allocAndBigNum_wf_local f (List.mem_append_right _ h2)
   · exact lfkCoreFns_wf_local f (List.mem_append_left _ h3)
@@ -2434,7 +2481,8 @@ theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf := by
   · exact liraBbFns_wf f h24
   · exact farkasEmitFns_wf f h25
   · exact liraSmt2Fns_wf f h26
-  · exact sundanceDriverFns_wf f h27
+  · exact nopCombineFns_wf f h27
+  · exact sundanceDriverFns_wf f h28
 
 theorem sundanceSolverMod_externs : sundanceSolverMod.externs = [] := rfl
 
