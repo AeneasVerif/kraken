@@ -23,7 +23,7 @@ public section
 
 namespace LeanQbe.T.Amd64.KissatFidelityNvCdcl
 
-open Std Std.Sat Std.ExtHashMap Kraken
+open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatFidelity
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Build.Amd64.Full

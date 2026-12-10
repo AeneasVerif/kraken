@@ -199,8 +199,15 @@ def memRegMatches (scale : Nat) (dec : ArmXmlDecoded) (a : AddrExpr) : Prop :=
 /-- 5-bit architectural `prfop` encoding in `PRFM`'s `Rt` field
 (`pldl1keep = 0`, `pldl2keep = 2`). -/
 def prefetchOpCode : PrefetchOp → Nat
-  | .pldl1keep => 0
-  | .pldl2keep => 2
+  | .pldl1keep => 0  | .pldl1strm => 1
+  | .pldl2keep => 2  | .pldl2strm => 3
+  | .pldl3keep => 4  | .pldl3strm => 5
+  | .plil1keep => 8  | .plil1strm => 9
+  | .plil2keep => 10 | .plil2strm => 11
+  | .plil3keep => 12 | .plil3strm => 13
+  | .pstl1keep => 16 | .pstl1strm => 17
+  | .pstl2keep => 18 | .pstl2strm => 19
+  | .pstl3keep => 20 | .pstl3strm => 21
 
 /-- Scalar memory instruction matcher dispatching `.imm` (`posOp`) vs `.reg` (`regOp`). -/
 def memScalarMatches (posOp regOp : ArmXmlOp) (w : RegWidth) (scale : Nat)

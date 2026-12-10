@@ -44,7 +44,8 @@ public section
 namespace LeanQbe.T.Arm64.AriscaCert
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Examples.Arisca.Src.Module
 open LeanQbe.T.Examples.Arisca.Build
 open LeanQbe.T.Examples.Arisca.Build.CertCommon

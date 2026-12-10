@@ -26,7 +26,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -162,10 +163,10 @@ private theorem nonSpLowEq_weaken_same {sp₀ : BitVec 64} {scrBases : List (Bit
 
 private noncomputable abbrev arm64CtCheckOps :
     CtCheckOps _root_.Instr ConstExpr CtEnv MachineState MachineData _root_.Host where
-  pc := MachineState.pc
-  data := MachineState.data
+  pc := Kraken.MachineState.pc
+  data := Kraken.MachineState.data
   dmem := MachineData.dmem
-  mkState := MachineState.mk
+  mkState := Kraken.MachineState.mk
   stepCT := byteStepCT
   LowEq := CtLowEq
   RetPost := fun sp₀ scrBases curRa postEnv d₁ d₂ =>
@@ -175,7 +176,7 @@ private noncomputable abbrev arm64CtCheckOps :
   ProgClean := fun img h => img.text.size < 2 ^ 63 ∧ noLitAddrProg h.prog = true
   progOf := @Host.prog
   addrOf := @Host.addrOf
-  labelOf := fun h lbl => @Labels.label! (_root_.Executable.labels (@Host.exe h)) lbl
+  labelOf := fun h lbl => @Labels.label! (Kraken.Executable.labels (@Host.exe h)) lbl
 
 private theorem arm64CtCheckSound : CtCheckSound 0 arm64CtCheckCfg arm64CtCheckOps where
   hPcMk := fun _ _ => rfl
@@ -186,7 +187,7 @@ private theorem arm64CtCheckSound : CtCheckSound 0 arm64CtCheckCfg arm64CtCheckO
     letI : _root_.Host := h
     dsimp only [arm64CtCheckOps]
     have hlblEq :
-        (_root_.Executable.labels (@Host.exe h) : Labels) = (inferInstance : Labels) := rfl
+        (Kraken.Executable.labels (@Host.exe h) : Labels) = (inferInstance : Labels) := rfl
     rw [hlblEq, @Host.label!_eq_addrOf_of_unique h hload.labels_unique lbl j hpk]
     exact (addrOf_succ_label_of_exe (@Host.exe_getElem? h) hpk).symm
   hAddrSuccLabel := fun _ hpk => addrOf_succ_label_of_exe (@Host.exe_getElem? _) hpk

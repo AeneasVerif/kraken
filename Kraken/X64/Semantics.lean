@@ -1,11 +1,17 @@
 module
 
 import Kraken.Attribute
+public import Kraken.Effects
+meta import Kraken.Effects
 public import Kraken.Layout
 public import Kraken.Mem
 meta import Kraken.Mem
+public import Kraken.X64.BitVec
+meta import Kraken.X64.BitVec
+public import Kraken.X64.Sha256
 public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
+public import Kraken.X64.SIMD
 public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
@@ -19,8 +25,6 @@ instance : Coe Bool Nat where coe := Bool.toNat
 namespace BitVec
 def unsigned {w} (x : BitVec w) : Int := x.toNat
 def signed {w} (x : BitVec w) : Int := x.toInt
-@[kstep] def take {w} (x : BitVec w) (n : Nat) : BitVec n := x.extractLsb' 0 n
-@[kstep] def drop {w} (x : BitVec w) (n : Nat) : BitVec (w - n) := x.extractLsb' n (w-n)
 end BitVec
 attribute [kstep]
   BitVec.extractLsb'
@@ -187,133 +191,6 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
 def BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
 
--- TODO: consider adding a `split` helper to switch representations between
--- u128, 4xu32, etc.
-def BitVec.packedBinOp {w : Nat} (c : Nat) (op : BitVec c → BitVec c → BitVec c) (a b : BitVec w) : BitVec w :=
-  if _ : c = 0 ∨ w < c then
-    a -- Fallback/Base case (w = 0 or invalid chunk size)
-  else
-    -- Extract the lowest chunk
-    let a_low := a.take c
-    let b_low := b.take c
-    let res_low := op a_low b_low
-
-    -- Recursively process the remaining high bits
-    let a_high := a.drop c
-    let b_high := b.drop c
-    let res_high := BitVec.packedBinOp c op a_high b_high
-
-    -- Recombine: res_high is the high part, res_low is the low part
-    (BitVec.append res_high res_low).setWidth _
-termination_by w
-decreasing_by omega
-
-/-- Lane `i` of `v`, cut into lanes of `c` bits from the least significant end. -/
-def BitVec.lane {w : Nat} (c i : Nat) (v : BitVec w) : BitVec c :=
-  v.extractLsb' (c * i) c
-
-/-- The vector of width `w` whose lane `i` of `c` bits is `f i`. -/
-def BitVec.ofLanes (w c : Nat) (f : Nat → BitVec c) : BitVec w :=
-  (List.range (w / c)).foldl (fun acc i => acc ||| ((f i).setWidth w <<< (c * i))) 0#w
-
-/-- Bytes of `a` picked by the bytes of `m`, within each 16-byte block.
-
-An index byte with its top bit set picks zero; otherwise its low four bits pick a byte. -/
-def BitVec.shuffleBytes {w : Nat} (a m : BitVec w) : BitVec w :=
-  BitVec.ofLanes w 8 fun i =>
-    let index := m.lane 8 i
-    if index.msb then 0#8 else a.lane 8 (16 * (i / 16) + index.toNat % 16)
-
-/-- Dwords of `a` picked by `imm`, within each 16-byte block: dword `i` takes bits `2i` and `2i + 1`. -/
-def BitVec.shuffleDwords {w : Nat} (a : BitVec w) (imm : BitVec 8) : BitVec w :=
-  BitVec.ofLanes w 32 fun i => a.lane 32 (4 * (i / 4) + (imm.toNat >>> (2 * (i % 4))) % 4)
-
-/-- Within each 16-byte block, `hi` above `lo`, shifted right by `imm` bytes, keeping the low 16. -/
-def BitVec.alignBytes {w : Nat} (hi lo : BitVec w) (imm : BitVec 8) : BitVec w :=
-  BitVec.ofLanes w 8 fun i =>
-    let j := i % 16 + imm.toNat
-    if j < 16 then lo.lane 8 (16 * (i / 16) + j)
-    else if j < 32 then hi.lane 8 (16 * (i / 16) + j - 16)
-    else 0#8
-
-/-- Words from `b` where bit `i mod 8` of `imm` is set, and from `a` elsewhere. -/
-def BitVec.blendWords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
-  BitVec.ofLanes w 16 fun i => if imm.getLsbD (i % 8) then b.lane 16 i else a.lane 16 i
-
-namespace Sha256
-
-/-- The round mixing of the first working word. -/
-def «Σ₀» (x : BitVec 32) : BitVec 32 := x.rotateRight 2 ^^^ x.rotateRight 13 ^^^ x.rotateRight 22
-
-/-- The round mixing of the fifth working word. -/
-def «Σ₁» (x : BitVec 32) : BitVec 32 := x.rotateRight 6 ^^^ x.rotateRight 11 ^^^ x.rotateRight 25
-
-/-- The message-schedule mixing of the word fifteen places back. -/
-def σ₀ (x : BitVec 32) : BitVec 32 := x.rotateRight 7 ^^^ x.rotateRight 18 ^^^ x >>> 3
-
-/-- The message-schedule mixing of the word two places back. -/
-def σ₁ (x : BitVec 32) : BitVec 32 := x.rotateRight 17 ^^^ x.rotateRight 19 ^^^ x >>> 10
-
-/-- Bit by bit, `y` where `x` is set and `z` elsewhere. -/
-def ch (x y z : BitVec 32) : BitVec 32 := (x &&& y) ^^^ (~~~x &&& z)
-
-/-- Bit by bit, the value at least two of the three words agree on. -/
-def maj (x y z : BitVec 32) : BitVec 32 := (x &&& y) ^^^ (x &&& z) ^^^ (y &&& z)
-
-/-- The eight working words. -/
-structure State where
-  (a b c d e f g h : BitVec 32)
-
-/-- One round, with the message word already added to its round constant. -/
-def State.round (s : State) (wk : BitVec 32) : State :=
-  let t := ch s.e s.f s.g + «Σ₁» s.e + wk + s.h
-  ⟨t + maj s.a s.b s.c + «Σ₀» s.a, s.a, s.b, s.c, t + s.d, s.e, s.f, s.g⟩
-
-/-- Two rounds, the state split as `sha256rnds2` holds it.
-
-The source holds A, B, E, F and the destination C, D, G, H, from the top dword down.
-The result holds the new A, the previous A, the new E, and the previous E, from the top down. -/
-def rounds2 (cdgh abef wk : BitVec 128) : BitVec 128 :=
-  let s : State := ⟨abef.lane 32 3, abef.lane 32 2, cdgh.lane 32 3, cdgh.lane 32 2,
-    abef.lane 32 1, abef.lane 32 0, cdgh.lane 32 1, cdgh.lane 32 0⟩
-  let s1 := s.round (wk.lane 32 0)
-  let s2 := s1.round (wk.lane 32 1)
-  BitVec.ofLanes 128 32 fun | 0 => s1.e | 1 => s2.e | 2 => s1.a | _ => s2.a
-
-/-- The first half of four schedule steps: each word plus the mixing of the next one.
-
-The destination holds words 0 to 3, and the source's low dword holds word 4. -/
-def msg1 (w0123 w4 : BitVec 128) : BitVec 128 :=
-  BitVec.ofLanes 128 32 fun i =>
-    w0123.lane 32 i + σ₀ (if i < 3 then w0123.lane 32 (i + 1) else w4.lane 32 0)
-
-/-- The second half of four schedule steps.
-
-The destination holds the partial sums, and the source's two top dwords hold words 14 and 15.
-Each new word feeds the one two places later. -/
-def msg2 (sums w : BitVec 128) : BitVec 128 :=
-  let w16 := sums.lane 32 0 + σ₁ (w.lane 32 2)
-  let w17 := sums.lane 32 1 + σ₁ (w.lane 32 3)
-  let w18 := sums.lane 32 2 + σ₁ w16
-  let w19 := sums.lane 32 3 + σ₁ w17
-  BitVec.ofLanes 128 32 fun | 0 => w16 | 1 => w17 | 2 => w18 | _ => w19
-
-end Sha256
-
-/-- Each lane of `c` bits of `a`, mapped by `f`. -/
-def BitVec.mapLanes {w : Nat} (c : Nat) (f : BitVec c → BitVec c) (a : BitVec w) : BitVec w :=
-  BitVec.ofLanes w c fun i => f (a.lane c i)
-
-/-- Any bitwise function of three vectors, given by its truth table.
-
-Bit `4x + 2y + z` of `imm` is the output for input bits `x` of `a`, `y` of `b`, and `z` of `c`. -/
-def BitVec.ternaryLogic {w : Nat} (a b c : BitVec w) (imm : BitVec 8) : BitVec w :=
-  let pick (bit : Bool) (v : BitVec w) := if bit then v else ~~~v
-  (List.range 8).foldl (fun acc k =>
-    if imm.getLsbD k then
-      acc ||| (pick (k / 4 % 2 == 1) a &&& pick (k / 2 % 2 == 1) b &&& pick (k % 2 == 1) c)
-    else acc) 0#w
-
 def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
   Float32.ofBits (UInt32.ofBitVec v)
 
@@ -340,8 +217,6 @@ structure StatusFlags where
   of : Bool
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
-abbrev DataMem := Mem 64
-instance : Repr DataMem where reprPrec _ _ := "<opaque memory>"
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
   zmms : RegZmms := {}
@@ -350,58 +225,15 @@ structure MachineData where -- does not include code or program position
   dmem : DataMem := ∅
   deriving Repr, BEq, DecidableEq
 
--- We only allow nondeterministic choices for a fixed set of types.
-class inductive NondetSupportingType : Type -> Type
-  | bitvec (w : Width) : NondetSupportingType w.type
-  | avx_bitvec (aw : AvxWidth) : NondetSupportingType aw.type
-  | bool : NondetSupportingType Bool
-  | statusFlags : NondetSupportingType StatusFlags
+open Kraken (NondetSupportingType require_access)
 
-def NondetSupportingType.from_hash {α} [t : NondetSupportingType α] (h : UInt64) : α :=
-  match t with
-  | .bool => h % 2 != 0
-  | .statusFlags => let h := h.toBitVec; (.mk h[0] h[1] h[2] h[3] h[4] h[5])
-  | .bitvec w => h.toBitVec.setWidth w.bits
-  | .avx_bitvec w => h.toBitVec.setWidth w.bits
+instance : NondetSupportingType StatusFlags where
+  from_hash h := let h := h.toBitVec; (.mk h[0] h[1] h[2] h[3] h[4] h[5])
 
-instance (w : Width) : NondetSupportingType w.type := .bitvec w
-instance (w : AvxWidth) : NondetSupportingType w.type := .avx_bitvec w
-instance : NondetSupportingType Bool := .bool
-instance : NondetSupportingType StatusFlags := .statusFlags
+abbrev MachineState := Kraken.MachineState MachineData
 
-structure MachineState where
-  data : MachineData
-  pc : Int64
-
-abbrev AddressBound := Fin (UInt64.size + 1)
-
-inductive Effects
-  | done (a : MachineState)
-  | unimplemented (msg : String)
-  | gp_unaligned (addr : BitVec 64) (w : Nat)
-  -- #DE: division by zero, or a quotient too large for its destination
-  | divide_error
-  -- loads and stores *outside* the data memory, eg. MMIO, might still affect the data memory:
-  -- for instance, MMIO reads/writes at certain device register addresses might change what
-  -- data memory the process logically owns vs what memory is owned by devices
-  | nonmem_load (dmem : DataMem) (addr : BitVec 64) (w : Width) (ret : w.type → DataMem → Effects)
-  | nonmem_store (dmem : DataMem) (addr : BitVec 64) {w : Width} (v : w.type) (ret: DataMem → Effects)
-  | undefined {α : Type} [NondetSupportingType α] (ret : α → Effects)
-  | require_read_access (span : Std.Rco AddressBound) (ok : Unit → Effects)
-  | require_write_access (span : Std.Rco AddressBound) (ok : Unit → Effects)
-  | require_exec_access (p: Std.Rco Int64) (ok : Unit → Effects)
-export Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
-
--- Splits the interval in two halves in case of overflow
-def require_access (access : Std.Rco AddressBound → (Unit → Effects) → Effects)
-    (addr : BitVec 64) (bytes : UInt64) (ok : Unit → Effects) : Effects :=
-  let start : AddressBound := addr.toFin.castSucc
-  let stop := start.val + bytes.toNat
-  if h : stop ≤ UInt64.size then
-    access ⟨start, ⟨stop, Nat.lt_succ_of_le h⟩⟩ ok
-  else
-    access ⟨start, Fin.last UInt64.size⟩ fun () =>
-      access ⟨0, ⟨stop - UInt64.size, by have := bytes.toNat_lt_size; omega⟩⟩ ok
+abbrev Effects := Kraken.Effects MachineData
+export Kraken.Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
 
 -- the unused `Std.Rco Int64` argument and the unmodified `MachineData` return
 -- value are present for uniformity with RegOrMem.interp
@@ -427,7 +259,7 @@ def MachineData.load
   require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _unit =>
     match Mem.loadInt s.dmem addr w.bytes with
     | .some i => ret (.ofInt _ i) s
-    | .none => nonmem_load s.dmem addr w (fun v dmem => ret v { s with dmem }))
+    | .none => nonmem_load s.dmem addr w.bits (fun v dmem => ret v { s with dmem }))
 
 -- Alternatively, we could define this in terms of BitVecs without %:
 -- (addr &&& BitVec.ofNat 64 (bytes - 1)) == 0#64
@@ -466,32 +298,7 @@ def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v 
           ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
       | .none => unimplemented "AVX nonmem store not supported")
 
-class Labels where label? : Label → Option Int64
-export Labels (label?)
-
-/-- `L₁ ⊆ L₂` means every label resolved by `L₁` resolves to the same address in `L₂`. -/
-instance : HasSubset Labels where
-  Subset L₁ L₂ := ∀ l a, L₁.label? l = some a → L₂.label? l = some a
-
--- This prevents proofs from reasoning about the concrete value of
--- unresolvedLabel -- see
--- https://leanprover.zulipchat.com/#narrow/channel/639556-Kraken/topic/non-existing.20labels.20resolve.20to.20address.20.28-1.29/near/630167467
--- for a rationale.
-opaque unresolvedLabel (l : Label) : Int64 :=
-  panic! s!"unresolved label: {l}"
-
-def Labels.label! [Labels] (l : Label) : Int64 :=
-  match label? l with
-  | .some a => a
-  | .none => unresolvedLabel l
-
-export Labels (label!)
-
-@[simp]
-theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
-    label! l = a := by
-  simp [label!, h]
-
+open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64
   | .label l, _ => label! l
   | .int64 i, _ => i
@@ -589,19 +396,8 @@ structure StatusFlags.from_result.Remaining where
   of : Bool
   deriving Repr, BEq, DecidableEq
 
--- TEMPORARY: definitions stolen from Lean 4.28's standard library, but with a
--- different name so that this file builds with both 4.27 and 4.28
-namespace BitVec
-def cpopNatRec_ {w} (x : BitVec w) (pos acc : Nat) : Nat :=
-  match pos with
-  | 0 => acc
-  | n + 1 => x.cpopNatRec_ n (acc + (x.getLsbD n).toNat)
-
-def cpop_ {w} (x : BitVec w) : BitVec w := BitVec.ofNat w (cpopNatRec_ x w 0)
-end BitVec
-
 @[kstep] def StatusFlags.from_result {w} (result : BitVec w) (f : from_result.Remaining) : StatusFlags :=
-  { pf := (result.take 8).cpop_ % 2 == BitVec.zero _
+  { pf := (result.take 8).cpop % 2 == BitVec.zero _
     zf := result == BitVec.zero _
     sf := result.msb, cf := f.cf, af := f.af, of := f.of }
 
@@ -802,26 +598,27 @@ set_option maxHeartbeats 1000000
     let cf := v.signed != a.signed * b.signed
     undefined (λ sf => undefined (λ zf => undefined (λ af => undefined (λ pf =>
     next { s with status := { cf := cf, pf, af, zf, sf, of := cf }})))))))
-  -- The dividend is ah:al for 8 bits and rdx:rax (dx:ax, edx:eax) otherwise. The quotient goes
-  -- to al (rax), the remainder to ah (rdx); all flags are undefined.
   | .div src =>
     src.interp s p (fun b s =>
-    let n := if w == .W8 then (s.regs.get (.low .rax .W16)).toNat
-      else (s.regs.get (.low .rdx w) ++ s.regs.get (.low .rax w)).toNat
+    let n := match (generalizing := false) w with
+      | .W8 => (s.regs.get (.low .rax .W16)).toNat
+      | _ => (s.regs.get (.low .rdx w)).toNat * 2 ^ w.bits + (s.regs.get (.low .rax w)).toNat
     let (q, r) := (n / b.toNat, n % b.toNat)
-    if b == 0 || 2 ^ w.bits ≤ q then .divide_error else
-    let s := if w == .W8 then s.setReg (.low .rax .W16) (BitVec.ofNat 8 r ++ BitVec.ofNat 8 q)
-      else (s.setReg (.low .rax w) (.ofNat _ q)).setReg (.low .rdx w) (.ofNat _ r)
+    if b == 0 || (BitVec.ofNat w.bits q).toNat != q then .divide_error else
+    let s := match (generalizing := false) w with
+      | .W8 => s.setReg (.low .rax .W16) (BitVec.ofNat 8 r ++ BitVec.ofNat 8 q)
+      | _ => (s.setReg (.low .rax w) (.ofNat _ q)).setReg (.low .rdx w) (.ofNat _ r)
     undefined (λ (status : StatusFlags) => next { s with status }))
-  -- The quotient is rounded towards zero; the remainder has the sign of the dividend.
   | .idiv src =>
     src.interp s p (fun b s =>
-    let n := if w == .W8 then (s.regs.get (.low .rax .W16)).toInt
-      else (s.regs.get (.low .rdx w) ++ s.regs.get (.low .rax w)).toInt
+    let n := match (generalizing := false) w with
+      | .W8 => (s.regs.get (.low .rax .W16)).toInt
+      | _ => (s.regs.get (.low .rdx w)).toInt * 2 ^ w.bits + (s.regs.get (.low .rax w)).toNat
     let (q, r) := (n.tdiv b.toInt, n.tmod b.toInt)
-    if b == 0 || q < -2 ^ (w.bits - 1) || 2 ^ (w.bits - 1) ≤ q then .divide_error else
-    let s := if w == .W8 then s.setReg (.low .rax .W16) (BitVec.ofInt 8 r ++ BitVec.ofInt 8 q)
-      else (s.setReg (.low .rax w) (.ofInt _ q)).setReg (.low .rdx w) (.ofInt _ r)
+    if b == 0 || (BitVec.ofInt w.bits q).toInt != q then .divide_error else
+    let s := match (generalizing := false) w with
+      | .W8 => s.setReg (.low .rax .W16) (BitVec.ofInt 8 r ++ BitVec.ofInt 8 q)
+      | _ => (s.setReg (.low .rax w) (.ofInt _ q)).setReg (.low .rdx w) (.ofInt _ r)
     undefined (λ (status : StatusFlags) => next { s with status }))
 -- Bitwise
   | .test a b =>
@@ -940,50 +737,72 @@ set_option maxHeartbeats 1000000
             ++ a.extractLsb' 32 8 ++ a.extractLsb' 40 8 ++ a.extractLsb' 48 8 ++ a.drop 56
       next (s.setReg dst (v.setWidth _))
     | _ => undefined (fun v => next (s.setReg dst v))
-  -- Intel SDM Vol. 2: LZCNT / TZCNT set CF := (src == 0), ZF := (res == 0); PF/AF/SF/OF undefined.
-  | .lzcnt dst src | .tzcnt dst src =>
-    match (generalizing := false) (motive := Width → Effects) w with
-    | .W8 =>
-      undefined (fun v => undefined (fun status =>
-        next { s with regs := s.regs.set dst v, status }))
-    | _ =>
-      src.interp s p (fun a s =>
-      let v := match i with | .lzcnt _ _ => a.clz | _ => a.reverse.clz
-      undefined (fun pf => undefined (fun af => undefined (fun sf => undefined (fun of =>
-      next { s with
-        regs := s.regs.set dst v,
-        status := { cf := a == 0, pf, af, zf := v == 0, sf, of } })))))
-  -- Intel SDM Vol. 2: POPCNT sets ZF := (src == 0) and clears CF/PF/AF/SF/OF.
+  | .tzcnt dst src =>
+    src.interp s p (fun a s =>
+    let v := a.ctz
+    let cf := a == 0
+    let zf := v == 0
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with status := { status with cf, zf } }))
+  | .lzcnt dst src =>
+    src.interp s p (fun a s =>
+    let v := a.clz
+    let cf := a == 0
+    let zf := v == 0
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with status := { status with cf, zf } }))
+  | .bsr dst src =>
+    src.interp s p (fun a s =>
+    undefined (fun (status : StatusFlags) =>
+    let zf := a == 0
+    let s := if zf then s else s.setReg dst (BitVec.ofNat w.bits (w.bits - 1) - a.clz)
+    next { s with status := { status with zf } }))
   | .popcnt dst src =>
-    match (generalizing := false) (motive := Width → Effects) w with
-    | .W8 =>
-      undefined (fun v => undefined (fun status =>
-        next { s with regs := s.regs.set dst v, status }))
-    | _ =>
-      src.interp s p (fun a s =>
-      let v := a.cpop_
-      let status : StatusFlags :=
-        { cf := false, pf := false, af := false, zf := a == 0, sf := false, of := false }
-      next { s with regs := s.regs.set dst v, status })
-  -- Intel SDM Vol. 2: BMI2 shifts mask count to 5/6 bits (32/64-bit) and leave flags untouched.
-  | .shlx dst src1 src2 | .shrx dst src1 src2 | .sarx dst src1 src2 =>
-    match (generalizing := false) (motive := Width → Effects) w with
-    | .W32 | .W64 =>
-      src1.interp s p (fun a s =>
-      let count := (s.regs.get src2).toNat &&& (w.bits - 1)
-      let v := match i with
-        | .shlx _ _ _ => a <<< count
-        | .shrx _ _ _ => a.ushiftRight count
-        | _ => a.sshiftRight count
-      next (s.setReg dst v))
-    | _ => undefined (fun v => next (s.setReg dst v))
+    src.interp s p (fun a s =>
+    let v := a.cpop
+    let zf := a == 0
+    next { (s.setReg dst v) with status := { cf := false, pf := false, af := false, zf, sf := false, of := false } })
+  | .btc dst src =>
+    src.interp s p (fun b s =>
+    let toggle (a : w.type) (bitIdx : Nat) (setDst : w.type → (MachineData → Effects) → Effects) :=
+      let cf := a.getLsbD bitIdx
+      let v := a ^^^ (BitVec.ofNat w.bits 1 <<< bitIdx)
+      undefined (fun (status : StatusFlags) =>
+      setDst v (fun s => next { s with status := { status with cf, zf := s.status.zf } }))
+    match dst, src with
+    | .mem a, .regOrMem (.reg _) =>
+      let wordOff := b.toInt.fdiv w.bits * w.bytes
+      let effAddr := (a.interp s.regs p + BitVec.ofInt address_size.address_size.bits wordOff).zeroExtend 64
+      s.load effAddr w (fun val s =>
+        toggle val (b.toInt.fmod w.bits).toNat (fun v ret => s.store effAddr v ret))
+    | _, _ =>
+      dst.interp s p (fun a s =>
+        toggle a (b.toNat % w.bits) (fun v ret => s.set dst v p ret)))
+  | .xchg dst src =>
+    dst.interp s p (fun a s =>
+    let b := s.regs.get src
+    s.set dst b p (fun s =>
+    next (s.setReg src a)))
   | .rorx dst src imm =>
-    match (generalizing := false) (motive := Width → Effects) w with
-    | .W32 | .W64 =>
-      src.interp s p (fun a s =>
-      let count := ((imm.interp! p).toBitVec.take 8).toNat &&& (w.bits - 1)
-      next (s.setReg dst (a.rotateRight count)))
-    | _ => undefined (fun v => next (s.setReg dst v))
+    src.interp s p (fun a s =>
+    let count := ((imm.interp! p).toBitVec.take 8).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.rotateRight count
+    next (s.setReg dst v))
+  | .shlx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a <<< count
+    next (s.setReg dst v))
+  | .shrx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.ushiftRight count
+    next (s.setReg dst v))
+  | .sarx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.sshiftRight count
+    next (s.setReg dst v))
   | .jcc cc l =>
     if cc.interp s.status
     then jmp (label! l) s
@@ -1002,9 +821,7 @@ set_option maxHeartbeats 1000000
   | .cld => next { s with df := false }
   | .std => next { s with df := true }
   | nop _ | nopalign _ _ => next s
-  | .prefetch _ a =>
-    let _ := a.interp s.regs p
-    next s
+  | .prefetch _ _ => next s
 
 -- AVX Operations Interpreter
 def AvxOperation.interp [Labels] [address_size : AddressSize]
@@ -1016,6 +833,12 @@ match i with
   | .movaps dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
+  | .vmovaps dst src =>
+    src.interp s p (checkAlign := true)
+      (fun val s => s.setAvx dst val p (checkAlign := true) next)
+  | .vmovdqa dst src =>
+    src.interp s p (checkAlign := true)
+      (fun val s => s.setAvx dst val p (checkAlign := true) next)
   -- TODO: MXCSR
   | .subps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
@@ -1054,21 +877,19 @@ match i with
   | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .vmovq dst src => next (s.setAvxReg dst (((s.zmms.get src).take 64).zeroExtend _))
   | .vzeroupper => next { s with zmms := s.zmms.zeroUpper }
-  -- The SHA instructions read and write the low 128 bits only.
   | .sha256rnds2 dst src =>
     src.interp s p (checkAlign := true) (fun abef s =>
     dst.interp s p (fun cdgh s =>
       let wk := s.zmms.get (AvxReg.xmm .mm0)
-      let r := Sha256.rounds2 (cdgh.setWidth 128) (abef.setWidth 128) wk
-      s.setAvxLegacy dst (r.setWidth _) p next))
+      s.setAvxLegacy dst (Sha256.rounds2 cdgh abef wk) p next))
   | .sha256msg1 dst src =>
     src.interp s p (checkAlign := true) (fun w4 s =>
     dst.interp s p (fun w0123 s =>
-      s.setAvxLegacy dst ((Sha256.msg1 (w0123.setWidth 128) (w4.setWidth 128)).setWidth _) p next))
+      s.setAvxLegacy dst (Sha256.msg1 w0123 w4) p next))
   | .sha256msg2 dst src =>
     src.interp s p (checkAlign := true) (fun w s =>
     dst.interp s p (fun sums s =>
-      s.setAvxLegacy dst ((Sha256.msg2 (sums.setWidth 128) (w.setWidth 128)).setWidth _) p next))
+      s.setAvxLegacy dst (Sha256.msg2 sums w) p next))
   -- VEX and EVEX forms clear the destination's bits above the operation width.
   | .vmovdqu32 dst src => src.interp s p (fun val s => s.setAvx dst val p next)
   | .vmovdqa32 dst src =>
@@ -1091,6 +912,31 @@ match i with
     src2.interp s p (fun b s =>
     dst.interp s p (fun a s =>
       s.setAvx dst (BitVec.ternaryLogic a b c ((imm.interp! p).toBitVec.take 8)) p next)))
+  | .vpshufb dst src1 src2 =>
+    src2.interp s p (fun m s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.shuffleBytes m) p next))
+  | .vshufps dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
+  -- The destination holds the indices, and is then overwritten.
+  | .vpermi2q dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+    dst.interp s p (fun idx s =>
+      s.setAvx dst (BitVec.permute2 64 idx a b) p next)))
+  | .vpermi2d dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+    dst.interp s p (fun idx s =>
+      s.setAvx dst (BitVec.permute2 32 idx a b) p next)))
+  -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
+  | .vinserti64x4 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
+      s.setAvx dst (BitVec.ofLanes _ 256 fun i => if i == half then b else a.lane 256 i) p next))
 
 @[kstep]
 def Instr.interp [Labels]
@@ -1139,35 +985,19 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
 
-@[instance_reducible]
-def Executable.labels (e : Executable) : Labels :=
-  { label? l := e.withAddresses.findSome?
-      (fun {directive, addr, ..} => if directive = .label l then .some addr else .none) }
-
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
 def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
-  let := Executable.labels e
+  let := e.labels
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing
 
 partial def Executable.eval (e : Executable) (s : MachineState) (until_ : MachineState → Bool) : Except String (MachineState) :=
-  if until_ s then .ok s else handleEffects (Executable.step e s .done)
-where
-  handleEffects es :=
-    match es with
-    | .done s => eval e s until_
-    | .unimplemented msg => .error msg
-    | .gp_unaligned addr w => .error s!"#GP: Memory op at {repr addr} did not have mandatory alignment of {w}"
-    | .divide_error => .error "#DE: Divide error"
-    | .require_read_access _ ok => handleEffects (ok ())
-    | .require_write_access _ ok => handleEffects (ok ())
-    | .require_exec_access _ ok => handleEffects (ok ())
-    | .nonmem_load _ addr _ _ => .error s!"Load at unmapped address {repr addr}"
-    | .nonmem_store _ addr _ _ => .error s!"Store at unmapped address {repr addr}"
-    | @Effects.undefined _ t cont => handleEffects (cont (t.from_hash (hash s.1.regs)))
+  if until_ s then .ok s else do
+    let s' ← (Executable.step e s .done).run (hash s.1.regs)
+    eval e s' until_
 
 def Instr.fakeSize (hashOfProgram : UInt64) (i : Instr) : Nat :=
   match i with

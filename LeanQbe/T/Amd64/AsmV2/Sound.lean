@@ -27,7 +27,6 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Amd64
@@ -144,7 +143,7 @@ theorem v2InstrSize_pos (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) :
 
 /-- Label lookup function extracted from a concrete `Kraken.Executable`. -/
 @[expose] def x64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
-  (_root_.Executable.labels exe).label!
+  (Kraken.Executable.labels exe).label!
 
 theorem x64V2Host_labelsUnique_of_nodup (prog : _root_.Program)
     (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)

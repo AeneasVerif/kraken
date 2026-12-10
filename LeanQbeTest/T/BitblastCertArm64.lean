@@ -48,7 +48,8 @@ public section
 namespace LeanQbeTest.T.BitblastCertArm64
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.Arm64 Kraken LeanQbe.Bedrock2.Test
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.Bedrock2.Test
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg

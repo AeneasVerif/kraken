@@ -180,7 +180,8 @@ public theorem pairDirs_labelsUnique (ds : List Directive)
 
 /-! ## 2. PC-Independent Pure Instructions (`isPureDir` / `isPureDir_all_iff`) -/
 
-public theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e = true)
+public theorem isPureCE_interp_labels (L1 L2 : Kraken.Labels) {e : ConstExpr} (h : isPureCE e =
+  true)
     (p1 p2 : Std.Rco Int64) :
     (letI := L1; e.interp! p1) = (letI := L2; e.interp! p2) := by
   induction e with
@@ -197,11 +198,11 @@ public theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPu
     dsimp only [isPureCE] at h; dsimp only [ConstExpr.interp!]; rw [iha h]
   | label _ | before_current_instruction | after_current_instruction => nomatch h
 
-public theorem isPureCE_interp [L : Labels] {e : ConstExpr} (h : isPureCE e = true)
+public theorem isPureCE_interp [L : Kraken.Labels] {e : ConstExpr} (h : isPureCE e = true)
     (p1 p2 : Std.Rco Int64) : e.interp! p1 = e.interp! p2 :=
   isPureCE_interp_labels L L h p1 p2
 
-public theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e : ExtOrImmReg}
+public theorem isPureExtOrImm_interp_labels (L1 L2 : Kraken.Labels) {w : RegWidth} {e : ExtOrImmReg}
     (h : isPureExtOrImm e = true) (regs : Reg64s) (p1 p2 : Std.Rco Int64) :
     (letI := L1; e.interp (w := w) regs p1) = (letI := L2; e.interp (w := w) regs p2) := by
   cases e with
@@ -210,7 +211,7 @@ public theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e :
     dsimp only [isPureExtOrImm] at h
     dsimp only [ExtOrImmReg.interp]; rw [isPureCE_interp_labels L1 L2 h p1 p2]
 
-private theorem isPureAddrExpr_eval_labels (L1 L2 : Labels) {a : AddrExpr}
+private theorem isPureAddrExpr_eval_labels (L1 L2 : Kraken.Labels) {a : AddrExpr}
     (h : isPureAddrExpr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
     (letI := L1; a.eval s p1) = (letI := L2; a.eval s p2) := by
   rcases a with ⟨base, off⟩
@@ -220,7 +221,7 @@ private theorem isPureAddrExpr_eval_labels (L1 L2 : Labels) {a : AddrExpr}
     dsimp only [isPureAddrExpr] at h
     dsimp only [AddrExpr.eval]; rw [isPureCE_interp_labels L1 L2 h p1 p2]
 
-private theorem isPureUnscaledAddr_eval_labels (L1 L2 : Labels) {a : UnscaledAddrExpr}
+private theorem isPureUnscaledAddr_eval_labels (L1 L2 : Kraken.Labels) {a : UnscaledAddrExpr}
     (h : isPureUnscaledAddr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
     (letI := L1; a.eval s p1) = (letI := L2; a.eval s p2) := by
   dsimp only [UnscaledAddrExpr.eval]; rw [isPureCE_interp_labels L1 L2 h p1 p2]
@@ -233,7 +234,7 @@ private theorem checkSP_congr (m : AddrExpr) (s : MachineData) {k1 k2 : Unit →
   | SP =>
     dsimp only [AddrExpr.checkSPAlignment]
     by_cases hsp : (s.regs.getRegOrSp RegOrSp.SP % 16#64 != 0#64) = true
-    · rw [ite_eq_left hsp, ite_eq_left hsp]; simp [Effects.All]
+    · rw [ite_eq_left hsp, ite_eq_left hsp]; simp [Kraken.Effects.All]
     · rw [ite_eq_right hsp, ite_eq_right hsp]; exact hk ()
   | reg _ => exact hk ()
 
@@ -246,7 +247,7 @@ private theorem unscaled_checkSP_congr (m : UnscaledAddrExpr) (s : MachineData)
   | SP =>
     dsimp only [UnscaledAddrExpr.checkSPAlignment]
     by_cases hsp : (s.regs.getRegOrSp RegOrSp.SP % 16#64 != 0#64) = true
-    · rw [ite_eq_left hsp, ite_eq_left hsp]; simp [Effects.All]
+    · rw [ite_eq_left hsp, ite_eq_left hsp]; simp [Kraken.Effects.All]
     · rw [ite_eq_right hsp, ite_eq_right hsp]; exact hk ()
   | reg _ => exact hk ()
 
@@ -255,16 +256,18 @@ private theorem load_congr (s : MachineData) (addr : BitVec 64) (w : MemWidth)
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
     (s.load addr w r1).All P1 ↔ (s.load addr w r2).All P2 := by
   dsimp only [MachineData.load]
-  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Effects.All, hr]
+  rw [Kraken.Effects.All_require_read_access, Kraken.Effects.All_require_read_access]
+  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Kraken.Effects.All, hr]
 
 private theorem store_congr (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type)
     {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
     (s.store addr v r1).All P1 ↔ (s.store addr v r2).All P2 := by
   dsimp only [MachineData.store]
-  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Effects.All, hr]
+  rw [Kraken.Effects.All_require_write_access, Kraken.Effects.All_require_write_access]
+  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Kraken.Effects.All, hr]
 
-private theorem addrExpr_interpLoad_congr_labels (L1 L2 : Labels) {m : AddrExpr}
+private theorem addrExpr_interpLoad_congr_labels (L1 L2 : Kraken.Labels) {m : AddrExpr}
     (hm : isPureAddrExpr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
     {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
@@ -275,7 +278,7 @@ private theorem addrExpr_interpLoad_congr_labels (L1 L2 : Labels) {m : AddrExpr}
   rw [isPureAddrExpr_eval_labels L1 L2 hm s p1 p2]
   exact load_congr _ _ w hr
 
-private theorem addrExpr_interpStore_congr_labels (L1 L2 : Labels) {m : AddrExpr}
+private theorem addrExpr_interpStore_congr_labels (L1 L2 : Kraken.Labels) {m : AddrExpr}
     (hm : isPureAddrExpr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64)
     {w : MemWidth} (val : w.type) {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
@@ -286,7 +289,7 @@ private theorem addrExpr_interpStore_congr_labels (L1 L2 : Labels) {m : AddrExpr
   rw [isPureAddrExpr_eval_labels L1 L2 hm s p1 p2]
   exact store_congr _ _ val hr
 
-private theorem unscaled_interpLoad_congr_labels (L1 L2 : Labels) {m : UnscaledAddrExpr}
+private theorem unscaled_interpLoad_congr_labels (L1 L2 : Kraken.Labels) {m : UnscaledAddrExpr}
     (hm : isPureUnscaledAddr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
     {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
@@ -297,7 +300,7 @@ private theorem unscaled_interpLoad_congr_labels (L1 L2 : Labels) {m : UnscaledA
   rw [isPureUnscaledAddr_eval_labels L1 L2 hm s p1 p2]
   exact load_congr _ _ w hr
 
-private theorem unscaled_interpStore_congr_labels (L1 L2 : Labels) {m : UnscaledAddrExpr}
+private theorem unscaled_interpStore_congr_labels (L1 L2 : Kraken.Labels) {m : UnscaledAddrExpr}
     (hm : isPureUnscaledAddr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64)
     {w : MemWidth} (val : w.type) {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
@@ -308,7 +311,7 @@ private theorem unscaled_interpStore_congr_labels (L1 L2 : Labels) {m : Unscaled
   rw [isPureUnscaledAddr_eval_labels L1 L2 hm s p1 p2]
   exact store_congr _ _ val hr
 
-private theorem literal_interpLoad_congr_labels (L1 L2 : Labels) {l : Literal}
+private theorem literal_interpLoad_congr_labels (L1 L2 : Kraken.Labels) {l : Literal}
     (hl : isPureLit l = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
     {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
@@ -321,7 +324,7 @@ private theorem literal_interpLoad_congr_labels (L1 L2 : Labels) {l : Literal}
     dsimp only [Literal.interpLoad]; rw [isPureCE_interp_labels L1 L2 hl p1 p2]
     exact hr _ s
 
-private theorem addrOrLit_interpLoad_congr_labels (L1 L2 : Labels) {e : AddrOrLit}
+private theorem addrOrLit_interpLoad_congr_labels (L1 L2 : Kraken.Labels) {e : AddrOrLit}
     (he : isPureAddrOrLit e = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
     {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
@@ -336,7 +339,8 @@ private theorem next_congr_of_eq {α : Type} {x1 x2 : α} (hx : x1 = x2)
     (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
     (next1 (f x1)).All P1 ↔ (next2 (f x2)).All P2 := hx ▸ hnext (f x1)
 
-public theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDir d = true)
+public theorem isPureDir_all_iff_labels (L1 L2 : Kraken.Labels) {d : Directive} (hd : isPureDir d =
+  true)
     (s : MachineData) (p1 p2 : Std.Rco Int64)
     (next1 next2 : MachineData → Effects)
     (jmp1 jmp2 : Int64 → MachineData → Effects)
@@ -350,7 +354,7 @@ public theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : i
     rcases ins with ⟨_, op⟩
     dsimp only [isPureDir, isPureInstr] at hd
     dsimp only [_root_.Directive.interp, Instr.interp]
-    simp only [Effects.All]
+    simp only [Kraken.Effects.All]
     induction op with
     | LDR dst src | LDRSW dst src =>
       exact addrOrLit_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
@@ -465,7 +469,7 @@ public theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : i
     | _ =>
       exact hnext _
 
-public theorem isPureDir_all_iff [L : Labels] {d : Directive} (hd : isPureDir d = true)
+public theorem isPureDir_all_iff [L : Kraken.Labels] {d : Directive} (hd : isPureDir d = true)
     (s : MachineData) (p1 p2 : Std.Rco Int64)
     (next1 next2 : MachineData → Effects)
     (jmp1 jmp2 : Int64 → MachineData → Effects)
@@ -601,7 +605,7 @@ private theorem evalUBFM_low_lt_pow2 (v : BitVec 64) {imms : Nat} (h63 : imms �
   have hdiv : v.toNat / 2 ^ i = 0 := Nat.div_eq_of_lt (by omega)
   simp [hdiv]
 
-private theorem mkSelfMov32_after_set [Labels] (d : XReg) (s : MachineData) (v : BitVec 64)
+private theorem mkSelfMov32_after_set [Kraken.Labels] (d : XReg) (s : MachineData) (v : BitVec 64)
     (p2 : Std.Rco Int64) (next : MachineData → Effects) (jmp2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v) }
@@ -611,9 +615,9 @@ private theorem mkSelfMov32_after_set [Labels] (d : XReg) (s : MachineData) (v :
   let r1 := s.regs.setXReg d (UInt64.ofBitVec v)
   let v' := UInt64.ofBitVec ((0#32 ||| ((r1.getXReg d).toBitVec.setWidth 32 <<< 0)).zeroExtend 64)
   change (require_exec_access p2 fun _ => next { s with regs := r1.setXReg d v' }).All post ↔ _
-  dsimp only [r1, v']; simp [Effects.All]
+  dsimp only [r1, v']; simp [Kraken.Effects.All]
 
-private theorem mkSelfMov32_after_upper32_zero [Labels] (d : XReg) (s : MachineData)
+private theorem mkSelfMov32_after_upper32_zero [Kraken.Labels] (d : XReg) (s : MachineData)
     (v : BitVec 64) (hv : (v.setWidth 32).zeroExtend 64 = v)
     (p2 : Std.Rco Int64) (next : MachineData → Effects) (jmp2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -622,7 +626,7 @@ private theorem mkSelfMov32_after_upper32_zero [Labels] (d : XReg) (s : MachineD
       (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v) }).All post := by
   rw [mkSelfMov32_after_set, hv]
 
-private theorem mkSelfUbfm64_after_set [Labels] (d : XReg) (imms : Nat) (s : MachineData)
+private theorem mkSelfUbfm64_after_set [Kraken.Labels] (d : XReg) (imms : Nat) (s : MachineData)
     (v : BitVec 64) (p2 : Std.Rco Int64) (next : MachineData → Effects)
     (jmp2 : Int64 → MachineData → Effects) (post : MachineState → Prop) :
     ((mkSelfUbfm64 d imms).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v) }
@@ -632,9 +636,9 @@ private theorem mkSelfUbfm64_after_set [Labels] (d : XReg) (imms : Nat) (s : Mac
   let r1 := s.regs.setXReg d (UInt64.ofBitVec v)
   let v' := UInt64.ofBitVec (evalUBFM (w := .W64) (r1.getRegOrZr (.low (.reg d) .W64)) 0 imms)
   change (require_exec_access p2 fun _ => next { s with regs := r1.setXReg d v' }).All post ↔ _
-  dsimp only [r1, v']; simp [Effects.All]
+  dsimp only [r1, v']; simp [Kraken.Effects.All]
 
-private theorem mkSelfUbfm64_after_load [Labels] (d : XReg) (imms : Nat) (h63 : imms ≤ 63)
+private theorem mkSelfUbfm64_after_load [Kraken.Labels] (d : XReg) (imms : Nat) (h63 : imms ≤ 63)
     {k : Nat} (hk : k ≤ imms + 1) (s : MachineData) (v : BitVec k)
     (p2 : Std.Rco Int64) (next : MachineData → Effects) (jmp2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -647,7 +651,7 @@ private theorem mkSelfUbfm64_after_load [Labels] (d : XReg) (imms : Nat) (h63 : 
       Bool.true_and]
     exact BitVec.getLsbD_of_ge v i (by omega)]
 
-private theorem addrExpr_eval_pureUnindexed [Labels] {a : AddrExpr}
+private theorem addrExpr_eval_pureUnindexed [Kraken.Labels] {a : AddrExpr}
     (ha : isPureUnindexedAddr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
     a.eval s p1 = a.eval s p2 := by
   rcases a with ⟨base, off⟩
@@ -658,7 +662,7 @@ private theorem addrExpr_eval_pureUnindexed [Labels] {a : AddrExpr}
     cases imm <;> cases idx <;> try (cases ha; done)
     rfl
 
-private theorem interpLoad_pure_all_iff [Labels] {w : MemWidth} {a : AddrExpr}
+private theorem interpLoad_pure_all_iff [Kraken.Labels] {w : MemWidth} {a : AddrExpr}
     (ha : isPureUnindexedAddr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64)
     (k1 k2 : BitVec w.bits → MachineData → Effects) (post : MachineState → Prop)
     (hk : ∀ val s', (k1 val s').All post ↔ (k2 val s').All post) :
@@ -668,7 +672,7 @@ private theorem interpLoad_pure_all_iff [Labels] {w : MemWidth} {a : AddrExpr}
   rw [addrExpr_eval_pureUnindexed ha s p1 p2]
   exact load_congr _ _ w hk
 
-private theorem selfOrrStep_ldrb_effects_iff [Labels] (d : XReg) (a : AddrExpr)
+private theorem selfOrrStep_ldrb_effects_iff [Kraken.Labels] (d : XReg) (a : AddrExpr)
     (ha : isPureUnindexedAddr a = true) (imms : Nat)
     (h63 : imms ≤ 63) (h7 : 7 ≤ imms) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -684,7 +688,7 @@ private theorem selfOrrStep_ldrb_effects_iff [Labels] (d : XReg) (a : AddrExpr)
     (require_exec_access p fun _ => a.interpLoad (w := .W8) s p fun val s' =>
       let v64 := UInt64.ofBitVec ((val.zeroExtend 32).zeroExtend 64)
       next { s' with regs := s'.regs.setXReg d v64 }).All post
-  simp only [Effects.All]
+  simp only [Kraken.Effects.All]
   refine interpLoad_pure_all_iff ha s p1 p _ _ post fun val s' => ?_
   have hze : (val.zeroExtend 32).zeroExtend 64 = val.zeroExtend 64 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -696,7 +700,7 @@ private theorem selfOrrStep_ldrb_effects_iff [Labels] (d : XReg) (a : AddrExpr)
   simpa only [hze] using mkSelfUbfm64_after_load d imms h63
     (by dsimp only [MemWidth.bits]; omega) s' val p2 next jmp2 post
 
-private theorem selfOrrStep_ldrh_effects_iff [Labels] (d : XReg) (a : AddrExpr)
+private theorem selfOrrStep_ldrh_effects_iff [Kraken.Labels] (d : XReg) (a : AddrExpr)
     (ha : isPureUnindexedAddr a = true) (imms : Nat)
     (h63 : imms ≤ 63) (h15 : 15 ≤ imms) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -712,7 +716,7 @@ private theorem selfOrrStep_ldrh_effects_iff [Labels] (d : XReg) (a : AddrExpr)
     (require_exec_access p fun _ => a.interpLoad (w := .W16) s p fun val s' =>
       let v64 := UInt64.ofBitVec ((val.zeroExtend 32).zeroExtend 64)
       next { s' with regs := s'.regs.setXReg d v64 }).All post
-  simp only [Effects.All]
+  simp only [Kraken.Effects.All]
   refine interpLoad_pure_all_iff ha s p1 p _ _ post fun val s' => ?_
   have hze : (val.zeroExtend 32).zeroExtend 64 = val.zeroExtend 64 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -724,7 +728,7 @@ private theorem selfOrrStep_ldrh_effects_iff [Labels] (d : XReg) (a : AddrExpr)
   simpa only [hze] using mkSelfUbfm64_after_load d imms h63
     (by dsimp only [MemWidth.bits]; omega) s' val p2 next jmp2 post
 
-private theorem selfOrrStep_ubfm_lsl_effects_iff [Labels] (d : XReg) (rn : RegOrZr .W64)
+private theorem selfOrrStep_ubfm_lsl_effects_iff [Kraken.Labels] (d : XReg) (rn : RegOrZr .W64)
     (immr imms : Nat) (h33 : 33 ≤ immr) (h63 : immr ≤ 63) (h1 : imms + 1 = immr)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -743,7 +747,7 @@ private theorem selfOrrStep_ubfm_lsl_effects_iff [Labels] (d : XReg) (rn : RegOr
   rw [mkSelfMov32_after_set]
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, ubfm64_lsl_narrow _ h33 h63 h1]
 
-private theorem selfOrrStep_csel_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_csel_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (cc : CondCode) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -761,7 +765,8 @@ private theorem selfOrrStep_csel_effects_iff [Labels] (d : XReg) (rn rm : RegOrZ
   rw [mkSelfMov32_after_set]
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32]; split <;> rfl
 
-private theorem selfOrrStep_csinc_mov32_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_csinc_mov32_effects_iff [Kraken.Labels] (d : XReg) (rn rm :
+  RegOrZr .W64)
     (cc : CondCode) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -786,7 +791,8 @@ private theorem selfOrrStep_csinc_mov32_effects_iff [Labels] (d : XReg) (rn rm :
       exact this _
     rw [hadd]
 
-private theorem selfOrrStep_csinv_mov32_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_csinv_mov32_effects_iff [Kraken.Labels] (d : XReg) (rn rm :
+  RegOrZr .W64)
     (cc : CondCode) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -811,7 +817,8 @@ private theorem selfOrrStep_csinv_mov32_effects_iff [Labels] (d : XReg) (rn rm :
       exact this _
     rw [hinv]
 
-private theorem selfOrrStep_csneg_mov32_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_csneg_mov32_effects_iff [Kraken.Labels] (d : XReg) (rn rm :
+  RegOrZr .W64)
     (cc : CondCode) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -836,7 +843,7 @@ private theorem selfOrrStep_csneg_mov32_effects_iff [Labels] (d : XReg) (rn rm :
       exact this _
     rw [hneg]
 
-private theorem selfOrrStep_cset_ubfm_effects_iff [Labels] (d : XReg) (cc : CondCode)
+private theorem selfOrrStep_cset_ubfm_effects_iff [Kraken.Labels] (d : XReg) (cc : CondCode)
     (imms : Nat) (h63 : imms ≤ 63) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -897,7 +904,7 @@ private theorem setWidth32_add (a b : BitVec 64) :
 private theorem setWidth32_sub (a b : BitVec 64) :
     (a - b).setWidth 32 = a.setWidth 32 - b.setWidth 32 := by bv_omega
 
-private theorem selfOrrStep_ubfm_lsr_effects_iff [Labels] (d : XReg) (rn : RegOrZr .W64)
+private theorem selfOrrStep_ubfm_lsr_effects_iff [Kraken.Labels] (d : XReg) (rn : RegOrZr .W64)
     (immr : Nat) (h1 : 1 ≤ immr) (h31 : immr ≤ 31)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -920,7 +927,7 @@ private theorem setWidth32_ofInt (c : Int) :
   simp only [BitVec.toNat_setWidth, BitVec.toNat_ofInt]
   omega
 
-private theorem add_e_imm64_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
+private theorem add_e_imm64_all_iff [Kraken.Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
     (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
     (_root_.Directive.interp (.instr ⟨.W64, .ADD_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
@@ -932,9 +939,9 @@ private theorem add_e_imm64_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : I
   cases sh <;> (
     dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
       ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, MemWidth.bits]
-    simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All])
+    simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Kraken.Effects.All])
 
-private theorem add_e_imm32_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
+private theorem add_e_imm32_all_iff [Kraken.Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
     (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
     (_root_.Directive.interp (.instr ⟨.W32, .ADD_e (.low (.reg d) .W32) (.low (.reg rn) .W32)
@@ -947,9 +954,9 @@ private theorem add_e_imm32_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : I
     dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
       ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
       Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegWidth.bits, MemWidth.bits]
-    simp only [Effects.All]; rfl)
+    simp only [Kraken.Effects.All]; rfl)
 
-private theorem sub_e_imm64_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
+private theorem sub_e_imm64_all_iff [Kraken.Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
     (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
     (_root_.Directive.interp (.instr ⟨.W64, .SUB_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
@@ -961,9 +968,9 @@ private theorem sub_e_imm64_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : I
   cases sh <;> (
     dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
       ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, MemWidth.bits]
-    simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All])
+    simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Kraken.Effects.All])
 
-private theorem sub_e_imm32_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
+private theorem sub_e_imm32_all_iff [Kraken.Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
     (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
     (_root_.Directive.interp (.instr ⟨.W32, .SUB_e (.low (.reg d) .W32) (.low (.reg rn) .W32)
@@ -976,9 +983,9 @@ private theorem sub_e_imm32_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : I
     dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
       ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
       Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegWidth.bits, MemWidth.bits]
-    simp only [Effects.All]; rfl)
+    simp only [Kraken.Effects.All]; rfl)
 
-private theorem add_e_uxtw64_all_iff [Labels] (d rn : XReg) (rm : RegOrZr .W32)
+private theorem add_e_uxtw64_all_iff [Kraken.Labels] (d rn : XReg) (rm : RegOrZr .W32)
     (amt : ExtendAmount) (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
     (_root_.Directive.interp (.instr ⟨.W64, .ADD_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
@@ -990,9 +997,9 @@ private theorem add_e_uxtw64_all_iff [Labels] (d rn : XReg) (rm : RegOrZr .W32)
             { type := .UXTW, amount := amt }))) }).All post := by
   dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
     ExtRegExpr.interp, MachineData.setRegOrSp, RegWidth.bits, MemWidth.bits]
-  simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All]
+  simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Kraken.Effects.All]
 
-private theorem selfOrrStep_add_imm_effects_iff [Labels] (d rn : XReg) (imv : Int64)
+private theorem selfOrrStep_add_imm_effects_iff [Kraken.Labels] (d rn : XReg) (imv : Int64)
     (sh : ImmShift) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1004,7 +1011,7 @@ private theorem selfOrrStep_add_imm_effects_iff [Labels] (d rn : XReg) (imv : In
   rw [add_e_imm64_all_iff, add_e_imm32_all_iff, mkSelfMov32_after_set]
   rw [setWidth32_add, setWidth32_ofInt]
 
-private theorem selfOrrStep_sub_imm_effects_iff [Labels] (d rn : XReg) (imv : Int64)
+private theorem selfOrrStep_sub_imm_effects_iff [Kraken.Labels] (d rn : XReg) (imv : Int64)
     (sh : ImmShift) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1016,7 +1023,7 @@ private theorem selfOrrStep_sub_imm_effects_iff [Labels] (d rn : XReg) (imv : In
   rw [sub_e_imm64_all_iff, sub_e_imm32_all_iff, mkSelfMov32_after_set]
   rw [setWidth32_sub, setWidth32_ofInt]
 
-private theorem selfOrrStep_add_uxtw_effects_iff [Labels] (d rn : XReg) (rm : RegOrZr .W32)
+private theorem selfOrrStep_add_uxtw_effects_iff [Kraken.Labels] (d rn : XReg) (rm : RegOrZr .W32)
     (amt : ExtendAmount) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1052,7 +1059,7 @@ private theorem selfOrrStep_add_uxtw_effects_iff [Labels] (d rn : XReg) (rm : Re
         | (rw [show Int64.toNatClampNeg 4 = 4 from rfl]; omega))
   dsimp only [v2]; rw [heq]
 
-private theorem selfOrrStep_add_s_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_add_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -1072,7 +1079,7 @@ private theorem selfOrrStep_add_s_effects_iff [Labels] (d : XReg) (rn rm : RegOr
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
     setWidth32_add, shiftLeft_setWidth32 _ h0 h32]
 
-private theorem selfOrrStep_sub_s_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_sub_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -1092,7 +1099,7 @@ private theorem selfOrrStep_sub_s_effects_iff [Labels] (d : XReg) (rn rm : RegOr
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
     setWidth32_sub, shiftLeft_setWidth32 _ h0 h32]
 
-private theorem selfOrrStep_and_s_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_and_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -1112,7 +1119,7 @@ private theorem selfOrrStep_and_s_effects_iff [Labels] (d : XReg) (rn rm : RegOr
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
     BitVec.setWidth_and, shiftLeft_setWidth32 _ h0 h32]
 
-private theorem selfOrrStep_eor_s_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_eor_s_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -1132,7 +1139,7 @@ private theorem selfOrrStep_eor_s_effects_iff [Labels] (d : XReg) (rn rm : RegOr
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
     BitVec.setWidth_xor, shiftLeft_setWidth32 _ h0 h32]
 
-private theorem selfOrrStep_orr_i1_effects_iff [Labels] (d : XReg) (rn : RegOrZr .W64)
+private theorem selfOrrStep_orr_i1_effects_iff [Kraken.Labels] (d : XReg) (rn : RegOrZr .W64)
     (imm : Int64) (h1 : imm.toInt = 1) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1149,7 +1156,7 @@ private theorem selfOrrStep_orr_i1_effects_iff [Labels] (d : XReg) (rn : RegOrZr
   rw [mkSelfMov32_after_set]
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, h1, BitVec.setWidth_or]; rfl
 
-private theorem selfOrrStep_orr_mov32_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+private theorem selfOrrStep_orr_mov32_effects_iff [Kraken.Labels] (d : XReg) (rn rm : RegOrZr .W64)
     (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
@@ -1169,7 +1176,7 @@ private theorem selfOrrStep_orr_mov32_effects_iff [Labels] (d : XReg) (rn rm : R
   dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
     BitVec.setWidth_or, shiftLeft_setWidth32 _ h0 h32]
 
-private theorem selfOrrStep_orr_ubfm_effects_iff [Labels] (d : XReg) (rn : RegOrZr .W64)
+private theorem selfOrrStep_orr_ubfm_effects_iff [Kraken.Labels] (d : XReg) (rn : RegOrZr .W64)
     (imms : Nat) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1186,7 +1193,7 @@ private theorem selfOrrStep_orr_ubfm_effects_iff [Labels] (d : XReg) (rn : RegOr
   rw [mkSelfUbfm64_after_set]
   dsimp only [v1, v2]; simp
 
-private theorem selfOrrStep_movz_mov32_effects_iff [Labels] (d : XReg) (imm : Int64)
+private theorem selfOrrStep_movz_mov32_effects_iff [Kraken.Labels] (d : XReg) (imm : Int64)
     (_h0 : 0 ≤ imm.toInt) (_h65k : imm.toInt < 65536) (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -1204,7 +1211,8 @@ private theorem selfOrrStep_movz_mov32_effects_iff [Labels] (d : XReg) (imm : In
     rw [BitVec.toNat_and]; exact Nat.and_le_right
   bv_omega
 
-private theorem selfOrrStep_movz_ubfm_effects_iff [Labels] (d : XReg) (imm : Int64) (imms : Nat)
+private theorem selfOrrStep_movz_ubfm_effects_iff [Kraken.Labels] (d : XReg) (imm : Int64) (imms :
+  Nat)
     (h0 : 0 ≤ imm.toInt) (h65k : imm.toInt < 65536) (h63 : imms ≤ 63)
     (hlt : imm.toInt < 2 ^ (imms + 1))
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
@@ -1228,7 +1236,7 @@ private theorem selfOrrStep_movz_ubfm_effects_iff [Labels] (d : XReg) (imm : Int
   exact Nat.lt_of_le_of_lt Nat.and_le_left (hnat ▸ hltN)
 
 public theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp)
-    [Labels] (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    [Kraken.Labels] (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     (d1.interp s p1 (fun s₁ => d2.interp s₁ p2 next jmp2) jmp1).All post ↔

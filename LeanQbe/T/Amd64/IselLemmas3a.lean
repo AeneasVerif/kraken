@@ -698,31 +698,33 @@ theorem x64Gpr_testOp_boolFlag_spec (_ : x64Gpr.hasTestFlags = true)
 
 private theorem wp_cmp_mem_reg [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits) (ry : Reg64)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = addrVal)
     (hlv : loadVal s.dmem (.bits w.bits) addrVal = some va) :
     _root_.Program.wp [insW w (.cmp (.mem addr) (.reg (regW w ry)))]
       (· = { s with status := subFlags va ((s.regs.get64 ry).setWidth w.bits) }) E s := by
   obtain ⟨i, hi, rfl⟩ := loadVal_width_spec w hlv
   refine _root_.Program.wp_singleton fun _ _ => ?_
-  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load, Effects.All_require_read_access,
+  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load,
+    Kraken.Effects.All_require_read_access,
     haddr, hi] <;> exact Or.inl ⟨trivial, rfl⟩
 
 private theorem wp_cmp_reg_mem [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits) (ry : Reg64)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = addrVal)
     (hlv : loadVal s.dmem (.bits w.bits) addrVal = some va) :
     _root_.Program.wp [insW w (.cmp (.reg (regW w ry)) (.regOrMem (.mem addr)))]
       (· = { s with status := subFlags ((s.regs.get64 ry).setWidth w.bits) va }) E s := by
   obtain ⟨i, hi, rfl⟩ := loadVal_width_spec w hlv
   refine _root_.Program.wp_singleton fun _ _ => ?_
-  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load, Effects.All_require_read_access,
+  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load,
+    Kraken.Effects.All_require_read_access,
     haddr, hi] <;> exact Or.inl ⟨trivial, rfl⟩
 
 theorem wp_cmp_mem_imm [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va cy : BitVec w.bits)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = addrVal)
     (hlv : loadVal s.dmem (.bits w.bits) addrVal = some va) :
     _root_.Program.wp [insW w (.cmp (.mem addr) (immBitsOp w cy))]
@@ -732,11 +734,12 @@ theorem wp_cmp_mem_imm [Host] {E : Int64 → MachineData → Prop} (w : Width)
     truncate_signExtend_64 (width_bits_le_64 w) cy
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases w <;> simp only [insW, immBitsOp, t_step_simp, Int64.toBitVec_ofBitVec, htr,
-    MachineData.load, Effects.All_require_read_access, haddr, hi] <;> exact Or.inl ⟨trivial, rfl⟩
+    MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi] <;> exact Or.inl ⟨trivial,
+      rfl⟩
 
 theorem wp_test_mem_reg [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits) (ry : Reg64)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = addrVal)
     (hlv : loadVal s.dmem (.bits w.bits) addrVal = some va) :
     _root_.Program.wp [insW w (.test (.mem addr) (.reg (regW w ry)))]
@@ -745,12 +748,13 @@ theorem wp_test_mem_reg [Host] {E : Int64 → MachineData → Prop} (w : Width)
       E s := by
   obtain ⟨i, hi, rfl⟩ := loadVal_width_spec w hlv
   refine _root_.Program.wp_singleton fun _ _ => ?_
-  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load, Effects.All_require_read_access,
-    haddr, hi, Effects.All] <;> intro af <;> exact Or.inl ⟨trivial, af, rfl⟩
+  cases w <;> simp only [insW, regW, t_step_simp, MachineData.load,
+    Kraken.Effects.All_require_read_access,
+    haddr, hi, Kraken.Effects.All] <;> intro af <;> exact Or.inl ⟨trivial, af, rfl⟩
 
 theorem wp_test_mem_imm [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va cy : BitVec w.bits)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = addrVal)
     (hlv : loadVal s.dmem (.bits w.bits) addrVal = some va) :
     _root_.Program.wp [insW w (.test (.mem addr) (immBitsOp w cy))]
@@ -760,7 +764,7 @@ theorem wp_test_mem_imm [Host] {E : Int64 → MachineData → Prop} (w : Width)
     truncate_signExtend_64 (width_bits_le_64 w) cy
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases w <;> simp only [insW, immBitsOp, t_step_simp, Int64.toBitVec_ofBitVec, htr,
-    MachineData.load, Effects.All_require_read_access, haddr, hi, Effects.All] <;>
+    MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi, Kraken.Effects.All] <;>
     intro af <;> exact Or.inl ⟨trivial, af, rfl⟩
 
 private theorem wp_cmpMemCore [Host] {E : Int64 → MachineData → Prop} (w : Width)

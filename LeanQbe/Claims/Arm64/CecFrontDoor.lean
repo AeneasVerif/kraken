@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.CecFrontDoor
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.CecFrontDoorCert
 open LeanQbe.T.Examples.Cec
 open LeanQbe.T.Examples.Cec.Ref

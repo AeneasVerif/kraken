@@ -215,7 +215,8 @@ public theorem vecFrame_upd {s s' : MachineData} {gClob : List Reg64} {vClob : L
   ⟨hg, hv, hf.elim (fun e => e ▸ updFlags_maskAll s s') (fun h => updFlags_of_status_eq h _)⟩
 
 @[t_step_simp]
-public theorem x64AtBaseR10_interp [Labels] (regs : Reg64s) (rb : Reg64) (p : Std.Rco Int64) :
+public theorem x64AtBaseR10_interp [Kraken.Labels] (regs : Reg64s) (rb : Reg64) (p :
+  Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (x64AtBaseR10 rb) regs p).zeroExtend 64 =
       regs.get64 rb + regs.get64 .r10 := by
   simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, Width.bytes,
@@ -228,20 +229,20 @@ public theorem load_All_of_loadInt (s : MachineData) (addr : BitVec 64) (w : Wid
     (ret : w.type → MachineData → Effects) (post : MachineState → Prop) (i : Int)
     (hload : Mem.loadInt s.dmem addr w.bytes = some i) :
     (MachineData.load s addr w ret).All post ↔ (ret (.ofInt w.bits i) s).All post := by
-  simp [MachineData.load, hload, Effects.All_require_read_access]
+  simp [MachineData.load, hload, Kraken.Effects.All_require_read_access]
 
 public theorem store_All_of_loadInt (s : MachineData) (addr : BitVec 64) (w : Width) (v : w.type)
     (ret : MachineData → Effects) (post : MachineState → Prop) (i : Int)
     (hload : Mem.loadInt s.dmem addr w.bytes = some i) :
     (MachineData.store s addr v ret).All post ↔
       (ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post := by
-  simp [MachineData.store, hload, Effects.All_require_write_access]
+  simp [MachineData.store, hload, Kraken.Effects.All_require_write_access]
 
 public theorem loadAvx_All_of_loadInt (s : MachineData) (addr : BitVec 64) (w : AvxWidth)
     (ret : w.type → MachineData → Effects) (post : MachineState → Prop) (i : Int)
     (hload : Mem.loadInt s.dmem addr w.bytes = some i) :
     (MachineData.loadAvx s addr w ret false).All post ↔ (ret (.ofInt w.bits i) s).All post := by
-  simp [MachineData.loadAvx, hload, Effects.All_require_read_access]
+  simp [MachineData.loadAvx, hload, Kraken.Effects.All_require_read_access]
 
 public theorem storeAvx_All_of_loadInt (s : MachineData) (addr : BitVec 64) (w : AvxWidth)
     (v : w.type)
@@ -249,7 +250,7 @@ public theorem storeAvx_All_of_loadInt (s : MachineData) (addr : BitVec 64) (w :
     (hload : Mem.loadInt s.dmem addr w.bytes = some i) :
     (MachineData.storeAvx s addr v ret false).All post ↔
       (ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post := by
-  simp [MachineData.storeAvx, hload, Effects.All_require_write_access]
+  simp [MachineData.storeAvx, hload, Kraken.Effects.All_require_write_access]
 
 /-! ## 3. Single-instruction and addressing `Directive.FallsTo` lemmas -/
 
@@ -269,7 +270,7 @@ public theorem x64AddrPrep_fallsTo [Host] {a : AddrArg Reg64} {s : MachineData}
     @Program.wp _ (x64AddrPrep a).1
       (fun s' => s'.dmem = s.dmem ∧ s'.status = s.status ∧ s'.zmms = s.zmms ∧
         (∀ r, r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
-        ∀ [Labels] (p : Std.Rco Int64),
+        ∀ [Kraken.Labels] (p : Std.Rco Int64),
           (@AddrExpr.interp _ ⟨.W64⟩ (x64AddrPrep a).2 s'.regs p).zeroExtend 64 =
             a.eval (x64Mach.getGpr s))
       (fun _ _ => False) s := by
@@ -307,7 +308,7 @@ public theorem x64SlotAddr_fallsTo [Host] (i : Nat) (s : MachineData) :
     @Program.wp _ (x64SlotAddr i).1
       (fun s' => s'.dmem = s.dmem ∧ s'.status = s.status ∧ s'.zmms = s.zmms ∧
         (∀ r, r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
-        ∀ [Labels] (p : Std.Rco Int64),
+        ∀ [Kraken.Labels] (p : Std.Rco Int64),
           (@AddrExpr.interp _ ⟨.W64⟩ (x64SlotAddr i).2 s'.regs p).zeroExtend 64 =
             s.regs.get64 .rsp + BitVec.ofNat 64 (8 * i))
       (fun _ _ => False) s := by
@@ -591,7 +592,7 @@ public theorem x64Vmovi_spec {h : Host} {k : Nat} {w : SlotWidth} {vd : RegMm} {
 
 private theorem vmovOut64_mem_fallsTo (addr : AddrExpr) (a : BitVec 64) (vs : RegMm)
     (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hload : ∃ i, Mem.loadInt s.dmem a 8 = some i) :
     Directive.FallsTo (x64Avx128 (.vmovOut .W64 (.mem addr) (.xmm vs))) s
@@ -608,7 +609,7 @@ private theorem vmovOut64_mem_fallsTo (addr : AddrExpr) (a : BitVec 64) (vs : Re
 
 private theorem movups_store_fallsTo (addr : AddrExpr) (a : BitVec 64) (vs : RegMm)
     (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hload : ∃ i, Mem.loadInt s.dmem a 16 = some i) :
     Directive.FallsTo (x64Avx128 (.movups (.mem addr) (.avx (.xmm vs)))) s
@@ -624,7 +625,7 @@ private theorem movups_store_fallsTo (addr : AddrExpr) (a : BitVec 64) (vs : Reg
 
 private theorem movups_load_fallsTo (addr : AddrExpr) (a : BitVec 64) (vd : RegMm) (i : Int)
     (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hload : Mem.loadInt s.dmem a 16 = some i) :
     Directive.FallsTo (x64Avx128 (.movups (.avx (.xmm vd)) (.mem addr))) s
@@ -639,7 +640,7 @@ private theorem movups_load_fallsTo (addr : AddrExpr) (a : BitVec 64) (vd : RegM
 
 private theorem vmovdqu32_store_fallsTo (w : SlotWidth) (hne : w ≠ .w64) (addr : AddrExpr)
     (a : BitVec 64) (vs : RegMm) (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hload : ∃ i, Mem.loadInt s.dmem a (8 * w.slots) = some i) :
     Directive.FallsTo (x64Avx w (.vmovdqu32 (.mem addr) (.avx (x64AvxRegOf w vs)))) s
@@ -660,7 +661,7 @@ private theorem vmovdqu32_store_fallsTo (w : SlotWidth) (hne : w ≠ .w64) (addr
 
 private theorem vmovIn64_mem_fallsTo (addr : AddrExpr) (a : BitVec 64) (vd : RegMm) (i : Int)
     (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hload : Mem.loadInt s.dmem a 8 = some i) :
     Directive.FallsTo (x64Avx128 (.vmovIn .W64 (.xmm vd) (.mem addr))) s
@@ -675,7 +676,7 @@ private theorem vmovIn64_mem_fallsTo (addr : AddrExpr) (a : BitVec 64) (vd : Reg
 
 private theorem vmovdqu32_load_fallsTo (w : SlotWidth) (hne : w ≠ .w64) (addr : AddrExpr)
     (a : BitVec 64) (vd : RegMm) (i : Int) (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hload : Mem.loadInt s.dmem a (8 * w.slots) = some i) :
     Directive.FallsTo (x64Avx w (.vmovdqu32 (.avx (x64AvxRegOf w vd)) (.mem addr))) s
@@ -694,7 +695,7 @@ private theorem x64Vmem_store_fallsTo {h : Host} {k : Nat} (w : SlotWidth) (pre 
     (hpre : @Program.wp h pre
       (fun s1 => s1.dmem = s.dmem ∧ s1.status = s.status ∧ s1.zmms = s.zmms ∧
         (∀ r, r ≠ .r10 → s1.regs.get64 r = s.regs.get64 r) ∧
-        ∀ [Labels] (p : Std.Rco Int64),
+        ∀ [Kraken.Labels] (p : Std.Rco Int64),
           (@AddrExpr.interp _ ⟨.W64⟩ addr s1.regs p).zeroExtend 64 = a)
       (fun _ _ => False) s)
     (hload : ∃ i, Mem.loadInt s.dmem a (8 * w.slots) = some i) :
@@ -731,7 +732,7 @@ private theorem x64Vmem_load_fallsTo {h : Host} {k : Nat} (w : SlotWidth) (pre :
     (hpre : @Program.wp h pre
       (fun s1 => s1.dmem = s.dmem ∧ s1.status = s.status ∧ s1.zmms = s.zmms ∧
         (∀ r, r ≠ .r10 → s1.regs.get64 r = s.regs.get64 r) ∧
-        ∀ [Labels] (p : Std.Rco Int64),
+        ∀ [Kraken.Labels] (p : Std.Rco Int64),
           (@AddrExpr.interp _ ⟨.W64⟩ addr s1.regs p).zeroExtend 64 = a)
       (fun _ _ => False) s)
     (hload : Mem.loadInt s.dmem a (8 * w.slots) = some i) :

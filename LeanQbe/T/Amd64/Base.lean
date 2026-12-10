@@ -37,19 +37,19 @@ abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
   pc_mk _ _ := rfl
   data_mk _ _ := rfl
   mk_eta _ := rfl
-  done := Effects.done
-  all := Effects.All
+  done := Kraken.Effects.done
+  all := Kraken.Effects.All
   all_done _ _ := Iff.rfl
   dirInterp e d s r next jmp :=
-    letI : Labels := Executable.labels e
+    letI : Kraken.Labels := Kraken.Executable.labels e
     Directive.interp d s r next jmp
   step1 := _root_.step1
   inert_of_size_zero := fun {p} _ _ _ hd hsz s r next jmp => by
-    letI : Labels := Executable.labels p.toExecutable
+    letI : Kraken.Labels := Kraken.Executable.labels p.toExecutable
     exact inert_of_size_zero hd hsz s r next jmp
   step1_of_zeroSizePrefix := fun {p} _ _ _ _ hpre s post => by
     unfold _root_.step1 Executable.step
-    letI : Labels := Executable.labels p.toExecutable
+    letI : Kraken.Labels := Kraken.Executable.labels p.toExecutable
     change (Directives.interp (p.toExecutable.directivesAtAddress _) s _ _).All post ↔ _
     rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hpre]
     rfl
@@ -182,7 +182,9 @@ def x64AddrValid : AddrArg Reg64 → Bool
   | .baseIdxDisp _ .rsp _ _ => false
   | _ => true
 
-/-! ## 2. Status-flag masks, `x64CondReads`, and `x64NegCond` (`CF=0, PF=1, AF=2, ZF=3, SF=4, OF=5`) -/
+/-!
+## 2. Status-flag masks, `x64CondReads`, and `x64NegCond` (`CF=0, PF=1, AF=2, ZF=3, SF=4, OF=5`)
+-/
 
 def maskNone   : FlagMask := 0x00#8
 def maskCF     : FlagMask := 0x01#8
@@ -241,7 +243,7 @@ def hostStep (h : Host) : MachineState → (MachineState → Prop) → Prop :=
 
 /-- Address resolved for label `l` in Kraken x64 host `h`. -/
 def hostLabel (h : Host) (l : Label) : Int64 :=
-  letI := h; Labels.label! l
+  letI := h; Kraken.Labels.label! l
 
 /-- Kraken x64 packaged as a `LeanQbe.T.Machine`. -/
 @[reducible] def x64Mach : Machine Reg64 RegMm CondCode Directive where
@@ -296,7 +298,7 @@ theorem keepsFlags_of_bits {s s' : MachineData} {clob : FlagMask}
 
 /-- Directive `d`, run from `s`, falls through into a state satisfying `Q`. -/
 def Directive.FallsTo (d : Directive) (s : MachineData) (Q : MachineData → Prop) : Prop :=
-  ∀ [Labels] (p : Std.Rco Int64) (next : MachineData → Effects)
+  ∀ [Kraken.Labels] (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (P : MachineState → Prop),
     (∀ s', Q s' → (next s').All P) → (d.interp s p next jmp).All P
 
@@ -339,7 +341,7 @@ end Program
 
 attribute [t_step_simp] Directive.interp Instr.interp Operation.interp Operand.interp
   RegOrMem.interp RelRegOrMem.interp ConstExpr.interp! ShiftCountExpr.interp
-  ShiftCountExpr.interpMasked Effects.All MachineData.set MachineData.setReg
+  ShiftCountExpr.interpMasked Kraken.Effects.All MachineData.set MachineData.setReg
   Reg64s.get_low32 Reg64s.set_low32
 
 attribute [grind =] Reg64s.get64_set64 Reg64s.get64_set64_same Reg64s.get64_set64_of_ne
@@ -426,12 +428,12 @@ theorem get_h16 (regs : Reg64s) (r : Reg64) : regs.get (h16 r) = (regs.get64 r).
   simp [Reg64s.get, take_eq_setWidth, BitVec.drop, Reg.base, Reg.offset]
 
 @[t_step_simp]
-theorem atReg_interp [Labels] (regs : Reg64s) (r : Reg64) (p : Std.Rco Int64) :
+theorem atReg_interp [Kraken.Labels] (regs : Reg64s) (r : Reg64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (atReg r) regs p).zeroExtend 64 = regs.get64 r := by
   simp [AddrExpr.interp, ConstExpr.interp!, BitVec.toAddressSize, BitVec.signed,
     BitVec.ofInt_toInt, take_eq_setWidth]
 
-theorem atSIB_interp [Labels] (regs : Reg64s) (rb ri : Reg64) (sc : AddrScale)
+theorem atSIB_interp [Kraken.Labels] (regs : Reg64s) (rb ri : Reg64) (sc : AddrScale)
     (off : Int64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (atSIB rb ri sc off) regs p).zeroExtend 64 =
       regs.get64 rb + (regs.get64 ri <<< sc.shift) + off.toBitVec := by
@@ -452,7 +454,7 @@ theorem store_All_of_sep (s : MachineData) (addr : BitVec 64) (w : Width) (v : w
       (ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post := by
   have h := store_sep s addr w v ret bs R h_mem h_len
   simp only at h
-  rw [h, Effects.All_require_write_access]
+  rw [h, Kraken.Effects.All_require_write_access]
 
 /-- `load_sep` at the level of `Effects.All`, with the read-access effect discharged. -/
 theorem load_All_of_sep (s : MachineData) (addr : BitVec 64) (w : Width)
@@ -460,7 +462,7 @@ theorem load_All_of_sep (s : MachineData) (addr : BitVec 64) (w : Width)
     (R : DataMem → Prop) (h_mem : s.dmem =⋆ Eq (bs.At addr) ⋆ R) (h_len : bs.length = w.bytes) :
     (MachineData.load s addr w ret).All post ↔
       (ret (.ofInt w.bits (Int.ofBytes bs)) s).All post := by
-  rw [load_sep s addr w ret bs R h_mem h_len, Effects.All_require_read_access]
+  rw [load_sep s addr w ret bs R h_mem h_len, Kraken.Effects.All_require_read_access]
 
 end
 

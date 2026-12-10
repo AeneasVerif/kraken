@@ -52,7 +52,8 @@ section
 namespace WorkloadsAuditX64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Examples
 
 /-! ## 1. ChaCha20 Block (`v4i32` SIMD) on x86-64 -/

@@ -32,7 +32,8 @@ public section
 namespace LeanQbe.T.Amd64.BitblastFidelityParam
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg

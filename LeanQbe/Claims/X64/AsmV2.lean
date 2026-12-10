@@ -52,7 +52,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.AsmV2
 
-open Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
+open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
+open Kraken (Labels)
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native LeanQbe.T.LinkRec
 open LeanQbe.T.Amd64.Native LeanQbe.T.Amd64.Examples.NativeLratBytes
 open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.LratBytes

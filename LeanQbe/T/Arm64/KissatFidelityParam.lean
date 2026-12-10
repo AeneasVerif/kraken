@@ -38,7 +38,8 @@ open LeanQbe.T.Examples.Kissat.Src.InlPolicy
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
-open LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Arm64
+open Kraken (Labels)
 
 /-- Concrete AAPCS64 Arm64 certificate witness type for
 `kissatModule.optInlinePolicy kissatInlPolicy`. -/

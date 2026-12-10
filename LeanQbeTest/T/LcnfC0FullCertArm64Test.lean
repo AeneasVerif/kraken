@@ -32,7 +32,8 @@ section
 namespace LeanQbeTest.T.LcnfC0FullCertArm64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.LcnfC0SlabArm64Common

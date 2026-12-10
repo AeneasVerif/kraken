@@ -18,7 +18,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Amd64.AsmV2
 
@@ -1210,12 +1209,12 @@ addresses. -/
   | .pop d | .setcc _ d | .not d | .neg d | .mul d | .imul1 d | .div d | .idiv d
   | .inc d | .dec d | .rol d _ | .ror d _ | .shl d _ | .shr d _ | .sar d _
   | .shld d _ _ | .shrd d _ _ | .rcl d _ | .rcr d _ => noBareRelLabelRm d
-  | .cmovcc _ _ s | .adcx _ s | .adox _ s | .popcnt _ s | .tzcnt _ s | .lzcnt _ s
-  | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .rorx _ s _ | .mulx _ _ s =>
+  | .cmovcc _ _ s | .adcx _ s | .adox _ s | .popcnt _ s | .tzcnt _ s | .lzcnt _ s | .bsr _ s
+  | .xchg s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .rorx _ s _ | .mulx _ _ s =>
     noBareRelLabelRm s
   | .lea _ a => noBareRelLabelAddr a
   | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s
-  | .or d s | .xor d s => noBareRelLabelRm d && noBareRelLabelOpd s
+  | .or d s | .xor d s | .btc d s => noBareRelLabelRm d && noBareRelLabelOpd s
   | .imul dst s1 s2 =>
     (match dst with | some d => noBareRelLabelRm d | none => true) &&
     noBareRelLabelRm s1 && noBareRelLabelOpd s2
@@ -1248,7 +1247,9 @@ memory operands, and is not an MXCSR-unsafe SSE FP arithmetic instruction (`addp
     | .vmovIn _ _ s => noBareRelLabelRm s
     | .vmovOut _ d _ => noBareRelLabelRm d
     | .vmovdqu32 _ _ | .vmovdqa32 _ _ | .vprord _ _ _
-    | .vmovq _ _ | .vzeroupper | .vpternlogd _ _ _ _ => true
+    | .vmovq _ _ | .vzeroupper | .vpternlogd _ _ _ _
+    | .vmovaps _ _ | .vmovdqa _ _ | .vpshufb _ _ _ | .vshufps _ _ _ _
+    | .vpermi2q _ _ _ | .vpermi2d _ _ _ | .vinserti64x4 _ _ _ _ => true
 
 /-- True iff no instruction in `prog` uses bare `.label _` in `.jmp`/`.call`/RIP-relative ops. -/
 @[expose] public def noBareRelLabelProg (prog : _root_.Program) : Bool :=

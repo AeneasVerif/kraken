@@ -17,7 +17,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.AigerBmc
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AigerBmcCert
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)

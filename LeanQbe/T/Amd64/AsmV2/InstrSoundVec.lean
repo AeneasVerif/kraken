@@ -18,7 +18,6 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 
 /-! ## 1. `.vexAvx` Packet Validity, Matching, and Operand Role Bridge Helpers -/
 

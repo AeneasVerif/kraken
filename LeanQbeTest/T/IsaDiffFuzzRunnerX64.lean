@@ -76,14 +76,7 @@ instance : StatusFlagBits StatusFlags where
   toBits f :=
     f.cf.toNat ||| f.pf.toNat <<< 1 ||| f.af.toNat <<< 2 |||
     f.zf.toNat <<< 3 ||| f.sf.toNat <<< 4 ||| f.of.toNat <<< 5
-  ofBits := NondetSupportingType.from_hash
-
-partial def evalEffects (h : UInt64) (sawUndef : Bool) : Effects → Option (MachineData × Bool)
-  | .done st => some (st.data, sawUndef)
-  | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
-    evalEffects h sawUndef (ok ())
-  | @Effects.undefined _ t cont => evalEffects h true (cont (t.from_hash h))
-  | _ => none
+  ofBits := Kraken.NondetSupportingType.from_hash
 
 instance : Gen Width := ⟨gen_ctors% Width⟩
 instance : Gen AvxWidth := ⟨gen_ctors% AvxWidth⟩
@@ -148,9 +141,9 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
     return exe.withAddresses.map fun d : Kraken.Addressable Directive =>
       { d with
         directive := fun s p h =>
-          evalEffects h false
-            (d.directive.interp s p (fun s => .done ⟨s, p.upper⟩)
-              (fun _ _ => .unimplemented "jmp")) }
+          let e := d.directive.interp s p (fun s => .done ⟨s, p.upper⟩)
+            (fun _ _ => .unimplemented "jmp")
+          (e.run h).toOption.map fun st => (st.data, e.deterministic) }
   summarize := summarize
   genInstr := Kraken.X64.ATT.instr <$> gen
   runAssembler path :=

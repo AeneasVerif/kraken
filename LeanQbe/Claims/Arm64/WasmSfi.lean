@@ -50,7 +50,8 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.WasmSfi
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.Claims.Core.WasmSfi
 
 public section

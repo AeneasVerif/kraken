@@ -31,7 +31,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Std Kraken
+open Std
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -126,7 +127,7 @@ public theorem byte_eventually_sound_at_ra {img : CodeImage} {baseAddr ra : Int6
     (hev : Eventually (byteStep1 img baseAddr) (fun st => st.pc = ra ∧ P st) st₀)
     (hsteps : ByteSteps img baseAddr st₀ st') (hpc : st'.pc = ra) : P st' :=
   eventually_sound_at_ra (e := ()) (step1 := fun _ => byteStep1 img baseAddr)
-    (stepRel := fun _ => byteStepRel img baseAddr) (pc := MachineState.pc)
+    (stepRel := fun _ => byteStepRel img baseAddr) (pc := Kraken.MachineState.pc)
     byteStepRel_sound (byte_stepRel_stutter_of_ra_outside hra) hev hsteps hpc
 
 /-! ## 2. Closed Host-Free Byte-Fetching Semantics `byteSem : NativeSem` -/
@@ -300,7 +301,7 @@ public theorem stepB_eq_instr_interp_of_loaded_core
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     stepB img baseAddr st .done =
-      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
+      @_root_.Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat 4⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) := by
@@ -334,10 +335,10 @@ public theorem stepB_eq_instr_interp_of_loaded_core
   obtain ⟨_, dec0, hdec0, hnormEq, _, _⟩ :=
     decodeToKraken_of_decodeRel hpool hsz hoff4 hnoIns htail
   obtain ⟨_, dec, ins', hdec, hins', hinterp⟩ :=
-    instr_interp_eq_of_decodeRel (L := _root_.Executable.labels exe) (dummy := ⟨fun _ => none⟩)
+    instr_interp_eq_of_decodeRel (L := Kraken.Executable.labels exe) (dummy := ⟨fun _ => none⟩)
       hpool hsz hoff4 hnoIns htail st.data
-      (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
-      (fun tgt data' => Effects.done ⟨data', tgt⟩)
+      (fun data' => Kraken.Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
+      (fun tgt data' => Kraken.Effects.done ⟨data', tgt⟩)
   have hdecEq : dec0 = dec := Option.some.inj (hdec0.symm.trans hdec)
   subst hdecEq
   have hopClean' : opClean ins'.operation = true := by
@@ -353,8 +354,8 @@ public theorem stepB_eq_instr_interp_of_loaded_core
       stepB img baseAddr st .done =
         (@_root_.Instr.interp ⟨fun _ => none⟩ ins' st.data
           ⟨st.pc, st.pc + Int64.ofNat 4⟩
-          (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
-          (fun tgt data' => Effects.done ⟨data', tgt⟩)) := by
+          (fun data' => Kraken.Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
+          (fun tgt data' => Kraken.Effects.done ⟨data', tgt⟩)) := by
     unfold stepB; dsimp only
     rw [dite_eq_left hinRange, dite_eq_left halignCond, hoffDiff, hdec]
     dsimp only; rw [hins']; dsimp only; simp only [hopClean', ↓reduceIte]
@@ -369,13 +370,13 @@ private noncomputable abbrev arm64ByteSemOps : ByteSemOps _root_.Instr ConstExpr
   ProgClean := fun p => noLitAddrProg p = true
   byteSem := byteSem
   stepBDone := fun img baseAddr st => stepB img baseAddr st .done
-  doneEff := Effects.done
-  effAll := fun e P => Effects.All P e
+  doneEff := Kraken.Effects.done
+  effAll := fun e P => Kraken.Effects.All P e
   effReach := arm64EffectsReach
   progOf := @Host.prog
   layoutOf := @Host.layout
   exeOf := @Host.exe
-  interpOf := fun h => @_root_.Directives.interp (_root_.Executable.labels (@Host.exe h))
+  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h))
 
 private theorem arm64ByteSemBridge : ByteSemBridge arm64ByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -396,7 +397,7 @@ private theorem arm64ByteSemBridge : ByteSemBridge arm64ByteSemOps where
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
     dsimp only [_root_.Directives.interp]
-    exact @inert_of_size_zero h.prog h.layout (_root_.Executable.labels (@Host.exe h)) k d hpk hsz
+    exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@Host.exe h)) k d hpk hsz
       data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
   hPre := fun h _ _ hc hp => @Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]

@@ -23,7 +23,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -716,7 +717,8 @@ public theorem shiftCount_interp_eq [Labels]
     (scrBufs : List (BitVec 64 × List UInt8)) (curRa : Int64) (frameBound : Nat)
     (env : CtEnv) (d₁ d₂ : MachineData) (p : Std.Rco Int64)
     (st₁' st₂' : MachineState) : InstrStepResult → Prop :=
-  StepPostGen (topHi := 8) MachineState.pc MachineState.data MachineData.dmem CtEnv.slots
+  StepPostGen (topHi := 8) Kraken.MachineState.pc Kraken.MachineState.data MachineData.dmem
+    CtEnv.slots
     CtEnv.slotInFrame CtLowEq Labels.label!
     (fun callee spOffAfter envBefore =>
       envBefore = env ∧ st₁'.pc = Labels.label! callee ∧ st₂'.pc = Labels.label! callee ∧
@@ -854,14 +856,14 @@ public theorem sound_binop_rm_opd [Labels] {w : Width} {src1 : RegOrMem w}
     {st₁' st₂' : MachineState}
     (htr₁ : x64EffectsTrace tr₁ st₁' (@RegOrMem.interp w _ (.mk .W64) src1 d₁ p fun a d =>
       @Operand.interp w _ (.mk .W64) src2 d p fun b d =>
-        Effects.undefined fun af =>
+        Kraken.Effects.undefined fun af =>
           let v := op a b
           @MachineData.set w _ (.mk .W64)
             { d with status := StatusFlags.from_result v { cf := false, af := af, of := false } }
             dst v p (fun d' => .done ⟨d', p.upper⟩)))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) src1 d₂ p fun a d =>
       @Operand.interp w _ (.mk .W64) src2 d p fun b d =>
-        Effects.undefined fun af =>
+        Kraken.Effects.undefined fun af =>
           let v := op a b
           @MachineData.set w _ (.mk .W64)
             { d with status := StatusFlags.from_result v { cf := false, af := af, of := false } }

@@ -35,7 +35,7 @@ section
 
 namespace LeanQbeTest.T.SegCertToyTestX64
 
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.SegCertToy LeanQbeTest.T.SegCertToyTest
 
 theorem toyModule_legalSig_x64 : LegalSigAll x64LegalTarget SrcFull.toyModule.fns :=

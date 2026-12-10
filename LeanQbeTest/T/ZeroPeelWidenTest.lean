@@ -57,7 +57,7 @@ section
 namespace LeanQbeTest.T.ZeroPeelWidenTest
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
 
 /-! ## Helpers -/
 

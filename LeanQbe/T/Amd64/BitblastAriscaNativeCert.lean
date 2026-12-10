@@ -43,7 +43,7 @@ public section
 
 namespace LeanQbe.T.Amd64.BitblastAriscaNativeCert
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink
 open LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm

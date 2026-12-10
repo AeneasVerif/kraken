@@ -39,7 +39,8 @@ section
 namespace LeanQbeTest.T.MainCertTest
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbeTest.T.Common.Fixtures
 
 theorem certMod_legalSig : LegalSigAll x64LegalTarget certMod.fns :=

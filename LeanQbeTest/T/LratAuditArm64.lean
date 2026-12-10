@@ -49,7 +49,8 @@ section
 namespace LratAuditArm64
 
 open Std Std.ExtHashMap Std.Sat
-open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Arm64
+open Kraken (Labels)
 
 theorem audit_compile :
     checkCompile armTarget armLayout armLegalTarget [] [] 0

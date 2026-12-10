@@ -16,7 +16,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge
@@ -251,8 +250,15 @@ public theorem decMemExtendAmt_of_matches
 
 @[expose] public def decPrefetchOp (rt : Nat) : Option PrefetchOp :=
   match rt with
-  | 0 => some .pldl1keep
-  | 2 => some .pldl2keep
+  | 0  => some .pldl1keep | 1  => some .pldl1strm
+  | 2  => some .pldl2keep | 3  => some .pldl2strm
+  | 4  => some .pldl3keep | 5  => some .pldl3strm
+  | 8  => some .plil1keep | 9  => some .plil1strm
+  | 10 => some .plil2keep | 11 => some .plil2strm
+  | 12 => some .plil3keep | 13 => some .plil3strm
+  | 16 => some .pstl1keep | 17 => some .pstl1strm
+  | 18 => some .pstl2keep | 19 => some .pstl2strm
+  | 20 => some .pstl3keep | 21 => some .pstl3strm
   | _ => none
 
 @[expose] public def decMemScalar (pos : Bool) (op : ArmXmlOp) (w : RegWidth) (rt : Nat)

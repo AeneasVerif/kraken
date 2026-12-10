@@ -41,7 +41,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.CecHybrid
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 LeanQbe.T.Arm64.CecHybCert
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 LeanQbe.T.Arm64.CecHybCert
+open Kraken (Labels)
 open LeanQbe.T.Arm64.AriscaCertWasmFull
 open LeanQbe.T.Examples.Bitblast.Build.Arm64
 open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Spec LeanQbe.T.Examples.Cec.Spec.Driver

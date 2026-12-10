@@ -24,7 +24,7 @@ public section
 namespace LeanQbe.T.BenchmarkCertKit
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LinkRec Kraken
+open LeanQbe.T LeanQbe.T.LinkRec
 
 /-! ## 1. Separation-Logic, Signature, & Single-Function Helpers -/
 

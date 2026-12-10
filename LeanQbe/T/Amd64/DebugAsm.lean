@@ -28,7 +28,7 @@ public section
 namespace LeanQbe.T.Amd64
 
 open Std
-open LeanQbe.T LeanQbe.T.DebugAsmCommon Kraken Kraken.X64
+open LeanQbe.T LeanQbe.T.DebugAsmCommon Kraken.X64
 
 /-- Frame hints specialization for SysV x64 (`x64Target`). -/
 abbrev X64Hints : Type := Hints Reg64 RegMm CondCode
@@ -86,7 +86,9 @@ private def scrubOp {w : Width} (fn : Sym) (nonLocal : HashSet Sym) :
   | .rol d s => .rol (sr d) (sc s) | .ror d s => .ror (sr d) (sc s)
   | .rcl d s => .rcl (sr d) (sc s) | .rcr d s => .rcr (sr d) (sc s)
   | .lzcnt r rm => .lzcnt r (sr rm) | .tzcnt r rm => .tzcnt r (sr rm)
-  | .popcnt r rm => .popcnt r (sr rm) | .shlx r rm r2 => .shlx r (sr rm) r2
+  | .bsr r rm => .bsr r (sr rm) | .popcnt r rm => .popcnt r (sr rm)
+  | .btc d p => .btc (sr d) (so p) | .xchg d r => .xchg (sr d) r
+  | .shlx r rm r2 => .shlx r (sr rm) r2
   | .shrx r rm r2 => .shrx r (sr rm) r2 | .sarx r rm r2 => .sarx r (sr rm) r2
   | .rorx r rm ce => .rorx r (sr rm) (kc ce) | .jcc cc l => .jcc cc (scrubSym fn nonLocal l)
   | .jmp rrm => .jmp (scrubRelRM fn nonLocal rrm) | .call rrm => .call (scrubRelRM fn nonLocal rrm)
@@ -98,19 +100,26 @@ private def scrubAvx {w : AvxWidth} (fn : Sym) (nonLocal : HashSet Sym) :
   let sa := scrubAvxRM fn nonLocal; let kc := scrubConst fn nonLocal
   match op with
   | .movups d s => .movups (sa d) (sa s) | .vmovups d s => .vmovups (sa d) (sa s)
-  | .movaps d s => .movaps (sa d) (sa s) | .subps d s => .subps (sa d) (sa s)
+  | .movaps d s => .movaps (sa d) (sa s) | .vmovaps d s => .vmovaps (sa d) (sa s)
+  | .subps d s => .subps (sa d) (sa s)
   | .addps d s => .addps (sa d) (sa s) | .movdqu d s => .movdqu (sa d) (sa s)
-  | .movdqa d s => .movdqa (sa d) (sa s) | .paddd d s => .paddd (sa d) (sa s)
+  | .movdqa d s => .movdqa (sa d) (sa s) | .vmovdqa d s => .vmovdqa (sa d) (sa s)
+  | .paddd d s => .paddd (sa d) (sa s)
   | .pshufb d s => .pshufb (sa d) (sa s) | .pshufd d s c => .pshufd (sa d) (sa s) (kc c)
   | .palignr d s c => .palignr (sa d) (sa s) (kc c)
   | .pblendw d s c => .pblendw (sa d) (sa s) (kc c)
   | .vmovdqu d s => .vmovdqu (sa d) (sa s) | .vmovIn n d s => .vmovIn n d (scrubRM fn nonLocal s)
   | .vmovOut n d s => .vmovOut n (scrubRM fn nonLocal d) s
-  | .sha256rnds2 d s => .sha256rnds2 (sa d) (sa s)
-  | .sha256msg1 d s => .sha256msg1 (sa d) (sa s)
-  | .sha256msg2 d s => .sha256msg2 (sa d) (sa s)
+  | .sha256rnds2 d s => .sha256rnds2 (scrubAvxRM fn nonLocal d) (scrubAvxRM fn nonLocal s)
+  | .sha256msg1 d s => .sha256msg1 (scrubAvxRM fn nonLocal d) (scrubAvxRM fn nonLocal s)
+  | .sha256msg2 d s => .sha256msg2 (scrubAvxRM fn nonLocal d) (scrubAvxRM fn nonLocal s)
   | .vmovdqu32 d s => .vmovdqu32 (sa d) (sa s) | .vmovdqa32 d s => .vmovdqa32 (sa d) (sa s)
   | .vpaddd d s1 s2 => .vpaddd (sa d) (sa s1) (sa s2)
+  | .vpshufb d s1 s2 => .vpshufb (sa d) (sa s1) (sa s2)
+  | .vshufps d s1 s2 c => .vshufps (sa d) (sa s1) (sa s2) (kc c)
+  | .vpermi2q d s1 s2 => .vpermi2q (sa d) (sa s1) (sa s2)
+  | .vpermi2d d s1 s2 => .vpermi2d (sa d) (sa s1) (sa s2)
+  | .vinserti64x4 d s1 s2 c => .vinserti64x4 (sa d) (sa s1) (scrubAvxRM fn nonLocal s2) (kc c)
   | .vprord d s c => .vprord (sa d) (sa s) (kc c) | .vpsrld d s c => .vpsrld (sa d) (sa s) (kc c)
   | .vpternlogd d s1 s2 c => .vpternlogd (sa d) (sa s1) (sa s2) (kc c)
   | op => op

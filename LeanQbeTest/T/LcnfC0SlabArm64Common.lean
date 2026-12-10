@@ -21,7 +21,7 @@ public section
 namespace LeanQbeTest.T.LcnfC0SlabArm64Common
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 
 export LeanQbeTest.T.LcnfC0CertCommon (nvBnRtWf_ok nvBnNatA_rep_ok nvBnNatB_rep_ok)

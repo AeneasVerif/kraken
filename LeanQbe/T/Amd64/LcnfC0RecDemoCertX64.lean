@@ -32,7 +32,8 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 /-! ## 1. `compile_linked_budget_scc!` & Compositional `LinkedCertScc.append` -/

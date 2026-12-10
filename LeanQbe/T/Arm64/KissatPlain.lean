@@ -17,7 +17,8 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Kissat.KissatPlainCertCommon
-open LeanQbe.T.Arm64 LeanQbe.T.Arm64.KissatPlainCert Kraken
+open LeanQbe.T.Arm64 LeanQbe.T.Arm64.KissatPlainCert
+open Kraken (Labels)
 
 section Generic
 variable [hh : Host]

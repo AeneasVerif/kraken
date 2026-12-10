@@ -16,7 +16,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Kraken
+open Std
+open Kraken (Labels)
 open LeanQbe.T
 open LeanQbe.T.Amd64.AsmV2
 

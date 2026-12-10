@@ -24,7 +24,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.AsmV2.NativeBridge
 
 open Std Std.ExtHashMap Std.Sat
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Amd64
@@ -41,9 +40,10 @@ open LeanQbe.T.BenchmarkCertKit
   | .unimplemented _ => False
   | .gp_unaligned .. => False
   | .divide_error => False
+  | .unaligned_sp _ => False
   | .nonmem_load .. => False
   | .nonmem_store .. => False
-  | @Effects.undefined α _ cont => ∃ v : α, x64EffectsReach st' (cont v)
+  | @Kraken.Effects.undefined _ α _ cont => ∃ v : α, x64EffectsReach st' (cont v)
   | .require_read_access _ cont => x64EffectsReach st' (cont ())
   | .require_write_access _ cont => x64EffectsReach st' (cont ())
   | .require_exec_access _ cont => x64EffectsReach st' (cont ())
@@ -52,7 +52,7 @@ public theorem x64EffectsReach_sound (eff : Effects) {P : MachineState → Prop}
     {st' : MachineState} (hall : eff.All P) (hr : x64EffectsReach st' eff) : P st' := by
   induction eff with
   | done a => cases hr; exact hall
-  | unimplemented _ | gp_unaligned _ _ | divide_error
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
   | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hr.elim
   | undefined _ ih => rcases hr with ⟨v, hv⟩; exact ih v (hall v) hv
   | require_read_access _ _ ih | require_write_access _ _ ih
@@ -62,7 +62,7 @@ public theorem x64EffectsReach_exists (eff : Effects) {P : MachineState → Prop
     (hall : eff.All P) : ∃ st', x64EffectsReach st' eff ∧ P st' := by
   induction eff with
   | done a => exact ⟨a, rfl, hall⟩
-  | unimplemented _ | gp_unaligned _ _ | divide_error
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
   | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hall.elim
   | @undefined α inst _ ih =>
     obtain ⟨st', hr, hp⟩ := ih (inst.from_hash 0) (hall (inst.from_hash 0))
@@ -100,7 +100,7 @@ public theorem x64_stepRel_stutter_of_ra_outside
     rw [hlen]; exact hload.refines_prog.1.symm
   intro ⟨data, pc⟩ st' hpc; dsimp only at hpc; subst hpc
   exact host_stepRel_stutter_of_ra_outside (effReach := x64EffectsReach st')
-    (interp := @_root_.Directives.interp (_root_.Executable.labels (@Host.exe h)))
+    (interp := @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h)))
     hload.layout_start htot hload.fits_addr hra data (fun pc' s' => .done ⟨s', pc'⟩) rfl
 
 /-- Split the `maxNativeStack`-byte stack reservation of `x64InitMemAt sp0 maxNativeStack ra bs`

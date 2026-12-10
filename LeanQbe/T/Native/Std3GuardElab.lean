@@ -210,8 +210,7 @@ private def isPartialPanicSite (inits : Std.HashSet Name) (env : Environment) (c
       c == ``outOfBounds || c == ``String.Slice.Pos.sliceOrPanic ||
       ((m == `Init.GetElem || ms.startsWith "Init.Data.") && isBang))) ||
     ((ms.startsWith "Std.Data." || ms.startsWith "Std.Internal.List.") && isBang) ||
-    (m == `Kraken.X64.Semantics && c == `unresolvedLabel) || (m == `Kraken.AArch64.Semantics &&
-      (c == `Labels.label! || c == `Labels.label!_of_label? || c == `Labels.label!_eq_get!_label?))
+    (m == `Kraken.Layout && c == `Kraken.unresolvedLabel)
 
 private def isOpaqueDecl (env : Environment) (c : Name) (ci : ConstantInfo) : Bool :=
   (ci matches .opaqueInfo _) || Lean.getOriginalConstKind? env c == some .opaque
@@ -227,7 +226,7 @@ private def isTrustedOpaque (initMods : Std.HashSet Name) (env : Environment) (c
   if ci.isUnsafe || env.contains (c ++ `_unsafe_rec) ||
       (Lean.Compiler.getImplementedBy? env c).isSome then false
   else if !Lean.isExtern env c then
-    (c == `unresolvedLabel && getModuleName? env c == some `Kraken.X64.Semantics) ||
+    (c == `Kraken.unresolvedLabel && getModuleName? env c == some `Kraken.Layout) ||
     (c == ``Lean.opaqueId && isInitModule initMods env c) ||
     (c == stdIterIdOpaque && getModuleName? env c == some `Init.Data.Iterators.Basic &&
       initMods.contains `Init.Data.Iterators.Basic)

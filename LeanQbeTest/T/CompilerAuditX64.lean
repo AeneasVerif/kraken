@@ -57,7 +57,8 @@ section
 namespace CompilerAuditX64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T Kraken
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T
+open Kraken (Labels)
 
 /-! ## 1. Verified SysV x86-64 Backend Contracts -/
 

@@ -34,7 +34,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 open Std
-open Kraken
+open Kraken (Labels Layout)
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Arm64
@@ -105,7 +105,7 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
 
 /-- Label lookup function extracted from a Kraken AArch64 `Executable`. -/
 @[expose] public def arm64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
-  (_root_.Executable.labels exe).label!
+  (Kraken.Executable.labels exe).label!
 
 /-- Encode one 32-bit word as 4 little-endian bytes. -/
 @[expose] public def u32ToLEBytes (w : BitVec 32) : ByteArray :=

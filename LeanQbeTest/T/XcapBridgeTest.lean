@@ -32,7 +32,7 @@ public section
 namespace LeanQbeTest.T.XcapBridgeTest
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Xcap LeanQbe.T.ProofKit Kraken
+open LeanQbe.T LeanQbe.T.Xcap LeanQbe.T.ProofKit
 
 /-! ## 1. Shared IR Modules, `SpecEntry` Tables, and `TableImpl` Proofs -/
 

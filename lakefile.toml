@@ -294,6 +294,7 @@ roots = ["Kraken"]
 globs = [
   "Kraken",
   "Kraken.Attribute",
+  "Kraken.Effects",
   "Kraken.Eval",
   "Kraken.ForLean",
   "Kraken.Fuzzer",
@@ -307,8 +308,9 @@ globs = [
   "Kraken.SyntaxAffixed",
   "Kraken.Tactics",
   "Kraken.ToBytes",
-  "Kraken.Data.+",
   "Kraken.AArch64.Examples.+",
+  "Kraken.AArch64.LabelSet",
+  "Kraken.AArch64.Monotonicity",
   "Kraken.AArch64.OmniSemantics",
   "Kraken.AArch64.Parser",
   "Kraken.AArch64.Parser.+",
@@ -316,17 +318,18 @@ globs = [
   "Kraken.AArch64.Semantics",
   "Kraken.AArch64.Sep",
   "Kraken.AArch64.Syntax",
+  "Kraken.X64.BitVec",
   "Kraken.X64.Examples.+",
   "Kraken.X64.OmniSemantics",
   "Kraken.X64.Parser",
   "Kraken.X64.Parser.+",
   "Kraken.X64.PrintATT",
   "Kraken.X64.PrintIntel",
+  "Kraken.X64.SIMD",
   "Kraken.X64.Semantics",
   "Kraken.X64.Sep",
+  "Kraken.X64.Sha256",
   "Kraken.X64.Syntax",
-  "Kraken.X64.WP",
-  "Kraken.X64.WP.+",
 ]
 
 [[lean_lib]]
@@ -343,10 +346,13 @@ roots = []
 globs = [
   "Kraken.SeparationTests",
   "Kraken.AArch64.EmbeddingTests",
+  "Kraken.AArch64.LabelSetTests",
   "Kraken.AArch64.ParserTests",
   "Kraken.AArch64.PrintTests",
+  "Kraken.AArch64.SemanticsTests",
   "Kraken.AArch64.TacticsTests",
   "Kraken.X64.EmbeddingTests",
+  "Kraken.X64.LabelSetTests",
   "Kraken.X64.ParserTests",
   "Kraken.X64.PrintATTTests",
   "Kraken.X64.SemanticsTests",
@@ -362,6 +368,7 @@ globs = [
 name = "KrakenFrameCalcDeps"
 roots = [
   "Kraken.Attribute",
+  "Kraken.Effects",
   "Kraken.ForLean",
   "Kraken.Layout",
   "Kraken.Mem",

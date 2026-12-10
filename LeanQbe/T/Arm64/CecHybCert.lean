@@ -30,7 +30,8 @@ public section
 namespace LeanQbe.T.Arm64.CecHybCert
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Arm64.AriscaCertWasmFull
 open LeanQbe.T.Examples.Bitblast.Build.Arm64
 open LeanQbe.T.Examples.Cec.Ref

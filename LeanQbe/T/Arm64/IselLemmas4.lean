@@ -1187,7 +1187,7 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
     refine armWp_append (armArgIn_wp (by decide) harg (trel1_inv hrel)) ?_
     rintro s1 ⟨_, hm1, _, hfr1⟩
     refine _root_.Program.wp_singleton fun _ _ => ?_
-    simp only [t_step_simp, Effects.All]
+    simp only [t_step_simp, Kraken.Effects.All]
     refine Or.inl ⟨trivial, ⟨⟨(), hwp, .nil⟩, hm1⟩, ?_⟩
     exact hfr1.weaken (fun r hr => by
       simp only [List.mem_singleton] at hr; subst hr

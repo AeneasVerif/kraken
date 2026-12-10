@@ -20,7 +20,6 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 
 /-! ## 1. Descriptors & Kernel Verification (`BSWAP`, `RORX`, `MULX`, Ctrl, Branches) -/
 
@@ -186,9 +185,9 @@ private theorem ctrlIndDesc_memWidth (isCall isMem : Bool) :
   cases isCall <;> cases isMem <;> decide
 
 @[expose] def prefetchDesc (hint : PrefetchLevel) : XedFormDesc :=
-  ⟨⟨match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
+  ⟨⟨match hint with | .t0 => "PREFETCHT0" | _ => "PREFETCHT1",
       false, [0x0F, 0x18], none, some false,
-      some (match hint with | .t0 => 1 | .t1 => 2), none, false, none, 0, .none⟩,
+      some (match hint with | .t0 => 1 | _ => 2), none, false, none, 0, .none⟩,
     1, false, false, false, [.mem]⟩
 
 @[simp] theorem prefetchDesc_iclass_ne_adx (hint : PrefetchLevel) :
@@ -610,16 +609,16 @@ theorem prefetch_body_len_eq (hint : PrefetchLevel) (a : AddrExpr) :
       let ma ← resolveMemAddr rr 0 a
       let (x, b) := addrRexXB ma
       @Except.ok String EncPacket
-        { iclass := match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
+        { iclass := match hint with | .t0 => "PREFETCHT0" | _ => "PREFETCHT1",
           spine := .legacy false false (mkRex? false false x b false),
           opcodes := [0x0F, 0x18],
-          modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) }) :=
+          modrm? := some (match hint with | .t0 => 1#3 | _ => 2#3, .mem ma) }) :=
   ripLenInv_resolveMemAddr_pure a _ (fun _ _ hxb => by dsimp only [addrRexXB] at hxb ⊢; rw [hxb])
-    ⟨match hint with | .t0 => 1#3 | .t1 => 2#3, fun _ => rfl⟩
+    ⟨match hint with | .t0 => 1#3 | _ => 2#3, fun _ => rfl⟩
 
 private def prefetchReg3 : PrefetchLevel → BitVec 3
   | .t0 => 1#3
-  | .t1 => 2#3
+  | _ => 2#3
 
 private theorem encodePrefetch_ok_core (hint : PrefetchLevel) {a : AddrExpr} {ma : MemAddr}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)}
@@ -698,15 +697,15 @@ theorem encodePrefetch_sound (hint : PrefetchLevel) {a : AddrExpr}
       let ma ← resolveMemAddr rr 0 a
       let (x, b) := addrRexXB ma
       @Except.ok String EncPacket
-        { iclass := match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
+        { iclass := match hint with | .t0 => "PREFETCHT0" | _ => "PREFETCHT1",
           spine := .legacy false false (mkRex? false false x b false),
           opcodes := [0x0F, 0x18],
-          modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) })
+          modrm? := some (match hint with | .t0 => 1#3 | _ => 2#3, .mem ma) })
         resRip = .ok p)
     (hrip : RipResInv resRip pc (encodePacket p).length labels) :
     ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
       x.len = (encodePacket p).length ∧
-      x.iclass = (match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1") ∧
+      x.iclass = (match hint with | .t0 => "PREFETCHT0" | _ => "PREFETCHT1") ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
       x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧ x.env.get "OSZ" = 0 ∧
       ∃ o0 m, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧

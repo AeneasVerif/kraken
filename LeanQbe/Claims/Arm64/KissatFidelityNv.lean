@@ -20,7 +20,7 @@ provenance for `454`-fn `fullCert`; arbitrary-host `FnSpec` theorems live in
 set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.KissatFidelityNv
 
-open Std.Sat Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat
+open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full LeanQbe.T.Examples.Kissat.Proofs.FullNvPhp
 open LeanQbe.T.Arm64.KissatFidelityNvPhp LeanQbe.T.Examples.Kissat.NvCdcl

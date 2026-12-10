@@ -17,7 +17,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.CecFrontDoor19
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.CecFrontDoor19Cert
 open LeanQbe.T.Examples.Cec LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.KissatLink (cecPlanLinkedMod)

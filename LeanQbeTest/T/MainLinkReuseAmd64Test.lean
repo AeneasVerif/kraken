@@ -32,7 +32,7 @@ section
 
 namespace LeanQbeTest.T.MainLinkReuseAmd64Test
 
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.MainLinkAmd64Test
 
 /-! ## 1. Old and new prefix functions -/
@@ -204,11 +204,17 @@ theorem certC_doubleBump_fnSpec :
 
 /-! ## 6. Axiom audit -/
 
-/-- info: 'LeanQbe.T.compileModule_mono_callees' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms LeanQbe.T.compileModule_mono_callees
+/--
+info: 'LeanQbe.T.compileModule_mono_callees'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms LeanQbe.T.compileModule_mono_callees
 
-/-- info: 'LeanQbe.T.CompiledChunk.relink' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms LeanQbe.T.CompiledChunk.relink
+/--
+info: 'LeanQbe.T.CompiledChunk.relink'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms LeanQbe.T.CompiledChunk.relink
 
 /--
 info: '_private.LeanQbeTest.T.MainLinkReuseAmd64Test.0.LeanQbeTest.T.MainLinkReuseAmd64Test.certB'

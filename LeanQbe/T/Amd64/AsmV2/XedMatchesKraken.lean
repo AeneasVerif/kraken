@@ -21,7 +21,6 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 
 /-! ## 1. Helper Predicates & ConstExpr Evaluation -/
 
@@ -400,10 +399,13 @@ open Kraken
       w = .W64 ∧ x.iclass = "RET_NEAR" ∧
       x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧ ops = []
     | .prefetch hint a =>
-      w = .W64 ∧ x.iclass = (match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1") ∧
-      x.env.get "OSZ" = 0 ∧
-      ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "mprefetch" ∧
-        xedMemMatches a m pc sz labels
+      match hint with
+      | .t0 | .t1 =>
+        w = .W64 ∧ x.iclass = (match hint with | .t0 => "PREFETCHT0" | _ => "PREFETCHT1") ∧
+        x.env.get "OSZ" = 0 ∧
+        ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "mprefetch" ∧
+          xedMemMatches a m pc sz labels
+      | .t2 | .nta => False
     | .nop len =>
       w = .W64 ∧ 1 ≤ len ∧ len ≤ 9 ∧ sz = len ∧ x.iclass = "NOP" ∧
       (len ≤ 2 →

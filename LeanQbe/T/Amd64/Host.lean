@@ -32,7 +32,8 @@ abbrev _root_.Host.addrOf [h : Host] (k : Nat) : Int64 :=
 abbrev _root_.Host.size [h : Host] (i : Nat) : Nat :=
   @LeanQbe.T.CodeHost.size Instr ConstExpr h i
 
-instance [h : Host] : Labels := Executable.labels (@LeanQbe.T.CodeHost.exe Instr ConstExpr h)
+instance [h : Host] : Kraken.Labels :=
+  Kraken.Executable.labels (@LeanQbe.T.CodeHost.exe Instr ConstExpr h)
 
 /-- Concrete x86-64 `Host` from a program and `LayoutSpec` keeping total size `< 2 ^ 64` bytes. -/
 abbrev _root_.Host.ofLayout (prog : Program) (layout : Kraken.LayoutSpec Instr ConstExpr)
@@ -78,19 +79,20 @@ theorem _root_.Host.directivesAtAddress_addrOf [h : Host] {k : Nat}
 theorem _root_.Host.label?_eq_some_of_addrOf [h : Host] {l : Label} {k : Nat}
     (hk : Host.prog[k]? = some (.label l))
     (hfirst : ∀ j, j < k → Host.prog[j]? ≠ some (.label l)) :
-    Labels.label? l = some (Host.addrOf k) :=
-  @LeanQbe.T.CodeHost.label?_eq_some_of_addrOf Instr ConstExpr _ _ h l k hk hfirst
+    Kraken.Labels.label? l = some (Host.addrOf k) :=
+  @LeanQbe.T.CodeHost.label?_eq_some_of_addrOf Instr ConstExpr h l k hk hfirst
 
 theorem _root_.Host.label!_eq_addrOf [h : Host] {l : Label} {k : Nat}
     (hk : Host.prog[k]? = some (.label l))
     (hfirst : ∀ j, j < k → Host.prog[j]? ≠ some (.label l)) :
-    Labels.label! l = Host.addrOf k :=
-  @LeanQbe.T.CodeHost.label!_eq_addrOf Instr ConstExpr _ _ h _ Labels.label!_of_label? l k hk hfirst
+    Kraken.Labels.label! l = Host.addrOf k :=
+  @LeanQbe.T.CodeHost.label!_eq_addrOf Instr ConstExpr h _ Kraken.Labels.label!_of_label? l k hk
+    hfirst
 
 theorem _root_.Host.label?_eq_none [h : Host] {l : Label}
     (hnone : ∀ i : Nat, Host.prog[i]? ≠ some (.label l)) :
-    Labels.label? l = none :=
-  @LeanQbe.T.CodeHost.label?_eq_none Instr ConstExpr _ _ h l hnone
+    Kraken.Labels.label? l = none :=
+  @LeanQbe.T.CodeHost.label?_eq_none Instr ConstExpr h l hnone
 
 theorem _root_.Host.LabelsUnique.first [h : Host] (hu : Host.LabelsUnique) {l : Label} {k : Nat}
     (hk : Host.prog[k]? = some (.label l)) :
@@ -99,9 +101,9 @@ theorem _root_.Host.LabelsUnique.first [h : Host] (hu : Host.LabelsUnique) {l : 
 
 theorem _root_.Host.label!_eq_addrOf_of_unique [h : Host] (hu : Host.LabelsUnique) {l : Label}
     {k : Nat} (hk : Host.prog[k]? = some (.label l)) :
-    Labels.label! l = Host.addrOf k :=
-  @LeanQbe.T.CodeHost.label!_eq_addrOf_of_unique Instr ConstExpr _ _ h _
-    Labels.label!_of_label? hu l k hk
+    Kraken.Labels.label! l = Host.addrOf k :=
+  @LeanQbe.T.CodeHost.label!_eq_addrOf_of_unique Instr ConstExpr h _
+    Kraken.Labels.label!_of_label? hu l k hk
 
 theorem _root_.Host.labelsUnique_of_nodup [h : Host]
     (hnd : (Program.definedLabels Host.prog).Nodup) : Host.LabelsUnique :=

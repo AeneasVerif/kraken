@@ -18,13 +18,10 @@ def swap : Program := ⸨prog|
   xor %rax, %rbx
   xor %rbx, %rax⸩
 
-theorem swap_correct [layout : WellFormedLayout swap] (s : MachineData) :
-    Eventually (step1 swap.toExecutable)
-      (fun s' =>
-        s'.pc = swap.toExecutable.addrOf swap.length ∧
-        s'.data.regs.rax = s.regs.rbx ∧
-        s'.data.regs.rbx = s.regs.rax)
-      ⟨s, layout.start⟩ := by
+theorem swap_correct [WellFormedLayout swap] :
+    FragmentSpec swap (fun _ => True) fun s s' =>
+      s'.regs.rax = s.regs.rbx ∧ s'.regs.rbx = s.regs.rax := by
+  intro s _
   kprologue swap with s
   sym => kstep; tactic =>
   refine .done _ ⟨rfl, ?_⟩
@@ -36,10 +33,9 @@ start:
   mov $2, %rax
   dec %rax⸩
 
-theorem evalProg_correct [layout : WellFormedLayout evalProg] (s : MachineData) :
-    Eventually (step1 evalProg.toExecutable)
-      (fun s' => s'.pc = evalProg.toExecutable.addrOf evalProg.length ∧ s'.data.regs.rax = 1)
-      ⟨s, layout.start⟩ := by
+theorem evalProg_correct [WellFormedLayout evalProg] :
+    FragmentSpec evalProg (fun _ => True) fun _ s' => s'.regs.rax = 1 := by
+  intro s _
   kprologue evalProg with s
   sym => kstep; tactic =>
   exact .done _ ⟨rfl, rfl⟩
@@ -47,12 +43,10 @@ theorem evalProg_correct [layout : WellFormedLayout evalProg] (s : MachineData) 
 def leaSib : Program := ⸨prog|
   leaq -8(%rsp, %r9, 8), %rax⸩
 
-theorem leaSib_correct [layout : WellFormedLayout leaSib] (s : MachineData) :
-    Eventually (step1 leaSib.toExecutable)
-      (fun s' =>
-        s'.pc = leaSib.toExecutable.addrOf leaSib.length ∧
-        s'.data.regs.rax = s.regs.rsp + s.regs.r9 * 8 - 8)
-      ⟨s, layout.start⟩ := by
+theorem leaSib_correct [WellFormedLayout leaSib] :
+    FragmentSpec leaSib (fun _ => True) fun s s' =>
+      s'.regs.rax = s.regs.rsp + s.regs.r9 * 8 - 8 := by
+  intro s _
   kprologue leaSib with s
   sym => kstep; tactic =>
   refine .done _ ⟨rfl, ?_⟩

@@ -36,7 +36,8 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.Amd64ImageCheckTest
 
 open Lean Lean.Meta
-open Kraken LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm
+open Kraken (Labels)
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Examples.LratBytes

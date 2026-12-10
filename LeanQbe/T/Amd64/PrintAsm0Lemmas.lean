@@ -676,7 +676,8 @@ private theorem emitOpData_eq (ba : ByteArray) {w : Width} (op : Operation w)
     rw [toUTF8_concat_l "call" " "]; rfl
   | ret => unfold_emit_op; exact e3_eq_append ba 0x72 0x65 0x74 "ret" rfl
   | push _ | pop _ | movs _ | stos _ | rcl _ _ | rcr _ _
-  | cld | std | nop _ | nopalign _ _ | prefetch _ _ => cases h
+  | cld | std | nop _ | nopalign _ _ | prefetch _ _
+  | bsr _ _ | btc _ _ | xchg _ _ => cases h
 
 /-! ## 7. Headline Directive, Program, and Module Equivalence Theorems -/
 

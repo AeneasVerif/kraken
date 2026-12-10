@@ -22,7 +22,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.AsmV2.VexSimd0
 
-open Kraken
 open Kraken.X64
 open LeanQbe.T.Asm
 open LeanQbe.T.Amd64.AsmV2

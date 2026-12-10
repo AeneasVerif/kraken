@@ -29,7 +29,8 @@ namespace LeanQbe.Claims.Arm64.DeterminismVibesat
 
 public section
 
-open Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Wasm
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Wasm
+open Kraken (Labels)
 open LeanQbe.T.Examples.Vibesat.Src.Full
 open LeanQbe.T.Examples.Vibesat.Link.Common
 open LeanQbe.T.Examples.Vibesat.DetReloc

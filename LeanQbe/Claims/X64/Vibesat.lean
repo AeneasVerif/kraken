@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.Vibesat
 
-open Std.Sat Std.ExtHashMap Kraken
+open Std.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

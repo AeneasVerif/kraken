@@ -46,7 +46,6 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.Proofs.FullNv
 open LeanQbe.T.Examples.Cec.KissatLink
-open Kraken
 
 /-! ## 1. `ModuleOk` Projections & Arbitrary-Host `FnSpec` -/
 

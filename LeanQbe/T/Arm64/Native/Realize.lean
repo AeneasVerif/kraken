@@ -20,7 +20,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Native
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Arm64

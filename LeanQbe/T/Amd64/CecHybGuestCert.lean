@@ -24,7 +24,8 @@ public section
 namespace LeanQbe.T.Amd64.CecHybGuestCert
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Amd64.AriscaCertWasmFull
 open LeanQbe.T.Amd64.AriscaCertWasmGuest
 open LeanQbe.T.Examples.Arisca.Build.GuestWm
