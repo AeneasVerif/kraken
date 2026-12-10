@@ -40,8 +40,9 @@ application of a constant or local function to explicit, non-dependent arguments
 becomes a function symbol; any other subterm of a fragment sort becomes an atom. Every
 uninterpreted sort is inhabited by the first term of that sort met during reification.
 
-`if c then a else b`, non-dependent `dite`, `cond`/`bif` (condition `p` for `bif decide p`), and `max`/`min` on `Int` and `BitVec w`
-(`IteView`) are reified at every fragment sort. At `Prop` and `BitVec` sorts, which the solver
+`if c then a else b`, non-dependent `dite`, `cond`/`bif` (condition `p` for `bif decide p`), and
+`max`/`min` on `Int` and `BitVec w` (`IteView`) are reified at every fragment sort. At `.dt`
+sorts they are treated as at uninterpreted sorts. At `Prop` and `BitVec` sorts, which the solver
 handles natively, they become `Node.ite`. At `Int` and uninterpreted sorts, where the solver
 gives up on `ite`, the term becomes an atom `v` with two extra roots `c → v = a` and
 `¬c → v = b` (at `Int` stated as `v ≤ a ∧ a ≤ v`: `Int` equalities make `Goal.lowerUflia` add a
@@ -147,6 +148,10 @@ structure State where
   /-- Types reified as uninterpreted sorts for lack of a `SmtDatatype` instance, whose
   inductive type supports `deriving SmtDatatype`. -/
   noDtInsts : Array Expr := #[]
+  /-- Types reified as uninterpreted sorts whose `SizeOf` instance is not the derived one. -/
+  customSizeOf : Array Expr := #[]
+  /-- Types reified as uninterpreted sorts whose `SmtDatatype` instance could not be read. -/
+  badDtInsts : Array Expr := #[]
   /-- Reify types with a `SmtDatatype` instance as datatypes (else as uninterpreted sorts). -/
   useDts : Bool := true
   /-- Roots added by the reifier (`(node, proof)`), asserted after the hypotheses. -/
@@ -294,10 +299,15 @@ partial def sortOf? (ty ex : Expr) : ReifyM (Option Srt) := do
           else
             if let .const n _ := ty.getAppFn then
               if (← get).useDts && n != ``Nat && n != ``Bool && !(← getEnv).isConstructor n &&
-                  (← isInductive n) && !(← get).noDtInsts.contains ty then
-                let ok ← try discard (SundanceTactic.smtDatatypeInfo n); pure true
-                  catch _ => pure false
-                if ok then modify fun st => { st with noDtInsts := st.noDtInsts.push ty }
+                  (← isInductive n) && !(← get).noDtInsts.contains ty &&
+                  !(← get).customSizeOf.contains ty && !(← get).badDtInsts.contains ty then
+                let sz? ← synthInstance? (mkApp (mkConst ``SizeOf [Level.one]) ty)
+                if sz?.any (·.getAppFn.constName? != some (n ++ `_sizeOf_inst)) then
+                  modify fun st => { st with customSizeOf := st.customSizeOf.push ty }
+                else
+                  let ok ← try discard (SundanceTactic.smtDatatypeInfo n); pure true
+                    catch _ => pure false
+                  if ok then modify fun st => { st with noDtInsts := st.noDtInsts.push ty }
             modifyGet fun st =>
               (some (.usort st.sorts.size), { st with sorts := st.sorts.push (ty, ex) })
         else pure none
@@ -310,38 +320,45 @@ constructors and selectors become function symbols (the instance's `con` and `se
 partial def dtSort? (ty ex : Expr) : ReifyM (Option Srt) := do
   let some sz ← synthInstance? (mkApp (mkConst ``SizeOf [Level.one]) ty) | return none
   let some inst ← synthInstance? (mkApp2 (mkConst ``SmtDatatype) ty sz) | return none
-  let j ← modifyGet fun st => (st.sorts.size, { st with sorts := st.sorts.push (ty, ex) })
-  modify fun st => { st with sortOf := st.sortOf.insert ⟨ty⟩ (some (.dt j)) }
-  let mut ctors := #[]
-  for c in ← listElems (mkApp3 (mkConst ``SmtDatatype.ctors) ty sz inst) do
-    let_expr CtorV.mk _ fields con sels := (← whnfD c) 
-      | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
-    let con ← Sym.shareCommon con
-    let mut args := #[]
-    let mut selEs := #[]
-    let mut sels := sels
-    for fld in ← listElems fields do
-      let_expr Sigma.mk _ _ τ _ := (← whnfD fld) 
-      | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
-      let_expr Prod.mk _ _ sel rest := (← whnfD sels) 
-      | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
-      sels := rest
-      let τ ← Sym.shareCommon τ
-      let sel ← Sym.shareCommon sel
-      let some srt ← sortOf? τ (mkApp sel ex)
-        | throwError
-            "sundance: unsupported field type{indentExpr τ}\nof the datatype{indentExpr ty}"
-      args := args.push srt
-      selEs := selEs.push sel
-    let fn ← funIdx con con ⟨args.toList, .dt j⟩
-    let selFns ← (selEs.zip args).mapM fun (sel, srt) => funIdx sel sel ⟨[.dt j], srt⟩
-    if let some cn := con.getAppFn.constName? then
-      for h : i in [:selFns.size] do
-        modify fun st => { st with selOf := st.selOf.insert (j, cn, i) selFns[i] }
-    ctors := ctors.push ({ fn, args := args.toList, sels := selFns.toList } : CtorSpec)
-  let laws := mkApp3 (mkConst ``SmtDatatype.laws) ty sz inst
-  modify fun st => { st with dts := st.dts.push (j, ctors, laws) }
-  return some (.dt j)
+  let st0 ← get
+  try
+    let j ← modifyGet fun st => (st.sorts.size, { st with sorts := st.sorts.push (ty, ex) })
+    modify fun st => { st with sortOf := st.sortOf.insert ⟨ty⟩ (some (.dt j)) }
+    let mut ctors := #[]
+    for c in ← listElems (mkApp3 (mkConst ``SmtDatatype.ctors) ty sz inst) do
+      let_expr CtorV.mk _ fields con sels := (← whnfD c)
+        | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
+      let con ← Sym.shareCommon con
+      let mut args := #[]
+      let mut selEs := #[]
+      let mut sels := sels
+      for fld in ← listElems fields do
+        let_expr Sigma.mk _ _ τ _ := (← whnfD fld)
+          | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
+        let_expr Prod.mk _ _ sel rest := (← whnfD sels)
+          | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
+        sels := rest
+        let τ ← Sym.shareCommon τ
+        let sel ← Sym.shareCommon sel
+        let some srt ← sortOf? τ (mkApp sel ex)
+          | throwError
+              "sundance: unsupported field type{indentExpr τ}\nof the datatype{indentExpr ty}"
+        args := args.push srt
+        selEs := selEs.push sel
+      let fn ← funIdx con con ⟨args.toList, .dt j⟩
+      let selFns ← (selEs.zip args).mapM fun (sel, srt) => funIdx sel sel ⟨[.dt j], srt⟩
+      if let some cn := con.getAppFn.constName? then
+        for h : i in [:selFns.size] do
+          modify fun st => { st with selOf := st.selOf.insert (j, cn, i) selFns[i] }
+      ctors := ctors.push ({ fn, args := args.toList, sels := selFns.toList } : CtorSpec)
+    let laws := mkApp3 (mkConst ``SmtDatatype.laws) ty sz inst
+    modify fun st => { st with dts := st.dts.push (j, ctors, laws) }
+    return some (.dt j)
+  catch e =>
+    if e.isInterrupt || e.isRuntime then throw e
+    -- unreadable instance or unsupported field type: an uninterpreted sort, as without instance
+    set { st0 with badDtInsts := st0.badDtInsts.push ty }
+    return none
 
 end
 
@@ -840,6 +857,10 @@ structure Reified where
   /-- Types reified as uninterpreted sorts for lack of a `SmtDatatype` instance, whose
   inductive type supports `deriving SmtDatatype`. -/
   noDtInsts : Array Expr := #[]
+  /-- Types reified as uninterpreted sorts whose `SizeOf` instance is not the derived one. -/
+  customSizeOf : Array Expr := #[]
+  /-- Types reified as uninterpreted sorts whose `SmtDatatype` instance could not be read. -/
+  badDtInsts : Array Expr := #[]
 
 /-- `Sigma.mk` at universes `0, 0` with fibre `fam`. -/
 def sigma00 (base fam fst snd : Expr) : Expr :=
@@ -958,11 +979,13 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
              roots := value'.roots
              numSorts := value'.nU
              numFuns := st.funs.size
-             symInfo, noDtInsts := st.noDtInsts }
+             symInfo, noDtInsts := st.noDtInsts, customSizeOf := st.customSizeOf,
+             badDtInsts := st.badDtInsts }
   else
     return { goal, value, ctx, pf, nodes := st.nodes, roots := roots.map (·.1)
              numSorts := st.sorts.size, numFuns := st.funs.size, symInfo, dtOk
-             noDtInsts := st.noDtInsts }
+             noDtInsts := st.noDtInsts, customSizeOf := st.customSizeOf,
+             badDtInsts := st.badDtInsts }
 
 /-- Reify all propositional hypotheses of `g` (in context order). -/
 def reifyHyps (g : MVarId) (useDts : Bool := true) : MetaM Reified := g.withContext do

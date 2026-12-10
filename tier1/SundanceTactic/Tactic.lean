@@ -148,6 +148,12 @@ def sundanceWith (g : MVarId) (r : Reified) (retry : Bool) (retried : Bool := fa
       m!"{base}\nnote: uninterpreted sorts without `SmtDatatype` instance: \
         {MessageData.joinSep (r.noDtInsts.toList.map MessageData.ofExpr) ", "} \
         (add `deriving SmtDatatype` to reason about their constructors)"
+    let base := if r.customSizeOf.isEmpty then base else
+      m!"{base}\nnote: uninterpreted sorts with a custom `SizeOf` instance (unsupported by \
+        `SmtDatatype`): {MessageData.joinSep (r.customSizeOf.toList.map MessageData.ofExpr) ", "}"
+    let base := if r.badDtInsts.isEmpty then base else
+      m!"{base}\nnote: uninterpreted sorts whose `SmtDatatype` instance could not be read: \
+        {MessageData.joinSep (r.badDtInsts.toList.map MessageData.ofExpr) ", "}"
     if sundance.showModel.get (← getOptions) then
       if let some cm ← formatCountermodel r model then
         return ← throwError' m!"{base}\ncounterexample:\n{cm}"

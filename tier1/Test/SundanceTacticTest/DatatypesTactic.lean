@@ -23,6 +23,16 @@ set_option autoImplicit false
 
 open LeanQbe.T.Examples.Sundance.Tactic
 
+universe u
+
+/-- `by sundance` with datatypes and without the retry (test only). -/
+elab "sundance_dtonly" : tactic =>
+  Lean.Elab.Tactic.liftMetaFinishingTactic fun g => do
+    let g ← SundanceTactic.negateGoal g
+    g.withContext do
+    let r ← SundanceTactic.reifyWithNatPreprocess g
+    discard <| SundanceTactic.sundanceWith g r (retry := false)
+
 inductive Shape where
   | circle (r : Int)
   | rect (w h : Int)
@@ -116,13 +126,51 @@ structure P2 where
 #guard_msgs (substring := true) in
 example (p : Int × Int) : p = (p.1, p.2) := by sundance
 
+/-- not accepted by the kernel check `checkProbPrefixExtNat` -/
+#guard_msgs (substring := true) in
+example (p : Int × Int) : p = (p.1, p.2) := by sundance_dtonly
+
 /-- note: retried without datatypes -/
 #guard_msgs (substring := true) in
 example (p q : P2) (h1 : p.x = q.x) (h2 : p.y = q.y) : p = q := by sundance
 
+/-- not accepted by the kernel check `checkProbPrefixExtNat` -/
+#guard_msgs (substring := true) in
+example (p q : P2) (h1 : p.x = q.x) (h2 : p.y = q.y) : p = q := by sundance_dtonly
+
 /-- note: retried without datatypes -/
 #guard_msgs (substring := true) in
 example (a b c d : Int) (h : Shape.rect a b = .rect c d) : a + b = c + d := by sundance
+
+/-- not accepted by the kernel check `checkProbPrefixExtNat` -/
+#guard_msgs (substring := true) in
+example (a b c d : Int) (h : Shape.rect a b = .rect c d) : a + b = c + d := by sundance_dtonly
+
+/-! ## Parametric, universe-polymorphic and alias types -/
+
+inductive W (α : Type u) where
+  | mk (a : α)
+  | e
+  deriving SmtDatatype
+
+theorem w_disj (x : W Int) (h : x = .mk 1) : x ≠ .e := by sundance
+#assert_sundance_axioms w_disj
+
+structure Pair (α β : Type) where
+  a : α
+  b : β
+  deriving SmtDatatype
+
+theorem pair_inj (p : Pair Int (Option Int)) (h : p = ⟨1, some 2⟩) : p.b ≠ none := by sundance
+#assert_sundance_axioms pair_inj
+
+theorem ite_clash (c : Bool) (x : Option Int) (h : (if c then x else none) = some 2) :
+    x ≠ none := by sundance
+#assert_sundance_axioms ite_clash
+
+-- Natural-number preprocessing, then the retry without datatypes.
+theorem nat_retry (p : Int × Int) (n : Nat) (h : p.1 = n) : p.1 + 1 > 0 := by sundance
+#assert_sundance_axioms nat_retry
 
 /-! ## Mutual inductives -/
 
@@ -160,6 +208,18 @@ theorem expr_stmt_acyclic (e : Expr') (s : Stmt) (h : e = .blk s) (h2 : s = .ret
 
 theorem expr_inj (a b : Int) (h : Expr'.neg (.lit a) = .neg (.lit b)) : a = b := by sundance
 #assert_sundance_axioms expr_inj
+
+mutual
+inductive MA (α : Type) where
+  | a (x : α)
+  | b (y : MB α)
+inductive MB (α : Type) where
+  | c (z : MA α)
+end
+deriving instance SmtDatatype for MA, MB
+
+theorem ma_acyclic (x : MA Int) : x ≠ .b (.c x) := by sundance
+#assert_sundance_axioms ma_acyclic
 
 /-! ## Satisfiable goals -/
 
@@ -200,3 +260,40 @@ counterexample:
 -/
 #guard_msgs (whitespace := lax) in
 example (b c : Bool) (h : b = true) : b = c := by sundance
+
+-- A selector on another constructor is unconstrained (Lean's `default` is not assumed).
+/-- sundance: the hypotheses and the negated goal are satisfiable -/
+#guard_msgs (substring := true) in
+example : Shape.smtSel_rect_0 (.circle 1) ≠ 0 := by sundance
+
+/-- sundance: the hypotheses and the negated goal are satisfiable -/
+#guard_msgs (substring := true) in
+example (o : Option Int) (h : o = none) : o.getD 5 ≠ 5 := by sundance
+
+-- A custom `SizeOf` instance: an uninterpreted sort, with its own note.
+inductive CS where
+  | k (n : Int)
+  | z
+  deriving SmtDatatype
+
+instance (priority := high) customSz : SizeOf CS := ⟨fun _ => 0⟩
+
+/-- note: uninterpreted sorts with a custom `SizeOf` instance (unsupported by `SmtDatatype`): CS -/
+#guard_msgs (substring := true) in
+example (x : CS) (h : x = .k 1) : x ≠ .z := by sundance
+
+-- A `SmtDatatype` instance whose constructors do not reduce: an uninterpreted sort, with a note.
+structure HQ where
+  n : Int
+  deriving SmtDatatype
+
+@[irreducible] noncomputable def hiddenHQ : SmtDatatype HQ := inferInstance
+attribute [-instance] instSmtDatatypeHQ
+noncomputable instance : SmtDatatype HQ := hiddenHQ
+
+theorem hq_congr (x y : HQ) (h : x = y) : x.n = y.n := by sundance
+#assert_sundance_axioms hq_congr
+
+/-- note: uninterpreted sorts whose `SmtDatatype` instance could not be read: HQ -/
+#guard_msgs (substring := true) in
+example (x y : HQ) (h : x.n = y.n) : x = y := by sundance

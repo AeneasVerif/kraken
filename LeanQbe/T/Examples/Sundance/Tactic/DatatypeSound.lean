@@ -211,7 +211,8 @@ theorem Goal.DtOk.encDtOk (h : g.DtOk c) : g.EncDtOk c := by
     exact hok.1.1.1.1.2
   have funFacts : ∀ f sig, g.funs[f]? = some sig → ∀ hc : f < (dagToSig (F.dag g.dts)).funs.length,
       ∃ hG : sig.toFunSig = (dagToSig (F.dag g.dts)).funs.get ⟨f, hc⟩,
-        (encModel c F g.dts).sym ⟨f, hc⟩ = castFun hG (FnSig.up sig.args sig.ret (c.funVal f sig)) :=
+        (encModel c F g.dts).sym ⟨f, hc⟩ =
+          castFun hG (FnSig.up sig.args sig.ret (c.funVal f sig)) :=
     fun f sig hf hc =>
       let ⟨_, he⟩ := hfuns f sig hf
       sym_spec hF hi he (hfunsDt sig (List.mem_of_getElem? hf)) hc
