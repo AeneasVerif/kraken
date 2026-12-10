@@ -732,7 +732,7 @@ theorem HVal.wp_env_agree {Δ : HEnv} {rt : BitVec 64} {ρ₁ ρ₂ : HValEnv} {
     (h : HVal.wp Δ rt ρ₁ ty v K X σ) : HVal.wp Δ rt ρ₂ ty v K X σ := by
   cases v with
   | lit l => cases l <;> exact h
-  | erased | pap _ _ => exact h
+  | erased => exact h
   | ap f as =>
     have hf : ρ₁.evalArgOwn (.var f) = ρ₂.evalArgOwn (.var f) := by
       simp [HValEnv.evalArgOwn, hρ f (by simp [valUsesVar])]
@@ -741,7 +741,7 @@ theorem HVal.wp_env_agree {Δ : HEnv} {rt : BitVec 64} {ρ₁ ρ₂ : HValEnv} {
   | ctor _ as =>
     have has := HValEnv.evalObjArgs_agree (as := as) (fun x hx => hρ x (by simp [valUsesVar, hx]))
     dsimp only [HVal.wp] at h ⊢; rwa [← has]
-  | fap _ as =>
+  | fap _ as | pap _ as =>
     have has := HValEnv.evalArgsOwn_agree (as := as) (fun x hx => hρ x (by simp [valUsesVar, hx]))
     dsimp only [HVal.wp] at h ⊢; rwa [← has]
   | oproj _ x | uproj _ x | sproj _ _ x | reset _ x | unbox x | isShared x =>

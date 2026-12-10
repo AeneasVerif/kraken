@@ -15,9 +15,10 @@ public import LeanQbe.T.Frontend.C0.ToFlat
   to emit a kernel-checked `<tfs>_lower : lowerModule lc = .ok <tfs>_raw`.
 * `lowerDecl`: `rt` + 5 register parameters, the rest reloaded from `rt->extra_args`; closed
   constants (0 parameters) are read through `rt->globals` once-cells and marked persistent.
-* `genApply k`: defunctionalized `lcnf_apply_k` (exact application dispatches on `fun_id` through
-  a balanced `jnz` tree; under-application extends the closure; over-application chains
-  `lcnf_apply_r` and `lcnf_apply_(k-r)`).
+* `genApply k`: defunctionalized `lcnf_apply_k` (exact application dispatches in O(1) on `fun_id`
+  through `LExpr.callTable` `lcnf_apply_tbl_k` to uniform saturation thunks
+  `lcnf_clo_apply_k_fid` / `lcnf_apply_panic_k`; under-application extends the closure;
+  over-application chains `lcnf_apply_r` and `lcnf_apply_(k-r)`).
 * `lowerModule`: every function is scope-checked by `lExprToTFlat` + `TFlat.wfCheck`;
   `Frontend.C0.tflatFnsToFns_wf` gives `Func.Wf` for every reified function.
 -/
@@ -101,6 +102,22 @@ def callFn (rt : LArg) (sym : Sym) (args : List (LArg × Ty)) (ret : Ty)
   let regs := args.take regArgs
   spillExtras rt 0 (args.drop regArgs) <|
     call1 sym (i64 :: regs.map (·.2)) ret (rt :: regs.map (·.1)) k
+
+/-- Indirect call with one result through a `CallTable`. -/
+def callTable1 (tbl : CallTable) (as : List Ty) (b : Ty) (idx : LArg) (args : List LArg)
+    (k : LArg → LM LExpr) : LM LExpr := do
+  let r ← freshVar b
+  let body ← k (vArg r)
+  pure (.callTable tbl as [b] idx args [r] body)
+
+/-- Indirect call `tbl[idx](rt, args...)` with `extra_args` spilling (`args.drop regArgs`). -/
+def callTableFn (rt : LArg) (tbl : CallTable) (idx : LArg) (args : List (LArg × Ty))
+    (ret : Ty) (k : LArg → LM LExpr) : LM LExpr := do
+  if args.length > regArgs + rtExtraSlots then
+    lfail s!"LeanLCNF: too many arguments to {tbl.name}"
+  let regs := args.take regArgs
+  spillExtras rt 0 (args.drop regArgs) <|
+    callTable1 tbl (i64 :: regs.map (·.2)) ret idx (rt :: regs.map (·.1)) k
 
 /-! ## Values -/
 
@@ -209,6 +226,23 @@ def lowerReuse (c : LCtx) (x : LArg) (ci : LcCtor) (upd : Bool) (vs : List LArg)
 /-- Kernel-reducible `s!"lcnf_apply_{k}"` (`Nat.repr` is unexposed in `module` mode). -/
 def applySym (k : Nat) : Sym :=
   "lcnf_apply_" ++ String.ofList (natDigits 10 k)
+
+/-- Tier-H environment key for `LcVal.pap f as` (`HVal.wp`). -/
+def papSym (f : String) : Sym :=
+  "lcnf_pap_" ++ f
+
+/-- Kernel-reducible `CallTable` symbol `lcnf_apply_tbl_<k>`. -/
+def applyTblSym (k : Nat) : Sym :=
+  "lcnf_apply_tbl_" ++ String.ofList (natDigits 10 k)
+
+/-- Kernel-reducible shared panic-stub symbol `lcnf_apply_panic_<k>`. -/
+def applyPanicSym (k : Nat) : Sym :=
+  "lcnf_apply_panic_" ++ String.ofList (natDigits 10 k)
+
+/-- Kernel-reducible uniform saturation-thunk symbol `lcnf_clo_apply_<k>_<fid>`. -/
+def cloThunkSym (k fid : Nat) : Sym :=
+  "lcnf_clo_apply_" ++ String.ofList (natDigits 10 k) ++ "_" ++
+    String.ofList (natDigits 10 fid)
 
 /-- Lower a `LetValue` bound at type `ty`. -/
 def lowerVal (env : LEnv) (c : LCtx) (ty : LcTy) (v : LcVal) (k : LArg → LM LExpr) :
@@ -403,45 +437,73 @@ def lowerDecl (env : LEnv) (d : LcDecl) : Except String Frontend.C0.TFlatFn := d
 /-- A closure-table entry: `(fun_id, symbol, arity)`. -/
 abbrev CloTarget := Nat × Sym × Nat
 
-/-- `lcnf_apply_k`. -/
-def genApply (k : Nat) (targets : List CloTarget) :
-    Except String Frontend.C0.TFlatFn := do
-  let panic (rt : LArg) : LExpr := .exit "lcnf_panic" [i64, i64] [rt, imm64 panicBadClosure]
+/-- O(1) dispatch `CallTable` for `lcnf_apply_k`: entry `i` targets `lcnf_clo_apply_k_fid`
+when `k ≤ arity`, else the ABI-matching `lcnf_apply_panic_k` stub. -/
+def applyTbl (k : Nat) (targets : List CloTarget) : CallTable :=
+  { name := applyTblSym k
+    targets := targets.map fun (fid, _, arity) =>
+      if k ≤ arity then cloThunkSym k fid else applyPanicSym k }
+
+/-- Shared panic stub `lcnf_apply_panic_k` matching `lcnf_apply_k`'s exact ABI signature. -/
+def genApplyPanic (k : Nat) : Except String Frontend.C0.TFlatFn := do
+  if k + 1 > regArgs + rtExtraSlots then
+    throw s!"LeanLCNF: apply_panic_{k} exceeds extra_args"
+  let act := withParams (List.replicate (k + 1) i64) fun rt _ =>
+    pure (.exit "lcnf_panic" [i64, i64] [rt, imm64 panicBadClosure])
+  let ((ps, body), _) ← act.run 1
+  finishFn (applyPanicSym k) ps i64 body
+
+/-- Uniform-ABI saturation thunk `lcnf_clo_apply_k_fid` for `(fid, sym, arity)` (`k ≤ arity`):
+reloads `a_5..a_k` via `withParams` *before* spilling `(cs ++ as).drop 5` to `rt->extra_args`,
+loads `nfix = arity - k` captures from `f[24 + 8*i]`, releases `f` inline (exclusive →
+`lcnf_free_obj`, shared → `inc` captures and `m_rc -= 1`, persistent `m_rc = 0` → no-op),
+and tail-calls `sym(rt, cs ++ as)`. -/
+def genCloThunk (k : Nat) (t : CloTarget) : Except String Frontend.C0.TFlatFn := do
+  let (fid, sym, arity) := t
+  if k + 1 > regArgs + rtExtraSlots then
+    throw s!"LeanLCNF: clo_apply_{k}_{fid} exceeds extra_args"
   let act := withParams (List.replicate (k + 1) i64) fun rt pargs => do
     let f := pargs.headD (imm64 1)
     let as := pargs.drop 1
-    let leaf (t : CloTarget) : LM LExpr := do
-      let (_, sym, arity) := t
-      let nfix := arity - k
-      let rec caps : Nat → (List LArg → LM LExpr) → LM LExpr
-        | 0, kk => kk []
-        | i + 1, kk => caps i fun cs => loadAt i64 f (24 + 8 * i) fun v => kk (cs ++ [v])
-      let incAll (cs : List LArg) (kk : LM LExpr) : LM LExpr :=
-        cs.foldr (fun c acc => emitInc c .tobject 1 true acc) kk
-      -- Release the consumed closure inline (`lean_apply`): an exclusive closure gives its
-      -- captured objects away (cell freed); a shared one keeps them (inc each, `m_rc -= 1`);
-      -- a persistent one (`m_rc = 0`) is left alone.
-      caps nfix fun cs =>
-      loadAt i32 f 0 fun rc =>
-      cmpOp .eq 32 rc (imm 32 1) fun is1 =>
-      withJoin [] (fun _ =>
-        callFn rt sym ((cs ++ as).map (·, i64)) i64 fun r => pure (.ret [i64] [r])) fun j => do
-        let excl ← call0 "lcnf_free_obj" [i64, i64] [rt, f] (pure (j []))
-        let shared ← cmpOp .sgt 32 rc (imm 32 1) fun gt => do
-          let dec ← incAll cs <| op1 i32 (.sub i32) [rc, imm 32 1] fun rc' =>
-            storeAt i32 rc' f 0 (pure (j []))
-          pure (.jnz gt dec (j []))
-        pure (.jnz is1 excl shared)
-    let rec tree (fid : LArg) : Nat → List CloTarget → LM LExpr
-      | _, [] => pure (panic rt)
-      | _, [t] => cmpOp .eq 64 fid (imm64 t.1) fun e => do pure (.jnz e (← leaf t) (panic rt))
-      | 0, _ => pure (panic rt)
-      | fuel + 1, ts =>
-        let l := ts.take (ts.length / 2)
-        let r := ts.drop (ts.length / 2)
-        cmpOp .ult 64 fid (imm64 ((r.headD (0, "", 0)).1)) fun lt => do
-          pure (.jnz lt (← tree fid fuel l) (← tree fid fuel r))
-    let exactTs := targets.filter fun t => t.2.2 ≥ k
+    let nfix := arity - k
+    let rec caps : Nat → (List LArg → LM LExpr) → LM LExpr
+      | 0, kk => kk []
+      | i + 1, kk => caps i fun cs => loadAt i64 f (24 + 8 * i) fun v => kk (cs ++ [v])
+    let incAll (cs : List LArg) (kk : LM LExpr) : LM LExpr :=
+      cs.foldr (fun c acc => emitInc c .tobject 1 true acc) kk
+    caps nfix fun cs =>
+    loadAt i32 f 0 fun rc =>
+    cmpOp .eq 32 rc (imm 32 1) fun is1 =>
+    withJoin [] (fun _ =>
+      callFn rt sym ((cs ++ as).map (·, i64)) i64 fun r => pure (.ret [i64] [r])) fun j => do
+      let excl ← call0 "lcnf_free_obj" [i64, i64] [rt, f] (pure (j []))
+      let shared ← cmpOp .sgt 32 rc (imm 32 1) fun gt => do
+        let dec ← incAll cs <| op1 i32 (.sub i32) [rc, imm 32 1] fun rc' =>
+          storeAt i32 rc' f 0 (pure (j []))
+        pure (.jnz gt dec (j []))
+      pure (.jnz is1 excl shared)
+  let ((ps, body), _) ← act.run 1
+  finishFn (cloThunkSym k fid) ps i64 body
+
+/-- Helper functions backing `applyTbl k targets`: `lcnf_apply_panic_k` plus
+`lcnf_clo_apply_k_fid` for every `(fid, sym, arity) ∈ targets` with `k ≤ arity`. -/
+def genApplyHelpers (k : Nat) (targets : List CloTarget) :
+    Except String (List Frontend.C0.TFlatFn) := do
+  let panicFn ← genApplyPanic k
+  let exactTs := targets.filter fun t => decide (k ≤ t.2.2)
+  let thunks ← exactTs.mapM (genCloThunk k)
+  pure (panicFn :: thunks)
+
+/-- `lcnf_apply_k`: reloads `a_5..a_k` into SSA variables via `withParams` *before* spilling to
+`rt->extra_args`, and dispatches exact application in O(1) via `LExpr.callTable` over
+`applyTbl k targets`. -/
+def genApply (k : Nat) (targets : List CloTarget) :
+    Except String Frontend.C0.TFlatFn := do
+  let panic (rt : LArg) : LExpr := .exit "lcnf_panic" [i64, i64] [rt, imm64 panicBadClosure]
+  let tbl := applyTbl k targets
+  let act := withParams (List.replicate (k + 1) i64) fun rt pargs => do
+    let f := pargs.headD (imm64 1)
+    let as := pargs.drop 1
     let rec over (rem : LArg) : Nat → LM LExpr
       | 0 => pure (panic rt)
       | n + 1 =>
@@ -458,7 +520,13 @@ def genApply (k : Nat) (targets : List CloTarget) :
     op1 i32 (.sub i32) [arity, nfix] fun rem =>
     cmpOp .eq 32 rem (imm 32 k) fun isEq =>
     cmpOp .ugt 32 rem (imm 32 k) fun isUnder => do
-      let exact ← loadAt i64 f 8 fun fid => tree fid (exactTs.length + 1) exactTs
+      let exact ←
+        loadAt i64 f 8 fun fid =>
+        cmpOp .ult 64 fid (imm64 targets.length) fun inB => do
+          let disp ← convW 64 32 fid fun fid32 =>
+            callTableFn rt tbl fid32 ((f :: as).map (·, i64)) i64 fun r =>
+              pure (.ret [i64] [r])
+          pure (.jnz inB disp (panic rt))
       let under ← call1 "lcnf_clo_under" [i64, i64, i64] i64 [rt, f, imm64 k] fun c2 =>
         convW 32 64 nfix fun n64 => shl64 n64 (imm64 3) fun off => add64 c2 off fun base =>
         storeFields base 24 as (pure (.ret [i64] [c2]))
@@ -540,6 +608,37 @@ def lowerModule (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := do
   let maxK := if targets.isEmpty then m.maxAp else Nat.max 1 m.maxAp
   let applies ← (List.range maxK).mapM fun i => genApply (i + 1) targets
   let all := fns ++ applies
+  if !symsNodup (all.map (·.name)) then throw "LeanLCNF: mangled symbol collision"
+  pure all
+
+/-- Lower a whole impure LCNF module including all O(1) `callTable` closure saturation thunks
+(`lcnf_clo_apply_<k>_<fid>`), shared panic stubs (`lcnf_apply_panic_<k>`), and dispatchers
+(`lcnf_apply_1..k`). Coincides with `lowerModule` on closure-free modules. -/
+def lowerModuleHo (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := do
+  let targets ← m.cloTargets
+  let consts := m.decls.filter fun d => d.params.isEmpty && !d.retTy.isScalar
+  let allLits := m.decls.map (·.body.lits)
+  let strs := dedupStr (allLits.flatMap (·.1))
+  let bigNats := dedupNat (allLits.flatMap (·.2))
+  let totalGlobals := consts.length + strs.length + bigNats.length
+  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  let strBase := consts.length
+  let natBase := strBase + strs.length
+  let env : LEnv :=
+    { decls := m.decls.foldl (fun s d => (d.name, d) :: s) []
+      funIds := m.papTargets.zip (List.range m.papTargets.length) |>.foldl
+        (fun s (f, i) => (f, i) :: s) []
+      globals := consts.zip (List.range consts.length) |>.foldl
+        (fun s (d, i) => (d.name, i) :: s) []
+      strLits := strs.zip (List.range strs.length) |>.foldl
+        (fun s (x, i) => (x, strBase + i) :: s) []
+      bigNatLits := bigNats.zip (List.range bigNats.length) |>.foldl
+        (fun s (x, i) => (x, natBase + i) :: s) [] }
+  let fns ← m.decls.mapM (lowerDecl env)
+  let maxK := if targets.isEmpty then m.maxAp else Nat.max 1 m.maxAp
+  let helperGroups ← (List.range maxK).mapM fun i => genApplyHelpers (i + 1) targets
+  let applies ← (List.range maxK).mapM fun i => genApply (i + 1) targets
+  let all := fns ++ helperGroups.flatten ++ applies
   if !symsNodup (all.map (·.name)) then throw "LeanLCNF: mangled symbol collision"
   pure all
 

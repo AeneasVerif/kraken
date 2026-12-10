@@ -1047,12 +1047,13 @@ private theorem list_len_eq_map_ones_sum (l : List LcnfObj) :
 private theorem objDataEq_of_decCold {o o' : LcnfObj}
     (hoa : o.addr = o'.addr)
     (hwf : o'.Wf) (hcs : o'.csSz = o.csSz) (hot : o'.other = o.other)
-    (htg : o'.tag = o.tag) (hcp : o'.cap = o.cap)
+    (htg : o'.tag = o.tag) (hfun : o'.funId = o.funId) (har : o'.arity = o.arity)
+    (hcp : o'.cap = o.cap)
     (has : o'.arrSize = o.arrSize) (hsl : o'.strLen = o.strLen)
     (hfd : o'.fields = o.fields) (hsd : o'.scalarData = o.scalarData)
     (hlm : o'.limbs = o.limbs) :
     ObjDataEq o o' :=
-  ⟨hoa.symm, hwf, htg, hfd, hsd, has, hsl, hlm, hcp, hot, hcs⟩
+  ⟨hoa.symm, hwf, htg, hfd, hsd, has, hsl, hlm, hcp, hot, hcs, hfun, har⟩
 
 private theorem dec_cold_nonPersistRefs_le {objs_m objs' : List LcnfObj}
     (_hndm : (objs_m.map LcnfObj.addr).Nodup) (hnd' : (objs'.map LcnfObj.addr).Nodup)
@@ -1366,10 +1367,10 @@ private theorem dec_cold_setup {σ σ_mid σ' : HState} {bv : BitVec 64} {idx n 
        (0 < o.rc.toInt ∧ 0 < o'.rc.toInt ∧ o'.rc.toInt ≤ o.rc.toInt ∧
         o'.rc.toNat + nonPersistRefs (freedObjs σ_mid.objs σ'.objs) o.addr = o.rc.toNat)) :=
       fun o' ho' => by
-    obtain ⟨hwf', hne', o, hom, hoa, hcs, hot, htg, _, _, hcp, has, hsl, hfd, hsd, hlm, hrc⟩ :=
+    obtain ⟨hwf', hne', o, hom, hoa, hcs, hot, htg, hfun, har, hcp, has, hsl, hfd, hsd, hlm, hrc⟩ :=
       hall' o' ho'
     refine ⟨o, hm_eq_ne o hom (hoa ▸ hne'),
-      objDataEq_of_decCold hoa hwf' hcs hot htg hcp has hsl hfd hsd hlm, hne', ?_⟩
+      objDataEq_of_decCold hoa hwf' hcs hot htg hfun har hcp has hsl hfd hsd hlm, hne', ?_⟩
     rcases hrc with ⟨h1, h2⟩ | ⟨hp1, hp2, hle⟩
     · exact Or.inl ⟨h1, h2⟩
     · have hex := (hdrop o hom hp1).1 o' ho' hoa.symm

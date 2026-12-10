@@ -333,6 +333,9 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_decode_cp
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_decode_step
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_len
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_write
+public import LeanQbe.T.LeanLCNF.Sem.Closures
+public import LeanQbe.T.LeanLCNF.Sem.ClosuresAux
+public import LeanQbe.T.LeanLCNF.Sem.ClosuresPrim
 public import LeanQbe.T.LeanLCNF.Sem.E2E
 public import LeanQbe.T.LeanLCNF.Sem.GrindAttr
 public import LeanQbe.T.LeanLCNF.Sem.H
