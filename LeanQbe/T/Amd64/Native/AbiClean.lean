@@ -24,14 +24,17 @@ rejects `DF`-modifying instructions (`cld`, `std`) and string ops (`movs`, `stos
   | .ret | .nop _ | .nopalign .. | .prefetch .. => true
 
 /-- Explicit check on every `Kraken.X64.AvxOperation` constructor (no catch-all):
-rejects SSE FP arithmetic (`addps`, `subps`) whose hardware behavior depends on/updates `MXCSR`. -/
+rejects legacy SSE packed `f32` (`addps`, `subps`); permits AVX VEX scalar `f64` RN-even ops
+(SysV ABI default `MXCSR = 0x1F80`, with `ldmxcsr`/`fldcw` permanently rejected by `dirClean`). -/
 @[expose] public def avxOpClean {w : AvxWidth} : AvxOperation w → Bool
   | .addps .. | .subps .. => false
   | .movups .. | .vmovups .. | .movaps .. | .movdqu .. | .movdqa .. | .paddd ..
   | .pshufb .. | .pshufd .. | .palignr .. | .pblendw .. | .vmovdqu .. | .vmovIn ..
   | .vmovOut .. | .vmovq .. | .vzeroupper | .sha256rnds2 .. | .sha256msg1 ..
   | .sha256msg2 .. | .vmovdqu32 .. | .vmovdqa32 .. | .vpaddd .. | .vprord ..
-  | .vpsrld .. | .vpternlogd .. => true
+  | .vpsrld .. | .vpternlogd ..
+  | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
+  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si .. => true
 
 /-- Rejects raw `.byteArray` / `.word` directives that could encode unmodeled opcodes
 such as `ldmxcsr` or `fldcw`, and checks instruction constructors via `opClean`/`avxOpClean`. -/

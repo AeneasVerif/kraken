@@ -639,6 +639,22 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
         rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2'
         exact hn _ h1' h2'
 
+private theorem avxRm64_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize]
+    {rm : AvxRegOrMem w} (hp : x64AvxRmPure rm = true) {s : MachineData}
+    {p1 p2 p3 : Std.Rco Int64} {r1 r2 r3 : BitVec 64 → MachineData → Effects}
+    {P1 P2 P3 : MachineState → Prop}
+    (h1 : (@AvxRegOrMem.interp64 w L1 _ rm s p1 r1).All P1)
+    (h2 : (@AvxRegOrMem.interp64 w L2 _ rm s p2 r2).All P2)
+    (hr : ∀ v s', (r1 v s').All P1 → (r2 v s').All P2 → (r3 v s').All P3) :
+    (@AvxRegOrMem.interp64 w L3 _ rm s p3 r3).All P3 := by
+  cases rm with
+  | avx r => exact hr _ _ h1 h2
+  | mem a =>
+    dsimp only [AvxRegOrMem.interp64] at h1 h2 ⊢
+    rw [@x64AddrPure_interp_eq L1 L3 _ a hp s.regs p1 p3] at h1
+    rw [@x64AddrPure_interp_eq L2 L3 _ a hp s.regs p2 p3] at h2
+    exact load_zip h1 h2 hr
+
 private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize]
     {op : AvxOperation w} (hp : x64AvxOpPure op = true)
     (s : MachineData) (p1 p2 p3 : Std.Rco Int64)
@@ -710,6 +726,15 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
           rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1'''
           rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2'''
           exact setAvx_zip hp.1.1.1 h1''' h2''' hn
+  | vaddsd _ _ src | vsubsd _ _ src | vmulsd _ _ src | vdivsd _ _ src | vsqrtsd _ _ src
+  | vfmadd231sd _ _ src | vucomisd _ src | vcvttsd2si _ _ src =>
+    dsimp only [x64AvxOpPure] at hp
+    dsimp only [AvxOperation.interp] at h1 h2 ⊢
+    exact avxRm64_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
+  | vcvtsi2sd _ _ _ src =>
+    dsimp only [x64AvxOpPure] at hp
+    dsimp only [AvxOperation.interp] at h1 h2 ⊢
+    exact rm_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
 
 /-! ## 4. Synthetic `x64BranchHost` and Dual-Start Simulation -/
 

@@ -354,7 +354,9 @@ def x64OpIsDoit {w : Width} (op : Operation w) : Bool :=
 /-- True iff `avxOp` is an integer/bitwise/AES/SHA DOIT-safe SIMD instruction (excluding SSE FP). -/
 def x64AvxIsDoit {w : AvxWidth} (op : AvxOperation w) : Bool :=
   match op with
-  | .subps _ _ | .addps _ _ => false
+  | .subps _ _ | .addps _ _
+  | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
+  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si .. => false
   | _ => true
 
 /-- True iff `ins` is DOIT constant-time safe. -/

@@ -1247,6 +1247,9 @@ memory operands, and is not an MXCSR-unsafe SSE FP arithmetic instruction (`addp
       noBareRelLabelAvxRm d && noBareRelLabelAvxRm s1 && noBareRelLabelAvxRm s2
     | .vmovIn _ _ s => noBareRelLabelRm s
     | .vmovOut _ d _ => noBareRelLabelRm d
+    | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
+    | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s => noBareRelLabelAvxRm s
+    | .vcvtsi2sd _ _ _ s => noBareRelLabelRm s
     | .vmovdqu32 _ _ | .vmovdqa32 _ _ | .vprord _ _ _
     | .vmovq _ _ | .vzeroupper | .vpternlogd _ _ _ _ => true
 

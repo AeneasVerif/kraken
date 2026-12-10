@@ -442,6 +442,31 @@ mutual
       lowerCallArgs ctx env [.u64] [u] fun
         | [(_, vu)] => emitOp1 f64 [i64] (.bitcast i64 f64 rfl) [vu] "b2f" fun r => k [(.f64, r)]
         | _ => pure .hlt
+    | "c0_f64_abs", [d] =>
+      lowerCallArgs ctx env [.f64] [d] fun
+        | [(_, vd)] => emitOp1 f64 [f64] (.fabs f64) [vd] "fabs" fun r => k [(.f64, r)]
+        | _ => pure .hlt
+    | "c0_f64_sqrt", [d] =>
+      lowerCallArgs ctx env [.f64] [d] fun
+        | [(_, vd)] => emitOp1 f64 [f64] (.fsqrt f64) [vd] "fsqrt" fun r => k [(.f64, r)]
+        | _ => pure .hlt
+    | "c0_f64_fma", [a, b, c] =>
+      lowerCallArgs ctx env [.f64, .f64, .f64] [a, b, c] fun
+        | [(_, va), (_, vb), (_, vc)] =>
+          emitOp1 f64 [f64, f64, f64] (.ffma f64) [va, vb, vc] "ffma" fun r => k [(.f64, r)]
+        | _ => pure .hlt
+    | "c0_f64_min", [a, b] =>
+      lowerCallArgs ctx env [.f64, .f64] [a, b] fun
+        | [(_, va), (_, vb)] =>
+          emitOp1 .bool [f64, f64] (.fcmp .lt f64) [va, vb] "flt" fun c =>
+            emitOp1 f64 [.bool, f64, f64] (.select f64) [c, va, vb] "fmin" fun r => k [(.f64, r)]
+        | _ => pure .hlt
+    | "c0_f64_max", [a, b] =>
+      lowerCallArgs ctx env [.f64, .f64] [a, b] fun
+        | [(_, va), (_, vb)] =>
+          emitOp1 .bool [f64, f64] (.fcmp .gt f64) [va, vb] "fgt" fun c =>
+            emitOp1 f64 [.bool, f64, f64] (.select f64) [c, va, vb] "fmax" fun r => k [(.f64, r)]
+        | _ => pure .hlt
     | "c0_f64_to_u64_sat", [d] =>
       lowerCallArgs ctx env [.f64] [d] fun
         | [(_, vd)] => emitF64ToU64Sat vd fun r => k [(.u64, r)] | _ => pure .hlt

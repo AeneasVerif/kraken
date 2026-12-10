@@ -164,6 +164,19 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vprord d x i => s!"vprord ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpsrld d x i => s!"vpsrld ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpternlogd d b c i => s!"vpternlogd ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
+  | .vaddsd d a b => s!"vaddsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsubsd d a b => s!"vsubsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vmulsd d a b => s!"vmulsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vdivsd d a b => s!"vdivsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsqrtsd d a b => s!"vsqrtsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vfmadd231sd d a b => s!"vfmadd231sd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vucomisd a b => s!"vucomisd {avxRm aw b}, {avxReg a}"
+  | .vcvtsi2sd n d a b =>
+    let suf := match n with | .W64 => "q" | _ => "l"
+    s!"vcvtsi2sd{suf} {rm aw b}, {avxReg a}, {avxReg d}"
+  | .vcvttsd2si n d a =>
+    let suf := match n with | .W64 => "q" | _ => "l"
+    s!"vcvttsd2si{suf} {avxRm aw a}, {reg d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op

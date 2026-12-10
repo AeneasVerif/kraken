@@ -212,6 +212,26 @@ static inline f64 c0_bits_to_f64(u64 u) {
   return d;
 }
 
+static inline f64 c0_f64_abs(f64 d) {
+  return c0_bits_to_f64(c0_f64_to_bits(d) & 0x7FFFFFFFFFFFFFFFULL);
+}
+
+static inline f64 c0_f64_sqrt(f64 d) {
+  return __builtin_sqrt(d);
+}
+
+static inline f64 c0_f64_fma(f64 a, f64 b, f64 c) {
+  return __builtin_fma(a, b, c);
+}
+
+static inline f64 c0_f64_min(f64 a, f64 b) {
+  return (a < b) ? a : b;
+}
+
+static inline f64 c0_f64_max(f64 a, f64 b) {
+  return (a > b) ? a : b;
+}
+
 static inline u64 c0_f64_to_u64_sat(f64 d) {
   if (!(d >= 0.0)) return (u64)0;
   if (!(d < 18446744073709551616.0)) return ~(u64)0;

@@ -113,6 +113,12 @@ private def scrubAvx {w : AvxWidth} (fn : Sym) (nonLocal : HashSet Sym) :
   | .vpaddd d s1 s2 => .vpaddd (sa d) (sa s1) (sa s2)
   | .vprord d s c => .vprord (sa d) (sa s) (kc c) | .vpsrld d s c => .vpsrld (sa d) (sa s) (kc c)
   | .vpternlogd d s1 s2 c => .vpternlogd (sa d) (sa s1) (sa s2) (kc c)
+  | .vaddsd d s1 s2 => .vaddsd d s1 (sa s2) | .vsubsd d s1 s2 => .vsubsd d s1 (sa s2)
+  | .vmulsd d s1 s2 => .vmulsd d s1 (sa s2) | .vdivsd d s1 s2 => .vdivsd d s1 (sa s2)
+  | .vsqrtsd d s1 s2 => .vsqrtsd d s1 (sa s2) | .vfmadd231sd d s1 s2 => .vfmadd231sd d s1 (sa s2)
+  | .vucomisd s1 s2 => .vucomisd s1 (sa s2)
+  | .vcvtsi2sd n d s1 s2 => .vcvtsi2sd n d s1 (scrubRM fn nonLocal s2)
+  | .vcvttsd2si n d s => .vcvttsd2si n d (sa s)
   | op => op
 
 private def scrubDir (fn : Sym) (nonLocal : HashSet Sym) : Directive → Directive
@@ -181,6 +187,11 @@ private def isNonLeafOrFrameDir : Directive → Bool
   | .instr (.avx _ _ (.vmovups d s)) => avxRmUsesRsp d || avxRmUsesRsp s
   | .instr (.avx _ _ (.vmovIn _ _ s)) => rmUsesRsp s
   | .instr (.avx _ _ (.vmovOut _ d _)) => rmUsesRsp d
+  | .instr (.avx _ _ (.vaddsd _ _ s)) | .instr (.avx _ _ (.vsubsd _ _ s))
+  | .instr (.avx _ _ (.vmulsd _ _ s)) | .instr (.avx _ _ (.vdivsd _ _ s))
+  | .instr (.avx _ _ (.vsqrtsd _ _ s)) | .instr (.avx _ _ (.vfmadd231sd _ _ s))
+  | .instr (.avx _ _ (.vucomisd _ s)) | .instr (.avx _ _ (.vcvttsd2si _ _ s)) => avxRmUsesRsp s
+  | .instr (.avx _ _ (.vcvtsi2sd _ _ _ s)) => rmUsesRsp s
   | _ => false
 
 private def inferFnFrame (fn : Sym) (_nonLocal : HashSet Sym) (body : List Directive) :
