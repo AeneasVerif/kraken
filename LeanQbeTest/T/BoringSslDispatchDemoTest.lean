@@ -476,49 +476,49 @@ def evpMdFinalUniformSpec : Spec [i64, i64, i64] [] := fun (mdPtr, ctxPtr, outPt
           Eq (({ out with b0 := b0', b1 := b1' } : bssl__MsgBuf4).At outPtr) ⋆ R) m' → Q () m'
 theorem sha256_init_vthunk_spec (Γ : Env) (mdPtr ctxPtr : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (h : evpMdInitSpec 0 (mdPtr, ctxPtr, ()) m Q X) :
-    Func.wp Γ bssl__Sha256Md__init__vthunk_body (mdPtr, ctxPtr, ()) m Q X := by
+    Func.wp Γ bssl__Sha256Md__0__init__vthunk_body (mdPtr, ctxPtr, ()) m Q X := by
   rcases h with ⟨hdr, ctx, R, hm, hpost⟩; dsimp only [evpMdInitState] at hpost
-  dsimp only [Func.wp, bssl__Sha256Md__init__vthunk_body]
+  dsimp only [Func.wp, bssl__Sha256Md__0__init__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem sha384_init_vthunk_spec (Γ : Env) (mdPtr ctxPtr : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (h : evpMdInitSpec 1 (mdPtr, ctxPtr, ()) m Q X) :
-    Func.wp Γ bssl__Sha384Md__init__vthunk_body (mdPtr, ctxPtr, ()) m Q X := by
+    Func.wp Γ bssl__Sha384Md__0__init__vthunk_body (mdPtr, ctxPtr, ()) m Q X := by
   rcases h with ⟨hdr, ctx, R, hm, hpost⟩; dsimp only [evpMdInitState] at hpost
-  dsimp only [Func.wp, bssl__Sha384Md__init__vthunk_body]
+  dsimp only [Func.wp, bssl__Sha384Md__0__init__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem sha256_update_vthunk_spec (Γ : Env) (mdPtr ctxPtr inPtr len : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (h : evpMdUpdateSpec 0 (mdPtr, ctxPtr, inPtr, len, ()) m Q X) :
-    Func.wp Γ bssl__Sha256Md__update__vthunk_body (mdPtr, ctxPtr, inPtr, len, ()) m Q X := by
+    Func.wp Γ bssl__Sha256Md__1__update__vthunk_body (mdPtr, ctxPtr, inPtr, len, ()) m Q X := by
   rcases h with ⟨hdr, ctx, msg, R, hm, hpost⟩; dsimp only [evpMdUpdState] at hpost
-  dsimp only [Func.wp, bssl__Sha256Md__update__vthunk_body]
+  dsimp only [Func.wp, bssl__Sha256Md__1__update__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem sha384_update_vthunk_spec (Γ : Env) (mdPtr ctxPtr inPtr len : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (h : evpMdUpdateSpec 1 (mdPtr, ctxPtr, inPtr, len, ()) m Q X) :
-    Func.wp Γ bssl__Sha384Md__update__vthunk_body (mdPtr, ctxPtr, inPtr, len, ()) m Q X := by
+    Func.wp Γ bssl__Sha384Md__1__update__vthunk_body (mdPtr, ctxPtr, inPtr, len, ()) m Q X := by
   rcases h with ⟨hdr, ctx, msg, R, hm, hpost⟩; dsimp only [evpMdUpdState] at hpost
-  dsimp only [Func.wp, bssl__Sha384Md__update__vthunk_body]
+  dsimp only [Func.wp, bssl__Sha384Md__1__update__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem sha256_final_vthunk_spec (Γ : Env) (mdPtr ctxPtr outPtr : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (h : evpMdFinalSpec 0 (mdPtr, ctxPtr, outPtr, ()) m Q X) :
-    Func.wp Γ bssl__Sha256Md__final_md__vthunk_body (mdPtr, ctxPtr, outPtr, ()) m Q X := by
+    Func.wp Γ bssl__Sha256Md__2__final_md__vthunk_body (mdPtr, ctxPtr, outPtr, ()) m Q X := by
   rcases h with ⟨hdr, ctx, out, R, hm, hpost⟩; dsimp only [evpMdFinalOut, evpMdFinalWord] at hpost
-  dsimp only [Func.wp, bssl__Sha256Md__final_md__vthunk_body]
+  dsimp only [Func.wp, bssl__Sha256Md__2__final_md__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem sha384_final_vthunk_spec (Γ : Env) (mdPtr ctxPtr outPtr : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (h : evpMdFinalSpec 1 (mdPtr, ctxPtr, outPtr, ()) m Q X) :
-    Func.wp Γ bssl__Sha384Md__final_md__vthunk_body (mdPtr, ctxPtr, outPtr, ()) m Q X := by
+    Func.wp Γ bssl__Sha384Md__2__final_md__vthunk_body (mdPtr, ctxPtr, outPtr, ()) m Q X := by
   rcases h with ⟨hdr, ctx, out, R, hm, hpost⟩; dsimp only [evpMdFinalOut, evpMdFinalWord] at hpost
-  dsimp only [Func.wp, bssl__Sha384Md__final_md__vthunk_body]
+  dsimp only [Func.wp, bssl__Sha384Md__2__final_md__vthunk_body]
   sym =>
     fsteps
     framecalc
@@ -617,41 +617,41 @@ def evpAeadCleanupSpec (i : Nat) : Spec [i64, i64] [] := fun (aeadPtr, ctxPtr, (
       ∀ m', (Eq (hdr.At aeadPtr) ⋆ Eq (ctx'.At ctxPtr) ⋆ R) m' → Q () m'
 theorem aes_seal_vthunk_spec (Γ : Env) (aeadPtr ctxPtr spPtr : BitVec 64) (m : Mem 64)
     (Q : Post [i32]) (X : XPost) (h : evpAeadSealSpec 0 (aeadPtr, ctxPtr, spPtr, ()) m Q X) :
-    Func.wp Γ bssl__Aes128GcmAead__seal_scatter__vthunk_body
+    Func.wp Γ bssl__Aes128GcmAead__0__seal_scatter__vthunk_body
       (aeadPtr, ctxPtr, spPtr, ()) m Q X := by
   rcases h with ⟨hdr, ctx, sp, ctOut, tagOut, nonceB, inB, adB, tagLen, R, hcap, hm, hpost⟩
   have hnotLt : ¬ (sp.max_out_tag_len < hdr.overhead.setWidth 64) :=
     fun hlt => Nat.not_lt_of_ge ((BitVec.le_def).mp hcap) ((BitVec.lt_def).mp hlt)
   dsimp only [aeadCtByte, aeadTagByte] at hpost
-  dsimp only [Func.wp, bssl__Aes128GcmAead__seal_scatter__vthunk_body]
+  dsimp only [Func.wp, bssl__Aes128GcmAead__0__seal_scatter__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem chacha_seal_vthunk_spec (Γ : Env) (aeadPtr ctxPtr spPtr : BitVec 64) (m : Mem 64)
     (Q : Post [i32]) (X : XPost) (h : evpAeadSealSpec 1 (aeadPtr, ctxPtr, spPtr, ()) m Q X) :
-    Func.wp Γ bssl__ChaCha20Poly1305Aead__seal_scatter__vthunk_body
+    Func.wp Γ bssl__ChaCha20Poly1305Aead__0__seal_scatter__vthunk_body
       (aeadPtr, ctxPtr, spPtr, ()) m Q X := by
   rcases h with ⟨hdr, ctx, sp, ctOut, tagOut, nonceB, inB, adB, tagLen, R, hcap, hm, hpost⟩
   have hnotLt : ¬ (sp.max_out_tag_len < hdr.overhead.setWidth 64) :=
     fun hlt => Nat.not_lt_of_ge ((BitVec.le_def).mp hcap) ((BitVec.lt_def).mp hlt)
   dsimp only [aeadCtByte, aeadTagByte] at hpost
-  dsimp only [Func.wp, bssl__ChaCha20Poly1305Aead__seal_scatter__vthunk_body]
+  dsimp only [Func.wp, bssl__ChaCha20Poly1305Aead__0__seal_scatter__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem aes_cleanup_vthunk_spec (Γ : Env) (aeadPtr ctxPtr : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (h : evpAeadCleanupSpec 0 (aeadPtr, ctxPtr, ()) m Q X) :
-    Func.wp Γ bssl__Aes128GcmAead__cleanup__vthunk_body (aeadPtr, ctxPtr, ()) m Q X := by
+    Func.wp Γ bssl__Aes128GcmAead__1__cleanup__vthunk_body (aeadPtr, ctxPtr, ()) m Q X := by
   rcases h with ⟨hdr, ctx, R, hm, hpost⟩; dsimp only [aeadCleanKeyMask] at hpost
-  dsimp only [Func.wp, bssl__Aes128GcmAead__cleanup__vthunk_body]
+  dsimp only [Func.wp, bssl__Aes128GcmAead__1__cleanup__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem chacha_cleanup_vthunk_spec (Γ : Env) (aeadPtr ctxPtr : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (h : evpAeadCleanupSpec 1 (aeadPtr, ctxPtr, ()) m Q X) :
-    Func.wp Γ bssl__ChaCha20Poly1305Aead__cleanup__vthunk_body (aeadPtr, ctxPtr, ()) m Q X := by
+    Func.wp Γ bssl__ChaCha20Poly1305Aead__1__cleanup__vthunk_body (aeadPtr, ctxPtr, ()) m Q X := by
   rcases h with ⟨hdr, ctx, R, hm, hpost⟩; dsimp only [aeadCleanKeyMask] at hpost
-  dsimp only [Func.wp, bssl__ChaCha20Poly1305Aead__cleanup__vthunk_body]
+  dsimp only [Func.wp, bssl__ChaCha20Poly1305Aead__1__cleanup__vthunk_body]
   sym =>
     fsteps
     framecalc
@@ -813,28 +813,28 @@ def bioDtorLogSpec (i : Nat) : Spec [i64] [] := fun (bioPtr, ()) m Q _ =>
         Eq (dlog'.At bs.base.dtor_log_) ⋆ R) m' → Q () m'
 theorem memBio_tag_id_vthunk_spec (Γ : Env) (bioPtr : BitVec 64) (m : Mem 64)
     (Q : Post [i32]) (X : XPost) (h : bioTagIdSpec 0 (bioPtr, ()) m Q X) :
-    Func.wp Γ bssl__MemBio__tag_id__vthunk_body (bioPtr, ()) m Q X := by
+    Func.wp Γ bssl__MemBio__0__tag_id__vthunk_body (bioPtr, ()) m Q X := by
   rcases h with ⟨bs, R, htag, hfit, hm, hpost⟩
   simp only [BioState.base, BioState.TailAt, htag, ← sep_assoc, ← memBio_split_eq bioPtr hfit]
     at hm hpost
-  dsimp only [bioTagIdVal, Func.wp, bssl__MemBio__tag_id__vthunk_body] at *
+  dsimp only [bioTagIdVal, Func.wp, bssl__MemBio__0__tag_id__vthunk_body] at *
   sym =>
     fsteps
     framecalc
 theorem sinkBio_tag_id_vthunk_spec (Γ : Env) (bioPtr : BitVec 64) (m : Mem 64)
     (Q : Post [i32]) (X : XPost) (h : bioTagIdSpec 1 (bioPtr, ()) m Q X) :
-    Func.wp Γ bssl__CountingSinkBio__tag_id__vthunk_body (bioPtr, ()) m Q X := by
+    Func.wp Γ bssl__CountingSinkBio__0__tag_id__vthunk_body (bioPtr, ()) m Q X := by
   rcases h with ⟨bs, R, htag, hfit, hm, hpost⟩
   simp only [BioState.base, BioState.TailAt, htag, ← sinkBio_split_eq bioPtr hfit]
     at hm hpost
-  dsimp only [bioTagIdVal, Func.wp, bssl__CountingSinkBio__tag_id__vthunk_body] at *
+  dsimp only [bioTagIdVal, Func.wp, bssl__CountingSinkBio__0__tag_id__vthunk_body] at *
   sym =>
     fsteps
     framecalc
 theorem memBio_bwrite_vthunk_spec (Γ : Env) (bioPtr msgPtr : BitVec 64) (len : BitVec 32)
     (m : Mem 64) (Q : Post [i32]) (X : XPost)
     (h : bioBwriteSpec 0 (bioPtr, msgPtr, len, ()) m Q X) :
-    Func.wp Γ bssl__MemBio__bwrite__vthunk_body (bioPtr, msgPtr, len, ()) m Q X := by
+    Func.wp Γ bssl__MemBio__1__bwrite__vthunk_body (bioPtr, msgPtr, len, ()) m Q X := by
   rcases h with ⟨bs, msg, R, htag, hfit, hlen, hm, hpost⟩
   simp only [BioState.base, BioState.TailAt, htag, ← sep_assoc,
     ← memBio_split_eq bioPtr hfit] at hm
@@ -847,14 +847,14 @@ theorem memBio_bwrite_vthunk_spec (Γ : Env) (bioPtr msgPtr : BitVec 64) (len : 
     refine hpost m' ?_
     simp only [BioState.afterWrite, BioState.base, BioState.TailAt, htag, ← sep_assoc]
     simpa only [s', r', sep_assoc] using hm'
-  clear hpost; dsimp only [Func.wp, bssl__MemBio__bwrite__vthunk_body]
+  clear hpost; dsimp only [Func.wp, bssl__MemBio__1__bwrite__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem sinkBio_bwrite_vthunk_spec (Γ : Env) (bioPtr msgPtr : BitVec 64) (len : BitVec 32)
     (m : Mem 64) (Q : Post [i32]) (X : XPost)
     (h : bioBwriteSpec 1 (bioPtr, msgPtr, len, ()) m Q X) :
-    Func.wp Γ bssl__CountingSinkBio__bwrite__vthunk_body (bioPtr, msgPtr, len, ()) m Q X := by
+    Func.wp Γ bssl__CountingSinkBio__1__bwrite__vthunk_body (bioPtr, msgPtr, len, ()) m Q X := by
   rcases h with ⟨bs, msg, R, htag, hfit, _hlen, hm, hpost⟩
   simp only [BioState.base, BioState.TailAt, htag,
     ← sinkBio_split_eq bioPtr hfit] at hm
@@ -867,73 +867,73 @@ theorem sinkBio_bwrite_vthunk_spec (Γ : Env) (bioPtr msgPtr : BitVec 64) (len :
     refine hpost m' ?_
     simp only [BioState.afterWrite, BioState.base, BioState.TailAt, htag]
     exact hm'
-  clear hpost; dsimp only [Func.wp, bssl__CountingSinkBio__bwrite__vthunk_body]
+  clear hpost; dsimp only [Func.wp, bssl__CountingSinkBio__1__bwrite__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem memBio_bread_vthunk_spec (Γ : Env) (bioPtr outPtr : BitVec 64) (len : BitVec 32)
     (m : Mem 64) (Q : Post [i32]) (X : XPost)
     (h : bioBreadSpec 0 (bioPtr, outPtr, len, ()) m Q X) :
-    Func.wp Γ bssl__MemBio__bread__vthunk_body (bioPtr, outPtr, len, ()) m Q X := by
+    Func.wp Γ bssl__MemBio__2__bread__vthunk_body (bioPtr, outPtr, len, ()) m Q X := by
   rcases h with ⟨bs, out, R, htag, hfit, hlen, hle, hm, hpost⟩
   simp only [BioState.base, BioState.TailAt, htag, ← sep_assoc,
     ← memBio_split_eq bioPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__MemBio__bread__vthunk_body] at *
+  dsimp only [Func.wp, bssl__MemBio__2__bread__vthunk_body] at *
   sym =>
     fsteps
     framecalc
 theorem sinkBio_bread_vthunk_spec (Γ : Env) (bioPtr outPtr : BitVec 64) (len : BitVec 32)
     (m : Mem 64) (Q : Post [i32]) (X : XPost)
     (h : bioBreadSpec 1 (bioPtr, outPtr, len, ()) m Q X) :
-    Func.wp Γ bssl__CountingSinkBio__bread__vthunk_body (bioPtr, outPtr, len, ()) m Q X := by
+    Func.wp Γ bssl__CountingSinkBio__2__bread__vthunk_body (bioPtr, outPtr, len, ()) m Q X := by
   rcases h with ⟨bs, out, R, htag, hfit, _hlen, _hle, hm, hpost⟩
   simp only [BioState.base, BioState.TailAt, htag,
     ← sinkBio_split_eq bioPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__CountingSinkBio__bread__vthunk_body] at *
+  dsimp only [Func.wp, bssl__CountingSinkBio__2__bread__vthunk_body] at *
   sym =>
     fsteps
     framecalc
 theorem memBio_ctrl1_vthunk_spec (Γ : Env) (bioPtr : BitVec 64) (cmd : BitVec 32)
     (larg parg : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : bioCtrl1Spec 0 (bioPtr, cmd, larg, parg, ()) m Q X) :
-    Func.wp Γ bssl__MemBio__ctrl__vthunk_body (bioPtr, cmd, larg, parg, ()) m Q X := by
+    Func.wp Γ bssl__MemBio__3__ctrl__vthunk_body (bioPtr, cmd, larg, parg, ()) m Q X := by
   rcases h with ⟨bs, R, htag, hfit, hcmd, hm, hpost⟩; subst hcmd
   simp only [BioState.pending, BioState.base, BioState.TailAt, htag, ← sep_assoc,
     ← memBio_split_eq bioPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__MemBio__ctrl__vthunk_body]
+  dsimp only [Func.wp, bssl__MemBio__3__ctrl__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem sinkBio_ctrl1_vthunk_spec (Γ : Env) (bioPtr : BitVec 64) (cmd : BitVec 32)
     (larg parg : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : bioCtrl1Spec 1 (bioPtr, cmd, larg, parg, ()) m Q X) :
-    Func.wp Γ bssl__CountingSinkBio__ctrl__vthunk_body (bioPtr, cmd, larg, parg, ()) m Q X := by
+    Func.wp Γ bssl__CountingSinkBio__3__ctrl__vthunk_body (bioPtr, cmd, larg, parg, ()) m Q X := by
   rcases h with ⟨bs, R, htag, hfit, hcmd, hm, hpost⟩; subst hcmd
   simp only [BioState.pending, BioState.base, BioState.TailAt, htag,
     ← sinkBio_split_eq bioPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__CountingSinkBio__ctrl__vthunk_body]
+  dsimp only [Func.wp, bssl__CountingSinkBio__3__ctrl__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem memBio_ctrl2_vthunk_spec (Γ : Env) (bioPtr : BitVec 64) (cmd : BitVec 32)
     (larg parg : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : bioCtrl2Spec 0 (bioPtr, cmd, larg, parg, ()) m Q X) :
-    Func.wp Γ bssl__MemBio__ctrl__vthunk_body (bioPtr, cmd, larg, parg, ()) m Q X := by
+    Func.wp Γ bssl__MemBio__3__ctrl__vthunk_body (bioPtr, cmd, larg, parg, ()) m Q X := by
   rcases h with ⟨bs, outSlot, R, htag, hfit, hcmd, hparg, hm, hpost⟩; subst hcmd
   simp only [BioState.base, BioState.TailAt, htag, ← sep_assoc,
     ← memBio_split_eq bioPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__MemBio__ctrl__vthunk_body]
+  dsimp only [Func.wp, bssl__MemBio__3__ctrl__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem sinkBio_ctrl2_vthunk_spec (Γ : Env) (bioPtr : BitVec 64) (cmd : BitVec 32)
     (larg parg : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : bioCtrl2Spec 1 (bioPtr, cmd, larg, parg, ()) m Q X) :
-    Func.wp Γ bssl__CountingSinkBio__ctrl__vthunk_body (bioPtr, cmd, larg, parg, ()) m Q X := by
+    Func.wp Γ bssl__CountingSinkBio__3__ctrl__vthunk_body (bioPtr, cmd, larg, parg, ()) m Q X := by
   rcases h with ⟨bs, outSlot, R, htag, hfit, hcmd, hparg, hm, hpost⟩; subst hcmd
   simp only [BioState.base, BioState.TailAt, htag,
     ← sinkBio_split_eq bioPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__CountingSinkBio__ctrl__vthunk_body]
+  dsimp only [Func.wp, bssl__CountingSinkBio__3__ctrl__vthunk_body]
   sym =>
     fsteps
     framecalc
@@ -1152,11 +1152,11 @@ def sslOnCompleteSpec (i : Nat) : Spec [i64, i64] [] := fun (pmPtr, stPtr, ()) m
 theorem tls13_ver_vthunk_spec (Γ : Env) (pmPtr : BitVec 64) (wireVer : BitVec 16)
     (m : Mem 64) (Q : Post [.bits 16]) (X : XPost)
     (h : sslVerFromWireSpec 0 (pmPtr, wireVer, ()) m Q X) :
-    Func.wp Γ bssl__Tls13Method__version_from_wire__vthunk_body (pmPtr, wireVer, ()) m Q X := by
+    Func.wp Γ bssl__Tls13Method__0__version_from_wire__vthunk_body (pmPtr, wireVer, ()) m Q X := by
   rcases h with ⟨ps, R, htag, hfit, hm, hpost⟩
   simp only [SslProtoState.base, SslProtoState.hdrBuf, sslNormVer, htag,
     ← tls13_split_eq pmPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__Tls13Method__version_from_wire__vthunk_body]
+  dsimp only [Func.wp, bssl__Tls13Method__0__version_from_wire__vthunk_body]
   by_cases hw : wireVer = 0x0304#16
   · subst hw
     simp only [beq_self_eq_true, ↓reduceIte] at hpost
@@ -1171,11 +1171,11 @@ theorem tls13_ver_vthunk_spec (Γ : Env) (pmPtr : BitVec 64) (wireVer : BitVec 1
 theorem dtls13_ver_vthunk_spec (Γ : Env) (pmPtr : BitVec 64) (wireVer : BitVec 16)
     (m : Mem 64) (Q : Post [.bits 16]) (X : XPost)
     (h : sslVerFromWireSpec 1 (pmPtr, wireVer, ()) m Q X) :
-    Func.wp Γ bssl__Dtls13Method__version_from_wire__vthunk_body (pmPtr, wireVer, ()) m Q X := by
+    Func.wp Γ bssl__Dtls13Method__0__version_from_wire__vthunk_body (pmPtr, wireVer, ()) m Q X := by
   rcases h with ⟨ps, R, htag, hfit, hm, hpost⟩
   simp only [SslProtoState.base, SslProtoState.hdrBuf, sslNormVer, htag,
     ← dtls13_split_eq pmPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__Dtls13Method__version_from_wire__vthunk_body]
+  dsimp only [Func.wp, bssl__Dtls13Method__0__version_from_wire__vthunk_body]
   by_cases hw : wireVer = 0xfefc#16
   · subst hw
     simp only [beq_self_eq_true, ↓reduceIte] at hpost
@@ -1191,7 +1191,7 @@ theorem tls13_write_msg_vthunk_spec (Γ : Env)
     (hWrite : Γ.HasTable bssl__Bio__vtbl__bwrite bioBwriteSpec)
     (pmPtr bioPtr msgPtr : BitVec 64) (len : BitVec 32) (m : Mem 64) (Q : Post [i32]) (X : XPost)
     (h : sslWriteMsgSpec 0 (pmPtr, bioPtr, msgPtr, len, ()) m Q X) :
-    Func.wp Γ bssl__Tls13Method__write_message__vthunk_body
+    Func.wp Γ bssl__Tls13Method__1__write_message__vthunk_body
       (pmPtr, bioPtr, msgPtr, len, ()) m Q X := by
   rcases h with ⟨ps, bs, msg, R, hptag, _hpfit, hbtag, hbvtag, hbfit, hlen, hm, hpost⟩
   have hbvtNat : bs.base.__vtag.toNat = bs.tag := by
@@ -1201,7 +1201,7 @@ theorem tls13_write_msg_vthunk_spec (Γ : Env)
   have hbs1Base : bs1.base = bs.base := bioState_afterWrite_base _ _ _
   simp only [SslProtoState.base, SslProtoState.hdrBuf, sslHdrLen, hptag] at hm hpost
   have h1 : 0#32 < 1#32 := by decide
-  dsimp only [Func.wp, bssl__Tls13Method__write_message__vthunk_body]
+  dsimp only [Func.wp, bssl__Tls13Method__1__write_message__vthunk_body]
   sym =>
     fsteps
     fcall_tbl hWrite
@@ -1215,7 +1215,7 @@ theorem dtls13_write_msg_vthunk_spec (Γ : Env)
     (hWrite : Γ.HasTable bssl__Bio__vtbl__bwrite bioBwriteSpec)
     (pmPtr bioPtr msgPtr : BitVec 64) (len : BitVec 32) (m : Mem 64) (Q : Post [i32]) (X : XPost)
     (h : sslWriteMsgSpec 1 (pmPtr, bioPtr, msgPtr, len, ()) m Q X) :
-    Func.wp Γ bssl__Dtls13Method__write_message__vthunk_body
+    Func.wp Γ bssl__Dtls13Method__1__write_message__vthunk_body
       (pmPtr, bioPtr, msgPtr, len, ()) m Q X := by
   rcases h with ⟨ps, bs, msg, R, hptag, _hpfit, hbtag, hbvtag, hbfit, hlen, hm, hpost⟩
   have hbvtNat : bs.base.__vtag.toNat = bs.tag := by
@@ -1225,7 +1225,7 @@ theorem dtls13_write_msg_vthunk_spec (Γ : Env)
   have hbs1Base : bs1.base = bs.base := bioState_afterWrite_base _ _ _
   simp only [SslProtoState.base, SslProtoState.hdrBuf, sslHdrLen, hptag] at hm hpost
   have h2 : 0#32 < 2#32 := by decide
-  dsimp only [Func.wp, bssl__Dtls13Method__write_message__vthunk_body]
+  dsimp only [Func.wp, bssl__Dtls13Method__1__write_message__vthunk_body]
   sym =>
     fsteps
     fcall_tbl hWrite
@@ -1237,21 +1237,23 @@ theorem dtls13_write_msg_vthunk_spec (Γ : Env)
     · tactic => change bs.base.__vtag.toNat < 2; omega
 theorem tls13_on_complete_vthunk_spec (Γ : Env) (pmPtr stPtr : BitVec 64)
     (m : Mem 64) (Q : Post []) (X : XPost) (h : sslOnCompleteSpec 0 (pmPtr, stPtr, ()) m Q X) :
-    Func.wp Γ bssl__Tls13Method__on_handshake_complete__vthunk_body (pmPtr, stPtr, ()) m Q X := by
+    Func.wp Γ bssl__Tls13Method__2__on_handshake_complete__vthunk_body
+      (pmPtr, stPtr, ()) m Q X := by
   rcases h with ⟨ps, st, R, htag, hfit, hm, hpost⟩
   simp only [SslProtoState.base, SslProtoState.hdrBuf, sslCompleteFlag, htag,
     ← tls13_split_eq pmPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__Tls13Method__on_handshake_complete__vthunk_body]
+  dsimp only [Func.wp, bssl__Tls13Method__2__on_handshake_complete__vthunk_body]
   sym =>
     fsteps
     framecalc
 theorem dtls13_on_complete_vthunk_spec (Γ : Env) (pmPtr stPtr : BitVec 64)
     (m : Mem 64) (Q : Post []) (X : XPost) (h : sslOnCompleteSpec 1 (pmPtr, stPtr, ()) m Q X) :
-    Func.wp Γ bssl__Dtls13Method__on_handshake_complete__vthunk_body (pmPtr, stPtr, ()) m Q X := by
+    Func.wp Γ bssl__Dtls13Method__2__on_handshake_complete__vthunk_body
+      (pmPtr, stPtr, ()) m Q X := by
   rcases h with ⟨ps, st, R, htag, hfit, hm, hpost⟩
   simp only [SslProtoState.base, SslProtoState.hdrBuf, sslCompleteFlag, htag,
     ← dtls13_split_eq pmPtr hfit] at hm hpost
-  dsimp only [Func.wp, bssl__Dtls13Method__on_handshake_complete__vthunk_body]
+  dsimp only [Func.wp, bssl__Dtls13Method__2__on_handshake_complete__vthunk_body]
   sym =>
     fsteps
     framecalc
@@ -1976,50 +1978,51 @@ theorem bssl_tls_checked_dispatch_spec (Γ : Env)
 def bsslEnv : Env := fun sym as bs xs m Q X => match sym, as, bs with
   | "bssl__MemBio__vdtor", [.bits 64], [] => bioDtorLogSpec 0 xs m Q X
   | "bssl__CountingSinkBio__vdtor", [.bits 64], [] => bioDtorLogSpec 1 xs m Q X
-  | "bssl__Tls13Method__version_from_wire__vthunk", [.bits 64, .bits 16], [.bits 16] =>
+  | "bssl__Tls13Method__0__version_from_wire__vthunk", [.bits 64, .bits 16], [.bits 16] =>
       sslVerFromWireSpec 0 xs m Q X
-  | "bssl__Dtls13Method__version_from_wire__vthunk", [.bits 64, .bits 16], [.bits 16] =>
+  | "bssl__Dtls13Method__0__version_from_wire__vthunk", [.bits 64, .bits 16], [.bits 16] =>
       sslVerFromWireSpec 1 xs m Q X
-  | "bssl__MemBio__bwrite__vthunk", [.bits 64, .bits 64, .bits 32], [.bits 32] =>
+  | "bssl__MemBio__1__bwrite__vthunk", [.bits 64, .bits 64, .bits 32], [.bits 32] =>
       bioBwriteSpec 0 xs m Q X
-  | "bssl__CountingSinkBio__bwrite__vthunk", [.bits 64, .bits 64, .bits 32], [.bits 32] =>
+  | "bssl__CountingSinkBio__1__bwrite__vthunk", [.bits 64, .bits 64, .bits 32], [.bits 32] =>
       bioBwriteSpec 1 xs m Q X
-  | "bssl__Tls13Method__write_message__vthunk",
+  | "bssl__Tls13Method__1__write_message__vthunk",
     [.bits 64, .bits 64, .bits 64, .bits 32], [.bits 32] => sslWriteMsgSpec 0 xs m Q X
-  | "bssl__Dtls13Method__write_message__vthunk",
+  | "bssl__Dtls13Method__1__write_message__vthunk",
     [.bits 64, .bits 64, .bits 64, .bits 32], [.bits 32] => sslWriteMsgSpec 1 xs m Q X
-  | "bssl__Tls13Method__on_handshake_complete__vthunk", [.bits 64, .bits 64], [] =>
+  | "bssl__Tls13Method__2__on_handshake_complete__vthunk", [.bits 64, .bits 64], [] =>
       sslOnCompleteSpec 0 xs m Q X
-  | "bssl__Dtls13Method__on_handshake_complete__vthunk", [.bits 64, .bits 64], [] =>
+  | "bssl__Dtls13Method__2__on_handshake_complete__vthunk", [.bits 64, .bits 64], [] =>
       sslOnCompleteSpec 1 xs m Q X
   | "bssl__SslProtocolMethod__send_handshake_flight",
     [.bits 64, .bits 64, .bits 64, .bits 16, .bits 64, .bits 32], [.bits 32] =>
       sendHandshakeFlightSpec xs m Q X
-  | "bssl__Sha256Md__init__vthunk", [.bits 64, .bits 64], [] => evpMdInitSpec 0 xs m Q X
-  | "bssl__Sha384Md__init__vthunk", [.bits 64, .bits 64], [] => evpMdInitSpec 1 xs m Q X
-  | "bssl__Sha256Md__update__vthunk", [.bits 64, .bits 64, .bits 64, .bits 64], [] =>
+  | "bssl__Sha256Md__0__init__vthunk", [.bits 64, .bits 64], [] => evpMdInitSpec 0 xs m Q X
+  | "bssl__Sha384Md__0__init__vthunk", [.bits 64, .bits 64], [] => evpMdInitSpec 1 xs m Q X
+  | "bssl__Sha256Md__1__update__vthunk", [.bits 64, .bits 64, .bits 64, .bits 64], [] =>
       evpMdUpdateSpec 0 xs m Q X
-  | "bssl__Sha384Md__update__vthunk", [.bits 64, .bits 64, .bits 64, .bits 64], [] =>
+  | "bssl__Sha384Md__1__update__vthunk", [.bits 64, .bits 64, .bits 64, .bits 64], [] =>
       evpMdUpdateSpec 1 xs m Q X
-  | "bssl__Sha256Md__final_md__vthunk", [.bits 64, .bits 64, .bits 64], [] =>
+  | "bssl__Sha256Md__2__final_md__vthunk", [.bits 64, .bits 64, .bits 64], [] =>
       evpMdFinalSpec 0 xs m Q X
-  | "bssl__Sha384Md__final_md__vthunk", [.bits 64, .bits 64, .bits 64], [] =>
+  | "bssl__Sha384Md__2__final_md__vthunk", [.bits 64, .bits 64, .bits 64], [] =>
       evpMdFinalSpec 1 xs m Q X
   | "bssl__evp_digest", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bool] =>
       evpDigestSpec xs m Q X
-  | "bssl__Aes128GcmAead__seal_scatter__vthunk", [.bits 64, .bits 64, .bits 64], [.bits 32] =>
+  | "bssl__Aes128GcmAead__0__seal_scatter__vthunk", [.bits 64, .bits 64, .bits 64], [.bits 32] =>
       evpAeadSealSpec 0 xs m Q X
-  | "bssl__ChaCha20Poly1305Aead__seal_scatter__vthunk",
+  | "bssl__ChaCha20Poly1305Aead__0__seal_scatter__vthunk",
     [.bits 64, .bits 64, .bits 64], [.bits 32] => evpAeadSealSpec 1 xs m Q X
-  | "bssl__Aes128GcmAead__cleanup__vthunk", [.bits 64, .bits 64], [] =>
+  | "bssl__Aes128GcmAead__1__cleanup__vthunk", [.bits 64, .bits 64], [] =>
       evpAeadCleanupSpec 0 xs m Q X
-  | "bssl__ChaCha20Poly1305Aead__cleanup__vthunk", [.bits 64, .bits 64], [] =>
+  | "bssl__ChaCha20Poly1305Aead__1__cleanup__vthunk", [.bits 64, .bits 64], [] =>
       evpAeadCleanupSpec 1 xs m Q X
   | "bssl__aead_seal_and_clean", [.bits 64, .bits 64, .bits 64], [.bits 32] =>
       aeadSealAndCleanSpec xs m Q X
-  | "bssl__MemBio__ctrl__vthunk", [.bits 64, .bits 32, .bits 64, .bits 64], [.bits 64] =>
+  | "bssl__MemBio__3__ctrl__vthunk", [.bits 64, .bits 32, .bits 64, .bits 64], [.bits 64] =>
       bioCtrl1Spec 0 xs m Q X ∨ bioCtrl2Spec 0 xs m Q X
-  | "bssl__CountingSinkBio__ctrl__vthunk", [.bits 64, .bits 32, .bits 64, .bits 64], [.bits 64] =>
+  | "bssl__CountingSinkBio__3__ctrl__vthunk", [.bits 64, .bits 32, .bits 64, .bits 64],
+    [.bits 64] =>
       bioCtrl1Spec 1 xs m Q X ∨ bioCtrl2Spec 1 xs m Q X
   | "bssl__bio_scoped_session", [.bits 64, .bits 64, .bits 32, .bits 64, .bool], [.bits 64] =>
       bioScopedSessionOkSpec xs m Q X ∨ bioScopedSessionTryFailSpec xs m Q X
@@ -2031,11 +2034,11 @@ def bsslEnv : Env := fun sym as bs xs m Q X => match sym, as, bs with
       runSslBioStageSpec xs m Q X
   | "bssl_tls_checked_dispatch", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
       bsslTlsDispatchSpec xs m Q X
-  | "bssl__MemBio__tag_id__vthunk", [.bits 64], [.bits 32] => bioTagIdSpec 0 xs m Q X
-  | "bssl__CountingSinkBio__tag_id__vthunk", [.bits 64], [.bits 32] => bioTagIdSpec 1 xs m Q X
-  | "bssl__MemBio__bread__vthunk", [.bits 64, .bits 64, .bits 32], [.bits 32] =>
+  | "bssl__MemBio__0__tag_id__vthunk", [.bits 64], [.bits 32] => bioTagIdSpec 0 xs m Q X
+  | "bssl__CountingSinkBio__0__tag_id__vthunk", [.bits 64], [.bits 32] => bioTagIdSpec 1 xs m Q X
+  | "bssl__MemBio__2__bread__vthunk", [.bits 64, .bits 64, .bits 32], [.bits 32] =>
       bioBreadSpec 0 xs m Q X
-  | "bssl__CountingSinkBio__bread__vthunk", [.bits 64, .bits 64, .bits 32], [.bits 32] =>
+  | "bssl__CountingSinkBio__2__bread__vthunk", [.bits 64, .bits 64, .bits 32], [.bits 32] =>
       bioBreadSpec 1 xs m Q X
   | _, _, _ => False
 private theorem hasTable_2 {as bs : List Ty} (tbl : CallTable) (specs : Nat → Spec as bs)
@@ -2263,17 +2266,17 @@ def sigEvpUpdate : RelocSig := ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd, .ptr 2 .unbnd, 
 def sigEvpFinal : RelocSig := ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd, .ptr 3 .unbnd], []⟩
 def sigEvpDigest : RelocSig :=
   ⟨[.optPtr 0 false, .ptr 1 .unbnd, .ptr 2 .unbnd, .scal .any, .ptr 3 .unbnd], [.scal .any]⟩
-def bsslEvpRelocSigs : SigTable := [ ("bssl__Sha256Md__init__vthunk", sigEvpInit)
-  , ("bssl__Sha384Md__init__vthunk", sigEvpInit)
-  , ("bssl__Sha256Md__update__vthunk", sigEvpUpdate)
-  , ("bssl__Sha384Md__update__vthunk", sigEvpUpdate)
-  , ("bssl__Sha256Md__final_md__vthunk", sigEvpFinal)
-  , ("bssl__Sha384Md__final_md__vthunk", sigEvpFinal)
+def bsslEvpRelocSigs : SigTable := [ ("bssl__Sha256Md__0__init__vthunk", sigEvpInit)
+  , ("bssl__Sha384Md__0__init__vthunk", sigEvpInit)
+  , ("bssl__Sha256Md__1__update__vthunk", sigEvpUpdate)
+  , ("bssl__Sha384Md__1__update__vthunk", sigEvpUpdate)
+  , ("bssl__Sha256Md__2__final_md__vthunk", sigEvpFinal)
+  , ("bssl__Sha384Md__2__final_md__vthunk", sigEvpFinal)
   , ("bssl__evp_digest", sigEvpDigest) ]
 def bsslEvpRelocMod : Module :=
-  { fns := [ bssl__Sha256Md__init__vthunk, bssl__Sha384Md__init__vthunk
-           , bssl__Sha256Md__update__vthunk, bssl__Sha384Md__update__vthunk
-           , bssl__Sha256Md__final_md__vthunk, bssl__Sha384Md__final_md__vthunk
+  { fns := [ bssl__Sha256Md__0__init__vthunk, bssl__Sha384Md__0__init__vthunk
+           , bssl__Sha256Md__1__update__vthunk, bssl__Sha384Md__1__update__vthunk
+           , bssl__Sha256Md__2__final_md__vthunk, bssl__Sha384Md__2__final_md__vthunk
            , bssl__evp_digest ] }
 set_option maxRecDepth 32768 in
 theorem bsslEvpRelocMod_checked :
