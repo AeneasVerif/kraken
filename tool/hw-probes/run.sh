@@ -9,7 +9,7 @@ echo "processor: $model"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 status=0
-for probe in gap1-noncanonical-branch gap7-alignment-check; do
+for probe in gap1-noncanonical-branch gap7-alignment-check addr32-base sha-alignment; do
   cc -O0 -o "$tmp/$probe" "$probe.c"
   out="$("$tmp/$probe" 2>&1)" || status=1
   echo "$probe: $out"
