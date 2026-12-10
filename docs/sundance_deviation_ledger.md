@@ -165,15 +165,15 @@ hard_gates:
   solve_only_vs_emit_anomalies: 0    # instances with so > 100ms and so/se > 2.0x
   chk_qbe_vs_c0_ratio_max: 1.05      # sum(check_ms) / sum(check_c0_ms) <= 1.05 (target <= 1.00)
   total_cert_over_so_max: 1.20       # global total_certified_ms / solve_only_ms <= 1.20 (target ~1.15)
-  upstream_solved_missed_max: 417    # monotonically ratcheted: 511 -> 471 -> 417 -> 393 -> 294 -> 211 -> 144 -> 0
+  upstream_solved_missed_max: 398    # monotonically ratcheted: 511 -> 471 -> 417 -> 398 -> 294 -> 211 -> 144 -> 0
 ```
 
 ### 5B. Per-Deviation Upstream-Parity Tracking Table (`511` Baseline + Policy/Perf Gates)
 
 Every remaining cluster where `sun_qbe_x64` differs from `sundance_upstream` (missed verdict,
 `> 2.0x` `solve_only_ms` anomaly, or intentional fail-closed rejection) is tracked below. The
-upstream-missed buckets sum to **`511 / 511`** (`94` `CLOSED`: `40` at base `d6e7ef20a` + `54`
-`UFDTLIA` in `SUN-FID-1a`; `417` `OPEN`):
+upstream-missed buckets sum to **`511 / 511`** (`113` `CLOSED`: `40` at base `d6e7ef20a` + `54`
+`UFDTLIA` in `SUN-FID-1a` + `19` `QF_BOOL` in `SUN-PERF-3`; `398` `OPEN`):
 
 | `dev_id` | `category` | `raw_logic` | `count` | `sentinel_ids` | `code_anchor` | `owner_pr` | `status` |
 | :--- | :--- | :--- | ---: | :--- | :--- | :--- | :--- |
@@ -200,8 +200,10 @@ upstream-missed buckets sum to **`511 / 511`** (`94` `CLOSED`: `40` at base `d6e
 | `SD-020` | `SEARCH_CAP` | `QF_IDL` | `8` | `09.300.graph`, `SelectionSort`, `diamonds.11.2`, `FISCHER14` | `bench/sundance/remote_sundance_runner.c:2347` (`work_mb=64` starvation) | `SUN-FID-1a` | `OPEN` |
 | `SD-021` | `EMITTER_GAP` | `QF_IDL` | `11` | `cache_neg.1step`, `bignum_idl1`, `inf-bakery-mutex-16` | `Src/LiraSmt2Base.lean:1091-1102,1254-1298`, `Src/LiraSmt2.lean:966` (`>= 2^52` consts, arith ITE, B&B `n_fn > 1024`) | `SUN-FID-1d` | `OPEN` |
 | `SD-022` | `PERF_GAP` | `QF_IDL` | `23` | `CELAR*`, `*.300.graph`, `vlsat3_c03`, `sal`, `qlock` | `Src/LiraSmt2.lean:520-536` (`O(N)` scan, no restarts, `BigRat` simplex vs `i64` Bellman-Ford IDL fast-path) | `SUN-FID-1e` | `OPEN` |
-| `SD-023` | `PERF_GAP` | `QF_BOOL` | `13` | `bounded-model-checking_03615`, `coloring`, `sudoku-php`, `sgen`, `php` | `Src/KissatBridgeBase.lean:2021-2038`, `Src/KissatBridge.lean:1173-1186` (`capture_binary_lrat_fueled` double-solve timeout) | `SUN-PERF-3` | `OPEN` |
-| `SD-024` | `SEARCH_CAP` | `QF_BOOL` | `13` | `belpyramid`, `clustered-random`, `random-graph-xorsat` | `stage_sundance_static.py:471`, `Src/KissatBridgeBase.lean:1945` (`DEFAULT_SOLVE_FUEL = 4,000,000` + 2 XOR-SAT) | `SUN-PERF-3` / `SUN-FID-1e` | `OPEN` |
+| `SD-023a` | `PERF_GAP` | `QF_BOOL` | `11` | `hgen_05199`, `clustered-random_02475`, `coloring_00375`, `pigeon-hole_00611`, `xorsat_00870`, `bmc_03615`, `sgen_01330`, `mutilated-chessboard_09915`, `graph-coloring_17997`, `sudoku-php_18097`, `curated-hard24-extra_75736` (`11/11` `CheckCoreExt` `check_rc=1`) | `Src/KissatLrat.lean`, `Src/KissatBridgeBase.lean`, `Src/KissatBridge.lean` (single-pass streaming CDCL+LRAT + failed-literal probing; eliminates double-solve & triple `lrat_check_bytes`) | `SUN-PERF-3` | `CLOSED` |
+| `SD-023b` | `PERF_GAP` | `QF_BOOL` | `2` | `random-graph-xorsat_00938`, `bounded-model-checking_03744` | `Src/KissatLrat.lean` (remaining hard XOR-SAT / large-BMC CDCL+LRAT emitters `> 10s` or proof-buffer cap) | `SUN-FID-1e` | `OPEN` |
+| `SD-024a` | `SEARCH_CAP` | `QF_BOOL` | `8` | `clustered-random_02470`, `clustered-random_02488`, `pigeon-hole_00560`, `2d-strip-packing_03726`, `automata-synchronization_01370`, `belpyramid-puzzle_15770`, `stable-semantics_17878`, `cryptography_19424` (`4` UNSAT `check_rc=1` + `4` SAT) | `Src/KissatLrat.lean` (`LRAT_DEFAULT_CONFLS = 2,000,000` single-pass solver replaces `DEFAULT_SOLVE_FUEL = 4M` pre-solve) | `SUN-PERF-3` | `CLOSED` |
+| `SD-024b` | `SEARCH_CAP` | `QF_BOOL` | `5` | `clustered-random_02498`, `random-graph-xorsat_00865`, `agile_08939`, `hgen_13360`, `hgen_20805` | `Src/KissatLrat.lean` (remaining XOR-SAT / hard SAT instances needing Gaussian/walk inprocessing) | `SUN-FID-1e` | `OPEN` |
 | `SD-025` | `EMITTER_GAP` | `UFLIA` | `18` | `simplify2`, `sledgehammer`, `boogie`, `spec_sharp` | `Src/NopCombine.lean` (`11` `subOrd`/`subLfk`/tautology `cert_check_failed` + `7` E-matching/SAT search) | `SUN-FID-1a` / `SUN-FID-1e` | `OPEN` |
 | `SD-026` | `MISSING_THEORY` | `QF_NIA` | `8` | `cpc_probe` `idm-*` (const-divisor `div`/`mod`) | `Src/Parser.lean` (`UNSUP_NONLINEAR` set on `QF_NIA` linear const-divisor `div`/`mod`) | `SUN-FID-1a` | `OPEN` |
 | `SD-027` | `EMITTER_GAP` | `AUFLIA` | `6` | `Rodin` (2 `subOrd` `cert_check_failed` + 4 quant/array) | `Src/NopCombine.lean`, `Src/CdclT.lean` (`2` `NopCombine` `subOrd` cert fail + `4` quant/array E-matching/Skolem) | `SUN-FID-1a` / `SUN-FID-1e` | `OPEN` |

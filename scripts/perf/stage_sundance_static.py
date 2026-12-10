@@ -897,6 +897,7 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/Cnf.lean",
     "LeanQbe/T/Examples/Sundance/Src/BvLower.lean",
     "LeanQbe/T/Examples/Sundance/Src/BvPolyEmit.lean",
+    "LeanQbe/T/Examples/Sundance/Src/KissatLrat.lean",
     "LeanQbe/T/Examples/Sundance/Src/KissatBridgeBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/KissatBridge.lean",
     "LeanQbe/T/Examples/Sundance/Src/Egraph.lean",
