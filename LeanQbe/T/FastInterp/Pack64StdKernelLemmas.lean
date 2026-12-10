@@ -14,6 +14,7 @@ public import LeanQbe.T.FastInterp.MemBitKernelLemmas
 public import LeanQbe.T.FastInterp.IndirectScanKernelLemmas
 public import LeanQbe.T.FastInterp.SortShiftKernelLemmas
 public import LeanQbe.T.FastInterp.AddMulKernelLemmas
+public import LeanQbe.T.FastInterp.MemSoaKernelLemmas
 
 /-!
 # Soundness of Unified Stdlib Kernel Dispatch (`LeanQbe.T.FastInterp.Pack64StdKernelLemmas`)
@@ -1741,6 +1742,22 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
           checkAddMulAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem, bank⟩)
             hwf (Array.getElem_mem_toList hfn') rfl hchkAM hs.hmem hs.hhi hns hs.hbank
             hpcHdr hsub
+        exact packStepSpec_of_packedStepRel_liveAgree hchk hfn' hexFn hexCode huniqExit
+          hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
+    | memSoa d =>
+      rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
+      obtain ⟨hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkS⟩ :=
+        checkStdKernelWord_memSoa hword'
+      cases hsub : execMemSoaHi d hi mem hs.hhi with
+      | fallback _ _ => rw [hsub] at hrun; cases hrun
+      | ok _ hi0 mem0 =>
+        rw [hsub] at hrun; simp only [KernelLinOut.ok.injEq] at hrun
+        obtain ⟨rfl, rfl, rfl⟩ := hrun
+        rw [hfnEq]
+        have hns := bankCfg_numSlots_le hm hp hfn' huniqHdr
+        obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag, _, _, _⟩ :=
+          checkMemSoaAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem, bank⟩)
+            hwf (prog_fn_bound hwf hfn') rfl hchkS hpcHdr hns hs.hbank hsub
         exact packStepSpec_of_packedStepRel_liveAgree hchk hfn' hexFn hexCode huniqExit
           hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
     | float64 _ =>

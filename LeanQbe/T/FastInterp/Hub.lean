@@ -84,6 +84,7 @@ public import LeanQbe.T.FastInterp.Pack64KernelBridge
 public import LeanQbe.T.FastInterp.Pack64Lemmas
 public import LeanQbe.T.FastInterp.Pack64Op
 public import LeanQbe.T.FastInterp.Pack64StdKernel
+public import LeanQbe.T.FastInterp.Pack64StdKernelCodec
 public import LeanQbe.T.FastInterp.Pack64StdKernelIndExt
 public import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
 public import LeanQbe.T.FastInterp.Pack64SuperChain

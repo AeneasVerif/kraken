@@ -117,9 +117,8 @@ end
 /-- Arithmetic specification of `soaByteLenU64` when `nU64.toNat * w.bytes < 2^64`. -/
 public theorem soaByteLenU64_toNat (nU64 : UInt64) (w : MemWidth)
     (h : nU64.toNat * w.bytes < 2 ^ 64) :
-    (soaByteLenU64 nU64 w).toNat = nU64.toNat * w.bytes := by
-  unfold soaByteLenU64
-  rw [u64_shl_width_eq w nU64 h, UInt64.toNat_ofNat', Nat.mod_eq_of_lt h]
+    (soaByteLenU64 nU64 w).toNat = nU64.toNat * w.bytes :=
+  u64_shl_width_toNat nU64 w h
 
 /-- Arithmetic soundness of `soaRangesDisjointU64` on non-wrapping `UInt64` intervals. -/
 public theorem soaRangesDisjointU64_spec {a aLen b bLen : UInt64}
@@ -159,13 +158,166 @@ public theorem soaPairOkU64_spec {dA sA lenA dB sB lenB : UInt64}
     soaRangesDisjointU64_spec hdA hsB h.1.2,
     soaRangesDisjointU64_spec hdB hsA h.2⟩
 
+private theorem soa_seqMemCpyBA_self_eq (w : MemWidth) (start n : Nat)
+    (mem : ByteArray) (hsz : mem.size < USize.size) (hfit : start + n * w.bytes ≤ mem.size) :
+    seqMemCpyBA w start start n mem hsz hfit hfit = mem := by
+  induction n generalizing start mem with
+  | zero => rfl
+  | succ k ih =>
+    unfold seqMemCpyBA; dsimp only
+    have hmul : (k + 1) * w.bytes = k * w.bytes + w.bytes := Nat.succ_mul k w.bytes
+    have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
+    have hoff : (USize.ofNat start).toNat = start := Nat.mod_eq_of_lt (by omega)
+    have hid : storeWidthBA w mem (USize.ofNat start)
+        (loadWidthBA w mem (USize.ofNat start) (by rw [hoff]; omega) hsz)
+        (by rw [hoff]; omega) hsz = mem := by
+      apply ByteArray.ext_getElem (storeWidthBA_size ..)
+      intro j hj1 _; rw [storeWidthBA_getElem]; simp only [hoff]
+      by_cases hin : start ≤ j ∧ j < start + w.bytes
+      · simp only [hin, and_self, ↓reduceIte]
+        rw [bitvec_byte_load_extract w mem (USize.ofNat start) (by rw [hoff]; omega) hsz
+          (j - start) (by omega)]; congr 1; rw [hoff]; omega
+      · simp [hin]
+    simpa [hid] using ih (start + w.bytes) mem hsz (by omega)
+
+private theorem soa_seqMemCpyBA_congr {w : MemWidth} {d1 d2 s1 s2 n1 n2 : Nat}
+    {m1 m2 : ByteArray} {hsz1 : m1.size < USize.size} {hsz2 : m2.size < USize.size}
+    {hfd1 : d1 + n1 * w.bytes ≤ m1.size} {hfd2 : d2 + n2 * w.bytes ≤ m2.size}
+    {hfs1 : s1 + n1 * w.bytes ≤ m1.size} {hfs2 : s2 + n2 * w.bytes ≤ m2.size}
+    (hd : d1 = d2) (hs : s1 = s2) (hn : n1 = n2) (hm : m1 = m2) :
+    seqMemCpyBA w d1 s1 n1 m1 hsz1 hfd1 hfs1 = seqMemCpyBA w d2 s2 n2 m2 hsz2 hfd2 hfs2 := by
+  subst hd; subst hs; subst hn; subst hm; rfl
+
+private theorem soa_stepMemCpy_congr (w : MemWidth) (mem : ByteArray) (hsz : mem.size < USize.size)
+    {d1 d2 s1 s2 : USize} (hd : d1 = d2) (hs : s1 = s2) (h1d h1s h2d h2s) :
+    storeWidthBA w mem d1 (loadWidthBA w mem s1 h1s hsz) h1d hsz =
+      storeWidthBA w mem d2 (loadWidthBA w mem s2 h2s hsz) h2d hsz := by
+  subst hd; subst hs; rfl
+
+private theorem soa_memcpyLoopCore_eq_seq_aux (n : Nat) (w : MemWidth) (dstOff srcOff rem : USize)
+    (hn : rem.toNat = n) (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hd : dstOff.toNat + rem.toNat * w.bytes ≤ mem.size)
+    (hs : srcOff.toNat + rem.toNat * w.bytes ≤ mem.size) :
+    memcpyLoopCore w dstOff srcOff rem mem hsz hd hs =
+      seqMemCpyBA w dstOff.toNat srcOff.toNat rem.toNat mem hsz hd hs := by
+  induction n generalizing dstOff srcOff rem mem with
+  | zero =>
+    have hrem0 : rem = 0 := by rw [← @USize.ofNat_toNat rem, hn]; rfl
+    have heq : (rem == 0) = true := beq_iff_eq.mpr hrem0
+    rw [memcpyLoopCore]; simp only [heq, ↓reduceDIte]
+    have hcongr : ∀ {k : Nat} (hkd : dstOff.toNat + k * w.bytes ≤ mem.size)
+        (hks : srcOff.toNat + k * w.bytes ≤ mem.size),
+        k = 0 → mem = seqMemCpyBA w dstOff.toNat srcOff.toNat k mem hsz hkd hks := by
+      rintro k hkd hks rfl; rfl
+    exact hcongr hd hs hn
+  | succ k ih =>
+    have hremNe : rem ≠ 0 := fun h => by subst h; simp at hn
+    have hbeqF : (rem == 0) = false := beq_false_of_ne hremNe
+    have hwb : 1 ≤ w.bytes := by cases w <;> decide
+    have hmul : (k + 1) * w.bytes = k * w.bytes + w.bytes := Nat.succ_mul k w.bytes
+    have hdK : dstOff.toNat + (k * w.bytes + w.bytes) ≤ mem.size := by rw [hn, hmul] at hd; exact hd
+    have hsK : srcOff.toNat + (k * w.bytes + w.bytes) ≤ mem.size := by rw [hn, hmul] at hs; exact hs
+    have haddD : (dstOff + w.bytesUSize).toNat = dstOff.toNat + w.bytes := by
+      rw [USize.toNat_add, memWidth_bytesUSize_toNat]
+      have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
+      exact Nat.mod_eq_of_lt (by omega)
+    have haddS : (srcOff + w.bytesUSize).toNat = srcOff.toNat + w.bytes := by
+      rw [USize.toNat_add, memWidth_bytesUSize_toNat]
+      have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
+      exact Nat.mod_eq_of_lt (by omega)
+    have hsub : (rem - 1).toNat = k := by
+      rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat, hn]; omega),
+        usize_one_toNat, hn]
+      omega
+    have hsNext : seqMemCpyBA w dstOff.toNat srcOff.toNat rem.toNat mem hsz hd hs =
+        seqMemCpyBA w dstOff.toNat srcOff.toNat (k + 1) mem hsz
+          (by rw [← hn]; exact hd) (by rw [← hn]; exact hs) :=
+      soa_seqMemCpyBA_congr rfl rfl hn rfl
+    unfold memcpyLoopCore; dsimp only
+    simp only [hbeqF, Bool.false_eq_true, ↓reduceDIte]
+    rw [ih (dstOff + _) (srcOff + _) (rem - 1) hsub, hsNext]
+    conv => rhs; unfold seqMemCpyBA
+    exact soa_seqMemCpyBA_congr haddD haddS hsub
+      (soa_stepMemCpy_congr w mem hsz USize.ofNat_toNat.symm USize.ofNat_toNat.symm _ _ _ _)
+
+private theorem soa_runMemCpyU_eq_seq (w : MemWidth) (dstStart srcStart n : UInt64)
+    (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hfitD : dstStart.toNat + n.toNat * w.bytes ≤ mem.size)
+    (hfitS : srcStart.toNat + n.toNat * w.bytes ≤ mem.size) :
+    runMemCpyU w dstStart srcStart n mem hsz hfitD hfitS =
+      seqMemCpyBA w dstStart.toNat srcStart.toNat n.toNat mem hsz hfitD hfitS := by
+  unfold runMemCpyU; dsimp only
+  by_cases hn0 : n == 0
+  · simp only [hn0, Bool.true_or, ↓reduceIte]
+    have heq : n.toNat = 0 := by rw [beq_iff_eq.mp hn0]; rfl
+    have hcongr : ∀ (k : Nat) (hkd : dstStart.toNat + k * w.bytes ≤ mem.size)
+        (hks : srcStart.toNat + k * w.bytes ≤ mem.size),
+        k = 0 → mem = seqMemCpyBA w dstStart.toNat srcStart.toNat k mem hsz hkd hks := by
+      rintro k hkd hks rfl; rfl
+    exact hcongr n.toNat hfitD hfitS heq
+  by_cases hsame : dstStart == srcStart
+  · simp only [hsame, Bool.or_true, ↓reduceIte]
+    cases beq_iff_eq.mp hsame
+    exact (soa_seqMemCpyBA_self_eq w dstStart.toNat n.toNat mem hsz hfitD).symm
+  simp only [hn0, hsame, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  have hwb : 1 ≤ w.bytes := by cases w <;> decide
+  have hnLt : n.toNat < USize.size := by
+    have := Nat.le_mul_of_pos_right n.toNat hwb; omega
+  have hnU : n.toUSize.toNat = n.toNat := by
+    rw [UInt64.toNat_toUSize, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hnLt]
+  have hdU : dstStart.toUSize.toNat = dstStart.toNat := u64_toUSize_toNat_of_lt hsz (by omega)
+  have hsU : srcStart.toUSize.toNat = srcStart.toNat := u64_toUSize_toNat_of_lt hsz (by omega)
+  rw [soa_memcpyLoopCore_eq_seq_aux n.toNat w dstStart.toUSize srcStart.toUSize n.toUSize hnU]
+  exact soa_seqMemCpyBA_congr hdU hsU hnU rfl
+
+private theorem soa_runMemCpyU_eq (w : MemWidth) (dstStart srcStart n : UInt64)
+    (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hfitD : dstStart.toNat + n.toNat * w.bytes ≤ mem.size)
+    (hfitS : srcStart.toNat + n.toNat * w.bytes ≤ mem.size) :
+    runMemCpyU w dstStart srcStart n mem hsz hfitD hfitS =
+      runMemCpy w dstStart srcStart n.toNat mem := by
+  unfold runMemCpy; dsimp only
+  have hwb : 1 ≤ w.bytes := by cases w <;> decide
+  have hbeq : (n.toNat * w.bytes == 0) = (n == 0) := by
+    rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq]
+    constructor
+    · intro h; apply UInt64.toNat.inj; change n.toNat = 0
+      rcases Nat.mul_eq_zero.mp h with h1 | h2; exact h1; omega
+    · intro h; subst h; simp
+  rw [hbeq]
+  by_cases hskip : (n == 0 || dstStart == srcStart) = true
+  · simp only [hskip, ↓reduceIte, runMemCpyU]
+  · simp only [hskip, Bool.false_eq_true, ↓reduceIte]
+    have hcond : mem.size < USize.size ∧ dstStart.toNat + n.toNat * w.bytes ≤ mem.size ∧
+        srcStart.toNat + n.toNat * w.bytes ≤ mem.size := ⟨hsz, hfitD, hfitS⟩
+    rw [dite_eq_left_of_eq_true (eq_true hcond)]
+    have hnEq : UInt64.ofNat n.toNat = n := UInt64.ofNat_toNat
+    simp only [hnEq]
+
+private theorem soa_runMemCpy_eq_seq_any (w : MemWidth) (dstStart srcStart : UInt64) (n : Nat)
+    (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hfitD : dstStart.toNat + n * w.bytes ≤ mem.size)
+    (hfitS : srcStart.toNat + n * w.bytes ≤ mem.size) :
+    runMemCpy w dstStart srcStart n mem =
+      seqMemCpyBA w dstStart.toNat srcStart.toNat n mem hsz hfitD hfitS := by
+  have hwb : 1 ≤ w.bytes := by cases w <;> decide
+  have hnLe : n ≤ n * w.bytes := Nat.le_mul_of_pos_right n hwb
+  have husz64 : USize.size ≤ 2 ^ 64 := USize.size_le
+  have hn64 : (UInt64.ofNat n).toNat = n := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have htmp := soa_runMemCpyU_eq w dstStart srcStart (UInt64.ofNat n) mem hsz
+    (by rw [hn64]; exact hfitD) (by rw [hn64]; exact hfitS)
+  conv at htmp => rhs; rw [hn64]
+  rw [← htmp, soa_runMemCpyU_eq_seq]
+  exact soa_seqMemCpyBA_congr rfl rfl hn64 rfl
+
 /-- `runMemCpyU` preserves `ByteArray.size`. -/
 public theorem runMemCpyU_size (w : MemWidth) (dstStart srcStart n : UInt64)
     (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfitD : dstStart.toNat + n.toNat * w.bytes ≤ mem.size)
     (hfitS : srcStart.toNat + n.toNat * w.bytes ≤ mem.size) :
     (runMemCpyU w dstStart srcStart n mem hsz hfitD hfitS).size = mem.size := by
-  rw [runMemCpyU_eq_seq]
+  rw [soa_runMemCpyU_eq_seq]
   exact seqMemCpyBA_size w dstStart.toNat srcStart.toNat n.toNat mem hsz hfitD hfitS
 
 @[expose] public section
@@ -513,7 +665,7 @@ public theorem execMemSoaHi_fallback_eq {d : MemSoaDesc} {hi mem hi' mem' : Byte
                     generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
                     revert p2 p3; rw [hm2, hm3]; intro _ _
                     simp only [hno, ↓reduceIte]
-                    dsimp only [m2, m1]; rw [runMemCpyU_eq, runMemCpyU_eq])
+                    dsimp only [m2, m1]; rw [soa_runMemCpyU_eq, soa_runMemCpyU_eq])
                 else kFail hi mem (by
                   unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz, l0, l1] at *
                   rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
@@ -555,7 +707,7 @@ public theorem execMemSoaHi_fallback_eq {d : MemSoaDesc} {hi mem hi' mem' : Byte
                         revert p2 p3; rw [hm2, hm3]; intro p2 _; dsimp only at p2
                         simp only [hS2, hD2, hno, ↓reduceIte]
                         dsimp only [m3, m2, m1]
-                        rw [runMemCpyU_eq, runMemCpyU_eq, runMemCpyU_eq])
+                        rw [soa_runMemCpyU_eq, soa_runMemCpyU_eq, soa_runMemCpyU_eq])
                     else kFail hi mem (by
                       unfold execMemSoaHiCore
                       dsimp only [i0, limVal, dstIdx0, sz, l0, l1, l2] at *
@@ -621,7 +773,8 @@ public theorem execMemSoaHi_fallback_eq {d : MemSoaDesc} {hi mem hi' mem' : Byte
                         revert p2 p3; rw [hm2, hm3]; intro p2 p3; dsimp only at p2 p3
                         simp only [hS2, hD2, hS3, hD3, hno, ↓reduceIte]
                         dsimp only [m4, m3, m2, m1]
-                        rw [runMemCpyU_eq, runMemCpyU_eq, runMemCpyU_eq, runMemCpyU_eq])
+                        rw [soa_runMemCpyU_eq, soa_runMemCpyU_eq, soa_runMemCpyU_eq,
+                          soa_runMemCpyU_eq])
                     else kFail hi mem (by
                       unfold execMemSoaHiCore
                       dsimp only [i0, limVal, dstIdx0, sz, l0, l1, l2, l3] at *
@@ -1375,38 +1528,8 @@ private theorem loadWidthBA_byte_extract (w : MemWidth) (mem : ByteArray) (off :
     (hf : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size)
     (b : Nat) (hb : b < w.bytes) :
     ((loadWidthBA w mem off hf hsz) >>> UInt64.ofNat (b * 8)).toUInt8 =
-      mem[off.toNat + b]'(by omega) := by
-  have husz64 : USize.size ≤ 2 ^ 64 := USize.size_le
-  let off64 : UInt64 := UInt64.ofNat off.toNat
-  have hoff64 : off64.toNat = off.toNat := by
-    dsimp only [off64]; rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-  have h1Nat : (1 : UInt64).toNat = 1 := rfl
-  have hf64 : off64.toNat + (1 : UInt64).toNat * w.bytes ≤ mem.size := by
-    rw [hoff64, h1Nat, Nat.one_mul]; exact hf
-  have hseq := (runMemCpyU_eq_seq w off64 off64 1 mem hsz hf64 hf64).symm
-  have hrun : runMemCpyU w off64 off64 1 mem hsz hf64 hf64 = mem := by
-    unfold runMemCpyU; simp
-  rw [hrun] at hseq
-  change seqMemCpyBA w off64.toNat off64.toNat 1 mem hsz _ _ = mem at hseq
-  unfold seqMemCpyBA at hseq; dsimp only at hseq
-  unfold seqMemCpyBA at hseq
-  have huszEq : USize.ofNat off64.toNat = off := by
-    rw [hoff64]; exact @USize.ofNat_toNat off
-  have hstEq : storeWidthBA w mem off (loadWidthBA w mem off hf hsz) hf hsz = mem := by
-    have hcongr : ∀ (u : USize) (hfu : u.toNat + w.bytes ≤ mem.size), u = off →
-        storeWidthBA w mem u (loadWidthBA w mem u hfu hsz) hfu hsz =
-        storeWidthBA w mem off (loadWidthBA w mem off hf hsz) hf hsz := by
-      rintro u _ rfl; rfl
-    exact (hcongr (USize.ofNat off64.toNat) _ huszEq).symm.trans hseq
-  have hjLt : off.toNat + b <
-      (storeWidthBA w mem off (loadWidthBA w mem off hf hsz) hf hsz).size := by
-    rw [storeWidthBA_size]; omega
-  have hget := storeWidthBA_getElem w mem off (loadWidthBA w mem off hf hsz) hf hsz
-    (off.toNat + b) hjLt
-  have hin : off.toNat ≤ off.toNat + b ∧ off.toNat + b < off.toNat + w.bytes :=
-    ⟨by omega, by omega⟩
-  simp only [hin, and_self, ↓reduceIte, Nat.add_sub_cancel_left] at hget
-  exact hget.symm.trans (ba_getElem_eq_of_eq hstEq (off.toNat + b) hjLt)
+      mem[off.toNat + b]'(by omega) :=
+  bitvec_byte_load_extract w mem off hf hsz b hb
 
 public theorem loadWidthBA_congr_bytes (w : MemWidth) (m1 m2 : ByteArray) (off : USize)
     (hf1 : off.toNat + w.bytes ≤ m1.size) (hf2 : off.toNat + w.bytes ≤ m2.size)
@@ -1546,8 +1669,8 @@ private theorem runMemCpy_soaTargetByte_step {rs : List SoaResolved} {n : Nat}
   have hseqEq : runMemCpy r.w dstU srcU n mem =
       seqMemCpyBA r.w (r.dst + 0 * r.w.bytes) (r.src + 0 * r.w.bytes) n mem
         (hmemSz ▸ hmem0) (by simp; omega) (by simp; omega) := by
-    rw [runMemCpy_eq_seq_any r.w dstU srcU n mem (hmemSz ▸ hmem0) hfD hfS]
-    exact seqMemCpyBA_congr (by simp [hdst]) (by simp [hsrc]) rfl rfl
+    rw [soa_runMemCpy_eq_seq_any r.w dstU srcU n mem (hmemSz ▸ hmem0) hfD hfS]
+    exact soa_seqMemCpyBA_congr (by simp [hdst]) (by simp [hsrc]) rfl rfl
   have haux : ∀ (rem k : Nat) (hk : k + rem = n) (mCur : ByteArray)
       (hmSz : mCur.size = mem0.size)
       (hmInv : ∀ j (hj : j < mem0.size),
@@ -1617,7 +1740,7 @@ private theorem runMemCpy_soaTargetByte_step {rs : List SoaResolved} {n : Nat}
           _ (hstep.1 ▸ hmem0) (by rw [hstep.1, hsuccMul]; omega)
           (by rw [hstep.1, hsuccMul]; omega) := by
         conv => lhs; unfold seqMemCpyBA
-        exact seqMemCpyBA_congr (by omega) (by omega) rfl hm1Eq
+        exact soa_seqMemCpyBA_congr (by omega) (by omega) rfl hm1Eq
       exact ⟨hcongr.symm ▸ hRecSz, fun j hj =>
         (ba_getElem_eq_of_eq hcongr j _).trans (hRecInv j hj)⟩
   obtain ⟨hSzEnd, hInvEnd⟩ := haux n 0 (Nat.zero_add n) mem hmemSz hmemInv
