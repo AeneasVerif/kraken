@@ -12,12 +12,15 @@ A component counts when a side determines it (both of its runs agree). Verdicts:
 
 - KRAKEN!=HW: Kraken determines a value the processor does not produce, or completes where the
   processor faults. Kraken is unsound on this processor.
+- kraken-stricter: Kraken faults where the processor completes. Not unsound (Kraken proves nothing
+  about a faulting instruction), but Kraken is incomplete on this processor.
 - SPEC!=HW: the spec model determines a value the processor does not produce, or the two disagree on
   faulting. The model, the SDM or the processor is wrong; `RATCHET.md` says how to tell.
 - harness: Kraken or the model faults on a memory access outside its 256 bytes of data memory, which
   the processor completes because the whole page is mapped. Not a divergence.
 
-Exits 1 on any KRAKEN!=HW or SPEC!=HW.
+Exits 1 on any KRAKEN!=HW or SPEC!=HW. `RATCHET.md` lists the known emulator bugs and processor
+differences these runs show.
 """
 
 import argparse
@@ -214,7 +217,9 @@ def compare(t: dict, hw: dict) -> list:
         if d == "fault":
             if "comps" in hw:
                 # The model's memory is the 256 bytes at memBase; the processor has the whole page.
-                out.append(("harness" if t["memFault"] else label, f"{side} faults, processor completes"))
+                # Kraken faulting where the processor completes is not unsoundness.
+                verdict = "harness" if t["memFault"] else "kraken-stricter" if side == "kraken" else label
+                out.append((verdict, f"{side} faults, processor completes"))
             continue
         if "fault" in hw:
             out.append((label, f"processor faults ({hw['fault']}), {side} completes"))
@@ -255,7 +260,8 @@ def main() -> int:
         return 2
     lines = subprocess.run(["lake", "exe", "kraken_sdm_diff", "hw", str(args.seed), str(args.count)],
                            cwd=ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
-    stats = {"tests": 0, "skipped": 0, "agree": 0, "harness": 0, "KRAKEN!=HW": 0, "SPEC!=HW": 0}
+    stats = {"tests": 0, "skipped": 0, "agree": 0, "harness": 0, "KRAKEN!=HW": 0, "kraken-stricter": 0,
+             "SPEC!=HW": 0}
     shown = 0
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
@@ -270,7 +276,7 @@ def main() -> int:
             kinds = {k for k, _ in diffs}
             if not kinds:
                 stats["agree"] += 1
-            for k in ("KRAKEN!=HW", "SPEC!=HW", "harness"):
+            for k in ("KRAKEN!=HW", "kraken-stricter", "SPEC!=HW", "harness"):
                 if k in kinds:
                     stats[k] += 1
             if kinds - {"harness"} and shown < args.show:

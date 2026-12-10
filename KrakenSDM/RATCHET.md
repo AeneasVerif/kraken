@@ -115,6 +115,25 @@ branch targets, `RFLAGS.AC` set); those have probes in `tool/hw-probes/` (`GAPS.
 GAP-7). No Intel processor has been tested natively. This section says what is done with a
 disagreement.
 
+Known disagreements that are not findings about Kraken or the model (2026-12-10):
+
+- **Intel SDE 10.13.1 ignores `67` for a lone base register** (cause 1). In 64-bit mode at a 32-bit
+  address size, for `lzcnt`, `tzcnt`, the SHA instructions and EVEX instructions, SDE forms the
+  address from the full 64-bit base register when the operand is a base register with no index and
+  a zero displacement. If the register's upper half is nonzero, SDE crashes or reads the wrong
+  address, so `hw-diff.py --sde` reports a false `KRAKEN!=HW` and `SPEC!=HW` (about one test in
+  4,000). Other instructions and operand shapes are correct, and an AMD processor truncates as the
+  SDM says. Probe: `tool/hw-probes/addr32-base.c`.
+- **Misaligned legacy SHA operands complete on an AMD processor** (open). `sha256msg1`,
+  `sha256msg2` and `sha256rnds2` with a memory operand that is not 16-byte aligned complete, where
+  the SDM, the model and Kraken raise #GP; `paddd` and `pshufb` fault there as expected. Kraken is
+  stricter than this processor, which is not unsound (`hw-diff.py` reports `kraken-stricter`).
+  SDE's own alignment checker stops the program, which restates the SDM and is not evidence about
+  silicon. It is cause 4 if Intel silicon faults, and cause 3 (an SDM error, needing an errata
+  override) if Intel silicon also completes. Probe: `tool/hw-probes/sha-alignment.c`.
+- **On a host without AVX-512**, every EVEX test is a disagreement (the processor raises #UD), which
+  is cause 1. Read native results with that in mind, or use `--sde`.
+
 A hardware result that the model allows, including any value where the model says `UNSPECIFIED`,
 is agreement. A result the model does not allow has one of four causes. Assume the first until it
 is ruled out, and work down:

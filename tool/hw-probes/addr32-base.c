@@ -1,6 +1,6 @@
 /* Address-size probe: with the `67` prefix in 64-bit mode, a memory operand's address is the low
    32 bits of base + index*scale + displacement; the base register's upper 32 bits are ignored
-   (SDM Vol. 1, 3.6.1; Kraken and the spec model agree). Each case runs one instruction on `(%esi)`
+   (Kraken and the spec model agree). Each case runs one instruction on `(%esi)`
    with RSI = 0x5a5a5a5a00000000 | buffer, so it faults if the full register is used.
 
    Why it exists: Intel SDE 10.13.1 gets this wrong for `lzcnt`, `tzcnt`, the SHA instructions and
