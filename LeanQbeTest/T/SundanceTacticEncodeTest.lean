@@ -13,6 +13,8 @@ import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
    functions and sorts (symbol table, pool), `mulLit` literal nodes (node ids shifted by the
    number of `mulLit` nodes), and integer literals.
 2. `encode` rejects goals that break the conventions of `Goal`.
+2b. Quantifier nodes: assertion, node, symbol and bound-variable counts for `∀`, nested `∀∃`, a
+   usort binder and all four polarity flag combinations, and rejected quantifier nodes.
 3. Standard-axiom audit of `encode_sound` (`#print axioms`).
 -/
 
@@ -138,6 +140,63 @@ theorem rejects_int_root :
 theorem rejects_big_literal :
     encode (mkGoal [] [.intLit (2 ^ 1024), .atom .int, .le 2 3]
       [.int, .int, .bool] [4]) = none := by
+  decide +kernel
+
+/-! ## 2b. Quantifiers -/
+
+/-- Assertion, node, symbol and `varSym` counts of the encoding of `g`. -/
+def qInfo (g : Goal) : Option (Nat × Nat × Nat × Nat) :=
+  (encode g).map fun p => (p.asserts.size, p.nodes.size, p.syms.size,
+    (p.syms.toList.filter (·.kind == .varSym)).length)
+
+/-- `∀ x, x < f x` with flags `pos neg`, asserted (or its negation if `negRoot`). -/
+def fAll (pos neg negRoot : Bool) : Goal :=
+  mkGoal [⟨[.int], .int⟩]
+    ([.qall pos neg [.int] (.lt (.bvar 0) (.app 0 (.cons (.bvar 0) .nil)))] ++
+      if negRoot then [.not 2] else [])
+    ([.bool] ++ if negRoot then [.bool] else []) [if negRoot then 3 else 2]
+
+/-- Both axioms: `∀x. q ⇒ x < f x` (one bound variable) and `(sk < f sk) ⇒ q`. -/
+theorem fAll_both : qInfo (fAll true true false) = some (3, 12, 4, 1) := by decide +kernel
+
+/-- Positive only: `∀x. q ⇒ x < f x`. -/
+theorem fAll_pos : qInfo (fAll true false false) = some (2, 8, 3, 1) := by decide +kernel
+
+/-- Negative only, under `¬`: `(sk < f sk) ⇒ q` with a Skolem constant, no bound variable. -/
+theorem fAll_neg : qInfo (fAll false true true) = some (2, 8, 3, 0) := by decide +kernel
+
+/-- No flags: the quantifier is a free atom. -/
+theorem fAll_none : qInfo (fAll false false false) = some (1, 3, 2, 0) := by decide +kernel
+
+/-- `∀ x, ∃ y, f y = x` (positive): a nested `Q(x)` with its own axioms. -/
+def fAllEx : Goal :=
+  mkGoal [⟨[.int], .int⟩]
+    [.qall true false [.int] (.qex [.int] (.eq .int (.app 0 (.cons (.bvar 1) .nil)) (.bvar 0)))]
+    [.bool] [2]
+
+theorem fAllEx_info : qInfo fAllEx = some (3, 14, 6, 2) := by decide +kernel
+
+/-- `∀ x y : U, x = y` and `a ≠ b`. -/
+def uAll : Goal :=
+  mkGoal [] [.qall true false [.usort 0, .usort 0] (.eq (.usort 0) (.bvar 0) (.bvar 1)),
+      .atom (.usort 0), .atom (.usort 0), .eq (.usort 0) 3 4, .not 5]
+    [.bool, .usort 0, .usort 0, .bool, .bool] [2, 6]
+
+theorem uAll_info : qInfo uAll = some (3, 12, 5, 2) := by decide +kernel
+
+/-- A quantifier binds at least one variable. -/
+theorem rejects_empty_binders :
+    encode (mkGoal [] [.qall true false [] (.gnd 0)] [.bool] [2]) = none := by decide +kernel
+
+/-- Bound variables are in range. -/
+theorem rejects_unbound_var :
+    encode (mkGoal [] [.qall true false [.int] (.le (.bvar 1) (.bvar 0))] [.bool] [2]) = none := by
+  decide +kernel
+
+/-- Binder sorts are declared by the goal. -/
+theorem rejects_undeclared_binder_sort :
+    encode (mkGoal [] [.qall true false [.usort 0] (.eq (.usort 0) (.bvar 0) (.bvar 0))]
+      [.bool] [2]) = none := by
   decide +kernel
 
 /-! ## 3. Axiom audit -/

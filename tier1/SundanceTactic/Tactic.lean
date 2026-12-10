@@ -94,20 +94,25 @@ def solveWorkCap : Nat := 1 <<< 26
 /-- Close `g` with `sundance`. -/
 def sundanceCore (g : MVarId) : MetaM Unit := do
   let g ← negateGoal g
+  let g ← obtainExists g
   g.withContext do
   let r ← reifyWithNatPreprocess g
   let some p := encode r.value
     | throwError "sundance: internal error: `encode` failed on the reified goal"
   let input := ByteArray.mk (encodeProbBytes p).toArray
+  let qNote : MessageData :=
+    if r.qAtoms.isEmpty then m!"" else
+      m!"\nquantified propositions outside the quantifier fragment, treated as atoms:\
+        {MessageData.joinSep (r.qAtoms.toList.take 3 |>.map indentExpr) m!""}"
   match ← solve input (SolveConfig.ofOptions (← getOptions) { workCap := solveWorkCap }) with
   | .sat model =>
     let base := m!"sundance: the hypotheses and the negated goal are satisfiable \
-      (in the fragment: {r.roots.length} hypotheses, {r.nodes.size} nodes)"
+      (in the fragment: {r.roots.length} hypotheses, {r.nodes.size} nodes){qNote}"
     if sundance.showModel.get (← getOptions) then
       if let some cm ← formatCountermodel r model then
         throwError "{base}\ncounterexample:\n{cm}"
     throwError base
-  | .unknown _ why => throwError "sundance: the solver gave up: {why}"
+  | .unknown _ why => throwError "sundance: the solver gave up: {why}{qNote}"
   | .unsat q cert =>
     let policy ← checkerPolicy (← getOptions) (q.size + cert.size)
     let (res, hpost) ← LeanQbe.Attest.runExec
@@ -119,6 +124,13 @@ def sundanceCore (g : MVarId) : MetaM Unit := do
     let (insE, obsE, sb, bs) := (parts.insE, parts.obsE, parts.inSbs[0]!, parts.inListTail)
     let_expr SizedBytes.mk lenE nE := sb.consumeMData
       | throwError "sundance: internal error: expected SizedBytes.mk, got{indentExpr sb}"
+    let natE? (e : Expr) : MetaM (Option Nat) := do
+      let e ← instantiateMVars e
+      return e.rawNatLit? <|> e.nat?
+    if let (some len, some n) := (← natE? lenE, ← natE? nE) then
+      unless checkProbPrefixNat p len n do
+        throwError "sundance: the certificate's problem does not extend the encoded goal \
+          (prefix check failed)"
     let h0 ← mkDecideProof (← mkLt (mkNatLit 0) (← mkAppM ``Array.size #[insE]))
     let hrc ← mkEqRefl (← mkAppM ``LeanQbe.T.Native.NativeObs.rc #[obsE])
     let hins := mkApp3 (mkConst ``Tier1.PostKit.sizedInputs_getElem_zero) sb bs h0

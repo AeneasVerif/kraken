@@ -206,14 +206,20 @@ example (α : Type) (a : α) (xs : List Int) (P : α → List Int → Prop) (_h 
     ([] : List Int).length = 0 := by
   sundance_reify; rename_i hn; exact hn rfl
 
--- Hypotheses whose terms have no fragment sort (here `Type 1`) become atoms; dependent
--- `∀` becomes an atom.
+-- Hypotheses whose terms have no fragment sort (here `Type 1`) become atoms; a first-order
+-- `∀` becomes a quantifier node.
 /--
 info: sorts=0 funs=0 roots=[2, 3, 4]
 0: Node.tt
 1: Node.ff
 2: Node.atom (Srt.bool)
-3: Node.atom (Srt.bool)
+3: Node.qall
+  true
+  false
+  [Srt.int]
+  (QTerm.le
+    (QTerm.bvar 0)
+    (QTerm.bvar 0))
 4: Node.not 2
 -/
 #guard_msgs in
@@ -463,3 +469,187 @@ run_meta do
                           type := ← mkForallFVars xs (mkApp2 (mkConst ``Goal.Holds) r.goal r.ctx)
                           value := ← mkLambdaFVars xs r.pf })
       logInfo m!"nodes={r.nodes.size} roots={r.roots.length} funs={r.numFuns} sorts={r.numSorts}"
+
+/-! ## Quantifiers (each `Eq.refl` node proof is checked by the kernel) -/
+
+-- Int arithmetic under a binder: `-`, unary `-`, `lit * t` with positive and negative literals, `+`, `<`.
+/--
+info: sorts=0 funs=1 roots=[2, 3]
+0: Node.tt
+1: Node.ff
+2: Node.qall
+  true
+  true
+  [Srt.int, Srt.int]
+  (QTerm.lt
+    (QTerm.app
+      0
+      (QArgs.cons
+        (QTerm.sub
+          (QTerm.bvar 0)
+          (QTerm.neg (QTerm.bvar 1)))
+        (QArgs.nil)))
+    (QTerm.add
+      (QTerm.mulLit 3 (QTerm.bvar 0))
+      (QTerm.mulLit (-2) (QTerm.bvar 1))))
+3: Node.not 2
+-/
+#guard_msgs in
+example (f : Int → Int) (h : ∀ x y : Int, f (x - -y) < 3 * x + -2 * y)
+    (hn : ¬ ∀ x y : Int, f (x - -y) < 3 * x + -2 * y) : False := by
+  sundance_reify; exact hn h
+
+-- `=` on `BitVec 8`, on a usort and on `Prop`, and `↔`, under binders.
+/--
+info: sorts=1 funs=3 roots=[4, 5]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bv 8)
+3: Node.atom (Srt.usort 0)
+4: Node.qall
+  true
+  true
+  [Srt.bv 8, Srt.usort 0]
+  (QTerm.and
+    (QTerm.eq
+      (Srt.bv 8)
+      (QTerm.app
+        0
+        (QArgs.cons
+          (QTerm.bvar 0)
+          (QArgs.nil)))
+      (QTerm.bvar 0))
+    (QTerm.and
+      (QTerm.eq
+        (Srt.usort 0)
+        (QTerm.app
+          1
+          (QArgs.cons
+            (QTerm.bvar 1)
+            (QArgs.nil)))
+        (QTerm.bvar 1))
+      (QTerm.and
+        (QTerm.eq
+          (Srt.bool)
+          (QTerm.app
+            2
+            (QArgs.cons
+              (QTerm.bvar 1)
+              (QArgs.nil)))
+          (QTerm.app
+            2
+            (QArgs.cons
+              (QTerm.app
+                1
+                (QArgs.cons
+                  (QTerm.bvar 1)
+                  (QArgs.nil)))
+              (QArgs.nil))))
+        (QTerm.iff
+          (QTerm.app
+            2
+            (QArgs.cons
+              (QTerm.bvar 1)
+              (QArgs.nil)))
+          (QTerm.app
+            2
+            (QArgs.cons
+              (QTerm.bvar 1)
+              (QArgs.nil)))))))
+5: Node.not 4
+-/
+#guard_msgs in
+example (α : Type) [Inhabited α] (g : α → α) (f : BitVec 8 → BitVec 8) (P : α → Prop)
+    (h : ∀ (b : BitVec 8) (a : α), f b = b ∧ g a = a ∧ (P a = P (g a)) ∧ (P a ↔ P a))
+    (hn : ¬ ∀ (b : BitVec 8) (a : α), f b = b ∧ g a = a ∧ (P a = P (g a)) ∧ (P a ↔ P a)) :
+    False := by
+  sundance_reify; exact hn h
+
+-- `Bool`, `Nat` and `Nonempty`-only binders (uninterpreted sorts with a witness atom each).
+/--
+info: sorts=3 funs=1 roots=[2, 6, 7]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bool)
+3: Node.atom (Srt.usort 0)
+4: Node.atom (Srt.usort 1)
+5: Node.atom (Srt.usort 2)
+6: Node.qall
+  true
+  true
+  [Srt.usort 0,
+   Srt.usort 1,
+   Srt.usort 2]
+  (QTerm.app
+    0
+    (QArgs.cons
+      (QTerm.bvar 0)
+      (QArgs.cons
+        (QTerm.bvar 1)
+        (QArgs.cons
+          (QTerm.bvar 2)
+          (QArgs.nil)))))
+7: Node.not 6
+-/
+#guard_msgs in
+example (β : Type) [Nonempty β] (P : Bool → Nat → β → Prop) (h : ∀ b n x, P b n x)
+    (hn : ¬ ∀ b n x, P b n x) : False := by
+  sundance_reify; exact hn h
+
+-- An eta-reduced `∃` and a nested `∀ ∃` with a closed `∀` inside (a ground node).
+/--
+info: sorts=0 funs=2 roots=[2, 4, 5]
+0: Node.tt
+1: Node.ff
+2: Node.qex
+  true
+  false
+  [Srt.int]
+  (QTerm.app
+    0
+    (QArgs.cons
+      (QTerm.bvar 0)
+      (QArgs.nil)))
+3: Node.qall
+  true
+  true
+  [Srt.int]
+  (QTerm.app
+    0
+    (QArgs.cons
+      (QTerm.bvar 0)
+      (QArgs.nil)))
+4: Node.qall
+  true
+  true
+  [Srt.int]
+  (QTerm.qex
+    [Srt.int]
+    (QTerm.and
+      (QTerm.app
+        1
+        (QArgs.cons
+          (QTerm.bvar 0)
+          (QArgs.cons
+            (QTerm.bvar 1)
+            (QArgs.nil))))
+      (QTerm.gnd 3)))
+5: Node.not 4
+-/
+#guard_msgs in
+example (Q : Int → Prop) (R : Int → Int → Prop) (h : Exists Q)
+    (h2 : ∀ x, ∃ y, R x y ∧ ∀ z : Int, Q z) (hn : ¬ ∀ x, ∃ y, R x y ∧ ∀ z : Int, Q z) :
+    False := by
+  sundance_reify; exact hn h2
+
+-- `t * lit` under a binder is outside the fragment: the quantifier is an atom.
+/--
+info: sorts=0 funs=1 roots=[2, 3]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bool)
+3: Node.not 2
+-/
+#guard_msgs in
+example (f : Int → Int) (h : ∀ x, f x = x * 2) (hn : ¬ ∀ x, f x = x * 2) : False := by
+  sundance_reify; exact hn h

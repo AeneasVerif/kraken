@@ -655,10 +655,27 @@ def withHypDecls {α : Type} (decls : Array (Name × Expr)) (k : Array Expr → 
       k acc
   loop 0 (Array.mkEmpty decls.size)
 
-/-- Preprocess `Nat` arithmetic in `g` (when `sundance.preprocessNat` is enabled) and reify via
-`reifyHyps`, returning a `Reified` bundle valid in `g`'s local context. -/
+/-- Whether some propositional hypothesis of `g` has a quantifier (a dependent `∀` or an `∃`)
+and mentions `Nat`. The `Nat` lifting rewrites ground occurrences only, so it would disconnect
+them from the same symbols under the quantifier. -/
+def hasQuantNatHyp (g : MVarId) : MetaM Bool := g.withContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasMVar || !(← isProp ty) then continue
+    let quant := (ty.find? fun e => match e with
+      | .forallE _ _ b _ => b.hasLooseBVars
+      | _ => e.isAppOfArity ``Exists 2).isSome
+    if quant && (ty.find? (·.isConstOf ``Nat)).isSome then return true
+  return false
+
+/-- Preprocess `Nat` arithmetic in `g` (when `sundance.preprocessNat` is enabled and no quantified
+hypothesis mentions `Nat`) and reify via `reifyHyps`, returning a `Reified` bundle valid in `g`'s
+local context. -/
 def reifyWithNatPreprocess (g : MVarId) : MetaM Reified := g.withContext do
   unless sundance.preprocessNat.get (← getOptions) do
+    return ← reifyHyps g
+  if ← hasQuantNatHyp g then
     return ← reifyHyps g
   let some (hyps, origFVars) ← preprocessNatHyps g
     | return ← reifyHyps g

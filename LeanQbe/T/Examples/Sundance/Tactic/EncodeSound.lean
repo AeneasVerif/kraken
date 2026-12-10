@@ -337,7 +337,7 @@ pool and whose sorts are declared. -/
 def SymOk (st : EncState) (m : Nat) (e : SymEntry) : Prop :=
   FnSig.DeclOk st.nU st.bvs e.sig ∧ ∃ off,
     e.symRec =
-      { self := UInt32.ofNat m, kind := .funSym,
+      { self := UInt32.ofNat m, kind := e.src.kind,
         arity := UInt32.ofNat e.sig.args.length,
         retSort := UInt32.ofNat (e.sig.ret.sid st.nU st.bvs),
         argPoolOff := UInt32.ofNat off } ∧
@@ -449,14 +449,40 @@ def castFun {R : Type} {U D : Nat → Type} {G G' : FunSig} (h : G = G')
 def dfltFun (c : Ctx) (G : FunSig) : FunVal Rat c.sorts.U (fun _ => PUnit) G.args G.ret :=
   FunVal.const _ (Value.defaultOf Rat _ _ c.sorts.dflt (fun _ => PUnit.unit) _)
 
+/-- The function of the bound-variable values `acc ++ [x₁, …]` given by `F`, curried over the
+sorts `ts`. -/
+def UTab.curryEnv (tab : UTab) {r : Srt} (F : List (SVal tab.U) → r.carrier tab.U) :
+    (ts : List Srt) → List (SVal tab.U) → FnSig.funCarrier tab.U ts r
+  | [], acc => F acc
+  | t :: ts, acc => fun x => tab.curryEnv F ts (acc ++ [⟨t, x⟩])
+
+/-- Truth value of the quantifier `(all, ss, b)` under the bound-variable values `env`. -/
+def Ctx.qProp (c : Ctx) (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm)
+    (env : List (SVal c.sorts.U)) : Prop :=
+  if all then c.sorts.qAll ss (fun e => b.eval c funs e .bool) env
+  else c.sorts.qEx ss (fun e => b.eval c funs e .bool) env
+
+/-- Witness values for the quantifier `(all, ss, b)` under `env`: values of the sorts `ss`
+falsifying (`∀`) or satisfying (`∃`) the body, if there are any. -/
+noncomputable def Ctx.qWit (c : Ctx) (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm)
+    (env : List (SVal c.sorts.U)) : List (SVal c.sorts.U) :=
+  have : Nonempty (List (SVal c.sorts.U)) := ⟨[]⟩
+  Classical.epsilon fun ys => ys.map (·.1) = ss ∧
+    (if all then ¬ b.eval c funs (env ++ ys) .bool else b.eval c funs (env ++ ys) .bool)
+
 /-- Value of a symbol standing for `src` at signature `sig`. -/
-def Ctx.srcVal (c : Ctx) : SymSrc → (sig : FnSig) → sig.Val c.sorts.U
+noncomputable def Ctx.srcVal (c : Ctx) : SymSrc → (sig : FnSig) → sig.Val c.sorts.U
   | .fn f, sig => c.funVal f sig
   | .atom k, ⟨[], s⟩ => c.get k s
   | .atom _, sig => FnSig.dfltFun c.sorts sig.args sig.ret
+  | .bvar, sig => FnSig.dfltFun c.sorts sig.args sig.ret
+  | .qf funs all ss b, ⟨ts, .bool⟩ => c.sorts.curryEnv (r := .bool) (c.qProp funs all ss b) ts []
+  | .qf _ _ _ _, sig => FnSig.dfltFun c.sorts sig.args sig.ret
+  | .sk funs all ss b i, ⟨ts, s⟩ =>
+    c.sorts.curryEnv (fun env => c.sorts.envGet (c.qWit funs all ss b env) i s) ts []
 
 /-- Interpretation of symbol `m`: the value in `c` of its table entry. -/
-def encSymVal (c : Ctx) (F : EncState) (m : Fin (dagToSig F.dag).funs.length) :
+noncomputable def encSymVal (c : Ctx) (F : EncState) (m : Fin (dagToSig F.dag).funs.length) :
     FunVal Rat c.sorts.U (fun _ => PUnit) ((dagToSig F.dag).funs.get m).args
       ((dagToSig F.dag).funs.get m).ret :=
   match F.syms[m.val]? with
@@ -467,7 +493,7 @@ def encSymVal (c : Ctx) (F : EncState) (m : Fin (dagToSig F.dag).funs.length) :
   | none => dfltFun c _
 
 /-- The model of the problem of final state `F` given by context `c`. -/
-def encModel (c : Ctx) (F : EncState) : Model (dagToSig F.dag) where
+noncomputable def encModel (c : Ctx) (F : EncState) : Model (dagToSig F.dag) where
   R := Rat
   realField := instRealFieldRat
   U := c.sorts.U
@@ -563,7 +589,8 @@ theorem ev_inline2 {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encMode
 theorem ev_symRef {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv)
     (ρ : VarEnv (encModel c F)) {k m : Nat} {e : SymEntry} {s : Srt}
     (hk : F.nodes[k]? = some (mkNodeRec .symRef .symRef m 0 s F.nU F.bvs))
-    (he : F.syms[m]? = some e) (hargs : e.sig.args = []) (hret : e.sig.ret = s) :
+    (he : F.syms[m]? = some e) (hargs : e.sig.args = []) (hret : e.sig.ret = s)
+    (hsrc : e.src.kind = .funSym) :
     evalDagNode F.dag (encModel c F) ρ k = evalSymApply (encModel c F) m [] := by
   obtain ⟨hdecl, off, hrec, -⟩ := hi.syms m e he
   have hm : m < 2 ^ 32 := by
@@ -574,7 +601,7 @@ theorem ev_symRef {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv)
     (sr := e.symRec) (resSort := s.toSmt) hk
     (NodeOp.ofUInt16?_toUInt16 .symRef) (resolveSort_rec hF hs)
     rfl rfl (by simp [dag_syms_getElem?, mkNodeRec, toNat_ofNat32 hm, he])
-    (by rw [hrec, hargs]; rfl) (by rw [hrec, hret]; rfl) (by rw [hrec]; rfl)
+    (by rw [hrec, hargs]; rfl) (by rw [hrec, hret]; rfl) (by rw [hrec]; simp only [hsrc]; rfl)
   rw [this]
   simp only [mkNodeRec, toNat_ofNat32 hm]
 
@@ -809,7 +836,7 @@ theorem addSym_spec {st st' : EncState} {src : SymSrc} {sig : FnSig} (hi : st.In
     cases h
     obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hi
     dsimp only at h1 h2 h3 h4 hdecl
-    let e0 : SymEntry := ⟨src, sig, ⟨UInt32.ofNat nsy, .funSym, UInt32.ofNat sig.args.length,
+    let e0 : SymEntry := ⟨src, sig, ⟨UInt32.ofNat nsy, src.kind, UInt32.ofNat sig.args.length,
       UInt32.ofNat (sig.ret.sid nU bvs), UInt32.ofNat np⟩⟩
     have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩
         ⟨e0 :: sy, nsy + 1, ns, nn,
@@ -1186,7 +1213,7 @@ theorem step_app0 {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k f : Nat}
       hs hc.1 h fun F hF hiF hsF _ hk _ ρ => ?_
     have he := getElem?_of_prefix hF.syms hr
     obtain ⟨hm, hG, hv⟩ := encModel_sym (c := c) hsF hiF he
-    rw [Ev, ev_symRef hsF hiF ρ hk he rfl rfl, evalSymApply_of _ hm hG _ hv (xs := .nil) rfl, hH]
+    rw [Ev, ev_symRef hsF hiF ρ hk he rfl rfl rfl, evalSymApply_of _ hm hG _ hv (xs := .nil) rfl, hH]
     rfl
 
 theorem step_app {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k f : Nat} {sig : FnSig}
@@ -1241,7 +1268,7 @@ theorem step_atom {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat} {
     rw [hs.inv.nSyms, ← EncState.size_syms] at hk
     have he := getElem?_of_prefix (l2.trans hF).syms hr
     obtain ⟨hm, hG, hv⟩ := encModel_sym (c := c) hsF hiF he
-    rw [Ev, ev_symRef hsF hiF ρ hk he rfl rfl, evalSymApply_of _ hm hG _ hv (xs := .nil) rfl]
+    rw [Ev, ev_symRef hsF hiF ρ hk he rfl rfl rfl, evalSymApply_of _ hm hG _ hv (xs := .nil) rfl]
     rfl
   · cases h
 
@@ -1292,6 +1319,9 @@ theorem encNode_spec {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat
     (hs : StInv g L st k) : ∀ {n : Node}, n.Holds c g.funs k → encNode g L st k n = some st' →
       Step c g L st st' k
   | .atom s, _, h => by
+    obtain ⟨hsk, h⟩ := ite_none_eq_some h
+    exact step_atom hs hsk h
+  | .qall _ _ _ _, _, h | .qex _ _ _ _, _, h => by
     obtain ⟨hsk, h⟩ := ite_none_eq_some h
     exact step_atom hs hsk h
   | .app f args, hH, h => by
@@ -1499,6 +1529,1618 @@ theorem start_spec (c : Ctx) {g : Goal} {mls : List Int} {st : EncState}
       exact e2
   · cases h
 
+/-! ## Quantifier bodies -/
+
+/-- Facts about the state `st` of the quantifier pass of a goal with `n` nodes. -/
+structure PInv (g : Goal) (L n : Nat) (st : EncState) : Prop where
+  inv : st.Inv
+  k2 : 2 ≤ n
+  size : Goal.nid L n ≤ st.nodes.size
+  nU : st.nU = g.nU
+  bvs : st.bvs = g.bvWidths
+  bvSrt : srtsBvOk g.bvWidths g.srts = true
+  funs : ∀ f sig, g.funs[f]? = some sig → ∃ r, st.syms[f]? = some (SymEntry.mk (.fn f) sig r)
+  funBv : ∀ sig ∈ g.funs, sig.bvOk g.bvWidths = true
+
+private theorem PInv.of_stInv {g : Goal} {L n : Nat} {st : EncState} (h : StInv g L st n)
+    (hbv : ∀ sig ∈ g.funs, sig.bvOk g.bvWidths = true) : PInv g L n st :=
+  ⟨h.inv, h.k2, Nat.le_of_eq h.size.symm, h.nU, h.bvs, h.bvSrt, h.funs, hbv⟩
+
+/-- The semantics of a quantifier node (`Node.Holds`). -/
+def QHolds (c : Ctx) (funs : List FnSig) (q : QItem) : Prop :=
+  c.get q.k .bool = c.qProp funs q.all q.ss q.b []
+
+private theorem quantNodes_holds {c : Ctx} {funs : List FnSig} :
+    ∀ {ns : List Node} {k : Nat}, NodesHold c funs k ns → ∀ q ∈ quantNodes k ns, QHolds c funs q
+  | [], _, _, _, hq => by simp [quantNodes] at hq
+  | nd :: ns, k, hH, q, hq => by
+    have ih := quantNodes_holds (ns := ns) (k := k + 1) hH.2 q
+    cases nd <;> simp only [quantNodes, withNat_eq, List.mem_cons] at hq
+    all_goals first
+      | exact ih hq
+      | (rcases hq with rfl | hq
+         · exact hH.1
+         · exact ih hq)
+
+/-- Node `x` is a true assertion in the final state `F`. -/
+def QAsserted (c : Ctx) (F : EncState) (x : Nat) : Prop :=
+  x < F.nodes.size ∧ ∃ P : Prop, P ∧ Ev c F (defaultVarEnv _) x .bool P
+
+private theorem QAsserted.evalBool {c : Ctx} {F : EncState} {x : Nat} (h : QAsserted c F x)
+    (hF : F.Small) :
+    evalBoolNode F.dag (encModel c F) (defaultVarEnv _) (UInt32.ofNat x) := by
+  obtain ⟨hlt, P, hP, hev⟩ := h
+  have hx : x < 2 ^ 32 := by have := hF.nodes; unfold sizeBound at this; omega
+  unfold evalBoolNode
+  rw [toNat_ofNat32 hx]
+  erw [hev]
+  exact hP
+
+/-! ## Quantifier semantics -/
+
+private theorem UTab.qAll_iff (tab : UTab) (P : List (SVal tab.U) → Prop) :
+    ∀ (ss : List Srt) (env : List (SVal tab.U)),
+      tab.qAll ss P env ↔ ∀ ys : List (SVal tab.U), ys.map (·.1) = ss → P (env ++ ys)
+  | [], env => by
+    simp only [UTab.qAll, List.map_eq_nil_iff]
+    exact ⟨fun h ys hys => by subst hys; simpa using h, fun h => by simpa using h [] rfl⟩
+  | s :: ss, env => by
+    simp only [UTab.qAll]
+    constructor
+    · intro h ys hys
+      rcases ys with _ | ⟨⟨s', x⟩, ys'⟩
+      · cases hys
+      · simp only [List.map_cons, List.cons.injEq] at hys
+        obtain ⟨rfl, hys⟩ := hys
+        have := (UTab.qAll_iff tab P ss _).mp (h x) ys' hys
+        simpa using this
+    · intro h x
+      refine (UTab.qAll_iff tab P ss _).mpr fun ys hys => ?_
+      have := h (⟨s, x⟩ :: ys) (by simp [hys])
+      simpa using this
+
+private theorem UTab.qEx_iff (tab : UTab) (P : List (SVal tab.U) → Prop) :
+    ∀ (ss : List Srt) (env : List (SVal tab.U)),
+      tab.qEx ss P env ↔ ∃ ys : List (SVal tab.U), ys.map (·.1) = ss ∧ P (env ++ ys)
+  | [], env => by
+    simp only [UTab.qEx, List.map_eq_nil_iff]
+    exact ⟨fun h => ⟨[], rfl, by simpa using h⟩, fun ⟨ys, hys, h⟩ => by subst hys; simpa using h⟩
+  | s :: ss, env => by
+    simp only [UTab.qEx]
+    constructor
+    · rintro ⟨x, h⟩
+      obtain ⟨ys, hys, h⟩ := (UTab.qEx_iff tab P ss _).mp h
+      exact ⟨⟨s, x⟩ :: ys, by simp [hys], by simpa using h⟩
+    · rintro ⟨ys, hys, h⟩
+      rcases ys with _ | ⟨⟨s', x⟩, ys'⟩
+      · cases hys
+      · simp only [List.map_cons, List.cons.injEq] at hys
+        obtain ⟨rfl, hys⟩ := hys
+        exact ⟨x, (UTab.qEx_iff tab P ss _).mpr ⟨ys', hys, by simpa using h⟩⟩
+
+/-- The values `w[i], w[i+1], …` at the sorts `rs` (the Skolem values of binders `i, …`). -/
+def UTab.qSkList (tab : UTab) (w : List (SVal tab.U)) : Nat → List Srt → List (SVal tab.U)
+  | _, [] => []
+  | i, s :: rs => ⟨s, tab.envGet w i s⟩ :: tab.qSkList w (i + 1) rs
+
+private theorem UTab.skList_eq (tab : UTab) (w : List (SVal tab.U)) :
+    ∀ (i : Nat) (rs : List Srt), (w.drop i).map (·.1) = rs → tab.qSkList w i rs = w.drop i
+  | i, [], h => by simp_all [UTab.qSkList]
+  | i, s :: rs, h => by
+    generalize hw : w.drop i = d at h
+    rcases d with _ | ⟨⟨s', x⟩, w'⟩
+    · cases h
+    · simp only [List.map_cons, List.cons.injEq] at h
+      obtain ⟨rfl, h⟩ := h
+      have hi : w[i]? = some ⟨s', x⟩ := by
+        rw [← List.head?_drop, hw]; rfl
+      have hd : w.drop (i + 1) = w' := by
+        rw [← List.drop_drop, hw]; rfl
+      simp only [UTab.qSkList, UTab.envGet, hi, ↓reduceDIte, List.cons.injEq, true_and]
+      rw [UTab.skList_eq tab w (i + 1) rs (by rw [hd]; exact h), hd]
+
+private theorem Ctx.qWit_spec (c : Ctx) (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm)
+    (env : List (SVal c.sorts.U))
+    (h : ∃ ys : List (SVal c.sorts.U), ys.map (·.1) = ss ∧
+      (if all then ¬ b.eval c funs (env ++ ys) .bool else b.eval c funs (env ++ ys) .bool)) :
+    (c.qWit funs all ss b env).map (·.1) = ss ∧
+      (if all then ¬ b.eval c funs (env ++ c.qWit funs all ss b env) .bool
+       else b.eval c funs (env ++ c.qWit funs all ss b env) .bool) :=
+  Classical.epsilon_spec (p := fun ys => ys.map (·.1) = ss ∧
+    (if all then ¬ b.eval c funs (env ++ ys) .bool else b.eval c funs (env ++ ys) .bool)) h
+
+/-- `∀`: the Skolem instance implies the quantifier. -/
+private theorem Ctx.qProp_of_sk (c : Ctx) (funs : List FnSig) (ss : List Srt) (b : QTerm)
+    (env : List (SVal c.sorts.U))
+    (h : b.eval c funs (env ++ c.sorts.qSkList (c.qWit funs true ss b env) 0 ss) .bool) :
+    c.qProp funs true ss b env := by
+  simp only [Ctx.qProp, ↓reduceIte]
+  refine Classical.byContradiction fun hn => ?_
+  rw [UTab.qAll_iff] at hn
+  have hex : ∃ ys : List (SVal c.sorts.U), ys.map (·.1) = ss ∧
+      (if true then ¬ b.eval c funs (env ++ ys) .bool else b.eval c funs (env ++ ys) .bool) := by
+    simp only [↓reduceIte]
+    exact Classical.byContradiction fun hne => hn fun ys hys =>
+      Classical.byContradiction fun hb => hne ⟨ys, hys, hb⟩
+  obtain ⟨hw, hb⟩ := c.qWit_spec funs true ss b env hex
+  rw [UTab.skList_eq _ _ 0 ss (by simpa using hw), List.drop_zero] at h
+  simp only [↓reduceIte] at hb
+  exact hb h
+
+/-- `∃`: the quantifier implies the Skolem instance. -/
+private theorem Ctx.sk_of_qProp (c : Ctx) (funs : List FnSig) (ss : List Srt) (b : QTerm)
+    (env : List (SVal c.sorts.U)) (h : c.qProp funs false ss b env) :
+    b.eval c funs (env ++ c.sorts.qSkList (c.qWit funs false ss b env) 0 ss) .bool := by
+  simp only [Ctx.qProp, Bool.false_eq_true, ↓reduceIte, UTab.qEx_iff] at h
+  obtain ⟨hw, hb⟩ := c.qWit_spec funs false ss b env (by simpa using h)
+  rw [UTab.skList_eq _ _ 0 ss (by simpa using hw), List.drop_zero]
+  simpa using hb
+
+/-- `∀`: the quantifier implies every instance. -/
+private theorem Ctx.inst_of_qProp (c : Ctx) (funs : List FnSig) (ss : List Srt) (b : QTerm)
+    (env ys : List (SVal c.sorts.U)) (hys : ys.map (·.1) = ss) (h : c.qProp funs true ss b env) :
+    b.eval c funs (env ++ ys) .bool := by
+  simp only [Ctx.qProp, ↓reduceIte, UTab.qAll_iff] at h
+  exact h ys hys
+
+/-- `∃`: every instance implies the quantifier. -/
+private theorem Ctx.qProp_of_inst (c : Ctx) (funs : List FnSig) (ss : List Srt) (b : QTerm)
+    (env ys : List (SVal c.sorts.U)) (hys : ys.map (·.1) = ss)
+    (h : b.eval c funs (env ++ ys) .bool) : c.qProp funs false ss b env := by
+  simp only [Ctx.qProp, Bool.false_eq_true, ↓reduceIte, UTab.qEx_iff]
+  exact ⟨ys, hys, h⟩
+
+/-! ## Bound-variable environments in the model -/
+
+/-- SMT values of the bound-variable values `env` at the sorts `ts`. -/
+def UTab.qUpEnv {R : Type} {D : Nat → Type} (tab : UTab) :
+    (ts : List Srt) → List (SVal tab.U) → ArgsVal R tab.U D (ts.map Srt.toSmt)
+  | [], _ => .nil
+  | t :: ts, env => .cons (t.up (tab.envGet env 0 t)) (tab.qUpEnv ts env.tail)
+
+private theorem UTab.upEnv_cons {R : Type} {D : Nat → Type} (tab : UTab) (t : Srt) (ts : List Srt)
+    (x : t.carrier tab.U) (env : List (SVal tab.U)) :
+    tab.qUpEnv (R := R) (D := D) (t :: ts) (⟨t, x⟩ :: env) = .cons (t.up x) (tab.qUpEnv ts env) := by
+  simp [UTab.qUpEnv, UTab.envGet]
+
+private theorem UTab.apply_curryEnv {R : Type} {D : Nat → Type} (tab : UTab) {r : Srt}
+    (F : List (SVal tab.U) → r.carrier tab.U) :
+    ∀ (ts : List Srt) (acc env : List (SVal tab.U)), env.map (·.1) = ts →
+      FunVal.apply (FnSig.up (R := R) (D := D) ts r (tab.curryEnv F ts acc)) (tab.qUpEnv ts env) =
+        r.up (F (acc ++ env))
+  | [], acc, env, h => by
+    simp only [List.map_eq_nil_iff] at h; subst h
+    simp [UTab.curryEnv, UTab.qUpEnv, FnSig.up, FunVal.apply]
+  | t :: ts, acc, env, h => by
+    rcases env with _ | ⟨⟨t', x⟩, env⟩
+    · cases h
+    · simp only [List.map_cons, List.cons.injEq] at h
+      obtain ⟨rfl, h⟩ := h
+      simp only [UTab.qUpEnv, FnSig.up, FunVal.apply, UTab.envGet, List.getElem?_cons_zero,
+        ↓reduceDIte, List.tail_cons, Srt.down_up, UTab.curryEnv]
+      rw [UTab.apply_curryEnv tab F ts _ env h]
+      simp
+
+/-- The bound-variable values `env` are the values of the nodes `venv` (with their sorts) under
+`ρ`. -/
+def QEnvRel (c : Ctx) (F : EncState) (ρ : VarEnv (encModel c F)) :
+    List (SVal c.sorts.U) → List (Nat × Srt) → Prop
+  | [], [] => True
+  | v :: env, p :: venv => (∃ x, v = ⟨p.2, x⟩ ∧ Ev c F ρ p.1 p.2 x) ∧ QEnvRel c F ρ env venv
+  | _, _ => False
+
+private theorem QEnvRel.sorts {c : Ctx} {F : EncState} {ρ : VarEnv (encModel c F)} :
+    ∀ {env : List (SVal c.sorts.U)} {venv : List (Nat × Srt)}, QEnvRel c F ρ env venv →
+      env.map (·.1) = venv.map (·.2)
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, ⟨⟨_, rfl, _⟩, h⟩ => by simp [QEnvRel.sorts h]
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+private theorem QEnvRel.get {c : Ctx} {F : EncState} {ρ : VarEnv (encModel c F)} :
+    ∀ {env : List (SVal c.sorts.U)} {venv : List (Nat × Srt)}, QEnvRel c F ρ env venv →
+      ∀ {i x : Nat} {s : Srt}, venv[i]? = some (x, s) → Ev c F ρ x s (c.sorts.envGet env i s)
+  | [], [], _, _, _, _, h => by simp at h
+  | v :: env, p :: venv, ⟨⟨y, hv, hy⟩, hr⟩, i, x, s, h => by
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+      subst h; subst hv
+      simpa [UTab.envGet] using hy
+    | succ i =>
+      simp only [List.getElem?_cons_succ] at h
+      have := QEnvRel.get hr h
+      simpa [UTab.envGet] using this
+  | [], _ :: _, h, _, _, _, _ | _ :: _, [], h, _, _, _, _ => h.elim
+
+private theorem QEnvRel.append {c : Ctx} {F : EncState} {ρ : VarEnv (encModel c F)} :
+    ∀ {env₁ env₂ : List (SVal c.sorts.U)} {venv₁ venv₂ : List (Nat × Srt)},
+      QEnvRel c F ρ env₁ venv₁ → QEnvRel c F ρ env₂ venv₂ →
+      QEnvRel c F ρ (env₁ ++ env₂) (venv₁ ++ venv₂)
+  | [], _, [], _, _, h₂ => h₂
+  | _ :: _, _, _ :: _, _, ⟨h, h₁⟩, h₂ => ⟨h, QEnvRel.append h₁ h₂⟩
+  | [], _, _ :: _, _, h, _ | _ :: _, _, [], _, h, _ => h.elim
+
+/-- The nodes `venv` evaluate to the arguments `qUpEnv` of the values `env`. -/
+private theorem QEnvRel.buildArgs {c : Ctx} {F : EncState} {ρ : VarEnv (encModel c F)} :
+    ∀ {env : List (SVal c.sorts.U)} {venv : List (Nat × Srt)}, QEnvRel c F ρ env venv →
+      buildArgsVal? ((venv.map (·.2)).map Srt.toSmt)
+        ((venv.map (·.1)).map fun x => evalDagNode F.dag (encModel c F) ρ x) =
+        some (c.sorts.qUpEnv (venv.map (·.2)) env)
+  | [], [], _ => rfl
+  | v :: env, (a, t) :: venv, ⟨⟨y, hv, hy⟩, hr⟩ => by
+    subst hv
+    exact (buildArgsVal?_cons hy (QEnvRel.buildArgs hr)).trans
+      (congrArg some (UTab.upEnv_cons (R := Rat) (D := fun _ => PUnit) c.sorts t _ y env).symm)
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+/-- Bind the variable symbols `ms` to the values `ys`. -/
+noncomputable def qBindVals (c : Ctx) (F : EncState) (ρ : VarEnv (encModel c F)) :
+    List Nat → List (SVal c.sorts.U) → VarEnv (encModel c F)
+  | m :: ms, ⟨s, y⟩ :: ys =>
+    qBindVals c F (ρ.update m s.toSmt (Srt.up (R := Rat) (D := fun _ => PUnit) s y)) ms ys
+  | _, _ => ρ
+
+private theorem bindVals_notMem {c : Ctx} {F : EncState} {m : Nat} {σ : SmtSort} :
+    ∀ (ρ : VarEnv (encModel c F)) (ms : List Nat) (ys : List (SVal c.sorts.U)), m ∉ ms →
+      qBindVals c F ρ ms ys m σ = ρ m σ
+  | _, [], _, _ => by simp [qBindVals]
+  | _, _ :: _, [], _ => by simp [qBindVals]
+  | ρ, m' :: ms, ⟨s, y⟩ :: ys, h => by
+    simp only [List.mem_cons, not_or] at h
+    simp only [qBindVals]
+    rw [bindVals_notMem _ ms ys h.2]
+    simp [VarEnv.update, h.1]
+
+private theorem bindVals_get {c : Ctx} {F : EncState} :
+    ∀ (ρ : VarEnv (encModel c F)) (ms : List Nat) (ys : List (SVal c.sorts.U)), ms.Nodup →
+      ∀ {i m : Nat} {s : Srt} {y : s.carrier c.sorts.U}, ms[i]? = some m → ys[i]? = some ⟨s, y⟩ →
+      qBindVals c F ρ ms ys m s.toSmt = Srt.up (R := Rat) (D := fun _ => PUnit) s y
+  | _, [], _, _, _, _, _, _, h, _ => by simp at h
+  | _, _ :: _, [], _, _, _, _, _, _, h => by simp at h
+  | ρ, m' :: ms, ⟨s', y'⟩ :: ys, hnd, i, m, s, y, hm, hy => by
+    rw [List.nodup_cons] at hnd
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hm hy
+      subst hm
+      cases hy
+      simp only [qBindVals]
+      rw [bindVals_notMem _ ms ys hnd.1]
+      simp [VarEnv.update]
+      rfl
+    | succ i =>
+      simp only [List.getElem?_cons_succ] at hm hy
+      exact bindVals_get _ ms ys hnd.2 hm hy
+
+private theorem Srt.up_down {R : Type} {U D : Nat → Type} (s : Srt) (x : Value R U D s.toSmt) :
+    Srt.up (R := R) (D := D) s (Srt.down s x) = x := by
+  cases s <;> rfl
+
+/-- `∀` over the variable symbols `ms` of sorts `ss` is `∀` over sorted value lists. -/
+private theorem evalForall_iff {c : Ctx} {F : EncState} (B : VarEnv (encModel c F) → Prop) :
+    ∀ (ms : List Nat) (ss : List Srt) (ρ : VarEnv (encModel c F)), ms.length = ss.length →
+      (evalForall (encModel c F) ((ms.zip ss).map fun p => (p.1, p.2.toSmt)) B ρ ↔
+        ∀ ys : List (SVal c.sorts.U), ys.map (·.1) = ss → B (qBindVals c F ρ ms ys))
+  | [], [], ρ, _ => by
+    simp only [List.zip_nil_left, evalForall, List.map_eq_nil_iff]
+    constructor
+    · intro h ys hys; subst hys
+      exact h .nil
+    · intro h args; cases args
+      exact h [] rfl
+  | m :: ms, s :: ss, ρ, hl => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    simp only [List.zip_cons_cons, List.map_cons]
+    constructor
+    · intro h ys hys
+      rcases ys with _ | ⟨⟨s', y⟩, ys⟩
+      · cases hys
+      · simp only [List.map_cons, List.cons.injEq] at hys
+        obtain ⟨rfl, hys⟩ := hys
+        simp only [qBindVals]
+        exact (evalForall_iff B ms ss _ hl).mp
+          (fun args => (h (.cons (Srt.up (R := Rat) (D := fun _ => PUnit) s' y) args) :)) ys hys
+    · intro h args
+      cases args with
+      | cons x xs =>
+        have := (evalForall_iff B ms ss (ρ.update m s.toSmt x) hl).mpr (fun ys hys => by
+          have := h (⟨s, Srt.down s x⟩ :: ys) (by simp [hys])
+          have hx : Srt.up (R := Rat) (D := fun _ => PUnit) s (Srt.down s x) = x := Srt.up_down s x
+          simp only [qBindVals] at this
+          rw [← hx]
+          exact this)
+        exact this xs
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp at h
+
+/-! ## Bound-variable and `forall` nodes -/
+
+private theorem Seg.append_split {α : Type} {pool : Array α} :
+    ∀ {off : Nat} (l₁ l₂ : List α), Seg pool off (l₁ ++ l₂) →
+      Seg pool off l₁ ∧ Seg pool (off + l₁.length) l₂
+  | _, [], _, h => ⟨trivial, by simpa using h⟩
+  | _, _ :: l₁, l₂, ⟨h1, h2⟩ => by
+    obtain ⟨a, b⟩ := Seg.append_split l₁ l₂ h2
+    exact ⟨⟨h1, a⟩, by simpa [Nat.add_assoc, Nat.add_comm 1] using b⟩
+
+/-- Node `x` of `F` is a reference to the bound-variable symbol `m` of sort `s`. -/
+def QVarNode (F : EncState) (x m : Nat) (s : Srt) : Prop :=
+  F.nodes[x]? = some (mkNodeRec .symRef .symRef m 0 s F.nU F.bvs) ∧
+    ∃ r, F.syms[m]? = some ⟨.bvar, ⟨[], s⟩, r⟩
+
+private theorem ev_varRef {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv)
+    (ρ : VarEnv (encModel c F)) {x m : Nat} {s : Srt} (h : QVarNode F x m s) :
+    evalDagNode F.dag (encModel c F) ρ x = some ⟨s.toSmt, ρ m s.toSmt⟩ := by
+  obtain ⟨hk, r, he⟩ := h
+  obtain ⟨hdecl, off, hrec, -⟩ := hi.syms m _ he
+  have hm : m < 2 ^ 32 := by
+    have := lt_of_getElem? he; have := hF.syms; unfold sizeBound at this; omega
+  have hs : Srt.DeclOk F.nU F.bvs s := FnSig.declOk_ret hdecl
+  have hsym : F.dag.syms[m]? = some r := by
+    simp [dag_syms_getElem?, he]
+  dsimp only at hrec
+  conv => lhs; unfold evalDagNode
+  simp only [EncState.dag] at hk hsym ⊢
+  simp only [hk, mkNodeRec, NodeOp.ofUInt16?_toUInt16, toNat_ofNat32 (Srt.sid_lt hs hF.tab),
+    resolveSort_mkSorts hs hF.tab, toNat_ofNat32 hm, hsym, hrec]
+  simp only [SymSrc.kind, List.length_nil]
+  simp only [show (NodeOp.symRef != NodeOp.symRef) = false by decide,
+    show (UInt32.ofNat 0 != (0 : UInt32)) = false by decide, Bool.or_false,
+    Bool.false_eq_true, ↓reduceIte, bne_self_eq_false,
+    show (SymKind.varSym == SymKind.varSym) = true by decide]
+
+/-- The bound-variable nodes `xs` (symbols `ms`, sorts `ss`) decode from their pool segment. -/
+private theorem decodeBinderVars_vars {F : EncState} (hF : F.Small) (hi : F.Inv) :
+    ∀ (xs ms : List Nat) (ss : List Srt) (off : Nat),
+      xs.length = ms.length → ms.length = ss.length →
+      (∀ (i x m : Nat) (s : Srt), xs[i]? = some x → ms[i]? = some m → ss[i]? = some s → QVarNode F x m s) →
+      Seg F.pool off (xs.map UInt32.ofNat) →
+      decodeBinderVars F.dag off xs.length = some ((ms.zip ss).map fun p => (p.1, p.2.toSmt))
+  | [], [], [], _, _, _, _, _ => rfl
+  | x :: xs, m :: ms, s :: ss, off, h1, h2, hv, ⟨hp, hseg⟩ => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at h1 h2
+    obtain ⟨hk, r, he⟩ := hv 0 x m s rfl rfl rfl
+    obtain ⟨hdecl, off', hrec, -⟩ := hi.syms m _ he
+    dsimp only at hrec
+    have hm : m < 2 ^ 32 := by
+      have := lt_of_getElem? he; have := hF.syms; unfold sizeBound at this; omega
+    have hx : x < 2 ^ 32 := node_lt32 hF hk
+    have hs : Srt.DeclOk F.nU F.bvs s := FnSig.declOk_ret hdecl
+    have ih := decodeBinderVars_vars hF hi xs ms ss (off + 1) h1 h2
+      (fun i x m s hx hm hs => hv (i + 1) x m s hx hm hs) hseg
+    have hsym : F.dag.syms[m]? = some r := by
+      simp [dag_syms_getElem?, he]
+    have hp' : F.dag.pool[off]? = some (UInt32.ofNat x) := hp
+    have hk' : F.dag.nodes[x]? = some (mkNodeRec .symRef .symRef m 0 s F.nU F.bvs) := hk
+    have hsorts : F.dag.sorts = mkSorts F.nU F.bvs := rfl
+    rw [List.length_cons, decodeBinderVars]
+    simp only [hp', Option.bind_eq_bind, Option.bind_some, toNat_ofNat32 hx, hk', mkNodeRec,
+      NodeOp.ofUInt16?_toUInt16, toNat_ofNat32 hm, hsym, hrec, hsorts,
+      toNat_ofNat32 (Srt.sid_lt hs hF.tab), resolveSort_mkSorts hs hF.tab, ih]
+    simp only [SymSrc.kind, List.length_nil]
+    simp only [show (ArityCode.symRef != ArityCode.symRef) = false by decide,
+      show (some NodeOp.symRef != some NodeOp.symRef) = false by decide,
+      show (SymKind.varSym != SymKind.varSym) = false by decide]
+    simp
+  | [], _ :: _, _, _, h, _, _, _ | _ :: _, [], _, _, h, _, _, _ => by simp at h
+  | _, [], _ :: _, _, _, h, _, _ | _, _ :: _, [], _, _, h, _, _ => by simp at h
+
+/-- Unfolding of `evalDagNode` on a `forall` node over the bound-variable nodes `xs`. -/
+private theorem ev_forall {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv)
+    (ρ : VarEnv (encModel c F)) {k off b : Nat} {xs ms : List Nat} {ss : List Srt}
+    (hk : F.nodes[k]? = some (mkNodeRec .forallOp .pooled off (xs ++ [b]).length .bool F.nU F.bvs))
+    (hseg : Seg F.pool off ((xs ++ [b]).map UInt32.ofNat)) (hne : xs ≠ []) (hb : b < k)
+    (h1 : xs.length = ms.length) (h2 : ms.length = ss.length)
+    (hv : ∀ (i x m : Nat) (s : Srt), xs[i]? = some x → ms[i]? = some m → ss[i]? = some s → QVarNode F x m s)
+    :
+    evalDagNode F.dag (encModel c F) ρ k = some ⟨.bool, evalForall (encModel c F)
+      ((ms.zip ss).map fun p => (p.1, p.2.toSmt))
+      (fun ρ' => ∃ p : Prop, evalDagNode F.dag (encModel c F) ρ' b = some ⟨.bool, p⟩ ∧ p) ρ⟩ := by
+  have hk32 := node_lt32 hF hk
+  have hb' := hseg.bound
+  simp only [List.map_append, List.map_cons, List.map_nil, List.length_append, List.length_map,
+    List.length_cons, List.length_nil] at hb'
+  rcases hb' with hb' | hb'
+  · simp at hb'
+  have hp := hF.pool
+  unfold sizeBound at hp
+  have hlen : (xs ++ [b]).length = xs.length + 1 := by simp
+  have hx0 : 1 ≤ xs.length := by
+    cases xs with
+    | nil => exact absurd rfl hne
+    | cons => simp
+  rw [List.map_append] at hseg
+  obtain ⟨hsegx, hsegb⟩ := Seg.append_split _ _ hseg
+  simp only [List.map_cons, List.map_nil, List.length_map] at hsegb
+  have hbody : F.pool[off + xs.length]? = some (UInt32.ofNat b) := hsegb.1
+  have hb32 : b < 2 ^ 32 := by omega
+  have hdec := decodeBinderVars_vars hF hi xs ms ss off h1 h2 hv hsegx
+  have hk' : F.dag.nodes[k]? =
+      some (mkNodeRec .forallOp .pooled off (xs ++ [b]).length .bool F.nU F.bvs) := hk
+  have hpool : F.dag.pool = F.pool := rfl
+  have hsorts : F.dag.sorts = mkSorts F.nU F.bvs := rfl
+  have hbool := declOk_bool F.nU F.bvs
+  conv => lhs; unfold evalDagNode
+  simp only [hk', mkNodeRec, NodeOp.ofUInt16?_toUInt16, hsorts,
+    toNat_ofNat32 (Srt.sid_lt hbool hF.tab), resolveSort_mkSorts hbool hF.tab,
+    toNat_ofNat32 (show off < 2 ^ 32 by omega), hlen,
+    toNat_ofNat32 (show xs.length + 1 < 2 ^ 32 by omega), hpool]
+  have e1 : off + (xs.length + 1) ≤ F.pool.size := by omega
+  have e2 : 2 ≤ xs.length + 1 := by omega
+  simp only [e1, e2, ↓reduceIte, Nat.add_sub_cancel, hbody, Option.getD_some, toNat_ofNat32 hb32,
+    hb, ↓reduceDIte, hdec]
+  have hb2 : (Srt.bool.toSmt == SmtSort.bool) = true := beq_self_eq_true _
+  simp only [hb2, ↓reduceIte, Option.some.injEq, Sigma.mk.injEq, heq_eq_eq, true_and]
+  congr 1
+  funext ρ'
+  apply propext
+  rcases evalDagNode F.dag (encModel c F) ρ' b with _ | ⟨σ, v⟩
+  · simp
+  · cases σ <;> simp
+    exact ⟨fun h => ⟨v, Iff.rfl, h⟩, fun ⟨_, hp, h⟩ => hp.mpr h⟩
+
+/-! ## Encoder steps of the quantifier pass -/
+
+theorem qPushPooled_spec {st st' : EncState} {op : NodeOp} {ids : List Nat} {s : Srt}
+    (hi : st.Inv) (h : st.pushPooled op ids s = some st') :
+    st'.Inv ∧ st.Le st' ∧ st'.syms = st.syms ∧
+      st'.nodes[st.nodes.size]? =
+        some (mkNodeRec op .pooled st.pool.size ids.length s st.nU st.bvs) ∧
+      Seg st'.pool st.pool.size (ids.map UInt32.ofNat) ∧
+      st'.nodes.size = st.nodes.size + 1 ∧ st'.nU = st.nU ∧ st'.bvs = st.bvs := by
+  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ := st
+  simp only [EncState.pushPooled, withNat_eq] at h
+  split at h
+  · rename_i hb
+    obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hi
+    dsimp only at h1 h2 h3 h4
+    let st1 : EncState := ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) po,
+      np + ids.length, li, nl, nU, bvs, mls, mi⟩
+    have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ st1 :=
+      ⟨List.prefix_refl _, List.prefix_refl _, prefix_foldl_cons _ ids po,
+        List.prefix_refl _, rfl, rfl⟩
+    have hi1 : st1.Inv :=
+      ⟨fun m e he => (hsy m e he).mono hle, hin, h1, h2,
+        by dsimp only [st1]; rw [length_foldl_cons]; omega, h4, b1, b2, hb, b4⟩
+    obtain ⟨i2, l2, hs2, hn2, hsz2, -, hu2, hbv2, -, -⟩ := push_spec hi1 h
+    refine ⟨i2, hle.trans l2, hs2, ?_, ?_, hsz2, hu2, hbv2⟩
+    · rw [EncState.size_pool]; dsimp only; rw [← h3]; exact hn2
+    · rw [EncState.size_pool]; dsimp only
+      exact Seg.mono l2.pool (seg_foldl_cons UInt32.ofNat ids po)
+  · cases h
+
+/-- Node `x` of every final state extending `st` evaluates to symbol `m` applied to `ids`. -/
+def QAppNode (st : EncState) (x m : Nat) (ids : List Nat) (s : Srt) : Prop :=
+  ∀ (c : Ctx) (F : EncState), st.Le F → F.Inv → F.Small → ∀ e, F.syms[m]? = some e →
+    e.src.kind = .funSym → e.sig.args.length = ids.length → e.sig.ret = s →
+    ∀ ρ, evalDagNode F.dag (encModel c F) ρ x =
+      evalSymApply (encModel c F) m (ids.map fun y => evalDagNode F.dag (encModel c F) ρ y)
+
+private theorem pushSymApp_spec {st st' : EncState} {m : Nat} {ids : List Nat} {s : Srt} (hi : st.Inv)
+    (hids : ∀ y ∈ ids, y < st.nodes.size) (hs : Srt.DeclOk st.nU st.bvs s) (hm : m < 2 ^ 32)
+    (h : st.pushSymApp m ids s = some st') :
+    st'.Inv ∧ st.Le st' ∧ st'.syms = st.syms ∧ st'.nodes.size = st.nodes.size + 1 ∧
+      st'.nU = st.nU ∧ st'.bvs = st.bvs ∧ QAppNode st' st.nodes.size m ids s := by
+  cases ids with
+  | nil =>
+    obtain ⟨i1, l, hsy, hnode, hsz, -, hu, hbv, -, -⟩ := push_spec hi h
+    refine ⟨i1, l, hsy, hsz, hu, hbv, fun c F hF hiF hsF e he hk hl hr ρ => ?_⟩
+    have hk' : F.nodes[st.nodes.size]? = some (mkNodeRec .symRef .symRef m 0 s F.nU F.bvs) := by
+      rw [← (l.trans hF).nU, ← (l.trans hF).bvs]; exact getElem?_of_prefix hF.nodes hnode
+    rw [ev_symRef hsF hiF ρ hk' he (List.eq_nil_of_length_eq_zero hl) hr hk]
+    rfl
+  | cons y ys =>
+    obtain ⟨i1, l, hsy, hnode, hseg, hsz, hu, hbv, -, -⟩ := pushApp_spec hi h
+    refine ⟨i1, l, hsy, hsz, hu, hbv, fun c F hF hiF hsF e he hk hl hr ρ => ?_⟩
+    have hle := l.trans hF
+    have hk' : F.nodes[st.nodes.size]? = some (mkNodeRec .symApp .symApp st.pool.size
+        ((y :: ys).length + 1) s F.nU F.bvs) := by
+      rw [← hle.nU, ← hle.bvs]; exact getElem?_of_prefix hF.nodes hnode
+    rw [ev_symApp hsF ρ hk' (Seg.mono hF.pool hseg) hids (by rw [← hle.nU, ← hle.bvs]; exact hs) hm]
+
+/-- The bound-variable nodes `venv` (with sorts) of `st` refer to the symbols `ms`. -/
+def QVarList (st : EncState) (venv : List (Nat × Srt)) (ms : List Nat) : Prop :=
+  venv.length = ms.length ∧
+    ∀ (i : Nat) (p : Nat × Srt) (m : Nat), venv[i]? = some p → ms[i]? = some m →
+      QVarNode st p.1 m p.2
+
+private theorem QVarNode.mono {st st' : EncState} {x m : Nat} {s : Srt} (h : QVarNode st x m s)
+    (hl : st.Le st') : QVarNode st' x m s := by
+  obtain ⟨hk, r, he⟩ := h
+  exact ⟨by rw [← hl.nU, ← hl.bvs]; exact getElem?_of_prefix hl.nodes hk, r,
+    getElem?_of_prefix hl.syms he⟩
+
+private theorem QVarList.mono {st st' : EncState} {venv : List (Nat × Srt)} {ms : List Nat}
+    (h : QVarList st venv ms) (hl : st.Le st') : QVarList st' venv ms :=
+  ⟨h.1, fun i p m hp hm => (h.2 i p m hp hm).mono hl⟩
+
+private theorem QVarList.append {st : EncState} {v₁ v₂ : List (Nat × Srt)} {m₁ m₂ : List Nat}
+    (h₁ : QVarList st v₁ m₁) (h₂ : QVarList st v₂ m₂) : QVarList st (v₁ ++ v₂) (m₁ ++ m₂) := by
+  refine ⟨by simp [h₁.1, h₂.1], fun i p m hp hm => ?_⟩
+  rcases Nat.lt_or_ge i v₁.length with hi | hi
+  · rw [List.getElem?_append_left hi] at hp
+    rw [List.getElem?_append_left (by rw [← h₁.1]; exact hi)] at hm
+    exact h₁.2 i p m hp hm
+  · rw [List.getElem?_append_right hi] at hp
+    rw [List.getElem?_append_right (by rw [← h₁.1]; exact hi), ← h₁.1] at hm
+    exact h₂.2 _ p m hp hm
+
+/-- Under `ρ` bound at the symbols `ms` to sorted values `ys`, the variable nodes evaluate to
+`ys`. -/
+private theorem QVarList.envRel {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv)
+    (ρ : VarEnv (encModel c F)) {venv : List (Nat × Srt)} {ms : List Nat}
+    (h : QVarList F venv ms) (hnd : ms.Nodup) {ys : List (SVal c.sorts.U)}
+    (hys : ys.map (·.1) = venv.map (·.2)) :
+    QEnvRel c F (qBindVals c F ρ ms ys) ys venv := by
+  suffices ∀ (j : Nat) (ys' : List (SVal c.sorts.U)) (venv' : List (Nat × Srt)),
+      ys.drop j = ys' → venv.drop j = venv' →
+      QEnvRel c F (qBindVals c F ρ ms ys) ys' venv' by
+    simpa using this 0 ys venv rfl rfl
+  intro j ys' venv' hy hv
+  induction ys' generalizing j venv' with
+  | nil =>
+    cases venv' with
+    | nil => trivial
+    | cons p venv' =>
+      have : (ys.map (·.1)).length = (venv.map (·.2)).length := by rw [hys]
+      simp only [List.length_map] at this
+      have h1 := congrArg List.length hy; have h2 := congrArg List.length hv
+      simp at h1 h2; omega
+  | cons y ys' ih =>
+    cases venv' with
+    | nil =>
+      have : (ys.map (·.1)).length = (venv.map (·.2)).length := by rw [hys]
+      simp only [List.length_map] at this
+      have h1 := congrArg List.length hy; have h2 := congrArg List.length hv
+      simp at h1 h2; omega
+    | cons p venv' =>
+      have hyj : ys[j]? = some y := by rw [← List.head?_drop, hy]; rfl
+      have hpj : venv[j]? = some p := by rw [← List.head?_drop, hv]; rfl
+      have hsrt : y.1 = p.2 := by
+        have := congrArg (·[j]?) hys
+        simp only [List.getElem?_map, hyj, hpj, Option.map_some, Option.some.injEq] at this
+        exact this
+      obtain ⟨m, hm⟩ : ∃ m, ms[j]? = some m := by
+        have hl : j < ms.length := by rw [← h.1]; exact (List.getElem?_eq_some_iff.mp hpj).1
+        exact ⟨ms[j], List.getElem?_eq_getElem hl⟩
+      obtain ⟨s', v⟩ := y
+      obtain ⟨x, s⟩ := p
+      dsimp only at hsrt
+      subst hsrt
+      refine ⟨⟨v, rfl, ?_⟩, ih (j + 1) venv' ?_ ?_⟩
+      · rw [Ev, ev_varRef hF hi _ (h.2 j _ m hpj hm), bindVals_get ρ ms ys hnd hm hyj]
+        rfl
+      · rw [← List.drop_drop, hy]; rfl
+      · rw [← List.drop_drop, hv]; rfl
+
+private theorem foldr_need_le {nU : Nat} : ∀ (l : List Srt) (r : Nat), r ≤ nU → (∀ s ∈ l, s.need ≤ nU) →
+    l.foldr (fun s n => max s.need n) r ≤ nU
+  | [], _, h, _ => h
+  | s :: l, r, h, hl => by
+    simp only [List.foldr_cons]
+    have := foldr_need_le l r h (fun t ht => hl t (List.mem_cons_of_mem _ ht))
+    have := hl s (List.mem_cons_self ..)
+    omega
+
+theorem FnSig.declOk_of {nU : Nat} {bvs : List Nat} {ts : List Srt} {r : Srt}
+    (hts : ∀ t ∈ ts, Srt.DeclOk nU bvs t) (hr : Srt.DeclOk nU bvs r) :
+    FnSig.DeclOk nU bvs ⟨ts, r⟩ :=
+  ⟨foldr_need_le ts _ hr.1 fun t ht => (hts t ht).1, by
+    simp only [FnSig.bvOk, Bool.and_eq_true, List.all_eq_true]
+    exact ⟨hr.2, fun t ht => (hts t ht).2⟩⟩
+
+private theorem addVars_spec : ∀ (ss : List Srt) (st st' : EncState) (vs : List (Nat × Srt)),
+    st.Inv → (∀ s ∈ ss, Srt.DeclOk st.nU st.bvs s) → st.addVars ss = some (st', vs) →
+    st'.Inv ∧ st.Le st' ∧ vs.map (·.2) = ss ∧ (∀ p ∈ vs, p.1 < st'.nodes.size) ∧
+      ∃ ms, QVarList st' vs ms ∧ ms.Nodup ∧ ∀ m ∈ ms, st.syms.size ≤ m ∧ m < st'.syms.size
+  | [], st, st', vs, hi, _, h => by
+    simp only [EncState.addVars, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨hi, .refl _, rfl, by simp, [], ⟨rfl, by simp⟩, List.nodup_nil, by simp⟩
+  | s :: ss, st, st', vs, hi, hd, h => by
+    simp only [EncState.addVars] at h
+    split at h
+    · rename_i st₁ h₁
+      split at h
+      · rename_i st₂ h₂
+        split at h
+        · rename_i st₃ vs₃ h₃
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          have hds := hd s (List.mem_cons_self ..)
+          obtain ⟨i1, l1, hn1, hu1, hb1, -, -, hsz1, r, hr⟩ :=
+            addSym_spec hi (FnSig.declOk_of (by simp) hds) h₁
+          obtain ⟨i2, l2, hsy2, hnode2, hsz2, -, hu2, hb2, -, -⟩ := push_spec i1 h₂
+          obtain ⟨i3, l3, hv3, hx3, ms, hvl, hnd, hms⟩ := addVars_spec ss st₂ st₃ vs₃ i2
+            (fun t ht => by rw [hu2, hu1, hb2, hb1]; exact hd t (List.mem_cons_of_mem _ ht)) h₃
+          have hns : st.nSyms = st.syms.size := by rw [hi.nSyms, EncState.size_syms]
+          have hnn : st₁.nNodes = st.nodes.size := by rw [i1.nNodes, ← EncState.size_nodes, hn1]
+          have hle := l1.trans (l2.trans l3)
+          refine ⟨i3, hle, by simp [hv3], ?_, st.syms.size :: ms, ⟨by simp [hvl.1], ?_⟩, ?_, ?_⟩
+          · intro p hp
+            rcases List.mem_cons.mp hp with rfl | hp
+            · have := size_le l3.nodes; dsimp only; rw [hnn]; rw [hn1] at hsz2; omega
+            · exact hx3 p hp
+          · intro i p m hp hm
+            cases i with
+            | zero =>
+              simp only [List.getElem?_cons_zero, Option.some.injEq] at hp hm
+              subst hp hm
+              refine QVarNode.mono ⟨?_, r, ?_⟩ l3
+              · rw [hnn, hu2, hu1, hb2, hb1, ← hns, ← hn1]; exact hnode2
+              · rw [hsy2]; exact hr
+            | succ i =>
+              simp only [List.getElem?_cons_succ] at hp hm
+              exact hvl.2 i p m hp hm
+          · refine List.nodup_cons.mpr ⟨fun hm => ?_, hnd⟩
+            have := (hms _ hm).1
+            rw [hsy2, hsz1] at this
+            omega
+          · intro m hm
+            rcases List.mem_cons.mp hm with rfl | hm
+            · have := size_le l3.syms; rw [hsy2, hsz1] at this; omega
+            · have := hms m hm; rw [hsy2, hsz1] at this; omega
+        · cases h
+      · cases h
+    · cases h
+
+private theorem QAppNode.mono {st st' : EncState} {x m : Nat} {ids : List Nat} {s : Srt}
+    (h : QAppNode st x m ids s) (hl : st.Le st') : QAppNode st' x m ids s :=
+  fun c F hF => h c F (hl.trans hF)
+
+/-- Value of an application node of a symbol standing for `src`. -/
+private theorem ev_app {c : Ctx} {st F : EncState} (hF : F.Small) (hi : F.Inv) (hle : st.Le F)
+    {x m : Nat} {ids : List Nat} {ts : List Srt} {s : Srt} {src : SymSrc} {r : SymRec}
+    (happ : QAppNode st x m ids s) (he : F.syms[m]? = some ⟨src, ⟨ts, s⟩, r⟩)
+    (hk : src.kind = .funSym) (hl : ts.length = ids.length) (ρ : VarEnv (encModel c F))
+    {X : (encModel c F).Args (ts.map Srt.toSmt)}
+    (hx : buildArgsVal? (ts.map Srt.toSmt)
+      (ids.map fun y => evalDagNode F.dag (encModel c F) ρ y) = some X) :
+    evalDagNode F.dag (encModel c F) ρ x =
+      some ⟨s.toSmt, FunVal.apply (FnSig.up ts s (c.srcVal src ⟨ts, s⟩)) X⟩ := by
+  rw [happ c F hle hi hF _ he hk hl rfl ρ]
+  obtain ⟨hm, hG, hv⟩ := encModel_sym (c := c) hF hi he
+  exact evalSymApply_of _ hm hG _ hv hx
+
+private theorem addSkolems_spec (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm)
+    (ts : List Srt) (xs : List Nat) (hts : ts.length = xs.length) :
+    ∀ (rs : List Srt) (i : Nat) (st st' : EncState) (sks : List (Nat × Srt)), st.Inv →
+      (∀ t ∈ ts, Srt.DeclOk st.nU st.bvs t) → (∀ s ∈ rs, Srt.DeclOk st.nU st.bvs s) →
+      (∀ x ∈ xs, x < st.nodes.size) →
+      st.addSkolems funs all ss b ts xs i rs = some (st', sks) →
+      st'.Inv ∧ st.Le st' ∧ sks.map (·.2) = rs ∧ (∀ p ∈ sks, p.1 < st'.nodes.size) ∧
+        ∀ (j : Nat) (p : Nat × Srt), sks[j]? = some p → ∃ m r,
+          st'.syms[m]? = some ⟨.sk funs all ss b (i + j), ⟨ts, p.2⟩, r⟩ ∧ QAppNode st' p.1 m xs p.2
+  | [], i, st, st', sks, hi, _, _, _, h => by
+    simp only [EncState.addSkolems, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨hi, .refl _, rfl, by simp, by simp⟩
+  | s :: rs, i, st, st', sks, hi, hdt, hds, hxs, h => by
+    simp only [EncState.addSkolems] at h
+    split at h
+    · rename_i st₁ h₁
+      split at h
+      · rename_i st₂ h₂
+        split at h
+        · rename_i st₃ sks₃ h₃
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          have hds0 := hds s (List.mem_cons_self ..)
+          obtain ⟨i1, l1, hn1, hu1, hb1, -, -, hsz1, r, hr⟩ :=
+            addSym_spec hi (FnSig.declOk_of hdt hds0) h₁
+          have hns : st.nSyms = st.syms.size := by rw [hi.nSyms, EncState.size_syms]
+          have hm32 : st.nSyms < 2 ^ 32 := by
+            have := i1.symsB; rw [i1.nSyms, ← EncState.size_syms, hsz1] at this
+            unfold sizeBound at this; omega
+          obtain ⟨i2, l2, hsy2, hsz2, hu2, hb2, happ⟩ := pushSymApp_spec i1
+            (fun x hx => by rw [hn1]; exact hxs x hx) (by rw [hu1, hb1]; exact hds0) hm32 h₂
+          obtain ⟨i3, l3, hv3, hx3, he3⟩ := addSkolems_spec funs all ss b ts xs hts rs (i + 1) st₂
+            st₃ sks₃ i2 (fun t ht => by rw [hu2, hu1, hb2, hb1]; exact hdt t ht)
+            (fun t ht => by rw [hu2, hu1, hb2, hb1]; exact hds t (List.mem_cons_of_mem _ ht))
+            (fun x hx => by rw [hsz2, hn1]; have := hxs x hx; omega) h₃
+          have hnn : st₁.nNodes = st₁.nodes.size := by rw [i1.nNodes, ← EncState.size_nodes]
+          refine ⟨i3, l1.trans (l2.trans l3), by simp [hv3], ?_, ?_⟩
+          · intro p hp
+            rcases List.mem_cons.mp hp with rfl | hp
+            · have := size_le l3.nodes; dsimp only; rw [hnn]; omega
+            · exact hx3 p hp
+          · intro j p hp
+            cases j with
+            | zero =>
+              simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
+              subst hp
+              refine ⟨st.nSyms, r, ?_, ?_⟩
+              · rw [hns]; exact getElem?_of_prefix l3.syms (by rw [hsy2]; exact hr)
+              · rw [hnn]; exact happ.mono l3
+            | succ j =>
+              simp only [List.getElem?_cons_succ] at hp
+              obtain ⟨m, r', h1, h2⟩ := he3 j p hp
+              exact ⟨m, r', by rw [show i + (j + 1) = i + 1 + j by omega]; exact h1, h2⟩
+        · cases h
+      · cases h
+    · cases h
+
+/-- A `forall` over the variable nodes `xs` (symbols `ms`) of the clause `c₁` is a true assertion
+if the clause holds under every binding of the variables. -/
+private theorem forallOver_spec {st st' : EncState} {xs : List (Nat × Srt)} {ms : List Nat} {c₁ a : Nat}
+    (hi : st.Inv) (hvl : QVarList st xs ms) (hc₁ : c₁ < st.nodes.size)
+    (hx : ∀ p ∈ xs, p.1 < st.nodes.size)
+    (h : st.forallOver (xs.map (·.1)) c₁ = some (st', a)) :
+    st'.Inv ∧ st.Le st' ∧ a < st'.nodes.size ∧
+      ∀ (c : Ctx) (F : EncState), st'.Le F → F.Inv → F.Small → ms.Nodup →
+        (∀ ys : List (SVal c.sorts.U), ys.map (·.1) = xs.map (·.2) →
+          ∃ P : Prop, P ∧ Ev c F (qBindVals c F (defaultVarEnv _) ms ys) c₁ .bool P) →
+        QAsserted c F a := by
+  cases hxs : xs with
+  | nil =>
+    subst hxs
+    simp only [List.map_nil, EncState.forallOver, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have hms : ms = [] := List.eq_nil_of_length_eq_zero hvl.1.symm
+    subst hms
+    refine ⟨hi, .refl _, hc₁, fun c F hF hiF hsF _ hall => ?_⟩
+    obtain ⟨P, hP, hev⟩ := hall [] rfl
+    exact ⟨Nat.lt_of_lt_of_le hc₁ (size_le hF.nodes), P, hP, hev⟩
+  | cons p xs' =>
+    rw [← hxs]
+    have hne : xs.map (·.1) ≠ [] := by simp [hxs]
+    simp only [EncState.forallOver] at h
+    split at h
+    · rename_i heq; exact absurd heq hne
+    · split at h
+      · obtain ⟨st₁, h₁, he⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        obtain ⟨i1, l1, -, hnode, hseg, hsz, hu, hb⟩ := qPushPooled_spec hi h₁
+        have hnn : st.nNodes = st.nodes.size := by rw [hi.nNodes, ← EncState.size_nodes]
+        rw [hnn]
+        refine ⟨i1, l1, by omega, fun c F hF hiF hsF hnd hall => ?_⟩
+        have hle := l1.trans hF
+        have hk : F.nodes[st.nodes.size]? = some (mkNodeRec .forallOp .pooled st.pool.size
+            (xs.map (·.1) ++ [c₁]).length .bool F.nU F.bvs) := by
+          rw [← hle.nU, ← hle.bvs]; exact getElem?_of_prefix hF.nodes hnode
+        have hlen : (xs.map (·.1)).length = ms.length := by simp [hvl.1]
+        have hv : ∀ (i x m : Nat) (s : Srt), (xs.map (·.1))[i]? = some x → ms[i]? = some m →
+            (xs.map (·.2))[i]? = some s → QVarNode F x m s := by
+          intro i x m s hx' hm hs'
+          simp only [List.getElem?_map] at hx' hs'
+          obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hx'
+          obtain ⟨q', hq', rfl⟩ := Option.map_eq_some_iff.mp hs'
+          rw [hq] at hq'; cases hq'
+          exact (hvl.2 i q m hq hm).mono hle
+        have hev := ev_forall (c := c) hsF hiF (defaultVarEnv _) hk (Seg.mono hF.pool hseg) hne
+          (by have := size_le l1.nodes; omega) hlen (by simp [hvl.1]) hv
+        refine ⟨by have := size_le hF.nodes; omega, _, ?_, hev⟩
+        refine (evalForall_iff (c := c) (F := F)
+          (fun ρ' => ∃ p : Prop, evalDagNode F.dag (encModel c F) ρ' c₁ = some ⟨.bool, p⟩ ∧ p)
+          ms (xs.map (·.2)) (defaultVarEnv _) (by simp [hvl.1])).mpr fun ys hys => ?_
+        obtain ⟨P, hP, hP'⟩ := hall ys hys
+        exact ⟨P, hP', hP⟩
+      · cases h
+
+/-! ## Encoding quantifier bodies -/
+
+/-- The bound-variable nodes `venv` exist in `st` and have declared sorts. -/
+def QVOk (st : EncState) (venv : List (Nat × Srt)) : Prop :=
+  ∀ p ∈ venv, p.1 < st.nodes.size ∧ Srt.DeclOk st.nU st.bvs p.2
+
+private theorem QVOk.mono {st st' : EncState} {venv : List (Nat × Srt)} (h : QVOk st venv)
+    (hl : st.Le st') : QVOk st' venv := fun p hp =>
+  ⟨Nat.lt_of_lt_of_le (h p hp).1 (size_le hl.nodes), by rw [← hl.nU, ← hl.bvs]; exact (h p hp).2⟩
+
+private theorem PInv.mono {g : Goal} {L n : Nat} {st st' : EncState} (h : PInv g L n st)
+    (hl : st.Le st') (hi : st'.Inv) : PInv g L n st' :=
+  ⟨hi, h.k2, Nat.le_trans h.size (size_le hl.nodes), hl.nU.symm.trans h.nU,
+    hl.bvs.symm.trans h.bvs, h.bvSrt,
+    fun f sig hf => (h.funs f sig hf).imp fun _ hr => getElem?_of_prefix hl.syms hr, h.funBv⟩
+
+private theorem PInv.declOk {g : Goal} {L n : Nat} {st : EncState} (h : PInv g L n st) (k : Nat) :
+    Srt.DeclOk st.nU st.bvs (g.srts.get k) :=
+  ⟨by rw [h.nU]; exact g.need_srt k, by rw [h.bvs]; exact srtsBvOk_get h.bvSrt k⟩
+
+private theorem PInv.funDecl {g : Goal} {L n : Nat} {st : EncState} (h : PInv g L n st) {f : Nat}
+    {sig : FnSig} (hf : g.funs[f]? = some sig) : FnSig.DeclOk st.nU st.bvs sig :=
+  ⟨by rw [h.nU]; exact g.need_fun (List.mem_of_getElem? hf),
+    by rw [h.bvs]; exact h.funBv sig (List.mem_of_getElem? hf)⟩
+
+/-- Encoding a body term went from `σ` to `σ'` and produced node `x` of sort `s` with value
+`V env` under bound-variable values `env` of the nodes `venv`. -/
+structure QRes (c : Ctx) (g : Goal) (L n : Nat) (venv : List (Nat × Srt)) (σ σ' : QSt)
+    (x : Nat) (s : Srt) (V : List (SVal c.sorts.U) → s.carrier c.sorts.U) : Prop where
+  pinv : PInv g L n σ'.1
+  le : σ.1.Le σ'.1
+  lt : x < σ'.1.nodes.size
+  decl : Srt.DeclOk σ'.1.nU σ'.1.bvs s
+  sem : ∀ F, σ'.1.Le F → F.Inv → F.Small → (∀ a < n, GEv c F g L a) →
+    ((∀ y ∈ σ.2, QAsserted c F y) → ∀ y ∈ σ'.2, QAsserted c F y) ∧
+    ∀ ρ env, QEnvRel c F ρ env venv → Ev c F ρ x s (V env)
+
+/-- `ea` encodes the term `t` correctly at every state and bound-variable nodes `venv`. -/
+def QESpec (c : Ctx) (g : Goal) (L n : Nat) (venv : List (Nat × Srt)) (t : QTerm)
+    (ea : QSt → Option (QSt × Nat × Srt)) : Prop :=
+  ∀ σ σ' x s, PInv g L n σ.1 → QVOk σ.1 venv → ea σ = some (σ', x, s) →
+    QRes c g L n venv σ σ' x s fun env => t.eval c g.funs env s
+
+/-- `eb` encodes the body `b` correctly at every polarity and bound-variable nodes. -/
+def QBSpec (c : Ctx) (g : Goal) (L n : Nat) (b : QTerm)
+    (eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)) : Prop :=
+  ∀ pos neg venv, QESpec c g L n venv b (eb pos neg venv)
+
+private theorem QRes.trans_push {c : Ctx} {g : Goal} {L n : Nat} {venv : List (Nat × Srt)}
+    {σ σ₁ : QSt} {st₂ : EncState} {x : Nat} {s : Srt} {V : List (SVal c.sorts.U) → s.carrier c.sorts.U}
+    {r : NodeRec} (h : QRes c g L n venv σ σ₁ x s V) (hp : σ₁.1.push r = some st₂) :
+    st₂.Inv ∧ σ.1.Le st₂ ∧ PInv g L n st₂ ∧ st₂.nodes[σ₁.1.nodes.size]? = some r ∧
+      st₂.nodes.size = σ₁.1.nodes.size + 1 ∧ st₂.nU = σ₁.1.nU ∧ st₂.bvs = σ₁.1.bvs ∧
+      σ₁.1.Le st₂ := by
+  obtain ⟨i2, l2, -, hn, hsz, -, hu, hb, -, -⟩ := push_spec h.pinv.inv hp
+  exact ⟨i2, h.le.trans l2, h.pinv.mono l2 i2, hn, hsz, hu, hb, l2⟩
+
+private theorem qres_un {c : Ctx} {g : Goal} {L n : Nat} {venv : List (Nat × Srt)} {σ σ₁ : QSt}
+    {x : Nat} {sa s : Srt} {Va : List (SVal c.sorts.U) → sa.carrier c.sorts.U}
+    {T : List (SVal c.sorts.U) → s.carrier c.sorts.U} {op : NodeOp} {st₂ : EncState}
+    (h : QRes c g L n venv σ σ₁ x sa Va) (hs : ∀ st : EncState, Srt.DeclOk st.nU st.bvs s)
+    (hp : σ₁.1.push1 op x s = some st₂)
+    (hval : ∀ (F : EncState) env, evalUnaryOp (encModel c F) op s.toSmt 0
+      ⟨sa.toSmt, sa.up (Va env)⟩ = some ⟨s.toSmt, s.up (T env)⟩) :
+    QRes c g L n venv σ (st₂, σ₁.2) σ₁.1.nNodes s T := by
+  obtain ⟨i2, l, hp2, hn, hsz, hu, hb, l2⟩ := h.trans_push hp
+  have hnn : σ₁.1.nNodes = σ₁.1.nodes.size := by rw [h.pinv.inv.nNodes, ← EncState.size_nodes]
+  refine ⟨hp2, l, by dsimp only; omega, hs _, fun F hF hiF hsF hg => ?_⟩
+  obtain ⟨ha, hev⟩ := h.sem F (l2.trans hF) hiF hsF hg
+  refine ⟨ha, fun ρ env henv => ?_⟩
+  have hk : F.nodes[σ₁.1.nNodes]? = some (mkNodeRec op .inline1 x 0 s F.nU F.bvs) := by
+    rw [← hF.nU, ← hF.bvs, hu, hb, hnn]; exact getElem?_of_prefix hF.nodes hn
+  rw [Ev, ev_inline1 hsF ρ hk (by rw [hnn]; exact h.lt) (hs F) (hev ρ env henv)]
+  exact hval F env
+
+private theorem qres_bin {c : Ctx} {g : Goal} {L n : Nat} {venv : List (Nat × Srt)} {σ σ₁ σ₂ : QSt}
+    {a b : Nat} {sa sb s : Srt} {Va : List (SVal c.sorts.U) → sa.carrier c.sorts.U}
+    {Vb : List (SVal c.sorts.U) → sb.carrier c.sorts.U}
+    {T : List (SVal c.sorts.U) → s.carrier c.sorts.U} {op : NodeOp} {st₃ : EncState}
+    (h₁ : QRes c g L n venv σ σ₁ a sa Va) (h₂ : QRes c g L n venv σ₁ σ₂ b sb Vb)
+    (hs : ∀ st : EncState, Srt.DeclOk st.nU st.bvs s) (hidx : isIndexedInline2Op op = false)
+    (hp : σ₂.1.push2 op a b s = some st₃)
+    (hval : ∀ (F : EncState) env, evalBinaryOp (encModel c F) op
+      ⟨sa.toSmt, sa.up (Va env)⟩ ⟨sb.toSmt, sb.up (Vb env)⟩ = some ⟨s.toSmt, s.up (T env)⟩) :
+    QRes c g L n venv σ (st₃, σ₂.2) σ₂.1.nNodes s T := by
+  obtain ⟨i3, l, hp3, hn, hsz, hu, hb, l3⟩ := h₂.trans_push hp
+  have hnn : σ₂.1.nNodes = σ₂.1.nodes.size := by rw [h₂.pinv.inv.nNodes, ← EncState.size_nodes]
+  refine ⟨hp3, h₁.le.trans l, by dsimp only; omega, hs _, fun F hF hiF hsF hg => ?_⟩
+  obtain ⟨hb2, hev2⟩ := h₂.sem F (l3.trans hF) hiF hsF hg
+  obtain ⟨hb1, hev1⟩ := h₁.sem F (h₂.le.trans (l3.trans hF)) hiF hsF hg
+  refine ⟨fun hy => hb2 (hb1 hy), fun ρ env henv => ?_⟩
+  have hk : F.nodes[σ₂.1.nNodes]? = some (mkNodeRec op .inline2 a b s F.nU F.bvs) := by
+    rw [← hF.nU, ← hF.bvs, hu, hb, hnn]; exact getElem?_of_prefix hF.nodes hn
+  have ha : a < σ₂.1.nodes.size := Nat.lt_of_lt_of_le h₁.lt (size_le h₂.le.nodes)
+  rw [Ev, ev_inline2 hsF ρ hk (by rw [hnn]; exact ha) (by rw [hnn]; exact h₂.lt) (hs F) hidx
+    (hev1 ρ env henv) (hev2 ρ env henv)]
+  exact hval F env
+
+private theorem encQBin_spec {c : Ctx} {g : Goal} {L n : Nat} {venv : List (Nat × Srt)} {σ σ' : QSt}
+    {op : NodeOp} {sa s s' : Srt} {x : Nat} {ta tb : QTerm}
+    {ea eb : QSt → Option (QSt × Nat × Srt)}
+    (hea : QESpec c g L n venv ta ea) (heb : QESpec c g L n venv tb eb)
+    (hp : PInv g L n σ.1) (hv : QVOk σ.1 venv)
+    (hs : ∀ st : EncState, Srt.DeclOk st.nU st.bvs s) (hidx : isIndexedInline2Op op = false)
+    {T : List (SVal c.sorts.U) → s.carrier c.sorts.U}
+    (hval : ∀ (F : EncState) env, evalBinaryOp (encModel c F) op
+      ⟨sa.toSmt, sa.up (ta.eval c g.funs env sa)⟩ ⟨sa.toSmt, sa.up (tb.eval c g.funs env sa)⟩ =
+        some ⟨s.toSmt, s.up (T env)⟩)
+    (h : encQBin σ op sa s ea eb = some (σ', x, s')) :
+    s' = s ∧ QRes c g L n venv σ σ' x s T := by
+  unfold encQBin at h
+  split at h
+  · rename_i σ₁ a sa' h₁
+    split at h
+    · rename_i hsa
+      subst hsa
+      have r₁ := hea σ σ₁ a sa' hp hv h₁
+      split at h
+      · rename_i σ₂ b sb' h₂
+        have r₂ := heb σ₁ σ₂ b sb' r₁.pinv (hv.mono r₁.le) h₂
+        split at h
+        · rename_i hsb
+          subst hsb
+          obtain ⟨st₃, h₃, he⟩ := Option.map_eq_some_iff.mp h
+          simp only [Prod.mk.injEq] at he
+          obtain ⟨rfl, rfl, rfl⟩ := he
+          exact ⟨rfl, qres_bin r₁ r₂ hs hidx h₃ hval⟩
+        · cases h
+      · cases h
+    · cases h
+  · cases h
+
+private theorem QEnvRel.split {c : Ctx} {F : EncState} {ρ : VarEnv (encModel c F)} :
+    ∀ {env : List (SVal c.sorts.U)} {v₁ v₂ : List (Nat × Srt)}, QEnvRel c F ρ env (v₁ ++ v₂) →
+      QEnvRel c F ρ (env.take v₁.length) v₁ ∧ QEnvRel c F ρ (env.drop v₁.length) v₂
+  | env, [], _, h => ⟨by cases env <;> trivial, by simpa using h⟩
+  | [], _ :: _, _, h => h.elim
+  | _ :: env, _ :: v₁, _, ⟨h, h'⟩ => by
+    obtain ⟨a, b⟩ := QEnvRel.split (v₁ := v₁) h'
+    exact ⟨⟨h, a⟩, b⟩
+
+/-- Nodes `sks` evaluating to the Skolem values `w[i], w[i+1], …`. -/
+private theorem QEnvRel.qSkList {c : Ctx} {F : EncState} {ρ : VarEnv (encModel c F)}
+    (w : List (SVal c.sorts.U)) :
+    ∀ (sks : List (Nat × Srt)) (i : Nat),
+      (∀ (j x : Nat) (s : Srt), sks[j]? = some (x, s) → Ev c F ρ x s (c.sorts.envGet w (i + j) s)) →
+      QEnvRel c F ρ (c.sorts.qSkList w i (sks.map (·.2))) sks
+  | [], _, _ => trivial
+  | (x, s) :: sks, i, h =>
+    ⟨⟨_, rfl, by simpa using h 0 x s rfl⟩, QEnvRel.qSkList w sks (i + 1) fun j x s hj => by
+      have := h (j + 1) x s (by simpa using hj)
+      rwa [show i + (j + 1) = i + 1 + j by omega] at this⟩
+
+/-- Encoding a quantifier's assertions went from `σ` to `σ'`. -/
+structure QJRes (c : Ctx) (g : Goal) (L n : Nat) (σ σ' : QSt) : Prop where
+  pinv : PInv g L n σ'.1
+  le : σ.1.Le σ'.1
+  sem : ∀ F, σ'.1.Le F → F.Inv → F.Small → (∀ a < n, GEv c F g L a) →
+    (∀ y ∈ σ.2, QAsserted c F y) → ∀ y ∈ σ'.2, QAsserted c F y
+
+/-- Preconditions of a quantifier job: the bound variables `xs` (symbols `xms`) and the head
+node `h` evaluating to the quantifier. -/
+structure QJPre (c : Ctx) (g : Goal) (L n : Nat) (all : Bool) (ss : List Srt) (b : QTerm)
+    (xs : List (Nat × Srt)) (xms : List Nat) (h : Nat) (st : EncState) : Prop where
+  pinv : PInv g L n st
+  vok : QVOk st xs
+  vars : QVarList st xs xms
+  nodup : xms.Nodup
+  fresh : ∀ m ∈ xms, m < st.syms.size
+  hlt : h < st.nodes.size
+  sdecl : ∀ s ∈ ss, Srt.DeclOk st.nU st.bvs s
+  head : ∀ F, st.Le F → F.Inv → F.Small → (∀ a < n, GEv c F g L a) →
+    ∀ ρ env, QEnvRel c F ρ env xs → Ev c F ρ h .bool (c.qProp g.funs all ss b env)
+
+private theorem QJPre.mono {c : Ctx} {g : Goal} {L n : Nat} {all : Bool} {ss : List Srt} {b : QTerm}
+    {xs : List (Nat × Srt)} {xms : List Nat} {h : Nat} {st st' : EncState}
+    (p : QJPre c g L n all ss b xs xms h st) (hl : st.Le st') (hi : st'.Inv) :
+    QJPre c g L n all ss b xs xms h st' :=
+  ⟨p.pinv.mono hl hi, p.vok.mono hl, p.vars.mono hl, p.nodup,
+    fun m hm => Nat.lt_of_lt_of_le (p.fresh m hm) (size_le hl.syms),
+    Nat.lt_of_lt_of_le p.hlt (size_le hl.nodes), by rw [← hl.nU, ← hl.bvs]; exact p.sdecl,
+    fun F hF => p.head F (hl.trans hF)⟩
+
+private theorem nodup_append_of_lt {l₁ l₂ : List Nat} {k : Nat} (h₁ : l₁.Nodup) (h₂ : l₂.Nodup)
+    (hl₁ : ∀ m ∈ l₁, m < k) (hl₂ : ∀ m ∈ l₂, k ≤ m) : (l₁ ++ l₂).Nodup :=
+  List.nodup_append.mpr ⟨h₁, h₂, fun a ha b hb hab => by
+    have := hl₁ a ha; have := hl₂ b hb; omega⟩
+
+private theorem push2_ev {st st' : EncState} {op : NodeOp} {a b : Nat} {s : Srt} (hi : st.Inv)
+    (h : st.push2 op a b s = some st') (ha : a < st.nodes.size) (hb : b < st.nodes.size)
+    (hs : Srt.DeclOk st.nU st.bvs s) (hidx : isIndexedInline2Op op = false) :
+    st'.Inv ∧ st.Le st' ∧ st'.nodes.size = st.nodes.size + 1 ∧
+      ∀ (c : Ctx) (F : EncState), st'.Le F → F.Small → ∀ ρ v0 v1,
+        evalDagNode F.dag (encModel c F) ρ a = some v0 →
+        evalDagNode F.dag (encModel c F) ρ b = some v1 →
+        evalDagNode F.dag (encModel c F) ρ st.nodes.size = evalBinaryOp (encModel c F) op v0 v1 := by
+  obtain ⟨i1, l, -, hn, hsz, -, hu, hbv, -, -⟩ := push_spec hi h
+  refine ⟨i1, l, hsz, fun c F hF hsF ρ v0 v1 h0 h1 => ?_⟩
+  have hle := l.trans hF
+  have hk : F.nodes[st.nodes.size]? = some (mkNodeRec op .inline2 a b s F.nU F.bvs) := by
+    rw [← hle.nU, ← hle.bvs]; exact getElem?_of_prefix hF.nodes hn
+  exact ev_inline2 hsF ρ hk ha hb (by rw [← hle.nU, ← hle.bvs]; exact hs) hidx h0 h1
+
+private theorem push1_ev {st st' : EncState} {op : NodeOp} {a : Nat} {s : Srt} (hi : st.Inv)
+    (h : st.push1 op a s = some st') (ha : a < st.nodes.size)
+    (hs : Srt.DeclOk st.nU st.bvs s) :
+    st'.Inv ∧ st.Le st' ∧ st'.nodes.size = st.nodes.size + 1 ∧
+      ∀ (c : Ctx) (F : EncState), st'.Le F → F.Small → ∀ ρ v0,
+        evalDagNode F.dag (encModel c F) ρ a = some v0 →
+        evalDagNode F.dag (encModel c F) ρ st.nodes.size = evalUnaryOp (encModel c F) op s.toSmt 0 v0 := by
+  obtain ⟨i1, l, -, hn, hsz, -, hu, hbv, -, -⟩ := push_spec hi h
+  refine ⟨i1, l, hsz, fun c F hF hsF ρ v0 h0 => ?_⟩
+  have hle := l.trans hF
+  have hk : F.nodes[st.nodes.size]? = some (mkNodeRec op .inline1 a 0 s F.nU F.bvs) := by
+    rw [← hle.nU, ← hle.bvs]; exact getElem?_of_prefix hF.nodes hn
+  exact ev_inline1 hsF ρ hk ha (by rw [← hle.nU, ← hle.bvs]; exact hs) h0
+
+/-- The clause of `encQA1`: `h ⇒ φ` (`∀`) or `h ∨ ¬φ` (`∃`). -/
+private theorem clause1_spec {st st' : EncState} {all : Bool} {h φ c₁ : Nat} (hi : st.Inv)
+    (hh : h < st.nodes.size) (hφ : φ < st.nodes.size)
+    (hc : (if all then (st.push2 .implies h φ .bool).map fun st' => (st', st.nNodes)
+        else (st.push1 .not φ .bool).bind fun st₁ =>
+          (st₁.push2 .or h st.nNodes .bool).map fun st' => (st', st₁.nNodes)) = some (st', c₁)) :
+    st'.Inv ∧ st.Le st' ∧ c₁ < st'.nodes.size ∧
+      ∀ (c : Ctx) (F : EncState), st'.Le F → F.Small → ∀ ρ (H Φ : Prop),
+        Ev c F ρ h .bool H → Ev c F ρ φ .bool Φ →
+        Ev c F ρ c₁ .bool (if all then (H → Φ) else (H ∨ ¬ Φ)) := by
+  have hnn : st.nNodes = st.nodes.size := by rw [hi.nNodes, ← EncState.size_nodes]
+  have hb := declOk_bool st.nU st.bvs
+  cases all with
+  | true =>
+    simp only [↓reduceIte] at hc
+    obtain ⟨st₁, h₁, he⟩ := Option.map_eq_some_iff.mp hc
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    obtain ⟨i1, l1, hsz, hev⟩ := push2_ev hi h₁ hh hφ hb rfl
+    refine ⟨i1, l1, by omega, fun c F hF hsF ρ H Φ eH eΦ => ?_⟩
+    rw [Ev, hnn, hev c F hF hsF ρ _ _ eH eΦ]
+    rfl
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at hc
+    obtain ⟨st₁, h₁, hc⟩ := Option.bind_eq_some_iff.mp hc
+    obtain ⟨st₂, h₂, he⟩ := Option.map_eq_some_iff.mp hc
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    obtain ⟨i1, l1, hsz1, hev1⟩ := push1_ev hi h₁ hφ hb
+    have hnn1 : st₁.nNodes = st₁.nodes.size := by rw [i1.nNodes, ← EncState.size_nodes]
+    obtain ⟨i2, l2, hsz2, hev2⟩ := push2_ev i1 h₂ (by omega) (by rw [hnn]; omega)
+      (by rw [← l1.nU, ← l1.bvs]; exact hb) rfl
+    refine ⟨i2, l1.trans l2, by omega, fun c F hF hsF ρ H Φ eH eΦ => ?_⟩
+    have e1 := hev1 c F (l2.trans hF) hsF ρ _ eΦ
+    rw [Ev, hnn1, hev2 c F hF hsF ρ _ _ eH (by rw [hnn, e1]; rfl)]
+    rfl
+
+private theorem encQA1_spec {c : Ctx} {g : Goal} {L n : Nat} {all : Bool} {ss : List Srt} {b : QTerm}
+    {xs : List (Nat × Srt)} {xms : List Nat} {h : Nat}
+    {eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)} {σ σ' : QSt}
+    (heb : QBSpec c g L n b eb) (pre : QJPre c g L n all ss b xs xms h σ.1)
+    (hq : encQA1 all ss xs h eb σ = some σ') : QJRes c g L n σ σ' := by
+  unfold encQA1 at hq
+  split at hq
+  · rename_i st₁ ys h₁
+    obtain ⟨i1, l1, hys, hyx, yms, hvy, hndy, hfy⟩ :=
+      addVars_spec ss σ.1 st₁ ys pre.pinv.inv pre.sdecl h₁
+    have pre1 := pre.mono l1 i1
+    split at hq
+    · rename_i st₂ as₂ φ h₂
+      have hv12 : QVOk st₁ (xs ++ ys) := by
+        intro p hp
+        rcases List.mem_append.mp hp with hp | hp
+        · exact pre1.vok p hp
+        · refine ⟨hyx p hp, ?_⟩
+          have : p.2 ∈ ss := by rw [← hys]; exact List.mem_map_of_mem hp
+          rw [← l1.nU, ← l1.bvs]; exact pre.sdecl _ this
+      have r := heb all (!all) (xs ++ ys) (st₁, σ.2) (st₂, as₂) φ .bool pre1.pinv hv12 h₂
+      split at hq
+      · rename_i st₃ c₁ h₃
+        obtain ⟨i3, l3, hc₁, hev₃⟩ := clause1_spec r.pinv.inv
+          (Nat.lt_of_lt_of_le pre1.hlt (size_le r.le.nodes)) r.lt h₃
+        obtain ⟨⟨st₄, a₁⟩, h₄, he⟩ := Option.map_eq_some_iff.mp hq
+        subst he
+        have hvl : QVarList st₃ (xs ++ ys) (xms ++ yms) :=
+          (pre1.vars.append hvy).mono (r.le.trans l3)
+        have hx3 : ∀ p ∈ xs ++ ys, p.1 < st₃.nodes.size := fun p hp =>
+          Nat.lt_of_lt_of_le (hv12 p hp).1 (size_le (r.le.trans l3).nodes)
+        obtain ⟨i4, l4, ha₁, hev₄⟩ := forallOver_spec i3 hvl hc₁ hx3 h₄
+        have hnd : (xms ++ yms).Nodup := nodup_append_of_lt pre.nodup hndy pre.fresh
+          (fun m hm => (hfy m hm).1)
+        refine ⟨r.pinv.mono (l3.trans l4) i4, l1.trans (r.le.trans (l3.trans l4)),
+          fun F hF hiF hsF hg hσ => ?_⟩
+        have hF3 := l4.trans hF
+        obtain ⟨hasr, hevr⟩ := r.sem F (l3.trans hF3) hiF hsF hg
+        intro y hy
+        rcases List.mem_cons.mp hy with rfl | hy
+        · refine hev₄ c F hF hiF hsF hnd fun vals hvals => ?_
+          have henv := hvl.mono hF3 |>.envRel hsF hiF (defaultVarEnv _) hnd hvals
+          obtain ⟨hex, hey⟩ := QEnvRel.split henv
+          have eH := pre.head F (l1.trans (r.le.trans (l3.trans hF3))) hiF hsF hg _ _ hex
+          have eΦ := hevr _ vals henv
+          have hy' : (vals.drop xs.length).map (·.1) = ss := by
+            rw [QEnvRel.sorts hey, ← hys]
+          have hsplit : vals = vals.take xs.length ++ vals.drop xs.length :=
+            (List.take_append_drop _ _).symm
+          refine ⟨_, ?_, hev₃ c F hF3 hsF _ _ _ eH eΦ⟩
+          cases all with
+          | true =>
+            intro hH
+            rw [hsplit]
+            exact c.inst_of_qProp g.funs ss b _ _ hy' hH
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            refine Classical.byCases (fun hH : c.qProp g.funs false ss b _ => Or.inl hH)
+              fun hH => Or.inr fun hΦ => hH ?_
+            rw [hsplit] at hΦ
+            exact c.qProp_of_inst g.funs ss b _ _ hy' hΦ
+        · exact hasr hσ y hy
+      · cases hq
+    · cases hq
+  · cases hq
+
+/-- Value of a node applying a symbol valued `curryEnv F` to the nodes `xs` of values `env`. -/
+private theorem ev_curry {c : Ctx} {st F : EncState} (hF : F.Small) (hi : F.Inv) (hle : st.Le F)
+    {x m : Nat} {xs : List (Nat × Srt)} {s : Srt} {src : SymSrc} {r : SymRec}
+    (happ : QAppNode st x m (xs.map (·.1)) s)
+    (he : F.syms[m]? = some ⟨src, ⟨xs.map (·.2), s⟩, r⟩) (hk : src.kind = .funSym)
+    (G : List (SVal c.sorts.U) → s.carrier c.sorts.U)
+    (hsrc : c.srcVal src ⟨xs.map (·.2), s⟩ = c.sorts.curryEnv G (xs.map (·.2)) [])
+    (ρ : VarEnv (encModel c F)) {env : List (SVal c.sorts.U)} (henv : QEnvRel c F ρ env xs) :
+    Ev c F ρ x s (G env) := by
+  rw [Ev, ev_app hF hi hle happ he hk (by simp) ρ henv.buildArgs, hsrc]
+  have := UTab.apply_curryEnv (R := Rat) (D := fun _ => PUnit) c.sorts G _ [] env
+    (QEnvRel.sorts henv)
+  rw [List.nil_append] at this
+  exact congrArg (fun v => (some ⟨s.toSmt, v⟩ : Option (Σ σ, (encModel c F).Val σ))) this
+
+private theorem encQA2_spec {c : Ctx} {g : Goal} {L n : Nat} {all : Bool} {ss : List Srt} {b : QTerm}
+    {xs : List (Nat × Srt)} {xms : List Nat} {h : Nat}
+    {eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)} {σ σ' : QSt}
+    (heb : QBSpec c g L n b eb) (pre : QJPre c g L n all ss b xs xms h σ.1)
+    (hq : encQA2 g.funs all ss b xs h eb σ = some σ') : QJRes c g L n σ σ' := by
+  unfold encQA2 at hq
+  split at hq
+  · rename_i st₁ sks h₁
+    obtain ⟨i1, l1, hsk, hskx, hske⟩ := addSkolems_spec g.funs all ss b (xs.map (·.2))
+      (xs.map (·.1)) (by simp) ss 0 σ.1 st₁ sks pre.pinv.inv
+      (fun t ht => by
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ht
+        exact (pre.vok p hp).2) pre.sdecl
+      (fun x hx => by
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+        exact (pre.vok p hp).1) h₁
+    have pre1 := pre.mono l1 i1
+    split at hq
+    · rename_i st₂ as₂ φ h₂
+      have hv12 : QVOk st₁ (xs ++ sks) := by
+        intro p hp
+        rcases List.mem_append.mp hp with hp | hp
+        · exact pre1.vok p hp
+        · refine ⟨hskx p hp, ?_⟩
+          have : p.2 ∈ ss := by rw [← hsk]; exact List.mem_map_of_mem hp
+          rw [← l1.nU, ← l1.bvs]; exact pre.sdecl _ this
+      have r := heb (!all) all (xs ++ sks) (st₁, σ.2) (st₂, as₂) φ .bool pre1.pinv hv12 h₂
+      have hh2 : h < st₂.nodes.size := Nat.lt_of_lt_of_le pre1.hlt (size_le r.le.nodes)
+      have hb2 := declOk_bool st₂.nU st₂.bvs
+      have hnn2 : st₂.nNodes = st₂.nodes.size := by
+        rw [r.pinv.inv.nNodes, ← EncState.size_nodes]
+      split at hq
+      · rename_i st₃ h₃
+        obtain ⟨⟨st₄, a₂⟩, h₄, he⟩ := Option.map_eq_some_iff.mp hq
+        subst he
+        obtain ⟨i3, l3, hsz3, hev3⟩ : st₃.Inv ∧ st₂.Le st₃ ∧ st₃.nodes.size = st₂.nodes.size + 1 ∧
+            ∀ (F : EncState), st₃.Le F → F.Small → ∀ ρ (H Φ : Prop),
+              Ev c F ρ h .bool H → Ev c F ρ φ .bool Φ →
+              Ev c F ρ st₂.nNodes .bool (if all then (Φ → H) else (H → Φ)) := by
+          cases all with
+          | true =>
+            obtain ⟨i3, l3, hsz, hev⟩ := push2_ev r.pinv.inv h₃ r.lt hh2 hb2 rfl
+            exact ⟨i3, l3, hsz, fun F hF hsF ρ H Φ eH eΦ => by
+              rw [Ev, hnn2, hev c F hF hsF ρ _ _ eΦ eH]; rfl⟩
+          | false =>
+            obtain ⟨i3, l3, hsz, hev⟩ := push2_ev r.pinv.inv h₃ hh2 r.lt hb2 rfl
+            exact ⟨i3, l3, hsz, fun F hF hsF ρ H Φ eH eΦ => by
+              rw [Ev, hnn2, hev c F hF hsF ρ _ _ eH eΦ]; rfl⟩
+        have hvl : QVarList st₃ xs xms := pre1.vars.mono (r.le.trans l3)
+        have hx3 : ∀ p ∈ xs, p.1 < st₃.nodes.size := fun p hp =>
+          Nat.lt_of_lt_of_le (pre1.vok p hp).1 (size_le (r.le.trans l3).nodes)
+        obtain ⟨i4, l4, ha₂, hev₄⟩ := forallOver_spec i3 hvl (by rw [hnn2]; omega) hx3 h₄
+        refine ⟨r.pinv.mono (l3.trans l4) i4, l1.trans (r.le.trans (l3.trans l4)),
+          fun F hF hiF hsF hg hσ => ?_⟩
+        have hF3 := l4.trans hF
+        obtain ⟨hasr, hevr⟩ := r.sem F (l3.trans hF3) hiF hsF hg
+        intro y hy
+        rcases List.mem_cons.mp hy with rfl | hy
+        · refine hev₄ c F hF hiF hsF pre.nodup fun vx hvx => ?_
+          have hex := hvl.mono hF3 |>.envRel hsF hiF (defaultVarEnv _) pre.nodup hvx
+          have hsks : QEnvRel c F (qBindVals c F (defaultVarEnv _) xms vx)
+              (c.sorts.qSkList (c.qWit g.funs all ss b vx) 0 ss) sks := by
+            have := QEnvRel.qSkList (ρ := qBindVals c F (defaultVarEnv _) xms vx)
+                (c.qWit g.funs all ss b vx) sks 0 fun j x s hj => by
+              obtain ⟨m, r', hm, happ⟩ := hske j (x, s) hj
+              have := ev_curry hsF hiF (r.le.trans (l3.trans hF3)) (xs := xs) (happ.mono (.refl _))
+                (getElem?_of_prefix (r.le.trans (l3.trans hF3)).syms hm) rfl
+                (fun env => c.sorts.envGet (c.qWit g.funs all ss b env) (0 + j) s) rfl _ hex
+              exact this
+            rwa [hsk] at this
+          have eH := pre.head F (l1.trans (r.le.trans (l3.trans hF3))) hiF hsF hg _ _ hex
+          have eΦ := hevr _ _ (QEnvRel.append hex hsks)
+          refine ⟨_, ?_, hev3 F hF3 hsF _ _ _ eH eΦ⟩
+          cases all with
+          | true => exact c.qProp_of_sk g.funs ss b vx
+          | false => exact c.sk_of_qProp g.funs ss b vx
+        · exact hasr hσ y hy
+      · cases hq
+    · cases hq
+  · cases hq
+
+private theorem QJRes.refl {c : Ctx} {g : Goal} {L n : Nat} {σ : QSt} (h : PInv g L n σ.1) :
+    QJRes c g L n σ σ :=
+  ⟨h, .refl _, fun _ _ _ _ _ h => h⟩
+
+private theorem QJRes.trans {c : Ctx} {g : Goal} {L n : Nat} {σ σ₁ σ₂ : QSt} (h₁ : QJRes c g L n σ σ₁)
+    (h₂ : QJRes c g L n σ₁ σ₂) : QJRes c g L n σ σ₂ :=
+  ⟨h₂.pinv, h₁.le.trans h₂.le, fun F hF hiF hsF hg hσ =>
+    h₂.sem F hF hiF hsF hg (h₁.sem F (h₂.le.trans hF) hiF hsF hg hσ)⟩
+
+private theorem encQJob_spec {c : Ctx} {g : Goal} {L n : Nat} {all pos neg : Bool} {ss : List Srt}
+    {b : QTerm} {xs : List (Nat × Srt)} {xms : List Nat} {h : Nat}
+    {eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)} {σ σ' : QSt}
+    (heb : QBSpec c g L n b eb)
+    (pre : (∀ s ∈ ss, Srt.DeclOk σ.1.nU σ.1.bvs s) → QJPre c g L n all ss b xs xms h σ.1)
+    (hq : encQJob g.funs all pos neg ss b xs h eb σ = some σ') : QJRes c g L n σ σ' := by
+  unfold encQJob at hq
+  split at hq
+  · cases hq
+  · rename_i hc
+    simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false,
+      List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hc
+    have p := pre fun s hs => (hc.2 s hs)
+    split at hq
+    · rename_i σ₁ h₁
+      have r₁ : QJRes c g L n σ σ₁ := by
+        generalize (if all then pos else neg) = e₁ at h₁
+        cases e₁
+        · cases h₁; exact .refl p.pinv
+        · exact encQA1_spec heb p h₁
+      generalize (if all then neg else pos) = e₂ at hq
+      cases e₂
+      · cases hq; exact r₁
+      · exact r₁.trans (encQA2_spec heb (p.mono r₁.le r₁.pinv.inv) hq)
+    · cases hq
+
+private theorem encQNest_spec {c : Ctx} {g : Goal} {L n : Nat} {pos neg all : Bool} {ss : List Srt}
+    {b : QTerm} {env : List (Nat × Srt)}
+    {eb : Bool → Bool → List (Nat × Srt) → QSt → Option (QSt × Nat × Srt)} {σ σ' : QSt}
+    {x : Nat} {s : Srt} (heb : QBSpec c g L n b eb) (hp : PInv g L n σ.1) (hv : QVOk σ.1 env)
+    (hq : encQNest g.funs pos neg env all ss b eb σ = some (σ', x, s)) :
+    s = .bool ∧ QRes c g L n env σ σ' x .bool fun e => c.qProp g.funs all ss b e := by
+  unfold encQNest at hq
+  split at hq
+  · rename_i st₁ h₁
+    have hdecl : FnSig.DeclOk σ.1.nU σ.1.bvs ⟨env.map (·.2), .bool⟩ :=
+      FnSig.declOk_of (fun t ht => by
+        obtain ⟨p, hp', rfl⟩ := List.mem_map.mp ht; exact (hv p hp').2) (declOk_bool _ _)
+    obtain ⟨i1, l1, hn1, hu1, hb1, -, -, hsz1, r, hr⟩ := addSym_spec hp.inv hdecl h₁
+    have hns : σ.1.nSyms = σ.1.syms.size := by rw [hp.inv.nSyms, EncState.size_syms]
+    have hm32 : σ.1.nSyms < 2 ^ 32 := by
+      have := i1.symsB; rw [i1.nSyms, ← EncState.size_syms, hsz1] at this
+      unfold sizeBound at this; omega
+    have hnn1 : st₁.nNodes = σ.1.nodes.size := by rw [i1.nNodes, ← EncState.size_nodes, hn1]
+    split at hq
+    · rename_i st₂ h₂
+      obtain ⟨i2, l2, hsy2, hsz2, hu2, hb2, happ2⟩ := pushSymApp_spec i1
+        (fun y hy => by
+          obtain ⟨p, hp', rfl⟩ := List.mem_map.mp hy; rw [hn1]; exact (hv p hp').1)
+        (by rw [hu1, hb1]; exact declOk_bool _ _) hm32 h₂
+      split at hq
+      · rename_i st₃ zs h₃
+        obtain ⟨i3, l3, hzs, hzx, zms, hvz, hndz, hfz⟩ := addVars_spec (env.map (·.2)) st₂ st₃ zs i2
+          (fun t ht => by
+            obtain ⟨p, hp', rfl⟩ := List.mem_map.mp ht
+            rw [hu2, hu1, hb2, hb1]; exact (hv p hp').2) h₃
+        split at hq
+        · rename_i st₄ h₄
+          obtain ⟨i4, l4, hsy4, hsz4, hu4, hb4, happ4⟩ := pushSymApp_spec i3
+            (fun y hy => by obtain ⟨p, hp', rfl⟩ := List.mem_map.mp hy; exact hzx p hp')
+            (by rw [← l3.nU, ← l3.bvs, hu2, hu1, hb2, hb1]; exact declOk_bool _ _) hm32 h₄
+          obtain ⟨σ'', h₅, he⟩ := Option.map_eq_some_iff.mp hq
+          simp only [Prod.mk.injEq] at he
+          obtain ⟨rfl, rfl, rfl⟩ := he
+          have hl14 := l1.trans (l2.trans (l3.trans l4))
+          have hpin4 : PInv g L n st₄ := hp.mono hl14 i4
+          have hnn3 : st₃.nNodes = st₃.nodes.size := by rw [i3.nNodes, ← EncState.size_nodes]
+          have hentry : ∀ F : EncState, st₄.Le F → F.syms[σ.1.nSyms]? =
+              some ⟨.qf g.funs all ss b, ⟨env.map (·.2), .bool⟩, r⟩ := fun F hF => by
+            rw [hns]; exact getElem?_of_prefix ((l2.trans (l3.trans l4)).trans hF).syms hr
+          have hJ : QJRes c g L n (st₄, σ.2) σ'' := by
+            refine encQJob_spec (xms := zms) heb (fun hss => ⟨hpin4, ?_, hvz.mono l4, hndz, ?_, ?_,
+              hss, ?_⟩) h₅
+            · intro p hp'
+              refine ⟨Nat.lt_of_lt_of_le (hzx p hp') (size_le l4.nodes), ?_⟩
+              have : p.2 ∈ env.map (·.2) := by rw [← hzs]; exact List.mem_map_of_mem hp'
+              obtain ⟨q, hq', he⟩ := List.mem_map.mp this
+              rw [← he, ← hl14.nU, ← hl14.bvs]; exact (hv q hq').2
+            · intro m hm
+              show m < st₄.syms.size
+              rw [hsy4]; exact (hfz m hm).2
+            · dsimp only; rw [hnn3, hsz4]; omega
+            · intro F hF hiF hsF _ ρ e henv
+              have hzs' : zs.map (·.2) = env.map (·.2) := hzs
+              have := ev_curry hsF hiF hF (xs := zs) happ4 (by rw [hzs']; exact hentry F hF) rfl
+                (c.qProp g.funs all ss b) (by rw [hzs']; rfl) ρ henv
+              rwa [hnn3]
+          refine ⟨rfl, ⟨hJ.pinv, hl14.trans hJ.le, ?_, declOk_bool _ _, fun F hF hiF hsF hg => ?_⟩⟩
+          · have e1 := size_le l2.nodes
+            have e2 := size_le (l3.trans l4).nodes
+            have e3 := size_le hJ.le.nodes
+            dsimp only at e3 ⊢; rw [hnn1]; rw [hn1] at hsz2 e1; omega
+          · refine ⟨hJ.sem F hF hiF hsF hg, fun ρ e henv => ?_⟩
+            have hF4 := hJ.le.trans hF
+            have := ev_curry hsF hiF ((l3.trans l4).trans hF4) (xs := env) happ2
+              (hentry F hF4) rfl (c.qProp g.funs all ss b) rfl ρ henv
+            rw [hnn1]; rw [hn1] at this; exact this
+        · cases hq
+      · cases hq
+    · cases hq
+  · cases hq
+
+private theorem qres_bin_swap {c : Ctx} {g : Goal} {L n : Nat} {venv : List (Nat × Srt)}
+    {σ σ₁ σ₂ : QSt} {a b : Nat} {sa sb s : Srt} {Va : List (SVal c.sorts.U) → sa.carrier c.sorts.U}
+    {Vb : List (SVal c.sorts.U) → sb.carrier c.sorts.U}
+    {T : List (SVal c.sorts.U) → s.carrier c.sorts.U} {op : NodeOp} {st₃ : EncState}
+    (h₁ : QRes c g L n venv σ σ₁ a sa Va) (h₂ : QRes c g L n venv σ₁ σ₂ b sb Vb)
+    (hs : ∀ st : EncState, Srt.DeclOk st.nU st.bvs s) (hidx : isIndexedInline2Op op = false)
+    (hp : σ₂.1.push2 op b a s = some st₃)
+    (hval : ∀ (F : EncState) env, evalBinaryOp (encModel c F) op
+      ⟨sb.toSmt, sb.up (Vb env)⟩ ⟨sa.toSmt, sa.up (Va env)⟩ = some ⟨s.toSmt, s.up (T env)⟩) :
+    QRes c g L n venv σ (st₃, σ₂.2) σ₂.1.nNodes s T := by
+  obtain ⟨i3, l, hp3, hn, hsz, hu, hb, l3⟩ := h₂.trans_push hp
+  have hnn : σ₂.1.nNodes = σ₂.1.nodes.size := by rw [h₂.pinv.inv.nNodes, ← EncState.size_nodes]
+  refine ⟨hp3, h₁.le.trans l, by dsimp only; omega, hs _, fun F hF hiF hsF hg => ?_⟩
+  obtain ⟨hb2, hev2⟩ := h₂.sem F (l3.trans hF) hiF hsF hg
+  obtain ⟨hb1, hev1⟩ := h₁.sem F (h₂.le.trans (l3.trans hF)) hiF hsF hg
+  refine ⟨fun hy => hb2 (hb1 hy), fun ρ env henv => ?_⟩
+  have hk : F.nodes[σ₂.1.nNodes]? = some (mkNodeRec op .inline2 b a s F.nU F.bvs) := by
+    rw [← hF.nU, ← hF.bvs, hu, hb, hnn]; exact getElem?_of_prefix hF.nodes hn
+  have ha : a < σ₂.1.nodes.size := Nat.lt_of_lt_of_le h₁.lt (size_le h₂.le.nodes)
+  rw [Ev, ev_inline2 hsF ρ hk (by rw [hnn]; exact h₂.lt) (by rw [hnn]; exact ha) (hs F) hidx
+    (hev2 ρ env henv) (hev1 ρ env henv)]
+  exact hval F env
+
+private theorem QTerm.eval_app {c : Ctx} {funs : List FnSig} {env : List (SVal c.sorts.U)} {f : Nat}
+    {sig : FnSig} {args : QArgs} (hf : funs[f]? = some sig) :
+    QTerm.eval c funs env sig.ret (.app f args) =
+      QTerm.evalArgs c funs env sig.args args (c.funVal f sig) := by
+  have hg : funs.getD f default = sig := by simp [List.getD_eq_getElem?_getD, hf]
+  simp only [QTerm.eval]
+  split
+  · generalize hd : funs.getD f default = d at *
+    subst hg
+    rfl
+  · rename_i hn; exact absurd (by rw [hg]) hn
+
+private theorem decl_bool (st : EncState) : Srt.DeclOk st.nU st.bvs .bool := declOk_bool _ _
+private theorem decl_int (st : EncState) : Srt.DeclOk st.nU st.bvs .int := declOk_int _ _
+
+mutual
+
+private theorem encQ_spec {c : Ctx} {g : Goal} {L n : Nat} :
+    ∀ (t : QTerm) (pos neg : Bool) (venv : List (Nat × Srt)),
+      QESpec c g L n venv t (fun σ => encQ g L n pos neg venv σ t)
+  | .gnd k, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    simp only [encQ] at h
+    split at h
+    · rename_i hk
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact ⟨hp, .refl _, Nat.lt_of_lt_of_le (nid_lt hk hp.k2) hp.size, hp.declOk k,
+        fun F hF hiF hsF hg => ⟨id, fun ρ env _ => (hg k hk).at rfl ρ⟩⟩
+    · cases h
+  | .bvar i, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    simp only [encQ] at h
+    split at h
+    · rename_i x' s' hi
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      have hm := List.mem_of_getElem? hi
+      exact ⟨hp, .refl _, (hv _ hm).1, (hv _ hm).2,
+        fun F hF hiF hsF hg => ⟨id, fun ρ env henv => henv.get hi⟩⟩
+    · cases h
+  | .app f args, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    simp only [encQ] at h
+    split at h
+    · rename_i sig hf
+      split at h
+      · rename_i σ₁ ids h₁
+        obtain ⟨p1, l1, hlen, hids, hsem1⟩ :=
+          encQArgs_spec (c := c) args (pos || neg) (pos || neg) venv sig.args σ σ₁ ids hp hv h₁
+        obtain ⟨st₂, h₂, he⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl, rfl⟩ := he
+        obtain ⟨r, hr⟩ := p1.funs f sig hf
+        have hf32 : f < 2 ^ 32 := by
+          have := lt_of_getElem? hr; have := p1.inv.symsB
+          rw [p1.inv.nSyms, ← EncState.size_syms] at this; unfold sizeBound at this; omega
+        obtain ⟨i2, l2, hsy2, hsz2, hu2, hb2, happ⟩ := pushSymApp_spec p1.inv hids
+          (FnSig.declOk_ret (p1.funDecl hf)) hf32 h₂
+        have hnn : σ₁.1.nNodes = σ₁.1.nodes.size := by
+          rw [p1.inv.nNodes, ← EncState.size_nodes]
+        refine ⟨p1.mono l2 i2, l1.trans l2, by dsimp only; omega,
+          by rw [hu2, hb2]; exact FnSig.declOk_ret (p1.funDecl hf), fun F hF hiF hsF hg => ?_⟩
+        obtain ⟨has, hev⟩ := hsem1 F (l2.trans hF) hiF hsF hg
+        refine ⟨has, fun ρ env henv => ?_⟩
+        obtain ⟨X, hX, hap⟩ := hev ρ env henv
+        obtain ⟨sargs, sret⟩ := sig
+        have he := getElem?_of_prefix (l2.trans hF).syms hr
+        rw [Ev, hnn, ev_app hsF hiF hF happ he rfl hlen ρ hX, QTerm.eval_app hf]
+        exact congrArg (fun v => (some ⟨sret.toSmt, v⟩ : Option (Σ σ, (encModel c F).Val σ)))
+          (hap _)
+      · cases h
+    · cases h
+  | .not a, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    simp only [encQ] at h
+    split at h
+    · rename_i σ₁ a' h₁
+      have r₁ := encQ_spec (c := c) a neg pos venv σ σ₁ a' .bool hp hv h₁
+      obtain ⟨st₂, h₂, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl, rfl⟩ := he
+      exact qres_un r₁ decl_bool h₂ fun _ _ => rfl
+    · cases h
+  | .neg a, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    simp only [encQ] at h
+    split at h
+    · rename_i σ₁ a' h₁
+      have r₁ := encQ_spec (c := c) a pos neg venv σ σ₁ a' .int hp hv h₁
+      obtain ⟨st₂, h₂, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl, rfl⟩ := he
+      exact qres_un r₁ decl_int h₂ fun _ _ => rfl
+    · cases h
+  | .mulLit z a, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    simp only [encQ] at h
+    split at h
+    · rename_i σ₁ a' h₁
+      have r₁ := encQ_spec (c := c) a pos neg venv σ σ₁ a' .int hp hv h₁
+      split at h
+      · rename_i st₂ h₂
+        obtain ⟨i2, l2, -, hsz2, hu2, hb2, -, -, hlit⟩ := pushLit_spec r₁.pinv.inv h₂
+        have hnn : σ₁.1.nNodes = σ₁.1.nodes.size := by
+          rw [r₁.pinv.inv.nNodes, ← EncState.size_nodes]
+        have r₂ : QRes c g L n venv σ₁ (st₂, σ₁.2) σ₁.1.nNodes .int fun _ => z :=
+          ⟨r₁.pinv.mono l2 i2, l2, by dsimp only; omega, decl_int _,
+            fun F hF hiF hsF hg => ⟨id, fun ρ _ _ => by rw [hnn]; exact hlit c F hF hsF ρ⟩⟩
+        obtain ⟨st₃, h₃, he⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl, rfl⟩ := he
+        exact qres_bin_swap (σ₂ := (st₂, σ₁.2)) r₁ r₂ decl_int rfl h₃ fun _ _ => rfl
+      · cases h
+    · cases h
+  | .and a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a pos neg venv) (encQ_spec (c := c) b pos neg venv) hp hv
+      decl_bool rfl (T := fun env => (QTerm.and a b).eval c g.funs env .bool)
+      (fun _ _ => rfl) h
+    exact r
+  | .or a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a pos neg venv) (encQ_spec (c := c) b pos neg venv) hp hv
+      decl_bool rfl (T := fun env => (QTerm.or a b).eval c g.funs env .bool)
+      (fun _ _ => rfl) h
+    exact r
+  | .imp a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a neg pos venv) (encQ_spec (c := c) b pos neg venv) hp hv
+      decl_bool rfl (T := fun env => (QTerm.imp a b).eval c g.funs env .bool)
+      (fun _ _ => rfl) h
+    exact r
+  | .iff a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a (pos || neg) (pos || neg) venv)
+      (encQ_spec (c := c) b (pos || neg) (pos || neg) venv) hp hv decl_bool rfl
+      (T := fun env => (QTerm.iff a b).eval c g.funs env .bool) (fun F _ => by
+        rw [evalBinaryOp_eq]
+        exact congrArg (fun P => (some ⟨.bool, P⟩ : Option (Σ σ, (encModel c F).Val σ)))
+          (propext eq_iff_iff)) h
+    exact r
+  | .eq s₀ a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a (pos || neg) (pos || neg) venv)
+      (encQ_spec (c := c) b (pos || neg) (pos || neg) venv) hp hv decl_bool rfl
+      (T := fun env => (QTerm.eq s₀ a b).eval c g.funs env .bool) (fun F env => by
+        rw [evalBinaryOp_eq]
+        exact congrArg (fun P => (some ⟨.bool, P⟩ : Option (Σ σ, (encModel c F).Val σ)))
+          (Srt.up_eq_up (R := Rat) (D := fun _ => PUnit) s₀ _ _)) h
+    exact r
+  | .add a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a pos neg venv) (encQ_spec (c := c) b pos neg venv) hp hv
+      decl_int rfl (T := fun env => (QTerm.add a b).eval c g.funs env .int)
+      (fun _ _ => rfl) h
+    exact r
+  | .sub a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a pos neg venv) (encQ_spec (c := c) b pos neg venv) hp hv
+      decl_int rfl (T := fun env => (QTerm.sub a b).eval c g.funs env .int)
+      (fun _ _ => rfl) h
+    exact r
+  | .le a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a pos neg venv) (encQ_spec (c := c) b pos neg venv) hp hv
+      decl_bool rfl (T := fun env => (QTerm.le a b).eval c g.funs env .bool)
+      (fun _ _ => rfl) h
+    exact r
+  | .lt a b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQBin_spec (encQ_spec (c := c) a pos neg venv) (encQ_spec (c := c) b pos neg venv) hp hv
+      decl_bool rfl (T := fun env => (QTerm.lt a b).eval c g.funs env .bool)
+      (fun _ _ => rfl) h
+    exact r
+  | .qall ss b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQNest_spec (fun pos neg venv => encQ_spec (c := c) b pos neg venv) hp hv h
+    exact r
+  | .qex ss b, pos, neg, venv => by
+    intro σ σ' x s hp hv h
+    obtain ⟨rfl, r⟩ := encQNest_spec (fun pos neg venv => encQ_spec (c := c) b pos neg venv) hp hv h
+    exact r
+  termination_by structural t => t
+
+private theorem encQArgs_spec {c : Ctx} {g : Goal} {L n : Nat} :
+    ∀ (as : QArgs) (pos neg : Bool) (venv : List (Nat × Srt)) (ss : List Srt) (σ σ' : QSt)
+      (ids : List Nat), PInv g L n σ.1 → QVOk σ.1 venv →
+      encQArgs g L n pos neg venv σ ss as = some (σ', ids) →
+      PInv g L n σ'.1 ∧ σ.1.Le σ'.1 ∧ ss.length = ids.length ∧
+        (∀ y ∈ ids, y < σ'.1.nodes.size) ∧
+        ∀ F, σ'.1.Le F → F.Inv → F.Small → (∀ a < n, GEv c F g L a) →
+          ((∀ y ∈ σ.2, QAsserted c F y) → ∀ y ∈ σ'.2, QAsserted c F y) ∧
+          ∀ ρ env, QEnvRel c F ρ env venv → ∃ X : (encModel c F).Args (ss.map Srt.toSmt),
+            buildArgsVal? (ss.map Srt.toSmt)
+              (ids.map fun y => evalDagNode F.dag (encModel c F) ρ y) = some X ∧
+            ∀ {r : Srt} (f : FnSig.funCarrier c.sorts.U ss r),
+              FunVal.apply (FnSig.up (R := Rat) (D := fun _ => PUnit) ss r f) X =
+                r.up (QTerm.evalArgs c g.funs env ss as f)
+  | .nil, pos, neg, venv, [], σ, σ', ids, hp, hv, h => by
+    simp only [encQArgs, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨hp, .refl _, rfl, by simp, fun F hF hiF hsF hg =>
+      ⟨id, fun ρ env henv => ⟨.nil, rfl, fun f => rfl⟩⟩⟩
+  | .cons a as, pos, neg, venv, s :: ss, σ, σ', ids, hp, hv, h => by
+    simp only [encQArgs] at h
+    split at h
+    · rename_i σ₁ a' sa h₁
+      split at h
+      · rename_i hsa
+        subst hsa
+        have r₁ := encQ_spec (c := c) a pos neg venv σ σ₁ a' sa hp hv h₁
+        split at h
+        · rename_i σ₂ ids₂ h₂
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          obtain ⟨p2, l2, hlen, hids, hsem2⟩ :=
+            encQArgs_spec (c := c) as pos neg venv ss σ₁ σ₂ ids₂ r₁.pinv (hv.mono r₁.le) h₂
+          refine ⟨p2, r₁.le.trans l2, by simp [hlen], ?_, fun F hF hiF hsF hg => ?_⟩
+          · intro y hy
+            rcases List.mem_cons.mp hy with rfl | hy
+            · exact Nat.lt_of_lt_of_le r₁.lt (size_le l2.nodes)
+            · exact hids y hy
+          · obtain ⟨has2, hev2⟩ := hsem2 F hF hiF hsF hg
+            obtain ⟨has1, hev1⟩ := r₁.sem F (l2.trans hF) hiF hsF hg
+            refine ⟨fun hy => has2 (has1 hy), fun ρ env henv => ?_⟩
+            obtain ⟨X, hX, hap⟩ := hev2 ρ env henv
+            refine ⟨.cons (sa.up (a.eval c g.funs env sa)) X,
+              buildArgsVal?_cons (hev1 ρ env henv) hX, fun {r} f => ?_⟩
+            exact (congrArg (fun v => FunVal.apply (FnSig.up (R := Rat) (D := fun _ => PUnit) ss r
+              (f v)) X) (Srt.down_up sa _)).trans (hap _)
+        · cases h
+      · cases h
+    · cases h
+  | .nil, _, _, _, _ :: _, _, _, _, _, _, h => by simp [encQArgs] at h
+  | .cons _ _, _, _, _, [], _, _, _, _, _, h => by simp [encQArgs] at h
+  termination_by structural as => as
+
+end
+
+private theorem encQuants_spec {c : Ctx} {g : Goal} {L n : Nat} :
+    ∀ (qs : List QItem) (σ σ' : QSt),
+      PInv g L n σ.1 → (∀ q ∈ qs, QHolds c g.funs q) → encQuants g L n σ qs = some σ' →
+      σ.1.Le σ'.1 ∧ σ'.1.Inv ∧ σ'.1.nU = σ.1.nU ∧ σ'.1.bvs = σ.1.bvs ∧
+        ∀ F', σ'.1.Le F' → F'.Inv → F'.Small → (∀ a < n, GEv c F' g L a) →
+          (∀ x ∈ σ.2, QAsserted c F' x) → ∀ x ∈ σ'.2, QAsserted c F' x
+  | [], σ, σ', hp, _, h => by
+    cases h
+    exact ⟨.refl _, hp.inv, rfl, rfl, fun _ _ _ _ _ h => h⟩
+  | q :: qs, σ, σ', hp, hq, h => by
+    simp only [encQuants] at h
+    split at h
+    · rename_i hk
+      split at h
+      · rename_i σ₁ h₁
+        have hJ : QJRes c g L n σ σ₁ := by
+          refine encQJob_spec (xms := []) (fun pos neg venv => encQ_spec (c := c) q.b pos neg venv)
+            (fun hss => ⟨hp, by simp [QVOk], ⟨rfl, by simp⟩, List.nodup_nil, by simp,
+              Nat.lt_of_lt_of_le (nid_lt hk.1 hp.k2) hp.size, hss, ?_⟩) h₁
+          intro F hF hiF hsF hg ρ env henv
+          cases env with
+          | cons => exact henv.elim
+          | nil =>
+            have hQ : c.get q.k .bool = c.qProp g.funs q.all q.ss q.b [] :=
+              hq q (List.mem_cons_self ..)
+            rw [← hQ]
+            exact (hg q.k hk.1).at hk.2 ρ
+        obtain ⟨l2, i2, hu2, hb2, e2⟩ := encQuants_spec qs σ₁ σ' hJ.pinv
+          (fun q' hq' => hq q' (List.mem_cons_of_mem _ hq')) h
+        refine ⟨hJ.le.trans l2, i2, hu2.trans hJ.le.nU.symm, hb2.trans hJ.le.bvs.symm,
+          fun F hF hiF hsF hg hσ => e2 F hF hiF hsF hg (hJ.sem F (l2.trans hF) hiF hsF hg hσ)⟩
+      · cases h
+    · cases h
+
 /-! ## Soundness -/
 
 theorem RootsHold.mem {c : Ctx} : ∀ {rs : List Nat}, RootsHold c rs → ∀ r ∈ rs, c.get r .bool
@@ -1517,49 +3159,60 @@ theorem encode_sound {g : Goal} {p : SundanceProb} (h : encode g = some p) (c : 
     · rename_i st0 hst
       dsimp only at h
       split at h
-      · rename_i F n hF
+      · rename_i F1 n hF
         split at h
-        · rename_i hok
-          cases h
-          simp only [Goal.finalOk, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hok
-          obtain ⟨⟨⟨⟨⟨⟨hs0, hs1⟩, hr⟩, hbvW⟩, hbvSrt⟩, hbvFun⟩, hsz⟩ := hok
-          obtain ⟨s0, e0⟩ := start_spec c hbvSrt hbvFun hst
-          have hL : st0.nNodes - 2 = (mulLits rest).length := by
-            have := s0.size; rw [s0.inv.nNodes, ← EncState.size_nodes, this]; simp [Goal.nid]
-          rw [hL] at hF ⊢
-          obtain ⟨rfl, sF, l0, eF⟩ := encNodes_spec c g _ rest st0 F 2 n s0 hrest hF
-          have htab : BvTabOk F.nU F.bvs := by
-            rw [sF.nU, sF.bvs]; exact ⟨hsz, hbvW⟩
-          have hsF : F.Small := sF.inv.small htab
-          have hsem := eF F (.refl F) sF.inv hsF ⟨fun a ha => ?_, e0 F l0 hsF⟩
-          · intro hunsat
-            refine hunsat (encModel c F) ⟨?_, fun tid htid => ?_⟩
-            · have : probToDtDecls (mkSundanceProb (mkSorts F.nU F.bvs)
-                  (F.symsR.reverse.map (·.symRec)).toArray F.nodes F.pool F.lits
-                  ((g.roots.map fun r => UInt32.ofNat (Goal.nid (mulLits rest).length r)).toArray)
-                  #[]) = [] := by
-                unfold probToDtDecls probToDtDeclsRaw; split <;> rfl
-              rw [this]
-              exact dtModelAxioms_nil _ _
-            · simp only [mkSundanceProb, List.toList_toArray, List.mem_map] at htid
-              obtain ⟨r, hrm, rfl⟩ := htid
-              obtain ⟨hrl, hrs⟩ := child_spec (hr r hrm)
-              have hlt := nid_lt (L := (mulLits rest).length) hrl (by omega)
-              rw [← sF.size] at hlt
-              have h32 : Goal.nid (mulLits rest).length r < 2 ^ 32 := by
-                have := hsF.nodes; unfold sizeBound at this; omega
-              have hv := (hsem.prev r hrl).at hrs (defaultVarEnv _)
-              unfold evalBoolNode
-              rw [toNat_ofNat32 h32]
-              erw [hv]
-              exact hroots.mem r hrm
-          · rcases Nat.lt_or_ge a 1 with ha' | ha'
-            · rw [show a = 0 by omega]
-              have h0 : c.get 0 .bool = True := h0
-              exact GEv.of hs0 fun ρ => by rw [h0]; exact ev_tt sF.inv hsF ρ
-            · rw [show a = 1 by omega]
-              have h1 : c.get 1 .bool = False := h1
-              exact GEv.of hs1 fun ρ => by rw [h1]; exact ev_ff sF.inv hsF ρ
+        · rename_i F qas hQ
+          split at h
+          · rename_i hok
+            cases h
+            simp only [Goal.finalOk, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hok
+            obtain ⟨⟨⟨⟨⟨⟨hs0, hs1⟩, hr⟩, hbvW⟩, hbvSrt⟩, hbvFun⟩, hsz⟩ := hok
+            obtain ⟨s0, e0⟩ := start_spec c hbvSrt hbvFun hst
+            have hL : st0.nNodes - 2 = (mulLits rest).length := by
+              have := s0.size; rw [s0.inv.nNodes, ← EncState.size_nodes, this]; simp [Goal.nid]
+            rw [hL] at hF hQ ⊢
+            obtain ⟨rfl, sF, l0, eF⟩ := encNodes_spec c g _ rest st0 F1 2 n s0 hrest hF
+            obtain ⟨lQ, iQ, nUQ, bvsQ, eQ⟩ := encQuants_spec (c := c) _ (F1, []) (F, qas)
+              (PInv.of_stInv sF hbvFun) (quantNodes_holds hrest) hQ
+            dsimp only at lQ iQ nUQ bvsQ eQ
+            have htab : BvTabOk F.nU F.bvs := by
+              rw [nUQ, bvsQ, sF.nU, sF.bvs]; exact ⟨hsz, hbvW⟩
+            have hsF : F.Small := iQ.small htab
+            have hsem := eF F lQ iQ hsF ⟨fun a ha => ?_, e0 F (l0.trans lQ) hsF⟩
+            · have hqa := eQ F (.refl F) iQ hsF hsem.prev (by simp)
+              intro hunsat
+              refine hunsat (encModel c F) ⟨?_, fun tid htid => ?_⟩
+              · have : probToDtDecls (mkSundanceProb (mkSorts F.nU F.bvs)
+                    (F.symsR.reverse.map (·.symRec)).toArray F.nodes F.pool F.lits
+                    ((g.roots.map fun r => UInt32.ofNat (Goal.nid (mulLits rest).length r)) ++
+                      qas.reverse.map UInt32.ofNat).toArray
+                    #[]) = [] := by
+                  unfold probToDtDecls probToDtDeclsRaw; split <;> rfl
+                rw [this]
+                exact dtModelAxioms_nil _ _
+              · simp only [mkSundanceProb, List.toList_toArray, List.mem_append, List.mem_map,
+                  List.mem_reverse] at htid
+                rcases htid with ⟨r, hrm, rfl⟩ | ⟨x, hx, rfl⟩
+                · obtain ⟨hrl, hrs⟩ := child_spec (hr r hrm)
+                  have hlt := nid_lt (L := (mulLits rest).length) hrl (by omega)
+                  rw [← sF.size] at hlt
+                  have hlt' := Nat.lt_of_lt_of_le hlt (size_le lQ.nodes)
+                  have h32 : Goal.nid (mulLits rest).length r < 2 ^ 32 := by
+                    have := hsF.nodes; unfold sizeBound at this; omega
+                  have hv := (hsem.prev r hrl).at hrs (defaultVarEnv _)
+                  unfold evalBoolNode
+                  rw [toNat_ofNat32 h32]
+                  erw [hv]
+                  exact hroots.mem r hrm
+                · exact (hqa x hx).evalBool hsF
+            · rcases Nat.lt_or_ge a 1 with ha' | ha'
+              · rw [show a = 0 by omega]
+                have h0 : c.get 0 .bool = True := h0
+                exact GEv.of hs0 fun ρ => by rw [h0]; exact ev_tt iQ hsF ρ
+              · rw [show a = 1 by omega]
+                have h1 : c.get 1 .bool = False := h1
+                exact GEv.of hs1 fun ρ => by rw [h1]; exact ev_ff iQ hsF ρ
+          · cases h
         · cases h
       · cases h
     · cases h
@@ -1797,6 +3450,7 @@ private theorem lowerUfliaCore_nodeHolds {g : Goal} {c : Ctx} {k : Nat} {nd : No
     nd.lowerUflia.Holds (c.lowerUfliaCore g) (g.funs.map FnSig.lowerUflia) k := by
   cases nd with
   | atom s => trivial
+  | qall _ _ _ _ | qex _ _ _ _ => simp [Goal.nodeSorted] at hsort
   | app f args =>
     simp only [Goal.nodeSorted] at hsort
     cases hf : g.funs[f]? with
@@ -1997,7 +3651,7 @@ private theorem collectReuseEq_valid {g : Goal} {c : Ctx} {N : Nat} :
     | bvadd _ _ _ | bvsub _ _ _ | bvmul _ _ _ | bvudiv _ _ _ | bvurem _ _ _
     | bvsdiv _ _ _ | bvsrem _ _ _ | bvsmod _ _ _ | bvshl _ _ _ | bvlshr _ _ _
     | bvashr _ _ _ | bvconcat _ _ _ _ | bvult _ _ _ | bvule _ _ _
-    | bvslt _ _ _ | bvsle _ _ _ =>
+    | bvslt _ _ _ | bvsle _ _ _ | qall _ _ _ _ | qex _ _ _ _ =>
       simp only [collectReuseEq, withNat_eq] at hm
       exact hih item hm
 
@@ -2087,6 +3741,7 @@ private theorem extVals_nodeHolds {g : Goal} {c : Ctx} {N k : Nat} {vs : List (S
     nd.Holds (c.extVals N vs) g.funs k := by
   cases nd with
   | atom _ => trivial
+  | qall _ _ _ _ | qex _ _ _ _ => simp [Goal.nodeSorted] at hsort
   | app f args =>
     simp only [Goal.nodeSorted] at hsort
     cases hf : g.funs[f]? with

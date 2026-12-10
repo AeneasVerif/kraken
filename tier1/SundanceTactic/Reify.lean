@@ -128,6 +128,8 @@ structure State where
   hasBoolApp : Bool := false
   /-- Declared `BitVec` widths (`0 < w < maxBvWidth`), deduplicated in encounter order. -/
   bvWidths : Array Nat := #[]
+  /-- Quantified propositions outside the quantifier fragment, reified as atoms. -/
+  qAtoms : Array Expr := #[]
 
 abbrev ReifyM := StateRefT State Sym.SymM
 
@@ -270,6 +272,93 @@ def funIdx (key val : Expr) (sig : FnSig) : ReifyM Nat := do
                 funOf := st.funOf.insert (⟨key⟩, sig) st.funs.size
                 hasInt := st.hasInt || sig.hasInt })
 
+/-- Whether `e` mentions one of the bound variables `bvs` (local fvars). -/
+def hasBound (bvs : Array (Expr × Srt)) (e : Expr) : Bool :=
+  !bvs.isEmpty && e.hasAnyFVar fun fv => bvs.any fun (x, _) => x.fvarId! == fv
+
+/-- Sort of a bound variable of type `d` (closed in the bound variables): `Int`, `BitVec w`, or
+an uninterpreted sort, registered with an `Inhabited`/`Nonempty` witness when new (Lean `Bool`
+and `Nat` are uninterpreted sorts here). `none` for `Prop` (never the sort `.bool`), function
+types, other universes, types without a witness, and sorts other than uninterpreted ones found in
+the sort cache. -/
+def binderSort? (d : Expr) : ReifyM (Option Srt) := do
+  if isInt d then return some .int
+  if let some w ← bvWidth? d then
+    -- declare the width through an atom when no node or symbol uses it yet
+    unless (← get).bvWidths.contains w do
+      discard <| atom (.bv w) (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (mkNatLit 0))
+    return some (.bv w)
+  if let some r := (← get).sortOf[(⟨d⟩ : Sym.ExprPtr)]? then
+    return match r with | some (.usort j) => some (.usort j) | _ => none
+  if d.isProp || d.hasMVar || (← whnfR d).isForall then return none
+  let .sort u ← whnfD (← Sym.inferType d) | return none
+  unless (← instantiateLevelMVars u).normalize == Level.one do return none
+  let ex? ← do
+    if let some i ← synthInstance? (mkApp (mkConst ``Inhabited [Level.one]) d) then
+      pure (some (mkApp2 (mkConst ``Inhabited.default [Level.one]) d i))
+    else if let some i ← synthInstance? (mkApp (mkConst ``Nonempty [Level.one]) d) then
+      pure (some (mkApp2 (mkConst ``Classical.ofNonempty [Level.one]) d i))
+    else pure none
+  let some ex := ex? | return none
+  let some (.usort j) ← sortOf? d ex | return none
+  -- declare the new sort through an atom (its witness), as `Goal.nU` counts node sorts
+  discard <| atom (.usort j) ex
+  return some (.usort j)
+
+/-- Sort of the type `d` of the term `a` under the bound variables `bvs`. -/
+def qSort? (bvs : Array (Expr × Srt)) (d a : Expr) : ReifyM (Option Srt) := do
+  if hasBound bvs d then return none
+  if !hasBound bvs a then return ← sortOf? d a
+  if d.isProp then return some .bool
+  binderSort? d
+
+/-- The next binder of a `∀` (`all`) or `∃` block at `e`: name, domain and body. -/
+def qBinder? (all : Bool) (e : Expr) : ReifyM (Option (Name × Expr × (Expr → Expr))) := do
+  if all then
+    let .forallE n d b _ := e | return none
+    if (← Meta.isProp d) then return none
+    return some (n, d, b.instantiate1)
+  else
+    match_expr e with
+    | Exists _ p =>
+      match p with
+      | .lam n d b _ => return some (n, d, b.instantiate1)
+      | _ =>
+        let .forallE n d _ _ ← whnfR (← Sym.inferType p) | return none
+        return some (n, d, mkApp p)
+    | _ => return none
+
+/-- Expression of a quantifier body. -/
+partial def qtermE : QTerm → Expr
+  | .gnd k => mkApp (mkConst ``QTerm.gnd) (mkNatLit k)
+  | .bvar i => mkApp (mkConst ``QTerm.bvar) (mkNatLit i)
+  | .app f as => mkApp2 (mkConst ``QTerm.app) (mkNatLit f) (qargsE as)
+  | .not a => mkApp (mkConst ``QTerm.not) (qtermE a)
+  | .and a b => mkApp2 (mkConst ``QTerm.and) (qtermE a) (qtermE b)
+  | .or a b => mkApp2 (mkConst ``QTerm.or) (qtermE a) (qtermE b)
+  | .imp a b => mkApp2 (mkConst ``QTerm.imp) (qtermE a) (qtermE b)
+  | .iff a b => mkApp2 (mkConst ``QTerm.iff) (qtermE a) (qtermE b)
+  | .eq s a b => mkApp3 (mkConst ``QTerm.eq) (srtE s) (qtermE a) (qtermE b)
+  | .add a b => mkApp2 (mkConst ``QTerm.add) (qtermE a) (qtermE b)
+  | .sub a b => mkApp2 (mkConst ``QTerm.sub) (qtermE a) (qtermE b)
+  | .neg a => mkApp (mkConst ``QTerm.neg) (qtermE a)
+  | .mulLit k a => mkApp2 (mkConst ``QTerm.mulLit) (toExpr k) (qtermE a)
+  | .le a b => mkApp2 (mkConst ``QTerm.le) (qtermE a) (qtermE b)
+  | .lt a b => mkApp2 (mkConst ``QTerm.lt) (qtermE a) (qtermE b)
+  | .qall ss b =>
+    mkApp2 (mkConst ``QTerm.qall) (listE Level.zero (mkConst ``Srt) (ss.map srtE)) (qtermE b)
+  | .qex ss b =>
+    mkApp2 (mkConst ``QTerm.qex) (listE Level.zero (mkConst ``Srt) (ss.map srtE)) (qtermE b)
+where
+  qargsE : QArgs → Expr
+    | .nil => mkConst ``QArgs.nil
+    | .cons a as => mkApp2 (mkConst ``QArgs.cons) (qtermE a) (qargsE as)
+
+/-- Expression of the node `qall p q ss b` (`all`) or `qex p q ss b`. -/
+def qNodeE (all p q : Bool) (ss : List Srt) (b : QTerm) : Expr :=
+  mkApp4 (mkConst (if all then ``Node.qall else ``Node.qex)) (toExpr p) (toExpr q)
+    (listE Level.zero (mkConst ``Srt) (ss.map srtE)) (qtermE b)
+
 mutual
 
 /-- Reify the shared term `e` of sort `s`. -/
@@ -405,10 +494,12 @@ partial def reifyP (e : Expr) : ReifyM Nat := do
           (mkApp3 (mkConst ``Node.bvult) (mkNatLit w) (mkNatLit a') (mkNatLit b'))
           (mkApp3 (mkConst ``bvLt_eq_ult) (mkNatLit w) a b)
     reifyApp .bool e
+  | Exists _ _ => reifyQuant false e
   | _ =>
     if let .forallE _ d b _ := e then
       if !b.hasLooseBVars && (← Sym.inferType d).isProp then
         return ← bin .imp ``Node.imp .bool d b
+      return ← reifyQuant true e
     reifyApp .bool e
 
 /-- Reify a (shared) integer term. -/
@@ -579,7 +670,158 @@ partial def reifyBV (w : Nat) (e : Expr) : ReifyM Nat := do
     reifyApp s e
   | _ => reifyApp s e
 
+/-- Reify the closed proposition `e`, a `∀` (`all`) or `∃` over fragment sorts, as a quantifier
+node; an atom if its body is outside the quantifier fragment. -/
+partial def reifyQuant (all : Bool) (e : Expr) : ReifyM Nat := do
+  match ← reifyQBlock all #[] e with
+  | some (.qall ss b) =>
+    mkNode (.qall false false ss b) (qNodeE true false false ss b) .bool e
+      (refl1 (mkSort Level.zero) e)
+  | some (.qex ss b) =>
+    mkNode (.qex false false ss b) (qNodeE false false false ss b) .bool e
+      (refl1 (mkSort Level.zero) e)
+  | _ =>
+    modify fun st => { st with qAtoms := st.qAtoms.push e }
+    atom .bool e
+
+/-- A maximal block of `∀`/`∃` binders at `e` over the bound variables `bvs`. -/
+partial def reifyQBlock (all : Bool) (bvs : Array (Expr × Srt)) (e : Expr) :
+    ReifyM (Option QTerm) :=
+  go bvs e #[]
+where
+  go (bvs : Array (Expr × Srt)) (e : Expr) (ss : Array Srt) : ReifyM (Option QTerm) := do
+    match ← qBinder? all e with
+    | none =>
+      if ss.isEmpty then return none
+      let some b ← reifyQT bvs .bool e | return none
+      return some (if all then .qall ss.toList b else .qex ss.toList b)
+    | some (n, d, body) =>
+      if hasBound bvs d then return none
+      let some s ← binderSort? d | return none
+      withLocalDeclD n d fun x => go (bvs.push (x, s)) (body x) (ss.push s)
+
+/-- Reify the term `e` of sort `s` under the bound variables `bvs` (de Bruijn levels). -/
+partial def reifyQT (bvs : Array (Expr × Srt)) (s : Srt) (e : Expr) : ReifyM (Option QTerm) := do
+  if !hasBound bvs e then return some (.gnd (← reify s e))
+  if e.isFVar then
+    return match bvs.findIdx? (·.1 == e) with
+      | some i => if (bvs[i]?.map (·.2)) == some s then some (.bvar i) else none
+      | none => none
+  let bin (mk : QTerm → QTerm → QTerm) (s : Srt) (a b : Expr) : ReifyM (Option QTerm) := do
+    let some a ← reifyQT bvs s a | return none
+    let some b ← reifyQT bvs s b | return none
+    return some (mk a b)
+  match s with
+  | .bool =>
+    match_expr e with
+    | Not a => return (← reifyQT bvs .bool a).map .not
+    | And a b => bin .and .bool a b
+    | Or a b => bin .or .bool a b
+    | Iff a b => bin .iff .bool a b
+    | Eq α a b =>
+      if α.isProp then return ← bin (.eq .bool) .bool a b
+      let some s ← qSort? bvs α a | return none
+      bin (.eq s) s a b
+    | LE.le α inst a b =>
+      if isInt α && (← instOk inst) then bin .le .int a b else reifyQApp bvs .bool e
+    | LT.lt α inst a b =>
+      if isInt α && (← instOk inst) then bin .lt .int a b else reifyQApp bvs .bool e
+    | Exists _ _ => reifyQBlock false bvs e
+    | _ =>
+      if let .forallE _ d b _ := e then
+        if !b.hasLooseBVars && (← Meta.isProp d) then return ← bin .imp .bool d b
+        return ← reifyQBlock true bvs e
+      reifyQApp bvs .bool e
+  | .int =>
+    let arith (α β γ inst : Expr) : ReifyM Bool :=
+      return isInt α && isInt β && isInt γ && (← instOk inst)
+    match_expr e with
+    | HAdd.hAdd α β γ inst a b =>
+      if ← arith α β γ inst then bin .add .int a b else reifyQApp bvs .int e
+    | HSub.hSub α β γ inst a b =>
+      if ← arith α β γ inst then bin .sub .int a b else reifyQApp bvs .int e
+    | Neg.neg α inst a =>
+      if isInt α && (← instOk inst) then return (← reifyQT bvs .int a).map .neg
+      reifyQApp bvs .int e
+    | HMul.hMul α β γ inst a b =>
+      unless ← arith α β γ inst do return ← reifyQApp bvs .int e
+      if hasBound bvs a then return none
+      let some z ← intLit? a | return none
+      return (← reifyQT bvs .int b).map (.mulLit z)
+    | _ => reifyQApp bvs .int e
+  | _ => reifyQApp bvs s e
+
+/-- `e` (mentioning bound variables) as a function symbol with a closed head applied to its
+maximal suffix of fragment-sorted arguments. -/
+partial def reifyQApp (bvs : Array (Expr × Srt)) (s : Srt) (e : Expr) : ReifyM (Option QTerm) := do
+  let fn := e.getAppFn
+  unless (fn.isConst || fn.isFVar) && !hasBound bvs fn do return none
+  let n := e.getAppNumArgs
+  let args := e.getAppArgs
+  let mut heads := #[e]
+  for _ in [:n] do heads := heads.push heads.back!.appFn!
+  for k' in [:n] do
+    let k := n - k'
+    let head := heads[k]!
+    if hasBound bvs head then continue
+    let some (doms, ret) ← arrows? (← Sym.inferType head) k | continue
+    let as := (args.extract (n - k) n).toList
+    let some argSorts := (← (doms.zip as).mapM fun (d, a) => qSort? bvs d a).mapM id | continue
+    unless (← qSort? bvs ret e) == some s do continue
+    let mut qs : Array QTerm := #[]
+    for (s', a) in argSorts.zip as do
+      let some q ← reifyQT bvs s' a | return none
+      qs := qs.push q
+    let f ← funIdx head head ⟨argSorts, s⟩
+    return some (.app f (qs.foldr .cons .nil))
+  return none
+
 end
+
+/-- Ground nodes referenced by a quantifier body. -/
+partial def qGnds : QTerm → Array Nat → Array Nat
+  | .gnd k, acc => acc.push k
+  | .bvar _, acc => acc
+  | .app _ as, acc => args as acc
+  | .not a, acc | .neg a, acc | .mulLit _ a, acc | .qall _ a, acc | .qex _ a, acc => qGnds a acc
+  | .and a b, acc | .or a b, acc | .imp a b, acc | .iff a b, acc | .eq _ a b, acc
+  | .add a b, acc | .sub a b, acc | .le a b, acc | .lt a b, acc => qGnds b (qGnds a acc)
+where
+  args : QArgs → Array Nat → Array Nat
+    | .nil, acc => acc
+    | .cons a as, acc => args as (qGnds a acc)
+
+/-- Set the polarity hints of the quantifier nodes from their occurrences below `roots`
+(both polarities below `↔`, `=`, function arguments and quantifier bodies). -/
+def State.setQuantPolarity (st : State) (roots : List Nat) : State := Id.run do
+  let n := st.nodes.size
+  let mut pol : Array (Bool × Bool) := Array.replicate n (false, false)
+  for r in roots do
+    if r < n then pol := pol.set! r (true, pol[r]!.2)
+  let mut nodes := st.nodes
+  let mut nodeEs := st.nodeEs
+  for k' in [:n] do
+    let k := n - 1 - k'
+    let (p, q) := pol[k]!
+    if !(p || q) then continue
+    let both := p || q
+    let kids : List (Nat × Bool × Bool) := match st.nodes[k]! with
+      | .not a => [(a, q, p)]
+      | .and a b | .or a b => [(a, p, q), (b, p, q)]
+      | .imp a b => [(a, q, p), (b, p, q)]
+      | .iff a b | .eq _ a b => [(a, both, both), (b, both, both)]
+      | .app _ as => as.map (·, both, both)
+      | .qall _ _ _ b | .qex _ _ _ b => (qGnds b #[]).toList.map (·, both, both)
+      | _ => []
+    for (c, p', q') in kids do
+      if c < k then pol := pol.set! c (pol[c]!.1 || p', pol[c]!.2 || q')
+    match st.nodes[k]! with
+    | .qall _ _ ss b =>
+      nodes := nodes.set! k (.qall p q ss b); nodeEs := nodeEs.set! k (qNodeE true p q ss b)
+    | .qex _ _ ss b =>
+      nodes := nodes.set! k (.qex p q ss b); nodeEs := nodeEs.set! k (qNodeE false p q ss b)
+    | _ => pure ()
+  return { st with nodes, nodeEs }
 
 /-- Metadata for one encoded `CPC1` symbol (in `Encode.lean` symbol-ID order): its original Lean
 expression `expr`, unlowered signature `sig`, and whether it came from an `atom` node (`isAtom`). -/
@@ -600,6 +842,8 @@ structure Reified where
   numSorts : Nat
   numFuns : Nat
   symInfo : Array SymInfo := #[]
+  /-- Quantified propositions reified as atoms (outside the quantifier fragment). -/
+  qAtoms : Array Expr := #[]
 
 /-- `Sigma.mk` at universes `0, 0` with fibre `fam`. -/
 def sigma00 (base fam fst snd : Expr) : Expr :=
@@ -673,10 +917,11 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
              roots := value'.roots
              numSorts := value'.nU
              numFuns := st.funs.size
-             symInfo }
+             symInfo
+             qAtoms := st.qAtoms }
   else
     return { goal, value, ctx, pf, nodes := st.nodes, roots := roots.map (·.1)
-             numSorts := st.sorts.size, numFuns := st.funs.size, symInfo }
+             numSorts := st.sorts.size, numFuns := st.funs.size, symInfo, qAtoms := st.qAtoms }
 
 /-- Reify all propositional hypotheses of `g` (in context order). -/
 def reifyHyps (g : MVarId) : MetaM Reified := g.withContext do
@@ -701,11 +946,12 @@ def reifyHyps (g : MVarId) : MetaM Reified := g.withContext do
   let (roots, st) ← Sym.SymM.run do
     let shared ← hyps.mapM fun (ty, hE) => return (← Sym.shareCommon ty, hE)
     let (roots, st) ← runPass shared false
-    if st.bvWidths.isEmpty && st.hasInt && st.hasBoolApp then
+    let hasQuant := st.nodes.any fun n => n matches .qall .. | .qex ..
+    if st.bvWidths.isEmpty && st.hasInt && st.hasBoolApp && !hasQuant then
       runPass shared true
     else
       return (roots, st)
-  finish st roots
+  finish (st.setQuantPolarity (roots.map (·.1))) roots
 
 /-- Introduce the goal's binders and reduce it to `False`, adding the negated goal as a
 hypothesis unless the goal already is `False`. -/
@@ -718,6 +964,16 @@ def negateGoal (g : MVarId) : MetaM MVarId := do
   unless ← isProp t do throwError "sundance: the goal{indentExpr t}\nis not a proposition"
   let [g] ← g.apply (mkConst ``Classical.byContradiction) | throwError "sundance: by_contra failed"
   return (← g.intro1).2
+
+/-- Destructure every hypothesis `∃ x, P x` (repeatedly) into a fresh `x` and `P x`. -/
+partial def obtainExists (g : MVarId) : MetaM MVarId := g.withContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← whnfR (← instantiateMVars d.type)
+    if ty.isAppOfArity ``Exists 2 then
+      let #[s] ← g.cases d.fvarId | throwError "sundance: internal error: `cases` on `∃` failed"
+      return ← obtainExists s.mvarId
+  return g
 
 end
 
