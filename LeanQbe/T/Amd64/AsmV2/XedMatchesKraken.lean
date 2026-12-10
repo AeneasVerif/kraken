@@ -524,6 +524,40 @@ open Kraken
         (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches rs nm) ∧
         evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat
     | _, _ => False
+  | .avx .W64 .W128 (.vaddsd (.xmm rd) (.xmm r1) s2)
+  | .avx .W64 .W128 (.vsubsd (.xmm rd) (.xmm r1) s2)
+  | .avx .W64 .W128 (.vmulsd (.xmm rd) (.xmm r1) s2)
+  | .avx .W64 .W128 (.vdivsd (.xmm rd) (.xmm r1) s2)
+  | .avx .W64 .W128 (.vsqrtsd (.xmm rd) (.xmm r1) s2)
+  | .avx .W64 .W128 (.vfmadd231sd (.xmm rd) (.xmm r1) s2) =>
+    let ic := match inst with
+      | .avx _ _ (.vaddsd ..) => "VADDSD"
+      | .avx _ _ (.vsubsd ..) => "VSUBSD"
+      | .avx _ _ (.vmulsd ..) => "VMULSD"
+      | .avx _ _ (.vdivsd ..) => "VDIVSD"
+      | .avx _ _ (.vsqrtsd ..) => "VSQRTSD"
+      | _ => "VFMADD231SD"
+    x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
+      (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
+      (∃ nm, o1.reg? = some nm ∧ xedXmmRegMatches r1 nm) ∧
+      xedAvxRmMatches "q" s2 o2 pc sz labels
+  | .avx .W64 .W128 (.vucomisd (.xmm r1) s2) =>
+    x.iclass = "VUCOMISD" ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches r1 nm) ∧
+      xedAvxRmMatches "q" s2 o1 pc sz labels
+  | .avx .W64 .W128 (.vcvtsi2sd n (.xmm rd) (.xmm r1) s2) =>
+    (n = .W32 ∨ n = .W64) ∧ x.iclass = "VCVTSI2SD" ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
+      (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
+      (∃ nm, o1.reg? = some nm ∧ xedXmmRegMatches r1 nm) ∧
+      xedVexGprRmMatches s2 o2 pc sz labels
+  | .avx .W64 .W128 (.vcvttsd2si n rd s) =>
+    (n = .W32 ∨ n = .W64) ∧ x.iclass = "VCVTTSD2SI" ∧ x.env.get "OSZ" = 0 ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      (∃ nm, o0.reg? = some nm ∧ xedRegMatches rd nm) ∧
+      xedAvxRmMatches "q" s o1 pc sz labels
   | _ => False
 
 /-- Combined `DecodeRel` for `CodeBlobRefinesProg`: bytes decode under verbatim XED (`XedDecodes`,

@@ -133,7 +133,10 @@ public theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc}
                 form.mapNo == expectedLegacyMap stEnd.opcodes &&
                   stEnd.reqMap?.all (· == form.mapNo)) ||
             !(if stEnd.seenVex then
-                stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
+                if isVexLigIclass form.iclass then
+                  !stEnd.seenVexVl && !rolesUseYmm roles
+                else
+                  stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
               else
                 !stEnd.seenVexVl)) = true
       · simp [hbad] at hextr
@@ -249,24 +252,37 @@ public theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc}
           · simp [hm] at h1
           · rfl
         have hokVl : (if stEnd.seenVex then
-              stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
+              if isVexLigIclass form.iclass then
+                !stEnd.seenVexVl && !rolesUseYmm roles
+              else
+                stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
             else
               !stEnd.seenVexVl) = true := by
           have h1 := hchecks.2
           cases hv : (if stEnd.seenVex then
-              stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
+              if isVexLigIclass form.iclass then
+                !stEnd.seenVexVl && !rolesUseYmm roles
+              else
+                stEnd.seenVexVl && stEnd.vexVl == (if rolesUseYmm roles then 1 else 0)
             else
               !stEnd.seenVexVl)
           · simp [hv] at h1
           · rfl
-        have heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+        have heVl : if d.key.isVex && !isVexLigIclass d.key.iclass then
+              stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
             else stEnd.seenVexVl = false := by
           cases hvx : d.key.isVex
           · have hsf : stEnd.seenVex = false := heVex.trans hvx
             simpa [hsf] using hokVl
           · have hst : stEnd.seenVex = true := heVex.trans hvx
-            simp only [hst, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hokVl
-            simpa [heRoles] using hokVl.2
+            cases hlig : isVexLigIclass d.key.iclass
+            · have hligF : isVexLigIclass form.iclass = false := hic ▸ hlig
+              simp only [hst, hligF, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+                beq_iff_eq] at hokVl
+              simpa [heRoles] using hokVl.2
+            · have hligT : isVexLigIclass form.iclass = true := hic ▸ hlig
+              simp only [hst, hligT, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true'] at hokVl
+              simpa using hokVl.1
         have heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
             else stEnd.reqMap?.all (· == d.mapNo) = true := by
           cases hvx : d.key.isVex

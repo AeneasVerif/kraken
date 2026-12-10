@@ -184,7 +184,8 @@ private structure DescEndRel (d : XedFormDesc) (stEnd : PatScanState) : Prop whe
   vex : stEnd.seenVex = d.key.isVex
   map : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
     else stEnd.reqMap?.all (· == d.mapNo) = true
-  vl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+  vl : if d.key.isVex && !isVexLigIclass d.key.iclass then
+      stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
     else stEnd.seenVexVl = false
   req66 : stEnd.req66? = d.key.req66?
   reqF3 : stEnd.reqF3 = d.key.reqF3
@@ -891,7 +892,8 @@ private theorem matchPatToks_of_scanPatToks_aux {p : EncPacket} {d : XedFormDesc
     (heImm : d.key.immShape = stEnd.immShape) (heVex : stEnd.seenVex = d.key.isVex)
     (heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
       else stEnd.reqMap?.all (· == d.mapNo) = true)
-    (heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+    (heVl : if d.key.isVex && !isVexLigIclass d.key.iclass then
+        stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
       else stEnd.seenVexVl = false)
     (he66 : stEnd.req66? = d.key.req66?) (heF3 : stEnd.reqF3 = d.key.reqF3)
     (heW : stEnd.reqRexW? = d.key.reqRexW?) (hePp : stEnd.vexPp = d.key.vexPp)
@@ -1239,7 +1241,8 @@ public theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {is
     (heImm : d.key.immShape = stEnd.immShape) (heVex : stEnd.seenVex = d.key.isVex)
     (heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
       else stEnd.reqMap?.all (· == d.mapNo) = true)
-    (heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+    (heVl : if d.key.isVex && !isVexLigIclass d.key.iclass then
+        stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
       else stEnd.seenVexVl = false)
     (he66 : stEnd.req66? = d.key.req66?) (heF3 : stEnd.reqF3 = d.key.reqF3)
     (heW : stEnd.reqRexW? = d.key.reqRexW?) (hePp : stEnd.vexPp = d.key.vexPp)

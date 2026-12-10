@@ -347,6 +347,11 @@ structure PatScanState where
 @[expose] def isClr66Iclass (ic : String) : Bool :=
   ic == "ADCX" || ic == "ADOX" || isRefining66Iclass ic
 
+@[expose] def isVexLigIclass (ic : String) : Bool :=
+  ic == "VADDSD" || ic == "VSUBSD" || ic == "VMULSD" || ic == "VDIVSD" ||
+  ic == "VSQRTSD" || ic == "VFMADD231SD" || ic == "VUCOMISD" ||
+  ic == "VCVTSI2SD" || ic == "VCVTTSD2SI"
+
 @[expose] def extractFormDesc (form : XedForm) : Option XedFormDesc := do
   let st ← scanPatToks {} form.pattern
   let roles ← collectOpRoles form.operands
@@ -359,7 +364,10 @@ structure PatScanState where
       form.mapNo == expectedLegacyMap st.opcodes && st.reqMap?.all (· == form.mapNo)
   let okVl :=
     if st.seenVex then
-      st.seenVexVl && st.vexVl == (if rolesUseYmm roles then 1 else 0)
+      if isVexLigIclass form.iclass then
+        !st.seenVexVl && !rolesUseYmm roles
+      else
+        st.seenVexVl && st.vexVl == (if rolesUseYmm roles then 1 else 0)
     else
       !st.seenVexVl
   if !okMod || !okSpace || !okMap || !okVl then none
@@ -409,10 +417,13 @@ structure PatScanState where
     match d.key.opcodes with
     | [0x0F, 0xBE] | [0x0F, 0xB6] => "b"
     | _ => "w"
-  else if rolesHasVec d.roles then
+  else if rolesHasVec d.roles || (d.key.isVex && d.key.iclass == "VCVTTSD2SI") then
     if d.key.iclass ∈ ["MOVAPS", "ADDPS", "SUBPS"] then "ps"
     else if d.key.iclass == "VMOVD" then "d"
-    else if d.key.iclass == "VMOVQ" then "q"
+    else if d.key.iclass == "VCVTSI2SD" then
+      if d.key.reqRexW? == some true then "q" else "d"
+    else if d.key.iclass ∈ ["VMOVQ", "VADDSD", "VSUBSD", "VMULSD", "VDIVSD",
+        "VSQRTSD", "VFMADD231SD", "VUCOMISD", "VCVTTSD2SI"] then "q"
     else if rolesUseYmm d.roles then "qq"
     else "dq"
   else

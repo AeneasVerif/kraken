@@ -1176,7 +1176,8 @@ private theorem evalGuard_of_applyGuardState_priv {p : EncPacket} {d : XedFormDe
     (heVex : stEnd.seenVex = d.key.isVex)
     (heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
       else stEnd.reqMap?.all (· == d.mapNo) = true)
-    (heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+    (heVl : if d.key.isVex && !isVexLigIclass d.key.iclass then
+        stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
       else stEnd.seenVexVl = false)
     (he66 : stEnd.req66? = d.key.req66?)
     (heF3 : stEnd.reqF3 = d.key.reqF3)
@@ -1235,10 +1236,13 @@ private theorem evalGuard_of_applyGuardState_priv {p : EncPacket} {d : XedFormDe
     have ⟨hvlSeen, hvlEq⟩ := hmono.vexVl rfl; dsimp only at hvlEq
     refine hvxArms.2.2.2.1 v ?_
     cases hvx : d.key.isVex
-    · rw [hvx] at heVl; rw [ite_eq_right Bool.false_ne_true] at heVl ⊢
+    · simp only [hvx, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at heVl
       rw [hvlSeen] at heVl; cases heVl
-    · rw [hvx] at heVl; rw [ite_eq_left rfl] at heVl ⊢
-      exact hvlEq.symm.trans heVl
+    · cases hlig : isVexLigIclass d.key.iclass
+      · simp only [hvx, hlig, Bool.not_false, Bool.and_self, ↓reduceIte] at heVl ⊢
+        exact hvlEq.symm.trans heVl
+      · simp only [hvx, hlig, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at heVl
+        rw [hvlSeen] at heVl; cases heVl
   · injection hg with hg; subst hg
     exact (hvxArms.2.2.2.2 (heNovsr ▸ hmono.novsr rfl)).1
   · injection hg with hg; subst hg
@@ -1254,7 +1258,8 @@ public theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
     (heVex : stEnd.seenVex = d.key.isVex)
     (heMap : if d.key.isVex then d.mapNo = stEnd.reqMap?.getD 1
       else stEnd.reqMap?.all (· == d.mapNo) = true)
-    (heVl : if d.key.isVex then stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
+    (heVl : if d.key.isVex && !isVexLigIclass d.key.iclass then
+        stEnd.vexVl = (if rolesUseYmm d.roles then 1 else 0)
       else stEnd.seenVexVl = false)
     (he66 : stEnd.req66? = d.key.req66?)
     (heF3 : stEnd.reqF3 = d.key.reqF3)

@@ -1,7 +1,6 @@
 module
 
-public import LeanQbe.T.Amd64.AsmV2.InstrSound2
-public import LeanQbe.T.Amd64.AsmV2.InstrSound5
+public import LeanQbe.T.Amd64.AsmV2.InstrSoundVecF64
 import LeanQbe.T.Logic.PeelTactics
 
 /-!
@@ -20,31 +19,7 @@ namespace LeanQbe.T.Amd64.AsmV2
 
 open Kraken
 
-/-! ## 1. `.vexAvx` Packet Validity, Matching, and Operand Role Bridge Helpers -/
-
-theorem encodeSpine_vexAvx_len_le_3 (r x b : Bool) (m : BitVec 5)
-    (w : Bool) (v : BitVec 4) (l : Bool) (pp : BitVec 2) :
-    (encodeSpine (.vexAvx r x b m w v l pp)).length ≤ 3 := by
-  dsimp only [encodeSpine]
-  split <;> simp
-
-theorem validPacket_vexAvx_std {p : EncPacket}
-    (hsp : ∃ r x b m w v l pp, p.spine = .vexAvx r x b m w v l pp)
-    (hop : p.opcodes ≠ [])
-    (hsrm : p.srm? = none)
-    (hrm : ∀ g rm, p.modrm? = some (g, rm) → validRm rm = true)
-    (hlen : 1 ≤ (encodePacket p).length ∧ (encodePacket p).length ≤ 15) :
-    validPacket p = true := by
-  unfold validPacket
-  rcases hsp with ⟨r, x, b, m, w, v, l, pp, hspEq⟩
-  rw [hspEq]
-  have h1 : (!p.opcodes.isEmpty) = true := by
-    cases ho : p.opcodes with | nil => exact absurd ho hop | cons _ _ => rfl
-  have h3 : p.modrm?.all (fun (_, rm) => validRm rm) = true := by
-    cases hm : p.modrm? with
-    | none => rfl
-    | some pr => simp only [Option.all_some]; exact hrm pr.1 pr.2 hm
-  simp only [h1, hsrm, Option.all_none, h3, hlen.1, hlen.2, Bool.and_true, decide_true]
+/-! ## 1. Legacy SSE & AVX2 Packet Validity and Operand Role Bridge Helpers -/
 
 private theorem validPacket_legacy_ops_rm {p : EncPacket} {g : BitVec 3} {rm : Rm}
     {h66 hF3 : Bool} {rex? : Option (Bool × Bool × Bool × Bool)}
@@ -69,70 +44,6 @@ private theorem validPacket_legacy_ops_rm {p : EncPacket} {g : BitVec 3} {rm : R
   subst h0f; subst hnil
   exact hops.2 ho
 
-theorem packetMatchesDesc_vexAvx {p : EncPacket} {d : XedFormDesc}
-    {r x b : Bool} {mmmmm : BitVec 5} {w : Bool} {vvvv : BitVec 4} {l : Bool} {pp : BitVec 2}
-    (hsp : p.spine = .vexAvx r x b mmmmm w vvvv l pp)
-    (hic : p.iclass = d.key.iclass)
-    (hvex : d.key.isVex = true) (hmap : d.mapNo = mmmmm.toNat)
-    (hymm : rolesUseYmm d.roles = l)
-    (h66 : d.key.req66? = none) (hf3 : d.key.reqF3 = false)
-    (hwok : d.key.reqRexW?.all (· == w) = true)
-    (hpp : d.key.vexPp = decodeVexPp pp.toNat)
-    (hnov : d.reqNovsr = false ∨ vvvv = 0#4)
-    (hdf : (d.hasDf64 || d.hasForce64) = false)
-    (hopc : p.opcodes = d.key.opcodes)
-    (hsrm : p.srm?.map Prod.fst = d.key.srmBase?)
-    (hmod : (match p.modrm? with
-      | none => d.key.modIs3?.isNone && d.key.regFixed?.isNone
-      | some (reg3, .reg _) =>
-        d.key.modIs3? == some true && d.key.regFixed?.all (· == reg3.toNat)
-      | some (reg3, .mem _) =>
-        d.key.modIs3? == some false && d.key.regFixed?.all (· == reg3.toNat)) = true)
-    (himm : (match p.imm, d.key.immShape with
-      | .none, .none => true | .u8 _, .simm8 => true | .u8 _, .uimm8 => true
-      | _, _ => false) = true) :
-    PacketMatchesDesc p false false d = true := by
-  unfold PacketMatchesDesc
-  have hnov' : (!d.reqNovsr || vvvv == 0#4) = true := by
-    rcases hnov with hf | hv <;> simp [*]
-  rw [hsp]
-  simp only [Bool.false_eq_true, ↓reduceIte, hdf, Bool.not_false, Bool.true_or, Bool.and_eq_true]
-  refine ⟨⟨⟨⟨⟨⟨by simp [hic], by simp [hopc]⟩, by simp [hsrm]⟩, hmod⟩, ?_⟩, trivial⟩, ?_⟩
-  · simp only [Bool.not_eq_true', beq_iff_eq]
-    exact ⟨⟨⟨⟨⟨⟨⟨hvex, hmap⟩, hymm⟩, by simp [h66]⟩, hf3⟩, hwok⟩, hpp⟩, hnov'⟩
-  · cases hi : p.imm <;> cases hs : d.key.immShape <;> simp [hi, hs] at himm ⊢
-
-theorem vexAvx_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    {env : FieldEnv} {r x b : Bool} {m : BitVec 5} {w : Bool} {vvvv : BitVec 4}
-    {l : Bool} {pp : BitVec 2}
-    (hfin : FinalEnvAt p d isOne isRel env) (hdf : d.hasDf64 = false)
-    (hf64 : d.hasForce64 = false) (hsp : p.spine = .vexAvx r x b m w vvvv l pp) :
-    env.get "EOSZ" = (if w then 3 else 2) ∧
-    env.get "REXW" = (if w then 1 else 0) ∧
-    env.get "REXR" = (if r then 1 else 0) ∧
-    env.get "REXX" = (if x then 1 else 0) ∧
-    env.get "REXB" = (if b then 1 else 0) ∧
-    env.get "VEXDEST3" = ((15 - vvvv.toNat) / 8) % 2 ∧
-    env.get "VEXDEST210" = (15 - vvvv.toNat) % 8 := by
-  have h := hfin.1.2.2.2.2.2.2
-  rw [hsp] at h
-  rcases h with ⟨_, _, _, _, _, _, _, hrw, hr, hx, hb, hd3, hd210⟩
-  refine ⟨?_, hrw, hr, hx, hb, hd3, hd210⟩
-  have he := hfin.1.2.2.2.2.2.1 (by simp [hdf, hf64])
-  rw [he, hsp, expectedEosz]
-  cases w <;> simp [hrw]
-
-theorem prefix_fields_of_final_vexAvx {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    {env : FieldEnv} {r x b : Bool} {m : BitVec 5} {w : Bool} {vvvv : BitVec 4}
-    {l : Bool} {pp : BitVec 2}
-    (hfin : FinalEnvAt p d isOne isRel env)
-    (hsp : p.spine = .vexAvx r x b m w vvvv l pp) :
-    env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0 ∧ env.get "LOCK" = 0 ∧
-    env.get "OSZ" = 0 ∧ env.get "REP" = 0 := by
-  have h := hfin.1.2.2.2.2.2.2
-  rw [hsp] at h
-  exact ⟨hfin.1.2.2.1.2.1, hfin.1.2.2.1.2.2, hfin.1.2.2.1.1, h.2.2.2.1, h.2.2.2.2.1⟩
-
 theorem prefix_fields_of_final_sse {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {h66 hF3 : Bool} {rex? : Option (Bool × Bool × Bool × Bool)}
     (hfin : FinalEnvAt p d isOne isRel env)
@@ -150,23 +61,11 @@ theorem prefix_fields_of_final_sse {p : EncPacket} {d : XedFormDesc} {isOne isRe
   · obtain ⟨hv, hr⟩ := href rfl
     simpa [hv, hr] using hosz
 
-private theorem xmmToReg64_matches {r : RegMm} {r64 : Reg64} (h : xmmToReg64? r = some r64) :
-    xedXmmRegMatches r
-      (xmmNames.getD ((if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat) "XMM0") := by
-  unfold xedXmmRegMatches
-  cases r <;> dsimp only [xmmToReg64?] at h <;> cases h <;> decide
-
 private theorem ymmToReg64_matches {r : RegMm} {r64 : Reg64} (h : xmmToReg64? r = some r64) :
     xedYmmRegMatches r
       (ymmNames.getD ((if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat) "YMM0") := by
   unfold xedYmmRegMatches
   cases r <;> dsimp only [xmmToReg64?] at h <;> cases h <;> decide
-
-private theorem vex_vvvv_reg64_idx (r64 : Reg64) :
-    15 - ((((15 - (encReg64 r64).toNat) / 8) % 2 * 8 +
-      (15 - (encReg64 r64).toNat) % 8) % 16) =
-    (if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat := by
-  cases r64 <;> decide
 
 private theorem roleOp_avxRegR_matches {aw : AvxWidth} {reg : AvxReg aw} {r64 : Reg64}
     {env : FieldEnv} {o : XedDecOp}
@@ -418,27 +317,6 @@ theorem vpaddd_mem_body_len_eq (l : Bool) (r64d r64n : Reg64) (a : AddrExpr) :
   ripLenInv_resolveMemAddr_pure a _ (fun _ _ hxb => by dsimp only [addrRexXB] at hxb ⊢; rw [hxb])
     ⟨regLo3 r64d, fun _ => rfl⟩
 
-private theorem withRipEst_ok_len_inv
-    {mk : (Nat → ConstExpr → Except String (BitVec 32)) → Except String EncPacket}
-    {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)} {p1 p2 : EncPacket}
-    (hinv : RipLenInv mk)
-    (h1 : withRipEst mk rr1 = .ok p1) (h2 : withRipEst mk rr2 = .ok p2) :
-    (encodePacket p1).length = (encodePacket p2).length := by
-  obtain ⟨p0, h0, hk1⟩ := withRipEst_spec h1 hinv
-  obtain ⟨_, _, hk2⟩ := withRipEst_spec h2 hinv
-  exact (hinv _ _ _ _ hk1 h0).trans (hinv _ _ _ _ h0 hk2)
-
-private theorem withRipEst_ok_zero
-    {mk : (Nat → ConstExpr → Except String (BitVec 32)) → Except String EncPacket}
-    {rr : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
-    (h : withRipEst mk rr = .ok p) :
-    ∃ p0, withRipEst mk (fun _ _ => .ok 0#32) = .ok p0 := by
-  unfold withRipEst at h ⊢
-  dsimp only [bind, Except.bind] at h ⊢
-  cases h0 : mk (fun _ _ => .ok 0#32) with
-  | error _ => rw [h0] at h; cases h
-  | ok p0 => exact ⟨p0, rfl⟩
-
 private theorem encodeSseMove_len_eq (ic : String) (h66 hF3 : Bool) (opL opS : UInt8)
     {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)}
     {d s : AvxRegOrMem .W128} {p1 p2 : EncPacket}
@@ -599,6 +477,18 @@ theorem encodeAvxPacket_len_eq
     | vpaddd d s1 s2 =>
       unfold encodeAvxPacket at h1 h2
       exact encodeVpaddd_len_eq .W128 h1 h2
+    | vaddsd rd r1 s2 | vsubsd rd r1 s2 | vmulsd rd r1 s2
+    | vdivsd rd r1 s2 | vsqrtsd rd r1 s2 | vfmadd231sd rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVexScalar3_len_eq _ _ _ _ _ h1 h2
+    | vucomisd r1 s2 =>
+      cases r1 with | xmm _ =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVucomisd_len_eq h1 h2
+    | vcvtsi2sd n rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVcvtsi2sd_len_eq n h1 h2
+    | vcvttsd2si n rd s =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVcvttsd2si_len_eq n h1 h2
     | _ => cases h1
 
 theorem encodeAvxPacket_ok_zero_of_ok
@@ -728,6 +618,18 @@ theorem encodeAvxPacket_ok_zero_of_ok
       unfold encodeAvxPacket at h ⊢; exact hVexMove _ _ _ _ .W128 d s h
     | vpaddd d s1 s2 =>
       unfold encodeAvxPacket at h ⊢; exact hVpaddd .W128 d s1 s2 h
+    | vaddsd rd r1 s2 | vsubsd rd r1 s2 | vmulsd rd r1 s2
+    | vdivsd rd r1 s2 | vsqrtsd rd r1 s2 | vfmadd231sd rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVexScalar3_ok_zero _ _ _ _ _ h
+    | vucomisd r1 s2 =>
+      cases r1 with | xmm _ =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVucomisd_ok_zero h
+    | vcvtsi2sd n rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVcvtsi2sd_ok_zero n h
+    | vcvttsd2si n rd s =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVcvttsd2si_ok_zero n h
     | _ => cases h
 
 /-! ## 4. Legacy SSE4.2 / SHA Family Soundness -/
@@ -1165,20 +1067,6 @@ private theorem encodeSseBinImm_core {k : Nat} (hk : k ∈ [0, 1, 2])
             ⟨m, hm, hmw, hxm⟩, hev, h0, h256, by rw [hiv, hivEq, himmE.1, hnEq]⟩
 
 /-! ## 5. VEX AVX / AVX2 Family Soundness (`W128` + `W256`) -/
-
-private theorem encodePacket_len_bounds_vexAvx (p : EncPacket)
-    {r x b : Bool} {m : BitVec 5} {w : Bool} {v : BitVec 4} {l : Bool} {pp : BitVec 2}
-    (hsp : p.spine = .vexAvx r x b m w v l pp)
-    (hop : p.opcodes.length = 1) (hsrm : p.srm? = none)
-    (himm : (encodeImm p.imm).length ≤ 1) :
-    1 ≤ (encodePacket p).length ∧ (encodePacket p).length ≤ 15 := by
-  have hsl := encodeSpine_vexAvx_len_le_3 r x b m w v l pp
-  refine encodePacket_len_bounds ?_ ?_ ?_ ?_
-  · rw [hop]; omega
-  · rw [hsp, hop, hsrm]; simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]; omega
-  · omega
-  · intro _; rw [hsp, hop, hsrm]
-    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]; omega
 
 private theorem vexMoveDesc_props (isDqu is256 isStore isReg : Bool) :
     let d := vexMoveDesc isDqu is256 isStore isReg
@@ -1909,6 +1797,41 @@ theorem encodeAvxPacket_sound
         o0, o1, hops, hm0, hm1⟩
     | vpaddd d s1 s2 => exact encodeVpaddd_sound tail h hrip
     | vpsrld d s imm => exact encodeVpsrld_sound tail h
+    | vaddsd rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      obtain ⟨x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
+        encodeVexScalar3_core (k := 0) (by decide) tail h hrip
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
+    | vsubsd rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      obtain ⟨x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
+        encodeVexScalar3_core (k := 1) (by decide) tail h hrip
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
+    | vmulsd rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      obtain ⟨x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
+        encodeVexScalar3_core (k := 2) (by decide) tail h hrip
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
+    | vdivsd rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      obtain ⟨x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
+        encodeVexScalar3_core (k := 3) (by decide) tail h hrip
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
+    | vsqrtsd rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      obtain ⟨x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
+        encodeVexScalar3_core (k := 4) (by decide) tail h hrip
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
+    | vfmadd231sd rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ =>
+      obtain ⟨x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
+        encodeVexScalar3_core (k := 5) (by decide) tail h hrip
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
+    | vucomisd r1 s2 =>
+      cases r1 with | xmm _ => exact encodeVucomisd_sound tail h hrip
+    | vcvtsi2sd n rd r1 s2 =>
+      cases rd with | xmm _ => cases r1 with | xmm _ => exact encodeVcvtsi2sd_sound tail h hrip
+    | vcvttsd2si n rd s => exact encodeVcvttsd2si_sound tail h hrip
     | _ => cases h
 
 end LeanQbe.T.Amd64.AsmV2

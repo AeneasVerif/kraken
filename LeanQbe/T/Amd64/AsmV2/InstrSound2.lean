@@ -260,7 +260,8 @@ private theorem descExpectedMemWidth_std {d : XedFormDesc}
       | decide
       | (simp; done)
       | (simp [*]; done)
-      | (repeat' split <;> first | rfl | decide | (simp; done))) :
+      | (repeat' split <;> first | rfl | decide | (simp; done)))
+    (hvex : d.key.isVex = false := by rfl) :
     descExpectedMemWidth d = match d.key.opcodes with
       | [0x0F, b] =>
         if b == 0x18 && d.key.regFixed?.isSome then "mprefetch"
@@ -278,7 +279,7 @@ private theorem descExpectedMemWidth_std {d : XedFormDesc}
     beq_false_of_ne hm, ite_eq_right Bool.false_ne_true,
     ite_eq_right (by simp [h2, h3, h4, h5, h6, h7, h8]),
     beq_false_of_ne h9, ite_eq_right Bool.false_ne_true,
-    beq_false_of_ne h10, beq_false_of_ne h11, hvec]; rfl
+    beq_false_of_ne h10, beq_false_of_ne h11, hvec, hvex]; rfl
 
 private theorem rmGrpDesc_memWidth {ic : String} {grp : Nat} {op8 opV : UInt8}
     (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",

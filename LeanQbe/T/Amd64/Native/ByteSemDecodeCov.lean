@@ -70,7 +70,8 @@ opcode/ModRM/SRM prefix bytes at `off₀`. -/
   (if iclassRequiresRep0 d.key.iclass then env₁.get "REP" == 0 else true) &&
   d.key.reqRexW?.all (· == (env₁.get "REXW" == 1)) &&
   (if d.key.isVex then d.key.vexPp == env₁.get "VEX_PREFIX" else true) &&
-  (if d.key.isVex then env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) &&
+  (if d.key.isVex && !isVexLigIclass d.key.iclass then
+    env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) &&
   (if d.reqNovsr then env₁.get "VEXDEST3" == 1 && env₁.get "VEXDEST210" == 7 else true) &&
   bytesMatchOpcodes bytes off₀ d.key.opcodes &&
   (match d.key.srmBase? with
@@ -433,6 +434,13 @@ public theorem chunkCov17 :
     checkChunkCovered 17 (xedSubsetRawChunks[17]'(by decide))
       (ruleChunk17 ++ ruleChunkVecAvx) = true :=
   checkChunkBlocksCovered_of_fast fastCov17
+private theorem fastCov18 :
+    checkChunkBlocksFast 18 ruleChunkVecF64 0
+      (xedSubsetRawChunks[18]'(by decide)) = true := by
+  t_kernel_rfl
+public theorem chunkCov18 :
+    checkChunkCovered 18 (xedSubsetRawChunks[18]'(by decide)) ruleChunkVecF64 = true :=
+  checkChunkBlocksCovered_of_fast fastCov18
 
 /-! ## 2. Pairwise Disjointness of All `409` XED Rules -/
 
@@ -466,7 +474,8 @@ public theorem chunkCov17 :
       (d₂.key.reqF3 && iclassRequiresRep0 d₁.key.iclass) then false else true) &&
   optCompat d₁.key.reqRexW? d₂.key.reqRexW? &&
   (!d₁.key.isVex || d₁.key.vexPp == d₂.key.vexPp) &&
-  (!d₁.key.isVex || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
+  (!d₁.key.isVex || isVexLigIclass d₁.key.iclass || isVexLigIclass d₂.key.iclass ||
+    rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
   opcodesCompat d₁.key.opcodes d₁.key.srmBase? d₂.key.opcodes d₂.key.srmBase? &&
   (if d₁.key.opcodes.length == d₂.key.opcodes.length &&
       d₁.key.srmBase?.isNone && d₂.key.srmBase?.isNone then
@@ -494,7 +503,8 @@ private def descsCompatFast (d₁ d₂ : XedFormDesc) : Bool :=
       (d₂.key.reqF3 && iclassRequiresRep0 d₁.key.iclass) then false else true) &&
   optCompat d₁.key.reqRexW? d₂.key.reqRexW? &&
   (!d₁.key.isVex || d₁.key.vexPp == d₂.key.vexPp) &&
-  (!d₁.key.isVex || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
+  (!d₁.key.isVex || isVexLigIclass d₁.key.iclass || isVexLigIclass d₂.key.iclass ||
+    rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
   (if d₁.key.opcodes.length == d₂.key.opcodes.length &&
       d₁.key.srmBase?.isNone && d₂.key.srmBase?.isNone then
     optCompat d₁.key.modIs3? d₂.key.modIs3? &&
@@ -862,6 +872,8 @@ public theorem chunkDisjVecSse : chunkDisjointAll ruleChunkVecSse = true :=
   chunkDisjointAll_of_mem (by simp [ruleChunksList])
 public theorem chunkDisjVecAvx : chunkDisjointAll ruleChunkVecAvx = true :=
   chunkDisjointAll_of_mem (by simp [ruleChunksList])
+public theorem chunkDisjVecF64 : chunkDisjointAll ruleChunkVecF64 = true :=
+  chunkDisjointAll_of_mem (by simp [ruleChunksList])
 
 /-! ## 3. Chunk Coverage, Rule Disjointness & Prefix Compatibility Helpers -/
 
@@ -954,9 +966,10 @@ public theorem exists_chunk_of_flat :
   | 8 => ruleChunk8 | 9 => ruleChunk9 | 10 => ruleChunk10 | 11 => ruleChunk11
   | 12 => ruleChunk12 | 13 => ruleChunk13 ++ ruleChunkVecSse | 14 => ruleChunk14
   | 15 => ruleChunk15 | 16 => ruleChunk16 | 17 => ruleChunk17 ++ ruleChunkVecAvx
+  | 18 => ruleChunkVecF64
   | _ => []
 
-public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 18)
+public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 19)
     {e : XedRuleEntry} (he : e ∈ rulesForChunk ci) : e ∈ allRuleEntries := by
   have hmemChunk : ∀ c ∈ ruleChunksList, e ∈ c → e ∈ allRuleEntries := fun c hc hm =>
     List.mem_flatten.mpr ⟨c, hc, hm⟩
@@ -985,16 +998,18 @@ public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 18
     rcases List.mem_append.mp h with h1 | h2
     · exact hmemChunk ruleChunk17 (by simp [ruleChunksList]) h1
     · exact hmemChunk ruleChunkVecAvx (by simp [ruleChunksList]) h2
-  | _ + 18, _ => exact absurd hci (by omega)
+  | 18, h => exact hmemChunk ruleChunkVecF64 (by simp [ruleChunksList]) h
+  | _ + 19, _ => exact absurd hci (by omega)
 
-public theorem chunkCovAll : ∀ (ci : Nat) (hci : ci < 18),
-    checkChunkCovered ci (xedSubsetRawChunks[ci]'(by show ci < 18; exact hci))
+public theorem chunkCovAll : ∀ (ci : Nat) (hci : ci < 19),
+    checkChunkCovered ci (xedSubsetRawChunks[ci]'(by show ci < 19; exact hci))
       (rulesForChunk ci) = true
   | 0, _ => chunkCov0 | 1, _ => chunkCov1 | 2, _ => chunkCov2 | 3, _ => chunkCov3
   | 4, _ => chunkCov4 | 5, _ => chunkCov5 | 6, _ => chunkCov6 | 7, _ => chunkCov7
   | 8, _ => chunkCov8 | 9, _ => chunkCov9 | 10, _ => chunkCov10 | 11, _ => chunkCov11
   | 12, _ => chunkCov12 | 13, _ => chunkCov13 | 14, _ => chunkCov14 | 15, _ => chunkCov15
-  | 16, _ => chunkCov16 | 17, _ => chunkCov17 | _ + 18, h => absurd h (by omega)
+  | 16, _ => chunkCov16 | 17, _ => chunkCov17 | 18, _ => chunkCov18
+  | _ + 19, h => absurd h (by omega)
 
 public theorem chunkDisjAll (e₁ e₂ : XedRuleEntry)
     (he₁ : e₁ ∈ allRuleEntries) (he₂ : e₂ ∈ allRuleEntries) :
@@ -1098,7 +1113,8 @@ private theorem descMatchesPrefix_elim {d : XedFormDesc} {isVex : Bool} {mp : Na
     (if iclassRequiresRep0 d.key.iclass then env₁.get "REP" == 0 else true) = true ∧
     d.key.reqRexW?.all (· == (env₁.get "REXW" == 1)) = true ∧
     (if d.key.isVex then d.key.vexPp == env₁.get "VEX_PREFIX" else true) = true ∧
-    (if d.key.isVex then env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) = true ∧
+    (if d.key.isVex && !isVexLigIclass d.key.iclass then
+      env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) = true ∧
     (if d.reqNovsr then env₁.get "VEXDEST3" == 1 && env₁.get "VEXDEST210" == 7 else true) = true ∧
     bytesMatchOpcodes bytes off₀ d.key.opcodes = true ∧
     srmOk bytes (off₀ + d.key.opcodes.length) d.key.srmBase? = true ∧
@@ -1149,14 +1165,19 @@ public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {isVex : Bool} {
     · have hv2 : d₂.key.isVex = true := hvis ▸ hv1
       have hisV : isVex = true := (beq_iff_eq.mp h1_vis) ▸ hv1; subst hisV
       simp [hv1] at h1_vpp; simp [hv2] at h2_vpp; simp [h1_vpp, h2_vpp]
-  have hvl : (!d₁.key.isVex || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) = true := by
+  have hvl : (!d₁.key.isVex || isVexLigIclass d₁.key.iclass ||
+      isVexLigIclass d₂.key.iclass || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) = true := by
     cases hv1 : d₁.key.isVex
     · rfl
-    · have hv2 : d₂.key.isVex = true := hvis ▸ hv1
-      simp only [hv1, ↓reduceIte, beq_iff_eq] at h1_vl
-      simp only [hv2, ↓reduceIte, beq_iff_eq] at h2_vl
-      cases hy1 : rolesUseYmm d₁.roles <;> cases hy2 : rolesUseYmm d₂.roles <;>
-        simp [hy1] at h1_vl <;> simp [hy2] at h2_vl <;> first | rfl | omega
+    · cases hl1 : isVexLigIclass d₁.key.iclass
+      · cases hl2 : isVexLigIclass d₂.key.iclass
+        · have hv2 : d₂.key.isVex = true := hvis ▸ hv1
+          simp only [hv1, hl1, Bool.not_false, Bool.and_self, ↓reduceIte, beq_iff_eq] at h1_vl
+          simp only [hv2, hl2, Bool.not_false, Bool.and_self, ↓reduceIte, beq_iff_eq] at h2_vl
+          cases hy1 : rolesUseYmm d₁.roles <;> cases hy2 : rolesUseYmm d₂.roles <;>
+            simp [hy1] at h1_vl <;> simp [hy2] at h2_vl <;> first | rfl | omega
+        · simp
+      · simp
   have hopc := opcodesCompat_of_matches bytes off₀ d₁.key.opcodes d₂.key.opcodes
     d₁.key.srmBase? d₂.key.srmBase? h1_opc h1_srm h2_opc h2_srm
   have hmod : (if (d₁.key.opcodes.length == d₂.key.opcodes.length) &&

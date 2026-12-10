@@ -324,21 +324,24 @@ public theorem decodeXed?_complete {bytes : ByteArray} {x : XedDecodedInst}
       | true =>
         rw [hv, hscan] at hdescVpp
         exact beq_iff_eq.mpr (hinvEnd.vexpp_ok hdescVpp).symm
-    have hvl : (if stEnd.seenVex then
+    have hvl : (if stEnd.seenVex && !isVexLigIclass form.iclass then
         env₁.get "VL" == (if rolesUseYmm roles then 1 else 0) else true) = true := by
       cases hv : stEnd.seenVex with
       | false => rfl
       | true =>
-        have hvlT : (stEnd.seenVexVl &&
-            (stEnd.vexVl == if rolesUseYmm roles then 1 else 0)) = true := by
-          rw [hv] at hbadVl
-          cases hc : (stEnd.seenVexVl &&
-              (stEnd.vexVl == if rolesUseYmm roles then 1 else 0)) with
-          | true => rfl
-          | false => rw [hc] at hbadVl; cases hbadVl
-        rcases Bool.and_eq_true _ _ |>.mp hvlT with ⟨hseenVl, hvexVl⟩
-        rw [hinvEnd.vexvl_ok hseenVl]
-        exact hvexVl
+        cases hlig : isVexLigIclass form.iclass with
+        | true => rfl
+        | false =>
+          have hvlT : (stEnd.seenVexVl &&
+              (stEnd.vexVl == if rolesUseYmm roles then 1 else 0)) = true := by
+            rw [hv, hlig] at hbadVl
+            cases hc : (stEnd.seenVexVl &&
+                (stEnd.vexVl == if rolesUseYmm roles then 1 else 0)) with
+            | true => rfl
+            | false => rw [hc] at hbadVl; cases hbadVl
+          rcases Bool.and_eq_true _ _ |>.mp hvlT with ⟨hseenVl, hvexVl⟩
+          rw [hinvEnd.vexvl_ok hseenVl]
+          exact hvexVl
     have hnovsr := novsr_env_of_form hsafe hmPat hdescNovsr
     have hsrm : (match stEnd.srmBase? with
         | none => true
@@ -379,7 +382,7 @@ public theorem decodeXed?_complete {bytes : ByteArray} {x : XedDecodedInst}
       (if iclassRequiresRep0 form.iclass then env₁.get "REP" == 0 else true) &&
       stEnd.reqRexW?.all (· == (env₁.get "REXW" == 1)) &&
       (if stEnd.seenVex then stEnd.vexPp == env₁.get "VEX_PREFIX" else true) &&
-      (if stEnd.seenVex then
+      (if stEnd.seenVex && !isVexLigIclass form.iclass then
         env₁.get "VL" == (if rolesUseYmm roles then 1 else 0) else true) &&
       (if stEnd.reqNovsr then
         env₁.get "VEXDEST3" == 1 && env₁.get "VEXDEST210" == 7 else true) &&
