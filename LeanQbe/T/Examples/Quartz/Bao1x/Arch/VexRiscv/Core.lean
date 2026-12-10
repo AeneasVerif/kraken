@@ -154,6 +154,13 @@ quartz_struct! CpuAclkInRec where
   dbgMoore            : Debug.DebugAclkMooreOutRec
   jtagTdo             : BitVec 1
 
+-- Pure Moore SoC-facing CPU state projection (`satpAsid`, `effPriv`, `inWfi`, `ibusArValid`).
+quartz_struct! VexCoreMooreOutRec where
+  satpAsid    : BitVec 9
+  effPriv     : PrivMode
+  inWfi       : BitVec 1
+  ibusArValid : BitVec 1
+
 end
 
 @[expose] public section
@@ -164,8 +171,9 @@ abbrev IBusMemRspIn    : QType := IBusMemRspInRec.qtype
 abbrev DBusAxiRspIn    : QType := DBusAxiRspInRec.qtype
 abbrev CacheSramRdIn : QType := CacheSramRdInRec.qtype
 abbrev IBusMemCmdOut   : QType := IBusMemCmdOutRec.qtype
-abbrev VexCoreIn     : QType := VexCoreInRec.qtype
+abbrev VexCoreIn       : QType := VexCoreInRec.qtype
 abbrev CpuAclkIn       : QType := CpuAclkInRec.qtype
+abbrev VexCoreMooreOut : QType := VexCoreMooreOutRec.qtype
 
 /-- External `16`-macro cache SRAM command bundle (`4` ICache banks + `4` ICache tags + `4` DCache
   data + `4` DCache tags). -/
@@ -197,6 +205,19 @@ abbrev CpuAclkStepOut : QType := .struct "CpuAclkStepOut"
 
 /-! ## 2. Tick-Free 4-Wave Acyclic `stepCpuAclk` (`4,213` FF) -/
 
+
+/-- Pure Moore SoC-facing views of `CpuAclkState` + `DebugCoreCtrl.godmode`
+(`satpAsid`, `effPriv`, `inWfi`, `ibusArValid`), keeping deep CPU-state field reaches local to
+`Core`. -/
+@[reducible] def vexCoreMooreOut {var fn}
+    (cpuSt : QExpr var fn CpuAclkState) (godmode : QExpr var fn .bool) :
+    QEExpr var fn VexCoreMooreOut :=
+  (quartz|
+    let c := $cpuSt
+    { satpAsid    := c.csrTrap.file.satp.asid
+    , effPriv     := if $godmode then PrivMode.machine else c.csrTrap.file.privilege
+    , inWfi       := c.stages.ex.valid && (c.stages.ex.ctrl.mem.wb.envCtrl == EnvCtrl.wfi)
+    , ibusArValid := c.icache.loader.valid && !c.icache.loader.cmdSent : VexCoreMooreOut })
 
 /-- Map `Decode.DecodedCtrl` + `decDoEbreak` into canonical `StageRegs.ExCtrl`. -/
 @[reducible] def mkDecExCtrl {var fn}
@@ -254,15 +275,12 @@ abbrev CpuAclkStepOut : QType := .struct "CpuAclkStepOut"
   (quartz|
     let st := $stages; let ex := st.ex; let mem := st.mem; let wb := st.wb; let ptwSh := st.ptwShare
     let arb := $arbOut; let ax := $axiOut; let dt := $dtlbOut; let fdp := $forceDp
+    let dcExecReq := $Lsu.mkDcExecReq(ex.ctrl.mem.wb.memWr, ex.ctrl.mem.wb.memLrsc,
+                       ex.ctrl.memAmo, fdp, ex.inst)
     { rst := $rst, state := $dc, wbComb := ($dcComb).internal
     , exec := { isValid := (ex.valid && ex.ctrl.mem.wb.memEn) || $ptwDbusShare
               , addrLo12 := ($dcExecAddr)[11:0]
-              , req := { wr := ex.ctrl.mem.wb.memWr && !fdp
-                       , size := if fdp then 2#2 else ex.inst[13:12]
-                       , isLrsc := ex.ctrl.mem.wb.memLrsc && !fdp
-                       , isAmo := ex.ctrl.memAmo && !fdp
-                       , amoSwap := ex.inst[27], amoAlu := ex.inst[31:29] : Lsu.LsuDcReq }
-              : DataCache.DCacheExecIn }
+              , req := dcExecReq : DataCache.DCacheExecIn }
     , memStage := { isValid := (mem.valid && mem.ctrl.wb.memEn) || ptwSh.mem
                   , isStuck := arb.mem.isStuck, addrLo12 := mem.rfData[11:0]
                   , mmuRsp := { physicalAddress := dt.paddrHi ++ mem.rfData[11:0]
@@ -586,14 +604,9 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
                     bufFill := stitch.bufFill, nextThrow2 := stitch.nextThrow2,
                     injectedDecode := stitch.injectedDecode, decodeIsRvc := stitch.decodeIsRvc } })
         -- 4B. StageRegs (`508` FF: `ExStage` 169 + `MemStage` 221 + `WbStage` 116 + `PtwDbusShare`)
-        let decPcHalf := decSt.decodePc[31:1]
-        let bps := dbgM.breakpoints
-        let bpHit := (bps[0].valid && (bps[0].pcHi == decPcHalf)) ||
-                     (bps[1].valid && (bps[1].pcHi == decPcHalf)) ||
-                     (bps[2].valid && (bps[2].pcHi == decPcHalf)) ||
-                     (bps[3].valid && (bps[3].pcHi == decPcHalf))
+        let bpHit := $Debug.anyBpHit(dbgM.breakpoints, decSt.decodePc)
         let decDoEbreak :=
-          !dbgCtrl.haltIt && ((dec.ctrl.envCtrl)[2] ||
+          !dbgCtrl.haltIt && ((dec.ctrl.envCtrl == EnvCtrl.ebreak) ||
             bpHit) && dbgCtrl.debugUsed && !dbgCtrl.disableEbreak
         let decExCtrl := $mkDecExCtrl(dec.ctrl, decDoEbreak)
         let stagesRes := stageRegsNextFn(stages, {
@@ -626,8 +639,8 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
           memStuck := arbOut.mem.isStuck,
           exMulOp := ex.inst[13:12], wbMulOp := wb.inst.funct3[1:0] })
         let aesRes := aesZknNextFn(aes, {
-          exOp := ex.inst[26] ++ ex.inst[27], exBs := ex.inst[31:30], exRs2 := ex.rs2,
-          memOp := mem.inst.opLo2[0] ++ mem.inst.opLo2[1], memBs := mem.inst.hi2,
+          exOp := $AesZkn.aesOpOfEx(ex.inst), exBs := $AesZkn.aesBsOfEx(ex.inst), exRs2 := ex.rs2,
+          memOp := $AesZkn.aesOpOfMem(mem.inst.opLo2), memBs := mem.inst.hi2,
           memRs1 := mem.rs1, wbStuck := arbOut.wb.isStuck })
         -- 4E. CsrTrap (`709` FF = `CsrFile` 590 + `CsrMicro` 119)
         let decFlushedForCsr := arbOut.dec.isFlushed
@@ -635,13 +648,9 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
           stitch, dec, icRes, dcCpu, dbgCtrlTypes, inp.extIrq, branchJumpValid, exDbgBreakFire)
         let csrNext := csrNextFn(csrNextIn)
         -- 4F. Sv32 MMU (`831` FF = `itlb` 379 + `dtlb` 379 + `ptw` 73)
-        let dcWbRaw  := dcCpu.wbData
-        let dcByte0  := $qMux4(wb.rfData[1:0], dcWbRaw[7:0], dcWbRaw[15:8], dcWbRaw[23:16],
-          dcWbRaw[31:24])
-        let dcHalf0  := (if wb.rfData[1] then dcWbRaw[31:24] else dcWbRaw[15:8]) ++ dcByte0
-        let dcWordLd := dcWbRaw[31:16] ++ dcHalf0
-        let dcRspData := if wb.ctrl.memLrsc && wb.ctrl.memWr
-                           then zext(32, !dcCpu.wbExclusiveOk) else dcWordLd
+        let dcWordLd  := $Lsu.lsuLoadFormatBody(dcCpu.wbData, wb.rfData[1:0], 2#3)
+        let dcRspData := $Lsu.lsuScResult(wb.ctrl.memWr, wb.ctrl.memLrsc,
+                           dcCpu.wbExclusiveOk, dcWordLd)
         let ptwPte : Mmu.Sv32PteLite :=
           { ppn1 := dcRspData[29:20], ppn0 := dcRspData[19:10]
           , u := dcRspData[4], x := dcRspData[3], w := dcRspData[2], r := dcRspData[1],
@@ -669,7 +678,7 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
           rst := rst, state := ic, hit := icRes.hit, mmu := icMmu,
           ctrl := { flush := icFlush, prefetchPc := pcSel[31:1] ++ false,
                     fetchValid := ft.s1InValid, fetchStuck := !s1InRdy, decodeStuck := !s1OutRdy,
-                    fillValid := icFillValid, fillAddr := icRes.decodePhysAddr[31:5] ++ 0#5,
+                    fillValid := icFillValid, fillAddr := icRes.decodePhysAddr,
                     memCmdReady := inp.ibusRsp.cmdReady, memRspValid := inp.ibusRsp.rspValid,
                     memRspData := inp.ibusRsp.rspData,
                     memRspError := inp.ibusRsp.rspResp != 0#2 } })

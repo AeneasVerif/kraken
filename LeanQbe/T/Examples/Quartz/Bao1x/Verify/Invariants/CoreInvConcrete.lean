@@ -671,7 +671,7 @@ private theorem stepCpuAclk_decompose (st : CpuAclkState.interp) (inp : CpuAclkI
   repeat first
     | (refine qeexpr_letE_elim fun _ _ => ?_)
     | (refine qeexpr_bind_elim fun _ _ => ?_)
-  rename_i decDoEb hDecDoEb _ _ csrNext hCsrNext _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  rename_i decDoEb hDecDoEb _ _ csrNext hCsrNext _ _ _ _ _ _ _ _
     dcNext hDcNext axiNext hAxiNext cpuNext hCpuNext _ _ _ _ u7 hU7 u5 hU5 u3 hU3 u1 hU1
   -- Reduce the 21 tiny state/input projections to `st` and `inp`
   have hStEq : st_ = st := hSt
