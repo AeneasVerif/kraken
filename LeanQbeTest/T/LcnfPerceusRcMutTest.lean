@@ -6,10 +6,10 @@ module
 
 import LeanQbe.T.LeanLCNF.Perceus.Sound
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Perceus.Sound
 import LeanQbe.T.LeanLCNF.Sem.PAdequacy
 meta import LeanQbe.T.LeanLCNF.Sem.PAdequacy
-meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verified Perceus RC Insertion, FBIP Reuse/Mutation, and Lowering Test Suite
@@ -36,7 +36,7 @@ End-to-end verification tests for `LeanQbe.T.LeanLCNF.Perceus`:
    - `mapSwapListRawMod`: recursive FBIP list-of-pairs in-place mapper compiled via
      `compilePerceusMut` and verified to fixed-point `Env.semScc` via
      `compilePerceusMut_lower_semScc`.
-5. **Compile-time `#guard_msgs in #print axioms` audit (`<= std3`)** across all Perceus theorems.
+5. **Compile-time `#assert_std3` kernel & TCB audit (`<= std3`)** across all Perceus theorems.
 -/
 
 set_option autoImplicit false
@@ -1532,68 +1532,64 @@ theorem mapSwapPEnvIdx_nonvac_example :
       .ctor 1 [.ctor 0 [.nat 4, .nat 3] [], .ctor 0 [] []] [],
       .cons (.nil (k := 1)), rfl, rfl⟩⟩)
 
-/-! ## 8. Axiom Audit (`<= std3`: `propext`, `Classical.choice`, `Quot.sound`) -/
+/-! ## 8. Strict `#assert_std3` Kernel Axiom & TCB Audit (`<= std3`) -/
 
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.synthesizeModuleRC_pmoduleOk_iff
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.synthesizeModuleRC_pmoduleOkIdx_iff
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.ResetReuse.insertResetReuse_pModuleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.ResetReuse.insertResetReuse_pModuleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.ResetReuse.expandResetReuse_pModuleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.ResetReuse.expandResetReuse_pModuleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.specializeExpandedMod_pmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.specializeExpandedMod_pmoduleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lcnfObjMem_store_field
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lcnfObjMem_store_scalar
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lcnfObjMem_store_i8_tag
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lowerCodeMut_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lowerDeclMut_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lowerDeclMut_sound_loop
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lowerModuleMut_moduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lowerModuleMut_moduleOk_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lowerModuleMut_moduleSccOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.lowerModuleMut_semScc
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.hModuleOk_to_hModuleMutOk_of_osetOnly
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.hModuleOkIdx_to_hModuleMutOkIdx_of_osetOnly
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.hModuleOk_hOfP_to_hModuleMutOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.hModuleOkIdx_hOfPIdx_to_hModuleMutOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.hOfP_retTyped
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.hOfPIdx_retTyped
 #assert_std3 LeanQbe.T.LeanLCNF.Perceus.insertRC_rcCheck_ok
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.insertRC_pmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.insertRC_pmoduleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.insertRC_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.insertRC_sound_idx
 #assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_rcCheck_ok
-
-#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
-  ``LeanQbe.T.LeanLCNF.Perceus.synthesizeModuleRC_pmoduleOk_iff,
-  ``LeanQbe.T.LeanLCNF.Perceus.synthesizeModuleRC_pmoduleOkIdx_iff,
-  ``LeanQbe.T.LeanLCNF.Passes.ResetReuse.insertResetReuse_pModuleOk,
-  ``LeanQbe.T.LeanLCNF.Passes.ResetReuse.insertResetReuse_pModuleOkIdx,
-  ``LeanQbe.T.LeanLCNF.Passes.ResetReuse.expandResetReuse_pModuleOk,
-  ``LeanQbe.T.LeanLCNF.Passes.ResetReuse.expandResetReuse_pModuleOkIdx,
-  ``LeanQbe.T.LeanLCNF.Perceus.specializeExpandedMod_pmoduleOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.specializeExpandedMod_pmoduleOkIdx,
-  ``LeanQbe.T.LeanLCNF.Perceus.lcnfObjMem_store_field,
-  ``LeanQbe.T.LeanLCNF.Perceus.lcnfObjMem_store_scalar,
-  ``LeanQbe.T.LeanLCNF.Perceus.lcnfObjMem_store_i8_tag,
-  ``LeanQbe.T.LeanLCNF.Perceus.lowerCodeMut_sound,
-  ``LeanQbe.T.LeanLCNF.Perceus.lowerDeclMut_sound,
-  ``LeanQbe.T.LeanLCNF.Perceus.lowerDeclMut_sound_loop,
-  ``LeanQbe.T.LeanLCNF.Perceus.lowerModuleMut_moduleOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.lowerModuleMut_moduleOk_idx,
-  ``LeanQbe.T.LeanLCNF.Perceus.lowerModuleMut_moduleSccOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.lowerModuleMut_semScc,
-  ``LeanQbe.T.LeanLCNF.Perceus.hModuleOk_to_hModuleMutOk_of_osetOnly,
-  ``LeanQbe.T.LeanLCNF.Perceus.hModuleOkIdx_to_hModuleMutOkIdx_of_osetOnly,
-  ``LeanQbe.T.LeanLCNF.Perceus.hModuleOk_hOfP_to_hModuleMutOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.hModuleOkIdx_hOfPIdx_to_hModuleMutOkIdx,
-  ``LeanQbe.T.LeanLCNF.Perceus.hOfP_retTyped,
-  ``LeanQbe.T.LeanLCNF.Perceus.hOfPIdx_retTyped,
-  ``LeanQbe.T.LeanLCNF.Perceus.insertRC_rcCheck_ok,
-  ``LeanQbe.T.LeanLCNF.Perceus.insertRC_pmoduleOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.insertRC_pmoduleOkIdx,
-  ``LeanQbe.T.LeanLCNF.Perceus.insertRC_sound,
-  ``LeanQbe.T.LeanLCNF.Perceus.insertRC_sound_idx,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_rcCheck_ok,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_pmoduleOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_pmoduleOkIdx,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_sound,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_sound_idx,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_rcCheck_ok,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_pmoduleOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_pmoduleOkIdx,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_sound,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_sound_idx,
-  ``LeanQbe.T.LeanLCNF.Perceus.perceus_lower_moduleOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.perceus_lower_moduleOk_idx,
-  ``LeanQbe.T.LeanLCNF.Perceus.perceus_lower_semScc,
-  ``LeanQbe.T.LeanLCNF.Perceus.insertRC_lower_moduleOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.insertRC_lower_moduleOk_idx,
-  ``LeanQbe.T.LeanLCNF.Perceus.insertRC_lower_semScc,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_lower_moduleOk,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_lower_moduleOk_idx,
-  ``LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_lower_semScc,
-  ``projJoinRcMod_moduleOk,
-  ``swapPairMutMod_moduleOk,
-  ``swapPairMutMod_moduleOk_osetOnly,
-  ``swapPairMutDecl_nonvac_hwpMut_excl,
-  ``flipAndDropMutMod_moduleOk,
-  ``scalarMutMod_moduleOk,
-  ``sumU32ListMod_moduleOk_idx,
-  ``mapSwapListMutMod_semScc,
-  ``mapSwapPEnvIdx_nonvac_example]
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_pmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_pmoduleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusExpandRC_sound_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_rcCheck_ok
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_pmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_pmoduleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_sound_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.perceus_lower_moduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.perceus_lower_moduleOk_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.perceus_lower_semScc
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.insertRC_lower_moduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.insertRC_lower_moduleOk_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.insertRC_lower_semScc
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_lower_moduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_lower_moduleOk_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Perceus.compilePerceusMut_lower_semScc
+#assert_std3 projJoinRcMod_moduleOk
+#assert_std3 swapPairMutMod_moduleOk
+#assert_std3 swapPairMutMod_moduleOk_osetOnly
+#assert_std3 swapPairMutDecl_nonvac_hwpMut_excl
+#assert_std3 flipAndDropMutMod_moduleOk
+#assert_std3 scalarMutMod_moduleOk
+#assert_std3 sumU32ListMod_moduleOk_idx
+#assert_std3 mapSwapListMutMod_semScc
+#assert_std3 mapSwapPEnvIdx_nonvac_example
 
 end LeanQbeTest.T.LcnfPerceusRcMutTest
