@@ -284,7 +284,7 @@ private def disambiguateMangledDecls (roots : List String) (decls : Array LcDecl
     else
       let mut k : Nat := 1
       let mut chosen := s!"{d.name}__mc1"
-      for _ in [0 : decls.size + 2] do
+      for _ in [0 : allOrig.size + usedMangled.size + 2] do
         let cand := s!"{d.name}__mc{k}"
         if !allOrig.contains cand && !usedMangled.contains (mangleLc cand) then
           chosen := cand

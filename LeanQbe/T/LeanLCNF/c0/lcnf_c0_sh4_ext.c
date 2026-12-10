@@ -19,7 +19,11 @@ u64 lcnf_string_is_empty(u64 rt, u64 s) {
 }
 
 u64 lcnf_string_uget_byte(u64 rt, u64 s, u64 idx) {
-  u64 sz = *(u64 *)(s + 8ULL) - 1ULL;
+  u64 sz_with_nul = *(u64 *)(s + 8ULL);
+  if (sz_with_nul <= 1ULL) {
+    return 0ULL;
+  }
+  u64 sz = sz_with_nul - 1ULL;
   if (idx >= sz) {
     return 0ULL;
   }
