@@ -562,7 +562,7 @@ public theorem checkReadRm_sound [Labels]
       rw [← haddrEq] at htr₂
       obtain ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, hk1, hk2⟩ :=
         load_trace_lockstep htr₁ htr₂
-      refine ⟨accessEvents false (a.interp d₁.regs p) (UInt64.ofNat w.bytes),
+      refine ⟨accessEvents false (a.interp d₁.regs p) (BitVec.ofNat 64 w.bytes),
         tr₁', tr₂', .ofInt _ i₁, .ofInt _ i₂, rfl, rfl, ?_, hk1, hk2⟩
       cases w with
       | W64 =>
@@ -678,14 +678,14 @@ public theorem checkWriteDst_sound [Labels]
           subst hchk; rw [haddrTv.1] at hl1s hl2s hk1 hk2
           obtain ⟨hlow', hsin', hpres⟩ :=
             ctLowEq_writeStackSlot hspEq hdepth hslotsIn hlow hoff hv hl1s hl2s
-          exact ⟨accessEvents true (a.interp d₁.regs p) (UInt64.ofNat w.bytes), tr₁', tr₂',
+          exact ⟨accessEvents true (a.interp d₁.regs p) (BitVec.ofNat 64 w.bytes), tr₁', tr₂',
             _, _, rfl, rfl, hlow', hsin', hpres, hk1, hk2⟩
         · rw [decide_eq_false hoff] at hchk; cases hchk
       | scrPtr idx off =>
         obtain ⟨henv, hlow', hpres⟩ := checkWriteMem_scrPtr (v₁ := v₁.toInt) (v₂ := v₂.toInt)
           hspEq hdepth hdisjScr hslotsIn hlow (haddrEq ▸ haddrTv) hl1s hl2s hchk
         subst henv
-        exact ⟨accessEvents true (a.interp d₁.regs p) (UInt64.ofNat w.bytes), tr₁', tr₂',
+        exact ⟨accessEvents true (a.interp d₁.regs p) (BitVec.ofNat 64 w.bytes), tr₁', tr₂',
           _, _, rfl, rfl, hlow', hslotsIn, hpres, hk1, hk2⟩
       | pub | retAddr | sec => cases hchk
 

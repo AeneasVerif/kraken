@@ -161,14 +161,14 @@ private theorem x64ShiftPure_interpMasked_eq {L1 L2 : Labels} {sc : ShiftCountEx
 private theorem require_access_zip
     (req : Std.Rco AddressBound → (Unit → Effects) → Effects)
     (hreq : ∀ span k P, (req span k).All P ↔ (k ()).All P)
-    (addr : BitVec 64) (bytes : UInt64)
+    (addr : BitVec 64) (bytes : BitVec 64)
     {k1 k2 k3 : Unit → Effects} {P1 P2 P3 : MachineState → Prop}
     (h1 : (require_access req addr bytes k1).All P1)
     (h2 : (require_access req addr bytes k2).All P2)
     (hk : (k1 ()).All P1 → (k2 ()).All P2 → (k3 ()).All P3) :
     (require_access req addr bytes k3).All P3 := by
   unfold require_access at h1 h2 ⊢
-  by_cases hcond : (addr.toFin.castSucc : Nat) + bytes.toNat ≤ UInt64.size
+  by_cases hcond : (addr.toFin.castSucc : Nat) + bytes.toNat ≤ 2 ^ 64
   · simp only [hcond, ↓reduceDIte, hreq] at h1 h2 ⊢
     exact hk h1 h2
   · simp only [hcond, ↓reduceDIte, hreq] at h1 h2 ⊢

@@ -20,7 +20,7 @@ open List
 
 abbrev Mem (w) := ExtHashMap (BitVec w) UInt8
 abbrev DataMem := _root_.Mem 64
-instance : Repr DataMem where reprPrec _ _ := "<opaque memory>"
+instance {w} : Repr (Mem w) where reprPrec _ _ := "<opaque memory>"
 
 def Mem.loadBytes {w} (m : Mem w) (a : BitVec w) (n : Nat) : Option (List UInt8) :=
   ((List.range n).map (fun i => m.get? (a + .ofNat _ i))).mapM id

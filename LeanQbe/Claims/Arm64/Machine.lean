@@ -63,11 +63,11 @@ theorem step1_def (e : Executable) (s : MachineState) (post : MachineState → P
 
 /-- `Effects.All`: `.done a` checks `post a`. -/
 theorem Effects.All_done_def (post : MachineState → Prop) (a : MachineState) :
-    Kraken.Effects.All post (.done a) ↔ post a := Iff.rfl
+    Kraken.Effects.All post (.done a : Effects) ↔ post a := Iff.rfl
 
 /-- `Effects.All`: every AArch64 machine fault evaluates strictly to `False`. -/
 theorem Effects.All_unimplemented_def (post : MachineState → Prop) (msg : String) :
-    Kraken.Effects.All post (.unimplemented msg) ↔ False := Iff.rfl
+    Kraken.Effects.All post (.unimplemented msg : Effects) ↔ False := Iff.rfl
 
 theorem Effects.All_unaligned_sp_def (post : MachineState → Prop) (sp : BitVec 64) :
     Kraken.Effects.All post (.unaligned_sp sp) ↔ False := Iff.rfl

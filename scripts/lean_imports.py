@@ -198,6 +198,7 @@ LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
     "LeanQbeBootstrap0Test",
     "Kraken",
     "KrakenAArch64",
+    "KrakenRISCV",
     "LeanQbeBedrock2",
 })
 HUNK_NEW_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -445,8 +446,9 @@ ALL_HUBS: tuple[str, ...] = ROOT_LIBS + SUBSYSTEM_HUBS
 BARRELS: frozenset[str] = frozenset(ALL_HUBS)
 BARREL_PATHS: frozenset[str] = frozenset(mod_to_rel_path(m).as_posix() for m in ALL_HUBS)
 KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
-    "Kraken.lean", "KrakenAArch64.lean",
-    "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "Att2Intel.lean", "Bedrock2C.lean",
+    "Kraken.lean", "KrakenAArch64.lean", "KrakenRISCV.lean",
+    "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "KrakenRunnerRISCV.lean",
+    "Att2Intel.lean", "Bedrock2C.lean",
 })
 BEDROCK2_FROZEN_PREFIX = "LeanQbe/Bedrock2/"
 BEDROCK2_ROOT_FILES: frozenset[str] = frozenset({"LeanQbeBedrock2.lean", "Bedrock2C.lean"})

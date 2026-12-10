@@ -24,8 +24,8 @@ def _end : String := "_end"
 -- Give the program a stack of 800B initially, mapped at a plausible place.
 def stackSize : Nat := 800
 
-def initStack (stackLocation : UInt64) : Mem 64 :=
-  (List.replicate stackSize 0xff).At (stackLocation - stackSize)
+def initStack {w : Nat} (stackLocation : BitVec w) : Mem w :=
+  (List.replicate stackSize 0xff).At (stackLocation - BitVec.ofNat w stackSize)
 
 /-! ## Determinism checking -/
 

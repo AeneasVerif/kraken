@@ -589,8 +589,8 @@ public theorem checkStoreAt_sound
     (htr₁ : arm64EffectsTrace tr₁ st₁' (d₁.store addr (w := w) v₁ ret₁))
     (htr₂ : arm64EffectsTrace tr₂ st₂' (d₂.store addr (w := w) v₂ ret₂)) :
     ∃ (tr₁' tr₂' : LeakTrace) (d₁' d₂' : MachineData),
-      tr₁ = accessEvents true addr (UInt64.ofNat w.bytes) ++ tr₁' ∧
-      tr₂ = accessEvents true addr (UInt64.ofNat w.bytes) ++ tr₂' ∧
+      tr₁ = accessEvents true addr (BitVec.ofNat 64 w.bytes) ++ tr₁' ∧
+      tr₂ = accessEvents true addr (BitVec.ofNat 64 w.bytes) ++ tr₂' ∧
       CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env' d₁' d₂' ∧
       (∀ q ∈ env'.slots, CtEnv.slotInFrame frameBound q.1 = true) ∧
       CallerStackPres spTop depthOff d₁.dmem d₂.dmem d₁'.dmem d₂'.dmem ∧
