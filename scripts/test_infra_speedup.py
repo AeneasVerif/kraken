@@ -546,6 +546,7 @@ class TestCheckAndFastLandSmoke(unittest.TestCase):
                 "select_tests.py",
                 "sync_hubs.py",
                 "lean_imports.py",
+                "_lean_lexer.py",
             ):
                 shutil.copy2(SCRIPTS_DIR / name, root / "scripts" / name)
 
@@ -972,7 +973,7 @@ class _ReusablePreflightRepo:
         self.root = Path(self._td.name)
         scripts = self.root / "scripts"
         scripts.mkdir()
-        for name in ("preflight.sh", "lean_imports.py", "c0_layout.py"):
+        for name in ("preflight.sh", "lean_imports.py", "_lean_lexer.py", "c0_layout.py"):
             shutil.copy2(SCRIPTS_DIR / name, scripts / name)
         for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
             shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
