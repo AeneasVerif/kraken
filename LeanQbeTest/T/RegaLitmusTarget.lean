@@ -128,7 +128,13 @@ inductive Instr where
   | _, _ => false
 
 theorem srcBeq_iff (a b : Src) : srcBeq a b = true ↔ a = b := by
-  cases a <;> cases b <;> simp [srcBeq]
+  constructor
+  · intro h
+    cases a <;> cases b <;> first
+      | exact Bool.noConfusion h
+      | (dsimp only [srcBeq] at h; rw [beq_iff_eq] at h; subst h; rfl)
+  · rintro rfl
+    cases a <;> (dsimp only [srcBeq]; exact beq_self_eq_true _)
 
 instance : DecidableEq Src := decEqOfBeq srcBeq srcBeq_iff
 
@@ -140,58 +146,142 @@ instance : DecidableEq Src := decEqOfBeq srcBeq srcBeq_iff
   | _, _ => false
 
 theorem addrBeq_iff (a b : Addr) : addrBeq a b = true ↔ a = b := by
-  cases a <;> cases b <;> simp [addrBeq, Bool.and_eq_true, and_assoc]
+  constructor
+  · intro h
+    cases a <;> cases b <;> first
+      | exact Bool.noConfusion h
+      | (dsimp only [addrBeq] at h
+         simp only [Bool.and_eq_true, beq_iff_eq] at h
+         repeat (rcases h with ⟨h, h'⟩; subst h')
+         subst h; rfl)
+  · rintro rfl
+    cases a <;> (dsimp only [addrBeq]; simp only [beq_self_eq_true, Bool.and_self])
+
+/-- Compact structural key for `Instr` avoiding 28 nested `_sparseCasesOn` in `instrBeq`. -/
+inductive InstrKey where
+  | str (tag : Nat) (s : String)
+  | n2 (tag x y : Nat)
+  | nb64 (tag x y : Nat) (c : BitVec 64)
+  | cond (tag d : Nat) (l : String) (c : Cond)
+  | alu (tag : Nat) (k : BinK) (n d : Nat) (a b : Src)
+  | mem (tag : Nat) (t : Ty) (s : Src) (a : Addr)
+  | vmovi (d : Nat) (c : BitVec 512)
+  | vbin (k : BinK) (t : Ty) (d a b : Nat)
+  | vslot (isLd : Bool) (w : SlotWidth) (x y : Nat)
+
+@[expose] def instrKey : Instr → InstrKey
+  | .label l => .str 0 l
+  | .jmp l => .str 1 l
+  | .call l => .str 2 l
+  | .xorz d => .n2 0 d 0
+  | .test8 r => .n2 1 r 0
+  | .bt0 r => .n2 2 r 0
+  | .ret => .n2 3 0 0
+  | .mov d s => .n2 4 d s
+  | .zext n r => .n2 5 n r
+  | .vmov d s => .n2 6 d s
+  | .movi d c => .nb64 0 d 0 c
+  | .spAdd c => .nb64 1 0 0 c
+  | .lea d a c => .nb64 2 d a c
+  | .setcc d c => .cond 0 d "" c
+  | .jcc c l => .cond 1 0 l c
+  | .bin k n d a b => .alu 0 k n d a b
+  | .dec n d a => .alu 1 .add n d a (.reg 0)
+  | .tstz n a => .alu 2 .add n 0 a (.reg 0)
+  | .cmp n a b => .alu 3 .add n 0 a b
+  | .adc n d a b => .alu 4 .add n d a b
+  | .adcx n d a b => .alu 5 .add n d a b
+  | .adox n d a b => .alu 6 .add n d a b
+  | .ld t d a => .mem 0 t (.reg d) a
+  | .st t s a => .mem 1 t s a
+  | .vmovi d c => .vmovi d c
+  | .vbin k t d a b => .vbin k t d a b
+  | .vst w i v => .vslot false w i v
+  | .vld w d i => .vslot true w d i
+
+@[expose] def instrKeyBeq : InstrKey → InstrKey → Bool
+  | .str t1 s1, .str t2 s2 => t1 == t2 && s1 == s2
+  | .n2 t1 x1 y1, .n2 t2 x2 y2 => t1 == t2 && x1 == x2 && y1 == y2
+  | .nb64 t1 x1 y1 c1, .nb64 t2 x2 y2 c2 => t1 == t2 && x1 == x2 && y1 == y2 && c1 == c2
+  | .cond t1 d1 l1 c1, .cond t2 d2 l2 c2 => t1 == t2 && d1 == d2 && l1 == l2 && c1 == c2
+  | .alu t1 k1 n1 d1 a1 b1, .alu t2 k2 n2 d2 a2 b2 =>
+    t1 == t2 && k1 == k2 && n1 == n2 && d1 == d2 && srcBeq a1 a2 && srcBeq b1 b2
+  | .mem t1 ty1 s1 a1, .mem t2 ty2 s2 a2 =>
+    t1 == t2 && ty1 == ty2 && srcBeq s1 s2 && addrBeq a1 a2
+  | .vmovi d1 c1, .vmovi d2 c2 => d1 == d2 && c1 == c2
+  | .vbin k1 t1 d1 a1 b1, .vbin k2 t2 d2 a2 b2 =>
+    k1 == k2 && t1 == t2 && d1 == d2 && a1 == a2 && b1 == b2
+  | .vslot b1 w1 x1 y1, .vslot b2 w2 x2 y2 =>
+    b1 == b2 && w1 == w2 && x1 == x2 && y1 == y2
+  | _, _ => false
 
 /-- Exposed boolean equality on `Instr` for cross-module kernel `rfl`. -/
-@[expose] def instrBeq (a b : Instr) : Bool := match a with
-  | .label x => match b with | .label y => x == y | _ => false
-  | .mov x1 x2 => match b with | .mov y1 y2 => x1 == y1 && x2 == y2 | _ => false
-  | .movi x1 x2 => match b with | .movi y1 y2 => x1 == y1 && x2 == y2 | _ => false
-  | .setcc x1 x2 => match b with | .setcc y1 y2 => x1 == y1 && x2 == y2 | _ => false
-  | .xorz x => match b with | .xorz y => x == y | _ => false
-  | .test8 x => match b with | .test8 y => x == y | _ => false
-  | .jmp x => match b with | .jmp y => x == y | _ => false
-  | .jcc x1 x2 => match b with | .jcc y1 y2 => x1 == y1 && x2 == y2 | _ => false
-  | .bin x1 x2 x3 x4 x5 => match b with
-    | .bin y1 y2 y3 y4 y5 =>
-      x1 == y1 && x2 == y2 && x3 == y3 && srcBeq x4 y4 && srcBeq x5 y5
-    | _ => false
-  | .lea x1 x2 x3 => match b with
-    | .lea y1 y2 y3 => x1 == y1 && x2 == y2 && x3 == y3 | _ => false
-  | .dec x1 x2 x3 => match b with
-    | .dec y1 y2 y3 => x1 == y1 && x2 == y2 && srcBeq x3 y3 | _ => false
-  | .tstz x1 x2 => match b with | .tstz y1 y2 => x1 == y1 && srcBeq x2 y2 | _ => false
-  | .cmp x1 x2 x3 => match b with
-    | .cmp y1 y2 y3 => x1 == y1 && srcBeq x2 y2 && srcBeq x3 y3 | _ => false
-  | .adc x1 x2 x3 x4 => match b with
-    | .adc y1 y2 y3 y4 => x1 == y1 && x2 == y2 && srcBeq x3 y3 && srcBeq x4 y4 | _ => false
-  | .adcx x1 x2 x3 x4 => match b with
-    | .adcx y1 y2 y3 y4 => x1 == y1 && x2 == y2 && srcBeq x3 y3 && srcBeq x4 y4 | _ => false
-  | .adox x1 x2 x3 x4 => match b with
-    | .adox y1 y2 y3 y4 => x1 == y1 && x2 == y2 && srcBeq x3 y3 && srcBeq x4 y4 | _ => false
-  | .bt0 x => match b with | .bt0 y => x == y | _ => false
-  | .zext x1 x2 => match b with | .zext y1 y2 => x1 == y1 && x2 == y2 | _ => false
-  | .ld x1 x2 x3 => match b with
-    | .ld y1 y2 y3 => x1 == y1 && x2 == y2 && addrBeq x3 y3 | _ => false
-  | .st x1 x2 x3 => match b with
-    | .st y1 y2 y3 => x1 == y1 && srcBeq x2 y2 && addrBeq x3 y3 | _ => false
-  | .spAdd x => match b with | .spAdd y => x == y | _ => false
-  | .call x => match b with | .call y => x == y | _ => false
-  | .ret => match b with | .ret => true | _ => false
-  | .vmov x1 x2 => match b with | .vmov y1 y2 => x1 == y1 && x2 == y2 | _ => false
-  | .vmovi x1 x2 => match b with | .vmovi y1 y2 => x1 == y1 && x2 == y2 | _ => false
-  | .vbin x1 x2 x3 x4 x5 => match b with
-    | .vbin y1 y2 y3 y4 y5 =>
-      x1 == y1 && x2 == y2 && x3 == y3 && x4 == y4 && x5 == y5
-    | _ => false
-  | .vst x1 a2 a3 => match b with
-    | .vst y1 y2 y3 => x1 == y1 && a2 == y2 && a3 == y3 | _ => false
-  | .vld x1 a2 a3 => match b with
-    | .vld y1 y2 y3 => x1 == y1 && a2 == y2 && a3 == y3 | _ => false
+@[expose] def instrBeq (a b : Instr) : Bool :=
+  if a.ctorIdx != b.ctorIdx then false else instrKeyBeq (instrKey a) (instrKey b)
+
+private def instrOfKey : InstrKey → Option Instr
+  | .str 0 l => some (.label l)
+  | .str 1 l => some (.jmp l)
+  | .str 2 l => some (.call l)
+  | .n2 0 d _ => some (.xorz d)
+  | .n2 1 r _ => some (.test8 r)
+  | .n2 2 r _ => some (.bt0 r)
+  | .n2 3 _ _ => some .ret
+  | .n2 4 d s => some (.mov d s)
+  | .n2 5 n r => some (.zext n r)
+  | .n2 6 d s => some (.vmov d s)
+  | .nb64 0 d _ c => some (.movi d c)
+  | .nb64 1 _ _ c => some (.spAdd c)
+  | .nb64 2 d a c => some (.lea d a c)
+  | .cond 0 d _ c => some (.setcc d c)
+  | .cond 1 _ l c => some (.jcc c l)
+  | .alu 0 k n d a b => some (.bin k n d a b)
+  | .alu 1 _ n d a _ => some (.dec n d a)
+  | .alu 2 _ n _ a _ => some (.tstz n a)
+  | .alu 3 _ n _ a b => some (.cmp n a b)
+  | .alu 4 _ n d a b => some (.adc n d a b)
+  | .alu 5 _ n d a b => some (.adcx n d a b)
+  | .alu 6 _ n d a b => some (.adox n d a b)
+  | .mem 0 t (.reg d) a => some (.ld t d a)
+  | .mem 1 t s a => some (.st t s a)
+  | .vmovi d c => some (.vmovi d c)
+  | .vbin k t d a b => some (.vbin k t d a b)
+  | .vslot false w i v => some (.vst w i v)
+  | .vslot true w d i => some (.vld w d i)
+  | _ => none
+
+private theorem instrOfKey_instrKey (a : Instr) : instrOfKey (instrKey a) = some a := by
+  cases a <;> rfl
+
+private theorem instrKeyBeq_iff (x y : InstrKey) : instrKeyBeq x y = true ↔ x = y := by
+  constructor
+  · intro h
+    cases x <;> cases y <;> first
+      | exact Bool.noConfusion h
+      | (dsimp only [instrKeyBeq] at h
+         simp only [Bool.and_eq_true, beq_iff_eq, srcBeq_iff, addrBeq_iff] at h
+         repeat (rcases h with ⟨h, h'⟩; subst h')
+         subst h; rfl)
+  · rintro rfl
+    have hs : ∀ s, srcBeq s s = true := fun s => (srcBeq_iff s s).mpr rfl
+    have ha : ∀ a, addrBeq a a = true := fun a => (addrBeq_iff a a).mpr rfl
+    cases x <;> dsimp only [instrKeyBeq] <;>
+      (repeat first | rw [beq_self_eq_true] | rw [hs] | rw [ha] | rw [Bool.and_self])
 
 theorem instrBeq_iff (a b : Instr) : instrBeq a b = true ↔ a = b := by
-  cases a <;> cases b <;>
-    simp [instrBeq, srcBeq_iff, addrBeq_iff, Bool.and_eq_true, and_assoc]
+  constructor
+  · intro h
+    dsimp only [instrBeq] at h
+    cases hc : (a.ctorIdx != b.ctorIdx)
+    · rw [hc] at h
+      have hk := (instrKeyBeq_iff (instrKey a) (instrKey b)).mp h
+      exact Option.some.inj ((instrOfKey_instrKey a).symm.trans (hk ▸ instrOfKey_instrKey b))
+    · rw [hc] at h; exact Bool.noConfusion h
+  · rintro rfl
+    dsimp only [instrBeq]
+    have hne : (a.ctorIdx != a.ctorIdx) = false := by simp
+    rw [hne]
+    exact (instrKeyBeq_iff _ _).mpr rfl
 
 instance : DecidableEq Instr := decEqOfBeq instrBeq instrBeq_iff
 
@@ -636,9 +726,18 @@ end
     storeMemG memOps m t a v = storeMem m t a v :=
   (ZeroPeel.storeMem_eq_storeBytes m t a v).symm
 
+private theorem ite_bool_true {α : Sort _} {b : Bool} (h : b = true) (t e : α) :
+    (if b = true then t else e) = t := by subst h; rfl
+
+private theorem ite_bool_false {α : Sort _} {b : Bool} (h : ¬ b = true) (t e : α) :
+    (if b = true then t else e) = e := by
+  cases b with
+  | false => rfl
+  | true => exact absurd rfl h
+
 theorem exec_fetch {h : LHost} {k : Nat} {i : Instr} (s : MData) (hi : h.prog[k]? = some i) :
     exec h (s, k) = execI memOps h s k i := by
-  simp [exec, execG, hi]
+  dsimp only [exec, execG]; rw [hi]
 
 theorem run_exec {h : LHost} {k k' : Nat} {s s' : MData} {post : mach.State → Prop}
     (he : exec h (s, k) = some (s', k')) (hk : mach.Run h k' s' post) : mach.Run h k s post :=
@@ -745,13 +844,13 @@ public theorem frameSpec_spec : FrameSpec mach frameIsa Cond.reads framePreds wh
       ⟨by
         show s.gpr 4 + -BitVec.ofNat 64 (8 * ns) = s.gpr 4 - BitVec.ofNat 64 (8 * ns)
         rw [BitVec.sub_eq_add_neg], hm⟩
-      (frame_setGpr _ _ _ _ _ (by simp [frameIsa]) _ _)
+      (frame_setGpr _ _ _ _ _ (by dsimp only [frameIsa]; simp) _ _)
   epilogue_spec {h k ns s ra G post} _ _ hm :=
     fallsTo_one rfl
       ⟨rfl, trivial, by
         show ((_ ⋆ region _ (8 * ns - 8 * ns)) ⋆ G) s.mem
         rw [Nat.sub_self, region_zero, sep_emp]; exact hm⟩
-      (frame_setGpr _ _ _ _ _ (by simp [frameIsa]) _ _)
+      (frame_setGpr _ _ _ _ _ (by dsimp only [frameIsa]; simp) _ _)
   slotSt_spec {h k i r s G post} _ _ hm :=
     fallsTo_one rfl
       (by
@@ -763,27 +862,29 @@ public theorem frameSpec_spec : FrameSpec mach frameIsa Cond.reads framePreds wh
   slotLd_spec {h k i rd v s G post} _ _ hm := by
     have hl : loadVal s.mem i64 (s.gpr 4 + BitVec.ofNat 64 (8 * i)) = some v := loadVal_cell64 hm
     refine fallsTo_one (s' :=
-      s.setGpr rd v) ?_ ⟨?_, rfl⟩ (frame_setGpr _ _ _ _ _ (by simp [frameIsa]) _ _)
+      s.setGpr rd v) ?_ ⟨?_, rfl⟩ (frame_setGpr _ _ _ _ _ (by dsimp only [frameIsa]; simp) _ _)
     · show (loadValG memOps s.mem i64 (s.gpr 4 + BitVec.ofNat 64 (8 * i))).map _ = _
       rw [loadValG_memOps, hl]
-      simp [valToGpr]
+      dsimp only [Option.map_some, valToGpr]
+      rw [BitVec.setWidth_eq]
     · show (if rd = rd then v else s.gpr rd) = v
       simp
   canonAbi_spec {h k t r v s post} ht _ hg := by
     rcases ht with rfl | ⟨n, hn, rfl⟩
-    · refine fallsTo_one rfl ?_ (frame_setGpr _ _ _ _ _ (by simp [frameIsa]) _ _)
+    · refine fallsTo_one rfl ?_ (frame_setGpr _ _ _ _ _ (by dsimp only [frameIsa]; simp) _ _)
       refine ⟨?_, rfl⟩
       show (if r = r then _ else _) = _
       simp only [ite_true]
       change (s.gpr r).setWidth 8 = BitVec.ofNat 8 v.toNat at hg
       rw [hg]; cases v <;> rfl
-    · have hn' : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 := by simpa [frameIsa] using hn
+    · have hn' : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 := by
+        dsimp only [frameIsa] at hn; simpa using hn
       obtain ⟨hle, hv⟩ := hg
       change (s.gpr r).setWidth n = v at hv
       rcases hn' with rfl | rfl | rfl | rfl
       all_goals first
         | (refine fallsTo_one rfl ⟨⟨by decide, ?_⟩,
-          rfl⟩ (frame_setGpr _ _ _ _ _ (by simp [frameIsa]) _ _)
+          rfl⟩ (frame_setGpr _ _ _ _ _ (by dsimp only [frameIsa]; simp) _ _)
            show (if r = r then _ else _) = _
            simp only [ite_true, ← hv])
         | (refine Machine.FallsTo.nil ⟨⟨by decide, ?_⟩, rfl⟩
@@ -797,7 +898,7 @@ public theorem frameSpec_spec : FrameSpec mach frameIsa Cond.reads framePreds wh
       · rw [List.getElem?_eq_none hh] at hi; cases hi
     have hlt : k + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt hk' h.len_lt
     refine step_cps _ _ _ ⟨_, exec_fetch s hi, ?_⟩
-    refine hk _ rfl (frame_setGpr _ _ _ _ _ (by simp [frameIsa]) _ _) trivial ?_
+    refine hk _ rfl (frame_setGpr _ _ _ _ _ (by dsimp only [frameIsa]; simp) _ _) trivial ?_
     show ((fun m => k + 1 < 2 ^ 64 ∧ cell64 (s.gpr 4 - 8) (BitVec.ofNat 64 (k + 1)) m) ⋆ G)
       (storeMemG memOps s.mem i64 (s.gpr 4 - 8) (BitVec.ofNat 64 (k + 1)))
     rw [sep_pure_l, storeMemG_memOps]
@@ -816,7 +917,7 @@ public theorem frameSpec_spec : FrameSpec mach frameIsa Cond.reads framePreds wh
         (BitVec.toNat_ofNat (w := 64) (x := (ra : Nat))).trans (Nat.mod_eq_of_lt hlt)
       rw [loadValG_memOps, hl, Option.map_some, e]
     · exact hk _ (frame_setGpr Cond.reads _ _ _ _
-      (by simp [frameIsa]) [] 0).1 (fun _ _ => rfl) rfl rfl
+      (by dsimp only [frameIsa]; simp) [] 0).1 (fun _ _ => rfl) rfl rfl
 
 @[expose] public def frameSpec : FrameTarget mach frameIsa Cond.reads where
   toFramePreds := framePreds
@@ -863,10 +964,11 @@ theorem loadWords_array64 (ws : List (BitVec 64)) :
 theorem getLsbD_packWords (ws : List (BitVec 64)) :
     ∀ i, i < 512 → (packWords ws).getLsbD i = (ws.getD (i / 64) 0).getLsbD (i % 64) := by
   induction ws with
-  | nil => intro i _; simp [packWords]
+  | nil => intro i _; dsimp only [packWords]; simp
   | cons w ws ih =>
     intro i hi
-    simp only [packWords, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
+    dsimp only [packWords]
+    simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
     rcases Nat.lt_or_ge i 64 with h | h
     · rw [Nat.div_eq_of_lt h, Nat.mod_eq_of_lt h, List.getD_cons_zero]
       simp [h, hi]
@@ -904,19 +1006,20 @@ theorem vbin_spec (kk : BinK) (f : ∀ {n}, BitVec n → BitVec n → BitVec n) 
     mach.FallsTo Cond.reads h k c ([] ++ [11]) ([d] ++ [15]) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (mach.PDstHolds s') (PDst.vec d, ()) rvs) ∧
         mach.mem s' = mach.mem s) post := by
-  unfold vbinArm at hop
-  split at hop
-  · cases hop
+  dsimp only [vbinArm] at hop
+  by_cases hv : (vecSlotWidth t).isSome = true
+  · rw [ite_bool_true hv] at hop
+    cases hop
     refine fallsTo_one rfl ⟨⟨_, hP, .cons ?_ .nil⟩, rfl⟩ (frame_setVec _ _ _ _ _ _ (by simp) _)
     show VecHolds (if d = d then _ else _) t _
     simp only [ite_true, hk, ha.2, hb.2, ofBits_toBits]
     exact ⟨ha.1, by rw [BitVec.setWidth_setWidth_of_le _ ha.1, BitVec.setWidth_eq]⟩
-  · cases hop
+  · rw [ite_bool_false hv] at hop; cases hop
 
 theorem wp_bin {t : Ty} {P : Prop} (hw : (if t.hasFloat then False else P)) : P := by
-  split at hw
-  · exact hw.elim
-  · exact hw
+  cases h : t.hasFloat
+  · rw [h] at hw; exact hw
+  · rw [h] at hw; exact hw.elim
 
 public theorem vecSpec :
     VecTarget mach vecIsa Cond.reads frameIsa.sp frameIsa.scratch frameSpec.spOk
@@ -954,23 +1057,30 @@ public theorem vecSpec :
       simp only [ite_true]
       exact packWords_unpackSlotWords w bv
   vop_spec {h k sig rs code pas dsts vh c clob vs P s post} hop _ _ _ _ hargs hwp := by
-    unfold vecIsa at hop
-    simp only at hop
-    unfold vop at hop
-    split at hop
-    all_goals first
-      | (cases hop; done)
-      | (obtain ⟨_, _, ⟨⟩⟩ := vs
-         cases hargs with
-         | cons ha hr =>
-           cases hr with
-           | cons hb _ =>
-             first
-               | exact vbin_spec .add (· + ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp
-               | exact vbin_spec .sub (· - ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp
-               | exact vbin_spec .and (· &&& ·) (· && ·) (fun _ _ _ => rfl) hop ha hb hwp
-               | exact vbin_spec .or (· ||| ·) (· || ·) (fun _ _ _ => rfl) hop ha hb hwp
-               | exact vbin_spec .xor (· ^^^ ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp)
+    cases code with
+    | add t | sub t | and t | or t | xor t =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pa with
+      | gpr _ | imm _ | flag _ => cases hop
+      | vec a =>
+        cases pb with
+        | gpr _ | imm _ | flag _ => cases hop
+        | vec b =>
+          cases pd with
+          | gpr _ | flag _ => cases hop
+          | vec d =>
+            obtain ⟨_, _, ⟨⟩⟩ := vs
+            cases hargs with
+            | cons ha hr =>
+              cases hr with
+              | cons hb _ =>
+                first
+                  | exact vbin_spec .add (· + ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp
+                  | exact vbin_spec .sub (· - ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp
+                  | exact vbin_spec .and (· &&& ·) (· && ·) (fun _ _ _ => rfl) hop ha hb hwp
+                  | exact vbin_spec .or (· ||| ·) (· || ·) (fun _ _ _ => rfl) hop ha hb hwp
+                  | exact vbin_spec .xor (· ^^^ ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp
+    | _ => cases hop
   vload_spec h := by cases h
   vstore_spec h := by cases h
 
@@ -991,22 +1101,24 @@ theorem upd_all (s s' : MData) : mach.UpdFlags Cond.reads s s' FlagMask.all := f
 theorem upd_eq {s s' : MData} {f : FlagMask} (hc : s'.cf = s.cf) (hz : s'.zf = s.zf)
     (ho : s'.of = s.of) : mach.UpdFlags Cond.reads s s' f := fun c _ => by
   show s'.evalCond c = s.evalCond c
-  cases c <;> simp [MDataG.evalCond, hc, hz, ho]
+  cases c <;> dsimp only [MDataG.evalCond] <;> simp only [hc, hz, ho]
 
 theorem upd_decInc {s s' : MData} (hc : s'.cf = s.cf) :
     mach.UpdFlags Cond.reads s s' maskDecInc := fun c h => by
   show s'.evalCond c = s.evalCond c
-  cases c <;> first | exact absurd h (by decide) | simp [MDataG.evalCond, hc]
+  cases c <;> first | exact absurd h (by decide) | (dsimp only [MDataG.evalCond]; rw [hc])
 
 theorem upd_cf {s s' : MData} (hz : s'.zf = s.zf) (ho : s'.of = s.of) :
     mach.UpdFlags Cond.reads s s' maskCF := fun c h => by
   show s'.evalCond c = s.evalCond c
-  cases c <;> first | exact absurd h (by decide) | simp [MDataG.evalCond, hz, ho]
+  cases c <;>
+    first | exact absurd h (by decide) | (dsimp only [MDataG.evalCond]; simp only [hz, ho])
 
 theorem upd_of {s s' : MData} (hc : s'.cf = s.cf) (hz : s'.zf = s.zf) :
     mach.UpdFlags Cond.reads s s' maskOF := fun c h => by
   show s'.evalCond c = s.evalCond c
-  cases c <;> first | exact absurd h (by decide) | simp [MDataG.evalCond, hc, hz]
+  cases c <;>
+    first | exact absurd h (by decide) | (dsimp only [MDataG.evalCond]; simp only [hc, hz])
 
 theorem frame_mk {s s' : MData} {g : List Nat} {f : FlagMask}
     (hg : ∀ r, r ∉ g → s'.gpr r = s.gpr r) (hv : s'.vec = s.vec)
@@ -1047,16 +1159,16 @@ theorem srcOf_spec {n : Nat} {pa : PArg Nat Nat Cond (.bits n)} {sa : Src} {v : 
     {s : MData} (h : srcOf pa = some sa) (hv : mach.PArgHolds s (.bits n) pa v) (hn : n ≤ 64) :
     (s.src sa).setWidth n = v := by
   cases pa with
-  | gpr r => simp only [srcOf, Option.some.injEq] at h; subst h; exact hv.2
+  | gpr r => dsimp only [srcOf] at h; cases h; exact hv.2
   | imm c =>
-    simp only [srcOf, Option.some.injEq] at h; subst h
+    dsimp only [srcOf] at h; cases h
     have hv' : c = v := hv
     subst hv'; exact setWidth_64_setWidth c hn
-  | vec _ => simp [srcOf] at h
+  | vec _ => cases h
 
 theorem negCond_reads (c : Cond) : Cond.reads (Cond.neg c) = Cond.reads c := by cases c <;> rfl
 theorem negCond_eval (s : MData) (c : Cond) : s.evalCond c.neg = !s.evalCond c := by
-  cases c <;> simp [Cond.neg, MDataG.evalCond]
+  cases c <;> dsimp only [Cond.neg, MDataG.evalCond] <;> exact (Bool.not_not _).symm
 
 theorem bool_of_setWidth8 {x : BitVec 64} {b : Bool} (h : x.setWidth 8 = BitVec.ofNat 8 b.toNat) :
     x.getLsbD 0 = b := by
@@ -1068,7 +1180,10 @@ theorem ne0_of_setWidth8 {x : BitVec 64} {b : Bool} (h : x.setWidth 8 = BitVec.o
   rw [h]; cases b <;> decide
 
 theorem isGprTy_bits {n : Nat} (h : isGprTy (.bits n) = true) : n ≤ 64 := by
-  simp [isGprTy] at h; omega
+  dsimp only [isGprTy] at h
+  simp only [List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false,
+    decide_eq_true_eq] at h
+  omega
 
 theorem addr_eval (s : MData) (a : AddrArg Nat) : s.addr (addrOf a) = a.eval s.gpr := by
   cases a <;> rfl
@@ -1094,7 +1209,8 @@ theorem jmp_spec {h : LHost} {k j : Nat} {l : String} {s : MData} {post : mach.S
     (hk : ∀ s', mach.Frame gprIsa.condReads s s' frameIsa.scratch [] FlagMask.none →
       mach.mem s' = mach.mem s → mach.Run h j s' post) : mach.Run h k s post := by
   have hl' : labelAddr h l = j := hl
-  refine run_instr (List.isInfixAt_singleton.mp hc) (k' := j) (s' := s) (by simp [execI, hl']) ?_
+  refine run_instr (List.isInfixAt_singleton.mp hc) (k' := j) (s' := s)
+    (by dsimp only [execI]; rw [hl']) ?_
   exact hk s (Machine.Frame.refl _ _ _ _ _) rfl
 
 theorem jcc_spec {h : LHost} {k j : Nat} {c : Cond} {l : String} {s : MData}
@@ -1109,9 +1225,9 @@ theorem jcc_spec {h : LHost} {k j : Nat} {c : Cond} {l : String} {s : MData}
   have hk' := hk s (Machine.Frame.refl _ _ _ _ _) rfl
   cases he : s.evalCond c
   · exact run_instr (List.isInfixAt_singleton.mp hc) (k' := k + 1) (s' := s)
-      (by simp [execI, he]) (hk'.2 he)
+      (by dsimp only [execI]; rw [he]; rfl) (hk'.2 he)
   · exact run_instr (List.isInfixAt_singleton.mp hc) (k' := j) (s' := s)
-      (by simp [execI, he, hl']) (hk'.1 he)
+      (by dsimp only [execI]; rw [he, hl']; rfl) (hk'.1 he)
 
 theorem jnzGpr_spec {h : LHost} {k j r : Nat} {l : String} {b : Bool} {s : MData}
     {post : mach.State → Prop}
@@ -1131,8 +1247,10 @@ theorem jnzGpr_spec {h : LHost} {k j r : Nat} {l : String} {b : Bool} {s : MData
   have hz : s₁.evalCond .nzf = b := ne0_of_setWidth8 hb
   refine run_instr h1 (k' := k + 1) (s' := s₁) rfl ?_
   cases b
-  · exact run_instr h2 (k' := k + 1 + 1) (s' := s₁) (by simp [execI, hz]) (hk'.2 rfl)
-  · exact run_instr h2 (k' := j) (s' := s₁) (by simp [execI, hz, hl']) (hk'.1 rfl)
+  · exact run_instr h2 (k' := k + 1 + 1) (s' := s₁)
+      (by dsimp only [execI]; rw [hz]; rfl) (hk'.2 rfl)
+  · exact run_instr h2 (k' := j) (s' := s₁)
+      (by dsimp only [execI]; rw [hz, hl']; rfl) (hk'.1 rfl)
 
 theorem load_spec {h : LHost} {k : Nat} {t : Ty} {rd : Nat} {a : AddrArg Nat} {c : List Instr}
     {clob : FlagMask} {v : Val t} {s : MData} {post : mach.State → Prop}
@@ -1140,48 +1258,53 @@ theorem load_spec {h : LHost} {k : Nat} {t : Ty} {rd : Nat} {a : AddrArg Nat} {c
     (hl : loadVal (mach.mem s) t (a.eval (mach.getGpr s)) = some v) :
     mach.FallsTo gprIsa.condReads h k c (rd :: frameIsa.scratch) [] clob s
       (fun s' => GprHolds (mach.getGpr s' rd) t v ∧ mach.mem s' = mach.mem s) post := by
-  simp only [gprIsa, gprLoad] at hop
-  split at hop
-  · next ht =>
-    simp only [Option.some.injEq, Prod.mk.injEq] at hop
-    obtain ⟨rfl, rfl⟩ := hop
+  dsimp only [gprIsa, gprLoad] at hop
+  by_cases ht : isGprTy t = true
+  · rw [ite_bool_true ht] at hop
+    cases hop
     have hl' : loadVal s.mem t (s.addr (addrOf a)) = some v := by rw [addr_eval]; exact hl
-    refine fallsTo_one (s' := s.setGpr rd (valToGpr t v)) (by simp [execI, hl']) ⟨?_, rfl⟩
+    refine fallsTo_one (s' := s.setGpr rd (valToGpr t v))
+      (by dsimp only [execI]; rw [loadValG_memOps, hl']; rfl) ⟨?_, rfl⟩
       (frame_mk (keeps_setGpr (by simp)) rfl (upd_eq rfl rfl rfl))
     show GprHolds ((s.setGpr rd _).gpr rd) t v
     simpa using gprHolds_valToGpr ht v
-  · cases hop
+  · rw [ite_bool_false ht] at hop; cases hop
 
 theorem store_spec {h : LHost} {k : Nat} {t : Ty} {pa : PArg Nat Nat Cond t} {a : AddrArg Nat}
     {c : List Instr} {clob : FlagMask} {v : Val t} {s : MData} {post : mach.State → Prop}
     (hop : gprIsa.store t pa a = some (c, clob)) (hv : mach.PArgHolds s t pa v) :
     mach.FallsTo gprIsa.condReads h k c frameIsa.scratch [] clob s
       (fun s' => mach.mem s' = storeMem (mach.mem s) t (a.eval (mach.getGpr s)) v) post := by
-  simp only [gprIsa, gprStore] at hop
-  split at hop
-  · cases hop
-  · next ht =>
-    simp only [Bool.not_eq_true', Bool.not_eq_false] at ht
+  dsimp only [gprIsa, gprStore] at hop
+  by_cases ht : isGprTy t = true
+  · have hnt : ¬ (!isGprTy t) = true := by rw [ht]; exact Bool.false_ne_true
+    rw [ite_bool_false hnt] at hop
     have key : ∀ sv : Src, gprToVal t (s.src sv) = v →
         [Instr.st t sv (addrOf a)] = c → (0#8 : FlagMask) = clob →
         mach.FallsTo gprIsa.condReads h k c frameIsa.scratch [] clob s
           (fun s' => mach.mem s' = storeMem (mach.mem s) t (a.eval (mach.getGpr s)) v) post := by
       rintro sv hsv rfl rfl
       refine fallsTo_one (s' := { s with mem := storeMem s.mem t (s.addr (addrOf a)) v })
-        (by simp [execI, hsv]) ?_ (frame_mk (fun _ _ => rfl) rfl (upd_eq rfl rfl rfl))
+        (by dsimp only [execI]; rw [storeMemG_memOps, hsv]) ?_
+        (frame_mk (fun _ _ => rfl) rfl (upd_eq rfl rfl rfl))
       show storeMem s.mem t (s.addr (addrOf a)) v = _
       rw [addr_eval]; rfl
-    split at hop <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hop
-    · exact key (.reg _) (gprToVal_of_holds ht hv) hop.1 hop.2
-    · next c0 =>
-      refine key _ ?_ hop.1 hop.2
+    cases pa with
+    | gpr r => cases hop; exact key (.reg r) (gprToVal_of_holds ht hv) rfl rfl
+    | imm c0 =>
+      cases hop
+      refine key _ ?_ rfl rfl
       have hv' : c0 = v := hv
       subst hv'
       cases t with
-      | bool => cases c0 <;> first | decide | simp [gprToVal, valToGpr, MDataG.src]
+      | bool => cases c0 <;> (dsimp only [gprToVal, MDataG.src, valToGpr]; decide)
       | bits n => exact setWidth_64_setWidth c0 (isGprTy_bits ht)
       | float _ => cases ht
       | pair _ _ => cases ht
+    | vec _ => cases hop
+    | flag _ => cases hop
+  · have hnt : (!isGprTy t) = true := by rw [Bool.eq_false_iff.mpr ht]; rfl
+    rw [ite_bool_true hnt] at hop; cases hop
 
 /-- `c` runs from `(s, k)` to `s'`, each instruction falling through. -/
 def Steps (h : LHost) : List Instr → Nat → MData → MData → Prop
@@ -1245,13 +1368,13 @@ theorem srcOfBool_spec {pa : PArg Nat Nat Cond .bool} {sa : Src} {b : Bool} {s :
     (h : srcOfBool pa = some sa) (hv : mach.PArgHolds s .bool pa b) :
     (s.src sa).setWidth 8 = BitVec.ofNat 8 b.toNat := by
   cases pa with
-  | gpr r => simp only [srcOfBool, Option.some.injEq] at h; subst h; exact hv
+  | gpr r => dsimp only [srcOfBool] at h; cases h; exact hv
   | imm b0 =>
-    simp only [srcOfBool, Option.some.injEq] at h; subst h
+    dsimp only [srcOfBool] at h; cases h
     have hv' : b0 = b := hv
     subst hv'; cases b0 <;> rfl
-  | vec _ => simp [srcOfBool] at h
-  | flag _ => simp [srcOfBool] at h
+  | vec _ => cases h
+  | flag _ => cases h
 
 theorem trel2 {R : ∀ t, PArg Nat Nat Cond t → Val t → Prop} {t u : Ty} {a : PArg Nat Nat Cond t}
     {b : PArg Nat Nat Cond u} {x : Val t} {y : Val u}
@@ -1272,9 +1395,9 @@ theorem binArm_spec {h : LHost} {k : Nat} {kk : BinK} {n d : Nat} {a b : PArg Na
     (hb : mach.PArgHolds s (.bits n) b vb) (hP : P (binEval kk va vb, ())) :
     mach.FallsTo Cond.reads h k c ([d] ++ frameIsa.scratch) [] clob s
       (OpQ s (PDst.gpr d, ()) P) post := by
-  unfold binArm at hop
-  split at hop
-  · next hn' =>
+  dsimp only [binArm] at hop
+  by_cases hn' : Nat.ble n 64 = true
+  · rw [ite_bool_true hn'] at hop
     have hn := Nat.le_of_ble_eq_true hn'
     obtain ⟨sa, hsa, hop⟩ := Option.bind_eq_some_iff.mp hop
     obtain ⟨sb, hsb, hop⟩ := Option.map_eq_some_iff.mp hop
@@ -1285,7 +1408,7 @@ theorem binArm_spec {h : LHost} {k : Nat} {kk : BinK} {n d : Nat} {a b : PArg Na
     refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨⟨(_, ()), hP, .cons (dst_bits hn ?_) .nil⟩, rfl⟩
       (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl (upd_all _ _))
     simp
-  · cases hop
+  · rw [ite_bool_false hn'] at hop; cases hop
 
 theorem addArm_spec {h : LHost} {k : Nat} {n d : Nat} {a b : PArg Nat Nat Cond (.bits n)}
     {vh : VariantHint} {c : List Instr} {clob : FlagMask} {va vb : BitVec n} {s : MData}
@@ -1294,23 +1417,30 @@ theorem addArm_spec {h : LHost} {k : Nat} {n d : Nat} {a b : PArg Nat Nat Cond (
     (hb : mach.PArgHolds s (.bits n) b vb) (hP : P (va + vb, ())) :
     mach.FallsTo Cond.reads h k c ([d] ++ frameIsa.scratch) [] clob s
       (OpQ s (PDst.gpr d, ()) P) post := by
-  unfold addArm at hop
-  split at hop
-  · next ra c0 =>
-    split at hop
-    · next hn =>
-      have hn := Nat.eq_of_beq_eq_true hn
-      subst hn
-      cases hop
-      have ea : s.gpr ra = va := (BitVec.setWidth_eq _).symm.trans ha.2
-      have eb : c0 = vb := hb
-      subst ea eb
-      refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨⟨(_, ()), hP, .cons (dst_bits (Nat.le_refl _) ?_) .nil⟩,
-        rfl⟩
-        (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl (upd_eq rfl rfl rfl))
-      simp
-    · cases hop
-  · exact binArm_spec hop ha hb hP
+  cases vh with
+  | disp _ =>
+    cases a with
+    | gpr ra =>
+      cases b with
+      | imm c0 =>
+        dsimp only [addArm] at hop
+        by_cases hn : Nat.beq n 64 = true
+        · rw [ite_bool_true hn] at hop
+          have hn := Nat.eq_of_beq_eq_true hn
+          subst hn
+          cases hop
+          have ea : s.gpr ra = va := (BitVec.setWidth_eq _).symm.trans ha.2
+          have eb : c0 = vb := hb
+          subst ea eb
+          refine fallsTo_steps ⟨_, rfl, rfl⟩
+            ⟨⟨(_, ()), hP, .cons (dst_bits (Nat.le_refl _) ?_) .nil⟩, rfl⟩
+            (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl
+              (upd_eq rfl rfl rfl))
+          simp
+        · rw [ite_bool_false hn] at hop; cases hop
+      | gpr _ | vec _ => exact binArm_spec hop ha hb hP
+    | imm _ | vec _ => exact binArm_spec hop ha hb hP
+  | default | adcx | adox | decInc | mulxFast | noFlags => exact binArm_spec hop ha hb hP
 
 theorem subArm_spec {h : LHost} {k : Nat} {n d : Nat} {a b : PArg Nat Nat Cond (.bits n)}
     {vh : VariantHint} {c : List Instr} {clob : FlagMask} {va vb : BitVec n} {s : MData}
@@ -1319,24 +1449,27 @@ theorem subArm_spec {h : LHost} {k : Nat} {n d : Nat} {a b : PArg Nat Nat Cond (
     (hb : mach.PArgHolds s (.bits n) b vb) (hP : P (va - vb, ())) :
     mach.FallsTo Cond.reads h k c ([d] ++ frameIsa.scratch) [] clob s
       (OpQ s (PDst.gpr d, ()) P) post := by
-  unfold subArm at hop
-  split at hop
-  · next c0 =>
-    split at hop
-    · next hc =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      obtain ⟨hn', rfl⟩ := hc
-      have hn := Nat.le_of_ble_eq_true hn'
-      obtain ⟨sa, hsa, hop⟩ := Option.map_eq_some_iff.mp hop
-      cases hop
-      have ea := srcOf_spec hsa ha hn
-      have eb : 1#n = vb := hb
-      subst ea eb
-      refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨⟨(_, ()), hP, .cons (dst_bits hn ?_) .nil⟩, rfl⟩
-        (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl (upd_decInc rfl))
-      simp
-    · cases hop
-  · exact binArm_spec hop ha hb hP
+  cases vh with
+  | decInc =>
+    cases b with
+    | imm c0 =>
+      dsimp only [subArm] at hop
+      by_cases hc : (Nat.ble n 64 && (c0 == 1#n)) = true
+      · rw [ite_bool_true hc] at hop
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨hn', rfl⟩ := hc
+        have hn := Nat.le_of_ble_eq_true hn'
+        obtain ⟨sa, hsa, hop⟩ := Option.map_eq_some_iff.mp hop
+        cases hop
+        have ea := srcOf_spec hsa ha hn
+        have eb : 1#n = vb := hb
+        subst ea eb
+        refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨⟨(_, ()), hP, .cons (dst_bits hn ?_) .nil⟩, rfl⟩
+          (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl (upd_decInc rfl))
+        simp
+      · rw [ite_bool_false hc] at hop; cases hop
+    | gpr _ | vec _ => exact binArm_spec hop ha hb hP
+  | default | adcx | adox | disp _ | mulxFast | noFlags => exact binArm_spec hop ha hb hP
 
 theorem boolArm_spec {h : LHost} {k : Nat} {kk : BinK} {gb : Bool → Bool → Bool} {d : Nat}
     {a b : PArg Nat Nat Cond .bool} {c : List Instr} {clob : FlagMask} {va vb : Bool} {s : MData}
@@ -1347,7 +1480,7 @@ theorem boolArm_spec {h : LHost} {k : Nat} {kk : BinK} {gb : Bool → Bool → B
     (hb : mach.PArgHolds s .bool b vb) (hP : P (gb va vb, ())) :
     mach.FallsTo Cond.reads h k c ([d] ++ frameIsa.scratch) [] clob s
       (OpQ s (PDst.gpr d, ()) P) post := by
-  unfold boolArm at hop
+  dsimp only [boolArm] at hop
   obtain ⟨sa, hsa, hop⟩ := Option.bind_eq_some_iff.mp hop
   obtain ⟨sb, hsb, hop⟩ := Option.map_eq_some_iff.mp hop
   cases hop
@@ -1372,8 +1505,56 @@ theorem keeps_setGpr_of {s s₁ : MData} {d : Nat} {v : BitVec 64} {g : List Nat
 @[simp] theorem cmp_eval {o : CmpOp} {cc : Cond} (hcc : cmpCond o = some cc) (s : MData) {n : Nat}
     (x y : BitVec n) (o' : Bool) :
     ({ s with cf := x.ult y, zf := x == y, of := o' } : MData).evalCond cc = o.evalBits x y := by
-  cases o <;> simp [cmpCond] at hcc <;> subst hcc <;> simp [MDataG.evalCond, CmpOp.evalBits,
-    beq_dec]
+  cases o with
+  | eq =>
+    dsimp only [cmpCond] at hcc; cases hcc
+    dsimp only [MDataG.evalCond, CmpOp.evalBits]; exact beq_dec x y
+  | ne =>
+    dsimp only [cmpCond] at hcc; cases hcc
+    dsimp only [MDataG.evalCond, CmpOp.evalBits]; rw [beq_dec]; simp
+  | ult =>
+    dsimp only [cmpCond] at hcc; cases hcc; rfl
+  | ule | ugt | uge | slt | sle | sgt | sge => cases hcc
+
+private theorem cmpArm_fallback_spec {h : LHost} {k : Nat} {o : CmpOp} {n : Nat}
+    {a b : PArg Nat Nat Cond (.bits n)} {dst : PDst Nat Nat Cond .bool}
+    {c : List Instr} {clob : FlagMask} {va vb : BitVec n} {s : MData}
+    {P : Tup Val [.bool] → Prop} {post : mach.State → Prop}
+    (hn : n ≤ 64)
+    (hop : ((cmpCond o).bind fun cc => (srcOf a).bind fun sa => (srcOf b).bind fun sb =>
+        match dst with
+        | .flag c' => if c' == cc then some ([.cmp n sa sb], FlagMask.all) else none
+        | .gpr d => some ([.cmp n sa sb, .setcc d cc], FlagMask.all)
+        | .vec _ => none) = some (c, clob))
+    (ha : mach.PArgHolds s (.bits n) a va) (hb : mach.PArgHolds s (.bits n) b vb)
+    (hP : P (o.evalBits va vb, ())) :
+    mach.FallsTo Cond.reads h k c
+      (tupDstGprs (ts := [.bool]) (dst, ()) ++ frameIsa.scratch) [] clob s
+      (OpQ s (dst, ()) P) post := by
+  obtain ⟨cc, hcc, hop1⟩ := Option.bind_eq_some_iff.mp hop
+  obtain ⟨sa, hsa, hop2⟩ := Option.bind_eq_some_iff.mp hop1
+  obtain ⟨sb, hsb, hop3⟩ := Option.bind_eq_some_iff.mp hop2
+  clear hop hop1 hop2
+  have ea := srcOf_spec hsa ha hn
+  have eb := srcOf_spec hsb hb hn
+  subst ea eb
+  cases dst with
+  | flag c' =>
+    dsimp only at hop3
+    by_cases hc' : (c' == cc) = true
+    · rw [ite_bool_true hc'] at hop3
+      have hc' := beq_iff_eq.mp hc'; subst hc'; cases hop3
+      refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨⟨(_, ()), hP, .cons (dst_flag ?_) .nil⟩, rfl⟩
+        (frame_mk (fun _ _ => rfl) rfl (upd_all _ _))
+      exact cmp_eval hcc _ _ _ _
+    · rw [ite_bool_false hc'] at hop3; cases hop3
+  | gpr d =>
+    cases hop3
+    refine fallsTo_steps ⟨_, rfl, _, rfl, rfl⟩
+      ⟨⟨(_, ()), hP, .cons (dst_bool_setcc ?_) .nil⟩, rfl⟩
+      (frame_mk (keeps_setGpr_of mem_hd (fun _ _ => rfl)) rfl (upd_all _ _))
+    simp [cmp_eval hcc]
+  | vec _ => cases hop3
 
 theorem cmpArm_spec {h : LHost} {k : Nat} {o : CmpOp} {n : Nat} {a b : PArg Nat Nat Cond (.bits n)}
     {dst : PDst Nat Nat Cond .bool} {vh : VariantHint} {c : List Instr} {clob : FlagMask}
@@ -1383,47 +1564,44 @@ theorem cmpArm_spec {h : LHost} {k : Nat} {o : CmpOp} {n : Nat} {a b : PArg Nat 
     mach.FallsTo Cond.reads h k c (tupDstGprs (ts :=
       [.bool]) (dst, ()) ++ frameIsa.scratch) [] clob s
       (OpQ s (dst, ()) P) post := by
-  unfold cmpArm at hop
-  split at hop
-  · cases hop
-  next hn' =>
-  have hn : n ≤ 64 := by simpa using hn'
-  split at hop
-  · next c0 =>
-    split at hop
-    · next hc0 =>
-      have hc0 : c0 = 0#n := by simpa using hc0
-      subst hc0
-      obtain ⟨sa, hsa, hop⟩ := Option.map_eq_some_iff.mp hop
-      cases hop
-      have ea := srcOf_spec hsa ha hn
-      have eb : 0#n = vb := hb
-      subst ea eb
-      refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨⟨(_, ()), hP, .cons (dst_flag ?_) .nil⟩, rfl⟩
-        (frame_mk (fun _ _ => rfl) rfl (upd_decInc rfl))
-      simp [MDataG.evalCond, CmpOp.evalBits, beq_dec]
-    · cases hop
-  · simp only [Option.bind_eq_some_iff] at hop
-    obtain ⟨cc, hcc, sa, hsa, sb, hsb, hop⟩ := hop
-    have ea := srcOf_spec hsa ha hn
-    have eb := srcOf_spec hsb hb hn
-    subst ea eb
-    split at hop
-    · split at hop
-      · rename_i hc'
-        simp only [beq_iff_eq] at hc'
-        subst hc'
-        cases hop
-        refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨⟨(_, ()), hP, .cons (dst_flag ?_) .nil⟩, rfl⟩
-          (frame_mk (fun _ _ => rfl) rfl (upd_all _ _))
-        exact cmp_eval hcc _ _ _ _
-      · cases hop
-    · cases hop
-      refine fallsTo_steps ⟨_, rfl, _, rfl, rfl⟩
-        ⟨⟨(_, ()), hP, .cons (dst_bool_setcc ?_) .nil⟩, rfl⟩
-        (frame_mk (keeps_setGpr_of mem_hd (fun _ _ => rfl)) rfl (upd_all _ _))
-      simp [cmp_eval hcc]
-    · cases hop
+  dsimp only [cmpArm] at hop
+  by_cases hn' : Nat.ble n 64 = true
+  · have hnt : ¬ (!Nat.ble n 64) = true := by rw [hn']; exact Bool.false_ne_true
+    rw [ite_bool_false hnt] at hop
+    have hn : n ≤ 64 := Nat.le_of_ble_eq_true hn'
+    cases vh with
+    | decInc =>
+      cases o with
+      | ne =>
+        cases b with
+        | imm c0 =>
+          cases dst with
+          | flag cfl =>
+            cases cfl with
+            | nzf =>
+              dsimp only at hop
+              by_cases hc0 : (c0 == 0#n) = true
+              · rw [ite_bool_true hc0] at hop
+                have hc0 : c0 = 0#n := beq_iff_eq.mp hc0
+                subst hc0
+                obtain ⟨sa, hsa, hop⟩ := Option.map_eq_some_iff.mp hop
+                cases hop
+                have ea := srcOf_spec hsa ha hn
+                have eb : 0#n = vb := hb
+                subst ea eb
+                refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨⟨(_, ()), hP, .cons (dst_flag ?_) .nil⟩, rfl⟩
+                  (frame_mk (fun _ _ => rfl) rfl (upd_decInc rfl))
+                dsimp only [MDataG.evalCond, CmpOp.evalBits]; rw [beq_dec]; simp
+              · rw [ite_bool_false hc0] at hop; cases hop
+            | cf | ncf | zf | of | nof => exact cmpArm_fallback_spec hn hop ha hb hP
+          | gpr _ | vec _ => exact cmpArm_fallback_spec hn hop ha hb hP
+        | gpr _ | vec _ => exact cmpArm_fallback_spec hn hop ha hb hP
+      | eq | ult | ule | ugt | uge | slt | sle | sgt | sge =>
+        exact cmpArm_fallback_spec hn hop ha hb hP
+    | default | adcx | adox | disp _ | mulxFast | noFlags =>
+      exact cmpArm_fallback_spec hn hop ha hb hP
+  · have hnt : (!Nat.ble n 64) = true := by rw [Bool.eq_false_iff.mpr hn']; rfl
+    rw [ite_bool_true hnt] at hop; cases hop
 
 theorem addcArm_spec {h : LHost} {k : Nat} {n d : Nat} {a b : PArg Nat Nat Cond (.bits n)}
     {cin : PArg Nat Nat Cond .bool} {cout : PDst Nat Nat Cond .bool} {vh : VariantHint}
@@ -1436,76 +1614,128 @@ theorem addcArm_spec {h : LHost} {k : Nat} {n d : Nat} {a b : PArg Nat Nat Cond 
     mach.FallsTo Cond.reads h k c
       (tupDstGprs (ts := [.bits n, .bool]) (PDst.gpr d, cout, ()) ++ frameIsa.scratch) [] clob s
       (OpQ s (PDst.gpr d, cout, ()) P) post := by
-  unfold addcArm at hop
-  split at hop
-  · cases hop
-  next hn' =>
-  have hn : n ≤ 64 := by simpa using hn'
-  obtain ⟨sa, hsa, hop⟩ := Option.bind_eq_some_iff.mp hop
-  obtain ⟨sb, hsb, hop⟩ := Option.bind_eq_some_iff.mp hop
-  have ea := srcOf_spec hsa ha hn
-  have eb := srcOf_spec hsb hb hn
-  subst ea eb
-  split at hop
-  · cases hop
-    have ec : s.cf = vc := hc
-    subst ec
-    refine fallsTo_steps ⟨_, rfl, rfl⟩
-      ⟨⟨(_, _, ()), hP, .cons (dst_bits hn ?_) (.cons (dst_flag rfl) .nil)⟩, rfl⟩
-      (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl (upd_cf rfl rfl))
-    simp
-  · cases hop
-    have ec : s.of = vc := hc
-    subst ec
-    refine fallsTo_steps ⟨_, rfl, rfl⟩
-      ⟨⟨(_, _, ()), hP, .cons (dst_bits hn ?_) (.cons (dst_flag rfl) .nil)⟩, rfl⟩
-      (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl (upd_of rfl rfl))
-    simp
-  · obtain ⟨m, hm, hop⟩ := Option.bind_eq_some_iff.mp hop
-    obtain ⟨p, hp, hop⟩ := Option.map_eq_some_iff.mp hop
-    cases hop
-    have hmain : ∃ s₁, Steps h m k s s₁ ∧
-        s₁.gpr d = ((s.src sa).setWidth n + (s.src sb).setWidth n +
-          BitVec.ofNat n vc.toNat).setWidth 64 ∧
-        s₁.cf = decide (2 ^ n ≤ ((s.src sa).setWidth n).toNat + ((s.src sb).setWidth n).toNat +
-          vc.toNat) ∧
-        (∀ r, r ≠ d → s₁.gpr r = s.gpr r) ∧ s₁.vec = s.vec ∧ s₁.mem = s.mem := by
-      split at hm <;> simp only [Option.some.injEq, reduceCtorEq] at hm <;> subst hm
-      · have ec : s.cf = vc := hc
-        subst ec
-        exact ⟨_, ⟨_, rfl, rfl⟩, by simp, rfl, by intro r hr; simp [hr], rfl, rfl⟩
-      · have ec : false = vc := hc
-        subst ec
-        exact ⟨_, ⟨_, rfl, rfl⟩, by simp [binEval], by simp [binCF],
-          (by intro r hr; simp [hr]), rfl, rfl⟩
-      · have ec := bool_of_setWidth8 hc
-        subst ec
-        exact ⟨_, ⟨_, rfl, _, rfl, rfl⟩, by simp, by simp, by intro r hr; simp [hr], rfl, rfl⟩
-    obtain ⟨s₁, hs₁, h1d, h1c, h1g, h1v, h1m⟩ := hmain
-    split at hp
-    · simp only [Option.some.injEq] at hp
-      subst hp
-      refine fallsTo_steps (steps_append hs₁ rfl)
-        ⟨⟨(_, _, ()), hP, .cons (dst_bits hn h1d) (.cons (dst_flag (c := .cf) h1c) .nil)⟩, h1m⟩
-        (frame_mk ?_ h1v (upd_all _ _))
-      intro r hr; exact h1g r (by rintro rfl; simp [tupDstGprs] at hr)
-    · split at hp
-      · cases hp
-      · rename_i hrd
-        simp only [Option.some.injEq] at hp
-        subst hp
-        simp only [beq_iff_eq] at hrd
-        refine fallsTo_steps (steps_append hs₁ ⟨_, rfl, rfl⟩)
-          ⟨⟨(_, _, ()), hP, .cons (dst_bits hn ?_) (.cons (dst_bool_setcc ?_) .nil)⟩, h1m⟩
-          (frame_mk ?_ (by simpa using h1v) (upd_all _ _))
-        · simp [Ne.symm hrd, h1d]
-        · simp [MDataG.evalCond, h1c]
-        · intro r hr
-          simp only [tupDstGprs_cons, tupDstGprs_nil, PDst.gprs, frameIsa, List.nil_append,
-            List.cons_append, List.mem_cons, not_or] at hr
-          simp [hr.2.1, h1g r hr.1]
-    · cases hp
-  · cases hop
+  dsimp only [addcArm] at hop
+  by_cases hn' : Nat.ble n 64 = true
+  · have hnt : ¬ (!Nat.ble n 64) = true := by rw [hn']; exact Bool.false_ne_true
+    rw [ite_bool_false hnt] at hop
+    have hn : n ≤ 64 := Nat.le_of_ble_eq_true hn'
+    obtain ⟨sa, hsa, hop⟩ := Option.bind_eq_some_iff.mp hop
+    obtain ⟨sb, hsb, hop⟩ := Option.bind_eq_some_iff.mp hop
+    have ea := srcOf_spec hsa ha hn
+    have eb := srcOf_spec hsb hb hn
+    subst ea eb
+    cases vh with
+    | adcx =>
+      cases cin with
+      | flag c1 =>
+        cases c1 with
+        | cf =>
+          cases cout with
+          | flag c2 =>
+            cases c2 with
+            | cf =>
+              cases hop
+              have ec : s.cf = vc := hc
+              subst ec
+              refine fallsTo_steps ⟨_, rfl, rfl⟩
+                ⟨⟨(_, _, ()), hP, .cons (dst_bits hn ?_) (.cons (dst_flag rfl) .nil)⟩, rfl⟩
+                (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl
+                  (upd_cf rfl rfl))
+              simp
+            | ncf | zf | nzf | of | nof => cases hop
+          | gpr _ | vec _ => cases hop
+        | ncf | zf | nzf | of | nof => cases hop
+      | gpr _ | imm _ | vec _ => cases hop
+    | adox =>
+      cases cin with
+      | flag c1 =>
+        cases c1 with
+        | of =>
+          cases cout with
+          | flag c2 =>
+            cases c2 with
+            | of =>
+              cases hop
+              have ec : s.of = vc := hc
+              subst ec
+              refine fallsTo_steps ⟨_, rfl, rfl⟩
+                ⟨⟨(_, _, ()), hP, .cons (dst_bits hn ?_) (.cons (dst_flag rfl) .nil)⟩, rfl⟩
+                (frame_mk (keeps_one (d := d) mem_hd (by intro r hr; simp [hr])) rfl
+                  (upd_of rfl rfl))
+              simp
+            | cf | ncf | zf | nzf | nof => cases hop
+          | gpr _ | vec _ => cases hop
+        | cf | ncf | zf | nzf | nof => cases hop
+      | gpr _ | imm _ | vec _ => cases hop
+    | default =>
+      dsimp only at hop
+      obtain ⟨m, hm, hop⟩ := Option.bind_eq_some_iff.mp hop
+      obtain ⟨p, hp, hop⟩ := Option.map_eq_some_iff.mp hop
+      cases hop
+      have hmain : ∃ s₁, Steps h m k s s₁ ∧
+          s₁.gpr d = ((s.src sa).setWidth n + (s.src sb).setWidth n +
+            BitVec.ofNat n vc.toNat).setWidth 64 ∧
+          s₁.cf = decide (2 ^ n ≤ ((s.src sa).setWidth n).toNat + ((s.src sb).setWidth n).toNat +
+            vc.toNat) ∧
+          (∀ r, r ≠ d → s₁.gpr r = s.gpr r) ∧ s₁.vec = s.vec ∧ s₁.mem = s.mem := by
+        cases cin with
+        | flag c1 =>
+          cases c1 with
+          | cf =>
+            cases hm
+            have ec : s.cf = vc := hc
+            subst ec
+            exact ⟨_, ⟨_, rfl, rfl⟩, by simp, rfl, by intro r hr; simp [hr], rfl, rfl⟩
+          | ncf | zf | nzf | of | nof => cases hm
+        | imm b0 =>
+          cases b0 with
+          | false =>
+            cases hm
+            have ec : false = vc := hc
+            subst ec
+            exact ⟨_, ⟨_, rfl, rfl⟩, by dsimp only [binEval]; simp,
+              by dsimp only [binCF]; simp, (by intro r hr; simp [hr]), rfl, rfl⟩
+          | true => cases hm
+        | gpr r =>
+          cases hm
+          have ec := bool_of_setWidth8 hc
+          subst ec
+          exact ⟨_, ⟨_, rfl, _, rfl, rfl⟩, by simp, by simp, by intro r hr; simp [hr], rfl, rfl⟩
+        | vec _ => cases hm
+      obtain ⟨s₁, hs₁, h1d, h1c, h1g, h1v, h1m⟩ := hmain
+      cases cout with
+      | flag c2 =>
+        cases c2 with
+        | cf =>
+          cases hp
+          refine fallsTo_steps (steps_append hs₁ rfl)
+            ⟨⟨(_, _, ()), hP, .cons (dst_bits hn h1d) (.cons (dst_flag (c := .cf) h1c) .nil)⟩, h1m⟩
+            (frame_mk ?_ h1v (upd_all _ _))
+          intro r hr
+          exact h1g r (by
+            rintro rfl; dsimp only [tupDstGprs, PDst.gprs, frameIsa] at hr; simp at hr)
+        | ncf | zf | nzf | of | nof => cases hp
+      | gpr r =>
+        dsimp only at hp
+        by_cases hrd : (r == d) = true
+        · rw [ite_bool_true hrd] at hp; cases hp
+        · rw [ite_bool_false hrd] at hp
+          cases hp
+          have hrd : r ≠ d := fun e => hrd (beq_iff_eq.mpr e)
+          refine fallsTo_steps (steps_append hs₁ ⟨_, rfl, rfl⟩)
+            ⟨⟨(_, _, ()), hP, .cons (dst_bits hn ?_) (.cons (dst_bool_setcc ?_) .nil)⟩, h1m⟩
+            (frame_mk ?_ (by simpa using h1v) (upd_all _ _))
+          · simp [Ne.symm hrd, h1d]
+          · dsimp only [MDataG.evalCond]; simp [h1c]
+          · intro r' hr'
+            dsimp only [frameIsa] at hr'
+            simp only [tupDstGprs_cons, tupDstGprs_nil, PDst.gprs, List.nil_append,
+              List.cons_append, List.mem_cons, not_or] at hr'
+            simp [hr'.2.1, h1g r' hr'.1]
+      | vec _ => cases hp
+    | decInc | disp _ | mulxFast | noFlags => cases hop
+  · have hnt : (!Nat.ble n 64) = true := by rw [Bool.eq_false_iff.mpr hn']; rfl
+    rw [ite_bool_true hnt] at hop; cases hop
 
 theorem op_spec {h : LHost} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Nat Nat Cond) sig} {dsts : Tup (PDst Nat Nat Cond) rs} {vh : VariantHint}
@@ -1516,56 +1746,125 @@ theorem op_spec {h : LHost} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs}
     mach.FallsTo gprIsa.condReads h k c (tupDstGprs dsts ++ frameIsa.scratch) [] clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (mach.PDstHolds s') dsts rvs) ∧ mach.mem s' = mach.mem s)
       post := by
-  simp only [gprIsa] at hop
-  unfold gop at hop
-  split at hop
-  case h_1 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact addArm_spec hop ha hb hwp
-  case h_2 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact subArm_spec hop ha hb hwp
-  case h_3 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact binArm_spec hop ha hb hwp
-  case h_4 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact binArm_spec hop ha hb hwp
-  case h_5 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact binArm_spec hop ha hb hwp
-  case h_6 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact boolArm_spec (gb := (· && ·)) (by decide) hop ha hb hwp
-  case h_7 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact boolArm_spec (gb := (· || ·)) (by decide) hop ha hb hwp
-  case h_8 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact boolArm_spec (gb := (· ^^ ·)) (by decide) hop ha hb hwp
-  case h_9 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact binArm_spec hop ha hb hwp
-  case h_10 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact binArm_spec hop ha hb hwp
-  case h_11 =>
-    obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
-    exact cmpArm_spec hop ha hb hwp
-  case h_12 =>
-    obtain ⟨va, vb, vc, ⟨⟩⟩ := vs; obtain ⟨ha, hb, hc⟩ := trel3 hrel
-    exact addcArm_spec hop ha hb hc hwp
-  case h_13 => cases hop
+  cases code with
+  | add t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact addArm_spec hop ha hb hwp
+      | vec _ => cases hop
+    | bool | float _ | pair _ _ => cases hop
+  | sub t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact subArm_spec hop ha hb hwp
+      | vec _ => cases hop
+    | bool | float _ | pair _ _ => cases hop
+  | and t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact binArm_spec hop ha hb hwp
+      | vec _ => cases hop
+    | bool =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact boolArm_spec (gb := (· && ·)) (by decide) hop ha hb hwp
+      | vec _ | flag _ => cases hop
+    | float _ | pair _ _ => cases hop
+  | or t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact binArm_spec hop ha hb hwp
+      | vec _ => cases hop
+    | bool =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact boolArm_spec (gb := (· || ·)) (by decide) hop ha hb hwp
+      | vec _ | flag _ => cases hop
+    | float _ | pair _ _ => cases hop
+  | xor t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact binArm_spec hop ha hb hwp
+      | vec _ => cases hop
+    | bool =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact boolArm_spec (gb := (· ^^ ·)) (by decide) hop ha hb hwp
+      | vec _ | flag _ => cases hop
+    | float _ | pair _ _ => cases hop
+  | shl t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact binArm_spec hop ha hb hwp
+      | vec _ => cases hop
+    | bool | float _ | pair _ _ => cases hop
+  | lshr t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d =>
+        obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+        exact binArm_spec hop ha hb hwp
+      | vec _ => cases hop
+    | bool | float _ | pair _ _ => cases hop
+  | cmp o t r hr =>
+    cases t with
+    | bits n =>
+      subst hr
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
+      obtain ⟨va, vb, ⟨⟩⟩ := vs; obtain ⟨ha, hb⟩ := trel2 hrel
+      exact cmpArm_spec hop ha hb hwp
+    | bool | float _ | pair _ _ => cases hop
+  | addc n =>
+    rcases pas with ⟨a, b, cin, ⟨⟩⟩; rcases dsts with ⟨pd, cout, ⟨⟩⟩
+    cases pd with
+    | gpr d =>
+      obtain ⟨va, vb, vc, ⟨⟩⟩ := vs; obtain ⟨ha, hb, hc⟩ := trel3 hrel
+      exact addcArm_spec hop ha hb hc hwp
+    | vec _ => cases hop
+  | _ => cases hop
 
 theorem clearFlags_spec {h : LHost} {k : Nat} {s : MData} {post : mach.State → Prop} :
     mach.FallsTo gprIsa.condReads h k gprIsa.clearFlags frameIsa.scratch [] FlagMask.all s
       (fun s' => (∀ c ∈ gprIsa.zeroFlags, mach.evalCond s' c = false) ∧ mach.mem s' = mach.mem s)
       post := by
   refine fallsTo_steps ⟨_, rfl, rfl⟩ ⟨?_, rfl⟩
-    (frame_mk (keeps_one (d := 11) (by simp [frameIsa]) (by intro r hr; simp [hr])) rfl
-      (upd_all _ _))
+    (frame_mk (keeps_one (d := 11) (by dsimp only [frameIsa]; simp) (by intro r hr; simp [hr]))
+      rfl (upd_all _ _))
   intro c hc
-  simp only [gprIsa, List.mem_cons, List.not_mem_nil, or_false] at hc
+  dsimp only [gprIsa] at hc
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl <;> rfl
 
 theorem mov_spec {h : LHost} {k rd rs : Nat} {s : MData} {post : mach.State → Prop} :
@@ -1606,6 +1905,8 @@ public theorem gprSpec : GprTarget mach gprIsa frameIsa.scratch where
   store_spec := fun hop _ hv _ => store_spec hop hv
 
 
+public theorem litmusGprSpecExt : GprTargetExt mach gprIsa frameIsa.scratch := {}
+
 /-! ## 7. The `Target` Instance -/
 
 public section
@@ -1616,7 +1917,7 @@ public section
   gprSpec := gprSpec
   frameSpec := frameSpec
   vecSpec := vecSpec
-  gprSpecExt := {}
+  gprSpecExt := litmusGprSpecExt
 
 /-- Litmus `Isa` with `[base + disp]` displacement elision enabled for GPR memory types. -/
 @[expose] def addrIsa : Isa :=
@@ -1631,7 +1932,7 @@ public section
   gprSpec := gprSpec
   frameSpec := frameSpec
   vecSpec := vecSpec
-  gprSpecExt := {}
+  gprSpecExt := litmusGprSpecExt
 
 end
 
