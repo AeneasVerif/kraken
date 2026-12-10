@@ -4,21 +4,30 @@ module
 # Generic Omnisemantic Constant-Time Theory (`Kraken.RISCV.CTTheory`)
 
 Architecture-independent formalization of the core nondeterministic constant-time theory from
-**Conoly, Erbsen, and Chlipala (PLDI 2025, `ct.pdf`, arXiv:2504.15550)**:
-- **Definition 6.2 (`AdmitsLeakTransform`)**: leakage-transformation compiler specifications,
-  constant-time preservation (`AdmitsLeakTransform.preserves_ct`), and sequential pass composition
-  (`AdmitsLeakTransform.comp`).
-- **§2.2 & Definition 4.1 (`LeakItem`, `Oracle`, `OracleCompat` / `k ~ A`)**: interleaved
-  leakage-and-choice traces and oracle compatibility, plus `exists_oracleCompat`.
-- **§3.3 & §4 (`StepKind`, `EvalNondet` / `⇓`, `EvalOracle` / `⇓ A`, `EvalOracleStar` / `⇓★A`)**:
-  - **Theorem 4.3 (`theorem_4_3`, Appendix B)**: `(∀ A, ⇓ A (Q A)) ↔ (∀ A, ⇓★A (Q A))`.
-  - **Corollary B.2 (`corollary_B_2`)**: `(∀ A, ⇓ A Q) ↔ (⇓ Q)`.
-  - **`EvalNondet.forall_comm`**: nonvacuous universal quantifiers commute with `⇓`.
-- **§5 (`PredAction`, `Predictor`, `Predicts` / `k ∈ P`, `predictorToOracleFn` / `f_P`)**:
-  - **Theorem 5.3 (`theorem_5_3`, `pred_implies_oracle_fn`)**:
-    `∀ A k, k ~ A → (k ∈ P ↔ f_P(A) = some k)`.
-  - **Corollary 5.4 (`corollary_5_4`)**: equivalence of predictor constant time and oracle constant
-    time.
+**Conoly, Erbsen, and Chlipala (PLDI 2025, `ct.pdf`, arXiv:2504.15550)** inside
+`namespace Kraken.RISCV.CT`:
+- **Definition 6.2 (`AdmitsLeakTransformRel`)**: generalized heterogeneous, asymmetric,
+  `Pub`-indexed leakage-transformation compiler specifications, constant-time preservation
+  (`AdmitsLeakTransformRel.preserves_ct`), and sequential pass composition
+  (`AdmitsLeakTransformRel.comp`).
+- **Definition 6.3 (`AdmitsOracleTransform`)**: oracle-and-leakage transformation specifications
+  covering compiler-resolved nondeterminism (`AdmitsOracleTransform.preserves_oracle_ct`,
+  `AdmitsOracleTransform.comp`, `AdmitsOracleTransform.of_leakTransform`).
+- **§2.2 & Definition 4.1 (`Theory.LeakItem`, `Theory.Oracle`, `Theory.OracleCompat` / `k ~ A`)**:
+  interleaved leakage-and-choice traces and oracle compatibility, plus `exists_oracleCompat`.
+- **§3.3 & §4 (`Theory.StepKind`, `Theory.EvalNondet` / `⇓`, `Theory.EvalOracle` / `⇓ A`,
+  `Theory.EvalOracleStar` / `⇓★A`)**:
+  - **Theorem 4.3 (`Theory.theorem_4_3`, Appendix B)**: `(∀ A, ⇓ A (Q A)) ↔ (∀ A, ⇓★A (Q A))`
+    with zero typeclass assumptions on `Choice`.
+  - **Corollary B.2 (`Theory.corollary_B_2`)**: `(∀ A, ⇓ A Q) ↔ (⇓ Q)`.
+  - **`Theory.EvalNondet.forall_comm`**: nonvacuous universal quantifiers commute with `⇓`.
+- **§5 (`Theory.PredAction`, `Theory.Predictor`, `Theory.Predicts` / `k ∈ P`,
+  `Theory.predictorToOracleFn` / `f_P`)**:
+  - **Theorem 5.3 (`Theory.theorem_5_3`)**: `∀ A k, k ~ A → (k ∈ P ↔ f_P(A) = some k)`.
+  - **Corollary 5.4 (`Theory.corollary_5_4`)**: exact equivalence for a fixed predictor family `P`
+    between predictor CT (`⇓ (k ∈ P(s'))`) and oracle CT (`∀ A, ⇓★A (f_{P(s')}(A) = some k')`),
+    establishing the soundness direction predictor CT ⇒ oracle CT (the Theorem 5.5 converse
+    synthesizing a predictor from an arbitrary oracle-CT witness is left for future work).
 
 All theorems are strictly `<= std3` (`propext`, `Classical.choice`, `Quot.sound`), with `0` ISA
 dependencies.
@@ -26,68 +35,156 @@ dependencies.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
-namespace Kraken.RISCV
+namespace Kraken.RISCV.CT
 
-/-! ## 1. Leakage-Transformation Compiler Specifications (`ct.pdf` Definition 6.2) -/
+/-! ## 1. Leakage & Oracle Transformation Compiler Specifications (`ct.pdf` Defs. 6.2 & 6.3) -/
 
-/-- **Leakage-Transformation Compiler Contract (`ct.pdf` Definition 6.2):**
-target execution admits a single secret-independent leakage-transformation function
-`γ : SrcTrace → TgtTrace` mapping every source leakage trace to the corresponding target trace
-while preserving the state relation `R`. -/
-def AdmitsLeakTransform {SrcState TgtState SrcTrace TgtTrace : Type}
-    (evalSrc : SrcState → (SrcState → SrcTrace → Prop) → Prop)
-    (evalTgt : TgtState → (TgtState → TgtTrace → Prop) → Prop)
-    (R : SrcState → TgtState → Prop) : Prop :=
-  ∃ γ : SrcTrace → TgtTrace,
-    ∀ (s : SrcState) (t : TgtState) (Q : SrcState → SrcTrace → Prop),
-      R s t → evalSrc s Q →
-      evalTgt t (fun t' kL => ∃ s' kH, R s' t' ∧ Q s' kH ∧ kL = γ kH)
+/-- **Generalized Leakage-Transformation Compiler Contract (`ct.pdf` Definition 6.2):**
+target execution admits a `Pub`-indexed secret-independent leakage-transformation function
+`γ : Pub → SrcTrace → TgtTrace` mapping every source leakage trace to the corresponding target
+trace across heterogeneous input/output state types and asymmetric `(Rpre, Rpost)` relations. -/
+@[expose] def AdmitsLeakTransformRel
+    {Pub SrcIn SrcOut TgtIn TgtOut SrcTrace TgtTrace : Type}
+    (evalSrc : SrcIn → (SrcOut → SrcTrace → Prop) → Prop)
+    (evalTgt : TgtIn → (TgtOut → TgtTrace → Prop) → Prop)
+    (Rpre : Pub → SrcIn → TgtIn → Prop)
+    (Rpost : Pub → SrcOut → TgtOut → Prop) : Prop :=
+  ∃ γ : Pub → SrcTrace → TgtTrace,
+    ∀ (pub : Pub) (s : SrcIn) (t : TgtIn) (Q : SrcOut → SrcTrace → Prop),
+      Rpre pub s t → evalSrc s Q →
+      evalTgt t (fun t' kL => ∃ s' kH, Rpost pub s' t' ∧ Q s' kH ∧ kL = γ pub kH)
 
-/-- Any pass satisfying `AdmitsLeakTransform` preserves single-copy constant time, transforming
-the public leakage predictor `pubLeak` into `γ ∘ pubLeak`. -/
-theorem AdmitsLeakTransform.preserves_ct {SrcState TgtState SrcTrace TgtTrace Pub Sec : Type}
-    {evalSrc : SrcState → (SrcState → SrcTrace → Prop) → Prop}
-    {evalTgt : TgtState → (TgtState → TgtTrace → Prop) → Prop}
-    {R : SrcState → TgtState → Prop}
-    (hMono : ∀ t (P Q : TgtState → TgtTrace → Prop),
+/-- Any pass satisfying `AdmitsLeakTransformRel` preserves single-copy constant time, transforming
+the public leakage predictor `pubLeak` into `fun pub => γ pub (pubLeak pub)`. -/
+theorem AdmitsLeakTransformRel.preserves_ct
+    {Pub Sec SrcIn SrcOut TgtIn TgtOut SrcTrace TgtTrace : Type}
+    {evalSrc : SrcIn → (SrcOut → SrcTrace → Prop) → Prop}
+    {evalTgt : TgtIn → (TgtOut → TgtTrace → Prop) → Prop}
+    {Rpre : Pub → SrcIn → TgtIn → Prop}
+    {Rpost : Pub → SrcOut → TgtOut → Prop}
+    (hMono : ∀ t (P Q : TgtOut → TgtTrace → Prop),
       (∀ t' k, P t' k → Q t' k) → evalTgt t P → evalTgt t Q)
-    (hTrans : AdmitsLeakTransform evalSrc evalTgt R)
-    {mkSrc : Pub → Sec → SrcState} {mkTgt : Pub → Sec → TgtState}
+    (hTrans : AdmitsLeakTransformRel evalSrc evalTgt Rpre Rpost)
+    {mkSrc : Pub → Sec → SrcIn} {mkTgt : Pub → Sec → TgtIn}
     {valid : Pub → Sec → Prop}
-    {srcPost : Pub → Sec → SrcState → Prop}
+    {srcPost : Pub → Sec → SrcOut → Prop}
     {pubLeak : Pub → SrcTrace}
-    (hR : ∀ pub sec, valid pub sec → R (mkSrc pub sec) (mkTgt pub sec))
+    (hR : ∀ pub sec, valid pub sec → Rpre pub (mkSrc pub sec) (mkTgt pub sec))
     (hSrc : ∀ pub sec, valid pub sec →
       evalSrc (mkSrc pub sec) (fun s' kH => srcPost pub sec s' ∧ kH = pubLeak pub)) :
-    ∃ γ : SrcTrace → TgtTrace, ∀ pub sec, valid pub sec →
+    ∃ γ : Pub → SrcTrace → TgtTrace, ∀ pub sec, valid pub sec →
       evalTgt (mkTgt pub sec)
-        (fun t' kL => (∃ s', R s' t' ∧ srcPost pub sec s') ∧ kL = γ (pubLeak pub)) := by
+        (fun t' kL => (∃ s', Rpost pub s' t' ∧ srcPost pub sec s') ∧ kL = γ pub (pubLeak pub)) := by
   obtain ⟨γ, hγ⟩ := hTrans
   refine ⟨γ, fun pub sec hv => ?_⟩
-  refine hMono _ _ _ ?_ (hγ _ _ _ (hR pub sec hv) (hSrc pub sec hv))
+  refine hMono _ _ _ ?_ (hγ pub _ _ _ (hR pub sec hv) (hSrc pub sec hv))
   rintro t' kL ⟨s', kH, hRs', ⟨hpost, rfl⟩, rfl⟩
   exact ⟨⟨s', hRs', hpost⟩, rfl⟩
 
-/-- Sequential composition of two `AdmitsLeakTransform` compiler passes. -/
-theorem AdmitsLeakTransform.comp {S₁ S₂ S₃ T₁ T₂ T₃ : Type}
-    {eval₁ : S₁ → (S₁ → T₁ → Prop) → Prop}
-    {eval₂ : S₂ → (S₂ → T₂ → Prop) → Prop}
-    {eval₃ : S₃ → (S₃ → T₃ → Prop) → Prop}
-    {R₁₂ : S₁ → S₂ → Prop} {R₂₃ : S₂ → S₃ → Prop}
-    (hMono₃ : ∀ s (P Q : S₃ → T₃ → Prop), (∀ s' k, P s' k → Q s' k) → eval₃ s P → eval₃ s Q)
-    (h₁₂ : AdmitsLeakTransform eval₁ eval₂ R₁₂)
-    (h₂₃ : AdmitsLeakTransform eval₂ eval₃ R₂₃) :
-    AdmitsLeakTransform eval₁ eval₃ (fun s₁ s₃ => ∃ s₂, R₁₂ s₁ s₂ ∧ R₂₃ s₂ s₃) := by
+/-- Sequential composition of two `AdmitsLeakTransformRel` compiler passes. -/
+theorem AdmitsLeakTransformRel.comp
+    {Pub S₁I S₁O S₂I S₂O S₃I S₃O T₁ T₂ T₃ : Type}
+    {eval₁ : S₁I → (S₁O → T₁ → Prop) → Prop}
+    {eval₂ : S₂I → (S₂O → T₂ → Prop) → Prop}
+    {eval₃ : S₃I → (S₃O → T₃ → Prop) → Prop}
+    {Rpre₁₂ : Pub → S₁I → S₂I → Prop} {Rpost₁₂ : Pub → S₁O → S₂O → Prop}
+    {Rpre₂₃ : Pub → S₂I → S₃I → Prop} {Rpost₂₃ : Pub → S₂O → S₃O → Prop}
+    (hMono₃ : ∀ s (P Q : S₃O → T₃ → Prop), (∀ s' k, P s' k → Q s' k) → eval₃ s P → eval₃ s Q)
+    (h₁₂ : AdmitsLeakTransformRel eval₁ eval₂ Rpre₁₂ Rpost₁₂)
+    (h₂₃ : AdmitsLeakTransformRel eval₂ eval₃ Rpre₂₃ Rpost₂₃) :
+    AdmitsLeakTransformRel eval₁ eval₃
+      (fun pub s₁ s₃ => ∃ s₂, Rpre₁₂ pub s₁ s₂ ∧ Rpre₂₃ pub s₂ s₃)
+      (fun pub s₁' s₃' => ∃ s₂', Rpost₁₂ pub s₁' s₂' ∧ Rpost₂₃ pub s₂' s₃') := by
   obtain ⟨γ₁, hγ₁⟩ := h₁₂
   obtain ⟨γ₂, hγ₂⟩ := h₂₃
-  refine ⟨γ₂ ∘ γ₁, fun s₁ s₃ Q ⟨s₂, hr₁₂, hr₂₃⟩ hev₁ => ?_⟩
-  have hev₂ := hγ₁ s₁ s₂ Q hr₁₂ hev₁
-  have hev₃ := hγ₂ s₂ s₃ _ hr₂₃ hev₂
+  refine ⟨fun pub => γ₂ pub ∘ γ₁ pub, fun pub s₁ s₃ Q ⟨s₂, hr₁₂, hr₂₃⟩ hev₁ => ?_⟩
+  have hev₂ := hγ₁ pub s₁ s₂ Q hr₁₂ hev₁
+  have hev₃ := hγ₂ pub s₂ s₃ _ hr₂₃ hev₂
   refine hMono₃ s₃ _ _ ?_ hev₃
   rintro s₃' k₃ ⟨s₂', k₂, hr₂₃', ⟨s₁', k₁, hr₁₂', hq, rfl⟩, rfl⟩
   exact ⟨s₁', k₁, ⟨s₂', hr₁₂', hr₂₃'⟩, hq, rfl⟩
+
+/-- **Oracle-and-Leakage Transformation Compiler Contract (`ct.pdf` Definition 6.3):**
+covers passes resolving source-level compiler nondeterminism. There exist a secret-independent
+oracle pullback `α : Pub → TgtOracle → SrcOracle` and leakage transformer
+`γ : Pub → TgtOracle → SrcTrace → TgtTrace` simulating every target oracle `A_L` via `α pub A_L`. -/
+@[expose] def AdmitsOracleTransform
+    {Pub SrcOracle TgtOracle SrcIn SrcOut TgtIn TgtOut SrcTrace TgtTrace : Type}
+    (evalSrc : SrcOracle → SrcIn → (SrcOut → SrcTrace → Prop) → Prop)
+    (evalTgt : TgtOracle → TgtIn → (TgtOut → TgtTrace → Prop) → Prop)
+    (Rpre : Pub → SrcIn → TgtIn → Prop)
+    (Rpost : Pub → SrcOut → TgtOut → Prop) : Prop :=
+  ∃ (α : Pub → TgtOracle → SrcOracle) (γ : Pub → TgtOracle → SrcTrace → TgtTrace),
+    ∀ (pub : Pub) (A_L : TgtOracle) (s : SrcIn) (t : TgtIn) (Q : SrcOut → SrcTrace → Prop),
+      Rpre pub s t → evalSrc (α pub A_L) s Q →
+      evalTgt A_L t (fun t' kL => ∃ s' kH, Rpost pub s' t' ∧ Q s' kH ∧ kL = γ pub A_L kH)
+
+/-- Any pass satisfying `AdmitsOracleTransform` preserves oracle-based constant time
+(`f_L pub A_L := (f_H pub (α pub A_L)).map (γ pub A_L)`). -/
+theorem AdmitsOracleTransform.preserves_oracle_ct
+    {Pub Sec SrcOracle TgtOracle SrcIn SrcOut TgtIn TgtOut SrcTrace TgtTrace : Type}
+    {evalSrc : SrcOracle → SrcIn → (SrcOut → SrcTrace → Prop) → Prop}
+    {evalTgt : TgtOracle → TgtIn → (TgtOut → TgtTrace → Prop) → Prop}
+    {Rpre : Pub → SrcIn → TgtIn → Prop}
+    {Rpost : Pub → SrcOut → TgtOut → Prop}
+    (hMono : ∀ A_L t (P Q : TgtOut → TgtTrace → Prop),
+      (∀ t' k, P t' k → Q t' k) → evalTgt A_L t P → evalTgt A_L t Q)
+    (hTrans : AdmitsOracleTransform evalSrc evalTgt Rpre Rpost)
+    {mkSrc : Pub → Sec → SrcIn} {mkTgt : Pub → Sec → TgtIn}
+    {valid : Pub → Sec → Prop}
+    {srcPost : Pub → Sec → SrcOut → Prop}
+    {fH : Pub → SrcOracle → Option SrcTrace}
+    (hR : ∀ pub sec, valid pub sec → Rpre pub (mkSrc pub sec) (mkTgt pub sec))
+    (hSrc : ∀ pub sec A_H, valid pub sec →
+      evalSrc A_H (mkSrc pub sec) (fun s' kH => srcPost pub sec s' ∧ fH pub A_H = some kH)) :
+    ∃ fL : Pub → TgtOracle → Option TgtTrace, ∀ pub sec A_L, valid pub sec →
+      evalTgt A_L (mkTgt pub sec)
+        (fun t' kL => (∃ s', Rpost pub s' t' ∧ srcPost pub sec s') ∧ fL pub A_L = some kL) := by
+  obtain ⟨α, γ, hαγ⟩ := hTrans
+  refine ⟨fun pub A_L => (fH pub (α pub A_L)).map (γ pub A_L), fun pub sec A_L hv => ?_⟩
+  refine hMono A_L _ _ _ ?_ (hαγ pub A_L _ _ _ (hR pub sec hv) (hSrc pub sec (α pub A_L) hv))
+  rintro t' kL ⟨s', kH, hRs', ⟨hpost, hf⟩, rfl⟩
+  exact ⟨⟨s', hRs', hpost⟩, by dsimp only; rw [hf]; rfl⟩
+
+/-- Sequential composition of two `AdmitsOracleTransform` compiler passes. -/
+theorem AdmitsOracleTransform.comp
+    {Pub O₁ O₂ O₃ S₁I S₁O S₂I S₂O S₃I S₃O T₁ T₂ T₃ : Type}
+    {eval₁ : O₁ → S₁I → (S₁O → T₁ → Prop) → Prop}
+    {eval₂ : O₂ → S₂I → (S₂O → T₂ → Prop) → Prop}
+    {eval₃ : O₃ → S₃I → (S₃O → T₃ → Prop) → Prop}
+    {Rpre₁₂ : Pub → S₁I → S₂I → Prop} {Rpost₁₂ : Pub → S₁O → S₂O → Prop}
+    {Rpre₂₃ : Pub → S₂I → S₃I → Prop} {Rpost₂₃ : Pub → S₂O → S₃O → Prop}
+    (hMono₃ : ∀ A₃ s (P Q : S₃O → T₃ → Prop),
+      (∀ s' k, P s' k → Q s' k) → eval₃ A₃ s P → eval₃ A₃ s Q)
+    (h₁₂ : AdmitsOracleTransform eval₁ eval₂ Rpre₁₂ Rpost₁₂)
+    (h₂₃ : AdmitsOracleTransform eval₂ eval₃ Rpre₂₃ Rpost₂₃) :
+    AdmitsOracleTransform eval₁ eval₃
+      (fun pub s₁ s₃ => ∃ s₂, Rpre₁₂ pub s₁ s₂ ∧ Rpre₂₃ pub s₂ s₃)
+      (fun pub s₁' s₃' => ∃ s₂', Rpost₁₂ pub s₁' s₂' ∧ Rpost₂₃ pub s₂' s₃') := by
+  obtain ⟨α₁, γ₁, h₁⟩ := h₁₂
+  obtain ⟨α₂, γ₂, h₂⟩ := h₂₃
+  refine ⟨fun pub A₃ => α₁ pub (α₂ pub A₃), fun pub A₃ k₁ => γ₂ pub A₃ (γ₁ pub (α₂ pub A₃) k₁),
+    fun pub A₃ s₁ s₃ Q ⟨s₂, hr₁₂, hr₂₃⟩ hev₁ => ?_⟩
+  have hev₂ := h₁ pub (α₂ pub A₃) s₁ s₂ Q hr₁₂ hev₁
+  have hev₃ := h₂ pub A₃ s₂ s₃ _ hr₂₃ hev₂
+  refine hMono₃ A₃ s₃ _ _ ?_ hev₃
+  rintro s₃' k₃ ⟨s₂', k₂, hr₂₃', ⟨s₁', k₁, hr₁₂', hq, rfl⟩, rfl⟩
+  exact ⟨s₁', k₁, ⟨s₂', hr₁₂', hr₂₃'⟩, hq, rfl⟩
+
+/-- Every oracle-free `AdmitsLeakTransformRel` embeds directly into `AdmitsOracleTransform`. -/
+theorem AdmitsOracleTransform.of_leakTransform
+    {Pub SrcIn SrcOut TgtIn TgtOut SrcTrace TgtTrace : Type}
+    {evalSrc : SrcIn → (SrcOut → SrcTrace → Prop) → Prop}
+    {evalTgt : TgtIn → (TgtOut → TgtTrace → Prop) → Prop}
+    {Rpre : Pub → SrcIn → TgtIn → Prop}
+    {Rpost : Pub → SrcOut → TgtOut → Prop}
+    (h : AdmitsLeakTransformRel evalSrc evalTgt Rpre Rpost) :
+    AdmitsOracleTransform (SrcOracle := Unit) (TgtOracle := Unit)
+      (fun _ => evalSrc) (fun _ => evalTgt) Rpre Rpost := by
+  obtain ⟨γ, hγ⟩ := h
+  exact ⟨fun _ _ => (), fun pub _ => γ pub, fun pub _ => hγ pub⟩
 
 /-! ## 2. Nondeterminism Theory: Oracles & Predictors (`ct.pdf` §§2.2, 3.3, 4, 5) -/
 
@@ -98,7 +195,7 @@ records `Choice` (`ct.pdf` §2.2, p. 5). -/
 inductive LeakItem (Obs Choice : Type) where
   | leak (e : Obs)
   | compNonDet (val : Choice)
-  deriving Repr, BEq, DecidableEq
+  deriving Repr, DecidableEq
 
 /-- Trace of interleaved leakage and compiler-choice items. -/
 abbrev NondetTrace (Obs Choice : Type) := List (LeakItem Obs Choice)
@@ -110,7 +207,7 @@ abbrev Oracle (Obs Choice : Type) := NondetTrace Obs Choice → Choice
 /-- **`k ~ A` (`ct.pdf` Definition 4.1):**
 trace `k` is compatible with oracle `A` iff every `compNonDet x` item after prefix `k₁` satisfies
 `A k₁ = x`. -/
-def OracleCompat {Obs Choice : Type} (k : NondetTrace Obs Choice)
+@[expose] def OracleCompat {Obs Choice : Type} (k : NondetTrace Obs Choice)
     (A : Oracle Obs Choice) : Prop :=
   ∀ k₁ x k₂, k = k₁ ++ [.compNonDet x] ++ k₂ → A k₁ = x
 
@@ -162,17 +259,17 @@ theorem oracleCompat_append_choice {Obs Choice : Type} {k : NondetTrace Obs Choi
   · exact hk k₁ x k₂' hk'
 
 /-- Canonical oracle agreeing with a given trace `k` on every `.compNonDet` position. -/
-noncomputable def oracleOfTrace {Obs Choice : Type} [Inhabited Choice]
+noncomputable def oracleOfTrace {Obs Choice : Type} [hChoice : Nonempty Choice]
     (k : NondetTrace Obs Choice) : Oracle Obs Choice :=
   open Classical in
   fun p =>
     if h : ∃ x k₂, k = p ++ [.compNonDet x] ++ k₂ then
       Classical.choose h
     else
-      default
+      Classical.choice hChoice
 
 /-- Every trace `k` is compatible with at least one oracle (`ct.pdf` §5.1, Corollary 5.4). -/
-theorem oracleCompat_oracleOfTrace {Obs Choice : Type} [Inhabited Choice]
+theorem oracleCompat_oracleOfTrace {Obs Choice : Type} [Nonempty Choice]
     (k : NondetTrace Obs Choice) : OracleCompat k (oracleOfTrace k) := by
   open Classical in
   intro k₁ x k₂ heq
@@ -188,15 +285,19 @@ theorem oracleCompat_oracleOfTrace {Obs Choice : Type} [Inhabited Choice]
   injection htail with hhd _
   injection hhd
 
-theorem exists_oracleCompat {Obs Choice : Type} [Inhabited Choice]
+theorem exists_oracleCompat {Obs Choice : Type} [Nonempty Choice]
     (k : NondetTrace Obs Choice) : ∃ A : Oracle Obs Choice, OracleCompat k A :=
   ⟨oracleOfTrace k, oracleCompat_oracleOfTrace k⟩
 
 /-! ### 2.1 Generic Omnisemantics (`⇓`, `⇓ A`, `⇓★A`) & Theorem 4.3 (`ct.pdf` §4 & Appendix B) -/
 
 /-- Abstract single-step descriptor for a language with demonic external nondeterminism
-(`silentStep`, `leakStep`), benign/error stuckness (`stuck`), termination (`done`), and
-compiler-resolved nondeterminism (`compChoice`, modeling e.g. Bedrock2 `stackalloc`). -/
+(`silentStep`, `leakStep`), termination (`done`), error stuckness (`stuck`), and
+compiler-resolved nondeterminism (`compChoice`, modeling e.g. Bedrock2 `stackalloc`).
+- `stuck` models **error stuckness** only (UB / faults — no derivation rule exists in `EvalNondet`
+  or `EvalOracle`, so reaching `stuck` is unprovable).
+- **Benign stuckness** (vacuous continuation) is represented by `silentStep (fun _ => False)`,
+  whose universal quantification over `next` holds vacuously. -/
 inductive StepKind (S Obs Choice : Type) where
   | done
   | stuck
@@ -232,7 +333,7 @@ inductive EvalOracle {S Obs Choice : Type} (step : S → StepKind S Obs Choice)
       EvalOracle step A Q s k
 
 /-- Postcondition-wise oracle omnisemantics `⇓★A` (`ct.pdf` Definition 4.2). -/
-def EvalOracleStar {S Obs Choice : Type} (step : S → StepKind S Obs Choice)
+@[expose] def EvalOracleStar {S Obs Choice : Type} (step : S → StepKind S Obs Choice)
     (A : Oracle Obs Choice) (Q : S → NondetTrace Obs Choice → Prop)
     (s : S) (k : NondetTrace Obs Choice) : Prop :=
   EvalNondet step (fun s' k' => OracleCompat k' A → Q s' k') s k
@@ -430,10 +531,87 @@ private theorem badSeq_len_mono {S Obs Choice : Type}
   rw [hsuf, List.length_append]
   omega
 
+/-- Shared contradiction induction for `theorem_4_3`: if `badSeq` stays inside `InRange` and
+agrees with oracle `A` on every `compChoice` step in range, then no `EvalOracle step A Q`
+derivation can start from any `(seq n)` in range. -/
+private theorem badSeq_evalOracle_contra {S Obs Choice : Type}
+    (step : S → StepKind S Obs Choice)
+    (P : S → NondetTrace Obs Choice → Prop)
+    (init : S × NondetTrace Obs Choice)
+    (A : Oracle Obs Choice)
+    (QA : S → NondetTrace Obs Choice → Prop)
+    (InRange : Nat → Prop)
+    (hbad : ∀ n, ¬ EvalNondet step P (badSeq step P init n).1 (badSeq step P init n).2)
+    (hdone : ∀ n, InRange n → step (badSeq step P init n).1 = .done →
+      QA (badSeq step P init n).1 (badSeq step P init n).2 → False)
+    (hnext : ∀ n, InRange n → step (badSeq step P init n).1 ≠ .done → InRange (n + 1))
+    (hchoice : ∀ n next, InRange n → step (badSeq step P init n).1 = .compChoice next →
+      ∀ x, (badSeq step P init (n + 1)).2 = (badSeq step P init n).2 ++ [.compNonDet x] →
+        A (badSeq step P init n).2 = x)
+    {s' : S} {k' : NondetTrace Obs Choice} (hev : EvalOracle step A QA s' k') :
+    ∀ n, InRange n → badSeq step P init n = (s', k') → False := by
+  induction hev with
+  | @done s' k' hs hq =>
+    intro n hr hseq
+    have hs' : step (badSeq step P init n).1 = .done := by rw [hseq]; exact hs
+    have hq' : QA (badSeq step P init n).1 (badSeq step P init n).2 := by rw [hseq]; exact hq
+    exact hdone n hr hs' hq'
+  | @silent s' k' next hs _ ih =>
+    intro n hr hseq
+    have hs' : step (badSeq step P init n).1 = .silentStep next := by rw [hseq]; exact hs
+    have hr' : InRange (n + 1) := hnext n hr (by rw [hs']; intro hc; cases hc)
+    have hex : ∃ s₁, next s₁ ∧ ¬ EvalNondet step P s₁ (badSeq step P init n).2 := by
+      apply Classical.byContradiction
+      intro hno
+      exact hbad n (.silent hs' fun s₁ h1 =>
+        Classical.byContradiction fun hnb => hno ⟨s₁, h1, hnb⟩)
+    have hstep : badSeq step P init (n + 1) = (Classical.choose hex, k') := by
+      change badStep step P (badSeq step P init n) = _
+      unfold badStep
+      rw [hs']; dsimp only; rw [dite_eq_left hex]; simp only [hseq]
+    exact ih (Classical.choose hex) (Classical.choose_spec hex).1 (n + 1) hr' hstep
+  | @leak s' k' e next hs _ ih =>
+    intro n hr hseq
+    have hs' : step (badSeq step P init n).1 = .leakStep e next := by rw [hseq]; exact hs
+    have hr' : InRange (n + 1) := hnext n hr (by rw [hs']; intro hc; cases hc)
+    have hex : ∃ s₁, next s₁ ∧ ¬ EvalNondet step P s₁ ((badSeq step P init n).2 ++ [.leak e]) := by
+      apply Classical.byContradiction
+      intro hno
+      exact hbad n (.leak hs' fun s₁ h1 =>
+        Classical.byContradiction fun hnb => hno ⟨s₁, h1, hnb⟩)
+    have hstep : badSeq step P init (n + 1) = (Classical.choose hex, k' ++ [.leak e]) := by
+      change badStep step P (badSeq step P init n) = _
+      unfold badStep
+      rw [hs']; dsimp only; rw [dite_eq_left hex]; simp only [hseq]
+    exact ih (Classical.choose hex) (Classical.choose_spec hex).1 (n + 1) hr' hstep
+  | @choice s' k' next hs _ ih =>
+    intro n hr hseq
+    have hs' : step (badSeq step P init n).1 = .compChoice next := by rw [hseq]; exact hs
+    have hr' : InRange (n + 1) := hnext n hr (by rw [hs']; intro hc; cases hc)
+    have hex : ∃ x s₁, next x s₁ ∧
+        ¬ EvalNondet step P s₁ ((badSeq step P init n).2 ++ [.compNonDet x]) := by
+      apply Classical.byContradiction
+      intro hno
+      exact hbad n (.choice hs' fun x s₁ h1 =>
+        Classical.byContradiction fun hnb => hno ⟨x, s₁, h1, hnb⟩)
+    let x := Classical.choose hex
+    let s₁ := Classical.choose (Classical.choose_spec hex)
+    have hs₁ : next x s₁ := (Classical.choose_spec (Classical.choose_spec hex)).1
+    have hstep : badSeq step P init (n + 1) = (s₁, k' ++ [.compNonDet x]) := by
+      change badStep step P (badSeq step P init n) = _
+      unfold badStep
+      rw [hs']; dsimp only; rw [dite_eq_left hex]; dsimp only [x, s₁]; simp only [hseq]
+    have hxEq : A k' = x := by
+      have hk : (badSeq step P init n).2 = k' := by rw [hseq]
+      rw [← hk]
+      exact hchoice n next hr hs' x (by rw [hstep, hk])
+    exact ih s₁ (hxEq ▸ hs₁) (n + 1) hr' (by simpa [hxEq] using hstep)
+
 /-- **Theorem 4.3 of Conoly-Erbsen-Chlipala (PLDI 2025, `ct.pdf` §4.2 & Appendix B, `<= std3`):**
 universal quantification over oracle-determinized semantics `⇓ A` is logically equivalent to
-universal quantification over postcondition-wise oracle semantics `⇓★A`. -/
-theorem theorem_4_3 {S Obs Choice : Type} [Inhabited Choice]
+universal quantification over postcondition-wise oracle semantics `⇓★A` (with zero typeclass
+assumptions on `Choice`). -/
+theorem theorem_4_3 {S Obs Choice : Type}
     (step : S → StepKind S Obs Choice)
     (Q : Oracle Obs Choice → S → NondetTrace Obs Choice → Prop) (s : S) :
     (∀ A, EvalOracle step A (Q A) s []) ↔ (∀ A, EvalOracleStar step A (Q A) s []) := by
@@ -478,78 +656,24 @@ theorem theorem_4_3 {S Obs Choice : Type} [Inhabited Choice]
       have hbadN : ¬ P (seq N).1 (seq N).2 := fun hp => hbad N (.done hN hp)
       have hcompatN : OracleCompat (seq N).2 A₀ :=
         Classical.byContradiction fun hnc => hbadN (fun hc => absurd hc hnc)
-      have hcontra : ∀ {s' k'}, EvalOracle step A₀ (Q A₀) s' k' →
-          ∀ n, n ≤ N → seq n = (s', k') → False := by
-        intro s' k' hev
-        induction hev with
-        | @done s' k' hs hq =>
-          intro n _ hseq
-          have hs' : step (seq n).1 = .done := by rw [hseq]; exact hs
-          have hbadn : ¬ P (seq n).1 (seq n).2 := fun hp => hbad n (.done hs' hp)
-          exact hbadn (fun _ => by rw [hseq]; exact hq)
-        | @silent s' k' next hs _ ih =>
-          intro n hn hseq
+      exact badSeq_evalOracle_contra step P (s, []) A₀ (Q A₀) (· ≤ N) hbad
+        (fun n _ hs hq => hbad n (.done hs (fun _ => hq)))
+        (fun n hn hne => by
+          rcases Nat.lt_or_eq_of_le hn with hlt | rfl
+          · exact hlt
+          · exact absurd hN hne)
+        (fun n _ hn hs x hstep2 => by
           have hlt : n < N := by
             rcases Nat.lt_or_eq_of_le hn with hlt | rfl
             · exact hlt
-            · rw [hseq] at hN; rw [hs] at hN; cases hN
-          have hs' : step (seq n).1 = .silentStep next := by rw [hseq]; exact hs
-          have hex : ∃ s₁, next s₁ ∧ ¬ EvalNondet step P s₁ (seq n).2 := by
-            apply Classical.byContradiction
-            intro hno
-            exact hbad n (.silent hs' fun s₁ h1 =>
-              Classical.byContradiction fun hnb => hno ⟨s₁, h1, hnb⟩)
-          have hstep : seq (n + 1) = (Classical.choose hex, k') := by
-            change badStep step P (seq n) = _
-            unfold badStep
-            rw [hs']; dsimp only; rw [dite_eq_left hex]; simp only [hseq]
-          exact ih (Classical.choose hex) (Classical.choose_spec hex).1 (n + 1) hlt hstep
-        | @leak s' k' e next hs _ ih =>
-          intro n hn hseq
-          have hlt : n < N := by
-            rcases Nat.lt_or_eq_of_le hn with hlt | rfl
-            · exact hlt
-            · rw [hseq] at hN; rw [hs] at hN; cases hN
-          have hs' : step (seq n).1 = .leakStep e next := by rw [hseq]; exact hs
-          have hex : ∃ s₁, next s₁ ∧ ¬ EvalNondet step P s₁ ((seq n).2 ++ [.leak e]) := by
-            apply Classical.byContradiction
-            intro hno
-            exact hbad n (.leak hs' fun s₁ h1 =>
-              Classical.byContradiction fun hnb => hno ⟨s₁, h1, hnb⟩)
-          have hstep : seq (n + 1) = (Classical.choose hex, k' ++ [.leak e]) := by
-            change badStep step P (seq n) = _
-            unfold badStep
-            rw [hs']; dsimp only; rw [dite_eq_left hex]; simp only [hseq]
-          exact ih (Classical.choose hex) (Classical.choose_spec hex).1 (n + 1) hlt hstep
-        | @choice s' k' next hs _ ih =>
-          intro n hn hseq
-          have hlt : n < N := by
-            rcases Nat.lt_or_eq_of_le hn with hlt | rfl
-            · exact hlt
-            · rw [hseq] at hN; rw [hs] at hN; cases hN
-          have hs' : step (seq n).1 = .compChoice next := by rw [hseq]; exact hs
-          have hex : ∃ x s₁, next x s₁ ∧ ¬ EvalNondet step P s₁ ((seq n).2 ++ [.compNonDet x]) := by
-            apply Classical.byContradiction
-            intro hno
-            exact hbad n (.choice hs' fun x s₁ h1 =>
-              Classical.byContradiction fun hnb => hno ⟨x, s₁, h1, hnb⟩)
-          let x := Classical.choose hex
-          let s₁ := Classical.choose (Classical.choose_spec hex)
-          have hs₁ : next x s₁ := (Classical.choose_spec (Classical.choose_spec hex)).1
-          have hstep : seq (n + 1) = (s₁, k' ++ [.compNonDet x]) := by
-            change badStep step P (seq n) = _
-            unfold badStep
-            rw [hs']; dsimp only; rw [dite_eq_left hex]; dsimp only [x, s₁]; simp only [hseq]
+            · rw [hs] at hN; cases hN
           obtain ⟨suf, hsuf⟩ := badSeq_prefix_le step P (s, []) (Nat.succ_le_of_lt hlt)
-          have hsplit : (seq N).2 = k' ++ [.compNonDet x] ++ suf := by
-            simpa [seq, hstep] using hsuf
-          have hxEq : A₀ k' = x := hcompatN k' x suf hsplit
-          exact ih s₁ (hxEq ▸ hs₁) (n + 1) hlt (by simpa [hxEq] using hstep)
-      exact hcontra (hall A₀) 0 (Nat.zero_le N) rfl
+          exact hcompatN (seq n).2 x suf (by simpa [seq, hstep2] using hsuf))
+        (hall A₀) 0 (Nat.zero_le N) rfl
     · let A_seq : Oracle Obs Choice := fun p =>
         if h : ∃ n x, (seq (n + 1)).2 = p ++ [.compNonDet x] ∧ (seq n).2 = p then
           Classical.choose (Classical.choose_spec h)
-        else default
+        else A₀ p
       have hA_choice : ∀ n next, step (seq n).1 = .compChoice next →
           ∀ x, (seq (n + 1)).2 = (seq n).2 ++ [.compNonDet x] → A_seq (seq n).2 = x := by
         intro n next hs x hx
@@ -598,60 +722,11 @@ theorem theorem_4_3 {S Obs Choice : Type} [Inhabited Choice]
         have htail := List.append_cancel_left (hm1'.symm.trans hx)
         injection htail with hhd _
         injection hhd
-      have hcontra : ∀ {s' k'}, EvalOracle step A_seq (Q A_seq) s' k' →
-          ∀ n, seq n = (s', k') → False := by
-        intro s' k' hev
-        induction hev with
-        | @done s' k' hs _ =>
-          intro n hseq
-          exact hdone ⟨n, by rw [hseq]; exact hs⟩
-        | @silent s' k' next hs _ ih =>
-          intro n hseq
-          have hs' : step (seq n).1 = .silentStep next := by rw [hseq]; exact hs
-          have hex : ∃ s₁, next s₁ ∧ ¬ EvalNondet step P s₁ (seq n).2 := by
-            apply Classical.byContradiction
-            intro hno
-            exact hbad n (.silent hs' fun s₁ h1 =>
-              Classical.byContradiction fun hnb => hno ⟨s₁, h1, hnb⟩)
-          have hstep : seq (n + 1) = (Classical.choose hex, k') := by
-            change badStep step P (seq n) = _
-            unfold badStep
-            rw [hs']; dsimp only; rw [dite_eq_left hex]; simp only [hseq]
-          exact ih (Classical.choose hex) (Classical.choose_spec hex).1 (n + 1) hstep
-        | @leak s' k' e next hs _ ih =>
-          intro n hseq
-          have hs' : step (seq n).1 = .leakStep e next := by rw [hseq]; exact hs
-          have hex : ∃ s₁, next s₁ ∧ ¬ EvalNondet step P s₁ ((seq n).2 ++ [.leak e]) := by
-            apply Classical.byContradiction
-            intro hno
-            exact hbad n (.leak hs' fun s₁ h1 =>
-              Classical.byContradiction fun hnb => hno ⟨s₁, h1, hnb⟩)
-          have hstep : seq (n + 1) = (Classical.choose hex, k' ++ [.leak e]) := by
-            change badStep step P (seq n) = _
-            unfold badStep
-            rw [hs']; dsimp only; rw [dite_eq_left hex]; simp only [hseq]
-          exact ih (Classical.choose hex) (Classical.choose_spec hex).1 (n + 1) hstep
-        | @choice s' k' next hs _ ih =>
-          intro n hseq
-          have hs' : step (seq n).1 = .compChoice next := by rw [hseq]; exact hs
-          have hex : ∃ x s₁, next x s₁ ∧ ¬ EvalNondet step P s₁ ((seq n).2 ++ [.compNonDet x]) := by
-            apply Classical.byContradiction
-            intro hno
-            exact hbad n (.choice hs' fun x s₁ h1 =>
-              Classical.byContradiction fun hnb => hno ⟨x, s₁, h1, hnb⟩)
-          let x := Classical.choose hex
-          let s₁ := Classical.choose (Classical.choose_spec hex)
-          have hs₁ : next x s₁ := (Classical.choose_spec (Classical.choose_spec hex)).1
-          have hstep : seq (n + 1) = (s₁, k' ++ [.compNonDet x]) := by
-            change badStep step P (seq n) = _
-            unfold badStep
-            rw [hs']; dsimp only; rw [dite_eq_left hex]; dsimp only [x, s₁]; simp only [hseq]
-          have hxEq : A_seq k' = x := by
-            have hk : (seq n).2 = k' := by rw [hseq]
-            rw [← hk]
-            exact hA_choice n next hs' x (by rw [hstep, hk])
-          exact ih s₁ (hxEq ▸ hs₁) (n + 1) (by simpa [hxEq] using hstep)
-      exact hcontra (hall A_seq) 0 rfl
+      exact badSeq_evalOracle_contra step P (s, []) A_seq (Q A_seq) (fun _ => True) hbad
+        (fun n _ hs _ => hdone ⟨n, hs⟩)
+        (fun _ _ _ => trivial)
+        (fun n next _ hs x hx => hA_choice n next hs x hx)
+        (hall A_seq) 0 trivial rfl
   · intro hstar A
     have h1 : EvalOracle step A (fun s' k' => OracleCompat k' A → Q A s' k') s [] :=
       evalOracle_of_evalNondet step A (hstar A)
@@ -660,7 +735,7 @@ theorem theorem_4_3 {S Obs Choice : Type} [Inhabited Choice]
 
 /-- **Corollary B.2 of `ct.pdf`:**
 for an oracle-independent postcondition `Q`, `(∀ A, ⇓ A Q) ↔ (⇓ Q)`. -/
-theorem corollary_B_2 {S Obs Choice : Type} [Inhabited Choice]
+theorem corollary_B_2 {S Obs Choice : Type} [Nonempty Choice]
     (step : S → StepKind S Obs Choice)
     (Q : S → NondetTrace Obs Choice → Prop) (s : S) :
     (∀ A, EvalOracle step A Q s []) ↔ EvalNondet step Q s [] := by
@@ -684,20 +759,20 @@ inductive PredAction (Obs : Type) where
   | leak (e : Obs)
   | compNonDet
   | end_
-  deriving Repr, BEq, DecidableEq
+  deriving Repr, DecidableEq
 
 /-- Predictor mapping any trace prefix to its predicted next action (`ct.pdf` Def. 5.1). -/
 abbrev Predictor (Obs Choice : Type) := NondetTrace Obs Choice → PredAction Obs
 
 /-- **`k ∈ P` (`ct.pdf` Definition 5.1):** predictor `P` predicts trace `k`. -/
-def Predicts {Obs Choice : Type} (P : Predictor Obs Choice)
+@[expose] def Predicts {Obs Choice : Type} (P : Predictor Obs Choice)
     (k : NondetTrace Obs Choice) : Prop :=
   (∀ k₁ e k₂, k = k₁ ++ [.leak e] ++ k₂ → P k₁ = .leak e) ∧
   (∀ k₁ x k₂, k = k₁ ++ [.compNonDet x] ++ k₂ → P k₁ = .compNonDet) ∧
   P k = .end_
 
 /-- Fuel-bounded execution of predictor `P` with oracle `A` (`ct.pdf` Theorem 5.3 proof). -/
-def runPredictorFuel {Obs Choice : Type} (P : Predictor Obs Choice)
+@[expose] def runPredictorFuel {Obs Choice : Type} (P : Predictor Obs Choice)
     (A : Oracle Obs Choice) : Nat → NondetTrace Obs Choice → Option (NondetTrace Obs Choice)
   | 0, _ => none
   | fuel + 1, acc =>
@@ -839,17 +914,13 @@ theorem theorem_5_3 {Obs Choice : Type} (P : Predictor Obs Choice) :
     · intro k₁ x k₂ h
       have hl := congrArg List.length h; simp at hl
 
-/-- Alias matching `pred_implies_oracle_fn` naming convention. -/
-theorem pred_implies_oracle_fn {Obs Choice : Type} (P : Predictor Obs Choice)
-    {A : Oracle Obs Choice} {k : NondetTrace Obs Choice}
-    (hcomp : OracleCompat k A) (hpred : Predicts P k) :
-    predictorToOracleFn P A = some k :=
-  (theorem_5_3 P A k hcomp).mp hpred
-
 /-- **Corollary 5.4 of Conoly-Erbsen-Chlipala (PLDI 2025, `ct.pdf` §5.1, `<= std3`):**
-predictor-based constant-time specifications (`k ∈ P(s')`) are logically equivalent to
-oracle-based constant-time specifications (`∀ A, ⇓★A (f_{P(s')}(A) = some k')`). -/
-theorem corollary_5_4 {S Obs Choice : Type} [Inhabited Choice]
+for a fixed predictor family `P`, predictor-based constant-time specifications (`⇓ (k' ∈ P(s'))`)
+are logically equivalent to oracle-based constant-time specifications
+(`∀ A, ⇓★A (f_{P(s')}(A) = some k')`), establishing the soundness direction predictor CT ⇒ oracle CT
+(the Theorem 5.5 converse constructing a predictor from an arbitrary oracle-CT witness is noted as
+future work). -/
+theorem corollary_5_4 {S Obs Choice : Type} [Nonempty Choice]
     (step : S → StepKind S Obs Choice)
     (P : S → Predictor Obs Choice) (s : S) :
     EvalNondet step (fun s' k' => Predicts (P s') k') s [] ↔
@@ -869,19 +940,28 @@ end Theory
 
 /-! ## 3. Axiom Hygiene Audit (`<= std3`) -/
 
-/-- info: 'Kraken.RISCV.AdmitsLeakTransform.preserves_ct' does not depend on any axioms -/
-#guard_msgs in #print axioms Kraken.RISCV.AdmitsLeakTransform.preserves_ct
+/-- info: 'Kraken.RISCV.CT.AdmitsLeakTransformRel.preserves_ct' does not depend on any axioms -/
+#guard_msgs in #print axioms Kraken.RISCV.CT.AdmitsLeakTransformRel.preserves_ct
 
-/-- info: 'Kraken.RISCV.Theory.theorem_4_3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Kraken.RISCV.Theory.theorem_4_3
+/-- info: 'Kraken.RISCV.CT.AdmitsLeakTransformRel.comp' does not depend on any axioms -/
+#guard_msgs in #print axioms Kraken.RISCV.CT.AdmitsLeakTransformRel.comp
 
-/-- info: 'Kraken.RISCV.Theory.corollary_B_2' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Kraken.RISCV.Theory.corollary_B_2
+/-- info: 'Kraken.RISCV.CT.AdmitsOracleTransform.preserves_oracle_ct' does not depend on any axioms -/
+#guard_msgs in #print axioms Kraken.RISCV.CT.AdmitsOracleTransform.preserves_oracle_ct
 
-/-- info: 'Kraken.RISCV.Theory.theorem_5_3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Kraken.RISCV.Theory.theorem_5_3
+/-- info: 'Kraken.RISCV.CT.AdmitsOracleTransform.comp' does not depend on any axioms -/
+#guard_msgs in #print axioms Kraken.RISCV.CT.AdmitsOracleTransform.comp
 
-/-- info: 'Kraken.RISCV.Theory.corollary_5_4' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Kraken.RISCV.Theory.corollary_5_4
+/-- info: 'Kraken.RISCV.CT.Theory.theorem_4_3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Kraken.RISCV.CT.Theory.theorem_4_3
 
-end Kraken.RISCV
+/-- info: 'Kraken.RISCV.CT.Theory.corollary_B_2' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Kraken.RISCV.CT.Theory.corollary_B_2
+
+/-- info: 'Kraken.RISCV.CT.Theory.theorem_5_3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Kraken.RISCV.CT.Theory.theorem_5_3
+
+/-- info: 'Kraken.RISCV.CT.Theory.corollary_5_4' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Kraken.RISCV.CT.Theory.corollary_5_4
+
+end Kraken.RISCV.CT
