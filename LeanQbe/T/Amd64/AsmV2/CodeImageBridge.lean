@@ -405,7 +405,7 @@ public structure X64V2CodeLoaded
   entry_addr : ∀ e ∈ img.entries,
     ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
       Kraken.Executable.sizeBefore h.exe k = e.2 ∧
-      (letI := h; Labels.label e.1 = baseAddr + Int64.ofNat e.2)
+      (letI := h; Labels.label! e.1 = baseAddr + Int64.ofNat e.2)
 
 /-- Monotonicity of `X64V2CodeLoaded` along any decoder refinement `DecodeRel₁ → DecodeRel₂`. -/
 public theorem X64V2CodeLoaded.mono
@@ -430,7 +430,7 @@ public theorem X64V2CodeLoaded.entry_label_eq
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : X64V2CodeLoaded DecodeRel img baseAddr h)
     {entry : String} {off : Nat} (hent : img.entry? entry = some off) :
-    (letI := h; Labels.label entry = baseAddr + Int64.ofNat off) ∧
+    (letI := h; Labels.label! entry = baseAddr + Int64.ofNat off) ∧
     x64Target.Defined h entry := by
   have hmem := CodeImage.entry?_mem img entry off hent
   obtain ⟨k, hk, _, hlbl⟩ := hload.entry_addr (entry, off) hmem
@@ -475,8 +475,8 @@ public theorem x64V2HostOfBuild_loaded (rc : RelaxChoices) (globals : List Strin
     obtain ⟨k, _, hk, hoff⟩ := pass1Layout_label_in_exe ha hp1 baseAddr e.1 e.2 (hentLbl e he)
     let h := x64V2HostOfBuild rc globals effProg img hbuild baseAddr
     have hu' : @_root_.Host.LabelsUnique h := fun i j l hi hj => hu i j l hi hj
-    have hlab : (letI := h; Labels.label e.1 = h.addrOf k) := by
-      letI : _root_.Host := h; exact _root_.Host.label_eq_addrOf_of_unique hu' hk
+    have hlab : (letI := h; Labels.label! e.1 = h.addrOf k) := by
+      letI : _root_.Host := h; exact _root_.Host.label!_eq_addrOf_of_unique hu' hk
     have haddr : h.addrOf k = baseAddr + Int64.ofNat e.2 := by
       change baseAddr + Int64.ofNat (((mkX64V2Layout rc effProg baseAddr).apply
         effProg).sizeBefore k) = _; rw [hoff]

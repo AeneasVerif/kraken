@@ -921,7 +921,7 @@ private theorem armMkCond_interp_all [Labels] (bc : ArmBrCond) (l : Sym) (s : Ma
     (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (P : MachineState → Prop) :
     ((armMkCond bc l).interp s p next jmp).All P ↔
-      (if armBrCondEval s bc then (jmp (Labels.label l) s).All P else (next s).All P) := by
+      (if armBrCondEval s bc then (jmp (Labels.label! l) s).All P else (next s).All P) := by
   cases bc with
   | cond c =>
     dsimp only [armMkCond, armBrCondEval, Directive.interp, Instr.interp, Operation.interp]

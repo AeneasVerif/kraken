@@ -82,7 +82,7 @@ theorem chacha20Block_x64_correct (k₀ : Nat)
             array (t := v4i32) inp init.toRows) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (compiled.bound "chacha20Block"))
             (compiled.bound "chacha20Block" + 8) ⋆ R))
-      ⟨s, Labels.label "chacha20Block"⟩ :=
+      ⟨s, Labels.label! "chacha20Block"⟩ :=
   chacha20Block_abi_correct x64BenchAbi hh compiled chacha20Fns_supportsSource
     k₀ hc hu out inp init old hold s ra R hout hinp hsp hmem
 
@@ -110,7 +110,7 @@ theorem rfc8439_vector_x64_nonvacuous :
               array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows) ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 (compiled.bound "chacha20Block"))
               (compiled.bound "chacha20Block" + 8) ⋆ emp))
-      ⟨chachaState0, Labels.label "chacha20Block"⟩ :=
+      ⟨chachaState0, Labels.label! "chacha20Block"⟩ :=
   rfc8439_vector_abi_nonvacuous x64BenchAbi compiled chacha20Fns_supportsSource
 
 end LeanQbe.T.Amd64.ChaCha

@@ -1577,7 +1577,7 @@ public theorem armFrameSpec_spec : FrameSpec armMach armFrame armCondReads armFr
   spOk_frame := fun _ ns h => aligned16_sub h (armFrameSize_mod ns),
   spEntry_call := fun _ ns h => by
     simpa [BitVec.sub_zero] using aligned16_sub h (armFrameSize_mod ns),
-  labelAddr_eq := fun {h} {_} {_} hk hf => letI := h; Host.label_eq_addrOf hk hf,
+  labelAddr_eq := fun {h} {_} {_} hk hf => letI := h; Host.label!_eq_addrOf hk hf,
   label_spec := fun {h} {_} {_} {_} {_} hi hrun => letI := h; Host.eventually_label hi hrun,
   prologue_spec := fun {h} {_} {_} {_} {_} {_} {_} hra hsp _ hm =>
     letI := h; armPrologue_spec hra hsp (by omega) hm,

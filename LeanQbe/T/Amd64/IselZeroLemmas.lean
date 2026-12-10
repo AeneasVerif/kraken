@@ -1449,7 +1449,7 @@ theorem x64Gpr_jnzMem_spec {h : x64Mach.Host} {k j : Nat} {a : AddrArg Reg64} {i
   have hfr : x64Mach.Frame x64Gpr.condReads s s2 x64Scratch [] maskAll :=
     x64_frame_of_eq hr2 hz2 (updFlags_maskAll s s2)
   have hrun := hk s2 hfr hm2
-  have hlab : Labels.label l = Host.addrOf j := hj
+  have hlab : Labels.label! l = Host.addrOf j := hj
   have hlen : k + (preCmp ++ [ins (.jcc cc l)]).length = k + preCmp.length + 1 := by
     simp; omega
   have hcond : cc.interp s2.status = if inv then !b else b := by

@@ -131,7 +131,7 @@ theorem solve_x64_correct [hh : Host] (k₀ : Nat) (hc : plainCert.code.IsInfixA
         (st.data.dmem =⋆ (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (plainCert.bound "kissat_solve_bytes"))
             (plainCert.bound "kissat_solve_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.KissatPlain.solve_x64_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hsp hmem
 
@@ -155,7 +155,7 @@ theorem solve_x64_sound [hh : Host] (k₀ : Nat) (hc : plainCert.code.IsInfixAt 
         (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
         (st.data.regs.get64 .rax = 10#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.KissatPlain.solve_x64_sound k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hrdi hrsi hrdx hrcx hr8 hsp hmem
 
@@ -164,7 +164,7 @@ theorem x64_unsat_nonvacuous :
     letI : Host := plainCert.host
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 20#64 ∧ plainNvUnsatCnf.Unsat)
-      ⟨plainUnsatState0, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨plainUnsatState0, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.KissatPlain.x64_unsat_nonvacuous
 
 /-- Unconditional concrete-host x86-64 SAT execution (`%rax = 10#64` + `Sat`). -/
@@ -173,7 +173,7 @@ theorem x64_sat_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 10#64 ∧
         ¬ plainNvSatCnf.Unsat ∧ ∃ α, plainNvSatCnf.Sat α)
-      ⟨plainSatState0, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨plainSatState0, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.KissatPlain.x64_sat_nonvacuous
 
 end

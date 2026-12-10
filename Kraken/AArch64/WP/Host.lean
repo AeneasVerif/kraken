@@ -152,12 +152,6 @@ public theorem Host.label!_eq_addrOf [Host] {l : Label} {k : Nat}
     Labels.label! l = Host.addrOf k :=
   Labels.label!_of_label? (Host.label?_eq_some_of_addrOf hk hfirst)
 
-public theorem Host.label_eq_addrOf [Host] {l : Label} {k : Nat}
-    (hk : Host.prog[k]? = some (.label l))
-    (hfirst : ∀ j, j < k → Host.prog[j]? ≠ some (.label l)) :
-    Labels.label l = Host.addrOf k :=
-  Host.label!_eq_addrOf hk hfirst
-
 /-- A label that the host program does not define is unresolved (`label? l = none`). -/
 public theorem Host.label?_eq_none [Host] {l : Label}
     (h : ∀ i : Nat, Host.prog[i]? ≠ some (.label l)) : Labels.label? l = none := by
@@ -184,9 +178,9 @@ public theorem Host.LabelsUnique.first [Host] (hu : Host.LabelsUnique) {l : Labe
     (hk : Host.prog[k]? = some (.label l)) : ∀ j, j < k → Host.prog[j]? ≠ some (.label l) :=
   fun j hj h => Nat.ne_of_lt hj (hu j k l h hk)
 
-public theorem Host.label_eq_addrOf_of_unique [Host] (hu : Host.LabelsUnique) {l : Label} {k : Nat}
-    (hk : Host.prog[k]? = some (.label l)) : Labels.label l = Host.addrOf k :=
-  Host.label_eq_addrOf hk (hu.first hk)
+public theorem Host.label!_eq_addrOf_of_unique [Host] (hu : Host.LabelsUnique) {l : Label}
+    {k : Nat} (hk : Host.prog[k]? = some (.label l)) : Labels.label! l = Host.addrOf k :=
+  Host.label!_eq_addrOf hk (hu.first hk)
 
 /-- The labels defined by a program, in order. `LabelsUnique` holds if this list has no duplicates. -/
 @[expose] public def Program.definedLabels (p : Program) : List Label :=

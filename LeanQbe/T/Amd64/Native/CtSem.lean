@@ -397,7 +397,7 @@ public theorem callerStackPres_of_inFrame_store {spTop sp₀ : BitVec 64} {depth
 
 public theorem relTargetLabel_interp [Labels] {c : ConstExpr} {l : Kraken.Label}
     {p : Std.Rco Int64} (h : relTargetLabel c = some l) :
-    p.upper + c.interp! p = Labels.label l := by
+    p.upper + c.interp! p = Labels.label! l := by
   cases c with
   | sub a b =>
     cases a <;> cases b <;> simp only [relTargetLabel, Option.some.injEq, reduceCtorEq] at h

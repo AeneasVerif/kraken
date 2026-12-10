@@ -121,7 +121,7 @@ theorem recDemoArm64_listSum_10_20_30_run :
     Eventually (step1 recDemoArm64Cert.host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = boxNat 60)
       ⟨armInit.initState (as := [i64, i64]) (recDemoArm64Cert.bound recDemoListSumName)
-          recList3Bytes (0#64, 0x1000#64, ()), Labels.label recDemoListSumName⟩ :=
+          recList3Bytes (0#64, 0x1000#64, ()), Labels.label! recDemoListSumName⟩ :=
   LeanQbe.T.Arm64.recDemoArm64_listSum_10_20_30_run
 end
 

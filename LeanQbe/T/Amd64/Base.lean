@@ -143,7 +143,7 @@ def hostStep (h : Host) : MachineState → (MachineState → Prop) → Prop :=
 
 /-- Address resolved for label `l` in Kraken x64 host `h`. -/
 def hostLabel (h : Host) (l : Label) : Int64 :=
-  letI := h; Labels.label l
+  letI := h; Labels.label! l
 
 /-- Kraken x64 packaged as a `LeanQbe.T.Machine`. -/
 @[reducible] def x64Mach : Machine Reg64 RegMm CondCode Directive where

@@ -200,7 +200,7 @@ theorem cecHyb_x64_accept_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} {b
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_accept_sound hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu probPtr probLen hintsPtr hintsLen vmCtx hdPtr d
     probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen hwlen hm hrdi hrsi hrdx hrcx hr8
@@ -251,7 +251,7 @@ theorem cecHyb_x64_cex_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} {bs :
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   LeanQbe.T.Amd64.CecHybCert.cecHyb_x64_cex_sound hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu probPtr probLen hintsPtr hintsLen vmCtx hdPtr d
     probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen hwlen hm hrdi hrsi hrdx hrcx hr8

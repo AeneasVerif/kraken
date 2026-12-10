@@ -114,7 +114,7 @@ theorem kb_arm64_unsat_of_host
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
               (KLinked.kbCert.bound "bv_solve_bytes") ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _
     (fun _ ⟨hpc, ⟨hcal, hsp'⟩, hrest⟩ => ⟨hpc, hcal, hsp', hrest⟩)
     (bv_solve_bytes_unsat_of_plan_cert arm64KissatAbi kissatUnsatPkg fullPlan

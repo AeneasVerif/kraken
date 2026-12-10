@@ -288,8 +288,8 @@ private def runArmWave2Suite : IO Nat := do
         if (decodeWord w).isNone then
           throw <| IO.userError s!"decodeWord none in tbz program at pc={4*i}"
       let exe := Program.fakeLayout prog
-      let startPc := (Executable.labels exe).label "entry"
-      let donePc := (Executable.labels exe).label "done"
+      let startPc := (Executable.labels exe).label! "entry"
+      let donePc := (Executable.labels exe).label! "done"
       let testVal := (0xdeadbeef00000000#64) ||| (1#64 <<< b)
       let st1 ← IO.ofExcept (Executable.eval exe
         { data := { regs := ({} : Reg64s).setXReg .X1 testVal }, pc := startPc }
@@ -404,8 +404,8 @@ private def runEvalProgs : IO UInt32 := do
         let fullSeq := "__start:\n" ++ seq ++ "\n__end:"
         let prog ← Kraken.AArch64.Parser.parse fullSeq
         let exe := prog.fakeLayout
-        let startPc := (Executable.labels exe).label "__start"
-        let endPc := (Executable.labels exe).label "__end"
+        let startPc := (Executable.labels exe).label! "__start"
+        let endPc := (Executable.labels exe).label! "__end"
         let init : MachineState := {
           data := { regs := { SP := (0xcafe200 : UInt64) }, dmem := ∅ }
           pc := startPc

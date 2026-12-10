@@ -212,7 +212,7 @@ private theorem literal_interpLoad_eq {L₁ L₂ : Labels}
 
 private theorem evalBranchTarget_eq {base : Int64} {off : Nat}
     {labelsNat : String → Option Nat} {L dummy : Labels}
-    (hlab : ∀ sym tgt, labelsNat sym = some tgt → L.label sym = base + Int64.ofNat tgt)
+    (hlab : ∀ sym tgt, labelsNat sym = some tgt → L.label! sym = base + Int64.ofNat tgt)
     {tgt tgt' : ConstExpr} (h : normBranchTarget off labelsNat tgt = some tgt') :
     @ConstExpr.evalBranchTarget L tgt
         ⟨base + Int64.ofNat off, base + Int64.ofNat (off + 4)⟩ =
@@ -232,7 +232,7 @@ private theorem evalBranchTarget_eq {base : Int64} {off : Nat}
       simp only [Option.map_some, Option.some.injEq] at h
       subst h
       simp only [ConstExpr.evalBranchTarget, ConstExpr.interp!]
-      change L.label l = base + Int64.ofNat off + Int64.ofInt ((tgtPc : Int) - off)
+      change L.label! l = base + Int64.ofNat off + Int64.ofInt ((tgtPc : Int) - off)
       rw [hlab l tgtPc hl]
       apply int64_eq_of_toBitVec_eq
       simp only [Int64.toBitVec_add, Int64.toBitVec_ofNat', Int64.toBitVec_ofInt]
@@ -273,7 +273,7 @@ under an arbitrary `dummy` label map. -/
 public theorem instr_interp_eq_of_normInstr
     {base : Int64} {off : Nat} {labelsNat : String → Option Nat}
     {L dummy : Labels}
-    (hlab : ∀ sym tgt, labelsNat sym = some tgt → L.label sym = base + Int64.ofNat tgt)
+    (hlab : ∀ sym tgt, labelsNat sym = some tgt → L.label! sym = base + Int64.ofNat tgt)
     {ins ins' : _root_.Instr}
     (hnorm : normInstr off labelsNat ins = some ins')
     (htbz : (∀ {rt bit tgt}, ins = ⟨.W32, .TBZ rt bit tgt⟩ → bit < 32) ∧
@@ -568,7 +568,7 @@ public theorem instr_interp_eq_of_decodeRel
     {sz : Nat} {ins : _root_.Instr} {L dummy : Labels}
     (hno : noLitAddrInstr ins = true)
     (hrel : ArmXmlKrakenDecodeRel base labelsNat poolAddr
-      ((text.extract off (off + 4)).data.toList ++ tail) sz ins (base + Int64.ofNat off) L.label)
+      ((text.extract off (off + 4)).data.toList ++ tail) sz ins (base + Int64.ofNat off) L.label!)
     (s : MachineData) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     sz = 4 ∧ ∃ dec ins',
       decodeWord (readU32LE text off) = some dec ∧

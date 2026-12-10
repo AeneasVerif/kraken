@@ -334,7 +334,7 @@ theorem ariscaX64WasmGuest_bytes_eventually [hh : Host]
                 (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
               (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes" + 8) ⋆
               Rext))
-      ⟨s, Labels.label "arisca_full_solve_and_check_bytes"⟩ := by
+      ⟨s, Labels.label! "arisca_full_solve_and_check_bytes"⟩ := by
   have hFn := (ariscaX64WasmGuest_linked_fnSpec k_g k_h hc_g hc_h hu).2.2
   have hEv := linked_full_bytes_sound_of_fnSpec hFn
     bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec aigBytes

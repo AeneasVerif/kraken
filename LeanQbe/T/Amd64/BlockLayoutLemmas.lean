@@ -1120,7 +1120,7 @@ private theorem x64_jmp_step_eventually (h : Host) {idx : Nat} {l : Sym}
     List.isInfixAt_iff_getElem?.mpr fun i hi => by
       cases i with | zero => simpa using hget | succ _ => simp at hi
   refine eventually_bind (Host.eventually_of_interp (d := x64MkJmp l) (p := []) hinf
-      (post := fun st => st = ⟨s, Labels.label l⟩) ?_)
+      (post := fun st => st = ⟨s, Labels.label! l⟩) ?_)
     (fun st hst => by rw [hst]; exact hcont)
   dsimp only [x64MkJmp, Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
     ConstExpr.interp!]
@@ -1151,7 +1151,7 @@ private theorem x64_jcc_step_eventually (h : Host) {idx : Nat} {cc : CondCode} {
     List.isInfixAt_iff_getElem?.mpr fun i hi => by
       cases i with | zero => simpa using hget | succ _ => simp at hi
   refine eventually_bind (Host.eventually_of_interp (d := x64MkCond cc l) (p := []) hinf
-      (post := fun st => st = ⟨s, if cc.interp s.status then Labels.label l else Host.addrOf (idx +
+      (post := fun st => st = ⟨s, if cc.interp s.status then Labels.label! l else Host.addrOf (idx +
         1)⟩) ?_)
     (fun st hst => by
       rw [hst]

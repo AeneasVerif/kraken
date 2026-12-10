@@ -342,7 +342,7 @@ public theorem decodeRelDisp_interp [L : Labels] {c : ConstExpr} {disp dw : Nat}
     {pc : Int64} {sz : Nat}
     (hrel : match extractRelLabel? c with
       | some sym => pc + Int64.ofNat sz + Int64.ofBitVec ((BitVec.ofNat dw disp).signExtend 64) =
-          L.label sym
+          L.label! sym
       | none => ∃ v : Int, evalConstInt c = .ok v ∧
           (BitVec.ofNat dw disp).signExtend 64 = BitVec.ofInt 64 v) :
     Int64.ofBitVec ((BitVec.ofNat dw disp).signExtend 64) =
@@ -393,7 +393,7 @@ private theorem decodeAddr?_of_idx_base (m : XedMem) (ri : Reg64) (sc : Width)
 
 public theorem decodeAddr?_of_matches [L : Labels] {a : AddrExpr} {m : XedMem}
     {pc : Int64} {sz : Nat}
-    (h : xedMemMatches a m pc sz L.label) :
+    (h : xedMemMatches a m pc sz L.label!) :
     ∃ a' d, decodeAddr? m = some a' ∧ a'.base = a.base ∧ a'.idx = a.idx ∧
       a'.disp = .int64 d ∧ d = ConstExpr.interp! a.disp ⟨pc, pc + Int64.ofNat sz⟩ := by
   cases hb : a.base <;> cases hi : a.idx <;> dsimp only [xedMemMatches] at h <;> rw [hb, hi] at h
@@ -516,7 +516,7 @@ private theorem decodeAvxRegW?_of_matches {aw : AvxWidth} {r : AvxReg aw} {nm : 
 private theorem decodeAvxRm?_of_matches [L : Labels] {memW : String} {aw : AvxWidth}
     {rm : AvxRegOrMem aw} {op : XedDecOp} {pc : Int64} {sz : Nat}
     (hvis : op.vis != "SUPP") (hclean : XedOpsClean [op])
-    (h : xedAvxRmMatches memW rm op pc sz L.label) :
+    (h : xedAvxRmMatches memW rm op pc sz L.label!) :
     ∃ rm', decodeAvxRm? memW aw op = some rm' ∧ AvxRmAt ⟨pc, pc + Int64.ofNat sz⟩ L rm' rm := by
   cases rm with
   | avx r =>
@@ -539,8 +539,8 @@ private theorem decodeAvxWidth_of_pair {L : Labels} {memW : String} {aw : AvxWid
     {d : AvxDst aw} {s : AvxRegOrMem aw} {o0 o1 : XedDecOp} {pc : Int64} {sz : Nat}
     (hc0 : (o0.vis != "SUPP") = true ∧ XedOpsClean [o0])
     (hnotmm : match d, s with | .mem _, .mem _ => False | _, _ => True)
-    (hd : xedAvxRmMatches memW d o0 pc sz L.label)
-    (hs : xedAvxRmMatches memW s o1 pc sz L.label) :
+    (hd : xedAvxRmMatches memW d o0 pc sz L.label!)
+    (hs : xedAvxRmMatches memW s o1 pc sz L.label!) :
     decodeAvxPairWidth? o0 o1 = some aw := by
   unfold decodeAvxPairWidth?
   cases d with
@@ -559,7 +559,7 @@ private theorem decodeAvxWidth_of_pair {L : Labels} {memW : String} {aw : AvxWid
 private theorem decodeVexGprRm?_of_matches [L : Labels] {w : Width}
     {rm : RegOrMem w} {op : XedDecOp} {pc : Int64} {sz : Nat}
     (hvis : op.vis != "SUPP") (hclean : XedOpsClean [op])
-    (h : xedVexGprRmMatches rm op pc sz L.label) :
+    (h : xedVexGprRmMatches rm op pc sz L.label!) :
     ∃ rm', decodeVexGprRm? w op = some rm' ∧ RmAt ⟨pc, pc + Int64.ofNat sz⟩ L rm' rm ∧
       op.reg?.bind decodeXmm? = none := by
   cases rm with
@@ -670,8 +670,8 @@ private theorem decAvxMov128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t :
     (hosz : x.env.get "OSZ" = 0) (hp66 : t = .movdqa → x.env.get "PREFIX66" = 1)
     {o0 o1 : XedDecOp}
     (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1])
-    (hd : xedAvxRmMatches t.memW d o0 pc x.len L.label)
-    (hs : xedAvxRmMatches t.memW s o1 pc x.len L.label) :
+    (hd : xedAvxRmMatches t.memW d o0 pc x.len L.label!)
+    (hs : xedAvxRmMatches t.memW s o1 pc x.len L.label!) :
     ∃ dec : DecodedX64Step,
       decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
         (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean = some dec ∧
@@ -717,7 +717,7 @@ private theorem decAvxBin128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t :
     {o0 o1 : XedDecOp}
     (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1])
     (hm0 : ∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches m nm)
-    (hs : xedAvxRmMatches "dq" s o1 pc x.len L.label) :
+    (hs : xedAvxRmMatches "dq" s o1 pc x.len L.label!) :
     ∃ dec : DecodedX64Step,
       decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
         (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean = some dec ∧
@@ -759,7 +759,7 @@ private theorem decAvxImm128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t :
     {o0 o1 o2 : XedDecOp} {n : Int}
     (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1, o2])
     (hm0 : ∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches m nm)
-    (hs : xedAvxRmMatches "dq" s o1 pc x.len L.label)
+    (hs : xedAvxRmMatches "dq" s o1 pc x.len L.label!)
     (hev : evalConstInt imm = .ok n) (hlo : 0 ≤ n) (hhi : n < 256)
     (himm : o2.imm? = some n.toNat) :
     ∃ dec : DecodedX64Step,
@@ -796,8 +796,8 @@ private theorem decVmovPair (L : Labels) {x : XedDecodedInst} {pc : Int64} (isUp
     (hic : x.iclass = if isUps then "VMOVUPS" else "VMOVDQU") (hosz : x.env.get "OSZ" = 0)
     (hnotmm : match d, s with | .mem _, .mem _ => False | _, _ => True)
     {o0 o1 : XedDecOp} (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1])
-    (hd : xedAvxRmMatches (if aw == .W256 then "qq" else "dq") d o0 pc x.len L.label)
-    (hs : xedAvxRmMatches (if aw == .W256 then "qq" else "dq") s o1 pc x.len L.label) :
+    (hd : xedAvxRmMatches (if aw == .W256 then "qq" else "dq") d o0 pc x.len L.label!)
+    (hs : xedAvxRmMatches (if aw == .W256 then "qq" else "dq") s o1 pc x.len L.label!) :
     let mk {w : AvxWidth} (a : AvxDst w) (b : AvxRegOrMem w) : AvxOperation w :=
       if isUps then .vmovups a b else .vmovdqu a b
     ∃ dec : DecodedX64Step,
@@ -832,7 +832,7 @@ private theorem decVmovPair (L : Labels) {x : XedDecodedInst} {pc : Int64} (isUp
 public theorem decodeAvxBody_of_xedMatches (L : Labels) {x : XedDecodedInst} {az : Width}
     {aw : AvxWidth} {op : AvxOperation aw} {pc : Int64} (hc : XedOpsClean x.ops)
     (hno : noBareRelLabelInstr (.avx az aw op) = true)
-    (hm : XedMatchesKraken x (.avx az aw op) pc x.len L.label) :
+    (hm : XedMatchesKraken x (.avx az aw op) pc x.len L.label!) :
     ∃ dec : DecodedX64Step,
       decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
         (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean = some dec ∧

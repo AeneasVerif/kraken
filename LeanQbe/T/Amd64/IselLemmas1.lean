@@ -924,7 +924,7 @@ theorem x64Gpr_jcc_spec {h : Host} {k j : Nat} {cc : CondCode} {l : Sym} {s : Ma
   letI := h
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
   simp only [t_step_simp]
-  have hlab : Labels.label l = Host.addrOf j := hj
+  have hlab : Labels.label! l = Host.addrOf j := hj
   have hrun := hk s (Machine.Frame.refl _ _ _ _ _) rfl
   cases hcc : cc.interp s.status with
   | true =>
@@ -959,7 +959,7 @@ private theorem x64JnzGpr_spec {h : Host} {k j : Nat} {r : Reg64} {inv : Bool} {
   have hfr : x64Mach.Frame x64Gpr.condReads s { s with status := st } x64Scratch [] maskAll :=
     x64_frame_of_eq (fun _ _ => rfl) rfl (updFlags_maskAll s _)
   have hrun := hk { s with status := st } hfr rfl
-  have hlab : Labels.label l = Host.addrOf j := hj
+  have hlab : Labels.label! l = Host.addrOf j := hj
   have hcond : (if inv then CondCode.z else CondCode.nz).interp st = if inv then !b else b := by
     cases inv
     · exact hnz

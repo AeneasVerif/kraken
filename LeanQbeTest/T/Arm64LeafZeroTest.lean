@@ -450,7 +450,7 @@ attribute [local instance] Arm64.Litmus.sumtoHost in
 theorem sumto_zero_frame_nv :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 6#64)
-      ⟨Arm64.Litmus.sumtoState, Labels.label "sumto"⟩ :=
+      ⟨Arm64.Litmus.sumtoState, Labels.label! "sumto"⟩ :=
   Arm64.Litmus.sumto_arm64_nonvacuous
 
 end LeanQbeTest.T.Arm64LeafZeroTest

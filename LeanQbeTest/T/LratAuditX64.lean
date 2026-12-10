@@ -91,7 +91,7 @@ theorem audit_correct [hh : Host] (k₀ : Nat)
           region (s.regs.get64 .rsp -
               BitVec.ofNat 64 (Amd64.LratBytes.compiled.bound "lrat_check_bytes"))
             (Amd64.LratBytes.compiled.bound "lrat_check_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   Amd64.LratBytes.lrat_check_bytes_x64_correct (hh := hh) k₀ hc hu
     cnf_ptr prf_ptr work_ptr cnfBytes prfBytes work_len
     hcnf hprf hwork s ra R hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
@@ -124,7 +124,7 @@ theorem audit_unsat [hh : Host] (k₀ : Nat)
         st.pc = ra ∧
         (st.data.regs.get64 .rax = 0 ∨ st.data.regs.get64 .rax = 1) ∧
         (st.data.regs.get64 .rax = 1 → cnf.Unsat))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   Amd64.LratBytes.lrat_check_bytes_x64_unsat (hh := hh) k₀ hc hu cnf hvalid
     cnf_ptr prf_ptr work_ptr prfBytes work_len
     hcnf hprf hwork s ra R hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
@@ -133,14 +133,14 @@ attribute [local instance] Amd64.LratBytes.lratBytesHost in
 theorem audit_accepts :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 1 ∧ nvBytesCnf.Unsat)
-      ⟨Amd64.LratBytes.lratBytesAcceptState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨Amd64.LratBytes.lratBytesAcceptState0, Labels.label! "lrat_check_bytes"⟩ :=
   Amd64.LratBytes.lrat_check_bytes_x64_accepts
 
 attribute [local instance] Amd64.LratBytes.lratBytesHost in
 theorem audit_rejects :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 0)
-      ⟨Amd64.LratBytes.lratBytesRejectState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨Amd64.LratBytes.lratBytesRejectState0, Labels.label! "lrat_check_bytes"⟩ :=
   Amd64.LratBytes.lrat_check_bytes_x64_rejects
 
 /-! ## Logical Foundations Audit (`#print axioms`) -/

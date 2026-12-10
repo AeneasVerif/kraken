@@ -97,7 +97,7 @@ theorem treeDemoX64_treeSum_sample_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 65)
       ⟨x64Init.initState (as := [i64, i64]) (treeDemoX64Cert.bound treeDemoSumName)
           sampleTreeBytes (0#64, 0x1000#64, ()),
-        Labels.label treeDemoSumName⟩ :=
+        Labels.label! treeDemoSumName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, sampleTree, TreeDemo.treeSum] using hrax⟩)
     (treeDemoCert_treeSum_eventually treeDemoX64Cert x64Init (by decide) (by decide) (by decide)
@@ -113,7 +113,7 @@ theorem treeDemoX64_treeSum_leaf_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 0)
       ⟨x64Init.initState (as := [i64, i64]) (treeDemoX64Cert.bound treeDemoSumName)
           [] (0#64, 1#64, ()),
-        Labels.label treeDemoSumName⟩ :=
+        Labels.label! treeDemoSumName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, TreeDemo.treeSum] using hrax⟩)
     (treeDemoCert_treeSum_eventually treeDemoX64Cert x64Init (by decide) (by decide) (by decide)
@@ -128,7 +128,7 @@ theorem treeDemoX64_treeSize_sample_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 4)
       ⟨x64Init.initState (as := [i64, i64]) (treeDemoX64Cert.bound treeDemoSizeName)
           sampleTreeBytes (0#64, 0x1000#64, ()),
-        Labels.label treeDemoSizeName⟩ :=
+        Labels.label! treeDemoSizeName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, sampleTree, TreeDemo.treeSize] using hrax⟩)
     (treeDemoCert_treeSize_eventually treeDemoX64Cert x64Init (by decide) (by decide) (by decide)
@@ -144,7 +144,7 @@ theorem treeDemoX64_treeSize_leaf_run :
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = boxNat 0)
       ⟨x64Init.initState (as := [i64, i64]) (treeDemoX64Cert.bound treeDemoSizeName)
           [] (0#64, 1#64, ()),
-        Labels.label treeDemoSizeName⟩ :=
+        Labels.label! treeDemoSizeName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, TreeDemo.treeSize] using hrax⟩)
     (treeDemoCert_treeSize_eventually treeDemoX64Cert x64Init (by decide) (by decide) (by decide)

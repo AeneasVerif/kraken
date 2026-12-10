@@ -156,7 +156,7 @@ theorem mul4x4_arm64_correct (k₀ : Nat)
             (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m') ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (mul4x4Compiled.bound "mul4x4"))
             (mul4x4Compiled.bound "mul4x4") ⋆ R))
-      ⟨s, Labels.label "mul4x4"⟩ :=
+      ⟨s, Labels.label! "mul4x4"⟩ :=
   bignum_abi_correct arm64BenchAbi hh mul4x4Compiled mul4x4Module_checkAcyclic mul4x4_wf (by simp)
     bignumFns_supportsSource (mul4x4_correct bignumEnv)
     (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩ k₀ hc hu out pa pb as bs out0
@@ -187,7 +187,7 @@ theorem addMod25519_arm64_correct (k₀ : Nat)
             (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m') ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (addMod25519Compiled.bound "addMod25519"))
             (addMod25519Compiled.bound "addMod25519") ⋆ R))
-      ⟨s, Labels.label "addMod25519"⟩ :=
+      ⟨s, Labels.label! "addMod25519"⟩ :=
   bignum_abi_correct arm64BenchAbi hh addMod25519Compiled addMod25519Module_checkAcyclic
     addMod25519_wf (by simp) bignumFns_supportsSource
     (addMod25519_correct bignumEnv) (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩ k₀ hc hu
@@ -221,7 +221,7 @@ theorem subMod25519_arm64_correct (k₀ : Nat)
             (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m') ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (subMod25519Compiled.bound "subMod25519"))
             (subMod25519Compiled.bound "subMod25519") ⋆ R))
-      ⟨s, Labels.label "subMod25519"⟩ :=
+      ⟨s, Labels.label! "subMod25519"⟩ :=
   bignum_abi_correct arm64BenchAbi hh subMod25519Compiled subMod25519Module_checkAcyclic
     subMod25519_wf (by simp) bignumFns_supportsSource
     (subMod25519_correct bignumEnv) (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩ k₀ hc hu
@@ -253,7 +253,7 @@ theorem mul4x4_arm64_nonvacuous :
             (array64 0x1000#64 rs ⋆ array64 0x1040#64 nvMulA ⋆ array64 0x1060#64 nvMulB) m') ⋆
           region (0x1000#64 - BitVec.ofNat 64 (mul4x4Compiled.bound "mul4x4"))
             (mul4x4Compiled.bound "mul4x4") ⋆ emp))
-      ⟨mul4x4State0, Labels.label "mul4x4"⟩ :=
+      ⟨mul4x4State0, Labels.label! "mul4x4"⟩ :=
   bignum_abi_nonvacuous arm64BenchAbi mul4x4Compiled mul4x4Module_checkAcyclic mul4x4_wf (by simp)
     bignumFns_supportsSource (mul4x4_correct bignumEnv)
     (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩ nvMulBytes (0x1000#64, 0x1040#64, 0x1060#64, ())
@@ -279,7 +279,7 @@ theorem addMod25519_arm64_nonvacuous :
             (array64 0x1000#64 rs ⋆ array64 0x1020#64 nvAddA ⋆ array64 0x1040#64 nvAddB) m') ⋆
           region (0x1000#64 - BitVec.ofNat 64 (addMod25519Compiled.bound "addMod25519"))
             (addMod25519Compiled.bound "addMod25519") ⋆ emp))
-      ⟨addMod25519State0, Labels.label "addMod25519"⟩ :=
+      ⟨addMod25519State0, Labels.label! "addMod25519"⟩ :=
   bignum_abi_nonvacuous arm64BenchAbi addMod25519Compiled addMod25519Module_checkAcyclic
     addMod25519_wf (by simp) bignumFns_supportsSource
     (addMod25519_correct bignumEnv) (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩
@@ -304,7 +304,7 @@ theorem subMod25519_arm64_nonvacuous :
             (array64 0x1000#64 rs ⋆ array64 0x1020#64 nvSubA ⋆ array64 0x1040#64 nvSubB) m') ⋆
           region (0x1000#64 - BitVec.ofNat 64 (subMod25519Compiled.bound "subMod25519"))
             (subMod25519Compiled.bound "subMod25519") ⋆ emp))
-      ⟨subMod25519State0, Labels.label "subMod25519"⟩ :=
+      ⟨subMod25519State0, Labels.label! "subMod25519"⟩ :=
   bignum_abi_nonvacuous arm64BenchAbi subMod25519Compiled subMod25519Module_checkAcyclic
     subMod25519_wf (by simp) bignumFns_supportsSource
     (subMod25519_correct bignumEnv) (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩

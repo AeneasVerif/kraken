@@ -143,7 +143,7 @@ theorem kb_x64_unsat_of_host [hh : Host] (k₀ : Nat)
             st.data.regs.get64 .rax = 20#64) ∧ (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
               (KLinked.kbCert.bound "bv_solve_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_unsat_of_host k₀ hc hu progPtr progLen workPtr workCap
     fuel progBytes m Rm R s ra hplen hm hrdi hrsi hrdx hrcx hr8 hsp hmem
 

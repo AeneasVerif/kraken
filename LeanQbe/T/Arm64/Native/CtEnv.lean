@@ -639,9 +639,9 @@ public theorem checkStoreAt_sound
     (env : CtEnv) (d₁ d₂ : MachineData) (p : Std.Rco Int64)
     (st₁' st₂' : MachineState) : InstrStepResult → Prop :=
   StepPostGen (topHi := 0) MachineState.pc MachineState.data MachineData.dmem CtEnv.slots
-    CtEnv.slotInFrame CtLowEq Labels.label
+    CtEnv.slotInFrame CtLowEq Labels.label!
     (fun callee spOff envBefore =>
-      envBefore = env ∧ st₁'.pc = Labels.label callee ∧ st₂'.pc = Labels.label callee ∧
+      envBefore = env ∧ st₁'.pc = Labels.label! callee ∧ st₂'.pc = Labels.label! callee ∧
       st₁'.data.regs.SP.toBitVec = sp₀ + spOff.toBitVec ∧
       st₂'.data.regs.SP.toBitVec = sp₀ + spOff.toBitVec ∧
       (st₁'.data.regs.getXReg .X30).toBitVec = p.upper.toBitVec ∧

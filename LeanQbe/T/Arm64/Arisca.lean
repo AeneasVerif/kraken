@@ -80,7 +80,7 @@ theorem check_bytes_arm64_correct (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (ariscaArm64Cert.bound "arisca_check_bytes"))
             (ariscaArm64Cert.bound "arisca_check_bytes") ⋆ R))
-      ⟨s, Labels.label "arisca_check_bytes"⟩ :=
+      ⟨s, Labels.label! "arisca_check_bytes"⟩ :=
   arisca_check_bytes_correct_abi arm64BenchAbi ariscaArm64Cert ariscaArm64_legalSigAll hh k₀ hc hu
     aig_ptr aig_len art_ptr art_len work_ptr work_len aigBytes artBytes haig hart
     s ra R hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
@@ -111,7 +111,7 @@ theorem check_bytes_arm64_sound (k₀ : Nat)
           ∃ g : Aig,
             parseAig (toNatBytes aigBytes) = some g ∧
             ariscaCircuitProp (BitVec.ofNat 32 (wordAt artBytes 2)) g))
-      ⟨s, Labels.label "arisca_check_bytes"⟩ :=
+      ⟨s, Labels.label! "arisca_check_bytes"⟩ :=
   arisca_check_bytes_sound_abi arm64BenchAbi ariscaArm64Cert ariscaArm64_legalSigAll hh k₀ hc hu
     aig_ptr aig_len art_ptr art_len work_ptr work_len aigBytes artBytes haig hart
     s ra R hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
@@ -142,7 +142,7 @@ theorem arm64_nonvacuous :
             region ariscaNvWorkPtr ariscaNvWorkCap.toNat) ⋆
           region (0x1000#64 - BitVec.ofNat 64 (ariscaArm64Cert.bound "arisca_check_bytes"))
             (ariscaArm64Cert.bound "arisca_check_bytes") ⋆ emp))
-      ⟨ariscaNvState0, Labels.label "arisca_check_bytes"⟩ :=
+      ⟨ariscaNvState0, Labels.label! "arisca_check_bytes"⟩ :=
   arisca_check_bytes_nv_abi arm64BenchAbi ariscaArm64Cert ariscaArm64_legalSigAll
 
 end LeanQbe.T.Arm64.Arisca

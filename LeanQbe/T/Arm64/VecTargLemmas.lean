@@ -796,7 +796,7 @@ theorem armNeon_d8_d15_preserved [hh : Host] {k : Nat} {code : List Directive}
         ∃ rets m', Q rets m' ∧ armNeonTarget.RetsIn rets ⟨st.data, fun _ => 0#384⟩ ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R))
-      ⟨s, Labels.label sym⟩ := by
+      ⟨s, Labels.label! sym⟩ := by
   have hra' : armNeonTarget.frameSpec.raReg ⟨s, fun _ => 0#384⟩ ra := by
     change s.regs.X30.toBitVec = ra.toBitVec
     rw [hra]; rfl
@@ -804,7 +804,7 @@ theorem armNeon_d8_d15_preserved [hh : Host] {k : Nat} {code : List Directive}
     (maskOutsideHost_infix hh hinf) (maskOutsideHost_labelsUnique hh hu)
   have hev0 := hfnm args m Q (fun _ _ _ _ => False) hspec ⟨s, fun _ => 0#384⟩ ra R
     hargs hra' hsp (armNeon_entry_mem hmem)
-  have hlab : hostLabel (maskOutsideHost hh k code.length) sym = Labels.label sym :=
+  have hlab : hostLabel (maskOutsideHost hh k code.length) sym = Labels.label! sym :=
     maskOutsideHost_labelAddr hh k code.length sym
   change Eventually (armNeonStep (maskOutsideHost hh k code.length)) _
     ⟨⟨s, fun _ => 0#384⟩, hostLabel (maskOutsideHost hh k code.length) sym⟩ at hev0

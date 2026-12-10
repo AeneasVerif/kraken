@@ -267,7 +267,7 @@ theorem vecMixStream_arm64_neon_correct [hh : Host] (k : Nat)
           (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecMixBytes bs1 bs2)) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (compiled.bound "vecMixStream"))
             (compiled.bound "vecMixStream") ⋆ R))
-      ⟨s, Labels.label "vecMixStream"⟩ := by
+      ⟨s, Labels.label! "vecMixStream"⟩ := by
   rw [sep_assoc] at hmem
   obtain ⟨m, mRest, hmEq, hdisj, hmBuf, hmRest⟩ := sep_iff.mp hmem
   have hmemEq : s.dmem =⋆ Eq m ⋆
@@ -336,7 +336,7 @@ theorem vecArxBridge_arm64_neon_correct [hh : Host] (k : Nat)
           (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecArxBridgeBytes bs1 bs2)) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (compiled.bound "vecArxBridge"))
             (compiled.bound "vecArxBridge") ⋆ R))
-      ⟨s, Labels.label "vecArxBridge"⟩ := by
+      ⟨s, Labels.label! "vecArxBridge"⟩ := by
   rw [sep_assoc] at hmem
   obtain ⟨m, mRest, hmEq, hdisj, hmBuf, hmRest⟩ := sep_iff.mp hmem
   have hmemEq : s.dmem =⋆ Eq m ⋆
@@ -397,7 +397,7 @@ theorem vecMixStream_arm64_neon_concrete_witness
           (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ bytes po (vecMixBytes bs1 bs2)) ⋆
           region (0x1000#64 - BitVec.ofNat 64 (compiled.bound "vecMixStream"))
             (compiled.bound "vecMixStream") ⋆ emp))
-      ⟨s0, Labels.label "vecMixStream"⟩ := by
+      ⟨s0, Labels.label! "vecMixStream"⟩ := by
   intro initBytes p1 p2 po xs s0
   have h12 := Mem.At_append_sep bs1 bs2 0x1000#64 (by omega)
   have h123 := Mem.At_append_sep (bs1 ++ bs2) (List.replicate bs1.length 0) 0x1000#64
@@ -578,7 +578,7 @@ private meta def all18NeonOps : List NeonOp :=
                 X3 := 16, X4 := po.toNat.toUInt64, X5 := 48 }
     , vregs := canaryVRegs
     , dmem := evalInitMem 2048 initBytes }
-  match Executable.eval exe ⟨st0Base, labs.label "vecMixStream"⟩ (fun st => st.pc == ra0) with
+  match Executable.eval exe ⟨st0Base, labs.label! "vecMixStream"⟩ (fun st => st.pc == ra0) with
   | .error e => throw <| IO.userError s!"Kraken eval vecMixStream failed: {e}"
   | .ok stEnd =>
     let got := readMemBytes stEnd.data.dmem po 48
@@ -602,7 +602,7 @@ private meta def all18NeonOps : List NeonOp :=
       else throw <| IO.userError "size overflow"
   -- 2. Invalid length (17) rejection:
   let stBad : MachineData := { st0Base with regs := { st0Base.regs with X1 := 17 } }
-  match Executable.eval exe ⟨stBad, labs.label "vecMixStream"⟩ (fun st => st.pc == ra0) with
+  match Executable.eval exe ⟨stBad, labs.label! "vecMixStream"⟩ (fun st => st.pc == ra0) with
   | .error e => throw <| IO.userError s!"Kraken eval vecMixStream (invalid len) failed: {e}"
   | .ok stEnd =>
     if stEnd.data.regs.X0 != 0 || !checkCanaries stBad stEnd.data then
@@ -616,7 +616,7 @@ private meta def all18NeonOps : List NeonOp :=
                 X0 := 0x1000, X1 := 16, X2 := 0x1010, X3 := 16, X4 := 0x1020, X5 := 16 }
     , vregs := canaryVRegs
     , dmem := evalInitMem 2048 arxBytes }
-  match Executable.eval exe ⟨stArx, labs.label "vecArxBridge"⟩ (fun st => st.pc == ra0) with
+  match Executable.eval exe ⟨stArx, labs.label! "vecArxBridge"⟩ (fun st => st.pc == ra0) with
   | .error e => throw <| IO.userError s!"Kraken eval vecArxBridge failed: {e}"
   | .ok stEnd =>
     let got := readMemBytes stEnd.data.dmem 0x1020#64 16

@@ -525,7 +525,7 @@ theorem x64SymAddr_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg64} {s : Machi
         { base := some .rip, idx := none,
           disp := .sub (.label sym) .after_current_instruction } s.regs
         ⟨Host.addrOf k, Host.addrOf (k + 1)⟩).zeroExtend 64 =
-        (Labels.label sym).toBitVec := by
+        (Labels.label! sym).toBitVec := by
     simp only [AddrExpr.interp, ConstExpr.interp!,
       BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, Int.add_zero]
     rw [BitVec.ofInt_add]
@@ -746,7 +746,7 @@ theorem x64FrameSpec_spec :
   slots_le_frameSize := x64FrameSize_ge
   spOk_frame _ _ _ := trivial
   spEntry_call sp ns h := aligned16_add8_sub_call h (x64FrameSize_mod ns)
-  labelAddr_eq {h} {_} {_} hk hfirst := letI := h; Host.label_eq_addrOf hk hfirst
+  labelAddr_eq {h} {_} {_} hk hfirst := letI := h; Host.label!_eq_addrOf hk hfirst
   label_spec {h} {_} {_} {_} {_} hi hrun := letI := h; Host.eventually_label hi hrun
   prologue_spec {h} {_} {_} {_} {_} {_} {_} _ _ hF hmem :=
     letI := h; x64Prologue_spec hF hmem

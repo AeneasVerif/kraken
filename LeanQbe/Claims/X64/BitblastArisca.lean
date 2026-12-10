@@ -140,7 +140,7 @@ theorem ba_x64_unsat_eventually [hh : Host] {maxBG : Nat}
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (ALinked.baCert.bound "bv_solve_bytes_arisca"))
               (ALinked.baCert.bound "bv_solve_bytes_arisca" + 8) ⋆ Rext) st.data.dmem)
-      ⟨s, Labels.label "bv_solve_bytes_arisca"⟩ :=
+      ⟨s, Labels.label! "bv_solve_bytes_arisca"⟩ :=
   LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_unsat_eventually hdec haux hsub hwf hname hmem hft
     hmemTopo guestCert hacyc hbound k_g k_h hc_g hc_h hu progPtr progLen vmCtx fuel workPtr workCap
     progBytes memBase memLen memCap R hplen hwmem s ra Rext hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
@@ -183,7 +183,7 @@ theorem ba_x64_unsat_nv [hh : Host] {maxBG : Nat}
             region (0x20008#64 -
                 BitVec.ofNat 64 (ALinked.baCert.bound "bv_solve_bytes_arisca"))
               (ALinked.baCert.bound "bv_solve_bytes_arisca" + 8) ⋆ Rext) st.data.dmem)
-      ⟨ba_x64_nv_state, Labels.label "bv_solve_bytes_arisca"⟩ :=
+      ⟨ba_x64_nv_state, Labels.label! "bv_solve_bytes_arisca"⟩ :=
   LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_unsat_nv hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu
 /-- Honest-name alias for `ba_x64_unsat_nv` (termination + frame; no `%rax = 20#64` verdict). -/

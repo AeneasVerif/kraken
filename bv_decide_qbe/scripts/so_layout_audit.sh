@@ -229,7 +229,7 @@ theorem bvdq_live_so_unsat_sound
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 (kbCert.bound "bv_solve_bytes"))
               (kbCert.bound "bv_solve_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ :=
   kb_x64_unsat_of_host (hh := kbSoHost) 0
     (by simp [List.IsInfixAt, kbSoHost_prog]) kbSo_labelsUnique
     progPtr progLen workPtr workCap fuel progBytes m Rm R s ra
@@ -330,7 +330,7 @@ theorem bvdq_live_arm64_so_unsat_sound
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 (kbCert.bound "bv_solve_bytes"))
               (kbCert.bound "bv_solve_bytes") ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ :=
   kb_arm64_unsat_of_host (hh := kbArmSoHost) 0
     (by simp [List.IsInfixAt, kbArmSoHost_prog]) kbArmSo_labelsUnique
     progPtr progLen workPtr workCap fuel progBytes m Rm R s ra
@@ -768,7 +768,7 @@ theorem bvdq_live_cec_so_sound
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
               (cecCert.bound "cec_check_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes"⟩ :=
   cec_x64_sound_of_host (hh := cecSoHost) 0
     (by simp [List.IsInfixAt, cecSoHost_prog]) cecSo_labelsUnique
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
@@ -872,7 +872,7 @@ theorem bvdq_live_cec_arm64_so_sound
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
               (cecCert.bound "cec_check_bytes") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes"⟩ :=
   cec_arm64_sound_of_host (hh := cecArmSoHost) 0
     (by simp [List.IsInfixAt, cecArmSoHost_prog]) cecArmSo_labelsUnique
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra

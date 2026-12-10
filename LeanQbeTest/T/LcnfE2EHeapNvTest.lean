@@ -757,7 +757,7 @@ theorem mkList_4_x64_run
           (σ'.mem nvBnRtBase) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆ emp))
-      ⟨s0, Labels.label mkListSym⟩ := by
+      ⟨s0, Labels.label! mkListSym⟩ := by
   intro cert b args s0
   letI : Host := cert.host
   have hfn := (mkList_compiled cert cert.host 0 cert.code_infix_host cert.labelsUnique
@@ -1138,7 +1138,7 @@ theorem mkTree_2_1_x64_run
           (σ'.mem nvBnRtBase) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆ emp))
-      ⟨s0, Labels.label mkTreeSym⟩ := by
+      ⟨s0, Labels.label! mkTreeSym⟩ := by
   intro rtScc cert b args s0
   letI : Host := cert.host
   have hbd_eq : cert.bound mkTreeSym = 1024 := by
