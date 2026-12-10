@@ -179,13 +179,15 @@ structure GuestFnCert where
 theorem lowerFlatFn_of_body (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn)
     (st0 : SymState I) (c code : List I.Directive) (nv nl ip : Nat)
     (hinit : fnInitState I h f = some st0)
+    (hymm : flatFnUsesYmm h f = false)
     (hbody : lowerFlatExpr I h E f.name f.body f.as.length
       (insertVLevels f.as.length 0 0 .empty) [] f.as.length 0 0 st0 none =
       .ok (c, nv, nl, ip))
     (hcode : I.frame.label f.name :: (fnPrologueSave I h E ++ c) = code) :
     Rega.lowerFlatFn I h E f = .ok code := by
   dsimp only [fnInitState] at hinit
-  dsimp only [Rega.lowerFlatFn]
+  dsimp only [Rega.lowerFlatFn, lowerFlatFnTables]
+  rw [hymm]
   split at hinit
   · cases hinit
   · rename_i hsaved
@@ -430,8 +432,10 @@ theorem lowerFlatExpr_of_prefix (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs
                         r.2.2.2.2.1 nl (ip + 1) r.2.2.2.2.2.1 st4 r.2.2.2.2.2.2 ft fwd fwdTgts
                         r.1 cr nv2 nl2 ip2 hrec hr
                       rw [ih]
-                      simp only [prepend, List.append_assoc]
-    | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+                      simp only [prepend, FrameIsa.preCallVzero, Bool.false_and,
+                        Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_assoc]
+    | roAddr _ _ | callTable _ _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _
+    | hlt | group _ _ =>
       simp only [lowerFlatPrefix, Except.ok.injEq, Prod.mk.injEq] at hp
       rcases hp with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       simpa only [List.nil_append] using hr
