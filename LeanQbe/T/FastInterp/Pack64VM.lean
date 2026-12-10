@@ -126,7 +126,7 @@ from `stepPackLimbStdK` to `stepPackStdColdK` and back to `runPackedLoop` (`O(1)
       rw [hres] at hcs; exact hcs
     k env w pcByte' hi'' mem'' bank' hn'.1 hn'.2
 
-@[expose, always_inline] public def stepPackStdColdKEq (env : PackEnv) (w : ByteArray)
+@[expose, inline] public def stepPackStdColdKEq (env : PackEnv) (w : ByteArray)
     (pcByte : USize) {hi mem : ByteArray} (hi' mem' : ByteArray) (bank : CallBank)
     (hhiEq : hi' = hi) (hmemEq : mem' = mem)
     (inv : PackLoopInv env w pcByte hi mem bank)
@@ -140,7 +140,7 @@ from `stepPackLimbStdK` to `stepPackStdColdK` and back to `runPackedLoop` (`O(1)
   subst hhiEq; subst hmemEq
   exact stepPackStdColdK env w pcByte hi' mem' bank inv hOpEx k
 
-@[expose, always_inline] public def stepPackStdOkK (env : PackEnv) (w : ByteArray)
+@[expose, inline] public def stepPackStdOkK (env : PackEnv) (w : ByteArray)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (inv : PackLoopInv env w pcByte hi mem bank)
     (hOpEx : ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = stdKernelOpcode)
@@ -344,53 +344,32 @@ private theorem stepPackStdOkK_goal
   let ent := env.stdKernels.uget kIdxU hk
   have hfn := stepPackStd_hfn inv hOpEx.2 hk
   let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
+  let kCold (hi' mem' : ByteArray) (h1 : hi' = hi) (h2 : mem' = mem) :
+      List UInt64 × ByteArray :=
+    stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k
+  let kOk (exitOffU : USize) (hi' mem' : ByteArray)
+      (hOk : ∃ ex, exitOffU = USize.ofNat ex ∧
+        execStdKernelHi ent.desc hi mem hp.2.1 = .ok ex hi' mem') :
+      List UInt64 × ByteArray :=
+    stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
+      exitOffU hi' mem' hOk k
   match hdesc : ent.desc with
   | .scan d =>
     if h64 : System.Platform.numBits == 64 then
       execScanKernelHiCPS d hi mem hp.2.1
         (fun exitOffU hi' mem' h =>
-          stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-            exitOffU hi' mem' (by
-              rcases h with ⟨ex, h1, h2⟩
-              exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h64, ↓reduceIte, h2]⟩) k)
+          kOk exitOffU hi' mem' (by
+            rcases h with ⟨ex, h1, h2⟩
+            exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h64, ↓reduceIte, h2]⟩))
         (fun hi' mem' h =>
           have hEq := execScanKernelHiLin_fallback_eq h
-          stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k)
+          kCold hi' mem' hEq.1 hEq.2)
     else stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
-/-- Zero-alloc 6-arg CPS handler for non-link `.indirectScan` (`opcode 130`, `subop = 6`). -/
-@[expose, specialize, noinline] public def stepPackStdIndScanK
-    (env : PackEnv) (w : ByteArray) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
-    (inv : PackLoopInv env w pcByte hi mem bank)
-    (hOpEx : ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = stdKernelOpcode)
-    (k : (env' : PackEnv) → (w' : ByteArray) → (pcByte' : USize) →
-      (hi' mem' : ByteArray) → (bank' : CallBank) →
-      (inv' : PackLoopInv env' w' pcByte' hi' mem' bank') →
-      PackLoopLt ⟨env', w', pcByte', hi', mem', bank', inv'⟩
-        ⟨env, w, pcByte, hi, mem, bank, inv⟩ →
-      List UInt64 × ByteArray) : List UInt64 × ByteArray :=
-  have hp := packLoopInv_props inv
-  let kIdxU := (pfn23 w pcByte hOpEx.1 hp.2.2.2.1).toUSize
-  have hk := stepPackStd_hk inv hOpEx.2
-  let ent := env.stdKernels.uget kIdxU hk
-  have hfn := stepPackStd_hfn inv hOpEx.2 hk
-  let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
-  match hdesc : ent.desc with
-  | .indirectScan (.link32U8 _) => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
-  | .indirectScan d =>
-    execIndirectScanHiCPS d hi mem hp.2.1
-      (fun exitOffU hi' mem' h =>
-        stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-          exitOffU hi' mem' (by
-            rcases h with ⟨ex, h1, h2⟩
-            exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩) k)
-      (fun hi' mem' h =>
-        have hEq := execIndirectScanHi_fallback_eq h
-        stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k)
-  | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
-
-/-- Zero-alloc 6-arg CPS handler for `.indirectScan (.link32U8 _)` (`kitten` propagate/flip). -/
+/-- Zero-alloc 6-arg CPS handler for `.indirectScan (.link32U8 _)` (`kitten` propagate/flip).
+Uses a flat 1-level match on borrowed `ent.desc` + `execIndirectScanLinkCPS` (`0` RC churn /
+`0` re-boxing). -/
 @[expose, specialize, noinline] public def stepPackStdIndLinkK
     (env : PackEnv) (w : ByteArray) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (inv : PackLoopInv env w pcByte hi mem bank)
@@ -407,17 +386,150 @@ private theorem stepPackStdOkK_goal
   let ent := env.stdKernels.uget kIdxU hk
   have hfn := stepPackStd_hfn inv hOpEx.2 hk
   let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
+  let kCold (hi' mem' : ByteArray) (h1 : hi' = hi) (h2 : mem' = mem) :
+      List UInt64 × ByteArray :=
+    stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k
+  let kOk (exitOffU : USize) (hi' mem' : ByteArray)
+      (hOk : ∃ ex, exitOffU = USize.ofNat ex ∧
+        execStdKernelHi ent.desc hi mem hp.2.1 = .ok ex hi' mem') :
+      List UInt64 × ByteArray :=
+    stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
+      exitOffU hi' mem' hOk k
   match hdesc : ent.desc with
-  | .indirectScan (.link32U8 dl) =>
-    execIndirectScanHiCPS (.link32U8 dl) hi mem hp.2.1
-      (fun exitOffU hi' mem' h =>
-        stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-          exitOffU hi' mem' (by
+  | .indirectScan d =>
+    match d with
+    | .link32U8 dl =>
+      execIndirectScanLinkCPS dl hi mem hp.2.1
+        (fun exitOffU hi' mem' h =>
+          kOk exitOffU hi' mem' (by
             rcases h with ⟨ex, h1, h2⟩
-            exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩) k)
-      (fun hi' mem' h =>
-        have hEq := execIndirectScanHi_fallback_eq h
-        stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k)
+            exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩))
+        (fun hi' mem' h =>
+          have hEq := execIndirectScanHi_fallback_eq h
+          kCold hi' mem' hEq.1 hEq.2)
+    | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
+  | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
+
+/-- Zero-alloc 6-arg CPS handler for `.indirectScan` (`opcode 130`, `subop = 6`).
+Uses a flat 1-level match on borrowed `ent.desc` (`0` RC churn / `0` re-boxing on immutable
+`ent.desc`) and sibling-tail-calls `stepPackStdIndLinkK` for `.link32U8`. -/
+@[expose, specialize, noinline] public def stepPackStdIndScanK
+    (env : PackEnv) (w : ByteArray) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (inv : PackLoopInv env w pcByte hi mem bank)
+    (hOpEx : ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = stdKernelOpcode)
+    (k : (env' : PackEnv) → (w' : ByteArray) → (pcByte' : USize) →
+      (hi' mem' : ByteArray) → (bank' : CallBank) →
+      (inv' : PackLoopInv env' w' pcByte' hi' mem' bank') →
+      PackLoopLt ⟨env', w', pcByte', hi', mem', bank', inv'⟩
+        ⟨env, w, pcByte, hi, mem, bank, inv⟩ →
+      List UInt64 × ByteArray) : List UInt64 × ByteArray :=
+  have hp := packLoopInv_props inv
+  let kIdxU := (pfn23 w pcByte hOpEx.1 hp.2.2.2.1).toUSize
+  have hk := stepPackStd_hk inv hOpEx.2
+  let ent := env.stdKernels.uget kIdxU hk
+  have hfn := stepPackStd_hfn inv hOpEx.2 hk
+  let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
+  let kCold (hi' mem' : ByteArray) (h1 : hi' = hi) (h2 : mem' = mem) :
+      List UInt64 × ByteArray :=
+    stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k
+  let kOk (exitOffU : USize) (hi' mem' : ByteArray)
+      (hOk : ∃ ex, exitOffU = USize.ofNat ex ∧
+        execStdKernelHi ent.desc hi mem hp.2.1 = .ok ex hi' mem') :
+      List UInt64 × ByteArray :=
+    stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
+      exitOffU hi' mem' hOk k
+  match hdesc : ent.desc with
+  | .indirectScan d =>
+    match d with
+    | .u32U8 d0 =>
+      execIndU32U8HiCPS d0 hi mem hp.2.1
+        (fun exitOffU hi' mem' h =>
+          kOk exitOffU hi' mem' (by
+            rcases h with ⟨ex, h1, h2⟩
+            exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, h2]⟩))
+        (fun hi' mem' h =>
+          have hEq := execIndirectScanHi_fallback_eq (desc := .u32U8 d0) h
+          kCold hi' mem' hEq.1 hEq.2)
+    | .i32AbsScan d0 =>
+      match hws : d0.watchSkip? with
+      | some ws =>
+        execIndWatchSkipHiCPS ws hi mem hp.2.1
+          (fun exitOffU hi' mem' h =>
+            kOk exitOffU hi' mem' (by
+              rcases h with ⟨ex, h1, h2⟩
+              exact ⟨ex, h1, by
+                rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, hws, h2]⟩))
+          (fun hi' mem' h =>
+            have hFb : execIndirectScanHi (.i32AbsScan d0) hi mem hp.2.1 = .fallback hi' mem' := by
+              simp only [execIndirectScanHi, hws, h]
+            have hEq := execIndirectScanHi_fallback_eq hFb
+            kCold hi' mem' hEq.1 hEq.2)
+      | none =>
+        execIndI32AbsScanHiCPS d0 hi mem hp.2.1
+          (fun exitOffU hi' mem' h =>
+            kOk exitOffU hi' mem' (by
+              rcases h with ⟨ex, h1, h2⟩
+              exact ⟨ex, h1, by
+                rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, hws, h2]⟩))
+          (fun hi' mem' h =>
+            have hFb : execIndirectScanHi (.i32AbsScan d0) hi mem hp.2.1 = .fallback hi' mem' := by
+              simp only [execIndirectScanHi, hws, h]
+            have hEq := execIndirectScanHi_fallback_eq hFb
+            kCold hi' mem' hEq.1 hEq.2)
+    | .i32AbsClear d0 =>
+      match he : d0.ext? with
+      | some e =>
+        execIndExtHiCPS e hi mem hp.2.1
+          (fun exitOffU hi' mem' h =>
+            kOk exitOffU hi' mem' (by
+              rcases h with ⟨ex, h1, h2⟩
+              exact ⟨ex, h1, by
+                rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, he, h2]⟩))
+          (fun hi' mem' h =>
+            have hFb : execIndirectScanHi (.i32AbsClear d0) hi mem hp.2.1 = .fallback hi' mem' := by
+              simp only [execIndirectScanHi, he, h]
+            have hEq := execIndirectScanHi_fallback_eq hFb
+            kCold hi' mem' hEq.1 hEq.2)
+      | none =>
+        execIndI32AbsClearHiCPS d0 hi mem hp.2.1
+          (fun exitOffU hi' mem' h =>
+            kOk exitOffU hi' mem' (by
+              rcases h with ⟨ex, h1, h2⟩
+              exact ⟨ex, h1, by
+                rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, he, h2]⟩))
+          (fun hi' mem' h =>
+            have hFb : execIndirectScanHi (.i32AbsClear d0) hi mem hp.2.1 = .fallback hi' mem' := by
+              simp only [execIndirectScanHi, he, h]
+            have hEq := execIndirectScanHi_fallback_eq hFb
+            kCold hi' mem' hEq.1 hEq.2)
+    | .u32U32Count d0 =>
+      match hwc : d0.watchCount? with
+      | some wc =>
+        execIndWatchCountHiCPS wc hi mem hp.2.1
+          (fun exitOffU hi' mem' h =>
+            kOk exitOffU hi' mem' (by
+              rcases h with ⟨ex, h1, h2⟩
+              exact ⟨ex, h1, by
+                rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, hwc, h2]⟩))
+          (fun hi' mem' h =>
+            have hFb : execIndirectScanHi (.u32U32Count d0) hi mem hp.2.1 = .fallback hi' mem' := by
+              simp only [execIndirectScanHi, hwc, h]
+            have hEq := execIndirectScanHi_fallback_eq hFb
+            kCold hi' mem' hEq.1 hEq.2)
+      | none =>
+        execIndU32U32CountHiCPS d0 hi mem hp.2.1
+          (fun exitOffU hi' mem' h =>
+            kOk exitOffU hi' mem' (by
+              rcases h with ⟨ex, h1, h2⟩
+              exact ⟨ex, h1, by
+                rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, hwc, h2]⟩))
+          (fun hi' mem' h =>
+            have hFb : execIndirectScanHi (.u32U32Count d0) hi mem hp.2.1 = .fallback hi' mem' := by
+              simp only [execIndirectScanHi, hwc, h]
+            have hEq := execIndirectScanHi_fallback_eq hFb
+            kCold hi' mem' hEq.1 hEq.2)
+    | .link32U8 _ =>
+      stepPackStdIndLinkK env w pcByte hi mem bank inv hOpEx k
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
 /-- Zero-alloc 6-arg CPS handler for `.leb128` (`opcode 130`, `subop = 3`). -/
@@ -437,17 +549,25 @@ private theorem stepPackStdOkK_goal
   let ent := env.stdKernels.uget kIdxU hk
   have hfn := stepPackStd_hfn inv hOpEx.2 hk
   let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
+  let kCold (hi' mem' : ByteArray) (h1 : hi' = hi) (h2 : mem' = mem) :
+      List UInt64 × ByteArray :=
+    stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k
+  let kOk (exitOffU : USize) (hi' mem' : ByteArray)
+      (hOk : ∃ ex, exitOffU = USize.ofNat ex ∧
+        execStdKernelHi ent.desc hi mem hp.2.1 = .ok ex hi' mem') :
+      List UInt64 × ByteArray :=
+    stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
+      exitOffU hi' mem' hOk k
   match hdesc : ent.desc with
   | .leb128 d =>
     execLeb128KernelHiCPS d hi mem hp.2.1
       (fun exitOffU hi' mem' h =>
-        stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-          exitOffU hi' mem' (by
-            rcases h with ⟨ex, h1, h2⟩
-            exact ⟨d.exitOff ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩) k)
+        kOk exitOffU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩
+          exact ⟨d.exitOff ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩))
       (fun hi' mem' h =>
         have hEq := execLeb128KernelHiLin_fallback_eq h
-        stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k)
+        kCold hi' mem' hEq.1 hEq.2)
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
 /-- Zero-alloc 6-arg CPS handler for `.mem` (`opcode 130`, `subop = 0`). -/
@@ -467,16 +587,24 @@ private theorem stepPackStdOkK_goal
   let ent := env.stdKernels.uget kIdxU hk
   have hfn := stepPackStd_hfn inv hOpEx.2 hk
   let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
+  let kCold (hi' mem' : ByteArray) (h1 : hi' = hi) (h2 : mem' = mem) :
+      List UInt64 × ByteArray :=
+    stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k
+  let kOk (exitOffU : USize) (hi' mem' : ByteArray)
+      (hOk : ∃ ex, exitOffU = USize.ofNat ex ∧
+        execStdKernelHi ent.desc hi mem hp.2.1 = .ok ex hi' mem') :
+      List UInt64 × ByteArray :=
+    stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
+      exitOffU hi' mem' hOk k
   match hdesc : ent.desc with
   | .mem d =>
     execMemKernelHiCPS d hi mem hp.2.1
       (fun hi' mem' h =>
-        stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-          (USize.ofNat d.exitOff) hi' mem'
-          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, h]⟩ k)
+        kOk (USize.ofNat d.exitOff) hi' mem'
+          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, h]⟩)
       (fun hi' mem' h =>
         have hEq := execMemKernelHi_fallback_eq h
-        stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k)
+        kCold hi' mem' hEq.1 hEq.2)
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
 /-- Zero-alloc 6-arg CPS handler for `.float64` (`opcode 130`, `subop = 8`, bit-exact IEEE 754).
@@ -534,15 +662,22 @@ Isolated from other subops so `CallBank` fields are only unpacked on `float64` c
   let ent := env.stdKernels.uget kIdxU hk
   have hfn := stepPackStd_hfn inv hOpEx.2 hk
   let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
+  let kCold (hi' mem' : ByteArray) (h1 : hi' = hi) (h2 : mem' = mem) :
+      List UInt64 × ByteArray :=
+    stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k
+  let kOk (exitOffU : USize) (hi' mem' : ByteArray)
+      (hOk : ∃ ex, exitOffU = USize.ofNat ex ∧
+        execStdKernelHi ent.desc hi mem hp.2.1 = .ok ex hi' mem') :
+      List UInt64 × ByteArray :=
+    stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
+      exitOffU hi' mem' hOk k
   match hdesc : ent.desc with
   | .addMul d =>
     execAddMulHiCPS d hi mem hp.2.1
       (fun hi' mem' h =>
-        stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-          (USize.ofNat d.exitOff) hi' mem'
-          ⟨d.exitOff, rfl, by rw [hdesc, execStdKernelHi_addMul_eq, h]⟩ k)
-      (fun hi' mem' h1 h2 _ =>
-        stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k)
+        kOk (USize.ofNat d.exitOff) hi' mem'
+          ⟨d.exitOff, rfl, by rw [hdesc, execStdKernelHi_addMul_eq, h]⟩)
+      (fun hi' mem' h1 h2 _ => kCold hi' mem' h1 h2)
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
 /-- Zero-alloc 6-arg CPS handler for `.sortShift`, `.limbAdd`, and `.memBit`. -/
@@ -562,43 +697,49 @@ Isolated from other subops so `CallBank` fields are only unpacked on `float64` c
   let ent := env.stdKernels.uget kIdxU hk
   have hfn := stepPackStd_hfn inv hOpEx.2 hk
   let fnEntry := (env.fns.uget ent.fnIdx.toUSize hfn).entry
+  let kCold (hi' mem' : ByteArray) (h1 : hi' = hi) (h2 : mem' = mem) :
+      List UInt64 × ByteArray :=
+    stepPackStdColdKEq env w pcByte hi' mem' bank h1 h2 inv hOpEx k
+  let kOk (exitOffU : USize) (hi' mem' : ByteArray)
+      (hOk : ∃ ex, exitOffU = USize.ofNat ex ∧
+        execStdKernelHi ent.desc hi mem hp.2.1 = .ok ex hi' mem') :
+      List UInt64 × ByteArray :=
+    stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
+      exitOffU hi' mem' hOk k
   match hdesc : ent.desc with
   | .sortShift d =>
     execSortShiftHiCPS d hi mem hp.2.1
       (fun hi' mem' h =>
-        stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-          (USize.ofNat d.exitOff) hi' mem'
-          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, h]⟩ k)
+        kOk (USize.ofNat d.exitOff) hi' mem'
+          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, h]⟩)
       (fun hi' mem' h =>
         have hEq := execSortShiftHi_fallback_eq h
-        stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k)
+        kCold hi' mem' hEq.1 hEq.2)
   | .limbAdd d =>
     if h64 : System.Platform.numBits == 64 then
       match hrun : execLimbAddHi d hi mem hp.2.1 with
       | .ok _ hi' mem' =>
-        stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-          (USize.ofNat d.exitOff) hi' mem'
-          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, h64, ↓reduceIte, hrun]⟩ k
+        kOk (USize.ofNat d.exitOff) hi' mem'
+          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, h64, ↓reduceIte, hrun]⟩
       | .fallback hi' mem' =>
         have hEq := execLimbAddHi_fallback_eq hrun
-        stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k
+        kCold hi' mem' hEq.1 hEq.2
     else stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
   | .memBit d =>
     match hrun : execMemBitKernelHi d hi mem hp.2.1 with
     | .ok ex hi' mem' =>
-      stepPackStdOkK env w pcByte hi mem bank inv hOpEx kIdxU hk rfl hfn fnEntry rfl
-        (USize.ofNat (d.targetOff ex)) hi' mem'
-        ⟨d.targetOff ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩ k
+      kOk (USize.ofNat (d.targetOff ex)) hi' mem'
+        ⟨d.targetOff ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩
     | .fallback hi' mem' =>
       have hEq := execMemBitKernelHi_fallback_eq hrun
-      stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k
+      kCold hi' mem' hEq.1 hEq.2
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
 /-- Zero-alloc 6-arg CPS dispatcher for `StdKernel` (`opcode 130`).
-Thin `< 1 KiB` tag switch sibling-tail-calling per-subop 6-arg CPS handlers (`stepPackStdScanK`,
-`stepPackStdIndScanK`, `stepPackStdIndLinkK`, `stepPackStdLeb128K`, `stepPackStdMemK`,
-`stepPackStdFloat64K`, `stepPackStdMiscK`, `stepPackStdColdK`) to keep every handler L1i-resident
-with zero prologue bloat (`O(1)` stack depth, `0` `BankOut`/`KernelLinOut` allocations). -/
+Zero-chase `pb1` byte switch sibling-tail-calling per-subop 6-arg CPS handlers (`stepPackStdMemK`,
+`stepPackStdScanK`, `stepPackStdLeb128K`, `stepPackStdIndScanK`, `stepPackStdFloat64K`,
+`stepPackStdAddMulK`, `stepPackStdMiscK`, `stepPackStdColdK`) with `0` `env.stdKernels` lookups
+in the router (`O(1)` stack depth, `0` `BankOut`/`KernelLinOut` allocations). -/
 @[expose, specialize, noinline] public def stepPackLimbStdK
     (env : PackEnv) (w : ByteArray) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (inv : PackLoopInv env w pcByte hi mem bank)
@@ -610,20 +751,15 @@ with zero prologue bloat (`O(1)` stack depth, `0` `BankOut`/`KernelLinOut` alloc
         ⟨env, w, pcByte, hi, mem, bank, inv⟩ →
       List UInt64 × ByteArray) : List UInt64 × ByteArray :=
   have hp := packLoopInv_props inv
-  let kIdxU := (pfn23 w pcByte hOpEx.1 hp.2.2.2.1).toUSize
-  have hk := stepPackStd_hk inv hOpEx.2
-  let ent := env.stdKernels.uget kIdxU hk
-  match ent.desc with
-  | .scan _ => stepPackStdScanK env w pcByte hi mem bank inv hOpEx k
-  | .indirectScan (.link32U8 _) =>
-    stepPackStdIndLinkK env w pcByte hi mem bank inv hOpEx k
-  | .indirectScan _ => stepPackStdIndScanK env w pcByte hi mem bank inv hOpEx k
-  | .leb128 _ => stepPackStdLeb128K env w pcByte hi mem bank inv hOpEx k
-  | .mem _ => stepPackStdMemK env w pcByte hi mem bank inv hOpEx k
-  | .addMul _ => stepPackStdAddMulK env w pcByte hi mem bank inv hOpEx k
-  | .float64 _ => stepPackStdFloat64K env w pcByte hi mem bank inv hOpEx k
-  | .sortShift _ | .limbAdd _ | .memBit _ =>
-    stepPackStdMiscK env w pcByte hi mem bank inv hOpEx k
+  match pb1 w pcByte hOpEx.1 hp.2.2.2.1 with
+  | 0 => stepPackStdMemK env w pcByte hi mem bank inv hOpEx k
+  | 2 => stepPackStdScanK env w pcByte hi mem bank inv hOpEx k
+  | 3 => stepPackStdLeb128K env w pcByte hi mem bank inv hOpEx k
+  | 6 => stepPackStdIndScanK env w pcByte hi mem bank inv hOpEx k
+  | 8 => stepPackStdFloat64K env w pcByte hi mem bank inv hOpEx k
+  | 9 => stepPackStdAddMulK env w pcByte hi mem bank inv hOpEx k
+  | 1 | 4 | 7 => stepPackStdMiscK env w pcByte hi mem bank inv hOpEx k
+  | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
 /-- Semantic specification of `stepPackLimbStdK` (covering all 9 stdlib kernel subops including
 bit-exact `.float64`, `<= std3`). -/
@@ -757,26 +893,145 @@ public theorem stepPackLimbStdK_spec
         · exact hColdK
       · exact hColdK
     · exact hColdK
-  have hIndSpec : ∀ (d : IndirectScanDesc)
-      (hdesc : (env.stdKernels.uget (pfn23 w pcByte hOpEx.1 hp.2.2.2.1).toUSize
-        (stepPackStd_hk inv hOpEx.2)).desc = .indirectScan d),
-      KPost (execIndirectScanHiCPS d hi mem hp.2.1
-        (fun exitOffU hi' mem' h =>
-          stepPackStdOkK env w pcByte hi mem bank inv hOpEx _ (stepPackStd_hk inv hOpEx.2)
-            rfl (stepPackStd_hfn inv hOpEx.2 (stepPackStd_hk inv hOpEx.2)) _ rfl exitOffU hi' mem'
-            (by rcases h with ⟨ex, h1, h2⟩
-                exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩) k)
-        (fun hi' mem' h =>
-          have hEq := execIndirectScanHi_fallback_eq h
-          stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k)) := by
-    intro d hdesc
-    rw [execIndirectScanHiCPS_eq]
-    exact (hDispNat (execIndirectScanHi d hi mem hp.2.1) _ _
-      (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
-        ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩))
-      (fun hi' mem' hrun =>
-        have hEq := execIndirectScanHi_fallback_eq hrun
-        hColdKEq hi' mem' hEq.1 hEq.2)).1
+  have hIndLinkSpec :
+      KPost (stepPackStdIndLinkK env w pcByte hi mem bank inv hOpEx k) := by
+    unfold stepPackStdIndLinkK; dsimp only
+    split
+    · next d hdesc =>
+      split
+      · next dl hdesc =>
+        change KPost (execIndirectScanHiCPS (.link32U8 dl) hi mem hp.2.1 _ _)
+        rw [execIndirectScanHiCPS_eq]
+        exact (hDispNat (execIndirectScanHi (.link32U8 dl) hi mem hp.2.1) _ _
+          (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+            ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩))
+          (fun hi' mem' hrun =>
+            have hFb := execIndirectScanHi_fallback_eq hrun
+            hColdKEq hi' mem' hFb.1 hFb.2)).1
+      · exact hColdK
+    · exact hColdK
+  have hIndScanSpec :
+      KPost (stepPackStdIndScanK env w pcByte hi mem bank inv hOpEx k) := by
+    unfold stepPackStdIndScanK; dsimp only
+    split
+    · next d hdesc =>
+      split
+      · next d0 hdesc =>
+        have hEq := execIndirectScanHiCPS_eq (.u32U8 d0) hi mem hp.2.1
+          (fun exitOffU hi' mem' h =>
+            stepPackStdOkK env w pcByte hi mem bank inv hOpEx _ (stepPackStd_hk inv hOpEx.2)
+              rfl (stepPackStd_hfn inv hOpEx.2 (stepPackStd_hk inv hOpEx.2)) _ rfl exitOffU hi' mem'
+              (by rcases h with ⟨ex, h1, h2⟩
+                  exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩) k)
+          (fun hi' mem' h =>
+            have hFb := execIndirectScanHi_fallback_eq (desc := .u32U8 d0) h
+            stepPackStdColdKEq env w pcByte hi' mem' bank hFb.1 hFb.2 inv hOpEx k)
+        dsimp only [execIndirectScanHiCPS, execIndirectScanHi] at hEq
+        rw [hEq]
+        exact (hDispNat (execIndU32U8Hi d0 hi mem hp.2.1) _ _
+          (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+            ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, hrun]⟩))
+          (fun hi' mem' hrun =>
+            have hFb := execIndirectScanHi_fallback_eq (desc := .u32U8 d0) hrun
+            hColdKEq hi' mem' hFb.1 hFb.2)).1
+      · next d0 hdesc =>
+        split
+        · next ws hws =>
+          rw [execIndWatchSkipHiCPS_eq]
+          exact (hDispNat (execIndWatchSkipHi ws hi mem hp.2.1) _ _
+            (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+              ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, hws, hrun]⟩))
+            (fun hi' mem' hrun =>
+              have hFb := execIndirectScanHi_fallback_eq (desc := .i32AbsScan d0) (hhi := hp.2.1)
+                (by simp only [execIndirectScanHi, hws, hrun])
+              hColdKEq hi' mem' hFb.1 hFb.2)).1
+        · next hws =>
+          have hEq := execIndirectScanHiCPS_eq (.i32AbsScan d0) hi mem hp.2.1
+            (fun exitOffU hi' mem' h =>
+              stepPackStdOkK env w pcByte hi mem bank inv hOpEx _ (stepPackStd_hk inv hOpEx.2)
+                rfl (stepPackStd_hfn inv hOpEx.2 (stepPackStd_hk inv hOpEx.2)) _ rfl
+                exitOffU hi' mem'
+                (by rcases h with ⟨ex, h1, h2⟩
+                    exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩) k)
+            (fun hi' mem' h =>
+              have hFb := execIndirectScanHi_fallback_eq (desc := .i32AbsScan d0) h
+              stepPackStdColdKEq env w pcByte hi' mem' bank hFb.1 hFb.2 inv hOpEx k)
+          dsimp only [execIndirectScanHiCPS] at hEq
+          split at hEq
+          · next h => rw [hws] at h; cases h
+          · rw [hEq]
+            exact (hDispNat (execIndirectScanHi (.i32AbsScan d0) hi mem hp.2.1) _ _
+              (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+                ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩))
+              (fun hi' mem' hrun =>
+                have hFb := execIndirectScanHi_fallback_eq hrun
+                hColdKEq hi' mem' hFb.1 hFb.2)).1
+      · next d0 hdesc =>
+        split
+        · next e he =>
+          rw [execIndExtHiCPS_eq]
+          exact (hDispNat (execIndExtHi e hi mem hp.2.1) _ _
+            (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+              ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, he, hrun]⟩))
+            (fun hi' mem' hrun =>
+              have hFb := execIndirectScanHi_fallback_eq (desc := .i32AbsClear d0) (hhi := hp.2.1)
+                (by simp only [execIndirectScanHi, he, hrun])
+              hColdKEq hi' mem' hFb.1 hFb.2)).1
+        · next he =>
+          have hEq := execIndirectScanHiCPS_eq (.i32AbsClear d0) hi mem hp.2.1
+            (fun exitOffU hi' mem' h =>
+              stepPackStdOkK env w pcByte hi mem bank inv hOpEx _ (stepPackStd_hk inv hOpEx.2)
+                rfl (stepPackStd_hfn inv hOpEx.2 (stepPackStd_hk inv hOpEx.2)) _ rfl
+                exitOffU hi' mem'
+                (by rcases h with ⟨ex, h1, h2⟩
+                    exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩) k)
+            (fun hi' mem' h =>
+              have hFb := execIndirectScanHi_fallback_eq (desc := .i32AbsClear d0) h
+              stepPackStdColdKEq env w pcByte hi' mem' bank hFb.1 hFb.2 inv hOpEx k)
+          dsimp only [execIndirectScanHiCPS] at hEq
+          split at hEq
+          · next h => rw [he] at h; cases h
+          · rw [hEq]
+            exact (hDispNat (execIndirectScanHi (.i32AbsClear d0) hi mem hp.2.1) _ _
+              (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+                ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩))
+              (fun hi' mem' hrun =>
+                have hFb := execIndirectScanHi_fallback_eq hrun
+                hColdKEq hi' mem' hFb.1 hFb.2)).1
+      · next d0 hdesc =>
+        split
+        · next wc hwc =>
+          rw [execIndWatchCountHiCPS_eq]
+          exact (hDispNat (execIndWatchCountHi wc hi mem hp.2.1) _ _
+            (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+              ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, execIndirectScanHi, hwc, hrun]⟩))
+            (fun hi' mem' hrun =>
+              have hFb := execIndirectScanHi_fallback_eq (desc := .u32U32Count d0) (hhi := hp.2.1)
+                (by simp only [execIndirectScanHi, hwc, hrun])
+              hColdKEq hi' mem' hFb.1 hFb.2)).1
+        · next hwc =>
+          have hEq := execIndirectScanHiCPS_eq (.u32U32Count d0) hi mem hp.2.1
+            (fun exitOffU hi' mem' h =>
+              stepPackStdOkK env w pcByte hi mem bank inv hOpEx _ (stepPackStd_hk inv hOpEx.2)
+                rfl (stepPackStd_hfn inv hOpEx.2 (stepPackStd_hk inv hOpEx.2)) _ rfl
+                exitOffU hi' mem'
+                (by rcases h with ⟨ex, h1, h2⟩
+                    exact ⟨ex, h1, by rw [hdesc]; simp only [execStdKernelHi, h2]⟩) k)
+            (fun hi' mem' h =>
+              have hFb := execIndirectScanHi_fallback_eq (desc := .u32U32Count d0) h
+              stepPackStdColdKEq env w pcByte hi' mem' bank hFb.1 hFb.2 inv hOpEx k)
+          dsimp only [execIndirectScanHiCPS] at hEq
+          split at hEq
+          · next h => rw [hwc] at h; cases h
+          · rw [hEq]
+            exact (hDispNat (execIndirectScanHi (.u32U32Count d0) hi mem hp.2.1) _ _
+              (fun ex hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+                ⟨ex, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩))
+              (fun hi' mem' hrun =>
+                have hFb := execIndirectScanHi_fallback_eq hrun
+                hColdKEq hi' mem' hFb.1 hFb.2)).1
+      · exact hIndLinkSpec
+    · exact hColdK
   have hMiscSpec :
       KPost (stepPackStdMiscK env w pcByte hi mem bank inv hOpEx k) := by
     unfold stepPackStdMiscK; dsimp only
@@ -811,7 +1066,19 @@ public theorem stepPackLimbStdK_spec
     · exact hColdK
   unfold stepPackLimbStdK; dsimp only
   split
-  · -- scan
+  · -- subop 0: mem
+    unfold stepPackStdMemK; dsimp only
+    split
+    · next d hdesc =>
+      rw [execMemKernelHiCPS_eq]
+      exact (hDispUnit (execMemKernelHi d hi mem hp.2.1) _ _
+        (fun hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
+          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩))
+        (fun hi' mem' hrun =>
+          have hEq := execMemKernelHi_fallback_eq hrun
+          hColdKEq hi' mem' hEq.1 hEq.2)).2
+    · exact hColdK
+  · -- subop 2: scan
     unfold stepPackStdScanK; dsimp only
     split
     · next d hdesc =>
@@ -826,18 +1093,7 @@ public theorem stepPackLimbStdK_spec
             hColdKEq hi' mem' hEq.1 hEq.2)).2
       · exact hColdK
     · exact hColdK
-  · -- indirectScan link32U8
-    unfold stepPackStdIndLinkK; dsimp only
-    split
-    · next dl hdesc => exact hIndSpec (.link32U8 dl) hdesc
-    · exact hColdK
-  · -- indirectScan non-link
-    unfold stepPackStdIndScanK; dsimp only
-    split
-    · exact hColdK
-    · next d _ hdesc => exact hIndSpec d hdesc
-    · exact hColdK
-  · -- leb128
+  · -- subop 3: leb128
     unfold stepPackStdLeb128K; dsimp only
     split
     · next d hdesc =>
@@ -849,19 +1105,11 @@ public theorem stepPackLimbStdK_spec
           have hEq := execLeb128KernelHiLin_fallback_eq hrun
           hColdKEq hi' mem' hEq.1 hEq.2)
     · exact hColdK
-  · -- mem
-    unfold stepPackStdMemK; dsimp only
-    split
-    · next d hdesc =>
-      rw [execMemKernelHiCPS_eq]
-      exact (hDispUnit (execMemKernelHi d hi mem hp.2.1) _ _
-        (fun hi' mem' hrun => pack_k_inr _ _ (hOkGoal _ _ rfl _ _ hi' mem'
-          ⟨d.exitOff, rfl, by rw [hdesc]; simp only [execStdKernelHi, hrun]⟩))
-        (fun hi' mem' hrun =>
-          have hEq := execMemKernelHi_fallback_eq hrun
-          hColdKEq hi' mem' hEq.1 hEq.2)).2
-    · exact hColdK
-  · -- addMul
+  · -- subop 6: indirectScan
+    exact hIndScanSpec
+  · -- subop 8: float64
+    exact hF64
+  · -- subop 9: addMul
     unfold stepPackStdAddMulK; dsimp only
     split
     · next d hdesc =>
@@ -871,14 +1119,14 @@ public theorem stepPackLimbStdK_spec
           ⟨d.exitOff, rfl, by rw [hdesc, execStdKernelHi_addMul_eq, hrun]⟩))
         (fun _ => hColdKEq hi mem rfl rfl)
     · exact hColdK
-  · -- float64
-    exact hF64
-  · -- sortShift
+  · -- subop 1: limbAdd
     exact hMiscSpec
-  · -- limbAdd
+  · -- subop 4: memBit
     exact hMiscSpec
-  · -- memBit
+  · -- subop 7: sortShift
     exact hMiscSpec
+  · -- wildcard
+    exact hColdK
 
 /-- Zero-alloc 6-arg CPS tail-call wrapper for `StdKernel` (`opcode 130`) accepting
 `pcNext = pcByte + 8` so `pcByte` stays dead across `runPackedLoop`'s flat dispatch switch. -/
