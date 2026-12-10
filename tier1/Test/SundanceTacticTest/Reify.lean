@@ -228,6 +228,123 @@ example (x : Int) (p : Prop) (f : Int → Int) (h : (x * 2 ≤ f (x * 3)) = p) (
     (h₂ : x * 2 ≤ f (x * 3)) : False := by
   sundance_reify; exact hp (h ▸ h₂)
 
+/-! ## BitVec -/
+
+-- `OfNat.ofNat`, `BitVec.ofNat`, `BitVec.zero`, `~~~ - &&& ||| ^^^`, `+ - * %`, `≤ >`, and
+-- `BitVec.ult/ule/slt/sle … = true/false` (`x.ule y = true` shares node `4` with `x ≤ y`).
+/--
+info: sorts=0 funs=0 roots=[7, 19, 26, 28]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bv 8)
+3: Node.atom (Srt.bv 8)
+4: Node.bvule 8 2 3
+5: Node.bvLit 8 0
+6: Node.bvult 8 5 2
+7: Node.and 4 6
+8: Node.bvnot 8 2
+9: Node.bvneg 8 3
+10: Node.bvand 8 8 9
+11: Node.bvxor 8 3 5
+12: Node.bvor 8 2 11
+13: Node.bvLit 8 2
+14: Node.bvmul 8 3 13
+15: Node.bvsub 8 2 14
+16: Node.bvLit 8 3
+17: Node.bvurem 8 15 16
+18: Node.bvadd 8 12 17
+19: Node.eq (Srt.bv 8) 10 18
+20: Node.bvult 8 2 3
+21: Node.bvslt 8 2 3
+22: Node.not 21
+23: Node.bvsle 8 2 3
+24: Node.and 22 23
+25: Node.and 4 24
+26: Node.and 20 25
+27: Node.eq (Srt.bv 8) 2 2
+28: Node.not 27
+-/
+#guard_msgs in
+example (x y : BitVec 8)
+    (_h₁ : x ≤ y ∧ x > 0)
+    (_h₂ : ~~~x &&& -y = (x ||| (y ^^^ BitVec.zero 8)) + (x - y * 2#8) % 3#8)
+    (_h₃ : x.ult y = true ∧ x.ule y = true ∧ x.slt y = false ∧ x.sle y = true) :
+    x = x := by
+  sundance_reify; rename_i hn; exact hn rfl
+
+-- Direct `BitVec.*` operators (`not/neg/and/or/xor/add/sub/mul/umod/shiftLeft/ushiftRight`).
+/--
+info: sorts=0 funs=0 roots=[17, 19]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bv 8)
+3: Node.bvnot 8 2
+4: Node.atom (Srt.bv 8)
+5: Node.bvneg 8 4
+6: Node.bvand 8 3 5
+7: Node.bvxor 8 2 4
+8: Node.bvor 8 6 7
+9: Node.bvmul 8 2 4
+10: Node.bvsub 8 4 9
+11: Node.bvurem 8 10 4
+12: Node.bvadd 8 2 11
+13: Node.bvLit 8 1
+14: Node.bvshl 8 12 13
+15: Node.bvLit 8 2
+16: Node.bvlshr 8 14 15
+17: Node.eq (Srt.bv 8) 8 16
+18: Node.eq (Srt.bv 8) 2 2
+19: Node.not 18
+-/
+#guard_msgs in
+example (x y : BitVec 8)
+    (_h : BitVec.or (BitVec.and (BitVec.not x) (BitVec.neg y)) (BitVec.xor x y) =
+      BitVec.ushiftRight (BitVec.shiftLeft
+        (BitVec.add x (BitVec.umod (BitVec.sub y (BitVec.mul x y)) y)) 1) 2) :
+    x = x := by
+  sundance_reify; rename_i hn; exact hn rfl
+
+-- `smtUDiv/smtSDiv/srem/smod`, `++` & `BitVec.append`, shifts (`<<<`, `>>>`, `sshiftRight'`,
+-- constant `Nat`, `.toNat`), `HDiv.hDiv` UF fallback (`Node.app 0`, NOT `Node.bvudiv`), and
+-- `BitVec 0` uninterpreted-sort fallback (`Srt.usort 0`, `sorts=1`).
+/--
+info: sorts=1 funs=1 roots=[10, 18, 24, 26]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bv 8)
+3: Node.atom (Srt.bv 8)
+4: Node.bvudiv 8 2 3
+5: Node.bvsdiv 8 2 3
+6: Node.bvconcat 8 8 4 5
+7: Node.bvsrem 8 2 3
+8: Node.bvsmod 8 2 3
+9: Node.bvconcat 8 8 7 8
+10: Node.eq (Srt.bv 16) 6 9
+11: Node.bvshl 8 2 3
+12: Node.bvLit 8 1
+13: Node.bvlshr 8 11 12
+14: Node.bvashr 8 2 3
+15: Node.bvLit 8 2
+16: Node.bvshl 8 14 15
+17: Node.bvashr 8 16 3
+18: Node.eq (Srt.bv 8) 13 17
+19: Node.bvLit 8 0
+20: Node.app 0 [2, 19]
+21: Node.eq (Srt.bv 8) 20 2
+22: Node.atom (Srt.usort 0)
+23: Node.eq (Srt.usort 0) 22 22
+24: Node.and 21 23
+25: Node.eq (Srt.bv 8) 2 2
+26: Node.not 25
+-/
+#guard_msgs in
+example (x y : BitVec 8) (z : BitVec 0)
+    (_h₁ : (x.smtUDiv y ++ x.smtSDiv y) = BitVec.append (x.srem y) (x.smod y))
+    (_h₂ : (x <<< y) >>> (1 : Nat) = (x.sshiftRight' y <<< (2 : Nat)).sshiftRight y.toNat)
+    (_h₃ : x / 0#8 = x ∧ z = z) :
+    x = x := by
+  sundance_reify; rename_i hn; exact hn rfl
+
 /-! ## Sharing
 
 `h_i : f^[i] x = f^[i+1] x` for `i < 200`: every `f^[i] x` is one node, so the DAG has

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Native.InterpVM
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 public import LeanQbe.T.Examples.Sundance.Src.Driver
 public import Lean.Data.Options
 import Std.Sync.Mutex
@@ -115,10 +116,34 @@ def parseBundle (o : ByteArray) : SolveResult :=
     | 0 => .unknown fl s!"solver returned UNKNOWN (flags: {flagsToString fl})"
     | v => .unknown fl s!"solver returned unexpected verdict {v}"
 
+/-- Forward `Driver.lean`'s internal `sundance_check_bytes` self-check gate to the unified
+384-function `CheckCoreExt` checker `cpc_check_sundance_core_bytes` (`0x0088` `subArt`). -/
+def sundanceCheckForwarder : Fn :=
+  let i64 := Ty.bits 64
+  { name := "sundance_check_bytes"
+    as := [i64, i64, i64, i64, i64, i64]
+    rs := [i64]
+    body := fun _ _ ⟨x0, x1, x2, x3, x4, x5, ()⟩ =>
+      .call "cpc_check_sundance_core_bytes" (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+        (Arg.var x0, Arg.var x1, Arg.var x2, Arg.var x3, Arg.var x4, Arg.var x5, ())
+        fun ⟨r, ()⟩ => .ret (Arg.var r, ()) }
+
+/-- Unified untrusted solver module linking `checkCoreExtMod` (384 functions, including `0x0088`
+`StepOp.subArt`) ahead of `sundanceSolverMod` (deduplicated by `Fn.name`, replacing legacy Phase-1
+`sundanceCheckNewFns` with `sundanceCheckForwarder`). -/
+def solverMod : Module :=
+  let base := LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia.checkCoreExtMod.fns ++
+    [sundanceCheckForwarder]
+  let dropList := base ++ LeanQbe.T.Examples.Sundance.Check.sundanceCheckNewFns
+  let dropNames : Std.HashSet String := dropList.foldl (fun s f => s.insert f.name) {}
+  let extra := LeanQbe.T.Examples.Sundance.Src.Driver.sundanceSolverMod.fns.filter fun f =>
+    !dropNames.contains f.name
+  { fns := base ++ extra, externs := [], exits := [] }
+
 /-- The solver module, flattened once per process (closed term: computed on first use and then
 shared). -/
 def solverFm : FlatModule :=
-  FlatModule.ofModule LeanQbe.T.Examples.Sundance.Src.Driver.sundanceSolverMod
+  FlatModule.ofModule solverMod
 
 /-- 6-argument driver ABI `(in, in_len, out, out_cap, work, work_cap)`; reads back `out`. -/
 def driverAbi (outCap workCap : Nat) : NativeAbi :=

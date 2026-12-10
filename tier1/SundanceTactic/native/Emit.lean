@@ -6,7 +6,7 @@ module
 
 meta import Lean
 meta import LeanQbe.T.PrintC
-meta import LeanQbe.T.Examples.Sundance.Src.Driver
+meta import SundanceTactic.Solve
 
 /-!
 # C99 emission of `sundanceSolverMod` for the native `sundance-solve` CLI
@@ -28,7 +28,7 @@ meta def numShards : Nat := 16
   let outDir := (← IO.getEnv "SUNDANCE_NATIVE_GEN").getD "build/gen"
   IO.FS.createDirAll outDir
   let t0 ← IO.monoMsNow
-  let fns := LeanQbe.T.Examples.Sundance.Src.Driver.sundanceSolverMod.fns
+  let fns := SundanceTactic.solverMod.fns
   let symMap ← IO.ofExcept (buildSymMap fns)
   let tasks := fns.map fun f => Task.spawn fun _ => ppFnWithTypes symMap f
   let mut shards : Array (Array String) := Array.replicate numShards #[]
