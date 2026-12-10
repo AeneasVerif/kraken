@@ -234,6 +234,7 @@ public import LeanQbe.T.LegalWfOpsLemmas1
 public import LeanQbe.T.LegalWpBaseLemmas
 public import LeanQbe.T.LegalWpBaseLemmas1
 public import LeanQbe.T.LegalWpBaseLemmas2
+public import LeanQbe.T.LegalWpSimd1Lemmas
 public import LeanQbe.T.LegalWpSimdLemmas
 public import LeanQbe.T.LegalWpSimdLemmas1
 public import LeanQbe.T.Licm
@@ -499,6 +500,7 @@ public import LeanQbe.T.RegaDefs
 public import LeanQbe.T.RegaFlat
 public import LeanQbe.T.RegaFlatLemmas
 public import LeanQbe.T.RegaLabClean
+public import LeanQbe.T.RegaLabNames
 public import LeanQbe.T.RegaLabelClean
 public import LeanQbe.T.RegaLemmas
 public import LeanQbe.T.RegaLemmas0

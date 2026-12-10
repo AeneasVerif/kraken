@@ -903,6 +903,57 @@ theorem x64FrameSpec_spec :
   callTable_spec {h} {_} {_} {_} {_} {_} {_} {_} hr hc hidx hmem hk := by
     cases hr
     exact x64CallTable_spec (h := h) (by simp [x64Scratch]) hc hidx hmem hk
+  preCallVzero_spec {vz} hvz := by
+    cases hvz
+    have hgetSet : ∀ (zm : RegZmms) (r vr : RegMm) (v : BitVec 512),
+        (zm.set512 r v).get512 vr = if vr = r then v else zm.get512 vr := by
+      intro zm r vr v; cases r <;> cases vr <;> rfl
+    have hfold : ∀ (rs : List RegMm) (zm : RegZmms),
+        (∀ vr, vr ∉ rs →
+          (rs.foldl (fun z r => z.set512 r (((z.get512 r).take 128).zeroExtend 512)) zm).get512 vr =
+            zm.get512 vr) ∧
+        (∀ vr, ((rs.foldl (fun z r =>
+          z.set512 r (((z.get512 r).take 128).zeroExtend 512)) zm).get512 vr).setWidth 128 =
+            (zm.get512 vr).setWidth 128) := by
+      intro rs
+      induction rs with
+      | nil => intro zm; exact ⟨fun _ _ => rfl, fun _ => rfl⟩
+      | cons r rest ih =>
+        intro zm
+        have ⟨ihKeep, ihLow⟩ := ih (zm.set512 r (((zm.get512 r).take 128).zeroExtend 512))
+        refine ⟨fun vr hnm => ?_, fun vr => ?_⟩
+        · simp only [List.mem_cons, not_or] at hnm
+          rw [List.foldl_cons, ihKeep vr hnm.2, hgetSet, ite_eq_right hnm.1]
+        · rw [List.foldl_cons, ihLow vr, hgetSet]
+          split
+          · subst vr
+            apply BitVec.eq_of_getLsbD_eq; intro i hi
+            simp [BitVec.take, BitVec.zeroExtend, hi, show i < 512 by omega]
+          · rfl
+    refine ⟨[.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,
+             .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14, .mm15], ?_⟩
+    intro h k s post hc hk
+    letI := h
+    have hwp : Program.wp x64VzeroUpper
+        (fun s' => ((∀ vr, (s'.zmms.get512 vr).setWidth 128 = (s.zmms.get512 vr).setWidth 128) ∧
+          s'.dmem = s.dmem) ∧
+          x64Mach.Frame x64CondReads s s' []
+            [.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,
+             .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14, .mm15] FlagMask.none)
+        (fun _ _ => False) s := by
+      dsimp only [x64VzeroUpper, x64VzeroUpperI, emitClean, List.map]
+      refine Program.wp.mono (Directive.FallsTo.wp
+        (Q := fun s' => s' = { s with zmms := s.zmms.zeroUpper }) ?_) ?_
+      · intro _ p next _ P hk1
+        dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+        exact hk1 { s with zmms := s.zmms.zeroUpper } rfl
+      · rintro s' rfl
+        have ⟨hkeepV, hlowV⟩ := hfold
+          [.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,
+           .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14, .mm15] s.zmms
+        exact ⟨⟨hlowV, rfl⟩, fun _ _ => rfl, hkeepV, fun _ _ => rfl⟩
+    exact Program.wp.eventually hwp hc (fun s' ⟨hq, hfr⟩ => hk s' hq hfr)
+      (fun _ _ hf => False.elim hf)
 
 @[expose] def x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads where
   toFramePreds := x64FramePreds
@@ -947,6 +998,10 @@ theorem x64TableSlot_noLab (f : Sym) (l : Sym) :
     Kraken.Directive.label l ∉ x64TableSlot f :=
   emitClean_noLab _ l
 
+theorem x64VzeroUpper_noLab (l : Sym) :
+    Kraken.Directive.label l ∉ x64VzeroUpper :=
+  emitClean_noLab _ l
+
 end NoLab
 
 /-! ## 6. `ParserChecks` (`Kraken.X64.Parser`) -/
@@ -978,6 +1033,7 @@ example : ⸨prog| call *%rax ⸩ = x64CallReg .rax := rfl
 example : ⸨prog| jmp *%rax ⸩ = x64JmpReg .rax := rfl
 example : ⸨prog| leaq tbl(%rip), %r10; leaq (%r10, %rax, 8), %r10; call *%r10 ⸩ =
     x64Frame.callTable "tbl" .rax := rfl
+example : ⸨prog| vzeroupper ⸩ = x64VzeroUpper := rfl
 
 end ParserChecks
 

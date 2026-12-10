@@ -1209,6 +1209,8 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
       simp [tupDstGprs, armScratch]) (fun _ hf => hf) (by simp)
   | ternlog _ _ | popcnt _ | blend _ _ _ | mkpair _ _ | unpair _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
     dsimp only [armOpIns] at hc; cases hc
@@ -1393,6 +1395,7 @@ public theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode 
     | cmp _ t _ hm =>
       cases t <;> cases hm <;> dsimp only [armOpIns] at hc <;> cases hc
     | ternlog _ _ | popcnt _ | blend _ _ _ | shufd _ _ | shufb _ | alignr _ _
+    | pcmpMask _ _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _ | perm128 _ _ | permd _ _
     | blendw _ _ | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _
     | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ =>
       dsimp only [armOpIns] at hc; cases hc

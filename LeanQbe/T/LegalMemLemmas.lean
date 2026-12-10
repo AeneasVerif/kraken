@@ -479,6 +479,16 @@ theorem Fn.legal_spec (target : LegalTarget) (fn : Fn)
       (legalPost target Q) (legalXPost target X) :=
   Func.legal_wp target fn.body hf hsupp Γ xs m Q X
 
+/-- `v256 → 2×v128` legalization semantic preservation under `LegalTarget.simd128`. -/
+theorem Legal.legal_v256_to_v128_spec {as rs : List Ty} (f : Func as rs)
+    (hf : f.Wf) (hsupp : f.supportsSource LegalTarget.simd128 = true)
+    (Γ : Env) (xs : Tup Val as) (m : Mem 64) (Q : Post rs) (X : XPost) :
+    Func.spec Γ f xs m Q X →
+    Func.spec (legalEnv LegalTarget.simd128 Γ) (f.legal LegalTarget.simd128)
+      (encodeTup LegalTarget.simd128 as xs) m
+      (legalPost LegalTarget.simd128 Q) (legalXPost LegalTarget.simd128 X) :=
+  Func.legal_spec LegalTarget.simd128 f hf hsupp Γ xs m Q X
+
 end LegalWp
 
 end LeanQbe.T

@@ -888,11 +888,7 @@ public theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs 
              (.smulw (target.widenWidth n)) rfl
              (isLegalOp_of_and2 (decide_eq_true hw) (decide_eq_true hwpos) rfl)
              sa sb (hsa.mono hExtb) hsb _ (hcont2 k hk))
-  | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _
-  | unpair _ _ | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2
-  | sha256msg1 | sha256msg2 | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _
-  | fneg _ | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _
-  | sitofp _ _ | fcvt _ _ | prefetch _ => exact absurd (by rfl) hpart
+  | _ => exact absurd (by rfl) hpart
 
 end LegalIsLegal
 

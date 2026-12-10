@@ -2082,6 +2082,8 @@ theorem x64Gpr_op_aluZero_spec {h : x64Mach.Host} {k : Nat} {sig : List Ty} {n :
   | gpr rd =>
     cases code
     all_goals first | exact none_ne_some (rfl : x64AluZeroOut n _ (.gpr rd) = none) hfl | skip
+    case vmovemask t =>
+      cases t <;> exact none_ne_some (rfl : x64AluZeroOut _ _ (.gpr rd) = none) hfl
     case neg =>
       have heq : true = eqNe := Option.some.inj hfl
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; have ha := trel1 hvs

@@ -69,16 +69,33 @@ def isFoldCmpCode (I : Isa) {sig ts : List Ty} : OpCode sig ts → Bool
   | .cmp _ (.bits n) .bool _ => I.supportsCmpMem (.bits n)
   | _ => false
 
+def isDirectSlotWidth : SlotWidth → Bool
+  | .w64 | .w128 | .w256 => true
+  | .w512 => false
+
 def firstOpVar {ts : List Ty} (op : Op VNat ts) : Option Nat × Bool :=
   let { sig := _, code, args } := op
   match code, args with
-  | .copy _, (.var a, ()) | .zext _ _, (.var a, ()) | .sext _ _, (.var a, ())
+  | .copy _, (.var a, ()) | .declassify _, (.var a, ())
+  | .zext _ _, (.var a, ()) | .sext _ _, (.var a, ())
   | .trunc _ _, (.var a, ()) | .bitcast _ _ _, (.var a, ()) => (some a, true)
+  | .shufd _ _, (.var a, ()) | .fneg _, (.var a, ())
+  | .fabs _, (.var a, ()) | .fsqrt _, (.var a, ()) => (some a, false)
   | .add _, (.var a, _, ()) | .sub _, (.var a, _, ()) | .mul _, (.var a, _, ())
   | .and _, (.var a, _, ()) | .or _, (.var a, _, ()) | .xor _, (.var a, _, ())
   | .shl _, (.var a, _, ()) | .lshr _, (.var a, _, ()) | .ashr _, (.var a, _, ())
   | .rotl _, (.var a, _, ()) | .rotr _, (.var a, _, ())
-  | .addc _, (.var a, _, _, ()) | .subb _, (.var a, _, _, ()) => (some a, false)
+  | .fadd _, (.var a, _, ()) | .fsub _, (.var a, _, ())
+  | .fmul _, (.var a, _, ()) | .fdiv _, (.var a, _, ())
+  | .shufb _, (.var a, _, ()) | .alignr _ _, (.var a, _, ())
+  | .blendw _ _, (.var a, _, ()) | .pcmpMask _ _, (.var a, _, ())
+  | .insertLane _ _ _, (.var a, _, ()) | .perm128 _ _, (.var a, _, ())
+  | .permd _ _, (.var a, _, ())
+  | .sha256msg1, (.var a, _, ()) | .sha256msg2, (.var a, _, ())
+  | .addc _, (.var a, _, _, ()) | .subb _, (.var a, _, _, ())
+  | .ternlog _ _, (.var a, _, _, ()) | .ffma _, (.var a, _, _, ())
+  | .sha256rnds2, (.var a, _, _, ())
+  | .blend _ _ _, (_, .var a, _, ()) => (some a, false)
   | _, _ => (none, false)
 
 /-- Affinity candidates `(srcVar, weightFactor)` for `op`'s primary output `d0`, giving priority
@@ -88,16 +105,32 @@ def opAffVars {ts : List Ty} (op : Op VNat ts) (la : List Nat) : List (Nat × Na
   let addDead {t : Ty} (a : Arg VNat t) (w : Nat) (acc : List (Nat × Nat)) :=
     match a with | .var x => if !natMem x la then (x, w) :: acc else acc | .imm _ => acc
   match code, args with
-  | .copy _, (.var a, ()) | .zext _ _, (.var a, ()) | .sext _ _, (.var a, ())
+  | .copy _, (.var a, ()) | .declassify _, (.var a, ())
+  | .zext _ _, (.var a, ()) | .sext _ _, (.var a, ())
   | .trunc _ _, (.var a, ()) | .bitcast _ _ _, (.var a, ()) =>
     if !natMem a la then [(a, 12)] else [(a, 6)]
-  | .neg _, (a, ()) | .not _, (a, ()) | .bswap _, (a, ()) => addDead a 8 []
+  | .neg _, (a, ()) | .not _, (a, ()) | .bswap _, (a, ())
+  | .fneg _, (a, ()) | .fabs _, (a, ()) | .fsqrt _, (a, ())
+  | .shufd _ _, (a, ()) =>
+    addDead a 8 []
   | .add _, (a, b, ()) | .mul _, (a, b, ()) | .and _, (a, b, ())
-  | .or _, (a, b, ()) | .xor _, (a, b, ()) => addDead a 8 (addDead b 6 [])
+  | .or _, (a, b, ()) | .xor _, (a, b, ())
+  | .fadd _, (a, b, ()) | .fmul _, (a, b, ()) =>
+    addDead a 8 (addDead b 6 [])
+  | .pcmpMask co _, (a, b, ()) =>
+    if co == .eq || co == .ne then addDead a 8 (addDead b 6 []) else addDead a 8 []
   | .sub _, (a, _, ()) | .shl _, (a, _, ()) | .lshr _, (a, _, ())
-  | .ashr _, (a, _, ()) | .rotl _, (a, _, ()) | .rotr _, (a, _, ()) => addDead a 8 []
+  | .ashr _, (a, _, ()) | .rotl _, (a, _, ()) | .rotr _, (a, _, ())
+  | .fsub _, (a, _, ()) | .fdiv _, (a, _, ())
+  | .shufb _, (a, _, ()) | .alignr _ _, (a, _, ()) | .blendw _ _, (a, _, ())
+  | .insertLane _ _ _, (a, _, ()) | .perm128 _ _, (a, _, ()) | .permd _ _, (a, _, ())
+  | .sha256msg1, (a, _, ()) | .sha256msg2, (a, _, ()) =>
+    addDead a 8 []
   | .addc _, (a, b, _, ()) => addDead a 8 (addDead b 6 [])
-  | .subb _, (a, _, _, ()) => addDead a 8 []
+  | .subb _, (a, _, _, ()) | .sha256rnds2, (a, _, _, ()) => addDead a 8 []
+  | .ternlog _ _, (a, b, c, ()) | .ffma _, (a, b, c, ()) =>
+    addDead a 8 (addDead b 6 (addDead c 6 []))
+  | .blend _ _ _, (_, a, b, ()) => addDead a 8 (addDead b 6 [])
   | .select _, (_, a, b, ()) => addDead a 6 (addDead b 6 [])
   | _, _ => []
 
@@ -318,6 +351,7 @@ structure Pend where
   gSt : List (Nat × Nat × Nat) := []
   gDf : List (Nat × Nat × Nat) := []
   vSt : List (Nat × Nat × SlotWidth × Nat) := []
+  vDf : List (Nat × Nat × SlotWidth × Nat) := []
   gRg : List (Nat × Nat × Nat) := []
   vRg : List (Nat × Nat × Nat) := []
 
@@ -424,16 +458,26 @@ private def flushDf {I : Isa} (c : Ctx I) (p : Nat × Nat × Nat → Bool) (mvs 
     ((uniq.reverse.map fun (_, s, r) => .st s (c.gReg.getD r I.frame.sp)) ++ mvs,
      df.filter fun e => !fl.any (srEq e))
 
+private def flushVDf {I : Isa} (c : Ctx I) (p : Nat × Nat × SlotWidth × Nat → Bool)
+    (mvs : List I.Move) (vdf : List (Nat × Nat × SlotWidth × Nat)) :
+    List I.Move × List (Nat × Nat × SlotWidth × Nat) :=
+  match vdf.filter p with
+  | [] => (mvs, vdf)
+  | fl =>
+    let swvEq (a b : Nat × Nat × SlotWidth × Nat) :=
+      Nat.beq a.2.1 b.2.1 && slotWidthEq a.2.2.1 b.2.2.1 && Nat.beq a.2.2.2 b.2.2.2
+    let uniq := fl.foldl (fun acc e => if acc.any (swvEq e) then acc else e :: acc) []
+    ((uniq.reverse.filterMap fun (_, s, w, v) => (c.vReg.find? v).map (.vst w s)) ++ mvs,
+     vdf.filter fun e => !fl.any (swvEq e))
+
 /-- `PreStep` moves + updated straight-line spilled-operand register caches `(gCache', vCache')`
-+ deferred slot-home stores. Elides `.st`/`.vst` for pending values that die at this instruction
-and are not clobbered by arrival moves or split reloads, reusing cached regs for spilled
-operands. With `cfg.sink`, a live slot-home GPR store stays deferred (`Pend.gDf`) for as long
-as its register survives in `gCache'`; otherwise it is emitted here. -/
++ deferred slot-home stores (`gDf'`, `vDf'`). -/
 def buildPre {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : List Nat)
     (ipLive liveAfter ops : List Nat) (pd : Pend) (extra : List I.Move)
     (extraWG extraWV : List Nat) (gCache vCache : List (Nat × Nat))
     (noLoadOps : List Nat := []) (evAfter : List Nat := []) :
-    List I.Move × List (Nat × Nat) × List (Nat × Nat) × List (Nat × Nat × Nat) :=
+    List I.Move × List (Nat × Nat) × List (Nat × Nat) ×
+      List (Nat × Nat × Nat) × List (Nat × Nat × SlotWidth × Nat) :=
   let gOf (r : Nat) := c.gReg.getD r I.frame.sp
   let wG := pd.gRg.map fun (_, d, _) => d
   let wV := pd.vRg.map fun (_, d, _) => d
@@ -448,7 +492,14 @@ def buildPre {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : List Na
     cand.filter fun (x, _, r) => natMem x ipLive && natMem r clobG
   let inCache (gc : List (Nat × Nat)) (e : Nat × Nat × Nat) : Bool :=
     gc.any fun (y, r') => Nat.beq y e.1 && Nat.beq r' e.2.2
-  let keepVSt := pd.vSt.filter fun (x, _, _, v) => natMem x liveAfter || natMem v clobV
+  let candV :=
+    if c.cfg.sink then (pd.vSt.filter fun (x, _, _, _) => isSlotHome x) ++ pd.vDf else []
+  let pdV := if c.cfg.sink then pd.vSt.filter fun (x, _, _, _) => !isSlotHome x else pd.vSt
+  let candVDf := candV.filter fun (x, _, _, v) => natMem x liveAfter && !natMem v clobV
+  let keepVSt := (pdV.filter fun (x, _, _, v) => natMem x liveAfter || natMem v clobV) ++
+    candV.filter fun (x, _, _, v) => natMem x ipLive && natMem v clobV
+  let inVCache (vc : List (Nat × Nat)) (e : Nat × Nat × SlotWidth × Nat) : Bool :=
+    vc.any fun (y, v') => Nat.beq y e.1 && Nat.beq v' e.2.2.2
   let gStMvs : List I.Move := keepGSt.map fun (_, s, r) => .st s (gOf r)
   let vStMvs : List I.Move :=
     keepVSt.filterMap fun (_, s, w, v) => (c.vReg.find? v).map (.vst w s)
@@ -472,8 +523,9 @@ def buildPre {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : List Na
     else vc) vCache0
   let needOps := ops.filter (!natMem · noLoadOps)
   if !(needOps.any isSlotHome) then
-    let (mvs, kept) := flushDf c (!inCache gCache1 ·) baseMvs candDf
-    (mvs, gCache1, vCache1, kept)
+    let (mvs1, keptG) := flushDf c (!inCache gCache1 ·) baseMvs candDf
+    let (mvs, keptV) := flushVDf c (!inVCache vCache1 ·) mvs1 candVDf
+    (mvs, gCache1, vCache1, keptG, keptV)
   else
     let ipNotEv := if evAfter.isEmpty then ipLive else ipLive.filter (!natMem · evAfter)
     let initGB := gprHomes home ipNotEv ++
@@ -487,7 +539,8 @@ def buildPre {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : List Na
           if vc.any (fun (y, _) => Nat.beq y x) then (gb, vb, gc, vc, mvs)
           else
             let cachedV := vc.map Prod.snd
-            match (freshRegAvoid c.vAlloc vb cachedV).bind fun v => (c.vReg.find? v).map (v, ·) with
+            match (freshRegAvoid c.vAlloc vb cachedV (candVDf.map (·.2.2.2))).bind fun v =>
+                (c.vReg.find? v).map (v, ·) with
             | some (v, vr) =>
               let vc1 := (x, v) :: vc.filter fun (_, v') => !Nat.beq v' v
               (gb, v :: vb, gc, vc1, .vld w vr s :: mvs)
@@ -508,8 +561,9 @@ def buildPre {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : List Na
               (r :: gb, vb, gc1, vc, .ld (gOf r) s :: mvs)
             | none => (gb, vb, gc, vc, mvs)
       | _ => (gb, vb, gc, vc, mvs)) (initGB, initVB, gCache1, vCache1, [])
-    let (mvs, kept) := flushDf c (!inCache gc' ·) (baseMvs ++ ldRev.reverse) candDf
-    (mvs, gc', vc', kept)
+    let (mvs1, keptG) := flushDf c (!inCache gc' ·) (baseMvs ++ ldRev.reverse) candDf
+    let (mvs, keptV) := flushVDf c (!inVCache vc' ·) mvs1 candVDf
+    (mvs, gc', vc', keptG, keptV)
 
 def allocDefs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     (bk : Trie (Nat × SlotWidth × Bool)) (usedCs : List Nat) (defs la : List Nat)
@@ -601,7 +655,7 @@ def pickPlocs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Trie B
     | _ => (bk.find? x).map fun (s, w, _) => (s, w.slots)
   let initSb := liveL.filterMap slotRange ++ ps.filterMap fun p =>
     if slotOk.getD p false then match home.getD p .none with
-      | .slot s .w64 => some (s, 1) | _ => none
+      | .slot s w => if isDirectSlotWidth w then some (s, w.slots) else none | _ => none
     else none
   let (locsRev, idsRev, _, _, _, cs') := ps.foldl (fun (ls, ids, gb, vb, sb, cs) p =>
     let pickSlot (w : SlotWidth) :=
@@ -616,24 +670,29 @@ def pickPlocs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Trie B
       | none => match c.csIds.find? (fun r => !natMem r gb && !natMem r cs) with
         | some r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, sb, cs ++ [r])
         | none => pickSlot .w64
+    let pickVec :=
+      match (freshReg c.vAlloc vb).bind fun v => (c.vReg.find? v).map (v, ·) with
+      | some (v, vr) => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, sb, cs)
+      | none => pickSlot (c.banks.getD p .gpr).slotWidth
     match home.getD p .none with
     | .flag cc => (.flag cc :: ls, none :: ids, gb, vb, sb, cs)
     | .gpr r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, sb, cs)
     | .vec v => match c.vReg.find? v with
       | some vr => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, sb, cs)
       | none => pickSlot (c.banks.getD p .gpr).slotWidth
-    | .slot s .w64 =>
-      if slotOk.getD p false then (.slot s .w64 :: ls, none :: ids, gb, vb, sb, cs)
+    | .slot s w =>
+      if (c.banks.getD p .gpr).isVec then
+        if isDirectSlotWidth w && slotOk.getD p false then
+          (.slot s w :: ls, none :: ids, gb, vb, sb, cs)
+        else pickVec
+      else if slotWidthEq w .w64 && slotOk.getD p false then
+        (.slot s .w64 :: ls, none :: ids, gb, vb, sb, cs)
       else
         let hr := (c.hintT.find? p).bind fun (rh, _) =>
           if (Nat.ble (rh + 1) c.nGpr || natMem rh cs) && !natMem rh gb then some rh else none
         pickGpr hr
     | _ =>
-      if (c.banks.getD p .gpr).isVec then
-        match (freshReg c.vAlloc vb).bind fun v => (c.vReg.find? v).map (v, ·) with
-        | some (v, vr) => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, sb, cs)
-        | none => pickSlot (c.banks.getD p .gpr).slotWidth
-      else pickGpr none)
+      if (c.banks.getD p .gpr).isVec then pickVec else pickGpr none)
     ([], [], inRegs ++ gprHomes home liveL ++ gprHomes home ps,
       vecHomes home liveL ++ vecHomes home ps, initSb, usedCs)
   (locsRev.reverse, idsRev.reverse, cs')
@@ -661,32 +720,36 @@ Identity/coalesced slot args emit zero moves; GPR/cached args emit `.st s r`; im
 other-slot args materialize through one free non-scratch GPR. -/
 def jumpSlotMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Trie Bool)
     (usedCs : List Nat) (lv : List Nat) (j : Nat) {ts : List Ty} (args : Tup (Arg VNat) ts)
-    (gCache : List (Nat × Nat)) (bk : Trie (Nat × SlotWidth × Bool) := .empty) :
+    (gCache : List (Nat × Nat)) (bk : Trie (Nat × SlotWidth × Bool) := .empty)
+    (vCache : List (Nat × Nat) := []) :
     List I.Move :=
   let ps := c.bparams.getD j []
   let sas := tupSymArgs I args
   let gOf (r : Nat) := c.gReg.getD r I.frame.sp
   let busy := gprHomes home lv ++ gCache.map Prod.snd
+  let vBusy := vecHomes home lv ++ vCache.map Prod.snd
   let cands := c.gAlloc ++ usedCs
   let tmp? := freshReg cands busy
+  let vTmp? := (freshReg c.vAlloc vBusy).bind (c.vReg.find? ·)
   let readSlots := (sas.zip ps).foldl (fun (acc : List (Nat × Nat)) (sao, p) =>
     match sao with
     | some (.var x) =>
       let isSelfSlot := slotOk.getD p false &&
         match home.getD p .none, home.getD x .none with
-        | .slot s .w64, .slot s' .w64 => Nat.beq s s'
+        | .slot s w, .slot s' w' => isDirectSlotWidth w && Nat.beq s s' && slotWidthEq w w'
         | _, _ => false
-      let inGprOrCache := (match home.getD x .none with | .gpr _ => true | _ => false) ||
-        gCache.any fun (y, _) => Nat.beq y x
-      if !isSelfSlot && !inGprOrCache then
+      let inRegOrCache :=
+        (match home.getD x .none with | .gpr _ | .vec _ => true | _ => false) ||
+        gCache.any (fun (y, _) => Nat.beq y x) || vCache.any (fun (y, _) => Nat.beq y x)
+      if !isSelfSlot && !inRegOrCache then
         let sr? := match home.getD x .none with
           | .slot s w => some (s, w.slots)
           | _ => (bk.find? x).map fun (s, w, _) => (s, w.slots)
         match sr? with | some r => r :: acc | none => acc
       else acc
     | _ => acc) []
-  let slotBlocked (s : Nat) : Bool :=
-    readSlots.any fun (sx, kx) => rangesOverlap s 1 sx kx
+  let slotBlocked (s k : Nat) : Bool :=
+    readSlots.any fun (sx, kx) => rangesOverlap s k sx kx
   let emitImm (mvs : List I.Move) (immRegs : List (BitVec 64 × Nat))
       (s : Nat) (k64 : BitVec 64) : List I.Move × List (BitVec 64 × Nat) :=
     if c.cfg.immMoviDedup then
@@ -706,8 +769,32 @@ def jumpSlotMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Tr
   let (directSts, otherMvs, _) := (sas.zip ps).foldl (fun (dsts, mvs, immRegs) (sao, p) =>
     if !slotOk.getD p false then (dsts, mvs, immRegs)
     else match home.getD p .none with
-      | .slot s .w64 =>
-        if slotBlocked s then (dsts, mvs, immRegs)
+      | .slot s w =>
+        if (c.banks.getD p .gpr).isVec then
+          if !isDirectSlotWidth w || slotBlocked s w.slots then (dsts, mvs, immRegs)
+          else match sao with
+          | some (.var x) =>
+            match home.getD x .none with
+            | .slot s' w' =>
+              if Nat.beq s s' && slotWidthEq w w' then (dsts, mvs, immRegs)
+              else match (vCache.find? fun (y, _) => Nat.beq y x).bind (c.vReg.find? ·.2) with
+                | some vr => (dsts ++ [.vst w s vr], mvs, immRegs)
+                | none => match vTmp? with
+                  | some vt => (dsts, mvs ++ [.vld w' vt s', .vst w s vt], immRegs)
+                  | none => (dsts, mvs, immRegs)
+            | .vec vx => match c.vReg.find? vx with
+              | some vr => (dsts ++ [.vst w s vr], mvs, immRegs)
+              | none => (dsts, mvs, immRegs)
+            | _ => (dsts, mvs, immRegs)
+          | some (.immVec _ c512) =>
+            match vTmp? with
+            | some vt =>
+              if (I.vec.vmovi w vt c512).isSome then
+                (dsts, mvs ++ [.vmovi w vt c512, .vst w s vt], immRegs)
+              else (dsts, mvs, immRegs)
+            | none => (dsts, mvs, immRegs)
+          | _ => (dsts, mvs, immRegs)
+        else if !slotWidthEq w .w64 || slotBlocked s 1 then (dsts, mvs, immRegs)
         else match sao with
         | some (.var x) =>
           match home.getD x .none with
@@ -818,7 +905,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let (rlWG, rlWV) := splitReloadRegs home rl
     let defs := (List.range ts.length).map (nv0 + ·)
     let laAfter := eraseMany defs k.lv
-    let (mvs0, gC1, vC1, df1) := buildPre c home st.usedCs lv laAfter ops pd
+    let (mvs0, gC1, vC1, df1, vDf1) := buildPre c home st.usedCs lv laAfter ops pd
       (splitMoves c home bk false rl) rlWG rlWV gC vC [] evAfter
     let zextShare? : Option (Nat × Option Nat) :=
       (c.zextElide.find? ip).bind fun zx =>
@@ -851,21 +938,22 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
             let gS := if natMem nv0 k.lv then [(nv0, sy, rx)] else []
             (gS, df1, gC1.filter fun (x, _) => natMem x k.lv)
       let vC2 := vC1.filter fun (x, _) => natMem x k.lv
-      emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', gDf := df2 }
+      emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', gDf := df2, vDf := vDf1 }
         evAfter sv gC2 vC2
         { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs0 st.pre,
                   variant := var' }
     | none =>
       let noLoad := (slotOpNoLoad c home r0 lv laAfter pd rl gC ip nv0 op
         (c.regionReused.getD ip [])).filter (!natMem · (c.regionReused.getD ip []))
-      let (mvs0, gC1, vC1, df1) :=
-        if noLoad.isEmpty then (mvs0, gC1, vC1, df1)
+      let (mvs0, gC1, vC1, df1, vDf1) :=
+        if noLoad.isEmpty then (mvs0, gC1, vC1, df1, vDf1)
         else buildPre c home st.usedCs lv laAfter ops pd
           (splitMoves c home bk false rl) rlWG rlWV gC vC noLoad evAfter
       let prefVar := if (c.distinctOps.find? ip).isSome then none else prefOpVarSkip op k.lv noLoad
       let (dest, gSt', vSt', wG, wV) := allocDefs c home bk st.usedCs defs k.lv
         prefVar gC1 (vC1.map Prod.snd) st.dest evAfter (df1.map (·.2.2))
-      let (mvs, df2) := flushDf c (natMem ·.2.2 wG) mvs0 df1
+      let (mvs1, df2) := flushDf c (natMem ·.2.2 wG) mvs0 df1
+      let (mvs, vDf2) := flushVDf c (natMem ·.2.2.2 wV) mvs1 vDf1
       let var' := match r0, r1, st.variant.find? ip, dest.find? nv0 with
         | some a0, some a1, none, some (.gpr rd) =>
           let ra? := (opImmSrcVar op).bind fun a =>
@@ -880,7 +968,8 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       let gC2 := gC1.filter fun (x, r) => natMem x k.lv && !natMem r wG
       let vC2 := vC1.filter fun (x, v) => natMem x k.lv && !natMem v wV
       let sv' := union sv (defs.filter (isEagerBk bk))
-      emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', vSt := vSt', gDf := df2 }
+      emitAlloc c home bk slotOk clrAt r0 r1 minSlot k
+        { gSt := gSt', vSt := vSt', gDf := df2, vDf := vDf2 }
         evAfter sv' gC2 vC2
         { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs st.pre,
                   variant := var' }
@@ -890,15 +979,17 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let evAfter := eraseMany rl ev
     let (rlWG, rlWV) := splitReloadRegs home rl
     let laAfter := erase x k.lv
-    let (mvs0, gC1, vC1, df1) := buildPre c home st.usedCs lv laAfter ops pd
+    let (mvs0, gC1, vC1, df1, vDf1) := buildPre c home st.usedCs lv laAfter ops pd
       (splitMoves c home bk false rl) rlWG rlWV gC vC [] evAfter
     let (dest, gSt', vSt', wG, wV) := allocDefs c home bk st.usedCs [x] k.lv none
       gC1 (vC1.map Prod.snd) st.dest evAfter (df1.map (·.2.2))
-    let (mvs, df2) := flushDf c (natMem ·.2.2 wG) mvs0 df1
+    let (mvs1, df2) := flushDf c (natMem ·.2.2 wG) mvs0 df1
+    let (mvs, vDf2) := flushVDf c (natMem ·.2.2.2 wV) mvs1 vDf1
     let gC2 := gC1.filter fun (y, r) => natMem y k.lv && !natMem r wG
     let vC2 := vC1.filter fun (y, v) => natMem y k.lv && !natMem v wV
     let sv' := if isEagerBk bk x then union sv [x] else sv
-    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', vSt := vSt', gDf := df2 }
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k
+      { gSt := gSt', vSt := vSt', gDf := df2, vDf := vDf2 }
       evAfter sv' gC2 vC2
       { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .store lv ip _ v a k, pd, ev, sv, gC, vC, st =>
@@ -906,9 +997,9 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let rl := ops.filter (natMem · ev)
     let evAfter := eraseMany rl ev
     let (rlWG, rlWV) := splitReloadRegs home rl
-    let (mvs, gC1, vC1, df1) := buildPre c home st.usedCs lv k.lv ops pd
+    let (mvs, gC1, vC1, df1, vDf1) := buildPre c home st.usedCs lv k.lv ops pd
       (splitMoves c home bk false rl) rlWG rlWV gC vC [] evAfter
-    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1 } evAfter sv
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1, vDf := vDf1 } evAfter sv
       (gC1.filter fun (y, _) => natMem y k.lv) (vC1.filter fun (y, _) => natMem y k.lv)
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .call lv ip nv0 _ _ bs _ k, pd, ev, sv, gC, vC, st =>
@@ -922,9 +1013,10 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       | _ => false
     let la := laAfter.filter fun x => (bk.find? x).isSome && isCallClob x
     let sav := la.filter fun x => !natMem x ev && !natMem x sv
-    let (mvs0, gC1, _, df1) := buildPre c home st.usedCs lv laAfter [] pd
+    let (mvs0, gC1, _, df1, vDf1) := buildPre c home st.usedCs lv laAfter [] pd
       (splitMoves c home bk true sav) [] [] gC vC
-    let (mvs, _) := flushDf c (fun _ => true) mvs0 df1
+    let (mvs1, _) := flushDf c (fun _ => true) mvs0 df1
+    let (mvs, _) := flushVDf c (fun _ => true) mvs1 vDf1
     let arr := match I.assignRets bs with
       | some locs => abiIdList c.allGpr c.allVec locs | none => []
     let sv' := union (union sv sav) (defs.filter (isEagerBk bk))
@@ -943,9 +1035,10 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       | .slot _ .w64 =>
         if (I.gpr.jnzMem (.baseDisp I.frame.sp 0) false "").isSome then [cx] else []
       | _ => []
-    let (mvs0, gC1, vC1, df1) := buildPre c home st.usedCs lv laAfter [cx] pd
+    let (mvs0, gC1, vC1, df1, vDf1) := buildPre c home st.usedCs lv laAfter [cx] pd
       (splitMoves c home bk false rl) rlWG rlWV gC vC noLoad ev'
-    let (mvs, df2) := flushDf c (fun d => !sinkOk c ip t e d.1) mvs0 df1
+    let (mvs1, df2) := flushDf c (fun d => !sinkOk c ip t e d.1) mvs0 df1
+    let (mvs, vDf2) := flushVDf c (fun d => !sinkOk c ip t e d.1) mvs1 vDf1
     -- Arm-scoped eviction: `x` leaves its register on arm entry (stored unless already saved).
     let armEvict (key : Nat) (a : Tree) : List Nat × List (Nat × Nat × Nat) :=
       let xs := (c.armEvAt.getD key []).filter fun x => natMem x a.lv && !natMem x ev'
@@ -957,17 +1050,19 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let (xsE, stE) := armEvict (2 * ip) e
     let (xsT, stT) := armEvict (2 * ip + 1) t
     let st1 := emitAlloc c home bk slotOk clrAt r0 r1 minSlot e
-      { gDf := df2.filter fun (y, _, _) => natMem y e.lv, gSt := stE } (union ev' xsE)
+      { gDf := df2.filter fun (y, _, _) => natMem y e.lv,
+        vDf := vDf2.filter fun (y, _, _, _) => natMem y e.lv, gSt := stE } (union ev' xsE)
       (union sv xsE)
       (gC1.filter fun (y, _) => natMem y e.lv) (vC1.filter fun (y, _) => natMem y e.lv)
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
     emitAlloc c home bk slotOk clrAt r0 r1 minSlot t
-      { gDf := df2.filter fun (y, _, _) => natMem y t.lv, gSt := stT } (union ev' xsT)
+      { gDf := df2.filter fun (y, _, _) => natMem y t.lv,
+        vDf := vDf2.filter fun (y, _, _, _) => natMem y t.lv, gSt := stT } (union ev' xsT)
       (union sv xsT)
       (gC1.filter fun (y, _) => natMem y t.lv) (vC1.filter fun (y, _) => natMem y t.lv) st1
   | .skip lv ip k, pd, ev, sv, gC, vC, st =>
-    let (mvs, gC1, vC1, df1) := buildPre c home st.usedCs lv k.lv [] pd [] [] [] gC vC
-    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1 } ev sv gC1 vC1
+    let (mvs, gC1, vC1, df1, vDf1) := buildPre c home st.usedCs lv k.lv [] pd [] [] [] gC vC
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1, vDf := vDf1 } ev sv gC1 vC1
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .jump lv ip j _ args, pd, ev, sv, gC, vC, st =>
     let evJ := c.evIn.getD j []
@@ -986,13 +1081,14 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let needSlotSt := (as.zip ps).filterMap fun (ao, p) =>
       if !slotOk.getD p false then none
       else match ao, home.getD p .none with
-        | some x, .slot s .w64 =>
+        | some x, .slot s w =>
           match home.getD x .none with
-          | .slot s' .w64 => if Nat.beq s s' then some x else none
+          | .slot s' w' =>
+            if isDirectSlotWidth w && Nat.beq s s' && slotWidthEq w w' then some x else none
           | _ => none
         | _, _ => none
     let laAfter := union lvJ needSlotSt
-    let (mvs1, gC1, _, df1) := buildPre c home st.usedCs lv laAfter [] pd
+    let (mvs1, gC1, vC1, df1, vDf1) := buildPre c home st.usedCs lv laAfter [] pd
       extraMvs rlWG rlWV gC vC [] evAfter
     -- A deferred store survives the jump iff the target takes the variable in a register and
     -- no slot-direct argument move can steal that register as its temporary.
@@ -1002,8 +1098,9 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let keep (d : Nat × Nat × Nat) : Bool :=
       tmpSafe && !natMem d.1 needSlotSt &&
         rin.any fun (y, _, inS) => Nat.beq y d.1 && !inS
-    let (mvs0, _) := flushDf c (fun d => !keep d) mvs1 df1
-    let smvs := jumpSlotMoves c home slotOk st.usedCs lvNotEv j args gC1 bk
+    let (mvs2, _) := flushDf c (fun d => !keep d) mvs1 df1
+    let (mvs0, _) := flushVDf c (fun _ => true) mvs2 vDf1
+    let smvs := jumpSlotMoves c home slotOk st.usedCs lvNotEv j args gC1 bk vC1
     let cin := if c.opt then gC1.foldl (fun a (y, r) =>
         match home.getD y .none with
         | .slot _ .w64 =>
@@ -1032,7 +1129,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       pre := recordPre ip (clrAt.getD ip false) (mvs0 ++ smvs) st.pre,
       cin := cin, evArr := evArr, latchArr := latchArr }
   | .ret lv ip _ _, pd, _, _, gC, vC, st | .exit lv ip _ _ _, pd, _, _, gC, vC, st =>
-    let (mvs, _, _, _) := buildPre c home st.usedCs lv [] [] pd [] [] [] gC vC
+    let (mvs, _, _, _, _) := buildPre c home st.usedCs lv [] [] pd [] [] [] gC vC
     { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .stop _, _, _, _, _, _, st => st
   | .group _ bs k, pd, ev, sv, gC, vC, st =>
@@ -1391,12 +1488,14 @@ def scanSlotPlocBad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       | .slot s w => some (s, w.slots) | _ => none
     (ps.zip (List.range ps.length)).foldl (fun b (p, idx) =>
       match home.getD p .none with
-      | .slot s .w64 =>
-        let paramConf := (paramSlots.zip (List.range paramSlots.length)).any fun (so, idx') =>
-          !Nat.beq idx idx' && match so with
-            | some (s', k') => rangesOverlap s 1 s' k' | none => false
-        let liveConf := liveSlots.any fun (s', k') => rangesOverlap s 1 s' k'
-        if paramConf || liveConf then b.insert p true else b
+      | .slot s w =>
+        if !isDirectSlotWidth w then b
+        else
+          let paramConf := (paramSlots.zip (List.range paramSlots.length)).any fun (so, idx') =>
+            !Nat.beq idx idx' && match so with
+              | some (s', k') => rangesOverlap s w.slots s' k' | none => false
+          let liveConf := liveSlots.any fun (s', k') => rangesOverlap s w.slots s' k'
+          if paramConf || liveConf then b.insert p true else b
       | _ => b) bad
   | _ => bad
 

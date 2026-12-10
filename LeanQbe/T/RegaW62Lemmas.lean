@@ -189,6 +189,7 @@ public theorem tryArgPref_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : 
       (∀ v, pa = .vec v → v ∉ T.vec.vecScratch) ∧ T.mach.PArgHolds s t pa a₁.val := by
   cases hrel with
   | var hm =>
+    rename_i v0 x
     cases t with
     | bool =>
       rcases orElse_eq_some h with h | h
@@ -199,9 +200,30 @@ public theorem tryArgPref_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : 
     | bits _ =>
       obtain ⟨r, hk, hr, hg⟩ := tryGpr_ok hA h
       exact ⟨.gpr r, hk, by simpa [PArg.gprs] using hr, by simp, hg _ _ hm⟩
-    | pair _ _ =>
-      obtain ⟨v, hk, hv, hg⟩ := tryVec_ok hA h
-      exact ⟨.vec v, hk, by simp [PArg.gprs], by rintro _ ⟨⟩; exact hv, (hg _ _ hm).2⟩
+    | pair ta tb =>
+      dsimp only [tryArgPref] at h
+      rcases orElse_eq_some h with h | h
+      · obtain ⟨v, hk, hv, hg⟩ := tryVec_ok hA h
+        exact ⟨.vec v, hk, by simp [PArg.gprs], by rintro _ ⟨⟩; exact hv, (hg _ _ hm).2⟩
+      · cases hdx : st.defs.find? x with
+        | none => simp [hdx] at h
+        | some df =>
+          rw [hdx] at h
+          cases df with
+          | vecConst w c =>
+            cases hwt : vecWidth? T.toIsa (.pair ta tb) with
+            | none => simp [hwt] at h
+            | some wt =>
+              rw [hwt] at h; dsimp only at h
+              split at h <;> try (simp at h; done)
+              obtain ⟨v, hk, hv, hg⟩ := tryVec_ok hA h
+              have hdef := hA.defs x (.vecConst w c) hdx (.pair ta tb) v0 hm
+              have hg2 : (T.mach.getVec s v).setWidth w.bits =
+                  ((toBits (.pair ta tb) v0).setWidth 512).setWidth w.bits := by
+                rw [hdef.2]; exact hg.2
+              exact ⟨.vec v, hk, by simp [PArg.gprs], by rintro _ ⟨⟩; exact hv,
+                immVec_vecHolds hdef.1 hg2⟩
+          | _ => simp at h
     | float _ => cases h
   | imm c =>
     have imm : k (.imm c) = some res → ∃ pa, k pa = some res ∧

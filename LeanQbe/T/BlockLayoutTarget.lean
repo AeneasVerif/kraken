@@ -609,6 +609,10 @@ private theorem layoutFrameSpec (S : LayoutHostSpec T ops) :
     have hrel_true := hl.hrel _ (List.mem_of_getElem? hget_c)
     rw [hnot_rel] at hrel_true
     cases hrel_true
+  preCallVzero_spec hvz :=
+    let ⟨vClob, hft⟩ := T.frameSpec.spec.preCallVzero_spec hvz
+    ⟨vClob, fun {_ _ _ _} =>
+      S.lift_fallsTo (S.labelClean.preCallVzero _ hvz) (fun _ _ _ => hft)⟩
 
 @[reducible] private def layoutFrameTarget (S : LayoutHostSpec T ops) :
     FrameTarget (layoutMach T ops S.padDir) T.frame T.gpr.condReads where

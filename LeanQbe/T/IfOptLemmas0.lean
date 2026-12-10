@@ -38,7 +38,9 @@ theorem OpCode.wp_isSafeOp_iff {sig rs : List Ty} (code : OpCode sig rs)
   | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | select _
   | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | addc _ | subb _ | umulw _ | smulw _
   | mkpair _ _ | unpair _ _ | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
-  | sha256rnds2 | sha256msg1 | sha256msg2 =>
+  | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _ =>
     exact ⟨_, fun _ => Iff.rfl⟩
   | cmp _ _ _ h =>
     subst h; exact ⟨_, fun _ => Iff.rfl⟩

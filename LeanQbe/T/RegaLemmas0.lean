@@ -292,6 +292,8 @@ def DefOk (G : VCtx) (x : Nat) : DefFact → Prop
     ∃ va : BitVec w, ⟨.bits w, va, a⟩ ∈ G ∧ v = va * c.setWidth w
   | .ofBoolVar w b => 0 < w ∧ w ≤ 64 ∧ ∀ v : BitVec w, ⟨.bits w, v, x⟩ ∈ G →
     ∃ vb : Bool, ⟨.bool, vb, b⟩ ∈ G ∧ v = BitVec.ofNat w vb.toNat
+  | .vecConst w c => ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G →
+    t.size ≤ w.bits ∧ (toBits t v).setWidth 512 = c
 
 theorem scope_lt {nv x : Nat} (h : symArgScopeOk nv (.var x) = true) : x < nv := by
   simp only [symArgScopeOk, Nat.ble_eq] at h; omega
@@ -358,6 +360,8 @@ theorem DefOk.grow {G G' : VCtx} {nv x : Nat} {d : DefFact} (hG : ∀ p ∈ G', 
   | ofBoolVar w b =>
     refine ⟨h.1, h.2.1, fun v hv => ?_⟩
     obtain ⟨vb, h1, h2⟩ := h.2.2 v (hm _ _ hv); exact ⟨vb, hsub _ h1, h2⟩
+  | vecConst _ _ =>
+    intro t v hv; exact h t v (hm _ _ hv)
 
 theorem orElse_eq_some {α : Type} {a b : Option α} {r : α} (h : (a <|> b) = some r) :
     a = some r ∨ b = some r := by
@@ -427,7 +431,7 @@ private theorem defOk_addVarImm {G : VCtx} {nv x : Nat} {vx c : BitVec 64}
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
     | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _
     | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ | mulVarImm _ _ _
-    | ofBoolVar _ _ =>
+    | ofBoolVar _ _ | vecConst _ _ =>
       refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_,
         ⟨vx + c, List.mem_cons_self⟩⟩
       cases mem_cons_top hlt hv
@@ -809,7 +813,7 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
               | addrSum _ _ _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
               | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _
               | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _
-              | negVar _ _ | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ =>
+              | negVar _ _ | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ =>
                 cases hd; intro v hv; simp only [Tup.zip, Tup.levels] at hv
                 cases mem_cons_top hlt hv
                 exact ⟨_, List.mem_cons_of_mem _ hm, by simp⟩
@@ -917,7 +921,7 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _
           | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _
-          | mulVarImm _ _ _ | ofBoolVar _ _ =>
+          | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ =>
             dsimp only [DefFact.isAddr] at hd; cases hd
             refine ⟨fun t v hv => by
               simp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv; rfl,
@@ -1228,6 +1232,113 @@ theorem recordDefC_elide_ok {G : VCtx} {nv : Nat} {cse : Bool} {defs : Trie DefF
       DefOk (Tup.zip rvs (Tup.levels rs nv) ++ G) nv df :=
   let ⟨_, hok, hd'⟩ := recordDefC_ok_app hdefs hd
   recordDef_elide_ok hok hrel hlt hwp hd'
+
+theorem recordDefVec_elide_ok {I : Isa} {G : VCtx} {nv : Nat} {sig rs : List Ty}
+    {code : OpCode sig rs} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
+    (hrel : TRel (ArgRel G) args₁ args) (hlt : ∀ p ∈ G, p.2.2 < nv) {P : Tup Val rs → Prop}
+    (hwp : code.wp (vals args₁) P) {w : SlotWidth} {c512 : BitVec 512}
+    (hd : recordDefVec I code args = some (w, c512)) :
+    ∃ (a b : Ty) (_h : rs = [.pair a b]) (rvs : Tup Val rs),
+      vecWidth? I (.pair a b) = some w ∧ P rvs ∧
+      DefOk (Tup.zip rvs (Tup.levels rs nv) ++ G) nv (.vecConst w c512) := by
+  have vwLe : ∀ {a b : Ty} {sw : SlotWidth},
+      vecWidth? I (.pair a b) = some sw → (Ty.pair a b).size ≤ sw.bits := by
+    intro a b sw hw
+    dsimp only [vecWidth?] at hw
+    cases hsw : I.vec.vecSlotWidth (.pair a b) with
+    | none => rw [hsw] at hw; cases hw
+    | some sw0 =>
+      rw [hsw] at hw; dsimp only at hw
+      split at hw
+      · cases hw; exact Nat.le_of_ble_eq_true ‹_›
+      · cases hw
+  cases code with
+  | copy t | declassify t =>
+    cases t with
+    | pair a b =>
+      rcases args with ⟨a0, ⟨⟩⟩
+      cases a0 with
+      | var _ => simp [recordDefVec] at hd
+      | imm c =>
+        rcases hrel with _ | ⟨h1, -⟩; cases h1
+        dsimp only [recordDefVec] at hd
+        obtain ⟨w', hw, heq⟩ := Option.map_eq_some_iff.mp hd
+        rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
+        dsimp only [OpCode.wp, vals, Arg.val] at hwp
+        refine ⟨a, b, rfl, (c, ()), hw, hwp, fun t' v' hm => ?_⟩
+        simp only [Tup.zip, Tup.levels, List.cons_append, List.nil_append] at hm
+        cases mem_cons_top hlt hm
+        exact ⟨vwLe hw, rfl⟩
+    | _ => simp [recordDefVec] at hd
+  | splat s t =>
+    cases t with
+    | pair a b =>
+      rcases args with ⟨a0, ⟨⟩⟩
+      cases a0 with
+      | var _ => simp [recordDefVec] at hd
+      | imm cs =>
+        rcases hrel with _ | ⟨h1, -⟩; cases h1
+        dsimp only [recordDefVec] at hd
+        obtain ⟨w', hw, heq⟩ := Option.map_eq_some_iff.mp hd
+        rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
+        dsimp only [OpCode.wp, vals, Arg.val] at hwp
+        refine ⟨a, b, rfl, (evalSplat s (.pair a b) cs, ()), hw, hwp, fun t' v' hm => ?_⟩
+        simp only [Tup.zip, Tup.levels, List.cons_append, List.nil_append] at hm
+        cases mem_cons_top hlt hm
+        exact ⟨vwLe hw, rfl⟩
+    | _ => simp [recordDefVec] at hd
+  | _ => simp [recordDefVec] at hd
+
+private theorem trel_abiHolds_vzero {T : Target} {s s' : T.mach.MData}
+    (hkg : ∀ r, T.mach.getGpr s' r = T.mach.getGpr s r)
+    (hlow : ∀ vr, (T.mach.getVec s' vr).setWidth 128 = (T.mach.getVec s vr).setWidth 128) :
+    ∀ {ts : List Ty} {locs : Tup (AbiReg T.Reg T.VReg) ts} {xs : Tup Val ts},
+      abiVecs128Ok ts = true → TRel (T.mach.AbiHolds s) locs xs →
+      TRel (T.mach.AbiHolds s') locs xs
+  | [], (), (), _, .nil => .nil
+  | t :: _, (loc, _), (_, _), h128, .cons h1 hr => by
+    simp only [abiVecs128Ok, List.all_cons, Bool.and_eq_true, Nat.ble_eq] at h128
+    refine .cons ?_ (trel_abiHolds_vzero hkg hlow h128.2 hr)
+    cases loc with
+    | gpr r => dsimp only [Machine.AbiHolds] at h1 ⊢; rwa [hkg r]
+    | vec vr =>
+      dsimp only [Machine.AbiHolds, VecHolds] at h1 ⊢
+      refine ⟨h1.1, ?_⟩
+      have hsw : ∀ bv : BitVec 512, bv.setWidth t.size = (bv.setWidth 128).setWidth t.size := by
+        intro bv; apply BitVec.eq_of_getLsbD_eq; intro i hi
+        simp [hi, show (i : Nat) < 128 by omega]
+      rw [hsw (T.mach.getVec s' vr), hlow vr, ← hsw (T.mach.getVec s vr), h1.2]
+
+/-- Conditional `vzeroupper` preserves all GPRs, memory, and `≤ 128`-bit ABI register holdings. -/
+theorem vzero_abi_ok {T : Target} {host : T.mach.Host} {usesYmm : Bool} {ts : List Ty}
+    {locs : Tup (AbiReg T.Reg T.VReg) ts} {xs : Tup Val ts} {k : Nat} {s : T.mach.MData}
+    {post : T.mach.State → Prop}
+    (hc : (T.frame.preCallVzero (usesYmm && abiVecs128Ok ts)).IsInfixAt (T.mach.prog host) k)
+    (hab : TRel (T.mach.AbiHolds s) locs xs)
+    (kont : ∀ s', TRel (T.mach.AbiHolds s') locs xs →
+      (∀ r, T.mach.getGpr s' r = T.mach.getGpr s r) → T.mach.mem s' = T.mach.mem s →
+      T.mach.Run host (k + (T.frame.preCallVzero (usesYmm && abiVecs128Ok ts)).length) s' post) :
+    T.mach.Run host k s post := by
+  cases hdo : usesYmm && abiVecs128Ok ts with
+  | false =>
+    have h0 := kont s hab (fun _ => rfl) rfl
+    simpa only [hdo, FrameIsa.preCallVzero, Bool.false_eq_true, ↓reduceIte,
+      List.length_nil, Nat.add_zero] using h0
+  | true =>
+    have h128 : abiVecs128Ok ts = true := (Bool.and_eq_true _ _).mp hdo |>.2
+    cases hvz : T.frame.preCallVzero? with
+    | none =>
+      have h0 := kont s hab (fun _ => rfl) rfl
+      simpa only [hdo, FrameIsa.preCallVzero, hvz, ↓reduceIte, Option.getD_none,
+        List.length_nil, Nat.add_zero] using h0
+    | some vz =>
+      have hc' : vz.IsInfixAt (T.mach.prog host) k := by
+        simpa only [hdo, FrameIsa.preCallVzero, hvz, ↓reduceIte, Option.getD_some] using hc
+      obtain ⟨vClob, hft⟩ := T.frameSpec.spec.preCallVzero_spec hvz
+      refine hft hc' fun s' ⟨hlow, hmem⟩ hfr => ?_
+      have hrun := kont s' (trel_abiHolds_vzero (fun r => hfr.1 r List.not_mem_nil) hlow h128 hab)
+        (fun r => hfr.1 r List.not_mem_nil) hmem
+      simpa only [hdo, FrameIsa.preCallVzero, hvz, ↓reduceIte, Option.getD_some] using hrun
 
 end Rega
 end LeanQbe.T

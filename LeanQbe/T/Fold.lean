@@ -357,6 +357,13 @@ def OpCode.eval? :
     some (ofBits v4i32 (Sha256.msg1 (toBits v4i32 w0123) (toBits v4i32 w4)), ())
   | _, _, .sha256msg2, (sums, w, ()) =>
     some (ofBits v4i32 (Sha256.msg2 (toBits v4i32 sums) (toBits v4i32 w)), ())
+  | _, _, .pcmpMask o t, (a, b, ()) => some (evalPcmpMask o t a b, ())
+  | _, _, .vmovemask t, (a, ()) => some (evalVmovemask t a, ())
+  | _, _, .splat s v, (a, ()) => some (evalSplat s v a, ())
+  | _, _, .insertLane v e i, (a, b, ()) => some (evalInsertLane v e i a b, ())
+  | _, _, .extractLane v e i, (a, ()) => some (evalExtractLane v e i a, ())
+  | _, _, .perm128 t imm, (a, b, ()) => some (evalPerm128 t imm a b, ())
+  | _, _, .permd idxTy t, (idx, src, ()) => some (evalPermd idxTy t idx src, ())
   | _, _, .fadd t, (a, b, ()) =>
     (evalFloat2 Float.Model.UnpackedFloat.add t a b).map (·, ())
   | _, _, .fsub t, (a, b, ()) =>

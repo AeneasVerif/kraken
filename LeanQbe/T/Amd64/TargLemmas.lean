@@ -88,6 +88,7 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   canonAbi := x64CanonAbi_noLab
   call := x64Call_noLab
   callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
+  preCallVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
   postPair_label_mem := x64LayoutDirs_label_mem_or_syn

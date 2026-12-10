@@ -119,6 +119,13 @@ def OpCode.evalDet : {sig ts : List Ty} → OpCode sig ts → Tup Val sig → Tu
     (ofBits v4i32 (Sha256.msg1 (toBits v4i32 w0123) (toBits v4i32 w4)), ())
   | _, _, .sha256msg2, (sums, w, ()) =>
     (ofBits v4i32 (Sha256.msg2 (toBits v4i32 sums) (toBits v4i32 w)), ())
+  | _, _, .pcmpMask o t, (a, b, ()) => (evalPcmpMask o t a b, ())
+  | _, _, .vmovemask t, (a, ()) => (evalVmovemask t a, ())
+  | _, _, .splat s v, (a, ()) => (evalSplat s v a, ())
+  | _, _, .insertLane v e i, (a, b, ()) => (evalInsertLane v e i a b, ())
+  | _, _, .extractLane v e i, (a, ()) => (evalExtractLane v e i a, ())
+  | _, _, .perm128 t imm, (a, b, ()) => (evalPerm128 t imm a b, ())
+  | _, _, .permd idxTy t, (idx, src, ()) => (evalPermd idxTy t idx src, ())
   | _, _, .fneg t, (a, ()) =>
     (liftFloatUnary (fun {n} x => x ^^^ (1#n <<< (n - 1))) t a, ())
   | _, _, .fabs t, (a, ()) =>
@@ -988,13 +995,15 @@ theorem OpCode.wp_evalDet_of_isDeterministic {sig ts : List Ty}
   | fptoui _ _ | fptosi _ _ =>
     cases hdet
   | copy _ | declassify _ | neg _ | not _ | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _
-    | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | unpair _ _ | bitcast _ _ _ | shufd _ _
+    | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | unpair _ _ | bitcast _ _ _
+    | shufd _ _ | vmovemask _ | splat _ _ | extractLane _ _ _
     | fneg _ | fabs _ | uitofp _ _ | sitofp _ _ | prefetch _ =>
     rcases args with ⟨_, ⟨⟩⟩
     exact ⟨rfl, hw⟩
   | add _ | sub _ | mul _ | and _ | or _ | xor _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _
     | umulw _ | smulw _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
-    | mkpair _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256msg1 | sha256msg2 =>
+    | mkpair _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256msg1 | sha256msg2
+    | pcmpMask _ _ | insertLane _ _ _ | perm128 _ _ | permd _ _ =>
     rcases args with ⟨_, _, ⟨⟩⟩
     exact ⟨rfl, hw⟩
   | cmp _ _ _ h | fcmp _ _ _ h =>
@@ -2479,19 +2488,6 @@ theorem denote_collapseTFlat (V : Ty → Type) (L : List Ty → Type) {rs : List
   have hsh := TFlatShiftKit.denote_shiftTFlat V L
     (collapseTFlat pre.length mid.length tf) pre mid post ls
   simpa [shiftTFlat_collapseTFlat pre.length mid.length tf hno] using hsh.symm
-
-theorem argEq_eq {t : Ty} {a b : Arg K t} (h : argEq a b = true) : a = b := by
-  cases a with
-  | var i => cases b with | var j => exact congrArg Arg.var (eq_of_beq h) | imm _ => nomatch h
-  | imm x =>
-    cases b with | var _ => nomatch h | imm y => exact congrArg Arg.imm (toBits_inj (eq_of_beq h))
-
-theorem castListTy_self_eq {L : List Ty → Type} (ts : List Ty) (l : L ts) :
-    castListTy ts ts l = some l := by
-  dsimp only [castListTy]
-  cases h : listTyDecEq ts ts with
-  | isFalse hne => exact absurd rfl hne
-  | isTrue heq => have h' : heq = rfl := rfl; rw [h']
 
 end LeanQbe.T.CT
 end

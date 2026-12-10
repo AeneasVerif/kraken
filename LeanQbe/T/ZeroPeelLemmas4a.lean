@@ -151,6 +151,10 @@ public theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs
   | _, _, .uitofp _ _, htot, _, _, _ | _, _, .sitofp _ _, htot, _, _, _
   | _, _, .fcvt _ _, htot, _, _, _ | _, _, .prefetch _, htot, _, _, _
   | _, _, .urem0 _, htot, _, _, _ | _, _, .srem0 _, htot, _, _, _
+  | _, _, .pcmpMask _ _, htot, _, _, _ | _, _, .vmovemask _, htot, _, _, _
+  | _, _, .splat _ _, htot, _, _, _ | _, _, .insertLane _ _ _, htot, _, _, _
+  | _, _, .extractLane _ _ _, htot, _, _, _ | _, _, .perm128 _ _, htot, _, _, _
+  | _, _, .permd _ _, htot, _, _, _
   | _, _, .declassify _, htot, _, _, _ => by cases htot
 
 public theorem totalPure_let_wp_step

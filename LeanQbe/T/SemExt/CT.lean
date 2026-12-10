@@ -61,7 +61,10 @@ def OpCode.isDoitSafe {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
   | .copy t | .and t | .or t | .xor t | .not t | .ternlog t _ | .bswap t | .select t
   | .blend t _ _ => !t.hasFloat
   | .bitcast t u _ | .mkpair t u | .unpair t u => !t.hasFloat && !u.hasFloat
-  | .shufd t _ | .shufb t | .alignr t _ | .blendw t _ => !t.hasFloat
+  | .shufd t _ | .shufb t | .alignr t _ | .blendw t _
+  | .pcmpMask _ t | .vmovemask t | .perm128 t _ => !t.hasFloat
+  | .splat s v | .insertLane v s _ | .extractLane v s _
+  | .permd s v => !s.hasFloat && !v.hasFloat
   | .fshl _ | .fshr _ | .clz _ | .cls _ | .rbit _ | .ctz _ | .popcnt _
   | .zext _ _ | .sext _ _ | .trunc _ _ | .ofBool _ | .addc _ | .subb _ | .umulw _ | .smulw _
   | .sha256rnds2 | .sha256msg1 | .sha256msg2 | .prefetch _ | .declassify _ => true

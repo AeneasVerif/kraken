@@ -1215,6 +1215,135 @@ private theorem opScr_bswap_case {h : x64Mach.Host} {k : Nat}
           have hn32 : n = 32 := x64ZeroExtOp_bswap_eq hze
           exact hzv (by simp [hn32]) hn32, hm, hfr⟩) rfl
 
+private def bitcntOpCode (bk : BitcntKind) (n : Nat) : OpCode [.bits n] [.bits n] :=
+  match bk with | .clz => .clz n | .cls => .cls n | .ctz => .ctz n | .popcnt => .popcnt n
+
+private theorem opScr_bitcnt_case {h : x64Mach.Host} {k : Nat}
+    {scr : List (Reg64 × BitVec 64)} (bk : BitcntKind) (n : Nat) {sig rs : List Ty}
+    (hsig : sig = [.bits n]) (hrs : rs = [.bits n])
+    {code : OpCode sig rs} (hcode : code = hsig ▸ hrs ▸ bitcntOpCode bk n)
+    {pas : Tup (PArg Reg64 RegMm CondCode) sig} {dsts : Tup (PDst Reg64 RegMm CondCode) rs}
+    {vh : VariantHint} {c : List Directive} {clob : FlagMask} {scrOut : List (Reg64 × BitVec 64)}
+    {vs : Tup Val sig} {P : Tup Val rs → Prop} {s : MachineData} {post : MachineState → Prop}
+    (hc0 : x64OpScr scr code pas dsts vh = some (c, clob, scrOut))
+    (hargs : ∀ r ∈ tupArgGprs pas, r ∉ x64Scratch)
+    (hdst : ∀ r ∈ tupDstGprs dsts, r ∉ x64Scratch)
+    (hscr : ScrOk x64Mach x64Scratch scr s)
+    (hvs : TRel (x64Mach.PArgHolds s) pas vs) (hwp : code.wp vs P) :
+    x64Mach.FallsTo x64Gpr.condReads h k c (tupDstGprs dsts ++ x64Scratch) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') dsts rvs ∧
+          (∀ {t0} {ht : rs = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
+            x64Gpr.zeroExtOp code pas dsts = true →
+            AbiGprHolds (x64Mach.getGpr s' rd) t0 (ht ▸ rvs).1) ∧
+          (∀ {co w pa pb pd lf} {h1 : sig = [.bits w, .bits w]} {h2 : rs = [.bool]}
+              {_he : code = h1 ▸ h2 ▸ (.cmp co (.bits w) .bool rfl)},
+            pas = h1 ▸ (pa, pb, ()) → dsts = h2 ▸ (pd, ()) →
+            x64Gpr.cmpFlagsOut? co w pa pb pd = some lf →
+            FlagCmpOk x64Mach x64Gpr s'
+              (if lf then (h1 ▸ vs).1 else (h1 ▸ vs).2.1)
+              (if lf then (h1 ▸ vs).2.1 else (h1 ▸ vs).1) false)) ∧
+        x64Mach.mem s' = x64Mach.mem s ∧ ScrOk x64Mach x64Scratch scrOut s') post := by
+  subst hsig hrs hcode
+  cases bk <;> (
+    dsimp only [bitcntOpCode] at hc0 hwp ⊢
+    delta x64OpScr at hc0; dsimp only at hc0
+    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+    have ha := trel1 hvs; dsimp only [OpCode.wp] at hwp
+    rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
+    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, hscr_eq⟩
+    dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
+    cases pd with
+    | vec _ => dsimp only [x64OpIns] at hc; cases hc
+    | gpr rd =>
+      dsimp only [x64OpIns] at hc; refine withWidth_elim hc fun w hn hw => ?_; subst hn
+      dsimp only at hw
+      have hrd_sc : rd ∉ x64Scratch := dst_gpr_not_sc hdst
+      have ha_sc : ∀ r ∈ pa.gprs, r ∉ x64Scratch :=
+        fun r hr => hargs r (List.mem_append_left _ hr)
+      first
+      | exact finishBc_scr .clz rfl rfl rfl rfl rfl rfl hrd_sc ha_sc hscr ha hw hwp hscr_eq
+          (fun hw32 => x64ZeroExtOp_bitcnt_false w .clz hw32 pa rd)
+      | exact finishBc_scr .cls rfl rfl rfl rfl rfl rfl hrd_sc ha_sc hscr ha hw hwp hscr_eq
+          (fun hw32 => x64ZeroExtOp_bitcnt_false w .cls hw32 pa rd)
+      | exact finishBc_scr .ctz rfl rfl rfl rfl rfl rfl hrd_sc ha_sc hscr ha hw hwp hscr_eq
+          (fun hw32 => x64ZeroExtOp_bitcnt_false w .ctz hw32 pa rd)
+      | exact finishBc_scr .popcnt rfl rfl rfl rfl rfl rfl hrd_sc ha_sc hscr ha hw hwp hscr_eq
+          (fun hw32 => x64ZeroExtOp_bitcnt_false w .popcnt hw32 pa rd))
+
+private theorem opScr_ext_case {h : x64Mach.Host} {k : Nat}
+    {scr : List (Reg64 × BitVec 64)} (ek : Fin 3) (m n : Nat) {sig rs : List Ty}
+    (hsig : sig = [.bits m]) (hrs : rs = [.bits n])
+    {code : OpCode sig rs}
+    (hcode : code = hsig ▸ hrs ▸ match ek with
+      | ⟨0, _⟩ => .zext m n | ⟨1, _⟩ => .sext m n | ⟨2, _⟩ => .trunc m n)
+    {pas : Tup (PArg Reg64 RegMm CondCode) sig} {dsts : Tup (PDst Reg64 RegMm CondCode) rs}
+    {vh : VariantHint} {c : List Directive} {clob : FlagMask} {scrOut : List (Reg64 × BitVec 64)}
+    {vs : Tup Val sig} {P : Tup Val rs → Prop} {s : MachineData} {post : MachineState → Prop}
+    (hc0 : (x64Op code pas dsts vh).map (fun (c, cl) => (c, cl, scr)) = some (c, clob, scrOut))
+    (hdst : ∀ r ∈ tupDstGprs dsts, r ∉ x64Scratch)
+    (hscr : ScrOk x64Mach x64Scratch scr s)
+    (hvs : TRel (x64Mach.PArgHolds s) pas vs) (hwp : code.wp vs P) :
+    x64Mach.FallsTo x64Gpr.condReads h k c (tupDstGprs dsts ++ x64Scratch) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') dsts rvs ∧
+          (∀ {t0} {ht : rs = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
+            x64Gpr.zeroExtOp code pas dsts = true →
+            AbiGprHolds (x64Mach.getGpr s' rd) t0 (ht ▸ rvs).1) ∧
+          (∀ {co w pa pb pd lf} {h1 : sig = [.bits w, .bits w]} {h2 : rs = [.bool]}
+              {_he : code = h1 ▸ h2 ▸ (.cmp co (.bits w) .bool rfl)},
+            pas = h1 ▸ (pa, pb, ()) → dsts = h2 ▸ (pd, ()) →
+            x64Gpr.cmpFlagsOut? co w pa pb pd = some lf →
+            FlagCmpOk x64Mach x64Gpr s'
+              (if lf then (h1 ▸ vs).1 else (h1 ▸ vs).2.1)
+              (if lf then (h1 ▸ vs).2.1 else (h1 ▸ vs).1) false)) ∧
+        x64Mach.mem s' = x64Mach.mem s ∧ ScrOk x64Mach x64Scratch scrOut s') post := by
+  subst hsig hrs hcode
+  rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+  have ha := trel1 hvs
+  rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
+  simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+  dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
+  match ek with
+  | ⟨0, _⟩ =>
+    cases pd with
+    | vec _ => dsimp only [x64OpIns] at hc; cases hc
+    | gpr rd =>
+      dsimp only [x64OpIns] at hc
+      exact finishRd_scr hscr (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
+        (fun {_} _ => Program.wp.mono (opZext_zext_spec m n hc ha) fun s' ⟨hab, hm, hfr⟩ =>
+          ⟨hab.toGprHolds, fun _ => hab.2, hm, hfr⟩) rfl
+  | ⟨1, _⟩ =>
+    cases pd with
+    | vec _ => dsimp only [x64OpIns] at hc; cases hc
+    | gpr rd =>
+      dsimp only [x64OpIns] at hc
+      let z32 := decide (n = 32 && (m == 8 || m == 16))
+      have hz_fn : z32 = true → n = 32 ∧ (m = 8 ∨ m = 16) := fun hz1 => by
+        simp only [z32, decide_eq_true_eq, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hz1
+        exact hz1
+      exact finishRd_scr hscr (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
+        (fun {_} _ => Program.wp.mono (opSext_rd_wp z32 m n hz_fn hc ha) fun s' ⟨hg, hzv, hm,
+          hfr⟩ =>
+          ⟨hg, fun hze => by
+            obtain ⟨hn32, hz1⟩ := x64ZeroExtOp_sext_eq hze
+            exact hzv (by simpa [z32, hn32] using hz1) hn32, hm, hfr⟩) rfl
+  | ⟨2, _⟩ =>
+    cases pd with
+    | vec _ => dsimp only [x64OpIns] at hc; cases hc
+    | gpr rd =>
+      dsimp only [x64OpIns] at hc
+      let z32 := z32Trunc m n pa rd
+      have hz_fn : z32 = true → n = 32 ∧ m = 64 ∧ pa ≠ .gpr rd := fun hz1 => by
+        dsimp only [z32, z32Trunc] at hz1
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hz1
+        refine ⟨hz1.1.1, hz1.1.2, fun heq => by
+          have h2 := hz1.2; subst heq; simp at h2⟩
+      exact finishRd_scr hscr (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
+        (fun {_} _ => Program.wp.mono (opTrunc_rd_wp z32 m n hz_fn hc ha) fun s' ⟨hg, hzv, hm,
+          hfr⟩ =>
+          ⟨hg, fun hze => by
+            obtain ⟨hn32, hz1⟩ := x64ZeroExtOp_trunc_eq hze
+            exact hzv hz1 hn32, hm, hfr⟩) rfl
+
 theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     {scr : List (Reg64 × BitVec 64)} {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Reg64 RegMm CondCode) sig} {dsts : Tup (PDst Reg64 RegMm CondCode) rs}
@@ -1252,6 +1381,10 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
                | (have hc : Ty.bits _ = .bool :=
                  (List.cons.inj h1).1.symm.trans (List.cons.inj h2).1; cases hc)) h0 rfl)
     | skip
+  case permd idxTy t =>
+    cases idxTy <;> cases t <;> (
+      rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
+      dsimp only [x64Op, emitCleanPair, Option.map] at h0; cases h0)
   case add t | sub t | mul t | and t | or t | xor t =>
     cases t
     · rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
@@ -1564,89 +1697,15 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
               have hw32 : w = .W32 := by
                 cases w <;> first | rfl | cases hze
               subst hw32; exact hzv rfl rfl, hm, hfr⟩) rfl
-  case zext m n =>
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    have ha := trel1 hvs
-    rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
-    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
-    dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
-    cases pd with
-    | vec _ => dsimp only [x64OpIns] at hc; cases hc
-    | gpr rd =>
-      dsimp only [x64OpIns] at hc
-      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
-        (fun {_} _ => Program.wp.mono (opZext_zext_spec m n hc ha) fun s' ⟨hab, hm, hfr⟩ =>
-          ⟨hab.toGprHolds, fun _ => hab.2, hm, hfr⟩) rfl
-  case sext m n =>
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    have ha := trel1 hvs
-    rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
-    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
-    dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
-    cases pd with
-    | vec _ => dsimp only [x64OpIns] at hc; cases hc
-    | gpr rd =>
-      dsimp only [x64OpIns] at hc
-      let z32 := decide (n = 32 && (m == 8 || m == 16))
-      have hz_fn : z32 = true → n = 32 ∧ (m = 8 ∨ m = 16) := fun hz1 => by
-        simp only [z32, decide_eq_true_eq, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hz1
-        exact hz1
-      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
-        (fun {_} _ => Program.wp.mono (opSext_rd_wp z32 m n hz_fn hc ha) fun s' ⟨hg, hzv, hm,
-          hfr⟩ =>
-          ⟨hg, fun hze => by
-            obtain ⟨hn32, hz1⟩ := x64ZeroExtOp_sext_eq hze
-            exact hzv (by simpa [z32, hn32] using hz1) hn32, hm, hfr⟩) rfl
-  case trunc m n =>
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    have ha := trel1 hvs
-    rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
-    dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq; cases hscr_eq
-    dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
-    cases pd with
-    | vec _ => dsimp only [x64OpIns] at hc; cases hc
-    | gpr rd =>
-      dsimp only [x64OpIns] at hc
-      let z32 := z32Trunc m n pa rd
-      have hz_fn : z32 = true → n = 32 ∧ m = 64 ∧ pa ≠ .gpr rd := fun hz1 => by
-        dsimp only [z32, z32Trunc] at hz1
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hz1
-        refine ⟨hz1.1.1, hz1.1.2, fun heq => by
-          have h2 := hz1.2; subst heq; simp at h2⟩
-      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
-        (fun {_} _ => Program.wp.mono (opTrunc_rd_wp z32 m n hz_fn hc ha) fun s' ⟨hg, hzv, hm,
-          hfr⟩ =>
-          ⟨hg, fun hze => by
-            obtain ⟨hn32, hz1⟩ := x64ZeroExtOp_trunc_eq hze
-            exact hzv hz1 hn32, hm, hfr⟩) rfl
+  case zext m n => exact opScr_ext_case ⟨0, by decide⟩ m n rfl rfl rfl hc0 hdst hscr hvs hwp
+  case sext m n => exact opScr_ext_case ⟨1, by decide⟩ m n rfl rfl rfl hc0 hdst hscr hvs hwp
+  case trunc m n => exact opScr_ext_case ⟨2, by decide⟩ m n rfl rfl rfl hc0 hdst hscr hvs hwp
   case ofBool n => exact opScr_ofBool_case rfl rfl rfl hc0 hdst hscr hvs hwp
   case bswap t => exact opScr_bswap_case rfl rfl rfl hc0 hdst hscr hvs hwp
-  case clz n | cls n | ctz n | popcnt n =>
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    have ha := trel1 hvs; dsimp only [OpCode.wp] at hwp
-    rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, hscr_eq⟩
-    dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
-    cases pd with
-    | vec _ => dsimp only [x64OpIns] at hc; cases hc
-    | gpr rd =>
-      dsimp only [x64OpIns] at hc; refine withWidth_elim hc fun w hn hw => ?_; subst hn
-      dsimp only at hw
-      have hrd_sc : rd ∉ x64Scratch := dst_gpr_not_sc hdst
-      have ha_sc : ∀ r ∈ pa.gprs, r ∉ x64Scratch :=
-        fun r hr => hargs r (List.mem_append_left _ hr)
-      first
-      | exact finishBc_scr .clz rfl rfl rfl rfl rfl rfl hrd_sc ha_sc hscr ha hw hwp hscr_eq
-          (fun hw32 => x64ZeroExtOp_bitcnt_false w .clz hw32 pa rd)
-      | exact finishBc_scr .cls rfl rfl rfl rfl rfl rfl hrd_sc ha_sc hscr ha hw hwp hscr_eq
-          (fun hw32 => x64ZeroExtOp_bitcnt_false w .cls hw32 pa rd)
-      | exact finishBc_scr .ctz rfl rfl rfl rfl rfl rfl hrd_sc ha_sc hscr ha hw hwp hscr_eq
-          (fun hw32 => x64ZeroExtOp_bitcnt_false w .ctz hw32 pa rd)
-      | exact finishBc_scr .popcnt rfl rfl rfl rfl rfl rfl hrd_sc ha_sc hscr ha hw hwp hscr_eq
-          (fun hw32 => x64ZeroExtOp_bitcnt_false w .popcnt hw32 pa rd)
+  case clz n => exact opScr_bitcnt_case .clz n rfl rfl rfl hc0 hargs hdst hscr hvs hwp
+  case cls n => exact opScr_bitcnt_case .cls n rfl rfl rfl hc0 hargs hdst hscr hvs hwp
+  case ctz n => exact opScr_bitcnt_case .ctz n rfl rfl rfl hc0 hargs hdst hscr hvs hwp
+  case popcnt n => exact opScr_bitcnt_case .popcnt n rfl rfl rfl hc0 hargs hdst hscr hvs hwp
   case rotl t => exact opScr_rot_case false t rfl rfl (.rotl t) rfl rfl hc0 hargs hdst hscr hvs hwp
   case rotr t => exact opScr_rot_case true t rfl rfl (.rotr t) rfl rfl hc0 hargs hdst hscr hvs hwp
   case fshl n =>
@@ -1725,6 +1784,8 @@ theorem x64Gpr_opAddrScr_aluZero_spec {h : x64Mach.Host} {k : Nat}
     all_goals first
       | exact none_ne_some (show x64AluZeroOut w _ (.gpr rd) = none from rfl) hfl
       | skip
+    case vmovemask t =>
+      cases t <;> exact none_ne_some (show x64AluZeroOut _ _ (.gpr rd) = none from rfl) hfl
     case neg =>
       have heq : true = eqNe := Option.some.inj hfl; subst heq
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; have ha := trel1 hvs

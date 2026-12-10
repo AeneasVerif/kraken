@@ -390,6 +390,8 @@ private def defFactToE : DefFact → Lean.Expr
   | .mulVarImm w x c =>
     mkApp3 (Lean.mkConst ``DefFact.mulVarImm) (mkNatLit w) (mkNatLit x) (Lean.toExpr c)
   | .ofBoolVar w b => mkApp2 (Lean.mkConst ``DefFact.ofBoolVar) (mkNatLit w) (mkNatLit b)
+  | .vecConst w c =>
+    mkApp2 (Lean.mkConst ``DefFact.vecConst) (Lean.toExpr w) (Lean.toExpr c)
 
 private def flagFactToE : FlagFact → Lean.Expr
   | .cmp w l r eqNe =>
