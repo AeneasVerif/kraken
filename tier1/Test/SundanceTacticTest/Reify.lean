@@ -102,14 +102,14 @@ info: sorts=0 funs=0 roots=[4, 11, 14]
 example (x y : Int) (_h₁ : x ≥ y) (_h₂ : y * 3 - -x > 2 * x + 1) : -1 ≠ -4 * x := by
   sundance_reify; omega
 
--- Non-linear and non-`Int` arithmetic becomes atoms/symbols.
+-- Non-linear and non-`Int` arithmetic becomes atoms/symbols; mixed `usort`s lower to `Int`.
 /--
-info: sorts=1 funs=2 roots=[6, 8]
+info: sorts=0 funs=2 roots=[6, 8]
 0: Node.tt
 1: Node.ff
 2: Node.atom (Srt.int)
 3: Node.app 0 [2, 2]
-4: Node.atom (Srt.usort 0)
+4: Node.atom (Srt.int)
 5: Node.app 1 [4]
 6: Node.le 3 5
 7: Node.intLit 0
@@ -121,21 +121,60 @@ example (x : Int) (n : Nat) (_h : x * x ≤ (n : Int)) (h' : (n : Int) < 0) : Fa
 
 /-! ## Uninterpreted sorts and functions -/
 
+-- Mixed `usort` + `Int` lowers uninterpreted sorts to `Srt.int` (`sorts=0`) and appends
+-- `Int` trichotomy for the negated equality `f a = f b`.
 /--
-info: sorts=1 funs=1 roots=[4, 8]
+info: sorts=0 funs=1 roots=[4, 8, 12]
 0: Node.tt
 1: Node.ff
-2: Node.atom (Srt.usort 0)
-3: Node.atom (Srt.usort 0)
-4: Node.eq (Srt.usort 0) 2 3
+2: Node.atom (Srt.int)
+3: Node.atom (Srt.int)
+4: Node.eq (Srt.int) 2 3
 5: Node.app 0 [2]
 6: Node.app 0 [3]
 7: Node.eq (Srt.int) 5 6
 8: Node.not 7
+9: Node.lt 5 6
+10: Node.lt 6 5
+11: Node.or 9 10
+12: Node.or 7 11
 -/
 #guard_msgs in
 example (α : Type) (a b : α) (f : α → Int) (h : a = b) : f a = f b := by
   sundance_reify; rename_i hn; exact hn (congrArg f h)
+
+-- Mixed `usort` + `Prop`-valued UF predicate + `Int`: `propInd` lowers `P : α → Prop` to an
+-- `Int`-valued UF compared against `1`, even when `P a` precedes the first `Int` hypothesis.
+/--
+info: sorts=0 funs=1 roots=[4, 7, 10, 13, 17, 22]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.int)
+3: Node.atom (Srt.int)
+4: Node.eq (Srt.int) 2 3
+5: Node.app 0 [2]
+6: Node.intLit 1
+7: Node.eq (Srt.int) 5 6
+8: Node.atom (Srt.int)
+9: Node.intLit 0
+10: Node.le 8 9
+11: Node.app 0 [3]
+12: Node.eq (Srt.int) 11 6
+13: Node.not 12
+14: Node.lt 11 6
+15: Node.lt 6 11
+16: Node.or 14 15
+17: Node.or 12 16
+18: Node.eq (Srt.int) 5 11
+19: Node.lt 5 11
+20: Node.lt 11 5
+21: Node.or 19 20
+22: Node.or 18 21
+-/
+#guard_msgs in
+example (α : Type) (a b : α) (x : Int) (P : α → Prop) (h₁ : a = b) (h₂ : P a) (_hx : x ≤ 0) :
+    P b := by
+  sundance_reify; rename_i hn; exact hn (h₁ ▸ h₂)
 
 -- Curried functions, predicates, and a polymorphic constant at a fixed type.
 /--

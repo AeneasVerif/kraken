@@ -345,6 +345,205 @@ def encode (g : Goal) : Option SundanceProb :=
     | none => none
   | _ => none
 
+/-! ## Mixed `QF_UFLIA` finite-image `usort → Int` goal lowering -/
+
+/-- Whether `s` is `.int`. -/
+def Srt.hasInt : Srt → Bool
+  | .int => true
+  | _ => false
+
+/-- Whether `sig` mentions `.int`. -/
+def FnSig.hasInt (sig : FnSig) : Bool :=
+  sig.ret.hasInt || sig.args.any Srt.hasInt
+
+/-- Whether any sort in `a` is `.int`. -/
+def srtsHasInt : Lean.RArray Srt → Bool
+  | .leaf s => s.hasInt
+  | .branch _ l r => srtsHasInt l || srtsHasInt r
+
+/-- Whether `g` mentions `.int` in any node sort or function signature. -/
+def Goal.hasInt (g : Goal) : Bool :=
+  srtsHasInt g.srts || g.funs.any FnSig.hasInt
+
+/-- Node `k` of `g` matches `g.srts.get k` and only references earlier well-sorted children. -/
+def Goal.nodeSorted (g : Goal) (k : Nat) : Node → Bool
+  | .atom s => decide (g.srts.get k = s)
+  | .app f args =>
+    match g.funs[f]? with
+    | some sig => decide (g.srts.get k = sig.ret) && g.children k sig.args args
+    | none => false
+  | .tt | .ff => decide (g.srts.get k = .bool)
+  | .not a => decide (g.srts.get k = .bool) && g.child k .bool a
+  | .and a b | .or a b | .imp a b | .iff a b =>
+    decide (g.srts.get k = .bool) && g.child k .bool a && g.child k .bool b
+  | .eq s a b => decide (g.srts.get k = .bool) && g.child k s a && g.child k s b
+  | .intLit _ => decide (g.srts.get k = .int)
+  | .add a b | .sub a b => decide (g.srts.get k = .int) && g.child k .int a && g.child k .int b
+  | .neg a | .mulLit _ a => decide (g.srts.get k = .int) && g.child k .int a
+  | .le a b | .lt a b => decide (g.srts.get k = .bool) && g.child k .int a && g.child k .int b
+
+/-- Nodes `ns` (starting at index `k`) and all roots of `g` are well-sorted. -/
+def Goal.nodesSorted (g : Goal) (k : Nat) : List Node → Bool
+  | [] => g.roots.all (g.child k .bool)
+  | n :: ns => g.nodeSorted k n && withNat (k + 1) fun k' => g.nodesSorted k' ns
+
+/-- Whether `g` mixes uninterpreted sorts with `Int` and is well-sorted for `usort → Int`
+lowering. -/
+def Goal.mixUflia (g : Goal) : Bool :=
+  decide (0 < g.nU) && g.hasInt && g.nodesSorted 0 g.nodes
+
+/-- Lower uninterpreted sorts to `.int`. -/
+def Srt.lowerUflia : Srt → Srt
+  | .usort _ => .int
+  | s => s
+
+/-- Lower uninterpreted sorts in a function signature to `.int`. -/
+def FnSig.lowerUflia (sig : FnSig) : FnSig :=
+  { args := sig.args.map Srt.lowerUflia, ret := sig.ret.lowerUflia }
+
+/-- Lower uninterpreted sorts in a node operation to `.int`. -/
+def Node.lowerUflia : Node → Node
+  | .atom s => .atom s.lowerUflia
+  | .eq s a b => .eq s.lowerUflia a b
+  | n => n
+
+/-- Map `Srt.lowerUflia` across a sort `RArray`. -/
+def srtsLowerUflia : Lean.RArray Srt → Lean.RArray Srt
+  | .leaf s => .leaf s.lowerUflia
+  | .branch p l r => .branch p (srtsLowerUflia l) (srtsLowerUflia r)
+
+/-- Lower all uninterpreted sorts of a mixed `QF_UFLIA` goal `g` to `.int` (identity when
+`g.mixUflia = false`, so pure `UF + Prop` and pure `LIA` are unchanged). -/
+def Goal.lowerUfliaRaw (g : Goal) : Goal :=
+  if g.mixUflia then
+    { funs := g.funs.map FnSig.lowerUflia
+      nodes := g.nodes.map Node.lowerUflia
+      srts := srtsLowerUflia g.srts
+      roots := g.roots }
+  else g
+
+/-- An `Int` trichotomy clause `(a = b) ∨ (a < b ∨ b < a)` to append to an `Int` goal:
+either reusing an existing `Node.eq .int a b` node `eqId`, or creating a fresh one. -/
+inductive TriItem where
+  | reuseEq (eqId a b : Nat)
+  | freshEq (a b : Nat)
+
+/-- Non-root `Node.eq .int a b` nodes of `ns` (starting at index `k`). -/
+def collectReuseEq (roots : List Nat) (k : Nat) : List Node → List TriItem
+  | [] => []
+  | .eq .int a b :: ns =>
+    let rest := withNat (k + 1) fun k' => collectReuseEq roots k' ns
+    if roots.contains k then rest else .reuseEq k a b :: rest
+  | _ :: ns => withNat (k + 1) fun k' => collectReuseEq roots k' ns
+
+/-- Existing `.int` equality pairs `(a, b)` and non-nullary applications `(f, k, args)`. -/
+def collectEqPairsAndApps (k : Nat) :
+    List Node → List (Nat × Nat) → List (Nat × Nat × List Nat) →
+      List (Nat × Nat) × List (Nat × Nat × List Nat)
+  | [], eqsR, appsR => (eqsR, appsR.reverse)
+  | nd :: ns, eqsR, appsR =>
+    let eqsR' := match nd with
+      | .eq .int a b => (a, b) :: eqsR
+      | _ => eqsR
+    let appsR' := match nd with
+      | .app f (a :: as) => (f, k, a :: as) :: appsR
+      | _ => appsR
+    withNat (k + 1) fun k' => collectEqPairsAndApps k' ns eqsR' appsR'
+
+/-- Whether `(u, v)` (in either order) is already in `eqs`. -/
+def hasIntEqPair (eqs : List (Nat × Nat)) (u v : Nat) : Bool :=
+  eqs.any fun (a, b) => (a == u && b == v) || (a == v && b == u)
+
+/-- Record `(min u v, max u v)` if `u ≠ v`, both are `.int` nodes `< N`, and no `.int` equality
+node for `(u, v)` already exists. -/
+def pushFreshPair (g : Goal) (N : Nat) (eqs : List (Nat × Nat)) (u v : Nat)
+    (acc : List (Nat × Nat)) : List (Nat × Nat) :=
+  if u == v then acc
+  else
+    let (lo, hi) := if u < v then (u, v) else (v, u)
+    if g.child N .int lo && g.child N .int hi &&
+        !hasIntEqPair eqs lo hi && !(acc.contains (lo, hi)) then
+      (lo, hi) :: acc
+    else acc
+
+/-- Record fresh `.int` argument pairs between two applications of the same symbol. -/
+def pushArgPairs (g : Goal) (N : Nat) (eqs : List (Nat × Nat)) :
+    List Nat → List Nat → List (Nat × Nat) → List (Nat × Nat)
+  | a :: as, b :: bs, acc => pushArgPairs g N eqs as bs (pushFreshPair g N eqs a b acc)
+  | _, _, acc => acc
+
+/-- Compare `(f₁, id₁, args₁)` against later applications in `apps`. -/
+def collectAppPairsAgainst (g : Goal) (N : Nat) (eqs : List (Nat × Nat))
+    (f₁ id₁ : Nat) (args₁ : List Nat) :
+    List (Nat × Nat × List Nat) → List (Nat × Nat) → List (Nat × Nat)
+  | [], acc => acc
+  | (f₂, id₂, args₂) :: rest, acc =>
+    let acc' :=
+      if f₁ == f₂ then
+        pushFreshPair g N eqs id₁ id₂ (pushArgPairs g N eqs args₁ args₂ acc)
+      else acc
+    collectAppPairsAgainst g N eqs f₁ id₁ args₁ rest acc'
+
+/-- Collect all fresh `.int` congruence pairs across `apps`. -/
+def collectAllAppPairs (g : Goal) (N : Nat) (eqs : List (Nat × Nat)) :
+    List (Nat × Nat × List Nat) → List (Nat × Nat) → List (Nat × Nat)
+  | [], acc => acc.reverse
+  | (f, id, args) :: rest, acc =>
+    collectAllAppPairs g N eqs rest (collectAppPairsAgainst g N eqs f id args rest acc)
+
+/-- Trichotomy items needed by `g` (with `N = g.nodes.length`). -/
+def Goal.triItems (g : Goal) (N : Nat) : List TriItem :=
+  let reuse := collectReuseEq g.roots 0 g.nodes
+  let (eqs, apps) := collectEqPairsAndApps 0 g.nodes [] []
+  let fresh := (collectAllAppPairs g N eqs apps []).filterMap fun (u, v) =>
+    if g.child N .int u && g.child N .int v then some (.freshEq u v) else none
+  reuse ++ fresh
+
+/-- Appended nodes and root indices for `items`, starting at node index `cur`. -/
+def buildTriNodes (cur : Nat) : List TriItem → List Node × List Nat
+  | [] => ([], [])
+  | .reuseEq eqId a b :: rest =>
+    withNat (cur + 1) fun c1 =>
+    withNat (c1 + 1) fun c2 =>
+    withNat (c2 + 1) fun c3 =>
+    withNat (c3 + 1) fun next =>
+      let (ns, rs) := buildTriNodes next rest
+      (.lt a b :: .lt b a :: .or cur c1 :: .or eqId c2 :: ns, c3 :: rs)
+  | .freshEq a b :: rest =>
+    withNat (cur + 1) fun c1 =>
+    withNat (c1 + 1) fun c2 =>
+    withNat (c2 + 1) fun c3 =>
+    withNat (c3 + 1) fun c4 =>
+    withNat (c4 + 1) fun next =>
+      let (ns, rs) := buildTriNodes next rest
+      (.eq .int a b :: .lt a b :: .lt b a :: .or c1 c2 :: .or cur c3 :: ns, c4 :: rs)
+
+/-- Pre-assert `Int` trichotomy `(u = v) ∨ (u < v ∨ v < u)` on `.usort`-free `Int` goals so
+`LiraSmt2` never appends new assertions to `PROB` when refuting disequalities or UF congruence. -/
+def Goal.addIntTri (g : Goal) : Goal :=
+  if decide (g.nU = 0) && g.hasInt && g.nodesSorted 0 g.nodes then
+    let N := g.nodes.length
+    match g.triItems N with
+    | [] => g
+    | items =>
+      let (extraNs, extraRs) := buildTriNodes N items
+      { funs := g.funs
+        nodes := g.nodes ++ extraNs
+        srts := .branch N g.srts (.leaf .bool)
+        roots := g.roots ++ extraRs }
+  else g
+
+/-- Lower uninterpreted sorts of a mixed `QF_UFLIA` goal to `.int` and pre-assert any needed
+`Int` trichotomy clauses. -/
+def Goal.lowerUflia (g : Goal) : Goal :=
+  g.lowerUfliaRaw.addIntTri
+
+/-- Whether `Goal.lowerUflia` modifies `g`. -/
+def Goal.needsLowerUflia (g : Goal) : Bool :=
+  g.mixUflia ||
+    (decide (g.nU = 0) && g.hasInt && g.nodesSorted 0 g.nodes &&
+      !(g.triItems g.nodes.length).isEmpty)
+
 end
 
 end LeanQbe.T.Examples.Sundance.Tactic

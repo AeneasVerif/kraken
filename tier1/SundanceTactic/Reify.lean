@@ -5,8 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Sundance.Tactic.Form
+public import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
 public meta import Lean
 public meta import LeanQbe.T.Examples.Sundance.Tactic.Form
+public meta import LeanQbe.T.Examples.Sundance.Tactic.Encode
 
 /-!
 # Reification front end of `by sundance` (`SundanceTactic/Reify.lean`)
@@ -66,6 +68,14 @@ public theorem goal_holds {g : Goal} {c : Ctx} (hn : NodesHold c g.funs 0 g.node
     (hr : RootsHold c g.roots) : g.Holds c :=
   ⟨hn, hr⟩
 
+/-- Classical `Prop → Int` indicator (`1` if `p` holds, `0` otherwise), used to lower
+`Prop`-valued uninterpreted predicates into `Int`-valued function symbols when mixed with `Int`. -/
+public noncomputable def propInd (p : Prop) : Int :=
+  @ite _ p (Classical.propDecidable p) 1 0
+
+public theorem propInd_eq_one_iff (p : Prop) : p = (propInd p = 1) := by
+  apply propext; unfold propInd; split <;> simp [*]
+
 public meta section
 
 open Lean Meta LeanQbe.T.Examples.Sundance.Tactic
@@ -85,11 +95,17 @@ structure State where
   /-- Uninterpreted sorts: `(type, inhabitant)`. -/
   sorts : Array (Expr × Expr) := #[]
   sortOf : Std.HashMap Sym.ExprPtr (Option Srt) := {}
-  /-- Function symbols: `(head, signature)`. -/
+  /-- Function symbols: `(value, signature)`. -/
   funs : Array (Expr × FnSig) := #[]
-  funOf : Std.HashMap Sym.ExprPtr Nat := {}
+  funOf : Std.HashMap (Sym.ExprPtr × FnSig) Nat := {}
   /-- Canonical instance of each instance type. -/
   canonInst : Std.HashMap Sym.ExprPtr (Option Expr) := {}
+  /-- Lower `Prop`-valued UF applications (`reifyApp .bool`) via `propInd`. -/
+  usePropInd : Bool := false
+  /-- Whether any `.int` sort was seen during this pass. -/
+  hasInt : Bool := false
+  /-- Whether any `.bool`-returning `Node.app` was emitted during this pass. -/
+  hasBoolApp : Bool := false
 
 abbrev ReifyM := StateRefT State Sym.SymM
 
@@ -127,7 +143,8 @@ def mkNode (n : Node) (nE : Expr) (s : Srt) (v pf : Expr) : ReifyM Nat := do
     let k := st.nodes.size
     (k, { st with nodes := st.nodes.push n, nodeEs := st.nodeEs.push nE, srts := st.srts.push s
                   vals := st.vals.push v, pfs := st.pfs.push pf
-                  nodeOf := if isAtom then st.nodeOf else st.nodeOf.insert n k })
+                  nodeOf := if isAtom then st.nodeOf else st.nodeOf.insert n k
+                  hasInt := st.hasInt || s == .int })
 
 def atom (s : Srt) (e : Expr) : ReifyM Nat :=
   mkNode (.atom s) (mkApp (mkConst ``Node.atom) (srtE s)) s e (mkConst ``True.intro)
@@ -185,12 +202,14 @@ def arrows? (t : Expr) : Nat → ReifyM (Option (List Expr × Expr))
     let some (ds, r) ← arrows? b k | return none
     return some (d :: ds, r)
 
-/-- Index of function symbol `head : sig`, registering it if new. -/
-def funIdx (head : Expr) (sig : FnSig) : ReifyM Nat := do
-  if let some f := (← get).funOf[(⟨head⟩ : Sym.ExprPtr)]? then return f
+/-- Index of function symbol `(key, sig)` with context value `val`, registering it if new. -/
+def funIdx (key val : Expr) (sig : FnSig) : ReifyM Nat := do
+  if let some f := (← get).funOf[((⟨key⟩ : Sym.ExprPtr), sig)]? then return f
   modifyGet fun st =>
     (st.funs.size,
-      { st with funs := st.funs.push (head, sig), funOf := st.funOf.insert ⟨head⟩ st.funs.size })
+      { st with funs := st.funs.push (val, sig)
+                funOf := st.funOf.insert (⟨key⟩, sig) st.funs.size
+                hasInt := st.hasInt || sig.hasInt })
 
 mutual
 
@@ -221,9 +240,27 @@ partial def reifyApp (s : Srt) (e : Expr) : ReifyM Nat := do
       let as := (args.extract (n - k) n).toList
       let some argSorts := (← (doms.zip as).mapM fun (d, a) => sortOf? d a).mapM id | continue
       unless (← sortOf? ret e) == some s do continue
+      if s == .bool && (← get).usePropInd then
+        let sig : FnSig := ⟨argSorts, .int⟩
+        let applied := mkAppN head ((List.range k).map fun i => .bvar (k - 1 - i)).toArray
+        let wrapHead := doms.foldr (fun d acc => Expr.lam `x d acc .default)
+          (mkApp (mkConst ``propInd) applied)
+        let f ← funIdx head wrapHead sig
+        let ids ← (argSorts.zip as).mapM fun (s, a) => reify s a
+        let propIndE := mkApp (mkConst ``propInd) e
+        let appId ← mkNode (.app f ids) (mkApp2 (mkConst ``Node.app) (mkNatLit f) (natsE ids))
+          .int propIndE (refl1 Int.mkType propIndE)
+        let oneE := mkApp (mkConst ``Int.ofNat) (mkRawNatLit 1)
+        let oneId ← mkNode (.intLit 1) (mkApp (mkConst ``Node.intLit) oneE)
+          .int oneE (refl1 Int.mkType oneE)
+        return ← mkNode (.eq .int appId oneId)
+          (mkApp3 (mkConst ``Node.eq) (srtE .int) (mkNatLit appId) (mkNatLit oneId))
+          .bool e (mkApp (mkConst ``propInd_eq_one_iff) e)
       let sig : FnSig := ⟨argSorts, s⟩
-      let f ← funIdx head sig
+      let f ← funIdx head head sig
       let ids ← (argSorts.zip as).mapM fun (s, a) => reify s a
+      if s == .bool then
+        modify fun st => { st with hasBoolApp := true }
       return ← mkNode (.app f ids) (mkApp2 (mkConst ``Node.app) (mkNatLit f) (natsE ids)) s e
         (refl1 (← carrierE s) e)
   atom s e
@@ -365,25 +402,47 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
   let goal := mkApp4 (mkConst ``Goal.mk) funsE tl srtsE rootsE
   let pf := mkApp4 (mkConst ``goal_holds) goal ctx pfN pfR
   let value : Goal := ⟨st.funs.toList.map (·.2), st.nodes.toList, srts, roots.map (·.1)⟩
-  return { goal, value, ctx, pf, nodes := st.nodes, roots := roots.map (·.1)
-           numSorts := st.sorts.size, numFuns := st.funs.size }
+  if value.needsLowerUflia then
+    let value' := value.lowerUflia
+    return { goal := mkApp (mkConst ``Goal.lowerUflia) goal
+             value := value'
+             ctx := mkApp2 (mkConst ``Ctx.lowerUflia) goal ctx
+             pf := mkApp3 (mkConst ``lowerUflia_holds) goal ctx pf
+             nodes := value'.nodes.toArray
+             roots := value'.roots
+             numSorts := value'.nU
+             numFuns := st.funs.size }
+  else
+    return { goal, value, ctx, pf, nodes := st.nodes, roots := roots.map (·.1)
+             numSorts := st.sorts.size, numFuns := st.funs.size }
 
 /-- Reify all propositional hypotheses of `g` (in context order). -/
 def reifyHyps (g : MVarId) : MetaM Reified := g.withContext do
-  let go : ReifyM (List (Nat × Expr)) := do
-    let propT := mkSort Level.zero
-    discard <| mkNode .tt (mkConst ``Node.tt) .bool (← Sym.getTrueExpr)
-      (refl1 propT (mkConst ``True))
-    discard <| mkNode .ff (mkConst ``Node.ff) .bool (← Sym.getFalseExpr)
-      (refl1 propT (mkConst ``False))
-    let mut roots := #[]
-    for d in ← getLCtx do
-      if d.isImplementationDetail then continue
-      let ty ← instantiateMVars d.type
-      if ty.hasMVar || !(← isProp ty) then continue
-      roots := roots.push (← reify .bool (← Sym.shareCommon ty), d.toExpr)
-    return roots.toList
-  let (roots, st) ← Sym.SymM.run (go.run {})
+  let mut hyps := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasMVar || !(← isProp ty) then continue
+    hyps := hyps.push (ty, d.toExpr)
+  let runPass (shared : Array (Expr × Expr)) (usePropInd : Bool) :
+      Sym.SymM (List (Nat × Expr) × State) :=
+    (StateRefT'.run · { usePropInd }) do
+      let propT := mkSort Level.zero
+      discard <| mkNode .tt (mkConst ``Node.tt) .bool (← Sym.getTrueExpr)
+        (refl1 propT (mkConst ``True))
+      discard <| mkNode .ff (mkConst ``Node.ff) .bool (← Sym.getFalseExpr)
+        (refl1 propT (mkConst ``False))
+      let mut roots := #[]
+      for (ty, hE) in shared do
+        roots := roots.push (← reify .bool ty, hE)
+      return roots.toList
+  let (roots, st) ← Sym.SymM.run do
+    let shared ← hyps.mapM fun (ty, hE) => return (← Sym.shareCommon ty, hE)
+    let (roots, st) ← runPass shared false
+    if st.hasInt && st.hasBoolApp then
+      runPass shared true
+    else
+      return (roots, st)
   finish st roots
 
 /-- Introduce the goal's binders and reduce it to `False`, adding the negated goal as a
