@@ -129,6 +129,7 @@ private def mkCmpOpExpr (nm : Name) (opE : Lean.Expr) (t m : Ty) : Lean.Expr :=
 
 def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Lean.Expr
   | .copy t => mkTyOpExpr ``LeanQbe.T.OpCode.copy t
+  | .declassify t => mkTyOpExpr ``LeanQbe.T.OpCode.declassify t
   | .add t => mkTyOpExpr ``LeanQbe.T.OpCode.add t
   | .sub t => mkTyOpExpr ``LeanQbe.T.OpCode.sub t
   | .mul t => mkTyOpExpr ``LeanQbe.T.OpCode.mul t

@@ -150,7 +150,8 @@ public theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs
   | _, _, .fptoui _ _, htot, _, _, _ | _, _, .fptosi _ _, htot, _, _, _
   | _, _, .uitofp _ _, htot, _, _, _ | _, _, .sitofp _ _, htot, _, _, _
   | _, _, .fcvt _ _, htot, _, _, _ | _, _, .prefetch _, htot, _, _, _
-  | _, _, .urem0 _, htot, _, _, _ | _, _, .srem0 _, htot, _, _, _ => by cases htot
+  | _, _, .urem0 _, htot, _, _, _ | _, _, .srem0 _, htot, _, _, _
+  | _, _, .declassify _, htot, _, _, _ => by cases htot
 
 public theorem totalPure_let_wp_step
     {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}

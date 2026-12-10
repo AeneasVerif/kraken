@@ -739,15 +739,13 @@ theorem mwCheckFrame_wp (Γ : Env)
     refine wp_jnz_split (fun hWBd => ?_) (fun _ => by t_wp_unfold; exact hRet0)
     have hOutBd : sOutW ≤ waMaxWidth := of_decide_eq_true hWBd
     simp only [wp_let_add_eq, wp_load, wp_let_zext_eq,
-      Arg.val_var, Arg.val_imm, Ty.hasFloat, lift2, Bool.false_eq_true, ite_false,
-      Nat.reduceLeDiff, true_and]
+      Arg.val_var, Arg.val_imm, lift2]
     refine ⟨_, loadVal_u32_At (off := opOff) (by omega) hP64 hmP, ?_⟩
     rw [bv64_add_lit pkg opOff 4 (by omega)]
     refine ⟨_, loadVal_u32_At (off := opOff + 4) (by omega) hP64 hmP, ?_⟩
     simp only [extuw_toBitVec, wp_let_cmp_eq, wp_let_add_eq, wp_let_lshr_eq, wp_let_shl_eq,
-      wp_let_and_eq, wp_let_or_eq, Arg.val_var, Arg.val_imm, Ty.hasFloat, lift2, liftCmp, cast_eq,
-      evalBits_eq_beq, evalBits_ule_eq, BitVec.reduceToNat, Nat.reduceMod,
-      Bool.false_eq_true, ite_false]
+      wp_let_and_eq, wp_let_or_eq, Arg.val_var, Arg.val_imm, lift2, liftCmp, cast_eq,
+      evalBits_eq_beq, evalBits_ule_eq, BitVec.reduceToNat, Nat.reduceMod]
     rw [wp_let_select_var]; dsimp only [Arg.val_var, Arg.val_imm]
     rw [wp_let_select_var]; dsimp only [Arg.val_var, Arg.val_imm]
     rw [wp_let_select_var]; dsimp only [Arg.val_var, Arg.val_imm]

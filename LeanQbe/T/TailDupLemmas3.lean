@@ -197,7 +197,7 @@ theorem evalSpecLet?_wp {sig dts : List Ty} (code : OpCode sig dts)
         rw [specImmsTup_vals cs]
         exact OpCode.eval?_sound _ vts post hev hw
       · cases heval
-  | prefetch _ => cases heval
+  | prefetch _ | declassify _ => cases heval
   | _ =>
     all_goals
       dsimp only [evalSpecLet?] at heval

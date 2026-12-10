@@ -391,6 +391,7 @@ def OpCode.eval? :
   | _, _, .fcvt f g, (a, ()) =>
     some (evalConvertFloat f g a, ())
   | _, _, .prefetch _, (_, ()) => some ()
+  | _, _, .declassify _, (a, ()) => some (a, ())
 
 /-! ## Leaf-wise constants for algebraic identities and annihilators -/
 

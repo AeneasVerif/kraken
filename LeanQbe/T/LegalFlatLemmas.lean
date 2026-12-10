@@ -371,6 +371,29 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       simp only [hcode.1, ↓reduceIte]
       exact single_direct_let_heq hrs (t := .float f) rfl _
         (eq_of_heq (single_tup_heq rfl (tup1_heq rfl ha))) hk
+  | declassify t =>
+    cases t with
+    | pair _ _ => cases hcode
+    | bool =>
+      have ha := unary_args_heq rfl hargs
+      rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
+      dsimp only at ha; dsimp only [legalOp, legalOpDeclassify]; erw [legalUnaryTree_bool]
+      exact single_direct_let_heq hrs (t := .bool) rfl _
+        (eq_of_heq (single_tup_heq rfl (tup1_heq rfl ha))) hk
+    | bits n =>
+      dsimp only [isDirectLegalOp] at hcode
+      obtain ⟨_, _, hw⟩ := directBits_parts hcode
+      have ht := directScalarTy_spec hcode
+      have ha := unary_args_heq ht hargs
+      rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
+      dsimp only at ha; dsimp only [legalOp, legalOpDeclassify]; erw [legalUnaryTree_bits]
+      exact bits1_let_heq lt hrs (fun w => OpCode.declassify (.bits w)) hw (tup1_list_heq ht ha) hk
+    | float f =>
+      have ha := unary_args_heq rfl hargs
+      rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
+      dsimp only at ha; dsimp only [legalOp, legalOpDeclassify]; erw [legalUnaryTree_float]
+      exact single_direct_let_heq hrs (t := .float f) rfl _
+        (eq_of_heq (single_tup_heq rfl (tup1_heq rfl ha))) hk
   | ternlog t imm =>
     cases t with
     | bool | pair _ _ => cases hcode

@@ -1332,7 +1332,7 @@ theorem emitOp_wf (fns : Array RB64.FnInfo) (caller : RB64.FnInfo)
   rw [opReqSlots_eq_norm] at hreq
   rcases op with ⟨c, args⟩
   cases c with
-  | copy _ =>
+  | copy _ | declassify _ =>
     rcases args with ⟨a, ⟨⟩⟩
     exact emitMoveArg_wf h65 depth a hin.1 hreq
   | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ =>

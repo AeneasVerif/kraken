@@ -1399,7 +1399,7 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
           exact ⟨width_bits_le_64 .W32, hzv hz1 rfl⟩,
         fun {_ _ _ _ _ _ _} h2 _ => by cases h2⟩, hm, hsc'⟩,
         by simpa [tupDstGprs, PDst.gprs] using hfr⟩
-  case copy t =>
+  case copy t | declassify t =>
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     have ha := trel1 hvs
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
@@ -1438,14 +1438,15 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
             hfr⟩ =>
             ⟨hg, fun hze => by
               have hw32 : w = .W32 := by
-                cases w <;> first | rfl | cases hze
-              have hzu : x64ZeroUpper32Op (.copy (.bits w.bits)) (pa, ()) (PDst.gpr rd,
-                ()) = true := by
-                dsimp only [x64Gpr] at hze; delta x64ZeroExtOp at hze; dsimp only at hze
-                cases hx : x64ZeroUpper32Op (.copy (.bits w.bits)) (pa, ()) (PDst.gpr rd, ()) <;>
-                  rw [hx] at hze <;> first | rfl | cases hze
+                cases w <;>
+                  first | rfl | exact absurd hze (by simp [x64Gpr, x64ZeroExtOp, x64ZeroUpper32Op,
+                    Width.bits])
               have hz1 : z32 = true := by
-                subst hw32; rw [x64ZeroUpper32Op_copy] at hzu
+                subst hw32
+                have hzu : x64ZeroUpper32Op (.copy (.bits 32)) (pa, ()) (PDst.gpr rd, ()) = true :=
+                  by simpa [x64Gpr, x64ZeroExtOp, x64ZeroUpper32Op, x64ZeroUpper32Bits32,
+                    Width.bits] using hze
+                rw [x64ZeroUpper32Op_copy] at hzu
                 dsimp only [z32, z32CopyBits];
                   rw [show (Width.W32 == .W32) = true from rfl, Bool.true_and]
                 cases pa <;> exact hzu

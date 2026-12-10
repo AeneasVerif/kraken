@@ -322,7 +322,8 @@ theorem evalFloat3_isSome (op : Float.Model.Format → Float.Model.UnpackedFloat
     satisfying `post`. -/
 theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {post : Tup Val rs → Prop} → c.wp args post → ∃ res, c.eval? args = some res ∧ post res
-  | _, _, .copy _, (_, ()), _, hw | _, _, .neg _, (_, ()), _, hw
+  | _, _, .copy _, (_, ()), _, hw | _, _, .declassify _, (_, ()), _, hw
+  | _, _, .neg _, (_, ()), _, hw
   | _, _, .not _, (_, ()), _, hw | _, _, .bswap _, (_, ()), _, hw
   | _, _, .clz _, (_, ()), _, hw | _, _, .cls _, (_, ()), _, hw
   | _, _, .rbit _, (_, ()), _, hw | _, _, .ctz _, (_, ()), _, hw

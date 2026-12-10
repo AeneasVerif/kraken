@@ -31,6 +31,7 @@ theorem ObsSem.plain_mono : ObsSem.plain.Mono where
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
 theorem ObsSem.prod_mono {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem W₂}
@@ -47,6 +48,8 @@ theorem ObsSem.prod_mono {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem 
     h₁.jump_mono _ _ _ (fun _ hw => h₂.jump_mono _ _ _ (fun _ => h _) hw) hk
   call_mono f _ _ _ h hk :=
     h₁.call_mono f _ _ _ (fun _ hw => h₂.call_mono f _ _ _ (fun _ => h _) hw) hk
+  ret_mono _ _ _ h hk :=
+    h₁.ret_mono _ _ _ (fun _ hw => h₂.ret_mono _ _ _ (fun _ => h _) hw) hk
   exit_mono f _ _ _ h hk :=
     h₁.exit_mono f _ _ _ (fun _ hw => h₂.exit_mono f _ _ _ (fun _ => h _) hw) hk
 
@@ -58,6 +61,7 @@ theorem ObsSem.plain_frameInv : ObsSem.plain.FrameInv (fun _ => True) where
   jnz_frame _ _ h := h
   jump_frame _ h := h
   call_frame _ _ h := h
+  ret_frame _ h := h
   exit_frame _ _ h := h
 
 /-! ## `ClosedG` indexing & join-point relation helpers -/
@@ -155,8 +159,9 @@ theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
   | ret hvs =>
     intro hG _ m w hw
     simp only [wpGen] at hw ⊢
+    refine hS.ret_mono w _ _ (fun w' hq => ?_) hw
     rw [← trel_vals hG hvs]
-    exact hQ _ m w hw
+    exact hQ _ m w' hq
   | exit f hargs =>
     intro hG _ m w hw
     simp only [wpGen] at hw ⊢
@@ -379,7 +384,7 @@ theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact hD _ hj _ m
   | ret hvs =>
     intro hG _ m
-    simp only [wp, wpGen, Post.toG]
+    simp only [wp, wpGen, ObsSem.plain, Post.toG]
     rw [← trel_vals hG hvs]
   | exit f hargs =>
     intro hG _ m
@@ -507,7 +512,7 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
     intro hG _ m w hwR hw
     simp only [wp, wpGen, Post.liftFrame] at hw ⊢
     rw [← trel_vals hG hvs]
-    exact ⟨hw, hwR⟩
+    exact hF.mono.ret_mono w _ _ (fun w' hw' => ⟨hw, hw'⟩) (hF.ret_frame w hwR)
   | exit f hargs =>
     intro hG _ m w hwR hw
     simp only [wp, wpGen, XPost.liftFrame] at hw ⊢

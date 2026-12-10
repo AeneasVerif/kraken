@@ -333,7 +333,8 @@ store constants and preserves untouched scratch registers across loads/stores. -
   | _, _, _ =>
     (x64Op code pas dsts vh).map fun (c, cl) =>
       let scr' := match code, pas, dsts with
-        | .copy _, _, _ | .neg _, _, _ | .not (.bits _), _, _ | .not .bool, _, _
+        | .copy _, _, _ | .declassify _, _, _ | .neg _, _, _ | .not (.bits _), _, _
+        | .not .bool, _, _
         | .zext _ _, _, _ | .sext _ _, _, _ | .trunc _ _, _, _ | .ofBool _, _, _
         | .bitcast _ _ _, _, _ | .bswap _, _, _ | .clz _, _, _ | .ctz _, _, _ | .popcnt _, _, _ =>
           scr

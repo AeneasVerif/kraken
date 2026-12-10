@@ -1311,7 +1311,7 @@ public theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0
             ⟨⟨⟨va >>> (vb.toNat % w), hwp, habi⟩, hm⟩, hfr⟩)
       | _ => dsimp only [armZeroExtOp] at hz; cases hz
     | add _ | sub _ | mul _ | neg _ | shl _ | ashr _ | rotl _ | rotr _ | bswap _
-    | select _ | bitcast _ _ _ =>
+    | select _ | bitcast _ _ _ | declassify _ =>
       cases t0 with
       | bits w =>
         have hne : (w == 32) = false := beq_false_of_ne fun e => hne32 (e ▸ rfl)

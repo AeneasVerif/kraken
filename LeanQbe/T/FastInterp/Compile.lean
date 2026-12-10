@@ -158,7 +158,7 @@ def emitTern2 (depth : Nat) {t0 t1 t2 : Ty} (a0 : Arg K t0) (a1 : Arg K t1) (a2 
 
 /-- Lower one supported `Op K ts` at value depth `depth`. -/
 def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List Instr
-  | _, ⟨.copy _, (a, ())⟩ => emitMoveArg depth a
+  | _, ⟨.copy _, (a, ())⟩ | _, ⟨.declassify _, (a, ())⟩ => emitMoveArg depth a
   | _, ⟨.add .bool, (a, b, ())⟩ => emitBinComm depth a b .xor .xorI
   | _, ⟨.add (.bits n), (a, b, ())⟩ =>
     let m := widthMask n

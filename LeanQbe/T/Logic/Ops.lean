@@ -107,6 +107,11 @@ theorem wp_let_copy_eq (t : Ty) (args : Tup (Arg Val) [t]) (k : Tup Val [t] → 
     wp Γ Q X (.let_ (Op.mk (.copy t) args) k) m = wp Γ Q X (k (args.1.val, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
+theorem wp_let_declassify_eq (t : Ty) (args : Tup (Arg Val) [t])
+    (k : Tup Val [t] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.declassify t) args) k) m = wp Γ Q X (k (args.1.val, ())) m := by
+  rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
+
 theorem wp_let_add_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.add t) args) k) m =
       wp Γ Q X (k (lift2 (· + ·) (· ^^ ·) t args.1.val args.2.1.val, ())) m := by
@@ -537,6 +542,11 @@ theorem wp_copy {t : Ty} (a : Arg Val t) (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = a.val → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.copy t) (a, ())) k) m := by
   rw [wp_let_copy_eq]; exact h _ rfl
+
+theorem wp_declassify {t : Ty} (a : Arg Val t) (k : Tup Val [t] → Expr Val Cont rs)
+    (h : ∀ r : Val t, r = a.val → wp Γ Q X (k (r, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.declassify t) (a, ())) k) m := by
+  rw [wp_let_declassify_eq]; exact h _ rfl
 
 theorem wp_add {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val + b.val → wp Γ Q X (k (r, ())) m) :

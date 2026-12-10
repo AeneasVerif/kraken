@@ -870,7 +870,7 @@ theorem legalOp_isLegal_part2 (target : LegalTarget) {Δ : List (List Ty)} {rs :
     exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
       ⟨ArgNormal.head target Γ hlegG, trivial⟩
   | prefetch h => exact legalOp_prefetch_isLegal target hv hc h hargs hsupp nv₁ hk
-  | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _
+  | copy _ | declassify _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _
   | ternlog _ _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | cmp _ _ _ _ | select _
   | blend _ _ _ | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | addc _ | subb _

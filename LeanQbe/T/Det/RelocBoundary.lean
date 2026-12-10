@@ -173,7 +173,7 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
           obtain ⟨z, hz⟩ := htot a₂ b₂
           exact ⟨z, by rw [ha2, hb2]; exact hz⟩
     cases code with
-    | copy t =>
+    | copy t | declassify t =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk
       peel1 hchk => _vi hai

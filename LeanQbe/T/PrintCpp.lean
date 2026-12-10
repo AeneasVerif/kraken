@@ -252,7 +252,8 @@ def ppFCmpOp : FCmpOp → String
 
 /-- Totally render any `OpCode sig rs` statement binding `outs` from `args`. -/
 def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig → String
-  | _, _, .copy _, (v, _), (a, _) => s!"  {v} = ::tqbe::op_copy({ppArg a});\n"
+  | _, _, .copy _, (v, _), (a, _) | _, _, .declassify _, (v, _), (a, _) =>
+    s!"  {v} = ::tqbe::op_copy({ppArg a});\n"
   | _, _, .add _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_add({ppArg a}, {ppArg b});\n"
   | _, _, .sub _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_sub({ppArg a}, {ppArg b});\n"
   | _, _, .mul _, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_mul({ppArg a}, {ppArg b});\n"

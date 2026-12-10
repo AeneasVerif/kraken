@@ -9,8 +9,8 @@ Defines the generic world-parameterized weakest precondition transformer `wpGen`
 `(W : Type, S : ObsSem W)` without adding any constructor to `Expr` (`IL.lean`) or `TFlat`
 (`Flat.lean`):
 
-* `ObsSem W`: semantic hooks (`onLet`, `onLoad`, `onStore`, `onJnz`, `onJump`, `onCall`, `onExit`,
-  `onHlt`) parameterized by world state `W`.
+* `ObsSem W`: semantic hooks (`onLet`, `onLoad`, `onStore`, `onJnz`, `onJump`, `onCall`, `onRet`,
+  `onExit`, `onHlt`) parameterized by world state `W`.
 * `ObsSem.plain : ObsSem Unit` (recovering `WP.wp` up to logical equivalence `wp_iff_wpGen`) and
   `ObsSem.prod S₁ S₂ : ObsSem (W₁ × W₂)` (unbundled conjunction via sequential CPS composition).
 * `ContG W`, `PostG W`, `XPostG W`, `SpecG W`, `EnvG W`, `WpEnvG W`, `WpEnvG.ofEnv`, `WpEnvG.Prod`,
@@ -37,6 +37,8 @@ structure ObsSem (W : Type) where
   onJump : W → (W → Prop) → Prop
   /-- World transition before calling `f`. -/
   onCall : Sym → W → (W → Prop) → Prop := fun _ w k => k w
+  /-- World transition upon `.ret vs`. -/
+  onRet : W → (W → Prop) → Prop := fun w k => k w
   /-- World transition upon `.exit f args`. -/
   onExit : Sym → W → (W → Prop) → Prop := fun _ w k => k w
   /-- Failure predicate at `.hlt` (default `False`). -/
@@ -62,6 +64,7 @@ def ObsSem.prod {W₁ W₂ : Type} (S₁ : ObsSem W₁) (S₂ : ObsSem W₂) : O
   onJnz b w k := S₁.onJnz b w.1 fun w₁' => S₂.onJnz b w.2 fun w₂' => k (w₁', w₂')
   onJump w k := S₁.onJump w.1 fun w₁' => S₂.onJump w.2 fun w₂' => k (w₁', w₂')
   onCall f w k := S₁.onCall f w.1 fun w₁' => S₂.onCall f w.2 fun w₂' => k (w₁', w₂')
+  onRet w k := S₁.onRet w.1 fun w₁' => S₂.onRet w.2 fun w₂' => k (w₁', w₂')
   onExit f w k := S₁.onExit f w.1 fun w₁' => S₂.onExit f w.2 fun w₂' => k (w₁', w₂')
   onHlt w := S₁.onHlt w.1 ∧ S₂.onHlt w.2
 
@@ -180,7 +183,7 @@ def wpGen {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty}
     S.onJnz c.val w fun w' =>
       (c.val = true → wpGen S Γ Q X t m w') ∧ (c.val = false → wpGen S Γ Q X e m w')
   | .jump j args, m, w => S.onJump w fun w' => j (vals args) m w'
-  | .ret vs, m, w => Q (vals vs) m w
+  | .ret vs, m, w => S.onRet w fun w' => Q (vals vs) m w'
   | .exit f (as := as) args, m, w => S.onExit f w fun w' => X f as (vals args) m w'
   | .hlt, _, w => S.onHlt w
   | .group bodies k, m, w =>
@@ -220,6 +223,8 @@ structure ObsSem.Mono {W : Type} (S : ObsSem W) : Prop where
     (∀ w', k₁ w' → k₂ w') → S.onJump w k₁ → S.onJump w k₂
   call_mono : ∀ f w (k₁ k₂ : W → Prop),
     (∀ w', k₁ w' → k₂ w') → S.onCall f w k₁ → S.onCall f w k₂
+  ret_mono : ∀ w (k₁ k₂ : W → Prop),
+    (∀ w', k₁ w' → k₂ w') → S.onRet w k₁ → S.onRet w k₂
   exit_mono : ∀ f w (k₁ k₂ : W → Prop),
     (∀ w', k₁ w' → k₂ w') → S.onExit f w k₁ → S.onExit f w k₂
 
@@ -233,6 +238,7 @@ structure ObsSem.FrameInv {W : Type} (S : ObsSem W) (R : W → Prop) : Prop wher
   jnz_frame : ∀ b w, R w → S.onJnz b w R
   jump_frame : ∀ w, R w → S.onJump w R
   call_frame : ∀ f w, R w → S.onCall f w R
+  ret_frame : ∀ w, R w → S.onRet w R
   exit_frame : ∀ f w, R w → S.onExit f w R
 
 /-- Ordering / refinement relation on `WpEnvG W`. -/

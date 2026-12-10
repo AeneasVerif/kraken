@@ -330,7 +330,8 @@ theorem opCode_wp_of_det_eval? :
     {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {res : Tup Val rs} → (post : Tup Val rs → Prop) →
     opCodeIsDet c = true → c.eval? args = some res → post res → c.wp args post
-  | _, _, .copy _, (_, ()), _, _, _, h, hp | _, _, .neg _, (_, ()), _, _, _, h, hp
+  | _, _, .copy _, (_, ()), _, _, _, h, hp | _, _, .declassify _, (_, ()), _, _, _, h, hp
+  | _, _, .neg _, (_, ()), _, _, _, h, hp
   | _, _, .not _, (_, ()), _, _, _, h, hp | _, _, .bswap _, (_, ()), _, _, _, h, hp
   | _, _, .clz _, (_, ()), _, _, _, h, hp | _, _, .cls _, (_, ()), _, _, _, h, hp
   | _, _, .rbit _, (_, ()), _, _, _, h, hp | _, _, .ctz _, (_, ()), _, _, _, h, hp

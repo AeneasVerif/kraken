@@ -37,7 +37,7 @@ theorem emitOp_sound : EmitOpSound := by
   intro R info _hwf h65 s vs rs op r hsup hcode _hlo _hhi hrel hreq hlen heval
   rcases op with ⟨c, args⟩
   cases c with
-  | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ =>
+  | copy _ | declassify _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ =>
     exact emitOp_arith_sound h65 s vs _ args r hsup hcode hrel hreq hlen heval trivial
   | shl _ | lshr _ | ashr _ | rotl _ | rotr _ =>
     exact emitOp_shift_sound h65 s vs _ args r hsup hcode hrel hreq hlen heval trivial

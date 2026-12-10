@@ -91,7 +91,7 @@ theorem OpCode.wp_conj {sig rs : List Ty} (code : OpCode sig rs) (args : Tup Val
     {p q : Tup Val rs → Prop} (hp : code.wp args p) (hq : code.wp args q) :
     code.wp args (fun r => p r ∧ q r) := by
   cases code with
-  | copy _ | neg _ | not _ | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _
+  | copy _ | declassify _ | neg _ | not _ | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _
     | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | unpair _ _ | bitcast _ _ _
     | shufd _ _ | fneg _ | fabs _ | uitofp _ _ | sitofp _ _ | prefetch _ =>
     rcases args with ⟨a, ⟨⟩⟩
@@ -558,7 +558,9 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArgs vs vs' <;> simp only [hda] at h₁ h₂ ⊢
     · exact ⟨h₁, h₂⟩
-    · exact hQ _ m w₁ w₂ h₁ h₂
+    · dsimp only [wpGen, ObsSem.prod] at h₁ h₂ ⊢
+      exact hS₁.ret_mono w₁ _ _ (fun w₁' hq₁ =>
+        hS₂.ret_mono w₂ _ _ (fun w₂' hq₂ => hQ _ m w₁' w₂' hq₁ hq₂) h₂) h₁
   | .exit f args, vs, _, _, _, _, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArgs vs args <;> simp only [hda] at h₁ h₂ ⊢
@@ -667,6 +669,9 @@ structure ObsSim {W₁ W₂ : Type} (S₁ : ObsSem W₁) (S₂ : ObsSem W₂) (�
   sim_call : ∀ f w₁ w₂ (k₁ : W₁ → Prop),
     γ w₁ w₂ → S₁.onCall f w₁ k₁ →
       S₂.onCall f w₂ fun w₂' => ∃ w₁', k₁ w₁' ∧ γ w₁' w₂'
+  sim_ret : ∀ w₁ w₂ (k₁ : W₁ → Prop),
+    γ w₁ w₂ → S₁.onRet w₁ k₁ →
+      S₂.onRet w₂ fun w₂' => ∃ w₁', k₁ w₁' ∧ γ w₁' w₂'
   sim_exit : ∀ f w₁ w₂ (k₁ : W₁ → Prop),
     γ w₁ w₂ → S₁.onExit f w₁ k₁ →
       S₂.onExit f w₂ fun w₂' => ∃ w₁', k₁ w₁' ∧ γ w₁' w₂'
@@ -699,6 +704,7 @@ theorem ObsSim.refl {W : Type} {S : ObsSem W} (hS : S.Mono) : ObsSim S S Eq wher
   sim_jnz b _ _ _ hγ hk := hγ ▸ hS.jnz_mono b _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_jump _ _ _ hγ hk := hγ ▸ hS.jump_mono _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_call f _ _ _ hγ hk := hγ ▸ hS.call_mono f _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
+  sim_ret _ _ _ hγ hk := hγ ▸ hS.ret_mono _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_exit f _ _ _ hγ hk := hγ ▸ hS.exit_mono f _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_hlt _ _ hγ hh := hγ ▸ hh
 

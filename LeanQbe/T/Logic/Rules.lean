@@ -202,7 +202,8 @@ end
 macro "t_wp_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
   `(tactic| simp only [
     LeanQbe.T.op1_eq_mk, LeanQbe.T.op2_eq_mk, LeanQbe.T.op3_eq_mk,
-    LeanQbe.T.wp_let_copy_eq, LeanQbe.T.wp_let_add_eq, LeanQbe.T.wp_let_sub_eq,
+    LeanQbe.T.wp_let_copy_eq, LeanQbe.T.wp_let_declassify_eq,
+    LeanQbe.T.wp_let_add_eq, LeanQbe.T.wp_let_sub_eq,
     LeanQbe.T.wp_let_mul_eq, LeanQbe.T.wp_let_neg_eq, LeanQbe.T.wp_let_and_eq,
     LeanQbe.T.wp_let_or_eq, LeanQbe.T.wp_let_xor_eq, LeanQbe.T.wp_let_not_eq,
     LeanQbe.T.wp_let_ternlog_eq, LeanQbe.T.wp_let_shl_eq, LeanQbe.T.wp_let_lshr_eq,

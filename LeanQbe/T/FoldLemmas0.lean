@@ -57,7 +57,8 @@ theorem evalConvertFloat_sound (src dst : Fmt) (b : BitVec src.width)
 theorem OpCode.eval?_sound : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {res : Tup Val rs} → (post : Tup Val rs → Prop) →
     c.eval? args = some res → c.wp args post → post res
-  | _, _, .copy _, (_, ()), _, _, h, hw | _, _, .neg _, (_, ()), _, _, h, hw
+  | _, _, .copy _, (_, ()), _, _, h, hw | _, _, .declassify _, (_, ()), _, _, h, hw
+  | _, _, .neg _, (_, ()), _, _, h, hw
   | _, _, .not _, (_, ()), _, _, h, hw | _, _, .bswap _, (_, ()), _, _, h, hw
   | _, _, .clz _, (_, ()), _, _, h, hw | _, _, .cls _, (_, ()), _, _, h, hw
   | _, _, .rbit _, (_, ()), _, _, h, hw | _, _, .ctz _, (_, ()), _, _, h, hw

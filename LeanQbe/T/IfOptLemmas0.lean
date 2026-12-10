@@ -46,7 +46,8 @@ theorem OpCode.wp_isSafeOp_iff {sig rs : List Ty} (code : OpCode sig rs)
     exact ⟨_, fun P => by rw [OpCode.wp_blend]⟩
   | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
+  | prefetch _ | declassify _ =>
     dsimp only [isSafeOp] at hs; cases hs
 
 theorem OpCode.wp_of_isSafeOp {sig rs : List Ty} (code : OpCode sig rs)

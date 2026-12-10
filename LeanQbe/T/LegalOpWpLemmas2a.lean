@@ -1083,7 +1083,7 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       | _ => simp only [huf] at hcf; exact hpq _ hcf
     exact hmono fmt g a₁.val (fun r hr => hk _ _ (TRel.cons (by rfl) TRel.nil) hr) hw
   | prefetch h => exact legalOp_prefetch_wp target h hargs hw hk
-  | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _
+  | copy _ | declassify _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _
   | ternlog _ _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | cmp _ _ _ _ | select _
   | blend _ _ _ | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | addc _ | subb _

@@ -441,6 +441,24 @@ private theorem legalOp_prefetch_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
       hk (fun _ hq => hq) () () .nil
   · exact hk (fun _ hq => hq) () () .nil
 
+private theorem legalDeclassify_step {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {outRs : List Ty} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+    {LG : Ctx (LVar target V₁) (LVar target V₂)} (hc : CGood target G LG) (t : Ty)
+    {args₁ : Tup (Arg (LVar target V₁)) [t]} {args₂ : Tup (Arg (LVar target V₂)) [t]}
+    (hargs : TRel (ArgRel LG) args₁ args₂)
+    {k₁ : Tup (LVar target V₁) [t] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [t] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (legalOp target ⟨.declassify t, args₁⟩ k₁)
+      (legalOp target ⟨.declassify t, args₂⟩ k₂) := by
+  rcases hargs with _ | ⟨ha, _⟩
+  refine legalUnaryTree_wf target .declassify (fun _ => true)
+    (fun {_ _ _ _ _ _} h1 c => Wf.let1M _ h1 c)
+    (fun _ {_ _ _ _ _ _} h1 c => Wf.let1M _ h1 c)
+    (fun _ {_ _ _ _ _ _} h1 c => Wf.let1M _ h1 c)
+    t (legalArg_rel target hc ha) fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+
 theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {outRs rs' : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {LG : Ctx (LVar target V₁) (LVar target V₂)}
     (hc : CGood target G LG) {op₁ : Op (LVar target V₁) rs'} {op₂ : Op (LVar target V₂) rs'}
@@ -499,6 +517,7 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
       · exact Wf.let1M _ hx hc'
       · exact Wf.let1M _ hx fun h2 _ _ hbx => Wf.let1M _ hbx fun h3 _ _ hbr =>
           Wf.let1M _ hbr fun h4 => hc' (sub_trans h2 (sub_trans h3 h4))
+  | declassify t => exact legalDeclassify_step target hc t hargs hk
   | ternlog t imm => exact legalTernlog_step target hc t imm hargs hk
   | shl t | lshr t | ashr t | rotl t | rotr t =>
     rcases args₁ with ⟨_, b₁, ⟨⟩⟩; rcases args₂ with ⟨_, b₂, ⟨⟩⟩

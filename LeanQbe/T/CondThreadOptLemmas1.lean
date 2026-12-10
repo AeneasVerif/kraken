@@ -557,7 +557,7 @@ theorem evalThreadLet?_wp {sig dts : List Ty} (code : OpCode sig dts)
     rcases args₁ with ⟨a, _⟩
     dsimp only [evalThreadLet?] at heval; cases heval
     exact hw
-  | prefetch _ => cases heval
+  | prefetch _ | declassify _ => cases heval
   | _ =>
     all_goals
       dsimp only [evalThreadLet?] at heval

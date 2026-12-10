@@ -155,7 +155,7 @@ def pushNormal (ts : List Ty) (Γ : List (Ty × VarKind)) : List (Ty × VarKind)
 under `target`, given whether the right-hand operand of a shift/rotate is a uniform immediate. -/
 def LegalTarget.isLegalOp (target : LegalTarget) :
     {as rs : List Ty} → OpCode as rs → (uniformImmRhs : Bool) → Bool
-  | _, _, .copy t, _ => target.isLegalTy t
+  | _, _, .copy t, _ | _, _, .declassify t, _ => target.isLegalTy t
   | _, _, .add t, unif =>
     match t with
     | .bits n => n ∈ target.bitWidths
@@ -440,7 +440,7 @@ def LegalTarget.valid (target : LegalTarget) : Bool :=
 
 /-- Check that every type in `op.code` is supported by `target`. -/
 def LegalTarget.supportsOpCode (target : LegalTarget) : {as rs : List Ty} → OpCode as rs → Bool
-  | _, _, .copy t | _, _, .add t | _, _, .sub t | _, _, .mul t | _, _, .neg t
+  | _, _, .copy t | _, _, .declassify t | _, _, .add t | _, _, .sub t | _, _, .mul t | _, _, .neg t
   | _, _, .and t | _, _, .or t | _, _, .xor t | _, _, .not t | _, _, .ternlog t _
   | _, _, .shl t | _, _, .lshr t | _, _, .ashr t | _, _, .rotl t | _, _, .rotr t
   | _, _, .bswap t | _, _, .cmp _ t _ _ | _, _, .select t | _, _, .blend t _ _

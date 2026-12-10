@@ -565,7 +565,7 @@ def checkCmpBits (cfg : RelocCfg) (n : Nat) (o : CmpOp)
 /-- Compute resulting `VarInfo`s for a deterministic `OpCode` applied to operands `args`. -/
 def checkOpCode (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) :
     {sig rs : List Ty} → OpCode sig rs → Tup (Arg K) sig → Option (List VarInfo)
-  | _, _, .copy t, (a, ()) =>
+  | _, _, .copy t, (a, ()) | _, _, .declassify t, (a, ()) =>
       (argInfo nv env t a).map fun vi => [vi]
   | _, _, .prefetch _, (a, ()) =>
       (argInfo nv env i64 a).map fun _ => []

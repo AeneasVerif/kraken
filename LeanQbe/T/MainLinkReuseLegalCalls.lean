@@ -1097,6 +1097,12 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
       · dsimp only [Expr.callsOk]; exact h _
       · try dsimp only [Expr.callsOk]
         exact h _
+  | declassify t =>
+    dsimp only [legalOp]
+    refine legalUnaryTree_callsOk target _ _ ?_ ?_ ?_ t _ _ fun _ => hk _
+    · intro _ _ h; dsimp only [Expr.callsOk]; exact h _
+    · intro _ _ _ h; dsimp only [Expr.callsOk]; exact h _
+    · intro _ _ _ h; dsimp only [Expr.callsOk]; exact h _
   | ternlog t imm =>
     dsimp only [legalOp]
     refine legalTernaryTree_callsOk target _ _ ?_ ?_ ?_ t _ _ _ _ fun _ => hk _
