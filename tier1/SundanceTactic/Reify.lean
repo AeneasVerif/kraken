@@ -113,6 +113,7 @@ def srtE : Srt → Expr
   | .bool => mkConst ``Srt.bool
   | .int => mkConst ``Srt.int
   | .usort j => mkApp (mkConst ``Srt.usort) (mkNatLit j)
+  | .bv w => mkApp (mkConst ``Srt.bv) (mkNatLit w)
 
 /-- List literal at universe `u`. -/
 def listE (u : Level) (ty : Expr) (xs : List Expr) : Expr :=
@@ -132,6 +133,7 @@ def carrierE (s : Srt) : ReifyM Expr := do
   | .bool => return mkSort Level.zero
   | .int => return Int.mkType
   | .usort j => return (← get).sorts[j]!.1
+  | .bv w => return mkApp (mkConst ``BitVec) (mkNatLit w)
 
 /-- Add node `n` (expression `nE`, sort `s`, value `v`, local proof `pf`), unless an equal
 non-atom node exists. -/
@@ -219,7 +221,7 @@ partial def reify (s : Srt) (e : Expr) : ReifyM Nat := do
   let k ← match s with
     | .bool => reifyP e
     | .int => reifyI e
-    | .usort _ => reifyApp s e
+    | .usort _ | .bv _ => reifyApp s e
   modify fun st => { st with cache := st.cache.insert ⟨e⟩ k }
   return k
 
@@ -399,9 +401,10 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
     fun (r, h) (rs, pf) =>
       (mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Nat) (mkNatLit r) rs,
         mkAppN (mkConst ``rootsHold_cons) #[ctx, mkNatLit r, rs, h, pf])
-  let goal := mkApp4 (mkConst ``Goal.mk) funsE tl srtsE rootsE
+  let goal := mkApp5 (mkConst ``Goal.mk) funsE tl srtsE rootsE (natsE [])
   let pf := mkApp4 (mkConst ``goal_holds) goal ctx pfN pfR
-  let value : Goal := ⟨st.funs.toList.map (·.2), st.nodes.toList, srts, roots.map (·.1)⟩
+  let value : Goal :=
+    { funs := st.funs.toList.map (·.2), nodes := st.nodes.toList, srts, roots := roots.map (·.1) }
   if value.needsLowerUflia then
     let value' := value.lowerUflia
     return { goal := mkApp (mkConst ``Goal.lowerUflia) goal
