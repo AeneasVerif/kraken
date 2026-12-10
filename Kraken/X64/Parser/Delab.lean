@@ -927,6 +927,10 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
     unless avxOperandDeterminesWidth src || avxOperandDeterminesWidth dst do failure
     `(x64_instr| $op:x64_avx_lane_op $src:x64_avx_operand, $dst:x64_avx_operand)
   | AvxOperation.pshufb      _ _ _ => delabAvxBinOp (← `(x64_avx_op| pshufb))      aw
+  | AvxOperation.pand        _ _ _ => delabAvxBinOp (← `(x64_avx_op| pand))        aw
+  | AvxOperation.pandn       _ _ _ => delabAvxBinOp (← `(x64_avx_op| pandn))       aw
+  | AvxOperation.por         _ _ _ => delabAvxBinOp (← `(x64_avx_op| por))         aw
+  | AvxOperation.pxor        _ _ _ => delabAvxBinOp (← `(x64_avx_op| pxor))        aw
   | AvxOperation.sha256rnds2 _ _ _ =>
     unless w? == some .W128 do failure
     let dst ← withNaryArg 1 (delabAvxRegOrMem aw)

@@ -1073,6 +1073,10 @@ vpaddw (%rax), %zmm4, %zmm5
 vpaddq %xmm6, %xmm7, %xmm8
 vpermi2w %zmm1, %zmm2, %zmm3
 vpermi2b (%rax), %ymm4, %ymm5
+pand (%rax), %xmm2
+pandn %xmm3, %xmm4
+por 16(%rsp), %xmm5
+pxor %xmm0, %xmm1
 vmovdqa (%rsp), %xmm0
 vmovdqa %ymm1, 32(%rsp)
 vmovdqa %ymm2, %ymm3
@@ -1275,7 +1279,9 @@ info: ⸨prog|
   vprorq $63, (%rsp), %ymm9
   paddw %xmm3, %xmm4
   vpaddb %ymm1, %ymm2, %ymm3
-  vpermi2b (%rax), %ymm4, %ymm5⸩ : List _root_.Directive
+  vpermi2b (%rax), %ymm4, %ymm5
+  pandn %xmm3, %xmm4
+  pxor (%rax), %xmm1⸩ : List _root_.Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1284,6 +1290,8 @@ info: ⸨prog|
   paddw %xmm3, %xmm4
   vpaddb %ymm1, %ymm2, %ymm3
   vpermi2b (%rax), %ymm4, %ymm5
+  pandn %xmm3, %xmm4
+  pxor (%rax), %xmm1
 ⸩
 
 end packed_lanes

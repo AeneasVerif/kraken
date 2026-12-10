@@ -368,6 +368,14 @@ syntax &"movdqu" : x64_avx_op
 syntax &"movdqa" : x64_avx_op
 /-- Packed shuffle bytes (SSSE3). -/
 syntax &"pshufb" : x64_avx_op
+/-- Bitwise AND (SSE2). -/
+syntax &"pand" : x64_avx_op
+/-- Bitwise AND of the complement of the destination with the source (SSE2). -/
+syntax &"pandn" : x64_avx_op
+/-- Bitwise OR (SSE2). -/
+syntax &"por" : x64_avx_op
+/-- Bitwise XOR (SSE2). -/
+syntax &"pxor" : x64_avx_op
 /-- Perform an intermediate calculation for the next four SHA-256 message dwords. -/
 syntax &"sha256msg1" : x64_avx_op
 /-- Perform a final calculation for the next four SHA-256 message dwords. -/
