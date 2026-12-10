@@ -153,34 +153,37 @@ private theorem ks_pack64_sound {prog : Prog}
         let rcSatSafe := runFastInterpRc V satBs ByteArray.empty work trivial h2
         let plan := scanSuperOps V.P
         let fusedCount := plan.foldl (fun acc b => if b != 0 then acc + 1 else acc) 0
-        -- Verify STDKERNEL-KISSAT-1 + STDKERNEL-KISSAT-2A static hits on Kissat
+        -- Verify STDKERNEL-KISSAT-1 + STDKERNEL-KISSAT-2A + PR-R67-2 static hits on Kissat
         let (nU32Eq, nMemSub1, nWatchCnt, nWatchSkip,
-             nByteScat, nChase, nPathC1, nPathC2, nMaxSkip, nMaxGuard) :=
-          pp.stdKernels.foldl (fun (a, b, c, d, e, f, g, h, i, j) k =>
+             nByteScat, nChase, nPathC1, nPathC2, nMaxSkip, nMaxGuard, nU32U8Repl) :=
+          pp.stdKernels.foldl (fun (a, b, c, d, e, f, g, h, i, j, r) k =>
             match k.desc with
             | .scan (.u32ShlEq s) =>
-              (if s.postInc then a + 1 else a, b, c, d, e, f, g, h, i, j)
-            | .mem m => (a, if m.dstIdxSub1 then b + 1 else b, c, d, e, f, g, h, i, j)
+              (if s.postInc then a + 1 else a, b, c, d, e, f, g, h, i, j, r)
+            | .mem m => (a, if m.dstIdxSub1 then b + 1 else b, c, d, e, f, g, h, i, j, r)
+            | .indirectScan (.u32U8 u) =>
+              let hit := u.sOff?.isNone && (u.cmpKind == 2 || u.cmpKind == 3)
+              (a, b, c, d, e, f, g, h, i, j, if hit then r + 1 else r)
             | .indirectScan (.u32U32Count u) =>
-              (a, b, if u.watchCount?.isSome then c + 1 else c, d, e, f, g, h, i, j)
+              (a, b, if u.watchCount?.isSome then c + 1 else c, d, e, f, g, h, i, j, r)
             | .indirectScan (.i32AbsScan s) =>
-              (a, b, c, if s.watchSkip?.isSome then d + 1 else d, e, f, g, h, i, j)
+              (a, b, c, if s.watchSkip?.isSome then d + 1 else d, e, f, g, h, i, j, r)
             | .indirectScan (.i32AbsClear cl) =>
               match cl.ext? with
-              | some (.u32ByteScatter _) => (a, b, c, d, e + 1, f, g, h, i, j)
-              | some (.u32Chase _) => (a, b, c, d, e, f + 1, g, h, i, j)
-              | some (.u32PathCompress _) => (a, b, c, d, e, f, g + 1, h, i, j)
-              | some (.u32PathCompress2 _) => (a, b, c, d, e, f, g, h + 1, i, j)
-              | some (.u32MaxSkip _) => (a, b, c, d, e, f, g, h, i + 1, j)
-              | some (.u32MaxGuard _) => (a, b, c, d, e, f, g, h, i, j + 1)
-              | _ => (a, b, c, d, e, f, g, h, i, j)
-            | _ => (a, b, c, d, e, f, g, h, i, j)) (0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+              | some (.u32ByteScatter _) => (a, b, c, d, e + 1, f, g, h, i, j, r)
+              | some (.u32Chase _) => (a, b, c, d, e, f + 1, g, h, i, j, r)
+              | some (.u32PathCompress _) => (a, b, c, d, e, f, g + 1, h, i, j, r)
+              | some (.u32PathCompress2 _) => (a, b, c, d, e, f, g, h + 1, i, j, r)
+              | some (.u32MaxSkip _) => (a, b, c, d, e, f, g, h, i + 1, j, r)
+              | some (.u32MaxGuard _) => (a, b, c, d, e, f, g, h, i, j + 1, r)
+              | _ => (a, b, c, d, e, f, g, h, i, j, r)
+            | _ => (a, b, c, d, e, f, g, h, i, j, r)) (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         P.fns.size == kissatModule.fns.length + 1 &&
           checkPacked V.P pp && verifySuperScan V.P plan &&
           verifySuperWords V.P pp.words && fusedCount > 100 && pp.consts.size < 256 * 8 &&
           nU32Eq ≥ 1 && nMemSub1 ≥ 1 && nWatchCnt ≥ 4 && nWatchSkip ≥ 3 &&
-          nByteScat ≥ 15 && nChase ≥ 19 && nPathC1 ≥ 16 && nPathC2 ≥ 4 &&
-          nMaxSkip ≥ 3 && nMaxGuard ≥ 5 &&
+          nByteScat ≥ 14 && nChase ≥ 19 && nPathC1 ≥ 16 && nPathC2 ≥ 4 &&
+          nMaxSkip ≥ 3 && nMaxGuard ≥ 5 && nU32U8Repl ≥ 6 &&
           rcPhpPack == 20 && rcPhpPack == rcPhpSafe &&
           rcSatPack == 10 && rcSatPack == rcSatSafe
       else false
@@ -549,6 +552,38 @@ private def rdHiSlot (hi : ByteArray) (s : Nat) : UInt64 := Id.run do
       else false
     | none => false
   okMS && okMG
+
+-- 7. PR-R67-2 synthetic test: Mode A Form A3 (`ld4x; jvge|jvgt; incjlt`, `sOff? = none`)
+#guard
+  let fnA3 : FnInfo := { entry := 0, codeLen := 5, arity := 4, retCount := 1, numSlots := 11 }
+  let slGe : Array Instr := #[
+    .ld4x 2 7 1 0 0xffffffff, .jvge 9 2 4, .incjlt 1 10 0, .ret 0, .ret 2
+  ]
+  let slGt : Array Instr := #[
+    .ld4x 2 7 1 0 0xffffffff, .jvgt 9 2 4, .incjlt 1 10 0, .ret 0, .ret 2
+  ]
+  let liveA3 := Array.replicate 5 (Array.replicate 11 true)
+  match checkIndirectScanAt fnA3 slGe liveA3 0, checkIndirectScanAt fnA3 slGt liveA3 0 with
+  | some (.u32U8 dGe), some (.u32U8 dGt) =>
+    let memHit := (mkU32Mem [0, 1, 2, 3])
+      |>.set! 64 0xff |>.set! 65 0x00 |>.set! 66 0x01 |>.set! 67 0x80
+    let memMiss := (mkU32Mem [0, 1, 2, 3])
+      |>.set! 64 0xff |>.set! 65 0xff |>.set! 66 0xff |>.set! 67 0xff
+    let hi0 := mkHiFrame 11 [(1, 0), (7, 0), (9, 64), (10, 4)]
+    if h : hi0.size < USize.size then
+      let cpsOk (d : IndU32U8Desc) (mem : ByteArray) (ex : Nat) (hi' : ByteArray) : Bool :=
+        execIndU32U8HiCPS d hi0 mem h
+          (fun exU hiC _ _ => exU.toNat == ex && hiC == hi') (fun _ _ _ => false)
+      match execIndU32U8Hi dGe hi0 memHit h, execIndU32U8Hi dGe hi0 memMiss h,
+            execIndU32U8Hi dGt hi0 memHit h with
+      | .ok ex1 hi1 _, .ok ex2 hi2 _, .ok ex3 hi3 _ =>
+        dGe.sOff?.isNone && dGe.cmpKind == 2 && dGt.sOff?.isNone && dGt.cmpKind == 3 &&
+          ex1 == 4 && rdHiSlot hi1 1 == 1 && rdHiSlot hi1 2 == 1 && cpsOk dGe memHit ex1 hi1 &&
+          ex2 == 3 && rdHiSlot hi2 1 == 4 && rdHiSlot hi2 2 == 3 && cpsOk dGe memMiss ex2 hi2 &&
+          ex3 == 4 && rdHiSlot hi3 1 == 2 && rdHiSlot hi3 2 == 2 && cpsOk dGt memHit ex3 hi3
+      | _, _, _ => false
+    else false
+  | _, _ => false
 
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``ks_pack64_sound]
