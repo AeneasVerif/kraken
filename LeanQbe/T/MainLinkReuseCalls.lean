@@ -398,6 +398,14 @@ theorem Func.fold_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : 
     cases op.simpAct with
     | some _ => exact ih _ _ trivial
     | none => cases op.simpProv? <;> exact ih _ _ trivial
+  · intro _ _ _ tbl idx _ _ _ _ hm ih; rw [_root_.LeanQbe.T.fold.eq_def]; dsimp only
+    cases idx.fout with
+    | imm c =>
+      dsimp only
+      cases ht : tbl.targets[c.toNat]? with
+      | some f => dsimp only [Expr.callsOk]; exact ⟨hm f (List.mem_of_getElem? ht), ih _ _ trivial⟩
+      | none => exact trivial
+    | var _ => dsimp only [Expr.callsOk]; exact ⟨hm, ih _ _ trivial⟩
   · intro _ c _ _ _ _ iht ihe; dsimp only [_root_.LeanQbe.T.fold]
     cases c.fout with
     | imm bv => cases bv <;> first | exact iht _ trivial | exact ihe _ trivial

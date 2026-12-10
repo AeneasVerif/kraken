@@ -638,8 +638,76 @@ private theorem entryReloc_flat {cfg : RelocCfg} {sigs : SigLookup} {hints : Blo
       refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
       · dsimp only [interpFlat]; rw [hv1, ha1]; dsimp only; rw [hs1]; exact hr1
       · dsimp only [interpFlat]; rw [hv2, ha2]; dsimp only; rw [hs2]; exact hr2
-  | .callTable _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hchk, _ => by
-      cases hchk
+  | .callTable tbl bs idx args k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
+      hfr, henv, hm, hchk, hwp => by
+      dsimp only [denote] at hwp
+      peel1 hwp => didx hdidx
+      peel1 hwp => dargs hdargs
+      rcases hwp with ⟨f, hf, P, E, hΓ, hP, hE⟩
+      have hi1 := evalArg_of_denoteArg hdidx
+      have ha1 := evalArgs_of_denoteArgs hdargs
+      have hΓ0 := env_ofModule_zero_exit hΓ (fun s ts xs' m' h => hE s ts xs' m' h)
+      dsimp only [relocCheckFlatAux] at hchk
+      peel1 hchk => ii hii
+      split at hchk
+      · next hsc =>
+        obtain ⟨vidx₂, hi2⟩ := evalArg_some_of_argInfo henv hii hi1
+        have hidx_eq : didx.val = vidx₂ :=
+          valRel_eq_of_isScal hsc (argInfo_sound henv hii hi1 hi2).1
+        peel1 hchk => retKs hret
+        split at hchk
+        · next hcond =>
+          simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hcond
+          have htgt := hcond.2 f (List.mem_of_getElem? hf)
+          dsimp only [checkCallTableTarget] at htgt
+          cases hsig : sigs f with
+          | none => rw [hsig] at htgt; cases htgt
+          | some sig =>
+            rw [hsig] at htgt
+            simp only [Bool.and_eq_true, beq_iff_eq] at htgt
+            rcases htgt with ⟨⟨⟨_, _⟩, hsub⟩, hrle⟩
+            obtain ⟨vargs₂, ha2⟩ := evalArgs_some_of_checkArgSubtypes henv hsub ha1
+            have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
+            obtain ⟨calleeBody, hlook_e, fc1, res_c1, hrun_c1, hne_c1, hok_c1⟩ :=
+              hEnv f _ bs (vals dargs) m₁ P (fun _ _ _ _ => False) hΓ0
+            cases res_c1 with
+            | outOfFuel => exact False.elim (hne_c1 rfl)
+            | ub => exact False.elim hok_c1
+            | exit _ _ _ => exact False.elim hok_c1
+            | ok rets₁ m_mid₁ =>
+              obtain ⟨body2, hlook2, hstep2⟩ :=
+                hcal f _ bs sig hsig (vals dargs) vargs₂ m₁ m₂ P hΓ0 hargs_rel hm
+              rw [hlook_e, Option.some.injEq] at hlook2; subst hlook2
+              obtain ⟨fc2, rets₂, m_mid₂, hrun_c2, hrets_rel, hm_mid⟩ :=
+                hstep2 fc1 rets₁ m_mid₁ hrun_c1
+              have henv' := RelocEnvRel.pushRKinds henv (TupValRel.le_sound hrle hrets_rel)
+              obtain ⟨fk1, fk2, rv1, m1', rv2, m2', hrk1, hrk2, hq1, hrv, hm'⟩ :=
+                entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv' hm_mid hchk
+                  (hP rets₁ m_mid₁ hok_c1)
+              let F1 := Nat.max fc1 fk1
+              let F2 := Nat.max fc2 fk2
+              have hc1' : interpFlat M F1 [] (pushTup (vals dargs) [])
+                  (reifyFunc calleeBody) m₁ = .ok rets₁ m_mid₁ := by
+                rw [← hrun_c1]
+                exact interpFlat_mono (Nat.le_max_left fc1 fk1) (by rw [hrun_c1]; intro h; cases h)
+              have hk1' : interpFlat M F1 ls₁ (pushTup rets₁ vs₁) k m_mid₁ = .ok rv1 m1' := by
+                rw [← hrk1]
+                exact interpFlat_mono (Nat.le_max_right fc1 fk1) (by rw [hrk1]; intro h; cases h)
+              have hc2' : interpFlat M F2 [] (pushTup vargs₂ [])
+                  (reifyFunc calleeBody) m₂ = .ok rets₂ m_mid₂ := by
+                dsimp only [interpFunc] at hrun_c2
+                rw [← hrun_c2]
+                exact interpFlat_mono (Nat.le_max_left fc2 fk2) (by rw [hrun_c2]; intro h; cases h)
+              have hk2' : interpFlat M F2 ls₂ (pushTup rets₂ vs₂) k m_mid₂ = .ok rv2 m2' := by
+                rw [← hrk2]
+                exact interpFlat_mono (Nat.le_max_right fc2 fk2) (by rw [hrk2]; intro h; cases h)
+              refine ⟨F1 + 1, F2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
+              · dsimp only [interpFlat]; rw [hi1, ha1]; dsimp only; rw [hf]; dsimp only
+                rw [hlook_e]; dsimp only; rw [hc1']; exact hk1'
+              · dsimp only [interpFlat]; rw [hi2, ha2]; dsimp only; rw [← hidx_eq, hf]; dsimp only
+                rw [hlook_e]; dsimp only; rw [hc2']; exact hk2'
+        · cases hchk
+      · cases hchk
   | .call f bs args k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp

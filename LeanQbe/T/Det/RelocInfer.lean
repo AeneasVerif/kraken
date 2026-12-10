@@ -115,8 +115,10 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (cur : BlockHints) {rs : L
             else bs.map fun _ => .scal .any
         | none => bs.map fun _ => .scal .any
       inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
-  | .callTable _ bs _ _ k =>
-      let rk := bs.map fun _ => .scal .any
+  | .callTable tbl bs _ _ k =>
+      let rk := match inferCallTableRetKinds sigs bs tbl.targets with
+        | some ks => ks
+        | none => bs.map fun _ => .scal .any
       inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
   | .jnz c t e =>
       match argInfo nv env .bool c with
