@@ -478,27 +478,27 @@ public theorem bv_blast_cpop_layer_wp (Γ : Env)
                   bv32_ofNat_toNat (by have := w.isLt; c0_grind)
               fsteps_nogrp
               · ftactic =>
-                  have hidx_lt : idx < w.toNat := by c0_grind
-                  have hsi_lt : in_off.toNat + 2 * i * w.toNat + idx < lpc.length := by c0_grind
+                  have hidx_lt : idx < w.toNat := by omega
+                  have hsi_lt : in_off.toNat + 2 * i * w.toNat + idx < lpc.length := by omega
                   have hdi_lt : out_off.toNat + i * w.toNat + idx < lpc.length := by
-                    dsimp [outLen] at *; c0_grind
+                    dsimp [outLen] at *; omega
                 fsteps_nogrp
                 ftactic =>
-                  erw [bv32_ofNat_add1 (by have := w.isLt; c0_grind)]
+                  erw [bv32_ofNat_add1 (by have := w.isLt; omega)]
                   have hsrc_get :
                       lpc[in_off.toNat + 2 * i * w.toNat + idx]'hsi_lt =
                         lp.getD (op1_bv.toNat + idx) 0#32 := by
                     rw [getElem_eq_getD lpc 0#32 hsi_lt, ← hop1_eq]
-                    apply hc_pres; unfold DisjointSlice at hdisj; dsimp [outLen] at *; c0_grind
+                    apply hc_pres; unfold DisjointSlice at hdisj; dsimp [outLen] at *; omega
                   let lpc1 := lpc.set (dst_bv.toNat + idx) (lp.getD (op1_bv.toNat + idx) 0#32)
-                  refine hIHc (idx + 1, lpc1) _ (by c0_grind)
-                    ⟨by c0_grind, by simp [lpc1, hc_len], ?_, ?_, ?_⟩
-                  · intro p hp; dsimp only [lpc1]; rw [getD_set_ne _ _ _ _ _ (by c0_grind)]
-                    exact hc_pres p (hp.elim Or.inl fun h => Or.inr (by c0_grind))
+                  refine hIHc (idx + 1, lpc1) _ (by omega)
+                    ⟨by omega, by simp [lpc1, hc_len], ?_, ?_, ?_⟩
+                  · intro p hp; dsimp only [lpc1]; rw [getD_set_ne _ _ _ _ _ (by omega)]
+                    exact hc_pres p (hp.elim Or.inl fun h => Or.inr (by omega))
                   · intro j hj; dsimp only [lpc1]
                     by_cases hji : j = idx
-                    · subst hji; exact getD_set_self lpc 0#32 _ (by dsimp [outLen] at *; c0_grind)
-                    · rw [getD_set_ne _ _ _ _ _ (by c0_grind)]; exact hc_cp j (by c0_grind)
+                    · subst hji; exact getD_set_self lpc 0#32 _ (by dsimp [outLen] at *; omega)
+                    · rw [getD_set_ne _ _ _ _ _ (by omega)]; exact hc_cp j (by omega)
                   · rename_i pk pk_h _ hm_st
                     rw [hsrc_get, ← hdst_eq] at pk_h
                     change pk = lpc1 at pk_h
@@ -518,7 +518,7 @@ public theorem bv_blast_cpop_layer_wp (Γ : Env)
               have hid : i = outLen := by have := in_len.isLt; dsimp [outLen] at *; c0_grind
               subst hid
               have hmin : min outLen (in_len.toNat / 2) = in_len.toNat / 2 :=
-                Nat.min_eq_right (by dsimp [outLen]; c0_grind)
+                Nat.min_eq_right (by dsimp [outLen]; omega)
               rw [hmin] at hsz
               refine hpost true hdr g aw ht lp ml hf hg hsz hinv hlen hpres
                 (fun hne => absurd ho0 hne) ⟨fun _ => ho, fun _ => rfl⟩
@@ -527,22 +527,20 @@ public theorem bv_blast_cpop_layer_wp (Γ : Env)
               refine sliceSum_cpop_step_layer fun k hk => ?_
               have hk_s := hstep k hk ρ
               have h2kw : (2 * k) * w.toNat + w.toNat ≤ in_len.toNat * w.toNat := by
-                have hm := Nat.mul_le_mul_right w.toNat (show 2 * k + 1 ≤ in_len.toNat by c0_grind)
+                have hm := Nat.mul_le_mul_right w.toNat (show 2 * k + 1 ≤ in_len.toNat by omega)
                 rwa [Nat.add_mul, Nat.one_mul] at hm
               split at hk_s
               · rename_i h2p
                 have h21kw : (2 * k + 1) * w.toNat + w.toNat ≤ in_len.toNat * w.toNat := by
                   have hm := Nat.mul_le_mul_right w.toNat
-                    (show 2 * k + 1 + 1 ≤ in_len.toNat by c0_grind)
+                    (show 2 * k + 1 + 1 ≤ in_len.toNat by omega)
                   rwa [Nat.add_mul, Nat.one_mul] at hm
                 simp only [h2p, ↓reduceIte, hk_s]
-                rw [sliceVal_extend_aig hinv0 hg (sliceLitsWf_sub hwf_in ⟨by c0_grind, by
-                  c0_grind⟩),
-                  sliceVal_extend_aig hinv0 hg (sliceLitsWf_sub hwf_in ⟨by c0_grind, by c0_grind⟩)]
+                rw [sliceVal_extend_aig hinv0 hg (sliceLitsWf_sub hwf_in ⟨by omega, by omega⟩),
+                  sliceVal_extend_aig hinv0 hg (sliceLitsWf_sub hwf_in ⟨by omega, by omega⟩)]
               · rename_i h2np
                 simp only [h2np, ↓reduceIte, hk_s]
-                rw [sliceVal_extend_aig hinv0 hg (sliceLitsWf_sub hwf_in ⟨by c0_grind, by
-                  c0_grind⟩)]
+                rw [sliceVal_extend_aig hinv0 hg (sliceLitsWf_sub hwf_in ⟨by omega, by omega⟩)]
         · ftactic =>
             simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.toNat_add,
               FC.bv32_setWidth64_toNat, BitVec.reduceToNat, Nat.reducePow,

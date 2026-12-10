@@ -28,17 +28,22 @@ meta import LeanQbe.T.Examples.Sundance.Ref.Wire
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# `SundanceLiraEmitTest`: `LiraSmt2` `cpcp_mode` Certified Emitter Parity (`CheckCoreExt` + ASan)
+# `SundanceLiraEmitTest`: `LiraSmt2` & `NopCombine` Certified Emitter Parity (`CheckCoreExt` + ASan)
 
 M6 leaf test (`rdeps == 0`, private imports only, `0` Hub imports, `0` X64/Arm64 imports)
-verifying end-to-end `LiraSmt2` `cpcp_mode` certified UNSAT (`cpc_check_sundance_core_bytes == 1`)
-and validated SAT (`sundance_validate_model_bytes == 1`) across `InterpVM` and `PrintC`
+verifying end-to-end `LiraSmt2` and `NopCombine` certified UNSAT
+(`cpc_check_sundance_core_bytes == 1` with ZERO solver-injected `PROB.ASSERTS`) and validated SAT
+(`sundance_validate_model_bytes == 1` on unmodified `PROB`) across `InterpVM` and `PrintC`
 (`-fsanitize=address,undefined`) with bit-exact `"SUND"` output parity:
-1. Arithmetic `ite`, `abs`, `distinct`, `is_int` / `to_int`, and chained comparisons / equalities.
-2. Purified `>= 2^52` bignum Farkas conflicts (`sundance_lira_get_conf_big_sum` +
-   `sundance_lira_subst_conf_taut`), duplicate bignum literal deduplication, and bignum linear
-   scalar multiplication SAT models.
-3. Uninterpreted functions of `arity > 2` (`3`-ary UF congruence UNSAT & SAT) and `usort` `ite`.
+1. Verified `CheckCoreExt` rules: `SUB_ART` (`BOOL_TRUE`/`NOT(BOOL_FALSE)`), `SUB_CC` reflexivity &
+   binary UF congruence, 2-ary `DISTINCT` (`SUB_CC` + `PUSH`/`SUB_CC`/`POP`/`CNF_IMP_POS`),
+   `SUB_LFK` constant comparisons & `¬(x=y)∨¬(x<y)` exclusion, duplicate hash-consed `>= 2^52`
+   bignum cancellation (`lira_bignum_dup_unsat`), and `NopCombine` `QF_AUFLIA` certified UNSAT.
+2. Validated SAT models (`LRMD` & `UFMD` `kind = 5` on exact unmodified `PROB`): bignum scalar
+   multiplication, `3`-ary UF, `usort` `ite`, and arithmetic `ite`/`abs`/`is_int`.
+3. Fail-closed `UNKNOWN (0)` on UNSAT formulas requiring rules not yet in `CheckCoreExt`
+   (non-Bool `ite`/`abs`, `is_int`/`to_int`, `>= 2^52` bignum arithmetic sums, `arity > 2` UF
+   congruence, `usort` `ite`): ZERO forged `PROB.ASSERTS` permitted!
 4. `by sundance` `Goal.addIntTri` invariant: binary UF goals preserve `probExtends p q == true`
    with zero added assertions, while ternary UF goals fail closed to `UNKNOWN (0)`.
 -/
@@ -182,57 +187,89 @@ int main(int argc, char **argv) {
         throw (IO.userError s!"{label}: InterpVM vs PrintC-ASan output byte mismatch!")
       return vmOut
 
-    let checkUnsat (label smt2 : String) : IO Unit := do
+    let checkUnsat (label smt2 : String) (wantEng : Nat := 4) : IO Unit := do
       let sund ← runBoth label smt2.toUTF8 20
       unless rdU32Le sund 0 == 0x444E5553 && rdU32Le sund 8 == 20 &&
-             rdU32Le sund 12 == 4 && rdU32Le sund 28 == 1 && (rdU32Le sund 16 &&& 1) != 0 do
+             rdU32Le sund 12 == wantEng && rdU32Le sund 28 == 1 && (rdU32Le sund 16 &&& 1) != 0 do
         throw (IO.userError s!"{label}: bad certified UNSAT SUND header")
 
-    let checkSat (label smt2 : String) : IO Unit := do
+    let checkSat (label smt2 : String) (wantEng : Nat := 4) : IO Unit := do
       let sund ← runBoth label smt2.toUTF8 10
       unless rdU32Le sund 0 == 0x444E5553 && rdU32Le sund 8 == 10 &&
-             rdU32Le sund 12 == 4 && rdU32Le sund 32 == 1 && (rdU32Le sund 16 &&& 2) != 0 do
+             rdU32Le sund 12 == wantEng && rdU32Le sund 32 == 1 && (rdU32Le sund 16 &&& 2) != 0 do
         throw (IO.userError s!"{label}: bad model-validated SAT SUND header")
 
-    -- 1. Arithmetic `ite` + `abs` + `distinct` + chained `<` UNSAT
-    checkUnsat "lira_ite_abs_unsat"
+    let checkUnknown (label smt2 : String) : IO Unit := do
+      let sund ← runBoth label smt2.toUTF8 0
+      unless rdU32Le sund 0 == 0x444E5553 && rdU32Le sund 8 == 0 &&
+             rdU32Le sund 28 == 0 && (rdU32Le sund 16 &&& 1) == 0 do
+        throw (IO.userError s!"{label}: expected fail-closed UNKNOWN (0) SUND header")
+
+    -- 1. Verified `CheckCoreExt` certified UNSAT (ZERO forged `PROB.ASSERTS`!):
+    --    (a) Duplicate hash-consed `2^63` bignum cancellation (non-folded, pure algebraic `vmap`)
+    checkUnsat "lira_bignum_dup_unsat"
+      ("(set-logic QF_LIA)\n(declare-const s Int) (declare-const t Int)\n" ++
+       "(assert (and (< s 0) (= t 62)\n" ++
+       "  (not (<= (+ 63 (- s 9223372036854775808)) (- t 9223372036854775808)))))\n" ++
+       "(check-sat)\n")
+    --    (b) `BOOL_TRUE`/`NOT(BOOL_FALSE)` (`SUB_ART`) + 2-ary `DISTINCT` (`PUSH`/`SUB_CC`/`POP`)
+    checkUnsat "lira_dist2_bool_const_unsat"
+      ("(set-logic QF_LIA)\n(declare-const x Int) (declare-const y Int)\n" ++
+       "(assert (and true (not false) (= x y) (distinct x y)))\n(check-sat)\n")
+    --    (c) `SUB_CC` reflexivity (`x = x`) + `SUB_LFK` `¬(x=y)∨¬(x<y)` exclusion
+    checkUnsat "lira_refl_excl_unsat"
+      ("(set-logic QF_LIA)\n(declare-const x Int) (declare-const y Int)\n" ++
+       "(assert (or (not (= x x)) (and (= x y) (< x y))))\n(check-sat)\n")
+    --    (d) Binary UF congruence (`SUB_CC`) + 2-ary `DISTINCT`
+    checkUnsat "uflia_bin_unsat"
+      ("(set-logic QF_UFLIA)\n(declare-fun f (Int Int) Int)\n" ++
+       "(declare-const a Int) (declare-const b Int) (declare-const c Int)\n" ++
+       "(assert (and (= a c) (distinct (f a b) (f c b))))\n(check-sat)\n")
+    --    (e) `NopCombine` (`QF_AUFLIA`, eng=5): `SUB_ART` + `SUB_CC` + `SUB_LFK` + `ROW1`
+    checkUnsat "nop_auflia_dist2_unsat"
+      ("(set-logic QF_AUFLIA)\n(declare-const a (Array Int Int)) (declare-const i Int)\n" ++
+       "(assert (and true (not false) (= i i) (< 0 1) (distinct (select (store a i 5) i) 5)))\n" ++
+       "(check-sat)\n") 5
+
+    -- 2. Validated SAT (`LRMD` & `UFMD` `kind = 5` on unmodified `PROB`):
+    checkSat "lira_bignum_mul_sat"
+      ("(set-logic QF_LIA)\n(declare-const x Int) (declare-const y Int)\n" ++
+       "(assert (and (= y (* 18446744073709551616 x)) (= x 3)))\n(check-sat)\n")
+    checkSat "uflia_ar3_sat"
+      ("(set-logic QF_UFLIA)\n(declare-fun f (Int Int Int) Int)\n" ++
+       "(declare-const a Int) (declare-const b Int)\n" ++
+       "(assert (and (distinct a b) (distinct (f a 0 1) (f b 0 1))))\n(check-sat)\n")
+    checkSat "ufidl_usort_ite_sat"
+      ("(set-logic QF_UFIDL)\n(declare-sort U 0)\n(declare-const p Bool)\n" ++
+       "(declare-const u1 U) (declare-const u2 U) (declare-fun g (U) Int)\n" ++
+       "(assert (and (distinct u1 u2) (> (g (ite p u1 u2)) (g u1))))\n(check-sat)\n")
+    checkSat "lira_ite_abs_sat"
+      ("(set-logic QF_LIRA)\n(declare-const c Bool)\n" ++
+       "(declare-const x Int) (declare-const r Real)\n" ++
+       "(assert (and (= (abs x) 3) (= (ite c x 0) (- 3)) (is_int r) (= (to_int r) 2)))\n" ++
+       "(check-sat)\n")
+
+    -- 3. Audit R64 `P1-1`: unverified rules not yet in `CheckCoreExt` MUST fail closed to
+    --    `UNKNOWN (0)` rather than injecting forged `PROB.ASSERTS`!
+    checkUnknown "lira_ite_abs_unk"
       ("(set-logic QF_LIA)\n(declare-const c Bool)\n" ++
        "(declare-const x Int) (declare-const y Int)\n" ++
-       "(assert (and (distinct x y (ite c x y)) (< (- 1) (abs x) 0)))\n(check-sat)\n")
-
-    -- 2. `is_int` + `to_int` Real/Int mixed UNSAT
-    checkUnsat "lira_is_int_unsat"
+       "(assert (and (= (abs x) (- 1)) (= (ite c x y) (+ x 1)) c))\n(check-sat)\n")
+    checkUnknown "lira_is_int_unk"
       ("(set-logic QF_LIRA)\n(declare-const r Real)\n" ++
        "(assert (and (is_int r) (> r 2.0) (< r 3.0)))\n(check-sat)\n")
-
-    -- 3. `>= 2^52` purified bignum Farkas conflict (`bignum_idl1` + duplicate `2^63` `g081`) UNSAT
-    checkUnsat "lira_bignum_sum_unsat"
+    checkUnknown "lira_bignum_sum_unk"
       ("(set-logic QF_IDL)\n(declare-const x1 Int)\n" ++
        "(declare-const x2 Int) (declare-const x3 Int)\n" ++
        "(assert (and (<= (- x1 x2) 1000000000000000000000000000000000)\n" ++
        "  (<= (- x2 x3) (- 1000000000000000000000000000000000)) (<= (- x3 x1) (- 1))))\n" ++
        "(check-sat)\n")
-    checkUnsat "lira_bignum_dup_unsat"
-      ("(set-logic QF_LIA)\n(declare-const s Int)\n(assert (< s 0))\n" ++
-       "(assert (not (<= (+ 63 (- s 9223372036854775808)) (- 62 9223372036854775808))))\n" ++
-       "(check-sat)\n")
-
-    -- 4. `>= 2^52` bignum linear scalar multiplication SAT
-    checkSat "lira_bignum_mul_sat"
-      ("(set-logic QF_LIA)\n(declare-const x Int) (declare-const y Int)\n" ++
-       "(assert (and (= y (* 18446744073709551616 x)) (= x 3)))\n(check-sat)\n")
-
-    -- 5. `3`-ary UF congruence UNSAT & SAT + `usort` `ite` UNSAT
-    checkUnsat "uflia_ar3_unsat"
+    checkUnknown "uflia_ar3_unk"
       ("(set-logic QF_UFLIA)\n(declare-fun f (Int Int Int) Int)\n" ++
        "(declare-const a Int) (declare-const b Int)\n" ++
        "(declare-const c Int) (declare-const d Int)\n" ++
        "(assert (and (= a d) (< (+ b 0) (+ b 1)) (distinct (f a b c) (f d b c))))\n(check-sat)\n")
-    checkSat "uflia_ar3_sat"
-      ("(set-logic QF_UFLIA)\n(declare-fun f (Int Int Int) Int)\n" ++
-       "(declare-const a Int) (declare-const b Int)\n" ++
-       "(assert (and (distinct a b) (distinct (f a 0 1) (f b 0 1))))\n(check-sat)\n")
-    checkUnsat "ufidl_usort_ite_unsat"
+    checkUnknown "ufidl_usort_ite_unk"
       ("(set-logic QF_UFIDL)\n(declare-sort U 0)\n(declare-const p Bool)\n" ++
        "(declare-const u1 U) (declare-const u2 U) (declare-fun g (U) Int)\n" ++
        "(assert (and (= u1 u2) (> (g (ite p u1 u2)) (g u1))))\n(check-sat)\n")

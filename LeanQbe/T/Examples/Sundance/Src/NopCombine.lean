@@ -321,7 +321,7 @@ bool nop_check_dt_model(NopWs *ws, bool do_final_splits) {
     ws->dt_cls_ctor[i] = NOP_NONE; ws->dt_cls_test[i] = NOP_NONE; }
   u32 snap_tests = ws->n_dt_tests;
   for (u32 i = 0u; i < snap_tests && added < 32u; i = i + 1u) {
-    NopDtTestRec const &tr = ws->dt_tests[i];
+    NopDtTestRec tr = ws->dt_tests[i];
     u32 creal = nop_dt_term_ctor(ws, tr.scrut_tid);
     if (creal == NOP_NONE) { continue; }
     u32 cwant = ws->sym_to_ctor[tr.csym];
@@ -378,7 +378,7 @@ bool nop_check_dt_model(NopWs *ws, bool do_final_splits) {
             added = added + 1u; } } } } }
   u32 snap_apps = ws->n_apps;
   for (u32 i = 0u; i < snap_apps && added < 32u; i = i + 1u) {
-    NopAppRec const &ap = ws->uf_apps[i];
+    NopAppRec ap = ws->uf_apps[i];
     if (ap.n_args != 1u || ap.sym_id >= ws->n_sym_map) { continue; }
     u32 wc = ws->sym_to_sel_ctor[ap.sym_id];
     if (wc == NOP_NONE) { continue; }
@@ -407,7 +407,7 @@ bool nop_check_dt_model(NopWs *ws, bool do_final_splits) {
       if (eqac > 0 && ws->assign[lit_to_bv(eqac)] <= 0 && nop_emit_uf_path_eq(ws, arg, ct, eqac)) {
         added = added + 1u; } } }
   for (u32 i = 0u; i < snap_tests && added < 32u; i = i + 1u) {
-    NopDtTestRec const &tr = ws->dt_tests[i];
+    NopDtTestRec tr = ws->dt_tests[i];
     if (nop_dt_term_ctor(ws, tr.scrut_tid) != NOP_NONE) { continue; }
     u32 r = nop_uf_root(ws, tr.scrut_tid);
     if (r >= nn) { continue; }
@@ -779,10 +779,10 @@ static void nop_auto_find_triggers(NopWs *ws, u32 qi) {
 static u32 nop_match_trig_group(NopWs *ws, u32 qi, u32 poff, u32 np, u32 q_lim) {
   TermArena const *ar = ws->arena;
   u32 q_boff = ws->quants[qi].bsym_off; u32 q_nv = ws->quants[qi].nv;
-  u32 added = 0u; u32 p0 = ws->q_pats[poff]; NodeRec const &pn0 = ar->nodes[p0];
-  NodeOp op0 = node_op(pn0);
+  u32 added = 0u; u32 p0 = ws->q_pats[poff];
+  u32 pn0_a0 = ar->nodes[p0].a0; NodeOp op0 = node_op(ar->nodes[p0]);
   if (op0 == NodeOp::SYM_APP) {
-    u32 sy0 = ar->pool[pn0.a0];
+    u32 sy0 = ar->pool[pn0_a0];
     if (ws->sym_app_head == nullptr || sy0 >= ws->n_sym_map) { return 0u; }
     for (u32 ai = ws->sym_app_head[sy0]; ai != NOP_NONE && added < q_lim && ws->err == 0u;
          ai = ws->app_next[ai]) {
@@ -792,11 +792,11 @@ static u32 nop_match_trig_group(NopWs *ws, u32 qi, u32 poff, u32 np, u32 q_lim) 
       if (np == 1u) {
         if (nop_try_emit_inst(ws, qi, ws->inst_rounds >= 8u)) { added = added + 1u; }
       } else if (np == 2u) {
-        u32 p1 = ws->q_pats[poff + 1u]; NodeRec const &pn1 = ar->nodes[p1];
-        NodeOp op1 = node_op(pn1);
+        u32 p1 = ws->q_pats[poff + 1u];
+        u32 pn1_a0 = ar->nodes[p1].a0; NodeOp op1 = node_op(ar->nodes[p1]);
         for (u32 k = 0u; k < q_nv; k = k + 1u) { ws->em_sv0[k] = ws->targ_scr[k]; }
         if (op1 == NodeOp::SYM_APP) {
-          u32 sy1 = ar->pool[pn1.a0];
+          u32 sy1 = ar->pool[pn1_a0];
           if (sy1 >= ws->n_sym_map) { continue; }
           for (u32 a1 = ws->sym_app_head[sy1]; a1 != NOP_NONE && added < q_lim && ws->err == 0u;
                a1 = ws->app_next[a1]) {
@@ -805,7 +805,7 @@ static u32 nop_match_trig_group(NopWs *ws, u32 qi, u32 poff, u32 np, u32 q_lim) 
               if (nop_try_emit_inst(ws, qi, true)) { added = added + 1u; } } }
         } else if (op1 == NodeOp::DT_TESTER) {
           for (u32 a1 = 0u; a1 < ws->n_dt_tests && added < q_lim && ws->err == 0u; a1 = a1 + 1u) {
-            if (ws->dt_tests[a1].csym != pn1.a0) { continue; }
+            if (ws->dt_tests[a1].csym != pn1_a0) { continue; }
             for (u32 k = 0u; k < q_nv; k = k + 1u) { ws->targ_scr[k] = ws->em_sv0[k]; }
             if (nop_match_pat_node(ws, p1, ws->dt_tests[a1].tid, ws->q_bsyms + q_boff, q_nv)) {
               if (nop_try_emit_inst(ws, qi, true)) { added = added + 1u; } } }
@@ -965,16 +965,15 @@ bool nop_check_neq_model(NopWs *ws) {
     if (blt == NOP_NONE || bgt == NOP_NONE) { ws->err = 1u; return true; }
     ws->tid_to_lit[lt_t] = bv_pos_lit(blt); ws->tr_done[lt_t] = 1u;
     ws->tid_to_lit[gt_t] = bv_pos_lit(bgt); ws->tr_done[gt_t] = 1u;
-    u32 tri = nop_mk_or3_tid(ws, ws->bvars[bv].tid, lt_t, gt_t);
     ws->unit4[0] = bv_pos_lit(bv); ws->unit4[1] = bv_pos_lit(blt); ws->unit4[2] = bv_pos_lit(bgt);
-    if (ws->unprov_sat_only != 0u) { nop_add_clause(ws, ws->unit4, 3u); }
-    else if (!nop_cpcp_assume_taut(ws, tri, ws->unit4, 3u)) { ws->err = 1u; return true; }
+    if (!nop_add_clause(ws, ws->unit4, 3u)) { ws->err = 1u; return true; }
     added = added + 1u; }
   return added > 0u; }
 bool nop_check_dist_model(NopWs *ws) {
   TermArena *ar = ws->arena;
   for (u32 d = 0u; d < ws->n_dists; d = d + 1u) {
     u32 tid = ws->dists[d].tid; u32 bv = ws->dists[d].bv; u32 nc = nop_nch(ar, tid);
+    bool is_bin2 = (nc == 2u && node_arity(ar->nodes[tid]) == ArityCode::INLINE2);
     if (ws->assign[bv] > 0) {
       for (u32 i = 0u; i < nc; i = i + 1u) {
         u32 ci = nop_ch(ar, tid, i);
@@ -985,10 +984,9 @@ bool nop_check_dist_model(NopWs *ws) {
           i32 eql = nop_mk_eq_lit(ws, ci, cj);
           if (eql <= 0) { ws->err = 1u; return true; }
           ws->unit4[0] = bv_neg_lit(bv); ws->unit4[1] = -eql;
-          if (ws->unprov_sat_only != 0u) { nop_add_clause(ws, ws->unit4, 2u); return true; }
-          u32 ft = nop_mk_or2_tid(ws, nop_mk_not_tid(ws, tid),
-                                  nop_mk_not_tid(ws, ws->bvars[lit_to_bv(eql)].tid));
-          if (!nop_cpcp_assume_taut(ws, ft, ws->unit4, 2u)) { ws->err = 1u; }
+          if (ws->unprov_sat_only != 0u || !is_bin2) {
+            nop_add_clause(ws, ws->unit4, 2u); return true; }
+          if (!nop_cpcp_emit_dist2_neg(ws, tid, ci, cj, bv_pos_lit(bv), eql)) { ws->err = 1u; }
           return true; } }
     } else if (ws->assign[bv] < 0 && nc <= 16u) {
       bool any_eq = false;
@@ -1006,20 +1004,18 @@ bool nop_check_dist_model(NopWs *ws) {
           i32 eql = nop_mk_eq_lit(ws, nop_ch(ar, tid, i), nop_ch(ar, tid, j));
           if (eql <= 0) { ws->err = 1u; return true; }
           ws->conf_scr[k] = eql; ws->aux_u32[k] = ws->bvars[lit_to_bv(eql)].tid; k = k + 1u; } }
-      if (ws->unprov_sat_only != 0u) { nop_add_clause(ws, ws->conf_scr, k); return true; }
-      u32 ft = (k == 2u) ? nop_mk_or2_tid(ws, ws->aux_u32[0], ws->aux_u32[1]) : NOP_NONE;
-      if (k > 2u) {
-        auto pr = arena_mk_pooled(*ar, NodeOp::OR, span<const u32>(ws->aux_u32, k), ar->sid_bool);
-        if (pr.is_ok() && nop_ensure_tid_cap(ws, pr.value_unchecked() + 1u)) {
-          ft = pr.value_unchecked(); } }
-      if (!nop_cpcp_assume_taut(ws, ft, ws->conf_scr, k)) { ws->err = 1u; }
+      if (ws->unprov_sat_only != 0u || !is_bin2) {
+        nop_add_clause(ws, ws->conf_scr, k); return true; }
+      if (!nop_cpcp_emit_dist2_pos(ws, tid, nop_ch(ar, tid, 0u), nop_ch(ar, tid, 1u),
+                                   bv_pos_lit(bv), ws->conf_scr[1])) { ws->err = 1u; }
       return true; } }
   return false; }
 static bool nop_emit_cc_cong(NopWs *ws, u32 ia, u32 ib, const i32 *cl_lits, u32 clen) {
   TermArena *ar = ws->arena;
-  NopAppRec const &a = ws->uf_apps[ia]; NopAppRec const &b = ws->uf_apps[ib];
+  NopAppRec a = ws->uf_apps[ia]; NopAppRec b = ws->uf_apps[ib];
   if (clen < 1u || a.n_args == 0u || !nop_ensure_aux_u32(ws, clen + 16u)) {
     ws->err = 1u; return false; }
+  if (a.n_args > 2u) { return nop_add_clause(ws, cl_lits, clen); }
   u32 *dtids = ws->aux_u32; u32 *leaves = ws->aux_u32 + clen; u32 *aidx = leaves + 6u;
   for (u32 k = 0u; k < clen; k = k + 1u) {
     i32 lk = cl_lits[k]; u32 atid = ws->bvars[lit_to_bv(lk)].tid;
@@ -1032,8 +1028,6 @@ static bool nop_emit_cc_cong(NopWs *ws, u32 ia, u32 ib, const i32 *cl_lits, u32 
     if (r.is_ok() && nop_ensure_tid_cap(ws, r.value_unchecked() + 1u)) {
       concl = r.value_unchecked(); } }
   if (concl == NOP_NONE) { return false; }
-  if (a.n_args > 2u) {
-    return nop_cpcp_assume_taut(ws, concl, cl_lits, clen); }
   u32 nl = 0u; u32 neq = 0u;
   for (u32 m = 0u; m < a.n_args; m = m + 1u) {
     u32 ua = ar->pool[a.arg_off + m]; u32 ub = ar->pool[b.arg_off + m];
@@ -1084,9 +1078,9 @@ bool nop_check_uf_model(NopWs *ws) {
     u32 head = ws->sym_app_head[sy];
     if (head == NOP_NONE || ws->app_next[head] == NOP_NONE) { continue; }
     for (u32 i = head; i != NOP_NONE && added < 32u; i = ws->app_next[i]) {
-      NopAppRec const &a = ws->uf_apps[i];
+      NopAppRec a = ws->uf_apps[i];
       for (u32 j = ws->app_next[i]; j != NOP_NONE && added < 32u; j = ws->app_next[j]) {
-        NopAppRec const &b = ws->uf_apps[j];
+        NopAppRec b = ws->uf_apps[j];
         if (a.n_args != b.n_args || ws->val_eid[a.tid] == ws->val_eid[b.tid]) { continue; }
         bool eq_args = true;
         for (u32 m = 0u; m < a.n_args; m = m + 1u) {
@@ -1155,7 +1149,7 @@ bool nop_arr_check_model(NopWs *ws) {
   u32 snap_app = ws->n_apps;
   for (u32 i = 0u; i < snap_app && ws->arr_added < 128u; i = i + 1u) {
     for (u32 j = i + 1u; j < snap_app && ws->arr_added < 128u; j = j + 1u) {
-      NopAppRec const &a = ws->uf_apps[i]; NopAppRec const &b = ws->uf_apps[j];
+      NopAppRec a = ws->uf_apps[i]; NopAppRec b = ws->uf_apps[j];
       if (a.sym_id != b.sym_id || a.n_args != b.n_args) { continue; }
       for (u32 m = 0u; m < a.n_args; m = m + 1u) {
         u32 ua = ar->pool[a.arg_off + m]; u32 ub = ar->pool[b.arg_off + m];
@@ -1210,7 +1204,7 @@ bool nop_arr_check_model(NopWs *ws) {
             ws->arr_added = ws->arr_added + 1u; } } } } }
   for (u32 i = 0u; i < snap_sel && ws->arr_added < 128u; i = i + 1u) {
     for (u32 j = i + 1u; j < snap_sel && ws->arr_added < 128u; j = j + 1u) {
-      NopSelRec const &s1 = ws->arr_sels[i]; NopSelRec const &s2 = ws->arr_sels[j];
+      NopSelRec s1 = ws->arr_sels[i]; NopSelRec s2 = ws->arr_sels[j];
       if (s1.arr_sort != s2.arr_sort || ws->val_eid[s1.arr_tid] != ws->val_eid[s2.arr_tid] ||
           ws->val_eid[s1.idx_tid] != ws->val_eid[s2.idx_tid] ||
           ws->val_eid[s1.sel_tid] == ws->val_eid[s2.sel_tid]) { continue; }
@@ -1256,7 +1250,7 @@ static u32 nop_bcp_2wl(NopWs *ws) {
   if (ws->unsat_lvl0 != 0u) { return 3u; }
   while (ws->qhead < ws->trail_len) {
     i32 p = ws->trail[ws->qhead]; ws->qhead = ws->qhead + 1u;
-    NopBVar const &b = ws->bvars[lit_to_bv(p)]; u32 hid = (p > 0) ? b.pos_hyp : b.neg_hyp;
+    NopBVar b = ws->bvars[lit_to_bv(p)]; u32 hid = (p > 0) ? b.pos_hyp : b.neg_hyp;
     if (hid != NOP_NONE) {
       ws->t_dirty = 1u;
       if (sundance_lira_assert_hyp(ws->ctx_h, hid) == 0u) { return 1u; } }
@@ -1793,8 +1787,15 @@ extern \"C\" u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fu
     clen = align8_u64(c_ax + static_cast<u64>(ws->n_cert_aux));
     if (clen > pay_cap) { return NOP_UNKNOWN; }
     for (u64 z = 0ULL; z < clen; z = z + 1ULL) { pay[z] = 0u; }
+    u32 max_d = 0u; u32 dcur = 0u; u32 pw = 0u;
+    for (u32 si = 0u; si < ns_f && pw + 4u <= nw_f; si = si + 1u) {
+      u32 sop = ws->step_words[pw] & 0xFFFFu;
+      pw = pw + 4u + ws->step_words[pw + 2u] + ws->step_words[pw + 3u];
+      if (sop == STEP_PUSH) { dcur = dcur + 1u; if (dcur > max_d) { max_d = dcur; } }
+      else if (sop == STEP_POP && dcur > 0u) { dcur = dcur - 1u; } }
     write_u32_le(pay + 0ULL, 0x50435043u); write_u32_le(pay + 4ULL, 1u);
     write_u32_le(pay + 28ULL, ns_f); write_u32_le(pay + 32ULL, nw_f);
+    write_u32_le(pay + 36ULL, max_d);
     write_u32_le(pay + 40ULL, 65536u); write_u32_le(pay + 44ULL, ws->n_cert_aux);
     for (u32 i = 0u; i < nw_f; i = i + 1u) {
       write_u32_le(pay + 64ULL + static_cast<u64>(i) * 4ULL, ws->step_words[i]); }

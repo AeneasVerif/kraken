@@ -47,10 +47,11 @@ namespace sundance::lira {
 static bool ws_cpcp_emit_ack_cc(SmtLiraWs *ws, u32 idx_a, u32 idx_b,
                                 const i32 *cl_lits, u32 clen) {
   TermArena *ar = ws->arena;
-  SymAppEnt const &a = ws->sym_apps[idx_a]; SymAppEnt const &b = ws->sym_apps[idx_b];
+  SymAppEnt a = ws->sym_apps[idx_a]; SymAppEnt b = ws->sym_apps[idx_b];
   if (clen < 1u || a.n_args == 0u || !ws_ensure_aux_u32(ws, clen + 16u)) {
     ws->err = 1u; return false;
   }
+  if (a.n_args > 2u) { return ws_add_clause(ws, cl_lits, clen); }
   u32 *dtids = ws->aux_u32; u32 *leaves = ws->aux_u32 + clen;
   u32 *arg_idx = leaves + 6u;
   for (u32 k = 0u; k < clen; k = k + 1u) {
@@ -68,7 +69,6 @@ static bool ws_cpcp_emit_ack_cc(SmtLiraWs *ws, u32 idx_a, u32 idx_b,
     concl = or_r.value_unchecked();
   }
   if (concl == WS_NONE_U32) { return false; }
-  if (a.n_args > 2u) { return ws_cpcp_assume_tautology(ws, concl, cl_lits, clen); }
   u32 n_leaves = 0u; u32 n_eqs = 0u;
   for (u32 m = 0u; m < a.n_args; m = m + 1u) {
     u32 ua = ar->pool[a.arg_off + m]; u32 ub = ar->pool[b.arg_off + m];
@@ -241,9 +241,6 @@ bool ws_check_uf_congruence(SmtLiraWs *ws) {
       int aeq = ws_sym_args_eq(ws, a, b);
       if (aeq < 0) { return false; }
       if (aeq == 0) { continue; }
-      if (ws->cpcp_mode != 0u && ws->disallow_add_assert != 0u && a.n_args > 2u) {
-        ws->err = 1u; return true;
-      }
       if (!ws_ensure_conf_scr(ws, a.n_args + 1u)) { ws->err = 1u; return true; }
       u32 clen = 0u;
       for (u32 m = 0u; m < a.n_args; m = m + 1u) {
@@ -258,8 +255,9 @@ bool ws_check_uf_congruence(SmtLiraWs *ws) {
       ws->conf_scr[clen] = eq_r; clen = clen + 1u;
       if (ws->cpcp_mode == 1u) {
         if (!ws_cpcp_emit_ack_cc(ws, i, j, ws->conf_scr, clen)) { ws->err = 1u; return true; }
-      } else if (!ws_add_clause(ws, ws->conf_scr, clen)) {
-        ws->err = 1u; return true;
+      } else {
+        if (ws->cpcp_mode == 2u && a.n_args > 2u) { ws->cpcp_unprovable = 1u; }
+        if (!ws_add_clause(ws, ws->conf_scr, clen)) { ws->err = 1u; return true; }
       }
       if (ws->n_ack_pairs >= ws->cap_ack_pairs) {
         u64 np = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->ack_pairs),
@@ -950,7 +948,8 @@ bool ws_init_arrays(SmtLiraWs *ws, TermArena *ar) {
   ws->rat_neg1.w0 = static_cast<u64>(-1LL); ws->rat_neg1.w1 = 1ULL; ws->rat_neg1.is_big = 0u;
   ws->act_inc = 1u;
   u32 nn = ar->n_nodes + 1u; u32 nsy = (ar->n_syms > 0u) ? ar->n_syms : 1u;
-  ws->orig_nn = ar->n_nodes; ws->orig_na = ar->n_asserts;
+  ws->orig_ns = ar->n_sorts; ws->orig_nsy = ar->n_syms; ws->orig_nn = ar->n_nodes;
+  ws->orig_np = ar->n_pool;  ws->orig_nl = ar->n_lits;  ws->orig_na = ar->n_asserts;
   ws->reach = reinterpret_cast<u8 *>(sd_bump_zalloc(b, nn, 8ULL));
   ws->sym_to_bvar = reinterpret_cast<u32 *>(sd_bump_zalloc(b, static_cast<u64>(nsy) * 4ULL, 8ULL));
   ws->sym_to_lvar = reinterpret_cast<u32 *>(sd_bump_zalloc(b, static_cast<u64>(nsy) * 4ULL, 8ULL));
@@ -1038,52 +1037,36 @@ cpp0_decl! (wf := true, prune_inline := true) lira_smt2_cpcp "
 #include \"sundance_lira_smt2_ws.hpp\"
 namespace sundance::lira {
 
-static bool ws_cpcp_assume_disj(SmtLiraWs *ws, const i32 *lits, u32 nl) {
-  if (nl == 0u || ws->disallow_add_assert != 0u) { ws->err = 1u; return false; }
-  if (ws->cpcp_mode == 2u) { return ws_add_clause(ws, lits, nl); }
-  if (!ws_ensure_aux_u32(ws, nl + 4u)) { ws->err = 1u; return false; }
-  u32 *dtids = ws->aux_u32;
-  for (u32 k = 0u; k < nl; k = k + 1u) {
-    i32 lk = lits[k]; u32 atid = ws->bvars[lit_to_bv(lk)].tid;
-    if (atid == WS_NONE_U32) { ws->err = 1u; return false; }
-    dtids[k] = (lk > 0) ? atid : ws_mk_not_tid(ws, atid);
-    if (dtids[k] == WS_NONE_U32) { return false; }
-  }
-  TermArena *ar = ws->arena; u32 concl = WS_NONE_U32;
-  if (nl == 1u) { concl = dtids[0]; }
-  else if (nl == 2u) { concl = ws_mk_or2_tid(ws, dtids[0], dtids[1]); }
-  else {
-    auto or_r = arena_mk_pooled(*ar, NodeOp::OR, span<const u32>(dtids, nl), ar->sid_bool);
-    if (!or_r.is_ok() || !ws_ensure_tid_cap(ws, ar->n_nodes + 1u)) { ws->err = 1u; return false; }
-    concl = or_r.value_unchecked();
-  }
-  return (concl != WS_NONE_U32) && ws_cpcp_assume_tautology(ws, concl, lits, nl);
-}
-
-static i32 ws_cpcp_mk_conj_taut(SmtLiraWs *ws, u32 tid, u32 np) {
+static i32 ws_cpcp_mk_conj_sat_only(SmtLiraWs *ws, u32 tid, u32 np) {
   u32 bv = ws_new_bvar(ws, tid, WS_NONE_U32, WS_NONE_U32, BV_PURE);
   if (bv == WS_NONE_U32 || !ws_ensure_conf_scr(ws, np + 2u)) { return 0; }
   i32 v = bv_pos_lit(bv); ws->tid_to_lit[tid] = v;
   for (u32 i = 0u; i < np; i = i + 1u) {
-    ws->unit3[0] = -v; ws->unit3[1] = ws->conf_scr[i];
-    if (!ws_cpcp_assume_disj(ws, ws->unit3, 2u)) { return 0; }
+    if (!ws_add_cl2(ws, -v, ws->conf_scr[i])) { return 0; }
     ws->conf_scr[i] = -ws->conf_scr[i];
   }
   ws->conf_scr[np] = v;
-  return ws_cpcp_assume_disj(ws, ws->conf_scr, np + 1u) ? v : 0;
+  return ws_add_clause(ws, ws->conf_scr, np + 1u) ? v : 0;
 }
 
 static i32 ws_cpcp_trans_and_or(SmtLiraWs *ws, u32 tid, bool is_and) {
   TermArena *ar = ws->arena; u32 nc = node_nch(ar, tid);
   if (nc == 1u) {
-    u32 c0 = node_ch(ar, tid, 0u);
-    if (ws->disallow_add_assert == 0u) {
-      i32 l0 = ws->tid_to_lit[c0];
-      if (l0 == 0 || !ws_ensure_conf_scr(ws, 2u)) { return 0; }
-      ws->conf_scr[0] = l0;
-      return ws_cpcp_mk_conj_taut(ws, tid, 1u);
+    u32 c0 = node_ch(ar, tid, 0u); i32 l0 = ws->tid_to_lit[c0];
+    i32 p0 = (l0 == 0) ? 0 : ws_cpcp_pos_lit(ws, c0);
+    u32 bv = ws_new_bvar(ws, tid, WS_NONE_U32, WS_NONE_U32, BV_PURE);
+    if (l0 == 0 || p0 == 0 || bv == WS_NONE_U32) { return 0; }
+    i32 v = bv_pos_lit(bv); ws->tid_to_lit[tid] = v;
+    if (is_and) {
+      u32 nf = ws_mk_not_tid(ws, tid);
+      if (nf == WS_NONE_U32 || !ws_cpcp_cl2(ws, 0x0040u, ws_mk_or2_tid(ws, nf, c0), -v, l0) ||
+          !ws_add_cl2(ws, v, -l0)) { return 0; }
+    } else {
+      u32 nc0 = ws_mk_not_tid(ws, c0);
+      if (nc0 == WS_NONE_U32 || !ws_cpcp_cl2(ws, 0x0043u, ws_mk_or2_tid(ws, tid, nc0), v, -p0) ||
+          !ws_add_cl2(ws, -v, l0)) { return 0; }
     }
-    i32 l0 = ws->tid_to_lit[c0]; ws->tid_to_lit[tid] = l0; return l0;
+    return v;
   }
   u32 bv = ws_new_bvar(ws, tid, WS_NONE_U32, WS_NONE_U32, BV_PURE);
   if (bv == WS_NONE_U32 || !ws_ensure_conf_scr(ws, nc + 2u)) { return 0; }
@@ -1171,9 +1154,7 @@ i32 ws_cpcp_translate_bool_node(SmtLiraWs *ws, u32 tid) {
     if (bv == WS_NONE_U32) { return 0; }
     i32 v = bv_pos_lit(bv); ws->tid_to_lit[tid] = v;
     i32 ul = (op == NodeOp::BOOL_TRUE) ? v : -v;
-    if (ws->disallow_add_assert != 0u) { return ws_add_cl1(ws, ul) ? v : 0; }
-    ws->unit3[0] = ul;
-    return ws_cpcp_assume_disj(ws, ws->unit3, 1u) ? v : 0;
+    return ws_cpcp_emit_bool_const(ws, tid, ul, op == NodeOp::BOOL_TRUE) ? v : 0;
   }
   if (op == NodeOp::SYM_REF) {
     u32 bv = ws->sym_to_bvar[nd_a0];
@@ -1182,10 +1163,10 @@ i32 ws_cpcp_translate_bool_node(SmtLiraWs *ws, u32 tid) {
       if (bv == WS_NONE_U32) { return 0; }
       ws->sym_to_bvar[nd_a0] = bv;
     }
-    if (ws->bvars[bv].tid != tid && ws->disallow_add_assert == 0u) {
+    if (ws->bvars[bv].tid != tid) {
       if (!ws_ensure_conf_scr(ws, 2u)) { return 0; }
       ws->conf_scr[0] = bv_pos_lit(bv);
-      return ws_cpcp_mk_conj_taut(ws, tid, 1u);
+      return ws_cpcp_mk_conj_sat_only(ws, tid, 1u);
     }
     i32 p = bv_pos_lit(bv); ws->tid_to_lit[tid] = p; return p;
   }
@@ -1203,7 +1184,6 @@ i32 ws_cpcp_translate_bool_node(SmtLiraWs *ws, u32 tid) {
     i32 p = bv_pos_lit(bv); ws->tid_to_lit[tid] = p; return p;
   }
   if (op == NodeOp::IS_INT) {
-    if (ws->disallow_add_assert != 0u) { return 0; }
     u32 c0 = node_ch(ar, tid, 0u); u32 k = ws_get_or_mk_to_int_lvar(ws, c0);
     if (k == WS_NONE_U32) { return 0; }
     auto trr = arena_mk_unary(*ar, NodeOp::TO_REAL, ws->lvars[k].tid, ar->sid_real);
@@ -1213,7 +1193,7 @@ i32 ws_cpcp_translate_bool_node(SmtLiraWs *ws, u32 tid) {
     u32 ble = ws_mk_cmp_bvar(ws, ler.value_unchecked(), c0, trr.value_unchecked(), false);
     if (ble == WS_NONE_U32 || !ws_ensure_conf_scr(ws, 2u)) { return 0; }
     ws->conf_scr[0] = bv_pos_lit(ble);
-    return ws_cpcp_mk_conj_taut(ws, tid, 1u);
+    return ws_cpcp_mk_conj_sat_only(ws, tid, 1u);
   }
   if (op == NodeOp::AND || op == NodeOp::OR) {
     return ws_cpcp_trans_and_or(ws, tid, op == NodeOp::AND);
@@ -1247,7 +1227,7 @@ i32 ws_cpcp_translate_bool_node(SmtLiraWs *ws, u32 tid) {
       if (abv == WS_NONE_U32) { return 0; }
       ws->conf_scr[i] = bv_pos_lit(abv);
     }
-    return ws_cpcp_mk_conj_taut(ws, tid, np);
+    return ws_cpcp_mk_conj_sat_only(ws, tid, np);
   }
   if (op == NodeOp::EQ) {
     u32 nc = node_nch(ar, tid); u32 np = nc - 1u;
@@ -1266,15 +1246,25 @@ i32 ws_cpcp_translate_bool_node(SmtLiraWs *ws, u32 tid) {
       if (ei == 0) { return 0; }
       ws->conf_scr[i] = ei;
     }
-    return ws_cpcp_mk_conj_taut(ws, tid, np);
+    return ws_cpcp_mk_conj_sat_only(ws, tid, np);
   }
   if (op == NodeOp::DISTINCT) {
     u32 nc = node_nch(ar, tid); u32 dsid = ar->nodes[node_ch(ar, tid, 0u)].sort_id;
+    if (nc == 2u && ac == ArityCode::INLINE2) {
+      u32 c0 = node_ch(ar, tid, 0u); u32 c1 = node_ch(ar, tid, 1u);
+      i32 eij = ws_mk_any_eq_lit(ws, c0, c1);
+      u32 bv = (eij > 0) ? ws_new_bvar(ws, tid, WS_NONE_U32, WS_NONE_U32, BV_PURE) : WS_NONE_U32;
+      if (bv == WS_NONE_U32) { return 0; }
+      i32 v = bv_pos_lit(bv); ws->tid_to_lit[tid] = v;
+      if (!ws_cpcp_emit_dist2_neg(ws, tid, c0, c1, v, eij) ||
+          !ws_cpcp_emit_dist2_pos(ws, tid, c0, c1, v, eij)) { return 0; }
+      return v;
+    }
     if (dsid == ar->sid_bool && nc >= 3u) {
       u32 bv = ws_new_bvar(ws, tid, WS_NONE_U32, WS_NONE_U32, BV_PURE);
       if (bv == WS_NONE_U32) { return 0; }
-      i32 v = bv_pos_lit(bv); ws->tid_to_lit[tid] = v; ws->unit3[0] = -v;
-      return ws_cpcp_assume_disj(ws, ws->unit3, 1u) ? v : 0;
+      i32 v = bv_pos_lit(bv); ws->tid_to_lit[tid] = v;
+      return ws_add_cl1(ws, -v) ? v : 0;
     }
     u32 np = (nc * (nc - 1u)) / 2u; u32 k = 0u;
     if (!ws_ensure_conf_scr(ws, np + 2u)) { return 0; }
@@ -1285,7 +1275,7 @@ i32 ws_cpcp_translate_bool_node(SmtLiraWs *ws, u32 tid) {
         ws->conf_scr[k] = -eij; k = k + 1u;
       }
     }
-    return ws_cpcp_mk_conj_taut(ws, tid, np);
+    return ws_cpcp_mk_conj_sat_only(ws, tid, np);
   }
   return 0;
 }
@@ -1350,75 +1340,6 @@ bool ws_cpcp_emit_assertions(SmtLiraWs *ws) {
 cpp0_decl! (wf := true, prune_inline := true) lira_smt2_cpcp_conf "
 #include \"sundance_lira_smt2_ws.hpp\"
 namespace sundance::lira {
-
-static u32 ws_mk_i64_const_tid(TermArena *ar, i64 val, bool is_int) {
-  bool neg = (val < 0);
-  u64 mag = neg ? (0ULL - static_cast<u64>(val)) : static_cast<u64>(val);
-  if (is_int) {
-    auto r = arena_mk_int_u64(*ar, mag, neg);
-    return r.is_ok() ? r.value_unchecked() : WS_NONE_U32;
-  }
-  auto r = arena_mk_real_lit(*ar, neg, mag, 1ULL);
-  return r.is_ok() ? r.value_unchecked() : WS_NONE_U32;
-}
-
-static u32 ws_cpcp_try_certify_big_conf(SmtLiraWs *ws) {
-  if (ws->n_big_consts == 0u || ws->disallow_add_assert != 0u) { return WS_NONE_U32; }
-  u32 max_v = (ws->n_big_consts < 48u) ? ws->n_big_consts : 48u;
-  u32 pad_v = (max_v + 3u) & ~1u;
-  if (!ws_ensure_aux_u32(ws, pad_v + 2u * max_v + 8u)) { return WS_NONE_U32; }
-  u32 *vtids = ws->aux_u32;
-  i64 *weights = reinterpret_cast<i64 *>(ws->aux_u32 + pad_v);
-  u32 nb = sundance_lira_get_conf_big_sum(ws->ctx_h, vtids, weights, max_v, &ws->i64_scr[0]);
-  if (nb == 0u || nb > 48u) { return WS_NONE_U32; }
-  TermArena *ar = ws->arena;
-  u32 tsid = ar->nodes[vtids[0]].sort_id; bool is_int = (tsid == ar->sid_int);
-  for (u32 j = 1u; j < nb; j = j + 1u) {
-    if (ar->nodes[vtids[j]].sort_id != tsid) { return WS_NONE_U32; }
-  }
-  i64 ble = ws->i64_scr[0];
-  u32 lhs = ws_mk_i64_const_tid(ar, ble, is_int);
-  if (lhs == WS_NONE_U32) { return WS_NONE_U32; }
-  u32 rhs = WS_NONE_U32;
-  NodeOp mul_op = is_int ? NodeOp::INT_MUL : NodeOp::REAL_MUL;
-  NodeOp add_op = is_int ? NodeOp::INT_ADD : NodeOp::REAL_ADD;
-  for (u32 j = 0u; j < nb; j = j + 1u) {
-    i64 cj = -weights[j]; u32 term = vtids[j];
-    if (cj != 1LL) {
-      u32 ct = ws_mk_i64_const_tid(ar, cj, is_int);
-      if (ct == WS_NONE_U32) { return WS_NONE_U32; }
-      auto mr = arena_mk_binary(*ar, mul_op, ct, vtids[j], tsid);
-      if (!mr.is_ok()) { return WS_NONE_U32; }
-      term = mr.value_unchecked();
-    }
-    if (j == 0u) { rhs = term; }
-    else {
-      auto sr = arena_mk_binary(*ar, add_op, rhs, term, tsid);
-      if (!sr.is_ok()) { return WS_NONE_U32; }
-      rhs = sr.value_unchecked();
-    }
-  }
-  auto tr = arena_mk_binary(*ar, is_int ? NodeOp::INT_LE : NodeOp::REAL_LE,
-                            lhs, rhs, ar->sid_bool);
-  if (!tr.is_ok() || !ws_ensure_tid_cap(ws, ar->n_nodes + 2u)) { return WS_NONE_U32; }
-  u32 taut_tid = tr.value_unchecked();
-  ws_acc_reset(ws); ws_rat_set_i64_pair(ws, &ws->acc_c, ble, 1);
-  for (u32 j = 0u; j < nb; j = j + 1u) {
-    u32 lv = ws->tid_to_lvar[vtids[j]];
-    if (lv == WS_NONE_U32) { return WS_NONE_U32; }
-    ws_rat_set_i64_pair(ws, &ws->r_scr[2], weights[j], 1);
-    if (!ws_acc_add_term(ws, lv, &ws->r_scr[2])) { return WS_NONE_U32; }
-  }
-  u32 h_taut = ws_acc_commit_hyp(ws, HYP_LE, 0, taut_tid);
-  u32 b_taut = (h_taut == WS_NONE_U32) ? WS_NONE_U32
-               : ws_new_bvar(ws, taut_tid, h_taut, WS_NONE_U32, BV_ARITH);
-  if (b_taut == WS_NONE_U32) { return WS_NONE_U32; }
-  ws->tid_to_lit[taut_tid] = bv_pos_lit(b_taut);
-  ws->unit3[0] = bv_pos_lit(b_taut);
-  if (!ws_cpcp_assume_tautology(ws, taut_tid, ws->unit3, 1u) ||
-      sundance_lira_subst_conf_taut(ws->ctx_h, h_taut) == 0u) { return WS_NONE_U32; }
-  return b_taut;
-}
 
 static bool ws_cpcp_record_bb_as_lfk(SmtLiraWs *ws, const i32 *cl_lits,
                                      const u32 *base_dtids, u32 nc) {
@@ -1573,43 +1494,12 @@ bool ws_cpcp_record_theory_conflict(SmtLiraWs *ws, const i32 *cl_lits, u32 nc) {
   u64 w = sundance_lira_emit_step_aux(ws->ctx_h, ws->cert_aux + ws->n_cert_aux,
                                       static_cast<u64>(ws->cap_cert_aux - ws->n_cert_aux),
                                       &ws->step_req, ws->step_meta6);
-  u32 extra_bv = WS_NONE_U32;
-  if (w == 0ULL && n_fn <= 1u) {
-    extra_bv = ws_cpcp_try_certify_big_conf(ws);
-    if (extra_bv != WS_NONE_U32) {
-      u32 etid = ws->bvars[extra_bv].tid;
-      u32 cur_s = (ar->nodes[node_ch(ar, etid, 0u)].sort_id == ar->sid_real) ? 1u : 0u;
-      if (asort == 2u) { asort = cur_s; } else if (asort != cur_s) { asort = 1u; }
-      dtids[nc] = ws_mk_not_tid(ws, etid);
-      if (dtids[nc] == WS_NONE_U32) { return false; }
-      u32 n2 = nc + 1u;
-      if (n2 == 1u) { concl = dtids[0]; }
-      else if (n2 == 2u) { concl = ws_mk_or2_tid(ws, dtids[0], dtids[1]); }
-      else {
-        auto pr2 = arena_mk_pooled(*ar, NodeOp::OR, span<const u32>(dtids, n2), ar->sid_bool);
-        if (!pr2.is_ok() || !ws_ensure_tid_cap(ws, ar->n_nodes + 1u)) { return false; }
-        concl = pr2.value_unchecked();
-      }
-      if (concl == WS_NONE_U32) { return false; }
-      ws->step_req.prob_lits = ar->lits; ws->step_req.arith_sort = asort;
-      ws->step_req.n_prob_lits = ar->n_lits;
-      w = sundance_lira_emit_step_aux(ws->ctx_h, ws->cert_aux + ws->n_cert_aux,
-                                      static_cast<u64>(ws->cap_cert_aux - ws->n_cert_aux),
-                                      &ws->step_req, ws->step_meta6);
-    }
-  }
   if (w == 0ULL) {
     return ws_cpcp_record_bb_as_lfk(ws, cl_lits, dtids, nc);
   }
   ws->n_cert_aux = ws->n_cert_aux + static_cast<u32>(w);
   if (!ws_cpcp_push_step(ws, ws->step_meta6[0], concl, ws->step_meta6[1], &ws->step_meta6[2])) {
     return false;
-  }
-  if (extra_bv != WS_NONE_U32) {
-    i32 *cl2 = ws->conf_scr + nc + 2u;
-    for (u32 i = 0u; i < nc; i = i + 1u) { cl2[i] = cl_lits[i]; }
-    cl2[nc] = bv_neg_lit(extra_bv);
-    return ws_cpcp_add_base_cl(ws, cl2, nc + 1u);
   }
   if (nc == 0u && ws->saw_top_false == 0u) {
     ws->saw_top_false = 1u;
@@ -1641,217 +1531,23 @@ bool ws_cpcp_check_neq_model(SmtLiraWs *ws) {
     u32 lt_tid = lr.value_unchecked(); u32 gt_tid = gr.value_unchecked();
     u32 blt = ws_mk_cmp_bvar(ws, lt_tid, u, v, true);
     u32 bgt = ws_mk_cmp_bvar(ws, gt_tid, v, u, true);
-    u32 tri_tid = ws_mk_or3_tid(ws, eq_tid, lt_tid, gt_tid);
-    u32 neq_t = ws_mk_not_tid(ws, eq_tid);
-    u32 nlt_t = ws_mk_not_tid(ws, lt_tid); u32 ngt_t = ws_mk_not_tid(ws, gt_tid);
-    if (blt == WS_NONE_U32 || bgt == WS_NONE_U32 || tri_tid == WS_NONE_U32 ||
-        neq_t == WS_NONE_U32 || nlt_t == WS_NONE_U32 || ngt_t == WS_NONE_U32) {
+    if (blt == WS_NONE_U32 || bgt == WS_NONE_U32) {
       ws->err = 1u; return true;
     }
     i32 leq = bv_pos_lit(bv); i32 llt = bv_pos_lit(blt); i32 lgt = bv_pos_lit(bgt);
     ws->unit3[0] = leq; ws->unit3[1] = llt; ws->unit3[2] = lgt;
-    if (!ws_cpcp_assume_tautology(ws, tri_tid, ws->unit3, 3u)) { ws->err = 1u; return true; }
+    if (!ws_add_clause(ws, ws->unit3, 3u)) { ws->err = 1u; return true; }
     ws->unit3[0] = -leq; ws->unit3[1] = -llt;
-    if (!ws_cpcp_assume_tautology(ws, ws_mk_or2_tid(ws, neq_t, nlt_t), ws->unit3, 2u)) {
+    if (!ws_cpcp_emit_eq_lt_excl_lfk(ws, eq_tid, lt_tid, u, v, 0u)) {
       ws->err = 1u; return true;
     }
     ws->unit3[0] = -leq; ws->unit3[1] = -lgt;
-    if (!ws_cpcp_assume_tautology(ws, ws_mk_or2_tid(ws, neq_t, ngt_t), ws->unit3, 2u)) {
+    if (!ws_cpcp_emit_eq_lt_excl_lfk(ws, eq_tid, gt_tid, u, v, 1u)) {
       ws->err = 1u; return true;
     }
     ws->eq_pairs[i].pad = 1u; added = added + 1u;
   }
   return added > 0u;
-}
-
-} // namespace sundance::lira
-"
-
-cpp0_decl! (wf := true, prune_inline := true) lira_smt2_uf_sat "
-#include \"sundance_lira_smt2_ws.hpp\"
-namespace sundance::lira {
-
-u32 ws_mk_rat_lit_tid(SmtLiraWs *ws, const WsRat *r, u32 sid) {
-  TermArena *ar = ws->arena;
-  if (r->is_big == 0u) {
-    i64 n = static_cast<i64>(r->w0); bool neg = (n < 0);
-    u64 mag = neg ? (0ULL - static_cast<u64>(n)) : static_cast<u64>(n);
-    if (sid == ar->sid_int) {
-      auto ir = arena_mk_int_u64(*ar, mag, neg);
-      return ir.is_ok() ? ir.value_unchecked() : WS_NONE_U32;
-    }
-    auto rr = arena_mk_real_lit(*ar, neg, mag, r->w1);
-    return rr.is_ok() ? rr.value_unchecked() : WS_NONE_U32;
-  }
-  if (!ws_rat_to_bigrat(ws, r, &ws->br_scr0)) { return WS_NONE_U32; }
-  if (ws->cap_limb_scr < 512u) {
-    u64 np = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->limb_scr), &ws->cap_limb_scr, 512u, 8ULL);
-    if (np == 0ULL) { return WS_NONE_U32; }
-    ws->limb_scr = reinterpret_cast<u64 *>(np);
-  }
-  if (sundance_lira_unpack_rat_limbs(ws->ctx_h, &ws->br_scr0, ws->limb_scr,
-                                     ws->limb_scr + 256u, 256u, ws->rat_meta3) == 0u) {
-    return WS_NONE_U32;
-  }
-  bool neg = (ws->rat_meta3[0] != 0u); u32 nn = ws->rat_meta3[1]; u32 dn = ws->rat_meta3[2];
-  if (sid == ar->sid_int) {
-    auto ir = arena_mk_int_lit(*ar, neg, span<const u64>(ws->limb_scr, nn));
-    return ir.is_ok() ? ir.value_unchecked() : WS_NONE_U32;
-  }
-  if (nn == 0u) {
-    auto zr = arena_mk_real_lit(*ar, false, 0ULL, 1ULL);
-    return zr.is_ok() ? zr.value_unchecked() : WS_NONE_U32;
-  }
-  auto rr = arena_mk_real_lit_limbs(*ar, neg, span<const u64>(ws->limb_scr, nn),
-                                    span<const u64>(ws->limb_scr + 256u, dn));
-  return rr.is_ok() ? rr.value_unchecked() : WS_NONE_U32;
-}
-
-static u32 ws_eval_arg_lit_tid(SmtLiraWs *ws, u32 ua, u32 t_true, u32 t_false) {
-  TermArena const *ar = ws->arena; u32 sid = ar->nodes[ua].sort_id;
-  if (sid == ar->sid_bool) {
-    if (ws->has_nl != 0u) { return (ws->nl_ok[ua] == static_cast<u8>(3u)) ? t_true : t_false; }
-    i32 la = ws->tid_to_lit[ua];
-    if (la == 0) { return WS_NONE_U32; }
-    i8 av = ws->assign[lit_to_bv(la)];
-    return ((la > 0) ? (av > 0) : (av < 0)) ? t_true : t_false;
-  }
-  if (ws->has_nl != 0u) { return ws_mk_rat_lit_tid(ws, &ws->nl_vals[ua], sid); }
-  if (!ws_eval_aff_model(ws, ua, &ws->r_scr[4])) { return WS_NONE_U32; }
-  return ws_mk_rat_lit_tid(ws, &ws->r_scr[4], sid);
-}
-
-bool ws_eval_arg_bigrat(SmtLiraWs *ws, u32 ua, u32 *out_sk) {
-  TermArena const *ar = ws->arena; u32 sid = ar->nodes[ua].sort_id;
-  if (sid == ar->sid_bool) {
-    *out_sk = 0u;
-    bool bval = false;
-    if (ws->has_nl != 0u) { bval = (ws->nl_ok[ua] == static_cast<u8>(3u)); }
-    else {
-      i32 la = ws->tid_to_lit[ua];
-      if (la == 0) { return false; }
-      i8 av = ws->assign[lit_to_bv(la)];
-      bval = (la > 0) ? (av > 0) : (av < 0);
-    }
-    ws->br_scr0.num = bval ? BI_ONE : BI_ZERO; ws->br_scr0.den = BI_ONE;
-    return true;
-  }
-  *out_sk = (sid == ar->sid_int) ? 1u : 2u;
-  if (ws->has_nl != 0u) { return ws_rat_to_bigrat(ws, &ws->nl_vals[ua], &ws->br_scr0); }
-  return ws_eval_aff_model(ws, ua, &ws->r_scr[4]) &&
-         ws_rat_to_bigrat(ws, &ws->r_scr[4], &ws->br_scr0);
-}
-
-bool ws_materialize_uf_sat_prob(SmtLiraWs *ws) {
-  TermArena *ar = ws->arena;
-  auto tr_r = arena_mk_const0(*ar, NodeOp::BOOL_TRUE, ar->sid_bool);
-  auto fa_r = arena_mk_const0(*ar, NodeOp::BOOL_FALSE, ar->sid_bool);
-  if (!tr_r.is_ok() || !fa_r.is_ok()) { return false; }
-  u32 t_true = tr_r.value_unchecked(); u32 t_false = fa_r.value_unchecked();
-  u32 n_cur = ar->n_nodes; u32 tot_args = 0u; u32 max_ch = 8u;
-  for (u32 i = 0u; i < ws->n_sym_apps; i = i + 1u) {
-    tot_args = tot_args + ws->sym_apps[i].n_args;
-    if (ws->sym_apps[i].n_args > max_ch) { max_ch = ws->sym_apps[i].n_args; }
-  }
-  for (u32 tid = 0u; tid < n_cur; tid = tid + 1u) {
-    u32 nc = node_nch(ar, tid); if (nc > max_ch) { max_ch = nc; }
-  }
-  u32 need_w = (n_cur + 1u) + 2u * (ws->n_sym_apps + 1u) + (tot_args + 1u) + (max_ch + 4u);
-  if (!ws_ensure_aux_u32(ws, need_w)) { return false; }
-  u32 *map_tid = ws->aux_u32; u32 *app_res = map_tid + n_cur + 1u;
-  u32 *app_aoff = app_res + ws->n_sym_apps + 1u; u32 *app_alit = app_aoff + ws->n_sym_apps + 1u;
-  u32 *ch_scr = app_alit + tot_args + 1u; u32 cur_aoff = 0u;
-  for (u32 i = 0u; i < ws->n_sym_apps; i = i + 1u) {
-    SymAppEnt const &a = ws->sym_apps[i]; u32 lv = ws->tid_to_lvar[a.tid];
-    if (lv == WS_NONE_U32 || !ws_get_model_rat(ws, lv, &ws->r_scr[4])) { return false; }
-    app_res[i] = ws_mk_rat_lit_tid(ws, &ws->r_scr[4], ar->nodes[a.tid].sort_id);
-    if (app_res[i] == WS_NONE_U32) { return false; }
-    app_aoff[i] = cur_aoff;
-    for (u32 m = 0u; m < a.n_args; m = m + 1u) {
-      app_alit[cur_aoff + m] = ws_eval_arg_lit_tid(ws, ar->pool[a.arg_off + m], t_true, t_false);
-      if (app_alit[cur_aoff + m] == WS_NONE_U32) { return false; }
-    }
-    cur_aoff = cur_aoff + a.n_args;
-  }
-  for (u32 tid = 0u; tid < n_cur; tid = tid + 1u) {
-    map_tid[tid] = tid;
-    if (tid < ws->orig_nn && ws->reach[tid] == static_cast<u8>(0u)) { continue; }
-    u32 nd_a0 = ar->nodes[tid].a0; u32 nd_a1 = ar->nodes[tid].a1;
-    u32 nd_sid = ar->nodes[tid].sort_id;
-    NodeOp op = node_op(ar->nodes[tid]); ArityCode ac = node_arity(ar->nodes[tid]);
-    if (op == NodeOp::SYM_APP) {
-      u32 sym_id = ar->pool[nd_a0]; u32 na = nd_a1 - 1u;
-      for (u32 m = 0u; m < na; m = m + 1u) { ch_scr[m] = map_tid[ar->pool[nd_a0 + 1u + m]]; }
-      u32 last_i = WS_NONE_U32;
-      for (u32 i = 0u; i < ws->n_sym_apps; i = i + 1u) {
-        if (ws->sym_apps[i].sym_id == sym_id && ws->sym_apps[i].n_args == na) { last_i = i; }
-      }
-      u32 cur_v = (last_i != WS_NONE_U32) ? app_res[last_i]
-                                          : ws_mk_rat_lit_tid(ws, &ws->rat_zero, nd_sid);
-      if (cur_v == WS_NONE_U32) { return false; }
-      u32 k = (last_i != WS_NONE_U32) ? last_i : 0u;
-      while (k > 0u) {
-        k = k - 1u;
-        if (ws->sym_apps[k].sym_id != sym_id || ws->sym_apps[k].n_args != na) { continue; }
-        bool dup = false;
-        for (u32 p = k + 1u; p <= last_i; p = p + 1u) {
-          if (ws->sym_apps[p].sym_id != sym_id || ws->sym_apps[p].n_args != na) { continue; }
-          bool same = true;
-          for (u32 m = 0u; m < na; m = m + 1u) {
-            if (app_alit[app_aoff[k] + m] != app_alit[app_aoff[p] + m]) { same = false; break; }
-          }
-          if (same) { dup = true; break; }
-        }
-        if (dup) { continue; }
-        u32 cond = WS_NONE_U32;
-        for (u32 m = 0u; m < na; m = m + 1u) {
-          auto er = arena_mk_binary(*ar, NodeOp::EQ, ch_scr[m],
-                                    app_alit[app_aoff[k] + m], ar->sid_bool);
-          if (!er.is_ok()) { return false; }
-          if (m == 0u) { cond = er.value_unchecked(); }
-          else {
-            auto ar2 = arena_mk_binary(*ar, NodeOp::AND, cond,
-                                       er.value_unchecked(), ar->sid_bool);
-            if (!ar2.is_ok()) { return false; }
-            cond = ar2.value_unchecked();
-          }
-        }
-        auto ir = arena_mk_ite(*ar, cond, app_res[k], cur_v);
-        if (!ir.is_ok()) { return false; }
-        cur_v = ir.value_unchecked();
-      }
-      map_tid[tid] = cur_v;
-    } else if (ac == ArityCode::INLINE1) {
-      u32 mc0 = map_tid[nd_a0];
-      if (mc0 != nd_a0) {
-        auto r1 = arena_mk_unary(*ar, op, mc0, nd_sid);
-        if (!r1.is_ok()) { return false; }
-        map_tid[tid] = r1.value_unchecked();
-      }
-    } else if (ac == ArityCode::INLINE2) {
-      u32 mc0 = map_tid[nd_a0]; u32 mc1 = map_tid[nd_a1];
-      if (mc0 != nd_a0 || mc1 != nd_a1) {
-        auto r2 = arena_mk_binary(*ar, op, mc0, mc1, nd_sid);
-        if (!r2.is_ok()) { return false; }
-        map_tid[tid] = r2.value_unchecked();
-      }
-    } else if (ac == ArityCode::POOLED) {
-      u32 nc = nd_a1; bool chg = false;
-      for (u32 k = 0u; k < nc; k = k + 1u) {
-        u32 oc = ar->pool[nd_a0 + k]; u32 mc = map_tid[oc];
-        ch_scr[k] = mc; if (mc != oc) { chg = true; }
-      }
-      if (chg) {
-        auto rp = arena_mk_pooled(*ar, op, span<const u32>(ch_scr, nc), nd_sid);
-        if (!rp.is_ok()) { return false; }
-        map_tid[tid] = rp.value_unchecked();
-      }
-    }
-  }
-  for (u32 a = 0u; a < ar->n_asserts; a = a + 1u) {
-    if (ar->asserts[a] < n_cur) { ar->asserts[a] = map_tid[ar->asserts[a]]; }
-  }
-  return true;
 }
 
 } // namespace sundance::lira
@@ -1866,18 +1562,16 @@ static constexpr u32 SCPR_MAGIC_OUT = 0x52504353u;
 
 struct UfmdEmitCtx {
   WsRat *dom_rats;
-  u32 *dom_sids, *lit_tids, *sym_eids, *app_vals, *app_voff;
+  u32 *sym_eids, *app_vals, *app_voff;
   u32 n_dr;
 };
 
-static u32 ws_intern_dom_rat(SmtLiraWs *ws, UfmdEmitCtx *uc, const WsRat *r, u32 sid) {
-  TermArena const *ar = ws->arena;
+static u32 ws_intern_dom_rat(SmtLiraWs *ws, UfmdEmitCtx *uc, const WsRat *r) {
   for (u32 j = 0u; j < uc->n_dr; j = j + 1u) {
     if (ws_rat_cmp(ws, &uc->dom_rats[j], r) == 0) { return j; }
   }
   u32 idx = uc->n_dr; uc->n_dr = idx + 1u;
   ws_rat_copy(&uc->dom_rats[idx], r);
-  uc->dom_sids[idx] = (sid == ar->sid_real || !ws_rat_is_int(r)) ? ar->sid_real : ar->sid_int;
   return idx;
 }
 
@@ -1902,102 +1596,40 @@ static bool ws_eval_term_dom(SmtLiraWs *ws, UfmdEmitCtx *uc, u32 tid, u32 *out_v
   } else if (!ws_eval_aff_model(ws, tid, &ws->r_scr[4])) {
     return false;
   }
-  *out_v = ws_intern_dom_rat(ws, uc, &ws->r_scr[4], sid);
+  *out_v = ws_intern_dom_rat(ws, uc, &ws->r_scr[4]);
   return ws->err == 0u;
-}
-
-static u64 ws_serialize_shifted_prob(SmtLiraWs *ws, const u32 *lit_tids, u32 k_pre,
-                                     u8 *dst, u64 cap) {
-  TermArena const *ar = ws->arena;
-  u32 ns = ar->n_sorts; u32 nsy = ar->n_syms;
-  u32 onn = ws->orig_nn; u32 ona = ws->orig_na; u32 base_np = ar->n_pool;
-  u32 extra_np = 0u;
-  for (u32 i = 0u; i < onn; i = i + 1u) {
-    ArityCode ac = node_arity(ar->nodes[i]);
-    if (ac == ArityCode::POOLED || ac == ArityCode::SYM_APP) { extra_np += ar->nodes[i].a1; }
-  }
-  u32 nn_out = k_pre + onn; u32 np_out = base_np + extra_np; u32 nl_out = ar->n_lits;
-  u64 tot = 64ULL + static_cast<u64>(ns + nsy + nn_out) * 16ULL +
-            ((static_cast<u64>(np_out) * 4ULL + 7ULL) & ~7ULL) +
-            static_cast<u64>(nl_out) * 8ULL +
-            ((static_cast<u64>(ona) * 4ULL + 7ULL) & ~7ULL);
-  if (tot > cap || tot > 0xFFFFFFFFULL) { return 0ULL; }
-  for (u64 z = 0ULL; z < 64ULL; z = z + 1ULL) { dst[z] = static_cast<u8>(0u); }
-  write_u32_le(dst + 0ULL,  CPC_PROB_MAGIC); write_u32_le(dst + 4ULL,  CPC_WIRE_VERSION);
-  write_u32_le(dst + 8ULL,  ns);             write_u32_le(dst + 12ULL, nsy);
-  write_u32_le(dst + 16ULL, nn_out);         write_u32_le(dst + 20ULL, np_out);
-  write_u32_le(dst + 24ULL, nl_out);         write_u32_le(dst + 28ULL, ona);
-  write_u32_le(dst + 40ULL, static_cast<u32>(tot));
-  u64 off = 64ULL;
-  for (u32 i = 0u; i < ns; i = i + 1u) {
-    write_u32_le(dst + off + 0ULL, ar->sorts[i].self);
-    write_u32_le(dst + off + 4ULL, ar->sorts[i].kind);
-    write_u32_le(dst + off + 8ULL, ar->sorts[i].a);
-    write_u32_le(dst + off + 12ULL, ar->sorts[i].b);
-    off = off + 16ULL;
-  }
-  for (u32 i = 0u; i < nsy; i = i + 1u) {
-    write_u32_le(dst + off + 0ULL, ar->syms[i].self);
-    write_u32_le(dst + off + 4ULL, ar->syms[i].kind_arity);
-    write_u32_le(dst + off + 8ULL, ar->syms[i].ret_sort);
-    write_u32_le(dst + off + 12ULL, ar->syms[i].pool_off);
-    off = off + 16ULL;
-  }
-  for (u32 j = 0u; j < k_pre; j = j + 1u) {
-    NodeRec const &ln = ar->nodes[lit_tids[j]];
-    write_u32_le(dst + off + 0ULL, ln.a0);    write_u32_le(dst + off + 4ULL, ln.a1);
-    write_u32_le(dst + off + 8ULL, ln.op_ar); write_u32_le(dst + off + 12ULL, ln.sort_id);
-    off = off + 16ULL;
-  }
-  u32 cur_np = base_np;
-  for (u32 i = 0u; i < onn; i = i + 1u) {
-    NodeRec const &nd = ar->nodes[i]; ArityCode ac = node_arity(nd);
-    u32 a0 = nd.a0; u32 a1 = nd.a1;
-    if (ac == ArityCode::INLINE1) { a0 = a0 + k_pre; }
-    else if (ac == ArityCode::INLINE2) { a0 = a0 + k_pre; a1 = a1 + k_pre; }
-    else if (ac == ArityCode::POOLED || ac == ArityCode::SYM_APP) {
-      a0 = cur_np; cur_np = cur_np + a1;
-    }
-    write_u32_le(dst + off + 0ULL, a0);       write_u32_le(dst + off + 4ULL, a1);
-    write_u32_le(dst + off + 8ULL, nd.op_ar); write_u32_le(dst + off + 12ULL, nd.sort_id);
-    off = off + 16ULL;
-  }
-  for (u32 p = 0u; p < base_np; p = p + 1u) {
-    write_u32_le(dst + off, ar->pool[p]); off = off + 4ULL;
-  }
-  for (u32 i = 0u; i < onn; i = i + 1u) {
-    NodeRec const &nd = ar->nodes[i]; ArityCode ac = node_arity(nd);
-    if (ac == ArityCode::POOLED) {
-      for (u32 c = 0u; c < nd.a1; c = c + 1u) {
-        write_u32_le(dst + off, ar->pool[nd.a0 + c] + k_pre); off = off + 4ULL;
-      }
-    } else if (ac == ArityCode::SYM_APP) {
-      write_u32_le(dst + off, ar->pool[nd.a0]); off = off + 4ULL;
-      for (u32 c = 1u; c < nd.a1; c = c + 1u) {
-        write_u32_le(dst + off, ar->pool[nd.a0 + c] + k_pre); off = off + 4ULL;
-      }
-    }
-  }
-  if ((np_out & 1u) != 0u) { write_u32_le(dst + off, 0u); off = off + 4ULL; }
-  for (u32 l = 0u; l < nl_out; l = l + 1u) {
-    write_u64_le(dst + off, ar->lits[l]); off = off + 8ULL;
-  }
-  for (u32 a = 0u; a < ona; a = a + 1u) {
-    write_u32_le(dst + off, ar->asserts[a] + k_pre); off = off + 4ULL;
-  }
-  if ((ona & 1u) != 0u) { write_u32_le(dst + off, 0u); off = off + 4ULL; }
-  return off;
 }
 
 static u64 ws_write_ufmd_bytes(SmtLiraWs *ws, const UfmdEmitCtx *uc, u8 *dst, u64 cap) {
   if (cap < 24ULL) { return 0ULL; }
+  if (ws->cap_limb_scr < 512u) {
+    u64 np = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->limb_scr), &ws->cap_limb_scr, 512u, 8ULL);
+    if (np == 0ULL) { return 0ULL; }
+    ws->limb_scr = reinterpret_cast<u64 *>(np);
+  }
   TermArena const *ar = ws->arena;
   u64 pos = 16ULL; u32 n_ent = 0u;
   for (u32 j = 0u; j < uc->n_dr; j = j + 1u) {
-    if (pos + 16ULL > cap) { return 0ULL; }
-    write_u32_le(dst + pos + 0ULL, j); write_u32_le(dst + pos + 4ULL, 4u);
-    write_u32_le(dst + pos + 8ULL, j); write_u32_le(dst + pos + 12ULL, uc->dom_sids[j]);
-    pos = pos + 16ULL; n_ent = n_ent + 1u;
+    if (!ws_rat_to_bigrat(ws, &uc->dom_rats[j], &ws->br_scr0) ||
+        sundance_lira_unpack_rat_limbs(ws->ctx_h, &ws->br_scr0, ws->limb_scr,
+                                       ws->limb_scr + 256u, 256u, ws->rat_meta3) == 0u) {
+      return 0ULL;
+    }
+    u32 neg = ws->rat_meta3[0]; u32 nn = ws->rat_meta3[1]; u32 dn = ws->rat_meta3[2];
+    u64 need = 16ULL + static_cast<u64>(nn + dn) * 8ULL;
+    if (dn == 0u || pos + need > cap) { return 0ULL; }
+    write_u32_le(dst + pos + 0ULL, j);
+    write_u32_le(dst + pos + 4ULL, 5u);
+    write_u32_le(dst + pos + 8ULL, nn | (neg != 0u ? 0x80000000u : 0u));
+    write_u32_le(dst + pos + 12ULL, dn);
+    pos = pos + 16ULL;
+    for (u32 k = 0u; k < nn; k = k + 1u) {
+      write_u64_le(dst + pos, ws->limb_scr[k]); pos = pos + 8ULL;
+    }
+    for (u32 k = 0u; k < dn; k = k + 1u) {
+      write_u64_le(dst + pos, ws->limb_scr[256u + k]); pos = pos + 8ULL;
+    }
+    n_ent = n_ent + 1u;
   }
   for (u32 s = 0u; s < ar->n_syms; s = s + 1u) {
     SymRec const &sy = ar->syms[s];
@@ -2083,20 +1715,18 @@ u64 ws_emit_ufmd_sat_scpr(SmtLiraWs *ws, u8 *out_buf, u64 out_cap) {
   if (uc == nullptr) { return LIRA_UNKNOWN; }
   uc->dom_rats = reinterpret_cast<WsRat *>(
     sd_bump_zalloc(b, static_cast<u64>(max_r) * sizeof(WsRat), 8ULL));
-  uc->dom_sids = reinterpret_cast<u32 *>(sd_bump_zalloc(b, static_cast<u64>(max_r) * 4ULL, 8ULL));
-  uc->lit_tids = reinterpret_cast<u32 *>(sd_bump_zalloc(b, static_cast<u64>(max_r) * 4ULL, 8ULL));
   uc->sym_eids = reinterpret_cast<u32 *>(
     sd_bump_zalloc(b, static_cast<u64>(ar->n_syms + 1u) * 4ULL, 8ULL));
   uc->app_vals = reinterpret_cast<u32 *>(
     sd_bump_zalloc(b, static_cast<u64>(tot_av + 1u) * 4ULL, 8ULL));
   uc->app_voff = reinterpret_cast<u32 *>(
     sd_bump_zalloc(b, static_cast<u64>(ws->n_sym_apps + 1u) * 4ULL, 8ULL));
-  if (uc->dom_rats == nullptr || uc->dom_sids == nullptr || uc->lit_tids == nullptr ||
-      uc->sym_eids == nullptr || uc->app_vals == nullptr || uc->app_voff == nullptr) {
+  if (uc->dom_rats == nullptr || uc->sym_eids == nullptr ||
+      uc->app_vals == nullptr || uc->app_voff == nullptr) {
     return LIRA_UNKNOWN;
   }
   ws_rat_copy(&uc->dom_rats[0], &ws->rat_zero);
-  uc->dom_sids[0] = ar->sid_int; uc->n_dr = 1u;
+  uc->n_dr = 1u;
   for (u32 s = 0u; s < ar->n_syms; s = s + 1u) {
     SymRec const &sy = ar->syms[s];
     if (sym_kind(sy) != SymKind::FUN || sym_arity(sy) > 0u || !is_arith_sort(ar, sy.ret_sort)) {
@@ -2106,7 +1736,7 @@ u64 ws_emit_ufmd_sat_scpr(SmtLiraWs *ws, u8 *out_buf, u64 out_cap) {
     if (lv != WS_NONE_U32) {
       if (!ws_get_model_rat(ws, lv, &ws->r_scr[4])) { return LIRA_UNKNOWN; }
     } else { ws_rat_zero(&ws->r_scr[4]); }
-    uc->sym_eids[s] = ws_intern_dom_rat(ws, uc, &ws->r_scr[4], sy.ret_sort);
+    uc->sym_eids[s] = ws_intern_dom_rat(ws, uc, &ws->r_scr[4]);
   }
   u32 vpos = 0u;
   for (u32 i = 0u; i < ws->n_sym_apps; i = i + 1u) {
@@ -2124,16 +1754,16 @@ u64 ws_emit_ufmd_sat_scpr(SmtLiraWs *ws, u8 *out_buf, u64 out_cap) {
     } else {
       u32 lv = ws->tid_to_lvar[a.tid];
       if (lv == WS_NONE_U32 || !ws_get_model_rat(ws, lv, &ws->r_scr[4])) { return LIRA_UNKNOWN; }
-      uc->app_vals[vpos + a.n_args] = ws_intern_dom_rat(ws, uc, &ws->r_scr[4], rsid);
+      uc->app_vals[vpos + a.n_args] = ws_intern_dom_rat(ws, uc, &ws->r_scr[4]);
     }
     vpos = vpos + a.n_args + 1u;
   }
-  for (u32 j = 0u; j < uc->n_dr; j = j + 1u) {
-    uc->lit_tids[j] = ws_mk_rat_lit_tid(ws, &uc->dom_rats[j], uc->dom_sids[j]);
-    if (uc->lit_tids[j] == WS_NONE_U32) { return LIRA_UNKNOWN; }
-  }
-  u64 plen = ws_serialize_shifted_prob(ws, uc->lit_tids, uc->n_dr,
-                                       out_buf + 32ULL, out_cap - 32ULL);
+  ar->n_sorts = ws->orig_ns; ar->n_syms = ws->orig_nsy; ar->n_nodes = ws->orig_nn;
+  ar->n_pool = ws->orig_np;  ar->n_lits = ws->orig_nl;  ar->n_asserts = ws->orig_na;
+  arena_mark_prob_end(*ar);
+  auto pr = arena_serialize_prob(*ar, out_buf + 32ULL, out_cap - 32ULL);
+  if (!pr.is_ok()) { return LIRA_UNKNOWN; }
+  u64 plen = pr.value_unchecked();
   u64 pay_off = (32ULL + plen + 7ULL) & ~7ULL;
   if (plen == 0ULL || pay_off >= out_cap) { return LIRA_UNKNOWN; }
   for (u64 z = 32ULL + plen; z < pay_off; z = z + 1ULL) { out_buf[z] = static_cast<u8>(0u); }
@@ -2158,21 +1788,14 @@ namespace sundance::lira {
 u64 ws_emit_ufmd_sat_scpr(SmtLiraWs *ws, u8 *out_buf, u64 out_cap);
 
 static constexpr u32 LRMD_MAGIC_U32 = 0x444D524Cu;
-static constexpr u32 UFT1_MAGIC_U32 = 0x31544655u;
 static constexpr u32 SCPR_MAGIC_U32 = 0x52504353u;
 
 static u64 ws_emit_lrmd_model(SmtLiraWs *ws, u8 *dst, u64 cap) {
   if (cap < 24ULL) { return 0ULL; }
-  TermArena const *ar = ws->arena; u64 pos = 16ULL; u32 n_ent = 0u; u32 n_uf = 0u;
+  TermArena const *ar = ws->arena; u64 pos = 16ULL; u32 n_ent = 0u;
   for (u32 s = 0u; s < ar->n_syms; s = s + 1u) {
     SymRec const &sy = ar->syms[s];
-    if (sym_kind(sy) != SymKind::FUN) { continue; }
-    if (sym_arity(sy) > 0u) {
-      for (u32 i = 0u; i < ws->n_sym_apps; i = i + 1u) {
-        if (ws->sym_apps[i].sym_id == s) { n_uf = n_uf + 1u; break; }
-      }
-      continue;
-    }
+    if (sym_kind(sy) != SymKind::FUN || sym_arity(sy) > 0u) { continue; }
     u32 sk = 3u;
     if (sy.ret_sort == ar->sid_bool) {
       sk = 0u; u32 bv = ws->sym_to_bvar[s];
@@ -2190,48 +1813,6 @@ static u64 ws_emit_lrmd_model(SmtLiraWs *ws, u8 *dst, u64 cap) {
                                           dst + pos, cap - pos);
     if (n == 0ULL) { return 0ULL; }
     pos = pos + n; n_ent = n_ent + 1u;
-  }
-  if (n_uf > 0u) {
-    u64 apos = (pos + 7ULL) & ~7ULL;
-    if (apos + 8ULL > cap) { return 0ULL; }
-    for (u64 z = pos; z < apos; z = z + 1ULL) { dst[z] = static_cast<u8>(0u); }
-    write_u32_le(dst + apos, UFT1_MAGIC_U32); write_u32_le(dst + apos + 4ULL, n_uf);
-    pos = apos + 8ULL;
-    for (u32 s = 0u; s < ar->n_syms; s = s + 1u) {
-      SymRec const &sy = ar->syms[s]; u32 ar_n = sym_arity(sy);
-      if (sym_kind(sy) != SymKind::FUN || ar_n == 0u) { continue; }
-      u32 n_rows = 0u;
-      for (u32 i = 0u; i < ws->n_sym_apps; i = i + 1u) {
-        if (ws->sym_apps[i].sym_id == s && ws->sym_apps[i].n_args == ar_n) {
-          n_rows = n_rows + 1u;
-        }
-      }
-      if (n_rows == 0u) { continue; }
-      u32 rsk = (sy.ret_sort == ar->sid_int) ? 1u : 2u;
-      if (pos + 16ULL > cap) { return 0ULL; }
-      write_u32_le(dst + pos + 0ULL, s);    write_u32_le(dst + pos + 4ULL, ar_n);
-      write_u32_le(dst + pos + 8ULL, rsk);  write_u32_le(dst + pos + 12ULL, n_rows);
-      pos = pos + 16ULL;
-      for (u32 i = 0u; i < ws->n_sym_apps; i = i + 1u) {
-        SymAppEnt const &a = ws->sym_apps[i];
-        if (a.sym_id != s || a.n_args != ar_n) { continue; }
-        for (u32 m = 0u; m < ar_n; m = m + 1u) {
-          if (!ws_eval_arg_bigrat(ws, ar->pool[a.arg_off + m], &ws->u32_scr[0]) ||
-              pos >= cap) { return 0ULL; }
-          u64 na = sundance_lira_write_rat_entry(ws->ctx_h, s | (ws->u32_scr[0] << 28u),
-                                                 &ws->br_scr0, dst + pos, cap - pos);
-          if (na == 0ULL) { return 0ULL; }
-          pos = pos + na;
-        }
-        u32 lv = ws->tid_to_lvar[a.tid];
-        if (lv == WS_NONE_U32 || !ws_get_model_rat(ws, lv, &ws->r_scr[0]) ||
-            !ws_rat_to_bigrat(ws, &ws->r_scr[0], &ws->br_scr0) || pos >= cap) { return 0ULL; }
-        u64 nr = sundance_lira_write_rat_entry(ws->ctx_h, s | (rsk << 28u),
-                                               &ws->br_scr0, dst + pos, cap - pos);
-        if (nr == 0ULL) { return 0ULL; }
-        pos = pos + nr;
-      }
-    }
   }
   u64 tot = (pos + 7ULL) & ~7ULL;
   if (tot > cap) { return 0ULL; }
@@ -2251,13 +1832,13 @@ static void ws_write_scpr(u8 *dst, u32 v_and_f, u32 plen, u32 poff, u32 paylen, 
 u64 ws_cpcp_finalize(SmtLiraWs *ws, u64 verdict, u8 *out_buf, u64 out_cap) {
   if (out_buf == nullptr || out_cap < 128ULL ||
       (verdict != LIRA_SAT && verdict != LIRA_UNSAT)) { return LIRA_UNKNOWN; }
-  if (verdict == LIRA_SAT && ws->use_ufmd != 0u) {
+  if (verdict == LIRA_SAT && (ws->use_ufmd != 0u || ws->n_sym_apps > 0u)) {
     return ws_emit_ufmd_sat_scpr(ws, out_buf, out_cap);
   }
   TermArena *ar = ws->arena; u32 false_tid = ar->tid_false;
   if (verdict == LIRA_SAT) {
-    ar->n_asserts = ws->orig_na;
-    if (ws->n_sym_apps > 0u && !ws_materialize_uf_sat_prob(ws)) { return LIRA_UNKNOWN; }
+    ar->n_sorts = ws->orig_ns; ar->n_syms = ws->orig_nsy; ar->n_nodes = ws->orig_nn;
+    ar->n_pool = ws->orig_np;  ar->n_lits = ws->orig_nl;  ar->n_asserts = ws->orig_na;
   }
   if (verdict == LIRA_UNSAT) {
     auto fr = arena_mk_const0(*ar, NodeOp::BOOL_FALSE, ar->sid_bool);
@@ -2284,8 +1865,16 @@ u64 ws_cpcp_finalize(SmtLiraWs *ws, u64 verdict, u8 *out_buf, u64 out_cap) {
     u64 c_tot = (c_ax + static_cast<u64>(ws->n_cert_aux) + 7ULL) & ~7ULL;
     if (c_tot > pay_cap) { return LIRA_UNKNOWN; }
     for (u64 z = 0ULL; z < c_tot; z = z + 1ULL) { pay[z] = static_cast<u8>(0u); }
+    u32 max_d = 0u; u32 dcur = 0u; u32 pw = 0u;
+    for (u32 si = 0u; si < ns_f && pw + 4u <= nw_f; si = si + 1u) {
+      u32 sop = ws->step_words[pw] & 0xFFFFu;
+      pw = pw + 4u + ws->step_words[pw + 2u] + ws->step_words[pw + 3u];
+      if (sop == 0x0003u) { dcur = dcur + 1u; if (dcur > max_d) { max_d = dcur; } }
+      else if (sop == 0x0004u && dcur > 0u) { dcur = dcur - 1u; }
+    }
     write_u32_le(pay + 0ULL,  0x50435043u); write_u32_le(pay + 4ULL,  1u);
     write_u32_le(pay + 28ULL, ns_f);        write_u32_le(pay + 32ULL, nw_f);
+    write_u32_le(pay + 36ULL, max_d);
     write_u32_le(pay + 40ULL, 65536u); write_u32_le(pay + 44ULL, ws->n_cert_aux);
     for (u32 i = 0u; i < nw_f; i = i + 1u) {
       write_u32_le(pay + 64ULL + static_cast<u64>(i) * 4ULL, ws->step_words[i]);
@@ -2314,30 +1903,6 @@ u64 ws_cpcp_finalize(SmtLiraWs *ws, u64 verdict, u8 *out_buf, u64 out_cap) {
   return LIRA_UNSAT;
 }
 
-static bool ws_has_tactic_tri_tail(TermArena const *ar) {
-  if (ar->n_asserts == 0u) { return false; }
-  u32 r = ar->asserts[ar->n_asserts - 1u];
-  if (r >= ar->n_nodes || node_arity(ar->nodes[r]) != ArityCode::INLINE2 ||
-      node_op(ar->nodes[r]) != NodeOp::OR) { return false; }
-  u32 eq_t = ar->nodes[r].a0; u32 or2 = ar->nodes[r].a1;
-  if (eq_t >= ar->n_nodes || or2 >= ar->n_nodes ||
-      node_arity(ar->nodes[eq_t]) != ArityCode::INLINE2 ||
-      node_op(ar->nodes[eq_t]) != NodeOp::EQ ||
-      node_arity(ar->nodes[or2]) != ArityCode::INLINE2 ||
-      node_op(ar->nodes[or2]) != NodeOp::OR) { return false; }
-  u32 lt1 = ar->nodes[or2].a0; u32 lt2 = ar->nodes[or2].a1;
-  if (lt1 >= ar->n_nodes || lt2 >= ar->n_nodes ||
-      node_arity(ar->nodes[lt1]) != ArityCode::INLINE2 ||
-      node_op(ar->nodes[lt1]) != NodeOp::INT_LT ||
-      node_arity(ar->nodes[lt2]) != ArityCode::INLINE2 ||
-      node_op(ar->nodes[lt2]) != NodeOp::INT_LT) { return false; }
-  u32 a = ar->nodes[eq_t].a0; u32 b = ar->nodes[eq_t].a1;
-  return (ar->nodes[lt1].a0 == a && ar->nodes[lt1].a1 == b &&
-          ar->nodes[lt2].a0 == b && ar->nodes[lt2].a1 == a) ||
-         (ar->nodes[lt1].a0 == b && ar->nodes[lt1].a1 == a &&
-          ar->nodes[lt2].a0 == a && ar->nodes[lt2].a1 == b);
-}
-
 extern \"C\" u64 sundance_lira_solve_cpcp_cfg(u64 in_ptr, u64 in_len_and_query, u64 out_ptr,
                                               u64 heap_ptr, const LiraSmt2Cfg *cfg) {
   if (in_ptr == 0ULL || heap_ptr == 0ULL || cfg == nullptr) {
@@ -2364,7 +1929,6 @@ extern \"C\" u64 sundance_lira_solve_cpcp_cfg(u64 in_ptr, u64 in_len_and_query, 
     return LIRA_UNKNOWN;
   }
   ws->cpcp_mode = solve_only ? 2u : 1u;
-  ws->disallow_add_assert = ws_has_tactic_tri_tail(ar) ? 1u : 0u;
   ws->cfg.heap_cap = cfg->heap_cap; ws->cfg.out_cap = cfg->out_cap;
   ws->cfg.max_loops = cfg->max_loops; ws->cfg.max_bb_depth = cfg->max_bb_depth;
   ws->cfg.max_bb_nodes = cfg->max_bb_nodes; ws->cfg.max_pivots = cfg->max_pivots;
@@ -2382,7 +1946,7 @@ extern \"C\" u64 sundance_lira_solve_cpcp_cfg(u64 in_ptr, u64 in_len_and_query, 
     if (ws->nl_ok == nullptr || ws->nl_vals == nullptr) { return LIRA_UNKNOWN; }
   }
   u64 v = ws_solve(ws, nullptr, 0ULL);
-  if (solve_only) { return v; }
+  if (solve_only) { return (v == LIRA_UNSAT && ws->cpcp_unprovable != 0u) ? LIRA_UNKNOWN : v; }
   return ws_cpcp_finalize(ws, v, out_buf, cfg->out_cap);
 }
 
@@ -2434,7 +1998,7 @@ def liraSmt2Fns : List Fn :=
   lira_smt2_ops_fns ++ lira_smt2_ops_lin_fns ++
   lira_smt2_usort_fns ++ lira_smt2_bool_fns ++ lira_smt2_uf_fns ++
   lira_smt2_nl_fns ++ lira_smt2_cpcp_fns ++ lira_smt2_cpcp_conf_fns ++
-  lira_smt2_cdcl_fns ++ lira_smt2_driver_fns ++ lira_smt2_uf_sat_fns ++
+  lira_smt2_cdcl_fns ++ lira_smt2_driver_fns ++
   lira_smt2_ufmd_out_fns ++ lira_smt2_cpcp_out_fns
 
 /-- Complete end-to-end SMT-LIB2 / `CPC1` LIRA+UF+witness function list. -/
@@ -2461,7 +2025,7 @@ public section
 theorem liraSmt2Fns_wf : ∀ f ∈ liraSmt2Fns, f.Wf := by
   intro f hf
   simp only [liraSmt2Fns, List.append_assoc, List.mem_append] at hf
-  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   · exact lira_smt2_rat_fns_wf f h
   · exact lira_smt2_lin_fns_wf f h
   · exact lira_smt2_atoms_fns_wf f h
@@ -2475,7 +2039,6 @@ theorem liraSmt2Fns_wf : ∀ f ∈ liraSmt2Fns, f.Wf := by
   · exact lira_smt2_cpcp_conf_fns_wf f h
   · exact lira_smt2_cdcl_fns_wf f h
   · exact lira_smt2_driver_fns_wf f h
-  · exact lira_smt2_uf_sat_fns_wf f h
   · exact lira_smt2_ufmd_out_fns_wf f h
   · exact lira_smt2_cpcp_out_fns_wf f h
 

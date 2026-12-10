@@ -2245,9 +2245,24 @@ static u64 ll_write_dimacs(const LiraCpcpCloseReq *req, u8 *dst, u64 cap) {
 static u64 ll_format_lrat_cert(const LiraLratSt *g, const LiraCpcpCloseReq *req,
                                u8 *out_cert, u64 out_cap) {
   u32 mv = req->n_vars; u32 n_prior = req->n_steps;
+  u32 pos_w = 0u; u32 depth = 0u; u32 max_d = 0u; u32 n_live = 0u;
+  for (u32 s = 0u; s < n_prior; s = s + 1u) {
+    if (pos_w + 4u > req->n_step_words) { return 0ULL; }
+    u32 opc = req->step_words[pos_w] & 0xFFFFu;
+    u32 np = req->step_words[pos_w + 2u]; u32 na = req->step_words[pos_w + 3u];
+    if (static_cast<u64>(pos_w) + 4ULL + static_cast<u64>(np) + static_cast<u64>(na) >
+        static_cast<u64>(req->n_step_words)) { return 0ULL; }
+    pos_w = pos_w + 4u + np + na;
+    if (opc == 0x0003u) { depth = depth + 1u; if (depth > max_d) { max_d = depth; } }
+    else if (opc == 0x0004u) {
+      if (depth == 0u) { return 0ULL; }
+      depth = depth - 1u; if (depth == 0u) { n_live = n_live + 1u; }
+    } else if (depth == 0u) { n_live = n_live + 1u; }
+  }
+  if (depth != 0u || pos_w != req->n_step_words) { return 0ULL; }
   u64 lm_off = align8_up(static_cast<u64>(req->pre_aux_len));
   u64 dm_off = align8_up(lm_off + static_cast<u64>(mv) * 8ULL);
-  u32 final_sw = req->n_step_words + 4u + n_prior + 6u;
+  u32 final_sw = req->n_step_words + 4u + n_live + 6u;
   u64 c_aux_off = align8_up(64ULL + static_cast<u64>(final_sw) * 4ULL);
   if (c_aux_off + dm_off + 32ULL >= out_cap) { return 0ULL; }
   u64 dm_len = ll_write_dimacs(req, out_cert + c_aux_off + dm_off,
@@ -2263,7 +2278,7 @@ static u64 ll_format_lrat_cert(const LiraLratSt *g, const LiraCpcpCloseReq *req,
   }
   wr_u32_le(out_cert + 0ULL,  CPCP_MAGIC32);  wr_u32_le(out_cert + 4ULL,  CPCP_VERSION32);
   wr_u32_le(out_cert + 28ULL, n_prior + 1u);  wr_u32_le(out_cert + 32ULL, final_sw);
-  wr_u32_le(out_cert + 40ULL, 65536u);
+  wr_u32_le(out_cert + 36ULL, max_d);         wr_u32_le(out_cert + 40ULL, 65536u);
   wr_u32_le(out_cert + 44ULL, static_cast<u32>(aux_tot));
   for (u32 i = 0u; i < req->n_step_words; i = i + 1u) {
     wr_u32_le(out_cert + 64ULL + static_cast<u64>(i) * 4ULL, req->step_words[i]);
@@ -2271,11 +2286,20 @@ static u64 ll_format_lrat_cert(const LiraLratSt *g, const LiraCpcpCloseReq *req,
   u64 ls = 64ULL + static_cast<u64>(req->n_step_words) * 4ULL;
   wr_u32_le(out_cert + ls + 0ULL, STEP_OP_SUB_LRAT);
   wr_u32_le(out_cert + ls + 4ULL, req->false_tid);
-  wr_u32_le(out_cert + ls + 8ULL, n_prior);          wr_u32_le(out_cert + ls + 12ULL, 6u);
-  for (u32 p = 0u; p < n_prior; p = p + 1u) {
-    wr_u32_le(out_cert + ls + 16ULL + static_cast<u64>(p) * 4ULL, p);
+  wr_u32_le(out_cert + ls + 8ULL, n_live); wr_u32_le(out_cert + ls + 12ULL, 6u);
+  u32 pw2 = 0u; u32 d2 = 0u; u32 p_out = 0u;
+  for (u32 s = 0u; s < n_prior; s = s + 1u) {
+    u32 opc = req->step_words[pw2] & 0xFFFFu;
+    pw2 = pw2 + 4u + req->step_words[pw2 + 2u] + req->step_words[pw2 + 3u];
+    if (opc == 0x0003u) { d2 = d2 + 1u; }
+    else {
+      if (opc == 0x0004u) { d2 = d2 - 1u; }
+      if (d2 == 0u) {
+        wr_u32_le(out_cert + ls + 16ULL + static_cast<u64>(p_out) * 4ULL, s); p_out = p_out + 1u;
+      }
+    }
   }
-  u64 la = ls + 16ULL + static_cast<u64>(n_prior) * 4ULL;
+  u64 la = ls + 16ULL + static_cast<u64>(n_live) * 4ULL;
   wr_u32_le(out_cert + la + 0ULL, static_cast<u32>(lm_off)); wr_u32_le(out_cert + la + 4ULL, mv);
   wr_u32_le(out_cert + la + 8ULL, static_cast<u32>(dm_off));
   wr_u32_le(out_cert + la + 12ULL, static_cast<u32>(dm_len));
