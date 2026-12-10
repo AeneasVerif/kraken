@@ -107,7 +107,7 @@ def slotPlocMapArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
       let (okArr', _) := ps.foldl (fun (oa, rem) (p, _) =>
         match homeArr.getD p .none with
         | .slot _ .w64 =>
-          if badArr.getD p false then (oa, rem)
+          if (banksArr.getD p .gpr).isVec || badArr.getD p false then (oa, rem)
           else
             let wB := defWArr.getD p baseMult
             let fu := if c.cfg.joinGuard then firstUseWArr c p brWArr wB b else 0
@@ -521,7 +521,12 @@ private def pickPlocsFast {I : Isa} (fc : FastEmitCtx I) (liveL ps usedCs : List
       | some vr => (.vec vr :: ls, some (.inr v) :: ids, gb, vb ||| regBit v, sb, cs)
       | none => pickSlot (fc.banksArr.getD p .gpr).slotWidth
     | .slot s .w64 =>
-      if fc.slotOkArr.getD p false then (.slot s .w64 :: ls, none :: ids, gb, vb, sb, cs)
+      if (fc.banksArr.getD p .gpr).isVec then
+        match (freshMask fc.c.vAlloc vb).bind fun v =>
+            (fc.vRegArr.getD v none).map (v, ·) with
+        | some (v, vr) => (.vec vr :: ls, some (.inr v) :: ids, gb, vb ||| regBit v, sb, cs)
+        | none => pickSlot .w64
+      else if fc.slotOkArr.getD p false then (.slot s .w64 :: ls, none :: ids, gb, vb, sb, cs)
       else
         let hr := (fc.hintArr.getD p none).bind fun (rh, _) =>
           if (Nat.ble (rh + 1) fc.c.nGpr || natMem rh cs) && !hasBit gb rh then some rh else none
@@ -653,7 +658,7 @@ private def slotOpNoLoadFast {I : Isa} (fc : FastEmitCtx I) (r0? : Option I.Reg)
     let (rlWG, _) := splitReloadRegsFast fc.homeArr rl
     let clobG := (pd.gRg.map fun (_, d, _) => d) ++ rlWG
     let isSlot (x : Nat) : Bool := match fc.homeArr.getD x .none with
-      | .slot _ .w64 => true | _ => false
+      | .slot _ .w64 => !(fc.banksArr.getD x .gpr).isVec | _ => false
     let inCache (x : Nat) : Bool :=
       gC.any (fun (y, r) => Nat.beq y x && natMem x lv && !natMem r clobG) ||
       pd.gSt.any fun (y, _, r) => Nat.beq y x && isSlot y && natMem x lv && !natMem r clobG
@@ -985,9 +990,20 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
       if hasUnc then
         pickPreloadExtras fc uCs lv evAfter ops [] pd gC imK 4 (mustReadSlotsStraight fc 14 k)
       else []
-    let (mvs, gC1, vC1, df1) := buildPreFast fc uCs lv inLa (ops ++ extras) pd
+    let (mvs0, gC1, vC10, df1) := buildPreFast fc uCs lv inLa (ops ++ extras) pd
       (splitMovesFast fc false rl) rlWG rlWV gC vC [] evAfter false
       (if (hasUnc || !extras.isEmpty) && Nat.ble 12 fc.c.nGpr then umK else 0)
+    let (mvs, vC1) : List I.Move × List (Nat × Nat) := match v, vecWidth? I ty with
+      | .imm cVal, some w =>
+        let (_, vmIp) := homeMasks fc.homeArr lv [] evAfter
+        let cachedVMask := vC10.foldl (fun m (p : Nat × Nat) => m ||| regBit p.2) 0
+        match (freshMaskAvoid fc.c.vAlloc vmIp cachedVMask).bind fun vi =>
+            (fc.vRegArr.getD vi none).map (vi, ·) with
+        | some (vi, vr) =>
+          (mvs0 ++ [Move.vmovi w vr ((toBits ty cVal).setWidth 512)],
+            vC10.filter fun (p : Nat × Nat) => !Nat.beq p.2 vi)
+        | none => (mvs0, vC10)
+      | _, _ => (mvs0, vC10)
     let vA1 :=
       let rec nextSt : Tree → Option (Nat × Ty × Arg VNat i64)
         | .skip _ _ k' => nextSt k'
@@ -1133,7 +1149,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
     let cin := if fc.c.opt then gC1.foldl (fun a (y, r) =>
         match fc.homeArr.getD y .none with
         | .slot _ .w64 =>
-          if lvJSet.contains y then
+          if !(fc.banksArr.getD y .gpr).isVec && lvJSet.contains y then
             (j, y, r, df1.any (fun d => Nat.beq d.1 y), jw) :: a
           else a
         | _ => a) cin0 else cin0

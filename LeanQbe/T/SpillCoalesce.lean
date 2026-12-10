@@ -1285,7 +1285,7 @@ def countPlocGprsArr {I : Isa} (banksArr : Array Bank) (homeArr : Array (Home I.
   ps.foldl (fun n (p, _) =>
     match homeArr.getD p .none with
     | .flag _ | .gpr _ | .vec _ => n
-    | .slot _ .w64 => if useSlot p then n else n + 1
+    | .slot _ .w64 => if (banksArr.getD p .gpr).isVec || useSlot p then n else n + 1
     | _ => if (banksArr.getD p .gpr).isVec then n else n + 1) 0
 
 structure FastEmitOut (I : Isa) where

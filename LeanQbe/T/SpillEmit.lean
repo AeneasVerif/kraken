@@ -623,7 +623,11 @@ def pickPlocs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Trie B
       | some vr => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, sb, cs)
       | none => pickSlot (c.banks.getD p .gpr).slotWidth
     | .slot s .w64 =>
-      if slotOk.getD p false then (.slot s .w64 :: ls, none :: ids, gb, vb, sb, cs)
+      if (c.banks.getD p .gpr).isVec then
+        match (freshReg c.vAlloc vb).bind fun v => (c.vReg.find? v).map (v, ·) with
+        | some (v, vr) => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, sb, cs)
+        | none => pickSlot .w64
+      else if slotOk.getD p false then (.slot s .w64 :: ls, none :: ids, gb, vb, sb, cs)
       else
         let hr := (c.hintT.find? p).bind fun (rh, _) =>
           if (Nat.ble (rh + 1) c.nGpr || natMem rh cs) && !natMem rh gb then some rh else none
@@ -901,13 +905,25 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', vSt := vSt', gDf := df2 }
       evAfter sv' gC2 vC2
       { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
-  | .store lv ip _ v a k, pd, ev, sv, gC, vC, st =>
+  | .store lv ip ty v a k, pd, ev, sv, gC, vC, st =>
     let ops := storeVarIds c.addrDeps c.rmwDeps ip v a
     let rl := ops.filter (natMem · ev)
     let evAfter := eraseMany rl ev
     let (rlWG, rlWV) := splitReloadRegs home rl
     let (mvs, gC1, vC1, df1) := buildPre c home st.usedCs lv k.lv ops pd
       (splitMoves c home bk false rl) rlWG rlWV gC vC [] evAfter
+    let (mvs, vC1) := match v, vecWidth? I ty with
+      | .imm cVal, some w =>
+        let lvNotEv := if evAfter.isEmpty then lv else lv.filter (!natMem · evAfter)
+        let vb := vecHomes home lvNotEv
+        let cachedV := vC1.map Prod.snd
+        match (freshRegAvoid c.vAlloc vb cachedV).bind fun vi =>
+            (c.vReg.find? vi).map (vi, ·) with
+        | some (vi, vr) =>
+          (mvs ++ [Move.vmovi w vr ((toBits ty cVal).setWidth 512)],
+            vC1.filter fun (p : Nat × Nat) => !Nat.beq p.2 vi)
+        | none => (mvs, vC1)
+      | _, _ => (mvs, vC1)
     emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1 } evAfter sv
       (gC1.filter fun (y, _) => natMem y k.lv) (vC1.filter fun (y, _) => natMem y k.lv)
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
@@ -1007,7 +1023,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let cin := if c.opt then gC1.foldl (fun a (y, r) =>
         match home.getD y .none with
         | .slot _ .w64 =>
-          if natMem y lvJ then
+          if !(c.banks.getD y .gpr).isVec && natMem y lvJ then
             (j, y, r, df1.any (fun d => Nat.beq d.1 y), c.jmpW.getD ip 0) :: a
           else a
         | _ => a) st.cin else st.cin

@@ -295,11 +295,12 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
         defWT := dw, defWArr := dwA, opUseArr := markVarsBool uses acc.opUseArr,
         unreachLiveVars := ur1 }
   | lps, lpsS, lr, lrS, mult, loopMult, inColdArm, isZ32, lvBank?, seen,
-      .store lv ip _ v a k, acc =>
+      .store lv ip ty v a k, acc =>
     let uses := storeVarIds c.addrDeps c.rmwDeps ip v a
     let (gUse, vUse) := splitBankArr c.banks c.flagHome banksArr flagArr uses
+    let immVecStore := match v with | .imm _ => (vecWidth? I ty).isSome | .var _ => false
     let (gLv, vLv) :=
-      if gUse.isEmpty && vUse.isEmpty then ([], [])
+      if gUse.isEmpty && vUse.isEmpty && !immVecStore then ([], [])
       else match lvBank? with
         | some p => p
         | none => splitBankArr c.banks c.flagHome banksArr flagArr lv
@@ -308,8 +309,9 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
       else addGprPtBlk blk? ip c.nGpr gUse (eraseMany gUse gLv)
         acc.gprPts acc.gprPtBlks acc.gprPtIps
     let vPts :=
-      if vUse.isEmpty then acc.vecPts
-      else addVecPt c.nVec vUse.length (eraseMany vUse vLv) acc.vecPts
+      if vUse.isEmpty && !immVecStore then acc.vecPts
+      else addVecPt c.nVec (vUse.length + if immVecStore then 1 else 0)
+        (eraseMany vUse vLv) acc.vecPts
     let (ipW, ipWA) := if 0 < acc.ipWArr.size then (acc.ipW, setArr acc.ipWArr ip mult)
       else (acc.ipW.insert ip mult, acc.ipWArr)
     let (wsU, seen1) := addSegUseW mult false uses seen acc.weights

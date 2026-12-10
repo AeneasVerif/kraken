@@ -822,7 +822,8 @@ def fitBlockGprsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
         if Nat.ble rem cap then (ha, nn, rem)
         else match ha.getD p .none with
           | .slot _ .w64 =>
-            if badArr.getD p false then (setArr ha p (.slot nn .w64), nn + 1, rem - 1)
+            if !(banksArr.getD p .gpr).isVec && badArr.getD p false then
+              (setArr ha p (.slot nn .w64), nn + 1, rem - 1)
             else (ha, nn, rem)
           | .none =>
             if !(banksArr.getD p .gpr).isVec then (setArr ha p (.slot nn .w64), nn + 1, rem - 1)
@@ -855,7 +856,7 @@ def countPlocGprs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
   ps.foldl (fun n (p, _) =>
     match home.getD p .none with
     | .flag _ | .gpr _ | .vec _ => n
-    | .slot _ .w64 => if useSlot p then n else n + 1
+    | .slot _ .w64 => if (c.banks.getD p .gpr).isVec || useSlot p then n else n + 1
     | _ => if (c.banks.getD p .gpr).isVec then n else n + 1) 0
 
 /-- Enforce `usedG + needPloc <= nGpr + csIds.length` at every block entry by forcing
@@ -895,7 +896,7 @@ def slotPlocMap {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       let (ok', _) := ps.foldl (fun (o, rem) (p, _) =>
         match home.getD p .none with
         | .slot _ .w64 =>
-          if bad.getD p false then (o, rem)
+          if (c.banks.getD p .gpr).isVec || bad.getD p false then (o, rem)
           else
             let wB := defWT.getD p baseMult
             let hot := c.cfg.joinGuard && !ident.getD p false &&
