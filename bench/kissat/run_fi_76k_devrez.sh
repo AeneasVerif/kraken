@@ -1189,10 +1189,11 @@ PY
   fi
 fi
 
-# Single-session gzip stdout streaming of results.jsonl (immune to mid-run SSH_AUTH_SOCK rotation).
+# Single-session live gzip stdout streaming of results.jsonl (immune to mid-run SSH_AUTH_SOCK rotation,
+# keeps stdout active throughout the sweep, and preserves streamed rows even on disconnect).
 RESULTS_GZ="${RESULTS_JSONL}.gz"
 BENCH_RC=0
-ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "
+ssh -o LogLevel=VERBOSE "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "
   set -uo pipefail
   R_NPROC=\$(nproc 2>/dev/null || echo ${JOBS})
   EFF_JOBS=${JOBS}
@@ -1202,7 +1203,7 @@ ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "
   CMD=('${REMOTE_DIR}/bin/kissat_fi_archive_worker'
        --p64 '${REMOTE_DIR}/kissat.p64'
        --tasks '${REMOTE_DIR}/tasks.tsv'
-       --out '${REMOTE_DIR}/results.jsonl'
+       --out -
        -j \"\$EFF_JOBS\"
        --max-work-mb '${MAX_WORK_MB}')
   if [[ '${ALLOW_DISAGREE}' -eq 1 ]]; then
@@ -1210,26 +1211,25 @@ ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "
   fi
   WORK_RC=0
   if command -v gcontain >/dev/null 2>&1 && gcontain run /bench -- /bin/true >/dev/null 2>&1; then
-    gcontain run /bench -- \"\${CMD[@]}\" >&2 || WORK_RC=\$?
+    gcontain run /bench -- \"\${CMD[@]}\" | gzip -1 -c || WORK_RC=\${PIPESTATUS[0]}
   else
-    \"\${CMD[@]}\" >&2 || WORK_RC=\$?
+    \"\${CMD[@]}\" | gzip -1 -c || WORK_RC=\${PIPESTATUS[0]}
   fi
   echo -n '[remote] POST_BENCH_MEM_FAILCNT=' >&2
   cat /dev/cgroup/memory/bench/memory.failcnt >&2 2>/dev/null || echo n/a >&2
-  if [[ -f '${REMOTE_DIR}/results.jsonl' ]]; then
-    echo \"[remote] Streaming gzipped results.jsonl over stdout (WORK_RC=\$WORK_RC)...\" >&2
-    gzip -1 -c '${REMOTE_DIR}/results.jsonl'
-    echo \"[remote] Stream complete!\" >&2
-  else
-    echo \"[remote] ERROR: missing ${REMOTE_DIR}/results.jsonl (WORK_RC=\$WORK_RC)\" >&2
-  fi
+  echo \"[remote] Live gzip stream complete (WORK_RC=\$WORK_RC)!\" >&2
   exit \"\$WORK_RC\"
 " > "$RESULTS_GZ" 2> >(tee "$OUT_DIR/bench_stdout.log" >&2) || BENCH_RC=$?
 
 if [[ -s "$RESULTS_GZ" ]]; then
-  gzip -dc "$RESULTS_GZ" > "$RESULTS_JSONL"
-  rm -f "$RESULTS_GZ"
-  echo "RETRIEVED: $RESULTS_JSONL ($(wc -l < "$RESULTS_JSONL") rows)"
+  gzip -dc "$RESULTS_GZ" > "$RESULTS_JSONL" 2>/dev/null || true
+  if [[ -s "$RESULTS_JSONL" ]]; then
+    if [[ "$BENCH_RC" -eq 0 ]]; then rm -f "$RESULTS_GZ"; fi
+    echo "RETRIEVED: $RESULTS_JSONL ($(wc -l < "$RESULTS_JSONL") rows)"
+  elif [[ "$BENCH_RC" -eq 0 ]]; then
+    echo "ERROR: empty decompressed results at $RESULTS_JSONL" >&2
+    exit 7
+  fi
 elif [[ "$BENCH_RC" -eq 0 ]]; then
   echo "ERROR: empty gzipped results stream at $RESULTS_GZ" >&2
   exit 7
