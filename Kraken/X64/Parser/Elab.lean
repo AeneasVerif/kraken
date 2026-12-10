@@ -581,6 +581,7 @@ def elabRmRegOp : String → TermElabM Expr
   | "adox"   => pure (mkConst ``Operation.adox)
   | "tzcnt"  => pure (mkConst ``Operation.tzcnt)
   | "lzcnt"  => pure (mkConst ``Operation.lzcnt)
+  | "bsf"    => pure (mkConst ``Operation.bsf)
   | "bsr"    => pure (mkConst ``Operation.bsr)
   | "popcnt" => pure (mkConst ``Operation.popcnt)
   | stem     => throwError "invalid carry-chain or bit-scan mnemonic '{stem}'"

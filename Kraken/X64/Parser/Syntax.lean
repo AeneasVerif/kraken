@@ -265,7 +265,7 @@ syntax_affixed (suffixes := bwlq) "test" : x64_bin_op
 /-- Bit test and complement (`CF ← Bit(dst, src); Bit(dst, src) ← ~Bit(dst, src)`). -/
 syntax_affixed (suffixes := wlq) "btc" : x64_bin_op
 
-/-- Binary carry-chain and bit-count/scan mnemonics (`adcx*`, `adox*`, `tzcnt*`, `lzcnt*`, `bsr*`, `popcnt*`) taking `(src : RegOrMem, dst : Reg)`. -/
+/-- Binary carry-chain and bit-count/scan mnemonics (`adcx*`, `adox*`, `tzcnt*`, `lzcnt*`, `bsf*`, `bsr*`, `popcnt*`) taking `(src : RegOrMem, dst : Reg)`. -/
 declare_syntax_cat x64_rm_reg_op (behavior := both)
 /-- Unsigned integer addition with carry flag (`CF`). -/
 syntax_affixed (suffixes := lq) "adcx" : x64_rm_reg_op
@@ -275,6 +275,8 @@ syntax_affixed (suffixes := lq) "adox" : x64_rm_reg_op
 syntax_affixed (suffixes := wlq) "tzcnt" : x64_rm_reg_op
 /-- Count the number of leading zero bits. -/
 syntax_affixed (suffixes := wlq) "lzcnt" : x64_rm_reg_op
+/-- Bit scan forward (least significant set bit). -/
+syntax_affixed (suffixes := wlq) "bsf" : x64_rm_reg_op
 /-- Bit scan reverse (most significant set bit). -/
 syntax_affixed (suffixes := wlq) "bsr" : x64_rm_reg_op
 /-- Return the number of bits set to 1 (population count). -/
