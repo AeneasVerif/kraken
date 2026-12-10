@@ -242,6 +242,10 @@ def lExprToTFlatFast (c : LFlatCtxFast) (rs : List Ty) : LExpr → Except String
   | .let_ op binders k => do
     let args ← toFlatArgsFast c op.sig op.args
     pure (.let_ ⟨op.code, args⟩ (← lExprToTFlatFast (c.pushVars binders) rs k))
+  | .roAddr sym binder k => do
+    if binder.ty == i64 then
+      pure (.roAddr sym (← lExprToTFlatFast (c.pushVar binder) rs k))
+    else throw s!"lExprToTFlat: roAddr binder {binder.id} must have type i64"
   | .load t addr binder k => do
     pure (.load t (← toFlatArgFast c i64 addr) (← lExprToTFlatFast (c.pushVar binder) rs k))
   | .store t val addr k => do
@@ -1030,6 +1034,8 @@ theorem lExprToTFlatFast_eq :
   | fc, c, h, rs, .let_ op binders k => by
     simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgsFast_eq h,
       lExprToTFlatFast_eq (h.pushVars binders) rs k]
+  | fc, c, h, rs, .roAddr sym binder k => by
+    simp only [lExprToTFlatFast, lExprToTFlat, lExprToTFlatFast_eq (h.pushVar binder) rs k]
   | fc, c, h, rs, .load t addr binder k => by
     simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgFast_eq h,
       lExprToTFlatFast_eq (h.pushVar binder) rs k]

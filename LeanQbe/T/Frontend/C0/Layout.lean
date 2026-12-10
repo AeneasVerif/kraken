@@ -406,10 +406,12 @@ partial def evalConstIntExpr (env : LayoutEnv) (consts : Std.HashMap String Int 
     Expr → Except String Int :=
   evalConstIntExprWithVars env consts (fun _ => none)
 
-/-- Resolve and validate a top-level `static const` inline lookup table declaration.
-Enforces `total_bits ≤ 64` (bit-packed) or `len ≤ 16` (inline `.ult` tree). -/
+/-- Resolve and validate a top-level `static const` lookup table declaration.
+When `allowRodata := false` (default), enforces inline bounds `total_bits ≤ 64` (bit-packed)
+or `len ≤ 16` (inline `.ult` tree). When `allowRodata := true`, accepts arbitrary-length
+byte/word/bool tables for first-class `Module.rodata` emission. -/
 def resolveConstTable (env : LayoutEnv) (consts : Std.HashMap String Int)
-    (td : ConstTableDecl) : Except String ResolvedConstTable := do
+    (td : ConstTableDecl) (allowRodata : Bool := false) : Except String ResolvedConstTable := do
   let elemTy ← resolveType env td.elemTy
   let (elemBits, signed, isBool) ← match elemTy with
     | .bool => pure (1, false, true)
@@ -451,14 +453,15 @@ def resolveConstTable (env : LayoutEnv) (consts : Std.HashMap String Int)
   if vals.isEmpty then
     throw s!"constant table '{td.name}' cannot be empty"
   let totalBits := vals.length * elemBits
-  if totalBits > 64 && vals.length > 16 then
+  if !allowRodata && totalBits > 64 && vals.length > 16 then
     throw s!"inline constant table '{td.name}' ({vals.length} entries, {totalBits} bits) {
       ""}exceeds limit (total_bits ≤ 64 or len ≤ 16); use c0_rodata_blob!"
   pure { name := td.name, elemTy, elemBits, signed, isBool, vals }
 
 /-- Build a `LayoutEnv` from all `typedef`, `struct`/`union`, and `enum` declarations
 in a `TranslationUnit`, checking top-level `static const` tables and `_Static_assert`s. -/
-def buildLayoutEnv (tu : TranslationUnit) : Except String LayoutEnv := do
+def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
+    Except String LayoutEnv := do
   let mut env : LayoutEnv := {}
   let mut constMap : Std.HashMap String Int := {}
   let mut tblMap : Std.HashMap String ResolvedConstTable := {}
@@ -478,7 +481,7 @@ def buildLayoutEnv (tu : TranslationUnit) : Except String LayoutEnv := do
     | .constTable td =>
       if constMap.contains td.name || tblMap.contains td.name then
         throw s!"duplicate top-level constant '{td.name}'"
-      let r ← resolveConstTable env constMap td
+      let r ← resolveConstTable env constMap td allowRodata
       tblMap := tblMap.insert td.name r
     | .staticAssert cond msg =>
       let tblTy? := fun nm =>
@@ -489,8 +492,8 @@ def buildLayoutEnv (tu : TranslationUnit) : Except String LayoutEnv := do
     | _ => pure ()
   pure env
 
-/-- Collect all resolved inline `static const` tables in a `TranslationUnit` in order. -/
-def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) :
+/-- Collect all resolved `static const` tables in a `TranslationUnit` in order. -/
+def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) (allowRodata : Bool := false) :
     Except String (List ResolvedConstTable) := do
   let mut constMap : Std.HashMap String Int := {}
   let mut seen : Std.HashSet String := {}
@@ -503,7 +506,7 @@ def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) :
     | .constTable td =>
       if constMap.contains td.name || seen.contains td.name then
         throw s!"duplicate top-level constant '{td.name}'"
-      let r ← resolveConstTable env constMap td
+      let r ← resolveConstTable env constMap td allowRodata
       seen := seen.insert td.name
       out := out ++ [r]
     | _ => pure ()

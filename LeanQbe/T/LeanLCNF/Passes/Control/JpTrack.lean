@@ -32,6 +32,7 @@ mutual
 /-- Every `LVar` binder ID and `.group` block label ID inside `e` is `≥ q`. -/
 @[expose] def lExprBindersGe (q : Nat) : LExpr → Bool
   | .let_ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
+  | .roAddr _ b k => decide (q ≤ b.id) && lExprBindersGe q k
   | .load _ _ b k => decide (q ≤ b.id) && lExprBindersGe q k
   | .store _ _ _ k => lExprBindersGe q k
   | .call _ _ _ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
@@ -53,6 +54,9 @@ theorem lExprBindersGe_mono {q₁ q₂ : Nat} (hle : q₁ ≤ q₂) :
   | .let_ _ bs k, h => by
     simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h ⊢
     exact ⟨fun v hv => Nat.le_trans hle (h.1 v hv), lExprBindersGe_mono hle k h.2⟩
+  | .roAddr _ b k, h => by
+    simp only [lExprBindersGe, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    exact ⟨Nat.le_trans hle h.1, lExprBindersGe_mono hle k h.2⟩
   | .load _ _ b k, h => by
     simp only [lExprBindersGe, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
     exact ⟨Nat.le_trans hle h.1, lExprBindersGe_mono hle k h.2⟩
@@ -94,6 +98,7 @@ mutual
 `.group [(target, pvs, eb)] (.jump target ts args)`. -/
 @[expose] def inlineGroupLExpr (target : Nat) (pvs : List LVar) (eb : LExpr) : LExpr → LExpr
   | .let_ op bs k => .let_ op bs (inlineGroupLExpr target pvs eb k)
+  | .roAddr sym b k => .roAddr sym b (inlineGroupLExpr target pvs eb k)
   | .load t a b k => .load t a b (inlineGroupLExpr target pvs eb k)
   | .store t v a k => .store t v a (inlineGroupLExpr target pvs eb k)
   | .call f as bs args vs k => .call f as bs args vs (inlineGroupLExpr target pvs eb k)
@@ -210,6 +215,7 @@ private theorem inlineGroupLExpr_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     exact inlineGroupLExpr_walk htlt hpvs hK₁ k (ρ.bind bs op.rs r) J₁ J₂ m hge.2
       (fun i hi => (venv_bind_below bs op.rs r ρ hge.1 i (Nat.lt_trans hi htlt)).trans (hρ i hi))
       hJ hJeq hJt hr
+  | .roAddr _ _ _, _, _, _, _, _, _, _, _, _, h => False.elim h
   | .load t a b k, ρ, J₁, J₂, m, hge, hρ, hJ, hJeq, hJt, ⟨hb, ptr, hev, val, hld, hwk⟩ => by
     simp only [lExprBindersGe, Bool.and_eq_true, decide_eq_true_eq] at hge
     refine ⟨hb, ptr, hev, val, hld,

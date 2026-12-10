@@ -112,7 +112,10 @@ mutual
       | _ => lowerMemRoot ctx env root chain fun _ pa off loc => finishRegular pa off loc fld
     | .index (.var nm) idxE =>
       if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
-        throw s!"cannot take address '&{nm}[...]' of inline constant table (use c0_rodata_blob!)"
+        if ctx.rodataTables then
+          lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa => k (.ptr elemTy) pa
+        else
+          throw s!"cannot take address '&{nm}[...]' of inline constant table (use c0_rodata_blob!)"
       else if (lookupEnv? env nm).isNone && ctx.callTables.contains nm then
         throw s!"cannot take address '&{nm}[...]' of call_table '{nm}'"
       else
@@ -121,7 +124,12 @@ mutual
     | .unary .deref ptrE => lowerExpr ctx env ptrE k
     | .var nm =>
       if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
-        throw s!"cannot take address '&{nm}' of inline constant table (use c0_rodata_blob!)"
+        if ctx.rodataTables then
+          match ctx.constTables.get? nm with
+          | some tbl => emitRoAddr tbl.name s!"ro_{tbl.name}" (k (.ptr tbl.elemTy))
+          | none => throw s!"unknown constant table '{nm}'"
+        else
+          throw s!"cannot take address '&{nm}' of inline constant table (use c0_rodata_blob!)"
       else if (lookupEnv? env nm).isNone && ctx.callTables.contains nm then
         throw s!"cannot take address '&{nm}' of call_table '{nm}'"
       else
@@ -140,9 +148,12 @@ mutual
       | some { val := .scalar ty a, .. } => k ty a
       | some { val := .tup _, .. } => throw s!"tuple variable '{nm}' cannot be used as a scalar"
       | none =>
-        if ctx.constTables.contains nm then
-          throw s!"inline constant table '{nm}' cannot decay to pointer; {
-            ""}index {nm}[i] or use c0_rodata_blob!"
+        if let some tbl := ctx.constTables.get? nm then
+          if ctx.rodataTables then
+            emitRoAddr tbl.name s!"ro_{tbl.name}" (k (.ptr tbl.elemTy))
+          else
+            throw s!"inline constant table '{nm}' cannot decay to pointer; {
+              ""}index {nm}[i] or use c0_rodata_blob!"
         else if ctx.callTables.contains nm then
           throw s!"call_table '{nm}' cannot be used as a scalar value; invoke as {nm}[idx](args)"
         else
@@ -227,7 +238,10 @@ mutual
           let idxE' := match (tryEvalConstIdx ctx env idxE).toOption.join with
             | some cIdx => .intLit cIdx .none true
             | none => idxE
-          lowerConstTableLookupWith lowerExpr ctx env tbl idxE' k
+          if ctx.rodataTables then
+            lowerRodataTableLookupWith lowerExpr ctx env tbl idxE' k
+          else
+            lowerConstTableLookupWith lowerExpr ctx env tbl idxE' k
         else if ctx.callTables.contains nm then
           throw s!"call_table '{nm}[...]' must be invoked directly as {nm}[idx](args)"
         else
@@ -1185,9 +1199,9 @@ When `pruneInline := true`, `static inline` functions stay available for call-si
 but are omitted from `LModule.fns` (`*_fns`). -/
 def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
-    (balancedSwitch : Bool := true) : Except String LModule := do
-  let layout ← buildLayoutEnv tu
-  let tblList ← buildConstTables layout tu
+    (balancedSwitch : Bool := true) (rodataTables : Bool := false) : Except String LModule := do
+  let layout ← buildLayoutEnv tu (allowRodata := rodataTables)
+  let tblList ← buildConstTables layout tu (allowRodata := rodataTables)
   let mut fnDefs : Std.HashMap String FnDef := {}
   let mut fnOrder : List FnDef := []
   let mut externMap : Std.HashMap String FnSig := {}
@@ -1195,6 +1209,8 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
   let mut enumMap : Std.HashMap String Int := {}
   let mut constTableMap : Std.HashMap String ResolvedConstTable := {}
   for tbl in tblList do
+    if rodataTables && tbl.name.startsWith ".L" then
+      throw s!"invalid rodata table name '{tbl.name}'"
     constTableMap := constTableMap.insert tbl.name tbl
   for d in tu.decls do
     match d with
@@ -1221,10 +1237,13 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
       externList := externList ++ [{ name := sg.name, as, rs }]
   let ctx : LowerCtx := {
     layout, fns := fnDefs, externs := externMap, enums := enumMap
-    constTables := constTableMap, callTables := callTableMap
+    constTables := constTableMap, rodataTables, callTables := callTableMap
     assertAsCheck, flattenElseIf, balancedSwitch
   }
   let lfns ← fnOrder.mapM (lowerFnDef ctx)
-  pure { fns := lfns, externs := externList, exits := ["c0_abort"], callTables := callTableList }
+  let rodataList : List RodataDef :=
+    if rodataTables then tblList.map (·.toRodataDef) else []
+  pure { fns := lfns, externs := externList, exits := ["c0_abort"],
+         callTables := callTableList, rodata := rodataList }
 
 end LeanQbe.T.Frontend.C0

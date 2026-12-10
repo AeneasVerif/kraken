@@ -2,8 +2,10 @@ module
 
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Notation
+public import LeanQbe.T.Rodata
 public meta import LeanQbe.T.Frontend.C0.Layout
 public meta import LeanQbe.T.Notation
+public meta import LeanQbe.T.Rodata
 public meta import Lean.Elab.Command
 
 /-!
@@ -335,10 +337,31 @@ private meta partial def genTreeWpProof (tblName : String) (elemBits : Nat) (isB
       indent2 rightStr ++ "\n"
     (body, n2)
 
-/-- Emit Lean defs & WP theorems for one resolved inline `static const` table.
-`<tbl>_vals` is NEVER forced-exposed; a `@[simp]` `<tbl>_vals_length` theorem is emitted instead. -/
+/-- Build a kernel-reducible `Lean.Expr` of type `ByteArray` from a `ByteArray`. -/
+meta def byteArrayToExpr (bs : ByteArray) : Lean.Expr :=
+  let u8Ty := Lean.mkConst ``UInt8
+  let elems := bs.data.toList.map fun b =>
+    mkApp (Lean.mkConst ``UInt8.ofNat) (mkNatLit b.toNat)
+  let arrE := mkApp2 (Lean.mkConst ``Array.mk [.zero]) u8Ty (listLit u8Ty elems)
+  mkApp (Lean.mkConst ``ByteArray.mk) arrE
+
+/-- Build a kernel-reducible `Lean.Expr` of type `LeanQbe.T.RodataItem`. -/
+meta def rodataItemToExpr : RodataItem → Lean.Expr
+  | .bytes bs => mkApp (Lean.mkConst ``LeanQbe.T.RodataItem.bytes) (byteArrayToExpr bs)
+  | .zero n => mkApp (Lean.mkConst ``LeanQbe.T.RodataItem.zero) (mkNatLit n)
+
+/-- Build a kernel-reducible `Lean.Expr` of type `LeanQbe.T.RodataDef`. -/
+meta def rodataDefToExpr (d : RodataDef) : Lean.Expr :=
+  let itemsE := listLit (Lean.mkConst ``LeanQbe.T.RodataItem) (d.items.map rodataItemToExpr)
+  let globE := Lean.mkConst (if d.isGlobal then ``Bool.true else ``Bool.false)
+  mkApp4 (Lean.mkConst ``LeanQbe.T.RodataDef.mk) (mkStrLit d.name) (mkNatLit d.align) itemsE globE
+
+/-- Emit Lean defs & WP theorems for one resolved `static const` table.
+`<tbl>_vals` is NEVER forced-exposed; a `@[simp]` `<tbl>_vals_length` theorem is emitted instead.
+When `asRodata := true`, emits `<tbl>_rodata : RodataDef` for first-class `.rodata` lowering
+instead of inline bit-packing or `.ult` decision-tree theorems. -/
 meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
-    (forceExpose hasWp : Bool) : CommandElabM Unit := do
+    (forceExpose hasWp : Bool) (asRodata : Bool := false) : CommandElabM Unit := do
   let tblName := tbl.name
   let valsName := ns ++ Name.mkSimple (tblName ++ "_vals")
   let len := tbl.vals.length
@@ -361,6 +384,16 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
   let boolSimpAttr := if isPubScope then "@[simp]" else "@[local simp]"
   elabGeneratedConstCmd <|
     s!"{homAttr} theorem {tblName}_vals_length : {tblName}_vals.length = {len} := by rfl"
+  if asRodata then
+    let eb := if tbl.isBool then 1 else w / 8
+    let bs := tbl.vals.foldl (fun acc v =>
+      (List.range eb).foldl (fun bAcc k =>
+        bAcc.push (UInt8.ofNat ((v >>> (8 * k)) &&& 0xFF))) acc) ByteArray.empty
+    let rd : RodataDef := RodataDef.ofBytes tblName bs (max 1 eb) false
+    let rdName := ns ++ Name.mkSimple (tblName ++ "_rodata")
+    liftCoreM <| addExposedDecl rdName (Lean.mkConst ``LeanQbe.T.RodataDef)
+      (rodataDefToExpr rd) forceExpose
+    return
   let expAttr := if forceExpose then "@[expose] " else ""
   let totalBits := len * w
   if totalBits ≤ 64 then

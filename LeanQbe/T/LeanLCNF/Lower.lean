@@ -193,6 +193,11 @@ def cmpOp (o : CmpOp) (w : Nat) (a b : LArg) (k : LArg → LM LExpr) : LM LExpr 
 def addrOf (x : LArg) (off : Nat) (k : LArg → LM LExpr) : LM LExpr :=
   if off == 0 then k x else add64 x (imm64 off) k
 
+/-- `roaddr $sym`: materialize the 64-bit address of a read-only `.rodata` symbol. -/
+def roAddr (sym : Sym) (k : LArg → LM LExpr) : LM LExpr := do
+  let v ← freshVar i64
+  pure (.roAddr sym v (← k (vArg v)))
+
 /-- `load t [x + off]`. -/
 def loadAt (t : Ty) (x : LArg) (off : Nat) (k : LArg → LM LExpr) : LM LExpr :=
   addrOf x off fun a => do
@@ -315,6 +320,50 @@ def emitDec (rt x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : 
   match n with
   | 0 => k
   | n + 1 => emitDec1 rt x ty check (emitDec rt x ty n check k)
+
+/-- Hardware-safe `PROT_READ` inline `m_rc += n` for a definite pointer: branches on `m_rc > 0`
+so persistent (`m_rc = 0`) `.rodata` objects incur **zero stores**. -/
+def incRefRo (x : LArg) (n : Nat) (k : LM LExpr) : LM LExpr :=
+  loadAt i32 x 0 fun rc =>
+  cmpOp .sgt 32 rc (imm 32 0) fun pos =>
+  withJoin [] (fun _ => k) fun j => do
+    let upd ← op1 i32 (.add i32) [rc, imm 32 n] fun rc' =>
+      storeAt i32 rc' x 0 (pure (j []))
+    pure (.jnz pos upd (j []))
+
+/-- Hardware-safe `PROT_READ` inline `dec` for a definite pointer: `m_rc == 1` → cold
+`lcnf_dec_ref_cold`, `m_rc > 1` → `m_rc -= 1`, persistent (`m_rc = 0`) → **zero stores**. -/
+def decRefJRo (rt x : LArg) (j : LExpr) : LM LExpr :=
+  loadAt i32 x 0 fun rc =>
+  cmpOp .eq 32 rc (imm 32 1) fun is1 => do
+    let cold ← call0 "lcnf_dec_ref_cold" [i64, i64] [rt, x] (pure j)
+    let hot ← cmpOp .sgt 32 rc (imm 32 1) fun gt => do
+      let dec ← op1 i32 (.sub i32) [rc, imm 32 1] fun rc' =>
+        storeAt i32 rc' x 0 (pure j)
+      pure (.jnz gt dec j)
+    pure (.jnz is1 cold hot)
+
+/-- `PROT_READ`-safe `inc x n` skipping stores on persistent (`m_rc = 0`) `.rodata` objects. -/
+def emitIncRo (x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  if !ty.needsRc || n == 0 then k
+  else if !check || ty == .object then incRefRo x n k
+  else isScalarObj x fun s => withJoin [] (fun _ => k) fun j => do
+    let e ← incRefRo x n (pure (j []))
+    pure (.jnz s (j []) e)
+
+/-- `PROT_READ`-safe `dec x` (once) skipping stores on persistent (`m_rc = 0`) `.rodata` objects. -/
+def emitDec1Ro (rt x : LArg) (ty : LcTy) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  if !ty.needsRc then k
+  else if !check || ty == .object then withJoin [] (fun _ => k) fun j => decRefJRo rt x (j [])
+  else isScalarObj x fun s => withJoin [] (fun _ => k) fun j => do
+    let e ← decRefJRo rt x (j [])
+    pure (.jnz s (j []) e)
+
+/-- `PROT_READ`-safe `dec x n`. -/
+def emitDecRo (rt x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  match n with
+  | 0 => k
+  | n + 1 => emitDec1Ro rt x ty check (emitDecRo rt x ty n check k)
 
 /-! ## Allocation -/
 

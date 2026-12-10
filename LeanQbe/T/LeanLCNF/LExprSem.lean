@@ -144,6 +144,7 @@ and memory `m` (same contract shape as `T.wp`). -/
         ∃ (P : Post bs) (E : XPost), Γ f as bs xs m P E ∧
           (∀ r m', P r m' → LExpr.wp Γ Q X k (ρ.bind binders bs r) J m') ∧
           (∀ g cs ys m', E g cs ys m' → X g cs ys m')
+  | .roAddr _ _ _, _, _, _ => False
 
 /-- Every block of a group implies its join continuation in `Js` (the named `T.Closed`). -/
 @[expose] def LExpr.closed (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
@@ -480,6 +481,7 @@ theorem lExprToTFlat_sound (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
         exact lExprToTFlat_sound Γ Q X k (c.pushVars bs) tk hk
           (ρ.bind bs op.rs r) J (pushTup r vs) ls
           (VOk.pushVars bs op.rs r c ρ vs hbs hv) (hj.pushVars bs) m hr
+  | .roAddr _ _ _, _, _, _, _, _, _, _, _, _, _, hsrc => False.elim hsrc
   | .load t a b k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
     dsimp only [lExprToTFlat] at hflat
     cases ha : toFlatArg c i64 a with
@@ -711,5 +713,307 @@ theorem LExpr.wp_callTable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hE : ∀ g cs ys m', E g cs ys m' → X g cs ys m') :
     LExpr.wp Γ Q X (.callTable tbl as bs idx args binders k) ρ J m :=
   ⟨hbs, iv, xs, hidx, hev, f, hget, P, E, hcall, hP, hE⟩
+
+/-! ## SLRO Read-Only Weakest Precondition (`LExpr.wpRo`) & `lExprToTFlat_soundRo` -/
+
+mutual
+/-- SLRO weakest precondition of named-SSA `e` under immutable `ro : RoState`, value
+environment `ρ`, label environment `J`, and mutable memory `m` (matching `T.wpRo`). -/
+@[expose] def LExpr.wpRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+    LExpr → VEnv → JEnv → Mem 64 → Prop
+  | .let_ op bs k, ρ, J, m =>
+    bs.map (·.ty) = op.rs ∧ ∃ xs, evalArgs ρ op.sig op.args = some xs ∧
+      op.code.wp xs fun r => LExpr.wpRo ro Γ Q X k (ρ.bind bs op.rs r) J m
+  | .roAddr sym b k, ρ, J, m =>
+    b.ty = i64 ∧ ∃ p, ro.addr sym = some p ∧
+      LExpr.wpRo ro Γ Q X k (ρ.set b.id i64 p) J m
+  | .load t a b k, ρ, J, m =>
+    b.ty = t ∧ ∃ p, LArg.eval ρ i64 a = some p ∧
+      ∃ v, loadVal (roLoadMem ro.mem m) t p = some v ∧
+      LExpr.wpRo ro Γ Q X k (ρ.set b.id t v) J m
+  | .store t v a k, ρ, J, m =>
+    ∃ x p, LArg.eval ρ t v = some x ∧ LArg.eval ρ i64 a = some p ∧
+      storeOk m t p ∧ LExpr.wpRo ro Γ Q X k ρ J (storeMem m t p x)
+  | .call f as bs args binders k, ρ, J, m =>
+    binders.map (·.ty) = bs ∧ ∃ xs, evalArgs ρ as args = some xs ∧
+      ∃ (P : Post bs) (E : XPost), Γ f as bs xs m P E ∧
+        (∀ r m', P r m' → LExpr.wpRo ro Γ Q X k (ρ.bind binders bs r) J m') ∧
+        (∀ g cs ys m', E g cs ys m' → X g cs ys m')
+  | .jnz c t e, ρ, J, m =>
+    ∃ b, LArg.eval ρ .bool c = some b ∧
+      (b = true → LExpr.wpRo ro Γ Q X t ρ J m) ∧
+      (b = false → LExpr.wpRo ro Γ Q X e ρ J m)
+  | .jump lid ts args, ρ, J, m =>
+    ∃ k xs, J.get lid ts = some k ∧ evalArgs ρ ts args = some xs ∧ k xs m
+  | .ret rs' args, ρ, _, m => rs' = rs ∧ ∃ xs, evalArgs ρ rs args = some xs ∧ Q xs m
+  | .exit f as args, ρ, _, m => ∃ xs, evalArgs ρ as args = some xs ∧ X f as xs m
+  | .hlt, _, _, _ => False
+  | .group blocks k, ρ, J, m =>
+    ∀ Js : Tup Cont (lBlockSig blocks),
+      LExpr.closedRo ro Γ Q X blocks ρ (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) Js →
+      LExpr.wpRo ro Γ Q X k ρ (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) m
+  | .callTable tbl as bs idx args binders k, ρ, J, m =>
+    binders.map (·.ty) = bs ∧
+    ∃ iv xs, LArg.eval ρ i32 idx = some iv ∧ evalArgs ρ as args = some xs ∧
+      ∃ f, tbl.targets[iv.toNat]? = some f ∧
+        ∃ (P : Post bs) (E : XPost), Γ f as bs xs m P E ∧
+          (∀ r m', P r m' → LExpr.wpRo ro Γ Q X k (ρ.bind binders bs r) J m') ∧
+          (∀ g cs ys m', E g cs ys m' → X g cs ys m')
+
+/-- Named SLRO `ClosedRo` for a group's block list. -/
+@[expose] def LExpr.closedRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+    (blks : List (Nat × List LVar × LExpr)) → VEnv → JEnv → Tup Cont (lBlockSig blks) → Prop
+  | [], _, _, _ => True
+  | (_, ps, b) :: rest, ρ, J, Js =>
+    (∀ (xs : Tup Val (ps.map (·.ty))) (m : Mem 64),
+      LExpr.wpRo ro Γ Q X b (ρ.bind ps (ps.map (·.ty)) xs) J m →
+        (Js : Cont (ps.map (·.ty)) × Tup Cont (lBlockSig rest)).1 xs m) ∧
+    LExpr.closedRo ro Γ Q X rest ρ J (Js : Cont (ps.map (·.ty)) × Tup Cont (lBlockSig rest)).2
+end
+
+mutual
+/-- SLRO soundness of `lExprToTFlat`: `LExpr.wpRo` implies `T.wpRo` of the denoted `TFlat`. -/
+theorem lExprToTFlat_soundRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+    ∀ (e : LExpr) (c : LFlatCtx) (tf : TFlat rs),
+      lExprToTFlat c rs e = .ok tf →
+      ∀ (ρ : VEnv) (J : JEnv) (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)),
+        VOk c ρ vs → JOk c J ls →
+        ∀ (m : Mem 64), LExpr.wpRo ro Γ Q X e ρ J m →
+          wpRo ro Γ Q X (denote Val Cont tf vs ls) m
+  | .let_ op bs k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases hargs : toFlatArgs c op.sig op.args with
+    | error err => simp [hargs, Bind.bind, Except.bind] at hflat
+    | ok fargs =>
+      cases hk : lExprToTFlat (c.pushVars bs) rs k with
+      | error err => simp [hargs, hk, Bind.bind, Except.bind] at hflat
+      | ok tk =>
+        simp only [hargs, hk, Bind.bind, Except.bind, Pure.pure,
+          Except.pure, Except.ok.injEq] at hflat
+        subst hflat
+        rcases hsrc with ⟨hbs, xs, heval, hwp⟩
+        obtain ⟨args', hda, hvals⟩ := toFlatArgs_sound hv hargs heval
+        dsimp only [denote]; rw [hda]; dsimp only [wpRo, Op.wp]; rw [hvals]
+        refine OpCode.wp_mono op.code xs (fun r hr => ?_) hwp
+        exact lExprToTFlat_soundRo ro Γ Q X k (c.pushVars bs) tk hk
+          (ρ.bind bs op.rs r) J (pushTup r vs) ls
+          (VOk.pushVars bs op.rs r c ρ vs hbs hv) (hj.pushVars bs) m hr
+  | .roAddr sym b k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    rcases hsrc with ⟨hbt, p, haddr, hwp⟩
+    dsimp only [lExprToTFlat] at hflat
+    have hbeq : (b.ty == i64) = true := by rw [hbt]; rfl
+    rw [hbeq] at hflat
+    cases hk : lExprToTFlat (c.pushVar b) rs k with
+    | error err => simp [hk, Bind.bind, Except.bind] at hflat
+    | ok tk =>
+      simp only [hk, ↓reduceIte, Bind.bind, Except.bind, Pure.pure,
+        Except.pure, Except.ok.injEq] at hflat
+      subst hflat
+      dsimp only [denote, wpRo]
+      refine ⟨p, haddr, ?_⟩
+      exact lExprToTFlat_soundRo ro Γ Q X k (c.pushVar b) tk hk
+        (ρ.set b.id i64 p) J (⟨i64, p⟩ :: vs) ls (hv.pushVar b hbt p) (hj.pushVar b) m hwp
+  | .load t a b k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases ha : toFlatArg c i64 a with
+    | error err => simp [ha, Bind.bind, Except.bind] at hflat
+    | ok fa =>
+      cases hk : lExprToTFlat (c.pushVar b) rs k with
+      | error err => simp [ha, hk, Bind.bind, Except.bind] at hflat
+      | ok tk =>
+        simp only [ha, hk, Bind.bind, Except.bind, Pure.pure,
+          Except.pure, Except.ok.injEq] at hflat
+        subst hflat
+        rcases hsrc with ⟨hbt, p, heval, v, hload, hwp⟩
+        obtain ⟨a', hda, hva⟩ := toFlatArg_sound hv ha heval
+        dsimp only [denote]; rw [hda]; dsimp only [wpRo]
+        refine ⟨v, by rw [hva]; exact hload, ?_⟩
+        exact lExprToTFlat_soundRo ro Γ Q X k (c.pushVar b) tk hk
+          (ρ.set b.id t v) J (⟨t, v⟩ :: vs) ls (hv.pushVar b hbt v) (hj.pushVar b) m hwp
+  | .store t v a k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases hvarg : toFlatArg c t v with
+    | error err => simp [hvarg, Bind.bind, Except.bind] at hflat
+    | ok fv =>
+      cases haarg : toFlatArg c i64 a with
+      | error err => simp [hvarg, haarg, Bind.bind, Except.bind] at hflat
+      | ok fa =>
+        cases hk : lExprToTFlat c rs k with
+        | error err => simp [hvarg, haarg, hk, Bind.bind, Except.bind] at hflat
+        | ok tk =>
+          simp only [hvarg, haarg, hk, Bind.bind, Except.bind,
+            Pure.pure, Except.pure, Except.ok.injEq] at hflat
+          subst hflat
+          rcases hsrc with ⟨x, p, hev, hea, hok, hwp⟩
+          obtain ⟨v', hdv, hvv⟩ := toFlatArg_sound hv hvarg hev
+          obtain ⟨a', hda, hva⟩ := toFlatArg_sound hv haarg hea
+          dsimp only [denote]; rw [hdv, hda]; dsimp only [wpRo]
+          refine ⟨by rw [hva]; exact hok, ?_⟩
+          rw [hva, hvv]
+          exact lExprToTFlat_soundRo ro Γ Q X k c tk hk ρ J vs ls hv hj (storeMem m t p x) hwp
+  | .call f as bs args binders k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases hargs : toFlatArgs c as args with
+    | error err => simp [hargs, Bind.bind, Except.bind] at hflat
+    | ok fargs =>
+      cases hk : lExprToTFlat (c.pushVars binders) rs k with
+      | error err => simp [hargs, hk, Bind.bind, Except.bind] at hflat
+      | ok tk =>
+        simp only [hargs, hk, Bind.bind, Except.bind, Pure.pure,
+          Except.pure, Except.ok.injEq] at hflat
+        subst hflat
+        rcases hsrc with ⟨hbs, xs, heval, P, E, hΓ, hP, hE⟩
+        obtain ⟨args', hda, hvals⟩ := toFlatArgs_sound hv hargs heval
+        dsimp only [denote]; rw [hda]; dsimp only [wpRo]; rw [hvals]
+        refine ⟨P, E, hΓ, fun r m' hr => ?_, hE⟩
+        exact lExprToTFlat_soundRo ro Γ Q X k (c.pushVars binders) tk hk
+          (ρ.bind binders bs r) J (pushTup r vs) ls
+          (VOk.pushVars binders bs r c ρ vs hbs hv) (hj.pushVars binders) m' (hP r m' hr)
+  | .jnz cond t e, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases hc : toFlatArg c .bool cond with
+    | error err => simp [hc, Bind.bind, Except.bind] at hflat
+    | ok fc =>
+      cases ht : lExprToTFlat c rs t with
+      | error err => simp [hc, ht, Bind.bind, Except.bind] at hflat
+      | ok tt =>
+        cases he : lExprToTFlat c rs e with
+        | error err => simp [hc, ht, he, Bind.bind, Except.bind] at hflat
+        | ok te =>
+          simp only [hc, ht, he, Bind.bind, Except.bind, Pure.pure,
+            Except.pure, Except.ok.injEq] at hflat
+          subst hflat
+          rcases hsrc with ⟨b, heval, htrue, hfalse⟩
+          obtain ⟨c', hdc, hvc⟩ := toFlatArg_sound hv hc heval
+          dsimp only [denote]; rw [hdc]; dsimp only [wpRo]; rw [hvc]
+          exact ⟨fun hb => lExprToTFlat_soundRo ro Γ Q X t c tt ht ρ J vs ls hv hj m (htrue hb),
+                 fun hb => lExprToTFlat_soundRo ro Γ Q X e c te he ρ J vs ls hv hj m (hfalse hb)⟩
+  | .jump lid ts args, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases hlbl : c.lookupLbl lid ts with
+    | error err => simp [hlbl, Bind.bind, Except.bind] at hflat
+    | ok idx =>
+      cases hargs : toFlatArgs c ts args with
+      | error err => simp [hlbl, hargs, Bind.bind, Except.bind] at hflat
+      | ok fargs =>
+        simp only [hlbl, hargs, Bind.bind, Except.bind, Pure.pure,
+          Except.pure, Except.ok.injEq] at hflat
+        subst hflat
+        rcases hsrc with ⟨k, xs, hget, heval, hk⟩
+        have hlu := lookupLbl_sound hj hlbl hget
+        obtain ⟨args', hda, hvals⟩ := toFlatArgs_sound hv hargs heval
+        dsimp only [denote]; rw [hlu, hda]; dsimp only [wpRo]; rw [hvals]; exact hk
+  | .ret rs' args, c, tf, hflat, ρ, J, vs, ls, hv, _, m, hsrc => by
+    rcases hsrc with ⟨rfl, xs, heval, hQ⟩
+    dsimp only [lExprToTFlat] at hflat
+    cases hargs : toFlatArgs c rs' args with
+    | error err => simp [hargs, Bind.bind, Except.bind] at hflat
+    | ok fargs =>
+      simp only [hargs, ↓reduceDIte, Bind.bind, Except.bind, Pure.pure,
+        Except.pure, Except.ok.injEq] at hflat
+      subst hflat
+      obtain ⟨args', hda, hvals⟩ := toFlatArgs_sound hv hargs heval
+      dsimp only [denote]; rw [hda]; dsimp only [wpRo]; rw [hvals]; exact hQ
+  | .exit f as args, c, tf, hflat, ρ, J, vs, ls, hv, _, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases hargs : toFlatArgs c as args with
+    | error err => simp [hargs, Bind.bind, Except.bind] at hflat
+    | ok fargs =>
+      simp only [hargs, Bind.bind, Except.bind, Pure.pure, Except.pure,
+        Except.ok.injEq] at hflat
+      subst hflat
+      rcases hsrc with ⟨xs, heval, hX⟩
+      obtain ⟨args', hda, hvals⟩ := toFlatArgs_sound hv hargs heval
+      dsimp only [denote]; rw [hda]; dsimp only [wpRo]; rw [hvals]; exact hX
+  | .hlt, _, _, _, _, _, _, _, _, _, _, hsrc => False.elim hsrc
+  | .group blocks k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    let c' := blocks.foldl (fun acc (lid, ps, _) => acc.pushLbl lid (ps.map (·.ty))) c
+    cases hblks : lBlocksToTBlocks c' rs blocks with
+    | error err => simp [c', hblks, Bind.bind, Except.bind] at hflat
+    | ok tbs =>
+      cases hk : lExprToTFlat c' rs k with
+      | error err => simp [c', hblks, hk, Bind.bind, Except.bind] at hflat
+      | ok tk =>
+        simp only [c', hblks, hk, Bind.bind, Except.bind, Pure.pure,
+          Except.pure, Except.ok.injEq] at hflat
+        subst hflat
+        dsimp only [denote, wpRo]
+        intro Js hT
+        have hv' : VOk c' ρ vs := hv.pushLbls blocks
+        have hj' : JOk c' (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) (pushTup Js ls) :=
+          hj.pushLbls blocks Js
+        have hcl : LExpr.closedRo ro Γ Q X blocks ρ
+            (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) Js :=
+          lBlocksToTBlocks_soundRo ro Γ Q X blocks c' tbs hblks ρ
+            (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) vs (pushTup Js ls) hv' hj' Js hT
+        exact lExprToTFlat_soundRo ro Γ Q X k c' tk hk ρ
+          (J.bind (lBlockIds blocks) (lBlockSig blocks) Js) vs (pushTup Js ls) hv' hj' m
+          (hsrc Js hcl)
+  | .callTable tbl as bs idx args binders k, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
+    dsimp only [lExprToTFlat] at hflat
+    cases hidx : toFlatArg c i32 idx with
+    | error err => simp [hidx, Bind.bind, Except.bind] at hflat
+    | ok fidx =>
+      cases hargs : toFlatArgs c as args with
+      | error err => simp [hidx, hargs, Bind.bind, Except.bind] at hflat
+      | ok fargs =>
+        cases hk : lExprToTFlat (c.pushVars binders) rs k with
+        | error err => simp [hidx, hargs, hk, Bind.bind, Except.bind] at hflat
+        | ok tk =>
+          simp only [hidx, hargs, hk, Bind.bind, Except.bind, Pure.pure,
+            Except.pure, Except.ok.injEq] at hflat
+          subst hflat
+          rcases hsrc with ⟨hbs, iv, xs, hevIdx, heval, f, hget, P, E, hΓ, hP, hE⟩
+          obtain ⟨idx', hdi, hvi⟩ := toFlatArg_sound hv hidx hevIdx
+          obtain ⟨args', hda, hvals⟩ := toFlatArgs_sound hv hargs heval
+          dsimp only [denote]; rw [hdi, hda]; dsimp only [wpRo]; rw [hvi, hvals]
+          refine ⟨f, hget, P, E, hΓ, fun r m' hr => ?_, hE⟩
+          exact lExprToTFlat_soundRo ro Γ Q X k (c.pushVars binders) tk hk
+            (ρ.bind binders bs r) J (pushTup r vs) ls
+            (VOk.pushVars binders bs r c ρ vs hbs hv) (hj.pushVars binders) m' (hP r m' hr)
+
+/-- SLRO soundness of `lBlocksToTBlocks` for a group's block list. -/
+theorem lBlocksToTBlocks_soundRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+    ∀ (blks : List (Nat × List LVar × LExpr)) (c : LFlatCtx)
+      (tbs : TBlocks rs (lBlockSig blks)),
+      lBlocksToTBlocks c rs blks = .ok tbs →
+      ∀ (ρ : VEnv) (J : JEnv) (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)),
+        VOk c ρ vs → JOk c J ls →
+        ∀ (Js : Tup Cont (lBlockSig blks)),
+          ClosedRo ro Γ Q X (denoteB Val Cont tbs vs ls) Js →
+          LExpr.closedRo ro Γ Q X blks ρ J Js
+  | [], _, .nil, _, _, _, _, _, _, _, _, _ => trivial
+  | (_, ps, b) :: rest, c, .cons tb tbs, htbs, ρ, J, vs, ls, hv, hj, (_, Js), hT => by
+    dsimp only [lBlocksToTBlocks] at htbs
+    cases hb : lExprToTFlat (c.pushVars ps) rs b with
+    | error err => simp [hb, Bind.bind, Except.bind] at htbs
+    | ok tb' =>
+      cases hrest : lBlocksToTBlocks c rs rest with
+      | error err => simp [hb, hrest, Bind.bind, Except.bind] at htbs
+      | ok tbs' =>
+        simp only [hb, hrest, Bind.bind, Except.bind, Pure.pure,
+          Except.pure, Except.ok.injEq] at htbs
+        cases htbs
+        dsimp only [denoteB, ClosedRo] at hT
+        dsimp only [LExpr.closedRo]
+        refine ⟨fun xs m hwp => hT.1 xs m ?_, ?_⟩
+        · exact lExprToTFlat_soundRo ro Γ Q X b (c.pushVars ps) tb hb
+            (ρ.bind ps (ps.map (·.ty)) xs) J (pushTup xs vs) ls
+            (VOk.pushVars ps (ps.map (·.ty)) xs c ρ vs rfl hv) (hj.pushVars ps) m hwp
+        · exact lBlocksToTBlocks_soundRo ro Γ Q X rest c tbs hrest ρ J vs ls hv hj Js hT.2
+end
+
+/-- Closed-function SLRO soundness corollary for `denoteFunc`. -/
+theorem lExprToTFlat_func_soundRo {ps : List LVar} {rs : List Ty} {body : LExpr} {tf : TFlat rs}
+    (h : lExprToTFlat (({} : LFlatCtx).pushVars ps) rs body = .ok tf)
+    (ro : RoState) (Γ : Env) (xs : Tup Val (ps.map (·.ty))) (m : Mem 64)
+    (Q : Post rs) (X : XPost)
+    (hwp : LExpr.wpRo ro Γ Q X body (VEnv.empty.bind ps (ps.map (·.ty)) xs) JEnv.empty m) :
+    Func.wpRo ro Γ (denoteFunc (as := ps.map (·.ty)) tf) xs m Q X :=
+  lExprToTFlat_soundRo ro Γ Q X body (({} : LFlatCtx).pushVars ps) tf h
+    (VEnv.empty.bind ps (ps.map (·.ty)) xs) JEnv.empty (pushTup xs []) []
+    (VOk.pushVars ps (ps.map (·.ty)) xs {} VEnv.empty [] rfl VOk.empty)
+    (JOk.empty.pushVars ps) m hwp
 
 end LeanQbe.T.Frontend.C0
