@@ -128,7 +128,7 @@ static inline f64 bwen_grp_weight(const BwenProb *prob, u64 g) {
 }
 
 /* Compute exact BWN1 wire payload byte length (0 on invalid/overflowing dims) */
-static inline u64 bwen_prob_bytes_size(u64 n, u64 p, u64 n_groups) {
+BWEN_FN u64 bwen_prob_bytes_size(u64 n, u64 p, u64 n_groups) {
   if (n == 0ULL || p == 0ULL || n > BWEN_MAX_DIM || p > BWEN_MAX_DIM) {
     return 0ULL;
   }
@@ -149,7 +149,7 @@ static inline u64 bwen_prob_bytes_size(u64 n, u64 p, u64 n_groups) {
 }
 
 /* Validate problem dimensions, finiteness, bounds, and group partition */
-static inline bool bwen_validate_prob(const BwenProb *prob) {
+BWEN_FN bool bwen_validate_prob(const BwenProb *prob) {
   if (prob == NULL) { return false; }
   u64 n = prob->n;
   u64 p = prob->p;
@@ -217,7 +217,7 @@ static inline bool bwen_validate_prob(const BwenProb *prob) {
  * where 0 <= a <= b <= +Inf, rho_j >= 0, and bar_c >= c.
  * Returns +Inf on dual infeasibility (rho_j == 0, b == +Inf, bar_c > 0).
  */
-static inline f64 bwen_half_conj_hi(f64 bar_c, f64 rho_j, f64 a, f64 b) {
+BWEN_FN f64 bwen_half_conj_hi(f64 bar_c, f64 rho_j, f64 a, f64 b) {
   if (!iv_is_finite(bar_c) || !iv_is_finite(rho_j) ||
       !iv_is_finite(a) || iv_is_nan(b) || !(a >= 0.0) || !(a <= b)) {
     return iv_pinf();
@@ -267,7 +267,7 @@ static inline f64 bwen_half_conj_hi(f64 bar_c, f64 rho_j, f64 a, f64 b) {
  * Rigorous upper bound on per-coordinate BWEN conjugate omega_j^*(v_j)
  * for any v_j in [v_lo, v_hi]. Returns +Inf if dual infeasible.
  */
-static inline f64 bwen_coord_conj_hi_p(const BwenProb *prob, u64 j,
+BWEN_FN f64 bwen_coord_conj_hi_p(const BwenProb *prob, u64 j,
                                        f64 v_lo, f64 v_hi) {
   if (!iv_is_finite(v_lo) || !iv_is_finite(v_hi)) { return iv_pinf(); }
   f64 lp = prob->lam_pos[j];
@@ -301,7 +301,7 @@ static inline f64 bwen_coord_conj_hi_p(const BwenProb *prob, u64 j,
 }
 
 /* Check whether group g has zero ridge and unbounded box (pure group form) */
-static inline bool bwen_group_is_pure(const BwenProb *prob, u64 g0, u64 g1) {
+BWEN_FN bool bwen_group_is_pure(const BwenProb *prob, u64 g0, u64 g1) {
   u64 j = g0;
   while (j < g1) {
     if (prob->rho[j] != 0.0 || iv_is_finite(prob->lo[j]) ||
@@ -318,7 +318,7 @@ static inline bool bwen_group_is_pure(const BwenProb *prob, u64 g0, u64 g1) {
  * work_2n must have space for at least 2 * n f64s; on return work_2n[0..n-1]
  * holds the RN-even residual r_hat = y - X * beta.
  */
-static inline bool bwen_primal_upper(const BwenProb *prob, const f64 *beta,
+BWEN_FN bool bwen_primal_upper(const BwenProb *prob, const f64 *beta,
                                      f64 *work_2n, BwenCertOut *out) {
   u64 n = prob->n;
   u64 p = prob->p;
@@ -468,7 +468,7 @@ static inline bool bwen_primal_upper(const BwenProb *prob, const f64 *beta,
  * Rigorous upper bound on block conjugate Omega_g^*(X_g^T theta) for group g.
  * Returns +Inf on dual infeasibility or non-finite intermediate.
  */
-static inline f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
+BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
                                      const f64 *beta, const f64 *theta,
                                      BwenCertOut *out) {
   u64 n = prob->n;
@@ -685,7 +685,7 @@ static inline f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
  * Verify strict dual feasibility of theta and compute certified lower bound
  * D_lo <= D(theta) = <y, theta> - 0.5*||theta||_2^2 - sum_g Omega_g^*(X_g^T theta).
  */
-static inline bool bwen_dual_lower(const BwenProb *prob, const f64 *beta,
+BWEN_FN bool bwen_dual_lower(const BwenProb *prob, const f64 *beta,
                                    const f64 *theta, BwenCertOut *out) {
   u64 n = prob->n;
   u64 i = 0ULL;
@@ -752,7 +752,7 @@ static inline bool bwen_dual_lower(const BwenProb *prob, const f64 *beta,
  * such that alpha * theta is strictly dual feasible across all blocks.
  * Uses 55-step bisection on Sparse-Group LASSO blocks for near-exact alpha.
  */
-static inline f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
+BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
                                         const f64 *theta, f64 cur_alpha,
                                         BwenCertOut *out) {
   u64 n = prob->n;
@@ -844,7 +844,7 @@ static inline f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
  * using outward-rounded rescaling (plus Kaczmarz half-space projection for
  * unbounded zero-lambda NNLS-style coordinates).
  */
-static inline bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
+BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
                                               const f64 *r, f64 *theta_out,
                                               BwenCertOut *out) {
   u64 n = prob->n;
@@ -1061,7 +1061,7 @@ static inline bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *b
   return bwen_dual_lower(prob, beta, theta_out, out);
 }
 
-static inline bool bwen_rescale_dual(const BwenProb *prob, const f64 *r,
+BWEN_FN bool bwen_rescale_dual(const BwenProb *prob, const f64 *r,
                                      f64 *theta_out, BwenCertOut *out) {
   return bwen_rescale_dual_for_beta(prob, NULL, r, theta_out, out);
 }
@@ -1070,7 +1070,7 @@ static inline bool bwen_rescale_dual(const BwenProb *prob, const f64 *r,
  * Fast-path checker assuming prob has ALREADY passed bwen_validate_prob(prob).
  * Public bwen_check_cert always validates prob from scratch.
  */
-static inline bool bwen_check_cert_validated(const BwenProb *prob,
+BWEN_FN bool bwen_check_cert_validated(const BwenProb *prob,
                                              const f64 *beta, const f64 *theta,
                                              f64 tol, f64 *work_2n,
                                              BwenCertOut *out) {
@@ -1122,7 +1122,7 @@ static inline bool bwen_check_cert_validated(const BwenProb *prob,
  *   - Returns true iff gap_hi <= tol (strictly finite and non-negative).
  * Note: work_2n must hold >= 2 * n f64s.
  */
-static inline bool bwen_check_cert(const BwenProb *prob, const f64 *beta,
+BWEN_FN bool bwen_check_cert(const BwenProb *prob, const f64 *beta,
                                    const f64 *theta, f64 tol,
                                    f64 *work_2n, BwenCertOut *out) {
   out->screened_count = 0ULL;
@@ -1148,7 +1148,7 @@ static inline bool bwen_check_cert(const BwenProb *prob, const f64 *beta,
  *     BWEN_SCREEN_HI   (3): certified beta*_j = hi[j]
  *   Returns total count of screened coordinates across [0..p-1].
  */
-static inline u64 bwen_cert_screen(const BwenProb *prob, const f64 *theta,
+BWEN_FN u64 bwen_cert_screen(const BwenProb *prob, const f64 *theta,
                                    const f64 *col_norm_hi, u8 *screen_out,
                                    BwenCertOut *out) {
   u64 n = prob->n;
@@ -1317,7 +1317,7 @@ static inline u64 bwen_cert_screen(const BwenProb *prob, const f64 *theta,
 }
 
 /* Parse BWN1 flat byte buffer into BwenProb (zero copy, bounds-checked) */
-static inline bool bwen_parse_prob_bytes(const u8 *buf, u64 blen,
+BWEN_FN bool bwen_parse_prob_bytes(const u8 *buf, u64 blen,
                                          BwenProb *prob_out) {
   if (buf == NULL || prob_out == NULL || blen < BWEN_WIRE_HDR_BYTES) {
     return false;
@@ -1372,7 +1372,7 @@ static inline bool bwen_parse_prob_bytes(const u8 *buf, u64 blen,
 }
 
 /* Minimum work bytes needed by bwen_check_bytes for (n, p) */
-static inline u64 bwen_check_work_bytes(u64 n) {
+BWEN_FN u64 bwen_check_work_bytes(u64 n) {
   u64 sz = BWEN_OUT_HDR_BYTES;
   sz = sz + bwen_align8((u64)sizeof(BwenProb));
   sz = sz + bwen_align8((u64)sizeof(BwenCertOut));
@@ -1392,7 +1392,7 @@ static inline u64 bwen_check_work_bytes(u64 n) {
  *     [32] err_code, [40] screened_count, [48] n, [56] p
  *   Returns 1ULL iff certified gap_hi <= tol, else 0ULL.
  */
-static inline u64 bwen_check_bytes(const u8 *prob_buf, u64 plen,
+BWEN_FN u64 bwen_check_bytes(const u8 *prob_buf, u64 plen,
                                    const u8 *cert_buf, u64 clen,
                                    u8 *work, u64 wlen) {
   if (work == NULL || wlen < BWEN_OUT_HDR_BYTES || (((u64)work | wlen) & 7ULL) != 0ULL) {

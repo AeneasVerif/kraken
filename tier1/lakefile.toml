@@ -220,6 +220,19 @@ name = "field_bench"
 srcDir = "Bench/GrindCheckers/field"
 root = "FieldBench"
 
+# Verified NumOpt (BWEN / Elitist / Group-SGL) W^X JIT vs g++ -O3 vs InterpVM benchmark driver.
+[[lean_lib]]
+name = "NumOptBenchCases"
+roots = ["Bench.NumOpt.Cases"]
+
+[[lean_exe]]
+name = "numopt_bench"
+root = "Bench.NumOpt.NumOptBench"
+
+[[lean_exe]]
+name = "numopt_live_bench"
+root = "Bench.NumOpt.NumOptLiveBench"
+
 # Baochip-1x Tier-1 JIT-attested SHA-256, 12-wrapper audit, Layer-4 composition & CEC suite.
 [[lean_lib]]
 name = "Bao1xNetlistCore"

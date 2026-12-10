@@ -14,6 +14,12 @@
 
 #include "c0.h"
 
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
+#define BWEN_FN static
+#else
+#define BWEN_FN static inline
+#endif
+
 #if !defined(LEANQBE_C0) && !defined(__LEANQBE_C0__)
 static inline f64 iv_host_f64_abs(f64 x) {
   return c0_bits_to_f64(c0_f64_to_bits(x) & 0x7FFFFFFFFFFFFFFFULL);
@@ -113,7 +119,7 @@ static inline f64 iv_clamp(f64 x, f64 lo, f64 hi) {
  *   - f64_next_dn(x): largest  binary64 < x (-Inf -> -Inf, +Inf -> +MAX_FINITE,
  *     +-0.0 -> -eta, +eta -> +0.0, -MAX_FINITE -> -Inf, NaN -> qNaN).
  */
-static inline f64 f64_next_up(f64 x) {
+BWEN_FN f64 f64_next_up(f64 x) {
   u64 u = c0_f64_to_bits(x);
   u64 mag = u & IV64_ABS_MASK;
   if (mag > IV64_EXP_MASK) {
@@ -135,7 +141,7 @@ static inline f64 f64_next_up(f64 x) {
   return c0_bits_to_f64(u + 1ULL);
 }
 
-static inline f64 f64_next_dn(f64 x) {
+BWEN_FN f64 f64_next_dn(f64 x) {
   u64 u = c0_f64_to_bits(x);
   u64 mag = u & IV64_ABS_MASK;
   if (mag > IV64_EXP_MASK) {
@@ -158,59 +164,59 @@ static inline f64 f64_next_dn(f64 x) {
  * Sound for every finite real result z (normal, subnormal, power-of-2, or
  * overflow): f64_next_dn(RN(z)) <= z <= f64_next_up(RN(z)).
  */
-static inline f64 f64_add_lo(f64 a, f64 b) {
+BWEN_FN f64 f64_add_lo(f64 a, f64 b) {
   if (!iv_is_finite(a) || !iv_is_finite(b)) { return iv_qnan(); }
   if (b == 0.0) { return a; }
   if (a == 0.0) { return b; }
   return f64_next_dn(a + b);
 }
 
-static inline f64 f64_add_hi(f64 a, f64 b) {
+BWEN_FN f64 f64_add_hi(f64 a, f64 b) {
   if (!iv_is_finite(a) || !iv_is_finite(b)) { return iv_qnan(); }
   if (b == 0.0) { return a; }
   if (a == 0.0) { return b; }
   return f64_next_up(a + b);
 }
 
-static inline f64 f64_sub_lo(f64 a, f64 b) {
+BWEN_FN f64 f64_sub_lo(f64 a, f64 b) {
   if (!iv_is_finite(a) || !iv_is_finite(b)) { return iv_qnan(); }
   if (b == 0.0) { return a; }
   if (a == 0.0) { return -b; }
   return f64_next_dn(a - b);
 }
 
-static inline f64 f64_sub_hi(f64 a, f64 b) {
+BWEN_FN f64 f64_sub_hi(f64 a, f64 b) {
   if (!iv_is_finite(a) || !iv_is_finite(b)) { return iv_qnan(); }
   if (b == 0.0) { return a; }
   if (a == 0.0) { return -b; }
   return f64_next_up(a - b);
 }
 
-static inline f64 f64_mul_lo(f64 a, f64 b) {
+BWEN_FN f64 f64_mul_lo(f64 a, f64 b) {
   if (!iv_is_finite(a) || !iv_is_finite(b)) { return iv_qnan(); }
   if (a == 0.0 || b == 0.0) { return 0.0; }
   return f64_next_dn(a * b);
 }
 
-static inline f64 f64_mul_hi(f64 a, f64 b) {
+BWEN_FN f64 f64_mul_hi(f64 a, f64 b) {
   if (!iv_is_finite(a) || !iv_is_finite(b)) { return iv_qnan(); }
   if (a == 0.0 || b == 0.0) { return 0.0; }
   return f64_next_up(a * b);
 }
 
-static inline f64 f64_div_lo(f64 a, f64 b) {
+BWEN_FN f64 f64_div_lo(f64 a, f64 b) {
   if (!iv_is_finite(a) || !iv_is_finite(b) || b == 0.0) { return iv_qnan(); }
   if (a == 0.0) { return 0.0; }
   return f64_next_dn(a / b);
 }
 
-static inline f64 f64_div_hi(f64 a, f64 b) {
+BWEN_FN f64 f64_div_hi(f64 a, f64 b) {
   if (!iv_is_finite(a) || !iv_is_finite(b) || b == 0.0) { return iv_qnan(); }
   if (a == 0.0) { return 0.0; }
   return f64_next_up(a / b);
 }
 
-static inline f64 f64_sqrt_lo(f64 x) {
+BWEN_FN f64 f64_sqrt_lo(f64 x) {
   if (!iv_is_finite(x) || x < 0.0) { return iv_qnan(); }
   if (x == 0.0) { return 0.0; }
   f64 r = c0_f64_sqrt(x);
@@ -218,7 +224,7 @@ static inline f64 f64_sqrt_lo(f64 x) {
   return (lo < 0.0) ? 0.0 : lo;
 }
 
-static inline f64 f64_sqrt_hi(f64 x) {
+BWEN_FN f64 f64_sqrt_hi(f64 x) {
   if (!iv_is_finite(x) || x < 0.0) { return iv_qnan(); }
   if (x == 0.0) { return 0.0; }
   return f64_next_up(c0_f64_sqrt(x));
@@ -234,7 +240,7 @@ static inline f64 f64_sqrt_hi(f64 x) {
  *   Fails closed (*lo_out = -Inf, *hi_out = +Inf, returns false) if n*u >= 0.25
  *   or any input/intermediate overflows or is non-finite.
  */
-static inline bool iv_dot_f64(const f64 *a, const f64 *b, u64 n,
+BWEN_FN bool iv_dot_f64(const f64 *a, const f64 *b, u64 n,
                               f64 *lo_out, f64 *hi_out) {
   if (n == 0ULL) {
     *lo_out = 0.0;
@@ -335,7 +341,7 @@ static inline bool iv_dot_f64(const f64 *a, const f64 *b, u64 n,
   return true;
 }
 
-static inline bool iv_norm2_sq_f64(const f64 *a, u64 n,
+BWEN_FN bool iv_norm2_sq_f64(const f64 *a, u64 n,
                                    f64 *lo_out, f64 *hi_out) {
   if (!iv_dot_f64(a, a, n, lo_out, hi_out)) {
     return false;
