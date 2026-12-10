@@ -156,7 +156,10 @@ def toTreeExpr {rs : List Ty} :
     let (tk, r) := toTreeExpr (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1)
       (recordTypes (levelTypes nv bs) tys)
     (.call [] ip nv g as bs args tk, r)
-  | .callTable _ _ _ _, nv, nl, ip, tys => (.stop ip, nv, nl, ip + 1, tys)
+  | .callTable tbl (as := as) (bs := bs) idx args k, nv, nl, ip, tys =>
+    let (tk, r) := toTreeExpr (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1)
+      (recordTypes (levelTypes nv bs) tys)
+    (.call [] ip nv tbl.name (i32 :: as) bs (idx, args) tk, r)
   | .jnz (.imm b) t e, nv, nl, ip, tys =>
     let (tk, r) := if b then toTreeExpr t nv nl (ip + 1) tys else toTreeExpr e nv nl (ip + 1) tys
     (.skip [] ip tk, r)

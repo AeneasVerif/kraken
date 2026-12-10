@@ -98,111 +98,146 @@ extension, pair splitting, or elimination (`copy` / self-cast / `bswap i8` / boo
   | _, _, .declassify t => isDirectScalarTy lt t
 
 mutual
-/-- Structural `O(N)` check guaranteeing `Func.legal lt` acts as the identity on `tf`. -/
-@[expose] def TFlat.isLegalDirect (lt : LegalTarget) {rs : List Ty} : TFlat rs → Bool
-  | .let_ op k => isDirectLegalOp lt op.code && k.isLegalDirect lt
-  | .load t _ k => lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt
+/-- Structural `O(N)` check guaranteeing `Func.legal lt ... allowTables` acts as the identity on
+`tf`. -/
+@[expose] def TFlat.isLegalDirect (lt : LegalTarget) {rs : List Ty} (tf : TFlat rs)
+    (allowTables : Bool := false) : Bool :=
+  match tf with
+  | .let_ op k => isDirectLegalOp lt op.code && k.isLegalDirect lt allowTables
+  | .load t _ k => lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables
   | .store (t := t) _ _ k =>
-    lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt
+    lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables
   | .call _ (as := as) bs _ k =>
-    as.all (isDirectScalarTy lt) && bs.all (isDirectScalarTy lt) && k.isLegalDirect lt
-  | .callTable _ _ _ _ _ => false
-  | .jnz _ t e => t.isLegalDirect lt && e.isLegalDirect lt
+    as.all (isDirectScalarTy lt) && bs.all (isDirectScalarTy lt) && k.isLegalDirect lt allowTables
+  | .callTable _ (as := as) bs _ _ k =>
+    allowTables && lt.widenWidth 32 == 32 && as.all (isDirectScalarTy lt) &&
+      bs.all (isDirectScalarTy lt) && k.isLegalDirect lt allowTables
+  | .jnz _ t e => t.isLegalDirect lt allowTables && e.isLegalDirect lt allowTables
   | .jump (ts := ts) _ _ => ts.all (isDirectScalarTy lt)
   | .ret _ => rs.all (isDirectScalarTy lt)
   | .exit _ (as := as) _ => as.all (isDirectScalarTy lt)
   | .hlt => true
   | .group (sig := sig) bodies k =>
-    sig.all (·.all (isDirectScalarTy lt)) && bodies.isLegalDirect lt && k.isLegalDirect lt
+    sig.all (·.all (isDirectScalarTy lt)) && bodies.isLegalDirect lt allowTables &&
+      k.isLegalDirect lt allowTables
 
 /-- Block-list companion of `TFlat.isLegalDirect`. -/
-@[expose] def TBlocks.isLegalDirect (lt : LegalTarget) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons (ts := ts) b bs =>
-    ts.all (isDirectScalarTy lt) && b.isLegalDirect lt && bs.isLegalDirect lt
+@[expose] def TBlocks.isLegalDirect (lt : LegalTarget) {rs : List Ty} {sig : List (List Ty)}
+    (tb : TBlocks rs sig) (allowTables : Bool := false) : Bool :=
+  match tb with
+  | .nil => true
+  | .cons (ts := ts) b bs =>
+    ts.all (isDirectScalarTy lt) && b.isLegalDirect lt allowTables &&
+      bs.isLegalDirect lt allowTables
 end
 
 mutual
 /-- Direct `TFlat` legalization traversal into `Expr K KL (lt.legalSig rs)`, avoiding intermediate
 source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denoteFunc` closures. -/
-@[expose] def legalTFlatExpr (lt : LegalTarget) {rs : List Ty} :
-    TFlat rs → List ((t : Ty) × LVar lt K t) → List ((ts : List Ty) × LLab lt KL ts) →
-    Expr K KL (lt.legalSig rs)
-  | .let_ op k, vs, ls =>
+@[expose] def legalTFlatExpr (lt : LegalTarget) {rs : List Ty} (tf : TFlat rs)
+    (vs : List ((t : Ty) × LVar lt K t)) (ls : List ((ts : List Ty) × LLab lt KL ts))
+    (allowTables : Bool := false) : Expr K KL (lt.legalSig rs) :=
+  match tf with
+  | .let_ op k =>
     match denoteArgs vs op.args with
-    | some args' => legalOp lt ⟨op.code, args'⟩ fun res => legalTFlatExpr lt k (pushTup res vs) ls
+    | some args' =>
+      legalOp lt ⟨op.code, args'⟩ fun res => legalTFlatExpr lt k (pushTup res vs) ls allowTables
     | none => .hlt
-  | .load t a k, vs, ls =>
+  | .load t a k =>
     match denoteArg vs a with
     | some a' =>
       if h64 : lt.widenWidth 64 = 64 then
         legalLoad lt t (castArgBits h64 (legalArg lt a').1) fun res =>
-          legalTFlatExpr lt k (⟨t, res⟩ :: vs) ls
+          legalTFlatExpr lt k (⟨t, res⟩ :: vs) ls allowTables
       else .hlt
     | none => .hlt
-  | .store (t := t) v a k, vs, ls =>
+  | .store (t := t) v a k =>
     match denoteArg vs v, denoteArg vs a with
     | some v', some a' =>
       if h64 : lt.widenWidth 64 = 64 then
         legalStore lt t (legalArg lt v') (castArgBits h64 (legalArg lt a').1)
-          (legalTFlatExpr lt k vs ls)
+          (legalTFlatExpr lt k vs ls allowTables)
       else .hlt
     | _, _ => .hlt
-  | .call f (as := as) bs args k, vs, ls =>
+  | .call f (as := as) bs args k =>
     match denoteArgs vs args with
     | some args' =>
       .call f (as := lt.legalSig as) (bs := lt.legalSig bs) (joinArgs lt args') fun res =>
-        legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls
+        legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables
     | none => .hlt
-  | .callTable _ _ _ _ _, _, _ => .hlt
-  | .jnz c t e, vs, ls =>
+  | .callTable tbl (as := as) bs idx args k =>
+    match denoteArg vs idx, denoteArgs vs args with
+    | some idx', some args' =>
+      if allowTables then
+        if h32 : lt.widenWidth 32 = 32 then
+          .callTable tbl (as := lt.legalSig as) (bs := lt.legalSig bs)
+            (castArgBits h32 (legalArg lt idx').1) (joinArgs lt args') fun res =>
+              legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables
+        else .hlt
+      else .hlt
+    | _, _ => .hlt
+  | .jnz c t e =>
     match denoteArg vs c with
-    | some c' => .jnz (legalArg lt c').1 (legalTFlatExpr lt t vs ls) (legalTFlatExpr lt e vs ls)
+    | some c' =>
+      .jnz (legalArg lt c').1 (legalTFlatExpr lt t vs ls allowTables)
+        (legalTFlatExpr lt e vs ls allowTables)
     | none => .hlt
-  | .jump (ts := ts) j args, vs, ls =>
+  | .jump (ts := ts) j args =>
     match lookupL ls ts j, denoteArgs vs args with
     | some j', some args' => .jump j' (joinArgs lt args')
     | _, _ => .hlt
-  | .ret vs', vs, _ =>
+  | .ret vs' =>
     match denoteArgs vs vs' with
     | some vs'' => .ret (joinArgs lt vs'')
     | none => .hlt
-  | .exit f (as := as) args, vs, _ =>
+  | .exit f (as := as) args =>
     match denoteArgs vs args with
     | some args' => .exit f (as := lt.legalSig as) (joinArgs lt args')
     | none => .hlt
-  | .hlt, _, _ => .hlt
-  | .group (sig := sig) bodies k, vs, ls =>
+  | .hlt => .hlt
+  | .group (sig := sig) bodies k =>
     .group (sig := sig.map lt.legalSig)
-      (fun Js => legalTFlatBlocks lt bodies vs (pushTup (tupLiftMap lt.legalSig KL Js) ls))
-      (fun Js => legalTFlatExpr lt k vs (pushTup (tupLiftMap lt.legalSig KL Js) ls))
+      (fun Js =>
+        legalTFlatBlocks lt bodies vs (pushTup (tupLiftMap lt.legalSig KL Js) ls) allowTables)
+      (fun Js =>
+        legalTFlatExpr lt k vs (pushTup (tupLiftMap lt.legalSig KL Js) ls) allowTables)
 
 /-- Block-list companion of `legalTFlatExpr`. -/
-@[expose] def legalTFlatBlocks (lt : LegalTarget) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → List ((t : Ty) × LVar lt K t) →
-    List ((ts : List Ty) × LLab lt KL ts) → Blocks K KL (lt.legalSig rs) (sig.map lt.legalSig)
-  | _, .nil, _, _ => .nil
-  | _, .cons (ts := ts) b bs, vs, ls =>
-    .cons (fun xs => legalTFlatExpr lt b (pushTup (splitParams lt ts xs) vs) ls)
-      (legalTFlatBlocks lt bs vs ls)
+@[expose] def legalTFlatBlocks (lt : LegalTarget) {rs : List Ty} {sig : List (List Ty)}
+    (tb : TBlocks rs sig) (vs : List ((t : Ty) × LVar lt K t))
+    (ls : List ((ts : List Ty) × LLab lt KL ts)) (allowTables : Bool := false) :
+    Blocks K KL (lt.legalSig rs) (sig.map lt.legalSig) :=
+  match tb with
+  | .nil => .nil
+  | .cons (ts := ts) b bs =>
+    .cons (fun xs => legalTFlatExpr lt b (pushTup (splitParams lt ts xs) vs) ls allowTables)
+      (legalTFlatBlocks lt bs vs ls allowTables)
 end
 
 /-- Direct `TFlat` legalization for arbitrary `TFlat` bodies (`0` `denoteFunc` closures, `0`
 intermediate source `Expr` allocation). -/
-@[expose] def legalFlatGeneral (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs) :
-    TFlat (lt.legalSig rs) :=
+@[expose] def legalFlatGeneral (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
+    (allowTables : Bool := false) : TFlat (lt.legalSig rs) :=
   let as' := lt.legalSig as
-  toTFlat (legalTFlatExpr lt tf (pushTup (splitParams lt as (Tup.levels as' 0)) []) [])
+  toTFlat (legalTFlatExpr lt tf (pushTup (splitParams lt as (Tup.levels as' 0)) []) [] allowTables)
     as'.length 0
+
+/-- Table-aware target-neutral `TFlat` legalization with an `O(N)` scalar identity fast-path and
+direct `TFlat` traversal fallback `legalFlatGeneral ... true`. -/
+@[expose] def legalFlatTables (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs) :
+    TFlat (lt.legalSig rs) :=
+  match listTyDecEq (lt.legalSig as) as, listTyDecEq (lt.legalSig rs) rs,
+        tf.isLegalDirect lt true with
+  | isTrue _, isTrue hrs, true => cast (congrArg TFlat hrs.symm) tf
+  | _, _, _ => legalFlatGeneral lt (as := as) tf true
 
 /-- Target-neutral `TFlat` legalization with an `O(N)` scalar identity fast-path and direct
 `TFlat` traversal fallback `legalFlatGeneral`. -/
 @[expose] def legalFlat (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs) :
     TFlat (lt.legalSig rs) :=
   match listTyDecEq (lt.legalSig as) as, listTyDecEq (lt.legalSig rs) rs,
-        tf.isLegalDirect lt with
+        tf.isLegalDirect lt false with
   | isTrue _, isTrue hrs, true => cast (congrArg TFlat hrs.symm) tf
-  | _, _, _ => legalFlatGeneral lt (as := as) tf
+  | _, _, _ => legalFlatGeneral lt (as := as) tf false
 
 end LeanQbe.T

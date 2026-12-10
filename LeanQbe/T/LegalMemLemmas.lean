@@ -17,115 +17,180 @@ section LegalWp
 
 /-! ### Source support reification, `legalExpr_wp`, `Func.legal_wp`, `Func.legal_spec` -/
 
-private inductive ExprSupports (target : LegalTarget) : {rs : List Ty} → Expr Val Cont rs → Prop
+private inductive ExprSupports (target : LegalTarget) (allowTables : Bool) :
+    {rs : List Ty} → Expr Val Cont rs → Prop
   | let_ {rs ts : List Ty} (op : Op Val ts) (k : Tup Val ts → Expr Val Cont rs) :
     target.supportsOpCode op.code = true →
-    (∀ xs, ExprSupports target (k xs)) →
-    ExprSupports target (.let_ op k)
+    (∀ xs, ExprSupports target allowTables (k xs)) →
+    ExprSupports target allowTables (.let_ op k)
   | load {rs : List Ty} (t : Ty) (a : Arg Val i64) (k : Val t → Expr Val Cont rs) :
     target.supportsTy t = true → t.bytes ≤ 2 ^ 64 →
-    (∀ v, ExprSupports target (k v)) →
-    ExprSupports target (.load t a k)
+    (∀ v, ExprSupports target allowTables (k v)) →
+    ExprSupports target allowTables (.load t a k)
   | store {rs : List Ty} {t : Ty} (v : Arg Val t) (a : Arg Val i64) (k : Expr Val Cont rs) :
     target.supportsTy t = true → t.bytes ≤ 2 ^ 64 →
-    ExprSupports target k →
-    ExprSupports target (.store v a k)
+    ExprSupports target allowTables k →
+    ExprSupports target allowTables (.store v a k)
   | call {rs as bs : List Ty} (f : Sym) (args : Tup (Arg Val) as)
       (k : Tup Val bs → Expr Val Cont rs) :
     as.all target.supportsTy = true → bs.all target.supportsTy = true →
-    (∀ xs, ExprSupports target (k xs)) →
-    ExprSupports target (.call f args k)
+    (∀ xs, ExprSupports target allowTables (k xs)) →
+    ExprSupports target allowTables (.call f args k)
+  | callTable {rs as bs : List Ty} (tbl : CallTable) (idx : Arg Val i32)
+      (args : Tup (Arg Val) as) (k : Tup Val bs → Expr Val Cont rs) :
+    allowTables = true → 32 ∈ target.bitWidths →
+    as.all target.supportsTy = true → bs.all target.supportsTy = true →
+    (∀ xs, ExprSupports target allowTables (k xs)) →
+    ExprSupports target allowTables (.callTable tbl idx args k)
   | jnz {rs : List Ty} (c : Arg Val .bool) (t e : Expr Val Cont rs) :
-    ExprSupports target t → ExprSupports target e →
-    ExprSupports target (.jnz c t e)
+    ExprSupports target allowTables t → ExprSupports target allowTables e →
+    ExprSupports target allowTables (.jnz c t e)
   | jump {rs ts : List Ty} (j : Cont ts) (args : Tup (Arg Val) ts) :
     ts.all target.supportsTy = true →
-    ExprSupports target (.jump j args)
+    ExprSupports target allowTables (.jump j args)
   | ret {rs : List Ty} (vs : Tup (Arg Val) rs) :
     rs.all target.supportsTy = true →
-    ExprSupports target (.ret vs)
+    ExprSupports target allowTables (.ret vs)
   | exit {rs as : List Ty} (f : Sym) (args : Tup (Arg Val) as) :
     as.all target.supportsTy = true →
-    ExprSupports target (.exit f args)
+    ExprSupports target allowTables (.exit f args)
   | hlt {rs : List Ty} :
-    ExprSupports target (.hlt (rs := rs))
+    ExprSupports target allowTables (.hlt (rs := rs))
   | group {rs : List Ty} {sig : List (List Ty)}
       (bodies : Tup Cont sig → Blocks Val Cont rs sig)
       (k : Tup Cont sig → Expr Val Cont rs) :
     (sig.all (·.all target.supportsTy)) = true →
-    (∀ Js {ts} (i : Member ts sig) xs, ExprSupports target ((bodies Js).get i xs)) →
-    (∀ Js, ExprSupports target (k Js)) →
-    ExprSupports target (.group bodies k)
+    (∀ Js {ts} (i : Member ts sig) xs, ExprSupports target allowTables ((bodies Js).get i xs)) →
+    (∀ Js, ExprSupports target allowTables (k Js)) →
+    ExprSupports target allowTables (.group bodies k)
 
-private theorem exprSupports_of_wf_toTFlat (target : LegalTarget) :
+private theorem toTBlocks_supp_get (target : LegalTarget) (allowTables : Bool) {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (bs : Blocks K KL rs sig) {ts} (i : Member ts sig) (nv nl : Nat),
+      (if allowTables then (toTBlocks bs nv nl).supportsSourceTables target
+       else (toTBlocks bs nv nl).supportsSource target) = true →
+      ts.all target.supportsTy = true ∧
+      (if allowTables then
+          (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).supportsSourceTables target
+       else (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target) =
+        true
+  | _, .cons _ _, _, .here, _, _, h => by
+    cases allowTables <;>
+      simp only [toTBlocks, TBlocks.supportsSource, TBlocks.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at h ⊢ <;>
+      exact ⟨h.1.1, h.1.2⟩
+  | _, .cons _ bs, _, .there i, nv, nl, h => by
+    cases allowTables <;>
+      simp only [toTBlocks, TBlocks.supportsSource, TBlocks.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at h <;>
+      exact toTBlocks_supp_get target _ bs i nv nl (by simpa using h.2)
+
+private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTables : Bool) :
     {rs : List Ty} → {G : Ctx K Val} → {D : Ctx KL Cont} →
     {eK : Expr K KL rs} → {eV : Expr Val Cont rs} →
     Wf G D eK eV →
-    ∀ nv nl, (toTFlat eK nv nl).supportsSource target = true → ExprSupports target eV := by
+    ∀ nv nl,
+      (if allowTables then (toTFlat eK nv nl).supportsSourceTables target
+       else (toTFlat eK nv nl).supportsSource target) = true →
+      ExprSupports target allowTables eV := by
   intro rs G D eK eV hwf
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop hk ih =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    simp only [Bool.and_eq_true] at hs
     rcases hop with ⟨code, _⟩
-    exact ExprSupports.let_ _ k₂ hs.1 fun xs =>
-      ih (Tup.levels ts nv) xs (nv + ts.length) nl hs.2
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
+      exact ExprSupports.let_ _ k₂ hs.1 fun xs =>
+        ih (Tup.levels ts nv) xs (nv + ts.length) nl (by simpa using hs.2)
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
-    exact ExprSupports.load t a₂ k₂ hs.1.1 hs.1.2 fun v => ih nv v (nv + 1) nl hs.2
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
+      exact ExprSupports.load t a₂ k₂ hs.1.1 hs.1.2 fun v =>
+        ih nv v (nv + 1) nl (by simpa using hs.2)
   | @store G D t v₁ v₂ a₁ a₂ k₁ k₂ hv ha hk ih =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
-    exact ExprSupports.store v₂ a₂ k₂ hs.1.1 hs.1.2 (ih nv nl hs.2)
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
+      exact ExprSupports.store v₂ a₂ k₂ hs.1.1 hs.1.2 (ih nv nl (by simpa using hs.2))
   | @call G D f as bs args₁ args₂ k₁ k₂ hargs hk ih =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    simp only [Bool.and_eq_true] at hs
-    exact ExprSupports.call f args₂ k₂ hs.1.1 hs.1.2 fun xs =>
-      ih (Tup.levels bs nv) xs (nv + bs.length) nl hs.2
-  | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ _ _ _ _ =>
-    intro _ _ hs
-    cases hs
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
+      exact ExprSupports.call f args₂ k₂ hs.1.1 hs.1.2 fun xs =>
+        ih (Tup.levels bs nv) xs (nv + bs.length) nl (by simpa using hs.2)
+  | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ _ _ _ ih =>
+    intro nv nl hs
+    cases allowTables with
+    | false => simp [toTFlat, TFlat.supportsSource] at hs
+    | true =>
+      simp only [toTFlat, TFlat.supportsSourceTables, ↓reduceIte, Bool.and_eq_true,
+        decide_eq_true_eq] at hs
+      exact ExprSupports.callTable tbl idx₂ args₂ k₂ rfl hs.1.1.1 hs.1.1.2 hs.1.2 fun xs =>
+        ih (Tup.levels bs nv) xs (nv + bs.length) nl (by simpa using hs.2)
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc ht he iht ihe =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    simp only [Bool.and_eq_true] at hs
-    exact ExprSupports.jnz c₂ t₂ e₂ (iht nv nl hs.1) (ihe nv nl hs.2)
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
+      exact ExprSupports.jnz c₂ t₂ e₂ (iht nv nl (by simpa using hs.1))
+        (ihe nv nl (by simpa using hs.2))
   | @jump G D ts j₁ j₂ args₁ args₂ hj hargs =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    exact ExprSupports.jump (rs := rs) j₂ args₂ hs
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true] at hs <;>
+      exact ExprSupports.jump (rs := rs) j₂ args₂ hs
   | @ret G D vs₁ vs₂ hvs =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    exact ExprSupports.ret vs₂ hs
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true] at hs <;>
+      exact ExprSupports.ret vs₂ hs
   | @exit G D f as args₁ args₂ hargs =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    exact ExprSupports.exit (rs := rs) f args₂ hs
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true] at hs <;>
+      exact ExprSupports.exit (rs := rs) f args₂ hs
   | @hlt G D =>
     intro _ _ _
     exact ExprSupports.hlt
   | @group G D sig b₁ b₂ k₁ k₂ hb hk ihb ihk =>
     intro nv nl hs
-    dsimp only [toTFlat, TFlat.supportsSource] at hs
-    simp only [Bool.and_eq_true] at hs
-    refine ExprSupports.group b₂ k₂ hs.1.1 (fun Js ts i xs => ?_) (fun Js => ?_)
-    · have hget := toTBlocks_get target (b₁ (Tup.levels sig nl)) i nv (nl + sig.length) hs.1.2
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
+      refine ExprSupports.group b₂ k₂ hs.1.1 (fun Js ts i xs => ?_) (fun Js => ?_)
+    · have hget := toTBlocks_supp_get target false (b₁ (Tup.levels sig nl)) i nv (nl + sig.length)
+        (by simpa using hs.1.2)
       exact ihb (Tup.levels sig nl) Js i (Tup.levels ts nv) xs (nv + ts.length) (nl + sig.length)
         hget.2
-    · exact ihk (Tup.levels sig nl) Js nv (nl + sig.length) hs.2
+    · exact ihk (Tup.levels sig nl) Js nv (nl + sig.length) (by simpa using hs.2)
+    · have hget := toTBlocks_supp_get target true (b₁ (Tup.levels sig nl)) i nv (nl + sig.length)
+        (by simpa using hs.1.2)
+      exact ihb (Tup.levels sig nl) Js i (Tup.levels ts nv) xs (nv + ts.length) (nl + sig.length)
+        hget.2
+    · exact ihk (Tup.levels sig nl) Js nv (nl + sig.length) (by simpa using hs.2)
 
-private theorem exprSupports_of_reify (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
-    (hf : f.Wf) (hsupp : f.supportsSource target = true) (xs : Tup Val as) :
-    ExprSupports target (f Val Cont xs) := by
+private theorem exprSupports_of_reify_tables (target : LegalTarget) {as rs : List Ty}
+    (f : Func as rs) (hf : f.Wf) (hsupp : f.supportsSourceTables target = true)
+    (xs : Tup Val as) :
+    ExprSupports target true (f Val Cont xs) := by
+  simp only [Func.supportsSourceTables, Bool.and_eq_true] at hsupp
+  exact exprSupports_of_wf_toTFlat_with target true (hf K Val KL Cont (Tup.levels as 0) xs)
+    as.length 0 (by simpa using hsupp.2)
+
+private theorem exprSupports_of_reify (target : LegalTarget) {as rs : List Ty}
+    (f : Func as rs) (hf : f.Wf) (hsupp : f.supportsSource target = true)
+    (xs : Tup Val as) :
+    ExprSupports target false (f Val Cont xs) := by
   simp only [Func.supportsSource, Bool.and_eq_true] at hsupp
-  exact exprSupports_of_wf_toTFlat target (hf K Val KL Cont (Tup.levels as 0) xs) as.length 0
-    hsupp.2
+  exact exprSupports_of_wf_toTFlat_with target false (hf K Val KL Cont (Tup.levels as 0) xs)
+    as.length 0 (by simpa using hsupp.2)
 
 private theorem cast_legalArg_i64_val (target : LegalTarget) (_hv : target.valid = true)
     {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
@@ -139,17 +204,31 @@ private theorem cast_legalArg_i64_val (target : LegalTarget) (_hv : target.valid
   rw [val_castArgBits, cast_eq_setWidth h64, hfst, BitVec.setWidth_setWidth_of_le _ (by omega),
     BitVec.setWidth_eq]
 
-private theorem legalExpr_wp (target : LegalTarget) (hv : target.valid = true)
+private theorem cast_legalArg_i32_val (target : LegalTarget)
+    {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
+    {a₁ : Arg Val i32} {a₂ : Arg (LVar target Val) i32} (ha : ArgRel G i32 a₁ a₂)
+    (h32 : target.widenWidth 32 = 32) :
+    (castArgBits h32 (legalArg target a₂).fst).val = a₁.val := by
+  have hval := valsTup_legalArg target hG ha
+  dsimp only [encodeVal, LegalTarget.legalTys, valsTup, Tup.map] at hval
+  have hfst : (legalArg target a₂).fst.val = a₁.val.setWidth (target.widenWidth 32) :=
+    congrArg Prod.fst hval
+  rw [val_castArgBits, cast_eq_setWidth h32, hfst, BitVec.setWidth_setWidth_of_le _ (by omega),
+    BitVec.setWidth_eq]
+
+private theorem legalExpr_wp (target : LegalTarget) (allowTables : Bool)
+    (hv : target.valid = true)
     {Γsrc Γtgt : Env} (hEnv : EnvRefines target Γsrc Γtgt)
     {rs : List Ty} :
     ∀ {G : Ctx Val (LVar target Val)} {D : Ctx Cont (LLab target Cont)}
       {e₁ : Expr Val Cont rs} {e₂ : Expr (LVar target Val) (LLab target Cont) rs},
       Wf G D e₁ e₂ →
       CGoodWp target G → DGoodWp target D →
-      ExprSupports target e₁ →
+      ExprSupports target allowTables e₁ →
       ∀ {Q : Post rs} {X : XPost} {m : Mem 64},
         wp Γsrc Q X e₁ m →
-        wp Γtgt (legalPost target Q) (legalXPost target X) (legalExpr target e₂) m := by
+        wp Γtgt (legalPost target Q) (legalXPost target X)
+          (legalExpr target e₂ allowTables) m := by
   intro G D e₁ e₂ hwf
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop hk ih =>
@@ -214,9 +293,29 @@ private theorem legalExpr_wp (target : LegalTarget) (hv : target.valid = true)
         (CGoodWp.pushSplit target hG bs xs) hD (hs_k xs) (hPost xs m' hP)
     · rintro g cs' ys m' ⟨cs, hcs, xs, rfl, hE⟩
       exact ⟨cs, hcs, xs, rfl, hExit g cs xs m' hE⟩
-  | callTable _ _ _ _ _ =>
-    intro _ _ hSupp _ _ _ _
-    cases hSupp
+  | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs hk ih =>
+    intro hG hD hSupp Q X m hwp
+    cases hSupp with | callTable _ _ _ _ hall h32 _ _ hs_k =>
+    subst hall
+    have h32w : target.widenWidth 32 = 32 := widenWidth_eq_self_of_mem target h32
+    dsimp only [legalExpr]
+    simp only [↓reduceIte]
+    rw [dite_eq_left h32w]
+    dsimp only [wp, wp._f] at hwp ⊢
+    rcases hwp with ⟨f, hget, P, E, hCall, hPost, hExit⟩
+    have hidxVal : (castArgBits h32w (legalArg target idx₂).fst).val = idx₁.val :=
+      cast_legalArg_i32_val target hG hidx h32w
+    refine ⟨f, by rwa [hidxVal], legalPost target P, legalXPost target E, ?_, ?_, ?_⟩
+    · have hJoin := valsTup_joinArgs target hG hargs
+      rw [valsTup_eq_vals] at hJoin
+      rw [valsTup_eq_vals] at hJoin
+      rw [hJoin]
+      exact hEnv f as bs (vals args₁) m P E hCall
+    · rintro ys m' ⟨xs, rfl, hP⟩
+      exact ih xs (splitParams target bs (encodeTup target bs xs))
+        (CGoodWp.pushSplit target hG bs xs) hD (hs_k xs) (hPost xs m' hP)
+    · rintro g cs' ys m' ⟨cs, hcs, xs, rfl, hE⟩
+      exact ⟨cs, hcs, xs, rfl, hExit g cs xs m' hE⟩
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc ht he iht ihe =>
     intro hG hD hSupp Q X m hwp
     cases hSupp with | jnz _ _ _ hst hse =>
@@ -280,6 +379,29 @@ private theorem legalExpr_wp (target : LegalTarget) (hv : target.valid = true)
     exact ihk (unlegalTupCont target Js2) (tupLiftMap target.legalSig Cont Js2)
       hG hD' (hs_k (unlegalTupCont target Js2)) (hwp (unlegalTupCont target Js2) hClosed1)
 
+/-- Table-aware `Func.legal` semantic preservation under any target environment refining `Γsrc`. -/
+theorem Func.legal_tables_wp_of_refines (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
+    (hf : f.Wf) (hsupp : f.supportsSourceTables target = true)
+    {Γsrc Γtgt : Env} (hEnv : EnvRefines target Γsrc Γtgt)
+    (xs : Tup Val as) (m : Mem 64) (Q : Post rs) (X : XPost) :
+    Func.wp Γsrc f xs m Q X →
+    Func.wp Γtgt (f.legal target true) (encodeTup target as xs) m (legalPost target Q)
+      (legalXPost target X) := by
+  intro hwp
+  have hv : target.valid = true := by
+    simp only [Func.supportsSourceTables, Bool.and_eq_true] at hsupp
+    exact hsupp.1.1.1
+  dsimp only [Func.wp, Func.legal]
+  exact legalExpr_wp target true hv hEnv
+    (hf Val (LVar target Val) Cont (LLab target Cont) xs
+      (splitParams target as (encodeTup target as xs)))
+    (by
+      simpa using CGoodWp.pushSplit target
+        (fun _ _ _ hm => False.elim (List.not_mem_nil hm)) as xs)
+    (fun _ _ _ hm => False.elim (List.not_mem_nil hm))
+    (exprSupports_of_reify_tables target f hf hsupp xs)
+    hwp
+
 /-- `Func.legal` semantic preservation under any target environment refining `Γsrc`. -/
 theorem Func.legal_wp_of_refines (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
     (hf : f.Wf) (hsupp : f.supportsSource target = true)
@@ -293,7 +415,7 @@ theorem Func.legal_wp_of_refines (target : LegalTarget) {as rs : List Ty} (f : F
     simp only [Func.supportsSource, Bool.and_eq_true] at hsupp
     exact hsupp.1.1.1
   dsimp only [Func.wp, Func.legal]
-  exact legalExpr_wp target hv hEnv
+  exact legalExpr_wp target false hv hEnv
     (hf Val (LVar target Val) Cont (LLab target Cont) xs
       (splitParams target as (encodeTup target as xs)))
     (by
@@ -302,6 +424,15 @@ theorem Func.legal_wp_of_refines (target : LegalTarget) {as rs : List Ty} (f : F
     (fun _ _ _ hm => False.elim (List.not_mem_nil hm))
     (exprSupports_of_reify target f hf hsupp xs)
     hwp
+
+/-- Table-aware legalization semantic preservation for `Func.legal ... true` with `legalEnv`. -/
+theorem Func.legal_tables_wp (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
+    (hf : f.Wf) (hsupp : f.supportsSourceTables target = true)
+    (Γ : Env) (xs : Tup Val as) (m : Mem 64) (Q : Post rs) (X : XPost) :
+    Func.wp Γ f xs m Q X →
+    Func.wp (legalEnv target Γ) (f.legal target true) (encodeTup target as xs) m
+      (legalPost target Q) (legalXPost target X) :=
+  Func.legal_tables_wp_of_refines target f hf hsupp (envRefines_legalEnv target Γ) xs m Q X
 
 /-- Main legalization semantic preservation theorem for `Func.legal` with canonical `legalEnv`. -/
 theorem Func.legal_wp (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
@@ -312,6 +443,15 @@ theorem Func.legal_wp (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
       (legalPost target Q) (legalXPost target X) :=
   Func.legal_wp_of_refines target f hf hsupp (envRefines_legalEnv target Γ) xs m Q X
 
+/-- Table-aware specification-style consequence of `Func.legal_tables_wp` in `Func.spec` form. -/
+theorem Func.legal_tables_spec (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
+    (hf : f.Wf) (hsupp : f.supportsSourceTables target = true)
+    (Γ : Env) (xs : Tup Val as) (m : Mem 64) (Q : Post rs) (X : XPost) :
+    Func.spec Γ f xs m Q X →
+    Func.spec (legalEnv target Γ) (f.legal target true) (encodeTup target as xs) m
+      (legalPost target Q) (legalXPost target X) :=
+  Func.legal_tables_wp target f hf hsupp Γ xs m Q X
+
 /-- Specification-style consequence of `Func.legal_wp` in `Func.spec` form. -/
 theorem Func.legal_spec (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
     (hf : f.Wf) (hsupp : f.supportsSource target = true)
@@ -320,6 +460,15 @@ theorem Func.legal_spec (target : LegalTarget) {as rs : List Ty} (f : Func as rs
     Func.spec (legalEnv target Γ) (f.legal target) (encodeTup target as xs) m
       (legalPost target Q) (legalXPost target X) :=
   Func.legal_wp target f hf hsupp Γ xs m Q X
+
+/-- Table-aware specification preservation for closed `Fn` units via `Fn.legal ... true`. -/
+theorem Fn.legal_tables_spec (target : LegalTarget) (fn : Fn)
+    (hf : fn.body.Wf) (hsupp : fn.body.supportsSourceTables target = true)
+    (Γ : Env) (xs : Tup Val fn.as) (m : Mem 64) (Q : Post fn.rs) (X : XPost) :
+    Func.spec Γ fn.body xs m Q X →
+    Func.spec (legalEnv target Γ) (fn.legal target true).body (encodeTup target fn.as xs) m
+      (legalPost target Q) (legalXPost target X) :=
+  Func.legal_tables_wp target fn.body hf hsupp Γ xs m Q X
 
 /-- Specification preservation for closed `Fn` units via `Fn.legal`. -/
 theorem Fn.legal_spec (target : LegalTarget) (fn : Fn)

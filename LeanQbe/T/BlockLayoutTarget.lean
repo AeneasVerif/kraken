@@ -1108,6 +1108,50 @@ private theorem layout_fnSpec_iff (S : LayoutHostSpec T ops) (hl : LayoutHost T 
       · exact Or.inl hret
       · exact Or.inr ⟨sym', cs', xs', m', hX, (layout_defined_iff S hl sym').mpr hdef, hrest⟩
 
+/-- **Main generic soundness theorem (with call tables):** if `Rega.lowerFn` emits `origCode`
+with `tables` and `layoutDirs ops origCode` appears at `k₀` inside `host`, then `host` satisfies
+`T.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
+theorem layoutDirs_lowerFn_tables_correct (S : LayoutHostSpec T ops)
+    (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable) (f : Fn)
+    (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl_fn : Rega.lowerFn T.toIsa hints E f tables = .ok origCode)
+    (hc : (layoutDirs ops origCode).IsInfixAt (T.mach.prog host) k₀)
+    (hu : T.LabelsUnique host) (hfr : Rega.effFrame T.toIsa hints E tables ≤ n)
+    (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      T.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
+    (htables : T.TablesOk host tables) :
+    T.FnSpec host f.name (Func.spec Γ f.body) n nX := by
+  by_cases hact : layoutDirs ops origCode = origCode
+  · rw [hact] at hc
+    exact Rega.lowerFn_tables_correct T host hints E tables f Γ n nX bound hwf hl_fn hc hu hfr hn
+      hcal hex htables
+  · obtain ⟨him⟩ := layoutDirs_indexMap S.opsLaw origCode
+    rcases him with heq | ⟨mapIdx, hmapLe, hmapEnd, hp1, hp2, hp3, hp4, hrel, hlen⟩
+    · exact absurd heq hact
+    · let hl : LayoutHost T ops :=
+        { base := host, origCode := origCode, k0 := k₀, hInfix := hc, hu := hu,
+          hactive := hact, mapIdx := mapIdx, hmapLe := hmapLe, hmapEnd := hmapEnd,
+          hp1 := hp1, hp2 := hp2, hp3 := hp3, hp4 := hp4, hrel := hrel, hlen := hlen }
+      have hc_orig : origCode.IsInfixAt ((layoutTarget S).mach.prog hl) 0 := by
+        show origCode.IsInfixAt (origProg S.padDir hl) 0
+        exact ⟨[S.padDir] ++ (extLabels hl).flatMap (fun l => [ops.mkLabel l, S.padDir]), by
+          simp [origProg, List.append_assoc, hl]⟩
+      have hspec_l :=
+        Rega.lowerFn_tables_correct (layoutTarget S) hl hints E tables f Γ n nX bound hwf hl_fn
+          hc_orig (layout_labelsUnique S hl) hfr hn
+          (fun g as bs hmem =>
+            let ⟨hfs, hbd⟩ := hcal g as bs hmem
+            ⟨(layout_fnSpec_iff S hl).mpr hfs, hbd⟩)
+          (fun g hmem =>
+            let ⟨hdef, hle⟩ := hex g hmem
+            ⟨(layout_defined_iff S hl g).mpr hdef, hle⟩)
+          htables
+      exact (layout_fnSpec_iff S hl).mp hspec_l
+
 /-- **Main generic soundness theorem:** if `Rega.lowerFn` emits `origCode` and
 `layoutDirs ops origCode` appears at `k₀` inside `host`, then `host` satisfies
 `T.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
@@ -1123,31 +1167,9 @@ theorem layoutDirs_lowerFn_correct (S : LayoutHostSpec T ops)
       T.FnSpec host g (Γ g as bs) (bound g) nX ∧
         Rega.effFrame T.toIsa hints E + T.frame.raBytes + bound g ≤ n)
     (hex : ∀ (g : Sym), g ∈ E.exits → T.Defined host g ∧ nX ≤ n) :
-    T.FnSpec host f.name (Func.spec Γ f.body) n nX := by
-  by_cases hact : layoutDirs ops origCode = origCode
-  · rw [hact] at hc
-    exact Rega.lowerFn_correct T host hints E f Γ n nX bound hwf hl_fn hc hu hfr hn hcal hex
-  · obtain ⟨him⟩ := layoutDirs_indexMap S.opsLaw origCode
-    rcases him with heq | ⟨mapIdx, hmapLe, hmapEnd, hp1, hp2, hp3, hp4, hrel, hlen⟩
-    · exact absurd heq hact
-    · let hl : LayoutHost T ops :=
-        { base := host, origCode := origCode, k0 := k₀, hInfix := hc, hu := hu,
-          hactive := hact, mapIdx := mapIdx, hmapLe := hmapLe, hmapEnd := hmapEnd,
-          hp1 := hp1, hp2 := hp2, hp3 := hp3, hp4 := hp4, hrel := hrel, hlen := hlen }
-      have hc_orig : origCode.IsInfixAt ((layoutTarget S).mach.prog hl) 0 := by
-        show origCode.IsInfixAt (origProg S.padDir hl) 0
-        exact ⟨[S.padDir] ++ (extLabels hl).flatMap (fun l => [ops.mkLabel l, S.padDir]), by
-          simp [origProg, List.append_assoc, hl]⟩
-      have hspec_l :=
-        Rega.lowerFn_correct (layoutTarget S) hl hints E f Γ n nX bound hwf hl_fn
-          hc_orig (layout_labelsUnique S hl) hfr hn
-          (fun g as bs hmem =>
-            let ⟨hfs, hbd⟩ := hcal g as bs hmem
-            ⟨(layout_fnSpec_iff S hl).mpr hfs, hbd⟩)
-          (fun g hmem =>
-            let ⟨hdef, hle⟩ := hex g hmem
-            ⟨(layout_defined_iff S hl g).mpr hdef, hle⟩)
-      exact (layout_fnSpec_iff S hl).mp hspec_l
+    T.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  layoutDirs_lowerFn_tables_correct S host hints E [] f Γ n nX bound hwf hl_fn hc hu hfr hn
+    hcal hex (T.TablesOk_nil host)
 
 end Generic
 
