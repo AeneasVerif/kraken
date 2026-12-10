@@ -685,6 +685,12 @@ def elabAvxLaneImmOp : String → TermElabM Expr
   | "vpror" => pure (mkConst ``AvxOperation.vpror)
   | stem    => throwError "invalid packed immediate mnemonic '{stem}'"
 
+/-- The `AvxOperation` constructor for the stem of an `x64_sse_shift_op`. -/
+def elabSseShiftOp : String → TermElabM Expr
+  | "psll" => pure (mkConst ``AvxOperation.psll)
+  | "psrl" => pure (mkConst ``AvxOperation.psrl)
+  | stem   => throwError "invalid packed shift mnemonic '{stem}'"
+
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_shift_op`. -/
 def elabAvxShiftOp : String → TermElabM Expr
   | "vpsll" => pure (mkConst ``AvxOperation.vpsll)
@@ -910,6 +916,13 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[toExpr n, dst, src, imm]
+  | `(x64_instr| $op:x64_sse_shift_op $count:x64_avx_shift_count, $dst:x64_avx_operand) =>
+    let (stem, n) ← splitLaneSuffixed op
+    mkAvxInstr do
+      let mk ← elabSseShiftOp stem
+      let count ← elabAvxShiftCount count
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth mk #[toExpr n, dst, count]
   | `(x64_instr| $op:x64_avx_shift_op $count:x64_avx_shift_count, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     let (stem, n) ← splitLaneSuffixed op
     mkAvxInstr do

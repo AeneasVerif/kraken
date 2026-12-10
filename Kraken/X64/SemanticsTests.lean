@@ -222,3 +222,14 @@ private def at0x1010 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   let b := 0x1f1e1d1c1b1a19181716151413121110#128
   let idx := 0xff_e0_9f_80_7f_60_5f_40_3f_20_1f_10_0f_05_11_00#128
   BitVec.permute2 8 idx a b == 0x1f_00_1f_00_1f_00_1f_00_1f_00_1f_10_0f_05_11_00#128
+
+/-! A legacy SSE shift faults on a count in memory that is not 16-byte aligned, and the VEX form does not. -/
+
+private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, disp := .int64 0x1008 }
+
+#guard match runAvx (w := .W128) (.psll .W32 (.avx (.xmm .mm0)) (.regOrMem at0x1008)) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpsll .W32 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) (.regOrMem at0x1008)) with
+  | .require_read_access .. => true
+  | _ => false

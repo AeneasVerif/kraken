@@ -407,6 +407,13 @@ declare_syntax_cat x64_avx_lane_imm_op (behavior := both)
 /-- Rotate packed data right by immediate count (AVX-512). -/
 syntax_affixed (suffixes := avx_dq) "vpror" : x64_avx_lane_imm_op
 
+/-- SSE packed shift mnemonics (`count, dst`). -/
+declare_syntax_cat x64_sse_shift_op (behavior := both)
+/-- Shift packed data left logical (SSE2). -/
+syntax_affixed (suffixes := avx_wdq) "psll" : x64_sse_shift_op
+/-- Shift packed data right logical (SSE2). -/
+syntax_affixed (suffixes := avx_wdq) "psrl" : x64_sse_shift_op
+
 /-- AVX packed shift mnemonics (`count, src, dst`). -/
 declare_syntax_cat x64_avx_shift_op (behavior := both)
 /-- Shift packed data left logical. -/
@@ -555,6 +562,7 @@ syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_op
 syntax withPosition(x64_avx_lane_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_lane_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_sse_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr

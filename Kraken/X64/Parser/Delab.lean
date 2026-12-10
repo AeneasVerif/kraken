@@ -893,6 +893,13 @@ private def delabAvx3LaneOp (stem : String) (nExpr : Expr) (aw : Width) : X64Del
   let (dst, src1, src2) ← delabAvx3Operands aw (first := 2)
   `(x64_instr| $op:x64_avx3_lane_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand)
 
+private def delabSseShiftOp (stem : String) (nExpr : Expr) (aw : Width) : X64DelabM (TSyntax `x64_instr) := do
+  let op := mkSuffixed `x64_sse_shift_op stem (← delabLaneSuffix nExpr [.W16, .W32, .W64])
+  let dst ← withNaryArg 2 (delabAvxRegOrMem aw)
+  let count ← withNaryArg 3 (delabAvxShiftCount aw)
+  unless avxOperandDeterminesWidth dst do failure
+  `(x64_instr| $op:x64_sse_shift_op $count:x64_avx_shift_count, $dst:x64_avx_operand)
+
 private def delabAvxShiftOp (stem : String) (nExpr : Expr) (aw : Width) : X64DelabM (TSyntax `x64_instr) := do
   let op := mkSuffixed `x64_avx_shift_op stem (← delabLaneSuffix nExpr [.W16, .W32, .W64])
   let dst ← withNaryArg 2 (delabAvxRegOrMem aw)
@@ -963,6 +970,8 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
     let imm := mkImm (← withNaryArg 4 delabConstExpr)
     unless avxOperandDeterminesWidth src || avxOperandDeterminesWidth dst do failure
     `(x64_instr| $op:x64_avx_lane_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand)
+  | AvxOperation.psll _ nExpr _ _ => delabSseShiftOp "psll" nExpr aw
+  | AvxOperation.psrl _ nExpr _ _ => delabSseShiftOp "psrl" nExpr aw
   | AvxOperation.vpsll _ nExpr _ _ _ => delabAvxShiftOp "vpsll" nExpr aw
   | AvxOperation.vpsrl _ nExpr _ _ _ => delabAvxShiftOp "vpsrl" nExpr aw
   | AvxOperation.vpternlogd _ _ _ _ _ => delabAvx3ImmOp (← `(x64_avx3_imm_op| vpternlogd)) aw
