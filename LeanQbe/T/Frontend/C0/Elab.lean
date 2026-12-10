@@ -868,6 +868,27 @@ meta partial def lExprToLeanExpr (ctx : ElabCtx) : LExpr → Except String Lean.
     let lamE ← withTupleLVars ctx binders fun ctx' => lExprToLeanExpr ctx' k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.callTable)
       #[ctx.V, ctx.L, ctx.rsExpr, tblE, asE, bsE, idxE, argsE, lamE]
+  | .stackalloc size align ptr doneLbl outs body k => do
+    if ptr.ty != i64 then
+      throw s!"C0 elab: stackalloc pointer binder {ptr.id} must have type i64"
+    let tsE := listLit tyConst (outs.map fun v => tyToExpr v.ty)
+    let lvlP := ctx.depth
+    let lvlD := ctx.depth + 1
+    let pTy := mkApp ctx.V i64TyExpr
+    let dTy := mkApp ctx.L tsE
+    let ctxBody : ElabCtx := {
+      ctx with
+      depth := ctx.depth + 2
+      vars := ctx.vars.insert ptr.id (lvlP, none, i64TyExpr)
+      lbls := ({} : Std.HashMap Nat (Nat × Option TupleProjSpec × Lean.Expr)).insert
+        doneLbl (lvlD, none, tsE)
+    }
+    let bodyInner ← lExprToLeanExpr ctxBody body
+    let bodyLam := Lean.Expr.lam (Name.mkSimple ptr.name) pTy
+      (Lean.Expr.lam `done dTy bodyInner .default) .default
+    let kLam ← withTupleLVars ctx outs fun ctx' => lExprToLeanExpr ctx' k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.stackalloc)
+      #[ctx.V, ctx.L, ctx.rsExpr, mkNatLit size, mkNatLit align, tsE, bodyLam, kLam]
   | .jnz c t e => do
     let cE ← argToExpr ctx c
     let tE ← lExprToLeanExpr ctx t
@@ -935,6 +956,8 @@ private meta partial def collectLExprCalls (acc : Array Sym) : LExpr → Array S
   | .call f _ _ _ _ k => collectLExprCalls (acc.push f) k
   | .callTable tbl _ _ _ _ _ k =>
     collectLExprCalls (tbl.targets.foldl Array.push acc) k
+  | .stackalloc _ _ _ _ _ body k =>
+    collectLExprCalls (collectLExprCalls acc body) k
   | .jnz _ t e => collectLExprCalls (collectLExprCalls acc t) e
   | .jump _ _ _ | .ret _ _ | .exit _ _ _ | .hlt => acc
   | .group blocks k =>
@@ -966,6 +989,9 @@ private meta partial def checkLExprCallsCyclic
       | none =>
         throw (s!"call_table '{tbl.name}' in '{fnName}' references " ++
           s!"undeclared function '{f}'")
+    checkLExprCallsCyclic fnName sigs exitSet k
+  | .stackalloc _ _ _ _ _ body k => do
+    checkLExprCallsCyclic fnName sigs exitSet body
     checkLExprCallsCyclic fnName sigs exitSet k
   | .jnz _ t e => do
     checkLExprCallsCyclic fnName sigs exitSet t

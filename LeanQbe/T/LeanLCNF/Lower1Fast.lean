@@ -271,6 +271,14 @@ def lExprToTFlatFast (c : LFlatCtxFast) (rs : List Ty) : LExpr → Except String
     let fidx ← toFlatArgFast c i32 idx
     let fargs ← toFlatArgsFast c as args
     pure (.callTable tbl bs fidx fargs (← lExprToTFlatFast (c.pushVars binders) rs k))
+  | .stackalloc size align ptr doneLbl outs body k => do
+    if ptr.ty == i64 then
+      let ts := outs.map (·.ty)
+      let cBody := ({ (c.pushVar ptr) with ldepth := 0, lbls := .empty }).pushLbl doneLbl ts
+      pure (.stackalloc size align ts
+        (← lExprToTFlatFast cBody rs body)
+        (← lExprToTFlatFast (c.pushVars outs) rs k))
+    else throw s!"lExprToTFlat: stackalloc pointer binder {ptr.id} must have type i64"
 
 /-- `lExprToTFlatFast` over `.group` blocks. -/
 def lBlocksToTBlocksFast (c : LFlatCtxFast) (rs : List Ty) :
@@ -1071,6 +1079,16 @@ theorem lExprToTFlatFast_eq :
   | fc, c, h, rs, .callTable tbl as bs idx args binders k => by
     simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgFast_eq h, toFlatArgsFast_eq h,
       lExprToTFlatFast_eq (h.pushVars binders) rs k]
+  | fc, c, h, rs, .stackalloc size align ptr doneLbl outs body k => by
+    have hClear : LFlatCtxRel
+        { vdepth := (fc.pushVar ptr).vdepth, ldepth := 0,
+          vars := (fc.pushVar ptr).vars, lbls := .empty }
+        { vdepth := (c.pushVar ptr).vdepth, ldepth := 0,
+          vars := (c.pushVar ptr).vars, lbls := [] } :=
+      ⟨(h.pushVar ptr).1, rfl, (h.pushVar ptr).2.2.1, fun _ => rfl⟩
+    have hBody := hClear.pushLbl doneLbl (outs.map (·.ty))
+    simp only [lExprToTFlatFast, lExprToTFlat]
+    rw [lExprToTFlatFast_eq hBody rs body, lExprToTFlatFast_eq (h.pushVars outs) rs k]
 
 theorem lBlocksToTBlocksFast_eq :
     ∀ {fc : LFlatCtxFast} {c : LFlatCtx}, LFlatCtxRel fc c →

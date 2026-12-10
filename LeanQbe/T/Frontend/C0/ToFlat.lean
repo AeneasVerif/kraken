@@ -99,6 +99,14 @@ def lExprToTFlat (c : LFlatCtx) (rs : List Ty) : LExpr → Except String (TFlat 
     let fidx ← toFlatArg c i32 idx
     let fargs ← toFlatArgs c as args
     pure (.callTable tbl bs fidx fargs (← lExprToTFlat (c.pushVars binders) rs k))
+  | .stackalloc size align ptr doneLbl outs body k => do
+    if ptr.ty == i64 then
+      let ts := outs.map (·.ty)
+      let cBody := ({ (c.pushVar ptr) with ldepth := 0, lbls := [] }).pushLbl doneLbl ts
+      pure (.stackalloc size align ts
+        (← lExprToTFlat cBody rs body)
+        (← lExprToTFlat (c.pushVars outs) rs k))
+    else throw s!"lExprToTFlat: stackalloc pointer binder {ptr.id} must have type i64"
 
 /-- Convert a list of lowered C0 `group` blocks into `TBlocks`. -/
 def lBlocksToTBlocks (c : LFlatCtx) (rs : List Ty) :
