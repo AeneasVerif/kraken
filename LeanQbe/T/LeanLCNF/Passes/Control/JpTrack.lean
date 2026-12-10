@@ -35,6 +35,7 @@ mutual
   | .load _ _ b k => decide (q ≤ b.id) && lExprBindersGe q k
   | .store _ _ _ k => lExprBindersGe q k
   | .call _ _ _ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
+  | .callTable _ _ _ _ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
   | .jnz _ t e => lExprBindersGe q t && lExprBindersGe q e
   | .jump _ _ _ | .ret _ _ | .exit _ _ _ | .hlt => true
   | .group blks k => lBlocksBindersGe q blks && lExprBindersGe q k
@@ -57,6 +58,9 @@ theorem lExprBindersGe_mono {q₁ q₂ : Nat} (hle : q₁ ≤ q₂) :
     exact ⟨Nat.le_trans hle h.1, lExprBindersGe_mono hle k h.2⟩
   | .store _ _ _ k, h => lExprBindersGe_mono hle k h
   | .call _ _ _ _ bs k, h => by
+    simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h ⊢
+    exact ⟨fun v hv => Nat.le_trans hle (h.1 v hv), lExprBindersGe_mono hle k h.2⟩
+  | .callTable _ _ _ _ _ bs k, h => by
     simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h ⊢
     exact ⟨fun v hv => Nat.le_trans hle (h.1 v hv), lExprBindersGe_mono hle k h.2⟩
   | .jnz _ t e, h => by
@@ -93,6 +97,8 @@ mutual
   | .load t a b k => .load t a b (inlineGroupLExpr target pvs eb k)
   | .store t v a k => .store t v a (inlineGroupLExpr target pvs eb k)
   | .call f as bs args vs k => .call f as bs args vs (inlineGroupLExpr target pvs eb k)
+  | .callTable tbl as bs idx args vs k =>
+    .callTable tbl as bs idx args vs (inlineGroupLExpr target pvs eb k)
   | .jnz c t e => .jnz c (inlineGroupLExpr target pvs eb t) (inlineGroupLExpr target pvs eb e)
   | .jump lid ts args =>
     if lid == target then .group [(target, pvs, eb)] (.jump target ts args)
@@ -218,6 +224,13 @@ private theorem inlineGroupLExpr_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       ⟨hvs, xs, hev, Ppost, Epost, hΓ, hP, hE⟩ => by
     simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hge
     refine ⟨hvs, xs, hev, Ppost, Epost, hΓ, fun r m' hr => ?_, hE⟩
+    exact inlineGroupLExpr_walk htlt hpvs hK₁ k (ρ.bind vs bs r) J₁ J₂ m' hge.2
+      (fun i hi => (venv_bind_below vs bs r ρ hge.1 i (Nat.lt_trans hi htlt)).trans (hρ i hi))
+      hJ hJeq hJt (hP r m' hr)
+  | .callTable tbl as bs idx args vs k, ρ, J₁, J₂, m, hge, hρ, hJ, hJeq, hJt,
+      ⟨hvs, idxV, xs, hidx, hev, f, hf, Ppost, Epost, hΓ, hP, hE⟩ => by
+    simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hge
+    refine ⟨hvs, idxV, xs, hidx, hev, f, hf, Ppost, Epost, hΓ, fun r m' hr => ?_, hE⟩
     exact inlineGroupLExpr_walk htlt hpvs hK₁ k (ρ.bind vs bs r) J₁ J₂ m' hge.2
       (fun i hi => (venv_bind_below vs bs r ρ hge.1 i (Nat.lt_trans hi htlt)).trans (hρ i hi))
       hJ hJeq hJt (hP r m' hr)

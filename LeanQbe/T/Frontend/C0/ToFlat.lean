@@ -14,11 +14,11 @@ well-formedness (`TFlatFn.toFn_wf`) via `Func.wf_of_denote`.
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Frontend.C0
 
 open LeanQbe.T
+
+@[expose] public section
 
 /-- De Bruijn context mapping C0 `LVar` / label IDs to `TFlat` levels and types. -/
 structure LFlatCtx where
@@ -91,6 +91,10 @@ def lExprToTFlat (c : LFlatCtx) (rs : List Ty) : LExpr → Except String (TFlat 
   | .group blocks k => do
     let c' := blocks.foldl (fun acc (lid, ps, _) => acc.pushLbl lid (ps.map (·.ty))) c
     pure (.group (← lBlocksToTBlocks c' rs blocks) (← lExprToTFlat c' rs k))
+  | .callTable tbl as bs idx args binders k => do
+    let fidx ← toFlatArg c i32 idx
+    let fargs ← toFlatArgs c as args
+    pure (.callTable tbl bs fidx fargs (← lExprToTFlat (c.pushVars binders) rs k))
 
 /-- Convert a list of lowered C0 `group` blocks into `TBlocks`. -/
 def lBlocksToTBlocks (c : LFlatCtx) (rs : List Ty) :
@@ -116,12 +120,16 @@ def TFlatFn.toFn (tf : TFlatFn) : Fn :=
 def TFlatFn.toCoreFlat (tf : TFlatFn) : LeanQbe.T.TFlatFn :=
   ⟨tf.name, tf.as, tf.rs, tf.flat⟩
 
+end
+
+public section
+
 /-- Universal `Func.Wf` theorem for every `TFlatFn` via `Func.wf_of_denote`. -/
 theorem TFlatFn.toFn_wf (tf : TFlatFn) : tf.toFn.Wf :=
   Func.wf_of_denote tf.flat rfl
 
 /-- Convert a list of `TFlatFn`s into reified PHOAS `Fn`s (each guaranteed `Wf`). -/
-def tflatFnsToFns (tfs : List TFlatFn) : List Fn :=
+@[expose] def tflatFnsToFns (tfs : List TFlatFn) : List Fn :=
   tfs.map TFlatFn.toFn
 
 /-- Every reified `TFlatFn` satisfies `Func.Wf`. -/
@@ -133,7 +141,7 @@ theorem tflatFnsToFns_wf (tfs : List TFlatFn) :
   exact tf.toFn_wf
 
 /-- Lower a C0 `LFn` to `TFlatFn` after promoting exits and checking `TFlat.wfCheck`. -/
-def lFnToTFlatFn (exits : List Sym) (lfn : LFn) : Except String TFlatFn := do
+@[expose] def lFnToTFlatFn (exits : List Sym) (lfn : LFn) : Except String TFlatFn := do
   let body := promoteExitCalls exits lfn.body
   let c0 := ({} : LFlatCtx).pushVars lfn.params
   let tf ← lExprToTFlat c0 lfn.rs body
@@ -143,10 +151,12 @@ def lFnToTFlatFn (exits : List Sym) (lfn : LFn) : Except String TFlatFn := do
   else throw s!"lFnToTFlatFn: wfCheck failed on '{lfn.name}'"
 
 /-- Compile C0 source into a list of `TFlatFn`s. -/
-def compileC0Source (exits : List Sym) (src : String) (flattenElseIf : Bool := false) :
+@[expose] def compileC0Source (exits : List Sym) (src : String) (flattenElseIf : Bool := false) :
     Except String (List TFlatFn) := do
   let tu ← parseC0 src
   let lmod ← lowerTranslationUnit tu (flattenElseIf := flattenElseIf)
   lmod.fns.mapM (lFnToTFlatFn exits)
+
+end
 
 end LeanQbe.T.Frontend.C0
