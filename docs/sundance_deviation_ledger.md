@@ -9,9 +9,9 @@
 - **Sundance Modules Covered:**
   - Verified native checker (`SundanceCheck`): [Check/Header.lean](../LeanQbe/T/Examples/Sundance/Check/Header.lean),
     [Check/Full.lean](../LeanQbe/T/Examples/Sundance/Check/Full.lean),
-    [Check/SubArt.lean](../LeanQbe/T/Examples/Sundance/Check/SubArt.lean),
     [Check/SubBvpLrat.lean](../LeanQbe/T/Examples/Sundance/Check/SubBvpLrat.lean), and
-    [Check/SubCcLfk.lean](../LeanQbe/T/Examples/Sundance/Check/SubCcLfk.lean).
+    [Check/SubCcLfk.lean](../LeanQbe/T/Examples/Sundance/Check/SubCcLfk.lean)
+    (`0x0088` `SubArt` consolidated in [Cpc/CheckCore/Src/SubArt.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Src/SubArt.lean)).
   - Native solver & certificate emission (`Sundance/Src`):
     [Src/Header.lean](../LeanQbe/T/Examples/Sundance/Src/Header.lean),
     [Src/Cnf.lean](../LeanQbe/T/Examples/Sundance/Src/Cnf.lean),
@@ -52,7 +52,7 @@ validation:
 
 | ID | Theory & Bucket (`dev`) | Count (`N`) | Fail-Closed Site & Flag / Mode | Exact Lean Source Root Cause |
 | :--- | :--- | ---: | :--- | :--- |
-| **`SD1a`** | `QF_BV` (`adder_cla`, `d_qf_bv`, `bvident`, `wp_d`) | `36` U | `ENG_BV` / `SUND_FLAG_CERT_FAILCLOSE` (`1 << 2`) | `Src/KissatBridge.lean:929-932` emits `STEP_OP_SUB_ART` (`0x0088`) on bitblast UNSAT (`bv_solve_bytes == 20`), but `Check/Full.lean:123-125` returns `0ULL` because `Check/SubArt.lean` (`sc_check_sub_art`) is not yet dispatched from `Full.lean` and Kissat LRAT bytes are not bundled into the step payload. |
+| **`SD1a`** | `QF_BV` (`adder_cla`, `d_qf_bv`, `bvident`, `wp_d`) | `36` U | `ENG_BV` / `SUND_FLAG_CERT_FAILCLOSE` (`1 << 2`) | `Src/KissatBridge.lean:929-932` emits `STEP_OP_SUB_ART` (`0x0088`) on bitblast UNSAT (`bv_solve_bytes == 20`), but legacy `Check/Full.lean:123-125` returns `0ULL` (`0x0088` `cpc_check_sub_art` is dispatched in `Cpc/CheckCore/Src/SubArt.lean`) and Kissat LRAT bytes are not bundled into the step payload. |
 | **`SD1b`** | `QF_BV` (`grind_commring_bv_d_*`) | `6` U | `ENG_BV` / `SUND_FLAG_CERT_FAILCLOSE` (`1 << 2`) | `Src/BvPolyEmit.lean:640` (`solve_poly_ideal`) succeeds and emits `STEP_OP_SUB_BVP` (`0x0085`), but `Check/SubBvpLrat.lean:114-121` (`sc_bv_read_monom`) rejects `SC_OP_BV_ADD` / `SC_OP_BV_SUB` nested inside `SC_OP_BV_MUL` (e.g. `(r0 + c)*(r1 + 1)`). *(Note: `2` of these `6` VCs were corrected from `sat` to `unsat` in `SUN-W1-7`; see Section 3.)* |
 | **`SD2`** | `QF_RDL` (`d_qf_rdl_*`) | `10` U | `ENG_LIRA` / `SUND_FLAG_CERT_FAILCLOSE` (`1 << 2`) | `Src/FarkasEmit.lean:1263-1276` emits `ORD1` (`flags=1`, `STEP_OP_SUB_LFK \| (1u << 16u)`) for strict Real difference cycles `x - y < c`, while `Check/SubCcLfk.lean:642` (`sc_check_ord_edges`) materializes `tmp_hyp[0] = (3ULL << 8ULL)` (`hkind = 0`, non-strict `<=`), which `sc_match_lfk_atom` (`SubCcLfk.lean:499-501`) rejects when `rel == 1 && is_int_atom == 0`. |
 | **`SD3a`** | `QF_UFLIA` + `QF_UFLRA` (SAT) | `20` S | `ENG_LIRA` / `SUND_FLAG_MODEL_FAILCLOSE` (`1 << 3`) | `Src/LiraSmt2.lean:925` (`ws_emit_lrmd_model`) skips symbols with `sym_arity(sy) != 0u`, omitting uninterpreted function tables from `LRMD`; the model validator in `Src/Driver.lean` evaluates `SYM_APP` to unknown and triggers `SUND_FLAG_MODEL_FAILCLOSE` (`Driver.lean:1648-1653`). |
