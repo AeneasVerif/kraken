@@ -107,6 +107,34 @@ private theorem checkArgSubtypes_extendRegions {cfg : RelocCfg} {extra : List Re
       simp only [Bool.and_eq_true] at h ⊢
       exact ⟨RKind.le_extendRegions h.1, checkArgSubtypes_extendRegions h.2⟩
 
+private theorem rkindListLe_extendRegions {cfg : RelocCfg} {extra : List RegionSpec} :
+    ∀ {ts : List Ty} {ks₁ ks₂ : List RKind},
+      rkindListLe cfg ts ks₁ ks₂ = true →
+      rkindListLe ⟨cfg.regions ++ extra⟩ ts ks₁ ks₂ = true
+  | [], [], [], _ => rfl
+  | [], [], _ :: _, h | [], _ :: _, [], h | [], _ :: _, _ :: _, h
+  | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by cases h
+  | t :: _, k₁ :: _, k₂ :: _, h => by
+      dsimp only [rkindListLe] at h ⊢
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at h ⊢
+      refine ⟨?_, rkindListLe_extendRegions h.2⟩
+      rcases h.1 with heq | hle
+      · exact Or.inl heq
+      · exact Or.inr (RKind.le_extendRegions hle)
+
+private theorem checkCallTableTarget_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
+    {sigs : SigLookup} {nv : Nat} {env : Trie VarInfo}
+    {as : List Ty} {bs : List Ty} {args : Tup (Arg K) as} {retKs : List RKind} {f : Sym}
+    (h : checkCallTableTarget cfg sigs nv env bs args retKs f = true) :
+    checkCallTableTarget ⟨cfg.regions ++ extra⟩ sigs nv env bs args retKs f = true := by
+  dsimp only [checkCallTableTarget] at h ⊢
+  cases hsig : sigs f with
+  | none => rw [hsig] at h; cases h
+  | some sig =>
+    simp only [hsig, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨⟨h.1.1.1, h.1.1.2⟩, checkArgSubtypes_extendRegions h.1.2⟩,
+      rkindListLe_extendRegions h.2⟩
+
 private theorem checkAddPtrScal_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {ka kb kres : RKind} (h : checkAddPtrScal cfg ka kb = some kres) :
     checkAddPtrScal ⟨cfg.regions ++ extra⟩ ka kb = some kres := by
@@ -736,7 +764,15 @@ theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpe
       · (try dsimp only at h ⊢); peel1 h => _ hst
         rw [ite_eq_left (checkStoreAddrHdr_extendRegions hst)]
         exact relocCheckFlatAux_extendRegions k h
-  | .callTable _ _ _ _ _, h => by cases h
+  | .callTable tbl bs idx args k, h => by
+      dsimp only [relocCheckFlatAux] at h ⊢; peel1 h => ii hii; peel1 h => _ hsc
+      simp only [hsc, ↓reduceIte]; peel1 h => retKs hret; peel1 h => _ hc
+      simp only [Bool.and_eq_true, List.all_eq_true] at hc
+      have hall' : tbl.targets.all
+          (checkCallTableTarget ⟨cfg.regions ++ extra⟩ sigs nv env bs args retKs) = true :=
+        List.all_eq_true.mpr fun f hf => checkCallTableTarget_extendRegions (hc.2 f hf)
+      simp only [hc.1, hall', Bool.and_self, ↓reduceIte]
+      exact relocCheckFlatAux_extendRegions k h
   | .call f _ args k, h => by
       dsimp only [relocCheckFlatAux] at h ⊢; peel1 h => sig hsig
       peel1 h => _ hc

@@ -2347,11 +2347,25 @@ theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [hargs.fout_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
-  | callTable tbl hidx hargs _ ih =>
-    intro hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
-    rw [hidx.fout_val hG, hargs.fout_vals hG]
-    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
-      ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
+  | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs _ ih =>
+    intro hD b ρ hG m hw; dsimp only [wp] at hw; rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    have hidxv := hidx.fout_val hG
+    rw [fold.eq_def]; dsimp only
+    cases hif : idx₁.fout with
+    | imm c =>
+      rw [hif] at hidxv; change c = idx₂.val at hidxv; dsimp only
+      cases hget : tbl.targets[c.toNat]? with
+      | some f' =>
+        rw [hidxv, hf] at hget; cases hget
+        dsimp only [wp]; rw [hargs.fout_vals hG]
+        exact ⟨P, E, hΓ, fun r m' hp =>
+          ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
+      | none =>
+        rw [hidxv, hf] at hget; cases hget
+    | var v =>
+      rw [hif] at hidxv; dsimp only [wp]; rw [hidxv, hargs.fout_vals hG]
+      exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+        ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
     intro hD b ρ hG m hw; dsimp only [wp] at hw; have hcv := hc.fout_val hG; dsimp only [fold]
     cases hcf : c₁.fout with
@@ -2410,10 +2424,31 @@ theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
   | call f hargs _ ih =>
     intro _ hG b
     exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ => ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
-  | callTable tbl hidx hargs _ ih =>
-    intro _ hG b
-    exact .callTable tbl (hidx.fout hG) (TRel.fout hG hargs) fun xs₁ xs₂ =>
-      ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
+  | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs _ ih =>
+    intro _ hG b; rw [fold.eq_def, fold.eq_def]; dsimp only
+    cases hidx with
+    | @var v₁ v₂ h =>
+      rcases v₁ with ⟨a₁, κ₁, ex₁, iv₁, id₁⟩; rcases v₂ with ⟨a₂, κ₂, ex₂, iv₂, id₂⟩
+      obtain ⟨h', _, _, _, _⟩ := hG _ h; dsimp only [Arg.fout] at h' ⊢
+      cases h' with
+      | var hm =>
+        dsimp only
+        exact .callTable tbl (.var hm) (TRel.fout hG hargs) fun xs₁ xs₂ =>
+          ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
+      | imm c =>
+        dsimp only
+        cases tbl.targets[c.toNat]? with
+        | some f =>
+          exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ =>
+            ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
+        | none => exact .hlt
+    | imm c =>
+      dsimp only [Arg.fout]
+      cases tbl.targets[c.toNat]? with
+      | some f =>
+        exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ =>
+          ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
+      | none => exact .hlt
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
     intro _ hG b; dsimp only [fold]; cases hc with
     | @var v₁ v₂ h =>

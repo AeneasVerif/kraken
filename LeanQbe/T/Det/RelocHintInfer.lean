@@ -234,8 +234,10 @@ def inferHintFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : 
         | none => bs.map fun _ => .scal .any
       inferHintFlatPass cfg sigs preserveScalRanges ls (nv + bs.length)
         (insertRKinds env nv rks) hid acc changed k
-  | .callTable _ bs _ _ k =>
-      let rks := bs.map fun _ => .scal .any
+  | .callTable tbl bs _ _ k =>
+      let rks := match inferCallTableRetKinds sigs bs tbl.targets with
+        | some ks => ks
+        | none => bs.map fun _ => .scal .any
       inferHintFlatPass cfg sigs preserveScalRanges ls (nv + bs.length)
         (insertRKinds env nv rks) hid acc changed k
   | .jnz c t e =>

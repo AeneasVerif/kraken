@@ -1554,8 +1554,16 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
       fold (next + bs.length) (k (freshFVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
-    .callTable tbl idx.fout (tupMapArg (fun _ => Arg.fout) args) fun xs =>
-      fold (next + bs.length) (k (freshFVals bs xs next))
+    match idx.fout with
+    | .imm c =>
+      match tbl.targets[c.toNat]? with
+      | some f =>
+        .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+          fold (next + bs.length) (k (freshFVals bs xs next))
+      | none => .hlt
+    | .var v =>
+      .callTable tbl (.var v) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+        fold (next + bs.length) (k (freshFVals bs xs next))
   | .jnz c t e =>
     match c.fout with
     | .imm true => fold next t

@@ -281,6 +281,32 @@ theorem Module.relocCheck_calleeChecked {cfg : RelocCfg} {tbl : SigTable}
     (fun fn hmem _ => ⟨M.fns, List.mem_cons_self, hmem⟩)
     (fun s hs => by simp only [List.mem_singleton] at hs; subst hs; exact ⟨hintsOf, h⟩)
 
+/-- Lift `TupValRel` along pointwise `rkindListLe`. -/
+theorem TupValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} :
+    ∀ {ts : List Ty} {ks₁ ks₂ : List RKind} {xs₁ xs₂ : Tup Val ts},
+      rkindListLe cfg ts ks₁ ks₂ = true →
+      TupValRel cfg ρ₁ ρ₂ ks₁ ts xs₁ xs₂ →
+      TupValRel cfg ρ₁ ρ₂ ks₂ ts xs₁ xs₂
+  | [], [], [], (), (), _, _ => trivial
+  | [], [], _ :: _, (), (), h, _ | [], _ :: _, [], (), (), h, _
+  | [], _ :: _, _ :: _, (), (), h, _ | _ :: _, [], _, _, _, h, _
+  | _ :: _, _ :: _, [], _, _, h, _ => by cases h
+  | t :: _, k₁ :: _, k₂ :: _, (_, _), (_, _), h, ⟨hx, hxs⟩ => by
+      dsimp only [rkindListLe] at h
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+      refine ⟨?_, TupValRel.le_sound h.2 hxs⟩
+      rcases h.1 with rfl | hle
+      · exact hx
+      · exact ValRel.le_sound hle hx
+
+/-- Any scalar `RKind` relates only bit-exact equal values across placements. -/
+theorem valRel_eq_of_isScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k : RKind} {t : Ty}
+    {v₁ v₂ : Val t} (hsc : k.isScal = true) (hrel : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
+    v₁ = v₂ := by
+  cases k with
+  | scal _ => exact hrel.1
+  | _ => cases hsc
+
 /-- Core same-fuel lock-step simulation for `relocCheckFlatAux` across any `GoodPair`.
 By induction on `fuel`, handles arbitrary loops (`.group`/`.jump`) and recursive `.call`s in one
 pass while extracting run-2 non-failure directly from `interpFlat ... ≠ .ub`. -/
@@ -346,7 +372,60 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
         obtain ⟨hm', href⟩ := store_reloc_sound hg hm hst hv_rel ha_rel hs1 hs2
         have henv' := henv.refineAddrRef ha1 ha2 href
         exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm' hchk h1 hne2
-      | callTable _ _ _ _ _ => cases hchk
+      | callTable tbl bs idx args k =>
+        dsimp only [interpFlat] at h1 hne2 ⊢
+        dsimp only [relocCheckFlatAux] at hchk
+        peel1 h1 => vidx₁ hi1
+        peel1 h1 => vargs₁ ha1
+        peel1 h1 => f hget
+        peel1 h1 => calleeBody hlook
+        cases hc1 : interpFlat M fuel [] (pushTup vargs₁ []) (reifyFunc calleeBody) m₁ with
+        | outOfFuel => rw [hc1] at h1; cases h1
+        | ub => rw [hc1] at h1; cases h1
+        | exit _ _ _ => rw [hc1] at h1; cases h1
+        | ok rets₁ m_mid₁ =>
+          rw [hc1] at h1
+          peel1 hne2 => vidx₂ hi2
+          peel1 hne2 => vargs₂ ha2
+          peel1 hchk => ii hii
+          split at hchk
+          · next hsc =>
+            have hidx_eq : vidx₁ = vidx₂ :=
+              valRel_eq_of_isScal hsc (argInfo_sound henv hii hi1 hi2).1
+            rw [← hidx_eq, hget] at hne2 ⊢
+            dsimp only at hne2 ⊢
+            rw [hlook] at hne2 ⊢
+            dsimp only at hne2 ⊢
+            peel1 hchk => retKs hret
+            split at hchk
+            · next hcond =>
+              simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hcond
+              have htgt := hcond.2 f (List.mem_of_getElem? hget)
+              dsimp only [checkCallTableTarget] at htgt
+              cases hsig : sigs f with
+              | none => rw [hsig] at htgt; cases htgt
+              | some sig =>
+                rw [hsig] at htgt
+                simp only [Bool.and_eq_true, beq_iff_eq] at htgt
+                rcases htgt with ⟨⟨⟨_, _⟩, hsub⟩, hrle⟩
+                have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
+                obtain ⟨hints_c, hc_chk⟩ := hcal f _ bs calleeBody sig hlook hsig
+                dsimp only [Func.relocCheck, relocCheckFlat] at hc_chk
+                split at hc_chk
+                · obtain ⟨hid_c', hc_aux⟩ := Option.isSome_iff_exists.mp hc_chk
+                  have hne_c2 :
+                      interpFlat M fuel [] (pushTup vargs₂ [])
+                        (reifyFunc calleeBody) m₂ ≠ .ub := by
+                    intro hub; rw [hub] at hne2; exact hne2 rfl
+                  obtain ⟨rets₂, m_mid₂, hc2, hrets_rel, hm_mid⟩ :=
+                    relocCheckFlatAux_lockstep hcal hg fuel .nil (RelocEnvRel.init hargs_rel) hm
+                      hc_aux hc1 hne_c2
+                  rw [hc2] at hne2 ⊢
+                  have henv' := RelocEnvRel.pushRKinds henv (TupValRel.le_sound hrle hrets_rel)
+                  exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm_mid hchk h1 hne2
+                · cases hc_chk
+            · cases hchk
+          · cases hchk
       | call f bs args k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk

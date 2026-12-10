@@ -117,11 +117,20 @@ def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t
       (foldFlatRun k (inD + bs.length)
         (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
   | .callTable tbl bs idx args k, inD, inE, outD =>
-    let idx' := (resolveEnvArg inD inE idx).fout
-    let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
-    .callTable tbl bs (idxArg outD idx') (idxArgs outD args')
-      (foldFlatRun k (inD + bs.length)
-        (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
+    match (resolveEnvArg inD inE idx).fout with
+    | .imm c =>
+      match tbl.targets[c.toNat]? with
+      | some f =>
+        let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
+        .call f bs (idxArgs outD args')
+          (foldFlatRun k (inD + bs.length)
+            (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
+      | none => .hlt
+    | .var v =>
+      let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
+      .callTable tbl bs (idxArg outD (.var v)) (idxArgs outD args')
+        (foldFlatRun k (inD + bs.length)
+          (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
   | .jnz c t e, inD, inE, outD =>
     match (resolveEnvArg inD inE c).fout with
     | .imm true => foldFlatRun t inD inE outD

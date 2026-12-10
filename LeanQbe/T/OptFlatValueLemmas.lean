@@ -208,9 +208,21 @@ private theorem foldFlatAux_both :
     simp only [denote]
     rw [denoteArg_eq_some_resolveEnvArg hΓ hm idx hi,
       denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, foldFlatRun.eq_def, fold.eq_def]
-    simp only [tupMapArg_fout_eq, toTFlat]
-    exact congrArg (TFlat.callTable tbl bs _ _)
-      (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
+    dsimp only
+    cases (resolveEnvArg inD inE idx).fout with
+    | imm c =>
+      dsimp only
+      cases tbl.targets[c.toNat]? with
+      | some f =>
+        simp only [tupMapArg_fout_eq, toTFlat]
+        exact congrArg (TFlat.call f bs _)
+          (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
+      | none => rfl
+    | var _ =>
+      dsimp only
+      simp only [tupMapArg_fout_eq, toTFlat]
+      exact congrArg (TFlat.callTable tbl bs _ _)
+        (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs Γ Δ vs ls inD outD inE _ c t e hΓ _ _ hm hwf iht ihe
     have ⟨hc, ht, he⟩ := wf_jnz hwf
     simp only [denote]
