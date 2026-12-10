@@ -756,6 +756,7 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 for sym in (
                     "cpc_check_sundance_core_bytes",
                     "cpc_dispatch_rule",
+                    "cpc_check_array",
                     "bn_divmod",
                     "lia_check_bytes",
                     "crp_bv64_check",
@@ -952,7 +953,6 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             {
                 "name": "qf_ax_row1_unsat",
                 "expected_rc": 20,
-                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
                 "expected_eng": 3,
                 "smt2": (
                     "(set-logic QF_AX)\n"
@@ -966,7 +966,6 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             {
                 "name": "qf_ax_row2_unsat",
                 "expected_rc": 20,
-                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
                 "expected_eng": 3,
                 "smt2": (
                     "(set-logic QF_AX)\n"
@@ -976,6 +975,19 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                     "(declare-const i1 I)\n(declare-const v1 E)\n"
                     "(assert (not (= i0 i1)))\n"
                     "(assert (not (= (select (store (store a0 i0 v0) i1 v1) i0) v0)))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_ax_ext_unsat",
+                "expected_rc": 20,
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic QF_AX)\n"
+                    "(declare-sort I 0)\n(declare-sort E 0)\n"
+                    "(declare-const a0 (Array I E))\n"
+                    "(declare-const i0 I)\n"
+                    "(assert (not (= a0 (store a0 i0 (select a0 i0)))))\n"
                     "(check-sat)\n"
                 ),
             },
@@ -1013,7 +1025,6 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             {
                 "name": "qf_alia_eq_unsat",
                 "expected_rc": 20,
-                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
                 "expected_eng": 3,
                 "smt2": (
                     "(set-logic QF_ALIA)\n"
@@ -1023,15 +1034,26 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 ),
             },
             {
-                "name": "qf_auflia_arith_unsup",
-                "expected_rc": 0,
-                "expected_eng": 0,
+                "name": "qf_auflia_arith_unsat",
+                "expected_rc": 20,
+                "expected_eng": 5,
                 "smt2": (
                     "(set-logic QF_AUFLIA)\n"
                     "(declare-const a (Array Int Int))\n"
                     "(declare-const i Int)\n"
                     "(assert (<= 0 i))\n"
                     "(assert (= (select (store a i 1) i) 2))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_s_str_unsup",
+                "expected_rc": 0,
+                "expected_eng": 0,
+                "smt2": (
+                    "(set-logic QF_S)\n"
+                    "(declare-const s String)\n"
+                    "(assert (= s \"a\"))\n"
                     "(check-sat)\n"
                 ),
             },

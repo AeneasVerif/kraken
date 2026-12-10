@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubFns
@@ -55,6 +56,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt
 
@@ -82,6 +84,7 @@ extern u32 cpc_unwrap_not(u64 in0_ptr, u64 cert_ptr, u32 tid);
 extern u64 cpc_bin_children(u64 in0_ptr, u64 cert_ptr, u32 tid, u32 want_op);
 extern u64 cpc_check_tseitin(u64 work_ptr, u64 step_base, u64 pos);
 extern u64 cpc_check_dt_quant(u64 work_ptr, u64 step_base, u64 pos);
+extern u64 cpc_check_array(u64 work_ptr, u64 step_base, u64 pos);
 
 extern u64 cpc_aux_rd32(u64 base, u64 byte_off);
 extern u64 cpc_aux_rd64(u64 base, u64 byte_off);
@@ -964,6 +967,12 @@ u64 cpc_dispatch_rule(u64 work_ptr, u64 step_base, u64 pos, u32 step_idx, u64 mo
       return cpc_check_dt_quant(work_ptr, step_base, pos);
     }
   }
+  if ((mode_flags & CPC_MODE_ALLOW_SUB_EXT) != 0ULL) {
+    if (opc >= CPC_STEP_ARRAYS_ROW && opc <= CPC_STEP_ARRAYS_EXT) {
+      if (flags != 0u) { return 0ULL; }
+      return cpc_check_array(work_ptr, step_base, pos);
+    }
+  }
   return 0ULL;
 }
 
@@ -1124,18 +1133,18 @@ u64 cpc_check_sundance_core_bytes(u64 in0_ptr, u64 in0_len, u64 cert_ptr, u64 ce
 
 end Entry
 
-/-- All new CheckCore rules + sub-dispatcher C0 functions (`Rules + SubCcLfk + SubBvpLrat +
-SubArt + SubAcCrpLia + Entry`). -/
+/-- All new CheckCore rules + sub-dispatcher C0 functions (`Rules + SubCcLfk + RulesArray +
+SubBvpLrat + SubArt + SubAcCrpLia + Entry`). -/
 @[expose] def checkCoreRulesSubFns : List Fn :=
-  cpc_rules_fns ++ cpc_sub_cc_lfk_fns ++ cpc_sub_bvp_lrat_fns ++
+  cpc_rules_fns ++ cpc_sub_cc_lfk_fns ++ cpc_rules_array_fns ++ cpc_sub_bvp_lrat_fns ++
   cpc_sub_art_fns ++ cpc_sub_ac_crp_lia_fns ++ Entry.cpc_core_entry_fns
 
 /-- Complete topological function list for the unified CheckCore module (`210` reused verified
-sub-checker functions + `66` Pass-1 validator functions + `Rules`/`SubDispatch`/`Replay`/`Entry`).
--/
+sub-checker functions + `66` Pass-1 validator functions + `Rules`/`RulesArray`/`SubDispatch`/
+`Replay`/`Entry`). -/
 @[expose] def checkCoreExtFns : List Fn :=
   sharedSubCheckerFns ++ cpcValidateExtFns ++
-  cpc_rules_fns ++ cpc_sub_cc_lfk_fns ++ cpc_sub_bvp_lrat_fns ++
+  cpc_rules_fns ++ cpc_sub_cc_lfk_fns ++ cpc_rules_array_fns ++ cpc_sub_bvp_lrat_fns ++
   cpc_sub_art_fns ++ [cpc_is_false_node] ++ cpc_sub_ac_crp_lia_fns ++
   [cpc_replay_one_step, cpc_replay_loop] ++ Entry.cpc_core_entry_fns
 

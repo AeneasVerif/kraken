@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesBridges
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesArrayBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -899,11 +900,12 @@ public theorem rawSubDispatchStepOk_soundDt (modeFlags : BitVec 64) :
 public theorem rawPhase1CoreRuleOk_sound :
     StepRuleSoundUnder anyModelPred RawPhase1CoreRuleOk := by
   intro p c step premTerms hwf ⟨hqf, hndt, m, hRule⟩ M hMP hprems
-  rcases hRule with ⟨_, hCnf⟩ | hSub | ⟨_, _, hDtQ⟩
+  rcases hRule with ⟨_, hCnf⟩ | hSub | ⟨_, _, hDtQ⟩ | ⟨_, _, hArr⟩
   · exact rawTseitinStepOk_sound p c step premTerms hwf hCnf M hMP hprems
   · exact rawSubDispatchStepOk_sound m p c step premTerms hwf hSub M hMP hprems
   · rcases hwf with ⟨_, _, _, hdag⟩
     exact (not_rawDtQuantStepOk_of_qf_noDt hdag.1 hqf hndt hDtQ).elim
+  · exact rawArrayStepOk_sound p c step premTerms hwf hArr M hMP hprems
 
 /-- **Extended `.fullDtQuant` Soundness of `RawCheckCoreRuleOk` (`<= std3`).** -/
 public theorem rawCheckCoreRuleOk_soundDt (modeFlags : BitVec 64) :
@@ -911,13 +913,15 @@ public theorem rawCheckCoreRuleOk_soundDt (modeFlags : BitVec 64) :
   intro p c allSorts allSyms allNodes step premTerms
   dsimp only
   intro hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hR M₀ hdtAx hprems
-  rcases hR with ⟨_, hCnf⟩ | hSub | ⟨_, _, hDtQ⟩
+  rcases hR with ⟨_, hCnf⟩ | hSub | ⟨_, _, hDtQ⟩ | ⟨_, _, hArr⟩
   · exact rawTseitinStepOk_soundDt p c allSorts allSyms allNodes step premTerms
       hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hCnf M₀ hdtAx hprems
   · exact rawSubDispatchStepOk_soundDt modeFlags p c allSorts allSyms allNodes step premTerms
       hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hSub M₀ hdtAx hprems
   · exact rawDtQuantStepOk_soundDt p c allSorts allSyms allNodes step premTerms
       hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hDtQ M₀ hdtAx hprems
+  · exact rawArrayStepOk_soundDt p c allSorts allSyms allNodes step premTerms
+      hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hArr M₀ hdtAx hprems
 
 /-! ## 7. End-to-End Replay `Unsat` (`Phase 1`) & `UnsatDt` (`Sundance` / `.fullDtQuant`) -/
 
@@ -1171,6 +1175,8 @@ public theorem cpc_check_sundance_core_bytes_unsatDt
 
 #assert_std3 rawSubDispatchStepOk_sound
 #assert_std3 rawSubDispatchStepOk_soundDt
+#assert_std3 rawArrayStepOk_sound
+#assert_std3 rawArrayStepOk_soundDt
 #assert_std3 rawPhase1CoreRuleOk_sound
 #assert_std3 rawCheckCoreRuleOk_soundDt
 #assert_std3 unsat_of_rawProofOk_phase1

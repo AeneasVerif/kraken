@@ -137,6 +137,24 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 #assert_std3 subBundle_rawSubArt_sound
 #assert_std3 cpc_check_sub_dispatch_wp
 #assert_std3 cpc_dispatch_rule_wp
+#assert_std3 cpc_arr_or_has_lit_wp
+#assert_std3 cpc_arr_justify_eq_wp
+#assert_std3 cpc_arr_eq_or_just_wp
+#assert_std3 cpc_arr_find_pos_eq_wp
+#assert_std3 cpc_arr_verify_row1_dir_wp
+#assert_std3 cpc_arr_check_row1_wp
+#assert_std3 cpc_arr_match_row2_dir_wp
+#assert_std3 cpc_arr_try_row2_lit_wp
+#assert_std3 cpc_arr_find_row2_cand_wp
+#assert_std3 cpc_arr_verify_row2_wp
+#assert_std3 cpc_arr_try_ext_lit_wp
+#assert_std3 cpc_arr_find_ext_cand_wp
+#assert_std3 cpc_arr_verify_ext_wp
+#assert_std3 cpc_check_array_wp
+#assert_std3 cpcRulesArray_tableImpl
+#assert_std3 subBundle_rawArray_sound
+#assert_std3 rawArrayStepOk_sound
+#assert_std3 rawArrayStepOk_soundDt
 #assert_std3 cpc_replay_one_step_ext_wp
 #assert_std3 cpc_replay_loop_ext_wp
 #assert_std3 cpc_check_phase1_core_bytes_wp
@@ -553,6 +571,232 @@ private def runArraySuite : Lean.MetaM Unit := do
     (← runSundanceCore "pos_quant_inst_arr_ib" qArrProb (mkQCert 1)) 1
   assertEqRc "neg_quant_inst_arr_ii"
     (← runSundanceCore "neg_quant_inst_arr_ii" qArrProb (mkQCert 2)) 0
+
+  -- 10. SUN-CC-5b: End-to-end `cpc_check_sundance_core_bytes` Theory of Arrays
+  --     rules `0x00B0..0x00B3`
+  let arrRuleSorts : Array SortRec := #[
+    { self := 0, kind := .bool,  a := 0, b := 0 },
+    { self := 1, kind := .int,   a := 0, b := 0 },
+    { self := 2, kind := .array, a := 1, b := 1 }
+  ]
+  let arrRuleSyms : Array SymRec := #[
+    { self := 0, kind := .funSym, arity := 0, retSort := 2, argPoolOff := 0 },
+    { self := 1, kind := .funSym, arity := 0, retSort := 2, argPoolOff := 0 },
+    { self := 2, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 },
+    { self := 3, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 },
+    { self := 4, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 }
+  ]
+  -- Nodes 0..25:
+  -- 0:a1, 1:a2, 2:i, 3:j, 4:v, 5:store(a1,i,v), 6:sel_w=select(5,j), 7:sel_r=select(a1,j),
+  -- 8:const(v), 9:sel_cst=select(8,i), 10:select(a1,i), 11:select(a2,j),
+  -- 12:k=deqDiff(a1,a2), 13:select(a1,k), 14:select(a2,k),
+  -- 15:(i=j), 16:(i!=j), 17:(a1=a2), 18:(a1!=a2),
+  -- 19:(sel_w!=v), 20:(sel_cst!=v), 21:(10!=11), 22:(sel_w!=sel_r), 23:(13=14), 24:false,
+  -- 25:bad_k=deqDiff(a1,a1)
+  let arrRuleNodes : Array NodeRec := #[
+    { a0 := 0,  a1 := 0,  op := NodeOp.symRef.toUInt16,       ar := .symRef,  sortId := 2 },
+    { a0 := 1,  a1 := 0,  op := NodeOp.symRef.toUInt16,       ar := .symRef,  sortId := 2 },
+    { a0 := 2,  a1 := 0,  op := NodeOp.symRef.toUInt16,       ar := .symRef,  sortId := 1 },
+    { a0 := 3,  a1 := 0,  op := NodeOp.symRef.toUInt16,       ar := .symRef,  sortId := 1 },
+    { a0 := 4,  a1 := 0,  op := NodeOp.symRef.toUInt16,       ar := .symRef,  sortId := 1 },
+    { a0 := 0,  a1 := 3,  op := NodeOp.arrayStore.toUInt16,   ar := .pooled,  sortId := 2 },
+    { a0 := 5,  a1 := 3,  op := NodeOp.arraySelect.toUInt16,  ar := .inline2, sortId := 1 },
+    { a0 := 0,  a1 := 3,  op := NodeOp.arraySelect.toUInt16,  ar := .inline2, sortId := 1 },
+    { a0 := 4,  a1 := 0,  op := NodeOp.arrayConst.toUInt16,   ar := .inline1, sortId := 2 },
+    { a0 := 8,  a1 := 2,  op := NodeOp.arraySelect.toUInt16,  ar := .inline2, sortId := 1 },
+    { a0 := 0,  a1 := 2,  op := NodeOp.arraySelect.toUInt16,  ar := .inline2, sortId := 1 },
+    { a0 := 1,  a1 := 3,  op := NodeOp.arraySelect.toUInt16,  ar := .inline2, sortId := 1 },
+    { a0 := 0,  a1 := 1,  op := NodeOp.arrayDeqDiff.toUInt16, ar := .inline2, sortId := 1 },
+    { a0 := 0,  a1 := 12, op := NodeOp.arraySelect.toUInt16,  ar := .inline2, sortId := 1 },
+    { a0 := 1,  a1 := 12, op := NodeOp.arraySelect.toUInt16,  ar := .inline2, sortId := 1 },
+    { a0 := 2,  a1 := 3,  op := NodeOp.eq.toUInt16,           ar := .inline2, sortId := 0 },
+    { a0 := 2,  a1 := 3,  op := NodeOp.distinct.toUInt16,     ar := .inline2, sortId := 0 },
+    { a0 := 0,  a1 := 1,  op := NodeOp.eq.toUInt16,           ar := .inline2, sortId := 0 },
+    { a0 := 0,  a1 := 1,  op := NodeOp.distinct.toUInt16,     ar := .inline2, sortId := 0 },
+    { a0 := 6,  a1 := 4,  op := NodeOp.distinct.toUInt16,     ar := .inline2, sortId := 0 },
+    { a0 := 9,  a1 := 4,  op := NodeOp.distinct.toUInt16,     ar := .inline2, sortId := 0 },
+    { a0 := 10, a1 := 11, op := NodeOp.distinct.toUInt16,     ar := .inline2, sortId := 0 },
+    { a0 := 6,  a1 := 7,  op := NodeOp.distinct.toUInt16,     ar := .inline2, sortId := 0 },
+    { a0 := 13, a1 := 14, op := NodeOp.eq.toUInt16,           ar := .inline2, sortId := 0 },
+    { a0 := 0,  a1 := 0,  op := NodeOp.boolFalse.toUInt16,    ar := .inline0, sortId := 0 },
+    { a0 := 0,  a1 := 0,  op := NodeOp.arrayDeqDiff.toUInt16, ar := .inline2, sortId := 1 }
+  ]
+  let mkArrRuleProb (asserts : Array UInt32) : ByteArray :=
+    (mkProb arrRuleSorts arrRuleSyms arrRuleNodes #[0, 2, 4] #[] asserts).toByteArray
+  let mkCc2Aux (lhs rhs : UInt32) : List UInt8 :=
+    pushU32sLE #[0x31304343, 2, 1, 1, 0, 0,  0, lhs, 0, 0,  0, rhs, 0, 0,  0, 1,  0, 1] ++
+    pushU32sLE #[lhs, rhs]
+
+  -- 10A. `0x00B2` (`arraysReadOverWrite1`): ROW1, `constArray` collapse, & `select` congruence
+  let pRow1 := mkArrRuleProb #[15, 19]
+  let row1NodeX : Array NodeRec := #[
+    { a0 := 6, a1 := 4, op := NodeOp.eq.toUInt16, ar := .inline2, sortId := 0 }
+  ]
+  let cRow1Ok := (mkCert
+    #[ mkStep .assume               15 #[] #[0]
+     , mkStep .assume               19 #[] #[1]
+     , mkStep .arraysReadOverWrite1 26 #[0]
+     , mkStep .subCc                24 #[1, 2] #[0, 72, 72, 2] ]
+    0 #[] #[] row1NodeX #[] #[] (mkCc2Aux 6 4)).toByteArray
+  let cRow1NoPrem := (mkCert
+    #[ mkStep .assume               15 #[] #[0]
+     , mkStep .assume               19 #[] #[1]
+     , mkStep .arraysReadOverWrite1 26 #[]
+     , mkStep .subCc                24 #[1, 2] #[0, 72, 72, 2] ]
+    0 #[] #[] row1NodeX #[] #[] (mkCc2Aux 6 4)).toByteArray
+  assertEqRc "pos_arr_rule_row1"
+    (← runSundanceCore "pos_arr_rule_row1" pRow1 cRow1Ok) 1
+  assertEqRc "neg_arr_rule_row1_no_prem"
+    (← runSundanceCore "neg_arr_rule_row1_no_prem" pRow1 cRow1NoPrem) 0
+  assertEqRc "neg_arr_rule_row1_phase1"
+    (← runPhase1Core "neg_arr_rule_row1_phase1" pRow1 cRow1Ok) 0
+
+  let pConstRead := mkArrRuleProb #[20]
+  let cConstRead := (mkCert
+    #[ mkStep .assume               20 #[] #[0]
+     , mkStep .arraysReadOverWrite1 26 #[]
+     , mkStep .subCc                24 #[0, 1] #[0, 72, 72, 2] ]
+    0 #[] #[]
+    #[{ a0 := 9, a1 := 4, op := NodeOp.eq.toUInt16, ar := .inline2, sortId := 0 }]
+    #[] #[] (mkCc2Aux 9 4)).toByteArray
+  assertEqRc "pos_arr_rule_const_read"
+    (← runSundanceCore "pos_arr_rule_const_read" pConstRead cConstRead) 1
+
+  let pSelCong := mkArrRuleProb #[17, 15, 21]
+  let cSelCong := (mkCert
+    #[ mkStep .assume               17 #[] #[0]
+     , mkStep .assume               15 #[] #[1]
+     , mkStep .assume               21 #[] #[2]
+     , mkStep .arraysReadOverWrite1 26 #[0, 1]
+     , mkStep .subCc                24 #[2, 3] #[0, 72, 72, 2] ]
+    0 #[] #[]
+    #[{ a0 := 10, a1 := 11, op := NodeOp.eq.toUInt16, ar := .inline2, sortId := 0 }]
+    #[] #[] (mkCc2Aux 10 11)).toByteArray
+  assertEqRc "pos_arr_rule_select_cong"
+    (← runSundanceCore "pos_arr_rule_select_cong" pSelCong cSelCong) 1
+
+  -- `store` 3-child pooled congruence + cross-sort `constArray` collision rejection
+  let pStoreCong := (mkProb arrRuleSorts arrRuleSyms
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,     ar := .symRef,  sortId := 2 }
+     , { a0 := 1, a1 := 0, op := NodeOp.symRef.toUInt16,     ar := .symRef,  sortId := 2 }
+     , { a0 := 2, a1 := 0, op := NodeOp.symRef.toUInt16,     ar := .symRef,  sortId := 1 }
+     , { a0 := 3, a1 := 0, op := NodeOp.symRef.toUInt16,     ar := .symRef,  sortId := 1 }
+     , { a0 := 4, a1 := 0, op := NodeOp.symRef.toUInt16,     ar := .symRef,  sortId := 1 }
+     , { a0 := 0, a1 := 3, op := NodeOp.arrayStore.toUInt16, ar := .pooled,  sortId := 2 }
+     , { a0 := 3, a1 := 3, op := NodeOp.arrayStore.toUInt16, ar := .pooled,  sortId := 2 }
+     , { a0 := 0, a1 := 1, op := NodeOp.eq.toUInt16,         ar := .inline2, sortId := 0 }
+     , { a0 := 2, a1 := 3, op := NodeOp.eq.toUInt16,         ar := .inline2, sortId := 0 }
+     , { a0 := 5, a1 := 6, op := NodeOp.distinct.toUInt16,   ar := .inline2, sortId := 0 }
+     , { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16,  ar := .inline0, sortId := 0 } ]
+    #[0, 2, 4, 1, 3, 4] #[] #[7, 8, 9]).toByteArray
+  let cStoreCong := (mkCert
+    #[ mkStep .assume               7  #[]     #[0]
+     , mkStep .assume               8  #[]     #[1]
+     , mkStep .assume               9  #[]     #[2]
+     , mkStep .arraysReadOverWrite1 11 #[0, 1]
+     , mkStep .subCc                10 #[2, 3] #[0, 72, 72, 2] ]
+    0 #[] #[]
+    #[{ a0 := 5, a1 := 6, op := NodeOp.eq.toUInt16, ar := .inline2, sortId := 0 }]
+    #[] #[] (mkCc2Aux 5 6)).toByteArray
+  assertEqRc "pos_arr_rule_store_cong"
+    (← runSundanceCore "pos_arr_rule_store_cong" pStoreCong cStoreCong) 1
+
+  let pConstColl := (mkProb
+    #[ { self := 0, kind := .bool,  a := 0, b := 0 }
+     , { self := 1, kind := .int,   a := 0, b := 0 }
+     , { self := 2, kind := .array, a := 1, b := 1 }
+     , { self := 3, kind := .array, a := 0, b := 1 } ]
+    #[{ self := 0, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 }]
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,     ar := .symRef,  sortId := 1 }
+     , { a0 := 0, a1 := 0, op := NodeOp.arrayConst.toUInt16, ar := .inline1, sortId := 2 }
+     , { a0 := 0, a1 := 0, op := NodeOp.arrayConst.toUInt16, ar := .inline1, sortId := 3 }
+     , { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16,  ar := .inline0, sortId := 0 } ]
+    #[] #[] #[3]).toByteArray
+  let cConstColl := (mkCert
+    #[ mkStep .arraysReadOverWrite1 4 #[]
+     , mkStep .assume               3 #[] #[0] ]
+    0 #[] #[]
+    #[{ a0 := 1, a1 := 2, op := NodeOp.eq.toUInt16, ar := .inline2, sortId := 0 }]).toByteArray
+  assertEqRc "neg_arr_rule_const_sort_coll"
+    (← runSundanceCore "neg_arr_rule_const_sort_coll" pConstColl cConstColl) 0
+
+  -- 10B. `0x00B0` (`arraysReadOverWrite` / ROW2): premise-unit, `IMPLIES`, & clausal `OR`
+  let pRow2 := mkArrRuleProb #[16, 22]
+  let row2NodeX : Array NodeRec := #[
+    { a0 := 6,  a1 := 7,  op := NodeOp.eq.toUInt16,      ar := .inline2, sortId := 0 },
+    { a0 := 16, a1 := 26, op := NodeOp.implies.toUInt16, ar := .inline2, sortId := 0 },
+    { a0 := 15, a1 := 26, op := NodeOp.or.toUInt16,      ar := .inline2, sortId := 0 },
+    { a0 := 15, a1 := 26, op := NodeOp.implies.toUInt16, ar := .inline2, sortId := 0 }
+  ]
+  let cRow2Ok := (mkCert
+    #[ mkStep .arraysReadOverWrite 27 #[]
+     , mkStep .arraysReadOverWrite 28 #[]
+     , mkStep .assume              16 #[] #[0]
+     , mkStep .assume              22 #[] #[1]
+     , mkStep .arraysReadOverWrite 26 #[2]
+     , mkStep .subCc               24 #[3, 4] #[0, 72, 72, 2] ]
+    0 #[] #[] row2NodeX #[] #[] (mkCc2Aux 6 7)).toByteArray
+  let cRow2BadImp := (mkCert
+    #[ mkStep .arraysReadOverWrite 29 #[]
+     , mkStep .assume              16 #[] #[0]
+     , mkStep .assume              22 #[] #[1]
+     , mkStep .arraysReadOverWrite 26 #[1]
+     , mkStep .subCc               24 #[2, 3] #[0, 72, 72, 2] ]
+    0 #[] #[] row2NodeX #[] #[] (mkCc2Aux 6 7)).toByteArray
+  let cRow2BadFlags := (mkCert
+    #[ mkStep .assume              16 #[] #[0]
+     , mkStep .assume              22 #[] #[1]
+     , mkStep .arraysReadOverWrite 26 #[0] #[] 1
+     , mkStep .subCc               24 #[1, 2] #[0, 72, 72, 2] ]
+    0 #[] #[] row2NodeX #[] #[] (mkCc2Aux 6 7)).toByteArray
+  assertEqRc "pos_arr_rule_row2_all_forms"
+    (← runSundanceCore "pos_arr_rule_row2_all_forms" pRow2 cRow2Ok) 1
+  assertEqRc "neg_arr_rule_row2_bad_imp"
+    (← runSundanceCore "neg_arr_rule_row2_bad_imp" pRow2 cRow2BadImp) 0
+  assertEqRc "neg_arr_rule_row2_flags1"
+    (← runSundanceCore "neg_arr_rule_row2_flags1" pRow2 cRow2BadFlags) 0
+
+  -- 10C. `0x00B1` (`arraysReadOverWriteContra`): `sel_w != sel_r |- i = j` & `IMPLIES`
+  let cRowContra := (mkCert
+    #[ mkStep .arraysReadOverWriteContra 26 #[]
+     , mkStep .assume                    22 #[] #[1]
+     , mkStep .assume                    16 #[] #[0]
+     , mkStep .arraysReadOverWriteContra 15 #[1]
+     , mkStep .subCc                     24 #[2, 3] #[0, 72, 72, 2] ]
+    0 #[] #[]
+    #[{ a0 := 22, a1 := 15, op := NodeOp.implies.toUInt16, ar := .inline2, sortId := 0 }]
+    #[] #[] (mkCc2Aux 2 3)).toByteArray
+  assertEqRc "pos_arr_rule_row_contra"
+    (← runSundanceCore "pos_arr_rule_row_contra" pRow2 cRowContra) 1
+
+  -- 10D. `0x00B3` (`arraysExt`): `a1 != a2 |- select(a1, k) != select(a2, k)`, clausal `OR`,
+  --      & negative wrong-Skolem witness `deqDiff(a1, a1)` rejection
+  let pExt := mkArrRuleProb #[18, 23]
+  let extNodeX : Array NodeRec := #[
+    { a0 := 23, a1 := 0,  op := NodeOp.not.toUInt16,         ar := .inline1, sortId := 0 },
+    { a0 := 17, a1 := 26, op := NodeOp.or.toUInt16,          ar := .inline2, sortId := 0 },
+    { a0 := 0,  a1 := 25, op := NodeOp.arraySelect.toUInt16, ar := .inline2, sortId := 1 },
+    { a0 := 1,  a1 := 25, op := NodeOp.arraySelect.toUInt16, ar := .inline2, sortId := 1 },
+    { a0 := 28, a1 := 29, op := NodeOp.distinct.toUInt16,    ar := .inline2, sortId := 0 }
+  ]
+  let cExtOk := (mkCert
+    #[ mkStep .arraysExt 27 #[]
+     , mkStep .assume    18 #[] #[0]
+     , mkStep .assume    23 #[] #[1]
+     , mkStep .arraysExt 26 #[1]
+     , mkStep .subCc     24 #[2, 3] #[0, 72, 72, 2] ]
+    0 #[] #[] extNodeX #[] #[] (mkCc2Aux 13 14)).toByteArray
+  let cExtBadSkolem := (mkCert
+    #[ mkStep .assume    18 #[] #[0]
+     , mkStep .assume    23 #[] #[1]
+     , mkStep .arraysExt 30 #[0]
+     , mkStep .arraysExt 26 #[0]
+     , mkStep .subCc     24 #[1, 3] #[0, 72, 72, 2] ]
+    0 #[] #[] extNodeX #[] #[] (mkCc2Aux 13 14)).toByteArray
+  assertEqRc "pos_arr_rule_ext"
+    (← runSundanceCore "pos_arr_rule_ext" pExt cExtOk) 1
+  assertEqRc "neg_arr_rule_ext_skolem"
+    (← runSundanceCore "neg_arr_rule_ext_skolem" pExt cExtBadSkolem) 0
 
 private def runSuite : Lean.MetaM Unit := do
   -- 0. Verify all three closed modules compile cleanly under `FastInterp.compile`

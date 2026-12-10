@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
@@ -16,9 +17,11 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.ArrayMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
@@ -48,6 +51,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
@@ -56,24 +60,29 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Replay
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules
 
 public section
 
 /-! ## 1. Unified Mode-Parameterized CheckCore Rule Predicate -/
 
 /-- Unified rule predicate established by `cpc_dispatch_rule(..., modeFlags) == 1`:
-21 Tseitin CNF rules (`0x0040..0x0054`), 8 sub-checker families (`0x0081..0x0088`), and (when
+21 Tseitin CNF rules (`0x0040..0x0054`), 8 sub-checker families (`0x0081..0x0088`), (when
 `CPC_MODE_ALLOW_DT_QUANT` is enabled) 8 DT rules (`0x00D0..0x00D8`) + 3 quantifier/Skolem rules
-(`0x00C0..0x00C2`). -/
+(`0x00C0..0x00C2`), and (when `CPC_MODE_ALLOW_SUB_EXT` is enabled) 4 Theory-of-Arrays rules
+(`0x00B0..0x00B3`). -/
 @[expose] noncomputable def RawCheckCoreRuleOk (modeFlags : BitVec 64) : RawStepRulePred :=
   fun p c step premTerms =>
     (step.header.flags = stepFlagNone ∧ RawTseitinStepOk p c step premTerms) ∨
     RawSubDispatchStepOk modeFlags p c step premTerms ∨
     (modeAllowDtQuant modeFlags = true ∧
-      step.header.flags = stepFlagNone ∧ RawDtQuantStepOk p c step premTerms)
+      step.header.flags = stepFlagNone ∧ RawDtQuantStepOk p c step premTerms) ∨
+    (modeAllowSubExt modeFlags = true ∧
+      step.header.flags = stepFlagNone ∧ RawArrayStepOk p c step premTerms)
 
 /-- Phase-1 (`RawCertTablesValid`) rule predicate accepted by `cpc_replay_one_step` /
 `cpc_replay_loop`. -/
@@ -205,7 +214,7 @@ theorem cpcCheckSundanceCoreBytesSpec_xfree (R7 : RawStepRulePred) :
 /-- All CheckCore-local functions in `checkCoreExtFns` (everything after `sharedSubCheckerFns`). -/
 @[expose] def checkCoreLocalFns : List Fn :=
   cpcValidateExtFns ++
-  cpc_rules_fns ++ cpc_sub_cc_lfk_fns ++ cpc_sub_bvp_lrat_fns ++
+  cpc_rules_fns ++ cpc_sub_cc_lfk_fns ++ cpc_rules_array_fns ++ cpc_sub_bvp_lrat_fns ++
   cpc_sub_art_fns ++ [cpc_is_false_node] ++ cpc_sub_ac_crp_lia_fns ++
   [cpc_replay_one_step, cpc_replay_loop] ++ Entry.cpc_core_entry_fns
 
@@ -213,11 +222,12 @@ theorem checkCoreExtFns_eq_append :
     checkCoreExtFns = sharedSubCheckerFns ++ checkCoreLocalFns := by
   simp [checkCoreExtFns, checkCoreLocalFns, List.append_assoc]
 
-/-- Complete 174-row local specification table aligned 1-to-1 with `checkCoreLocalFns`. -/
+/-- Complete 188-row local specification table aligned 1-to-1 with `checkCoreLocalFns`. -/
 @[expose] noncomputable def checkCoreLocalSpecs : List SpecEntry :=
   extSpecs ++
   rulesSpecs ++
   subCcLfkSpecs ++
+  rulesArraySpecs ++
   subBvpLratSpecs ++
   subArtSpecs ++
   [⟨"cpc_is_false_node", [i64, i64, i32], [i64], cpcIsFalseNodeSpec, true⟩] ++
@@ -304,6 +314,10 @@ theorem sat_rules_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) : Γ.Sat 
   fun e he => h e (by simp [checkCoreLocalSpecs, he])
 
 theorem sat_subCcLfk_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) : Γ.Sat subCcLfkSpecs :=
+  fun e he => h e (by simp [checkCoreLocalSpecs, he])
+
+theorem sat_rulesArray_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
+    Γ.Sat rulesArraySpecs :=
   fun e he => h e (by simp [checkCoreLocalSpecs, he])
 
 theorem sat_subBvpLrat_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
