@@ -351,9 +351,23 @@ attribute [coe] ExtOrImmReg.imm
 
 instance {w} : Coe (RegOrZr w) (ShiftRegExpr w) where coe := fun r => { reg := r, amount := 0, shift := .LSL }
 
-/-- Prefetch operation hint for AArch64 `PRFM`. -/
-inductive PrefetchOp | pldl1keep | pldl2keep
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr, Inhabited
+inductive PrefetchOp
+  | pldl1keep | pldl1strm | pldl2keep | pldl2strm | pldl3keep | pldl3strm
+  | plil1keep | plil1strm | plil2keep | plil2strm | plil3keep | plil3strm
+  | pstl1keep | pstl1strm | pstl2keep | pstl2strm | pstl3keep | pstl3strm
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+instance : ToString PrefetchOp where
+  toString
+    | .pldl1keep => "pldl1keep" | .pldl1strm => "pldl1strm"
+    | .pldl2keep => "pldl2keep" | .pldl2strm => "pldl2strm"
+    | .pldl3keep => "pldl3keep" | .pldl3strm => "pldl3strm"
+    | .plil1keep => "plil1keep" | .plil1strm => "plil1strm"
+    | .plil2keep => "plil2keep" | .plil2strm => "plil2strm"
+    | .plil3keep => "plil3keep" | .plil3strm => "plil3strm"
+    | .pstl1keep => "pstl1keep" | .pstl1strm => "pstl1strm"
+    | .pstl2keep => "pstl2keep" | .pstl2strm => "pstl2strm"
+    | .pstl3keep => "pstl3keep" | .pstl3strm => "pstl3strm"
 
 inductive Operation : RegWidth → Type
   -- Loads and Stores.
@@ -476,7 +490,6 @@ inductive Operation : RegWidth → Type
   --
   -- Misc.
   | NOP {w} : Operation w
-  -- Non-faulting cache prefetch (`prfm pldl1keep/pldl2keep, [addr]`).
   | PRFM (prfop : PrefetchOp) (addr : AddrExpr) : Operation .W64
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 

@@ -42,7 +42,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.Kernels
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.BenchmarkCertKit
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.BenchmarkCertKit
+open Kraken (Labels)
 open LeanQbe.T.Examples.ChaCha (State Row rfcChaCha20Core rfc8439_expected_bytes
   rfc8439_expected_words rfc8439_test_init)
 open LeanQbe.T.Examples.Bignum (p25519)

@@ -29,7 +29,7 @@ public section
 namespace LeanQbe.T.Examples.Arisca.Build.CertCommon
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.BenchmarkCertKit Kraken
+open LeanQbe.T LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Module
 open LeanQbe.T.Examples.Arisca.Build

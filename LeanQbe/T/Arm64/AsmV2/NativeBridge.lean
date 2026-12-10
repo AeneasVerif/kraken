@@ -24,7 +24,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 open Std Std.ExtHashMap Std.Sat
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Arm64
@@ -38,31 +37,34 @@ open LeanQbe.T.BenchmarkCertKit
 /-- Dual angelic/operational reachability of a single Kraken AArch64 `Effects` tree. -/
 @[expose] public def arm64EffectsReach (st' : MachineState) : Effects → Prop
   | .done a => st' = a
-  | .unimplemented _ | .unaligned_sp _ | .nonmem_load .. | .nonmem_store .. => False
-  | @Effects.undefined α _ cont => ∃ v : α, arm64EffectsReach st' (cont v)
-  | .require_read_access _ _ cont | .require_write_access _ _ cont
+  | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
+  | .nonmem_load .. | .nonmem_store .. => False
+  | @Kraken.Effects.undefined _ α _ cont => ∃ v : α, arm64EffectsReach st' (cont v)
+  | .require_read_access _ cont | .require_write_access _ cont
   | .require_exec_access _ cont => arm64EffectsReach st' (cont ())
 
 public theorem arm64EffectsReach_sound (eff : Effects) {P : MachineState → Prop}
     {st' : MachineState} (hall : eff.All P) (hr : arm64EffectsReach st' eff) : P st' := by
   induction eff with
   | done _ => cases hr; exact hall
-  | unimplemented _ | unaligned_sp _ | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
     exact hr.elim
   | undefined _ ih => rcases hr with ⟨v, hv⟩; exact ih v (hall v) hv
-  | require_read_access _ _ _ ih | require_write_access _ _ _ ih
+  | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () hall hr
 
 public theorem arm64EffectsReach_exists (eff : Effects) {P : MachineState → Prop}
     (hall : eff.All P) : ∃ st', arm64EffectsReach st' eff ∧ P st' := by
   induction eff with
   | done a => exact ⟨a, rfl, hall⟩
-  | unimplemented _ | unaligned_sp _ | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
     exact hall.elim
   | @undefined α inst _ ih =>
     let v : α := inst.from_hash 0
     obtain ⟨st', hr, hp⟩ := ih v (hall v); exact ⟨st', ⟨v, hr⟩, hp⟩
-  | require_read_access _ _ _ ih | require_write_access _ _ _ ih
+  | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () hall
 
 /-- Operational single-step transition relation dual to `Kraken.AArch64.step1`. -/
@@ -95,7 +97,7 @@ public theorem arm64_stepRel_stutter_of_ra_outside
     rw [hlen]; exact hload.text_size_eq.symm
   intro ⟨data, pc⟩ st' hpc; dsimp only at hpc; subst hpc
   exact host_stepRel_stutter_of_ra_outside (effReach := arm64EffectsReach st')
-    (interp := @_root_.Directives.interp (_root_.Executable.labels (@Host.exe h)))
+    (interp := @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h)))
     hload.layout_start htot hload.fits_addr hra data (fun pc' s' => .done ⟨s', pc'⟩) rfl
 
 /-- Split `armInitMemAt sp0 maxNativeStack bs` for ANY `b ≤ maxNativeStack` and ANY payload

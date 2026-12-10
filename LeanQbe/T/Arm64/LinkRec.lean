@@ -24,7 +24,8 @@ namespace LeanQbe.T.Arm64.LinkRec
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.BenchmarkCertKit
-open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64
+open Kraken (Labels)
 
 /-! ## 1. Hint Splicing and Kernel-Certified `CompiledRec` Bundles -/
 

@@ -28,7 +28,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
+open Kraken (Labels require_access)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -43,9 +44,10 @@ nondeterminism, and records every `require_exec_access`, `require_read_access`,
   | .unimplemented _ => False
   | .gp_unaligned .. => False
   | .divide_error => False
+  | .unaligned_sp _ => False
   | .nonmem_load .. => False
   | .nonmem_store .. => False
-  | @Effects.undefined α _ cont => ∃ v : α, x64EffectsTrace tr st' (cont v)
+  | @Kraken.Effects.undefined _ α _ cont => ∃ v : α, x64EffectsTrace tr st' (cont v)
   | .require_exec_access p cont =>
       ∃ tr', tr = .exec p.lower p.upper :: tr' ∧ x64EffectsTrace tr' st' (cont ())
   | .require_read_access span cont =>
@@ -60,7 +62,7 @@ public theorem x64EffectsTrace_to_reach (eff : Effects) {tr : LeakTrace} {st' : 
     (htr : x64EffectsTrace tr st' eff) : x64EffectsReach st' eff := by
   induction eff generalizing tr with
   | done a => exact htr.2
-  | unimplemented _ | gp_unaligned _ _ | divide_error
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
   | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact htr.elim
   | undefined _ ih => rcases htr with ⟨v, hv⟩; exact ⟨v, ih v hv⟩
   | require_exec_access _ _ ih | require_read_access _ _ ih
@@ -81,7 +83,7 @@ public theorem x64EffectsTrace_exists (eff : Effects) {P : MachineState → Prop
     (hall : eff.All P) : ∃ tr st', x64EffectsTrace tr st' eff ∧ P st' := by
   induction eff with
   | done a => exact ⟨[.next a.pc], a, ⟨rfl, rfl⟩, hall⟩
-  | unimplemented _ | gp_unaligned _ _ | divide_error
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
   | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hall.elim
   | @undefined α inst _ ih =>
     let v : α := inst.from_hash 0
@@ -167,7 +169,7 @@ public theorem x64EffectsTrace_require_write_access {addr : BitVec 64} {bytes : 
 return address `ra` (`st.pc ≠ ra` on every taken step, eliminating post-return stutter). -/
 public abbrev ByteStepsCT (img : CodeImage) (baseAddr ra : Int64) :
     MachineState → LeakTrace → MachineState → Prop :=
-  StepsCT MachineState.pc (byteStepCT img baseAddr) ra
+  StepsCT Kraken.MachineState.pc (byteStepCT img baseAddr) ra
 
 public theorem byteStepCT_to_byteStepRel {img : CodeImage} {baseAddr : Int64}
     {st st' : MachineState} {tr : LeakTrace}
@@ -249,7 +251,7 @@ public theorem stepB_eq_instr_interp_of_loaded
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     let sz := h.layout.size k
     stepB img baseAddr st .done =
-      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
+      @_root_.Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat sz⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat sz⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) :=

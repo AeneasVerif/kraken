@@ -16,7 +16,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 open LeanQbe.T.Asm
 
 /-- Closed-module (`loopAlign = false`, `lm.relocs = []`) soundness of `lowerDirectives`

@@ -42,7 +42,8 @@ section
 namespace LeanQbeTest.T.MainCertInlineTest
 
 open Std Std.ExtHashMap Std.Sat
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbeTest.T.Common.Fixtures
 
 abbrev fnStep := fnStepInl

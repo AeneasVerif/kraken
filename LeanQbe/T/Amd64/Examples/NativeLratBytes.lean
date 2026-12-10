@@ -28,7 +28,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Examples.NativeLratBytes
 
 open Std Std.ExtHashMap Std.Sat
-open Kraken
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Native.LratBytes
 open LeanQbe.T.Examples.BenchmarkCertKit

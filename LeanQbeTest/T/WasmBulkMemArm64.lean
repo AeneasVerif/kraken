@@ -30,7 +30,8 @@ section
 namespace LeanQbeTest.T.WasmBulkMemArm64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbeTest.T.WasmBulkMemTest LeanQbeTest.T.WasmCertKit
 
 /-! ## 1. Multi-Chunk AAPCS64 Compilation Certificate -/

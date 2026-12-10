@@ -34,7 +34,7 @@ theorem x64FrameSize_mod (ns : Nat) : x64FrameSize ns % 16 = 8 := by
   rcases Nat.mod_two_eq_zero_or_one ns with h | h <;> simp [h] <;> omega
 
 @[t_step_simp]
-theorem x64AtSpR10_interp [Labels] (regs : Reg64s) (p : Std.Rco Int64) :
+theorem x64AtSpR10_interp [Kraken.Labels] (regs : Reg64s) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ x64AtSpR10 regs p).zeroExtend 64 =
       regs.get64 .rsp + regs.get64 .r10 := by
   simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, Width.bytes, ConstExpr.interp!,
@@ -44,7 +44,7 @@ theorem x64AtSpR10_interp [Labels] (regs : Reg64s) (p : Std.Rco Int64) :
   exact ofInt_toInt_add (regs.get64 .rsp) (regs.get64 .r10)
 
 @[t_step_simp]
-theorem x64AtSp_interp [Labels] (regs : Reg64s) (off : Int64) (p : Std.Rco Int64) :
+theorem x64AtSp_interp [Kraken.Labels] (regs : Reg64s) (off : Int64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (x64AtSp off) regs p).zeroExtend 64 =
       regs.get64 .rsp + off.toBitVec := by
   rw [AddrExpr.interp_base_disp]
@@ -78,7 +78,7 @@ private theorem x64AddSpD_fallsTo (c : Int64) (s : MachineData) :
 
 private theorem x64StAddr_fallsTo (r : Reg64) (addr : AddrExpr) (a : BitVec 64)
     {R : Mem 64 → Prop} (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hmem : (region a 8 ⋆ R) s.dmem) :
     Directive.FallsTo (ins (.mov (.mem addr) (.reg (q r)))) s
@@ -93,7 +93,7 @@ private theorem x64StAddr_fallsTo (r : Reg64) (addr : AddrExpr) (a : BitVec 64)
 
 private theorem x64LdAddr_fallsTo (rd : Reg64) (addr : AddrExpr) (a v : BitVec 64)
     {R : Mem 64 → Prop} (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hmem : (cell64 a v ⋆ R) s.dmem) :
     Directive.FallsTo (ins (.mov (.reg (q rd)) (.mem addr))) s
@@ -525,7 +525,7 @@ theorem x64SymAddr_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg64} {s : Machi
         { base := some .rip, idx := none,
           disp := .sub (.label sym) .after_current_instruction } s.regs
         ⟨Host.addrOf k, Host.addrOf (k + 1)⟩).zeroExtend 64 =
-        (Labels.label! sym).toBitVec := by
+        (Kraken.Labels.label! sym).toBitVec := by
     simp only [AddrExpr.interp, ConstExpr.interp!,
       BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, Int.add_zero]
     rw [BitVec.ofInt_add]

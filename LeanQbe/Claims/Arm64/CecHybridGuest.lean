@@ -43,7 +43,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.CecHybridGuest
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Arm64.CecHybCert LeanQbe.T.Arm64.CecHybGuestCert
 open LeanQbe.T.Arm64.AriscaCertWasmFull LeanQbe.T.Arm64.AriscaCertWasmGuest
 open LeanQbe.T.Examples.Arisca.Build.GuestWm LeanQbe.T.Examples.Arisca.Build.GuestWmWasm

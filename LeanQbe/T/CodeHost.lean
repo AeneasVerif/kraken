@@ -99,10 +99,10 @@ abbrev CodeHost.ofWellFormedLayout (prog : Program Instr Const)
     Kraken.Program.sizeBefore_eq_of_addrOf_eq prog h
 
 /-- Address lookup map for the ambient `CodeHost` matching `Executable.labels`. -/
-def CodeHost.labels [DecidableEq Instr] [DecidableEq Const] [h : CodeHost Instr Const]
+def CodeHost.labels [h : CodeHost Instr Const]
     (l : Label) : Option Int64 :=
   h.exe.withAddresses.findSome?
-    (fun { directive, addr, .. } => if directive = .label l then .some addr else .none)
+    (fun { directive, addr, .. } => if directive.isLabel l then .some addr else .none)
 
 /-- No label is defined twice in the host program. `CodeHost` does not provide this. -/
 abbrev CodeHost.LabelsUnique [h : CodeHost Instr Const] : Prop :=
@@ -166,7 +166,7 @@ theorem CodeHost.directivesAtAddress_addrOf [h : CodeHost Instr Const] {k : Nat}
   · intro c hc
     grind [Kraken.Executable.getElem?_withAddresses_eq]
 
-theorem CodeHost.label?_eq_some_of_addrOf [DecidableEq Instr] [DecidableEq Const]
+theorem CodeHost.label?_eq_some_of_addrOf
     [h : CodeHost Instr Const] {l : Label} {k : Nat}
     (hk : h.prog[k]? = some (.label l))
     (hfirst : ∀ j, j < k → h.prog[j]? ≠ some (.label l)) :
@@ -177,7 +177,7 @@ theorem CodeHost.label?_eq_some_of_addrOf [DecidableEq Instr] [DecidableEq Const
     (b := h.exe.addrOf k)]
   · rw [Kraken.Executable.getElem?_withAddresses_eq, h.exe_getElem?, hk]
     rfl
-  · simp
+  · simp [Kraken.Directive.isLabel_iff]
   · intro j hj c hc
     rw [Kraken.Executable.getElem?_withAddresses_eq, h.exe_getElem?] at hc
     cases hd : h.prog[j]? with
@@ -186,9 +186,9 @@ theorem CodeHost.label?_eq_some_of_addrOf [DecidableEq Instr] [DecidableEq Const
       simp only [hd, Option.map_some, Option.some.injEq] at hc
       subst hc
       have hne : d ≠ .label l := fun e => hfirst j hj (by rw [hd, e])
-      simp [hne]
+      simp [Kraken.Directive.isLabel_iff, hne]
 
-theorem CodeHost.label!_eq_addrOf [DecidableEq Instr] [DecidableEq Const]
+theorem CodeHost.label!_eq_addrOf
     [h : CodeHost Instr Const] {label! : Label → Int64}
     (hOf : ∀ {l a}, h.labels l = some a → label! l = a)
     {l : Label} {k : Nat} (hk : h.prog[k]? = some (.label l))
@@ -196,7 +196,7 @@ theorem CodeHost.label!_eq_addrOf [DecidableEq Instr] [DecidableEq Const]
     label! l = h.addrOf k :=
   hOf (h.label?_eq_some_of_addrOf hk hfirst)
 
-theorem CodeHost.label?_eq_none [DecidableEq Instr] [DecidableEq Const]
+theorem CodeHost.label?_eq_none
     [h : CodeHost Instr Const] {l : Label}
     (hnone : ∀ i : Nat, h.prog[i]? ≠ some (.label l)) :
     h.labels l = none := by
@@ -211,14 +211,14 @@ theorem CodeHost.label?_eq_none [DecidableEq Instr] [DecidableEq Const]
     simp only [hd, Option.map_some, Option.some.injEq] at hi
     subst hi
     have hne : d ≠ .label l := fun e => hnone i (by rw [hd, e])
-    simp [hne]
+    simp [Kraken.Directive.isLabel_iff, hne]
 
 theorem CodeHost.LabelsUnique.first [h : CodeHost Instr Const] (hu : h.LabelsUnique)
     {l : Label} {k : Nat} (hk : h.prog[k]? = some (.label l)) :
     ∀ j, j < k → h.prog[j]? ≠ some (.label l) :=
   fun j hj h' => Nat.ne_of_lt hj (hu j k l h' hk)
 
-theorem CodeHost.label!_eq_addrOf_of_unique [DecidableEq Instr] [DecidableEq Const]
+theorem CodeHost.label!_eq_addrOf_of_unique
     [h : CodeHost Instr Const] {label! : Label → Int64}
     (hOf : ∀ {l a}, h.labels l = some a → label! l = a)
     (hu : h.LabelsUnique) {l : Label} {k : Nat} (hk : h.prog[k]? = some (.label l)) :

@@ -37,7 +37,7 @@ section
 
 namespace LeanQbeTest.T.MainLinkReuseM7DryRunTest
 
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.KissatPlainCert2
 open LeanQbe.T.Amd64.KissatPlainCert5
 open LeanQbe.T.Amd64.KissatPlainBounds

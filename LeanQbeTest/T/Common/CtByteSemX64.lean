@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Common.CtByteSemX64
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Native.Curve25519Limbs
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Amd64.Native
@@ -137,7 +137,7 @@ private theorem x64EffectsTrace_ne_nil (eff : Effects) {tr : LeakTrace} {st' : M
     (h : x64EffectsTrace tr st' eff) : tr ≠ [] := by
   induction eff generalizing tr with
   | done a => rw [h.1]; exact List.cons_ne_nil _ _
-  | unimplemented _ | gp_unaligned _ _ | divide_error
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
   | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact h.elim
   | undefined _ ih => rcases h with ⟨v, hv⟩; exact ih v hv
   | require_exec_access _ _ _ | require_read_access _ _ _ | require_write_access _ _ _ =>

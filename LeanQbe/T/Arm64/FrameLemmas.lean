@@ -35,21 +35,21 @@ public theorem armCheckSP_eq_false (s : MachineData) (hsp : (get s .SP).toNat % 
   simp [Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, BitVec.take, h']
 
 @[t_step_simp]
-public theorem armAtSp_eval [Labels] (s : MachineData) (o : Nat) (p : Std.Rco Int64) :
+public theorem armAtSp_eval [Kraken.Labels] (s : MachineData) (o : Nat) (p : Std.Rco Int64) :
     (atOff .SP o).eval s p = (s.regs.SP.toBitVec + BitVec.ofNat 64 o, s) := by
   dsimp only [AddrExpr.eval, ConstExpr.interp!]
   simp only [Reg64s.getRegOrSp_sp64, BitVec.signed,
     BitVec.ofInt_add, BitVec.ofInt_toInt, ofInt_toInt_ofNat]
 
 @[t_step_simp]
-public theorem armAtSpIdx_eval [Labels] (s : MachineData) (r : XReg) (p : Std.Rco Int64) :
+public theorem armAtSpIdx_eval [Kraken.Labels] (s : MachineData) (r : XReg) (p : Std.Rco Int64) :
     (armAtSpIdx r).eval s p = (s.regs.SP.toBitVec + (s.regs.getXReg r).toBitVec, s) := by
   dsimp only [AddrExpr.eval, MemExtRegExpr.interp, BitVec.apply_mem_extend]
   simp only [Reg64s.getRegOrSp_sp64, BitVec.signed, Reg64s.getRegOrZr64, RegOrZr.base]
   exact congrArg (·, s) (ofInt_toInt_add_toNat _ _)
 
 @[t_step_simp]
-public theorem armAtSpPre_eval [Labels] (s : MachineData) (n : Nat) (p : Std.Rco Int64) :
+public theorem armAtSpPre_eval [Kraken.Labels] (s : MachineData) (n : Nat) (p : Std.Rco Int64) :
     (atSpPre n).eval s p = (s.regs.SP.toBitVec - BitVec.ofNat 64 n, { s with regs :=
       { s.regs with SP := UInt64.ofBitVec (s.regs.SP.toBitVec - BitVec.ofNat 64 n) } }) := by
   dsimp only [AddrExpr.eval, ConstExpr.interp!]
@@ -60,7 +60,7 @@ public theorem armAtSpPre_eval [Labels] (s : MachineData) (n : Nat) (p : Std.Rco
         Int64.toBitVec_neg, ← BitVec.sub_eq_add_neg]; rfl]
 
 @[t_step_simp]
-public theorem armAtSpPost_eval [Labels] (s : MachineData) (n : Nat) (p : Std.Rco Int64) :
+public theorem armAtSpPost_eval [Kraken.Labels] (s : MachineData) (n : Nat) (p : Std.Rco Int64) :
     (atSpPost n).eval s p = (s.regs.SP.toBitVec, { s with regs :=
       { s.regs with SP := UInt64.ofBitVec (s.regs.SP.toBitVec + BitVec.ofNat 64 n) } }) := by
   dsimp only [AddrExpr.eval, ConstExpr.interp!]
@@ -209,7 +209,7 @@ private theorem armLoad64_pair_All {s : MachineData} {a v1 v2 : BitVec 64} {R : 
 
 private theorem armStAddr_fallsTo (r : XReg) (addr : AddrExpr) (a : BitVec 64) {R : Mem 64 → Prop}
     (s : MachineData) (hbase : addr.base = RegOrSp.SP) (hal : (get s .SP).toNat % 16 = 0)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64), addr.eval s p = (a, s))
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64), addr.eval s p = (a, s))
     (hmem : (region a 8 ⋆ R) s.dmem) : armDirFallsTo (ins (.STR (zr r .W64) addr)) s
       (fun s' => s'.regs = s.regs ∧ s'.status = s.status ∧
         (cell64 a (get s (.reg r)) ⋆ R) s'.dmem) := by
@@ -223,14 +223,15 @@ private theorem armStAddr_fallsTo (r : XReg) (addr : AddrExpr) (a : BitVec 64) {
 private theorem armLdAddr_fallsTo (rd : XReg) (addr : AddrExpr) (a v : BitVec 64)
     {R : Mem 64 → Prop} (s : MachineData) (hbase : addr.base = RegOrSp.SP)
     (hal : (get s .SP).toNat % 16 = 0)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64), addr.eval s p = (a, s))
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64), addr.eval s p = (a, s))
     (hmem : (cell64 a v ⋆ R) s.dmem) :
     armDirFallsTo (ins (.LDR (zr rd .W64) (.addr addr))) s (fun s' => s' = wr s rd v) := by
   intro _ p _ _ _ hk
   dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
     AddrExpr.interpLoad, AddrExpr.checkSPAlignment]
   simp only [hbase, armCheckSP_eq_false s hal,
-    Bool.false_eq_true, ↓reduceIte, haddr p, MachineData.setRegOrZr, setRegOrZr_zr, Effects.All]
+    Bool.false_eq_true, ↓reduceIte, haddr p, MachineData.setRegOrZr, setRegOrZr_zr,
+      Kraken.Effects.All]
   refine armLoad64_All hmem ?_; exact hk _ rfl
 
 private theorem armStSpXReg_wp [Host] (r : XReg) (o : Nat) {R : Mem 64 → Prop} (s : MachineData)
@@ -314,7 +315,7 @@ private theorem armLdpSpXReg_wp [Host] (rd1 rd2 : XReg) (o : Nat) (v1 v2 : BitVe
       (fun {_} _ _ _ _ hk => by
         dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrExpr.checkSPAlignment]
         simp only [armCheckSP_eq_false s hal, Bool.false_eq_true, ↓reduceIte, armAtSp_eval,
-          ← get_sp, MachineData.setRegOrZr, setRegOrZr_zr, Effects.All]
+          ← get_sp, MachineData.setRegOrZr, setRegOrZr_zr, Kraken.Effects.All]
         rw [show BitVec.ofNat 64 (o + 8) = BitVec.ofNat 64 o + 8#64 from BitVec.ofNat_add _ _,
           ← BitVec.add_assoc] at hmem
         refine armLoad64_pair_All hmem ?_; exact hk _ rfl)) ?_
@@ -364,7 +365,7 @@ private theorem armLdpPostSp_wp [Host] (rd1 rd2 : XReg) (n : Nat) (v1 v2 : BitVe
     (fun {_} _ _ _ _ hk => by
       dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrExpr.checkSPAlignment]
       simp only [armCheckSP_eq_false s hal, Bool.false_eq_true, ↓reduceIte, armAtSpPost_eval,
-        ← get_sp, MachineData.setRegOrZr, setRegOrZr_zr, Effects.All]
+        ← get_sp, MachineData.setRegOrZr, setRegOrZr_zr, Kraken.Effects.All]
       refine armLoad64_pair_All hmem ?_; exact hk _ rfl)) ?_
   rintro _ rfl; refine ⟨by simp,
     by rw [Reg64s.getXReg_setXReg_of_ne _ _ _ _ hrd.symm, Reg64s.getXReg_setXReg_same],

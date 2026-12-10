@@ -36,7 +36,7 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.IsaDiffFuzzArm64Test
 
 open Lean
-open Kraken
+open Kraken (Labels)
 open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Arm64
@@ -67,19 +67,9 @@ private def runStraightLineArmAst (init : MachineData) (ins : Instr) :
     Except String MachineData :=
   let dummyLabels : Labels := { label? _ := some 0 }
   let p : Std.Rco Int64 := ⟨0x1000, 0x1004⟩
-  let rec drain (h : UInt64) : Effects → Except String MachineData
-    | .done st => .ok st.data
-    | .unimplemented msg => .error msg
-    | .nonmem_load _ addr _ _ => .error s!"nonmem_load {repr addr}"
-    | .nonmem_store _ addr _ _ => .error s!"nonmem_store {repr addr}"
-    | .unaligned_sp sp => .error s!"unaligned_sp {sp}"
-    | .require_read_access _ _ ok | .require_write_access _ _ ok
-    | .require_exec_access _ ok =>
-      drain h (ok ())
-    | @Effects.undefined _ t cont => drain h (cont (t.from_hash h))
   let eff := @Instr.interp dummyLabels ins init p (fun d => .done ⟨d, p.upper⟩)
     (fun _ _ => .unimplemented "jump")
-  drain 0x5a5a5a5a5a5a5a5a eff
+  (Kraken.Effects.run 0x5a5a5a5a5a5a5a5a eff).map Kraken.MachineState.data
 
 private def boundary64 : Array UInt64 := #[
   0, 1, 2, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff,
@@ -288,13 +278,13 @@ private def runArmWave2Suite : IO Nat := do
         if (decodeWord w).isNone then
           throw <| IO.userError s!"decodeWord none in tbz program at pc={4*i}"
       let exe := Program.fakeLayout prog
-      let startPc := (Executable.labels exe).label! "entry"
-      let donePc := (Executable.labels exe).label! "done"
+      let startPc := (Kraken.Executable.labels exe).label! "entry"
+      let donePc := (Kraken.Executable.labels exe).label! "done"
       let testVal := (0xdeadbeef00000000#64) ||| (1#64 <<< b)
       let st1 ← IO.ofExcept (Executable.eval exe
         { data := { regs := ({} : Reg64s).setXReg .X1 testVal }, pc := startPc }
-        (fun s => s.pc == donePc))
-      if st1.data.regs.getXReg .X0 != 10 then
+        (fun s => Kraken.MachineState.pc s == donePc))
+      if (Kraken.MachineState.data st1).regs.getXReg .X0 != 10 then
         throw <| IO.userError s!"tbz taken/not-taken mismatch w={rw} b={b}"
       count := count + 1
 
@@ -404,15 +394,15 @@ private def runEvalProgs : IO UInt32 := do
         let fullSeq := "__start:\n" ++ seq ++ "\n__end:"
         let prog ← Kraken.AArch64.Parser.parse fullSeq
         let exe := prog.fakeLayout
-        let startPc := (Executable.labels exe).label! "__start"
-        let endPc := (Executable.labels exe).label! "__end"
+        let startPc := (Kraken.Executable.labels exe).label! "__start"
+        let endPc := (Kraken.Executable.labels exe).label! "__end"
         let init : MachineState := {
           data := { regs := { SP := (0xcafe200 : UInt64) }, dmem := ∅ }
           pc := startPc
         }
-        match Executable.eval exe init (fun s => s.pc == endPc) with
+        match Executable.eval exe init (fun s => Kraken.MachineState.pc s == endPc) with
         | .ok st =>
-          let d := st.data
+          let d := Kraken.MachineState.data st
           let flags := Json.mkObj [
             ("n", Json.bool d.status.n), ("z", Json.bool d.status.z),
             ("c", Json.bool d.status.c), ("v", Json.bool d.status.v)

@@ -26,7 +26,8 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
 open LeanQbe.T.Examples.Kissat.KissatPlainCertCommon
-open LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Arm64.KissatPlainCert1 LeanQbe.T.Arm64.KissatPlainCert2
 open LeanQbe.T.Arm64.KissatPlainCert3 LeanQbe.T.Arm64.KissatPlainCert4
 open LeanQbe.T.Arm64.KissatPlainCert5 LeanQbe.T.Arm64.KissatPlainCert6

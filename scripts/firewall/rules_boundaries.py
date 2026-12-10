@@ -356,6 +356,9 @@ def check_l5_param_and_guards(
         reached = _walk_all_imports(
             root, imps, cache, root_pfx=pfx, path_exists=eff_exists
         )
+        unbridged = _walk_all_imports(
+            root, imps, cache, stop_bridge=True, root_pfx=pfx, path_exists=eff_exists
+        )
         forbidden = (
             lambda m: "Lemmas" in m
             or "Proof" in m
@@ -363,7 +366,6 @@ def check_l5_param_and_guards(
             or m == "LeanQbe.T.MainInline"
             or m.startswith("LeanQbe.T.MainCert")
             or bool(TARG_SUFFIX_RE.search(m))
-            or m == "Lean"
             or m.startswith(ARCH_PREFIXES)
         )
         violations.extend(
@@ -373,6 +375,15 @@ def check_l5_param_and_guards(
                 forbidden,
                 "compile-guard-core-leak",
                 "pure `CompileGuard` module pulls forbidden proof/target/meta module",
+            )
+        )
+        violations.extend(
+            _flag_chain_violations(
+                rel,
+                unbridged,
+                lambda m: m == "Lean",
+                "compile-guard-core-leak",
+                "pure `CompileGuard` module pulls un-allowlisted `Lean` meta module",
             )
         )
 

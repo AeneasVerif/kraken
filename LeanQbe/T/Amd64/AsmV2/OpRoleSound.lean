@@ -19,7 +19,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 
 /-! ## 1. `hasFormSpec` & `encodePacket_decodes_of_desc` -/
 

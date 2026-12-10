@@ -52,7 +52,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.NativeSundanceCheck
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.Sundance.Ref
 open LeanQbe.T.Examples.Sundance.Spec

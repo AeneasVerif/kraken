@@ -31,7 +31,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.AsmV2
 
 open Std
-open Kraken
+open Kraken (Labels)
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.LinkRec

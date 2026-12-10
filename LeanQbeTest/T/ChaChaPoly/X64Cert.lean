@@ -35,7 +35,6 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.ChaChaPoly.X64Cert
 
-open Kraken
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Crypto.ChaChaPoly
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.Native

@@ -45,7 +45,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.Compiler
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 
 public section
 

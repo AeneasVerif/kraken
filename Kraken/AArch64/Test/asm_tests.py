@@ -22,7 +22,7 @@ REGS = [f"x{i}" for i in range(31)] + ["sp"]
 FLAG_MAP = {"n": 31, "z": 30, "c": 29, "v": 28}
 TIMEOUT_SECONDS = 50
 # Kraken's initial sp and its stack mapping [STACK - STACK_SIZE, STACK), filled with 0xff
-# (`stackLocation`, `stackSize` and `initStack` in KrakenRunnerAArch64.lean).
+# (`stackLocation` in KrakenRunnerAArch64.lean; `stackSize` and `initStack` in Kraken/Fuzzer.lean).
 STACK = 0xcafe200
 STACK_SIZE = 800
 STATE_BYTES = (len(REGS) + 1) * 8

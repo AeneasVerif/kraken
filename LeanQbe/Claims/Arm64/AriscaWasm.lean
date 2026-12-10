@@ -28,7 +28,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.AriscaWasm
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Wasm
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Wasm
+open Kraken (Labels)
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Arm64.AriscaCertWasmFull LeanQbe.T.Arm64.AriscaCertWasmGuest

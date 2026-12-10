@@ -32,7 +32,8 @@ public import LeanQbe.T.Arm64.UnionFind
 -/
 set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.Kernels
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples
+open Kraken (Labels)
 open LeanQbe.T.Arm64.ChaCha LeanQbe.T.Arm64.Bignum LeanQbe.T.Arm64.UnionFind
 open LeanQbe.T.Examples.ChaCha (State Row chacha20BlockSpec rfcRounds rfcChaCha20Core
   rfc8439_expected_bytes rfc8439_expected_words rfc8439_test_init)

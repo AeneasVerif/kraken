@@ -31,7 +31,6 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert
 
-open Kraken
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Crypto.HmacHkdf
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native

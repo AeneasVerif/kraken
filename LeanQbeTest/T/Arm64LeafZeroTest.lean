@@ -48,7 +48,8 @@ namespace LeanQbeTest.T.Arm64LeafZeroTest
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Litmus LeanQbe.T.Notation
 open LeanQbeTest.T.Common.EmitKit LeanQbeTest.T.RegaTestKit
-open Kraken Kraken.AArch64
+open Kraken.AArch64
+open Kraken (Labels)
 
 /-! ## 1. Kernel `rfl` checks for `armFrame.leafZeroFrame` -/
 

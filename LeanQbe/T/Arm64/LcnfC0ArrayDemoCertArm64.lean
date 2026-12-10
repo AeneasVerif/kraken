@@ -36,7 +36,8 @@ public section
 namespace LeanQbe.T.Arm64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64.Examples.BenchWindow Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64.Examples.BenchWindow
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Containers Runtime.Spec.Strings
 open scoped LeanQbe.T
 

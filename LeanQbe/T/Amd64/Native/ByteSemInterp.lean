@@ -16,7 +16,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Kraken
+open Std
+open Kraken (Labels NondetSupportingType)
 open LeanQbe.T
 open LeanQbe.T.Amd64.AsmV2
 
@@ -305,19 +306,21 @@ private theorem rel_interp_congr (L₁ L₂ : Labels) [AddressSize]
     exact congrArg _ (funext fun v => funext fun s' => hret v s')
 
 private theorem undef_congr {α : Type} [NondetSupportingType α] {P Q : α → Effects}
-    (h : ∀ x, P x = Q x) : Effects.undefined P = Effects.undefined Q :=
-  congrArg Effects.undefined (funext h)
+    (h : ∀ x, P x = Q x) : Kraken.Effects.undefined P = Kraken.Effects.undefined Q :=
+  congrArg Kraken.Effects.undefined (funext h)
 
 private theorem ite_undef_congr {α : Type} [NondetSupportingType α] (c : Prop) [Decidable c]
     (x : α) {P Q : α → Effects} (h : ∀ y, P y = Q y) :
-    (if c then P x else Effects.undefined P) = (if c then Q x else Effects.undefined Q) := by
+    (if c then P x else Kraken.Effects.undefined P) =
+      (if c then Q x else Kraken.Effects.undefined Q) := by
   by_cases hc : c
   · rw [ite_eq_left hc, ite_eq_left hc]; exact h x
   · rw [ite_eq_right hc, ite_eq_right hc]; exact undef_congr h
 
 private theorem ite_undef_left_congr {α : Type} [NondetSupportingType α] (c : Prop) [Decidable c]
     {P Q : α → Effects} {e₁ e₂ : Effects} (h : ∀ y, P y = Q y) (he : e₁ = e₂) :
-    (if c then Effects.undefined P else e₁) = (if c then Effects.undefined Q else e₂) := by
+    (if c then Kraken.Effects.undefined P else e₁) =
+      (if c then Kraken.Effects.undefined Q else e₂) := by
   by_cases hc : c
   · rw [ite_eq_left hc, ite_eq_left hc]; exact undef_congr h
   · rw [ite_eq_right hc, ite_eq_right hc]; exact he
@@ -445,14 +448,9 @@ private theorem shxTag_interp_eq (L₁ L₂ : Labels) [AddressSize] {w : Width}
     (jmp : Int64 → MachineData → Effects) :
     @Operation.interp L₁ _ w (t.toOp d s₁ src2) p st next jmp =
       @Operation.interp L₂ _ w (t.toOp d s₂ src2) p st next jmp := by
-  cases t <;> (
-    cases w
-    · dsimp only [ShxTag.toOp, Operation.interp]
-    · dsimp only [ShxTag.toOp, Operation.interp]
-    · dsimp only [ShxTag.toOp, Operation.interp]
-      exact rm_interp_congr L₁ L₂ hs st (fun _ _ => rfl)
-    · dsimp only [ShxTag.toOp, Operation.interp]
-      exact rm_interp_congr L₁ L₂ hs st (fun _ _ => rfl))
+  cases t <;> cases w <;> (
+    dsimp only [ShxTag.toOp, Operation.interp]
+    exact rm_interp_congr L₁ L₂ hs st (fun _ _ => rfl))
 
 private inductive RegRmTag | popcnt | tzcnt | lzcnt | adcx | adox | cmovcc (cc : CondCode)
 private def RegRmTag.toOp : RegRmTag → {w : Width} → Reg w → RegOrMem w → Operation w
@@ -469,18 +467,9 @@ private theorem regRmTag_interp_eq (L₁ L₂ : Labels) [AddressSize] {w : Width
     @Operation.interp L₁ _ w (t.toOp d s₁) p st next jmp =
       @Operation.interp L₂ _ w (t.toOp d s₂) p st next jmp := by
   cases t with
-  | adcx | adox | cmovcc _ =>
+  | adcx | adox | cmovcc _ | popcnt | tzcnt | lzcnt =>
     dsimp only [RegRmTag.toOp, Operation.interp]
     exact rm_interp_congr L₁ L₂ hs st (fun _ _ => rfl)
-  | popcnt | tzcnt | lzcnt =>
-    cases w
-    · dsimp only [RegRmTag.toOp, Operation.interp]
-    · dsimp only [RegRmTag.toOp, Operation.interp]
-      exact rm_interp_congr L₁ L₂ hs st (fun _ _ => rfl)
-    · dsimp only [RegRmTag.toOp, Operation.interp]
-      exact rm_interp_congr L₁ L₂ hs st (fun _ _ => rfl)
-    · dsimp only [RegRmTag.toOp, Operation.interp]
-      exact rm_interp_congr L₁ L₂ hs st (fun _ _ => rfl)
 
 private theorem instr_regular_congr (L₁ L₂ : Labels) {w : Width} {op₁ op₂ : Operation w}
     {st : MachineData} {p : Std.Rco Int64}
@@ -489,7 +478,7 @@ private theorem instr_regular_congr (L₁ L₂ : Labels) {w : Width} {op₁ op�
       @Operation.interp L₂ ⟨.W64⟩ w op₂ p st next jmp) :
     @Instr.interp L₁ (.regular .W64 w op₁) st p next jmp =
       @Instr.interp L₂ (.regular .W64 w op₂) st p next jmp :=
-  congrArg (Effects.require_exec_access p) (funext fun _ => h)
+  congrArg (Kraken.Effects.require_exec_access p) (funext fun _ => h)
 
 private theorem decodeToKrakenCore_setcc (cc : CondCode) (x : XedDecodedInst)
     (ops : List XedDecOp) (dw osz p66 eosz : Nat) :
@@ -1003,16 +992,10 @@ private theorem decRorx (L : Labels) {x : XedDecodedInst} {pc : Int64} {w : Widt
     .regular .W64 w (.rorx (.low r0 w) s' (.int64 (Int64.ofNat n.toNat)))
   refine ⟨by rw [hic]; rfl, { len := x.len, instr := ins }, ?_, rfl,
     fun st next _ => instr_regular_congr _ L (by
-      cases w with
-      | W8 | W16 => rfl
-      | W32 =>
+      cases w <;> (
         dsimp only [Operation.interp]
         refine @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ _ _ _ _ hsa st _ _ (fun a s => ?_)
-        dsimp only [ConstExpr.interp!]; rw [hceq]
-      | W64 =>
-        dsimp only [Operation.interp]
-        refine @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ _ _ _ _ hsa st _ _ (fun a s => ?_)
-        dsimp only [ConstExpr.interp!]; rw [hceq])⟩
+        dsimp only [ConstExpr.interp!]; rw [hceq]))⟩
   delta decodeToKrakenBody; rw [hic, hops, hosz]
   change ((o0.reg? >>= fun nm0 => decodeRegAny? nm0 >>= fun ⟨w1, d1⟩ =>
       decodeRmW? w1 o1 >>= fun s1 => o2.imm? >>= fun n1 =>
@@ -1244,23 +1227,38 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
           { len := x.len, instr := .regular .W64 .W64 .ret }, ?_, rfl, fun _ _ _ => rfl⟩
         delta decodeToKrakenBody; rw [hic, hops, hosz, hp66, heosz]; rfl
       | prefetch hint _ =>
-        rcases hm with ⟨rfl, hic, hosz, o0, m, hops, hmem, _, _⟩
-        refine ⟨by cases hint <;> rw [hic] <;> rfl,
-          { len := x.len,
-            instr := .regular .W64 .W64 (.prefetch hint ⟨none, none, .int64 0⟩) },
-          ?_, rfl, fun _ _ _ => rfl⟩
-        cases hint <;> (
+        cases hint with
+        | t2 | nta => cases hm
+        | t0 =>
+          rcases hm with ⟨rfl, hic, hosz, o0, m, hops, hmem, _, _⟩
+          refine ⟨by rw [hic]; rfl,
+            { len := x.len,
+              instr := .regular .W64 .W64 (.prefetch .t0 ⟨none, none, .int64 0⟩) },
+            ?_, rfl, fun _ _ _ => rfl⟩
           delta decodeToKrakenBody; rw [hic, hops, hosz]
           change ((if o0.mem?.isSome then
               some { len := x.len,
-                     instr := .regular .W64 .W64 (.prefetch _ ⟨none, none, .int64 0⟩) }
+                     instr := .regular .W64 .W64 (.prefetch .t0 ⟨none, none, .int64 0⟩) }
             else none) >>= guardDirClean) = _
-          rw [hmem]; rfl)
+          rw [hmem]; rfl
+        | t1 =>
+          rcases hm with ⟨rfl, hic, hosz, o0, m, hops, hmem, _, _⟩
+          refine ⟨by rw [hic]; rfl,
+            { len := x.len,
+              instr := .regular .W64 .W64 (.prefetch .t1 ⟨none, none, .int64 0⟩) },
+            ?_, rfl, fun _ _ _ => rfl⟩
+          delta decodeToKrakenBody; rw [hic, hops, hosz]
+          change ((if o0.mem?.isSome then
+              some { len := x.len,
+                     instr := .regular .W64 .W64 (.prefetch .t1 ⟨none, none, .int64 0⟩) }
+            else none) >>= guardDirClean) = _
+          rw [hmem]; rfl
       | nop len =>
         rcases hm with ⟨rfl, h1, h9, hlenEq, hic, hlo, hhi⟩
         exact decNop L len h1 h9 hlenEq hic (fun h => (hlo h).1)
           (fun h => let ⟨o0, _, ho, hm0, _⟩ := hhi h; ⟨o0, ho, by rw [hm0]; rfl⟩)
-      | movs _ | stos _ | cld | std | rcr _ _ | rcl _ _ | nopalign _ _ => cases hm
+      | movs _ | stos _ | cld | std | rcr _ _ | rcl _ _ | nopalign _ _
+      | bsr _ _ | btc _ _ | xchg _ _ => cases hm
 
 private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {ins : _root_.Instr}
     {pc : Int64} {sz : Nat} (hc : XedOpsClean x.ops) (hno : noBareRelLabelInstr ins = true)

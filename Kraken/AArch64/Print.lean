@@ -200,8 +200,7 @@ def operation {w} (op : Operation w) : String :=
   | .TBZ r b t => three "tbz" (regOrZr r) s!"#{b}" (const t)
   | .TBNZ r b t => three "tbnz" (regOrZr r) s!"#{b}" (const t)
   | .NOP => "nop"
-  | .PRFM .pldl1keep a => two "prfm" "pldl1keep" (addr a)
-  | .PRFM .pldl2keep a => two "prfm" "pldl2keep" (addr a)
+  | .PRFM op a => two "prfm" (toString op) (addr a)
 
 def instr (i : Instr) : String := operation i.operation
 

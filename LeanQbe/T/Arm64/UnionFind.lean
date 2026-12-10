@@ -20,7 +20,8 @@ namespace LeanQbe.T.Arm64.UnionFind
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.UnionFind LeanQbe.T.BenchmarkCertKit
-open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64
+open Kraken (Labels)
 
 open scoped LeanQbe.T
 

@@ -38,25 +38,25 @@ open LeanQbe.T.SemExt
 
 /-- Observable x86-64 MMIO event on unmapped device addresses. -/
 inductive X64IoEvent where
-  | rd (addr : BitVec 64) (w : Width) (val : BitVec 64)
-  | wr (addr : BitVec 64) (w : Width) (val : BitVec 64)
+  | rd (addr : BitVec 64) (bits : Nat) (val : BitVec 64)
+  | wr (addr : BitVec 64) (bits : Nat) (val : BitVec 64)
   deriving DecidableEq, Repr
 
 /-- Microarchitectural address/PC observation emitted by Kraken's `require_*_access` effects. -/
 inductive X64Leak where
-  | read (span : Std.Rco AddressBound)
-  | write (span : Std.Rco AddressBound)
+  | read (span : Std.Rco Kraken.AddressBound)
+  | write (span : Std.Rco Kraken.AddressBound)
   | exec (pc : Std.Rco Int64)
 
 /-- External MMIO & DMA device transition model over x86-64 `DataMem`. -/
 structure X64IoModel where
   Dev : Type
-  load : Dev → DataMem → BitVec 64 → (w : Width) → (w.type → Dev → DataMem → Prop) → Prop
-  store : Dev → DataMem → BitVec 64 → {w : Width} → w.type → (Dev → DataMem → Prop) → Prop
-  load_mono : ∀ dev dmem addr w (k₁ k₂ : w.type → Dev → DataMem → Prop),
+  load : Dev → DataMem → BitVec 64 → (bits : Nat) → (BitVec bits → Dev → DataMem → Prop) → Prop
+  store : Dev → DataMem → BitVec 64 → {bits : Nat} → BitVec bits → (Dev → DataMem → Prop) → Prop
+  load_mono : ∀ dev dmem addr bits (k₁ k₂ : BitVec bits → Dev → DataMem → Prop),
     (∀ v dev' dmem', k₁ v dev' dmem' → k₂ v dev' dmem') →
-    load dev dmem addr w k₁ → load dev dmem addr w k₂
-  store_mono : ∀ dev dmem addr {w : Width} (v : w.type) (k₁ k₂ : Dev → DataMem → Prop),
+    load dev dmem addr bits k₁ → load dev dmem addr bits k₂
+  store_mono : ∀ dev dmem addr {bits : Nat} (v : BitVec bits) (k₁ k₂ : Dev → DataMem → Prop),
     (∀ dev' dmem', k₁ dev' dmem' → k₂ dev' dmem') →
     store dev dmem addr v k₁ → store dev dmem addr v k₂
 
@@ -67,24 +67,25 @@ structure X64Ghost (io : X64IoModel) where
   steps : Nat := 0
   leaks : List X64Leak := []
 
-/-- Extended omnisemantics handler over `Kraken.X64.Semantics.Effects` (`0` edits to `Kraken/*`). -/
+/-- Extended omnisemantics handler over `Kraken.Effects` (`0` edits to `Kraken/*`). -/
 def Effects.allExt (io : X64IoModel) (post : MachineState → X64Ghost io → Prop) :
     X64Ghost io → Effects → Prop
   | g, .done a => post a g
   | _, .unimplemented _ => False
   | _, .gp_unaligned .. => False
   | _, .divide_error => False
-  | g, .nonmem_load dmem addr w ret =>
-    io.load g.dev dmem addr w fun v dev' dmem' =>
+  | _, .unaligned_sp .. => False
+  | g, .nonmem_load dmem addr bits ret =>
+    io.load g.dev dmem addr bits fun v dev' dmem' =>
       Effects.allExt io post
-        { g with dev := dev', trace := g.trace ++ [.rd addr w (v.setWidth 64)] }
+        { g with dev := dev', trace := g.trace ++ [.rd addr bits (v.setWidth 64)] }
         (ret v dmem')
-  | g, .nonmem_store dmem addr (w := w) v ret =>
+  | g, .nonmem_store dmem addr (bits := bits) v ret =>
     io.store g.dev dmem addr v fun dev' dmem' =>
       Effects.allExt io post
-        { g with dev := dev', trace := g.trace ++ [.wr addr w (v.setWidth 64)] }
+        { g with dev := dev', trace := g.trace ++ [.wr addr bits (v.setWidth 64)] }
         (ret dmem')
-  | g, @Effects.undefined α _ cont => ∀ v : α, Effects.allExt io post g (cont v)
+  | g, @Kraken.Effects.undefined _ α _ cont => ∀ v : α, Effects.allExt io post g (cont v)
   | g, .require_read_access span cont =>
     Effects.allExt io post { g with leaks := g.leaks ++ [.read span] } (cont ())
   | g, .require_write_access span cont =>
@@ -106,13 +107,14 @@ theorem Effects.allExt_mono (io : X64IoModel) {P Q : MachineState → X64Ghost i
   | .unimplemented _, _, h => False.elim h
   | .gp_unaligned .., _, h => False.elim h
   | .divide_error, _, h => False.elim h
-  | .nonmem_load dmem addr w ret, g, h =>
-    io.load_mono g.dev dmem addr w _ _
+  | .unaligned_sp .., _, h => False.elim h
+  | .nonmem_load dmem addr bits ret, g, h =>
+    io.load_mono g.dev dmem addr bits _ _
       (fun v _ dmem' hr => Effects.allExt_mono io hPQ (ret v dmem') _ hr) h
   | .nonmem_store dmem addr v ret, g, h =>
     io.store_mono g.dev dmem addr v _ _
       (fun _ dmem' hr => Effects.allExt_mono io hPQ (ret dmem') _ hr) h
-  | @Effects.undefined _ _ cont, g, h =>
+  | @Kraken.Effects.undefined _ _ _ cont, g, h =>
     fun v => Effects.allExt_mono io hPQ (cont v) g (h v)
   | .require_read_access _ cont, _, h =>
     Effects.allExt_mono io hPQ (cont ()) _ h
@@ -131,9 +133,10 @@ theorem Effects.allExt_of_all (io : X64IoModel) {P : MachineState → Prop} :
   | .unimplemented _, _, h => False.elim h
   | .gp_unaligned .., _, h => False.elim h
   | .divide_error, _, h => False.elim h
+  | .unaligned_sp .., _, h => False.elim h
   | .nonmem_load .., _, h => False.elim h
   | .nonmem_store .., _, h => False.elim h
-  | @Effects.undefined _ _ cont, g, h =>
+  | @Kraken.Effects.undefined _ _ _ cont, g, h =>
     fun v => Effects.allExt_of_all io (cont v) g (h v)
   | .require_read_access _ cont, _, h =>
     Effects.allExt_mono io (fun _ _ ⟨hp, hd, ht, hs⟩ => ⟨hp, hd, ht, hs⟩)
@@ -183,8 +186,9 @@ def x64MmioWrite32Instr : Instr :=
 private theorem allExt_require_read (io : X64IoModel) (addr : BitVec 64) (bytes : UInt64)
     (ok : Unit → Effects) (post : MachineState → X64Ghost io → Prop) (g : X64Ghost io)
     (h : ∀ leaks', Effects.allExt io post { g with leaks := leaks' } (ok ())) :
-    Effects.allExt io post g (require_access require_read_access addr bytes ok) := by
-  dsimp only [require_access]
+    Effects.allExt io post g (Kraken.require_access Kraken.Effects.require_read_access addr
+      bytes ok) := by
+  dsimp only [Kraken.require_access]
   split
   · exact h _
   · exact h _
@@ -192,22 +196,24 @@ private theorem allExt_require_read (io : X64IoModel) (addr : BitVec 64) (bytes 
 private theorem allExt_require_write (io : X64IoModel) (addr : BitVec 64) (bytes : UInt64)
     (ok : Unit → Effects) (post : MachineState → X64Ghost io → Prop) (g : X64Ghost io)
     (h : ∀ leaks', Effects.allExt io post { g with leaks := leaks' } (ok ())) :
-    Effects.allExt io post g (require_access require_write_access addr bytes ok) := by
-  dsimp only [require_access]
+    Effects.allExt io post g (Kraken.require_access Kraken.Effects.require_write_access addr
+      bytes ok) := by
+  dsimp only [Kraken.require_access]
   split
   · exact h _
   · exact h _
 
 /-- Executing `x64MmioRead32Instr` (`movl (%rdi), %eax`) when `%rdi` is unmapped in RAM (`dmem`)
 invokes `io.load`, updates `dmem` (enabling DMA completions!), writes zero-extended `v` to `%rax`,
-and appends `.rd addr .W32 (v.setWidth 64)` to `g.trace`. -/
-theorem x64MmioRead32_interp_ext [Labels] (io : X64IoModel) (s : MachineData) (p : Std.Rco Int64)
+and appends `.rd addr 32 (v.setWidth 64)` to `g.trace`. -/
+theorem x64MmioRead32_interp_ext [Kraken.Labels] (io : X64IoModel) (s : MachineData) (p :
+  Std.Rco Int64)
     (nextAddr : Int64) (post : MachineState → X64Ghost io → Prop) (g : X64Ghost io)
     (hunmapped : Mem.loadInt s.dmem (s.regs.get64 .rdi) 4 = none)
-    (hload : io.load g.dev s.dmem (s.regs.get64 .rdi) .W32 fun v dev' dmem' =>
+    (hload : io.load g.dev s.dmem (s.regs.get64 .rdi) 32 fun v dev' dmem' =>
       ∀ leaks', post ⟨{ { s with dmem := dmem' } with regs := s.regs.set (d .rax) v }, nextAddr⟩
         { dev := dev'
-          trace := g.trace ++ [.rd (s.regs.get64 .rdi) .W32 (v.setWidth 64)]
+          trace := g.trace ++ [.rd (s.regs.get64 .rdi) 32 (v.setWidth 64)]
           steps := g.steps + 1
           leaks := leaks' }) :
     Effects.allExt io post g
@@ -224,18 +230,19 @@ theorem x64MmioRead32_interp_ext [Labels] (io : X64IoModel) (s : MachineData) (p
   refine allExt_require_read io (s.regs.get64 .rdi) (UInt64.ofNat 4) _ post _ fun leaks' => ?_
   rw [hunmapped]
   dsimp only [Effects.allExt, MachineData.set]
-  exact io.load_mono g.dev s.dmem (s.regs.get64 .rdi) .W32 _ _
+  exact io.load_mono g.dev s.dmem (s.regs.get64 .rdi) 32 _ _
     (fun v dev' dmem' hk => hk leaks') hload
 
 /-- Executing `x64MmioWrite32Instr` (`movl %esi, (%rdi)`) when `%rdi` is unmapped in RAM (`dmem`)
 invokes `io.store`, updates `dmem` (enabling DMA submissions!), and appends `.wr` to `g.trace`. -/
-theorem x64MmioWrite32_interp_ext [Labels] (io : X64IoModel) (s : MachineData) (p : Std.Rco Int64)
+theorem x64MmioWrite32_interp_ext [Kraken.Labels] (io : X64IoModel) (s : MachineData) (p :
+  Std.Rco Int64)
     (nextAddr : Int64) (post : MachineState → X64Ghost io → Prop) (g : X64Ghost io)
     (hunmapped : Mem.loadInt s.dmem (s.regs.get64 .rdi) 4 = none)
     (hstore : io.store g.dev s.dmem (s.regs.get64 .rdi) (s.regs.get (d .rsi)) fun dev' dmem' =>
       ∀ leaks', post ⟨{ s with dmem := dmem' }, nextAddr⟩
         { dev := dev'
-          trace := g.trace ++ [.wr (s.regs.get64 .rdi) .W32 ((s.regs.get (d .rsi)).setWidth 64)]
+          trace := g.trace ++ [.wr (s.regs.get64 .rdi) 32 ((s.regs.get (d .rsi)).setWidth 64)]
           steps := g.steps + 1
           leaks := leaks' }) :
     Effects.allExt io post g
@@ -280,8 +287,9 @@ theorem x64TrapAt_addrOf (h : Host) (j k : Nat) :
   trapProgAtAddr_addrOf (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j) k
 
 theorem x64TrapAt_labels (h : Host) (j : Nat) :
-    Executable.labels (@Host.exe (x64TrapAt h j)) = Executable.labels (@Host.exe h) := by
-  dsimp only [Executable.labels]
+    Kraken.Executable.labels (@Host.exe (x64TrapAt h j)) = Kraken.Executable.labels (@Host.exe h) :=
+      by
+  dsimp only [Kraken.Executable.labels]
   congr 1
   funext lab
   exact trapProgAtAddr_findLabel (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j) lab

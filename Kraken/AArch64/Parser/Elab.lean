@@ -374,6 +374,19 @@ def parseCondCode (s : String) : Option CondCode :=
   | "nv"        => some .NV
   | _           => none
 
+def parsePrefetchOp (s : String) : Option PrefetchOp :=
+  match s.toLower with
+  | "pldl1keep" => some .pldl1keep | "pldl1strm" => some .pldl1strm
+  | "pldl2keep" => some .pldl2keep | "pldl2strm" => some .pldl2strm
+  | "pldl3keep" => some .pldl3keep | "pldl3strm" => some .pldl3strm
+  | "plil1keep" => some .plil1keep | "plil1strm" => some .plil1strm
+  | "plil2keep" => some .plil2keep | "plil2strm" => some .plil2strm
+  | "plil3keep" => some .plil3keep | "plil3strm" => some .plil3strm
+  | "pstl1keep" => some .pstl1keep | "pstl1strm" => some .pstl1strm
+  | "pstl2keep" => some .pstl2keep | "pstl2strm" => some .pstl2strm
+  | "pstl3keep" => some .pstl3keep | "pstl3strm" => some .pstl3strm
+  | _           => none
+
 /-- Check whether a bit vector value has at most one non-zero 16-bit halfword (`MOVZ`). -/
 def tryMovz (w : RegWidth) (val : BitVec w.bits) : Option (Int64 × MovShift w) :=
   let n := val.toNat
@@ -633,8 +646,8 @@ def gpr? : Expr → Option Expr
 def evalInt (stx : TSyntax `aarch64_int) : TermElabM Int := withRef stx do
   match stx with
   | `(aarch64_int| $n:num)
-  | `(aarch64_int| +$n:num) => pure n.getNat
-  | `(aarch64_int| -$n:num) => pure (-n.getNat)
+  | `(aarch64_int| +$n:num) => pure (getAsmNat n)
+  | `(aarch64_int| -$n:num) => pure (-(getAsmNat n))
   | _ => throwError "expected integer literal"
 
 /-- Evaluate a concrete `aarch64_imm` into a signed integer. -/
@@ -722,6 +735,13 @@ def elabCond (stx : TSyntax `aarch64_cond) (invert : Bool := false) : TermElabM 
     return if invert then mkApp (mkConst ``CondCode.invert) c else c
   let c ← evalCond stx
   return toExpr (if invert then c.invert else c)
+
+def elabPrefetchOp (stx : TSyntax `aarch64_prfop) : TermElabM Expr := withRef stx do
+  if let `(aarch64_prfop| ❰ $t ❱) := stx then
+    return ← elabAntiquot t (mkConst ``PrefetchOp)
+  let (_, sfx) ← splitSuffixed stx
+  let some op := parsePrefetchOp sfx | throwError "invalid prefetch operation '{sfx}'"
+  return toExpr op
 
 -- ============================================================================
 -- Shift & Extend Modifier Evaluation / Elaboration
@@ -977,12 +997,13 @@ def elabIndexedOffset (stx : TSyntax `aarch64_const) (mode : String) : TermElabM
     requires the unscaled encoding (`ldur`, `stur`, ...) for being negative or not a multiple of the access
     size. Offsets may be unsigned scaled (`[0, 4095 * scale]`) or signed 9-bit (`[-256, 255]`); offsets
     that are not concrete integers (symbols, relocations, antiquotations) are assumed to be scaled. -/
-def elabScaledOffset (op : MemOp) (stx : TSyntax `aarch64_const) : AArch64ElabM (Expr × Bool) := withRef stx do
+def elabScaledOffset (op : MemOp) (stx : TSyntax `aarch64_const) (allowUnscaled := true) :
+    AArch64ElabM (Expr × Bool) := withRef stx do
   let `(aarch64_const| $i:aarch64_imm) := stx | return (← elabConst stx, false)
   if i matches `(aarch64_imm| #❰ $_ ❱) then return (← elabImmConst i, false)
   let v ← evalImm64 i
   let (w, scale) ← op.evalSizes
-  ofExcept (checkLoadStoreOffset w v (allowUnscaled := true) scale)
+  ofExcept (checkLoadStoreOffset w v allowUnscaled scale)
   return (toExpr (ConstExpr.int64 v), v.toInt < 0 || v.toInt % scale != 0)
 
 /-- Elaborate the register offset (`Rm{, extend #amount}`) of a `[Xn, Rm, ...]` operand into an `Expr` of
@@ -1041,6 +1062,24 @@ def elabUnscaledMem (stx : TSyntax `aarch64_mem) : AArch64ElabM Expr := withRef 
   | `(aarch64_mem| ❰ $t ❱) =>
     elabAntiquot t (mkConst ``UnscaledAddrExpr)
   | _ => throwError "invalid unscaled address operand"
+
+def elabPrfmMem (stx : TSyntax `aarch64_mem) : AArch64ElabM Expr := withRef stx do
+  let op : MemOp := { scaled := mkConst ``Operation.PRFM, unscaled := mkConst ``Operation.PRFM,
+                      width? := some .W64, scale? := some 8 }
+  match stx with
+  | `(aarch64_mem| [$b:aarch64_reg $[, $off?:aarch64_const]?]) =>
+    let base ← elabBaseReg b
+    let off? ← off?.mapM (elabScaledOffset op · (allowUnscaled := false))
+    let imm := off?.map (·.1) |>.getD zeroOffset
+    return mkAddrExpr base (mkImmAddrOff imm none)
+  | `(aarch64_mem| [$b:aarch64_reg, $rm:aarch64_reg $[, $mod?:aarch64_modifier]?]) =>
+    return mkAddrExpr (← elabBaseReg b) (← elabRegOffset op rm mod?)
+  | `(aarch64_mem| [$_:aarch64_reg, $_:aarch64_const]!)
+  | `(aarch64_mem| [$_:aarch64_reg], $_:aarch64_const) =>
+    throwError "prfm does not support pre-indexed or post-indexed writeback addressing"
+  | `(aarch64_mem| ❰ $t ❱) =>
+    elabAntiquot t (mkConst ``AddrExpr)
+  | _ => throwError "invalid memory operand"
 
 /-- Elaborate the immediate offset of a register-pair load/store with accesses of width `w?` (7-bit signed
     and scaled) into an `Expr` of type `ConstExpr`. -/
@@ -1657,49 +1696,12 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
   | `(aarch64_instr| nop) =>
     mkClosedInstr .NOP
   | `(aarch64_instr| prfm $prf:aarch64_prfop, $m:aarch64_mem) =>
-    let prfop := match prf with
-      | `(aarch64_prfop| pldl1keep) => PrefetchOp.pldl1keep
-      | _ => PrefetchOp.pldl2keep
     setOperandWidth (toExpr RegWidth.W64)
+    let prfop ← elabPrefetchOp prf
     let addr ← elabPrfmMem m
-    mkInstr (mkApp2 (mkConst ``Operation.PRFM) (toExpr prfop) addr)
+    mkInstr (mkApp2 (mkConst ``Operation.PRFM) prfop addr)
   | _ => throwError "invalid instruction syntax"
 where
-  /-- Elaborate the memory operand of `prfm`
-      (scaled 8-byte unsigned offset or register offset; no writeback). -/
-  elabPrfmMem (stx : TSyntax `aarch64_mem) : AArch64ElabM Expr := withRef stx do
-    match stx with
-    | `(aarch64_mem| [$b:aarch64_reg $[, $off?:aarch64_const]?]) =>
-      let base ← elabBaseReg b
-      let imm ← match off? with
-        | none => pure zeroOffset
-        | some c =>
-          match c with
-          | `(aarch64_const| $i:aarch64_imm) =>
-            if i matches `(aarch64_imm| #❰ $_ ❱) then elabImmConst i
-            else
-              let v ← evalImm64 i
-              ofExcept (checkLoadStoreOffset .W64 v (allowUnscaled := false) 8)
-              pure (toExpr (ConstExpr.int64 v))
-          | _ => elabConst c
-      return mkAddrExpr base (mkImmAddrOff imm none)
-    | `(aarch64_mem| [$b:aarch64_reg, $rm:aarch64_reg $[, $mod?:aarch64_modifier]?]) =>
-      let base ← elabBaseReg b
-      let m? ← mod?.mapM (evalModifier ·)
-      let default := match m?.map (·.name) with
-        | some "uxtw" | some "sxtw" => RegWidth.W32
-        | _                         => .W64
-      let (reg, regW) ← elabRegOrZrW rm default
-      let ext ← match m? with
-        | none   => pure { type := if regW == .W64 then .UXTX else .UXTW, amount := .E0 }
-        | some m => withRef m.ref do
-          pure { type := ← ofExcept (getMemExtendType m.name regW),
-                 amount := ← ofExcept (getMemExtendAmount .W64 (← m.evalAmount) 8) : MemExtend }
-      return mkAddrExpr base
-        (mkApp (mkConst ``AddrOff.reg) (mkApp2 (mkConst ``MemExtRegExpr.mk) reg (toExpr ext)))
-    | `(aarch64_mem| ❰ $t ❱) =>
-      elabAntiquot t (mkConst ``AddrExpr)
-    | _ => throwError "prfm does not support pre-indexed or post-indexed writeback addressing"
   /-- A 64-bit instruction without operands to infer widths from. -/
   mkClosedInstr (op : Operation .W64) : AArch64ElabM Expr :=
     pure (toExpr (Instr.mk .W64 op))

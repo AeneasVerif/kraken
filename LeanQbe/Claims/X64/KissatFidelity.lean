@@ -39,7 +39,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.KissatFidelity
 
-open Std.Sat Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatFidelity
+open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatFidelity
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Src.Full LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Lib LeanQbe.T.Examples.Kissat.Spec.Solver

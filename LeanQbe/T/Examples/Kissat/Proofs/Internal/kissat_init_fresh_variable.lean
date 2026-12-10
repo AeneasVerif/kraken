@@ -616,7 +616,8 @@ private theorem ifv_mark_tail_wp {Γ : Env}
             by_cases hc : ((a.fl.set fv.toNat 25#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
                 if ¬fv <<< 1 &&& 1#32 = 0#32 then 64#32 else 32#32) = 0#32
             · simp only [hc, ↓reduceIte, extSet64List]
-              flist
+              simp only [List.getElem?_set_ne (by decide : 24 + 1 ≠ 23),
+                List.getElem?_set_ne (by decide : 24 ≠ 23)]
             · simp only [hc, ↓reduceIte]
           rename_i pk_fl h_fl _ pk_qp h_qp _ hm_fin
           generalize h_gu1_eq :

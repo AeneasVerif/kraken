@@ -22,7 +22,8 @@ section
 
 open Std.Sat
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat
-open LeanQbe.T.Amd64 Kraken
+open LeanQbe.T.Amd64
+open Kraken (Labels)
 
 /-! ## 1. `D-Plain` (59 functions, CDCL): SAT and UNSAT, unconditional -/
 

@@ -53,7 +53,8 @@ section
 namespace WorkloadsAuditArm64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Examples
 
 /-! ## 1. ChaCha20 Block (Scalarized) on AArch64 -/

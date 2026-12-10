@@ -39,7 +39,8 @@ section
 namespace LeanQbeTest.T.MainCertArm64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbeTest.T.Common.Fixtures
 
 def extCalleesSample : List (SigEntry × Nat) := extCalleesSampleArm

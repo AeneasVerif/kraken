@@ -29,7 +29,8 @@ section
 namespace LeanQbeTest.T.WasmAuditArm64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbeTest.T.WasmAuditSpec LeanQbeTest.T.WasmCertKit
 
 /-! ## 1. Multi-Chunk AAPCS64 Compilation Certificate -/

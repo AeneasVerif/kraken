@@ -58,7 +58,7 @@ theorem ext_get64 {regs regs' : Reg64s} (h : ∀ r, regs.get64 r = regs'.get64 r
 end Reg64s
 
 /-- The address `disp(%r)` with 64-bit addressing. -/
-@[simp] theorem AddrExpr.interp_base_disp [Labels] (r : Reg64) (d : Int64) (regs : Reg64s)
+@[simp] theorem AddrExpr.interp_base_disp [Kraken.Labels] (r : Reg64) (d : Int64) (regs : Reg64s)
     (p : Std.Rco Int64) :
     @AddrExpr.interp _ ⟨.W64⟩ { base := some (.reg r), idx := none, disp := .int64 d } regs p =
       regs.get64 r + d.toBitVec := by

@@ -583,7 +583,7 @@ private theorem label_addr (base : Int64) (prog : Program)
       base + Int64.ofNat (codeBytes (prog.take k)) := by
   let hh : _root_.Host := mkArm64V2Host prog (mkArm64V2Layout base) hsmall
   have hu' : @_root_.Host.LabelsUnique hh := fun i j l hi hj => hu i j l hi hj
-  have hl : (letI := hh; _root_.Labels.label! sym = hh.addrOf k) := by
+  have hl : (letI := hh; Kraken.Labels.label! sym = hh.addrOf k) := by
     letI : _root_.Host := hh; exact _root_.Host.label!_eq_addrOf_of_unique hu' hk
   have ha : hh.addrOf k = base + Int64.ofNat
       (((mkArm64V2Layout base).apply prog).sizeBefore k) := rfl

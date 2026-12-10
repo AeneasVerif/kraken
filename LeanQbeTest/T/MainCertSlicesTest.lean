@@ -51,7 +51,8 @@ section
 namespace LeanQbeTest.T.MainCertSlicesTest
 
 open Std Std.ExtHashMap Std.Sat
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.KissatCertCommon

@@ -31,7 +31,7 @@ section
 
 namespace LeanQbeTest.T.MainLinkReuseM7Arm64Test
 
-open LeanQbe.T LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.KissatPlainCert2
 open LeanQbe.T.Arm64.KissatPlainBounds
 open LeanQbe.T.Examples.Kissat.Plain

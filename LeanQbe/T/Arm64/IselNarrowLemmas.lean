@@ -393,13 +393,13 @@ theorem eval_cbz_cbnz {h : Host} {k j : Nat} (w : RegWidth) (isNz : Bool)
     armMach.Run h k s post := by
   letI := h
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
-  have hl' : Labels.label! l = Host.addrOf j := hl
+  have hl' : Kraken.Labels.label! l = Host.addrOf j := hl
   have h1 := hk.1
   have h2 := hk.2
   cases w <;> cases isNz <;> simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
       Bool.false_eq_true, ↓reduceIte, hl'] at h1 h2 ⊢
   all_goals
-    split <;> simp only [Effects.All]
+    split <;> simp only [Kraken.Effects.All]
     · rename_i hc'; first
         | exact h1 hc'
         | exact h1 (by simp_all [beq_iff_eq, bne_iff_ne])
@@ -423,7 +423,7 @@ theorem eval_tbz_tbnz {h : Host} {k j : Nat} (w : RegWidth) (isNz : Bool)
     armMach.Run h k s post := by
   letI := h
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
-  have hl' : Labels.label! l = Host.addrOf j := hl
+  have hl' : Kraken.Labels.label! l = Host.addrOf j := hl
   have h1 := hk.1
   have h2 := hk.2
   cases w <;> cases isNz <;> simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
@@ -707,7 +707,7 @@ private theorem armLoadTailX17_wp [Host] {n : Nat} {setup : List Instr} {addr : 
     {effAddr : BitVec 64} {lc : List Instr} {cl : FlagMask} {va : BitVec n} {s : MachineData}
     (hnoSp : ∃ rx, addr.base = .low (.reg rx) .W64)
     (hwpSetup : _root_.Program.wp (emitClean setup) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p = (effAddr, s')) ∧ s'.dmem = s.dmem ∧
+      (∀ [Kraken.Labels] p, addr.eval s' p = (effAddr, s')) ∧ s'.dmem = s.dmem ∧
         armMach.Frame armCondReads s s' [.reg .X16] [] maskNone) (fun _ _ => False) s)
     (hc : armLoadTailIns (.bits n) (.reg .X17) setup addr = some (lc, cl))
     (hv : loadVal (armMach.mem s) (.bits n) effAddr = some va) :
@@ -1186,7 +1186,7 @@ theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
     (hn : n ∈ [8, 16, 32, 64])
     (hnoSp : ∃ rx, addr.base = .low (.reg rx) .W64)
     (hwpSetup : _root_.Program.wp (emitClean setup) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p = (effAddr, s')) ∧
+      (∀ [Kraken.Labels] p, addr.eval s' p = (effAddr, s')) ∧
       (∀ x, x ≠ .X16 → s'.regs.getXReg x = s.regs.getXReg x) ∧
       s'.regs.SP = s.regs.SP ∧ s'.dmem = s.dmem ∧ s'.status = s.status ∧
       armMach.Frame armCondReads s s' [.reg .X16] [] maskNone ∧
@@ -2031,7 +2031,7 @@ private theorem armCmpMemTail_addrScr_finish [Host] {o : CmpOp} {w : Nat}
     (hw : [8, 16, 32, 64].contains w = true)
     (hnoSp : ∃ rx, addr.base = .low (.reg rx) .W64)
     (hwpSetup : _root_.Program.wp (emitClean setup) (fun s₁ =>
-      (∀ [Labels] p, addr.eval s₁ p = (effAddr, s₁)) ∧
+      (∀ [Kraken.Labels] p, addr.eval s₁ p = (effAddr, s₁)) ∧
       (∀ x, x ≠ .X16 → s₁.regs.getXReg x = s.regs.getXReg x) ∧
       s₁.regs.SP = s.regs.SP ∧ s₁.dmem = s.dmem ∧ s₁.status = s.status ∧
       armMach.Frame armCondReads s s₁ [.reg .X16] [] maskNone ∧
@@ -2070,7 +2070,7 @@ private theorem armCmpMemTail_addrScr_finish [Host] {o : CmpOp} {w : Nat}
         | reg x => exact congrArg UInt64.toBitVec (hx₁ x fun e => hr (congrArg XRegOrSp.reg e))
       rw [Machine.PArgHolds] at hpb ⊢; dsimp only [armMach, GprHolds] at hpb ⊢; rw [hgeq]; exact hpb
   have hwp0 : _root_.Program.wp (emitClean ([] : List Instr)) (fun s' =>
-      (∀ [Labels] p, addr.eval s' p = (effAddr, s')) ∧
+      (∀ [Kraken.Labels] p, addr.eval s' p = (effAddr, s')) ∧
       (∀ x, x ≠ .X16 → s'.regs.getXReg x = s₁.regs.getXReg x) ∧
       s'.regs.SP = s₁.regs.SP ∧ s'.dmem = s₁.dmem ∧ s'.status = s₁.status ∧
       armMach.Frame armCondReads s₁ s' [.reg .X16] [] maskNone ∧

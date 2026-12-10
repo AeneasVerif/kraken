@@ -29,7 +29,8 @@ public section
 namespace LeanQbe.T.Arm64.BitblastAriscaCert
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Arm64.AriscaCertWasmFull
 open LeanQbe.T.Examples.Bitblast
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver

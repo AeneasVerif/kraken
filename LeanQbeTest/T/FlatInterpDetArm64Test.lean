@@ -40,7 +40,6 @@ namespace LeanQbeTest.T.FlatInterpDetArm64Test
 open LeanQbe.T
 open LeanQbe.T.Arm64
 open LeanQbeTest.T.Common.Fixtures
-open Kraken
 
 theorem certMod_opsDet : certMod.opsDet = true :=
   Module.opsDet_of_exprOpsDet certMod_wf (by t_kernel_rfl)

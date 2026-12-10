@@ -20,7 +20,8 @@ namespace LeanQbe.T.Amd64.ChaCha
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.ChaCha LeanQbe.T.BenchmarkCertKit
-open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
+open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64
+open Kraken (Labels)
 
 open scoped LeanQbe.T
 

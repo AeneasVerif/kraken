@@ -36,7 +36,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Native
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.LinkRec
 open LeanQbe.T.BenchmarkCertKit

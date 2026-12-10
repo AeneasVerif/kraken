@@ -157,6 +157,24 @@ syntax_affixed (suffixes := cond) : aarch64_cond
 /-- Antiquotation of a condition code (`CondCode`). -/
 syntax "❰" term "❱" : aarch64_cond
 
+declare_affixes prf_type
+  | "pld"
+  | "pli"
+  | "pst"
+
+declare_affixes prf_level
+  | "l1"
+  | "l2"
+  | "l3"
+
+declare_affixes prf_policy
+  | "keep"
+  | "strm"
+
+declare_syntax_cat aarch64_prfop (behavior := both)
+syntax_affixed (suffixes := prf_type, prf_level, prf_policy) : aarch64_prfop
+syntax "❰" term "❱" : aarch64_prfop
+
 -- ============================================================================
 -- Instruction Suffix Sets & Mnemonic Categories
 -- ============================================================================
@@ -420,13 +438,6 @@ syntax_affixed (suffixes := cond) "b" : aarch64_bcond_op
 -- ============================================================================
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
-
-/-- Prefetch hint operand for `prfm`. -/
-declare_syntax_cat aarch64_prfop (behavior := both)
-/-- Prefetch for load into L1 cache (temporal / keep). -/
-syntax &"pldl1keep" : aarch64_prfop
-/-- Prefetch for load into L2 cache (temporal / keep). -/
-syntax &"pldl2keep" : aarch64_prfop
 
 /-- AArch64 instruction statement with instruction-specific arity and operand categories. -/
 declare_syntax_cat aarch64_instr (behavior := both)

@@ -45,7 +45,7 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.Amd64AsmV2Test
 
 open Lean Lean.Meta
-open Kraken LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Asm
+open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Asm
 open LeanQbeTest.T.Common.Fixtures
 open LeanQbeTest.T.Common.AxiomAudit
 

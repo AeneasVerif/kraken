@@ -47,7 +47,8 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.X64.KissatPlain
 
 open Std.Sat
-open Std.ExtHashMap Kraken
+open Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatPlainCert LeanQbe.T.Amd64.KissatPlain
 open LeanQbe.T.Examples.Kissat.Plain LeanQbe.T.Examples.Kissat.KissatPlainCertCommon
 open LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.LratBytes

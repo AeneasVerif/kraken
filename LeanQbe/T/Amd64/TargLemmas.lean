@@ -467,13 +467,13 @@ theorem x64_of_call [hh : Host] {sym : Sym} {b nX : Nat} {as bs : List Ty}
             (st.data.dmem =⋆ Eq m' ⋆
               region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R)) ∨
         (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
-          X sym' cs xs m' ∧ x64Target.Defined hh sym' ∧ st.pc = Labels.label! sym' ∧
+          X sym' cs xs m' ∧ x64Target.Defined hh sym' ∧ st.pc = Kraken.Labels.label! sym' ∧
           x64Target.ArgsIn xs st.data ∧
           (st.data.regs.get64 .rsp + 8#64).toNat % 16 = 0 ∧
           ∃ (ra' : Int64) (n' : Nat) (F : Mem 64 → Prop), nX ≤ n' ∧
             (st.data.dmem =⋆ Eq m' ⋆
               x64Target.Entry (st.data.regs.get64 .rsp) ra' n' ⋆ F ⋆ R)))
-      ⟨s, Labels.label! sym⟩ := by
+      ⟨s, Kraken.Labels.label! sym⟩ := by
   refine eventually_weaken _ _ _ _ ?_ (hfn args m Q X hspec s ra R hargs trivial hsp hmem)
   rintro st (⟨hpc, rets, m', hQ, hrets, ⟨hcs, hsp'⟩, hm'⟩ |
     ⟨sym', cs, xs, m', hX, hdef, hpc, has, hspE, ra', n', F, hnX, _, _, hm'⟩)
@@ -500,10 +500,10 @@ theorem x64_of_call_emp [hh : Host] {sym : Sym} {b nX : Nat} {as bs : List Ty}
             (st.data.dmem =⋆ Eq m' ⋆
               region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R)) ∨
         (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
-          X sym' cs xs m' ∧ x64Target.Defined hh sym' ∧ st.pc = Labels.label! sym' ∧
+          X sym' cs xs m' ∧ x64Target.Defined hh sym' ∧ st.pc = Kraken.Labels.label! sym' ∧
           x64Target.ArgsIn xs st.data ∧
           (st.data.regs.get64 .rsp + 8#64).toNat % 16 = 0))
-      ⟨s, Labels.label! sym⟩ := by
+      ⟨s, Kraken.Labels.label! sym⟩ := by
   refine eventually_weaken _ _ _ _ ?_ (x64_of_call hfn hspec s ra R hargs hsp hmem)
   rintro st (hret | ⟨sym', cs, xs, m', hX, hdef, hpc, has, hspE, _⟩)
   · exact Or.inl hret
@@ -528,7 +528,7 @@ theorem x64_of_returns [hh : Host] {sym : Sym} {b nX : Nat} {as bs : List Ty}
         ∃ rets m', Q rets m' ∧ x64Target.RetsIn rets st.data ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R))
-      ⟨s, Labels.label! sym⟩ := by
+      ⟨s, Kraken.Labels.label! sym⟩ := by
   refine eventually_weaken _ _ _ _ ?_ (x64_of_call hfn hspec s ra R hargs hsp hmem)
   rintro st (hret | ⟨_, _, _, _, hX, _⟩)
   · exact hret
@@ -554,7 +554,7 @@ theorem x64_of_returns_emp [hh : Host] {sym : Sym} {b nX : Nat} {as bs : List Ty
         ∃ rets, x64Target.RetsIn rets st.data ∧ Q' rets ∧
           (st.data.dmem =⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R))
-      ⟨s, Labels.label! sym⟩ := by
+      ⟨s, Kraken.Labels.label! sym⟩ := by
   have hmem' : s.dmem =⋆ Eq (∅ : Mem 64) ⋆
       (region (s.regs.get64 .rsp - BitVec.ofNat 64 b) b ⋆
         cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ R := by

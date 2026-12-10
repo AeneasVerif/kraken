@@ -50,7 +50,7 @@ section
 namespace LeanQbeTest.T.ZeroPeelWidenArm64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Arm64
 
 open Lean in
 #eval show CoreM Unit from do

@@ -33,7 +33,7 @@ section
 
 namespace LeanQbeTest.T.SlotCmpRmwX64Test
 
-open LeanQbe.T LeanQbe.T.Amd64 Kraken LeanQbeTest.T.X64DirPreds
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## 1. Direct x64 Instruction Selection & Negative Encodings -/
 

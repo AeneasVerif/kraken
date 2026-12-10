@@ -1096,13 +1096,10 @@ public theorem effects_all_mono {eff : Effects} {P Q : MachineState → Prop}
     (h : eff.All P) (hm : ∀ st, P st → Q st) : eff.All Q := by
   induction eff with
   | done a => exact hm a h
-  | unimplemented _ => exact h
-  | unaligned_sp _ => exact h
-  | nonmem_load _ _ _ _ => exact h
-  | nonmem_store _ _ _ _ => exact h
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact h
   | undefined _ ih => exact fun v => ih v (h v)
-  | require_read_access _ _ _ ih => exact ih () h
-  | require_write_access _ _ _ ih => exact ih () h
+  | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () h
 
 public theorem step1_mono {e : Executable} {st : MachineState} {P Q : MachineState → Prop}
@@ -1181,7 +1178,7 @@ public theorem eventually_pair_of_arm (hp : PairHost) {P : MachineState → Prop
     exact step_cps (pairMach.step hp) (PairPost P) ⟨st'.data, .real st'.pc⟩
       (Or.inl (step1_mono hs fun ms hms => ih ms hms))
 
-private theorem pureDir_all_chain {L : Labels} {d : Directive} (hd : isPureDir d = true)
+private theorem pureDir_all_chain {L : Kraken.Labels} {d : Directive} (hd : isPureDir d = true)
     {s : MachineData} {a1 b1 : Int64} {p2 : Std.Rco Int64}
     {k : MachineData → Effects} {Q : MachineState → Prop}
     (h : (letI := L; d.interp s ⟨a1, b1⟩ (fun s₁ => .done ⟨s₁, b1⟩)
@@ -1192,11 +1189,11 @@ private theorem pureDir_all_chain {L : Labels} {d : Directive} (hd : isPureDir d
     (fun a' s' => .done ⟨s', a'⟩) (fun a' s' => .done ⟨s', a'⟩)
     (fun ms => (k ms.data).All Q) Q fun _ => Iff.rfl).mp h
 
-private theorem interpList_nil [L : Labels] (s : MachineData) (p : Std.Rco Int64)
+private theorem interpList_nil [L : Kraken.Labels] (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     interpList [] s p next jmp = next s := rfl
 
-private theorem interpList_cons [L : Labels] (d : Directive) (rest : List Directive)
+private theorem interpList_cons [L : Kraken.Labels] (d : Directive) (rest : List Directive)
     (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     interpList (d :: rest) s p next jmp =
@@ -1233,7 +1230,7 @@ private theorem eventually_of_interpList (hp : PairHost) {P : MachineState → P
       rw [show k + (d :: rest).length = k + 1 + rest.length from by
         rw [List.length_cons, Nat.add_assoc, Nat.add_comm rest.length 1], interpList_cons] at h
       exact (isPureDir_all_iff hdP s p ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
-        _ _ _ _ _ _ fun s₁ => by simp [Effects.All]).mp h
+        _ _ _ _ _ _ fun s₁ => by simp [Kraken.Effects.All]).mp h
     refine step_cps (armMach.step hp.base) P ⟨s, Host.addrOf k⟩ ?_
     dsimp only [armMach, hostStep]
     rw [Host.step1_iff_interp hdk hpos]
@@ -1408,7 +1405,7 @@ private theorem simInv_step_real_paired3 {hp : PairHost} {P : MachineState → P
       ⟨Host.addrOf (hp.k0 + pIdx), Host.addrOf (hp.k0 + pIdx + 1)⟩
       ⟨Host.addrOf (hp.k0 + pIdx), Host.addrOf (hp.k0 + pIdx + 1)⟩
       _ _ _ _ _ _ fun _ => ?_).mp hdp12
-    simp only [Effects.All, true_and]
+    simp only [Kraken.Effects.All, true_and]
   have hstep1 :
       (dp1.interp d ⟨Host.addrOf (hp.k0 + pIdx), Host.addrOf (hp.k0 + pIdx + 1)⟩
         (fun s₁ => .done ⟨s₁, Host.addrOf (hp.k0 + pIdx + 1)⟩)
@@ -1782,7 +1779,7 @@ public theorem origProg_single_step {hp : PairHost} {idx : Nat} {d : Directive}
       · exact pairAddrOf_gt hge_o
       · exact pairAddrOf_gt hge1
 
-private theorem pureDir_all_lift {L1 L2 : Labels} {d : Directive} (hd : isPureDir d = true)
+private theorem pureDir_all_lift {L1 L2 : Kraken.Labels} {d : Directive} (hd : isPureDir d = true)
     {sd : MachineData} {a0 a1 b0 b1 : Int64}
     {post : PairState → Prop} {idx : Nat} {hp : PairHost} {mkPc : Int64 → PairAddr}
     (hpc : pairAddrOf hp (idx + 1) = mkPc b1)
@@ -1797,9 +1794,9 @@ private theorem pureDir_all_lift {L1 L2 : Labels} {d : Directive} (hd : isPureDi
     (fun a' s' => .done ⟨s', a'⟩) (fun a' s' => .done ⟨s', a'⟩)
     (fun ms => post ⟨ms.data, pairAddrOf hp (idx + 1)⟩)
     (fun ms => post ⟨ms.data, mkPc ms.pc⟩)
-    fun s' => by simp [hpc, Effects.All]).mp hrun
+    fun s' => by simp [hpc, Kraken.Effects.All]).mp hrun
 
-private theorem pureDir_real_step {L : Labels} {hp : PairHost} {idx j : Nat} {ins : Instr}
+private theorem pureDir_real_step {L : Kraken.Labels} {hp : PairHost} {idx j : Nat} {ins : Instr}
     (hpure : isPureDir (.instr ins) = true)
     (hprog : hp.base.prog[j]? = some (.instr ins))
     {a0 a1 : Int64} {sd : MachineData} {post : PairState → Prop}
@@ -1834,7 +1831,7 @@ private theorem origProg_pure_step_mid {hp : PairHost} {idx : Nat} {ins : Instr}
     (hget : (origProg hp)[idx]? = some (.instr ins))
     (hpure : isPureDir (.instr ins) = true)
     (hge0 : hp.k0 ≤ idx) (hoff : idx - hp.k0 < hp.origCode.length)
-    (L : Labels) (a0 a1 : Int64) (sd : MachineData) (post : PairState → Prop)
+    (L : Kraken.Labels) (a0 a1 : Int64) (sd : MachineData) (post : PairState → Prop)
     (hrun : (letI := L; (Directive.interp (.instr ins) sd ⟨a0, a1⟩
       (fun s' => .done ⟨s', a1⟩) (fun a' s' => .done ⟨s', a'⟩))).All
         (fun ms => post ⟨ms.data, pairAddrOf hp (idx + 1)⟩)) :
@@ -1951,7 +1948,7 @@ private theorem origProg_pure_step_mid {hp : PairHost} {idx : Nat} {ins : Instr}
 
 public theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
     (hget : (origProg hp)[idx]? = some d) (hpure : isPureDir d = true)
-    (L : Labels) (a0 a1 : Int64) (sd : MachineData) (post : PairState → Prop)
+    (L : Kraken.Labels) (a0 a1 : Int64) (sd : MachineData) (post : PairState → Prop)
     (hrun : (letI := L; d.interp sd ⟨a0, a1⟩
       (fun s' => .done ⟨s', a1⟩) (fun a' s' => .done ⟨s', a'⟩)).All
         (fun ms => post ⟨ms.data, pairAddrOf hp (idx + 1)⟩)) :
@@ -2066,7 +2063,7 @@ public theorem lift_local_fallsTo {hp : PairHost} {k : Nat} {c : List Directive}
         exact effects_all_mono hshift fun ms hm => by
           simpa [Nat.add_assoc] using ih ⟨ms.data, Host.addrOf (i + 1)⟩ hm (i + 1) hlt rfl
       refine step_cps (pairMach.step hp) post ⟨st'.data, pairAddrOf hp (k + i)⟩ ?_
-      exact origProg_pure_step hget_orig hd_pure (inferInstance : Labels)
+      exact origProg_pure_step hget_orig hd_pure (inferInstance : Kraken.Labels)
         (Host.addrOf i) (Host.addrOf (i + 1)) st'.data _ hcont
 
 public theorem nonpair_infix_map {hp : PairHost} {k : Nat} {c : List Directive}

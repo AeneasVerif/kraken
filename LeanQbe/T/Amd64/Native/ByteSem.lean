@@ -29,7 +29,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Kraken
+open Std
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -123,7 +124,7 @@ public theorem byte_eventually_sound_at_ra {img : CodeImage} {baseAddr ra : Int6
     (hev : Eventually (byteStep1 img baseAddr) (fun st => st.pc = ra ∧ P st) st₀)
     (hsteps : ByteSteps img baseAddr st₀ st') (hpc : st'.pc = ra) : P st' :=
   eventually_sound_at_ra (e := ()) (step1 := fun _ => byteStep1 img baseAddr)
-    (stepRel := fun _ => byteStepRel img baseAddr) (pc := MachineState.pc)
+    (stepRel := fun _ => byteStepRel img baseAddr) (pc := Kraken.MachineState.pc)
     byteStepRel_sound (byte_stepRel_stutter_of_ra_outside hra) hev hsteps hpc
 
 /-! ## 2. Closed Host-Free Byte-Fetching Semantics `byteSem : NativeSem` -/
@@ -191,7 +192,7 @@ public theorem stepB_eq_instr_interp_of_loaded_core
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     let sz := h.layout.size k
     stepB img baseAddr st .done =
-      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
+      @_root_.Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat sz⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat sz⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) := by
@@ -232,20 +233,20 @@ public theorem stepB_eq_instr_interp_of_loaded_core
       (img.text.extract (off + sz) stop).data.toList)
     sz ins (baseAddr + Int64.ofNat off) (x64LabelsOf exe) at htail
   obtain ⟨x, dec, hdecX, hdecK, hlenDec, hinterp⟩ :=
-    decodeToKraken_of_decodeRel (_root_.Executable.labels exe) hnoIns htail
+    decodeToKraken_of_decodeRel (Kraken.Executable.labels exe) hnoIns htail
   rw [hsliceEq] at hdecX
   have hsliceLen : 1 ≤ dec.len ∧ dec.len ≤ (img.text.extract off stop).size := by
     rw [ByteArray.size_extract]; omega
   have hinterp' := hinterp st.data
-    (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat sz⟩)
-    (fun tgt data' => Effects.done ⟨data', tgt⟩)
+    (fun data' => Kraken.Effects.done ⟨data', st.pc + Int64.ofNat sz⟩)
+    (fun tgt data' => Kraken.Effects.done ⟨data', tgt⟩)
   rw [← hpcBase] at hinterp'
   have hright :
       stepB img baseAddr st .done =
         (@_root_.Instr.interp (decLabels dec st.pc) dec.instr st.data
           ⟨st.pc, st.pc + Int64.ofNat sz⟩
-          (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat sz⟩)
-          (fun tgt data' => Effects.done ⟨data', tgt⟩)) := by
+          (fun data' => Kraken.Effects.done ⟨data', st.pc + Int64.ofNat sz⟩)
+          (fun tgt data' => Kraken.Effects.done ⟨data', tgt⟩)) := by
     unfold stepB; dsimp only
     split
     · rw [hoffDiff]
@@ -266,13 +267,13 @@ private noncomputable abbrev x64ByteSemOps : ByteSemOps _root_.Instr ConstExpr E
   ProgClean := fun p => noBareRelLabelProg p = true
   byteSem := byteSem
   stepBDone := fun img baseAddr st => stepB img baseAddr st .done
-  doneEff := Effects.done
-  effAll := fun e P => Effects.All P e
+  doneEff := Kraken.Effects.done
+  effAll := fun e P => Kraken.Effects.All P e
   effReach := x64EffectsReach
   progOf := @Host.prog
   layoutOf := @Host.layout
   exeOf := @Host.exe
-  interpOf := fun h => @_root_.Directives.interp (_root_.Executable.labels (@Host.exe h))
+  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h))
 
 private theorem x64ByteSemBridge : ByteSemBridge x64ByteSemOps where
   hLoaded := x64LoadedOk XedKrakenDecodeRel
@@ -293,7 +294,7 @@ private theorem x64ByteSemBridge : ByteSemBridge x64ByteSemOps where
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
     dsimp only [_root_.Directives.interp]
-    exact @inert_of_size_zero h.prog h.layout (_root_.Executable.labels (@Host.exe h)) k d hpk hsz
+    exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@Host.exe h)) k d hpk hsz
       data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
   hPre := fun h _ _ hc hp => @Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]

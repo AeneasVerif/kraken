@@ -25,7 +25,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -34,7 +35,8 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 /-- Constant-time opcode cleanliness on every `Kraken.X64.Operation` constructor (no catch-all):
 extends `opClean` by rejecting `div`/`idiv`, indirect `jmp`/`call`, and non-label rel targets. -/
 @[expose] public def ctOpClean {w : Width} : Operation w → Bool
-  | .cld | .std | .movs _ | .stos _ | .div _ | .idiv _ => false
+  | .cld | .std | .movs _ | .stos _ | .div _ | .idiv _
+  | .bsr .. | .btc .. | .xchg .. => false
   | .jmp (.reg _) | .jmp (.mem _) | .call (.reg _) | .call (.mem _) => false
   | .jmp (.rel c) | .call (.rel c) => (relTargetLabel c).isSome
   | .mov .. | .movsx .. | .movzx .. | .push .. | .pop .. | .setcc .. | .cmovcc ..
@@ -158,10 +160,10 @@ private theorem nonRspLowEq_weaken_gen {sp₀ sp₀' : BitVec 64} {scrBases : Li
 
 private noncomputable abbrev x64CtCheckOps :
     CtCheckOps _root_.Instr ConstExpr CtEnv MachineState MachineData _root_.Host where
-  pc := MachineState.pc
-  data := MachineState.data
+  pc := Kraken.MachineState.pc
+  data := Kraken.MachineState.data
   dmem := MachineData.dmem
-  mkState := MachineState.mk
+  mkState := Kraken.MachineState.mk
   stepCT := byteStepCT
   LowEq := CtLowEq
   RetPost := fun sp₀ scrBases curRa postEnv d₁ d₂ =>
@@ -171,7 +173,7 @@ private noncomputable abbrev x64CtCheckOps :
   ProgClean := fun _ h => noBareRelLabelProg h.prog = true
   progOf := @Host.prog
   addrOf := @Host.addrOf
-  labelOf := fun h lbl => @Labels.label! (_root_.Executable.labels (@Host.exe h)) lbl
+  labelOf := fun h lbl => @Labels.label! (Kraken.Executable.labels (@Host.exe h)) lbl
 
 private theorem x64CtCheckSound : CtCheckSound 8 x64CtCheckCfg x64CtCheckOps where
   hPcMk := fun _ _ => rfl
@@ -182,7 +184,7 @@ private theorem x64CtCheckSound : CtCheckSound 8 x64CtCheckCfg x64CtCheckOps whe
     letI : _root_.Host := h
     dsimp only [x64CtCheckOps]
     have hlblEq :
-        (_root_.Executable.labels (@Host.exe h) : Labels) = (inferInstance : Labels) := rfl
+        (Kraken.Executable.labels (@Host.exe h) : Labels) = (inferInstance : Labels) := rfl
     rw [hlblEq, @Host.label!_eq_addrOf_of_unique h hload.labels_unique lbl j hpk]
     exact (addrOf_succ_label_of_exe (@Host.exe_getElem? h) hpk).symm
   hAddrSuccLabel := fun _ hpk => addrOf_succ_label_of_exe (@Host.exe_getElem? _) hpk

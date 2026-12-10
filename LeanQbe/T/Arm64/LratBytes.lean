@@ -22,7 +22,8 @@ namespace LeanQbe.T.Arm64.LratBytes
 
 open Std Std.ExtHashMap Std.Sat
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.BenchmarkCertKit
-open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Examples.LratBytes.Build
 
 @[expose] noncomputable def lratSegs :

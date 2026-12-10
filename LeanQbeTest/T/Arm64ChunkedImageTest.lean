@@ -34,7 +34,6 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Arm64ChunkedImageTest
 
-open Kraken
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Native.LratBytes
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native

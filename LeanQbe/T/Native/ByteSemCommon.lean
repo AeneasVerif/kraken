@@ -16,7 +16,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Native
 
-open Std.ExtHashMap Kraken LeanQbe.T
+open Std.ExtHashMap LeanQbe.T
 
 /-! ## 1. Pure Address, List, ByteArray, Stack-Split, & Inert-Directive Helpers -/
 

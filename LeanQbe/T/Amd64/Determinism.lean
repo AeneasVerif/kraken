@@ -32,7 +32,8 @@ public section
 
 namespace LeanQbe.T.Amd64.Determinism
 
-open Std.ExtHashMap Kraken
+open Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 open LeanQbe.T.Examples.Kissat.DetReloc

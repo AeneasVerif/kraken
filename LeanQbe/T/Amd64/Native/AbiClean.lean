@@ -19,19 +19,20 @@ rejects `DF`-modifying instructions (`cld`, `std`) and string ops (`movs`, `stos
   | .sub .. | .sbb .. | .cmp .. | .mul .. | .mulx .. | .imul1 .. | .imul ..
   | .div .. | .idiv .. | .test .. | .and .. | .not .. | .or .. | .xor ..
   | .shl .. | .shr .. | .sar .. | .shld .. | .shrd .. | .rol .. | .ror ..
-  | .rcl .. | .rcr .. | .bswap .. | .lzcnt .. | .tzcnt .. | .popcnt ..
-  | .shlx .. | .shrx .. | .sarx .. | .rorx .. | .jcc .. | .jmp .. | .call ..
+  | .rcl .. | .rcr .. | .bswap .. | .lzcnt .. | .tzcnt .. | .bsr .. | .popcnt ..
+  | .btc .. | .xchg .. | .shlx .. | .shrx .. | .sarx .. | .rorx .. | .jcc .. | .jmp .. | .call ..
   | .ret | .nop _ | .nopalign .. | .prefetch .. => true
 
 /-- Explicit check on every `Kraken.X64.AvxOperation` constructor (no catch-all):
 rejects SSE FP arithmetic (`addps`, `subps`) whose hardware behavior depends on/updates `MXCSR`. -/
 @[expose] public def avxOpClean {w : AvxWidth} : AvxOperation w → Bool
   | .addps .. | .subps .. => false
-  | .movups .. | .vmovups .. | .movaps .. | .movdqu .. | .movdqa .. | .paddd ..
-  | .pshufb .. | .pshufd .. | .palignr .. | .pblendw .. | .vmovdqu .. | .vmovIn ..
+  | .movups .. | .vmovups .. | .movaps .. | .vmovaps .. | .movdqu .. | .movdqa .. | .vmovdqa ..
+  | .paddd .. | .pshufb .. | .pshufd .. | .palignr .. | .pblendw .. | .vmovdqu .. | .vmovIn ..
   | .vmovOut .. | .vmovq .. | .vzeroupper | .sha256rnds2 .. | .sha256msg1 ..
   | .sha256msg2 .. | .vmovdqu32 .. | .vmovdqa32 .. | .vpaddd .. | .vprord ..
-  | .vpsrld .. | .vpternlogd .. => true
+  | .vpsrld .. | .vpternlogd .. | .vpshufb .. | .vshufps .. | .vpermi2q ..
+  | .vpermi2d .. | .vinserti64x4 .. => true
 
 /-- Rejects raw `.byteArray` / `.word` directives that could encode unmodeled opcodes
 such as `ldmxcsr` or `fldcw`, and checks instruction constructors via `opClean`/`avxOpClean`. -/

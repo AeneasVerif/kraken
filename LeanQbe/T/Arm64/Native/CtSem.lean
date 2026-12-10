@@ -27,7 +27,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Std Kraken
+open Std
+open Kraken (Labels require_access)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -39,25 +40,29 @@ nondeterminism, and records every `require_exec_access`, `require_read_access`,
 `require_write_access`, and terminal `done` PC in exact execution order. -/
 @[expose] public def arm64EffectsTrace (tr : LeakTrace) (st' : MachineState) : Effects → Prop
   | .done a => tr = [.next a.pc] ∧ st' = a
-  | .unimplemented _ | .unaligned_sp _ | .nonmem_load .. | .nonmem_store .. => False
-  | @Effects.undefined α _ cont => ∃ v : α, arm64EffectsTrace tr st' (cont v)
+  | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
+  | .nonmem_load .. | .nonmem_store .. => False
+  | @Kraken.Effects.undefined _ α _ cont => ∃ v : α, arm64EffectsTrace tr st' (cont v)
   | .require_exec_access p cont =>
       ∃ tr', tr = .exec p.lower p.upper :: tr' ∧ arm64EffectsTrace tr' st' (cont ())
-  | .require_read_access addr w cont =>
-      ∃ tr', tr = .read addr.toNat w.bytes :: tr' ∧ arm64EffectsTrace tr' st' (cont ())
-  | .require_write_access addr w cont =>
-      ∃ tr', tr = .write addr.toNat w.bytes :: tr' ∧ arm64EffectsTrace tr' st' (cont ())
+  | .require_read_access span cont =>
+      ∃ tr', tr = .read span.lower.val (span.upper.val - span.lower.val) :: tr' ∧
+        arm64EffectsTrace tr' st' (cont ())
+  | .require_write_access span cont =>
+      ∃ tr', tr = .write span.lower.val (span.upper.val - span.lower.val) :: tr' ∧
+        arm64EffectsTrace tr' st' (cont ())
 
 /-- Forgetful projection from `arm64EffectsTrace` to `arm64EffectsReach`. -/
 public theorem arm64EffectsTrace_to_reach (eff : Effects) {tr : LeakTrace} {st' : MachineState}
     (htr : arm64EffectsTrace tr st' eff) : arm64EffectsReach st' eff := by
   induction eff generalizing tr with
   | done _ => exact htr.2
-  | unimplemented _ | unaligned_sp _ | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
     exact htr.elim
   | undefined _ ih => rcases htr with ⟨v, hv⟩; exact ⟨v, ih v hv⟩
-  | require_exec_access _ _ ih | require_read_access _ _ _ ih
-  | require_write_access _ _ _ ih =>
+  | require_exec_access _ _ ih | require_read_access _ _ ih
+  | require_write_access _ _ ih =>
     rcases htr with ⟨tr', _, hrest⟩
     exact ih () hrest
 #assert_std3 arm64EffectsTrace_to_reach
@@ -74,7 +79,8 @@ public theorem arm64EffectsTrace_exists (eff : Effects) {P : MachineState → Pr
     (hall : eff.All P) : ∃ tr st', arm64EffectsTrace tr st' eff ∧ P st' := by
   induction eff with
   | done a => exact ⟨[.next a.pc], a, ⟨rfl, rfl⟩, hall⟩
-  | unimplemented _ | unaligned_sp _ | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
     exact hall.elim
   | @undefined α inst _ ih =>
     let v : α := inst.from_hash 0
@@ -83,13 +89,69 @@ public theorem arm64EffectsTrace_exists (eff : Effects) {P : MachineState → Pr
   | require_exec_access p _ ih =>
     obtain ⟨tr', st', htr, hp⟩ := ih () hall
     exact ⟨.exec p.lower p.upper :: tr', st', ⟨tr', rfl, htr⟩, hp⟩
-  | require_read_access addr w _ ih =>
+  | require_read_access span _ ih =>
     obtain ⟨tr', st', htr, hp⟩ := ih () hall
-    exact ⟨.read addr.toNat w.bytes :: tr', st', ⟨tr', rfl, htr⟩, hp⟩
-  | require_write_access addr w _ ih =>
+    exact ⟨.read span.lower.val (span.upper.val - span.lower.val) :: tr', st',
+      ⟨tr', rfl, htr⟩, hp⟩
+  | require_write_access span _ ih =>
     obtain ⟨tr', st', htr, hp⟩ := ih () hall
-    exact ⟨.write addr.toNat w.bytes :: tr', st', ⟨tr', rfl, htr⟩, hp⟩
+    exact ⟨.write span.lower.val (span.upper.val - span.lower.val) :: tr', st',
+      ⟨tr', rfl, htr⟩, hp⟩
 #assert_std3 arm64EffectsTrace_exists
+
+/-- Exact list of `LeakEvent`s emitted by `Kraken.require_access` for a read (`isWrite = false`)
+or write (`isWrite = true`) at `(addr, bytes)`, including wrap-split spans. -/
+@[expose] public def accessEvents (isWrite : Bool) (addr : BitVec 64) (bytes : UInt64) :
+    LeakTrace :=
+  let mk (lo len : Nat) :=
+    if isWrite then LeakEvent.write lo len else LeakEvent.read lo len
+  let start := addr.toFin.val
+  let stop := start + bytes.toNat
+  if stop ≤ UInt64.size then
+    [mk start (stop - start)]
+  else
+    [mk start (UInt64.size - start), mk 0 (stop - UInt64.size)]
+
+private theorem arm64EffectsTrace_read {r : Std.Rco (Fin (UInt64.size + 1))} {k : Unit → Effects}
+    {tr : LeakTrace} {st' : MachineState} :
+    arm64EffectsTrace tr st' (.require_read_access r k) ↔
+      ∃ tr', tr = .read r.lower.val (r.upper.val - r.lower.val) :: tr' ∧
+        arm64EffectsTrace tr' st' (k ()) := Iff.rfl
+
+private theorem arm64EffectsTrace_write {r : Std.Rco (Fin (UInt64.size + 1))} {k : Unit → Effects}
+    {tr : LeakTrace} {st' : MachineState} :
+    arm64EffectsTrace tr st' (.require_write_access r k) ↔
+      ∃ tr', tr = .write r.lower.val (r.upper.val - r.lower.val) :: tr' ∧
+        arm64EffectsTrace tr' st' (k ()) := Iff.rfl
+
+private theorem arm64EffectsTrace_require_access {isWrite : Bool} {addr : BitVec 64}
+    {bytes : UInt64} {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
+    arm64EffectsTrace tr st'
+      (require_access (if isWrite then require_write_access else require_read_access)
+        addr bytes ok) ↔
+      ∃ tr', tr = accessEvents isWrite addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) := by
+  cases isWrite <;> by_cases h : addr.toNat + bytes.toNat ≤ UInt64.size <;>
+    simp only [require_access, accessEvents, arm64EffectsTrace_read, arm64EffectsTrace_write, h,
+      ↓reduceDIte, ↓reduceIte, Bool.false_eq_true, BitVec.val_toFin, Fin.val_castSucc,
+      Fin.val_last, Fin.val_zero, Nat.sub_zero, List.cons_append, List.nil_append]
+  all_goals first
+    | rfl
+    | exact ⟨fun ⟨_, h1, tr', h2, hok⟩ => ⟨tr', by rw [h1, h2], hok⟩,
+             fun ⟨tr', h1, hok⟩ => ⟨_, h1, tr', rfl, hok⟩⟩
+
+public theorem arm64EffectsTrace_require_read_access {addr : BitVec 64} {bytes : UInt64}
+    {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
+    arm64EffectsTrace tr st' (require_access require_read_access addr bytes ok) ↔
+      ∃ tr', tr = accessEvents false addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) :=
+  arm64EffectsTrace_require_access (isWrite := false)
+#assert_std3 arm64EffectsTrace_require_read_access
+
+public theorem arm64EffectsTrace_require_write_access {addr : BitVec 64} {bytes : UInt64}
+    {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
+    arm64EffectsTrace tr st' (require_access require_write_access addr bytes ok) ↔
+      ∃ tr', tr = accessEvents true addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) :=
+  arm64EffectsTrace_require_access (isWrite := true)
+#assert_std3 arm64EffectsTrace_require_write_access
 
 /-! ## 2. Leakage-Instrumented `byteSem` Step Relations (`byteStepCT` & `ByteStepsCT`) -/
 
@@ -102,7 +164,7 @@ public theorem arm64EffectsTrace_exists (eff : Effects) {P : MachineState → Pr
 return address `ra` (`st.pc ≠ ra` on every taken step, eliminating post-return stutter). -/
 public abbrev ByteStepsCT (img : CodeImage) (baseAddr ra : Int64) :
     MachineState → LeakTrace → MachineState → Prop :=
-  StepsCT MachineState.pc (byteStepCT img baseAddr) ra
+  StepsCT Kraken.MachineState.pc (byteStepCT img baseAddr) ra
 
 public theorem byteStepCT_to_byteStepRel {img : CodeImage} {baseAddr : Int64}
     {st st' : MachineState} {tr : LeakTrace}
@@ -210,7 +272,7 @@ public theorem stepB_eq_instr_interp_of_loaded
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     stepB img baseAddr st .done =
-      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
+      @_root_.Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat 4⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) :=
@@ -246,13 +308,13 @@ public theorem load_trace_lockstep {d₁ d₂ : MachineData}
     (htr₁ : arm64EffectsTrace tr₁ st₁' (d₁.load addr w ret₁))
     (htr₂ : arm64EffectsTrace tr₂ st₂' (d₂.load addr w ret₂)) :
     ∃ (tr₁' tr₂' : LeakTrace) (i₁ i₂ : Int),
-      tr₁ = .read addr.toNat w.bytes :: tr₁' ∧
-      tr₂ = .read addr.toNat w.bytes :: tr₂' ∧
+      tr₁ = accessEvents false addr (UInt64.ofNat w.bytes) ++ tr₁' ∧
+      tr₂ = accessEvents false addr (UInt64.ofNat w.bytes) ++ tr₂' ∧
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       arm64EffectsTrace tr₁' st₁' (ret₁ (.ofInt _ i₁) d₁) ∧
       arm64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) := by
-  dsimp only [MachineData.load, arm64EffectsTrace] at htr₁ htr₂
+  unfold MachineData.load at htr₁ htr₂; rw [arm64EffectsTrace_require_read_access] at htr₁ htr₂
   rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
   obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
   exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩
@@ -263,15 +325,15 @@ public theorem store_trace_lockstep {d₁ d₂ : MachineData}
     (htr₁ : arm64EffectsTrace tr₁ st₁' (d₁.store addr (w := w) v₁ ret₁))
     (htr₂ : arm64EffectsTrace tr₂ st₂' (d₂.store addr (w := w) v₂ ret₂)) :
     ∃ (tr₁' tr₂' : LeakTrace) (i₁ i₂ : Int),
-      tr₁ = .write addr.toNat w.bytes :: tr₁' ∧
-      tr₂ = .write addr.toNat w.bytes :: tr₂' ∧
+      tr₁ = accessEvents true addr (UInt64.ofNat w.bytes) ++ tr₁' ∧
+      tr₂ = accessEvents true addr (UInt64.ofNat w.bytes) ++ tr₂' ∧
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       arm64EffectsTrace tr₁' st₁'
         (ret₁ { d₁ with dmem := Mem.storeInt d₁.dmem addr w.bytes v₁.toInt }) ∧
       arm64EffectsTrace tr₂' st₂'
         (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) := by
-  dsimp only [MachineData.store, arm64EffectsTrace] at htr₁ htr₂
+  unfold MachineData.store at htr₁ htr₂; rw [arm64EffectsTrace_require_write_access] at htr₁ htr₂
   rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
   obtain ⟨i₁, i₂, hl1, hl2, h1, h2⟩ := loadInt_option_lockstep hk₁ hk₂ id id
   exact ⟨tr₁', tr₂', i₁, i₂, rfl, rfl, hl1, hl2, h1, h2⟩

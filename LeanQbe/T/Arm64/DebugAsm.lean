@@ -29,7 +29,7 @@ public section
 namespace LeanQbe.T.Arm64
 
 open Std
-open LeanQbe.T LeanQbe.T.DebugAsmCommon Kraken Kraken.AArch64
+open LeanQbe.T LeanQbe.T.DebugAsmCommon Kraken.AArch64
 
 /-- Frame hints specialization for AAPCS64 Arm64 (`armTarget`). -/
 abbrev Arm64Hints : Type := Hints Reg Empty ArmCond

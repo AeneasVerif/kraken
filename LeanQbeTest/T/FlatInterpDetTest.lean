@@ -64,7 +64,6 @@ open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbeTest.T.Common.Fixtures
-open Kraken
 
 /-! ## 1. Kernel `opsDet` Checks on Real C0 Modules -/
 
