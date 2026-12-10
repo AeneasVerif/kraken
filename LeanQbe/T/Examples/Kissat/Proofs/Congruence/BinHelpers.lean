@@ -241,7 +241,7 @@ public theorem eb_core_with_ws1 {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hlen' : ArrLensOk h congExtractBinsArrs (vs.set .work_stk1 ws1') :=
     cg_arrLensOk_set hlen (by change ws1'.length = 2 * h.max_vars.toNat; exact hws1)
   have hc' : CongDenseCore F0 F_cur h (vs.set .work_stk1 ws1') :=
-    cg_congDenseCore_congr hc rfl rfl rfl rfl rfl hc.cur_level_zero rfl rfl
+    cg_congDenseCore_congr hc rfl rfl rfl rfl rfl rfl hc.cur_level_zero rfl rfl
       hc.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hc'⟩
 
@@ -254,7 +254,7 @@ public theorem eb_core_with_scr {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hlen' : ArrLensOk h congExtractBinsArrs (vs.set .scratch_buf scr') :=
     cg_arrLensOk_set hlen (by change scr'.length = h.scratch_cap.toNat; exact hscr)
   have hc' : CongDenseCore F0 F_cur h (vs.set .scratch_buf scr') :=
-    cg_congDenseCore_congr hc rfl rfl rfl rfl rfl hc.cur_level_zero rfl rfl
+    cg_congDenseCore_congr hc rfl rfl rfl rfl rfl rfl hc.cur_level_zero rfl rfl
       hc.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hc'⟩
 
@@ -312,6 +312,9 @@ public theorem eb_addBin_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
       caps := cg_congCapBounds_of_cfgEq hc.caps hcfg
       witness := hw'
       nodup := hnd'
+      first_red_ok := by
+        change FirstReducibleOk h.arena_len.toNat h.first_reducible vs'.arena
+        rw [har]; exact hc.first_red_ok
       cur_level_zero := hcl0'
       dense_nonzero := hc.dense_nonzero }
   exact ⟨hcfg, hlen', hc', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har, hft, hws1, hscr⟩
@@ -326,7 +329,7 @@ public theorem eb_set_oom_ant_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
     cg_arrLensOk_merge (sub := []) (rfl : h.CfgEq h') hlen (fun _ ht => by simp at ht)
       (fun _ _ => rfl)
   have hc' : CongDenseCore F0 F_cur h' vs :=
-    cg_congDenseCore_congr hc rfl rfl rfl rfl rfl hc.cur_level_zero rfl rfl
+    cg_congDenseCore_congr hc rfl rfl rfl rfl rfl rfl hc.cur_level_zero rfl rfl
       hc.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact ⟨rfl, hlen', hc'⟩
 

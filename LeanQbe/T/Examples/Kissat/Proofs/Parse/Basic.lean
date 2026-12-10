@@ -297,6 +297,7 @@ public theorem parseSparseInvW_with_gu {F0 : CNF Nat} {F_cur : List (List Nat)}
     marks_clear := hsp.marks_clear
     arena_nodup := hsp.arena_nodup
     last_learned := hsp.last_learned
+    first_red_ok := hsp.first_red_ok
     extend_len_le := hsp.extend_len_le
     dense_zero := hsp.dense_zero }
 
@@ -341,6 +342,10 @@ public theorem parseSparseInvW_with_activate {F0 : CNF Nat} {F_cur : List (List 
       rw [mergeArrVals_not_mem (a := .arena) (by decide),
         mergeArrVals_not_mem (a := .last_learned) (by decide)]
       exact hsp.last_learned
+    first_red_ok := by
+      change FirstReducibleOk h.arena_len.toNat h.first_reducible (vs'' .arena)
+      rw [mergeArrVals_not_mem (a := .arena) (by decide)]
+      exact hsp.first_red_ok
     extend_len_le := hsp.extend_len_le
     dense_zero := hsp.dense_zero }
 
@@ -360,6 +365,7 @@ public theorem parseSparseInvW_with_tumble_finish {F0 : CNF Nat} {F_cur : List (
     marks_clear := hsp.marks_clear
     arena_nodup := hsp.arena_nodup
     last_learned := hsp.last_learned
+    first_red_ok := hsp.first_red_ok
     extend_len_le := helen
     dense_zero := hsp.dense_zero }
 
@@ -461,6 +467,7 @@ public theorem parseSparseInvW_tumble_init {F0 : CNF Nat} {h : FullHdr} {vs : Ar
         dsimp [vs']; rw [hal0]; intro i hi
         have := hsp.last_learned i hi; rw [hal] at this
         simpa [hrefs] using this
+      first_red_ok := hsp.first_red_ok
       extend_len_le := by
         have hel : h'.extend_len = 0#64 := rfl
         rw [hel]; simp
@@ -705,6 +712,7 @@ public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List
         fun l hl => hsp.marks_clear.2 l (hmax_eq ▸ hl)⟩
       arena_nodup := by rw [hal_eq]; exact hsp.arena_nodup
       last_learned := by rw [hal_eq]; exact hsp.last_learned
+      first_red_ok := hsp.first_red_ok
       extend_len_le := by rw [hecap_eq, hel_nat]; exact hn1_le_ecap
       dense_zero := hdm0 }⟩
 
@@ -899,6 +907,7 @@ public theorem parseSparseInvW_defrag {F0 : CNF Nat} {F_cur : List (List Nat)}
       marks_clear := hsp.marks_clear
       arena_nodup := hsp.arena_nodup
       last_learned := hsp.last_learned
+      first_red_ok := hsp.first_red_ok
       extend_len_le := hsp.extend_len_le
       dense_zero := hsp.dense_zero }⟩
 

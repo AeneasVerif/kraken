@@ -180,6 +180,16 @@ public theorem arenaVarsNodup_dense_to_reduce {h : FullHdr} {ar : List (BitVec 3
     (ha : Spec.Dense.ArenaVarsNodup h.arena_len.toNat ar) : Spec.Reduce.ArenaVarsNodup h ar := by
   simpa [Spec.Reduce.ArenaVarsNodup, Spec.Dense.ArenaVarsNodup, arenaClauseRefs_reduce_eq,
     arenaClauseGarb_reduce_eq, arenaClauseLits_reduce_eq] using ha
+public theorem firstReducibleOk_reduce_to_dense {h : FullHdr} {ar : List (BitVec 32)}
+    (hf : Spec.Reduce.FirstReducibleOk h ar) :
+    Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible ar := by
+  simpa [Spec.Reduce.FirstReducibleOk, Spec.Dense.FirstReducibleOk, arenaClauseRefs_reduce_eq]
+    using hf
+public theorem firstReducibleOk_dense_to_reduce {h : FullHdr} {ar : List (BitVec 32)}
+    (hf : Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible ar) :
+    Spec.Reduce.FirstReducibleOk h ar := by
+  simpa [Spec.Reduce.FirstReducibleOk, Spec.Dense.FirstReducibleOk, arenaClauseRefs_reduce_eq]
+    using hf
 private theorem sparseWatchSliceOk_to_dense {F_cur : List (List Nat)} {h : FullHdr}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (hs : Spec.Reduce.SparseWatchSliceOk F_cur h ar wstk lit p rem) :

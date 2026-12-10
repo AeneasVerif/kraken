@@ -72,6 +72,7 @@ private structure RaEmitPure (F0 : CNF Nat) (F_cur : List (List Nat))
   nol : RaNoLargePres h0 h vs0 vs
   fl_eq : h.fuel = h0.fuel
   al_eq : h.arena_len = h0.arena_len
+  fred_eq : h.first_reducible = h0.first_reducible
   ar_eq : vs.arena = vs_t.arena
   rp_eq : vs.repr = vs0.repr
   lm_eq : vs.lit_mark = vs_t.lit_mark
@@ -88,7 +89,8 @@ private theorem ra_emit_after_unit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hlen8 : ArrLensOk h8 substClausesArrs vs8) (hw8 : CoreWitnessInv F0 F_cur h8 vs8)
     (hwat_o8 : DenseWatchLargeOk (h8.set_oom 1#64) vs8)
     (hl08 : h8.cur_level = 0#64) (hdm8 : h8.dense_mode = 0#64)
-    (hfl8 : h8.fuel = h7.fuel) (hal8 : h8.arena_len = h7.arena_len) (har8 : vs8.arena = vs7.arena)
+    (hfl8 : h8.fuel = h7.fuel) (hal8 : h8.arena_len = h7.arena_len)
+    (hfrd8 : h8.first_reducible = h7.first_reducible) (har8 : vs8.arena = vs7.arena)
     (hpres8 : ∀ a ∈ substClausesArrs, a ∉ Spec.Clause.assignUnitArrs → vs8 a = vs7 a) :
     RaEmitPure F0 F_cur h0 h8 vs0 vs_t vs8 un (k + 1) := by
   have hcv78 : h8.cur_vars = h7.cur_vars := hfr8.cur_vars
@@ -106,6 +108,7 @@ private theorem ra_emit_after_unit {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact
     ⟨DenseHdrFrame.trans he.fr hfr8, hb8, hlen8, hinv8, hwat_o8,
      raNoLargePres_trans he.nol hnol78, hfl8.trans he.fl_eq, hal8.trans he.al_eq,
+     hfrd8.trans he.fred_eq,
      har8.trans he.ar_eq, hrp8.trans he.rp_eq, hlm8.trans he.lm_eq, hws1_8.trans he.ws1_eq,
      by rw [hmv78]; exact he.un_le, by rw [hcv78]; exact he.ustk_ok, by omega,
      (congrArg (·[23]?) (hpres8 .glue_used (by decide) (by decide))).trans he.gu_eq⟩
@@ -323,6 +326,7 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
       ArrLensOk h' substClausesArrs vs' →
       SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
       h'.fuel.toNat ≤ h0.fuel.toNat → h'.arena_len = h0.arena_len →
+      h'.first_reducible = h0.first_reducible →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
       (ok = false → F0.Unsat) →
@@ -358,7 +362,7 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
     raNoLargePres_trans ho.nol (raNoLargePres_congr_wv_ws
       (raNoLargePres_refl h_out vs_out) rfl rfl rfl)
   have he0 : RaEmitPure F0 F_cur h0 h_out vs0 vs_t vs_t un.toNat 0 :=
-    ⟨ho.fr, ho.hb, hlen_t, hinv_t, hwat_t, hnol_t, ho.fuel_eq, ho.alen_eq, rfl,
+    ⟨ho.fr, ho.hb, hlen_t, hinv_t, hwat_t, hnol_t, ho.fuel_eq, ho.alen_eq, ho.fred_eq, rfl,
      ho.repr_eq, rfl, rfl, ho.un_le, ho.ustk_ok, Nat.zero_le _, ho.gu_eq⟩
   unfold raEmitUnitsAst
   refine wp_loop_inv (ts := [i64])
@@ -421,7 +425,7 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
               refine hQ false (h7.set_inconsistent 1#64) ext vs7 m_ret hm_ext
                 (m6ExtW2aRel_refl ext) hfr0_inc hb_inc hlen_inc hinv_inc hwat_inc
                 (by change h7.fuel.toNat ≤ _; rw [he7.fl_eq]; exact Nat.le_refl _)
-                he7.al_eq
+                he7.al_eq he7.fred_eq
                 (by change arenaClauseRefs vs7.arena h7.arena_len.toNat = _
                     have href := ho.refs_eq; rw [ho.alen_eq] at href
                     rw [he7.al_eq, he7.ar_eq]; exact href)
@@ -469,16 +473,16 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
                             rw [hu_eq]; exact hu_ent),
                           hme, ?_⟩
                         intro ok1 h8 vs8 m8 hfr8 hb8 hlen8 hw8 _ hwat_o8 hl08 hdm8 hfl8 hal8
-                          har8 hpres8 hfail8 hm8
+                          hfrd8 har8 hpres8 hfail8 hm8
                         have he8 := ra_emit_after_unit he7 hk2_lt hfr8 hb8 hlen8 hw8
-                          (hwat_o8 he7.wat_oom) hl08 hdm8 hfl8 hal8 har8 hpres8
+                          (hwat_o8 he7.wat_oom) hl08 hdm8 hfl8 hal8 hfrd8 har8 hpres8
                         sym =>
                           fsteps_nogrp
                           · ftactic => exact ⟨h8, vs8, by rw [hk2_1]; exact he8, hm8⟩
                           · ftactic =>
                               exact hQ false h8 ext vs8 m8 hm_ext (m6ExtW2aRel_refl ext) he8.fr
                                 he8.hb he8.len he8.inv he8.wat_oom
-                                (by rw [he8.fl_eq]; exact Nat.le_refl _) he8.al_eq
+                                (by rw [he8.fl_eq]; exact Nat.le_refl _) he8.al_eq he8.fred_eq
                                 (by have href := ho.refs_eq; rw [ho.alen_eq] at href
                                     rw [he8.al_eq, he8.ar_eq]; exact href)
                                 (by rw [he8.fr.cur_vars, he8.rp_eq]; exact hrepr0)
@@ -516,7 +520,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
     fsteps_nogrp
     · ftactic =>
         exact hQ true h0 ext vs0 m hm_ext (m6ExtW2aRel_refl ext) (DenseHdrFrame.refl h0) hb0
-          hlen0 hinv0 hwat0 (Nat.le_refl _) rfl rfl hrepr0 (fun h => by cases h)
+          hlen0 hinv0 hwat0 (Nat.le_refl _) rfl rfl rfl hrepr0 (fun h => by cases h)
           (fun h l hl => h l hl) rfl hm0
     · ftactic =>
         have hoom0 : h0.oom = 0#64 := by assumption
@@ -545,7 +549,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
             fsteps_nogrp
             ftactic =>
               exact ⟨h0, vs0, ⟨DenseHdrFrame.refl h0, hb0, hlen0, hinv0, hwat0,
-                raNoLargePres_refl h0 vs0, rfl, rfl, rfl, rfl, Nat.zero_le _,
+                raNoLargePres_refl h0 vs0, rfl, rfl, rfl, rfl, rfl, Nat.zero_le _,
                 fun _ hk => by simp at hk, hp0_pos, rfl⟩, hm0_sub⟩
         rintro _ ⟨un, p, ⟨⟩⟩ ml ⟨h_out, vs_out, ho, hml⟩ hJ
         have hcv_out : h_out.cur_vars = h0.cur_vars := ho.fr.cur_vars
@@ -609,8 +613,8 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                     · ftactic => rw [hnp_bv, ← halen_out]; omega
                     · ftactic =>
                         exact ⟨h_out, vs_out, ⟨ho.fr, ho.hb, ho.len, ho.inv, ho.wat, ho.nol,
-                          ho.fuel_eq, ho.alen_eq, ho.repr_eq, ho.refs_eq, ho.un_le, ho.ustk_ok,
-                          by rw [hnp_bv]; exact hnp_pos, ho.gu_eq⟩, hml⟩
+                          ho.fuel_eq, ho.alen_eq, ho.fred_eq, ho.repr_eq, ho.refs_eq, ho.un_le,
+                          ho.ustk_ok, by rw [hnp_bv]; exact hnp_pos, ho.gu_eq⟩, hml⟩
                     · ftactic =>
                         -- Not garb and sz >= 3: Loop 1 (check if any literal changes)
                         have hng_bv : (hdr &&& 0x00080000#32) = 0#32 := by assumption
@@ -627,8 +631,9 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                                 · ftactic => rw [hnp_bv, ← halen_out]; omega
                                 · ftactic =>
                                     exact ⟨h_out, vs_out, ⟨ho.fr, ho.hb, ho.len, ho.inv, ho.wat,
-                                      ho.nol, ho.fuel_eq, ho.alen_eq, ho.repr_eq, ho.refs_eq,
-                                      ho.un_le, ho.ustk_ok, by rw [hnp_bv]; exact hnp_pos,
+                                      ho.nol, ho.fuel_eq, ho.alen_eq, ho.fred_eq, ho.repr_eq,
+                                      ho.refs_eq, ho.un_le, ho.ustk_ok,
+                                      by rw [hnp_bv]; exact hnp_pos,
                                       ho.gu_eq⟩, hml⟩
                             · -- chg = true: save orig if irredundant & fits, then rewrite clause
                               have hp2_get : vs_out.arena[p.toNat + 2]? = some sz := by
@@ -660,11 +665,11 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                                     (by rw [hmv_out]; exact hucap) hrepr0
                                     hp_ref hng hhdr_eq.symm hsz_eq hp2_get hsaved hm_s
                                     (fun ok h' vs' m' hfr' hb' hlen' hinv' hwat' hnol' hfl' hal'
-                                        hrefs' hrp' hfail hgu' hm' =>
+                                        hfrd' hrefs' hrp' hfail hgu' hm' =>
                                       hQ ok h' ext vs' m' hm_ext (m6ExtW2aRel_refl ext) hfr' hb'
                                         hlen' hinv' hwat' (by rw [hfl']; exact Nat.le_refl _) hal'
-                                        hrefs' (by rw [hfr'.cur_vars, hrp']; exact hrepr0) hfail
-                                        (fun h => hnol' h) hgu'
+                                        hfrd' hrefs' (by rw [hfr'.cur_vars, hrp']; exact hrepr0)
+                                        hfail (fun h => hnol' h) hgu'
                                         (ra_m6_unfocus hm'))
                                     (fun un' h5 vs5 m5 hd5 hm5 =>
                                       hJ (un', BitVec.setWidth 64 (BitVec.ofNat 32 (arenaNextOff
@@ -672,8 +677,9 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                                           (BitVec.setWidth 32 p).toNat)), ()) m5
                                         (by dsimp only; rw [hnp_bv, ← halen_out]; omega)
                                         ⟨h5, vs5, ⟨hd5.fr, hd5.hb, hd5.len, hd5.inv, hd5.wat,
-                                          hd5.nol, hd5.fuel_eq, hd5.alen_eq, hd5.repr_eq,
-                                          hd5.refs_eq.trans ho_s.refs_eq, hd5.un_le, hd5.ustk_ok,
+                                          hd5.nol, hd5.fuel_eq, hd5.alen_eq, hd5.fred_eq,
+                                          hd5.repr_eq, hd5.refs_eq.trans ho_s.refs_eq, hd5.un_le,
+                                          hd5.ustk_ok,
                                           by rw [hnp_bv, hd5.refs_eq, hd5.alen_eq, ← halen_out]
                                              exact hnp_pos,
                                           hd5.gu_eq.trans ho_s.gu_eq⟩, hm5⟩)
@@ -803,6 +809,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                   SubstRewriteInvW F0 F_cur h8 vs8 ∧
                   DenseWatchLargeOk (h8.set_oom 1#64) vs8 ∧
                   h8.fuel.toNat ≤ h0.fuel.toNat ∧ h8.arena_len = h0.arena_len ∧
+                  h8.first_reducible = h0.first_reducible ∧
                   arenaClauseRefs vs8.arena h8.arena_len.toNat =
                     arenaClauseRefs vs0.arena h0.arena_len.toNat ∧
                   vs8.repr = vs0.repr ∧
@@ -812,7 +819,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                   vs8.glue_used[23]? = vs0.glue_used[23]? ∧
                   (SubstM6Mem hp h8 ext8 substClausesArrs vs8 ⋆ F hp h8 ⋆ R) mf)
                 (fun _ mf ⟨h8, ext8, vs8, hm8_g, hm8_r, hfr8, hb8, hlen8, hinv8, hwat8,
-                    hfl8, hal8, hrefs8, hrp8, hnol8, hgu8, hm8⟩ => by
+                    hfl8, hal8, hfrd8, hrefs8, hrp8, hnol8, hgu8, hm8⟩ => by
                   rw [Blocks.get_here]
                   have hm8_u : (Eq (h8.At hp) ⋆ array64 (hp - 2304#64) ext8 ⋆
                       ArrSet h8 substClausesArrs vs8 ⋆ F hp h8 ⋆ R) mf := by
@@ -822,7 +829,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                     fsteps_nogrp
                     ftactic =>
                       refine hQ _ h8 ext8 vs8 mf hm8_g hm8_r hfr8 hb8 hlen8 hinv8
-                        hwat8 hfl8 hal8 hrefs8
+                        hwat8 hfl8 hal8 hfrd8 hrefs8
                         (by rw [hfr8.cur_vars, hrp8]; exact hrepr0) (fun hret => ?_)
                         (fun _ => hnol8) hgu8 hm8
                       have hinc_nz : h8.inconsistent ≠ 0#64 := by
@@ -845,7 +852,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                           he7.inv.core.arena_nodup, he7.inv.core.cur_level_zero,
                           he7.inv.core.dense_zero, hme_m6, ?_⟩
                         intro r h8 ext8 vs8 m8 hm8_g hm8_r hfr8 hb8 hlen8 hw8 hwat8
-                          hl08 hdm8 hal8 hperm8 hrp8 hlm8 _ hgu8 hfl8 _ hr1 hnol8 hm8
+                          hl08 hdm8 hal8 hfrd8 hperm8 hrp8 hlm8 _ hgu8 hfl8 _ hr1 hnol8 hm8
                         have hmv7' : h8.max_vars = h7.max_vars :=
                           congrArg FullHdrCfg.max_vars hfr8.cfg
                         have hinv8 : SubstRewriteInvW F0 F_cur h8 vs8 :=
@@ -858,6 +865,8 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                              exact he7.inv.lit_mark_zero x (by rw [← hmv7']; exact hx)⟩
                         have hwat_oom8 := denseWatchLargeOk_set_oom hwat8
                         have hal8' : h8.arena_len = h0.arena_len := hal8.trans he7.al_eq
+                        have hfrd8' : h8.first_reducible = h0.first_reducible :=
+                          hfrd8.trans he7.fred_eq
                         have hrefs8' : arenaClauseRefs vs8.arena h8.arena_len.toNat =
                             arenaClauseRefs vs0.arena h0.arena_len.toNat := by
                           have href := ho.refs_eq; rw [ho.alen_eq] at href
@@ -874,17 +883,18 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                           · ftactic =>
                               have hfr08 := DenseHdrFrame.trans he7.fr hfr8
                               exact hQ false h8 ext8 vs8 m8 hm8_g hm8_r hfr08 hb8 hlen8 hinv8
-                                hwat_oom8 hfl8' hal8' hrefs8'
+                                hwat_oom8 hfl8' hal8' hfrd8' hrefs8'
                                 (by rw [hfr08.cur_vars, hrp8']; exact hrepr0)
                                 (fun _ => hr1 (by assumption)) (fun _ => hnol8') hgu8' hm8
                           · ftactic =>
                               exact ⟨h8, ext8, vs8, hm8_g, hm8_r,
                                 DenseHdrFrame.trans he7.fr hfr8, hb8, hlen8, hinv8,
-                                hwat_oom8, hfl8', hal8', hrefs8', hrp8', hnol8', hgu8', hm8⟩
+                                hwat_oom8, hfl8', hal8', hfrd8', hrefs8', hrp8', hnol8', hgu8',
+                                hm8⟩
                     · ftactic =>
                         exact ⟨h7, ext, vs7, hm_ext, m6ExtW2aRel_refl ext, he7.fr,
                           he7.hb, he7.len, he7.inv, he7.wat_oom,
-                          by rw [he7.fl_eq]; exact Nat.le_refl _, he7.al_eq,
+                          by rw [he7.fl_eq]; exact Nat.le_refl _, he7.al_eq, he7.fred_eq,
                           (by have href := ho.refs_eq; rw [ho.alen_eq] at href
                               rw [he7.al_eq, he7.ar_eq]; exact href),
                           he7.rp_eq, he_nol, he7.gu_eq, hme_m6⟩)
@@ -905,9 +915,10 @@ public theorem kissat_substitute_clauses_wp (Γ : Env)
   exact kissat_substitute_clauses_wp_framed substEmpFrame substEmpFrame_ok Γ hArenaNext hAddUnit
     hAddBin hProp (hp, ()) m Q X ⟨F0, F_cur, h0, ext, vs0, R, hm_ext, hb0, hlen0, hinv0, hwat0,
       hnol0, hrepr0, by unfold substEmpFrame; framecalc using hm0,
-      fun ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal har hrp hfail hnol hgu
-          hm' =>
-        hQ ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal har hrp hfail hnol hgu
+      fun ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrp hfail hnol
+          hgu hm' =>
+        hQ ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrp hfail hnol
+          hgu
           (by unfold substEmpFrame at hm'; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

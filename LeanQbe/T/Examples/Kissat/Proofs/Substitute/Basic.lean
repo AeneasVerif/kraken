@@ -328,6 +328,17 @@ public theorem lastLearnedWf_of_refs_eq {alen alen' : Nat} {ar ar' ll : List (Bi
     (hll : LastLearnedWf alen ar ll) : LastLearnedWf alen' ar' ll := fun i hi => by
   rw [hrefs]; exact hll i hi
 
+public theorem arenaPermEq_pres_firstReducible {alen : Nat} {fred : BitVec 64}
+    {ar ar' : List (BitVec 32)} (hperm : ArenaPermEq alen ar ar')
+    (hfrok : FirstReducibleOk alen fred ar) : FirstReducibleOk alen fred ar' := by
+  unfold FirstReducibleOk at hfrok ⊢; rwa [hperm.1]
+
+public theorem firstReducibleOk_of_refs_eq {alen alen' : Nat} {fred fred' : BitVec 64}
+    {ar ar' : List (BitVec 32)} (hfred : fred' = fred)
+    (hrefs : arenaClauseRefs ar' alen' = arenaClauseRefs ar alen)
+    (hfrok : FirstReducibleOk alen fred ar) : FirstReducibleOk alen' fred' ar' := by
+  unfold FirstReducibleOk at hfrok ⊢; rwa [hfred, hrefs]
+
 public theorem substRewriteInvW_set_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hinv : SubstRewriteInvW F0 F_cur h vs) (oom' : BitVec 64) :
     SubstRewriteInvW F0 F_cur (h.set_oom oom') vs :=

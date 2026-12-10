@@ -44,6 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
           ar vs'.watch_vec vs'.watch_stk →
         h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode →
         h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len →
         h'.d = h.d →

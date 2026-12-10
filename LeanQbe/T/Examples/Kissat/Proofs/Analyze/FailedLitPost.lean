@@ -371,6 +371,7 @@ private structure FlAssignInv (done : Bool) (F0 : CNF Nat) (F_cur : List (List N
   dm : h_k.dense_mode = h.dense_mode
   om : h_k.oom = h.oom
   ex : h_k.extend_len = h.extend_len
+  fr : h_k.first_reducible = h.first_reducible
   ar : vs_k.arena = vs.arena
   fd : vs_k.frame_dec = vs.frame_dec
   marks : if done then MrkZero h_k vs_k.mark else AnaMarksCov h_k vs_k.mark vs_k.work_stk1
@@ -399,6 +400,7 @@ private theorem fl_assignInv_of_bt {F0 : CNF Nat} {F_cur : List (List Nat)} {cut
       dm := hbt.dense_mode_eq.trans (by rw [hok_t.hdr]; rfl)
       om := hbt.oom_eq.trans (by rw [hok_t.hdr]; rfl)
       ex := hbt.extend_len_eq.trans (by rw [hok_t.hdr]; rfl)
+      fr := hbt.first_reducible_eq.trans (by rw [hok_t.hdr]; rfl)
       ar := (hbt.unowned_eq .arena (by decide)).trans
         (show vs_t.arena = vs.arena by rw [hok_t.vals])
       fd := (hbt.unowned_eq .frame_dec (by decide)).trans
@@ -431,6 +433,7 @@ private theorem fl_assignInv_of_void {F0 : CNF Nat} {F_cur : List (List Nat)} {h
     dm := (congrArg CoreHdrExceptMcl.dense_mode hfr.core).trans hk.dm
     om := (congrArg CoreHdrExceptMcl.oom hfr.core).trans hk.om
     ex := hfr.extend_len.trans hk.ex
+    fr := (congrArg CoreHdrExceptMcl.first_reducible hfr.core).trans hk.fr
     ar := har.trans hk.ar
     fd := hfd.trans hk.fd
     marks := fun v hv => by
@@ -462,6 +465,7 @@ private theorem fl_assignInv_of_reset {F0 : CNF Nat} {F_cur : List (List Nat)} {
     dm := hk.dm
     om := hk.om
     ex := hk.ex
+    fr := hk.fr
     ar := hk.ar
     fd := hk.fd
     marks := hmz'
@@ -497,6 +501,7 @@ private theorem fl_assignInv_of_bump_reset {F0 : CNF Nat} {F_cur : List (List Na
     dm := (congrArg CoreHdrExceptMcl.dense_mode hfr.core).trans hk.dm
     om := (congrArg CoreHdrExceptMcl.oom hfr.core).trans hk.om
     ex := hfr.extend_len.trans hk.ex
+    fr := (congrArg CoreHdrExceptMcl.first_reducible hfr.core).trans hk.fr
     ar := hbp.arena_eq.trans hk.ar
     fd := hfd_b.trans hk.fd
     marks := hmz_c
@@ -601,7 +606,8 @@ private theorem fl_post_assign_step_wp {Γ Q X}
                     ret_cases := Or.inr (Or.inr rfl), cur_vars_eq := hinv_r.cv
                     arena_len_eq := hinv_r.al, wlen_eq := hinv_r.wl, fuel_eq := hinv_r.fu
                     probing_eq := hinv_r.pb, dense_mode_eq := hinv_r.dm, oom_eq := hinv_r.om
-                    extend_len_eq := hinv_r.ex, arena_eq := hinv_r.ar, frame_dec_eq := hinv_r.fd
+                    extend_len_eq := hinv_r.ex, first_reducible_eq := hinv_r.fr
+                    arena_eq := hinv_r.ar, frame_dec_eq := hinv_r.fd
                     mrk_zero := hinv_r.marks
                     cur_level_le := by rw [hinv_r.cl0]; exact Nat.zero_le _
                     on_20 := fun _ => ⟨hunsat, hinv_r.sp.toFailedLitOtfsCoreInvW⟩
@@ -749,7 +755,7 @@ private theorem fl_post_exit_wp {Γ Q X}
                   ret_cases := Or.inr (Or.inl rfl), cur_vars_eq := hinv_fin.cv
                   arena_len_eq := hinv_fin.al, wlen_eq := hinv_fin.wl, fuel_eq := hinv_fin.fu
                   probing_eq := hinv_fin.pb, dense_mode_eq := hinv_fin.dm, oom_eq := hinv_fin.om,
-                  extend_len_eq := hinv_fin.ex
+                  extend_len_eq := hinv_fin.ex, first_reducible_eq := hinv_fin.fr
                   arena_eq := hinv_fin.ar, frame_dec_eq := hinv_fin.fd, mrk_zero := hinv_fin.marks
                   cur_level_le := hinv_fin.cl0.symm ▸ Nat.zero_le _
                   on_20 := (fun h => by cases h), on_0 := (fun h => by cases h)
@@ -912,6 +918,7 @@ public theorem fl_post_loop_wp {Γ Q X}
             dense_mode_eq := by rw [hhdr_c]; rfl
             oom_eq := by rw [hhdr_c]; rfl
             extend_len_eq := by rw [hhdr_c]; rfl
+            first_reducible_eq := by rw [hhdr_c]; rfl
             arena_eq := by rw [hvals_c]
             frame_dec_eq := by rw [hvals_c]
             mrk_zero := hcov_c hok_f.cov

@@ -86,7 +86,7 @@ private theorem substSparseInvW_after_prop {F0 : CNF Nat} {F_cur : List (List Na
     {h5 h6 : FullHdr} {vs5 vs6 : ArrVals}
     (hfr : DenseHdrFrame h5 h6) (hsp5 : SubstSparseInvW F0 F_cur h5 vs5)
     (hw6 : CoreWitnessInv F0 F_cur h6 vs6) (hdm6 : h6.dense_mode = 0#64)
-    (hal6 : h6.arena_len = h5.arena_len)
+    (hal6 : h6.arena_len = h5.arena_len) (hfrd6 : h6.first_reducible = h5.first_reducible)
     (hperm6 : ArenaPermEq h5.arena_len.toNat vs5.arena vs6.arena)
     (hlm6 : vs6.lit_mark = vs5.lit_mark) (hll6 : vs6.last_learned = vs5.last_learned) :
     SubstSparseInvW F0 F_cur h6 vs6 := by
@@ -96,6 +96,8 @@ private theorem substSparseInvW_after_prop {F0 : CNF Nat} {F_cur : List (List Na
      fun x hx => by rw [hlm6]; exact hsp5.lit_mark_zero x (by rw [← hmv]; exact hx),
      by rw [hal6]; exact arenaPermEq_pres_nodup hperm6 hsp5.arena_nodup,
      by rw [hal6, hll6]; exact arenaPermEq_pres_lastLearned hperm6 hsp5.last_learned,
+     by rw [FirstReducibleOk, hal6, hfrd6]
+        exact arenaPermEq_pres_firstReducible hperm6 hsp5.first_red_ok,
      hdm6⟩
 
 private theorem watchLargeOk_of_subst {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -118,6 +120,7 @@ private theorem substSparseInv_after_gu34 {F0 : CNF Nat} {h : FullHdr} {vs : Arr
       lit_mark_zero := hsp.lit_mark_zero
       arena_nodup := hsp.arena_nodup
       last_learned := hsp.last_learned
+      first_red_ok := hsp.first_red_ok
       dense_zero := hsp.dense_zero }⟩
 
 private theorem substM6_arr_rest_gu {h : FullHdr} {vs : ArrVals}
@@ -381,6 +384,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
                             lit_mark_zero := hspwwl.lit_mark_zero
                             arena_nodup := hspwwl.arena_nodup
                             last_learned := hspwwl.last_learned
+                            first_red_ok := hspwwl.first_red_ok
                             dense_zero := hspwwl.dense_zero }
                         have hwat_p0 : DenseWatchLargeOk hp0 vswl :=
                           denseWatchLargeOk_congr hwatwl rfl rfl rfl rfl rfl rfl rfl
@@ -397,13 +401,13 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
                           hlen_p0, hspw_p0.witness, hwat_p0, hspw_p0.arena_nodup,
                           hcl0wl, hspw_p0.dense_zero, hm_p0, ?_⟩
                         intro rp hp_out ext_p vsp mp hm6p hextp hfrp hbp hlenp hwp
-                          hwatp hcl0p hdmp halp hpermp _ hlmp hllp hgup hflp _ hpr1 _ hmp
+                          hwatp hcl0p hdmp halp hfrdp hpermp _ hlmp hllp hgup hflp _ hpr1 _ hmp
                         have hext0p := hExt.trans hext0_w2 hextp
                         have hfr0p := hHFr.trans hfr_wl
                           (hHFr.trans (hHFr.of_dense hfr_p0) (hHFr.of_dense hfrp))
                         have hfl0p : hp_out.fuel.toNat ≤ h0.fuel.toNat := Nat.le_trans hflp hfl_wl
                         have hspwp := substSparseInvW_after_prop hfrp hspw_p0 hwp
-                          hdmp halp hpermp (hlmp (by decide)) (hllp (by decide))
+                          hdmp halp hfrdp hpermp (hlmp (by decide)) (hllp (by decide))
                         have hgup0 : vsp.glue_used[23]? = vs0.glue_used[23]? :=
                           (hgup (by decide)).trans hgu_wl
                         sym =>

@@ -56,7 +56,7 @@ private theorem ac_set_conflicts_otfs {F0 : CNF Nat} {F_cur : List (List Nat)}
     ho.core.levels_inhabited, ho.core.vals_level0_sound, ho.core.trail_pos_inv,
     ho.core.vals_level0_rsn_none, ho.core.frame_trail_lt, ho.core.frame_trail_mono,
     ho.core.frame_trail_before_lt, ho.core.reason_inv_below, ho.core.reason_lit_mem_below⟩,
-   ho.last_learned, ho.frame_dec_ok, ho.mrk_zero, ho.lit_mark_zero⟩
+   ho.last_learned, ho.first_red_ok, ho.frame_dec_ok, ho.mrk_zero, ho.lit_mark_zero⟩
 
 /-- Parametric framed `Func.wp` proof for `Src.Analyze.kissat_analyze_core_body`. -/
 public theorem kissat_analyze_core_wp_framed (Γ : Env)

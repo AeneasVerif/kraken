@@ -544,8 +544,8 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
               by_cases hr : c = .repr
               · subst hr; exact hlen2'
               · rw [hun2 c (by simp [hr])]; exact hlen c hc
-            have hcore2 := cg_congDenseCore_congr hdc rfl rfl rfl rfl rfl hdc.cur_level_zero rfl
-              rfl hdc.witness.inconsistent_sound
+            have hcore2 := cg_congDenseCore_congr hdc rfl rfl rfl rfl rfl rfl hdc.cur_level_zero
+              rfl rfl hdc.witness.inconsistent_sound
               (hun2 .values (by decide)) (hun2 .level (by decide)) (hun2 .reason (by decide))
               (hun2 .trail (by decide)) (hun2 .trail_pos (by decide))
               (hun2 .frame_trail (by decide)) (hun2 .arena (by decide))
@@ -750,15 +750,15 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
                                   (by rw [hst2.hdr.cur_vars]; exact hrb_lt),
                                   heqv_rarb, hm_mg, ?_⟩
                                 intro mrg h_mg vs_mg_raw m_mg hcfg_mg hdb_mg hlen_mg htr_mg hmw_mg
-                                  hcl_mg hdm_mg hcv_mg hfu_mg hal_mg htl_mg hmc_mg hex_mg hdel_mg
-                                  hd_mg hft_mg hrepr_mg hgu_mg hm_mg'
+                                  hcl_mg hdm_mg hcv_mg hfu_mg hal_mg hfr_mg htl_mg hmc_mg hex_mg
+                                  hdel_mg hd_mg hft_mg hrepr_mg hgu_mg hm_mg'
                                 clear hm2_pack hm_mg
                                 have hhdr_mg : UnitHdrFrame h h_mg :=
                                   ⟨hcfg_mg, hcv_mg, hfu_mg, hal_mg, htl_mg, hmc_mg, hex_mg, hdel_mg,
                                     hd_mg⟩
                                 let vs_mg := cgOverlay congMergeArrs vs_mg_raw vs2
                                 have hst_mg := cg_coreState_of_merge hst2 hhdr_mg hdb_mg hlen_mg
-                                  htr_mg hmw_mg hcl_mg hdm_mg hrepr_mg hgu_mg
+                                  htr_mg hmw_mg hcl_mg hdm_mg hfr_mg hrepr_mg hgu_mg
                                 have hm_mg_pack :
                                     (Eq (h_mg.At hp) ⋆ ArrSet h_mg congEquivFoldArrs vs_mg ⋆ R)
                                       m_mg := by

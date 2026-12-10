@@ -200,6 +200,10 @@ public theorem acOneLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
     hpst.tmp_len_eq hpst.min_clr_len_eq hpst.extend_len_eq
   have hll'' : LastLearnedWf h' vs''.arena vs''.last_learned := fun i hi_lt => by
     rw [har, hll_v, hpst.arena_refs_eq]; exact hi.last_learned i hi_lt
+  have hfrok'' : FirstReducibleOk h' vs''.arena := by
+    unfold FirstReducibleOk
+    rw [har, hpst.first_reducible_eq, hpst.arena_refs_eq]
+    exact hi.first_red_ok
   have hfd'' : FrameDecOk h' vs''.frame_dec := fun L h1 hle => by
     rw [hfd_v, hpst.cur_vars_eq]
     exact hi.frame_dec_ok L h1 (Nat.le_trans hle hpst.cur_level_le)
@@ -209,7 +213,7 @@ public theorem acOneLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
   have mkOtfs : LearnOtfsCoreInvW F0 F_cur h' vs' → AnalyzeOtfsInvW F0 F_cur hp h' ext vs'' :=
     fun ho => ⟨hi.m6, hl'',
       learnOtfsCoreInvW_congr_vals hva hlv hrs htr htp hft hwv har hws ho,
-      hll'', hfd'', hmk'', hlm''⟩
+      hll'', hfrok'', hfd'', hmk'', hlm''⟩
   have hone_eq : ArrSet h' oneLitArrays vs'' = ArrSet h' oneLitArrays vs' :=
     ArrSet.congr_vals hin
   have hrest_eq : ArrSet h' analyzeOneLitRestTags vs'' = ArrSet h analyzeOneLitRestTags vs := by
@@ -225,13 +229,13 @@ public theorem acOneLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
         ⟨learnOtfsCoreInvW_congr_vals hva hlv hrs htr htp hft hwv har hws hs.toLearnOtfsCoreInvW,
          hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hs.reason_inv,
          htr.symm ▸ hrs.symm ▸ har.symm ▸ hs.reason_lit_mem⟩
-      exact ⟨⟨hi.m6, hl'', hs''.toReduce hll'', hfd'', hmk'', hlm''⟩, hcl⟩)
+      exact ⟨⟨hi.m6, hl'', hs''.toReduce hll'', hfrok'', hfd'', hmk'', hlm''⟩, hcl⟩)
     (fun h2 => mkOtfs (hpst.on_2 h2))
     (fun h0 => by
       obtain ⟨cut', hcle, hcut', hpos', hcf', hlp_pres⟩ := hpst.on_0 h0
       exact ⟨cut', hcle,
         ⟨hi.m6, hl'', learnCutCoreInvW_congr_vals hva hlv hrs htr htp hft hwv har hws hcut',
-         hll'', hfd'', hmk'', hlm''⟩, hpos', hpst.cur_level_le,
+         hll'', hfrok'', hfd'', hmk'', hlm''⟩, hpos', hpst.cur_level_le,
         learnConflictOkCut_congr_vals hva har hlv htr hcf',
         fun hlp => SparseWatchLargePairs0.congr rfl rfl rfl har.symm hwv.symm hws.symm
           (hlp_pres hlp)⟩)
@@ -335,6 +339,9 @@ public theorem acFailedLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
       hi.core.watches
   have hll'' : LastLearnedWf h' vs''.arena vs''.last_learned := by
     rw [har'', hll_v]; exact lastLearnedWf_congr_hdr hpst.arena_len_eq hi.last_learned
+  have hfrok'' : FirstReducibleOk h' vs''.arena := by
+    rw [har'']
+    exact firstReducibleOk_congr_hdr hpst.arena_len_eq hpst.first_reducible_eq hi.first_red_ok
   have hfd'' : FrameDecOk h' vs''.frame_dec := fun L h1 hle => by
     rw [hfd_v, hpst.frame_dec_eq, hpst.cur_vars_eq]
     exact hi.frame_dec_ok L h1 (Nat.le_trans hle hpst.cur_level_le)
@@ -359,7 +366,7 @@ public theorem acFailedLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
          hft.symm ▸ hlv.symm ▸ htr.symm ▸ ho.frame_trail_before_lt,
          hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ ho.reason_inv_below,
          htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ ho.reason_lit_mem_below⟩
-      exact ⟨hpst.m6, hl'', hl0, hll'', hfd'', hmk'', hlm''⟩
+      exact ⟨hpst.m6, hl'', hl0, hll'', hfrok'', hfd'', hmk'', hlm''⟩
   have hfl_eq : ArrSet h' failedLitArrays vs'' = ArrSet h' failedLitArrays vs' :=
     ArrSet.congr_vals hin
   have hrest_eq : ArrSet h' analyzeFailedLitRestTags vs'' =
@@ -385,7 +392,7 @@ public theorem acFailedLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
           ho''.frame_trail_before_lt,
           hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hs.reason_inv,
           htr.symm ▸ hrs.symm ▸ har.symm ▸ hs.reason_lit_mem⟩
-       exact ⟨⟨hpst.m6, hl'', hred, hfd'', hmk'', hlm''⟩, hcl⟩⟩ ?_
+       exact ⟨⟨hpst.m6, hl'', hred, hfrok'', hfd'', hmk'', hlm''⟩, hcl⟩⟩ ?_
   rw [analyzeMem_carve_failedLit, ← hF hp h h' hpst.cfg_eq hpst.cur_vars_eq]
   dsimp only [FailedLitMem] at hm' ⊢
   rw [hfl_eq, hrest_eq]
@@ -484,6 +491,8 @@ public theorem acRestoreBumpSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hpst.hdr.cfg
   have hcv : h'.cur_vars = h.cur_vars := congrArg CoreHdrExceptMcl.cur_vars hpst.hdr.core
   have hal : h'.arena_len = h.arena_len := congrArg CoreHdrExceptMcl.arena_len hpst.hdr.core
+  have hfr : h'.first_reducible = h.first_reducible :=
+    congrArg CoreHdrExceptMcl.first_reducible hpst.hdr.core
   have hcl : h'.cur_level = h.cur_level := congrArg CoreHdrExceptMcl.cur_level hpst.hdr.core
   have hva : vs''.values = vs.values := (hin .values (by decide)).trans hpst.values_eq
   have hlv : vs''.level = vs.level := (hin .level (by decide)).trans hpst.level_eq
@@ -510,6 +519,7 @@ public theorem acRestoreBumpSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 
      learnCutCoreInvW_congr_vals hva hlv hrs htr htp hft hwv har hws
        (learnCutCoreInvW_congr_hdr hpst.hdr.core hi.core),
      by rw [har, hll_v]; exact lastLearnedWf_congr_hdr hal hi.last_learned,
+     by rw [har]; exact firstReducibleOk_congr_hdr hal hfr hi.first_red_ok,
      fun L h1 hle => by rw [hfd_v, hcv]; exact hi.frame_dec_ok L h1 (hcl ▸ hle),
      by rw [hmk_v]; exact hpst.mrk_zero,
      fun l hl => by rw [hlm_v]; exact hi.lit_mark_zero l (hmv ▸ hl)⟩
@@ -569,8 +579,8 @@ public theorem acReasonsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
     ⟨hpst.m6, hl',
      learnOtfsCoreInvW_congr_vals (vs₁ := vs) (vs₂ := vs') rfl rfl rfl rfl rfl rfl rfl rfl rfl
        (learnOtfsCoreInvW_congr_hdr (h := h) (h' := h') rfl hi.core),
-     lastLearnedWf_congr_hdr (h := h) (h' := h') rfl hi.last_learned, hi.frame_dec_ok,
-     hpst.mrk_zero, hi.lit_mark_zero⟩
+     lastLearnedWf_congr_hdr (h := h) (h' := h') rfl hi.last_learned, hi.first_red_ok,
+     hi.frame_dec_ok, hpst.mrk_zero, hi.lit_mark_zero⟩
   refine hQ h' ext' vs' m' hf rfl rfl rfl rfl hi' hpst.probing_zero ?_
   rw [analyzeMem_carve_reasons, hrest_eq, ← hF hp h h' rfl rfl]
   simpa only [h', vs', arrset_simp, sep_assoc] using hm'
@@ -662,6 +672,9 @@ public theorem acLearnSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
        (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))
        (hin .frame_trail (by decide)) (hin .watch_vec (by decide)) (hin .arena (by decide))
        (hin .watch_stk (by decide)) (hin .last_learned (by decide)) hs.core,
+     by
+       have har_v : vs''.arena = vs'.arena := hin .arena (by decide)
+       rw [har_v]; exact hs.first_red_ok,
      by rw [hfd_v]; exact hs.frame_dec_ok,
      fun v hv => by rw [hmk_v]; exact hi.mrk_zero v (hmv ▸ hv),
      by rw [hlm_v]; exact hs.lit_mark_zero⟩
@@ -692,6 +705,9 @@ public theorem acBumpFalseSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
   have hout := patchArrVals_out restoreBumpArrays vs vs'
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hpst.hdr.cfg
   have hcv : h'.cur_vars = h.cur_vars := congrArg CoreHdrExceptMcl.cur_vars hpst.hdr.core
+  have hal : h'.arena_len = h.arena_len := congrArg CoreHdrExceptMcl.arena_len hpst.hdr.core
+  have hfr : h'.first_reducible = h.first_reducible :=
+    congrArg CoreHdrExceptMcl.first_reducible hpst.hdr.core
   have hcl : h'.cur_level = h.cur_level := congrArg CoreHdrExceptMcl.cur_level hpst.hdr.core
   have hfd_v : vs''.frame_dec = vs.frame_dec := hout .frame_dec (by decide)
   have hmk_v : vs''.mark = vs'.mark := hin .mark (by decide)
@@ -713,6 +729,10 @@ public theorem acBumpFalseSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
        (hout .watch_vec (by decide)) ((hin .arena (by decide)).trans hpst.arena_eq)
        (hout .watch_stk (by decide)) (hout .last_learned (by decide))
        (reduceSparseCoreInvW_congr_hdr hpst.hdr.core hi.core),
+     by
+       have har_v : vs''.arena = vs.arena := (hin .arena (by decide)).trans hpst.arena_eq
+       rw [har_v]
+       exact firstReducibleOk_congr_hdr hal hfr hi.first_red_ok,
      fun L h1 hle => by rw [hfd_v, hcv]; exact hi.frame_dec_ok L h1 (hcl ▸ hle),
      fun v hv => by rw [hmk_v, hmrk_eq]; exact hi.mrk_zero v (hmv ▸ hv),
      fun l hl => by rw [hlm_v]; exact hi.lit_mark_zero l (hmv ▸ hl)⟩
@@ -762,7 +782,8 @@ public theorem acResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
     ⟨hi.m6, hl',
      reduceSparseCoreInvW_congr_vals (vs₁ := vs) (vs₂ := vs') rfl rfl rfl rfl rfl rfl rfl rfl
        rfl rfl (reduceSparseCoreInvW_congr_hdr (h := h) (h' := h') rfl hi.core),
-     hi.frame_dec_ok, fun v hv => hpres v hv (hi.mrk_zero v hv), hi.lit_mark_zero⟩
+     hi.first_red_ok, hi.frame_dec_ok, fun v hv => hpres v hv (hi.mrk_zero v hv),
+     hi.lit_mark_zero⟩
   refine hQ mrk' m' hi' ?_
   change (AnalyzeMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [analyzeMem_carve_reset, hrest_eq, ← hF hp h h' rfl rfl]

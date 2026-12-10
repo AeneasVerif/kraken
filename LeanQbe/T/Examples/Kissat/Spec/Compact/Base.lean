@@ -471,7 +471,7 @@ structure CompactArenaPre (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
 
 /-- Postcondition package for `kissat_compact_arena`. -/
 structure CompactArenaPost (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
-    (inv : List (BitVec 32)) (h : FullHdr) (old_cv ast al' wl' oom' : BitVec 64)
+    (inv : List (BitVec 32)) (h : FullHdr) (old_cv ast al' fred' wl' oom' : BitVec 64)
     (ar ar' : List (BitVec 32)) (vals : List (BitVec 8))
     (lvl rsns rsns' ws1 wvec wvec' wstk wstk' ll' ws ws' : List (BitVec 32)) : Prop where
   al_le : al'.toNat ≤ h.arena_cap.toNat
@@ -488,6 +488,7 @@ structure CompactArenaPost (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
   bins_ok : CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wl'.toNat wvec' wstk'
   arena_ok : CompactArenaOk ncv inv F_cur al'.toNat ar'
   last_learned_wf : LastLearnedWf al'.toNat ar' ll'
+  first_red_ok : FirstReducibleOk al'.toNat fred' ar'
   reasons_post : ast = 0#64 →
     CompactReasonPost F_cur old_cv.toNat ncv inv al'.toNat
       ar ar' vals lvl rsns rsns' ws1

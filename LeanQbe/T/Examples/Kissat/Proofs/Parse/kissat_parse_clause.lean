@@ -320,6 +320,7 @@ private theorem parseSparseInvW_with_tmp {F0 : CNF Nat} {F_cur : List (List Nat)
     arena_nodup := hsp.arena_nodup
     marks_clear := hsp.marks_clear
     last_learned := hsp.last_learned
+    first_red_ok := hsp.first_red_ok
     extend_len_le := hsp.extend_len_le }
 
 private theorem trail_end_lt_of_unassigned {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -699,6 +700,7 @@ private theorem parse_clause_unit_exit
       arena_nodup := hsp4.arena_nodup
       marks_clear := hsp4.marks_clear
       last_learned := hsp4.last_learned
+      first_red_ok := hsp4.first_red_ok
       extend_len_le := hsp4.extend_len_le }
     hlit0_lt hval0 hadd.2.2.2.2 hfl_len hph_len hqp_len hqn_len hhp_len hps_len
     unass' (h''.unflushed + 1#64) qsi' qss' qf' ql' hl'
@@ -899,7 +901,7 @@ private theorem parse_clause_ge2_exit
         have hsp5 := ingest_exit_ge2 (h := h'') (h' := h5) (vs := vs4) (vs' := vs5) hw5 hwat5
           (hpres_45.cur_level.trans hsp4.cur_level_zero) rfl rfl
           hsp4.marks_clear hpres_45.cfg hsp4.arena_nodup (fun _ h => h)
-          hsp4.last_learned rfl hb5.extend_len_le hsp4.dense_zero
+          hsp4.last_learned rfl hsp4.first_red_ok hb5.extend_len_le hsp4.dense_zero
         refine hPost 1#64 h5 vs5 j m5 hhar.hlits_ge1 hhar.hi0_lt hhar.hj_le hhar.hdrop
           hbh05 hth05 hb5 hlens5 hcv5 hdcur5 htm5 hcov5 hcomm.2.2.1
           (Or.inl rfl)
@@ -912,7 +914,7 @@ private theorem parse_clause_ge2_exit
           (hgu_nc.trans hgu23) hm5'
   · simp only [h2, ↓reduceIte]
     intro r_nc flags' arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' gu' m5
-      hrc hb5 hlens5 hw5 hwat5 haref hanodup _ hgu_nc hm5
+      hrc hb5 hlens5 hw5 hwat5 haref hanodup hfrok_pres _ hgu_nc hm5
     let h5 := (((((h''.set_arena_len alen').set_wlen wlen').set_wusable
       wusable').set_first_reducible fred').set_num_irred ni').set_num_redundant nr'
     let vs5 : ArrVals :=
@@ -961,7 +963,7 @@ private theorem parse_clause_ge2_exit
         have hsp5 := ingest_exit_ge2 (h := h'') (h' := h5) (vs := vs4) (vs' := vs5) hw5 hwat5
           (hpres_45.cur_level.trans hsp4.cur_level_zero) rfl rfl
           hsp4.marks_clear hpres_45.cfg (hanodup hsp4.arena_nodup) haref
-          hsp4.last_learned rfl hb5.extend_len_le hsp4.dense_zero
+          hsp4.last_learned rfl (hfrok_pres hsp4.first_red_ok) hb5.extend_len_le hsp4.dense_zero
         refine hPost 1#64 h5 vs5 j m5 hhar.hlits_ge1 hhar.hi0_lt hhar.hj_le hhar.hdrop
           hbh05 hth05 hb5 hlens5 hcv5 hdcur5 htm5 hcov5 hcomm.2.2.1
           (Or.inl rfl)

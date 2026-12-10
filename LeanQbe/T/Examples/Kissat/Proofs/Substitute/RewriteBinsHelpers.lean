@@ -422,6 +422,7 @@ public structure RbEmitPure (F0 : CNF Nat) (F_cur : List (List Nat))
   wat_full : DenseWatchLargeOk h6 vs6
   fl_le : h6.fuel.toNat ≤ h0.fuel.toNat
   alen_eq : h6.arena_len = h0.arena_len
+  fred_eq : h6.first_reducible = h0.first_reducible
   ar_eq : vs6.arena = vs0.arena
   repr_ok : ReprEquiv F_cur h6.cur_vars.toNat vs6.repr
   ustk_eq : vs6.shrink_stk = vs_u.shrink_stk
@@ -1375,7 +1376,10 @@ public theorem rb_defrag_after {F0 : CNF Nat} {F_cur : List (List Nat)}
        fun x hx => rb_clear_lm_zero hc hge x hx⟩,
      hwat_oom, hwat_full,
      by rw [show h'.fuel = h5.fuel from rfl, hc.fuel_eq]; exact Nat.le_refl _,
-     hc.alen_eq, hc.ar_eq, hc.repr_ok, rfl, Nat.zero_le _, hc.un_le, hc.ustk_ok, hzero',
+     hc.alen_eq,
+     by rw [show h'.first_reducible = h5.first_reducible from rfl,
+            show RbHdrEq h0 h5 from hc.hdr_eq]; rfl,
+     hc.ar_eq, hc.repr_ok, rfl, Nat.zero_le _, hc.un_le, hc.ustk_ok, hzero',
      hc.rest_eq .glue_used (by decide) (by decide)⟩
 
 public theorem rb_no_defrag_to_emit {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1388,6 +1392,7 @@ public theorem rb_no_defrag_to_emit {F0 : CNF Nat} {F_cur : List (List Nat)}
   ⟨rbHdrEq_denseFrame hc.hdr_eq, hc.hb, hc.len, ⟨hc.inv_core, rb_clear_lm_zero hc hge⟩,
    hc.wat, denseWatchLargeOk_of_no_large hcleared,
    by rw [hc.fuel_eq]; exact Nat.le_refl _, hc.alen_eq,
+   by rw [show RbHdrEq h0 h5 from hc.hdr_eq]; rfl,
    hc.ar_eq, hc.repr_ok, rfl, Nat.zero_le _, hc.un_le, hc.ustk_ok, hcleared,
    hc.rest_eq .glue_used (by decide) (by decide)⟩
 
@@ -1399,7 +1404,8 @@ public theorem rb_emit_after_unit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hwat_f : DenseWatchLargeOk h6 vs6 → DenseWatchLargeOk h7 vs7)
     (hwat_o : DenseWatchLargeOk (h6.set_oom 1#64) vs6 → DenseWatchLargeOk (h7.set_oom 1#64) vs7)
     (hl07 : h7.cur_level = 0#64) (hdm7 : h7.dense_mode = 0#64)
-    (hfl7 : h7.fuel = h6.fuel) (hal7 : h7.arena_len = h6.arena_len) (har7 : vs7.arena = vs6.arena)
+    (hfl7 : h7.fuel = h6.fuel) (hal7 : h7.arena_len = h6.arena_len)
+    (hfrd7 : h7.first_reducible = h6.first_reducible) (har7 : vs7.arena = vs6.arena)
     (hpres : ∀ a ∈ substBinsArrs, a ∉ Spec.Clause.assignUnitArrs → vs7 a = vs6 a) :
     RbEmitPure F0 F_cur h0 h7 vs0 vs_u vs7 un (k + 1) := by
   have hlm7 : vs7.lit_mark = vs6.lit_mark := hpres .lit_mark (by decide) (by decide)
@@ -1413,7 +1419,8 @@ public theorem rb_emit_after_unit {F0 : CNF Nat} {F_cur : List (List Nat)}
      ⟨⟨hw7, hl07, by rw [hal7, har7]; exact he.inv.core.arena_nodup, hdm7⟩,
       fun x hx => by rw [hlm7]; exact he.inv.lit_mark_zero x (by rw [← hmv]; exact hx)⟩,
      hwat_o he.wat_oom, hwat_f he.wat_full,
-     by rw [hfl7]; exact he.fl_le, hal7.trans he.alen_eq, har7.trans he.ar_eq,
+     by rw [hfl7]; exact he.fl_le, hal7.trans he.alen_eq, hfrd7.trans he.fred_eq,
+     har7.trans he.ar_eq,
      by rw [hfr.cur_vars, hrp7]; exact he.repr_ok,
      hus7.trans he.ustk_eq, by omega, he.un_le, he.ustk_ok,
      fun l hl => by

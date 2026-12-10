@@ -184,7 +184,7 @@ public theorem sub_set_ant_sz {F : FwdExtraFrame} (hF : FwdFrameOk F)
     SubsumeInv F F0 F_cur hp h0 vs0 R (h.set_ant_sz a) vs m' := by
   have hFeq : F hp h = F hp (h.set_ant_sz a) :=
     hF hp h _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  exact ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+  exact ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
       hs.frame.cur_level_zero⟩,
     denseHdrBounds_set_ant_sz hs.bounds a, ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hs.lens,
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
@@ -201,7 +201,7 @@ public theorem sub_set_propagated {F : FwdExtraFrame} (hF : FwdFrameOk F)
     SubsumeInv F F0 F_cur hp h0 vs0 R (h.set_propagated sp) vs m' := by
   have hFeq : F hp h = F hp (h.set_propagated sp) :=
     hF hp h _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  exact ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+  exact ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
       hs.frame.cur_level_zero⟩,
     { hs.bounds with propagated_le := hsp_le }, ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hs.lens,
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
@@ -282,7 +282,7 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       hrok'.fl_len) .arena ar' hrok'.ar_len) .watch_vec wvec' hrok'.wvec_len)
       .watch_stk wstk' hrok'.wstk_len) .wsort wsort' hrok'.wsort_len
   exact hK h' vs' m'
-    ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+    ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
        hs.frame.cur_level_zero⟩,
      { hs.bounds with wlen_le := hrok'.wlen_le },
      ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
@@ -393,7 +393,7 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     arrLensOk_set (arrLensOk_set (arrLensOk_set (arrLensOk_set hlens .flags fl' hcok'.fl_len)
       .arena ar' hcok'.ar_len) .red_refs rr' hcok'.rr_len) .scratch_buf scr' hcok'.scr_len
   exact hK ncand h' vs' m'
-    ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+    ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
        hs.frame.cur_level_zero⟩,
      { denseHdrBounds_set_arena_garbage hs.bounds ag' with max_vars_lt := hs.bounds.max_vars_lt },
      ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
@@ -432,7 +432,7 @@ public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     arrLensOk_set (arrLensOk_set (arrLensOk_set hlens .watch_vec wvec' hfok'.wvec_len)
       .watch_stk wstk' hfok'.wstk_len) .wsort wsort' hfok'.wsort_len
   exact hK h' vs' m'
-    ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+    ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
        hs.frame.cur_level_zero⟩,
      { hs.bounds with wlen_le := hfok'.wlen_le },
      ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
@@ -509,7 +509,7 @@ public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       hcok'.wvec_len) .watch_stk wstk' hcok'.wstk_len) .wsort wsort' hcok'.wsort_len)
       .work_stk2 occ' hcok'.occ_len
   exact hK h' vs' m'
-    ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+    ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
        hs.frame.cur_level_zero⟩,
      { hs.bounds with wlen_le := hcok'.wlen_le },
      ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',

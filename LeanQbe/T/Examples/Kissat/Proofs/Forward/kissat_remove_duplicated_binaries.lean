@@ -242,7 +242,8 @@ private theorem dedup_after_shrink_state {F0 : CNF Nat} {F_cur : List (List Nat)
     have hdmU : hU.dense_mode ≠ 0#64 := hdmL
     simp only [ModeWatchesInv, hdmU, ↓reduceIte]; exact hdwU
   have hfrU : ForwardDenseFrame h0 hU :=
-    hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hfr.cur_level_zero⟩
+    hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
+      hfr.cur_level_zero⟩
   have hbU : DenseHdrBounds hU :=
     denseHdrBounds_set_wusable (denseHdrBounds_set_num_binary hb nbP) wu'
   have hlenU : ArrLensOk hU dedupBinsArrs vsU := by

@@ -54,12 +54,13 @@ private theorem elimVars_post_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : Elim
     (fc hl : Bool) (hln : BitVec 64) (rd : BitVec 64) (mb : Mem 64)
     (Q : Post [i64]) (X : XPost)
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElimVarFrame h0 h' → DenseHdrBounds h' →
+      ElimVarsFrame h0 h' → DenseHdrBounds h' →
       ArrLensOk h' elimVarsArrs vs' → CoreWitnessInv F0 F_cur h' vs' →
       LitMarksClear h'.max_vars.toNat vs'.lit_mark →
       TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
@@ -238,7 +239,8 @@ private theorem elimVars_post_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : Elim
                      ftactic =>
                       rename_i mb3 hmb3
                       have hsb1 := elimVars_set_scalar (h' := hb.set_elim_bound nb2) hF hsb rfl rfl
-                        rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl hmb3
+                        rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl rfl
+                        hmb3
                       let flRest := elimVarsArrs.filter (· ∉ elimFlArrs)
                       have hfl_eq : hb.flags = h0.flags := congrArg FullHdrCfg.flags hsb.frame.cfg
                       have hm_fl0 := elimVars_carve_fl hsb1
@@ -374,12 +376,13 @@ private theorem elimVars_post_elimVar_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
     (st hli1 b0 : BitVec 64) (hl rei : Bool) (mv : Mem 64)
     (Q : Post [i64]) (X : XPost) (JinBr : Cont [.bool, i64, .bool]) (Jin : Cont [i64, .bool])
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElimVarFrame h0 h' → DenseHdrBounds h' →
+      ElimVarsFrame h0 h' → DenseHdrBounds h' →
       ArrLensOk h' elimVarsArrs vs' → CoreWitnessInv F0 F_cur h' vs' →
       LitMarksClear h'.max_vars.toNat vs'.lit_mark →
       TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
@@ -470,7 +473,7 @@ private theorem elimVars_post_elimVar_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
      ftactic =>
       rename_i mA hmA
       have hsA := elimVars_set_scalar (h' := hv_h.set_ant_sz 0#64) hF hsv rfl rfl rfl rfl rfl rfl
-        rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl hmA
+        rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl rfl hmA
       exact elimVars_finish hQ hsA 20#64 (Or.inr rfl) (fun _ => huns)
   intro _ hJuns
   have hmv_m := hsv.mem
@@ -510,7 +513,7 @@ private theorem elimVars_post_elimVar_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
        · ftactic =>
           rename_i mA hmA
           have hsA := elimVars_set_scalar (h' := hf_h.set_ant_sz 0#64) hF hsf_v rfl rfl rfl rfl rfl
-            rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl hmA
+            rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl rfl hmA
           exact elimVars_finish hQ hsA 20#64 (Or.inr rfl) (fun _ => hunsf (by assumption))
 
 /-- Factored post-inner-loop block (`h->ant_sz = 0; if (h->inconsistent == 0) { flush_large;
@@ -566,7 +569,7 @@ private theorem elimVars_inbr_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrame
    ftactic =>
     rename_i m3a hm3a
     have hs3a := elimVars_set_scalar (h' := h3.set_ant_sz 0#64) hF hs3 rfl rfl rfl rfl rfl rfl rfl
-      rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl hm3a
+      rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl rfl hm3a
     clear hm3 hm3a
     have hm3 := hs3a.mem
     refine wp_join_state0 (α := FullHdr × ArrVals)
@@ -757,7 +760,7 @@ private theorem elimVars_occ_init_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimF
         simp only [elimOccArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
         framecalc
       have hs2a := elimVars_set_scalar (h' := h2.set_ant_sz 1#64) hF hs2o rfl rfl rfl rfl rfl
-        rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl hmA'
+        rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl rfl hmA'
       exact hRest ws2 mA hs2a
 
 private theorem elimVars_mclr_init_wp (Γ : Env) (F : ElimExtraFrame)
@@ -848,12 +851,13 @@ private theorem elimVars_fwd_round_wp (Γ : Env) (F : ElimExtraFrame) (hF : Elim
     (Q : Post [i64]) (X : XPost)
     (JoutBr : Cont [.bool, .bool, i64, i64]) (Jfwd : Cont [.bool])
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElimVarFrame h0 h' → DenseHdrBounds h' →
+      ElimVarsFrame h0 h' → DenseHdrBounds h' →
       ArrLensOk h' elimVarsArrs vs' → CoreWitnessInv F0 F_cur h' vs' →
       LitMarksClear h'.max_vars.toNat vs'.lit_mark →
       TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
@@ -903,23 +907,23 @@ private theorem elimVars_fwd_round_wp (Γ : Env) (F : ElimExtraFrame) (hF : Elim
        · ftactic =>
           have hsfa := elimVars_set_scalar (h' := hf.set_fwd_sub_cnt hr.fwd_sub_cnt)
             hF hsf rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
-            rfl rfl rfl (by assumption)
+            rfl rfl rfl rfl (by assumption)
           exact elimVars_finish hQ hsfa 20#64 (Or.inr rfl) (fun _ => huns_fs (by assumption))
        · ftactic =>
           have hsfa := elimVars_set_scalar (h' := hf.set_fwd_sub_cnt hr.fwd_sub_cnt)
             hF hsf rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
-            rfl rfl rfl (by assumption)
+            rfl rfl rfl rfl (by assumption)
           exact elimVars_finish hQ hsfa 20#64 (Or.inr rfl)
             (fun _ => elimVars_unsat_of_inc hsfa (by assumption))
        · ftactic =>
           have hsfa := elimVars_set_scalar (h' := hf.set_fwd_sub_cnt hr.fwd_sub_cnt)
             hF hsf rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
-            rfl rfl rfl (by assumption)
+            rfl rfl rfl rfl (by assumption)
           exact hOutBr (hf.set_fwd_sub_cnt hr.fwd_sub_cnt) vsf _ hsfa
        · ftactic =>
           have hsfa := elimVars_set_scalar (h' := hf.set_fwd_sub_cnt hr.fwd_sub_cnt)
             hF hsf rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
-            rfl rfl rfl (by assumption)
+            rfl rfl rfl rfl (by assumption)
           exact hJfwd (decide (fs = 2#64)) (hf.set_fwd_sub_cnt hr.fwd_sub_cnt) vsf _ hsfa
    · ftactic => exact hJfwd fc hr vsr mr hsr
 
@@ -1114,10 +1118,11 @@ public theorem kissat_eliminate_variables_wp_framed (Γ : Env) (F : ElimExtraFra
     ∀ a m Q X, eliminateVariablesSpecWith F a m Q X →
       Func.wp Γ kissat_eliminate_variables_body a m Q X := by
   rintro ⟨hp, res_lim, ⟨⟩⟩ m Q X
-    ⟨h0, F0, F_cur, vs0, R, hb0, hcap0, hl0, hw0, hlm0, htmk0, hnd0, hll0, hcl0, hdm0, hm0, hQ⟩
+    ⟨h0, F0, F_cur, vs0, R, hb0, hcap0, hl0, hw0, hlm0, htmk0, hnd0, hll0, hfrok0, hcl0, hdm0, hm0,
+      hQ⟩
   have hs0 : ElimVarsInv F F0 F_cur hp h0 vs0 R h0 vs0 m :=
-    ⟨ElimVarFrame.refl hcap0.elim.extend_len_le hcap0.elim.tmp_len_le hcl0,
-     hb0, hcap0, hl0, hw0, hlm0, htmk0, hnd0, hll0, hdm0, rfl, hm0⟩
+    ⟨ElimVarsFrame.refl hcap0.elim.extend_len_le hcap0.elim.tmp_len_le hcl0,
+     hb0, hcap0, hl0, hw0, hlm0, htmk0, hnd0, hll0, hfrok0, hdm0, rfl, hm0⟩
   have hmv0 : h0.max_vars.toNat < 2 * dimacsBound := hb0.max_vars_lt
   have hcv0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := hb0.cur_vars_le
   unfold dimacsBound at hmv0
@@ -1135,7 +1140,7 @@ public theorem kissat_eliminate_variables_wp_framed (Γ : Env) (F : ElimExtraFra
       rename_i m1a hm1a
       let h1 := (h0.set_res_sz 0#64).set_ant_sz 0#64
       have hs1a := elimVars_set_scalar (h' := h1) hF hs1 rfl rfl rfl rfl rfl rfl rfl rfl rfl
-        (Nat.le_refl _) rfl rfl rfl rfl rfl rfl hm1a
+        (Nat.le_refl _) rfl rfl rfl rfl rfl rfl rfl hm1a
       clear hm1_init hm1a
       let OutBrInv : (Bool × Bool × BitVec 64 × BitVec 64 × FullHdr × ArrVals) → Mem 64 → Prop :=
         fun (_, _, _, _, hb, vsb) mb => ElimVarsInv F F0 F_cur hp h0 vs0 R hb vsb mb
@@ -1398,7 +1403,7 @@ public theorem kissat_eliminate_variables_wp (Γ : Env)
     ∀ a m Q X, eliminateVariablesSpec a m Q X →
       Func.wp Γ kissat_eliminate_variables_body a m Q X := by
   rintro ⟨hp, res_lim, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hcl, hdm, hm, hQ⟩
+    ⟨h, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hfrok, hcl, hdm, hm, hQ⟩
   exact kissat_eliminate_variables_wp_framed Γ elimEmpFrame elimEmpFrame_ok
     (forwardSubsumeDuringEliminationSpecWith_emp_of_spec hFwd)
     (bveFlushUnitsWhileConnectedSpecWith_emp_of_spec hFl) hPush hPop
@@ -1406,10 +1411,10 @@ public theorem kissat_eliminate_variables_wp (Γ : Env)
     (flushLargeConnectedSpecWith_emp_of_spec hFlL)
     (denseCollectSpecWith_emp_of_spec hCol)
     (hp, res_lim, ()) m Q X
-    ⟨h, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hcl, hdm,
+    ⟨h, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hfrok, hcl, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hll' hr huns hgu23' hm' =>
-        hQ r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hll' hr huns hgu23'
+      fun r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hll' hfrok' hr huns hgu23' hm' =>
+        hQ r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hll' hfrok' hr huns hgu23'
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

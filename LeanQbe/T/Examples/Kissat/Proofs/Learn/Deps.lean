@@ -502,6 +502,7 @@ public structure NewClauseLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
           ArenaClausesInv F_cur h' ar' →
           ArenaVarsNodup h' ar' →
           SparseWatchesInv F_cur h' ar' wvec' wstk' →
+          (FirstReducibleOk h vs.arena → FirstReducibleOk h' ar') →
           (∀ ref ∈ arenaClauseRefs h vs.arena,
             ref ∈ arenaClauseRefs h' ar' ∧
             arenaClauseGarb ar' ref = arenaClauseGarb vs.arena ref ∧

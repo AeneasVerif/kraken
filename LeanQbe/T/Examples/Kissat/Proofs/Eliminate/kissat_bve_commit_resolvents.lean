@@ -134,7 +134,7 @@ private theorem commit_after_empty {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hunsF : (cnfOfClauses F_cur).Unsat := fwd_entails_empty_unsat hent
   have hfr : BveCommitFrame h0 (hL.set_inconsistent 1#64) :=
     hst.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
-      hst.frame.cur_level_zero, Nat.le_refl _⟩
+      hst.frame.cur_level_zero, Nat.le_refl _, rfl⟩
   exact ⟨⟨hfr, denseHdrBounds_set_inconsistent hst.bounds 1#64, hst.arr_lens,
     coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl (fun _ => hunsF)
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
@@ -145,7 +145,7 @@ private theorem commit_after_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL) :
     CommitStateOk F0 F_cur h0 vs0 (hL.set_oom 1#64) vsL :=
   ⟨hst.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
-      hst.frame.cur_level_zero, Nat.le_refl _⟩,
+      hst.frame.cur_level_zero, Nat.le_refl _, rfl⟩,
    { hst.bounds with max_vars_lt := hst.bounds.max_vars_lt }, hst.arr_lens,
    coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
@@ -156,7 +156,7 @@ private theorem commit_after_num_irred {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL) (ni : BitVec 64) :
     CommitStateOk F0 F_cur h0 vs0 (hL.set_num_irred ni) vsL :=
   ⟨hst.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
-      hst.frame.cur_level_zero, Nat.le_refl _⟩,
+      hst.frame.cur_level_zero, Nat.le_refl _, rfl⟩,
    { hst.bounds with max_vars_lt := hst.bounds.max_vars_lt }, hst.arr_lens,
    coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
@@ -195,7 +195,7 @@ private theorem commit_after_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     CommitStateOk F0 F_cur h0 vs0 h' vs' := by
   intro h'
   have hfrStep : BveCommitFrame hL h' :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hpost.cur_level_zero, Nat.le_refl _⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hpost.cur_level_zero, Nat.le_refl _, rfl⟩
   have har' : vs'.arena = vsL.arena := hpost.unowned_eq .arena (by decide)
   have hwv' : vs'.watch_vec = vsL.watch_vec := hpost.unowned_eq .watch_vec (by decide)
   have hws' : vs'.watch_stk = vsL.watch_stk := hpost.unowned_eq .watch_stk (by decide)
@@ -228,7 +228,8 @@ private theorem commit_after_addBin {F0 : CNF Nat} {F_cur : List (List Nat)}
     CommitStateOk F0 F_cur h0 vs0 h' vs' := by
   intro h'
   have hfrStep : BveCommitFrame hL h' :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _,
+     rfl⟩
   have har' : vs'.arena = vsL.arena := hpost.unowned_eq .arena (by decide)
   have hscr' : vs'.scratch_buf = vsL.scratch_buf := hpost.unowned_eq .scratch_buf (by decide)
   have hb' : DenseHdrBounds h' :=
@@ -310,7 +311,7 @@ private theorem commit_after_copy {F0 : CNF Nat} {F_cur : List (List Nat)}
       hA.dense_mode vsA.arena vsA.watch_vec vsA.watch_stk := by
     simp only [ModeWatchesInv, show hA.dense_mode ≠ 0#64 from hdmL, ↓reduceIte]; exact hdwA
   have hfrStep : BveCommitFrame hL hA :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, by omega⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, by omega, rfl⟩
   have hbA : DenseHdrBounds hA :=
     ⟨hst.bounds.max_vars_lt, hst.bounds.arena_cap_lt, hst.bounds.wcap_lt,
      hst.bounds.cur_vars_le, by rw [halA_n]; exact hcap_ok, hst.bounds.wlen_le,
@@ -367,7 +368,8 @@ private theorem commit_after_push {F0 : CNF Nat} {F_cur : List (List Nat)}
       h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk := by
     simp only [ModeWatchesInv, show h'.dense_mode ≠ 0#64 from hdmP, ↓reduceIte]; exact hdw'
   have hfrStep : BveCommitFrame hP h' :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _,
+     rfl⟩
   have hb' : DenseHdrBounds h' :=
     ⟨hst.bounds.max_vars_lt, hst.bounds.arena_cap_lt, hst.bounds.wcap_lt,
      hst.bounds.cur_vars_le, hst.bounds.arena_len_le, hwl',
@@ -404,7 +406,8 @@ private theorem commit_after_push_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hndG : ArenaVarsNodup hP.arena_len.toNat arG := harG_eq ▸ hmg.2.2.1 hst.nodup
   have hmwG := modeWatchesInv_with_refs hst.witness.watches (fun r hr => hrefsG ▸ hr)
   have hfrStep : BveCommitFrame hP hG :=
-    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _⟩
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hst.frame.cur_level_zero, Nat.le_refl _,
+     rfl⟩
   have hbG : DenseHdrBounds hG :=
     { denseHdrBounds_set_arena_garbage hst.bounds ag with max_vars_lt := hst.bounds.max_vars_lt }
   have harG_len : arG.length = hP.arena_cap.toNat := by simp only [arG, List.length_set, harL]

@@ -651,7 +651,7 @@ public theorem fue_state_with_tmp_lm {g_len ctrl_off ht_off ht_sz : Nat}
     · by_cases ht : a = .tmp_lits
       · subst ht; exact htl
       · rw [hun a hl ht]; exact hst.coreSt.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.coreSt.core rfl rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr hst.coreSt.core rfl rfl rfl rfl rfl rfl
     hst.coreSt.core.cur_level_zero rfl rfl hst.coreSt.core.witness.inconsistent_sound
     (hun .values (by decide) (by decide)) (hun .level (by decide) (by decide))
     (hun .reason (by decide) (by decide)) (hun .trail (by decide) (by decide))
@@ -724,7 +724,7 @@ public theorem fue_state_of_evalEquiv {g_len ctrl_off ht_off ht_sz : Nat}
       (cgOverlay congEvalEquivArrs vs' vs) := by
   let vs_m := cgOverlay congEvalEquivArrs vs' vs
   have heq_ef : ∀ a ∈ congEvalEquivArrs, vs_m a = vs' a := fun a ha => cgOverlay_mem ha
-  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl hcore'.cur_level_zero
+  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl rfl hcore'.cur_level_zero
     rfl rfl hcore'.witness.inconsistent_sound
     (heq_ef .values (by decide)) (heq_ef .level (by decide)) (heq_ef .reason (by decide))
     (heq_ef .trail (by decide)) (heq_ef .trail_pos (by decide)) (heq_ef .frame_trail (by decide))

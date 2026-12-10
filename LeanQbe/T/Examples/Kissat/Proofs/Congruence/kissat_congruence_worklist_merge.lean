@@ -691,7 +691,7 @@ private theorem wl_mrg_repr_set_state {F0 : CNF Nat} {F_cur : List (List Nat)}
       rw [show vsf.get .repr = repr' from ArrVals.get_set_self vsq .repr repr']
       exact hrl.trans hrep_len
     · rw [hun a hr]; exact hcq.arr_lens a ha
-  have hcore_f := cg_congDenseCore_congr hcq.core rfl rfl rfl rfl rfl hcq.core.cur_level_zero
+  have hcore_f := cg_congDenseCore_congr hcq.core rfl rfl rfl rfl rfl rfl hcq.core.cur_level_zero
     rfl rfl hcq.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))

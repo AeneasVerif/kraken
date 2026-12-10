@@ -246,7 +246,7 @@ private theorem kissat_backbone_round_probe_step
     let h_a := h_p.set_res_sz h0.trail_end
     have hcfg_pa : h_p.CfgEq h_a := by dsimp only [h_a]; cases h_p; rfl
     have hfr_pa : BbHdrFrame h_p h_a := by
-      dsimp only [h_a]; cases h_p; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      dsimp only [h_a]; cases h_p; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     have hmv_pa : h_p.max_vars = h_a.max_vars := congrArg FullHdrCfg.max_vars hcfg_pa
     have hwc_pa : h_p.wcap = h_a.wcap := congrArg FullHdrCfg.wcap hcfg_pa
     have hmv_pp : h_p.max_vars = h_pre.max_vars := by rw [hhp_eq]; cases h_pre; rfl
@@ -688,7 +688,7 @@ private theorem kissat_backbone_round_uip_prop_step {Γ : Env} (F : BackboneExtr
   have hpkt_eq : pkt = vs_u.trail.set h_u.trail_end.toNat not_uip := by
     rw [hpkt, hte_mul]
   have hfr_up2 : BbHdrFrame h_u h_pre2 := by
-    dsimp only [h_pre2]; cases h_u; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    dsimp only [h_pre2]; cases h_u; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hm_prop : (Eq (h_pre2.At hp) ⋆ ArrSet h_pre2 bbRoundArrs vs_p2 ⋆ F hp h_pre2 ⋆ R) m_p' := by
     rw [arrSet_bbRound, ← hF hfr_up2]
     dsimp only [FullHdr.At, h_pre2]

@@ -47,6 +47,7 @@ resets `last_learned` to `0xFFFFFFFF`, resets `arena_garbage := 0`, and preserve
         ArenaClausesInv F_cur h.cur_vars.toNat alen'.toNat ar' →
         ArenaVarsNodup alen'.toNat ar' →
         LastLearnedWf alen'.toNat ar' ll' →
+        FirstReducibleOk alen'.toNat fred' ar' →
         (Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena →
           Arena.arenaLargeSrchOk (arenaClauseRefs ar' alen'.toNat) ar') →
         (∀ r ∈ arenaClauseRefs ar' alen'.toNat,

@@ -702,6 +702,7 @@ public theorem ingest_exit_ge2 {F0' : CNF Nat} {F_cur' : List (List Nat)}
       ref ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat)
     (hll0 : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
     (hll_eq : vs'.last_learned = vs.last_learned)
+    (hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena)
     (hext_le' : h'.extend_len.toNat ≤ h'.extend_cap.toNat)
     (hdm0' : h'.dense_mode = 0#64) :
     ParseSparseInvW F0' F_cur' h' vs' := by
@@ -718,6 +719,7 @@ public theorem ingest_exit_ge2 {F0' : CNF Nat} {F_cur' : List (List Nat)}
         rcases hll0 i hi with hff | href
         · exact Or.inl hff
         · exact Or.inr (hrefs _ href)
+      first_red_ok := hfrok'
       extend_len_le := hext_le'
       dense_zero := hdm0' }
 
@@ -829,7 +831,8 @@ public theorem ingest_activateCall_pres {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals}
     (hbh : ParseClauseBodyHdrPres h h')
     (hd : h'.d = h.d) (hcv : h'.cur_vars = h.cur_vars)
-    (hal : h'.arena_len = h.arena_len) (hwl : h'.wlen = h.wlen)
+    (hal : h'.arena_len = h.arena_len) (hfrd : h'.first_reducible = h.first_reducible)
+    (hwl : h'.wlen = h.wlen)
     (hte : h'.trail_end = h.trail_end) (hel : h'.extend_len = h.extend_len)
     (hb : ParseHdrBounds h) (_hlens : ArrLensOk h parseClauseArrs vs)
     (hsp : ParseSparseInvW F0 F_cur h vs)
@@ -889,6 +892,7 @@ public theorem ingest_activateCall_pres {F0 : CNF Nat} {F_cur : List (List Nat)}
       marks_clear := ⟨hmax ▸ hmrk ▸ hsp.marks_clear.1, hmax ▸ hlmt ▸ hsp.marks_clear.2⟩
       arena_nodup := hal ▸ harn ▸ hsp.arena_nodup
       last_learned := hal ▸ harn ▸ hll ▸ hsp.last_learned
+      first_red_ok := hal ▸ hfrd ▸ harn ▸ hsp.first_red_ok
       extend_len_le := hb'.extend_len_le
       dense_zero := hbh.dense_mode.trans hsp.dense_zero }
   exact ⟨hcfg, hbh, hb', hlens', hsp', htmp, hval, hfd⟩
@@ -906,7 +910,7 @@ public theorem ingest_activateHdr_pres {F0 : CNF Nat} {F_cur : List (List Nat)}
     vs'.tmp_lits = vs.tmp_lits ∧ vs'.values = vs.values ∧ vs'.frame_dec = vs.frame_dec := by
   intro h' vs'
   have hbh : ParseClauseBodyHdrPres h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hcall := ingest_activateCall_pres hbh rfl rfl rfl rfl rfl rfl hb hlens hsp
+  have hcall := ingest_activateCall_pres hbh rfl rfl rfl rfl rfl rfl rfl hb hlens hsp
     (arrLensOk_merge_sub rfl hact_lens hlens) (fun _ _ hna _ _ => mergeArrVals_not_mem hna)
   have hpres : ParseClauseHdrPres h h' :=
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩

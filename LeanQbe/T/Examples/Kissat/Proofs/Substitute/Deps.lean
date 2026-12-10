@@ -175,7 +175,8 @@ public theorem flushTrail_sub_subst : Spec.PropSearch.flushTrailArrs ⊆ substAr
         CoreWitnessInv F0 F_cur h' vs' →
         (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode →
-        h'.fuel = h.fuel → h'.arena_len = h.arena_len → vs'.arena = vs.arena →
+        h'.fuel = h.fuel → h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible → vs'.arena = vs.arena →
         (SubstMem hp h' denseUnitArrs vs' ⋆ R) m' →
         Q () m'
 
@@ -200,7 +201,8 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
       (SubstMem hp h substElimArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         SubstHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' substElimArrs vs' →
-        h'.inconsistent = h.inconsistent → h'.arena_len = h.arena_len → h'.wlen = h.wlen →
+        h'.inconsistent = h.inconsistent → h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible → h'.wlen = h.wlen →
         h'.dense_mode = h.dense_mode → h'.cur_level = h.cur_level →
         h'.trail_end = h.trail_end → h'.fuel = h.fuel → h'.oom = h.oom →
         vs'.values = vs.values → vs'.level = vs.level → vs'.reason = vs.reason →
@@ -219,7 +221,8 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
       (SubstMem hp h substElimArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         SubstHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' substElimArrs vs' →
-        h'.inconsistent = h.inconsistent → h'.arena_len = h.arena_len → h'.wlen = h.wlen →
+        h'.inconsistent = h.inconsistent → h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible → h'.wlen = h.wlen →
         h'.dense_mode = h.dense_mode → h'.cur_level = h.cur_level →
         h'.trail_end = h.trail_end → h'.fuel = h.fuel → h'.oom = h.oom →
         vs'.values = vs.values → vs'.level = vs.level → vs'.reason = vs.reason →
@@ -247,7 +250,8 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         (DenseWatchLargeOk (h.set_oom 1#64) vs → DenseWatchLargeOk (h'.set_oom 1#64) vs') →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
-        h'.fuel = h.fuel → h'.arena_len = h.arena_len → vs'.arena = vs.arena →
+        h'.fuel = h.fuel → h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible → vs'.arena = vs.arena →
         (∀ a ∈ as, a ∉ Spec.Clause.assignUnitArrs → vs' a = vs a) →
         (lit.toNat < 2 * h.cur_vars.toNat → ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
         (SubstMem hp h' as vs' ⋆ F hp h' ⋆ R) m' →
@@ -384,7 +388,8 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         M6Geom hp ext' → ExtRel ext ext' → DenseHdrFrame h h' → SubstHdrBounds h' →
         ArrLensOk h' as vs' → CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
-        h'.arena_len = h.arena_len → ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
+        h'.arena_len = h.arena_len → h'.first_reducible = h.first_reducible →
+        ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
         (.repr ∈ as → vs'.repr = vs.repr) → (.lit_mark ∈ as → vs'.lit_mark = vs.lit_mark) →
         (.last_learned ∈ as → vs'.last_learned = vs.last_learned) →
         (.glue_used ∈ as → vs'.glue_used[23]? = vs.glue_used[23]?) →
@@ -578,6 +583,7 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         M6Geom hp ext' → ExtRel ext ext' → SubstHdrFrame h h' → SubstHdrBounds h' →
         ArrLensOk h' substElimArrs vs' → SubstCoreInvW F0 F_cur h' vs' →
         DenseWatchLargeOk h' vs' → h'.fuel.toNat ≤ h.fuel.toNat → h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
         ((∀ l < 2 * h.cur_vars.toNat,
@@ -639,6 +645,7 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
         (ok = true → h'.oom = 0#64 → ∀ l < 2 * h'.cur_vars.toNat,
@@ -694,6 +701,7 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
         (ok = false → F0.Unsat) →
@@ -822,7 +830,7 @@ public theorem weakenBinarySpecWith_of_spec :
   have hlen' : ArrLensOk h' substElimArrs vs' :=
     ArrLensOk.congr_hdr (h' := h') rfl (ArrLensOk.set_eq hlen hel_len)
   exact hQ ok h' vs' m' hfr hb' hlen' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    rfl rfl rfl rfl (sep_cast hm3 (by ac_rfl))
+    rfl rfl rfl rfl rfl (sep_cast hm3 (by ac_rfl))
 
 public theorem deactivateVarSpecWith_of_spec :
     (deactivateVarSpecWith substEmpFrame).Le kissatDeactivateVariableSpec := by
@@ -883,7 +891,7 @@ public theorem deactivateVarSpecWith_of_spec :
   rw [hvs_eq] at hm3
   exact hQ h' vs' m' (substHdrFrame_of_dense hfr)
     (substHdrBounds_of_denseFrame hfr { hb.dense with } hb)
-    hlen' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    hlen' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (sep_cast hm3 (by ac_rfl))
 
 private theorem coreWitnessInv_toClauseTrailOk {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -981,7 +989,7 @@ public theorem assignUnitSpecWith_of_spec {as : List ArrayFieldTag}
     fun hdw => denseWatchLargeOk_congr hdw rfl rfl rfl rfl e_ar e_wv e_ws
   refine hQ ok h' vs'' m' hfr (substHdrBounds_of_denseFrame hfr hd' hb)
     (arrLensOk_merge_sub rfl hpst.ok_post.arr_lens hlen) hw'' hwat_fn'' hwat_so_fn''
-    hpst.cur_level_zero hdm rfl rfl e_ar (fun a _ hnot => mergeArrVals_not_mem hnot)
+    hpst.cur_level_zero hdm rfl rfl rfl e_ar (fun a _ hnot => mergeArrVals_not_mem hnot)
     hpst.on_false_lt (sep_cast hm3 (by ac_rfl))
 
 public theorem addBinRawSpecWith_of_spec {as : List ArrayFieldTag}
@@ -1228,7 +1236,8 @@ public theorem propSearchSpecWith_of_spec {as : List ArrayFieldTag}
   exact hQ r h' ext' vs'' m' sp.m6 sp.ext_step.toW2aRel hfr_d
     (substHdrBounds_of_denseFrame hfr_d sp.bounds.dense hb)
     (arrLensOk_merge_sub hcfg sp.lens hlen) (hvs''_eq ▸ sp.core) hwat''
-    (sp.hdr.cur_level.trans hl0) (sp.hdr.dense_mode.trans hdm) sp.hdr.arena_len hperm''
+    (sp.hdr.cur_level.trans hl0) (sp.hdr.dense_mode.trans hdm) sp.hdr.arena_len
+    (by rw [sp.hdr.exact_eq]; rfl) hperm''
     (fun _ => mergeArrVals_not_mem (a := .repr) (by decide))
     (fun _ => mergeArrVals_not_mem (a := .lit_mark) (by decide))
     (fun _ => mergeArrVals_not_mem (a := .last_learned) (by decide))
@@ -1289,6 +1298,7 @@ public theorem substWatchLargeSpecWith_of_spec :
       lit_mark_zero := hsp.lit_mark_zero
       arena_nodup := arenaPermEq_pres_nodup hperm' hsp.arena_nodup
       last_learned := arenaPermEq_pres_lastLearned hperm' hsp.last_learned
+      first_red_ok := arenaPermEq_pres_firstReducible hperm' hsp.first_red_ok
       dense_zero := hsp.dense_zero }
   have hd' : DenseHdrBounds h' :=
     { hb.dense with wlen_le := hwl'.wlen_le }
@@ -1353,6 +1363,10 @@ public theorem substFlushTrailSpecWith_of_spec :
         last_learned := by
           rw [har_eq, hll_eq, hfr.arena_len]
           exact arenaPermEq_pres_lastLearned hperm' hsp.last_learned
+        first_red_ok := by
+          have hfrd : h'.first_reducible = h.first_reducible := by rw [hfr.exact_eq]; rfl
+          rw [FirstReducibleOk, har_eq, hfr.arena_len, hfrd]
+          exact arenaPermEq_pres_firstReducible hperm' hsp.first_red_ok
         dense_zero := hfr.dense_mode.trans hsp.dense_zero }⟩
   exact hQ r h' ext' vs'' m' hm6' hm6r'.toW2aRel (substHdrFrame_of_dense hfr_d)
     (substHdrBounds_of_denseFrame hfr_d hb'.dense hb)
@@ -1368,7 +1382,7 @@ public theorem backtrackSpecWith_of_spec :
     ArrSet h (substArrs.filter (· ∉ denseUnitArrs)) vs ⋆ substEmpFrame hp h ⋆ R,
     hb.dense, arrLensOk_mono denseUnit_sub_subst hlen, hsp.witness, htl, hcl,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro h' vs' m' hfr hd' hlen' hw' hwat_fn hl0' hdm' hfl' hal' har' hm'
+  intro h' vs' m' hfr hd' hlen' hw' hwat_fn hl0' hdm' hfl' hal' hfrd' har' hm'
   let vs'' := mergeArrVals denseUnitArrs vs' vs
   have hm2 := substMem_merge_sub substArrs_nodup denseUnit_sub_subst denseUnitArrs_nodup
     hp hfr.cfg (by simpa only [sep_assoc] using hm')
@@ -1393,6 +1407,7 @@ public theorem backtrackSpecWith_of_spec :
       lit_mark_zero := fun l hl => by rw [hlm'']; exact hsp.lit_mark_zero l (hmv ▸ hl)
       arena_nodup := by rw [hal', har'']; exact hsp.arena_nodup
       last_learned := by rw [hal', har'', hll'']; exact hsp.last_learned
+      first_red_ok := by rw [FirstReducibleOk, hal', hfrd', har'']; exact hsp.first_red_ok
       dense_zero := hdm'.trans hsp.dense_zero }
   refine hQ h' vs'' m' (substHdrFrame_of_dense hfr) (substHdrBounds_of_denseFrame hfr hd' hb)
     (arrLensOk_merge_sub hfr.cfg hlen' hlen) hsp'' hwat'' hl0' hfl'

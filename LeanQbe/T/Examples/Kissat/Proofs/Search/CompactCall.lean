@@ -54,9 +54,9 @@ public theorem prepCompactSpecWith_of_spec
   refine ⟨h, F0, ext, vs, ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs ⋆ F hp h ⋆ R,
     hm6, hb.toCompactHdrBounds hw.extend_len_le,
     arrLensOk_subset compactArrs_subset_preprocessArrs hl, ⟨F_cur, hw.witness⟩, hw.watch_ok,
-    hw.arena_nodup, hw.last_learned, hw.frame_dec_ok, hw.dense_zero, hm_carved, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hfrm hcb hl' hw' hwat' hnd' hll' hfd' hdm' hcl' hr _ hfl' h20
-    hgu hm'
+    hw.arena_nodup, hw.last_learned, hw.first_red_ok, hw.frame_dec_ok, hw.dense_zero, hm_carved, ?_⟩
+  intro r h' ext' vs' m' hm6' _ hfrm hcb hl' hw' hwat' hnd' hll' hfrok' hfd' hdm' hcl' hr _ hfl'
+    h20 hgu hm'
   let vs'' : ArrVals := ArrVals.ofFn fun a => if a ∈ compactArrs then vs' a else vs a
   have hcomp : CompactCfgCompat h h' := hfrm.compat
   have heq_sub : ∀ a ∈ compactArrs, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
@@ -103,6 +103,7 @@ public theorem prepCompactSpecWith_of_spec
           fun l hl => by rw [hlm_eq]; exact hw.marks_clear.2 l (hmax ▸ hl)⟩
         arena_nodup := har_eq ▸ hnd'
         last_learned := har_eq ▸ hll_eq ▸ hll'
+        first_red_ok := har_eq ▸ hfrok'
         extend_len_le := hcb.extend_len_le
         dense_zero := hdm'
         swp_sched_len_le := hgu_eq ▸ hgu hw.swp_sched_len_le }⟩

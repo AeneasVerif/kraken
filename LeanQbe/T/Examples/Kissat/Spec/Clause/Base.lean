@@ -242,6 +242,8 @@ structure NewClauseLargePost (F_cur : List (List Nat)) (h h' : FullHdr)
     arenaClauseLits vs'.arena ref = arenaClauseLits vs.arena ref
   nodup_pres : ArenaVarsNodup h.arena_len.toNat vs.arena →
     ArenaVarsNodup h'.arena_len.toNat vs'.arena
+  first_red_pres : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena →
+    FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
   on_ok : r = h.arena_len →
     h'.arena_len.toNat = h.arena_len.toNat + 3 + len.toNat ∧
     h.arena_len.toNat ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat ∧

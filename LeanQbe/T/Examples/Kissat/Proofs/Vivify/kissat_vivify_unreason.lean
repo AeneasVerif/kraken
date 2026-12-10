@@ -99,7 +99,7 @@ private theorem unr_backtrackOk {h : FullHdr} {vs : ArrVals}
 private theorem unr_metaPres_of_backtrackHdrSet (h : FullHdr)
     (ta' ba' hl' unass' qsi' qss' te' prop' cl' : BitVec 64) :
     VivMetaPres h (backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' cl') :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem unr_arrLensOk_of_backtrack {h h' : FullHdr} {vs : ArrVals}
     {vals' ptgt' pbst' : List (BitVec 8)} {lvl' rsns' trl' tpos' hp' ps' : List (BitVec 32)}

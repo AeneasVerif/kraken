@@ -186,18 +186,8 @@ u64 kissat_reduce(FullHdr *h, bool force) {
       u64 fp = h->first_reducible;
       if (fp == 0xFFFFFFFFULL) {
         p = alen;
-      } else if (fp > 0ULL && fp < alen) {
-        u64 q = 0ULL;
-        while (q < fp) {
-          if (q + 3ULL > fp) { break; }
-          u32 qh = ar[q]; u32 qsz = ar[q + 2ULL];
-          u64 nq = (u64)kissat_arena_next(h, (u32)q);
-          if ((qh & PH_RED) != 0u || qsz < 3u || nq <= q || nq > fp) {
-            break;
-          }
-          q = nq;
-        }
-        p = q;
+      } else if (fp < alen) {
+        p = fp;
       }
     }
     while (p < alen && (ar[p] & PH_RED) == 0u) {

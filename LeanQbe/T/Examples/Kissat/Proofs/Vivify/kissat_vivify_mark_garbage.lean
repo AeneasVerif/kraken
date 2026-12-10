@@ -212,7 +212,7 @@ private theorem mg_mark_arena_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
       · omega
     rw [show ar'[r + 2]? = vs.arena[r + 2]? from List.getElem?_set_ne hne2.symm]
   have hmpr : VivMetaPres h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl⟩
+    rfl, rfl, rfl⟩
   have hbd' := mg_denseBounds_of_metaPres hbd hmpr hbd.trail_end_le hbd.propagated_le
   have hlen' : ArrLensOk h' vivMarkGarbArrs vs' := fun a ha => by
     cases a with
@@ -310,7 +310,7 @@ private theorem mg_tail_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
   let h' := (h.set_num_irred ni).set_num_redundant nr
   let vs' := { vs with flags := fl' }
   have hmpr : VivMetaPres h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl⟩
+    rfl, rfl, rfl⟩
   have hbd' := mg_denseBounds_of_metaPres hbd hmpr hbd.trail_end_le hbd.propagated_le
   have hlen' : ArrLensOk h' vivMarkGarbArrs vs' := fun a ha => by
     cases a with

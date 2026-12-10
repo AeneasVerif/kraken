@@ -271,6 +271,7 @@ public theorem parseSparseInvW_assign_level0 {F0 : CNF Nat} {F_cur : List (List 
       marks_clear := hsp.marks_clear
       arena_nodup := hsp.arena_nodup
       last_learned := hsp.last_learned
+      first_red_ok := hsp.first_red_ok
       extend_len_le := hsp.extend_len_le
       dense_zero := hsp.dense_zero }⟩
 
@@ -304,6 +305,7 @@ public structure IngestClauseState (accCnf : CNF Nat) (F_cur : List (List Nat))
   hlit_mrk0 : ∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8
   han : ArenaVarsNodup h.arena_len.toNat vs.arena
   hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
+  hfrok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   hext_le : h.extend_len.toNat ≤ h.extend_cap.toNat
   hdm0 : h.dense_mode = 0#64
   hrel_eq :
@@ -387,6 +389,7 @@ public theorem ingest_cs_sparse_of_marks_clear {accCnf : CNF Nat} {F_cur : List 
         marks_clear := ⟨hmrk_zero, hcs.hlit_mrk0⟩
         arena_nodup := hcs.han
         last_learned := hcs.hll
+        first_red_ok := hcs.hfrok
         extend_len_le := hcs.hext_le
         dense_zero := hcs.hdm0 }
 
@@ -420,6 +423,7 @@ public theorem ingest_cs_init {accCnf : CNF Nat} {F_cur : List (List Nat)}
     hlit_mrk0 := hsp0.marks_clear.2
     han := hsp0.arena_nodup
     hll := hsp0.last_learned
+    hfrok := hsp0.first_red_ok
     hext_le := hsp0.extend_len_le
     hdm0 := hsp0.dense_zero
     hrel_eq := rfl
@@ -463,6 +467,7 @@ public theorem ingest_cs_upd_dcur {accCnf : CNF Nat} {F_cur : List (List Nat)}
     hlit_mrk0 := hcs.hlit_mrk0
     han := hcs.han
     hll := hcs.hll
+    hfrok := hcs.hfrok
     hext_le := hcs.hext_le
     hdm0 := hcs.hdm0
     hrel_eq := hcs.hrel_eq
@@ -556,6 +561,7 @@ public theorem ingest_cs_tumble_map {accCnf : CNF Nat} {F_cur : List (List Nat)}
       marks_clear := ⟨fun v hv => by simp [vs_z, hv], hcs.hlit_mrk0⟩
       arena_nodup := hcs.han
       last_learned := hcs.hll
+      first_red_ok := hcs.hfrok
       extend_len_le := hcs.hext_le
       dense_zero := hcs.hdm0 }
   obtain ⟨hb', hlen', hsp_fresh⟩ :=
@@ -599,6 +605,7 @@ public theorem ingest_cs_tumble_map {accCnf : CNF Nat} {F_cur : List (List Nat)}
       hlit_mrk0 := hsp_fresh.marks_clear.2
       han := hsp_fresh.arena_nodup
       hll := hsp_fresh.last_learned
+      hfrok := hsp_fresh.first_red_ok
       hext_le := hsp_fresh.extend_len_le
       hdm0 := hsp_fresh.dense_zero
       hrel_eq := hrel_step.trans hcs.hrel_eq
@@ -838,6 +845,7 @@ public theorem ingest_cs_mark_new {accCnf : CNF Nat} {F_cur : List (List Nat)}
       hlit_mrk0 := hcs.hlit_mrk0
       han := hcs.han
       hll := hcs.hll
+      hfrok := hcs.hfrok
       hext_le := hcs.hext_le
       hdm0 := hcs.hdm0
       hrel_eq := hcs.hrel_eq
@@ -971,6 +979,7 @@ public theorem ingest_cs_mark_dup {accCnf : CNF Nat} {F_cur : List (List Nat)}
       hlit_mrk0 := hcs.hlit_mrk0
       han := hcs.han
       hll := hcs.hll
+      hfrok := hcs.hfrok
       hext_le := hcs.hext_le
       hdm0 := hcs.hdm0
       hrel_eq := hcs.hrel_eq
