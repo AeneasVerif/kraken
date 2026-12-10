@@ -85,6 +85,7 @@ c0_header! "cpc_internal.h" "
 #define CPC_SPACK_INT           0x0000000100000000ULL
 #define CPC_SPACK_REAL          0x0000000200000000ULL
 #define CPC_SPACK_BV_TAG        3ULL
+#define CPC_SPACK_ARRAY_TAG     4ULL
 #define CPC_SPACK_DT_TAG        9ULL
 
 #define CPC_SYM_FUN             0u
@@ -105,7 +106,7 @@ c0_header! "cpc_internal.h" "
 #define CPC_MAX_DT_DECLS        64u
 
 /* NodeOp wire codes: Core (0x0000..0x000F), Int/Real (0x0020..0x003E), BitVec (0x0040..0x006E),
-   Skolem/Choice (0x0090..0x0093), Binders/DT (0x00A0..0x00A4). */
+   Arrays (0x0080..0x0082), Skolem/Choice (0x0090..0x0094), Binders/DT (0x00A0..0x00A4). */
 #define CPC_OP_SYM_REF          0x0000u
 #define CPC_OP_SYM_APP          0x0001u
 #define CPC_OP_BOOL_TRUE        0x0002u
@@ -203,10 +204,15 @@ c0_header! "cpc_internal.h" "
 #define CPC_OP_SBV_TO_INT       0x006Du
 #define CPC_OP_BV_SIZE          0x006Eu
 
+#define CPC_OP_ARRAY_SELECT     0x0080u
+#define CPC_OP_ARRAY_STORE      0x0081u
+#define CPC_OP_ARRAY_CONST      0x0082u
+
 #define CPC_OP_PURIFY           0x0090u
 #define CPC_OP_INT_DIV_ZERO     0x0091u
 #define CPC_OP_MOD_BY_ZERO      0x0092u
 #define CPC_OP_REAL_DIV_ZERO    0x0093u
+#define CPC_OP_ARRAY_DEQ_DIFF   0x0094u
 
 #define CPC_OP_FORALL           0x00A0u
 #define CPC_OP_EXISTS           0x00A1u

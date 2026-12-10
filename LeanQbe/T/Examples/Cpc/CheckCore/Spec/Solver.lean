@@ -82,6 +82,7 @@ both `WfMode.qfBasic` and `WfMode.fullDtQuant`). -/
     Wire.DtDeclsWf p ∧
     ∀ i j (hi : i < allSorts.size) (hj : j < allSorts.size),
       rawSortPack in0 cert p.sorts.size i = rawSortPack in0 cert p.sorts.size j →
+      ((rawSortPack in0 cert p.sorts.size i >>> 32) = 4#64 → i = j) →
       allSorts[i]'hi = allSorts[j]'hj)
 
 /-- Active pre-validated step context passed to `cpc_check_tseitin`, `cpc_check_dt_quant`, and
