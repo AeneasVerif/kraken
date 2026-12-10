@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Src.Checker
 public import LeanQbe.T.Examples.NumOpt.Proofs.Common
+public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge3
 public import LeanQbe.T.Frontend.C0.Layout
 import LeanQbe.T.FlatLemmas
 
@@ -153,6 +154,88 @@ def ivNorm2SqF64Spec : Spec [i64, i64, i64, i64] [.bool] :=
           f64ValRat lo' ≤ normSq aVec ∧ normSq aVec ≤ f64ValRat hi') →
         Q (ok, ()) m'
 
+def ivDotNormF64Spec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
+  fun (aPtr, bPtr, n, errHi, loPtr, hiPtr, ()) m Q _ =>
+    ∃ (as bs : List (BitVec 64)) (lo0 hi0 : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 loPtr lo0 ⋆ cell64 hiPtr hi0 ⋆ R) m ∧
+      (∀ mR, R mR → (∃ Ra, (array64 aPtr as ⋆ Ra) mR) ∧ (∃ Rb, (array64 bPtr bs ⋆ Rb) mR)) ∧
+      as.length = n.toNat ∧ bs.length = n.toNat ∧ n.toNat < 2 ^ 58 ∧
+      ∀ (ok : Bool) (lo' hi' : BitVec 64) (m' : Mem 64),
+        (cell64 loPtr lo' ⋆ cell64 hiPtr hi' ⋆ R) m' →
+        (ok = true →
+          f64IsFinite lo' = true ∧ f64IsFinite hi' = true ∧
+          (∀ i : Fin n.toNat,
+            f64IsFinite (as.getD i.val 0#64) = true ∧
+            f64IsFinite (bs.getD i.val 0#64) = true) ∧
+          let aVec : RVec n.toNat := fun i => f64ValRat (as.getD i.val 0#64)
+          let bVec : RVec n.toNat := fun i => f64ValRat (bs.getD i.val 0#64)
+          (n.toNat = 0 → f64ValRat lo' = 0 ∧ f64ValRat hi' = 0) ∧
+          (1 ≤ n.toNat →
+            ∀ (ca cb nu_hi denom_lo coeff_hi eta_n : BitVec 64),
+              0 ≤ f64ValRat ca → 0 ≤ f64ValRat cb →
+              normSq aVec ≤ ratSq (f64ValRat ca) → normSq bVec ≤ ratSq (f64ValRat cb) →
+              (n.toNat : Rat) * u64 ≤ f64ValRat nu_hi →
+              f64ValRat denom_lo ≤ 1 - f64ValRat nu_hi →
+              0 < f64ValRat denom_lo →
+              f64ValRat nu_hi / f64ValRat denom_lo ≤ f64ValRat coeff_hi →
+              ((n.toNat : Rat) * eta64) / f64ValRat denom_lo ≤ f64ValRat eta_n →
+              f64ValRat coeff_hi * (f64ValRat ca * f64ValRat cb) + f64ValRat eta_n ≤
+                f64ValRat errHi →
+              f64ValRat lo' ≤ dot aVec bVec ∧ dot aVec bVec ≤ f64ValRat hi')) →
+        Q (ok, ()) m'
+
+def ivDotAndNormF64Spec : Spec [i64, i64, i64, i64, i64] [.bool] :=
+  fun (aPtr, bPtr, n, sPtr, a2Ptr, ()) m Q _ =>
+    ∃ (as bs : List (BitVec 64)) (s0 a20 : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 sPtr s0 ⋆ cell64 a2Ptr a20 ⋆ R) m ∧
+      (∀ mR, R mR → (∃ Ra, (array64 aPtr as ⋆ Ra) mR) ∧ (∃ Rb, (array64 bPtr bs ⋆ Rb) mR)) ∧
+      as.length = n.toNat ∧ bs.length = n.toNat ∧ n.toNat < 2 ^ 58 ∧
+      ∀ (ok : Bool) (s' a2' : BitVec 64) (m' : Mem 64),
+        (cell64 sPtr s' ⋆ cell64 a2Ptr a2' ⋆ R) m' →
+        (ok = true →
+          f64IsFinite s' = true ∧ f64IsFinite a2' = true ∧ 0 ≤ f64ValRat a2' ∧
+          (∀ i : Fin n.toNat,
+            f64IsFinite (as.getD i.val 0#64) = true ∧
+            f64IsFinite (bs.getD i.val 0#64) = true) ∧
+          let aVec : RVec n.toNat := fun i => f64ValRat (as.getD i.val 0#64)
+          let bVec : RVec n.toNat := fun i => f64ValRat (bs.getD i.val 0#64)
+          (∃ d c_eta, d ≤ n.toNat ∧ c_eta ≤ (n.toNat : Rat) * ratPow (1 + u64) d ∧
+            (f64ValRat s' - dot aVec bVec).abs ≤
+              (ratPow (1 + u64) d - 1) * finSum (fun i => (aVec i * bVec i).abs) +
+                c_eta * eta64) ∧
+          (∃ d c_eta, d ≤ n.toNat ∧ c_eta ≤ (n.toNat : Rat) * ratPow (1 + u64) d ∧
+            (f64ValRat a2' - normSq aVec).abs ≤
+              (ratPow (1 + u64) d - 1) * normSq aVec + c_eta * eta64)) →
+        Q (ok, ()) m'
+
+def ivNormDotErrHiSpec : Spec [f64, f64, f64, f64] [f64] :=
+  fun (a2, inv1mcHi, ctHi, etaN, ()) m Q _ =>
+    ∀ r : BitVec 64,
+      (f64IsFinite r = true →
+        0 ≤ f64ValRat inv1mcHi → 0 ≤ f64ValRat ctHi →
+        ∃ ca : BitVec 64,
+          f64IsFinite ca = true ∧ 0 ≤ f64ValRat ca ∧
+          f64ValRat inv1mcHi * (f64ValRat a2 + f64ValRat etaN) ≤ ratSq (f64ValRat ca) ∧
+          f64ValRat ctHi * f64ValRat ca + f64ValRat etaN ≤ f64ValRat r) →
+      Q (r, ()) m
+
+def ivNormEnclosePairSpec : Spec [f64, f64, f64, i64, i64] [.bool] :=
+  fun (inv1mcHi, ctHi, etaN, loPtr, hiPtr, ()) m Q _ =>
+    ∃ (s0 a20 : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 loPtr s0 ⋆ cell64 hiPtr a20 ⋆ R) m ∧
+      ∀ (ok : Bool) (lo' hi' : BitVec 64) (m' : Mem 64),
+        (cell64 loPtr lo' ⋆ cell64 hiPtr hi' ⋆ R) m' →
+        (ok = true →
+          f64IsFinite lo' = true ∧ f64IsFinite hi' = true ∧
+          (0 ≤ f64ValRat inv1mcHi → 0 ≤ f64ValRat ctHi →
+            ∃ errHi ca : BitVec 64,
+              f64IsFinite errHi = true ∧ f64IsFinite ca = true ∧ 0 ≤ f64ValRat ca ∧
+              f64ValRat inv1mcHi * (f64ValRat a20 + f64ValRat etaN) ≤ ratSq (f64ValRat ca) ∧
+              f64ValRat ctHi * f64ValRat ca + f64ValRat etaN ≤ f64ValRat errHi ∧
+              f64ValRat lo' ≤ f64ValRat s0 - f64ValRat errHi ∧
+              f64ValRat s0 + f64ValRat errHi ≤ f64ValRat hi')) →
+        Q (ok, ()) m'
+
 /-! ## 2. `bwen_checker.h` Core Contracts (`8` Functions) -/
 
 def bwenProbBytesSizeSpec : Spec [i64, i64, i64] [i64] :=
@@ -235,8 +318,8 @@ def bwenPrimalUpperSpec : Spec [i64, i64, i64, i64] [.bool] :=
             P.NormBounds β sβ ∧ P.unifiedObj β sβ ≤ f64ValRat out'.P_hi) →
         Q (ok, ()) m'
 
-def bwenGroupConjHiSpec : Spec [i64, i64, i64, i64, i64] [f64] :=
-  fun (probPtr, g, betaPtr, thetaPtr, outPtr, ()) m Q _ =>
+def bwenGroupConjHiSpec : Spec [i64, i64, i64, i64, i64, f64] [f64] :=
+  fun (probPtr, g, betaPtr, thetaPtr, outPtr, tauHi, ()) m Q _ =>
     ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
       (betaWs thetaWs : List (BitVec 64)) (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
       (ProbMem probPtr ps pb ⋆
@@ -246,6 +329,8 @@ def bwenGroupConjHiSpec : Spec [i64, i64, i64, i64, i64] [f64] :=
       (betaPtr ≠ 0#64 → betaWs.length = P.p) ∧
       thetaWs.length = P.n ∧
       (∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true) ∧
+      f64IsFinite tauHi = true ∧ 0 ≤ f64ValRat tauHi ∧
+      normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) ≤ ratSq (f64ValRat tauHi) ∧
       ∃ hg : g.toNat < P.effNg,
       ∀ (r : BitVec 64) (out' : BwenCertOutStruct) (m' : Mem 64),
         out'.D_lo = out0.D_lo ∧ out'.P_hi = out0.P_hi ∧ out'.gap_hi = out0.gap_hi ∧
@@ -346,6 +431,9 @@ def ScreenFlagsSound {n p : Nat} (B : BwenProblem n p) (βstar : RVec p)
     (scrBs.getD j.val 0#8 = bwenScreenLo → βstar j = B.lo j) ∧
     (scrBs.getD j.val 0#8 = bwenScreenHi → βstar j = B.hi j)
 
+def bwenSglTermSqSpec : Spec [f64, f64, f64, f64, f64] [f64] :=
+  fun (_a, _vlo, _vhi, _lp, _ln, ()) m Q _ => ∀ r : BitVec 64, Q (r, ()) m
+
 def bwenSglBisectAlphaSpec : Spec [i64, i64, i64, f64, i64] [f64] :=
   fun (probPtr, g, thetaPtr, _curAlpha, outPtr, ()) m Q _ =>
     ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
@@ -372,6 +460,13 @@ def bwenRescaleDualForBetaSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
         (ProbMem probPtr ps pb ⋆
           (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
           array64 rPtr rWs ⋆ array64 thetaOutPtr thetaWs' ⋆ BwenCertOutMem outPtr out' ⋆ R) m' →
+        (ok = true →
+          f64IsFinite out'.D_lo = true ∧
+          (∀ i : Fin P.n, f64IsFinite (thetaWs'.getD i.val 0#64) = true) ∧
+          let θ : RVec P.n := fun i => f64ValRat (thetaWs'.getD i.val 0#64)
+          ∃ C : Fin P.effNg → Rat,
+            f64ValRat out'.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
+            ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) →
         Q (ok, ()) m'
 
 def bwenRescaleDualSpec : Spec [i64, i64, i64, i64] [.bool] :=
@@ -502,6 +597,21 @@ def bwenCheckWorkBytesSpec : Spec [i64] [i64] :=
   fun (n, ()) m Q _ =>
     Q (BitVec.ofNat 64 (64 + 104 + 72 + 24 * n.toNat), ()) m
 
+def bwenFinalizeGapSpec : Spec [f64, f64, i64] [.bool] :=
+  fun (pHi, tol, outPtr, ()) m Q _ =>
+    ∃ (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
+      (BwenCertOutMem outPtr out0 ⋆ R) m ∧
+      ∀ (ok : Bool) (out' : BwenCertOutStruct) (m' : Mem 64),
+        (BwenCertOutMem outPtr out' ⋆ R) m' →
+        (ok = true →
+          out'.P_hi = pHi ∧ out'.D_lo = out0.D_lo ∧
+          out'.certified = 1#64 ∧ out'.errCode = bwenErrOk ∧
+          f64IsFinite out'.gap_hi = true ∧ 0 ≤ f64ValRat out'.gap_hi ∧
+          f64IsFinite pHi = true ∧ f64IsFinite out0.D_lo = true ∧
+          f64ValRat pHi - f64ValRat out0.D_lo ≤ f64ValRat out'.gap_hi ∧
+          (f64IsFinite tol = true → f64ValRat out'.gap_hi ≤ f64ValRat tol)) →
+        Q (ok, ()) m'
+
 def BwenCheckBytesWitness (pb cb wb' : List UInt8) : Prop :=
   ∃ (pws cws ows : List (BitVec 64)) (P : UnifiedProb) (ci : CertInput) (hdr : OutHdr),
     bytes64 pws = pb ∧
@@ -532,7 +642,8 @@ def bwenCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
 def iv64Fns : List Fn :=
   [f64_next_up, f64_next_dn, f64_add_lo, f64_add_hi, f64_sub_lo, f64_sub_hi,
    f64_mul_lo, f64_mul_hi, f64_div_lo, f64_div_hi, f64_sqrt_lo, f64_sqrt_hi,
-   iv_dot_f64, iv_norm2_sq_f64]
+   iv_dot_f64, iv_norm2_sq_f64, iv_dot_norm_f64, iv_dot_and_norm_f64,
+   iv_norm_dot_err_hi, iv_norm_enclose_pair]
 
 def iv64Specs : List SpecEntry :=
   [⟨"f64_next_up", [f64], [f64], f64NextUpSpec, true⟩,
@@ -548,7 +659,11 @@ def iv64Specs : List SpecEntry :=
    ⟨"f64_sqrt_lo", [f64], [f64], f64SqrtLoSpec, true⟩,
    ⟨"f64_sqrt_hi", [f64], [f64], f64SqrtHiSpec, true⟩,
    ⟨"iv_dot_f64", [i64, i64, i64, i64, i64], [.bool], ivDotF64Spec, true⟩,
-   ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool], ivNorm2SqF64Spec, true⟩]
+   ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool], ivNorm2SqF64Spec, true⟩,
+   ⟨"iv_dot_norm_f64", [i64, i64, i64, f64, i64, i64], [.bool], ivDotNormF64Spec, true⟩,
+   ⟨"iv_dot_and_norm_f64", [i64, i64, i64, i64, i64], [.bool], ivDotAndNormF64Spec, true⟩,
+   ⟨"iv_norm_dot_err_hi", [f64, f64, f64, f64], [f64], ivNormDotErrHiSpec, true⟩,
+   ⟨"iv_norm_enclose_pair", [f64, f64, f64, i64, i64], [.bool], ivNormEnclosePairSpec, true⟩]
 
 def checkerCoreFns : List Fn :=
   [bwen_prob_bytes_size, bwen_validate_prob, bwen_half_conj_hi, bwen_coord_conj_hi_p,
@@ -561,16 +676,17 @@ def checkerCoreSpecs : List SpecEntry :=
    ⟨"bwen_coord_conj_hi_p", [i64, i64, f64, f64], [f64], bwenCoordConjHiPSpec, true⟩,
    ⟨"bwen_group_is_pure", [i64, i64, i64], [.bool], bwenGroupIsPureSpec, true⟩,
    ⟨"bwen_primal_upper", [i64, i64, i64, i64], [.bool], bwenPrimalUpperSpec, true⟩,
-   ⟨"bwen_group_conj_hi", [i64, i64, i64, i64, i64], [f64], bwenGroupConjHiSpec, true⟩,
+   ⟨"bwen_group_conj_hi", [i64, i64, i64, i64, i64, f64], [f64], bwenGroupConjHiSpec, true⟩,
    ⟨"bwen_dual_lower", [i64, i64, i64, i64], [.bool], bwenDualLowerSpec, true⟩]
 
 def checkerEntryFns : List Fn :=
-  [bwen_sgl_bisect_alpha, bwen_rescale_dual_for_beta, bwen_rescale_dual,
+  [bwen_sgl_term_sq, bwen_sgl_bisect_alpha, bwen_rescale_dual_for_beta, bwen_rescale_dual,
    bwen_check_cert_validated, bwen_check_cert, bwen_cert_screen,
-   bwen_parse_prob_bytes, bwen_check_work_bytes, bwen_check_bytes]
+   bwen_parse_prob_bytes, bwen_check_work_bytes, bwen_finalize_gap, bwen_check_bytes]
 
 def checkerEntrySpecs : List SpecEntry :=
-  [⟨"bwen_sgl_bisect_alpha", [i64, i64, i64, f64, i64], [f64], bwenSglBisectAlphaSpec, true⟩,
+  [⟨"bwen_sgl_term_sq", [f64, f64, f64, f64, f64], [f64], bwenSglTermSqSpec, true⟩,
+   ⟨"bwen_sgl_bisect_alpha", [i64, i64, i64, f64, i64], [f64], bwenSglBisectAlphaSpec, true⟩,
    ⟨"bwen_rescale_dual_for_beta", [i64, i64, i64, i64, i64], [.bool],
      bwenRescaleDualForBetaSpec, true⟩,
    ⟨"bwen_rescale_dual", [i64, i64, i64, i64], [.bool], bwenRescaleDualSpec, true⟩,
@@ -580,6 +696,7 @@ def checkerEntrySpecs : List SpecEntry :=
    ⟨"bwen_cert_screen", [i64, i64, i64, i64, i64], [i64], bwenCertScreenSpec, true⟩,
    ⟨"bwen_parse_prob_bytes", [i64, i64, i64], [.bool], bwenParseProbBytesSpec, true⟩,
    ⟨"bwen_check_work_bytes", [i64], [i64], bwenCheckWorkBytesSpec, true⟩,
+   ⟨"bwen_finalize_gap", [f64, f64, i64], [.bool], bwenFinalizeGapSpec, true⟩,
    ⟨"bwen_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], bwenCheckBytesSpec, true⟩]
 
 def bwenCheckerSpecs : List SpecEntry :=

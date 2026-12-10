@@ -283,6 +283,16 @@ def bwenVsolvDotSpec : Spec [i64, i64, i64] [f64] :=
           (f64ValRat r - dot aVec bVec).abs ≤
             2 * (n.toNat : Rat) * u64 * absDot + 2 * (n.toNat : Rat) * eta64 ∧
           ((∀ i : Fin n.toNat, 0 ≤ aVec i * bVec i) → 0 ≤ f64ValRat r)) →
+        (f64IsFinite r = true →
+          (∀ i : Fin n.toNat,
+            f64IsFinite (as.getD i.val 0#64) = true ∧
+            f64IsFinite (bs.getD i.val 0#64) = true) ∧
+          let aVec : RVec n.toNat := fun i => f64ValRat (as.getD i.val 0#64)
+          let bVec : RVec n.toNat := fun i => f64ValRat (bs.getD i.val 0#64)
+          ∃ d c_eta, d ≤ n.toNat ∧ c_eta ≤ (n.toNat : Rat) * ratPow (1 + u64) d ∧
+            (f64ValRat r - dot aVec bVec).abs ≤
+              (ratPow (1 + u64) d - 1) * finSum (fun i => (aVec i * bVec i).abs) +
+                c_eta * eta64) →
         Q (r, ()) m
 
 def bwenVsolvAxpySpec : Spec [i64, i64, f64, i64] [] :=
@@ -353,6 +363,8 @@ def bwenVsolvPrecomputeNormsSpec : Spec [i64, i64] [.bool] :=
         st'.pGrpFrob = st.pGrpFrob → st'.pR = st.pR → st'.pWork2n = st.pWork2n →
         st'.pBetaPrev = st.pBetaPrev → st'.pBetaTmp = st.pBetaTmp →
         st'.pRTmp = st.pRTmp → st'.iters = st.iters →
+        st'.cert.D_lo = st.cert.D_lo → st'.cert.P_hi = st.cert.P_hi →
+        st'.cert.gap_hi = st.cert.gap_hi → st'.cert.rad_hi = st.cert.rad_hi →
         sb'.betaWs = sb.betaWs → sb'.thetaWs = sb.thetaWs → sb'.scrBs = sb.scrBs →
         sb'.rWs = sb.rWs → sb'.w2nWs = sb.w2nWs → sb'.betaPrevWs = sb.betaPrevWs →
         sb'.betaTmpWs = sb.betaTmpWs → sb'.rTmpWs = sb.rTmpWs →
@@ -542,7 +554,7 @@ def bwenVsolvSolveCoreSpec : Spec [i64, i64, i64] [.bool] :=
         (ok = true →
           ∃ P : UnifiedProb, ValidatedProb ps pb P ∧
             st'.cert.certified = 1#64 ∧ st'.cert.errCode = bwenErrOk ∧
-            ColNormHiOk P sb'.cnhWs ∧
+            ((cfg.warmStart ≠ 2#32 ∨ st'.iters ≠ 0#64) → ColNormHiOk P sb'.cnhWs) ∧
             (f64IsFinite st'.cert.rad_hi = true →
               0 ≤ f64ValRat st'.cert.rad_hi ∧
               2 * f64ValRat st'.cert.gap_hi ≤ ratSq (f64ValRat st'.cert.rad_hi)) ∧

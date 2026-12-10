@@ -789,7 +789,8 @@ public theorem bwen_check_bytes_wp (Γ : Env)
     (hPrimal : Γ.Has "bwen_primal_upper" bwenPrimalUpperSpec)
     (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
     (hCheckCert : Γ.Has "bwen_check_cert" bwenCheckCertSpec)
-    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec) :
+    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+    (hFinalize : Γ.Has "bwen_finalize_gap" bwenFinalizeGapSpec) :
     ∀ xs m Q X, bwenCheckBytesSpec xs m Q X → Func.wp Γ bwen_check_bytes_body xs m Q X := by
   rintro ⟨probPtr, plen, certPtr, clen, workPtr, wlen, ⟨⟩⟩ mem Q X
     ⟨pb, cb, wb, R, hm, hpl, hcl, hwl, hpb60, hcb60, hwb60, hQ⟩
@@ -1025,84 +1026,114 @@ public theorem bwen_check_bytes_wp (Γ : Env)
                                   dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords]
                                   framecalc
                           · -- `if (!has_theta)` body jumping to epilogue `J`
+                            let betaWs := cws.drop 2
+                            have hbetaL : betaWs.length = psP.p.toNat := by
+                              dsimp only [betaWs]; simp; omega
+                            have hbetaTk : (cws.drop 2).take psP.p.toNat = betaWs := by
+                              dsimp only [betaWs]; exact List.take_of_length_le (by simp; omega)
+                            let outInit : BwenCertOutStruct :=
+                              ⟨ivNInfBits, ivPInfBits, ivPInfBits, ivPInfBits,
+                                out0.tmp_lo, out0.tmp_hi, 0#64, 0#64, bwenErrOk⟩
+                            refine wp_bind_mem (P :=
+                                array64 (workPtr + 168#64) [out0.D_lo, out0.P_hi, out0.gap_hi,
+                                  out0.rad_hi, out0.tmp_lo, out0.tmp_hi, out0.certified,
+                                  out0.screenedCount, out0.errCode] ⋆
+                                (ProbMem (workPtr + 64#64) psP pbP ⋆ Rtail0 ⋆
+                                  array64 workPtr hdr2 ⋆
+                                  array64 (workPtr + 240#64) w2n0 ⋆
+                                  array64 (workPtr + 240#64 +
+                                    BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
+                                  array64 (workPtr + 240#64 +
+                                    BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
+                                  array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆
+                                  array64 (certPtr + 16#64) betaWs ⋆ R)) ?_ fun hmPre => ?_
+                            · refine sep_cast
+                                  (P := (ProbMem (workPtr + 64#64) psP pbP ⋆ Rtail0) ⋆
+                                  (array64 workPtr hdr2 ⋆
+                                    BwenCertOutMem (workPtr + 168#64) out0 ⋆
+                                    (array64 (workPtr + 240#64) w2n0 ⋆
+                                      array64 (workPtr + 240#64 +
+                                        BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
+                                      array64 (workPtr + 240#64 +
+                                        BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs) ⋆
+                                    array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆
+                                    array64 (certPtr + 16#64) betaWs ⋆ R)) ?_ (by
+                                      dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords]
+                                      ac_rfl)
+                              rw [← work_split3n workPtr rest30 psP.n.toNat h3nLe]
+                              refine sep_mono hToProb0 ?_
+                              rw [hpwsB, sep_emp]
+                              dsimp only [BwenProbMem, BwenProbStruct.toWords, hdr2, betaWs]
+                              framecalc
                             sym =>
                               fsteps_nogrp
                               fstep; fsteps_nogrp
+                              fstep; fsteps_nogrp
                               ftactic =>
-                                let betaWs := cws.drop 2
-                                have hbetaL : betaWs.length = psP.p.toNat := by
-                                  dsimp only [betaWs]; simp; omega
-                                have hbetaTk : (cws.drop 2).take psP.p.toNat = betaWs := by
-                                  dsimp only [betaWs]; exact List.take_of_length_le (by simp; omega)
-                                refine wp_bind_mem (P := ProbMem (workPtr + 64#64) psP pbP ⋆
+                                rename_i mAfterInit hmAfterInit _Jbool _hJbool
+                                have hmS : (ProbMem (workPtr + 64#64) psP pbP ⋆
                                     (Rtail0 ⋆ array64 workPtr hdr2 ⋆
-                                      BwenCertOutMem (workPtr + 168#64) out0 ⋆
+                                      BwenCertOutMem (workPtr + 168#64) outInit ⋆
                                       array64 (workPtr + 240#64) w2n0 ⋆
                                       array64 (workPtr + 240#64 +
                                         BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
                                       array64 (workPtr + 240#64 +
                                         BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
                                       array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆
-                                      array64 (certPtr + 16#64) betaWs ⋆ R)) ?_ fun hmS => ?_
-                                · refine sep_cast
-                                      (P := (ProbMem (workPtr + 64#64) psP pbP ⋆ Rtail0) ⋆
-                                      (array64 workPtr hdr2 ⋆
-                                        BwenCertOutMem (workPtr + 168#64) out0 ⋆
-                                        (array64 (workPtr + 240#64) w2n0 ⋆
-                                          array64 (workPtr + 240#64 +
-                                            BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
-                                          array64 (workPtr + 240#64 +
-                                            BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs) ⋆
-                                        array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆
-                                        array64 (certPtr + 16#64) betaWs ⋆ R)) ?_ (by ac_rfl)
-                                  rw [← work_split3n workPtr rest30 psP.n.toNat h3nLe]
-                                  refine sep_mono hToProb0 ?_
-                                  rw [hpwsB, sep_emp]
-                                  dsimp only [BwenProbMem, BwenProbStruct.toWords, hdr2, betaWs]
-                                  framecalc
+                                      array64 (certPtr + 16#64) betaWs ⋆ R)) mAfterInit := by
+                                  dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords, outInit,
+                                    ivNInfBits, ivPInfBits, bwenErrOk]
+                                  exact sep_cast hmAfterInit (by ac_rfl)
+                                have hJbad : J () mAfterInit := by
+                                  apply hJ () mAfterInit
+                                  sym =>
+                                    fsteps
+                                    tactic =>
+                                      refine ⟨w2n0, thTmp0,
+                                        { outInit with errCode := bwenErrBadProb },
+                                        hw2n0L, hthTmp0L, ?_, fun h => nomatch h⟩
+                                      rw [hSpC]
+                                      dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords,
+                                        outInit, ivNInfBits, ivPInfBits, bwenErrOk,
+                                        bwenErrBadProb, hdr2, betaWs] at *
+                                      framecalc
+                                clear hJ
                                 refine head_wp_call (vs := (workPtr + 64#64, ())) rfl
                                   (hValidate (workPtr + 64#64, ()) _ _ X
                                     ⟨fun h0 => absurd h0 hprobWorkNe,
                                      fun _ => ⟨psP, pbP, _, hmS, fun _ _ => hBufLens,
                                        fun okV hokV => ?_⟩⟩)
                                 cases okV
-                                · dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords,
-                                    hdr2] at hmS
-                                  sym =>
-                                    fsteps
-                                    tactic =>
-                                      let outBad : BwenCertOutStruct :=
-                                        ⟨0xFFF0000000000000#64, 0x7FF0000000000000#64,
-                                          0x7FF0000000000000#64, out0.rad_hi,
-                                          out0.tmp_lo, out0.tmp_hi, 0#64, 0#64, 1#64⟩
-                                      refine ⟨w2n0, thTmp0, outBad, hw2n0L,
-                                        hthTmp0L, ?_, fun h => nomatch h⟩
-                                      rw [hSpC]
-                                      dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords,
-                                        outBad, betaWs]
-                                      framecalc
+                                · sym => fsteps_nogrp
                                 · obtain ⟨P, hVal⟩ := hokV.mp rfl
                                   have hPn : psP.n.toNat = P.n := hVal.1
                                   have hPp : psP.p.toNat = P.p := hVal.2.1
                                   sym =>
                                     fsteps
                                     ftactic =>
+                                      have htolF : f64IsFinite (cws.getD 0 0#64) = true :=
+                                        (f64IsFinite_iff_expMask _).mpr (by assumption)
+                                      have htolNN : 0 ≤ f64ValRat (cws.getD 0 0#64) :=
+                                        (fcmpLeaf_ge_zero_iff htolF).mp (by assumption)
                                       refine head_wp_call
-                                        (vs := (workPtr + 64#64, certPtr + 16#64, workPtr + 240#64,
-                                          workPtr + 168#64, ())) rfl
+                                        (vs := (workPtr + 64#64, certPtr + 16#64,
+                                          workPtr + 240#64, workPtr + 168#64, ())) rfl
                                         (hPrimal (workPtr + 64#64, certPtr + 16#64,
                                           workPtr + 240#64, workPtr + 168#64, ()) _ _ X
-                                          ⟨psP, pbP, P, betaWs, w2n0, out0,
+                                          ⟨psP, pbP, P, betaWs, w2n0, outInit,
                                             Rtail0 ⋆ array64 workPtr hdr2 ⋆
                                               array64 (workPtr + 240#64 +
-                                                BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
+                                                BitVec.ofNat 64 (8 * (2 * psP.n.toNat)))
+                                                thTmp0 ⋆
                                               array64 (workPtr + 240#64 +
-                                                BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
-                                              array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆
+                                                BitVec.ofNat 64 (8 * (3 * psP.n.toNat)))
+                                                tailWs ⋆
+                                              array64 certPtr [cws.getD 0 0#64,
+                                                cws.getD 1 0#64] ⋆
                                               R,
                                             sep_cast hmS (by ac_rfl), hVal,
                                             by rw [hbetaL, hPp], by rw [hw2n0L, hPn],
-                                            fun okPr w2n1 out1 m2 hw2n1 hm2 _ => ?_⟩)
+                                            fun okPr w2n1 out1 m2 hw2n1 hm2 hokPr => ?_⟩)
                                       cases okPr
                                       · sym =>
                                           fsteps
@@ -1113,13 +1144,35 @@ public theorem bwen_check_bytes_wp (Γ : Env)
                                             rw [hSpC]
                                             dsimp only [hdr2, betaWs] at hm2
                                             exact sep_cast hm2 (by ac_rfl)
-                                      · sym =>
+                                      · obtain ⟨hPhiF, hBetaFin, hBox, sβ, hsβ, hPhiBd⟩ :=
+                                          hokPr rfl
+                                        have hm2U :
+                                            (ProbMem (workPtr + 64#64) psP pbP ⋆
+                                              array64 (certPtr + 16#64) betaWs ⋆
+                                              array64 (workPtr + 240#64) w2n1 ⋆
+                                              array64 (workPtr + 168#64)
+                                                [out1.D_lo, out1.P_hi, out1.gap_hi,
+                                                 out1.rad_hi, out1.tmp_lo, out1.tmp_hi,
+                                                 out1.certified, out1.screenedCount,
+                                                 out1.errCode] ⋆
+                                              (Rtail0 ⋆ array64 workPtr hdr2 ⋆
+                                                array64 (workPtr + 240#64 +
+                                                  BitVec.ofNat 64 (8 * (2 * psP.n.toNat)))
+                                                  thTmp0 ⋆
+                                                array64 (workPtr + 240#64 +
+                                                  BitVec.ofNat 64 (8 * (3 * psP.n.toNat)))
+                                                  tailWs ⋆
+                                                array64 certPtr [cws.getD 0 0#64,
+                                                  cws.getD 1 0#64] ⋆ R)) m2 := hm2
+                                        sym =>
                                           fsteps
                                           ftactic =>
-                                            have hSplitW2 : array64 (workPtr + 240#64) w2n1 =
+                                            have hSplitW2 :
+                                                array64 (workPtr + 240#64) w2n1 =
                                                 (array64 (workPtr + 240#64) (w2n1.take P.n) ⋆
                                                   array64 (workPtr + 240#64 +
-                                                    BitVec.ofNat 64 (8 * P.n)) (w2n1.drop P.n)) :=
+                                                    BitVec.ofNat 64 (8 * P.n))
+                                                    (w2n1.drop P.n)) :=
                                               array64_split_at (workPtr + 240#64) w2n1 P.n
                                                 (by omega)
                                             have hRescCall :
@@ -1127,15 +1180,17 @@ public theorem bwen_check_bytes_wp (Γ : Env)
                                                   (if certPtr + 16#64 = 0#64 then emp
                                                    else array64 (certPtr + 16#64) betaWs) ⋆
                                                   array64 (workPtr + 240#64) (w2n1.take P.n) ⋆
-                                                  array64 (workPtr + 240#64 + 2#64 * psP.n * 8#64)
-                                                    thTmp0 ⋆
-                                                  BwenCertOutMem (workPtr + 168#64) out1 ⋆ Rr) m2 ∧
+                                                  array64 (workPtr + 240#64 +
+                                                    2#64 * psP.n * 8#64) thTmp0 ⋆
+                                                  BwenCertOutMem (workPtr + 168#64) out1 ⋆
+                                                  Rr) m2 ∧
                                                 ∀ (th' : List (BitVec 64))
                                                   (out2 : BwenCertOutStruct) (m3 : Mem 64),
                                                   (ProbMem (workPtr + 64#64) psP pbP ⋆
                                                     (if certPtr + 16#64 = 0#64 then emp
                                                      else array64 (certPtr + 16#64) betaWs) ⋆
-                                                    array64 (workPtr + 240#64) (w2n1.take P.n) ⋆
+                                                    array64 (workPtr + 240#64)
+                                                      (w2n1.take P.n) ⋆
                                                     array64 (workPtr + 240#64 +
                                                       2#64 * psP.n * 8#64) th' ⋆
                                                     BwenCertOutMem (workPtr + 168#64) out2 ⋆
@@ -1144,7 +1199,8 @@ public theorem bwen_check_bytes_wp (Γ : Env)
                                                     array64 (certPtr + 16#64) betaWs ⋆
                                                     array64 (workPtr + 240#64) w2n1 ⋆
                                                     array64 (workPtr + 240#64 +
-                                                      BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) th' ⋆
+                                                      BitVec.ofNat 64 (8 * (2 * psP.n.toNat)))
+                                                      th' ⋆
                                                     BwenCertOutMem (workPtr + 168#64) out2 ⋆
                                                     Rtail0 ⋆ array64 workPtr hdr2 ⋆
                                                     array64 (workPtr + 240#64 +
@@ -1155,7 +1211,8 @@ public theorem bwen_check_bytes_wp (Γ : Env)
                                               by_cases hb0 : certPtr + 16#64 = 0#64
                                               · refine ⟨array64 (certPtr + 16#64) betaWs ⋆
                                                   array64 (workPtr + 240#64 +
-                                                    BitVec.ofNat 64 (8 * P.n)) (w2n1.drop P.n) ⋆
+                                                    BitVec.ofNat 64 (8 * P.n))
+                                                    (w2n1.drop P.n) ⋆
                                                   Rtail0 ⋆ array64 workPtr hdr2 ⋆
                                                   array64 (workPtr + 240#64 +
                                                     BitVec.ofNat 64 (8 * (3 * psP.n.toNat)))
@@ -1172,7 +1229,8 @@ public theorem bwen_check_bytes_wp (Γ : Env)
                                                   rw [hSplitW2, hb0]
                                                   exact sep_cast hm3 (by ac_rfl)
                                               · refine ⟨array64 (workPtr + 240#64 +
-                                                    BitVec.ofNat 64 (8 * P.n)) (w2n1.drop P.n) ⋆
+                                                    BitVec.ofNat 64 (8 * P.n))
+                                                    (w2n1.drop P.n) ⋆
                                                   Rtail0 ⋆ array64 workPtr hdr2 ⋆
                                                   array64 (workPtr + 240#64 +
                                                     BitVec.ofNat 64 (8 * (3 * psP.n.toNat)))
@@ -1198,10 +1256,12 @@ public theorem bwen_check_bytes_wp (Γ : Env)
                                                 workPtr + 240#64,
                                                 workPtr + 240#64 + 2#64 * psP.n * 8#64,
                                                 workPtr + 168#64, ()) m2 _ X
-                                                ⟨psP, pbP, P, betaWs, w2n1.take P.n, thTmp0, out1,
-                                                  Rr, hmResc, hVal, fun _ => by rw [hbetaL, hPp],
-                                                  by simp [hw2n1]; omega, by rw [hthTmp0L, hPn],
-                                                  fun okR th1 out2 m3 hth1L hm3 => ?_⟩)
+                                                ⟨psP, pbP, P, betaWs, w2n1.take P.n, thTmp0,
+                                                  out1, Rr, hmResc, hVal,
+                                                  fun _ => by rw [hbetaL, hPp],
+                                                  by simp [hw2n1]; omega,
+                                                  by rw [hthTmp0L, hPn],
+                                                  fun okR th1 out2 m3 hth1L hm3 hokR => ?_⟩)
                                             have hm3' := hUnResc th1 out2 m3 hm3
                                             clear hm3 hUnResc hmResc
                                             cases okR
@@ -1209,59 +1269,57 @@ public theorem bwen_check_bytes_wp (Γ : Env)
                                                 fsteps
                                                 tactic =>
                                                   refine ⟨w2n1, th1, out2,
-                                                    by rw [hw2n1, hPn], by rw [hth1L, hPn], ?_,
-                                                    fun h => nomatch h⟩
+                                                    by rw [hw2n1, hPn], by rw [hth1L, hPn],
+                                                    ?_, fun h => nomatch h⟩
                                                   rw [hSpC]
                                                   dsimp only [hdr2, betaWs] at hm3'
                                                   exact sep_cast hm3' (by ac_rfl)
-                                            · sym =>
-                                                fsteps
+                                            · obtain ⟨hDloF, _, C, hDloBd, hCb⟩ := hokR rfl
+                                              sym =>
+                                                fsteps_nogrp
                                                 ftactic =>
-                                                  have hmCC : (ProbMem (workPtr + 64#64) psP pbP ⋆
-                                                      array64 (certPtr + 16#64) betaWs ⋆
-                                                      array64 (workPtr + 240#64 +
-                                                        2#64 * psP.n * 8#64) th1 ⋆
-                                                      array64 (workPtr + 240#64) w2n1 ⋆
-                                                      BwenCertOutMem (workPtr + 168#64) out2 ⋆
-                                                      (Rtail0 ⋆ array64 workPtr hdr2 ⋆
-                                                        array64 (workPtr + 240#64 +
-                                                          BitVec.ofNat 64 (8 * (3 * psP.n.toNat)))
-                                                          tailWs ⋆
-                                                        array64 certPtr [cws.getD 0 0#64,
-                                                          cws.getD 1 0#64] ⋆ R)) m3 := by
-                                                    rw [hThetaTmpAddr]
-                                                    exact sep_cast hm3' (by ac_rfl)
                                                   refine head_wp_call
-                                                    (vs := (workPtr + 64#64, certPtr + 16#64,
-                                                      workPtr + 240#64 + 2#64 * psP.n * 8#64,
-                                                      cws.getD 0 0#64, workPtr + 240#64,
+                                                    (vs := (out1.P_hi, cws.getD 0 0#64,
                                                       workPtr + 168#64, ())) rfl
-                                                    (hCheckCert (workPtr + 64#64, certPtr + 16#64,
-                                                      workPtr + 240#64 + 2#64 * psP.n * 8#64,
-                                                      cws.getD 0 0#64, workPtr + 240#64,
+                                                    (hFinalize (out1.P_hi, cws.getD 0 0#64,
                                                       workPtr + 168#64, ()) m3 _ X
-                                                      ⟨psP, pbP, betaWs, th1, w2n1, out2, _, hmCC,
-                                                        hprobWorkNe,
-                                                        fun _ _ => ⟨hBufLens.1, hBufLens.2.1,
-                                                          hBufLens.2.2.1, hBufLens.2.2.2.1,
-                                                          hBufLens.2.2.2.2.1, hBufLens.2.2.2.2.2.1,
-                                                          hBufLens.2.2.2.2.2.2.1, hbetaL,
-                                                          by rw [hth1L, hPn], by rw [hw2n1, hPn],
-                                                          hBufLens.2.2.2.2.2.2.2⟩,
-                                                        fun okC w2n2 out3 m4 hw2n2 hm4 hokC => ?_⟩)
+                                                      ⟨out2,
+                                                        ProbMem (workPtr + 64#64) psP pbP ⋆
+                                                          array64 (certPtr + 16#64) betaWs ⋆
+                                                          array64 (workPtr + 240#64) w2n1 ⋆
+                                                          array64 (workPtr + 240#64 +
+                                                            BitVec.ofNat 64 (8 * (2 * psP.n.toNat)))
+                                                            th1 ⋆
+                                                          Rtail0 ⋆ array64 workPtr hdr2 ⋆
+                                                          array64 (workPtr + 240#64 +
+                                                            BitVec.ofNat 64 (8 * (3 * psP.n.toNat)))
+                                                            tailWs ⋆
+                                                          array64 certPtr [cws.getD 0 0#64,
+                                                            cws.getD 1 0#64] ⋆ R,
+                                                        sep_cast hm3' (by ac_rfl),
+                                                        fun okF out3 m4 hm4 hokF => ?_⟩)
                                                   sym =>
                                                     fsteps
                                                     tactic =>
-                                                      refine ⟨w2n2, th1, out3,
-                                                        by rw [hw2n2, hw2n1, hPn],
+                                                      refine ⟨w2n1, th1, out3,
+                                                        by rw [hw2n1, hPn],
                                                         by rw [hth1L, hPn], ?_, fun h1 => ?_⟩
                                                       · rw [hSpC]
-                                                        rw [hThetaTmpAddr] at hm4
                                                         dsimp only [hdr2, betaWs] at hm4
                                                         exact sep_cast hm4 (by ac_rfl)
-                                                      · obtain ⟨_, herr, P', hVal', hw'⟩ := hokC h1
+                                                      · obtain ⟨hp3, hd3, _, herr, hgapF,
+                                                          hgapNN, _, _, hSubBd, hgapLe⟩ :=
+                                                          hokF h1
                                                         rw [hbetaTk]
-                                                        exact ⟨herr, P', hVal', hw'⟩
+                                                        refine ⟨herr, P, hVal,
+                                                          by rw [hbetaL, hPp], htolF, htolNN,
+                                                          hd3 ▸ hDloF, hp3 ▸ hPhiF, hgapF,
+                                                          hgapNN, hgapLe htolF,
+                                                          hp3 ▸ hd3 ▸ hSubBd, hBetaFin, sβ,
+                                                          fun i =>
+                                                            f64ValRat (th1.getD i.val 0#64),
+                                                          C, hBox, hsβ, hp3 ▸ hPhiBd,
+                                                          hd3 ▸ hDloBd, hCb⟩
                   · -- `has_theta = true`
                     sym =>
                       fsteps_nogrp

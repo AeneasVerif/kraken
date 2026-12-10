@@ -1026,6 +1026,7 @@ private c0_subexpr! epilogueSub from postSolveSub at
 
 private c0_subexpr! pinFallbackSub from postSolveSub at
   [to_group 1, entry, to_jnz 1, jnzT, to_jnz 1, jnzT, to_jnz 1, jnzT,
+   to_group 1, body 0, to_group 1, entry, to_jnz 1, jnzT,
    to_group 1, body 0, to_jnz 1, jnzF,
    to_call "bwen_cert_screen", callSkip 1, to_group 1, entry,
    to_call "bwen_vsolv_apply_screen_pins", callSkip 1, to_jnz 1, jnzT,
@@ -1283,7 +1284,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (hRescale (probPtrWork, st4.pBeta, st4.pR, st4.pTheta, stPtrWork, ()) m7 _ X
                     ⟨psP, pbP, P, sb7.betaWs, sb7.rWs, sb7.thetaWs, st4.cert, _, hm7Rs, hVal,
                       fun _ => hwf7.1, hwf7.2.2.2.2.2.2.1, hwf7.2.1,
-                      fun okR th1 out5 m8 hth1L hm8 => ?_⟩)
+                      fun okR th1 out5 m8 hth1L hm8 _ => ?_⟩)
                 let st5 : BwenVsolvStateStruct := { st4 with cert := out5 }
                 let sb8 : VsolvBufs := { sb7 with thetaWs := th1 }
                 have hwf8 : VsolvBufsWf P.n P.p P.ng st5 sb8 :=
@@ -1333,6 +1334,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
+    (hPreNorm : Γ.Has "bwen_vsolv_precompute_norms" bwenVsolvPrecomputeNormsSpec)
     (hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec)
     (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
     (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
@@ -1406,106 +1408,186 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         sym =>
           fsteps_nogrp
           · ftactic =>
+              -- `bool norms_ok = true; if (cfg->warm_start == 2u && st->iters == 0ULL) { norms_ok = precompute_norms(prob, st); }`
+              refine wp_join_group
+                (fun (xs : Tup Val [.bool]) mN =>
+                  ∃ (stN : BwenVsolvStateStruct) (sbN : VsolvBufs),
+                    VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat stN ∧
+                    VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat stN sbN ∧
+                    stN.cert.D_lo = st2.cert.D_lo ∧ stN.cert.P_hi = st2.cert.P_hi ∧
+                    stN.cert.gap_hi = st2.cert.gap_hi ∧ stN.cert.rad_hi = st2.cert.rad_hi ∧
+                    stN.iters = st2.iters ∧ sbN.betaWs = sb2.betaWs ∧ sbN.thetaWs = sb2.thetaWs ∧
+                    CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW stN sbN
+                      R RprobTail Rtail mN)
+                (fun _ ⟨normsOk, ⟨⟩⟩ mN
+                  ⟨stN, sbN, hptrsN, hwfN, hDloN, hPhiN, hGapN, hRadN, hItN, hBetaN, hThetaN,
+                    hmN⟩ => ?_)
+                (fun Jnm hJnm => ?_)
+              rotate_left 1
+              · -- Entry of `if (cfg->warm_start == 2u && st->iters == 0ULL)`
+                sym =>
+                  fsteps_nogrp
+                  · -- `warm_start == 2u && iters == 0ULL` -> call `bwen_vsolv_precompute_norms`
+                    ftactic =>
+                      clear hm3Open
+                      have hmPre : (ProbMem probPtrWork psP pbP ⋆
+                          VsolvStateMem stPtrWork st2 sb2 ⋆
+                          (BwenVsolvCfgMem cfgPtrWork cfgW ⋆
+                            TailMem workPtr auxPtr ab R RprobTail Rtail)) m3 :=
+                        sep_cast hm3 (by ac_rfl)
+                      have hwf2P : VsolvBufsWf P.n P.p P.ng st2 sb2 := by
+                        rw [← hPn, ← hPp, ← hPng]; exact hwf2
+                      refine head_wp_call (vs := (probPtrWork, stPtrWork, ())) rfl
+                        (hPreNorm (probPtrWork, stPtrWork, ()) m3 _ X
+                          ⟨psP, pbP, P, st2, sb2, _, hmPre, hVal, hwf2P,
+                            fun okP stP sbP mP hB hTh hSc hC2 hCH hGF hR hW2 hBP hBT hRT hIt
+                                hDlo hPhi hGap hRad hBws hThws _ _ _ _ _ _ hWfP hmP _ _ => ?_⟩)
+                      have hmPN : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP
+                          cfgW stP sbP R RprobTail Rtail mP :=
+                        sep_cast hmP (by ac_rfl)
+                      have hptrsP :
+                          VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat stP := by
+                        rcases hptrs2 with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+                        exact ⟨hB.trans h1, hTh.trans h2, hSc.trans h3, hC2.trans h4,
+                          hCH.trans h5, hGF.trans h6, hR.trans h7, hW2.trans h8, hBP.trans h9,
+                          hBT.trans h10, hRT.trans h11⟩
+                      have hwfPN :
+                          VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat stP sbP := by
+                        rw [hPn, hPp, hPng]; exact hWfP
+                      sym =>
+                        fsteps_nogrp
+                        tactic =>
+                          exact ⟨stP, sbP, hptrsP, hwfPN, hDlo, hPhi, hGap, hRad, hIt, hBws,
+                            hThws, hmPN⟩
+                  · tactic =>
+                      exact ⟨st2, sb2, hptrs2, hwf2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hm3⟩
+                  · tactic =>
+                      exact ⟨st2, sb2, hptrs2, hwf2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hm3⟩
+              -- Join body after `norms_ok`: `if (norms_ok) { ... }`
               clear hm3Open
-              refine wp_loop_inv (ts := [i64])
-                (fun (j, ()) ml => j.toNat ≤ psP.p.toNat ∧
-                  ∃ (bpWs : List (BitVec 64)) (scrBs : List (BitVec 8)),
-                    bpWs.length = psP.p.toNat ∧ scrBs.length = psP.p.toNat ∧
-                    (∀ k, k < j.toNat → bpWs.getD k 0#64 = sb2.betaWs.getD k 0#64) ∧
-                    CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW st2
-                      { sb2 with betaPrevWs := bpWs, scrBs := scrBs } R RprobTail Rtail ml)
-                (fun (j, ()) _ => psP.p.toNat - j.toNat)
-                (fun J3 hJ3 => ?_) (fun J3 (j, ()) ml hinv3 ih3 => ?_)
+              refine wp_join_group
+                (fun (xs : Tup Val [.bool]) m =>
+                  PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
+                    R RprobTail Rtail xs.1 m)
+                (fun _ ⟨fcN, ⟨⟩⟩ mN' hN' => hJep (fcN, ()) mN' hN')
+                (fun JepN hJepN => ?_)
+              cases normsOk
               · sym =>
                   fsteps_nogrp
                   tactic =>
-                    exact ⟨Nat.zero_le _, sb2.betaPrevWs, sb2.scrBs, hwf2.2.2.2.2.2.2.2.2.1,
-                      hwf2.2.2.1, fun _ hk => absurd hk (Nat.not_lt_zero _), hm3⟩
-              · rcases hinv3 with ⟨hjLe, bpWs, scrBs, hbpL, hscL, hbpEq, hml⟩
-                have hmlO : (array64 stPtrWork (stWords st2) ⋆ array64 st2.pBeta sb2.betaWs ⋆
-                    array64 st2.pBetaPrev bpWs ⋆ array (t := i8) st2.pScreen scrBs ⋆
-                    OpaqueFrame (ProbMem probPtrWork psP pbP ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
-                      OpaqueFrame Rst3 ⋆ TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
-                  rw [hSt3] at hml; unfold OpaqueFrame stWords; exact sep_cast hml (by ac_rfl)
-                dsimp only [stWords] at hmlO; clear hml
-                have hsb2L : sb2.betaWs.length = psP.p.toNat := hwf2.1
-                sym =>
+                    exact ⟨stN, sbN, hptrsN, hwfN, sep_cast hmN (by ac_rfl),
+                      fun _ => ⟨P, hVal, hBetaN ▸ hDloN ▸ hPhiN ▸ hGapN ▸ hwCore⟩,
+                      fun hne P' hVal' => hBetaN ▸ hconv2 hne P' hVal'⟩
+              · sym =>
                   fsteps_nogrp
-                  · tactic =>
-                      have hjLt : j.toNat < psP.p.toNat := by omega
-                      have hpMax : bwenMaxDim = 1048576 := rfl
-                      rw [bv64_add1_toNat j (by omega)]; omega
-                  · tactic =>
-                      have hjLt : j.toNat < psP.p.toNat := by omega
-                      have hpMax : bwenMaxDim = 1048576 := rfl
-                      have hj1 := bv64_add1_toNat j (by omega)
-                      refine ⟨by rw [hj1]; omega,
-                        bpWs.set j.toNat (sb2.betaWs[j.toNat]'(by rw [hwf2.1]; omega)),
-                        scrBs.set j.toNat 0#8, by simp [hbpL], by simp [hscL], ?_, ?_⟩
-                      · intro k hk; rw [hj1] at hk
-                        by_cases hkj : k = j.toNat
-                        · subst hkj
-                          rw [GrindCheckers.Common.getD_eq_getElem _ _ _ (by simp [hbpL]; omega),
-                            List.getElem_set_self,
-                            GrindCheckers.Common.getD_eq_getElem sb2.betaWs _ _
-                              (by rw [hwf2.1]; omega)]
-                        · rw [GrindCheckers.Common.getD_eq_getElem _ _ _ (by simp [hbpL]; omega),
-                            List.getElem_set_ne (by omega),
-                            ← GrindCheckers.Common.getD_eq_getElem _ _ _ (by omega)]
-                          exact hbpEq k (by omega)
-                      · rw [hSt3]; unfold OpaqueFrame at *; dsimp only [stWords] at *; framecalc
-                  · ftactic =>
-                      have hbpFull : bpWs = sb2.betaWs :=
-                        list_eq_of_getD (by rw [hbpL, hwf2.1]) fun k hk => hbpEq k (by omega)
-                      subst hbpFull
-                      let sb3 : VsolvBufs := { sb2 with betaPrevWs := sb2.betaWs, scrBs := scrBs }
-                      have hml3 : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP
-                          cfgW st2 sb3 R RprobTail Rtail ml := by
-                        rw [hSt3]; unfold OpaqueFrame at hmlO; exact sep_cast hmlO (by ac_rfl)
-                      clear hmlO; obtain ⟨_, hm3Rd⟩ := vsolv_open_st_rd hml3
-                      dsimp only [stWords] at hm3Rd
+                  ftactic => {
+                    have hwCoreN : UnifiedCertWitness P sbN.betaWs cfgW.tol stN.cert.D_lo
+                        stN.cert.P_hi stN.cert.gap_hi :=
+                      hBetaN ▸ hDloN ▸ hPhiN ▸ hGapN ▸ hwCore
+                    have hconv2N : cfgPtrWork ≠ 0#64 → ∀ P' : UnifiedProb, ValidatedProb psP pbP P' →
+                        Tier1SolveConverges P' cfgW.tol (bwenVsolvMaxItersEff cfgW) sbN.betaWs :=
+                      fun hne P' hVal' => hBetaN ▸ hconv2 hne P' hVal'
+                    obtain ⟨RstN, hStN⟩ := vsolv_split_bprev_scr stPtrWork stN sbN
+                    refine wp_loop_inv (ts := [i64])
+                      (fun (j, ()) ml => j.toNat ≤ psP.p.toNat ∧
+                        ∃ (bpWs : List (BitVec 64)) (scrBs : List (BitVec 8)),
+                          bpWs.length = psP.p.toNat ∧ scrBs.length = psP.p.toNat ∧
+                          (∀ k, k < j.toNat → bpWs.getD k 0#64 = sbN.betaWs.getD k 0#64) ∧
+                          CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW stN
+                            { sbN with betaPrevWs := bpWs, scrBs := scrBs } R RprobTail Rtail ml)
+                      (fun (j, ()) _ => psP.p.toNat - j.toNat)
+                      (fun J3 hJ3 => ?_) (fun J3 (j, ()) ml hinv3 ih3 => ?_)
+                    · sym =>
+                        fsteps_nogrp
+                        tactic =>
+                          exact ⟨Nat.zero_le _, sbN.betaPrevWs, sbN.scrBs,
+                            hwfN.2.2.2.2.2.2.2.2.1, hwfN.2.2.1,
+                            fun _ hk => absurd hk (Nat.not_lt_zero _), hmN⟩
+                    · rcases hinv3 with ⟨hjLe, bpWs, scrBs, hbpL, hscL, hbpEq, hml⟩
+                      have hmlO : (array64 stPtrWork (stWords stN) ⋆ array64 stN.pBeta sbN.betaWs ⋆
+                          array64 stN.pBetaPrev bpWs ⋆ array (t := i8) stN.pScreen scrBs ⋆
+                          OpaqueFrame (ProbMem probPtrWork psP pbP ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
+                            OpaqueFrame RstN ⋆ TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
+                        rw [hStN] at hml; unfold OpaqueFrame stWords; exact sep_cast hml (by ac_rfl)
+                      dsimp only [stWords] at hmlO; clear hml
+                      have hsbNL : sbN.betaWs.length = psP.p.toNat := hwfN.1
                       sym =>
-                        fsteps
-                        ftactic =>
-                          clear hm3Rd
-                          obtain ⟨Rscr, hScr⟩ := vsolv_split_screen stPtrWork st2 sb3
-                          have hmScr : (ProbMem probPtrWork psP pbP ⋆
-                              array64 st2.pTheta sb3.thetaWs ⋆ array64 st2.pColNormHi sb3.cnhWs ⋆
-                              array (t := i8) st2.pScreen sb3.scrBs ⋆
-                              BwenCertOutMem stPtrWork st2.cert ⋆ (Rscr ⋆
-                                BwenVsolvCfgMem cfgPtrWork cfgW ⋆
-                                TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
-                            rw [hScr sb3.scrBs st2.cert] at hml3; exact sep_cast hml3 (by ac_rfl)
-                          refine head_wp_call
-                            (vs := (probPtrWork, st2.pTheta, st2.pColNormHi, st2.pScreen,
-                              stPtrWork, ())) rfl
-                            (hScreen (probPtrWork, st2.pTheta, st2.pColNormHi, st2.pScreen,
-                              stPtrWork, ()) ml _ X
-                              ⟨psP, pbP, P, sb3.thetaWs, sb3.cnhWs, sb3.scrBs, st2.cert, _, hmScr,
-                                hVal, by rw [hwf2.2.1, hPn], by rw [hwf2.2.2.2.2.1, hPp],
-                                by rw [hscL, hPp],
-                                fun cnt scrBs4 out3 m4 hsc4L hDlo3 hPhi3 hGap3 _ _ _ _ hm4 _ =>
-                                  ?_⟩)
-                          let st3 : BwenVsolvStateStruct := { st2 with cert := out3 }
-                          let sb4 : VsolvBufs := { sb3 with scrBs := scrBs4 }
-                          have hwf4 : VsolvBufsWf P.n P.p P.ng st3 sb4 := by
-                            rcases hwf2 with ⟨h1, h2, _, h4, h5, h6, h7, h8, _, h10, h11⟩
-                            rw [hPn, hPp, hPng] at *
-                            exact ⟨h1, h2, hsc4L, h4, h5, h6, h7, h8, h1, h10, h11⟩
-                          have hm4P : (ProbMem probPtrWork psP pbP ⋆
-                              VsolvStateMem stPtrWork st3 sb4 ⋆
-                              (BwenVsolvCfgMem cfgPtrWork cfgW ⋆
-                                TailMem workPtr auxPtr ab R RprobTail Rtail)) m4 := by
-                            rw [hScr scrBs4 out3]; exact sep_cast hm4 (by ac_rfl)
-                          clear hm4
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
+                        fsteps_nogrp
+                        · tactic =>
+                            have hjLt : j.toNat < psP.p.toNat := by omega
+                            have hpMax : bwenMaxDim = 1048576 := rfl
+                            rw [bv64_add1_toNat j (by omega)]; omega
+                        · tactic =>
+                            have hjLt : j.toNat < psP.p.toNat := by omega
+                            have hpMax : bwenMaxDim = 1048576 := rfl
+                            have hj1 := bv64_add1_toNat j (by omega)
+                            refine ⟨by rw [hj1]; omega,
+                              bpWs.set j.toNat (sbN.betaWs[j.toNat]'(by rw [hwfN.1]; omega)),
+                              scrBs.set j.toNat 0#8, by simp [hbpL], by simp [hscL], ?_, ?_⟩
+                            · intro k hk; rw [hj1] at hk
+                              by_cases hkj : k = j.toNat
+                              · subst hkj
+                                rw [GrindCheckers.Common.getD_eq_getElem _ _ _ (by simp [hbpL]; omega),
+                                  List.getElem_set_self,
+                                  GrindCheckers.Common.getD_eq_getElem sbN.betaWs _ _
+                                    (by rw [hwfN.1]; omega)]
+                              · rw [GrindCheckers.Common.getD_eq_getElem _ _ _ (by simp [hbpL]; omega),
+                                  List.getElem_set_ne (by omega),
+                                  ← GrindCheckers.Common.getD_eq_getElem _ _ _ (by omega)]
+                                exact hbpEq k (by omega)
+                            · rw [hStN]; unfold OpaqueFrame at *; dsimp only [stWords] at *; framecalc
+                        · ftactic =>
+                            have hbpFull : bpWs = sbN.betaWs :=
+                              list_eq_of_getD (by rw [hbpL, hwfN.1]) fun k hk => hbpEq k (by omega)
+                            subst hbpFull
+                            let sb3 : VsolvBufs := { sbN with betaPrevWs := sbN.betaWs, scrBs := scrBs }
+                            have hml3 : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP
+                                cfgW stN sb3 R RprobTail Rtail ml := by
+                              rw [hStN]; unfold OpaqueFrame at hmlO; exact sep_cast hmlO (by ac_rfl)
+                            clear hmlO; obtain ⟨_, hm3Rd⟩ := vsolv_open_st_rd hml3
+                            dsimp only [stWords] at hm3Rd
+                            sym =>
+                              fsteps
+                              ftactic =>
+                                clear hm3Rd
+                                obtain ⟨Rscr, hScr⟩ := vsolv_split_screen stPtrWork stN sb3
+                                have hmScr : (ProbMem probPtrWork psP pbP ⋆
+                                    array64 stN.pTheta sb3.thetaWs ⋆ array64 stN.pColNormHi sb3.cnhWs ⋆
+                                    array (t := i8) stN.pScreen sb3.scrBs ⋆
+                                    BwenCertOutMem stPtrWork stN.cert ⋆ (Rscr ⋆
+                                      BwenVsolvCfgMem cfgPtrWork cfgW ⋆
+                                      TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
+                                  rw [hScr sb3.scrBs stN.cert] at hml3; exact sep_cast hml3 (by ac_rfl)
+                                refine head_wp_call
+                                  (vs := (probPtrWork, stN.pTheta, stN.pColNormHi, stN.pScreen,
+                                    stPtrWork, ())) rfl
+                                  (hScreen (probPtrWork, stN.pTheta, stN.pColNormHi, stN.pScreen,
+                                    stPtrWork, ()) ml _ X
+                                    ⟨psP, pbP, P, sb3.thetaWs, sb3.cnhWs, sb3.scrBs, stN.cert, _, hmScr,
+                                      hVal, by rw [hwfN.2.1, hPn], by rw [hwfN.2.2.2.2.1, hPp],
+                                      by rw [hscL, hPp],
+                                      fun cnt scrBs4 out3 m4 hsc4L hDlo3 hPhi3 hGap3 _ _ _ _ hm4 _ =>
+                                        ?_⟩)
+                                let st3 : BwenVsolvStateStruct := { stN with cert := out3 }
+                                let sb4 : VsolvBufs := { sb3 with scrBs := scrBs4 }
+                                have hwf4 : VsolvBufsWf P.n P.p P.ng st3 sb4 := by
+                                  rcases hwfN with ⟨h1, h2, _, h4, h5, h6, h7, h8, _, h10, h11⟩
+                                  rw [hPn, hPp, hPng] at *
+                                  exact ⟨h1, h2, hsc4L, h4, h5, h6, h7, h8, h1, h10, h11⟩
+                                have hm4P : (ProbMem probPtrWork psP pbP ⋆
+                                    VsolvStateMem stPtrWork st3 sb4 ⋆
+                                    (BwenVsolvCfgMem cfgPtrWork cfgW ⋆
+                                      TailMem workPtr auxPtr ab R RprobTail Rtail)) m4 := by
+                                  rw [hScr scrBs4 out3]; exact sep_cast hm4 (by ac_rfl)
+                                clear hm4
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic => {
                               refine wp_join_group
                                 (fun (xs : Tup Val [.bool, i64]) m =>
                                   PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab
                                     psP pbP cfgW R RprobTail Rtail xs.1 m)
-                                (fun _ ⟨fc1, _, ⟨⟩⟩ m1 h1 => hJep (fc1, ()) m1 h1)
+                                (fun _ ⟨fc1, _, ⟨⟩⟩ m1 h1 => hJepN (fc1, ()) m1 h1)
                                 (fun Js1 hJs1 => ?_)
                               sym =>
                                 fsteps
@@ -1517,17 +1599,17 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   have hwf5P : VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat
                                       st3 sb5 := by rwa [hPn, hPp, hPng]
                                   cases ch
-                                  · have hb5E : sb5.betaWs = sb2.betaWs := hChEq rfl
+                                  · have hb5E : sb5.betaWs = sbN.betaWs := hChEq rfl
                                     sym =>
                                       fsteps
                                       tactic =>
-                                        refine ⟨st3, sb5, hptrs2, hwf5P, sep_cast hm5 (by ac_rfl),
+                                        refine ⟨st3, sb5, hptrsN, hwf5P, sep_cast hm5 (by ac_rfl),
                                           ?_, ?_⟩
                                         · intro _; refine ⟨P, hVal, ?_⟩
                                           dsimp only [st3]; rw [hb5E, hDlo3, hPhi3, hGap3]
-                                          exact hwCore
+                                          exact hwCoreN
                                         · intro hcfgNe P' hVal'; rw [hb5E]
-                                          exact hconv2 hcfgNe P' hVal'
+                                          exact hconv2N hcfgNe P' hVal'
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
@@ -1582,8 +1664,8 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                               fstep
                                               ftactic =>
                                                 exact pin_fallback_wp hRefr hRescale hCheckVal
-                                                  hVal (st4 := st4) hptrs2 hwf6 hbp5 hwf2.1 hpM hm6P
-                                                  hconv2 hConvCert (Js2 := (Js2, ()))
+                                                  hVal (st4 := st4) hptrsN hwf6 hbp5 hwfN.1 hpM hm6P
+                                                  hconv2N hConvCert (Js2 := (Js2, ()))
                                                   fun fc' j' m' h' => hJs2 (fc', j', ()) m' h'
                                           · sym =>
                                               fsteps
@@ -1592,16 +1674,19 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                 have hwf6P : VsolvBufsWf psP.n.toNat psP.p.toNat
                                                     psP.nGroups.toNat st4 sb6 := by
                                                   rwa [hPn, hPp, hPng]
-                                                refine ⟨st4, sb6, hptrs2, hwf6P,
+                                                refine ⟨st4, sb6, hptrsN, hwf6P,
                                                   sep_cast hm6P (by ac_rfl),
                                                   fun _ => ⟨P, hVal, hwC1⟩,
                                                   fun _ => hConvCert sb6.betaWs _ _ _ hwC1⟩
+                                  }
+                  }
           · tactic => exact hPostInit
           · tactic => exact hPostInit
 
 private theorem post_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCore : Γ.Has "bwen_vsolv_solve_core" bwenVsolvSolveCoreSpec)
     (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
+    (hPreNorm : Γ.Has "bwen_vsolv_precompute_norms" bwenVsolvPrecomputeNormsSpec)
     (hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec)
     (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
     (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
@@ -1833,7 +1918,7 @@ private theorem post_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   hwf2 hm3 hok2 hconv2 => ?_⟩)
           have hptrs2 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st2 :=
             vsolvPtrsAt_of_eq hptrs1 hp1' hp2' hp3' hp4' hp5' hp6' hp7' hp8' hp9' hp10' hp11'
-          fsplit_wp (post_solve_wp hScreen hPins hCheckVal hRefr hRescale hQ hwwsZ8 hpwsB hawsB
+          fsplit_wp (post_solve_wp hScreen hPreNorm hPins hCheckVal hRefr hRescale hQ hwwsZ8 hpwsB hawsB
             hLayout hneedP hpM hCfgW hPtrs hFromProbP hRevStateP hptrs2 hwf2 hm3
             (fun hfc => let ⟨P, hVal, _, _, _, _, _, _, hw⟩ := hok2 hfc; ⟨P, hVal, hw⟩) hconv2)
 
@@ -1841,6 +1926,7 @@ private theorem post_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hInit : Γ.Has "bwen_vsolv_init_state" bwenVsolvInitStateSpec)
     (hCore : Γ.Has "bwen_vsolv_solve_core" bwenVsolvSolveCoreSpec)
     (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
+    (hPreNorm : Γ.Has "bwen_vsolv_precompute_norms" bwenVsolvPrecomputeNormsSpec)
     (hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec)
     (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
     (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
@@ -2027,7 +2113,7 @@ private theorem post_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           sym =>
             fstep
             ftactic =>
-              fsplit_wp (post_init_wp hCore hScreen hPins hCheckVal hRefr hRescale hQ hwwsZ8 hpwsB
+              fsplit_wp (post_init_wp hCore hScreen hPreNorm hPins hCheckVal hRefr hRescale hQ hwwsZ8 hpwsB
                 hawsB hLayout hneedP hnM hpM hAlenAws hAuxArrEq hCfg3 hPtrs hprobWorkNe
                 hst0 hToProb hFromProbP hRevStateP hptrs1 (hwf0 st1) hm2S)
 
@@ -2379,6 +2465,7 @@ public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
     (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
     (hWorkBytes : Γ.Has "bwen_vsolv_work_bytes" bwenVsolvWorkBytesSpec)
     (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
+    (hPreNorm : Γ.Has "bwen_vsolv_precompute_norms" bwenVsolvPrecomputeNormsSpec)
     (hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec)
     (hInit : Γ.Has "bwen_vsolv_init_state" bwenVsolvInitStateSpec)
     (hCore : Γ.Has "bwen_vsolv_solve_core" bwenVsolvSolveCoreSpec) :
@@ -2391,7 +2478,7 @@ public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
   intro pws aws wwsZ psP pbP cfg0 st0 sb0 RprobTail Rtail probPtrWork cfgPtrWork stPtrWork m1
     hwAl hwwsZ8 hpwsB hawsB hLayout hn1 hnM hp1 hpM hngP hneedP hAlenAws hAuxArrEq
     hPtrs hprobWorkNe hw0 hwf0 hToProb hFromProbP hSlabRevRawP hRevStateP hm1
-  exact post_parse_wp hInit hCore hScreen hPins hCheckVal hRefr hRescale hQ hwl hwAl hwwsZ8
+  exact post_parse_wp hInit hCore hScreen hPreNorm hPins hCheckVal hRefr hRescale hQ hwl hwAl hwwsZ8
     hpwsB hawsB hLayout hn1 hnM hp1 hpM hngP hneedP hAlenAws hAuxArrEq hPtrs
     hprobWorkNe hw0 hwf0 hToProb hFromProbP hSlabRevRawP hRevStateP hm1
 

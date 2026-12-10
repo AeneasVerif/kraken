@@ -204,13 +204,74 @@ private theorem effNg_lt_of_pos {ng g : Nat} (hpos : 0 < ng)
   have hne : (ng == 0) = false := beq_false_of_ne (by omega)
   simp only [hne, Bool.false_eq_true, ↓reduceIte] at hg; exact hg
 
-set_option maxHeartbeats 600000 in
+private def PreNormCtx (n : Nat) (etaN inv1mcHi : BitVec 64) : Prop :=
+  ∃ nuHi denomLo coeffHi oneMcLo : BitVec 64,
+    (n : Rat) * u64 ≤ f64ValRat nuHi ∧
+    f64ValRat denomLo ≤ 1 - f64ValRat nuHi ∧
+    0 < f64ValRat denomLo ∧
+    f64ValRat nuHi / f64ValRat denomLo ≤ f64ValRat coeffHi ∧
+    ((n : Rat) * eta64) / f64ValRat denomLo ≤ f64ValRat etaN ∧
+    f64ValRat oneMcLo ≤ 1 - f64ValRat coeffHi ∧
+    0 < f64ValRat oneMcLo ∧
+    1 / f64ValRat oneMcLo ≤ f64ValRat inv1mcHi ∧
+    0 ≤ f64ValRat inv1mcHi
+
+private theorem colNormSq_le_of_vsolv_dot {n : Nat} {a : RVec n}
+    {c2 etaN inv1mcHi sumHi c2Hi : BitVec 64}
+    (hctx : PreNormCtx n etaN inv1mcHi)
+    (hX : ∃ d c_eta, d ≤ n ∧ c_eta ≤ (n : Rat) * ratPow (1 + u64) d ∧
+      (f64ValRat c2 - normSq a).abs ≤ (ratPow (1 + u64) d - 1) * normSq a + c_eta * eta64)
+    (hSum : f64ValRat c2 + f64ValRat etaN ≤ f64ValRat sumHi)
+    (hMul : f64ValRat inv1mcHi * f64ValRat sumHi ≤ f64ValRat c2Hi) :
+    normSq a ≤ f64ValRat c2Hi := by
+  obtain ⟨nuHi, denomLo, coeffHi, oneMcLo, hnu, hden, hdenPos, hcoeff, hetaN,
+    honeMc, honeMcPos, hinv, hinvNN⟩ := hctx
+  obtain ⟨hnu_lt1, hcf, heta_bd⟩ := norm_coeff_hi_bound hnu hden hdenPos hcoeff
+  obtain ⟨dX, cX, hdX, hcX, hbdX⟩ := hX
+  have hu0 : 0 ≤ u64 := Rat.le_of_lt u64_pos
+  have heta0 : 0 ≤ eta64 := Rat.le_of_lt eta64_pos
+  have hpowX : ratPow (1 + u64) dX ≤ ratPow (1 + u64) n :=
+    ratPow_mono_of_ge_one (by grind) hdX
+  have hgam := one_add_pow_sub_one_le_gamma hu0 n hnu_lt1
+  unfold highamGamma at hgam
+  have hpow_n : ratPow (1 + u64) n ≤ 1 / (1 - (n : Rat) * u64) := by
+    have hne : 1 - (n : Rat) * u64 ≠ 0 := by grind
+    have heq : ((n : Rat) * u64) / (1 - (n : Rat) * u64) + 1 = 1 / (1 - (n : Rat) * u64) := by
+      grind
+    grind
+  have hcx_le : cX * eta64 ≤ f64ValRat etaN := by
+    have h1 := Rat.mul_le_mul_of_nonneg_left (Rat.le_trans hpowX hpow_n)
+      (Rat.natCast_nonneg (a := n))
+    have h2 := Rat.mul_le_mul_of_nonneg_right (Rat.le_trans hcX h1) heta0
+    have heq : (n : Rat) * (1 / (1 - (n : Rat) * u64)) * eta64 =
+        ((n : Rat) * eta64) / (1 - (n : Rat) * u64) := by grind
+    grind
+  have hna_nn : 0 ≤ normSq a := normSq_nonneg a
+  have hmul_na := Rat.mul_le_mul_of_nonneg_right
+    (show ratPow (1 + u64) dX - 1 ≤ f64ValRat coeffHi by grind) hna_nn
+  rw [rat_abs_le_iff] at hbdX
+  have h1mc_na : f64ValRat oneMcLo * normSq a ≤ f64ValRat c2 + f64ValRat etaN := by
+    have h1 := Rat.mul_le_mul_of_nonneg_right honeMc hna_nn
+    grind
+  have h1 := Rat.mul_le_mul_of_nonneg_left h1mc_na
+    (rat_div_nonneg (a := (1 : Rat)) (by decide) honeMcPos)
+  have h2 : (1 / f64ValRat oneMcLo) * (f64ValRat oneMcLo * normSq a) = normSq a := by
+    have hne : f64ValRat oneMcLo ≠ 0 := by grind
+    grind
+  have hsum_nn : 0 ≤ f64ValRat c2 + f64ValRat etaN := by
+    have := Rat.mul_nonneg (Rat.le_of_lt honeMcPos) hna_nn; grind
+  have h3 := Rat.mul_le_mul_of_nonneg_right hinv hsum_nn
+  have h4 := Rat.mul_le_mul_of_nonneg_left hSum hinvNN
+  grind
+
+set_option maxHeartbeats 800000 in
 /-- `bwen_vsolv_precompute_norms` satisfies `bwenVsolvPrecomputeNormsSpec`. -/
 public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
+    (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec)
     (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hDivHi : Γ.Has "f64_div_hi" f64DivHiSpec)
     (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec)
-    (hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec)
     (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec) :
     ∀ xs m Q X, bwenVsolvPrecomputeNormsSpec xs m Q X →
       Func.wp Γ bwen_vsolv_precompute_norms_body xs m Q X := by
@@ -285,6 +346,7 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
     intro tmpLo tmpHi cn2Ws cnhWs m0 h2 hh hm0 hnotB
     exact hQ false (setTmp st tmpLo tmpHi) (setNormBufs sb cn2Ws cnhWs sb.gfrobWs) m0
       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl rfl rfl rfl
       rfl rfl rfl rfl rfl rfl rfl rfl
       (hWfOf tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs h2 hh hgfL0)
       ((hMemEq tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs m0).mpr hm0)
@@ -305,7 +367,118 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
   clear hm
   sym =>
     fsteps_nogrp
+    fcall hMulHi; rename_i nuHi hNuHi
+    fsteps_nogrp
+    fcall hSubLo; rename_i denomLo hDenomLo
+    fsteps_nogrp
     ftactic =>
+      -- Join after `if (iv_is_finite(denom_lo) && denom_lo > 0.0)`
+      refine wp_join_same_eb (ts := [f64, f64])
+        (fun (etaN, inv1mcHi, ()) =>
+          f64IsFinite inv1mcHi = true → f64IsFinite etaN = true → PreNormCtx P.n etaN inv1mcHi)
+        (fun Jctx hJctx => ?_) (fun _ (etaN, inv1mcHi, ()) hPreCtx => ?_)
+      · sym =>
+          fsteps_nogrp
+          · -- `denom_lo` finite and `> 0.0`
+            fcall hDivHi; rename_i coeffHi hCoeffHi
+            fsteps_nogrp
+            fcall hMulHi; rename_i nEtaHi hNEtaHi
+            fsteps_nogrp
+            fcall hDivHi; rename_i etaN hEtaN
+            fsteps_nogrp
+            fcall hSubLo; rename_i oneMcLo hOneMcLo
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_same_eb (ts := [f64])
+                (fun (inv1mcHi, ()) =>
+                  f64IsFinite inv1mcHi = true → f64IsFinite etaN = true →
+                    PreNormCtx P.n etaN inv1mcHi)
+                (fun Jomc hJomc => ?_) (fun _ (inv1mcHi, ()) hOk => ?_)
+              · sym =>
+                  fsteps_nogrp
+                  · fcall hDivHi; rename_i inv1mcHi hInv1mcHi
+                    fsteps_nogrp
+                    tactic =>
+                      intro hinvF hetaNF
+                      have hdenF : f64IsFinite denomLo = true :=
+                        (f64IsFinite_iff_expMask denomLo).mpr (by assumption)
+                      have hdenPos : 0 < f64ValRat denomLo :=
+                        (fcmpLeaf_gt_zero_iff hdenF).mp (by assumption)
+                      have homcF : f64IsFinite oneMcLo = true :=
+                        (f64IsFinite_iff_expMask oneMcLo).mpr (by assumption)
+                      have homcPos : 0 < f64ValRat oneMcLo :=
+                        (fcmpLeaf_gt_zero_iff homcF).mp (by assumption)
+                      have hOne : f64ValRat (4607182418800017408 : BitVec 64) = 1 := f64ValRat_one
+                      have hUVal : f64ValRat (4368491638549381120 : BitVec 64) = u64 :=
+                        f64ValRat_u64
+                      have hEtaVal : f64ValRat (1 : BitVec 64) = 2 * eta64 := f64ValRat_ivEta
+                      obtain ⟨_, hnuF, hdenLe⟩ := hDenomLo hdenF
+                      rw [hOne] at hdenLe
+                      obtain ⟨_, _, _, hinvLe⟩ := hInv1mcHi hinvF
+                      rw [hOne] at hinvLe
+                      obtain ⟨_, hcoeffF, homcLe⟩ := hOneMcLo homcF
+                      rw [hOne] at homcLe
+                      obtain ⟨_, _, _, hcoeffLe⟩ := hCoeffHi hcoeffF
+                      obtain ⟨hnEtaF, _, _, hetaNLe⟩ := hEtaN hetaNF
+                      obtain ⟨_, _, hnuLe⟩ := hNuHi hnuF
+                      obtain ⟨_, _, hnEtaLe⟩ := hNEtaHi hnEtaF
+                      have hnf := uitofp64_exact_lt_2_53 ps.n.toNat
+                        (by unfold bwenMaxDim at hPnMax; omega)
+                      have hnfV : f64ValRat (f64OfInt (ps.n.toNat : Int)) = (P.n : Rat) := by
+                        rw [hnf.2, hPn]
+                      have hnuBd : (P.n : Rat) * u64 ≤ f64ValRat nuHi := by
+                        rw [← hnfV, ← hUVal]; exact hnuLe
+                      have hnEtaBd : (P.n : Rat) * eta64 ≤ f64ValRat nEtaHi := by
+                        rw [hnfV, hEtaVal] at hnEtaLe
+                        have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n))
+                          (Rat.le_of_lt eta64_pos)
+                        grind
+                      have hetaNBd : ((P.n : Rat) * eta64) / f64ValRat denomLo ≤
+                          f64ValRat etaN := by
+                        have hdiv := Rat.mul_le_mul_of_nonneg_right hnEtaBd
+                          (rat_div_nonneg (a := (1 : Rat)) (by decide) hdenPos)
+                        have he1 : ((P.n : Rat) * eta64) * (1 / f64ValRat denomLo) =
+                            ((P.n : Rat) * eta64) / f64ValRat denomLo := by grind
+                        have he2 : f64ValRat nEtaHi * (1 / f64ValRat denomLo) =
+                            f64ValRat nEtaHi / f64ValRat denomLo := by grind
+                        grind
+                      have hinvNN : 0 ≤ f64ValRat inv1mcHi :=
+                        Rat.le_trans (rat_div_nonneg (a := (1 : Rat)) (by decide) homcPos) hinvLe
+                      exact ⟨nuHi, denomLo, coeffHi, oneMcLo, hnuBd, hdenLe, hdenPos,
+                        hcoeffLe, hetaNBd, homcLe, homcPos, hinvLe, hinvNN⟩
+                  · tactic =>
+                      intro h; change f64IsFinite ivPInfBits = true at h
+                      rw [f64IsFinite_pinf] at h; nomatch h
+                  · tactic =>
+                      intro h; change f64IsFinite ivPInfBits = true at h
+                      rw [f64IsFinite_pinf] at h; nomatch h
+              · peel_blocks
+                sym => fsteps_nogrp; tactic => exact hOk
+          · tactic =>
+              intro h; change f64IsFinite ivPInfBits = true at h
+              rw [f64IsFinite_pinf] at h; nomatch h
+          · tactic =>
+              intro h; change f64IsFinite ivPInfBits = true at h
+              rw [f64IsFinite_pinf] at h; nomatch h
+      · peel_blocks
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_join_same_eb (ts := [.bool])
+              (fun (haveBound, ()) => haveBound = true → PreNormCtx P.n etaN inv1mcHi)
+              (fun Jhb hJhb => ?_) (fun _ (haveBound, ()) hHaveCtx => ?_)
+            · sym =>
+                fsteps_nogrp
+                · tactic =>
+                    intro _
+                    exact hPreCtx ((f64IsFinite_iff_expMask inv1mcHi).mpr (by assumption))
+                      ((f64IsFinite_iff_expMask etaN).mpr (by assumption))
+                · tactic => intro h; nomatch h
+                · tactic => intro h; nomatch h
+            · peel_blocks
+              sym =>
+                fsteps_nogrp
+                ftactic => {
       -- Loop 1: `while (j < p)`
       refine wp_loop_inv (ts := [i64])
         (fun (j, ()) ml => j.toNat ≤ P.p ∧
@@ -385,7 +558,7 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
                   ⟨xjWs, xjWs, MemState tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs, hm1, hDotMem,
                     hxjWsL.trans hPn.symm, hxjWsL.trans hPn.symm,
                     lt_2_58_of_le_maxDim (hPn.symm ▸ hPnMax),
-                    fun c2 hc2 => ?_⟩)
+                    fun c2 hc2 hc2Snd => ?_⟩)
               have hc2OfBound : (∀ (i : Fin P.n) (c : Fin P.p), (P.X i c).abs ≤ pow2Z 200) →
                   f64IsFinite c2 = true ∧
                   (f64ValRat c2 - finSum (fun i : Fin P.n => ratSq (P.X i jF))).abs ≤
@@ -431,88 +604,55 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
                             finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
                               ratSq (f64ValRat cnHi)))
                       (fun Jc hJc => ?_) (fun _ (cnHi, ()) mJ hJinv => ?_)
-                    · -- Join entry: call `iv_norm2_sq_f64` and `f64_sqrt_hi`
+                    · -- Join entry: closed-form `c2_hi = inv_1mc_hi * (c2 + eta_n)`, `s_hi = sqrt(c2_hi)`
                       sym =>
                         fsteps_nogrp
-                        ftactic =>
-                          let Rnorm : Mem 64 → Prop :=
-                            cell64 probPtr ps.n ⋆ cell64 (probPtr + 8#64) ps.p ⋆
-                            cell64 (probPtr + 16#64) ps.nGroups ⋆ cell64 (probPtr + 24#64) ps.pX ⋆
-                            cell64 (probPtr + 80#64) ps.pGroupPtr ⋆
-                            cell64 (stPtr + 96#64) st.pColNorm2 ⋆
-                            cell64 (stPtr + 104#64) st.pColNormHi ⋆
-                            cell64 (stPtr + 112#64) st.pGrpFrob ⋆
-                            Rxj ⋆ array64 st.pColNorm2 cn2Ws' ⋆ array64 st.pColNormHi cnhWs ⋆
-                            array64 st.pGrpFrob sb.gfrobWs ⋆ grpPtrMem ⋆ Rconst
-                          refine head_wp_call
-                            (vs := (ps.pX + (j * ps.n) * 8#64, ps.n,
-                              stPtr + 32#64, stPtr + 40#64, ())) rfl
-                            (hNorm (ps.pX + (j * ps.n) * 8#64, ps.n,
-                              stPtr + 32#64, stPtr + 40#64, ()) _ _ X
-                              ⟨xjWs, tmpLo, tmpHi, Rnorm, ?_,
-                                hxjWsL.trans hPn.symm,
-                                lt_2_58_of_le_maxDim (hPn.symm ▸ hPnMax),
-                                fun okN lo1 hi1 mN hmN hokN => ?_⟩)
-                          · have hEqN :
-                                (cell64 (stPtr + 32#64) tmpLo ⋆ cell64 (stPtr + 40#64) tmpHi ⋆
-                                  array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Rnorm) =
-                                (cell64 probPtr ps.n ⋆ cell64 (probPtr + 8#64) ps.p ⋆
-                                  cell64 (probPtr + 16#64) ps.nGroups ⋆
-                                  cell64 (probPtr + 24#64) ps.pX ⋆
-                                  cell64 (probPtr + 80#64) ps.pGroupPtr ⋆
-                                  cell64 (stPtr + 32#64) tmpLo ⋆ cell64 (stPtr + 40#64) tmpHi ⋆
-                                  cell64 (stPtr + 96#64) st.pColNorm2 ⋆
-                                  cell64 (stPtr + 104#64) st.pColNormHi ⋆
-                                  cell64 (stPtr + 112#64) st.pGrpFrob ⋆
-                                  array64 ps.pX pb.xWs ⋆
-                                  array64 st.pColNorm2 cn2Ws' ⋆
-                                  array64 st.pColNormHi cnhWs ⋆
-                                  array64 st.pGrpFrob sb.gfrobWs ⋆
-                                  grpPtrMem ⋆ Rconst) := by
-                              dsimp only [Rnorm]; rw [hSliceEq]; ac_rfl
-                            rw [hEqN]; dsimp only [cn2Ws']; framecalc
-                          · have hmNState : MemState lo1 hi1 cn2Ws' cnhWs sb.gfrobWs mN := by
-                              dsimp only [MemState]
-                              rw [hSliceEq]
-                              exact sep_cast hmN (by dsimp only [Rnorm]; ac_rfl)
-                            clear hmN
-                            dsimp only [MemState] at hmNState
-                            cases okN
+                        · -- `have_bound = true`
+                          fcall hAddHi; rename_i sumHi hSumHi
+                          fsteps_nogrp
+                          fcall hMulHi; rename_i c2Hi hC2Hi
+                          fsteps_nogrp
+                          fcall hSqrtHi; rename_i sHi hSqrt
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_join_same_eb (ts := [f64])
+                              (fun (cnHi, ()) =>
+                                f64IsFinite cnHi = true →
+                                  0 ≤ f64ValRat cnHi ∧
+                                  finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
+                                    ratSq (f64ValRat cnHi))
+                              (fun Js hJs => ?_) (fun _ (cnHi, ()) hOk => ?_)
                             · sym =>
                                 fsteps_nogrp
-                                tactic =>
-                                  refine ⟨lo1, hi1, hmNState, fun h => ?_⟩
-                                  change f64IsFinite ivPInfBits = true at h
-                                  rw [f64IsFinite_pinf] at h; nomatch h
-                            · obtain ⟨_, _, _, _, _, hNormLe⟩ := hokN rfl
-                              rw [hxjNormSq] at hNormLe
+                                · tactic =>
+                                    have hsF : f64IsFinite sHi = true :=
+                                      (f64IsFinite_iff_expMask sHi).mpr (by assumption)
+                                    obtain ⟨hc2HiF, _, hsNN, hsqGe⟩ := hSqrt hsF
+                                    obtain ⟨_, hsumF, hmulLe⟩ := hC2Hi hc2HiF
+                                    obtain ⟨_, _, hsumLe⟩ := hSumHi hsumF
+                                    have hctx := hHaveCtx (by assumption)
+                                    have hSnd := (hc2Snd hc2F).2
+                                    dsimp only at hSnd
+                                    rw [hxjDot, hxjAbsDot, hPn] at hSnd
+                                    have hLe := colNormSq_le_of_vsolv_dot
+                                      (a := fun i : Fin P.n => P.X i jF) hctx hSnd hsumLe hmulLe
+                                    exact fun _ => ⟨hsNN, Rat.le_trans hLe hsqGe⟩
+                                · tactic =>
+                                    intro h
+                                    change f64IsFinite ivPInfBits = true at h
+                                    rw [f64IsFinite_pinf] at h; nomatch h
+                            · peel_blocks
                               sym =>
                                 fsteps_nogrp
-                                fcall hSqrtHi; rename_i sHi hSqrt
-                                fsteps_nogrp
-                                ftactic =>
-                                  refine wp_join_same_eb (ts := [f64])
-                                    (fun (cnHi, ()) =>
-                                      f64IsFinite cnHi = true →
-                                        0 ≤ f64ValRat cnHi ∧
-                                        finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
-                                          ratSq (f64ValRat cnHi))
-                                    (fun Js hJs => ?_) (fun _ (cnHi, ()) hOk => ?_)
-                                  · sym =>
-                                      fsteps_nogrp
-                                      · tactic =>
-                                          have hsF : f64IsFinite sHi = true :=
-                                            (f64IsFinite_iff_expMask sHi).mpr (by assumption)
-                                          obtain ⟨_, _, hsNN, hsqGe⟩ := hSqrt hsF
-                                          exact fun _ => ⟨hsNN, Rat.le_trans hNormLe hsqGe⟩
-                                      · tactic =>
-                                          intro h
-                                          change f64IsFinite ivPInfBits = true at h
-                                          rw [f64IsFinite_pinf] at h; nomatch h
-                                  · peel_blocks
-                                    sym =>
-                                      fsteps_nogrp
-                                      tactic => exact ⟨lo1, hi1, hmNState, hOk⟩
+                                tactic =>
+                                  refine ⟨tmpLo, tmpHi, ?_, hOk⟩
+                                  dsimp only [MemState, cn2Ws']; framecalc
+                        · -- `have_bound = false` -> `cn_hi = +Inf`
+                          tactic =>
+                            refine ⟨tmpLo, tmpHi, ?_, fun h => ?_⟩
+                            · dsimp only [MemState, cn2Ws']; framecalc
+                            · change f64IsFinite ivPInfBits = true at h
+                              rw [f64IsFinite_pinf] at h; nomatch h
                     · -- Join body: store `st->col_norm_hi[j] = cnHi`, advance `j + 1`
                       peel_blocks
                       rcases hJinv with ⟨tmpLo', tmpHi', hmJ, hcnHiOk⟩
@@ -711,6 +851,7 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
                         refine hQ true (setTmp st tmpLo tmpHi)
                           (setNormBufs sb cn2Ws cnhWs gfrobWs) m2
                           rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                          rfl rfl rfl rfl
                           rfl rfl rfl rfl rfl rfl rfl rfl
                           (hWfOf tmpLo tmpHi cn2Ws cnhWs gfrobWs hcn2L hcnhL hgfL)
                           ((hMemEq tmpLo tmpHi cn2Ws cnhWs gfrobWs m2).mpr hm2)
@@ -720,5 +861,6 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
                           refine ⟨hcn2L, fun k => ?_⟩
                           have hk := hColInv k (hjEq.symm ▸ k.isLt)
                           exact ⟨hk.1, hk.2.1, hk.2.2.1 hXbd⟩
+                }
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.PrecomputeNorms

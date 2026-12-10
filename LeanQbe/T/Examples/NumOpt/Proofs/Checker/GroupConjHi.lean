@@ -728,6 +728,125 @@ private theorem iv_dot_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     rw [hdotEq] at hloLe hhiGe
     exact ⟨hloF, hhiF, hloLe, hhiGe⟩
 
+private theorem iv_dot_and_norm_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hDotNorm : Γ.Has "iv_dot_and_norm_f64" ivDotAndNormF64Spec)
+    {probPtr betaPtr thetaPtr outPtr j : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {betaWs thetaWs : List (BitVec 64)} {out0 outL : BwenCertOutStruct} {R : Mem 64 → Prop}
+    {m : Mem 64} {args : Tup (Arg Val) [i64, i64, i64, i64, i64]}
+    {k : Tup Val [.bool] → Expr Val Cont rs}
+    (hargs : vals args = (ps.pX + j * ps.n * 8#64, thetaPtr, ps.n,
+      outPtr + 32#64, outPtr + 40#64, ()))
+    (hPres : OutPres out0 outL)
+    (hf : GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs outL R m)
+    (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) (hthetaL : thetaWs.length = P.n)
+    (hk : ∀ (ok : Bool) (out' : BwenCertOutStruct) (m' : Mem 64),
+      OutPres out0 out' →
+      GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs out' R m' →
+      (ok = true →
+        let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+        let a : RVec P.n := fun i => P.X i ⟨j.toNat, hj⟩
+        f64IsFinite out'.tmp_lo = true ∧ f64IsFinite out'.tmp_hi = true ∧
+        0 ≤ f64ValRat out'.tmp_hi ∧
+        (∃ d c_eta, d ≤ P.n ∧ c_eta ≤ (P.n : Rat) * ratPow (1 + u64) d ∧
+          (f64ValRat out'.tmp_lo - dot a θ).abs ≤
+            (ratPow (1 + u64) d - 1) * finSum (fun i => (a i * θ i).abs) + c_eta * eta64) ∧
+        (∃ d c_eta, d ≤ P.n ∧ c_eta ≤ (P.n : Rat) * ratPow (1 + u64) d ∧
+          (f64ValRat out'.tmp_hi - normSq a).abs ≤
+            (ratPow (1 + u64) d - 1) * normSq a + c_eta * eta64)) →
+      wp Γ Q X (k (ok, ())) m') :
+    wp Γ Q X (Expr.call "iv_dot_and_norm_f64" args k) m := by
+  have hm := mem_of_grpFlat hf; have hPn : ps.n.toNat = P.n := hVal.1
+  have hxL : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
+  have hnM : P.n ≤ bwenMaxDim := P.hn.2
+  have hfit : j.toNat * P.n + P.n ≤ pb.xWs.length := by
+    have h1 : (j.toNat + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n (by omega)
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm P.p] at h1; omega
+  have hmDot : (cell64 (outPtr + 32#64) outL.tmp_lo ⋆ cell64 (outPtr + 40#64) outL.tmp_hi ⋆
+      (ProbMem probPtr ps pb ⋆ (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
+        array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr outL ⋆ R)) m := by
+    rw [bwenCertOutMem_split_tmp] at hm; exact sep_cast hm (by ac_rfl)
+  refine head_wp_call hargs (hDotNorm _ m _ X ⟨(pb.xWs.drop (j.toNat * P.n)).take P.n, thetaWs,
+    outL.tmp_lo, outL.tmp_hi, _, hmDot, ?_, by simp [List.length_take, List.length_drop, hPn]; omega,
+    by omega, by unfold bwenMaxDim at hnM; omega, fun ok s' a2' m' hm' hok => ?_⟩)
+  · intro mR hmR
+    exact ⟨probMem_col_slice (R := (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
+        array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr outL ⋆ R)
+        (sep_cast hmR (by ac_rfl)) hVal hj,
+      ⟨ProbMem probPtr ps pb ⋆ (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
+        BwenCertOutRest outPtr outL ⋆ R, sep_cast hmR (by ac_rfl)⟩⟩
+  · let out' : BwenCertOutStruct := { outL with tmp_lo := s', tmp_hi := a2' }
+    have hmRe : (ProbMem probPtr ps pb ⋆
+        (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ array64 thetaPtr thetaWs ⋆
+        BwenCertOutMem outPtr out' ⋆ R) m' := by
+      rw [← bwenCertOutMem_join_tmp outPtr outL s' a2']; exact sep_cast hm' (by ac_rfl)
+    refine hk ok out' m' hPres (grpFlat_of_mem hmRe) fun hokT => ?_
+    obtain ⟨hsF, ha2F, ha2NN, _, hS, hX⟩ := hok hokT
+    have hxEq : ∀ i : Fin ps.n.toNat,
+        f64ValRat (((pb.xWs.drop (j.toNat * P.n)).take P.n).getD i.val 0#64) =
+        P.X ⟨i.val, by omega⟩ ⟨j.toNat, hj⟩ := fun i => by
+      have hXval := (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨i.val, by omega⟩ ⟨j.toNat, hj⟩).2
+      have h1 : ((pb.xWs.drop (j.toNat * P.n)).take P.n).getD i.val 0#64 =
+          pb.xWs.getD (j.toNat * P.n + i.val) 0#64 := by
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_take,
+          show i.val < P.n by omega, ↓reduceIte, List.getElem?_drop]
+      rw [h1, hXval]
+    have hdotE := dot_col_eq_xtVec (thetaWs := thetaWs) hVal j.toNat hj
+    have habsE := finSum_abs_col_eq hPn (thetaWs := thetaWs) (xCol := fun i => P.X i ⟨j.toNat, hj⟩) hxEq
+    have hnsqE := normSq_col_eq hPn (xCol := fun i => P.X i ⟨j.toNat, hj⟩) hxEq
+    dsimp only at hS hX; rw [hdotE, habsE, hPn] at hS; rw [hnsqE, hPn] at hX
+    exact ⟨hsF, ha2F, ha2NN, hS, hX⟩
+
+private theorem iv_norm_enclose_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hEnc : Γ.Has "iv_norm_enclose_pair" ivNormEnclosePairSpec)
+    {probPtr betaPtr thetaPtr outPtr inv1mcHi ctHi etaN : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {j : Nat} (hj : j < P.p)
+    {betaWs thetaWs : List (BitVec 64)} {out0 outL : BwenCertOutStruct} {R : Mem 64 → Prop}
+    {m : Mem 64} {args : Tup (Arg Val) [f64, f64, f64, i64, i64]}
+    {k : Tup Val [.bool] → Expr Val Cont rs}
+    (hargs : vals args = (inv1mcHi, ctHi, etaN, outPtr + 32#64, outPtr + 40#64, ()))
+    (hPres : OutPres out0 outL)
+    (hf : GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs outL R m)
+    (hctx : NormDotCtx P.n (fun i => f64ValRat (thetaWs.getD i.val 0#64)) inv1mcHi ctHi etaN)
+    (hS : ∃ d c_eta, d ≤ P.n ∧ c_eta ≤ (P.n : Rat) * ratPow (1 + u64) d ∧
+      (f64ValRat outL.tmp_lo -
+          dot (fun i => P.X i ⟨j, hj⟩) (fun i => f64ValRat (thetaWs.getD i.val 0#64))).abs ≤
+        (ratPow (1 + u64) d - 1) *
+          finSum (fun i => (P.X i ⟨j, hj⟩ * f64ValRat (thetaWs.getD i.val 0#64)).abs) +
+        c_eta * eta64)
+    (hX : ∃ d c_eta, d ≤ P.n ∧ c_eta ≤ (P.n : Rat) * ratPow (1 + u64) d ∧
+      (f64ValRat outL.tmp_hi - normSq (fun i => P.X i ⟨j, hj⟩)).abs ≤
+        (ratPow (1 + u64) d - 1) * normSq (fun i => P.X i ⟨j, hj⟩) + c_eta * eta64)
+    (hk : ∀ (ok : Bool) (out' : BwenCertOutStruct) (m' : Mem 64),
+      OutPres out0 out' →
+      GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs out' R m' →
+      (ok = true →
+        let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+        f64IsFinite out'.tmp_lo = true ∧ f64IsFinite out'.tmp_hi = true ∧
+        f64ValRat out'.tmp_lo ≤ P.xtVec θ ⟨j, hj⟩ ∧
+        P.xtVec θ ⟨j, hj⟩ ≤ f64ValRat out'.tmp_hi) →
+      wp Γ Q X (k (ok, ())) m') :
+    wp Γ Q X (Expr.call "iv_norm_enclose_pair" args k) m := by
+  have hm := mem_of_grpFlat hf
+  have hmEnc : (cell64 (outPtr + 32#64) outL.tmp_lo ⋆ cell64 (outPtr + 40#64) outL.tmp_hi ⋆
+      (ProbMem probPtr ps pb ⋆ (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
+        array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr outL ⋆ R)) m := by
+    rw [bwenCertOutMem_split_tmp] at hm; exact sep_cast hm (by ac_rfl)
+  refine head_wp_call hargs ?_
+  refine hEnc _ m _ X ⟨outL.tmp_lo, outL.tmp_hi, _, hmEnc, fun ok lo' hi' m' hm' hok => ?_⟩
+  let out' : BwenCertOutStruct := { outL with tmp_lo := lo', tmp_hi := hi' }
+  have hmRe : (ProbMem probPtr ps pb ⋆
+      (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ array64 thetaPtr thetaWs ⋆
+      BwenCertOutMem outPtr out' ⋆ R) m' := by
+    rw [← bwenCertOutMem_join_tmp outPtr outL lo' hi']; exact sep_cast hm' (by ac_rfl)
+  refine hk ok out' m' hPres (grpFlat_of_mem hmRe) fun hokT => ?_
+  obtain ⟨hloF, hhiF, hBd⟩ := hok hokT
+  obtain ⟨errHi, ca, _, hcaF, hcaNN, hcaSq, herrLe, hloLe0, hhiGe0⟩ :=
+    hBd hctx.hinv1mcNN hctx.hctNN
+  have hEncBd := norm_dot_enclosure_of_ctx hctx hS hX ⟨ca, hcaF, hcaNN, hcaSq, herrLe⟩
+    hloLe0 hhiGe0
+  exact ⟨hloF, hhiF, hEncBd.1, hEncBd.2⟩
+
 private theorem coord_conj_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hCoord : Γ.Has "bwen_coord_conj_hi_p" bwenCoordConjHiPSpec)
     {probPtr betaPtr thetaPtr outPtr j vLo vHi : BitVec 64}
@@ -831,6 +950,7 @@ private theorem case5_join_beta_ok {probPtr betaPtr thetaPtr outPtr : BitVec 64}
 /-! ## 3. FrameCalc WP Proof for `bwen_group_conj_hi` -/
 
 set_option maxHeartbeats 2400000 in
+set_option maxRecDepth 2000 in
 /-- `bwen_group_conj_hi` satisfies `bwenGroupConjHiSpec` across all 5 Tier-1/Tier-2 cases. -/
 public theorem bwen_group_conj_hi_wp (Γ : Env)
     (hDn : Γ.Has "f64_next_dn" f64NextDnSpec)
@@ -843,11 +963,14 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
     (hDivHi : Γ.Has "f64_div_hi" f64DivHiSpec)
     (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec)
     (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
+    (hDotNorm : Γ.Has "iv_dot_and_norm_f64" ivDotAndNormF64Spec)
+    (hEncPair : Γ.Has "iv_norm_enclose_pair" ivNormEnclosePairSpec)
     (hCoord : Γ.Has "bwen_coord_conj_hi_p" bwenCoordConjHiPSpec)
     (hPure : Γ.Has "bwen_group_is_pure" bwenGroupIsPureSpec) :
     ∀ xs m Q X, bwenGroupConjHiSpec xs m Q X → Func.wp Γ bwen_group_conj_hi_body xs m Q X := by
-  rintro ⟨probPtr, g, betaPtr, thetaPtr, outPtr, ⟨⟩⟩ mem Q X
-    ⟨ps, pb, P, betaWs, thetaWs, out0, R, hm, hVal, hbetaL, hthetaL, _hthetaFin, hg, hQ⟩
+  rintro ⟨probPtr, g, betaPtr, thetaPtr, outPtr, tauHi, ⟨⟩⟩ mem Q X
+    ⟨ps, pb, P, betaWs, thetaWs, out0, R, hm, hVal, hbetaL, hthetaL, _hthetaFin,
+      hTauF, hTauNN, hTauSq, hg, hQ⟩
   unfold Func.wp bwen_group_conj_hi_body
   let gF : Fin P.effNg := ⟨g.toNat, hg⟩
   let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
@@ -893,7 +1016,92 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
           fjoin_same (fun (gw : BitVec 64) =>
             f64IsFinite gw = true ∧ f64ValRat gw = P.gWeight gF)
           · fsteps_nogrp
+            fcall hMulHi; rename_i nuHi hNuHi
+            fsteps_nogrp
+            fcall hSubLo; rename_i denomLo hDenomLo
+            fsteps_nogrp
+            fjoin0_same
+            · fsteps_nogrp; tactic => exact hPinf out0 mem hPres0 hf0
+            fsteps_nogrp
+            fcall hDivHi; rename_i coeffHi hCoeffHi
+            fsteps_nogrp
+            fcall hMulHi; rename_i nEtaHi hNEtaHi
+            fsteps_nogrp
+            fcall hDivHi; rename_i etaN hEtaN
+            fsteps_nogrp
+            fcall hSubLo; rename_i oneMcLo hOneMcLo
+            fsteps_nogrp
+            fjoin0_same
+            · fsteps_nogrp; tactic => exact hPinf out0 mem hPres0 hf0
+            fsteps_nogrp
+            fcall hDivHi; rename_i inv1mcHi hInv1mcHi
+            fsteps_nogrp
+            fcall hMulHi; rename_i ctHi hCtHi
+            fsteps_nogrp
+            fjoin0_same
+            · fsteps_nogrp; tactic => exact hPinf out0 mem hPres0 hf0
+            fsteps_nogrp
             ftactic =>
+              have hdenF : f64IsFinite denomLo = true :=
+                (f64IsFinite_iff_expMask denomLo).mpr (by assumption)
+              have hdenPos : 0 < f64ValRat denomLo :=
+                (fcmpLeaf_gt_zero_iff hdenF).mp (by assumption)
+              have homcF : f64IsFinite oneMcLo = true :=
+                (f64IsFinite_iff_expMask oneMcLo).mpr (by assumption)
+              have homcPos : 0 < f64ValRat oneMcLo :=
+                (fcmpLeaf_gt_zero_iff homcF).mp (by assumption)
+              have hinvF : f64IsFinite inv1mcHi = true :=
+                (f64IsFinite_iff_expMask inv1mcHi).mpr (by assumption)
+              have hetaNF : f64IsFinite etaN = true :=
+                (f64IsFinite_iff_expMask etaN).mpr (by assumption)
+              have hctF : f64IsFinite ctHi = true :=
+                (f64IsFinite_iff_expMask ctHi).mpr (by assumption)
+              have hOne : f64ValRat (4607182418800017408 : BitVec 64) = 1 := f64ValRat_one
+              have hUVal : f64ValRat (4368491638549381120 : BitVec 64) = u64 := f64ValRat_u64
+              have hEtaVal : f64ValRat (1 : BitVec 64) = 2 * eta64 := f64ValRat_ivEta
+              obtain ⟨_, hnuF, hdenLe⟩ := hDenomLo hdenF
+              rw [hOne] at hdenLe
+              obtain ⟨hcoeffF, _, hctLe⟩ := hCtHi hctF
+              obtain ⟨_, _, _, hinvLe⟩ := hInv1mcHi hinvF
+              rw [hOne] at hinvLe
+              obtain ⟨_, _, homcLe⟩ := hOneMcLo homcF
+              rw [hOne] at homcLe
+              obtain ⟨_, _, _, hcoeffLe⟩ := hCoeffHi hcoeffF
+              obtain ⟨hnEtaF, _, _, hetaNLe⟩ := hEtaN hetaNF
+              obtain ⟨hnfF, _, hnuLe⟩ := hNuHi hnuF
+              obtain ⟨_, _, hnEtaLe⟩ := hNEtaHi hnEtaF
+              have hnf := uitofp64_exact_lt_2_53 ps.n.toNat
+                (by unfold bwenMaxDim at hnM; omega)
+              have hnfV : f64ValRat (f64OfInt (ps.n.toNat : Int)) = (P.n : Rat) := by
+                rw [hnf.2, hPn]
+              have hnuBd : (P.n : Rat) * u64 ≤ f64ValRat nuHi := by
+                rw [← hnfV, ← hUVal]; exact hnuLe
+              have hnEtaBd : (P.n : Rat) * eta64 ≤ f64ValRat nEtaHi := by
+                rw [hnfV, hEtaVal] at hnEtaLe
+                have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) (Rat.le_of_lt eta64_pos)
+                grind
+              have hetaNBd : ((P.n : Rat) * eta64) / f64ValRat denomLo ≤
+                  f64ValRat etaN := by
+                have hdiv := Rat.mul_le_mul_of_nonneg_right hnEtaBd
+                  (rat_div_nonneg (a := (1 : Rat)) (by decide) hdenPos)
+                have he1 : ((P.n : Rat) * eta64) * (1 / f64ValRat denomLo) =
+                    ((P.n : Rat) * eta64) / f64ValRat denomLo := by grind
+                have he2 : f64ValRat nEtaHi * (1 / f64ValRat denomLo) =
+                    f64ValRat nEtaHi / f64ValRat denomLo := by grind
+                grind
+              have hinvNN : 0 ≤ f64ValRat inv1mcHi :=
+                Rat.le_trans (rat_div_nonneg (a := (1 : Rat)) (by decide) homcPos) hinvLe
+              have hcoeffNN : 0 ≤ f64ValRat coeffHi := by
+                have h1 : 0 ≤ f64ValRat nuHi :=
+                  Rat.le_trans (Rat.mul_nonneg Rat.natCast_nonneg
+                    (Rat.le_of_lt u64_pos)) hnuBd
+                exact Rat.le_trans (rat_div_nonneg h1 hdenPos) hcoeffLe
+              have hctNN : 0 ≤ f64ValRat ctHi :=
+                Rat.le_trans (Rat.mul_nonneg hcoeffNN hTauNN) hctLe
+              have hNormCtx : NormDotCtx P.n θ inv1mcHi ctHi etaN :=
+                ⟨nuHi, denomLo, coeffHi, oneMcLo, tauHi, hnuBd, hdenLe, hdenPos,
+                  hcoeffLe, hetaNBd, homcLe, homcPos, hinvLe, hinvNN, hTauNN, hTauSq,
+                  hctLe, hctNN⟩
               have hg0Eq : g0.toNat = P.g0 gF := by assumption
               have hg1Eq : g1.toNat = P.g1 gF := by assumption
               have hkdDec : decodeBlockKind kd.toNat = some (P.gKind gF) := by assumption
@@ -931,35 +1139,130 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                   · ftactic =>
                       have hjLt : j.toNat < g1.toNat := by assumption
                       have hjp : j.toNat < P.p := by omega
-                      refine iv_dot_grp_wp hDot rfl hPresL hfL hVal hjp hthetaL
-                        fun ok out1 m1 hPres1 hf1 hok => ?_
-                      have hU1 := hf1; unfold GrpFlat at hU1
-                      clear hfL hU
-                      cases ok
-                      · sym => fsteps_nogrp; tactic => exact hPinf out1 m1 hPres1 hf1
-                      obtain ⟨_, _, hloLe, hhiGe⟩ := hok rfl
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine coord_conj_grp_wp hCoord rfl hf1 hVal hjp fun cj hcj => ?_
+                      -- Join after fast path (`cj` finite or `+Inf`)
+                      refine wp_join_group
+                        (fun (xs : Tup Val [f64]) mA =>
+                          ∃ outA, OutPres out0 outA ∧
+                            GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs outA R mA ∧
+                            (f64IsFinite xs.1 = true →
+                              ∀ z, loSat (P.lo ⟨j.toNat, hjp⟩) z → hiSat (P.hi ⟨j.toNat, hjp⟩) z →
+                                P.xtVec θ ⟨j.toNat, hjp⟩ * z ≤
+                                  P.penCoord ⟨j.toNat, hjp⟩ z + f64ValRat xs.1))
+                        (fun _ ⟨cjF, ⟨⟩⟩ mA hCjA => ?_)
+                        (fun Jf hJf => ?_)
+                      · -- Join body: `if (!iv_is_finite(cj) || cj != 0.0)` fallback + `sum_hi = f64_add_hi(sum_hi, cj)`
+                        rcases hCjA with ⟨outA, hPresA, hfA, hcjA⟩
+                        have hUA := hfA; unfold GrpFlat at hUA
+                        clear hfL hU
+                        refine wp_join_group
+                          (fun (xs : Tup Val [f64]) mB =>
+                            ∃ outB, OutPres out0 outB ∧
+                              GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs
+                                outB R mB ∧
+                              f64IsFinite xs.1 = true ∧
+                              (∀ z, loSat (P.lo ⟨j.toNat, hjp⟩) z →
+                                hiSat (P.hi ⟨j.toNat, hjp⟩) z →
+                                P.xtVec θ ⟨j.toNat, hjp⟩ * z ≤
+                                  P.penCoord ⟨j.toNat, hjp⟩ z + f64ValRat xs.1))
+                          (fun _ ⟨cjB, ⟨⟩⟩ mB hCjB => ?_)
+                          (fun Jb hJb => ?_)
+                        · rcases hCjB with ⟨outB, hPresB, hfB, _, hcjB⟩
+                          clear hfA hUA
                           sym =>
                             fsteps_nogrp
-                            · fcall hAddHi; rename_i sumHi' hAdd
+                            fcall hAddHi; rename_i sumHi' hAdd
+                            fsteps_nogrp
+                            · tactic =>
+                                have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
+                                rw [hj1]; omega
+                            · tactic =>
+                                have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
+                                refine ⟨by rw [hj1]; omega, by rw [hj1]; omega,
+                                  outB, hPresB, hfB, ?_⟩
+                                rw [hj1]
+                                exact coord_sum_step hjGe hjp hSumInv hcjB hAdd
+                        · sym =>
+                            fsteps_nogrp
+                            fstep
+                            ftactic =>
+                              have hJfb : J () mA := by
+                                apply hJ () mA
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    refine iv_dot_grp_wp hDot rfl hPresA hfA hVal hjp hthetaL
+                                      fun ok2 out2 m2 hPres2 hf2 hok2 => ?_
+                                    have hU2 := hf2; unfold GrpFlat at hU2
+                                    clear hfA hUA
+                                    cases ok2
+                                    · sym => fsteps_nogrp; tactic => exact hPinf out2 m2 hPres2 hf2
+                                    obtain ⟨_, _, hloLe, hhiGe⟩ := hok2 rfl
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        refine coord_conj_grp_wp hCoord rfl hf2 hVal hjp
+                                          fun cj2 hcj2 => ?_
+                                        sym =>
+                                          fsteps_nogrp
+                                          · tactic =>
+                                              have hcj2F : f64IsFinite cj2 = true :=
+                                                (f64IsFinite_iff_expMask cj2).mpr (by assumption)
+                                              exact ⟨out2, hPres2, hf2, hcj2F,
+                                                fun z hlo hhi =>
+                                                  (hcj2 hcj2F).2.2 (P.xtVec θ ⟨j.toNat, hjp⟩)
+                                                    z hloLe hhiGe hlo hhi⟩
+                                          · tactic => exact hPinf out2 m2 hPres2 hf2
+                              clear hJ
+                              sym =>
+                                fsteps_nogrp
+                                tactic =>
+                                  have hcjFF : f64IsFinite cjF = true :=
+                                    (f64IsFinite_iff_expMask cjF).mpr (by assumption)
+                                  exact ⟨outA, hPresA, hfA, hcjFF, hcjA hcjFF⟩
+                      · -- Fast path entry jumping to `Jf`
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine iv_dot_and_norm_grp_wp hDotNorm rfl hPresL hfL hVal hjp hthetaL
+                              fun ok1 out1 m1 hPres1 hf1 hok1 => ?_
+                            have hU1 := hf1; unfold GrpFlat at hU1
+                            clear hfL hU
+                            cases ok1
+                            · sym =>
+                                fsteps_nogrp
+                                tactic =>
+                                  exact ⟨out1, hPres1, hf1,
+                                    fun h => by
+                                      change f64IsFinite ivPInfBits = true at h
+                                      rw [f64IsFinite_pinf] at h; cases h⟩
+                            obtain ⟨_, _, _, hS, hX⟩ := hok1 rfl
+                            sym =>
                               fsteps_nogrp
-                              · tactic =>
-                                  have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-                                  rw [hj1]; omega
-                              · tactic =>
-                                  have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-                                  have hcjF : f64IsFinite cj = true :=
-                                    (f64IsFinite_iff_expMask cj).mpr (by assumption)
-                                  have hcjBd := (hcj hcjF).2.2 (P.xtVec θ ⟨j.toNat, hjp⟩)
-                                  refine ⟨by rw [hj1]; omega, by rw [hj1]; omega,
-                                    out1, hPres1, hf1, ?_⟩
-                                  rw [hj1]
-                                  exact coord_sum_step hjGe hjp hSumInv
-                                    (fun z hlo hhi => hcjBd z hloLe hhiGe hlo hhi) hAdd
-                            · tactic => exact hPinf out1 m1 hPres1 hf1
+                              ftactic =>
+                                refine iv_norm_enclose_grp_wp hEncPair hjp rfl hPres1 hf1 hNormCtx
+                                  hS hX fun okE outE mE hPresE hfE hokE => ?_
+                                have hUE := hfE; unfold GrpFlat at hUE
+                                clear hf1 hU1
+                                cases okE
+                                · sym =>
+                                    fsteps_nogrp
+                                    tactic =>
+                                      exact ⟨outE, hPresE, hfE,
+                                        fun h => by
+                                          change f64IsFinite ivPInfBits = true at h
+                                          rw [f64IsFinite_pinf] at h; cases h⟩
+                                obtain ⟨_, _, hloLe, hhiGe⟩ := hokE rfl
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    refine coord_conj_grp_wp hCoord rfl hfE hVal hjp fun cj1 hcj1 => ?_
+                                    sym =>
+                                      fsteps_nogrp
+                                      tactic =>
+                                        exact ⟨outE, hPresE, hfE,
+                                          fun hF z hlo hhi =>
+                                            (hcj1 hF).2.2 (P.xtVec θ ⟨j.toNat, hjp⟩)
+                                              z hloLe hhiGe hlo hhi⟩
                   · tactic =>
                       have hjEq : j.toNat = g1.toNat := by omega
                       refine hQflat sumHi outL _ hPresL hfL fun hfS => ?_
@@ -1022,15 +1325,29 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                           clear hf0 hFlatUnf0
                           sym =>
                             fsteps_nogrp
-                            · ftactic =>
+                            · fstep; fsteps_nogrp
+                              ftactic =>
+                                have hJpinf : ∀ outP mP, OutPres out0 outP →
+                                    GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs
+                                      outP R mP → J () mP := fun outP mP hP hfP => by
+                                  apply hJ () mP; sym => (fsteps_nogrp; tactic => exact hPinf outP mP hP hfP)
+                                clear hJ
                                 have hjLt : j.toNat < g1.toNat := by assumption
                                 have hjp : j.toNat < P.p := by omega
-                                refine iv_dot_grp_wp hDot rfl hPresL hfL hVal hjp hthetaL
-                                  fun ok out1 m1 hPres1 hf1 hok => ?_
+                                refine iv_dot_and_norm_grp_wp hDotNorm rfl hPresL hfL hVal hjp
+                                  hthetaL fun ok0 out0' m0' hPres0' hf0' hok0 => ?_
+                                cases ok0
+                                · sym => fsteps_nogrp; tactic => exact hJpinf out0' m0' hPres0' hf0'
+                                obtain ⟨_, _, _, hS, hX⟩ := hok0 rfl
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic => {
+                                refine iv_norm_enclose_grp_wp hEncPair hjp rfl hPres0' hf0'
+                                  hNormCtx hS hX fun ok out1 m1 hPres1 hf1 hok => ?_
                                 have hU1 := hf1; unfold GrpFlat at hU1
                                 clear hfL hU
                                 cases ok
-                                · sym => fsteps_nogrp; tactic => exact hPinf out1 m1 hPres1 hf1
+                                · sym => fsteps_nogrp; tactic => exact hJpinf out1 m1 hPres1 hf1
                                 obtain ⟨_, _, hloLe, hhiGe⟩ := hok rfl
                                 sym =>
                                   fsteps_nogrp
@@ -1138,6 +1455,7 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                                   · have hprev := hmBd k hk1 (by omega)
                                                     have := hmHi'.2.1
                                                     dsimp only [θ] at hprev; grind
+                                  }
                             · -- Loop 2 exit (`j = g1`)
                               fsteps_nogrp
                               fcall hMulLo; rename_i twoGwLo hTwoGw
@@ -1225,18 +1543,34 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                   clear hf0 hFlatUnf0 hU3a
                                   sym =>
                                     fsteps_nogrp
-                                    · ftactic =>
+                                    · fstep; fsteps_nogrp
+                                      ftactic =>
+                                        have hJpinf : ∀ outP mP, OutPres out0 outP →
+                                            GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs
+                                              thetaWs outP R mP → J () mP := fun outP mP hP hfP => by
+                                          apply hJ () mP; sym => (fsteps_nogrp; tactic => exact hPinf outP mP hP hfP)
+                                        clear hJ
                                         have hjLt : j.toNat < g1.toNat := by assumption
                                         have hjp : j.toNat < P.p := by omega
-                                        refine iv_dot_grp_wp hDot rfl hPresL hfL hVal hjp hthetaL
-                                          fun ok out1 m1 hPres1 hf1 hok => ?_
+                                        refine iv_dot_and_norm_grp_wp hDotNorm rfl hPresL hfL
+                                          hVal hjp hthetaL fun ok0 out0' m0' hPres0' hf0' hok0 => ?_
+                                        cases ok0
+                                        · sym =>
+                                            fsteps_nogrp
+                                            tactic => exact hJpinf out0' m0' hPres0' hf0'
+                                        obtain ⟨_, _, _, hS, hX⟩ := hok0 rfl
+                                        sym =>
+                                          fsteps_nogrp
+                                          ftactic => {
+                                        refine iv_norm_enclose_grp_wp hEncPair hjp rfl hPres0'
+                                          hf0' hNormCtx hS hX fun ok out1 m1 hPres1 hf1 hok => ?_
                                         have hU1 := hf1; unfold GrpFlat at hU1
                                         simp only [hbetaNe, ↓reduceIte] at hU1
                                         clear hfL hU
                                         cases ok
                                         · sym =>
                                             fsteps_nogrp
-                                            tactic => exact hPinf out1 m1 hPres1 hf1
+                                            tactic => exact hJpinf out1 m1 hPres1 hf1
                                         obtain ⟨_, _, hloLe, hhiGe⟩ := hok rfl
                                         sym =>
                                           fsteps_nogrp
@@ -1325,6 +1659,7 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                                                   (rat_sub_bracket_hi hwHiGe hhiGe)
                                                                   hlo hhi) hAdd
                                                       · tactic => exact hPinf out1 m1 hPres1 hf1
+                                          }
                                     · -- Loop 3b exit (`j = g1`)
                                       fsteps_nogrp
                                       fcall hMulLo; rename_i twoGwLo hTwoGw
@@ -1406,15 +1741,29 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                         clear hf0 hFlatUnf0
                         sym =>
                           fsteps_nogrp
-                          · ftactic =>
+                          · fstep; fsteps_nogrp
+                            ftactic =>
+                              have hJpinf : ∀ outP mP, OutPres out0 outP →
+                                  GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs
+                                    outP R mP → J () mP := fun outP mP hP hfP => by
+                                apply hJ () mP; sym => (fsteps_nogrp; tactic => exact hPinf outP mP hP hfP)
+                              clear hJ
                               have hjLt : j.toNat < g1.toNat := by assumption
                               have hjp : j.toNat < P.p := by omega
-                              refine iv_dot_grp_wp hDot rfl hPresL hfL hVal hjp hthetaL
-                                fun ok out1 m1 hPres1 hf1 hok => ?_
+                              refine iv_dot_and_norm_grp_wp hDotNorm rfl hPresL hfL hVal hjp
+                                hthetaL fun ok0 out0' m0' hPres0' hf0' hok0 => ?_
+                              cases ok0
+                              · sym => fsteps_nogrp; tactic => exact hJpinf out0' m0' hPres0' hf0'
+                              obtain ⟨_, _, _, hS, hX⟩ := hok0 rfl
+                              sym =>
+                                fsteps_nogrp
+                                ftactic => {
+                              refine iv_norm_enclose_grp_wp hEncPair hjp rfl hPres0' hf0'
+                                hNormCtx hS hX fun ok out1 m1 hPres1 hf1 hok => ?_
                               have hU1 := hf1; unfold GrpFlat at hU1
                               clear hfL hU
                               cases ok
-                              · sym => fsteps_nogrp; tactic => exact hPinf out1 m1 hPres1 hf1
+                              · sym => fsteps_nogrp; tactic => exact hJpinf out1 m1 hPres1 hf1
                               obtain ⟨_, _, hloLe, hhiGe⟩ := hok rfl
                               sym =>
                                 fsteps_nogrp
@@ -1496,6 +1845,7 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                             dsimp only [θ] at hloLe hhiGe ⊢
                                             exact sq_sum_step hjGe hjp hSqInv
                                               ⟨h0Le, by grind, by grind⟩ hSqj hAdd
+                                }
                           · -- Loop 4 exit (`j = g1`)
                             fsteps_nogrp
                             fcall hSqrtHi; rename_i normHi hNorm
@@ -1574,18 +1924,33 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                 clear hfJ
                                 sym =>
                                   fsteps_nogrp
-                                  · ftactic =>
+                                  · fstep; fsteps_nogrp
+                                    ftactic =>
+                                      have hJpinf : ∀ outP mP, OutPres out0 outP →
+                                          GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs
+                                            thetaWs outP R mP → J () mP := fun outP mP hP hfP => by
+                                        apply hJ () mP; sym => (fsteps_nogrp; tactic => exact hPinf outP mP hP hfP)
+                                      clear hJ
                                       have hjLt : jF.toNat < g1.toNat := by assumption
                                       have hjp : jF.toNat < P.p := by omega
-                                      refine iv_dot_grp_wp hDot rfl hPresL hfL hVal hjp hthetaL
-                                        fun ok out1 m1 hPres1 hf1 hok => ?_
+                                      refine iv_dot_and_norm_grp_wp hDotNorm rfl hPresL hfL hVal
+                                        hjp hthetaL fun ok0 out0' m0' hPres0' hf0' hok0 => ?_
+                                      cases ok0
+                                      · sym =>
+                                          fsteps_nogrp; tactic => exact hJpinf out0' m0' hPres0' hf0'
+                                      obtain ⟨_, _, _, hS, hX⟩ := hok0 rfl
+                                      sym =>
+                                        fsteps_nogrp
+                                        ftactic => {
+                                      refine iv_norm_enclose_grp_wp hEncPair hjp rfl hPres0' hf0'
+                                        hNormCtx hS hX fun ok out1 m1 hPres1 hf1 hok => ?_
                                       have hU1 := hf1; unfold GrpFlat at hU1
                                       simp only [hbetaNe, ↓reduceIte] at hU1
                                       clear hfL hU
                                       cases ok
                                       · sym =>
                                           fsteps_nogrp
-                                          tactic => exact hPinf out1 m1 hPres1 hf1
+                                          tactic => exact hJpinf out1 m1 hPres1 hf1
                                       obtain ⟨_, _, hloLe, hhiGe⟩ := hok rfl
                                       sym =>
                                         fsteps_nogrp
@@ -1656,6 +2021,7 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                                             hlo hhi)
                                                         hAdd
                                                 · tactic => exact hPinf out1 m1 hPres1 hf1
+                                        }
                                   · tactic =>
                                       have hjEq : jF.toNat = g1.toNat := by omega
                                       refine hQflat h2Hi outL _ hPresL hfL fun hfH => ?_
@@ -1828,18 +2194,36 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                       clear hf0 hFlatUnf0 hU50
                                       sym =>
                                         fsteps_nogrp
-                                        · ftactic =>
+                                        · fstep; fsteps_nogrp
+                                          ftactic =>
+                                            have hJpinf : ∀ outP mP, OutPres out0 outP →
+                                                GrpFlat probPtr betaPtr thetaPtr outPtr ps pb
+                                                  betaWs thetaWs outP R mP → J () mP :=
+                                              fun outP mP hP hfP => by
+                                                apply hJ () mP; sym => (fsteps_nogrp; tactic => exact hPinf outP mP hP hfP)
+                                            clear hJ
                                             have hjLt : jS.toNat < g1.toNat := by assumption
                                             have hjp : jS.toNat < P.p := by omega
-                                            refine iv_dot_grp_wp hDot rfl hPresL hfL hVal hjp
-                                              hthetaL fun ok out1 m1 hPres1 hf1 _ => ?_
+                                            refine iv_dot_and_norm_grp_wp hDotNorm rfl hPresL hfL
+                                              hVal hjp hthetaL fun ok0 out0' m0' hPres0' hf0' hok0 => ?_
+                                            cases ok0
+                                            · sym =>
+                                                fsteps_nogrp
+                                                tactic => exact hJpinf out0' m0' hPres0' hf0'
+                                            obtain ⟨_, _, _, hS, hX⟩ := hok0 rfl
+                                            sym =>
+                                              fsteps_nogrp
+                                              ftactic => {
+                                            refine iv_norm_enclose_grp_wp hEncPair hjp rfl
+                                              hPres0' hf0' hNormCtx hS hX
+                                              fun ok out1 m1 hPres1 hf1 _ => ?_
                                             have hU1 := hf1; unfold GrpFlat at hU1
                                             simp only [hbetaNe, ↓reduceIte] at hU1
                                             clear hfL hU
                                             cases ok
                                             · sym =>
                                                 fsteps_nogrp
-                                                tactic => exact hPinf out1 m1 hPres1 hf1
+                                                tactic => exact hJpinf out1 m1 hPres1 hf1
                                             sym =>
                                               fsteps_nogrp
                                               fjoin_same
@@ -1857,6 +2241,7 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                                       (by unfold bwenMaxDim at hpM; omega)
                                                     exact ⟨by rw [hj1]; omega, out1, hPres1, hf1⟩
                                               · fsteps
+                                              }
                                         · -- Exit Loop 5b.1: `sm_norm = f64_sqrt_hi(sm_sq)`
                                           fcall hSqrtHi
                                           fsteps_nogrp
@@ -1914,12 +2299,30 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                                   clear hfL hU
                                                   sym =>
                                                     fsteps_nogrp
-                                                    · ftactic =>
+                                                    · fstep; fsteps_nogrp
+                                                      ftactic =>
+                                                        have hJpinf : ∀ outP mP, OutPres out0 outP →
+                                                            GrpFlat probPtr betaPtr thetaPtr outPtr
+                                                              ps pb betaWs thetaWs outP R mP →
+                                                            J () mP := fun outP mP hP hfP => by
+                                                          apply hJ () mP; sym => (fsteps_nogrp; tactic => exact hPinf outP mP hP hfP)
+                                                        clear hJ
                                                         have hjLt : jT.toNat < g1.toNat := by
                                                           assumption
                                                         have hjp : jT.toNat < P.p := by omega
-                                                        refine iv_dot_grp_wp hDot rfl hPres2 hf2
-                                                          hVal hjp hthetaL
+                                                        refine iv_dot_and_norm_grp_wp hDotNorm rfl
+                                                          hPres2 hf2 hVal hjp hthetaL
+                                                          fun ok0 out0' m0' hPres0' hf0' hok0 => ?_
+                                                        cases ok0
+                                                        · sym =>
+                                                            fsteps_nogrp
+                                                            tactic => exact hJpinf out0' m0' hPres0' hf0'
+                                                        obtain ⟨_, _, _, hS, hX⟩ := hok0 rfl
+                                                        sym =>
+                                                          fsteps_nogrp
+                                                          ftactic => {
+                                                        refine iv_norm_enclose_grp_wp hEncPair
+                                                          hjp rfl hPres0' hf0' hNormCtx hS hX
                                                           fun ok out3 m3 hPres3 hf3 hok => ?_
                                                         have hU3 := hf3; unfold GrpFlat at hU3
                                                         simp only [hbetaNe, ↓reduceIte] at hU3
@@ -1927,7 +2330,8 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                                         cases ok
                                                         · sym =>
                                                             fsteps_nogrp
-                                                            tactic => exact hPinf out3 m3 hPres3 hf3
+                                                            tactic =>
+                                                              exact hJpinf out3 m3 hPres3 hf3
                                                         obtain ⟨_, _, hloLe, hhiGe⟩ := hok rfl
                                                         sym =>
                                                           fsteps_nogrp
@@ -1977,6 +2381,7 @@ public theorem bwen_group_conj_hi_wp (Γ : Env)
                                                                             hwHiGe hhiGe)
                                                                           hlo hhi) hAddH
                                                           · fsteps
+                                                          }
                                                     · -- Exit Loop 5b.2 (`jT = g1`): `unorm_chk`
                                                       fcall hSqrtHi; rename_i unormChk hSqrt
                                                       fsteps_nogrp

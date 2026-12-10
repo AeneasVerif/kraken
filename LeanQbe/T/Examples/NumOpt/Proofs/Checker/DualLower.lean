@@ -86,6 +86,7 @@ public theorem bwen_dual_lower_wp (Γ : Env)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec)
     (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec)
     (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
     (hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec)
     (hGrpConj : Γ.Has "bwen_group_conj_hi" bwenGroupConjHiSpec) :
@@ -280,181 +281,197 @@ public theorem bwen_dual_lower_wp (Γ : Env)
                   rw [normSq_congr_dim hPn thetaWs] at httGe
                   sym =>
                     fsteps_nogrp
+                    fcall hSqrtHi; rename_i tauHi hTauHi
+                    fsteps_nogrp
                     fcall hMulHi; rename_i halfTt hHalfTt
                     fsteps_nogrp
                     fcall hSubLo; rename_i dualFitLo hDualFitLo
                     fsteps_nogrp
-                    · -- `dual_fit_lo` finite -> join block for `ng = bwen_eff_n_groups(prob)`
-                      fstep
-                      ftactic =>
-                        have hDualFitF : f64IsFinite dualFitLo = true :=
-                          (f64IsFinite_iff_expMask _).mpr (by assumption)
-                        obtain ⟨_, hHalfF, hDualFitLe⟩ := hDualFitLo hDualFitF
-                        obtain ⟨_, _, hHalfLe⟩ := hHalfTt hHalfF
-                        have hHalfEq : f64ValRat (4602678819172646912 : BitVec 64) = 1 / 2 :=
-                          f64ValRat_half
-                        rw [hHalfEq] at hHalfLe
-                        have hDualFitBd :
-                            f64ValRat dualFitLo ≤ dot P.y θ - (1 / 2) * normSq θ := by
-                          have h1 : (1 / 2 : Rat) * normSq θ ≤ (1 / 2) * f64ValRat hi2 :=
-                            Rat.mul_le_mul_of_nonneg_left httGe
-                              (rat_div_nonneg (by decide) (by decide))
-                          have h2 : f64ValRat lo1 ≤ dot P.y θ := hytLe
-                          grind
-                        have hJng : ∀ (ng : BitVec 64), ng.toNat = P.effNg → J (ng, ()) m2 := by
-                          intro ng hngEq
-                          apply hJ (ng, ()) m2
-                          -- Loop 2: sum `bwen_group_conj_hi` over `g < ng`
-                          refine wp_loop_inv (ts := [f64, i64])
-                            (fun (omHi, g, ()) ml => g.toNat ≤ P.effNg ∧
-                              f64IsFinite omHi = true ∧
-                              ∃ (outL : BwenCertOutStruct) (C : Fin P.effNg → Rat),
-                                outL.P_hi = out0.P_hi ∧ outL.gap_hi = out0.gap_hi ∧
-                                outL.rad_hi = out0.rad_hi ∧ outL.certified = out0.certified ∧
-                                outL.screenedCount = out0.screenedCount ∧
-                                (ProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
-                                  BwenCertOutMem outPtr outL ⋆ R) ml ∧
-                                (∀ k : Fin P.effNg, k.val < g.toNat →
-                                  P.BlockConjBound k (P.xtVec θ) (C k)) ∧
-                                finSum (fun k : Fin P.effNg =>
-                                  if k.val < g.toNat then C k else 0) ≤ f64ValRat omHi)
-                            (fun (_, g, ()) _ => P.effNg - g.toNat)
-                            (fun Jg hJg => ?_)
-                            (fun Jg (omHi, g, ()) ml hinvG ihG => ?_)
-                          · sym =>
-                              fsteps
-                              tactic =>
-                                refine ⟨Nat.zero_le _, f64IsFinite_zero, out2, fun _ => 0,
-                                  rfl, rfl, rfl, rfl, rfl, (hProbEq out2 m2).mpr hm2Exp,
-                                  fun _ h => by simp at h, ?_⟩
-                                rw [f64ValRat_zero',
-                                  finSum_congr (g := fun _ => (0 : Rat))
-                                    (fun _ => by split <;> rfl),
-                                  finSum_zero]
-                                exact Rat.le_refl
-                          · rcases hinvG with
-                              ⟨hgLe, homF, outL, C, hp, hgE, hr, hcert, hs, hml, hCb, hSum⟩
-                            have hmlExp := (hProbEq outL ml).mp hml
-                            clear hml
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hgLt : g.toNat < P.effNg := by
-                                    dsimp only [UnifiedProb.effNg] at hngEq ⊢; omega
-                                  refine head_wp_call
-                                    (vs := (probPtr, g, betaPtr, thetaPtr, outPtr, ())) rfl
-                                    (hGrpConj (probPtr, g, betaPtr, thetaPtr, outPtr, ()) ml _ X
-                                      ⟨ps, pb, P, betaWs, thetaWs, outL, R,
-                                        (hProbEq outL ml).mpr hmlExp, hVal,
-                                        hbetaL, hthetaL, hThetaFin, hgLt,
-                                        fun ogHi outL' ml' hOutEq hOg => ?_⟩)
-                                  rcases hOutEq with ⟨_, hp', hgE', hr', hc', hs', _, hml'⟩
-                                  have hml'Exp := (hProbEq outL' ml').mp hml'
-                                  clear hml'
-                                  sym =>
-                                    fsteps_nogrp
-                                    · fcall hAddHi; rename_i omHi' hAdd
-                                      fsteps_nogrp
-                                      · tactic =>
-                                          have hg1 := bv64_add1_toNat g
-                                            (by unfold bwenMaxDim at hEffNgLe; omega)
-                                          rw [hg1]; omega
-                                      · tactic =>
-                                          have hg1 := bv64_add1_toNat g
-                                            (by unfold bwenMaxDim at hEffNgLe; omega)
-                                          have hogF : f64IsFinite ogHi = true :=
-                                            (f64IsFinite_iff_expMask _).mpr (by assumption)
-                                          have homF' : f64IsFinite omHi' = true :=
-                                            (f64IsFinite_iff_expMask _).mpr (by assumption)
-                                          obtain ⟨_, _, hAddLe⟩ := hAdd homF'
-                                          have hOgB := hOg hogF
-                                          let C' : Fin P.effNg → Rat := fun k =>
-                                            if k.val = g.toNat then f64ValRat ogHi else C k
-                                          refine ⟨by rw [hg1]; omega, homF', outL', C',
-                                            hp'.trans hp, hgE'.trans hgE, hr'.trans hr,
-                                            hc'.trans hcert, hs'.trans hs,
-                                            (hProbEq outL' ml').mpr hml'Exp, ?_, ?_⟩
-                                          · intro k hk; rw [hg1] at hk
-                                            dsimp only [C']
-                                            by_cases hkg : k.val = g.toNat
-                                            · simp only [hkg, ↓reduceIte]
-                                              rw [show k = ⟨g.toNat, hgLt⟩ from Fin.ext hkg]
-                                              exact hOgB
-                                            · simp only [hkg, ↓reduceIte]
-                                              exact hCb k (by omega)
-                                          · have hstep : finSum (fun k : Fin P.effNg =>
-                                                if k.val < g.toNat + 1 then C' k else 0) =
-                                              finSum (fun k : Fin P.effNg =>
-                                                if k.val < g.toNat then C k else 0) +
-                                                f64ValRat ogHi := by
-                                              rw [← finSum_ite_eq ⟨g.toNat, hgLt⟩
-                                                  (f64ValRat ogHi), ← finSum_add]
-                                              refine finSum_congr fun k => ?_
-                                              dsimp only [C']
-                                              by_cases hkg : k = ⟨g.toNat, hgLt⟩
-                                              · subst hkg; simp; grind
-                                              · have hne : k.val ≠ g.toNat :=
-                                                  fun h => hkg (Fin.ext h)
-                                                by_cases hlt : k.val < g.toNat
-                                                · simp [hlt, show k.val < g.toNat + 1 by omega,
-                                                    hne, hkg]; grind
-                                                · simp [hlt, show ¬(k.val < g.toNat + 1) by omega,
-                                                    hkg]; grind
-                                            rw [hg1, hstep]; grind
-                                      · tactic =>
-                                          refine hRetErr outL' bwenErrDualNonfin ivNInfBits _
-                                            (hp'.trans hp) (hgE'.trans hgE) (hr'.trans hr)
-                                            (hc'.trans hcert) (hs'.trans hs) ?_
-                                          dsimp only [bwenErrDualNonfin, ivNInfBits]
-                                          framecalc
-                                    · tactic =>
-                                        refine hRetErr outL' bwenErrDualInfeas ivNInfBits _
-                                          (hp'.trans hp) (hgE'.trans hgE) (hr'.trans hr)
-                                          (hc'.trans hcert) (hs'.trans hs) ?_
-                                        dsimp only [bwenErrDualInfeas, ivNInfBits]
-                                        framecalc
-                              · -- Exit Loop 2 (`g = effNg`)
-                                fcall hSubLo; rename_i dLo hDlo
-                                fsteps_nogrp
-                                · tactic =>
-                                    have hDloF : f64IsFinite dLo = true :=
-                                      (f64IsFinite_iff_expMask _).mpr (by assumption)
-                                    obtain ⟨_, _, hSubLe⟩ := hDlo hDloF
-                                    have hgEq : g.toNat = P.effNg := by
-                                      dsimp only [UnifiedProb.effNg] at hngEq ⊢; omega
-                                    have hfull : finSum (fun k : Fin P.effNg =>
-                                        if k.val < g.toNat then C k else 0) = finSum C :=
-                                      finSum_congr fun k => by
-                                        simp [show k.val < g.toNat by omega]
-                                    rw [hfull] at hSum
-                                    refine hQ true (setDlo outL dLo) _
-                                      ⟨hp, hgE, hr, hcert, hs,
-                                        (hProbEq (setDlo outL dLo) _).mpr ?_⟩
-                                      fun _ => ⟨hDloF, hThetaFin, C,
-                                        by dsimp only [setDlo, θ] at hDualFitBd ⊢; grind,
-                                        fun k => hCb k (by omega)⟩
-                                    dsimp only [setDlo]
-                                    framecalc
-                                · tactic =>
-                                    refine hRetErr outL bwenErrDualNonfin ivNInfBits _
-                                      hp hgE hr hcert hs ?_
-                                    dsimp only [bwenErrDualNonfin, ivNInfBits]
-                                    framecalc
-                        clear hJ
+                    fstep
+                    ftactic =>
+                      have hJerr : J () m2 := by
+                        apply hJ () m2
                         sym =>
                           fsteps_nogrp
-                          · tactic =>
-                              have hP0 : P.ng = 0 := by
-                                rw [← hPng, show ps.nGroups = 0#64 by assumption]; rfl
-                              simp [hP0]
-                          · tactic =>
-                              have hne : ps.nGroups ≠ 0#64 := by assumption
-                              have hPne : P.ng ≠ 0 := fun h =>
-                                hne (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl))
-                              simp [beq_false_of_ne hPne, hPng]
-                    · tactic =>
-                        refine hRetErr out2 bwenErrDualNonfin ivNInfBits _ rfl rfl rfl rfl rfl ?_
-                        dsimp only [bwenErrDualNonfin, ivNInfBits]
-                        framecalc
+                          tactic =>
+                            refine hRetErr out2 bwenErrDualNonfin ivNInfBits _ rfl rfl rfl rfl rfl ?_
+                            dsimp only [bwenErrDualNonfin, ivNInfBits]
+                            framecalc
+                      clear hJ
+                      sym =>
+                        fsteps_nogrp
+                        -- both finite -> join block for `ng = bwen_eff_n_groups(prob)`
+                        fstep
+                        ftactic =>
+                          have hDualFitF : f64IsFinite dualFitLo = true :=
+                            (f64IsFinite_iff_expMask _).mpr (by assumption)
+                          have hTauF : f64IsFinite tauHi = true :=
+                            (f64IsFinite_iff_expMask _).mpr (by assumption)
+                          obtain ⟨_, _, hTauNN, hTauSq0⟩ := hTauHi hTauF
+                          have hTauSq : normSq θ ≤ ratSq (f64ValRat tauHi) :=
+                            Rat.le_trans httGe hTauSq0
+                          obtain ⟨_, hHalfF, hDualFitLe⟩ := hDualFitLo hDualFitF
+                          obtain ⟨_, _, hHalfLe⟩ := hHalfTt hHalfF
+                          have hHalfEq : f64ValRat (4602678819172646912 : BitVec 64) = 1 / 2 :=
+                            f64ValRat_half
+                          rw [hHalfEq] at hHalfLe
+                          have hDualFitBd :
+                              f64ValRat dualFitLo ≤ dot P.y θ - (1 / 2) * normSq θ := by
+                            have h1 : (1 / 2 : Rat) * normSq θ ≤ (1 / 2) * f64ValRat hi2 :=
+                              Rat.mul_le_mul_of_nonneg_left httGe
+                                (rat_div_nonneg (by decide) (by decide))
+                            have h2 : f64ValRat lo1 ≤ dot P.y θ := hytLe
+                            grind
+                          have hJng : ∀ (ng : BitVec 64), ng.toNat = P.effNg → J (ng, ()) m2 := by
+                            intro ng hngEq
+                            apply hJ (ng, ()) m2
+                            -- Loop 2: sum `bwen_group_conj_hi` over `g < ng`
+                            refine wp_loop_inv (ts := [f64, i64])
+                              (fun (omHi, g, ()) ml => g.toNat ≤ P.effNg ∧
+                                f64IsFinite omHi = true ∧
+                                ∃ (outL : BwenCertOutStruct) (C : Fin P.effNg → Rat),
+                                  outL.P_hi = out0.P_hi ∧ outL.gap_hi = out0.gap_hi ∧
+                                  outL.rad_hi = out0.rad_hi ∧ outL.certified = out0.certified ∧
+                                  outL.screenedCount = out0.screenedCount ∧
+                                  (ProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
+                                    BwenCertOutMem outPtr outL ⋆ R) ml ∧
+                                  (∀ k : Fin P.effNg, k.val < g.toNat →
+                                    P.BlockConjBound k (P.xtVec θ) (C k)) ∧
+                                  finSum (fun k : Fin P.effNg =>
+                                    if k.val < g.toNat then C k else 0) ≤ f64ValRat omHi)
+                              (fun (_, g, ()) _ => P.effNg - g.toNat)
+                              (fun Jg hJg => ?_)
+                              (fun Jg (omHi, g, ()) ml hinvG ihG => ?_)
+                            · sym =>
+                                fsteps
+                                tactic =>
+                                  refine ⟨Nat.zero_le _, f64IsFinite_zero, out2, fun _ => 0,
+                                    rfl, rfl, rfl, rfl, rfl, (hProbEq out2 m2).mpr hm2Exp,
+                                    fun _ h => by simp at h, ?_⟩
+                                  rw [f64ValRat_zero',
+                                    finSum_congr (g := fun _ => (0 : Rat))
+                                      (fun _ => by split <;> rfl),
+                                    finSum_zero]
+                                  exact Rat.le_refl
+                            · rcases hinvG with
+                                ⟨hgLe, homF, outL, C, hp, hgE, hr, hcert, hs, hml, hCb, hSum⟩
+                              have hmlExp := (hProbEq outL ml).mp hml
+                              clear hml
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    have hgLt : g.toNat < P.effNg := by
+                                      dsimp only [UnifiedProb.effNg] at hngEq ⊢; omega
+                                    refine head_wp_call
+                                      (vs := (probPtr, g, betaPtr, thetaPtr, outPtr, tauHi, ())) rfl
+                                      (hGrpConj (probPtr, g, betaPtr, thetaPtr, outPtr, tauHi, ()) ml _ X
+                                        ⟨ps, pb, P, betaWs, thetaWs, outL, R,
+                                          (hProbEq outL ml).mpr hmlExp, hVal,
+                                          hbetaL, hthetaL, hThetaFin, hTauF, hTauNN, hTauSq, hgLt,
+                                          fun ogHi outL' ml' hOutEq hOg => ?_⟩)
+                                    rcases hOutEq with ⟨_, hp', hgE', hr', hc', hs', _, hml'⟩
+                                    have hml'Exp := (hProbEq outL' ml').mp hml'
+                                    clear hml'
+                                    sym =>
+                                      fsteps_nogrp
+                                      · fcall hAddHi; rename_i omHi' hAdd
+                                        fsteps_nogrp
+                                        · tactic =>
+                                            have hg1 := bv64_add1_toNat g
+                                              (by unfold bwenMaxDim at hEffNgLe; omega)
+                                            rw [hg1]; omega
+                                        · tactic =>
+                                            have hg1 := bv64_add1_toNat g
+                                              (by unfold bwenMaxDim at hEffNgLe; omega)
+                                            have hogF : f64IsFinite ogHi = true :=
+                                              (f64IsFinite_iff_expMask _).mpr (by assumption)
+                                            have homF' : f64IsFinite omHi' = true :=
+                                              (f64IsFinite_iff_expMask _).mpr (by assumption)
+                                            obtain ⟨_, _, hAddLe⟩ := hAdd homF'
+                                            have hOgB := hOg hogF
+                                            let C' : Fin P.effNg → Rat := fun k =>
+                                              if k.val = g.toNat then f64ValRat ogHi else C k
+                                            refine ⟨by rw [hg1]; omega, homF', outL', C',
+                                              hp'.trans hp, hgE'.trans hgE, hr'.trans hr,
+                                              hc'.trans hcert, hs'.trans hs,
+                                              (hProbEq outL' ml').mpr hml'Exp, ?_, ?_⟩
+                                            · intro k hk; rw [hg1] at hk
+                                              dsimp only [C']
+                                              by_cases hkg : k.val = g.toNat
+                                              · simp only [hkg, ↓reduceIte]
+                                                rw [show k = ⟨g.toNat, hgLt⟩ from Fin.ext hkg]
+                                                exact hOgB
+                                              · simp only [hkg, ↓reduceIte]
+                                                exact hCb k (by omega)
+                                            · have hstep : finSum (fun k : Fin P.effNg =>
+                                                  if k.val < g.toNat + 1 then C' k else 0) =
+                                                finSum (fun k : Fin P.effNg =>
+                                                  if k.val < g.toNat then C k else 0) +
+                                                  f64ValRat ogHi := by
+                                                rw [← finSum_ite_eq ⟨g.toNat, hgLt⟩
+                                                    (f64ValRat ogHi), ← finSum_add]
+                                                refine finSum_congr fun k => ?_
+                                                dsimp only [C']
+                                                by_cases hkg : k = ⟨g.toNat, hgLt⟩
+                                                · subst hkg; simp; grind
+                                                · have hne : k.val ≠ g.toNat :=
+                                                    fun h => hkg (Fin.ext h)
+                                                  by_cases hlt : k.val < g.toNat
+                                                  · simp [hlt, show k.val < g.toNat + 1 by omega,
+                                                      hne, hkg]; grind
+                                                  · simp [hlt, show ¬(k.val < g.toNat + 1) by omega,
+                                                      hkg]; grind
+                                              rw [hg1, hstep]; grind
+                                        · tactic =>
+                                            refine hRetErr outL' bwenErrDualNonfin ivNInfBits _
+                                              (hp'.trans hp) (hgE'.trans hgE) (hr'.trans hr)
+                                              (hc'.trans hcert) (hs'.trans hs) ?_
+                                            dsimp only [bwenErrDualNonfin, ivNInfBits]
+                                            framecalc
+                                      · tactic =>
+                                          refine hRetErr outL' bwenErrDualInfeas ivNInfBits _
+                                            (hp'.trans hp) (hgE'.trans hgE) (hr'.trans hr)
+                                            (hc'.trans hcert) (hs'.trans hs) ?_
+                                          dsimp only [bwenErrDualInfeas, ivNInfBits]
+                                          framecalc
+                                · -- Exit Loop 2 (`g = effNg`)
+                                  fcall hSubLo; rename_i dLo hDlo
+                                  fsteps_nogrp
+                                  · tactic =>
+                                      have hDloF : f64IsFinite dLo = true :=
+                                        (f64IsFinite_iff_expMask _).mpr (by assumption)
+                                      obtain ⟨_, _, hSubLe⟩ := hDlo hDloF
+                                      have hgEq : g.toNat = P.effNg := by
+                                        dsimp only [UnifiedProb.effNg] at hngEq ⊢; omega
+                                      have hfull : finSum (fun k : Fin P.effNg =>
+                                          if k.val < g.toNat then C k else 0) = finSum C :=
+                                        finSum_congr fun k => by
+                                          simp [show k.val < g.toNat by omega]
+                                      rw [hfull] at hSum
+                                      refine hQ true (setDlo outL dLo) _
+                                        ⟨hp, hgE, hr, hcert, hs,
+                                          (hProbEq (setDlo outL dLo) _).mpr ?_⟩
+                                        fun _ => ⟨hDloF, hThetaFin, C,
+                                          by dsimp only [setDlo, θ] at hDualFitBd ⊢; grind,
+                                          fun k => hCb k (by omega)⟩
+                                      dsimp only [setDlo]
+                                      framecalc
+                                  · tactic =>
+                                      refine hRetErr outL bwenErrDualNonfin ivNInfBits _
+                                        hp hgE hr hcert hs ?_
+                                      dsimp only [bwenErrDualNonfin, ivNInfBits]
+                                      framecalc
+                          clear hJ
+                          sym =>
+                            fsteps_nogrp
+                            · tactic =>
+                                have hP0 : P.ng = 0 := by
+                                  rw [← hPng, show ps.nGroups = 0#64 by assumption]; rfl
+                                simp [hP0]
+                            · tactic =>
+                                have hne : ps.nGroups ≠ 0#64 := by assumption
+                                have hPne : P.ng ≠ 0 := fun h =>
+                                  hne (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl))
+                                simp [beq_false_of_ne hPne, hPng]
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Checker.DualLower

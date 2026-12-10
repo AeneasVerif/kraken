@@ -595,7 +595,7 @@ public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
                   ⟨xjWs, rCur, MemCcd betaCur rCur, hm1, hDotMem,
                     hxjWsL.trans hPn.symm, hrCurL.trans hPn.symm,
                     lt_2_58_of_le_maxDim (hPn.symm ▸ hPnMax),
-                    fun dotJ hdot => ?_⟩)
+                    fun dotJ hdot _ => ?_⟩)
               sym =>
                 fsteps_nogrp
                 ftactic =>

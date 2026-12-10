@@ -299,8 +299,54 @@ public theorem bwen_check_work_bytes_wp (Γ : Env) :
         congr 1; omega
       simpa [heq] using hQ
 
+/-- `bwen_finalize_gap` satisfies `bwenFinalizeGapSpec`. -/
+public theorem bwen_finalize_gap_wp (Γ : Env)
+    (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec) :
+    ∀ xs m Q X, bwenFinalizeGapSpec xs m Q X → Func.wp Γ bwen_finalize_gap_body xs m Q X := by
+  rintro ⟨pHi, tol, outPtr, ⟨⟩⟩ mem Q X ⟨out0, R, hm, hQ⟩
+  unfold Func.wp bwen_finalize_gap_body
+  have hmU : (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi, out0.tmp_lo,
+      out0.tmp_hi, out0.certified, out0.screenedCount, out0.errCode] ⋆ R) mem := hm
+  clear hm
+  sym =>
+    fsteps_nogrp
+    fcall hSubHi; rename_i gapHi hGap
+    fsteps_nogrp
+    fjoin0_same
+    · fsteps_nogrp
+      tactic =>
+        refine hQ false ⟨out0.D_lo, pHi, ivPInfBits, out0.rad_hi, out0.tmp_lo, out0.tmp_hi,
+          out0.certified, out0.screenedCount, bwenErrDualNonfin⟩ _ ?_ (fun h => nomatch h)
+        dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords, ivPInfBits, bwenErrDualNonfin]
+        framecalc
+    fsteps_nogrp
+    fcall hMulHi; rename_i twoGap _
+    fsteps_nogrp
+    fcall hSqrtHi; rename_i radHi _
+    fsteps_nogrp
+    · tactic =>
+        have hgapF : f64IsFinite gapHi = true :=
+          (f64IsFinite_iff_expMask gapHi).mpr (by assumption)
+        have hgapNN : 0 ≤ f64ValRat gapHi :=
+          (fcmpLeaf_ge_zero_iff hgapF).mp (by assumption)
+        obtain ⟨hPhiF, hDloF, hSubBd⟩ := hGap hgapF
+        refine hQ true ⟨out0.D_lo, pHi, gapHi, radHi, out0.tmp_lo, out0.tmp_hi,
+          1#64, out0.screenedCount, bwenErrOk⟩ _ ?_ fun _ =>
+          ⟨rfl, rfl, rfl, rfl, hgapF, hgapNN, hPhiF, hDloF, hSubBd, fun htolF =>
+            (fcmpLeaf_eq_rat_le hgapF htolF).mp (by assumption)⟩
+        dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords, bwenErrOk]
+        framecalc
+    · tactic =>
+        refine hQ false ⟨out0.D_lo, pHi, gapHi, radHi, out0.tmp_lo, out0.tmp_hi,
+          out0.certified, out0.screenedCount, bwenErrGapAboveTol⟩ _ ?_ (fun h => nomatch h)
+        dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords, bwenErrGapAboveTol]
+        framecalc
+
 #assert_std3 bwen_check_cert_validated_wp
 #assert_std3 bwen_check_cert_wp
 #assert_std3 bwen_check_work_bytes_wp
+#assert_std3 bwen_finalize_gap_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert
