@@ -3,7 +3,7 @@ module
 import Kraken.Tactics
 import Kraken.X64.Parser
 import Kraken.X64.Sep
-public import Kraken.X64.ProcSpec
+public import Kraken.X64.OmniSemantics
 public import Kraken.X64.Win64
 
 /-!
@@ -34,7 +34,7 @@ win64_spill:
   ret⸩
 
 /-- The procedure's 24-byte reservation: the aligned 16-byte slot and 8 bytes of padding. -/
-theorem reserve24_eq (r : BitVec 64) :
+private theorem reserve24_eq (r : BitVec 64) :
     Reserve 24 r = Owned 16 (r - 24) ⋆ Owned 8 (r - 8) := by
   rw [Reserve, show (24 : Nat) = 16 + 8 from rfl, Owned.split 16 8 _ (by omega)]
   congr 2 <;> bv_omega
@@ -42,11 +42,10 @@ theorem reserve24_eq (r : BitVec 64) :
 variable [WellFormedLayout prog]
 
 theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
-    prog.toExecutable.ProcSpec
-      (@Labels.label! prog.toExecutable.labels "win64_spill") ra
-      (fun t => Win64.Call 24 R ra t)
+    CallSpec prog "win64_spill" ra
+      (Win64.Call 24 R ra)
       (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0)) := by
-  rw [Labels.label!_of_label? (label?_eq_some_addrOf (p := prog) (k := 0) rfl)]
+  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   rintro t ⟨hal, hdf, hmem⟩
   rw [reserve24_eq, sep_assoc, sep_comm_l (Shadow _) (Owned 16 _),
     sep_comm_l (RetCell _ _) (Owned 16 _)] at hmem
@@ -70,7 +69,7 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   refine @Effects.All_storeAvx _ _ _ _ _ _ _ _
     (fun _ => haligned)
     (show Mem.loadInt t.dmem (t.regs.rsp.toBitVec - 24) 16 = _ from hslot) ?_
-  simp only [Effects.All]
+  simp only [Kraken.Effects.All]
   sym =>
   kstep 1
   tactic =>
@@ -83,7 +82,7 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
     (fun _ => haligned)
     (show Mem.loadInt (Mem.storeInt t.dmem (t.regs.rsp.toBitVec - 24) 16
       (t.zmms.get (AvxReg.xmm .mm0)).toInt) (t.regs.rsp.toBitVec - 24) 16 = _ from hval) ?_
-  simp only [Effects.All, MachineData.setAvxLegacyReg]
+  simp only [Kraken.Effects.All, MachineData.setAvxLegacyReg]
   rw [show BitVec.ofInt AvxWidth.W128.bits
       (Int.ofBytes (Int.toBytes 16 (t.zmms.get (AvxReg.xmm .mm0)).toInt))
     = t.zmms.get (AvxReg.xmm .mm0) from BitVec.ofInt_ofBytes_toBytes 128 16 rfl _]

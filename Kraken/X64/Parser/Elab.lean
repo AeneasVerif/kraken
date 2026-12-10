@@ -71,6 +71,11 @@ def setOperandWidth (w : Expr) : X64ElabM Unit := do
 def mkAppWidth (f : Expr) (args : Array Expr := #[]) : X64ElabM Expr :=
   return mkAppN (f.app <| ← getOperandWidth) args
 
+/-- The constructor `c` of an operation whose operands are 128 bits wide. -/
+def mkXmmOp (c : Name) : X64ElabM Expr := do
+  setOperandWidth (toExpr AvxWidth.W128)
+  return mkConst c
+
 /-- Run `body` with its own operation width, initially `w?`, and return the width it determined. -/
 private def withOperandWidth {α : Type} (w? : Option Width) (body : X64ElabM α) : X64ElabM (α × Expr) := do
   let saved ← getOperandWidth
@@ -83,6 +88,12 @@ private def withOperandWidth {α : Type} (w? : Option Width) (body : X64ElabM α
     pure (res, ← instantiateMVars w)
   finally
     modify ({ · with operandWidth := saved })
+
+/-- Run `body` at the AVX operation width `w`, for the one operand of a mixed-width instruction. -/
+private def withAvxOperandWidth {α : Type} (w : AvxWidth) (body : X64ElabM α) : X64ElabM α := do
+  let saved ← getOperandWidth
+  modify ({ · with operandWidth := toExpr w })
+  try body finally modify ({ · with operandWidth := saved })
 
 /-- Run `body` with its own operation width, initially `w?`, and return the width it determined. -/
 private def withOperandWidth' {α : Type} (w? : Option Width) (body : X64ElabM α) : X64ElabM (α × Expr) := do
@@ -162,18 +173,18 @@ def elabConstExpr (stx : TSyntax `x64_const) : TermElabM Expr := withRef stx do
   | `(x64_const| ❰ $t ❱) => elabAntiquot t (mkConst ``ConstExpr)
   | `(x64_const| +$n:num)
   | `(x64_const| $n:num) =>
-    let i ← Int64.ofNatNoOverflow n.getNat
+    let i ← Int64.ofNatNoOverflow (getAsmNat n)
     pure (toExpr (ConstExpr.int64 i))
   | `(x64_const| -$n:num) =>
-    let i ← Int64.ofIntNoOverflow (-(Int.ofNat n.getNat))
+    let i ← Int64.ofIntNoOverflow (-(Int.ofNat (getAsmNat n)))
     pure (toExpr (ConstExpr.int64 i))
   | `(x64_const| $id:x64_ident + $n:num) =>
     let s ← elabConstExprIdent id
-    let i ← withRef n <| Int64.ofNatNoOverflow n.getNat
+    let i ← withRef n <| Int64.ofNatNoOverflow (getAsmNat n)
     pure (mkApp2 (mkConst ``ConstExpr.add) s (toExpr (ConstExpr.int64 i)))
   | `(x64_const| $id:x64_ident - $n:num) =>
     let s ← elabConstExprIdent id
-    let i ← withRef n <| Int64.ofNatNoOverflow n.getNat
+    let i ← withRef n <| Int64.ofNatNoOverflow (getAsmNat n)
     pure (mkApp2 (mkConst ``ConstExpr.sub) s (toExpr (ConstExpr.int64 i)))
   | `(x64_const| $a:x64_ident - $b:x64_ident) =>
     pure (mkApp2 (mkConst ``ConstExpr.sub) (← elabConstExprIdent a) (← elabConstExprIdent b))
@@ -341,7 +352,7 @@ def elabRegOrRip (stx : TSyntax `x64_reg_or_rip) : X64ElabM Expr := withRef stx 
 
 /-- Evaluate a numeric memory index scale (`1`, `2`, `4`, or `8`) into its corresponding `Width`. -/
 def evalScale (stx : TSyntax `num) : X64ElabM Width := withRef stx do
-  match stx.getNat with
+  match getAsmNat stx with
   | 1 => pure .W8
   | 2 => pure .W16
   | 4 => pure .W32
@@ -411,11 +422,11 @@ def elabOperand (stx : TSyntax `x64_operand) : X64ElabM Expr := withRef stx do
   -- `$sym ± n` / `$sym - b`: the left operand is the `$sym` antiquotation node (see the grammar).
   | `(x64_operand| $sym:x64_operand + $n:num) =>
     let s ← getAntiquotSym sym.raw
-    let i ← withRef n <| Int64.ofNatNoOverflow n.getNat
+    let i ← withRef n <| Int64.ofNatNoOverflow (getAsmNat n)
     imm (toExpr (ConstExpr.add (.label s) (.int64 i)))
   | `(x64_operand| $sym:x64_operand - $n:num) =>
     let s ← getAntiquotSym sym.raw
-    let i ← withRef n <| Int64.ofNatNoOverflow n.getNat
+    let i ← withRef n <| Int64.ofNatNoOverflow (getAsmNat n)
     imm (toExpr (ConstExpr.sub (.label s) (.int64 i)))
   | `(x64_operand| $sym:x64_operand - $b:x64_ident) =>
     let s := toExpr (ConstExpr.label (← getAntiquotSym sym.raw))
@@ -577,6 +588,8 @@ def elabRmRegOp : String → TermElabM Expr
 /-- The `Operation` constructor for the stem of an `x64_unary_op`. -/
 def elabUnaryOp : String → TermElabM Expr
   | "mul" => pure (mkConst ``Operation.mul)
+  | "div" => pure (mkConst ``Operation.div)
+  | "idiv" => pure (mkConst ``Operation.idiv)
   | "neg" => pure (mkConst ``Operation.neg)
   | "dec" => pure (mkConst ``Operation.dec)
   | "inc" => pure (mkConst ``Operation.inc)
@@ -590,14 +603,14 @@ def elabExtMovOp : String → TermElabM Expr
   | stem   => throwError "invalid extending move mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor of an `x64_avx_op`. -/
-def elabAvxOp (stx : TSyntax `x64_avx_op) : TermElabM Expr := withRef stx do
+def elabAvxOp (stx : TSyntax `x64_avx_op) : X64ElabM Expr := withRef stx do
   match stx with
   | `(x64_avx_op| movdqu)      => pure (mkConst ``AvxOperation.movdqu)
   | `(x64_avx_op| movdqa)      => pure (mkConst ``AvxOperation.movdqa)
   | `(x64_avx_op| paddd)       => pure (mkConst ``AvxOperation.paddd)
   | `(x64_avx_op| pshufb)      => pure (mkConst ``AvxOperation.pshufb)
-  | `(x64_avx_op| sha256msg1)  => pure (mkConst ``AvxOperation.sha256msg1)
-  | `(x64_avx_op| sha256msg2)  => pure (mkConst ``AvxOperation.sha256msg2)
+  | `(x64_avx_op| sha256msg1)  => mkXmmOp ``AvxOperation.sha256msg1
+  | `(x64_avx_op| sha256msg2)  => mkXmmOp ``AvxOperation.sha256msg2
   | _ =>
     let (stem, sfx) ← splitSuffixed stx
     match stem, sfx with
@@ -631,6 +644,39 @@ def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx
   | `(x64_avx_imm_op| vpsrld)  => pure (mkConst ``AvxOperation.vpsrld)
   | _                          => throwError "invalid AVX immediate mnemonic"
 
+/-- The `AvxOperation` constructor of an `x64_avx3_op`. -/
+def elabAvx3Op (stx : TSyntax `x64_avx3_op) : TermElabM Expr := withRef stx do
+  match stx with
+  | `(x64_avx3_op| vpaddd)   => pure (mkConst ``AvxOperation.vpaddd)
+  | `(x64_avx3_op| vpshufb)  => pure (mkConst ``AvxOperation.vpshufb)
+  | `(x64_avx3_op| vpermi2q) => pure (mkConst ``AvxOperation.vpermi2q)
+  | `(x64_avx3_op| vpermi2d) => pure (mkConst ``AvxOperation.vpermi2d)
+  | _                        => throwError "invalid AVX 3-operand mnemonic"
+
+/-- The `AvxOperation` constructor of an `x64_avx3_imm_op`. -/
+def elabAvx3ImmOp (stx : TSyntax `x64_avx3_imm_op) : TermElabM Expr := withRef stx do
+  match stx with
+  | `(x64_avx3_imm_op| vpternlogd) => pure (mkConst ``AvxOperation.vpternlogd)
+  | `(x64_avx3_imm_op| vshufps)    => pure (mkConst ``AvxOperation.vshufps)
+  | _                              => throwError "invalid AVX 3-operand immediate mnemonic"
+
+/-- Elaborate the destination and the two sources of a 3-operand `AvxOperation` into its arguments
+    `#[dst, src1, src2]`. In a mixed-width instruction the second source has width `src2Width?`. -/
+def elabAvx3Operands (src2 src1 dst : TSyntax `x64_avx_operand)
+    (src2Width? : Option AvxWidth := none) : X64ElabM (Array Expr) := do
+  let src2 ← match src2Width? with
+    | some w => withAvxOperandWidth w (elabAvxRegOrMem src2)
+    | none => elabAvxRegOrMem src2
+  let src1 ← elabAvxRegOrMem src1
+  let dst ← elabAvxRegOrMem dst
+  return #[dst, src1, src2]
+
+/-- Apply `mk`, the constructor of a 3-operand `AvxOperation` taking an immediate, to its operands. -/
+def mkAvx3ImmOp (mk : Expr) (imm : TSyntax `x64_imm) (src2 src1 dst : TSyntax `x64_avx_operand)
+    (src2Width? : Option AvxWidth := none) : X64ElabM Expr := do
+  let imm ← elabImm imm
+  mkAppWidth mk ((← elabAvx3Operands src2 src1 dst src2Width?).push imm)
+
 /-- The scalar transfer width of `vmovd` (`.W32`) or `vmovq` (`.W64`). -/
 def evalVmovGpWidth (stx : TSyntax `x64_vmov_gp_op) : TermElabM Width := withRef stx do
   match stx with
@@ -655,6 +701,14 @@ def elabShdOp : String → TermElabM Expr
   | "shrd" => pure (mkConst ``Operation.shrd)
   | stem   => throwError "invalid double-precision shift mnemonic '{stem}'"
 
+def evalPrefetchOp (stx : TSyntax `x64_prefetch_op) : TermElabM PrefetchLevel := withRef stx do
+  match stx with
+  | `(x64_prefetch_op| prefetcht0)  => pure .t0
+  | `(x64_prefetch_op| prefetcht1)  => pure .t1
+  | `(x64_prefetch_op| prefetcht2)  => pure .t2
+  | `(x64_prefetch_op| prefetchnta) => pure .nta
+  | _                               => throwError "invalid prefetch mnemonic"
+
 -- ============================================================================
 -- Instruction Elaboration
 -- ============================================================================
@@ -665,7 +719,7 @@ def elabShdOp : String → TermElabM Expr
 def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_instr| .align $align:num $[, $pad?:num]?) =>
-    mkClosedInstr (.nopalign align.getNat (pad?.map (·.getNat)))
+    mkClosedInstr (.nopalign (getAsmNat align) (pad?.map getAsmNat))
   | `(x64_instr| $op:x64_bin_op $src:x64_operand, $dst:x64_operand) =>
     let (stem, width?) ← splitWidthSuffixed op
     mkRegularInstr (width? := width?) do
@@ -765,22 +819,22 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       mkAppWidth mk #[dst, src]
   | `(x64_instr| sha256rnds2 $src:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
+      let mk ← mkXmmOp ``AvxOperation.sha256rnds2
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.sha256rnds2) #[dst, src]
+      mkAppWidth mk #[dst, src]
   | `(x64_instr| sha256rnds2 $r0:x64_avx_reg, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     unless (← evalAvxReg r0) == ⟨.W128, .xmm .mm0⟩ do
       throwErrorAt r0 "the implicit operand of sha256rnds2 is %xmm0"
     mkAvxInstr do
+      let mk ← mkXmmOp ``AvxOperation.sha256rnds2
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.sha256rnds2) #[dst, src]
-  | `(x64_instr| vpaddd $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+      mkAppWidth mk #[dst, src]
+  | `(x64_instr| $op:x64_avx3_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
-      let src2 ← elabAvxRegOrMem src2
-      let src1 ← elabAvxRegOrMem src1
-      let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.vpaddd) #[dst, src1, src2]
+      let mk ← elabAvx3Op op
+      mkAppWidth mk (← elabAvx3Operands src2 src1 dst)
   | `(x64_instr| $op:x64_avx_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       let mk ← elabAvxImmOp op
@@ -788,13 +842,12 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[dst, src, imm]
-  | `(x64_instr| vpternlogd $imm:x64_imm, $src3:x64_avx_operand, $src2:x64_avx_operand, $dst:x64_avx_operand) =>
+  | `(x64_instr| vinserti64x4 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W512) do
+      mkAvx3ImmOp (mkConst ``AvxOperation.vinserti64x4) imm src2 src1 dst (src2Width? := some .W256)
+  | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
-      let imm ← elabImm imm
-      let src3 ← elabAvxRegOrMem src3
-      let src2 ← elabAvxRegOrMem src2
-      let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.vpternlogd) #[dst, src2, src3, imm]
+      mkAvx3ImmOp (← elabAvx3ImmOp op) imm src2 src1 dst
   | `(x64_instr| $op:x64_vmov_gp_op $src:x64_avx_reg, $dst:x64_avx_reg) =>
     let n ← evalVmovGpWidth op
     if n != .W64 then throwErrorAt op "vmovd takes no two xmm operands"
@@ -907,7 +960,15 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       mkAppWidth mk #[target]
   | `(x64_instr| nop) =>
     mkClosedInstr (.nop 1)
-  | `(x64_instr| nop $sz:num) => mkClosedInstr (.nop sz.getNat)
+  | `(x64_instr| nop $sz:num) => mkClosedInstr (.nop (getAsmNat sz))
+  | `(x64_instr| $op:x64_prefetch_op $m:x64_mem) =>
+    let hint ← evalPrefetchOp op
+    mkRegularInstr (width? := some .W64) do
+      let src ← elabMem m
+      mkAppWidth (mkConst ``Operation.prefetch) #[toExpr hint, src]
+  | `(x64_instr| jrcxz $lbl:x64_ident) => elabJrcxz .W64 lbl
+  | `(x64_instr| jecxz $lbl:x64_ident) => elabJrcxz .W32 lbl
+  | `(x64_instr| jcxz $lbl:x64_ident) => elabJrcxz .W16 lbl
   | `(x64_instr| $op:x64_jcc_op $lbl:x64_ident) =>
     mkRegularInstr (width? := some .W64) do
       let mk := mkConst ``Operation.jcc
@@ -916,6 +977,12 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       mkAppWidth mk #[toExpr cc, target]
   | _ => throwError "invalid instruction syntax"
 where
+  /-- `jrcxz`/`jecxz`/`jcxz` fix the address width from the mnemonic and use a 64-bit operation
+      width. -/
+  elabJrcxz (aw : Width) (lbl : TSyntax `x64_ident) : TermElabM Expr := do
+    let target ← elabIdent lbl
+    pure (mkApp3 (mkConst ``Instr.regular) (toExpr aw) (toExpr Width.W64)
+      (mkApp2 (mkConst ``Operation.jrcxz) (toExpr Width.W64) target))
   /-- A string move or store at the address width `aw`, its width named by its suffix. -/
   elabStringInstr (op : TSyntax `x64_string_op) (rep : Bool) (aw : Width) : TermElabM Expr := do
     let (stem, some w) ← splitWidthSuffixed op | throwErrorAt op "missing width suffix"

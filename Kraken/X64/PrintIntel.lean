@@ -125,6 +125,9 @@ instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => ToString.toString v
 
+instance : ToString PrefetchLevel where toString
+  | .t0 => "t0" | .t1 => "t1" | .t2 => "t2" | .nta => "nta"
+
 /-- The width letter Intel syntax gives a string instruction. -/
 def stringSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
 
@@ -162,6 +165,8 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .imul none src1 src2 => s!"imul {src1.toStr addr_w}, {src2.toStr addr_w}"
   | .imul (some dst) src1 src2 => s!"imul {dst.toStr addr_w}, {src1.toStr addr_w}, {src2.toStr addr_w}"
   | .imul1 src => s!"imul {src.toStr addr_w}"
+  | .div src => s!"div {src.toStr addr_w}"
+  | .idiv src => s!"idiv {src.toStr addr_w}"
   | .test a b => s!"test {a.toStr addr_w}, {b.toStr addr_w}"
   | .and dst src => s!"and {dst.toStr addr_w}, {src.toStr addr_w}"
   | .not dst => s!"not {dst.toStr addr_w}"
@@ -190,12 +195,14 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .cld => "cld"
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
+  | .jrcxz l => match addr_w with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
   | .jmp tgt => s!"jmp {tgt.toStr addr_w}"
   | .call tgt => s!"call {tgt.toStr addr_w}"
   | .ret => "ret"
   | .nop n => s!".nops {n}"
   | .nopalign a none => s!".align {a}"
   | .nopalign a (some p) => s!".align {a}, {p}"
+  | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 /-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
@@ -230,6 +237,12 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vprord dst src imm => s!"vprord {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .vpsrld dst src imm => s!"vpsrld {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm}"
+  | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+  | .vpermi2q dst a b => s!"vpermi2q {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpermi2d dst a b => s!"vpermi2d {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vinserti64x4 dst a b imm =>
+    s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where

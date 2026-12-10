@@ -1,5 +1,9 @@
 module
 
+import Kraken.Attribute
+public import Kraken.Effects
+public import Kraken.Layout
+
 public section
 
 /-
@@ -63,3 +67,69 @@ theorem tailrec_loop {State : Type} {Ghost : Sort _}
     rintro mid_s (⟨hQ⟩ | ⟨g', hP', hlt, hQ'⟩)
     · exact .done mid_s (hpost mid_s hQ)
     · exact ih g' hlt hP' (fun t h => hpost t (hQ' t h))
+
+namespace Kraken
+
+@[expose, kstep] def Effects.All {Data : Type} (post : MachineState Data → Prop) :
+    Effects Data → Prop
+  | .done a => post a
+  | .unimplemented _ => False
+  | .gp_unaligned .. => False
+  | .divide_error => False
+  | .unaligned_sp .. => False
+  | .nonmem_load .. => False
+  | .nonmem_store .. => False
+  | @Effects.undefined _ α _ cont => ∀ v : α, (cont v).All post
+  | .require_read_access _ cont => (cont ()).All post
+  | .require_write_access _ cont => (cont ()).All post
+  | .require_exec_access _ cont => (cont ()).All post
+
+@[ksimp] theorem Effects.All_require_read_access {Data : Type} (addr : BitVec 64) (bytes : UInt64)
+    (ok : Unit → Effects Data) (post : MachineState Data → Prop) :
+    (require_access .require_read_access addr bytes ok).All post = (ok ()).All post := by
+  dsimp only [require_access]
+  split <;> rfl
+
+@[ksimp] theorem Effects.All_require_write_access {Data : Type} (addr : BitVec 64) (bytes : UInt64)
+    (ok : Unit → Effects Data) (post : MachineState Data → Prop) :
+    (require_access .require_write_access addr bytes ok).All post = (ok ()).All post := by
+  dsimp only [require_access]
+  split <;> rfl
+
+end Kraken
+
+@[expose] def Kraken.FragmentSpec {Instr Const Data : Type}
+    (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
+      @Post (Kraken.MachineState Data) → Prop)
+    (p : Kraken.Program Instr Const) [layout : Kraken.WellFormedLayout p]
+    (Pre : Data → Prop) (Post : Data → Data → Prop) : Prop :=
+  ∀ s : Data, Pre s →
+    Eventually (step p.toExecutable)
+      (fun st => st.pc = p.toExecutable.addrOf p.length ∧ Post s st.data)
+      ⟨s, layout.start⟩
+
+@[expose] def Kraken.CallSpec {Instr Const Data : Type}
+    (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
+      @Post (Kraken.MachineState Data) → Prop)
+    (p : Kraken.Program Instr Const) [Kraken.WellFormedLayout p]
+    (entry : Kraken.Label) (ra : Int64)
+    (Pre : Data → Prop) (Post : Data → Data → Prop)
+    (h : entry ∈ p.labels := by decide) : Prop :=
+  ∀ s : Data, Pre s →
+    Eventually (step p.toExecutable)
+      (fun st => st.pc = ra ∧ Post s st.data)
+      ⟨s, (p.toExecutable.labels.label? entry).get (Kraken.label?_isSome_of_mem h)⟩
+
+theorem Kraken.CallSpec.eq_of_findIdx? {Instr Const Data : Type}
+    {step : Kraken.Executable Instr Const → Kraken.MachineState Data →
+      @Post (Kraken.MachineState Data) → Prop}
+    {p : Kraken.Program Instr Const} [Kraken.WellFormedLayout p] {entry : Kraken.Label} {k : Nat}
+    (hk : p.findIdx? (·.isLabel entry) = some k) {ra : Int64}
+    {Pre : Data → Prop} {Post : Data → Data → Prop}
+    {h : entry ∈ p.labels} :
+    Kraken.CallSpec step p entry ra Pre Post h =
+      ∀ s : Data, Pre s →
+        Eventually (step p.toExecutable)
+          (fun st => st.pc = ra ∧ Post s st.data)
+          ⟨s, p.toExecutable.addrOf k⟩ := by
+  simp [Kraken.CallSpec, Kraken.label?_eq_some_addrOf hk]

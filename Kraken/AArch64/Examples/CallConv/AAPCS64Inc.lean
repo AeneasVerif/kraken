@@ -3,7 +3,7 @@ module
 import Kraken.Tactics
 import Kraken.AArch64.Parser
 import Kraken.AArch64.Sep
-public import Kraken.AArch64.ProcSpec
+public import Kraken.AArch64.OmniSemantics
 public import Kraken.AArch64.AAPCS64
 
 /-!
@@ -37,25 +37,18 @@ aapcs64_caller:
 
 variable [WellFormedLayout prog]
 
-/-- The address of label `l` in `prog`. -/
-abbrev lbl (l : String) : Int64 := @Labels.label! prog.toExecutable.labels l
-
-private theorem lbl_inc : lbl "aapcs64_inc" = prog.toExecutable.addrOf 0 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
-private theorem lbl_caller : lbl "aapcs64_caller" = prog.toExecutable.addrOf 3 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
 /-- The specification of an increment procedure at `entry` that needs `d` bytes of stack. -/
-abbrev IncSpec (d : Nat) (entry : Int64) : Prop :=
+abbrev IncSpec (d : Nat) (entry : Label)
+    (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    prog.toExecutable.ProcSpec entry ra
+    CallSpec prog entry ra
       (fun t => AAPCS64.Call d R ra t ∧ ArgU64 t n)
-      (fun t s => AAPCS64.Ret d R ra t s ∧ RetU64 s (n + 1))
+      (fun t s => AAPCS64.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
-theorem inc_spec : IncSpec 0 (lbl "aapcs64_inc") := by
-  rw [lbl_inc]
-  rintro n R ra t ⟨⟨-, hlr, hmem⟩, harg⟩
+theorem inc_spec : IncSpec 0 "aapcs64_inc" := by
+  intro n R ra
+  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
+  rintro t ⟨⟨-, hlr, hmem⟩, harg⟩
   sym => kstep; tactic =>
   refine Eventually.done _ ⟨?_, ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     hmem⟩, ?_⟩
@@ -71,11 +64,12 @@ private theorem reserve16_eq (r : BitVec 64) :
   congr 2 <;> bv_omega
 
 /-- The caller needs 16 bytes of stack to save and restore `x29` and `x30`. -/
-theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
-    IncSpec 16 (lbl "aapcs64_caller") := by
-  rw [lbl_inc] at hinc
-  rw [lbl_caller]
-  rintro n R ra t ⟨⟨hal, hlr, hmem⟩, harg⟩
+theorem caller_spec (hinc : IncSpec 0 "aapcs64_inc") :
+    IncSpec 16 "aapcs64_caller" := by
+  intro n R ra
+  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
+  replace hinc := fun n R ra => (Kraken.CallSpec.eq_of_findIdx? rfl).mp (hinc n R ra)
+  rintro t ⟨⟨hal, hlr, hmem⟩, harg⟩
   rw [reserve16_eq, sep_assoc] at hmem
   obtain ⟨bs1, hbs1, hmem⟩ := Owned.elim hmem
   rw [sep_comm_l] at hmem
@@ -101,9 +95,11 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
   simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, hsp_align,
     Bool.false_eq_true, ↓reduceIte, hsp_addr]
   rw [store_sep _ (t.regs.SP.toBitVec - 16) .W64 _ _ bs1 _ (by exact hmem) hbs1]
-  dsimp only [Effects.All, MemWidth.bytes]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [MemWidth.bytes]
   rw [hsp_addr2, store_sep _ (t.regs.SP.toBitVec - 8) .W64 _ _ bs2 _ (by exact hmem1') hbs2]
-  dsimp only [Effects.All, MemWidth.bytes]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [MemWidth.bytes]
   sym =>
   kstep 1
   tactic =>
@@ -141,9 +137,10 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
   simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, hsp'_align,
     Bool.false_eq_true, ↓reduceIte]
   rw [load_sep _ s'.regs.SP.toBitVec .W64 _ _ _ (by exact hm_x29) (Int.toBytes_length _ _)]
-  dsimp only [Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
   rw [load_sep _ (s'.regs.SP.toBitVec + 8#64) .W64 _ _ _ (by exact hm_x30) (Int.toBytes_length _ _)]
-  dsimp only [MachineData.setRegOrZr, Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
+  dsimp only [MachineData.setRegOrZr]
   sym =>
   kstep 1
   tactic =>

@@ -19,6 +19,7 @@ def danglingProgram : Program := ⸨prog| jmp elsewhere ⸩
 
 -- `usedLabels` collects the labels a program refers to, not the ones it defines.
 example : jumpProgram.usedLabels = ["done"] := rfl
+example : Program.usedLabels ⸨prog| prefetchnta tbl(%rip) ⸩ = ["tbl"] := rfl
 
 -- A program that jumps to a label it does not define has an unbound label.
 example : ¬ danglingProgram.usedLabels ⊆ Kraken.Program.labels danglingProgram := by decide

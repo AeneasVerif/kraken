@@ -286,6 +286,21 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| add x0, x1, #0b1010 ⸩
 
+-- Test: a leading 0 marks an octal number, as in GNU as
+/--
+info: ⸨prog|
+  add x0, x1, #27⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| add x0, x1, #033 ⸩
+
+/--
+info: ⸨prog|
+  ldur x0, [x1, #-8]⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| ldr x0, [x1, #-010] ⸩
+
 -- Test: ADD_s with shifted register operand
 /--
 info: ⸨prog|
@@ -2132,5 +2147,138 @@ info: ⸨prog|
 #check (Directive.instr ⟨.W64, .ADD_e .X0 .X1 ↑(1 : Int64)⟩ : Directive)
 
 end antiquotations
+
+section prefetch_instructions
+
+theorem test_prfm_all_hints :
+  ⸨prog|
+    prfm pldl1keep, [x0]
+    prfm pldl1strm, [x0]
+    prfm pldl2keep, [x0]
+    prfm pldl2strm, [x0]
+    prfm pldl3keep, [x0]
+    prfm pldl3strm, [x0]
+    prfm plil1keep, [x0]
+    prfm plil1strm, [x0]
+    prfm plil2keep, [x0]
+    prfm plil2strm, [x0]
+    prfm plil3keep, [x0]
+    prfm plil3strm, [x0]
+    prfm pstl1keep, [x0]
+    prfm pstl1strm, [x0]
+    prfm pstl2keep, [x0]
+    prfm pstl2strm, [x0]
+    prfm pstl3keep, [x0]
+    prfm pstl3strm, [x0]
+  ⸩ = [
+    .pldl1keep, .pldl1strm, .pldl2keep, .pldl2strm, .pldl3keep, .pldl3strm,
+    .plil1keep, .plil1strm, .plil2keep, .plil2strm, .plil3keep, .plil3strm,
+    .pstl1keep, .pstl1strm, .pstl2keep, .pstl2strm, .pstl3keep, .pstl3strm
+  ].map (fun op => Directive.instr ⟨.W64, .PRFM op
+    { base := .X0, off := .imm { imm := .int64 0, index := none } }⟩) := rfl
+
+theorem test_prfm_addressing_modes :
+  ⸨prog|
+    prfm pldl1keep, [sp]
+    prfm pldl2keep, [sp, #64]
+    prfm pldl3strm, [x1, #32760]
+    prfm plil1keep, [x0, :lo12:sym]
+    prfm pstl1keep, [x0, x2]
+    prfm pstl2strm, [x0, x2, lsl #3]
+    prfm pstl3keep, [x0, x2, sxtx #3]
+    prfm pldl1strm, [x0, w2, uxtw #3]
+    prfm plil2strm, [x0, w2, sxtw]
+  ⸩ = [
+    Directive.instr ⟨.W64, .PRFM .pldl1keep
+      { base := .SP, off := .imm { imm := .int64 0, index := none } }⟩,
+    Directive.instr ⟨.W64, .PRFM .pldl2keep
+      { base := .SP, off := .imm { imm := .int64 64, index := none } }⟩,
+    Directive.instr ⟨.W64, .PRFM .pldl3strm
+      { base := .X1, off := .imm { imm := .int64 32760, index := none } }⟩,
+    Directive.instr ⟨.W64, .PRFM .plil1keep
+      { base := .X0, off := .imm { imm := .lo12 (.label "sym"), index := none } }⟩,
+    Directive.instr ⟨.W64, .PRFM .pstl1keep {
+      base := .X0,
+      off := .reg { reg := ⟨.W64, .X2⟩, ext := { type := .UXTX, amount := .E0 } }
+    }⟩,
+    Directive.instr ⟨.W64, .PRFM .pstl2strm {
+      base := .X0,
+      off := .reg { reg := ⟨.W64, .X2⟩, ext := { type := .UXTX, amount := .E3 } }
+    }⟩,
+    Directive.instr ⟨.W64, .PRFM .pstl3keep {
+      base := .X0,
+      off := .reg { reg := ⟨.W64, .X2⟩, ext := { type := .SXTX, amount := .E3 } }
+    }⟩,
+    Directive.instr ⟨.W64, .PRFM .pldl1strm {
+      base := .X0,
+      off := .reg { reg := ⟨.W32, .W2⟩, ext := { type := .UXTW, amount := .E3 } }
+    }⟩,
+    Directive.instr ⟨.W64, .PRFM .plil2strm {
+      base := .X0,
+      off := .reg { reg := ⟨.W32, .W2⟩, ext := { type := .SXTW, amount := .E0 } }
+    }⟩
+  ] := rfl
+
+/--
+info: ⸨prog|
+  prfm pldl1keep, [sp]
+  prfm pldl2strm, [x1, #64]
+  prfm plil1keep, [x0, :lo12:sym]
+  prfm pstl3keep, [x0, x2, lsl #3]
+  prfm pldl1strm, [x0, w2, uxtw #3]⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  prfm pldl1keep, [sp]
+  prfm pldl2strm, [x1, #64]
+  prfm plil1keep, [x0, :lo12:sym]
+  prfm pstl3keep, [x0, x2, lsl #3]
+  prfm pldl1strm, [x0, w2, uxtw #3]
+⸩
+
+variable (prf : PrefetchOp) (addr : AddrExpr) (x : RegOrZr .W64) (c : ConstExpr) in
+/--
+info: ⸨prog|
+  prfm ❰prf❱, ❰addr❱
+  prfm pldl1keep, [x0, ❰x❱, lsl #0]
+  prfm pstl1strm, [x0, ❰c❱]⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  prfm ❰prf❱, ❰addr❱
+  prfm pldl1keep, [x0, ❰x❱]
+  prfm pstl1strm, [x0, ❰c❱]
+⸩
+
+/-- error: prfm does not support pre-indexed or post-indexed writeback addressing -/
+#guard_msgs in
+#check ⸨prog| prfm pldl1keep, [x0, #8]! ⸩
+
+/-- error: prfm does not support pre-indexed or post-indexed writeback addressing -/
+#guard_msgs in
+#check ⸨prog| prfm pldl1keep, [x0], #8 ⸩
+
+/-- error: unsigned offset -8 out of range [0, 32760] or not a multiple of 8 -/
+#guard_msgs in
+#check ⸨prog| prfm pldl1keep, [x0, #-8] ⸩
+
+/-- error: unsigned offset 4 out of range [0, 32760] or not a multiple of 8 -/
+#guard_msgs in
+#check ⸨prog| prfm pldl1keep, [x0, #4] ⸩
+
+/-- error: unsigned offset 32768 out of range [0, 32760] or not a multiple of 8 -/
+#guard_msgs in
+#check ⸨prog| prfm pldl1keep, [x0, #32768] ⸩
+
+/-- error: invalid memory extension shift amount 2 for width w64 -/
+#guard_msgs in
+#check ⸨prog| prfm pldl1keep, [x0, x1, lsl #2] ⸩
+
+/-- info: ⸨instr| prfm pldl1keep, ❰⸨mem| [x0, #8]! ⸩❱ ⸩ : Instr -/
+#guard_msgs in
+#check (⟨.W64, .PRFM .pldl1keep
+  { base := .X0, off := .imm { imm := .int64 8, index := some .Pre } }⟩ : Instr)
+
+end prefetch_instructions
 
 end Tests
