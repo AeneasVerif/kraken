@@ -106,7 +106,9 @@ in this order, and keep the checks green after each step.
 - For each shape, prove `MatchesSDM` and `Placeable`. The glue in `Proofs/Glue.lean` reduces
   `MatchesSDM` to one spec step: `matches_of_step` (no memory), `matches_of_mem` (a memory read or
   read-modify-write), `matches_of_fault` (a store that faults on both sides or neither), the
-  `*Some`/`*All` variants when undefined values are chosen on both sides, and `matches_of_stepVex`
+  `*Some`/`*All` variants when undefined values are chosen on both sides, `matches_of_faultAll` and
+  `matches_of_memFaultAllA` (`Proofs/Div.lean`) when the step may also raise an exception (`div`'s
+  #DE), and `matches_of_stepVex`
   (`Proofs/DecodeVex.lean`) and `matches_of_stepEvex` (`Proofs/DecodeEvex.lean`) for VEX and EVEX.
   The closest existing family is the best template: `Proofs/Bswap.lean` for a small register
   instruction, `Proofs/Cmov.lean` for register and memory, `Proofs/Vpaddd.lean` for VEX.

@@ -16,6 +16,7 @@ public import KrakenSDM.Proofs.Cmp
 public import KrakenSDM.Proofs.Cmov
 public import KrakenSDM.Proofs.Flag
 public import KrakenSDM.Proofs.Imul2
+public import KrakenSDM.Proofs.Div
 public import KrakenSDM.Proofs.Jcc
 public import KrakenSDM.Proofs.Pop
 public import KrakenSDM.Proofs.Push
@@ -584,6 +585,14 @@ theorem imul1_proved (w : Width) (src : RegOrMem w) :
   · exact imul1_r_matches _ r
   · exact imul1_m_matches (.inr rfl) _ m
 
+theorem div_proved (w : Width) (src : RegOrMem w) :
+    MatchesSDM (.regular .W64 w (.div src)) ∧ Placeable (.regular .W64 w (.div src)) :=
+  dv_proved .u w src
+
+theorem idiv_proved (w : Width) (src : RegOrMem w) :
+    MatchesSDM (.regular .W64 w (.idiv src)) ∧ Placeable (.regular .W64 w (.idiv src)) :=
+  dv_proved .s w src
+
 theorem jmp_proved (w : Width) (t : RelRegOrMem) :
     MatchesSDM (.regular .W64 w (.jmp t)) ∧ Placeable (.regular .W64 w (.jmp t)) := by
   rcases t with c | r | m
@@ -975,6 +984,8 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case setcc => exact setcc32_proved _ _ _
       case mul => exact mul32_proved _ _
       case imul1 => exact imul1_32_proved _ _
+      case div => exact dv32_proved .u _ _
+      case idiv => exact dv32_proved .s _ _
       case adcx d src => exact adx32_proved false _ d src
       case adox d src => exact adx32_proved true _ d src
       case push => exact push32_proved _ _
@@ -1047,6 +1058,8 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
     case not => exact un_proved .not _ _
     case mul => exact mul_proved _ _
     case imul1 => exact imul1_proved _ _
+    case div => exact div_proved _ _
+    case idiv => exact idiv_proved _ _
     case adcx d src =>
       have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
       exact adx_proved false _ d src (Bool.and_eq_true_iff.mp h).1

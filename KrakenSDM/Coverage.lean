@@ -81,7 +81,7 @@ def opCoverage : List (Name × Coverage) :=
    (`add, .proved), (`adc, .proved), (`adcx, .proved), (`adox, .proved), (`inc, .proved),
    (`dec, .proved), (`neg, .proved), (`sub, .proved), (`sbb, .proved), (`cmp, .proved),
    (`mul, .proved), (`mulx, .proved), (`imul1, .proved), (`imul, .proved),
-   (`div, .tested), (`idiv, .tested), (`test, .proved),
+   (`div, .proved), (`idiv, .proved), (`test, .proved),
    (`and, .proved), (`not, .proved), (`or, .proved), (`xor, .proved), (`shl, .proved),
    (`shr, .proved), (`sar, .proved), (`shld, .proved), (`shrd, .proved), (`rol, .proved),
    (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),
@@ -161,6 +161,7 @@ def opProved : (w : Width) → Operation w → Bool
   | .W64, .pop (.mem m) | .W16, .pop (.mem m) => m.inScope
   | _, .mul src => src.inScope
   | _, .imul1 src => src.inScope
+  | _, .div src | _, .idiv src => src.inScope
   | w, .adcx _ src | w, .adox _ src => (w == .W32 || w == .W64) && src.inScope
   | w, .mulx _ _ src => (w == .W32 || w == .W64) && src.inScope
   | w, .rorx _ src _ | w, .shlx _ src _ | w, .shrx _ src _ | w, .sarx _ src _ =>
@@ -321,6 +322,9 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   (`67`), every operand `AddrExpr.inScope32` admits;
 - `mul` and one-operand `imul` at every width from a register or memory operand in scope; from
   memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `div` and `idiv` at every width from a register or memory operand in scope, including the
+  divisors and dividends that raise #DE (both sides fault); from memory also at a 32-bit address
+  size (`67`), every operand `AddrExpr.inScope32` admits;
 - `adcx` and `adox` at 32 and 64 bits from a register or memory operand in scope, on a processor
   with ADX (`Instr.features`); from memory also at a 32-bit address size (`67`), every operand
   `AddrExpr.inScope32` admits;
@@ -436,6 +440,7 @@ def _root_.Instr.proved : Instr → Bool
   | .regular .W32 _ (.cmovcc _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.setcc _ dst) => memInScope32 dst.mem?
   | .regular .W32 _ (.mul src) | .regular .W32 _ (.imul1 src) => memInScope32 src.mem?
+  | .regular .W32 _ (.div src) | .regular .W32 _ (.idiv src) => memInScope32 src.mem?
   | .regular .W32 _ (.adcx _ src) | .regular .W32 _ (.adox _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.push src) => memInScope32 src.mem?
   | .regular .W32 _ (.pop dst) => memInScope32 dst.mem?
