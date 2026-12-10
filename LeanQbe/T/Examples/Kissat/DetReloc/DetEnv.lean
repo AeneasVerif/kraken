@@ -1106,6 +1106,8 @@ mutual
   | .load _ _ k => exprCallsNone bad (k ())
   | .store _ _ k => exprCallsNone bad k
   | .call f (bs := bs) _ k => !(bad.any (· == f)) && exprCallsNone bad (k (Tup.units bs))
+  | .callTable tbl (bs := bs) _ _ k =>
+      tbl.targets.all (fun f => !(bad.any (· == f))) && exprCallsNone bad (k (Tup.units bs))
   | .jnz _ t e => exprCallsNone bad t && exprCallsNone bad e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group (sig := sig) bodies k =>
@@ -1129,6 +1131,10 @@ private theorem callsOk_filter_of_exprCallsNone {bad : List Sym} {allowed : List
   | .call f (as := as) (bs := bs) _ k, hc, hn => by
       simp only [exprCallsNone, Bool.and_eq_true] at hn
       exact ⟨List.mem_filter.mpr ⟨hc.1, hn.1⟩,
+        callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 hn.2⟩
+  | .callTable tbl (bs := bs) _ _ k, hc, hn => by
+      simp only [exprCallsNone, Bool.and_eq_true, List.all_eq_true] at hn
+      exact ⟨fun f hf => List.mem_filter.mpr ⟨hc.1 f hf, hn.1 f hf⟩,
         callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 hn.2⟩
   | .jnz _ t e, hc, hn => by
       simp only [exprCallsNone, Bool.and_eq_true] at hn

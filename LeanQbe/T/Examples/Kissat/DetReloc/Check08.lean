@@ -26,15 +26,13 @@ public section
 
 @[expose] def shard08Hints : Sym → BlockHints
   | "kissat_congruence_forward_subsume" =>
-      ((((((((Trie.empty
+      ((((((Trie.empty
         |>.insert 25 [kDataPtr, kScal, kScal, kScal, kScal])
-        |>.insert 47 [kScal, kScal, .scal (.range 0 4294967295 1), kScal, kScal])
         |>.insert 50 [kDataPtr, kScal, kScal])
         |>.insert 54 [kDataPtr, kScal, kScal])
         |>.insert 56 [kDataPtr, kScal, kScal])
-        |>.insert 57 [.scal (.range 0 4294967295 1), kScal])
-        |>.insert 93 [.scal (.range 0 18446744073709551615 1), .scal (.range 0 4294967295 1)])
-        |>.insert 94 [.scal (.range 0 18446744073709551615 1)])
+        |>.insert 94 [.scal (.range 0 18446744073709551615 1), .scal (.range 0 4294967295 1)])
+        |>.insert 95 [.scal (.range 0 18446744073709551615 1)])
   | "kissat_congruence_extract_ites" =>
       (((((Trie.empty
         |>.insert 17 [kScal, kScal, kDataPtr, kDataPtr, kScal])
