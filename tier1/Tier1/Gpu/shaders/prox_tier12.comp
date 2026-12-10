@@ -1,0 +1,158 @@
+#version 460
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_shuffle_relative : require
+
+/*
+ * prox_tier12.comp - Parallel Tier-1 & Tier-2 Proximal Operators on RDNA Wave32:
+ *   kind == 0 (BWEN)       : per-coord box-asymmetric elastic net prox
+ *   kind == 1 (ELITIST_L12): exact Wave32 bitonic-sort water-filling prox
+ *   kind == 2 (GROUP_SGL)  : Wave32 subgroup L2-norm reduction + block prox
+ *
+ * Each workgroup (1 Wave32 = 32 threads) processes one group g (length <= 32)
+ * for one batch element k in [0, batch_k).
+ */
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Push {
+  uint  p;
+  uint  n_groups;
+  uint  batch_k;
+  float step_inv; /* L_k = 1 / step_size (0 => use 1.0) */
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer VInBuf {
+  float v_in[]; /* [batch_k * p] gradient step input v = b - (1/L) * grad */
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer ParamBuf {
+  vec4 coord_params[]; /* .x = lam_pos, .y = lam_neg, .z = rho, .w = reserved */
+};
+
+layout(std430, set = 0, binding = 2) readonly buffer BoxBuf {
+  vec2 box_lh[]; /* .x = lo, .y = hi */
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer GroupPtrBuf {
+  uint group_ptr[]; /* [n_groups + 1] */
+};
+
+layout(std430, set = 0, binding = 4) readonly buffer GroupKindBuf {
+  uint group_kind[]; /* [n_groups]: 0=BWEN, 1=ELITIST, 2=GROUP_SGL */
+};
+
+layout(std430, set = 0, binding = 5) readonly buffer GroupWBuf {
+  float group_w[]; /* [n_groups] */
+};
+
+layout(std430, set = 0, binding = 6) readonly buffer LamScaleBuf {
+  float lam_scale[]; /* [batch_k] path multiplier */
+};
+
+layout(std430, set = 0, binding = 7) writeonly buffer BetaOutBuf {
+  float beta_out[]; /* [batch_k * p] */
+};
+
+/* Wave32 descending bitonic sort of key `val` across 32 lanes (zero LDS) */
+float wave32_bitonic_sort_desc(float val) {
+  uint lane = gl_SubgroupInvocationID;
+  for (uint size = 2u; size <= 32u; size <<= 1u) {
+    bool dir_desc = ((lane & size) == 0u);
+    for (uint stride = size >> 1u; stride > 0u; stride >>= 1u) {
+      float other = subgroupShuffleXor(val, stride);
+      bool is_upper = ((lane & stride) != 0u);
+      bool want_max = (dir_desc != is_upper);
+      val = want_max ? max(val, other) : min(val, other);
+    }
+  }
+  return val;
+}
+
+void main() {
+  uint g = gl_WorkGroupID.x;
+  uint k = gl_WorkGroupID.y;
+  if (g >= pc.n_groups || k >= pc.batch_k) {
+    return;
+  }
+
+  uint lane = gl_SubgroupInvocationID;
+  uint g0 = group_ptr[g];
+  uint g1 = group_ptr[g + 1u];
+  uint len = g1 - g0;
+  uint kind = group_kind[g];
+  float scale = lam_scale[k];
+  float inv_L = (pc.step_inv > 0.0) ? (1.0 / pc.step_inv) : 1.0;
+  float gw = group_w[g] * scale * inv_L;
+
+  uint j = g0 + lane;
+  bool valid = (lane < len) && (j < pc.p);
+
+  float vj = 0.0;
+  float lp = 0.0;
+  float ln = 0.0;
+  float rhoj = 0.0;
+  float loj = -3.402823466e+38;
+  float hij =  3.402823466e+38;
+
+  if (valid) {
+    vj = v_in[k * pc.p + j];
+    vec4 cp = coord_params[j];
+    lp = cp.x * scale * inv_L;
+    ln = cp.y * scale * inv_L;
+    rhoj = cp.z * inv_L;
+    vec2 lh = box_lh[j];
+    loj = lh.x;
+    hij = lh.y;
+  }
+
+  /* Common per-coord asymmetric L1 soft-threshold */
+  float sgn = 0.0;
+  float aj = 0.0;
+  if (valid) {
+    if (vj > lp) {
+      sgn = 1.0;
+      aj = vj - lp;
+    } else if (vj < -ln) {
+      sgn = -1.0;
+      aj = -vj - ln;
+    }
+  }
+
+  float denom = 1.0 + rhoj;
+  float out_b = 0.0;
+
+  if (kind == 0u || gw <= 0.0) {
+    /* Tier-1 BWEN */
+    out_b = clamp((sgn * aj) / denom, loj, hij);
+  } else if (kind == 2u) {
+    /* Tier-2 GROUP_SGL: shrink vector u = sgn * aj by gw / ||u||_2 */
+    float norm2_sq = subgroupAdd(aj * aj);
+    float norm2 = sqrt(max(norm2_sq, 0.0));
+    float shrink = (norm2 > gw) ? (1.0 - gw / norm2) : 0.0;
+    out_b = clamp((sgn * aj * shrink) / denom, loj, hij);
+  } else {
+    /*
+     * Tier-2 ELITIST_L12 exact Wave32 bitonic-sort water-filling prox:
+     *   a_sorted[0..31] descending; prefix sum P_r = sum_{i=0..r} a_sorted[i];
+     *   tau_r = gw * P_r / (denom + (r+1) * gw);
+     *   find largest r with a_sorted[r] > tau_r, broadcast tau = tau_{r*}.
+     */
+    float a_sorted = wave32_bitonic_sort_desc(valid ? aj : 0.0);
+    float pref = subgroupInclusiveAdd(a_sorted);
+    float r1 = float(lane + 1u);
+    float c_eff = subgroupBroadcastFirst(denom);
+    float tau_r = (gw * pref) / (c_eff + r1 * gw);
+    bool keep = (lane < len) && (a_sorted > tau_r);
+    uint k_star = subgroupMax(keep ? (lane + 1u) : 0u);
+    float tau = 0.0;
+    if (k_star > 0u) {
+      tau = subgroupBroadcast(tau_r, k_star - 1u);
+    }
+    out_b = clamp((sgn * max(aj - tau, 0.0)) / denom, loj, hij);
+  }
+
+  if (valid) {
+    beta_out[k * pc.p + j] = out_b;
+  }
+}
