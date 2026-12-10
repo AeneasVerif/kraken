@@ -1090,6 +1090,7 @@ elif mode == "-dr":
                 "preflight.sh",
                 "check_pack64_vm.py",
                 "_common.py",
+                "_lean_lexer.py",
                 "lean_imports.py",
                 "c0_layout.py",
             ):
