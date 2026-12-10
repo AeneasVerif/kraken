@@ -199,3 +199,11 @@ def BitVec.permute2 {w : Nat} (c : Nat) (idx a b : BitVec w) : BitVec w :=
     let index := (idx.lane c j).toNat
     let table := if index &&& tableBit == 0 then a else b
     table.lane c (index &&& laneMask)
+
+/-- Lanes of `c` bits of `a` and `b` interleaved, within each 16-byte block: those of the block's low
+half, or of its high half if `high`. Each lane of `a` is followed by the same lane of `b`. -/
+def BitVec.unpack {w : Nat} (c : Nat) (high : Bool) (a b : BitVec w) : BitVec w :=
+  let half := 64 / c
+  BitVec.ofLanes w c fun i =>
+    let source := if i % 2 == 0 then a else b
+    source.lane c (2 * half * (i / (2 * half)) + (if high then half else 0) + i % (2 * half) / 2)

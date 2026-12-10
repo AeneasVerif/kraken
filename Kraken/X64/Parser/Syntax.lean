@@ -253,6 +253,12 @@ declare_affixes avx_wdq extends avx_dq
 declare_affixes avx_bwdq extends avx_wdq
   | /-- 8-bit byte elements. -/                                           "b"
 
+declare_affixes avx_unpack
+  | /-- 8-bit byte elements, interleaved into words. -/                   "bw"
+  | /-- 16-bit word elements, interleaved into doublewords. -/            "wd"
+  | /-- 32-bit doubleword elements, interleaved into quadwords. -/        "dq"
+  | /-- 64-bit quadword elements, interleaved into double quadwords. -/   "qdq"
+
 /-- Binary ALU/move mnemonics taking `(src : Operand, dst : RegOrMem)`. -/
 declare_syntax_cat x64_bin_op (behavior := both)
 /-- Integer addition (`dst ← dst + src`). -/
@@ -394,6 +400,10 @@ syntax &"pblendw" : x64_avx_imm_op
 declare_syntax_cat x64_avx_lane_op (behavior := both)
 /-- Add packed integers (SSE2). -/
 syntax_affixed (suffixes := avx_bwdq) "padd" : x64_avx_lane_op
+/-- Unpack and interleave the low-order elements of the destination and the source (SSE2). -/
+syntax_affixed (suffixes := avx_unpack) "punpckl" : x64_avx_lane_op
+/-- Unpack and interleave the high-order elements of the destination and the source (SSE2). -/
+syntax_affixed (suffixes := avx_unpack) "punpckh" : x64_avx_lane_op
 
 /-- Lane-suffixed AVX 3-operand vector instruction mnemonics (`src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_lane_op (behavior := both)
@@ -401,6 +411,10 @@ declare_syntax_cat x64_avx3_lane_op (behavior := both)
 syntax_affixed (suffixes := avx_bwdq) "vpadd" : x64_avx3_lane_op
 /-- Permute packed integers from two tables, overwriting the indices. -/
 syntax_affixed (suffixes := avx_bwdq) "vpermi2" : x64_avx3_lane_op
+/-- Unpack and interleave the low-order elements of the two sources, within each 16-byte block. -/
+syntax_affixed (suffixes := avx_unpack) "vpunpckl" : x64_avx3_lane_op
+/-- Unpack and interleave the high-order elements of the two sources, within each 16-byte block. -/
+syntax_affixed (suffixes := avx_unpack) "vpunpckh" : x64_avx3_lane_op
 
 /-- Lane-suffixed AVX vector instruction mnemonics taking an 8-bit immediate (`$imm, src, dst`). -/
 declare_syntax_cat x64_avx_lane_imm_op (behavior := both)

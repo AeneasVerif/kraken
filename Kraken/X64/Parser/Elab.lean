@@ -659,26 +659,31 @@ def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx
   | `(x64_avx_imm_op| pblendw) => pure (mkConst ``AvxOperation.pblendw)
   | _                          => throwError "invalid AVX immediate mnemonic"
 
-/-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. -/
+/-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. The suffix of an unpack
+    mnemonic is the lane width, then that of a pair of lanes (`bw`, `wd`, `dq`, `qdq`). -/
 def splitLaneSuffixed (stx : Syntax) : TermElabM (String × Width) := withRef stx do
   let (stem, sfx) ← splitSuffixed stx
   match sfx with
-  | "b" => return (stem, .W8)
-  | "w" => return (stem, .W16)
-  | "d" => return (stem, .W32)
-  | "q" => return (stem, .W64)
+  | "b" | "bw"  => return (stem, .W8)
+  | "w" | "wd"  => return (stem, .W16)
+  | "d" | "dq"  => return (stem, .W32)
+  | "q" | "qdq" => return (stem, .W64)
   | sfx => throwError "invalid lane width suffix '{sfx}'"
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_op`. -/
 def elabAvxLaneOp : String → TermElabM Expr
-  | "padd" => pure (mkConst ``AvxOperation.padd)
-  | stem   => throwError "invalid packed mnemonic '{stem}'"
+  | "padd"    => pure (mkConst ``AvxOperation.padd)
+  | "punpckl" => pure (mkConst ``AvxOperation.punpckl)
+  | "punpckh" => pure (mkConst ``AvxOperation.punpckh)
+  | stem      => throwError "invalid packed mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx3_lane_op`. -/
 def elabAvx3LaneOp : String → TermElabM Expr
-  | "vpadd"   => pure (mkConst ``AvxOperation.vpadd)
-  | "vpermi2" => pure (mkConst ``AvxOperation.vpermi2)
-  | stem      => throwError "invalid packed 3-operand mnemonic '{stem}'"
+  | "vpadd"    => pure (mkConst ``AvxOperation.vpadd)
+  | "vpermi2"  => pure (mkConst ``AvxOperation.vpermi2)
+  | "vpunpckl" => pure (mkConst ``AvxOperation.vpunpckl)
+  | "vpunpckh" => pure (mkConst ``AvxOperation.vpunpckh)
+  | stem       => throwError "invalid packed 3-operand mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_imm_op`. -/
 def elabAvxLaneImmOp : String → TermElabM Expr
