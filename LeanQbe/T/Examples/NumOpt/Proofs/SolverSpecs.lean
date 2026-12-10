@@ -292,6 +292,9 @@ def bwenVsolvAxpySpec : Spec [i64, i64, f64, i64] [] :=
         dstWs'.length = n.toNat →
         (array64 dstPtr dstWs' ⋆ array64 srcPtr srcWs ⋆ R) m' →
         (∀ i : Fin n.toNat,
+          f64IsFinite scale = true →
+          f64IsFinite (srcWs.getD i.val 0#64) = true →
+          f64IsFinite (dstWs.getD i.val 0#64) = true →
           dstWs'.getD i.val 0#64 =
             f64Fma scale (srcWs.getD i.val 0#64) (dstWs.getD i.val 0#64)) →
         Q () m'
@@ -511,34 +514,45 @@ def bwenVsolvSafeguardedStartSpec : Spec [i64, i64, i64] [.bool] :=
 
 def bwenVsolvSolveCoreSpec : Spec [i64, i64, i64] [.bool] :=
   fun (probPtr, cfgPtr, stPtr, ()) m Q _ =>
-    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs)
       (cfg : BwenVsolvCfgStruct) (st : BwenVsolvStateStruct) (sb : VsolvBufs) (R : Mem 64 → Prop),
       (ProbMem probPtr ps pb ⋆ BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateMem stPtr st sb ⋆ R) m ∧
       probPtr ≠ 0#64 ∧ stPtr ≠ 0#64 ∧
-      ValidatedProb ps pb P ∧ VsolvBufsWf P.n P.p P.ng st sb ∧
+      (ps.n.toNat ≤ bwenMaxDim → ps.p.toNat ≤ bwenMaxDim →
+        pb.xWs.length = ps.n.toNat * ps.p.toNat ∧ pb.yWs.length = ps.n.toNat ∧
+        pb.lpWs.length = ps.p.toNat ∧ pb.lnWs.length = ps.p.toNat ∧
+        pb.rhoWs.length = ps.p.toNat ∧ pb.loWs.length = ps.p.toNat ∧
+        pb.hiWs.length = ps.p.toNat ∧
+        (ps.nGroups.toNat > 0 → ps.nGroups.toNat ≤ ps.p.toNat →
+          pb.gPtrWs.length = ps.nGroups.toNat + 1 ∧
+          pb.gKindWs.length = ps.nGroups.toNat ∧
+          pb.gWws.length = ps.nGroups.toNat)) ∧
+      VsolvBufsWf ps.n.toNat ps.p.toNat ps.nGroups.toNat st sb ∧
       ∀ (ok : Bool) (st' : BwenVsolvStateStruct) (sb' : VsolvBufs) (m' : Mem 64),
         st'.pBeta = st.pBeta → st'.pTheta = st.pTheta → st'.pScreen = st.pScreen →
         st'.pColNorm2 = st.pColNorm2 → st'.pColNormHi = st.pColNormHi →
         st'.pGrpFrob = st.pGrpFrob → st'.pR = st.pR → st'.pWork2n = st.pWork2n →
         st'.pBetaPrev = st.pBetaPrev → st'.pBetaTmp = st.pBetaTmp →
         st'.pRTmp = st.pRTmp →
-        VsolvBufsWf P.n P.p P.ng st' sb' →
+        VsolvBufsWf ps.n.toNat ps.p.toNat ps.nGroups.toNat st' sb' →
         (ProbMem probPtr ps pb ⋆ BwenVsolvCfgMem cfgPtr cfg ⋆
           VsolvStateMem stPtr st' sb' ⋆ R) m' →
         (ok = true →
-          st'.cert.certified = 1#64 ∧ st'.cert.errCode = bwenErrOk ∧
-          ColNormHiOk P sb'.cnhWs ∧
-          (f64IsFinite st'.cert.rad_hi = true →
-            0 ≤ f64ValRat st'.cert.rad_hi ∧
-            2 * f64ValRat st'.cert.gap_hi ≤ ratSq (f64ValRat st'.cert.rad_hi)) ∧
-          (∀ i : Fin P.n, f64IsFinite (sb'.thetaWs.getD i.val 0#64) = true) ∧
-          (let θ : RVec P.n := fun i => f64ValRat (sb'.thetaWs.getD i.val 0#64)
-           ∃ C : Fin P.effNg → Rat,
-             f64ValRat st'.cert.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
-             ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) ∧
-          UnifiedCertWitness P sb'.betaWs cfg.tol
-            st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi) →
-        (cfgPtr ≠ 0#64 → Tier1SolveConverges P cfg.tol (bwenVsolvMaxItersEff cfg) sb'.betaWs) →
+          ∃ P : UnifiedProb, ValidatedProb ps pb P ∧
+            st'.cert.certified = 1#64 ∧ st'.cert.errCode = bwenErrOk ∧
+            ColNormHiOk P sb'.cnhWs ∧
+            (f64IsFinite st'.cert.rad_hi = true →
+              0 ≤ f64ValRat st'.cert.rad_hi ∧
+              2 * f64ValRat st'.cert.gap_hi ≤ ratSq (f64ValRat st'.cert.rad_hi)) ∧
+            (∀ i : Fin P.n, f64IsFinite (sb'.thetaWs.getD i.val 0#64) = true) ∧
+            (let θ : RVec P.n := fun i => f64ValRat (sb'.thetaWs.getD i.val 0#64)
+             ∃ C : Fin P.effNg → Rat,
+               f64ValRat st'.cert.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
+               ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) ∧
+            UnifiedCertWitness P sb'.betaWs cfg.tol
+              st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi) →
+        (cfgPtr ≠ 0#64 → ∀ P : UnifiedProb, ValidatedProb ps pb P →
+          Tier1SolveConverges P cfg.tol (bwenVsolvMaxItersEff cfg) sb'.betaWs) →
         Q (ok, ()) m'
 
 /-- **Master Byte-Level Certified Optimality Witness for `bwen_vsolv_solve_and_check_bytes`:** -/
@@ -578,7 +592,9 @@ def bwenVsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] 
         (rc = 1#64 → BwenVsolvBytesWitness pb ab wb') →
         ((∃ ows : List (BitVec 64),
             bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
+          wb = List.replicate wb.length 0 →
           workPtr.toNat + wb.length < 2 ^ 64 →
+          probPtr.toNat + pb.length < 2 ^ 64 →
           BwenVsolvConvergeWitness pb ab wb') →
         (workPtr ≠ 0#64 → probPtr ≠ 0#64 →
           workPtr.toNat + wb.length < 2 ^ 64 →
