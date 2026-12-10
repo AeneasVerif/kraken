@@ -771,10 +771,22 @@ globs = [
 precompileLibrary = true
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcWnfAttr"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.WnfAttr"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcWnfLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.WnfLemmas"]
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcWnf"
 roots = []
 globs = [
-  "LeanQbe.T.Logic.FrameCalc.WnfAttr",
+  "LeanQbe.T.Logic.FrameCalc.WnfTacticsCore",
+  "LeanQbe.T.Logic.FrameCalc.WnfSyntax",
   "LeanQbe.T.Logic.FrameCalc.WnfTactics",
 ]
 precompileLibrary = true
@@ -789,12 +801,19 @@ globs = [
 ]
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcStdBytesLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.Std.BytesLemmas"]
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcStd"
 roots = []
 globs = [
   "LeanQbe.T.Logic.FrameCalc.Std.Addr",
   "LeanQbe.T.Logic.FrameCalc.Std.List",
   "LeanQbe.T.Logic.FrameCalc.Std.AddrCanon",
+  "LeanQbe.T.Logic.FrameCalc.Std.BytesTactics",
+  "LeanQbe.T.Logic.FrameCalc.Std.BytesSyntax",
   "LeanQbe.T.Logic.FrameCalc.Std.Bytes",
   "LeanQbe.T.Logic.FrameCalc.Std.Region",
   "LeanQbe.T.Logic.FrameCalc.Std.Cell",

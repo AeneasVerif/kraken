@@ -258,6 +258,9 @@ public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.BytesUnaligned
 public import LeanQbe.T.Logic.C0Grind
+public import LeanQbe.T.Logic.C0GrindLemmas
+public import LeanQbe.T.Logic.C0GrindSyntax
+public import LeanQbe.T.Logic.C0GrindTactics
 public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.C0StepRules
@@ -297,6 +300,9 @@ public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesAttr
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesLemmas
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesSyntax
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesTactics
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.Std.Cell
@@ -312,7 +318,10 @@ public import LeanQbe.T.Logic.FrameCalc.Std.Store
 public import LeanQbe.T.Logic.FrameCalc.Steps
 public import LeanQbe.T.Logic.FrameCalc.Tactic
 public import LeanQbe.T.Logic.FrameCalc.WnfAttr
+public import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+public import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
+public import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
@@ -350,6 +359,9 @@ public import LeanQbe.T.Logic.SlabChain
 public import LeanQbe.T.Logic.SlabLayout
 public import LeanQbe.T.Logic.SpecTable
 public import LeanQbe.T.Logic.TailrecLoop
+public import LeanQbe.T.Logic.TailrecLoopLemmas
+public import LeanQbe.T.Logic.TailrecLoopSyntax
+public import LeanQbe.T.Logic.TailrecLoopTactics
 public import LeanQbe.T.Logic.TwosComp
 public import LeanQbe.T.Logic.Vec
 public import LeanQbe.T.Logic.ZeroTerm
