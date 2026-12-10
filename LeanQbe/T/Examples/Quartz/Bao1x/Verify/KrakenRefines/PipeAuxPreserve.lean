@@ -762,10 +762,10 @@ private theorem pipeAux_memStageAInv_preserve {img : ByteArray} {baseAddr : BitV
          rw [hExInst],
       by rw [v.hDc.1, hDcA.1, hDcEx]
          change (StageRegs.ExStageRec.ofQ (cpuStages s.1).1).ctrl.mem.wb.memLrsc = 0#1
-         rw [hExCtrl]; exact hBare.2.2.2.2.1,
+         rw [hExCtrl]; exact (hBare.2.2.2.2.1 hMem1).1,
       by rw [v.hDc.1, hDcA.1, hDcEx]
          change (StageRegs.ExStageRec.ofQ (cpuStages s.1).1).ctrl.memAmo = 0#1
-         rw [hExCtrl]; exact hBare.2.2.2.2.2.1,
+         rw [hExCtrl]; exact (hBare.2.2.2.2.1 hMem1).2,
       by rw [v.hDc.1, hDcA.2, hDcEx]; dsimp only
          rw [← hStoreAddr, hExInst, bv32_lo12_lo2]; rfl,
       hTagRd', fun hWr0 w hCol0 hTagV' hTagA' => ?_⟩
@@ -1235,7 +1235,7 @@ theorem fullCoreInv_preserve (img : ByteArray) (baseAddr : BitVec 32)
     obtain ⟨e, hEG⟩ := Option.isSome_iff_exists.mp (hFull.pipe.exPresence.mpr hEx1)
     have hBare := hFull.aux.exBareMMode e hEG
     have hCtrl := (hFull.pipe.stageSpec.exSpec e hEG).stageMatch.2.2.2.1
-    rw [hCtrl]; exact ⟨hBare.2.2.1, hBare.2.2.2.2.2.2.1⟩
+    rw [hCtrl]; exact ⟨hBare.2.2.1, hBare.2.2.2.2.2.1⟩
   obtain ⟨hBare', hAwFalse'⟩ := pipeGhostInv_preserve_bareMMode img baseAddr s s' env env' inp g
     hFull.pipe hStep hNoRst hDbgIdle hFull.icBus.idleNoBurst
     (fun hS2 hHv => ⟨(hDecInImg hS2 hHv).2.2, hBtfnAligned hS2 hHv⟩)
