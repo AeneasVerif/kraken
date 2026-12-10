@@ -1059,6 +1059,10 @@ vpsllw $3, %xmm1, %xmm2
 vpsllq $63, (%rsp), %zmm3
 vpslld %xmm1, %ymm2, %ymm3
 vpsllq (%rax), %zmm4, %zmm5
+vpsrlw $3, %xmm1, %xmm2
+vpsrlq $63, (%rsp), %zmm3
+vpsrld %xmm1, %ymm2, %ymm3
+vpsrlq (%rax), %zmm4, %zmm5
 vmovdqa (%rsp), %xmm0
 vmovdqa %ymm1, 32(%rsp)
 vmovdqa %ymm2, %ymm3
@@ -1214,6 +1218,8 @@ section avx2_bitwise
 #guard ⸨instr| vpsllq (%rax), %zmm4, %zmm5 ⸩ =
   Instr.avx .W64 .W512 (.vpsll .W64 (.avx (.zmm .mm5)) (.avx (.zmm .mm4))
     (.regOrMem (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 })))
+#guard ⸨instr| vpsrlw %xmm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpsrl .W16 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.regOrMem (.avx (.xmm .mm1))))
 
 /-- error: type error: w128 != w256 -/
 #guard_msgs in
@@ -1224,6 +1230,7 @@ info: ⸨prog|
   vpslld $10, (%rsp), %ymm3
   vpsllw %xmm1, %ymm2, %ymm3
   vpsllq (%rax), %zmm4, %zmm5
+  vpsrlq $1, %xmm6, %xmm7
   vmovdqa %ymm1, 32(%rsp)
   vpandn (%rax), %ymm3, %ymm4
   vpxor %xmm0, %xmm1, %xmm2⸩ : List _root_.Directive
@@ -1233,6 +1240,7 @@ info: ⸨prog|
   vpslld $10, (%rsp), %ymm3
   vpsllw %xmm1, %ymm2, %ymm3
   vpsllq (%rax), %zmm4, %zmm5
+  vpsrlq $1, %xmm6, %xmm7
   vmovdqa %ymm1, 32(%rsp)
   vpandn (%rax), %ymm3, %ymm4
   vpxor %xmm0, %xmm1, %xmm2

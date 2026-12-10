@@ -380,13 +380,13 @@ syntax &"palignr" : x64_avx_imm_op
 syntax &"pblendw" : x64_avx_imm_op
 /-- Rotate packed doublewords right by immediate count (AVX-512). -/
 syntax &"vprord" : x64_avx_imm_op
-/-- Shift packed doublewords logical right by immediate count (AVX-512). -/
-syntax &"vpsrld" : x64_avx_imm_op
 
 /-- AVX packed shift mnemonics (`count, src, dst`). -/
 declare_syntax_cat x64_avx_shift_op (behavior := both)
 /-- Shift packed data left logical. -/
 syntax_affixed (suffixes := avx_wdq) "vpsll" : x64_avx_shift_op
+/-- Shift packed data right logical. -/
+syntax_affixed (suffixes := avx_wdq) "vpsrl" : x64_avx_shift_op
 
 /-- AVX 3-operand vector instruction mnemonics (`src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_op (behavior := both)

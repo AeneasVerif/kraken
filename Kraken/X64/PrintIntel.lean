@@ -213,9 +213,8 @@ instance {w} : ToString (Operation w) where toString op := op.toStr
 /-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
 def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 
-/-- The mnemonic of a left shift of packed `n`-bit lanes. -/
-def vpsllName (n : Width) : String :=
-  "vpsll" ++ match n with | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
+/-- The mnemonic suffix of packed `n`-bit lanes. -/
+def laneSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
 
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
   | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -244,7 +243,6 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpaddd dst a b => s!"vpaddd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vprord dst src imm => s!"vprord {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .vpsrld dst src imm => s!"vpsrld {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm}"
   | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
@@ -253,7 +251,9 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vinserti64x4 dst a b imm =>
     s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
   | .vpsll n dst src count =>
-    s!"{vpsllName n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
+    s!"vpsll{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
+  | .vpsrl n dst src count =>
+    s!"vpsrl{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
   | .vpand dst a b => s!"vpand {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpandn dst a b => s!"vpandn {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpor dst a b => s!"vpor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"

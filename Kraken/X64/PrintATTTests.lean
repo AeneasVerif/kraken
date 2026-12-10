@@ -95,6 +95,8 @@ def corpus : List String := [
   "vpslld $3, %xmm1, %xmm2", "vpslld $10, (%rsp), %ymm3", "vpslld $31, %zmm4, %zmm5",
   "vpsllw $3, %xmm1, %xmm2", "vpsllq $63, (%rsp), %zmm3", "vpslld %xmm1, %ymm2, %ymm3",
   "vpsllq (%rax), %zmm4, %zmm5",
+  "vpsrlw $3, %xmm1, %xmm2", "vpsrlq $63, (%rsp), %zmm3", "vpsrld %xmm1, %ymm2, %ymm3",
+  "vpsrlq (%rax), %zmm4, %zmm5",
   "vmovdqa (%rsp), %xmm0", "vmovdqa %ymm1, 32(%rsp)", "vmovdqa %ymm2, %ymm3",
   "vpand %xmm0, %xmm1, %xmm2", "vpandn (%rax), %ymm3, %ymm4", "vpor %ymm5, %ymm6, %ymm7",
   "vpxor 32(%rsp), %xmm8, %xmm15",

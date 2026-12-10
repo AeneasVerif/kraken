@@ -260,6 +260,8 @@ inductive Operation (w : Width)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 -- The non-v* variants take SSE registers only.
+-- Unless noted otherwise, a leading `n : Width` is the width of the packed lanes, which the mnemonic
+-- spells as a `b`, `w`, `d` or `q` suffix.
 -- TODO: AVX512 extensions (write-masking, ...)
 inductive AvxOperation (w : AvxWidth)
   | movups (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -293,15 +295,14 @@ inductive AvxOperation (w : AvxWidth)
   | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vpaddd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vprord (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | vpsrld (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpternlogd (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
   | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   | vpermi2q (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpermi2d (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vinserti64x4 (_ : AvxDst w) (src1 : AvxRegOrMem w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
-  -- `vpsllw`, `vpslld`, or `vpsllq` when `n` is 16, 32, or 64 bits
   | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
+  | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
   -- AVX2 bitwise operations
   | vpand (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpandn (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)

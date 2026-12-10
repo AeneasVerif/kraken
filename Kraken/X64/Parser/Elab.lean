@@ -655,16 +655,23 @@ def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx
   | `(x64_avx_imm_op| palignr) => pure (mkConst ``AvxOperation.palignr)
   | `(x64_avx_imm_op| pblendw) => pure (mkConst ``AvxOperation.pblendw)
   | `(x64_avx_imm_op| vprord)  => pure (mkConst ``AvxOperation.vprord)
-  | `(x64_avx_imm_op| vpsrld)  => pure (mkConst ``AvxOperation.vpsrld)
   | _                          => throwError "invalid AVX immediate mnemonic"
 
-/-- The lane width of an `x64_avx_shift_op`, from its suffix. -/
-def evalAvxShiftLaneWidth (stx : TSyntax `x64_avx_shift_op) : TermElabM Width := withRef stx do
-  match ← getAffixedSuffix stx with
-  | "w" => pure .W16
-  | "d" => pure .W32
-  | "q" => pure .W64
+/-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. -/
+def splitLaneSuffixed (stx : Syntax) : TermElabM (String × Width) := withRef stx do
+  let (stem, sfx) ← splitSuffixed stx
+  match sfx with
+  | "b" => return (stem, .W8)
+  | "w" => return (stem, .W16)
+  | "d" => return (stem, .W32)
+  | "q" => return (stem, .W64)
   | sfx => throwError "invalid lane width suffix '{sfx}'"
+
+/-- The `AvxOperation` constructor for the stem of an `x64_avx_shift_op`. -/
+def elabAvxShiftOp : String → TermElabM Expr
+  | "vpsll" => pure (mkConst ``AvxOperation.vpsll)
+  | "vpsrl" => pure (mkConst ``AvxOperation.vpsrl)
+  | stem    => throwError "invalid packed shift mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor of an `x64_avx3_op`. -/
 def elabAvx3Op (stx : TSyntax `x64_avx3_op) : TermElabM Expr := withRef stx do
@@ -869,12 +876,13 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[dst, src, imm]
   | `(x64_instr| $op:x64_avx_shift_op $count:x64_avx_shift_count, $src:x64_avx_operand, $dst:x64_avx_operand) =>
-    let n ← evalAvxShiftLaneWidth op
+    let (stem, n) ← splitLaneSuffixed op
     mkAvxInstr do
+      let mk ← elabAvxShiftOp stem
       let count ← elabAvxShiftCount count
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.vpsll) #[toExpr n, dst, src, count]
+      mkAppWidth mk #[toExpr n, dst, src, count]
   | `(x64_instr| vinserti64x4 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr (width? := some .W512) do
       mkAvx3ImmOp (mkConst ``AvxOperation.vinserti64x4) imm src2 src1 dst (src2Width? := some .W256)

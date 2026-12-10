@@ -921,10 +921,6 @@ match i with
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % 32
       s.setAvx dst (a.mapLanes .W32 (·.rotateRight count)) p next)
-  | .vpsrld dst src imm =>
-    src.interp s p (fun a s =>
-      let count := ((imm.interp! p).toBitVec.take 8).toNat
-      s.setAvx dst (a.mapLanes .W32 (fun x => if count < 32 then x >>> count else 0#32)) p next)
   | .vpternlogd dst src2 src3 imm =>
     src3.interp s p (fun c s =>
     src2.interp s p (fun b s =>
@@ -959,6 +955,10 @@ match i with
     count.interp s p (fun c s =>
     src.interp s p (fun a s =>
       s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
+  | .vpsrl n dst src count =>
+    count.interp s p (fun c s =>
+    src.interp s p (fun a s =>
+      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
   | .vpand dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
