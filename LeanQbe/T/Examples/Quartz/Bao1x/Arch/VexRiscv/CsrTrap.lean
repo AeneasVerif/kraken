@@ -394,6 +394,14 @@ def qOrList (w : Nat) : List (QExpr var fn (.bits w)) → QExpr var fn (.bits w)
 @[reducible] def csel (dec37 : QExpr var fn CsrSel) (id : CsrId) : QExpr var fn .bool :=
   .unop (.slice id.bitIdx 1) dec37
 
+/-- True iff any of the 26 R/W architectural CSRs (`idx 0..25`, `< 0xC00`) is selected. -/
+@[reducible] def csrAnyRwHit (dec37 : QExpr var fn CsrSel) : QExpr var fn .bool :=
+  (quartz| ($dec37)[25:0] != 0#26)
+
+/-- True iff any of the 11 R/O architectural CSRs (`idx 26..36`, `≥ 0xC00`) is selected. -/
+@[reducible] def csrAnyRoHit (dec37 : QExpr var fn CsrSel) : QExpr var fn .bool :=
+  (quartz| ($dec37)[36:26] != 0#11)
+
 /-- Single-view CSR write strobe `fire && csel dec37 id`. -/
 @[reducible] def csrWr (fire : QExpr var fn .bool) (dec37 : QExpr var fn CsrSel) (id : CsrId) :
     QExpr var fn .bool :=
@@ -850,7 +858,7 @@ def csrTrapNextBody {var fn}
                         (dec.iBusMmuException || (dec.iBusError && !dec.iBusCacheMiss))
     let decExcNew    := decIbusExc || !dec.instLegal
     let csrIllegal   :=
-      !csrPrivOk || !((oh[25:0] != 0#26) || (exe.csrReadOp && (oh[36:26] != 0#11)))
+      !csrPrivOk || !($csrAnyRwHit(oh) || (exe.csrReadOp && $csrAnyRoHit(oh)))
     let exeIsEcall   := exe.envCtrl == EnvCtrl.ecall
     let exeIsEbrk    := (exe.envCtrl == EnvCtrl.ebreak) && !(dbg.debugUsed && !dbg.disableEbreak)
     let exeExcNew    := exe.isValid && (

@@ -242,8 +242,9 @@ theorem cramAxiSoc_exact_5803 :
 /-- Standalone combinational async-reset overlay for `CrossbarState` (`713` async-clear + `3`
 async-set `wSelectNew:= 1` + `38` sync-only arbiter flops preserved: `rArb` `10` + `bArb` `10` +
 `6×3` master arbs). -/
-def qCrossbarAsyncRst : QCombModule CrossbarState.qtype CrossbarState.qtype :=
-  mkCombE "crossbar_async_rst" fun cb =>
+def crossbarAsyncRstFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn CrossbarState.qtype CrossbarState.qtype :=
+  .retFn "crossbar_async_rst" "inp" fun cb =>
     (quartz|
       let rdMs := $(qMapArray
         (fun _ cur => (quartz| { default(CrossbarRdMasterState) with arb := ($cur).arb }))
@@ -261,7 +262,7 @@ def qCrossbarAsyncRst : QCombModule CrossbarState.qtype CrossbarState.qtype :=
         { default(CrossbarWrState) with bArb := cb.wr.bArb, masters := wrMs }
       { rd := rd', wr := wr' })
 
-theorem qCrossbarAsyncRst_wf : qCrossbarAsyncRst.Wf :=
+theorem crossbarAsyncRstFn_wf : QFns.Wf crossbarAsyncRstFn :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 /-- Convert a crossbar master `AxiAddrChan` to an adapter slave `AxiAdapterAddrChan`. -/
@@ -297,7 +298,7 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
       (.pair CramAxiSocState CramAxiSocOut) :=
   (quartz|
     use cbFn      := qAxiCrossbar
-    use cbAsyncFn := qCrossbarAsyncRst
+    use cbAsyncFn := crossbarAsyncRstFn
     use adFn      := qAxiAxilAdapter
     use fdFn      := qFdreCosim
     use ramFn     := qRam1024x32Unmasked
@@ -543,7 +544,7 @@ theorem qCramAxiSoc_wf : qCramAxiSoc.Wf := by
   intro var1 var2 fn1 fn2
   dsimp only [qCramAxiSoc, mkSeq, cramAxiSocStepFn]
   refine FastWf.QFnsRel.bindClosed qAxiCrossbar_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qCrossbarAsyncRst_wf fun _ _ => ?_
+  refine FastWf.QFnsRel.bindClosed crossbarAsyncRstFn_wf fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qAxiAxilAdapter_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qFdreCosim_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qRam1024x32Unmasked_wf.1 fun _ _ => ?_

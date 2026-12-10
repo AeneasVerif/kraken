@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
@@ -37,15 +38,11 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend (QCombModule)
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 
 public section
 
 -- 1. Structured DBus / AXI4 Master Bridge Types (`quartz_struct!`, camelCase)
-
-quartz_struct! AxiWPayloadRec where
-  data : BitVec 32
-  strb : BitVec 4
-  last : BitVec 1
 
 quartz_struct! DbusCmdPayloadRec where
   wr      : BitVec 1
@@ -72,7 +69,7 @@ quartz_struct! DbusAxiInRec where
   bValid     : BitVec 1
   arReady    : BitVec 1
   rValid     : BitVec 1
-  rResp      : BitVec 2
+  rResp      : AxiResp
   rData      : BitVec 32
 
 quartz_struct! DbusAxiStateRec where
@@ -84,31 +81,18 @@ quartz_struct! DbusAxiStateRec where
   forkDataEn    : BitVec 1
   rsp           : DbusRspRec
 
-quartz_struct! DbusAxiAddrOutRec where
-  valid : BitVec 1
-  id    : BitVec 1
-  addr  : BitVec 32
-  len   : BitVec 8
-  size  : BitVec 3
-  burst : BitVec 2
-  lock  : BitVec 1
-  cache : BitVec 4
-  prot  : BitVec 3
-  qos   : BitVec 4
-
 quartz_struct! DbusAxiMooreOutRec where
   cmdReady : BitVec 1
   rsp      : DbusRspRec
 
 quartz_struct! DbusAxiOutRec where
-  cmdReady    : BitVec 1
-  rsp         : DbusRspRec
-  axiAw       : DbusAxiAddrOutRec
-  axiWValid   : BitVec 1
-  axiWPayload : AxiWPayloadRec
-  axiBReady   : BitVec 1
-  axiAr       : DbusAxiAddrOutRec
-  axiRReady   : BitVec 1
+  cmdReady  : BitVec 1
+  rsp       : DbusRspRec
+  axiAw     : AxiSlaveAddrChan
+  axiW      : AxiWChan
+  axiBReady : BitVec 1
+  axiAr     : AxiSlaveAddrChan
+  axiRReady : BitVec 1
 
 quartz_struct! Fork2StepOutRec where
   addrFire       : BitVec 1
@@ -121,13 +105,11 @@ end
 
 @[expose] public section
 
-abbrev AxiWPayload     : QType := AxiWPayloadRec.qtype
 abbrev DbusCmdPayload  : QType := DbusCmdPayloadRec.qtype
 abbrev DbusCmdStage    : QType := DbusCmdStageRec.qtype
 abbrev DbusRsp         : QType := DbusRspRec.qtype
 abbrev DbusAxiIn       : QType := DbusAxiInRec.qtype
 abbrev DbusAxiState    : QType := DbusAxiStateRec.qtype
-abbrev DbusAxiAddrOut  : QType := DbusAxiAddrOutRec.qtype
 abbrev DbusAxiMooreOut : QType := DbusAxiMooreOutRec.qtype
 abbrev DbusAxiOut      : QType := DbusAxiOutRec.qtype
 abbrev Fork2StepOut    : QType := Fork2StepOutRec.qtype
@@ -175,7 +157,8 @@ def stepS2mPipe (rst cmdValid beatFire s2mReady : QExpr var fn .bool)
       payload :=
         if $s2mReady then (if $m2s.valid then $m2s.payload else $cmdPayload) else $s2m.payload })
 
-/-- Build full `193`-bit AXI4/DBus Moore outputs directly from start-of-cycle `DbusAxiState`. -/
+/-- Build full `196`-bit AXI4/DBus Moore outputs directly from start-of-cycle `DbusAxiState`
+using canonical `Soc.AxiTypes` channels (`AxiSlaveAddrChan`, `AxiWChan`). -/
 def dbusAxiFullOutBody (st : QExpr var fn DbusAxiState) : QEExpr var fn DbusAxiOut :=
   (quartz|
     let s := $st; let sPay := s.s2m.payload
@@ -184,15 +167,19 @@ def dbusAxiFullOutBody (st : QExpr var fn DbusAxiState) : QEExpr var fn DbusAxiO
     let awValid   := addrIssue && sPay.wr
     let arValid   := addrIssue && !sPay.wr
     let wValid    := canIssue && s.forkDataEn && sPay.wr
-    let awOut : DbusAxiAddrOut := {
-      valid := awValid, id := false, addr := sPay.address,
+    let awOut : AxiSlaveAddrChan := {
+      id := false, addr := sPay.address,
       len := if sPay.size == 5#3 then 7#8 else 0#8,
-      size := 2#3, burst := 1#2, lock := false, cache := 0xF#4, prot := 2#3, qos := 0#4
+      size := 2#3, burst := AxiBurst.incr, lock := false, cache := 0xF#4, prot := 2#3,
+      qos := 0#4, user := false, valid := awValid
     }
     let arOut := { awOut with valid := arValid }
-    let wPay  : AxiWPayload := { data := sPay.data, strb := sPay.mask, last := sPay.last }
+    let wChan : AxiWChan := {
+      payload := { data := sPay.data, strb := sPay.mask, last := sPay.last },
+      user := false, valid := wValid
+    }
     { cmdReady := !s.m2s.valid, rsp := s.rsp,
-      axiAw := awOut, axiWValid := wValid, axiWPayload := wPay,
+      axiAw := awOut, axiW := wChan,
       axiBReady := true, axiAr := arOut, axiRReady := true })
 
 /-- Pure Wave-4 next-state transition (`188` FF) with explicit top-level `rst:.bool`. -/
@@ -213,7 +200,7 @@ def dbusAxiNextBody (rst : QExpr var fn .bool)
     let wrIssued := beatFire && sPay.wr
     let pendStep := $qStepUpDown(s.pendingWrites, wrIssued, i.bValid)
     let rspNext  : DbusRsp :=
-      { valid := !$rst && i.rValid, error := i.rResp != 0#2, data := i.rData }
+      { valid := !$rst && i.rValid, error := i.rResp != AxiResp.okay, data := i.rData }
     { m2s           := m2sNext,
       s2m           := s2mNext,
       pendingWrites := if $rst then 0#3 else pendStep,
@@ -263,7 +250,7 @@ def dbusAxiStep
 
 theorem dbusAxi_dims :
     DbusAxiState.size = 188 ∧ DbusAxiState.hasNoPadding = true ∧
-    DbusAxiIn.size = 113 ∧ DbusAxiMooreOut.size = 35 ∧ DbusAxiOut.size = 193 :=
+    DbusAxiIn.size = 113 ∧ DbusAxiMooreOut.size = 35 ∧ DbusAxiOut.size = 196 :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem dbusAxiMooreOut_wf : dbusAxiMooreOut.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)

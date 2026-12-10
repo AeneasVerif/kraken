@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Fetch
@@ -101,22 +102,20 @@ quartz_struct! VexCoreStateRec where
   jtagTckPos : Debug.JtagTckPosStateRec
   jtagTckNeg : Debug.JtagTckNegStateRec
 
--- External IBus AXI4 read-response pins (`67` bits).
+-- External IBus AXI4 read-response pins (`68` bits, typed `AxiResp`).
 quartz_struct! IBusMemRspInRec where
   cmdReady : BitVec 1
   rspValid : BitVec 1
   rspData  : BitVec 64
-  rspResp  : BitVec 2
+  rspResp  : Soc.AxiTypes.AxiResp
 
--- External DBus AXI4 slave response pins (`40` bits).
+-- External DBus AXI4 slave response pins unified on `Soc.AxiTypes` (`AxiBChan`, `AxiRChan`).
 quartz_struct! DBusAxiRspInRec where
   awReady : BitVec 1
   wReady  : BitVec 1
-  bValid  : BitVec 1
+  b       : Soc.AxiTypes.AxiBChan
   arReady : BitVec 1
-  rValid  : BitVec 1
-  rResp   : BitVec 2
-  rData   : BitVec 32
+  r       : Soc.AxiTypes.AxiRChan
 
 -- External read-data returns from the `16` cut cache SRAM macros (`QVec` `.array`).
 quartz_struct! CacheSramRdInRec where
@@ -349,23 +348,23 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
       use axiFullOutFn   := DbusAxi.dbusAxiFullOut
       use csrEarlyFn     := CsrTrap.csrTrapEarlyMod
       use mmuLookupFn    := Mmu.mmuLookup
-      use icLookupFn     := ICache.qICacheLookup
+      use icLookupFn     := ICache.icacheLookupFn
       use rvcDecompFn    := Decode.rvcDecomp
       use rv32DecFn      := Decode.rv32Decode
       use dcWbCombFn     := DataCache.dcacheWbCombMod
-      use srcPluginFn    := AluBranchShift.qSrcPlugin
-      use intAluFn       := AluBranchShift.qIntAlu
-      use branchUnitFn   := AluBranchShift.qBranchUnit
-      use shift1Fn       := AluBranchShift.qShiftStage1
-      use memResMuxFn    := AluBranchShift.qMemResultMux
+      use srcPluginFn    := AluBranchShift.srcPluginFn
+      use intAluFn       := AluBranchShift.intAluFn
+      use branchUnitFn   := AluBranchShift.branchUnitFn
+      use shift1Fn       := AluBranchShift.shiftStage1Fn
+      use memResMuxFn    := AluBranchShift.memResultMuxFn
       use storeAlignFn   := Lsu.lsuStoreAlignMod
-      use wbStageCombFn  := RegFile.qWbStageComb
+      use wbStageCombFn  := RegFile.wbStageCombFn
       use csrRmwFn       := CsrTrap.csrRmwMod
       use wbCommitFn     := PipeArb.wbCommitEval
       use resolveOpFn    := RegFile.resolveOperand
       use fourStageArbFn := PipeArb.fourStageArb
       use jumpArbFn      := PipeArb.jumpArb
-      use nextPcFn       := Fetch.qNextPc
+      use nextPcFn       := Fetch.nextPcFn
       use fetchNextFn    := Fetch.qFetchStep
       use decompNextFn   := Fetch.qDecompStep
       use stageRegsNextFn := StageRegs.qStageRegsStep
@@ -374,7 +373,7 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
       use aesZknNextFn   := AesZkn.qAesZkn
       use csrNextFn      := CsrTrap.csrTrapNextMod
       use mmuNextFn      := Mmu.mmuNext
-      use icNextFn       := ICache.qICacheNext
+      use icNextFn       := ICache.icacheNextFn
       use dcNextFn       := DataCache.dcacheNextMod
       use axiNextFn      := DbusAxi.dbusAxiNext
       fn stepCpuAclk (arg : .pair CpuAclkState CpuAclkIn) : CpuAclkStepOut :=
@@ -504,14 +503,15 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
         let oh              := csr.micro.csrDecOh
         let privTooLow      := effPriv < ex.inst[29:28]
         let csrSelfExc      := ex.valid && (
-          (ex.ctrl.mem.isCsr && (privTooLow || !((oh[25:0] != 0#26) ||
-            ((oh[36:26] != 0#11) && ex.ctrl.csrRdOp)))) ||
+          (ex.ctrl.mem.isCsr && (privTooLow || !($CsrTrap.csrAnyRwHit(oh) ||
+            ($CsrTrap.csrAnyRoHit(oh) && ex.ctrl.csrRdOp)))) ||
           ((ex.ctrl.mem.wb.envCtrl == EnvCtrl.xret) && privTooLow) ||
           (ex.ctrl.mem.wb.envCtrl == EnvCtrl.ecall) ||
           ((ex.ctrl.mem.wb.envCtrl == EnvCtrl.ebreak) && !(dbgCtrl.debugUsed &&
             !dbgCtrl.disableEbreak)))
         let csrWriteSatp    :=
-          oh[8] && ex.valid && ex.ctrl.mem.isCsr && ex.ctrl.csrWrOp && !privTooLow
+          $CsrTrap.csel(oh, CsrTrap.CsrId.satp) && ex.valid && ex.ctrl.mem.isCsr &&
+            ex.ctrl.csrWrOp && !privTooLow
         let reschedNxt      := (ex.valid && ex.ctrl.isSfenceVma) || csrWriteSatp
         let mmuBusy         := mmu.ptw.state != 0#3
         let predJumpVal     := stitch.decodeIsValid && dec.ctrl.predBranched
@@ -690,10 +690,10 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
           rst := rst, state := ic, hit := icRes.hit, mmu := icMmu,
           ctrl := { flush := icFlush, prefetchPc := pcSel[31:1] ++ false,
                     fetchValid := ft.s1InValid, fetchStuck := !s1InRdy, decodeStuck := !s1OutRdy,
-                    fillValid := icFillValid, fillAddr := icRes.decodePhysAddr,
+                    fillValid := icFillValid,
                     memCmdReady := inp.ibusRsp.cmdReady, memRspValid := inp.ibusRsp.rspValid,
                     memRspData := inp.ibusRsp.rspData,
-                    memRspError := inp.ibusRsp.rspResp != 0#2 } })
+                    memRspError := inp.ibusRsp.rspResp != Soc.AxiTypes.AxiResp.okay } })
         -- 4H. DataCache (`264` FF + 4 data cmds + 4 tag cmds)
         let dcExecAddr := if forceDp then mmuRes.ptwCmdAddr ++ 0#2 else srcOut.addSub
         let dcNextIn := $mkDcNextIn(rst, dc, dcComb, stages, arbOut, wbCommit,
@@ -705,8 +705,9 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
           cmdPayload := { wr := dcMem.cmdWr, address := dcMem.cmdAddr, data := dcMem.cmdData,
                           mask := dcMem.cmdMask, size := dcMem.cmdSize, last := dcMem.cmdLast },
           awReady := inp.dbusAxi.awReady, wReady := inp.dbusAxi.wReady,
-          bValid := inp.dbusAxi.bValid, arReady := inp.dbusAxi.arReady,
-          rValid := inp.dbusAxi.rValid, rResp := inp.dbusAxi.rResp, rData := inp.dbusAxi.rData }))
+          bValid := inp.dbusAxi.b.valid, arReady := inp.dbusAxi.arReady,
+          rValid := inp.dbusAxi.r.valid, rResp := inp.dbusAxi.r.resp,
+          rData := inp.dbusAxi.r.data }))
         -- 4J. Assemble `CpuAclkState` (`4,213` FF), taped-out `VexCoreOut`, and `DebugCoreTapIn`
         let cpuNext : CpuAclkState :=
           { fetch := fetchRes.1, decomp := decompRes.1, stages := stagesRes.1, regFile := rfRes.1
@@ -796,23 +797,23 @@ theorem stepCpuAclk_wf : stepCpuAclk.Wf := by
   refine QFnsRel.bindClosed DbusAxi.dbusAxiFullOut_wf fun _ _ =>
          QFnsRel.bindClosed CsrTrap.csrTrapEarlyMod_wf fun _ _ =>
          QFnsRel.bindClosed Mmu.mmuLookup_wf fun _ _ =>
-         QFnsRel.bindClosed ICache.qICacheLookup_wf fun _ _ =>
+         QFnsRel.bindClosed ICache.icacheLookupFn_wf fun _ _ =>
          QFnsRel.bindClosed Decode.rvcDecomp_wf fun _ _ =>
          QFnsRel.bindClosed Decode.rv32Decode_wf fun _ _ =>
          QFnsRel.bindClosed DataCache.dcacheWbCombMod_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qSrcPlugin_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qIntAlu_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qBranchUnit_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qShiftStage1_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qMemResultMux_wf fun _ _ =>
+         QFnsRel.bindClosed AluBranchShift.srcPluginFn_wf fun _ _ =>
+         QFnsRel.bindClosed AluBranchShift.intAluFn_wf fun _ _ =>
+         QFnsRel.bindClosed AluBranchShift.branchUnitFn_wf fun _ _ =>
+         QFnsRel.bindClosed AluBranchShift.shiftStage1Fn_wf fun _ _ =>
+         QFnsRel.bindClosed AluBranchShift.memResultMuxFn_wf fun _ _ =>
          QFnsRel.bindClosed Lsu.lsuStoreAlignMod_wf fun _ _ =>
-         QFnsRel.bindClosed RegFile.qWbStageComb_wf fun _ _ =>
+         QFnsRel.bindClosed RegFile.wbStageCombFn_wf fun _ _ =>
          QFnsRel.bindClosed CsrTrap.csrRmwMod_wf fun _ _ =>
          QFnsRel.bindClosed PipeArb.wbCommitEval_wf fun _ _ =>
          QFnsRel.bindClosed RegFile.resolveOperand_wf fun _ _ =>
          QFnsRel.bindClosed PipeArb.fourStageArb_wf fun _ _ =>
          QFnsRel.bindClosed PipeArb.jumpArb_wf fun _ _ =>
-         QFnsRel.bindClosed Fetch.qNextPc_wf fun _ _ =>
+         QFnsRel.bindClosed Fetch.nextPcFn_wf fun _ _ =>
          QFnsRel.bindClosed Fetch.qFetchStep_wf.1 fun _ _ =>
          QFnsRel.bindClosed Fetch.qDecompStep_wf.1 fun _ _ =>
          QFnsRel.bindClosed StageRegs.qStageRegsStep_wf.1 fun _ _ =>
@@ -821,7 +822,7 @@ theorem stepCpuAclk_wf : stepCpuAclk.Wf := by
          QFnsRel.bindClosed AesZkn.qAesZkn_wf.1 fun _ _ =>
          QFnsRel.bindClosed CsrTrap.csrTrapNextMod_wf fun _ _ =>
          QFnsRel.bindClosed Mmu.mmuNext_wf fun _ _ =>
-         QFnsRel.bindClosed ICache.qICacheNext_wf fun _ _ =>
+         QFnsRel.bindClosed ICache.icacheNextFn_wf fun _ _ =>
          QFnsRel.bindClosed DataCache.dcacheNextMod_wf fun _ _ =>
          QFnsRel.bindClosed DbusAxi.dbusAxiNext_wf fun _ _ => ?_
   fast_quartz_wf

@@ -46,7 +46,7 @@ def fn43_mulDiv : ModWordFn := flattenModQSeq [] MulDiv.qMulDiv
 def fn44_aesZkn : ModWordFn := flattenModQSeq [] AesZkn.qAesZkn
 def fn45_csrTrapNext : ModWordFn := flattenModQFnsOpt [] CsrTrap.csrTrapNextMod.body
 def fn46_mmuNext : ModWordFn := flattenModQFnsOpt [] Mmu.mmuNext.body
-def fn47_icacheNext : ModWordFn := flattenModQFnsOpt [] ICache.qICacheNext.body
+def fn47_icacheNext : ModWordFn := flattenModQFnsOpt [] ICache.icacheNextFn
 def fn48_dcacheNext : ModWordFn := flattenModQFnsOpt [] DataCache.dcacheNextMod.body
 def fn49_dbusAxiNext : ModWordFn := flattenModQFnsOpt [] DbusAxi.dbusAxiNext.body
 def fn50_debugAclkMoore : ModWordFn := flattenModQFnsOpt [] Debug.debugAclkMooreOut.body
@@ -123,7 +123,8 @@ theorem vexSeq_checkWf (pkg : ModWordPkg) :
   | 5, _  => exact flattenModQSeq_checkWf pkg 44 [] _ AesZkn.qAesZkn_wf trivial
   | 6, _  => exact flattenModQFnsOpt_checkWf pkg 45 [] _ CsrTrap.csrTrapNextMod_wf trivial
   | 7, _  => exact flattenModQFnsOpt_checkWf pkg 46 [] _ Mmu.mmuNext_wf trivial
-  | 8, _  => exact flattenModQFnsOpt_checkWf pkg 47 [] _ ICache.qICacheNext_wf trivial
+  | 8, _  => exact flattenModQFnsOpt_checkWf pkg 47 [] ICache.icacheNextFn
+               ICache.icacheNextFn_wf trivial
   | 9, _  => exact flattenModQFnsOpt_checkWf pkg 48 [] _ DataCache.dcacheNextMod_wf trivial
   | 10, _ => exact flattenModQFnsOpt_checkWf pkg 49 [] _ DbusAxi.dbusAxiNext_wf trivial
   | 11, _ => exact flattenModQFnsOpt_checkWf pkg 50 [] _ Debug.debugAclkMooreOut_wf trivial

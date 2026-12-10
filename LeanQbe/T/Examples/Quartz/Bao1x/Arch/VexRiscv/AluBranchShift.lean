@@ -216,32 +216,43 @@ def memResultMuxCore {var fn} (inp : QExpr var fn MemResultMuxIn.qtype)
       else shOut
     else x.exRfData)
 
-/-! ## 4. Tier-3 `QFns` / `QCombModule` Exports & `.Wf` Proofs (`<= std3`) -/
+/-! ## 4. Tier-3 `QFns` Exports & `.Wf` Proofs (`<= std3`) -/
 
-def qSrcPlugin    : QCombModule SrcPluginIn.qtype SrcOut.qtype     :=
-  mkCombE "src_plugin"     fun x => srcPluginCore (quartz| x)
-def qIntAlu       : QCombModule IntAluIn.qtype (.bits 32)          :=
-  mkCombE "int_alu"        fun x => intAluCore (quartz| x)
-def qBranchUnit   : QCombModule BranchUnitIn.qtype BranchOut.qtype :=
-  mkCombE "branch_unit"    fun x => branchUnitCore (quartz| x)
-def qShiftStage1  : QCombModule ShiftStage1In.qtype (.bits 32)     :=
-  mkCombE "shift_stage1"   fun x => shiftStage1Core (quartz| x)
-def qShiftStage2  : QCombModule ShiftStage2In.qtype (.bits 32)     :=
-  mkCombE "shift_stage2"   fun x => shiftStage2Core (quartz| x)
-def qMemResultMux : QCombModule MemResultMuxIn.qtype (.bits 32)    :=
-  mkCombE "mem_result_mux" fun x => memResultMuxCore (quartz| x)
+def srcPluginFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn SrcPluginIn.qtype SrcOut.qtype :=
+  .retFn "src_plugin" "inp" fun x => srcPluginCore (quartz| x)
+
+def intAluFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn IntAluIn.qtype (.bits 32) :=
+  .retFn "int_alu" "inp" fun x => intAluCore (quartz| x)
+
+def branchUnitFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn BranchUnitIn.qtype BranchOut.qtype :=
+  .retFn "branch_unit" "inp" fun x => branchUnitCore (quartz| x)
+
+def shiftStage1Fn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn ShiftStage1In.qtype (.bits 32) :=
+  .retFn "shift_stage1" "inp" fun x => shiftStage1Core (quartz| x)
+
+def shiftStage2Fn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn ShiftStage2In.qtype (.bits 32) :=
+  .retFn "shift_stage2" "inp" fun x => shiftStage2Core (quartz| x)
+
+def memResultMuxFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn MemResultMuxIn.qtype (.bits 32) :=
+  .retFn "mem_result_mux" "inp" fun x => memResultMuxCore (quartz| x)
 
 theorem aluBranchShift_layout_checks :
     SrcOut.qtype.size = 97 ∧ SrcOut.qtype.hasNoPadding = true ∧
     BranchOut.qtype.size = 32 ∧ BranchOut.qtype.hasNoPadding = true := by
   decide
 
-theorem qSrcPlugin_wf : qSrcPlugin.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qIntAlu_wf : qIntAlu.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qBranchUnit_wf : qBranchUnit.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qShiftStage1_wf : qShiftStage1.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qShiftStage2_wf : qShiftStage2.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qMemResultMux_wf : qMemResultMux.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem srcPluginFn_wf : QFns.Wf srcPluginFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem intAluFn_wf : QFns.Wf intAluFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem branchUnitFn_wf : QFns.Wf branchUnitFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem shiftStage1Fn_wf : QFns.Wf shiftStage1Fn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem shiftStage2Fn_wf : QFns.Wf shiftStage2Fn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem memResultMuxFn_wf : QFns.Wf memResultMuxFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

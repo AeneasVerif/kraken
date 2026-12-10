@@ -22,7 +22,7 @@ word-level package for the entire `11,548`-FF `qBaochip1xSiliconWrap` (zero chil
   - `19..38`: `VexRiscv` combinational leaves (`QuartzWordCerts.VexComb`),
   - `39..53`: `VexRiscv` sequential & Debug/JTAG leaves (`QuartzWordCerts.VexSeq`),
   - `54..61`: `stepCpuAclk`, `qVexRiscvCore`, `qRam512x64`, `qRam128x22`, `qRam1024x32Mask4`,
-    `qStepVexCacheSrams`, `baochip1xCoreStepFn`, `qBaochip1xSiliconWrap`.
+    `stepVexCacheSramsFn`, `baochip1xCoreStepFn`, `qBaochip1xSiliconWrap`.
 - **`baochip1xModWordPkg : ModWordPkg`**: unified `62`-function `ModWordPkg`.
 - **`baochip1xModWordPkg_wf`**: `baochip1xModWordPkg.checkWf = true` (`<= std3`).
 - **`baochip1xModWordPkg_sound`**: bit-exact agreement between
@@ -60,23 +60,23 @@ def stepCpuAclkCallees : List (Option Nat) :=
   bindCallee DbusAxi.dbusAxiFullOut.body 19 ++
   bindCallee CsrTrap.csrTrapEarlyMod.body 20 ++
   bindCallee Mmu.mmuLookup.body 21 ++
-  bindCallee ICache.qICacheLookup.body 22 ++
+  bindCallee ICache.icacheLookupFn 22 ++
   bindCallee Decode.rvcDecomp.body 23 ++
   bindCallee Decode.rv32Decode.body 24 ++
   bindCallee DataCache.dcacheWbCombMod.body 25 ++
-  bindCallee AluBranchShift.qSrcPlugin.body 26 ++
-  bindCallee AluBranchShift.qIntAlu.body 27 ++
-  bindCallee AluBranchShift.qBranchUnit.body 28 ++
-  bindCallee AluBranchShift.qShiftStage1.body 29 ++
-  bindCallee AluBranchShift.qMemResultMux.body 30 ++
+  bindCallee AluBranchShift.srcPluginFn 26 ++
+  bindCallee AluBranchShift.intAluFn 27 ++
+  bindCallee AluBranchShift.branchUnitFn 28 ++
+  bindCallee AluBranchShift.shiftStage1Fn 29 ++
+  bindCallee AluBranchShift.memResultMuxFn 30 ++
   bindCallee Lsu.lsuStoreAlignMod.body 31 ++
-  bindCallee RegFile.qWbStageComb.body 32 ++
+  bindCallee RegFile.wbStageCombFn 32 ++
   bindCallee CsrTrap.csrRmwMod.body 33 ++
   bindCallee PipeArb.wbCommitEval.body 34 ++
   bindCallee RegFile.resolveOperand.body 35 ++
   bindCallee PipeArb.fourStageArb.body 36 ++
   bindCallee PipeArb.jumpArb.body 37 ++
-  bindCallee Fetch.qNextPc.body 38 ++
+  bindCallee Fetch.nextPcFn 38 ++
   bindCallee Fetch.qFetchStep.step 39 ++
   bindCallee Fetch.qDecompStep.step 40 ++
   bindCallee StageRegs.qStageRegsStep.step 41 ++
@@ -85,7 +85,7 @@ def stepCpuAclkCallees : List (Option Nat) :=
   bindCallee AesZkn.qAesZkn.step 44 ++
   bindCallee CsrTrap.csrTrapNextMod.body 45 ++
   bindCallee Mmu.mmuNext.body 46 ++
-  bindCallee ICache.qICacheNext.body 47 ++
+  bindCallee ICache.icacheNextFn 47 ++
   bindCallee DataCache.dcacheNextMod.body 48 ++
   bindCallee DbusAxi.dbusAxiNext.body 49
 
@@ -110,14 +110,14 @@ def stepVexCacheSramsCallees : List (Option Nat) :=
   bindCallee qRam1024x32Mask4.step 58
 
 def fn59_stepVexCacheSrams : ModWordFn :=
-  flattenModQFnsOpt stepVexCacheSramsCallees qStepVexCacheSrams.body
+  flattenModQFnsOpt stepVexCacheSramsCallees stepVexCacheSramsFn
 
 def baochip1xCoreStepCallees : List (Option Nat) :=
   bindCallee DbusAxi.dbusAxiFullOut.body 19 ++
   bindCallee Debug.debugAclkMooreOut.body 50 ++
   bindCallee qCramAxiSoc.step 18 ++
   bindCallee Core.qVexRiscvCore.step 55 ++
-  bindCallee qStepVexCacheSrams.body 59
+  bindCallee stepVexCacheSramsFn 59
 
 def fn60_baochip1xCoreStep : ModWordFn :=
   flattenModQFnsOpt baochip1xCoreStepCallees baochip1xCoreStepFn
@@ -260,23 +260,30 @@ private theorem baochip1x_callees_and_sound :
   have hs19 := flattenModQFnsOpt_sound pkg 19 [] _ rfl DbusAxi.dbusAxiFullOut_wf trivial
   have hs20 := flattenModQFnsOpt_sound pkg 20 [] _ rfl CsrTrap.csrTrapEarlyMod_wf trivial
   have hs21 := flattenModQFnsOpt_sound pkg 21 [] _ rfl Mmu.mmuLookup_wf trivial
-  have hs22 := flattenModQFnsOpt_sound pkg 22 [] _ rfl ICache.qICacheLookup_wf trivial
+  have hs22 := flattenModQFnsOpt_sound pkg 22 [] ICache.icacheLookupFn rfl
+    ICache.icacheLookupFn_wf trivial
   have hs23 := flattenModQFnsOpt_sound pkg 23 [] _ rfl Decode.rvcDecomp_wf trivial
   have hs24 := flattenModQFnsOpt_sound pkg 24 [] _ rfl Decode.rv32Decode_wf trivial
   have hs25 := flattenModQFnsOpt_sound pkg 25 [] _ rfl DataCache.dcacheWbCombMod_wf trivial
-  have hs26 := flattenModQFnsOpt_sound pkg 26 [] _ rfl AluBranchShift.qSrcPlugin_wf trivial
-  have hs27 := flattenModQFnsOpt_sound pkg 27 [] _ rfl AluBranchShift.qIntAlu_wf trivial
-  have hs28 := flattenModQFnsOpt_sound pkg 28 [] _ rfl AluBranchShift.qBranchUnit_wf trivial
-  have hs29 := flattenModQFnsOpt_sound pkg 29 [] _ rfl AluBranchShift.qShiftStage1_wf trivial
-  have hs30 := flattenModQFnsOpt_sound pkg 30 [] _ rfl AluBranchShift.qMemResultMux_wf trivial
+  have hs26 := flattenModQFnsOpt_sound pkg 26 [] AluBranchShift.srcPluginFn rfl
+    AluBranchShift.srcPluginFn_wf trivial
+  have hs27 := flattenModQFnsOpt_sound pkg 27 [] AluBranchShift.intAluFn rfl
+    AluBranchShift.intAluFn_wf trivial
+  have hs28 := flattenModQFnsOpt_sound pkg 28 [] AluBranchShift.branchUnitFn rfl
+    AluBranchShift.branchUnitFn_wf trivial
+  have hs29 := flattenModQFnsOpt_sound pkg 29 [] AluBranchShift.shiftStage1Fn rfl
+    AluBranchShift.shiftStage1Fn_wf trivial
+  have hs30 := flattenModQFnsOpt_sound pkg 30 [] AluBranchShift.memResultMuxFn rfl
+    AluBranchShift.memResultMuxFn_wf trivial
   have hs31 := flattenModQFnsOpt_sound pkg 31 [] _ rfl Lsu.lsuStoreAlignMod_wf trivial
-  have hs32 := flattenModQFnsOpt_sound pkg 32 [] _ rfl RegFile.qWbStageComb_wf trivial
+  have hs32 := flattenModQFnsOpt_sound pkg 32 [] RegFile.wbStageCombFn rfl
+    RegFile.wbStageCombFn_wf trivial
   have hs33 := flattenModQFnsOpt_sound pkg 33 [] _ rfl CsrTrap.csrRmwMod_wf trivial
   have hs34 := flattenModQFnsOpt_sound pkg 34 [] _ rfl PipeArb.wbCommitEval_wf trivial
   have hs35 := flattenModQFnsOpt_sound pkg 35 [] _ rfl RegFile.resolveOperand_wf trivial
   have hs36 := flattenModQFnsOpt_sound pkg 36 [] _ rfl PipeArb.fourStageArb_wf trivial
   have hs37 := flattenModQFnsOpt_sound pkg 37 [] _ rfl PipeArb.jumpArb_wf trivial
-  have hs38 := flattenModQFnsOpt_sound pkg 38 [] _ rfl Fetch.qNextPc_wf trivial
+  have hs38 := flattenModQFnsOpt_sound pkg 38 [] Fetch.nextPcFn rfl Fetch.nextPcFn_wf trivial
   have hs39 := flattenModQFnsOpt_sound pkg 39 [] _ rfl Fetch.qFetchStep_wf.1 trivial
   have hs40 := flattenModQFnsOpt_sound pkg 40 [] _ rfl Fetch.qDecompStep_wf.1 trivial
   have hs41 := flattenModQFnsOpt_sound pkg 41 [] _ rfl StageRegs.qStageRegsStep_wf.1 trivial
@@ -285,7 +292,8 @@ private theorem baochip1x_callees_and_sound :
   have hs44 := flattenModQFnsOpt_sound pkg 44 [] _ rfl AesZkn.qAesZkn_wf.1 trivial
   have hs45 := flattenModQFnsOpt_sound pkg 45 [] _ rfl CsrTrap.csrTrapNextMod_wf trivial
   have hs46 := flattenModQFnsOpt_sound pkg 46 [] _ rfl Mmu.mmuNext_wf trivial
-  have hs47 := flattenModQFnsOpt_sound pkg 47 [] _ rfl ICache.qICacheNext_wf trivial
+  have hs47 := flattenModQFnsOpt_sound pkg 47 [] ICache.icacheNextFn rfl
+    ICache.icacheNextFn_wf trivial
   have hs48 := flattenModQFnsOpt_sound pkg 48 [] _ rfl DataCache.dcacheNextMod_wf trivial
   have hs49 := flattenModQFnsOpt_sound pkg 49 [] _ rfl DbusAxi.dbusAxiNext_wf trivial
   have hs50 := flattenModQFnsOpt_sound pkg 50 [] _ rfl Debug.debugAclkMooreOut_wf trivial
@@ -301,7 +309,7 @@ private theorem baochip1x_callees_and_sound :
       ⟨fn20_csrTrapEarly, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs20 ?_
     refine calleesOk_bindQFns Mmu.mmuLookup_wf _ _ (by decide)
       ⟨fn21_mmuLookup, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs21 ?_
-    refine calleesOk_bindQFns ICache.qICacheLookup_wf _ _ (by decide)
+    refine calleesOk_bindQFns ICache.icacheLookupFn_wf _ _ (by decide)
       ⟨fn22_icacheLookup, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs22 ?_
     refine calleesOk_bindQFns Decode.rvcDecomp_wf _ _ (by decide)
       ⟨fn23_rvcDecomp, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs23 ?_
@@ -309,19 +317,19 @@ private theorem baochip1x_callees_and_sound :
       ⟨fn24_rv32Decode, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs24 ?_
     refine calleesOk_bindQFns DataCache.dcacheWbCombMod_wf _ _ (by decide)
       ⟨fn25_dcacheWbComb, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs25 ?_
-    refine calleesOk_bindQFns AluBranchShift.qSrcPlugin_wf _ _ (by decide)
+    refine calleesOk_bindQFns AluBranchShift.srcPluginFn_wf _ _ (by decide)
       ⟨fn26_srcPlugin, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs26 ?_
-    refine calleesOk_bindQFns AluBranchShift.qIntAlu_wf _ _ (by decide)
+    refine calleesOk_bindQFns AluBranchShift.intAluFn_wf _ _ (by decide)
       ⟨fn27_intAlu, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs27 ?_
-    refine calleesOk_bindQFns AluBranchShift.qBranchUnit_wf _ _ (by decide)
+    refine calleesOk_bindQFns AluBranchShift.branchUnitFn_wf _ _ (by decide)
       ⟨fn28_branchUnit, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs28 ?_
-    refine calleesOk_bindQFns AluBranchShift.qShiftStage1_wf _ _ (by decide)
+    refine calleesOk_bindQFns AluBranchShift.shiftStage1Fn_wf _ _ (by decide)
       ⟨fn29_shiftStage1, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs29 ?_
-    refine calleesOk_bindQFns AluBranchShift.qMemResultMux_wf _ _ (by decide)
+    refine calleesOk_bindQFns AluBranchShift.memResultMuxFn_wf _ _ (by decide)
       ⟨fn30_memResultMux, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs30 ?_
     refine calleesOk_bindQFns Lsu.lsuStoreAlignMod_wf _ _ (by decide)
       ⟨fn31_lsuStoreAlign, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs31 ?_
-    refine calleesOk_bindQFns RegFile.qWbStageComb_wf _ _ (by decide)
+    refine calleesOk_bindQFns RegFile.wbStageCombFn_wf _ _ (by decide)
       ⟨fn32_wbStageComb, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs32 ?_
     refine calleesOk_bindQFns CsrTrap.csrRmwMod_wf _ _ (by decide)
       ⟨fn33_csrRmw, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs33 ?_
@@ -333,7 +341,7 @@ private theorem baochip1x_callees_and_sound :
       ⟨fn36_fourStageArb, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs36 ?_
     refine calleesOk_bindQFns PipeArb.jumpArb_wf _ _ (by decide)
       ⟨fn37_jumpArb, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs37 ?_
-    refine calleesOk_bindQFns Fetch.qNextPc_wf _ _ (by decide)
+    refine calleesOk_bindQFns Fetch.nextPcFn_wf _ _ (by decide)
       ⟨fn38_nextPc, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs38 ?_
     refine calleesOk_bindQFns Fetch.qFetchStep_wf.1 _ _ (by decide)
       ⟨fn39_fetchStep, rfl, flattenModQSeq_inW _ _, flattenModQSeq_outW _ _⟩ hs39 ?_
@@ -351,7 +359,7 @@ private theorem baochip1x_callees_and_sound :
       ⟨fn45_csrTrapNext, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs45 ?_
     refine calleesOk_bindQFns Mmu.mmuNext_wf _ _ (by decide)
       ⟨fn46_mmuNext, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs46 ?_
-    refine calleesOk_bindQFns ICache.qICacheNext_wf _ _ (by decide)
+    refine calleesOk_bindQFns ICache.icacheNextFn_wf _ _ (by decide)
       ⟨fn47_icacheNext, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs47 ?_
     refine calleesOk_bindQFns DataCache.dcacheNextMod_wf _ _ (by decide)
       ⟨fn48_dcacheNext, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩ hs48 ?_
@@ -379,16 +387,16 @@ private theorem baochip1x_callees_and_sound :
   have hs58 := flattenModQFnsOpt_sound pkg 58 [] qRam1024x32Mask4.step rfl
     qRam1024x32Mask4_wf.1 trivial
   have hCal59 : CalleesOk pkg 59 stepVexCacheSramsCallees
-      (qStepVexCacheSrams.body QType.interp QType.interpFn) := by
-    dsimp only [stepVexCacheSramsCallees, qStepVexCacheSrams]
+      (stepVexCacheSramsFn QType.interp QType.interpFn) := by
+    dsimp only [stepVexCacheSramsCallees, stepVexCacheSramsFn]
     refine calleesOk_bindQFns qRam512x64_wf.1 _ _ (by decide)
       ⟨fn56_ram512x64, rfl, flattenModQSeq_inW _ _, flattenModQSeq_outW _ _⟩ hs56 ?_
     refine calleesOk_bindQFns qRam128x22_wf.1 _ _ (by decide)
       ⟨fn57_ram128x22, rfl, flattenModQSeq_inW _ _, flattenModQSeq_outW _ _⟩ hs57 ?_
     exact calleesOk_bindQFns_last qRam1024x32Mask4_wf.1 _ (by decide)
       ⟨fn58_ram1024x32Mask4, rfl, flattenModQSeq_inW _ _, flattenModQSeq_outW _ _⟩ hs58 trivial
-  have hs59 := flattenModQFnsOpt_sound pkg 59 stepVexCacheSramsCallees qStepVexCacheSrams.body rfl
-    qStepVexCacheSrams_wf hCal59
+  have hs59 := flattenModQFnsOpt_sound pkg 59 stepVexCacheSramsCallees stepVexCacheSramsFn rfl
+    stepVexCacheSramsFn_wf hCal59
   have hCal60 : CalleesOk pkg 60 baochip1xCoreStepCallees
       (baochip1xCoreStepFn QType.interp QType.interpFn) := by
     dsimp only [baochip1xCoreStepCallees, baochip1xCoreStepFn]
@@ -400,7 +408,7 @@ private theorem baochip1x_callees_and_sound :
       ⟨fn18_cramAxiSoc, rfl, flattenModQSeq_inW _ _, flattenModQSeq_outW _ _⟩ hs18 ?_
     refine calleesOk_bindQFns Core.qVexRiscvCore_wf.1 _ _ (by decide)
       ⟨fn55_vexRiscvCore, rfl, flattenModQSeq_inW _ _, flattenModQSeq_outW _ _⟩ hs55 ?_
-    exact calleesOk_bindQFns_last qStepVexCacheSrams_wf _ (by decide)
+    exact calleesOk_bindQFns_last stepVexCacheSramsFn_wf _ (by decide)
       ⟨fn59_stepVexCacheSrams, rfl, flattenModQFnsOpt_inW _ _, flattenModQFnsOpt_outW _ _⟩
       hs59 trivial
   have hs60 := flattenModQFnsOpt_sound pkg 60 baochip1xCoreStepCallees baochip1xCoreStepFn rfl
@@ -461,7 +469,7 @@ private theorem baochip1x_callees_and_sound :
             | 4, _ => exact flattenModQSeq_checkWf pkg 58 [] qRam1024x32Mask4
                         qRam1024x32Mask4_wf trivial
             | 5, _ => exact flattenModQFnsOpt_checkWf pkg 59 stepVexCacheSramsCallees
-                        qStepVexCacheSrams.body qStepVexCacheSrams_wf hCal59
+                        stepVexCacheSramsFn stepVexCacheSramsFn_wf hCal59
             | 6, _ => exact flattenModQFnsOpt_checkWf pkg 60 baochip1xCoreStepCallees
                         baochip1xCoreStepFn baochip1xCoreStepFn_wf hCal60
             | 7, _ => exact flattenModQSeq_checkWf pkg 61 baochip1xSiliconWrapCallees
