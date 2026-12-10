@@ -16,7 +16,6 @@ public import LeanQbe.T.Examples.Flint.Src.Arb
 public import LeanQbe.T.Examples.Flint.Src.Acb
 public import LeanQbe.T.Examples.Flint.Src.FmpzPoly
 public import LeanQbe.T.Examples.Flint.Src.FmpqPoly
-public import LeanQbe.T.Examples.Flint.Src.FmpqMat
 public import LeanQbe.T.Examples.Flint.Src.Qqbar
 public import LeanQbe.T.Std.BigNum.Src.BigInt
 public import LeanQbe.T.Std.BigNum.Src.BigRat
@@ -1078,10 +1077,10 @@ ulong qqbar_roots_fmpq_poly(QqbarCtx *ctx, qqbar_t *roots_out, const fmpq_poly_t
 }
 "
 
-/-- Closed self-contained `qqbar` + `qqbar_roots` + `arb`/`acb` + `fmpz_poly`/`fmpq_poly`/
-`fmpq_mat` + `Std.BigNum` QBE module (`0` externs, `0` exits, strictly acyclic). -/
+/-- Closed self-contained `qqbar` + `qqbar_roots` + `arb`/`acb` + `fmpz_poly`/`fmpq_poly`
++ `Std.BigNum` QBE module (`0` externs, `0` exits, strictly acyclic). -/
 def flintQqbarRootsMod : Module :=
-  ⟨flintQqbarMod.fns ++ flintQqbarRoots_fns, [], []⟩
+  ⟨flintQqbarMod.fns ++ FmpqPoly.flintFmpqPoly_fns ++ flintQqbarRoots_fns, [], []⟩
 
 end
 

@@ -1115,6 +1115,12 @@ public theorem CReal.mul_inv_cancel {x : CReal} (hx : x ≠ 0) : x * x⁻¹ = 1 
   rw [h2] at h1
   exact RegSeq.equiv_of_close h1 (RegSeq.ofRat 1).close_self
 
+public theorem CReal.inv_zero : (0 : CReal)⁻¹ = 0 := by
+  change CReal.inv 0 = 0; unfold CReal.inv; rw [dite_eq_left_of_eq_true (eq_true rfl)]
+
+public theorem CReal.div_eq_mul_inv (x y : CReal) : x / y = x * y⁻¹ := by
+  change CReal.div x y = x * CReal.inv y; unfold CReal.div; rfl
+
 /-! ### `CReal` & `CComplex` Ball Inclusion via Clamped Representatives -/
 
 private def RegSeq.clampBall (a : RegSeq) (b : RatBall) : RegSeq where

@@ -33,7 +33,6 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-set_option maxHeartbeats 16000000 in
 qbe_realize flintCaCertUnit
   exports ["flint_ca_cert_exec"]
   (name := flintCaCert) (chunkSize := 4) (imageShards := 16)

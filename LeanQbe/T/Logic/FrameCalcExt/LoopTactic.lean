@@ -186,6 +186,210 @@ theorem cont_of_tup_eq {ts : List Ty} {J : Cont ts} {xs ys : Tup Val ts} {m : Me
     (h : xs = ys) (hJ : J ys m) : J xs m :=
   h ▸ hJ
 
+/-- Read-only boolean flag join rule (`rc = (cond) ? 1 : 0;`) for `sig := [[i64]]`. -/
+theorem wp_join_bool {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[i64]] → Blocks Val Cont rs [[i64]]}
+    {entry : Tup Cont [[i64]] → Expr Val Cont rs}
+    (P : Prop)
+    (hbody : ∀ (J : Cont [i64]) (rc : Val i64),
+      rc = 0#64 ∨ rc = 1#64 → (rc = 1#64 → P) →
+      wp Γ Q X ((bodies (J, ())).get Member.here (rc, ())) m)
+    (hentry : ∀ (J : Cont [i64]),
+      (P → J (1#64, ()) m) → J (0#64, ()) m →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[i64]]) bodies entry) m :=
+  wp_join_group (fun xs m' => m' = m ∧ (xs.1 = 0#64 ∨ xs.1 = 1#64) ∧ (xs.1 = 1#64 → P))
+    (fun J ⟨rc, ⟨⟩⟩ _ ⟨hm, h01, h1⟩ => hm ▸ hbody J rc h01 h1)
+    (fun J hJ => hentry J (fun hp => hJ (1#64, ()) m ⟨rfl, Or.inr rfl, fun _ => hp⟩)
+      (hJ (0#64, ()) m ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩))
+
+/-- Curried 1-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars1 {Γ : Env} {rs : List Ty} {t1 : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1]] → Blocks Val Cont rs [[t1]]}
+    {entry : Tup Cont [[t1]] → Expr Val Cont rs}
+    (μ : Val t1 → Nat) (Inv : Val t1 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1]) (x1 : Val t1) (ml : Mem 64),
+      (∀ y1 ml', μ y1 < μ x1 → Inv y1 ml' → J (y1, ()) ml') →
+      Inv x1 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, ())) ml)
+    (hentry : ∀ (J : Cont [t1]),
+      (∀ x1 ml, Inv x1 ml → J (x1, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml => μ xs.1 = n ∧ Inv xs.1 ml)
+    (fun J _ ⟨x1, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 ml
+      (fun y1 ml' hlt hi' => ih (μ y1) (y1, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 ml hi => hJ (μ x1) (x1, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 2-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars2 {Γ : Env} {rs : List Ty} {t1 t2 : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2]] → Blocks Val Cont rs [[t1, t2]]}
+    {entry : Tup Cont [[t1, t2]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Nat) (Inv : Val t1 → Val t2 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2]) (x1 : Val t1) (x2 : Val t2) (ml : Mem 64),
+      (∀ y1 y2 ml', μ y1 y2 < μ x1 x2 → Inv y1 y2 ml' → J (y1, y2, ()) ml') →
+      Inv x1 x2 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2]),
+      (∀ x1 x2 ml, Inv x1 x2 ml → J (x1, x2, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml => μ xs.1 xs.2.1 = n ∧ Inv xs.1 xs.2.1 ml)
+    (fun J _ ⟨x1, x2, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 ml
+      (fun y1 y2 ml' hlt hi' => ih (μ y1 y2) (y1, y2, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 ml hi => hJ (μ x1 x2) (x1, x2, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 3-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars3 {Γ : Env} {rs : List Ty} {t1 t2 t3 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3]] → Blocks Val Cont rs [[t1, t2, t3]]}
+    {entry : Tup Cont [[t1, t2, t3]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Val t3 → Nat) (Inv : Val t1 → Val t2 → Val t3 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3) (ml : Mem 64),
+      (∀ y1 y2 y3 ml', μ y1 y2 y3 < μ x1 x2 x3 → Inv y1 y2 y3 ml' → J (y1, y2, y3, ()) ml') →
+      Inv x1 x2 x3 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3]),
+      (∀ x1 x2 x3 ml, Inv x1 x2 x3 ml → J (x1, x2, x3, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml => μ xs.1 xs.2.1 xs.2.2.1 = n ∧ Inv xs.1 xs.2.1 xs.2.2.1 ml)
+    (fun J _ ⟨x1, x2, x3, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 x3 ml
+      (fun y1 y2 y3 ml' hlt hi' =>
+        ih (μ y1 y2 y3) (y1, y2, y3, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 x3 ml hi => hJ (μ x1 x2 x3) (x1, x2, x3, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 4-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars4 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3, t4]] → Blocks Val Cont rs [[t1, t2, t3, t4]]}
+    {entry : Tup Cont [[t1, t2, t3, t4]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Val t3 → Val t4 → Nat)
+    (Inv : Val t1 → Val t2 → Val t3 → Val t4 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3, t4]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3) (x4 : Val t4)
+      (ml : Mem 64),
+      (∀ y1 y2 y3 y4 ml', μ y1 y2 y3 y4 < μ x1 x2 x3 x4 → Inv y1 y2 y3 y4 ml' →
+        J (y1, y2, y3, y4, ()) ml') →
+      Inv x1 x2 x3 x4 ml →
+      wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, x4, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3, t4]),
+      (∀ x1 x2 x3 x4 ml, Inv x1 x2 x3 x4 ml → J (x1, x2, x3, x4, ()) ml) →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3, t4]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml =>
+      μ xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 = n ∧ Inv xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 ml)
+    (fun J _ ⟨x1, x2, x3, x4, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 x3 x4 ml
+      (fun y1 y2 y3 y4 ml' hlt hi' =>
+        ih (μ y1 y2 y3 y4) (y1, y2, y3, y4, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 x3 x4 ml hi =>
+      hJ (μ x1 x2 x3 x4) (x1, x2, x3, x4, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 5-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars5 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 t5 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3, t4, t5]] → Blocks Val Cont rs [[t1, t2, t3, t4, t5]]}
+    {entry : Tup Cont [[t1, t2, t3, t4, t5]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Val t3 → Val t4 → Val t5 → Nat)
+    (Inv : Val t1 → Val t2 → Val t3 → Val t4 → Val t5 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3, t4, t5]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3)
+      (x4 : Val t4) (x5 : Val t5) (ml : Mem 64),
+      (∀ y1 y2 y3 y4 y5 ml', μ y1 y2 y3 y4 y5 < μ x1 x2 x3 x4 x5 → Inv y1 y2 y3 y4 y5 ml' →
+        J (y1, y2, y3, y4, y5, ()) ml') →
+      Inv x1 x2 x3 x4 x5 ml →
+      wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, x4, x5, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3, t4, t5]),
+      (∀ x1 x2 x3 x4 x5 ml, Inv x1 x2 x3 x4 x5 ml → J (x1, x2, x3, x4, x5, ()) ml) →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3, t4, t5]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml =>
+      μ xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 = n ∧
+      Inv xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 ml)
+    (fun J _ ⟨x1, x2, x3, x4, x5, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 x3 x4 x5 ml
+      (fun y1 y2 y3 y4 y5 ml' hlt hi' =>
+        ih (μ y1 y2 y3 y4 y5) (y1, y2, y3, y4, y5, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 x3 x4 x5 ml hi =>
+      hJ (μ x1 x2 x3 x4 x5) (x1, x2, x3, x4, x5, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 6-variable loop rule eliminating raw tuple projections. -/
+theorem wp_loop_vars6 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 t5 t6 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3, t4, t5, t6]] → Blocks Val Cont rs [[t1, t2, t3, t4, t5, t6]]}
+    {entry : Tup Cont [[t1, t2, t3, t4, t5, t6]] → Expr Val Cont rs}
+    (μ : Val t1 → Val t2 → Val t3 → Val t4 → Val t5 → Val t6 → Nat)
+    (Inv : Val t1 → Val t2 → Val t3 → Val t4 → Val t5 → Val t6 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3, t4, t5, t6]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3)
+      (x4 : Val t4) (x5 : Val t5) (x6 : Val t6) (ml : Mem 64),
+      (∀ y1 y2 y3 y4 y5 y6 ml', μ y1 y2 y3 y4 y5 y6 < μ x1 x2 x3 x4 x5 x6 →
+        Inv y1 y2 y3 y4 y5 y6 ml' → J (y1, y2, y3, y4, y5, y6, ()) ml') →
+      Inv x1 x2 x3 x4 x5 x6 ml →
+      wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, x4, x5, x6, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3, t4, t5, t6]),
+      (∀ x1 x2 x3 x4 x5 x6 ml, Inv x1 x2 x3 x4 x5 x6 ml → J (x1, x2, x3, x4, x5, x6, ()) ml) →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3, t4, t5, t6]]) bodies entry) m :=
+  wp_loop_group (fun n xs ml =>
+      μ xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 xs.2.2.2.2.2.1 = n ∧
+      Inv xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 xs.2.2.2.2.2.1 ml)
+    (fun J _ ⟨x1, x2, x3, x4, x5, x6, ⟨⟩⟩ ml ih ⟨hμ, hi⟩ => hbody J x1 x2 x3 x4 x5 x6 ml
+      (fun y1 y2 y3 y4 y5 y6 ml' hlt hi' =>
+        ih (μ y1 y2 y3 y4 y5 y6) (y1, y2, y3, y4, y5, y6, ()) ml' (hμ ▸ hlt) ⟨rfl, hi'⟩) hi)
+    (fun J hJ => hentry J fun x1 x2 x3 x4 x5 x6 ml hi =>
+      hJ (μ x1 x2 x3 x4 x5 x6) (x1, x2, x3, x4, x5, x6, ()) ml ⟨rfl, hi⟩)
+
+/-- Curried 1-variable join rule eliminating raw tuple projections. -/
+theorem wp_join_vars1 {Γ : Env} {rs : List Ty} {t1 : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1]] → Blocks Val Cont rs [[t1]]}
+    {entry : Tup Cont [[t1]] → Expr Val Cont rs}
+    (Inv : Val t1 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1]) (x1 : Val t1) (ml : Mem 64),
+      Inv x1 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, ())) ml)
+    (hentry : ∀ (J : Cont [t1]),
+      (∀ x1 ml, Inv x1 ml → J (x1, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1]]) bodies entry) m :=
+  wp_join_group (fun xs ml => Inv xs.1 ml)
+    (fun J ⟨x1, ⟨⟩⟩ ml hi => hbody J x1 ml hi)
+    (fun J hJ => hentry J fun x1 ml hi => hJ (x1, ()) ml hi)
+
+/-- Curried 2-variable join rule eliminating raw tuple projections. -/
+theorem wp_join_vars2 {Γ : Env} {rs : List Ty} {t1 t2 : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2]] → Blocks Val Cont rs [[t1, t2]]}
+    {entry : Tup Cont [[t1, t2]] → Expr Val Cont rs}
+    (Inv : Val t1 → Val t2 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2]) (x1 : Val t1) (x2 : Val t2) (ml : Mem 64),
+      Inv x1 x2 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2]),
+      (∀ x1 x2 ml, Inv x1 x2 ml → J (x1, x2, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2]]) bodies entry) m :=
+  wp_join_group (fun xs ml => Inv xs.1 xs.2.1 ml)
+    (fun J ⟨x1, x2, ⟨⟩⟩ ml hi => hbody J x1 x2 ml hi)
+    (fun J hJ => hentry J fun x1 x2 ml hi => hJ (x1, x2, ()) ml hi)
+
+/-- Curried 3-variable join rule eliminating raw tuple projections. -/
+theorem wp_join_vars3 {Γ : Env} {rs : List Ty} {t1 t2 t3 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3]] → Blocks Val Cont rs [[t1, t2, t3]]}
+    {entry : Tup Cont [[t1, t2, t3]] → Expr Val Cont rs}
+    (Inv : Val t1 → Val t2 → Val t3 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3) (ml : Mem 64),
+      Inv x1 x2 x3 ml → wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3]),
+      (∀ x1 x2 x3 ml, Inv x1 x2 x3 ml → J (x1, x2, x3, ()) ml) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3]]) bodies entry) m :=
+  wp_join_group (fun xs ml => Inv xs.1 xs.2.1 xs.2.2.1 ml)
+    (fun J ⟨x1, x2, x3, ⟨⟩⟩ ml hi => hbody J x1 x2 x3 ml hi)
+    (fun J hJ => hentry J fun x1 x2 x3 ml hi => hJ (x1, x2, x3, ()) ml hi)
+
+/-- Curried 4-variable join rule eliminating raw tuple projections. -/
+theorem wp_join_vars4 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t1, t2, t3, t4]] → Blocks Val Cont rs [[t1, t2, t3, t4]]}
+    {entry : Tup Cont [[t1, t2, t3, t4]] → Expr Val Cont rs}
+    (Inv : Val t1 → Val t2 → Val t3 → Val t4 → Mem 64 → Prop)
+    (hbody : ∀ (J : Cont [t1, t2, t3, t4]) (x1 : Val t1) (x2 : Val t2) (x3 : Val t3) (x4 : Val t4)
+      (ml : Mem 64), Inv x1 x2 x3 x4 ml →
+      wp Γ Q X ((bodies (J, ())).get Member.here (x1, x2, x3, x4, ())) ml)
+    (hentry : ∀ (J : Cont [t1, t2, t3, t4]),
+      (∀ x1 x2 x3 x4 ml, Inv x1 x2 x3 x4 ml → J (x1, x2, x3, x4, ()) ml) →
+      wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group (sig := [[t1, t2, t3, t4]]) bodies entry) m :=
+  wp_join_group (fun xs ml => Inv xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 ml)
+    (fun J ⟨x1, x2, x3, x4, ⟨⟩⟩ ml hi => hbody J x1 x2 x3 x4 ml hi)
+    (fun J hJ => hentry J fun x1 x2 x3 x4 ml hi => hJ (x1, x2, x3, x4, ()) ml hi)
+
 end
 
 syntax (name := grindFloopInv) "floop_inv"
@@ -287,6 +491,18 @@ syntax (name := tacFjumps) "fjumps" : tactic
 
 syntax (name := grindPeelBlocks) "peel_blocks" : grind
 syntax (name := tacPeelBlocks) "peel_blocks" : tactic
+
+syntax (name := grindFjoinBool) "fjoin_bool" ppSpace colGt term : grind
+syntax (name := tacFjoinBool) "fjoin_bool" ppSpace colGt term : tactic
+
+syntax (name := grindFjoinFwd) "fjoin_fwd" : grind
+syntax (name := tacFjoinFwd) "fjoin_fwd" : tactic
+
+syntax (name := tacFjoinElif) "fjoin_elif" : tactic
+
+syntax (name := tacFwhileVars) "fwhile_vars"
+  ppSpace "(" &"μ" " := " term ")" ppSpace "(" &"inv" " := " term ")" : tactic
+syntax (name := tacFjoinVars) "fjoin_vars" ppSpace "(" &"inv" " := " term ")" : tactic
 
 end
 
@@ -1424,6 +1640,188 @@ private def isJumpGoal (m : MVarId) : MetaM Bool := m.withContext do
   let root ← getMainGoal
   let m' ← FC.runIsolated root fun _ => Elab.Tactic.Grind.liftGrindM (dsimpGoalWpExpr root)
   replaceMainGoal [m']
+
+private def listExprLen? (e : Lean.Expr) : MetaM (Option Nat) := do
+  let mut cur ← whnfR e
+  let mut n := 0
+  for _ in [:16] do
+    if cur.isAppOfArity ``List.nil 1 then return some n
+    if cur.isAppOfArity ``List.cons 3 then
+      n := n + 1
+      cur ← whnfR (cur.getArg! 2)
+    else return none
+  return none
+
+/-- Peel a forwarding `Expr.group (sig := [ts])` whose single block immediately jumps to an outer
+continuation `outerJ` with a matching `hOuterJ : ∀ xs ml, P xs ml → outerJ xs ml` in `lctx`. -/
+private def fjoinFwdCore (root : MVarId) : TermElabM MVarId := do
+  let (mGrp, _, grpE) ← root.withContext (exposeGroupGoal root)
+  mGrp.withContext do
+    let some ts ← extractGroupSingleSigTs? grpE
+      | failMsg "fjoin_fwd: expected 1-block `Expr.group (sig := [ts])`"
+    let bodies := grpE.getArg! 4
+    let outerContTy := mkApp (mkConst ``LeanQbe.T.Cont) ts
+    let tupTy := mkTupValTy ts
+    -- Inspect block body to find `outerJ`
+    let outerJFv? : Option FVarId ←
+      withLocalDeclD `_J outerContTy fun jFv =>
+        withLocalDeclD `_xs tupTy fun xsFv => do
+          let jsE := mkAppN (mkConst ``Prod.mk [.zero, .zero])
+            #[outerContTy, mkConst ``Unit, jFv, mkConst ``Unit.unit]
+          let b0 := mkApp3 (mkConst ``LeanQbe.T.Blocks.get)
+            (mkConst ``LeanQbe.T.Val) (mkConst ``LeanQbe.T.Cont) (grpE.getArg! 2)
+          let _ := b0
+          let bodyApp ← whnf (mkApp bodies jsE)
+          let blk ← if bodyApp.isAppOfArity ``LeanQbe.T.Blocks.cons 7 then
+              pure (mkApp (bodyApp.getArg! 5) xsFv).headBeta
+            else pure bodyApp
+          let blkP ← peelWpHead blk
+          if blkP.isAppOfArity ``LeanQbe.T.Expr.jump 6 then
+            let targetJ := blkP.getArg! 4
+            if targetJ.isFVar then return some targetJ.fvarId!
+          return none
+    let some outerJ := outerJFv?
+      | failMsg "fjoin_fwd: group block body is not a direct forwarding `Expr.jump outerJ ...`"
+    -- Find `hOuter : ∀ xs ml, P xs ml → outerJ xs ml` in `lctx`
+    let lctx ← getLCtx
+    let mut found? : Option (Lean.Expr × Lean.Expr) := none
+    for d in lctx.decls.toArray.reverse do
+      let some d := d | continue
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      let .forallE _ _ (.forallE _ _ (.forallE _ pBody concl _) _) _ := ty | continue
+      let conclFn := concl.cleanupAnnotations.getAppFn
+      if conclFn == .fvar outerJ then
+        let pred ← withLocalDeclD `xs tupTy fun xs =>
+          withLocalDeclD `ml (mkApp (mkConst ``Mem) (mkNatLit 64)) fun ml =>
+            mkLambdaFVars #[xs, ml] (pBody.instantiateRev #[xs, ml])
+        found? := some (pred, d.toExpr)
+        break
+    let some (predE, hOuterE) := found?
+      | failMsg "fjoin_fwd: missing outer continuation `hJ : ∀ xs m, P xs m → J xs m`"
+    let predStx ← Term.exprToSyntax predE
+    let (gBody, gEntry) ← refineRule2 mGrp ``LeanQbe.T.wp_join_group #[predStx] "fjoin_fwd"
+    -- Discharge forwarding block body automatically
+    let hOuterStx ← gBody.withContext (Term.exprToSyntax hOuterE)
+    let rem ← Tactic.run gBody do
+      evalTactic (← `(tactic| intro _J _xs _ml _hp))
+      evalTactic (← `(tactic| dsimp only [LeanQbe.T.Blocks.get_here]))
+      evalTactic (← `(tactic| try wp_unfold))
+      evalTactic (← `(tactic| exact $hOuterStx _xs _ml _hp))
+    unless rem.isEmpty do
+      failMsg "fjoin_fwd: forwarding block did not close via outer continuation"
+    let (_, gEntryIntro) ← gEntry.introN 2 [`J, `hJ]
+    return gEntryIntro
+
+private partial def extractFunBinderNamesGo (count : Nat) (s : Syntax) (acc : Array Name) :
+    Array Name :=
+  if acc.size ≥ count then acc
+  else match s with
+    | .ident _ _ val _ =>
+      if val.isAnonymous then acc else acc.push val
+    | .node _ k args =>
+      if k == ``Lean.Parser.Term.fun then
+        if args.size ≥ 2 then extractFunBinderNamesGo count args[1]! acc else acc
+      else if k == ``Lean.Parser.Term.basicFun then
+        if args.size ≥ 1 then extractFunBinderNamesGo count args[0]! acc else acc
+      else if k == ``Lean.Parser.Term.typeAscription then
+        if args.size ≥ 1 then extractFunBinderNamesGo count args[0]! acc else acc
+      else if k == ``Lean.Parser.Term.explicitBinder then
+        if args.size ≥ 2 then extractFunBinderNamesGo count args[1]! acc else acc
+      else
+        args.foldl (fun a c => extractFunBinderNamesGo count c a) acc
+    | _ => acc
+
+private def extractFunBinderNames (stx : TSyntax `term) (count : Nat) : List Name :=
+  (extractFunBinderNamesGo count stx.raw #[]).toList
+
+@[tactic tacFjoinBool] public def evalTacFjoinBool : Tactic := fun stx => do
+  let `(tactic| fjoin_bool $pStx) := stx | throwUnsupportedSyntax
+  let root ← getMainGoal
+  let (mGrp, _, _) ← root.withContext (exposeGroupGoal root)
+  let (gB, gE) ← mGrp.withContext (refineRule2 mGrp ``wp_join_bool #[pStx] "fjoin_bool")
+  let (_, gB1) ← gB.introN 4 [`J, `rc, `hrc01, `hrc1]
+  let gB2 ← FC.runIsolated gB1 fun _ => Elab.Tactic.Grind.liftGrindM (dsimpGoalWpExpr gB1)
+  let (_, gE1) ← gE.introN 3 [`J, `hTrue, `hFalse]
+  replaceMainGoal [gB2, gE1]
+
+@[grind_tactic grindFjoinBool] public def evalGrindFjoinBool : GrindTactic := fun stx => do
+  let `(grind| fjoin_bool $pStx) := stx | throwUnsupportedSyntax
+  let g ← Elab.Tactic.Grind.getMainGoal
+  let parent := (← g.mvarId.getDecl).lctx
+  let (mGrp, _, _) ← g.mvarId.withContext (exposeGroupGoal g.mvarId)
+  let (gB, gE) ← mGrp.withContext (refineRule2 mGrp ``wp_join_bool #[pStx] "fjoin_bool")
+  let (_, gB1) ← gB.introN 4 [`J, `rc, `hrc01, `hrc1]
+  let gB2 ← Elab.Tactic.Grind.liftGrindM (dsimpGoalWpExpr gB1)
+  let (_, gE1) ← gE.introN 3 [`J, `hTrue, `hFalse]
+  Elab.Tactic.Grind.replaceMainGoal (← FC.C0Stepper.childGoals g parent [gB2, gE1])
+
+@[tactic tacFjoinFwd] public def evalTacFjoinFwd : Tactic := fun _ => do
+  let root ← getMainGoal
+  let gEntry ← fjoinFwdCore root
+  replaceMainGoal [gEntry]
+
+@[grind_tactic grindFjoinFwd] public def evalGrindFjoinFwd : GrindTactic := fun _ => do
+  let g ← Elab.Tactic.Grind.getMainGoal
+  let parent := (← g.mvarId.getDecl).lctx
+  let gEntry ← fjoinFwdCore g.mvarId
+  Elab.Tactic.Grind.replaceMainGoal (← FC.C0Stepper.childGoals g parent [gEntry])
+
+@[tactic tacFjoinElif] public def evalTacFjoinElif : Tactic := fun _ => do
+  let root ← getMainGoal
+  let gEntry ← fjoinFwdCore root
+  setGoals [gEntry]
+  evalTactic (← `(tactic| wp_unfold; refine ⟨fun _ => ?_, fun _ => ?_⟩))
+
+@[tactic tacFwhileVars] public def evalTacFwhileVars : Tactic := fun stx => do
+  let `(tactic| fwhile_vars (μ := $muStx) (inv := $invStx)) := stx | throwUnsupportedSyntax
+  let root ← getMainGoal
+  let (mGrp, _, grpE) ← root.withContext (exposeGroupGoal root)
+  let some ts ← mGrp.withContext (extractGroupSingleSigTs? grpE)
+    | throwError "fwhile_vars: expected 1-block `Expr.group (sig := [ts])`"
+  let some n ← mGrp.withContext (listExprLen? ts)
+    | throwError "fwhile_vars: could not determine loop variable arity"
+  let ruleName : Name ← match n with
+    | 1 => pure ``wp_loop_vars1
+    | 2 => pure ``wp_loop_vars2
+    | 3 => pure ``wp_loop_vars3
+    | 4 => pure ``wp_loop_vars4
+    | 5 => pure ``wp_loop_vars5
+    | 6 => pure ``wp_loop_vars6
+    | _ => throwError "fwhile_vars: unsupported arity {n} (supports 1..6)"
+  let (gB, gE) ← mGrp.withContext (refineRule2 mGrp ruleName #[muStx, invStx] "fwhile_vars")
+  let userNames := extractFunBinderNames invStx (n + 1)
+  let names : List Name :=
+    if userNames.length == n + 1 then `J :: userNames ++ [`hBack, `hInv] else []
+  let (fvs, gB1) ← gB.introN (n + 4) names
+  let gB2 ← FC.runIsolated gB1 fun _ => Elab.Tactic.Grind.liftGrindM (dsimpGoalWpExpr gB1)
+  let (_, gB3) ← gB2.revert #[fvs[n + 3]!]
+  let (_, gE1) ← gE.introN 2 [`J, `hJ]
+  replaceMainGoal [gB3, gE1]
+
+@[tactic tacFjoinVars] public def evalTacFjoinVars : Tactic := fun stx => do
+  let `(tactic| fjoin_vars (inv := $invStx)) := stx | throwUnsupportedSyntax
+  let root ← getMainGoal
+  let (mGrp, _, grpE) ← root.withContext (exposeGroupGoal root)
+  let some ts ← mGrp.withContext (extractGroupSingleSigTs? grpE)
+    | throwError "fjoin_vars: expected 1-block `Expr.group (sig := [ts])`"
+  let some n ← mGrp.withContext (listExprLen? ts)
+    | throwError "fjoin_vars: could not determine join variable arity"
+  let ruleName : Name ← match n with
+    | 1 => pure ``wp_join_vars1
+    | 2 => pure ``wp_join_vars2
+    | 3 => pure ``wp_join_vars3
+    | 4 => pure ``wp_join_vars4
+    | _ => throwError "fjoin_vars: unsupported arity {n} (supports 1..4)"
+  let (gB, gE) ← mGrp.withContext (refineRule2 mGrp ruleName #[invStx] "fjoin_vars")
+  let userNames := extractFunBinderNames invStx (n + 1)
+  let names : List Name :=
+    if userNames.length == n + 1 then `J :: userNames ++ [`hInv] else []
+  let (fvs, gB1) ← gB.introN (n + 3) names
+  let gB2 ← FC.runIsolated gB1 fun _ => Elab.Tactic.Grind.liftGrindM (dsimpGoalWpExpr gB1)
+  let (_, gB3) ← gB2.revert #[fvs[n + 2]!]
+  let (_, gE1) ← gE.introN 2 [`J, `hJ]
+  replaceMainGoal [gB3, gE1]
 
 end
 

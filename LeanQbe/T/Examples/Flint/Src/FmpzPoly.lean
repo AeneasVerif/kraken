@@ -373,16 +373,24 @@ u64 fmpz_poly_scalar_divexact_fmpz(FlintPolyCtx *ctx, fmpz_poly_t *res,
   if (fmpz_poly_fit_length(ctx->arena, res, len) == 0ULL) {
     return 0ULL;
   }
+  FlintArena *arena = ctx->arena;
+  u64 saved_top = arena->top;
+  u64 *rem_slot = (u64 *)fmpz_poly_arena_alloc(arena, 8ULL);
+  if ((u64)rem_slot == 0ULL) {
+    return 0ULL;
+  }
   BiPool *pool = ctx->pool;
   u64 i = 0ULL;
   while (i < len) {
-    u64 q = bi_divmod(pool, a->coeffs[i], c, (u64 *)0ULL);
-    if (q == BI_OOM) {
+    u64 q = bi_divmod(pool, a->coeffs[i], c, rem_slot);
+    if (q == BI_OOM || *rem_slot != BI_ZERO) {
+      arena->top = saved_top;
       return 0ULL;
     }
     res->coeffs[i] = q;
     i = i + 1ULL;
   }
+  arena->top = saved_top;
   res->length = len;
   fmpz_poly_normalise(res);
   return 1ULL;
@@ -643,108 +651,6 @@ u64 fmpz_poly_pseudo_rem(FlintPolyCtx *ctx, fmpz_poly_t *r,
   return 1ULL;
 }
 
-/* Upstream src/fmpz_poly/gcd.c: primitive Euclidean PRS exact GCD over Z[x]. */
-u64 fmpz_poly_gcd(FlintPolyCtx *ctx, fmpz_poly_t *res,
-                  const fmpz_poly_t *a, const fmpz_poly_t *b) {
-  BiPool *pool = ctx->pool;
-  FlintArena *arena = ctx->arena;
-  if (a->length == 0ULL && b->length == 0ULL) {
-    res->length = 0ULL;
-    return 1ULL;
-  }
-  if (a->length == 0ULL) {
-    if (bi_is_neg(pool, b->coeffs[b->length - 1ULL]) != 0ULL) {
-      return fmpz_poly_neg(ctx, res, b);
-    }
-    return fmpz_poly_set(arena, res, b);
-  }
-  if (b->length == 0ULL) {
-    if (bi_is_neg(pool, a->coeffs[a->length - 1ULL]) != 0ULL) {
-      return fmpz_poly_neg(ctx, res, a);
-    }
-    return fmpz_poly_set(arena, res, a);
-  }
-  u64 ca = fmpz_poly_content(pool, a);
-  u64 cb = fmpz_poly_content(pool, b);
-  if (ca == BI_OOM || cb == BI_OOM) {
-    return 0ULL;
-  }
-  u64 cg = bi_gcd(pool, ca, cb);
-  if (cg == BI_OOM) {
-    return 0ULL;
-  }
-  u64 maxl = (a->length > b->length) ? a->length : b->length;
-  u64 minl = (a->length < b->length) ? a->length : b->length;
-  if (fmpz_poly_fit_length(arena, res, minl) == 0ULL) {
-    return 0ULL;
-  }
-  u64 saved_top = arena->top;
-  fmpz_poly_t *u = (fmpz_poly_t *)fmpz_poly_arena_alloc(arena, sizeof(fmpz_poly_t));
-  fmpz_poly_t *v = (fmpz_poly_t *)fmpz_poly_arena_alloc(arena, sizeof(fmpz_poly_t));
-  fmpz_poly_t *r = (fmpz_poly_t *)fmpz_poly_arena_alloc(arena, sizeof(fmpz_poly_t));
-  u64 *ub = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
-  u64 *vb = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
-  u64 *rb = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
-  if ((u64)u == 0ULL || (u64)v == 0ULL || (u64)r == 0ULL ||
-      (u64)ub == 0ULL || (u64)vb == 0ULL || (u64)rb == 0ULL) {
-    arena->top = saved_top;
-    return 0ULL;
-  }
-  u->coeffs = ub;
-  u->length = 0ULL;
-  u->alloc = maxl;
-  v->coeffs = vb;
-  v->length = 0ULL;
-  v->alloc = maxl;
-  r->coeffs = rb;
-  r->length = 0ULL;
-  r->alloc = maxl;
-  if (a->length >= b->length) {
-    if (fmpz_poly_primitive_part(ctx, u, a) == 0ULL ||
-        fmpz_poly_primitive_part(ctx, v, b) == 0ULL) {
-      arena->top = saved_top;
-      return 0ULL;
-    }
-  } else {
-    if (fmpz_poly_primitive_part(ctx, u, b) == 0ULL ||
-        fmpz_poly_primitive_part(ctx, v, a) == 0ULL) {
-      arena->top = saved_top;
-      return 0ULL;
-    }
-  }
-  u64 loop_top = arena->top;
-  while (v->length > 0ULL) {
-    if (v->length == 1ULL) {
-      u->coeffs[0ULL] = BI_ONE;
-      u->length = 1ULL;
-      break;
-    }
-    if (fmpz_poly_pseudo_rem(ctx, r, u, v) == 0ULL) {
-      arena->top = saved_top;
-      return 0ULL;
-    }
-    if (r->length == 0ULL) {
-      if (fmpz_poly_set(arena, u, v) == 0ULL) {
-        arena->top = saved_top;
-        return 0ULL;
-      }
-      break;
-    }
-    if (fmpz_poly_primitive_part(ctx, r, r) == 0ULL) {
-      arena->top = saved_top;
-      return 0ULL;
-    }
-    if (fmpz_poly_set(arena, u, v) == 0ULL || fmpz_poly_set(arena, v, r) == 0ULL) {
-      arena->top = saved_top;
-      return 0ULL;
-    }
-    arena->top = loop_top;
-  }
-  u64 ok = fmpz_poly_scalar_mul_fmpz(ctx, res, u, cg);
-  arena->top = saved_top;
-  return ok;
-}
-
 /* Upstream src/fmpz_poly/divexact.c: exact division over Z[x]; returns 1 iff b | a. */
 u64 fmpz_poly_divexact(FlintPolyCtx *ctx, fmpz_poly_t *q,
                        const fmpz_poly_t *a, const fmpz_poly_t *b) {
@@ -836,6 +742,450 @@ u64 fmpz_poly_divexact(FlintPolyCtx *ctx, fmpz_poly_t *q,
   q->alloc = lenQ;
   q->length = qlen;
   return 1ULL;
+}
+
+/* 31-bit modular exponentiation base^exp mod p (p < 2^31 so u64 product never overflows). */
+u64 fmpz_poly_nmod_pow(u64 base, u64 exp, u64 p) {
+  u64 acc = 1ULL;
+  u64 b = base % p;
+  while (exp != 0ULL) {
+    if ((exp & 1ULL) != 0ULL) {
+      acc = (acc * b) % p;
+    }
+    exp = exp >> 1ULL;
+    if (exp != 0ULL) {
+      b = (b * b) % p;
+    }
+  }
+  return acc;
+}
+
+/* Deterministic Miller-Rabin primality test for odd n < 2^31 (Jaeschke bases 2, 7, 61). */
+u64 fmpz_poly_is_prime31(u64 n) {
+  if (n < 5ULL || (n & 1ULL) == 0ULL) {
+    return (n == 2ULL || n == 3ULL) ? 1ULL : 0ULL;
+  }
+  u64 d = n - 1ULL;
+  u64 s = 0ULL;
+  while ((d & 1ULL) == 0ULL) {
+    d = d >> 1ULL;
+    s = s + 1ULL;
+  }
+  u64 k = 0ULL;
+  while (k < 3ULL) {
+    u64 a = (k == 0ULL) ? 2ULL : ((k == 1ULL) ? 7ULL : 61ULL);
+    if (a < n) {
+      u64 x = fmpz_poly_nmod_pow(a, d, n);
+      if (x != 1ULL && x != n - 1ULL) {
+        u64 pass = 0ULL;
+        u64 r = 1ULL;
+        while (r < s) {
+          x = (x * x) % n;
+          if (x == n - 1ULL) {
+            pass = 1ULL;
+            break;
+          }
+          r = r + 1ULL;
+        }
+        if (pass == 0ULL) {
+          return 0ULL;
+        }
+      }
+    }
+    k = k + 1ULL;
+  }
+  return 1ULL;
+}
+
+/* Reduce BiPool BigInt handle z modulo 31-bit prime p (returns p on OOM). */
+u64 fmpz_poly_bi_mod_p(BiPool *pool, u64 *rem_slot, u64 z, u64 p, u64 p_bi) {
+  if (z == BI_ZERO) {
+    return 0ULL;
+  }
+  if ((z & 1ULL) != 0ULL) {
+    u64 neg = z >> 63ULL;
+    u64 uz = (z >> 1ULL) | (z & BI_SIGN_BIT);
+    u64 mag = (neg != 0ULL) ? (0ULL - uz) : uz;
+    u64 r = mag % p;
+    return (neg != 0ULL && r != 0ULL) ? (p - r) : r;
+  }
+  u64 q = bi_divmod(pool, z, p_bi, rem_slot);
+  if (q == BI_OOM) {
+    return p;
+  }
+  return (*rem_slot) >> 1ULL;
+}
+
+/* In-place monic Euclidean GCD in F_p[x]; writes monic GCD into a[0..len-1], returns len. */
+u64 fmpz_poly_nmod_gcd(u64 *a, u64 la, u64 *b, u64 lb, u64 p) {
+  u64 *cur = a;
+  u64 *nxt = b;
+  while (la > 0ULL && cur[la - 1ULL] == 0ULL) {
+    la = la - 1ULL;
+  }
+  while (lb > 0ULL && nxt[lb - 1ULL] == 0ULL) {
+    lb = lb - 1ULL;
+  }
+  while (lb > 0ULL) {
+    u64 lc = nxt[lb - 1ULL];
+    u64 inv_lc = fmpz_poly_nmod_pow(lc, p - 2ULL, p);
+    if ((lc * inv_lc) % p != 1ULL) {
+      return 0ULL;
+    }
+    while (la >= lb) {
+      u64 c = (cur[la - 1ULL] * inv_lc) % p;
+      if (c != 0ULL) {
+        u64 j = 0ULL;
+        while (j < lb) {
+          u64 t = (c * nxt[j]) % p;
+          u64 old = cur[la - lb + j];
+          cur[la - lb + j] = (old >= t) ? (old - t) : (old + p - t);
+          j = j + 1ULL;
+        }
+      }
+      la = la - 1ULL;
+      while (la > 0ULL && cur[la - 1ULL] == 0ULL) {
+        la = la - 1ULL;
+      }
+    }
+    u64 *tmp_p = cur;
+    cur = nxt;
+    nxt = tmp_p;
+    u64 tmp_l = la;
+    la = lb;
+    lb = tmp_l;
+  }
+  if (la > 0ULL) {
+    u64 lc = cur[la - 1ULL];
+    u64 inv_lc = fmpz_poly_nmod_pow(lc, p - 2ULL, p);
+    if ((lc * inv_lc) % p != 1ULL) {
+      return 0ULL;
+    }
+    u64 i = 0ULL;
+    while (i < la) {
+      a[i] = (cur[i] * inv_lc) % p;
+      i = i + 1ULL;
+    }
+  }
+  return la;
+}
+
+/* Upstream src/fmpz_poly/gcd_modular.c: Brown modular GCD over 31-bit primes with
+   symmetric Garner CRT + certified exact trial-division verification. */
+u64 fmpz_poly_gcd_modular(FlintPolyCtx *ctx, fmpz_poly_t *out,
+                          const fmpz_poly_t *u, const fmpz_poly_t *v) {
+  FlintArena *arena = ctx->arena;
+  BiPool *pool = ctx->pool;
+  u64 lu = u->length;
+  u64 lv = v->length;
+  if (lv < 3ULL || lu < lv || out->alloc < lv) {
+    return 0ULL;
+  }
+  u64 glc = bi_gcd(pool, u->coeffs[lu - 1ULL], v->coeffs[lv - 1ULL]);
+  if (glc == BI_OOM) {
+    return 0ULL;
+  }
+  u64 saved_top = arena->top;
+  u64 *up = (u64 *)fmpz_poly_arena_alloc(arena, lu * 8ULL);
+  u64 *vp = (u64 *)fmpz_poly_arena_alloc(arena, lv * 8ULL);
+  u64 *crt = (u64 *)fmpz_poly_arena_alloc(arena, lv * 8ULL);
+  u64 *rem_slot = (u64 *)fmpz_poly_arena_alloc(arena, 8ULL);
+  fmpz_poly_t *cand = (fmpz_poly_t *)fmpz_poly_arena_alloc(arena, sizeof(fmpz_poly_t));
+  fmpz_poly_t *qchk = (fmpz_poly_t *)fmpz_poly_arena_alloc(arena, sizeof(fmpz_poly_t));
+  u64 *cbuf = (u64 *)fmpz_poly_arena_alloc(arena, lv * 8ULL);
+  u64 *qbuf = (u64 *)fmpz_poly_arena_alloc(arena, lu * 8ULL);
+  if ((u64)up == 0ULL || (u64)vp == 0ULL || (u64)crt == 0ULL || (u64)rem_slot == 0ULL ||
+      (u64)cand == 0ULL || (u64)qchk == 0ULL || (u64)cbuf == 0ULL || (u64)qbuf == 0ULL) {
+    arena->top = saved_top;
+    return 0ULL;
+  }
+  cand->coeffs = cbuf;
+  cand->alloc = lv;
+  cand->length = 0ULL;
+  qchk->coeffs = qbuf;
+  qchk->alloc = lu;
+  qchk->length = 0ULL;
+  u64 modM = BI_ONE;
+  u64 crt_len = lv + 1ULL;
+  u64 p = 2147483647ULL;
+  u64 primes_used = 0ULL;
+  u64 done = 0ULL;
+  while (primes_used < 192ULL && p > 1000000ULL && done == 0ULL) {
+    while (p > 1000000ULL && fmpz_poly_is_prime31(p) == 0ULL) {
+      p = p - 2ULL;
+    }
+    if (p <= 1000000ULL) {
+      break;
+    }
+    u64 p_bi = bi_from_i64(pool, (i64)p);
+    if (p_bi == BI_OOM) {
+      break;
+    }
+    u64 glc_p = fmpz_poly_bi_mod_p(pool, rem_slot, glc, p, p_bi);
+    u64 ulc_p = (glc_p == p) ? p
+      : fmpz_poly_bi_mod_p(pool, rem_slot, u->coeffs[lu - 1ULL], p, p_bi);
+    u64 vlc_p = (ulc_p == p) ? p
+      : fmpz_poly_bi_mod_p(pool, rem_slot, v->coeffs[lv - 1ULL], p, p_bi);
+    if (glc_p == p || ulc_p == p || vlc_p == p) {
+      break;
+    }
+    if (glc_p != 0ULL && ulc_p != 0ULL && vlc_p != 0ULL &&
+        (ulc_p * fmpz_poly_nmod_pow(ulc_p, p - 2ULL, p)) % p == 1ULL) {
+      primes_used = primes_used + 1ULL;
+      u64 red_ok = 1ULL;
+      u64 i = 0ULL;
+      while (i < lu) {
+        u64 r = fmpz_poly_bi_mod_p(pool, rem_slot, u->coeffs[i], p, p_bi);
+        if (r == p) {
+          red_ok = 0ULL;
+          break;
+        }
+        up[i] = r;
+        i = i + 1ULL;
+      }
+      i = 0ULL;
+      while (i < lv && red_ok != 0ULL) {
+        u64 r = fmpz_poly_bi_mod_p(pool, rem_slot, v->coeffs[i], p, p_bi);
+        if (r == p) {
+          red_ok = 0ULL;
+          break;
+        }
+        vp[i] = r;
+        i = i + 1ULL;
+      }
+      if (red_ok == 0ULL) {
+        break;
+      }
+      u64 glen = fmpz_poly_nmod_gcd(up, lu, vp, lv, p);
+      if (glen == 0ULL) {
+        p = p - 2ULL;
+        continue;
+      }
+      if (glen == 1ULL) {
+        out->coeffs[0ULL] = BI_ONE;
+        out->length = 1ULL;
+        done = 1ULL;
+        break;
+      }
+      i = 0ULL;
+      while (i < glen) {
+        up[i] = (up[i] * glc_p) % p;
+        i = i + 1ULL;
+      }
+      if (modM == BI_ONE || glen < crt_len) {
+        modM = p_bi;
+        crt_len = glen;
+        u64 half_p = p >> 1ULL;
+        u64 init_ok = 1ULL;
+        i = 0ULL;
+        while (i < glen) {
+          i64 sv = (up[i] > half_p) ? ((i64)up[i] - (i64)p) : (i64)up[i];
+          u64 h = bi_from_i64(pool, sv);
+          if (h == BI_OOM) {
+            init_ok = 0ULL;
+            break;
+          }
+          crt[i] = h;
+          i = i + 1ULL;
+        }
+        if (init_ok == 0ULL) {
+          break;
+        }
+      } else if (glen == crt_len) {
+        u64 same = 1ULL;
+        u64 chk_ok = 1ULL;
+        i = 0ULL;
+        while (i < crt_len) {
+          u64 cm = fmpz_poly_bi_mod_p(pool, rem_slot, crt[i], p, p_bi);
+          if (cm == p) {
+            chk_ok = 0ULL;
+            break;
+          }
+          if (cm != up[i]) {
+            same = 0ULL;
+          }
+          i = i + 1ULL;
+        }
+        if (chk_ok == 0ULL) {
+          break;
+        }
+        if (same != 0ULL) {
+          i = 0ULL;
+          while (i < crt_len) {
+            cand->coeffs[i] = crt[i];
+            i = i + 1ULL;
+          }
+          cand->length = crt_len;
+          fmpz_poly_normalise(cand);
+          if (cand->length == crt_len &&
+              fmpz_poly_primitive_part(ctx, cand, cand) != 0ULL &&
+              fmpz_poly_divexact(ctx, qchk, u, cand) != 0ULL &&
+              fmpz_poly_divexact(ctx, qchk, v, cand) != 0ULL) {
+            i = 0ULL;
+            while (i < crt_len) {
+              out->coeffs[i] = cand->coeffs[i];
+              i = i + 1ULL;
+            }
+            out->length = crt_len;
+            done = 1ULL;
+            break;
+          }
+          modM = bi_mul(pool, modM, p_bi);
+          if (modM == BI_OOM) {
+            break;
+          }
+        } else {
+          u64 mp = fmpz_poly_bi_mod_p(pool, rem_slot, modM, p, p_bi);
+          if (mp == p || mp == 0ULL) {
+            break;
+          }
+          u64 minv = fmpz_poly_nmod_pow(mp, p - 2ULL, p);
+          u64 half_p = p >> 1ULL;
+          u64 crt_ok = 1ULL;
+          i = 0ULL;
+          while (i < crt_len) {
+            u64 cm = fmpz_poly_bi_mod_p(pool, rem_slot, crt[i], p, p_bi);
+            if (cm == p) {
+              crt_ok = 0ULL;
+              break;
+            }
+            u64 diff = (up[i] >= cm) ? (up[i] - cm) : (up[i] + p - cm);
+            u64 t = (diff * minv) % p;
+            if (t != 0ULL) {
+              i64 ts = (t > half_p) ? ((i64)t - (i64)p) : (i64)t;
+              u64 t_bi = bi_from_i64(pool, ts);
+              u64 add_t = (t_bi == BI_OOM) ? BI_OOM : bi_mul(pool, t_bi, modM);
+              u64 nxt_c = (add_t == BI_OOM) ? BI_OOM : bi_add(pool, crt[i], add_t);
+              if (nxt_c == BI_OOM) {
+                crt_ok = 0ULL;
+                break;
+              }
+              crt[i] = nxt_c;
+            }
+            i = i + 1ULL;
+          }
+          if (crt_ok == 0ULL) {
+            break;
+          }
+          modM = bi_mul(pool, modM, p_bi);
+          if (modM == BI_OOM) {
+            break;
+          }
+        }
+      }
+    }
+    p = p - 2ULL;
+  }
+  arena->top = saved_top;
+  return done;
+}
+
+/* Upstream src/fmpz_poly/gcd.c: primitive GCD over Z[x] with Brown modular fast path. */
+u64 fmpz_poly_gcd(FlintPolyCtx *ctx, fmpz_poly_t *res,
+                  const fmpz_poly_t *a, const fmpz_poly_t *b) {
+  BiPool *pool = ctx->pool;
+  FlintArena *arena = ctx->arena;
+  if (a->length == 0ULL && b->length == 0ULL) {
+    res->length = 0ULL;
+    return 1ULL;
+  }
+  if (a->length == 0ULL) {
+    if (bi_is_neg(pool, b->coeffs[b->length - 1ULL]) != 0ULL) {
+      return fmpz_poly_neg(ctx, res, b);
+    }
+    return fmpz_poly_set(arena, res, b);
+  }
+  if (b->length == 0ULL) {
+    if (bi_is_neg(pool, a->coeffs[a->length - 1ULL]) != 0ULL) {
+      return fmpz_poly_neg(ctx, res, a);
+    }
+    return fmpz_poly_set(arena, res, a);
+  }
+  u64 ca = fmpz_poly_content(pool, a);
+  u64 cb = fmpz_poly_content(pool, b);
+  if (ca == BI_OOM || cb == BI_OOM) {
+    return 0ULL;
+  }
+  u64 cg = bi_gcd(pool, ca, cb);
+  if (cg == BI_OOM) {
+    return 0ULL;
+  }
+  u64 maxl = (a->length > b->length) ? a->length : b->length;
+  u64 minl = (a->length < b->length) ? a->length : b->length;
+  if (fmpz_poly_fit_length(arena, res, minl) == 0ULL) {
+    return 0ULL;
+  }
+  u64 saved_top = arena->top;
+  fmpz_poly_t *u = (fmpz_poly_t *)fmpz_poly_arena_alloc(arena, sizeof(fmpz_poly_t));
+  fmpz_poly_t *v = (fmpz_poly_t *)fmpz_poly_arena_alloc(arena, sizeof(fmpz_poly_t));
+  fmpz_poly_t *r = (fmpz_poly_t *)fmpz_poly_arena_alloc(arena, sizeof(fmpz_poly_t));
+  u64 *ub = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
+  u64 *vb = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
+  u64 *rb = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
+  u64 *rem_slot = (u64 *)fmpz_poly_arena_alloc(arena, 8ULL);
+  if ((u64)u == 0ULL || (u64)v == 0ULL || (u64)r == 0ULL ||
+      (u64)ub == 0ULL || (u64)vb == 0ULL || (u64)rb == 0ULL || (u64)rem_slot == 0ULL) {
+    arena->top = saved_top;
+    return 0ULL;
+  }
+  u->coeffs = ub;
+  u->length = 0ULL;
+  u->alloc = maxl;
+  v->coeffs = vb;
+  v->length = 0ULL;
+  v->alloc = maxl;
+  r->coeffs = rb;
+  r->length = 0ULL;
+  r->alloc = maxl;
+  if (a->length >= b->length) {
+    if (fmpz_poly_primitive_part(ctx, u, a) == 0ULL ||
+        fmpz_poly_primitive_part(ctx, v, b) == 0ULL) {
+      arena->top = saved_top;
+      return 0ULL;
+    }
+  } else {
+    if (fmpz_poly_primitive_part(ctx, u, b) == 0ULL ||
+        fmpz_poly_primitive_part(ctx, v, a) == 0ULL) {
+      arena->top = saved_top;
+      return 0ULL;
+    }
+  }
+  if (v->length >= 3ULL && fmpz_poly_gcd_modular(ctx, r, u, v) != 0ULL) {
+    u64 ok = fmpz_poly_scalar_mul_fmpz(ctx, res, r, cg);
+    arena->top = saved_top;
+    return ok;
+  }
+  u64 loop_top = arena->top;
+  while (v->length > 0ULL) {
+    if (v->length == 1ULL) {
+      u->coeffs[0ULL] = BI_ONE;
+      u->length = 1ULL;
+      break;
+    }
+    if (fmpz_poly_pseudo_rem(ctx, r, u, v) == 0ULL) {
+      arena->top = saved_top;
+      return 0ULL;
+    }
+    if (r->length == 0ULL) {
+      if (fmpz_poly_set(arena, u, v) == 0ULL) {
+        arena->top = saved_top;
+        return 0ULL;
+      }
+      break;
+    }
+    if (fmpz_poly_primitive_part(ctx, r, r) == 0ULL) {
+      arena->top = saved_top;
+      return 0ULL;
+    }
+    if (fmpz_poly_set(arena, u, v) == 0ULL || fmpz_poly_set(arena, v, r) == 0ULL) {
+      arena->top = saved_top;
+      return 0ULL;
+    }
+    arena->top = loop_top;
+  }
+  u64 ok = fmpz_poly_scalar_mul_fmpz(ctx, res, u, cg);
+  arena->top = saved_top;
+  return ok;
 }
 
 /* Upstream src/fmpz_poly/inflate.c: compute res(x) = a(x^n) for n >= 1 (aliasing-safe). */
@@ -1040,8 +1390,9 @@ u64 fmpz_poly_resultant(FlintPolyCtx *ctx, const fmpz_poly_t *a, const fmpz_poly
   u64 *ub = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
   u64 *vb = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
   u64 *rb = (u64 *)fmpz_poly_arena_alloc(arena, maxl * 8ULL);
+  u64 *rem_slot = (u64 *)fmpz_poly_arena_alloc(arena, 8ULL);
   if ((u64)u == 0ULL || (u64)v == 0ULL || (u64)r == 0ULL ||
-      (u64)ub == 0ULL || (u64)vb == 0ULL || (u64)rb == 0ULL) {
+      (u64)ub == 0ULL || (u64)vb == 0ULL || (u64)rb == 0ULL || (u64)rem_slot == 0ULL) {
     arena->top = saved_top;
     return BI_OOM;
   }
@@ -1117,8 +1468,8 @@ u64 fmpz_poly_resultant(FlintPolyCtx *ctx, const fmpz_poly_t *a, const fmpz_poly
         arena->top = saved_top;
         return BI_OOM;
       }
-      h = bi_divmod(pool, gd, hm1, (u64 *)0ULL);
-      if (h == BI_OOM) {
+      h = bi_divmod(pool, gd, hm1, rem_slot);
+      if (h == BI_OOM || *rem_slot != BI_ZERO) {
         arena->top = saved_top;
         return BI_OOM;
       }
@@ -1132,8 +1483,8 @@ u64 fmpz_poly_resultant(FlintPolyCtx *ctx, const fmpz_poly_t *a, const fmpz_poly
     arena->top = saved_top;
     return BI_OOM;
   }
-  u64 rv = bi_divmod(pool, num, den, (u64 *)0ULL);
-  if (rv == BI_OOM) {
+  u64 rv = bi_divmod(pool, num, den, rem_slot);
+  if (rv == BI_OOM || *rem_slot != BI_ZERO) {
     arena->top = saved_top;
     return BI_OOM;
   }
@@ -1147,6 +1498,351 @@ u64 fmpz_poly_resultant(FlintPolyCtx *ctx, const fmpz_poly_t *a, const fmpz_poly
   }
   arena->top = saved_top;
   return rv;
+}
+
+/* Upstream src/fmpz_poly/power_sums_naive.c: Newton-Girard power sums p_0..p_{max_k}
+   for monic integer poly monic (deg >= 1, monic->coeffs[deg] == 1). */
+u64 fmpz_poly_power_sums_naive(BiPool *pool, u64 *ps, const fmpz_poly_t *monic, ulong max_k) {
+  if (monic->length <= 1ULL) {
+    return 0ULL;
+  }
+  u64 d = monic->length - 1ULL;
+  u64 p0 = bi_from_i64(pool, (i64)d);
+  if (p0 == BI_OOM) {
+    return 0ULL;
+  }
+  ps[0ULL] = p0;
+  u64 k = 1ULL;
+  while (k <= max_k) {
+    u64 acc = BI_ZERO;
+    u64 j_lim = (k <= d) ? (k - 1ULL) : d;
+    u64 j = 1ULL;
+    while (j <= j_lim) {
+      u64 aj = monic->coeffs[d - j];
+      u64 pj = ps[k - j];
+      if (aj != BI_ZERO && pj != BI_ZERO) {
+        u64 t = bi_mul(pool, aj, pj);
+        acc = (t == BI_OOM) ? BI_OOM : bi_add(pool, acc, t);
+        if (acc == BI_OOM) {
+          return 0ULL;
+        }
+      }
+      j = j + 1ULL;
+    }
+    if (k <= d) {
+      u64 ak = monic->coeffs[d - k];
+      if (ak != BI_ZERO) {
+        u64 kb = bi_from_i64(pool, (i64)k);
+        u64 t = (kb == BI_OOM) ? BI_OOM : bi_mul(pool, kb, ak);
+        acc = (t == BI_OOM) ? BI_OOM : bi_add(pool, acc, t);
+        if (acc == BI_OOM) {
+          return 0ULL;
+        }
+      }
+    }
+    u64 pk = (acc == BI_ZERO) ? BI_ZERO : bi_neg(pool, acc);
+    if (pk == BI_OOM) {
+      return 0ULL;
+    }
+    ps[k] = pk;
+    k = k + 1ULL;
+  }
+  return 1ULL;
+}
+
+/* Upstream src/fmpz_poly/power_sums_to_poly.c: inverse Newton-Girard recovery of monic
+   integer poly out (deg) from exact power sums ps[0..deg]. */
+u64 fmpz_poly_power_sums_to_poly(BiPool *pool, fmpz_poly_t *out, const u64 *ps, ulong deg) {
+  if (out->alloc <= deg) {
+    return 0ULL;
+  }
+  out->coeffs[deg] = BI_ONE;
+  u64 k = 1ULL;
+  while (k <= deg) {
+    u64 acc = ps[k];
+    u64 j = 1ULL;
+    while (j < k) {
+      u64 cj = out->coeffs[deg - j];
+      u64 pj = ps[k - j];
+      if (cj != BI_ZERO && pj != BI_ZERO) {
+        u64 t = bi_mul(pool, cj, pj);
+        acc = (t == BI_OOM) ? BI_OOM : bi_add(pool, acc, t);
+        if (acc == BI_OOM) {
+          return 0ULL;
+        }
+      }
+      j = j + 1ULL;
+    }
+    if (acc == BI_ZERO) {
+      out->coeffs[deg - k] = BI_ZERO;
+    } else {
+      u64 neg = bi_neg(pool, acc);
+      u64 kb = (neg == BI_OOM) ? BI_OOM : bi_from_i64(pool, (i64)k);
+      u64 q = (kb == BI_OOM) ? BI_OOM : bi_divmod(pool, neg, kb, (u64 *)0ULL);
+      if (q == BI_OOM) {
+        return 0ULL;
+      }
+      out->coeffs[deg - k] = q;
+    }
+    k = k + 1ULL;
+  }
+  out->length = deg + 1ULL;
+  return 1ULL;
+}
+
+/* Pure-integer modular polynomial multiplication res = (a * b) mod monic (deg d >= 1). */
+u64 fmpz_poly_mulmod_monic(FlintPolyCtx *ctx, u64 *res, const u64 *a,
+                           const u64 *b, const fmpz_poly_t *monic) {
+  if (monic->length <= 1ULL) {
+    return 0ULL;
+  }
+  u64 d = monic->length - 1ULL;
+  FlintArena *arena = ctx->arena;
+  BiPool *pool = ctx->pool;
+  u64 saved_top = arena->top;
+  u64 *tmp = (u64 *)fmpz_poly_arena_alloc(arena, 2ULL * d * 8ULL);
+  if ((u64)tmp == 0ULL) {
+    return 0ULL;
+  }
+  u64 i = 0ULL;
+  while (i < 2ULL * d) {
+    tmp[i] = BI_ZERO;
+    i = i + 1ULL;
+  }
+  i = 0ULL;
+  while (i < d) {
+    u64 ai = a[i];
+    if (ai != BI_ZERO) {
+      u64 j = 0ULL;
+      while (j < d) {
+        u64 bj = b[j];
+        if (bj != BI_ZERO) {
+          u64 t = bi_mul(pool, ai, bj);
+          u64 s = (t == BI_OOM) ? BI_OOM : bi_add(pool, tmp[i + j], t);
+          if (s == BI_OOM) {
+            arena->top = saved_top;
+            return 0ULL;
+          }
+          tmp[i + j] = s;
+        }
+        j = j + 1ULL;
+      }
+    }
+    i = i + 1ULL;
+  }
+  u64 k = 2ULL * d - 1ULL;
+  while (k > d) {
+    k = k - 1ULL;
+    u64 lead = tmp[k];
+    if (lead != BI_ZERO) {
+      u64 j = 0ULL;
+      while (j < d) {
+        u64 mj = monic->coeffs[j];
+        if (mj != BI_ZERO) {
+          u64 t = bi_mul(pool, lead, mj);
+          u64 s = (t == BI_OOM) ? BI_OOM : bi_sub(pool, tmp[k - d + j], t);
+          if (s == BI_OOM) {
+            arena->top = saved_top;
+            return 0ULL;
+          }
+          tmp[k - d + j] = s;
+        }
+        j = j + 1ULL;
+      }
+      tmp[k] = BI_ZERO;
+    }
+  }
+  i = 0ULL;
+  while (i < d) {
+    res[i] = tmp[i];
+    i = i + 1ULL;
+  }
+  arena->top = saved_top;
+  return 1ULL;
+}
+
+/* Monic integer poly rz whose roots are alpha_i^e (for roots alpha_i of monic),
+   via O(d^2 log e + d^3) pure-integer Z[x]/(monic) powering + Newton-Girard. */
+u64 fmpz_poly_composed_pow_monic(FlintPolyCtx *ctx, fmpz_poly_t *rz,
+                                 const fmpz_poly_t *monic, ulong e) {
+  if (monic->length <= 1ULL || e == 0ULL) {
+    return 0ULL;
+  }
+  BiPool *pool = ctx->pool;
+  FlintArena *arena = ctx->arena;
+  u64 d = monic->length - 1ULL;
+  if (rz->alloc <= d) {
+    return 0ULL;
+  }
+  if (d == 1ULL) {
+    u64 r0 = bi_neg(pool, monic->coeffs[0ULL]);
+    u64 re = (r0 == BI_OOM) ? BI_OOM : fmpz_poly_pow_bi(pool, r0, e);
+    u64 c0 = (re == BI_OOM) ? BI_OOM : bi_neg(pool, re);
+    if (c0 == BI_OOM) {
+      return 0ULL;
+    }
+    rz->coeffs[0ULL] = c0;
+    rz->coeffs[1ULL] = BI_ONE;
+    rz->length = 2ULL;
+    return 1ULL;
+  }
+  u64 saved_top = arena->top;
+  u64 *pa = (u64 *)fmpz_poly_arena_alloc(arena, d * 8ULL);
+  u64 *ps = (u64 *)fmpz_poly_arena_alloc(arena, (d + 1ULL) * 8ULL);
+  u64 *acc = (u64 *)fmpz_poly_arena_alloc(arena, d * 8ULL);
+  u64 *pwr = (u64 *)fmpz_poly_arena_alloc(arena, d * 8ULL);
+  u64 *cur = (u64 *)fmpz_poly_arena_alloc(arena, d * 8ULL);
+  u64 ok = 0ULL;
+  if ((u64)pa != 0ULL && (u64)ps != 0ULL && (u64)acc != 0ULL &&
+      (u64)pwr != 0ULL && (u64)cur != 0ULL &&
+      fmpz_poly_power_sums_naive(pool, pa, monic, d - 1ULL) != 0ULL) {
+    u64 i = 0ULL;
+    while (i < d) {
+      acc[i] = BI_ZERO;
+      pwr[i] = BI_ZERO;
+      i = i + 1ULL;
+    }
+    acc[0ULL] = BI_ONE;
+    pwr[1ULL] = BI_ONE;
+    ulong cur_e = e;
+    ok = 1ULL;
+    while (cur_e != 0ULL && ok != 0ULL) {
+      if ((cur_e & 1ULL) != 0ULL &&
+          fmpz_poly_mulmod_monic(ctx, acc, acc, pwr, monic) == 0ULL) {
+        ok = 0ULL;
+      }
+      cur_e = cur_e >> 1ULL;
+      if (cur_e != 0ULL && ok != 0ULL &&
+          fmpz_poly_mulmod_monic(ctx, pwr, pwr, pwr, monic) == 0ULL) {
+        ok = 0ULL;
+      }
+    }
+    if (ok != 0ULL) {
+      ps[0ULL] = pa[0ULL];
+      i = 0ULL;
+      while (i < d) {
+        cur[i] = acc[i];
+        i = i + 1ULL;
+      }
+      u64 k = 1ULL;
+      while (k <= d && ok != 0ULL) {
+        u64 s = BI_ZERO;
+        u64 j = 0ULL;
+        while (j < d) {
+          if (cur[j] != BI_ZERO && pa[j] != BI_ZERO) {
+            u64 t = bi_mul(pool, cur[j], pa[j]);
+            s = (t == BI_OOM) ? BI_OOM : bi_add(pool, s, t);
+            if (s == BI_OOM) {
+              ok = 0ULL;
+              break;
+            }
+          }
+          j = j + 1ULL;
+        }
+        ps[k] = s;
+        if (ok != 0ULL && k < d &&
+            fmpz_poly_mulmod_monic(ctx, cur, cur, acc, monic) == 0ULL) {
+          ok = 0ULL;
+        }
+        k = k + 1ULL;
+      }
+      if (ok != 0ULL) {
+        ok = fmpz_poly_power_sums_to_poly(pool, rz, ps, d);
+      }
+    }
+  }
+  arena->top = saved_top;
+  return ok;
+}
+
+/* Upstream src/fmpz_poly/composed_sum.c (is_mul == 0) and composed_product.c (is_mul == 1):
+   pure-integer O((mn)^2) Newton-Girard composed polynomial of monic integer pa, pb. */
+u64 fmpz_poly_composed_op_monic(FlintPolyCtx *ctx, fmpz_poly_t *rz,
+                                const fmpz_poly_t *pa, const fmpz_poly_t *pb, ulong is_mul) {
+  if (pa->length <= 1ULL || pb->length <= 1ULL) {
+    return 0ULL;
+  }
+  u64 m = pa->length - 1ULL;
+  u64 n = pb->length - 1ULL;
+  u64 mn = m * n;
+  if (rz->alloc <= mn) {
+    return 0ULL;
+  }
+  FlintArena *arena = ctx->arena;
+  BiPool *pool = ctx->pool;
+  u64 saved_top = arena->top;
+  u64 *psa = (u64 *)fmpz_poly_arena_alloc(arena, (mn + 1ULL) * 8ULL);
+  u64 *psb = (u64 *)fmpz_poly_arena_alloc(arena, (mn + 1ULL) * 8ULL);
+  u64 *psc = (u64 *)fmpz_poly_arena_alloc(arena, (mn + 1ULL) * 8ULL);
+  u64 *binom = (is_mul == 0ULL)
+                 ? (u64 *)fmpz_poly_arena_alloc(arena, (mn + 1ULL) * 8ULL) : psa;
+  u64 ok = 0ULL;
+  if ((u64)psa != 0ULL && (u64)psb != 0ULL && (u64)psc != 0ULL && (u64)binom != 0ULL &&
+      fmpz_poly_power_sums_naive(pool, psa, pa, mn) != 0ULL &&
+      fmpz_poly_power_sums_naive(pool, psb, pb, mn) != 0ULL) {
+    ok = 1ULL;
+    if (is_mul != 0ULL) {
+      u64 k = 0ULL;
+      while (k <= mn) {
+        u64 a = psa[k];
+        u64 b = psb[k];
+        u64 p = (a == BI_ZERO || b == BI_ZERO) ? BI_ZERO : bi_mul(pool, a, b);
+        if (p == BI_OOM) {
+          ok = 0ULL;
+          break;
+        }
+        psc[k] = p;
+        k = k + 1ULL;
+      }
+    } else {
+      u64 p0 = bi_from_i64(pool, (i64)mn);
+      if (p0 == BI_OOM) {
+        ok = 0ULL;
+      } else {
+        psc[0ULL] = p0;
+        binom[0ULL] = BI_ONE;
+        u64 k = 1ULL;
+        while (k <= mn && ok != 0ULL) {
+          binom[k] = BI_ONE;
+          u64 r = k - 1ULL;
+          while (r >= 1ULL) {
+            u64 b_next = bi_add(pool, binom[r], binom[r - 1ULL]);
+            if (b_next == BI_OOM) {
+              ok = 0ULL;
+              break;
+            }
+            binom[r] = b_next;
+            r = r - 1ULL;
+          }
+          u64 acc = BI_ZERO;
+          r = 0ULL;
+          while (r <= k && ok != 0ULL) {
+            u64 a = psa[r];
+            u64 b = psb[k - r];
+            if (a != BI_ZERO && b != BI_ZERO) {
+              u64 t = bi_mul(pool, a, b);
+              if (t != BI_OOM && binom[r] != BI_ONE) {
+                t = bi_mul(pool, t, binom[r]);
+              }
+              acc = (t == BI_OOM) ? BI_OOM : bi_add(pool, acc, t);
+              if (acc == BI_OOM) {
+                ok = 0ULL;
+                break;
+              }
+            }
+            r = r + 1ULL;
+          }
+          psc[k] = acc;
+          k = k + 1ULL;
+        }
+      }
+    }
+    if (ok != 0ULL) {
+      ok = fmpz_poly_power_sums_to_poly(pool, rz, psc, mn);
+    }
+  }
+  arena->top = saved_top;
+  return ok;
 }
 "
 

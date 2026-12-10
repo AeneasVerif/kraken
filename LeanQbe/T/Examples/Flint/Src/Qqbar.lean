@@ -15,8 +15,6 @@ public import LeanQbe.T.Examples.Flint.Src.Arf
 public import LeanQbe.T.Examples.Flint.Src.Arb
 public import LeanQbe.T.Examples.Flint.Src.Acb
 public import LeanQbe.T.Examples.Flint.Src.FmpzPoly
-public import LeanQbe.T.Examples.Flint.Src.FmpqPoly
-public import LeanQbe.T.Examples.Flint.Src.FmpqMat
 public import LeanQbe.T.Std.BigNum.Src.BigInt
 public import LeanQbe.T.Std.BigNum.Src.BigRat
 import LeanQbe.T.Frontend.C0.Elab
@@ -61,8 +59,6 @@ open LeanQbe.T.Examples.Flint.Src.Arf
 open LeanQbe.T.Examples.Flint.Src.Arb
 open LeanQbe.T.Examples.Flint.Src.Acb
 open LeanQbe.T.Examples.Flint.Src.FmpzPoly
-open LeanQbe.T.Examples.Flint.Src.FmpqPoly
-open LeanQbe.T.Examples.Flint.Src.FmpqMat
 open LeanQbe.T.Std.BigNum.Src.BigInt
 open LeanQbe.T.Std.BigNum.Src.BigRat
 
@@ -168,12 +164,11 @@ extern u64 fmpz_poly_inflate(FlintArena *arena, fmpz_poly_t *res,
 extern u64 fmpz_poly_cyclotomic(FlintPolyCtx *ctx, fmpz_poly_t *res, ulong n);
 extern u64 fmpz_poly_evaluate_fmpq(BiPool *pool, BigRat *res,
                                    const fmpz_poly_t *p, const BigRat *x);
-
-extern void fmpq_mat_zero(fmpq_mat_t *mat);
-extern void fmpq_mat_one(fmpq_mat_t *mat);
-extern u64 fmpq_mat_mul(FlintPolyCtx *ctx, fmpq_mat_t *res,
-                        const fmpq_mat_t *a, const fmpq_mat_t *b);
-extern u64 fmpq_mat_charpoly(FlintPolyCtx *ctx, fmpq_poly_t *cp, const fmpq_mat_t *mat);
+extern u64 fmpz_poly_composed_pow_monic(FlintPolyCtx *ctx, fmpz_poly_t *rz,
+                                        const fmpz_poly_t *monic, ulong e);
+extern u64 fmpz_poly_composed_op_monic(FlintPolyCtx *ctx, fmpz_poly_t *rz,
+                                       const fmpz_poly_t *pa, const fmpz_poly_t *pb,
+                                       ulong is_mul);
 
 /* ===== Layer 1: Scalar, Arena, & Rigorous Ball-Geometry Helpers ===== */
 
@@ -1760,41 +1755,10 @@ u64 qqbar_poly_unscale(FlintPolyCtx *ctx, fmpz_poly_t *out,
   return fmpz_poly_primitive_part(ctx, out, out);
 }
 
-/* Fill integer companion matrix C_P (den == BI_ONE) for monic integer poly P. */
-u64 qqbar_fill_companion(BiPool *pool, fmpq_mat_t *mat, const fmpz_poly_t *monic) {
-  u64 d = monic->length - 1ULL;
-  fmpq_mat_zero(mat);
-  u64 i = 0ULL;
-  while (i + 1ULL < d) {
-    mat->entries[i * d + (i + 1ULL)].num = BI_ONE;
-    i = i + 1ULL;
-  }
-  u64 j = 0ULL;
-  while (j < d) {
-    u64 c = monic->coeffs[j];
-    if (c != BI_ZERO) {
-      u64 nc = bi_neg(pool, c);
-      if (nc == BI_OOM) {
-        return 0ULL;
-      }
-      mat->entries[(d - 1ULL) * d + j].num = nc;
-    }
-    j = j + 1ULL;
-  }
-  return 1ULL;
-}
-
-/* Compute squarefree radical rad = prim(rz / gcd(rz, rz')) from integer charpoly cp. */
-u64 qqbar_charpoly_to_rz_rad(FlintPolyCtx *ctx, fmpz_poly_t *rz, fmpz_poly_t *rad,
-                             const fmpq_poly_t *cp) {
+/* Compute squarefree radical rad = prim(rz / gcd(rz, rz')) from integer poly rz. */
+u64 qqbar_rz_to_rad(FlintPolyCtx *ctx, fmpz_poly_t *rad, const fmpz_poly_t *rz) {
   FlintArena *arena = ctx->arena;
-  u64 len = cp->length;
-  u64 i = 0ULL;
-  while (i < len) {
-    rz->coeffs[i] = cp->coeffs[i];
-    i = i + 1ULL;
-  }
-  rz->length = len;
+  u64 len = rz->length;
   u64 saved_top = arena->top;
   fmpz_poly_t *dp = qqbar_alloc_zp(arena, len);
   fmpz_poly_t *gg = qqbar_alloc_zp(arena, len);
@@ -1810,7 +1774,7 @@ u64 qqbar_charpoly_to_rz_rad(FlintPolyCtx *ctx, fmpz_poly_t *rz, fmpz_poly_t *ra
   return ok;
 }
 
-/* Upstream src/qqbar/pow_ui.c: exact x^e via d x d integer companion matrix powering C_P^e. */
+/* Upstream src/qqbar/pow_ui.c: exact x^e via pure-integer Z[x]/(P) powering + Newton-Girard. */
 u64 qqbar_pow_ui(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x, ulong e) {
   if (e == 0ULL || qqbar_is_one(x) != 0ULL) {
     return qqbar_one(ctx, res);
@@ -1848,37 +1812,13 @@ u64 qqbar_pow_ui(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x, ulong e) {
   fmpz_poly_t *rz = qqbar_alloc_zp(arena, d + 1ULL);
   fmpz_poly_t *rad = qqbar_alloc_zp(arena, d + 1ULL);
   fmpz_poly_t *uf = qqbar_alloc_zp(arena, d + 1ULL);
-  fmpq_poly_t *cp = qqbar_alloc_qp(arena, d + 1ULL);
-  fmpq_mat_t *mc = (fmpq_mat_t *)fmpz_poly_arena_alloc(arena, 2ULL * sizeof(fmpq_mat_t));
-  BigRat *eb = (BigRat *)fmpz_poly_arena_alloc(arena, 2ULL * d * d * sizeof(BigRat));
   u64 ok = 0ULL;
   if (scale_e != BI_OOM && (u64)mp != 0ULL && (u64)rz != 0ULL && (u64)rad != 0ULL &&
-      (u64)uf != 0ULL && (u64)cp != 0ULL && (u64)mc != 0ULL && (u64)eb != 0ULL) {
-    mc[0ULL].entries = eb;
-    mc[0ULL].r = d;
-    mc[0ULL].c = d;
-    mc[1ULL].entries = eb + d * d;
-    mc[1ULL].r = d;
-    mc[1ULL].c = d;
-    if (qqbar_poly_make_monic_scaled(ctx->poly, mp, &x->poly, sc) != 0ULL &&
-        qqbar_fill_companion(pool, mc, mp) != 0ULL) {
-      fmpq_mat_one(mc + 1);
-      ulong cur_e = e;
-      ok = 1ULL;
-      while (cur_e != 0ULL && ok != 0ULL) {
-        if ((cur_e & 1ULL) != 0ULL && fmpq_mat_mul(ctx->poly, mc + 1, mc + 1, mc) == 0ULL) {
-          ok = 0ULL;
-        }
-        cur_e = cur_e >> 1ULL;
-        if (cur_e != 0ULL && ok != 0ULL && fmpq_mat_mul(ctx->poly, mc, mc, mc) == 0ULL) {
-          ok = 0ULL;
-        }
-      }
-      if (ok != 0ULL && (fmpq_mat_charpoly(ctx->poly, cp, mc + 1) == 0ULL ||
-                         qqbar_charpoly_to_rz_rad(ctx->poly, rz, rad, cp) == 0ULL)) {
-        ok = 0ULL;
-      }
-    }
+      (u64)uf != 0ULL &&
+      qqbar_poly_make_monic_scaled(ctx->poly, mp, &x->poly, sc) != 0ULL &&
+      fmpz_poly_composed_pow_monic(ctx->poly, rz, mp, e) != 0ULL &&
+      qqbar_rz_to_rad(ctx->poly, rad, rz) != 0ULL) {
+    ok = 1ULL;
   }
   if (ok != 0ULL) {
     u8 *s0 = ac->scratch;
@@ -2040,56 +1980,7 @@ u64 qqbar_mul_rat(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *alg, const BigRat 
            ? qqbar_refine_enclosure(ac, &res->enclosure, &res->poly, QQBAR_DEFAULT_PREC) : 0ULL;
 }
 
-/* Fill Kronecker sum (is_mul == 0) or product (is_mul == 1) of integer companion matrices. */
-u64 qqbar_fill_kronecker(BiPool *pool, fmpq_mat_t *M, const fmpq_mat_t *ca,
-                         const fmpq_mat_t *cb, ulong is_mul) {
-  u64 m = ca->r;
-  u64 n = cb->r;
-  u64 mn = m * n;
-  fmpq_mat_zero(M);
-  u64 i1 = 0ULL;
-  while (i1 < m) {
-    u64 j1 = 0ULL;
-    while (j1 < m) {
-      u64 a_val = ca->entries[i1 * m + j1].num;
-      u64 i2 = 0ULL;
-      while (i2 < n) {
-        u64 j2 = 0ULL;
-        while (j2 < n) {
-          u64 b_val = cb->entries[i2 * n + j2].num;
-          u64 idx = (i1 * n + i2) * mn + (j1 * n + j2);
-          if (is_mul != 0ULL) {
-            if (a_val != BI_ZERO && b_val != BI_ZERO) {
-              u64 pr = bi_mul(pool, a_val, b_val);
-              if (pr == BI_OOM) {
-                return 0ULL;
-              }
-              M->entries[idx].num = pr;
-            }
-          } else {
-            u64 v = (i2 == j2) ? a_val : BI_ZERO;
-            if (i1 == j1 && b_val != BI_ZERO) {
-              v = (v == BI_ZERO) ? b_val : bi_add(pool, v, b_val);
-              if (v == BI_OOM) {
-                return 0ULL;
-              }
-            }
-            if (v != BI_ZERO) {
-              M->entries[idx].num = v;
-            }
-          }
-          j2 = j2 + 1ULL;
-        }
-        i2 = i2 + 1ULL;
-      }
-      j1 = j1 + 1ULL;
-    }
-    i1 = i1 + 1ULL;
-  }
-  return 1ULL;
-}
-
-/* General composed sum (is_mul == 0) / product (is_mul == 1) via integer companion Kronecker. */
+/* General composed sum (is_mul == 0) / product (is_mul == 1) via pure-integer Newton-Girard. */
 u64 qqbar_composed_op(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x,
                       const qqbar_t *y, ulong is_mul) {
   u64 m = x->poly.length - 1ULL;
@@ -2123,31 +2014,14 @@ u64 qqbar_composed_op(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x,
   fmpz_poly_t *rz = qqbar_alloc_zp(arena, mn + 1ULL);
   fmpz_poly_t *rad = qqbar_alloc_zp(arena, mn + 1ULL);
   fmpz_poly_t *uf = qqbar_alloc_zp(arena, mn + 1ULL);
-  fmpq_poly_t *cp = qqbar_alloc_qp(arena, mn + 1ULL);
-  fmpq_mat_t *mats = (fmpq_mat_t *)fmpz_poly_arena_alloc(arena, 3ULL * sizeof(fmpq_mat_t));
-  BigRat *eb = (BigRat *)fmpz_poly_arena_alloc(arena, (m * m + n * n + mn * mn) * sizeof(BigRat));
   u64 ok = 0ULL;
   if (scale_res != BI_OOM && (u64)pa != 0ULL && (u64)pb != 0ULL && (u64)rz != 0ULL &&
-      (u64)rad != 0ULL && (u64)uf != 0ULL && (u64)cp != 0ULL &&
-      (u64)mats != 0ULL && (u64)eb != 0ULL) {
-    mats[0ULL].entries = eb;
-    mats[0ULL].r = m;
-    mats[0ULL].c = m;
-    mats[1ULL].entries = eb + m * m;
-    mats[1ULL].r = n;
-    mats[1ULL].c = n;
-    mats[2ULL].entries = eb + m * m + n * n;
-    mats[2ULL].r = mn;
-    mats[2ULL].c = mn;
-    if (qqbar_poly_make_monic_scaled(ctx->poly, pa, &x->poly, sx) != 0ULL &&
-        qqbar_poly_make_monic_scaled(ctx->poly, pb, &y->poly, sy) != 0ULL &&
-        qqbar_fill_companion(pool, mats, pa) != 0ULL &&
-        qqbar_fill_companion(pool, mats + 1, pb) != 0ULL &&
-        qqbar_fill_kronecker(pool, mats + 2, mats, mats + 1, is_mul) != 0ULL &&
-        fmpq_mat_charpoly(ctx->poly, cp, mats + 2) != 0ULL &&
-        qqbar_charpoly_to_rz_rad(ctx->poly, rz, rad, cp) != 0ULL) {
-      ok = 1ULL;
-    }
+      (u64)rad != 0ULL && (u64)uf != 0ULL &&
+      qqbar_poly_make_monic_scaled(ctx->poly, pa, &x->poly, sx) != 0ULL &&
+      qqbar_poly_make_monic_scaled(ctx->poly, pb, &y->poly, sy) != 0ULL &&
+      fmpz_poly_composed_op_monic(ctx->poly, rz, pa, pb, is_mul) != 0ULL &&
+      qqbar_rz_to_rad(ctx->poly, rad, rz) != 0ULL) {
+    ok = 1ULL;
   }
   if (ok != 0ULL) {
     u8 *s0 = ac->scratch;
@@ -2460,11 +2334,11 @@ i64 qqbar_cmp_im(QqbarCtx *ctx, const qqbar_t *x, const qqbar_t *y) {
 }
 "
 
-/-- Self-contained `qqbar` core + `arb`/`acb` + `fmpz_poly`/`fmpq_poly`/`fmpq_mat`
-+ `Std.BigNum` QBE module (`0` externs, `0` exits, strictly acyclic). -/
+/-- Self-contained `qqbar` core + `arb`/`acb` + `fmpz_poly` + `Std.BigNum` QBE module
+(`0` externs, `0` exits, strictly acyclic). -/
 def flintQqbarMod : Module :=
   ⟨bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns ++ flintAcb_fns ++
-    flintFmpzPoly_fns ++ flintFmpqPoly_fns ++ flintFmpqMat_fns ++ flintQqbar_fns, [], []⟩
+    flintFmpzPoly_fns ++ flintQqbar_fns, [], []⟩
 
 end
 

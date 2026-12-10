@@ -1222,11 +1222,17 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaCertMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertModule
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertOps
 public import LeanQbe.T.Examples.Flint.Proofs.CaSoundness
+public import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
+public import LeanQbe.T.Examples.Flint.Proofs.Mag
 public import LeanQbe.T.Examples.Flint.Proofs.MagMath
+public import LeanQbe.T.Examples.Flint.Proofs.MatrixCharpolyMath
 public import LeanQbe.T.Examples.Flint.Proofs.Module
 public import LeanQbe.T.Examples.Flint.Proofs.Nmod
 public import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
+public import LeanQbe.T.Examples.Flint.Proofs.QqbarMath
+public import LeanQbe.T.Examples.Flint.Proofs.QqbarNewtonMath
 public import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
+public import LeanQbe.T.Examples.Flint.Proofs.RealGrind
 public import LeanQbe.T.Examples.Flint.Proofs.UlongExtras
 public import LeanQbe.T.Examples.Flint.Proofs.UlongMath
 public import LeanQbe.T.Examples.Flint.Ref.Ca
@@ -1239,6 +1245,7 @@ public import LeanQbe.T.Examples.Flint.Spec.CaCert
 public import LeanQbe.T.Examples.Flint.Spec.Mag
 public import LeanQbe.T.Examples.Flint.Spec.Nmod
 public import LeanQbe.T.Examples.Flint.Spec.Poly
+public import LeanQbe.T.Examples.Flint.Spec.Qqbar
 public import LeanQbe.T.Examples.Flint.Spec.UlongExtras
 public import LeanQbe.T.Examples.Flint.Src.Acb
 public import LeanQbe.T.Examples.Flint.Src.Arb

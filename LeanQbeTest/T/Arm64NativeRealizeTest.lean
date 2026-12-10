@@ -286,19 +286,43 @@ theorem pool_load_reads_image {base : Int64} {labelsNat : String → Option Nat}
 #guard arm64EvalWord 3 (.int64 1) == none          -- unsupported width
 #guard arm64EvalWord 8 (.label "f") == none        -- no relocations
 
-/-! ## 5b. `qbe_realize` Macro Regression: `(staged := true)` and `(cert := armCert)` -/
+/-! ## 5b. `qbe_realize` Regression: `(staged := true)`, `(cert := ...)`, `(imageShards := 2)` -/
 
 qbe_realize certUnit exports ["scale", "inc"] (name := certStaged) (staged := true)
 
-qbe_realize certUnit exports ["scale", "inc"] (name := certReuse) (cert := armCert)
+qbe_realize certUnit exports ["scale", "inc"]
+  (name := certReuseSharded) (cert := armCert) (imageShards := 2)
 
 theorem certStaged_consistent :
     ¬ QbeCallSpec certUnit "scale" scaleAbi (nativeArenaDom scaleAbi) (fun _ _ => False) :=
   certStagedReal.consistent (P := scaleProc) List.mem_cons_self scale_dom
 
-theorem certReuse_consistent :
+theorem certReuseSharded_consistent :
     ¬ QbeCallSpec certUnit "inc" incAbi (nativeArenaDom incAbi) (fun _ _ => False) :=
-  certReuseReal.consistent (P := incProc) (List.mem_cons_of_mem _ List.mem_cons_self) inc_dom
+  certReuseShardedReal.consistent (P := incProc)
+    (List.mem_cons_of_mem _ List.mem_cons_self) inc_dom
+
+#guard certStagedImg.text == certReuseShardedImg.text
+
+section RealizeMetaChecks
+meta section
+open Lean Meta
+#eval show MetaM Unit from do
+  let env ← getEnv
+  for nm in [``certReuseShardedImg ++ `shards ++ `ds0,
+             ``certReuseShardedImg ++ `shards ++ `ds1,
+             ``certReuseShardedImg ++ `shards ++ `code_eq_flatten,
+             ``certReuseShardedImg ++ `shards ++ `abiClean_prog,
+             ``certReuseShardedImg ++ `shards ++ `noLitAddr_prog] do
+    if !env.contains nm then
+      throwError "expected sharded Arm64 qbe_realize declaration '{nm}'"
+  let autoDef := Lean.mkPrivateName env (``certStagedCert ++ `aux ++ `autoFlat ++ `flat ++ `f0)
+  if !env.contains autoDef then
+    throwError "expected auto-materialized private TFlatFn '{autoDef}'"
+  if !Lean.isNoncomputable env autoDef then
+    throwError "expected auto-materialized TFlatFn '{autoDef}' to be noncomputable"
+end
+end RealizeMetaChecks
 
 /-! ## 6. `std3` Audit -/
 
@@ -351,9 +375,9 @@ theorem certReuse_consistent :
 #assert_std3 certStaged_abiClean
 #assert_std3 certStaged_noLitAddr
 #assert_std3 certStaged_consistent
-#assert_std3 certReuseReal
-#assert_std3 certReuse_abiClean
-#assert_std3 certReuse_noLitAddr
-#assert_std3 certReuse_consistent
+#assert_std3 certReuseShardedReal
+#assert_std3 certReuseSharded_abiClean
+#assert_std3 certReuseSharded_noLitAddr
+#assert_std3 certReuseSharded_consistent
 
 end LeanQbeTest.T.Arm64NativeRealizeTest
