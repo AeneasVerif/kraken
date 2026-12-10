@@ -2,7 +2,7 @@ module
 
 public import Kraken.AArch64.AAPCS64
 public import Kraken.AArch64.Examples.P256Beeu.Program
-public import Kraken.AArch64.ProcSpec
+public import Kraken.AArch64.OmniSemantics
 public import Kraken.ToBytes
 import Kraken.AArch64.Examples.P256Beeu.Proof
 
@@ -45,8 +45,7 @@ theorem beeu_mod_inverse_vartime_correct [WellFormedLayout beeu_mod_inverse_vart
     (h_a_le : Int.ofBytes a_bs ≤ Int.ofBytes n_bs)
     (h_n_pos : 0 < Int.ofBytes n_bs)
     (h_n_odd : Int.ofBytes n_bs % 2 = 1) :
-    beeu_mod_inverse_vartime.toExecutable.ProcSpec
-      (lbl "beeu_mod_inverse_vartime") ra
+    CallSpec beeu_mod_inverse_vartime "beeu_mod_inverse_vartime" ra
       (fun t =>
         AAPCS64.Call 112
           (Eq (out_bs.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R) ra t ∧
@@ -69,8 +68,8 @@ theorem beeu_mod_inverse_vartime_correct [WellFormedLayout beeu_mod_inverse_vart
           RetU64 s 0 ∧
           AAPCS64.Ret 112
             (Eq (out_bs.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R) ra t s) := by
+  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   rintro t ⟨⟨h_align, h_lr, h_mem⟩, h_x0, h_x1, h_x2⟩
-  rw [lbl_entry]
   obtain ⟨stack, h_stack_len, h_mem⟩ := Owned.elim h_mem
   let sp' := t.regs.SP.toBitVec + 18446744073709551504#64
   have h_sp_eq : t.regs.SP.toBitVec - BitVec.ofNat 64 112 = sp' := by dsimp [sp']; bv_omega

@@ -16,7 +16,7 @@ Helper lemmas, symbolic execution of basic blocks, inner shift loops, outer `tai
 reduction loop, and epilogue proofs supporting `Kraken.AArch64.Examples.P256Beeu`.
 -/
 
-open Kraken (WellFormedLayout Labels label?_eq_some_addrOf)
+open Kraken (WellFormedLayout)
 open Kraken.AArch64
 open Kraken.AArch64.Stack
 open Std.ExtHashMap
@@ -75,14 +75,10 @@ def Words256At (w0 w1 w2 w3 : UInt64) (p : BitVec 64) : DataMem → Prop :=
   Eq ((Int.toBytes 8 w2.toBitVec.toInt).At (p + 16#64)) ⋆
   Eq ((Int.toBytes 8 w3.toBitVec.toInt).At (p + 24#64))
 
-/-! ## Label Resolution and Multi-Limb Helpers -/
+/-! ## Executable and Multi-Limb Helpers -/
 
 abbrev beeuExec [WellFormedLayout beeu_mod_inverse_vartime] : Executable :=
   beeu_mod_inverse_vartime.toExecutable
-
-theorem lbl_entry [WellFormedLayout beeu_mod_inverse_vartime] :
-    lbl "beeu_mod_inverse_vartime" = beeuExec.addrOf 0 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
 
 /-- 320-bit unsigned integer represented across five 64-bit registers (little-endian limbs). -/
 def val320 (w0 w1 w2 w3 w4 : UInt64) : Int :=
@@ -1210,7 +1206,7 @@ private theorem step_add64_zero [WellFormedLayout beeu_mod_inverse_vartime]
     Eventually (step1 beeuExec) post ⟨⟨regs, status, dmem⟩, beeuExec.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!,
-    Reg64s.getRegOrSp, BitVec.take, MachineData.setRegOrSp, Effects.All]
+    Reg64s.getRegOrSp, BitVec.take, MachineData.setRegOrSp, Kraken.Effects.All]
   rw [extractLsb'_0_64, show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
   exact h_cont
 
@@ -1220,7 +1216,7 @@ private theorem step_label [WellFormedLayout beeu_mod_inverse_vartime]
     (h_cont : Eventually (step1 beeuExec) post ⟨s, beeuExec.addrOf (k + 1)⟩) :
     Eventually (step1 beeuExec) post ⟨s, beeuExec.addrOf k⟩ := by
   refine step_at hd ?_
-  simpa [Directive.interp, Effects.All] using h_cont
+  simpa [Directive.interp, Kraken.Effects.All] using h_cont
 
 private theorem length_drop_take_8 {bs : List UInt8} {k n : Nat}
     (h : bs.length = n) (hk : k + 8 ≤ n) : ((bs.drop k).take 8).length = 8 := by
@@ -1351,15 +1347,17 @@ private theorem step_stp64_sp_pre [WellFormedLayout beeu_mod_inverse_vartime]
   have h_st2 := Mem.storeInt_sep (addr + 8#64) 8 bs2
     (Eq ((Int.toBytes 8 (regs.getRegOrZr64 r1.base).toInt).At addr) ⋆ R) _
     ⟨h2, h_len2⟩ (regs.getRegOrZr64 r2.base).toInt
-  dsimp only [Directive.interp, Instr.interp, Operation.interp, Effects.All]
+  dsimp only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All]
   rw [checkSPAlignment_ok .SP _ ⟨regs, status, dmem⟩ _ (fun _ => h_align)]
   simp only [AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp, RegOrSp.base,
     Reg64s.getRegOrSp64, Reg64s.getRegOrZr, BitVec.take, extractLsb'_0_64, BitVec.signed,
     ofInt_add_int64, ← h_addr, Reg64s.setRegOrSp, Reg64s.setRegOrSp64]
   rw [store_sep ⟨{ regs with SP := UInt64.ofBitVec addr }, status, dmem⟩ addr .W64 _ _ bs1 _ h1 h_len1]
-  dsimp only [Effects.All, MemWidth.bytes]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [MemWidth.bytes]
   rw [store_sep _ (addr + 8#64) .W64 _ _ bs2 _ h2 h_len2]
-  dsimp only [Effects.All, MemWidth.bytes]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [Kraken.Effects.All, MemWidth.bytes]
   exact h_cont _ (sep_pair_comm_right h_st2)
 
 private theorem step_stp64_offset [WellFormedLayout beeu_mod_inverse_vartime]
@@ -1397,14 +1395,16 @@ private theorem step_stp64_offset [WellFormedLayout beeu_mod_inverse_vartime]
   have h_st2 := Mem.storeInt_sep (addr + 8#64) 8 bs2
     (Eq ((Int.toBytes 8 (regs.getRegOrZr64 r1.base).toInt).At addr) ⋆ R) _
     ⟨h2, h_len2⟩ (regs.getRegOrZr64 r2.base).toInt
-  dsimp only [Directive.interp, Instr.interp, Operation.interp, Effects.All]
+  dsimp only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All]
   rw [checkSPAlignment_ok base _ ⟨regs, status, dmem⟩ _ h_align]
   simp only [AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp, Reg64s.getRegOrZr,
     BitVec.take, extractLsb'_0_64, BitVec.signed, ofInt_add_int64, ← h_addr]
   rw [store_sep ⟨regs, status, dmem⟩ addr .W64 _ _ bs1 _ h1 h_len1]
-  dsimp only [Effects.All, MemWidth.bytes]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [MemWidth.bytes]
   rw [store_sep _ (addr + 8#64) .W64 _ _ bs2 _ h2 h_len2]
-  dsimp only [Effects.All, MemWidth.bytes]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [Kraken.Effects.All, MemWidth.bytes]
   exact h_cont _ (sep_pair_comm_right h_st2)
 
 private theorem step_ldp64_offset [WellFormedLayout beeu_mod_inverse_vartime]
@@ -1433,14 +1433,15 @@ private theorem step_ldp64_offset [WellFormedLayout beeu_mod_inverse_vartime]
     have heq : (Eq (bs1.At addr) ⋆ (Eq (bs2.At (addr + 8#64)) ⋆ R)) =
         (Eq (bs2.At (addr + 8#64)) ⋆ (Eq (bs1.At addr) ⋆ R)) := by ac_rfl
     exact heq ▸ h1
-  dsimp only [Directive.interp, Instr.interp, Operation.interp, Effects.All]
+  dsimp only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All]
   rw [checkSPAlignment_ok base _ ⟨regs, status, dmem⟩ _ h_align]
   simp only [AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp, BitVec.take, extractLsb'_0_64,
     BitVec.signed, ofInt_add_int64, ← h_addr]
   rw [load_sep ⟨regs, status, dmem⟩ addr .W64 _ bs1 _ h1 h_len1]
-  dsimp only [Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
   rw [load_sep ⟨regs, status, dmem⟩ (addr + 8#64) .W64 _ bs2 _ h2 h_len2]
-  dsimp only [MachineData.setRegOrZr, Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
+  dsimp only [MachineData.setRegOrZr, Kraken.Effects.All]
   exact h_cont
 
 private theorem step_ldp64_sp_post [WellFormedLayout beeu_mod_inverse_vartime]
@@ -1470,15 +1471,16 @@ private theorem step_ldp64_sp_post [WellFormedLayout beeu_mod_inverse_vartime]
     have heq : (Eq (bs1.At addr) ⋆ (Eq (bs2.At (addr + 8#64)) ⋆ R)) =
         (Eq (bs2.At (addr + 8#64)) ⋆ (Eq (bs1.At addr) ⋆ R)) := by ac_rfl
     exact heq ▸ h1
-  dsimp only [Directive.interp, Instr.interp, Operation.interp, Effects.All]
+  dsimp only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All]
   rw [checkSPAlignment_ok .SP _ ⟨regs, status, dmem⟩ _ (fun _ => h_align)]
   simp only [AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp, RegOrSp.base,
     Reg64s.getRegOrSp64, BitVec.take, extractLsb'_0_64, BitVec.signed, BitVec.ofInt_toInt,
     ofInt_add_int64, ← h_addr, Reg64s.setRegOrSp, Reg64s.setRegOrSp64]
   rw [load_sep _ addr .W64 _ bs1 _ h1 h_len1]
-  dsimp only [Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
   rw [load_sep _ (addr + 8#64) .W64 _ bs2 _ h2 h_len2]
-  dsimp only [MachineData.setRegOrZr, Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
+  dsimp only [MachineData.setRegOrZr, Kraken.Effects.All]
   exact h_cont
 
 private theorem step_ldr64_sp_offset [WellFormedLayout beeu_mod_inverse_vartime]
@@ -1498,13 +1500,14 @@ private theorem step_ldr64_sp_offset [WellFormedLayout beeu_mod_inverse_vartime]
     Eventually (step1 beeuExec) post ⟨⟨regs, status, dmem⟩, beeuExec.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-    AddrExpr.interpLoad, Effects.All]
+    AddrExpr.interpLoad, Kraken.Effects.All]
   rw [checkSPAlignment_ok .SP _ ⟨regs, status, dmem⟩ _ (fun _ => h_align)]
   simp only [AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp, RegOrSp.base,
     Reg64s.getRegOrSp64, BitVec.take, extractLsb'_0_64, BitVec.signed,
     ofInt_add_int64, ← h_addr]
   rw [load_sep ⟨regs, status, dmem⟩ addr .W64 _ bs R h_mem h_len]
-  dsimp only [MachineData.setRegOrZr, Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
+  dsimp only [MachineData.setRegOrZr, Kraken.Effects.All]
   exact h_cont
 
 /-! ### Epilogue and Prologue Specifications -/
@@ -1626,7 +1629,7 @@ private theorem beeu_finish_correct [WellFormedLayout beeu_mod_inverse_vartime]
   -- 159: ret
   refine step_at (k := 159) rfl ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Reg64s.getRegOrZr, RegOrZr.base,
-    Reg64s.getRegOrZr64, Reg64s.getXReg, BitVec.take, BitVec.signed, Effects.All]
+    Reg64s.getRegOrZr64, Reg64s.getXReg, BitVec.take, BitVec.signed, Kraken.Effects.All]
   simp only [extractLsb'_0_64, BitVec.ofInt_ofBytes_toBytes 64 8 rfl, UInt64.ofBitVec_toBitVec,
     show BitVec.ofInt 64 (Int64.toInt 112) = 112#64 from rfl]
   refine .done _ ⟨rfl, rfl, ?_, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, h_mem⟩
@@ -1653,7 +1656,7 @@ private theorem beeu_epilogue_err_correct [WellFormedLayout beeu_mod_inverse_var
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
     Reg64s.getRegOrZr, RegOrZr.base, Reg64s.getRegOrZr64, Reg64s.getXReg,
     MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setXReg,
-    BitVec.take, Effects.All]
+    BitVec.take, Kraken.Effects.All]
   simp only [extractLsb'_0_64, show (Int64.toInt 0).toNat = 0 from rfl,
     BitVec.shiftLeft_zero, BitVec.xor_self]
   exact beeu_finish_correct { s with regs := { s.regs with X0 := UInt64.ofBitVec 0#64 } }
@@ -1957,13 +1960,13 @@ private theorem beeu_odd_add_post {x' x n : Int}
   rw [h_eq, Int.add_emod, Int.emod_self, Int.add_zero, Int.emod_emod]
 
 private theorem effects_all_ite_true {post : MachineState → Prop} {c : Bool}
-    {e1 e2 : Effects} (hc : c = true) (h : Effects.All post e1) :
-    Effects.All post (if c = true then e1 else e2) := by
+    {e1 e2 : Effects} (hc : c = true) (h : Kraken.Effects.All post e1) :
+    Kraken.Effects.All post (if c = true then e1 else e2) := by
   simp only [hc, ↓reduceIte]; exact h
 
 private theorem effects_all_ite_false {post : MachineState → Prop} {c : Bool}
-    {e1 e2 : Effects} (hc : c = false) (h : Effects.All post e2) :
-    Effects.All post (if c = true then e1 else e2) := by
+    {e1 e2 : Effects} (hc : c = false) (h : Kraken.Effects.All post e2) :
+    Kraken.Effects.All post (if c = true then e1 else e2) := by
   simp only [hc, Bool.false_eq_true, ↓reduceIte]; exact h
 
 private theorem ite_eq_left_of_eq_true {α : Type _} {c : Bool} {a b : α}

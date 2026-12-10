@@ -16,14 +16,14 @@ PAC annotations.
 
 | File | Role |
 | --- | --- |
-| [`Program.lean`](Program.lean) | Standalone AArch64 assembly (`beeu_mod_inverse_vartime`) and label lookup (`lbl`). |
+| [`Program.lean`](Program.lean) | Standalone AArch64 assembly (`beeu_mod_inverse_vartime`). |
 | [`../P256Beeu.lean`](../P256Beeu.lean) | Top-level specification and theorem (`beeu_mod_inverse_vartime_correct`). Privately imports `Proof.lean` so internal helpers are not exposed. |
 | [`Proof.lean`](Proof.lean) | Internal proof: multi-limb arithmetic, symbolic execution of basic blocks, inner/outer `tailrec_loop` proofs, epilogue, and stack/buffer bridges. |
 
 ## Top-Level Specification
 
 `Examples.P256Beeu.beeu_mod_inverse_vartime_correct` in [`../P256Beeu.lean`](../P256Beeu.lean)
-states an AAPCS64 `ProcSpec` for `beeu_mod_inverse_vartime` using only public Kraken definitions
+states an AAPCS64 `CallSpec` for `beeu_mod_inverse_vartime` using only public Kraken definitions
 (`AAPCS64.Call`, `AAPCS64.Ret`, `AAPCS64.RetU64`, `List.At`, `Int.ofBytes`, `Int.gcd`):
 
 - **Preconditions**:
@@ -67,7 +67,7 @@ Auditing the theorem requires trusting:
 - The Lean 4 kernel and its standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 - Kraken's AArch64 semantics (`Kraken/AArch64/Semantics.lean`, `OmniSemantics.lean`), assembly
   parser (`Kraken/AArch64/Parser.lean`), memory/byte model (`Kraken/SeparationMem.lean`,
-  `Kraken/ToBytes.lean`), and `ProcSpec` / `AAPCS64` definitions (`Kraken/AArch64/ProcSpec.lean`,
+  `Kraken/ToBytes.lean`), and `CallSpec` / `AAPCS64` definitions (`Kraken/OmniSemantics.lean`,
   `Kraken/AArch64/AAPCS64.lean`).
 - `WellFormedLayout beeu_mod_inverse_vartime`: assumes the binary layout places instructions at
   valid addresses consistent with label resolution.

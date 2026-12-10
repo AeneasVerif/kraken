@@ -12,7 +12,6 @@ The AArch64 binary extended Euclidean modular inverse `beeu_mod_inverse_vartime`
 directives and `AARCH64_SIGN_LINK_REGISTER` / `AARCH64_VALIDATE_LINK_REGISTER` PAC annotations).
 -/
 
-open Kraken (WellFormedLayout Labels)
 open Kraken.AArch64
 open Kraken.AArch64.Parser
 
@@ -246,8 +245,5 @@ beeu_mod_inverse_vartime:
 
   ret
 ⸩
-
-abbrev lbl [WellFormedLayout beeu_mod_inverse_vartime] (l : String) : Int64 :=
-  @Labels.label! beeu_mod_inverse_vartime.toExecutable.labels l
 
 end Examples.P256Beeu
