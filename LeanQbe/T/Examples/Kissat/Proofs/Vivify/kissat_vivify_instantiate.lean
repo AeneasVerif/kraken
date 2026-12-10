@@ -322,13 +322,13 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
     have hfd_g : VivFrameDecOk h_g vs_f :=
       viv_frameDecOk_congr r3c.fdec (Nat.le_refl _) rfl rfl rfl rfl rfl
     refine inst_bt_raw_call_wp hBt (Arg.imm 0) hb_g hlen_g hcw_g hfd_g hmg _
-      fun h4 vs4 m4 hcfg4 hb4 hlen4 hcw4_pre hfd4 hcl4 hoom4 _ hcv4 hal4 hwl4 hdm4 hprob4
+      fun h4 vs4 m4 hcfg4 hb4 hlen4 hcw4_pre hfd4 hcl4 hoom4 _ hcv4 hal4 hfr4 hwl4 hdm4 hprob4
         hfl4 htl4 hmcl4 hext4 _ _ _ _ hun4 hm4 => ?_
     have hcl4_0 : h4.cur_level = 0#64 := by
       apply BitVec.eq_of_toNat_eq; rw [hcl4]; simp
     have har4 : vs4.arena = ar_g := hun4 .arena (by decide)
     have hcw4_ok := inst_bin_bt0_cw r3c hdw0 hdm3 hoom3 href3 hfl' hcfg4 hb4 hlen4 hcw4_pre
-      hcl4_0 (hoom4.trans (by cases h3c; exact hoom3)) hcv4 hal4 hwl4 (hdm4.trans hdm3)
+      hcl4_0 (hoom4.trans (by cases h3c; exact hoom3)) hcv4 hal4 hfr4 hwl4 (hdm4.trans hdm3)
       hprob4 hfl4 htl4 hmcl4 hext4 (by unfold arenaHdr at *; rw [← hhdr0]; exact har4)
       (fun a ha => (hun4 a ha).trans (by
         cases a <;> simp only [arrset_simp, vs_f, vs_g]
@@ -355,12 +355,12 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
             (viv_arrLensOk_subset hsub_bin hlen4)
             (Forward.coreWitnessInv_to_clauseTrailOk hcw4) hcl4_0 (hdm4.trans hdm3) hcw4.watches
             (by rw [hcv4]; exact hb0_lt) (by rw [hcv4]; exact hb1_lt) hb_ent hhm4
-            fun br h5 vs5 m5 hcfg45 hb5 hlen5 hct5 hcl5 hdm5 hcv5 hal5 hprob5 hfl5 htl5
+            fun br h5 vs5 m5 hcfg45 hb5 hlen5 hct5 hcl5 hdm5 hcv5 hal5 hfr5 hprob5 hfl5 htl5
               hmcl5 hextl5 hdw5 _ _ har5 hmw5 hun5 hgu23_5 _ h205 h25 hm5 => ?_
           have hm5' := viv_merge_x hsub_bin vivFullArrs_nodup (by decide) hcfg45 hun5 hm5
           have hlen5_f := viv_arrLensOk_merge hcfg45 hlen4 hlen5 hun5
-          have r5 := inst_add_bin_viv_rel r4 hcfg45 hb5 hlen5_f hct5 hcl5 hdm5 hcv5 hal5 hprob5
-            hfl5 htl5 hmcl5 hextl5 hdw5 har5 (by rw [har5]; exact hmw5) hun5 hgu23_5
+          have r5 := inst_add_bin_viv_rel r4 hcfg45 hb5 hlen5_f hct5 hcl5 hdm5 hcv5 hal5 hfr5
+            hprob5 hfl5 htl5 hmcl5 hextl5 hdw5 har5 (by rw [har5]; exact hmw5) hun5 hgu23_5
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -757,7 +757,8 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
                               viv_capBounds_of_cfgEq hcfg79 r7.cap, hlen9, hcw9,
                               viv_frameDecOk_congr r7.fdec (Nat.le_refl _) rfl rfl rfl rfl rfl,
                               r7.nodup, by rw [hmv79]; exact r7.lm, by rw [hmv79]; exact r7.mrk,
-                              hdm5', rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, hdw9, rfl, rfl,
+                              hdm5', rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, hdw9, rfl,
+                              rfl,
                               fun a ha => by
                                 cases a <;> first | rfl | exact absurd (by decide) ha, rfl⟩
                           exact ⟨h9, vs9, r9, hcl5_le, hm9'⟩
@@ -777,7 +778,7 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
                         viv_capBounds_of_cfgEq hcfg78 r7.cap, hlen8, hcw8,
                         viv_frameDecOk_congr r7.fdec (Nat.le_refl _) rfl rfl rfl rfl rfl,
                         r7.nodup, by rw [hmv78]; exact r7.lm, by rw [hmv78]; exact r7.mrk, hdm5',
-                        rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, hdw8, rfl, rfl,
+                        rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, hdw8, rfl, rfl,
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl⟩
                     exact ⟨h8, vs8, r8, hcl5_le, hm8'⟩)
 
@@ -844,7 +845,7 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
     fsteps_nogrp
     ftactic =>
       refine inst_bt_raw_call_wp hBt _ hb_uw hlen_in hcw_in r_uw.fdec hm _
-        fun h4 vs4 m4 hcfg4 hb4 hlen4 hcw4_pre hfd4 hcl4 hoom4 _ hcv4 hal4 hwl4 hdm4 hprob4
+        fun h4 vs4 m4 hcfg4 hb4 hlen4 hcw4_pre hfd4 hcl4 hoom4 _ hcv4 hal4 hfr4 hwl4 hdm4 hprob4
           hfl4 htl4 hmcl4 hext4 _ _ _ _ hun4 hm4 => ?_
       have hcl4_le : h4.cur_level.toNat ≤ h_uw.cur_level.toNat := by
         rw [hcl4]; exact Nat.min_le_left _ _
@@ -852,7 +853,7 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
         fsteps_nogrp
         ftactic =>
           refine inst_unreason_raw_call_wp hUnreason hb4 hlen4 hcw4_pre hfd4 hm4 _
-            fun h5 vs5 m5 hcfg45 hb5 hlen5 hcw5_pre hfd5 hna5 hcl5_le hdm5 hcv5 hal5 hwl5
+            fun h5 vs5 m5 hcfg45 hb5 hlen5 hcw5_pre hfd5 hna5 hcl5_le hdm5 hcv5 hal5 hfr5 hwl5
               hprob5 hfl5 htl5 hmcl5 hext5 hoom5 hinc5 hun5 hm5 => ?_
           have hcl5_le : h5.cur_level.toNat ≤ h0.cur_level.toNat := by omega
           have hcfg_uw5 := FullHdr.CfgEq.trans hcfg4 hcfg45
@@ -861,9 +862,9 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
           have hpost5 := inst_shrink_post_unreason r_uw hdw0 hdm_uw hoom_uw href_uw habs hsz3 hsz_lt
             nhdr hhdr_eq hbits hpos' hsz' hshrk0 hshrk1 har_len hout hlits_lt hlits_nd hlits_ent
             hgarb_fin hcfg_uw5 hb5 hlen5 hcw5_pre hfd5 hna5 (hdm5.trans hdm4) (hcv5.trans hcv4)
-            (hal5.trans hal4) (hwl5.trans hwl4) (hprob5.trans hprob4) (hfl5.trans hfl4)
-            (htl5.trans htl4) (hmcl5.trans hmcl4) (hext5.trans hext4) (hoom5.trans hoom4)
-            hgu23_eq hun_tot
+            (hal5.trans hal4) (hfr5.trans hfr4) (hwl5.trans hwl4) (hprob5.trans hprob4)
+            (hfl5.trans hfl4) (htl5.trans htl4) (hmcl5.trans hmcl4) (hext5.trans hext4)
+            (hoom5.trans hoom4) hgu23_eq hun_tot
           obtain ⟨r5, ha5, hnd5, habs5, hdm5', hoom5', href5, hgarb5⟩ := hpost5
           have hsz5_eq : arenaClauseSize vs5.arena cref.toNat = new_sz.toNat := by
             have har5 : vs5.arena = ar_fin := hun_tot .arena (by decide)
@@ -1000,7 +1001,7 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
                   have r7 : VivRel F0 F_cur hp h0 vs0 e0 h5 vs7 e3 :=
                     r5.trans ⟨FullHdr.CfgEq.refl h5, r5.m6, vivM6Rel_refl e3, hb5,
                       r5.cap, hlen7, hcw7, r5.fdec, hnd7, r5.lm, r5.mrk, r5.dm, rfl, rfl,
-                      Nat.le_refl _, rfl, rfl, rfl, rfl, hdw7, hrefs7.trans hrefs6, rfl,
+                      Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, hdw7, hrefs7.trans hrefs6, rfl,
                       fun a ha => by
                         have hna : a ≠ .arena := fun h => ha (h ▸ by decide)
                         cases a <;> first | rfl | exact absurd rfl hna, rfl⟩
@@ -2056,7 +2057,7 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       Q (rr, ()) m' := fun rr ext' h' vs' m' rel hoom' hcl' hr h20 hm' =>
     hQ rr ext' h' vs' m' rel.cfg rel.m6 rel.m6_rel rel.bounds rel.lens rel.core rel.fdec
-      rel.nodup rel.lm rel.mrk rel.dm rel.cv rel.prob rel.fuel hcl' rel.alen rel.tl rel.mcl
+      rel.nodup rel.lm rel.mrk rel.dm rel.cv rel.prob rel.fuel hcl' rel.alen rel.fred rel.tl rel.mcl
       rel.extl hoom' rel.dw rel.refs rel.rr rel.unowned rel.gu23 hr h20 hm'
   clear hQ
   unfold Func.wp kissat_vivify_instantiate_body

@@ -841,6 +841,7 @@ public structure RaOuterPure (F0 : CNF Nat) (F_cur : List (List Nat))
   nol : RaNoLargePres h0 h_out vs0 vs_out
   fuel_eq : h_out.fuel = h0.fuel
   alen_eq : h_out.arena_len = h0.arena_len
+  fred_eq : h_out.first_reducible = h0.first_reducible
   repr_eq : vs_out.repr = vs0.repr
   refs_eq : arenaClauseRefs vs_out.arena h_out.arena_len.toNat =
     arenaClauseRefs vs0.arena h0.arena_len.toNat
@@ -917,7 +918,7 @@ public theorem ra_outer_set_scratch {F0 : CNF Nat} {F_cur : List (List Nat)}
    ⟨⟨{ ho.inv.core.witness with }, ho.inv.core.cur_level_zero, ho.inv.core.arena_nodup,
      ho.inv.core.dense_zero⟩, ho.inv.lit_mark_zero⟩,
    denseWatchLargeOk_set_oom_congr ho.wat rfl rfl rfl rfl rfl,
-   ho.nol, ho.fuel_eq, ho.alen_eq, ho.repr_eq, ho.refs_eq, ho.un_le, ho.ustk_ok,
+   ho.nol, ho.fuel_eq, ho.alen_eq, ho.fred_eq, ho.repr_eq, ho.refs_eq, ho.un_le, ho.ustk_ok,
    ho.p_pos, ho.gu_eq⟩
 
 public theorem ra_clear3_set_flags {h_out : FullHdr} {vs_out vs2 vs3 : ArrVals}
@@ -948,6 +949,7 @@ public structure RaDonePure (F0 : CNF Nat) (F_cur : List (List Nat))
   nol : RaNoLargePres h0 h4 vs0 vs4
   fuel_eq : h4.fuel = h0.fuel
   alen_eq : h4.arena_len = h0.arena_len
+  fred_eq : h4.first_reducible = h0.first_reducible
   repr_eq : vs4.repr = vs0.repr
   refs_eq : arenaClauseRefs vs4.arena h4.arena_len.toNat =
     arenaClauseRefs vs_out.arena h_out.arena_len.toNat
@@ -1272,7 +1274,10 @@ public theorem ra_garb_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [hws4, hfr_o4.cur_vars]; exact ho.ustk_ok
   exact ⟨hp_lt3, heq4,
     ⟨DenseHdrFrame.trans ho.fr hfr_o4, hb4, hlen4, hinv4, hwat4, hnol4, hfl4,
-     hal4.trans ho.alen_eq, hc3.repr_eq.trans ho.repr_eq, hrefs4,
+     hal4.trans ho.alen_eq,
+     (by rw [show RaHdrEq h_out h4 from heq4]; rfl :
+       h4.first_reducible = h_out.first_reducible).trans ho.fred_eq,
+     hc3.repr_eq.trans ho.repr_eq, hrefs4,
      by rw [show h4.max_vars = h_out.max_vars from congrArg FullHdrCfg.max_vars hfr_o4.cfg]
         exact ho.un_le,
      hus4, congrArg (·[23]?) (hrest4 .glue_used (by decide) (by decide))⟩⟩
@@ -1306,6 +1311,7 @@ public theorem ra_nsz0_fail_done {F0 : CNF Nat} {F_cur : List (List Nat)}
     ArrLensOk h_inc substClausesArrs vs_t ∧ SubstRewriteInvW F0 F_cur h_inc vs_t ∧
     DenseWatchLargeOk (h_inc.set_oom 1#64) vs_t ∧ RaNoLargePres h0 h_inc vs0 vs_t ∧
     h_inc.fuel = h0.fuel ∧ h_inc.arena_len = h0.arena_len ∧
+    h_inc.first_reducible = h0.first_reducible ∧
     arenaClauseRefs vs_t.arena h_inc.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat := by
   let h_inc := h4.set_inconsistent 1#64
@@ -1328,7 +1334,7 @@ public theorem ra_nsz0_fail_done {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hnol_t : RaNoLargePres h0 h_inc vs0 vs_t :=
     raNoLargePres_trans hd4.nol (raNoLargePres_congr_wv_ws (raNoLargePres_refl h4 vs4) rfl rfl rfl)
   exact ⟨hfr4, DenseHdrFrame.trans hd4.fr hfr4, hb_inc, hlen_t, hinv_t, hwat_t, hnol_t,
-    hd4.fuel_eq, hd4.alen_eq, hd4.refs_eq.trans ho.refs_eq⟩
+    hd4.fuel_eq, hd4.alen_eq, hd4.fred_eq, hd4.refs_eq.trans ho.refs_eq⟩
 
 public theorem ra_unit_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h_out h4 : FullHdr} {vs0 vs_out vs3 vs4 : ArrVals} {p sz un : Nat} {hdr : BitVec 32}
@@ -1398,7 +1404,8 @@ public theorem ra_push_unit_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact ⟨hd4.fr, hd4.hb, hlen4',
     ⟨⟨hw4', hd4.inv.core.cur_level_zero, hd4.inv.core.arena_nodup, hd4.inv.core.dense_zero⟩,
       hd4.inv.lit_mark_zero⟩,
-    hwat4', hnol4', hd4.fuel_eq, hd4.alen_eq, hd4.repr_eq, hd4.refs_eq, by omega, hus4',
+    hwat4', hnol4', hd4.fuel_eq, hd4.alen_eq, hd4.fred_eq, hd4.repr_eq, hd4.refs_eq, by omega,
+    hus4',
     hd4.gu_eq⟩
 
 public theorem ra_addbin_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1514,7 +1521,7 @@ public theorem ra_shrink_done {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hus4 : UnitsSoundInv F_cur h_out.cur_vars.toNat vs4.work_stk1 un := by
     have hws4 : vs4.work_stk1 = vs_out.work_stk1 := hc3.ws1_eq
     rw [hws4]; exact ho.ustk_ok
-  exact ⟨ho.fr, ho.hb, hlen4, hinv4, hwat4, hnol4, ho.fuel_eq, ho.alen_eq,
+  exact ⟨ho.fr, ho.hb, hlen4, hinv4, hwat4, hnol4, ho.fuel_eq, ho.alen_eq, ho.fred_eq,
     hc3.repr_eq.trans ho.repr_eq, hrefs4, ho.un_le, hus4,
     congrArg (·[23]?) (hrest4 .glue_used (by decide) (by decide))⟩
 
@@ -1711,6 +1718,7 @@ public theorem ra_after_binRaw {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcur46 : h6.cur_vars = h4.cur_vars := hfr.cur_vars
   have hinc6 : h6.inconsistent = h4.inconsistent := by rw [hhdr]; rfl
   have hal6 : h6.arena_len = h4.arena_len := by rw [hhdr]; rfl
+  have hfrd6 : h6.first_reducible = h4.first_reducible := by rw [hhdr]; rfl
   have hdm6 : h6.dense_mode = h4.dense_mode := by rw [hhdr]; rfl
   have hcl6 : h6.cur_level = h4.cur_level := by rw [hhdr]; rfl
   have hte6 : h6.trail_end = h4.trail_end := by rw [hhdr]; rfl
@@ -1755,7 +1763,7 @@ public theorem ra_after_binRaw {F0 : CNF Nat} {F_cur : List (List Nat)}
        by rw [hal6, har6]; exact hd.inv.core.arena_nodup, hdm6.trans hd.inv.core.dense_zero⟩,
       fun x hx => by rw [hlm6]; exact hd.inv.lit_mark_zero x (by rw [← hmv]; exact hx)⟩,
      hwat_lg6, raNoLargePres_trans hd.nol hnol46,
-     hfl6.trans hd.fuel_eq, hal6.trans hd.alen_eq, hrp6.trans hd.repr_eq,
+     hfl6.trans hd.fuel_eq, hal6.trans hd.alen_eq, hfrd6.trans hd.fred_eq, hrp6.trans hd.repr_eq,
      by rw [har6, hal6]; exact hd.refs_eq, by rw [hmv]; exact hd.un_le,
      by rw [hws16, hcur46]; exact hd.ustk_ok,
      hpost.glue_used_23_eq.trans hd.gu_eq⟩

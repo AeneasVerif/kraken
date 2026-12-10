@@ -332,6 +332,10 @@ theorem SparseWatchLargePairs0.congr {h h' : FullHdr} {vs vs' : ArrVals}
     let cr := ll[i]?.getD 0xFFFFFFFF#32
     cr = 0xFFFFFFFF#32 ∨ cr.toNat ∈ arenaClauseRefs h ar
 
+/-- `first_reducible` is either sentinel `0xFFFFFFFF#64` or a valid arena clause ref. -/
+@[expose] def FirstReducibleOk (h : FullHdr) (ar : List (BitVec 32)) : Prop :=
+  h.first_reducible = 0xFFFFFFFF#64 ∨ h.first_reducible.toNat ∈ arenaClauseRefs h ar
+
 /-- Decision-literal bounds for `frame_dec[1 ..= cur_level]`. -/
 @[expose] def FrameDecOk (h : FullHdr) (fd : List (BitVec 32)) : Prop :=
   ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat → (fd[L]?.getD 0#32).toNat < 2 * h.cur_vars.toNat
@@ -503,6 +507,7 @@ structure ReduceInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
   lengths : ReduceLengthsOk h vs
   core : ReduceSparseCoreInvW F0 F_cur h vs
   frame_dec_ok : FrameDecOk h vs.frame_dec
+  first_red_ok : FirstReducibleOk h vs.arena
 
 /-- Existentially witnessed sparse invariant for `kissat_reduce` (after optional compaction). -/
 @[expose] def ReduceInv (F0 : CNF Nat) (hp : BitVec 64) (h : FullHdr)
@@ -544,6 +549,7 @@ structure ReducePurgePost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
   oom_pres : r = 1#64 → h.oom = 0#64 → h'.oom = 0#64
   trail_pres : ReduceTrailPres h h' vs vs'
   glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
+  first_red_pres : FirstReducibleOk h vs.arena → FirstReducibleOk h' vs'.arena
 
 /-- Strengthened postcondition for `kissat_reduce(h, true)` (no compaction; preserves `h.cfg`,
 `F_cur`, and scratch/extend arrays untouched on the non-compacting path). -/

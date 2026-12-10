@@ -122,7 +122,7 @@ public theorem wl_mrg_coreState_set_scr_res {F0 : CNF Nat} {F_cur : List (List N
       rw [show vs'.get .scratch_buf = scr' from ArrVals.get_set_self vs .scratch_buf scr']
       exact hlen
     · rw [hun a hs]; exact hc.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr (h' := h') hc.core rfl rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr (h' := h') hc.core rfl rfl rfl rfl rfl rfl
     hc.core.cur_level_zero rfl rfl hc.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))

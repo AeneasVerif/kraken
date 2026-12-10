@@ -646,7 +646,7 @@ private theorem rb_clear_oom {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
       M6Geom hp ext' → M6ExtW2aRel ext ext' → DenseHdrFrame h0 h' → SubstHdrBounds h' →
       ArrLensOk h' substBinsArrs vs' → SubstRewriteInvW F0 F_cur h' vs' →
       DenseWatchLargeOk (h'.set_oom 1#64) vs' → h'.fuel.toNat ≤ h0.fuel.toNat →
-      h'.arena_len = h0.arena_len →
+      h'.arena_len = h0.arena_len → h'.first_reducible = h0.first_reducible →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
       (ok = true → h'.oom = 0#64 → ∀ l' < 2 * h'.cur_vars.toNat,
@@ -710,6 +710,8 @@ private theorem rb_clear_oom {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                 (denseWatchLargeOk_set_oom_congr hck.wat rfl rfl rfl rfl rfl)
                 (by change h4.fuel.toNat ≤ _; rw [hck.fuel_eq]; exact Nat.le_refl _)
                 hck.alen_eq
+                (by change h4.first_reducible = h0.first_reducible
+                    rw [show RbHdrEq h0 h4 from hck.hdr_eq]; rfl)
                 (by change arenaClauseRefs vsk.arena h4.arena_len.toNat = _
                     rw [hck.alen_eq, hck.ar_eq])
                 hck.repr_ok (fun h => by cases h)
@@ -743,7 +745,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
       M6Geom hp ext' → M6ExtW2aRel ext ext' → DenseHdrFrame h0 h' → SubstHdrBounds h' →
       ArrLensOk h' substBinsArrs vs' → SubstRewriteInvW F0 F_cur h' vs' →
       DenseWatchLargeOk (h'.set_oom 1#64) vs' → h'.fuel.toNat ≤ h0.fuel.toNat →
-      h'.arena_len = h0.arena_len →
+      h'.arena_len = h0.arena_len → h'.first_reducible = h0.first_reducible →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
       (ok = true → h'.oom = 0#64 → ∀ l' < 2 * h'.cur_vars.toNat,
@@ -956,7 +958,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
       M6Geom hp ext' → M6ExtW2aRel ext ext' → DenseHdrFrame h0 h' → SubstHdrBounds h' →
       ArrLensOk h' substBinsArrs vs' → SubstRewriteInvW F0 F_cur h' vs' →
       DenseWatchLargeOk (h'.set_oom 1#64) vs' → h'.fuel.toNat ≤ h0.fuel.toNat →
-      h'.arena_len = h0.arena_len →
+      h'.arena_len = h0.arena_len → h'.first_reducible = h0.first_reducible →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
       (ok = true → h'.oom = 0#64 → ∀ l' < 2 * h'.cur_vars.toNat,
@@ -1102,7 +1104,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                             (rb_m6Ext_refl ext) (DenseHdrFrame.trans he7.fr hfr_inc) hb_inc hlen_inc
                             hinv_inc (denseWatchLargeOk_congr he7.wat_oom rfl rfl rfl rfl rfl rfl
                               rfl)
-                            he7.fl_le he7.alen_eq
+                            he7.fl_le he7.alen_eq he7.fred_eq
                             (by change arenaClauseRefs vs7.arena h7.arena_len.toNat = _
                                 rw [he7.alen_eq, he7.ar_eq])
                             he7.repr_ok (fun _ => hunsat0) (fun h => by cases h)
@@ -1137,7 +1139,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                                     · ftactic =>
                                         exact hQ false h8 ext vs8 m8 hm_ext (rb_m6Ext_refl ext)
                                           he8.fr he8.hb he8.len he8.inv he8.wat_oom he8.fl_le
-                                          he8.alen_eq (by rw [he8.alen_eq, he8.ar_eq])
+                                          he8.alen_eq he8.fred_eq (by rw [he8.alen_eq, he8.ar_eq])
                                           he8.repr_ok (fun _ => hfail8 (by assumption))
                                           (fun h => by cases h)
                                           (congrArg (·[23]?) he8.gu_eq) hm8)
@@ -1148,12 +1150,12 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                                 fun _ => by dsimp only [u] at hu_eq; rw [hu_eq]; exact hu_ent,
                                 hme_sub, ?_⟩
                               intro ok1 h8 vs8 m8 hfr8 hb8 hlen8 hw8 hwat_f8 hwat_o8 hl08 hdm8
-                                hfl8 hal8 har8 hpres8 hfail8 hm8
+                                hfl8 hal8 hfrd8 har8 hpres8 hfail8 hm8
                               have hm8' : (SubstM6Mem hp h8 ext substBinsArrs vs8 ⋆
                                   F hp h8 ⋆ R) m8 := by
                                 unfold SubstM6Mem; unfold SubstMem at hm8; framecalc using hm8
                               exact ⟨h8, vs8, rb_emit_after_unit he7 hk2_lt hfr8 hb8 hlen8 hw8
-                                hwat_f8 hwat_o8 hl08 hdm8 hfl8 hal8 har8 hpres8,
+                                hwat_f8 hwat_o8 hl08 hdm8 hfl8 hal8 hfrd8 har8 hpres8,
                                 fun hf => (hfail8 hu_lt7 hf).1, hm8'⟩
                           · ftactic =>
                               exact ⟨h7, vs7, { he7 with k_le := by rw [hk2_1]; omega }, hme⟩
@@ -1163,6 +1165,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                       SubstHdrBounds h8 ∧ ArrLensOk h8 substBinsArrs vs8 ∧
                       SubstRewriteInvW F0 F_cur h8 vs8 ∧ DenseWatchLargeOk (h8.set_oom 1#64) vs8 ∧
                       h8.fuel.toNat ≤ h0.fuel.toNat ∧ h8.arena_len = h0.arena_len ∧
+                      h8.first_reducible = h0.first_reducible ∧
                       arenaClauseRefs vs8.arena h8.arena_len.toNat =
                         arenaClauseRefs vs0.arena h0.arena_len.toNat ∧
                       ReprEquiv F_cur h8.cur_vars.toNat vs8.repr ∧
@@ -1172,14 +1175,15 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                       vs8.glue_used[23]? = vs0.glue_used[23]? ∧
                       (SubstM6Mem hp h8 ext8 substBinsArrs vs8 ⋆ F hp h8 ⋆ R) mf)
                     · rename_i mf h8 ext8 vs8 hm8_g hm8_r hfr8 hb8 hlen8 hinv8 hwat8 hfl8 hal8
-                        hrefs8 hrepr8 hnol8 hgu8 hm8
+                        hfrd8 hrefs8 hrepr8 hnol8 hgu8 hm8
                       have hm8_u := hm8
                       unfold SubstM6Mem at hm8_u; dsimp only [FullHdr.At] at hm8_u
                       sym =>
                         fsteps_nogrp
                         ftactic =>
                           refine hQ _ h8 ext8 vs8 mf hm8_g hm8_r hfr8 hb8 hlen8 hinv8 hwat8
-                            hfl8 hal8 hrefs8 hrepr8 (fun hret => ?_) (fun _ _ => hnol8) hgu8 hm8
+                            hfl8 hal8 hfrd8 hrefs8 hrepr8 (fun hret => ?_) (fun _ _ => hnol8) hgu8
+                            hm8
                           have hinc_nz : h8.inconsistent ≠ 0#64 := fun hz => by simp [hz] at hret
                           exact hinv8.core.witness.ext_sound.2
                             (hinv8.core.witness.inconsistent_sound hinc_nz)
@@ -1195,6 +1199,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                                 SubstRewriteInvW F0 F_cur h8 vs8 ∧
                                 DenseWatchLargeOk (h8.set_oom 1#64) vs8 ∧
                                 h8.fuel.toNat ≤ h0.fuel.toNat ∧ h8.arena_len = h0.arena_len ∧
+                                h8.first_reducible = h0.first_reducible ∧
                                 arenaClauseRefs vs8.arena h8.arena_len.toNat =
                                   arenaClauseRefs vs0.arena h0.arena_len.toNat ∧
                                 ReprEquiv F_cur h8.cur_vars.toNat vs8.repr ∧
@@ -1207,23 +1212,24 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                                 (SubstM6Mem hp h8 ext8 substBinsArrs vs8 ⋆ F hp h8 ⋆ R) m8)
                               (hProp _ _ _ _ ?_)
                               (fun ⟨r, ⟨⟩⟩ m8 ⟨h8, ext8, vs8, hm8_g, hm8_r, hfr8, hb8, hlen8, hinv8,
-                                  hwat8, hfl8, hal8, hrefs8, hrepr8, hnol8, hgu8, hr1, hm8⟩ => by
+                                  hwat8, hfl8, hal8, hfrd8, hrefs8, hrepr8, hnol8, hgu8, hr1,
+                                  hm8⟩ => by
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
                                       exact hQ false h8 ext8 vs8 m8 hm8_g hm8_r hfr8 hb8 hlen8
-                                        hinv8 hwat8 hfl8 hal8 hrefs8 hrepr8
+                                        hinv8 hwat8 hfl8 hal8 hfrd8 hrefs8 hrepr8
                                         (fun _ => hr1 (by simp_all))
                                         (fun h => by cases h) hgu8 hm8
                                   · ftactic =>
                                       exact ⟨h8, ext8, vs8, hm8_g, hm8_r, hfr8, hb8, hlen8, hinv8,
-                                        hwat8, hfl8, hal8, hrefs8, hrepr8, hnol8, hgu8, hm8⟩)
+                                        hwat8, hfl8, hal8, hfrd8, hrefs8, hrepr8, hnol8, hgu8, hm8⟩)
                             dsimp only [vals, Arg.val]
                             refine ⟨F0, F_cur, h7, ext, vs7, R, hm_ext, he7.hb, he7.len,
                               he7.inv.core.witness, he7.wat_full, he7.inv.core.arena_nodup,
                               he7.inv.core.cur_level_zero, he7.inv.core.dense_zero, hme, ?_⟩
                             intro r h8 ext8 vs8 m8 hm8_g hm8_r hfr8 hb8 hlen8 hw8 hwat8 hl08 hdm8
-                              hal8 hperm8 hrp8 hlm8 _ hgu8 hfl8 _ hr1 hnol8 hm8
+                              hal8 hfrd8 hperm8 hrp8 hlm8 _ hgu8 hfl8 _ hr1 hnol8 hm8
                             have hmv7' : h8.max_vars = h7.max_vars :=
                               congrArg FullHdrCfg.max_vars hfr8.cfg
                             refine ⟨h8, ext8, vs8, hm8_g, hm8_r, DenseHdrFrame.trans he7.fr hfr8,
@@ -1235,7 +1241,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                                  rw [hlm8 (by decide)]
                                  exact he7.inv.lit_mark_zero x (hmv7' ▸ hx)⟩,
                               denseWatchLargeOk_set_oom hwat8, Nat.le_trans hfl8 he7.fl_le,
-                              hal8.trans he7.alen_eq,
+                              hal8.trans he7.alen_eq, hfrd8.trans he7.fred_eq,
                               by rw [hal8, hperm8.1, he7.alen_eq, he7.ar_eq],
                               by rw [hfr8.cur_vars, hrp8 (by decide)]; exact he7.repr_ok,
                               hnol8 he7.no_large,
@@ -1243,7 +1249,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                               hr1, hm8⟩
                         · ftactic =>
                             exact ⟨h7, ext, vs7, hm_ext, rb_m6Ext_refl ext, he7.fr, he7.hb,
-                              he7.len, he7.inv, he7.wat_oom, he7.fl_le, he7.alen_eq,
+                              he7.len, he7.inv, he7.wat_oom, he7.fl_le, he7.alen_eq, he7.fred_eq,
                               by rw [he7.alen_eq, he7.ar_eq], he7.repr_ok, he7.no_large,
                               congrArg (·[23]?) he7.gu_eq, hme⟩
           · rename_i hDef

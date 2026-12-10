@@ -376,6 +376,9 @@ public theorem learn_newClause_le : Proofs.Learn.newClauseSpec.Le Spec.Clause.ne
         (arenaClausesInv_dense_to_reduce hok'.arena)
         (arenaVarsNodup_dense_to_reduce (hndp (arenaVarsNodup_reduce_to_dense hnd)))
         (watchesInv_to_sparse hok'.watches hsrch' (fun l hl => hdw' hdm l hl))
+        (fun hfrok =>
+          firstReducibleOk_dense_to_reduce
+            (hpost.first_red_pres (firstReducibleOk_reduce_to_dense hfrok)))
         (fun ref href => by
           rw [arenaClauseRefs_reduce_eq] at href ⊢; obtain ⟨hr, hg, hl⟩ := hold ref href
           exact ⟨hr, hg, by simpa only [arenaClauseLits_reduce_eq] using hl⟩)
@@ -664,6 +667,11 @@ public theorem analyze_deduce1uip_le :
     rcases hprev with hnil | hmem
     · exact Or.inl hnil
     · right; rwa [hrefs]
+  have hfrok' : Spec.Reduce.FirstReducibleOk h' vs'.arena := by
+    have hfr' : h'.first_reducible = h.first_reducible :=
+      congrArg Spec.Deduce.DeduceStaticHdr.first_reducible hfrm.static
+    rw [Spec.Reduce.FirstReducibleOk, hfr', hrefs]
+    exact hcut.first_red_ok
   have hfd' : Spec.Reduce.FrameDecOk h' vs'.frame_dec := by
     intro L h1L hLcl
     have hfd_eq : vs'.frame_dec = vs.frame_dec := hun .frame_dec (by decide)
@@ -679,18 +687,20 @@ public theorem analyze_deduce1uip_le :
       cur_vars_eq := hcv', fuel_eq := hfu', glue_used23_eq := hgu23
       on_20 := fun eq =>
         let ⟨huns, ho⟩ := h20 eq
-        ⟨huns, ⟨ho.m6, hlen_a, deduceOtfs_to_learnOtfs ho.core, hll', hfd', ho.mrk_zero, hlm'⟩,
+        ⟨huns,
+         ⟨ho.m6, hlen_a, deduceOtfs_to_learnOtfs ho.core, hll', hfrok', hfd', ho.mrk_zero, hlm'⟩,
          Nat.le_of_eq (congrArg BitVec.toNat hcl'), hdm'⟩
       on_0 := fun eq =>
         let ho := h0 eq
-        ⟨ho.m6, hlen_a, deduceOtfs_to_learnOtfs ho.core, hll', hfd', ho.mrk_zero, hlm'⟩
+        ⟨ho.m6, hlen_a, deduceOtfs_to_learnOtfs ho.core, hll', hfrok', hfd', ho.mrk_zero, hlm'⟩
       on_1 := fun eq =>
         let ⟨ho, htl1, htl_cv, hnd, hvals, htl_lv, h0_lv, hent⟩ := h1 eq
-        ⟨⟨ho.m6, hlen_a, deduceOtfs_to_learnOtfs ho.core, hll', hfd', ho.mrk_zero, hlm'⟩,
+        ⟨⟨ho.m6, hlen_a, deduceOtfs_to_learnOtfs ho.core, hll', hfrok', hfd', ho.mrk_zero, hlm'⟩,
          hcl', htl1, htl_cv, hnd, hvals, htl_lv, h0_lv, hent⟩
       on_2 := fun eq =>
         let ⟨cut', hcle, hc, hlp', hcf'⟩ := h2 eq
-        ⟨cut', hcle, ⟨hc.m6, hlen_a, deduceCut_to_learnCut hc.core, hll', hfd', hc.mrk_zero, hlm'⟩,
+        ⟨cut', hcle,
+         ⟨hc.m6, hlen_a, deduceCut_to_learnCut hc.core, hll', hfrok', hfd', hc.mrk_zero, hlm'⟩,
          hlp', hcl', hcf'⟩ } ?_
   dsimp only [Spec.Analyze.AnalyzeMem, Proofs.Analyze.analyzeEmpFrame]
   simpa only [sep_emp, sep_assoc] using hm'
@@ -888,7 +898,8 @@ public theorem analyze_btAfterConfl0_le :
       hlen' .phases_best (by decide)⟩,
     h_unowned,
     ⟨hotfs', fun idx hidx => hri' idx hidx trivial, fun idx hidx => hrm' idx hidx trivial⟩,
-    hcl'.trans htgt, hcv', hal', hwl', hfl', hpr', hdm', rfl, hel', htl', hmcl'⟩ hm''
+    hcl'.trans htgt, hcv', hal', hwl', hfl', hpr', hdm', rfl, hel', htl', hmcl',
+    by cases h; rfl⟩ hm''
 
 /-! ## 9. `Decide` Adapter (`1/1`) -/
 

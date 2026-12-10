@@ -124,7 +124,7 @@ private theorem substElimVarsCall_of_spec :
     hm6, hb, arrLensOk_mono substElim_sub_subst hlen,
     ⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hwat, hrep, huc,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hwat' hfl' hal' hrefs' hrep' hfail
+  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hwat' hfl' hal' hfrd' hrefs' hrep' hfail
     hnol hgu hm'
   let vs'' := mergeArrVals substElimArrs vs' vs
   have hm2 := substM6Mem_merge_sub substArrs_nodup substElim_sub_subst substElimArrs_nodup
@@ -152,6 +152,8 @@ private theorem substElimVarsCall_of_spec :
       arena_nodup := by rw [e_ar]; exact hcore'.arena_nodup
       last_learned := by
         rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
+      first_red_ok := by
+        rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' hrefs' hsp.first_red_ok
       dense_zero := hcore'.dense_zero }
   refine hQ ok h' ext' vs'' m' hm6' hm6r' hfr' hb'
     (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat'' hcore'.cur_level_zero hfl'
@@ -171,8 +173,8 @@ private theorem substBinsCall_of_spec :
     hm6, hb, arrLensOk_mono substBins_sub_subst hlen,
     ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hwat, hrep,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' hal' har' hrep' hfail hnol
-    hgu hm'
+  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' hal' hfrd' har' hrep' hfail
+    hnol hgu hm'
   let vs'' := mergeArrVals substBinsArrs vs' vs
   have hm2 := substM6Mem_merge_sub substArrs_nodup substBins_sub_subst substBinsArrs_nodup
     hp hfr'.cfg (Rest := substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm')
@@ -198,6 +200,8 @@ private theorem substBinsCall_of_spec :
       arena_nodup := by rw [e_ar]; exact hrw'.core.arena_nodup
       last_learned := by
         rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq har' hsp.last_learned
+      first_red_ok := by
+        rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' har' hsp.first_red_ok
       dense_zero := hrw'.core.dense_zero }
   refine hQ ok h' ext' vs'' m' hm6' hm6r' (substHdrFrame_of_dense hfr') hb'
     (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat''
@@ -218,8 +222,8 @@ private theorem substClausesCall_of_spec :
     hm6, hb, arrLensOk_mono substClauses_sub_subst hlen,
     ⟨⟨hsp.witness, hl0, hsp.arena_nodup, hsp.dense_zero⟩, hsp.lit_mark_zero⟩, hwat, hnol0, hrep,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' _ hrefs' hrep' hfail hnol hgu
-    hm'
+  intro ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hrw' hwat' hfl' _ hfrd' hrefs' hrep' hfail
+    hnol hgu hm'
   let vs'' := mergeArrVals substClausesArrs vs' vs
   have hm2 := substM6Mem_merge_sub substArrs_nodup substClauses_sub_subst substClausesArrs_nodup
     hp hfr'.cfg (Rest := substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm')
@@ -245,6 +249,8 @@ private theorem substClausesCall_of_spec :
       arena_nodup := by rw [e_ar]; exact hrw'.core.arena_nodup
       last_learned := by
         rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
+      first_red_ok := by
+        rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' hrefs' hsp.first_red_ok
       dense_zero := hrw'.core.dense_zero }
   refine hQ ok h' ext' vs'' m' hm6' hm6r' (substHdrFrame_of_dense hfr') hb'
     (arrLensOk_merge_sub hfr'.cfg hlen' hlen) hsp'' hwat''

@@ -556,8 +556,9 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
                 refine wp_call_of_spec _ _ (hact _ m' _ _ ?_)
                 refine ⟨h, vs, Rest, hbounds, hlens, hm', ?_⟩
                 dsimp only
-                intro h1 vs1 m1 hbh1 hth1 hd1 hcv1 hal1 hwl1 hte1 hel1 hlens1 hnact hgu1_23 hm1
-                have hpres' := ingest_activateCall_pres hbh1 hd1 hcv1 hal1 hwl1 hte1 hel1
+                intro h1 vs1 m1 hbh1 hth1 hd1 hcv1 hal1 hfrd1 hwl1 hte1 hel1 hlens1 hnact
+                  hgu1_23 hm1
+                have hpres' := ingest_activateCall_pres hbh1 hd1 hcv1 hal1 hfrd1 hwl1 hte1 hel1
                   hbounds hlens hsp hlens1 hnact
                 obtain ⟨hcfg1, _, hbounds1, _, hsp1, htmp1, hvals1, hfd1⟩ := hpres'
                 sym =>

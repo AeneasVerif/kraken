@@ -238,7 +238,9 @@ public theorem coreWitnessInv_markGarb_level0 {F0 : CNF Nat} {F_cur : List (List
     CoreWitnessInv F0 F_cur h' vs' ∧
     (ArenaVarsNodup h.arena_len.toNat vs.arena → ArenaVarsNodup h.arena_len.toNat ar') ∧
     (LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned →
-      LastLearnedWf h.arena_len.toNat ar' vs.last_learned) := by
+      LastLearnedWf h.arena_len.toNat ar' vs.last_learned) ∧
+    (FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena →
+      FirstReducibleOk h.arena_len.toNat h'.first_reducible ar') := by
   intro ar' vs' h'
   obtain ⟨hrefs, ha', hnd', hll', _⟩ := arenaClausesInv_markGarb halen hw.arena href
   have hsrch' := arenaLargeSrchOk_markGarb halen hw.arena href hw.srch_ok
@@ -253,7 +255,7 @@ public theorem coreWitnessInv_markGarb_level0 {F0 : CNF Nat} {F_cur : List (List
       reason_inv := fun idx hi hne => absurd (hnone idx hi) hne
       reason_lit_mem := fun idx hi hne _ => absurd (hnone idx hi) hne
       srch_ok := hsrch' },
-    hnd', hll' vs.last_learned⟩
+    hnd', hll' vs.last_learned, firstReducibleOk_of_refs hrefs⟩
 
 public theorem level0WitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}

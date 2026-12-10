@@ -1066,7 +1066,7 @@ public theorem wlStOk_with_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
         ArrVals.get_set_self vs .repr repr']
       exact hr
     · rw [hun a hre]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -1109,7 +1109,7 @@ public theorem wlStOk_with_scr {F0 : CNF Nat} {F_cur : List (List Nat)}
       rw [show vs'.get .scratch_buf = scr' from ArrVals.get_set_self vs .scratch_buf scr']
       exact hl
     · rw [hun a hs]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))

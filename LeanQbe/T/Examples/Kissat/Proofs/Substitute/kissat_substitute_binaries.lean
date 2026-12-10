@@ -97,7 +97,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
     fsteps_nogrp
     · ftactic =>
         exact hQ true h0 ext vs0 m hm_ext (rb_m6Ext_refl' ext) (DenseHdrFrame.refl h0) hb0 hlen0
-          hinv0 hwat0 (Nat.le_refl _) rfl rfl hrepr0 (fun h => by cases h)
+          hinv0 hwat0 (Nat.le_refl _) rfl rfl rfl hrepr0 (fun h => by cases h)
           (fun _ hoom => by exfalso; exact (by assumption : h0.oom ≠ 0#64) hoom) rfl hm0
     · ftactic =>
         have hoom0 : h0.oom = 0#64 := by assumption
@@ -405,9 +405,10 @@ public theorem kissat_substitute_binaries_wp (Γ : Env)
     hPush hDefrag hAddUnit hProp (hp, ()) m Q X
     ⟨F0, F_cur, h0, ext, vs0, R, hm_ext, hb0, hlen0, hinv0, hwat0, hrepr0,
       by unfold substEmpFrame; framecalc using hm0,
-      fun ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal har hrepr hfail hnol
+      fun ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrepr hfail hnol
           hgu hm' =>
-        hQ ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal har hrepr hfail hnol hgu
+        hQ ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrepr hfail hnol
+          hgu
           (by unfold substEmpFrame at hm'; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

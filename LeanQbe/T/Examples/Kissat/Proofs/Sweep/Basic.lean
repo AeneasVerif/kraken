@@ -158,54 +158,54 @@ public theorem sweepHdrBounds_of_denseProp {h h' : FullHdr} {vs vs' : ArrVals}
 
 public theorem sweepDenseFrame_set_fuel {h : FullHdr} (hl0 : h.cur_level = 0#64)
     (v : BitVec 64) : SweepDenseFrame h (h.set_fuel v) :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_set_oom {h : FullHdr} (hl0 : h.cur_level = 0#64)
     (v : BitVec 64) : SweepDenseFrame h (h.set_oom v) :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_set_inconsistent {h : FullHdr} (hl0 : h.cur_level = 0#64)
     (v : BitVec 64) : SweepDenseFrame h (h.set_inconsistent v) :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_set_sweep_cnt {h : FullHdr} (hl0 : h.cur_level = 0#64)
     (v : BitVec 64) : SweepDenseFrame h (h.set_sweep_cnt v) :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_set_wusable {h : FullHdr} (hl0 : h.cur_level = 0#64)
     (v : BitVec 64) : SweepDenseFrame h (h.set_wusable v) :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_set_num_binary {h : FullHdr} (hl0 : h.cur_level = 0#64)
     (v : BitVec 64) : SweepDenseFrame h (h.set_num_binary v) :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_set_arena_garbage {h : FullHdr} (hl0 : h.cur_level = 0#64)
     (v : BitVec 64) : SweepDenseFrame h (h.set_arena_garbage v) :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_set_wlen {h : FullHdr} (hl0 : h.cur_level = 0#64)
     (v : BitVec 64) : SweepDenseFrame h (h.set_wlen v) :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_of_assignUnitHdr {h : FullHdr}
     (te' prop' cl' unass' unfl' inc' ta' ba' qsi' qss' qf' ql' hl' : BitVec 64)
       (hcl0 : cl' = 0#64) :
     SweepDenseFrame h
       (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' qsi' qss' qf' ql' hl') :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hcl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hcl0⟩
 
 public theorem sweepDenseFrame_of_addBinHdr {h : FullHdr}
     (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
     (hl0 : h.cur_level = 0#64) :
     SweepDenseFrame h
       (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_of_denseProp {h h' : FullHdr} {vs vs' : ArrVals}
     (hfr : DensePropFrame h h' vs vs') (hl0 : h'.cur_level = 0#64) :
     SweepDenseFrame h h' :=
-  ⟨hfr.hdr, hfr.arena_len, hfr.dense_mode, hl0⟩
+  ⟨hfr.hdr, hfr.arena_len, hfr.first_reducible, hfr.dense_mode, hl0⟩
 
 public theorem arrLensOk_subset {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
     (hsub : as ⊆ bs) (hlen : ArrLensOk h bs vs) : ArrLensOk h as vs :=

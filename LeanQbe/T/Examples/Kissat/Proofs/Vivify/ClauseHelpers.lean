@@ -65,7 +65,8 @@ public theorem viv_rel_ret_done {F0 : CNF Nat} {F_cur : List (List Nat)} {hp res
       VivLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       VivMrkZero h'.max_vars.toNat vs'.mark → h'.dense_mode = 0#64 →
       h'.cur_vars = h0.cur_vars → h'.probing = h0.probing → h'.fuel.toNat ≤ h0.fuel.toNat →
-      h'.arena_len = h0.arena_len → h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
+      h'.arena_len = h0.arena_len → h'.first_reducible = h0.first_reducible →
+      h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
       h'.extend_len = h0.extend_len → (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
@@ -77,7 +78,7 @@ public theorem viv_rel_ret_done {F0 : CNF Nat} {F_cur : List (List Nat)} {hp res
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m) :
     Q (res, ()) m :=
   hQ res ext h vs m r.cfg r.m6 r.m6_rel r.bounds r.lens r.core r.fdec r.nodup r.lm r.mrk r.dm r.cv
-    r.prob r.fuel r.alen r.tl r.mcl r.extl r.dw r.refs r.rr r.unowned r.gu23 hres huns hm
+    r.prob r.fuel r.alen r.fred r.tl r.mcl r.extl r.dw r.refs r.rr r.unowned r.gu23 hres huns hm
 
 public theorem viv_rel_of_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)}
@@ -103,6 +104,7 @@ public theorem viv_rel_of_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bit
       prob := rfl
       fuel := Nat.le_refl _
       alen := rfl
+      fred := rfl
       tl := rfl
       mcl := rfl
       extl := rfl
@@ -160,6 +162,7 @@ public theorem viv_rel_of_confl_clear {F0 : CNF Nat} {F_cur : List (List Nat)} {
       prob := hpb
       fuel := by rw [hfl]; exact Nat.le_refl _
       alen := hal
+      fred := by cases h; rfl
       tl := by cases h; rfl
       mcl := by cases h; rfl
       extl := by cases h; rfl
@@ -240,6 +243,7 @@ public theorem viv_rel_of_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)} 
       prob := hpb
       fuel := by rw [hfl]; exact Nat.le_refl _
       alen := hal
+      fred := by cases h; rfl
       tl := by cases h; rfl
       mcl := by cases h; rfl
       extl := by cases h; rfl
@@ -289,6 +293,7 @@ public theorem viv_rel_clear_viv {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
       prob := rfl
       fuel := Nat.le_refl _
       alen := rfl
+      fred := rfl
       tl := rfl
       mcl := rfl
       extl := rfl
@@ -727,7 +732,8 @@ public theorem viv_rel_markgarb_tmp_call {Γ : Env} {rs : List Ty} {Q : Post rs}
     ⟨hcfg, r.m6, vivM6Rel_refl e, hdb', viv_capBounds_of_cfgEq hcfg r.cap,
       hlen_m, hw', hfd' r.fdec, hnd', by rw [hmv, hlm_eq]; exact r.lm,
       by rw [hmv, hmrk_eq]; exact r.mrk, hmp.dense_mode.trans r.dm, hmp.cur_vars, hmp.probing,
-      by rw [hmp.fuel]; exact Nat.le_refl _, hmp.arena_len, hmp.tmp_len, hmp.min_clr_len,
+      by rw [hmp.fuel]; exact Nat.le_refl _, hmp.arena_len, hmp.first_reducible, hmp.tmp_len,
+      hmp.min_clr_len,
       hmp.extend_len, hdw', hrefs, hrr, fun a ha => hun a (fun hs => ha (hsub hs)), by rw [hgu]⟩
   exact hk h' vs' m' (r.trans r1) htmp
     (viv_merge_x hsub vivFullArrs_nodup vivMarkGarbArrs_nodup hcfg hun hm')
@@ -793,7 +799,7 @@ public theorem viv_rel_unit_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   have r1 : VivRel F0 F_cur hp h vs e h' vs_au e :=
     ⟨hcfg, r.m6, vivM6Rel_refl e, hb', viv_capBounds_of_cfgEq hcfg r.cap, hlen', hcw', hfd',
       by rw [har_eq]; exact r.nodup, by rw [hlm_eq]; exact r.lm, by rw [hmrk_eq]; exact r.mrk,
-      r.dm, rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, hdw', by rw [har_eq]; rfl, hrr_eq,
+      r.dm, rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, hdw', by rw [har_eq]; rfl, hrr_eq,
       fun a ha => hpost.unowned_eq a (fun hs => ha (hsub hs)), by rw [hgu_eq]⟩
   exact hk ok h' vs_au m' (r.trans r1) (fun h => (hpost.on_false_lt hlit_lt h).1)
     (viv_merge_x hsub vivFullArrs_nodup (by decide) hcfg hpost.unowned_eq hm')
@@ -906,7 +912,7 @@ public theorem viv_rel_bt_pres_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     have r1 : VivRel F0 F_cur hp h vs e h' vs' e :=
       ⟨hcfg, r.m6, vivM6Rel_refl e, hdb', viv_capBounds_of_cfgEq hcfg r.cap, hlen_u, hw', hfd',
         by rw [hal]; exact r.nodup, by rw [hmv]; exact r.lm, by rw [hmv]; exact r.mrk,
-        hdm'.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _, hal,
+        hdm'.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _, hal, (by cases h; rfl),
         (by cases h; rfl), (by cases h; rfl), (by cases h; rfl),
         fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep hdw0 hdm' hcv hal
           (fun ho => by cases h; exact ho) rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩),
@@ -1014,11 +1020,12 @@ public theorem viv_rel_finish_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       r.nodup, r.dw hdw0, r.lm, r.mrk, r.dm, hoom, hsz_le, hcr, hng, hsz_ar, hnd_tmp, htmp_sub,
       har_sub, hdec, hcok, himp, hall, hm,
       fun rv ext' h' vs' m' hcfg hm6' hmrel' hdb' hlen' hw' hfd' hnd' hlm' hmrk' hdm'
-        hcv' hpb' hfl' _ hal' htl' hmcl' hext' hdw' harefs' hrr' hun' hgu23' hret huns hm' => ?_⟩)
+        hcv' hpb' hfl' _ hal' hfr' htl' hmcl' hext' hdw' harefs' hrr' hun' hgu23' hret huns
+        hm' => ?_⟩)
   exact hk rv ext' h' vs' m'
     (r.trans ⟨hcfg, hm6', hmrel', hdb', viv_capBounds_of_cfgEq hcfg r.cap, hlen', hw', hfd', hnd',
-      hlm', hmrk', hdm', hcv', hpb', hfl', hal', htl', hmcl', hext', hdw', harefs', hrr', hun',
-      hgu23'⟩)
+      hlm', hmrk', hdm', hcv', hpb', hfl', hal', hfr', htl', hmcl', hext', hdw', harefs', hrr',
+      hun', hgu23'⟩)
     hret huns hm'
 
 /-! ## 4. Array Footprint Carve / Uncarve / Merge Helpers -/

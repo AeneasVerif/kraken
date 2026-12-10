@@ -137,7 +137,7 @@ private theorem cg_coreState_set_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hlen' : ArrLensOk h congAllArrs vs' := cg_arrLensOk_set hst.arr_lens hlen_r
   have hne : ∀ b, b ≠ .repr → vs'.get b = vs.get b := fun b hb => ArrVals.get_set_ne vs hb repr'
   have hcore' : CongDenseCore F0 F_cur h vs' :=
-    cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero rfl rfl
+    cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero rfl rfl
       hst.core.witness.inconsistent_sound
       (hne .values (by decide)) (hne .level (by decide)) (hne .reason (by decide))
       (hne .trail (by decide)) (hne .trail_pos (by decide)) (hne .frame_trail (by decide))
@@ -207,6 +207,7 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
       (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       h.CfgEq h' → DenseHdrBounds h' → ArrLensOk h' (congRestoreBinsArrs ++ [.wsort]) vs' →
       h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
+      h'.first_reducible = h.first_reducible →
       h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
       h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len → h'.d = h.d →
       h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode →
@@ -216,10 +217,11 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
       (Eq (h'.At hp) ⋆ ArrSet h' (congRestoreBinsArrs ++ [.wsort]) vs' ⋆ arrAtom h b vs ⋆
         ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [b])) vs ⋆ R) m' →
       J () m' := by
-    intro b hb h' vs' m' hcfg hdb' hlen' hcv hfl hal htmp hmc hext hdel hd hcl0 hdm htr' hmw' hm'
+    intro b hb h' vs' m' hcfg hdb' hlen' hcv hfl hal hfr htmp hmc hext hdel hd hcl0 hdm htr'
+      hmw' hm'
     let vs_m := cgOverlay (congRestoreBinsArrs ++ [.wsort]) vs' vs
     have hst' := cg_coreState_of_restoreBins hst
-      ⟨hcfg, hcv, hfl, hal, htmp, hmc, hext, hdel, hd⟩ hdb' hlen' hcl0 hdm htr' hmw'
+      ⟨hcfg, hcv, hfl, hal, htmp, hmc, hext, hdel, hd⟩ hdb' hlen' hcl0 hdm hfr htr' hmw'
     have hlm' : CongLitMarksClear h'.max_vars.toNat vs_m.lit_mark := by
       change CongLitMarksClear h'.max_vars.toNat (vs_m.get .lit_mark)
       rw [cgOverlay_not_mem (a := .lit_mark) (by decide),
@@ -285,7 +287,7 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
         ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [.arena])) vs ⋆ R,
       hst.core.bounds, (fun _ ha => hst.arr_lens _ (hsub_rb _ ha)), htr, hst.core.witness.watches,
       hst.core.cur_level_zero, hinv.1, hbuf_lt, hev, hinv.2.2, hm_c,
-      fun h' vs' m' hcfg hdb' hlen' hcv hfl hal htmp hmc hext hdel hd hcl0 hdm htr' hmw' _
+      fun h' vs' m' hcfg hdb' hlen' hcv hfl hal hfr htmp hmc hext hdel hd hcl0 hdm htr' hmw' _
         hm' => ?_⟩
     have hm_back : (Eq (h'.At hp) ⋆ ArrSet h' (congRestoreBinsArrs ++ [.wsort]) vs' ⋆
         arrAtom h .arena vs ⋆
@@ -293,7 +295,7 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
         R) m' := by
       dsimp only [arrAtom]
       rw [cg_array_split_arena hal_le]; framecalc
-    exact hrb_post .arena (by decide) h' vs' m' hcfg hdb' hlen' hcv hfl hal htmp hmc hext hdel
+    exact hrb_post .arena (by decide) h' vs' m' hcfg hdb' hlen' hcv hfl hal hfr htmp hmc hext hdel
       hd hcl0 hdm htr' hmw' hm_back
   | redRefs =>
     obtain ⟨hbp, _hcap, hinv⟩ := hk
@@ -313,15 +315,15 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
       ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [.red_refs])) vs ⋆ R,
       hst.core.bounds, (fun _ ha => hst.arr_lens _ (hsub_rb _ ha)), htr, hst.core.witness.watches,
       hst.core.cur_level_zero, hinv.1, hbuf_lt, hev, hinv.2.2, hm_c,
-      fun h' vs' m' hcfg hdb' hlen' hcv hfl hal htmp hmc hext hdel hd hcl0 hdm htr' hmw' _
+      fun h' vs' m' hcfg hdb' hlen' hcv hfl hal hfr htmp hmc hext hdel hd hcl0 hdm htr' hmw' _
         hm' => ?_⟩
     have hm_back : (Eq (h'.At hp) ⋆ ArrSet h' (congRestoreBinsArrs ++ [.wsort]) vs' ⋆
         arrAtom h .red_refs vs ⋆
         ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [.red_refs])) vs ⋆
         R) m' := by
       dsimp only [arrAtom]; framecalc
-    exact hrb_post .red_refs (by decide) h' vs' m' hcfg hdb' hlen' hcv hfl hal htmp hmc hext hdel
-      hd hcl0 hdm htr' hmw' hm_back
+    exact hrb_post .red_refs (by decide) h' vs' m' hcfg hdb' hlen' hcv hfl hal hfr htmp hmc hext
+      hdel hd hcl0 hdm htr' hmw' hm_back
   | workStk1 =>
     obtain ⟨hbp, _hcap, hinv⟩ := hk
     subst hbp
@@ -341,15 +343,15 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
       ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [.work_stk1])) vs ⋆ R,
       hst.core.bounds, (fun _ ha => hst.arr_lens _ (hsub_rb _ ha)), htr, hst.core.witness.watches,
       hst.core.cur_level_zero, hinv.1, hbuf_lt, hev, hinv.2.2, hm_c,
-      fun h' vs' m' hcfg hdb' hlen' hcv hfl hal htmp hmc hext hdel hd hcl0 hdm htr' hmw' _
+      fun h' vs' m' hcfg hdb' hlen' hcv hfl hal hfr htmp hmc hext hdel hd hcl0 hdm htr' hmw' _
         hm' => ?_⟩
     have hm_back : (Eq (h'.At hp) ⋆ ArrSet h' (congRestoreBinsArrs ++ [.wsort]) vs' ⋆
         arrAtom h .work_stk1 vs ⋆
         ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [.work_stk1])) vs ⋆
         R) m' := by
       dsimp only [arrAtom]; framecalc
-    exact hrb_post .work_stk1 (by decide) h' vs' m' hcfg hdb' hlen' hcv hfl hal htmp hmc hext hdel
-      hd hcl0 hdm htr' hmw' hm_back
+    exact hrb_post .work_stk1 (by decide) h' vs' m' hcfg hdb' hlen' hcv hfl hal hfr htmp hmc hext
+      hdel hd hcl0 hdm htr' hmw' hm_back
 
 /-! ## 2. Cleanup Loop (`tarjan_mark[0..cv) := 0`, `res_sz := 0`, `ant_sz := 0`) -/
 

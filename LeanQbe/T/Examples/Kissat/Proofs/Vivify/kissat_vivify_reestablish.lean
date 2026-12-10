@@ -93,7 +93,7 @@ private theorem reest_backtrackOk {h : FullHdr} {vs : ArrVals} {tlvl : BitVec 64
 private theorem reest_metaPres_bt (h : FullHdr)
     (ta' ba' hl' unass' qsi' qss' te' prop' cl' : BitVec 64) :
     VivMetaPres h (backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' cl') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem reest_arrLensOk_bt {h : FullHdr} {vs : ArrVals}
     {ta' ba' hl' unass' qsi' qss' te' prop' cl' : BitVec 64}

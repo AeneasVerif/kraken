@@ -768,7 +768,7 @@ public theorem kissat_congruence_worklist_extract_wp (Γ : Env)
                     by_cases hsa : a = .scratch_buf
                     · subst hsa; exact hscrl_i
                     · rw [hother_i a hsa]; exact hlen0 a hmem
-                  have hcore_i := cg_congDenseCore_congr hd0 rfl rfl rfl rfl rfl
+                  have hcore_i := cg_congDenseCore_congr hd0 rfl rfl rfl rfl rfl rfl
                     hd0.cur_level_zero rfl rfl hd0.witness.inconsistent_sound
                     (hother_i .values (by decide)) (hother_i .level (by decide))
                     (hother_i .reason (by decide)) (hother_i .trail (by decide))

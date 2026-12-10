@@ -609,7 +609,8 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
   have hpsp : Spec.Parse.ParseSparseInv (shiftDownCnf CNF.empty) h vs := ⟨F_cur,
     { witness := hw.witness, watch_ok := hw.watch_ok, cur_level_zero := hcl0
       marks_clear := hw.marks_clear, arena_nodup := hw.arena_nodup
-      last_learned := hw.last_learned, extend_len_le := hw.extend_len_le
+      last_learned := hw.last_learned, first_red_ok := hw.first_red_ok
+      extend_len_le := hw.extend_len_le
       dense_zero := hw.dense_zero }⟩
   have hpre : Spec.Parse.ParseBodyPre hp cend cnf_ptr cnfBytes i0 h ext vs :=
     { m6 := hm6, bounds := hpb, lens := arrLensOk_subset hsub hlen
@@ -681,6 +682,9 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
         rw [show vs''.arena = vs'.arena from hmem .arena (by decide),
             show vs''.last_learned = vs'.last_learned from hmem .last_learned (by decide)]
         exact hw'.last_learned
+      first_red_ok := by
+        rw [show vs''.arena = vs'.arena from hmem .arena (by decide)]
+        exact hw'.first_red_ok
       extend_len_le := hw'.extend_len_le, dense_zero := hw'.dense_zero
       swp_sched_len_le := by
         rw [show vs''.glue_used = vs'.glue_used from hmem .glue_used (by decide),

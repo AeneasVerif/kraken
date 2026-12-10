@@ -94,6 +94,7 @@ private structure ElimTopInv (F : ElimExtraFrame) (F0 : CNF Nat) (hp : BitVec 64
   lm : LitMarksClear h.max_vars.toNat vs.lit_mark
   nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   ll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
+  frok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
   mem : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h eliminateArrs vs ⋆ F hp h ⋆ R) m
 
@@ -136,6 +137,7 @@ private theorem elimTop_finish {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 
       LitMarksClear h'.max_vars.toNat vs'.lit_mark →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' eliminateArrs vs' ⋆
@@ -146,7 +148,7 @@ private theorem elimTop_finish {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 
     (hr : r = 1#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat) :
     Q (r, ()) m :=
   hQ r h ext vs m hs.geom hs.extRel (elimTop_to_frame hs hdm) hs.bounds hs.lens hs.wit
-    hwat hs.lm hs.nodup hs.ll hr huns hs.gu23 hs.mem
+    hwat hs.lm hs.nodup hs.ll hs.frok hr huns hs.gu23 hs.mem
 
 private theorem sep_lr5 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := by
@@ -165,6 +167,7 @@ private theorem elimTop_set_scalar {F : ElimExtraFrame} {F0 : CNF Nat} {hp : Bit
     (hel : h'.extend_len = h.extend_len) (htl : h'.tmp_len = h.tmp_len)
     (hmcl : h'.min_clr_len = h.min_clr_len) (hdl : h'.delayed_len = h.delayed_len)
     (hdc : h'.d.cur = h.d.cur) (hdv : h'.d.val = h.d.val)
+    (hfr : h'.first_reducible = h.first_reducible)
     (hm' : (Eq (h'.At hp) ⋆ (array64 (hp - 2304#64) ext ⋆ (ArrSet h eliminateArrs vs ⋆
       (F hp h ⋆ R)))) m') :
     ElimTopInv F F0 hp h0 ext0 vs0 R h' ext vs m' := by
@@ -197,7 +200,8 @@ private theorem elimTop_set_scalar {F : ElimExtraFrame} {F0 : CNF Nat} {hp : Bit
     by rw [hfl]; exact hs.fuel_le, hcl.trans hs.cur_level_zero, hb', hcap',
     arrLensOk_congr_hdr hcfg hs.lens, ⟨F_cur, hw'⟩,
     by rw [hmv]; exact hs.lm,
-    by rw [hal]; exact hs.nodup, by rw [hal]; exact hs.ll, hs.gu23, hm''⟩
+    by rw [hal]; exact hs.nodup, by rw [hal]; exact hs.ll,
+    by rw [hal, hfr]; exact hs.frok, hs.gu23, hm''⟩
 
 private theorem sep_reassoc_hdr {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P0 ⋆ P3 ⋆ (P1 ⋆ P2 ⋆ P4)) m := by
@@ -254,9 +258,9 @@ private theorem elimTop_call_enter {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
   refine ⟨h, F0, ext, vs,
     ArrSet h (eliminateArrs.filter (· ∉ enterDenseArrs)) vs ⋆ R,
     hs.geom, hs.bounds, ⟨hs.cap.delayed_cap_lt, hs.cap.vars.elim.scratch_cap_lt⟩,
-    arrLensOk_mono elimEnter_sub hs.lens, hs.wit, hwat, hs.nodup, hs.ll,
+    arrLensOk_mono elimEnter_sub hs.lens, hs.wit, hwat, hs.nodup, hs.ll, hs.frok,
     (fun hne => absurd hdm0 hne), sep_reassoc_m6_arr.mp hm, ?_⟩
-  intro ok h' ext' vs' m' hmg' hex' hfr' hb' hl' hnd' hll' hfl' hcl' hw' ht hf hwat' hgu23'
+  intro ok h' ext' vs' m' hmg' hex' hfr' hb' hl' hnd' hll' hfrok' hfl' hcl' hw' ht hf hwat' hgu23'
     hlm_p hm'
   let vsM := mergeArrVals enterDenseArrs vs' vs
   have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
@@ -312,7 +316,7 @@ private theorem elimTop_call_enter {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
      hfr'.min_clr_len.trans hs.min_clr_len, hfr'.delayed_len.trans hs.delayed_len,
      hfr'.d_cur.trans hs.d_cur, hfr'.d_val.trans hs.d_val, Nat.le_trans hfl' hs.fuel_le,
      hcl', hb', hcap', hlensM, ⟨F_cur', hwM⟩, hlmM, har_eq.symm ▸ hnd',
-     har_eq.symm ▸ hll_eq.symm ▸ hll', hguM, hmemM⟩ ht hf hwatM
+     har_eq.symm ▸ hll_eq.symm ▸ hll', har_eq.symm ▸ hfrok', hguM, hmemM⟩ ht hf hwatM
 
 private theorem elimTop_call_fwd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}
     {h0 h : FullHdr} {ext0 ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -383,12 +387,15 @@ private theorem elimTop_call_fwd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat} 
       (mergeArrVals_mem (a := .watch_stk) (by decide))
   have hllM : LastLearnedWf h'.arena_len.toNat vsM.arena vsM.last_learned :=
     lastLearnedWf_mono hs.ll fun cr hcr => by rw [har_eq, hrefs']; exact hcr
+  have hfrokM : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vsM.arena := by
+    rw [hfr'.first_reducible]
+    exact firstReducibleOk_mono hs.frok fun cr hcr => by rw [har_eq, hrefs']; exact hcr
   refine hK r h' vsM m'
     ⟨hs.geom, hs.extRel, hs.cfg.trans hfr'.hdr.cfg, hfr'.hdr.cur_vars.trans hs.cur_vars,
      hfr'.hdr.min_clr_len.trans hs.min_clr_len, hfr'.hdr.delayed_len.trans hs.delayed_len,
      hfr'.hdr.d_cur.trans hs.d_cur, hfr'.hdr.d_val.trans hs.d_val,
      by rw [hfr'.fuel]; exact hs.fuel_le, hfr'.cur_level_zero, hb', hcap', hlensM, ⟨F_cur, hwM⟩,
-     hlm_eq.symm ▸ hlm', har_eq.symm ▸ hnd', hll_eq.symm ▸ hllM,
+     hlm_eq.symm ▸ hlm', har_eq.symm ▸ hnd', hll_eq.symm ▸ hllM, hfrokM,
      hgu_eq, hmemM⟩
     (by rw [hfr'.dense_mode]; exact hdm) huns'
 
@@ -413,8 +420,8 @@ private theorem elimTop_call_vars {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
   refine ⟨h, F0, F_cur, vs,
     array64 (hp - 2304#64) ext ⋆ ArrSet h (eliminateArrs.filter (· ∉ elimVarsArrs)) vs ⋆ R,
     hs.bounds, hs.cap.vars, arrLensOk_mono elimVars_sub hs.lens, hw, hs.lm, htmk, hs.nodup,
-    hs.ll, hs.cur_level_zero, hdm, sep_reassoc_arr.mp hm, ?_⟩
-  intro r h' vs' m' hfr' hb' hl' hw' hlm' _ hnd' hll' _ huns' hgu23' hm'
+    hs.ll, hs.frok, hs.cur_level_zero, hdm, sep_reassoc_arr.mp hm, ?_⟩
+  intro r h' vs' m' hfr' hb' hl' hw' hlm' _ hnd' hll' hfrok' _ huns' hgu23' hm'
   let vsM := mergeArrVals elimVarsArrs vs' vs
   have hcap' := elimTop_cap_of_cfg hfr'.cfg hs.cap hfr'.extend_len_le hfr'.tmp_len_le
   have hlensM : ArrLensOk h' eliminateArrs vsM := by
@@ -459,7 +466,7 @@ private theorem elimTop_call_vars {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
      hfr'.min_clr_len.trans hs.min_clr_len, hfr'.delayed_len.trans hs.delayed_len,
      hfr'.d_cur.trans hs.d_cur, hfr'.d_val.trans hs.d_val, Nat.le_trans hfr'.fuel_le hs.fuel_le,
      hfr'.cur_level_zero, hb', hcap', hlensM, ⟨F_cur, hwM⟩, hlm_eq.symm ▸ hlm',
-     har_eq.symm ▸ hnd', har_eq.symm ▸ hll_eq.symm ▸ hll', hguM, hmemM⟩
+     har_eq.symm ▸ hnd', har_eq.symm ▸ hll_eq.symm ▸ hll', har_eq.symm ▸ hfrok', hguM, hmemM⟩
     (by rw [hfr'.dense_mode]; exact hdm) huns'
 
 private theorem elimTop_call_resume {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}
@@ -484,8 +491,8 @@ private theorem elimTop_call_resume {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
     ArrSet h (eliminateArrs.filter (· ∉ resumeSparseArrs)) vs ⋆ R,
     hs.geom, hs.bounds, ⟨hs.cap.delayed_cap_lt, hs.cap.vars.elim.scratch_cap_lt⟩,
     arrLensOk_mono elimResume_sub hs.lens, ⟨F_cur, hw.toLevel0 hs.cur_level_zero⟩,
-    hs.nodup, hs.ll, hdm, sep_reassoc_m6_arr.mp hm, ?_⟩
-  intro r h' ext' vs' m' hmg' hex' hfr' hb' hl' hwl0' hnd' hll' hdm' hwat' hfl' _ huns'
+    hs.nodup, hs.ll, hs.frok, hdm, sep_reassoc_m6_arr.mp hm, ?_⟩
+  intro r h' ext' vs' m' hmg' hex' hfr' hb' hl' hwl0' hnd' hll' hfrok' hdm' hwat' hfl' _ huns'
     hgu23' hm'
   let vsM := mergeArrVals resumeSparseArrs vs' vs
   have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
@@ -555,7 +562,7 @@ private theorem elimTop_call_resume {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
      hfr'.d_cur.trans hs.d_cur, hfr'.d_val.trans hs.d_val, Nat.le_trans hfl' hs.fuel_le,
      hwl0'.cur_level_zero, hb', hcap', hlensM, ⟨F_cur', hwM⟩,
      by rw [hlm_eq, hmv']; exact hs.lm, har_eq.symm ▸ hnd', har_eq.symm ▸ hll_eq.symm ▸ hll',
-     hguM, hmemM⟩ hdm' hwatM huns'
+     har_eq.symm ▸ hfrok', hguM, hmemM⟩ hdm' hwatM huns'
 
 private theorem elimTop_call_classify {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}
     {h0 h : FullHdr} {ext0 ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -573,7 +580,7 @@ private theorem elimTop_call_classify {Γ : Env} {F : ElimExtraFrame} {F0 : CNF 
         ⟨m6Geom_wm4Write _ hs.geom, m6ExtW2aRel_trans hs.extRel (m6ExtW2aRel_wm4Write _ _),
          hs.cfg, hs.cur_vars, hs.min_clr_len, hs.delayed_len, hs.d_cur, hs.d_val, hs.fuel_le,
          hs.cur_level_zero, hs.bounds, hs.cap, hs.lens, hs.wit, hs.lm, hs.nodup,
-         hs.ll, hs.gu23, sep_reassoc_classify.mpr hm'⟩⟩
+         hs.ll, hs.frok, hs.gu23, sep_reassoc_classify.mpr hm'⟩⟩
 
 private theorem elimTop_call_set_wm {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}
     {h0 h : FullHdr} {ext0 ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -604,7 +611,7 @@ private theorem elimTop_call_set_wm {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
         exact hK ext' m'
           ⟨hmg', m6ExtW2aRel_trans hs.extRel hrel', hs.cfg, hs.cur_vars, hs.min_clr_len,
            hs.delayed_len, hs.d_cur, hs.d_val, hs.fuel_le, hs.cur_level_zero, hs.bounds,
-           hs.cap, hs.lens, hs.wit, hs.lm, hs.nodup, hs.ll, hs.gu23,
+           hs.cap, hs.lens, hs.wit, hs.lm, hs.nodup, hs.ll, hs.frok, hs.gu23,
            by simpa only [sep_assoc] using hm'⟩⟩)
 
 private theorem elimTop_zero_tmk_inv {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}
@@ -638,7 +645,7 @@ private theorem elimTop_zero_tmk_inv {F : ElimExtraFrame} {F0 : CNF Nat} {hp : B
     exact sep_reassoc_tmk.mpr hm'
   exact ⟨hs.geom, hs.extRel, hs.cfg, hs.cur_vars, hs.min_clr_len, hs.delayed_len, hs.d_cur,
     hs.d_val, hs.fuel_le, hs.cur_level_zero, hs.bounds, hs.cap, hlens', ⟨F_cur, hw'⟩,
-    hs.lm, hs.nodup, hs.ll, hs.gu23, hmem'⟩
+    hs.lm, hs.nodup, hs.ll, hs.frok, hs.gu23, hmem'⟩
 
 /-- Framed FrameCalc WP soundness proof for `kissat_eliminate`. -/
 public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
@@ -657,11 +664,11 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
     (hSetWm : Γ.Has "kissat_set_watermark" setWatermarkSpec) :
     ∀ a m Q X, eliminateSpecWith F a m Q X → Func.wp Γ kissat_eliminate_body a m Q X := by
   rintro ⟨hp, initial, ⟨⟩⟩ m Q X
-    ⟨h0, F0, ext0, vs0, R, hmg0, hb0, hcap0, hl0, hw0, hwat0, hlm0, hnd0, hll0, hcl0, hdm0, hm0,
-      hQ⟩
+    ⟨h0, F0, ext0, vs0, R, hmg0, hb0, hcap0, hl0, hw0, hwat0, hlm0, hnd0, hll0, hfrok0, hcl0, hdm0,
+      hm0, hQ⟩
   have hs0 : ElimTopInv F F0 hp h0 ext0 vs0 R h0 ext0 vs0 m :=
     ⟨hmg0, m6ExtW2aRel_refl ext0, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, hcl0,
-     hb0, hcap0, hl0, hw0, hlm0, hnd0, hll0, rfl, hm0⟩
+     hb0, hcap0, hl0, hw0, hlm0, hnd0, hll0, hfrok0, rfl, hm0⟩
   unfold Func.wp kissat_eliminate_body
   dsimp only [vals, Arg.val]
   refine wp_join_state0 (α := Unit) (fun _ m1 => m1 = m) ?_ ?_
@@ -707,7 +714,7 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
                                 have hs3' := elimTop_set_scalar
                                   (h' := h3.set_fwd_sub_cnt h2.fwd_sub_cnt)
                                   hF hs3 rfl rfl rfl rfl rfl rfl rfl rfl
-                                  rfl rfl rfl rfl rfl rfl rfl rfl hm3'
+                                  rfl rfl rfl rfl rfl rfl rfl rfl rfl hm3'
                                 clear hm3 hm3'
                                 refine elimTop_call_resume hRes hs3' hdm3 ?_
                                 intro _ h4 ext4 vs4 m4 hs4 hdm4 _ _
@@ -721,7 +728,7 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
                                 have hs3' := elimTop_set_scalar
                                   (h' := h3.set_fwd_sub_cnt h2.fwd_sub_cnt)
                                   hF hs3 rfl rfl rfl rfl rfl rfl rfl rfl
-                                  rfl rfl rfl rfl rfl rfl rfl rfl hm3'
+                                  rfl rfl rfl rfl rfl rfl rfl rfl rfl hm3'
                                 clear hm3 hm3'
                                 have hm_t : (Eq ((h3.set_fwd_sub_cnt h2.fwd_sub_cnt).At hp) ⋆
                                     array (t := i32) h3.tarjan_mark vs3.tarjan_mark ⋆
@@ -808,7 +815,7 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
                                                         have hs3a := elimTop_set_scalar
                                                           (h' := h3s.set_ant_sz antv)
                                                           hF hs3t rfl rfl rfl rfl rfl rfl rfl rfl
-                                                          rfl rfl rfl rfl rfl rfl rfl rfl hm3a
+                                                          rfl rfl rfl rfl rfl rfl rfl rfl rfl hm3a
                                                         clear hm3t hm3a
                                                         refine elimTop_call_vars hVars hs3a hdm3
                                                           htmk_z ?_
@@ -930,7 +937,7 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
                                                                         rfl rfl rfl rfl rfl
                                                                         rfl rfl rfl rfl rfl
                                                                         rfl rfl rfl rfl rfl
-                                                                        rfl hm6b'
+                                                                        rfl rfl hm6b'
                                                                     exact hJlim h6' m6b
                                                                       ⟨hdm5, hwat_res, hs6'⟩
                                                   · intro _ hJ2
@@ -983,7 +990,7 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
             · ftactic =>
                 rename_i m0a hm0a
                 have hs0a := elimTop_set_scalar (h' := h0.set_eliminations (h0.eliminations + 1#64))
-                  hF hs0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hm0a
+                  hF hs0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hm0a
                 exact hJ (h0.set_eliminations (h0.eliminations + 1#64)) m0a ⟨hdm0, hwat0, hs0a⟩
   · intro _ hJ
     sym =>
@@ -1025,7 +1032,7 @@ public theorem kissat_eliminate_wp (Γ : Env)
     (hSetWm : Γ.Has "kissat_set_watermark" setWatermarkSpec) :
     ∀ a m Q X, eliminateSpec a m Q X → Func.wp Γ kissat_eliminate_body a m Q X := by
   rintro ⟨hp, initial, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hwat, hlm, hnd, hll, hcl, hdm, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hwat, hlm, hnd, hll, hfrok, hcl, hdm, hm, hQ⟩
   exact kissat_eliminate_wp_framed Γ elimEmpFrame elimEmpFrame_ok
     (elimDeltaTicksSpecWith_emp_of_spec hDticks) hNlog hMul hToU64
     (scaleDeltaSpecWith_emp_of_spec hScale) hCands
@@ -1035,10 +1042,11 @@ public theorem kissat_eliminate_wp (Γ : Env)
     (eliminateVariablesSpecWith_emp_of_spec hVars)
     (classifySpecWith_emp_of_spec hCls) hSetWm
     (hp, initial, ()) m Q X
-    ⟨h, F0, ext, vs, R, hmg, hb, hcap, hl, hw, fun _ => hwat, hlm, hnd, hll, hcl, hdm,
+    ⟨h, F0, ext, vs, R, hmg, hb, hcap, hl, hw, fun _ => hwat, hlm, hnd, hll, hfrok, hcl, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' ext' vs' m' hmg' hex' hfr' hb' hl' hw' hwat' hlm' hnd' hll' hrdom huns hgu23' hm' =>
-        hQ r h' ext' vs' m' hmg' hex' hfr' hb' hl' hw' hwat' hlm' hnd' hll' hrdom huns hgu23'
+      fun r h' ext' vs' m' hmg' hex' hfr' hb' hl' hw' hwat' hlm' hnd' hll' hfrok' hrdom huns hgu23'
+          hm' =>
+        hQ r h' ext' vs' m' hmg' hex' hfr' hb' hl' hw' hwat' hlm' hnd' hll' hfrok' hrdom huns hgu23'
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

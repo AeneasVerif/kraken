@@ -410,7 +410,7 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
        hl0'.1.arena_len_le, hl0'.1.wlen_le, hl0'.1.trail_end_le, hl0'.1.propagated_le⟩
     have hfr : ElimVarFrame h h' :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le,
-       Nat.le_refl _, rfl, hl0⟩
+       Nat.le_refl _, rfl, hl0, rfl⟩
     refine ⟨hfr, hb', ?_, hw', hlm, hnd, rfl, rfl, rfl⟩
     intro a ha
     by_cases hmem : a ∈ densePropArrs
@@ -428,7 +428,7 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
         rfl rfl rfl rfl rfl rfl rfl rfl rfl
     have hfr : ElimVarFrame h (h.set_inconsistent 1#64) :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le,
-       Nat.le_refl _, rfl, hl0⟩
+       Nat.le_refl _, rfl, hl0, rfl⟩
     exact ⟨hfr, denseHdrBounds_set_inconsistent hb 1#64, hlens, hw', hlm, hnd, rfl, rfl, rfl⟩
   | @workScr _ _ fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr hgu23 =>
     have hlens' : ArrLensOk (h.set_fuel fuel') elimVarArrs
@@ -444,7 +444,7 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
       coreWitnessInv_congr hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound
         rfl rfl rfl rfl rfl rfl rfl rfl rfl
     have hfr : ElimVarFrame h (h.set_fuel fuel') :=
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le, hfuel, rfl, hl0⟩
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le, hfuel, rfl, hl0, rfl⟩
     exact ⟨hfr, { hb with max_vars_lt := hb.max_vars_lt }, hlens', hw', hlm, hnd, rfl, rfl, hgu23⟩
   | @litMarkScr _ _ lm' scr' _ hlm_len hlm_clr hscr =>
     have hlens' : ArrLensOk h elimVarArrs { vs with lit_mark := lm', scratch_buf := scr' } := by
@@ -519,6 +519,14 @@ public theorem lastLearnedWf_mono {al al' : Nat} {ar ar' ll : List (BitVec 32)}
     (hmono : ∀ r ∈ arenaClauseRefs ar al, r ∈ arenaClauseRefs ar' al') :
     LastLearnedWf al' ar' ll := fun i hi => by
   rcases hll i hi with hsent | href
+  · exact Or.inl hsent
+  · exact Or.inr (hmono _ href)
+
+public theorem firstReducibleOk_mono {al al' : Nat} {fred : BitVec 64}
+    {ar ar' : List (BitVec 32)} (hfrok : FirstReducibleOk al fred ar)
+    (hmono : ∀ r ∈ arenaClauseRefs ar al, r ∈ arenaClauseRefs ar' al') :
+    FirstReducibleOk al' fred ar' := by
+  rcases hfrok with hsent | href
   · exact Or.inl hsent
   · exact Or.inr (hmono _ href)
 

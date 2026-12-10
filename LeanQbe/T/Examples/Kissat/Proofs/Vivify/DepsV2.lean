@@ -196,6 +196,7 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
   dense_mode : h'.dense_mode = h.dense_mode
   inconsistent : h'.inconsistent = h.inconsistent
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   arena_perm : ArenaPermEq h.arena_len.toNat vs.arena vs'.arena
   nodup_pres : ArenaVarsNodup h.arena_len.toNat vs.arena →
     ArenaVarsNodup h'.arena_len.toNat vs'.arena

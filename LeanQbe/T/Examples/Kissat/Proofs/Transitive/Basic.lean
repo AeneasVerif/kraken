@@ -652,7 +652,7 @@ public theorem transLitFrame_of_hdrStep {h h' : FullHdr}
     (hs : TransLitHdrStep h h') (hdm : h.dense_mode = 0#64) (hl0 : h.cur_level = 0#64) :
     TransLitFrame h h' := by
   rw [hs]
-  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hdm, hl0⟩
+  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, hdm, hl0⟩
 
 public theorem transLitHdrStep_addTicksHdr (h : FullHdr) (ticks : BitVec 64) :
     TransLitHdrStep h (Spec.Tiers.addTicksHdr h ticks) := by

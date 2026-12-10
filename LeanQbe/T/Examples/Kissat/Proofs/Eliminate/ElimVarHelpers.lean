@@ -214,6 +214,7 @@ public theorem elimVar_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
     (hel : h'.extend_len.toNat ≤ h'.extend_cap.toNat)
     (htl : h'.tmp_len.toNat ≤ h'.max_vars.toNat)
     (hdc : h'.d.cur = h.d.cur) (hdv : h'.d.val = h.d.val)
+    (hfr : h'.first_reducible = h.first_reducible)
     (hm' : (Eq (h'.At hp) ⋆ (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m') :
     ElimVarInv F F0 F_cur hp h0 vs0 R h' vs m' := by
   have hm_l := ev_sep_lr4.mp hm'
@@ -226,7 +227,7 @@ public theorem elimVar_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
     ⟨hs.frame.cfg.trans hcfg, hcv.trans hs.frame.cur_vars, hmcl.trans hs.frame.min_clr_len,
      hdel.trans hs.frame.delayed_len, hdc.trans hs.frame.d_cur, hdv.trans hs.frame.d_val,
      hel, htl, Nat.le_trans hfu hs.frame.fuel_le, hdm.trans hs.frame.dense_mode,
-     hcl.trans hs.frame.cur_level_zero⟩
+     hcl.trans hs.frame.cur_level_zero, hfr.trans hs.frame.first_reducible⟩
   have hb' : DenseHdrBounds h' :=
     ⟨by rw [hmv]; exact hs.bounds.max_vars_lt, by rw [hac]; exact hs.bounds.arena_cap_lt,
      by rw [hwc]; exact hs.bounds.wcap_lt, by rw [hcv, hmv]; exact hs.bounds.cur_vars_le,
@@ -288,7 +289,7 @@ public theorem elimVar_update_ext {F : ElimExtraFrame} (hF : ElimFrameOk F)
   have hfr' : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hel, hs.frame.tmp_len_le, hs.frame.fuel_le,
-     hs.frame.dense_mode, hs.frame.cur_level_zero⟩
+     hs.frame.dense_mode, hs.frame.cur_level_zero, hs.frame.first_reducible⟩
   have hb' : DenseHdrBounds h' :=
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩
@@ -353,7 +354,8 @@ public theorem elimVar_mark_garb {F : ElimExtraFrame} (hF : ElimFrameOk F)
   have hfr' : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
-     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero⟩
+     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero,
+     hs.frame.first_reducible⟩
   have hb' : DenseHdrBounds h' :=
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩
@@ -416,7 +418,8 @@ public theorem elimVar_clear_pure_watches {F : ElimExtraFrame} (hF : ElimFrameOk
   have hfr' : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
-     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero⟩
+     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero,
+     hs.frame.first_reducible⟩
   have hb' : DenseHdrBounds h' :=
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩
@@ -520,7 +523,8 @@ public theorem elimVar_call_collect {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
   have hfrU : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg.trans hcfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
-     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero⟩
+     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero,
+     hs.frame.first_reducible⟩
   have hbU : DenseHdrBounds h' :=
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩
@@ -595,7 +599,8 @@ public theorem elimVar_call_remove_bin {Γ : Env} {F : ElimExtraFrame}
   have hfr' : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
-     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero⟩
+     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero,
+     hs.frame.first_reducible⟩
   have hb' : DenseHdrBounds h' :=
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩
@@ -706,7 +711,8 @@ public theorem elimVar_call_deactivate {Γ : Env} {F : ElimExtraFrame}
   have hfr' : ElimVarFrame h0 h' :=
     ⟨hs.frame.cfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
      hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
-     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero⟩
+     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero,
+     hs.frame.first_reducible⟩
   have hb' : DenseHdrBounds h' :=
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩
@@ -813,7 +819,8 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
      hfr'.d_cur.trans hs.frame.d_cur, hfr'.d_val.trans hs.frame.d_val,
      hfr'.extend_len_le, by rw [hfr'.tmp_len, hmv]; exact hs.frame.tmp_len_le,
      by rw [hfr'.fuel]; exact hs.frame.fuel_le,
-     hfr'.dense_mode.trans hs.frame.dense_mode, hfr'.cur_level.trans hs.frame.cur_level_zero⟩
+     hfr'.dense_mode.trans hs.frame.dense_mode, hfr'.cur_level.trans hs.frame.cur_level_zero,
+     hfr'.first_reducible.trans hs.frame.first_reducible⟩
   have hbU : DenseHdrBounds h' :=
     ⟨by rw [hmv]; exact hs.bounds.max_vars_lt, by rw [hac]; exact hs.bounds.arena_cap_lt,
      by rw [hwc]; exact hs.bounds.wcap_lt, by rw [hfr'.cur_vars, hmv]; exact hs.bounds.cur_vars_le,
@@ -923,7 +930,8 @@ public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 :
      hfr'.d_cur.trans hs.frame.d_cur, hfr'.d_val.trans hs.frame.d_val,
      hfr'.extend_len_le, by rw [hfr'.tmp_len, hmv]; exact hs.frame.tmp_len_le,
      by rw [hfr'.fuel]; exact hs.frame.fuel_le,
-     hfr'.dense_mode.trans hs.frame.dense_mode, hfr'.cur_level.trans hs.frame.cur_level_zero⟩
+     hfr'.dense_mode.trans hs.frame.dense_mode, hfr'.cur_level.trans hs.frame.cur_level_zero,
+     hfr'.first_reducible.trans hs.frame.first_reducible⟩
   have hbU : DenseHdrBounds h' :=
     ⟨by rw [hmv]; exact hs.bounds.max_vars_lt, by rw [hac]; exact hs.bounds.arena_cap_lt,
      by rw [hwc]; exact hs.bounds.wcap_lt, by rw [hfr'.cur_vars, hmv]; exact hs.bounds.cur_vars_le,

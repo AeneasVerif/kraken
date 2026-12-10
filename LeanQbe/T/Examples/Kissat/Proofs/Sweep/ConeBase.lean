@@ -86,7 +86,7 @@ public theorem ConeHdrState.cfgEq {h0 h : FullHdr} (hh : ConeHdrState h0 h) : h0
 
 public theorem ConeHdrState.denseFrame {h0 h : FullHdr} (hh : ConeHdrState h0 h)
     (hl0 : h0.cur_level = 0#64) : SweepDenseFrame h0 h := by
-  rw [hh.eq]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
+  rw [hh.eq]; exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem ConeHdrState.hdrBounds {h0 h : FullHdr} (hh : ConeHdrState h0 h)
     (hb : SweepHdrBounds h0) : SweepHdrBounds h := by

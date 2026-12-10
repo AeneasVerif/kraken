@@ -142,6 +142,7 @@ private theorem searchSparseInvW_congr_prep {F0 : CNF Nat} {F_cur : List (List N
     marks_clear := ⟨hmk ▸ hw.marks_clear.1, hlm ▸ hw.marks_clear.2⟩
     arena_nodup := har ▸ hw.arena_nodup
     last_learned := har ▸ hll ▸ hw.last_learned
+    first_red_ok := har ▸ hw.first_red_ok
     extend_len_le := hw.extend_len_le
     dense_zero := hw.dense_zero
     swp_sched_len_le := hgu ▸ hw.swp_sched_len_le }
@@ -409,6 +410,7 @@ public theorem searchAnalyzeSpecWith_of_spec
       marks_clear := ⟨hmk ▸ hwa.marks_clear.1, hlm ▸ hwa.marks_clear.2⟩
       arena_nodup := har ▸ hwa.arena_nodup
       last_learned := har ▸ hll ▸ hwa.last_learned
+      first_red_ok := har ▸ hwa.first_red_ok
       extend_len_le := hwa.extend_len_le
       dense_zero := hwa.dense_zero
       swp_sched_len_le := hgu ▸ hwa.swp_sched_len_le }⟩
@@ -479,6 +481,7 @@ public theorem searchReduceSpecWith_of_spec
           fun l hl => by rw [hlm_eq]; exact hw.marks_clear.2 l (hmax ▸ hl)⟩
         arena_nodup := har_eq ▸ reduceArenaNodup_to_dense hw'.core.arena_nodup
         last_learned := har_eq ▸ hll_eq ▸ reduceLastLearned_to_dense hw'.core.last_learned
+        first_red_ok := har_eq ▸ reduceFirstRedOk_to_dense hw'.first_red_ok
         extend_len_le := hw'.lengths.extend_len_le
         dense_zero := hw'.core.dense_zero
         swp_sched_len_le := hgu_eq ▸ hgu hw.swp_sched_len_le }⟩
@@ -572,6 +575,11 @@ public theorem searchFlushTrailSpecWith_of_spec
         last_learned := by
           rw [har_eq, hll_eq, hpres.arena_len]
           intro i hi; rw [hperm.1]; exact hw.last_learned i hi
+        first_red_ok := by
+          have hfr : h'.first_reducible = h.first_reducible := by rw [hpres.exact_eq]; rfl
+          unfold Spec.Dense.FirstReducibleOk
+          rw [har_eq, hpres.arena_len, hfr, hperm.1]
+          exact hw.first_red_ok
         extend_len_le := by
           have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hce'
           rw [hpres.extend_len, hec]; exact hw.extend_len_le

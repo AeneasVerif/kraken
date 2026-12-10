@@ -213,6 +213,7 @@ public structure BtAfterConfl0Post (F0 : CNF Nat) (F_cur : List (List Nat))
   extend_len_eq : h'.extend_len = h.extend_len
   tmp_len_eq : h'.tmp_len = h.tmp_len
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
+  first_reducible_eq : h'.first_reducible = h.first_reducible
 
 /-- Minimal `13`-array contract for `kissat_backtrack_after_conflict(h, 0)`. -/
 @[expose] public def btAfterConfl0Spec : Spec [i64, i64] [] :=
@@ -403,6 +404,7 @@ public structure FailedLitPostRel
   dense_mode_eq : h'.dense_mode = h.dense_mode
   oom_eq : h'.oom = h.oom
   extend_len_eq : h'.extend_len = h.extend_len
+  first_reducible_eq : h'.first_reducible = h.first_reducible
   arena_eq : vs'.arena = vs.arena
   frame_dec_eq : vs'.frame_dec = vs.frame_dec
   mrk_zero : MrkZero h' vs'.mark
@@ -836,8 +838,8 @@ public theorem failedLitSpec_le_framed :
   exact hQ r h' ext' vs' m'
     ⟨hpst.cfg_eq, hpst.m6, hpst.ext_w2a, hpst.lengths, hpst.ret_cases, hpst.cur_vars_eq,
      hpst.arena_len_eq, hpst.wlen_eq, hpst.fuel_eq, hpst.probing_eq, hpst.dense_mode_eq,
-     hpst.oom_eq, hpst.extend_len_eq, hpst.arena_eq, hpst.frame_dec_eq, hpst.mrk_zero,
-     hpst.cur_level_le, hpst.on_20, hpst.on_0, hpst.on_1⟩
+     hpst.oom_eq, hpst.extend_len_eq, hpst.first_reducible_eq, hpst.arena_eq,
+     hpst.frame_dec_eq, hpst.mrk_zero, hpst.cur_level_le, hpst.on_20, hpst.on_0, hpst.on_1⟩
     (by simpa only [analyzeEmpFrame, sep_emp] using hm')
 
 public theorem flResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
@@ -1146,7 +1148,8 @@ public theorem flBacktrack0SpecWith_of_rawSpec {F : BitVec 64 → FullHdr → Me
     rw [ArrSet.congr_hdr hcfg'.symm]
     exact ArrSet.congr_vals fun a ha => hun_raw a (of_decide_eq_true (List.mem_filter.mp ha).2)
   refine hQ h' vs' m'
-    ⟨hcfg', hlen', hunowned, hcore', hcl', hcv', hal', hwl', rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ?_
+    ⟨hcfg', hlen', hunowned, hcore', hcl', hcv', hal', hwl', rfl, rfl, rfl, rfl, rfl, rfl,
+     rfl, rfl⟩ ?_
   rw [failedLitMem_carve_backtrackRaw, hrest_eq, ← hF hp h h' hcfg' hcv' hwl']
   dsimp only [h', vs', ArrVals.set]
   simpa only [sep_assoc] using hm'

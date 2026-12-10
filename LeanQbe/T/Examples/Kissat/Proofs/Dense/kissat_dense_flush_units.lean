@@ -303,7 +303,8 @@ private theorem dfu_compact_wp (Γ : Env)
             have hne : q.toNat ≠ p.toNat + 1 + k := by omega
             rw [hpk1, hidx_q, List.getElem?_set_ne hne]
           have hfr1 : DenseFlushFrame h hL vs vs1 :=
-            ⟨hfrL.hdr, hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.arena_refs⟩
+            ⟨hfrL.hdr, hfrL.arena_len, hfrL.first_reducible, hfrL.wlen, hfrL.fuel,
+              hfrL.dense_mode, hfrL.arena_refs⟩
           refine hLoop (p + 1#64, q + 1#64, hL, vs1) _ (by simp only [hp1_eq]; omega)
             ⟨by simp only [hq1_eq]; omega, by simp only [hq1_eq, hp1_eq]; omega,
               by simp only [hp1_eq]; omega,
@@ -751,7 +752,8 @@ private theorem dfu_post_compact_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
                   exact hdwN) }
             have hfrN : DenseFlushFrame h hN vs vsN :=
               ⟨{ hfrC.hdr with cfg := hfrC.hdr.cfg },
-                hfrC.arena_len, hfrC.wlen, hfrC.fuel, hfrC.dense_mode, hfrC.arena_refs⟩
+                hfrC.arena_len, hfrC.first_reducible, hfrC.wlen, hfrC.fuel, hfrC.dense_mode,
+                hfrC.arena_refs⟩
             have hbN : DenseHdrBounds hN := { hbC with }
             have hlenN : ArrLensOk hN denseUnitArrs vsN := fun a ha => by
               cases a with
@@ -819,7 +821,8 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exact hQ (h.inconsistent == 0#64) h vs m (⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl⟩)
+        exact hQ (h.inconsistent == 0#64) h vs m
+          ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl⟩
           hb0 hlen0 hw0 hnd0 hl0
           (fun hbf => hw0.ext_sound.2 (hw0.inconsistent_sound (fun heq => by
             rw [heq] at hbf; cases hbf)))
@@ -868,7 +871,8 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
           simpa only [sep_assoc] using hm1
         clear hm1
         have hfr01 : DenseFlushFrame h h1 vs vs1' :=
-          ⟨hfr1.hdr, hfr1.arena_len, hfr1.wlen, hfr1.fuel, hfr1.dense_mode, hfr1.arena_refs⟩
+          ⟨hfr1.hdr, hfr1.arena_len, hfr1.first_reducible, hfr1.wlen, hfr1.fuel,
+            hfr1.dense_mode, hfr1.arena_refs⟩
         have hl01 : h1.cur_level = 0#64 := hw1.cur_level_zero
         have hdm1 : h1.dense_mode ≠ 0#64 := by rw [hfr1.dense_mode]; exact hdm0
         sym =>

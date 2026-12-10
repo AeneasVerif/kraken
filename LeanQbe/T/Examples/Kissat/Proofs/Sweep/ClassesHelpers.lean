@@ -782,7 +782,7 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     fun _ _ => hent, by framecalc, fun r wlen' wu' nb' oom' vs_sub m' hab hm' => ?_⟩
   let h' := addBinRawHdr h wlen' wu' nb' oom'
   have hcfg : h.CfgEq h' := rfl
-  have hfr1 : SweepDenseFrame h h' := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+  have hfr1 : SweepDenseFrame h h' := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
     hu.dense.cur_level_zero⟩
   have hb1 : SweepHdrBounds h' :=
     { dense := { hu.bounds.dense with wlen_le := hab.ok.wlen_le }

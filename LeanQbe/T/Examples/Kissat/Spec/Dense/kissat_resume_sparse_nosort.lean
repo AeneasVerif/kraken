@@ -30,6 +30,7 @@ rebuilds sparse 2WL watches from level-0 dense occurrence lists and propagates t
       (∃ F_cur, Level0WitnessInv F0 F_cur h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       h.dense_mode ≠ 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h resumeSparseArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -39,6 +40,7 @@ rebuilds sparse 2WL watches from level-0 dense occurrence lists and propagates t
         (∃ F_cur', Level0WitnessInv F0 F_cur' h' vs') →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         h'.dense_mode = 0#64 →
         (r ≠ 20#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         h'.fuel.toNat ≤ h.fuel.toNat →

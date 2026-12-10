@@ -113,6 +113,7 @@ private structure ElimUnitsPure (F0 : CNF Nat) (F_cur : List (List Nat))
   wat : DenseWatchLargeOk h vs
   fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
   alen_eq : h.arena_len = h0.arena_len
+  fred_eq : h.first_reducible = h0.first_reducible
   ar_eq : vs.arena = vs0.arena
   repr_eq : vs.repr = vs0.repr
   sh_eq : vs.shrink_stk = vs0.shrink_stk
@@ -135,6 +136,7 @@ private structure ElimVarsPure (F0 : CNF Nat) (F_cur : List (List Nat))
   wat : DenseWatchLargeOk h vs
   fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
   alen_eq : h.arena_len = h0.arena_len
+  fred_eq : h.first_reducible = h0.first_reducible
   refs_eq : arenaClauseRefs vs.arena h.arena_len.toNat =
     arenaClauseRefs vs0.arena h0.arena_len.toNat
   repr_ok : ReprEquiv F_cur h.cur_vars.toNat vs.repr
@@ -180,6 +182,7 @@ private theorem elim_weaken_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hfr1 : SubstHdrFrame hv hp1) (hb1 : SubstHdrBounds hp1)
     (hlen1 : ArrLensOk hp1 substElimArrs vsp1)
     (hinc1 : hp1.inconsistent = hv.inconsistent) (hal1 : hp1.arena_len = hv.arena_len)
+    (hfrd1 : hp1.first_reducible = hv.first_reducible)
     (hwl1 : hp1.wlen = hv.wlen) (hdm1 : hp1.dense_mode = hv.dense_mode)
     (hcl1 : hp1.cur_level = hv.cur_level) (hte1 : hp1.trail_end = hv.trail_end)
     (hfl1 : hp1.fuel = hv.fuel) (hoom1 : hp1.oom = hv.oom)
@@ -194,7 +197,7 @@ private theorem elim_weaken_post {F0 : CNF Nat} {F_cur : List (List Nat)}
    elim_core_inv_of_pres hpv.inv hfr1 hinc1 hal1 hwl1 hdm1 hcl1 hte1 hva1 hlv1 hrs1 htr1 htp1 hft1
      hwv1 har1 hws1,
    denseWatchLargeOk_congr hpv.wat hdm1 hfr1.cur_vars hal1 hoom1 har1 hwv1 hws1,
-   by rw [hfl1]; exact hpv.fuel_le, hal1.trans hpv.alen_eq,
+   by rw [hfl1]; exact hpv.fuel_le, hal1.trans hpv.alen_eq, hfrd1.trans hpv.fred_eq,
    by rw [hal1, har1]; exact hpv.refs_eq, by rw [hfr1.cur_vars, hrp1]; exact hpv.repr_ok,
    (congrArg (·[23]?) hgu1).trans hpv.gu_eq,
    fun hpre l hl => by rw [hwv1, hws1]; exact hpv.nol_pres hpre l (hfr1.cur_vars ▸ hl),
@@ -220,6 +223,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
       SubstHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substElimArrs vs' →
       SubstCoreInvW F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
       h'.fuel.toNat ≤ h0.fuel.toNat → h'.arena_len = h0.arena_len →
+      h'.first_reducible = h0.first_reducible →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
       ((∀ l < 2 * h0.cur_vars.toNat,
@@ -234,7 +238,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
   have hmx := hb0.dense.max_vars_lt; unfold dimacsBound at hmx
   have hcv_le := hb0.dense.cur_vars_le
   have hpv0 : ElimVarsPure F0 F_cur h0 h0 vs0 vs0 0 :=
-    ⟨substHdrFrame_refl h0, hb0, hlen0, hinv0, hwat0, Nat.le_refl _, rfl, rfl, hrepr0, rfl,
+    ⟨substHdrFrame_refl h0, hb0, hlen0, hinv0, hwat0, Nat.le_refl _, rfl, rfl, rfl, hrepr0, rfl,
      fun hpre => hpre, Nat.zero_le _⟩
   unfold elimMode2Sub
   refine wp_loop_inv (ts := [i64])
@@ -326,11 +330,11 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                           · dsimp only [vals, Arg.val]
                             refine ⟨hv, vsv, array64 (hp - 2304#64) ext0 ⋆ R,
                               hpv.hb, hpv.len, hmv_u, ?_⟩
-                            intro _ hp1 vsp1 mp1 hfr1 hb1 hlen1 hinc1 hal1 hwl1
+                            intro _ hp1 vsp1 mp1 hfr1 hb1 hlen1 hinc1 hal1 hfrd1 hwl1
                               hdm1 hcl1 hte1 hfl1 hoom1 hva1 hlv1 hrs1 htr1 htp1
                               hft1 hwv1 har1 hws1 hrp1 hgu1 hm1'
                             exact ⟨hp1, vsp1,
-                              elim_weaken_post hpv hfr1 hb1 hlen1 hinc1 hal1 hwl1
+                              elim_weaken_post hpv hfr1 hb1 hlen1 hinc1 hal1 hfrd1 hwl1
                                 hdm1 hcl1 hte1 hfl1 hoom1 hva1 hlv1 hrs1 htr1 htp1
                                 hft1 hwv1 har1 hws1 hrp1 hgu1, hm1'⟩
                           · sym =>
@@ -350,12 +354,12 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                                     array64 (hp - 2304#64) ext0 ⋆ R,
                                     hpv_p1.hb, hpv_p1.len, hm_p1, ?_⟩
                                   intro _ hp2 vsp2 mp2 hfr2 hb2 hlen2 hinc2
-                                    hal2 hwl2 hdm2 hcl2 hte2 hfl2 hoom2 hva2 hlv2
+                                    hal2 hfrd2 hwl2 hdm2 hcl2 hte2 hfl2 hoom2 hva2 hlv2
                                     hrs2 htr2 htp2 hft2 hwv2 har2 hws2 hrp2 hgu2
                                     hm2'
                                   exact ⟨hp2, vsp2,
                                     elim_weaken_post hpv_p1 hfr2 hb2 hlen2
-                                      hinc2 hal2 hwl2 hdm2 hcl2 hte2 hfl2
+                                      hinc2 hal2 hfrd2 hwl2 hdm2 hcl2 hte2 hfl2
                                       hoom2 hva2 hlv2 hrs2 htr2 htp2 hft2
                                       hwv2 har2 hws2 hrp2 hgu2, hm2'⟩
                                 · sym =>
@@ -379,7 +383,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                                           by rw [htrunc_v, hpv_p2.fr.cur_vars]
                                              exact hv_lt, hm_p2, ?_⟩
                                         intro hs vss ms hfr_s hb_s hlen_s
-                                          hinc_s hal_s hwl_s hdm_s hcl_s hte_s
+                                          hinc_s hal_s hfrd_s hwl_s hdm_s hcl_s hte_s
                                           hfl_s hoom_s hva_s hlv_s hrs_s htr_s
                                           htp_s hft_s hwv_s har_s hws_s hrp_s
                                           hgu_s hm_s
@@ -390,7 +394,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                                              framecalc using hm_s
                                         exact ⟨hs, vss,
                                           elim_weaken_post hpv_p2 hfr_s hb_s
-                                            hlen_s hinc_s hal_s hwl_s hdm_s hcl_s
+                                            hlen_s hinc_s hal_s hfrd_s hwl_s hdm_s hcl_s
                                             hte_s hfl_s hoom_s hva_s hlv_s hrs_s
                                             htr_s htp_s hft_s hwv_s har_s hws_s
                                             hrp_s hgu_s, hm_s'⟩
@@ -422,7 +426,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                                                 hpv_s.inv.arena_nodup,
                                                 hpv_s.inv.dense_zero⟩,
                                                hpv_s.wat,
-                                               hpv_s.fuel_le, hpv_s.alen_eq,
+                                               hpv_s.fuel_le, hpv_s.alen_eq, hpv_s.fred_eq,
                                                hpv_s.refs_eq, hpv_s.repr_ok,
                                                hpv_s.gu_eq,
                                                fun hpre l hl =>
@@ -482,7 +486,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                               hpv.inv.cur_level_zero, hpv.inv.arena_nodup,
                               hpv.inv.dense_zero⟩,
                              hpv.wat,
-                             hpv.fuel_le, hpv.alen_eq, hpv.refs_eq, hrepr_r,
+                             hpv.fuel_le, hpv.alen_eq, hpv.fred_eq, hpv.refs_eq, hrepr_r,
                              hpv.gu_eq,
                              (fun hpre l hl => by
                                change Spec.Arena.arenaWatchLargePairs
@@ -497,7 +501,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
           · ftactic => exact ⟨hv, vsv, hpv, hmv⟩
     · ftactic =>
         exact hQ hv vsv mv hpv.fr hpv.hb hpv.len hpv.inv hpv.wat hpv.fuel_le hpv.alen_eq
-          hpv.refs_eq hpv.repr_ok hpv.nol_pres hpv.gu_eq hmv
+          hpv.fred_eq hpv.refs_eq hpv.repr_ok hpv.nol_pres hpv.gu_eq hmv
 
 private theorem elim_count_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraFrameOk F)
     {Q : Post [.bool]} {X : XPost} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -510,6 +514,7 @@ private theorem elim_count_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
       SubstHdrFrame h0 h' → SubstHdrBounds h' → ArrLensOk h' substElimArrs vs' →
       SubstCoreInvW F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
       h'.fuel.toNat ≤ h0.fuel.toNat → h'.arena_len = h0.arena_len →
+      h'.first_reducible = h0.first_reducible →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
       ((∀ l < 2 * h0.cur_vars.toNat,
@@ -648,7 +653,7 @@ private theorem elim_count_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                                   rfl rfl rfl rfl rfl rfl rfl rfl rfl hpv.inv.witness,
                                 hpv.inv.cur_level_zero, hpv.inv.arena_nodup,
                                 hpv.inv.dense_zero⟩,
-                               hpv.wat, hpv.fuel_le, hpv.alen_eq, hpv.refs_eq, hrepr_r,
+                               hpv.wat, hpv.fuel_le, hpv.alen_eq, hpv.fred_eq, hpv.refs_eq, hrepr_r,
                                hpv.gu_eq,
                                (fun hpre l hl => by
                                  change Spec.Arena.arenaWatchLargePairs
@@ -677,7 +682,7 @@ private theorem elim_count_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                 ⟨coreWitnessInv_congr_hdr (h₁ := h1) (h₂ := hf) rfl rfl rfl rfl rfl rfl rfl
                   hpv.inv.witness, hpv.inv.cur_level_zero, hpv.inv.arena_nodup,
                   hpv.inv.dense_zero⟩
-                hpv.wat hpv.fuel_le hpv.alen_eq hpv.refs_eq hpv.repr_ok
+                hpv.wat hpv.fuel_le hpv.alen_eq hpv.fred_eq hpv.refs_eq hpv.repr_ok
                 (fun hpre l hl => hpv.nol_pres hpre l (hfr_rs.cur_vars ▸ hl)) hpv.gu_eq ?_
               refine elim_uncarve_fl_repr (h := hf) ?_
               have ha_eq : ArrSet hf ElimRestFlRepr vsv = ArrSet h1 ElimRestFlRepr vsv :=
@@ -711,9 +716,9 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
     · ftactic =>
         clear hm0_o
         exact elim_mode2_wp Γ F hF hExtPush2 hSetInact hgeom0 hb0 hlen0 hinv0 hwat0 hrepr0 hm0
-          (fun h' vs' m' hfr hb hlen hinv hwat hfl hal hrefs hrep hnol hgu hm' =>
-            hQ true h' ext0 vs' m' hgeom0 (hExt_refl ext0) hfr hb hlen hinv hwat hfl hal hrefs
-              hrep (fun h => by cases h) hnol hgu hm')
+          (fun h' vs' m' hfr hb hlen hinv hwat hfl hal hfred hrefs hrep hnol hgu hm' =>
+            hQ true h' ext0 vs' m' hgeom0 (hExt_refl ext0) hfr hb hlen hinv hwat hfl hal hfred
+              hrefs hrep (fun h => by cases h) hnol hgu hm')
     · ftactic =>
         obtain ⟨huc_le, hus0⟩ := huc_cond (by assumption)
         clear hm0
@@ -730,7 +735,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                 fsteps_nogrp
                 ftactic =>
                   exact ⟨h0, vs0,
-                    ⟨substHdrFrame_refl h0, hb0, hlen0, hinv0, hwat0, Nat.le_refl _, rfl, rfl,
+                    ⟨substHdrFrame_refl h0, hb0, hlen0, hinv0, hwat0, Nat.le_refl _, rfl, rfl, rfl,
                      rfl, rfl, rfl, fun hpre => hpre, Nat.zero_le _⟩, elim_uncarve_shrink hm0_o⟩
             rintro _ ⟨k, ⟨⟩⟩ ml ⟨h, vs, hpu, hml⟩ hJ1
             clear hm0_o
@@ -766,14 +771,14 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                       hpu.hb, hpu.len, hpu.inv.witness, denseWatchLargeOk_set_oom hpu.wat,
                       hpu.inv.cur_level_zero, hpu.inv.dense_zero,
                       fun _ => by rw [hlit_i]; exact (hus0 k.toNat hk_lt).2, hml_u, ?_⟩
-                    intro ok1 h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat_fn1 _ hl01 hdm1 hfl1 hal1 har1
+                    intro ok1 h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat_fn1 _ hl01 hdm1 hfl1 hal1 hfrd1 har1
                       hpres1 hfail1 hm1
                     have hinv1 : SubstCoreInvW F0 F_cur h1 vs1 :=
                       ⟨hw1, hl01, by rw [hal1, har1]; exact hpu.inv.arena_nodup, hdm1⟩
                     have hpu1 : ElimUnitsPure F0 F_cur h0 h1 vs0 vs1 ucnt.toNat k.toNat :=
                       ⟨substHdrFrame_trans hpu.fr (substHdrFrame_of_dense hfr1), hb1, hlen1, hinv1,
                        hwat_fn1 hpu.wat, by rw [hfl1]; exact hpu.fuel_le, hal1.trans hpu.alen_eq,
-                       har1.trans hpu.ar_eq,
+                       hfrd1.trans hpu.fred_eq, har1.trans hpu.ar_eq,
                        (hpres1 .repr (by decide) (by decide)).trans hpu.repr_eq,
                        (hpres1 .shrink_stk (by decide) (by decide)).trans hpu.sh_eq,
                        (hpres1 .glue_used (by decide) (by decide)).trans hpu.gu_eq,
@@ -798,7 +803,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                         ftactic =>
                           exact hQ false h1 ext0 vs1 m1 hgeom0 (hExt_refl ext0)
                             hpu1.fr hpu1.hb hpu1.len hpu1.inv hpu1.wat hpu1.fuel_le hpu1.alen_eq
-                            (by rw [hpu1.alen_eq, hpu1.ar_eq])
+                            hpu1.fred_eq (by rw [hpu1.alen_eq, hpu1.ar_eq])
                             (by rw [hpu1.fr.cur_vars, hpu1.repr_eq]; exact hrepr0)
                             (fun _ => hfail1 rfl) hpu1.nol_pres
                             (congrArg (·[23]?) hpu1.gu_eq) hm1
@@ -824,7 +829,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                       hpu.wat, hpu.inv.arena_nodup, hpu.inv.cur_level_zero, hpu.inv.dense_zero,
                       hml, ?_⟩
                     intro pr h1 ext1 vs1 m1 hgeom1 hext1 hfr1 hb1 hlen1 hw1 hwat1 hl01 hdm1 hal1
-                      hperm1 hrp1 _ _ hgu1 hfl1 _ hpr1 hnol1 hm1
+                      hfrd1 hperm1 hrp1 _ _ hgu1 hfl1 _ hpr1 hnol1 hm1
                     have hinv1 : SubstCoreInvW F0 F_cur h1 vs1 :=
                       ⟨hw1, hl01,
                        (by rw [hal1]; exact arenaPermEq_pres_nodup hperm1 hpu.inv.arena_nodup),
@@ -838,7 +843,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                       rw [hfr_tot.cur_vars, hr1, hpu.repr_eq]; exact hrepr0
                     exact ⟨h1, ext1, vs1, hgeom1, hext1,
                       ⟨hfr_tot, hb1, hlen1, hinv1, hwat1, Nat.le_trans hfl1 hpu.fuel_le,
-                       hal1.trans hpu.alen_eq, hrefs1, hrepr1,
+                       hal1.trans hpu.alen_eq, hfrd1.trans hpu.fred_eq, hrefs1, hrepr1,
                        (hgu1 (by decide)).trans (congrArg (·[23]?) hpu.gu_eq),
                        (fun hpre l hl => hnol1 (hpu.nol_pres hpre) l hl), Nat.zero_le _⟩, hpr1, hm1⟩
                   · clear hml hpu
@@ -847,21 +852,23 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                       fsteps_nogrp
                       · ftactic =>
                           exact hQ false h1 ext1 vs1 m1 hgeom1 hext1 hpv1.fr hpv1.hb hpv1.len
-                            hpv1.inv hpv1.wat hpv1.fuel_le hpv1.alen_eq hpv1.refs_eq hpv1.repr_ok
-                            (fun _ => hpr1 (by assumption)) hpv1.nol_pres hpv1.gu_eq hm1
+                            hpv1.inv hpv1.wat hpv1.fuel_le hpv1.alen_eq hpv1.fred_eq hpv1.refs_eq
+                            hpv1.repr_ok (fun _ => hpr1 (by assumption)) hpv1.nol_pres
+                            hpv1.gu_eq hm1
                       · ftactic =>
                           have hinc_nz : h1.inconsistent ≠ 0#64 := by assumption
                           exact hQ false h1 ext1 vs1 m1 hgeom1 hext1 hpv1.fr hpv1.hb hpv1.len
-                            hpv1.inv hpv1.wat hpv1.fuel_le hpv1.alen_eq hpv1.refs_eq hpv1.repr_ok
-                            (fun _ => hpv1.inv.witness.ext_sound.2
+                            hpv1.inv hpv1.wat hpv1.fuel_le hpv1.alen_eq hpv1.fred_eq hpv1.refs_eq
+                            hpv1.repr_ok (fun _ => hpv1.inv.witness.ext_sound.2
                               (hpv1.inv.witness.inconsistent_sound hinc_nz)) hpv1.nol_pres
                             hpv1.gu_eq hm1
                       · ftactic =>
                           clear hm1_o
                           exact elim_count_wp Γ F hF hb0 hpv1 hm1
-                            (fun h' vs' m' hfr hb hlen hinv hwat hfl hal hrefs hrep hnol hgu hm' =>
+                            (fun h' vs' m' hfr hb hlen hinv hwat hfl hal hfred hrefs hrep hnol hgu
+                                hm' =>
                               hQ true h' ext1 vs' m' hgeom1 hext1 hfr hb hlen hinv hwat hfl hal
-                                hrefs hrep (fun h => by cases h) hnol hgu hm')
+                                hfred hrefs hrep (fun h => by cases h) hnol hgu hm')
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_substitute_eliminate_vars`. -/
 public theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
@@ -885,8 +892,8 @@ public theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
     (hp, ucnt, ()) m Q X
     ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hwat0, hrepr0, huc_cond,
       (by dsimp only [substEmpFrame]; framecalc using hm0),
-      fun ok h' ext' vs' m' hg he hfr hb hl hi hwat' hfl hal href hr hok hnol hgu hm' =>
-        hQ ok h' ext' vs' m' hg he hfr hb hl hi hwat' hfl hal href hr hok hnol hgu
+      fun ok h' ext' vs' m' hg he hfr hb hl hi hwat' hfl hal hfred href hr hok hnol hgu hm' =>
+        hQ ok h' ext' vs' m' hg he hfr hb hl hi hwat' hfl hal hfred href hr hok hnol hgu
           (by dsimp only [substEmpFrame] at hm'; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

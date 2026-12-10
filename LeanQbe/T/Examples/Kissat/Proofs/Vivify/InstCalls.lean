@@ -210,14 +210,14 @@ public theorem viv_rel_confl_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
     (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) :
     VivRel F0 F_cur hp h0 vs0 e0 ((h.set_confl_type a).set_confl_ref b) vs e := by
   have h1 : h.CfgEq ((h.set_confl_type a).set_confl_ref b) := by cases h; rfl
-  exact r.hdr h1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact r.hdr h1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
 public theorem viv_rel_viv_cnt {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {vc : BitVec 64}
     (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) :
     VivRel F0 F_cur hp h0 vs0 e0 (h.set_viv_cnt vc) vs e := by
   have h1 : h.CfgEq (h.set_viv_cnt vc) := by cases h; rfl
-  exact r.hdr h1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact r.hdr h1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
 public theorem inst_rel_oom_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
@@ -231,7 +231,7 @@ public theorem inst_rel_oom_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : B
     viv_core_congr r.core rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,
     viv_frameDecOk_congr r.fdec (Nat.le_refl _) rfl rfl rfl rfl rfl, r.nodup,
     by rw [hmv]; exact r.lm, by rw [hmv]; exact r.mrk, r.dm, rfl, rfl, Nat.le_refl _,
-    rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl, rfl,
     fun hdw => viv_denseWatchLargeOk_of_arenaKeep hdw (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (fun ho => False.elim (by cases h; cases ho)) rfl rfl rfl
       (fun _ _ => ⟨rfl, rfl, rfl⟩), rfl, rfl, fun _ _ => rfl, rfl⟩
@@ -357,7 +357,8 @@ public theorem inst_bt_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       VivFrameDecOk h' vs' →
       h'.cur_level.toNat = min h.cur_level.toNat targ.val.toNat →
       h'.oom = h.oom → h'.inconsistent = h.inconsistent →
-      h'.cur_vars = h.cur_vars → h'.arena_len = h.arena_len → h'.wlen = h.wlen →
+      h'.cur_vars = h.cur_vars → h'.arena_len = h.arena_len →
+      h'.first_reducible = h.first_reducible → h'.wlen = h.wlen →
       h'.dense_mode = h.dense_mode → h'.probing = h.probing → h'.fuel = h.fuel →
       h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len → h'.extend_len = h.extend_len →
       h'.arena_garbage = h.arena_garbage → h'.num_irred = h.num_irred →
@@ -378,7 +379,7 @@ public theorem inst_bt_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   split
   · rename_i hle
     exact hk h vs m (FullHdr.CfgEq.refl h) hb hlen hcw hfd (Nat.min_eq_left hle).symm
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
       (fun _ _ hv hl => ⟨hv, hl⟩) (fun _ _ => rfl) hm
   · rename_i hgt
     have hlt : targ.val.toNat < h.cur_level.toNat := by omega
@@ -421,7 +422,7 @@ public theorem inst_bt_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (by rw [hcl']; exact Nat.le_refl _) (by omega) rfl hvals_fn hlvl_fn hrsn_fn
     refine hk h' vs' m' hcfg hb' hlen' hcw' hfd'
       (by rw [hcl']; exact (Nat.min_eq_right (by omega)).symm)
-      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) ?_ ?_ (sep_cast hm_post (by ac_rfl))
@@ -462,7 +463,7 @@ public theorem inst_bt_rel_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
       (Arg.var hp, targ, ()) k) m := by
   refine inst_bt_raw_call_wp hBt targ r.bounds r.lens r.core r.fdec hm k
-    fun h' vs' m' hcfg hb' hlen' hcw' hfd' hcl hoom _ hcv hal hwl hdm hprob hfl htl hmcl
+    fun h' vs' m' hcfg hb' hlen' hcw' hfd' hcl hoom _ hcv hal hfr hwl hdm hprob hfl htl hmcl
       hext _ _ _ hlvl0 hun hm' => ?_
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have har : vs'.arena = vs.arena := hun .arena (by decide)
@@ -477,7 +478,7 @@ public theorem inst_bt_rel_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     ⟨hcfg, r.m6, vivM6Rel_refl e, hb', viv_capBounds_of_cfgEq hcfg r.cap, hlen', hvs' ▸ hcw',
       hfd', by rw [hal, har]; exact r.nodup, by rw [hmv, hlm]; exact r.lm,
       by rw [hmv, hmrk]; exact r.mrk, hdm.trans r.dm, hcv, hprob, by rw [hfl]; exact Nat.le_refl _,
-      hal, htl, hmcl, hext,
+      hal, hfr, htl, hmcl, hext,
       fun hdw => viv_denseWatchLargeOk_of_arenaKeep hdw hdm hcv hal (fun ho => hoom.symm.trans ho)
         hwv hws (by rw [hal, har]) (fun _ _ => by rw [har]; exact ⟨rfl, rfl, rfl⟩),
       by rw [hal, har], hrr,
@@ -500,7 +501,8 @@ public theorem inst_unreason_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs}
       NonActiveReason h' vs' cref.toNat →
       h'.cur_level.toNat ≤ h.cur_level.toNat →
       h'.dense_mode = h.dense_mode → h'.cur_vars = h.cur_vars →
-      h'.arena_len = h.arena_len → h'.wlen = h.wlen → h'.probing = h.probing →
+      h'.arena_len = h.arena_len → h'.first_reducible = h.first_reducible →
+      h'.wlen = h.wlen → h'.probing = h.probing →
       h'.fuel = h.fuel → h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
       h'.extend_len = h.extend_len → h'.oom = h.oom → h'.inconsistent = h.inconsistent →
       (∀ a : ArrayFieldTag, a ∉ vivUnreasonArrs → vs'.get a = vs.get a) →
@@ -557,8 +559,8 @@ public theorem inst_unreason_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs}
     · rw [hh', hvs']; exact hfd
     · exact viv_frameDecOk_of_curLevel_zero hcl0
   exact hk h' vs' m' hcfg hb' hlen_m hcw' hfd' hna hcl_le hmp.dense_mode hmp.cur_vars
-    hmp.arena_len hmp.wlen hmp.probing hmp.fuel hmp.tmp_len hmp.min_clr_len hmp.extend_len
-    hmp.oom hmp.inconsistent hun
+    hmp.arena_len hmp.first_reducible hmp.wlen hmp.probing hmp.fuel hmp.tmp_len hmp.min_clr_len
+    hmp.extend_len hmp.oom hmp.inconsistent hun
     (viv_merge_x hsub vivFullArrs_nodup vivUnreasonArrs_nodup hcfg hun hm')
 
 public theorem inst_mark_added_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -870,6 +872,7 @@ public theorem inst_bin_bt0_cw {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bi
     (hcw4_pre : CoreWitnessInv F0 F_cur h4 { vs4 with arena := vs3.arena })
     (hcl4 : h4.cur_level = 0#64) (hoom4 : h4.oom = 0#64)
     (hcv4 : h4.cur_vars = h3c.cur_vars) (hal4 : h4.arena_len = h3c.arena_len)
+    (hfr4 : h4.first_reducible = h3c.first_reducible)
     (hwl4 : h4.wlen = h3c.wlen) (hdm4 : h4.dense_mode = 0#64)
     (hprob4 : h4.probing = h3c.probing) (hfl4 : h4.fuel = h3c.fuel)
     (htl4 : h4.tmp_len = h3c.tmp_len) (hmcl4 : h4.min_clr_len = h3c.min_clr_len)
@@ -952,7 +955,7 @@ public theorem inst_bin_bt0_cw {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bi
     ⟨hcfg34, r3c.m6, vivM6Rel_refl e3, hb4, viv_capBounds_of_cfgEq hcfg34 r3c.cap, hlen4,
       hcw4, viv_frameDecOk_of_curLevel_zero hcl4, hnd4,
       by rw [hmv34, hlm4]; exact r3c.lm, by rw [hmv34, hmrk4]; exact r3c.mrk,
-      hdm4, hcv4, hprob4, by rw [hfl4]; exact Nat.le_refl _, hal4, htl4,
+      hdm4, hcv4, hprob4, by rw [hfl4]; exact Nat.le_refl _, hal4, hfr4, htl4,
       hmcl4, hext4, hdw4, by rw [hal4]; exact hrefs_g, hrr4, hun_full, by rw [hgu4]⟩
   exact ⟨r3c.trans r34, hb4, hlen4, hcw4, hnd4, hcl4, hdm4, hoom4,
     by rw [hcl4]; exact Nat.zero_le _⟩
@@ -964,6 +967,7 @@ public theorem inst_add_bin_viv_rel {F0 : CNF Nat} {F_cur : List (List Nat)} {hp
     (hct5 : ClauseTrailOk F0 F_cur h5 vs5)
     (hcl5 : h5.cur_level = 0#64) (hdm5 : h5.dense_mode = 0#64)
     (hcv5 : h5.cur_vars = h4.cur_vars) (hal5 : h5.arena_len = h4.arena_len)
+    (hfr5 : h5.first_reducible = h4.first_reducible)
     (hprob5 : h5.probing = h4.probing) (hfl5 : h5.fuel = h4.fuel)
     (htl5 : h5.tmp_len = h4.tmp_len) (hmcl5 : h5.min_clr_len = h4.min_clr_len)
     (hextl5 : h5.extend_len = h4.extend_len)
@@ -985,7 +989,7 @@ public theorem inst_add_bin_viv_rel {F0 : CNF Nat} {F_cur : List (List Nat)} {hp
     ⟨hcfg45, r4.m6, vivM6Rel_refl e3, hb5, viv_capBounds_of_cfgEq hcfg45 r4.cap, hlen5, hcw5,
       viv_frameDecOk_of_curLevel_zero hcl5, by rw [hal5, har5]; exact r4.nodup,
       by rw [hmv45, hlm5]; exact r4.lm, by rw [hmv45, hmrk5]; exact r4.mrk,
-      hdm5, hcv5, hprob5, by rw [hfl5]; exact Nat.le_refl _, hal5, htl5, hmcl5,
+      hdm5, hcv5, hprob5, by rw [hfl5]; exact Nat.le_refl _, hal5, hfr5, htl5, hmcl5,
       hextl5, hdw5, by rw [hal5, har5], hrr5,
       fun a ha => hun5 a fun hs => ha (inst_addBin_sub_full hs), hgu5⟩
   exact r4.trans r45
@@ -1059,7 +1063,8 @@ public theorem inst_shrink_post_unreason {F0 : CNF Nat} {F_cur : List (List Nat)
     (hcw5_pre : CoreWitnessInv F0 F_cur h5 { vs5 with arena := vs_uw.arena })
     (hfd5 : VivFrameDecOk h5 vs5) (hna5 : NonActiveReason h5 vs5 cref.toNat)
     (hdm5 : h5.dense_mode = h_uw.dense_mode) (hcv5 : h5.cur_vars = h_uw.cur_vars)
-    (hal5 : h5.arena_len = h_uw.arena_len) (_hwl5 : h5.wlen = h_uw.wlen)
+    (hal5 : h5.arena_len = h_uw.arena_len) (hfr5 : h5.first_reducible = h_uw.first_reducible)
+    (_hwl5 : h5.wlen = h_uw.wlen)
     (hprob5 : h5.probing = h_uw.probing) (hfl5 : h5.fuel = h_uw.fuel)
     (htl5 : h5.tmp_len = h_uw.tmp_len) (hmcl5 : h5.min_clr_len = h_uw.min_clr_len)
     (hext5 : h5.extend_len = h_uw.extend_len) (hoom5 : h5.oom = h_uw.oom)
@@ -1149,7 +1154,7 @@ public theorem inst_shrink_post_unreason {F0 : CNF Nat} {F_cur : List (List Nat)
     ⟨hcfg_uw5, r_uw.m6, vivM6Rel_refl e3, hb5, viv_capBounds_of_cfgEq hcfg_uw5 r_uw.cap,
       hlen5, hcw5, hfd5, by rw [hal5, har5]; exact hshr.2.1,
       by rw [hmv_uw5, hlm5]; exact r_uw.lm, by rw [hmv_uw5, hmrk5]; exact r_uw.mrk,
-      hdm5.trans hdm_uw, hcv5, hprob5, by rw [hfl5]; exact Nat.le_refl _, hal5, htl5,
+      hdm5.trans hdm_uw, hcv5, hprob5, by rw [hfl5]; exact Nat.le_refl _, hal5, hfr5, htl5,
       hmcl5, hext5, fun _ => hdw5 hdw0, by rw [hal5, har5]; exact hshr.2.2, hrr5, hun_uw5,
       by rw [hgu5]; exact hgu23_eq⟩
   refine ⟨r_uw.trans r_uw5, by rw [hcv5, hal5, har5]; exact hshr.1,
@@ -1281,6 +1286,7 @@ public theorem inst_push_two_rel {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
       hdm8, hcv8, by rw [h8_eq, h7_eq]; cases h6; cases h7; rfl,
       by rw [h8_eq, h7_eq]; cases h6; cases h7; exact Nat.le_refl _,
       hal8, by rw [h8_eq, h7_eq]; cases h6; cases h7; rfl,
+      by rw [h8_eq, h7_eq]; cases h6; cases h7; rfl,
       by rw [h8_eq, h7_eq]; cases h6; cases h7; rfl,
       by rw [h8_eq, h7_eq]; cases h6; cases h7; rfl, hdw68,
       by rw [hal8, har8], by rw [vs8_eq, vs7_eq],
@@ -1511,7 +1517,7 @@ public theorem inst_uw_rel {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec
     viv_arrLensOk_merge hcfg r3c.lens hlen_uw'
       (hun_uw' (by decide) (by decide) (by decide)),
     hcw, hfd, r3c.nodup, by rw [hmv_uw]; exact r3c.lm, by rw [hmv_uw]; exact r3c.mrk,
-    r3c.dm, rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, hdw, rfl, rfl,
+    r3c.dm, rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, hdw, rfl, rfl,
     hun_uw' (by decide) (by decide) (by decide), rfl⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

@@ -188,6 +188,10 @@ structure ArenaClausesInv (F_cur : List (List Nat)) (cur_vars alen : Nat)
     let cr := ll[i]?.getD 0xFFFFFFFF#32
     cr = 0xFFFFFFFF#32 ∨ cr.toNat ∈ arenaClauseRefs ar alen
 
+/-- `first_reducible` is either sentinel `0xFFFFFFFF` or a valid arena clause ref. -/
+@[expose] def FirstReducibleOk (alen : Nat) (fred : BitVec 64) (ar : List (BitVec 32)) : Prop :=
+  fred = 0xFFFFFFFF#64 ∨ fred.toNat ∈ arenaClauseRefs ar alen
+
 /-- Pure structural watch-stack layout invariant over `0 ..< 2 * cur_vars`. -/
 structure WatchStackLayout (cur_vars wlen : Nat) (wvec wstk : List (BitVec 32)) : Prop where
   bounds : ∀ l < 2 * cur_vars, watchOff wvec l + watchSize wvec l ≤ wlen
@@ -489,6 +493,7 @@ end DenseHdrFrame
 structure DensePropFrame (h h' : FullHdr) (vs vs' : ArrVals) : Prop where
   hdr : DenseHdrFrame h h'
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   wlen : h'.wlen = h.wlen
   fuel : h'.fuel = h.fuel
   dense_mode : h'.dense_mode = h.dense_mode
@@ -501,12 +506,13 @@ structure DensePropFrame (h h' : FullHdr) (vs vs' : ArrVals) : Prop where
 namespace DensePropFrame
 
 theorem refl (h : FullHdr) (vs : ArrVals) : DensePropFrame h h vs vs :=
-  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr} {vs₁ vs₂ vs₃ : ArrVals}
     (h₁₂ : DensePropFrame h₁ h₂ vs₁ vs₂) (h₂₃ : DensePropFrame h₂ h₃ vs₂ vs₃) :
     DensePropFrame h₁ h₃ vs₁ vs₃ :=
-  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len, h₂₃.wlen.trans h₁₂.wlen,
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible, h₂₃.wlen.trans h₁₂.wlen,
    h₂₃.fuel.trans h₁₂.fuel, h₂₃.dense_mode.trans h₁₂.dense_mode,
    h₂₃.watch_vec.trans h₁₂.watch_vec, h₂₃.watch_stk.trans h₁₂.watch_stk,
    h₂₃.arena_refs.trans h₁₂.arena_refs,
@@ -519,6 +525,7 @@ end DensePropFrame
 structure DenseFlushFrame (h h' : FullHdr) (vs vs' : ArrVals) : Prop where
   hdr : DenseHdrFrame h h'
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   wlen : h'.wlen = h.wlen
   fuel : h'.fuel = h.fuel
   dense_mode : h'.dense_mode = h.dense_mode
@@ -527,7 +534,7 @@ structure DenseFlushFrame (h h' : FullHdr) (vs vs' : ArrVals) : Prop where
 
 theorem DensePropFrame.toFlush {h h' : FullHdr} {vs vs' : ArrVals}
     (hp : DensePropFrame h h' vs vs') : DenseFlushFrame h h' vs vs' :=
-  ⟨hp.hdr, hp.arena_len, hp.wlen, hp.fuel, hp.dense_mode, hp.arena_refs⟩
+  ⟨hp.hdr, hp.arena_len, hp.first_reducible, hp.wlen, hp.fuel, hp.dense_mode, hp.arena_refs⟩
 
 /-- Project `OccCountOk` directly from `DenseHdrBounds`, `ArrLensOk`, and `WatchStackLayout`. -/
 theorem occCountOk_of_layout {h : FullHdr} {wvec wstk : List (BitVec 32)} {lit : BitVec 32}

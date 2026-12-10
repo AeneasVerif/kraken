@@ -1307,6 +1307,16 @@ public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
       reason_lit_mem := hc.reason_lit_mem
       srch_ok := by simpa only [← hreq] using hc.watches.srch_ok }
 
+public theorem reduceFirstRed_to_dense {h : FullHdr} {ar : List (BitVec 32)}
+    (hf : FirstReducibleOk h ar) :
+    Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible ar :=
+  hf.imp id (fun hm => (reduce_arenaClauseRefs_eq_dense h ar) ▸ hm)
+
+public theorem denseFirstRed_to_reduce {h : FullHdr} {ar : List (BitVec 32)}
+    (hf : Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible ar) :
+    FirstReducibleOk h ar :=
+  hf.imp id (fun hm => (reduce_arenaClauseRefs_eq_dense h ar).symm ▸ hm)
+
 public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
     (hc : Spec.Dense.CoreWitnessInv F0 F_cur h vs)

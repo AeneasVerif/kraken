@@ -69,10 +69,10 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
   dsimp only
   let R_ext := array64 (hp - 2304#64) ext0 ⋆ R
   have hQ_noext : ∀ r h' vs' m', VivCommitPostCond F0 F_cur h0 vs0 hp R_ext Q r h' vs' m' :=
-    fun r h' vs' m' hcfg hb' hlen' hcw' hfd' hnd' hdm' hcv' hal' hpr' hfl' hcl' htl' hmcl' hext'
-      hdw' hrefs' hun' hgu' hr' h20' hm' =>
+    fun r h' vs' m' hcfg hb' hlen' hcw' hfd' hnd' hdm' hcv' hal' hfr' hpr' hfl' hcl' htl' hmcl'
+      hext' hdw' hrefs' hun' hgu' hr' h20' hm' =>
       hQ r ext0 h' vs' m' hcfg hm6 (fun h => ⟨h, fun _ _ _ => rfl⟩) hb' hlen' hcw' hfd' hnd' hdm'
-        hcv' hal' hpr' hfl' hcl' htl' hmcl' hext' hdw' hrefs' hun' hgu' hr' h20'
+        hcv' hal' hfr' hpr' hfl' hcl' htl' hmcl' hext' hdw' hrefs' hun' hgu' hr' h20'
         (by dsimp only [R_ext] at hm'; framecalc using hm')
   have hm0_e : (Eq (h0.At hp) ⋆ ArrSet h0 vivCommitArrs vs0 ⋆ R_ext) m := by
     dsimp only [R_ext]; framecalc using hm0
@@ -106,7 +106,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
           simpa only [sep_assoc] using viv_commit_merge_arena (h := h0) (vs := vs0)
             (by simpa only [sep_assoc] using hm0c)
         exact hQ_noext 1#64 h0 vs0 m (by rfl) hb0 hlen0 hcw0 id hnd0 hdm0
-          rfl rfl rfl (Nat.le_refl _) (Nat.le_refl _) rfl rfl rfl id rfl (fun _ _ => rfl) rfl
+          rfl rfl rfl rfl (Nat.le_refl _) (Nat.le_refl _) rfl rfl rfl id rfl (fun _ _ => rfl) rfl
           (Or.inl rfl) (fun h20 => False.elim (by cases h20)) hm1_m
     · ftactic =>
         rename_i hc_ge m1 hm1
@@ -132,7 +132,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
         have hcur_u : (cnfOfClauses F_cur).Unsat ∧ F0.Unsat :=
           viv_unsat_of_entails_nil hcw0 (by simpa only [List.take_zero, List.map_nil] using hent)
         exact viv_commit_nsz0_wp hBt hb1 hlen1 hcw1 hnd0 hcfg01 hdm0
-          rfl rfl rfl rfl rfl rfl rfl
+          rfl rfl rfl rfl rfl rfl rfl rfl
           (fun hdw => viv_denseWatchLargeOk_of_arenaKeep hdw rfl rfl rfl (fun ho => ho)
             rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩))
           hcur_u hQ_noext hm1_m
@@ -174,7 +174,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
           (hdr0 := vs0.arena[cref.toNat]'hcref_lt0)
           (old_sz_bv := old_sz_bv)
           hBt hUnit hBin hPropIgn hm6 hb1 hcap1 hlen1 hcw1 hnd0 hcfg01 hdm0
-          rfl rfl rfl rfl rfl rfl rfl hoom0 hdw0
+          rfl rfl rfl rfl rfl rfl rfl rfl hoom0 hdw0
           (fun hdw => viv_denseWatchLargeOk_of_arenaKeep hdw rfl rfl rfl (fun ho => ho)
             rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩))
           hgarb0 rfl rfl href0 hcref_lt0 rfl hszo
@@ -219,7 +219,8 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
             (VivFrameDecOk h0 vs0 → VivFrameDecOk h2 vs2) ∧
             h2.cur_level.toNat ≤ h0.cur_level.toNat ∧
             h2.dense_mode = h0.dense_mode ∧ h2.cur_vars = h0.cur_vars ∧
-            h2.arena_len = h0.arena_len ∧ h2.probing = h0.probing ∧
+            h2.arena_len = h0.arena_len ∧ h2.first_reducible = h0.first_reducible ∧
+            h2.probing = h0.probing ∧
             h2.fuel = h0.fuel ∧ h2.tmp_len = h0.tmp_len ∧
             h2.min_clr_len = h0.min_clr_len ∧ h2.extend_len = h0.extend_len ∧
             h2.oom = h0.oom ∧
@@ -228,11 +229,11 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
             vs2.work_stk2 = vs0.work_stk2 ∧ vs2.glue_used = vs0.glue_used ∧
             (∀ a, a ∉ vivCommitArrs → vs2 a = vs0 a) ∧
             (Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArrs vs2 ⋆ R_ext) m2) ?_ ?_
-        · intro _ m2 ⟨h2, vs2, hcfg02, hb2, hlen2, hcw2, hfd02, hcl02, hdm2, hcv2, hal2, hpr2, hfl2,
-            htl2, hmcl2, hext2, hoom2, hdw2, har2, hws2, hgu2, hun2, hm2⟩
+        · intro _ m2 ⟨h2, vs2, hcfg02, hb2, hlen2, hcw2, hfd02, hcl02, hdm2, hcv2, hal2, hfr2,
+            hpr2, hfl2, htl2, hmcl2, hext2, hoom2, hdw2, har2, hws2, hgu2, hun2, hm2⟩
           rw [Blocks.get_here]
           refine viv_commit_unreason_call_wp hUnreason hb2 hlen2 hcw2 hm2 ?_
-          intro h3 vs3 m3 hcfg23 hb3 hlen3 hcw3 hfd23 hna3 hcl23 hdm3 hcv3 hal3 hpr3 hfl3
+          intro h3 vs3 m3 hcfg23 hb3 hlen3 hcw3 hfd23 hna3 hcl23 hdm3 hcv3 hal3 hfr3 hpr3 hfl3
             htl3 hmcl3 hext3 hoom3 hdw23 _ har3 hws3 hgu3 hun3 hm3
           have hcfg03 : h0.CfgEq h3 := FullHdr.CfgEq.trans hcfg02 hcfg23
           have hcl03 : h3.cur_level.toNat ≤ h0.cur_level.toNat := Nat.le_trans hcl23 hcl02
@@ -293,6 +294,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
           have hcfg05 : h0.CfgEq h5 := FullHdr.CfgEq.trans hcfg03 hcfg35
           have hmv5 : h5.max_vars = h0.max_vars := congrArg (·.max_vars) hcfg05
           have hal5 : h5.arena_len = h0.arena_len := hal3.trans hal2
+          have hfr5 : h5.first_reducible = h0.first_reducible := hfr3.trans hfr2
           have har30 : vs3.arena = vs0.arena := har3.trans har2
           have har5 : vs5.arena = vs0.arena := har4
           have hnd5 : ArenaVarsNodup h5.arena_len.toNat vs5.arena := by
@@ -319,7 +321,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
               rfl)
             hnd5 hna5
             hcfg05 (hdm3.trans (hdm2.trans hdm0))
-            (hcv3.trans hcv2) hal5 (hpr3.trans hpr2) (hfl3.trans hfl2) hcl03
+            (hcv3.trans hcv2) hal5 hfr5 (hpr3.trans hpr2) (hfl3.trans hfl2) hcl03
             htl5 hmcl5 hext5 hoom5 hdw5 habs5
             (congrArg (·.arena) hcfg05) (congrArg (·.work_stk2) hcfg05)
             hrefs5 hun5 (by show vs3.glue_used[23]? = _; rw [hgu3, hgu2])
@@ -337,14 +339,14 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
             hperm_p.2.1 hperm_p.2.2 hQ_noext hm5
         · intro Js hJs
           refine viv_commit_opt_backtrack_wp hBt hb1 hlen1 hcw1 holen3 holen_mv hm1_m ?_
-          intro h2 vs2 m2 hcfg12 hb2 hlen2 hcw2 hfd12 hcl12 hdm2 hcv2 hal2 hpr2 hfl2
+          intro h2 vs2 m2 hcfg12 hb2 hlen2 hcw2 hfd12 hcl12 hdm2 hcv2 hal2 hfr2 hpr2 hfl2
             htl2 hmcl2 hext2 hoom2 hdw2 _ har2 hws2 hgu2 hun2 hm2
           have hdw02 : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h2 vs2 := fun hdw =>
             hdw2 (viv_denseWatchLargeOk_of_arenaKeep hdw rfl rfl rfl (fun ho => ho)
               rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩))
           exact hJs m2 ⟨h2, vs2, FullHdr.CfgEq.trans hcfg01 hcfg12, hb2, hlen2, hcw2,
             fun hfd => hfd12 (viv_frameDecOk_congr hfd (Nat.le_refl _) rfl rfl rfl rfl rfl),
-            hcl12, hdm2, hcv2, hal2, hpr2, hfl2, htl2, hmcl2, hext2, hoom2, hdw02, har2, hws2,
-            hgu2, hun2, hm2⟩
+            hcl12, hdm2, hcv2, hal2, hfr2, hpr2, hfl2, htl2, hmcl2, hext2, hoom2, hdw02, har2,
+            hws2, hgu2, hun2, hm2⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

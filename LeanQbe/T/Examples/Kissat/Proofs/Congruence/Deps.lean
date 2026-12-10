@@ -183,6 +183,7 @@ public theorem cg_coreWitnessInv_of_denseProp {F0 : CNF Nat} {F_cur : List (List
 public theorem cg_congDenseCore_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hd : CongDenseCore F0 F_cur h vs)
     (hcfg : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hfr : h'.first_reducible = h.first_reducible)
     (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
     (hpr : h'.propagated ≤ h'.trail_end) (hte : h'.trail_end ≤ h'.cur_vars)
     (har' : vs'.arena = vs.arena) (hwv' : vs'.watch_vec = vs.watch_vec)
@@ -212,6 +213,7 @@ public theorem cg_congDenseCore_of_assignUnit {F0 : CNF Nat} {F_cur : List (List
       witness := coreWitnessInv_of_clauseTrailOk_lvl0 htr hcl0 har_inv hwat_inv
         (by rw [hal, har']; exact hd.witness.srch_ok)
       nodup := by rw [hal, har']; exact hd.nodup
+      first_red_ok := by rw [hal, hfr, har']; exact hd.first_red_ok
       cur_level_zero := hcl0
       dense_nonzero := hdm ▸ hd.dense_nonzero }
 
@@ -225,6 +227,8 @@ public theorem cg_congDenseCore_of_denseProp {F0 : CNF Nat} {F_cur : List (List 
     caps := cg_congCapBounds_of_cfgEq hd.caps hfr.hdr.cfg
     witness := cg_coreWitnessInv_of_denseProp hd.witness hfr hw' hft' hte
     nodup := hnd'
+    first_red_ok := by
+      unfold FirstReducibleOk; rw [hfr.first_reducible, hfr.arena_refs]; exact hd.first_red_ok
     cur_level_zero := hw'.cur_level_zero
     dense_nonzero := hfr.dense_mode ▸ hd.dense_nonzero }
 

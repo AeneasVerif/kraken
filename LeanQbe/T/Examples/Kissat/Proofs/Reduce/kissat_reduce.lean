@@ -26,7 +26,7 @@ import LeanQbe.T.Logic.ControlComb
 
 FrameCalc WP soundness proof of `Src.Reduce.kissat_reduce_body` against `Spec.Reduce.reduceSpec`
 over the `29`-array footprint `reduceArrays`, composing `Proofs.Reduce.ReducePhases` with local
-helpers `red_fast_fwd_hop_wp` and `red_collect_jr_wp`.
+helpers `red_init_p_wp` and `red_collect_jr_wp`.
 -/
 
 set_option autoImplicit false
@@ -78,147 +78,7 @@ private abbrev RedCollectInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
     ReasonsMarked hF vsL ∧ RedRefsOk hF vsL rc.toNat ∧
     arenaClauseRefs hF vsL.arena = arenaClauseRefs hF vsF.arena
 
-/-! ## Helper 1: Fast-Skip Prefix Loop (`while (q < fp)`) -/
-
-private def redFastFwdHopExpr (hp pArena fp : BitVec 64) (Js_out : Cont [i64]) :
-    Expr Val Cont [i64] :=
-  Expr.group
-    (fun Js_2 => Blocks.cons (fun (p : Tup Val [i64]) =>
-      Expr.let_ {
-          sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64,
-          args := (Arg.var p.fst, Arg.var fp, ()) } fun p_20 =>
-      Expr.jnz (Arg.var p_20.fst)
-        (Expr.let_ {
-            sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var p.fst, Arg.imm 3, ()) } fun p_21 =>
-          Expr.let_ {
-              sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64,
-              args := (Arg.var p_21.fst, Arg.var fp, ()) } fun p_22 =>
-          Expr.jnz (Arg.var p_22.fst) (Expr.jump Js_out (Arg.var p.fst, ()))
-            (Expr.let_ {
-                sig := [i64, i64], code := OpCode.mul i64,
-                args := (Arg.var p.fst, Arg.imm 4, ()) } fun p_23 =>
-              Expr.let_ {
-                  sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var pArena, Arg.var p_23.fst, ()) } fun p_24 =>
-              Expr.load i32 (Arg.var p_24.fst) fun ld_7 =>
-              Expr.let_ {
-                  sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p.fst, Arg.imm 2, ()) } fun p_25 =>
-              Expr.let_ {
-                  sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_25.fst, Arg.imm 4, ()) } fun p_26 =>
-              Expr.let_ {
-                  sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var pArena, Arg.var p_26.fst, ()) } fun p_27 =>
-              Expr.load i32 (Arg.var p_27.fst) fun ld =>
-              Expr.let_ {
-                  sig := [i64], code := OpCode.trunc 64 32,
-                  args := (Arg.var p.fst, ()) } fun p_33 =>
-              Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
-                (Arg.var hp, Arg.var p_33.fst, ()) fun nq32 =>
-              Expr.let_ {
-                  sig := [i32], code := OpCode.zext 32 64,
-                  args := (Arg.var nq32.fst, ()) } fun nq =>
-              Expr.let_ {
-                  sig := [i32, i32], code := OpCode.and i32,
-                  args := (Arg.var ld_7, Arg.imm 4194304, ()) } fun p_28 =>
-              Expr.let_ {
-                  sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32,
-                  args := (Arg.var p_28.fst, Arg.imm 0, ()) } fun p_29 =>
-              Expr.jnz (Arg.var p_29.fst) (Expr.jump Js_out (Arg.var p.fst, ()))
-                (Expr.let_ {
-                    sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32,
-                    args := (Arg.var ld, Arg.imm 3, ()) } fun p_31 =>
-                  Expr.jnz (Arg.var p_31.fst) (Expr.jump Js_out (Arg.var p.fst, ()))
-                    (Expr.let_ {
-                        sig := [i64, i64], code := OpCode.cmp CmpOp.ule i64,
-                        args := (Arg.var nq.fst, Arg.var p.fst, ()) } fun p_37 =>
-                      Expr.jnz (Arg.var p_37.fst) (Expr.jump Js_out (Arg.var p.fst, ()))
-                        (Expr.let_ {
-                            sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64,
-                            args := (Arg.var nq.fst, Arg.var fp, ()) } fun p_38 =>
-                          Expr.jnz (Arg.var p_38.fst) (Expr.jump Js_out (Arg.var p.fst, ()))
-                            (Expr.jump Js_2.fst (Arg.var nq.fst, ())))))))
-        (Expr.jump Js_out (Arg.var p.fst, ()))) Blocks.nil)
-    (fun Js => Expr.jump Js.fst (Arg.imm 0, ()))
-
-private theorem red_fast_fwd_hop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp fp : BitVec 64} {h0 h2 : FullHdr} {ext2 : List (BitVec 64)} {vs0 vs3 : ArrVals}
-    {R : Mem 64 → Prop} {m3 : Mem 64} {Js_out : Cont [i64]} {Q : Post [i64]} {X : XPost}
-    (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
-    (hst3 : RedSt F0 F_cur hp h0 vs0 R h2 ext2 vs3 m3)
-    (hfp_pos : 0 < fp.toNat) (hfp_lt : fp.toNat < h2.arena_len.toNat)
-    (hOut : ∀ q, RedPosOk h2 vs3 q → Js_out (q, ()) m3) :
-    wp Γ Q X (redFastFwdHopExpr hp h2.arena fp Js_out) m3 := by
-  unfold redFastFwdHopExpr
-  have hm_ext := reduceMem_extract_arena_red hst3.mem
-  have har_cap := hst3.invW.lengths.arena_cap_lt
-  unfold dimacsBound at har_cap
-  have hal2 := hst3.invW.lengths.arena_len_le
-  have haar2 := hst3.invW.lengths.arena_len_arr
-  refine wp_while_state_pure (fun q : BitVec 64 => (q, ()))
-    (fun q => fp.toNat - q.toNat)
-    (fun q => q.toNat ≤ fp.toNat ∧ q.toNat ∈ arenaClauseRefs h2 vs3.arena) ?_ ?_
-  · intro _ hLq
-    exact hLq 0#64 ⟨Nat.zero_le _, arenaClauseRefs_zero_mem hst3.invW.core.arena (by omega)⟩
-  · intro _ q ⟨hq_le, hq_in⟩ hLq
-    rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · ftactic => exact ⟨by omega, Or.inr hq_in⟩
-      · ftactic =>
-          have hq_lt : q.toNat < fp.toNat := by bv_omega
-          have hq_wf := hst3.invW.core.arena.refs_wf q.toNat hq_in
-          have hq_tr : (q.setWidth 32).toNat = q.toNat := by
-            rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (by omega)
-          have hnb := arenaNextOff_bounds (ar := vs3.arena) (alen := h2.arena_len.toNat)
-            (cref := q.toNat) hq_wf.1
-          have hnxt := arenaClauseRefs_next_mem hst3.invW.core.arena hq_in
-          let nq32 := BitVec.ofNat 32 (arenaNextOff vs3.arena h2.arena_len.toNat
-            (q.setWidth 32).toNat)
-          have hnq_eq : (nq32.setWidth 64).toNat =
-              arenaNextOff vs3.arena h2.arena_len.toNat q.toNat := by
-            dsimp only [nq32]
-            rw [hq_tr, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          refine wp_call_of_spec _ _ ?_
-          dsimp only [LeanQbe.T.vals, Arg.val]
-          apply hNext
-          refine ⟨h2, vs3.arena,
-            array (t := i32) h2.red_refs vs3.red_refs ⋆
-              (array64 (hp - 2304#64) ext2 ⋆
-                ArrSet h2 (reduceArrays.filter (· ∉ [.arena, .red_refs])) vs3 ⋆ R),
-            arenaOk_of_purge hst3.invW.lengths.toReducePurgeLengthsOk,
-            by framecalc, ?_⟩
-          dsimp only [Arg.val]
-          have hq_mod : q.toNat % 2 ^ 32 = q.toNat := Nat.mod_eq_of_lt (by omega)
-          have hnb_mod : arenaNextOff vs3.arena h2.arena_len.toNat (q.toNat % 2 ^ 32) ≤
-              h2.arena_len.toNat := by rw [hq_mod]; exact hnb.2
-          sym =>
-            fsteps_nogrp
-            · ftactic => exact ⟨by omega, Or.inr hq_in⟩
-            · ftactic => exact ⟨by omega, Or.inr hq_in⟩
-            · ftactic => exact ⟨by omega, Or.inr hq_in⟩
-            · ftactic =>
-                rw [hnq_eq]
-                have hnq_le :
-                    arenaNextOff vs3.arena h2.arena_len.toNat (q.toNat % 2 ^ 32) ≤
-                      fp.toNat := by bv_omega
-                rw [hq_mod] at hnq_le
-                change fp.toNat - arenaNextOff vs3.arena h2.arena_len.toNat q.toNat <
-                  fp.toNat - q.toNat
-                have := hnb.1; omega
-            · ftactic =>
-                rw [hnq_eq]
-                have hnq_le :
-                    arenaNextOff vs3.arena h2.arena_len.toNat (q.toNat % 2 ^ 32) ≤
-                      fp.toNat := by bv_omega
-                rw [hq_mod] at hnq_le
-                exact ⟨hnq_le, hnxt.resolve_left (by omega)⟩
-      · ftactic => exact ⟨by omega, Or.inr hq_in⟩
-
-/-! ## Helper 2: Collect-Loop Body (`if (PH_RED && !PH_GARB) ...`) -/
+/-! ## Helper 1: Collect-Loop Body (`if (PH_RED && !PH_GARB) ...`) -/
 
 private def redCollectJrExpr (hp pArena pRedRefs rc pos : BitVec 64) (next32 ld_6 : BitVec 32)
     (tier1 tier2 : BitVec 64) (Js_lp : Cont [i64, i64]) : Expr Val Cont [i64] :=
@@ -497,9 +357,9 @@ private theorem red_collect_jr_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List 
       · ftactic => exact hJn ⟨rc, vsC⟩ mC ⟨hrc_le, hstC, hrmC, hrrC, hrefsC⟩
       · ftactic => exact hJn ⟨rc, vsC⟩ mC ⟨hrc_le, hstC, hrmC, hrrC, hrefsC⟩
 
-/-! ## Helper 3: `p_init` & `do_compact` Pre-Loop Phase Helpers -/
+/-! ## Helper 2: `p_init` & `do_compact` Pre-Loop Phase Helpers -/
 
-private def redInitPExpr (hp pArena alen : BitVec 64)
+private def redInitPExpr (hp alen : BitVec 64)
     (do_compact : Bool) (Js : Cont [i64]) : Expr Val Cont [i64] :=
   Expr.jnz (Arg.var do_compact) (Expr.jump Js (Arg.imm 0, ()))
     (Expr.let_ {
@@ -515,28 +375,20 @@ private def redInitPExpr (hp pArena alen : BitVec 64)
         (Expr.group (fun _Js_2 => Blocks.cons (fun (p : Tup Val [i64]) =>
             Expr.jump Js1.fst (Arg.var p.fst, ())) Blocks.nil) fun Js2 =>
           Expr.let_ {
-              sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64,
-              args := (Arg.var ld_6, Arg.imm 0, ()) } fun p_22 =>
+              sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64,
+              args := (Arg.var ld_6, Arg.var alen, ()) } fun p_22 =>
           Expr.jnz (Arg.var p_22.fst)
-            (Expr.let_ {
-                sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64,
-                args := (Arg.var ld_6, Arg.var alen, ()) } fun p_23 =>
-              Expr.jnz (Arg.var p_23.fst)
-                (Expr.group (fun _Js_2 => Blocks.cons (fun (p : Tup Val [i64]) =>
-                    Expr.jump Js2.fst (Arg.var p.fst, ())) Blocks.nil) fun Js3 =>
-                  redFastFwdHopExpr hp pArena ld_6 Js3.fst)
-                (Expr.jump Js2.fst (Arg.imm 0, ())))
+            (Expr.jump Js2.fst (Arg.var ld_6, ()))
             (Expr.jump Js2.fst (Arg.imm 0, ()))))
 
 private theorem red_init_p_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h2 : FullHdr} {ext2 : List (BitVec 64)} {vs0 vs3 : ArrVals}
     {R' : Mem 64 → Prop} {m3 : Mem 64} {do_compact : Bool} {Js : Cont [i64]}
     {Q : Post [i64]} {X : XPost}
-    (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
     (hst3 : RedSt F0 F_cur hp h0 vs0 R' h2 ext2 vs3 m3)
     (hzero_ok : RedPosOk h2 vs3 0#64)
     (hJp : ∀ p_init, RedPosOk h2 vs3 p_init → Js (p_init, ()) m3) :
-    wp Γ Q X (redInitPExpr hp h2.arena h2.arena_len do_compact Js) m3 := by
+    wp Γ Q X (redInitPExpr hp h2.arena_len do_compact Js) m3 := by
   unfold redInitPExpr
   have hm3' := hst3.mem
   sym =>
@@ -552,24 +404,18 @@ private theorem red_init_p_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)
             fsteps_nogrp
             · ftactic => exact ⟨Nat.le_refl _, Or.inl rfl⟩
             · ftactic =>
+                have hfp_ne : h2.first_reducible ≠ 4294967295#64 := by assumption
                 refine wp_join_state_pure (fun p : BitVec 64 => (p, ()))
                   (RedPosOk h2 vs3) ?_ ?_
                 · intro _ p2 hp2
                   rw [Blocks.get_here]; exact hJp1 p2 hp2
-                · intro _ hJp2
+                · intro _ _
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hfp_pos : 0 < h2.first_reducible.toNat := by bv_omega
-                        have hfp_lt : h2.first_reducible.toNat < h2.arena_len.toNat := by
-                          bv_omega
-                        refine wp_join_state_pure (fun q : BitVec 64 => (q, ()))
-                          (RedPosOk h2 vs3) ?_ ?_
-                        · intro _ qE hqE
-                          rw [Blocks.get_here]; exact hJp2 qE hqE
-                        · intro _ hJq
-                          exact red_fast_fwd_hop_wp hNext hst3 hfp_pos hfp_lt hJq
-                    · ftactic => exact hzero_ok
+                        have hfp_lt : h2.first_reducible.toNat < h2.arena_len.toNat := by bv_omega
+                        exact ⟨Nat.le_of_lt hfp_lt,
+                          Or.inr (hst3.invW.first_red_ok.resolve_left hfp_ne)⟩
                     · ftactic => exact hzero_ok
 
 private def redCheckCompactExpr {rs : List Ty} (hp : BitVec 64) (force : Bool)
@@ -666,7 +512,7 @@ public theorem kissat_reduce_wp (Γ : Env)
               (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
               (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
               (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by
-                unfold RedWorkMem; rw [← ArrSet.congr_hdr hcfg_rl]; framecalc)
+                unfold RedWorkMem; rw [← ArrSet.congr_hdr hcfg_rl]; framecalc) (by cases h0; rfl)
           refine wp_join_state1 (fun st => st.1) (RedUnfJoinInv F0 F_cur hp h0 vs0 R') ?_ ?_
           · rintro _ ⟨r_u, h1, ext1, vs1⟩ m1 ⟨hst1, hr1, huns1, _huf1, hoom1⟩
             rw [Blocks.get_here]
@@ -729,8 +575,9 @@ public theorem kissat_reduce_wp (Γ : Env)
                               · intro _ mF hmF; rcases hmF with rfl
                                 rw [Blocks.get_here]
                                 refine wp_join_state_pure (fun x : BitVec 64 => (x, ()))
-                                  (fun _ => True) ?_ ?_
-                                · intro _ fr_v _
+                                  (fun x =>
+                                    FirstReducibleOk (h2.set_first_reducible x) vs3.arena) ?_ ?_
+                                · intro _ fr_v hfrok_v
                                   rw [Blocks.get_here]
                                   have hm3' := hst3.mem
                                   sym =>
@@ -740,12 +587,7 @@ public theorem kissat_reduce_wp (Γ : Env)
                                       let hF := h2.set_first_reducible fr_v
                                       have hcfgF : h2.CfgEq hF := by cases h2; rfl
                                       have hstF : RedSt F0 F_cur hp h0 vs0 R' hF ext2 vs3 mF' :=
-                                        redSt_with_hdr hst3 hcfgF (by cases h2; rfl)
-                                          (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
-                                          (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
-                                          (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
-                                          (by cases h2; rfl) (by
-                                              cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
+                                        redSt_set_first_reducible hst3 fr_v hfrok_v
                                           (by unfold RedWorkMem
                                               rw [← ArrSet.congr_hdr hcfgF]; framecalc)
                                       have hrmF : ReasonsMarked hF vs3 := by
@@ -886,8 +728,24 @@ public theorem kissat_reduce_wp (Γ : Env)
                                 · intro _ _
                                   sym =>
                                     fsteps_nogrp
-                                    · ftactic => trivial
-                                    · ftactic => trivial
+                                    · ftactic =>
+                                        have hpL_lt : pL.toNat < h2.arena_len.toNat := by bv_omega
+                                        have hfr_set :
+                                            (h2.set_first_reducible pL).first_reducible = pL := by
+                                          cases h2; rfl
+                                        have hal_set :
+                                            (h2.set_first_reducible pL).arena_len =
+                                              h2.arena_len := by
+                                          cases h2; rfl
+                                        unfold FirstReducibleOk arenaClauseRefs
+                                        rw [hfr_set, hal_set]
+                                        exact Or.inr (hpL_mem.resolve_left (by omega))
+                                    · ftactic =>
+                                        have hfr_set :
+                                            (h2.set_first_reducible
+                                              0xFFFFFFFF#64).first_reducible =
+                                              0xFFFFFFFF#64 := by cases h2; rfl
+                                        exact Or.inl hfr_set
                               · intro _ _
                                 have hm3_ext := reduceMem_extract_arena_red hst3.mem
                                 sym =>
@@ -934,7 +792,7 @@ public theorem kissat_reduce_wp (Γ : Env)
                                   · ftactic => rfl
                                   · ftactic => rfl
                           · intro _ hJp
-                            exact red_init_p_wp hNext hst3 hzero_ok hJp
+                            exact red_init_p_wp hst3 hzero_ok hJp
                     · intro _ hJdc
                       exact red_check_compact_wp hCmpNeed hst1 hJdc
                 · ftactic =>

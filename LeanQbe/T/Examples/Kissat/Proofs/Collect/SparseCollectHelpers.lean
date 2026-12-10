@@ -744,7 +744,8 @@ public theorem post_unsat_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
       vsM.level = vs0.level ∧ vsM.trail = vs0.trail ∧ vsM.trail_pos = vs0.trail_pos ∧
       hM.trail_end = h0.trail_end ∧ hM.unflushed = h0.unflushed)
     (hr_cases : r = 2#64 ∨ r = 3#64)
-    (hr2 : r = 2#64 → hM.cur_level = 0#64 ∧ F0.Unsat) (hr3 : r = 3#64 → hM.oom ≠ 0#64) :
+    (hr2 : r = 2#64 → hM.cur_level = 0#64 ∧ F0.Unsat) (hr3 : r = 3#64 → hM.oom ≠ 0#64)
+    (hfr_ok : FirstReducibleOk dst.toNat fred' vsM.arena) :
     let h' := sparseCollectOutHdr hM dst (BitVec.ofNat 64 pre_garb) fred' ni nr hM.wlen
       hM.wusable hM.oom
     let vs' := vsM.set .last_learned llL
@@ -753,6 +754,7 @@ public theorem post_unsat_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (∀ a, a ∉ sparseCollectArrs → vs' a = vs0 a) ∧
     (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) ∧
     LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned ∧
+    FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena ∧
     CoreWitnessInv F0 F_cur h' vs' ∧ DenseWatchLargeOk h' vs' ∧
     ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
     h'.arena_garbage.toNat ≤ h'.arena_len.toNat ∧
@@ -815,7 +817,13 @@ public theorem post_unsat_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
       hrelM.cf.extend_len, hrelM.cf.delayed_len, hrelM.cf.d_cur, hrelM.cf.d_val⟩
   refine ⟨hscf',
     hb', hlen', fun a ha => ?_, by rcases hr_cases with rfl | rfl <;> decide,
-    hll_wf, hw', hdwl', by change ArenaVarsNodup dst.toNat vsM.arena; exact hndM,
+    hll_wf,
+    by
+      have hal' : h'.arena_len = dst := by cases hM; rfl
+      have hfr' : h'.first_reducible = fred' := by cases hM; rfl
+      change FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
+      rw [hal', hfr', hvs'_ar]; exact hfr_ok,
+    hw', hdwl', by change ArenaVarsNodup dst.toNat vsM.arena; exact hndM,
     by change (BitVec.ofNat 64 pre_garb).toNat ≤ dst.toNat; rwa [hpg_tn],
     fun huf h0c => by change BitVec.ofNat 64 pre_garb = 0#64; rw [hpg_0 huf h0c],
     hrelM.cl_le,
@@ -877,7 +885,8 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hwokW : ∀ l < 2 * hM.cur_vars.toNat,
       Arena.arenaWatchLargePairsOk (arenaClauseRefs arW dst.toNat) arW oomW hM.cur_vars.toNat l
         (Arena.arenaWatchLargePairs wstkW (watchOff wvecW l) (watchSize wvecW l)))
-    (hok_f : ok = false → oomW = 1#64) (hok_t : ok = true → oomW = 0#64) :
+    (hok_f : ok = false → oomW = 1#64) (hok_t : ok = true → oomW = 0#64)
+    (hfr_ok : FirstReducibleOk dst.toNat fred' vsM.arena) :
     let r := if ok then (if new_unit then 1#64 else 0#64) else 3#64
     let h' := sparseCollectOutHdr hM dst (BitVec.ofNat 64 pre_garb) fred' ni nr wlenW wuW oomW
     let vs' := ((((vsM.set .last_learned llL).set .arena arW).set .watch_vec wvecW).set
@@ -887,6 +896,7 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (∀ a, a ∉ sparseCollectArrs → vs' a = vs0 a) ∧
     (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) ∧
     LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned ∧
+    FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena ∧
     CoreWitnessInv F0 F_cur h' vs' ∧ DenseWatchLargeOk h' vs' ∧
     ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
     h'.arena_garbage.toNat ≤ h'.arena_len.toNat ∧
@@ -969,7 +979,14 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hbase_tp := ArrVals.get_set_ne vsM (a := .last_learned) (b := .trail_pos) (by decide) llL
   have hdwl' : DenseWatchLargeOk h' vs' := fun _ => hwokW
   refine ⟨sparseCollectHdrFrame_of_sweep hrelM.cf, hb', hlen', fun a ha => ?_,
-    by cases ok <;> cases new_unit <;> decide, hll_wf, hw', hdwl',
+    by cases ok <;> cases new_unit <;> decide, hll_wf,
+    by
+      have hal' : h'.arena_len = dst := by cases hM; rfl
+      have hfr' : h'.first_reducible = fred' := by cases hM; rfl
+      change FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
+      rw [hal', hfr', hvs'_ar]
+      exact hfr_ok.imp id (fun hm => hpermW.1 ▸ hm),
+    hw', hdwl',
     by rw [hvs'_ar]; exact arenaVarsNodup_of_perm_hdr hpermW hndM,
     by change (BitVec.ofNat 64 pre_garb).toNat ≤ dst.toNat; rwa [hpg_tn],
     fun huf h0c => by change BitVec.ofNat 64 pre_garb = 0#64; rw [hpg_0 huf h0c],

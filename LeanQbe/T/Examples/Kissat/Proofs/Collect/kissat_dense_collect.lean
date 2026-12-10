@@ -364,6 +364,7 @@ private theorem dc_finish {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHd
     (hcmp : DenseCompPrefix
       (Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena)
       F_cur h.cur_vars.toNat dst ar)
+    (hfr_ok : FirstReducibleOk dst (BitVec.ofNat 64 fred) ar)
     (hdone : ∀ i < 16, llL[i]? = some 0xFFFFFFFF#32)
     (hmL : DenseMem hp h (BitVec.ofNat 64 dst) 0#64 (BitVec.ofNat 64 fred)
       (BitVec.ofNat 64 ni) (BitVec.ofNat 64 nr) ar llL R mL)
@@ -374,6 +375,7 @@ private theorem dc_finish {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHd
       alen'.toNat ≤ h.arena_cap.toNat → ArrLensOk h' collectDenseArrs vs' →
       ArenaClausesInv F_cur h.cur_vars.toNat alen'.toNat ar' →
       ArenaVarsNodup alen'.toNat ar' → LastLearnedWf alen'.toNat ar' ll' →
+      FirstReducibleOk alen'.toNat fred' ar' →
       (Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena →
         Arena.arenaLargeSrchOk (arenaClauseRefs ar' alen'.toNat) ar') →
       (∀ r ∈ arenaClauseRefs ar' alen'.toNat,
@@ -413,6 +415,7 @@ private theorem dc_finish {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHd
     (by rw [hal']; exact hdst_le) hlen'
     (by rw [hal']; exact hcmp.arena) (by rw [hal']; exact hcmp.nodup)
     (dc_lastLearnedWf_of_all_sentinel hdone)
+    (by rw [hal']; exact hfr_ok)
     (fun hP => by rw [hal']; exact hcmp.srch hP)
     (by rw [hal']; exact hcmp.no_shrk_garb) hmL'
 
@@ -445,12 +448,13 @@ public theorem kissat_dense_collect_wp (Γ : Env)
           BitVec.ofNat 64 st.2.2.2.2.1, ()))
         (fun (_src, dst, fred, ni, nr, ar) mE =>
           dst ≤ h.arena_cap.toNat ∧ ar.length = h.arena_cap.toNat ∧
-          fred < 2 ^ 64 ∧ ni < 2 ^ 64 ∧ nr < 2 ^ 64 ∧
+          fred < 2 ^ 64 ∧ FirstReducibleOk dst (BitVec.ofNat 64 fred) ar ∧
+          ni < 2 ^ 64 ∧ nr < 2 ^ 64 ∧
           DenseCompPrefix P0 F_cur h.cur_vars.toNat dst ar ∧
           (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
             array (t := i32) h.last_learned vs.last_learned ⋆ R) mE) ?_ ?_
       · intro _ ⟨_src, dst, fred, ni, nr, ar⟩ mE
-          ⟨hdst_le, har_len, hfr_b, hni_b, hnr_b, hcmp, hmE⟩
+          ⟨hdst_le, har_len, _hfr_b, hfr_ok, _hni_b, _hnr_b, hcmp, hmE⟩
         dsimp only; rw [Blocks.get_here]; dsimp only
         sym =>
           fsteps_nogrp
@@ -491,7 +495,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                     sym =>
                       fsteps
                       ftactic =>
-                        exact dc_finish hac_b hdst_le har_len hllL_len hcmp hdone hmL hQ
+                        exact dc_finish hac_b hdst_le har_len hllL_len hcmp hfr_ok hdone hmL hQ
       · intro Jexit hJexit
         refine wp_while_state (ts := [i64, i64, i64, i64, i64])
           (α := Nat × Nat × Nat × Nat × Nat × List (BitVec 32))
@@ -504,7 +508,8 @@ public theorem kissat_dense_collect_wp (Γ : Env)
             (src = h.arena_len.toNat ∨ src ∈ arenaClauseRefs vs.arena h.arena_len.toNat) ∧
             ar.length = h.arena_cap.toNat ∧
             (∀ i, src ≤ i → i < h.arena_len.toNat → ar[i]? = vs.arena[i]?) ∧
-            fred < 2 ^ 64 ∧ ni ≤ src ∧ nr ≤ src ∧
+            fred < 2 ^ 64 ∧ FirstReducibleOk dst (BitVec.ofNat 64 fred) ar ∧
+            ni ≤ src ∧ nr ≤ src ∧
             DenseCompPrefix P0 F_cur h.cur_vars.toNat dst ar ∧
             (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
               array (t := i32) h.last_learned vs.last_learned ⋆ R) mL) ?_ ?_
@@ -514,12 +519,12 @@ public theorem kissat_dense_collect_wp (Γ : Env)
             ftactic =>
               refine hJ0 (0, 0, 0xFFFFFFFF, 0, 0, vs.arena) m0
                 ⟨Nat.zero_le _, Nat.zero_le _, ?_, har0_len, fun _ _ _ => rfl, by decide,
-                  Nat.zero_le _, Nat.zero_le _, denseCompPrefix_zero, hm0_d⟩
+                  Or.inl rfl, Nat.zero_le _, Nat.zero_le _, denseCompPrefix_zero, hm0_d⟩
               rcases ha0.len_ok with h0 | h3
               · exact Or.inl h0.symm
               · exact Or.inr (arenaClauseRefs_zero_mem ha0 (by omega))
         · intro J0 ⟨src, dst, fred, ni, nr, ar⟩ mL
-            ⟨hsrc_le, hds, hsrc_pos, har_len, hsuf, hfr_b, hni_b, hnr_b, hcmp, hmL⟩ ih
+            ⟨hsrc_le, hds, hsrc_pos, har_len, hsuf, hfr_b, hfr_ok, hni_b, hnr_b, hcmp, hmL⟩ ih
           dsimp only; rw [Blocks.get_here]; dsimp only
           sym =>
             fsteps_nogrp
@@ -590,7 +595,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                         refine ih (nsrc, dst, fred, ni, nr, ar) mL hnsrc_dec
                           ⟨hwf0.2.2.2.1, hle_nsrc, hnext_pos, har_len,
                             fun i hi1 hi2 => hsuf i (by omega) hi2,
-                            hfr_b, by omega, by omega, hcmp, hmL⟩
+                            hfr_b, hfr_ok, by omega, by omega, hcmp, hmL⟩
                     · ftactic =>
                         exfalso
                         have hsz2 : (ar[src + 2]'har_src2).toNat ≤ 1 := by bv_omega
@@ -650,15 +655,26 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                                 denseCompPrefix_copy_step ha0 hnd0 hsrc_mem hgarb0 id hcmp
                                   (hsz_eq_nat ▸ hsz3) hsz_vs hds hal har_len har1_len har0_len
                                   hpre1 h01 h11 hbits.1 hng_nh h21 rfl hlits1
+                              have hrefs1 : arenaClauseRefs ar1 (dst + 3 + sz) =
+                                  arenaClauseRefs ar dst ++ [dst] :=
+                                dc_arenaClauseRefs_append hcmp.arena (hsz_eq_nat ▸ hsz3) hpre1
+                                  (by rw [h01, Option.getD_some]; exact hbits.1)
+                                  (by rw [h21, Option.getD_some])
+                              have hfr_keep : FirstReducibleOk (dst + 3 + sz)
+                                  (BitVec.ofNat 64 fred) ar1 :=
+                                hfr_ok.imp id (fun hm => by
+                                  rw [hrefs1]; exact List.mem_append_left _ hm)
                               refine wp_join_state (ts := [i64, i64, i64])
                                 (α := Nat × Nat × Nat)
                                 (fun st => (BitVec.ofNat 64 st.1, BitVec.ofNat 64 st.2.1,
                                   BitVec.ofNat 64 st.2.2, ()))
                                 (fun (fred', ni', nr') m2 =>
-                                  fred' < 2 ^ 64 ∧ ni' ≤ nsrc ∧ nr' ≤ nsrc ∧
+                                  fred' < 2 ^ 64 ∧
+                                  FirstReducibleOk (dst + 3 + sz) (BitVec.ofNat 64 fred') ar1 ∧
+                                  ni' ≤ nsrc ∧ nr' ≤ nsrc ∧
                                   (Eq (h.At hp) ⋆ array (t := i32) h.arena ar1 ⋆
                                     array (t := i32) h.last_learned vs.last_learned ⋆ R) m2) ?_ ?_
-                              · intro _ ⟨fred', ni', nr'⟩ m2 ⟨hfr', hni', hnr', hm2⟩
+                              · intro _ ⟨fred', ni', nr'⟩ m2 ⟨hfr', hfr_ok', hni', hnr', hm2⟩
                                 dsimp only; rw [Blocks.get_here]; dsimp only
                                 sym =>
                                   fsteps
@@ -672,15 +688,19 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                                       hnsrc_dec
                                       ⟨hwf0.2.2.2.1, by omega, hnext_pos, har1_len, fun i hi1 hi2 =>
                                         (hout1 i (by omega) hi2).trans (hsuf i (by omega) hi2),
-                                        hfr', hni', hnr', hcmp1, hm2⟩
+                                        hfr', hfr_ok', hni', hnr', hcmp1, hm2⟩
                               · intro Jr hJr
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
                                       refine wp_join_state (ts := [i64]) (α := Nat)
                                         (fun s => (BitVec.ofNat 64 s, ()))
-                                        (fun fred' m2 => fred' < 2 ^ 64 ∧ m2 = m1) ?_ ?_
-                                      · intro _ fred' m2 ⟨hfr', hm2_eq⟩
+                                        (fun fred' m2 =>
+                                          fred' < 2 ^ 64 ∧
+                                          FirstReducibleOk (dst + 3 + sz)
+                                            (BitVec.ofNat 64 fred') ar1 ∧
+                                          m2 = m1) ?_ ?_
+                                      · intro _ fred' m2 ⟨hfr', hfr_ok', hm2_eq⟩
                                         subst m2
                                         dsimp only; rw [Blocks.get_here]; dsimp only
                                         sym =>
@@ -690,18 +710,23 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                                                 BitVec.ofNat 64 (nr + 1) from
                                               (BitVec.ofNat_add _ _).symm]
                                             exact hJr (fred', ni, nr + 1) m1
-                                              ⟨hfr', by omega, by omega, hm1⟩
+                                              ⟨hfr', hfr_ok', by omega, by omega, hm1⟩
                                       · intro Jfr hJfr
                                         sym =>
                                           fsteps_nogrp
-                                          · ftactic => exact ⟨by omega, rfl⟩
-                                          · ftactic => exact ⟨hfr_b, rfl⟩
+                                          · ftactic =>
+                                              refine ⟨by omega, Or.inr ?_, rfl⟩
+                                              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+                                                hrefs1]
+                                              exact List.mem_append_right _
+                                                (List.mem_singleton_self _)
+                                          · ftactic => exact ⟨hfr_b, hfr_keep, rfl⟩
                                   · ftactic =>
                                       rw [show BitVec.ofNat 64 ni + 1 =
                                           BitVec.ofNat 64 (ni + 1) from
                                         (BitVec.ofNat_add _ _).symm]
                                       exact hJr (fred, ni + 1, nr) m1
-                                        ⟨hfr_b, by omega, by omega, hm1⟩
+                                        ⟨hfr_b, hfr_keep, by omega, by omega, hm1⟩
                             · intro Jcp hJcp
                               sym =>
                                 fsteps_nogrp
@@ -835,4 +860,4 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                 have hsrc_eq : src = h.arena_len.toNat := by omega
                 subst hsrc_eq
                 exact hJexit (h.arena_len.toNat, dst, fred, ni, nr, ar) mL
-                  ⟨by omega, har_len, hfr_b, by omega, by omega, hcmp, hmL⟩
+                  ⟨by omega, har_len, hfr_b, hfr_ok, by omega, by omega, hcmp, hmL⟩

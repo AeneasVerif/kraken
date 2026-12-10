@@ -61,6 +61,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
         h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         h'.tmp_len = h.tmp_len →
         h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len →

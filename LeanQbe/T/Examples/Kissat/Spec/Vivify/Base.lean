@@ -214,6 +214,7 @@ structure VivMetaPres (h h' : FullHdr) : Prop where
   cfg : h.CfgEq h'
   cur_vars : h'.cur_vars = h.cur_vars
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   probing : h'.probing = h.probing
   fuel : h'.fuel = h.fuel
   dense_mode : h'.dense_mode = h.dense_mode
@@ -230,11 +231,12 @@ structure VivMetaPres (h h' : FullHdr) : Prop where
 namespace VivMetaPres
 
 theorem refl (h : FullHdr) : VivMetaPres h h :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr} (h₁₂ : VivMetaPres h₁ h₂) (h₂₃ : VivMetaPres h₂ h₃) :
     VivMetaPres h₁ h₃ :=
   ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible,
    h₂₃.probing.trans h₁₂.probing, h₂₃.fuel.trans h₁₂.fuel, h₂₃.dense_mode.trans h₁₂.dense_mode,
    h₂₃.wlen.trans h₁₂.wlen, h₂₃.inconsistent.trans h₁₂.inconsistent, h₂₃.oom.trans h₁₂.oom,
    h₂₃.tmp_len.trans h₁₂.tmp_len, h₂₃.min_clr_len.trans h₁₂.min_clr_len,

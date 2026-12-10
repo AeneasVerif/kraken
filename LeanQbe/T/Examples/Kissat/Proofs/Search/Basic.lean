@@ -54,6 +54,7 @@ public structure SearchCoreView where
   cfg : FullHdrCfg
   cur_vars : BitVec 64
   arena_len : BitVec 64
+  first_reducible : BitVec 64
   wlen : BitVec 64
   trail_end : BitVec 64
   propagated : BitVec 64
@@ -67,8 +68,8 @@ public structure SearchCoreView where
 
 /-- Reducible projection `FullHdr → SearchCoreView`. -/
 @[expose, reducible] public def searchView (h : FullHdr) : SearchCoreView :=
-  ⟨h.cfg, h.cur_vars, h.arena_len, h.wlen, h.trail_end, h.propagated, h.cur_level,
-   h.tmp_len, h.min_clr_len, h.extend_len, h.dense_mode, h.inconsistent, h.oom⟩
+  ⟨h.cfg, h.cur_vars, h.arena_len, h.first_reducible, h.wlen, h.trail_end, h.propagated,
+   h.cur_level, h.tmp_len, h.min_clr_len, h.extend_len, h.dense_mode, h.inconsistent, h.oom⟩
 
 public theorem searchHdrBounds_of_view {h h' : FullHdr}
     (hv : searchView h' = searchView h) (hb : SearchHdrBounds h) :
@@ -85,6 +86,7 @@ public theorem searchHdrBounds_of_view {h h' : FullHdr}
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg (fun v => v.cfg.scratch_cap) hv
   have hcv : h'.cur_vars = h.cur_vars := congrArg SearchCoreView.cur_vars hv
   have hal : h'.arena_len = h.arena_len := congrArg SearchCoreView.arena_len hv
+  have hfr : h'.first_reducible = h.first_reducible := congrArg SearchCoreView.first_reducible hv
   have hwl : h'.wlen = h.wlen := congrArg SearchCoreView.wlen hv
   have hte : h'.trail_end = h.trail_end := congrArg SearchCoreView.trail_end hv
   have hpr : h'.propagated = h.propagated := congrArg SearchCoreView.propagated hv
@@ -124,6 +126,7 @@ public theorem searchSparseInvW_of_view {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hex : h'.extend_cap = h.extend_cap := congrArg (fun v => v.cfg.extend_cap) hv
   have hcv : h'.cur_vars = h.cur_vars := congrArg SearchCoreView.cur_vars hv
   have hal : h'.arena_len = h.arena_len := congrArg SearchCoreView.arena_len hv
+  have hfr : h'.first_reducible = h.first_reducible := congrArg SearchCoreView.first_reducible hv
   have hwl : h'.wlen = h.wlen := congrArg SearchCoreView.wlen hv
   have hte : h'.trail_end = h.trail_end := congrArg SearchCoreView.trail_end hv
   have hcl : h'.cur_level = h.cur_level := congrArg SearchCoreView.cur_level hv
@@ -163,6 +166,7 @@ public theorem searchSparseInvW_of_view {F0 : CNF Nat} {F_cur : List (List Nat)}
         fun l hl => hw.marks_clear.2 l (hmax ▸ hl)⟩
       arena_nodup := hal ▸ hw.arena_nodup
       last_learned := hal ▸ hw.last_learned
+      first_red_ok := hal ▸ hfr ▸ hw.first_red_ok
       extend_len_le := hel ▸ hex ▸ hw.extend_len_le
       dense_zero := hdm ▸ hw.dense_zero
       swp_sched_len_le := hmax ▸ hw.swp_sched_len_le }
@@ -401,6 +405,18 @@ public theorem reduceLastLearned_to_dense {h : FullHdr} {ar ll : List (BitVec 32
   dsimp only at this ⊢
   rwa [← reduce_arenaClauseRefs_eq_dense h ar]
 
+public theorem reduceFirstRedOk_to_dense {h : FullHdr} {ar : List (BitVec 32)}
+    (hfr : Spec.Reduce.FirstReducibleOk h ar) :
+    Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible ar := by
+  unfold Spec.Reduce.FirstReducibleOk Spec.Dense.FirstReducibleOk at *
+  rwa [← reduce_arenaClauseRefs_eq_dense h ar]
+
+public theorem reduceFirstRedOk_of_dense {h : FullHdr} {ar : List (BitVec 32)}
+    (hfr : Spec.Dense.FirstReducibleOk h.arena_len.toNat h.first_reducible ar) :
+    Spec.Reduce.FirstReducibleOk h ar := by
+  unfold Spec.Reduce.FirstReducibleOk Spec.Dense.FirstReducibleOk at *
+  rwa [reduce_arenaClauseRefs_eq_dense h ar]
+
 /-! ## 5. `ArrSet` & `SearchSparseInv` Bridges for `Lucky`, `Compact`, `Reduce`, `Analyze` -/
 
 public theorem preprocessArrs_merge_eq {h : FullHdr} {vs vs' : ArrVals}
@@ -521,6 +537,7 @@ public theorem searchSparseInv_toLucky {F0 : CNF Nat} {hp : BitVec 64} {h : Full
       lengths := arrLensOk_toLucky hb hl hw.extend_len_le
       core := coreWitnessInv_toReduceCore hw.witness hw.watch_ok hw.dense_zero hw.arena_nodup
         hw.last_learned
+      first_red_ok := reduceFirstRedOk_of_dense hw.first_red_ok
       frame_dec_ok := hw.frame_dec_ok
       mark_zero := hw.marks_clear.1
       lit_mark_zero := hw.marks_clear.2 }⟩
@@ -594,6 +611,7 @@ public theorem searchSparseInv_ofLucky {F0 : CNF Nat} {hp : BitVec 64} {h' : Ful
       marks_clear := ⟨hw.mark_zero, hw.lit_mark_zero⟩
       arena_nodup := reduceArenaNodup_to_dense hw.core.arena_nodup
       last_learned := reduceLastLearned_to_dense hw.core.last_learned
+      first_red_ok := reduceFirstRedOk_to_dense hw.first_red_ok
       extend_len_le := hw.lengths.extend_len_le
       dense_zero := hw.core.dense_zero
       swp_sched_len_le := hgu }⟩
@@ -688,6 +706,7 @@ public theorem searchSparseInv_congr_lucky {F0 : CNF Nat} {h : FullHdr} {vs vs' 
       marks_clear := ⟨hmk ▸ hw.marks_clear.1, hlm ▸ hw.marks_clear.2⟩
       arena_nodup := har ▸ hw.arena_nodup
       last_learned := har ▸ hll ▸ hw.last_learned
+      first_red_ok := har ▸ hw.first_red_ok
       extend_len_le := hw.extend_len_le
       dense_zero := hw.dense_zero
       swp_sched_len_le := hgu_eq ▸ hw.swp_sched_len_le }⟩
@@ -700,6 +719,7 @@ public theorem searchSparseInv_of_compact {F0 : CNF Nat} {h h' : FullHdr} {vs vs
     (hwat : DenseWatchLargeOk h' vs')
     (hnd : Spec.Dense.ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hll : Spec.Dense.LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned)
+    (hfrok : Spec.Dense.FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena)
     (hdm : h'.dense_mode = 0#64) (hl0 : h'.cur_level = 0#64)
     (hgu : (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1) :
     SearchSparseInv F0 h' vs' := by
@@ -715,6 +735,7 @@ public theorem searchSparseInv_of_compact {F0 : CNF Nat} {h h' : FullHdr} {vs vs
         fun l hl => by rw [hlm_eq]; exact hmk.2 l (hmax ▸ hl)⟩
       arena_nodup := hnd
       last_learned := hll
+      first_red_ok := hfrok
       extend_len_le := hcb.extend_len_le
       dense_zero := hdm
       swp_sched_len_le := hgu }⟩
@@ -775,6 +796,7 @@ public theorem searchSparseInv_of_reduce {F0 : CNF Nat} {hp : BitVec 64} {h h' :
         fun l hl => by rw [hlm_eq]; exact hmk.2 l (hmax ▸ hl)⟩
       arena_nodup := reduceArenaNodup_to_dense hw.core.arena_nodup
       last_learned := reduceLastLearned_to_dense hw.core.last_learned
+      first_red_ok := reduceFirstRedOk_to_dense hw.first_red_ok
       extend_len_le := hw.lengths.extend_len_le
       dense_zero := hw.core.dense_zero
       swp_sched_len_le := hgu }⟩
@@ -814,7 +836,8 @@ public theorem searchSparseInvW_toReduceInvW {F0 : CNF Nat} {F_cur : List (List 
     lengths := hll.toReduceLengthsOk
     core := coreWitnessInv_toReduceCore hw.witness hw.watch_ok hw.dense_zero hw.arena_nodup
       hw.last_learned
-    frame_dec_ok := hw.frame_dec_ok }
+    frame_dec_ok := hw.frame_dec_ok
+    first_red_ok := reduceFirstRedOk_of_dense hw.first_red_ok }
 
 public theorem searchSparseInvW_toAnalyze {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -832,6 +855,7 @@ public theorem searchSparseInvW_toAnalyze {F0 : CNF Nat} {F_cur : List (List Nat
         shrink_stk_len := hll.shrink_stk_len }
     core := coreWitnessInv_toReduceCore hw.witness hw.watch_ok hw.dense_zero hw.arena_nodup
       hw.last_learned
+    first_red_ok := reduceFirstRedOk_of_dense hw.first_red_ok
     frame_dec_ok := hw.frame_dec_ok
     mrk_zero := hw.marks_clear.1
     lit_mark_zero := hw.marks_clear.2 }
@@ -903,6 +927,7 @@ public theorem searchSparseInv_of_analyze {F0 : CNF Nat} {F_cur : List (List Nat
       marks_clear := ⟨hsp.mrk_zero, hsp.lit_mark_zero⟩
       arena_nodup := reduceArenaNodup_to_dense hsp.core.arena_nodup
       last_learned := reduceLastLearned_to_dense hsp.core.last_learned
+      first_red_ok := reduceFirstRedOk_to_dense hsp.first_red_ok
       extend_len_le := hsp.lengths.extend_len_le
       dense_zero := hsp.core.dense_zero
       swp_sched_len_le := hgu }⟩

@@ -62,6 +62,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
         h'.dense_mode = 0#64 →
         h'.cur_vars = h.cur_vars →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.cur_level.toNat ≤ h.cur_level.toNat →

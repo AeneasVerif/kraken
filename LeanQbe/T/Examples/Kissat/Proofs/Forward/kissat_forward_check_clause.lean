@@ -166,7 +166,8 @@ private theorem cc_flush_merge_ok {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : Li
     coreWitnessInv_congr (h' := h') (vs' := vsm) hw' rfl rfl rfl rfl rfl rfl
       hw'.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hpfr' : DenseFlushFrame h h' vs vsm :=
-    ⟨hpfr.hdr, hpfr.arena_len, hpfr.wlen, hpfr.fuel, hpfr.dense_mode, hpfr.arena_refs⟩
+    ⟨hpfr.hdr, hpfr.arena_len, hpfr.first_reducible, hpfr.wlen, hpfr.fuel, hpfr.dense_mode,
+      hpfr.arena_refs⟩
   have hokm := cc_flush_post hok hpfr' hb' hlenm hwm hnd' hl0' hout
   have hArr : ArrSet h' denseUnitArrs vsm = ArrSet h' denseUnitArrs vs' := ArrSet.congr_vals hin
   exact ⟨hokm, cc_uncarve_sub denseUnitArrs_subset_checkClauseArrs denseUnitArrs_nodup_cc
@@ -2011,7 +2012,7 @@ private theorem cc_nf_ge2_wp (Γ : Env)
       (fun Js => ccScanLoopAst hp h0.arena h0.flags h0.values cref sz0 Js.1)) mc := by
   let h_a := hb1.set_ant_sz (hb1.ant_sz + 1#64)
   have hfr_a : ForwardDenseFrame h0 h_a :=
-    hokc.1.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+    hokc.1.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl,
       hokc.1.cur_level_zero⟩
   have hb_a : DenseHdrBounds h_a := denseHdrBounds_set_ant_sz hokc.2.1 _
   have hlen_a : ArrLensOk h_a checkClauseArrs vsc := fun a ha => by
