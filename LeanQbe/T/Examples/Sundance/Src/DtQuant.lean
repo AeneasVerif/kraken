@@ -1376,30 +1376,74 @@ u32 dtq_run_multitrigger(DtQuantEngine * dq, EmatchEngine * em, const Egraph * e
 }
 
 bool dtq_has_nested_quant(const DagView * d, u32 root_tid, u32 * stk, u32 cap) {
-  if (d == nullptr || root_tid >= d->n_nodes || cap == 0u) { return true; }
-  stk[0u] = root_tid; u32 sp = 1u; u32 guard = 0u;
-  while (sp > 0u && guard <= d->n_nodes * 4u + 16u) {
-    guard = guard + 1u; sp = sp - 1u; u32 u = stk[sp];
-    if (u >= d->n_nodes) { continue; }
+  if (d == nullptr || root_tid >= d->n_nodes || stk == nullptr) { return true; }
+  u32 vis_words = (d->n_nodes + 31u) >> 5u;
+  if (cap <= vis_words) { return true; }
+  for (u32 i = 0u; i < vis_words; i = i + 1u) { stk[i] = 0u; }
+  u32 * dfs = stk + vis_words;
+  u32 dfs_cap = cap - vis_words;
+  stk[root_tid >> 5u] |= (1u << (root_tid & 31u));
+  dfs[0u] = root_tid; u32 sp = 1u; u32 guard = 0u;
+  while (sp > 0u && guard <= d->n_nodes + 16u) {
+    guard = guard + 1u; sp = sp - 1u; u32 u = dfs[sp];
+    if (u >= d->n_nodes) { return true; }
     NodeRec const & nd = d->nodes[u]; u32 op = node_op(nd); u32 ar = node_ar(nd);
-    if (op == OP_FORALL || op == OP_EXISTS) { return true; }
+    if (op == OP_FORALL || op == OP_EXISTS || op == 0x00A2u) { return true; }
     if (ar == AR_INLINE1) {
-      if (sp < cap) { stk[sp] = nd.a0; sp = sp + 1u; }
-    } else if (op == OP_DT_TESTER && ar == AR_INLINE2) {
-      if (sp < cap) { stk[sp] = nd.a1; sp = sp + 1u; }
-    } else if (ar == AR_INLINE2) {
-      if (sp + 1u < cap) { stk[sp] = nd.a0; stk[sp + 1u] = nd.a1; sp = sp + 2u; }
-    } else if (ar == AR_SYM_APP && nd.a1 > 1u && nd.a0 + nd.a1 <= d->n_pool) {
-      for (u32 j = 1u; j < nd.a1 && sp < cap; j = j + 1u) {
-        stk[sp] = d->pool[nd.a0 + j]; sp = sp + 1u;
+      u32 c = nd.a0;
+      if (c >= d->n_nodes) { return true; }
+      if ((stk[c >> 5u] & (1u << (c & 31u))) == 0u) {
+        if (sp >= dfs_cap) { return true; }
+        stk[c >> 5u] |= (1u << (c & 31u));
+        dfs[sp] = c; sp = sp + 1u;
       }
-    } else if (ar == AR_POOLED && nd.a0 + nd.a1 <= d->n_pool) {
-      for (u32 j = 0u; j < nd.a1 && sp < cap; j = j + 1u) {
-        stk[sp] = d->pool[nd.a0 + j]; sp = sp + 1u;
+    } else if (op == OP_DT_TESTER && ar == AR_INLINE2) {
+      u32 c = nd.a1;
+      if (c >= d->n_nodes) { return true; }
+      if ((stk[c >> 5u] & (1u << (c & 31u))) == 0u) {
+        if (sp >= dfs_cap) { return true; }
+        stk[c >> 5u] |= (1u << (c & 31u));
+        dfs[sp] = c; sp = sp + 1u;
+      }
+    } else if (ar == AR_INLINE2) {
+      u32 c0 = nd.a0; u32 c1 = nd.a1;
+      if (c0 >= d->n_nodes || c1 >= d->n_nodes) { return true; }
+      if ((stk[c0 >> 5u] & (1u << (c0 & 31u))) == 0u) {
+        if (sp >= dfs_cap) { return true; }
+        stk[c0 >> 5u] |= (1u << (c0 & 31u));
+        dfs[sp] = c0; sp = sp + 1u;
+      }
+      if ((stk[c1 >> 5u] & (1u << (c1 & 31u))) == 0u) {
+        if (sp >= dfs_cap) { return true; }
+        stk[c1 >> 5u] |= (1u << (c1 & 31u));
+        dfs[sp] = c1; sp = sp + 1u;
+      }
+    } else if (ar == AR_SYM_APP) {
+      if (nd.a1 <= 1u || nd.a0 > d->n_pool || nd.a1 > d->n_pool - nd.a0) { return true; }
+      for (u32 j = 1u; j < nd.a1; j = j + 1u) {
+        u32 c = d->pool[nd.a0 + j];
+        if (c >= d->n_nodes) { return true; }
+        if ((stk[c >> 5u] & (1u << (c & 31u))) == 0u) {
+          if (sp >= dfs_cap) { return true; }
+          stk[c >> 5u] |= (1u << (c & 31u));
+          dfs[sp] = c; sp = sp + 1u;
+        }
+      }
+    } else if (ar == AR_POOLED) {
+      if (nd.a0 > d->n_pool || nd.a1 > d->n_pool - nd.a0) { return true; }
+      u32 lo = (op == 0x00A4u) ? 1u : 0u;
+      for (u32 j = lo; j < nd.a1; j = j + 1u) {
+        u32 c = d->pool[nd.a0 + j];
+        if (c >= d->n_nodes) { return true; }
+        if ((stk[c >> 5u] & (1u << (c & 31u))) == 0u) {
+          if (sp >= dfs_cap) { return true; }
+          stk[c >> 5u] |= (1u << (c & 31u));
+          dfs[sp] = c; sp = sp + 1u;
+        }
       }
     }
   }
-  return false;
+  return sp > 0u;
 }
 
 } // namespace sundance

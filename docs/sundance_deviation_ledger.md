@@ -165,21 +165,22 @@ hard_gates:
   solve_only_vs_emit_anomalies: 0    # instances with so > 100ms and so/se > 2.0x
   chk_qbe_vs_c0_ratio_max: 1.05      # sum(check_ms) / sum(check_c0_ms) <= 1.05 (target <= 1.00)
   total_cert_over_so_max: 1.20       # global total_certified_ms / solve_only_ms <= 1.20 (target ~1.15)
-  upstream_solved_missed_max: 471    # monotonically ratcheted: 511 -> 471 -> 417 -> 393 -> 294 -> 211 -> 144 -> 0
+  upstream_solved_missed_max: 417    # monotonically ratcheted: 511 -> 471 -> 417 -> 393 -> 294 -> 211 -> 144 -> 0
 ```
 
 ### 5B. Per-Deviation Upstream-Parity Tracking Table (`511` Baseline + Policy/Perf Gates)
 
 Every remaining cluster where `sun_qbe_x64` differs from `sundance_upstream` (missed verdict,
 `> 2.0x` `solve_only_ms` anomaly, or intentional fail-closed rejection) is tracked below. The
-`26` upstream-missed buckets sum to **`511 / 511`** (`40` already `CLOSED` at base `d6e7ef20a`,
-`471` `OPEN`):
+upstream-missed buckets sum to **`511 / 511`** (`94` `CLOSED`: `40` at base `d6e7ef20a` + `54`
+`UFDTLIA` in `SUN-FID-1a`; `417` `OPEN`):
 
 | `dev_id` | `category` | `raw_logic` | `count` | `sentinel_ids` | `code_anchor` | `owner_pr` | `status` |
 | :--- | :--- | :--- | ---: | :--- | :--- | :--- | :--- |
 | `SD-001` | `INTENTIONAL_FAILCLOSE` | `QF_UF`, `QF_LIA` | `2` | `local_diag_run_inc_uf_q0`, `local_diag_run_inc_lira_q0` | `Src/Driver.lean:2194-2201`, `Src/LiraSmt2.lean:741-754`, `stage_sundance_static.py:466-471,581-586` (single-shot `q_enc == 0 && n_check_sats > 1` fail-closes to `unknown`; `--query Q` preserves incremental queries) | `SUN-PERF-1` | `PERMANENT_POLICY` |
 | `SD-002` | `PERF_GAP` | `QF_AUFLIA`, `QF_UFLRA` (+11 logics) | `185` | `swap_t3_pp_nf_ai_00010_007`, `swap_t1_pp_sf_ai_00008_004`, `pb_real_40_80_60_86` | `stage_sundance_static.py:511-537`, `run_multilane_bench.py:664-685`, `Src/LiraSmt2.lean:1819-1910`, `Src/LiraSmt2Base.lean:808-945` (`ENG_CDCLT` 4x `cap_t` parity + `ENG_LIRA` `cpcp_mode=2` zero-emission solve-only parity) | `SUN-PERF-1` | `CLOSED` |
-| `SD-003` | `MISSING_THEORY` | `UFDTLIA` | `99` | `20241211-verus/*` (99 Verus benchmarks) | `Src/Driver.lean:2249`, `Src/NopCombine.lean:713-721` (`THEORY_DT` / `ar->n_dt != 0` excluded from `ENG_NOP`) | `SUN-FID-1b` | `OPEN` |
+| `SD-003a` | `MISSING_THEORY` | `UFDTLIA` | `54` | `20241211-verus/*` (`54/99` certified UNSAT, `check_rc=1`, `0` `cert_check_failed`, `0` contradictions; plus `20/20` `dev QF_DT` `10` SAT `DTMD` + `10` UNSAT) | `Src/Driver.lean:2250`, `Src/NopCombineBase.lean`, `Src/NopCombine.lean` (`THEORY_DT` + certified `0x00D0..0x00D8` DT rules, `DTMD` models, VSIDS heap, multi-group E-matching, `nv <= 72`) | `SUN-FID-1a` | `CLOSED` |
+| `SD-003b` | `EMITTER_GAP` | `UFDTLIA` | `45` | `20241211-verus/*` (`45/99` remaining fail-closed `unknown`: `8` `> 64` DT decls `CPC_MAX_DT_DECLS`, `~15` `>= 2^64` bignum `LFK1`, `~22` nested-quant/Skolem) | `Cpc/CheckCore/Src/{Header,ValidateExt,SubCcLfk,Rules}.lean` (fail-closed in `NopCombine` for `0` `cert_check_failed`) | `SUN-FID-1b` / `1d` | `OPEN` |
 | `SD-004` | `EMITTER_GAP` | `QF_UF` | `16` | `QG`/`SEQ`/`Goel` `cert_check_failed` | `Src/CdclT.lean:586-594` (`0x0040` `cnfAndPos` `n_prem=1` fixed in `953101510`) | `SUN-FID-1a` | `CLOSED` |
 | `SD-005` | `MISSING_THEORY` | `QF_UF` | `48` | `2018-Goel-hwbench` (48 fast `<200ms` unk) | `Src/CdclT.lean:511-521`, `Src/CdclTBase.lean:653-676` (non-Bool `OP_ITE`, pooled `OP_DISTINCT` `cpcp_failed=1`, `distinct <= 32` cap) | `SUN-FID-1c` | `OPEN` |
 | `SD-006` | `SOLVER_BUG` | `QF_UF` | `7` | `eq_diamond12`, `SEQ015_size3`, `NEQ023_size4`, `PEQ012_size3` | `Src/CdclT.lean:71-75,218-221`, `Src/CdclTBase.lean:1229-1234,1637-1658` (partial `ext_lits` import & incomplete model diseq check) | `SUN-FID-1c` | `OPEN` |
