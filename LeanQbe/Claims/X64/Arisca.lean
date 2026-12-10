@@ -107,7 +107,7 @@ theorem check_bytes_x64_correct [hh : Host] (k₀ : Nat) (hc : ariscaX64Cert.cod
       s.regs.get64 r) ∧ st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧ (st.data.dmem =⋆
       (bytes aig_ptr aigBytes ⋆ bytes art_ptr artBytes ⋆ region work_ptr work_len.toNat) ⋆ region
       (s.regs.get64 .rsp - BitVec.ofNat 64 (ariscaX64Cert.bound "arisca_check_bytes"))
-      (ariscaX64Cert.bound "arisca_check_bytes" + 8) ⋆ R)) ⟨s, Labels.label "arisca_check_bytes"⟩
+      (ariscaX64Cert.bound "arisca_check_bytes" + 8) ⋆ R)) ⟨s, Labels.label! "arisca_check_bytes"⟩
     := LeanQbe.T.Amd64.Arisca.check_bytes_x64_correct k₀ hc hu aig_ptr aig_len art_ptr art_len
   work_ptr work_len aigBytes artBytes haig hart s ra R hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
 /-- Answer-only arbitrary-`Host` x86-64 soundness corollary of `check_bytes_x64_correct`. -/
@@ -123,7 +123,7 @@ theorem check_bytes_x64_sound [hh : Host] (k₀ : Nat) (hc : ariscaX64Cert.code.
     (ariscaX64Cert.bound "arisca_check_bytes") ⋆ cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ R) :
     Eventually (step1 Host.exe) (fun st => st.pc = ra ∧ (st.data.regs.get64 .rax = 20#64 → ∃ g :
       Aig, parseAig (toNatBytes aigBytes) = some g ∧ ariscaCircuitProp (BitVec.ofNat 32 (wordAt
-      artBytes 2)) g)) ⟨s, Labels.label "arisca_check_bytes"⟩ :=
+      artBytes 2)) g)) ⟨s, Labels.label! "arisca_check_bytes"⟩ :=
   LeanQbe.T.Amd64.Arisca.check_bytes_x64_sound k₀ hc hu aig_ptr aig_len art_ptr art_len work_ptr
     work_len aigBytes artBytes haig hart s ra R hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
 /-- Certificate-opaque unsigned-multiplier corollary (`wordAt artBytes 2 = 0`) + `outs_wf`. -/
@@ -142,7 +142,7 @@ theorem check_bytes_x64_unsigned_mul [hh : Host] (k₀ : Nat) (hc : ariscaX64Cer
     g.outs.getD j 0 / 2 ≤ g.M) ∧ g.I % 2 = 0 ∧ 2 ≤ g.I ∧ 1 ≤ g.outs.length ∧ g.outs.length ≤ 128 ∧
     ∀ ρ : Nat → Bool, BitVec.ofNat g.outs.length (outWord g ρ) = BitVec.ofInt g.outs.length (inWord
     false (g.I / 2) ρ 0) * BitVec.ofInt g.outs.length (inWord false (g.I / 2) ρ (g.I / 2)))) ⟨s,
-    Labels.label "arisca_check_bytes"⟩ :=
+    Labels.label! "arisca_check_bytes"⟩ :=
   arisca_check_bytes_unsigned_mul_abi x64BenchAbi ariscaX64Cert ariscaX64_legalSigAll hh k₀ hc hu
     aig_ptr aig_len art_ptr art_len work_ptr work_len aigBytes artBytes haig hart hspec s ra R
     hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
@@ -162,7 +162,7 @@ theorem check_bytes_x64_signed_mul [hh : Host] (k₀ : Nat) (hc : ariscaX64Cert.
     g.outs.getD j 0 / 2 ≤ g.M) ∧ g.I % 2 = 0 ∧ 2 ≤ g.I ∧ 1 ≤ g.outs.length ∧ g.outs.length ≤ 128 ∧
     ∀ ρ : Nat → Bool, BitVec.ofNat g.outs.length (outWord g ρ) = BitVec.ofInt g.outs.length (inWord
     true (g.I / 2) ρ 0) * BitVec.ofInt g.outs.length (inWord true (g.I / 2) ρ (g.I / 2)))) ⟨s,
-    Labels.label "arisca_check_bytes"⟩ :=
+    Labels.label! "arisca_check_bytes"⟩ :=
   arisca_check_bytes_signed_mul_abi x64BenchAbi ariscaX64Cert ariscaX64_legalSigAll hh k₀ hc hu
     aig_ptr aig_len art_ptr art_len work_ptr work_len aigBytes artBytes haig hart hspec s ra R
     hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem
@@ -174,7 +174,7 @@ theorem x64_nonvacuous :
             region ariscaNvWorkPtr ariscaNvWorkCap.toNat) ⋆
           region (0x0ff8#64 - BitVec.ofNat 64 (ariscaX64Cert.bound "arisca_check_bytes"))
             (ariscaX64Cert.bound "arisca_check_bytes" + 8) ⋆ emp))
-      ⟨ariscaNvState0, Labels.label "arisca_check_bytes"⟩ :=
+      ⟨ariscaNvState0, Labels.label! "arisca_check_bytes"⟩ :=
   arisca_check_bytes_reject_nv_abi x64BenchAbi ariscaX64Cert ariscaX64_legalSigAll
 /-- Concrete initial x86-64 state (`nvMul2Payload` at `0x10000#64` + `800` B SysV stack). -/
 @[expose] noncomputable def ariscaMul2State0 : MachineData :=
@@ -194,7 +194,7 @@ theorem x64_accept_mul2_nonvacuous :
             region nvMul2WorkPtr nvMul2WorkCap.toNat) ⋆
           region (0x0ff8#64 - BitVec.ofNat 64 (ariscaX64Cert.bound "arisca_check_bytes"))
             (ariscaX64Cert.bound "arisca_check_bytes" + 8) ⋆ emp))
-      ⟨ariscaMul2State0, Labels.label "arisca_check_bytes"⟩ := by
+      ⟨ariscaMul2State0, Labels.label! "arisca_check_bytes"⟩ := by
   have hb : ariscaX64Cert.bound "arisca_check_bytes" = 800 := ariscaX64_entry_bound
   have hStack : (x64BenchAbi.entryFrame ariscaMul2State0 0x1234 800 ⋆ emp)
       (x64InitMem 800 0x1234 []) := by

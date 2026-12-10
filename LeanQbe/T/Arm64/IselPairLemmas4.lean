@@ -2253,7 +2253,7 @@ public theorem origProg_labelAddr_eq {hp : PairHost} {k : Nat} {l : Sym}
         exact hf _ hidx' ho
   dsimp only [pairMach, pairStep, armMach, hostLabel]
   letI := hp.base
-  rw [Host.label_eq_addrOf hbase hf_base, ha]
+  rw [Host.label!_eq_addrOf hbase hf_base, ha]
 
 public theorem origProg_label_spec {hp : PairHost} {k : Nat} {l : Sym}
     {s : MachineData} {post : PairState → Prop}

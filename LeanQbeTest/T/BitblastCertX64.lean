@@ -193,7 +193,7 @@ theorem bitblastX64_bv_solve_bytes_unsat_sound [hh : x64Target.mach.Host]
             region (s.regs.get64 .rsp -
               BitVec.ofNat 64 (bitblastX64Cert.bound "bv_solve_bytes"))
               (bitblastX64Cert.bound "bv_solve_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   let Q : LeanQbe.T.Post [i64] := fun (r, ()) m' =>
     (bytes progPtr progBytes ⋆ region workPtr workCap.toNat ⋆ Rm) m' ∧
     (r = 20#64 → ∀ prog : BVLogicalExpr, BVProg.parse progBytes = some prog → prog.Unsat) ∧

@@ -74,7 +74,7 @@ theorem find_x64_correct (k₀ : Nat)
         (st.data.dmem =⋆ uf p n rep ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (compiled.bound "find"))
             (compiled.bound "find" + 8) ⋆ R))
-      ⟨s, Labels.label "find"⟩ :=
+      ⟨s, Labels.label! "find"⟩ :=
   uf_find_abi_correct x64BenchAbi hh compiled ufFns_supportsSource
     k₀ hc hu p x n rep hx s ra R hp hxx hsp hmem
 
@@ -98,7 +98,7 @@ theorem union_x64_correct (k₀ : Nat)
         (st.data.dmem =⋆ uf p n (merge rep x y) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (compiled.bound "union"))
             (compiled.bound "union" + 8) ⋆ R))
-      ⟨s, Labels.label "union"⟩ :=
+      ⟨s, Labels.label! "union"⟩ :=
   uf_unionLike_abi_correct x64BenchAbi hh compiled ufFns_supportsSource k₀ hc hu
     (fn := ⟨"union", [i64, i64, i64], [], union⟩) (by simp [ufModule, ufFns]) rfl rfl rfl
     p x y n rep hx hy s ra R hp hxx hyy hsp hmem
@@ -123,7 +123,7 @@ theorem unionInline_x64_correct (k₀ : Nat)
         (st.data.dmem =⋆ uf p n (merge rep x y) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (compiled.bound "unionInline"))
             (compiled.bound "unionInline" + 8) ⋆ R))
-      ⟨s, Labels.label "unionInline"⟩ :=
+      ⟨s, Labels.label! "unionInline"⟩ :=
   uf_unionLike_abi_correct x64BenchAbi hh compiled ufFns_supportsSource k₀ hc hu
     (fn := ⟨"unionInline", [i64, i64, i64], [], unionInline⟩) (by simp [ufModule, ufFns])
     rfl rfl rfl p x y n rep hx hy s ra R hp hxx hyy hsp hmem
@@ -152,7 +152,7 @@ theorem find_x64_nonvacuous :
         (st.data.dmem =⋆ uf 0x1000#64 4 id ⋆
           region (0x0ff8#64 - BitVec.ofNat 64 (compiled.bound "find"))
             (compiled.bound "find" + 8) ⋆ emp))
-      ⟨findState0, Labels.label "find"⟩ :=
+      ⟨findState0, Labels.label! "find"⟩ :=
   uf_find_abi_nonvacuous x64BenchAbi compiled ufFns_supportsSource
 
 /-- Concrete execution of `union` (calling `find` twice) on `init 4` at `0x1000`. -/
@@ -163,7 +163,7 @@ theorem union_x64_nonvacuous :
           region (0x0ff8#64 - BitVec.ofNat 64 (compiled.bound "union"))
             (compiled.bound "union" + 8) ⋆ emp) ∧
         merge id 1 2 1 = merge id 1 2 2 ∧ merge id 1 2 0 ≠ merge id 1 2 1)
-      ⟨unionState0, Labels.label "union"⟩ :=
+      ⟨unionState0, Labels.label! "union"⟩ :=
   uf_unionLike_abi_nonvacuous x64BenchAbi compiled ufFns_supportsSource
     (fn := ⟨"union", [i64, i64, i64], [], union⟩) (by simp [ufModule, ufFns]) rfl rfl rfl
 
@@ -175,7 +175,7 @@ theorem unionInline_x64_nonvacuous :
           region (0x0ff8#64 - BitVec.ofNat 64 (compiled.bound "unionInline"))
             (compiled.bound "unionInline" + 8) ⋆ emp) ∧
         merge id 1 2 1 = merge id 1 2 2 ∧ merge id 1 2 0 ≠ merge id 1 2 1)
-      ⟨unionInlineState0, Labels.label "unionInline"⟩ :=
+      ⟨unionInlineState0, Labels.label! "unionInline"⟩ :=
   uf_unionLike_abi_nonvacuous x64BenchAbi compiled ufFns_supportsSource
     (fn := ⟨"unionInline", [i64, i64, i64], [], unionInline⟩) (by simp [ufModule, ufFns])
     rfl rfl rfl

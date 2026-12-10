@@ -590,8 +590,8 @@ public theorem maskOutsideHost_labels (h : Host) (k len : Nat) :
 public theorem maskOutsideHost_labelAddr (h : Host) (k len : Nat) (l : Sym) :
     hostLabel (maskOutsideHost h k len) l = hostLabel h l := by
   dsimp only [hostLabel]
-  change (Executable.labels (@Host.exe (maskOutsideHost h k len))).label l =
-    (Executable.labels (@Host.exe h)).label l
+  change (Executable.labels (@Host.exe (maskOutsideHost h k len))).label! l =
+    (Executable.labels (@Host.exe h)).label! l
   rw [maskOutsideHost_labels h k len]
 
 private theorem dropWhile_eq_drop_sub {α : Type} (p : α → Bool) (l : List α) :

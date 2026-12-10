@@ -155,7 +155,7 @@ theorem cecHyb_arm64_sound_of_host {maxBG : Nat}
             region (s.regs.SP.toBitVec -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_sound_of_plan_cert arm64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap
@@ -216,7 +216,7 @@ theorem cecHyb_arm64_accept_sound {maxBG : Nat}
             region (s.regs.SP.toBitVec -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_accept_sound_of_plan_cert arm64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap
@@ -277,7 +277,7 @@ theorem cecHyb_arm64_cex_sound {maxBG : Nat}
             region (s.regs.SP.toBitVec -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_cex_sound_of_plan_cert arm64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap

@@ -140,7 +140,7 @@ theorem v2InstrSize_pos (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) :
 
 /-- Label lookup function extracted from a concrete `Kraken.Executable`. -/
 @[expose] def x64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
-  (_root_.Executable.labels exe).label
+  (_root_.Executable.labels exe).label!
 
 theorem x64V2Host_labelsUnique_of_nodup (prog : _root_.Program)
     (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
@@ -157,7 +157,7 @@ theorem x64V2Host_label_eq_addrOf_of_unique (prog : _root_.Program)
     x64LabelsOf (layout.apply prog) l =
       (layout.apply prog).addrOf k := by
   letI : _root_.Host := mkX64V2Host prog layout hsmall
-  exact _root_.Host.label_eq_addrOf_of_unique hu hk
+  exact _root_.Host.label!_eq_addrOf_of_unique hu hk
 
 attribute [scoped grind =] pushBytes_data_toList pushBytes_size pushBytes_append
   byteArray_toList_extract

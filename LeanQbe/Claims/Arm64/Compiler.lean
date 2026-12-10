@@ -186,7 +186,7 @@ theorem isEven_arm64_correct [hh : Host] (k₀ : Nat)
       isEvenVal n ∧ (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28,
         .X29], st.data.regs.getXReg r = s.regs.getXReg r) ∧ st.data.regs.SP = s.regs.SP ∧
       (st.data.dmem =⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64 (evenOddCompiled.boundAt k))
-        (evenOddCompiled.boundAt k) ⋆ R)) ⟨s, Labels.label "isEven"⟩ :=
+        (evenOddCompiled.boundAt k) ⋆ R)) ⟨s, Labels.label! "isEven"⟩ :=
   LeanQbe.T.Arm64.LinkRec.isEven_arm64_correct k₀ hc hu hk n hn s ra R hx0 hra hsp hmem
 
 /-- Closed arbitrary-`Host` correctness for `tracer` (`cell64 p v0 ↦ cell64 p (a + b)`). -/
@@ -203,7 +203,7 @@ theorem tracer_arm64_correct [hh : Host] (k₀ : Nat)
         st.data.regs.getXReg r = s.regs.getXReg r) ∧ st.data.regs.SP = s.regs.SP ∧
       (st.data.dmem =⋆ cell64 p (a + b) ⋆ region (s.regs.SP.toBitVec -
         BitVec.ofNat 64 (tracerCompiled.bound "tracer")) (tracerCompiled.bound "tracer") ⋆ R))
-      ⟨s, Labels.label "tracer"⟩ :=
+      ⟨s, Labels.label! "tracer"⟩ :=
   LeanQbe.T.Arm64.Litmus.tracer_arm64_correct k₀ hc hu a b p v0 s ra R ha hb hpp hra hsp hmem
 
 /-- Concrete non-vacuous execution witness of `isEven(4) = 1` on `evenOddCompiled.host`. -/
@@ -211,7 +211,7 @@ theorem isEven_4_arm64_nonvacuous :
     letI : Host := evenOddHost
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 1#64)
-      ⟨evenOddState 4 4#64, Labels.label "isEven"⟩ :=
+      ⟨evenOddState 4 4#64, Labels.label! "isEven"⟩ :=
   LeanQbe.T.Arm64.LinkRec.isEven_4_arm64_nonvacuous
 
 /-- Concrete second-verdict witness: `isEven(5) = 0` on `evenOddCompiled.host`. -/
@@ -219,7 +219,7 @@ theorem isEven_5_arm64_nonvacuous :
     letI : Host := evenOddHost
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
-      ⟨evenOddState 5 5#64, Labels.label "isEven"⟩ :=
+      ⟨evenOddState 5 5#64, Labels.label! "isEven"⟩ :=
   LeanQbe.T.Arm64.LinkRec.isEven_5_arm64_nonvacuous
 
 /-- Concrete recursive witness: `recSum(3, 5) = 6` (`T/Arm64/LinkRec.lean:238`). -/
@@ -227,16 +227,16 @@ theorem recSum_normal_arm64_nonvacuous :
     letI : Host := recSumHost
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 6#64)
-      ⟨recSumState 5 3#64 5#64, Labels.label "recSum"⟩ :=
+      ⟨recSumState 5 3#64 5#64, Labels.label! "recSum"⟩ :=
   LeanQbe.T.Arm64.LinkRec.recSum_normal_arm64_nonvacuous
 
 /-- Concrete exit-path witness: `recSum(5, 2)` transfers to `"out_of_fuel"` with `X0 = 3`. -/
 theorem recSum_out_of_fuel_arm64_nonvacuous :
     letI : Host := recSumHost
     Eventually (step1 Host.exe)
-      (fun st => st.pc = Labels.label "out_of_fuel" ∧
+      (fun st => st.pc = Labels.label! "out_of_fuel" ∧
         (st.data.regs.getXReg .X0).toBitVec = 3#64)
-      ⟨recSumState 2 5#64 2#64, Labels.label "recSum"⟩ :=
+      ⟨recSumState 2 5#64 2#64, Labels.label! "recSum"⟩ :=
   LeanQbe.T.Arm64.LinkRec.recSum_out_of_fuel_arm64_nonvacuous
 
 /-- Concrete non-vacuous execution witness of `tracer(40, 2, 0x1000)` -> `42#64`. -/
@@ -247,7 +247,7 @@ theorem tracer_arm64_nonvacuous :
         (st.data.dmem =⋆ cell64 0x1000#64 42#64 ⋆
           region (0x1000#64 - BitVec.ofNat 64 (tracerCompiled.bound "tracer"))
             (tracerCompiled.bound "tracer") ⋆ emp))
-      ⟨tracerState0, Labels.label "tracer"⟩ :=
+      ⟨tracerState0, Labels.label! "tracer"⟩ :=
   LeanQbe.T.Arm64.Litmus.tracer_arm64_nonvacuous
 end
 

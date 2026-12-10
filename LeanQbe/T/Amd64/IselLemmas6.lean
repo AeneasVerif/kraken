@@ -347,7 +347,7 @@ public theorem x64Gpr_testJcc_spec {h : x64Mach.Host} {k j : Nat} {neg : Bool} {
       x64_frame_of_eq (fun _ _ => rfl) rfl (updFlags_maskAll s _)
     have hrun := hk { s with status := testFlags (v.setWidth tw.bits) (v.setWidth tw.bits) af }
       hfr rfl
-    have hlab : Labels.label l = Host.addrOf j := hl
+    have hlab : Labels.label! l = Host.addrOf j := hl
     have hbit_lt : tw.bits - 1 < n := by omega
     have hsf : (v.setWidth tw.bits).msb = v.getLsbD (tw.bits - 1) := by
       rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_setWidth]

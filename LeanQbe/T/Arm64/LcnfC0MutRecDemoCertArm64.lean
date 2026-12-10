@@ -105,7 +105,7 @@ theorem mutRecDemoArm64_roseSum_sample_run :
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = boxNat 90)
       ⟨armInit.initState (as := [i64, i64]) (mutRecDemoArm64Cert.bound mutRecDemoRoseName)
           sampleRoseBytes (0#64, 0x1000#64, ()),
-        Labels.label mutRecDemoRoseName⟩ :=
+        Labels.label! mutRecDemoRoseName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hx0⟩ =>
       ⟨hpc, by simpa [armInit, get_reg, sampleRose, sampleForest, MutRecDemo.roseSum,
@@ -123,7 +123,7 @@ theorem mutRecDemoArm64_forestSum_sample_run :
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = boxNat 80)
       ⟨armInit.initState (as := [i64, i64]) (mutRecDemoArm64Cert.bound mutRecDemoForestName)
           sampleRoseBytes (0#64, 0x1018#64, ()),
-        Labels.label mutRecDemoForestName⟩ :=
+        Labels.label! mutRecDemoForestName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hx0⟩ =>
       ⟨hpc, by simpa [armInit, get_reg, sampleForest, MutRecDemo.roseSum,
@@ -142,7 +142,7 @@ theorem mutRecDemoArm64_forestSum_nil_run :
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = boxNat 0)
       ⟨armInit.initState (as := [i64, i64]) (mutRecDemoArm64Cert.bound mutRecDemoForestName)
           [] (0#64, 1#64, ()),
-        Labels.label mutRecDemoForestName⟩ :=
+        Labels.label! mutRecDemoForestName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hx0⟩ => ⟨hpc, by simpa [armInit, get_reg, MutRecDemo.forestSum] using hx0⟩)
     (mutRecDemoCert_forestSum_eventually mutRecDemoArm64Cert armInit (by decide) (by decide)

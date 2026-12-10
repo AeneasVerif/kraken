@@ -64,7 +64,7 @@ theorem solve_arm64_correct (k₀ : Nat)
           (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (plainCert.bound "kissat_solve_bytes"))
             (plainCert.bound "kissat_solve_bytes") ⋆ R))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _ (fun _ ⟨hpc, hdom, hu', hs, ⟨hcs, hsp'⟩, hm'⟩ =>
       ⟨hpc, hdom, hu', hs, hcs, hsp', hm'⟩)
     (plain_solve_correct_abi arm64KissatAbi plainCert plain_legalSig hh k₀ hc hu
@@ -98,7 +98,7 @@ theorem solve_arm64_sound (k₀ : Nat)
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   plain_solve_sound_abi arm64KissatAbi plainCert plain_legalSig hh k₀ hc hu
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
     ⟨hx0, hx1, hx2, hx3, hx4⟩ ⟨hra, hsp⟩ hmem
@@ -123,7 +123,7 @@ theorem arm64_unsat_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st =>
         st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 20#64 ∧ plainNvUnsatCnf.Unsat)
-      ⟨plainUnsatState0, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨plainUnsatState0, Labels.label! "kissat_solve_bytes"⟩ :=
   plain_unsat_nv_abi arm64KissatAbi plainCert plain_legalSig
 
 @[expose] noncomputable def plainSatState0 : MachineData :=
@@ -135,7 +135,7 @@ theorem arm64_sat_nonvacuous :
       (fun st =>
         st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 10#64 ∧
         ¬ plainNvSatCnf.Unsat ∧ ∃ α, plainNvSatCnf.Sat α)
-      ⟨plainSatState0, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨plainSatState0, Labels.label! "kissat_solve_bytes"⟩ :=
   plain_sat_nv_abi arm64KissatAbi plainCert plain_legalSig
 
 #guard plainFns.length == 59

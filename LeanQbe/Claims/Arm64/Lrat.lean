@@ -151,7 +151,7 @@ theorem lrat_check_bytes_arm64_correct [hh : Host] (k₀ : Nat)
       (st.data.dmem =⋆
         (Eq (cnfBytes.At cnf_ptr) ⋆ Eq (prfBytes.At prf_ptr) ⋆ region work_ptr work_len) ⋆
         region (s.regs.SP.toBitVec - BitVec.ofNat 64 (compiled.bound "lrat_check_bytes"))
-          (compiled.bound "lrat_check_bytes") ⋆ R)) ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+          (compiled.bound "lrat_check_bytes") ⋆ R)) ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   LeanQbe.T.Arm64.LratBytes.lrat_check_bytes_arm64_correct k₀ hc hu cnf_ptr prf_ptr work_ptr
     cnfBytes prfBytes work_len hcnf hprf hwork s ra R hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmem
 
@@ -177,7 +177,7 @@ theorem lrat_check_bytes_arm64_unsat [hh : Host] (k₀ : Nat)
     Eventually (step1 Host.exe) (fun st => st.pc = ra ∧
       ((st.data.regs.getXReg .X0).toBitVec = 0 ∨ (st.data.regs.getXReg .X0).toBitVec = 1) ∧
       ((st.data.regs.getXReg .X0).toBitVec = 1 → cnf.Unsat))
-      ⟨s, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨s, Labels.label! "lrat_check_bytes"⟩ :=
   LeanQbe.T.Arm64.LratBytes.lrat_check_bytes_arm64_unsat k₀ hc hu cnf hvalid cnf_ptr prf_ptr
     work_ptr prfBytes work_len hcnf hprf hwork s ra R hx0 hx1 hx2 hx3 hx4 hx5 hra hsp hmem
 
@@ -186,7 +186,7 @@ theorem lrat_check_bytes_arm64_accepts :
     letI : Host := lratBytesHost
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 1 ∧ nvBytesCnf.Unsat)
-      ⟨lratBytesAcceptState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨lratBytesAcceptState0, Labels.label! "lrat_check_bytes"⟩ :=
   LeanQbe.T.Arm64.LratBytes.lrat_check_bytes_arm64_accepts
 
 /-- Concrete rejecting AArch64 witness (`X0 = 0`) in `compiled.host`. -/
@@ -194,7 +194,7 @@ theorem lrat_check_bytes_arm64_rejects :
     letI : Host := lratBytesHost
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 0)
-      ⟨lratBytesRejectState0, Labels.label "lrat_check_bytes"⟩ :=
+      ⟨lratBytesRejectState0, Labels.label! "lrat_check_bytes"⟩ :=
   LeanQbe.T.Arm64.LratBytes.lrat_check_bytes_arm64_rejects
 end
 

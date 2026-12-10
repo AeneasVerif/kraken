@@ -175,7 +175,7 @@ private noncomputable abbrev arm64CtCheckOps :
   ProgClean := fun img h => img.text.size < 2 ^ 63 ∧ noLitAddrProg h.prog = true
   progOf := @Host.prog
   addrOf := @Host.addrOf
-  labelOf := fun h lbl => @Labels.label (_root_.Executable.labels (@Host.exe h)) lbl
+  labelOf := fun h lbl => @Labels.label! (_root_.Executable.labels (@Host.exe h)) lbl
 
 private theorem arm64CtCheckSound : CtCheckSound 0 arm64CtCheckCfg arm64CtCheckOps where
   hPcMk := fun _ _ => rfl
@@ -187,7 +187,7 @@ private theorem arm64CtCheckSound : CtCheckSound 0 arm64CtCheckCfg arm64CtCheckO
     dsimp only [arm64CtCheckOps]
     have hlblEq :
         (_root_.Executable.labels (@Host.exe h) : Labels) = (inferInstance : Labels) := rfl
-    rw [hlblEq, @Host.label_eq_addrOf_of_unique h hload.labels_unique lbl j hpk]
+    rw [hlblEq, @Host.label!_eq_addrOf_of_unique h hload.labels_unique lbl j hpk]
     exact (addrOf_succ_label_of_exe (@Host.exe_getElem? h) hpk).symm
   hAddrSuccLabel := fun _ hpk => addrOf_succ_label_of_exe (@Host.exe_getElem? _) hpk
   hAddrNeRa := fun {img baseAddr ra h k ins} hload hra hpk => by
@@ -203,7 +203,7 @@ private theorem arm64CtCheckSound : CtCheckSound 0 arm64CtCheckCfg arm64CtCheckO
     letI : _root_.Host := h
     dsimp only [arm64CtCheckOps]
     have hlbl := (hload.entry_label_eq hent).1
-    rw [← hlbl, @Host.label_eq_addrOf_of_unique h hload.labels_unique lbl k hpk]
+    rw [← hlbl, @Host.label!_eq_addrOf_of_unique h hload.labels_unique lbl k hpk]
     exact (addrOf_succ_label_of_exe (@Host.exe_getElem? h) hpk).symm
   hStep := fun {img baseAddr h k ins env res spTop sp₀ depthOff scrBufs curRa frameBound
       st₁ st₂ st₁' st₂' tr₁ tr₂}

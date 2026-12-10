@@ -95,7 +95,7 @@ theorem arm_bm_size [hh : Host] (k₀ : Nat)
           ((st.data.regs.getXReg .X0).toBitVec).truncate 32 = status ∧
           (st.data.regs.getXReg .X1).toBitVec = remFuel ∧
           ((st.data.regs.getXReg .X2).toBitVec).truncate 32 = res)
-      ⟨s, Labels.label "test_mem_size"⟩ :=
+      ⟨s, Labels.label! "test_mem_size"⟩ :=
   wasm_of_returns_ret1_i32 (T := armTarget) rfl
     (arm64_of_returns
       (wasm_fnSpec_wf armBulkCert bm_valid rfl bm_acyclic arm_bm_legalSig
@@ -133,7 +133,7 @@ theorem arm_bm_grow [hh : Host] (k₀ : Nat)
           ((st.data.regs.getXReg .X0).toBitVec).truncate 32 = status ∧
           (st.data.regs.getXReg .X1).toBitVec = remFuel ∧
           ((st.data.regs.getXReg .X2).toBitVec).truncate 32 = res)
-      ⟨s, Labels.label "test_mem_grow"⟩ :=
+      ⟨s, Labels.label! "test_mem_grow"⟩ :=
   wasm_of_returns_ret1_i32 (T := armTarget) rfl
     (arm64_of_returns
       (wasm_fnSpec_wf armBulkCert bm_valid rfl bm_acyclic arm_bm_legalSig
@@ -172,7 +172,7 @@ theorem arm_bm_fill [hh : Host] (k₀ : Nat)
           remFuel.toNat ≤ fuel.toNat ∧
           ((st.data.regs.getXReg .X0).toBitVec).truncate 32 = status ∧
           (st.data.regs.getXReg .X1).toBitVec = remFuel)
-      ⟨s, Labels.label "test_mem_fill"⟩ :=
+      ⟨s, Labels.label! "test_mem_fill"⟩ :=
   wasm_of_returns_void (T := armTarget) rfl
     (arm64_of_returns
       (wasm_fnSpec_wf armBulkCert bm_valid rfl bm_acyclic arm_bm_legalSig
@@ -211,7 +211,7 @@ theorem arm_bm_copy [hh : Host] (k₀ : Nat)
           remFuel.toNat ≤ fuel.toNat ∧
           ((st.data.regs.getXReg .X0).toBitVec).truncate 32 = status ∧
           (st.data.regs.getXReg .X1).toBitVec = remFuel)
-      ⟨s, Labels.label "test_mem_copy"⟩ :=
+      ⟨s, Labels.label! "test_mem_copy"⟩ :=
   wasm_of_returns_void (T := armTarget) rfl
     (arm64_of_returns
       (wasm_fnSpec_wf armBulkCert bm_valid rfl bm_acyclic arm_bm_legalSig
@@ -246,7 +246,7 @@ theorem arm_bm_oob [hh : Host] (k₀ : Nat)
         ∃ status : BitVec 32,
           (status = 0#32 ∨ status = 1#32 ∨ status = 2#32) ∧
           ((st.data.regs.getXReg .X0).toBitVec).truncate 32 = status)
-      ⟨s, Labels.label "test_mem_copy"⟩ := by
+      ⟨s, Labels.label! "test_mem_copy"⟩ := by
   refine eventually_weaken _ _ _ _ ?_
     (arm_bm_copy k₀ hc hu vmCtx memBase 65536#64 memCap fuel 0xFFFFFFF0#32 0#32 32#32
       s ra m₀ R hx0 hx1 hx2 hx3 hx4 hra hsp hm₀ hmem)

@@ -330,7 +330,7 @@ theorem witness_cmp_zero_zext_jcc_cbz {s : MachineData}
     ⸩, rfl⟩
   have hl : armMach.labelAddr cbzZextHost "L_zero" = armMach.addrOf cbzZextHost 2 :=
     letI := cbzZextHost
-    Host.label_eq_addrOf rfl ((Host.labelsUnique_of_nodup (by decide)).first rfl)
+    Host.label!_eq_addrOf rfl ((Host.labelsUnique_of_nodup (by decide)).first rfl)
   refine armCmpZeroZextJcc_spec (h := cbzZextHost) (k := 0) (j := 2) (isZext := true) (co := .ule)
     (n := 8) (r := .reg .X1) (l := "L_zero") (v := 0#8) rfl hc hl ha ?_
   intro s' _ _

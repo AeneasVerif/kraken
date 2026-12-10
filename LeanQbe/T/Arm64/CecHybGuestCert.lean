@@ -115,7 +115,7 @@ theorem cecHyb_arm64_guest_sound_of_host (k_g k_h : Nat)
             region (s.regs.SP.toBitVec -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_sound_of_validate_renorm arm64BenchAbi guestWm_valid guestWm_auxBytes
     guestTopoFlatMod_renorm_ok guestWmEntryWf_mem guestWmEntryWf_name guestWm_mem_isSome
     guestWmEntryWf_type guestTopoFlatMod_entry_mem guestArm64CertScc guestArm64_acyc
@@ -166,7 +166,7 @@ theorem cecHyb_arm64_guest_accept_sound (k_g k_h : Nat)
             region (s.regs.SP.toBitVec -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_accept_sound_of_validate_renorm arm64BenchAbi guestWm_valid
     guestWm_auxBytes guestTopoFlatMod_renorm_ok guestWmEntryWf_mem guestWmEntryWf_name
     guestWm_mem_isSome guestWmEntryWf_type guestTopoFlatMod_entry_mem guestArm64CertScc
@@ -217,7 +217,7 @@ theorem cecHyb_arm64_guest_cex_sound (k_g k_h : Nat)
             region (s.regs.SP.toBitVec -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_cex_sound_of_validate_renorm arm64BenchAbi guestWm_valid guestWm_auxBytes
     guestTopoFlatMod_renorm_ok guestWmEntryWf_mem guestWmEntryWf_name guestWm_mem_isSome
     guestWmEntryWf_type guestTopoFlatMod_entry_mem guestArm64CertScc guestArm64_acyc

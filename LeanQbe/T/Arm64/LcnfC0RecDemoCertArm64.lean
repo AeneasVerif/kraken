@@ -85,7 +85,7 @@ theorem recDemoArm64_listSum_10_20_30_run :
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = boxNat 60)
       ⟨armInit.initState (as := [i64, i64]) (recDemoArm64Cert.bound recDemoListSumName)
           recList3Bytes (0#64, 0x1000#64, ()),
-        Labels.label recDemoListSumName⟩ :=
+        Labels.label! recDemoListSumName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hx0⟩ => ⟨hpc, by simpa [armInit, get_reg, RecDemo.listSum] using hx0⟩)
     (recDemoCert_listSum_eventually recDemoArm64Cert armInit (by decide) (by decide) (by decide)
@@ -101,7 +101,7 @@ theorem recDemoArm64_listSum_nil_run :
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = boxNat 0)
       ⟨armInit.initState (as := [i64, i64]) (recDemoArm64Cert.bound recDemoListSumName)
           [] (0#64, 1#64, ()),
-        Labels.label recDemoListSumName⟩ :=
+        Labels.label! recDemoListSumName⟩ :=
   eventually_weaken _ _ _ _
     (fun st ⟨hpc, hx0⟩ => ⟨hpc, by simpa [armInit, get_reg, RecDemo.listSum] using hx0⟩)
     (recDemoCert_listSum_eventually recDemoArm64Cert armInit (by decide) (by decide) (by decide)

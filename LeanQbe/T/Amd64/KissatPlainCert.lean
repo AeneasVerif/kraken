@@ -87,7 +87,7 @@ theorem solve_x64_of_fnspec {b : Nat}
         ∃ m', Q (st.data.regs.get64 .rax, ()) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, ⟨hcs, hsp'⟩, m', hQ, hm'⟩ =>
       ⟨hpc, hcs, hsp', m', hQ, hm'⟩)
     (solve_of_abi_fnspec x64KissatAbi hh "kissat_solve_bytes" hfnspec

@@ -163,7 +163,7 @@ theorem solve_bytes_unsat_arm64 [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsI
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ region (s.regs.SP.toBitVec -
           BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
           (fullCert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.KissatFidelity.solve_bytes_unsat_arm64 k₀ hc hu cnf_ptr work_ptr fuel cnfBytes
     wlen hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem
 /-- Concise arbitrary-host dual SAT+UNSAT soundness (`20 → Unsat`, `10 → ∃ cnf α, Sat`). -/
@@ -187,7 +187,7 @@ theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
           ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.KissatFidelity.unsat_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem
 

@@ -195,7 +195,7 @@ theorem ariscaX64_entry_eventually_of_moduleOk (Γ : Env) (hM : ModuleOk Γ aris
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (ariscaX64Cert.bound "arisca_check_bytes"))
               (ariscaX64Cert.bound "arisca_check_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "arisca_check_bytes"⟩ :=
+      ⟨s, Labels.label! "arisca_check_bytes"⟩ :=
   arisca_entry_eventually_of_moduleOk_abi x64BenchAbi ariscaX64Cert ariscaX64_legalSigAll
     hh Γ hM hnoex k₀ hc hu aig_ptr aig_len art_ptr art_len work_ptr work_len
     hspec s ra R hrdi hrsi hrdx hrcx hr8 hr9 hsp hmem

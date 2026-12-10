@@ -334,7 +334,7 @@ theorem ariscaArm64WasmGuest_bytes_eventually [hh : Host]
                 (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
               (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes") ⋆
               Rext))
-      ⟨s, Labels.label "arisca_full_solve_and_check_bytes"⟩ := by
+      ⟨s, Labels.label! "arisca_full_solve_and_check_bytes"⟩ := by
   have hspPre := arm64BenchAbi.raReg_spEntry_of_stackPre ⟨hra, hsp⟩
   have hmemEntry : (armTarget.mach.mem s =⋆ Eq m ⋆
       armTarget.Entry (armTarget.mach.getGpr s armTarget.frame.sp) ra

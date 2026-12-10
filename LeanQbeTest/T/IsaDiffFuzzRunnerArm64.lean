@@ -67,7 +67,7 @@ def parseInitRegs (jsonStr : String) : Except String Reg64s := do
 
 def finishCriterion (prog : Program) (s : MachineState) : Bool :=
   let layout := Program.fakeLayout prog
-  s.pc = layout.labels.label _end
+  s.pc = layout.labels.label! _end
 
 def runKraken (asmCode : String) (initRegs : Reg64s := initData.regs) :
     IO (Except String MachineState) := do
@@ -77,7 +77,7 @@ def runKraken (asmCode : String) (initRegs : Reg64s := initData.regs) :
     let prog ← Kraken.AArch64.Parser.parse stripped
     let layout := Program.fakeLayout prog
     let initState : MachineState :=
-      ⟨{ regs := initRegs, dmem := initStack stackLocation }, layout.labels.label _start⟩
+      ⟨{ regs := initRegs, dmem := initStack stackLocation }, layout.labels.label! _start⟩
     return layout.eval initState (finishCriterion prog)
   catch e =>
     return .error e.toString

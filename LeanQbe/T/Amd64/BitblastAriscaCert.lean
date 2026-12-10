@@ -140,7 +140,7 @@ theorem ba_x64_unsat_eventually {maxBG : Nat}
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (ALinked.baCert.bound "bv_solve_bytes_arisca"))
               (ALinked.baCert.bound "bv_solve_bytes_arisca" + 8) ⋆ Rext) st.data.dmem)
-      ⟨s, Labels.label "bv_solve_bytes_arisca"⟩ :=
+      ⟨s, Labels.label! "bv_solve_bytes_arisca"⟩ :=
   BaCommon.ba_unsat_eventually_of_abi x64BenchAbi hh
     (ba_x64_linked_certScc_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc
       hbound k_g k_h hc_g hc_h hu).2
@@ -206,7 +206,7 @@ theorem ba_x64_unsat_nv {maxBG : Nat}
             region (0x20008#64 -
                 BitVec.ofNat 64 (ALinked.baCert.bound "bv_solve_bytes_arisca"))
               (ALinked.baCert.bound "bv_solve_bytes_arisca" + 8) ⋆ Rext) st.data.dmem)
-      ⟨ba_x64_nv_state, Labels.label "bv_solve_bytes_arisca"⟩ := by
+      ⟨ba_x64_nv_state, Labels.label! "bv_solve_bytes_arisca"⟩ := by
   have hb : ALinked.baCert.bound "bv_solve_bytes_arisca" ≤ (0x20008#64 : BitVec 64).toNat := by
     have hbd := ALinked.ba_bound_le
     have hspVal : (0x20008#64 : BitVec 64).toNat = 131080 := rfl

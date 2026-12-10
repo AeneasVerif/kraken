@@ -220,7 +220,7 @@ def hostStep (h : Host) : MachineState → (MachineState → Prop) → Prop :=
 
 /-- Address resolved for label `l` in Kraken AArch64 host `h`. -/
 def hostLabel (h : Host) (l : Label) : Int64 :=
-  letI := h; Labels.label l
+  letI := h; Labels.label! l
 
 /-- Kraken AArch64 packaged as a `LeanQbe.T.Machine`. -/
 @[reducible] def armMach : Machine Reg Empty ArmCond Directive where
@@ -450,7 +450,7 @@ public section
 
 theorem armSymAddr_wp [Host] (d : XReg) (sym : Sym) (s : MachineData) :
     _root_.Program.wp (armSymAddr d sym)
-      (fun s' => s' = wr s d (Labels.label sym).toBitVec) (fun _ _ => False) s := by
+      (fun s' => s' = wr s d (Labels.label! sym).toBitVec) (fun _ _ => False) s := by
   refine _root_.Program.wp_cons (_root_.Program.wp_singleton (fun k hk => ?_))
   · dsimp only [armSymAddr, armDirAdrp, armDirAddLo12, ins, Directive.interp, Instr.interp,
       Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr,
@@ -462,18 +462,19 @@ theorem armSymAddr_wp [Host] (d : XReg) (sym : Sym) (s : MachineData) :
       ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
       Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Effects.All]
     rw [BitVec.take, BitVec.extractLsb'_eq_self]
-    have hval : BitVec.ofInt 64 (Int64.toInt (Labels.label sym)) = (Labels.label sym).toBitVec := by
+    have hval : BitVec.ofInt 64 (Int64.toInt (Labels.label! sym)) =
+        (Labels.label! sym).toBitVec := by
       rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
     have hlo : BitVec.ofInt 64
-        (Int64.toInt (Int64.ofNat (((Labels.label sym).toBitVec &&& 0xFFF#64).toNat))) =
-        (Labels.label sym).toBitVec &&& 0xFFF#64 := by
+        (Int64.toInt (Int64.ofNat (((Labels.label! sym).toBitVec &&& 0xFFF#64).toNat))) =
+        (Labels.label! sym).toBitVec &&& 0xFFF#64 := by
       rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
       exact (BitVec.ofNat_toNat (m := 64) _).trans (BitVec.setWidth_eq _)
-    have hget : ((s.regs.setXReg d ((Labels.label sym).toBitVec &&& ~~~0xFFF#64)).getXReg
-        d).toBitVec = (Labels.label sym).toBitVec &&& ~~~0xFFF#64 := by
+    have hget : ((s.regs.setXReg d ((Labels.label! sym).toBitVec &&& ~~~0xFFF#64)).getXReg
+        d).toBitVec = (Labels.label! sym).toBitVec &&& ~~~0xFFF#64 := by
       cases d <;> rfl
-    have hset : ((s.regs.setXReg d ((Labels.label sym).toBitVec &&& ~~~0xFFF#64)).setXReg d
-        (Labels.label sym).toBitVec) = s.regs.setXReg d (Labels.label sym).toBitVec := by
+    have hset : ((s.regs.setXReg d ((Labels.label! sym).toBitVec &&& ~~~0xFFF#64)).setXReg d
+        (Labels.label! sym).toBitVec) = s.regs.setXReg d (Labels.label! sym).toBitVec := by
       cases d <;> rfl
     rw [hval, hlo, hget, bv64_page_add_lo12, hset]
     exact Or.inl ⟨rfl, rfl⟩

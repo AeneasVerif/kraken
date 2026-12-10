@@ -128,7 +128,7 @@ theorem arrayDemoArm64_arrayPushSetGet_run :
       ⟨armInitState (as := [i64, i64, i64, i64])
           (arrayDemoArm64Cert.bound arrayDemoArrName) arrayRtBytes
           (arrayRtBase, boxNat 10, boxNat 20, boxNat 42, ()),
-        Labels.label arrayDemoArrName⟩ :=
+        Labels.label! arrayDemoArrName⟩ :=
   eventually_weaken _ _ _ _
     (fun _ h => ⟨h.1, h.2.1, sep_mono_mid (fun _ hx => arm_exit_of_initExit hx) h.2.2⟩)
     (arrayDemo_arrayPushSetGet_run_of_abi (arm64BenchAbiWindow 2048 65536)
@@ -147,7 +147,7 @@ theorem arrayDemoArm64_baPushSetGet_run :
       ⟨armInitState (as := [i64, i64, i8, i8, i8])
           (arrayDemoArm64Cert.bound arrayDemoBaName) arrayRtBytes
           (arrayRtBase, boxNat 4, 10#8, 20#8, 42#8, ()),
-        Labels.label arrayDemoBaName⟩ :=
+        Labels.label! arrayDemoBaName⟩ :=
   eventually_weaken _ _ _ _
     (fun _ h => ⟨h.1, h.2.1, sep_mono_mid (fun _ hx => arm_exit_of_initExit hx) h.2.2⟩)
     (arrayDemo_baPushSetGet_run_of_abi (arm64BenchAbiWindow 2048 65536)
@@ -168,7 +168,7 @@ theorem arrayDemoArm64_baCowSetGet_shared_run :
       ⟨armInitState (as := [i64, i64, i8])
           (arrayDemoArm64Cert.bound arrayDemoBaCowName) arrayCowBytes
           (arrayRtBase, sharedBaAddr, 42#8, ()),
-        Labels.label arrayDemoBaCowName⟩ :=
+        Labels.label! arrayDemoBaCowName⟩ :=
   eventually_weaken _ _ _ _
     (fun _ h => ⟨h.1, h.2.1, sep_mono_mid (fun _ hx => arm_exit_of_initExit hx) h.2.2⟩)
     (arrayDemo_baCowSetGet_shared_run_of_abi (arm64BenchAbiWindow 2048 65536)

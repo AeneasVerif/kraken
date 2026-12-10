@@ -77,7 +77,7 @@ theorem smallImg_loaded (base : Int64) (hfit : base.toUInt64.toNat + 45 < 2 ^ 64
 
 /-- Closed: the second export resolves to `base + 19` on the validated host. -/
 theorem smallImg_helper_addr (base : Int64) (hfit : base.toUInt64.toNat + 45 < 2 ^ 64) :
-    (letI := smallImg.hostOf base; Labels.label "helper_fn" = base + Int64.ofNat 19) :=
+    (letI := smallImg.hostOf base; Labels.label! "helper_fn" = base + Int64.ofNat 19) :=
   ((smallImg_loaded base hfit).entry_label_eq (entry := "helper_fn") (off := 19) rfl).1
 
 /-- The host program of the validated image is the source program. -/

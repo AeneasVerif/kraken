@@ -308,16 +308,6 @@ theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label?
     label! l = a := by
   simp [label!, h]
 
-@[reducible]
-def Labels.label [Labels] (l : Label) : Int64 := label! l
-
-export Labels (label)
-
-@[simp]
-theorem Labels.label_eq_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
-    label l = a :=
-  label!_of_label? h
-
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
   | .label l, _ => label! l
   | .int64 i, _ => i

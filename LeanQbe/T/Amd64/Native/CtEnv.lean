@@ -717,9 +717,9 @@ public theorem shiftCount_interp_eq [Labels]
     (env : CtEnv) (d₁ d₂ : MachineData) (p : Std.Rco Int64)
     (st₁' st₂' : MachineState) : InstrStepResult → Prop :=
   StepPostGen (topHi := 8) MachineState.pc MachineState.data MachineData.dmem CtEnv.slots
-    CtEnv.slotInFrame CtLowEq Labels.label
+    CtEnv.slotInFrame CtLowEq Labels.label!
     (fun callee spOffAfter envBefore =>
-      envBefore = env ∧ st₁'.pc = Labels.label callee ∧ st₂'.pc = Labels.label callee ∧
+      envBefore = env ∧ st₁'.pc = Labels.label! callee ∧ st₂'.pc = Labels.label! callee ∧
       st₁'.data.regs.get64 .rsp = sp₀ + spOffAfter.toBitVec ∧
       st₂'.data.regs.get64 .rsp = sp₀ + spOffAfter.toBitVec ∧
       Mem.loadInt st₁'.data.dmem (sp₀ + spOffAfter.toBitVec) 8 =

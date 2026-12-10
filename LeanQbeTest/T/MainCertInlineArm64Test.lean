@@ -95,7 +95,7 @@ theorem entry_arm64_ev [hh : Host] (k₀ : Nat)
         (armCertB5.bound "entry") ⋆ R) :
     Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧ (st.data.regs.getXReg .X0).toBitVec = entryVal v₀ d)
-      ⟨s, Labels.label "entry"⟩ := by
+      ⟨s, Labels.label! "entry"⟩ := by
   have hfn : armTarget.FnSpec hh "entry" entrySpec (armCertB5.bound "entry") 0 :=
     (armCertB5_fnspec k₀ hc hu (f := fnEntry) (by simp [inlSrcMod])).2
   have hargs : armTarget.ArgsIn (as := [i64, i64]) (p, d, ()) s :=

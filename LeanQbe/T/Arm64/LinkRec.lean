@@ -170,7 +170,7 @@ theorem isEven_arm64_correct (k₀ : Nat)
         (st.data.dmem =⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (evenOddCompiled.boundAt k))
             (evenOddCompiled.boundAt k) ⋆ R))
-      ⟨s, Labels.label "isEven"⟩ :=
+      ⟨s, Labels.label! "isEven"⟩ :=
   linkrec_evenOdd_abi_correct arm64BenchAbi hh evenOddCompiled
     (fun _ hf => List.all_eq_true.mp evenOdd_supports_all _ hf) k₀ hc hu hk
     List.mem_cons_self ⟨rfl, rfl⟩ (spec := isEvenSpec k) rfl (valFn := isEvenVal)
@@ -194,7 +194,7 @@ theorem isOdd_arm64_correct (k₀ : Nat)
         (st.data.dmem =⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (evenOddCompiled.boundAt k))
             (evenOddCompiled.boundAt k) ⋆ R))
-      ⟨s, Labels.label "isOdd"⟩ :=
+      ⟨s, Labels.label! "isOdd"⟩ :=
   linkrec_evenOdd_abi_correct arm64BenchAbi hh evenOddCompiled
     (fun _ hf => List.all_eq_true.mp evenOdd_supports_all _ hf) k₀ hc hu hk
     (List.mem_cons_of_mem _ List.mem_cons_self) ⟨rfl, rfl⟩ (spec := isOddSpec k) rfl
@@ -220,9 +220,9 @@ theorem recSum_arm64_correct (k₀ : Nat)
             st.data.regs.getXReg r = s.regs.getXReg r) ∧
           st.data.regs.SP = s.regs.SP) ∨
         (∃ rem, recSumOutcome n f.toNat = .inr rem ∧
-          st.pc = Labels.label "out_of_fuel" ∧ (st.data.regs.getXReg .X0).toBitVec = rem ∧
+          st.pc = Labels.label! "out_of_fuel" ∧ (st.data.regs.getXReg .X0).toBitVec = rem ∧
           st.data.regs.SP.toNat % 16 = 0))
-      ⟨s, Labels.label "recSum"⟩ :=
+      ⟨s, Labels.label! "recSum"⟩ :=
   linkrec_recSum_abi_correct arm64BenchAbi hh recSumCompiled
     (fun _ hf => List.all_eq_true.mp recSum_supports_all _ hf) k₀ hc hu hexit hk
     n f hf s ra R hx0 hx1 ⟨hra, hsp⟩ hmem
@@ -247,7 +247,7 @@ attribute [local instance] evenOddHost in
 theorem isEven_4_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 1#64)
-      ⟨evenOddState 4 4#64, Labels.label "isEven"⟩ :=
+      ⟨evenOddState 4 4#64, Labels.label! "isEven"⟩ :=
   arm64_pc_x0_weaken <| evenOdd_target_nonvacuous armInit evenOddCompiled "isEven"
     (by decide : 4 ≤ 32) (n := 4#64)
     (evenOdd_module_fnspec 0 evenOddCompiled.code_infix_host evenOddCompiled.labelsUnique
@@ -257,7 +257,7 @@ attribute [local instance] evenOddHost in
 theorem isEven_5_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
-      ⟨evenOddState 5 5#64, Labels.label "isEven"⟩ :=
+      ⟨evenOddState 5 5#64, Labels.label! "isEven"⟩ :=
   arm64_pc_x0_weaken <| evenOdd_target_nonvacuous armInit evenOddCompiled "isEven"
     (by decide : 5 ≤ 32) (n := 5#64)
     (evenOdd_module_fnspec 0 evenOddCompiled.code_infix_host evenOddCompiled.labelsUnique
@@ -267,7 +267,7 @@ attribute [local instance] evenOddHost in
 theorem isOdd_4_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
-      ⟨evenOddState 4 4#64, Labels.label "isOdd"⟩ :=
+      ⟨evenOddState 4 4#64, Labels.label! "isOdd"⟩ :=
   arm64_pc_x0_weaken <| evenOdd_target_nonvacuous armInit evenOddCompiled "isOdd"
     (by decide : 4 ≤ 32) (n := 4#64)
     (evenOdd_module_fnspec 0 evenOddCompiled.code_infix_host evenOddCompiled.labelsUnique
@@ -277,7 +277,7 @@ attribute [local instance] evenOddHost in
 theorem isOdd_5_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 1#64)
-      ⟨evenOddState 5 5#64, Labels.label "isOdd"⟩ :=
+      ⟨evenOddState 5 5#64, Labels.label! "isOdd"⟩ :=
   arm64_pc_x0_weaken <| evenOdd_target_nonvacuous armInit evenOddCompiled "isOdd"
     (by decide : 5 ≤ 32) (n := 5#64)
     (evenOdd_module_fnspec 0 evenOddCompiled.code_infix_host evenOddCompiled.labelsUnique
@@ -291,16 +291,16 @@ attribute [local instance] recSumHost in
 theorem recSum_normal_arm64_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 6#64)
-      ⟨recSumState 5 3#64 5#64, Labels.label "recSum"⟩ :=
+      ⟨recSumState 5 3#64 5#64, Labels.label! "recSum"⟩ :=
   linkrec_recSum_normal_abi_nv arm64BenchAbi recSumCompiled
     (fun _ hf => List.all_eq_true.mp recSum_supports_all _ hf)
 
 attribute [local instance] recSumHost in
 theorem recSum_out_of_fuel_arm64_nonvacuous :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = Labels.label "out_of_fuel" ∧
+      (fun st => st.pc = Labels.label! "out_of_fuel" ∧
         (st.data.regs.getXReg .X0).toBitVec = 3#64)
-      ⟨recSumState 2 5#64 2#64, Labels.label "recSum"⟩ :=
+      ⟨recSumState 2 5#64 2#64, Labels.label! "recSum"⟩ :=
   linkrec_recSum_exit_abi_nv arm64BenchAbi recSumCompiled
     (fun _ hf => List.all_eq_true.mp recSum_supports_all _ hf)
 

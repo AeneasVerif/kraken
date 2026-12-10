@@ -1207,9 +1207,9 @@ private theorem checkImageOk_loaded {rc : RelaxChoices} {prog : _root_.Program} 
     entry_addr := fun e he => ?_ }⟩
   obtain ⟨k, hk, hoff⟩ := hentries e he
   have hlab : (letI := x64V2HostOfOk hc base;
-      Labels.label e.1 = (x64V2HostOfOk hc base).addrOf k) := by
+      Labels.label! e.1 = (x64V2HostOfOk hc base).addrOf k) := by
     letI : _root_.Host := x64V2HostOfOk hc base
-    exact _root_.Host.label_eq_addrOf_of_unique hu hk
+    exact _root_.Host.label!_eq_addrOf_of_unique hu hk
   have haddr : (x64V2HostOfOk hc base).addrOf k = base + Int64.ofNat e.2 := by
     change base + Int64.ofNat (offAt rc prog base k) = _
     rw [hoff]

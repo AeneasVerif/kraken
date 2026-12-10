@@ -67,7 +67,7 @@ theorem audit_plain_x64_correct [Host] (k₀ : Nat)
           region (s.regs.get64 .rsp -
               BitVec.ofNat 64 (KissatPlainCert.plainCert.bound "kissat_solve_bytes"))
             (KissatPlainCert.plainCert.bound "kissat_solve_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   KissatPlain.solve_x64_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
     hrdi hrsi hrdx hrcx hr8 hsp hmem
 
@@ -87,7 +87,7 @@ theorem audit_plain_x64_unsat_nonvacuous :
           (Plain.plainNvUnsatBytes ++ List.replicate 2048 0)
           (0x1000#64, BitVec.ofNat 64 Plain.plainNvUnsatBytes.length,
             0x1000#64 + BitVec.ofNat 64 Plain.plainNvUnsatBytes.length, 2048#64, 16#64, ()),
-        Labels.label "kissat_solve_bytes"⟩ :=
+        Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _ (fun _ ⟨hpc, hrax, hu⟩ => ⟨hpc, hrax, Plain.parseDimacs_plainUnsat, hu⟩)
     KissatPlain.x64_unsat_nonvacuous
 
@@ -106,7 +106,7 @@ theorem audit_plain_x64_sat_nonvacuous :
           (Plain.plainNvSatBytes ++ List.replicate 2048 0)
           (0x1000#64, BitVec.ofNat 64 Plain.plainNvSatBytes.length,
             0x1000#64 + BitVec.ofNat 64 Plain.plainNvSatBytes.length, 2048#64, 16#64, ()),
-        Labels.label "kissat_solve_bytes"⟩ :=
+        Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _
     (fun _ ⟨hpc, hrax, hnu, hs⟩ => ⟨hpc, hrax, Plain.parseDimacs_plainSat, hnu, hs⟩)
     KissatPlain.x64_sat_nonvacuous

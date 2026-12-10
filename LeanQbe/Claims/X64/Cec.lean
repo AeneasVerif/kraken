@@ -159,7 +159,7 @@ theorem cec_x64_accept_sound [hh : Host] (k₀ : Nat)
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
               (Linked.cecCert.bound "cec_check_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes"⟩ :=
   LeanQbe.T.Amd64.CecCert.cec_x64_accept_sound k₀ hc hu probPtr probLen hintsPtr hintsLen workPtr
     workCap probBs hintsBs workBs m Rm R s ra hplen hhlen hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp
     hmem
@@ -190,7 +190,7 @@ theorem cec_x64_cex_sound [hh : Host] (k₀ : Nat)
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
               (Linked.cecCert.bound "cec_check_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes"⟩ :=
   LeanQbe.T.Amd64.CecCert.cec_x64_cex_sound k₀ hc hu probPtr probLen hintsPtr hintsLen workPtr
     workCap probBs hintsBs workBs m Rm R s ra hplen hhlen hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp
     hmem

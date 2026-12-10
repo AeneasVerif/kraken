@@ -185,7 +185,7 @@ theorem audit_is_even {hh : Host} (k₀ : Nat)
         (st.data.dmem =⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Arm64.LinkRec.evenOddCompiled.boundAt k))
             (Arm64.LinkRec.evenOddCompiled.boundAt k) ⋆ R))
-      ⟨s, Labels.label "isEven"⟩ :=
+      ⟨s, Labels.label! "isEven"⟩ :=
   Arm64.LinkRec.isEven_arm64_correct (hh := hh) k₀ hc hu hk n hn s ra R hx0 hra hsp hmem
 
 theorem audit_rec_sum {hh : Host} (k₀ : Nat)
@@ -206,27 +206,27 @@ theorem audit_rec_sum {hh : Host} (k₀ : Nat)
             st.data.regs.getXReg r = s.regs.getXReg r) ∧
           st.data.regs.SP = s.regs.SP) ∨
         (∃ rem, LeanQbe.T.LinkRec.recSumOutcome n f.toNat = .inr rem ∧
-          st.pc = Labels.label "out_of_fuel" ∧ (st.data.regs.getXReg .X0).toBitVec = rem ∧
+          st.pc = Labels.label! "out_of_fuel" ∧ (st.data.regs.getXReg .X0).toBitVec = rem ∧
           st.data.regs.SP.toNat % 16 = 0))
-      ⟨s, Labels.label "recSum"⟩ :=
+      ⟨s, Labels.label! "recSum"⟩ :=
   Arm64.LinkRec.recSum_arm64_correct (hh := hh) k₀ hc hu hexit hk n f hf s ra R hx0 hx1 hra hsp hmem
 
 attribute [local instance] Arm64.LinkRec.evenOddHost in
 theorem audit_is_even_nv :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 1#64)
-      ⟨Arm64.LinkRec.evenOddState 4 4#64, Labels.label "isEven"⟩ :=
+      ⟨Arm64.LinkRec.evenOddState 4 4#64, Labels.label! "isEven"⟩ :=
   Arm64.LinkRec.isEven_4_arm64_nonvacuous
 
 attribute [local instance] Arm64.LinkRec.recSumHost in
 theorem audit_rec_sum_nv :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 6#64)
-      ⟨Arm64.LinkRec.recSumState 5 3#64 5#64, Labels.label "recSum"⟩ ∧
+      ⟨Arm64.LinkRec.recSumState 5 3#64 5#64, Labels.label! "recSum"⟩ ∧
     Eventually (step1 Host.exe)
-      (fun st => st.pc = Labels.label "out_of_fuel" ∧
+      (fun st => st.pc = Labels.label! "out_of_fuel" ∧
         (st.data.regs.getXReg .X0).toBitVec = 3#64)
-      ⟨Arm64.LinkRec.recSumState 2 5#64 2#64, Labels.label "recSum"⟩ :=
+      ⟨Arm64.LinkRec.recSumState 2 5#64 2#64, Labels.label! "recSum"⟩ :=
   ⟨Arm64.LinkRec.recSum_normal_arm64_nonvacuous,
    Arm64.LinkRec.recSum_out_of_fuel_arm64_nonvacuous⟩
 
@@ -249,7 +249,7 @@ theorem audit_tracer [hh : Host] (k₀ : Nat)
         (st.data.dmem =⋆ cell64 p (a + b) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Arm64.Litmus.tracerCompiled.bound "tracer"))
             (Arm64.Litmus.tracerCompiled.bound "tracer") ⋆ R))
-      ⟨s, Labels.label "tracer"⟩ :=
+      ⟨s, Labels.label! "tracer"⟩ :=
   Arm64.Litmus.tracer_arm64_correct (hh := hh) k₀ hc hu a b p v0 s ra R ha hb hpp hra hsp hmem
 
 theorem audit_twice [hh : Host] (k₀ : Nat)
@@ -268,12 +268,12 @@ theorem audit_twice [hh : Host] (k₀ : Nat)
           (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
             st.data.regs.getXReg r = s.regs.getXReg r) ∧
           st.data.regs.SP = s.regs.SP) ∨
-        ((¬Examples.Litmus.Truthy a ∧ st.pc = Labels.label "fail" ∧
+        ((¬Examples.Litmus.Truthy a ∧ st.pc = Labels.label! "fail" ∧
           (st.data.regs.getXReg .X0).toBitVec = a ∧ st.data.regs.SP.toNat % 16 = 0) ∨
          (Examples.Litmus.Truthy a ∧ ¬Examples.Litmus.Truthy b ∧
-          st.pc = Labels.label "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = b ∧
+          st.pc = Labels.label! "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = b ∧
           st.data.regs.SP.toNat % 16 = 0)))
-      ⟨s, Labels.label "twice"⟩ :=
+      ⟨s, Labels.label! "twice"⟩ :=
   Arm64.Litmus.twice_arm64_correct (hh := hh) k₀ hc hfail hu a b s ra R ha hb hra hsp hmem
 
 theorem audit_spill10 [hh : Host] (k₀ : Nat)
@@ -293,7 +293,7 @@ theorem audit_spill10 [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.Litmus.spill10Compiled.bound "spill10"))
             (Arm64.Litmus.spill10Compiled.bound "spill10") ⋆ R))
-      ⟨s, Labels.label "spill10"⟩ :=
+      ⟨s, Labels.label! "spill10"⟩ :=
   Arm64.Litmus.spill10_arm64_correct (hh := hh) k₀ hc hu a b s ra R ha hb hra hsp hmem
 
 theorem audit_sumcall [hh : Host] (k₀ : Nat)
@@ -315,7 +315,7 @@ theorem audit_sumcall [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (Arm64.Litmus.sumcallCompiled.bound "sumcall"))
             (Arm64.Litmus.sumcallCompiled.bound "sumcall") ⋆ R))
-      ⟨s, Labels.label "sumcall"⟩ :=
+      ⟨s, Labels.label! "sumcall"⟩ :=
   Arm64.Litmus.sumcall_arm64_correct (hh := hh) k₀ hc hu n b hn s ra R hx0 hx1 hra hsp hmem
 
 attribute [local instance] Arm64.Litmus.tracerHost in
@@ -325,14 +325,14 @@ theorem audit_tracer_nv :
         (st.data.dmem =⋆ cell64 0x1000#64 42#64 ⋆
           region (0x1000#64 - BitVec.ofNat 64 (Arm64.Litmus.tracerCompiled.bound "tracer"))
             (Arm64.Litmus.tracerCompiled.bound "tracer") ⋆ emp))
-      ⟨Arm64.Litmus.tracerState0, Labels.label "tracer"⟩ :=
+      ⟨Arm64.Litmus.tracerState0, Labels.label! "tracer"⟩ :=
   Arm64.Litmus.tracer_arm64_nonvacuous
 
 attribute [local instance] Arm64.Litmus.twiceHost in
 theorem audit_twice_exit :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = Labels.label "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
-      ⟨Arm64.Litmus.twiceState 20#64 0#64, Labels.label "twice"⟩ :=
+      (fun st => st.pc = Labels.label! "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
+      ⟨Arm64.Litmus.twiceState 20#64 0#64, Labels.label! "twice"⟩ :=
   Arm64.Litmus.twice_arm64_nonvacuous_exit
 
 /-! ## 5. `Arm64.IselStepRules` Frame & `@[scoped isel_step]` Rules -/

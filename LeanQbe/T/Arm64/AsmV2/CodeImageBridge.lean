@@ -105,7 +105,7 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
 
 /-- Label lookup function extracted from a Kraken AArch64 `Executable`. -/
 @[expose] public def arm64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
-  (_root_.Executable.labels exe).label
+  (_root_.Executable.labels exe).label!
 
 /-- Encode one 32-bit word as 4 little-endian bytes. -/
 @[expose] public def u32ToLEBytes (w : BitVec 32) : ByteArray :=
@@ -1027,8 +1027,8 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
       rw [List.take_append_of_le_length (Nat.le_of_lt hk)]
       simpa only [Nat.zero_add] using hoff
     have hlab : arm64LabelsOf exe sym = baseAddr + Int64.ofNat off := by
-      have hl : (letI := hh; Labels.label sym = hh.addrOf k) := by
-        letI : _root_.Host := hh; exact _root_.Host.label_eq_addrOf_of_unique hu' hgkP
+      have hl : (letI := hh; Labels.label! sym = hh.addrOf k) := by
+        letI : _root_.Host := hh; exact _root_.Host.label!_eq_addrOf_of_unique hu' hgkP
       have ha : hh.addrOf k = baseAddr + Int64.ofNat (Kraken.Executable.sizeBefore exe k) := rfl
       exact hl.trans (ha.trans (hoffP ▸ rfl))
     exact ⟨k, hkP, hgkP, hoffP, hlab⟩
@@ -1123,7 +1123,7 @@ public structure Arm64V2CodeLoaded (DecodeRel : Arm64V2DecodeRel)
   entry_addr : ∀ e ∈ img.entries,
     ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
       Kraken.Executable.sizeBefore h.exe k = e.2 ∧
-      (letI := h; Labels.label e.1 = baseAddr + Int64.ofNat e.2)
+      (letI := h; Labels.label! e.1 = baseAddr + Int64.ofNat e.2)
 
 /-- Monotonicity of `Arm64V2CodeLoaded` along any decoder refinement `DecodeRel₁ → DecodeRel₂`. -/
 public theorem Arm64V2CodeLoaded.mono {DecodeRel₁ DecodeRel₂ : Arm64V2DecodeRel}
@@ -1159,7 +1159,7 @@ public theorem Arm64V2CodeLoaded.entry_label_eq {DecodeRel : Arm64V2DecodeRel}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded DecodeRel img baseAddr h)
     {entry : String} {off : Nat} (hent : img.entry? entry = some off) :
-    (letI := h; Labels.label entry = baseAddr + Int64.ofNat off) ∧
+    (letI := h; Labels.label! entry = baseAddr + Int64.ofNat off) ∧
     armTarget.Defined h entry := by
   have hmem := CodeImage.entry?_mem img entry off hent
   obtain ⟨k, hk, _, hlbl⟩ := hload.entry_addr (entry, off) hmem

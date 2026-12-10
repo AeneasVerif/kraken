@@ -104,7 +104,7 @@ theorem factLoopX64_fact25_run :
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆
             region 0x1000#64 loopX64PadLen))
-      ⟨s0, Labels.label "l_LeanQbe_T_LeanLCNF_FactLoop_factStr"⟩ :=
+      ⟨s0, Labels.label! "l_LeanQbe_T_LeanLCNF_FactLoop_factStr"⟩ :=
   factLoop_fact25_run_of_abi (x64BenchAbiWindow 2048 1080536)
     factLoopX64Cert factLoopX64_factStr_fnSpec.2 factLoopX64Cert_maxBound
     (by rw [loopRtBytes_len]; decide)

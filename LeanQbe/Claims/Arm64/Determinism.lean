@@ -115,7 +115,7 @@ public theorem kissat_solve_bytes_det_arm64 :
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
                     (fullCert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+            ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.Determinism.kissat_solve_bytes_det_arm64
 
 /-- Zero-initialized work buffer specialization for AAPCS64 Arm64 Kissat `fullCert`. -/
@@ -148,7 +148,7 @@ public theorem kissat_solve_bytes_zero_work_det_arm64 :
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
                     (fullCert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+            ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.Determinism.kissat_solve_bytes_zero_work_det_arm64
 
 /-! ### 2. Bitblast (`bv_solve_bytes`, `518` fns, `KLinked.kbCert`, arbitrary `Host`) -/
@@ -186,7 +186,7 @@ public theorem bv_solve_bytes_det_arm64 :
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
                     (KLinked.kbCert.bound "bv_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "bv_solve_bytes"⟩ :=
+            ⟨s, Labels.label! "bv_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.Determinism.bv_solve_bytes_det_arm64
 
 /-- Zero-initialized work buffer specialization for AAPCS64 Arm64 Bitblast `KLinked.kbCert`. -/
@@ -221,7 +221,7 @@ public theorem bv_solve_bytes_zero_work_det_arm64 :
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
                     (KLinked.kbCert.bound "bv_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "bv_solve_bytes"⟩ :=
+            ⟨s, Labels.label! "bv_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.Determinism.bv_solve_bytes_zero_work_det_arm64
 
 end

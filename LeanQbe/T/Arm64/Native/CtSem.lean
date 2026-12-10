@@ -328,7 +328,7 @@ public theorem mem_allXRegs (r : XReg) : r ∈ allXRegs := by cases r <;> simp [
 
 public theorem branchTargetLabel_eval [Labels] {c : ConstExpr} {l : Kraken.Label}
     {p : Std.Rco Int64} (h : branchTargetLabel c = some l) :
-    c.evalBranchTarget p = Labels.label l := by
+    c.evalBranchTarget p = Labels.label! l := by
   cases c <;> simp [branchTargetLabel] at h
   subst h; rfl
 
