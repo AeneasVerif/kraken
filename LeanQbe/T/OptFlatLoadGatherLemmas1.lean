@@ -576,12 +576,12 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
               have hwLoad'' := hwLoad'
               dsimp only [Arg.val] at hwLoad''
               constructor
-              · rintro ⟨v', hv', _, hwp'⟩
+              · rintro ⟨v', hv', hwp'⟩
                 rw [hwLoad''] at hv'; cases hv'
                 rw [hwSet] at hwp'
                 exact hih.1 hwp'
               · intro hwp
-                refine ⟨w, hwLoad'', hkLe, ?_⟩
+                refine ⟨w, hwLoad'', ?_⟩
                 rw [hwSet]
                 exact hih.2 hwp
     | leaf =>

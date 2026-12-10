@@ -1201,8 +1201,7 @@ private theorem tryMulLea_ok {G : VCtx} {nv w k : Nat} {st : SymState T.toIsa}
   | add _ =>
     rcases args with ⟨aa, ba, ⟨⟩⟩; rcases args₁ with ⟨aa₁, ba₁, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
-    simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-      ite_false] at hwp
+    simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
     cases ha with
     | var hmaG =>
       cases hb with
@@ -1220,8 +1219,7 @@ private theorem tryMulLea_ok {G : VCtx} {nv w k : Nat} {st : SymState T.toIsa}
   | sub _ =>
     rcases args with ⟨aa, ba, ⟨⟩⟩; rcases args₁ with ⟨aa₁, ba₁, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
-    simp only [OpCode.wp_sub, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-      ite_false] at hwp
+    simp only [OpCode.wp_sub, vals, Arg.val, lift2] at hwp
     cases ha with
     | var hmaG =>
       cases hb with
@@ -1277,8 +1275,7 @@ theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
           rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
           cases ha with | var hmaG => cases hb with | var hmbG =>
           rename_i va vb
-          simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-            ite_false] at hwp
+          simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
           have runAdd : ∀ (mVar accVar : Nat) (vm va' : BitVec w),
               ⟨.bits w, vm, mVar⟩ ∈ G → ⟨.bits w, va', accVar⟩ ∈ G →
               P (va' + vm, ()) →
@@ -1363,8 +1360,7 @@ theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
           rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
           cases ha with | var hmaG => cases hb with | var hmbG =>
           rename_i va vb
-          simp only [OpCode.wp_sub, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-            ite_false] at hwp
+          simp only [OpCode.wp_sub, vals, Arg.val, lift2] at hwp
           cases hdef : st.defs.find? b with
           | none => simp [hdef] at hreg
           | some df =>

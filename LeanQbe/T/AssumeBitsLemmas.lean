@@ -1013,18 +1013,20 @@ theorem abRes_ok {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ b F)
     cases t with | bits n => exact ⟨hw, selectRes_ok hF ha hc⟩ | _ => exact hemp hw
   | zext m n =>
     obtain ⟨a, ⟨⟩⟩ := args; obtain ⟨va, ⟨⟩⟩ := vs; rcases hargs with _ | ⟨ha, _⟩
-    refine ⟨hw.1, hw.2, KZOk.or (fun i hi => ?_) (fun i hi => ?_), ?_,
+    refine ⟨hw, KZOk.or (fun i hi => ?_) (fun i hi => ?_), ?_,
       fun _ => FactsOk.nil, fun _ => FactsOk.nil⟩
     · rw [BitVec.getLsbD_setWidth, kzIn_ok hF ha.2 i hi, Bool.and_false]
     · rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_of_ge va i (highFrom_testBit hi).1,
         Bool.and_false]
     · dsimp only [abRes, tupABShape, Tup.map, Arg.abShape]
-      cases hnz : a.abInfo.nzIn F with
+      cases hnz : (a.abInfo.nzIn F && decide (m ≤ n)) with
       | false => trivial
-      | true => exact zext_ne_zero hw.1 (nzIn_ok hF ha.2 hnz)
+      | true =>
+        rw [Bool.and_eq_true, decide_eq_true_eq] at hnz
+        exact zext_ne_zero hnz.2 (nzIn_ok hF ha.2 hnz.1)
   | trunc m n =>
     obtain ⟨a, ⟨⟩⟩ := args; obtain ⟨va, ⟨⟩⟩ := vs; rcases hargs with _ | ⟨ha, _⟩
-    refine ⟨hw.1, hw.2, fun i hi => ?_, ?_, fun _ => FactsOk.nil, fun _ => FactsOk.nil⟩
+    refine ⟨hw, fun i hi => ?_, ?_, fun _ => FactsOk.nil, fun _ => FactsOk.nil⟩
     · rw [BitVec.getLsbD_setWidth, kzIn_ok hF ha.2 i hi, Bool.and_false]
     · dsimp only [abRes, tupABShape, Tup.map, Arg.abShape]
       cases hnz : (a.abInfo.nzIn F && highBitsZero m n (a.abInfo.kzIn F)) with

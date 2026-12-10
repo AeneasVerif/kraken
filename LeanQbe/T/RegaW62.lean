@@ -215,7 +215,7 @@ def elideRegOp? (I : Isa) (st : SymState I) (lazyT : Bool := false) :
     {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig →
     Tup (PDst I.Reg I.VReg I.Cond) ts → Option (I.Reg × Bool × Bool)
   | _, _, .zext m n, (.var x, ()), (.gpr rd, ()) =>
-    if Nat.ble n 64 && I.gpr.elideZext32 &&
+    if Nat.ble m n && Nat.ble n 64 && I.gpr.elideZext32 &&
         (holdsVarGprZ I st.regs x rd ||
           (Nat.beq m 32 && st.zeroExt32.contains rd && hasVarGprW I st.regs x rd)) then
       some (rd, true, Nat.beq n 32)
@@ -268,7 +268,7 @@ def tryMoveZextOp? (I : Isa) (st : SymState I) :
     {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig →
     Tup (PDst I.Reg I.VReg I.Cond) ts → Option (List I.Directive × FlagMask × Bool × Bool)
   | _, _, .zext m n, (.var x, ()), (.gpr rd, ()) =>
-    if Nat.blt m 32 && Nat.ble n 64 && I.gpr.elideZext32 then
+    if Nat.ble m n && Nat.blt m 32 && Nat.ble n 64 && I.gpr.elideZext32 then
       (findGprZFor I st.regs x).map fun rs =>
         (I.gpr.mov rd rs, FlagMask.none, true, Nat.beq n 32)
     else none
@@ -1129,7 +1129,7 @@ def tryLoadSext (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty
   | _, _, .sext m n, (.var x, ()), (.gpr rd, ()) =>
     match st.memDefs.find? x with
     | some (.bits m', addr) =>
-      if Nat.beq m' m && Nat.ble n 64 then
+      if Nat.beq m' m && Nat.ble m n && Nat.ble n 64 then
         (I.gpr.loadSextAddrScr?.bind fun fn =>
           tryAddr I st vh addr (fn st.scrConsts st.scrAddr m n rd)) <|>
         (I.gpr.loadSextZextIdxAddrScr?.bind fun fn =>

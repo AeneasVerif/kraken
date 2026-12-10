@@ -468,15 +468,15 @@ def emitUnIntOp (kind : String) (t : Ty) (dst a : String) : EmitM String := do
       let (d, va) ← bindLocal t a "_ua"
       pure s!"{d} tqbe_bv_{kind}({dst}.data, {va}.data, {n}U);"
   | .float f =>
-    if kind == "not" then
+    if kind == "not" || kind == "neg" then
       match f with
-      | .h => pure s!"{dst} = tqbe_u16_to_f16((uint16_t)tqbe_u_not(16U, ({a}).raw));"
+      | .h => pure s!"{dst} = tqbe_u16_to_f16((uint16_t)tqbe_u_{kind}(16U, ({a}).raw));"
       | .s =>
-        pure s!"{dst} = tqbe_u32_to_f32((uint32_t)tqbe_u_not(32U, tqbe_f32_to_u32({a})));"
-      | .d => pure s!"{dst} = tqbe_u64_to_f64(tqbe_u_not(64U, tqbe_f64_to_u64({a})));"
+        pure s!"{dst} = tqbe_u32_to_f32((uint32_t)tqbe_u_{kind}(32U, tqbe_f32_to_u32({a})));"
+      | .d => pure s!"{dst} = tqbe_u64_to_f64(tqbe_u_{kind}(64U, tqbe_f64_to_u64({a})));"
       | .q =>
         let (d, va) ← bindLocal t a "_ua"
-        pure s!"{d} tqbe_bv_not({dst}.data, {va}.data, 128U);"
+        pure s!"{d} tqbe_bv_{kind}({dst}.data, {va}.data, 128U);"
     else
       pure s!"(void)({a}); TQBE_C_UB(\"unary int op on float\");"
   | .pair x y =>
@@ -486,7 +486,7 @@ def emitUnIntOp (kind : String) (t : Ty) (dst a : String) : EmitM String := do
     pure s!"{d} {s1} {s2}"
 
 /-- Emit recursive binary integer/bitwise/shift operation assignment `dst = op(a, b)`. -/
-def emitBinIntOp (kind : String) (allowFloat : Bool) (t : Ty) (dst a b : String) :
+def emitBinIntOp (kind : String) (_allowFloat : Bool) (t : Ty) (dst a b : String) :
     EmitM String := do
   noteTy t
   match t with
@@ -507,27 +507,24 @@ def emitBinIntOp (kind : String) (allowFloat : Bool) (t : Ty) (dst a b : String)
       let (db, vb) ← bindLocal t b "_bb"
       pure s!"{da} {db} tqbe_bv_{kind}({dst}.data, {va}.data, {vb}.data, {n}U);"
   | .float f =>
-    if !allowFloat then
-      pure s!"(void)({a}); (void)({b}); TQBE_C_UB(\"int op on float\");"
-    else
-      match f with
-      | .h =>
-        pure s!"{dst} = tqbe_u16_to_f16((uint16_t)tqbe_u_{kind}(16U, ({a}).raw, ({b}).raw));"
-      | .s =>
-        let e := s!"tqbe_u_{kind}(32U, tqbe_f32_to_u32({a}), tqbe_f32_to_u32({b}))"
-        pure s!"{dst} = tqbe_u32_to_f32((uint32_t){e});"
-      | .d =>
-        let e := s!"tqbe_u_{kind}(64U, tqbe_f64_to_u64({a}), tqbe_f64_to_u64({b}))"
-        pure s!"{dst} = tqbe_u64_to_f64({e});"
-      | .q =>
-        let (da, va) ← bindLocal t a "_ba"
-        let (db, vb) ← bindLocal t b "_bb"
-        pure s!"{da} {db} tqbe_bv_{kind}({dst}.data, {va}.data, {vb}.data, 128U);"
+    match f with
+    | .h =>
+      pure s!"{dst} = tqbe_u16_to_f16((uint16_t)tqbe_u_{kind}(16U, ({a}).raw, ({b}).raw));"
+    | .s =>
+      let e := s!"tqbe_u_{kind}(32U, tqbe_f32_to_u32({a}), tqbe_f32_to_u32({b}))"
+      pure s!"{dst} = tqbe_u32_to_f32((uint32_t){e});"
+    | .d =>
+      let e := s!"tqbe_u_{kind}(64U, tqbe_f64_to_u64({a}), tqbe_f64_to_u64({b}))"
+      pure s!"{dst} = tqbe_u64_to_f64({e});"
+    | .q =>
+      let (da, va) ← bindLocal t a "_ba"
+      let (db, vb) ← bindLocal t b "_bb"
+      pure s!"{da} {db} tqbe_bv_{kind}({dst}.data, {va}.data, {vb}.data, 128U);"
   | .pair x y =>
     let (da, va) ← bindLocal t a "_bpa"
     let (db, vb) ← bindLocal t b "_bpb"
-    let s1 ← emitBinIntOp kind allowFloat x s!"{dst}.first" s!"{va}.first" s!"{vb}.first"
-    let s2 ← emitBinIntOp kind allowFloat y s!"{dst}.second" s!"{va}.second" s!"{vb}.second"
+    let s1 ← emitBinIntOp kind true x s!"{dst}.first" s!"{va}.first" s!"{vb}.first"
+    let s2 ← emitBinIntOp kind true y s!"{dst}.second" s!"{va}.second" s!"{vb}.second"
     pure s!"{da} {db} {s1} {s2}"
 
 /-- Emit recursive `ternlog` assignment `dst = ternlog(a, b, c, imm)`. -/
@@ -592,7 +589,18 @@ def emitCmpOp (op : CmpOp) (t : Ty) (dst a b : String) : EmitM String := do
       let (da, va) ← bindLocal t a "_ca"
       let (db, vb) ← bindLocal t b "_cb"
       pure s!"{da} {db} {dst} = tqbe_bv_cmp({opE}, {n}U, {va}.data, {vb}.data);"
-  | .float _ => pure s!"(void)({a}); (void)({b}); TQBE_C_UB(\"int cmp on float\");"
+  | .float f =>
+    match f with
+    | .h => pure s!"{dst} = tqbe_u_cmp({opE}, 16U, (uint64_t)({a}).raw, (uint64_t)({b}).raw);"
+    | .s =>
+      pure <| s!"{dst} = tqbe_u_cmp({opE}, 32U, " ++
+        s!"(uint64_t)tqbe_f32_to_u32({a}), (uint64_t)tqbe_f32_to_u32({b}));"
+    | .d =>
+      pure s!"{dst} = tqbe_u_cmp({opE}, 64U, tqbe_f64_to_u64({a}), tqbe_f64_to_u64({b}));"
+    | .q =>
+      let (da, va) ← bindLocal t a "_ca"
+      let (db, vb) ← bindLocal t b "_cb"
+      pure s!"{da} {db} {dst} = tqbe_bv_cmp({opE}, 128U, {va}.data, {vb}.data);"
   | .pair x y =>
     let (da, va) ← bindLocal t a "_cpa"
     let (db, vb) ← bindLocal t b "_cpb"
@@ -617,73 +625,81 @@ def emitBlendOp (t : Ty) (dst m a b : String) : EmitM String := do
 /-- Emit recursive `bswap` assignment `dst = bswap(a)`. -/
 def emitBswapOp (t : Ty) (dst a : String) : EmitM String := do
   noteTy t
-  if !bswapOk t then
-    pure s!"(void)({a}); TQBE_C_UB(\"bswap on invalid ty\");"
-  else
-    match t with
-    | .bits n =>
-      if n == 0 then pure s!"(void)({a}); {dst} = (tqbe_bits_0_t)\{0};"
-      else if n <= 64 then pure s!"{dst} = ({ppTy t})tqbe_u_bswap({n}U, (uint64_t)({a}));"
-      else
-        let (da, va) ← bindLocal t a "_bsw"
-        pure s!"{da} tqbe_bv_bswap({dst}.data, {va}.data, {n}U);"
-    | .pair x y =>
-      let (da, va) ← bindLocal t a "_bsp"
-      let s1 ← emitBswapOp x s!"{dst}.first" s!"{va}.first"
-      let s2 ← emitBswapOp y s!"{dst}.second" s!"{va}.second"
-      pure s!"{da} {s1} {s2}"
-    | _ => pure s!"(void)({a}); TQBE_C_UB(\"bswap on invalid ty\");"
+  match t with
+  | .bool => pure s!"{dst} = {a};"
+  | .bits n =>
+    if n == 0 then pure s!"(void)({a}); {dst} = (tqbe_bits_0_t)\{0};"
+    else if n <= 64 then pure s!"{dst} = ({ppTy t})tqbe_u_bswap({n}U, (uint64_t)({a}));"
+    else
+      let (da, va) ← bindLocal t a "_bsw"
+      pure s!"{da} tqbe_bv_bswap({dst}.data, {va}.data, {n}U);"
+  | .float f =>
+    match f with
+    | .h => pure s!"{dst} = tqbe_u16_to_f16((uint16_t)tqbe_u_bswap(16U, ({a}).raw));"
+    | .s =>
+      pure s!"{dst} = tqbe_u32_to_f32((uint32_t)tqbe_u_bswap(32U, tqbe_f32_to_u32({a})));"
+    | .d => pure s!"{dst} = tqbe_u64_to_f64(tqbe_u_bswap(64U, tqbe_f64_to_u64({a})));"
+    | .q =>
+      let (da, va) ← bindLocal t a "_bsw"
+      pure s!"{da} tqbe_bv_bswap({dst}.data, {va}.data, 128U);"
+  | .pair x y =>
+    let (da, va) ← bindLocal t a "_bsp"
+    let s1 ← emitBswapOp x s!"{dst}.first" s!"{va}.first"
+    let s2 ← emitBswapOp y s!"{dst}.second" s!"{va}.second"
+    pure s!"{da} {s1} {s2}"
 
 /-- Emit recursive floating-point unary/binary/ternary/cmp operation. -/
 def emitFloatOp (kind : String) (fcmpOp? : Option FCmpOp) (t : Ty) (dst : String)
     (args : List String) : EmitM String := do
   noteTy t
-  if !t.isFloatTree then
-    let voids := String.intercalate " " (args.map fun x => s!"(void)({x});")
-    pure s!"{voids} TQBE_C_UB(\"float op on nonfloat\");"
-  else
-    match t, args with
-    | .float f, [a] =>
-      let fc := ppFmtChar f
-      pure s!"{dst} = tqbe_{kind}_{fc}({a});"
-    | .float f, [a, b] =>
-      let fc := ppFmtChar f
-      match fcmpOp? with
-      | some op => pure s!"{dst} = tqbe_fcmp_{fc}({ppFCmpEnum op}, {a}, {b});"
-      | none => pure s!"{dst} = tqbe_{kind}_{fc}({a}, {b});"
-    | .float f, [a, b, c] =>
-      let fc := ppFmtChar f
-      pure s!"{dst} = tqbe_{kind}_{fc}({a}, {b}, {c});"
-    | .pair x y, [a] =>
-      let (da, va) ← bindLocal t a "_fa"
-      let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" [s!"{va}.first"]
-      let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" [s!"{va}.second"]
-      pure s!"{da} {s1} {s2}"
-    | .pair x y, [a, b] =>
-      let (da, va) ← bindLocal t a "_fa"
-      let (db, vb) ← bindLocal t b "_fb"
-      let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" [s!"{va}.first", s!"{vb}.first"]
-      let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" [s!"{va}.second", s!"{vb}.second"]
-      pure s!"{da} {db} {s1} {s2}"
-    | .pair x y, [a, b, c] =>
-      let (da, va) ← bindLocal t a "_fa"
-      let (db, vb) ← bindLocal t b "_fb"
-      let (dc, vc) ← bindLocal t c "_fc"
-      let as1 := [s!"{va}.first", s!"{vb}.first", s!"{vc}.first"]
-      let as2 := [s!"{va}.second", s!"{vb}.second", s!"{vc}.second"]
-      let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" as1
-      let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" as2
-      pure s!"{da} {db} {dc} {s1} {s2}"
-    | _, _ => pure "TQBE_C_UB(\"bad float arity\");"
+  match t, args with
+  | .float f, [a] =>
+    let fc := ppFmtChar f
+    pure s!"{dst} = tqbe_{kind}_{fc}({a});"
+  | .float f, [a, b] =>
+    let fc := ppFmtChar f
+    match fcmpOp? with
+    | some op => pure s!"{dst} = tqbe_fcmp_{fc}({ppFCmpEnum op}, {a}, {b});"
+    | none => pure s!"{dst} = tqbe_{kind}_{fc}({a}, {b});"
+  | .float f, [a, b, c] =>
+    let fc := ppFmtChar f
+    pure s!"{dst} = tqbe_{kind}_{fc}({a}, {b}, {c});"
+  | .bool, a :: rest | .bits _, a :: rest =>
+    match fcmpOp? with
+    | some _ =>
+      let voids := String.intercalate " " ((a :: rest).map fun x => s!"(void)({x});")
+      pure s!"{voids} {dst} = false;"
+    | none =>
+      let voids := String.intercalate " " (rest.map fun x => s!"(void)({x});")
+      let sep := if voids.isEmpty then "" else s!" {voids}"
+      pure s!"{dst} = {a};{sep}"
+  | .pair x y, [a] =>
+    let (da, va) ← bindLocal t a "_fa"
+    let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" [s!"{va}.first"]
+    let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" [s!"{va}.second"]
+    pure s!"{da} {s1} {s2}"
+  | .pair x y, [a, b] =>
+    let (da, va) ← bindLocal t a "_fa"
+    let (db, vb) ← bindLocal t b "_fb"
+    let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" [s!"{va}.first", s!"{vb}.first"]
+    let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" [s!"{va}.second", s!"{vb}.second"]
+    pure s!"{da} {db} {s1} {s2}"
+  | .pair x y, [a, b, c] =>
+    let (da, va) ← bindLocal t a "_fa"
+    let (db, vb) ← bindLocal t b "_fb"
+    let (dc, vc) ← bindLocal t c "_fc"
+    let as1 := [s!"{va}.first", s!"{vb}.first", s!"{vc}.first"]
+    let as2 := [s!"{va}.second", s!"{vb}.second", s!"{vc}.second"]
+    let s1 ← emitFloatOp kind fcmpOp? x s!"{dst}.first" as1
+    let s2 ← emitFloatOp kind fcmpOp? y s!"{dst}.second" as2
+    pure s!"{da} {db} {dc} {s1} {s2}"
+  | _, _ => pure "TQBE_C_UB(\"bad float arity\");"
 
 /-- Emit `zext`, `sext`, or `trunc` between `.bits m` and `.bits n`. -/
 def emitWidthConv (kind : String) (m n : Nat) (dst a : String) : EmitM String := do
   noteTy (.bits m)
   noteTy (.bits n)
-  let bad := (kind != "trunc" && m > n) || (kind == "trunc" && m < n)
-  if bad then
-    pure s!"  (void)({a}); TQBE_C_UB(\"{kind} invalid direction\");\n"
-  else if n == 0 then
+  if n == 0 then
     pure s!"  (void)({a}); {dst} = (tqbe_bits_0_t)\{0};\n"
   else if m == 0 then
     pure s!"  (void)({a}); {dst} = {ppZeroInit (.bits n)};\n"
@@ -774,7 +790,7 @@ def emitSimdOp (kind : String) (t : Ty) (dst a : String) (b? : Option String)
   let n := t.size
   if n == 0 || n % 128 != 0 then
     let vb := match b? with | some b => s!" (void)({b});" | none => ""
-    pure s!"  (void)({a});{vb} TQBE_C_UB(\"{kind} invalid bit width\");\n"
+    pure s!"  {dst} = {a};{vb}\n"
   else
     let nw := (n + 63) / 64
     let pa ← freshScratch "_sa"

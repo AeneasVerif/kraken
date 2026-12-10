@@ -377,9 +377,7 @@ theorem bv32_ofNat64_toNat (x : BitVec 32) : (BitVec.ofNat 64 x.toNat).toNat = x
 
 macro "wasm_wp_let" : tactic => `(tactic| (
   rw [wp_let_]; try dsimp only [Op.wp, vals]
-  simp only [Op.wp, OpCode.wp, vals, arg_imm_val, arg_var_val, lift2, Ty.hasFloat,
-    Bool.false_eq_true, ↓reduceIte, liftCmp, CmpOp.evalBits]
-  try (with_reducible apply And.intro; · decide)
+  simp only [Op.wp, OpCode.wp, vals, arg_imm_val, arg_var_val, lift2, liftCmp, CmpOp.evalBits]
   try dsimp only []))
 
 macro "wasm_wp_lets" : tactic => `(tactic| repeat wasm_wp_let)
@@ -867,7 +865,9 @@ theorem emitMemFillLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
       WasmMemInv true vmCtx memBase curLen memCap R m' → jAfter (f', ()) m') :
     wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
       (emitMemFillLoop retTys jAfter byteVal f n64 dstPtr0) mem := by
-  simp only [emitMemFillLoop]; wasm_wp_lets
+  simp only [emitMemFillLoop]
+  rw [wp_let_zext_eq, wp_let_mul_eq]
+  dsimp only [Arg.val_var, Arg.val_imm, lift2]
   refine wp_wasm_chunk_loop (FillLoopInv vmCtx memBase curLen memCap f.val n64.val dstOff R)
     hlen0 (fun _ _ _ _ h => ⟨Nat.le_trans h.1 hf0, h.2.2.2⟩)
     8#64 (f, n64, dstPtr0, ()) mem

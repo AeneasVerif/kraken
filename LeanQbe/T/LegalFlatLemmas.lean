@@ -115,7 +115,7 @@ private theorem legalOp_zext_direct_heq (lt : LegalTarget)
   have htm := directScalarTy_spec hcode.1.2
   have ha := unary_args_heq htm hargs
   rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-  dsimp only [legalOp]
+  dsimp only [legalOp, legalZextBits]
   have hgt : ¬(m > n) := Nat.not_lt.mpr (Nat.le_of_lt hcode.1.1)
   have hm0 : (m == 0) = false := beq_false_ne (Nat.ne_of_gt hm)
   have hne : lt.widenWidth m ≠ lt.widenWidth n := by omega
@@ -177,7 +177,7 @@ private theorem legalOp_trunc_direct_heq (lt : LegalTarget)
   have htm := directScalarTy_spec hcode.1.2
   have ha := unary_args_heq htm hargs
   rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-  dsimp only [legalOp, emitMaskToN]
+  dsimp only [legalOp, legalTruncBits, emitMaskToN]
   have hgt : ¬(n > m) := Nat.not_lt.mpr (Nat.le_of_lt hcode.1.1)
   have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
   have hne : lt.widenWidth n ≠ lt.widenWidth m := by omega
@@ -273,8 +273,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       obtain ⟨ha, hb⟩ := binary_args_heq ht ht hargs
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       dsimp only at ha hb
-      dsimp only [legalOp, Ty.hasFloat]
-      simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legalOp]
       erw [legalBinTree_bits]
       dsimp only [legalBitsArith, emitMaskToN]
       have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
@@ -298,8 +297,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       have ha := unary_args_heq ht hargs
       rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
       dsimp only at ha
-      dsimp only [legalOp, Ty.hasFloat]
-      simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legalOp]
       erw [legalUnaryTree_bits]
       dsimp only [emitMaskToN]
       have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
@@ -424,14 +422,14 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
       dsimp only at ha
       dsimp only [legalOp, legalBswapTree]
-      have hbok : (!(Ty.bits n).bswapOk) = false := by simp [hcode.1.2]
-      simp only [hbok, Bool.false_eq_true, ↓reduceIte]
       erw [legalUnaryTree_bits]
-      have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-      have hn8 : (n == 8) = false := by
-        have := hcode.1.1; simpa [bne_iff_ne, ne_eq, beq_iff_eq] using this
+      have hn8_mod : n % 8 = 0 := by simpa [Ty.bswapOk] using hcode.1.2
+      have hnb_eq : 8 * (n / 8) = n := by omega
+      have hnb0 : (8 * (n / 8) == 0) = false := beq_false_ne (by omega)
+      have hnb8 : (8 * (n / 8) == 8) = false := by
+        have := hcode.1.1; rw [hnb_eq]; simpa [bne_iff_ne, ne_eq, beq_iff_eq] using this
       have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
-      simp only [hn0, hn8, Bool.false_eq_true, ↓reduceIte, hnw]
+      simp only [hnb0, hnb8, Bool.false_eq_true, ↓reduceIte, hnw]
       exact bits1_let_heq lt hrs (fun w => OpCode.bswap (.bits w)) hw (tup1_list_heq ht ha) hk
   | clz n | cls n | rbit n | ctz n =>
     dsimp only [isDirectLegalOp] at hcode
@@ -492,8 +490,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       have hbc : lt.boolCmp = true := hcode
       obtain ⟨ha, hb⟩ := binary_args_heq rfl rfl hargs
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      dsimp only [legalOp, Ty.hasFloat]
-      simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legalOp]
       erw [legalCmpTree_bool]
       simp only [hbc, ↓reduceIte]
       exact single_direct_let_heq hrs (t := .bool) rfl _
@@ -504,8 +501,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       have ht := directScalarTy_spec hcode
       obtain ⟨ha, hb⟩ := binary_args_heq ht ht hargs
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      dsimp only [legalOp, Ty.hasFloat]
-      simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legalOp]
       erw [legalCmpTree_bits]
       have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
       have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
@@ -575,8 +571,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
     | float f =>
       have ha := binary_args_heq rfl rfl hargs
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      dsimp only [legalOp, Ty.isFloatTree]
-      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legalOp]
       erw [legalBinTree_float]
       exact single_direct_let_heq hrs (t := .float f) rfl _
         (eq_of_heq (pair_tup_heq rfl rfl (tup1_heq rfl ha.1) (tup1_heq rfl ha.2))) hk
@@ -586,8 +581,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
     | float f =>
       obtain ⟨ha, hb, hc⟩ := ternary_args_heq rfl rfl rfl hargs
       rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
-      dsimp only [legalOp, Ty.isFloatTree]
-      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legalOp]
       erw [legalTernaryTree_float]
       exact single_direct_let_heq hrs (t := .float f) rfl _
         (eq_of_heq (triple_tup_heq rfl rfl rfl (tup1_heq rfl ha) (tup1_heq rfl hb)
@@ -598,8 +592,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
     | float f =>
       have ha := unary_args_heq rfl hargs
       rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-      dsimp only [legalOp, Ty.isFloatTree]
-      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legalOp]
       erw [legalUnaryTree_float]
       exact single_direct_let_heq hrs (t := .float f) rfl _
         (eq_of_heq (single_tup_heq rfl (tup1_heq rfl ha))) hk
@@ -610,8 +603,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
     | float f =>
       obtain ⟨ha, hb⟩ := binary_args_heq rfl rfl hargs
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      dsimp only [legalOp, Ty.isFloatTree]
-      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legalOp]
       erw [legalFCmpTree_float]
       exact single_direct_let_heq hrs (t := .bool) rfl _
         (eq_of_heq (pair_tup_heq rfl rfl (tup1_heq rfl ha) (tup1_heq rfl hb))) hk

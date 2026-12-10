@@ -72,7 +72,7 @@ private theorem sift_load_cnt {Γ : Env} {Q : Post []} {X : XPost}
        .let_ { sig := [i64, i64], code := .mul i64, args := (.var p.1, .imm 4, ()) } fun p =>
        .let_ { sig := [i64, i64], code := .add i64, args := (.var base, .var p.1, ()) } fun p =>
        .load i32 (.var p.1) k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   exact bv_load_u32 hm (by rw [bv32_zext64_toNat]; exact hi) (hk _)
 
 private theorem sift_cons_set_perm {α : Type} (x : α) :

@@ -583,23 +583,18 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     rcases args with ⟨a, ⟨⟩⟩
     cases t with
     | bool =>
-      change ins ∈ [.trap] at hmem
-      simp only [List.mem_singleton] at hmem; subst hmem
-      exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
+      exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
     | bits n =>
       dsimp only [opCodeFiSupported, tyFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
-      change ins ∈ (if n % 8 != 0 then [.trap] else if n == 0 then _ else _) at hmem
+      change ins ∈ (if 8 * (n / 8) == 0 then _ else _) at hmem
       split at hmem
       · simp only [List.mem_singleton] at hmem; subst hmem
         exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
-      · split at hmem
-        · simp only [List.mem_singleton] at hmem; subst hmem
-          exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
-        · rename_i hne0
-          have hn0 : 0 < n := Nat.pos_of_ne_zero (by simpa using hne0)
-          apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
-          intro _ _ hr
-          exact instr_nonCall_wf_of_reqSlots fnMeta caller hr (u8_sub64_lt hn0 hsup)
+      · rename_i hne0
+        have hnb0 : 0 < 8 * (n / 8) := Nat.pos_of_ne_zero (by simpa using hne0)
+        apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
+        intro _ _ hr
+        exact instr_nonCall_wf_of_reqSlots fnMeta caller hr (u8_sub64_lt hnb0 (by omega))
     | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | clz n =>
     rcases args with ⟨a, ⟨⟩⟩
@@ -660,19 +655,19 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       · exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial)
   | zext m n =>
     rcases args with ⟨a, ⟨⟩⟩
-    change ins ∈ (if m ≤ n then emitUnary _ _ _ else [.trap]) at hmem
+    change ins ∈ (if m ≤ n then emitUnary _ _ _ else emitUnary _ _ _) at hmem
     split at hmem
     · apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
       intro _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
-    · simp only [List.mem_singleton] at hmem; subst hmem
-      exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
+    · apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
+      intro _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
   | sext m n =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [opCodeFiSupported] at hsup; simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
-    change ins ∈ (if !(m ≤ n) then [.trap] else if m == 0 then _ else _) at hmem
+    change ins ∈ (if !(m ≤ n) then emitUnary _ _ _ else if m == 0 then _ else _) at hmem
     split at hmem
-    · simp only [List.mem_singleton] at hmem; subst hmem
-      exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
+    · apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
+      intro _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
     · split at hmem
       · simp only [List.mem_singleton] at hmem; subst hmem
         exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
@@ -683,12 +678,12 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
         exact instr_nonCall_wf_of_reqSlots fnMeta caller hr (u8_sub64_lt hm0 hsup.1)
   | trunc m n =>
     rcases args with ⟨a, ⟨⟩⟩
-    change ins ∈ (if n ≤ m then emitUnary _ _ _ else [.trap]) at hmem
+    change ins ∈ (if n ≤ m then emitUnary _ _ _ else emitUnary _ _ _) at hmem
     split at hmem
     · apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
       intro _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
-    · simp only [List.mem_singleton] at hmem; subst hmem
-      exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
+    · apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
+      intro _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
   | ofBool n =>
     rcases args with ⟨c, ⟨⟩⟩
     change ins ∈ emitUnary depth c (fun d sa => .trunc d sa (widthMask n)) at hmem

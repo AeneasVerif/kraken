@@ -535,8 +535,7 @@ private theorem wp_let_add_imm64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   rw [wp_let_op2, hVar]
   dsimp only [denoteArg]
   rw [OpCode.wp_add]
-  dsimp only [Ty.hasFloat, lift2, Arg.val, pushTup]
-  rw [ite_eq_right Bool.false_ne_true]
+  dsimp only [lift2, Arg.val, pushTup]
   exact hCont
 
 private theorem emitWideCopyStreams4_false_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -959,8 +958,8 @@ public theorem mkCopyWideBody_multi4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
     rw [hiv0, show vsPre ++ vsOuter = ⟨.bits w, limVal⟩ :: (vsGuard ++ vsOuter) from rfl, hlim0]
     dsimp only
     rw [OpCode.wp_cmp _ _ rfl]
-    dsimp only [arg_val_var, Ty.hasFloat, liftCmp, CmpOp.evalBits, pushTup]
-    rw [ite_eq_right Bool.false_ne_true, cast_eq]
+    dsimp only [arg_val_var, liftCmp, CmpOp.evalBits, pushTup]
+    rw [cast_eq]
     rw [denote_jnz_eq, denoteArg_var0]
     dsimp only [wp, arg_val_var]
     rw [ule_limit_iff3 h4lt h4Bnd hle hrem]
@@ -1018,11 +1017,9 @@ public theorem mkCopyWideBody_multi4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
             rw [ite_eq_left rfl]
             rw [wp_let_op1, denoteArg_ivVarIdx (vsLocal := vs1) 32 true ivs 1 rfl 0]
             dsimp only; rw [OpCode.wp_zext]; dsimp only [arg_val_var, pushTup]
-            refine ⟨by decide, ?_⟩
             rw [← List.cons_append, wp_let_op1,
               denoteArg_ivVarIdx (vsLocal := ⟨i64, _⟩ :: vs1) 32 true ivs 2 rfl 1]
             dsimp only; rw [OpCode.wp_zext]; dsimp only [arg_val_var, pushTup]
-            refine ⟨by decide, ?_⟩
             rw [← List.cons_append]
             exact hTail (⟨i64, _⟩ :: ⟨i64, _⟩ :: vs1)
               ⟨Or.inl rfl, fun _ => ⟨rfl, fun _ => rfl⟩⟩
@@ -1030,7 +1027,6 @@ public theorem mkCopyWideBody_multi4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
             rw [ite_eq_right Bool.false_ne_true]
             rw [wp_let_op1, denoteArg_ivVarIdx (vsLocal := vs1) 32 false ivs 1 rfl 0]
             dsimp only; rw [OpCode.wp_zext]; dsimp only [arg_val_var, pushTup]
-            refine ⟨by decide, ?_⟩
             rw [← List.cons_append]
             exact hTail (⟨i64, _⟩ :: vs1) ⟨Or.inl rfl, fun _ => ⟨rfl, fun h => by cases h⟩⟩
         | false =>
@@ -1241,8 +1237,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
                 injection hda with hda; cases hda
                 obtain ⟨hKLt, bA, hBA, hvEq⟩ := resolveBaseOff_correct hm ha hr
                 dsimp only [Op.wp] at hwp ⊢; rw [OpCode.wp_add] at hwp ⊢
-                dsimp only [Ty.hasFloat, lift2, vals, Arg.val] at hwp ⊢
-                rw [ite_eq_right Bool.false_ne_true] at hwp ⊢
+                dsimp only [lift2, vals, Arg.val] at hwp ⊢
                 refine hStep (aVal.val + c, ()) ?_ hwp
                 exact baseOffEnvMatch_push hm _ _ fun k'' o'' h => by
                   cases h
@@ -1257,8 +1252,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
                 injection hda with hda; cases hda
                 obtain ⟨hKLt, bA, hBA, hvEq⟩ := resolveBaseOff_correct hm hb hr
                 dsimp only [Op.wp] at hwp ⊢; rw [OpCode.wp_add] at hwp ⊢
-                dsimp only [Ty.hasFloat, lift2, vals, Arg.val] at hwp ⊢
-                rw [ite_eq_right Bool.false_ne_true] at hwp ⊢
+                dsimp only [lift2, vals, Arg.val] at hwp ⊢
                 refine hStep (c + bVal.val, ()) ?_ hwp
                 exact baseOffEnvMatch_push hm _ _ fun k'' o'' h => by
                   cases h
@@ -1275,8 +1269,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
                 injection hda with hda; cases hda
                 obtain ⟨hKLt, bA, hBA, hvEq⟩ := resolveBaseOff_correct hm ha hr
                 dsimp only [Op.wp] at hwp ⊢; rw [OpCode.wp_sub] at hwp ⊢
-                dsimp only [Ty.hasFloat, lift2, vals, Arg.val] at hwp ⊢
-                rw [ite_eq_right Bool.false_ne_true] at hwp ⊢
+                dsimp only [lift2, vals, Arg.val] at hwp ⊢
                 refine hStep (aVal.val - c, ()) ?_ hwp
                 exact baseOffEnvMatch_push hm _ _ fun k'' o'' h => by
                   cases h

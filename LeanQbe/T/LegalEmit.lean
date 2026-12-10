@@ -412,7 +412,7 @@ theorem sextToWEmit_bundle (target : LegalTarget) {n w : Nat} (hw : w ∈ target
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (by omega) hpow),
             Nat.mod_eq_of_lt (by omega)]
         dsimp only [Emit.wp, OpCode.wp]
-        simp only [Tup.get, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+        simp only [Tup.get, lift2]
         rw [hsh, signExtend_eq_shl_ashr hn0 hnwl a]
         exact hp)
 

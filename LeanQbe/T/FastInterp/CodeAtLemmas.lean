@@ -214,12 +214,12 @@ private theorem emitOp_length_aux (depth : Nat) :
     | _ => rfl
   | _, ⟨.bswap t, (a, ())⟩ => by
     cases t with
+    | bool => cases a <;> rfl
     | bits n =>
       cases a <;> (
-        change List.length (if n % 8 != 0 then _ else if n == 0 then _ else _) =
-            List.length (if n % 8 != 0 then _ else if n == 0 then _ else _)
-        split <;> try split
-        all_goals rfl)
+        change List.length (if 8 * (n / 8) == 0 then _ else _) =
+            List.length (if 8 * (n / 8) == 0 then _ else _)
+        split <;> rfl)
     | _ => rfl
   | _, ⟨.clz n, (a, ())⟩ => by
     cases n <;> cases a <;> rfl

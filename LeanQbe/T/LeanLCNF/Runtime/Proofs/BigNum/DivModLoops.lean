@@ -515,8 +515,7 @@ public theorem divmodInv21Guard_wp {Γ : Env} {Q : Post []} {X : XPost}
           inv21Spec d1 v))) at hcases
     simp only [Blocks.get]
     refine wp_jnz_true rfl ?_
-    simp only [wp_let_umulw_eq, wp_let_add_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-      lift2, Arg.val]
+    simp only [wp_let_umulw_eq, wp_let_add_eq, lift2, Arg.val]
     refine LeanQbe.T.wp_join_group
       (fun (iv : Tup Val [i64]) mG =>
         mG = m ∧ Int.natAbs ((iv.1.toNat : Int) - (inv21Target d1 : Int)) <
@@ -528,12 +527,10 @@ public theorem divmodInv21Guard_wp {Γ : Env} {Q : Post []} {X : XPost}
       exact hRec1 (v', ()) m hlt rfl
     · intro Js hJs
       rw [wp_let_cmp_eq]
-      simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp, CmpOp.evalBits,
-        Arg.val]
+      simp only [cast_eq, liftCmp, CmpOp.evalBits, Arg.val]
       by_cases hhi : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).ult d1 = true
       · refine wp_jnz_true hhi ?_
-        simp only [wp_let_sub_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-          Arg.val, wp_jump]
+        simp only [wp_let_sub_eq, lift2, Arg.val, wp_jump]
         have ⟨hgt, hsub⟩ := hcases.1 hhi
         apply hJs
         refine ⟨rfl, ?_⟩
@@ -543,7 +540,7 @@ public theorem divmodInv21Guard_wp {Γ : Env} {Q : Post []} {X : XPost}
       · have hhiGe : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).ult d1 = false :=
           Bool.eq_false_iff.mpr hhi
         refine wp_jnz_false hhiGe ?_
-        simp only [wp_let_sub_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val]
+        simp only [wp_let_sub_eq, lift2, Arg.val]
         let rHi := 0xffffffffffffffff#64 - (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)
         let rLo := 0xffffffffffffffff#64 - v * d1
         refine LeanQbe.T.wp_join_group
@@ -552,8 +549,7 @@ public theorem divmodInv21Guard_wp {Γ : Env} {Q : Post []} {X : XPost}
         · intro _ ⟨⟩ mG2 ⟨hmG2, hor⟩
           subst mG2
           have ⟨hlt, hadd⟩ := hcases.2.1 hhiGe hor
-          simp only [Blocks.get, wp_let_add_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-            lift2, Arg.val, wp_jump]
+          simp only [Blocks.get, wp_let_add_eq, lift2, Arg.val, wp_jump]
           apply hJs
           refine ⟨rfl, ?_⟩
           dsimp only [vals, Arg.val]
@@ -561,14 +557,12 @@ public theorem divmodInv21Guard_wp {Γ : Env} {Q : Post []} {X : XPost}
           exact int_natAbs_add_dec hlt
         · intro Js1 hJs1
           rw [wp_let_cmp_eq]
-          simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp, CmpOp.evalBits,
-            Arg.val]
+          simp only [cast_eq, liftCmp, CmpOp.evalBits, Arg.val]
           by_cases hrHi0 : rHi = 0#64
           · have hgtF : (0#64 : BitVec 64).ult rHi = false := by rw [hrHi0]; rfl
             refine wp_jnz_false hgtF ?_
             rw [wp_let_cmp_eq]
-            simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp,
-              CmpOp.evalBits, Arg.val]
+            simp only [cast_eq, liftCmp, CmpOp.evalBits, Arg.val]
             by_cases hrLo : d1.ule rLo = true
             · refine wp_jnz_true hrLo ?_
               rw [wp_jump]

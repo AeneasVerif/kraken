@@ -120,18 +120,16 @@ theorem legalBswapTree_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
       Wf G D (legalBswapTree target t xs₁ k₁) (legalBswapTree target t xs₂ k₂) := by
   intro t G D xs₁ xs₂ hxs k₁ k₂ hk
   dsimp only [legalBswapTree]
-  split
-  · exact .hlt
-  · refine legalUnaryTree_wf target .bswap (fun _ => false)
-      (fun {_ _ _ _ _ _} _ _ => .hlt)
-      ?_
-      (fun _ {_ _ _ _ _ _} _ _ => .hlt)
-      t hxs hk
-    intro n G' D' x₁ x₂ c₁ c₂ hx hc
+  refine legalUnaryTree_wf target .bswap (fun _ => false)
+    (fun {_ _ _ _ _ _} hx hc => hc (fun _ p => p) _ _ hx)
+    ?_ ?_ t hxs hk
+  · intro n G' D' x₁ x₂ c₁ c₂ hx hc
     split
     · exact hc (fun _ p => p) _ _ (.imm _)
     · split
-      · exact hc (fun _ p => p) _ _ hx
+      · split
+        · exact hc (fun _ p => p) _ _ hx
+        · exact emitMaskToN_wf 8 (target.widenWidth n) hx hc
       · split
         · exact Wf.let1 _ hx hc
         · split
@@ -139,6 +137,13 @@ theorem legalBswapTree_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
               Wf.let2 _ hbw (.imm _) fun h2 r₁ r₂ hr =>
                 hc (sub_trans h1 h2) r₁ r₂ hr
           · exact .hlt
+  · intro f G' D' x₁ x₂ c₁ c₂ hx hc
+    split
+    · exact hc (fun _ p => p) _ _ hx
+    · exact Wf.let1 _ hx fun h1 bx₁ bx₂ hbx =>
+        Wf.let1 _ hbx fun h2 br₁ br₂ hbr =>
+          Wf.let1 _ hbr fun h3 r₁ r₂ hr =>
+            hc (sub_trans h1 (sub_trans h2 h3)) r₁ r₂ hr
 
 theorem legalTernaryTree_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (mkCode : (u : Ty) → OpCode [u, u, u] [u]) (vecSupported : (u : Ty) → Bool)
@@ -561,7 +566,15 @@ theorem legalCmpTree_goMask_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
               emitSextToW_wf n (target.widenWidth n) (hb.weaken h1) fun h2 sb₁ sb₂ hsb =>
                 Wf.let2 _ (hsa.weaken h2) hsb fun h3 r₁ r₂ hr =>
                   hc (sub_trans h1 (sub_trans h2 h3)) _ _ (TRel.single hr)
-  | .float _, _, _, _, _, _, _, _, _, _, _, _ => .hlt
+  | .float _, _, _, fx₁, fx₂, fy₁, fy₂, hfx, hfy, _, _, hc => by
+    rcases fx₁ with ⟨a₁, ⟨⟩⟩; rcases fx₂ with ⟨a₂, ⟨⟩⟩
+    rcases fy₁ with ⟨b₁, ⟨⟩⟩; rcases fy₂ with ⟨b₂, ⟨⟩⟩
+    cases hfx with | cons ha _ => cases hfy with | cons hb _ =>
+    dsimp only [legalCmpTree.goMask]
+    exact Wf.let1 _ ha fun h1 ba₁ ba₂ hba =>
+      Wf.let1 _ (hb.weaken h1) fun h2 bb₁ bb₂ hbb =>
+        Wf.let2 _ (hba.weaken h2) hbb fun h3 r₁ r₂ hr =>
+          hc (sub_trans h1 (sub_trans h2 h3)) _ _ (TRel.single hr)
   | .pair u1 u2, _, _, fx₁, fx₂, fy₁, fy₂, hfx, hfy, c₁, c₂, hc => by
     dsimp only [legalCmpTree.goMask]
     obtain ⟨hx1, hx2⟩ := TRel_tupSplit hfx
@@ -605,7 +618,15 @@ theorem legalCmpTree_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
               emitSextToW_wf n (target.widenWidth n) (hb.weaken h1) fun h2 sb₁ sb₂ hsb =>
                 Wf.let2 _ (hsa.weaken h2) hsb fun h3 r₁ r₂ hr =>
                   hk (sub_trans h1 (sub_trans h2 h3)) _ _ (TRel.single hr)
-  | .float _, _, _, _, _, _, _, _, _, _, _, _ => .hlt
+  | .float _, _, _, fx₁, fx₂, fy₁, fy₂, hfx, hfy, _, _, hc => by
+    rcases fx₁ with ⟨a₁, ⟨⟩⟩; rcases fx₂ with ⟨a₂, ⟨⟩⟩
+    rcases fy₁ with ⟨b₁, ⟨⟩⟩; rcases fy₂ with ⟨b₂, ⟨⟩⟩
+    cases hfx with | cons ha _ => cases hfy with | cons hb _ =>
+    dsimp only [legalCmpTree]
+    exact Wf.let1 _ ha fun h1 ba₁ ba₂ hba =>
+      Wf.let1 _ (hb.weaken h1) fun h2 bb₁ bb₂ hbb =>
+        Wf.let2 _ (hba.weaken h2) hbb fun h3 r₁ r₂ hr =>
+          hc (sub_trans h1 (sub_trans h2 h3)) _ _ (TRel.single hr)
   | .pair t1 t2, _, _, xs₁, xs₂, ys₁, ys₂, hxs, hys, k₁, k₂, hk =>
     splitLegalToLeaves_wf target (.pair t1 t2) hxs fun hG1 fx₁ fx₂ hfx =>
     splitLegalToLeaves_wf target (.pair t1 t2) (TRel_argRel_weaken' hG1 hys) fun hG2 fy₁ fy₂ hfy =>
@@ -780,8 +801,10 @@ theorem legalFCmpTree_goFCmp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       (∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂, TRel (ArgRel G') y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) →
       Wf G D (legalFCmpTree.goFCmp target o u fx₁ fy₁ k₁)
              (legalFCmpTree.goFCmp target o u fx₂ fy₂ k₂)
-  | .bool, _, _, _, _, _, _, _, _, _, _, _ => .hlt
-  | .bits _, _, _, _, _, _, _, _, _, _, _, _ => .hlt
+  | .bool, _, _, _, _, _, _, _, _, _, _, hk =>
+    hk (fun _ p => p) _ _ (TRel.single (ArgRel.imm _))
+  | .bits _, _, _, _, _, _, _, _, _, _, _, hk =>
+    hk (fun _ p => p) _ _ (TRel.single (ArgRel.imm _))
   | .float _, _, _, fx₁, fx₂, fy₁, fy₂, hfx, hfy, _, _, hk => by
     rcases fx₁ with ⟨a₁, ⟨⟩⟩; rcases fx₂ with ⟨a₂, ⟨⟩⟩
     rcases fy₁ with ⟨b₁, ⟨⟩⟩; rcases fy₂ with ⟨b₂, ⟨⟩⟩
@@ -805,8 +828,10 @@ theorem legalFCmpTree_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
         {k₂ : Tup (Arg V₂) (target.legalTys t.mask) → Expr V₂ L₂ rs},
       (∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂, TRel (ArgRel G') y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) →
       Wf G D (legalFCmpTree target o t xs₁ ys₁ k₁) (legalFCmpTree target o t xs₂ ys₂ k₂)
-  | .bool, _, _, _, _, _, _, _, _, _, _, _ => .hlt
-  | .bits _, _, _, _, _, _, _, _, _, _, _, _ => .hlt
+  | .bool, _, _, _, _, _, _, _, _, _, _, hk =>
+    hk (fun _ p => p) _ _ (TRel.single (ArgRel.imm _))
+  | .bits _, _, _, _, _, _, _, _, _, _, _, hk =>
+    hk (fun _ p => p) _ _ (TRel.single (ArgRel.imm _))
   | .float _, _, _, fx₁, fx₂, fy₁, fy₂, hfx, hfy, _, _, hk => by
     rcases fx₁ with ⟨a₁, ⟨⟩⟩; rcases fx₂ with ⟨a₂, ⟨⟩⟩
     rcases fy₁ with ⟨b₁, ⟨⟩⟩; rcases fy₂ with ⟨b₂, ⟨⟩⟩
@@ -956,12 +981,12 @@ theorem legalShufd_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
   | bool | bits _ | float _ =>
     dsimp only [legalShufd]
     split
-    · exact .hlt
+    · exact hk (fun _ p => p) _ _ hxs
     · exact legalSimdScalar128_wf target h128 _ hxs hxs hk
   | pair a b iha ihb =>
     dsimp only [legalShufd]
     split
-    · exact .hlt
+    · exact hk (fun _ p => p) _ _ hxs
     · split
       · next h =>
         obtain ⟨hx1, _⟩ := TRel.cons_iff.1 (packedToTup_rel h hxs)
@@ -994,13 +1019,13 @@ theorem legalBlendw_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
   | bool | bits _ | float _ =>
     dsimp only [legalBlendw]
     split
-    · exact .hlt
+    · exact hk (fun _ p => p) _ _ hxs
     · exact legalSimdScalar128_wf target (fun ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 cont =>
         scalarBlendw128_wf imm ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 cont) _ hxs hys hk
   | pair a b iha ihb =>
     dsimp only [legalBlendw]
     split
-    · exact .hlt
+    · exact hk (fun _ p => p) _ _ hxs
     · split
       · next h =>
         obtain ⟨hx1, _⟩ := TRel.cons_iff.1 (packedToTup_rel h hxs)
@@ -1037,13 +1062,13 @@ theorem legalAlignr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
   | bool | bits _ | float _ =>
     dsimp only [legalAlignr]
     split
-    · exact .hlt
+    · exact hk (fun _ p => p) _ _ hxs
     · exact legalSimdScalar128_wf target (fun hh0 hh1 hh2 hh3 hl0 hl1 hl2 hl3 cont =>
         scalarAlignr128_wf imm hh0 hh1 hh2 hh3 hl0 hl1 hl2 hl3 cont) _ hxs hys hk
   | pair a b iha ihb =>
     dsimp only [legalAlignr]
     split
-    · exact .hlt
+    · exact hk (fun _ p => p) _ _ hxs
     · split
       · next h =>
         obtain ⟨hx1, _⟩ := TRel.cons_iff.1 (packedToTup_rel h hxs)
@@ -1079,13 +1104,13 @@ theorem legalShufb_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
   | bool | bits _ | float _ =>
     dsimp only [legalShufb]
     split
-    · exact .hlt
+    · exact hk (fun _ p => p) _ _ hxs
     · exact legalSimdScalar128_wf target (fun ha0 ha1 ha2 ha3 hm0 hm1 hm2 hm3 cont =>
         scalarShufb128_wf ha0 ha1 ha2 ha3 hm0 hm1 hm2 hm3 cont) _ hxs hys hk
   | pair a b iha ihb =>
     dsimp only [legalShufb]
     split
-    · exact .hlt
+    · exact hk (fun _ p => p) _ _ hxs
     · split
       · next h =>
         obtain ⟨hx1, _⟩ := TRel.cons_iff.1 (packedToTup_rel h hxs)
@@ -1106,6 +1131,37 @@ theorem legalShufb_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
                 (tupToSplit_rel hff (TRel_tupAppend (TRel_argRel_weaken' hG2 hra) hrb))
         · exact legalSimdScalar128_wf target (fun ha0 ha1 ha2 ha3 hm0 hm1 hm2 hm3 cont =>
             scalarShufb128_wf ha0 ha1 ha2 ha3 hm0 hm1 hm2 hm3 cont) (.pair a b) hxs hys hk
+
+theorem legalFloatBits2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+    (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
+    (f : Fmt) {x₁ y₁ : Arg V₁ (.float f)} {x₂ y₂ : Arg V₂ (.float f)}
+    (hx : ArgRel G (.float f) x₁ x₂) (hy : ArgRel G (.float f) y₁ y₂)
+    {k₁ : Arg V₁ (.float f) → Expr V₁ L₁ rs} {k₂ : Arg V₂ (.float f) → Expr V₂ L₂ rs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' (.float f) r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂))
+      :
+    Wf G D (legalFloatBits2 mkOp f x₁ y₁ k₁) (legalFloatBits2 mkOp f x₂ y₂ k₂) := by
+  dsimp only [legalFloatBits2]
+  exact Wf.let1 _ hx fun h1 bx₁ bx₂ hbx =>
+    Wf.let1 _ (hy.weaken h1) fun h2 by₁ by₂ hby =>
+      Wf.let2 (mkOp f.width) (hbx.weaken h2) hby fun h3 br₁ br₂ hbr =>
+        Wf.let1 _ hbr fun h4 r₁ r₂ hr =>
+          hk (sub_trans h1 (sub_trans h2 (sub_trans h3 h4))) r₁ r₂ hr
+
+theorem legalFloatBits1_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+    (mkOp : (w : Nat) → OpCode [.bits w] [.bits w])
+    (f : Fmt) {x₁ : Arg V₁ (.float f)} {x₂ : Arg V₂ (.float f)}
+    (hx : ArgRel G (.float f) x₁ x₂)
+    {k₁ : Arg V₁ (.float f) → Expr V₁ L₁ rs} {k₂ : Arg V₂ (.float f) → Expr V₂ L₂ rs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' (.float f) r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂))
+      :
+    Wf G D (legalFloatBits1 mkOp f x₁ k₁) (legalFloatBits1 mkOp f x₂ k₂) := by
+  dsimp only [legalFloatBits1]
+  exact Wf.let1 _ hx fun h1 bx₁ bx₂ hbx =>
+    Wf.let1 (mkOp f.width) hbx fun h2 br₁ br₂ hbr =>
+      Wf.let1 _ hbr fun h3 r₁ r₂ hr =>
+        hk (sub_trans h1 (sub_trans h2 h3)) r₁ r₂ hr
 
 theorem legalFloatBit2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}

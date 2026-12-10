@@ -280,71 +280,72 @@ theorem pushTBlocks_length {rs : List Ty} :
     rw [pushTBlocks_append bs [⟨ts, b⟩]]
     simp [pushTBlocks_length bs]
 
-/-! ## Opcode Soundness Theorem across all 64 OpCodes -/
+/-! ## Opcode Soundness Theorem across all 67 OpCodes -/
 
 theorem evalFloat1_isSome
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
-    (t : Ty) (ht : t.isFloatTree = true) (a : Val t) :
+    (t : Ty) (a : Val t) :
     (evalFloat1 op t a).isSome = true := by
   induction t with
-  | float f => rfl
+  | float _ | bool | bits _ => rfl
   | pair s u ihs ihu =>
-    simp only [Ty.isFloatTree, Bool.and_eq_true] at ht
     dsimp only [evalFloat1]
-    rcases Option.isSome_iff_exists.1 (ihs ht.1 a.1) with ⟨r1, hr1⟩
-    rcases Option.isSome_iff_exists.1 (ihu ht.2 a.2) with ⟨r2, hr2⟩
+    rcases Option.isSome_iff_exists.1 (ihs a.1) with ⟨r1, hr1⟩
+    rcases Option.isSome_iff_exists.1 (ihu a.2) with ⟨r2, hr2⟩
     simp [hr1, hr2]
-  | bool => cases ht
-  | bits => cases ht
 
 theorem evalFloat2_isSome (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
-    (t : Ty) (ht : t.isFloatTree = true) (a b : Val t) :
+    (t : Ty) (a b : Val t) :
     (evalFloat2 op t a b).isSome = true := by
   induction t with
-  | float f => rfl
+  | float _ | bool | bits _ => rfl
   | pair s u ihs ihu =>
-    simp only [Ty.isFloatTree, Bool.and_eq_true] at ht
     dsimp only [evalFloat2]
-    rcases Option.isSome_iff_exists.1 (ihs ht.1 a.1 b.1) with ⟨r1, hr1⟩
-    rcases Option.isSome_iff_exists.1 (ihu ht.2 a.2 b.2) with ⟨r2, hr2⟩
+    rcases Option.isSome_iff_exists.1 (ihs a.1 b.1) with ⟨r1, hr1⟩
+    rcases Option.isSome_iff_exists.1 (ihu a.2 b.2) with ⟨r2, hr2⟩
     simp [hr1, hr2]
-  | bool => cases ht
-  | bits => cases ht
 
 theorem evalFloat3_isSome (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
-    (t : Ty) (ht : t.isFloatTree = true) (a b c : Val t) :
+    (t : Ty) (a b c : Val t) :
     (evalFloat3 op t a b c).isSome = true := by
   induction t with
-  | float f => rfl
+  | float _ | bool | bits _ => rfl
   | pair s u ihs ihu =>
-    simp only [Ty.isFloatTree, Bool.and_eq_true] at ht
     dsimp only [evalFloat3]
-    rcases Option.isSome_iff_exists.1 (ihs ht.1 a.1 b.1 c.1) with ⟨r1, hr1⟩
-    rcases Option.isSome_iff_exists.1 (ihu ht.2 a.2 b.2 c.2) with ⟨r2, hr2⟩
+    rcases Option.isSome_iff_exists.1 (ihs a.1 b.1 c.1) with ⟨r1, hr1⟩
+    rcases Option.isSome_iff_exists.1 (ihu a.2 b.2 c.2) with ⟨r2, hr2⟩
     simp [hr1, hr2]
-  | bool => cases ht
-  | bits => cases ht
 
-/-- Exact operational soundness for all 64 OpCodes: `wp` guarantees `eval?` produces a result
+/-- Exact operational soundness for all 67 OpCodes: `wp` guarantees `eval?` produces a result
     satisfying `post`. -/
 theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {post : Tup Val rs → Prop} → c.wp args post → ∃ res, c.eval? args = some res ∧ post res
-  | _, _, .copy _, (_, ()), _, hw | _, _, .not _, (_, ()), _, hw
+  | _, _, .copy _, (_, ()), _, hw | _, _, .neg _, (_, ()), _, hw
+  | _, _, .not _, (_, ()), _, hw | _, _, .bswap _, (_, ()), _, hw
   | _, _, .clz _, (_, ()), _, hw | _, _, .cls _, (_, ()), _, hw
   | _, _, .rbit _, (_, ()), _, hw | _, _, .ctz _, (_, ()), _, hw
-  | _, _, .popcnt _, (_, ()), _, hw | _, _, .ofBool _, (_, ()), _, hw
-  | _, _, .unpair _ _, (_, ()), _, hw | _, _, .bitcast _ _ _, (_, ()), _, hw
+  | _, _, .popcnt _, (_, ()), _, hw | _, _, .zext _ _, (_, ()), _, hw
+  | _, _, .sext _ _, (_, ()), _, hw | _, _, .trunc _ _, (_, ()), _, hw
+  | _, _, .ofBool _, (_, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
+  | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .shufd _ _, (_, ()), _, hw
+  | _, _, .fneg _, (_, ()), _, hw | _, _, .fabs _, (_, ()), _, hw
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
-  | _, _, .fcvt f g, (a, ()), post, hw => by
+  | _, _, .fcvt f g, (a, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, evalConvertFloat_sound f g a hw⟩
-  | _, _, .and _, (_, _, ()), _, hw | _, _, .or _, (_, _, ()), _, hw
-  | _, _, .xor _, (_, _, ()), _, hw | _, _, .umulw _, (_, _, ()), _, hw
+  | _, _, .add _, (_, _, ()), _, hw | _, _, .sub _, (_, _, ()), _, hw
+  | _, _, .mul _, (_, _, ()), _, hw | _, _, .and _, (_, _, ()), _, hw
+  | _, _, .or _, (_, _, ()), _, hw | _, _, .xor _, (_, _, ()), _, hw
+  | _, _, .shl _, (_, _, ()), _, hw | _, _, .lshr _, (_, _, ()), _, hw
+  | _, _, .ashr _, (_, _, ()), _, hw | _, _, .rotl _, (_, _, ()), _, hw
+  | _, _, .rotr _, (_, _, ()), _, hw | _, _, .umulw _, (_, _, ()), _, hw
   | _, _, .smulw _, (_, _, ()), _, hw | _, _, .udiv0 _, (_, _, ()), _, hw
   | _, _, .sdiv0 _, (_, _, ()), _, hw | _, _, .urem0 _, (_, _, ()), _, hw
   | _, _, .srem0 _, (_, _, ()), _, hw | _, _, .mkpair _ _, (_, _, ()), _, hw
+  | _, _, .shufb _, (_, _, ()), _, hw | _, _, .alignr _ _, (_, _, ()), _, hw
+  | _, _, .blendw _ _, (_, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
   | _, _, .ternlog _ _, (_, _, _, ()), _, hw | _, _, .fshl _, (_, _, _, ()), _, hw
@@ -353,178 +354,58 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .sha256rnds2, (_, _, _, ()), _, hw
   | _, _, .prefetch _, (_, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
-  | _, _, .neg _, (_, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    revert hw; split <;> intro hw
-    · exact False.elim hw
-    · exact ⟨_, rfl, hw⟩
-  | _, _, .bswap t, (a, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases h : t.bswapOk
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      exact ⟨_, rfl, hw⟩
-  | _, _, .zext m n, (_, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    obtain ⟨hmn, hp⟩ := hw; simp only [hmn, ↓reduceIte]; exact ⟨_, rfl, hp⟩
-  | _, _, .sext m n, (_, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    obtain ⟨hmn, hp⟩ := hw; simp only [hmn, ↓reduceIte]; exact ⟨_, rfl, hp⟩
-  | _, _, .trunc m n, (_, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    obtain ⟨hmn, hp⟩ := hw; simp only [hmn, ↓reduceIte]; exact ⟨_, rfl, hp⟩
-  | _, _, .shufd t imm, (_, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    obtain ⟨h1, h2, hp⟩ := hw
-    simp only [decide_eq_true_iff.mpr h1, beq_iff_eq.mpr h2, Bool.and_self, ↓reduceIte]
-    exact ⟨_, rfl, hp⟩
-  | _, _, .fneg t, (a, ()), _, hw | _, _, .fabs t, (a, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases h : t.isFloatTree
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      exact ⟨_, rfl, hw⟩
-  | _, _, .add _, (_, _, ()), _, hw | _, _, .sub _, (_, _, ()), _, hw
-  | _, _, .mul _, (_, _, ()), _, hw | _, _, .shl _, (_, _, ()), _, hw
-  | _, _, .lshr _, (_, _, ()), _, hw | _, _, .ashr _, (_, _, ()), _, hw
-  | _, _, .rotl _, (_, _, ()), _, hw | _, _, .rotr _, (_, _, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    revert hw; split <;> intro hw
-    · exact False.elim hw
-    · exact ⟨_, rfl, hw⟩
-  | _, _, .udiv _, (a, b, ()), _, hw | _, _, .urem _, (a, b, ()), _, hw => by
+  | _, _, .udiv _, (_, _, ()), _, hw | _, _, .urem _, (_, _, ()), _, hw => by
     dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
     obtain ⟨h1, hp⟩ := hw; simp only [ne_eq, h1, not_false_eq_true, ↓reduceIte]; exact ⟨_, rfl, hp⟩
   | _, _, .sdiv _, (_, _, ()), _, hw | _, _, .srem _, (_, _, ()), _, hw => by
     dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
     obtain ⟨h1, hp⟩ := hw; simp only [h1, ↓reduceIte]; exact ⟨_, rfl, hp⟩
-  | _, _, .shufb t, (_, _, ()), _, hw | _, _, .alignr t _, (_, _, ()), _, hw
-  | _, _, .blendw t _, (_, _, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    obtain ⟨h1, h2, hp⟩ := hw
-    simp only [decide_eq_true_iff.mpr h1, beq_iff_eq.mpr h2, Bool.and_self, ↓reduceIte]
-    exact ⟨_, rfl, hp⟩
-  | _, _, .cmp _ t _ h', (_, _, ()), _, hw => by
-    subst h'; dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]; simp only [cast_eq]
-    cases h : t.hasFloat
-    · simp only [h, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      exact ⟨_, rfl, hw⟩
-    · simp only [h, ↓reduceIte] at hw
+  | _, _, .cmp _ _ _ h', (_, _, ()), _, hw => by
+    subst h'; dsimp only [OpCode.eval?]; simp only [cast_eq]; exact ⟨_, rfl, hw⟩
   | _, _, .blend _ _ h', (_, _, _, ()), _, hw => by
-    subst h'; dsimp only [OpCode.eval?]
-    exact ⟨_, rfl, hw⟩
-  | _, _, .fcmp _ t _ h', (_, _, ()), _, hw => by
-    subst h'; dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]; simp only [cast_eq]
-    cases h : t.isFloatTree
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      exact ⟨_, rfl, hw⟩
+    subst h'; dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
+  | _, _, .fcmp _ _ _ h', (_, _, ()), _, hw => by
+    subst h'; dsimp only [OpCode.eval?]; simp only [cast_eq]; exact ⟨_, rfl, hw⟩
   | _, _, .fadd t, (a, b, ()), post, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases h : t.isFloatTree
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      have he := evalFloat2_isSome Float.Model.UnpackedFloat.add t h a b
-      rcases Option.isSome_iff_exists.1 he with ⟨r, hr⟩
-      have heq : OpCode.eval? (.fadd t) (a, b, ()) = some (r, ()) := by
-        dsimp only [OpCode.eval?]; simp [hr]
-      have hp := OpCode.eval?_sound (.fadd t) (a, b, ()) post heq (by
-        dsimp only [OpCode.wp]
-        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        exact hw)
-      exact ⟨(r, ()), heq, hp⟩
+    rcases Option.isSome_iff_exists.1 (evalFloat2_isSome Float.Model.UnpackedFloat.add t a b) with
+      ⟨r, hr⟩
+    have heq : OpCode.eval? (.fadd t) (a, b, ()) = some (r, ()) := by
+      dsimp only [OpCode.eval?]; simp [hr]
+    exact ⟨(r, ()), heq, OpCode.eval?_sound (.fadd t) (a, b, ()) post heq hw⟩
   | _, _, .fsub t, (a, b, ()), post, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases h : t.isFloatTree
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      have he := evalFloat2_isSome Float.Model.UnpackedFloat.sub t h a b
-      rcases Option.isSome_iff_exists.1 he with ⟨r, hr⟩
-      have heq : OpCode.eval? (.fsub t) (a, b, ()) = some (r, ()) := by
-        dsimp only [OpCode.eval?]; simp [hr]
-      have hp := OpCode.eval?_sound (.fsub t) (a, b, ()) post heq (by
-        dsimp only [OpCode.wp]
-        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        exact hw)
-      exact ⟨(r, ()), heq, hp⟩
+    rcases Option.isSome_iff_exists.1 (evalFloat2_isSome Float.Model.UnpackedFloat.sub t a b) with
+      ⟨r, hr⟩
+    have heq : OpCode.eval? (.fsub t) (a, b, ()) = some (r, ()) := by
+      dsimp only [OpCode.eval?]; simp [hr]
+    exact ⟨(r, ()), heq, OpCode.eval?_sound (.fsub t) (a, b, ()) post heq hw⟩
   | _, _, .fmul t, (a, b, ()), post, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases h : t.isFloatTree
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      have he := evalFloat2_isSome Float.Model.UnpackedFloat.mul t h a b
-      rcases Option.isSome_iff_exists.1 he with ⟨r, hr⟩
-      have heq : OpCode.eval? (.fmul t) (a, b, ()) = some (r, ()) := by
-        dsimp only [OpCode.eval?]; simp [hr]
-      have hp := OpCode.eval?_sound (.fmul t) (a, b, ()) post heq (by
-        dsimp only [OpCode.wp]
-        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        exact hw)
-      exact ⟨(r, ()), heq, hp⟩
+    rcases Option.isSome_iff_exists.1 (evalFloat2_isSome Float.Model.UnpackedFloat.mul t a b) with
+      ⟨r, hr⟩
+    have heq : OpCode.eval? (.fmul t) (a, b, ()) = some (r, ()) := by
+      dsimp only [OpCode.eval?]; simp [hr]
+    exact ⟨(r, ()), heq, OpCode.eval?_sound (.fmul t) (a, b, ()) post heq hw⟩
   | _, _, .fdiv t, (a, b, ()), post, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases h : t.isFloatTree
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      have he := evalFloat2_isSome Float.Model.UnpackedFloat.div t h a b
-      rcases Option.isSome_iff_exists.1 he with ⟨r, hr⟩
-      have heq : OpCode.eval? (.fdiv t) (a, b, ()) = some (r, ()) := by
-        dsimp only [OpCode.eval?]; simp [hr]
-      have hp := OpCode.eval?_sound (.fdiv t) (a, b, ()) post heq (by
-        dsimp only [OpCode.wp]
-        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        exact hw)
-      exact ⟨(r, ()), heq, hp⟩
+    rcases Option.isSome_iff_exists.1 (evalFloat2_isSome Float.Model.UnpackedFloat.div t a b) with
+      ⟨r, hr⟩
+    have heq : OpCode.eval? (.fdiv t) (a, b, ()) = some (r, ()) := by
+      dsimp only [OpCode.eval?]; simp [hr]
+    exact ⟨(r, ()), heq, OpCode.eval?_sound (.fdiv t) (a, b, ()) post heq hw⟩
   | _, _, .ffma t, (a, b, d, ()), post, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases h : t.isFloatTree
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      have he := evalFloat3_isSome Float.Model.UnpackedFloat.fma t h a b d
-      rcases Option.isSome_iff_exists.1 he with ⟨r, hr⟩
-      have heq : OpCode.eval? (.ffma t) (a, b, d, ()) = some (r, ()) := by
-        dsimp only [OpCode.eval?]; simp [hr]
-      have hp := OpCode.eval?_sound (.ffma t) (a, b, d, ()) post heq (by
-        dsimp only [OpCode.wp]
-        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        exact hw)
-      exact ⟨(r, ()), heq, hp⟩
+    rcases Option.isSome_iff_exists.1
+      (evalFloat3_isSome Float.Model.UnpackedFloat.fma t a b d) with ⟨r, hr⟩
+    have heq : OpCode.eval? (.ffma t) (a, b, d, ()) = some (r, ()) := by
+      dsimp only [OpCode.eval?]; simp [hr]
+    exact ⟨(r, ()), heq, OpCode.eval?_sound (.ffma t) (a, b, d, ()) post heq hw⟩
   | _, _, .fsqrt t, (a, ()), post, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases h : t.isFloatTree
-    · simp only [h, Bool.not_false, ↓reduceIte] at hw
-    · simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      have he := evalFloat1_isSome Float.Model.UnpackedFloat.sqrt t h a
-      rcases Option.isSome_iff_exists.1 he with ⟨r, hr⟩
-      have heq : OpCode.eval? (.fsqrt t) (a, ()) = some (r, ()) := by
-        dsimp only [OpCode.eval?]; simp [hr]
-      have hp := OpCode.eval?_sound (.fsqrt t) (a, ()) post heq (by
-        dsimp only [OpCode.wp]
-        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        exact hw)
-      exact ⟨(r, ()), heq, hp⟩
-  | _, _, .fptoui f n, (a, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    cases hz : truncToInt (unpackFloat f a) with
-    | none => rw [hz] at hw; exact False.elim hw
-    | some z =>
-      rw [hz] at hw
-      obtain ⟨hz0, hzn, hp⟩ := hw
-      dsimp only [Option.bind]
-      simp only [hz0, hzn, and_self, ↓reduceIte]
-      exact ⟨_, rfl, hp⟩
-  | _, _, .fptosi f n, (a, ()), _, hw => by
-    dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
-    obtain ⟨hn, hw⟩ := hw
-    simp only [ne_eq, hn, not_false_eq_true, ↓reduceIte]
-    cases hz : truncToInt (unpackFloat f a) with
-    | none => rw [hz] at hw; exact False.elim hw
-    | some z =>
-      rw [hz] at hw
-      obtain ⟨hz0, hzn, hp⟩ := hw
-      dsimp only [Option.bind]
-      simp only [hz0, hzn, and_self, ↓reduceIte]
-      exact ⟨_, rfl, hp⟩
+    rcases Option.isSome_iff_exists.1 (evalFloat1_isSome Float.Model.UnpackedFloat.sqrt t a) with
+      ⟨r, hr⟩
+    have heq : OpCode.eval? (.fsqrt t) (a, ()) = some (r, ()) := by
+      dsimp only [OpCode.eval?]; simp [hr]
+    exact ⟨(r, ()), heq, OpCode.eval?_sound (.fsqrt t) (a, ()) post heq hw⟩
+  | _, _, .fptoui f n, (a, ()), post, hw =>
+    ⟨_, rfl, OpCode.eval?_sound (.fptoui f n) (a, ()) post rfl hw⟩
+  | _, _, .fptosi f n, (a, ()), post, hw =>
+    ⟨_, rfl, OpCode.eval?_sound (.fptosi f n) (a, ()) post rfl hw⟩
 
 /-! ## Label Environment Relations and Group Invariant -/
 

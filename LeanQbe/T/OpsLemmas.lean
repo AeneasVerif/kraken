@@ -77,45 +77,46 @@ theorem lift2_assoc (fbv : ∀ {n}, BitVec n → BitVec n → BitVec n) (fbool :
 
 /-! ## Monotonicity of `OpCode.wp` and `Op.wp` -/
 
-private theorem cond_false_mono {b : Bool} {p q : Prop} (h : p → q) :
-    (if b then False else p) → (if b then False else q) := by
-  cases b <;> first | exact h | exact False.elim
+private theorem fptoui_wp_mono {f : Fmt} {n : Nat} {a : BitVec f.width}
+    {p q : Tup Val [.bits n] → Prop} (h : ∀ r, p r → q r)
+    (hp : OpCode.wp (.fptoui f n) (a, ()) p) : OpCode.wp (.fptoui f n) (a, ()) q := by
+  dsimp only [OpCode.wp] at hp ⊢
+  cases htr : truncToInt (unpackFloat f a) with
+  | none => rw [htr] at hp; exact fun v => h _ (hp v)
+  | some z =>
+    rw [htr] at hp; dsimp only at hp ⊢
+    by_cases hr : 0 ≤ z ∧ z < (2 ^ n : Int)
+    · simp only [hr] at hp ⊢; exact h _ hp
+    · simp only [hr, ↓reduceIte] at hp ⊢; exact fun v => h _ (hp v)
 
-private theorem liftFloatRel1_mono_ite {op} {t : Ty} {a : Val t} {p q : Tup Val [t] → Prop}
-    (h : ∀ r : Val t, p (r, ()) → q (r, ())) :
-    (if !t.isFloatTree then False else liftFloatRel1 op t a (fun r => p (r, ()))) →
-    (if !t.isFloatTree then False else liftFloatRel1 op t a (fun r => q (r, ()))) :=
-  cond_false_mono (liftFloatRel1_mono op t a _ _ h)
-
-private theorem liftFloatRel2_mono_ite {op} {t : Ty} {a b : Val t} {p q : Tup Val [t] → Prop}
-    (h : ∀ r : Val t, p (r, ()) → q (r, ())) :
-    (if !t.isFloatTree then False else liftFloatRel2 op t a b (fun r => p (r, ()))) →
-    (if !t.isFloatTree then False else liftFloatRel2 op t a b (fun r => q (r, ()))) :=
-  cond_false_mono (liftFloatRel2_mono op t a b _ _ h)
-
-private theorem liftFloatRel3_mono_ite {op} {t : Ty} {a b c : Val t} {p q : Tup Val [t] → Prop}
-    (h : ∀ r : Val t, p (r, ()) → q (r, ())) :
-    (if !t.isFloatTree then False else liftFloatRel3 op t a b c (fun r => p (r, ()))) →
-    (if !t.isFloatTree then False else liftFloatRel3 op t a b c (fun r => q (r, ()))) :=
-  cond_false_mono (liftFloatRel3_mono op t a b c _ _ h)
+private theorem fptosi_wp_mono {f : Fmt} {n : Nat} {a : BitVec f.width}
+    {p q : Tup Val [.bits n] → Prop} (h : ∀ r, p r → q r)
+    (hp : OpCode.wp (.fptosi f n) (a, ()) p) : OpCode.wp (.fptosi f n) (a, ()) q := by
+  dsimp only [OpCode.wp] at hp ⊢
+  by_cases hn : n = 0
+  · simp only [hn, ↓reduceIte] at hp ⊢; exact fun v => h _ (hp v)
+  · simp only [hn, ↓reduceIte] at hp ⊢
+    cases htr : truncToInt (unpackFloat f a) with
+    | none => rw [htr] at hp; exact fun v => h _ (hp v)
+    | some z =>
+      rw [htr] at hp; dsimp only at hp ⊢
+      by_cases hr : -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int)
+      · simp only [hr] at hp ⊢; exact h _ hp
+      · simp only [hr, ↓reduceIte] at hp ⊢; exact fun v => h _ (hp v)
 
 local macro "op_wp_mono_tac" h:ident "," hp:ident : tactic => `(tactic| (
   (try subst_vars) <;>
-    dsimp only [OpCode.wp] at $hp ⊢ <;>
     first
-    | exact $h _ $hp
-    | exact cond_false_mono ($h _) $hp
-    | exact ⟨($hp).1, $h _ ($hp).2⟩
-    | exact ⟨($hp).1, ($hp).2.1, $h _ ($hp).2.2⟩
-    | exact liftFloatRel1_mono_ite (fun _ => $h _) $hp
-    | exact liftFloatRel2_mono_ite (fun _ => $h _) $hp
-    | exact liftFloatRel3_mono_ite (fun _ => $h _) $hp
-    | exact convertFloat_mono _ _ _ (fun _ => $h _) $hp
-    | (cases htr : truncToInt (unpackFloat _ _) <;> simp only [htr] at $hp ⊢ <;>
-        first | exact False.elim $hp | exact ⟨($hp).1, ($hp).2.1, $h _ ($hp).2.2⟩)
-    | (refine ⟨($hp).1, ?_⟩; have hp2 := ($hp).2;
-       cases htr : truncToInt (unpackFloat _ _) <;> simp only [htr] at hp2 ⊢ <;>
-        first | exact False.elim hp2 | exact ⟨hp2.1, hp2.2.1, $h _ hp2.2.2⟩)))
+    | exact fptoui_wp_mono $h $hp
+    | exact fptosi_wp_mono $h $hp
+    | (dsimp only [OpCode.wp] at $hp ⊢;
+       first
+       | exact $h _ $hp
+       | exact ⟨($hp).1, $h _ ($hp).2⟩
+       | exact liftFloatRel1_mono _ _ _ _ _ (fun _ => $h _) $hp
+       | exact liftFloatRel2_mono _ _ _ _ _ _ (fun _ => $h _) $hp
+       | exact liftFloatRel3_mono _ _ _ _ _ _ _ (fun _ => $h _) $hp
+       | exact convertFloat_mono _ _ _ (fun _ => $h _) $hp)))
 
 theorem OpCode.wp_mono : {as rs : List Ty} → (c : OpCode as rs) → (args : Tup Val as) →
     {p q : Tup Val rs → Prop} → (∀ r, p r → q r) → c.wp args p → c.wp args q := by
@@ -139,21 +140,28 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
 @[simp] theorem OpCode.wp_copy (t : Ty) (args : Tup Val [t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.copy t) args post = post (args.1, ()) := rfl
 
+@[simp] theorem simd128Ok_v4i32 : simd128Ok v4i32 = true := rfl
+@[simp] theorem simd128Ok_v8i32 : simd128Ok v8i32 = true := rfl
+
+theorem simd128Ok_eq_true {t : Ty} :
+    simd128Ok t = true ↔ t.size ≠ 0 ∧ t.size % 128 = 0 := by
+  simp [simd128Ok]
+
 @[simp] theorem OpCode.wp_add (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.add t) args post =
-      (if t.hasFloat then False else post (lift2 (· + ·) (· ^^ ·) t args.1 args.2.1, ())) := rfl
+      post (lift2 (· + ·) (· ^^ ·) t args.1 args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_sub (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.sub t) args post =
-      (if t.hasFloat then False else post (lift2 (· - ·) (· ^^ ·) t args.1 args.2.1, ())) := rfl
+      post (lift2 (· - ·) (· ^^ ·) t args.1 args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_mul (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.mul t) args post =
-      (if t.hasFloat then False else post (lift2 (· * ·) (· && ·) t args.1 args.2.1, ())) := rfl
+      post (lift2 (· * ·) (· && ·) t args.1 args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_neg (t : Ty) (args : Tup Val [t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.neg t) args post =
-      (if t.hasFloat then False else post (lift1 (- ·) id t args.1, ())) := rfl
+      post (lift1 (- ·) id t args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_and (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.and t) args post = post (lift2 (· &&& ·) (· && ·) t args.1 args.2.1, ()) := rfl
@@ -175,33 +183,28 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
 
 @[simp] theorem OpCode.wp_shl (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.shl t) args post =
-      (if t.hasFloat then False
-       else post (lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t
-         args.1 args.2.1, ())) := rfl
+      post (lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t
+        args.1 args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_lshr (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.lshr t) args post =
-      (if t.hasFloat then False
-       else post (lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t
-         args.1 args.2.1, ())) := rfl
+      post (lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t
+        args.1 args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_ashr (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.ashr t) args post =
-      (if t.hasFloat then False
-       else post (lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t
-         args.1 args.2.1, ())) := rfl
+      post (lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t
+        args.1 args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_rotl (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.rotl t) args post =
-      (if t.hasFloat then False
-       else post (lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t
-         args.1 args.2.1, ())) := rfl
+      post (lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t
+        args.1 args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_rotr (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.rotr t) args post =
-      (if t.hasFloat then False
-       else post (lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t
-         args.1 args.2.1, ())) := rfl
+      post (lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t
+        args.1 args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_fshl (n : Nat) (args : Tup Val [.bits n, .bits n, .bits n])
     (post : Tup Val [.bits n] → Prop) :
@@ -215,7 +218,7 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
 
 @[simp] theorem OpCode.wp_bswap (t : Ty) (args : Tup Val [t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.bswap t) args post =
-      (if !t.bswapOk then False else post (lift1 bswapBits id t args.1, ())) := rfl
+      post (lift1 bswapBits id t args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_clz (n : Nat) (args : Tup Val [.bits n])
     (post : Tup Val [.bits n] → Prop) :
@@ -241,9 +244,8 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
 @[simp] theorem OpCode.wp_cmp (o : CmpOp) (t : Ty) {m : Ty} (h : m = t.mask)
     (args : Tup Val [t, t]) (post : Tup Val [m] → Prop) :
     OpCode.wp (.cmp o t m h) args post =
-      (if t.hasFloat then False
-       else post (cast (congrArg (fun u => Tup Val [u]) h.symm)
-              (liftCmp o.evalBits o.evalBool t args.1 args.2.1, ()))) := by
+      post (cast (congrArg (fun u => Tup Val [u]) h.symm)
+        (liftCmp o.evalBits o.evalBool t args.1 args.2.1, ())) := by
   subst h; rfl
 
 @[simp] theorem OpCode.wp_select (t : Ty) (args : Tup Val [.bool, t, t])
@@ -258,15 +260,15 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
 
 @[simp] theorem OpCode.wp_zext (m n : Nat) (args : Tup Val [.bits m])
     (post : Tup Val [.bits n] → Prop) :
-    OpCode.wp (.zext m n) args post = (m ≤ n ∧ post (args.1.setWidth n, ())) := rfl
+    OpCode.wp (.zext m n) args post = post (args.1.setWidth n, ()) := rfl
 
 @[simp] theorem OpCode.wp_sext (m n : Nat) (args : Tup Val [.bits m])
     (post : Tup Val [.bits n] → Prop) :
-    OpCode.wp (.sext m n) args post = (m ≤ n ∧ post (args.1.signExtend n, ())) := rfl
+    OpCode.wp (.sext m n) args post = post (args.1.signExtend n, ()) := rfl
 
 @[simp] theorem OpCode.wp_trunc (m n : Nat) (args : Tup Val [.bits m])
     (post : Tup Val [.bits n] → Prop) :
-    OpCode.wp (.trunc m n) args post = (n ≤ m ∧ post (args.1.setWidth n, ())) := rfl
+    OpCode.wp (.trunc m n) args post = post (args.1.setWidth n, ()) := rfl
 
 @[simp] theorem OpCode.wp_ofBool (n : Nat) (args : Tup Val [.bool])
     (post : Tup Val [.bits n] → Prop) :
@@ -346,25 +348,25 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
 @[simp] theorem OpCode.wp_shufd (t : Ty) (imm : BitVec 8) (args : Tup Val [t])
     (post : Tup Val [t] → Prop) :
     OpCode.wp (.shufd t imm) args post =
-      (t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        post (ofBits t (shuffleDwords (toBits t args.1) imm), ())) := rfl
+      post (if simd128Ok t then ofBits t (shuffleDwords (toBits t args.1) imm)
+        else args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_shufb (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.shufb t) args post =
-      (t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        post (ofBits t (shuffleBytes (toBits t args.1) (toBits t args.2.1)), ())) := rfl
+      post (if simd128Ok t then ofBits t (shuffleBytes (toBits t args.1) (toBits t args.2.1))
+        else args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_alignr (t : Ty) (imm : BitVec 8) (args : Tup Val [t, t])
     (post : Tup Val [t] → Prop) :
     OpCode.wp (.alignr t imm) args post =
-      (t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        post (ofBits t (alignBytes (toBits t args.1) (toBits t args.2.1) imm), ())) := rfl
+      post (if simd128Ok t then ofBits t (alignBytes (toBits t args.1) (toBits t args.2.1) imm)
+        else args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_blendw (t : Ty) (imm : BitVec 8) (args : Tup Val [t, t])
     (post : Tup Val [t] → Prop) :
     OpCode.wp (.blendw t imm) args post =
-      (t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        post (ofBits t (blendWords (toBits t args.1) (toBits t args.2.1) imm), ())) := rfl
+      post (if simd128Ok t then ofBits t (blendWords (toBits t args.1) (toBits t args.2.1) imm)
+        else args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_sha256rnds2 (args : Tup Val [v4i32, v4i32, v4i32])
     (post : Tup Val [v4i32] → Prop) :
@@ -389,72 +391,68 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
 
 @[simp] theorem OpCode.wp_fadd (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fadd t) args post =
-      (if !t.isFloatTree then False
-       else liftFloatRel2 Float.Model.UnpackedFloat.add t args.1 args.2.1
-         fun r => post (r, ())) := rfl
+      liftFloatRel2 Float.Model.UnpackedFloat.add t args.1 args.2.1
+        (fun r => post (r, ())) := rfl
 
 @[simp] theorem OpCode.wp_fsub (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fsub t) args post =
-      (if !t.isFloatTree then False
-       else liftFloatRel2 Float.Model.UnpackedFloat.sub t args.1 args.2.1
-         fun r => post (r, ())) := rfl
+      liftFloatRel2 Float.Model.UnpackedFloat.sub t args.1 args.2.1
+        (fun r => post (r, ())) := rfl
 
 @[simp] theorem OpCode.wp_fmul (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fmul t) args post =
-      (if !t.isFloatTree then False
-       else liftFloatRel2 Float.Model.UnpackedFloat.mul t args.1 args.2.1
-         fun r => post (r, ())) := rfl
+      liftFloatRel2 Float.Model.UnpackedFloat.mul t args.1 args.2.1
+        (fun r => post (r, ())) := rfl
 
 @[simp] theorem OpCode.wp_fdiv (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fdiv t) args post =
-      (if !t.isFloatTree then False
-       else liftFloatRel2 Float.Model.UnpackedFloat.div t args.1 args.2.1
-         fun r => post (r, ())) := rfl
+      liftFloatRel2 Float.Model.UnpackedFloat.div t args.1 args.2.1
+        (fun r => post (r, ())) := rfl
 
 @[simp] theorem OpCode.wp_ffma (t : Ty) (args : Tup Val [t, t, t])
     (post : Tup Val [t] → Prop) :
     OpCode.wp (.ffma t) args post =
-      (if !t.isFloatTree then False
-       else liftFloatRel3 Float.Model.UnpackedFloat.fma t args.1 args.2.1 args.2.2.1
-         fun r => post (r, ())) := rfl
+      liftFloatRel3 Float.Model.UnpackedFloat.fma t args.1 args.2.1 args.2.2.1
+        (fun r => post (r, ())) := rfl
 
 @[simp] theorem OpCode.wp_fsqrt (t : Ty) (args : Tup Val [t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fsqrt t) args post =
-      (if !t.isFloatTree then False
-       else liftFloatRel1 Float.Model.UnpackedFloat.sqrt t args.1
-         fun r => post (r, ())) := rfl
+      liftFloatRel1 Float.Model.UnpackedFloat.sqrt t args.1
+        (fun r => post (r, ())) := rfl
 
 @[simp] theorem OpCode.wp_fneg (t : Ty) (args : Tup Val [t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fneg t) args post =
-      (if !t.isFloatTree then False
-       else post (lift1 (fun {n} x => x ^^^ (1#n <<< (n - 1))) id t args.1, ())) := rfl
+      post (liftFloatUnary (fun {n} x => x ^^^ (1#n <<< (n - 1))) t args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_fabs (t : Ty) (args : Tup Val [t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fabs t) args post =
-      (if !t.isFloatTree then False
-       else post (lift1 (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) id t args.1, ())) := rfl
+      post (liftFloatUnary (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) t args.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_fcmp (o : FCmpOp) (t : Ty) {m : Ty} (h : m = t.mask)
     (args : Tup Val [t, t]) (post : Tup Val [m] → Prop) :
     OpCode.wp (.fcmp o t m h) args post =
-      (if !t.isFloatTree then False
-       else post (cast (congrArg (fun u => Tup Val [u]) h.symm)
-              (liftFCmp o t args.1 args.2.1, ()))) := by
+      post (cast (congrArg (fun u => Tup Val [u]) h.symm)
+        (liftFCmp o t args.1 args.2.1, ())) := by
   subst h; rfl
 
 @[simp] theorem OpCode.wp_fptoui (f : Fmt) (n : Nat) (args : Tup Val [.float f])
     (post : Tup Val [.bits n] → Prop) :
     OpCode.wp (.fptoui f n) args post =
       (match truncToInt (unpackFloat f args.1) with
-       | some z => 0 ≤ z ∧ z < 2 ^ n ∧ post (BitVec.ofInt n z, ())
-       | none => False) := rfl
+       | some z =>
+         if 0 ≤ z ∧ z < (2 ^ n : Int) then post (BitVec.ofInt n z, ())
+         else ∀ v : BitVec n, post (v, ())
+       | none => ∀ v : BitVec n, post (v, ())) := rfl
 
 @[simp] theorem OpCode.wp_fptosi (f : Fmt) (n : Nat) (args : Tup Val [.float f])
     (post : Tup Val [.bits n] → Prop) :
     OpCode.wp (.fptosi f n) args post =
-      (n ≠ 0 ∧ match truncToInt (unpackFloat f args.1) with
-       | some z => -(2 ^ (n - 1) : Int) ≤ z ∧ z < 2 ^ (n - 1) ∧ post (BitVec.ofInt n z, ())
-       | none => False) := rfl
+      (if n = 0 then ∀ v : BitVec n, post (v, ())
+       else match truncToInt (unpackFloat f args.1) with
+       | some z =>
+         if -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int) then post (BitVec.ofInt n z, ())
+         else ∀ v : BitVec n, post (v, ())
+       | none => ∀ v : BitVec n, post (v, ())) := rfl
 
 @[simp] theorem OpCode.wp_uitofp (n : Nat) (f : Fmt) (args : Tup Val [.bits n])
     (post : Tup Val [.float f] → Prop) :
@@ -814,44 +812,41 @@ private theorem floatResultWp_exists (f : Fmt) (res : Float.Model.UnpackedFloat)
 
 private theorem liftFloatRel1_exists
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty), t.isFloatTree = true → ∀ (a : Val t) (P : Val t → Prop),
+    ∀ (t : Ty) (a : Val t) (P : Val t → Prop),
       liftFloatRel1 op t a P → ∃ r : Val t, P r
-  | .float f, _, a, P, hw => floatResultWp_exists f _ P hw
-  | .pair s u, ht, (a₁, a₂), P, hw => by
-    simp only [Ty.isFloatTree, Bool.and_eq_true] at ht
+  | .float f, a, P, hw => floatResultWp_exists f _ P hw
+  | .pair s u, (a₁, a₂), P, hw => by
     have hw1 := liftFloatRel1_mono op s a₁ _ _
-      (fun r₁ hr₁ => liftFloatRel1_exists op u ht.2 a₂ _ hr₁) hw
-    obtain ⟨r₁, r₂, hr₂⟩ := liftFloatRel1_exists op s ht.1 a₁ _ hw1
+      (fun r₁ hr₁ => liftFloatRel1_exists op u a₂ _ hr₁) hw
+    obtain ⟨r₁, r₂, hr₂⟩ := liftFloatRel1_exists op s a₁ _ hw1
     exact ⟨(r₁, r₂), hr₂⟩
-  | .bool, ht, _, _, _ | .bits _, ht, _, _, _ => by simp [Ty.isFloatTree] at ht
+  | .bool, a, _, hw | .bits _, a, _, hw => ⟨a, hw⟩
 
 private theorem liftFloatRel2_exists
     (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty), t.isFloatTree = true → ∀ (a b : Val t) (P : Val t → Prop),
+    ∀ (t : Ty) (a b : Val t) (P : Val t → Prop),
       liftFloatRel2 op t a b P → ∃ r : Val t, P r
-  | .float f, _, a, b, P, hw => floatResultWp_exists f _ P hw
-  | .pair s u, ht, (a₁, a₂), (b₁, b₂), P, hw => by
-    simp only [Ty.isFloatTree, Bool.and_eq_true] at ht
+  | .float f, a, b, P, hw => floatResultWp_exists f _ P hw
+  | .pair s u, (a₁, a₂), (b₁, b₂), P, hw => by
     have hw1 := liftFloatRel2_mono op s a₁ b₁ _ _
-      (fun r₁ hr₁ => liftFloatRel2_exists op u ht.2 a₂ b₂ _ hr₁) hw
-    obtain ⟨r₁, r₂, hr₂⟩ := liftFloatRel2_exists op s ht.1 a₁ b₁ _ hw1
+      (fun r₁ hr₁ => liftFloatRel2_exists op u a₂ b₂ _ hr₁) hw
+    obtain ⟨r₁, r₂, hr₂⟩ := liftFloatRel2_exists op s a₁ b₁ _ hw1
     exact ⟨(r₁, r₂), hr₂⟩
-  | .bool, ht, _, _, _, _ | .bits _, ht, _, _, _, _ => by simp [Ty.isFloatTree] at ht
+  | .bool, a, _, _, hw | .bits _, a, _, _, hw => ⟨a, hw⟩
 
 private theorem liftFloatRel3_exists
     (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty), t.isFloatTree = true → ∀ (a b c : Val t) (P : Val t → Prop),
+    ∀ (t : Ty) (a b c : Val t) (P : Val t → Prop),
       liftFloatRel3 op t a b c P → ∃ r : Val t, P r
-  | .float f, _, a, b, c, P, hw => floatResultWp_exists f _ P hw
-  | .pair s u, ht, (a₁, a₂), (b₁, b₂), (c₁, c₂), P, hw => by
-    simp only [Ty.isFloatTree, Bool.and_eq_true] at ht
+  | .float f, a, b, c, P, hw => floatResultWp_exists f _ P hw
+  | .pair s u, (a₁, a₂), (b₁, b₂), (c₁, c₂), P, hw => by
     have hw1 := liftFloatRel3_mono op s a₁ b₁ c₁ _ _
-      (fun r₁ hr₁ => liftFloatRel3_exists op u ht.2 a₂ b₂ c₂ _ hr₁) hw
-    obtain ⟨r₁, r₂, hr₂⟩ := liftFloatRel3_exists op s ht.1 a₁ b₁ c₁ _ hw1
+      (fun r₁ hr₁ => liftFloatRel3_exists op u a₂ b₂ c₂ _ hr₁) hw
+    obtain ⟨r₁, r₂, hr₂⟩ := liftFloatRel3_exists op s a₁ b₁ c₁ _ hw1
     exact ⟨(r₁, r₂), hr₂⟩
-  | .bool, ht, _, _, _, _, _ | .bits _, ht, _, _, _, _, _ => by simp [Ty.isFloatTree] at ht
+  | .bool, a, _, _, _, hw | .bits _, a, _, _, _, hw => ⟨a, hw⟩
 
 private theorem convertFloat_exists (src dst : Fmt) (a : BitVec src.width)
     (P : BitVec dst.width → Prop) (hw : convertFloat src dst a P) :
@@ -866,115 +861,82 @@ private theorem convertFloat_exists (src dst : Fmt) (a : BitVec src.width)
   | infinity _ => simp only [hu] at hw; exact ⟨_, hw⟩
   | zero _ => simp only [hu] at hw; exact ⟨_, hw⟩
 
-private theorem of_ite_false_guard {b : Bool} {Q : Prop} (h : if b then False else Q) : Q := by
-  cases b <;> simp_all
-
-private theorem floatTreeRel_exists_ite {t : Ty} {P : Tup Val [t] → Prop}
-    {R : (Val t → Prop) → Prop}
-    (hex : t.isFloatTree = true → R (fun x => P (x, ())) → ∃ r : Val t, P (r, ()))
-    (h : if !t.isFloatTree then False else R fun x => P (x, ())) :
-    ∃ r : Tup Val [t], P r := by
-  cases ht : t.isFloatTree
-  · simp only [ht, Bool.not_false, ↓reduceIte] at h
-  · simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-    obtain ⟨r, hr⟩ := hex ht h
-    exact ⟨(r, ()), hr⟩
-
-private theorem truncToInt_exists {n : Nat} {P : Tup Val [.bits n] → Prop}
-    {Q1 Q2 : Int → Prop} {o : Option Int}
-    (h : match o with | some z => Q1 z ∧ Q2 z ∧ P (BitVec.ofInt n z, ()) | none => False) :
-    ∃ r : Tup Val [.bits n], P r := by
-  cases o with
-  | none => exact False.elim h
-  | some _ => exact ⟨_, h.2.2⟩
-
 /-- Any satisfied `OpCode.wp` witnesses an output tuple satisfying `P` (using a canonical
-quiet NaN when NaNs quantify universally over `isFloatNaN`, and `False.elim` on UB). -/
+quiet NaN or `0#n` when results quantify universally, and `False.elim` only on div/rem UB). -/
 theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {P : Tup Val rs → Prop} → c.wp args P → ∃ r : Tup Val rs, P r
-  | _, _, .add _, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_add] at hw; exact hw)⟩
-  | _, _, .sub _, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_sub] at hw; exact hw)⟩
-  | _, _, .mul _, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_mul] at hw; exact hw)⟩
-  | _, _, .neg _, (_, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_neg] at hw; exact hw)⟩
-  | _, _, .shl _, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_shl] at hw; exact hw)⟩
-  | _, _, .lshr _, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_lshr] at hw; exact hw)⟩
-  | _, _, .ashr _, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_ashr] at hw; exact hw)⟩
-  | _, _, .rotl _, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_rotl] at hw; exact hw)⟩
-  | _, _, .rotr _, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_rotr] at hw; exact hw)⟩
-  | _, _, .bswap _, (_, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_bswap] at hw; exact hw)⟩
-  | _, _, .cmp _ _ _ rfl, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_cmp, cast_eq] at hw; exact hw)⟩
-  | _, _, .zext _ _, (_, ()), _, hw => by simp only [OpCode.wp_zext] at hw; exact ⟨_, hw.2⟩
-  | _, _, .sext _ _, (_, ()), _, hw => by simp only [OpCode.wp_sext] at hw; exact ⟨_, hw.2⟩
-  | _, _, .trunc _ _, (_, ()), _, hw => by simp only [OpCode.wp_trunc] at hw; exact ⟨_, hw.2⟩
   | _, _, .udiv _, (_, _, ()), _, hw => by simp only [OpCode.wp_udiv] at hw; exact ⟨_, hw.2⟩
   | _, _, .sdiv _, (_, _, ()), _, hw => by simp only [OpCode.wp_sdiv] at hw; exact ⟨_, hw.2⟩
   | _, _, .urem _, (_, _, ()), _, hw => by simp only [OpCode.wp_urem] at hw; exact ⟨_, hw.2⟩
   | _, _, .srem _, (_, _, ()), _, hw => by simp only [OpCode.wp_srem] at hw; exact ⟨_, hw.2⟩
-  | _, _, .shufd _ _, (_, ()), _, hw => by simp only [OpCode.wp_shufd] at hw; exact ⟨_, hw.2.2⟩
-  | _, _, .shufb _, (_, _, ()), _, hw => by simp only [OpCode.wp_shufb] at hw; exact ⟨_, hw.2.2⟩
-  | _, _, .alignr _ _, (_, _, ()), _, hw => by simp only [OpCode.wp_alignr] at hw; exact ⟨_, hw.2.2⟩
-  | _, _, .blendw _ _, (_, _, ()), _, hw => by simp only [OpCode.wp_blendw] at hw; exact ⟨_, hw.2.2⟩
-  | _, _, .fadd t, (a, b, ()), _, hw =>
-    floatTreeRel_exists_ite (fun ht => liftFloatRel2_exists _ t ht a b _)
-      (by simp only [OpCode.wp_fadd] at hw; exact hw)
-  | _, _, .fsub t, (a, b, ()), _, hw =>
-    floatTreeRel_exists_ite (fun ht => liftFloatRel2_exists _ t ht a b _)
-      (by simp only [OpCode.wp_fsub] at hw; exact hw)
-  | _, _, .fmul t, (a, b, ()), _, hw =>
-    floatTreeRel_exists_ite (fun ht => liftFloatRel2_exists _ t ht a b _)
-      (by simp only [OpCode.wp_fmul] at hw; exact hw)
-  | _, _, .fdiv t, (a, b, ()), _, hw =>
-    floatTreeRel_exists_ite (fun ht => liftFloatRel2_exists _ t ht a b _)
-      (by simp only [OpCode.wp_fdiv] at hw; exact hw)
-  | _, _, .ffma t, (a, b, c, ()), _, hw =>
-    floatTreeRel_exists_ite (fun ht => liftFloatRel3_exists _ t ht a b c _)
-      (by simp only [OpCode.wp_ffma] at hw; exact hw)
-  | _, _, .fsqrt t, (a, ()), _, hw =>
-    floatTreeRel_exists_ite (fun ht => liftFloatRel1_exists _ t ht a _)
-      (by simp only [OpCode.wp_fsqrt] at hw; exact hw)
-  | _, _, .fneg _, (_, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_fneg] at hw; exact hw)⟩
-  | _, _, .fabs _, (_, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_fabs] at hw; exact hw)⟩
-  | _, _, .fcmp _ _ _ rfl, (_, _, ()), _, hw =>
-    ⟨_, of_ite_false_guard (by simp only [OpCode.wp_fcmp, cast_eq] at hw; exact hw)⟩
-  | _, _, .fptoui _ n, (_, ()), _, hw =>
-    truncToInt_exists (Q1 := (0 ≤ ·)) (Q2 := (· < 2 ^ n))
-      (by simp only [OpCode.wp_fptoui] at hw; exact hw)
-  | _, _, .fptosi _ n, (_, ()), _, hw =>
-    truncToInt_exists (Q1 := (-(2 ^ (n - 1) : Int) ≤ ·)) (Q2 := (· < 2 ^ (n - 1)))
-      (by simp only [OpCode.wp_fptosi] at hw; exact hw.2)
+  | _, _, .fadd t, (a, b, ()), _, hw => by
+    obtain ⟨r, hr⟩ := liftFloatRel2_exists _ t a b _ hw
+    exact ⟨(r, ()), hr⟩
+  | _, _, .fsub t, (a, b, ()), _, hw => by
+    obtain ⟨r, hr⟩ := liftFloatRel2_exists _ t a b _ hw
+    exact ⟨(r, ()), hr⟩
+  | _, _, .fmul t, (a, b, ()), _, hw => by
+    obtain ⟨r, hr⟩ := liftFloatRel2_exists _ t a b _ hw
+    exact ⟨(r, ()), hr⟩
+  | _, _, .fdiv t, (a, b, ()), _, hw => by
+    obtain ⟨r, hr⟩ := liftFloatRel2_exists _ t a b _ hw
+    exact ⟨(r, ()), hr⟩
+  | _, _, .ffma t, (a, b, c, ()), _, hw => by
+    obtain ⟨r, hr⟩ := liftFloatRel3_exists _ t a b c _ hw
+    exact ⟨(r, ()), hr⟩
+  | _, _, .fsqrt t, (a, ()), _, hw => by
+    obtain ⟨r, hr⟩ := liftFloatRel1_exists _ t a _ hw
+    exact ⟨(r, ()), hr⟩
+  | _, _, .fptoui f n, (a, ()), _, hw => by
+    simp only [OpCode.wp_fptoui] at hw
+    cases htr : truncToInt (unpackFloat f a) with
+    | none => rw [htr] at hw; exact ⟨(0#n, ()), hw 0#n⟩
+    | some z =>
+      rw [htr] at hw; dsimp only at hw
+      split at hw
+      · exact ⟨_, hw⟩
+      · exact ⟨(0#n, ()), hw 0#n⟩
+  | _, _, .fptosi f n, (a, ()), _, hw => by
+    simp only [OpCode.wp_fptosi] at hw
+    split at hw
+    · exact ⟨(0#n, ()), hw 0#n⟩
+    · cases htr : truncToInt (unpackFloat f a) with
+      | none => rw [htr] at hw; exact ⟨(0#n, ()), hw 0#n⟩
+      | some z =>
+        rw [htr] at hw; dsimp only at hw
+        split at hw
+        · exact ⟨_, hw⟩
+        · exact ⟨(0#n, ()), hw 0#n⟩
   | _, _, .fcvt f g, (a, ()), P, hw => by
     simp only [OpCode.wp_fcvt] at hw
     obtain ⟨r, hr⟩ := convertFloat_exists f g a (fun x => P (x, ())) hw
     exact ⟨(r, ()), hr⟩
-  | _, _, .copy _, (_, ()), _, hw | _, _, .and _, (_, _, ()), _, hw
+  | _, _, .copy _, (_, ()), _, hw | _, _, .add _, (_, _, ()), _, hw
+  | _, _, .sub _, (_, _, ()), _, hw | _, _, .mul _, (_, _, ()), _, hw
+  | _, _, .neg _, (_, ()), _, hw | _, _, .and _, (_, _, ()), _, hw
   | _, _, .or _, (_, _, ()), _, hw | _, _, .xor _, (_, _, ()), _, hw
   | _, _, .not _, (_, ()), _, hw | _, _, .ternlog _ _, (_, _, _, ()), _, hw
-  | _, _, .fshl _, (_, _, _, ()), _, hw | _, _, .fshr _, (_, _, _, ()), _, hw
+  | _, _, .shl _, (_, _, ()), _, hw | _, _, .lshr _, (_, _, ()), _, hw
+  | _, _, .ashr _, (_, _, ()), _, hw | _, _, .rotl _, (_, _, ()), _, hw
+  | _, _, .rotr _, (_, _, ()), _, hw | _, _, .fshl _, (_, _, _, ()), _, hw
+  | _, _, .fshr _, (_, _, _, ()), _, hw | _, _, .bswap _, (_, ()), _, hw
   | _, _, .clz _, (_, ()), _, hw | _, _, .cls _, (_, ()), _, hw
   | _, _, .rbit _, (_, ()), _, hw | _, _, .ctz _, (_, ()), _, hw
-  | _, _, .popcnt _, (_, ()), _, hw | _, _, .select _, (_, _, _, ()), _, hw
-  | _, _, .blend _ _ rfl, (_, _, _, ()), _, hw => ⟨_, hw⟩
-  | _, _, .ofBool _, (_, ()), _, hw
+  | _, _, .popcnt _, (_, ()), _, hw | _, _, .cmp _ _ _ rfl, (_, _, ()), _, hw
+  | _, _, .select _, (_, _, _, ()), _, hw | _, _, .blend _ _ rfl, (_, _, _, ()), _, hw
+  | _, _, .zext _ _, (_, ()), _, hw | _, _, .sext _ _, (_, ()), _, hw
+  | _, _, .trunc _ _, (_, ()), _, hw | _, _, .ofBool _, (_, ()), _, hw
   | _, _, .addc _, (_, _, _, ()), _, hw | _, _, .subb _, (_, _, _, ()), _, hw
   | _, _, .umulw _, (_, _, ()), _, hw | _, _, .smulw _, (_, _, ()), _, hw
   | _, _, .udiv0 _, (_, _, ()), _, hw | _, _, .sdiv0 _, (_, _, ()), _, hw
   | _, _, .urem0 _, (_, _, ()), _, hw | _, _, .srem0 _, (_, _, ()), _, hw
   | _, _, .mkpair _ _, (_, _, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
-  | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .sha256rnds2, (_, _, _, ()), _, hw
+  | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .shufd _ _, (_, ()), _, hw
+  | _, _, .shufb _, (_, _, ()), _, hw | _, _, .alignr _ _, (_, _, ()), _, hw
+  | _, _, .blendw _ _, (_, _, ()), _, hw | _, _, .sha256rnds2, (_, _, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw
+  | _, _, .fneg _, (_, ()), _, hw | _, _, .fabs _, (_, ()), _, hw
+  | _, _, .fcmp _ _ _ rfl, (_, _, ()), _, hw
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
   | _, _, .prefetch _, (_, ()), _, hw => ⟨_, hw⟩
 

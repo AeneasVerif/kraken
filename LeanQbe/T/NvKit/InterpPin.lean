@@ -330,17 +330,26 @@ theorem opCode_wp_of_det_eval? :
     {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {res : Tup Val rs} → (post : Tup Val rs → Prop) →
     opCodeIsDet c = true → c.eval? args = some res → post res → c.wp args post
-  | _, _, .copy _, (_, ()), _, _, _, h, hp | _, _, .not _, (_, ()), _, _, _, h, hp
+  | _, _, .copy _, (_, ()), _, _, _, h, hp | _, _, .neg _, (_, ()), _, _, _, h, hp
+  | _, _, .not _, (_, ()), _, _, _, h, hp | _, _, .bswap _, (_, ()), _, _, _, h, hp
   | _, _, .clz _, (_, ()), _, _, _, h, hp | _, _, .cls _, (_, ()), _, _, _, h, hp
   | _, _, .rbit _, (_, ()), _, _, _, h, hp | _, _, .ctz _, (_, ()), _, _, _, h, hp
-  | _, _, .popcnt _, (_, ()), _, _, _, h, hp | _, _, .ofBool _, (_, ()), _, _, _, h, hp
-  | _, _, .unpair _ _, (_, ()), _, _, _, h, hp | _, _, .bitcast _ _ _, (_, ()), _, _, _, h, hp
-  | _, _, .and _, (_, _, ()), _, _, _, h, hp | _, _, .or _, (_, _, ()), _, _, _, h, hp
-  | _, _, .xor _, (_, _, ()), _, _, _, h, hp | _, _, .umulw _, (_, _, ()), _, _, _, h, hp
-  | _, _, .smulw _, (_, _, ()), _, _, _, h, hp | _, _, .udiv0 _, (_, _, ()), _, _, _, h, hp
-  | _, _, .sdiv0 _, (_, _, ()), _, _, _, h, hp
+  | _, _, .popcnt _, (_, ()), _, _, _, h, hp | _, _, .zext _ _, (_, ()), _, _, _, h, hp
+  | _, _, .sext _ _, (_, ()), _, _, _, h, hp | _, _, .trunc _ _, (_, ()), _, _, _, h, hp
+  | _, _, .ofBool _, (_, ()), _, _, _, h, hp | _, _, .unpair _ _, (_, ()), _, _, _, h, hp
+  | _, _, .bitcast _ _ _, (_, ()), _, _, _, h, hp | _, _, .shufd _ _, (_, ()), _, _, _, h, hp
+  | _, _, .add _, (_, _, ()), _, _, _, h, hp | _, _, .sub _, (_, _, ()), _, _, _, h, hp
+  | _, _, .mul _, (_, _, ()), _, _, _, h, hp | _, _, .and _, (_, _, ()), _, _, _, h, hp
+  | _, _, .or _, (_, _, ()), _, _, _, h, hp | _, _, .xor _, (_, _, ()), _, _, _, h, hp
+  | _, _, .shl _, (_, _, ()), _, _, _, h, hp | _, _, .lshr _, (_, _, ()), _, _, _, h, hp
+  | _, _, .ashr _, (_, _, ()), _, _, _, h, hp | _, _, .rotl _, (_, _, ()), _, _, _, h, hp
+  | _, _, .rotr _, (_, _, ()), _, _, _, h, hp
+  | _, _, .umulw _, (_, _, ()), _, _, _, h, hp | _, _, .smulw _, (_, _, ()), _, _, _, h, hp
+  | _, _, .udiv0 _, (_, _, ()), _, _, _, h, hp | _, _, .sdiv0 _, (_, _, ()), _, _, _, h, hp
   | _, _, .urem0 _, (_, _, ()), _, _, _, h, hp | _, _, .srem0 _, (_, _, ()), _, _, _, h, hp
   | _, _, .mkpair _ _, (_, _, ()), _, _, _, h, hp
+  | _, _, .shufb _, (_, _, ()), _, _, _, h, hp | _, _, .alignr _ _, (_, _, ()), _, _, _, h, hp
+  | _, _, .blendw _ _, (_, _, ()), _, _, _, h, hp
   | _, _, .sha256msg1, (_, _, ()), _, _, _, h, hp | _, _, .sha256msg2, (_, _, ()), _, _, _, h, hp
   | _, _, .ternlog _ _, (_, _, _, ()), _, _, _, h, hp
   | _, _, .fshl _, (_, _, _, ()), _, _, _, h, hp | _, _, .fshr _, (_, _, _, ()), _, _, _, h, hp
@@ -349,37 +358,10 @@ theorem opCode_wp_of_det_eval? :
   | _, _, .sha256rnds2, (_, _, _, ()), _, _, _, h, hp
   | _, _, .prefetch _, (_, ()), _, _, _, h, hp => by
     dsimp only [OpCode.eval?] at h; cases h; exact hp
+  | _, _, .cmp _ _ _ rfl, (_, _, ()), _, _, _, h, hp => by
+    dsimp only [OpCode.eval?] at h; simp only [cast_eq] at h; cases h; exact hp
   | _, _, .blend _ _ rfl, (_, _, _, ()), _, _, _, h, hp => by
     dsimp only [OpCode.eval?] at h; cases h; exact hp
-  | _, _, .add t, (_, _, ()), _, _, _, h, hp | _, _, .sub t, (_, _, ()), _, _, _, h, hp
-  | _, _, .mul t, (_, _, ()), _, _, _, h, hp | _, _, .neg t, (_, ()), _, _, _, h, hp
-  | _, _, .shl t, (_, _, ()), _, _, _, h, hp | _, _, .lshr t, (_, _, ()), _, _, _, h, hp
-  | _, _, .ashr t, (_, _, ()), _, _, _, h, hp | _, _, .rotl t, (_, _, ()), _, _, _, h, hp
-  | _, _, .rotr t, (_, _, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    cases hf : t.hasFloat
-    · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h ⊢; cases h; exact hp
-    · simp only [hf, ↓reduceIte] at h; cases h
-  | _, _, .cmp _ t _ rfl, (_, _, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    cases hf : t.hasFloat
-    · simp only [hf, Bool.false_eq_true, ↓reduceIte, cast_eq] at h ⊢; cases h; exact hp
-    · simp only [hf, ↓reduceIte] at h; cases h
-  | _, _, .bswap t, (_, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    cases hb : t.bswapOk
-    · simp only [hb, Bool.false_eq_true, ↓reduceIte] at h; cases h
-    · simp only [hb, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢; cases h; exact hp
-  | _, _, .zext m n, (_, ()), _, _, _, h, hp | _, _, .sext m n, (_, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    split at h
-    · rename_i hle; cases h; exact ⟨hle, hp⟩
-    · cases h
-  | _, _, .trunc m n, (_, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    split at h
-    · rename_i hle; cases h; exact ⟨hle, hp⟩
-    · cases h
   | _, _, .udiv _, (_, _, ()), _, _, _, h, hp | _, _, .urem _, (_, _, ()), _, _, _, h, hp => by
     dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
     split at h
@@ -389,15 +371,6 @@ theorem opCode_wp_of_det_eval? :
     dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
     split at h
     · rename_i hdef; cases h; exact ⟨hdef, hp⟩
-    · cases h
-  | _, _, .shufd t _, (_, ()), _, _, _, h, hp | _, _, .shufb t, (_, _, ()), _, _, _, h, hp
-  | _, _, .alignr t _, (_, _, ()), _, _, _, h, hp
-  | _, _, .blendw t _, (_, _, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    split at h
-    · rename_i hsz; cases h
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hsz
-      exact ⟨hsz.1, hsz.2, hp⟩
     · cases h
   | _, _, .fadd _, _, _, _, hd, _, _ | _, _, .fsub _, _, _, _, hd, _, _
   | _, _, .fmul _, _, _, _, hd, _, _ | _, _, .fdiv _, _, _, _, hd, _, _

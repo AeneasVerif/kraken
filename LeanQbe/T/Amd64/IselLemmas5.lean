@@ -948,8 +948,7 @@ private theorem opScr_rot_case {h : x64Mach.Host} {k : Nat}
       dsimp only [x64Op, emitCleanPair, Option.map, x64OpIns] at h0; cases h0)
     rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
     obtain ⟨ha, hb⟩ := trel2 hvs
-    dsimp only [OpCode.wp, Ty.hasFloat, lift2] at hwp
-    simp only [Bool.false_eq_true, ↓reduceIte] at hwp
+    dsimp only [OpCode.wp, lift2] at hwp
     rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
     rcases Prod.mk.inj hmk with ⟨hc_eq, hmk⟩; rcases Prod.mk.inj hmk with ⟨hcl_eq, hscr_eq⟩
     dsimp only at hc_eq hcl_eq; subst hc_eq hcl_eq
@@ -1184,14 +1183,7 @@ private theorem opScr_bswap_case {h : x64Mach.Host} {k : Nat}
   | vec _ => dsimp only [x64OpIns] at hc; cases hc
   | gpr rd =>
     dsimp only [x64OpIns] at hc; rename_i n
-    have hok : (Ty.bits n).bswapOk = true := by
-      cases pa with
-      | vec _ => simp only [opBswapIns] at hc; cases hc
-      | imm _ | gpr _ =>
-        simp only [opBswapIns] at hc
-        split at hc <;> first | (cases hc; done) | rfl | (simp [Ty.bswapOk]; decide)
     dsimp only [OpCode.wp, lift1] at hwp
-    simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
     exact finishRd_scr hscr (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
       (fun {_} _ => Program.wp.mono (opBswap_rd_wp (decide (n = 32)) n
         (fun h => of_decide_eq_true h) hc ha)
@@ -1508,8 +1500,7 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     | vec _ => dsimp only [x64OpIns] at hc; cases hc
     | gpr rd =>
       dsimp only [x64OpIns] at hc; refine withWidth_elim hc fun w hn hw => ?_; subst hn
-      dsimp only [OpCode.wp, Ty.hasFloat, lift1] at hwp
-      simp only [Bool.false_eq_true, ↓reduceIte] at hwp
+      dsimp only [OpCode.wp, lift1] at hwp
       exact finishRd (m := w.bits) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
         (fun {_} _ => Program.wp.mono (opNeg_rd_wp (decide (w = .W32)) w hw ha) fun s' ⟨hg, hzv, hm,
           hfr⟩ =>
@@ -1560,7 +1551,7 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
     | vec _ => dsimp only [x64OpIns] at hc; cases hc
     | gpr rd =>
       dsimp only [x64OpIns] at hc
-      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp.2
+      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
         (fun {_} _ => Program.wp.mono (opZext_zext_spec m n hc ha) fun s' ⟨hab, hm, hfr⟩ =>
           ⟨hab.toGprHolds, fun _ => hab.2, hm, hfr⟩) rfl
   case sext m n =>
@@ -1578,7 +1569,7 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
       have hz_fn : z32 = true → n = 32 ∧ (m = 8 ∨ m = 16) := fun hz1 => by
         simp only [z32, decide_eq_true_eq, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hz1
         exact hz1
-      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp.2
+      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
         (fun {_} _ => Program.wp.mono (opSext_rd_wp z32 m n hz_fn hc ha) fun s' ⟨hg, hzv, hm,
           hfr⟩ =>
           ⟨hg, fun hze => by
@@ -1601,7 +1592,7 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
         simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hz1
         refine ⟨hz1.1.1, hz1.1.2, fun heq => by
           have h2 := hz1.2; subst heq; simp at h2⟩
-      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp.2
+      exact finishRd (m := n) (hm := rfl) rfl rfl (dst_gpr_not_sc hdst) hwp
         (fun {_} _ => Program.wp.mono (opTrunc_rd_wp z32 m n hz_fn hc ha) fun s' ⟨hg, hzv, hm,
           hfr⟩ =>
           ⟨hg, fun hze => by

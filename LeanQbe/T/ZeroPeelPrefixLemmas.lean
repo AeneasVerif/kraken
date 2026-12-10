@@ -753,8 +753,8 @@ private theorem evalSymOpExt_wp_mono {vsOuter : List ((t : Ty) × Val t)} {is32 
       by_cases hn64 : n = 64
       · subst hn64; rcases valArgs with ⟨va, ⟨⟩⟩; rw [OpCode.wp_zext] at hwp ⊢
         obtain ⟨res, hEq, hm'⟩ := evalSymOpExt_wp hm ⟨.zext 32 64, args⟩ hda
-          (P := fun r => r = (va.val.setWidth 64, ())) ⟨hwp.1, rfl⟩
-        subst hEq; exact ⟨hwp.1, hStep _ hm' hwp.2⟩
+          (P := fun r => r = (va.val.setWidth 64, ())) rfl
+        subst hEq; exact hStep _ hm' hwp
       · exact hNone (by dsimp only [evalSymOp1Ext]; simp [hn64])
     · exact hNone (by dsimp only [evalSymOp1Ext]; rw [dite_eq_right hm32])
   | add t =>

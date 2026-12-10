@@ -1494,20 +1494,20 @@ private theorem emitCast_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
                 | true =>
                     rw [hsgn, ite_eq_left rfl] at heval
                     injection heval with hres; subst hres
-                    exact ⟨by omega, hk (.int dst) (.int (.var (x.val.signExtend dst.bits)))
+                    exact hk (.int dst) (.int (.var (x.val.signExtend dst.bits)))
                       ⟨rfl, by dsimp only [SVal.eval, SVal.toTup, vals]
-                               rw [LeanQbe.T.Arg.val_var, hx]⟩⟩
+                               rw [LeanQbe.T.Arg.val_var, hx]⟩
                 | false =>
                     rw [hsgn, ite_eq_right Bool.false_ne_true] at heval
                     injection heval with hres; subst hres
-                    exact ⟨by omega, hk (.int dst) (.int (.var (x.val.setWidth dst.bits)))
+                    exact hk (.int dst) (.int (.var (x.val.setWidth dst.bits)))
                       ⟨rfl, by dsimp only [SVal.eval, SVal.toTup, vals]
-                               rw [LeanQbe.T.Arg.val_var, hx]⟩⟩
+                               rw [LeanQbe.T.Arg.val_var, hx]⟩
               · rw [ite_eq_right hlt] at heval ⊢
                 injection heval with hres; subst hres
-                exact ⟨by omega, hk (.int dst) (.int (.var (x.val.setWidth dst.bits)))
+                exact hk (.int dst) (.int (.var (x.val.setWidth dst.bits)))
                   ⟨rfl, by dsimp only [SVal.eval, SVal.toTup, vals]
-                           rw [LeanQbe.T.Arg.val_var, hx]⟩⟩
+                           rw [LeanQbe.T.Arg.val_var, hx]⟩
           · rw [dite_eq_right h] at heval; cases heval
       | intToPtr src =>
           dsimp only [evalCast, emitCast] at heval ⊢
@@ -1522,10 +1522,9 @@ private theorem emitCast_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
               rcases src with ⟨_, sz⟩
               cases sz <;> simp [IntType.bits, IntSize.bits] at h64 ⊢
             · rw [dite_eq_right h64]
-              exact ⟨intType_bits_le_64 src,
-                hk .ptr (.ptr (.var (x.val.setWidth 64)))
-                  (by dsimp only [ValRel, SVal.eval, SVal.toTup, vals]
-                      rw [LeanQbe.T.Arg.val_var, hx])⟩
+              exact hk .ptr (.ptr (.var (x.val.setWidth 64)))
+                (by dsimp only [ValRel, SVal.eval, SVal.toTup, vals]
+                    rw [LeanQbe.T.Arg.val_var, hx])
           · rw [dite_eq_right h] at heval; cases heval
   | ptr qp =>
       obtain ⟨p, rfl, hqp⟩ := valRel_ptr_inv hv
@@ -1541,9 +1540,8 @@ private theorem emitCast_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
             rcases dst with ⟨_, sz⟩
             cases sz <;> simp [IntType.bits, IntSize.bits] at h64 ⊢
           · rw [dite_eq_right h64]
-            exact ⟨intType_bits_le_64 dst,
-              hk (.int dst) (.int (.var (qp.val.setWidth dst.bits)))
-                ⟨rfl, by dsimp only [SVal.eval, SVal.toTup, vals]; rw [hqp]; rfl⟩⟩
+            exact hk (.int dst) (.int (.var (qp.val.setWidth dst.bits)))
+              ⟨rfl, by dsimp only [SVal.eval, SVal.toTup, vals]; rw [hqp]; rfl⟩
       | _ => cases heval
 
 private theorem emitIndexBound_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {km : Mem 64}
@@ -1610,7 +1608,7 @@ private theorem emitIndexTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       omega
     have hzw : (BitVec.setWidth 64 idxArg.val).toNat = idxVal.toNat := by
       rw [hidx, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt64]
-    refine ⟨hle, emitIndexBound_wp (fun n hbn => hzw.symm ▸ hbd n hbn) ?_⟩
+    refine emitIndexBound_wp (fun n hbn => hzw.symm ▸ hbd n hbn) ?_
     apply hk (.var (qa.val + BitVec.setWidth 64 idxArg.val * BitVec.ofNat 64 stride))
     rw [LeanQbe.T.Arg.val_var, hqa]
     congr 1

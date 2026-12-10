@@ -1287,8 +1287,8 @@ public theorem wp_ult32_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
     (a b : BitVec 32) (tbr fbr : Expr Val Cont rs) (ht : a.toNat < b.toNat → wp Γ Q X tbr m)
     (hf : ¬(a.toNat < b.toNat) → wp Γ Q X fbr m) :
     wp Γ Q X (cwB (.cmp .ult i32) (.var a) (.var b) fun c => .jnz (.var c) tbr fbr) m := by
-  rw [wp_let]; simp only [Op.wp, vals, Arg.val, OpCode.wp_cmp, Ty.hasFloat, liftCmp,
-    CmpOp.evalBits, Bool.false_eq_true, ↓reduceIte, wp_jnz, BitVec.ult]
+  rw [wp_let]; simp only [Op.wp, vals, Arg.val, OpCode.wp_cmp, liftCmp,
+    CmpOp.evalBits, wp_jnz, BitVec.ult]
   exact ⟨fun h => ht (of_decide_eq_true h), fun h => hf (of_decide_eq_false h)⟩
 
 public theorem wp_add32_jump {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -1303,8 +1303,8 @@ public theorem wp_hi_bit_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hf : x &&& 0x80000000#32 = 0#32 → wp Γ Q X fbr m) :
     wp Γ Q X (cwB (.and i32) (.var x) (.imm 0x80000000#32) fun msk =>
       cwB (.cmp .ne i32) (.var msk) (.imm 0#32) fun is_bin => .jnz (.var is_bin) tbr fbr) m := by
-  simp only [wp_let, Op.wp, vals, Arg.val, OpCode.wp_and, OpCode.wp_cmp, Ty.hasFloat, lift2,
-    liftCmp, CmpOp.evalBits, Bool.false_eq_true, ↓reduceIte, wp_jnz]
+  simp only [wp_let, Op.wp, vals, Arg.val, OpCode.wp_and, OpCode.wp_cmp, lift2,
+    liftCmp, CmpOp.evalBits, wp_jnz]
   exact ⟨fun h => ht (of_decide_eq_true h),
     fun h => hf (Classical.byContradiction fun hne => of_decide_eq_false h hne)⟩
 
@@ -1321,8 +1321,8 @@ public theorem phase2b_oom_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (hf : ncr ≠ 0xffffffff#64 → wp Γ Q X fbr m) :
     wp Γ Q X (cwB (.cmp .eq i64) (.var ncr) (.imm 0xffffffff#64) fun coom =>
       .jnz (.var coom) tbr fbr) m := by
-  rw [wp_let]; simp only [Op.wp, vals, Arg.val, OpCode.wp_cmp, Ty.hasFloat, liftCmp,
-    CmpOp.evalBits, Bool.false_eq_true, ↓reduceIte, wp_jnz]
+  rw [wp_let]; simp only [Op.wp, vals, Arg.val, OpCode.wp_cmp, liftCmp,
+    CmpOp.evalBits, wp_jnz]
   exact ⟨fun h => ht (of_decide_eq_true h), fun h => hf (of_decide_eq_false h)⟩
 
 public abbrev cwWvecBounds {rs : List Ty} (wv_p : Val i64) (l : Val i32)

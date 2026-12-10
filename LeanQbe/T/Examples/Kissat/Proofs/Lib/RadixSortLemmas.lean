@@ -417,15 +417,15 @@ public theorem rdx_jnz_ne {w : Nat} {a b : Arg Val (.bits w)} {e₁ e₂ : Expr 
 public theorem rdx_zext_32_64 {a : Arg Val i32} {k : Tup Val [i64] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.setWidth 64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.zext 32 64) (a, ())) k) m := by
-  rw [wp_let_zext_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_zext_eq]; exact hk
 public theorem rdx_sext_32_64 {a : Arg Val i32} {k : Tup Val [i64] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.signExtend 64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sext 32 64) (a, ())) k) m := by
-  rw [wp_let_sext_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_sext_eq]; exact hk
 public theorem rdx_trunc_64_32 {a : Arg Val i64} {k : Tup Val [i32] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.setWidth 32, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (a, ())) k) m := by
-  rw [wp_let_trunc_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_trunc_eq]; exact hk
 public theorem rdx_byte64 {x shift : BitVec 64} {k : Tup Val [i64] → Expr Val Cont []}
     (hsh : shift.toNat < 64) (hk : wp Γ Q X (k ((x >>> shift.toNat) &&& 255#64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.lshr i64) (.var x, .var shift, ())) fun p =>
@@ -679,7 +679,7 @@ private theorem rdx_prefix_cnt_w_wp {w : Nat} {stride : BitVec 64}
     rw [wp_let_mul_eq, wp_let_add_eq]; dsimp only [Ty.hasFloat, lift2, Arg.val]
     refine wp_store_array (i := b.toNat) hb (congrArg (cnt_ptr + ·) (hmul b)) hb_len hm1
       fun m2 hm2 => ?_
-    rw [wp_let_add_eq, ite_eq_right (by simp [hf_no]), wp_let_add_eq]
+    rw [wp_let_add_eq, wp_let_add_eq]
     dsimp only [Ty.hasFloat, lift2, Arg.val]; rw [wp_jump]
     exact ih (b + 1#64, pos + cnt1[b.toNat]'hb_len, cnt1.set b.toNat pos) m2
       (by dsimp only; rw [hbp1]; pruned_omega)

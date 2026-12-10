@@ -1052,7 +1052,8 @@ private theorem emitConvOfBool0_spec {symName : Sym0 → Sym} {h : Host} {k : Na
     exact ⟨BitVec.ofNat _ va.toNat, hwp, by rw [hr, hs]; cases va <;> decide, hm⟩
 
 private theorem emitConvZext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
-    (m n : Width) {va : Val (ty0ToTy (widthTy0 m))} {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
+    (m n : Width) (hmn : m.bits ≤ n.bits) {va : Val (ty0ToTy (widthTy0 m))}
+    {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
     {s : MachineData} {post : MachineState → Prop}
     (hs : s.regs.get64 .rdi = toCanon64 (widthTy0 m) va)
     (hwp : OpCode.wp (op0ToOpCode (.conv .zext m n)) (va, ()) P) :
@@ -1063,15 +1064,15 @@ private theorem emitConvZext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
         s'.regs.get64 .rax = toCanon64 (widthTy0 n) rv ∧ s'.dmem = s.dmem) post := by
   cases m <;> cases n <;>
     dsimp only [ty0ToTy, widthTy0, Val, op0ToOpCode, OpCode.wp, castWidth2Op0, toCanon64] at * <;>
-    obtain ⟨hmn, hwp'⟩ := hwp <;>
     exact Machine.FallsTo.conseq
       (emitConvZext0_bits _ _ hmn (va := va)
         (by rw [hs]; try exact (BitVec.setWidth_eq va).symm))
       fun _ ⟨hr, hm⟩ _ =>
-        ⟨_, hwp', by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
+        ⟨_, hwp, by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
 
 private theorem emitConvTrunc0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
-    (m n : Width) {va : Val (ty0ToTy (widthTy0 m))} {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
+    (m n : Width) (hnm : n.bits ≤ m.bits) {va : Val (ty0ToTy (widthTy0 m))}
+    {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
     {s : MachineData} {post : MachineState → Prop}
     (hs : s.regs.get64 .rdi = toCanon64 (widthTy0 m) va)
     (hwp : OpCode.wp (op0ToOpCode (.conv .trunc m n)) (va, ()) P) :
@@ -1082,12 +1083,11 @@ private theorem emitConvTrunc0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat
         s'.regs.get64 .rax = toCanon64 (widthTy0 n) rv ∧ s'.dmem = s.dmem) post := by
   cases m <;> cases n <;>
     dsimp only [ty0ToTy, widthTy0, Val, op0ToOpCode, OpCode.wp, castWidth2Op0, toCanon64] at * <;>
-    obtain ⟨hnm, hwp'⟩ := hwp <;>
     exact Machine.FallsTo.conseq
       (emitConvTrunc0_bits _ _ hnm (va := va)
         (by rw [hs]; try exact (BitVec.setWidth_eq va).symm))
       fun _ ⟨hr, hm⟩ _ =>
-        ⟨_, hwp', by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
+        ⟨_, hwp, by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
 
 private theorem emitConvSext0_bits {symName : Sym0 → Sym} {h : Host} {k : Nat} (m n : Width)
     (hmn : m.bits ≤ n.bits) {va : BitVec m.bits} {s : MachineData}
@@ -1168,8 +1168,9 @@ private theorem emitConvSext0_bits {symName : Sym0 → Sym} {h : Host} {k : Nat}
       exact Machine.FallsTo.weaken hcomp
         (fun r hr => by simp_all [x64ScratchAndAbi]) (fun _ hv => nomatch hv) (by decide)
 
-private theorem emitConvSext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (m n : Width)
-    {va : Val (ty0ToTy (widthTy0 m))} {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
+private theorem emitConvSext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
+    (m n : Width) (hmn : m.bits ≤ n.bits) {va : Val (ty0ToTy (widthTy0 m))}
+    {P : Tup Val [ty0ToTy (widthTy0 n)] → Prop}
     {s : MachineData} {post : MachineState → Prop}
     (hs : s.regs.get64 .rdi = toCanon64 (widthTy0 m) va)
     (hwp : OpCode.wp (op0ToOpCode (.conv .sext m n)) (va, ()) P) :
@@ -1180,12 +1181,11 @@ private theorem emitConvSext0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
         s'.regs.get64 .rax = toCanon64 (widthTy0 n) rv ∧ s'.dmem = s.dmem) post := by
   cases m <;> cases n <;>
     dsimp only [ty0ToTy, widthTy0, Val, op0ToOpCode, OpCode.wp, castWidth2Op0, toCanon64] at * <;>
-    obtain ⟨hmn, hwp'⟩ := hwp <;>
     exact Machine.FallsTo.conseq
       (emitConvSext0_bits _ _ hmn (va := va)
         (by rw [hs]; try exact (BitVec.setWidth_eq va).symm))
       fun _ ⟨hr, hm⟩ _ =>
-        ⟨_, hwp', by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
+        ⟨_, hwp, by rw [hr]; try exact BitVec.setWidth_eq _, hm⟩
 
 private def divExt32_0 (w : Width) (isSigned : Bool) (v : BitVec w.bits) : BitVec 32 :=
   if isSigned then v.signExtend 32 else v.setWidth 32
@@ -1955,15 +1955,15 @@ theorem emitOp0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (op : OpCode0
         (fun _ h => h) (fun _ h => h) (by decide)
     | zext =>
       rcases argv with ⟨va, ⟨⟩⟩
-      exact Machine.FallsTo.weaken (emitConvZext0_spec m n hin hwp)
+      exact Machine.FallsTo.weaken (emitConvZext0_spec m n hv hin hwp)
         (fun _ h => h) (fun _ h => h) (by decide)
     | trunc =>
       rcases argv with ⟨va, ⟨⟩⟩
-      exact Machine.FallsTo.weaken (emitConvTrunc0_spec m n hin hwp)
+      exact Machine.FallsTo.weaken (emitConvTrunc0_spec m n hv hin hwp)
         (fun _ h => h) (fun _ h => h) (by decide)
     | sext =>
       rcases argv with ⟨va, ⟨⟩⟩
-      exact Machine.FallsTo.weaken (emitConvSext0_spec m n hin hwp)
+      exact Machine.FallsTo.weaken (emitConvSext0_spec m n hv hin hwp)
         (fun _ h => h) (fun _ h => h) (by decide)
   | div d w =>
     rcases argv with ⟨va, vb, ⟨⟩⟩

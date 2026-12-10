@@ -1165,7 +1165,7 @@ private theorem k3s_compact_kept_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             exact ⟨hi, hsy, hnc, hal, hmv', hnv', hna', hac', hrem, har', hms⟩
       · intro Js_k hJs_k
         rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-        simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+        simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
         refine ⟨fun hsz1 => ?_, fun hsz_ne1 => ?_⟩
         · have hsz1 : sz = 1#32 := beq_iff_eq.mp hsz1
           refine wp_join_state (ts := [i32]) (α := KittenState)
@@ -1201,7 +1201,7 @@ private theorem k3s_compact_kept_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               (by rw [hsz1] at hfit; exact hfit) har_len har_old (har_lit0.trans hlit0_eq.1)
               hlit0_eq.2 hent1
             rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-            simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+            simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
             refine ⟨fun hnu_lt => ?_, fun hnu_nlt => ?_⟩
             · have hnu_lt' : (st.hdrTail[4]?.getD 0#32).toNat < E.effV := by
                 rw [BitVec.ult_iff_toNat_lt] at hnu_lt
@@ -1284,7 +1284,7 @@ private theorem k3s_compact_kept_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 exact ⟨hi, hsy, hnc, hal, hmv', hnv', hna', hac', hrem, har', hms⟩
           · intro J2 hJ2
             rw [wp_let_cmp_eq (hm := rfl), wp_jnz]
-            simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits, Ty.hasFloat]
+            simp only [cast_eq, Arg.val, liftCmp, CmpOp.evalBits]
             refine ⟨fun hsz_not_lt => ?_, fun hsz_lt2 => ?_⟩
             ·
                   have hsz2 : 2 ≤ sz.toNat := by

@@ -81,13 +81,13 @@ theorem wp_let_ternary {t u w ts} (c : OpCode [t, u, w] ts) (a : Arg Val t) (b :
   rw [wp_let_mk3]; exact h
 
 theorem wp_let_cmp (o : CmpOp) (t : Ty) {mt : Ty} (hm : mt = t.mask) (a b : Arg Val t)
-    (k : Tup Val [mt] → Expr Val Cont rs) (ht : t.hasFloat = false)
+    (k : Tup Val [mt] → Expr Val Cont rs) (_ht : t.hasFloat = false)
     (h : wp Γ Q X
       (k (cast (congrArg (fun u => Tup Val [u]) hm.symm)
         (liftCmp o.evalBits o.evalBool t a.val b.val, ()))) m) :
     wp Γ Q X (.let_ (Op.mk (.cmp o t mt hm) (a, b, ())) k) m := by
   subst hm
-  simpa [wp_let_mk2, OpCode.wp_cmp, ht] using h
+  simpa [wp_let_mk2, OpCode.wp_cmp] using h
 
 theorem wp_let_select (t : Ty) (c : Arg Val .bool) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
@@ -109,22 +109,22 @@ theorem wp_let_copy_eq (t : Ty) (args : Tup (Arg Val) [t]) (k : Tup Val [t] → 
 
 theorem wp_let_add_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.add t) args) k) m =
-      if t.hasFloat then False else wp Γ Q X (k (lift2 (· + ·) (· ^^ ·) t args.1.val args.2.1.val, ())) m := by
+      wp Γ Q X (k (lift2 (· + ·) (· ^^ ·) t args.1.val args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_sub_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.sub t) args) k) m =
-      if t.hasFloat then False else wp Γ Q X (k (lift2 (· - ·) (· ^^ ·) t args.1.val args.2.1.val, ())) m := by
+      wp Γ Q X (k (lift2 (· - ·) (· ^^ ·) t args.1.val args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_mul_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.mul t) args) k) m =
-      if t.hasFloat then False else wp Γ Q X (k (lift2 (· * ·) (· && ·) t args.1.val args.2.1.val, ())) m := by
+      wp Γ Q X (k (lift2 (· * ·) (· && ·) t args.1.val args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_neg_eq (t : Ty) (args : Tup (Arg Val) [t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.neg t) args) k) m =
-      if t.hasFloat then False else wp Γ Q X (k (lift1 (- ·) id t args.1.val, ())) m := by
+      wp Γ Q X (k (lift1 (- ·) id t args.1.val, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
 theorem wp_let_and_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
@@ -156,32 +156,32 @@ theorem wp_let_ternlog_eq (t : Ty) (imm : BitVec 8) (args : Tup (Arg Val) [t, t,
 
 theorem wp_let_shl_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.shl t) args) k) m =
-      if t.hasFloat then False
-      else wp Γ Q X (k (lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t args.1.val args.2.1.val, ())) m := by
+      wp Γ Q X (k (lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t
+        args.1.val args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_lshr_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.lshr t) args) k) m =
-      if t.hasFloat then False
-      else wp Γ Q X (k (lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t args.1.val args.2.1.val, ())) m := by
+      wp Γ Q X (k (lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t
+        args.1.val args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_ashr_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.ashr t) args) k) m =
-      if t.hasFloat then False
-      else wp Γ Q X (k (lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t args.1.val args.2.1.val, ())) m := by
+      wp Γ Q X (k (lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t
+        args.1.val args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_rotl_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.rotl t) args) k) m =
-      if t.hasFloat then False
-      else wp Γ Q X (k (lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t args.1.val args.2.1.val, ())) m := by
+      wp Γ Q X (k (lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t
+        args.1.val args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_rotr_eq (t : Ty) (args : Tup (Arg Val) [t, t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.rotr t) args) k) m =
-      if t.hasFloat then False
-      else wp Γ Q X (k (lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t args.1.val args.2.1.val, ())) m := by
+      wp Γ Q X (k (lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t
+        args.1.val args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_fshl_eq (n : Nat) (args : Tup (Arg Val) [.bits n, .bits n, .bits n])
@@ -198,7 +198,7 @@ theorem wp_let_fshr_eq (n : Nat) (args : Tup (Arg Val) [.bits n, .bits n, .bits 
 
 theorem wp_let_bswap_eq (t : Ty) (args : Tup (Arg Val) [t]) (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.bswap t) args) k) m =
-      if !t.bswapOk then False else wp Γ Q X (k (lift1 bswapBits id t args.1.val, ())) m := by
+      wp Γ Q X (k (lift1 bswapBits id t args.1.val, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
 theorem wp_let_clz_eq (n : Nat) (args : Tup (Arg Val) [.bits n])
@@ -230,8 +230,7 @@ theorem wp_let_popcnt_eq (n : Nat) (args : Tup (Arg Val) [.bits n])
 theorem wp_let_cmp_eq (o : CmpOp) (t : Ty) {mt : Ty} (hm : mt = t.mask)
     (args : Tup (Arg Val) [t, t]) (k : Tup Val [mt] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.cmp o t mt hm) args) k) m =
-      if t.hasFloat then False
-      else wp Γ Q X
+      wp Γ Q X
         (k (cast (congrArg (fun u => Tup Val [u]) hm.symm)
           (liftCmp o.evalBits o.evalBool t args.1.val args.2.1.val, ()))) m := by
   subst hm; rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
@@ -251,19 +250,19 @@ theorem wp_let_blend_eq (t : Ty) {mt : Ty} (hm : mt = t.mask)
 theorem wp_let_zext_eq (mW nW : Nat) (args : Tup (Arg Val) [.bits mW])
     (k : Tup Val [.bits nW] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.zext mW nW) args) k) m =
-      (mW ≤ nW ∧ wp Γ Q X (k (args.1.val.setWidth nW, ())) m) := by
+      wp Γ Q X (k (args.1.val.setWidth nW, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
 theorem wp_let_sext_eq (mW nW : Nat) (args : Tup (Arg Val) [.bits mW])
     (k : Tup Val [.bits nW] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.sext mW nW) args) k) m =
-      (mW ≤ nW ∧ wp Γ Q X (k (args.1.val.signExtend nW, ())) m) := by
+      wp Γ Q X (k (args.1.val.signExtend nW, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
 theorem wp_let_trunc_eq (mW nW : Nat) (args : Tup (Arg Val) [.bits mW])
     (k : Tup Val [.bits nW] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.trunc mW nW) args) k) m =
-      (nW ≤ mW ∧ wp Γ Q X (k (args.1.val.setWidth nW, ())) m) := by
+      wp Γ Q X (k (args.1.val.setWidth nW, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
 theorem wp_let_ofBool_eq (n : Nat) (args : Tup (Arg Val) [.bool])
@@ -317,31 +316,32 @@ theorem wp_let_bitcast_eq (t u : Ty) (h : t.size = u.size) (args : Tup (Arg Val)
 theorem wp_let_shufd_eq (t : Ty) (imm : BitVec 8) (args : Tup (Arg Val) [t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.shufd t imm) args) k) m =
-      (t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        wp Γ Q X (k (ofBits t (shuffleDwords (toBits t args.1.val) imm), ())) m) := by
+      wp Γ Q X (k (if simd128Ok t then ofBits t (shuffleDwords (toBits t args.1.val) imm)
+        else args.1.val, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
 theorem wp_let_shufb_eq (t : Ty) (args : Tup (Arg Val) [t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.shufb t) args) k) m =
-      (t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        wp Γ Q X (k (ofBits t (shuffleBytes (toBits t args.1.val) (toBits t args.2.1.val)), ())) m) := by
+      wp Γ Q X (k (if simd128Ok t then
+        ofBits t (shuffleBytes (toBits t args.1.val) (toBits t args.2.1.val))
+        else args.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_alignr_eq (t : Ty) (imm : BitVec 8) (args : Tup (Arg Val) [t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.alignr t imm) args) k) m =
-      (t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        wp Γ Q X
-          (k (ofBits t (alignBytes (toBits t args.1.val) (toBits t args.2.1.val) imm), ())) m) := by
+      wp Γ Q X (k (if simd128Ok t then
+        ofBits t (alignBytes (toBits t args.1.val) (toBits t args.2.1.val) imm)
+        else args.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_blendw_eq (t : Ty) (imm : BitVec 8) (args : Tup (Arg Val) [t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.blendw t imm) args) k) m =
-      (t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        wp Γ Q X
-          (k (ofBits t (blendWords (toBits t args.1.val) (toBits t args.2.1.val) imm), ())) m) := by
+      wp Γ Q X (k (if simd128Ok t then
+        ofBits t (blendWords (toBits t args.1.val) (toBits t args.2.1.val) imm)
+        else args.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_sha256rnds2_eq (args : Tup (Arg Val) [v4i32, v4i32, v4i32])
@@ -374,24 +374,21 @@ theorem wp_let_prefetch_eq (h : PrefetchHint) (args : Tup (Arg Val) [i64])
 theorem wp_let_fneg_eq (t : Ty) (args : Tup (Arg Val) [t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fneg t) args) k) m =
-      if !t.isFloatTree then False
-      else wp Γ Q X
-        (k (lift1 (fun {n} x => x ^^^ (1#n <<< (n - 1))) id t args.1.val, ())) m := by
+      wp Γ Q X
+        (k (liftFloatUnary (fun {n} x => x ^^^ (1#n <<< (n - 1))) t args.1.val, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
 theorem wp_let_fabs_eq (t : Ty) (args : Tup (Arg Val) [t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fabs t) args) k) m =
-      if !t.isFloatTree then False
-      else wp Γ Q X
-        (k (lift1 (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) id t args.1.val, ())) m := by
+      wp Γ Q X
+        (k (liftFloatUnary (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) t args.1.val, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
 theorem wp_let_fcmp_eq (o : FCmpOp) (t : Ty) {mt : Ty} (hm : mt = t.mask)
     (args : Tup (Arg Val) [t, t]) (k : Tup Val [mt] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fcmp o t mt hm) args) k) m =
-      if !t.isFloatTree then False
-      else wp Γ Q X
+      wp Γ Q X
         (k (cast (congrArg (fun u => Tup Val [u]) hm.symm)
           (liftFCmp o t args.1.val args.2.1.val, ()))) m := by
   subst hm; rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
@@ -467,48 +464,42 @@ theorem wp_let_srem_eq (n : Nat) (args : Tup (Arg Val) [.bits n, .bits n])
 theorem wp_let_fadd_eq (t : Ty) (args : Tup (Arg Val) [t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fadd t) args) k) m =
-      if !t.isFloatTree then False
-      else liftFloatRel2 Float.Model.UnpackedFloat.add t args.1.val args.2.1.val
+      liftFloatRel2 Float.Model.UnpackedFloat.add t args.1.val args.2.1.val
         fun r => wp Γ Q X (k (r, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_fsub_eq (t : Ty) (args : Tup (Arg Val) [t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fsub t) args) k) m =
-      if !t.isFloatTree then False
-      else liftFloatRel2 Float.Model.UnpackedFloat.sub t args.1.val args.2.1.val
+      liftFloatRel2 Float.Model.UnpackedFloat.sub t args.1.val args.2.1.val
         fun r => wp Γ Q X (k (r, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_fmul_eq (t : Ty) (args : Tup (Arg Val) [t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fmul t) args) k) m =
-      if !t.isFloatTree then False
-      else liftFloatRel2 Float.Model.UnpackedFloat.mul t args.1.val args.2.1.val
+      liftFloatRel2 Float.Model.UnpackedFloat.mul t args.1.val args.2.1.val
         fun r => wp Γ Q X (k (r, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_fdiv_eq (t : Ty) (args : Tup (Arg Val) [t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fdiv t) args) k) m =
-      if !t.isFloatTree then False
-      else liftFloatRel2 Float.Model.UnpackedFloat.div t args.1.val args.2.1.val
+      liftFloatRel2 Float.Model.UnpackedFloat.div t args.1.val args.2.1.val
         fun r => wp Γ Q X (k (r, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
 theorem wp_let_ffma_eq (t : Ty) (args : Tup (Arg Val) [t, t, t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.ffma t) args) k) m =
-      if !t.isFloatTree then False
-      else liftFloatRel3 Float.Model.UnpackedFloat.fma t
+      liftFloatRel3 Float.Model.UnpackedFloat.fma t
         args.1.val args.2.1.val args.2.2.1.val fun r => wp Γ Q X (k (r, ())) m := by
   rcases args with ⟨a, b, c, ⟨⟩⟩; simp [wp_let_mk3]
 
 theorem wp_let_fsqrt_eq (t : Ty) (args : Tup (Arg Val) [t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fsqrt t) args) k) m =
-      if !t.isFloatTree then False
-      else liftFloatRel1 Float.Model.UnpackedFloat.sqrt t args.1.val
+      liftFloatRel1 Float.Model.UnpackedFloat.sqrt t args.1.val
         fun r => wp Γ Q X (k (r, ())) m := by
   rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
 
@@ -516,17 +507,22 @@ theorem wp_let_fptoui_eq (f : Fmt) (n : Nat) (args : Tup (Arg Val) [.float f])
     (k : Tup Val [.bits n] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fptoui f n) args) k) m =
       (match truncToInt (unpackFloat f args.1.val) with
-       | some z => 0 ≤ z ∧ z < 2 ^ n ∧ wp Γ Q X (k (BitVec.ofInt n z, ())) m
-       | none => False) := by
+       | some z =>
+         if 0 ≤ z ∧ z < (2 ^ n : Int) then wp Γ Q X (k (BitVec.ofInt n z, ())) m
+         else ∀ v : BitVec n, wp Γ Q X (k (v, ())) m
+       | none => ∀ v : BitVec n, wp Γ Q X (k (v, ())) m) := by
   rcases args with ⟨a, ⟨⟩⟩; simp only [wp_let_mk1, OpCode.wp_fptoui]; rfl
 
 theorem wp_let_fptosi_eq (f : Fmt) (n : Nat) (args : Tup (Arg Val) [.float f])
     (k : Tup Val [.bits n] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fptosi f n) args) k) m =
-      (n ≠ 0 ∧ match truncToInt (unpackFloat f args.1.val) with
-       | some z => -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int) ∧
+      (if n = 0 then ∀ v : BitVec n, wp Γ Q X (k (v, ())) m
+       else match truncToInt (unpackFloat f args.1.val) with
+       | some z =>
+         if -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int) then
            wp Γ Q X (k (BitVec.ofInt n z, ())) m
-       | none => False) := by
+         else ∀ v : BitVec n, wp Γ Q X (k (v, ())) m
+       | none => ∀ v : BitVec n, wp Γ Q X (k (v, ())) m) := by
   rcases args with ⟨a, ⟨⟩⟩; simp only [wp_let_mk1, OpCode.wp_fptosi]; rfl
 
 theorem wp_let_fcvt_eq (f g : Fmt) (args : Tup (Arg Val) [.float f])
@@ -552,11 +548,11 @@ theorem wp_add_bool (a b : Arg Val .bool) (k : Tup Val [.bool] → Expr Val Cont
     wp Γ Q X (.let_ (Op.mk (.add .bool) (a, b, ())) k) m := by
   rw [wp_let_add_eq]; exact h _ (by cases a.val <;> cases b.val <;> rfl)
 
-theorem wp_add_ty {t : Ty} (ht : t.hasFloat = false) (a b : Arg Val t)
+theorem wp_add_ty {t : Ty} (_ht : t.hasFloat = false) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = lift2 (· + ·) (· ^^ ·) t a.val b.val → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.add t) (a, b, ())) k) m := by
-  rw [wp_let_add_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_add_eq]; exact h _ rfl
 
 theorem wp_sub {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val - b.val → wp Γ Q X (k (r, ())) m) :
@@ -568,11 +564,11 @@ theorem wp_sub_bool (a b : Arg Val .bool) (k : Tup Val [.bool] → Expr Val Cont
     wp Γ Q X (.let_ (Op.mk (.sub .bool) (a, b, ())) k) m := by
   rw [wp_let_sub_eq]; exact h _ (by cases a.val <;> cases b.val <;> rfl)
 
-theorem wp_sub_ty {t : Ty} (ht : t.hasFloat = false) (a b : Arg Val t)
+theorem wp_sub_ty {t : Ty} (_ht : t.hasFloat = false) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = lift2 (· - ·) (· ^^ ·) t a.val b.val → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sub t) (a, b, ())) k) m := by
-  rw [wp_let_sub_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_sub_eq]; exact h _ rfl
 
 theorem wp_mul {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val * b.val → wp Γ Q X (k (r, ())) m) :
@@ -584,11 +580,11 @@ theorem wp_mul_bool (a b : Arg Val .bool) (k : Tup Val [.bool] → Expr Val Cont
     wp Γ Q X (.let_ (Op.mk (.mul .bool) (a, b, ())) k) m := by
   rw [wp_let_mul_eq]; exact h _ rfl
 
-theorem wp_mul_ty {t : Ty} (ht : t.hasFloat = false) (a b : Arg Val t)
+theorem wp_mul_ty {t : Ty} (_ht : t.hasFloat = false) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = lift2 (· * ·) (· && ·) t a.val b.val → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.mul t) (a, b, ())) k) m := by
-  rw [wp_let_mul_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_mul_eq]; exact h _ rfl
 
 theorem wp_neg {n : Nat} (a : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = -a.val → wp Γ Q X (k (r, ())) m) :
@@ -600,11 +596,11 @@ theorem wp_neg_bool (a : Arg Val .bool) (k : Tup Val [.bool] → Expr Val Cont r
     wp Γ Q X (.let_ (Op.mk (.neg .bool) (a, ())) k) m := by
   rw [wp_let_neg_eq]; exact h _ rfl
 
-theorem wp_neg_ty {t : Ty} (ht : t.hasFloat = false) (a : Arg Val t)
+theorem wp_neg_ty {t : Ty} (_ht : t.hasFloat = false) (a : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = lift1 (- ·) id t a.val → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.neg t) (a, ())) k) m := by
-  rw [wp_let_neg_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_neg_eq]; exact h _ rfl
 
 theorem wp_and {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val &&& b.val → wp Γ Q X (k (r, ())) m) :
@@ -691,65 +687,65 @@ theorem wp_shl {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Ex
     wp Γ Q X (.let_ (Op.mk (.shl (.bits n)) (a, b, ())) k) m := by
   rw [wp_let_shl_eq]; exact h _ rfl
 
-theorem wp_shl_ty {t : Ty} (ht : t.hasFloat = false) (a b : Arg Val t)
+theorem wp_shl_ty {t : Ty} (_ht : t.hasFloat = false) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t,
       r = lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t a.val b.val →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.shl t) (a, b, ())) k) m := by
-  rw [wp_let_shl_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_shl_eq]; exact h _ rfl
 
 theorem wp_lshr {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val >>> (b.val.toNat % n) → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.lshr (.bits n)) (a, b, ())) k) m := by
   rw [wp_let_lshr_eq]; exact h _ rfl
 
-theorem wp_lshr_ty {t : Ty} (ht : t.hasFloat = false) (a b : Arg Val t)
+theorem wp_lshr_ty {t : Ty} (_ht : t.hasFloat = false) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t,
       r = lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t a.val b.val →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.lshr t) (a, b, ())) k) m := by
-  rw [wp_let_lshr_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_lshr_eq]; exact h _ rfl
 
 theorem wp_ashr {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val.sshiftRight (b.val.toNat % n) → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.ashr (.bits n)) (a, b, ())) k) m := by
   rw [wp_let_ashr_eq]; exact h _ rfl
 
-theorem wp_ashr_ty {t : Ty} (ht : t.hasFloat = false) (a b : Arg Val t)
+theorem wp_ashr_ty {t : Ty} (_ht : t.hasFloat = false) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t,
       r = lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t a.val b.val →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.ashr t) (a, b, ())) k) m := by
-  rw [wp_let_ashr_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_ashr_eq]; exact h _ rfl
 
 theorem wp_rotl {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val.rotateLeft (b.val.toNat % n) → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.rotl (.bits n)) (a, b, ())) k) m := by
   rw [wp_let_rotl_eq]; exact h _ rfl
 
-theorem wp_rotl_ty {t : Ty} (ht : t.hasFloat = false) (a b : Arg Val t)
+theorem wp_rotl_ty {t : Ty} (_ht : t.hasFloat = false) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t,
       r = lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t a.val b.val →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.rotl t) (a, b, ())) k) m := by
-  rw [wp_let_rotl_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_rotl_eq]; exact h _ rfl
 
 theorem wp_rotr {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val.rotateRight (b.val.toNat % n) → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.rotr (.bits n)) (a, b, ())) k) m := by
   rw [wp_let_rotr_eq]; exact h _ rfl
 
-theorem wp_rotr_ty {t : Ty} (ht : t.hasFloat = false) (a b : Arg Val t)
+theorem wp_rotr_ty {t : Ty} (_ht : t.hasFloat = false) (a b : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t,
       r = lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t a.val b.val →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.rotr t) (a, b, ())) k) m := by
-  rw [wp_let_rotr_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  rw [wp_let_rotr_eq]; exact h _ rfl
 
 theorem wp_fshl {n : Nat} (a b c : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = ((a.val ++ b.val) <<< (c.val.toNat % n)).extractLsb' n n →
@@ -763,20 +759,17 @@ theorem wp_fshr {n : Nat} (a b c : Arg Val (.bits n)) (k : Tup Val [.bits n] →
     wp Γ Q X (.let_ (Op.mk (.fshr n) (a, b, c, ())) k) m := by
   rw [wp_let_fshr_eq]; exact h _ rfl
 
-theorem wp_bswap {n : Nat} (hn : n % 8 = 0) (a : Arg Val (.bits n))
+theorem wp_bswap {n : Nat} (_hn : n % 8 = 0) (a : Arg Val (.bits n))
     (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = bswapBits a.val → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.bswap (.bits n)) (a, ())) k) m := by
-  rw [wp_let_bswap_eq]; simp only [Ty.bswapOk, hn, beq_self_eq_true, Bool.not_true,
-    Bool.false_eq_true, ↓reduceIte]
-  exact h _ rfl
+  rw [wp_let_bswap_eq]; exact h _ rfl
 
-theorem wp_bswap_ty {t : Ty} (ht : t.bswapOk = true) (a : Arg Val t)
+theorem wp_bswap_ty {t : Ty} (_ht : t.bswapOk = true) (a : Arg Val t)
     (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = lift1 bswapBits id t a.val → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.bswap t) (a, ())) k) m := by
-  rw [wp_let_bswap_eq]; simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  exact h _ rfl
+  rw [wp_let_bswap_eq]; exact h _ rfl
 
 theorem wp_clz {n : Nat} (a : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
     (h : ∀ r : BitVec n, r = a.val.clz → wp Γ Q X (k (r, ())) m) :
@@ -816,12 +809,12 @@ theorem wp_cmp_bool (o : CmpOp)
     wp Γ Q X (.let_ (Op.mk (.cmp o .bool .bool rfl) (a, b, ())) k) m := by
   rw [wp_let_cmp_eq]; exact h _ rfl
 
-theorem wp_cmp_ty (o : CmpOp) {t : Ty} (ht : t.hasFloat = false) {mt : Ty} (hm : mt = t.mask)
+theorem wp_cmp_ty (o : CmpOp) {t : Ty} (_ht : t.hasFloat = false) {mt : Ty} (hm : mt = t.mask)
     (a b : Arg Val t) (k : Tup Val [mt] → Expr Val Cont rs)
     (h : ∀ c : Val t.mask, c = liftCmp o.evalBits o.evalBool t a.val b.val →
       wp Γ Q X (k (cast (congrArg (fun u => Tup Val [u]) hm.symm) (c, ()))) m) :
     wp Γ Q X (.let_ (Op.mk (.cmp o t mt hm) (a, b, ())) k) m := by
-  subst hm; rw [wp_let_cmp_eq]; simp only [ht, Bool.false_eq_true, ↓reduceIte]; exact h _ rfl
+  subst hm; rw [wp_let_cmp_eq]; exact h _ rfl
 
 theorem wp_eq {n : Nat}
     (a b : Arg Val (.bits n)) (k : Tup Val [.bool] → Expr Val Cont rs)
@@ -906,11 +899,11 @@ theorem wp_blend {t : Ty} {mt : Ty} (hm : mt = t.mask)
     wp Γ Q X (.let_ (Op.mk (.blend t mt hm) (c, a, b, ())) k) m := by
   subst hm; rw [wp_let_blend_eq]; exact h _ rfl
 
-theorem wp_zext {mW nW : Nat} (hmn : mW ≤ nW) (a : Arg Val (.bits mW))
+theorem wp_zext {mW nW : Nat} (_hmn : mW ≤ nW) (a : Arg Val (.bits mW))
     (k : Tup Val [.bits nW] → Expr Val Cont rs)
     (h : ∀ r : BitVec nW, r = a.val.setWidth nW → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.zext mW nW) (a, ())) k) m := by
-  rw [wp_let_zext_eq]; exact ⟨hmn, h _ rfl⟩
+  rw [wp_let_zext_eq]; exact h _ rfl
 
 theorem wp_zext_toNat {mW nW : Nat} (hmn : mW ≤ nW) (a : Arg Val (.bits mW))
     (k : Tup Val [.bits nW] → Expr Val Cont rs)
@@ -918,11 +911,11 @@ theorem wp_zext_toNat {mW nW : Nat} (hmn : mW ≤ nW) (a : Arg Val (.bits mW))
     wp Γ Q X (.let_ (Op.mk (.zext mW nW) (a, ())) k) m :=
   wp_zext hmn a k fun r hr => h r (by rw [hr, zext_toNat a.val hmn])
 
-theorem wp_sext {mW nW : Nat} (hmn : mW ≤ nW) (a : Arg Val (.bits mW))
+theorem wp_sext {mW nW : Nat} (_hmn : mW ≤ nW) (a : Arg Val (.bits mW))
     (k : Tup Val [.bits nW] → Expr Val Cont rs)
     (h : ∀ r : BitVec nW, r = a.val.signExtend nW → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sext mW nW) (a, ())) k) m := by
-  rw [wp_let_sext_eq]; exact ⟨hmn, h _ rfl⟩
+  rw [wp_let_sext_eq]; exact h _ rfl
 
 theorem wp_sext_toInt {mW nW : Nat} (hm : 0 < mW) (hmn : mW ≤ nW) (a : Arg Val (.bits mW))
     (k : Tup Val [.bits nW] → Expr Val Cont rs)
@@ -930,11 +923,11 @@ theorem wp_sext_toInt {mW nW : Nat} (hm : 0 < mW) (hmn : mW ≤ nW) (a : Arg Val
     wp Γ Q X (.let_ (Op.mk (.sext mW nW) (a, ())) k) m :=
   wp_sext hmn a k fun r hr => h r (by rw [hr, sext_toInt a.val hm hmn])
 
-theorem wp_trunc {mW nW : Nat} (hnm : nW ≤ mW) (a : Arg Val (.bits mW))
+theorem wp_trunc {mW nW : Nat} (_hnm : nW ≤ mW) (a : Arg Val (.bits mW))
     (k : Tup Val [.bits nW] → Expr Val Cont rs)
     (h : ∀ r : BitVec nW, r = a.val.setWidth nW → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.trunc mW nW) (a, ())) k) m := by
-  rw [wp_let_trunc_eq]; exact ⟨hnm, h _ rfl⟩
+  rw [wp_let_trunc_eq]; exact h _ rfl
 
 theorem wp_trunc_toNat {mW nW : Nat} (hnm : nW ≤ mW) (a : Arg Val (.bits mW))
     (k : Tup Val [.bits nW] → Expr Val Cont rs)
@@ -1073,28 +1066,32 @@ theorem wp_shufd {t : Ty} (ht0 : t.size ≠ 0) (ht128 : t.size % 128 = 0) (imm :
     (h : ∀ r : Val t, r = ofBits t (shuffleDwords (toBits t a.val) imm) →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.shufd t imm) (a, ())) k) m := by
-  rw [wp_let_shufd_eq]; exact ⟨ht0, ht128, h _ rfl⟩
+  have hok : simd128Ok t = true := by simp [simd128Ok, ht0, ht128]
+  simp only [wp_let_shufd_eq, hok, ↓reduceIte]; exact h _ rfl
 
 theorem wp_shufb {t : Ty} (ht0 : t.size ≠ 0) (ht128 : t.size % 128 = 0)
     (a b : Arg Val t) (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = ofBits t (shuffleBytes (toBits t a.val) (toBits t b.val)) →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.shufb t) (a, b, ())) k) m := by
-  rw [wp_let_shufb_eq]; exact ⟨ht0, ht128, h _ rfl⟩
+  have hok : simd128Ok t = true := by simp [simd128Ok, ht0, ht128]
+  simp only [wp_let_shufb_eq, hok, ↓reduceIte]; exact h _ rfl
 
 theorem wp_alignr {t : Ty} (ht0 : t.size ≠ 0) (ht128 : t.size % 128 = 0) (imm : BitVec 8)
     (a b : Arg Val t) (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = ofBits t (alignBytes (toBits t a.val) (toBits t b.val) imm) →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.alignr t imm) (a, b, ())) k) m := by
-  rw [wp_let_alignr_eq]; exact ⟨ht0, ht128, h _ rfl⟩
+  have hok : simd128Ok t = true := by simp [simd128Ok, ht0, ht128]
+  simp only [wp_let_alignr_eq, hok, ↓reduceIte]; exact h _ rfl
 
 theorem wp_blendw {t : Ty} (ht0 : t.size ≠ 0) (ht128 : t.size % 128 = 0) (imm : BitVec 8)
     (a b : Arg Val t) (k : Tup Val [t] → Expr Val Cont rs)
     (h : ∀ r : Val t, r = ofBits t (blendWords (toBits t a.val) (toBits t b.val) imm) →
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.blendw t imm) (a, b, ())) k) m := by
-  rw [wp_let_blendw_eq]; exact ⟨ht0, ht128, h _ rfl⟩
+  have hok : simd128Ok t = true := by simp [simd128Ok, ht0, ht128]
+  simp only [wp_let_blendw_eq, hok, ↓reduceIte]; exact h _ rfl
 
 theorem wp_sha256rnds2 (cdgh abef wk : Arg Val v4i32)
     (k : Tup Val [v4i32] → Expr Val Cont rs)
@@ -1165,7 +1162,7 @@ theorem wp_fneg (f : Fmt) (a : Arg Val (.float f)) (k : Tup Val [.float f] → E
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.fneg (.float f)) (a, ())) k) m := by
   rw [wp_let_mk1]
-  simp only [OpCode.wp_fneg, Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte, lift1]
+  simp only [OpCode.wp_fneg, liftFloatUnary]
   exact h _ rfl
 
 theorem wp_fabs (f : Fmt) (a : Arg Val (.float f)) (k : Tup Val [.float f] → Expr Val Cont rs)
@@ -1173,7 +1170,7 @@ theorem wp_fabs (f : Fmt) (a : Arg Val (.float f)) (k : Tup Val [.float f] → E
       wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.fabs (.float f)) (a, ())) k) m := by
   rw [wp_let_mk1]
-  simp only [OpCode.wp_fabs, Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte, lift1]
+  simp only [OpCode.wp_fabs, liftFloatUnary]
   exact h _ rfl
 
 theorem wp_fcmp (o : FCmpOp) (f : Fmt)
@@ -1189,7 +1186,7 @@ theorem wp_fptoui (f : Fmt) (n : Nat) (a : Arg Val (.float f))
     (h0 : 0 ≤ z) (hlt : z < 2 ^ n)
     (h : ∀ r : BitVec n, r = BitVec.ofInt n z → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.fptoui f n) (a, ())) k) m := by
-  rw [wp_let_fptoui_eq]; simp only [hz]; exact ⟨h0, hlt, h _ rfl⟩
+  rw [wp_let_fptoui_eq]; simp only [hz, h0, hlt, and_self, ↓reduceIte]; exact h _ rfl
 
 theorem wp_fptoui_ex (f : Fmt) (n : Nat) (a : Arg Val (.float f))
     (k : Tup Val [.bits n] → Expr Val Cont rs)
@@ -1205,7 +1202,7 @@ theorem wp_fptosi (f : Fmt) (n : Nat) (a : Arg Val (.float f))
     (hlo : -(2 ^ (n - 1) : Int) ≤ z) (hhi : z < (2 ^ (n - 1) : Int))
     (h : ∀ r : BitVec n, r = BitVec.ofInt n z → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.fptosi f n) (a, ())) k) m := by
-  rw [wp_let_fptosi_eq]; simp only [hz]; exact ⟨hn, hlo, hhi, h _ rfl⟩
+  rw [wp_let_fptosi_eq]; simp only [hn, ↓reduceIte, hz, hlo, hhi, and_self]; exact h _ rfl
 
 theorem wp_fptosi_ex (f : Fmt) (n : Nat) (a : Arg Val (.float f))
     (k : Tup Val [.bits n] → Expr Val Cont rs)

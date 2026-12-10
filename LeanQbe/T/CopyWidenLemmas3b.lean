@@ -420,8 +420,7 @@ private theorem mkPtrOff_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       rw [wp_let_op2, lookupV_local_lvl hBlLt hBlVal]
       dsimp only [denoteArg]
       rw [OpCode.wp_sub]
-      dsimp only [Ty.hasFloat, lift2, Arg.val, pushTup]
-      rw [ite_eq_right Bool.false_ne_true]
+      dsimp only [lift2, Arg.val, pushTup]
       have hSubEq : baseVal - -off0 = ptrVal + BitVec.ofNat 64 0 := by
         rw [BitVec.sub_neg, hAddEq]; simp
       have hRes := hCont [⟨i64, baseVal - -off0⟩] (.var 0) (.var (baseVal - -off0))
@@ -430,8 +429,7 @@ private theorem mkPtrOff_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   · rw [wp_let_op2, lookupV_local_lvl hPtrLt hPtrVal]
     dsimp only [denoteArg]
     rw [OpCode.wp_add]
-    dsimp only [Ty.hasFloat, lift2, Arg.val, pushTup]
-    rw [ite_eq_right Bool.false_ne_true]
+    dsimp only [lift2, Arg.val, pushTup]
     have hRes := hCont [⟨i64, ptrVal + BitVec.ofNat 64 byteOff⟩] (.var 0)
       (.var (ptrVal + BitVec.ofNat 64 byteOff))
       (by dsimp only [List.cons_append, denoteArg, lookupV, listGet?]; rw [castTy_self]) rfl
@@ -1154,8 +1152,7 @@ private theorem mkSmallDisjointCopy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     · rw [wp_let_op2, hDst2 src0]
       dsimp only [denoteArg]
       rw [OpCode.wp_add]
-      dsimp only [Ty.hasFloat, lift2, Arg.val, pushTup]
-      rw [ite_eq_right Bool.false_ne_true]
+      dsimp only [lift2, Arg.val, pushTup]
       change wp Γ Q X (denote Val Cont bodyT (⟨i64,
         dstBaseA.val + ((initVal.setWidth 64 + o2) <<< st.shift)⟩ :: _) _) m0
       rw [hDst0Adj]; exact hB
@@ -1169,8 +1166,7 @@ private theorem mkSmallDisjointCopy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
   · rw [wp_let_op2, hSrc1]
     dsimp only [denoteArg]
     rw [OpCode.wp_add]
-    dsimp only [Ty.hasFloat, lift2, Arg.val, pushTup]
-    rw [ite_eq_right Bool.false_ne_true]
+    dsimp only [lift2, Arg.val, pushTup]
     change wp Γ Q X (denote Val Cont _ (⟨i64,
       srcBaseA.val + ((initVal.setWidth 64 + o1) <<< st.shift)⟩ :: _) _) m0
     rw [hSrc0Adj]; exact hBindDst _ hBody
@@ -1472,8 +1468,7 @@ private theorem mkNormSmallFill_succ_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
   rw [hVar1]
   dsimp only [denoteArg]
   rw [OpCode.wp_sub]
-  dsimp only [Ty.hasFloat, lift2, arg_val_var, pushTup]
-  rw [ite_eq_right Bool.false_ne_true]
+  dsimp only [lift2, arg_val_var, pushTup]
   change wp Γ Q X (denote Val Cont _
     (⟨i64, baseVal - -constOff⟩ :: ⟨i64, ptr0⟩ :: ⟨i64, baseVal⟩ :: vs) ls) m
   have hSubPtr : baseVal - -constOff = ptr0 := by

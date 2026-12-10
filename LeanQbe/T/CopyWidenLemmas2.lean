@@ -331,13 +331,12 @@ public theorem emitBodyAddr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
           (vs1 ++ pushTup ivs (vsPre ++ vsOuter)) ls) m := by
       intro vs1 d1 idxVar idxVal hd1 hok1 hext1 hidx hidxEq
       rw [wp_let_op2, hidx]
-      simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-        ↓reduceIte, lift2, pushTup]
+      simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
       rw [← List.cons_append, wp_let_op2,
         denoteArg_tArgShift_body (vsLocal := ⟨i64, _⟩ :: vs1) (vsPre := vsPre) addr.base
           (d1 + 1) outerShift (by simp [hd1]) ho hdb,
         denoteArg_var0_app]
-      simp only [OpCode.wp, arg_val_var, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+      simp only [OpCode.wp, arg_val_var, lift2,
         pushTup]
       rw [hmod, hidxEq]
       have hsb : baseA.val = sb := by
@@ -368,7 +367,7 @@ public theorem emitBodyAddr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         simp [hdo] at hev
         rw [wp_let_op2, denoteArg_bodyIv64Arg hd hok addr.ivIdx,
           denoteArg_tArgShift_body (vsLocal := vsLocal) (vsPre := vsPre) o d outerShift hd ho hdo]
-        simp only [OpCode.wp, arg_val_var, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+        simp only [OpCode.wp, arg_val_var, lift2,
           pushTup]
         rw [← List.cons_append]
         exact hwith (⟨i64, ivTupVal64 w isTwo ivs addr.ivIdx + oA.val⟩ :: vsLocal) (d + 1) (.var 0)
@@ -391,8 +390,7 @@ public theorem mkStepJump_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [wp_let_op2]
     have h0 := denoteArg_ivVarIdx (vsLocal := vsLocal) (vsInner := vsInner) w false (v0, ()) d hd 0
     simp only [ivVarIdx, ivTupVal, Bool.false_eq_true, ↓reduceIte] at h0
-    rw [h0]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-      Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+    rw [h0]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
     rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0]
     exact hJ
   | true =>
@@ -404,15 +402,13 @@ public theorem mkStepJump_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     have h0 := denoteArg_ivVarIdx (vsLocal := vsLocal) (vsInner := vsInner) w true
       (v0, v1, ()) d hd 0
     simp only [ivVarIdx, ivTupVal, beq_self_eq_true, ↓reduceIte] at h0
-    rw [h0]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-      Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+    rw [h0]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
     rw [← List.cons_append, wp_let_op2]
     have h1 := denoteArg_ivVarIdx (vsLocal := ⟨.bits w, v0 + BitVec.ofNat w step⟩ :: vsLocal)
       (vsInner := vsInner) w true (v0, v1, ()) (d + 1) (by simp [hd]) 1
     simp only [ivVarIdx, ivTupVal, show (1 == 0) = false from rfl, Bool.false_eq_true,
       ↓reduceIte] at h1
-    rw [h1]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-      Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+    rw [h1]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
     rw [denote_jump_eq, lookupL_0, denoteArgs_pair_eq, denoteArg_var1_app, denoteArg_var0]
     exact hJ
 
@@ -804,8 +800,7 @@ public theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   rw [storeMem_i64_splatU32]
   -- Let p8 = sPtr + 8, store 1
   rw [wp_let_op2, denoteArg_lvl hd hsrc]
-  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, pushTup]
+  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
   rw [← List.cons_append, denote_store_eq, denoteArg_var0_app]
   dsimp only [denoteArg, wp, arg_val_imm, arg_val_var]
   refine ⟨hstOkAt 8 _ (hstDom 8 b2 hb2Len (by omega)) (by omega), ?_⟩
@@ -815,8 +810,7 @@ public theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (d := d + 1) (by simp [hd]) (rev_getElem?_cons hsrc)
   rw [Nat.add_sub_cancel] at hs1
   rw [wp_let_op2, hs1]
-  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, pushTup]
+  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
   rw [← List.cons_append, denote_store_eq, denoteArg_var0_app]
   dsimp only [denoteArg, wp, arg_val_imm, arg_val_var]
   refine ⟨hstOkAt 16 _ (hstDom 16 (b2 ++ b2) hb4Len (by omega)) (by omega), ?_⟩
@@ -826,8 +820,7 @@ public theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (vsRest := vsRest) (d := d + 2) (by simp [hd]) (rev_getElem?_cons (rev_getElem?_cons hsrc))
   rw [show d + 2 - 1 - srcLvl = d + 1 - srcLvl by omega] at hs2
   rw [wp_let_op2, hs2]
-  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, pushTup]
+  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
   rw [← List.cons_append, denote_store_eq, denoteArg_var0_app]
   dsimp only [denoteArg, wp, arg_val_imm, arg_val_var]
   refine ⟨hstOkAt 24 _ (hstDom 24 ((b2 ++ b2) ++ b2) hb6Len (by omega)) (by omega), ?_⟩
@@ -944,8 +937,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                 (rev_getElem?_cons hsrc2)
               rw [Nat.add_sub_cancel] at hs1
               rw [← List.cons_append, wp_let_op2, hs1]
-              simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+              simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
               -- Load v1 (v4i32) from sPtr + 16
               rw [denote_load_eq, denoteArg_var0]; dsimp only [wp]
               obtain ⟨v1, hlv1⟩ := loadVal_of_loadBytes_nonBool (t := v4i32) (by decide) hlbB
@@ -974,8 +966,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                 fun q => storeBytes_preserves_dom m0 dPtr bsA (fun j hj => hdstOk j (by omega)) q
               -- Let d16 = dPtr + 16
               rw [wp_let_op2, hdst5]
-              simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+              simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
               -- Store v1 to dPtr + 16
               have hv1_6 : denoteArg
                   ((⟨i64, dPtr + 16#64⟩ :: vs5) ++ pushTup ivs (vsPre ++ vsOuter)) (.var 1) =
@@ -1053,8 +1044,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                     (rev_getElem?_cons hsrc2)
                   rw [Nat.add_sub_cancel] at hsrc_1
                   rw [← List.cons_append, wp_let_op2, hsrc_1]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
                   rw [denote_load_eq, denoteArg_var0]; dsimp only [wp]
                   refine ⟨v1, hlv1, ?_⟩
                   let vsA := ⟨i64, v1⟩ :: ⟨i64, sPtr + 8#64⟩ :: ⟨i64, v0⟩ :: vs2
@@ -1063,8 +1053,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                     (rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons hsrc2)))
                   rw [show d2 + 3 - 1 - srcLvl = d2 + 2 - srcLvl by omega] at hsrc_3
                   rw [← List.cons_append, ← List.cons_append, wp_let_op2, hsrc_3]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
                   rw [denote_load_eq, denoteArg_var0]; dsimp only [wp]
                   refine ⟨v2, hlv2, ?_⟩
                   let vsB := ⟨i64, v2⟩ :: ⟨i64, sPtr + 16#64⟩ :: vsA
@@ -1075,8 +1064,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                       (rev_getElem?_cons (rev_getElem?_cons hsrc2)))))
                   rw [show d2 + 5 - 1 - srcLvl = d2 + 4 - srcLvl by omega] at hsrc_5
                   rw [← List.cons_append, ← List.cons_append, wp_let_op2, hsrc_5]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
                   rw [denote_load_eq, denoteArg_var0]; dsimp only [wp]
                   refine ⟨v3, hlv3, ?_⟩
                   let vsC := ⟨i64, v3⟩ :: ⟨i64, sPtr + 24#64⟩ :: vsB
@@ -1102,8 +1090,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                       storeBytes_preserves_dom m0 dPtr bs0 (fun j hj => hdstOk j (by omega)) q
                   -- Store 1 (v1 -> dPtr + 8)
                   rw [wp_let_op2, hdst_7]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
                   let vsD := ⟨i64, dPtr + 8#64⟩ :: vsC
                   rw [← List.cons_append, denote_store_eq]
                   have hv1_8 : denoteArg (vsD ++ pushTup ivs (vsPre ++ vsOuter)) (.var 5) =
@@ -1132,8 +1119,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                         (rev_getElem?_cons hdst2))))))))
                   rw [show d2 + 8 - 1 - dstLvl = d2 + 7 - dstLvl by omega] at hdst_8
                   rw [wp_let_op2, hdst_8]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
                   let vsE := ⟨i64, dPtr + 16#64⟩ :: vsD
                   rw [← List.cons_append, denote_store_eq]
                   have hv2_9 : denoteArg (vsE ++ pushTup ivs (vsPre ++ vsOuter)) (.var 4) =
@@ -1164,8 +1150,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                         (rev_getElem?_cons hdst2)))))))))
                   rw [show d2 + 9 - 1 - dstLvl = d2 + 8 - dstLvl by omega] at hdst_9
                   rw [wp_let_op2, hdst_9]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
                   let vsF := ⟨i64, dPtr + 24#64⟩ :: vsE
                   rw [← List.cons_append, denote_store_eq]
                   have hv3_10 : denoteArg (vsF ++ pushTup ivs (vsPre ++ vsOuter)) (.var 3) =
@@ -1214,21 +1199,20 @@ public theorem mkForwardCheckTup_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (vsLocal ++ vsOuter) (⟨ivSig w isTwo, JLoop⟩ :: lsOuter)) m := by
   dsimp only [mkForwardCheckTup]
   rw [wp_let_op2, denoteArg_lvl hd hsHi, denoteArg_lvl hd hdLo]
-  simp only [OpCode.wp, arg_val_var, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
+  simp only [OpCode.wp, arg_val_var, liftCmp,
     CmpOp.evalBits, pushTup]
   let cA := (vSLo + BitVec.ofNat 64 len).ule vDLo
   have hdLo1 := denoteArg_lvl (vsLocal := ⟨.bool, cA⟩ :: vsLocal) (vsRest := vsOuter)
     (d := d + 1) (by simp [hd]) (rev_getElem?_cons hdLo)
   rw [Nat.add_sub_cancel] at hdLo1
   rw [← List.cons_append, wp_let_op2, hdLo1]
-  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, pushTup]
+  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, lift2, pushTup]
   let vs2 := ⟨i64, vDLo + 32#64⟩ :: ⟨.bool, cA⟩ :: vsLocal
   have hsLo2 := denoteArg_lvl (vsLocal := vs2) (vsRest := vsOuter) (d := d + 2) (by simp [vs2, hd])
     (rev_getElem?_cons (rev_getElem?_cons hsLo))
   rw [show d + 2 - 1 - sLo = d + 1 - sLo by omega] at hsLo2
   rw [← List.cons_append, wp_let_op2, denoteArg_var0_app, hsLo2]
-  simp only [OpCode.wp, arg_val_var, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
+  simp only [OpCode.wp, arg_val_var, liftCmp,
     CmpOp.evalBits, pushTup]
   let cB := (vDLo + 32#64).ule vSLo
   let vs3 := ⟨.bool, cB⟩ :: vs2
@@ -1379,8 +1363,7 @@ private theorem matchAddImm64_eval {targetIdx : Nat} {targetOff : BitVec 64} {ts
         | none => rw [ha, hb] at hda; cases hda
         | some vb =>
           rw [ha, hb] at hda; cases hda
-          dsimp only [OpCode.wp, lift2, vals, i64, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte] at hwp
+          dsimp only [OpCode.wp, lift2, vals, i64] at hwp
           cases a <;> cases b <;> dsimp only at h <;> try cases h
           · simp only [Bool.and_eq_true, beq_iff_eq] at h; rcases h with ⟨rfl, rfl⟩
             dsimp only [denoteArg] at ha hb; rw [hptr] at ha; cases ha; cases hb; exact hwp
@@ -1407,8 +1390,7 @@ private theorem matchStepTail_eval {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       | none => rw [hl] at ha; cases ha
       | some iv =>
         rw [hl] at ha; cases ha; rw [wp_let] at hwp
-        dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val, Ty.hasFloat,
-          Bool.false_eq_true, ↓reduceIte, pushTup] at hwp
+        dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val, pushTup] at hwp
         rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0] at hwp
         exact ⟨iv, rfl, hwp⟩
   · dsimp only [op2] at hwp
@@ -1421,8 +1403,7 @@ private theorem matchStepTail_eval {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       | none => rw [hl] at hb; cases hb
       | some iv =>
         rw [hl] at hb; cases hb; rw [wp_let] at hwp
-        dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val, Ty.hasFloat,
-          Bool.false_eq_true, ↓reduceIte, pushTup] at hwp
+        dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val, pushTup] at hwp
         rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0] at hwp
         rw [BitVec.add_comm] at hwp
         exact ⟨iv, rfl, hwp⟩
@@ -1572,7 +1553,7 @@ private theorem mkV4i32StoreChainGo_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
   | m, r + 1, tail, vs, mem, hm, hmr, hp, hv, hdom, htail => by
     dsimp only [mkV4i32StoreChainGo]
     rw [wp_let_op2, denoteArg_var_eq hp, denoteArg_imm]
-    dsimp only [OpCode.wp, lift2, vals, Arg.val, i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+    dsimp only [OpCode.wp, lift2, vals, Arg.val, i64,
       pushTup]
     have hv1 : lookupV (⟨i64, ptrVal + BitVec.ofNat 64 (16 * m)⟩ :: vs) v4i32 (vfill0 + m) =
         some vfill := by rw [show vfill0 + m = (vfill0 + (m - 1)) + 1 by omega]; exact hv
@@ -1773,8 +1754,7 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
                         lookupV_append_left vsLocal _ (.bits w) _ (by omega)]
                       exact hivLoc
                     rw [wp_let_op2, denoteArg_var_eq hivAdd, denoteArg_imm]
-                    dsimp only [OpCode.wp, lift2, vals, Arg.val, Ty.hasFloat, Bool.false_eq_true,
-                      ↓reduceIte, pushTup]
+                    dsimp only [OpCode.wp, lift2, vals, Arg.val, pushTup]
                     rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0]
                     exact hJ
               · cases hm'
@@ -1988,8 +1968,7 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
                     rw [denote_store_eq, denoteArg_imm, denoteArg_var_eq hpl]
                     dsimp only [wp, Arg.val]; refine ⟨hok0, ?_⟩; rw [hm1]
                     rw [wp_let_op2, denoteArg_var_eq hpl, denoteArg_imm]
-                    dsimp only [OpCode.wp, lift2, vals, Arg.val, i64, Ty.hasFloat,
-                      Bool.false_eq_true, ↓reduceIte, pushTup]
+                    dsimp only [OpCode.wp, lift2, vals, Arg.val, i64, pushTup]
                     rw [denote_store_eq, denoteArg_imm, denoteArg_var0]; dsimp only [wp, Arg.val]
                     have hok8_2 : storeOk (m.storeBytes ptrVal bs8) i64 (ptrVal + 8#64) :=
                       (storeOk_iff_forall_mem _ i64 _).mpr fun j hj => by
@@ -2102,8 +2081,7 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
                         lookupV_append_left vsLocal _ (.bits w) _ (by omega)]
                       exact hivLoc
                     rw [wp_let_op2, denoteArg_var_eq hivAdd, denoteArg_imm]
-                    dsimp only [OpCode.wp, lift2, vals, Arg.val, Ty.hasFloat, Bool.false_eq_true,
-                      ↓reduceIte, pushTup]
+                    dsimp only [OpCode.wp, lift2, vals, Arg.val, pushTup]
                     rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0]
                     dsimp only [wp, vals, Arg.val]
                     have hIdemp : (m.storeBytes ptrVal bs16).storeBytes ptrVal

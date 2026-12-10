@@ -75,8 +75,7 @@ private theorem ext_wp0 :
   have hev : evalArgs0Ty [⟨i64, x⟩] (ty0ListToTy (op0ArgTys (.bin .add .b64)))
       [.var 0, .immBits .W64 10] = some (x, 10#64, ()) := rfl
   rw [hev]
-  dsimp only [ty0ToTy, op0ToOpCode, OpCode.wp, lift2, Ty.hasFloat]
-  simp only [Bool.false_eq_true, ↓reduceIte]
+  dsimp only [ty0ToTy, op0ToOpCode, OpCode.wp, lift2]
   rw [wp0_ret]
   exact hΓ
 
@@ -310,8 +309,7 @@ private theorem caller_wp0 :
       (ty0ListToTy (op0ArgTys (.bin .add .b64))) [.var 0, .immBits .W64 5] =
       some (x + 10#64, 5#64, ()) := rfl
   rw [hev2]
-  dsimp only [ty0ToTy, op0ToOpCode, OpCode.wp, lift2, Ty.hasFloat]
-  simp only [Bool.false_eq_true, ↓reduceIte]
+  dsimp only [ty0ToTy, op0ToOpCode, OpCode.wp, lift2]
   rw [wp0_ret]
   exact hΓ
 

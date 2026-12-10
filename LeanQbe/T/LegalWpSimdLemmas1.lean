@@ -182,7 +182,7 @@ theorem pushLeafWord64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       simp only [haNe, Bool.false_eq_true, ↓reduceIte]
       dsimp only [wp, Op.wp, op2, vals]
       rw [OpCode.wp_shl]
-      simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm]
+      simp only [lift2, Arg.val_imm]
       rw [OpCode.wp_or]
       dsimp only [lift2, Arg.val_var]
       have hModAcc : (BitVec.ofNat 64 accBits).toNat % 64 = accBits := by
@@ -247,7 +247,7 @@ theorem pushLeafWord64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           simp only [hSumNe, Bool.false_eq_true, ↓reduceIte]
           dsimp only [wp, Op.wp, op2, vals]
           rw [OpCode.wp_lshr]
-          simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm]
+          simp only [lift2, Arg.val_imm]
           have hModSub : (BitVec.ofNat 64 (64 - accBits)).toNat % 64 = 64 - accBits := by
             rw [BitVec.toNat_ofNat]
             have haPos : 0 < accBits := Nat.pos_of_ne_zero ha0
@@ -374,7 +374,6 @@ private theorem packLeavesToWords64_go_wp (target : LegalTarget) (hv : target.va
         simp only [hwn64, hwnLt64, ↓reduceDIte, ↓reduceIte]
         dsimp only [wp, Op.wp, op1, vals]
         rw [OpCode.wp_zext]
-        refine ⟨Nat.le_of_lt hwnLt64, ?_⟩
         dsimp only [Arg.val_var]
         have hZext : BitVec.setWidth 64 x.val = BitVec.setWidth 64 v := by
           apply BitVec.eq_of_getLsbD_eq
@@ -429,7 +428,6 @@ private theorem packLeavesToWords64_go_wp (target : LegalTarget) (hv : target.va
       simp only [hfw64, hfwLt64, ↓reduceDIte, ↓reduceIte]
       dsimp only [wp, Op.wp, op1, vals]
       rw [OpCode.wp_zext]
-      refine ⟨Nat.le_of_lt hfwLt64, ?_⟩
       dsimp only [Arg.val_var]
       apply pushLeafWord64_wp hFwLe64 hS
       · intro j hj
@@ -594,7 +592,7 @@ theorem extractBitsFromWords64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       · have hbNe : (off % 64 == 0) = false := beq_false_of_ne hb0
         simp only [hbNe, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals]
         rw [OpCode.wp_lshr]
-        simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm]
+        simp only [lift2, Arg.val_imm]
         have hModBo : (BitVec.ofNat 64 (off % 64)).toNat % 64 = off % 64 := by
           rw [BitVec.toNat_ofNat]
           simp [Nat.mod_eq_of_lt hBitLt]
@@ -635,7 +633,7 @@ theorem extractBitsFromWords64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       have hBPos : 0 < off % 64 := by omega
       simp only [hNotFit, ↓reduceIte, wp, Op.wp, op2, vals]
       rw [OpCode.wp_shl]
-      simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm]
+      simp only [lift2, Arg.val_imm]
       rw [OpCode.wp_or]
       dsimp only [lift2, Arg.val_var]
       have hModSub : (BitVec.ofNat 64 (64 - off % 64)).toNat % 64 = 64 - off % 64 := by
@@ -681,7 +679,7 @@ theorem unpackWords64ToLeaves_wp (target : LegalTarget) (hv : target.valid = tru
     intro raw hRaw
     dsimp only [wp, Op.wp, op2, vals]
     rw [OpCode.wp_cmp]
-    simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp, CmpOp.evalBits, Arg.val_imm,
+    simp only [liftCmp, CmpOp.evalBits, Arg.val_imm,
       cast_eq]
     have hEqVal : raw.val = if v then 1#64 else 0#64 := by
       apply BitVec.eq_of_getLsbD_eq
@@ -741,7 +739,6 @@ theorem unpackWords64ToLeaves_wp (target : LegalTarget) (hv : target.valid = tru
         simp only [hwn64, hwnLt64, ↓reduceDIte, ↓reduceIte]
         dsimp only [wp, Op.wp, op1, vals]
         rw [OpCode.wp_trunc]
-        refine ⟨Nat.le_of_lt hwnLt64, ?_⟩
         apply hk (.var _, ())
         dsimp only [LegalTarget.leafTys] at *
         rw [valsTup_single]
@@ -788,7 +785,6 @@ theorem unpackWords64ToLeaves_wp (target : LegalTarget) (hv : target.valid = tru
       simp only [hfw64, hfwLt64, ↓reduceDIte, ↓reduceIte]
       dsimp only [wp, Op.wp, op1, vals]
       rw [OpCode.wp_trunc]
-      refine ⟨Nat.le_of_lt hfwLt64, ?_⟩
       rw [op1_bitcast_wp_top]
       dsimp only [toBits, ofBits, Arg.val_var]
       apply hk (.var _, ())
@@ -898,12 +894,12 @@ theorem words2ToDwords4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (words2ToDwords4 w0 w1 k) m := by
   unfold words2ToDwords4
   dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_trunc]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_lshr]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm]
-  rw [OpCode.wp_trunc]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_trunc]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_lshr]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]
-  rw [OpCode.wp_trunc]; refine ⟨by omega, ?_⟩
+  rw [OpCode.wp_trunc]
+  rw [OpCode.wp_lshr]; simp only [lift2, Arg.val_imm]
+  rw [OpCode.wp_trunc]
+  rw [OpCode.wp_trunc]
+  rw [OpCode.wp_lshr]; simp only [lift2]
+  rw [OpCode.wp_trunc]
   apply hk
   · apply BitVec.eq_of_getLsbD_eq; intro i hi
     dsimp only [Arg.val_var]
@@ -942,14 +938,14 @@ theorem dwords4ToWords2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (dwords4ToWords2 d0 d1 d2 d3 k) m := by
   unfold dwords4ToWords2
   dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_zext]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_zext]; refine ⟨by omega, ?_⟩
+  rw [OpCode.wp_zext]
+  rw [OpCode.wp_zext]
   rw [OpCode.wp_shl];
-    simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm, Arg.val_var]
+    simp only [lift2, Arg.val_imm, Arg.val_var]
   rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-  rw [OpCode.wp_zext]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_zext]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_shl]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]
+  rw [OpCode.wp_zext]
+  rw [OpCode.wp_zext]
+  rw [OpCode.wp_shl]; simp only [lift2]
   rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
   have hmod : (32#64).toNat % 64 = 32 := by decide
   apply hk
@@ -986,13 +982,13 @@ private theorem dwordToBytes4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     wp Γ Q X (dwordToBytes4 d k) m := by
   unfold dwordToBytes4
   dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_trunc]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_lshr]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm]
-  rw [OpCode.wp_trunc]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_lshr]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]
-  rw [OpCode.wp_trunc]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_lshr]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]
-  rw [OpCode.wp_trunc]; refine ⟨by omega, ?_⟩
+  rw [OpCode.wp_trunc]
+  rw [OpCode.wp_lshr]; simp only [lift2, Arg.val_imm]
+  rw [OpCode.wp_trunc]
+  rw [OpCode.wp_lshr]; simp only [lift2]
+  rw [OpCode.wp_trunc]
+  rw [OpCode.wp_lshr]; simp only [lift2]
+  rw [OpCode.wp_trunc]
   have hm8 : (8#32).toNat % 32 = 8 := by decide
   have hm16 : (16#32).toNat % 32 = 16 := by decide
   have hm24 : (24#32).toNat % 32 = 24 := by decide
@@ -1019,16 +1015,16 @@ private theorem bytes4ToDword_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     wp Γ Q X (bytes4ToDword b0 b1 b2 b3 k) m := by
   unfold bytes4ToDword
   dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_zext]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_zext]; refine ⟨by omega, ?_⟩
+  rw [OpCode.wp_zext]
+  rw [OpCode.wp_zext]
   rw [OpCode.wp_shl];
-    simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, Arg.val_imm, Arg.val_var]
+    simp only [lift2, Arg.val_imm, Arg.val_var]
   rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-  rw [OpCode.wp_zext]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_shl]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]
+  rw [OpCode.wp_zext]
+  rw [OpCode.wp_shl]; simp only [lift2]
   rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-  rw [OpCode.wp_zext]; refine ⟨by omega, ?_⟩
-  rw [OpCode.wp_shl]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2]
+  rw [OpCode.wp_zext]
+  rw [OpCode.wp_shl]; simp only [lift2]
   rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
   have hm8 : (8#32).toNat % 32 = 8 := by decide
   have hm16 : (16#32).toNat % 32 = 16 := by decide

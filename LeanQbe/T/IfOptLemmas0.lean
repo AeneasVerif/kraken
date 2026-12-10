@@ -33,58 +33,17 @@ theorem OpCode.wp_isSafeOp_iff {sig rs : List Ty} (code : OpCode sig rs)
     (hs : isSafeOp code = true) (args : Tup Val sig) :
     ∃ v : Tup Val rs, ∀ (P : Tup Val rs → Prop), code.wp args P ↔ P v := by
   cases code with
-  | copy _ => exact ⟨_, fun _ => Iff.rfl⟩
-  | add t | sub t | mul t | shl t | lshr t | ashr t | rotl t | rotr t =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp only [hf, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, fun _ => Iff.rfl⟩
-  | neg t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp only [hf, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, fun _ => Iff.rfl⟩
-  | cmp o t m h =>
-    subst h
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp only [hf, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, fun _ => Iff.rfl⟩
-  | zext m n | sext m n =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hle : m ≤ n := of_decide_eq_true hs
-    exact ⟨_, fun P => ⟨fun hw => hw.2, fun hp => ⟨hle, hp⟩⟩⟩
-  | trunc m n =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hle : n ≤ m := of_decide_eq_true hs
-    exact ⟨_, fun P => ⟨fun hw => hw.2, fun hp => ⟨hle, hp⟩⟩⟩
-  | and _ | or _ | xor _ | not _ | ternlog _ _ | fshl _ | fshr _
+  | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ | ternlog _ _
+  | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _ | bswap _
   | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | select _
-  | ofBool _ | addc _ | subb _ | umulw _ | smulw _
-  | mkpair _ _ | unpair _ _ | bitcast _ _ _ | sha256rnds2 | sha256msg1 | sha256msg2 =>
+  | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | addc _ | subb _ | umulw _ | smulw _
+  | mkpair _ _ | unpair _ _ | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
+  | sha256rnds2 | sha256msg1 | sha256msg2 =>
     exact ⟨_, fun _ => Iff.rfl⟩
+  | cmp _ _ _ h =>
+    subst h; exact ⟨_, fun _ => Iff.rfl⟩
   | blend _ _ _ =>
     exact ⟨_, fun P => by rw [OpCode.wp_blend]⟩
-  | bswap t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    dsimp only [OpCode.wp]; simp only [hs, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, fun _ => Iff.rfl⟩
-  | shufd t _ =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hs
-    exact ⟨_, fun P => ⟨fun hw => hw.2.2, fun hp => ⟨hs.1, hs.2, hp⟩⟩⟩
-  | shufb t | alignr t _ | blendw t _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hs
-    exact ⟨_, fun P => ⟨fun hw => hw.2.2, fun hp => ⟨hs.1, hs.2, hp⟩⟩⟩
   | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>

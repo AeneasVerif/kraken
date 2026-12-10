@@ -678,8 +678,7 @@ private theorem bignumFi_wp (Γ : Env)
     unfold fiPtrOut; exact bv64_toNat_ofNat_lt h12
   have hpo_fit : (fiPtrOut bs1.length bs2.length).toNat + n.toNat < 2 ^ 64 := hpo_nat ▸ hfit
   unfold Func.wp bignumFiFn
-  dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2, i64, Ty.hasFloat]
-  simp only [Bool.false_eq_true, ↓reduceIte]
+  dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2, i64]
   refine jnz_iff (bs1.length < 16)
     (by rw [BitVec.ult, decide_eq_true_eq, bv64_toNat_ofNat_lt hbs1_lt]; rfl)
     (fun hlt => hQ 0#64 m (bignumFiPost_zero_badBase (fun hb => Nat.not_le.mpr hlt hb.1)))

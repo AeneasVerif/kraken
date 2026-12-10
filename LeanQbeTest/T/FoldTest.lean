@@ -275,9 +275,8 @@ def vecBitcastFpProg : Func [v4i32, v4i32] [v4i32, v4i32, Ty.mask v4i32, i64, i6
 theorem vecBitcastFpProg_fold_out : Func.fold vecBitcastFpProg = fun _ _ p =>
     let x := p.1
     .let_ (op2 (.shl v4i32) (.var x) (.imm ((0#32, 1#32), (2#32, 3#32)))) fun vsh =>
-    .let_ (op1 (.fptoui .s 32) (.imm qnan32)) fun fpNaN =>
     .ret (.var vsh.1, .var x, .imm ((false, false), (false, false)),
-      .imm 0x0000000200000001#64, .imm (-1#64), .imm 0#32, .var fpNaN.1, ()) := by
+      .imm 0x0000000200000001#64, .imm (-1#64), .imm 0#32, .imm 0#32, ()) := by
   t_kernel_rfl
 
 theorem vecBitcastFpProg_wf : vecBitcastFpProg.Wf := by t_wf_reify

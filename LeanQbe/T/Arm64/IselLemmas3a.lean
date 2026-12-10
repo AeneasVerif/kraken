@@ -1064,9 +1064,14 @@ public theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0
     | zext m n =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
+      have hmn : m ≤ n := by
+        dsimp only [armZextOpIns] at hc; split at hc
+        · simp at hc
+        · rename_i hok; replace hok := not_not_eq_true hok
+          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
       exact armFallsTo_of_wp
-        (armWp_mono (armZextOp_scr_wp pa d hrd hc (trel1_inv hrel) hwp.1 (scrOk_nil s))
-          fun _ ⟨_, ha, hm, hfr, _⟩ => ⟨⟨⟨va.setWidth n, hwp.2, ha⟩, hm⟩,
+        (armWp_mono (armZextOp_scr_wp pa d hrd hc (trel1_inv hrel) hmn (scrOk_nil s))
+          fun _ ⟨_, ha, hm, hfr, _⟩ => ⟨⟨⟨va.setWidth n, hwp, ha⟩, hm⟩,
             hfr.weaken (fun _ h => by simp_all [tupDstGprs]) (fun v => v.elim)
               (by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi])⟩)
     | ofBool n =>
@@ -1270,10 +1275,15 @@ public theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0
       rcases hz with ⟨hw816, hnog⟩
       have hw64 : w ≤ 64 := by rcases hw816 with rfl | rfl <;> decide
       dsimp only [armOpIns] at hc
+      have hnm : w ≤ m := by
+        dsimp only [armTruncOpIns] at hc; split at hc
+        · simp at hc
+        · rename_i hok; replace hok := not_not_eq_true hok
+          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
       exact armFallsTo_of_wp (armWp_mono
-        (armTruncOp_scr_wp pa d hrd hc (trel1_inv hrel) hwp.1 (scrOk_nil s))
+        (armTruncOp_scr_wp pa d hrd hc (trel1_inv hrel) hnm (scrOk_nil s))
         fun _ ⟨_, habi, hm, hfr, _⟩ =>
-          ⟨⟨⟨va.setWidth w, hwp.2, ⟨hw64, habi (Or.inr hnog)⟩⟩, hm⟩,
+          ⟨⟨⟨va.setWidth w, hwp, ⟨hw64, habi (Or.inr hnog)⟩⟩, hm⟩,
             hfr.weaken (fun _ h => by simp_all [tupDstGprs]) (fun v => v.elim)
               (by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi])⟩)
     | lshr _ =>

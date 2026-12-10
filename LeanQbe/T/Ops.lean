@@ -96,7 +96,7 @@ inductive PrefetchHint
 inductive OpCode : List Ty → List Ty → Type
   /-- Pure copy / identity. -/
   | copy (t : Ty) : OpCode [t] [t]
-  /-- Integer arithmetic (leaf-wise on pairs/vectors; UB on floats). -/
+  /-- Integer arithmetic (leaf-wise on pairs/vectors; bit-level on float leaves). -/
   | add (t : Ty) : OpCode [t, t] [t]
   | sub (t : Ty) : OpCode [t, t] [t]
   | mul (t : Ty) : OpCode [t, t] [t]
@@ -108,7 +108,7 @@ inductive OpCode : List Ty → List Ty → Type
   | not (t : Ty) : OpCode [t] [t]
   /-- 3-input bitwise function with truth table `imm` (`vpternlogd`). -/
   | ternlog (t : Ty) (imm : BitVec 8) : OpCode [t, t, t] [t]
-  /-- Shifts and rotates (count masked to leaf bit width; UB on floats). -/
+  /-- Shifts and rotates (count reduced modulo leaf bit width; bit-level on float leaves). -/
   | shl (t : Ty) : OpCode [t, t] [t]
   | lshr (t : Ty) : OpCode [t, t] [t]
   | ashr (t : Ty) : OpCode [t, t] [t]
@@ -131,7 +131,7 @@ inductive OpCode : List Ty → List Ty → Type
   /-- Lane-wise select on a mask tree (equality index `h` keeps `DecidableEq` derivable). -/
   | blend (t : Ty) (m : Ty := t.mask) (h : m = t.mask := by rfl) : OpCode [m, t, t] [t]
   /-- Integer width extensions, truncations, and boolean materialisation.
-  `zext`/`sext` require `m ≤ n` and `trunc` requires `n ≤ m`; wrong directions are UB (`False`). -/
+  Total for all widths (`zext`/`trunc` use `BitVec.setWidth`, `sext` uses `BitVec.signExtend`). -/
   | zext (m n : Nat) : OpCode [.bits m] [.bits n]
   | sext (m n : Nat) : OpCode [.bits m] [.bits n]
   | trunc (m n : Nat) : OpCode [.bits m] [.bits n]
@@ -157,7 +157,8 @@ inductive OpCode : List Ty → List Ty → Type
   | mkpair (a b : Ty) : OpCode [a, b] [.pair a b]
   | unpair (a b : Ty) : OpCode [.pair a b] [a, b]
   | bitcast (t u : Ty) (h : t.size = u.size) : OpCode [t] [u]
-  /-- x64 128-bit-lane shuffles and blends (`pshufd`/`pshufb`/`palignr`/`pblendw`). -/
+  /-- x64 128-bit-lane shuffles and blends (`pshufd`/`pshufb`/`palignr`/`pblendw`;
+  identity on first operand when `¬simd128Ok t`). -/
   | shufd (t : Ty) (imm : BitVec 8) : OpCode [t] [t]
   | shufb (t : Ty) : OpCode [t, t] [t]
   | alignr (t : Ty) (imm : BitVec 8) : OpCode [t, t] [t]
@@ -166,7 +167,8 @@ inductive OpCode : List Ty → List Ty → Type
   | sha256rnds2 : OpCode [v4i32, v4i32, v4i32] [v4i32]
   | sha256msg1 : OpCode [v4i32, v4i32] [v4i32]
   | sha256msg2 : OpCode [v4i32, v4i32] [v4i32]
-  /-- IEEE floating-point operations (leaf-wise on float trees; NaN payloads unspecified). -/
+  /-- IEEE floating-point operations (leaf-wise on float leaves; NaN payloads unspecified;
+  identity on first operand / `false` for `fcmp` on non-float leaves). -/
   | fadd (t : Ty) : OpCode [t, t] [t]
   | fsub (t : Ty) : OpCode [t, t] [t]
   | fmul (t : Ty) : OpCode [t, t] [t]
@@ -176,11 +178,11 @@ inductive OpCode : List Ty → List Ty → Type
   | fneg (t : Ty) : OpCode [t] [t]
   | fabs (t : Ty) : OpCode [t] [t]
   | fcmp (o : FCmpOp) (t : Ty) (m : Ty := t.mask) (h : m = t.mask := by rfl) : OpCode [t, t] [m]
-  /-- Float-to-unsigned-int truncation toward zero. UB (`False`) on NaN, `±∞`, or truncated
-  integer outside `[0, 2^n)` (note values in `(-1, 0)` truncate to `0` and are defined). -/
+  /-- Float-to-unsigned-int truncation toward zero. Unspecified (`∀ v, post (v, ())`) on NaN,
+  `±∞`, or truncated integer outside `[0, 2^n)` (values in `(-1, 0)` truncate to `0`). -/
   | fptoui (f : Fmt) (n : Nat) : OpCode [.float f] [.bits n]
-  /-- Float-to-signed-int truncation toward zero. UB (`False`) when `n = 0`, on NaN/`±∞`, or on
-  truncated integer outside `[-(2^(n-1)), 2^(n-1))`. -/
+  /-- Float-to-signed-int truncation toward zero. Unspecified (`∀ v, post (v, ())`) when `n = 0`,
+  on NaN/`±∞`, or on truncated integer outside `[-(2^(n-1)), 2^(n-1))`. -/
   | fptosi (f : Fmt) (n : Nat) : OpCode [.float f] [.bits n]
   | uitofp (n : Nat) (f : Fmt) : OpCode [.bits n] [.float f]
   | sitofp (n : Nat) (f : Fmt) : OpCode [.bits n] [.float f]
@@ -437,7 +439,8 @@ def liftFloatRel1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Flo
   | .float f, a, k => floatResultWp f (op f.format (unpackFloat f a)) k
   | .pair s u, a, k =>
     liftFloatRel1 op s a.1 fun r1 => liftFloatRel1 op u a.2 fun r2 => k (r1, r2)
-  | _, _, _ => False
+  | .bool, a, k => k a
+  | .bits _, a, k => k a
 
 @[expose] def liftFloatRel2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
@@ -446,7 +449,8 @@ def liftFloatRel1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Flo
     floatResultWp f (op f.format (unpackFloat f a) (unpackFloat f b)) k
   | .pair s u, a, b, k =>
     liftFloatRel2 op s a.1 b.1 fun r1 => liftFloatRel2 op u a.2 b.2 fun r2 => k (r1, r2)
-  | _, _, _, _ => False
+  | .bool, a, _, k => k a
+  | .bits _, a, _, k => k a
 
 @[expose] def liftFloatRel3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
@@ -456,7 +460,19 @@ def liftFloatRel1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Flo
   | .pair s u, a, b, c, k =>
     liftFloatRel3 op s a.1 b.1 c.1 fun r1 =>
       liftFloatRel3 op u a.2 b.2 c.2 fun r2 => k (r1, r2)
-  | _, _, _, _, _ => False
+  | .bool, a, _, _, k => k a
+  | .bits _, a, _, _, k => k a
+
+/-- Lift a unary raw-bit float leaf operation (`fneg`/`fabs`), acting as identity on non-float
+leaves. -/
+@[expose] def liftFloatUnary (f : ∀ {n}, BitVec n → BitVec n) : (t : Ty) → Val t → Val t
+  | .float _, a => f a
+  | .pair s u, a => (liftFloatUnary f s a.1, liftFloatUnary f u a.2)
+  | .bool, a => a
+  | .bits _, a => a
+
+/-- True iff `t` has a positive 128-bit-multiple bit size for SIMD shuffle/align/blend ops. -/
+@[expose] def simd128Ok (t : Ty) : Bool := t.size != 0 && t.size % 128 == 0
 
 /-- Leaf IEEE comparison: `eq`/`lt`/`le`/`gt`/`ge` are ordered (`false` on NaN); `ne` is
 unordered-or-not-equal (`true` on `lt`, `gt`, or NaN). -/
@@ -499,17 +515,18 @@ def convertFloat (src dst : Fmt) (b : BitVec src.width) (k : BitVec dst.width �
 /-! ## Relational `OpCode.wp` and `Op.wp` -/
 
 /-- Relational weakest-precondition semantics of `OpCode`.
-Undefined behaviour is `False`; unspecified results (such as NaN payloads) quantify `∀`. -/
+Undefined behaviour (`udiv`/`sdiv`/`urem`/`srem` zero/overflow) is `False`;
+unspecified results (NaN payloads, out-of-range/NaN `fptoui`/`fptosi`) quantify `∀`. -/
 @[expose] def OpCode.wp : {as rs : List Ty} → OpCode as rs → Tup Val as → (Tup Val rs → Prop) → Prop
   | _, _, .copy _, (a, ()), post => post (a, ())
   | _, _, .add t, (a, b, ()), post =>
-      if t.hasFloat then False else post (lift2 (· + ·) (· ^^ ·) t a b, ())
+      post (lift2 (· + ·) (· ^^ ·) t a b, ())
   | _, _, .sub t, (a, b, ()), post =>
-      if t.hasFloat then False else post (lift2 (· - ·) (· ^^ ·) t a b, ())
+      post (lift2 (· - ·) (· ^^ ·) t a b, ())
   | _, _, .mul t, (a, b, ()), post =>
-      if t.hasFloat then False else post (lift2 (· * ·) (· && ·) t a b, ())
+      post (lift2 (· * ·) (· && ·) t a b, ())
   | _, _, .neg t, (a, ()), post =>
-      if t.hasFloat then False else post (lift1 (- ·) id t a, ())
+      post (lift1 (- ·) id t a, ())
   | _, _, .and t, (a, b, ()), post => post (lift2 (· &&& ·) (· && ·) t a b, ())
   | _, _, .or t, (a, b, ()), post => post (lift2 (· ||| ·) (· || ·) t a b, ())
   | _, _, .xor t, (a, b, ()), post => post (lift2 (· ^^^ ·) (· ^^ ·) t a b, ())
@@ -518,38 +535,33 @@ Undefined behaviour is `False`; unspecified results (such as NaN payloads) quant
       post (lift3 (fun x y z => ternaryLogic x y z imm)
         (fun x y z => ternaryLogicBool x y z imm) t a b c, ())
   | _, _, .shl t, (a, b, ()), post =>
-      if t.hasFloat then False
-      else post (lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t a b, ())
+      post (lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .lshr t, (a, b, ()), post =>
-      if t.hasFloat then False
-      else post (lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t a b, ())
+      post (lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .ashr t, (a, b, ()), post =>
-      if t.hasFloat then False
-      else post (lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t a b, ())
+      post (lift2 (fun {n} x y => x.sshiftRight (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .rotl t, (a, b, ()), post =>
-      if t.hasFloat then False
-      else post (lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t a b, ())
+      post (lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .rotr t, (a, b, ()), post =>
-      if t.hasFloat then False
-      else post (lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t a b, ())
+      post (lift2 (fun {n} x y => x.rotateRight (y.toNat % n)) (fun x _ => x) t a b, ())
   | _, _, .fshl n, (a, b, c, ()), post =>
       post ((((a ++ b) <<< (c.toNat % n)).extractLsb' n n), ())
   | _, _, .fshr n, (a, b, c, ()), post =>
       post ((((a ++ b) >>> (c.toNat % n)).extractLsb' 0 n), ())
   | _, _, .bswap t, (a, ()), post =>
-      if !t.bswapOk then False else post (lift1 bswapBits id t a, ())
+      post (lift1 bswapBits id t a, ())
   | _, _, .clz _, (a, ()), post => post (a.clz, ())
   | _, _, .cls n, (a, ()), post => post ((if a.msb then (~~~a).clz else a.clz) - 1#n, ())
   | _, _, .rbit _, (a, ()), post => post (a.reverse, ())
   | _, _, .ctz _, (a, ()), post => post (a.reverse.clz, ())
   | _, _, .popcnt _, (a, ()), post => post (a.cpop, ())
   | _, _, .cmp o t _ rfl, (a, b, ()), post =>
-      if t.hasFloat then False else post (liftCmp o.evalBits o.evalBool t a b, ())
+      post (liftCmp o.evalBits o.evalBool t a b, ())
   | _, _, .select _, (c, a, b, ()), post => post (if c then a else b, ())
   | _, _, .blend t _ rfl, (c, a, b, ()), post => post (blendV t c a b, ())
-  | _, _, .zext m n, (a, ()), post => m ≤ n ∧ post (a.setWidth n, ())
-  | _, _, .sext m n, (a, ()), post => m ≤ n ∧ post (a.signExtend n, ())
-  | _, _, .trunc m n, (a, ()), post => n ≤ m ∧ post (a.setWidth n, ())
+  | _, _, .zext _ n, (a, ()), post => post (a.setWidth n, ())
+  | _, _, .sext _ n, (a, ()), post => post (a.signExtend n, ())
+  | _, _, .trunc _ n, (a, ()), post => post (a.setWidth n, ())
   | _, _, .ofBool n, (c, ()), post => post (BitVec.ofNat n c.toNat, ())
   | _, _, .addc n, (a, b, c, ()), post =>
       post (a + b + BitVec.ofNat n c.toNat, decide (2 ^ n ≤ a.toNat + b.toNat + c.toNat), ())
@@ -571,16 +583,13 @@ Undefined behaviour is `False`; unspecified results (such as NaN payloads) quant
   | _, _, .unpair _ _, (p, ()), post => post (p.1, p.2, ())
   | _, _, .bitcast t u h, (a, ()), post => post (ofBits u ((toBits t a).cast h), ())
   | _, _, .shufd t imm, (a, ()), post =>
-      t.size ≠ 0 ∧ t.size % 128 = 0 ∧ post (ofBits t (shuffleDwords (toBits t a) imm), ())
+      post (if simd128Ok t then ofBits t (shuffleDwords (toBits t a) imm) else a, ())
   | _, _, .shufb t, (a, m, ()), post =>
-      t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        post (ofBits t (shuffleBytes (toBits t a) (toBits t m)), ())
+      post (if simd128Ok t then ofBits t (shuffleBytes (toBits t a) (toBits t m)) else a, ())
   | _, _, .alignr t imm, (hi, lo, ()), post =>
-      t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        post (ofBits t (alignBytes (toBits t hi) (toBits t lo) imm), ())
+      post (if simd128Ok t then ofBits t (alignBytes (toBits t hi) (toBits t lo) imm) else hi, ())
   | _, _, .blendw t imm, (a, b, ()), post =>
-      t.size ≠ 0 ∧ t.size % 128 = 0 ∧
-        post (ofBits t (blendWords (toBits t a) (toBits t b) imm), ())
+      post (if simd128Ok t then ofBits t (blendWords (toBits t a) (toBits t b) imm) else a, ())
   | _, _, .sha256rnds2, (cdgh, abef, wk, ()), post =>
       post (ofBits v4i32
         (Sha256.rounds2 (toBits v4i32 cdgh) (toBits v4i32 abef) (toBits v4i32 wk)), ())
@@ -589,39 +598,36 @@ Undefined behaviour is `False`; unspecified results (such as NaN payloads) quant
   | _, _, .sha256msg2, (sums, w, ()), post =>
       post (ofBits v4i32 (Sha256.msg2 (toBits v4i32 sums) (toBits v4i32 w)), ())
   | _, _, .fadd t, (a, b, ()), post =>
-      if !t.isFloatTree then False
-      else liftFloatRel2 Float.Model.UnpackedFloat.add t a b fun r => post (r, ())
+      liftFloatRel2 Float.Model.UnpackedFloat.add t a b fun r => post (r, ())
   | _, _, .fsub t, (a, b, ()), post =>
-      if !t.isFloatTree then False
-      else liftFloatRel2 Float.Model.UnpackedFloat.sub t a b fun r => post (r, ())
+      liftFloatRel2 Float.Model.UnpackedFloat.sub t a b fun r => post (r, ())
   | _, _, .fmul t, (a, b, ()), post =>
-      if !t.isFloatTree then False
-      else liftFloatRel2 Float.Model.UnpackedFloat.mul t a b fun r => post (r, ())
+      liftFloatRel2 Float.Model.UnpackedFloat.mul t a b fun r => post (r, ())
   | _, _, .fdiv t, (a, b, ()), post =>
-      if !t.isFloatTree then False
-      else liftFloatRel2 Float.Model.UnpackedFloat.div t a b fun r => post (r, ())
+      liftFloatRel2 Float.Model.UnpackedFloat.div t a b fun r => post (r, ())
   | _, _, .ffma t, (a, b, c, ()), post =>
-      if !t.isFloatTree then False
-      else liftFloatRel3 Float.Model.UnpackedFloat.fma t a b c fun r => post (r, ())
+      liftFloatRel3 Float.Model.UnpackedFloat.fma t a b c fun r => post (r, ())
   | _, _, .fsqrt t, (a, ()), post =>
-      if !t.isFloatTree then False
-      else liftFloatRel1 Float.Model.UnpackedFloat.sqrt t a fun r => post (r, ())
+      liftFloatRel1 Float.Model.UnpackedFloat.sqrt t a fun r => post (r, ())
   | _, _, .fneg t, (a, ()), post =>
-      if !t.isFloatTree then False
-      else post (lift1 (fun {n} x => x ^^^ (1#n <<< (n - 1))) id t a, ())
+      post (liftFloatUnary (fun {n} x => x ^^^ (1#n <<< (n - 1))) t a, ())
   | _, _, .fabs t, (a, ()), post =>
-      if !t.isFloatTree then False
-      else post (lift1 (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) id t a, ())
+      post (liftFloatUnary (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) t a, ())
   | _, _, .fcmp o t _ rfl, (a, b, ()), post =>
-      if !t.isFloatTree then False else post (liftFCmp o t a b, ())
+      post (liftFCmp o t a b, ())
   | _, _, .fptoui f n, (a, ()), post =>
       match truncToInt (unpackFloat f a) with
-      | some z => 0 ≤ z ∧ z < 2 ^ n ∧ post (BitVec.ofInt n z, ())
-      | none => False
+      | some z =>
+        if 0 ≤ z ∧ z < (2 ^ n : Int) then post (BitVec.ofInt n z, ())
+        else ∀ v : BitVec n, post (v, ())
+      | none => ∀ v : BitVec n, post (v, ())
   | _, _, .fptosi f n, (a, ()), post =>
-      n ≠ 0 ∧ match truncToInt (unpackFloat f a) with
-      | some z => -(2 ^ (n - 1) : Int) ≤ z ∧ z < 2 ^ (n - 1) ∧ post (BitVec.ofInt n z, ())
-      | none => False
+      if n = 0 then ∀ v : BitVec n, post (v, ())
+      else match truncToInt (unpackFloat f a) with
+      | some z =>
+        if -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int) then post (BitVec.ofInt n z, ())
+        else ∀ v : BitVec n, post (v, ())
+      | none => ∀ v : BitVec n, post (v, ())
   | _, _, .uitofp _ f, (a, ()), post =>
       post (packFloat f (Float.Model.UnpackedFloat.ofInt f.format a.toNat), ())
   | _, _, .sitofp _ f, (a, ()), post =>
@@ -676,8 +682,8 @@ theorem liftFloatRel1_mono (op : Float.Model.Format → Float.Model.UnpackedFloa
   | .pair s u, a, _, _, h, hp =>
       liftFloatRel1_mono op s a.1 _ _
         (fun r1 => liftFloatRel1_mono op u a.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, _, _, _, _, hp => hp
-  | .bits _, _, _, _, _, hp => hp
+  | .bool, a, _, _, h, hp => h a hp
+  | .bits _, a, _, _, h, hp => h a hp
 
 theorem liftFloatRel2_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
@@ -687,8 +693,8 @@ theorem liftFloatRel2_mono (op : Float.Model.Format → Float.Model.UnpackedFloa
   | .pair s u, a, b, _, _, h, hp =>
       liftFloatRel2_mono op s a.1 b.1 _ _
         (fun r1 => liftFloatRel2_mono op u a.2 b.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, _, _, _, _, _, hp => hp
-  | .bits _, _, _, _, _, _, hp => hp
+  | .bool, a, _, _, _, h, hp => h a hp
+  | .bits _, a, _, _, _, h, hp => h a hp
 
 theorem liftFloatRel3_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
@@ -698,8 +704,8 @@ theorem liftFloatRel3_mono (op : Float.Model.Format → Float.Model.UnpackedFloa
   | .pair s u, a, b, c, _, _, h, hp =>
       liftFloatRel3_mono op s a.1 b.1 c.1 _ _
         (fun r1 => liftFloatRel3_mono op u a.2 b.2 c.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, _, _, _, _, _, _, hp => hp
-  | .bits _, _, _, _, _, _, _, hp => hp
+  | .bool, a, _, _, _, _, h, hp => h a hp
+  | .bits _, a, _, _, _, _, h, hp => h a hp
 
 theorem convertFloat_mono (src dst : Fmt) (b : BitVec src.width)
     {p q : BitVec dst.width → Prop} (h : ∀ r, p r → q r) :

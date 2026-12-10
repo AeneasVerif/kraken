@@ -346,7 +346,7 @@ def abRes : {sig ts : List Ty} → OpCode sig ts → Tup ABShape sig → List Bi
   | _, _, .shl t, (sa, sb, ()), F => shlRes t sa sb F
   | _, _, .select t, (_, sa, sb, ()), F => selectRes t sa sb F
   | _, _, .zext m n, (sa, ()), F =>
-    { kz := sa.1.kzIn F ||| highFrom n m, nz := sa.1.nzIn F }
+    { kz := sa.1.kzIn F ||| highFrom n m, nz := sa.1.nzIn F && decide (m ≤ n) }
   | _, _, .trunc m n, (sa, ()), F =>
     let kzA := sa.1.kzIn F
     { kz := kzA, nz := sa.1.nzIn F && highBitsZero m n kzA }

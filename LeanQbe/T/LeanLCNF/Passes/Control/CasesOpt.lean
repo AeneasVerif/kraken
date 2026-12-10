@@ -436,7 +436,7 @@ private theorem lowerCases_collapse_sim {P : EnvPred} {n₁ n₂ : Nat}
             rcases hwpG (K₁, ()) ⟨hcl, trivial⟩ with ⟨b, _, htb, hfb⟩
             cases b
             · rcases hfb rfl with ⟨_, _, _, hadd⟩
-              rcases hadd with ⟨_, _, _, _, _, ⟨_, _, _, _, hzext⟩⟩
+              rcases hadd with ⟨_, _, _, _, _, ⟨_, _, _, hzext⟩⟩
               rcases hzext with ⟨k, xs, hget, _, hk⟩
               rw [jenv_get_set_self] at hget; injection hget with hkeq; subst hkeq; exact hk
             · rcases htb rfl with ⟨_, _, _, hsh⟩

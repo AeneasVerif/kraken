@@ -731,8 +731,9 @@ inline fval<Fmt::q> f128_fma(fval<Fmt::q> a, fval<Fmt::q> b, fval<Fmt::q> c) {
 
 template <typename T>
 inline T op_fadd(const T& a, const T& b) {
-  if constexpr (!is_float_tree<T>()) { (void)a; (void)b; TQBE_UB("fadd nonfloat"); }
-  else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
+    (void)b; return a;
+  } else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
     return detail::from_fp<Fmt::h>(static_cast<double>(detail::to_fp(a)) +
                                    static_cast<double>(detail::to_fp(b)));
   } else if constexpr (std::is_same_v<T, fval<Fmt::s>>) {
@@ -748,8 +749,9 @@ inline T op_fadd(const T& a, const T& b) {
 
 template <typename T>
 inline T op_fsub(const T& a, const T& b) {
-  if constexpr (!is_float_tree<T>()) { (void)a; (void)b; TQBE_UB("fsub nonfloat"); }
-  else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
+    (void)b; return a;
+  } else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
     return detail::from_fp<Fmt::h>(static_cast<double>(detail::to_fp(a)) -
                                    static_cast<double>(detail::to_fp(b)));
   } else if constexpr (std::is_same_v<T, fval<Fmt::s>>) {
@@ -765,8 +767,9 @@ inline T op_fsub(const T& a, const T& b) {
 
 template <typename T>
 inline T op_fmul(const T& a, const T& b) {
-  if constexpr (!is_float_tree<T>()) { (void)a; (void)b; TQBE_UB("fmul nonfloat"); }
-  else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
+    (void)b; return a;
+  } else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
     return detail::from_fp<Fmt::h>(static_cast<double>(detail::to_fp(a)) *
                                    static_cast<double>(detail::to_fp(b)));
   } else if constexpr (std::is_same_v<T, fval<Fmt::s>>) {
@@ -782,8 +785,9 @@ inline T op_fmul(const T& a, const T& b) {
 
 template <typename T>
 inline T op_fdiv(const T& a, const T& b) {
-  if constexpr (!is_float_tree<T>()) { (void)a; (void)b; TQBE_UB("fdiv nonfloat"); }
-  else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
+    (void)b; return a;
+  } else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
     return detail::from_fp<Fmt::h>(static_cast<double>(detail::to_fp(a)) /
                                    static_cast<double>(detail::to_fp(b)));
   } else if constexpr (std::is_same_v<T, fval<Fmt::s>>) {
@@ -799,8 +803,9 @@ inline T op_fdiv(const T& a, const T& b) {
 
 template <typename T>
 inline T op_ffma(const T& a, const T& b, const T& c) {
-  if constexpr (!is_float_tree<T>()) { (void)a; (void)b; (void)c; TQBE_UB("ffma nonfloat"); }
-  else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
+    (void)b; (void)c; return a;
+  } else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
     double pa = static_cast<double>(detail::to_fp(a));
     double pb = static_cast<double>(detail::to_fp(b));
     double pc = static_cast<double>(detail::to_fp(c));
@@ -818,8 +823,9 @@ inline T op_ffma(const T& a, const T& b, const T& c) {
 
 template <typename T>
 inline T op_fneg(const T& a) {
-  if constexpr (!is_float_tree<T>()) { (void)a; TQBE_UB("fneg nonfloat"); }
-  else if constexpr (ty_traits<T>::is_fval) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
+    return a;
+  } else if constexpr (ty_traits<T>::is_fval) {
     bits<T::width> r = a.raw;
     r.set_bit(T::width - 1, !r.bit(T::width - 1));
     return T{r};
@@ -830,8 +836,9 @@ inline T op_fneg(const T& a) {
 
 template <typename T>
 inline T op_fabs(const T& a) {
-  if constexpr (!is_float_tree<T>()) { (void)a; TQBE_UB("fabs nonfloat"); }
-  else if constexpr (ty_traits<T>::is_fval) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
+    return a;
+  } else if constexpr (ty_traits<T>::is_fval) {
     bits<T::width> r = a.raw;
     r.set_bit(T::width - 1, false);
     return T{r};
@@ -842,8 +849,9 @@ inline T op_fabs(const T& a) {
 
 template <typename T>
 inline T op_fsqrt(const T& a) {
-  if constexpr (!is_float_tree<T>()) { (void)a; TQBE_UB("fsqrt nonfloat"); }
-  else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
+    return a;
+  } else if constexpr (std::is_same_v<T, fval<Fmt::h>>) {
     return detail::from_fp<Fmt::h>(std::sqrt(detail::to_fp(a)));
   } else if constexpr (std::is_same_v<T, fval<Fmt::s>>) {
     return detail::from_fp<Fmt::s>(std::sqrtf(detail::to_fp(a)));
@@ -858,9 +866,9 @@ inline T op_fsqrt(const T& a) {
 
 template <FCmpOp Op, typename T>
 inline mask_t<T> op_fcmp(const T& a, const T& b) {
-  if constexpr (!is_float_tree<T>()) {
+  if constexpr (std::is_same_v<T, bool> || ty_traits<T>::is_bits) {
     (void)a; (void)b;
-    TQBE_UB("fcmp nonfloat");
+    return false;
   } else if constexpr (ty_traits<T>::is_fval) {
     bool nan_either = detail::fp_is_nan(a) || detail::fp_is_nan(b);
     auto xa = detail::to_fp(a), xb = detail::to_fp(b);
@@ -977,21 +985,43 @@ inline bits<N> shift_sig_to_uint(bits<128> sig, int32_t exp) {
 
 } // namespace detail
 
+template <size_t N>
+inline bits<N> unspec_bits(const char* msg) {
+  (void)msg;
+  TQBE_UNSPEC(msg);
+  if constexpr (N == 0) {
+    return bits<0>{};
+  } else {
+#ifdef TQBE_UNSPEC_ALT_WITNESS
+    if constexpr (N <= 64) {
+      return bits<N>(0x5555555555555555ULL);
+    } else {
+      bits<N> r{};
+      for (size_t i = 0; i < bits<N>::words; ++i) r.data[i] = 0x5555555555555555ULL;
+      r.normalize();
+      return r;
+    }
+#else
+    return bits<N>{};
+#endif
+  }
+}
+
 template <Fmt F, size_t N>
 inline bits<N> op_fptoui(fval<F> a) {
   auto p = detail::unpack_fp_parts(a);
-  if (p.special) TQBE_UB("fptoui NaN or Inf");
+  if (p.special) return unspec_bits<N>("fptoui NaN or Inf");
   if (p.zero) return {};
   if constexpr (N == 0) {
-    if (p.exp >= 0) TQBE_UB("fptoui overflow bits<0>");
+    if (p.exp >= 0) return unspec_bits<0>("fptoui overflow bits<0>");
     return {};
   } else {
     if (p.sign) {
-      if (p.exp >= 0) TQBE_UB("fptoui negative");
+      if (p.exp >= 0) return unspec_bits<N>("fptoui negative");
       return {};
     }
     if (p.exp < 0) return {};
-    if (static_cast<size_t>(p.exp) >= N) TQBE_UB("fptoui overflow");
+    if (static_cast<size_t>(p.exp) >= N) return unspec_bits<N>("fptoui overflow");
     if constexpr (N <= 128) {
       if (p.exp >= 112) {
         return op_trunc<128, N>(bv_shl_amt(p.sig, static_cast<uint64_t>(p.exp - 112)));
@@ -1007,16 +1037,16 @@ inline bits<N> op_fptoui(fval<F> a) {
 template <Fmt F, size_t N>
 inline bits<N> op_fptosi(fval<F> a) {
   auto p = detail::unpack_fp_parts(a);
-  if (p.special) TQBE_UB("fptosi NaN or Inf");
   if constexpr (N == 0) {
     (void)a;
-    TQBE_UB("fptosi overflow bits<0>");
+    return unspec_bits<0>("fptosi overflow bits<0>");
   } else {
+    if (p.special) return unspec_bits<N>("fptosi NaN or Inf");
     if (p.zero || p.exp < 0) return {};
     if (!p.sign) {
-      if (static_cast<size_t>(p.exp) >= N - 1) TQBE_UB("fptosi positive overflow");
+      if (static_cast<size_t>(p.exp) >= N - 1) return unspec_bits<N>("fptosi positive overflow");
     } else {
-      if (static_cast<size_t>(p.exp) > N - 1) TQBE_UB("fptosi negative overflow");
+      if (static_cast<size_t>(p.exp) > N - 1) return unspec_bits<N>("fptosi negative overflow");
       if (static_cast<size_t>(p.exp) == N - 1) {
         bits<128> min_sig{};
         min_sig.set_bit(112, true);
@@ -1025,7 +1055,7 @@ inline bits<N> op_fptosi(fval<F> a) {
           uint64_t fb = static_cast<uint64_t>(112 - p.exp);
           int_sig = bv_shl_amt(bv_lshr_amt(p.sig, fb), fb);
         }
-        if (int_sig != min_sig) TQBE_UB("fptosi negative overflow");
+        if (int_sig != min_sig) return unspec_bits<N>("fptosi negative overflow");
         return bv_int_min<N>();
       }
     }
@@ -1051,8 +1081,8 @@ template <typename T>
 inline T op_shufd(const T& a, uint8_t imm) {
   constexpr size_t N = bit_size<T>();
   if constexpr (N == 0 || N % 128 != 0) {
-    (void)a; (void)imm;
-    TQBE_UB("shufd invalid bit width");
+    (void)imm;
+    return a;
   } else {
     bits<N> src = pack_bits(a);
     bits<N> dst{};
@@ -1074,8 +1104,8 @@ template <typename T>
 inline T op_shufb(const T& a, const T& idx) {
   constexpr size_t N = bit_size<T>();
   if constexpr (N == 0 || N % 128 != 0) {
-    (void)a; (void)idx;
-    TQBE_UB("shufb invalid bit width");
+    (void)idx;
+    return a;
   } else {
     bits<N> src = pack_bits(a);
     bits<N> ctrl = pack_bits(idx);
@@ -1101,8 +1131,8 @@ template <typename T>
 inline T op_alignr(const T& hi_v, const T& lo_v, uint8_t imm) {
   constexpr size_t N = bit_size<T>();
   if constexpr (N == 0 || N % 128 != 0) {
-    (void)hi_v; (void)lo_v; (void)imm;
-    TQBE_UB("alignr invalid bit width");
+    (void)lo_v; (void)imm;
+    return hi_v;
   } else {
     bits<N> hi = pack_bits(hi_v);
     bits<N> lo = pack_bits(lo_v);
@@ -1131,8 +1161,8 @@ template <typename T>
 inline T op_blendw(const T& a, const T& b, uint8_t imm) {
   constexpr size_t N = bit_size<T>();
   if constexpr (N == 0 || N % 128 != 0) {
-    (void)a; (void)b; (void)imm;
-    TQBE_UB("blendw invalid bit width");
+    (void)b; (void)imm;
+    return a;
   } else {
     bits<N> pa = pack_bits(a);
     bits<N> pb = pack_bits(b);

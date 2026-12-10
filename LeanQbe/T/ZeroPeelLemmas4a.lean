@@ -103,17 +103,12 @@ public theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs
     c.wp args p →
     ∃ v : Tup Val rs, ∀ q : Tup Val rs → Prop, (q v → c.wp args q) ∧ (c.wp args q → q v)
   | _, _, .copy _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
-  | _, _, .add t, htot, (_, _, ()), p, hp | _, _, .sub t, htot, (_, _, ()), p, hp
-  | _, _, .mul t, htot, (_, _, ()), p, hp | _, _, .shl t, htot, (_, _, ()), p, hp
-  | _, _, .lshr t, htot, (_, _, ()), p, hp | _, _, .ashr t, htot, (_, _, ()), p, hp
-  | _, _, .rotl t, htot, (_, _, ()), p, hp | _, _, .rotr t, htot, (_, _, ()), p, hp => by
-    dsimp only [isTotalPureOp] at htot
-    have hf : t.hasFloat = false := by cases ht : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp] at hp ⊢; rw [hf] at hp ⊢; exact ⟨_, fun _ => ⟨id, id⟩⟩
-  | _, _, .neg t, htot, (_, ()), p, hp => by
-    dsimp only [isTotalPureOp] at htot
-    have hf : t.hasFloat = false := by cases ht : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp] at hp ⊢; rw [hf] at hp ⊢; exact ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .add _, _, (_, _, ()), _, _ | _, _, .sub _, _, (_, _, ()), _, _
+  | _, _, .mul _, _, (_, _, ()), _, _ | _, _, .shl _, _, (_, _, ()), _, _
+  | _, _, .lshr _, _, (_, _, ()), _, _ | _, _, .ashr _, _, (_, _, ()), _, _
+  | _, _, .rotl _, _, (_, _, ()), _, _ | _, _, .rotr _, _, (_, _, ()), _, _ =>
+    ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .neg _, _, (_, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .and _, _, (_, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .or _, _, (_, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .xor _, _, (_, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
@@ -126,15 +121,12 @@ public theorem opCode_wp_totalPure_det : {as rs : List Ty} → (c : OpCode as rs
   | _, _, .rbit _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .ctz _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .popcnt _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
-  | _, _, .cmp _ t _ rfl, htot, (_, _, ()), p, hp => by
-    dsimp only [isTotalPureOp] at htot
-    have hf : t.hasFloat = false := by cases ht : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp] at hp ⊢; rw [hf] at hp ⊢; exact ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .cmp _ _ _ rfl, _, (_, _, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .select _, _, (_, _, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .blend _ _ rfl, _, (_, _, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
-  | _, _, .zext _ _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨fun h => ⟨hp.1, h⟩, fun h => h.2⟩⟩
-  | _, _, .sext _ _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨fun h => ⟨hp.1, h⟩, fun h => h.2⟩⟩
-  | _, _, .trunc _ _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨fun h => ⟨hp.1, h⟩, fun h => h.2⟩⟩
+  | _, _, .zext _ _, _, (_, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .sext _ _, _, (_, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
+  | _, _, .trunc _ _, _, (_, ()), _, _ => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .ofBool _, _, (_, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .addc _, _, (_, _, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩
   | _, _, .subb _, _, (_, _, _, ()), p, hp => ⟨_, fun _ => ⟨id, id⟩⟩

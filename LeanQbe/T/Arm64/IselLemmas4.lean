@@ -1010,17 +1010,32 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    exact armOp_fallsTo_bits (armZextOp_wp pa _ hc (trel1_inv hrel) hwp.1) hwp.2
+    have hmn : m ≤ n := by
+      dsimp only [armOpIns, armZextOpIns] at hc; split at hc
+      · simp at hc
+      · rename_i hok; replace hok := not_not_eq_true hok
+        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+    exact armOp_fallsTo_bits (armZextOp_wp pa _ hc (trel1_inv hrel) hmn) hwp
   | sext m n =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    exact armOp_fallsTo_bits (armSextOp_wp pa _ hc (trel1_inv hrel) hwp.1) hwp.2
+    have hmn : m ≤ n := by
+      dsimp only [armOpIns, armSextOpIns] at hc; split at hc
+      · simp at hc
+      · rename_i hok; replace hok := not_not_eq_true hok
+        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+    exact armOp_fallsTo_bits (armSextOp_wp pa _ hc (trel1_inv hrel) hmn) hwp
   | trunc m n =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    exact armOp_fallsTo_bits (armTruncOp_wp pa _ hc (trel1_inv hrel) hwp.1) hwp.2
+    have hnm : n ≤ m := by
+      dsimp only [armOpIns, armTruncOpIns] at hc; split at hc
+      · simp at hc
+      · rename_i hok; replace hok := not_not_eq_true hok
+        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+    exact armOp_fallsTo_bits (armTruncOp_wp pa _ hc (trel1_inv hrel) hnm) hwp
   | ofBool n =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
@@ -1237,15 +1252,30 @@ public theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode 
     | zext m _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
-      exact armOp_zero32_fallsTo (armZextOp_wp pa d hc (trel1_inv hrel) hwp.1) hwp.2
+      have hmn : m ≤ 32 := by
+        dsimp only [armZextOpIns] at hc; split at hc
+        · simp at hc
+        · rename_i hok; replace hok := not_not_eq_true hok
+          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+      exact armOp_zero32_fallsTo (armZextOp_wp pa d hc (trel1_inv hrel) hmn) hwp
     | sext m _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
-      exact armOp_zero32_fallsTo (armSextOp_wp pa d hc (trel1_inv hrel) hwp.1) hwp.2
+      have hmn : m ≤ 32 := by
+        dsimp only [armSextOpIns] at hc; split at hc
+        · simp at hc
+        · rename_i hok; replace hok := not_not_eq_true hok
+          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+      exact armOp_zero32_fallsTo (armSextOp_wp pa d hc (trel1_inv hrel) hmn) hwp
     | trunc m _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
-      exact armOp_zero32_fallsTo (armTruncOp_wp pa d hc (trel1_inv hrel) hwp.1) hwp.2
+      have hnm : 32 ≤ m := by
+        dsimp only [armTruncOpIns] at hc; split at hc
+        · simp at hc
+        · rename_i hok; replace hok := not_not_eq_true hok
+          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
+      exact armOp_zero32_fallsTo (armTruncOp_wp pa d hc (trel1_inv hrel) hnm) hwp
     | ofBool _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨b, ⟨⟩⟩
       dsimp only [armOpIns] at hc

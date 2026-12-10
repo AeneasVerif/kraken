@@ -220,22 +220,22 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
     | zext m n =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk; split at hchk
-      · next hle =>
+      · next _hle =>
         peel1 hchk => _vi hai
         dsimp only [evalOp, evalArgs] at he₁ ⊢
         peel1 he₁ => _a₁ ha1
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
+        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?]⟩
       · cases hchk
     | trunc m n =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk; split at hchk
-      · next hle =>
+      · next _hle =>
         peel1 hchk => _vi hai
         dsimp only [evalOp, evalArgs] at he₁ ⊢
         peel1 he₁ => _a₁ ha1
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
+        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?]⟩
       · cases hchk
     | ofBool n =>
       rcases args with ⟨a, ⟨⟩⟩
@@ -283,7 +283,7 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
         obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
         exact ⟨(o.evalBits a₂ b₂, ()), by
-          rw [ha2, hb2]; simp [OpCode.eval?, Ty.hasFloat, liftCmp]⟩
+          rw [ha2, hb2]; simp [OpCode.eval?, liftCmp]⟩
       | bool =>
         rcases args with ⟨a, b, ⟨⟩⟩
         dsimp only [checkOpCode] at hchk
@@ -295,7 +295,7 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
         obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
         exact ⟨(o.evalBool a₂ b₂, ()), by
-          rw [ha2, hb2]; simp [OpCode.eval?, Ty.hasFloat, liftCmp]⟩
+          rw [ha2, hb2]; simp [OpCode.eval?, liftCmp]⟩
       | float _ | pair _ _ =>
         dsimp only [checkOpCode] at hchk; split at hchk
         · next hsc => exact hfall hsc
@@ -303,12 +303,12 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
     | sext m n =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk; split at hchk
-      · next hle =>
+      · next _hle =>
         peel1 hchk => _vi hai
         dsimp only [evalOp, evalArgs] at he₁ ⊢
         peel1 he₁ => _a₁ ha1
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-        exact ⟨(a₂.signExtend n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
+        exact ⟨(a₂.signExtend n, ()), by rw [ha2]; simp [OpCode.eval?]⟩
       · cases hchk
     | prefetch _ =>
       rcases args with ⟨a, ⟨⟩⟩
