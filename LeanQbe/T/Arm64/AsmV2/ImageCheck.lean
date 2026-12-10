@@ -1072,11 +1072,12 @@ list. Nothing is proved about them: `checkImage` validates the literal they prod
 
 @[expose] public section
 
-/-- Label operand of a branch or label-relative load. -/
+/-- Label operand of a branch, PC-relative `ADR`, or label-relative load. -/
 def instrLabel? : Instr → Option String
   | ⟨_, .B (.label l)⟩ | ⟨_, .BL (.label l)⟩ | ⟨_, .B_cond _ (.label l)⟩
   | ⟨_, .CBZ _ (.label l)⟩ | ⟨_, .CBNZ _ (.label l)⟩
   | ⟨_, .TBZ _ _ (.label l)⟩ | ⟨_, .TBNZ _ _ (.label l)⟩ => some l
+  | ⟨_, .ADR _ (.label l)⟩ => some l
   | ⟨_, .LDR _ (.lit (.addr a))⟩ => some a.label
   | ⟨_, .LDRSW _ (.lit (.addr a))⟩ => some a.label
   | _ => none
