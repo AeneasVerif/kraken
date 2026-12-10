@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Arm64.IselVecLemmas1
+import LeanQbe.T.Arm64.NeonLemmas
 
 /-!
 # AArch64 NEON Vector Target Verification — Part 2
@@ -22,7 +23,7 @@ namespace LeanQbe.T.Arm64
 
 open Std
 open LeanQbe.T
-open Kraken.AArch64.Neon
+open LeanQbe.T.Arm64.Neon
 
 /-! ## 1. Type Classification & Pure 128-Bit `BitVec` Bridges -/
 

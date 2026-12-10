@@ -12,7 +12,6 @@ For experimental features (SymM tactics), see kraken-experimental/.
 public import Kraken.Tactics
 public import Kraken.X64.OmniSemantics
 public import Kraken.X64.Parser
-public import Kraken.X64.Regs
 public import Kraken.X64.Semantics
 public import Kraken.X64.Sep
 public import Kraken.X64.WP

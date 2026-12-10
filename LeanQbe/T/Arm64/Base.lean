@@ -3,11 +3,11 @@ module
 public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 meta import Lean.Elab.Command
-public import Kraken.LayoutSpec
+public import LeanQbe.T.CodeLayout
 public import Kraken.AArch64.OmniSemantics
 public import Kraken.AArch64.WP
 public import Kraken.AArch64.Sep
-public import Kraken.AArch64.Regs
+public import LeanQbe.T.Arm64.Regs
 public import LeanQbe.T.Target
 public import LeanQbe.T.StepSimp
 
@@ -30,6 +30,16 @@ namespace LeanQbe.T.Arm64
 
 /-- Program-independent AArch64 layout specification. -/
 abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
+
+/-- Concrete AArch64 `Host` from a program and layout keeping total size `< 2 ^ 64` bytes. -/
+@[reducible] def _root_.Host.ofLayout (prog : Program)
+    (layout : Kraken.LayoutSpec Instr ConstExpr)
+    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : Host where
+  prog := prog
+  layout := layout.toLayout prog
+  addr_determines_offset _ _ h :=
+    Kraken.Executable.sizeBefore_eq_of_addrOf_eq _
+      (by simpa [Kraken.LayoutSpec.apply, Kraken.Layout.apply] using hsmall) h
 
 /-- Architectural GP or stack-pointer register. -/
 abbrev Reg := XRegOrSp

@@ -1,6 +1,6 @@
 module
 
-public import Kraken.LayoutSpec
+public import LeanQbe.T.CodeLayout
 public import Kraken.ToBytes
 public import Kraken.X64.WP.Host
 public import LeanQbe.T.Asm.CodeBlob
@@ -135,8 +135,12 @@ theorem v2InstrSize_pos (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) :
 /-- Concrete `_root_.Host` from `prog`, `layout`, and `< 2^64` byte-size bound. -/
 @[reducible, expose] def mkX64V2Host (prog : _root_.Program)
     (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
-    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : _root_.Host :=
-  _root_.Host.ofLayout prog layout hsmall
+    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : _root_.Host where
+  prog := prog
+  layout := layout.toLayout prog
+  addr_determines_offset _ _ h :=
+    Kraken.Executable.sizeBefore_eq_of_addrOf_eq _
+      (by simpa [Kraken.LayoutSpec.apply, Kraken.Layout.apply] using hsmall) h
 
 /-- Label lookup function extracted from a concrete `Kraken.Executable`. -/
 @[expose] def x64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=

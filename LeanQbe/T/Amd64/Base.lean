@@ -1,10 +1,10 @@
 module
 
-public import Kraken.LayoutSpec
+public import LeanQbe.T.CodeLayout
 public import Kraken.X64.OmniSemantics
 public import Kraken.X64.WP
 public import Kraken.X64.Sep
-public import Kraken.X64.Regs
+public import LeanQbe.T.Amd64.Regs
 public import LeanQbe.T.Target
 public import LeanQbe.T.StepSimp
 
@@ -26,6 +26,16 @@ namespace LeanQbe.T.Amd64
 
 /-- Program-independent x64 layout specification. -/
 abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
+
+/-- Concrete x64 `Host` from a program and layout keeping total size `< 2 ^ 64` bytes. -/
+@[reducible] def _root_.Host.ofLayout (prog : Program)
+    (layout : Kraken.LayoutSpec Instr ConstExpr)
+    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : Host where
+  prog := prog
+  layout := layout.toLayout prog
+  addr_determines_offset _ _ h :=
+    Kraken.Executable.sizeBefore_eq_of_addrOf_eq _
+      (by simpa [Kraken.LayoutSpec.apply, Kraken.Layout.apply] using hsmall) h
 
 /-- 64-bit x64 directive wrapper. -/
 abbrev ins (op : Operation .W64) : Directive := .instr (.regular .W64 .W64 op)

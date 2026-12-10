@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.Targ
-import Kraken.AArch64.Regs
+import LeanQbe.T.Arm64.Regs
 
 /-!
 # AArch64 Pairing Label Preservation and Pure-Directive PC Independence (`IselPairLemmas6`)

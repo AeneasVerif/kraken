@@ -2,7 +2,7 @@ module
 
 public import Lean.ToExpr
 public import Kraken.OmniSemantics
-public import Kraken.Data.List.Infix
+public import LeanQbe.T.Slice
 public import LeanQbe.T.Trie
 public import LeanQbe.T.Logic.Mem
 
@@ -19,6 +19,13 @@ set_option autoImplicit false
 public section
 
 namespace LeanQbe.T
+
+/-- Continuation-passing form of `Eventually.step` (relocated from `Kraken/OmniSemantics.lean`). -/
+theorem step_cps {State : Type} (trans : State → @_root_.Post State → Prop)
+    (post : @_root_.Post State) (initial : State) :
+    trans initial (fun mid => Eventually trans post mid) → Eventually trans post initial := by
+  intro h
+  exact .step initial _ h (fun _ => id)
 
 section
 @[expose] public section

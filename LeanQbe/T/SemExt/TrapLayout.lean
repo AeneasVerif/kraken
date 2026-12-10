@@ -1,6 +1,6 @@
 module
 
-public import Kraken.LayoutSpec
+public import LeanQbe.T.CodeLayout
 
 /-!
 # Generic Same-Address Sentinel Trap Layout (`sem-ext` `Host.trapAt` Core)

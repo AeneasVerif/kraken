@@ -4,7 +4,7 @@ public import LeanQbe.T.Arm64.IselVec
 public import LeanQbe.T.Arm64.IselLemmas1
 public import LeanQbe.T.Arm64.IselCorePure
 public import LeanQbe.T.Arm64.FrameLemmas
-public import Kraken.AArch64.Neon
+import LeanQbe.T.Arm64.NeonLemmas
 import LeanQbe.T.IselVecBytesKit
 
 /-!

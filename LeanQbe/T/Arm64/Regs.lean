@@ -3,8 +3,10 @@ module
 public import Kraken.AArch64.Semantics
 
 /-!
-# Lemmas about the general-purpose register file
+# Lemmas about the AArch64 General-Purpose Register File
 -/
+
+set_option autoImplicit false
 
 @[expose] public section
 
@@ -55,7 +57,8 @@ theorem setXReg_setXReg_comm (h : r ≠ r') :
 @[simp] theorem setRegOrZr_reg32 (v : BitVec 32) :
     regs.setRegOrZr (.low (.reg r) .W32) v = regs.setXReg r (v.zeroExtend 64) := rfl
 
-@[simp] theorem setRegOrZr_xzr {w : RegWidth} (v : w.type) : regs.setRegOrZr (.low .XZR w) v = regs := by
+@[simp] theorem setRegOrZr_xzr {w : RegWidth} (v : w.type) :
+    regs.setRegOrZr (.low .XZR w) v = regs := by
   cases w <;> rfl
 
 @[simp] theorem getRegOrSp_reg64 :
