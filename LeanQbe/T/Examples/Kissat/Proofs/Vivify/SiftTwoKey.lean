@@ -88,9 +88,9 @@ public theorem sift_tarjan_wp {Γ : Env} {Q : Post []} {X : XPost}
                 args := (.var cntPtr, .var p.1, ()) } fun p =>
             Expr.load i32 (.var p.1) fun ld => Expr.jump J (.var ld, ()))
           (Expr.jump J (.imm 0, ()))) mi := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   refine bv_jnz_ult (fun hlt => ?_) (fun _ => by rw [wp_jump]; exact hJ 0#32)
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   exact bv_load_u32 hm (Nat.lt_of_lt_of_le hlt hcnt) (by rw [wp_jump]; exact hJ _)
 
 public theorem sift_j0_blk {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
@@ -193,11 +193,10 @@ private theorem tk_load2_keys {Γ : Env} {Q : Post []} {X : XPost}
   have hshl : (idx <<< (1 : Nat)).toNat = 2 * idx.toNat := by bv_arith
   have hshl1 : ((idx <<< (1 : Nat)) + 1).toNat = 2 * idx.toNat + 1 := by
     rw [bv_OfNat_eq]; exact bv64_shl1_nat_add1_toNat (by pruned_omega)
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_shl_eq]; dsimp only
+  have hsext1 : (BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64 = 1 := rfl
+  rw [wp_let_sext_eq, wp_let_shl_eq]; dsimp only [lift2, Arg.val, i64]; rw [hsext1]
   refine bv_load_u32 hm (by rw [hshl]; pruned_omega) ?_
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_shl_eq, wp_let_add_eq]; dsimp only
+  rw [wp_let_sext_eq, wp_let_shl_eq, wp_let_add_eq]; dsimp only [lift2, Arg.val, i64]; rw [hsext1]
   exact bv_load_u32 hm (by rw [hshl1]; exact h1) (hk _ _)
 
 private theorem tk_store2_keys {Γ : Env} {Q : Post []} {X : XPost}
@@ -222,11 +221,10 @@ private theorem tk_store2_keys {Γ : Env} {Q : Post []} {X : XPost}
   have hshl : (idx <<< (1 : Nat)).toNat = 2 * idx.toNat := by bv_arith
   have hshl1 : ((idx <<< (1 : Nat)) + 1).toNat = 2 * idx.toNat + 1 := by
     rw [bv_OfNat_eq]; exact bv64_shl1_nat_add1_toNat (by pruned_omega)
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_shl_eq]; dsimp only
+  have hsext1 : (BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64 = 1 := rfl
+  rw [wp_let_sext_eq, wp_let_shl_eq]; dsimp only [lift2, Arg.val, i64]; rw [hsext1]
   refine bv_store_u32 hm (by rw [hshl]; pruned_omega) fun m1 hm1 => ?_
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_shl_eq, wp_let_add_eq]; dsimp only
+  rw [wp_let_sext_eq, wp_let_shl_eq, wp_let_add_eq]; dsimp only [lift2, Arg.val, i64]; rw [hsext1]
   exact bv_store_u32 hm1 (by rw [List.length_set, hshl1]; exact h1) fun m2 hm2 =>
     hk _ m2 (by simp) hm2
 
