@@ -1303,6 +1303,41 @@ def checkIndU32U8At (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array B
           | _, _ => none
         | _, _, _, _ => none
       else none
+/-- Recognize Mode A Form A3 (`u32_u8_scan` 3-op hoisted-pointer `ld4x; jvge|jvgt; incjlt`,
+`sOff? = none`): all 6 Kissat BCP replacement-literal scan loops. -/
+def checkIndU32U8FormA3At (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+    (st : Nat) : Option IndU32U8Desc :=
+  let ns := fn.numSlots.toNat
+  let e := fn.entry.toNat
+  if ns == 0 || 65536 < ns || liveIn.size != slice.size || st + 3 ≥ slice.size then none
+  else
+    match slice[st]?, slice[st + 1]?, slice[st + 2]? with
+    | some (.ld4x sCand sArr sIdx 0 0xffffffff), some i1, some (.incjlt sIdx2 sLim backPc) =>
+      let br? : Option (UInt8 × Slot × Slot × UInt32) := match i1 with
+        | .jvge sTbl c fp => some (2, sTbl, c, fp)
+        | .jvgt sTbl c fp => some (3, sTbl, c, fp)
+        | _ => none
+      match br? with
+      | some (cmpKind, sTbl, c1, foundPc) =>
+        if e ≤ foundPc.toNat then
+          let foundOff := foundPc.toNat - e
+          let exitOff := st + 3
+          let fLive := liveIn.getD foundOff #[]
+          let eLive := liveIn.getD exitOff #[]
+          let pcsOk := foundOff < slice.size && backPc.toNat == e + st &&
+            fLive.size == ns && eLive.size == ns
+          let regsOk := c1 == sCand && sIdx2 == sIdx
+          let boundsOk := [sIdx, sLim, sArr, sTbl, sCand].all (·.toNat < ns)
+          let disjOk :=
+            sIdx != sLim && sIdx != sArr && sIdx != sTbl && sIdx != sCand &&
+            sLim != sArr && sLim != sTbl && sLim != sCand &&
+            sArr != sTbl && sArr != sCand && sTbl != sCand
+          if pcsOk && regsOk && boundsOk && disjOk then
+            some { sIdx, sLim, sArr, sTbl, sCand, sOff? := none, sVal? := none,
+                   cmpKind, imm := 0, idx32 := false, headerOff := st, foundOff, exitOff }
+          else none else none
+      | none => none
+    | _, _, _ => none
 /-- Recognize Mode B1 (`i32_abs_i8_scan`): LRAT `lb_rup_check` / `lb_rat_check`. -/
 def checkIndI32AbsScanAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option IndI32AbsScanDesc :=
@@ -2128,27 +2163,30 @@ def checkIndirectScanAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
   match checkIndU32U8At fn slice liveIn st with
   | some d => some (.u32U8 d)
   | none =>
-    match checkIndI32AbsScanAt fn slice liveIn st with
-    | some d => some (.i32AbsScan d)
+    match checkIndU32U8FormA3At fn slice liveIn st with
+    | some d => some (.u32U8 d)
     | none =>
-      match checkIndI32AbsClearAt fn slice liveIn st with
-      | some d => some (.i32AbsClear d)
+      match checkIndI32AbsScanAt fn slice liveIn st with
+      | some d => some (.i32AbsScan d)
       | none =>
-        match checkIndU32U32CountAt fn slice liveIn st with
-        | some d => some (.u32U32Count d)
+        match checkIndI32AbsClearAt fn slice liveIn st with
+        | some d => some (.i32AbsClear d)
         | none =>
-          match checkIndLink32U8At fn slice liveIn st with
-          | some d => some (.link32U8 d)
+          match checkIndU32U32CountAt fn slice liveIn st with
+          | some d => some (.u32U32Count d)
           | none =>
-            match checkIndWatchCountAt fn slice liveIn st with
-            | some wc => some (.u32U32Count (IndU32U32CountDesc.ofWatchCount wc))
+            match checkIndLink32U8At fn slice liveIn st with
+            | some d => some (.link32U8 d)
             | none =>
-              match checkIndWatchSkipAt fn slice liveIn st with
-              | some ws => some (.i32AbsScan (IndI32AbsScanDesc.ofWatchSkip ws))
+              match checkIndWatchCountAt fn slice liveIn st with
+              | some wc => some (.u32U32Count (IndU32U32CountDesc.ofWatchCount wc))
               | none =>
-                match checkIndExtAt fn slice liveIn st with
-                | some e => some (.i32AbsClear (IndI32AbsClearDesc.ofExt e))
-                | none => none
+                match checkIndWatchSkipAt fn slice liveIn st with
+                | some ws => some (.i32AbsScan (IndI32AbsScanDesc.ofWatchSkip ws))
+                | none =>
+                  match checkIndExtAt fn slice liveIn st with
+                  | some e => some (.i32AbsClear (IndI32AbsClearDesc.ofExt e))
+                  | none => none
 /-- Fast linear filter for functions that can contain an `IndirectScanKernel`. -/
 @[inline] def isIndirectScanSeedInstr : Instr → Bool
   | .ld4 .. | .ld4x .. => true

@@ -2204,9 +2204,16 @@ private theorem checkIndirectScanAt_local {P : Prog} {fn : FnInfo} {slice : Arra
   cases h0 : checkIndU32U8At fn slice liveIn st with
   | some d =>
     simp only [h0, Option.some.injEq] at hchk; subst hchk
-    obtain ⟨rfl, r⟩ := checkIndU32U8At_local hwf hfn hslice h0 hsz hhi hns hpc hexec; exact r
+    have hc := checkIndU32U8At_contract hwf
+      (extractSlice_code_props (prog_wf_fn_code_bound hwf hfn) hslice) h0
+    obtain ⟨rfl, r⟩ := execIndU32U8_local_of_contract hc hsz hhi hns hpc hexec; exact r
   | none =>
     simp only [h0] at hchk
+    cases h0b : checkIndU32U8FormA3At fn slice liveIn st; rotate_left
+    · rename_i d; simp only [h0b, Option.some.injEq] at hchk; subst hchk
+      obtain ⟨rfl, r⟩ := checkIndU32U8FormA3At_local hwf hfn hslice h0b hsz hhi hns hpc hexec
+      exact r
+    simp only [h0b] at hchk
     cases h1 : checkIndI32AbsScanAt fn slice liveIn st with
     | some d =>
       simp only [h1, Option.some.injEq] at hchk; subst hchk

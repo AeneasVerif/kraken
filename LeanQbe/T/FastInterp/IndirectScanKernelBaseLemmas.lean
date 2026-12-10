@@ -320,7 +320,7 @@ private theorem ind_step_jne {a b : Slot} {tgt : UInt32}
   refine ⟨.one hlt hsz hhi hcd rfl ⟨ha, hb⟩ ?_, by rw [pc_add1_toNat hwf (by omega), hpc]; omega⟩
   dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi, ← getSlotD_eq hb hhi]
 
-private theorem ind_step_jvge {b i : Slot} {tgt : UInt32}
+public theorem ind_step_jvge {b i : Slot} {tgt : UInt32}
     (hwf : Prog.wf P = true) (hcode : IndCode P fn slice)
     (hins : slice[off]? = some (.jvge b i tgt)) (hpc : pc.toNat = fn.entry.toNat + off)
     (hnext : off + 1 < slice.size) (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
@@ -455,7 +455,7 @@ end IndSteps
 
 /-! ## 2. Mode A (`u32_u8_scan`) Soundness -/
 
-private structure IndU32U8IterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
+public structure IndU32U8IterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
     (d : IndU32U8Desc) : Prop where
   fLiveSz : (liveIn.getD d.foundOff #[]).size = fn.numSlots.toNat
   eLiveSz : (liveIn.getD d.exitOff #[]).size = fn.numSlots.toNat
@@ -506,7 +506,7 @@ private structure IndU32U8IterContract (P : Prog) (fn : FnInfo) (liveIn : Array 
              (liveIn.getD d.exitOff #[]).getD s.toNat false = true) →
             getSlotD hiN s = getSlotD hi s)
 
-private theorem checkIndU32U8At_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
+public theorem checkIndU32U8At_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndU32U8Desc}
     (hwf : Prog.wf P = true)
     (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
@@ -869,12 +869,10 @@ private theorem getSlotD_indSetSz (sz : Nat) (hhi : sz < USize.size) (b : ByteAr
   · subst h; simp only [indSetSz, ↓reduceIte]; exact getSlotD_set_same hok hlt
   · simp only [indSetSz, h, ↓reduceIte]; exact getSlotD_set_ne hok hlt h
 
-public theorem checkIndU32U8At_local {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    {liveIn : Array (Array Bool)} {st : Nat} {d : IndU32U8Desc}
+public theorem execIndU32U8_local_of_contract {P : Prog} {fn : FnInfo}
+    {liveIn : Array (Array Bool)} {d : IndU32U8Desc}
     {pc : USize} {hi hi' mem mem' : ByteArray} {nextOff : Nat}
-    (hwf : Prog.wf P = true) (hfn : fn ∈ P.fns.toList)
-    (hslice : slice = extractSlice P.code fn)
-    (hchk : checkIndU32U8At fn slice liveIn st = some d)
+    (hc : IndU32U8IterContract P fn liveIn d)
     (hsz : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hpc : pc.toNat = fn.entry.toNat + d.headerOff)
@@ -883,8 +881,6 @@ public theorem checkIndU32U8At_local {P : Prog} {fn : FnInfo} {slice : Array Ins
       pcEnd.toNat = fn.entry.toNat + nextOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem ∧
       FrameLiveAgree fn.numSlots (liveIn.getD nextOff #[]) hiEnd hi' := by
-  have hcode := extractSlice_code_props (prog_wf_fn_code_bound hwf hfn) hslice
-  have hc := checkIndU32U8At_contract hwf hcode hchk
   have okIdx := indOk hns hc.sIdxLt
   have okLim := indOk hns hc.sLimLt
   have okArr := indOk hns hc.sArrLt
