@@ -616,7 +616,7 @@ def lowerModuleFast (m : LcModule) : Except String (List Frontend.C0.TFlatFn) :=
   let strs := dedupStrFast rawLits.1
   let bigNats := dedupNatFast rawLits.2
   let totalGlobals := consts.length + strs.length + bigNats.length
-  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
   let paps := papTargetsFast m
   let env := buildFastLEnv m.decls paps consts strs bigNats
   let fns ← m.decls.mapM (lowerDeclFast env)
@@ -664,7 +664,7 @@ def lowerModuleHoFast (m : LcModule) : Except String (List Frontend.C0.TFlatFn) 
   let strs := dedupStrFast rawLits.1
   let bigNats := dedupNatFast rawLits.2
   let totalGlobals := consts.length + strs.length + bigNats.length
-  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
   let paps := papTargetsFast m
   let env := buildFastLEnv m.decls paps consts strs bigNats
   let fns ← m.decls.mapM (lowerDeclFast env)

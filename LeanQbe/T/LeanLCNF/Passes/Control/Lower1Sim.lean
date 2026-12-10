@@ -311,7 +311,7 @@ theorem readOnceCell_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁
       CPS1Sim noPanic P' m₁ m₂ b₁ b₂) :
     CPS1Sim noPanic P n₁ n₂ (readOnceCell rt₁ slot b₁) (readOnceCell rt₂ slot b₂) := by
   intro k₁ k₂ hk; dsimp only [readOnceCell]
-  apply loadAt_sim i64 (rtGlobalsOff + 8 * slot) hrt; intro P₁ m₁ m₂ g₁ g₂ hm₁ hm₂ hA₁ hL₁ hg
+  apply loadAt_sim i64 (globalSlotOff slot) hrt; intro P₁ m₁ m₂ g₁ g₂ hm₁ hm₂ hA₁ hL₁ hg
   refine withJoin1_sim i64 (fun P₂ q₁ q₂ l₁ l₂ hq₁ hq₂ hA₂ hL₂ hl => ?_)
     (fun P₂ q₁ q₂ r₁ r₂ hq₁ hq₂ hA₂ hL₂ hr =>
       hk P₂ q₁ q₂ r₁ r₂ (Nat.le_trans hm₁ hq₁) (Nat.le_trans hm₂ hq₂)
@@ -325,7 +325,7 @@ theorem readOnceCell_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁
   intro P₃ _ _ r₁ r₂ _ _ hA₃ hL₃ hr
   apply call0_sim "lcnf_mark_persistent" [i64, i64]
     (ArgsSim.two (hA₃ (hAT (hA₂ (hA₁ hrt)))) hr); intro P₄ _ _ _ _ hA₄ hL₄
-  apply storeAt_sim i64 (rtGlobalsOff + 8 * slot) (hA₄ hr) (hA₄ (hA₃ (hAT (hA₂ (hA₁ hrt)))))
+  apply storeAt_sim i64 (globalSlotOff slot) (hA₄ hr) (hA₄ (hA₃ (hAT (hA₂ (hA₁ hrt)))))
   intro _ _ _ _ _ hA₅ hL₅; exact LMSim.jump (hL₅ (hL₄ (hL₃ (hLT hl)))) (ArgsSim.one (hA₅ (hA₄ hr)))
 
 private theorem prebuilt2_load0_cmp_jnz_sim {noPanic : Bool} {P : EnvPred} {q₁ q₂ : Nat}
