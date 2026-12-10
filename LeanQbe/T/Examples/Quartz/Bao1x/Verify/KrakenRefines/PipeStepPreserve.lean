@@ -203,8 +203,8 @@ theorem memStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
             first | rfl | exact absurd hx (by decide)
         exact hRaw _ h
       refine ⟨rfl, rfl, rfl,
-        hEnvEq (DecodeSpecs.rv32DecodeEval m'.inst).2.2.2.1 hBare.2.2.2.2.2.2.2.2.2.1,
-        hBare.2.2.2.1, rfl, rfl, hBare.2.2.2.2.1, rfl, rfl, rfl,
+        hEnvEq (DecodeSpecs.rv32DecodeEval m'.inst).2.2.2.1 hBare.2.2.2.2.2.2.2.2.1,
+        hBare.2.2.2.1, rfl, rfl, fun hME => (hBare.2.2.2.2.1 hME).1, rfl, rfl, rfl,
         hBare.2.2.1, rfl, hMP.2.2.2.2.2.2.2.2.2, rfl, rfl, rfl, rfl, rfl, rfl, fun hBDo => ?_⟩
       have hBrP := branchUnit_pred_spec m'.pc m'.inst m'.rs1Val
         (evalQFns AluBranchShift.srcPluginFn (0#1, m'.rs1Val, m'.rs2Val, m'.pc,
@@ -657,7 +657,7 @@ private theorem resolveOperand_eq_archReg3 {img : ByteArray} {baseAddr : BitVec 
                 (by rw [← v.hW1.2.2.2]; exact hDcHalt0) (by rw [← v.hW1.2.2.2]; exact hDcRedo0)
               have hLdWb := wbStageComb_load_spec wbIn hWb.1 hWs.ctrlMatch.2.1
                 (hWs.ctrlMatch.2.2.1.trans hMs.1) (hWs.ctrlMatch.2.2.2.1.trans hM1)
-                hWs.ctrlMatch.2.2.2.2.1
+                (hWs.ctrlMatch.2.2.2.2.1 hM1)
               have hExDat := hWs.execMatch.2; dsimp only [InstExecMatchesDatapath] at hExDat
               have hM1' : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w.inst)).ctrl.memEn
                   = 1#1 := hM1

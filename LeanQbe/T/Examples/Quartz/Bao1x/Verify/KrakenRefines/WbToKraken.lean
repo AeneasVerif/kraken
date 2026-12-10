@@ -634,7 +634,7 @@ theorem instExec_refines_kraken_byteStep1
   rcases hExec with ⟨hBare, hExecBody⟩
   have hEnvNone :
       (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.envCtrl = .none :=
-    hBare.2.2.2.2.2.2.2.2.2.1
+    hBare.2.2.2.2.2.2.2.2.1
   have hIsCsr0 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.isCsr = 0#1 :=
     hBare.2.2.1
   unfold bao1xDatapathStep bao1xDatapathStepOfCtrl at hMono

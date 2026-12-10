@@ -363,7 +363,7 @@ def IsBareMModeRv32imInst (inst : BitVec 32) : Prop :=
   let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
   let c := d.ctrl
   inst.extractLsb' 0 2 = 3#2 ∧ d.legal = 1#1 ∧ c.isCsr = 0#1 ∧ c.isAes = 0#1 ∧
-  c.memLrsc = 0#1 ∧ c.memAmo = 0#1 ∧ c.memMgmt = 0#1 ∧ c.isSfenceVma = 0#1 ∧
+  (c.memEn = 1#1 → c.memLrsc = 0#1 ∧ c.memAmo = 0#1) ∧ c.memMgmt = 0#1 ∧ c.isSfenceVma = 0#1 ∧
   c.isSfenceVma2 = 0#1 ∧ c.envCtrl = .none ∧ DecodeSpecs.isFenceI inst = 0#1
 
 /-- BTFN Decode-stage speculative next-PC prediction matching `Core.stepCpuAclk`. -/
@@ -494,8 +494,8 @@ structure WbStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
                     w.inst.extractLsb' 7 5
   ctrlMatch     : let wc := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.ctrl
                   wc.envCtrl = EnvCtrl.none.toQ ∧ wc.isAes = 0#1 ∧ wc.isMul = w.ctrl.isMul ∧
-                  wc.memEn = w.ctrl.memEn ∧ wc.memLrsc = 0#1 ∧ wc.memWr = w.ctrl.memWr ∧
-                  wc.rfWe = w.ctrl.rfWe
+                  wc.memEn = w.ctrl.memEn ∧ (w.ctrl.memEn = 1#1 → wc.memLrsc = 0#1) ∧
+                  wc.memWr = w.ctrl.memWr ∧ wc.rfWe = w.ctrl.rfWe
   mulDataMatch  : w.ctrl.isMul = 1#1 → w.ctrl.memEn = 0#1 ∧
                   evalQFns MulDiv.mulWbResultFn (w.inst.extractLsb' 12 2,
                     qget((cpuMulDiv s.1) .mulWb.mulLow),
@@ -553,7 +553,8 @@ structure MemStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     ms.pc = m.pc ∧ ms.inst.funct3 = m.inst.extractLsb' 12 3 ∧ ms.inst.rd = m.inst.extractLsb' 7 5 ∧
     ms.ctrl.wb.envCtrl = EnvCtrl.none.toQ ∧ ms.ctrl.wb.isAes = 0#1 ∧
     ms.ctrl.wb.isMul = m.ctrl.isMul ∧ ms.ctrl.wb.memEn = m.ctrl.memEn ∧
-    ms.ctrl.wb.memLrsc = 0#1 ∧ ms.ctrl.wb.memWr = m.ctrl.memWr ∧ ms.ctrl.wb.rfWe = m.ctrl.rfWe ∧
+    (m.ctrl.memEn = 1#1 → ms.ctrl.wb.memLrsc = 0#1) ∧
+    ms.ctrl.wb.memWr = m.ctrl.memWr ∧ ms.ctrl.wb.rfWe = m.ctrl.rfWe ∧
     ms.ctrl.bypMem = m.ctrl.bypMem ∧ ms.ctrl.isCsr = 0#1 ∧ ms.ctrl.isDiv = m.ctrl.isDiv ∧
     ms.ctrl.shiftCtrl = m.ctrl.shiftCtrl.toQ ∧ ms.rs1 = m.rs1Val ∧ ms.rfData = aluOut ∧
     ms.storeData = Lsu.lsuStoreAlignMod.eval (m.inst.extractLsb' 12 2, m.rs2Val, ()) ∧

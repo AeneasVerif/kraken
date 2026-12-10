@@ -139,7 +139,7 @@ def isBareMModeRv32imInstBool (inst : BitVec 32) : Bool :=
   let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
   let c := d.ctrl
   (inst.extractLsb' 0 2 == 3#2) && (d.legal == 1#1) && (c.isCsr == 0#1) &&
-  (c.isAes == 0#1) && (c.memLrsc == 0#1) && (c.memAmo == 0#1) &&
+  (c.isAes == 0#1) && (!(c.memEn == 1#1) || ((c.memLrsc == 0#1) && (c.memAmo == 0#1))) &&
   (c.memMgmt == 0#1) && (c.isSfenceVma == 0#1) && (c.isSfenceVma2 == 0#1) &&
   (match c.envCtrl with | .none => true | _ => false) && (DecodeSpecs.isFenceI inst == 0#1)
 
@@ -148,13 +148,22 @@ theorem isBareMModeRv32imInst_of_bool {inst : BitVec 32}
     IsBareMModeRv32imInst inst := by
   unfold isBareMModeRv32imInstBool at h
   unfold IsBareMModeRv32imInst
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq,
+    beq_eq_false_iff_ne] at h
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩
+  have hMemLA :
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn = 1#1 →
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memLrsc = 0#1 ∧
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memAmo = 0#1 := by
+    intro hEn
+    rcases h5 with hNe | hLA
+    · exact absurd hEn hNe
+    · exact hLA
   have hEnv :
       (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.envCtrl = .none := by
     cases hE : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.envCtrl <;>
-      simp [hE] at h10 ⊢
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hEnv, h11⟩
+      simp [hE] at h9 ⊢
+  exact ⟨h1, h2, h3, h4, hMemLA, h6, h7, h8, hEnv, h10⟩
 
 /-- Decidable `Bool` checker ensuring that any BTFN-predicted branch/JAL offset is 4B-aligned. -/
 def btfnOffsetAlignedBool (inst : BitVec 32) : Bool :=
@@ -199,6 +208,12 @@ theorem btfnPredNextPc_aligned_of_bool {pc inst : BitVec 32}
 
 theorem isBareMModeRv32imInst_nop : IsBareMModeRv32imInst nopWord32 :=
   isBareMModeRv32imInst_of_bool (by decide)
+
+theorem isBareMModeRv32imInstBool_jal_pos4 :
+    isBareMModeRv32imInstBool 0x0040006f#32 = true := by decide
+
+theorem isBareMModeRv32imInstBool_jal_neg192 :
+    isBareMModeRv32imInstBool 0xf41ff06f#32 = true := by decide
 
 theorem btfnPredNextPc_nop_aligned (pc : BitVec 32) (hAl : pc.extractLsb' 0 2 = 0#2) :
     (btfnPredNextPc pc nopWord32).extractLsb' 0 2 = 0#2 :=
@@ -928,7 +943,7 @@ theorem decAccessOk_of_kraken_byteStep1
     · dsimp only [jmp32, Kraken.Effects.All, QAl]
       rwa [int64_ofBitVec_zeroExtend_setWidth_crk]
     · simp only [hal, ↓reduceIte] at hJ; exact False.elim hJ
-  have hEnvNone : c.envCtrl = .none := hBare.2.2.2.2.2.2.2.2.2.1
+  have hEnvNone : c.envCtrl = .none := hBare.2.2.2.2.2.2.2.2.1
   have hIsCsr0 : c.isCsr = 0#1 := hBare.2.2.1
   have hAlDp := hDpEq ▸ hAlEff
   unfold bao1xDatapathStep bao1xDatapathStepOfCtrl at hAlDp hDpEq

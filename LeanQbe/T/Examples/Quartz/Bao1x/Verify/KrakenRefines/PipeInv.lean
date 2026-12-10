@@ -897,7 +897,7 @@ private theorem pipeGhostInv_step_wave123 {img : ByteArray} {baseAddr : BitVec 3
     obtain ⟨hS2, hHv⟩ := hInVImp hIn1; have hRv := hDecNoExc hS2 hHv
     have hInstEq : v.stitch.2.2.2.2.2.2.2.1 = (cpuICache s.1).1.1 := by
       rw [hStEq]; exact (hSw.2.2 hIn1 hRv.1).2.2.2
-    have hFi0 : DecodeSpecs.isFenceI (cpuICache s.1).1.1 = 0#1 := hRv.2.2.2.2.2.2.2.2.2.2
+    have hFi0 : DecodeSpecs.isFenceI (cpuICache s.1).1.1 = 0#1 := hRv.2.2.2.2.2.2.2.2.2
     exact ⟨hInstEq, by rw [hDec, hInstEq]; exact hRv.2.1, by
       rw [hIcFlush, hInstEq]; change (_ &&& DecodeSpecs.isFenceI (cpuICache s.1).1.1) = 0#1
       rw [hFi0]; simp⟩
@@ -1017,8 +1017,8 @@ private theorem pipeStep_absPc_from_nonWb {img : ByteArray} {baseAddr : BitVec 3
       have hProj := mkDecExCtrl_bare_proj (DecodeSpecs.rv32DecodeEval e.inst).2.2.2.1
       have hExC := hExCtrlF (Or.inr ⟨by rw [hCtrl]; exact hProj.1,
         by rw [hCtrl, hProj.2.1]; exact hRv.2.2.1,
-        by rw [hCtrl, hProj.2.2.1]; exact hRv.2.2.2.2.2.2.2.1,
-        by rw [hCtrl]; exact hProj.2.2.2 hRv.2.2.2.2.2.2.2.2.2.1⟩)
+        by rw [hCtrl, hProj.2.2.1]; exact hRv.2.2.2.2.2.2.1,
+        by rw [hCtrl]; exact hProj.2.2.2 hRv.2.2.2.2.2.2.2.2.1⟩)
       have hExRem0 : (PipeArb.fourStageArb.eval v.arbIn).2.1.2.1 = 0#1 := by
         rw [hA.2.2.2.2.2.1, hExC.2.2, hMemFlN0, hWbFlN0, hWbFlIt, hMemFlIt, hExC.1]; decide
       rw [hWbSt0, hM0, hMemSt0, hE1]
@@ -1207,7 +1207,7 @@ theorem pipeGhostInv_preserve_bareMMode (img : ByteArray) (baseAddr : BitVec 32)
       exact ⟨by change (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.mem.isCsr = 0#1
                 rw [hCtrl, hProj.2.1]; exact hRv.2.2.1,
         by change (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.mem.wb.envCtrl =
-             EnvCtrl.none.toQ; rw [hCtrl]; exact hProj.2.2.2 hRv.2.2.2.2.2.2.2.2.2.1⟩)
+             EnvCtrl.none.toQ; rw [hCtrl]; exact hProj.2.2.2 hRv.2.2.2.2.2.2.2.2.1⟩)
   have hIcFl0 : v.icFlush = 0#1 := by
     rcases bv1_cases v.ibusCls.2.2.2.1 with h0 | h1
     · exact hW.icFl0OfIn0 h0
@@ -1354,7 +1354,7 @@ theorem wb_commit_updates_arch_of_pipeGhostInv (img : ByteArray) (baseAddr : Bit
       · have hStF : w.isStore = false := by simp [hWs.isStoreDef, hMem1, hWr0]
         have hLd := hDc.2.2.2.2.2 hWr0
         have hLdWb := wbStageComb_load_spec wbIn hWbV1 hWs.ctrlMatch.2.1
-          (hWs.ctrlMatch.2.2.1.trans hMs.1) (hMemEq.trans hMem1) hWs.ctrlMatch.2.2.2.2.1
+          (hWs.ctrlMatch.2.2.1.trans hMs.1) (hMemEq.trans hMem1) (hWs.ctrlMatch.2.2.2.2.1 hMem1)
         have hWbDataEq : Lsu.lsuLoadFormatMod.eval (g.archMem0.readWord32 (wordAlign32 w.storeAddr),
             w.storeAddr.extractLsb' 0 2, w.inst.extractLsb' 12 3, ()) = w.wbData := by
           have hEx := hWs.execMatch.2; dsimp only [InstExecMatchesDatapath] at hEx

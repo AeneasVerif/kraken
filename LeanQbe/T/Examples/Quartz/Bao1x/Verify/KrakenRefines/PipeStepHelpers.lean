@@ -745,14 +745,13 @@ theorem rv32Decode_bareMMode_props (inst : BitVec 32) (hBare : IsBareMModeRv32im
   refine ⟨(rv32Decode_ctrl_invariants inst hLeg).1, ?_⟩
   have hEq := rv32Decode_legal_eq_ctrlOf_full inst hLeg
   have hOps := rv32ClassifyEval_op_facts inst
-  have hLrsc0 := hBare.2.2.2.2.1
-  have hAmo0 := hBare.2.2.2.2.2.1
+  have hMemLA := hBare.2.2.2.2.1
   have hAes0 := hBare.2.2.2.1
   have hCsr0 := hBare.2.2.1
-  have hSf0 := hBare.2.2.2.2.2.2.2.1
-  have hEnv0 := hBare.2.2.2.2.2.2.2.2.2.1
-  rw [hEq] at hLrsc0 hAmo0 hAes0 hCsr0 hSf0 hEnv0 ⊢
-  generalize hCls : rv32ClassifyEval inst = cls at hOps hLrsc0 hAmo0 hAes0 hCsr0 hSf0 hEnv0 ⊢
+  have hSf0 := hBare.2.2.2.2.2.2.1
+  have hEnv0 := hBare.2.2.2.2.2.2.2.2.1
+  rw [hEq] at hMemLA hAes0 hCsr0 hSf0 hEnv0 ⊢
+  generalize hCls : rv32ClassifyEval inst = cls at hOps hMemLA hAes0 hCsr0 hSf0 hEnv0 ⊢
   rcases cls with ⟨iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, iAmo, iCsr, iSf, iLui, iAui,
     iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ⟨⟩⟩
   dsimp only [Decode.Rv32ClassRec.ofQ] at hOps
@@ -764,23 +763,41 @@ theorem rv32Decode_bareMMode_props (inst : BitVec 32) (hBare : IsBareMModeRv32im
   have hSf0' : iSf = 0#1 := hSf0
   have hLr0 : iLr = 0#1 := by
     rcases bv1_cases iLr with h0 | h1; exact h0
+    have hME1 : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
+      (iLd, iSt, iOpi, iOpr, iM, iAes, 1#1, iSc, iAmo, iCsr, iSf, iLui, iAui,
+       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memEn = 1#1 := by
+      change (iLd ||| (iSt ||| ((1#1 ||| iSc) ||| iAmo))) = 1#1
+      simp [bv1_one_or, bv1_or_one]
     have hL : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
       (iLd, iSt, iOpi, iOpr, iM, iAes, 1#1, iSc, iAmo, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memLrsc = 0#1 := h1 ▸ hLrsc0
+       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memLrsc = 0#1 :=
+      ((h1 ▸ hMemLA) hME1).1
     change ((1#1 ||| iSc) ||| (((iFnc ||| iFncD) ||| iJal) &&& inst.extractLsb' 28 1)) = 0#1 at hL
     simp [bv1_one_or] at hL
   have hSc0 : iSc = 0#1 := by
     rcases bv1_cases iSc with h0 | h1; exact h0
+    have hME1 : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
+      (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, 1#1, iAmo, iCsr, iSf, iLui, iAui,
+       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memEn = 1#1 := by
+      change (iLd ||| (iSt ||| ((iLr ||| 1#1) ||| iAmo))) = 1#1
+      simp [bv1_one_or, bv1_or_one]
     have hL : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
       (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, 1#1, iAmo, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memLrsc = 0#1 := h1 ▸ hLrsc0
+       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memLrsc = 0#1 :=
+      ((h1 ▸ hMemLA) hME1).1
     change ((iLr ||| 1#1) ||| (((iFnc ||| iFncD) ||| iJal) &&& inst.extractLsb' 28 1)) = 0#1 at hL
     simp [bv1_or_one, bv1_one_or] at hL
   have hAmo0' : iAmo = 0#1 := by
     rcases bv1_cases iAmo with h0 | h1; exact h0
+    have hME1 : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
+      (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, 1#1, iCsr, iSf, iLui, iAui,
+       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memEn = 1#1 := by
+      change (iLd ||| (iSt ||| ((iLr ||| iSc) ||| 1#1))) = 1#1
+      simp [bv1_or_one]
     have hA : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
       (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, 1#1, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memAmo = 0#1 := h1 ▸ hAmo0
+       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memAmo = 0#1 :=
+      ((h1 ▸ hMemLA) hME1).2
     change (1#1 ||| (((iFnc ||| iFncD) ||| iJal) &&&
       BitVec.ofBool (inst.extractLsb' 28 1 == 0#1))) = 0#1 at hA
     simp [bv1_one_or] at hA
