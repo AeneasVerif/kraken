@@ -1172,7 +1172,8 @@ PY
     [[ -s "$shard_f" ]] || continue
     (
       tar -C "$CNF_DIR" -cf - -T "$shard_f" | \
-        ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "tar -xf - -C '${REMOTE_DIR}/cnfs'"
+        ssh -o ControlMaster=no -o ControlPath=none -o Compression=no \
+          "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "tar -xf - -C '${REMOTE_DIR}/cnfs'"
     ) &
     STAGE_PIDS+=($!)
   done

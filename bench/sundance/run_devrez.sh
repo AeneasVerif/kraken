@@ -654,7 +654,8 @@ run_one_arch() {
         [[ -s "$shard_f" ]] || continue
         (
           tar -C "$ARCHIVE_DIR" -cf - -T "$shard_f" | \
-            ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "tar -xf - -C '${REMOTE_DIR}'"
+            ssh -o ControlMaster=no -o ControlPath=none -o Compression=no \
+              "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "tar -xf - -C '${REMOTE_DIR}'"
         ) &
         stage_pids+=($!)
       done
