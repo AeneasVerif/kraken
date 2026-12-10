@@ -1235,6 +1235,12 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaCertMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertModule
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertOps
 public import LeanQbe.T.Examples.Flint.Proofs.CaSoundness
+public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatBrOom
+public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatCharpoly
+public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatCore
+public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatDet
+public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatModule
+public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatPolyKit
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqPolyAlg
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqPolyCore
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqPolyDiv
@@ -1295,6 +1301,7 @@ public import LeanQbe.T.Examples.Flint.Spec.ArfOom
 public import LeanQbe.T.Examples.Flint.Spec.BigNumOom
 public import LeanQbe.T.Examples.Flint.Spec.Ca
 public import LeanQbe.T.Examples.Flint.Spec.CaCert
+public import LeanQbe.T.Examples.Flint.Spec.FmpqMatFull
 public import LeanQbe.T.Examples.Flint.Spec.FmpqPolyFull
 public import LeanQbe.T.Examples.Flint.Spec.FmpzPolyFull
 public import LeanQbe.T.Examples.Flint.Spec.Mag
