@@ -25,18 +25,20 @@ set_option autoImplicit false
 namespace LeanQbe.T.FastInterp
 
 /-- Immutable packed VM runtime environment (`fns`, 64-bit `consts` pool, `cold` escape table,
-unified `stdKernels` side-table for opcode `130`, and runtime-opaque byte stride `step2 := 8`). -/
+unified `stdKernels` side-table for opcode `130`, runtime-opaque byte stride `step2 := 8`, and
+resolved `callTables` for opcode `131`). -/
 public structure PackEnv where
   fns : Array FnInfo
   consts : ByteArray
   cold : Array Instr
   stdKernels : Array StdKernelEntry := #[]
   step2 : USize := 8
+  callTables : Array (Array UInt32) := #[]
   deriving Inhabited
 
 /-- Materialize the runtime `PackEnv` for a validated `PackedProg`. -/
 @[expose, inline] public def mkPackEnv (pp : PackedProg) : PackEnv :=
-  ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels, 8⟩
+  ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels, 8, pp.callTables⟩
 
 /-- Scale an unscaled `BankOut` next PC (`pc`) into a pre-scaled byte offset (`pc <<< 3`). -/
 @[expose, always_inline] public def bankOutToByte : BankOut → BankOut
@@ -52,6 +54,7 @@ public inductive PackOut where
   | done (res : List UInt64) (mem : ByteArray)
   | next (pc : USize) (hi mem : ByteArray) (bank : CallBank)
   | doCall (pcNext : USize)
+  | doCallTable (pcNext : USize)
   | doRet (pcNext : USize)
   | doKernel (pcNext : USize)
   | doCold (pcNext : USize)
@@ -623,8 +626,12 @@ public theorem packLoopLt_of_pc_eq {a : PackLoopCfg} {env : PackEnv} {w : ByteAr
   subst heq; exact hlt
 
 public theorem instrSafe_congr_fns {P1 P2 : Prog} (hfns : P1.fns = P2.fns)
+    (hct : P1.callTables = P2.callTables)
     {s : VM.State} {ins : Instr} (h : VM.InstrSafe P1 s ins) : VM.InstrSafe P2 s ins := by
-  cases ins <;> first | exact h | (dsimp only [VM.InstrSafe] at h ⊢; rw [← hfns]; exact h)
+  cases ins <;> first
+    | exact h
+    | (dsimp only [VM.InstrSafe] at h ⊢; rw [← hfns]; exact h)
+    | (dsimp only [VM.InstrSafe] at h ⊢; rw [← hfns, ← hct]; exact h)
 
 public theorem stepSafeAux_congr_prog {P1 P2 : Prog} {pc : USize} {hi mem : ByteArray}
     {ins : Instr} (hcr : isCallOrRet ins = false)
@@ -639,13 +646,14 @@ public theorem stepSafeAux_congr_prog {P1 P2 : Prog} {pc : USize} {hi mem : Byte
 
 public theorem stepBankAux_congr_prog {P1 P2 : Prog} {fns : Array FnInfo}
     (h1 : fns = P1.fns) (h2 : fns = P2.fns)
+    {ct : Array (Array UInt32)} (hct1 : ct = P1.callTables) (hct2 : ct = P2.callTables)
     (pc : USize) (hi mem : ByteArray) (bank : CallBank)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
     (ins : Instr)
     (hs1 : VM.InstrSafe P1 ⟨pc, hi, mem, bank.toStack, bank.retCount⟩ ins)
     (hs2 : VM.InstrSafe P2 ⟨pc, hi, mem, bank.toStack, bank.retCount⟩ ins) :
-    stepBankAux P1 fns h1 pc hi mem bank hmem hhi hbank ins hs1 =
-    stepBankAux P2 fns h2 pc hi mem bank hmem hhi hbank ins hs2 := by
+    stepBankAux P1 fns h1 ct hct1 pc hi mem bank hmem hhi hbank ins hs1 =
+    stepBankAux P2 fns h2 ct hct2 pc hi mem bank hmem hhi hbank ins hs2 := by
   unfold stepBankAux
   split
   · next hcr =>
@@ -676,17 +684,18 @@ public theorem packLoopInv_decBase {env : PackEnv} {w : ByteArray} {pcByte : USi
     {hf : pcByte.toNat + 8 ≤ w.size} {hz : w.size < packWordsLimit}
     {op : UInt8} (hOp : pb0 w hf = op) (hns : superDescOfOp? op = none) :
     ∃ ins, decodeWord w env.consts env.cold pcByte hf hz = some ins ∧
-      VM.InstrSafe ⟨#[], env.fns, #[]⟩
+      VM.InstrSafe ⟨#[], env.fns, #[], env.callTables⟩
         ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩ ins := by
   obtain ⟨P, pp, hchk, henv, hw, hp⟩ := inv
   have hm := (checkPacked_sound hchk).1
   have hs := packHaltsByte_bankSafe hm hp
   have hpcB := packHaltsByte_pcByte hm hp
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
+  have hct : env.callTables = P.callTables := henv ▸ checkMeta_callTables_eq hm
   have hdec : decodeWord w env.consts env.cold pcByte hf hz =
       some (P.code.uget (pcByte >>> 3) hs.hpc) := by
     subst henv; exact decodeBase_of_op_byte hchk hw hs.hpc hpcB hf hOp hns
-  exact ⟨P.code.uget (pcByte >>> 3) hs.hpc, hdec, instrSafe_congr_fns hfns.symm hs.hins⟩
+  exact ⟨P.code.uget (pcByte >>> 3) hs.hpc, hdec, instrSafe_congr_fns hfns.symm hct.symm hs.hins⟩
 
 public theorem packLoopInv_step_next {env : PackEnv} {w : ByteArray} {pcByte : USize}
     {hi mem : ByteArray} {bank : CallBank} {pcByte' : USize} {hi' mem' : ByteArray}
@@ -715,6 +724,8 @@ and records `pcNext = pcByte + 8` plus the opcode witness (`70` / `68` / `130` /
   | .done rs mem' => PackStepSpec P pcByte hi mem bank (.done rs mem')
   | .next pcByte' hi' mem' bank' => PackStepSpec P pcByte hi mem bank (.next pcByte' hi' mem' bank')
   | .doCall pcNext => pcNext = pcByte + 8 ∧ ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = 70
+  | .doCallTable pcNext =>
+    pcNext = pcByte + 8 ∧ ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = callTableOpcode
   | .doRet pcNext => pcNext = pcByte + 8 ∧ ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = 68
   | .doKernel pcNext =>
     pcNext = pcByte + 8 ∧ ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = stdKernelOpcode

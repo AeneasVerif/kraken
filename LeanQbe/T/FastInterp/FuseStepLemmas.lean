@@ -41,7 +41,10 @@ include ctx
 
 /-- Target fused program. -/
 public abbrev P' : Prog :=
-  emitAllFns P.fnNames ctx.builds 0 0 #[] #[]
+  emitAllFns P.fnNames ctx.builds 0 0 #[] #[] P.callTables
+
+public theorem P'_callTables : ctx.P'.callTables = P.callTables :=
+  emitAllFns_callTables P.fnNames ctx.builds 0 0 #[] #[] P.callTables
 
 public theorem builds_sz : ctx.builds.size = P.fns.size :=
   (buildAllFns_inv ctx.hbuild).1
@@ -64,10 +67,11 @@ public abbrev b {idx : Nat} (hidx : idx < P.fns.size) : FnBuild :=
   ctx.builds[idx]'(ctx.builds_sz ▸ hidx)
 
 public theorem P'_fnNames : ctx.P'.fnNames = P.fnNames :=
-  (emitAllFns_inv ctx.tot_eq ctx.tot_lt).1
+  (emitAllFns_inv (callTables := P.callTables) ctx.tot_eq ctx.tot_lt).1
 
 public theorem P'_fns_sz : ctx.P'.fns.size = P.fns.size := by
-  have h1 := (emitAllFns_inv (fnNames := P.fnNames) ctx.tot_eq ctx.tot_lt).2.1
+  have h1 := (emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables)
+    ctx.tot_eq ctx.tot_lt).2.1
   dsimp only [FuseCtx.P'] at h1 ⊢
   rw [h1, ctx.builds_sz]
 
@@ -76,32 +80,32 @@ public abbrev fn' {idx : Nat} (hidx : idx < P.fns.size) : FnInfo :=
 
 public theorem fn'_entry {idx : Nat} (hidx : idx < P.fns.size) :
     (ctx.fn' hidx).entry.toNat = prefixPreSize ctx.builds idx :=
-  ((emitAllFns_inv (fnNames := P.fnNames) ctx.tot_eq ctx.tot_lt).2.2.2
+  ((emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) ctx.tot_eq ctx.tot_lt).2.2.2
     idx (ctx.builds_sz ▸ hidx)).1
 
 public theorem fn'_codeLen {idx : Nat} (hidx : idx < P.fns.size) :
     (ctx.fn' hidx).codeLen.toNat = (ctx.b hidx).pre.size :=
-  ((emitAllFns_inv (fnNames := P.fnNames) ctx.tot_eq ctx.tot_lt).2.2.2
+  ((emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) ctx.tot_eq ctx.tot_lt).2.2.2
     idx (ctx.builds_sz ▸ hidx)).2.1
 
 public theorem fn'_arity {idx : Nat} (hidx : idx < P.fns.size) :
     (ctx.fn' hidx).arity = P.fns[idx].arity := by
-  have h := ((emitAllFns_inv (fnNames := P.fnNames) ctx.tot_eq ctx.tot_lt).2.2.2
-    idx (ctx.builds_sz ▸ hidx)).2.2.1
+  have h := ((emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables)
+    ctx.tot_eq ctx.tot_lt).2.2.2 idx (ctx.builds_sz ▸ hidx)).2.2.1
   have hb := ctx.build_fn_eq hidx
   exact h.trans (congrArg FnInfo.arity hb)
 
 public theorem fn'_retCount {idx : Nat} (hidx : idx < P.fns.size) :
     (ctx.fn' hidx).retCount = P.fns[idx].retCount := by
-  have h := ((emitAllFns_inv (fnNames := P.fnNames) ctx.tot_eq ctx.tot_lt).2.2.2
-    idx (ctx.builds_sz ▸ hidx)).2.2.2.1
+  have h := ((emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables)
+    ctx.tot_eq ctx.tot_lt).2.2.2 idx (ctx.builds_sz ▸ hidx)).2.2.2.1
   have hb := ctx.build_fn_eq hidx
   exact h.trans (congrArg FnInfo.retCount hb)
 
 public theorem fn'_numSlots {idx : Nat} (hidx : idx < P.fns.size) :
     (ctx.fn' hidx).numSlots = P.fns[idx].numSlots := by
-  have h := ((emitAllFns_inv (fnNames := P.fnNames) ctx.tot_eq ctx.tot_lt).2.2.2
-    idx (ctx.builds_sz ▸ hidx)).2.2.2.2.1
+  have h := ((emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables)
+    ctx.tot_eq ctx.tot_lt).2.2.2 idx (ctx.builds_sz ▸ hidx)).2.2.2.2.1
   have hb := ctx.build_fn_eq hidx
   exact h.trans (congrArg FnInfo.numSlots hb)
 
@@ -110,8 +114,8 @@ public theorem code'_get {idx : Nat} (hidx : idx < P.fns.size) {j : Nat}
     ctx.P'.code[(ctx.fn' hidx).entry.toNat + j]? =
       some (remapInstr (ctx.b hidx).pcMap P.fns[idx].entry.toNat
         (ctx.fn' hidx).entry.toNat ((ctx.b hidx).pre[j]'hj)) := by
-  have hinv := ((emitAllFns_inv (fnNames := P.fnNames) ctx.tot_eq ctx.tot_lt).2.2.2
-    idx (ctx.builds_sz ▸ hidx)).2.2.2.2.2 j hj
+  have hinv := ((emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables)
+    ctx.tot_eq ctx.tot_lt).2.2.2 idx (ctx.builds_sz ▸ hidx)).2.2.2.2.2 j hj
   rw [ctx.build_fn_eq hidx] at hinv
   rw [ctx.fn'_entry hidx]
   exact hinv
@@ -501,6 +505,10 @@ private theorem step_succ_of_not_term {P : Prog} (ctx : FuseCtx P) {idx : Nat}
     | some callee =>
       argBase.toNat + callee.arity.toNat ≤ caller.numSlots.toNat &&
       retBase.toNat + callee.retCount.toNat ≤ caller.numSlots.toNat
+  | .callTable _ idxSlot argBase retBase arity retCount =>
+    idxSlot.toNat < caller.numSlots.toNat &&
+    argBase.toNat + arity.toNat ≤ caller.numSlots.toNat &&
+    retBase.toNat + retCount.toNat ≤ caller.numSlots.toNat
   | .ret resBase => resBase.toNat + caller.retCount.toNat ≤ caller.numSlots.toNat
 
 @[expose] public def descrUse (fns : Array FnInfo) (caller : FnInfo)
@@ -518,6 +526,8 @@ private theorem step_succ_of_not_term {P : Prog} (ctx : FuseCtx P) {idx : Nat}
     match fns[fnIdx.toNat]? with
     | none => false
     | some callee => rangeAll argBase.toNat callee.arity.toNat p
+  | .callTable _ idxSlot argBase _ arity _ =>
+    p idxSlot.toNat && rangeAll argBase.toNat arity.toNat p
   | .ret resBase => rangeAll resBase.toNat caller.retCount.toNat p
 
 @[expose] public def descrDef (fns : Array FnInfo) (d : Descr) (v : Nat) : Bool :=
@@ -530,6 +540,7 @@ private theorem step_succ_of_not_term {P : Prog} (ctx : FuseCtx P) {idx : Nat}
     match fns[fnIdx.toNat]? with
     | none => false
     | some callee => inRange retBase.toNat callee.retCount.toNat v
+  | .callTable _ _ _ retBase _ retCount => inRange retBase.toNat retCount.toNat v
   | .st .. | .stx .. | .std .. | .br .. | .brc .. | .brcI .. | .brv .. | .ret _ | .trap => false
 
 @[expose] public def descrRemap (pm : Array Nat) (e ne : Nat) : Descr → Descr
@@ -553,6 +564,8 @@ public theorem ins_wf_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr}
   cases ins with
   | call fnIdx argBase retBase =>
     dsimp only [Instr.wf, Instr.sem, descrWf] at h ⊢ <;> exact h
+  | callTable tblIdx idxSlot argBase retBase arity retCount =>
+    dsimp only [Instr.wf, Instr.sem, descrWf] at h ⊢ <;> exact h
   | _ =>
     dsimp only [Instr.wf, Instr.sem, descrWf] at h ⊢ <;> simp_all [Bool.and_eq_true]
 
@@ -560,6 +573,8 @@ public theorem ins_use_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr
     (h : forEachUse fns caller ins p = true) : descrUse fns caller ins.sem p = true := by
   cases ins with
   | call fnIdx argBase retBase =>
+    dsimp only [forEachUse, Instr.sem, descrUse] at h ⊢ <;> exact h
+  | callTable tblIdx idxSlot argBase retBase arity retCount =>
     dsimp only [forEachUse, Instr.sem, descrUse] at h ⊢ <;> exact h
   | _ =>
     dsimp only [forEachUse, Instr.sem, descrUse] at h ⊢ <;> exact h
@@ -662,7 +677,7 @@ private def isMemDescr : Descr → Bool
 
 private def isCtrlDescr : Descr → Bool
   | .br .. | .brc .. | .brcI .. | .brv .. | .incbr ..
-  | .call .. | .ret .. | .trap => true
+  | .call .. | .callTable .. | .ret .. | .trap => true
   | _ => false
 
 private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
@@ -1226,6 +1241,79 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           exact hnot h
         have hlive_k := hlive1 v hv hlive_k1 hnd
         exact hfa.agree v hv hlive_k
+  | callTable tblIdx idxSlot argBase retBase arity retCount =>
+    rw [hsem] at hdwf hduse
+    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    simp only [descrUse, Bool.and_eq_true] at hduse
+    have hidx_eq := frameAgree_get hfa hdwf.1.1 hduse.1
+    simp only [descrRemap, AVM.dstep, ctx.P'_callTables, hidx_eq]
+    by_cases hv32 : (AVM.frameGet s'.frame idxSlot).toNat < 2 ^ 32
+    · simp only [hv32, ↓reduceIte]
+      cases htbl : P.callTables[tblIdx.toNat]? with
+      | none => right; left; exact ⟨rfl, rfl⟩
+      | some tbl =>
+        dsimp only
+        cases hfi : tbl[(AVM.frameGet s'.frame idxSlot).toNat]? with
+        | none => right; left; exact ⟨rfl, rfl⟩
+        | some fnIdx =>
+          dsimp only
+          cases hfn : P.fns[fnIdx.toNat]? with
+          | none =>
+            have hfn' : ctx.P'.fns[fnIdx.toNat]? = none :=
+              Array.getElem?_eq_none (by
+                rw [ctx.P'_fns_sz]
+                exact Nat.le_of_not_lt fun h => by
+                  rw [Array.getElem?_eq_getElem h] at hfn; cases hfn)
+            rw [hfn']; right; left; exact ⟨rfl, rfl⟩
+          | some callee =>
+            dsimp only
+            have hcidx : fnIdx.toNat < P.fns.size := by
+              rcases Nat.lt_or_ge fnIdx.toNat P.fns.size with hlt | hge
+              · exact hlt
+              · rw [Array.getElem?_eq_none hge] at hfn; cases hfn
+            have hce : callee = P.fns[fnIdx.toNat] := by
+              rw [Array.getElem?_eq_getElem hcidx] at hfn; exact (Option.some.inj hfn).symm
+            subst hce
+            have hfn' : ctx.P'.fns[fnIdx.toNat]? = some (ctx.fn' hcidx) :=
+              Array.getElem?_eq_getElem (ctx.P'_fns_sz ▸ hcidx)
+            rw [hfn']; dsimp only
+            rw [ctx.fn'_arity hcidx, ctx.fn'_retCount hcidx]
+            by_cases hsig : (P.fns[fnIdx.toNat].arity == arity &&
+                P.fns[fnIdx.toNat].retCount == retCount) = true
+            · simp only [hsig, ↓reduceIte]
+              simp only [Bool.and_eq_true, beq_iff_eq] at hsig
+              have hargs : AVM.readSlice s.frame argBase.toNat P.fns[fnIdx.toNat].arity.toNat =
+                  AVM.readSlice s'.frame argBase.toNat P.fns[fnIdx.toNat].arity.toNat := by
+                rw [hsig.1]
+                exact frameAgree_readSlice hfa argBase.toNat arity.toNat hdwf.1.2 hduse.2
+              have hsc_c := (ctx.build_ok hcidx).scan_ok
+              rw [ctx.build_fn_eq hcidx] at hsc_c
+              obtain ⟨hsl0, _, _, _, hb0, hpm0, _, _, _⟩ := verifyScan_spec hsc_c
+              obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
+              obtain ⟨_, hrow1, hlive1⟩ := ctx.liveSucc_at hidx hk hmem_s
+              obtain ⟨hb1, hpm1⟩ := hfall hk1
+              right; right
+              refine ⟨_, _, rfl, rfl,
+                fnIdx.toNat, hcidx, 0, hsl0, hb0, rfl, by dsimp only; rw [hpm0]; omega, rfl,
+                rfl, hmem, ?_, ?_⟩
+              · refine ⟨initFrame_length _ _, by rw [initFrame_length, ctx.fn'_numSlots hcidx],
+                  ctx.liveRow_sz hcidx hsl0, ?_⟩
+                intro v _ _
+                rw [hargs, ctx.fn'_numSlots hcidx]
+              · refine StackRel_L.cons hidx hk1 hb1 (by dsimp only; omega)
+                  (by dsimp only; rw [hpm1]; omega) hs_rc hs'_rc rfl
+                  (by dsimp only; rw [hsig.2]; exact hdwf.2) hfa.f_len hfa.f'_len ?_ (hs_rc ▸ hstk)
+                intro v hv hlive_k1 hnot
+                dsimp only at hnot
+                have hnd : isDefSlot P.fns ((ctx.b hidx).slice[k]'hk) v = false := by
+                  rw [hdef_eq, hsem]
+                  simp only [descrDef, inRange]
+                  rw [Bool.eq_false_iff]; intro h
+                  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+                  exact hnot ⟨h.1, by rw [hsig.2]; exact h.2⟩
+                exact hfa.agree v hv (hlive1 v hv hlive_k1 hnd)
+            · simp only [hsig]; right; left; exact ⟨rfl, rfl⟩
+    · right; left; simp [hv32]
   | ret resBase =>
     rw [hsem] at hdwf hduse
     dsimp only [descrWf] at hdwf; rw [decide_eq_true_eq] at hdwf

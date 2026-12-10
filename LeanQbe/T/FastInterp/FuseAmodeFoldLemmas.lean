@@ -255,7 +255,8 @@ private theorem descr_nonBarrier_frame_pres {P : Prog} {s s₁ : AVM.State} {ins
       AVM.frameGet s₁.frame u = AVM.frameGet s.frame u := by
   simp only [ins_def_descr]
   have hnotCtrl : match ins.sem with
-      | .br .. | .brc .. | .brcI .. | .brv .. | .incbr .. | .call .. | .ret _ | .trap => False
+      | .br .. | .brc .. | .brcI .. | .brv .. | .incbr ..
+      | .call .. | .callTable .. | .ret _ | .trap => False
       | _ => True := by
     cases ins <;> first | exact Bool.noConfusion hnb | trivial
   generalize hsem : ins.sem = d at hd hnotCtrl ⊢
@@ -1062,13 +1063,17 @@ private theorem optStepReach_dstep {P' : Prog} {s : AVM.State} {ins' : Instr}
 private theorem checkFoldInstrAt_dstep {P P' : Prog} {ns : Nat}
     {env : Array (Option AddrExpr)} {tenv : Array (Option TruncExpr)}
     {cenv : Array (Option Cmp8Expr)} {s : AVM.State} {ins ins' : Instr}
-    (hfns_eq : P'.fns = P.fns)
+    (hfns_eq : P'.fns = P.fns) (hct_eq : P'.callTables = P.callTables)
     (hev : EnvValid ns env s.frame) (htev : TruncEnvValid ns tenv s.frame)
     (hcev : Cmp8EnvValid ns cenv s.frame)
     (hchk : checkFoldInstrAt env tenv cenv ins ins' = true) :
     AVM.dstep P' ins'.sem s = AVM.dstep P ins.sem s := by
   have heq_p : AVM.dstep P' ins.sem s = AVM.dstep P ins.sem s := by
-    cases ins.sem <;> first | rfl | (dsimp only [AVM.dstep]; rw [hfns_eq])
+    cases hd : ins.sem with
+    | br oc _ => cases oc <;> rfl
+    | call _ _ _ => dsimp only [AVM.dstep]; rw [hfns_eq]
+    | callTable _ _ _ _ _ _ => dsimp only [AVM.dstep]; rw [hct_eq, hfns_eq]
+    | _ => rfl
   rw [← heq_p]
   unfold checkFoldInstrAt at hchk
   apply optStepReach_dstep (foldInstrWithEnv env) _
@@ -1598,7 +1603,7 @@ private theorem checkFoldProg_step {P P' : Prog}
         FoldStackOk P s₁.retCount s₁.stk := by
   unfold checkFoldProg at hfold
   simp only [Bool.and_eq_true, beq_iff_eq] at hfold
-  obtain ⟨⟨⟨hfns_eq, _⟩, hcsz_eq⟩, hall⟩ := hfold
+  obtain ⟨⟨⟨⟨hfns_eq, _⟩, hct_eq⟩, hcsz_eq⟩, hall⟩ := hfold
   have hchkSlice := (allBelow_iff P.fns.size _).mp hall idx hidx
   rw [Array.getElem?_eq_getElem hidx] at hchkSlice
   dsimp only [checkFoldSlice] at hchkSlice
@@ -1626,7 +1631,7 @@ private theorem checkFoldProg_step {P P' : Prog}
   have hstep_eq : AVM.step P' s = AVM.step P s := by
     unfold AVM.step
     rw [hpc, hcode', hcode]
-    exact checkFoldInstrAt_dstep hfns_eq hev htev hcev hk_ok
+    exact checkFoldInstrAt_dstep hfns_eq hct_eq hev htev hcev hk_ok
   refine ⟨hstep_eq, fun s₁ hs₁ => ?_⟩
   unfold AVM.step at hs₁
   rw [hpc, hcode] at hs₁
@@ -1865,6 +1870,64 @@ private theorem checkFoldProg_step {P P' : Prog}
             (hnext_empty (k + 1) hk1 (Or.inr (Or.inr rfl)))
             (hnext_tempty (k + 1) hk1 (Or.inr (Or.inr rfl)))
             (hnext_cempty (k + 1) hk1 (Or.inr (Or.inr rfl))) hstk
+    case callTable tblIdx idxSlot ab rb arity retCount =>
+      dsimp only [Instr.sem, AVM.dstep] at hs₁
+      split at hs₁
+      · cases htbl : P.callTables[tblIdx.toNat]? with
+        | none => rw [htbl] at hs₁; cases hs₁
+        | some tbl =>
+          rw [htbl] at hs₁; dsimp only at hs₁
+          cases hfnI : tbl[(AVM.frameGet s.frame idxSlot).toNat]? with
+          | none => rw [hfnI] at hs₁; cases hs₁
+          | some fnIdx =>
+            rw [hfnI] at hs₁; dsimp only at hs₁
+            cases hcf : P.fns[fnIdx.toNat]? with
+            | none => rw [hcf] at hs₁; cases hs₁
+            | some callee =>
+              rw [hcf] at hs₁; dsimp only at hs₁
+              split at hs₁
+              · cases hs₁
+                have hcIdx : fnIdx.toNat < P.fns.size := (Array.getElem?_eq_some_iff.mp hcf).1
+                have hcal_eq : P.fns[fnIdx.toNat]'hcIdx = callee :=
+                  (Array.getElem?_eq_some_iff.mp hcf).2
+                have ⟨hcPos, _, hcAr, _⟩ := prog_fn_wf hwf hcIdx
+                have hk1 := hft_lt rfl
+                have hs0 := computeAmodeEnvs_spec P.fns P.fns[fnIdx.toNat]
+                  (extractSlice P.code P.fns[fnIdx.toNat])
+                have hts0 := computeTruncEnvs_spec P.fns P.fns[fnIdx.toNat]
+                  (extractSlice P.code P.fns[fnIdx.toNat])
+                have hcs0 := computeCmp8Envs_spec P.fns P.fns[fnIdx.toNat]
+                  (extractSlice P.code P.fns[fnIdx.toNat])
+                have henv0 : (computeAmodeEnvs P.fns P.fns[fnIdx.toNat]
+                    (extractSlice P.code P.fns[fnIdx.toNat])).getD 0 #[] =
+                    Array.replicate P.fns[fnIdx.toNat].numSlots.toNat none :=
+                  (hs0.2 0 (by rw [extractSlice_size]; exact hcPos)).1 (Or.inl rfl)
+                have htenv0 : (computeTruncEnvs P.fns P.fns[fnIdx.toNat]
+                    (extractSlice P.code P.fns[fnIdx.toNat])).getD 0 #[] =
+                    Array.replicate P.fns[fnIdx.toNat].numSlots.toNat none :=
+                  (hts0.2 0 (by rw [extractSlice_size]; exact hcPos)).1 (Or.inl rfl)
+                have hcenv0 : (computeCmp8Envs P.fns P.fns[fnIdx.toNat]
+                    (extractSlice P.code P.fns[fnIdx.toNat])).getD 0 #[] =
+                    Array.replicate P.fns[fnIdx.toNat].numSlots.toNat none :=
+                  (hcs0.2 0 (by rw [extractSlice_size]; exact hcPos)).1 (Or.inl rfl)
+                have hinitLen : (AVM.initFrame callee.numSlots.toNat
+                    (AVM.readSlice s.frame ab.toNat callee.arity.toNat)).length =
+                    callee.numSlots.toNat := by
+                  unfold AVM.initFrame
+                  rw [List.length_append, List.length_take, readSlice_length, List.length_replicate]
+                  have : callee.arity.toNat ≤ callee.numSlots.toNat := hcal_eq ▸ hcAr
+                  omega
+                refine ⟨fnIdx.toNat, hcIdx, 0, hcPos, by dsimp only; rw [hcal_eq]; omega,
+                  by dsimp only; rw [hcal_eq], ?_, ?_, ?_, ?_⟩
+                · rw [henv0]; exact envValid_empty (hcal_eq ▸ hinitLen)
+                · rw [htenv0]; exact truncEnvValid_empty (hcal_eq ▸ hinitLen)
+                · rw [hcenv0]; exact cmp8EnvValid_empty (hcal_eq ▸ hinitLen)
+                · exact .cons idx hidx (k + 1) hk1 (by dsimp only; rw [hpc]; omega) hrc hev.2.1
+                    (hnext_empty (k + 1) hk1 (Or.inr (Or.inr rfl)))
+                    (hnext_tempty (k + 1) hk1 (Or.inr (Or.inr rfl)))
+                    (hnext_cempty (k + 1) hk1 (Or.inr (Or.inr rfl))) hstk
+              · cases hs₁
+      · cases hs₁
     case ret resBase =>
       dsimp only [Instr.sem, AVM.dstep] at hs₁
       generalize hstk_eq : s.stk = stk0 at hs₁ hstk

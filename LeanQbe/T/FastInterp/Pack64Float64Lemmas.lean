@@ -150,6 +150,16 @@ private theorem avm_dstep_empty_mem_pres {P : Prog} {d : Descr} {a a1 : AVM.Stat
   | call _ _ _ =>
     dsimp only [AVM.dstep] at hd; split at hd; · cases hd
     · injection hd with hEq; rw [← hEq]; exact hempty
+  | callTable _ _ _ _ _ _ =>
+    dsimp only [AVM.dstep] at hd
+    split at hd
+    · split at hd; · cases hd
+      split at hd; · cases hd
+      split at hd; · cases hd
+      split at hd
+      · injection hd with hEq; rw [← hEq]; exact hempty
+      · cases hd
+    · cases hd
   | ret _ =>
     dsimp only [AVM.dstep] at hd
     cases hst : a.stk with
@@ -683,6 +693,10 @@ private theorem vm_pure_prefix_step {P : Prog} {baseStk : List VM.SavedFrame}
       | call fnIdx argBase retBase =>
         dsimp only [VM.stepSafeAux]
         rw [VM.execCall_nil_toStepOut, VM.execCall_nil_toStepOut]
+        exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+      | callTable tblIdx idxSlot argBase retBase arity retCount =>
+        dsimp only [VM.stepSafeAux]
+        rw [VM.execCallTable_nil_toStepOut, VM.execCallTable_nil_toStepOut]
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩
       | ret resBase =>
         dsimp only [VM.stepSafeAux, VM.execRet]

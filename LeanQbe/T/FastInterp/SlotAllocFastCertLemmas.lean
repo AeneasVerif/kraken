@@ -257,6 +257,17 @@ private theorem nextOutVCFast_spec (fns : Array FnInfo) (ns : Nat)
         have hsz : (clearOptRange retB.toNat callee.retCount.toNat vc).size = ns := by
           rw [clearOptRange_size, hs]
         exact ⟨Or.inr hsz, by rw [padOpt_of_size ns _ hsz, padOpt_of_size ns vc hs]⟩
+  · next _ _ _ retB _ retCount =>
+    by_cases he : vc.isEmpty = true
+    · rw [ite_eq_left he]
+      refine ⟨Or.inl he, ?_⟩
+      have hc := padOpt_clearOptRange retB.toNat retCount.toNat ns vc (Or.inl he)
+      rw [ite_eq_left he] at hc; exact hc
+    · have hs : vc.size = ns := h.resolve_left (by simp [he])
+      rw [ite_eq_right he]
+      have hsz : (clearOptRange retB.toNat retCount.toNat vc).size = ns := by
+        rw [clearOptRange_size, hs]
+      exact ⟨Or.inr hsz, by rw [padOpt_of_size ns _ hsz, padOpt_of_size ns vc hs]⟩
   · cases instrDef1? ins with
     | some sd1 =>
       cases instrDef0? ins with
@@ -425,6 +436,34 @@ private theorem nextOutPhysFast_spec (fns : Array FnInfo) (ns' : Nat)
             simp only [array_empty_any_isSome_false pc hec, Bool.not_false, ↓reduceIte]
             exact hc
           · rw [ite_eq_right hec] at hc; exact hc
+  · next _ _ _ retB _ retCount =>
+    by_cases hboth : pc.isEmpty = true ∧ pe.isEmpty = true
+    · rw [ite_eq_left (by simp [hboth.1, hboth.2])]
+      refine ⟨hpc, hpe, ?_⟩
+      have hc := padOpt_clearOptRange retB.toNat retCount.toNat ns' pc (Or.inl hboth.1)
+      rw [ite_eq_left hboth.1] at hc
+      have hpk : peKillRange retB.toNat retCount.toNat pe = pe := by
+        unfold peKillRange; simp [array_empty_any_isSome_false pe hboth.2]
+      have hp := padOpt_peKillRange retB.toNat retCount.toNat ns' pe (Or.inl hboth.2)
+      rw [hpk] at hp
+      exact Prod.ext hc hp
+    · have hne : (pc.isEmpty && pe.isEmpty) = false := by
+        cases h1 : pc.isEmpty <;> cases h2 : pe.isEmpty <;> simp_all
+      rw [ite_eq_right (by simp [hne])]
+      have hc := padOpt_clearOptRange retB.toNat retCount.toNat ns' pc hpc
+      have hp := padOpt_peKillRange retB.toNat retCount.toNat ns' pe hpe
+      refine ⟨?_, ?_, Prod.ext ?_ hp⟩
+      · by_cases hec : pc.isEmpty = true
+        · unfold clearOptRange; simp [array_empty_any_isSome_false pc hec, hec]
+        · right; rw [clearOptRange_size]; exact hpc.resolve_left (by simp [hec])
+      · rw [show (peKillRange _ _ pe).isEmpty = pe.isEmpty from by
+            simp [Array.isEmpty, peKillRange_size],
+          peKillRange_size]; exact hpe
+      · by_cases hec : pc.isEmpty = true
+        · rw [ite_eq_left hec] at hc; unfold clearOptRange
+          simp only [array_empty_any_isSome_false pc hec, Bool.not_false, ↓reduceIte]
+          exact hc
+        · rw [ite_eq_right hec] at hc; exact hc
   · dsimp only
     cases instrDef1? ins' with
     | some d1 =>

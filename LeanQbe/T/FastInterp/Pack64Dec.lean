@@ -264,6 +264,8 @@ dec! op    118 (Instr.ashrI s1 s2 b3 b4 0xffffffffffffffff)
 dec! op    119 (Instr.negM s1 s2 0xffffffffffffffff)
 dec! op    120 (Instr.shlM s1 s2 s3 32 0xffffffff)
 dec! op    121 (Instr.lshr s1 s2 s3 32)
+dec! op    131
+  (Instr.callTable (imm &&& 0xffff) s1 s2 s3 ((imm >>> 16) &&& 0xff).toUInt16 (imm >>> 24).toUInt16)
 dec! op    136 (Instr.select s1 s2 s3 s4)
 dec! op    137 (Instr.ld8x s1 s2 s3 imm.toUInt64 0xffffffffffffffff)
 dec! op    138 (Instr.st8x s1 s2 s3 imm.toUInt64)

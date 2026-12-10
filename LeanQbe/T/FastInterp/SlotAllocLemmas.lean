@@ -172,6 +172,166 @@ private theorem step_kept_call {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
           have hrbT := (inRange_iff retB.toNat callee.retCount.toNat _).mpr hb
           rw [hall.1.2, hrbT] at hall; cases hall.2
 
+private theorem step_kept_callTable {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
+    {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat}
+    {tblIdx : UInt32} {idxSlot idx' argBase retBase argB retB d0 d1 resB : Slot}
+    {arity retCount : UInt16}
+    {dfPre : Array Bool} {pcA : Array (Option UInt64)} {peA : Array (Option Slot)}
+    (hk1 : k + 1 < (ctx.slice hidx).size)
+    (hpm1 : (ctx.b hidx).pcMap.getD (k + 1) 0 = j + 1)
+    (hidx'_eq : idx' = ((ctx.cmap hidx).getD k #[]).getD idxSlot.toNat 0)
+    (hs_pc : s.pc = P.fns[idx].entry.toNat + k)
+    (hs'_pc : s'A.pc = (ctx.fn' hidx).entry.toNat + j)
+    (hs_rc : s.retCount = P.fns[idx].retCount.toNat)
+    (hs'_rc : s'A.retCount = P.fns[idx].retCount.toNat) (hmem : s.mem = s'A.mem)
+    (hfr : CertFrameRel P.fns[idx].numSlots.toNat (ctx.fn' hidx).numSlots.toNat
+      ((ctx.liveIn hidx).getD k #[]) ((ctx.cmap hidx).getD k #[])
+      ((certAt ctx hidx).vConst.getD k #[]) dfPre pcA peA s.frame s'A.frame)
+    (hstk : StackRel_S ctx s.retCount s.stk s'A.stk)
+    (hdwf : saDescrSlotWf P.fns P.fns[idx]
+      (.callTable tblIdx idxSlot argBase retBase arity retCount) = true)
+    (hdwf' : saDescrSlotWf P.fns { P.fns[idx] with numSlots := (ctx.b hidx).newNumSlots }
+      (.callTable tblIdx idx' argB retB arity retCount) = true)
+    (huse : saDescrForEachUse P.fns P.fns[idx]
+      (fun u => ((ctx.liveIn hidx).getD k #[]).getD u false)
+      (.callTable tblIdx idxSlot argBase retBase arity retCount) = true)
+    (hmat : saDescrForEachUse P.fns P.fns[idx] (fun u => !(dfPre.getD u false))
+      (.callTable tblIdx idxSlot argBase retBase arity retCount) = true)
+    (hextra : saDescrExtra P.fns P.fns[idx] ((ctx.cmap hidx).getD k #[]) d0 d1 argB resB
+      (.callTable tblIdx idxSlot argBase retBase arity retCount) = true)
+    (hsucc : checkCertSuccEdge P.fns P.fns[idx].numSlots.toNat (ctx.fn' hidx).numSlots.toNat
+      (ctx.liveIn hidx) (ctx.cmap hidx) (certAt ctx hidx)
+      (.callTable tblIdx idxSlot argBase retBase arity retCount)
+      ((ctx.cmap hidx).getD k #[]) dfPre
+      (nextOutVC P.fns ((certAt ctx hidx).vConst.getD k #[])
+        (.callTable tblIdx idxSlot argBase retBase arity retCount))
+      (nextOutPhys P.fns pcA peA (.callTable tblIdx idx' argB retB arity retCount)).1
+      (nextOutPhys P.fns pcA peA (.callTable tblIdx idx' argB retB arity retCount)).2
+      false false d0 d1 retB (k + 1) = true)
+    (hlback : ∀ v, v < P.fns[idx].numSlots.toNat →
+      ((ctx.liveIn hidx).getD (k + 1) #[]).getD v false = true →
+      saDescrIsDefSlot P.fns v (.callTable tblIdx idxSlot argBase retBase arity retCount) = false →
+      ((ctx.liveIn hidx).getD k #[]).getD v false = true) :
+    AVM.dstep P (.callTable tblIdx idxSlot argBase retBase arity retCount) s = .trap ∨
+    ∃ s₁ s₁',
+      AVM.dstep P (.callTable tblIdx idxSlot argBase retBase arity retCount) s = .next s₁ ∧
+      AVM.dstep ctx.P' (.callTable tblIdx idx' argB retB arity retCount) s'A = .next s₁' ∧
+      StateRel_S ctx s₁ s₁' := by
+  have hns'_eq : (ctx.fn' hidx).numSlots.toNat = (ctx.b hidx).newNumSlots.toNat :=
+    congrArg UInt16.toNat (ctx.fn'_info hidx).2.2.2.2.1
+  simp only [saDescrSlotWf, saDescrForEachUse, saDescrExtra, Bool.and_eq_true,
+    decide_eq_true_eq] at hdwf hdwf' huse hmat hextra
+  have hvidx_eq : AVM.frameGet s.frame idxSlot = AVM.frameGet s'A.frame idx' := by
+    rw [hidx'_eq]
+    exact certFrameRel_get hfr hdwf.1.1 huse.1 (by simpa using hmat.1)
+  dsimp only [AVM.dstep]
+  rw [ctx.P'_callTables, ← hvidx_eq]
+  by_cases hv32 : (AVM.frameGet s.frame idxSlot).toNat < 2 ^ 32
+  · simp only [hv32, ↓reduceIte]
+    cases htbl : P.callTables[tblIdx.toNat]? with
+    | none => exact Or.inl rfl
+    | some tbl =>
+      dsimp only
+      cases hfi : tbl[(AVM.frameGet s.frame idxSlot).toNat]? with
+      | none => exact Or.inl rfl
+      | some fnIdx =>
+        dsimp only
+        cases hgetC : P.fns[fnIdx.toNat]? with
+        | none => exact Or.inl rfl
+        | some callee =>
+          dsimp only
+          have hcal_lt : fnIdx.toNat < P.fns.size := by
+            rcases Nat.lt_or_ge fnIdx.toNat P.fns.size with h | h
+            · exact h
+            · rw [Array.getElem?_eq_none h] at hgetC; cases hgetC
+          have hcal_eq : P.fns[fnIdx.toNat]'hcal_lt = callee := by
+            rw [Array.getElem?_eq_getElem hcal_lt] at hgetC; exact Option.some.inj hgetC
+          have hgetC' : ctx.P'.fns[fnIdx.toNat]? = some (ctx.fn' hcal_lt) :=
+            Array.getElem?_eq_getElem (ctx.P'_fns_sz ▸ hcal_lt)
+          have har_eq : (ctx.fn' hcal_lt).arity = callee.arity :=
+            hcal_eq ▸ (ctx.fn'_info hcal_lt).2.2.1
+          have hrc_eq : (ctx.fn' hcal_lt).retCount = callee.retCount :=
+            hcal_eq ▸ (ctx.fn'_info hcal_lt).2.2.2.1
+          rw [hgetC']; dsimp only; rw [har_eq, hrc_eq]
+          by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+          · simp only [hsig, ↓reduceIte]
+            simp only [Bool.and_eq_true, beq_iff_eq] at hsig
+            have hargs_eq : AVM.readSlice s.frame argBase.toNat callee.arity.toNat =
+                AVM.readSlice s'A.frame argB.toNat callee.arity.toNat := by
+              rw [hsig.1]
+              exact certFrameRel_readSlice hfr argBase.toNat argB.toNat arity.toNat hdwf.1.2
+                huse.2 hmat.2 (checkSliceMap_spec hextra)
+            have ⟨_, _, hclt⟩ := ctx.cmap_ok_at hidx hk1
+            unfold checkCertSuccEdge at hsucc; rw [Bool.and_eq_true] at hsucc
+            rcases hsucc with ⟨hreach_k1, hrest_k1⟩; dsimp only at hrest_k1
+            simp only [Bool.and_eq_true, Bool.false_eq_true, ↓reduceIte] at hrest_k1
+            rcases hrest_k1 with ⟨⟨⟨hvc_k1, hpc_k1⟩, hpe_k1⟩, hmap_k1⟩
+            have ⟨hvs_k1, hds_k1, hps_k1, hpes_k1, hdf_k1, hpe_lt_k1, _⟩ :=
+              cert_row_wf ctx hidx hk1 hreach_k1
+            have hcal_init := certRel_at_entry ctx hcal_lt
+              (AVM.readSlice s.frame argBase.toNat callee.arity.toNat)
+            rw [← hargs_eq]
+            refine Or.inr ⟨_, _, rfl, rfl, fnIdx.toNat, hcal_lt, 0, hcal_init.1,
+              by dsimp; rw [hcal_eq], by dsimp; rw [hcal_init.2.1, Nat.add_zero],
+              by dsimp; rw [hcal_eq], by dsimp; rw [hcal_eq], hmem, hcal_init.2.2.1, ?_, ?_⟩
+            · rw [← hcal_eq]; rw [← hcal_eq] at hcal_init; exact hcal_init.2.2.2
+            · refine StackRel_S.cons hidx hk1 (by dsimp; omega) (by dsimp; rw [hpm1]; omega)
+                hs_rc hs'_rc (by dsimp; rw [hsig.2]; exact hdwf.2)
+                (by dsimp; rw [hns'_eq, hsig.2]; exact hdwf'.2) hfr.f_len hfr.f'_len
+                hreach_k1 hvs_k1 hds_k1 hps_k1 hpes_k1 hdf_k1 ?_ ?_ ?_ ?_ (hs_rc ▸ hstk)
+              · intro v c hv hvc
+                have h := (allBelow_iff _ _).mp hvc_k1 v hv
+                simp only [hvc, beq_iff_eq] at h
+                have hc' : (nextOutVC P.fns ((certAt ctx hidx).vConst.getD k #[])
+                    (.callTable tblIdx idxSlot argBase retBase arity retCount)).getD v none =
+                    some c := h
+                simp only [nextOutVC] at hc'
+                have ⟨hout, h0⟩ := clearOptRange_get retBase.toNat retCount.toNat _
+                  (hfr.vc_sz ▸ hv) hc'
+                dsimp only; rw [hsig.2]; exact ⟨hout, hfr.vc_ok v hv c h0⟩
+              · intro p c hp hpc
+                have h := (allBelow_iff _ _).mp hpc_k1 p hp
+                simp only [hpc, beq_iff_eq] at h
+                have hc' : (nextOutPhys P.fns pcA peA
+                    (.callTable tblIdx idx' argB retB arity retCount)).1.getD p none = some c := h
+                simp only [nextOutPhys] at hc'
+                have ⟨hout, h0⟩ := clearOptRange_get retB.toNat retCount.toNat pcA
+                  (hfr.pc_sz ▸ hp) hc'
+                dsimp only; rw [hsig.2]; exact ⟨hout, hfr.pc_ok p hp c h0⟩
+              · intro p q hp hpe
+                have h := (allBelow_iff _ _).mp hpe_k1 p hp
+                simp only [hpe, beq_iff_eq] at h
+                have he' : (nextOutPhys P.fns pcA peA
+                    (.callTable tblIdx idx' argB retB arity retCount)).2.getD p none = some q := h
+                simp only [nextOutPhys] at he'
+                have ⟨hpout, hqout, h0⟩ := peKillRange_get retB.toNat retCount.toNat peA
+                  (hfr.pe_sz ▸ hp) he'
+                dsimp only; rw [hsig.2]
+                exact ⟨hpe_lt_k1 p hp q hpe, hpout, hqout, hfr.pe_ok p hp q h0⟩
+              · intro v hv hl1 hnd1
+                have hall := (allBelow_iff _ _).mp hmap_k1 v hv
+                simp only [instrDef0?, instrDef1?, hl1, hnd1, Bool.not_true, Bool.false_or,
+                  Bool.false_eq_true, ↓reduceIte] at hall
+                refine ⟨hclt v hv hl1, ?_⟩; dsimp only; rw [hsig.2]
+                by_cases hin : retBase.toNat ≤ v ∧ v < retBase.toNat + retCount.toNat
+                · have hinB : inRange retBase.toNat retCount.toNat v = true :=
+                    (inRange_iff _ _ _).mpr hin
+                  simp only [hinB, ↓reduceIte, beq_iff_eq] at hall
+                  simp only [hin]; exact hall
+                · have hinF : inRange retBase.toNat retCount.toNat v = false :=
+                    Bool.eq_false_iff.mpr (fun hb => hin ((inRange_iff _ _ _).mp hb))
+                  simp only [hinF, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq,
+                    Bool.not_eq_true'] at hall
+                  simp only [hin, ↓reduceIte]; rw [hall.1.2]
+                  refine ⟨?_, (hfr.agree v hv
+                    (hlback v hv hl1 (by simp [saDescrIsDefSlot, hinF])) hall.1.1).2⟩
+                  simp only [Bool.not_eq_true', decide_eq_false_iff_not]
+                  intro hb
+                  have hrbT := (inRange_iff retB.toNat retCount.toNat _).mpr hb
+                  rw [hall.1.2, hrbT] at hall; cases hall.2
+          · simp only [hsig]; exact Or.inl rfl
+  · simp only [hv32, ↓reduceIte]; exact Or.inl trivial
+
 private theorem step_kept_ret {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat} {resBase resB : Slot}
     {dfPre : Array Bool} {pcA : Array (Option UInt64)} {peA : Array (Option Slot)}
@@ -298,6 +458,13 @@ private theorem forEachUse_dfPre_ofNat (fns : Array FnInfo) (fn : FnInfo) (ins :
       intro u hu1 hu2
       have h0 := h u hu1 hu2
       rw [h16 hdwf.1 hu1 hu2] at h0; exact h0
+  · case callTable tblIdx idxSlot argBase retBase arity retCount =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h hdwf ⊢
+    refine ⟨h.1, ?_⟩
+    rw [rangeAll_iff] at h ⊢
+    intro u hu1 hu2
+    have h0 := h.2 u hu1 hu2
+    rw [h16 hdwf.1.2 hu1 hu2] at h0; exact h0
   · case ret resBase =>
     simp only [decide_eq_true_eq] at hdwf
     rw [rangeAll_iff] at h ⊢
@@ -715,51 +882,50 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
   have mkSame : ∀ (m1 : Mem 64),
       saDescrIsTerm ins.sem = false → saDescrDef0? ins.sem = none →
       (∀ f a r, ins.sem ≠ .call f a r) →
+      (∀ t i a r ar rc, ins.sem ≠ .callTable t i a r ar rc) →
       StateRel_S ctx { s with pc := s.pc + 1, mem := m1 }
         { s'A with pc := s'A.pc + 1, mem := m1 } := by
-    intro m1 hnt h0 hnc
+    intro m1 hnt h0 hnc hnct
     obtain ⟨hk1, hpm1⟩ := hfall_ok hnt
     have hms := saDescrSuccs_fall (e := fn.entry.toNat) hnt hk1
     have hms_i : k + 1 ∈ instrSuccs fn.entry.toNat (ctx.slice hidx).size k ins := by
       rwa [sa_instrSuccs_eq_descr]
     have h0i : instrDef0? ins = none := by rwa [instrDef0?_eq_descr]
-    have hnc_i : ∀ f a r, ins ≠ .call f a r := fun f a r h => hnc f a r (by rw [h]; rfl)
     have h0'i : instrDef0? ins' = none := by
       rw [heq, instrDef0?_eq_descr, sa_sem_remapSlots]; exact saDescrDef0?_remap_of_none h0
-    have hnc'i : ∀ f a r, ins' ≠ .call f a r :=
-      heq ▸ remapSlots_ne_call hnc_i
+    have hnc_i : ∀ f a r, ins ≠ .call f a r := fun f a r h => hnc f a r (by rw [h]; rfl)
+    have hnct_i : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc :=
+      fun t i a r ar rc h => hnct t i a r ar rc (by rw [h]; rfl)
     exact finish_same ctx hidx hk hk1 hins hpc1 (hpc1' hpm1) hs_rc hs'_rc hfrA hstk
-      h0i hnc_i h0'i hnc'i hms_i (hsucc_d _ hms).2
+      h0i hnc_i hnct_i h0'i (heq ▸ remapSlots_ne_call hnc_i)
+      (heq ▸ remapSlots_ne_callTable hnct_i) hms_i (hsucc_d _ hms).2
   have mkCond : ∀ {tgt : UInt32} (cond : Bool),
       saDescrIsTerm ins.sem = false → saDescrTgt? ins.sem = some tgt →
       saDescrDef0? ins.sem = none → (∀ f a r, ins.sem ≠ .call f a r) →
+      (∀ t i a r ar rc, ins.sem ≠ .callTable t i a r ar rc) →
       StateRel_S ctx { s with pc := if cond then tgt.toNat else s.pc + 1 }
         { s'A with pc := if cond then (UInt32.ofNat (fn'.entry.toNat +
             (ctx.b hidx).pcMap.getD (tgt.toNat - fn.entry.toNat) 0)).toNat else s'A.pc + 1 } := by
-    intro tgt cond hnt ht h0 hnc
+    intro tgt cond hnt ht h0 hnc hnct
     obtain ⟨hk1, hpm1⟩ := hfall_ok hnt; obtain ⟨hle_e, hoff_lt, htgt_nat⟩ := htgt_u32 tgt ht
     have h0i : instrDef0? ins = none := by rwa [instrDef0?_eq_descr]
-    have hnc_i : ∀ f a r, ins ≠ .call f a r := fun f a r h => hnc f a r (by rw [h]; rfl)
     have h0'i : instrDef0? ins' = none := by
       rw [heq, instrDef0?_eq_descr, sa_sem_remapSlots]; exact saDescrDef0?_remap_of_none h0
-    have hnc'i : ∀ f a r, ins' ≠ .call f a r :=
-      heq ▸ remapSlots_ne_call hnc_i
+    have hnc_i : ∀ f a r, ins ≠ .call f a r := fun f a r h => hnc f a r (by rw [h]; rfl)
+    have hnct_i : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc :=
+      fun t i a r ar rc h => hnct t i a r ar rc (by rw [h]; rfl)
     cases cond
     · simp only [Bool.false_eq_true, ↓reduceIte]; rw [← hmem]
       have hms := saDescrSuccs_fall (e := fn.entry.toNat) hnt hk1
-      have hms_i : k + 1 ∈ instrSuccs fn.entry.toNat (ctx.slice hidx).size k ins := by
-        rwa [sa_instrSuccs_eq_descr]
       exact finish_same ctx hidx hk hk1 hins hpc1 (hpc1' hpm1) hs_rc hs'_rc hfrA hstk
-        h0i hnc_i h0'i hnc'i hms_i (hsucc_d _ hms).2
-    · simp only [↓reduceIte]
+        h0i hnc_i hnct_i h0'i (heq ▸ remapSlots_ne_call hnc_i)
+        (heq ▸ remapSlots_ne_callTable hnct_i) (by rwa [sa_instrSuccs_eq_descr]) (hsucc_d _ hms).2
+    · simp only [↓reduceIte]; rw [← hmem]
       have hms := saDescrSuccs_tgt (e := fn.entry.toNat) (n := (ctx.slice hidx).size) (k := k) ht
-      have hms_i : tgt.toNat - fn.entry.toNat ∈
-          instrSuccs fn.entry.toNat (ctx.slice hidx).size k ins := by
-        rwa [sa_instrSuccs_eq_descr]
-      rw [← hmem]
       exact finish_same ctx hidx hk hoff_lt hins
         (by dsimp only [fn] at hle_e ⊢; omega) htgt_nat hs_rc hs'_rc hfrA hstk
-        h0i hnc_i h0'i hnc'i hms_i (hsucc_d _ hms).2
+        h0i hnc_i hnct_i h0'i (heq ▸ remapSlots_ne_call hnc_i)
+        (heq ▸ remapSlots_ne_callTable hnct_i) (by rwa [sa_instrSuccs_eq_descr]) (hsucc_d _ hms).2
   rw [hstepP, hstepP']
   generalize hd_eq : ins.sem = d
   rw [hd_eq] at huse hmat_d hextra hdwf hdwf' hd0_sem hsucc_d hlive_d
@@ -873,7 +1039,8 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2), ← hmem]
     cases AVM.memStore s.mem bytes (AVM.frameGet s.frame a) (AVM.frameGet s.frame v) <;>
       first | exact Or.inr (Or.inl rfl)
-            | exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSame _ rfl rfl (fun _ _ _ h => by cases h)⟩)
+            | exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSame _ rfl rfl (fun _ _ _ h => by cases h)
+                (fun _ _ _ _ _ _ h => by cases h)⟩)
   | br cond tgt =>
     cases cond with
     | none =>
@@ -885,18 +1052,22 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
         rw [sa_instrSuccs_eq_descr, hd_eq]; exact hms
       have h0i : instrDef0? ins = none := by rw [instrDef0?_eq_descr, hd_eq]; rfl
       have hnc_i : ∀ f a r, ins ≠ .call f a r := fun f a r h => by rw [h] at hd_eq; cases hd_eq
+      have hnct_i : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc :=
+        fun t i a r ar rc h => by rw [h] at hd_eq; cases hd_eq
       have h0'i : instrDef0? ins' = none := by
         rw [heq, instrDef0?_eq_descr, sa_sem_remapSlots, hd_eq]; rfl
       refine Or.inr (Or.inr ⟨_, _, rfl, rfl, ?_⟩)
       rw [← hmem]
       exact finish_same ctx hidx hk hoff_lt hins (by dsimp only [fn] at hle_e ⊢; omega)
-        htgt_nat hs_rc hs'_rc hfrA hstk h0i hnc_i h0'i (heq ▸ remapSlots_ne_call hnc_i)
+        htgt_nat hs_rc hs'_rc hfrA hstk h0i hnc_i hnct_i h0'i
+        (heq ▸ remapSlots_ne_call hnc_i) (heq ▸ remapSlots_ne_callTable hnct_i)
         hms_i (hsucc_d _ hms).2
     | some c =>
       simp only [saDescrSlotWf, saDescrForEachUse, decide_eq_true_eq] at hdwf huse hmat_d
       dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
       rw [← certFrameRel_get hfrA hdwf huse (by simpa using hmat_d)]
-      exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond _ rfl rfl rfl (fun _ _ _ h => by cases h)⟩)
+      exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond _ rfl rfl rfl (fun _ _ _ h => by cases h)
+        (fun _ _ _ _ _ _ h => by cases h)⟩)
   | call fnIdx argBase retBase =>
     have hins_c : ins = .call fnIdx argBase retBase := by
       cases hc_ins : ins <;> rw [hc_ins] at hd_eq <;> (try cases hd_eq) <;> rfl
@@ -905,10 +1076,23 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
     dsimp only [fn] at hdwf hdwf' huse hextra hsucc_d hlive_d
     have hms := saDescrSuccs_fall (e := P.fns[idx].entry.toNat)
       (d := .call fnIdx argBase retBase) rfl hk1
-    have hsc := (hsucc_d _ hms).2
-    rw [hins_c, hins'_c] at hsc
+    have hsc := (hsucc_d _ hms).2; rw [hins_c, hins'_c] at hsc
     exact Or.inr (Or.inr (step_kept_call ctx hidx hk1 hpm1 hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk
       hdwf hdwf' huse hmat_d hextra hsc (hlive_d _ hms)))
+  | callTable tblIdx idxSlot argBase retBase arity retCount =>
+    have hins_c : ins = .callTable tblIdx idxSlot argBase retBase arity retCount := by
+      cases hc_ins : ins <;> rw [hc_ins] at hd_eq <;> (try cases hd_eq) <;> rfl
+    have hins'_c : ins' =
+        .callTable tblIdx (row.getD idxSlot.toNat 0) argB retB arity retCount := by
+      rw [heq, hins_c]; rfl
+    obtain ⟨hk1, hpm1⟩ := hfall_ok rfl; simp only [saDescrRemap] at hdwf'
+    dsimp only [fn] at hdwf hdwf' huse hextra hsucc_d hlive_d
+    have hms := saDescrSuccs_fall (e := P.fns[idx].entry.toNat)
+      (d := .callTable tblIdx idxSlot argBase retBase arity retCount) rfl hk1
+    have hsc := (hsucc_d _ hms).2; rw [hins_c, hins'_c] at hsc
+    dsimp only [saDescrRemap, saDescrRemapTgt]
+    exact Or.inr (step_kept_callTable ctx hidx hk1 hpm1 rfl hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk
+      hdwf hdwf' huse hmat_d hextra hsc (hlive_d _ hms))
   | ret resBase =>
     rcases step_kept_ret ctx hidx hs_rc hs'_rc hmem hfrA hstk hdwf huse hmat_d hextra with h1 | h2
     · exact Or.inl h1
@@ -924,10 +1108,9 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
     cases hld : AVM.memLoad s.mem bytes false
         (AVM.frameGet s.frame b + (AVM.frameGet s.frame i <<< scale) + disp) mask with
     | none => exact Or.inr (Or.inl rfl)
-    | some v =>
-      exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other v rfl rfl rfl
-        (fun _ _ h => by cases h) (fun _ _ _ h => by cases h)
-        hdwf.1.1 hdwf'.1.1 (by simp [AVM.dstep, hld])⟩)
+    | some v => exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other v rfl rfl rfl
+        (fun _ _ h => by cases h) (fun _ _ _ h => by cases h) hdwf.1.1 hdwf'.1.1
+        (by simp [AVM.dstep, hld])⟩)
   | stx bytes scale v b i disp =>
     simp only [saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
       decide_eq_true_eq] at hdwf huse hmat_d
@@ -939,7 +1122,8 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
         (AVM.frameGet s.frame b + (AVM.frameGet s.frame i <<< scale) + disp)
         (AVM.frameGet s.frame v) <;>
       first | exact Or.inr (Or.inl rfl)
-            | exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSame _ rfl rfl (fun _ _ _ h => by cases h)⟩)
+            | exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSame _ rfl rfl
+                (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | ldd bytes dst b disp mask =>
     simp only [saDescrRemap, saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
       decide_eq_true_eq] at hdwf hdwf' huse hmat_d
@@ -947,10 +1131,9 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
     rw [← certFrameRel_get hfrA hdwf.2 huse (by simpa using hmat_d), congrArg AVM.memLoad hmem.symm]
     cases hld : AVM.memLoad s.mem bytes false (AVM.frameGet s.frame b + disp) mask with
     | none => exact Or.inr (Or.inl rfl)
-    | some v =>
-      exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other v rfl rfl rfl
-        (fun _ _ h => by cases h) (fun _ _ _ h => by cases h)
-        hdwf.1 hdwf'.1 (by simp [AVM.dstep, hld])⟩)
+    | some v => exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSet1_other v rfl rfl rfl
+        (fun _ _ h => by cases h) (fun _ _ _ h => by cases h) hdwf.1 hdwf'.1
+        (by simp [AVM.dstep, hld])⟩)
   | std bytes v b disp =>
     simp only [saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
       decide_eq_true_eq] at hdwf huse hmat_d
@@ -959,19 +1142,22 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2), ← hmem]
     cases AVM.memStore s.mem bytes (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) <;>
       first | exact Or.inr (Or.inl rfl)
-            | exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSame _ rfl rfl (fun _ _ _ h => by cases h)⟩)
+            | exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkSame _ rfl rfl
+                (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | brc p a b tgt =>
     simp only [saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
       decide_eq_true_eq] at hdwf huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf.1 huse.1 (by simpa using hmat_d.1),
       ← certFrameRel_get hfrA hdwf.2 huse.2 (by simpa using hmat_d.2)]
-    exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond _ rfl rfl rfl (fun _ _ _ h => by cases h)⟩)
+    exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond _ rfl rfl rfl
+      (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | brcI p a imm tgt =>
     simp only [saDescrSlotWf, saDescrForEachUse, decide_eq_true_eq] at hdwf huse hmat_d
     dsimp only [AVM.dstep, saDescrRemap, saDescrRemapTgt]
     rw [← certFrameRel_get hfrA hdwf huse (by simpa using hmat_d)]
-    exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond _ rfl rfl rfl (fun _ _ _ h => by cases h)⟩)
+    exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond _ rfl rfl rfl
+      (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | brv p b i tgt =>
     simp only [saDescrSlotWf, saDescrForEachUse, Bool.and_eq_true,
       decide_eq_true_eq] at hdwf huse hmat_d
@@ -981,8 +1167,8 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
       congrArg AVM.memLoad hmem.symm]
     cases AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + AVM.frameGet s.frame i) 0xff with
     | none => exact Or.inr (Or.inl rfl)
-    | some v =>
-      exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond (p v) rfl rfl rfl (fun _ _ _ h => by cases h)⟩)
+    | some v => exact Or.inr (Or.inr ⟨_, _, rfl, rfl, mkCond (p v) rfl rfl rfl
+        (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)⟩)
   | incbr i lim tgt =>
     exact step_remap_incbr ctx hidx hk hs_pc hs'_pc hs_rc hs'_rc hmem hins hwf_ins hfrA hstk
       hns'_eq heq hd_eq hd0_sem hdwf hdwf' huse hmat_d hextra hfall_ok htgt_u32 hsucc_d
@@ -1041,10 +1227,12 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
       | mov _ _ | zext _ _ => rw [hins'] at hcb; cases hcb
       | _ => rfl
     have hnc_i : ∀ fn a r, ins ≠ .call fn a r := fun fn a r h => hnc_sem fn a r (by rw [h]; rfl)
+    have hnct_i : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc := fun t i a r ar rc h => by
+      rw [h] at htgt; cases htgt
     simp only [hcb] at hedge
     exact ⟨_, hstepP, certRel_of_edge_same ctx hidx hk1
       ⟨rfl, rfl, hs_rc⟩ ⟨by rw [hs'_pc, hpm_eq], rfl, hs'_rc⟩ hmem hstk hfr.f_len hfr.f'_len
-      h0 hnc_i (fun _ => hsk_cp) hfr
+      h0 hnc_i hnct_i (fun _ => hsk_cp) hfr
       (fun v c hv h => hfr.vc_ok v hv c h)
       (fun p c hp h => hfr.pc_ok p hp c h)
       (fun p q hp hpe => ⟨hfr.pe_lt p hp q hpe, hfr.pe_ok p hp q hpe⟩)

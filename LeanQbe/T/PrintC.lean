@@ -1060,6 +1060,41 @@ def ppAssignCall : (bs : List Ty) → Tup SV bs → String → List String → E
     let stmt := s!"{ppRetTy bs} {rvar} = {callee}({argStr}); " ++ String.intercalate " " assigns
     pure (wrapDo stmt)
 
+/-- Render a native-ABI C99 `callTable` indirect dispatch via a `static const` function-pointer
+table with explicit unsigned bounds check (`TQBE_C_UB` on empty or out-of-bounds index). -/
+def ppAssignCallTable (tbl : CallTable) (as bs : List Ty) (outs : Tup SV bs)
+    (idxExpr : String) (args : List String) (symMap : SymMap) : EmitM String := do
+  for t in as do noteTy t
+  for t in bs do noteTy t
+  if bs.length >= 2 then noteRet bs
+  if tbl.targets.isEmpty then
+    let voids := s!"(void)({idxExpr});" :: args.map (fun a => s!"(void)({a});")
+    pure (wrapDo (String.intercalate " " voids ++ " TQBE_C_UB(\"callTable out of bounds\");"))
+  else
+    let fnTy ← freshScratch "_ctf"
+    let tblVar ← freshScratch "_ct"
+    let idxVar ← freshScratch "_cti"
+    let paramTys := if as.isEmpty then "void" else String.intercalate ", " (as.map ppTy)
+    let retTy := ppRetTy bs
+    let entries := String.intercalate ", " (tbl.targets.map symMap)
+    let n := tbl.targets.length
+    let argStr := String.intercalate ", " args
+    let callExpr := s!"{tblVar}[{idxVar}]({argStr})"
+    let callStmt ← match bs, outs with
+      | [], _ => pure s!"(void){callExpr};"
+      | [_], (v, _) => pure s!"{v} = {callExpr};"
+      | _, _ =>
+        let rvar ← freshScratch "_cr"
+        let assigns := (ppTupVars outs).zipIdx.map fun (v, i) => s!"{v} = {rvar}._{i};"
+        pure (s!"{retTy} {rvar} = {callExpr}; " ++ String.intercalate " " assigns)
+    let body :=
+      s!"typedef {retTy} (*{fnTy})({paramTys}); " ++
+      s!"static const {fnTy} {tblVar}[{n}] = \{{entries}}; " ++
+      s!"uint32_t {idxVar} = (uint32_t)({idxExpr}); " ++
+      s!"if ({idxVar} >= {n}U) \{ TQBE_C_UB(\"callTable out of bounds\"); } " ++
+      callStmt
+    pure (wrapDo body)
+
 /-- Render a C99 return statement from a tuple of result arguments. -/
 def ppRetStmt : (rs : List Ty) → Tup (Arg SV) rs → EmitM String
   | [], _ => pure "  return;\n"
@@ -1212,7 +1247,11 @@ mutual
       let s ← ppAssignCall bs outs (symMap f) (ppArgsList args)
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
-    | .callTable _ _ _ _ => pure "  TQBE_C_HLT();\n"
+    | .callTable tbl (as := as) (bs := bs) idx args k => do
+      let outs ← freshTup bs
+      let s ← ppAssignCallTable tbl as bs outs (ppArg idx) (ppArgsList args) symMap
+      let rest ← ppE symMap (k outs)
+      pure (s ++ rest)
     | .jnz c t e => do
       let st ← ppE symMap t
       let se ← ppE symMap e

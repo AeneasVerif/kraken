@@ -368,7 +368,13 @@ theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
     simp only [List.length_append, List.length_singleton, emitArgsTo_length]
     rw [emit_length _ (ctx.pushDepth bs.length) k]
     rfl
-  | .callTable _ _ _ _ _ => rfl
+  | .callTable _ bs idx _ k => by
+    dsimp only [emit, size]
+    simp only [List.length_append, List.length_singleton, emitArgsTo_length]
+    rw [show (materializeArg ctx.depth (ctx.depth + _) idx).1.length = argImmCost idx by
+          cases idx <;> rfl]
+    rw [emit_length _ (ctx.pushDepth bs.length) k]
+    rfl
   | .jnz (.imm true) t _ => emit_length base ctx t
   | .jnz (.imm false) _ e => emit_length base ctx e
   | .jnz (.var _) t e => by
@@ -411,7 +417,7 @@ theorem size_pos (dctx : DepthCtx) {rs : List Ty} : (tf : TFlat rs) → 0 < size
   | .load _ _ _ => by dsimp only [size]; omega
   | .store _ _ _ => by dsimp only [size]; omega
   | .call _ _ _ _ => by dsimp only [size]; omega
-  | .callTable _ _ _ _ _ => by simp [size]
+  | .callTable _ _ _ _ _ => by dsimp only [size]; omega
   | .jnz (.imm true) t _ => size_pos dctx t
   | .jnz (.imm false) _ e => size_pos dctx e
   | .jnz (.var _) _ _ => by dsimp only [size]; omega
@@ -469,6 +475,32 @@ theorem codeAt_call {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
   have h2 := codeSliceAt_append_right h12
   simp only [List.length_append, List.length_singleton] at h3
   exact ⟨h1, codeSliceAt_singleton_get h2, h3⟩
+
+theorem codeAt_callTable {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
+    {tbl : CallTable} {as : List Ty} {bs : List Ty}
+    {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : CodeAt P pc ctx (.callTable tbl bs idx args k)) :
+    let preArgs := emitArgsTo ctx.depth ctx.depth args
+    let mIdx := materializeArg ctx.depth (ctx.depth + as.length) idx
+    let callIns := match lookupCallTableIdx ctx.ctTable tbl as bs with
+      | some tblIdx =>
+        .callTable (UInt32.ofNat tblIdx) mIdx.2.1
+          (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
+          (UInt16.ofNat as.length) (UInt16.ofNat bs.length)
+      | none => .trap
+    CodeSliceAt P.code pc preArgs ∧
+      CodeSliceAt P.code (pc + preArgs.length) mIdx.1 ∧
+      P.code[pc + preArgs.length + mIdx.1.length]? = some callIns ∧
+      CodeAt P (pc + preArgs.length + mIdx.1.length + 1) (ctx.pushDepth bs.length) k := by
+  dsimp only [CodeAt, emit] at h ⊢
+  have h123 := codeSliceAt_append_left h
+  have h4 := codeSliceAt_append_right h
+  have h12 := codeSliceAt_append_left h123
+  have h3 := codeSliceAt_append_right h123
+  have h1 := codeSliceAt_append_left h12
+  have h2 := codeSliceAt_append_right h12
+  simp only [List.length_append, List.length_singleton, ← Nat.add_assoc] at h3 h4
+  exact ⟨h1, h2, codeSliceAt_singleton_get h3, h4⟩
 
 theorem codeAt_jnz_imm_true {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
     {t e : TFlat rs} (h : CodeAt P pc ctx (.jnz (.imm true) t e)) :
