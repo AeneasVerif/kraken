@@ -261,7 +261,7 @@ inductive Operation (w : Width)
 
 -- The non-v* variants take SSE registers only.
 -- Unless noted otherwise, a leading `n : Width` is the width of the packed lanes, which the mnemonic
--- spells as a `b`, `w`, `d` or `q` suffix.
+-- spells as a `b`, `w`, `d` or `q` suffix (`bw`, `wd`, `dq` or `qdq` for the unpack operations).
 -- TODO: AVX512 extensions (write-masking, ...)
 inductive AvxOperation (w : AvxWidth)
   | movups (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -282,6 +282,8 @@ inductive AvxOperation (w : AvxWidth)
   | pxor (_ : AvxDst w) (src : AvxRegOrMem w)
   | psll (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
   | psrl (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
+  | punpckl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | punpckh (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
   | pshufd (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | palignr (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | pblendw (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
@@ -313,6 +315,9 @@ inductive AvxOperation (w : AvxWidth)
   | vpandn (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpxor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  -- AVX2 unpack operations
+  | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr
