@@ -168,6 +168,11 @@ syntax x64_avx_reg : x64_avx_operand
 syntax x64_mem     : x64_avx_operand
 syntax "❰" term "❱" : x64_avx_operand
 
+/-- X64 packed shift count operand (`$imm`, or an xmm register or memory). -/
+declare_syntax_cat x64_avx_shift_count
+syntax x64_imm : x64_avx_shift_count
+syntax x64_avx_operand : x64_avx_shift_count
+
 -- ============================================================================
 -- Instruction Suffix Sets & Mnemonic Categories
 -- ============================================================================
@@ -237,6 +242,11 @@ declare_affixes avx_dqa
 declare_affixes avx_dqu extends avx_dqa
   | /-- 8-bit byte elements. -/                                           "8"
   | /-- 16-bit word elements. -/                                          "16"
+
+declare_affixes avx_wdq
+  | /-- 16-bit word elements. -/                                          "w"
+  | /-- 32-bit doubleword elements. -/                                    "d"
+  | /-- 64-bit quadword elements. -/                                      "q"
 
 /-- Binary ALU/move mnemonics taking `(src : Operand, dst : RegOrMem)`. -/
 declare_syntax_cat x64_bin_op (behavior := both)
@@ -372,8 +382,11 @@ syntax &"pblendw" : x64_avx_imm_op
 syntax &"vprord" : x64_avx_imm_op
 /-- Shift packed doublewords logical right by immediate count (AVX-512). -/
 syntax &"vpsrld" : x64_avx_imm_op
-/-- Shift packed doublewords left, logically. -/
-syntax &"vpslld" : x64_avx_imm_op
+
+/-- AVX packed shift mnemonics (`count, src, dst`). -/
+declare_syntax_cat x64_avx_shift_op (behavior := both)
+/-- Shift packed data left logical. -/
+syntax_affixed (suffixes := avx_wdq) "vpsll" : x64_avx_shift_op
 
 /-- AVX 3-operand vector instruction mnemonics (`src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_op (behavior := both)
@@ -519,6 +532,7 @@ syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x6
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_reg ", "  x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr

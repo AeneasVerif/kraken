@@ -208,3 +208,9 @@ private def at0x1010 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard match runAvx (w := .W256) (.vmovdqu (.avx (.ymm .mm0)) at0x1010) with
   | .require_read_access .. => true
   | _ => false
+
+/-! A shift count in memory is 128 bits wide whatever the operation width. -/
+
+#guard accessChecks (runAvx (w := .W512)
+    (.vpsll .W32 (.avx (.zmm .mm0)) (.avx (.zmm .mm1)) (.regOrMem at0x1010))) ==
+  some ([(0x1010, 0x1020)], [])

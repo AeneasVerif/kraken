@@ -1055,6 +1055,10 @@ vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18
 vpslld $3, %xmm1, %xmm2
 vpslld $10, (%rsp), %ymm3
 vpslld $31, %zmm4, %zmm5
+vpsllw $3, %xmm1, %xmm2
+vpsllq $63, (%rsp), %zmm3
+vpslld %xmm1, %ymm2, %ymm3
+vpsllq (%rax), %zmm4, %zmm5
 vmovdqa (%rsp), %xmm0
 vmovdqa %ymm1, 32(%rsp)
 vmovdqa %ymm2, %ymm3
@@ -1203,9 +1207,23 @@ run_meta do
 
 section avx2_bitwise
 
+#guard ⸨instr| vpsllw $3, %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.vpsll .W16 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)) (.imm8 (.int64 3)))
+#guard ⸨instr| vpslld %xmm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpsll .W32 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.regOrMem (.avx (.xmm .mm1))))
+#guard ⸨instr| vpsllq (%rax), %zmm4, %zmm5 ⸩ =
+  Instr.avx .W64 .W512 (.vpsll .W64 (.avx (.zmm .mm5)) (.avx (.zmm .mm4))
+    (.regOrMem (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 })))
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| vpslld %ymm1, %ymm2, %ymm3 ⸩
+
 /--
 info: ⸨prog|
   vpslld $10, (%rsp), %ymm3
+  vpsllw %xmm1, %ymm2, %ymm3
+  vpsllq (%rax), %zmm4, %zmm5
   vmovdqa %ymm1, 32(%rsp)
   vpandn (%rax), %ymm3, %ymm4
   vpxor %xmm0, %xmm1, %xmm2⸩ : List _root_.Directive
@@ -1213,6 +1231,8 @@ info: ⸨prog|
 #guard_msgs in
 #check ⸨prog|
   vpslld $10, (%rsp), %ymm3
+  vpsllw %xmm1, %ymm2, %ymm3
+  vpsllq (%rax), %zmm4, %zmm5
   vmovdqa %ymm1, 32(%rsp)
   vpandn (%rax), %ymm3, %ymm4
   vpxor %xmm0, %xmm1, %xmm2

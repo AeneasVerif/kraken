@@ -31,6 +31,14 @@ inductive LaneWidth | W8 | W16 | W32 | W64 | W128 | W256
 @[simp, reducible] def LaneWidth.bits : LaneWidth → Nat
   | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64 | W128 => 128 | W256 => 256
 
+/-- A scalar width as a vector lane width. -/
+@[simp, reducible] def Width.toLaneWidth : Width → LaneWidth
+  | .W8 => .W8 | .W16 => .W16 | .W32 => .W32 | .W64 => .W64
+
+@[grind .] theorem Width.toLaneWidth_bits_lt (w : Width) (simdW : AvxWidth) :
+    w.toLaneWidth.bits < simdW.bits := by
+  cases w <;> cases simdW <;> decide
+
 /-- A vector of `simdW` bits unpacked into lanes of `laneW` bits, from the lowest lane up.
 
 The lanes must be narrower than the vector: the other combinations have no values. -/

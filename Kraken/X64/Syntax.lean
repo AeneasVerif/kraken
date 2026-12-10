@@ -175,6 +175,9 @@ abbrev CondCode.ae := CondCode.nc
 inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
+inductive AvxShiftCount | regOrMem (_ : AvxRegOrMem .W128) | imm8 (v : ConstExpr)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 inductive RelRegOrMem | rel (_ : ConstExpr) | reg (r : Reg .W64) | mem (_ : AddrExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
@@ -297,7 +300,8 @@ inductive AvxOperation (w : AvxWidth)
   | vpermi2q (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpermi2d (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vinserti64x4 (_ : AvxDst w) (src1 : AvxRegOrMem w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
-  | vpslld (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  -- `vpsllw`, `vpslld`, or `vpsllq` when `n` is 16, 32, or 64 bits
+  | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
   -- AVX2 bitwise operations
   | vpand (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpandn (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)

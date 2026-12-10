@@ -125,6 +125,10 @@ instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => ToString.toString v
 
+def AvxShiftCount.toStr (c : AvxShiftCount) (addr_w : Width := .W64) : String := match c with
+  | .regOrMem rm => rm.toStr addr_w
+  | .imm8 v => ToString.toString v
+
 instance : ToString PrefetchLevel where toString
   | .t0 => "t0" | .t1 => "t1" | .t2 => "t2" | .nta => "nta"
 
@@ -209,6 +213,10 @@ instance {w} : ToString (Operation w) where toString op := op.toStr
 /-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
 def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 
+/-- The mnemonic of a left shift of packed `n`-bit lanes. -/
+def vpsllName (n : Width) : String :=
+  "vpsll" ++ match n with | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
+
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
   | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovups dst src => s!"vmovups {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -244,7 +252,8 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vpermi2d dst a b => s!"vpermi2d {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vinserti64x4 dst a b imm =>
     s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
-  | .vpslld dst src imm => s!"vpslld {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
+  | .vpsll n dst src count =>
+    s!"{vpsllName n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
   | .vpand dst a b => s!"vpand {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpandn dst a b => s!"vpandn {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpor dst a b => s!"vpor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"

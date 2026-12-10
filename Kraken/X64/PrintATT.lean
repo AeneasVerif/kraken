@@ -59,6 +59,10 @@ def count : ShiftCountExpr → String
   | .cl => "%cl"
   | .imm8 e => "$" ++ const e
 
+def avxCount (aw : Width) : AvxShiftCount → String
+  | .regOrMem x => avxRm aw x
+  | .imm8 e => "$" ++ const e
+
 def target (aw : Width) : RelRegOrMem → String
   | .rel (.sub e .after_current_instruction) => const e
   | .rel e => const e
@@ -175,7 +179,7 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpermi2q d a b => s!"vpermi2q {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpermi2d d a b => s!"vpermi2d {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vinserti64x4 d a b i => s!"vinserti64x4 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpslld d x i => s!"vpslld ${const i}, {avxRm aw x}, {avxRm aw d}"
+  | .vpsll n d x c => s!"{vpsllName n} {avxCount aw c}, {avxRm aw x}, {avxRm aw d}"
   | .vpand d a b => s!"vpand {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpandn d a b => s!"vpandn {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpor d a b => s!"vpor {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
