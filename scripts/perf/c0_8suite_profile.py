@@ -144,11 +144,22 @@ def _c0_header_re():
 def _c0_block_re():
     import re
     return re.compile(
-        r'(?:(?:sundance_c0!|grind_c0!|rt_r1_c0!)(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)'
+        r'(?:(?:sundance_c0!|grind_c0!|rt_r1_c0!|bitblast_c0!)(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)'
         r'|(?:run_cmd\s+)?elabProjectC0(?:\s*\([^)]*\))?\s+`([A-Za-z0-9_]+))'
         r'\s+"((?:\\.|[^"\\])*)"',
         re.S,
     )
+
+
+BITBLAST_CORE_LEAN_FILES: list[str] = [
+    "LeanQbe/T/Examples/Bitblast/Src/Validate.lean",
+    "LeanQbe/T/Examples/Bitblast/Src/Aig.lean",
+    "LeanQbe/T/Examples/Bitblast/Src/Tseitin.lean",
+    "LeanQbe/T/Examples/Bitblast/Src/OpsCore.lean",
+    "LeanQbe/T/Examples/Bitblast/Src/OpsShiftMul.lean",
+    "LeanQbe/T/Examples/Bitblast/Src/OpsDivCpop.lean",
+    "LeanQbe/T/Examples/Bitblast/Src/Driver.lean",
+]
 
 
 def _extract_c0_headers(
@@ -212,10 +223,17 @@ def _dump_c0_tu(
     dest: pathlib.Path,
     *,
     only_blocks: dict[str, set[str]] | None = None,
+    drop_fns: set[str] | None = None,
+    weak_fn_prefix: str | None = None,
 ) -> pathlib.Path:
+    import re
+
     if dest.is_file():
         return dest
     blk_re = _c0_block_re()
+    fn_def_re = re.compile(
+        r"^(?:u64|i64|u32|i32|u8|i8|void|bool)\s+([A-Za-z0-9_]+)\s*\([^;{}]*\)\s*\{", re.M
+    )
     parts = ['#include "c0.h"\n']
     for rel in rel_files:
         txt = (root / rel).read_text(encoding="utf-8")
@@ -226,7 +244,36 @@ def _dump_c0_tu(
             if allowed is not None and bname not in allowed:
                 continue
             matched += 1
-            parts.append(f"/* {rel}:{bname} */\n{_unescape_lean_c0_str(bm.group(3))}\n")
+            body = _unescape_lean_c0_str(bm.group(3))
+            if drop_fns:
+                for dfn in drop_fns:
+                    pat = re.compile(
+                        rf"^(?:u64|i64|u32|i32|u8|i8|void|bool)\s+{re.escape(dfn)}\s*\([^;{{}}]*\)\s*\{{",
+                        re.M,
+                    )
+                    dm = pat.search(body)
+                    if dm:
+                        pos = dm.end() - 1
+                        depth = 0
+                        while pos < len(body):
+                            if body[pos] == "{":
+                                depth += 1
+                            elif body[pos] == "}":
+                                depth -= 1
+                                if depth == 0:
+                                    pos += 1
+                                    break
+                            pos += 1
+                        body = body[: dm.start()] + body[pos:]
+            if weak_fn_prefix and rel in BITBLAST_CORE_LEAN_FILES:
+                pragmas = [
+                    f"#pragma weak {fm.group(1)}"
+                    for fm in fn_def_re.finditer(body)
+                    if fm.group(1).startswith(weak_fn_prefix)
+                ]
+                if pragmas:
+                    body = "\n".join(pragmas) + "\n" + body
+            parts.append(f"/* {rel}:{bname} */\n{body}\n")
         if matched == 0:
             raise RuntimeError(f"Failed to extract C0 block(s) from {rel} (allowed={allowed})")
     dest.write_text("\n".join(parts), encoding="utf-8")
@@ -271,13 +318,14 @@ def extract_sundance_check_c0(
 def extract_checkcore_ext_c0(
     root: pathlib.Path, out_dir: pathlib.Path
 ) -> tuple[pathlib.Path, list[pathlib.Path]]:
-    """Extract pure C99 C0 TUs for unified 292-fn `checkCoreExtMod` (`cpc_check_sundance_core_bytes`)."""
+    """Extract pure C99 C0 TUs for unified `checkCoreExtMod` (`cpc_check_sundance_core_bytes`)."""
     inc_dir = out_dir / "checkcore_ext_inc"
     _extract_c0_headers(
         root,
         [
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/Header.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/RulesHeader.lean",
+            "LeanQbe/T/Examples/Bitblast/Src/Header.lean",
         ],
         inc_dir,
     )
@@ -302,8 +350,11 @@ def extract_checkcore_ext_c0(
             "LeanQbe/T/Examples/GrindCheckers/CommRing/MonProg.lean",
             "LeanQbe/T/Examples/GrindCheckers/CommRing/Bv64Prog.lean",
             "LeanQbe/T/Examples/GrindCheckers/CommRing/IntProg.lean",
+            *BITBLAST_CORE_LEAN_FILES,
         ],
         out_dir / "checkcore_ext_sub.c",
+        drop_fns={"bv_solve_bytes"},
+        weak_fn_prefix="bv_",
     )
     # Guard against duplicate `cpc_dispatch_rule`: skip `DispatchFail.cpc_replay_dispatch_fail`
     # and `CtrlEntry.cpc_replay_ctrl_entry` in `Replay.lean` (`SubAcCrpLia.lean` defines it).
@@ -315,6 +366,7 @@ def extract_checkcore_ext_c0(
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/Rules.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubCcLfk.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubBvpLrat.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubArt.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/Replay.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubAcCrpLia.lean",
         ],

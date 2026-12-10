@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubFns
 import LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesHeader
 import LeanQbe.T.Frontend.C0.Elab
@@ -34,8 +35,8 @@ of the remaining sub-checker dispatchers and unified rule router over `CpcState`
    -> `crp_int_check` under `CPC_MODE_ALLOW_SUB_EXT`).
 3. `cpc_check_sub_lia_cutsat` (`0x0087`, `flags = 1` -> `lia_check_bytes` under
    `CPC_MODE_ALLOW_SUB_EXT`, reusing `cpc_lin_accum_expr`).
-4. `cpc_check_sub_art` (`0x0088`, `flags = 0` fail-closed hook closing `S4-03`, never sniffing
-   `"BVP1"` magic bytes).
+4. `cpc_check_sub_art` (`0x0088`, `flags = 0` -> `SubArt.lean` 47-op `BVP1(32)` bitblast + LRAT,
+   strictly dispatched by `StepOp.subArt` without `"BVP1"` magic-byte sniffing).
 5. `cpc_check_sub_dispatch` (`0x0081..0x0088`) and `cpc_dispatch_rule` (`0x0040..0x0054`,
    `0x0081..0x0088`, `0x00C0..0x00C2`, `0x00D0..0x00D8`), plus `cpc_replay_one_step_ext` /
    `cpc_replay_loop_ext` supporting `flags == 1` sub-checker modes and closed verified modules
@@ -55,6 +56,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt
 
 public section
 
@@ -93,6 +95,7 @@ extern u64 cpc_validate_vmap(u64 work_ptr, u64 vmap_ptr, u64 n_vars, u64 start_i
                              u64 arith_sort);
 extern u64 cpc_check_sub_cc(u64 work_ptr, u64 step_ptr);
 extern u64 cpc_check_sub_lfk(u64 work_ptr, u64 step_ptr, u64 mode_flags);
+extern u64 cpc_check_sub_art(u64 work_ptr, u64 step_ptr);
 extern u64 cpc_check_sub_lia_bb(u64 work_ptr, u64 step_ptr);
 extern u64 cpc_check_sub_bvp(u64 work_ptr, u64 step_ptr);
 extern u64 cpc_check_sub_lrat(u64 work_ptr, u64 step_ptr);
@@ -891,13 +894,6 @@ u64 cpc_check_sub_lia_cutsat(u64 work_ptr, u64 step_ptr) {
   return 1ULL;
 }
 
-/* Fail-closed StepOp.subArt (0x0088) hook (closes S4-03; never sniffs \"BVP1\" magic bytes). */
-u64 cpc_check_sub_art(u64 work_ptr, u64 step_ptr) {
-  (void)work_ptr;
-  (void)step_ptr;
-  return 0ULL;
-}
-
 /* Unified sub-checker router (0x0081..0x0088), strictly dispatched by (opc, flags). */
 u64 cpc_check_sub_dispatch(u64 work_ptr, u64 step_base, u64 pos, u64 mode_flags) {
   u64 step_ptr = step_base + (pos << 2ULL);
@@ -1129,31 +1125,80 @@ u64 cpc_check_sundance_core_bytes(u64 in0_ptr, u64 in0_len, u64 cert_ptr, u64 ce
 end Entry
 
 /-- All new CheckCore rules + sub-dispatcher C0 functions (`Rules + SubCcLfk + SubBvpLrat +
-SubAcCrpLia + Entry`). -/
+SubArt + SubAcCrpLia + Entry`). -/
 @[expose] def checkCoreRulesSubFns : List Fn :=
   cpc_rules_fns ++ cpc_sub_cc_lfk_fns ++ cpc_sub_bvp_lrat_fns ++
-  cpc_sub_ac_crp_lia_fns ++ Entry.cpc_core_entry_fns
+  cpc_sub_art_fns ++ cpc_sub_ac_crp_lia_fns ++ Entry.cpc_core_entry_fns
 
-/-- Complete topological function list for the unified CheckCore module (`147` reused verified
+/-- Complete topological function list for the unified CheckCore module (`210` reused verified
 sub-checker functions + `66` Pass-1 validator functions + `Rules`/`SubDispatch`/`Replay`/`Entry`).
 -/
 @[expose] def checkCoreExtFns : List Fn :=
   sharedSubCheckerFns ++ cpcValidateExtFns ++
   cpc_rules_fns ++ cpc_sub_cc_lfk_fns ++ cpc_sub_bvp_lrat_fns ++
-  [cpc_is_false_node] ++ cpc_sub_ac_crp_lia_fns ++
+  cpc_sub_art_fns ++ [cpc_is_false_node] ++ cpc_sub_ac_crp_lia_fns ++
   [cpc_replay_one_step, cpc_replay_loop] ++ Entry.cpc_core_entry_fns
 
 /-- Closed, acyclic, zero-extern, zero-exit `LeanQbe.T.Module` unifying CPC
 (`cpc_check_phase1_core_bytes`) and Sundance (`cpc_check_sundance_core_bytes`) over the shared
-147-fn `SubLink` registry. -/
+210-fn `SubLink` registry. -/
 @[expose] def checkCoreExtMod : LeanQbe.T.Module :=
   { fns := checkCoreExtFns, externs := [], exits := [] }
 
 theorem checkCoreExtMod_externs : checkCoreExtMod.externs = [] := rfl
 theorem checkCoreExtMod_exits : checkCoreExtMod.exits = [] := rfl
 
-theorem checkCoreExtMod_checkAcyclic : checkCoreExtMod.checkAcyclic = true := by
+private theorem checkFnsCallsOk_append (exits : List Sym) (extSigs : List SigEntry) :
+    ∀ (xs ys : List Fn) (allowed : List SigEntry),
+      Module.checkFnsCallsOk exits extSigs allowed (xs ++ ys) =
+        (Module.checkFnsCallsOk exits extSigs allowed xs &&
+         Module.checkFnsCallsOk exits extSigs (allowed ++ xs.map Fn.sig) ys)
+  | [], _, _ => by simp [Module.checkFnsCallsOk]
+  | fn :: rest, ys, allowed => by
+    simp only [List.cons_append, Module.checkFnsCallsOk, List.map_cons,
+      checkFnsCallsOk_append exits extSigs rest ys (allowed ++ [fn.sig]),
+      Bool.and_assoc, List.append_assoc, List.nil_append]
+
+private theorem checkFnsCallsOk_split_at (k : Nat) (L : List Fn) (allowed : List SigEntry)
+    (h1 : Module.checkFnsCallsOk [] [] allowed (L.take k) = true)
+    (h2 : Module.checkFnsCallsOk [] [] (allowed ++ (L.take k).map Fn.sig) (L.drop k) = true) :
+    Module.checkFnsCallsOk [] [] allowed L = true := by
+  rw [← List.take_append_drop k L, checkFnsCallsOk_append, h1, h2]; rfl
+
+private abbrev extL0 : List Fn := checkCoreExtFns
+private abbrev extL1 : List Fn := extL0.drop 80
+private abbrev extL2 : List Fn := extL1.drop 70
+private abbrev extL3 : List Fn := extL2.drop 60
+private abbrev extA1 : List SigEntry := [] ++ (extL0.take 80).map Fn.sig
+private abbrev extA2 : List SigEntry := extA1 ++ (extL1.take 70).map Fn.sig
+private abbrev extA3 : List SigEntry := extA2 ++ (extL2.take 60).map Fn.sig
+private abbrev extA4 : List SigEntry := extA3 ++ (extL3.take 90).map Fn.sig
+
+private theorem checkCoreExtMod_namesNodup : checkCoreExtMod.checkNamesNodup = true := by
   c0_kernel_rfl
+
+private theorem checkCoreExt_calls0 :
+    Module.checkFnsCallsOk [] [] [] (extL0.take 80) = true := by c0_kernel_rfl
+
+private theorem checkCoreExt_calls1 :
+    Module.checkFnsCallsOk [] [] extA1 (extL1.take 70) = true := by c0_kernel_rfl
+
+private theorem checkCoreExt_calls2 :
+    Module.checkFnsCallsOk [] [] extA2 (extL2.take 60) = true := by c0_kernel_rfl
+
+private theorem checkCoreExt_calls3 :
+    Module.checkFnsCallsOk [] [] extA3 (extL3.take 90) = true := by c0_kernel_rfl
+
+private theorem checkCoreExt_calls4 :
+    Module.checkFnsCallsOk [] [] extA4 (extL3.drop 90) = true := by c0_kernel_rfl
+
+theorem checkCoreExtMod_checkAcyclic : checkCoreExtMod.checkAcyclic = true := by
+  unfold Module.checkAcyclic
+  rw [checkCoreExtMod_namesNodup]; simp only [Bool.true_and, checkCoreExtMod, List.map_nil]
+  exact checkFnsCallsOk_split_at 80 extL0 [] checkCoreExt_calls0
+    (checkFnsCallsOk_split_at 70 extL1 extA1 checkCoreExt_calls1
+      (checkFnsCallsOk_split_at 60 extL2 extA2 checkCoreExt_calls2
+        (checkFnsCallsOk_split_at 90 extL3 extA3 checkCoreExt_calls3 checkCoreExt_calls4)))
 
 theorem cpcSubAcCrpLiaFns_wf : ∀ f ∈ cpc_sub_ac_crp_lia_fns, f.Wf :=
   fns_wf

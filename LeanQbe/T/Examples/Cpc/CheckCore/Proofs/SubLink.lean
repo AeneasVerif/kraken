@@ -8,6 +8,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubFns
 public import LeanQbe.T.Examples.LratBytes.Proofs.Prog
+public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 public import LeanQbe.T.Examples.GrindCheckers.CC.Proofs3
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofs
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProofs
@@ -23,11 +24,12 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # Shared Sub-Checker Closed-Module Linker (`Cpc.CheckCore.Proofs.SubLink`)
 
-Generalized `lift_closed_module` linking all **9 already-verified sub-checker engines** (`147`
+Generalized `lift_closed_module` linking all **10 already-verified sub-checker engines** (`210`
 deduplicated verified C0 functions across `LcnfC0BigNum` 10, `lratBytesModule` 8, `cc_module` 14,
-`lfkCore` 10, `ordC0_module` 4, `bvpoly_module` 16, `ac_module` 15, `liaFast+liaBn` 26, and
-`crpMon+crpBv64Core+crpIntCore` 44) into a single acyclic, zero-extern function table
-`sharedSubCheckerFns` and unified environment `sharedSubEnv` with **ZERO re-proofs** (`<= std3`).
+`lfkCore` 10, `ordC0_module` 4, `bvpoly_module` 16, `ac_module` 15, `liaFast+liaBn` 26,
+`crpMon+crpBv64Core+crpIntCore` 44, and `bbCoreModule` 63) into a single acyclic, zero-extern
+function table `sharedSubCheckerFns` and unified environment `sharedSubEnv` with **ZERO re-proofs**
+(`<= std3`).
 
 Shared `Cpc.CheckCore` dispatchers (`0x0081..0x0088`) extract any sub-checker contract in `O(1)` via
 `AgreesSharedSubs Γ`:
@@ -39,6 +41,8 @@ Shared `Cpc.CheckCore` dispatchers (`0x0081..0x0088`) extract any sub-checker co
   `has_bvpoly_check_zero`, `has_bvpoly_check_bytes` (`0x0085` `StepOp.subBvp`)
 - `has_crp_bv64_check`, `has_crp_int_check` (`0x0086` `StepOp.subCrp` `flags = 0/1`)
 - `has_lia_check_bytes` (`0x0087` `StepOp.subLia` `flags = 1` `Cutsat`)
+- `has_bv_validate`, `has_bv_init_workspace`, `has_bv_eval_program`, `has_bv_coi_mark`,
+  `has_bv_dimacs_write` (`0x0088` `StepOp.subArt`)
 -/
 
 set_option autoImplicit false
@@ -48,6 +52,13 @@ namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.Bitblast.Src
+open LeanQbe.T.Examples.Bitblast.Src.Split
+open LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Validate
+open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.Bitblast.Spec.Driver
+open LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.GrindCheckers
 open LeanQbe.T.Examples.GrindCheckers.CC
 open LeanQbe.T.Examples.GrindCheckers.Linarith
@@ -61,7 +72,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src
 
 export LeanQbe.T.Examples.Cpc.CheckCore.Src (sharedSubCheckerFns sharedSubCheckersMod)
 
-/-- Unified contract environment for all `147` verified functions in `sharedSubCheckerFns`. -/
+/-- Unified contract environment for all `210` verified functions in `sharedSubCheckerFns`. -/
 def sharedSubEnv : Env :=
   Env.override (lratBytesFns.map Fn.name) (Env.ofTable LratBytes.Spec.Prog.specs) <|
   Env.override (cc_fns.map Fn.name) ccEnv <|
@@ -71,6 +82,7 @@ def sharedSubEnv : Env :=
   Env.override (ac_fns.map Fn.name) acEnv <|
   Env.override (liaFns.map Fn.name) liaEnv <|
   Env.override (crpBv64Core_fns.map Fn.name) crpBv64Env <|
+  Env.override (bbCoreFns.map Fn.name) bitblastEnv <|
   crpIntEnv
 
 /-- Agreement predicate stating that `Γbig` agrees with `sharedSubEnv` on every function in
@@ -83,7 +95,7 @@ end -- @[expose] public section
 
 public section
 
-theorem sharedSubCheckerFns_len : sharedSubCheckerFns.length = 147 := by
+theorem sharedSubCheckerFns_len : sharedSubCheckerFns.length = 210 := by
   t_kernel_rfl
 
 theorem sharedSubCheckersMod_checkAcyclic :
@@ -130,6 +142,20 @@ theorem lift_closed_module {Γsub Γbig : Env} {M : Module}
     cases hsig
     exact (hagree g hgMem xs' m' Q' X').mpr hrest.2
 
+/-- Closed `ModuleOk` for `bbCoreModule` (`63` Bitblast core functions, `externs = []`), derived
+directly from `bitblast_moduleOk` with **ZERO re-proofs** (`<= std3`). -/
+theorem bbCoreModule_ok : ModuleOk bitblastEnv bbCoreModule := by
+  refine Module.moduleOk_of_checkAcyclic bbCoreModule_checkAcyclic bbCoreModule_wf ?_
+  intro fn hfn xs m Q X hspec
+  rcases list_split_of_mem hfn with ⟨pre, post, hsplit⟩
+  have hbig : Bitblast.Src.Full.bitblastModule.fns =
+      pre ++ fn :: (post ++ [Split.bvSolveBytesFn]) := by
+    rw [Bitblast.Src.Full.bitblastModule_fns, bitblastFns_split]
+    change bbCoreModule.fns ++ [Split.bvSolveBytesFn] = _
+    rw [hsplit]
+    simp [List.append_assoc]
+  exact (bitblast_moduleOk.fnsOk pre fn (post ++ [Split.bvSolveBytesFn]) hbig).2.2 xs m Q X hspec
+
 /-! ## 1. Pairwise Disjointness & Per-Engine `sharedSubEnv` Projections -/
 
 private theorem not_mem_of_contains_false {xs : List Sym} {s : Sym}
@@ -147,6 +173,7 @@ private abbrev pfx5 : List Sym := pfx4 ++ bvpoly_fns.map Fn.name
 private abbrev pfx6 : List Sym := pfx5 ++ ac_fns.map Fn.name
 private abbrev pfx7 : List Sym := pfx6 ++ liaFns.map Fn.name
 private abbrev pfx8 : List Sym := pfx7 ++ crpBv64Core_fns.map Fn.name
+private abbrev pfx9 : List Sym := pfx8 ++ bbCoreFns.map Fn.name
 
 private theorem disj_cc_pfx1 :
     (cc_fns.map Fn.name).all (fun s => !pfx1.contains s) = true := by decide
@@ -162,10 +189,12 @@ private theorem disj_lia_pfx6 :
     (liaFns.map Fn.name).all (fun s => !pfx6.contains s) = true := by decide
 private theorem disj_crpBv64Core_pfx7 :
     (crpBv64Core_fns.map Fn.name).all (fun s => !pfx7.contains s) = true := by decide
-private theorem disj_crpMon_pfx8 :
-    (crpMon_fns.map Fn.name).all (fun s => !pfx8.contains s) = true := by decide
-private theorem disj_crpIntCore_pfx8 :
-    (crpIntCore_fns.map Fn.name).all (fun s => !pfx8.contains s) = true := by decide
+private theorem disj_bbCore_pfx8 :
+    (bbCoreFns.map Fn.name).all (fun s => !pfx8.contains s) = true := by decide
+private theorem disj_crpMon_pfx9 :
+    (crpMon_fns.map Fn.name).all (fun s => !pfx9.contains s) = true := by decide
+private theorem disj_crpIntCore_pfx9 :
+    (crpIntCore_fns.map Fn.name).all (fun s => !pfx9.contains s) = true := by decide
 
 private theorem not_mem_append_left {α : Type _} {s : α} {a b : List α}
     (h : s ∉ a ++ b) : s ∉ a := fun ha => h (List.mem_append_left _ ha)
@@ -252,8 +281,30 @@ theorem sharedSubEnv_lia (fn : Fn) (h : fn ∈ liaFns) (xs m Q X) :
       Env.override_neg (not_mem_append_right h6)]
   exact Env.override_pos (List.mem_map.mpr ⟨fn, h, rfl⟩)
 
-private theorem peel_pfx8 {s : Sym} (h8 : s ∉ pfx8) (as rs xs m Q X) :
+private theorem peel_pfx9 {s : Sym} (h9 : s ∉ pfx9) (as rs xs m Q X) :
     sharedSubEnv s as rs xs m Q X ↔ crpIntEnv s as rs xs m Q X := by
+  have h8 := not_mem_append_left h9
+  have h7 := not_mem_append_left h8
+  have h6 := not_mem_append_left h7
+  have h5 := not_mem_append_left h6
+  have h4 := not_mem_append_left h5
+  have h3 := not_mem_append_left h4
+  have h2 := not_mem_append_left h3
+  unfold sharedSubEnv
+  rw [Env.override_neg (not_mem_append_left h2),
+      Env.override_neg (not_mem_append_right h2),
+      Env.override_neg (not_mem_append_right h3),
+      Env.override_neg (not_mem_append_right h4),
+      Env.override_neg (not_mem_append_right h5),
+      Env.override_neg (not_mem_append_right h6),
+      Env.override_neg (not_mem_append_right h7),
+      Env.override_neg (not_mem_append_right h8),
+      Env.override_neg (not_mem_append_right h9)]
+
+theorem sharedSubEnv_bb (fn : Fn) (h : fn ∈ bbCoreFns) (xs m Q X) :
+    sharedSubEnv fn.name fn.as fn.rs xs m Q X ↔ bitblastEnv fn.name fn.as fn.rs xs m Q X := by
+  have h8 := not_mem_of_contains_false
+    (List.all_eq_true.mp disj_bbCore_pfx8 fn.name (List.mem_map.mpr ⟨fn, h, rfl⟩))
   have h7 := not_mem_append_left h8
   have h6 := not_mem_append_left h7
   have h5 := not_mem_append_left h6
@@ -269,6 +320,7 @@ private theorem peel_pfx8 {s : Sym} (h8 : s ∉ pfx8) (as rs xs m Q X) :
       Env.override_neg (not_mem_append_right h6),
       Env.override_neg (not_mem_append_right h7),
       Env.override_neg (not_mem_append_right h8)]
+  exact Env.override_pos (List.mem_map.mpr ⟨fn, h, rfl⟩)
 
 theorem sharedSubEnv_crpBv64Core (fn : Fn) (h : fn ∈ crpBv64Core_fns) (xs m Q X) :
     sharedSubEnv fn.name fn.as fn.rs xs m Q X ↔ crpBv64Env fn.name fn.as fn.rs xs m Q X := by
@@ -291,15 +343,15 @@ theorem sharedSubEnv_crpBv64Core (fn : Fn) (h : fn ∈ crpBv64Core_fns) (xs m Q 
 
 theorem sharedSubEnv_crpMon_int (fn : Fn) (h : fn ∈ crpMon_fns) (xs m Q X) :
     sharedSubEnv fn.name fn.as fn.rs xs m Q X ↔ crpIntEnv fn.name fn.as fn.rs xs m Q X := by
-  have h8 := not_mem_of_contains_false
-    (List.all_eq_true.mp disj_crpMon_pfx8 fn.name (List.mem_map.mpr ⟨fn, h, rfl⟩))
-  exact peel_pfx8 h8 fn.as fn.rs xs m Q X
+  have h9 := not_mem_of_contains_false
+    (List.all_eq_true.mp disj_crpMon_pfx9 fn.name (List.mem_map.mpr ⟨fn, h, rfl⟩))
+  exact peel_pfx9 h9 fn.as fn.rs xs m Q X
 
 theorem sharedSubEnv_crpIntCore (fn : Fn) (h : fn ∈ crpIntCore_fns) (xs m Q X) :
     sharedSubEnv fn.name fn.as fn.rs xs m Q X ↔ crpIntEnv fn.name fn.as fn.rs xs m Q X := by
-  have h8 := not_mem_of_contains_false
-    (List.all_eq_true.mp disj_crpIntCore_pfx8 fn.name (List.mem_map.mpr ⟨fn, h, rfl⟩))
-  exact peel_pfx8 h8 fn.as fn.rs xs m Q X
+  have h9 := not_mem_of_contains_false
+    (List.all_eq_true.mp disj_crpIntCore_pfx9 fn.name (List.mem_map.mpr ⟨fn, h, rfl⟩))
+  exact peel_pfx9 h9 fn.as fn.rs xs m Q X
 
 theorem sharedSubEnv_lfk (fn : Fn) (h : fn ∈ lfkFns) (xs m Q X) :
     sharedSubEnv fn.name fn.as fn.rs xs m Q X ↔ lfkEnv fn.name fn.as fn.rs xs m Q X := by
@@ -333,7 +385,7 @@ theorem sharedSubEnv_crpInt (fn : Fn) (h : fn ∈ crpIntFns) (xs m Q X) :
 
 private theorem mem_shared_of_lia {fn : Fn} (h : fn ∈ liaFns) : fn ∈ sharedSubCheckerFns := by
   simp only [liaFns, List.mem_append] at h
-  simp only [sharedSubCheckerFns, List.mem_append]
+  simp only [sharedSubCheckerFns, List.mem_append]; left
   rcases h with (h1 | h2) | h3
   · left; left; left; left; left; left; left; left; left; left; left; exact h1
   · left; left; left; left; right; exact h2
@@ -345,13 +397,13 @@ private theorem mem_shared_of_lfk {fn : Fn} (h : fn ∈ lfkFns) : fn ∈ sharedS
   · refine mem_shared_of_lia ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hbn
     rcases hbn with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [liaFns, liaBnPrims]
-  · simp only [sharedSubCheckerFns, List.mem_append]
+  · simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; left; left; right; exact hcore
 
 private theorem mem_shared_of_crpBv64 {fn : Fn} (h : fn ∈ crpBv64Fns) :
     fn ∈ sharedSubCheckerFns := by
   simp only [crpBv64Fns, List.mem_append] at h
-  simp only [sharedSubCheckerFns, List.mem_append]
+  simp only [sharedSubCheckerFns, List.mem_append]; left
   rcases h with hmon | hcore
   · left; left; right; exact hmon
   · left; right; exact hcore
@@ -363,10 +415,10 @@ private theorem mem_shared_of_crpInt {fn : Fn} (h : fn ∈ crpIntFns) :
   · refine mem_shared_of_lia ?_
     simp only [crpBnLimbFns, List.mem_cons, List.not_mem_nil, or_false] at hbn
     rcases hbn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [liaFns, liaBnPrims]
-  · simp only [sharedSubCheckerFns, List.mem_append]; left; left; right; exact hmon
-  · simp only [sharedSubCheckerFns, List.mem_append]; right; exact hcore
+  · simp only [sharedSubCheckerFns, List.mem_append]; left; left; left; right; exact hmon
+  · simp only [sharedSubCheckerFns, List.mem_append]; left; right; exact hcore
 
-/-- **Master 147-Function Sub-Checker Linking Theorem (`<= std3`, `0` re-proofs):**
+/-- **Master 210-Function Sub-Checker Linking Theorem (`<= std3`, `0` re-proofs):**
 Every function in `sharedSubCheckerFns` is well-formed and satisfies `Func.wp Γbig` in any
 environment `Γbig` agreeing with `sharedSubEnv`. -/
 theorem sharedSubCheckers_ok {Γbig : Env} (hAgree : AgreesSharedSubs Γbig) :
@@ -378,40 +430,44 @@ theorem sharedSubCheckers_ok {Γbig : Env} (hAgree : AgreesSharedSubs Γbig) :
   have hLrat := lift_closed_module LratBytes.Proofs.Prog.lratBytes_moduleOk rfl
     (fun fn hf xs m Q X =>
       have hm : fn ∈ sharedSubCheckerFns := by
-        simp only [sharedSubCheckerFns, List.mem_append]
+        simp only [sharedSubCheckerFns, List.mem_append]; left
         left; left; left; left; left; left; left; left; left; left; right; exact hf
       (hAgree fn hm xs m Q X).trans (sharedSubEnv_lrat fn hf xs m Q X))
   have hCc := lift_closed_module ccModule_ok rfl (fun fn hf xs m Q X =>
     have hm : fn ∈ sharedSubCheckerFns := by
-      simp only [sharedSubCheckerFns, List.mem_append]
+      simp only [sharedSubCheckerFns, List.mem_append]; left
       left; left; left; left; left; left; left; left; left; right; exact hf
     (hAgree fn hm xs m Q X).trans (sharedSubEnv_cc fn hf xs m Q X))
   have hLfk := lift_closed_module lfkModule_ok rfl (fun fn hf xs m Q X =>
     (hAgree fn (mem_shared_of_lfk hf) xs m Q X).trans (sharedSubEnv_lfk fn hf xs m Q X))
   have hOrd := lift_closed_module orderModule_ok rfl (fun fn hf xs m Q X =>
     have hm : fn ∈ sharedSubCheckerFns := by
-      simp only [sharedSubCheckerFns, List.mem_append]
+      simp only [sharedSubCheckerFns, List.mem_append]; left
       left; left; left; left; left; left; left; right; exact hf
     (hAgree fn hm xs m Q X).trans (sharedSubEnv_ord fn hf xs m Q X))
   have hBvp := lift_closed_module bvPolyModule_ok rfl (fun fn hf xs m Q X =>
     have hm : fn ∈ sharedSubCheckerFns := by
-      simp only [sharedSubCheckerFns, List.mem_append]
+      simp only [sharedSubCheckerFns, List.mem_append]; left
       left; left; left; left; left; left; right; exact hf
     (hAgree fn hm xs m Q X).trans (sharedSubEnv_bvp fn hf xs m Q X))
   have hAc := lift_closed_module acModule_ok rfl (fun fn hf xs m Q X =>
     have hm : fn ∈ sharedSubCheckerFns := by
-      simp only [sharedSubCheckerFns, List.mem_append]
+      simp only [sharedSubCheckerFns, List.mem_append]; left
       left; left; left; left; left; right; exact hf
     (hAgree fn hm xs m Q X).trans (sharedSubEnv_ac fn hf xs m Q X))
   have hCrpBv := lift_closed_module crpBv64_moduleOk rfl (fun fn hf xs m Q X =>
     (hAgree fn (mem_shared_of_crpBv64 hf) xs m Q X).trans (sharedSubEnv_crpBv64 fn hf xs m Q X))
   have hCrpInt := lift_closed_module crpInt_moduleOk rfl (fun fn hf xs m Q X =>
     (hAgree fn (mem_shared_of_crpInt hf) xs m Q X).trans (sharedSubEnv_crpInt fn hf xs m Q X))
+  have hBb := lift_closed_module bbCoreModule_ok rfl (fun fn hf xs m Q X =>
+    have hm : fn ∈ sharedSubCheckerFns := by
+      simp only [sharedSubCheckerFns, List.mem_append]; right; exact hf
+    (hAgree fn hm xs m Q X).trans (sharedSubEnv_bb fn hf xs m Q X))
   constructor
   · intro fn hfn
     simp only [sharedSubCheckerFns, List.mem_append] at hfn
     rcases hfn with
-      ((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
+      (((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
     · exact hLia.1 fn (by simp [liaModule, liaFns, h])
     · exact hLrat.1 fn h
     · exact hCc.1 fn h
@@ -424,10 +480,11 @@ theorem sharedSubCheckers_ok {Γbig : Env} (hAgree : AgreesSharedSubs Γbig) :
     · exact hCrpBv.1 fn (by simp [crpBv64Module, crpBv64Fns, h])
     · exact hCrpBv.1 fn (by simp [crpBv64Module, crpBv64Fns, h])
     · exact hCrpInt.1 fn (by simp [crpIntModule, crpIntFns, h])
+    · exact hBb.1 fn h
   · intro fn hfn xs m Q X hspec
     simp only [sharedSubCheckerFns, List.mem_append] at hfn
     rcases hfn with
-      ((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
+      (((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
     · exact hLia.2 fn (by simp [liaModule, liaFns, h]) xs m Q X hspec
     · exact hLrat.2 fn h xs m Q X hspec
     · exact hCc.2 fn h xs m Q X hspec
@@ -440,6 +497,7 @@ theorem sharedSubCheckers_ok {Γbig : Env} (hAgree : AgreesSharedSubs Γbig) :
     · exact hCrpBv.2 fn (by simp [crpBv64Module, crpBv64Fns, h]) xs m Q X hspec
     · exact hCrpBv.2 fn (by simp [crpBv64Module, crpBv64Fns, h]) xs m Q X hspec
     · exact hCrpInt.2 fn (by simp [crpIntModule, crpIntFns, h]) xs m Q X hspec
+    · exact hBb.2 fn h xs m Q X hspec
 
 /-- Closed `ModuleOk` for `sharedSubCheckersMod` itself (`<= std3`). -/
 theorem sharedSubCheckersMod_ok : ModuleOk sharedSubEnv sharedSubCheckersMod := by
@@ -458,7 +516,7 @@ private theorem sharedSubs_sat_lrat {Γ : Env} (h : AgreesSharedSubs Γ) :
     let fnHdr : Fn := ⟨"lb_parse_dimacs_header", [i64, i64, i64], [i64], lbParseDimacsHeader⟩
     have hmem : fnHdr ∈ lratBytesFns := by simp [fnHdr, lratBytesFns]
     have hm : fnHdr ∈ sharedSubCheckerFns := by
-      simp only [sharedSubCheckerFns, List.mem_append]
+      simp only [sharedSubCheckerFns, List.mem_append]; left
       left; left; left; left; left; left; left; left; left; left; right; exact hmem
     exact (h fnHdr hm xs m Q X).mpr
       ((sharedSubEnv_lrat fnHdr hmem xs m Q X).mpr
@@ -468,7 +526,7 @@ private theorem sharedSubs_sat_lrat {Γ : Env} (h : AgreesSharedSubs Γ) :
       ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩
     have hmem : fnLrat ∈ lratBytesFns := by simp [fnLrat, lratBytesFns]
     have hm : fnLrat ∈ sharedSubCheckerFns := by
-      simp only [sharedSubCheckerFns, List.mem_append]
+      simp only [sharedSubCheckerFns, List.mem_append]; left
       left; left; left; left; left; left; left; left; left; left; right; exact hmem
     exact (h fnLrat hm xs m Q X).mpr
       ((sharedSubEnv_lrat fnLrat hmem xs m Q X).mpr
@@ -487,7 +545,7 @@ theorem has_cc_solve_bytes {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : cc_solve_bytes ∈ cc_fns := by simp [cc_fns]
   have hm : cc_solve_bytes ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; left; left; left; right; exact hmem
   exact (h cc_solve_bytes hm xs m Q X).mpr
     ((sharedSubEnv_cc cc_solve_bytes hmem xs m Q X).mpr hs)
@@ -504,7 +562,7 @@ theorem has_order_check_unsat_bytes {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : order_check_unsat_bytes ∈ ordC0_fns := by simp [ordC0_fns]
   have hm : order_check_unsat_bytes ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; left; right; exact hmem
   exact (h order_check_unsat_bytes hm xs m Q X).mpr
     ((sharedSubEnv_ord order_check_unsat_bytes hmem xs m Q X).mpr hs)
@@ -514,7 +572,7 @@ theorem has_bvpoly_width_mask {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : bvpoly_width_mask ∈ bvpoly_fns := by simp [bvpoly_fns]
   have hm : bvpoly_width_mask ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; right; exact hmem
   exact (h bvpoly_width_mask hm xs m Q X).mpr
     ((sharedSubEnv_bvp bvpoly_width_mask hmem xs m Q X).mpr hs)
@@ -524,7 +582,7 @@ theorem has_bvpoly_poly_end {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : bvpoly_poly_end ∈ bvpoly_fns := by simp [bvpoly_fns]
   have hm : bvpoly_poly_end ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; right; exact hmem
   exact (h bvpoly_poly_end hm xs m Q X).mpr
     ((sharedSubEnv_bvp bvpoly_poly_end hmem xs m Q X).mpr hs)
@@ -534,7 +592,7 @@ theorem has_bvpoly_mul_acc {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : bvpoly_mul_acc ∈ bvpoly_fns := by simp [bvpoly_fns]
   have hm : bvpoly_mul_acc ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; right; exact hmem
   exact (h bvpoly_mul_acc hm xs m Q X).mpr
     ((sharedSubEnv_bvp bvpoly_mul_acc hmem xs m Q X).mpr hs)
@@ -544,7 +602,7 @@ theorem has_bvpoly_sort {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : bvpoly_sort ∈ bvpoly_fns := by simp [bvpoly_fns]
   have hm : bvpoly_sort ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; right; exact hmem
   exact (h bvpoly_sort hm xs m Q X).mpr
     ((sharedSubEnv_bvp bvpoly_sort hmem xs m Q X).mpr hs)
@@ -554,7 +612,7 @@ theorem has_bvpoly_check_zero {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : bvpoly_check_zero ∈ bvpoly_fns := by simp [bvpoly_fns]
   have hm : bvpoly_check_zero ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; right; exact hmem
   exact (h bvpoly_check_zero hm xs m Q X).mpr
     ((sharedSubEnv_bvp bvpoly_check_zero hmem xs m Q X).mpr hs)
@@ -564,7 +622,7 @@ theorem has_bvpoly_check_bytes {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : bvpoly_check_bytes ∈ bvpoly_fns := by simp [bvpoly_fns]
   have hm : bvpoly_check_bytes ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; left; right; exact hmem
   exact (h bvpoly_check_bytes hm xs m Q X).mpr
     ((sharedSubEnv_bvp bvpoly_check_bytes hmem xs m Q X).mpr hs)
@@ -574,7 +632,7 @@ theorem has_ac_check_mode0 {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : ac_check_mode0 ∈ ac_fns := by simp [ac_fns]
   have hm : ac_check_mode0 ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; right; exact hmem
   exact (h ac_check_mode0 hm xs m Q X).mpr
     ((sharedSubEnv_ac ac_check_mode0 hmem xs m Q X).mpr hs)
@@ -584,7 +642,7 @@ theorem has_ac_check_bytes {Γ : Env} (h : AgreesSharedSubs Γ) :
   intro xs m Q X hs
   have hmem : ac_check_bytes ∈ ac_fns := by simp [ac_fns]
   have hm : ac_check_bytes ∈ sharedSubCheckerFns := by
-    simp only [sharedSubCheckerFns, List.mem_append]
+    simp only [sharedSubCheckerFns, List.mem_append]; left
     left; left; left; left; left; right; exact hmem
   exact (h ac_check_bytes hm xs m Q X).mpr
     ((sharedSubEnv_ac ac_check_bytes hmem xs m Q X).mpr hs)
@@ -610,7 +668,77 @@ theorem has_crp_int_check {Γ : Env} (h : AgreesSharedSubs Γ) :
   exact (h crp_int_check (mem_shared_of_crpInt hmem) xs m Q X).mpr
     ((sharedSubEnv_crpInt crp_int_check hmem xs m Q X).mpr hs)
 
+private theorem mem_bbCoreFns_of_mem_full {fn : Fn} (h : fn ∈ Bitblast.Src.Full.bitblastFns)
+    (hne : fn.name ≠ "bv_solve_bytes") : fn ∈ bbCoreFns := by
+  rw [bitblastFns_split, List.mem_append, List.mem_singleton] at h
+  exact h.resolve_right fun heq => hne (by rw [heq, Split.bvSolveBytesFn_name])
+
+private theorem has_bbCore_fn {Γ : Env} (h : AgreesSharedSubs Γ)
+    {as bs : List Ty} {name : Sym} {body : Func as bs} {spec : Spec as bs}
+    (hfn : (⟨name, as, bs, body⟩ : Fn) ∈ bbCoreFns)
+    (he : ⟨name, as, bs, spec, true⟩ ∈ bitblastSpecTable) (hX : Spec.XFree spec) :
+    Γ.Has name spec := by
+  have hsatBb : bitblastEnv.Sat bitblastSpecTable := Env.Sat.ofTable_self bitblastSpecTable_nodup
+  have hbb := Env.Sat.has hsatBb he hX
+  have hm : (⟨name, as, bs, body⟩ : Fn) ∈ sharedSubCheckerFns := by
+    simp only [sharedSubCheckerFns, List.mem_append]; right; exact hfn
+  intro xs m Q X hs
+  exact (h _ hm xs m Q X).mpr ((sharedSubEnv_bb _ hfn xs m Q X).mpr (hbb xs m Q X hs))
+
+theorem has_bv_validate {Γ : Env} (h : AgreesSharedSubs Γ) :
+    Γ.Has "bv_validate" bvValidateSpec :=
+  has_bbCore_fn h (body := Bitblast.Src.Validate.bv_validate_body)
+    (mem_bbCoreFns_of_mem_full (by
+      rw [Bitblast.Src.Full.bitblastFns]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_of_getElem? (i := 3) rfl))))))) (by decide))
+    (by simp [bitblastSpecTable, bitblastOwnSpecTable, Bitblast.Spec.Validate.specs])
+    bvValidateSpec_xfree
+
+theorem has_bv_init_workspace {Γ : Env} (h : AgreesSharedSubs Γ) :
+    Γ.Has "bv_init_workspace" bvInitWorkspaceSpec :=
+  has_bbCore_fn h (body := Bitblast.Src.Driver.bv_init_workspace_body)
+    (mem_bbCoreFns_of_mem_full (by
+      rw [Bitblast.Src.Full.bitblastFns]
+      exact List.mem_append_right _ (List.mem_of_getElem? (i := 5) rfl)) (by decide))
+    (by simp [bitblastSpecTable, bitblastOwnSpecTable, Bitblast.Spec.Driver.specs])
+    bvInitWorkspaceSpec_xfree
+
+theorem has_bv_eval_program {Γ : Env} (h : AgreesSharedSubs Γ) :
+    Γ.Has "bv_eval_program" bvEvalProgramSpec :=
+  has_bbCore_fn h (body := Bitblast.Src.Driver.bv_eval_program_body)
+    (mem_bbCoreFns_of_mem_full (by
+      rw [Bitblast.Src.Full.bitblastFns]
+      exact List.mem_append_right _ (List.mem_of_getElem? (i := 4) rfl)) (by decide))
+    (by simp [bitblastSpecTable, bitblastOwnSpecTable, Bitblast.Spec.Driver.specs])
+    bvEvalProgramSpec_xfree
+
+theorem has_bv_coi_mark {Γ : Env} (h : AgreesSharedSubs Γ) :
+    Γ.Has "bv_coi_mark" bvCoiMarkSpec :=
+  has_bbCore_fn h (body := Bitblast.Src.Tseitin.bv_coi_mark_body)
+    (mem_bbCoreFns_of_mem_full (by
+      rw [Bitblast.Src.Full.bitblastFns]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_left _ (List.mem_append_right _
+          (List.mem_of_getElem? (i := 0) rfl)))))) (by decide))
+    (by simp [bitblastSpecTable, bitblastOwnSpecTable, Bitblast.Spec.Tseitin.specs])
+    bvCoiMarkSpec_xfree
+
+theorem has_bv_dimacs_write {Γ : Env} (h : AgreesSharedSubs Γ) :
+    Γ.Has "bv_dimacs_write" bvDimacsWriteSpec :=
+  has_bbCore_fn h (body := Bitblast.Src.Tseitin.bv_dimacs_write_body)
+    (mem_bbCoreFns_of_mem_full (by
+      rw [Bitblast.Src.Full.bitblastFns]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_left _ (List.mem_append_right _
+          (List.mem_of_getElem? (i := 7) rfl)))))) (by decide))
+    (by simp [bitblastSpecTable, bitblastOwnSpecTable, Bitblast.Spec.Tseitin.specs])
+    bvDimacsWriteSpec_xfree
+
 /-! ## 4. Compile-Time `#assert_std3` Kernel Axiom Audits -/
+
+#assert_std3 bbCoreModule_ok
 
 #assert_std3 sharedSubCheckersMod_checkAcyclic
 #assert_std3 sharedSubCheckerFns_nodup
