@@ -1084,21 +1084,23 @@ static inline u32 pc_mk_or3_pooled(PropCloseWs & ws, u32 x, u32 y, u32 z) {
 }
 
 void pc_emit_step(PropCloseWs & ws, u32 opc, u32 concl, const u32 *args, u32 na) {
+  u32 np = (ws.cur_step_dep != CPC_NONE_ID) ? 1u : 0u;
   if (ws.oom != 0u || ws.n_steps >= ws.cap_steps ||
-      ws.n_step_words + 4u + na > ws.cap_step_words) {
+      ws.n_step_words + 4u + np + na > ws.cap_step_words) {
     ws.oom = 1u; return;
   }
   u32 p = ws.n_step_words;
   ws.step_words[p] = opc & 0xFFFFu; ws.step_words[p + 1u] = concl;
-  ws.step_words[p + 2u] = 0u;       ws.step_words[p + 3u] = na;
-  for (u32 i = 0u; i < na; i = i + 1u) { ws.step_words[p + 4u + i] = args[i]; }
+  ws.step_words[p + 2u] = np;       ws.step_words[p + 3u] = na;
+  if (np == 1u) { ws.step_words[p + 4u] = ws.cur_step_dep; }
+  for (u32 i = 0u; i < na; i = i + 1u) { ws.step_words[p + 4u + np + i] = args[i]; }
   u32 sid = ws.n_steps;
   ws.step_off[sid] = p;
-  ws.step_off[sid + 1u] = p + 4u + na;
+  ws.step_off[sid + 1u] = p + 4u + np + na;
   ws.step_dep[sid] = ws.cur_step_dep;
   ws.cur_step_dep = CPC_NONE_ID;
   ws.cur_cl_step = sid;
-  ws.n_step_words = p + 4u + na;
+  ws.n_step_words = p + 4u + np + na;
   ws.n_steps = sid + 1u;
 }
 
@@ -1514,8 +1516,11 @@ u64 pc_trim_emit_sub_lrat(PropCloseWs const & ws, const u8 *lr_buf, u64 lr_len_a
   u64 wpos = 64ULL;
   for (u32 s = 0u; s < ws.n_steps; s = s + 1u) {
     if (used_s[s] == 0u) { continue; }
-    for (u32 w = ws.step_off[s]; w < ws.step_off[s + 1u]; w = w + 1u) {
-      write_u32_le(pay_dst, wpos, ws.step_words[w]); wpos = wpos + 4ULL;
+    u32 w0 = ws.step_off[s];
+    u32 snp = ws.step_words[w0 + 2u];
+    for (u32 w = w0; w < ws.step_off[s + 1u]; w = w + 1u) {
+      u32 wv = (w >= w0 + 4u && w < w0 + 4u + snp) ? map_s[ws.step_words[w]] : ws.step_words[w];
+      write_u32_le(pay_dst, wpos, wv); wpos = wpos + 4ULL;
     }
   }
   write_u32_le(pay_dst, wpos + 0ULL, STEP_OP_SUB_LRAT);

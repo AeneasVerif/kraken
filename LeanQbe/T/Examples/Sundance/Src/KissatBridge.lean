@@ -242,7 +242,7 @@ u64 emit_cpcp_sub_cert(ProbView const & pv, u32 sub_step_opc,
   }
   u32 n_prior = na + n_proj;
   u32 n_steps = n_prior + 1u;
-  u32 step_words = na * 5u + n_proj * 6u + (4u + n_prior + sub_n_arg);
+  u32 step_words = na * 5u + n_proj * 7u + (4u + n_prior + sub_n_arg);
   u64 aux_aligned = align8_u64(payload_len);
   if (aux_aligned > 0x7FFFFFFFULL) { return 0ULL; }
   u64 sort_x_off = 64ULL;
@@ -296,11 +296,12 @@ u64 emit_cpcp_sub_cert(ProbView const & pv, u32 sub_step_opc,
         for (u32 j = 0u; j < nc; j = j + 1u) {
           write_u32_le(out_ptr, spos + 0ULL, STEP_OP_CNF_AND_POS);
           write_u32_le(out_ptr, spos + 4ULL, pv.child_at(ak, j));
-          write_u32_le(out_ptr, spos + 8ULL, 0u);
+          write_u32_le(out_ptr, spos + 8ULL, 1u);
           write_u32_le(out_ptr, spos + 12ULL, 2u);
-          write_u32_le(out_ptr, spos + 16ULL, ak);
-          write_u32_le(out_ptr, spos + 20ULL, j);
-          spos = spos + 24ULL;
+          write_u32_le(out_ptr, spos + 16ULL, k);
+          write_u32_le(out_ptr, spos + 20ULL, ak);
+          write_u32_le(out_ptr, spos + 24ULL, j);
+          spos = spos + 28ULL;
         }
       }
     }
@@ -764,12 +765,18 @@ extern \"C\" u64 sundance_bv_check_cpcp_cert(const u8 *prob_ptr, u64 prob_len,
         u32 slot = read_u32_le(cert_ptr, spos + 16ULL);
         if (slot >= pv->n_asserts || pv->get_assert(slot) != concl) { return 0ULL; }
         fact_concl[s] = concl;
-      } else if (opc == STEP_OP_CNF_AND_POS && n_prem == 0u && n_arg == 2u) {
-        u32 atid = read_u32_le(cert_ptr, spos + 16ULL);
-        u32 cidx = read_u32_le(cert_ptr, spos + 20ULL);
+      } else if (opc == STEP_OP_CNF_AND_POS && (n_prem == 0u || n_prem == 1u) && n_arg == 2u) {
+        u64 aoff = spos + 16ULL + static_cast<u64>(n_prem) * 4ULL;
+        u32 atid = read_u32_le(cert_ptr, aoff);
+        u32 cidx = read_u32_le(cert_ptr, aoff + 4ULL);
         bool prov = false;
-        for (u32 k = 0u; k < s; k = k + 1u) {
-          if (fact_concl[k] == atid) { prov = true; break; }
+        if (n_prem == 1u) {
+          u32 p0 = read_u32_le(cert_ptr, spos + 16ULL);
+          prov = (p0 < s && fact_concl[p0] == atid);
+        } else {
+          for (u32 k = 0u; k < s; k = k + 1u) {
+            if (fact_concl[k] == atid) { prov = true; break; }
+          }
         }
         if (!prov || atid >= pv->n_nodes || pv->node_op(atid) != NOP_AND ||
             cidx >= pv->child_count(atid) || pv->child_at(atid, cidx) != concl) {

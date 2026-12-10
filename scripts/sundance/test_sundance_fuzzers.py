@@ -146,7 +146,7 @@ class CertAdversarialAndDdminTests(unittest.TestCase):
     seen_ops = {m.op for m in mutants}
     self.assertEqual(len(seen_ops), 11, f"expected all 11 mutation ops, got {seen_ops}")
 
-    # Checker Python command emulating sundance_check_bytes rc (1=accept, 0=reject).
+    # Checker Python command emulating cpc_check_sundance_core_bytes rc (1=accept, 0=reject).
     chk_code = (
         "import sys; sys.path.insert(0, 'scripts/sundance'); "
         "import fuzz_cert_adversarial as fc; from pathlib import Path; "

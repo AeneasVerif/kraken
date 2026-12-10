@@ -583,9 +583,15 @@ static bool cd_encode_prob_asserts(CdclTState * st) {
         if (sp + nc > st->cap_vars) { return false; }
         for (u32 k = 0u; k < nc; k = k + 1u) {
           u32 ch = (node_ar(nd) == AR_INLINE2) ? ((k == 0u) ? nd.a0 : nd.a1) : d->pool[nd.a0 + k];
-          st->u32_scr[0] = cur; st->u32_scr[1] = k;
           u32 cstep = st->n_steps;
-          cdclt_emit_step(st, 0x0040u, ch, st->u32_scr, 2u);
+          if (7u <= st->cap_step_words - st->n_step_words) {
+            u32 off = st->n_step_words;
+            st->step_words[off] = 0x0040u;        st->step_words[off + 1u] = ch;
+            st->step_words[off + 2u] = 1u;        st->step_words[off + 3u] = 2u;
+            st->step_words[off + 4u] = cur_step;
+            st->step_words[off + 5u] = cur;       st->step_words[off + 6u] = k;
+            st->n_step_words = off + 7u;          st->n_steps = cstep + 1u;
+          }
           st->u32_scr[2u + (k % 12u)] = cstep;
           if (node_op(d->nodes[ch]) == OP_BOOL_FALSE) {
             st->saw_top_false = 1u; st->root_unsat = 1u;

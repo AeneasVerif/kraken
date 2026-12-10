@@ -256,16 +256,15 @@ extern uint64_t sundance_bv_elim_solve_scpr(uint64_t prob_ptr, uint64_t prob_len
 extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                               uint64_t cert_ptr, uint64_t cert_len,
                                               uint64_t work_ptr, uint64_t work_len);
-uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
-                              uint64_t cert_ptr, uint64_t cert_len,
-                              uint64_t work_ptr, uint64_t work_len) {
-  return cpc_check_sundance_core_bytes(prob_ptr, prob_len, cert_ptr, cert_len,
-                                       work_ptr, work_len);
-}
 #else
 extern uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                      uint64_t cert_ptr, uint64_t cert_len,
                                      uint64_t work_ptr, uint64_t work_len);
+uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
+                                       uint64_t cert_ptr, uint64_t cert_len,
+                                       uint64_t work_ptr, uint64_t work_len) {
+  return sundance_check_bytes(prob_ptr, prob_len, cert_ptr, cert_len, work_ptr, work_len);
+}
 #endif
 extern uint64_t sundance_frontend_query_bytes(uint64_t in_ptr, uint64_t in_len_and_query,
                                               uint64_t out_ptr, uint64_t out_cap,
@@ -434,7 +433,7 @@ static int can_route_cdclt(uint32_t tmask, const uint8_t *prob_p, uint64_t plen)
          !prob_has_arith_preds_or_div(prob_p, plen);
 }
 
-/* Stage-1 pure solve-only dispatcher (skips CPCP emission and sundance_check_bytes). */
+/* Stage-1 pure solve-only dispatcher (skips CPCP emission and cpc_check_sundance_core_bytes). */
 static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_enc,
                                uint32_t fuel32, uint8_t *work_ptr, size_t work_cap,
                                uint32_t *out_eng, uint32_t *out_nodes, uint32_t *out_asserts) {
@@ -547,7 +546,7 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   return 0ULL;
 }
 
-/* Stage-2 solve+emit dispatcher (emits SCPR PROB + CPCP/model without sundance_check_bytes). */
+/* Stage-2 solve+emit dispatcher (emits SCPR PROB + CPCP/model without cpc_check_sundance_core_bytes). */
 static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_enc,
                                uint32_t fuel32, uint8_t *out_ptr, size_t out_cap,
                                uint8_t *work_ptr, size_t work_cap,
@@ -712,7 +711,7 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[i], "--json-telem") == 0) {
       json_telem = 1;
     } else if (strcmp(argv[i], "--certified-only") == 0 || strcmp(argv[i], "--check-cert") == 0) {
-      /* `certified` mode already gates UNSAT on sundance_check_bytes == 1. */
+      /* `certified` mode already gates UNSAT on cpc_check_sundance_core_bytes == 1. */
     } else if (argv[i][0] == '-') {
       fprintf(stderr, "ERROR: unknown option '%s'\n", argv[i]);
       return 2;
@@ -1093,21 +1092,15 @@ def _build_emit_sundance_lean_source(arch: str, checker: str = "checkcore") -> s
   }}
   let chkFns := (checkCoreExtMod.optInlinePolicy chkPol).fns
   emitParallel cfg alignFlag "CheckCoreExt" s!"{{outDir}}/sundance_chk_qbe.s" nw chkFns"""
-        sol_base = """  let dropNames := (checkCoreExtMod.fns.map Fn.name) ++
-    (LeanQbe.T.Examples.Sundance.Check.sundanceCheckNewFns.map Fn.name)
-  let baseSolFns := checkCoreExtMod.fns ++
-    (sundanceSolverMod.fns.filter fun f => !dropNames.contains f.name)
-  let solMod : Module := { fns := baseSolFns, externs := [], exits := [] }"""
     else:
         chk_imp = "import LeanQbe.T.Examples.Sundance.Check.Full"
         chk_open = "open LeanQbe.T.Examples.Sundance.Check"
         sol_keep_lit = _lean_str_list(_SOL_KEEP_OUT_OF_LINE)
         chk_block = """  let chkFns := (sundanceCheckModule.optInlinePolicy InlinePolicy.generic).fns
   emitParallel cfg alignFlag "SundanceCheck" s!"{outDir}/sundance_chk_qbe.s" nw chkFns"""
-        sol_base = "  let solMod : Module := sundanceSolverMod"
 
     main_body = f"""{chk_block}
-{sol_base}
+  let solMod : Module := sundanceSolverMod
   let bigNames := solMod.fns.filterMap fun f =>
     if f.as.length > 6 then some f.name else none
   let abiPol : InlinePolicy := {{
@@ -1993,7 +1986,7 @@ def main(argv: list[str] | None = None) -> int:
         "--checker",
         choices=["checkcore", "legacy"],
         default="checkcore",
-        help="Proof checker backend: checkcore (unified 292-fn checkCoreExtMod) or legacy (Sundance.Check)",
+        help="Proof checker backend: checkcore (unified 398-fn checkCoreExtMod) or legacy (Sundance.Check)",
     )
     ap.add_argument("--keep-intermediates", action="store_true", help="Keep LeanQbe .s files in intermediates/")
     ap.add_argument("--dry-run", action="store_true", help="Print staging plan JSON without compiling")
