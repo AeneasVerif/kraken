@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.CodeLayout
 public import Kraken.ToBytes
-public import Kraken.X64.WP.Host
+public import LeanQbe.T.Amd64.Host
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Amd64.AsmV2.Codec
 public import LeanQbe.T.Amd64.AsmV2.XedMatchesKraken

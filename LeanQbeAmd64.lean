@@ -900,6 +900,7 @@ public import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 public import LeanQbe.T.Amd64.Examples.NativeWordAig
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.FrameLemmas
+public import LeanQbe.T.Amd64.Host
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.Isel
 public import LeanQbe.T.Amd64.IselCore

@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.CleanCode
 public meta import Lean.Elab.Tactic
+meta import LeanQbe.T.CodeWp
 
 /-!
 # `@[scoped isel_step]` Tactic Engine (`IselStepAttr`)
@@ -73,8 +74,16 @@ private meta partial def extractInstrKey (e : Lean.Expr) : Name :=
   else
     nm
 
+private meta def wpProgArgIdx? (nm : Name) : Option Nat :=
+  if nm == `Program.wp || nm == `Kraken.X64.Program.wp || nm == `Kraken.AArch64.Program.wp then
+    some 1
+  else if nm == ``LeanQbe.T.CodeWp then
+    some 7
+  else
+    none
+
 private meta def isWpName (nm : Name) : Bool :=
-  nm == `Program.wp || nm == `Kraken.X64.Program.wp || nm == `Kraken.AArch64.Program.wp
+  (wpProgArgIdx? nm).isSome
 
 /-- Inspect `... → Program.wp (hd :: rest) ...` or `... → FallsTo hd s P` using
 non-reducing `forallTelescope`. -/
@@ -84,11 +93,11 @@ private meta def analyzeIselRule (declName : Name) : MetaM IselStepEntry := do
     let body := body.consumeMData.headBeta
     let some fnNm := body.getAppFn.constName?
       | throwError "isel_step: conclusion must be Program.wp or FallsTo"
-    if isWpName fnNm then
+    if let some progIdx := wpProgArgIdx? fnNm then
       let args := body.getAppArgs
-      unless args.size ≥ 2 do
-        throwError "isel_step: expected Program.wp with ≥ 2 arguments, got {args.size}"
-      let prog := args[1]!.consumeMData
+      unless args.size > progIdx do
+        throwError "isel_step: expected {fnNm} with > {progIdx} arguments, got {args.size}"
+      let prog := args[progIdx]!.consumeMData
       unless prog.isAppOfArity ``List.cons 3 do
         throwError "isel_step: program must start with List.cons, got {prog}"
       let hd := prog.getArg! 1 |>.consumeMData
@@ -127,7 +136,7 @@ private meta def isWpGoal (g : MVarId) : MetaM Bool := do
   forallTelescope ty fun _ body =>
     let body := body.consumeMData.headBeta
     let nm := body.getAppFn.constName?.getD Name.anonymous
-    pure (isWpName nm && body.getAppNumArgs ≥ 2)
+    pure (match wpProgArgIdx? nm with | some idx => body.getAppNumArgs > idx | none => false)
 
 private meta partial def unpackPostHyp (g : MVarId) (fvarId : FVarId) : MetaM MVarId :=
   g.withContext do
@@ -200,7 +209,7 @@ private meta def tryEntries (g : MVarId) (tailGoals : List MVarId) (isLast : Boo
         let hkFinal ←
           if isLast && !e.isLast then
             let [hq] ← hk'.withContext do
-                hk'.apply (← mkConstWithFreshMVarLevels `Program.wp_nil)
+                hk'.apply (← mkConstWithFreshMVarLevels ``LeanQbe.T.CodeWp.nil)
                   { newGoals := .nonDependentOnly }
               | s.restore; continue
             pure hq
@@ -224,7 +233,7 @@ private meta def tryEntries (g : MVarId) (tailGoals : List MVarId) (isLast : Boo
         let hkFinal ←
           if isLast then
             let [hq] ← hk3.withContext do
-                hk3.apply (← mkConstWithFreshMVarLevels `Program.wp_nil)
+                hk3.apply (← mkConstWithFreshMVarLevels ``LeanQbe.T.CodeWp.nil)
                   { newGoals := .nonDependentOnly }
               | s.restore; continue
             pure hq
@@ -243,8 +252,9 @@ meta def iselStepOnce (entries : Array IselStepEntry) : TacticM Bool := do
   let tailGoals := (← getGoals).tail!
   let ty := (← instantiateMVars (← g.getType)).consumeMData.headBeta
   let fnNm := ty.getAppFn.constName?.getD Name.anonymous
-  unless isWpName fnNm && ty.getAppNumArgs ≥ 2 do return false
-  let prog0 := ty.getAppArgs[1]!.consumeMData
+  let some progIdx := wpProgArgIdx? fnNm | return false
+  unless ty.getAppNumArgs > progIdx do return false
+  let prog0 := ty.getAppArgs[progIdx]!.consumeMData
   let prog ←
     if prog0.isAppOfArity ``List.cons 3 then pure prog0
     else if prog0.isAppOf ``emitClean || prog0.isAppOf ``List.map ||
