@@ -11,21 +11,35 @@ public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
 
 Core helper lemmas for `MiniRustSpec.CompileSoundThm` (`<= std3`, `0` sorry, `0` axiom):
 - **`SEnv` lemmas**: `senv_get_set_eq`, `senv_get_set_ne`, `regEnvRel_ofTup_toTup`,
-  `findLocalIdx_getElem_localSTys`.
-- **Operator WP**: `emitIntBinOp_wp` for `Add`/`Sub`/`Mul`/unsigned `Div`/`Rem`.
-- **Control-flow WP**: `closed_lookupRepLabel`, `findBbIdx_getElem`, `compileSwitchCases_wp`.
+  `findLocalIdx_getElem_localSTys`, `findLocalIdx_senv_get`.
+- **Operator WP**: `emitIntBinOp_wp` for `Add`/`Sub`/`Mul`/unsigned `Div`/`DivExact`/`Rem`.
+- **Control-flow WP**: `closed_lookupRepLabel`, `parseFn_props`, `compileSwitchCases_wp`.
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
-open Specr
+open Specr MiniRust
 open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Env Cont Post XPost Closed vals)
 
 public section
 
-/-! ## 1. `SEnv` & `SpecMap` Lookup / Update Lemmas -/
+/-! ## 1. `Tup`, `SEnv` & `findLocalIdx` Lookup / Update Lemmas -/
+
+private theorem tupAppend_vals :
+    ∀ {as bs : List QTy} (xs : Tup (Arg QVal) as) (ys : Tup (Arg QVal) bs),
+      vals (tupAppend xs ys) = tupAppend (vals xs) (vals ys)
+  | [], _, (), _ => rfl
+  | _ :: _, _, (x, xs), ys => congrArg (x.val, ·) (tupAppend_vals xs ys)
+
+private theorem tupSplit_tupAppend {F : QTy → Type} :
+    ∀ (as : List QTy) {bs : List QTy} (xs : Tup F as) (ys : Tup F bs),
+      tupSplit as (tupAppend xs ys) = (xs, ys)
+  | [], _, (), _ => rfl
+  | _ :: as, _, (_, xs), ys => by
+      dsimp only [tupAppend, tupSplit]
+      rw [tupSplit_tupAppend as xs ys]
 
 theorem senv_get_set_eq :
     ∀ {locals : List STy} (env : SEnv QVal locals) (i : Nat) {s : STy} (sv : SVal QVal s),
@@ -45,8 +59,8 @@ theorem senv_get_set_ne :
       i ≠ j →
       (env.set i sv).get j = env.get j
   | [], (), _, _, _, _, _ => rfl
-  | s' :: _, (v, env), 0, 0, _, _, hne => absurd rfl hne
-  | s' :: _, (v, env), 0, j + 1, s, sv, _ => by
+  | s' :: _, (_, _), 0, 0, _, _, hne => absurd rfl hne
+  | s' :: _, (_, _), 0, _ + 1, s, _, _ => by
       dsimp only [SEnv.set]
       by_cases h : s = s'
       · subst h; simp only [↓reduceDIte, SEnv.get]
@@ -55,7 +69,7 @@ theorem senv_get_set_ne :
   | _ :: _, (_, env), i + 1, j + 1, _, sv, hne =>
       senv_get_set_ne env sv (fun h => hne (congrArg Nat.succ h))
 
-theorem sval_eval_ofTup :
+private theorem sval_eval_ofTup :
     ∀ {s : STy} (sv : SVal QVal s),
       (SVal.ofTup (vals sv.toTup)).eval = sv.eval
   | .unit, .unit => rfl
@@ -63,18 +77,18 @@ theorem sval_eval_ofTup :
   | .int _ _, .int _ _ => rfl
   | .ptr, .ptr _ => rfl
 
-theorem senv_get_ofTup_toTup :
+private theorem senv_get_ofTup_toTup :
     ∀ {locals : List STy} (env : SEnv QVal locals) (i : Nat),
       match env.get i, (SEnv.ofTup locals (vals env.toTup)).get i with
       | some ⟨s₁, v₁⟩, some ⟨s₂, v₂⟩ => ∃ h : s₁ = s₂, (h ▸ v₁).eval = v₂.eval
       | none, none => True
       | _, _ => False
   | [], (), _ => trivial
-  | s :: rest, (sv, env), 0 => by
+  | _ :: _, (sv, _), 0 => by
       dsimp only [SEnv.toTup, SEnv.ofTup, SEnv.get]
       rw [tupAppend_vals, tupSplit_tupAppend]
       exact ⟨rfl, (sval_eval_ofTup sv).symm⟩
-  | s :: rest, (sv, env), i + 1 => by
+  | _ :: _, (_, env), i + 1 => by
       dsimp only [SEnv.toTup, SEnv.ofTup, SEnv.get]
       rw [tupAppend_vals, tupSplit_tupAppend]
       exact senv_get_ofTup_toTup env i
@@ -122,23 +136,35 @@ theorem findLocalIdx_getElem_localSTys {locs : List (LocalName × STy)} {nm : Lo
           exact hget
   simpa using (go 0 locs h).2
 
-/-! ## 2. Operator Refinement (`emitIntBinOp_wp`) -/
+private theorem senv_get_of_getElem :
+    ∀ {locals : List STy} (env : SEnv QVal locals) {i : Nat} {s : STy},
+      locals[i]? = some s →
+      ∃ sv : SVal QVal s, env.get i = some ⟨s, sv⟩
+  | [], (), _, _, h => by simp at h
+  | _ :: _, (sv, _), 0, _, h => by
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+      subst h
+      exact ⟨sv, rfl⟩
+  | _ :: _, (_, env), _ + 1, _, h => by
+      simp only [List.getElem?_cons_succ] at h
+      exact senv_get_of_getElem env h
 
-/-- Unsigned-only guard for `Div`/`DivExact`/`Rem` (until signed `sdivDefined` bridge is added). -/
-@[expose] def CoreBinOpOk (op : IntBinOp) (it : IntType) : Prop :=
-  match op with
-  | .Add | .AddUnchecked | .Sub | .SubUnchecked | .Mul | .MulUnchecked => True
-  | .Div | .DivExact | .Rem => it.signed = .Unsigned
-  | _ => False
+theorem findLocalIdx_senv_get {pf : ParsedFn} (qEnv : SEnv QVal pf.localSTys)
+    {nm : LocalName} {idx : Nat} {s : STy}
+    (h : findLocalIdx pf.localEntries nm = some (idx, s)) :
+    ∃ sv : SVal QVal s, qEnv.get idx = some ⟨s, sv⟩ :=
+  senv_get_of_getElem qEnv (findLocalIdx_getElem_localSTys h)
+
+/-! ## 2. Operator Refinement (`emitIntBinOp_wp`) -/
 
 private theorem arg_var_val {t : QTy} (x : QVal t) : (Arg.var x : Arg QVal t).val = x := rfl
 
 theorem emitIntBinOp_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost} {km : Mem 64}
     (op : IntBinOp) {it : IntType}
     (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
-    (hok : CoreBinOpOk op it)
+    (hok : coreIntBinOpAllowed op it = true)
     {l r res : Int} (hl : it.canRepresent l = true) (hr : it.canRepresent r = true)
-    (heval : evalIntBinOp op it l r = some res)
+    (heval : evalPureIntBinOp op it l r = some res)
     {la ra : Arg QVal (.bits (it.size.raw * 8))}
     (hla : la.val = intToBitVec it l) (hra : ra.val = intToBitVec it r)
     {k : SVal QVal (.int it hsz) → Expr QVal Cont rs}
@@ -146,132 +172,121 @@ theorem emitIntBinOp_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost} {km
     LeanQbe.T.wp Γ Q X (emitIntBinOp op hsz la ra k) km := by
   cases op with
   | Add =>
-      dsimp only [evalIntBinOp] at heval; cases heval
+      dsimp only [evalPureIntBinOp] at heval; cases heval
       dsimp only [emitIntBinOp]
       apply letOp2_wp
       dsimp only [OpCode.wp, LeanQbe.T.lift2, LeanQbe.T.Ty.hasFloat]
       refine hk _ ⟨canRepresent_bringInBounds it (l + r) hsz, ?_⟩
-      rw [arg_var_val]
-      rw [hla, hra, intToBitVec_bringInBounds it _ hsz, intToBitVec_add]
+      rw [arg_var_val, hla, hra, intToBitVec_bringInBounds it _ hsz, intToBitVec_add]
   | AddUnchecked =>
-      dsimp only [evalIntBinOp] at heval
+      dsimp only [evalPureIntBinOp] at heval
       split at heval
       · rename_i hrep; cases heval
         dsimp only [emitIntBinOp]
         apply letOp2_wp
         dsimp only [OpCode.wp, LeanQbe.T.lift2, LeanQbe.T.Ty.hasFloat]
         refine hk _ ⟨hrep, ?_⟩
-        rw [arg_var_val]
-        rw [hla, hra, intToBitVec_add]
+        rw [arg_var_val, hla, hra, intToBitVec_add]
       · cases heval
   | Sub =>
-      dsimp only [evalIntBinOp] at heval; cases heval
+      dsimp only [evalPureIntBinOp] at heval; cases heval
       dsimp only [emitIntBinOp]
       apply letOp2_wp
       dsimp only [OpCode.wp, LeanQbe.T.lift2, LeanQbe.T.Ty.hasFloat]
       refine hk _ ⟨canRepresent_bringInBounds it (l - r) hsz, ?_⟩
-      rw [arg_var_val]
-      rw [hla, hra, intToBitVec_bringInBounds it _ hsz, intToBitVec_sub]
+      rw [arg_var_val, hla, hra, intToBitVec_bringInBounds it _ hsz, intToBitVec_sub]
   | SubUnchecked =>
-      dsimp only [evalIntBinOp] at heval
+      dsimp only [evalPureIntBinOp] at heval
       split at heval
       · rename_i hrep; cases heval
         dsimp only [emitIntBinOp]
         apply letOp2_wp
         dsimp only [OpCode.wp, LeanQbe.T.lift2, LeanQbe.T.Ty.hasFloat]
         refine hk _ ⟨hrep, ?_⟩
-        rw [arg_var_val]
-        rw [hla, hra, intToBitVec_sub]
+        rw [arg_var_val, hla, hra, intToBitVec_sub]
       · cases heval
   | Mul =>
-      dsimp only [evalIntBinOp] at heval; cases heval
+      dsimp only [evalPureIntBinOp] at heval; cases heval
       dsimp only [emitIntBinOp]
       apply letOp2_wp
       dsimp only [OpCode.wp, LeanQbe.T.lift2, LeanQbe.T.Ty.hasFloat]
       refine hk _ ⟨canRepresent_bringInBounds it (l * r) hsz, ?_⟩
-      rw [arg_var_val]
-      rw [hla, hra, intToBitVec_bringInBounds it _ hsz, intToBitVec_mul]
+      rw [arg_var_val, hla, hra, intToBitVec_bringInBounds it _ hsz, intToBitVec_mul]
   | MulUnchecked =>
-      dsimp only [evalIntBinOp] at heval
+      dsimp only [evalPureIntBinOp] at heval
       split at heval
       · rename_i hrep; cases heval
         dsimp only [emitIntBinOp]
         apply letOp2_wp
         dsimp only [OpCode.wp, LeanQbe.T.lift2, LeanQbe.T.Ty.hasFloat]
         refine hk _ ⟨hrep, ?_⟩
-        rw [arg_var_val]
-        rw [hla, hra, intToBitVec_mul]
+        rw [arg_var_val, hla, hra, intToBitVec_mul]
       · cases heval
   | Div =>
-      dsimp only [CoreBinOpOk] at hok
-      dsimp only [evalIntBinOp] at heval
-      split at heval
-      · cases heval
-      · rename_i hr0
-        have hr0' : r ≠ 0 := by simpa [beq_iff_eq] using hr0
-        split at heval
-        · rename_i hrep; cases heval
-          dsimp only [emitIntBinOp]; rw [hok]
-          apply letOp2_wp
-          dsimp only [OpCode.wp]
-          obtain ⟨hne, hdiv⟩ := intToBitVec_udiv it hok hl hr hr0'
-          refine ⟨hra ▸ hne, hk _ ⟨hrep, ?_⟩⟩
-          rw [arg_var_val]
-          rw [hla, hra, hdiv]
-        · cases heval
+      dsimp only [coreIntBinOpAllowed] at hok
+      cases hs : it.signed with
+      | Signed => rw [hs] at hok; cases hok
+      | Unsigned =>
+          dsimp only [evalPureIntBinOp] at heval
+          split at heval
+          · cases heval
+          · rename_i hr0
+            have hr0' : r ≠ 0 := by simpa [beq_iff_eq] using hr0
+            split at heval
+            · rename_i hrep; cases heval
+              dsimp only [emitIntBinOp]; rw [hs]
+              apply letOp2_wp
+              dsimp only [OpCode.wp]
+              obtain ⟨hne, hdiv⟩ := intToBitVec_udiv it hs hl hr hr0'
+              refine ⟨hra ▸ hne, hk _ ⟨hrep, ?_⟩⟩
+              rw [arg_var_val, hla, hra, hdiv]
+            · cases heval
   | DivExact =>
-      dsimp only [CoreBinOpOk] at hok
-      dsimp only [evalIntBinOp] at heval
-      split at heval
-      · cases heval
-      · rename_i hcond
-        have hr0' : r ≠ 0 := by
-          intro h; apply hcond; simp [h]
-        split at heval
-        · rename_i hrep; cases heval
-          dsimp only [emitIntBinOp]; rw [hok]
-          apply letOp2_wp
-          dsimp only [OpCode.wp]
-          obtain ⟨hne, hdiv⟩ := intToBitVec_udiv it hok hl hr hr0'
-          refine ⟨hra ▸ hne, hk _ ⟨hrep, ?_⟩⟩
-          rw [arg_var_val]
-          rw [hla, hra, hdiv]
-        · cases heval
+      dsimp only [coreIntBinOpAllowed] at hok
+      cases hs : it.signed with
+      | Signed => rw [hs] at hok; cases hok
+      | Unsigned =>
+          dsimp only [evalPureIntBinOp] at heval
+          split at heval
+          · cases heval
+          · rename_i hr0
+            have hr0' : r ≠ 0 := by simpa [beq_iff_eq] using hr0
+            split at heval
+            · cases heval
+            · rename_i hnotrep
+              have hrep : it.canRepresent (SpecInt.tdiv l r) = true := by
+                cases hc : it.canRepresent (SpecInt.tdiv l r)
+                · simp [hc] at hnotrep
+                · rfl
+              split at heval
+              · cases heval
+              · cases heval
+                dsimp only [emitIntBinOp]; rw [hs]
+                apply letOp2_wp
+                dsimp only [OpCode.wp]
+                obtain ⟨hne, hdiv⟩ := intToBitVec_udiv it hs hl hr hr0'
+                refine ⟨hra ▸ hne, hk _ ⟨hrep, ?_⟩⟩
+                rw [arg_var_val, hla, hra, hdiv]
   | Rem =>
-      dsimp only [CoreBinOpOk] at hok
-      dsimp only [evalIntBinOp] at heval
-      split at heval
-      · cases heval
-      · rename_i hr0
-        have hr0' : r ≠ 0 := by simpa [beq_iff_eq] using hr0
-        split at heval
-        · rename_i hrep; cases heval
-          dsimp only [emitIntBinOp]; rw [hok]
-          apply letOp2_wp
-          dsimp only [OpCode.wp]
-          obtain ⟨hne, hrem⟩ := intToBitVec_urem it hok hl hr hr0'
-          have hrepRem : it.canRepresent (SpecInt.tmod l r) = true := by
-            obtain ⟨hll, hlh, _⟩ := intToBitVec_toNat_unsigned it l hok hl
-            obtain ⟨hrl, _, _⟩ := intToBitVec_toNat_unsigned it r hok hr
-            have htmod : SpecInt.tmod l r = ((l.toNat % r.toNat : Nat) : Int) := by
-              unfold SpecInt.tmod
-              rw [← Int.toNat_of_nonneg hll, ← Int.toNat_of_nonneg hrl]; rfl
-            rw [htmod]
-            unfold IntType.canRepresent SpecInt.inBounds SpecInt.bringInBounds
-            rw [hok]
-            have hnz : it.size.isZero = false := by
-              unfold Size.isZero; rcases hsz with h | h | h | h <;> simp [h]
-            simp only [hnz, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte,
-              beq_iff_eq]
-            have hlt : l.toNat % r.toNat < 2 ^ (it.size.raw * 8) :=
-              Nat.lt_of_le_of_lt (Nat.mod_le _ _) (by omega)
-            change _ = ((l.toNat % r.toNat : Nat) : Int) % Int.ofNat (2 ^ (it.size.raw * 8))
-            rw [Int.ofNat_eq_natCast, ← Int.natCast_emod, Nat.mod_eq_of_lt hlt]
-          refine ⟨hra ▸ hne, hk _ ⟨hrepRem, ?_⟩⟩
-          rw [arg_var_val]
-          rw [hla, hra, hrem]
-        · cases heval
-  | Shl | ShlUnchecked | Shr | ShrUnchecked | BitAnd | BitOr | BitXor => exact hok.elim
+      dsimp only [coreIntBinOpAllowed] at hok
+      cases hs : it.signed with
+      | Signed => rw [hs] at hok; cases hok
+      | Unsigned =>
+          dsimp only [evalPureIntBinOp] at heval
+          split at heval
+          · cases heval
+          · rename_i hr0
+            have hr0' : r ≠ 0 := by simpa [beq_iff_eq] using hr0
+            split at heval
+            · cases heval
+              dsimp only [emitIntBinOp]; rw [hs]
+              apply letOp2_wp
+              dsimp only [OpCode.wp]
+              obtain ⟨hne, hrem⟩ := intToBitVec_urem it hs hl hr hr0'
+              refine ⟨hra ▸ hne, hk _ ⟨canRepresent_bringInBounds it (SpecInt.tmod l r) hsz, ?_⟩⟩
+              rw [arg_var_val, hla, hra, intToBitVec_bringInBounds it _ hsz, hrem]
+            · cases heval
+  | Shl | ShlUnchecked | Shr | ShrUnchecked | BitAnd | BitOr | BitXor => cases hok
 
 /-! ## 3. Closed Block-Label Lookup, `parseFn` Properties & `compileSwitchCases_wp` -/
 
@@ -281,7 +296,7 @@ private theorem mapM_findLocalIdx_props {locs : List (LocalName × STy)} :
       argNms.length = argIdxs.length ∧
       ∀ i (h1 : i < argNms.length) (h2 : i < argIdxs.length),
         findLocalIdx locs argNms[i] = some argIdxs[i]
-  | [], argIdxs, h => by simp at h; subst h; exact ⟨rfl, fun _ h1 => nomatch h1⟩
+  | [], argIdxs, h => by simp [Pure.pure] at h; subst h; exact ⟨rfl, fun _ h1 => nomatch h1⟩
   | nm :: rest, argIdxs, h => by
       rw [List.mapM_cons] at h
       cases h1 : findLocalIdx locs nm with
@@ -291,12 +306,13 @@ private theorem mapM_findLocalIdx_props {locs : List (LocalName × STy)} :
           cases h2 : rest.mapM (fun nm => findLocalIdx locs nm) with
           | none => rw [h2] at h; cases h
           | some ps =>
-              rw [h2] at h; cases h
+              rw [h2] at h; simp [Pure.pure] at h; subst h
               obtain ⟨hlen, hmatch⟩ := mapM_findLocalIdx_props h2
               refine ⟨congrArg Nat.succ hlen, fun i hi1 hi2 => ?_⟩
               cases i with
               | zero => exact h1
-              | succ k => exact hmatch k (Nat.lt_of_succ_lt_succ hi1) (Nat.lt_of_succ_lt_succ hi2)
+              | succ k =>
+                  exact hmatch k (Nat.lt_of_succ_lt_succ hi1) (Nat.lt_of_succ_lt_succ hi2)
 
 /-- Automatically derive `args`/`ret`/`start` lookup invariants from `parseFn sym fn = some pf`. -/
 theorem parseFn_props {sym : Sym} {fn : Function} {pf : ParsedFn}
@@ -308,7 +324,8 @@ theorem parseFn_props {sym : Sym} {fn : Function} {pf : ParsedFn}
     findLocalIdx pf.localEntries pf.fn.ret = some (pf.retIdx, pf.retSTy) ∧
     findBbIdx pf.bbEntries pf.fn.start = some pf.startBbIdx := by
   unfold parseFn at hparse
-  cases hlocs : fn.locals.entries.mapM (fun (nm, ty) => do let s ← STy.ofTy ty; some (nm, s)) with
+  cases hlocs : fn.locals.entries.mapM
+      (fun (nm, ty) => do let s ← STy.ofTy ty; some (nm, s)) with
   | none => rw [hlocs] at hparse; cases hparse
   | some localEntries =>
       rw [hlocs] at hparse
@@ -332,8 +349,8 @@ theorem parseFn_props {sym : Sym} {fn : Function} {pf : ParsedFn}
 theorem closed_lookupRepLabel {Γ : Env} (sigs : FnSigEnv) (pf : ParsedFn)
     {Q : Post pf.retSTy.flatTys} {X : XPost}
     (labels : Tup Cont (repSig (flatTysList pf.localSTys) pf.bbEntries.length)) :
-    ∀ (bbs : List (BbName × BasicBlock)) (Js : Tup Cont (repSig (flatTysList pf.localSTys)
-      bbs.length))
+    ∀ (bbs : List (BbName × BasicBlock))
+      (Js : Tup Cont (repSig (flatTysList pf.localSTys) bbs.length))
       (idx : Nat) (nm : BbName) (blk : BasicBlock),
       Closed Γ Q X (compileBlocks sigs pf labels bbs) Js →
       bbs[idx]? = some (nm, blk) →
@@ -344,7 +361,7 @@ theorem closed_lookupRepLabel {Γ : Env} (sigs : FnSigEnv) (pf : ParsedFn)
               fun env' => compileTerm sigs pf labels env' blk.terminator) m →
           lbl xs m
   | [], (), _, _, _, _, hget => by simp at hget
-  | (nm0, blk0) :: rest, (j0, js), 0, nm, blk, hcl, hget => by
+  | (_, _) :: _, (j0, _), 0, _, _, hcl, hget => by
       simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hget
       rcases hget with ⟨rfl, rfl⟩
       dsimp only [compileBlocks, Closed] at hcl
@@ -353,38 +370,6 @@ theorem closed_lookupRepLabel {Γ : Env} (sigs : FnSigEnv) (pf : ParsedFn)
       simp only [List.getElem?_cons_succ] at hget
       dsimp only [compileBlocks, Closed] at hcl
       exact closed_lookupRepLabel sigs pf labels rest js idx nm blk hcl.2 hget
-
-theorem findBbIdx_getElem {bbs : List (BbName × BasicBlock)} {nm : BbName} {idx : Nat}
-    (h : findBbIdx bbs nm = some idx) :
-    ∃ blk, bbs[idx]? = some (nm, blk) := by
-  unfold findBbIdx at h
-  have go : ∀ (k : Nat) (xs : List (BbName × BasicBlock)),
-      findBbIdx.go nm k xs = some idx →
-      k ≤ idx ∧ ∃ blk, xs[idx - k]? = some (nm, blk) := by
-    intro k xs
-    induction xs generalizing k with
-    | nil => intro hgo; simp [findBbIdx.go] at hgo
-    | cons hd tl ih =>
-        intro hgo
-        rcases hd with ⟨k', blk'⟩
-        dsimp only [findBbIdx.go] at hgo
-        by_cases heq : (k' == nm) = true
-        · simp only [heq, ↓reduceIte, Option.some.injEq] at hgo
-          subst hgo
-          have hk' : k' = nm := by
-            rcases k' with ⟨⟨r1⟩⟩; rcases nm with ⟨⟨r2⟩⟩
-            have : (r1 == r2) = true := heq
-            have : r1 = r2 := beq_iff_eq.mp this
-            subst this; rfl
-          subst hk'
-          exact ⟨Nat.le_refl k, blk', by simp⟩
-        · simp only [heq] at hgo
-          obtain ⟨hle, blk, hget⟩ := ih (k + 1) hgo
-          refine ⟨by omega, blk, ?_⟩
-          have hsub : idx - k = (idx - (k + 1)) + 1 := by omega
-          rw [hsub, List.getElem?_cons_succ]
-          exact hget
-  simpa using (go 0 bbs h).2
 
 /-- Helper: `compileSwitchCases` dispatches to the matching case target or `fallback`. -/
 theorem compileSwitchCases_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost}
@@ -418,8 +403,7 @@ theorem compileSwitchCases_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPos
       have hk0_rep : it.canRepresent k0 = true := hreps k0 t0 (List.mem_cons_self ..)
       have hcmp : CmpOp.evalBits .eq dv.val (intToBitVec it k0) = (key == k0) := by
         rw [hdv]
-        have := cmp_relOp_eq hsz .Eq hrep hk0_rep
-        simpa [relOpToCmpOp, evalRelOp] using this
+        exact cmp_relOp_eq hsz (rop := .Eq) (by cases it.signed <;> rfl) rfl hrep hk0_rep
       have hcmp_ord : (compare k0 key == .eq) = (key == k0) := by
         apply Bool.eq_iff_iff.mpr
         simp only [beq_iff_eq, compare, compareOfLessAndEq]

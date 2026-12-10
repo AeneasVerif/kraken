@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
-open Specr
+open Specr MiniRust
 
 public section
 
