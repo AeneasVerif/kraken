@@ -844,6 +844,7 @@ public import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort3
 public import LeanQbe.T.Amd64.Examples.NativeCollatz
 public import LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs
 public import LeanQbe.T.Amd64.Examples.NativeElabAig
+public import LeanQbe.T.Amd64.Examples.NativeFlintCaCert
 public import LeanQbe.T.Amd64.Examples.NativeFlintNmod
 public import LeanQbe.T.Amd64.Examples.NativeGrindLinarith
 public import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
