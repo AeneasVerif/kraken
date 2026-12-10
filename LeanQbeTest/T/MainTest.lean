@@ -258,7 +258,10 @@ private theorem assignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Nat Nat t}
             List.not_mem_nil, or_false, decide_eq_true_eq] at hbw
           rcases hbw with rfl | rfl | rfl | rfl <;> decide
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
-  | float _ => simp [Isa.assignSig] at h
+  | float _ =>
+    cases vs with
+    | nil => simp [Isa.assignSig] at h
+    | cons _ _ => simp [Isa.assignSig, isa, vecIsa, vecSlotWidth] at h
   | pair a b =>
     cases vs with
     | nil => simp [Isa.assignSig] at h

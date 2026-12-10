@@ -56,6 +56,9 @@ theorem Agree.consRegZ {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach
         (fun hpe => absurd ((congrArg Prod.fst hpe).symm.trans he) (hsz y m c1 hsf))
         (fun hp' => hR p hp' he), hSg, hSz⟩ }
 
+theorem isGprTy_ne_vecBank {I : Isa} {t : Ty} (h : isGprTy I t = true) : ¬IsVecBankTy t := by
+  cases t <;> simp_all [isGprTy, IsVecBankTy]
+
 theorem isGprTy_ne_pair {I : Isa} {t : Ty} (h : isGprTy I t = true) : ∀ a b, t ≠ .pair a b := by
   rintro a b rfl; simp [isGprTy] at h
 
@@ -63,9 +66,9 @@ theorem isGprTy_ne_pair {I : Isa} {t : Ty} (h : isGprTy I t = true) : ∀ a b, t
 theorem Agree.push {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) (t : Ty) (v : Val t) (vw' : Trie SlotWidth)
     (hvw0 : ∀ x < nv, vw'.find? x = st.vecWidths.find? x)
-    (hvw : ∀ w, vw'.find? nv = some w → t.size ≤ w.bits ∧ ∃ a b, t = .pair a b)
+    (hvw : ∀ w, vw'.find? nv = some w → t.size ≤ w.bits ∧ IsVecBankTy t)
     (hvw1 : ∀ x, nv < x → vw'.find? x = none)
-    (hty : vw'.find? nv = none → ∀ a b, t ≠ .pair a b) :
+    (hty : vw'.find? nv = none → ¬IsVecBankTy t) :
     Agree T (⟨t, v, nv⟩ :: G) (nv + 1) { st with vecWidths := vw' } s σ := by
   have top : ∀ {t' : Ty} {v' : Val t'} {x}, ⟨t', v', x⟩ ∈ (⟨t, v, nv⟩ :: G : VCtx) → nv ≤ x →
       x = nv ∧ (⟨t', v'⟩ : Sigma Val) = ⟨t, v⟩ := fun hm hx => by
@@ -135,7 +138,7 @@ theorem lowerLoad_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀
         (fun w h => absurd (hA.vw_lt _ _ h) (Nat.lt_irrefl _))
         (fun x hx => Option.eq_none_iff_forall_ne_some.mpr fun w h =>
           absurd (hA.vw_lt _ _ h) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
-        (fun _ => isGprTy_ne_pair hgt)
+        (fun _ => isGprTy_ne_vecBank hgt)
       simpa using kont s { hpush with } (hM.insert hA.ctx_lt hrel hv) hI
     · simp at hl
   split at hl
@@ -169,7 +172,7 @@ theorem lowerLoad_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀
             (fun w h => absurd (hk.vw_lt _ _ h) (Nat.lt_irrefl _))
             (fun x hx => Option.eq_none_iff_forall_ne_some.mpr fun w h =>
               absurd (hk.vw_lt _ _ h) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
-            (fun _ => isGprTy_ne_pair hcond.2)
+            (fun _ => isGprTy_ne_vecBank hcond.2)
       have hkeepI : ∀ {s'}, T.mach.Frame T.gpr.condReads s s' (d :: T.frame.scratch) [] clob →
           T.mach.mem s' = T.mach.mem s → Inv T hints s₀ ra n Rf m s' σ zl :=
         fun hfr hm => hI.keep hm (keep_of_frame (gs := [d]) hfr.1 (by simpa using hcond.1))
@@ -297,7 +300,20 @@ theorem lowerStore_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr s�
       rw [hev] at hm
       exact hI.store hfr.1 hok hm
     | gpr _ | imm _ => simp at hk
-  | bool | bits _ | float _ =>
+  | float f =>
+    simp only [lowerStore] at hl
+    obtain ⟨⟨c', clob⟩, hta, heq⟩ := Option.map_eq_some_iff.mp hl
+    cases heq
+    obtain ⟨pa, hk, -, hpv, hp⟩ := tryArg_ok hA hv hta
+    cases pa with
+    | vec vs =>
+      obtain ⟨aa, hk', hreg, hev⟩ := tryAddr_ok hA ha hk
+      refine T.vecSpec.vstore_spec hk' hreg (hpv vs rfl) hp (hsok aa hev) hc
+        fun s' hm hfr => kont s' { hA.kill hfr with } (MemDefsOk.empty _ _ _) ?_
+      rw [hev] at hm
+      exact hI.store hfr.1 hok hm
+    | gpr _ | imm _ => simp at hk
+  | bool | bits _ =>
     simp only [lowerStore] at hl
     split at hl
     · simp at hl
@@ -392,8 +408,8 @@ def BindOk (T : Target) (G' : VCtx) (s' : T.mach.MData) (nv len : Nat)
   (∀ p ∈ r.1, p ∈ regs ∨ (RegLocOk T.mach G' s' p.1 p.2 ∧ symArgScopeOk (nv + len) p.1 = true)) ∧
   (∀ x < nv, r.2.find? x = vw.find? x) ∧
   (∀ x w, r.2.find? x = some w → nv ≤ x → vw.find? x = some w ∨
-    (x < nv + len ∧ ∀ t v, ⟨t, v, x⟩ ∈ G' → t.size ≤ w.bits ∧ ∃ a b, t = .pair a b)) ∧
-  (∀ t v x, ⟨t, v, x⟩ ∈ G' → nv ≤ x → r.2.find? x = none → ∀ a b, t ≠ .pair a b)
+    (x < nv + len ∧ ∀ t v, ⟨t, v, x⟩ ∈ G' → t.size ≤ w.bits ∧ IsVecBankTy t)) ∧
+  (∀ t v x, ⟨t, v, x⟩ ∈ G' → nv ≤ x → r.2.find? x = none → ¬IsVecBankTy t)
 
 theorem bindDsts_ok {G' : VCtx} {s' : T.mach.MData} :
     ∀ {ts : List Ty} (dsts : Tup (PDst T.Reg T.VReg T.Cond) ts) (rvs : Tup Val ts) (nv : Nat)
@@ -420,8 +436,8 @@ theorem bindDsts_ok {G' : VCtx} {s' : T.mach.MData} :
     have step : ∀ (rl : RegLoc T.Reg T.VReg T.Cond) (vw' : Trie SlotWidth), DstsOk T.toIsa ds →
         RegLocOk T.mach G' s' (.var nv) rl → (∀ x < nv, vw'.find? x = vw.find? x) →
         (∀ x w, vw'.find? x = some w → nv ≤ x → vw.find? x = some w ∨ (x < nv + (ts.length + 1) ∧
-          ∀ t v, ⟨t, v, x⟩ ∈ G' → t.size ≤ w.bits ∧ ∃ a b, t = .pair a b)) →
-        (vw'.find? nv = none → ∀ a b, t ≠ .pair a b) →
+          ∀ t v, ⟨t, v, x⟩ ∈ G' → t.size ≤ w.bits ∧ IsVecBankTy t)) →
+        (vw'.find? nv = none → ¬IsVecBankTy t) →
         BindOk T G' s' nv (ts.length + 1) regs vw
           (bindDsts T.toIsa ds (nv + 1) ((.var nv, rl) :: regs, vw')) := by
       intro rl vw' hdo' hrl h0 h1 h2
@@ -446,7 +462,7 @@ theorem bindDsts_ok {G' : VCtx} {s' : T.mach.MData} :
     cases d with
     | gpr r =>
       exact step (.gpr r) vw hdo.2 (fun t' v' hm => by cases top t' v' hm; exact hd)
-        (fun _ _ => rfl) (fun _ _ h _ => Or.inl h) (fun _ => isGprTy_ne_pair hdo.1)
+        (fun _ _ => rfl) (fun _ _ h _ => Or.inl h) (fun _ => isGprTy_ne_vecBank hdo.1)
     | vec vr =>
       obtain ⟨w0, hw0⟩ := Option.isSome_iff_exists.mp hdo.1
       have e : (bindDsts T.toIsa (ts := t :: ts) (PDst.vec vr, ds) nv (regs, vw)) =
@@ -462,7 +478,7 @@ theorem bindDsts_ok {G' : VCtx} {s' : T.mach.MData} :
       · exact Or.inl hx
     | flag c =>
       exact step (.flag c) vw hdo (fun t' v' hm => by cases top t' v' hm; exact hd.symm)
-        (fun _ _ => rfl) (fun _ _ h _ => Or.inl h) (fun _ => by simp)
+        (fun _ _ => rfl) (fun _ _ h _ => Or.inl h) (fun _ => by simp [IsVecBankTy])
 
 theorem cmpOp_evalBits_signExtend {m n : Nat} (_hm : 0 < m) (hmn : m < n)
     {co : CmpOp} (hco : cmpIsSignedOrEq co = true) (a : BitVec m) (c : BitVec n)

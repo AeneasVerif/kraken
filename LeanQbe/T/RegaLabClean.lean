@@ -1582,14 +1582,14 @@ theorem lowerStore_clean {st st' : SymState I} {vh : VariantHint} {t : Ty} {v : 
     {a : Arg VNat i64} {c : List I.Directive} (hl : lowerStore I st vh t v a = some (c, st')) :
     NoLab I c := by
   cases t with
-  | pair x y =>
+  | pair x y | float _ =>
     simp only [lowerStore] at hl
     obtain ⟨⟨_, _⟩, hta, he⟩ := Option.map_eq_some_iff.mp hl; cases he
     obtain ⟨pa, hk⟩ := tryArg_some hta
     cases pa with
     | vec vs => obtain ⟨_, hk⟩ := tryAddr_some hk; exact hcl.vstore _ _ _ _ _ hk
     | gpr _ | imm _ => simp at hk
-  | bool | bits _ | float _ =>
+  | bool | bits _ =>
     simp only [lowerStore] at hl; split at hl; · simp at hl
     obtain ⟨⟨_, _, _⟩, hta, he⟩ := Option.map_eq_some_iff.mp hl; cases he
     rcases orElse_eq_some hta with hta | hrmw

@@ -493,8 +493,8 @@ private theorem x64ScalarAssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Re
             List.not_mem_nil, or_false, decide_eq_true_eq] at hbw
           rcases hbw with rfl | rfl | rfl | rfl <;> decide
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
-  | float _ => simp [Isa.assignSig] at h
-  | pair _ _ => cases vs with | nil => simp [Isa.assignSig] at h | cons v _ => exact v.elim
+  | float _ | pair _ _ =>
+    cases vs with | nil => simp [Isa.assignSig] at h | cons v _ => exact v.elim
 
 private theorem setX64ScalarAbiRegs_get_rsp :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg64 Empty) ts} {args : Tup Val ts}

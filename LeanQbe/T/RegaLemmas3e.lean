@@ -192,7 +192,7 @@ private theorem lowerOp_z32_agree {G : VCtx} {nv : Nat}
     Option.eq_none_iff_forall_ne_some.mpr fun w h => absurd (hA.vw_lt _ _ h) (Nat.not_lt.mpr hx)
   have hA1 := hK.push (.bits 32) rv st.vecWidths (fun _ _ => rfl)
     (fun w h => absurd (hnone nv (Nat.le_refl _)) (by simp [h]))
-    (fun x hx => hnone x (Nat.le_of_lt hx)) (fun _ a b h => by cases h)
+    (fun x hx => hnone x (Nat.le_of_lt hx)) (fun _ => by simp [IsVecBankTy])
   have hzk : T.mach.getGpr s' rd = ((T.mach.getGpr s' rd).setWidth 32).setWidth 64 := by
     rw [hrd_eq]; exact (setWidth_32_64_val rv).symm
   have hA2 := hA1.consRegZ (sa := .var nv) (r := rd)

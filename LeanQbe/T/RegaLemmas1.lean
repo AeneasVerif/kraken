@@ -67,9 +67,14 @@ theorem array64_toRegion (a : BitVec 64) (xs : List (BitVec 64)) (f : Mem 64)
   | .immBool b' => b = b'
   | _ => False
 
-/-- A variable's context entries are all vector (pair) typed. -/
+/-- Types allocated in the vector/FP register bank (packed `.pair` vectors and scalar `.float`s). -/
+@[expose] def IsVecBankTy : Ty → Prop
+  | .pair _ _ | .float _ => True
+  | _ => False
+
+/-- A variable's context entries are all vector/FP bank typed. -/
 @[expose] def VecTy (G : VCtx) : SymArg → Prop
-  | .var x => ∀ t v, ⟨t, v, x⟩ ∈ G → ∃ a b, t = .pair a b
+  | .var x => ∀ t v, ⟨t, v, x⟩ ∈ G → IsVecBankTy t
   | _ => True
 
 @[expose] def SymBits (G : VCtx) (w : Nat) (bv : BitVec w) : SymArg → Prop
@@ -124,7 +129,7 @@ variable {R V C D : Type} (M : Machine R V C D)
   | .flag c => FlagHolds (M.evalCond s c) t v
   | .slot i w =>
     ((∃ bv, slice σ i w.slots = unpackSlotWords w bv ∧ t.size ≤ w.bits ∧ VecHolds bv t v) ∧
-      ∃ a b, t = .pair a b) ∨
+      IsVecBankTy t) ∨
     (w = .w64 ∧ ∃ x, σ[i]? = some x ∧ GprHolds x t v)
 
 @[expose] def ParamsOk (s : M.MData) (σ : List (BitVec 64)) :
@@ -207,13 +212,13 @@ structure Agree (T : Target) (G : VCtx) (nv : Nat) (st : SymState T.toIsa) (s : 
   slots : ∀ i se, st.slots.find? i = some se → SlotOk G σ i se
   defs : ∀ x d, st.defs.find? x = some d → DefOk G x d
   vw : ∀ x w, st.vecWidths.find? x = some w → ∀ t v, ⟨t, v, x⟩ ∈ G →
-    t.size ≤ w.bits ∧ ∃ a b, t = .pair a b
+    t.size ≤ w.bits ∧ IsVecBankTy t
   regs_lt : ∀ p ∈ st.regs, symArgScopeOk nv p.1 = true
   slots_lt : ∀ i se, st.slots.find? i = some se → ∀ sa ∈ se.sas, symArgScopeOk nv sa = true
   defs_lt : ∀ x d, st.defs.find? x = some d → x < nv
   vw_lt : ∀ x w, st.vecWidths.find? x = some w → x < nv
-  /-- Converse of `vw`: a variable without a vector width is not pair typed. -/
-  vt : ∀ x t v, ⟨t, v, x⟩ ∈ G → st.vecWidths.find? x = none → ∀ a b, t ≠ .pair a b
+  /-- Converse of `vw`: a variable without a vector width is not vector/FP bank typed. -/
+  vt : ∀ x t v, ⟨t, v, x⟩ ∈ G → st.vecWidths.find? x = none → ¬IsVecBankTy t
   zeroExt32_ok : ∀ r ∈ st.zeroExt32,
     T.mach.getGpr s r = ((T.mach.getGpr s r).setWidth 32).setWidth 64
   flags_ok : FlagFactOk T G s st.flags
@@ -679,9 +684,9 @@ theorem isMoveGpr_false {saved : List T.Reg} {r : T.Reg} (h1 : r ∉ T.frame.all
     (h5 : r ∉ T.frame.scratch) : isMoveGpr T.toIsa saved r = false := by
   simp [isMoveGpr, isAllocGpr, h1, h2, h3, h4, h5]
 theorem vecWidth?_spec {I : Isa} {t : Ty} {w : SlotWidth} (h : vecWidth? I t = some w) :
-    t.size ≤ w.bits ∧ ∃ a b, t = .pair a b := by
+    t.size ≤ w.bits ∧ IsVecBankTy t := by
   unfold vecWidth? at h; split at h <;> try split at h <;> try split at h
-  all_goals simp_all
+  all_goals simp_all [IsVecBankTy]
 
 theorem immVec_vecHolds {t : Ty} {c : Val t} {w : SlotWidth} {bv : BitVec 512}
     (hle : t.size ≤ w.bits)
@@ -934,8 +939,8 @@ theorem Agree.extend {G G' : VCtx} {nv nv' : Nat} {st : SymState T.toIsa} {s : T
     (huniq : ∀ {t : Ty} {x : Nat} {v₁ v₂ : Val t}, ⟨t, v₁, x⟩ ∈ G' → ⟨t, v₂, x⟩ ∈ G' → v₁ = v₂)
     {vw' : Trie SlotWidth} (hvw0 : ∀ x < nv, vw'.find? x = st.vecWidths.find? x)
     (hvw : ∀ x w, vw'.find? x = some w → nv ≤ x →
-      x < nv' ∧ ∀ t v, ⟨t, v, x⟩ ∈ G' → t.size ≤ w.bits ∧ ∃ a b, t = .pair a b)
-    (hty : ∀ p ∈ G', nv ≤ p.2.2 → vw'.find? p.2.2 = none → ∀ a b, p.1 ≠ .pair a b) :
+      x < nv' ∧ ∀ t v, ⟨t, v, x⟩ ∈ G' → t.size ≤ w.bits ∧ IsVecBankTy t)
+    (hty : ∀ p ∈ G', nv ≤ p.2.2 → vw'.find? p.2.2 = none → ¬IsVecBankTy p.1) :
     Agree T G' nv' { st with vecWidths := vw' } s σ where
   ctx_lt := hG'
   ctx_uniq := huniq
@@ -1581,9 +1586,19 @@ theorem locVal_of_locOk {G : VCtx} {s : T.mach.MData} {σ : List (BitVec 64)} {t
       | slot i w =>
         refine hok.elim (fun ⟨⟨bv, h1, h2⟩, _⟩ => ?_) fun ⟨_, _, _, h2⟩ => (h2 _ (hm1 _)).elim
         obtain ⟨hww, he⟩ := h2 _ (hm1 _)
-        exact Or.inl ⟨⟨bv, h1, Nat.le_trans hle hww, immVec_vecHolds hle he⟩, a, b, rfl⟩
+        exact Or.inl ⟨⟨bv, h1, Nat.le_trans hle hww, immVec_vecHolds hle he⟩, trivial⟩
       | _ => exact hok.elim
-    | float f => simp [toSymArg] at hsa
+    | float f =>
+      simp only [toSymArg, Option.map_eq_some_iff] at hsa
+      obtain ⟨w', hw', rfl⟩ := hsa
+      have hle := (vecWidth?_spec hw').1
+      cases loc with
+      | vec r => exact immVec_vecHolds hle hok.2
+      | slot i w =>
+        refine hok.elim (fun ⟨⟨bv, h1, h2⟩, _⟩ => ?_) fun ⟨_, _, _, h2⟩ => (h2 _ (hm1 _)).elim
+        obtain ⟨hww, he⟩ := h2 _ (hm1 _)
+        exact Or.inl ⟨⟨bv, h1, Nat.le_trans hle hww, immVec_vecHolds hle he⟩, trivial⟩
+      | _ => exact hok.elim
 
 /-- `LocOk` is antitone in the context (jumps from inner scopes to outer join points). -/
 theorem LocOk.mono {G G' : VCtx} (hsub : ∀ p ∈ G, p ∈ G') {s : T.mach.MData}
@@ -1640,8 +1655,8 @@ theorem addSlotEntry_ok {vw : Trie SlotWidth} {sa : SymArg} {i : Nat} {w : SlotW
     {sl sl' : Trie SlotEntry} (ha : addSlotEntry vw sa i w sl = some sl') (hsl : SlotsOk G nv σ sl)
     (hloc : (SlotOk G σ i (.vec w [sa]) ∧ VecTy G sa) ∨ (w = .w64 ∧ SlotOk G σ i (.gpr [sa])))
     (hsc : symArgScopeOk nv sa = true)
-    (hvw : ∀ x wx, vw.find? x = some wx → ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G → ∃ a b, t = .pair a b)
-    (hvt : ∀ x, vw.find? x = none → ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G → ∀ a b, t ≠ .pair a b)
+    (hvw : ∀ x wx, vw.find? x = some wx → ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G → IsVecBankTy t)
+    (hvt : ∀ x, vw.find? x = none → ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G → ¬IsVecBankTy t)
     (hi : i + w.slots ≤ σ.length) : SlotsOk G nv σ sl' := by
   have hm1 : sa ∈ [sa] := List.mem_singleton_self _
   have hsc' : ∀ sas : List SymArg, (∀ sa ∈ sas, symArgScopeOk nv sa = true) →
@@ -1658,7 +1673,10 @@ theorem addSlotEntry_ok {vw : Trie SlotWidth} {sa : SymArg} {i : Nat} {w : SlotW
         cases sa with
         | var x' =>
           exact fun t v hm => by
-            obtain ⟨a, b, rfl⟩ := hvw x' wsa hw t v hm; exact (h3 _ v hm).elim
+            have hvt' := hvw x' wsa hw t v hm
+            cases t with
+            | pair _ _ | float _ => exact (h3 _ v hm).elim
+            | bool | bits _ => exact hvt'.elim
         | immVec _ _ => exact h3.elim
         | _ => simp [symArgWidth] at hw
     have hfresh : SlotOk G σ i (.vec w [sa]) ∧
@@ -1686,8 +1704,7 @@ theorem addSlotEntry_ok {vw : Trie SlotWidth} {sa : SymArg} {i : Nat} {w : SlotW
       · have h3 := h2 sa hm1
         cases sa with
         | var x' =>
-          exact fun t v hm => by
-            obtain ⟨a, b, rfl⟩ := hty t v hm; exact (hvt x' hw _ v hm a b rfl).elim
+          exact fun t v hm => (hvt x' hw t v hm (hty t v hm)).elim
         | immVec _ _ => simp [symArgWidth] at hw
         | _ => exact h3.elim
       · rw [hx] at h1; cases h1; exact h2 sa hm1
@@ -1889,14 +1906,17 @@ theorem mem_head_cases (hlt : ∀ p ∈ G, p.2.2 < nv) {t t' : Ty} {x : Val t} {
   · cases he; exact hP
   · exact absurd (hlt _ hm) (Nat.lt_irrefl _)
 
+theorem not_vecBank_of_isGprTy {I : Isa} {t : Ty} (h : isGprTy I t = true) : ¬IsVecBankTy t := by
+  cases t <;> simp_all [isGprTy, IsVecBankTy]
+
 theorem not_pair_of_isGprTy {I : Isa} {t : Ty} (h : isGprTy I t = true) : ∀ a b, t ≠ .pair a b := by
   cases t <;> simp_all [isGprTy]
 
 theorem Agree.bindVar (hA : Agree T G nv st s σ) {t : Ty} (x : Val t) {vw' : Trie SlotWidth}
     (hvw0 : ∀ y < nv, vw'.find? y = st.vecWidths.find? y)
-    (hvwn : ∀ w, vw'.find? nv = some w → t.size ≤ w.bits ∧ ∃ a b, t = .pair a b)
+    (hvwn : ∀ w, vw'.find? nv = some w → t.size ≤ w.bits ∧ IsVecBankTy t)
     (hvwy : ∀ y, nv < y → vw'.find? y = none)
-    (hvtn : vw'.find? nv = none → ∀ a b, t ≠ .pair a b) :
+    (hvtn : vw'.find? nv = none → ¬IsVecBankTy t) :
     Agree T (⟨t, x, nv⟩ :: G) (nv + 1) { st with vecWidths := vw' } s σ := by
   have hlt := hA.ctx_lt
   refine hA.extend (Nat.le_succ nv) (fun p hp => ?_) (fun p hp => ?_)
@@ -1908,7 +1928,7 @@ theorem Agree.bindVar (hA : Agree T G nv st s σ) {t : Ty} (x : Val t) {vw' : Tr
   · obtain rfl : y = nv := Decidable.byContradiction fun hy' => by
       rw [hvwy y (by omega)] at hy; cases hy
     exact ⟨Nat.lt_succ_self _, fun t' v' hm =>
-      mem_head_cases hlt hm (fun t' _ => t'.size ≤ w.bits ∧ ∃ a b, t' = .pair a b) (hvwn w hy)⟩
+      mem_head_cases hlt hm (fun t' _ => t'.size ≤ w.bits ∧ IsVecBankTy t') (hvwn w hy)⟩
   · exact (List.mem_cons.mp hp).elim (fun e => by subst e; exact hvtn hn)
       fun hp => absurd (hlt p hp) (Nat.not_lt.mpr hle)
 
@@ -1929,7 +1949,7 @@ theorem vw_none_of_ge (hA : Agree T G nv st s σ) {y : Nat} (hy : nv ≤ y) :
 
 /-- Binding a non-vector variable (no new width). -/
 theorem Agree.bindSame (hA : Agree T G nv st s σ) {t : Ty} (x : Val t)
-    (hty : ∀ a b, t ≠ .pair a b) :
+    (hty : ¬IsVecBankTy t) :
     Agree T (⟨t, x, nv⟩ :: G) (nv + 1) { st with vecWidths := st.vecWidths } s σ :=
   hA.bindVar x (fun _ _ => rfl) (fun w h => by rw [vw_none_of_ge hA (Nat.le_refl _)] at h; cases h)
     (fun y hy => vw_none_of_ge hA (by omega)) fun _ => hty
@@ -1971,7 +1991,7 @@ theorem bindBlockParams_aux {s : T.mach.MData} {σ : List (BitVec 64)}
       simp only [bindBlockParams] at hb; split at hb
       · rename_i hg
         have hg : r ∉ T.frame.scratch ∧ isGprTy T.toIsa t = true := by simpa using hg
-        exact fin _ hb ((hA.bindSame x (not_pair_of_isGprTy hg.2)).pushReg (rl := .gpr r)
+        exact fin _ hb ((hA.bindSame x (not_vecBank_of_isGprTy hg.2)).pushReg (rl := .gpr r)
           (fun t' v' hm => mem_head_cases hlt hm
             (fun t v => GprHolds (T.mach.getGpr s r) t v) hp0) (scope_nv nv) hnsz)
       · simp at hb
@@ -1985,8 +2005,9 @@ theorem bindBlockParams_aux {s : T.mach.MData} {σ : List (BitVec 64)}
       · simp at hb
     | flag c =>
       simp only [bindBlockParams] at hb; split at hb
-      · exact fin _ hb ((hA.bindSame x (by simp)).pushReg (rl := .flag c) (fun t' v' hm =>
-          mem_head_cases hlt hm (fun t v => FlagHolds (T.mach.evalCond s c) t v) hp0)
+      · exact fin _ hb ((hA.bindSame x (by simp [IsVecBankTy])).pushReg (rl := .flag c)
+          (fun t' v' hm =>
+            mem_head_cases hlt hm (fun t v => FlagHolds (T.mach.evalCond s c) t v) hp0)
           (scope_nv nv) hnsz)
       · simp at hb
     | slot i w =>
@@ -2005,7 +2026,7 @@ theorem bindBlockParams_aux {s : T.mach.MData} {σ : List (BitVec 64)}
         · rename_i hwt; refine hA.bindSame x ?_
           cases hgt : isGprTy T.toIsa t
           · exact (hg.2 hgt hwt).elim
-          · exact not_pair_of_isGprTy hgt
+          · exact not_vecBank_of_isGprTy hgt
       refine fin _ hb (hA1.setSlots (addSlotEntry_ok ha
         (fun j se hj => ⟨hA1.slots j se hj, hA1.slots_lt j se hj⟩) ?_ (scope_nv nv)
         (fun y wy hy t' v' hm => (hA1.vw y wy hy t' v' hm).2)
@@ -2014,7 +2035,7 @@ theorem bindBlockParams_aux {s : T.mach.MData} {σ : List (BitVec 64)}
         (subZextOk_addSlotEntry hA1.subZext_ok ha hnsz))
       rcases hp0 with ⟨⟨bv, h1, h2, h3⟩, hpair⟩ | ⟨rfl, y, h1, h2⟩
       · refine Or.inl ⟨⟨bv, h1, fun sa hm => ?_⟩,
-          fun t' v' hm => mem_head_cases hlt hm (fun t _ => ∃ a b, t = .pair a b) hpair⟩
+          fun t' v' hm => mem_head_cases hlt hm (fun t _ => IsVecBankTy t) hpair⟩
         rw [List.mem_singleton] at hm; subst hm
         exact fun t' v' hm =>
           mem_head_cases hlt hm (fun t v => t.size ≤ w.bits ∧ VecHolds bv t v) ⟨h2, h3⟩
@@ -2063,7 +2084,7 @@ theorem bindAbiParams_aux {s : T.mach.MData} {σ : List (BitVec 64)} :
               (fun t v => GprHolds (T.mach.getGpr s r) t v) (AbiGprHolds.toGprHolds hr0),
             fun t' v' hm => mem_head_cases hA.ctx_lt hm
               (fun t v => AbiGprHolds (T.mach.getGpr s r) t v) hr0⟩
-        exact fin _ hb ((hA.bindSame x (not_pair_of_isGprTy hg)).pushRegZ (rl := .gprZ r)
+        exact fin _ hb ((hA.bindSame x (not_vecBank_of_isGprTy hg)).pushRegZ (rl := .gprZ r)
           hreg (scope_nv nv) zExt hzExt hnsz)
       · simp at hb
     | vec v =>

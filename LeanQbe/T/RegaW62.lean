@@ -473,13 +473,17 @@ def tryArgPref (I : Isa) (st : SymState I) (pref : List I.Cond) (preferReg : Boo
       k (.imm c) <|>
         if Nat.ble n 64 then tryGpr I st.regs (.immBits n (c.setWidth 64)) (fun r => k (.gpr r))
         else none
-  | .pair _ _, .var x => tryVec I st.regs (.var x) (fun v => k (.vec v))
+  | .pair _ _, .var x | .float _, .var x => tryVec I st.regs (.var x) (fun v => k (.vec v))
   | .pair a b, .imm c =>
     k (.imm c) <|> match vecWidth? I (.pair a b) with
       | none => none
       | some w =>
         tryVec I st.regs (.immVec w ((toBits (.pair a b) c).setWidth 512)) (fun v => k (.vec v))
-  | .float _, _ => none
+  | .float f, .imm c =>
+    k (.imm c) <|> match vecWidth? I (.float f) with
+      | none => none
+      | some w =>
+        tryVec I st.regs (.immVec w ((toBits (.float f) c).setWidth 512)) (fun v => k (.vec v))
 
 /-- `pickPArgs` variant consulting `I.gpr.prefersRegImm` for argument `idx` (onwards) of `code`. -/
 def pickPArgsCode (I : Isa) (st : SymState I) (pref : List I.Cond) {sig₀ rs₀ : List Ty}

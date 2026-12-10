@@ -118,7 +118,7 @@ private theorem lowerOpBody_subZext_agree {G : VCtx} {nv mw x : Nat}
       absurd (hA.vw_lt _ _ h) (Nat.not_lt.mpr hz)
   have hA1 := hK.push (.bits mw) (vx - ci) st.vecWidths (fun _ _ => rfl)
     (fun w h => absurd (hnone nv (Nat.le_refl _)) (by simp [h]))
-    (fun z hz => hnone z (Nat.le_of_lt hz)) (fun _ a b h => by cases h)
+    (fun z hz => hnone z (Nat.le_of_lt hz)) (fun _ => by simp [IsVecBankTy])
   have hA2 := hA1.consReg (sa := .var nv) (rl := .gpr rd)
     (fun t' v' hm' => by cases mem_cons_top hA.ctx_lt hm'; exact hrd_holds)
     (by simp [symArgScopeOk])
@@ -944,7 +944,7 @@ private theorem carryOpZGo_ok {zl : Bool}
       (fun p hp hle _ => by
         rcases List.mem_append.mp hp with hp | hp
         · simp only [Tup.zip, Tup.levels, List.mem_cons, List.not_mem_nil, or_false] at hp
-          rcases hp with rfl | rfl <;> exact fun _ _ h => nomatch h
+          rcases hp with rfl | rfl <;> simp [IsVecBankTy]
         · exact absurd (hA.ctx_lt p hp) (Nat.not_lt.mpr hle))
     have hrlOk : ∀ {az : Bool} {t : Ty} {d : PDst T.Reg T.VReg T.Cond t} {rv : Val t}
         {rl : RegLoc T.Reg T.VReg T.Cond} {x : Nat},
@@ -1450,7 +1450,7 @@ public theorem lowerOp_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr
     hM.grow (Nat.le_add_right _ _)
       (fun p hp => (zip_levels_mem hp).imp id (·.1))
       (fun _ h => List.mem_append_right _ h)
-  have elide_push : ∀ (t0 : Ty) (hrs : ts = [t0]), (∀ a b, t0 ≠ .pair a b) →
+  have elide_push : ∀ (t0 : Ty) (hrs : ts = [t0]), ¬IsVecBankTy t0 →
       ∀ (rvs : Tup Val ts) (df : DefFact),
       c = [] → st' = { st with defs := st.defs.insert nv df } →
       P rvs → DefOk (Tup.zip rvs (Tup.levels ts nv) ++ G) nv df →
@@ -1458,13 +1458,12 @@ public theorem lowerOp_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr
     intro t0 hrs hnp rvs df hc0 hst hP hdef
     subst hrs; subst hc0; subst hst; rcases rvs with ⟨rv, ⟨⟩⟩
     have hvw : ∀ sw, st.vecWidths.find? nv = some sw →
-        t0.size ≤ sw.bits ∧ ∃ a b, t0 = .pair a b := fun sw hw =>
+        t0.size ≤ sw.bits ∧ IsVecBankTy t0 := fun sw hw =>
       absurd (hA.vw_lt _ _ hw) (Nat.lt_irrefl _)
     have hvw1 : ∀ x, nv < x → st.vecWidths.find? x = none := fun x hx =>
       Option.eq_none_iff_forall_ne_some.mpr fun sw hw =>
         absurd (hA.vw_lt _ _ hw) (Nat.not_lt.mpr (Nat.le_of_lt hx))
-    have hA1 := hA.push t0 rv st.vecWidths (fun _ _ => rfl) hvw hvw1
-      (fun _ a b h => absurd h (hnp a b))
+    have hA1 := hA.push t0 rv st.vecWidths (fun _ _ => rfl) hvw hvw1 (fun _ => hnp)
     refine kont (rv, ()) s hP ?_ (hMgrow (rv, ())) hI
     have hdefs : ∀ x d, (st.defs.insert nv df).find? x = some d →
         DefOk (⟨t0, rv, nv⟩ :: G) x d ∧ x < nv + 1 := by
@@ -1489,10 +1488,10 @@ public theorem lowerOp_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr
     rcases orElse_eq_some hl with hrb_m | hrd_m
     · obtain ⟨df, hrb, rfl, rfl⟩ := Option.map_eq_some_iff.mp hrb_m
       obtain ⟨hrs, rvs, hP, hdef⟩ := recordBoolDef_ok hA.defs hargs hA.ctx_lt hwp hrb
-      exact elide_push .bool hrs (fun _ _ h => by cases h) rvs df rfl rfl hP hdef
+      exact elide_push .bool hrs (by simp [IsVecBankTy]) rvs df rfl rfl hP hdef
     · obtain ⟨df, hd, rfl, rfl⟩ := Option.map_eq_some_iff.mp hrd_m
       obtain ⟨w, hrs, rvs, hP, hdef⟩ := recordDefC_elide_ok hA.defs hargs hA.ctx_lt hwp hd
-      exact elide_push (.bits w) hrs (fun _ _ h => by cases h) rvs df rfl rfl hP hdef
+      exact elide_push (.bits w) hrs (by simp [IsVecBankTy]) rvs df rfl rfl hP hdef
   | false =>
   simp only [hdf, Bool.false_eq_true, ↓reduceIte] at hl
   cases hel : hints.elide.getD ip false with
@@ -1506,7 +1505,7 @@ public theorem lowerOp_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr
       rw [hd] at hl; simp only [Option.some.injEq, Prod.mk.injEq] at hl
       rcases hl with ⟨rfl, rfl⟩
       obtain ⟨w, hrs, rvs, hP, hdef⟩ := recordDefC_elide_ok hA.defs hargs hA.ctx_lt hwp hd
-      exact elide_push (.bits w) hrs (fun _ _ h => by cases h) rvs df rfl rfl hP hdef
+      exact elide_push (.bits w) hrs (by simp [IsVecBankTy]) rvs df rfl rfl hP hdef
   | false =>
   simp only [hel, Bool.false_eq_true, ↓reduceIte] at hl
   rcases orElse_eq_some hl with hmul0 | hl

@@ -150,13 +150,12 @@ theorem paramZVal_of_locZOk {G : VCtx} {s : T.mach.MData} {σ : List (BitVec 64)
         | slot i w => exact hok.2.elim
         | vec _ | flag _ => exact hok
       · simp at hsa
-    | pair _ _ =>
+    | pair _ _ | float _ =>
       simp only [toSymArg, Option.map_eq_some_iff] at hsa
       obtain ⟨_, _, rfl⟩ := hsa
       cases loc with
       | gpr _ | vec _ | flag _ => exact hok
       | slot _ _ => exact hok.2.elim
-    | float _ => simp [toSymArg] at hsa
 
 theorem entryZOk_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} {en : Entry T.Reg T.VReg T.Cond}
@@ -401,8 +400,10 @@ private theorem buildEntryBaseZ_aux {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} 
             · refine ⟨w0, hσw, fun sa' hsa' => ?_⟩
               rw [List.mem_singleton] at hsa'; subst hsa'
               intro t' v' hm'
-              obtain ⟨a, b, rfl⟩ := hty t' v' hm'
-              exact (hsymZ (.pair a b) v' hm').elim
+              have hvb := hty t' v' hm'
+              cases t' with
+              | pair _ _ | float _ => exact (hsymZ _ v' hm').elim
+              | bool | bits _ => exact hvb.elim
             · exact ⟨x0, h1, h2⟩
           have hsz : true = true → SymZ G (σ[i]?.getD 0#64) (.var x) := fun _ => by
             rw [hσw]; exact hsymZ
@@ -492,7 +493,7 @@ private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
             exact fun t' v' hm => mem_head_cases hlt hm (fun t v => GprHolds (T.mach.getGpr s
               r) t v)
               hp0
-        exact fin _ hb ((hA.bindSame x (not_pair_of_isGprTy hg.2)).pushRegZ hreg
+        exact fin _ hb ((hA.bindSame x (not_vecBank_of_isGprTy hg.2)).pushRegZ hreg
           (scope_nv nv) zExt hzExt hnsz)
       · simp at hb
     | vec v =>
@@ -505,7 +506,7 @@ private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
       · simp at hb
     | flag c =>
       simp only [bindBlockParamsZ] at hb; split at hb
-      · exact fin _ hb ((hA.bindSame x (by simp)).pushReg (rl := .flag c) (fun t' v' hm =>
+      · exact fin _ hb ((hA.bindSame x (by simp [IsVecBankTy])).pushReg (rl := .flag c) (fun t' v' hm =>
           mem_head_cases hlt hm (fun t v => FlagHolds (T.mach.evalCond s c) t v) hp0)
           (scope_nv nv) hnsz)
       · simp at hb
@@ -524,7 +525,7 @@ private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
         · rename_i hwt; refine hA.bindSame x ?_
           cases hgt : isGprTy T.toIsa t
           · exact (hg.2 hgt hwt).elim
-          · exact not_pair_of_isGprTy hgt
+          · exact not_vecBank_of_isGprTy hgt
       have hislot : i + w.slots ≤ σ.length := by rw [hσ]; exact hg.1
       by_cases hz : (zs.headD false && (vecWidth? T.toIsa t).isNone && slotWidthEq w .w64) = true
       · simp only [hz, ↓reduceIte] at ha
@@ -555,7 +556,7 @@ private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
           (subZextOk_addSlotEntry hA1.subZext_ok ha hnsz))
         rcases hp0 with ⟨⟨bv, h1, h2, h3⟩, hpair⟩ | ⟨rfl, y, h1, h2⟩
         · refine Or.inl ⟨⟨bv, h1, fun sa hm => ?_⟩,
-            fun t' v' hm => mem_head_cases hlt hm (fun t _ => ∃ a b, t = .pair a b) hpair⟩
+            fun t' v' hm => mem_head_cases hlt hm (fun t _ => IsVecBankTy t) hpair⟩
           rw [List.mem_singleton] at hm; subst hm
           exact fun t' v' hm =>
             mem_head_cases hlt hm (fun t v => t.size ≤ w.bits ∧ VecHolds bv t v) ⟨h2, h3⟩
@@ -1459,14 +1460,13 @@ theorem tryArgPref_some {st : SymState I} {pref : List I.Cond} {preferReg : Bool
       · rcases orElse_eq_some h with h | h
         · exact ⟨_, h⟩
         · split at h <;> first | exact gpr h | simp at h
-  | pair x y =>
+  | pair x y | float _ =>
     cases a with
     | var x => exact vec h
     | imm b =>
       rcases orElse_eq_some h with h | h
       · exact ⟨_, h⟩
       · split at h <;> first | exact vec h | simp at h
-  | float _ => simp [tryArgPref] at h
 
 theorem tryArg_some {st : SymState I} {pref : List I.Cond} {α : Type} {t : Ty} {a : Arg VNat t}
     {k : PArg I.Reg I.VReg I.Cond t → Option α} {res : α}

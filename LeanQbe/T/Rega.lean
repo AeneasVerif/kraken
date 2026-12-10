@@ -1542,6 +1542,18 @@ def lowerStore (I : Isa) (st1 : SymState I) (vh : VariantHint) :
             flags := killFlags I clob st1.flags
             scrConsts := []
             scrAddr := none })
+  | .float f, v, addr =>
+    (tryArg I st1 [] (.float f) v fun pa =>
+      match pa with
+      | .vec vs => tryAddr I st1 vh addr (I.vec.vstore (.float f) vs)
+      | _ => none).map fun (c, clob) =>
+      (c, { st1 with
+            regs := killRegs I I.frame.scratch I.vec.vecScratch clob st1.regs
+            memDefs := .empty
+            zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
+            flags := killFlags I clob st1.flags
+            scrConsts := []
+            scrAddr := none })
   | t, v, addr =>
     if !isGprTy I t then none
     else
