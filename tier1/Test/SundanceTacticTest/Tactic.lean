@@ -111,19 +111,80 @@ error: attest: no Realization for `LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.c
 set_option sundance.checker "native" in
 example (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
 
-/-! ## Negative -/
+/-! ## Negative & SAT countermodels (`sundance.showModel`) -/
 
+-- `SATM` (`Prop` counterexample)
 /--
-error: sundance: the hypotheses and the negated goal are satisfiable (in the fragment: 2 hypotheses, 6 nodes)
+satisfiable (in the fragment: 2 hypotheses, 6 nodes)
+counterexample:
+  p := False
+  q := True
 -/
-#guard_msgs in
+#guard_msgs (substring := true) in
 example (p q : Prop) (h : p ∨ q) : p := by sundance
 
+-- `LRMD` (`Int` LIA counterexample)
 /--
-error: sundance: the hypotheses and the negated goal are satisfiable (in the fragment: 2 hypotheses, 7 nodes)
+satisfiable (in the fragment: 2 hypotheses, 7 nodes)
+counterexample:
+  x := 0
+  y := 0
 -/
-#guard_msgs in
+#guard_msgs (substring := true) in
 example (x y : Int) (h : x ≤ y) : x < y := by sundance
+
+-- `UFMD` (uninterpreted sort & function-table counterexample)
+/--
+counterexample:
+  a := u!2
+  b := u!4
+  f := [u!2 ↦ u!4]
+-/
+#guard_msgs (substring := true) in
+example (α : Type) (a b : α) (f : α → α) (h : f a = b) : a = b := by sundance
+
+-- `LRMD` + `UFT1` (`mixUflia` lowered `usort` `u!{z}` + `propInd` `True`/`False` predicate)
+/--
+counterexample:
+  a := u!-1
+  x := 0
+  b := u!0
+  P := [u!-1 ↦ True, u!0 ↦ False]
+-/
+#guard_msgs (substring := true) in
+example (α : Type) (a b : α) (x : Int) (P : α → Prop) (h₁ : P a) (h₂ : x ≤ 0) : P b := by
+  sundance
+
+-- `sundance.showModel false` suppresses the counterexample block (compact fallback)
+/-- satisfiable (in the fragment: 2 hypotheses, 6 nodes) -/
+#guard_msgs (substring := true) in
+set_option sundance.showModel false in
+example (p q : Prop) (h : p ∨ q) : p := by sundance
+
+open Meta in
+run_meta do
+  -- 1. `sundance.showModel false` omits `counterexample:` (exact compact fallback).
+  withLocalDeclD `p (mkSort 0) fun p =>
+  withLocalDeclD `h (mkApp (mkConst ``Not) p) fun _ => do
+    let g := (← mkFreshExprMVar p).mvarId!
+    let opts := SundanceTactic.sundance.showModel.set (← getOptions) false
+    let msg ← withOptions (fun _ => opts) do
+      try
+        SundanceTactic.sundanceCore g
+        pure ""
+      catch e =>
+        e.toMessageData.toString
+    let want := "sundance: the hypotheses and the negated goal are satisfiable " ++
+      "(in the fragment: 2 hypotheses, 4 nodes)"
+    unless msg == want do
+      throwError "unexpected `showModel false` error:\n{msg}"
+    -- 2. Malformed/empty model bytes cleanly return `none` for compact fallback.
+    let g2 ← SundanceTactic.negateGoal (← mkFreshExprMVar p).mvarId!
+    let r ← g2.withContext (SundanceTactic.reifyHyps g2)
+    if (← SundanceTactic.formatCountermodel r ByteArray.empty).isSome then
+      throwError "expected `none` on empty model bytes"
+    if (SundanceTactic.parseModel (ByteArray.mk #[1, 2, 3, 4, 5, 6, 7, 8])).isSome then
+      throwError "expected `none` on unknown model magic"
 
 -- Ternary UF congruence in LIA (`n_args > 2` in `LiraSmt2` `CPCP` emission) returns `UNKNOWN`.
 /--

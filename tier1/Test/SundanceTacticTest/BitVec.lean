@@ -101,11 +101,26 @@ theorem bv0_uf_congr (a b : BitVec 0) (f : BitVec 0 → BitVec 0) (h : a = b) : 
   sundance
 #assert_sundance_axioms bv0_uf_congr
 
-/-! ## Negative SAT & `HDiv.hDiv` vs `BitVec.smtUDiv` soundness regressions -/
+/-! ## Negative SAT countermodels (`BVMD`, `ABVM`) & `HDiv.hDiv` soundness regressions -/
 
-/-- satisfiable -/
+-- `BVMD` (`QF_BV` counterexample)
+/--
+satisfiable (in the fragment: 2 hypotheses, 7 nodes)
+counterexample:
+  x := 0x00#8
+  y := 0x00#8
+-/
 #guard_msgs (substring := true) in
 example (x y : BitVec 8) (h : x ≤ y) : x < y := by sundance
+
+-- `ABVM` (`QF_UFBV` counterexample with concrete `BitVec` function table)
+/--
+counterexample:
+  x := 0x00#8
+  f := [0x00#8 ↦ 0x01#8]
+-/
+#guard_msgs (substring := true) in
+example (x : BitVec 8) (f : BitVec 8 → BitVec 8) (h : f x = 1#8) : x = 1#8 := by sundance
 
 -- Lean `x / 0#8 = 0#8` (`BitVec.udiv`), whereas SMT-LIB `BitVec.smtUDiv x 0#8 = 0xff#8`.
 -- `HDiv.hDiv` must NOT be reified as `Node.bvudiv`: `h : x / 0#8 = 0#8` (true in Lean!) must
