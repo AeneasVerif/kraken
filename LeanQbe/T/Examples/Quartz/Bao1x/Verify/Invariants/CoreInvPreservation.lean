@@ -1217,8 +1217,8 @@ theorem stepCpuAclk_view (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     repeat first
       | (refine qeexpr_letE_elim fun _ _ => ?_)
       | (refine qeexpr_bind_elim fun _ _ => ?_)
-    rename_i forceDp hForceDp _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      csrNext hCsrNext _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    rename_i forceDp hForceDp _ _ _ _ _ _ _ _ _ _
+      csrNext hCsrNext _ _ _ _ _ _ _ _
       dcNext hDcNext axiNext _ cpuNext hCpuNext coreOut hCoreOut _ _
       u7 hU7 u5 hU5 u3 hU3 u1 hU1
     -- Collapse `st_`, `inp_` and project `cpuNext`/`coreOut` from `u1`

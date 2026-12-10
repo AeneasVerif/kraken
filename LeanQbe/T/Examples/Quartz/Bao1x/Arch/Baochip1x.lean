@@ -391,12 +391,9 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
       }
 
       -- Phase 1B: Pure Moore `VexCore` outputs entering `CramAxiSoc`
-      let axiOut := axiOutFn(cpuSt.dbusAxi)
+      let axiOut   := axiOutFn(cpuSt.dbusAxi)
       let dbgMoore := dbgMooreFn(vexSt.debugAclk)
-      let satpAsid := cpuSt.csrTrap.file.satp.asid
-      let effPriv  := if dbgMoore.cpuCtrl.godmode then 3#2 else cpuSt.csrTrap.file.privilege
-      let inWfi    := cpuSt.stages.ex.valid && (cpuSt.stages.ex.ctrl.mem.wb.envCtrl == EnvCtrl.wfi)
-      let ibusArValid := cpuSt.icache.loader.valid && !cpuSt.icache.loader.cmdSent
+      let cpuMoore := $Core.vexCoreMooreOut(cpuSt, dbgMoore.cpuCtrl.godmode)
 
       let dbusAw : AxiSlaveAddrChan := {
         id := axiOut.axiAw.id, addr := axiOut.axiAw.addr, len := axiOut.axiAw.len,
@@ -425,10 +422,10 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
         dbusAr := dbusAr, dbusRready := axiOut.axiRReady,
         pAxiRsp := inp.pAxiRsp, m2WrIn := inp.m2WrIn, m2RdIn := inp.m2RdIn,
         irqBanks := inp.irqBanks, extMbox := inp.extMbox,
-        coreUserExt := { satpAsid := satpAsid, privilege := effPriv,
+        coreUserExt := { satpAsid := cpuMoore.satpAsid, privilege := cpuMoore.effPriv,
                          defaultUser := inp.defaultUser, defaultMm := inp.defaultMm },
         trimmingReset := inp.trimmingReset, debugResetOut := dbgMoore.debugResetOut,
-        idleExt := { wfiActive := inWfi, ibusArValid := ibusArValid,
+        idleExt := { wfiActive := cpuMoore.inWfi, ibusArValid := cpuMoore.ibusArValid,
                      ibusRValid := inp.ibusRsp.rspValid, ibusRReady := true,
                      ibusRLast := inp.ibusMon.rlast },
         mboxSram := inp.mboxSramExt

@@ -89,6 +89,19 @@ end
 section LeafCombinators
 variable {var : QType → Type} {fn : QType → QType → Type}
 
+/-- Decode `AesOp` (`{mix, dec} = {inst[26], inst[27]}`) from a 32-bit Execute instruction. -/
+@[reducible] def aesOpOfEx (inst : QExpr var fn (.bits 32)) : QExpr var fn AesOp.qtype :=
+  (quartz| $inst[26] ++ $inst[27])
+
+/-- Extract the 2-bit AES byte-select `bs = inst[31:30]` from a 32-bit Execute instruction. -/
+@[reducible] def aesBsOfEx (inst : QExpr var fn (.bits 32)) : QExpr var fn (.bits 2) :=
+  (quartz| $inst[31:30])
+
+/-- Decode `AesOp` (`{mix, dec} = {opLo2[0], opLo2[1]}`) from the Memory-stage `inst[27:26]`
+slice. -/
+@[reducible] def aesOpOfMem (opLo2 : QExpr var fn (.bits 2)) : QExpr var fn AesOp.qtype :=
+  (quartz| $opLo2[0] ++ $opLo2[1])
+
 /-- Project `(AesOp, bs)` into shared `AesZknCtrl` (`mix`, `dec`, `bs`). -/
 def aesCtrlOf (op : QExpr var fn AesOp.qtype) (bs : QExpr var fn (.bits 2)) :
     QEExpr var fn AesZknCtrl :=
