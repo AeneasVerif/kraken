@@ -1915,22 +1915,26 @@ private def pairLayoutHostSpec (hcl : Rega.LabelClean armTarget.toIsa) :
   ret_single :=
     ⟨.instr armRetI, rfl, rfl, rfl, rfl, fun h => by cases h⟩
   exitJmp_single sym := ⟨rfl, fun h => by cases h⟩
+  callTable_not_reloc hr tblName := by
+    cases hr
+    exact ⟨armAdr .X16 tblName, List.mem_cons_self, rfl, rfl, fun h => by cases h⟩
 
-/-- **Main Arm64 W2-A6-WIRE soundness theorem:** if `Rega.lowerFn` emits `origCode` and
-`pairDirs (armLayoutDirs origCode)` is placed at `k₀` in `host`, then `host` satisfies
-`armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
-theorem arm_lowerFn_layout_pair_correct (hcl : Rega.LabelClean armTarget.toIsa)
-    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (f : Fn)
-    (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+/-- **Main Arm64 soundness theorem (with indirect call tables):** if `Rega.lowerFn` emits
+`origCode` with `tables` and `pairDirs (armLayoutDirs origCode)` is placed at `k₀` in `host`,
+then `host` satisfies `armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
+theorem arm_lowerFn_layout_pair_tables_correct (hcl : Rega.LabelClean armTarget.toIsa)
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
     {origCode : List Directive} {k₀ : Nat}
-    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f = .ok origCode)
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
     (hc : (pairDirs (armLayoutDirs origCode)).IsInfixAt (armMach.prog host) k₀)
-    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E ≤ n)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
     (hn : n + armFrame.raBytes ≤ 2 ^ 64)
     (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
       armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
-        Rega.effFrame armTarget.toIsa hints E + armFrame.raBytes + bound g ≤ n)
-    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n) :
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) :
     armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX := by
   have hk0 : k₀ + (pairDirs (armLayoutDirs origCode)).length ≤ (armMach.prog host).length := by
     have hne : pairDirs (armLayoutDirs origCode) ≠ [] := by
@@ -1944,9 +1948,9 @@ theorem arm_lowerFn_layout_pair_correct (hcl : Rega.LabelClean armTarget.toIsa)
           all_goals try cases hl
           cases h3 : Rega.bindAbiParams _ _ _ _ <;> rw [h3] at hl <;> dsimp only at hl
           · cases hl
-          · cases h4 : Rega.lowerExpr _ _ _ _ _ _ _ _ _ _ <;> rw [h4] at hl <;> dsimp only at hl
-            · cases hl
+          · split at hl
             · simp only [Except.ok.injEq] at hl; subst hl; exact List.mem_cons_self
+            · cases hl
       have hmem1 : Kraken.Directive.label f.name ∈ armLayoutDirs origCode :=
         armLayoutDirs_label_mem_of_mem origCode f.name hmem0
       exact pairDirs_ne_nil_of_ne_nil (fun hemp => by simp [hemp] at hmem1)
@@ -1969,12 +1973,31 @@ theorem arm_lowerFn_layout_pair_correct (hcl : Rega.LabelClean armTarget.toIsa)
   have hpu : pairTarget.LabelsUnique hp := pair_labelsUnique hu
   have hcal' : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
       pairTarget.FnSpec hp g (Γ g as bs) (bound g) nX ∧
-        Rega.effFrame pairTarget.toIsa hints E + armFrame.raBytes + bound g ≤ n :=
+        Rega.effFrame pairTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n :=
     fun g as bs hg => ⟨pair_fnSpec_of_arm (hcal g as bs hg).1, (hcal g as bs hg).2⟩
   have hex' : ∀ (g : Sym), g ∈ E.exits → pairTarget.Defined hp g ∧ nX ≤ n :=
     fun g hg => ⟨pair_defined_iff.mpr (hex g hg).1, (hex g hg).2⟩
   exact arm_fnSpec_of_pair
-    (layoutDirs_lowerFn_correct (pairLayoutHostSpec hcl) hp hints E f Γ n nX bound
-      hwf hl hmid_inf hpu hfr hn hcal' hex')
+    (layoutDirs_lowerFn_tables_correct (pairLayoutHostSpec hcl) hp hints E tables f Γ n nX bound
+      hwf hl hmid_inf hpu hfr hn hcal' hex' (pair_tablesOk_of_arm htables))
+
+/-- **Main Arm64 W2-A6-WIRE soundness theorem:** if `Rega.lowerFn` emits `origCode` and
+`pairDirs (armLayoutDirs origCode)` is placed at `k₀` in `host`, then `host` satisfies
+`armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX`. -/
+theorem arm_lowerFn_layout_pair_correct (hcl : Rega.LabelClean armTarget.toIsa)
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (f : Fn)
+    (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f = .ok origCode)
+    (hc : (pairDirs (armLayoutDirs origCode)).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n) :
+    armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  arm_lowerFn_layout_pair_tables_correct hcl host hints E [] f Γ n nX bound
+    hwf hl hc hu hfr hn hcal hex (armTarget.TablesOk_nil host)
 
 end LeanQbe.T.Arm64

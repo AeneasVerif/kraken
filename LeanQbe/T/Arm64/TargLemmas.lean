@@ -119,6 +119,7 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   leaveFn := fun _ nslots saved h l => by cases h; exact armLeaveFn_noLab nslots saved l
   canonAbi := armCanonAbi_noLab
   call := armCall_noLab
+  callTable := fun _ tblName hr l => by cases hr; exact armCallTable_noLab tblName (.reg .X9) l
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
   postPair_label_mem := fun ds fn l h0 h =>
@@ -131,6 +132,23 @@ instance armPostPairOk : PostPairOk armTarget where
   label_mem _ ds l h :=
     (label_mem_pairDirs_iff (armLayoutDirs ds) l).mpr (armLayoutDirs_label_mem_of_mem ds l h)
   lowerFn_correct _ := arm_lowerFn_layout_pair_correct armLabelClean
+
+/-- Post-lowering `pairDirs ∘ armLayoutDirs` soundness with indirect jump tables (`armTarget`). -/
+theorem armPostPair_lowerFn_tables_correct
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat) {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
+    (hc : (armTarget.toIsa.postPair origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) :
+    armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  arm_lowerFn_layout_pair_tables_correct armLabelClean host hints E tables f Γ n nX bound
+    hwf hl hc hu hfr hn hcal hex htables
 
 /-! ## 2. Concrete Kraken AArch64 `TargetLayout` -/
 
@@ -193,6 +211,17 @@ theorem armUniformLayout_small (p : List Directive) (h : armProgSmall p = true) 
   labelsUnique_layoutOf {prog} h hnd :=
     letI : Host := .ofLayout prog armUniformLayout (armUniformLayout_small prog h)
     Host.labelsUnique_of_nodup (labelsNodupBy_nodup armLabelOf? hnd)
+
+/-- Discharge `armTarget.TablesOk` on `armLayout.layoutOf prog hsmall` whenever `prog` has
+unique labels and contains each `armFrame.emitTable tbl`. -/
+theorem armLayout_tablesOk {prog : List Directive} (hsmall : armLayout.progSmall prog = true)
+    (hnd : armLayout.labelsNodup prog = true) {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt prog k) :
+    armTarget.TablesOk (armLayout.layoutOf prog hsmall) tables :=
+  armEmitTable_tablesOk (armLayout.layoutOf prog hsmall)
+    (armLayout.labelsUnique_layoutOf hsmall hnd) fun tbl hmem =>
+      let ⟨k, hk⟩ := htbl tbl hmem
+      ⟨k, hk, fun _ _ => rfl⟩
 
 /-! ## 3. Concrete Initial Machine State (`armInit : TargetInit armTarget 2048 8192`) -/
 
