@@ -597,6 +597,8 @@ static bool cd_encode_prob_asserts(CdclTState * st) {
             st->step_words[off + 4u] = cur_step;
             st->step_words[off + 5u] = cur;       st->step_words[off + 6u] = k;
             st->n_step_words = off + 7u;          st->n_steps = cstep + 1u;
+          } else {
+            st->cpcp_failed = 1u;
           }
           st->u32_scr[2u + (k % 12u)] = cstep;
           if (node_op(d->nodes[ch]) == OP_BOOL_FALSE) {

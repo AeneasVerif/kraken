@@ -806,6 +806,7 @@ bool ws_ensure_aux_u32(SmtLiraWs *ws, u32 need) {
 }
 
 bool ws_cpcp_push_step(SmtLiraWs *ws, u32 opc_flags, u32 concl, u32 na, const u32 *args) {
+  if (ws->cpcp_mode == 2u) { return true; }
   u32 need = ws->n_step_words + 4u + na;
   if (need > ws->cap_step_words) {
     u64 np = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->step_words),
@@ -822,6 +823,7 @@ bool ws_cpcp_push_step(SmtLiraWs *ws, u32 opc_flags, u32 concl, u32 na, const u3
 }
 
 bool ws_cpcp_add_base_cl(SmtLiraWs *ws, const i32 *lits, u32 nl) {
+  if (ws->cpcp_mode == 2u) { return true; }
   if (ws->n_base_cl >= ws->cap_base_cl) {
     u64 p0 = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->base_cl_off),
                            &ws->cap_base_cl, ws->n_base_cl + 1u, 4ULL);
@@ -845,11 +847,13 @@ bool ws_cpcp_add_base_cl(SmtLiraWs *ws, const i32 *lits, u32 nl) {
 }
 
 bool ws_cpcp_emit_cl(SmtLiraWs *ws, u32 opc, u32 concl, const i32 *lits, u32 nl) {
+  if (ws->cpcp_mode == 2u) { return ws_add_clause(ws, lits, nl); }
   return ws_cpcp_push_step(ws, opc, concl, 0u, nullptr) &&
          ws_cpcp_add_base_cl(ws, lits, nl) && ws_add_clause(ws, lits, nl);
 }
 
 bool ws_cpcp_cl2(SmtLiraWs *ws, u32 opc, u32 concl, i32 a, i32 b) {
+  if (ws->cpcp_mode == 2u) { return ws_add_cl2(ws, a, b); }
   if (concl == WS_NONE_U32) { ws->err = 1u; return false; }
   if (!ws_cpcp_push_step(ws, opc, concl, 0u, nullptr)) { return false; }
   ws->unit3[0] = a; ws->unit3[1] = b;
@@ -882,6 +886,7 @@ bool ws_cpcp_cl3(SmtLiraWs *ws, u32 opc, u32 concl, i32 a, i32 b, i32 c) {
 }
 
 bool ws_cpcp_assume_tautology(SmtLiraWs *ws, u32 formula_tid, const i32 *lits, u32 nl) {
+  if (ws->cpcp_mode == 2u) { return ws_add_clause(ws, lits, nl); }
   if (formula_tid == WS_NONE_U32) { ws->err = 1u; return false; }
   u32 aidx = ws->arena->n_asserts;
   if (!arena_add_assert(*ws->arena, formula_tid).is_ok()) { ws->err = 1u; return false; }
@@ -891,18 +896,21 @@ bool ws_cpcp_assume_tautology(SmtLiraWs *ws, u32 formula_tid, const i32 *lits, u
 }
 
 u32 ws_mk_not_tid(SmtLiraWs *ws, u32 t) {
+  if (ws->cpcp_mode == 2u) { return 0u; }
   auto r = arena_mk_not(*ws->arena, t);
   if (!r.is_ok()) { ws->err = 1u; return WS_NONE_U32; }
   return r.value_unchecked();
 }
 
 u32 ws_mk_or2_tid(SmtLiraWs *ws, u32 a, u32 b) {
+  if (ws->cpcp_mode == 2u) { return 0u; }
   auto r = arena_mk_binary(*ws->arena, NodeOp::OR, a, b, ws->arena->sid_bool);
   if (!r.is_ok()) { ws->err = 1u; return WS_NONE_U32; }
   return r.value_unchecked();
 }
 
 u32 ws_mk_or3_tid(SmtLiraWs *ws, u32 a, u32 b, u32 c) {
+  if (ws->cpcp_mode == 2u) { return 0u; }
   ws->u32_scr[0] = a; ws->u32_scr[1] = b; ws->u32_scr[2] = c;
   auto r = arena_mk_pooled(*ws->arena, NodeOp::OR, span<const u32>(ws->u32_scr, 3u),
                            ws->arena->sid_bool);
@@ -917,10 +925,14 @@ i32 ws_cpcp_pos_lit(SmtLiraWs *ws, u32 tid) {
     return bv_pos_lit(ws->not_alias_bv[tid]);
   }
   TermArena *ar = ws->arena; u32 inner = ws->bvars[lit_to_bv(l)].tid;
-  auto f1r = arena_mk_binary(*ar, NodeOp::IMPLIES, inner, inner, ar->sid_bool);
-  auto f2r = arena_mk_binary(*ar, NodeOp::IMPLIES, tid, tid, ar->sid_bool);
-  if (!f1r.is_ok() || !f2r.is_ok()) { ws->err = 1u; return 0; }
-  u32 f1 = f1r.value_unchecked(); u32 f2 = f2r.value_unchecked();
+  if (inner == WS_NONE_U32 || inner >= ar->n_nodes) { ws->err = 1u; return 0; }
+  u32 f1 = 0u; u32 f2 = 0u;
+  if (ws->cpcp_mode == 1u) {
+    auto f1r = arena_mk_binary(*ar, NodeOp::IMPLIES, inner, inner, ar->sid_bool);
+    auto f2r = arena_mk_binary(*ar, NodeOp::IMPLIES, tid, tid, ar->sid_bool);
+    if (!f1r.is_ok() || !f2r.is_ok()) { ws->err = 1u; return 0; }
+    f1 = f1r.value_unchecked(); f2 = f2r.value_unchecked();
+  }
   u32 nf1 = ws_mk_not_tid(ws, f1); u32 nf2 = ws_mk_not_tid(ws, f2);
   u32 nnt = ws_mk_not_tid(ws, tid);
   u32 bv_f1 = ws_new_bvar(ws, f1, WS_NONE_U32, WS_NONE_U32, BV_PURE);
@@ -1238,7 +1250,7 @@ static bool ws_trans_mul(SmtLiraWs *ws, u32 tid, u32 nc) {
         }
       }
       if (ws_rat_is_zero(&ws->r_scr[2])) {
-        for (u32 j = 0u; j < ws->acc_len && ws->cpcp_mode != 0u; j = j + 1u) {
+        for (u32 j = 0u; j < ws->acc_len && ws->cpcp_mode == 1u; j = j + 1u) {
           sundance_lira_mark_var_vmap(ws->ctx_h, ws->acc_terms[j].var);
         }
         ws->acc_len = 0u;
@@ -1463,9 +1475,12 @@ i32 ws_mk_cpcp_bool_eq_lit(SmtLiraWs *ws, u32 p, u32 q) {
   i32 lp = ws->tid_to_lit[p]; i32 lq = ws->tid_to_lit[q];
   i32 pp = ws_cpcp_pos_lit(ws, p); i32 pq = ws_cpcp_pos_lit(ws, q);
   if (lp == 0 || lq == 0 || pp == 0 || pq == 0) { return 0; }
-  auto er = arena_mk_binary(*ar, NodeOp::EQ, p, q, ar->sid_bool);
-  if (!er.is_ok()) { ws->err = 1u; return 0; }
-  u32 tid = er.value_unchecked();
+  u32 tid = 0u;
+  if (ws->cpcp_mode == 1u) {
+    auto er = arena_mk_binary(*ar, NodeOp::EQ, p, q, ar->sid_bool);
+    if (!er.is_ok()) { ws->err = 1u; return 0; }
+    tid = er.value_unchecked();
+  }
   u32 bv = ws_new_bvar(ws, tid, WS_NONE_U32, WS_NONE_U32, BV_PURE);
   u32 nf = ws_mk_not_tid(ws, tid); u32 np = ws_mk_not_tid(ws, p); u32 nq = ws_mk_not_tid(ws, q);
   if (bv == WS_NONE_U32 || nf == WS_NONE_U32 || np == WS_NONE_U32 || nq == WS_NONE_U32) {
@@ -1931,7 +1946,7 @@ bool ws_check_uf_congruence(SmtLiraWs *ws) {
       i32 eq_r = ws_mk_any_eq_lit(ws, a.tid, b.tid);
       if (eq_r == 0) { ws->err = 1u; return true; }
       ws->conf_scr[clen] = eq_r; clen = clen + 1u;
-      if (ws->cpcp_mode != 0u && !ws_cpcp_emit_ack_cc(ws, i, j, ws->conf_scr, clen)) {
+      if (ws->cpcp_mode == 1u && !ws_cpcp_emit_ack_cc(ws, i, j, ws->conf_scr, clen)) {
         ws->err = 1u; return true;
       }
       if (!ws_add_clause(ws, ws->conf_scr, clen)) { ws->err = 1u; return true; }
@@ -2070,7 +2085,7 @@ u32 ws_mk_usort_eq_atom(SmtLiraWs *ws, u32 u_tid, u32 v_tid, u32 eq_tid_opt) {
   u32 bv = ws_new_bvar(ws, eq_tid, WS_NONE_U32, WS_NONE_U32, BV_PURE);
   if (bv == WS_NONE_U32) { return WS_NONE_U32; }
   if (u_tid == v_tid) {
-    if (ws->cpcp_mode != 0u && !ws_cpcp_emit_usort_refl(ws, u_tid, eq_tid, bv_pos_lit(bv))) {
+    if (ws->cpcp_mode == 1u && !ws_cpcp_emit_usort_refl(ws, u_tid, eq_tid, bv_pos_lit(bv))) {
       ws->err = 1u; return WS_NONE_U32;
     }
     if (!ws_add_cl1(ws, bv_pos_lit(bv))) { return WS_NONE_U32; }
@@ -2106,7 +2121,7 @@ static bool ws_emit_usort_trans_cc(SmtLiraWs *ws, const u32 *eq_idxs, u32 k, u32
     ws->conf_scr[p] = bv_neg_lit(ws->usort_eqs[eq_idxs[p]].bv);
   }
   ws->conf_scr[k] = bv_pos_lit(ws->usort_eqs[diseq_idx].bv);
-  if (ws->cpcp_mode != 0u) {
+  if (ws->cpcp_mode == 1u) {
     TermArena *ar = ws->arena;
     u32 *dtids = ws->aux_u32; u32 *leaves = ws->aux_u32 + clen + 2u; u32 n_cc = 0u;
     for (u32 p = 0u; p < k; p = p + 1u) {
