@@ -571,6 +571,105 @@ theorem x64JmpReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
   simp only [t_step_simp]
   exact hk s (Machine.Frame.refl (M := x64Mach) x64CondReads s x64Scratch [] maskNone) rfl
 
+private theorem x64LeaScale8_fallsTo (rb ri rd : Reg64) (s : MachineData) :
+    Directive.FallsTo (x64LeaScale8D rb ri rd) s
+      (fun s' =>
+        s' = { s with regs := s.regs.set64 rd (s.regs.get64 rb + (s.regs.get64 ri <<< 3)) }) := by
+  intro _ p next jmp P hk
+  dsimp only [x64LeaScale8D, x64LeaScale8I]
+  simp only [t_step_simp, atSIB_interp, AddrScale.shift, Int64.toBitVec_zero, BitVec.add_zero]
+  exact hk _ rfl
+
+theorem x64CallTable_spec {h : Host} {k : Nat} {tblName : Sym} {r : Reg64}
+    {idx : BitVec 32} {s : MachineData} {G : Mem 64 → Prop} {post : MachineState → Prop}
+    (hr : r ∉ x64Scratch)
+    (hc : (x64CallTable tblName r).IsInfixAt Host.prog k)
+    (hidx : AbiGprHolds (s.regs.get64 r) i32 idx)
+    (hmem : s.dmem =⋆ region (s.regs.get64 .rsp - 8#64) 8 ⋆ G)
+    (hk : ∀ s' : MachineData,
+      s'.regs.get64 .rsp = s.regs.get64 .rsp - 8#64 →
+      x64Mach.Frame x64CondReads s s' (.rsp :: [] ++ x64Scratch) [] maskAll →
+      True →
+      (s'.dmem =⋆ cell64 (s'.regs.get64 .rsp)
+        (Host.addrOf (k + (x64CallTable tblName r).length)).toBitVec ⋆ G) →
+      Eventually (step1 Host.exe) post
+        ⟨s', Int64.ofBitVec ((hostLabel h tblName).toBitVec +
+          BitVec.ofNat 64 (8 * idx.toNat))⟩) :
+    x64Mach.Run h k s post := by
+  letI := h
+  have hlen0 : (x64CallTable tblName r).length = 3 := rfl
+  have h1 : (x64SymAddr tblName .r10).IsInfixAt Host.prog k :=
+    List.isInfixAt_iff_getElem?.mpr fun i hi => by
+      cases i with
+      | zero =>
+        simpa [x64SymAddr, x64CallTable, x64CallTableIns, emitClean] using
+          List.isInfixAt_iff_getElem?.mp hc 0 (by rw [hlen0]; omega)
+      | succ _ => simp [x64SymAddr, emitClean] at hi
+  have h2 : [x64LeaScale8D .r10 r .r10].IsInfixAt Host.prog (k + 1) :=
+    List.isInfixAt_iff_getElem?.mpr fun i hi => by
+      cases i with
+      | zero =>
+        simpa [x64LeaScale8D, x64CallTable, x64CallTableIns, emitClean] using
+          List.isInfixAt_iff_getElem?.mp hc 1 (by rw [hlen0]; omega)
+      | succ _ => simp at hi
+  have h3 : (x64CallReg .r10).IsInfixAt Host.prog (k + 2) :=
+    List.isInfixAt_iff_getElem?.mpr fun i hi => by
+      cases i with
+      | zero =>
+        simpa [x64CallReg, x64CallTable, x64CallTableIns, emitClean] using
+          List.isInfixAt_iff_getElem?.mp hc 2 (by rw [hlen0]; omega)
+      | succ _ => simp [x64CallReg, emitClean] at hi
+  have ⟨hr10, hr11⟩ := ne_of_not_mem_x64Scratch hr
+  have hshift : idx.setWidth 64 <<< 3 = BitVec.ofNat 64 (8 * idx.toNat) := by
+    bv_omega
+  refine x64SymAddr_spec (h := h) (k := k) (sym := tblName) (rd := .r10) (s := s)
+    h1 fun s1 ⟨hr10_1, hmem1⟩ hfr1 => ?_
+  have hr_1 : s1.regs.get64 r = idx.setWidth 64 := by
+    have heq : s1.regs.get64 r = s.regs.get64 r :=
+      hfr1.1 r (by simp [x64Scratch, hr10, hr11])
+    rw [heq]; exact hidx.2
+  have hrsp_1 : s1.regs.get64 .rsp = s.regs.get64 .rsp :=
+    hfr1.1 .rsp (by simp [x64Scratch])
+  have hlen1 : k + (x64SymAddr tblName .r10).length = k + 1 := rfl
+  rw [hlen1]
+  have hstep2 : x64Mach.FallsTo x64CondReads h (k + 1) [x64LeaScale8D .r10 r .r10]
+      [.r10] [] maskNone s1
+      (fun s2 => s2.regs.get64 .r10 =
+          (hostLabel h tblName).toBitVec + BitVec.ofNat 64 (8 * idx.toNat) ∧
+        s2.dmem = s1.dmem) post := by
+    refine fallsTo_of_wp (Program.wp.mono
+      (Directive.FallsTo.wp (x64LeaScale8_fallsTo .r10 r .r10 s1)) fun s2 hs2 => ?_)
+    subst hs2
+    refine ⟨⟨by simp [Reg64s.get64_set64_same, hr10_1, hr_1, hshift], rfl⟩, by isel_x64_frame⟩
+  refine hstep2 h2 fun s2 ⟨hr10_2, hmem2⟩ hfr2 => ?_
+  have hrsp_2 : s2.regs.get64 .rsp = s.regs.get64 .rsp :=
+    (hfr2.1 .rsp (by simp)).trans hrsp_1
+  have hmem2' : s2.dmem =⋆ region (s2.regs.get64 .rsp - 8#64) 8 ⋆ G := by
+    rw [hmem2, hmem1, hrsp_2]; exact hmem
+  have hlen2 : k + 1 + [x64LeaScale8D .r10 r .r10].length = k + 2 := rfl
+  rw [hlen2]
+  refine x64CallReg_spec (h := h) (k := k + 2) (r := .r10) (s := s2) (G := G)
+    h3 hmem2' fun s' hrsp' hfr3 hra' hmem' => ?_
+  have hrsp'_s : s'.regs.get64 .rsp = s.regs.get64 .rsp - 8#64 := by
+    rw [hrsp', hrsp_2]
+  have hfr_all : x64Mach.Frame x64CondReads s s' (.rsp :: [] ++ x64Scratch) [] maskAll := by
+    refine ⟨fun x hx => ?_, fun vr _ => ?_, fun cc hdisj => ?_⟩
+    · have hx2 : x ∉ ([.r10] : List Reg64) := fun hm =>
+        hx (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hm; simp [hm, x64Scratch])
+      have hx1 : x ∉ (.r10 :: x64Scratch) := fun hm => hx (by
+        simp only [List.mem_cons, x64Scratch, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl | rfl <;> simp [x64Scratch])
+      exact (hfr3.1 x hx).trans ((hfr2.1 x hx2).trans (hfr1.1 x hx1))
+    · exact (hfr3.2.1 vr (by simp)).trans ((hfr2.2.1 vr (by simp)).trans (hfr1.2.1 vr (by simp)))
+    · cases cc <;> (
+        dsimp only [FlagMask.disjoint, x64CondReads, maskAll, maskOF, maskCF, maskZF, maskSF,
+          maskPF] at hdisj
+        exact absurd hdisj (by decide))
+  rw [hr10_2]
+  have hlen3 : k + 2 + (x64CallReg .r10).length = k + (x64CallTable tblName r).length := rfl
+  rw [hlen3] at hmem'
+  exact hk s' hrsp'_s hfr_all hra' hmem'
+
 private theorem x64PushPrologue_spec {h : Host} {k nslots : Nat} {saved : List Reg64}
     {s : MachineData} {ra : Int64} {G : Mem 64 → Prop} {post : MachineState → Prop}
     (hsub : ∀ r ∈ saved, r ∈ x64Frame.calleeSaved)
@@ -800,6 +899,10 @@ theorem x64FrameSpec_spec :
     letI := h; x64ExitJmp_spec hc hk
   ret_spec {h} {_} {_} {_} {_} {_} hc _ hmem hk :=
     letI := h; x64Ret_spec hc hmem hk
+  callIdxReg_disj hr := by cases hr; simp [x64Scratch]
+  callTable_spec {h} {_} {_} {_} {_} {_} {_} {_} hr hc hidx hmem hk := by
+    cases hr
+    exact x64CallTable_spec (h := h) (by simp [x64Scratch]) hc hidx hmem hk
 
 @[expose] def x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads where
   toFramePreds := x64FramePreds
@@ -836,6 +939,14 @@ theorem x64CallReg_noLab (r : Reg64) (l : Sym) :
 theorem x64JmpReg_noLab (r : Reg64) (l : Sym) :
     Kraken.Directive.label l ∉ x64JmpReg r := by nolab_auto
 
+theorem x64CallTable_noLab (tbl : Sym) (r : Reg64) (l : Sym) :
+    Kraken.Directive.label l ∉ x64Frame.callTable tbl r :=
+  emitClean_noLab _ l
+
+theorem x64TableSlot_noLab (f : Sym) (l : Sym) :
+    Kraken.Directive.label l ∉ x64TableSlot f :=
+  emitClean_noLab _ l
+
 end NoLab
 
 /-! ## 6. `ParserChecks` (`Kraken.X64.Parser`) -/
@@ -865,6 +976,8 @@ example : ⸨prog| ret ⸩ = x64Frame.ret := rfl
 example : ⸨prog| leaq f(%rip), %rax ⸩ = x64SymAddr "f" .rax := rfl
 example : ⸨prog| call *%rax ⸩ = x64CallReg .rax := rfl
 example : ⸨prog| jmp *%rax ⸩ = x64JmpReg .rax := rfl
+example : ⸨prog| leaq tbl(%rip), %r10; leaq (%r10, %rax, 8), %r10; call *%r10 ⸩ =
+    x64Frame.callTable "tbl" .rax := rfl
 
 end ParserChecks
 
