@@ -196,7 +196,12 @@ def extractIRClosure (env : Environment) (roots : List Name) : Except String IRC
           if isOpaqueStub d then
             go fuel rest rear seen fdecls exts missing (opq.push n)
           else
-            go fuel rest rear seen fdecls (exts.push d) missing opq
+            let extra :=
+              if n == `IO.getStdout || n == `IO.getStderr || n == `IO.getStdin then
+                #[`IO.FS.Stream.ofHandle]
+              else #[]
+            let (seen', rear') := pushUnseen seen rear extra
+            go fuel rest rear' seen' fdecls (exts.push d) missing opq
         | none =>
           go fuel rest rear seen fdecls exts (missing.push n) opq
   let maxSteps := env.allImportedModuleNames.size * 4096 + 65536

@@ -20,6 +20,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0DemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
+public import LeanQbe.T.LeanLCNF.LcnfC0Io
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof
@@ -78,6 +79,7 @@ public import LeanQbe.T.LeanLCNF.Perceus.LowerSoundMut
 public import LeanQbe.T.LeanLCNF.Perceus.LowerSoundMutCore
 public import LeanQbe.T.LeanLCNF.Perceus.Sound
 public import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
+public import LeanQbe.T.LeanLCNF.Runtime.Io.Program
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModLoops
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModMath
