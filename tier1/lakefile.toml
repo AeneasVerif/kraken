@@ -15,6 +15,8 @@ defaultTargets = [
   "LratDemo",
   "NativeExamplesX64",
   "PolyDenote",
+  "Bao1xNetlistCore",
+  "Bao1xNetlist",
 ]
 requiresModuleSystem = true
 enableArtifactCache = true
@@ -216,3 +218,31 @@ root = "FiBench"
 name = "field_bench"
 srcDir = "Bench/GrindCheckers/field"
 root = "FieldBench"
+
+# Baochip-1x Tier-1 JIT-attested SHA-256, 12-wrapper audit, Layer-4 composition & CEC suite.
+[[lean_lib]]
+name = "Bao1xNetlistCore"
+roots = [
+  "Bao1xNetlist.JitCecCore",
+  "Bao1xNetlist.AriscaMulBridge",
+]
+
+[[lean_lib]]
+name = "Bao1xNetlist"
+roots = [
+  "Bao1xNetlist.JitCecCore",
+  "Bao1xNetlist.AriscaMulBridge",
+  "Bao1xNetlist.Sha256Attest",
+  "Bao1xNetlist.WrapperAudit",
+  "Bao1xNetlist.WholeAttest",
+  "Bao1xNetlist.Layer4Bridge",
+  "Bao1xNetlist.Layer4ComposeTest",
+]
+
+[[lean_lib]]
+name = "Bao1xSyntheticCec"
+roots = ["Bao1xNetlist.SyntheticCec"]
+
+[[lean_lib]]
+name = "Bao1xLiveWholeChip"
+roots = ["Bao1xNetlist.LiveWholeChip"]

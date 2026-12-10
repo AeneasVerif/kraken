@@ -58,7 +58,6 @@ def _discover_modsys_files(
         excludes=(
             "Kraken",
             "LeanQbe/Bedrock2",
-            "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",
             "bv_decide_qbe",
             "tier1",
             "native",

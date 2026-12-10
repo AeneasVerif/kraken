@@ -4,9 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import CellLibAudit
-public import Sha256Attest
-public import WrapperAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+public import Bao1xNetlist.Sha256Attest
+public import Bao1xNetlist.WrapperAudit
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 

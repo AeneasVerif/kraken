@@ -740,25 +740,33 @@ class TestFirewallRuleGroups(unittest.TestCase):
                 self.assertNotIn(forbidden, visited_dirs)
 
     def test_bao1x_netlist_modsys_exclusion_boundary_and_m5(self) -> None:
+        self.assertEqual(fw_allowlists.J1_TIER0_EXCLUDED_SUBDIRS, ())
         repo_root = SCRIPTS_DIR.parent
-        in_pkg_repo = "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean"
+        tier1_jit = "tier1/Bao1xNetlist/JitCecCore.lean"
         in_pkg_align = "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/WholeChipAlign.lean"
+        in_pkg_audit = "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/CellLibAudit.lean"
         out_arch = "LeanQbe/T/Examples/Quartz/Bao1x/Arch/Baochip1x.lean"
         out_verify = "LeanQbe/T/Examples/Quartz/Bao1x/Verify/AuditCaveats.lean"
-        for rel in (in_pkg_repo, in_pkg_align, out_arch, out_verify):
+        for rel in (tier1_jit, in_pkg_align, in_pkg_audit, out_arch, out_verify):
             self.assertTrue((repo_root / rel).is_file(), f"missing repo fixture {rel}")
         repo_modsys = set(rm._discover_modsys_files(repo_root))
-        self.assertNotIn(in_pkg_repo, repo_modsys)
-        self.assertNotIn(in_pkg_align, repo_modsys)
+        self.assertNotIn(tier1_jit, repo_modsys)
+        self.assertIn(in_pkg_align, repo_modsys)
+        self.assertIn(in_pkg_audit, repo_modsys)
         self.assertIn(out_arch, repo_modsys)
         self.assertIn(out_verify, repo_modsys)
         repo_audit = _by_id(fw.run_audit(repo_root, modsys=True))
-        self.assertIn(in_pkg_repo, set(repo_audit["M5"].files))
+        self.assertIn(tier1_jit, set(repo_audit["M5"].files))
         self.assertIn(in_pkg_align, set(repo_audit["M5"].files))
-        self.assertNotIn(in_pkg_repo, set(repo_audit["M3"].files))
+        self.assertIn(in_pkg_audit, set(repo_audit["M5"].files))
+        self.assertNotIn(tier1_jit, set(repo_audit["M3"].files))
+        self.assertIn(in_pkg_align, set(repo_audit["M3"].files))
+        self.assertIn(in_pkg_audit, set(repo_audit["M3"].files))
         self.assertEqual(repo_audit["M5"].violations, [])
 
-        expected_outside = [
+        expected_modsys = [
+            "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sub/Nested.lean",
             "LeanQbe/T/Examples/Quartz/Bao1x/Netlist.lean",
             "LeanQbe/T/Examples/Quartz/Bao1x/NetlistExtra/Outside.lean",
             "LeanQbe/T/Examples/Quartz/Bao1x/Sibling.lean",
@@ -778,6 +786,11 @@ class TestFirewallRuleGroups(unittest.TestCase):
             ),
         }
         expected_m3 = {
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean",
+                "m3-public-meta-import",
+                "Lean",
+            ),
             (
                 "LeanQbe/T/Examples/Quartz/Bao1x/Netlist.lean",
                 "m3-public-meta-import",
@@ -821,7 +834,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
                 discovered = rm._discover_modsys_files(root)
                 self.assertEqual(
                     discovered,
-                    sorted(expected_outside, key=lambda s: s.split("/")),
+                    sorted(expected_modsys, key=lambda s: s.split("/")),
                 )
                 m5_viols = rm.check_m5_import_all_repo_wide(root)
                 self.assertEqual(
@@ -850,7 +863,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
                     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sub/Nested.lean",
                     audit_modsys["M5"].files,
                 )
-                self.assertNotIn(
+                self.assertIn(
                     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean",
                     audit_modsys["M3"].files,
                 )
@@ -869,7 +882,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             assert_boundary_and_m5()
 
-        # CLI `check_firewall.py` enforces M5 inside `Bao1x/Netlist/` while keeping M3 excluded.
+        # CLI `check_firewall.py` enforces BOTH M5 and M3 inside Tier-0 `Bao1x/Netlist/` now.
         with tempfile.TemporaryDirectory() as td:
             cli_root = _write_files(
                 Path(td),
@@ -901,7 +914,10 @@ class TestFirewallRuleGroups(unittest.TestCase):
                     [("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean", "LeanQbe.T.Core", "bad-import-all")],
                 )
                 if extra_args:
-                    self.assertEqual(cli_by_id["M3"]["violations"], [])
+                    self.assertEqual(
+                        [(v["file"], v["kind"], v["module"]) for v in cli_by_id["M3"]["violations"]],
+                        [("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean", "m3-public-meta-import", "Lean")],
+                    )
 
         # `tier1/` standalone Lake sub-package: M5 enforced, M3 excluded.
         with tempfile.TemporaryDirectory() as td:
@@ -958,7 +974,8 @@ class TestJ1JitTierFirewall(unittest.TestCase):
         for expected in (
             "Main.lean",
             "LeanQbe/Claims/X64/Compiler.lean",
-            "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/CellLibAudit.lean",
+            "tier1/Bao1xNetlist/JitCecCore.lean",
             "bv_decide_qbe/BvDecideQbe/Tactic.lean",
             "tier1/SundanceTactic/Tactic.lean",
             "attest/LeanQbeAttest.lean",
@@ -1032,22 +1049,21 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "LeanQbe/T/A.lean": "module\npublic import LeanQbe.T.B\n",
                     "LeanQbe/T/B.lean": "module\nimport LeanQbe.T.C\n",
                     "LeanQbe/T/C.lean": "module\nprivate meta import SundanceTactic.Tactic\n",
-                    # Wave-1 Bao1x/Netlist exclusion vs external Tier-0 importing it
+                    # Tier-0 Bao1x/Netlist has zero exclusion by default (`J1_TIER0_EXCLUDED_SUBDIRS == ()`)
                     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean": (
                         "module\nimport LeanQbeAttest\n"
                     ),
                     "LeanQbe/T/OuterLeak.lean": (
                         "module\nimport LeanQbe.T.Examples.Quartz.Bao1x.Netlist.JitCecCore\n"
                     ),
+                    "LeanQbe/T/DirectBao1xNetlist.lean": (
+                        "module\nimport Bao1xNetlist.WholeAttest\n"
+                    ),
                 },
             )
             j1 = _by_id(fw.run_audit(root))["J1"]
             hits = {v.file: v for v in j1.violations}
             self.assertNotIn("LeanQbe/T/Clean.lean", hits)
-            self.assertNotIn(
-                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
-                hits,
-            )
             expected_files = {
                 "LeanQbe/T/DirectAttest.lean",
                 "LeanQbe/T/MetaAttest.lean",
@@ -1056,6 +1072,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 "LeanQbe/T/DirectBv.lean",
                 "LeanQbe/T/DirectTier1.lean",
                 "LeanQbe/T/DirectWordLoop.lean",
+                "LeanQbe/T/DirectBao1xNetlist.lean",
                 "LeanQbe/T/CustomLeak.lean",
                 "Main.lean",
                 "Kraken/BadKraken.lean",
@@ -1063,6 +1080,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 "LeanQbe/T/A.lean",
                 "LeanQbe/T/B.lean",
                 "LeanQbe/T/C.lean",
+                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
                 "LeanQbe/T/OuterLeak.lean",
             }
             self.assertEqual(set(hits), expected_files)
@@ -1073,13 +1091,24 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             )
             self.assertEqual(hits["LeanQbe/T/A.lean"].module, "SundanceTactic.Tactic")
             self.assertEqual(hits["LeanQbe/T/OuterLeak.lean"].module, "LeanQbeAttest")
-
-            # Once Bao1x exclusion is emptied (`excluded_subdirs=()`), JitCecCore fails too.
-            j1_strict = _by_id(fw.run_audit(root, j1_excluded_subdirs=()))["J1"]
-            self.assertIn(
-                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
-                {v.file for v in j1_strict.violations},
+            self.assertEqual(
+                hits["LeanQbe/T/DirectBao1xNetlist.lean"].module,
+                "Bao1xNetlist.WholeAttest",
             )
+
+            # Parameterized `j1_excluded_subdirs` still isolates excluded subdirs while catching external importers.
+            j1_excl = _by_id(
+                fw.run_audit(
+                    root,
+                    j1_excluded_subdirs=("LeanQbe/T/Examples/Quartz/Bao1x/Netlist",),
+                )
+            )["J1"]
+            excl_files = {v.file for v in j1_excl.violations}
+            self.assertNotIn(
+                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
+                excl_files,
+            )
+            self.assertIn("LeanQbe/T/OuterLeak.lean", excl_files)
 
     def test_j1b_banned_eval_tokens_across_tier0_and_tier1(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -1252,7 +1281,6 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "tier1/lean-toolchain": tc,
                     "bv_decide_qbe/lean-toolchain": tc,
                     "examples/regex_c0/lean-toolchain": tc,
-                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/lean-toolchain": tc,
                     "tier1/lakefile.toml": 'name = "tier1"\n',
                     "bv_decide_qbe/lakefile.lean": "import Lake\n",
                 },
@@ -1639,7 +1667,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 Path(td),
                 {
                     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StepA.lean": (
-                        "module\nimport StepB\n"
+                        "module\nimport LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StepB\n"
                     ),
                     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StepB.lean": (
                         "module\nimport LeanQbeTest.T.Helper\n"
@@ -1671,6 +1699,8 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             self.assertEqual(
                 hits,
                 {
+                    ("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StepA.lean", "j1-leanqbe-to-test-import"),
+                    ("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StepB.lean", "j1-leanqbe-to-test-import"),
                     ("LeanQbe/T/OuterViaBao.lean", "j1-leanqbe-to-test-import"),
                     ("LeanQbe/Claims/X64/ClaimsViaBao.lean", "j1-claims-to-test-import"),
                     ("LeanQbe/T/OuterViaScript.lean", "j1-leanqbe-to-test-import"),
@@ -1678,6 +1708,25 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     ("bench/lcnf/BenchKernels.lean", "j1-banned-eval-token"),
                     ("test/cec/emit_cec_cpp.lean", "j1-tier0-to-tier1-import"),
                 },
+            )
+            # Parameterized `j1_excluded_subdirs` still tracks short-name subpackage chains.
+            _write_files(
+                root,
+                {
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StepA.lean": (
+                        "module\nimport StepB\n"
+                    ),
+                },
+            )
+            j1_excl = _by_id(
+                fw.run_audit(
+                    root,
+                    j1_excluded_subdirs=("LeanQbe/T/Examples/Quartz/Bao1x/Netlist",),
+                )
+            )["J1"]
+            self.assertIn(
+                ("LeanQbe/T/OuterViaBao.lean", "j1-leanqbe-to-test-import"),
+                {(v.file, v.kind) for v in j1_excl.violations},
             )
 
     def test_r49_lean_imports_parser_hygiene_and_scan_forbidden(self) -> None:

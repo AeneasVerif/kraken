@@ -4,10 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import QuartzWordCerts.Codec
-public import QuartzWordCerts.Soc
-public import QuartzWordCerts.VexComb
-public import QuartzWordCerts.VexSeq
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Codec
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Soc
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.VexComb
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.VexSeq
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
 
 /-!

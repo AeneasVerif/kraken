@@ -4,17 +4,18 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import JitCecCore
+public import Bao1xNetlist.JitCecCore
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
-public import CellLibAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
 public import LeanQbeAttest
-import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
+import Tier1.Host.X64
 meta import Lean
 meta import LeanQbeAttest
-meta import JitCecCore
+meta import Tier1.PostKit
+meta import Bao1xNetlist.JitCecCore
 meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
-meta import CellLibAudit
-meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+meta import Tier1.Host.X64
 
 /-!
 # Verified Native x86-64 SHA-256 Artifact Attestation (`Sha256Attest`)
@@ -109,22 +110,8 @@ private def bytesToHex (ba : ByteArray) : String :=
 
 private def destructSha256Post (hPost : Lean.Expr) :
     MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
-  let hPostTy := (← inferType hPost).consumeMData
-  let_expr NativeProc.post _ insE obsE := hPostTy
-    | throwError "attestSha256File: unexpected post type{indentExpr hPostTy}"
-  let_expr sizedInputs inArrE := insE.consumeMData
-    | throwError "attestSha256File: expected sizedInputs{indentExpr insE}"
-  let_expr List.toArray _ inListE := inArrE.consumeMData
-    | throwError "attestSha256File: expected array literal in inputs{indentExpr inArrE}"
-  let msgSb := inListE.getArg! 1
-  let_expr NativeObs.mk rcE outsE := obsE.consumeMData
-    | throwError "attestSha256File: expected NativeObs.mk{indentExpr obsE}"
-  let_expr sizedOutputs outArrE := outsE.consumeMData
-    | throwError "attestSha256File: expected sizedOutputs{indentExpr outsE}"
-  let_expr List.toArray _ outListE := outArrE.consumeMData
-    | throwError "attestSha256File: expected array literal in outputs{indentExpr outArrE}"
-  let outSb := outListE.getArg! 1
-  return (msgSb, rcE, outSb)
+  let parts ← Tier1.PostKit.destructNativePost hPost 1 (some 1)
+  return (parts.inSbs[0]!, parts.rcE, (parts.outSbs?.getD #[])[0]!)
 
 private def hexNibbleMeta (c : Char) : Nat :=
   if '0' ≤ c && c ≤ '9' then c.toNat - '0'.toNat
@@ -172,8 +159,9 @@ public def attestSha256File (thmName : Name) (bytes : ByteArray) (expectedHex : 
 
 private def locateNetlistAsset (relPath : String) : IO String := do
   let cands :=
-    [ relPath
-    , s!"LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}" ]
+    [ s!"../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"
+    , s!"LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"
+    , relPath ]
   for p in cands do
     if ← System.FilePath.pathExists p then return p
   throw <| IO.userError s!"Sha256Attest: could not locate Netlist/{relPath}"

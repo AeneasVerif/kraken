@@ -81,6 +81,7 @@ _FORBIDDEN_LAKE_PREFIXES_LOWER = (
     "leanqbeattest",
     "tier1",
     "bao1xattest",
+    "bao1xnetlist",
     "sundance_tactic",
     "sundancetactic",
     "bv_decide_qbe",
@@ -233,8 +234,6 @@ def _tier1_rel_candidates(rel: str) -> list[str]:
         parts = rel.split("/")
         if len(parts) >= 3:
             cands.append(rel_path_to_mod("/".join(parts[2:])))
-            if parts[1] == "_common" and len(parts) >= 5 and parts[2] == "host":
-                cands.append(rel_path_to_mod("/".join(parts[4:])))
     return [m for m in (_safe_tier1_mod(c) for c in dict.fromkeys(cands)) if m is not None]
 
 

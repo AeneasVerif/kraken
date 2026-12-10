@@ -11,9 +11,11 @@ public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.StepMiter
+public import Tier1.PostKit
 public import LeanQbeAttest
 meta import Lean
 meta import LeanQbeAttest
+meta import Tier1.PostKit
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Examples.Native.AriscaWasm
 meta import LeanQbe.T.Examples.Native.AriscaWasmShipped
@@ -1703,16 +1705,8 @@ public def wordsToByteArrayLE (ws : List Nat) : ByteArray := Id.run do
 
 /-- Extract `(sb, outsE)` from an `ariscaWasmPost (sizedInputs #[sb]) ⟨rc, outsE⟩` proof. -/
 public def destructAriscaWasmPost (hPost : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
-  let hPostTy := (← inferType hPost).consumeMData
-  let_expr NativeProc.post _ insE obsE := hPostTy
-    | throwError "bao1x_arisca: unexpected post type{indentExpr hPostTy}"
-  let_expr sizedInputs arrE := insE.consumeMData
-    | throwError "bao1x_arisca: expected sizedInputs{indentExpr insE}"
-  let_expr List.toArray _ listE := arrE.consumeMData
-    | throwError "bao1x_arisca: expected array literal{indentExpr arrE}"
-  let sb := listE.getArg! 1
-  let outsE := obsE.consumeMData.getArg! 1
-  return (sb, outsE)
+  let parts ← Tier1.PostKit.destructNativePost hPost 1
+  return (parts.inSbs[0]!, parts.outsE)
 
 /-- Run a parallel batch of `BVP1` ByteArrays through `LeanQbe.Attest.runExecBatch` on
 `shippedAriscaProc wmemCap workCap`, asserting every call achieves `expectedRcs[i]` (default `20`).
@@ -1850,49 +1844,23 @@ elab_rules : tactic
       info := info.push (gAE, gBE, wsE)
       batch := batch.push (wordsToByteArrayLE ws)
     let results ← runExecBatchArisca wmemCap workCap batch (Array.replicate elemExprs.size 20)
-    let rec buildAll (idx : Nat) (rem : Lean.Expr) : MetaM Lean.Expr := do
-      if h : idx < elemExprs.size then
-        let hd := elemExprs[idx]
-        let w ← whnf rem
-        let tl := w.consumeMData.getArg! 2
-        let tailP ← buildAll (idx + 1) tl
-        let (gAE, gBE, wsE) := info[idx]!
-        let (_, hPost) := results[idx]!
-        let hMem ← mkListMemAt pairTy hd idx pairsE
-        let wfAt ← mkAppM ``And.left #[mkApp2 hWfs hd hMem]
-        let wfBt ← mkAppM ``And.right #[mkApp2 hWfs hd hMem]
-        let prfI ← mkAriscaPairProof gAE gBE wfAt wfBt wsE hPost
-        withLocalDeclD `p pairTy fun pF => do
-          let memTy ← mkAppM ``Membership.mem #[rem, pF]
-          withLocalDeclD `hp memTy fun hpF => do
-            let orP ← mkAppM ``mem_cons_elim #[hpF]
-            let leftCase ← withLocalDeclD `heq (← mkEq pF hd) fun heqF => do
-              let predLam ← withLocalDeclD `q pairTy fun qF => do
-                let q1 ← mkAppM ``Prod.fst #[qF]
-                let q2 ← mkAppM ``Prod.snd #[qF]
-                let ivTy ← mkArrow (mkConst ``Nat) (mkConst ``Bool)
-                let prop ← withLocalDeclD `iv ivTy fun ivF => do
-                  mkForallFVars #[ivF] (← mkEq (mkApp2 (mkConst ``AigerSeq.evalComb) q1 ivF)
-                    (mkApp2 (mkConst ``AigerSeq.evalComb) q2 ivF))
-                mkLambdaFVars #[qF] prop
-              let body ← mkEqMPR (← mkCongrArg predLam heqF) prfI
-              mkLambdaFVars #[heqF] body
-            let rightCase ← withLocalDeclD `htl (← mkAppM ``Membership.mem #[tl, pF]) fun htlF =>
-              mkLambdaFVars #[htlF] (mkApp2 tailP pF htlF)
-            mkLambdaFVars #[pF, hpF] (← mkAppM ``Or.elim #[orP, leftCase, rightCase])
-      else
-        withLocalDeclD `p pairTy fun pF => do
-          let memTy ← mkAppM ``Membership.mem #[rem, pF]
-          withLocalDeclD `hp memTy fun hpF => do
-            let p1 ← mkAppM ``Prod.fst #[pF]
-            let p2 ← mkAppM ``Prod.snd #[pF]
-            let ivTy ← mkArrow (mkConst ``Nat) (mkConst ``Bool)
-            let goalTy ← withLocalDeclD `iv ivTy fun ivF => do
-              mkForallFVars #[ivF] (← mkEq (mkApp2 (mkConst ``AigerSeq.evalComb) p1 ivF)
-                (mkApp2 (mkConst ``AigerSeq.evalComb) p2 ivF))
-            let falseP ← mkAppM ``List.not_mem_nil #[hpF]
-            mkLambdaFVars #[pF, hpF] (← mkAppOptM ``False.elim #[some goalTy, some falseP])
-    (← getMainGoal).assign (← buildAll 0 pairsE)
+    let mut prfs : Array Lean.Expr := Array.mkEmpty elemExprs.size
+    for idx in [0:elemExprs.size] do
+      let hd := elemExprs[idx]!
+      let (gAE, gBE, wsE) := info[idx]!
+      let (_, hPost) := results[idx]!
+      let hMem ← mkListMemAt pairTy hd idx pairsE
+      let wfAt ← mkAppM ``And.left #[mkApp2 hWfs hd hMem]
+      let wfBt ← mkAppM ``And.right #[mkApp2 hWfs hd hMem]
+      prfs := prfs.push (← mkAriscaPairProof gAE gBE wfAt wfBt wsE hPost)
+    let allPrf ← Tier1.PostKit.buildListForallMem pairTy elemExprs prfs (fun qF => do
+      let q1 ← mkAppM ``Prod.fst #[qF]
+      let q2 ← mkAppM ``Prod.snd #[qF]
+      let ivTy ← mkArrow (mkConst ``Nat) (mkConst ``Bool)
+      withLocalDeclD `iv ivTy fun ivF => do
+        mkForallFVars #[ivF] (← mkEq (mkApp2 (mkConst ``AigerSeq.evalComb) q1 ivF)
+          (mkApp2 (mkConst ``AigerSeq.evalComb) q2 ivF))) pairsE
+    (← getMainGoal).assign allPrf
 
 /-! ## 6. Axiom Hygiene Self-Check (`<= std3`, `0` Custom Axioms) -/
 

@@ -4,17 +4,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import JitCecCore
+public import Bao1xNetlist.JitCecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Lsu
-import CecFdHost
+import Tier1.Host.CecFdX64
 meta import Lean
 meta import LeanQbeAttest
-meta import JitCecCore
+meta import Bao1xNetlist.JitCecCore
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
-meta import CecFdHost
+meta import Tier1.Host.CecFdX64
 
 /-!
 # Self-Contained Zero-Gap JIT-Attested Netlist-to-Quartz Equivalence (`SyntheticCec`)

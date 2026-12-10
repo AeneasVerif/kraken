@@ -4,23 +4,21 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import JitCecCore
-public import WholeAttest
-public import Layer4Bridge
+public import Bao1xNetlist.JitCecCore
+public import Bao1xNetlist.WholeAttest
+public import Bao1xNetlist.Layer4Bridge
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 public import LeanQbeAttest
-import LeanQbe.T.Amd64.Examples.NativeShardCover
-import LeanQbe.T.Amd64.Examples.NativeMulCut
+import Tier1.Host.X64
 meta import Lean
 meta import LeanQbeAttest
-meta import JitCecCore
-meta import WholeAttest
-meta import Layer4Bridge
+meta import Bao1xNetlist.JitCecCore
+meta import Bao1xNetlist.WholeAttest
+meta import Bao1xNetlist.Layer4Bridge
 meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 meta import LeanQbe.T.Examples.Cec.MulCutNative.Cert
-meta import LeanQbe.T.Amd64.Examples.NativeShardCover
-meta import LeanQbe.T.Amd64.Examples.NativeMulCut
+meta import Tier1.Host.X64
 
 /-!
 # Live x86-64 End-to-End Layer-4 Composition Test (`Layer4ComposeTest`)
@@ -378,23 +376,7 @@ end
 
 meta section
 
-private def destructPostInputsAndOuts (hPost : Lean.Expr) (nIns : Nat) :
-    MetaM (Array Lean.Expr × Lean.Expr) := do
-  let hPostTy := (← inferType hPost).consumeMData
-  let_expr NativeProc.post _ insE obsE := hPostTy
-    | throwError "Layer4ComposeTest: unexpected post type{indentExpr hPostTy}"
-  let_expr sizedInputs arrE := insE.consumeMData
-    | throwError "Layer4ComposeTest: expected sizedInputs{indentExpr insE}"
-  let_expr List.toArray _ listE := arrE.consumeMData
-    | throwError "Layer4ComposeTest: expected List.toArray{indentExpr arrE}"
-  let mut sbs : Array Lean.Expr := Array.mkEmpty nIns
-  let mut cur := listE
-  for _ in [0:nIns] do
-    sbs := sbs.push (cur.getArg! 1)
-    cur := cur.getArg! 2
-  let_expr NativeObs.mk _ outsE := obsE.consumeMData
-    | throwError "Layer4ComposeTest: expected NativeObs.mk{indentExpr obsE}"
-  return (sbs, outsE)
+private abbrev destructPostInputsAndOuts := Layer4Bridge.destructNativePost
 
 private def mkSbListEqRefl (sbE targetE : Lean.Expr) : MetaM Lean.Expr := do
   let eqTy ← mkEq (mkApp (mkConst ``SizedBytes.toList) sbE) targetE

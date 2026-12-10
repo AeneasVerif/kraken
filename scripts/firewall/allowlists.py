@@ -389,6 +389,7 @@ J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES: tuple[str, ...] = (
     "LeanQbe.Attest",
     "Tier1",
     "Bao1xAttest",
+    "Bao1xNetlist",
     "SundanceTactic",
     "BvDecideQbe",
     "AttestTest",
@@ -405,10 +406,8 @@ J1_TIER1_ROOTS: tuple[str, ...] = (
     "examples",
     "bench",
 )
-# Shrink-only transitional exclusion ONLY until JIT-CONSOL-5 lands (emptied in JIT-CONSOL-5!).
-J1_TIER0_EXCLUDED_SUBDIRS: tuple[str, ...] = (
-    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",
-)
+# Transitional Tier-0 exclusion tuple (emptied in JIT-CONSOL-5; retained empty for unit tests).
+J1_TIER0_EXCLUDED_SUBDIRS: tuple[str, ...] = ()
 # Sole pedagogical comparison file permitted `native_decide` (never imported by Tier 0/1).
 J1_NATIVE_DECIDE_ALLOWLIST: frozenset[str] = frozenset(
     {

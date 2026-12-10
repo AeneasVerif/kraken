@@ -67,7 +67,6 @@ _MODSYS_EXCLUDED_DIRS = frozenset(
     }
 )
 _M5_EXTRA_DIRS = (
-    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",
     "bv_decide_qbe",
     "tier1",
     "attest",
