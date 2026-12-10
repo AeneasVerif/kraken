@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges1
-import LeanQbe.T.Examples.Sundance.Proofs.Lib.ArrayBridges
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
@@ -15,11 +14,10 @@ import Init.Omega
 # Evaluator-Agnostic Theory-of-Arrays Soundness Bridges (`RulesArrayBridges`)
 
 Pure `<= std3` semantic soundness bridges over `SubEvalBundle` (`d : DagView`, `PROB ‖ CERT.NODEX`)
-for all four `CPC1` Theory-of-Arrays rules (`0x00B0..0x00B3`: `RawArrayStepOk`), reusing the L0
-`ArraysEx` theorems from `Sundance.Proofs.Lib.ArrayBridges` (`arraysReadOverWrite_sound`,
-`arraysReadOverWrite1_sound`, `arraysConstRead_sound`, `arraysExt_sound`,
-`arraysSelectCong_sound`, `arraysStoreCong_sound`, `arraysConstCong_sound`) and lifting cleanly to
-both `.qfBasic` (`rawArrayStepOk_sound`) and `.fullDtQuant` (`rawArrayStepOk_soundDt`).
+for all four `CPC1` Theory-of-Arrays rules (`0x00B0..0x00B3`: `RawArrayStepOk`), discharging step
+contradictions directly from `Cpc.SmtLib2.Ops.Arrays` (`Arrays.select_store`,
+`Arrays.select_store_ne`, `Arrays.select_const`, `Arrays.deqDiff_spec`) and lifting cleanly to both
+`.qfBasic` (`rawArrayStepOk_sound`) and `.fullDtQuant` (`rawArrayStepOk_soundDt`).
 -/
 
 set_option autoImplicit false
@@ -35,7 +33,6 @@ open LeanQbe.T.Examples.Cpc.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
-open LeanQbe.T.Examples.Sundance.Proofs.Lib
 
 /-! ## 1. Clause/Implication Justification & Typed `PureDagEvalCtx` Array Evaluation -/
 
@@ -311,13 +308,13 @@ private theorem subBundle_arrRow1Dir_contra {d : DagView} {tm : TheoryModel}
     have hij := pureDag_arrEqOrJust hB hijJ hPrems hNotConcl
     rw [hevStIdx, hevIdx] at hij
     have hIdxEq : vi = vIdx := sigma_val_eq_loc hij
-    exact hne (by rw [hevSel, hevVal, hArrEq, ← hIdxEq, arraysReadOverWrite1_sound va vi vi vv rfl])
+    exact hne (by rw [hevSel, hevVal, hArrEq, ← hIdxEq, Arrays.select_store va vi vv])
   · obtain ⟨σi, σe, vArr, vIdx, _, _, _, hevArr, _, hevSel⟩ := pureDag_eval_select hB.ctx hsel
     obtain ⟨σi', σe', vv, _, _, hevVal, hevCst⟩ := pureDag_eval_constArray hB.ctx hcst
     rw [hevCst] at hevArr
     rcases SmtSort.array.inj (Sigma.mk.inj hevArr).1 with ⟨rfl, rfl⟩
     have hArrEq : vArr = Arrays.constArray vv := sigma_val_eq_loc hevArr.symm
-    exact hne (by rw [hevSel, hevVal, hArrEq, arraysConstRead_sound vv vIdx])
+    exact hne (by rw [hevSel, hevVal, hArrEq, Arrays.select_const vv vIdx])
   · obtain ⟨σi1, σe1, va1, vi1, hsA1, _, _, hevA1, hevI1, hevS1⟩ :=
       pureDag_eval_select hB.ctx hsel1
     obtain ⟨σi2, σe2, va2, vi2, hsA2, _, _, hevA2, hevI2, hevS2⟩ :=
@@ -328,15 +325,14 @@ private theorem subBundle_arrRow1Dir_contra {d : DagView} {tm : TheoryModel}
     have hiEq := pureDag_arrEqOrJust hB hiJ hPrems hNotConcl
     rw [hevA1, hevA2] at haEq
     rw [hevI1, hevI2] at hiEq
-    exact hne (by rw [hevS1, hevS2,
-      arraysSelectCong_sound va1 va2 vi1 vi2 (sigma_val_eq_loc haEq) (sigma_val_eq_loc hiEq)])
+    exact hne (by rw [hevS1, hevS2, sigma_val_eq_loc haEq, sigma_val_eq_loc hiEq])
   · obtain ⟨σi1, σe1, vv1, hsC1, _, hevV1, hevC1⟩ := pureDag_eval_constArray hB.ctx hc1
     obtain ⟨σi2, σe2, vv2, hsC2, _, hevV2, hevC2⟩ := pureDag_eval_constArray hB.ctx hc2
     have hsCEq := (hsC1.symm.trans (nodeSortExt_eq_of_sortId_eq hn1 hn2 hsid)).trans hsC2
     rcases SmtSort.array.inj hsCEq with ⟨rfl, rfl⟩
     have hvEq := pureDag_arrEqOrJust hB hvJ hPrems hNotConcl
     rw [hevV1, hevV2] at hvEq
-    exact hne (by rw [hevC1, hevC2, arraysConstCong_sound vv1 vv2 (sigma_val_eq_loc hvEq)])
+    exact hne (by rw [hevC1, hevC2, sigma_val_eq_loc hvEq])
   · obtain ⟨σi1, σe1, va1, vi1, vv1, hsS1, _, _, _, hevB1, hevI1, hevV1, hevS1⟩ :=
       pureDag_eval_store hB.ctx hs1
     obtain ⟨σi2, σe2, va2, vi2, vv2, hsS2, _, _, _, hevB2, hevI2, hevV2, hevS2⟩ :=
@@ -350,8 +346,7 @@ private theorem subBundle_arrRow1Dir_contra {d : DagView} {tm : TheoryModel}
     rw [hevI1, hevI2] at hiEq
     rw [hevV1, hevV2] at hvEq
     exact hne (by rw [hevS1, hevS2,
-      arraysStoreCong_sound va1 va2 vi1 vi2 vv1 vv2
-        (sigma_val_eq_loc hbEq) (sigma_val_eq_loc hiEq) (sigma_val_eq_loc hvEq)])
+      sigma_val_eq_loc hbEq, sigma_val_eq_loc hiEq, sigma_val_eq_loc hvEq])
 
 private theorem subBundle_arrRow2_contra {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop}
@@ -377,7 +372,7 @@ private theorem subBundle_arrRow2_contra {d : DagView} {tm : TheoryModel}
   have hselNe := pureDag_arrJustifies_ne hB hselJ hPrems hNotConcl
   have hij : vi ≠ vjW := fun hEq => hijNe (by rw [hevI, hevJW, hEq])
   exact hselNe (by rw [hevSelW, hevSelR, hvSt, hvaR, hvjR,
-    arraysReadOverWrite_sound va vi vjW vv .premiseUnit hij])
+    Arrays.select_store_ne va hij vv])
 
 private theorem subBundle_arrExt_contra {d : DagView} {tm : TheoryModel}
     {ev : Nat → DynVal tm.R tm.U tm.D} {holds : Nat → Prop}
@@ -402,7 +397,7 @@ private theorem subBundle_arrExt_contra {d : DagView} {tm : TheoryModel}
   have hsabEq := pureDag_arrJustifies_eq hB hsabJ hPrems hNotConcl
   have hab : vaD ≠ vbD := fun hEq => habNe (by rw [hevAD, hevBD, hEq])
   rw [hevSA, hevSB, hva, hvb, hvkA, hvkB] at hsabEq
-  exact arraysExt_sound hα vaD vbD .premiseUnit hab (sigma_val_eq_loc hsabEq)
+  exact Arrays.deqDiff_spec hα hab (sigma_val_eq_loc hsabEq)
 
 /-- **Evaluator-Agnostic Soundness of `RawArrayStepOk` (`0x00B0..0x00B3`) over `SubEvalBundle`
 (`<= std3`).** -/
