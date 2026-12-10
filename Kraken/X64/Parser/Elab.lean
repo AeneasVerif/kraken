@@ -654,7 +654,6 @@ def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx
   | `(x64_avx_imm_op| pshufd)  => pure (mkConst ``AvxOperation.pshufd)
   | `(x64_avx_imm_op| palignr) => pure (mkConst ``AvxOperation.palignr)
   | `(x64_avx_imm_op| pblendw) => pure (mkConst ``AvxOperation.pblendw)
-  | `(x64_avx_imm_op| vprord)  => pure (mkConst ``AvxOperation.vprord)
   | _                          => throwError "invalid AVX immediate mnemonic"
 
 /-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. -/
@@ -666,6 +665,11 @@ def splitLaneSuffixed (stx : Syntax) : TermElabM (String × Width) := withRef st
   | "d" => return (stem, .W32)
   | "q" => return (stem, .W64)
   | sfx => throwError "invalid lane width suffix '{sfx}'"
+
+/-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_imm_op`. -/
+def elabAvxLaneImmOp : String → TermElabM Expr
+  | "vpror" => pure (mkConst ``AvxOperation.vpror)
+  | stem    => throwError "invalid packed immediate mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_shift_op`. -/
 def elabAvxShiftOp : String → TermElabM Expr
@@ -875,6 +879,14 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[dst, src, imm]
+  | `(x64_instr| $op:x64_avx_lane_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    let (stem, n) ← splitLaneSuffixed op
+    mkAvxInstr do
+      let mk ← elabAvxLaneImmOp stem
+      let imm ← elabImm imm
+      let src ← elabAvxRegOrMem src
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth mk #[toExpr n, dst, src, imm]
   | `(x64_instr| $op:x64_avx_shift_op $count:x64_avx_shift_count, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     let (stem, n) ← splitLaneSuffixed op
     mkAvxInstr do

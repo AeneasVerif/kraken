@@ -943,7 +943,13 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.pshufd  _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pshufd))  aw
   | AvxOperation.palignr _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| palignr)) aw
   | AvxOperation.pblendw _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pblendw)) aw
-  | AvxOperation.vprord  _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| vprord))  aw
+  | AvxOperation.vpror _ nExpr _ _ _ =>
+    let op := mkSuffixed `x64_avx_lane_imm_op "vpror" (← delabLaneSuffix nExpr [.W32, .W64])
+    let dst ← withNaryArg 2 (delabAvxRegOrMem aw)
+    let src ← withNaryArg 3 (delabAvxRegOrMem aw)
+    let imm := mkImm (← withNaryArg 4 delabConstExpr)
+    unless avxOperandDeterminesWidth src || avxOperandDeterminesWidth dst do failure
+    `(x64_instr| $op:x64_avx_lane_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand)
   | AvxOperation.vpsll _ nExpr _ _ _ => delabAvxShiftOp "vpsll" nExpr aw
   | AvxOperation.vpsrl _ nExpr _ _ _ => delabAvxShiftOp "vpsrl" nExpr aw
   | AvxOperation.vpternlogd _ _ _ _ _ => delabAvx3ImmOp (← `(x64_avx3_imm_op| vpternlogd)) aw

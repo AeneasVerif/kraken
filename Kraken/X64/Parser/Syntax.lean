@@ -243,10 +243,12 @@ declare_affixes avx_dqu extends avx_dqa
   | /-- 8-bit byte elements. -/                                           "8"
   | /-- 16-bit word elements. -/                                          "16"
 
-declare_affixes avx_wdq
-  | /-- 16-bit word elements. -/                                          "w"
+declare_affixes avx_dq
   | /-- 32-bit doubleword elements. -/                                    "d"
   | /-- 64-bit quadword elements. -/                                      "q"
+
+declare_affixes avx_wdq extends avx_dq
+  | /-- 16-bit word elements. -/                                          "w"
 
 /-- Binary ALU/move mnemonics taking `(src : Operand, dst : RegOrMem)`. -/
 declare_syntax_cat x64_bin_op (behavior := both)
@@ -378,8 +380,11 @@ syntax &"pshufd" : x64_avx_imm_op
 syntax &"palignr" : x64_avx_imm_op
 /-- Variable blend packed words (SSE4.1). -/
 syntax &"pblendw" : x64_avx_imm_op
-/-- Rotate packed doublewords right by immediate count (AVX-512). -/
-syntax &"vprord" : x64_avx_imm_op
+
+/-- Lane-suffixed AVX vector instruction mnemonics taking an 8-bit immediate (`$imm, src, dst`). -/
+declare_syntax_cat x64_avx_lane_imm_op (behavior := both)
+/-- Rotate packed data right by immediate count (AVX-512). -/
+syntax_affixed (suffixes := avx_dq) "vpror" : x64_avx_lane_imm_op
 
 /-- AVX packed shift mnemonics (`count, src, dst`). -/
 declare_syntax_cat x64_avx_shift_op (behavior := both)
@@ -532,6 +537,7 @@ syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x6
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_reg ", "  x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr

@@ -1063,6 +1063,8 @@ vpsrlw $3, %xmm1, %xmm2
 vpsrlq $63, (%rsp), %zmm3
 vpsrld %xmm1, %ymm2, %ymm3
 vpsrlq (%rax), %zmm4, %zmm5
+vprorq $7, %zmm7, %zmm8
+vprorq $63, (%rsp), %ymm9
 vmovdqa (%rsp), %xmm0
 vmovdqa %ymm1, 32(%rsp)
 vmovdqa %ymm2, %ymm3
@@ -1247,5 +1249,23 @@ info: ⸨prog|
 ⸩
 
 end avx2_bitwise
+
+section packed_lanes
+
+#guard ⸨instr| vprorq $7, %zmm7, %zmm8 ⸩ =
+  Instr.avx .W64 .W512 (.vpror .W64 (.avx (.zmm .mm8)) (.avx (.zmm .mm7)) (.int64 7))
+
+/--
+info: ⸨prog|
+  vprord $7, %zmm7, %zmm8
+  vprorq $63, (%rsp), %ymm9⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vprord $7, %zmm7, %zmm8
+  vprorq $63, (%rsp), %ymm9
+⸩
+
+end packed_lanes
 
 end Tests

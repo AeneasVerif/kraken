@@ -917,10 +917,10 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (BitVec.packedBinOp .W32 (· + ·) a b) p next))
-  | .vprord dst src imm =>
+  | .vpror n dst src imm =>
     src.interp s p (fun a s =>
-      let count := ((imm.interp! p).toBitVec.take 8).toNat % 32
-      s.setAvx dst (a.mapLanes .W32 (·.rotateRight count)) p next)
+      let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits
+      s.setAvx dst (a.mapLanes n.toLaneWidth (·.rotateRight count)) p next)
   | .vpternlogd dst src2 src3 imm =>
     src3.interp s p (fun c s =>
     src2.interp s p (fun b s =>
