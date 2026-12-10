@@ -1196,8 +1196,10 @@ private def prepareArchFn (isArm64 : Bool) (fn : Fn) : Fn :=
       let mut idx := wi
       while h : idx < total do
         let fn := arr[idx]
-        -- `sundance__build_bv_op` (`size=1563`) has a 35-arm `if/else` ladder that blows up `lateOpt`.
-        let fnCfg := if fn.size > 4000 || fn.name == "sundance__build_bv_op" then
+        -- Giant SMT-LIB parser/op `if/else` switch ladders blow up `lateOpt`.
+        let fnCfg := if fn.size > 4000 || fn.name == "sundance__build_bv_op" ||
+            fn.name == "sundance__is_benign_opt" || fn.name == "sundance__handle_set_option" ||
+            fn.name == "sundance__parse_command" then
           {{ cfg with enableLate := false }}
         else cfg
         let compiled := match Driver.compileFnFlatWith fnCfg {isa_expr} {legal_expr} fn with
