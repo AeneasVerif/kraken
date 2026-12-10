@@ -464,7 +464,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
           cases is32
           · exact hNone hwp (by dsimp only [evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl)
           · rw [OpCode.wp_zext] at hwp; dsimp only [vals, Arg.val] at hwp
-            refine ⟨(va.val.setWidth 64, ()), hwp.2, ?_⟩
+            refine ⟨(va.val.setWidth 64, ()), hwp, ?_⟩
             have hEval : evalSymAff true env ⟨.zext 32 64, (a, ())⟩ = [SymAff.loopZext64] := by
               dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
             rw [hEval]
@@ -485,7 +485,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
         · cases hsa : argToSymAff false env a with
           | loopI =>
             rw [OpCode.wp_trunc] at hwp; dsimp only [vals, Arg.val] at hwp
-            refine ⟨(va.val.truncate 32, ()), hwp.2, ?_⟩
+            refine ⟨(va.val.truncate 32, ()), hwp, ?_⟩
             have hEval : evalSymAff false env ⟨.trunc 64 32, (a, ())⟩ =
                 [SymAff.aff32 1#32 none 0#32] := by
               dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
@@ -495,7 +495,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
             rw [ZeroPeel.sigma_val_eq hRel, BitVec.one_mul, BitVec.add_zero, BitVec.add_zero]; rfl
           | const64 c =>
             rw [OpCode.wp_trunc] at hwp; dsimp only [vals, Arg.val] at hwp
-            refine ⟨(va.val.truncate 32, ()), hwp.2, ?_⟩
+            refine ⟨(va.val.truncate 32, ()), hwp, ?_⟩
             have hEval : evalSymAff false env ⟨.trunc 64 32, (a, ())⟩ =
                 [SymAff.const32 (c.truncate 32)] := by
               dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
@@ -512,7 +512,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
               cases sb with
               | const64 c =>
                 rw [OpCode.wp_trunc] at hwp; dsimp only [vals, Arg.val] at hwp
-                refine ⟨(va.val.truncate 32, ()), hwp.2, ?_⟩
+                refine ⟨(va.val.truncate 32, ()), hwp, ?_⟩
                 have hEval : evalSymAff false env ⟨.trunc 64 32, (a, ())⟩ =
                     [SymAff.aff32 1#32 none (c.truncate 32)] := by
                   dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl
@@ -529,7 +529,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
               cases sb with
               | loopI =>
                 rw [OpCode.wp_trunc] at hwp; dsimp only [vals, Arg.val] at hwp
-                refine ⟨(va.val.truncate 32, ()), hwp.2, ?_⟩
+                refine ⟨(va.val.truncate 32, ()), hwp, ?_⟩
                 have hEval : evalSymAff false env ⟨.trunc 64 32, (a, ())⟩ =
                     [SymAff.aff32 1#32 none (c.truncate 32)] := by
                   dsimp only [evalSymAff, evalSymAff1]; rw [dite_eq_left rfl, hsa]; rfl

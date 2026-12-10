@@ -290,16 +290,19 @@ theorem liftFloatRel1_pred
     (M : (t : Ty) → Val t → (Val t → Prop) → Prop)
     (hmono : ∀ t a {P Q : Val t → Prop}, (∀ r, P r → Q r) → M t a P → M t a Q)
     (hleaf : ∀ f a P, floatResultWp f (op f.format (unpackFloat f a)) P → M (.float f) a P)
+    (hbool : ∀ a P, P a → M .bool a P)
+    (hbits : ∀ n a P, P a → M (.bits n) a P)
     (hpair : ∀ s u a₁ a₂ P,
       M s a₁ (fun r₁ => M u a₂ (fun r₂ => P (r₁, r₂))) → M (.pair s u) (a₁, a₂) P) :
     ∀ (t : Ty) (a : Val t) (P : Val t → Prop), liftFloatRel1 op t a P → M t a P
   | .float f, a, P, hw => hleaf f a P hw
-  | .bool, _, _, hw => False.elim hw
-  | .bits _, _, _, hw => False.elim hw
+  | .bool, a, P, hw => hbool a P hw
+  | .bits n, a, P, hw => hbits n a P hw
   | .pair s u, (a₁, a₂), P, hw =>
     hpair s u a₁ a₂ P
-      (hmono s a₁ (fun r₁ => liftFloatRel1_pred op M hmono hleaf hpair u a₂ (fun r₂ => P (r₁, r₂)))
-        (liftFloatRel1_pred op M hmono hleaf hpair s a₁ _ hw))
+      (hmono s a₁ (fun r₁ =>
+          liftFloatRel1_pred op M hmono hleaf hbool hbits hpair u a₂ (fun r₂ => P (r₁, r₂)))
+        (liftFloatRel1_pred op M hmono hleaf hbool hbits hpair s a₁ _ hw))
 
 theorem liftFloatRel2_pred
     (op : Float.Model.Format → Float.Model.UnpackedFloat →
@@ -308,18 +311,21 @@ theorem liftFloatRel2_pred
     (hmono : ∀ t a b {P Q : Val t → Prop}, (∀ r, P r → Q r) → M t a b P → M t a b Q)
     (hleaf : ∀ f a b P,
       floatResultWp f (op f.format (unpackFloat f a) (unpackFloat f b)) P → M (.float f) a b P)
+    (hbool : ∀ a b P, P a → M .bool a b P)
+    (hbits : ∀ n a b P, P a → M (.bits n) a b P)
     (hpair : ∀ s u a₁ a₂ b₁ b₂ P,
       M s a₁ b₁ (fun r₁ => M u a₂ b₂ (fun r₂ => P (r₁, r₂))) →
       M (.pair s u) (a₁, a₂) (b₁, b₂) P) :
     ∀ (t : Ty) (a b : Val t) (P : Val t → Prop), liftFloatRel2 op t a b P → M t a b P
   | .float f, a, b, P, hw => hleaf f a b P hw
-  | .bool, _, _, _, hw => False.elim hw
-  | .bits _, _, _, _, hw => False.elim hw
+  | .bool, a, b, P, hw => hbool a b P hw
+  | .bits n, a, b, P, hw => hbits n a b P hw
   | .pair s u, (a₁, a₂), (b₁, b₂), P, hw =>
     hpair s u a₁ a₂ b₁ b₂ P
       (hmono s a₁ b₁
-        (fun r₁ => liftFloatRel2_pred op M hmono hleaf hpair u a₂ b₂ (fun r₂ => P (r₁, r₂)))
-        (liftFloatRel2_pred op M hmono hleaf hpair s a₁ b₁ _ hw))
+        (fun r₁ => liftFloatRel2_pred op M hmono hleaf hbool hbits hpair u a₂ b₂
+          (fun r₂ => P (r₁, r₂)))
+        (liftFloatRel2_pred op M hmono hleaf hbool hbits hpair s a₁ b₁ _ hw))
 
 theorem liftFloatRel3_pred
     (op : Float.Model.Format → Float.Model.UnpackedFloat →
@@ -329,18 +335,21 @@ theorem liftFloatRel3_pred
     (hleaf : ∀ f a b c P,
       floatResultWp f (op f.format (unpackFloat f a) (unpackFloat f b) (unpackFloat f c)) P →
       M (.float f) a b c P)
+    (hbool : ∀ a b c P, P a → M .bool a b c P)
+    (hbits : ∀ n a b c P, P a → M (.bits n) a b c P)
     (hpair : ∀ s u a₁ a₂ b₁ b₂ c₁ c₂ P,
       M s a₁ b₁ c₁ (fun r₁ => M u a₂ b₂ c₂ (fun r₂ => P (r₁, r₂))) →
       M (.pair s u) (a₁, a₂) (b₁, b₂) (c₁, c₂) P) :
     ∀ (t : Ty) (a b c : Val t) (P : Val t → Prop), liftFloatRel3 op t a b c P → M t a b c P
   | .float f, a, b, c, P, hw => hleaf f a b c P hw
-  | .bool, _, _, _, _, hw => False.elim hw
-  | .bits _, _, _, _, _, hw => False.elim hw
+  | .bool, a, b, c, P, hw => hbool a b c P hw
+  | .bits n, a, b, c, P, hw => hbits n a b c P hw
   | .pair s u, (a₁, a₂), (b₁, b₂), (c₁, c₂), P, hw =>
     hpair s u a₁ a₂ b₁ b₂ c₁ c₂ P
       (hmono s a₁ b₁ c₁
         (fun r₁ =>
-          liftFloatRel3_pred op M hmono hleaf hpair u a₂ b₂ c₂ (fun r₂ => P (r₁, r₂)))
-        (liftFloatRel3_pred op M hmono hleaf hpair s a₁ b₁ c₁ _ hw))
+          liftFloatRel3_pred op M hmono hleaf hbool hbits hpair u a₂ b₂ c₂
+            (fun r₂ => P (r₁, r₂)))
+        (liftFloatRel3_pred op M hmono hleaf hbool hbits hpair s a₁ b₁ c₁ _ hw))
 
 end LeanQbe.T

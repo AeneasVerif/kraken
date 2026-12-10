@@ -889,6 +889,7 @@ theorem vecMixStream_wp (Γ : Env)
             rw [v4i32_bytes] at hlSrc
             rw [← hsrc] at hlSrc
             refine ⟨inRows[idx], hlSrc, ?_⟩
+            simp only [show simd128Ok v4i32 = true from by decide, ↓reduceIte]
             rw [shufd_v4i32_39, ofBits_v4i32_blendWords_AA]
             have hmDst :
                 (array (t := v4i32) po curOut ⋆ (array (t := v4i32) p1 inRows ⋆ RestR)) mL :=
@@ -897,7 +898,7 @@ theorem vecMixStream_wp (Γ : Env)
               (vecMixStep inRows[idx] acc).1 (by decide) (by omega) hmDst
             rw [v4i32_bytes] at hstOk hmL'
             rw [← hdst] at hstOk hmL'
-            refine ⟨by decide, by decide, by decide, by decide, hstOk, ?_⟩
+            refine ⟨hstOk, ?_⟩
             have hmL'' : (array (t := v4i32) p1 inRows ⋆
                 array (t := v4i32) po (curOut.set idx (vecMixStep inRows[idx] acc).1) ⋆
                 RestR) (storeMem mL v4i32 dst (vecMixStep inRows[idx] acc).1) :=
@@ -1003,6 +1004,7 @@ theorem vecArxBridge_wp (Γ : Env)
           (by decide) (by simp) hm2
         simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hl2'
         refine ⟨rowOf16Bytes bs1, hl1', rowOf16Bytes bs2, hl2', ?_⟩
+        simp only [show simd128Ok v4i32 = true from by decide, ↓reduceIte]
         rw [shufd_v4i32_39]
         have hreg : (region po outLen ⋆ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ R)) m :=
           sep_cast hm (by ac_rfl)
@@ -1013,7 +1015,7 @@ theorem vecArxBridge_wp (Γ : Env)
         obtain ⟨hstOk, hm'⟩ := store_array (t := v4i32) (a := po) (xs := oldRows) (i := 0)
           (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)) (by decide) (by omega) hmOut
         simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero] at hstOk hm'
-        refine ⟨by decide, by decide, hstOk, ?_⟩
+        refine ⟨hstOk, ?_⟩
         have hset : oldRows.set 0 (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)) =
             [vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)] := by
           rcases oldRows with _ | ⟨_, _ | _⟩ <;> simp at holdLen1 ⊢

@@ -1198,12 +1198,12 @@ public theorem elideRegOp?_ok {zl lazyT : Bool} {G : VCtx} {nv : Nat} {st : SymS
           simp only [Option.some.injEq, Prod.mk.injEq] at hel
           rcases hel with ⟨rfl, rfl, rfl⟩
           simp only [Bool.and_eq_true, Nat.ble_eq, Bool.or_eq_true, Nat.beq_eq] at hc
-          obtain ⟨⟨hn, _⟩, hsrc⟩ := hc
+          obtain ⟨⟨⟨hmn, hn⟩, _⟩, hsrc⟩ := hc
           rcases args₁ with ⟨a₁, ⟨⟩⟩; cases hargs with | cons ha₁ _ =>
           cases ha₁ with | var hmG =>
           rename_i vx
           dsimp only [OpCode.wp, vals, Arg.val] at hwp'
-          obtain ⟨hmn, hP, hdef⟩ := hwp'
+          obtain ⟨hP, hdef⟩ := hwp'
           have hw : T.mach.getGpr s rd0 = (vx.setWidth n0).setWidth 64 := by
             rcases hsrc with hgz | ⟨⟨rfl, hzer⟩, hhas⟩
             · have hz := (holdsVarGprZ_ok hA hgz).2 _ vx hmG
@@ -1236,7 +1236,7 @@ public theorem elideRegOp?_ok {zl lazyT : Bool} {G : VCtx} {nv : Nat} {st : SymS
         cases ha₁ with | var hmG =>
         rename_i vx
         dsimp only [OpCode.wp, vals, Arg.val] at hwp'
-        obtain ⟨-, hP, hdef⟩ := hwp'
+        obtain ⟨hP, hdef⟩ := hwp'
         have hgs := (hasVarGprW_ok hA hhas) (.bits m0) vx hmG
         have hw : (T.mach.getGpr s rd0).setWidth n0 = vx.setWidth n0 := by
           rw [← BitVec.setWidth_setWidth_of_le (T.mach.getGpr s rd0) hnm, hgs.2]
@@ -1546,7 +1546,7 @@ public theorem tryLoadTrunc_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : Variant
             dsimp only [OpCode.wp, vals, Arg.val] at hwp
             refine fun hinf kont =>
               (lowerLoadAddrScr_ok hA hb₁ hrd hlvS hl) hinf fun s' ⟨hgr, hzu, hm0, hscr, hsa⟩ hfr =>
-              kont s' ⟨⟨(vx.setWidth n0, ()), hwp.2, ?_, ?_, ?_⟩, hm0, hscr, by
+              kont s' ⟨⟨(vx.setWidth n0, ()), hwp, ?_, ?_, ?_⟩, hm0, hscr, by
                 simpa [tupDstGprs] using hsa⟩ (by simpa [tupDstGprs] using hfr)
             · by_cases hze : T.gpr.zeroExtLoad = true
               · simp only [hze, ↓reduceIte] at hgr; exact .cons hgr.toGprHolds .nil
@@ -2101,7 +2101,7 @@ public theorem tryMoveZextOp?_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
         split at h
         · rename_i hgd
           simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at hgd
-          obtain ⟨⟨hm32, hn64⟩, _⟩ := hgd
+          obtain ⟨⟨⟨hmn, hm32⟩, hn64⟩, _⟩ := hgd
           obtain ⟨rs, hrs, heq⟩ := Option.map_eq_some_iff.mp h
           simp only [Prod.mk.injEq] at heq
           rcases heq with ⟨rfl, rfl, rfl, rfl⟩
@@ -2111,7 +2111,7 @@ public theorem tryMoveZextOp?_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
           obtain ⟨-, hsymZ⟩ := findGprZFor_ok hA hrs
           have habX : AbiGprHolds (T.mach.getGpr s rs) (.bits m) vx := hsymZ _ _ hmx
           simp only [OpCode.wp_zext, vals, Arg.val] at hwp
-          obtain ⟨hmn, hP⟩ := hwp
+          have hP := hwp
           refine T.gprSpec.mov_spec hinf fun s' ⟨hgr, hm⟩ hfr => ?_
           have hgrEq : T.mach.getGpr s' rd = (vx.zeroExtend n).setWidth 64 := by
             rw [hgr, habX.2, BitVec.zeroExtend_eq_setWidth, setWidth_widen_64 vx hmn]

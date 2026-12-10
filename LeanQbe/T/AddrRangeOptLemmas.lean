@@ -1816,9 +1816,8 @@ private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XP
                 dsimp only [applyARStep, denote, denoteArgs, op2, insertTupEnv]
                 rw [h0x]
                 dsimp only [denote, denoteArgs, denoteArg, pushTup, lookupV, listGet?, wp, Op.wp,
-                  OpCode.wp, op2, vals, lift2, liftCmp, Ty.hasFloat]
-                simp only [PassFlatKit.castTy_self, Arg.val_imm, Bool.false_eq_true,
-                  ↓reduceIte]
+                  OpCode.wp, op2, vals, lift2, liftCmp]
+                simp only [PassFlatKit.castTy_self, Arg.val_imm]
                 have hV2 := VEnvAR_push_suf_fresh (u := .bool)
                   (v := cmpOp.evalBits ((evalKArg vs' lhs).val - lo) width)
                   (rest_vs := [⟨.bits w, (evalKArg vs' lhs).val - lo⟩])
@@ -1931,9 +1930,8 @@ private theorem arStepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XP
                 dsimp only [applyARStep, denote, denoteArgs, op2, insertTupEnv]
                 rw [h0x]
                 dsimp only [denote, denoteArgs, denoteArg, pushTup, lookupV, listGet?, wp, Op.wp,
-                  OpCode.wp, op2, vals, lift2, liftCmp, Ty.hasFloat]
-                simp only [PassFlatKit.castTy_self, Arg.val_imm, Bool.false_eq_true,
-                  ↓reduceIte]
+                  OpCode.wp, op2, vals, lift2, liftCmp]
+                simp only [PassFlatKit.castTy_self, Arg.val_imm]
                 have hV2 := VEnvAR_push_suf_fresh (u := .bool)
                   (v := cmpOp.evalBits ((evalKArg vs' lhs).val - lo) width)
                   (rest_vs := [⟨.bits w, (evalKArg vs' lhs).val - lo⟩])

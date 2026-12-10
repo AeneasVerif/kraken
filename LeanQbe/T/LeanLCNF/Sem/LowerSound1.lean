@@ -647,17 +647,16 @@ theorem convW_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       refine op1_wp hrun (evalArgs_cons hx (evalArgs_nil ρ)) ?_
       intro ek hek harg
       rw [OpCode.wp_zext]
-      exact ⟨Nat.le_of_lt hlt, hk _ ek _ (n + 1) (Nat.le_succ n) hek harg
+      exact hk _ ek _ (n + 1) (Nat.le_succ n) hek harg
         (VEnvAgreeBelow.set (Nat.le_refl n) (Ty.bits w) (vx.setWidth w))
-        (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := Ty.bits w } (vx.setWidth w))⟩
+        (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := Ty.bits w } (vx.setWidth w))
     · rw [ite_eq_right hlt] at hrun
-      have hgt : w ≤ m := by omega
       refine op1_wp hrun (evalArgs_cons hx (evalArgs_nil ρ)) ?_
       intro ek hek harg
       rw [OpCode.wp_trunc]
-      exact ⟨hgt, hk _ ek _ (n + 1) (Nat.le_succ n) hek harg
+      exact hk _ ek _ (n + 1) (Nat.le_succ n) hek harg
         (VEnvAgreeBelow.set (Nat.le_refl n) (Ty.bits w) (vx.setWidth w))
-        (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := Ty.bits w } (vx.setWidth w))⟩
+        (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := Ty.bits w } (vx.setWidth w))
 
 theorem boxSmall_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {x : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}

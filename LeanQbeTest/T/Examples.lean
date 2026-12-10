@@ -209,8 +209,7 @@ theorem ult128_spec (Γ : Env) (X : XPost) (m : Mem 64) (a b : Val u128) :
 theorem umin_spec (Γ : Env) (X : XPost) (m : Mem 64) (a b : BitVec 64) :
     Func.wp Γ umin (a, b, ()) m (fun (r, ()) _ => r.toNat = min a.toNat b.toNat) X := by
   simp only [Func.wp, umin, wp_let_op2, wp_let_op3, wp_ret, OpCode.ult, OpCode.wp_cmp,
-    OpCode.wp_select, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp, CmpOp.evalBits,
-    cast_eq, vals, Arg.val_var]
+    OpCode.wp_select, liftCmp, CmpOp.evalBits, cast_eq, vals, Arg.val_var]
   by_cases h : a.toNat < b.toNat
   · have : a.ult b = true := by simpa [BitVec.ult] using h
     simp [this]; omega
@@ -242,8 +241,7 @@ theorem mulByAdd_spec (Γ : Env) (X : XPost) (m : Mem 64) (n b : BitVec 64) :
   · rintro J k ⟨i, lo, hi, ⟨⟩⟩ m hJ ⟨hk, hinv⟩
     dsimp only at hk hinv
     simp only [wp_let_op2, wp_jnz, wp_ret, vals, Arg.val_var, Arg.val_imm, OpCode.eq,
-      OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp, CmpOp.evalBits,
-      cast_eq]
+      OpCode.wp_cmp, liftCmp, CmpOp.evalBits, cast_eq]
     have hnb : n.toNat * b.toNat < 2 ^ 64 * 2 ^ 64 := Nat.mul_lt_mul_of_lt_of_lt n.isLt b.isLt
     by_cases hz : i = 0
     · subst hz
@@ -256,7 +254,7 @@ theorem mulByAdd_spec (Γ : Env) (X : XPost) (m : Mem 64) (n b : BitVec 64) :
       refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
       refine wp_addc _ _ _ _ fun lo' c e1 => ?_
       refine wp_addc _ _ _ _ fun hi' x e2 => ?_
-      simp only [wp_let_op2, wp_jump, OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+      simp only [wp_let_op2, wp_jump, OpCode.wp_sub,
         lift2, vals, Arg.val_var, Arg.val_imm, Bool.toNat_false, Nat.add_zero] at e1 e2 ⊢
       refine hJ (k - 1) _ m (by omega) ?_
       have hsub : (i - 1).toNat = i.toNat - 1 :=
@@ -307,8 +305,7 @@ theorem qrStep_spec (Γ : Env) (X : XPost) (m : Mem 64)
         d' = (((d0 ^^^ (a0 + b0)).rotateLeft 16, (d1 ^^^ (a1 + b1)).rotateLeft 16),
               ((d2 ^^^ (a2 + b2)).rotateLeft 16, (d3 ^^^ (a3 + b3)).rotateLeft 16))) X := by
   simp only [Func.wp, qrStep, wp_let_op2, wp_ret, OpCode.wp_add, OpCode.wp_xor, OpCode.wp_rotl,
-    Ty.hasFloat, Bool.false_or, Bool.false_eq_true, ↓reduceIte, lift2, vals, Arg.val_var,
-    Arg.val_imm]
+    lift2, vals, Arg.val_var, Arg.val_imm]
   exact ⟨trivial, rfl⟩
 
 /-- Split legalisation is definitional: an 8-lane add is two 4-lane adds. -/
@@ -348,8 +345,7 @@ theorem blend_ult_min : ∀ (k : Nat) (a b : Val (Ty.vec k i32)),
 theorem vumin_spec (k : Nat) (Γ : Env) (X : XPost) (m : Mem 64) (a b : Val (Ty.vec k i32)) :
     Func.wp Γ (vumin k) (a, b, ()) m (fun (r, ()) _ => LanewiseMin k r a b) X := by
   simp only [Func.wp, vumin, wp_let_op2, wp_let_op3, wp_ret, OpCode.ult, OpCode.wp_cmp,
-    OpCode.wp_blend, Ty.hasFloat_vec, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq,
-    vals, Arg.val_var]
+    OpCode.wp_blend, cast_eq, vals, Arg.val_var]
   exact blend_ult_min k a b
 
 /-- Memory/bitcast layout: the first component is in the low bits. -/

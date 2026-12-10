@@ -209,10 +209,11 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List Instr
     let m := widthMask n
     emitShift depth n a b
       (fun d sa sb => .rotr d sa sb nw m) (fun d sa amt => .rotrI d sa amt nw m)
+  | _, ⟨.bswap .bool, (a, ())⟩ => emitMoveArg depth a
   | _, ⟨.bswap (.bits n), (a, ())⟩ =>
-    if n % 8 != 0 then [.trap]
-    else if n == 0 then [.movI (UInt16.ofNat depth) 0]
-    else emitUnary depth a (fun d sa => .bswap d sa (UInt8.ofNat (64 - n)))
+    let nb := 8 * (n / 8)
+    if nb == 0 then [.movI (UInt16.ofNat depth) 0]
+    else emitUnary depth a (fun d sa => .bswap d sa (UInt8.ofNat (64 - nb)))
   | _, ⟨.bswap _, _⟩ => [.trap]
   | _, ⟨.clz n, (a, ())⟩ =>
     if n == 0 then [.movI (UInt16.ofNat depth) 0]
@@ -229,13 +230,15 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List Instr
     emitCmp depth o sh a b
   | _, ⟨.select _, (c, a, b, ())⟩ => emitTern depth c a b .select
   | _, ⟨.zext m n, (a, ())⟩ =>
-    if m ≤ n then emitUnary depth a .zext else [.trap]
+    if m ≤ n then emitUnary depth a .zext
+    else emitUnary depth a (fun d sa => .trunc d sa (widthMask n))
   | _, ⟨.sext m n, (a, ())⟩ =>
-    if !(m ≤ n) then [.trap]
+    if !(m ≤ n) then emitUnary depth a (fun d sa => .trunc d sa (widthMask n))
     else if m == 0 then [.movI (UInt16.ofNat depth) 0]
     else emitUnary depth a (fun d sa => .sext d sa (UInt8.ofNat (64 - m)) (widthMask n))
   | _, ⟨.trunc m n, (a, ())⟩ =>
-    if n ≤ m then emitUnary depth a (fun d sa => .trunc d sa (widthMask n)) else [.trap]
+    if n ≤ m then emitUnary depth a (fun d sa => .trunc d sa (widthMask n))
+    else emitUnary depth a .zext
   | _, ⟨.ofBool n, (c, ())⟩ =>
     emitUnary depth c (fun d sa => .trunc d sa (widthMask n))
   | _, ⟨.addc n, (a, b, c, ())⟩ =>

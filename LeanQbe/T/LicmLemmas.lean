@@ -32,88 +32,30 @@ namespace LeanQbe.T
 
 /-! ## Pure total determinism (`OpCode.isLicmPure_spec`) -/
 
-private theorem cond_false_det {b : Bool} {rs : List Ty} (r : Tup Val rs) (hb : (!b) = true) :
-    ∃ r' : Tup Val rs, ∀ post : Tup Val rs → Prop, (if b then False else post r) ↔ post r' := by
-  cases b with
-  | false => exact ⟨r, fun _ => Iff.rfl⟩
-  | true => cases hb
-
-private theorem cond1_det {c : Prop} {rs : List Ty} (r : Tup Val rs) (hc : c) :
-    ∃ r' : Tup Val rs, ∀ post : Tup Val rs → Prop, (c ∧ post r) ↔ post r' :=
-  ⟨r, fun _ => ⟨fun hp => hp.2, fun hp => ⟨hc, hp⟩⟩⟩
-
-private theorem cond2_det {c₁ c₂ : Prop} {rs : List Ty} (r : Tup Val rs) (h1 : c₁) (h2 : c₂) :
-    ∃ r' : Tup Val rs, ∀ post : Tup Val rs → Prop, (c₁ ∧ c₂ ∧ post r) ↔ post r' :=
-  ⟨r, fun _ => ⟨fun hp => hp.2.2, fun hp => ⟨h1, h2, hp⟩⟩⟩
-
 /-- Every `OpCode` accepted by `OpCode.isLicmPure` is unconditionally total and deterministic. -/
 theorem OpCode.isLicmPure_spec : {as rs : List Ty} → (c : OpCode as rs) →
     c.isLicmPure = true → (args : Tup Val as) →
     ∃ r : Tup Val rs, ∀ post : Tup Val rs → Prop, c.wp args post ↔ post r
-  | _, _, .copy _, _, (a, ()) => ⟨(a, ()), fun _ => Iff.rfl⟩
-  | _, _, .add _, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .sub _, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .mul _, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .neg _, h, (_, ()) => cond_false_det _ h
-  | _, _, .and _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .or _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .xor _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .not _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .ternlog _ _, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .shl _, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .lshr _, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .ashr _, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .rotl _, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .rotr _, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .fshl _, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .fshr _, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .bswap t, h, (a, ()) => by
-    have hb : t.bswapOk = true := h
-    exact cond_false_det (b := !t.bswapOk) (rs := [t]) (lift1 bswapBits id t a, ()) (by simp [hb])
-  | _, _, .clz _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .cls _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .rbit _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .ctz _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .popcnt _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .cmp _ _ _ rfl, h, (_, _, ()) => cond_false_det _ h
-  | _, _, .select _, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .blend _ _ rfl, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .zext m n, h, (a, ()) =>
-    cond1_det (rs := [.bits n]) (a.setWidth n, ()) (Nat.le_of_ble_eq_true h)
-  | _, _, .sext m n, h, (a, ()) =>
-    cond1_det (rs := [.bits n]) (a.signExtend n, ()) (Nat.le_of_ble_eq_true h)
-  | _, _, .trunc m n, h, (a, ()) =>
-    cond1_det (rs := [.bits n]) (a.setWidth n, ()) (Nat.le_of_ble_eq_true h)
-  | _, _, .ofBool _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .addc _, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .subb _, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .umulw _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .smulw _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .udiv0 _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .sdiv0 _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .urem0 _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .srem0 _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .bitcast _ _ _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .shufd t imm, h, (a, ()) => by
-    have h' : (!t.hasFloat && t.size != 0 && t.size % 128 == 0) = true := h
-    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at h'
-    exact cond2_det (rs := [t]) (ofBits t (shuffleDwords (toBits t a) imm), ()) h'.1.2 h'.2
-  | _, _, .shufb t, h, (a, m, ()) => by
-    have h' : (!t.hasFloat && t.size != 0 && t.size % 128 == 0) = true := h
-    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at h'
-    exact cond2_det (rs := [t]) (ofBits t (shuffleBytes (toBits t a) (toBits t m)), ()) h'.1.2 h'.2
-  | _, _, .alignr t imm, h, (hi, lo, ()) => by
-    have h' : (!t.hasFloat && t.size != 0 && t.size % 128 == 0) = true := h
-    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at h'
-    exact cond2_det (rs := [t]) (ofBits t (alignBytes (toBits t hi) (toBits t lo) imm), ())
-      h'.1.2 h'.2
-  | _, _, .blendw t imm, h, (a, b, ()) => by
-    have h' : (!t.hasFloat && t.size != 0 && t.size % 128 == 0) = true := h
-    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at h'
-    exact cond2_det (rs := [t]) (ofBits t (blendWords (toBits t a) (toBits t b) imm), ())
-      h'.1.2 h'.2
-  | _, _, .sha256rnds2, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
-  | _, _, .sha256msg1, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
+  | _, _, .copy _, _, (_, ()) | _, _, .add _, _, (_, _, ()) | _, _, .sub _, _, (_, _, ())
+  | _, _, .mul _, _, (_, _, ()) | _, _, .neg _, _, (_, ())
+  | _, _, .and _, _, (_, _, ()) | _, _, .or _, _, (_, _, ()) | _, _, .xor _, _, (_, _, ())
+  | _, _, .not _, _, (_, ()) | _, _, .ternlog _ _, _, (_, _, _, ())
+  | _, _, .shl _, _, (_, _, ()) | _, _, .lshr _, _, (_, _, ()) | _, _, .ashr _, _, (_, _, ())
+  | _, _, .rotl _, _, (_, _, ()) | _, _, .rotr _, _, (_, _, ())
+  | _, _, .fshl _, _, (_, _, _, ()) | _, _, .fshr _, _, (_, _, _, ())
+  | _, _, .bswap _, _, (_, ()) | _, _, .clz _, _, (_, ()) | _, _, .cls _, _, (_, ())
+  | _, _, .rbit _, _, (_, ()) | _, _, .ctz _, _, (_, ()) | _, _, .popcnt _, _, (_, ())
+  | _, _, .cmp _ _ _ rfl, _, (_, _, ()) | _, _, .select _, _, (_, _, _, ())
+  | _, _, .blend _ _ rfl, _, (_, _, _, ())
+  | _, _, .zext _ _, _, (_, ()) | _, _, .sext _ _, _, (_, ()) | _, _, .trunc _ _, _, (_, ())
+  | _, _, .ofBool _, _, (_, ()) | _, _, .addc _, _, (_, _, _, ()) | _, _, .subb _, _, (_, _, _, ())
+  | _, _, .umulw _, _, (_, _, ()) | _, _, .smulw _, _, (_, _, ())
+  | _, _, .udiv0 _, _, (_, _, ()) | _, _, .sdiv0 _, _, (_, _, ())
+  | _, _, .urem0 _, _, (_, _, ()) | _, _, .srem0 _, _, (_, _, ())
+  | _, _, .bitcast _ _ _, _, (_, ())
+  | _, _, .shufd _ _, _, (_, ()) | _, _, .shufb _, _, (_, _, ())
+  | _, _, .alignr _ _, _, (_, _, ()) | _, _, .blendw _ _, _, (_, _, ())
+  | _, _, .sha256rnds2, _, (_, _, _, ()) | _, _, .sha256msg1, _, (_, _, ())
   | _, _, .sha256msg2, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .udiv _, h, _ | _, _, .sdiv _, h, _ | _, _, .urem _, h, _ | _, _, .srem _, h, _
   | _, _, .mkpair _ _, h, _

@@ -547,12 +547,10 @@ private theorem legalBswapTree_callsOk (t : Ty)
     (hk : ∀ res, (k res).callsOk allowed exits) :
     (legalBswapTree target t xs k).callsOk allowed exits := by
   dsimp only [legalBswapTree]
-  split
-  · trivial
-  · refine legalUnaryTree_callsOk target _ _ ?_ ?_ ?_ t xs k hk
-    · intro _ _ _; trivial
-    · intro _ _ _ h; solve_calls_cps h
-    · intro _ _ _ _; trivial
+  refine legalUnaryTree_callsOk target _ _ ?_ ?_ ?_ t xs k hk
+  · intro _ _ h; exact h _
+  · intro _ _ _ h; solve_legal_cps h
+  · intro _ _ _ h; solve_calls_cps h
 
 private theorem legalTernaryTree_goS_callsOk
     {onBool : Arg (fun _ => Unit) .bool → Arg (fun _ => Unit) .bool →
@@ -761,7 +759,7 @@ private theorem legalCmpTree_goMask_callsOk (o : CmpOp) :
     · split
       · exact hc _
       · cases o <;> solve_legal_cps hc
-  | float f => intro _ _ _ _; trivial
+  | float f => intro (_, ()) (_, ()) k hc; dsimp only [legalCmpTree.goMask]; solve_calls_cps hc
   | pair u1 u2 ih1 ih2 =>
     intro fx fy k hc
     exact ih1 _ _ _ fun _ => ih2 _ _ _ fun _ => hc _
@@ -785,7 +783,7 @@ private theorem legalCmpTree_callsOk (o : CmpOp) :
     · split
       · exact hk _
       · cases o <;> solve_legal_cps hk
-  | float f => intro _ _ _ _; trivial
+  | float f => intro (_, ()) (_, ()) k hk; dsimp only [legalCmpTree]; solve_calls_cps hk
   | pair t1 t2 _ _ =>
     intro xs ys k hk
     exact splitLegalToLeaves_callsOk target (.pair t1 t2) xs _ fun _ =>
@@ -870,8 +868,8 @@ private theorem legalFCmpTree_goFCmp_callsOk (o : FCmpOp) :
         Expr (fun _ => Unit) (fun _ => Unit) rs),
       (∀ res, (k res).callsOk allowed exits) →
       (legalFCmpTree.goFCmp target o u fx fy k).callsOk allowed exits
-  | .bool, _, _, _, _ => trivial
-  | .bits _, _, _, _, _ => trivial
+  | .bool, _, _, _, hk => hk _
+  | .bits _, _, _, _, hk => hk _
   | .float _f, (_, ()), (_, ()), _, hk => hk _
   | .pair u1 u2, _, _, _, hk =>
     legalFCmpTree_goFCmp_callsOk o u1 _ _ _ fun _ =>
@@ -883,8 +881,8 @@ private theorem legalFCmpTree_callsOk (o : FCmpOp) :
         Expr (fun _ => Unit) (fun _ => Unit) rs),
       (∀ res, (k res).callsOk allowed exits) →
       (legalFCmpTree target o t xs ys k).callsOk allowed exits
-  | .bool, _, _, _, _ => trivial
-  | .bits _, _, _, _, _ => trivial
+  | .bool, _, _, _, hk => hk _
+  | .bits _, _, _, _, hk => hk _
   | .float _f, (_, ()), (_, ()), _, hk => hk _
   | .pair t1 t2, xs, ys, k, hk =>
     splitLegalToLeaves_callsOk target (.pair t1 t2) xs _ fun _ =>
@@ -948,7 +946,7 @@ private theorem legalShufd_callsOk (imm : BitVec 8) :
   | t, xs, k, hk => by
     unfold legalShufd
     split
-    · trivial
+    · exact hk _
     · cases t with
       | bool | bits _ | float _ =>
         exact legalSimdScalar128_callsOk target _ (fun _ _ _ _ _ _ _ _ _ hc => hc _ _ _ _)
@@ -968,7 +966,7 @@ private theorem legalShufd_callsOk (imm : BitVec 8) :
 local macro "solve_simd128_bin" targ:ident fn:ident lem:ident rec:term : tactic =>
   `(tactic| (
     intro t xs ys k hk
-    unfold $fn; split; · trivial
+    unfold $fn; split; · exact hk _
     · cases t with
       | bool | bits _ | float _ =>
         exact legalSimdScalar128_callsOk $targ _ (fun _ _ _ _ _ _ _ _ _ hc => $lem hc)
@@ -1009,6 +1007,34 @@ private theorem legalFloatBit2_callsOk
     (legalFloatBit2 target mkOp mkFOp f x y k).callsOk allowed exits := by
   unfold legalFloatBit2; solve_calls_cps hk
 
+private theorem legalFloatBits2_callsOk
+    (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
+    (f : Fmt) (x y : UArg (.float f)) (k : UArg (.float f) → UExpr rs)
+    (hk : ∀ r, (k r).callsOk allowed exits) :
+    (legalFloatBits2 mkOp f x y k).callsOk allowed exits := by
+  unfold legalFloatBits2; solve_calls_cps hk
+
+private theorem legalFloatBits1_callsOk
+    (mkOp : (w : Nat) → OpCode [.bits w] [.bits w])
+    (f : Fmt) (x : UArg (.float f)) (k : UArg (.float f) → UExpr rs)
+    (hk : ∀ r, (k r).callsOk allowed exits) :
+    (legalFloatBits1 mkOp f x k).callsOk allowed exits := by
+  unfold legalFloatBits1; solve_calls_cps hk
+
+private theorem legalZextBits_callsOk (m n : Nat)
+    (a' : UArg (.bits (target.widenWidth m)))
+    (k : Tup (LVar target (fun _ => Unit)) [.bits n] → UExpr rs)
+    (hk : ∀ r, (k r).callsOk allowed exits) :
+    (legalZextBits target m n a' k).callsOk allowed exits := by
+  unfold legalZextBits; solve_calls_cps hk
+
+private theorem legalTruncBits_callsOk (m n : Nat)
+    (a' : UArg (.bits (target.widenWidth m)))
+    (k : Tup (LVar target (fun _ => Unit)) [.bits n] → UExpr rs)
+    (hk : ∀ r, (k r).callsOk allowed exits) :
+    (legalTruncBits target m n a' k).callsOk allowed exits := by
+  unfold legalTruncBits; solve_legal_cps hk
+
 end TreeCalls
 
 local macro "solve_sha_legal" targ:ident lem:ident hk:ident : tactic =>
@@ -1037,23 +1063,19 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
   | copy => exact hk _
   | add t | sub t | mul t =>
     dsimp only [legalOp]
-    split
-    · trivial
-    · refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ t _ _ none _ fun _ => hk _
-      · intro _ _ _ h; dsimp only [Expr.callsOk]; exact h _
-      · intro n _ _ _ h; exact legalBitsArith_callsOk target n _ _ _ _ h
-      · intro _ _ _ _ _; trivial
+    refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ t _ _ none _ fun _ => hk _
+    · intro _ _ _ h; dsimp only [Expr.callsOk]; exact h _
+    · intro n _ _ _ h; exact legalBitsArith_callsOk target n _ _ _ _ h
+    · intro f _ _ _ h; exact legalFloatBits2_callsOk _ f _ _ _ h
   | neg t =>
     dsimp only [legalOp]
-    split
-    · trivial
-    · refine legalUnaryTree_callsOk target _ _ ?_ ?_ ?_ t _ _ fun _ => hk _
-      · intro _ _ h; exact h _
-      · intro n _ _ h; split
-        · exact h _
-        · try dsimp only [Expr.callsOk]
-          exact emitMaskToN_callsOk h
-      · intro _ _ _ _; trivial
+    refine legalUnaryTree_callsOk target _ _ ?_ ?_ ?_ t _ _ fun _ => hk _
+    · intro _ _ h; exact h _
+    · intro n _ _ h; split
+      · exact h _
+      · try dsimp only [Expr.callsOk]
+        exact emitMaskToN_callsOk h
+    · intro f _ _ h; exact legalFloatBits1_callsOk _ f _ _ h
   | and t | or t | xor t =>
     dsimp only [legalOp]
     refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ t _ _ none _ fun _ => hk _
@@ -1093,12 +1115,10 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
         · exact emitTernlogBits_callsOk fun _ => by dsimp only [Expr.callsOk]; exact h _
   | shl t | lshr t | ashr t | rotl t | rotr t =>
     dsimp only [legalOp]
-    split
-    · trivial
-    · refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ t _ _ (some _) _ fun _ => hk _
-      · intro _ _ _ h; exact h _
-      · intro n _ _ _ h; exact legalBitsArith_callsOk target n _ _ _ _ h
-      · intro _ _ _ _ _; trivial
+    refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ t _ _ (some _) _ fun _ => hk _
+    · intro _ _ _ h; exact h _
+    · intro n _ _ _ h; exact legalBitsArith_callsOk target n _ _ _ _ h
+    · intro f _ _ _ h; exact legalFloatBits2_callsOk _ f _ _ _ h
   | fshl n | fshr n =>
     dsimp only [legalOp]; solve_op_cps hk
   | bswap t =>
@@ -1111,41 +1131,51 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
   | addc n | subb n | umulw n | smulw n =>
     dsimp only [legalOp]; solve_op_cps hk
   | fneg _ | fabs _ | fsqrt _ =>
-    dsimp only [legalOp]; split
-    · trivial
-    · refine legalUnaryTree_callsOk target _ _ ?_ ?_ ?_ _ _ _ fun _ => hk _
-      · intro _ _ _; trivial
-      · intro _ _ _ _; trivial
-      · intro _ _ _ h; try dsimp only [Expr.callsOk]; exact h _
+    dsimp only [legalOp]
+    refine legalUnaryTree_callsOk target _ _ ?_ ?_ ?_ _ _ _ fun _ => hk _
+    · intro _ _ h; exact h _
+    · intro _ _ _ h; exact h _
+    · intro _ _ _ h; try dsimp only [Expr.callsOk]; exact h _
   | fadd _ | fsub _ | fmul _ | fdiv _ =>
-    dsimp only [legalOp]; split
-    · trivial
-    · refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ _ _ _ none _ fun _ => hk _
-      · intro _ _ _ _; trivial
-      · intro _ _ _ _ _; trivial
-      · intro _ _ _ _ h; try dsimp only [Expr.callsOk]; exact h _
+    dsimp only [legalOp]
+    refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ _ _ _ none _ fun _ => hk _
+    · intro _ _ _ h; exact h _
+    · intro _ _ _ _ h; exact h _
+    · intro _ _ _ _ h; try dsimp only [Expr.callsOk]; exact h _
   | ffma _ =>
-    dsimp only [legalOp]; split
-    · trivial
-    · refine legalTernaryTree_callsOk target _ _ ?_ ?_ ?_ _ _ _ _ _ fun _ => hk _
-      · intro _ _ _ _ _; trivial
-      · intro _ _ _ _ _ _; trivial
-      · intro _ _ _ _ _ h; try dsimp only [Expr.callsOk]; exact h _
+    dsimp only [legalOp]
+    refine legalTernaryTree_callsOk target _ _ ?_ ?_ ?_ _ _ _ _ _ fun _ => hk _
+    · intro _ _ _ _ h; exact h _
+    · intro _ _ _ _ _ h; exact h _
+    · intro _ _ _ _ _ h; try dsimp only [Expr.callsOk]; exact h _
   | cmp o t =>
-    dsimp only [legalOp]; split
-    · trivial
-    · exact legalCmpTree_callsOk target o t _ _ _ fun _ => hk _
+    dsimp only [legalOp]
+    exact legalCmpTree_callsOk target o t _ _ _ fun _ => hk _
   | fcmp o t =>
-    dsimp only [legalOp]; split
-    · trivial
-    · exact legalFCmpTree_callsOk target o t _ _ _ fun _ => hk _
+    dsimp only [legalOp]
+    exact legalFCmpTree_callsOk target o t _ _ _ fun _ => hk _
   | select t =>
     dsimp only [legalOp]
     exact legalSelectTree_callsOk target _ t _ _ _ fun _ => hk _
   | blend t =>
     dsimp only [legalOp]
     exact legalBlendTree_callsOk target t _ _ _ _ fun _ => hk _
-  | sext n m | zext n m | trunc n m | ofBool n =>
+  | zext m n =>
+    dsimp only [legalOp]
+    split; split
+    · exact legalTruncBits_callsOk target m n _ _ hk
+    · exact legalZextBits_callsOk target m n _ _ hk
+  | sext m n =>
+    dsimp only [legalOp]
+    split; split
+    · exact legalTruncBits_callsOk target m n _ _ hk
+    · solve_op_cps hk
+  | trunc m n =>
+    dsimp only [legalOp]
+    split; split
+    · exact legalZextBits_callsOk target m n _ _ hk
+    · exact legalTruncBits_callsOk target m n _ _ hk
+  | ofBool n =>
     dsimp only [legalOp]; solve_op_cps hk
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
     dsimp only [legalOp]; solve_op_cps hk

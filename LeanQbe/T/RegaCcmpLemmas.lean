@@ -469,7 +469,7 @@ theorem opRel_ccmpAsCmp {G : VCtx} {op₁ : Op Val [.bool]} {op₂ : Op VNat [.b
       simp only [heq_eq_eq, Prod.mk.injEq] at hrest
       obtain ⟨rfl, rfl, rfl⟩ := hrest
       refine ⟨_, _, ha, hb, fun P hwp => ?_⟩
-      simp only [Op.wp, OpCode.wp_cmp, liftCmp, vals, Ty.hasFloat] at hwp
+      simp only [Op.wp, OpCode.wp_cmp, liftCmp, vals] at hwp
       simpa using hwp
     | _ => simp [ccmpAsCmp?] at hc
 

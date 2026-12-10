@@ -42,23 +42,23 @@ theorem head_wp_add {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : 
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va + vb, ()))) :
     W (.let_ (Op.mk (.add (.bits n)) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_add_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_add_eq, lift2] using h
 
 theorem head_wp_sub {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va - vb, ()))) :
     W (.let_ (Op.mk (.sub (.bits n)) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_sub_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_sub_eq, lift2] using h
 
 theorem head_wp_mul {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va * vb, ()))) :
     W (.let_ (Op.mk (.mul (.bits n)) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_mul_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_mul_eq, lift2] using h
 
 theorem head_wp_neg {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (h : W (k (-va, ()))) : W (.let_ (Op.mk (.neg (.bits n)) (a, ())) k) := by
-  subst ha; simpa only [wp_let_neg_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift1] using h
+  subst ha; simpa only [wp_let_neg_eq, lift1] using h
 
 theorem head_wp_and {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va &&& vb, ()))) :
@@ -102,7 +102,7 @@ theorem head_wp_shl {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : 
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va <<< (vb.toNat % n), ()))) :
     W (.let_ (Op.mk (.shl (.bits n)) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_shl_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_shl_eq, lift2] using h
 
 theorem head_wp_shl_imm {n : Nat} {a b : Arg Val (.bits n)} {va : BitVec n} {c : Nat}
     {k : K1 rs (.bits n)} (ha : a.val = va) (hc : b.val.toNat % n = c) (h : W (k (va <<< c, ()))) :
@@ -113,7 +113,7 @@ theorem head_wp_lshr {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k :
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va >>> (vb.toNat % n), ()))) :
     W (.let_ (Op.mk (.lshr (.bits n)) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_lshr_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_lshr_eq, lift2] using h
 
 theorem head_wp_lshr_imm {n : Nat} {a b : Arg Val (.bits n)} {va : BitVec n} {c : Nat}
     {k : K1 rs (.bits n)} (ha : a.val = va) (hc : b.val.toNat % n = c) (h : W (k (va >>> c, ()))) :
@@ -124,7 +124,7 @@ theorem head_wp_ashr {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k :
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va.sshiftRight (vb.toNat % n), ()))) :
     W (.let_ (Op.mk (.ashr (.bits n)) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_ashr_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_ashr_eq, lift2] using h
 
 theorem head_wp_ashr_imm {n : Nat} {a b : Arg Val (.bits n)} {va : BitVec n} {c : Nat}
     {k : K1 rs (.bits n)} (ha : a.val = va) (hc : b.val.toNat % n = c)
@@ -136,13 +136,13 @@ theorem head_wp_rotl {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k :
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va.rotateLeft (vb.toNat % n), ()))) :
     W (.let_ (Op.mk (.rotl (.bits n)) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_rotl_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_rotl_eq, lift2] using h
 
 theorem head_wp_rotr {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va.rotateRight (vb.toNat % n), ()))) :
     W (.let_ (Op.mk (.rotr (.bits n)) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_rotr_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_rotr_eq, lift2] using h
 
 theorem head_wp_clz {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (h : W (k (va.clz, ()))) : W (.let_ (Op.mk (.clz n) (a, ())) k) := by
@@ -161,27 +161,27 @@ theorem head_wp_rbit {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 r
   subst ha; simpa only [wp_let_rbit_eq] using h
 
 theorem head_wp_zext {n w : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits w)}
-    (ha : a.val = va) (hle : n ≤ w) (h : W (k (va.setWidth w, ()))) :
+    (ha : a.val = va) (_hle : n ≤ w) (h : W (k (va.setWidth w, ()))) :
     W (.let_ (Op.mk (.zext n w) (a, ())) k) := by
-  subst ha; rw [wp_let_zext_eq]; exact ⟨hle, h⟩
+  subst ha; rw [wp_let_zext_eq]; exact h
 
 theorem head_wp_zext_lit {n w : Nat} {a : Arg Val (.bits n)} {v : BitVec w} {k : K1 rs (.bits w)}
     (hle : n ≤ w) (hv : a.val.setWidth w = v) (h : W (k (v, ()))) :
     W (.let_ (Op.mk (.zext n w) (a, ())) k) := head_wp_zext rfl hle (hv ▸ h)
 
 theorem head_wp_sext {n w : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits w)}
-    (ha : a.val = va) (hle : n ≤ w) (h : W (k (va.signExtend w, ()))) :
+    (ha : a.val = va) (_hle : n ≤ w) (h : W (k (va.signExtend w, ()))) :
     W (.let_ (Op.mk (.sext n w) (a, ())) k) := by
-  subst ha; rw [wp_let_sext_eq]; exact ⟨hle, h⟩
+  subst ha; rw [wp_let_sext_eq]; exact h
 
 theorem head_wp_sext_lit {n w : Nat} {a : Arg Val (.bits n)} {v : BitVec w} {k : K1 rs (.bits w)}
     (hle : n ≤ w) (hv : a.val.signExtend w = v) (h : W (k (v, ()))) :
     W (.let_ (Op.mk (.sext n w) (a, ())) k) := head_wp_sext rfl hle (hv ▸ h)
 
 theorem head_wp_trunc {n w : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits w)}
-    (ha : a.val = va) (hle : w ≤ n) (h : W (k (va.setWidth w, ()))) :
+    (ha : a.val = va) (_hle : w ≤ n) (h : W (k (va.setWidth w, ()))) :
     W (.let_ (Op.mk (.trunc n w) (a, ())) k) := by
-  subst ha; rw [wp_let_trunc_eq]; exact ⟨hle, h⟩
+  subst ha; rw [wp_let_trunc_eq]; exact h
 
 theorem head_wp_trunc_lit {n w : Nat} {a : Arg Val (.bits n)} {v : BitVec w} {k : K1 rs (.bits w)}
     (hle : w ≤ n) (hv : a.val.setWidth w = v) (h : W (k (v, ()))) :
@@ -201,13 +201,13 @@ theorem head_wp_cmp_bits {o : CmpOp} {n : Nat} {a b : Arg Val (.bits n)} {va vb 
     {k : K1 rs .bool} (ha : a.val = va) (hb : b.val = vb) (h : W (k (o.evalBits va vb, ()))) :
     W (.let_ (Op.mk (.cmp o (.bits n) .bool rfl) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_cmp_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp] using h
+  simpa only [wp_let_cmp_eq, cast_eq, liftCmp] using h
 
 theorem head_wp_cmp_bool {o : CmpOp} {a b : Arg Val .bool} {va vb : Bool} {k : K1 rs .bool}
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (o.evalBool va vb, ()))) :
     W (.let_ (Op.mk (.cmp o .bool .bool rfl) (a, b, ())) k) := by
   subst ha hb
-  simpa only [wp_let_cmp_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp] using h
+  simpa only [wp_let_cmp_eq, cast_eq, liftCmp] using h
 
 theorem head_wp_cmp_eq {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs .bool}
     (ha : a.val = va) (hb : b.val = vb) (h : W (k ((va == vb), ()))) :

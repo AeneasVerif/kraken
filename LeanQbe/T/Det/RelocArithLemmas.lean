@@ -98,8 +98,8 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
-  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, lift2] at he₁ he₂
+  simp only [Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   have hfin : ∀ k, vis = [.ofKind k] →
@@ -331,8 +331,8 @@ theorem checkAddBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
-  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, lift2] at he₁ he₂
+  simp only [Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -490,8 +490,8 @@ theorem checkShlBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
-  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, lift2] at he₁ he₂
+  simp only [Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -550,8 +550,8 @@ theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
-  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, lift2] at he₁ he₂
+  simp only [Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   split at hchk <;> try cases hchk
@@ -602,8 +602,8 @@ theorem checkMulBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
-  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, lift2] at he₁ he₂
+  simp only [Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -674,8 +674,8 @@ theorem checkCmpBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  dsimp only [OpCode.eval?, Ty.hasFloat, liftCmp] at he₁ he₂
-  simp only [Bool.false_eq_true, ↓reduceIte, cast_eq, Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, liftCmp] at he₁ he₂
+  simp only [cast_eq, Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai; peel1 hchk => vb hbi

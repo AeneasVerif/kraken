@@ -317,7 +317,7 @@ theorem chachaQrProg_run {a b c d : Row} {s : MachineData}
   have hd12 := hd11; rw [← hfr12.2.1 .mm3 (by simp [x64VecScratch])] at hd12
   refine step_vop1 (.shufd v4i32 0x39#8) (.vec .mm1, ()) .mm1 (clob := maskNone) rfl
     (by simp [tupArgGprs]) (by simp [tupArgVecs, x64VecScratch]) (by simp [x64VecScratch])
-    (TRel.cons hb12 .nil) ⟨by decide, by decide, rfl⟩ hs12 ?_
+    (TRel.cons hb12 .nil) rfl hs12 ?_
   intro s13 hb13 hfr13 hm13
   have ha13 := ha12; rw [← hfr13.2.1 .mm0 (by simp [x64VecScratch])] at ha13
   have hc13 := hc12; rw [← hfr13.2.1 .mm2 (by simp [x64VecScratch])] at hc13
@@ -414,8 +414,7 @@ theorem floatVecProg_nan_run {n0 n1 : BitVec 32}
        ((0x40000000#32, 0x3f800000#32), (0x3fc00000#32, n1)), ())
       (fun rvs => rvs.1.1.1 = 0x40400000#32 ∧ isFloatNaN .s rvs.1.1.2 = true ∧
         rvs.1.2.1 = 0x40800000#32 ∧ isFloatNaN .s rvs.1.2.2 = true) := by
-    simp only [OpCode.wp, Ty.isFloatTree, liftFloatRel2, Fmt.format, Bool.and_true, Bool.not_true,
-      Bool.false_eq_true, ↓reduceIte]
+    simp only [OpCode.wp, liftFloatRel2, Fmt.format]
     refine floatResultWp_mono .s _ (fun r0 hr0 => ?_) hf_add0
     rw [unpackFloat_notANumber hn0]
     refine fun r1 hr1 => floatResultWp_mono .s _ (fun r2 hr2 => ?_) hf_add2
@@ -438,8 +437,7 @@ theorem floatVecProg_nan_run {n0 n1 : BitVec 32}
        ((0x3f000000#32, 0x3f800000#32), (0x3f000000#32, 0x3f800000#32)), ())
       (fun rvs => rvs.1.1.1 = 0x40200000#32 ∧ isFloatNaN .s rvs.1.1.2 = true ∧
         rvs.1.2.1 = 0x40600000#32 ∧ isFloatNaN .s rvs.1.2.2 = true) := by
-    simp only [OpCode.wp, Ty.isFloatTree, liftFloatRel2, Fmt.format, Bool.and_true, Bool.not_true,
-      Bool.false_eq_true, ↓reduceIte]
+    simp only [OpCode.wp, liftFloatRel2, Fmt.format]
     refine floatResultWp_mono .s _ (fun r0 hr0 => ?_) hf_sub0
     rw [unpackFloat_notANumber hm1n]
     refine fun r1 hr1 => floatResultWp_mono .s _ (fun r2 hr2 => ?_) hf_sub2

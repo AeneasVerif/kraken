@@ -574,7 +574,6 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
     refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ nObj.mpzMeta
       (by simpa [Arg.val_var, lift2] using hldMeta) ?_
     repeat rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val_var, Arg.val_imm, lift2]
-    refine ⟨by decide, ?_⟩
     have h32s : (BitVec.signExtend 64 (32 : BitVec 32)).toNat % 64 = 32 := by decide
     rw [h32s, lcnfObjMem_mpz_meta_shift hcanon]
     have hszVal : (BitVec.ofNat 64 nObj.arrSize).toNat = nObj.arrSize := by

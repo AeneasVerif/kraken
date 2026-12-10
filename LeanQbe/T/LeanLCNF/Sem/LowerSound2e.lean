@@ -890,13 +890,13 @@ private theorem intPrim_addSub_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
           exact hslowRun n5 _ eslow ρ7 J' (by omega) hesl hagr70 (JEnvAgreeBelow.refl _ J')
             (lcnf_int_addsubcmp_spec hinv hm hwp')
       rcases hop with rfl | rfl
-      · simp only [OpCode.wp_add, lift2, Bool.false_eq_true, ↓reduceIte]
+      · simp only [OpCode.wp_add, lift2]
         have heq := hcodeWp (va.sshiftRight 1) (vb.sshiftRight 1)
         simp only [lift2] at heq
         have hs' : sVal = va.sshiftRight 1 + vb.sshiftRight 1 := heq
         rw [← hs']
         exact hsWpBody
-      · simp only [OpCode.wp_sub, lift2, Bool.false_eq_true, ↓reduceIte]
+      · simp only [OpCode.wp_sub, lift2]
         have heq := hcodeWp (va.sshiftRight 1) (vb.sshiftRight 1)
         simp only [lift2] at heq
         have hs' : sVal = va.sshiftRight 1 - vb.sshiftRight 1 := heq

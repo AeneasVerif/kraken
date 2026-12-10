@@ -46,8 +46,8 @@ theorem liftFloatRel1_conj (op : Float.Model.Format → Float.Model.UnpackedFloa
       liftFloatRel1_conj op s a.1 _ _ hp hq |>
         liftFloatRel1_mono op s a.1 _ _ fun r1 ⟨h1, h2⟩ =>
           liftFloatRel1_conj op u a.2 (fun r2 => p (r1, r2)) (fun r2 => q (r1, r2)) h1 h2
-  | .bool, _, _, _, hp, _ => False.elim hp
-  | .bits _, _, _, _, hp, _ => False.elim hp
+  | .bool, _, _, _, hp, hq => ⟨hp, hq⟩
+  | .bits _, _, _, _, hp, hq => ⟨hp, hq⟩
 
 theorem liftFloatRel2_conj (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
@@ -59,8 +59,8 @@ theorem liftFloatRel2_conj (op : Float.Model.Format → Float.Model.UnpackedFloa
       liftFloatRel2_conj op s a.1 b.1 _ _ hp hq |>
         liftFloatRel2_mono op s a.1 b.1 _ _ fun r1 ⟨h1, h2⟩ =>
           liftFloatRel2_conj op u a.2 b.2 (fun r2 => p (r1, r2)) (fun r2 => q (r1, r2)) h1 h2
-  | .bool, _, _, _, _, hp, _ => False.elim hp
-  | .bits _, _, _, _, _, hp, _ => False.elim hp
+  | .bool, _, _, _, _, hp, hq => ⟨hp, hq⟩
+  | .bits _, _, _, _, _, hp, hq => ⟨hp, hq⟩
 
 theorem liftFloatRel3_conj (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
@@ -72,8 +72,8 @@ theorem liftFloatRel3_conj (op : Float.Model.Format → Float.Model.UnpackedFloa
       liftFloatRel3_conj op s a.1 b.1 c.1 _ _ hp hq |>
         liftFloatRel3_mono op s a.1 b.1 c.1 _ _ fun r1 ⟨h1, h2⟩ =>
           liftFloatRel3_conj op u a.2 b.2 c.2 (fun r2 => p (r1, r2)) (fun r2 => q (r1, r2)) h1 h2
-  | .bool, _, _, _, _, _, hp, _ => False.elim hp
-  | .bits _, _, _, _, _, _, hp, _ => False.elim hp
+  | .bool, _, _, _, _, _, hp, hq => ⟨hp, hq⟩
+  | .bits _, _, _, _, _, _, hp, hq => ⟨hp, hq⟩
 
 theorem convertFloat_conj (src dst : Fmt) (b : BitVec src.width)
     {p q : BitVec dst.width → Prop} (hp : convertFloat src dst b p)
@@ -91,83 +91,54 @@ theorem OpCode.wp_conj {sig rs : List Ty} (code : OpCode sig rs) (args : Tup Val
     {p q : Tup Val rs → Prop} (hp : code.wp args p) (hq : code.wp args q) :
     code.wp args (fun r => p r ∧ q r) := by
   cases code with
-  | copy _ | not _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | ofBool _ | unpair _ _
-    | bitcast _ _ _ | uitofp _ _ | sitofp _ _ | prefetch _ =>
+  | copy _ | neg _ | not _ | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _
+    | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | unpair _ _ | bitcast _ _ _
+    | shufd _ _ | fneg _ | fabs _ | uitofp _ _ | sitofp _ _ | prefetch _ =>
     rcases args with ⟨a, ⟨⟩⟩
     exact ⟨hp, hq⟩
-  | neg t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : t.hasFloat <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
-    exact ⟨hp, hq⟩
-  | bswap t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : (!t.bswapOk) <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
-    exact ⟨hp, hq⟩
-  | fneg t | fabs t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : (!t.isFloatTree) <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
-    exact ⟨hp, hq⟩
-  | zext _ _ | sext _ _ | trunc _ _ =>
-    rcases args with ⟨a, ⟨⟩⟩
-    exact ⟨hp.1, hp.2, hq.2⟩
-  | shufd _ _ =>
-    rcases args with ⟨a, ⟨⟩⟩
-    exact ⟨hp.1, hp.2.1, hp.2.2, hq.2.2⟩
   | fsqrt t =>
     rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : (!t.isFloatTree) <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
     exact liftFloatRel1_conj _ t a _ _ hp hq
-  | fptoui f _ =>
+  | fptoui f n =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : truncToInt (unpackFloat f a) <;> simp only [ht] at hp hq ⊢
-    exact ⟨hp.1, hp.2.1, hp.2.2, hq.2.2⟩
-  | fptosi f _ =>
+    cases htr : truncToInt (unpackFloat f a) with
+    | none => rw [htr] at hp hq; exact fun v => ⟨hp v, hq v⟩
+    | some z =>
+      rw [htr] at hp hq; dsimp only at hp hq ⊢
+      by_cases hr : 0 ≤ z ∧ z < (2 ^ n : Int)
+      · simp only [hr] at hp hq ⊢; exact ⟨hp, hq⟩
+      · simp only [hr, ↓reduceIte] at hp hq ⊢; exact fun v => ⟨hp v, hq v⟩
+  | fptosi f n =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [OpCode.wp] at hp hq ⊢
-    rcases hp with ⟨hn, hp⟩
-    rcases hq with ⟨_, hq⟩
-    refine ⟨hn, ?_⟩
-    cases ht : truncToInt (unpackFloat f a) <;> simp only [ht] at hp hq ⊢
-    exact ⟨hp.1, hp.2.1, hp.2.2, hq.2.2⟩
+    by_cases hn : n = 0
+    · simp only [hn, ↓reduceIte] at hp hq ⊢; exact fun v => ⟨hp v, hq v⟩
+    · simp only [hn, ↓reduceIte] at hp hq ⊢
+      cases htr : truncToInt (unpackFloat f a) with
+      | none => rw [htr] at hp hq; exact fun v => ⟨hp v, hq v⟩
+      | some z =>
+        rw [htr] at hp hq; dsimp only at hp hq ⊢
+        by_cases hr : -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int)
+        · simp only [hr] at hp hq ⊢; exact ⟨hp, hq⟩
+        · simp only [hr, ↓reduceIte] at hp hq ⊢; exact fun v => ⟨hp v, hq v⟩
   | fcvt f g =>
     rcases args with ⟨a, ⟨⟩⟩
     exact convertFloat_conj f g a hp hq
-  | and _ | or _ | xor _ | umulw _ | smulw _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
-    | mkpair _ _ | sha256msg1 | sha256msg2 =>
+  | add _ | sub _ | mul _ | and _ | or _ | xor _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _
+    | umulw _ | smulw _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
+    | mkpair _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256msg1 | sha256msg2 =>
     rcases args with ⟨a, b, ⟨⟩⟩
     exact ⟨hp, hq⟩
-  | add t | sub t | mul t | shl t | lshr t | ashr t | rotl t | rotr t =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : t.hasFloat <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
-    exact ⟨hp, hq⟩
-  | cmp _ t _ h =>
+  | cmp _ _ _ h | fcmp _ _ _ h =>
     subst h
     rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : t.hasFloat <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
-    exact ⟨hp, hq⟩
-  | fcmp _ t _ h =>
-    subst h
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : (!t.isFloatTree) <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
     exact ⟨hp, hq⟩
   | udiv _ | sdiv _ | urem _ | srem _ =>
     rcases args with ⟨a, b, ⟨⟩⟩
     exact ⟨hp.1, hp.2, hq.2⟩
-  | shufb _ | alignr _ _ | blendw _ _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    exact ⟨hp.1, hp.2.1, hp.2.2, hq.2.2⟩
   | fadd t | fsub t | fmul t | fdiv t =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : (!t.isFloatTree) <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
     exact liftFloatRel2_conj _ t a b _ _ hp hq
   | ternlog _ _ | fshl _ | fshr _ | select _ | addc _ | subb _ | sha256rnds2 =>
     rcases args with ⟨a, b, c, ⟨⟩⟩
@@ -178,8 +149,6 @@ theorem OpCode.wp_conj {sig rs : List Ty} (code : OpCode sig rs) (args : Tup Val
     exact ⟨hp, hq⟩
   | ffma t =>
     rcases args with ⟨a, b, c, ⟨⟩⟩
-    dsimp only [OpCode.wp] at hp hq ⊢
-    cases ht : (!t.isFloatTree) <;> simp only [ht, ↓reduceIte, Bool.false_eq_true] at hp hq ⊢
     exact liftFloatRel3_conj _ t a b c _ _ hp hq
 
 /-! ## Reification-denotation round-trip (`Func.renorm_wpGen_iff`) -/

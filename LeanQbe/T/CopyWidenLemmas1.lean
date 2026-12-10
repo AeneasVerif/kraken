@@ -1112,7 +1112,7 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
             have hok := argToSym_correct hm a hda
             rw [hsa] at hok
             have hval : va.val = ivTupVal 32 isTwo ivs k := sigma_val_eq hok
-            refine ⟨(va.val.setWidth 64, ()), hwp.2, ?_⟩
+            refine ⟨(va.val.setWidth 64, ()), hwp, ?_⟩
             dsimp only [evalSymOp, evalSymOp1]
             simp only [↓reduceDIte, beq_self_eq_true, ↓reduceIte, hsa]
             exact symEnvMatch_push1 hm ⟨rfl, by rw [hval]; rfl⟩
@@ -1124,16 +1124,14 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
     have ⟨hda, hdb⟩ := denoteArgs_pair_some hargs
     by_cases ht64 : t = i64
     · subst ht64
-      simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-        ite_false] at hwp
+      simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
       refine ⟨(va.val + vb.val, ()), hwp, ?_⟩
       dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_left rfl, pushTup_singleton]
       exact symEnvMatch_push1 hm ⟨va.val, vb.val, argToSym_correct hm a hda,
         argToSym_correct hm b hdb, rfl⟩
     · by_cases ht32 : t = i32
       · subst ht32
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         refine ⟨(va.val + vb.val, ()), hwp, ?_⟩
         dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_right ht64, dite_eq_left rfl,
           pushTup_singleton]
@@ -1145,8 +1143,7 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
     have ⟨hda, hdb⟩ := denoteArgs_pair_some hargs
     by_cases ht64 : t = i64
     · subst ht64
-      simp only [OpCode.wp_shl, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-        ite_false] at hwp
+      simp only [OpCode.wp_shl, vals, Arg.val, lift2] at hwp
       refine ⟨(va.val <<< (vb.val.toNat % 64), ()), hwp, ?_⟩
       dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_left rfl]
       change SymEnvMatch vsOuter is32 isTwo ivs m0 dsts
@@ -1168,8 +1165,7 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
       cases is32 with
       | true => exact hNone hwp (by dsimp only [evalSymOp1]; simp)
       | false =>
-        simp only [OpCode.wp_cmp, cast_eq, vals, Arg.val, liftCmp, Ty.hasFloat,
-          Bool.false_eq_true, ite_false] at hwp
+        simp only [OpCode.wp_cmp, cast_eq, vals, Arg.val, liftCmp] at hwp
         refine ⟨(o.evalBits va.val vb.val, ()), hwp, ?_⟩
         dsimp only [evalSymOp, evalSymOp1]
         simp only [↓reduceDIte, Bool.false_eq_true, ↓reduceIte]
@@ -1231,8 +1227,7 @@ public theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {is32 isTwo : B
         cases is32 with
         | false => exact hNone hwp (by dsimp only [evalSymOp1]; simp)
         | true =>
-          simp only [OpCode.wp_cmp, cast_eq, vals, Arg.val, liftCmp, Ty.hasFloat,
-            Bool.false_eq_true, ite_false] at hwp
+          simp only [OpCode.wp_cmp, cast_eq, vals, Arg.val, liftCmp] at hwp
           refine ⟨(o.evalBits va.val vb.val, ()), hwp, ?_⟩
           dsimp only [evalSymOp, evalSymOp1]
           simp only [show (i32 = i64) ↔ False by decide, ↓reduceDIte, Bool.not_true,

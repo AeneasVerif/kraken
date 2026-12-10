@@ -156,7 +156,7 @@ theorem wp_switch_sub {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
     (h : wp Γ Q X (k (va - vb, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sub (.bits n)) (a, b, ())) k) m := by
   subst ha hb
-  simpa only [wp_let_sub_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
+  simpa only [wp_let_sub_eq, lift2] using h
 
 theorem wp_jnz_of_true {c : Arg Val .bool} {e₁ e₂ : Expr Val Cont rs}
     (hc : c.val = true) (ht : wp Γ Q X e₁ m) : wp Γ Q X (.jnz c e₁ e₂) m :=
@@ -173,7 +173,7 @@ theorem wp_switch_ult_split {n : Nat} {a b : Arg Val (.bits n)} {va : BitVec n} 
     (hf : vbNat ≤ va.toNat → wp Γ Q X (k (false, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.cmp .ult (.bits n) .bool rfl) (a, b, ())) k) m := by
   rw [wp_let_cmp_eq, ha, hb]
-  simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp, evalBits_ult_eq]
+  simp only [cast_eq, liftCmp, evalBits_ult_eq]
   have hvb : (BitVec.ofNat n vbNat).toNat = vbNat := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbound]
   by_cases hlt : va.toNat < vbNat
@@ -205,7 +205,7 @@ theorem wp_switch_eq_split {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n
     (hf : va ≠ vb → wp Γ Q X (k (false, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.cmp .eq (.bits n) .bool rfl) (a, b, ())) k) m := by
   rw [wp_let_cmp_eq, ha, hb]
-  simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp, evalBits_eq_beq]
+  simp only [cast_eq, liftCmp, evalBits_eq_beq]
   by_cases heq : va = vb
   · rw [beq_iff_eq.mpr heq]; exact ht heq
   · rw [beq_false_of_ne heq]; exact hf heq

@@ -1251,6 +1251,69 @@ theorem legalFloatBit2_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs 
         hlegF ?_
     exact hk _ (.var Γ3.length) (hExt3.trans (CtxExtends.cons _ _)) (ArgNormal.head target Γ3 hlegF)
 
+theorem legalFloatBits2_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
+    (hv : target.valid = true)
+    (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
+    (hmkOp : ∀ w unif, w ∈ target.bitWidths → target.isLegalOp (mkOp w) unif = true)
+    (hmkNe : ∀ w, (mkOp w).isPackBridge = false)
+    {Γ : List (Ty × VarKind)} (f : Fmt) (hf : f ∈ target.floatFmts)
+    (x y : Arg K (.float f)) (hx : ArgNormal target Γ (.float f) x)
+      (hy : ArgNormal target Γ (.float f) y)
+    {k : Arg K (.float f) → Expr K KL rs}
+    (hk : IsLegalCont target Γ Δ (fun Γ' r => ArgNormal target Γ' (.float f) r) k) :
+    (toTFlat (legalFloatBits2 mkOp f x y k) Γ.length Δ.length).isLegal target Γ Δ = true := by
+  have ⟨hfw, _⟩ := valid_float_spec hv hf
+  have hlegF : target.isLegalTy (.float f) = true := by simpa [LegalTarget.isLegalTy] using hf
+  have hlegFw : target.isLegalTy (.bits f.width) = true := by
+    simpa [LegalTarget.isLegalTy] using hfw
+  simp only [legalFloatBits2]
+  refine isLegal_let_op1_normal target (.bitcast (.float f) (.bits f.width) rfl) x _ rfl
+    (by simp [LegalTarget.isLegalOp, hlegF, hlegFw, bne_iff_ne]) hx hlegFw ?_
+  let Γ1 := (.bits f.width, VarKind.normal) :: Γ
+  have hExt1 : CtxExtends Γ Γ1 := CtxExtends.cons _ _
+  refine isLegal_let_op1_normal target (.bitcast (.float f) (.bits f.width) rfl) y _ rfl
+    (by simp [LegalTarget.isLegalOp, hlegF, hlegFw, bne_iff_ne]) (hy.mono hExt1) hlegFw ?_
+  let Γ2 := (.bits f.width, VarKind.normal) :: Γ1
+  have hExt2 : CtxExtends Γ Γ2 := hExt1.trans (CtxExtends.cons _ _)
+  refine isLegal_let_op2_normal target (mkOp f.width) (.var Γ.length) (.var Γ1.length) _
+    (hmkNe f.width) (hmkOp f.width _ hfw)
+    ((ArgNormal.head target Γ hlegFw).mono (CtxExtends.cons _ _))
+    (ArgNormal.head target Γ1 hlegFw) hlegFw ?_
+  let Γ3 := (.bits f.width, VarKind.normal) :: Γ2
+  have hExt3 : CtxExtends Γ Γ3 := hExt2.trans (CtxExtends.cons _ _)
+  refine isLegal_let_op1_normal target (.bitcast (.bits f.width) (.float f) rfl) (.var Γ2.length)
+    _ rfl (by simp [LegalTarget.isLegalOp, hlegFw, hlegF, bne_iff_ne])
+    (ArgNormal.head target Γ2 hlegFw) hlegF ?_
+  exact hk _ (.var Γ3.length) (hExt3.trans (CtxExtends.cons _ _)) (ArgNormal.head target Γ3 hlegF)
+
+theorem legalFloatBits1_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
+    (hv : target.valid = true)
+    (mkOp : (w : Nat) → OpCode [.bits w] [.bits w])
+    (hmkOp : ∀ w unif, w ∈ target.bitWidths → target.isLegalOp (mkOp w) unif = true)
+    (hmkNe : ∀ w, (mkOp w).isPackBridge = false)
+    {Γ : List (Ty × VarKind)} (f : Fmt) (hf : f ∈ target.floatFmts)
+    (x : Arg K (.float f)) (hx : ArgNormal target Γ (.float f) x)
+    {k : Arg K (.float f) → Expr K KL rs}
+    (hk : IsLegalCont target Γ Δ (fun Γ' r => ArgNormal target Γ' (.float f) r) k) :
+    (toTFlat (legalFloatBits1 mkOp f x k) Γ.length Δ.length).isLegal target Γ Δ = true := by
+  have ⟨hfw, _⟩ := valid_float_spec hv hf
+  have hlegF : target.isLegalTy (.float f) = true := by simpa [LegalTarget.isLegalTy] using hf
+  have hlegFw : target.isLegalTy (.bits f.width) = true := by
+    simpa [LegalTarget.isLegalTy] using hfw
+  simp only [legalFloatBits1]
+  refine isLegal_let_op1_normal target (.bitcast (.float f) (.bits f.width) rfl) x _ rfl
+    (by simp [LegalTarget.isLegalOp, hlegF, hlegFw, bne_iff_ne]) hx hlegFw ?_
+  let Γ1 := (.bits f.width, VarKind.normal) :: Γ
+  have hExt1 : CtxExtends Γ Γ1 := CtxExtends.cons _ _
+  refine isLegal_let_op1_normal target (mkOp f.width) (.var Γ.length) _
+    (hmkNe f.width) (hmkOp f.width _ hfw) (ArgNormal.head target Γ hlegFw) hlegFw ?_
+  let Γ2 := (.bits f.width, VarKind.normal) :: Γ1
+  have hExt2 : CtxExtends Γ Γ2 := hExt1.trans (CtxExtends.cons _ _)
+  refine isLegal_let_op1_normal target (.bitcast (.bits f.width) (.float f) rfl) (.var Γ1.length)
+    _ rfl (by simp [LegalTarget.isLegalOp, hlegFw, hlegF, bne_iff_ne])
+    (ArgNormal.head target Γ1 hlegFw) hlegF ?_
+  exact hk _ (.var Γ2.length) (hExt2.trans (CtxExtends.cons _ _)) (ArgNormal.head target Γ2 hlegF)
+
 
 end LegalIsLegal
 

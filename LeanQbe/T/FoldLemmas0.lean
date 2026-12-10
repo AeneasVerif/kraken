@@ -57,81 +57,79 @@ theorem evalConvertFloat_sound (src dst : Fmt) (b : BitVec src.width)
 theorem OpCode.eval?_sound : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {res : Tup Val rs} → (post : Tup Val rs → Prop) →
     c.eval? args = some res → c.wp args post → post res
-  | _, _, .copy _, (_, ()), _, _, h, hw | _, _, .not _, (_, ()), _, _, h, hw
+  | _, _, .copy _, (_, ()), _, _, h, hw | _, _, .neg _, (_, ()), _, _, h, hw
+  | _, _, .not _, (_, ()), _, _, h, hw | _, _, .bswap _, (_, ()), _, _, h, hw
   | _, _, .clz _, (_, ()), _, _, h, hw | _, _, .cls _, (_, ()), _, _, h, hw
   | _, _, .rbit _, (_, ()), _, _, h, hw | _, _, .ctz _, (_, ()), _, _, h, hw
-  | _, _, .popcnt _, (_, ()), _, _, h, hw | _, _, .ofBool _, (_, ()), _, _, h, hw
-  | _, _, .unpair _ _, (_, ()), _, _, h, hw | _, _, .bitcast _ _ _, (_, ()), _, _, h, hw
+  | _, _, .popcnt _, (_, ()), _, _, h, hw | _, _, .zext _ _, (_, ()), _, _, h, hw
+  | _, _, .sext _ _, (_, ()), _, _, h, hw | _, _, .trunc _ _, (_, ()), _, _, h, hw
+  | _, _, .ofBool _, (_, ()), _, _, h, hw | _, _, .unpair _ _, (_, ()), _, _, h, hw
+  | _, _, .bitcast _ _ _, (_, ()), _, _, h, hw | _, _, .shufd _ _, (_, ()), _, _, h, hw
+  | _, _, .fneg _, (_, ()), _, _, h, hw | _, _, .fabs _, (_, ()), _, _, h, hw
   | _, _, .uitofp _ _, (_, ()), _, _, h, hw | _, _, .sitofp _ _, (_, ()), _, _, h, hw
-  | _, _, .and _, (_, _, ()), _, _, h, hw | _, _, .or _, (_, _, ()), _, _, h, hw
-  | _, _, .xor _, (_, _, ()), _, _, h, hw | _, _, .umulw _, (_, _, ()), _, _, h, hw
-  | _, _, .smulw _, (_, _, ()), _, _, h, hw | _, _, .udiv0 _, (_, _, ()), _, _, h, hw
-  | _, _, .sdiv0 _, (_, _, ()), _, _, h, hw | _, _, .urem0 _, (_, _, ()), _, _, h, hw
-  | _, _, .srem0 _, (_, _, ()), _, _, h, hw | _, _, .mkpair _ _, (_, _, ()), _, _, h, hw
+  | _, _, .add _, (_, _, ()), _, _, h, hw | _, _, .sub _, (_, _, ()), _, _, h, hw
+  | _, _, .mul _, (_, _, ()), _, _, h, hw | _, _, .and _, (_, _, ()), _, _, h, hw
+  | _, _, .or _, (_, _, ()), _, _, h, hw | _, _, .xor _, (_, _, ()), _, _, h, hw
+  | _, _, .shl _, (_, _, ()), _, _, h, hw | _, _, .lshr _, (_, _, ()), _, _, h, hw
+  | _, _, .ashr _, (_, _, ()), _, _, h, hw | _, _, .rotl _, (_, _, ()), _, _, h, hw
+  | _, _, .rotr _, (_, _, ()), _, _, h, hw
+  | _, _, .umulw _, (_, _, ()), _, _, h, hw | _, _, .smulw _, (_, _, ()), _, _, h, hw
+  | _, _, .udiv0 _, (_, _, ()), _, _, h, hw | _, _, .sdiv0 _, (_, _, ()), _, _, h, hw
+  | _, _, .urem0 _, (_, _, ()), _, _, h, hw | _, _, .srem0 _, (_, _, ()), _, _, h, hw
+  | _, _, .mkpair _ _, (_, _, ()), _, _, h, hw
+  | _, _, .shufb _, (_, _, ()), _, _, h, hw | _, _, .alignr _ _, (_, _, ()), _, _, h, hw
+  | _, _, .blendw _ _, (_, _, ()), _, _, h, hw
   | _, _, .sha256msg1, (_, _, ()), _, _, h, hw | _, _, .sha256msg2, (_, _, ()), _, _, h, hw
   | _, _, .ternlog _ _, (_, _, _, ()), _, _, h, hw | _, _, .fshl _, (_, _, _, ()), _, _, h, hw
   | _, _, .fshr _, (_, _, _, ()), _, _, h, hw | _, _, .select _, (_, _, _, ()), _, _, h, hw
   | _, _, .addc _, (_, _, _, ()), _, _, h, hw | _, _, .subb _, (_, _, _, ()), _, _, h, hw
   | _, _, .sha256rnds2, (_, _, _, ()), _, _, h, hw => by
     dsimp only [OpCode.eval?] at h; simp only [Option.some.injEq] at h; subst h; exact hw
-  | _, _, .neg _, (_, ()), _, _, h, hw | _, _, .bswap _, (_, ()), _, _, h, hw
-  | _, _, .zext _ _, (_, ()), _, _, h, hw | _, _, .sext _ _, (_, ()), _, _, h, hw
-  | _, _, .trunc _ _, (_, ()), _, _, h, hw | _, _, .shufd _ _, (_, ()), _, _, h, hw
-  | _, _, .fneg _, (_, ()), _, _, h, hw | _, _, .fabs _, (_, ()), _, _, h, hw
-  | _, _, .add _, (_, _, ()), _, _, h, hw | _, _, .sub _, (_, _, ()), _, _, h, hw
-  | _, _, .mul _, (_, _, ()), _, _, h, hw | _, _, .shl _, (_, _, ()), _, _, h, hw
-  | _, _, .lshr _, (_, _, ()), _, _, h, hw | _, _, .ashr _, (_, _, ()), _, _, h, hw
-  | _, _, .rotl _, (_, _, ()), _, _, h, hw | _, _, .rotr _, (_, _, ()), _, _, h, hw
   | _, _, .udiv _, (_, _, ()), _, _, h, hw | _, _, .sdiv _, (_, _, ()), _, _, h, hw
-  | _, _, .urem _, (_, _, ()), _, _, h, hw | _, _, .srem _, (_, _, ()), _, _, h, hw
-  | _, _, .shufb _, (_, _, ()), _, _, h, hw | _, _, .alignr _ _, (_, _, ()), _, _, h, hw
-  | _, _, .blendw _ _, (_, _, ()), _, _, h, hw => by
+  | _, _, .urem _, (_, _, ()), _, _, h, hw | _, _, .srem _, (_, _, ()), _, _, h, hw => by
     dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp] at hw; split at h <;> simp_all
   | _, _, .cmp _ _ _ h', (_, _, ()), _, _, h, hw => by
-    subst h'; dsimp only [OpCode.eval?] at h; simp only [cast_eq] at h
-    split at h <;> simp_all [OpCode.wp_cmp]
+    subst h'; dsimp only [OpCode.eval?] at h; simp only [cast_eq, Option.some.injEq] at h
+    subst h; exact hw
   | _, _, .blend _ _ h', (_, _, _, ()), _, _, h, hw => by
     subst h'; dsimp only [OpCode.eval?] at h; simp only [cast_eq, Option.some.injEq] at h
     subst h; exact hw
   | _, _, .fcmp _ _ _ h', (_, _, ()), _, _, h, hw => by
-    subst h'; dsimp only [OpCode.eval?] at h; simp only [cast_eq] at h
-    split at h <;> simp_all [OpCode.wp_fcmp]
-  | _, _, .fadd t, (_, _, ()), _, _, h, hw | _, _, .fsub t, (_, _, ()), _, _, h, hw
-  | _, _, .fmul t, (_, _, ()), _, _, h, hw | _, _, .fdiv t, (_, _, ()), _, _, h, hw => by
+    subst h'; dsimp only [OpCode.eval?] at h; simp only [cast_eq, Option.some.injEq] at h
+    subst h; exact hw
+  | _, _, .fadd _, (_, _, ()), _, _, h, hw | _, _, .fsub _, (_, _, ()), _, _, h, hw
+  | _, _, .fmul _, (_, _, ()), _, _, h, hw | _, _, .fdiv _, (_, _, ()), _, _, h, hw => by
     dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp] at hw
-    exact float_eval?_sound _ h (by
-      by_cases hf : !t.isFloatTree
-      · simp [hf] at hw ⊢
-      · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-        exact fun _ hr => evalFloat2_sound _ _ _ _ _ _ hr hw)
-  | _, _, .ffma t, (_, _, _, ()), _, _, h, hw => by
+    exact float_eval?_sound _ h (fun _ hr => evalFloat2_sound _ _ _ _ _ _ hr hw)
+  | _, _, .ffma _, (_, _, _, ()), _, _, h, hw => by
     dsimp only [OpCode.eval?] at h; simp only [OpCode.wp_ffma] at hw
-    exact float_eval?_sound _ h (by
-      by_cases hf : !t.isFloatTree
-      · simp [hf] at hw ⊢
-      · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-        exact fun _ hr => evalFloat3_sound _ _ _ _ _ _ _ hr hw)
-  | _, _, .fsqrt t, (_, ()), _, _, h, hw => by
+    exact float_eval?_sound _ h (fun _ hr => evalFloat3_sound _ _ _ _ _ _ _ hr hw)
+  | _, _, .fsqrt _, (_, ()), _, _, h, hw => by
     dsimp only [OpCode.eval?] at h; simp only [OpCode.wp_fsqrt] at hw
-    exact float_eval?_sound _ h (by
-      by_cases hf : !t.isFloatTree
-      · simp [hf] at hw ⊢
-      · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-        exact fun _ hr => evalFloat1_sound _ _ _ _ _ hr hw)
-  | _, _, .fptoui f n, (_, ()), _, _, h, hw => by
-    dsimp only [OpCode.eval?] at h; simp only [Option.bind_eq_some_iff, OpCode.wp_fptoui] at h hw
-    rcases h with ⟨z, hz, hr⟩; simp only [hz] at hw
-    split at hr
-    · simp only [Option.some.injEq] at hr; subst hr; exact hw.2.2
-    · cases hr
-  | _, _, .fptosi f n, (_, ()), _, _, h, hw => by
-    dsimp only [OpCode.eval?] at h; simp only [OpCode.wp_fptosi] at hw
-    split at h
-    · simp only [Option.bind_eq_some_iff] at h; rcases h with ⟨z, hz, hr⟩; simp only [hz] at hw
-      split at hr
-      · simp only [Option.some.injEq] at hr; subst hr; exact hw.2.2.2
-      · cases hr
-    · cases h
+    exact float_eval?_sound _ h (fun _ hr => evalFloat1_sound _ _ _ _ _ hr hw)
+  | _, _, .fptoui f n, (a, ()), _, _, h, hw => by
+    dsimp only [OpCode.eval?] at h; simp only [Option.some.injEq] at h; subst h
+    simp only [OpCode.wp_fptoui] at hw
+    cases htr : truncToInt (unpackFloat f a) with
+    | none => rw [htr] at hw; exact hw 0#n
+    | some z =>
+      rw [htr] at hw; dsimp only at hw ⊢
+      by_cases hr : 0 ≤ z ∧ z < (2 ^ n : Int)
+      · simp only [hr] at hw ⊢; exact hw
+      · simp only [hr] at hw ⊢; exact hw 0#n
+  | _, _, .fptosi f n, (a, ()), _, _, h, hw => by
+    dsimp only [OpCode.eval?] at h; simp only [Option.some.injEq] at h; subst h
+    simp only [OpCode.wp_fptosi] at hw
+    by_cases hn : n = 0
+    · simp only [hn, ↓reduceIte] at hw ⊢; exact hw 0#n
+    · simp only [hn, ↓reduceIte] at hw ⊢
+      cases htr : truncToInt (unpackFloat f a) with
+      | none => rw [htr] at hw; exact hw 0#n
+      | some z =>
+        rw [htr] at hw; dsimp only at hw ⊢
+        by_cases hr : -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int)
+        · simp only [hr] at hw ⊢; exact hw
+        · simp only [hr] at hw ⊢; exact hw 0#n
   | _, _, .fcvt f g, (a, ()), _, _, h, hw => by
     dsimp only [OpCode.eval?] at h; simp only [Option.some.injEq] at h; subst h
     exact evalConvertFloat_sound f g a hw
@@ -1126,7 +1124,7 @@ private theorem simpAct_shift_zero {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat
       else if isZeroArg? b₁.fout then some (.arg .here, ())
       else if isZeroArg? a₁.fout then some (.imm (zeroVal t), ()) else none) = some act)
     {P : Tup Val [t] → Prop}
-    (hw : if t.hasFloat then False else P (lift2 f (fun x _ => x) t a₂.val b₂.val, ())) :
+    (hw : P (lift2 f (fun x _ => x) t a₂.val b₂.val, ())) :
     P (SimpAct.vals (vals (a₂, b₂, ())) act) := by
   split at hact; · cases hact
   · next hnf =>
@@ -1135,12 +1133,12 @@ private theorem simpAct_shift_zero {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat
     · cases hact; next hbz =>
       have hsh := lift2_law false f (fun x _ => x) (fun _ x => x) (fun t _ => zeroVal t)
         (fun _ x => x) t (fun _ => hnf0) a₂.val (fun x => hf x) (hbool := fun _ => rfl)
-      simpa [SimpAct.vals, Tup.get, hnf0, vals, hb.isZero hG hbz, hsh] using hw
+      simpa [SimpAct.vals, Tup.get, vals, hb.isZero hG hbz, hsh] using hw
     · split at hact
       · cases hact; next haz =>
         have hsh := lift2_law false f (fun x _ => x) (fun t _ => zeroVal t) (fun _ x => x)
           (fun t _ => zeroVal t) t (fun _ => hnf0) b₂.val (fun y => hf0 y) (hbool := fun _ => rfl)
-        simpa [SimpAct.vals, hnf0, vals, ha.isZero hG haz, hsh] using hw
+        simpa [SimpAct.vals, vals, ha.isZero hG haz, hsh] using hw
       · cases hact
 
 private theorem simpAct_bin_zero_add {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
@@ -1541,8 +1539,7 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
           cases hact
           have hveq : (narrowCmp o n a₁ b₁).lhs.val = (narrowCmp o n a₁ b₁).rhs.val :=
             hlk.symm.trans ((congrArg (FKey.fev ρ) (eq_of_beq heq)).trans hrk)
-          simp only [SimpAct.vals, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-            liftCmp, vals, cast_eq] at hw ⊢
+          simp only [SimpAct.vals, OpCode.wp_cmp, liftCmp, vals, cast_eq] at hw ⊢
           rw [← hev, hveq, cmpOp_evalBits_self, hrefl] at hw; exact hw
         · cases hbd : (narrowCmp o n a₁ b₁).rhs.imm?.bind
               (cmpImmBound? (narrowCmp o n a₁ b₁).op (narrowCmp o n a₁ b₁).w) with
@@ -1550,10 +1547,9 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
           | some res =>
             rw [hbd] at hact; cases hact; simp only [Option.bind_eq_some_iff] at hbd
             rcases hbd with ⟨c, hc, hres⟩
-            simp only [SimpAct.vals, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-              liftCmp, vals, cast_eq] at hw ⊢
+            simp only [SimpAct.vals, OpCode.wp_cmp, liftCmp, vals, cast_eq] at hw ⊢
             rw [← hev, imm?_eq_some_val hc, cmpImmBound?_sound _ _ _ hres] at hw; exact hw
-      | float _ => simp [OpCode.wp_cmp, Ty.hasFloat] at hw
+      | float _ => simp [Ty.hasFloat] at hact
       | bool =>
         change (if (!Ty.bool.hasFloat && a₁.fkey == b₁.fkey) = true then
             some (.imm (cast (congrArg Val (rfl : Ty.bool.mask = Ty.bool.mask))
@@ -1629,14 +1625,14 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
       rcases hargs with _ | ⟨_, ⟨⟩⟩; dsimp only at hact; split at hact
       · next hmn =>
         subst hmn; cases hact; dsimp only [OpCode.wp] at hw
-        simp only [SimpAct.vals, Tup.get, vals, cast_eq, BitVec.setWidth_eq] at hw ⊢; exact hw.2
+        simp only [SimpAct.vals, Tup.get, vals, cast_eq, BitVec.setWidth_eq] at hw ⊢; exact hw
       · cases hact
     | sext m n =>
       rcases hargs with _ | ⟨_, ⟨⟩⟩; dsimp only at hact; split at hact
       · next hmn =>
         subst hmn; cases hact
         simp only [SimpAct.vals, Tup.get, OpCode.wp_sext, vals, cast_eq, signExtend_self] at hw ⊢
-        exact hw.2
+        exact hw
       · cases hact
     | addc n =>
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, ⟨⟩⟩⟩⟩; dsimp only at hact

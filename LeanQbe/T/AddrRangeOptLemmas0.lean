@@ -812,7 +812,7 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [vals] at hw ⊢
-      simp only [OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] at hw ⊢
+      simp only [OpCode.wp_add, lift2] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (addrOptGood_of (recordAddProv_good hG ha hb)).upd _⟩⟩
     | bool | float _ | pair _ _ =>
@@ -823,7 +823,7 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [vals] at hw ⊢
-      simp only [OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] at hw ⊢
+      simp only [OpCode.wp_sub, lift2] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (addrOptGood_of (recordSubProv_good hG ha hb)).upd _⟩⟩
     | bool | float _ | pair _ _ =>
@@ -834,7 +834,7 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [vals] at hw ⊢
-      simp only [OpCode.wp_shl, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] at hw ⊢
+      simp only [OpCode.wp_shl, lift2] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (addrOptGood_of (recordShlProv_good hG ha hb)).upd _⟩⟩
     | bool | float _ | pair _ _ =>
@@ -844,7 +844,7 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
     rcases hargs with _ | ⟨ha, _⟩
     dsimp only [vals] at hw ⊢
     simp only [OpCode.wp_zext] at hw ⊢
-    refine ⟨hw.1, hw.2, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
+    refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
       (recordZextProv_good hG m n ha).upd _⟩⟩
   | copy t =>
     cases t with
@@ -871,8 +871,7 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [vals] at hw ⊢
-      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-        cast_eq, liftCmp] at hw ⊢
+      simp only [OpCode.wp_cmp, cast_eq, liftCmp] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (recordCmpImmProv_good hG o ha hb).upd _⟩⟩
     | bool | float _ | pair _ _ =>
@@ -1161,8 +1160,7 @@ theorem tryRangeStep_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
                       simp only [BitVec.sub_zero] at hcomb
                       cases hst
                       dsimp only [Op.wp, op2, vals]
-                      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-                        cast_eq, liftCmp, CmpOp.evalBits, Arg.val_imm]
+                      simp only [OpCode.wp_cmp, cast_eq, liftCmp, CmpOp.evalBits, Arg.val_imm]
                       exact ⟨hcomb ▸ hw, hG.freshOne outD _⟩
                     | false =>
                       rw [hlo0] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst
@@ -1216,8 +1214,7 @@ theorem tryRangeStep_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
                       simp only [BitVec.sub_zero] at hcomb
                       cases hst
                       dsimp only [Op.wp, op2, vals]
-                      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-                        cast_eq, liftCmp, CmpOp.evalBits, Arg.val_imm]
+                      simp only [OpCode.wp_cmp, cast_eq, liftCmp, CmpOp.evalBits, Arg.val_imm]
                       exact ⟨hcomb ▸ hw, hG.freshOne outD _⟩
                     | false =>
                       rw [hlo0] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst

@@ -966,8 +966,8 @@ public theorem vecSpec :
            cases hr with
            | cons hb _ =>
              first
-               | exact vbin_spec .add (· + ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb (wp_bin hwp)
-               | exact vbin_spec .sub (· - ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb (wp_bin hwp)
+               | exact vbin_spec .add (· + ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp
+               | exact vbin_spec .sub (· - ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp
                | exact vbin_spec .and (· &&& ·) (· && ·) (fun _ _ _ => rfl) hop ha hb hwp
                | exact vbin_spec .or (· ||| ·) (· || ·) (fun _ _ _ => rfl) hop ha hb hwp
                | exact vbin_spec .xor (· ^^^ ·) (· ^^ ·) (fun _ _ _ => rfl) hop ha hb hwp)

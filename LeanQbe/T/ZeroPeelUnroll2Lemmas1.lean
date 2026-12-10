@@ -560,15 +560,15 @@ public theorem evalSym2Op1_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Me
       dsimp only [OpCode.wp, vals] at hw; cases hw; exact argToSym2_correct hm a ha)
     (fun a h32 hsa ht vA hd hw => by
       cases ht; subst h32; obtain ⟨aV, ha, rfl⟩ := denoteArgs_1 hd
-      dsimp only [OpCode.wp, vals] at hw; obtain ⟨_, hEq⟩ := hw; cases hEq
+      dsimp only [OpCode.wp, vals] at hw; cases hw
       have hr := argToSym2_correct hm a ha; rw [hsa] at hr; exact ⟨rfl, by rw [sigma_val_eq hr]⟩)
     (fun a b ht vA hd hw => by
       cases ht; obtain ⟨aV, bV, ha, hb, rfl⟩ := denoteArgs_2 hd
-      dsimp only [OpCode.wp, vals, Ty.hasFloat, lift2] at hw; cases hw
+      dsimp only [OpCode.wp, vals, lift2] at hw; cases hw
       exact ⟨aV.val, bV.val, argToSym2_correct hm a ha, argToSym2_correct hm b hb, rfl⟩)
     (fun a b bd dp of? hOr ht vA hd hw => by
       cases ht; obtain ⟨aV, bV, ha, hb, rfl⟩ := denoteArgs_2 hd
-      dsimp only [OpCode.wp, vals, Ty.hasFloat, lift2] at hw; cases hw
+      dsimp only [OpCode.wp, vals, lift2] at hw; cases hw
       have hra := argToSym2_correct hm a ha; have hrb := argToSym2_correct hm b hb
       rcases hOr with ⟨h1, h2⟩ | ⟨h1, h2⟩
       · rw [h1] at hra; rw [h2] at hrb; obtain ⟨bA, oVal, v, hdb, hdo, hld, hv⟩ := hrb

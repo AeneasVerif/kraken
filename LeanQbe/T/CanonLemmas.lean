@@ -74,13 +74,12 @@ theorem sub_add_imm_eq : ∀ (t : Ty) (a b c : Val t),
     Prod.ext (sub_add_imm_eq s a₁ b₁ c₁) (sub_add_imm_eq u a₂ b₂ c₂)
 
 theorem AssocOp.toOpCode_wp (op : AssocOp) (t : Ty)
-    (ht : op.needsNoFloat = true → t.hasFloat = false)
+    (_ht : op.needsNoFloat = true → t.hasFloat = false)
     (a b : Val t) (P : Tup Val [t] → Prop) :
     (op.toOpCode t).wp (a, b, ()) P ↔ P (op.eval t a b, ()) := by
   cases op <;> (
     dsimp only [AssocOp.toOpCode, AssocOp.eval, OpCode.wp]
-    try simp only [ht rfl, Bool.false_eq_true, ↓reduceIte]
-    try exact Iff.rfl)
+    exact Iff.rfl)
 
 /-! ## Semantic invariant `CanonGood` and `Op.canonLet` soundness -/
 
@@ -219,7 +218,7 @@ private theorem canonSubCore_wp {G : Ctx (CanonVal Val) Val} (hG : CanonGood G) 
       P ys ∧ CanonGood (⟨t, CanonVal.fresh ys.1 b, ys.1⟩ :: G) := by
     dsimp only [Op.wp, op2, vals]
     rw [ha'.cnout_val hG, hb'.cnout_val hG]
-    simp only [OpCode.wp_sub, hnf, Bool.false_eq_true, ↓reduceIte]
+    simp only [OpCode.wp_sub]
     exact ⟨hw, hG.cons ⟨rfl, trivial⟩⟩
   cases himm : b'.cnout.imm? with
   | some c₂ =>
@@ -228,8 +227,7 @@ private theorem canonSubCore_wp {G : Ctx (CanonVal Val) Val} (hG : CanonGood G) 
         P ys ∧ CanonGood (⟨t, ⟨.var ys.1, .var b,
           some { op := .add, base := a'.cnout, imm := negVal t c₂, isSub := true }⟩,
           ys.1⟩ :: G) := by
-      simp only [Op.wp, vals, OpCode.wp_sub, hnf, Bool.false_eq_true, ↓reduceIte,
-        ha'.cnout_val hG, Arg.val_imm, ← hb2c]
+      simp only [Op.wp, vals, OpCode.wp_sub, ha'.cnout_val hG, Arg.val_imm, ← hb2c]
       refine ⟨hw, hG.cons ⟨rfl, fun _ => hnf, ?_⟩⟩
       change lift2 (· - ·) (· ^^ ·) t a₂'.val b₂'.val =
         AssocOp.eval .add t a'.cnout.val (negVal t b₂'.val)
@@ -250,13 +248,12 @@ private theorem canonSubCore_wp {G : Ctx (CanonVal Val) Val} (hG : CanonGood G) 
         simp only [↓reduceIte]
         cases d.isSub
         · simp only [Bool.false_eq_true, ↓reduceIte]
-          simp only [Op.wp, op2, vals, OpCode.wp_add, hnf, Bool.false_eq_true, ↓reduceIte,
-            Arg.val_imm]
+          simp only [Op.wp, op2, vals, OpCode.wp_add, Arg.val_imm]
           change P (AssocOp.eval .add t d.base.val _, ()) ∧ CanonGood _
           exact ⟨hval ▸ hw, hG.cons ⟨rfl, fun _ => hnf, rfl⟩⟩
         · simp only [↓reduceIte]
-          simp only [Op.wp, op2, vals, OpCode.wp_sub, hnf, Bool.false_eq_true, ↓reduceIte,
-            Arg.val_imm, subVal_eq_add_negVal, negVal_invol]
+          simp only [Op.wp, op2, vals, OpCode.wp_sub, Arg.val_imm, subVal_eq_add_negVal,
+            negVal_invol]
           change P (AssocOp.eval .add t d.base.val _, ()) ∧ CanonGood _
           exact ⟨hval ▸ hw, hG.cons ⟨rfl, fun _ => hnf, rfl⟩⟩
   | none =>
@@ -276,7 +273,7 @@ private theorem canonSubCore_wp {G : Ctx (CanonVal Val) Val} (hG : CanonGood G) 
           dsimp only [CanonDefGood] at hdg; rw [hdeq] at hdg
           simp only [↓reduceIte]
           dsimp only [Op.wp, op2, vals]
-          simp only [OpCode.wp_sub, hnf, Bool.false_eq_true, ↓reduceIte, Arg.val_imm]
+          simp only [OpCode.wp_sub, Arg.val_imm]
           have hre : lift2 (· - ·) (· ^^ ·) t
               (AssocOp.eval .add t c₁ (negVal t d.imm)) d.base.val =
               lift2 (· - ·) (· ^^ ·) t a₂'.val b₂'.val := by
@@ -297,7 +294,7 @@ private theorem canonSubStepIf_wp {G : Ctx (CanonVal Val) Val} (hG : CanonGood G
     exact OpCode.wp_mono _ _ (fun ys hys => ⟨hys, hG.freshCanonVals ys b⟩) hw
   · rename_i hnf
     have hnf' : t.hasFloat = false := Bool.eq_false_iff.mpr hnf
-    simp only [OpCode.wp_sub, hnf', Bool.false_eq_true, ↓reduceIte] at hw
+    simp only [OpCode.wp_sub] at hw
     exact canonSubCore_wp hG b t hnf' ha hb hw
 
 theorem OpRel.canonLet_wp {G : Ctx (CanonVal Val) Val} (hG : CanonGood G) (b : Nat)
@@ -325,8 +322,7 @@ theorem OpRel.canonLet_wp {G : Ctx (CanonVal Val) Val} (hG : CanonGood G) (b : N
     split
     · rename_i hcond
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
-      simp only [OpCode.wp_cmp, hcond.1, Bool.false_eq_true, ↓reduceIte, cast_eq,
-        ha.cnout_val hG, hb.cnout_val hG, liftCmp_swap] at hw ⊢
+      simp only [OpCode.wp_cmp, cast_eq, ha.cnout_val hG, hb.cnout_val hG, liftCmp_swap] at hw ⊢
       exact ⟨hw, hG.freshCanonVals _ b⟩
     · rw [ha.cnout_val hG, hb.cnout_val hG]
       exact OpCode.wp_mono _ _ (fun ys hys => ⟨hys, hG.freshCanonVals ys b⟩) hw

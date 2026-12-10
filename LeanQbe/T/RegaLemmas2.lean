@@ -1704,8 +1704,7 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
       | imm c =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | imm =>
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         rw [extractLea64_add_vi, BitVec.setWidth_eq] at hext
         obtain ⟨vi, hi, vb, hvb, hr⟩ := extractLea64_some_addImm hdefs hmx rfl hext
         exact ⟨_, vi, hwp, hi, vb, hvb, hr⟩
@@ -1713,8 +1712,7 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | var hmy =>
         rename_i vx vy
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         rw [extractLea64_add_vv] at hext
         have haux := fun df hdf h => extractLea64_varVar_aux (df := df) hdefs hmx hmy
           (base? := base?) (idx := idx) (sc := sc) (disp := disp)
@@ -1792,8 +1790,7 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
       | var x =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | imm => cases h2 with | var hmx =>
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         rw [show extractLea64 defs (.add (.bits 64)) (.imm c, .var x, ()) =
           extractLea64 defs (.add (.bits 64)) (.var x, .imm c, ()) from rfl,
           extractLea64_add_vi, BitVec.setWidth_eq] at hext
@@ -1810,8 +1807,7 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
       | imm c =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | imm =>
-        simp only [OpCode.wp_sub, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_sub, vals, Arg.val, lift2] at hwp
         rw [extractLea64_sub_vi, BitVec.setWidth_eq] at hext
         simp only [BitVec.sub_eq_add_neg] at hext
         obtain ⟨vi, hi, vb, hvb, hr⟩ :=
@@ -1828,8 +1824,7 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | imm =>
         rename_i vx
-        simp only [OpCode.wp_shl, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_shl, vals, Arg.val, lift2] at hwp
         rw [extractLea64_shl_vi] at hext
         cases hdx : defs.find? x with
         | none =>
@@ -2135,8 +2130,7 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
       | imm c =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | imm =>
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         obtain ⟨vi, hi, vb, hvb, hr⟩ := addImmAux x _ c false hmx (by
           simpa only [Bool.false_eq_true, ↓reduceIte] using hext)
         exact ⟨_, vi, hwp, hi, vb, hvb, hr⟩
@@ -2144,8 +2138,7 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | var hmy =>
         rename_i vx vy
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         rw [extractLea32_add_vv] at hext
         cases hsx : asScale32 defs x with
         | some p =>
@@ -2185,8 +2178,7 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
       | var x =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | imm => cases h2 with | var hmx =>
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         obtain ⟨vi, hi, vb, hvb, hr⟩ := addImmAux x _ c false hmx (by
           simpa only [Bool.false_eq_true, ↓reduceIte] using
             show extractLea32 defs (.add (.bits 32)) (.var x, .imm c, ()) = _ from hext)
@@ -2201,8 +2193,7 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
       | imm c =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | imm =>
-        simp only [OpCode.wp_sub, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_sub, vals, Arg.val, lift2] at hwp
         obtain ⟨vi, hi, vb, hvb, hr⟩ := addImmAux x _ c true hmx (by
           simp only [↓reduceIte]; exact hext)
         exact ⟨_, vi, hwp, hi, vb, hvb, hr⟩
@@ -2217,8 +2208,7 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | imm =>
         rename_i vx
-        simp only [OpCode.wp_shl, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_shl, vals, Arg.val, lift2] at hwp
         rw [extractLea32_shl_vi] at hext
         by_cases hk : k.toNat < 32
         · have hnk : Nat.blt k.toNat 32 = true := Nat.blt_eq.mpr hk
@@ -2373,8 +2363,7 @@ theorem extractLeaZext64_ok {G : VCtx} {defs : Trie DefFact}
     cases b with | var _ => cases hext | imm k =>
     rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩; cases h1 with | var hmx => cases h2 with | imm =>
     rename_i vx
-    simp only [OpCode.wp_shl, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-      ite_false] at hwp
+    simp only [OpCode.wp_shl, vals, Arg.val, lift2] at hwp
     rw [show extractLeaZext64 defs (.shl (.bits 64)) (.var x, .imm k, ()) =
       if !Nat.blt k.toNat 64 then none else match zextScalePart? defs x with
         | some (idx, sh, d) => if Nat.blt 0 (sh + k.toNat) && Nat.blt (sh + k.toNat) 64 then
@@ -2405,8 +2394,7 @@ theorem extractLeaZext64_ok {G : VCtx} {defs : Trie DefFact}
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | var hmy =>
         rename_i vx vy
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         rw [show extractLeaZext64 defs (.add (.bits 64)) (.var x, .var y, ()) =
           ((match zextScalePart? defs x with
             | some (idx, sh, d1) => let (rb, d2) := baseDispPart defs y
@@ -2441,8 +2429,7 @@ theorem extractLeaZext64_ok {G : VCtx} {defs : Trie DefFact}
               simp [hvx, hvy, Int64.toBitVec_ofBitVec]; ac_rfl⟩
       | imm c =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩; cases h1 with | var hmx => cases h2 with | imm =>
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         rw [show extractLeaZext64 defs (.add (.bits 64)) (.var x, .imm c, ()) =
           extractLeaZextImm defs x (c.setWidth 64) from rfl, BitVec.setWidth_eq] at hext
         obtain ⟨vi, hmi, vb, hvb, hr⟩ := extractLeaZextImm_ok hdefs hmx hext
@@ -2451,8 +2438,7 @@ theorem extractLeaZext64_ok {G : VCtx} {defs : Trie DefFact}
       | imm _ => cases hext
       | var x =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩; cases h1 with | imm => cases h2 with | var hmx =>
-        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_add, vals, Arg.val, lift2] at hwp
         rw [show extractLeaZext64 defs (.add (.bits 64)) (.imm c, .var x, ()) =
           extractLeaZextImm defs x (c.setWidth 64) from rfl, BitVec.setWidth_eq] at hext
         obtain ⟨vi, hmi, vb, hvb, hr⟩ := extractLeaZextImm_ok hdefs hmx hext
@@ -2464,8 +2450,7 @@ theorem extractLeaZext64_ok {G : VCtx} {defs : Trie DefFact}
       | var _ => cases hext
       | imm c =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩; cases h1 with | var hmx => cases h2 with | imm =>
-        simp only [OpCode.wp_sub, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
-          ite_false] at hwp
+        simp only [OpCode.wp_sub, vals, Arg.val, lift2] at hwp
         rw [show extractLeaZext64 defs (.sub (.bits 64)) (.var x, .imm c, ()) =
           extractLeaZextImm defs x (-(c.setWidth 64)) from rfl, BitVec.setWidth_eq] at hext
         obtain ⟨vi, hmi, vb, hvb, hr⟩ := extractLeaZextImm_ok hdefs hmx hext

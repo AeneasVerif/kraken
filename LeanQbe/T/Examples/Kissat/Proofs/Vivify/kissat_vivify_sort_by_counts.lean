@@ -93,12 +93,12 @@ private theorem sb_load_key {Γ : Env} {Q : Post []} {X : XPost}
        .let_ { sig := [i64, i64], code := .shl i64, args := (.var p1.1, .var p2.1, ()) } fun p3 =>
        .let_ { sig := [i32], code := .zext 32 64, args := (.var lit, ()) } fun p4 =>
        .let_ { sig := [i64, i64], code := .or i64, args := (.var p3.1, .var p4.1, ()) } k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   refine bv_load_u32 hm (by rw [bv32_zext64_toNat]; exact hi) ?_
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
+  rw [wp_let_sext_eq]
   rw [wp_let_shl_eq]; dsimp only [Arg.val]
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   rw [wp_let_or_eq]; dsimp only [Arg.val]
   exact hk _
 

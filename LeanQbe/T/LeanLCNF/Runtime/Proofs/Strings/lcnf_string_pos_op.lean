@@ -49,10 +49,21 @@ local macro "r2b_sext" : tactic => `(tactic| (
 local macro "r2b_lets" : tactic => `(tactic| (
   try dsimp only [Blocks.get_here, Blocks.get_there, vals]
   repeat (first
+    | (rw [wp_let_add_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_sub_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_mul_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_and_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_or_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_shl_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_lshr_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_zext_eq]; dsimp only [Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_sext_eq]; dsimp only [Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_trunc_eq]; dsimp only [Arg.val_var, Arg.val_imm])
+    | (rw [wp_let_cmp_eq]; try rw [cast_eq]
+       dsimp only [liftCmp, CmpOp.evalBits, CmpOp.evalBool, Arg.val_var, Arg.val_imm])
     | (rw [wp_let]
-       dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, i32, i8, Ty.bool, vals,
+       dsimp only [Op.wp, OpCode.wp, List.any, i64, i32, i8, Ty.bool, vals,
          Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
-       try rw [ite_eq_right (by decide)]
        try refine ⟨by decide, ?_⟩
        try dsimp only)
     | refine ⟨by decide, ?_⟩)))

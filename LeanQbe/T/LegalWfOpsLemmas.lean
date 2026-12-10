@@ -457,26 +457,24 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     rcases hargs with _ | ⟨ha, _⟩
     exact hk (fun _ p => p) _ _ (TRel.singleL target (legalArg_rel target hc ha))
   | add t | sub t | mul t =>
-    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]; split
-    · exact .hlt
-    · refine legalBinTree_wf target _ _ (fun _ _ => false) (fun _ _ => false)
-        (fun _ {_ _ _} _ => rfl) ?_ ?_ ?_ t (legalArg_rel target hc ha)
-        (legalArg_rel target hc hb) (show OptRhsRel target LG t none none from trivial)
-        fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
-      · intro _ _ _ _ _ _ _ _ h1 h2 c; exact Wf.let2M _ h1 h2 c
-      · intro n _ _ _ _ _ _ _ _ h1 h2 c; exact legalBitsArith_wf target n _ h1 h2 c
-      · intro _ _ _ _ _ _ _ _ _ _ _ _; exact .hlt
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
+    refine legalBinTree_wf target _ _ (fun _ _ => false) (fun _ _ => false)
+      (fun _ {_ _ _} _ => rfl) ?_ ?_ ?_ t (legalArg_rel target hc ha)
+      (legalArg_rel target hc hb) (show OptRhsRel target LG t none none from trivial)
+      fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+    · intro _ _ _ _ _ _ _ _ h1 h2 c; exact Wf.let2M _ h1 h2 c
+    · intro n _ _ _ _ _ _ _ _ h1 h2 c; exact legalBitsArith_wf target n _ h1 h2 c
+    · intro f _ _ _ _ _ _ _ _ h1 h2 c; exact legalFloatBits2_wf _ f h1 h2 c
   | neg t =>
-    rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]; split
-    · exact .hlt
-    · refine legalUnaryTree_wf target .neg (fun u => target.vecIntOpSupported (.neg u) u false)
-        (fun {_ _ _ _ _ _} h1 c => c (fun _ p => p) _ _ h1) ?_
-        (fun _ {_ _ _ _ _ _} _ _ => .hlt) t (legalArg_rel target hc ha)
-        fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
-      intro n _ _ _ _ _ _ hx hc'; split
-      · exact hc' (fun _ p => p) _ _ (.imm _)
-      · exact Wf.let1M _ hx fun h2 _ _ hr =>
-          emitMaskToN_wf n (target.widenWidth n) hr fun h3 => hc' (sub_trans h2 h3)
+    rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]
+    refine legalUnaryTree_wf target .neg (fun u => target.vecIntOpSupported (.neg u) u false)
+      (fun {_ _ _ _ _ _} h1 c => c (fun _ p => p) _ _ h1) ?_
+      (fun f {_ _ _ _ _ _} h1 c => legalFloatBits1_wf _ f h1 c) t (legalArg_rel target hc ha)
+      fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+    intro n _ _ _ _ _ _ hx hc'; split
+    · exact hc' (fun _ p => p) _ _ (.imm _)
+    · exact Wf.let1M _ hx fun h2 _ _ hr =>
+        emitMaskToN_wf n (target.widenWidth n) hr fun h3 => hc' (sub_trans h2 h3)
   | and t | or t | xor t =>
     rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
     refine legalBinTree_wf target _ _ (fun _ _ => false) (fun _ _ => false)
@@ -499,21 +497,19 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
             emitMaskToN_wf n (target.widenWidth n) hr fun h3 => hc' (sub_trans h2 h3)
     · intro f _ _ _ _ _ _ hx hc'; dsimp only; split
       · exact Wf.let1M _ hx hc'
-      · exact Wf.let1M _ hx fun h2 _ _ hbx =>
-          Wf.let1M _ hbx fun h3 _ _ hbr =>
-            Wf.let1M _ hbr fun h4 => hc' (sub_trans h2 (sub_trans h3 h4))
+      · exact Wf.let1M _ hx fun h2 _ _ hbx => Wf.let1M _ hbx fun h3 _ _ hbr =>
+          Wf.let1M _ hbr fun h4 => hc' (sub_trans h2 (sub_trans h3 h4))
   | ternlog t imm => exact legalTernlog_step target hc t imm hargs hk
   | shl t | lshr t | ashr t | rotl t | rotr t =>
     rcases args₁ with ⟨_, b₁, ⟨⟩⟩; rcases args₂ with ⟨_, b₂, ⟨⟩⟩
-    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]; split
-    · exact .hlt
-    · refine legalBinTree_wf target _ _ _ _ (fun u {_ _ _} hr => by cases hr <;> rfl) ?_ ?_ ?_ t
-        (legalArg_rel target hc ha) (legalArg_rel target hc hb)
-        (show OptRhsRel target LG t (some b₁) (some b₂) from hb)
-        fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
-      · intro _ _ _ _ _ _ _ _ h1 _ c; exact c (fun _ p => p) _ _ h1
-      · intro n _ _ _ _ _ _ _ _ h1 h2 c; exact legalBitsArith_wf target n _ h1 h2 c
-      · intro _ _ _ _ _ _ _ _ _ _ _ _; exact .hlt
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
+    refine legalBinTree_wf target _ _ _ _ (fun u {_ _ _} hr => by cases hr <;> rfl) ?_ ?_ ?_ t
+      (legalArg_rel target hc ha) (legalArg_rel target hc hb)
+      (show OptRhsRel target LG t (some b₁) (some b₂) from hb)
+      fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+    · intro _ _ _ _ _ _ _ _ h1 _ c; exact c (fun _ p => p) _ _ h1
+    · intro n _ _ _ _ _ _ _ _ h1 h2 c; exact legalBitsArith_wf target n _ h1 h2 c
+    · intro f _ _ _ _ _ _ _ _ h1 h2 c; exact legalFloatBits2_wf _ f h1 h2 c
   | fshl n | fshr n =>
     rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc', _⟩⟩⟩; dsimp only [legalOp]
@@ -553,15 +549,13 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
-    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
-    dsimp only; split
+    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2; dsimp only; split
     · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
     · exact let1BitsRet_wf target n ha' hk
   | cmp o t m h =>
-    subst h; rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]; split
-    · exact .hlt
-    · exact legalCmpTree_wf target o t (legalArg_rel target hc ha) (legalArg_rel target hc hb)
-        fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+    subst h; rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
+    exact legalCmpTree_wf target o t (legalArg_rel target hc ha) (legalArg_rel target hc hb)
+      fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
   | select t =>
     rcases args₁ with ⟨c₁, _, _, ⟨⟩⟩; rcases args₂ with ⟨c₂, _, _, ⟨⟩⟩
     rcases hargs with _ | ⟨hc', _ | ⟨ha, _ | ⟨hb, _⟩⟩⟩; dsimp only [legalOp]
@@ -580,8 +574,15 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
     have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
     dsimp only; split
-    · exact .hlt
-    · split
+    · dsimp only [legalTruncBits]; split
+      · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
+      · split
+        · next heq => exact emitMaskRet_wf target n (castArgBits_rel heq.symm ha') hk
+        · split
+          · exact Wf.let1M _ ha' fun h1 _ _ hr =>
+              emitMaskRet_wf target n hr fun h2 => hk (sub_trans h1 h2)
+          · exact .hlt
+    · dsimp only [legalZextBits]; split
       · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
       · split
         · next h => exact hk (fun _ p => p) _ _ (trelSingleBits target n (castArgBits_rel h ha'))
@@ -594,7 +595,14 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
     have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
     dsimp only; split
-    · exact .hlt
+    · dsimp only [legalTruncBits]; split
+      · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
+      · split
+        · next heq => exact emitMaskRet_wf target n (castArgBits_rel heq.symm ha') hk
+        · split
+          · exact Wf.let1M _ ha' fun h1 _ _ hr =>
+              emitMaskRet_wf target n hr fun h2 => hk (sub_trans h1 h2)
+          · exact .hlt
     · split
       · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
       · refine emitSextToW_wf m (target.widenWidth m) ha' fun h1 _ _ hsx => ?_
@@ -611,8 +619,14 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
     have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
     dsimp only; split
-    · exact .hlt
-    · split
+    · dsimp only [legalZextBits]; split
+      · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
+      · split
+        · next h => exact hk (fun _ p => p) _ _ (trelSingleBits target n (castArgBits_rel h ha'))
+        · split
+          · exact let1BitsRet_wf target n ha' hk
+          · exact .hlt
+    · dsimp only [legalTruncBits]; split
       · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
       · split
         · next heq => exact emitMaskRet_wf target n (castArgBits_rel heq.symm ha') hk
@@ -811,49 +825,47 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     · exact sha256msg2_scalar_wf target hla hlb fun hG' _ _ hy =>
         hk hG' _ _ (TRel.singleL target hy)
   | fadd t | fsub t | fmul t | fdiv t =>
-    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]; split
-    · exact .hlt
-    · exact legalBinTree_wf target _ _ (fun _ _ => false) (fun _ _ => false)
-        (fun _ {_ _ _} _ => rfl) (fun {_ _ _ _ _ _ _ _} _ _ _ => .hlt)
-        (fun _ {_ _ _ _ _ _ _ _} _ _ _ => .hlt)
-        (fun f {_ _ _ _ _ _ _ _} h1 h2 c => Wf.let2M _ h1 h2 c) t (legalArg_rel target hc ha)
-        (legalArg_rel target hc hb) (show OptRhsRel target LG t none none from trivial)
-        fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
+    exact legalBinTree_wf target _ _ (fun _ _ => false) (fun _ _ => false)
+      (fun _ {_ _ _} _ => rfl) (fun {_ _ _ _ _ _ _ _} h1 _ c => c (fun _ p => p) _ _ h1)
+      (fun _ {_ _ _ _ _ _ _ _} h1 _ c => c (fun _ p => p) _ _ h1)
+      (fun f {_ _ _ _ _ _ _ _} h1 h2 c => Wf.let2M _ h1 h2 c) t (legalArg_rel target hc ha)
+      (legalArg_rel target hc hb) (show OptRhsRel target LG t none none from trivial)
+      fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
   | ffma t =>
-    rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc', _⟩⟩⟩; dsimp only [legalOp]; split
-    · exact .hlt
-    · exact legalTernaryTree_wf target .ffma (fun u => target.vecFloatOpSupported (.ffma u) u)
-        (fun {_ _ _ _ _ _ _ _ _ _} _ _ _ _ => .hlt) (fun _ {_ _ _ _ _ _ _ _ _ _} _ _ _ _ => .hlt)
-        (fun f {_ _ _ _ _ _ _ _ _ _} h1 h2 h3 c => Wf.let3M _ h1 h2 h3 c)
-        t (legalArg_rel target hc ha) (legalArg_rel target hc hb) (legalArg_rel target hc hc')
-        fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc', _⟩⟩⟩; dsimp only [legalOp]
+    exact legalTernaryTree_wf target .ffma (fun u => target.vecFloatOpSupported (.ffma u) u)
+      (fun {_ _ _ _ _ _ _ _ _ _} h1 _ _ c => c (fun _ p => p) _ _ h1)
+      (fun _ {_ _ _ _ _ _ _ _ _ _} h1 _ _ c => c (fun _ p => p) _ _ h1)
+      (fun f {_ _ _ _ _ _ _ _ _ _} h1 h2 h3 c => Wf.let3M _ h1 h2 h3 c)
+      t (legalArg_rel target hc ha) (legalArg_rel target hc hb) (legalArg_rel target hc hc')
+      fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
   | fsqrt t | fneg t | fabs t =>
-    rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]; split
-    · exact .hlt
-    · exact legalUnaryTree_wf target _ _ (fun {_ _ _ _ _ _} _ _ => .hlt)
-        (fun _ {_ _ _ _ _ _} _ _ => .hlt) (fun f {_ _ _ _ _ _} h1 c => Wf.let1M _ h1 c)
-        t (legalArg_rel target hc ha) fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+    rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]
+    exact legalUnaryTree_wf target _ _ (fun {_ _ _ _ _ _} h1 c => c (fun _ p => p) _ _ h1)
+      (fun _ {_ _ _ _ _ _} h1 c => c (fun _ p => p) _ _ h1)
+      (fun f {_ _ _ _ _ _} h1 c => Wf.let1M _ h1 c)
+      t (legalArg_rel target hc ha) fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
   | fcmp o t m h =>
-    subst h; rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]; split
-    · exact .hlt
-    · exact legalFCmpTree_wf target o t (legalArg_rel target hc ha) (legalArg_rel target hc hb)
-        fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+    subst h; rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
+    exact legalFCmpTree_wf target o t (legalArg_rel target hc ha) (legalArg_rel target hc hb)
+      fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
   | fptoui f n =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
-    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
-    dsimp only; split
-    · exact Wf.let1M _ ha' fun h1 _ _ _ =>
-        hk h1 _ _ (TRel.singleL target (TRel.single (ArgRel.imm _)))
-    · exact let1BitsRet_wf target n ha' hk
+    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2; dsimp only; split
+    · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
+    · split
+      · exact let1BitsRet_wf target n ha' hk
+      · exact Wf.let1M _ ha' fun h1 _ _ hr =>
+          emitMaskRet_wf target n hr fun h2 => hk (sub_trans h1 h2)
   | fptosi f n =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
-    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
-    dsimp only; split
-    · exact .hlt
+    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2; dsimp only; split
+    · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
     · split
       · exact let1BitsRet_wf target n ha' hk
       · exact Wf.let1M _ ha' fun h1 _ _ hr =>
@@ -862,8 +874,7 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
-    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
-    dsimp only; split
+    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2; dsimp only; split
     · exact let1FloatRet_wf target f (ArgRel.imm _) hk
     · first
       | exact let1FloatRet_wf target f ha' hk

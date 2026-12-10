@@ -1747,8 +1747,6 @@ private theorem cmpSink_wp_aux {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
           dsimp only [cmpSink]
           split
           · dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits] at hw
-            have hf : (Ty.bits n).hasFloat = false := rfl
-            simp only [hf, Bool.false_eq_true, ↓reduceIte] at hw
             let v : Bool := co.evalBits a₂.val b₂.val
             let env' : Nat → Bool := fun i => if i = next then v else env i
             have henv : ∀ i, i < next → env' i = env i := fun i hi => by

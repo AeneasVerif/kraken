@@ -72,21 +72,21 @@ private theorem liftOp_or_wp {a b : Arg Val .bool} {K : Tup Val [.bool] → Prop
 
 public theorem liftOp_or64_args_wp {a b : Arg Val i64} {K : Tup Val [i64] → Prop}
     (hK : K ((a.val ||| b.val), ())) : OpCode.wp (OpCode.or i64) (vals (a, b, ())) K := by
-  rw [OpCode.wp_or]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]
+  rw [OpCode.wp_or]; dsimp only [lift2, vals, Arg.val, i64]
   cases a <;> cases b <;> exact hK
 
 public theorem liftOp_shl64_args_wp {a : Arg Val i64} {s : BitVec 64} {K : Tup Val [i64] → Prop}
     (hK : K (a.val <<< (s.toNat % 64), ())) :
     OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K := by
-  rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
+  rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64]; cases a <;> exact hK
 
 public theorem liftOp_zext32_wp {a : Arg Val i32} {K : Tup Val [i64] → Prop}
     (hK : K (a.val.setWidth 64, ())) : OpCode.wp (OpCode.zext 32 64) (vals (a, ())) K := by
-  rw [OpCode.wp_zext]; dsimp only [vals, Arg.val]; exact ⟨by decide, hK⟩
+  rw [OpCode.wp_zext]; dsimp only [vals, Arg.val]; exact hK
 
 public theorem liftOp_trunc64_32_wp {a : Arg Val i64} {K : Tup Val [i32] → Prop}
     (hK : K (a.val.setWidth 32, ())) : OpCode.wp (OpCode.trunc 64 32) (vals (a, ())) K := by
-  rw [OpCode.wp_trunc]; dsimp only [vals, Arg.val]; exact ⟨by decide, hK⟩
+  rw [OpCode.wp_trunc]; dsimp only [vals, Arg.val]; exact hK
 
 public theorem liftOp_copy_wp {w : Nat} (hw : w = 32 ∨ w = 64) {a : Arg Val (.bits w)}
     {K : Tup Val [.bits w] → Prop} (hK : K (a.val, ())) :

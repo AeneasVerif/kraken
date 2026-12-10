@@ -917,8 +917,7 @@ private theorem pcCmpBitsSym_wp {ρ : PEnv} {next w : Nat} {G : Ctx (PVal Val) V
         rw [← hoEval, queryCmpBits_sound hF hq hsaEv hsbEv] at hw
         exact ⟨(res, ()), hw, hG.cons ⟨rfl, PInfoOk.emptyBool _⟩⟩
       | none =>
-        dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp, Ty.hasFloat]
-        simp only [Bool.false_eq_true, ↓reduceIte]
+        dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp]
         rw [← hoEval] at hw
         rw [hga.1, hgb.1]
         refine ⟨hw, ?_⟩
@@ -934,8 +933,7 @@ private theorem pcCmpBitsSym_wp {ρ : PEnv} {next w : Nat} {G : Ctx (PVal Val) V
         exact (hG.updTup (ts := [.bool]) (CmpOp.evalBits o' va' vb', ())).cons
           (wrapBool_good (CmpOp.evalBits o' va' vb') htf hff)
   all_goals
-    dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp, Ty.hasFloat]
-    simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp]
     rw [hga0.1, hgb0.1]
     exact ⟨hw, hG.freshPVals _⟩
 
@@ -1231,50 +1229,47 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
     have hga := argRel_pGood hG ha
     dsimp only [OpCode.wp, vals] at hw
     dsimp only [pcStepAux]
-    simp only [hw.1, ↓reduceDIte]
-    cases hpk : pFKey a with
-    | none =>
-      dsimp only [Op.wp, op1, OpCode.wp, vals]
-      rw [hga.1]
-      exact ⟨hw.1, hw.2, hG.freshPVals _⟩
-    | some sk =>
-      dsimp only [Op.wp, op1, OpCode.wp, vals]
-      rw [hga.1]
-      refine ⟨hw.1, hw.2, ?_⟩
-      obtain ⟨hsc, heval⟩ := hga.pFKey_eval hpk
-      have hup : ∀ k, k < next → PEnv.upd (t := .bits n) ρ next (a₂.val.setWidth n) k = ρ k :=
-        fun k hk => PEnv.upd_ne (t := .bits n) (b := next) (k := k) ρ _ (by omega)
-      refine (hG.updTup (ts := [.bits n]) (a₂.val.setWidth n, ())).cons
-        ⟨rfl, fun k hk => ?_, trivial, fun e he => ?_⟩
-      · cases hk; exact ⟨Nat.lt_succ_self _, PEnv.upd_eq (t := .bits n) ρ next _⟩
-      · cases he
-        exact ⟨a₂.val, rfl, FKey.InScope.mono (Nat.le_succ _) hsc,
-          (FKey.eval_mono hup hsc).trans heval, rfl⟩
+    by_cases hmn : m ≤ n
+    · simp only [hmn, ↓reduceDIte]
+      cases hpk : pFKey a with
+      | none =>
+        dsimp only [Op.wp, op1, OpCode.wp, vals]; rw [hga.1]; exact ⟨hw, hG.freshPVals _⟩
+      | some sk =>
+        dsimp only [Op.wp, op1, OpCode.wp, vals]; rw [hga.1]; refine ⟨hw, ?_⟩
+        obtain ⟨hsc, heval⟩ := hga.pFKey_eval hpk
+        have hup : ∀ k, k < next → PEnv.upd (t := .bits n) ρ next (a₂.val.setWidth n) k = ρ k :=
+          fun k hk => PEnv.upd_ne (t := .bits n) (b := next) (k := k) ρ _ (by omega)
+        refine (hG.updTup (ts := [.bits n]) (a₂.val.setWidth n, ())).cons
+          ⟨rfl, fun k hk => ?_, trivial, fun e he => ?_⟩
+        · cases hk; exact ⟨Nat.lt_succ_self _, PEnv.upd_eq (t := .bits n) ρ next _⟩
+        · cases he
+          exact ⟨a₂.val, rfl, FKey.InScope.mono (Nat.le_succ _) hsc,
+            (FKey.eval_mono hup hsc).trans heval, rfl⟩
+    · simp only [hmn, ↓reduceDIte]
+      dsimp only [Op.wp, op1, OpCode.wp, vals]; rw [hga.1]; exact ⟨hw, hG.freshPVals _⟩
   | sext m n =>
     rcases args₁ with ⟨a, _⟩; rcases args₂ with ⟨a₂, _⟩
     rcases hargs with _ | ⟨ha, _⟩
     have hga := argRel_pGood hG ha
-    dsimp only [OpCode.wp, vals] at hw
-    dsimp only [pcStepAux]
-    simp only [hw.1, ↓reduceDIte]
-    cases hpk : pFKey a with
-    | none =>
-      dsimp only [Op.wp, op1, OpCode.wp, vals]
-      rw [hga.1]
-      exact ⟨hw.1, hw.2, hG.freshPVals _⟩
-    | some sk =>
-      dsimp only [Op.wp, op1, OpCode.wp, vals]
-      rw [hga.1]
-      refine ⟨hw.1, hw.2, ?_⟩
-      obtain ⟨hsc, heval⟩ := hga.pFKey_eval hpk
-      have hup : ∀ k, k < next → PEnv.upd (t := .bits n) ρ next (a₂.val.signExtend n) k = ρ k :=
-        fun k hk => PEnv.upd_ne (t := .bits n) (b := next) (k := k) ρ _ (by omega)
-      refine (hG.updTup (ts := [.bits n]) (a₂.val.signExtend n, ())).cons
-        ⟨rfl, fun k hk => ?_, trivial, fun e he => ?_⟩
-      · cases hk; exact ⟨Nat.lt_succ_self _, PEnv.upd_eq (t := .bits n) ρ next _⟩
-      · cases he
-        exact ⟨a₂.val, rfl, FKey.InScope.mono (Nat.le_succ _) hsc,
-          (FKey.eval_mono hup hsc).trans heval, rfl⟩
+    dsimp only [OpCode.wp, vals] at hw; dsimp only [pcStepAux]
+    by_cases hmn : m ≤ n
+    · simp only [hmn, ↓reduceDIte]
+      cases hpk : pFKey a with
+      | none =>
+        dsimp only [Op.wp, op1, OpCode.wp, vals]; rw [hga.1]; exact ⟨hw, hG.freshPVals _⟩
+      | some sk =>
+        dsimp only [Op.wp, op1, OpCode.wp, vals]; rw [hga.1]; refine ⟨hw, ?_⟩
+        obtain ⟨hsc, heval⟩ := hga.pFKey_eval hpk
+        have hup : ∀ k, k < next → PEnv.upd (t := .bits n) ρ next (a₂.val.signExtend n) k = ρ k :=
+          fun k hk => PEnv.upd_ne (t := .bits n) (b := next) (k := k) ρ _ (by omega)
+        refine (hG.updTup (ts := [.bits n]) (a₂.val.signExtend n, ())).cons
+          ⟨rfl, fun k hk => ?_, trivial, fun e he => ?_⟩
+        · cases hk; exact ⟨Nat.lt_succ_self _, PEnv.upd_eq (t := .bits n) ρ next _⟩
+        · cases he
+          exact ⟨a₂.val, rfl, FKey.InScope.mono (Nat.le_succ _) hsc,
+            (FKey.eval_mono hup hsc).trans heval, rfl⟩
+    · simp only [hmn, ↓reduceDIte]
+      dsimp only [Op.wp, op1, OpCode.wp, vals]; rw [hga.1]; exact ⟨hw, hG.freshPVals _⟩
   | cmp o t m h =>
     cases t with
     | bits w =>
@@ -1286,8 +1281,7 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       have hga0 := argRel_pGood hG ha
       have hgb0 := argRel_pGood hG hb
-      dsimp only [OpCode.wp, vals, liftCmp, Ty.hasFloat] at hw
-      simp only [Bool.false_eq_true, ↓reduceIte] at hw
+      dsimp only [OpCode.wp, vals, liftCmp] at hw
       cases hia0 : (pOut a).imm? <;> cases hib0 : (pOut b).imm?
       · rw [pcStepAux_cmpBits_n_ F next o hia0]
         have hpc := pcCmpBitsSym_wp hG hF o o hga0 hgb0 hga0 hgb0 rfl hw
@@ -1312,8 +1306,7 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       have hga := resolveBoolArg_good hF (argRel_pGood hG ha)
       have hgb := resolveBoolArg_good hF (argRel_pGood hG hb)
-      dsimp only [OpCode.wp, vals, liftCmp, Ty.hasFloat] at hw
-      simp only [Bool.false_eq_true, ↓reduceIte] at hw
+      dsimp only [OpCode.wp, vals, liftCmp] at hw
       have hn1 : ((none : Option Bool) == some true) = false := rfl
       have hn2 : ((none : Option Bool) == some false) = false := rfl
       dsimp only [pcStepAux]
@@ -1337,8 +1330,7 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
               rw [queryCmpBool_sound hF hq hkaEv hkbEv] at hw
               exact ⟨(res, ()), hw, hG.cons ⟨rfl, PInfoOk.emptyBool _⟩⟩
             | none =>
-              dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp, Ty.hasFloat]
-              simp only [Bool.false_eq_true, ↓reduceIte]
+              dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp]
               rw [hga.1, hgb.1]
               refine ⟨hw, ?_⟩
               have htf : CmpOp.evalBool o a₂.val b₂.val = true →
@@ -1352,8 +1344,7 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
               exact (hG.updTup (ts := [.bool]) (CmpOp.evalBool o a₂.val b₂.val, ())).cons
                 (wrapBool_good (CmpOp.evalBool o a₂.val b₂.val) htf hff)
         all_goals
-          dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp, Ty.hasFloat]
-          simp only [Bool.false_eq_true, ↓reduceIte]
+          dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp]
           rw [hga.1, hgb.1]
           exact ⟨hw, hG.freshPVals _⟩
       · rename_i cb
@@ -1394,8 +1385,7 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
                   rw [queryCmpBool_sound hF hq hkaEv hkbEv] at hw
                   exact ⟨(res, ()), hw, hG.cons ⟨rfl, PInfoOk.emptyBool _⟩⟩
                 | none =>
-                  dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp, Ty.hasFloat]
-                  simp only [Bool.false_eq_true, ↓reduceIte]
+                  dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp]
                   rw [hga.1, hgb.1]
                   refine ⟨hw, ?_⟩
                   have htf : CmpOp.evalBool o a₂.val b₂.val = true →
@@ -1455,8 +1445,7 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
                   exact (hG.updTup (ts := [.bool]) (CmpOp.evalBool o a₂.val b₂.val, ())).cons
                     (wrapBool_good (CmpOp.evalBool o a₂.val b₂.val) htf hff)
             all_goals
-              dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp, Ty.hasFloat]
-              simp only [Bool.false_eq_true, ↓reduceIte]
+              dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp]
               rw [hga.1, hgb.1]; exact ⟨hw, hG.freshPVals _⟩
       · rename_i ca
         have hca := hga.imm_eq hia
@@ -1496,8 +1485,7 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
                   rw [queryCmpBool_sound hF hq hkaEv hkbEv] at hw
                   exact ⟨(res, ()), hw, hG.cons ⟨rfl, PInfoOk.emptyBool _⟩⟩
                 | none =>
-                  dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp, Ty.hasFloat]
-                  simp only [Bool.false_eq_true, ↓reduceIte]
+                  dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp]
                   rw [hga.1, hgb.1]
                   refine ⟨hw, ?_⟩
                   have htf : CmpOp.evalBool o a₂.val b₂.val = true →
@@ -1557,8 +1545,7 @@ theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
                   exact (hG.updTup (ts := [.bool]) (CmpOp.evalBool o a₂.val b₂.val, ())).cons
                     (wrapBool_good (CmpOp.evalBool o a₂.val b₂.val) htf hff)
             all_goals
-              dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp, Ty.hasFloat]
-              simp only [Bool.false_eq_true, ↓reduceIte]
+              dsimp only [Op.wp, op2, OpCode.wp, vals, liftCmp]
               rw [hga.1, hgb.1]; exact ⟨hw, hG.freshPVals _⟩
       · rename_i ca cb
         have hca := hga.imm_eq hia

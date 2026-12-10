@@ -629,8 +629,7 @@ private theorem cg_occ_bkt_wp (Γ : Env)
           have hsh1_eq : (occ_bkt <<< BitVec.signExtend 64 1#32) = occ_bkt <<< 1#64 := by
             rw [cg_bv64_sext_one]
           dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, lift2, liftCmp, CmpOp.evalBits]
-          simp only [i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-            show (32 : Nat) ≤ 64 from by decide, true_and, hsext1]
+          simp only [i64, hsext1]
           have hsh_n : occ_bkt <<< ((1#64 : BitVec 64).toNat % 64) = occ_bkt <<< 1#64 := rfl
           rw [hsh_n]
           refine ⟨fun hc1 => ⟨fun hc2 => ⟨fun hc3 => ⟨fun hc4 => ?_,

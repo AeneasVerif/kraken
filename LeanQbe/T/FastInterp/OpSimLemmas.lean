@@ -157,8 +157,6 @@ private theorem opSim_add {t : Ty} (ht : t.wordSupported = true) (a b : Val t) (
     (h : (OpCode.add t).eval? (a, b, ()) = some ys) :
     evalWord (.add t) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -174,8 +172,6 @@ private theorem opSim_sub {t : Ty} (ht : t.wordSupported = true) (a b : Val t) (
     (h : (OpCode.sub t).eval? (a, b, ()) = some ys) :
     evalWord (.sub t) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -191,8 +187,6 @@ private theorem opSim_mul {t : Ty} (ht : t.wordSupported = true) (a b : Val t) (
     (h : (OpCode.mul t).eval? (a, b, ()) = some ys) :
     evalWord (.mul t) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -208,8 +202,6 @@ private theorem opSim_neg {t : Ty} (ht : t.wordSupported = true) (a : Val t) (ys
     (h : (OpCode.neg t).eval? (a, ()) = some ys) :
     evalWord (.neg t) (encWordTup (a, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -294,8 +286,6 @@ private theorem opSim_shl {t : Ty} (ht : t.wordSupported = true) (a b : Val t) (
     (h : (OpCode.shl t).eval? (a, b, ()) = some ys) :
     evalWord (.shl t) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -310,8 +300,6 @@ private theorem opSim_lshr {t : Ty} (ht : t.wordSupported = true) (a b : Val t) 
     (h : (OpCode.lshr t).eval? (a, b, ()) = some ys) :
     evalWord (.lshr t) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -326,8 +314,6 @@ private theorem opSim_ashr {t : Ty} (ht : t.wordSupported = true) (a b : Val t) 
     (h : (OpCode.ashr t).eval? (a, b, ()) = some ys) :
     evalWord (.ashr t) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -342,8 +328,6 @@ private theorem opSim_rotl {t : Ty} (ht : t.wordSupported = true) (a b : Val t) 
     (h : (OpCode.rotl t).eval? (a, b, ()) = some ys) :
     evalWord (.rotl t) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -358,8 +342,6 @@ private theorem opSim_rotr {t : Ty} (ht : t.wordSupported = true) (a b : Val t) 
     (h : (OpCode.rotr t).eval? (a, b, ()) = some ys) :
     evalWord (.rotr t) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -376,8 +358,7 @@ private theorem opSim_cmp (o : CmpOp) {t dst : Ty} (hdst : dst = t.mask)
     evalWord (.cmp o t dst hdst) (encWordTup (a, b, ())) = some (encWordTup ys) := by
   subst hdst
   dsimp only [OpCode.eval?] at h
-  rw [Ty.hasFloat_eq_false_of_wordSupported ht] at h
-  simp only [Bool.false_eq_true, ↓reduceIte, cast_eq] at h
+  simp only [cast_eq] at h
   injection h with h; subst h
   dsimp only [evalWord, encWordTup]
   simp only [ht, ↓reduceIte]
@@ -417,21 +398,16 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
   | bswap t =>
     rcases xs with ⟨a, ⟨⟩⟩
     dsimp only [OpCode.wordSupported] at hs
+    dsimp only [OpCode.eval?] at h
+    injection h with h; subst h
     cases t with
-    | bool => dsimp only [OpCode.eval?, Ty.bswapOk] at h; contradiction
+    | bool =>
+      dsimp only [evalWord, encWordTup, lift1]
+      rfl
     | bits n =>
       simp only [Ty.wordSupported, decide_eq_true_eq] at hs
-      by_cases h8 : n % 8 = 0
-      · have hok : (Ty.bits n).bswapOk = true := by simp [Ty.bswapOk, h8]
-        dsimp only [OpCode.eval?] at h
-        rw [hok] at h; simp only [↓reduceIte] at h
-        injection h with h; subst h
-        dsimp only [evalWord, encWordTup, Ty.wordWidth, lift1]
-        simp only [Ty.wordSupported, hs, decide_true, hok, Bool.and_self, ↓reduceIte,
-          bswapWord_bits hs h8]
-      · have hnok : (Ty.bits n).bswapOk = false := by simp [Ty.bswapOk, h8]
-        dsimp only [OpCode.eval?] at h
-        rw [hnok] at h; contradiction
+      dsimp only [evalWord, encWordTup, Ty.wordWidth, lift1]
+      simp only [Ty.wordSupported, hs, decide_true, ↓reduceIte, bswapWord_bits hs]
     | float _ | pair _ _ => simp [Ty.wordSupported] at hs
   | clz n =>
     rcases xs with ⟨a, ⟨⟩⟩
@@ -473,42 +449,49 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     dsimp only [OpCode.wordSupported] at hs
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
-    split at h
-    · rename_i hmn
-      injection h with h; subst h
-      dsimp only [evalWord, encWordTup]
-      simp only [hs.1, hs.2, hmn, decide_true, Bool.and_true, ↓reduceIte]
-      congr 2
-      apply UInt64.toNat.inj
+    injection h with h; subst h
+    dsimp only [evalWord, encWordTup]
+    simp only [hs.1, hs.2, decide_true, Bool.and_true, ↓reduceIte]
+    by_cases hmn : m ≤ n
+    · simp only [hmn, ↓reduceIte]
+      congr 2; apply UInt64.toNat.inj
       rw [enc_bits_toNat hs.1, enc_bits_toNat hs.2, BitVec.toNat_setWidth,
         Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a.isLt (Nat.pow_le_pow_right (by decide) hmn))]
-    · contradiction
+    · simp only [hmn, ↓reduceIte]
+      congr 2; apply UInt64.toNat.inj
+      rw [and_mask64_toNat hs.2, enc_bits_toNat hs.1, enc_bits_toNat hs.2, BitVec.toNat_setWidth]
   | sext m n =>
     rcases xs with ⟨a, ⟨⟩⟩
     dsimp only [OpCode.wordSupported] at hs
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
-    split at h
-    · rename_i hmn
-      injection h with h; subst h
-      dsimp only [evalWord, encWordTup]
-      simp only [hs.1, hs.2, hmn, decide_true, Bool.and_true, ↓reduceIte,
-        sextWord_eq_enc hs.1 hs.2 hmn]
-    · contradiction
+    injection h with h; subst h
+    dsimp only [evalWord, encWordTup]
+    simp only [hs.1, hs.2, decide_true, Bool.and_true, ↓reduceIte]
+    by_cases hmn : m ≤ n
+    · simp only [hmn, ↓reduceIte, sextWord_eq_enc hs.1 hs.2 hmn]
+    · simp only [hmn, ↓reduceIte]
+      have hnm : n ≤ m := by omega
+      rw [BitVec.signExtend_eq_setWidth_of_le a hnm]
+      congr 2; apply UInt64.toNat.inj
+      rw [and_mask64_toNat hs.2, enc_bits_toNat hs.1, enc_bits_toNat hs.2, BitVec.toNat_setWidth]
   | trunc m n =>
     rcases xs with ⟨a, ⟨⟩⟩
     dsimp only [OpCode.wordSupported] at hs
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
-    split at h
-    · rename_i hnm
-      injection h with h; subst h
-      dsimp only [evalWord, encWordTup]
-      simp only [hs.1, hs.2, hnm, decide_true, Bool.and_true, ↓reduceIte]
-      congr 2
-      apply UInt64.toNat.inj
+    injection h with h; subst h
+    dsimp only [evalWord, encWordTup]
+    simp only [hs.1, hs.2, decide_true, Bool.and_true, ↓reduceIte]
+    by_cases hnm : n ≤ m
+    · simp only [hnm, ↓reduceIte]
+      congr 2; apply UInt64.toNat.inj
       rw [and_mask64_toNat hs.2, enc_bits_toNat hs.1, enc_bits_toNat hs.2, BitVec.toNat_setWidth]
-    · contradiction
+    · have hmn : m ≤ n := by omega
+      simp only [hnm, ↓reduceIte]
+      congr 2; apply UInt64.toNat.inj
+      rw [enc_bits_toNat hs.1, enc_bits_toNat hs.2, BitVec.toNat_setWidth,
+        Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a.isLt (Nat.pow_le_pow_right (by decide) hmn))]
   | ofBool n =>
     rcases xs with ⟨c, ⟨⟩⟩
     dsimp only [OpCode.wordSupported] at hs

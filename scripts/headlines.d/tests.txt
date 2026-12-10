@@ -25,14 +25,14 @@ LeanQbeTest.T.Smoke LeanQbe.T.Smoke.fcvt_nan_forall
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.fdiv_nan_forall
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.fsqrt_nan_forall
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.fsqrt_four_eq_two
-LeanQbeTest.T.Smoke LeanQbe.T.Smoke.fptosi_overflow_ub
+LeanQbeTest.T.Smoke LeanQbe.T.Smoke.fptosi_overflow_unspecified
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.srem_overflow_ub
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.sdiv0_overflow
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.sha256rnds2_fips
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.sha256msg2_concrete
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.opcode_decEq_test
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.opcode_decEq_cmp_fcmp_bitcast
-LeanQbeTest.T.Smoke LeanQbe.T.Smoke.ext_trunc_wrong_direction_ub
+LeanQbeTest.T.Smoke LeanQbe.T.Smoke.ext_trunc_reverse_direction_defined
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.load_bool_invalid_byte_ub
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.store_load_bool_roundtrip
 LeanQbeTest.T.Smoke LeanQbe.T.Smoke.fcmp_ne_nan_unordered_true

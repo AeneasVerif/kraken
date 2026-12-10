@@ -130,7 +130,6 @@ public theorem lcnf_string_mk_wp (Γ : Env)
                   LeanQbe.T.lift2, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.vals]
                 try rw [show (4294967295#64 : BitVec 64) = 4294967295 from rfl]
                 rw [hsumEq]
-                simp only [Bool.false_eq_true, ↓reduceIte]
                 by_cases hov : 268435415 ≤ (utf8EncodeList (pfx ++ [hd])).length
                 · have hcmpT : (268435415#64 : BitVec 64) ≤
                       BitVec.ofNat 64 (utf8EncodeList (pfx ++ [hd])).length := by

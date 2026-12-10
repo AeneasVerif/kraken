@@ -499,9 +499,14 @@ public theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × Bi
     have hdS : XRegOrSp.reg d ∉ armScratch := hdsts (.reg d) (by simp [tupDstGprs])
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
     dsimp only [armOpIns] at hc
+    have hmn : m ≤ n := by
+      dsimp only [armZextOpIns] at hc; split at hc
+      · simp at hc
+      · rename_i hok; replace hok := not_not_eq_true hok
+        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
     exact armKeepFin1 rfl d _ rfl
-      (armWp_mono (armZextOp_scr_wp pa d hdS hc (trel1_inv hrel) hwp.1 hscr)
-        fun _ ⟨hg, habi, hm, hfr, hsc⟩ => ⟨hg, fun _ => habi, hm, hfr, hsc⟩) hwp.2
+      (armWp_mono (armZextOp_scr_wp pa d hdS hc (trel1_inv hrel) hmn hscr)
+        fun _ ⟨hg, habi, hm, hfr, hsc⟩ => ⟨hg, fun _ => habi, hm, hfr, hsc⟩) hwp
   case ofBool.refl n =>
     rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
@@ -517,35 +522,37 @@ public theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × Bi
     have hdS : XRegOrSp.reg d ∉ armScratch := hdsts (.reg d) (by simp [tupDstGprs])
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
     dsimp only [armOpIns] at hc
-    have hn : n ∈ [8, 16, 32, 64] := by
+    have ⟨hn, hmn⟩ : n ∈ [8, 16, 32, 64] ∧ m ≤ n := by
       dsimp only [armSextOpIns] at hc; split at hc
       · simp at hc
       · rename_i hok; replace hok := not_not_eq_true hok
-        simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hok; exact hok.1.2
-    exact armKeepFinBits rfl d _ rfl (armSextOp_scr_wp pa d hdS hc (trel1_inv hrel) hwp.1 hscr)
+        simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hok
+        exact ⟨hok.1.2, Nat.le_of_ble_eq_true hok.2⟩
+    exact armKeepFinBits rfl d _ rfl (armSextOp_scr_wp pa d hdS hc (trel1_inv hrel) hmn hscr)
       (fun hz => by rcases mem_armWidths hn with rfl | rfl | rfl | rfl <;> first | rfl | cases hz)
-      hwp.2
+      hwp
   case trunc.refl m n =>
     rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     have hdS : XRegOrSp.reg d ∉ armScratch := hdsts (.reg d) (by simp [tupDstGprs])
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
     dsimp only [armOpIns] at hc
-    have hn : n ∈ [8, 16, 32, 64] := by
+    have ⟨hn, hnm⟩ : n ∈ [8, 16, 32, 64] ∧ n ≤ m := by
       dsimp only [armTruncOpIns] at hc; split at hc
       · simp at hc
       · rename_i hok; replace hok := not_not_eq_true hok
-        simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hok; exact hok.1.2
+        simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hok
+        exact ⟨hok.1.2, Nat.le_of_ble_eq_true hok.2⟩
     have hn64 := mem_armWidths_le_64 hn
     exact armKeepFin1 rfl d _ rfl
-      (armWp_mono (armTruncOp_scr_wp pa d hdS hc (trel1_inv hrel) hwp.1 hscr)
+      (armWp_mono (armTruncOp_scr_wp pa d hdS hc (trel1_inv hrel) hnm hscr)
         fun _ ⟨hg, habi, hm, hfr, hsc⟩ =>
           ⟨hg, fun hz => ⟨hn64, habi (by
             dsimp only [armZeroExtOp] at hz
             simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true,
               Bool.and_eq_true, beq_iff_eq] at hz
             exact hz.elim Or.inl fun ⟨_, hnog⟩ => Or.inr hnog)⟩, hm, hfr, hsc⟩)
-      hwp.2
+      hwp
   case neg.refl t =>
     rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try cases t

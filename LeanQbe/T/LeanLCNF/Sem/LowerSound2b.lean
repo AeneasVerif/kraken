@@ -531,7 +531,6 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
       LArg.eval ρ' (.bits rw) r = some vr → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
       K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  have hnotF : (Ty.bits w).hasFloat = false := rfl
   rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | _⟩⟩
   · rcases isPhase1UintPrim_arity hprim with ha | ha <;> cases ha
   · rcases ws with _ | ⟨wa, _ | _⟩
@@ -585,7 +584,7 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
           unfold uintPrim at hrun
           refine op1_wp hrun (evalArgs_cons (haW.toBits? hwa) (evalArgs_nil ρ)) ?_
           intro ek hek harg
-          rw [OpCode.wp_neg, ite_eq_right (by simp [Ty.hasFloat])]
+          rw [OpCode.wp_neg]
           exact hk _ ek _ J (n + 1) n' w (-av) σ mem (Nat.le_succ n) hek harg
             (VEnvAgreeBelow.set (Nat.le_refl n) (.bits w) (-av))
             (JEnvAgreeBelow.refl n J)
@@ -639,21 +638,21 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
         hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self)
       rcases isPhase1UintPrim_2_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · refine uintPrim_bin_wp (f := (· + ·)) (fun _ _ _ => by simp [hnotF, lift2])
+      · refine uintPrim_bin_wp (f := (· + ·)) (fun _ _ _ => by simp [lift2])
           hrun haW hbW hinv hm ?_ hk
         cases hwa : wa.toBits? w with
         | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
         | some av => cases hwb : wb.toBits? w with
           | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
           | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
-      · refine uintPrim_bin_wp (f := (· - ·)) (fun _ _ _ => by simp [hnotF, lift2])
+      · refine uintPrim_bin_wp (f := (· - ·)) (fun _ _ _ => by simp [lift2])
           hrun haW hbW hinv hm ?_ hk
         cases hwa : wa.toBits? w with
         | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
         | some av => cases hwb : wb.toBits? w with
           | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
           | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
-      · refine uintPrim_bin_wp (f := (· * ·)) (fun _ _ _ => by simp [hnotF, lift2])
+      · refine uintPrim_bin_wp (f := (· * ·)) (fun _ _ _ => by simp [lift2])
           hrun haW hbW hinv hm ?_ hk
         cases hwa : wa.toBits? w with
         | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
@@ -683,7 +682,7 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
           | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
       · unfold uintPrim at hrun
         exact uintPrim_shift_wp hw (f := (· <<< ·)) (fun av sv P hmod => by
-          rw [OpCode.wp_shl, ite_eq_right (by simp [Ty.hasFloat])]; simp [lift2, hmod])
+          rw [OpCode.wp_shl]; simp [lift2, hmod])
           hrun haId haW hbW hinv hm (by
             cases hwa : wa.toBits? w with
             | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
@@ -693,7 +692,7 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
                 exact huintPrimWp_pure_elim (by unfold uintPure?; simp only [hwa, hwb]) hwp) hk
       · unfold uintPrim at hrun
         exact uintPrim_shift_wp hw (f := (· >>> ·)) (fun av sv P hmod => by
-          rw [OpCode.wp_lshr, ite_eq_right (by simp [Ty.hasFloat])]; simp [lift2, hmod])
+          rw [OpCode.wp_lshr]; simp [lift2, hmod])
           hrun haId haW hbW hinv hm (by
             cases hwa : wa.toBits? w with
             | none => simp [HUintPrimWp, uintPure?, hwa] at hwp

@@ -1035,10 +1035,10 @@ private theorem bswapBytes_eq_go {n : Nat} (hn : n ≤ 64) (a : BitVec n) :
       have h := bswapBytes_eq_go hn a (m' + 1) (r + 1) (by omega)
       rwa [show r + 1 + (m' + 1) = r + (m' + 1 + 1) by omega] at h
 
-theorem bswapWord_bits {n : Nat} (hn : n ≤ 64) (h8 : n % 8 = 0) (a : BitVec n) :
+theorem bswapWord_bits {n : Nat} (hn : n ≤ 64) (a : BitVec n) :
     bswapWord n (enc (.bits n) a) = enc (.bits n) (bswapBits a) := by
   dsimp only [bswapWord]
-  have hn8 : 8 * (n / 8) = n := by omega
+  have hn8 : 8 * (n / 8) ≤ n := by omega
   have h := bswapBytes_eq_go hn a (n / 8) 0 (by omega)
   have hz : UInt64.ofNat 0 = 0 := rfl
   simp only [Nat.mul_zero, hz, UInt64.shiftRight_zero] at h
@@ -1047,10 +1047,8 @@ theorem bswapWord_bits {n : Nat} (hn : n ≤ 64) (h8 : n % 8 = 0) (a : BitVec n)
   rw [hgo0, hz] at h
   rw [h]
   apply UInt64.toNat.inj
-  have hgo_lt : (bswapBits.go a (n / 8)).toNat < 2 ^ n := by
-    have hpow : 2 ^ (8 * (n / 8)) = 2 ^ n := congrArg (2 ^ ·) hn8
-    rw [← hpow]
-    exact (bswapBits.go a (n / 8)).isLt
+  have hgo_lt : (bswapBits.go a (n / 8)).toNat < 2 ^ n :=
+    Nat.lt_of_lt_of_le (bswapBits.go a (n / 8)).isLt (Nat.pow_le_pow_right (by decide) hn8)
   have hgo_lt64 : (bswapBits.go a (n / 8)).toNat < 2 ^ 64 :=
     Nat.lt_of_lt_of_le hgo_lt (Nat.pow_le_pow_right (by decide) hn)
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hgo_lt64, enc_bits_toNat hn]

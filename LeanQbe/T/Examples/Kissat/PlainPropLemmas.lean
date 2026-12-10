@@ -284,19 +284,19 @@ private theorem wp_let_sge_b {a b : Arg Val (.bits n)} {va vb : BitVec n} {k} (h
     wp Γ Q X (.let_ (Op.mk (.cmp .sge (.bits n)) (a, b, ())) k) m := by cases ha; cases hb; exact hk
 private theorem wp_let_zext32_64 {a : Arg Val i32} {va : BitVec 32} {k} (ha : a.val = va)
     (hk : wp Γ Q X (k (va.setWidth 64, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (a, ())) k) m := by cases ha; exact ⟨by decide, hk⟩
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (a, ())) k) m := by cases ha; exact hk
 private theorem wp_let_sext8_32 {a : Arg Val i8} {va : BitVec 8} {k} (ha : a.val = va)
     (hk : wp Γ Q X (k (va.signExtend 32, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sext 8 32) (a, ())) k) m := by cases ha; exact ⟨by decide, hk⟩
+    wp Γ Q X (.let_ (Op.mk (.sext 8 32) (a, ())) k) m := by cases ha; exact hk
 private theorem wp_let_trunc64_32 {a : Arg Val i64} {va : BitVec 64} {k} (ha : a.val = va)
     (hk : wp Γ Q X (k (va.setWidth 32, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (a, ())) k) m := by cases ha; exact ⟨by decide, hk⟩
+    wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (a, ())) k) m := by cases ha; exact hk
 private theorem wp_let_shl64_1 {a b : Arg Val i64} {va : BitVec 64} {k} (ha : a.val = va)
     (hb : b.val = 1#64) (hk : wp Γ Q X (k (va <<< (1 : Nat), ())) m) :
     wp Γ Q X (.let_ (Op.mk (.shl i64) (a, b, ())) k) m := by
   cases ha
-  simpa only [wp, Op.wp, OpCode.wp_shl, vals, lift2, hb, BitVec.reduceToNat, Nat.reduceMod,
-    Ty.hasFloat, Bool.false_eq_true, ite_false] using hk
+  simpa only [wp, Op.wp, OpCode.wp_shl, vals, lift2, hb, BitVec.reduceToNat,
+    Nat.reduceMod] using hk
 end FastLet
 
 local macro "pp_head_let" : tactic =>

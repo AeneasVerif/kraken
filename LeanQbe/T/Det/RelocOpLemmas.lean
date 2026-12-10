@@ -179,7 +179,7 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     dsimp only [checkOpCode] at hchk
     split at hchk
     · next hle =>
-      simp only [hle, ↓reduceIte, Option.some.injEq] at he₁ he₂
+      simp only [Option.some.injEq] at he₁ he₂
       subst he₁; subst he₂
       have htoNat : (a₁.setWidth n).toNat = a₁.toNat := by
         rw [BitVec.toNat_setWidth,
@@ -218,7 +218,7 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     dsimp only [checkOpCode] at hchk
     split at hchk
     · next hle =>
-      simp only [hle, ↓reduceIte, Option.some.injEq] at he₁ he₂
+      simp only [Option.some.injEq] at he₁ he₂
       subst he₁; subst he₂
       cases hai : argInfo nv env (.bits m) a with
       | none => rw [hai] at hchk; cases hchk
@@ -305,7 +305,7 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       dsimp only [evalOp, evalArgs] at he₁ he₂
       peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
       peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-      simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp, cast_eq,
+      simp only [OpCode.eval?, liftCmp, cast_eq,
         Option.some.injEq] at he₁ he₂
       subst he₁; subst he₂
       dsimp only [checkOpCode] at hchk
@@ -331,7 +331,7 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     dsimp only [checkOpCode] at hchk
     split at hchk
     · next hle =>
-      simp only [hle, ↓reduceIte, Option.some.injEq] at he₁ he₂
+      simp only [Option.some.injEq] at he₁ he₂
       subst he₁; subst he₂
       cases hai : argInfo nv env (.bits m) a with
       | none => rw [hai] at hchk; cases hchk

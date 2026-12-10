@@ -227,8 +227,8 @@ private theorem wasm_divU_wp (Γ : Env) (m : Mem 64) (Q : Post [i32, i64, i32]) 
     ⟨fun h => h (fun _ _ => True, ()) ⟨fun _ _ _ => trivial, trivial⟩, fun h _ _ => h⟩ ?_
   dsimp only [Op.wp, vals, Arg.val]
   rw [OpCode.wp_cmp]
-  dsimp only [Ty.hasFloat, liftCmp, CmpOp.evalBits]
-  simp only [Bool.false_eq_true, ↓reduceIte, cast_eq, OpCode.wp_udiv]
+  dsimp only [liftCmp, CmpOp.evalBits]
+  simp only [cast_eq, OpCode.wp_udiv]
   exact ⟨fun hb =>
       ⟨fun hz => by subst hz; exact hb.1 rfl, fun hne => (hb.2 (decide_eq_false hne)).2⟩,
     fun hQ => ⟨fun hz => hQ.1 (of_decide_eq_true hz),

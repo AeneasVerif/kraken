@@ -979,9 +979,8 @@ private theorem x64Gpr_op_z {h : x64Mach.Host} {k : Nat} (z32 : Bool)
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; have ha := trel1 hvs
     rcases dsts with ⟨pd, ⟨⟩⟩; cases t <;> try no_opIns hc
     (cases pd <;> try no_opIns hc); dsimp only [x64OpIns] at hc
-    rename_i n _; have hok := (@opBswap_spec _ (fun _ _ => True) n pa _ ci clob va s hc ha).1
+    rename_i n _
     dsimp only [OpCode.wp, lift1] at hwp
-    simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
     exact opPostZ_bits_fallsTo hwp
       (fun _ {_} _ => (@opBswap_spec _ _ n pa _ ci clob va s hc ha).2)
       (fun hz1 => by
@@ -1028,7 +1027,7 @@ private theorem x64Gpr_op_z {h : x64Mach.Host} {k : Nat} (z32 : Bool)
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; have ha := trel1 hvs
     rcases dsts with ⟨pd, ⟨⟩⟩; (cases pd <;> try no_opIns hc)
     dsimp only [x64OpIns] at hc; rename_i rd
-    exact opPostZ_bits_fallsTo hwp.2
+    exact opPostZ_bits_fallsTo hwp
       (fun _ {_} _ => by
         first | exact (opZext_spec m n hc ha).2 | exact (opSext_spec m n hc ha).2
               | exact (opTrunc_spec m n hc ha).2)
@@ -2239,7 +2238,7 @@ theorem x64Gpr_op_zext {h : x64Mach.Host} {k : Nat} {sig : List Ty} {t0 : Ty}
     case zext m n =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; have ha := trel1 hvs
       dsimp only [x64OpIns] at hc
-      exact wkAbi rfl (fun {_} _ => opZext_zext_spec m n hc ha) hwp.2
+      exact wkAbi rfl (fun {_} _ => opZext_zext_spec m n hc ha) hwp
     case ofBool n =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; have ha := trel1 hvs
       dsimp only [x64OpIns] at hc; split at hc <;> try contradiction

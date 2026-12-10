@@ -820,216 +820,6 @@ theorem opWp_fptosi_widened {n w : Nat} (hnw : n ≤ w) (z : Int) :
     BitVec.setWidth n (BitVec.ofInt w z) = BitVec.ofInt n z :=
   opWp_ofInt_setWidth hnw z
 
-/-! #### `legalOp_wp`: semantic preservation for all 64 `OpCode`s -/
-
-private theorem opWp_exists_isFloatNaN : ∀ (f : Fmt), ∃ (r : BitVec f.width), isFloatNaN f r = true
-  | .h => ⟨BitVec.allOnes 16, rfl⟩
-  | .s => ⟨BitVec.allOnes 32, rfl⟩
-  | .d => ⟨BitVec.allOnes 64, rfl⟩
-  | .q => ⟨BitVec.allOnes 128, rfl⟩
-
-private theorem opWp_floatResultWp_implies_nonempty {f : Fmt} {r : Float.Model.UnpackedFloat}
-    {p : BitVec f.width → Prop} (h : floatResultWp f r p) : ∃ x, p x := by
-  unfold floatResultWp at h
-  split at h
-  · obtain ⟨x, hx⟩ := opWp_exists_isFloatNaN f
-    exact ⟨x, h x hx⟩
-  · exact ⟨_, h⟩
-
-theorem opWp_lift1_noFloat_of_treeRel1
-    (f : {n : Nat} → BitVec n → BitVec n) (g : Bool → Bool) :
-    ∀ (t : Ty) (x : Val t) (p : Val t → Prop),
-      TreeRel1 (fun a q => q (g a)) (fun _ a q => q (f a)) (fun _ _ _ => False) t x p →
-      t.hasFloat = false ∧ p (lift1 f g t x)
-  | .bool, _, _, h => ⟨rfl, h⟩
-  | .bits _, _, _, h => ⟨rfl, h⟩
-  | .float _, _, _, h => False.elim h
-  | .pair a b, x, p, h => by
-    have hb : ∀ (r1 : Val a),
-        TreeRel1 (fun a q => q (g a)) (fun _ a q => q (f a)) (fun _ _ _ => False) b x.2
-          (fun r2 => p (r1, r2)) →
-        b.hasFloat = false ∧ p (r1, lift1 f g b x.2) :=
-      fun r1 hr1 => opWp_lift1_noFloat_of_treeRel1 f g b x.2 (fun r2 => p (r1, r2)) hr1
-    have h' : TreeRel1 (fun a q => q (g a)) (fun _ a q => q (f a)) (fun _ _ _ => False) a x.1
-        (fun r1 =>
-          TreeRel1 (fun a q => q (g a)) (fun _ a q => q (f a)) (fun _ _ _ => False) b x.2
-          (fun r2 => p (r1, r2))) := h
-    have ha := treeRel1_mono' h' hb (fun _ _ _ hpq h => hpq _ h) (fun _ _ _ _ hpq h => hpq _ h)
-      (fun _ _ _ _ _ h => False.elim h)
-    have ha' :=
-      opWp_lift1_noFloat_of_treeRel1 f g a x.1
-      (fun r1 => b.hasFloat = false ∧ p (r1, lift1 f g b x.2)) ha
-    exact ⟨by simp [Ty.hasFloat, ha'.1, ha'.2.1], ha'.2.2⟩
-
-private theorem opWp_lift2_noFloat_of_treeRel2
-    (f : {n : Nat} → BitVec n → BitVec n → BitVec n) (g : Bool → Bool → Bool) :
-    ∀ (t : Ty) (x y : Val t) (p : Val t → Prop),
-      TreeRel2 (fun a b q => q (g a b)) (fun _ a b q => q (f a b)) (fun _ _ _ _ => False) t x y p →
-      t.hasFloat = false ∧ p (lift2 f g t x y)
-  | .bool, _, _, _, h => ⟨rfl, h⟩
-  | .bits _, _, _, _, h => ⟨rfl, h⟩
-  | .float _, _, _, _, h => False.elim h
-  | .pair a b, x, y, p, h => by
-    have hb : ∀ (r1 : Val a),
-        TreeRel2 (fun a b q => q (g a b)) (fun _ a b q => q (f a b)) (fun _ _ _ _ => False)
-          b x.2 y.2 (fun r2 => p (r1, r2)) →
-        b.hasFloat = false ∧ p (r1, lift2 f g b x.2 y.2) :=
-      fun r1 hr1 => opWp_lift2_noFloat_of_treeRel2 f g b x.2 y.2 (fun r2 => p (r1, r2)) hr1
-    have h' : TreeRel2 (fun a b q => q (g a b)) (fun _ a b q => q (f a b)) (fun _ _ _ _ => False) a
-      x.1 y.1
-        (fun r1 =>
-          TreeRel2 (fun a b q => q (g a b)) (fun _ a b q => q (f a b)) (fun _ _ _ _ => False) b x.2
-          y.2 (fun r2 => p (r1, r2))) := h
-    have ha := treeRel2_mono' h' hb (fun _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ _ hpq h => hpq _ h)
-      (fun _ _ _ _ _ _ h => False.elim h)
-    have ha' := opWp_lift2_noFloat_of_treeRel2 f g a x.1 y.1
-      (fun r1 => b.hasFloat = false ∧ p (r1, lift2 f g b x.2 y.2)) ha
-    exact ⟨by simp [Ty.hasFloat, ha'.1, ha'.2.1], ha'.2.2⟩
-
-private theorem opWp_liftFloatRel1_const
-    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
-    {C : Prop} : ∀ (t : Ty) (x : Val t) (q : Val t → Prop),
-      liftFloatRel1 op t x (fun r => C ∧ q r) → C
-  | .bool, _, _, h => False.elim h
-  | .bits _, _, _, h => False.elim h
-  | .float _, _, _, h => (opWp_floatResultWp_implies_nonempty h).choose_spec.1
-  | .pair a b, x, q, h =>
-    opWp_liftFloatRel1_const op a x.1 (fun _ => True)
-      (opWp_liftFloatRel1_mono op a x.1 (fun r1 hr1 =>
-        ⟨opWp_liftFloatRel1_const op b x.2 (fun r2 => q (r1, r2)) hr1, trivial⟩) h)
-
-private theorem opWp_liftFloatRel2_const
-    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat)
-    {C : Prop} : ∀ (t : Ty) (x y : Val t) (q : Val t → Prop),
-      liftFloatRel2 op t x y (fun r => C ∧ q r) → C
-  | .bool, _, _, _, h => False.elim h
-  | .bits _, _, _, _, h => False.elim h
-  | .float _, _, _, _, h => (opWp_floatResultWp_implies_nonempty h).choose_spec.1
-  | .pair a b, x, y, q, h =>
-    opWp_liftFloatRel2_const op a x.1 y.1 (fun _ => True)
-      (opWp_liftFloatRel2_mono op a x.1 y.1 (fun r1 hr1 =>
-        ⟨opWp_liftFloatRel2_const op b x.2 y.2 (fun r2 => q (r1, r2)) hr1, trivial⟩) h)
-
-private theorem opWp_liftFloatRel3_const
-    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
-    {C : Prop} : ∀ (t : Ty) (x y z : Val t) (q : Val t → Prop),
-      liftFloatRel3 op t x y z (fun r => C ∧ q r) → C
-  | .bool, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, h => False.elim h
-  | .float _, _, _, _, _, h => (opWp_floatResultWp_implies_nonempty h).choose_spec.1
-  | .pair a b, x, y, z, q, h =>
-    opWp_liftFloatRel3_const op a x.1 y.1 z.1 (fun _ => True)
-      (opWp_liftFloatRel3_mono op a x.1 y.1 z.1 (fun r1 hr1 =>
-        ⟨opWp_liftFloatRel3_const op b x.2 y.2 z.2 (fun r2 => q (r1, r2)) hr1, trivial⟩) h)
-
-theorem opWp_float1_isFloatTree_of_treeRel1
-    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (x : Val t) (p : Val t → Prop),
-      TreeRel1 (fun _ _ => False) (fun _ _ _ => False)
-        (fun fmt a q => floatResultWp fmt (op fmt.format (unpackFloat fmt a)) q) t x p →
-      t.isFloatTree = true ∧ liftFloatRel1 op t x p
-  | .bool, _, _, h => False.elim h
-  | .bits _, _, _, h => False.elim h
-  | .float _, _, _, h => ⟨rfl, h⟩
-  | .pair a b, x, p, h => by
-    have hb : ∀ (r1 : Val a),
-        TreeRel1 (fun _ _ => False) (fun _ _ _ => False)
-          (fun fmt a q => floatResultWp fmt (op fmt.format (unpackFloat fmt a)) q) b x.2
-            (fun r2 => p (r1, r2)) →
-        b.isFloatTree = true ∧ liftFloatRel1 op b x.2 (fun r2 => p (r1, r2)) :=
-      fun r1 hr1 => opWp_float1_isFloatTree_of_treeRel1 op b x.2 (fun r2 => p (r1, r2)) hr1
-    have h' : TreeRel1 (fun _ _ => False) (fun _ _ _ => False)
-        (fun fmt a q => floatResultWp fmt (op fmt.format (unpackFloat fmt a)) q) a x.1
-        (fun r1 => TreeRel1 (fun _ _ => False) (fun _ _ _ => False)
-          (fun fmt a q => floatResultWp fmt (op fmt.format (unpackFloat fmt a)) q) b x.2
-            (fun r2 => p (r1, r2))) := h
-    have ha := treeRel1_mono' h' hb (fun _ _ _ _ h => False.elim h)
-      (fun _ _ _ _ _ h => False.elim h)
-      (fun fmt _ _ _ hpq hf => opWp_floatResultWp_mono fmt _ hpq hf)
-    have ha' := opWp_float1_isFloatTree_of_treeRel1 op a x.1
-      (fun r1 => b.isFloatTree = true ∧ liftFloatRel1 op b x.2 (fun r2 => p (r1, r2))) ha
-    have hbf : b.isFloatTree = true := opWp_liftFloatRel1_const op a x.1 _ ha'.2
-    exact ⟨by simp [Ty.isFloatTree, ha'.1, hbf],
-      opWp_liftFloatRel1_mono op a x.1 (fun _ hr => hr.2) ha'.2⟩
-
-private theorem opWp_float2_isFloatTree_of_treeRel2
-    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (x y : Val t) (p : Val t → Prop),
-      TreeRel2 (fun _ _ _ => False) (fun _ _ _ _ => False)
-        (fun fmt a b q =>
-          floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q) t x y p →
-      t.isFloatTree = true ∧ liftFloatRel2 op t x y p
-  | .bool, _, _, _, h => False.elim h
-  | .bits _, _, _, _, h => False.elim h
-  | .float _, _, _, _, h => ⟨rfl, h⟩
-  | .pair a b, x, y, p, h => by
-    have hb : ∀ (r1 : Val a),
-        TreeRel2 (fun _ _ _ => False) (fun _ _ _ _ => False)
-          (fun fmt a b q =>
-            floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q)
-          b x.2 y.2 (fun r2 => p (r1, r2)) →
-        b.isFloatTree = true ∧ liftFloatRel2 op b x.2 y.2 (fun r2 => p (r1, r2)) :=
-      fun r1 hr1 => opWp_float2_isFloatTree_of_treeRel2 op b x.2 y.2 (fun r2 => p (r1, r2)) hr1
-    have h' : TreeRel2 (fun _ _ _ => False) (fun _ _ _ _ => False)
-        (fun fmt a b q =>
-          floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q) a x.1 y.1
-        (fun r1 => TreeRel2 (fun _ _ _ => False) (fun _ _ _ _ => False)
-          (fun fmt a b q =>
-            floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q) b x.2 y.2
-            (fun r2 => p (r1, r2))) := h
-    have ha := treeRel2_mono' h' hb (fun _ _ _ _ _ h => False.elim h)
-      (fun _ _ _ _ _ _ h => False.elim h)
-      (fun fmt _ _ _ _ hpq hf => opWp_floatResultWp_mono fmt _ hpq hf)
-    have ha' := opWp_float2_isFloatTree_of_treeRel2 op a x.1 y.1
-      (fun r1 => b.isFloatTree = true ∧ liftFloatRel2 op b x.2 y.2 (fun r2 => p (r1, r2))) ha
-    have hbf : b.isFloatTree = true := opWp_liftFloatRel2_const op a x.1 y.1 _ ha'.2
-    exact ⟨by simp [Ty.isFloatTree, ha'.1, hbf],
-      opWp_liftFloatRel2_mono op a x.1 y.1 (fun _ hr => hr.2) ha'.2⟩
-
-theorem opWp_float3_isFloatTree_of_treeRel3
-    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (x y z : Val t) (p : Val t → Prop),
-      TreeRel3 (fun _ _ _ _ => False) (fun _ _ _ _ _ => False)
-        (fun fmt a b c q =>
-          floatResultWp fmt
-          (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b) (unpackFloat fmt c)) q)
-        t x y z p →
-      t.isFloatTree = true ∧ liftFloatRel3 op t x y z p
-  | .bool, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, h => False.elim h
-  | .float _, _, _, _, _, h => ⟨rfl, h⟩
-  | .pair a b, x, y, z, p, h => by
-    have hb : ∀ (r1 : Val a),
-        TreeRel3 (fun _ _ _ _ => False) (fun _ _ _ _ _ => False)
-          (fun fmt a b c q =>
-            floatResultWp fmt
-            (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b) (unpackFloat fmt c)) q)
-          b x.2 y.2 z.2 (fun r2 => p (r1, r2)) →
-        b.isFloatTree = true ∧ liftFloatRel3 op b x.2 y.2 z.2 (fun r2 => p (r1, r2)) :=
-      fun r1 hr1 => opWp_float3_isFloatTree_of_treeRel3 op b x.2 y.2 z.2 (fun r2 => p (r1, r2)) hr1
-    have h' : TreeRel3 (fun _ _ _ _ => False) (fun _ _ _ _ _ => False)
-        (fun fmt a b c q =>
-          floatResultWp fmt
-          (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b) (unpackFloat fmt c)) q) a x.1 y.1
-          z.1
-        (fun r1 => TreeRel3 (fun _ _ _ _ => False) (fun _ _ _ _ _ => False)
-          (fun fmt a b c q =>
-            floatResultWp fmt
-            (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b) (unpackFloat fmt c)) q) b x.2 y.2
-            z.2 (fun r2 => p (r1, r2))) := h
-    have ha := treeRel3_mono' h' hb (fun _ _ _ _ _ _ h => False.elim h)
-      (fun _ _ _ _ _ _ _ h => False.elim h)
-      (fun fmt _ _ _ _ _ hpq hf => opWp_floatResultWp_mono fmt _ hpq hf)
-    have ha' := opWp_float3_isFloatTree_of_treeRel3 op a x.1 y.1 z.1
-      (fun r1 => b.isFloatTree = true ∧ liftFloatRel3 op b x.2 y.2 z.2 (fun r2 => p (r1, r2))) ha
-    have hbf : b.isFloatTree = true := opWp_liftFloatRel3_const op a x.1 y.1 z.1 _ ha'.2
-    exact ⟨by simp [Ty.isFloatTree, ha'.1, hbf],
-      opWp_liftFloatRel3_mono op a x.1 y.1 z.1 (fun _ hr => hr.2) ha'.2⟩
-
 /-! #### Modular group helpers for `legalOp_wp` -/
 
 theorem op1_wp_eq {a : Ty} {rs : List Ty} (c : OpCode [a] rs) (x : Arg Val a)
@@ -1050,8 +840,7 @@ theorem legalOp_intBin_wp (target : LegalTarget)
     (mkCode : (u : Ty) → OpCode [u, u] [u])
     (f : {n : Nat} → BitVec n → BitVec n → BitVec n)
     (g : Bool → Bool → Bool)
-    (hwp : ∀ u x y p,
-      (mkCode u).wp (x, y, ()) p = if u.hasFloat = true then False else p (lift2 f g u x y, ()))
+    (hwp : ∀ u x y p, (mkCode u).wp (x, y, ()) p = p (lift2 f g u x y, ()))
     (hsk : ∀ u, opShiftKind (mkCode u) = none)
     (onBool : {V : Ty → Type} → {L : List Ty → Type} → {outRs : List Ty} →
       Arg V Ty.bool → Arg V Ty.bool → (Arg V Ty.bool → Expr V L outRs) → Expr V L outRs)
@@ -1075,34 +864,34 @@ theorem legalOp_intBin_wp (target : LegalTarget)
     (hw : (mkCode t).wp (a₁.val, b₁.val, ()) P)
     (hk : ∀ (r : Tup Val [t]) (lr : Tup (LVar target Val) [t]),
       TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr → P r → wp Γ Q X (k lr) m) :
-    wp Γ Q X (if t.hasFloat = true then Expr.hlt else
+    wp Γ Q X (
       legalBinTree target mkCode (fun u unif => target.vecIntOpSupported (mkCode u) u unif)
         onBool (fun n x y cont => legalBitsArith target n (mkCode (Ty.bits n)) x y cont)
-        (fun _ _ _ _ => Expr.hlt) (fun _ _ => false) t (legalArg target a₂) (legalArg target b₂)
-          none
-        fun r => k (r, ())) m := by
+        (legalFloatBits2 fun w => mkCode (.bits w)) (fun _ _ => false)
+        t (legalArg target a₂) (legalArg target b₂) none fun r => k (r, ())) m := by
   rw [hwp] at hw
-  cases hf : t.hasFloat
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-    refine legalBinTree_wp target mkCode
-      (fun u unif => target.vecIntOpSupported (mkCode u) u unif)
-      onBool (fun n x y cont => legalBitsArith target n (mkCode (Ty.bits n)) x y cont)
-      (fun _ _ _ _ => Expr.hlt) (fun _ _ => false)
-      (onB := fun a b q => q (g a b)) (onBi := fun _ a b q => q (f a b))
-        (onF := fun _ _ _ _ => False)
-      honBool honBits (fun _ _ _ _ _ _ _ _ _ _ h => False.elim h)
-      ?_ (fun u _ _ _ h => by simp [hsk] at h) (fun u _ _ _ h => by simp [hsk] at h)
-      (fun _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ _ hpq h => hpq _ h)
-        (fun _ _ _ _ _ _ h => False.elim h)
-      t ht (legalArg target a₂) (legalArg target b₂) none a₁.val b₁.val
-      (valsTup_legalArg target hG ha) (valsTup_legalArg target hG hb) (fun _ h => by cases h)
-        (fun r => k (r, ())) m
-      (opWp_treeRel2_lift2_noFloat f g t hf _ _ _ fun fres hfres =>
-        hk _ _ (TRel.cons hfres TRel.nil) hw)
-    intro u _ _ _ _ x y p htr
-    have hu := opWp_lift2_noFloat_of_treeRel2 f g u x y p htr
-    rw [hwp]; simp [hu.1, hu.2]
-  · simp [hf] at hw
+  refine legalBinTree_wp target mkCode
+    (fun u unif => target.vecIntOpSupported (mkCode u) u unif)
+    onBool (fun n x y cont => legalBitsArith target n (mkCode (Ty.bits n)) x y cont)
+    (legalFloatBits2 fun w => mkCode (.bits w)) (fun _ _ => false)
+    (onB := fun a b q => q (g a b)) (onBi := fun _ a b q => q (f a b))
+      (onF := fun _ a b q => q (f a b))
+    honBool honBits ?_ ?_ (fun u _ _ _ h => by simp [hsk] at h)
+    (fun u _ _ _ h => by simp [hsk] at h)
+    (fun _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ _ hpq h => hpq _ h)
+      (fun _ _ _ _ _ hpq h => hpq _ h)
+    t ht (legalArg target a₂) (legalArg target b₂) none a₁.val b₁.val
+    (valsTup_legalArg target hG ha) (valsTup_legalArg target hG hb) (fun _ h => by cases h)
+      (fun r => k (r, ())) m
+    (opWp_treeRel2_lift2 f g (fun _ a b q => q (f a b)) (fun _ _ _ _ h => h) t _ _ _
+      fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
+  · intro fmt _ a' b' a b cont m' ha' hb' hpre
+    exact legalFloatBits2_wp (fun w => mkCode (.bits w)) fmt f
+      (fun x y post => by simp [hwp, lift2]) a' b' a b ha' hb' hpre
+  · intro u _ _ _ _ x y p htr
+    rw [hwp]
+    exact opWp_lift2_of_treeRel2 f g (fun _ a b q => q (f a b))
+      (fun _ _ _ _ h => h) (fun _ _ _ _ _ hpq h => hpq _ h) u x y p htr
 
 theorem legalOp_bitwiseBin_wp (target : LegalTarget)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1167,9 +956,7 @@ theorem legalOp_shiftBin_wp (target : LegalTarget)
     {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
     (mkCode : (u : Ty) → OpCode [u, u] [u])
     (f : {n : Nat} → BitVec n → BitVec n → BitVec n)
-    (hwp : ∀ u x y p,
-      (mkCode u).wp (x, y, ()) p = if u.hasFloat = true then False else p
-      (lift2 f (fun x _ => x) u x y, ()))
+    (hwp : ∀ u x y p, (mkCode u).wp (x, y, ()) p = p (lift2 f (fun x _ => x) u x y, ()))
     (honBits : ∀ n, target.supportsTy (Ty.bits n) = true →
       ∀ (a' b' : Arg Val (Ty.bits (target.widenWidth n))) (a b : BitVec n)
         (cont : Arg Val (Ty.bits (target.widenWidth n)) → Expr Val Cont rs) (m' : Mem 64),
@@ -1198,57 +985,60 @@ theorem legalOp_shiftBin_wp (target : LegalTarget)
     (hw : (mkCode t).wp (a₁.val, b₁.val, ()) P)
     (hk : ∀ (r : Tup Val [t]) (lr : Tup (LVar target Val) [t]),
       TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr → P r → wp Γ Q X (k lr) m) :
-    wp Γ Q X (if t.hasFloat = true then Expr.hlt else
+    wp Γ Q X (
       legalBinTree target mkCode (fun u unif => target.vecIntOpSupported (mkCode u) u unif)
         (fun x _ cont => cont x)
           (fun n x y cont => legalBitsArith target n (mkCode (Ty.bits n)) x y cont)
-        (fun _ _ _ _ => Expr.hlt)
+        (legalFloatBits2 fun w => mkCode (.bits w))
         isUnif
         t (legalArg target a₂) (legalArg target b₂) (some b₂) fun r => k (r, ())) m := by
   rw [hwp] at hw
-  cases hf : t.hasFloat
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-    refine legalBinTree_wp target mkCode
-      (fun u unif => target.vecIntOpSupported (mkCode u) u unif)
-      (fun x _ cont => cont x)
-        (fun n x y cont => legalBitsArith target n (mkCode (Ty.bits n)) x y cont)
-      (fun _ _ _ _ => Expr.hlt)
-      isUnif
-      (onB := fun a _ q => q a) (onBi := fun _ a b q => q (f a b)) (onF := fun _ _ _ _ => False)
-      ?_ honBits (fun _ _ _ _ _ _ _ _ _ _ h => False.elim h)
-      ?_ ?_ ?_
-      (fun _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ _ hpq h => hpq _ h)
-        (fun _ _ _ _ _ _ h => False.elim h)
-      t ht (legalArg target a₂) (legalArg target b₂) (some b₂) a₁.val b₁.val
-      (valsTup_legalArg target hG ha) (valsTup_legalArg target hG hb)
-      (fun c hc => by
-        have hb2 : b₂ = Arg.imm c := Option.some.inj hc
-        subst hb2
-        cases hb
-        rfl)
-      (fun r => k (r, ())) m
-      (opWp_treeRel2_lift2_noFloat f (fun x _ => x) t hf _ _ _
-        fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
-    · intro a' _ a _ cont m' ha' _ hpre; exact hpre a' ha'
-    · intro u _ _ _ _ x y p htr
-      have hu := opWp_lift2_noFloat_of_treeRel2 f (fun x _ => x) u x y p htr
-      rw [hwp]; simp [hu.1, hu.2]
-    · intro u c w s hsk hunif _ x p htr
-      have hp := (opWp_lift2_noFloat_of_treeRel2 f (fun x _ => x) u x c p htr).2
-      have hrot := hrotl u c w s hsk hunif x
-      by_cases hs0 : (s == 0) = true
-      · simp only [hs0, ↓reduceIte] at hrot ⊢; rw [hrot.2]; exact hp
-      · simp only [hs0, Bool.false_eq_true, ↓reduceIte] at hrot ⊢
-        rw [OpCode.wp_rotr]; simp only [hrot.1, Bool.false_eq_true, ↓reduceIte, hrot.2]; exact hp
-    · intro u c w s hsk hunif _ x p htr
-      have hp := (opWp_lift2_noFloat_of_treeRel2 f (fun x _ => x) u x c p htr).2
-      have hsh := hshl u c w s hsk hunif x
-      by_cases hs0 : (s == 0) = true
-      · simp only [hs0, ↓reduceIte] at hsh ⊢; rw [hsh.2]; exact hp
-      · simp only [hs0, Bool.false_eq_true, ↓reduceIte] at hsh ⊢
-        rw [OpCode.wp_rotr]; simp only [hsh.1, Bool.false_eq_true, ↓reduceIte]
-        rw [OpCode.wp_and, hsh.2]; exact hp
-  · simp [hf] at hw
+  refine legalBinTree_wp target mkCode
+    (fun u unif => target.vecIntOpSupported (mkCode u) u unif)
+    (fun x _ cont => cont x)
+      (fun n x y cont => legalBitsArith target n (mkCode (Ty.bits n)) x y cont)
+    (legalFloatBits2 fun w => mkCode (.bits w))
+    isUnif
+    (onB := fun a _ q => q a) (onBi := fun _ a b q => q (f a b))
+      (onF := fun _ a b q => q (f a b))
+    ?_ honBits ?_
+    ?_ ?_ ?_
+    (fun _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ _ hpq h => hpq _ h)
+      (fun _ _ _ _ _ hpq h => hpq _ h)
+    t ht (legalArg target a₂) (legalArg target b₂) (some b₂) a₁.val b₁.val
+    (valsTup_legalArg target hG ha) (valsTup_legalArg target hG hb)
+    (fun c hc => by
+      have hb2 : b₂ = Arg.imm c := Option.some.inj hc
+      subst hb2
+      cases hb
+      rfl)
+    (fun r => k (r, ())) m
+    (opWp_treeRel2_lift2 f (fun x _ => x) (fun _ a b q => q (f a b)) (fun _ _ _ _ h => h) t _ _ _
+      fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
+  · intro a' _ a _ cont m' ha' _ hpre; exact hpre a' ha'
+  · intro fmt _ a' b' a b cont m' ha' hb' hpre
+    exact legalFloatBits2_wp (fun w => mkCode (.bits w)) fmt f
+      (fun x y post => by simp [hwp, lift2]) a' b' a b ha' hb' hpre
+  · intro u _ _ _ _ x y p htr
+    rw [hwp]
+    exact opWp_lift2_of_treeRel2 f (fun x _ => x) (fun _ a b q => q (f a b))
+      (fun _ _ _ _ h => h) (fun _ _ _ _ _ hpq h => hpq _ h) u x y p htr
+  · intro u c w s hsk hunif _ x p htr
+    have hp := opWp_lift2_of_treeRel2 f (fun x _ => x) (fun _ a b q => q (f a b))
+      (fun _ _ _ _ h => h) (fun _ _ _ _ _ hpq h => hpq _ h) u x c p htr
+    have hrot := hrotl u c w s hsk hunif x
+    by_cases hs0 : (s == 0) = true
+    · simp only [hs0, ↓reduceIte] at hrot ⊢; rw [hrot.2]; exact hp
+    · simp only [hs0, Bool.false_eq_true, ↓reduceIte] at hrot ⊢
+      rw [OpCode.wp_rotr, hrot.2]; exact hp
+  · intro u c w s hsk hunif _ x p htr
+    have hp := opWp_lift2_of_treeRel2 f (fun x _ => x) (fun _ a b q => q (f a b))
+      (fun _ _ _ _ h => h) (fun _ _ _ _ _ hpq h => hpq _ h) u x c p htr
+    have hsh := hshl u c w s hsk hunif x
+    by_cases hs0 : (s == 0) = true
+    · simp only [hs0, ↓reduceIte] at hsh ⊢; rw [hsh.2]; exact hp
+    · simp only [hs0, Bool.false_eq_true, ↓reduceIte] at hsh ⊢
+      rw [OpCode.wp_rotr, OpCode.wp_and, hsh.2]; exact hp
 
 theorem legalOp_floatBin_wp (target : LegalTarget)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1256,8 +1046,7 @@ theorem legalOp_floatBin_wp (target : LegalTarget)
     (mkCode : (u : Ty) → OpCode [u, u] [u])
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat)
-    (hwp : ∀ u x y p, (mkCode u).wp (x, y, ()) p =
-      if (!u.isFloatTree) = true then False else liftFloatRel2 op u x y fun r => p (r, ()))
+    (hwp : ∀ u x y p, (mkCode u).wp (x, y, ()) p = liftFloatRel2 op u x y fun r => p (r, ()))
     (hsk : ∀ u, opShiftKind (mkCode u) = none)
     {t : Ty} (ht : target.supportsTy t = true)
     {a₁ b₁ : Arg Val t} {a₂ b₂ : Arg (LVar target Val) t}
@@ -1266,47 +1055,43 @@ theorem legalOp_floatBin_wp (target : LegalTarget)
     (hw : (mkCode t).wp (a₁.val, b₁.val, ()) P)
     (hk : ∀ (r : Tup Val [t]) (lr : Tup (LVar target Val) [t]),
       TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr → P r → wp Γ Q X (k lr) m) :
-    wp Γ Q X (if (!t.isFloatTree) = true then Expr.hlt else
+    wp Γ Q X (
       legalBinTree target mkCode (fun u _ => target.vecFloatOpSupported (mkCode u) u)
-        (fun _ _ _ => Expr.hlt) (fun _ _ _ _ => Expr.hlt)
+        (fun x _ cont => cont x) (fun _ x _ cont => cont x)
         (fun fmt x y cont => Expr.let_ (op2 (mkCode (Ty.float fmt)) x y) fun (r, _) =>
           cont (Arg.var r))
         (fun _ _ => false) t (legalArg target a₂) (legalArg target b₂) none fun r =>
           k (r, ())) m := by
   rw [hwp] at hw
-  cases hft : t.isFloatTree
-  · simp [hft] at hw
-  · simp only [hft, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-    refine legalBinTree_wp target mkCode
-      (fun u _ => target.vecFloatOpSupported (mkCode u) u)
-      (fun _ _ _ => Expr.hlt) (fun _ _ _ _ => Expr.hlt)
-      (fun fmt x y cont => Expr.let_ (op2 (mkCode (Ty.float fmt)) x y) fun (r, _) =>
-        cont (Arg.var r))
-      (fun _ _ => false)
-      (onB := fun _ _ _ => False) (onBi := fun _ _ _ _ => False)
-      (onF := fun fmt a b q =>
-        floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q)
-      (fun _ _ _ _ _ _ _ _ h => False.elim h)
-      (fun _ _ _ _ _ _ _ _ _ _ h => False.elim h)
-      ?_ ?_ (fun u _ _ _ h => by simp [hsk] at h) (fun u _ _ _ h => by simp [hsk] at h)
-      (fun _ _ _ _ _ h => False.elim h) (fun _ _ _ _ _ _ h => False.elim h)
-      (fun fmt _ _ _ _ hpq h => opWp_floatResultWp_mono fmt _ hpq h)
-      t ht (legalArg target a₂) (legalArg target b₂) none a₁.val b₁.val
-      (valsTup_legalArg target hG ha) (valsTup_legalArg target hG hb) (fun _ h => by cases h)
-        (fun r => k (r, ())) m ?_
-    · intro fmt _ a' b' a b cont m' ha' hb' hpre
-      rw [wp_let, op2_wp_eq, hwp]
-      simp only [Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      change floatResultWp fmt (op fmt.format (unpackFloat fmt a'.val) (unpackFloat fmt b'.val))
-        (fun r => wp Γ Q X (cont (Arg.var r)) m')
-      rw [ha', hb']
-      exact opWp_floatResultWp_mono fmt _ (fun res hres => hres (Arg.var res) rfl) hpre
-    · intro u _ _ _ _ x y p htr
-      have hu := opWp_float2_isFloatTree_of_treeRel2 op u x y p htr
-      rw [hwp]; simp [hu.1, hu.2]
-    · exact opWp_treeRel2_float2 op t hft a₁.val b₁.val _
-        (opWp_liftFloatRel2_mono op t a₁.val b₁.val (fun r hr => fun fres hfres =>
-          hk _ _ (TRel.cons hfres TRel.nil) hr) hw)
+  refine legalBinTree_wp target mkCode
+    (fun u _ => target.vecFloatOpSupported (mkCode u) u)
+    (fun x _ cont => cont x) (fun _ x _ cont => cont x)
+    (fun fmt x y cont => Expr.let_ (op2 (mkCode (Ty.float fmt)) x y) fun (r, _) =>
+      cont (Arg.var r))
+    (fun _ _ => false)
+    (onB := fun a _ q => q a) (onBi := fun _ a _ q => q a)
+    (onF := fun fmt a b q =>
+      floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q)
+    (fun a' _ _ _ _ _ ha' _ hpre => hpre a' ha')
+    (fun _ _ a' _ _ _ _ _ ha' _ hpre => hpre a' ha')
+    ?_ ?_ (fun u _ _ _ h => by simp [hsk] at h) (fun u _ _ _ h => by simp [hsk] at h)
+    (fun _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ _ hpq h => hpq _ h)
+    (fun fmt _ _ _ _ hpq h => opWp_floatResultWp_mono fmt _ hpq h)
+    t ht (legalArg target a₂) (legalArg target b₂) none a₁.val b₁.val
+    (valsTup_legalArg target hG ha) (valsTup_legalArg target hG hb) (fun _ h => by cases h)
+      (fun r => k (r, ())) m ?_
+  · intro fmt _ a' b' a b cont m' ha' hb' hpre
+    rw [wp_let, op2_wp_eq, hwp]
+    change floatResultWp fmt (op fmt.format (unpackFloat fmt a'.val) (unpackFloat fmt b'.val))
+      (fun r => wp Γ Q X (cont (Arg.var r)) m')
+    rw [ha', hb']
+    exact opWp_floatResultWp_mono fmt _ (fun res hres => hres (Arg.var res) rfl) hpre
+  · intro u _ _ _ _ x y p htr
+    rw [hwp]
+    exact opWp_float2_of_treeRel2 op u x y p htr
+  · exact opWp_treeRel2_float2 op t a₁.val b₁.val _
+      (opWp_liftFloatRel2_mono op t a₁.val b₁.val (fun r hr => fun fres hfres =>
+        hk _ _ (TRel.cons hfres TRel.nil) hr) hw)
 
 theorem op1_setWidth_self {op : {k : Nat} → BitVec k → BitVec k} {n w : Nat}
     (h : n = w) {a' : BitVec w} {a : BitVec n} (ha : a' = BitVec.setWidth w a) :

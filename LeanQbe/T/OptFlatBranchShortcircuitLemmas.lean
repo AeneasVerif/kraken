@@ -415,63 +415,50 @@ private theorem isDetTotalOp_wp_iff {sig ts : List Ty} (c : OpCode sig ts)
   cases c with
   | copy t => exact ⟨(args.1, ()), fun _ => Iff.rfl⟩
   | add t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (· + ·) (· ^^ ·) t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_add, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_add]⟩
   | sub t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (· - ·) (· ^^ ·) t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_sub, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_sub]⟩
   | mul t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (· * ·) (· && ·) t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_mul, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_mul]⟩
   | neg t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift1 (- ·) id t args.1, ()),
-      fun P => by simp only [OpCode.wp_neg, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_neg]⟩
   | and t => exact ⟨(lift2 (· &&& ·) (· && ·) t args.1 args.2.1, ()), fun _ => Iff.rfl⟩
   | or t => exact ⟨(lift2 (· ||| ·) (· || ·) t args.1 args.2.1, ()), fun _ => Iff.rfl⟩
   | xor t => exact ⟨(lift2 (· ^^^ ·) (· ^^ ·) t args.1 args.2.1, ()), fun _ => Iff.rfl⟩
   | not t => exact ⟨(lift1 (~~~ ·) (! ·) t args.1, ()), fun _ => Iff.rfl⟩
   | shl t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_shl, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_shl]⟩
   | lshr t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_lshr, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_lshr]⟩
   | ashr t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x.sshiftRight (y.toNat % n))
         (fun x _ => x) t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_ashr, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_ashr]⟩
   | rotl t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_rotl, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_rotl]⟩
   | rotr t =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x.rotateRight (y.toNat % n))
         (fun x _ => x) t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_rotr, hdet, Bool.false_eq_true, ↓reduceIte]⟩
+      fun _ => by simp only [OpCode.wp_rotr]⟩
   | cmp o t m h =>
-    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     subst h
     exact ⟨(liftCmp o.evalBits o.evalBool t args.1 args.2.1, ()),
-      fun P => by simp only [OpCode.wp_cmp, hdet, Bool.false_eq_true, ↓reduceIte]; exact Iff.rfl⟩
+      fun _ => by simp only [OpCode.wp_cmp]; exact Iff.rfl⟩
   | select t => exact ⟨(if args.1 then args.2.1 else args.2.2.1, ()), fun _ => Iff.rfl⟩
   | ofBool n => exact ⟨(BitVec.ofNat n args.1.toNat, ()), fun _ => Iff.rfl⟩
   | zext m n =>
-    have hle : m ≤ n := Nat.le_of_ble_eq_true hdet
-    exact ⟨(args.1.setWidth n, ()), fun P => by simp only [OpCode.wp_zext, hle, true_and]⟩
+    exact ⟨(args.1.setWidth n, ()), fun _ => by simp only [OpCode.wp_zext]⟩
   | sext m n =>
-    have hle : m ≤ n := Nat.le_of_ble_eq_true hdet
-    exact ⟨(args.1.signExtend n, ()), fun P => by simp only [OpCode.wp_sext, hle, true_and]⟩
+    exact ⟨(args.1.signExtend n, ()), fun _ => by simp only [OpCode.wp_sext]⟩
   | trunc m n =>
-    have hle : n ≤ m := Nat.le_of_ble_eq_true hdet
-    exact ⟨(args.1.setWidth n, ()), fun P => by simp only [OpCode.wp_trunc, hle, true_and]⟩
+    exact ⟨(args.1.setWidth n, ()), fun _ => by simp only [OpCode.wp_trunc]⟩
   | _ => cases hdet
 
 private theorem asBoolOrAnd?_spec : {t : Ty} → (op : Op K [t]) →

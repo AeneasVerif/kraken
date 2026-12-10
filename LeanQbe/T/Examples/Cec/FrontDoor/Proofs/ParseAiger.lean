@@ -198,7 +198,6 @@ private theorem wp_hdr_pch (Γ : Env) (hPch : Γ.Has "fd_pch" fdPchSpec)
         Expr.call "fd_pch" (as := [i64, i64, i64, .bits 8]) (bs := [.bool, i64])
           (Arg.var b, Arg.var n, pArg, Arg.var p_c.1, ()) fun r =>
           Expr.jnz (Arg.var r.1) (kTrue r) kFalse) m := by
-  refine ⟨by decide, ?_⟩
   apply wp_call_of_spec; apply hPch
   dsimp only [vals]
   refine ⟨bs, R', hLen, hNw, hm, ?_⟩

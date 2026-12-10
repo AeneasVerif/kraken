@@ -64,23 +64,38 @@ theorem Blocks.callsOk_get {allowed : List SigEntry} {exits : List Sym} {rs : Li
 
 private theorem opCode_wp_mono {as rs : List Ty} (c : OpCode as rs) (args : Tup Val as)
     {p q : Tup Val rs → Prop} (h : ∀ r, p r → q r) (hp : c.wp args p) : c.wp args q := by
-  cases c
-  all_goals
+  cases c with
+  | fptoui f n =>
+    obtain ⟨a, ⟨⟩⟩ := args; dsimp only [OpCode.wp] at hp ⊢
+    cases htr : truncToInt (unpackFloat f a) with
+    | none => rw [htr] at hp; exact fun v => h _ (hp v)
+    | some z =>
+      rw [htr] at hp; dsimp only at hp ⊢
+      by_cases hr : 0 ≤ z ∧ z < (2 ^ n : Int)
+      · simp only [hr] at hp ⊢; exact h _ hp
+      · simp only [hr, ↓reduceIte] at hp ⊢; exact fun v => h _ (hp v)
+  | fptosi f n =>
+    obtain ⟨a, ⟨⟩⟩ := args; dsimp only [OpCode.wp] at hp ⊢
+    by_cases hn : n = 0
+    · simp only [hn, ↓reduceIte] at hp ⊢; exact fun v => h _ (hp v)
+    · simp only [hn, ↓reduceIte] at hp ⊢
+      cases htr : truncToInt (unpackFloat f a) with
+      | none => rw [htr] at hp; exact fun v => h _ (hp v)
+      | some z =>
+        rw [htr] at hp; dsimp only at hp ⊢
+        by_cases hr : -(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int)
+        · simp only [hr] at hp ⊢; exact h _ hp
+        · simp only [hr, ↓reduceIte] at hp ⊢; exact fun v => h _ (hp v)
+  | _ =>
     try cases ‹_ = Ty.mask _›
     try obtain ⟨_, _, _, ⟨⟩⟩ := args
     try obtain ⟨_, _, ⟨⟩⟩ := args
     try obtain ⟨_, ⟨⟩⟩ := args
     delta OpCode.wp at hp ⊢
     dsimp only at hp ⊢
-    try (split <;> simp only [*] at hp)
-  all_goals
     first
-      | exact False.elim hp
-      | exact False.elim hp.2
       | exact h _ hp
       | exact ⟨hp.1, h _ hp.2⟩
-      | exact ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-      | exact ⟨hp.1, hp.2.1, hp.2.2.1, h _ hp.2.2.2⟩
       | exact liftFloatRel1_mono _ _ _ _ _ (fun _ => h _) hp
       | exact liftFloatRel2_mono _ _ _ _ _ _ (fun _ => h _) hp
       | exact liftFloatRel3_mono _ _ _ _ _ _ _ (fun _ => h _) hp

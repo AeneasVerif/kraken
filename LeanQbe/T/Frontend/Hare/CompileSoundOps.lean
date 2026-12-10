@@ -187,13 +187,12 @@ private theorem emitIntWidthCast_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} 
   · next hne =>
       split
       · next hlt =>
-          have hle : w1 ≤ w2 := Nat.le_of_lt hlt
           cases signed
-          · exact ⟨hle, hk _ rfl⟩
-          · exact ⟨hle, hk _ rfl⟩
+          · exact hk _ rfl
+          · exact hk _ rfl
       · next hnotlt =>
           have hle : w2 ≤ w1 := by omega
-          refine ⟨hle, hk _ ?_⟩
+          refine hk _ ?_
           cases signed
           · rfl
           · exact (signExtend_eq_setWidth_of_le hle x.val).symm

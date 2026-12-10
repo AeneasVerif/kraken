@@ -626,7 +626,7 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
           obtain ⟨_, hmwLe, hmaskEq⟩ := lowMaskWidth?_ok hmw
           obtain ⟨vx, hmx, hvtEq⟩ := (hA.defs t _ hdt).2 _ hmt
           dsimp only [vals, Arg.val] at hwp
-          simp only [OpCode.wp_shl, lift2, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp
+          simp only [OpCode.wp_shl, lift2] at hwp
           rw [Nat.mod_eq_of_lt hlsb, hvtEq, hmaskEq, ubfiz_mask_clamp hmwLe hlsb vx] at hwp
           exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .ubfiz x lsbBv.toNat
             (min mw (w - lsbBv.toNat)) vx hmx hwp h1 fin fin32
@@ -646,7 +646,7 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
         have hle : shl ≤ ashrBv.toNat := Nat.ble_eq.mp hle_b
         obtain ⟨vx, hmx, hvtEq⟩ := asShlVar?_ok hA.defs hshl hmt
         dsimp only [vals, Arg.val] at hwp
-        simp only [OpCode.wp_ashr, lift2, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp
+        simp only [OpCode.wp_ashr, lift2] at hwp
         rw [Nat.mod_eq_of_lt hashr, hvtEq, sbfx_shl_ashr_eq hle hashr vx] at hwp
         exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .sbfx x (ashrBv.toNat - shl)
           (w - ashrBv.toNat) vx hmx hwp h1 fin fin32
@@ -687,7 +687,7 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
           obtain ⟨vx, hmx, hvuEq⟩ := (hA.defs u _ hdu).2.2 vu hmu
           simp only [OpCode.wp_sext, vals, Arg.val] at hwp
           rw [hvtEq, hvuEq] at hwp
-          exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .sbfx x lsb srcW vx hmx hwp.2 ha2
+          exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .sbfx x lsb srcW vx hmx hwp ha2
             fin fin32
 
 private theorem shiftInvAluGo_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
