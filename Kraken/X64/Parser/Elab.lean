@@ -980,6 +980,16 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
         mkAppWidth mk #[dst, src]
       else
         throwError "expected at least one register operand for xchg"
+  | `(x64_instr| $op:x64_xadd_op $src:x64_reg, $dst:x64_operand) =>
+    let (stem, width?) ← splitWidthSuffixed op
+    mkRegularInstr (width? := width?) do
+      let mk ← match stem with
+        | "xadd" => pure (mkConst ``Operation.xadd)
+        | "cmpxchg" => pure (mkConst ``Operation.cmpxchg)
+        | stem => throwError "invalid mnemonic '{stem}'"
+      let src ← elabReg src
+      let dst ← elabRegOrMemOperand dst
+      mkAppWidth mk #[dst, src]
   | `(x64_instr| $op:x64_rorx_op $imm:x64_operand, $src:x64_operand, $dst:x64_reg) =>
     let width? ← evalSuffixWidth? op
     mkRegularInstr (width? := width?) do

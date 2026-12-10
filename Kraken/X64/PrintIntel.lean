@@ -193,6 +193,8 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
   | .btc dst src => s!"btc {dst.toStr addr_w}, {src.toStr addr_w}"
   | .xchg dst src => s!"xchg {dst.toStr addr_w}, {src}"
+  | .xadd dst src => s!"xadd {dst.toStr addr_w}, {src}"
+  | .cmpxchg dst src => s!"cmpxchg {dst.toStr addr_w}, {src}"
   | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm}"
   | .shlx dst src cnt => s!"shlx {dst}, {src.toStr addr_w}, {cnt}"
   | .shrx dst src cnt => s!"shrx {dst}, {src.toStr addr_w}, {cnt}"

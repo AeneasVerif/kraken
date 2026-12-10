@@ -471,6 +471,13 @@ declare_syntax_cat x64_xchg_op (behavior := both)
 /-- Exchange register/memory with register. -/
 syntax_affixed (suffixes := bwlq) "xchg" : x64_xchg_op
 
+/-- Exchange and add, compare and exchange (`xadd*`, `cmpxchg*`) mnemonics. -/
+declare_syntax_cat x64_xadd_op (behavior := both)
+/-- Exchange and add. -/
+syntax_affixed (suffixes := bwlq) "xadd" : x64_xadd_op
+/-- Compare and exchange. -/
+syntax_affixed (suffixes := bwlq) "cmpxchg" : x64_xadd_op
+
 /-- BMI2 rotate right logical without affecting flags (`rorx*`) mnemonics. -/
 declare_syntax_cat x64_rorx_op (behavior := both)
 /-- Rotate right logical without affecting flags. -/
@@ -586,6 +593,7 @@ syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_op
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr
 syntax withPosition(x64_xchg_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
+syntax withPosition(x64_xadd_op ppSpace lineEq x64_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_rorx_op ppSpace lineEq x64_operand ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_bmi2_shift_op ppSpace lineEq x64_reg ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_shift_op ppSpace lineEq x64_operand) : x64_instr
