@@ -16,9 +16,11 @@ public import LeanQbe.T.FastInterp.AddMulKernel
 
 Standalone M1-clean (zero proof imports, zero `@[extern]`, zero `unsafe`, zero `partial`)
 generic multi-limb addition kernel (`mpn_add_n`) covering:
-1. 17-op rotated conditional-source `addc` carry-chain loops (matching BigNum `bn_add` after
+1. 17-op rotated conditional-source `addc` carry-chain loops (matching BigNum `bn_add` tail after
    `fiPrepass` + `fuse`, where `srcA` and `srcB` zero-extend past `alen` / `blen`).
 2. 11-op rotated unconditional-source `addc` carry-chain loops (equal-length `mpn_add_n`).
+3. 18-op rotated 4×-unrolled `ld8x`/`st8x` unconditional-source `addc` carry-chain loops
+   (matching BigNum `bn_add` main `4×`-unrolled loop after `fiPrepass` + `fuse` / `RB64`).
 
 Provides:
 - `LimbAddDesc`: compact scalar descriptor ready for `Pack64` side-table attachment.
@@ -177,6 +179,18 @@ def LimbAddLoopSafe (condA condB : Bool) (i lim pA na pB nb pOut : UInt64)
   if isCond then !(i < len) || limbAddAddr8OkU64 sz (limbAddAddr base i)
   else limbAddAddr8OkU64 sz (limbAddAddr base i)
 
+/-- Mode alignment guard for `LimbAddDesc`: trivially `true` for `1×` loops (`(true, true)`
+conditional and `(false, false)` unconditional), and requires `i < lim` with
+`((lim - i) &&& 3) == 0` for `4×`-unrolled `ld8x`/`st8x` loops (`(true, false)` with
+`sAlen? = some sLim`). -/
+@[always_inline] def limbAddUnroll4AlignOk (condA condB : Bool) (i lim : UInt64) : Bool :=
+  !condA || condB || (i < lim && ((lim - i) &&& 3) == 0)
+
+/-- Combined mode-alignment and iteration-0 source-A bounds check. -/
+@[always_inline] def limbAddSrc1ModeOkU64 (condA condB : Bool)
+    (sz i lim base len : UInt64) : Bool :=
+  limbAddUnroll4AlignOk condA condB i lim && limbAddSrc1OkU64 condA sz i base len
+
 /-- `O(1)` up-front bounds check for `[i, lim)`. -/
 @[always_inline] def checkLimbAddTailBounds (condA condB : Bool)
     (i lim pA na pB nb pOut : UInt64) (mem : ByteArray) : Bool :=
@@ -195,7 +209,7 @@ def LimbAddLoopSafe (condA condB : Bool) (i lim pA na pB nb pOut : UInt64)
     (i lim pA na pB nb pOut : UInt64) (mem : ByteArray) : Bool :=
   if _hsz : mem.size < USize.size then
     let sz := mem.size.toUInt64
-    limbAddSrc1OkU64 condA sz i pA na &&
+    limbAddSrc1ModeOkU64 condA condB sz i lim pA na &&
       limbAddSrc1OkU64 condB sz i pB nb &&
       limbAddAddr8OkU64 sz (limbAddAddr pOut i) &&
       checkLimbAddTailBounds condA condB (i + 1) lim pA na pB nb pOut mem
@@ -203,6 +217,22 @@ def LimbAddLoopSafe (condA condB : Bool) (i lim pA na pB nb pOut : UInt64)
     false
 
 end
+
+public theorem limbAddSrc1ModeOkU64_to_align {condA condB : Bool}
+    {sz i lim base len : UInt64}
+    (h : limbAddSrc1ModeOkU64 condA condB sz i lim base len = true) :
+    limbAddUnroll4AlignOk condA condB i lim = true := by
+  unfold limbAddSrc1ModeOkU64 at h
+  simp only [Bool.and_eq_true] at h
+  exact h.1
+
+public theorem limbAddSrc1ModeOkU64_to_src1 {condA condB : Bool}
+    {sz i lim base len : UInt64}
+    (h : limbAddSrc1ModeOkU64 condA condB sz i lim base len = true) :
+    limbAddSrc1OkU64 condA sz i base len = true := by
+  unfold limbAddSrc1ModeOkU64 at h
+  simp only [Bool.and_eq_true] at h
+  exact h.2
 
 public theorem limbAddAddr8OkU64_lt {memSize : Nat} {addr : UInt64}
     (hsz : memSize < USize.size) (hok : limbAddAddr8OkU64 memSize.toUInt64 addr = true) :
@@ -417,8 +447,9 @@ decreasing_by
     let (c', mem') :=
       match condA, condB with
       | true, true => limbAddNCore true true i lim c pA na pB nb pOut mem hsafe
+      | true, false => limbAddNCore true false i lim c pA na pB nb pOut mem hsafe
+      | false, true => limbAddNCore false true i lim c pA na pB nb pOut mem hsafe
       | false, false => limbAddNCore false false i lim c pA na pB nb pOut mem hsafe
-      | cA, cB => limbAddNCore cA cB i lim c pA na pB nb pOut mem hsafe
     (lim, c', mem')
   else
     (i, c, mem)
@@ -443,12 +474,12 @@ def runLimbAddRawOk (condA condB : Bool)
     by_cases h : mem.size < USize.size
     · exact h
     · simp [checkLimbAddBounds, h] at hchk
-  have hparts : limbAddSrc1OkU64 condA mem.size.toUInt64 i pA na = true ∧
+  have hparts : limbAddSrc1ModeOkU64 condA condB mem.size.toUInt64 i lim pA na = true ∧
       limbAddSrc1OkU64 condB mem.size.toUInt64 i pB nb = true ∧
       limbAddAddr8OkU64 mem.size.toUInt64 (limbAddAddr pOut i) = true ∧
       checkLimbAddTailBounds condA condB (i + 1) lim pA na pB nb pOut mem = true := by
     simpa [checkLimbAddBounds, hsz, Bool.and_eq_true, and_assoc] using hchk
-  let av := readLimbAddFast1 condA i pA na mem hsz hparts.1
+  let av := readLimbAddFast1 condA i pA na mem hsz (limbAddSrc1ModeOkU64_to_src1 hparts.1)
   let bv := readLimbAddFast1 condB i pB nb mem hsz hparts.2.1
   let (sum, c1) := limbAddStep av bv c
   let outAddr := limbAddAddr pOut i
@@ -726,12 +757,154 @@ def checkLimbAddUncondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
         | _, _, _ => none
       | _, _, _, _, _, _, _, _, _, _, _ => none
 
+/-- Extract `(d, b, i, disp)` from `some (.ld8x d b i disp 0xffffffffffffffff)`. -/
+@[inline] def asLd8xU4? : Option Instr → Option (Slot × Slot × Slot × UInt64)
+  | some (.ld8x d b i disp m) => if m == 0xffffffffffffffff then some (d, b, i, disp) else none
+  | _ => none
+
+/-- Extract `(v, b, i, disp)` from `some (.st8x v b i disp)`. -/
+@[inline] def asSt8xU4? : Option Instr → Option (Slot × Slot × Slot × UInt64)
+  | some (.st8x v b i disp) => some (v, b, i, disp)
+  | _ => none
+
+/-- Extract `(d0, d1, a, b, c)` from `some (.addc d0 d1 a b c 64 0xffffffffffffffff)`. -/
+@[inline] def asAddc64U4? : Option Instr → Option (Slot × Slot × Slot × Slot × Slot)
+  | some (.addc d0 d1 a b c n m) =>
+    if n == 64 && m == 0xffffffffffffffff then some (d0, d1, a, b, c) else none
+  | _ => none
+
+/-- Extract `(d, a)` from `some (.addI d a 4 0xffffffffffffffff)`. -/
+@[inline] def asAddI4U4? : Option Instr → Option (Slot × Slot)
+  | some (.addI d a imm m) =>
+    if imm == 4 && m == 0xffffffffffffffff then some (d, a) else none
+  | _ => none
+
+/-- Extract `(a, b, tgt)` from `some (.jult a b tgt)`. -/
+@[inline] def asJultU4? : Option Instr → Option (Slot × Slot × UInt32)
+  | some (.jult a b tgt) => some (a, b, tgt)
+  | _ => none
+
+/-- Matched per-limb temporary slots for one 4-op `ld8x; ld8x; addc; st8x` block inside a
+4×-unrolled `mpn_add_n` carry-chain loop. -/
+structure LimbAddU4Step where
+  va : Slot
+  vb : Slot
+  sSum : Slot
+  cOut : Slot
+  deriving DecidableEq, Repr, BEq, Inhabited
+
+/-- Match and validate one 4-op `ld8x; ld8x; addc; st8x` limb at `off` with byte displacement
+`disp`, fixed `[sIdx, sLim, sAbase, sBbase, sObase]`, incoming carry slot `cIn`, slot bound `ns`,
+and exit liveness `exitLive` (allowing `sCarry` to be written and live at exit). -/
+def matchLimbAddU4Step? (slice : Array Instr) (ns : Nat) (exitLive : Array Bool)
+    (sIdx sLim sAbase sBbase sObase sCarry cIn : Slot) (off : Nat) (disp : UInt64) :
+    Option LimbAddU4Step :=
+  match asLd8xU4? slice[off]? with
+  | none => none
+  | some (va, aBase, idxA, dispA) =>
+    match asLd8xU4? slice[off + 1]? with
+    | none => none
+    | some (vb, bBase, idxB, dispB) =>
+      match asAddc64U4? slice[off + 2]? with
+      | none => none
+      | some (sSum, cOut, argA, argB, cInOp) =>
+        match asSt8xU4? slice[off + 3]? with
+        | none => none
+        | some (sumSt, oBase, idxO, dispO) =>
+          let invs : List Slot := [sIdx, sLim, sAbase, sBbase, sObase]
+          let wrs : List Slot := [va, vb, sSum, cOut]
+          let opsOk :=
+            aBase == sAbase && bBase == sBbase && oBase == sObase &&
+            idxA == sIdx && idxB == sIdx && idxO == sIdx &&
+            dispA == disp && dispB == disp && dispO == disp &&
+            cInOp == cIn && sumSt == sSum &&
+            ((argA == va && argB == vb) || (argA == vb && argB == va))
+          let bdsOk := wrs.all (·.toNat < ns)
+          let disjOk :=
+            wrs.all (fun t => slotNotIn t invs) &&
+            va != cIn && vb != va && vb != cIn && sSum != cOut
+          let deadOk :=
+            wrs.all (fun t => t == sCarry || !(exitLive.getD t.toNat false))
+          if opsOk && bdsOk && disjOk && deadOk then
+            some { va := va, vb := vb, sSum := sSum, cOut := cOut }
+          else none
+
+/-- Recognize the 18-op rotated 4×-unrolled `ld8x`/`st8x` `mpn_add_n` carry-chain loop at `st`:
+4 back-to-back `(ld8x a; ld8x b; addc; st8x out)` blocks at displacements `0, 8, 16, 24`
+followed by `addI idx idx 4; jult idx lim -> st`. Encodes `unroll4` mode via
+`sAlen? = some sLim, sBlen? = none` for lossless `.p64` side-table serialization. -/
+def checkLimbAddUnroll4At (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+    (st : Nat) : Option LimbAddDesc :=
+  let ns := fn.numSlots.toNat
+  let e := fn.entry.toNat
+  if ns == 0 || 65536 < ns || liveIn.size != slice.size || st + 18 ≥ slice.size then none
+  else
+    let exitOff := st + 18
+    let exitLive := liveIn.getD exitOff #[]
+    if exitLive.size != ns then none
+    else
+      match asLd8xU4? slice[st]? with
+      | none => none
+      | some (_, sAbase, sIdx, _) =>
+        match asLd8xU4? slice[st + 1]? with
+        | none => none
+        | some (_, sBbase, _, _) =>
+          match asAddc64U4? slice[st + 2]? with
+          | none => none
+          | some (_, _, _, _, sCarry) =>
+            match asSt8xU4? slice[st + 3]? with
+            | none => none
+            | some (_, sObase, _, _) =>
+              match asAddI4U4? slice[st + 16]? with
+              | none => none
+              | some (idxAddDst, idxAddSrc) =>
+                match asJultU4? slice[st + 17]? with
+                | none => none
+                | some (idxCmp, sLim, backPc) =>
+                  let baseInvs : List Slot := [sLim, sAbase, sBbase, sObase]
+                  let invs : List Slot := sIdx :: baseInvs
+                  let hdrOk :=
+                    idxAddDst == sIdx && idxAddSrc == sIdx && idxCmp == sIdx &&
+                    backPc.toNat == e + st &&
+                    sIdx != sCarry && slotNotIn sIdx baseInvs && slotNotIn sCarry invs &&
+                    sCarry.toNat < ns && invs.all (·.toNat < ns)
+                  if !hdrOk then none
+                  else
+                    match matchLimbAddU4Step? slice ns exitLive sIdx sLim sAbase sBbase sObase
+                            sCarry sCarry st 0 with
+                    | none => none
+                    | some l0 =>
+                      match matchLimbAddU4Step? slice ns exitLive sIdx sLim sAbase sBbase sObase
+                              sCarry l0.cOut (st + 4) 8 with
+                      | none => none
+                      | some l1 =>
+                        match matchLimbAddU4Step? slice ns exitLive sIdx sLim sAbase sBbase sObase
+                                sCarry l1.cOut (st + 8) 16 with
+                        | none => none
+                        | some l2 =>
+                          match matchLimbAddU4Step? slice ns exitLive sIdx sLim sAbase sBbase sObase
+                                  sCarry l2.cOut (st + 12) 24 with
+                          | none => none
+                          | some l3 =>
+                            if l3.cOut == sCarry then
+                              some {
+                                sIdx := sIdx, sLim := sLim,
+                                sAbase := sAbase, sAlen? := some sLim,
+                                sBbase := sBbase, sBlen? := none,
+                                sObase := sObase, sCarry := sCarry,
+                                headerOff := st, exitOff := exitOff
+                              }
+                            else none
+
 /-- Unified decidable recognizer for `mpn_add_n` carry-chain loops at offset `st`. -/
 def checkLimbAddAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option LimbAddDesc :=
   match checkLimbAddCondAt fn slice liveIn st with
   | some d => some d
-  | none => checkLimbAddUncondAt fn slice liveIn st
+  | none =>
+    match checkLimbAddUncondAt fn slice liveIn st with
+    | some d => some d
+    | none => checkLimbAddUnroll4At fn slice liveIn st
 
 /-- Fast linear filter checking whether an instruction is a 64-bit `addc`. -/
 @[inline] def isAddc64Instr : Instr → Bool
