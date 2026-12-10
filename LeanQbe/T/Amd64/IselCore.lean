@@ -1201,14 +1201,15 @@ bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
 @[expose] def x64SupportsScalarOp {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   match sig, rs, code with
-  | _, _, .copy (.bits n) | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
+  | _, _, .copy (.bits n) | _, _, .declassify (.bits n)
+  | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
   | _, _, .neg (.bits n) | _, _, .and (.bits n) | _, _, .or (.bits n) | _, _, .xor (.bits n)
   | _, _, .not (.bits n) | _, _, .shl (.bits n) | _, _, .lshr (.bits n) | _, _, .ashr (.bits n)
   | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) | _, _, .ofBool n
   | _, _, .udiv n | _, _, .sdiv n | _, _, .urem n | _, _, .srem n
   | _, _, .clz n | _, _, .cls n | _, _, .ctz n | _, _, .popcnt n
   | _, _, .cmp _ (.bits n) _ _ | _, _, .select (.bits n) => x64BitWidths.contains n
-  | _, _, .copy .bool | _, _, .and .bool | _, _, .or .bool
+  | _, _, .copy .bool | _, _, .declassify .bool | _, _, .and .bool | _, _, .or .bool
   | _, _, .xor .bool | _, _, .not .bool => true
   | _, _, .bswap (.bits n) => [16, 32, 64].contains n
   | _, _, .addc n | _, _, .subb n | _, _, .umulw n | _, _, .smulw n
@@ -1225,10 +1226,12 @@ bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
 /-- Lower a scalar `OpCode` into an instruction list and its flag clobber mask. -/
 @[expose] def x64OpIns : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Reg64 RegMm CondCode) sig →
     Tup (PDst Reg64 RegMm CondCode) rs → VariantHint → Option (List Instr × FlagMask)
-  | _, _, .copy (.bits n), (pa, ()), (.gpr rd, ()), _ =>
+  | _, _, .copy (.bits n), (pa, ()), (.gpr rd, ()), _
+  | _, _, .declassify (.bits n), (pa, ()), (.gpr rd, ()), _ =>
     withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
       opCopyBitsIns w pa' rd
-  | _, _, .copy .bool, (pa, ()), (pd, ()), _ => opCopyBoolIns pa pd
+  | _, _, .copy .bool, (pa, ()), (pd, ()), _
+  | _, _, .declassify .bool, (pa, ()), (pd, ()), _ => opCopyBoolIns pa pd
   | _, _, .add (.bits n), (pa, pb, ()), (.gpr rd, ()), vh =>
     withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
                             PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
@@ -1836,7 +1839,7 @@ guarding against `%rsp` as SIB index and `disp` outside signed 32-bit range. -/
       | .gpr ra, .gpr rb => !(ra == rb && ra == rd)
       | _, _ => true
     | _ => false
-  | .copy _ => match pas.1 with | .imm _ => true | .gpr rs => rs != rd | _ => false
+  | .copy _ | .declassify _ => match pas.1 with | .imm _ => true | .gpr rs => rs != rd | _ => false
   | .bitcast src _ _ =>
     match src with
     | .bits m =>
@@ -1967,7 +1970,8 @@ matches width sign bits (`8`/`16`/`32`/`64`) and bit 31 (`0x80000000`) within `6
   else match code, pas, dsts with
     | .zext _ n, _, (.gpr _, ()) => x64BitWidths.contains n
     | .ofBool n, _, (.gpr _, ()) => x64BitWidths.contains n
-    | .copy .bool, (pa, ()), (.gpr rd, ()) =>
+    | .copy .bool, (pa, ()), (.gpr rd, ())
+    | .declassify .bool, (pa, ()), (.gpr rd, ()) =>
       match pa with
       | .imm _ => true
       | .gpr r => r != rd
@@ -1980,7 +1984,7 @@ matches width sign bits (`8`/`16`/`32`/`64`) and bit 31 (`0x80000000`) within `6
 
 /-- `true` when immediate `c64` at width `n` forces a scratch load in `code` on x86-64. -/
 @[expose] def x64PreferRegImm : {sig rs : List Ty} → OpCode sig rs → Nat → BitVec 64 → Bool
-  | _, _, .copy _, _, _ | _, _, .bitcast _ _ _, _, _
+  | _, _, .copy _, _, _ | _, _, .declassify _, _, _ | _, _, .bitcast _ _ _, _, _
   | _, _, .neg _, _, _ | _, _, .not _, _, _
   | _, _, .zext _ _, _, _ | _, _, .sext _ _, _, _ | _, _, .trunc _ _, _, _
   | _, _, .shl _, _, _ | _, _, .lshr _, _, _ | _, _, .ashr _, _, _

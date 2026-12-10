@@ -199,7 +199,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     (hrel : EnvRel vs s.frame) (hdepth : vs.length ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat) (heval : evalOp vs ⟨c, args⟩ = some r)
     (hc : match c with
-      | .copy _ | .add _ | .sub _ | .mul _ | .neg _
+      | .copy _ | .declassify _ | .add _ | .sub _ | .mul _ | .neg _
       | .and _ | .or _ | .xor _ | .not _ => True
       | _ => False) :
     ∃ frame',
@@ -212,7 +212,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
   rcases evalOp_unfold c args r heval with ⟨xs, hxs, hceval⟩
   have hsim := opSim c (opCodeFiSupported_eq c ▸ hsup) xs r hceval
   cases c with
-  | copy t =>
+  | copy t | declassify t =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
@@ -1225,7 +1225,7 @@ theorem reachIn_emitOp {P : Prog} {info : FnInfo}
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   rcases op with ⟨c, args⟩
   cases c with
-  | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ =>
+  | copy _ | declassify _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _ =>
     exact reachIn_emitOp_arith hwf h65 s vs _ args r hsup hcode hlo hhi hrel hdepth hlen heval
       trivial
   | shl _ | lshr _ | ashr _ | rotl _ | rotr _ =>

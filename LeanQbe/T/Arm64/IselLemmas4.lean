@@ -958,7 +958,7 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
   letI := h
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
   cases code with
-  | copy t =>
+  | copy t | declassify t =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try cases t
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
@@ -1236,7 +1236,7 @@ public theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode 
     obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
     have _ := hrd
     cases code with
-    | copy _ =>
+    | copy _ | declassify _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
       exact armOp_zero32_fallsTo (armCopyBits_wp (by decide) d hc (trel1_inv hrel)) hwp
@@ -2236,7 +2236,7 @@ public theorem armOpIns_pure {sig rs} {code : OpCode sig rs} {pas dsts vh ci cl}
     (h : armOpIns code pas dsts vh = some (ci, cl)) : PureIns 16 ci := by
   dsimp only [armOpIns] at h
   cases code with
-  | copy t | and t | or t | xor t =>
+  | copy t | declassify t | and t | or t | xor t =>
     cases t <;> try cases h
     all_goals arm_op_dst1 dsts h
   | not t | neg t =>

@@ -325,14 +325,15 @@ splits `hasBitCounts` from `hasPopcnt`. -/
     {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   match sig, rs, code with
-  | _, _, .copy (.bits n) | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
+  | _, _, .copy (.bits n) | _, _, .declassify (.bits n)
+  | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
   | _, _, .neg (.bits n) | _, _, .and (.bits n) | _, _, .or (.bits n) | _, _, .xor (.bits n)
   | _, _, .not (.bits n) | _, _, .shl (.bits n) | _, _, .lshr (.bits n) | _, _, .ashr (.bits n)
   | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) | _, _, .fshl n | _, _, .fshr n | _, _, .ofBool n
   | _, _, .addc n | _, _, .subb n | _, _, .umulw n | _, _, .smulw n | _, _, .udiv n | _, _, .sdiv n
   | _, _, .urem n | _, _, .srem n | _, _, .cmp _ (.bits n) _ _
   | _, _, .select (.bits n) => ws.contains n
-  | _, _, .copy .bool | _, _, .and .bool | _, _, .or .bool
+  | _, _, .copy .bool | _, _, .declassify .bool | _, _, .and .bool | _, _, .or .bool
   | _, _, .xor .bool | _, _, .not .bool => true
   | _, _, .clz n | _, _, .cls n | _, _, .rbit n | _, _, .ctz n => hasBitCounts && ws.contains n
   | _, _, .popcnt n => hasPopcnt && ws.contains n

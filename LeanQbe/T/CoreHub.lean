@@ -22,6 +22,12 @@ public import LeanQbe.T.BlockLayoutIndex
 public import LeanQbe.T.BlockLayoutLemmas
 public import LeanQbe.T.BlockLayoutStaged
 public import LeanQbe.T.BlockLayoutTarget
+public import LeanQbe.T.CT.OptPublic
+public import LeanQbe.T.CT.Profile
+public import LeanQbe.T.CT.PublicFlow
+public import LeanQbe.T.CT.Refines
+public import LeanQbe.T.CT.Semantics
+public import LeanQbe.T.CT.SmoothCT
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
 public import LeanQbe.T.CleanCode

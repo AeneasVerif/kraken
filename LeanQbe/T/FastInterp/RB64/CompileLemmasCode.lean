@@ -200,7 +200,7 @@ theorem rb64_emitOp_length (depth : Nat) {ts : List Ty} (op : Op K ts) :
     (QbeToRB64.emitOp depth op).length = QbeToRB64.sizeOp op := by
   rcases op with ⟨c, args⟩
   cases c with
-  | copy _ => rcases args with ⟨_, ⟨⟩⟩; rfl
+  | copy _ | declassify _ => rcases args with ⟨_, ⟨⟩⟩; rfl
   | add t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
@@ -874,7 +874,7 @@ theorem opReqSlots_eq_norm (depth : Nat) {ts : List Ty} (op : Op K ts) :
   | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | prefetch _
   | fshl _ | fshr _ | cls _ | rbit _ | uitofp _ _ | sitofp _ _ =>
     exact opReqSlots_eq_of_bits_cons depth _ args
-  | copy t | add t | sub t | mul t | neg t | and t | or t | xor t | not t
+  | copy t | declassify t | add t | sub t | mul t | neg t | and t | or t | xor t | not t
   | shl t | lshr t | ashr t | rotl t | rotr t | bswap t | bitcast t _ _
   | ternlog t _ | shufd t _ | shufb t | alignr t _ | blendw t _
   | fadd t | fsub t | fmul t | fdiv t | ffma t | fsqrt t | fneg t | fabs t =>

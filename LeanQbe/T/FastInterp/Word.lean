@@ -41,7 +41,7 @@ def Ty.wordWidth : Ty → Nat
 Excludes floats, pairs/SIMD (`mkpair`, `unpair`, `blend`, `shuf*`, `alignr`, `blendw`,
 `sha256*`), and niche bitwise ops (`ternlog`, `fshl`, `fshr`, `cls`, `rbit`). -/
 def OpCode.wordSupported : {as rs : List Ty} → OpCode as rs → Bool
-  | _, _, .copy t => t.wordSupported
+  | _, _, .copy t | _, _, .declassify t => t.wordSupported
   | _, _, .add t => t.wordSupported
   | _, _, .sub t => t.wordSupported
   | _, _, .mul t => t.wordSupported
@@ -268,7 +268,7 @@ def popcntAux : Nat → UInt64 → UInt64
 /-- Pure-Lean `UInt64` evaluation of supported `OpCode`s. -/
 def evalWord : {as rs : List Ty} → OpCode as rs →
     Tup (fun _ : Ty => UInt64) as → Option (Tup (fun _ : Ty => UInt64) rs)
-  | _, _, .copy t, (a, ()) =>
+  | _, _, .copy t, (a, ()) | _, _, .declassify t, (a, ()) =>
     if t.wordSupported then some (a, ()) else none
   | _, _, .add t, (a, b, ()) =>
     if t.wordSupported then some ((a + b) &&& mask64 t.wordWidth, ()) else none

@@ -147,7 +147,7 @@ def LegalTarget.x64 (vecWidths : List Nat := [128, 256, 512]) : LegalTarget wher
   floatFmts := [.s, .d]
   vecIntOpSupported {as rs} code t uniformImm :=
     match code with
-    | .copy _ => true
+    | .copy _ | .declassify _ => true
     | .add _ => isI32Vec t
     | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
     | .rotr _ | .lshr _ => isI32Vec t && uniformImm

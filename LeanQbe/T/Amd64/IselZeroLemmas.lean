@@ -101,7 +101,7 @@ theorem x64Op_supportsScalarOp {sig rs : List Ty} {code : OpCode sig rs}
   dsimp only [x64Gpr, x64Op] at h0 ⊢
   obtain ⟨ci, h, rfl⟩ := emitCleanPair_eq_some.mp h0
   cases code
-  case copy t | neg t | not t =>
+  case copy t | declassify t | neg t | not t =>
     cases t <;> first | rfl | no_opIns h |
       (rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩; cases pd <;> first
         | no_opIns h | (dsimp only [x64OpIns] at h; first | contradiction | exact width_mem _ _ h))
@@ -409,7 +409,7 @@ theorem x64SupportsScalarOp_complete {sig rs : List Ty} {code : OpCode sig rs}
   simp only [emitCleanPair_isSome]
   cases code
   all_goals first | no_sup hsup | skip
-  case copy t =>
+  case copy t | declassify t =>
     have ha := arg1_nv hp; rcases pas with ⟨pa, ⟨⟩⟩; rcases dst1_gpr hd with ⟨rd, rfl⟩
     cases t with
     | bool =>
@@ -900,7 +900,7 @@ private theorem x64Gpr_op_z {h : x64Mach.Host} {k : Nat} (z32 : Bool)
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc0
   cases code
   all_goals first | no_opIns hc | skip
-  case copy t =>
+  case copy t | declassify t =>
     rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; have ha := trel1 hvs
     rcases dsts with ⟨pd, ⟨⟩⟩
     cases t <;> try no_opIns hc
@@ -2219,7 +2219,7 @@ theorem x64Gpr_op_zext {h : x64Mach.Host} {k : Nat} {sig : List Ty} {t0 : Ty}
           (fun _ hf => hf) (by simp)⟩
     cases code
     all_goals try exact absurd hz Bool.false_ne_true
-    case copy =>
+    case copy | declassify =>
       have hbool : t0 = .bool := by cases t0 <;> first | rfl | exact False.elim (by cases hz)
       subst hbool
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; have ha := trel1 hvs

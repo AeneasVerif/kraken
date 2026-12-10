@@ -63,7 +63,8 @@ theorem OpCode.isLicmPure_spec : {as rs : List Ty} → (c : OpCode as rs) →
   | _, _, .fmul _, h, _ | _, _, .fdiv _, h, _ | _, _, .ffma _, h, _ | _, _, .fsqrt _, h, _
   | _, _, .fneg _, h, _ | _, _, .fabs _, h, _ | _, _, .fcmp _ _ _ _, h, _
   | _, _, .fptoui _ _, h, _ | _, _, .fptosi _ _, h, _ | _, _, .uitofp _ _, h, _
-  | _, _, .sitofp _ _, h, _ | _, _, .fcvt _ _, h, _ | _, _, .prefetch _, h, _ => nomatch h
+  | _, _, .sitofp _ _, h, _ | _, _, .fcvt _ _, h, _ | _, _, .prefetch _, h, _
+  | _, _, .declassify _, h, _ => nomatch h
 
 /-! ## Lexical environment WP invariants (`EnvWp`, `resolveArgs_wp`, `emitHoists_wp`) -/
 

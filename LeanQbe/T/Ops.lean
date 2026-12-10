@@ -189,6 +189,8 @@ inductive OpCode : List Ty → List Ty → Type
   | fcvt (f g : Fmt) : OpCode [.float f] [.float g]
   /-- Non-faulting cache prefetch hint (`[i64] → []`, semantic no-op). -/
   | prefetch (hint : PrefetchHint) : OpCode [i64] []
+  /-- Explicit declassification / make-public identity (`r = x`, zero runtime cost). -/
+  | declassify (t : Ty) : OpCode [t] [t]
   deriving DecidableEq
 
 end LeanQbe.T
@@ -634,11 +636,12 @@ unspecified results (NaN payloads, out-of-range/NaN `fptoui`/`fptosi`) quantify 
       post (packFloat f (Float.Model.UnpackedFloat.ofInt f.format a.toInt), ())
   | _, _, .fcvt f g, (a, ()), post => convertFloat f g a fun r => post (r, ())
   | _, _, .prefetch _, (_, ()), post => post ()
+  | _, _, .declassify _, (a, ()), post => post (a, ())
 
-/-- True for opcodes that carry microarchitectural side effects (e.g. non-faulting prefetch hints)
-and must not be eliminated by DCE or deduplicated by GVN. -/
+/-- True for opcodes that carry microarchitectural side effects (e.g. non-faulting prefetch hints
+and explicit declassifications) and must not be dropped by DCE, folded, or deduplicated by GVN. -/
 @[expose] def OpCode.isEffectful {sig rs : List Ty} : OpCode sig rs → Bool
-  | .prefetch _ => true
+  | .prefetch _ | .declassify _ => true
   | _ => false
 
 /-- Weakest precondition of an operation applied to concrete/variable operands. -/

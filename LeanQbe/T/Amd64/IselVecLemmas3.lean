@@ -1040,7 +1040,7 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
   dsimp only [x64Vop] at hc_in
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
   cases code with
-  | copy t =>
+  | copy t | declassify t =>
     rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
     dsimp only [x64VopIns] at hc
     cases hw : x64VecSlotWidth t with

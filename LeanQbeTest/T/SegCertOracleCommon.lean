@@ -213,6 +213,7 @@ private def fmtOpCodeStr {sig rs : List Ty} : OpCode sig rs → String
   | .sitofp n f => s!".sitofp {n} {fmtFmt f}"
   | .fcvt f g => s!".fcvt {fmtFmt f} {fmtFmt g}"
   | .prefetch h => ".prefetch " ++ fmtPrefetchHint h
+  | .declassify t => ".declassify " ++ fmtTyStr t
 
 private def mkIndent (n : Nat) : String :=
   String.ofList (List.replicate (min n 12) ' ')

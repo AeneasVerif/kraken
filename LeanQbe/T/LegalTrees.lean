@@ -640,6 +640,20 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     .let_ (Op.mk (.prefetch h) (castArgBits h64 (legalArg target a).1, ())) fun () => k ()
   else k ()
 
+/-- Legalize an explicit `declassify` op across split pairs and widened scalar leaves. -/
+@[expose, reducible] def legalOpDeclassify (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (t : Ty)
+    (args : Tup (Arg (LVar target V)) [t])
+    (k : Tup (LVar target V) [t] → Expr V L outRs) : Expr V L outRs :=
+  let (a, ()) := args
+  legalUnaryTree target .declassify (fun _ => true)
+    (fun x cont => .let_ (op1 (.declassify .bool) x) fun (r, ()) => cont (.var r))
+    (fun n x cont =>
+      let w := target.widenWidth n
+      .let_ (op1 (.declassify (.bits w)) x) fun (r, ()) => cont (.var r))
+    (fun f x cont => .let_ (op1 (.declassify (.float f)) x) fun (r, ()) => cont (.var r))
+    t (legalArg target a) fun r => k (r, ())
+
 /-- Legalize total unsigned division/remainder (`udiv0` / `urem0`). -/
 @[expose, reducible] def legalOpUDiv0Rem0 (target : LegalTarget) {V : Ty → Type}
     {L : List Ty → Type} {outRs : List Ty} (isRem : Bool) (n : Nat)
@@ -1291,9 +1305,8 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
       emitSextToW n w a' fun sa =>
       .let_ (op1 (.sitofp w f) sa) fun (r, ()) => k ((.var r, ()), ())
   | .fcvt f g =>
-    let (a, ()) := args
-    let (a', ()) := legalArg target a
-    .let_ (op1 (.fcvt f g) a') fun (r, ()) => k ((.var r, ()), ())
+    .let_ (op1 (.fcvt f g) (legalArg target args.1).1) fun (r, ()) => k ((.var r, ()), ())
   | .prefetch h => legalOpPrefetch target h args k
+  | .declassify t => legalOpDeclassify target t args k
 
 end LeanQbe.T

@@ -488,7 +488,7 @@ theorem OpRel.simpAct_eq (hG : FRelG G' G) :
     intro ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ hargs; cases t with
     | bool => dsimp only [Op.simpAct]; exact simpAct_match_eval hG hargs rfl
     | _ => exact simpAct_none hG hargs rfl rfl
-  | prefetch _ => intro _ _ _; rfl
+  | prefetch _ | declassify _ => intro _ _ _; rfl
   | _ => intro _ _ hargs; exact simpAct_none hG hargs rfl rfl
 
 private theorem ArgRel.fpair_rel (hG : FRelG G' G) {t : Ty}

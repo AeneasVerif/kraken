@@ -437,7 +437,7 @@ def compileUArgs (Γ : List Ty) : {ts : List Ty} → Tup (Arg K) ts → Option (
 /-- Compile a typed `OpCode` and operand tuple into a `UFlat → UFlat` wrapper. -/
 def compileOpCode (Γ : List Ty) :
     {sig ts : List Ty} → OpCode sig ts → Tup (Arg K) sig → Option (UFlat → UFlat)
-  | _, _, .copy t, (a, ()) =>
+  | _, _, .copy t, (a, ()) | _, _, .declassify t, (a, ()) =>
     match isBitOrBool t, compileUArg Γ t a with
     | true, some ua => some (.let1 .id ua)
     | _, _ => none

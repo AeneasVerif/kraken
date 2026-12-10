@@ -8,6 +8,7 @@ import LeanQbe.T.SemExt.CT
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.IfOpt
 import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Logic.FrameCalc.HeadOpRules
 meta import Kraken.Mem
 meta import LeanQbe.T.CopyWiden
 
@@ -249,7 +250,109 @@ theorem dmaRoundTrip_spec (base len : BitVec 64) (txBuf : List UInt8) (m₀ m_re
     · rintro ⟨⟩ m₂ tr₂ h
       exact h
 
-/-! ## 4. Axiom Audit (`<= std3`) -/
+/-! ## 4. `OpCode.declassify` Preservation & `ObsSem.onRet` Hook Tests -/
+
+/-- `declassify` carries `isEffectful = true` and `isDoitSafe = true`, so DCE, GVN, Fold, and
+`IfOpt` preserve dead, duplicate, constant, and branch-local declassifications intact. -/
+def declassifyProg : Func [i64] [i64] :=
+  fun _ _ (x, ()) =>
+    .let_ (op2 (.add i64) (.var x) (.imm 1#64)) fun _dead =>
+    .let_ (op1 (.declassify i64) (.var x)) fun _unused =>
+    .let_ (op1 (.declassify i64) (.var x)) fun (pubX, ()) =>
+    .let_ (op1 (.declassify i64) (.imm 42#64)) fun (pubC, ()) =>
+    .let_ (op2 (.add i64) (.var pubX) (.var pubC)) fun (sum, ()) =>
+    .ret (.var sum, ())
+
+theorem declassifyProg_wf : declassifyProg.Wf := by t_wf_reify
+
+theorem declassifyProg_dce_gvn_fold :
+    Func.fold (Func.gvn (Func.dce declassifyProg)) =
+      fun _ _ (x, ()) =>
+        .let_ (op1 (.declassify i64) (.var x)) fun _ =>
+        .let_ (op1 (.declassify i64) (.var x)) fun (pubX, ()) =>
+        .let_ (op1 (.declassify i64) (.imm 42#64)) fun (pubC, ()) =>
+        .let_ (op2 (.add i64) (.var pubX) (.var pubC)) fun (sum, ()) =>
+        .ret (.var sum, ()) := by
+  t_kernel_rfl
+
+def declassifyGuardProg : Func [.bool, i64] [i64] :=
+  fun _ _ (c, x, ()) =>
+    .jnz (.var c)
+      (.let_ (op1 (.declassify i64) (.var x)) fun (r, ()) => .ret (.var r, ()))
+      (.ret (.imm 0#64, ()))
+
+theorem declassifyGuardProg_ifOpt_unchanged :
+    Func.ifOpt declassifyGuardProg = declassifyGuardProg := by
+  t_kernel_rfl
+
+/-- `Func.legal` splits `.declassify (.pair i32 .bool)` into leaf `.declassify` ops and widens
+sub-byte `.declassify (.bits 5)` to `.declassify i8` while satisfying `Func.isLegal`. -/
+def declassifyPairWide : Func [.pair i32 (.bits 5)] [.pair i32 (.bits 5)] :=
+  fun _ _ (p, ()) =>
+    .let_ (op1 (.declassify (.pair i32 (.bits 5))) (.var p)) fun (q, ()) =>
+    .ret (.var q, ())
+
+theorem declassifyPairWide_legal_out :
+    Func.legal LegalTarget.aarch64 declassifyPairWide =
+      fun _ _ (x, y, ()) =>
+        .let_ (op1 (.declassify i32) (.var x)) fun (rx, ()) =>
+        .let_ (op1 (.declassify i8) (.var y)) fun (ry, ()) =>
+        .ret (.var rx, .var ry, ()) := by
+  t_kernel_rfl
+
+theorem declassifyPairWide_isLegal :
+    (Func.legal LegalTarget.aarch64 declassifyPairWide).isLegal LegalTarget.aarch64 = true := by
+  t_kernel_rfl
+
+/-- `wp_declassify` and `FC.Head.head_wp_op1_declassify` discharge `.declassify` as a functional
+identity with zero side conditions. -/
+theorem declassifyProg_wp (Γ : Env) (x : BitVec 64) (m : Mem 64) (X : XPost) :
+    declassifyProg.wp Γ (x, ()) m (fun (r, ()) m' => r = x + 42#64 ∧ m' = m) X := by
+  apply FC.Head.head_wp_op2_add rfl rfl
+  apply FC.Head.head_wp_op1_declassify rfl
+  apply FC.Head.head_wp_op1_declassify rfl
+  dsimp only [op1, Arg.val]
+  apply wp_declassify (t := i64) (.imm 42#64) _ fun _ hr => ?_
+  subst hr
+  apply FC.Head.head_wp_op2_add rfl rfl
+  exact ⟨rfl, rfl⟩
+
+/-- Non-trivial `ObsSem.onRet` counter semantics (`+1` per `.let_`, `+10` on `.ret`) verifying
+`wpGen`, `Func.renorm_wpGen_iff`, and `Func.wpGen_conj_prod` thread `onRet` accurately. -/
+def ObsSem.retCount : ObsSem Nat where
+  onLet _ _ n k := k (n + 1)
+  onLoad _ _ n k := k n
+  onStore _ _ n k := k n
+  onJnz _ n k := k n
+  onJump n k := k n
+  onRet n k := k (n + 10)
+
+theorem ObsSem.retCount_mono : ObsSem.retCount.Mono where
+  let_mono _ _ _ _ _ h hk := h _ hk
+  load_mono _ _ _ _ _ h hk := h _ hk
+  store_mono _ _ _ _ _ h hk := h _ hk
+  jnz_mono _ _ _ _ h hk := h _ hk
+  jump_mono _ _ _ h hk := h _ hk
+  call_mono _ _ _ _ h hk := h _ hk
+  ret_mono _ _ _ h hk := h _ hk
+  exit_mono _ _ _ _ h hk := h _ hk
+
+theorem declassifyProg_onRet_conj (Γ : Env) (Γ_cnt : WpEnvG Nat) (x : BitVec 64) (m : Mem 64) :
+    declassifyProg.wpGen (ObsSem.plain.prod ObsSem.retCount) ((WpEnvG.ofEnv Γ).Prod Γ_cnt)
+      (x, ()) m ((), 0)
+      (fun (r, ()) m' w => (r = x + 42#64 ∧ m' = m) ∧ w.2 = 15)
+      (fun _ _ _ _ _ => False) := by
+  have hwp := (Func.wp_iff_wpGen declassifyProg_wf).mp
+    (declassifyProg_wp Γ x m (fun _ _ _ _ => False))
+  have hcnt : declassifyProg.wpGen ObsSem.retCount Γ_cnt (x, ()) m 0
+      (fun _ _ n => n = 15) (fun _ _ _ _ _ => False) := rfl
+  have hcomb := Func.wpGen_conj_prod ObsSem.plain_mono ObsSem.retCount_mono
+    declassifyProg_wf hwp hcnt
+  exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.retCount_mono)
+    (fun _ _ _ _ _ _ _ _ h => h) declassifyProg_wf
+    (fun _ _ _ h => h) (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
+
+/-! ## 5. Axiom Audit (`<= std3`) -/
 
 /--
 info: 'LeanQbe.T.Func.wp_iff_wpGen' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -272,6 +375,7 @@ info: 'LeanQbe.T.SemExt.emitCountMod_isDoitSafe' depends on axioms: [propext, Cl
 #assert_std3 LeanQbeTest.T.SemExtTest.ctMuxXor_functional_and_ct
 #assert_std3 LeanQbeTest.T.SemExtTest.mmioPumpStep_protocol
 #assert_std3 LeanQbeTest.T.SemExtTest.dmaRoundTrip_spec
+#assert_std3 LeanQbeTest.T.SemExtTest.declassifyProg_onRet_conj
 
 end LeanQbeTest.T.SemExtTest
 end

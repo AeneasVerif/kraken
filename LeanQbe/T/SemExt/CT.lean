@@ -63,12 +63,12 @@ def OpCode.isDoitSafe {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
   | .shufd t _ | .shufb t | .alignr t _ | .blendw t _ => !t.hasFloat
   | .fshl _ | .fshr _ | .clz _ | .cls _ | .rbit _ | .ctz _ | .popcnt _
   | .zext _ _ | .sext _ _ | .trunc _ _ | .ofBool _ | .addc _ | .subb _ | .umulw _ | .smulw _
-  | .sha256rnds2 | .sha256msg1 | .sha256msg2 | .prefetch _ => true
+  | .sha256rnds2 | .sha256msg1 | .sha256msg2 | .prefetch _ | .declassify _ => true
 
 /-- DOIT constant-time observation semantics: enforces `OpCode.isDoitSafe` on every `.let_` and
 records all memory addresses (including `.prefetch` cache/TLB hints), branch directions (`.jnz`,
 NOT branchless `.select`), calls, and exits. -/
-def ObsSem.ct : ObsSem LeakTrace where
+@[reducible] def ObsSem.ct : ObsSem LeakTrace where
   onLet {sig rs} c args tr k :=
     OpCode.isDoitSafe c = true ∧
       match rs, c with
@@ -92,6 +92,7 @@ theorem ObsSem.ct_mono : ObsSem.ct.Mono where
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
 /-- `Func.renorm` preserves DOIT constant-time `wpGen ObsSem.ct` specifications identically. -/

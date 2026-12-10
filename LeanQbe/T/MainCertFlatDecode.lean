@@ -137,6 +137,7 @@ private abbrev AnyOpCode := (as : List Ty) × (rs : List Ty) × OpCode as rs
 
 private def tyOpTable : List (Name × (Ty → AnyOpCode)) :=
   [ (``LeanQbe.T.OpCode.copy, fun t => ⟨[t], [t], .copy t⟩)
+  , (``LeanQbe.T.OpCode.declassify, fun t => ⟨[t], [t], .declassify t⟩)
   , (``LeanQbe.T.OpCode.add, fun t => ⟨[t, t], [t], .add t⟩)
   , (``LeanQbe.T.OpCode.sub, fun t => ⟨[t, t], [t], .sub t⟩)
   , (``LeanQbe.T.OpCode.mul, fun t => ⟨[t, t], [t], .mul t⟩)

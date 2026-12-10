@@ -387,7 +387,7 @@ def emitSDiv0Rem0 (isRem : Bool) (n : Nat) (a b : Arg SV (.bits n)) : M (Tup SV 
 
 /-- Emit a scalar operation into fresh `%v*` result temporaries. -/
 def emitOp : {sig rs : List Ty} → OpCode sig rs → Tup (Arg SV) sig → M (Tup SV rs)
-  | _, _, .copy t, (a, ()) => do
+  | _, _, .copy t, (a, ()) | _, _, .declassify t, (a, ()) => do
     liftE (checkScalarTy t)
     let v ← freshVar
     ins s!"{v} =l copy {argStr a}"

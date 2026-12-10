@@ -550,8 +550,8 @@ theorem mwCheckFnSpan_wp (Γ : Env) :
     · have hTagPos : 1 ≤ tag := by
         have : tag ≠ 0 := fun h => hTNe (by dsimp only [tag] at h; rw [h]; rfl); omega
       simp only [wp_let_cmp_eq, wp_let_and_eq, wp_let_or_eq,
-        Arg.val_var, Arg.val_imm, Ty.hasFloat, lift2, liftCmp, cast_eq,
-        evalBits_eq_beq, evalBits_ule_eq, Bool.false_eq_true, ite_false]
+        Arg.val_var, Arg.val_imm, lift2, liftCmp, cast_eq,
+        evalBits_eq_beq, evalBits_ule_eq]
       rw [wp_let_select_var]; dsimp only [Arg.val_var, Arg.val_imm]
       rw [wp_let_select_var]; dsimp only [Arg.val_var, Arg.val_imm]
       wa_step_straight

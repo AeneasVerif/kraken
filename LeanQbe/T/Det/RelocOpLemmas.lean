@@ -132,7 +132,7 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     subst he₂
     exact ⟨List.length_map _, RelocEnvRel.pushVarInfos_ofKind henv⟩
   cases code with
-  | copy t =>
+  | copy t | declassify t =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [evalOp, evalArgs] at he₁ he₂
     peel1 he₁ => a₁ ha1

@@ -841,7 +841,7 @@ def emitShaOp (fnName : String) (dst : String) (args : List String) : EmitM Stri
 /-- Render any `OpCode sig rs` statement binding `outs` from `args`. -/
 def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig →
     EmitM String
-  | _, _, .copy t, (v, _), (a, _) => do
+  | _, _, .copy t, (v, _), (a, _) | _, _, .declassify t, (v, _), (a, _) => do
     noteTy t
     pure s!"  {v} = {ppArg a};\n"
   | _, _, .add t, (v, _), (a, b, _) =>

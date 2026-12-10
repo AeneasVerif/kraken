@@ -230,7 +230,8 @@ def addSlotIfNew (q : Nat) (acc : List Nat) : List Nat :=
 
 def scanOpCodeSlotTag (nv : Nat) (tags : Trie SlotTag) :
     {sig rs : List Ty} → OpCode sig rs → Tup (Arg K) sig → Trie SlotTag
-  | _, _, .copy _, (a, ()) => tags.insert nv (argSlotTag nv tags a)
+  | _, _, .copy _, (a, ()) | _, _, .declassify _, (a, ()) =>
+      tags.insert nv (argSlotTag nv tags a)
   | _, _, .add (.bits 64), (a, b, ()) =>
       let t := match argSlotTag nv tags a, b with
         | .hdrOff off, .imm c => .hdrOff (off + c.toNat)

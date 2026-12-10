@@ -260,7 +260,7 @@ public theorem recordBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           deferBoolDef_ok hdefs hlt hnle hpair ha hb⟩
       | bits _ | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
     | bool | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
-  | copy _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
+  | copy _ | declassify _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
   | neg _ | not _ | add _ | sub _ | mul _ | and _ | or _ | xor _ | ternlog _ _
   | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | blend _ _ _
@@ -291,7 +291,7 @@ public theorem rmwVarVar?_ok {G : VCtx} {w : Nat} {sig : List Ty} {code : OpCode
         rcases hargs with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | var hmy =>
         exact ⟨_, _, hmx, hmy, (RmwOp.wp_eval _ _ _ P).mp hwp⟩
-  | copy _ | mul _ | neg _ | not _ | ternlog _ _
+  | copy _ | declassify _ | mul _ | neg _ | not _ | ternlog _ _
   | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | cmp _ _ _ _ | select _ | blend _ _ _
   | zext _ _ | sext _ _ | trunc _ _ | ofBool _
@@ -1082,7 +1082,7 @@ public theorem tryReuseFlagCmp_ok {G : VCtx} {nv k : Nat}
             dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h
         | bool | float _ | pair _ _ =>
           dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h
-      | copy _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
+      | copy _ | declassify _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
       | neg _ | not _ | add _ | sub _ | mul _ | and _ | or _ | xor _ | ternlog _ _
       | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
       | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | blend _ _ _

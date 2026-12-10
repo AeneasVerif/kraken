@@ -1191,7 +1191,7 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
   rcases op with ⟨code, args⟩
   dsimp only [compileOp] at hcomp
   cases code with
-  | copy t =>
+  | copy t | declassify t =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [compileOpCode] at hcomp
     cases his : isBitOrBool t <;> cases ha : compileUArg Γ t a <;>

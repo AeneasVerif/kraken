@@ -45,7 +45,7 @@ def tyFiMemSupported : Ty → Bool
 
 /-- Supported `OpCode` predicate for v1 scalar `≤ 64`-bit fragment. -/
 def opCodeFiSupported : {as rs : List Ty} → OpCode as rs → Bool
-  | _, _, .copy t => tyFiSupported t
+  | _, _, .copy t | _, _, .declassify t => tyFiSupported t
   | _, _, .add t => tyFiSupported t
   | _, _, .sub t => tyFiSupported t
   | _, _, .mul t => tyFiSupported t

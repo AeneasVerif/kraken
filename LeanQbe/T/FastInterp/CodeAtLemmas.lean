@@ -175,7 +175,7 @@ theorem emitTern2_length (depth : Nat) {t0 t1 t2 : Ty} (a0 : Arg K t0) (a1 : Arg
 private theorem emitOp_length_aux (depth : Nat) :
     {ts : List Ty} → (op : Op K ts) →
     (emitOp depth op).length = (emitOp 0 op).length
-  | _, ⟨.copy _, (_, ())⟩ => rfl
+  | _, ⟨.copy _, (_, ())⟩ | _, ⟨.declassify _, (_, ())⟩ => rfl
   | _, ⟨.add t, (a, b, ())⟩ => by
     cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.sub t, (a, b, ())⟩ => by

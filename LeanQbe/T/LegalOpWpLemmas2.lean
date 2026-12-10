@@ -22,6 +22,10 @@ private theorem opWp_ofNat_toNat_mod {w k : Nat} (hk : k < w) :
     (BitVec.ofNat w k).toNat % w = k := by
   rw [opWp_ofNat_toNat hk, Nat.mod_eq_of_lt hk]
 
+private theorem lift1_id : ∀ (t : Ty) (x : Val t), lift1 id id t x = x
+  | .bool, _ | .bits _, _ | .float _, _ => rfl
+  | .pair s u, (_, _) => Prod.ext (lift1_id s _) (lift1_id u _)
+
 private theorem legalOp_bits1_zero_wp (target : LegalTarget)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {res : BitVec 0} {P : Tup Val [.bits 0] → Prop}
@@ -302,6 +306,46 @@ private theorem legalTruncBits_wp (target : LegalTarget) (hv : target.valid = tr
     change (rm.val, ()) = (BitVec.setWidth (target.widenWidth n) (BitVec.setWidth n a₁), ())
     congr 1; rw [hrm, hr]
 
+private theorem legalOp_declassify_wp (target : LegalTarget)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G) (t : Ty)
+    {args₁ : Tup (Arg Val) [t]} {args₂ : Tup (Arg (LVar target Val)) [t]}
+    (hargs : TRel (ArgRel G) args₁ args₂) (hsupp : target.supportsTy t = true)
+    {P : Tup Val [t] → Prop}
+    {k : Tup (LVar target Val) [t] → Expr Val Cont rs} {m : Mem 64}
+    (hw : (Op.mk (.declassify t) args₁).wp P)
+    (hk : ∀ (r : Tup Val [t]) (lr : Tup (LVar target Val) [t]),
+      TRel (fun u x lv => valsTup lv = encodeVal target u x) r lr →
+      P r → wp Γ Q X (k lr) m) :
+    wp Γ Q X (legalOp target (Op.mk (.declassify t) args₂) k) m := by
+  rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+  dsimp only [Op.wp, vals] at hw
+  rw [OpCode.wp_declassify, ← lift1_id t a₁.val] at hw
+  dsimp only [legalOp]
+  refine legalUnaryTree_wp target OpCode.declassify (fun _ => true)
+    (fun x cont => Expr.let_ (op1 (OpCode.declassify Ty.bool) x) fun (r, _) => cont (Arg.var r))
+    (fun n x cont =>
+      let w := target.widenWidth n
+      Expr.let_ (op1 (OpCode.declassify (Ty.bits w)) x) fun (r, _) => cont (Arg.var r))
+    (fun fmt x cont =>
+      Expr.let_ (op1 (OpCode.declassify (Ty.float fmt)) x) fun (r, _) => cont (Arg.var r))
+    (onB := fun a q => q a) (onBi := fun _ a q => q a) (onF := fun _ a q => q a)
+    ?_ ?_ ?_ ?_ (fun _ _ _ hpq h => hpq _ h) (fun _ _ _ _ hpq h => hpq _ h)
+      (fun _ _ _ _ hpq h => hpq _ h)
+    t hsupp (legalArg target a₂) a₁.val (valsTup_legalArg target hG ha) (fun res => k (res, ())) m
+    (opWp_treeRel1_lift1 id id (fun _ a q => q a)
+      (fun _ _ _ h => h) t _ _ fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
+  · intro x' x cont m' hx' hpre
+    rw [wp_let, op1_wp_eq, OpCode.wp_declassify, hx']; exact hpre _ rfl
+  · intro n _ x' x cont m' hx' hpre
+    rw [wp_let, op1_wp_eq, OpCode.wp_declassify, hx']; exact hpre _ rfl
+  · intro fmt _ x' x cont m' hx' hpre
+    rw [wp_let, op1_wp_eq, OpCode.wp_declassify, hx']; exact hpre _ rfl
+  · intro u _ _ _ x p htr
+    rw [OpCode.wp_declassify, ← lift1_id u x]
+    exact opWp_lift1_of_treeRel1 id id (fun _ a q => q a)
+      (fun _ _ _ h => h) (fun _ _ _ _ hpq h => hpq _ h) u x p htr
+
 theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
@@ -317,13 +361,13 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
   if hpart : isLegalOpPart2 op₁.code = true then
     exact legalOp_wp_part2 target hv hG hop hsupp hpart hw hk
   else
-  rcases hop with ⟨code, hargs⟩
-  dsimp only at hsupp hw hpart
+  rcases hop with ⟨code, hargs⟩; dsimp only at hsupp hw hpart
   cases code with
   | copy t =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
     dsimp only [legalOp]
     exact hk _ _ (TRel.cons (valsTup_legalArg target hG ha) TRel.nil) hw
+  | declassify t => exact legalOp_declassify_wp target hG t hargs hsupp hw hk
   | add t =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
       rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs

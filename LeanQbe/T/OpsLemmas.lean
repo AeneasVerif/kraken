@@ -389,6 +389,10 @@ theorem simd128Ok_eq_true {t : Ty} :
     (post : Tup Val [] → Prop) :
     OpCode.wp (.prefetch h) args post = post () := rfl
 
+@[simp] theorem OpCode.wp_declassify (t : Ty) (args : Tup Val [t])
+    (post : Tup Val [t] → Prop) :
+    OpCode.wp (.declassify t) args post = post (args.1, ()) := rfl
+
 @[simp] theorem OpCode.wp_fadd (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fadd t) args post =
       liftFloatRel2 Float.Model.UnpackedFloat.add t args.1 args.2.1
@@ -938,7 +942,7 @@ theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args 
   | _, _, .fneg _, (_, ()), _, hw | _, _, .fabs _, (_, ()), _, hw
   | _, _, .fcmp _ _ _ rfl, (_, _, ()), _, hw
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
-  | _, _, .prefetch _, (_, ()), _, hw => ⟨_, hw⟩
+  | _, _, .prefetch _, (_, ()), _, hw | _, _, .declassify _, (_, ()), _, hw => ⟨_, hw⟩
 
 /-- Any satisfied `OpCode.wp` with postcondition `False` derives `False`. -/
 theorem OpCode.wp_false {sig rs : List Ty} (c : OpCode sig rs) (args : Tup Val sig)

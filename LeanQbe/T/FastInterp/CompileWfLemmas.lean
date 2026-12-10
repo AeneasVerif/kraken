@@ -412,7 +412,8 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     instrWfMeta fnMeta caller ins = true := by
   rcases op with ⟨c, args⟩
   cases c with
-  | copy _ => rcases args with ⟨a, ⟨⟩⟩; exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
+  | copy _ | declassify _ =>
+    rcases args with ⟨a, ⟨⟩⟩; exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
   | add t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
