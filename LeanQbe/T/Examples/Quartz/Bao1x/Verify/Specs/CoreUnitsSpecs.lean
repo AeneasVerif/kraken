@@ -253,7 +253,7 @@ private theorem updateBank_clearAll
       (.var (rst, clearAll, ctxSw, doRefill, refEnt, bank, ())))).1 k).1.1 = 0#1 := by
   subst hClr
   rcases bank with ⟨ways, repl, ⟨⟩⟩
-  dsimp only [updateBankBody, qMapArray,
+  dsimp only [updateBankBody, qMapArray, qMapArrayGo, arrayIdxWidth,
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp,
@@ -444,7 +444,7 @@ theorem dataCache_reset_establishes
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp,
-    DCacheNextIn, DCacheNextInRec.qtype, DCacheNextOut,
+    DCacheNextIn, DCacheNextInRec.qtype, DCacheNextOut, DCacheNextOutRec.qtype,
     DataCacheState, DataCacheStateRec.qtype, DCacheCtrl, DCacheCtrlRec.qtype]
   refine ⟨?_, rfl, ?_, ?_, ?_, ?_, rfl, rfl, ?_⟩
   all_goals simp [BitVec.ofBool, bv1_one_or]
@@ -477,7 +477,7 @@ theorem dataCache_amoResultValid_prev_wbStuck (arg : DCacheNextIn.interp) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp,
-    DCacheNextIn, DCacheNextInRec.qtype, DCacheNextOut,
+    DCacheNextIn, DCacheNextInRec.qtype, DCacheNextOut, DCacheNextOutRec.qtype,
     DataCacheState, DataCacheStateRec.qtype, DCacheCtrl, DCacheCtrlRec.qtype,
     DCacheWbCtrlIn, DCacheWbCtrlInRec.qtype]
 

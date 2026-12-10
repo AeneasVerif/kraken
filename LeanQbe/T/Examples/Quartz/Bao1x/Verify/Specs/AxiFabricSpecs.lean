@@ -111,27 +111,29 @@ theorem stepAdapterRd_mRready_inv
   · let arAccept : BitVec 1 := sArr &&& aVal
     let rAccept  : BitVec 1 := mRr &&& mrVal
     let burstZ   : BitVec 1 := BitVec.ofBool (burst == 0#8)
-    let dataBeat : BitVec 1 := stReg &&& rAccept
-    let nextBeat : BitVec 1 := dataBeat &&& BitVec.ofBool (burstZ == 0#1)
     let notMAr   : BitVec 1 := BitVec.ofBool (arVal == 0#1)
-    have hMrr' : (if stReg != 0#1 then
-                    (if rAccept != 0#1 then 0#1 else BitVec.ofBool (rval == 0#1) &&& notMAr)
-                  else 0#1) = 1#1 := hMrr
-    have hSt : (if stReg != 0#1 then
-                  (if rAccept != 0#1 then BitVec.ofBool (burstZ == 0#1) else 1#1)
-                else arAccept) = 1#1 ∧
-               (if dataBeat != 0#1 then 1#1 else rval &&& BitVec.ofBool (sRready == 0#1)) = 0#1 ∧
-               (if (nextBeat ||| (BitVec.ofBool (stReg == 0#1) &&& arAccept)) != 0#1 then 1#1
-                else arVal &&& BitVec.ofBool (mArready == 0#1)) = 0#1 := by
-      dsimp only [arAccept, rAccept, burstZ, dataBeat, nextBeat, notMAr] at hMrr' ⊢
-      rcases QType.bool_cases stReg with rfl | rfl
+    have hAux : ∀ (sReg : BitVec 1),
+        (if (BitVec.ofBool (sReg == 1#1)) != 0#1 then
+           (if rAccept != 0#1 then 0#1 else BitVec.ofBool (rval == 0#1) &&& notMAr)
+         else 0#1) = 1#1 →
+        (if (BitVec.ofBool (sReg == 1#1)) != 0#1 then
+           (if rAccept != 0#1 then (if burstZ != 0#1 then 0#1 else 1#1) else 1#1)
+         else (if arAccept != 0#1 then 1#1 else 0#1)) = 1#1 ∧
+        (if (BitVec.ofBool (sReg == 1#1) &&& rAccept) != 0#1 then 1#1
+         else rval &&& BitVec.ofBool (sRready == 0#1)) = 0#1 ∧
+        (if ((BitVec.ofBool (sReg == 1#1) &&& rAccept &&& BitVec.ofBool (burstZ == 0#1)) |||
+             (BitVec.ofBool (sReg == 0#1) &&& arAccept)) != 0#1 then 1#1
+         else arVal &&& BitVec.ofBool (mArready == 0#1)) = 0#1 := by
+      intro sReg hMrr'
+      dsimp only [arAccept, rAccept, burstZ, notMAr] at hMrr' ⊢
+      rcases QType.bool_cases sReg with rfl | rfl
       · simp at hMrr'
       · rcases QType.bool_cases mRr with rfl | rfl <;>
         rcases QType.bool_cases mrVal with rfl | rfl <;>
         rcases QType.bool_cases rval with rfl | rfl <;>
         rcases QType.bool_cases arVal with rfl | rfl <;>
         simp at hMrr' ⊢
-    exact hSt
+    exact hAux stReg hMrr
   · change 0#1 = 1#1 at hMrr; exact absurd hMrr (by decide)
 
 /-- **Theorem 2b (`adapter_rd_mRready_inv_preserved`):** `AdapterRdMRreadyInv` is inductively

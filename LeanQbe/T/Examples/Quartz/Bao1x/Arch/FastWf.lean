@@ -16,7 +16,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 Zero-invalidation foundation module providing:
 1. **Shared Hardware Combinators + `*_rel` Parametricity Lemmas:**
    `qRegEn`, `qRegRst`, `qRegEnRst`, `qStepUpDownSat`, `qStepDownReload`, `selectByte32`,
-   `qRotlConst`, `qPriorityFlow`, and `qMapArrayAuto` (deriving index width & bound from `len`).
+   `qRotlConst`, and `qPriorityFlow`.
 2. **Canonical Modular `QFns` Composition:**
    `bindQFns`, `bindQFns_interp`, `QFnsRel.bindWeak`, `QFnsRel.bindClosed` (single source of truth).
 3. **Unified `fast_quartz_wf` Tactic:**
@@ -98,17 +98,6 @@ Returns `(anyValid, highestPriorityPayload)`. -/
   | (v, p) :: rest =>
     let tail := qPriorityFlow defaultVal rest
     (quartz| ($v || ($tail).1, if $v then $p else ($tail).2))
-
-/-- Index bit-width needed to address an array of length `len` (`≥ 1`). -/
-@[reducible] def arrayIdxWidth (len : Nat) : Nat :=
-  if len ≤ 1 then 1 else Nat.log2 (len - 1) + 1
-
-/-- Apply `updElem` to every element `0..len-1` of `QType.array t len`, deriving both index width
-and iteration count automatically from `len`. -/
-def qMapArrayAuto {t : QType} {len : Nat}
-    (updElem : Nat → QExpr var fn t → QEExpr var fn t)
-    (arr : QExpr var fn (.array t len)) : QEExpr var fn (.array t len) :=
-  qMapArray (arrayIdxWidth len) updElem len arr
 
 end Combinators
 

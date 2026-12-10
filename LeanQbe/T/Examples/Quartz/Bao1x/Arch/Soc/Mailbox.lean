@@ -104,6 +104,48 @@ quartz_struct! MailboxOut where
   datR23      : BitVec 32
   datR24      : BitVec 32
 
+-- Per-endpoint CSR storage registers (`33 + 5 + 4 + 2 + 2 = 46` FF).
+quartz_struct! MboxEndCsrStateRec where
+  wdata     : CsrPulseReg 32
+  pendingWr : CsrPulseReg 4
+  enable    : BitVec 4
+  control   : CsrPulseReg 1
+  done      : CsrPulseReg 1
+
+-- Per-endpoint EventManager + sticky error flags (`1 + 2 + 2 + 2 + 1 + 1 = 9` FF).
+quartz_struct! MboxEndEvStateRec where
+  availablePending : BitVec 1
+  abortInit        : EventFlexState 1
+  abortDone        : EventFlexState 1
+  error            : EventFlexState 1
+  txErr            : BitVec 1
+  rxErr            : BitVec 1
+
+-- Single mailbox endpoint state (`46 + 9 + 5 = 60` FF).
+quartz_struct! MboxEndpointStateRec where
+  csr : MboxEndCsrStateRec
+  ev  : MboxEndEvStateRec
+  fsm : AbortFsmState
+
+-- CPU-side `mailbox` state (`60 + 1 + 32 + 32 = 125` core + `32` readBank = `157` FF).
+quartz_struct! MailboxStateRec where
+  endpoint : MboxEndpointStateRec
+  loopback : BitVec 1
+  txFifo   : SyncFifoState
+  rxFifo   : SyncFifoState
+  readBank : CsrReadBankState 32
+
+-- Peer-side `mb_client` state (`60 + 1 = 61` core + `32` readBank = `93` FF).
+quartz_struct! MbClientStateRec where
+  endpoint : MboxEndpointStateRec
+  wPending : BitVec 1
+  readBank : CsrReadBankState 32
+
+-- Unified `mailbox` + `mb_client` + dual readback banks (`157 + 93 = 250` FF exact).
+quartz_struct! MailboxSubsysStateRec where
+  mailbox  : MailboxStateRec
+  mbClient : MbClientStateRec
+
 end
 
 @[expose] public section
@@ -124,33 +166,22 @@ def offDone        : Nat := 7
 def offMbLoopback  : Nat := 8
 
 /-- Per-endpoint CSR storage registers (`33 + 5 + 4 + 2 + 2 = 46` FF). -/
-abbrev MboxEndCsrState : QType := .struct "MboxEndCsrState"
-  [ ("wdata", CsrPulseReg 32), ("pendingWr", CsrPulseReg 4), ("enable", .bits 4)
-  , ("control", CsrPulseReg 1), ("done", CsrPulseReg 1) ]
+abbrev MboxEndCsrState : QType := MboxEndCsrStateRec.qtype
 
 /-- Per-endpoint EventManager + sticky error flags (`1 + 2 + 2 + 2 + 1 + 1 = 9` FF). -/
-abbrev MboxEndEvState : QType := .struct "MboxEndEvState"
-  [ ("availablePending", .bool), ("abortInit", EventFlexState 1)
-  , ("abortDone", EventFlexState 1), ("error", EventFlexState 1)
-  , ("txErr", .bool), ("rxErr", .bool) ]
+abbrev MboxEndEvState : QType := MboxEndEvStateRec.qtype
 
 /-- Single mailbox endpoint state (`46 + 9 + 5 = 60` FF). -/
-abbrev MboxEndpointState : QType := .struct "MboxEndpointState"
-  [ ("csr", MboxEndCsrState), ("ev", MboxEndEvState), ("fsm", AbortFsmState.qtype) ]
+abbrev MboxEndpointState : QType := MboxEndpointStateRec.qtype
 
 /-- CPU-side `mailbox` state (`60 + 1 + 32 + 32 = 125` core + `32` readBank = `157` FF). -/
-abbrev MailboxState : QType := .struct "MailboxState"
-  [ ("endpoint", MboxEndpointState), ("loopback", .bool)
-  , ("txFifo", SyncFifoState.qtype), ("rxFifo", SyncFifoState.qtype)
-  , ("readBank", CsrReadBankState 32) ]
+abbrev MailboxState : QType := MailboxStateRec.qtype
 
 /-- Peer-side `mb_client` state (`60 + 1 = 61` core + `32` readBank = `93` FF). -/
-abbrev MbClientState : QType := .struct "MbClientState"
-  [ ("endpoint", MboxEndpointState), ("wPending", .bool), ("readBank", CsrReadBankState 32) ]
+abbrev MbClientState : QType := MbClientStateRec.qtype
 
 /-- Unified `mailbox` + `mb_client` + dual readback banks (`157 + 93 = 250` FF exact). -/
-abbrev MailboxSubsysState : QType := .struct "MailboxSubsysState"
-  [ ("mailbox", MailboxState), ("mbClient", MbClientState) ]
+abbrev MailboxSubsysState : QType := MailboxSubsysStateRec.qtype
 
 /-- Exact flop accounting & zero-padding checks (`250` FF = `186` core + `64` readBanks). -/
 theorem mailbox_layout_checks :

@@ -392,7 +392,7 @@ def updateBankBody (updWayFn : fn UpdWayIn.qtype TlbWay.qtype)
     let a    := $u
     let bank := a.bank
     let repl := bank.entryToReplace
-    let waysNext := $(qMapArray 3 (fun k cur =>
+    let waysNext := $(qMapArray (fun k cur =>
       let idx : QExpr var fn (.bits 3) := .const (BitVec.ofNat 3 k)
       (quartz|
         let wIn : UpdWayIn :=
@@ -401,7 +401,7 @@ def updateBankBody (updWayFn : fn UpdWayIn.qtype TlbWay.qtype)
           , contextSwitching := a.contextSwitching
           , refillEnt := a.refillEnt
           , oldWay := $cur }
-        updWayFn(wIn))) 8 (quartz| bank.ways))
+        updWayFn(wIn))) (quartz| bank.ways))
     let replNext := if a.rst then 0#3 else if a.doRefill then repl + 1#3 else repl
     { ways := waysNext, entryToReplace := replNext : TlbBankState })
 

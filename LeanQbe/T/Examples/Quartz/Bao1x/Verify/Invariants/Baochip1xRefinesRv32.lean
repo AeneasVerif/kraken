@@ -257,7 +257,7 @@ theorem qStepVexCacheSrams_projCmds_transparent
           (.var stDcD) (.var cmdDcD) (.var rDD) (.var qDD)).interp.2, ()) := by
     dsimp only [combEval, qStepVexCacheSrams, sExt',
       stIcB, stIcT, stDcT, stDcD, cmdIcB, cmdIcT, cmdDcT, cmdDcD]
-    rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+    erw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp]
     generalize (qRam512x64.step QType.interp QType.interpFn).interp = f512
     generalize (qRam128x22.step QType.interp QType.interpFn).interp = f128
     generalize (qRam1024x32Mask4.step QType.interp QType.interpFn).interp = f1024
@@ -419,14 +419,16 @@ theorem baochip1xSiliconWrap_step_vex_eq
       baochip1xOutCacheSrams res.2 =
         qget((combEval qStepVexCacheSrams
           (1#1, sramSt, vexOutSramCmd vexRes.2, sExt', ())) .out) := by
-    dsimp only [feedRamsToBaochip1x, feedRamsToBaochip1xIn, feedRamsToCacheSramExt, inp0,
-      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
-    rw [qBaochip1xSiliconWrap_functional_transparent, qBaochip1x_stepFn_eq]
-    dsimp only [baochip1xCoreStepFn, vexRes, vexInOfBaochip1x, socInOfBaochip1x,
+    have hFeed : feedRamsToBaochip1x rams (ClockTicks5.allActive, 0#1, inp0, ()) =
+        (ClockTicks5.allActive, 0#1, feedRamsToBaochip1xIn rams inp0, ()) := rfl
+    rw [hFeed, qBaochip1xSiliconWrap_functional_transparent, qBaochip1x_stepFn_eq]
+    dsimp only [baochip1xCoreStepFn]
+    erw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+         FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+    dsimp only [vexRes, vexInOfBaochip1x, socInOfBaochip1x,
+      feedRamsToBaochip1xIn, feedRamsToCacheSramExt,
       feedRamsToVexCore, st0, inp0, sExt', combEval, QSeqModule.stepFn,
       baochip1xOutCacheSrams, vexOutSramCmd]
-    rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-        FastWf.bindQFns_interp, FastWf.bindQFns_interp]
     generalize (DbusAxi.dbusAxiFullOut.body QType.interp QType.interpFn).interp = fAxi
     generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
     generalize (Soc.CramAxiSoc.qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc

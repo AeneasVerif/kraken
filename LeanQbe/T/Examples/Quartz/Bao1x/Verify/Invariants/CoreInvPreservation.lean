@@ -697,7 +697,7 @@ theorem dcacheNext_preserves_hwInv (inp : DataCache.DCacheNextIn.interp)
     DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
     DataCache.DCacheWbInternal, DataCache.DCacheWbInternalRec.qtype,
     DataCache.DCacheFlushMemIn, DataCache.DCacheFlushMemInRec.qtype,
-    DataCache.DCacheNextOut,
+    DataCache.DCacheNextOut, DataCache.DCacheNextOutRec.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp]
