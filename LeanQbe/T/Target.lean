@@ -735,6 +735,9 @@ structure FrameIsa (Reg Directive : Type) where
   /-- Optional `vzeroupper` transition snippet emitted before ABI calls and function returns/exits
   when a function touches >128-bit (`ymm`/`zmm`) vectors (`none` = no transition directive). -/
   preCallVzero? : Option (List Directive) := none
+  /-- Optional materialization of a 64-bit symbol address (`Expr.roAddr sym`) into GPR `rd`
+  preserving all flags (`none` = target does not enable `.roAddr`). -/
+  roAddr? : Option (Reg → Sym → List Directive) := none
 
 /-- Pre-call `vzeroupper` directive sequence (`[]` when `!usesYmm` or `preCallVzero? = none`). -/
 @[reducible] def FrameIsa.preCallVzero {Reg Directive : Type}
@@ -840,7 +843,7 @@ mutual
     Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ (ts := ts) op k =>
     I.supportsOp op.code op.args && (k (Tup.units ts)).backendOk I
-  | .roAddr _ _ => false
+  | .roAddr _ k => I.frame.roAddr?.isSome && I.isLegalTy i64 && (k ()).backendOk I
   | .load t _ k => I.isLegalTy i64 && I.isLegalTy t && (k ()).backendOk I
   | .store (t := t) _ _ k => I.isLegalTy i64 && I.isLegalTy t && k.backendOk I
   | .call _ (as := as) (bs := bs) _ k =>
@@ -1825,6 +1828,11 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
         (fun s' => (∀ vr, (M.getVec s' vr).setWidth 128 = (M.getVec s vr).setWidth 128) ∧
           M.mem s' = M.mem s) post :=
     by intros; contradiction
+  roAddr_spec : ∀ {fn h k rd sym s post},
+    f.roAddr? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
+    M.FallsTo condReads h k (fn rd sym) (rd :: f.scratch) [] FlagMask.none s
+      (fun s' => M.getGpr s' rd = M.addrBits (M.labelAddr h sym) ∧ M.mem s' = M.mem s) post :=
+    by intros; contradiction
 
 structure FrameTarget {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
     (condReads : C → FlagMask) : Type extends FramePreds M where
@@ -2318,6 +2326,48 @@ registers/flags. Vacuously `True` when `tables = []`. -/
 
 theorem TablesOk_nil (h : T.mach.Host) : T.TablesOk h [] :=
   fun _ hmem => nomatch hmem
+
+/-- Host-level `.rodata` symbol address agreement: every symbol mapped by `ro.addr`
+resolves to the same 64-bit address as `T.mach.labelAddr h sym`. -/
+@[expose] def RoAddrOk (h : T.mach.Host) (ro : RoState) : Prop :=
+  ∀ sym p, ro.addr sym = some p → T.mach.addrBits (T.mach.labelAddr h sym) = p
+
+theorem RoAddrOk_empty (h : T.mach.Host) : T.RoAddrOk h RoState.empty :=
+  fun _ _ hp => by cases hp
+
+/-- SLRO sibling of `Target.FnSpec` fixing immutable `Eq ro.mem` in the caller frame `R`.
+At `ro = RoState.empty`, equivalent to `Target.FnSpec`; any `FnSpec` lifts trivially to
+`FnSpecRo` for any `ro`. -/
+@[expose] def FnSpecRo (h : T.mach.Host) (ro : RoState) (sym : Sym) {as bs : List Ty}
+    (spec : Spec as bs) (n nX : Nat) : Prop :=
+  ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+  ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
+    T.ArgsIn args s → T.frameSpec.raReg s ra → T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
+    (T.mach.mem s =⋆ Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆ (Eq ro.mem ⋆ R)) →
+    Eventually (T.mach.step h)
+      (fun st =>
+        (T.mach.pc st = ra ∧
+          ∃ (rets : Tup Val bs) (m' : Mem 64),
+            Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s (T.mach.data st) ∧
+            (T.mach.mem (T.mach.data st) =⋆
+              Eq m' ⋆ T.Exit (T.mach.getGpr s T.frame.sp) n ⋆ (Eq ro.mem ⋆ R))) ∨
+        (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
+          X sym' cs xs m' ∧ T.Defined h sym' ∧ T.mach.pc st = T.mach.labelAddr h sym' ∧
+          T.ArgsIn xs (T.mach.data st) ∧
+          T.frameSpec.spEntry (T.mach.getGpr (T.mach.data st) T.frame.sp) ∧
+          ∃ (ra' : T.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+            nX ≤ n' ∧ n' + T.frame.raBytes ≤ 2 ^ 64 ∧ T.frameSpec.raReg (T.mach.data st) ra' ∧
+            (T.mach.mem (T.mach.data st) =⋆
+              Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆
+                F ⋆ (Eq ro.mem ⋆ R))))
+      (T.mach.mkState s (T.mach.labelAddr h sym))
+
+theorem FnSpecRo.of_fnSpec {h : T.mach.Host} {ro : RoState} {sym : Sym} {as bs : List Ty}
+    {spec : Spec as bs} {n nX : Nat} (hf : T.FnSpec h sym spec n nX) :
+    T.FnSpecRo h ro sym spec n nX :=
+  fun args m Q X hspec s ra R hargs hra hsp hmem =>
+    hf args m Q X hspec s ra (Eq ro.mem ⋆ R) hargs hra hsp hmem
+
 end Target
 
 theorem core_bitcount_and_fp_gates (n : Nat) (f : Fmt)

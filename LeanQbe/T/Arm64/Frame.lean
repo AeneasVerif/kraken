@@ -460,6 +460,7 @@ def armEmitTable (tbl : CallTable) : List Directive :=
   tableStride := 4
   callTable := armCallTable
   emitTable := armEmitTable
+  roAddr? := some (fun rd sym => armSymAddrReg sym rd)
 
 /-- AAPCS64 Arm64 frame predicates (`Prop`-valued invariants, zero `*Lemmas*` imports). -/
 @[reducible] def armFramePreds : FramePreds armMach where

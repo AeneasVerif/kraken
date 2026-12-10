@@ -713,7 +713,16 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
         prepend (mc ++ c)
           (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts
             tables usesYmm)
-  | .roAddr _ _ => .error "roAddr: unsupported"
+  | .roAddr sym k =>
+    match stepPre I h ip st with
+    | none => .error "roAddr: pre"
+    | some (mc, st1) =>
+      match lowerRoAddr I h nv st1 sym with
+      | none => .error "roAddr: target/dst"
+      | some (c, st2) =>
+        prepend (mc ++ c)
+          (lowerFlatExpr I h E fn k (vDepth + 1) (vEnv.insert vDepth nv) lEnv (nv + 1) nl (ip + 1)
+            st2 ft fwd fwdTgts tables usesYmm)
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"

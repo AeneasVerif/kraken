@@ -146,7 +146,9 @@ def toTreeExpr {rs : List Ty} :
     let (tk, r) := toTreeExpr (k (Tup.levels ts nv)) (nv + ts.length) nl (ip + 1)
       (recordTypes (levelTypes nv ts) tys)
     (.let_ [] ip nv ts op tk, r)
-  | .roAddr _ _, nv, nl, ip, tys => (.stop ip, nv, nl, ip + 1, tys)
+  | .roAddr _ k, nv, nl, ip, tys =>
+    let (tk, r) := toTreeExpr (k nv) (nv + 1) nl (ip + 1) (tys.insert nv i64)
+    (.let_ [] ip nv [i64] ⟨.copy i64, (.imm 1#64, ())⟩ tk, r)
   | .load t a k, nv, nl, ip, tys =>
     let (tk, r) := toTreeExpr (k nv) (nv + 1) nl (ip + 1) (tys.insert nv t)
     (.load [] ip nv t a tk, r)

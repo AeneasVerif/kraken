@@ -954,6 +954,9 @@ theorem x64FrameSpec_spec :
         exact ⟨⟨hlowV, rfl⟩, fun _ _ => rfl, hkeepV, fun _ _ => rfl⟩
     exact Program.wp.eventually hwp hc (fun s' ⟨hq, hfr⟩ => hk s' hq hfr)
       (fun _ _ hf => False.elim hf)
+  roAddr_spec {fn h k rd sym s post} hfn _ _ := by
+    cases hfn
+    exact x64SymAddr_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s)
 
 @[expose] def x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads where
   toFramePreds := x64FramePreds

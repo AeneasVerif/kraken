@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.RegaLemmas2
 public import LeanQbe.T.RegaLemmas3
+public import LeanQbe.T.RodataLemmas
 
 /-!
 # `RegaLemmas` Part 4: `Wf.induct` Correctness of `lowerExpr`, `lowerBlocks`, and `lowerFn`
@@ -455,16 +456,59 @@ end Basic
 /-! ## The main induction -/
 
 
+theorem sep_eq_eq_sep_iff (a b : Mem 64) (P : Mem 64 → Prop) (m : Mem 64) :
+    (m =⋆ Eq a ⋆ Eq b ⋆ P) ↔ a.inter b = ∅ ∧ (m =⋆ Eq (a.union b) ⋆ P) := by
+  constructor
+  · intro h
+    have h' : (m =⋆ (Eq a ⋆ Eq b) ⋆ P) := sep_cast h (by ac_rfl)
+    rcases sep_iff.mp h' with ⟨m12, mp, hunion1, hdisj1, hm12, hmp⟩
+    rcases sep_iff.mp hm12 with ⟨ma, mb, hunion2, hdisj2, rfl, rfl⟩
+    refine ⟨hdisj2, sep_iff.mpr ⟨a.union b, mp, ?_, ?_, rfl, hmp⟩⟩
+    · rwa [hunion2]
+    · rwa [hunion2]
+  · rintro ⟨hdisj, h⟩
+    rcases sep_iff.mp h with ⟨m12, mp, hunion1, hdisj1, rfl, hmp⟩
+    have h' : (m =⋆ (Eq a ⋆ Eq b) ⋆ P) :=
+      sep_iff.mpr ⟨a.union b, mp, hunion1, hdisj1, sep_iff.mpr ⟨a, b, rfl, hdisj, rfl, rfl⟩, hmp⟩
+    exact sep_cast h' (by ac_rfl)
+
+theorem inv_ro_iff {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData} {ra : T.mach.Addr}
+    {n : Nat} {m : Mem 64} {s : T.mach.MData} {σ : List (BitVec 64)} {zl : Bool}
+    {roMem : Mem 64} {Rf : Mem 64 → Prop} :
+    Inv T hints s₀ ra n (Eq roMem ⋆ Rf) m s σ zl ↔
+      (roMem.inter m = ∅ ∧ Inv T hints s₀ ra n Rf (roLoadMem roMem m) s σ zl) := by
+  unfold Inv FrZ
+  constructor
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩
+    have h4' : T.mach.mem s =⋆ Eq roMem ⋆ Eq m ⋆
+        (array64 (baseZ T hints s₀ zl) σ ⋆
+          ((if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
+            else csSaved T hints s₀ ra) ⋆
+          (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
+            (n - frameZ T hints zl) ⋆ Rf))) :=
+      sep_cast h4 (by ac_rfl)
+    obtain ⟨hdisj, h4''⟩ := (sep_eq_eq_sep_iff roMem m _ _).mp h4'
+    exact ⟨hdisj, h1, h2, h3, sep_cast h4'' (by ac_rfl), h5, h6, h7⟩
+  · rintro ⟨hdisj, h1, h2, h3, h4, h5, h6, h7⟩
+    have h4' : T.mach.mem s =⋆ Eq roMem ⋆ Eq m ⋆
+        (array64 (baseZ T hints s₀ zl) σ ⋆
+          ((if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
+            else csSaved T hints s₀ ra) ⋆
+          (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
+            (n - frameZ T hints zl) ⋆ Rf))) :=
+      (sep_eq_eq_sep_iff roMem m _ _).mpr ⟨hdisj, sep_cast h4 (by ac_rfl)⟩
+    exact ⟨h1, h2, h3, sep_cast h4' (by ac_rfl), h5, h6, h7⟩
+
 section Main
 variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
-  {tables : List CallTable} {usesYmm : Bool} {Γ : Env} {fn : Sym}
+  {tables : List CallTable} {ro : RoState} {usesYmm : Bool} {Γ : Env} {fn : Sym}
   {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX : Nat} {Rf : Mem 64 → Prop} {bound : Sym → Nat}
   {rs : List Ty} {Q : Post rs} {X : XPost}
 
-/-- The `Wf.induct` motive. -/
+/-- The `Wf.induct` motive (SLRO-generalized over `ro : RoState`). -/
 @[expose]
 def Motive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
-    (tables : List CallTable) (Γ : Env) (fn : Sym)
+    (tables : List CallTable) (ro : RoState) (Γ : Env) (fn : Sym)
     (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop) {rs : List Ty}
     (Q : Post rs) (X : XPost) (G : VCtx) (D : Ctx Cont LNat)
     (e₁ : Expr Val Cont rs) (e₂ : Expr VNat LNat rs) (usesYmm : Bool := false) : Prop :=
@@ -476,13 +520,14 @@ def Motive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
     .ok (c, nv', nl', ip') →
   c.IsInfixAt (T.mach.prog host) k → FT T host fn ft (k + c.length) →
   FwdBound nl fwd fwdTgts → DScope nl D →
-  DOk T host hints E tables fn s₀ ra n nX Rf Q X fwd G D → Agree T G nv st s σ →
-  MemDefsOk G m nv st.memDefs →
-  Inv T hints s₀ ra n Rf m s σ (isZeroLeaf T.toIsa hints E tables) → wp Γ Q X e₁ m →
-  T.mach.Run host k s (FnPost T host s₀ ra n nX Rf Q X)
+  DOk T host hints E tables fn s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X fwd G D → Agree T G nv st s σ →
+  MemDefsOk G (roLoadMem ro.mem m) nv st.memDefs →
+  Inv T hints s₀ ra n (Eq ro.mem ⋆ Rf) m s σ (isZeroLeaf T.toIsa hints E tables) →
+  wpRo ro Γ Q X e₁ m →
+  T.mach.Run host k s (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)
 
 /-- Jump to a join point `J = LabJ G' codeℓ entryℓ` after targets hold. -/
-theorem enter_labJ (hy : Hyps T host hints E Γ s₀ n nX bound tables) {G G' : VCtx}
+theorem enter_labJ (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G G' : VCtx}
     (hGs : ∀ p ∈ G', p ∈ G)
     {ts : List Ty} {args₁ : Tup (Arg Val) ts} {args : Tup (Arg VNat) ts}
     (hargs : TRel (ArgRel G) args₁ args)
@@ -576,16 +621,16 @@ private theorem wf_jump_right {G : VCtx} {D : Ctx Cont LNat}
       e₁ = .jump J₁ args₁ ∧ ⟨ts, J₁, j₂⟩ ∈ D ∧ TRel (ArgRel G) args₁ args₂ := by
   cases h with | jump hj hargs => exact ⟨_, _, rfl, hj, hargs⟩
 
-theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables)
+theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
     {G : VCtx} {D' : Ctx Cont LNat}
     {fwd : Trie Nat} {fwdTgts : Trie Bool}
-    (hD' : DOk T host hints E tables fn s₀ ra n nX Rf Q X fwd G D')
+    (hD' : DOk T host hints E tables fn s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X fwd G D')
     {nvg : Nat} {stg : SymState T.toIsa}
     {sg : T.mach.MData} {σg : List (BitVec 64)} (hAg : Agree T G nvg stg sg σg) :
     ∀ {sig : List (List Ty)} {bs₁ : Blocks Val Cont rs sig} {bs₂ : Blocks VNat LNat rs sig},
     WfB G D' bs₁ bs₂ →
     (∀ {ts} (i : Member ts sig) (xs₁ : Tup Val ts) (xs₂ : Tup VNat ts),
-      Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X (Tup.zip xs₁ xs₂ ++ G) D'
+      Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X (Tup.zip xs₁ xs₂ ++ G) D'
         (bs₁.get i xs₁) (bs₂.get i xs₂) usesYmm) →
     ∀ (lid nv nl ip : Nat) (ft : Option Nat) (cb : List T.Directive) (nv' nl' ip' kb : Nat),
     nvg ≤ nv → FwdBound nl fwd fwdTgts → DScope nl D' →
@@ -593,7 +638,8 @@ theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables)
       tables usesYmm =
       .ok (cb, nv', nl', ip') →
     cb.IsInfixAt (T.mach.prog host) kb → FT T host fn ft (kb + cb.length) →
-    Closed Γ Q X bs₁ (makeLabJs T host hints E tables fn s₀ ra n nX Rf Q X fwd G sig lid)
+    ClosedRo ro Γ Q X bs₁
+      (makeLabJs T host hints E tables fn s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X fwd G sig lid)
   | [], .nil, .nil, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | ts :: _, .cons b₁ bs₁, .cons b₂ bs₂, .cons hb0 hbs', ihb, lid, nv, nl, ip, ft, cb,
       nv', nl', ip', kb, hle, hFb, hSc, hpb, hcode, hft => by
@@ -611,7 +657,7 @@ theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables)
           by_cases hbeq : (Nat.beq (tgtLab fwd j') fwdTgt && (fwd.find? fwdTgt).isNone) = true
           · simp only [Bool.and_eq_true, Nat.beq_eq] at hbeq; exact hbeq.1
           · exact absurd (by simp [hbeq]) hgd
-        simp only [Closed, makeLabJs]
+        simp only [ClosedRo, makeLabJs]
         refine ⟨?_, lowerBlocks_closed hy hD' hAg hbs' (fun i => ihb (.there i)) (lid + 1)
           (nv + ts.length) nl (ip + 1) ft cb nv' nl' ip' kb
           (Nat.le_trans hle (Nat.le_add_right _ _)) hFb hSc hpb hcode hft⟩
@@ -724,7 +770,7 @@ theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables)
                 have hle' := lowerExpr_nv_le hlb
                 have hnv1 : nv ≤ nv1 := by omega
                 have hnl1 : nl ≤ nl1 := hle'.2
-                simp only [Closed, makeLabJs]
+                simp only [ClosedRo, makeLabJs]
                 refine ⟨?_, ?_⟩
                 · intro xs₁ m' hwpb
                   refine ⟨kb, en, by simpa [tgtLab, Trie.getD, hfw] using hlab, hen,
@@ -778,16 +824,16 @@ theorem jnzMode_spec {I : Isa} {h : I.Hints} {ipT ipE : Nat} {st : SymState I} {
   split at hm <;> (try split at hm) <;> simp_all
 
 /-- A zero-move threaded jump (`jnz` taken branch straight to a join point). -/
-theorem thread_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables) {G : VCtx}
+theorem thread_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
     {D : Ctx Cont LNat}
     {fwd : Trie Nat} {tb₁ : Expr Val Cont rs} {tb₂ : Expr VNat LNat rs} (hwf : Wf G D tb₁ tb₂)
-    (hD : DOk T host hints E tables fn s₀ ra n nX Rf Q X fwd G D)
+    (hD : DOk T host hints E tables fn s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X fwd G D)
     {ip : Nat} {stB : SymState T.toIsa} {j : Nat} {m : Mem 64}
     (hz : zeroMoveJump? T.toIsa hints ip stB tb₂ = some j) :
     ∃ kj, (T.mach.prog host)[kj]? = some (T.frame.label (lname fn (tgtLab fwd j))) ∧
-      (wp Γ Q X tb₁ m → ∀ nv s σ, Agree T G nv stB s σ →
-        Inv T hints s₀ ra n Rf m s σ (isZeroLeaf T.toIsa hints E tables) →
-        T.mach.Run host kj s (FnPost T host s₀ ra n nX Rf Q X)) := by
+      (wpRo ro Γ Q X tb₁ m → ∀ nv s σ, Agree T G nv stB s σ →
+        Inv T hints s₀ ra n (Eq ro.mem ⋆ Rf) m s σ (isZeroLeaf T.toIsa hints E tables) →
+        T.mach.Run host kj s (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)) := by
   cases hwf with
   | @jump _ _ ts j₁ j₂ args₁ args₂ hj hargs =>
     simp only [zeroMoveJump?] at hz
@@ -806,7 +852,7 @@ theorem thread_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables) {G : VCtx
             simp only [Option.some.injEq] at hz; subst hz
             obtain ⟨⟨kℓ, hlab⟩, G', hGs, rfl⟩ := hD ts j₁ j₂ hj
             refine ⟨kℓ, hlab, fun hwp nv s σ hA hI => ?_⟩
-            simp only [wp] at hwp
+            simp only [wpRo] at hwp
             have hJ := hwp
             obtain ⟨hlZ, hpZ⟩ := entryZOk_ok hA hargs hjt hall.2
             refine enter_labJ hy hGs hargs hen hjt (fun p hp => ?_) hlZ hpZ hI hlab hJ
@@ -1040,7 +1086,7 @@ theorem jnzSetup_memDefs {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymSt
     rw [← he.2.2.2]
 
 /-- Branch on the `jnz` condition (`jcc`, `jnzGpr`, `jnzMem`, `cmpZeroJcc`, or `testJcc`). -/
-theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound tables) {G : VCtx}
+theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
     {nv nl ipT ipE : Nat} {st1 stBr : SymState T.toIsa} {s1 : T.mach.MData}
     {σ1 : List (BitVec 64)} {m : Mem 64} {cv : Bool} {cx : Nat}
     (hmem : (⟨.bool, cv, cx⟩ : (t : Ty) × Val t × VNat t) ∈ G)

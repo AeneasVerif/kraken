@@ -1790,6 +1790,23 @@ private theorem lowerExpr_let_eq {h : I.Hints} {E : Ext} {tables : List CallTabl
                tables usesYmm)) := by
   delta lowerExpr lowerExpr._f; rfl
 
+theorem lowerRoAddr_clean (hcl : LabelClean I) {h : I.Hints} {nv : Nat}
+    {st st' : SymState I} {sym : Sym} {c : List I.Directive}
+    (hl : lowerRoAddr I h nv st sym = some (c, st')) : NoLab I c := by
+  delta lowerRoAddr at hl
+  cases hro : I.frame.roAddr? with
+  | none => rw [hro] at hl; exact none_some_elim hl
+  | some emit =>
+    rw [hro] at hl; dsimp only at hl
+    cases hd : h.dest.find? nv with
+    | none => rw [hd] at hl; exact none_some_elim hl
+    | some loc =>
+      rw [hd] at hl; cases loc with
+      | gpr d =>
+        rw [← some_fst_eq (ite_none_eq hl).2]
+        exact hcl.roAddr emit d sym hro
+      | _ => exact none_some_elim hl
+
 mutual
 private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
     {usesYmm : Bool} {fn : Sym} {rs : List Ty} :
@@ -1807,7 +1824,21 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
         obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k (Tup.levels ts nv)) _ _ _ _ _ _ _ _ _ _ _ hr
         exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
           (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerOp_clean hcl hop))⟩
-  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, he => err_ok_elim he
+  | .roAddr sym k, nv, nl, ip, st, ft, fwd, fwdTgts, c, nv', nl', ip', he => by
+    change (match stepPre I h ip st with
+      | none => Except.error "roAddr: pre" | some (mc, st1) =>
+        match lowerRoAddr I h nv st1 sym with
+        | none => Except.error "roAddr: target/dst" | some (c1, st2) => prepend (mc ++ c1)
+            (lowerExpr I h E fn (k nv) (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)) =
+      Except.ok (c, nv', nl', ip') at he
+    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
+      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
+      cases hro : lowerRoAddr I h nv st1 sym with
+      | none => rw [hro] at he; exact err_ok_elim he | some q =>
+        rcases q with ⟨c1, st2⟩; rw [hro] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
+        obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ hr
+        exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+          (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerRoAddr_clean hcl hro))⟩
   | .load t a k, nv, nl, ip, st, ft, fwd, fwdTgts, c, nv', nl', ip', he => by
     change (match stepPre I h ip st with
       | none => Except.error "load: pre" | some (mc, st1) =>

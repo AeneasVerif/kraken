@@ -287,6 +287,7 @@ def x64VzeroUpper : List Directive := emitClean [x64VzeroUpperI]
   callTable := x64CallTable
   emitTable := x64EmitTable
   preCallVzero? := some x64VzeroUpper
+  roAddr? := some (fun rd sym => x64SymAddr sym rd)
 
 /-- SysV x64 frame predicates (`Prop`-valued state/stack invariants, zero `*Lemmas*` imports). -/
 @[reducible] def x64FramePreds : FramePreds x64Mach where

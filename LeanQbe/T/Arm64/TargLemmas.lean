@@ -120,6 +120,7 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   canonAbi := armCanonAbi_noLab
   call := armCall_noLab
   callTable := fun _ tblName hr l => by cases hr; exact armCallTable_noLab tblName (.reg .X9) l
+  roAddr := fun _ rd sym hfn l => by cases hfn; exact armSymAddrReg_noLab sym rd l
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
   postPair_label_mem := fun ds fn l h0 h =>
@@ -149,6 +150,25 @@ theorem armPostPair_lowerFn_tables_correct
     armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
   arm_lowerFn_layout_pair_tables_correct armLabelClean host hints E tables f Γ n nX bound
     hwf hl hc hu hfr hn hcal hex htables
+
+/-- Post-lowering `pairDirs ∘ armLayoutDirs` soundness with indirect jump tables and SLRO `.rodata`
+(`armTarget`). -/
+theorem armPostPair_lowerFn_tables_ro_correct
+    (host : armMach.Host) (hints : armTarget.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armTarget.toIsa hints E f tables = .ok origCode)
+    (hc : (armTarget.toIsa.postPair origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTarget.LabelsUnique host) (hfr : Rega.effFrame armTarget.toIsa hints E tables ≤ n)
+    (hn : n + armFrame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTarget.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armTarget.toIsa hints E tables + armFrame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTarget.Defined host g ∧ nX ≤ n)
+    (htables : armTarget.TablesOk host tables) (hro : armTarget.RoAddrOk host ro) :
+    armTarget.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX :=
+  arm_lowerFn_layout_pair_tables_ro_correct armLabelClean host hints E tables ro f Γ n nX bound
+    hwf hl hc hu hfr hn hcal hex htables hro
 
 /-! ## 2. Concrete Kraken AArch64 `TargetLayout` -/
 

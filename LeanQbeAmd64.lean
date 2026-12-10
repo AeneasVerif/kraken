@@ -984,6 +984,7 @@ public import LeanQbe.T.Amd64.Native.ByteSemDecodeCov
 public import LeanQbe.T.Amd64.Native.ByteSemInterp
 public import LeanQbe.T.Amd64.Native.ByteSemInterpCore
 public import LeanQbe.T.Amd64.Native.ByteSemInterpVec
+public import LeanQbe.T.Amd64.Native.ByteSemRo
 public import LeanQbe.T.Amd64.Native.CtCheck
 public import LeanQbe.T.Amd64.Native.CtEnv
 public import LeanQbe.T.Amd64.Native.CtInstrSound
