@@ -246,6 +246,16 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   BitVec.unpack 32 (high := true) a b ==
     0xbbbbbbbb_33333333_aaaaaaaa_22222222_ffffffff_77777777_eeeeeeee_66666666#256
 
+/-! `vperm2i128` picks each half of its result by two bits of the immediate, and zeroes it by a third. -/
+
+#guard
+  let a := 0x11111111111111111111111111111111_00000000000000000000000000000000#256
+  let b := 0x33333333333333333333333333333333_22222222222222222222222222222222#256
+  a.permute2Halves b 0x21#8 ==
+    0x22222222222222222222222222222222_11111111111111111111111111111111#256 &&
+  a.permute2Halves b 0x83#8 ==
+    0x00000000000000000000000000000000_33333333333333333333333333333333#256
+
 /-! A legacy SSE unpack faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
 
 #guard match runAvx (w := .W128) (.punpckl .W8 (.avx (.xmm .mm0)) at0x1008) with

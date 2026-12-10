@@ -456,6 +456,8 @@ syntax &"vpternlogd" : x64_avx3_imm_op
 syntax &"vshufps" : x64_avx3_imm_op
 /-- Insert 256 bits of packed quadwords into one half of the first source. -/
 syntax &"vinserti64x4" : x64_avx3_imm_op
+/-- Permute the 128-bit halves of two 256-bit sources. -/
+syntax &"vperm2i128" : x64_avx3_imm_op
 
 /-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
 declare_syntax_cat x64_vmov_gp_op (behavior := both)
