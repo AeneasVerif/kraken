@@ -37,7 +37,7 @@ def AddrOrLit.usedLabels : AddrOrLit → List Label
 def Operation.usedLabels {w} : Operation w → List Label
   | .LDR _ src | .LDRSW _ src => src.usedLabels
   | .STR _ a | .LDP _ _ a | .STP _ _ a | .LDRB _ a | .STRB _ a
-  | .LDRSB _ a | .LDRH _ a | .STRH _ a | .LDRSH _ a | .LDPSW _ _ a => a.usedLabels
+  | .LDRSB _ a | .LDRH _ a | .STRH _ a | .LDRSH _ a | .LDPSW _ _ a | .PRFM _ a => a.usedLabels
   | .LDUR _ a | .STUR _ a | .LDURB _ a | .STURB _ a | .LDURSB _ a
   | .LDURH _ a | .STURH _ a | .LDURSH _ a | .LDURSW _ a => a.usedLabels
   | .ADD_e _ _ s | .ADDS_e _ _ s | .SUB_e _ _ s | .SUBS_e _ _ s => s.usedLabels
