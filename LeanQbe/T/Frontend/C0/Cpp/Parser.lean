@@ -38,49 +38,6 @@ namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
-/-! ## Fail-Closed Tier 2 / Tier 3 Diagnostics -/
-
-private def checkForbiddenKw (tok : CppTok) (allowDelete : Bool := false) : ParserM Unit := do
-  match tok.kind with
-  | .cppKw kw =>
-    match kw with
-    | "virtual" | "override" | "final" =>
-      failAt (s!"C++0 Tier 2 unsupported keyword '{kw}': dynamic dispatch/vtables are " ++
-        "deferred to Tier 2; use tagged 'enum class' + 'switch'")
-    | "protected" =>
-      failAt ("C++0 Tier 2 unsupported keyword 'protected': inheritance is deferred to " ++
-        "Tier 2; use 'public:' or 'private:'")
-    | "throw" | "try" | "catch" =>
-      failAt (s!"C++0 Tier 3 unsupported keyword '{kw}': C++ exceptions are permanently " ++
-        "out of scope; use 'expected<T, E>' + 'TRY(...)'")
-    | "concept" | "requires" =>
-      failAt (s!"C++0 Tier 3 unsupported keyword '{kw}': C++20 concepts/requires clauses are " ++
-        "not yet supported in C++0")
-    | "new" =>
-      failAt ("C++0 Tier 3 unsupported keyword 'new': implicit heap allocation is out " ++
-        "of scope; use explicit caller-owned 'T*'/'T&' storage")
-    | "delete" =>
-      if !allowDelete then
-        failAt ("C++0 Tier 3 unsupported keyword 'delete': implicit heap deallocation is " ++
-          "out of scope; use explicit caller-owned 'T*'/'T&' storage")
-    | "const_cast" =>
-      failAt ("C++0 Tier 3 unsupported keyword 'const_cast': casting away const violates " ++
-        "compile-time const soundness and FrameCalc read-only guarantees")
-    | "dynamic_cast" | "typeid" =>
-      failAt s!"C++0 Tier 3 unsupported keyword '{kw}': RTTI is permanently out of scope"
-    | "friend" | "mutable" | "thread_local" | "co_await" | "co_yield" | "co_return" =>
-      failAt s!"C++0 unsupported keyword '{kw}' in Tier 1"
-    | _ => pure ()
-  | _ => pure ()
-
-private def isStdUtility (parts : List String) : Option String :=
-  match parts with
-  | ["std", fn] =>
-    if fn == "find" || fn == "min" || fn == "max" || fn == "clamp" || fn == "swap" then
-      some fn
-    else none
-  | _ => none
-
 /-! ## Mutually Recursive Type, Expression, Statement, and Declaration Parsers -/
 
 mutual
@@ -699,78 +656,8 @@ mutual
       | none => pure (.ctorCall (QualType.plain (.inplaceVectorExpr elem capExpr)) args)
     | _ => failAt s!"unknown builtin template '{tmpl}'"
 
-  private partial def parseLambdaCaptures :
-      ParserM (LambdaDefaultCap × List LambdaCapture) := do
-    expectSym "["
-    if ← matchSym "]" then
-      return (.none, [])
-    let mut defCap : LambdaDefaultCap := .none
-    let mut caps : List LambdaCapture := []
-    let mut seenThis := false
-    let mut seenNames : Std.HashSet String := {}
-    let mut parseMore := true
-    if (← peekTok).kind == .sym "=" &&
-       ((← peekTok 1).kind == .sym "]" || (← peekTok 1).kind == .sym ",") then
-      let _ ← nextTok
-      defCap := .byVal
-      parseMore ← matchSym ","
-    else if (← peekTok).kind == .sym "&" &&
-            ((← peekTok 1).kind == .sym "]" || (← peekTok 1).kind == .sym ",") then
-      let _ ← nextTok
-      defCap := .byRef
-      parseMore ← matchSym ","
-    while parseMore do
-      if ← isEllipsisAt then
-        failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
-      if (← peekTok).kind == .sym "=" then
-        failAt "capture-default '=' must appear first in lambda capture list"
-      if (← peekTok).kind == .sym "*" && (← peekTok 1).kind == .cppKw "this" then
-        failAt "'*this' by-value object capture is not supported in CPP-LAM-1 (use '[this]')"
-      if ← matchCppKw "this" then
-        if seenThis then
-          failAt "duplicate 'this' in lambda capture list"
-        seenThis := true
-        caps := caps ++ [.thisCap]
-      else if ← matchSym "&" then
-        if (← peekTok).kind == .sym "]" || (← peekTok).kind == .sym "," then
-          failAt "capture-default '&' must appear first in lambda capture list"
-        if (← peekTok).kind == .cppKw "this" then
-          failAt "'&this' is invalid in a lambda capture list (use '[this]')"
-        if ← isEllipsisAt then
-          failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
-        let nm ← expectIdent
-        if ← isEllipsisAt then
-          failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
-        if seenNames.contains nm then
-          failAt s!"duplicate capture '{nm}' in lambda capture list"
-        seenNames := seenNames.insert nm
-        if ← matchSym "=" then
-          let init ← parseExpr
-          caps := caps ++ [.initRef nm init]
-        else
-          if defCap == .byRef then
-            failAt s!"redundant by-reference capture '&{nm}' when capture-default is '&'"
-          caps := caps ++ [.byRef nm]
-      else
-        let nm ← expectIdent
-        if ← isEllipsisAt then
-          failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
-        if seenNames.contains nm then
-          failAt s!"duplicate capture '{nm}' in lambda capture list"
-        seenNames := seenNames.insert nm
-        if ← matchSym "=" then
-          let init ← parseExpr
-          caps := caps ++ [.initVal nm init]
-        else
-          if defCap == .byVal then
-            failAt s!"redundant by-value capture '{nm}' when capture-default is '='"
-          caps := caps ++ [.byVal nm]
-      parseMore ← matchSym ","
-    expectSym "]"
-    pure (defCap, caps)
-
   private partial def parseLambdaExpr : ParserM CppExpr := do
-    let (defCap, caps) ← parseLambdaCaptures
+    let (defCap, caps) ← parseLambdaCapturesWith parseExpr
     let params ←
       if (← peekTok).kind == .sym "(" then
         let ps ← parseParams
@@ -798,41 +685,63 @@ mutual
     while true do
       if (← peekTok).kind == .sym "." && !(← isEllipsisAt) then
         let _ ← nextTok
-        let hasTmplKw ← matchCppKw "template"
-        let fld ← expectIdent
-        if (← peekTok).kind == .sym "<" then
-          let isKnownM := hasTmplKw || (← get).knownTemplateFns.contains fld
-          let mt? ← tryBacktrack do
-            let targs ← parseTemplateArgList
-            if !(isKnownM || targs.any (fun | .typeArg _ => true | _ => false)) then
-              failAt "not a member template call"
-            let args ← parseArgList
-            pure (CppExpr.methodTemplateCall e false fld targs args)
-          if let some mte := mt? then
-            e := mte
-            continue
-        if (← peekTok).kind == .sym "(" then
-          e := .methodCall e fld (← parseArgList)
+        if ← matchSym "~" then
+          let (_, dParts) ← parseQualName
+          let args ← parseArgList
+          if !args.isEmpty then
+            failAt "explicit destructor call takes 0 arguments"
+          e := .methodCall e ("~" ++ String.intercalate "::" dParts) []
         else
-          e := .field e fld
+          let hasTmplKw ← matchCppKw "template"
+          let (isG, parts) ← parseQualName
+          let qName := (if isG then "::" else "") ++ String.intercalate "::" parts
+          if !isG && parts.length == 1 && (← peekTok).kind == .sym "<" then
+            let fld := parts.head!
+            let isKnownM := hasTmplKw || (← get).knownTemplateFns.contains fld
+            let mt? ← tryBacktrack do
+              let targs ← parseTemplateArgList
+              if !(isKnownM || targs.any (fun | .typeArg _ => true | _ => false)) then
+                failAt "not a member template call"
+              let args ← parseArgList
+              pure (CppExpr.methodTemplateCall e false fld targs args)
+            if let some mte := mt? then
+              e := mte
+              continue
+          if (← peekTok).kind == .sym "(" then
+            e := .methodCall e qName (← parseArgList)
+          else if !isG && parts.length == 1 then
+            e := .field e parts.head!
+          else
+            failAt s!"qualified field access '.{qName}' is unsupported in C++0"
       else if ← matchSym "->" then
-        let hasTmplKw ← matchCppKw "template"
-        let fld ← expectIdent
-        if (← peekTok).kind == .sym "<" then
-          let isKnownM := hasTmplKw || (← get).knownTemplateFns.contains fld
-          let mt? ← tryBacktrack do
-            let targs ← parseTemplateArgList
-            if !(isKnownM || targs.any (fun | .typeArg _ => true | _ => false)) then
-              failAt "not a member template call"
-            let args ← parseArgList
-            pure (CppExpr.methodTemplateCall e true fld targs args)
-          if let some mte := mt? then
-            e := mte
-            continue
-        if (← peekTok).kind == .sym "(" then
-          e := .arrowMethodCall e fld (← parseArgList)
+        if ← matchSym "~" then
+          let (_, dParts) ← parseQualName
+          let args ← parseArgList
+          if !args.isEmpty then
+            failAt "explicit destructor call takes 0 arguments"
+          e := .arrowMethodCall e ("~" ++ String.intercalate "::" dParts) []
         else
-          e := .arrow e fld
+          let hasTmplKw ← matchCppKw "template"
+          let (isG, parts) ← parseQualName
+          let qName := (if isG then "::" else "") ++ String.intercalate "::" parts
+          if !isG && parts.length == 1 && (← peekTok).kind == .sym "<" then
+            let fld := parts.head!
+            let isKnownM := hasTmplKw || (← get).knownTemplateFns.contains fld
+            let mt? ← tryBacktrack do
+              let targs ← parseTemplateArgList
+              if !(isKnownM || targs.any (fun | .typeArg _ => true | _ => false)) then
+                failAt "not a member template call"
+              let args ← parseArgList
+              pure (CppExpr.methodTemplateCall e true fld targs args)
+            if let some mte := mt? then
+              e := mte
+              continue
+          if (← peekTok).kind == .sym "(" then
+            e := .arrowMethodCall e qName (← parseArgList)
+          else if !isG && parts.length == 1 then
+            e := .arrow e parts.head!
+          else
+            failAt s!"qualified field access '->{qName}' is unsupported in C++0"
       else if ← matchSym "[" then
         let idx ← withInTemplateArgExpr false parseExpr
         expectSym "]"
@@ -1470,7 +1379,8 @@ mutual
     let mut inits : List MemberInit := []
     let mut more := true
     while more do
-      let fld ← expectIdent
+      let (isG, parts) ← parseQualName
+      let fld := (if isG then "::" else "") ++ String.intercalate "::" parts
       if (← peekTok).kind == .sym "<" then
         let _ ← parseTemplateArgList
       let args ← parseArgList
@@ -1516,6 +1426,53 @@ mutual
     expectSym ";"
     pure { name := nm?, isScoped, baseTy := baseTy?, items }
 
+  private partial def parseDtorInClass (clsName : String) (curAccess : Access)
+      (isStatic isInline isExplicit isConstexpr isVirtual : Bool) : ParserM DtorDecl := do
+    if isStatic || isExplicit || isConstexpr then
+      failAt s!"invalid qualifier on destructor '~{clsName}'"
+    expectSym "~"
+    let dNm ← expectIdent
+    if dNm != clsName then
+      failAt s!"destructor '~{dNm}' does not match class '{clsName}'"
+    expectSym "("; expectSym ")"
+    let mut isOverride := false
+    let mut isFinal := false
+    while true do
+      if ← matchCppKw "override" then isOverride := true
+      else if ← matchCppKw "final" then isFinal := true
+      else break
+    let isVirtDtor := isVirtual || isOverride || isFinal
+    if ← matchSym ";" then
+      pure {
+        className := clsName, body := none, access := curAccess, isInline
+        isVirtual := isVirtDtor, isOverride, isFinal
+      }
+    else if ← matchSym "=" then
+      if ← matchKw "default" then
+        expectSym ";"
+        pure {
+          className := clsName, body := some [], access := curAccess
+          isInline := true, isDefaulted := true
+          isVirtual := isVirtDtor, isOverride, isFinal
+        }
+      else match (← peekTok).kind with
+      | .intLit 0 _ _ =>
+        if !isVirtDtor then
+          failAt s!"non-virtual destructor '~{clsName}' cannot have pure-specifier '= 0'"
+        let _ ← nextTok
+        expectSym ";"
+        pure {
+          className := clsName, body := some [], access := curAccess
+          isInline := true, isVirtual := true, isOverride, isFinal, isPureVirtual := true
+        }
+      | _ => failAt "expected 'default' or '0' after '~Class() ='"
+    else
+      let body ← parseBlockStmts
+      pure {
+        className := clsName, body := some body, access := curAccess, isInline := true
+        isVirtual := isVirtDtor, isOverride, isFinal
+      }
+
   private partial def parseClassBody (clsName : String) (isClass isUnion : Bool)
       (baseClass : Option (Bool × List String) := none)
       (baseTemplateArgs : Option (List TemplateArg) := none) : ParserM ClassDecl := do
@@ -1527,8 +1484,8 @@ mutual
       if tok.kind == .eof then failAt s!"unterminated class/struct '{clsName}'"
       if ← matchSym ";" then continue
       if ← matchCppKw "public" then expectSym ":"; curAccess := .public_; continue
+      if ← matchCppKw "protected" then expectSym ":"; curAccess := .protected_; continue
       if ← matchCppKw "private" then expectSym ":"; curAccess := .private_; continue
-      checkForbiddenKw tok
       -- Member function template `template<typename F, ...> Ret meth(...) [const] { ... }`
       if ← matchCppKw "template" then
         let savedTp := (← get).activeTypeParams
@@ -1606,7 +1563,7 @@ mutual
         let isU := tok.kind == .kw "union"
         let isSubDef := ((← peekTok 1).kind matches .ident _) &&
           ((← peekTok 2).kind == .sym "{" || (← peekTok 2).kind == .sym ";" ||
-           (!isU && (← peekTok 2).kind == .sym ":"))
+           (!isU && ((← peekTok 2).kind == .sym ":" || (← peekTok 2).kind == .cppKw "final")))
         if isSubDef then
           if let some ds ← tryBacktrack (do let _ ← nextTok; parseClassOrStructDecl false isU) then
             for nd in ds do
@@ -1627,57 +1584,33 @@ mutual
           if let some enm := ed.name then registerKnownType s!"{clsName}::{enm}"
           cd := { cd with nestedDecls := cd.nestedDecls ++ [.enumDecl ed] }
           continue
-      -- Destructor `~Cls()`
-      if (← peekTok).kind == .sym "~" ||
-         ((← peekTok).kind == .kw "inline" && (← peekTok 1).kind == .sym "~") then
-        let isInl ← matchKw "inline"
-        expectSym "~"
-        let dNm ← expectIdent
-        if dNm != clsName then
-          failAt s!"destructor '~{dNm}' does not match class '{clsName}'"
-        expectSym "("; expectSym ")"
-        if ← matchSym ";" then
-          cd := {
-            cd with
-            dtor := some {
-              className := clsName, body := none, access := curAccess, isInline := isInl
-            }
-          }
-        else if ← matchSym "=" then
-          if ← matchKw "default" then
-            expectSym ";"
-            cd := {
-              cd with
-              dtor := some {
-                className := clsName, body := some [], access := curAccess
-                isInline := true, isDefaulted := true
-              }
-            }
-          else failAt "expected 'default' after '~Class() ='"
-        else
-          let body ← parseBlockStmts
-          cd := {
-            cd with
-            dtor := some {
-              className := clsName, body := some body, access := curAccess, isInline := true
-            }
-          }
-        continue
-      -- Member qualifiers
+      -- Leading member qualifiers (including `virtual`)
       let mut isStatic := false
       let mut isInline := false
       let mut isExplicit := false
       let mut isConstexpr := false
+      let mut isVirtual := false
       while true do
         if ← matchKw "static" then isStatic := true
         else if ← matchKw "inline" then isInline := true
         else if ← matchKw "__inline__" then isInline := true
         else if ← matchCppKw "explicit" then isExplicit := true
         else if ← matchCppKw "constexpr" then isConstexpr := true
+        else if ← matchCppKw "virtual" then isVirtual := true
         else break
       checkForbiddenKw (← peekTok)
+      -- Destructor `[virtual] [inline] ~Cls() [override] [final]`
+      if (← peekTok).kind == .sym "~" then
+        let dt ← parseDtorInClass clsName curAccess isStatic isInline isExplicit isConstexpr
+          isVirtual
+        cd := { cd with dtor := some dt }
+        continue
+      if isConstexpr && isVirtual then
+        failAt "'constexpr' member cannot be 'virtual'"
       -- `explicit operator bool() const`
       if (← peekTok).kind == .cppKw "operator" then
+        if isVirtual then
+          failAt "virtual operator overloading is unsupported in C++0"
         let _ ← nextTok
         let op ← parseOverloadOp
         let params ← parseParams
@@ -1694,6 +1627,8 @@ mutual
         continue
       -- Constructor `Cls(params) [: inits] { ... }`
       if (← peekTok).kind == .ident clsName && (← peekTok 1).kind == .sym "(" then
+        if isVirtual then
+          failAt s!"constructor '{clsName}::{clsName}' cannot be 'virtual'"
         let _ ← nextTok
         let params ← parseParams
         let inits ← parseMemberInitList
@@ -1729,6 +1664,8 @@ mutual
       let memberBase ← parseBaseQualType
       let memberTy ← parsePtrRefChain memberBase
       if ← matchCppKw "operator" then
+        if isVirtual then
+          failAt "virtual operator overloading is unsupported in C++0"
         if ← matchSym "=" then
           let params ← parseParams
           let [param] := params
@@ -1777,12 +1714,14 @@ mutual
         continue
       -- Anonymous nested struct/union or anonymous bitfield `: 0`
       if (← peekTok).kind == .sym ";" then
+        if isVirtual then failAt "data member cannot be 'virtual'"
         let _ ← nextTok
         cd := {
           cd with fields := cd.fields ++ [{ name := none, ty := memberTy, access := curAccess }]
         }
         continue
       if (← peekTok).kind == .sym ":" then
+        if isVirtual then failAt "bitfield member cannot be 'virtual'"
         let (bw?, bwE?) ← parseBitWidthOpt
         expectSym ";"
         cd := {
@@ -1808,18 +1747,39 @@ mutual
           continue
       let nm ← expectIdent
       if (← peekTok).kind == .sym "(" then
+        if isVirtual && isStatic then
+          failAt s!"method '{clsName}::{nm}' cannot be both 'static' and 'virtual'"
         let params ← parseParams
         let isConst ← matchKw "const"
+        let mut isOverride := false
+        let mut isFinal := false
+        while true do
+          if ← matchCppKw "override" then isOverride := true
+          else if ← matchCppKw "final" then isFinal := true
+          else break
+        if (isOverride || isFinal) && isStatic then
+          failAt s!"static method '{clsName}::{nm}' cannot be marked 'override' or 'final'"
         checkForbiddenKw (← peekTok) (allowDelete := true)
+        let isVirtM := isVirtual || isOverride || isFinal
+        let mut isPureVirtual := false
         let mut isDel := false
         let body? ←
           if ← matchSym ";" then pure none
           else if ← matchSym "=" then
-            if ← matchCppKw "delete" then
+            let zTok ← nextTok
+            match zTok.kind with
+            | .intLit 0 _ _ =>
+              if !isVirtM then
+                failAt s!"non-virtual method '{clsName}::{nm}' cannot have pure-specifier '= 0'"
+              isPureVirtual := true
+              expectSym ";"
+              pure none
+            | .cppKw "delete" =>
               expectSym ";"
               isDel := true
               pure none
-            else failAt "expected 'delete' after method '='"
+            | _ =>
+              failAt s!"expected '0' or 'delete' after '=' on method '{clsName}::{nm}'"
           else pure (some (← parseBlockStmts))
         if isConstexpr && isStatic then
           tryRecordEarlyConstexprFn nm memberTy params body?
@@ -1830,6 +1790,7 @@ mutual
             name := nm, retTy := memberTy, params, body := body?
             access := curAccess, isConst, isStatic
             isInline := isInline || isConstexpr, isConstexpr, isDeleted := isDel
+            isVirtual := isVirtM, isOverride, isFinal, isPureVirtual
           }]
         }
       else if isConstexpr then
@@ -1845,6 +1806,8 @@ mutual
           }]
         }
       else
+        if isVirtual then
+          failAt s!"data member '{clsName}::{nm}' cannot be 'virtual'"
         if isStatic then
           failAt (s!"non-constexpr static data member '{clsName}::{nm}' is unsupported in C++0 " ++
             "(use 'static constexpr' or pass explicit state via 'T&'/'T*')")
@@ -1875,30 +1838,45 @@ mutual
     expectSym ";"
     pure cd
 
+  private partial def parseBaseSpecListWithTmpl :
+      ParserM (List BaseSpec × Option (List TemplateArg)) := do
+    let mut specs : List BaseSpec := []
+    let mut firstTArgs? : Option (List TemplateArg) := none
+    let mut more := true
+    while more do
+      let mut isVirt := false
+      let mut acc? : Option Access := none
+      while true do
+        if ← matchCppKw "virtual" then isVirt := true
+        else if ← matchCppKw "public" then acc? := some .public_
+        else if ← matchCppKw "protected" then acc? := some .protected_
+        else if ← matchCppKw "private" then acc? := some .private_
+        else break
+      let (isG, bPath) ← parseQualName
+      if (← peekTok).kind == .sym "<" then
+        let targs ← parseTemplateArgList
+        if specs.isEmpty then firstTArgs? := some targs
+      specs := specs ++ [{
+        access := acc?, isVirtual := isVirt, basePath := bPath, isGlobal := isG
+      }]
+      more ← matchSym ","
+    pure (specs, firstTArgs?)
+
   private partial def parseClassOrStructDecl (isClass isUnion : Bool) : ParserM (List CppDecl) := do
     let clsName ← expectIdent
     registerKnownType clsName
-    let mut baseCls? : Option (Bool × List String) := none
-    let mut baseTArgs? : Option (List TemplateArg) := none
-    if ← matchSym ":" then
-      if isUnion then
-        failAt s!"union '{clsName}' cannot inherit from a base class"
-      let _ ← matchCppKw "public"
-      if (← peekTok).kind == .cppKw "private" || (← peekTok).kind == .cppKw "protected" then
-        failAt s!"only public single inheritance is supported in C++0 on '{clsName}'"
-      checkForbiddenKw (← peekTok)
-      let bp ← parseQualName
-      if (← peekTok).kind == .sym "<" then
-        baseTArgs? := some (← parseTemplateArgList)
-      if ← matchSym "," then
-        failAt s!"multiple inheritance is unsupported in C++0 on '{clsName}'"
-      baseCls? := some bp
     if ← matchSym ";" then
-      if baseCls?.isSome then
-        failAt s!"forward declaration of '{clsName}' cannot specify a base class"
       return [.classDecl { name := clsName, isClass, isUnion, isForwardDecl := true }]
+    let isFinal ← matchCppKw "final"
+    let (bases, baseTArgs?) ←
+      if ← matchSym ":" then parseBaseSpecListWithTmpl else pure ([], none)
+    if isUnion && !bases.isEmpty then
+      failAt s!"union '{clsName}' cannot inherit from a base class"
+    if ← matchSym ";" then
+      failAt s!"forward declaration of '{clsName}' cannot specify 'final' or base classes"
+    let baseCls? := bases.head?.map fun b => (b.isGlobal, b.basePath)
     let cd ← parseClassBody clsName isClass isUnion baseCls? baseTArgs?
-    pure [.classDecl cd]
+    pure [.classDecl { cd with isFinal, bases }]
 
   private partial def parseTypedefDecl : ParserM (List CppDecl) := do
     if (← peekTok).kind == .kw "struct" || (← peekTok).kind == .kw "union" then
@@ -2186,7 +2164,7 @@ mutual
           let t2 ← peekTok 2
           pure ((t1.kind matches .ident _) &&
             (t2.kind == .sym "{" || t2.kind == .sym ";" || t2.kind == .sym ":" ||
-             t2.kind == .sym "<"))
+             t2.kind == .sym "<" || t2.kind == .cppKw "final"))
       if isClassDeclHead then
         let isClass := tok.kind == .cppKw "class"
         let isUnion := tok.kind == .kw "union"
@@ -2196,25 +2174,19 @@ mutual
         let specArgs? ← if (← peekTok).kind == .sym "<" then
             pure (some (← parseTemplateArgList))
           else pure none
-        let mut baseCls? : Option (Bool × List String) := none
-        let mut baseTArgs? : Option (List TemplateArg) := none
-        if ← matchSym ":" then
-          if isUnion then failAt s!"union '{clsName}' cannot inherit from a base class"
-          let _ ← matchCppKw "public"
-          if (← peekTok).kind == .cppKw "private" || (← peekTok).kind == .cppKw "protected" then
-            failAt s!"only public single inheritance is supported in C++0 on '{clsName}'"
-          let bp ← parseQualName
-          if (← peekTok).kind == .sym "<" then
-            baseTArgs? := some (← parseTemplateArgList)
-          if ← matchSym "," then
-            failAt s!"multiple inheritance is unsupported in C++0 on '{clsName}'"
-          baseCls? := some bp
-        let cd ← if ← matchSym ";" then
-            pure { name := clsName, isClass, isUnion, isForwardDecl := true : ClassDecl }
-          else
-            parseClassBody clsName isClass isUnion baseCls? baseTArgs?
+        if ← matchSym ";" then
+          modify fun st => { st with activeTypeParams := savedTp, inTemplateDecl := savedInTmpl }
+          return [.templateClassDecl tparams specArgs?
+            { name := clsName, isClass, isUnion, isForwardDecl := true }]
+        let isFinal ← matchCppKw "final"
+        let (bases, baseTArgs?) ←
+          if ← matchSym ":" then parseBaseSpecListWithTmpl else pure ([], none)
+        if isUnion && !bases.isEmpty then
+          failAt s!"union '{clsName}' cannot inherit from a base class"
+        let baseCls? := bases.head?.map fun b => (b.isGlobal, b.basePath)
+        let cd ← parseClassBody clsName isClass isUnion baseCls? baseTArgs?
         modify fun st => { st with activeTypeParams := savedTp, inTemplateDecl := savedInTmpl }
-        return [.templateClassDecl tparams specArgs? cd]
+        return [.templateClassDecl tparams specArgs? { cd with isFinal, bases }]
       -- Function template / out-of-line template member / ctor / dtor / operator
       let mut isStatic := false
       let mut isInline := false
@@ -2378,7 +2350,7 @@ mutual
     | .kw "struct" =>
       let isDef := ((← peekTok 1).kind matches .ident _) &&
         ((← peekTok 2).kind == .sym "{" || (← peekTok 2).kind == .sym ";" ||
-         (← peekTok 2).kind == .sym ":")
+         (← peekTok 2).kind == .sym ":" || (← peekTok 2).kind == .cppKw "final")
       if isDef then let _ ← nextTok; parseClassOrStructDecl false false
       else parseFnOrOutOfLine inExternC
     | .kw "union" =>

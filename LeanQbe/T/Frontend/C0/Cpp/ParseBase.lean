@@ -482,4 +482,120 @@ def tryRecordEarlyConstexprFn (nm : String) (retTy : QualType) (params : List Pa
       let ent : ConstEvalFn := { name := nm, retTy, params, body }
       modify fun s => { s with earlyConstexprFns := s.earlyConstexprFns.insert nm ent }
 
+/-! ## Shared Keyword Guards, Std Utilities & Lambda Capture Parser -/
+
+def checkForbiddenKw (tok : CppTok) (allowDelete : Bool := false) : ParserM Unit := do
+  match tok.kind with
+  | .cppKw kw =>
+    match kw with
+    | "virtual" | "override" | "final" =>
+      failAt (s!"C++0 error: '{kw}' is only valid on class/struct declarations or " ++
+        "non-static member functions")
+    | "protected" =>
+      failAt "C++0 error: 'protected' is only valid inside a class/struct body or base specifier"
+    | "throw" | "try" | "catch" =>
+      failAt (s!"C++0 Tier 3 unsupported keyword '{kw}': C++ exceptions are permanently " ++
+        "out of scope; use 'expected<T, E>' + 'TRY(...)'")
+    | "concept" | "requires" =>
+      failAt (s!"C++0 Tier 3 unsupported keyword '{kw}': C++20 concepts/requires clauses are " ++
+        "not yet supported in C++0")
+    | "new" =>
+      failAt ("C++0 Tier 3 unsupported keyword 'new': implicit heap allocation is out " ++
+        "of scope; use explicit caller-owned 'T*'/'T&' storage")
+    | "delete" =>
+      if !allowDelete then
+        failAt ("C++0 Tier 3 unsupported keyword 'delete': implicit heap deallocation is " ++
+          "out of scope; use explicit caller-owned 'T*'/'T&' storage")
+    | "const_cast" =>
+      failAt ("C++0 Tier 3 unsupported keyword 'const_cast': casting away const violates " ++
+        "compile-time const soundness and FrameCalc read-only guarantees")
+    | "dynamic_cast" | "typeid" =>
+      failAt s!"C++0 Tier 3 unsupported keyword '{kw}': RTTI is permanently out of scope"
+    | "friend" | "mutable" | "thread_local" | "co_await" | "co_yield" | "co_return" =>
+      failAt s!"C++0 unsupported keyword '{kw}' in Tier 1"
+    | _ => pure ()
+  | _ => pure ()
+
+def isStdUtility (parts : List String) : Option String :=
+  match parts with
+  | ["std", fn] =>
+    if fn == "find" || fn == "min" || fn == "max" || fn == "clamp" || fn == "swap" then
+      some fn
+    else none
+  | ["cpp0", fn] =>
+    if fn == "dyn_cast" || fn == "is_a" || fn == "destroy" then
+      some ("cpp0::" ++ fn)
+    else none
+  | _ => none
+
+partial def parseLambdaCapturesWith (parseExprFn : ParserM CppExpr) :
+    ParserM (LambdaDefaultCap × List LambdaCapture) := do
+  expectSym "["
+  if ← matchSym "]" then
+    return (.none, [])
+  let mut defCap : LambdaDefaultCap := .none
+  let mut caps : List LambdaCapture := []
+  let mut seenThis := false
+  let mut seenNames : Std.HashSet String := {}
+  let mut parseMore := true
+  if (← peekTok).kind == .sym "=" &&
+     ((← peekTok 1).kind == .sym "]" || (← peekTok 1).kind == .sym ",") then
+    let _ ← nextTok
+    defCap := .byVal
+    parseMore ← matchSym ","
+  else if (← peekTok).kind == .sym "&" &&
+          ((← peekTok 1).kind == .sym "]" || (← peekTok 1).kind == .sym ",") then
+    let _ ← nextTok
+    defCap := .byRef
+    parseMore ← matchSym ","
+  while parseMore do
+    if ← isEllipsisAt then
+      failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+    if (← peekTok).kind == .sym "=" then
+      failAt "capture-default '=' must appear first in lambda capture list"
+    if (← peekTok).kind == .sym "*" && (← peekTok 1).kind == .cppKw "this" then
+      failAt "'*this' by-value object capture is not supported in CPP-LAM-1 (use '[this]')"
+    if ← matchCppKw "this" then
+      if seenThis then
+        failAt "duplicate 'this' in lambda capture list"
+      seenThis := true
+      caps := caps ++ [.thisCap]
+    else if ← matchSym "&" then
+      if (← peekTok).kind == .sym "]" || (← peekTok).kind == .sym "," then
+        failAt "capture-default '&' must appear first in lambda capture list"
+      if (← peekTok).kind == .cppKw "this" then
+        failAt "'&this' is invalid in a lambda capture list (use '[this]')"
+      if ← isEllipsisAt then
+        failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+      let nm ← expectIdent
+      if ← isEllipsisAt then
+        failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+      if seenNames.contains nm then
+        failAt s!"duplicate capture '{nm}' in lambda capture list"
+      seenNames := seenNames.insert nm
+      if ← matchSym "=" then
+        let init ← parseExprFn
+        caps := caps ++ [.initRef nm init]
+      else
+        if defCap == .byRef then
+          failAt s!"redundant by-reference capture '&{nm}' when capture-default is '&'"
+        caps := caps ++ [.byRef nm]
+    else
+      let nm ← expectIdent
+      if ← isEllipsisAt then
+        failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+      if seenNames.contains nm then
+        failAt s!"duplicate capture '{nm}' in lambda capture list"
+      seenNames := seenNames.insert nm
+      if ← matchSym "=" then
+        let init ← parseExprFn
+        caps := caps ++ [.initVal nm init]
+      else
+        if defCap == .byVal then
+          failAt s!"redundant by-value capture '{nm}' when capture-default is '='"
+        caps := caps ++ [.byVal nm]
+    parseMore ← matchSym ","
+  expectSym "]"
+  pure (defCap, caps)
+
 end LeanQbe.T.Frontend.C0.Cpp

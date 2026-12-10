@@ -153,7 +153,7 @@ structure FieldInfo : Type where
   access : Access := .public_
   deriving Repr, BEq, Inhabited
 
-/-- Resolved member function metadata (populated by PR-CPP-2 `ClassRaii`). -/
+/-- Resolved member function metadata (populated by PR-CPP-2 `ClassRaii` & Tier-2 `Obj`). -/
 structure MethodInfo : Type where
   mangledName : String
   className : String
@@ -165,6 +165,13 @@ structure MethodInfo : Type where
   isStatic : Bool := false
   isInline : Bool := false
   hasMutableReinterpret : Bool := false
+  isVirtual : Bool := false
+  isOverride : Bool := false
+  isFinal : Bool := false
+  isPureVirtual : Bool := false
+  hasBody : Bool := true
+  vtableRoot : Option String := none
+  vtableName : Option String := none
   deriving Repr, BEq, Inhabited
 
 /-- Resolved constructor metadata (populated by PR-CPP-2 `ClassRaii`). -/
@@ -184,6 +191,19 @@ structure ClassInfo : Type where
   rawName : String := ""
   isClass : Bool := false
   isUnion : Bool := false
+  isFinal : Bool := false
+  baseClass : Option String := none
+  ancestors : List String := []
+  polyRoot : Option String := none
+  isPolymorphic : Bool := false
+  isAbstract : Bool := false
+  unimplPureMethod : Option String := none
+  hasVirtualDtor : Bool := false
+  dtorIsFinal : Bool := false
+  vdtorTableName : Option String := none
+  vtag : Option Nat := none
+  vtagLo : Nat := 0
+  vtagCount : Nat := 0
   kind : ClassKind := .memOnly
   sizeBytes : Nat := 0
   alignBytes : Nat := 1
@@ -256,7 +276,37 @@ structure SymbolTable : Type where
   externCNames : Std.HashSet String := {}
   fnEnclosingNs : Std.HashMap String (List String) := {}
   fnScopeUsings : Std.HashMap String ScopeUsings := {}
+  callTables : List CallTableDecl := []
+  deferredStaticAsserts : List (List String × ScopeUsings × CppExpr × String) := []
   deriving Inhabited
+
+/-! ## Inheritance, Member Access & Shared Type Compatibility Helpers -/
+
+/-- Whether `subCanon` is `baseCanon` or a transitive derived subclass of `baseCanon`. -/
+def isDerivedFrom (sym : SymbolTable) (subCanon baseCanon : String) : Bool :=
+  subCanon == baseCanon ||
+    ((sym.classes.get? subCanon).map (fun ci => ci.ancestors.contains baseCanon) |>.getD false)
+
+/-- Whether `subCanon` is a strict subclass of `baseCanon` (`subCanon != baseCanon`). -/
+def isStrictDerivedOf (sym : SymbolTable) (subCanon baseCanon : String) : Bool :=
+  subCanon != baseCanon && isDerivedFrom sym subCanon baseCanon
+
+/-- Number of `.__base` hops from `subCanon` up to `baseCanon` (`0` if equal). -/
+def baseChainDepth (sym : SymbolTable) (subCanon baseCanon : String) : Option Nat :=
+  if subCanon == baseCanon then some 0
+  else
+    match sym.classes.get? subCanon with
+    | some ci => (ci.ancestors.findIdx? (· == baseCanon)).map (· + 1)
+    | none => none
+
+/-- Lowest common base class of `cls1` and `cls2` in the single-inheritance forest, if any. -/
+def commonAncestor? (sym : SymbolTable) (cls1 cls2 : String) : Option String :=
+  if isDerivedFrom sym cls2 cls1 then some cls1
+  else if isDerivedFrom sym cls1 cls2 then some cls2
+  else
+    match sym.classes.get? cls1 with
+    | some ci1 => ci1.ancestors.find? fun a => isDerivedFrom sym cls2 a
+    | none => none
 
 /-- Check whether `enclosingCls?` (or the enclosing class of a synthesized `[this]` lambda closure)
 has private member access to `declCls`. -/
@@ -266,20 +316,163 @@ def hasClassAccess (sym : SymbolTable) (enclosingCls? : Option String) (declCls 
   | some enc =>
     enc == declCls || ((sym.classes.get? enc).bind (·.friendOfClass) == some declCls)
 
-/-- Enforce `public:` / `private:` member access from `enclosingCls?`. -/
+/-- Enforce `public:` / `protected:` / `private:` member access from `enclosingCls?`. -/
 def checkMemberAccess (sym : SymbolTable) (enclosingCls? : Option String) (declCls : String)
     (acc : Access) (desc : String) : Except String Unit :=
+  let effEnc? := match enclosingCls? with
+    | some enc =>
+      match (sym.classes.get? enc).bind (·.friendOfClass) with
+      | some orig => if enc == declCls then some enc else some orig
+      | none => some enc
+    | none => none
   match acc with
   | .public_ => pure ()
   | .private_ =>
     if hasClassAccess sym enclosingCls? declCls then pure ()
     else throw s!"cannot access private {desc} outside class '{declCls}'"
+  | .protected_ =>
+    match effEnc? with
+    | some enc =>
+      if isDerivedFrom sym enc declCls then pure ()
+      else throw s!"cannot access protected {desc} outside '{declCls}' hierarchy"
+    | none =>
+      throw s!"cannot access protected {desc} outside '{declCls}' hierarchy"
 
-/-- Extract canonical class name if `t` refers to a registered class/struct in `sym`. -/
+/-- Extract canonical class name if `t` refers to a registered class/struct/union in `sym`. -/
 def cppClassOfType? (sym : SymbolTable) (t : CppType) : Option String :=
   match t with
-  | .structTag [nm] _ | .named [nm] _ =>
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
     if sym.classes.contains nm then some nm else none
+  | _ => none
+
+/-- Resolve a direct or inherited field `fld` on `aggTy`, returning `(fi, baseDepth)`. -/
+def lookupClassFieldChain (sym : SymbolTable) (enclosingCls? : Option String)
+    (aggTy : CppType) (fld : String) : Except String (FieldInfo × Nat) := do
+  let clsNm ← match aggTy with
+    | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ => pure nm
+    | other => throw s!"member access '.{fld}' on non-aggregate type {repr other}"
+  let some ci := sym.classes.get? clsNm
+    | throw s!"unknown aggregate '{clsNm}' in field access '.{fld}'"
+  let chain := clsNm :: ci.ancestors
+  let mut hit? : Option (String × FieldInfo × Nat) := none
+  for idx in [:chain.length] do
+    let anc := chain[idx]!
+    if let some ancCi := sym.classes.get? anc then
+      if let some fi := ancCi.fields.find? (fun f => f.name == fld && f.name != "__base") then
+        hit? := some (anc, fi, idx)
+        break
+  let some (declCls, fi, depth) := hit?
+    | throw s!"field '{fld}' not found in '{clsNm}'"
+  checkMemberAccess sym enclosingCls? declCls fi.access s!"field '{declCls}::{fld}'"
+  pure (fi, depth)
+
+def projectBaseExpr (base : CppExpr) (depth : Nat) (fld : String) (isArrow : Bool) : CppExpr :=
+  if isArrow then
+    if depth == 0 then .arrow base fld
+    else
+      let b0 := CppExpr.arrow base "__base"
+      let bk := (List.range (depth - 1)).foldl (fun acc _ => .field acc "__base") b0
+      .field bk fld
+  else
+    let bk := (List.range depth).foldl (fun acc _ => .field acc "__base") base
+    .field bk fld
+
+def projectBaseLVal (base : CppLVal) (depth : Nat) (fld : String) : CppLVal :=
+  let bk := (List.range depth).foldl (fun acc _ => .dot acc "__base") base
+  .dot bk fld
+
+def projectArrowBaseLVal (ptr : CppExpr) (depth : Nat) (fld : String) : CppLVal :=
+  if depth == 0 then .arrow ptr fld
+  else
+    let b0 := CppLVal.arrow ptr "__base"
+    let bk := (List.range (depth - 1)).foldl (fun acc _ => .dot acc "__base") b0
+    .dot bk fld
+
+partial def resolvedExprToLVal? : CppExpr → Option CppLVal
+  | .var nm => some (.var nm)
+  | .unary .deref p => some (.deref p)
+  | .arrow p fld => some (.arrow p fld)
+  | .index a i => some (.index a i)
+  | .field b fld =>
+    match resolvedExprToLVal? b with
+    | some lv => some (.dot lv fld)
+    | none => some (.exprDot b fld)
+  | _ => none
+
+def cppTypeOfC0Int : C0Type → CppType
+  | .bool => .bool
+  | .int s w => .int s w
+  | .f64 => .f64
+  | _ => CppType.i32
+
+def isArithCppTy : CppType → Bool
+  | .bool | .int _ _ | .f64 => true
+  | _ => false
+
+def isIntCppTy : CppType → Bool
+  | .bool | .int _ _ => true
+  | _ => false
+
+def scopedEnumInfo? (sym : SymbolTable) : CppType → Option EnumInfo
+  | .enumTag [nm] _ | .named [nm] _ =>
+    match sym.enums.get? nm with
+    | some ei => if ei.isScoped then some ei else none
+    | none => none
+  | _ => none
+
+def unwrapUnscopedEnum (sym : SymbolTable) (t : CppType) : CppType :=
+  match t with
+  | .enumTag [nm] _ =>
+    match sym.enums.get? nm with
+    | some ei => if ei.isScoped then t else ei.baseTy.ty
+    | none => t
+  | _ => t
+
+def intPromoteExact : CppType → CppType
+  | .bool => CppType.i32
+  | .int s w => if w < 32 then CppType.i32 else .int s w
+  | t => t
+
+def usualArithCpp (t1 t2 : CppType) : Except String CppType := do
+  if t1 == .f64 || t2 == .f64 then return .f64
+  let p1 := intPromoteExact t1
+  let p2 := intPromoteExact t2
+  match p1, p2 with
+  | .int s1 n1, .int s2 n2 =>
+    if s1 == s2 then pure (.int s1 (Nat.max n1 n2))
+    else if !s1 && n1 >= n2 then pure p1
+    else if !s2 && n2 >= n1 then pure p2
+    else if s1 && n1 > n2 then pure p1
+    else pure p2
+  | _, _ => throw s!"invalid arithmetic operands: {repr t1}, {repr t2}"
+
+private partial def checkPtrConstCompatAux (depth : Nat) (outerTgtConst : Bool)
+    (s t : QualType) (ctxDesc : String) : Except String Unit := do
+  if s.isConst && !t.isConst then
+    throw s!"{ctxDesc}: cannot convert 'const T *' to non-const 'T *' (discards const qualifier)"
+  if depth > 0 && !s.isConst && t.isConst && !outerTgtConst then
+    throw s!"{ctxDesc}: unsafe multi-level pointer const conversion (missing intervening 'const')"
+  match s.ty, t.ty with
+  | .ptr s2, .ptr t2 =>
+    checkPtrConstCompatAux (depth + 1) (outerTgtConst && t.isConst) s2 t2 ctxDesc
+  | _, _ => pure ()
+
+/-- Check pointer qualification conversion `srcInner *` -> `tgtInner *` per ISO C++ §7.3.6. -/
+def checkPtrConstCompat (srcInner tgtInner : QualType) (ctxDesc : String) :
+    Except String Unit :=
+  checkPtrConstCompatAux 0 true srcInner tgtInner ctxDesc
+
+partial def stripNestedPtrConst (sym : SymbolTable) : CppType → CppType
+  | .ptr inner => .ptr { ty := stripNestedPtrConst sym inner.ty, isConst := false }
+  | t => unwrapUnscopedEnum sym t
+
+def c0BuiltinRetTy? : String → Option QualType
+  | "c0_rotl32" | "c0_rotr32" | "c0_clz32" | "c0_ctz32" | "c0_popcnt32" =>
+    some (QualType.plain CppType.u32)
+  | "c0_rotl64" | "c0_rotr64" | "c0_clz64" | "c0_ctz64" | "c0_popcnt64"
+  | "c0_f64_to_bits" | "c0_f64_to_u64_sat" => some (QualType.plain CppType.u64)
+  | "c0_bits_to_f64" => some (QualType.plain .f64)
+  | "c0_prefetch0" | "c0_prefetch1" => some (QualType.plain .void)
   | _ => none
 
 /-! ## Function-Pointer Sentinels & Signature Compatibility Helpers -/
@@ -870,8 +1063,20 @@ partial def evalCppConstTyped (sym : SymbolTable) (curNs : List String) (usings 
   | .offsetof ty fld => do
     let rty ← resolveTypeInScope sym curNs usings ty
     let c0ty ← qualTypeToLayoutC0Type sym rty
-    let off ← fieldByteOffset (buildCppLayoutEnv sym) c0ty fld
-    pure (constIntOfSignedBits false 64 (Int.ofNat off))
+    let lenv := buildCppLayoutEnv sym
+    let mut resolvedOff? : Option Nat := (fieldByteOffset lenv c0ty fld).toOption
+    if resolvedOff?.isNone then
+      let mut pfx := "__base"
+      for _ in [:16] do
+        if let .ok off := fieldByteOffset lenv c0ty s!"{pfx}.{fld}" then
+          resolvedOff? := some off
+          break
+        pfx := s!"{pfx}.__base"
+    match resolvedOff? with
+    | some off => pure (constIntOfSignedBits false 64 (Int.ofNat off))
+    | none =>
+      let off ← fieldByteOffset lenv c0ty fld
+      pure (constIntOfSignedBits false 64 (Int.ofNat off))
   | .unary op e => do
     evalConstIntUnary op (← evalCppConstTyped sym curNs usings extraConsts e)
   | .binary .logand a b => do
@@ -954,7 +1159,9 @@ private def isSimpleSroaScalar (sym : SymbolTable) (qt : QualType) : Bool :=
   | .enumTag _ _ => true
   | .structTag [nm] _ =>
     match sym.classes.get? nm with
-    | some ci => ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8
+    | some ci =>
+      !ci.isPolymorphic &&
+        (ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8)
     | none => false
   | _ => false
 
@@ -975,11 +1182,22 @@ private def paramSigsEqual (a b : List ParamDecl) : Bool :=
 
 /-! ## Pass 1 Driver: `resolveNamespacesAndCollect` -/
 
+private partial def declsHaveObjFeatures (decls : List CppDecl) : Bool :=
+  decls.any fun
+    | .namespaceDecl _ inner | .externCDecl inner => declsHaveObjFeatures inner
+    | .classDecl cd =>
+      !cd.bases.isEmpty || cd.isFinal ||
+      cd.methods.any (fun m => m.isVirtual || m.isOverride || m.isFinal || m.isPureVirtual) ||
+      (cd.dtor.map (fun d => d.isVirtual || d.isOverride || d.isFinal || d.isPureVirtual)
+        |>.getD false)
+    | _ => false
+
 private structure CollectState where
   sym : SymbolTable := {}
   flatDecls : List CppDecl := []
   typeOrigins : Std.HashMap String (List String) := {}
   valOrigins : Std.HashMap String (List String) := {}
+  deferAsserts : Bool := false
 
 private abbrev CollectM := StateT CollectState (Except String)
 
@@ -1020,11 +1238,22 @@ where
     | .staticAssert c msg => do
       let st ← get
       let activeU := st.sym.activeUsings curNs
-      let v ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} c)
-      if v == 0 then
-        throw s!"static assertion failed: \"{msg}\""
-      modify fun st =>
-        { st with flatDecls := st.flatDecls ++ [.staticAssert (.intLit 1 .none true) msg] }
+      if st.deferAsserts then
+        modify fun st => {
+          st with
+          sym := {
+            st.sym with
+            deferredStaticAsserts :=
+              st.sym.deferredStaticAsserts ++ [(curNs, activeU, c, msg)]
+          }
+          flatDecls := st.flatDecls ++ [.staticAssert (.intLit 1 .none true) msg]
+        }
+      else
+        let v ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} c)
+        if v == 0 then
+          throw s!"static assertion failed: \"{msg}\""
+        modify fun st =>
+          { st with flatDecls := st.flatDecls ++ [.staticAssert (.intLit 1 .none true) msg] }
     | .usingDecl u => do
       let nsKey := manglePath curNs
       let st ← get
@@ -1233,7 +1462,7 @@ where
       let kind := classifyClassKind st.sym cd.isUnion szBytes fieldInfos
       let ci : ClassInfo := {
         canonName, nsPath := curNs, rawName := cd.name
-        isClass := cd.isClass, isUnion := cd.isUnion
+        isClass := cd.isClass, isUnion := cd.isUnion, isFinal := cd.isFinal
         kind, sizeBytes := szBytes, alignBytes := alBytes, fieldLocs := fLocs
         fields := fieldInfos
         hasUserDtor := cd.dtor.isSome
@@ -1478,10 +1707,19 @@ private def finalizeFunctionMangling (st : CollectState) : Except String Collect
     flatDecls := flatDecls'
   }
 
+/-- Evaluate any `static_assert`s deferred until after `Hierarchy` layout & `VTAG` injection. -/
+def evalDeferredStaticAsserts (sym : SymbolTable) : Except String SymbolTable := do
+  for (ns, us, c, msg) in sym.deferredStaticAsserts do
+    let v ← evalCppConstInt sym ns us {} c
+    if v == 0 then
+      throw s!"static assertion failed: \"{msg}\""
+  pure { sym with deferredStaticAsserts := [] }
+
 /-- Pass 1 entry point: flatten namespaces, resolve `using`/aliases/`enum class`/`constexpr`,
 validate `extern "C"`, compute SysV LP64 struct layouts, and build the shared `SymbolTable`. -/
 def resolveNamespacesAndCollect (unit : CppUnit) : Except String (CppUnit × SymbolTable) := do
-  let (_, st) ← (collectDecls [] false unit.decls).run {}
+  let hasObj := declsHaveObjFeatures unit.decls
+  let (_, st) ← (collectDecls [] false unit.decls).run { deferAsserts := hasObj }
   let st' ← finalizeFunctionMangling st
   pure ({ decls := st'.flatDecls }, st'.sym)
 

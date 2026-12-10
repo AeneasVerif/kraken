@@ -124,6 +124,9 @@ private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : Qua
     pure { qt with isConst := false }
   | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
     if let some ci := sym.classes.get? nm then
+      if ci.isPolymorphic || ci.isAbstract then
+        throw (s!"{ctxDesc}: polymorphic/abstract class '{nm}' cannot be stored by value " ++
+          "inside optional/expected (use pointer 'T *')")
       if ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8 then
         pure { qt with isConst := false }
       else

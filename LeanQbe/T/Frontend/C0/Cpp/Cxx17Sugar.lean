@@ -296,6 +296,9 @@ private partial def resolveExpandedClass (env : InheritEnv)
     let memo' := memo.insert canonKey cd
     pure (cd, memo')
   | some (isG, basePath) =>
+    if cd.inheritBaseCtors.isEmpty then
+      let memo' := memo.insert canonKey cd
+      return (cd, memo')
     let baseLabel := String.intercalate "::" basePath
     let some baseKey := lookupBaseClassKey env curNs isG basePath
       | throw s!"unknown base class '{baseLabel}' for '{cd.name}'"
@@ -365,6 +368,7 @@ private partial def resolveExpandedClass (env : InheritEnv)
       | other, none => other
     let expanded : ClassDecl := {
       cd with
+      bases := []
       baseClass := none
       inheritBaseCtors := []
       fields := mergedFields

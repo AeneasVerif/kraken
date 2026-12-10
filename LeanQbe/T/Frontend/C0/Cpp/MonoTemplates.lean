@@ -1037,6 +1037,9 @@ mutual
         let (bp, bg) ← resolveTemplateClassApp sel.defNs sel.defUsings bPath bIsG bTArgs
         pure (some (bg, bp), none)
       | bc, _ => pure (bc, none)
+    let bases' := match cdSub.bases, baseCls' with
+      | b0 :: rest, some (bg, bp) => { b0 with isGlobal := bg, basePath := bp } :: rest
+      | bs, _ => bs
     -- Normalize class typeAliases and static constexprs first
     let mut clsUsings := sel.defUsings
     let mut normAliases : List (String × QualType) := []
@@ -1098,7 +1101,7 @@ mutual
     -- Register preliminary concrete ClassDecl + layout + lazy methods BEFORE processing ctors/ops!
     let prelimCd : ClassDecl := {
       cdSub with
-      baseClass := baseCls', baseTemplateArgs := baseTArgs'
+      bases := bases', baseClass := baseCls', baseTemplateArgs := baseTArgs'
       fields := normFields, typeAliases := normAliases, consts := normConsts
       methods := deletedMethods, staticAsserts := [], templateMethods := []
     }
@@ -1158,6 +1161,9 @@ mutual
         monoOperatorDecl oop.defNs clsUsings clsConstLocs (mkMini opSub.isConst) opSub
       let opDecl := CppDecl.operatorDecl { opFinal with qualClass := some [localName] }
       oolDecls := oolDecls ++ [(td.defNs, opDecl)]
+    for ent in lazyEntries do
+      if ent.md.isVirtual || ent.md.isOverride || ent.md.isFinal || ent.md.isPureVirtual then
+        ensureLazyClassMethod canonName ent.md.name
     let stEnd ← get
     let extraMs := stEnd.extraClassMethods.getD canonName []
     let finalCd : ClassDecl := {
@@ -2077,6 +2083,9 @@ private partial def monoRootDecls (curNs : List String) (inExternC : Bool) (decl
             let (bp, bg) ← resolveTemplateClassApp curNs usings bPath bIsG bTArgs
             pure (some (bg, bp), none)
           | bc, _ => pure (bc, none)
+        let bases' := match cd.bases, baseCls' with
+          | b0 :: rest, some (bg, bp) => { b0 with isGlobal := bg, basePath := bp } :: rest
+          | bs, _ => bs
         let flds' ← cd.fields.mapM fun f => do
           let fty ← normalizeQualType curNs usings f.ty false
           let bw'? ← match f.bitWidth, f.bitWidthExpr with
@@ -2109,7 +2118,7 @@ private partial def monoRootDecls (curNs : List String) (inExternC : Bool) (decl
         let extraMs := stAfter.extraClassMethods.getD canon []
         let cd' : ClassDecl := {
           cd with
-          baseClass := baseCls', baseTemplateArgs := baseTArgs'
+          bases := bases', baseClass := baseCls', baseTemplateArgs := baseTArgs'
           fields := flds', fieldDefaults := fDefs', typeAliases := aliases', consts := consts'
           staticAsserts := sas', nestedDecls := nested', templateMethods := []
           methods := methods' ++ extraMs, ctors := ctors', dtor := dtor'?

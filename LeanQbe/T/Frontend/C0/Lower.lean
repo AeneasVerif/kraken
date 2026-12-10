@@ -1146,6 +1146,11 @@ private def resolveCallTables (layout : LayoutEnv) (tu : TranslationUnit)
       throw s!"call_table '{td.name}' collides with constant/enum name"
     checkMultiRetAbi layout td.name td.paramTys td.retTy
     let asTys ← td.paramTys.mapM (lowerScalarTy layout)
+    let gprCount := (asTys.filter fun | .bool | .bits _ => true | _ => false).length
+    if gprCount > 6 then
+      throw (s!"call_table '{td.name}' requires {gprCount} GPR arguments, exceeding the " ++
+        "x86-64 6-register ABI ceiling; pack excess arguments into a caller-owned " ++
+        "parameter-block struct pointer")
     let bsTys ← lowerRetTys layout td.retTy
     for tgt in td.targets do
       if tgt == "c0_abort" then
