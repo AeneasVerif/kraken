@@ -277,6 +277,7 @@ u32 ematch_compile_dag_pat(EmatchEngine * em, const DagView * d, Egraph * eg,
         em->dag_has_var[tid] = 1u;
         em->dag_to_pat[tid] = ematch_add_var_pat(em, v_idx);
       } else {
+        if (nd.a0 < d->n_syms && sym_kind(d->syms[nd.a0]) == SYM_VAR) { return CPC_NONE_ID; }
         u32 geid = eg_import_dag_term(eg, d, tid);
         if (geid == CPC_NONE_ID) { return CPC_NONE_ID; }
         em->dag_to_pat[tid] = ematch_add_ground_pat(em, geid);
@@ -318,6 +319,7 @@ u32 ematch_compile_dag_pat(EmatchEngine * em, const DagView * d, Egraph * eg,
       }
     } else {
       sp = sp - 1u;
+      if (!dag_term_is_closed(d, tid, eg->import_stack, eg->cap_dag_terms)) { return CPC_NONE_ID; }
       u32 geid = eg_import_dag_term(eg, d, tid);
       if (geid == CPC_NONE_ID) { return CPC_NONE_ID; }
       em->dag_to_pat[tid] = ematch_add_ground_pat(em, geid);

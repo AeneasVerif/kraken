@@ -55,15 +55,11 @@ cpp0_header! "sundance_nop_combine.hpp" "
 #include \"c0_std_bignum.h\"
 #if !defined(SUNDANCE_P1_5_FARKAS_HPP) && !defined(SUNDANCE_LIRA_SMT2_WS_HPP)
 namespace sundance::lira {
-struct LiraStepEmitReq {
-  const u64 *prob_lits; const u32 *var_tid_map;
-  u32 aux_base_off, allow_ord1, arith_sort, n_prob_lits;
-};
-struct LiraCpcpCloseReq {
-  const u32 *var_to_tid, *cl_off, *cl_len; const i32 *cl_lits;
+struct LiraStepEmitReq { const u64 *prob_lits; const u32 *var_tid_map;
+  u32 aux_base_off, allow_ord1, arith_sort, n_prob_lits; };
+struct LiraCpcpCloseReq { const u32 *var_to_tid, *cl_off, *cl_len; const i32 *cl_lits;
   const u32 *step_words; const u8 *pre_aux;
-  u32 false_tid, n_vars, n_clauses, n_steps, n_step_words, pre_aux_len;
-};
+  u32 false_tid, n_vars, n_clauses, n_steps, n_step_words, pre_aux_len; };
 } // namespace sundance::lira
 #endif
 extern \"C\" {
@@ -72,31 +68,30 @@ u64 bi_from_i64(BiPool *pool, i64 x); u64 bi_is_neg(BiPool *pool, u64 a);
 u64 bi_neg(BiPool *pool, u64 a); u64 bi_add(BiPool *pool, u64 a, u64 b);
 u64 bi_sub(BiPool *pool, u64 a, u64 b); u64 bi_mul(BiPool *pool, u64 a, u64 b);
 u64 bi_gcd(BiPool *pool, u64 a, u64 b); u64 bi_divmod(BiPool *pool, u64 a, u64 b, u64 *rem_out);
-u64 br_normalize(BiPool *pool, BigRat *out, u64 num, u64 den);
-u64 br_add(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
-u64 br_sub(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
-u64 br_mul(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
-u64 br_div(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
-i64 br_cmp(BiPool *pool, BigRat *a, BigRat *b); u64 br_floor(BiPool *pool, BigRat *a);
+u64 br_normalize(BiPool *p, BigRat *o, u64 n, u64 d);
+u64 br_add(BiPool *p, BigRat *o, BigRat *a, BigRat *b);
+u64 br_sub(BiPool *p, BigRat *o, BigRat *a, BigRat *b);
+u64 br_mul(BiPool *p, BigRat *o, BigRat *a, BigRat *b);
+u64 br_div(BiPool *p, BigRat *o, BigRat *a, BigRat *b);
+i64 br_cmp(BiPool *p, BigRat *a, BigRat *b); u64 br_floor(BiPool *p, BigRat *a);
 u64 sundance_lira_ctx_new(u8 *p, u64 cap, u32 md, u32 mn, u32 mp);
-void sundance_lira_enable_cutsat(u64 ctx_h, u32 en);
-u64 sundance_lira_get_pool(u64 ctx_h); u32 sundance_lira_ensure_pool(u64 ctx_h, u64 min_free);
-u32 sundance_lira_add_var(u64 ctx_h, u32 is_int, u32 dag_tid, u32 is_shared);
-u32 sundance_lira_add_hyp_bignum(u64 ctx_h, u32 k, u64 c0, const u32 *v, const u64 *c, u32 nt);
-void sundance_lira_set_hyp_meta(u64 ctx_h, u32 hyp_id, i32 lit, u32 dag_tid);
-u32 sundance_lira_push(u64 ctx_h); void sundance_lira_backtrack(u64 ctx_h, u32 target_lvl);
-u32 sundance_lira_assert_hyp(u64 ctx_h, u32 hyp_id); u64 sundance_lira_check_lira(u64 ctx_h);
-u32 sundance_lira_get_model_bignum(u64 ctx_h, u32 var_id, u64 *out_nd2);
-u32 sundance_lira_extract_conflict_lits(u64 ctx_h, i32 *out_lits, u32 max_lits);
-u32 sundance_lira_get_bb_split_mags(u64 ctx_h, u64 *out_mags, u32 max_mags);
-u64 sundance_lira_emit_step_aux(u64 ctx_h, u8 *aux_dst, u64 aux_cap,
-                                const sundance::lira::LiraStepEmitReq *req, u32 *out_step6);
-u32 sundance_lira_get_bb_node(u64 ctx_h, u32 node_idx, u32 *out_info5, u64 *out_mag);
-u64 sundance_lira_emit_bb_leaf_aux(u64 ctx_h, u32 leaf_idx, u8 *aux_dst, u64 aux_cap,
-                                   const sundance::lira::LiraStepEmitReq *req, u32 *out_step6);
-u32 sundance_lira_unpack_rat_limbs(u64 ctx_h, const BigRat *val, u64 *num_dst, u64 *den_dst,
-                                   u32 cap_limbs, u32 *out_meta3);
-u64 sundance_lira_close_cpcp_lrat(C0Heap *heap, const sundance::lira::LiraCpcpCloseReq *req,
+void sundance_lira_enable_cutsat(u64 h, u32 en); void sundance_lira_mark_var_vmap(u64 h, u32 v);
+u64 sundance_lira_get_pool(u64 h); u32 sundance_lira_ensure_pool(u64 h, u64 min_free);
+u32 sundance_lira_add_var(u64 h, u32 is_int, u32 dag_tid, u32 is_shared);
+u32 sundance_lira_add_hyp_bignum(u64 h, u32 k, u64 c0, const u32 *v, const u64 *c, u32 nt);
+void sundance_lira_set_hyp_meta(u64 h, u32 hyp_id, i32 lit, u32 dag_tid);
+u32 sundance_lira_push(u64 h); void sundance_lira_backtrack(u64 h, u32 lvl);
+u32 sundance_lira_assert_hyp(u64 h, u32 hyp_id); u64 sundance_lira_check_lira(u64 h);
+u32 sundance_lira_get_model_bignum(u64 h, u32 var_id, u64 *out_nd2);
+u32 sundance_lira_extract_conflict_lits(u64 h, i32 *out_lits, u32 max_lits);
+u32 sundance_lira_get_bb_split_mags(u64 h, u64 *out_mags, u32 max_mags);
+u64 sundance_lira_emit_step_aux(u64 h, u8 *d, u64 c,
+                                const sundance::lira::LiraStepEmitReq *r, u32 *o);
+u32 sundance_lira_get_bb_node(u64 h, u32 idx, u32 *out5, u64 *out_mag);
+u64 sundance_lira_emit_bb_leaf_aux(u64 h, u32 i, u8 *d, u64 c,
+                                   const sundance::lira::LiraStepEmitReq *r, u32 *o);
+u32 sundance_lira_unpack_rat_limbs(u64 h, const BigRat *v, u64 *nd, u64 *dd, u32 cap, u32 *m3);
+u64 sundance_lira_close_cpcp_lrat(C0Heap *h, const sundance::lira::LiraCpcpCloseReq *r,
                                   u8 *out_cert, u64 out_cap); }
 namespace sundance::nop {
 static constexpr u32 NOP_NONE = 0xFFFFFFFFu; static constexpr u32 HYP_EQ = 2u;
@@ -153,7 +148,8 @@ struct NopWs {
   u32 orig_nn, orig_na, max_loops, inst_rounds, total_insts;
   u32 err, t_dirty, unsat_lvl0, saw_top_false, sat_incomplete, unprov_sat_only, need_sat_wit;
   u32 n_cpcp_steps, n_step_words, cap_step_words, n_cert_aux, cap_cert_aux;
-  u32 n_base_cl, cap_base_cl, cap_base_cl2, n_base_lits, cap_base_lits;
+  u32 top_false_steps, top_false_words, n_base_cl, cap_base_cl, cap_base_cl2;
+  u32 n_base_lits, cap_base_lits;
   i32 lit_true, unit4[4], wit_scr[72];
   u32 u32_scr[24], bsym_scr[8], targ_scr[8], step_meta6[6], bb_info5[5], rat_meta3[3];
   u32 em_sv0[8], em_sv1[8], em_sv2[8], qi_vs[4], qi_vc[4], qi_vi[4], qi_vl[128];
@@ -188,40 +184,35 @@ static inline u32 nop_uf_root(NopWs const *ws, u32 t) {
 u64  nop_grow_bytes(NopWs *ws, u64 ptr, u32 *cap, u32 need, u64 elem_sz);
 bool nop_ensure_pool(NopWs *ws, u64 min_free); bool nop_ensure_tid_cap(NopWs *ws, u32 need_nn);
 bool nop_ensure_conf_scr(NopWs *ws, u32 need); bool nop_ensure_aux_u32(NopWs *ws, u32 need);
-bool nop_dedup_insert(NopWs *ws, u64 key_a, u64 key_b, u32 kind);
+bool nop_dedup_insert(NopWs *ws, u64 ka, u64 kb, u32 k);
 bool nop_br_op(NopWs *ws, BigRat *out, const BigRat *a, const BigRat *b, u32 op);
 bool nop_decode_lit_br(NopWs *ws, u32 tid, BigRat *out); void nop_acc_reset(NopWs *ws);
-bool nop_acc_add_term(NopWs *ws, u32 var, const BigRat *coeff);
-bool nop_acc_add_aff(NopWs *ws, u32 tid, const BigRat *scale);
+bool nop_acc_add_term(NopWs *ws, u32 v, const BigRat *c);
+bool nop_acc_add_aff(NopWs *ws, u32 t, const BigRat *s);
 bool nop_emit_aff_from_acc(NopWs *ws, u32 tid); bool nop_emit_var_aff(NopWs *ws, u32 tid, u32 lv);
-u32  nop_acc_commit_hyp(NopWs *ws, u32 kind, i32 lit, u32 tid);
-u32  nop_mk_lvar(NopWs *ws, u32 tid, u32 is_int, u32 is_shared);
-bool nop_ensure_sat_cap(NopWs *ws); void nop_backtrack(NopWs *ws, u32 target_lvl);
-bool nop_enqueue(NopWs *ws, i32 lit, u32 ante);
-u32  nop_new_bvar(NopWs *ws, u32 tid, u32 pos_hyp, u32 neg_hyp, u32 kind);
-bool nop_add_clause(NopWs *ws, const i32 *lits, u32 nl);
-bool nop_cpcp_push_step(NopWs *ws, u32 opc_flags, u32 concl,
-                        u32 np, const u32 *prems_args, u32 na);
-bool nop_cpcp_add_base_cl(NopWs *ws, const i32 *lits, u32 nl);
-bool nop_cpcp_emit_cl(NopWs *ws, u32 opc, u32 concl, const i32 *lits, u32 nl);
-bool nop_cpcp_cl2(NopWs *ws, u32 opc, u32 concl, i32 a, i32 b);
-bool nop_cpcp_cl3(NopWs *ws, u32 opc, u32 concl, i32 a, i32 b, i32 c);
-bool nop_cpcp_assume_taut(NopWs *ws, u32 formula_tid, const i32 *lits, u32 nl);
+u32  nop_acc_commit_hyp(NopWs *ws, u32 k, i32 l, u32 t);
+u32  nop_mk_lvar(NopWs *ws, u32 t, u32 ii, u32 sh); bool nop_ensure_sat_cap(NopWs *ws);
+void nop_backtrack(NopWs *ws, u32 lvl); bool nop_enqueue(NopWs *ws, i32 lit, u32 ante);
+u32  nop_new_bvar(NopWs *ws, u32 t, u32 ph, u32 nh, u32 k);
+bool nop_add_clause(NopWs *ws, const i32 *l, u32 n);
+bool nop_cpcp_push_step(NopWs *ws, u32 of, u32 c, u32 np, const u32 *pa, u32 na);
+bool nop_cpcp_add_base_cl(NopWs *ws, const i32 *l, u32 n);
+bool nop_cpcp_emit_cl(NopWs *ws, u32 op, u32 c, const i32 *l, u32 n);
+bool nop_cpcp_cl2(NopWs *ws, u32 op, u32 c, i32 a, i32 b);
+bool nop_cpcp_cl3(NopWs *ws, u32 op, u32 c, i32 a, i32 b, i32 c0);
+bool nop_cpcp_assume_taut(NopWs *ws, u32 ft, const i32 *l, u32 n);
 u32  nop_mk_not_tid(NopWs *ws, u32 t); u32 nop_mk_or2_tid(NopWs *ws, u32 a, u32 b);
-u32  nop_mk_or3_tid(NopWs *ws, u32 a, u32 b, u32 c); i32 nop_cpcp_pos_lit(NopWs *ws, u32 tid);
-bool nop_can_support_arena(NopWs *ws);
-u32  nop_mk_cmp_bvar(NopWs *ws, u32 tid, u32 lhs, u32 rhs, bool strict);
-i32  nop_intern_eq_ready(NopWs *ws, u32 u_tid, u32 v_tid);
-i32  nop_mk_eq_lit(NopWs *ws, u32 u_tid, u32 v_tid);
-bool nop_translate_subdag(NopWs *ws, u32 root_tid);
-bool nop_emit_cc_diseq_step(NopWs *ws, u32 prem_step, u32 a_tid, u32 b_tid, i32 eq_lit);
-bool nop_translate_initial(NopWs *ws); u32 nop_scan_qbody_flags(NopWs *ws, u32 root_tid);
-bool nop_term_is_closed(NopWs *ws, u32 root_tid);
-bool nop_eval_aff_br(NopWs *ws, u32 tid, BigRat *out); bool nop_build_model_eids(NopWs *ws);
-bool nop_instantiate_round(NopWs *ws, u32 max_inst);
-bool nop_check_neq_model(NopWs *ws); bool nop_check_dist_model(NopWs *ws);
-bool nop_check_uf_model(NopWs *ws);  bool nop_arr_check_model(NopWs *ws);
-u64  nop_solve(NopWs *ws); u64 nop_emit_ufmd_model(NopWs *ws, u8 *dst, u64 cap);
+u32  nop_mk_or3_tid(NopWs *ws, u32 a, u32 b, u32 c); i32 nop_cpcp_pos_lit(NopWs *ws, u32 t);
+bool nop_can_support_arena(NopWs *ws); u32 nop_mk_cmp_bvar(NopWs *ws, u32 t, u32 l, u32 r, bool s);
+i32  nop_intern_eq_ready(NopWs *ws, u32 u, u32 v); i32 nop_mk_eq_lit(NopWs *ws, u32 u, u32 v);
+bool nop_translate_subdag(NopWs *ws, u32 r); bool nop_term_is_closed(NopWs *ws, u32 r);
+bool nop_emit_cc_diseq_step(NopWs *ws, u32 ps, u32 a, u32 b, i32 el);
+bool nop_translate_initial(NopWs *ws); u32 nop_scan_qbody_flags(NopWs *ws, u32 r);
+bool nop_eval_aff_br(NopWs *ws, u32 t, BigRat *o); bool nop_build_model_eids(NopWs *ws);
+bool nop_instantiate_round(NopWs *ws, u32 m); bool nop_check_neq_model(NopWs *ws);
+bool nop_check_dist_model(NopWs *ws); bool nop_check_uf_model(NopWs *ws);
+bool nop_arr_check_model(NopWs *ws); u64 nop_solve(NopWs *ws);
+u64  nop_emit_ufmd_model(NopWs *ws, u8 *dst, u64 cap);
 } // namespace sundance::nop
 #endif
 "
@@ -355,6 +346,7 @@ bool nop_acc_add_term(NopWs *ws, u32 var, const BigRat *coeff) {
     if (ws->acc_terms[i].var != var) { continue; }
     if (!nop_br_op(ws, &ws->br0, &ws->acc_terms[i].c, coeff, 0u)) { return false; }
     if (ws->br0.num == BI_ZERO) {
+      sundance_lira_mark_var_vmap(ws->ctx_h, var);
       u32 last = ws->acc_len - 1u;
       if (i != last) {
         ws->acc_terms[i].var = ws->acc_terms[last].var;
@@ -372,6 +364,10 @@ bool nop_acc_add_aff(NopWs *ws, u32 tid, const BigRat *scale) {
   NopAffForm const *f = &ws->aff[tid];
   if (!nop_br_op(ws, &ws->br0, &f->c, scale, 2u) ||
       !nop_br_op(ws, &ws->acc_c, &ws->acc_c, &ws->br0, 0u)) { return false; }
+  if (scale->num == BI_ZERO) {
+    for (u32 i = 0u; i < f->len; i += 1u) {
+      sundance_lira_mark_var_vmap(ws->ctx_h, ws->aff_terms[f->off + i].var); }
+    return true; }
   for (u32 i = 0u; i < f->len; i = i + 1u) {
     NopAffTerm const *t = &ws->aff_terms[f->off + i];
     if (!nop_br_op(ws, &ws->br0, &t->c, scale, 2u) ||
@@ -407,8 +403,11 @@ u32 nop_mk_lvar(NopWs *ws, u32 tid, u32 is_int, u32 is_shared) {
   if (ws->tid_to_lvar[tid] == NOP_NONE) { ws->tid_to_lvar[tid] = lv; }
   return lv; }
 u32 nop_acc_commit_hyp(NopWs *ws, u32 kind, i32 lit, u32 tid) {
-  u32 nt = ws->acc_len;
-  if (kind == HYP_LT && ws->acc_c.den == BI_ONE) {
+  TermArena const *ar = ws->arena; u32 nt = ws->acc_len;
+  bool int_ok = (tid == NOP_NONE) ? (nt > 0u)
+    : (tid < ar->n_nodes && nop_nch(ar, tid) >= 1u &&
+       ar->nodes[nop_ch(ar, tid, 0u)].sort_id == ar->sid_int);
+  if (kind == HYP_LT && ws->acc_c.den == BI_ONE && int_ok) {
     bool all_int = true;
     for (u32 i = 0u; i < nt; i = i + 1u) {
       u32 v = ws->acc_terms[i].var;
@@ -1015,10 +1014,14 @@ static bool nop_trans_arith_one(NopWs *ws, u32 tid) {
       if (ws->aff[ch].len == 0u) {
         br_copy(&ws->br1, &ws->aff[ch].c);
         if (!nop_br_op(ws, &ws->acc_c, &ws->acc_c, &ws->br1, 2u)) { return false; }
-        for (u32 j = 0u; j < ws->acc_len; j = j + 1u) {
-          if (!nop_br_op(ws, &ws->acc_terms[j].c, &ws->acc_terms[j].c, &ws->br1, 2u)) {
-            return false; } }
-        if (ws->br1.num == BI_ZERO) { ws->acc_len = 0u; } } else if (ws->acc_len == 0u) {
+        if (ws->br1.num == BI_ZERO) {
+          for (u32 j = 0u; j < ws->acc_len; j = j + 1u) {
+            sundance_lira_mark_var_vmap(ws->ctx_h, ws->acc_terms[j].var); }
+          ws->acc_len = 0u;
+        } else {
+          for (u32 j = 0u; j < ws->acc_len; j = j + 1u) {
+            if (!nop_br_op(ws, &ws->acc_terms[j].c, &ws->acc_terms[j].c, &ws->br1, 2u)) {
+              return false; } } } } else if (ws->acc_len == 0u) {
         br_copy(&ws->br1, &ws->acc_c); nop_acc_reset(ws);
         if (!nop_acc_add_aff(ws, ch, &ws->br1)) { return false; } } else { return false; } }
     return nop_emit_aff_from_acc(ws, tid); }
@@ -1240,7 +1243,9 @@ bool nop_translate_initial(NopWs *ws) {
   for (u32 a = 0u; a < ws->orig_na; a = a + 1u) {
     u32 root = ar->asserts[a]; u32 step_idx = ws->n_cpcp_steps; ws->u32_scr[0] = a;
     if (!nop_cpcp_push_step(ws, STEP_ASSUME, root, 0u, ws->u32_scr, 1u)) { return false; }
-    if (node_op(ar->nodes[root]) == NodeOp::BOOL_FALSE) { ws->saw_top_false = 1u; }
+    if (node_op(ar->nodes[root]) == NodeOp::BOOL_FALSE && ws->saw_top_false == 0u) {
+      ws->saw_top_false = 1u; ws->top_false_steps = ws->n_cpcp_steps;
+      ws->top_false_words = ws->n_step_words; }
     i32 lit = ws->tid_to_lit[root]; ws->unit4[0] = lit;
     if (lit == 0 || !nop_cpcp_add_base_cl(ws, ws->unit4, 1u) ||
         !nop_add_clause(ws, ws->unit4, 1u)) { return false; }
@@ -1463,19 +1468,19 @@ static bool nop_try_emit_inst(NopWs *ws, u32 qi, bool only_if_violated) {
     ws->unprov_sat_only = 1u;
     ws->unit4[0] = (q_ex == 0u) ? -qlit : -nop_cpcp_pos_lit(ws, inst_tid);
     ws->unit4[1] = (q_ex == 0u) ? ilit : qlit; return nop_add_clause(ws, ws->unit4, 2u); }
+  u32 opc = (q_ex == 0u) ? STEP_INST : STEP_SKOL; u32 concl = NOP_NONE;
+  if (q_ex == 0u) {
+    concl = nop_mk_or2_tid(ws, nop_mk_not_tid(ws, q_tid), inst_tid);
+    ws->unit4[0] = -qlit; ws->unit4[1] = ilit;
+  } else {
+    i32 p_inst = nop_cpcp_pos_lit(ws, inst_tid);
+    if (p_inst == 0) { return false; }
+    concl = nop_mk_or2_tid(ws, nop_mk_not_tid(ws, inst_tid), q_tid);
+    ws->unit4[0] = -p_inst; ws->unit4[1] = qlit; }
   ws->u32_scr[0] = q_tid;
   for (u32 k = 0u; k < nv; k = k + 1u) { ws->u32_scr[1u + k] = ws->targ_scr[k]; }
-  if (q_ex == 0u) {
-    u32 concl = nop_mk_or2_tid(ws, nop_mk_not_tid(ws, q_tid), inst_tid);
-    ws->unit4[0] = -qlit; ws->unit4[1] = ilit;
-    return concl != NOP_NONE &&
-           nop_cpcp_push_step(ws, STEP_INST, concl, 0u, ws->u32_scr, nv + 1u) &&
-           nop_cpcp_add_base_cl(ws, ws->unit4, 2u) && nop_add_clause(ws, ws->unit4, 2u); }
-  i32 p_inst = nop_cpcp_pos_lit(ws, inst_tid);
-  u32 concl = nop_mk_or2_tid(ws, nop_mk_not_tid(ws, inst_tid), q_tid);
-  ws->unit4[0] = -p_inst; ws->unit4[1] = qlit;
-  return p_inst != 0 && concl != NOP_NONE &&
-         nop_cpcp_push_step(ws, STEP_SKOL, concl, 0u, ws->u32_scr, nv + 1u) &&
+  return concl != NOP_NONE &&
+         nop_cpcp_push_step(ws, opc, concl, 0u, ws->u32_scr, nv + 1u) &&
          nop_cpcp_add_base_cl(ws, ws->unit4, 2u) && nop_add_clause(ws, ws->unit4, 2u); }
 static void nop_auto_find_triggers(NopWs *ws, u32 qi) {
   if (ws->err != 0u || qi >= ws->n_quants) { return; }
@@ -1716,7 +1721,7 @@ static bool nop_emit_cc_cong(NopWs *ws, u32 ia, u32 ib, const i32 *cl_lits, u32 
       if (leaves[x] == ua) { la = x; }
       if (leaves[x] == ub) { lb = x; } }
     if (la == NOP_NONE) { la = nl; leaves[nl] = ua; nl = nl + 1u; }
-    if (lb == NOP_NONE) { lb = nl; leaves[nl] = ub; nl = nl + 1u; }
+    if (ub == ua) { lb = la; } else if (lb == NOP_NONE) { lb = nl; leaves[nl] = ub; nl += 1u; }
     aidx[m] = la; aidx[2u + m] = lb;
     if (la != lb) { neq = neq + 1u; } }
   u32 u_a = nl; u32 u_b = nl + 1u; u32 n_cc = nl + 2u; u32 cc_off = (ws->n_cert_aux + 7u) & ~7u;
@@ -2094,10 +2099,12 @@ static bool nop_record_lira_conflict(NopWs *ws, const i32 *cl_lits, u32 nc) {
                                       static_cast<u64>(ws->cap_cert_aux - ws->n_cert_aux),
                                       &ws->step_req, ws->step_meta6);
   if (w == 0ULL) { return nop_record_bb_leaves(ws, cl_lits, dtids, nc); }
-  if (nc == 0u) { ws->saw_top_false = 1u; }
   ws->n_cert_aux = ws->n_cert_aux + static_cast<u32>(w);
   if (!nop_cpcp_push_step(ws, ws->step_meta6[0], concl, 0u,
                           &ws->step_meta6[2], ws->step_meta6[1])) { return false; }
+  if (nc == 0u && ws->saw_top_false == 0u) {
+    ws->saw_top_false = 1u; ws->top_false_steps = ws->n_cpcp_steps;
+    ws->top_false_words = ws->n_step_words; }
   return (nc == 0u) ? true : nop_cpcp_add_base_cl(ws, cl_lits, nc); }
 static u32 nop_learn_lira_conflict(NopWs *ws) {
   if (!nop_ensure_conf_scr(ws, 1024u)) { return 2u; }
@@ -2441,14 +2448,15 @@ extern \"C\" u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fu
     write_u32_le(out_ptr + 20ULL, static_cast<u32>(mlen)); return NOP_SAT; }
   u64 clen = 0ULL; u32 nst_out = ws->n_cpcp_steps;
   if (ws->saw_top_false != 0u) {
-    u64 c_ax = align8_u64(64ULL + static_cast<u64>(ws->n_step_words) * 4ULL);
+    u32 ns_f = ws->top_false_steps; u32 nw_f = ws->top_false_words; nst_out = ns_f;
+    u64 c_ax = align8_u64(64ULL + static_cast<u64>(nw_f) * 4ULL);
     clen = align8_u64(c_ax + static_cast<u64>(ws->n_cert_aux));
     if (clen > pay_cap) { return NOP_UNKNOWN; }
     for (u64 z = 0ULL; z < clen; z = z + 1ULL) { pay[z] = 0u; }
     write_u32_le(pay + 0ULL, 0x50435043u); write_u32_le(pay + 4ULL, 1u);
-    write_u32_le(pay + 28ULL, ws->n_cpcp_steps); write_u32_le(pay + 32ULL, ws->n_step_words);
+    write_u32_le(pay + 28ULL, ns_f); write_u32_le(pay + 32ULL, nw_f);
     write_u32_le(pay + 40ULL, 65536u); write_u32_le(pay + 44ULL, ws->n_cert_aux);
-    for (u32 i = 0u; i < ws->n_step_words; i = i + 1u) {
+    for (u32 i = 0u; i < nw_f; i = i + 1u) {
       write_u32_le(pay + 64ULL + static_cast<u64>(i) * 4ULL, ws->step_words[i]); }
     for (u32 b = 0u; b < ws->n_cert_aux; b = b + 1u) { pay[c_ax + b] = ws->cert_aux[b]; } } else {
     u32 *v2t = reinterpret_cast<u32 *>(
@@ -2472,23 +2480,19 @@ extern \"C\" u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fu
   write_u32_le(out_ptr + 24ULL, nst_out); write_u32_le(out_ptr + 28ULL, 1u); return NOP_UNSAT; }
 } // namespace sundance::nop
 "
-
-/-- Callee-first topological function list of `Sundance.Src.NopCombine`. -/
 def nopCombineFns : List Fn :=
   nop_base_fns ++ nop_clauses_fns ++ nop_trans_a_fns ++ nop_trans_b_fns ++
   nop_quant_fns ++ nop_theories_fns ++ nop_solver_fns ++ nop_entry_fns
-
-end -- @[expose] public section
+end
 #guard nopCombineFns.all (fun f => f.as.length <= 6)
 #guard (nopCombineFns.map Fn.name).eraseDups.length == nopCombineFns.length
 public section
 private theorem append_wf {xs ys : List Fn}
     (hx : ∀ f ∈ xs, f.Wf) (hy : ∀ f ∈ ys, f.Wf) : ∀ f ∈ xs ++ ys, f.Wf := fun f hf =>
   (List.mem_append.mp hf).elim (hx f) (hy f)
-/-- Every function in `nopCombineFns` is PHOAS well-formed (`Func.Wf`, `<= std3`). -/
 theorem nopCombineFns_wf : ∀ f ∈ nopCombineFns, f.Wf :=
   append_wf (append_wf (append_wf (append_wf (append_wf (append_wf
     (append_wf nop_base_fns_wf nop_clauses_fns_wf) nop_trans_a_fns_wf) nop_trans_b_fns_wf)
     nop_quant_fns_wf) nop_theories_fns_wf) nop_solver_fns_wf) nop_entry_fns_wf
-end -- public section
+end
 end LeanQbe.T.Examples.Sundance.Src.NopCombine

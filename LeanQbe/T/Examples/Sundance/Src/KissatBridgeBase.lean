@@ -1010,7 +1010,7 @@ u32 kb_extract_bvp64_vmap(ProbView const & pv, u32 width,
     u32 op = pv.node_op(idx);
     u32 nc = pv.child_count(idx);
     if (op == NOP_PURIFY || op == NOP_BVNEG || op == NOP_BVADD ||
-        op == NOP_BVSUB || op == NOP_BVMUL || op == NOP_BVSHL) {
+        op == NOP_BVSUB || op == NOP_BVMUL) {
       for (u32 k = 0u; k < nc; k = k + 1u) { reach[pv.child_at(idx, k)] = 1u; }
     }
   }
@@ -1034,10 +1034,6 @@ u32 kb_extract_bvp64_vmap(ProbView const & pv, u32 width,
     else if ((op == NOP_PURIFY || op == NOP_BVNEG) && nc == 1u && cbv) { handled = true; }
     else if ((op == NOP_BVADD || op == NOP_BVMUL) && nc >= 2u && cbv) { handled = true; }
     else if (op == NOP_BVSUB && nc == 2u && cbv) { handled = true; }
-    else if (op == NOP_BVSHL && nc == 2u && cbv) {
-      u32 rhs = pv.child_at(i, 1u);
-      if (pv.node_op(rhs) == NOP_BV_LIT && pv.node_ar(rhs) == AR_LITERAL) { handled = true; }
-    }
     if (!handled) {
       if (n_vars >= 16u) { return CPC_NONE_ID; }
       out_vmap17[1u + n_vars] = i;

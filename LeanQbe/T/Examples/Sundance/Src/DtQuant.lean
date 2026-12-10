@@ -896,6 +896,8 @@ static inline u32 compute_free_var_masks(DtQuantEngine * dq, const DagView * d,
       }
     } else if (ar == AR_INLINE1 && nd.a0 < u) {
       mask = dq->infer_masks[nd.a0];
+    } else if (op == OP_DT_TESTER && ar == AR_INLINE2 && nd.a1 < u) {
+      mask = dq->infer_masks[nd.a1];
     } else if (ar == AR_INLINE2 && nd.a0 < u && nd.a1 < u) {
       mask = dq->infer_masks[nd.a0] | dq->infer_masks[nd.a1];
     } else if (ar == AR_SYM_APP && nd.a1 > 1u && nd.a0 + nd.a1 <= d->n_pool) {
@@ -1032,6 +1034,10 @@ static inline u32 subst_nested_quant(DtQuantEngine * dq, DagView * d, u32 q_tid,
       u32 c0 = dq->infer_masks[nd.a0];
       if (c0 == CPC_NONE_ID) { return CPC_NONE_ID; }
       res = (c0 == nd.a0) ? u : dag_mk_node(d, op, AR_INLINE1, c0, nd.a1, nd.sort_id);
+    } else if (op == OP_DT_TESTER && ar == AR_INLINE2) {
+      u32 c1 = dq->infer_masks[nd.a1];
+      if (c1 == CPC_NONE_ID) { return CPC_NONE_ID; }
+      res = (c1 == nd.a1) ? u : dag_mk_node(d, op, AR_INLINE2, nd.a0, c1, nd.sort_id);
     } else if (ar == AR_INLINE2) {
       u32 c0 = dq->infer_masks[nd.a0];
       u32 c1 = dq->infer_masks[nd.a1];
@@ -1137,6 +1143,12 @@ u32 dag_subst_iterative(DtQuantEngine * dq, DagView * d, u32 root_tid,
       dq->subst_memo[tid] = (c0 == nd.a0)
                                 ? tid
                                 : dag_mk_node(d, op, AR_INLINE1, c0, nd.a1, nd.sort_id);
+    } else if (op == OP_DT_TESTER && ar == AR_INLINE2) {
+      u32 c1 = dq->subst_memo[nd.a1];
+      if (c1 == CPC_NONE_ID) { return CPC_NONE_ID; }
+      dq->subst_memo[tid] = (c1 == nd.a1)
+                                ? tid
+                                : dag_mk_node(d, op, AR_INLINE2, nd.a0, c1, nd.sort_id);
     } else if (ar == AR_INLINE2) {
       u32 c0 = dq->subst_memo[nd.a0];
       u32 c1 = dq->subst_memo[nd.a1];
@@ -1373,6 +1385,8 @@ bool dtq_has_nested_quant(const DagView * d, u32 root_tid, u32 * stk, u32 cap) {
     if (op == OP_FORALL || op == OP_EXISTS) { return true; }
     if (ar == AR_INLINE1) {
       if (sp < cap) { stk[sp] = nd.a0; sp = sp + 1u; }
+    } else if (op == OP_DT_TESTER && ar == AR_INLINE2) {
+      if (sp < cap) { stk[sp] = nd.a1; sp = sp + 1u; }
     } else if (ar == AR_INLINE2) {
       if (sp + 1u < cap) { stk[sp] = nd.a0; stk[sp + 1u] = nd.a1; sp = sp + 2u; }
     } else if (ar == AR_SYM_APP && nd.a1 > 1u && nd.a0 + nd.a1 <= d->n_pool) {
@@ -1435,6 +1449,8 @@ static inline void quant_infer_triggers(DtQuantEngine * dq, const DagView * d,
       }
     } else if (ar == AR_INLINE1) {
       mask = dq->infer_masks[nd.a0];
+    } else if (op == OP_DT_TESTER && ar == AR_INLINE2) {
+      mask = dq->infer_masks[nd.a1];
     } else if (ar == AR_INLINE2) {
       mask = dq->infer_masks[nd.a0] | dq->infer_masks[nd.a1];
     } else if (ar == AR_SYM_APP && nd.a1 > 1u) {
@@ -1695,7 +1711,10 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
       for (u32 v = 0u; v < nv; v = v + 1u) {
         u32 meid = em->subst_buf[moff + v];
         u32 mtid = (meid < eg->n_terms) ? eg->node_term[meid] : CPC_NONE_ID;
-        if (mtid == CPC_NONE_ID) { valid_tids = false; break; }
+        if (mtid == CPC_NONE_ID ||
+            !dag_term_is_closed(d, mtid, dq->infer_cands, dq->cap_dag_nodes)) {
+          valid_tids = false; break;
+        }
         arg_tids[v] = mtid;
       }
       if (!valid_tids) {
@@ -1757,7 +1776,8 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
           if (eg_find(eg, e) != e) { continue; }
           u32 etid = eg->node_term[e];
           if (etid < d->n_nodes && d->nodes[etid].sort_id == vs &&
-              etid != d->false_term && etid != d->true_term) {
+              etid != d->false_term && etid != d->true_term &&
+              dag_term_is_closed(d, etid, dq->infer_cands, dq->cap_dag_nodes)) {
             cands[v * 16u + cnt] = etid;
             cnt = cnt + 1u;
           }
