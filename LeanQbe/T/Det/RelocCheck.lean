@@ -1046,6 +1046,7 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
             | none => none
           else none
       | none => none
+  | .stackalloc _ _ _ _ _ => none
   | .jnz c t e =>
       match argInfo nv env .bool c with
       | some ci =>
@@ -1210,6 +1211,7 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
         · exact relocCheckFlatAux_opsDet k h
         · cases h
       · cases h
+  | .stackalloc _ _ _ _ _, h => by cases h
   | .jnz c t e, h => by
       dsimp only [relocCheckFlatAux] at h
       peel1 h => ci hci

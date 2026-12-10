@@ -490,6 +490,7 @@ private meta partial def spliceRo3TFlat (rsE : Lean.Expr) {rs : List Ty} :
     let kE ← spliceRo3TFlat rsE k
     pure <| Lean.mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.group) #[rsE, sigE, bE, kE]
   | .callTable _ _ _ _ _ => throw "callTable not expected in ro3 fixture"
+  | .stackalloc _ _ _ _ _ => throw "stackalloc not expected in ro3 fixture"
 
 private meta partial def spliceRo3TBlocks (rsE : Lean.Expr) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Except String Lean.Expr
@@ -655,6 +656,7 @@ mutual
   | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k => tflatNoCall sym k
   | _, .call f _ _ k => f != sym && tflatNoCall sym k
   | _, .callTable tbl _ _ _ k => !tbl.targets.contains sym && tflatNoCall sym k
+  | _, .stackalloc _ _ _ body k => tflatNoCall sym body && tflatNoCall sym k
   | _, .jnz _ t e => tflatNoCall sym t && tflatNoCall sym e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => true
   | _, .group bs k => tblocksNoCall sym bs && tflatNoCall sym k

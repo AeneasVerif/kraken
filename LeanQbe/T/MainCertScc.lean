@@ -11,15 +11,12 @@ public meta import LeanQbe.T.Scc
 
 /-!
 # Mixed Acyclic + Cyclic Budget-SCC Compilation Certificates (`MainCertScc`)
-
 Noncomputable-by-default certificate layer over `MainLinkScc`, `MainCertCore`, `MainCertProof`,
 and `MainCertMeta`:
 * `LinkedCertScc`: closed whole-module certificate mixing `.acyc` and `.recBudgetSCC`.
 * `compile_linked_budget_scc!`: parallel sub-chunked kernel checking.
 -/
-
 set_option autoImplicit false
-
 public section
 
 namespace LeanQbe.T
@@ -28,7 +25,6 @@ open Std Std.ExtHashMap
 open LeanQbe.T.LinkRec
 
 /-! ## 1. O(#subchunks) Slice, `supportsSource`, and `checkChunksCalls` Helpers -/
-
 theorem budgetFns_last_mod_eq (l : List BudgetFn) (s : Nat) :
     (l.map BudgetFn.toFn).drop s = (l.drop s ++ []).map BudgetFn.toFn ++ [] := by
   rw [List.append_nil, List.append_nil, List.map_drop]
@@ -52,7 +48,6 @@ theorem supportsAll_budget_leaf (lt : LegalTarget) (bfs : List BudgetFn)
     (h : ∀ b ∈ bfs, (b.toFn.earlyOpt).body.supportsSource lt = true) :
     ∀ f ∈ bfs.map BudgetFn.toFn, (f.earlyOpt).body.supportsSource lt = true := fun f hf => by
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hf; exact h b hb
-
 /-- Variant of `compileModuleBudgetRecAux` gating `supportsSource lt` on `bfn.toFn.earlyOpt`. -/
 @[expose] def compileModuleBudgetRecAuxSupp (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat))
@@ -72,7 +67,6 @@ theorem supportsAll_budget_leaf (lt : LegalTarget) (bfs : List BudgetFn)
       | _, false => .error s!"{f.name}: budget check failed"
     else .error s!"{f.name}: unsupported source op for target"
   | _, _ => .error "compileModuleBudgetRec: fn/hints length mismatch"
-
 private theorem budgetRecAuxSupp_spec {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat} :
     ∀ {bfs : List BudgetFn} {hints : List I.Hints} {code : List I.Directive},
@@ -96,7 +90,6 @@ private theorem budgetRecAuxSupp_spec {I : Isa} {lt : LegalTarget} {raBytes : Na
           · obtain ⟨ihc, ihs⟩ := budgetRecAuxSupp_spec hrest; rw [ihc]
             exact ⟨h, fun b hb => by
               rcases List.mem_cons.mp hb with rfl | hb'; exact hs'; exact ihs b hb'⟩
-
 theorem compileModuleBudgetRecAux_of_supp {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {bfs : List BudgetFn} {hints : List I.Hints} {code : List I.Directive}
@@ -104,7 +97,6 @@ theorem compileModuleBudgetRecAux_of_supp {I : Isa} {lt : LegalTarget} {raBytes 
       .ok code) :
     compileModuleBudgetRecAux I lt raBytes recSigs extCallees exits nX bfs hints = .ok code :=
   (budgetRecAuxSupp_spec h).1
-
 theorem supportsAll_of_compileModuleBudgetRecAuxSupp {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {bfs : List BudgetFn} {hints : List I.Hints} {code : List I.Directive}
@@ -112,7 +104,6 @@ theorem supportsAll_of_compileModuleBudgetRecAuxSupp {I : Isa} {lt : LegalTarget
       .ok code) :
     ∀ bfn ∈ bfs, (bfn.toFn.earlyOpt).body.supportsSource lt = true :=
   (budgetRecAuxSupp_spec h).2
-
 /-- Accumulated signature list produced by threading `checkChunksCalls` across `chunks`. -/
 @[expose] def sccChunksSigAcc {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat} :
     List SigEntry → List (Chunk T lt exits nX) → List SigEntry
@@ -320,6 +311,10 @@ private theorem exprCheckCallsOk_of_exits_nil {allowed : List SigEntry} {exits' 
   | .callTable _ _ _ k, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, exprCheckCallsOk_of_exits_nil (k (Tup.units _)) h.2⟩
+  | .stackalloc _ _ body k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨exprCheckCallsOk_of_exits_nil (body () ()) h.1,
+      exprCheckCallsOk_of_exits_nil (k (Tup.units _)) h.2⟩
   | .jnz _ t e, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨exprCheckCallsOk_of_exits_nil t h.1, exprCheckCallsOk_of_exits_nil e h.2⟩
@@ -356,6 +351,10 @@ private theorem exprCheckCallsOk_mono_exits {allowed : List SigEntry} {exits exi
   | .callTable _ _ _ k, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h.2⟩
+  | .stackalloc _ _ body k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨exprCheckCallsOk_mono_exits hsub (body () ()) h.1,
+      exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h.2⟩
   | .jnz _ t e, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨exprCheckCallsOk_mono_exits hsub t h.1, exprCheckCallsOk_mono_exits hsub e h.2⟩

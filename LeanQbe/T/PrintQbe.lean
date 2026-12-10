@@ -50,6 +50,7 @@ structure St where
   nl : Nat := 0
   nj : Nat := 0
   blocks : Array Block := #[]
+  allocLines : Array String := #[]
   curLines : Array String := #[]
   curJumps : Array Nat := #[]
 
@@ -875,6 +876,9 @@ def formatRet : {rs : List Ty} → Tup (Arg SV) rs → M String
     pure s!"ret {argStr a}"
   | _ :: _ :: _, _ => throw "PrintQbe: ret with >1 value is not supported by stock QBE"
 
+def allocInstr (align : Nat) : String :=
+  if align ≤ 4 then "alloc4" else if align ≤ 8 then "alloc8" else "alloc16"
+
 mutual
   def goExpr {rs : List Ty} : Expr SV SL rs → M Unit
     | .let_ op k => do
@@ -899,6 +903,26 @@ mutual
       else
         let outs ← emitCallTable tbl bs idx args
         goExpr (k outs)
+    | .stackalloc size align (ts := ts) body k => do
+      if !checkStackAllocOk size align then
+        throw s!"PrintQbe: invalid stackalloc (size={size}, align={align})"
+      let p ← freshVar
+      let allocLine := s!"\t{p} =l {allocInstr align} {size}"
+      modify fun st => { st with allocLines := st.allocLines.push allocLine }
+      let (done, ()) ← allocLabels [ts]
+      goExpr (body p done)
+      let st ← get
+      let savedLines := st.curLines
+      let savedJumps := st.curJumps
+      set { st with curLines := #[lblName done.1], curJumps := #[] }
+      let xs ← bindBlockParams done.2
+      goExpr (k xs)
+      let st' ← get
+      let blk : Block := { id := done.1, lines := st'.curLines, outJumps := st'.curJumps }
+      set { st' with
+        curLines := savedLines
+        curJumps := savedJumps
+        blocks := st'.blocks.push blk }
     | .jnz c t e => do
       let jt ← freshJ
       let je ← freshJ
@@ -968,9 +992,10 @@ def fn (f : Fn) : Except String String := do
     let (entryVars, paramDecls) ← buildEntryParams 0 f.as
     goExpr (f.body SV SL entryVars)
     pure paramDecls
-  let (paramDecls, st) ← action.run { curLines := #["@start"] }
+  let (paramDecls, st) ← action.run { curLines := #[] }
   let liveBlocks := PrintUtil.liveSortedBlocks Block.id Block.outJumps st.blocks st.curJumps
-  let allLines := st.curLines.toList ++ (liveBlocks.flatMap fun b => b.lines.toList)
+  let startLines := ("@start" :: st.allocLines.toList) ++ st.curLines.toList
+  let allLines := startLines ++ (liveBlocks.flatMap fun b => b.lines.toList)
   let retStr := if f.rs.isEmpty then "" else "l "
   let paramStr := ", ".intercalate paramDecls
   pure (s!"export function {retStr}${f.name}({paramStr}) \{\n" ++ "\n".intercalate allLines ++ "\n}\n")

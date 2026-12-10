@@ -172,6 +172,22 @@ private theorem licmSweepFlat_both :
         (ih (outD' := 0) (_, next + bs.length, envInsertTup env next (Tup.levels bs outD), tbl,
             outD + bs.length) (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (freshGVals bs (Tup.levels bs outD) next)) hk),
+    fun ⟨plan, next, env, tbl, outD⟩ size align ts body k hΓ _ _ hm hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote, licmSweepFlat]
+      rw [licmSweep.eq_def]; dsimp only [toTFlat]
+      have hb' := ihb (outD' := 0)
+        ((match plan with | .node2 pb _ => pb | _ => .leaf),
+          next + 1, env.insert next ⟨i64, outD⟩, tbl, outD + 1)
+        (.cons hΓ) (.cons .nil) (CtxLevels.nil.cons ts) (hm.cons i64 (outD, next)) hb
+      have hk' := ihk (outD' := 0)
+        ((match plan with | .node2 _ pk => pk | _ => .leaf),
+          next + ts.length, envInsertTup env next (Tup.levels ts outD), tbl, outD + ts.length)
+        (CtxTypes.push _ hΓ)
+        (trieCtxMatch_insertTupEnv hm (freshGVals ts (Tup.levels ts outD) next)) hk
+      dsimp only [List.length] at hb'
+      cases plan <;> dsimp only at hb' hk' ⊢ <;>
+        exact congr (congrArg (TFlat.stackalloc size align ts) hb') hk',
     lr_jnz licmSweepFlat, licmSweep.eq_def,
     lr_jump licmSweepFlat, licmSweep.eq_def,
     lr_ret licmSweepFlat, licmSweep.eq_def,
@@ -331,6 +347,21 @@ private theorem roSweepFlat_both :
         (ih (outD' := 0) (_, next + bs.length, envInsertTup env next (Tup.levels bs outD),
             outD + bs.length) (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (Tup.levels bs outD)) hk),
+    fun ⟨plan, next, env, outD⟩ size align ts body k hΓ _ _ hm hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote, roSweepFlat]
+      rw [roSweep.eq_def]; dsimp only [toTFlat]
+      have hb' := ihb (outD' := 0)
+        ((match plan with | .node2 pb _ => pb | _ => .leaf),
+          next + 1, env.insert next ⟨i64, outD⟩, outD + 1)
+        (.cons hΓ) (.cons .nil) (CtxLevels.nil.cons ts) (hm.cons i64 outD) hb
+      have hk' := ihk (outD' := 0)
+        ((match plan with | .node2 _ pk => pk | _ => .leaf),
+          next + ts.length, envInsertTup env next (Tup.levels ts outD), outD + ts.length)
+        (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hm (Tup.levels ts outD)) hk
+      dsimp only [List.length] at hb'
+      cases plan <;> dsimp only at hb' hk' ⊢ <;>
+        exact congr (congrArg (TFlat.stackalloc size align ts) hb') hk',
     lr_jnz roSweepFlat, roSweep.eq_def,
     lr_jump roSweepFlat, roSweep.eq_def,
     lr_ret roSweepFlat, roSweep.eq_def,

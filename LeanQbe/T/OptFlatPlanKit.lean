@@ -125,6 +125,11 @@ mutual
     .callTable tbl bs (idxArg outD idx') (idxArgs outD args')
       (sp.run k (inD + bs.length) (insertTupEnv inD inE (sp.freshTup bs outD))
         (outD + bs.length) s)
+  | .stackalloc size align ts body k, inD, inE, outD, s =>
+    .stackalloc size align ts
+      (sp.run body (inD + 1) (inE.insert inD ⟨i64, sp.freshLoad outD i64⟩) (outD + 1) s)
+      (sp.run k (inD + ts.length) (insertTupEnv inD inE (sp.freshTup ts outD))
+        (outD + ts.length) s)
   | .jnz c t e, inD, inE, outD, s =>
     match sp.onJnz s (resolveEnvArg inD inE c sp.dflt) with
     | .takeT st => sp.run t inD inE outD st
@@ -207,6 +212,11 @@ mutual
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
   | .callTable _ _ _ _ k =>
     match plan with | .node1 pk => validateBoolLFlat pk inLD inLE k | _ => false
+  | .stackalloc _ _ ts body k => match plan with
+    | .node2 pb pk =>
+      validateBoolLFlat pb 1 (Trie.empty.insert 0 ⟨ts, true⟩) body &&
+      validateBoolLFlat pk inLD inLE k
+    | _ => false
   | .jnz _ t e => match plan with
     | .node2 pt pe =>
       validateBoolLFlat pt inLD inLE t && validateBoolLFlat pe inLD inLE e
@@ -247,6 +257,10 @@ mutual
     match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units bs)) | _ => false
   | .callTable _ (bs := bs) _ _ k =>
     match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units bs)) | _ => false
+  | .stackalloc _ _ (ts := ts) body k => match plan with
+    | .node2 pb pk =>
+      validateBoolLPhoas pb (body () true) && validateBoolLPhoas pk (k (Tup.units ts))
+    | _ => false
   | .jnz _ t e => match plan with
     | .node2 pt pe => validateBoolLPhoas pt t && validateBoolLPhoas pe e | _ => false
   | .jump ok _ => match plan with | .leaf => ok | _ => false

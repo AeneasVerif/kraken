@@ -228,6 +228,13 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
       · exact .hlt
       · exact .callTable tbl hidx hr fun xs₁ xs₂ =>
           denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .stackalloc size align _ body k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    dsimp only [denote]
+    exact .stackalloc size align
+      (fun _ _ _ _ => denote_wf body
+        (.cons List.mem_cons_self (hvs.mono fun _ hp => List.mem_cons_of_mem _ hp))
+        (.cons List.mem_cons_self .nil))
+      (fun xs₁ xs₂ => denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls)
   | .jnz c t e, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs c
     dsimp only [denote]

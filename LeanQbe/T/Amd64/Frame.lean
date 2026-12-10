@@ -166,6 +166,15 @@ def x64SlotLdIns (rd : Reg64) (i : Nat) : List Instr :=
 def x64SlotLd (rd : Reg64) (i : Nat) : List Directive :=
   emitClean (x64SlotLdIns rd i)
 
+/-- Internal instruction stream for `x64SpOff` (`rd := rsp + off`). -/
+def x64SpOffIns (rd : Reg64) (off : Nat) : List Instr :=
+  if x64FitsImm31 off then [insI (.lea (q rd) (x64AtSp (Int64.ofNat off)))]
+  else [x64MoviI .r10 (BitVec.ofNat 64 off), insI (.lea (q rd) x64AtSpR10)]
+
+/-- Materialize `rsp + off` into 64-bit register `rd`, preserving all flags. -/
+def x64SpOff (rd : Reg64) (off : Nat) : List Directive :=
+  emitClean (x64SpOffIns rd off)
+
 /-- Internal instruction stream for `x64CanonAbi`. -/
 def x64CanonAbiIns (t : Ty) (r : Reg64) : List Instr :=
   match t with
@@ -288,6 +297,7 @@ def x64VzeroUpper : List Directive := emitClean [x64VzeroUpperI]
   emitTable := x64EmitTable
   preCallVzero? := some x64VzeroUpper
   roAddr? := some (fun rd sym => x64SymAddr sym rd)
+  spOff? := some x64SpOff
 
 /-- SysV x64 frame predicates (`Prop`-valued state/stack invariants, zero `*Lemmas*` imports). -/
 @[reducible] def x64FramePreds : FramePreds x64Mach where

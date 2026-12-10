@@ -576,7 +576,7 @@ mutual
 public theorem zpJumps_shiftLabelsTFlat {rs : List Ty} (l dl nl : Nat) (hl : l ≤ dl) :
     (tf : TFlat rs) → zpJumps l (shiftLabelsTFlat (dl + 1) nl tf) = zpJumps l tf
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
-  | .callTable _ _ _ _ k => by
+  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => by
     unfold shiftLabelsTFlat zpJumps; exact zpJumps_shiftLabelsTFlat l dl nl hl k
   | .jnz _ t e => by
     unfold shiftLabelsTFlat zpJumps
@@ -625,8 +625,8 @@ public theorem checkJoinEntry0_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl :
       simp [beq_false_of_ne (by omega : j + nl ≠ 0), beq_false_of_ne (by omega : j + nl ≠ dl),
         beq_false_of_ne (by omega : j ≠ 0), beq_false_of_ne (by omega : j ≠ dl)]
     · rfl
-  | .roAddr _ _, _ | .call _ _ _ _, _ | .callTable _ _ _ _ _, _ | .ret _, _ | .exit _ _, _
-  | .hlt, _ | .group _ _, _ => by
+  | .roAddr _ _, _ | .call _ _ _ _, _ | .callTable _ _ _ _ _, _ | .stackalloc _ _ _ _ _, _
+  | .ret _, _ | .exit _ _, _ | .hlt, _ | .group _ _, _ => by
     unfold shiftLabelsTFlat checkJoinEntry0; rfl
 
 public theorem checkTrueArmCounted_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl : Nat) :
@@ -666,7 +666,8 @@ public theorem checkTrueArmCounted_shiftLabels {rs : List Ty} (is32 : Bool) (dl 
       checkTrueArmCounted_shiftLabels is32 (dl + 1) nl b1,
       checkJoinEntry0_shiftLabels is32 (dl + 1) nl (by omega) k1]
   | .group .nil _, _ | .group (.cons _ (.cons _ _)) _, _ | .roAddr _ _, _
-  | .call _ _ _ _, _ | .callTable _ _ _ _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ => by
+  | .call _ _ _ _, _ | .callTable _ _ _ _ _, _ | .stackalloc _ _ _ _ _, _
+  | .ret _, _ | .exit _ _, _ | .hlt, _ => by
     unfold shiftLabelsTFlat; try unfold shiftLabelsTBlocks
     rfl
 

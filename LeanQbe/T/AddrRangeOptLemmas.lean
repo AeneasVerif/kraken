@@ -2073,6 +2073,28 @@ private theorem addrRangeSweepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs)
     exact ⟨f, hf, P, E, hG', fun r m' hp =>
       addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1
         (VEnvAR_pushTup_fresh curD r hV) hL hk m' (hP r m' hp), hE⟩
+  | .stackalloc size align ts body k, curD, next, plan, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf; have ⟨hb, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    dsimp only [addrRangeSweepFlat, denote, wp] at hw ⊢
+    refine ⟨hw.1, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₁ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wp Γ₀ Q X (denote Val Cont k (pushTup res vs) ls) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD (next + ts.length)
+            plan.step2.2 (VEnvAR_pushTup_fresh curD res hV) hL hk m' hkr⟩
+    have hL_done : toLblMono [⟨ts, done⟩] [⟨ts, done⟩] :=
+      fun _ _ J hlk => ⟨J, hlk, fun _ _ h => h⟩
+    simpa [Tup.levels, freshARVals, tupFreshWith, ARVal.fresh, pushTup, pushTypes,
+      insertTupEnv] using
+      addrRangeSweepFlat_wp Γ₀
+        (fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+        (fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
+        (sameDepth := sameDepth) body curD (next + 1) plan.step2.1
+        (VEnvAR_pushTup_fresh curD (ts := [i64]) (p, ()) hV) hL_done hb m_all
+        (hw.2 p bs hal hlen m_all hm done hdone₁)
   | .jnz c t e, curD, next, plan, hV, hL, hwf, m, hw => by
     dsimp only [TFlat.wfCheck] at hwf
     have ⟨hct, he⟩ := (Bool.and_eq_true _ _).mp hwf

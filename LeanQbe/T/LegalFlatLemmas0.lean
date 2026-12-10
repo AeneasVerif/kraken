@@ -435,6 +435,21 @@ theorem expr_callTable_heq {V : Ty → Type} {L : List Ty → Type}
   subst this
   exact HEq.rfl
 
+theorem expr_stackalloc_heq {V : Ty → Type} {L : List Ty → Type}
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (size align : Nat)
+    {ts₁ ts₂ : List Ty} (hts : ts₁ = ts₂)
+    {b₁ : V i64 → L ts₁ → Expr V L rs₁} {b₂ : V i64 → L ts₂ → Expr V L rs₂}
+    (hb : ∀ p d₁ d₂, HEq d₁ d₂ → HEq (b₁ p d₁) (b₂ p d₂))
+    {k₁ : Tup V ts₁ → Expr V L rs₁} {k₂ : Tup V ts₂ → Expr V L rs₂}
+    (hk : ∀ xs₁ xs₂, HEq xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
+    HEq (Expr.stackalloc size align (ts := ts₁) b₁ k₁)
+        (Expr.stackalloc size align (ts := ts₂) b₂ k₂) := by
+  subst hrs; subst hts
+  have hb' : b₁ = b₂ := funext fun p => funext fun d => eq_of_heq (hb p d d HEq.rfl)
+  have hk' : k₁ = k₂ := funext fun xs => eq_of_heq (hk xs xs HEq.rfl)
+  subst hb'; subst hk'
+  exact HEq.rfl
+
 theorem expr_jnz_heq {V : Ty → Type} {L : List Ty → Type}
     {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) {c₁ c₂ : Arg V .bool} (hc : c₁ = c₂)
     {t₁ : Expr V L rs₁} {t₂ : Expr V L rs₂} (ht : HEq t₁ t₂)

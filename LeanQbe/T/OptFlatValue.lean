@@ -136,6 +136,11 @@ def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t
       .callTable tbl bs (idxArg outD (.var v)) (idxArgs outD args')
         (foldFlatRun k (inD + bs.length)
           (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
+  | .stackalloc size align ts body k, inD, inE, outD =>
+    .stackalloc size align ts
+      (foldFlatRun body (inD + 1) (inE.insert inD ⟨i64, FVal.fresh outD outD⟩) (outD + 1))
+      (foldFlatRun k (inD + ts.length)
+        (insertTupEnv inD inE (freshFVals ts (Tup.levels ts outD) outD)) (outD + ts.length))
   | .jnz c t e, inD, inE, outD =>
     match (resolveEnvArg inD inE c).fout with
     | .imm true => foldFlatRun t inD inE outD

@@ -1806,6 +1806,7 @@ public theorem VerifiedProg.slotAlloc {M : Module} {P : Prog} {fn : Fn}
     VerifiedProg M (FastInterp.slotAlloc P) fn Pre Post where
   wf := slotAlloc_wf P hr.wf
   closed := slotAlloc_closed P hr.closed
+  noStackAlloc := hr.noStackAlloc
   fnSpec := by
     intro g hg; obtain ⟨idx, info, hfind, hget, har⟩ := hr.fnSpec hg
     have hs := slotAlloc_fn_spec P g.name hfind hget
@@ -1853,6 +1854,7 @@ public theorem VerifiedModProp.slotAlloc {M : Module} {P : Prog}
     VerifiedModProp M (FastInterp.slotAlloc P) where
   wf := slotAlloc_wf P hm.wf
   closed := slotAlloc_closed P hm.closed
+  noStackAlloc := hm.noStackAlloc
   fnSpec := by
     intro g hg; obtain ⟨idx, info, hfind, hget, har⟩ := hm.fnSpec hg
     have hs := slotAlloc_fn_spec P g.name hfind hget

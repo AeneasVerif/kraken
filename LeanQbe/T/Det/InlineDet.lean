@@ -78,6 +78,7 @@ private theorem spliceRet_opsDet {calleeRs callerRs : List Ty} (j₁ : Unit)
   | callTable _ _ _ _ ih =>
     intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
     exact ih _ _ h
+  | stackalloc _ _ _ _ _ _ => intro h; cases h
   | jnz _ _ _ iht ihe =>
     intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
     exact bool_and_both_det h iht ihe
@@ -135,6 +136,7 @@ private theorem inlineExpr_opsDet {cands : List Fn}
   | callTable _ _ _ _ ih =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact ih _ _ h
+  | stackalloc _ _ _ _ _ _ => intro h; cases h
   | jnz _ _ _ iht ihe =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact bool_and_both_det h iht ihe
@@ -188,6 +190,9 @@ public theorem interpFn_inlinePlan_eq_detOutcome {Γ : Env} {M : Module} (plan :
       .ok (hrs ▸ (detOutcome M fn args m).1) (detOutcome M fn args m).2 := by
   have hInlOk : ModuleOk (Γ.orRun M) (M.inlinePlan plan) :=
     Module.inlinePlan_ok plan (hM.orRun hdet)
+  haveI : ModuleNoStackAlloc M := ModuleNoStackAlloc.of_opsDet hdet
+  haveI : ModuleNoStackAlloc (M.inlinePlan plan) :=
+    ModuleNoStackAlloc.of_opsDet (Module.inlinePlan_opsDet plan (fun f hf => hM.wf_mem hf) hdet)
   have hspec := detOutcome_spec hM hext hfn hΓ
   obtain ⟨hq, f₀, hrun₀⟩ := hspec
   have hlook : lookupFn M fn.name fn.as fn.rs = some fn.body := lookupFn_of_mem hM.nodup hfn

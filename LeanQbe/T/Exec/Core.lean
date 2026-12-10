@@ -141,7 +141,8 @@ end
 @[expose] public section
 
 /-- Lift ANY `InterpRealization U` directly into `ExecCert U`. -/
-def ExecCert.ofInterp {U : QbeUnit} (ir : InterpRealization U) : ExecCert U where
+def ExecCert.ofInterp {U : QbeUnit} [ModuleNoStackAlloc U.mod] (ir : InterpRealization U) :
+    ExecCert U where
   exports := U.mod.fns.map Fn.name
   mayReturn := fun fn abi ins obs =>
     (∃ fuel, interpFlatNatResult ir.flatNat fn abi ins fuel = .ok obs) ∨
@@ -183,7 +184,8 @@ end
 public section
 
 /-- Concrete `interpFlatNatResult` `.ok` witnesses `(ExecCert.ofInterp ir).mayReturn`. -/
-theorem ExecCert.ofInterp_mayReturn_of_ok {U : QbeUnit} (ir : InterpRealization U)
+theorem ExecCert.ofInterp_mayReturn_of_ok {U : QbeUnit} [ModuleNoStackAlloc U.mod]
+    (ir : InterpRealization U)
     {fn : Sym} {abi : NativeAbi} {ins : NativeInputs} {fuel : Nat} {obs : NativeObs}
     (h : interpFlatNatResult ir.flatNat fn abi ins fuel = .ok obs) :
     (ExecCert.ofInterp ir).mayReturn fn abi ins obs :=
@@ -191,7 +193,8 @@ theorem ExecCert.ofInterp_mayReturn_of_ok {U : QbeUnit} (ir : InterpRealization 
 
 /-- When the page-strided interpreter arena fits below `2^64`, `(ExecCert.ofInterp ir).mayReturn`
 reduces exactly to `∃ fuel, interpFlatNatResult ir.flatNat fn abi ins fuel = .ok obs`. -/
-theorem ExecCert.ofInterp_mayReturn_iff_of_fits {U : QbeUnit} (ir : InterpRealization U)
+theorem ExecCert.ofInterp_mayReturn_iff_of_fits {U : QbeUnit} [ModuleNoStackAlloc U.mod]
+    (ir : InterpRealization U)
     {fn : Sym} {abi : NativeAbi} {ins : NativeInputs} {obs : NativeObs}
     (hfit : arenaFitsList ins abi.scratch = true) :
     (ExecCert.ofInterp ir).mayReturn fn abi ins obs ↔

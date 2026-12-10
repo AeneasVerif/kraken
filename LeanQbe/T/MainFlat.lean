@@ -451,6 +451,7 @@ def TFlat.tablesAux {rs : List Ty} : TFlat rs → List CallTable → List CallTa
   | .store _ _ k, acc => k.tablesAux acc
   | .call _ _ _ k, acc => k.tablesAux acc
   | .callTable tbl _ _ _ k, acc => k.tablesAux (addCallTable tbl acc)
+  | .stackalloc _ _ _ b k, acc => k.tablesAux (b.tablesAux acc)
   | .jnz (.imm b) t e, acc =>
     if b then t.tablesAux acc else e.tablesAux acc
   | .jnz (.var _) t e, acc =>

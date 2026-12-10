@@ -107,6 +107,10 @@ private theorem remapTFlat2_eq_with (span i0 i1 : Nat) {rs : List Ty} :
   | extra, .callTable _ bs _ _ k => by
     unfold remapTFlat2 remapTFlatWith
     rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + bs.length) k]; rfl
+  | extra, .stackalloc _ _ ts b k => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTFlat2_eq_with span i0 i1 (extra + 1) b,
+      remapTFlat2_eq_with span i0 i1 (extra + ts.length) k]; rfl
   | extra, .jnz _ t e => by
     unfold remapTFlat2 remapTFlatWith
     rw [remapTFlat2_eq_with span i0 i1 extra t, remapTFlat2_eq_with span i0 i1 extra e]; rfl
@@ -261,7 +265,7 @@ private theorem hasGroup_letBindTup {rs : List Ty} {body : TFlat rs} (hb : hasGr
 private theorem hasGroup_shiftTFlat {rs : List Ty} (cut k : Nat) :
     (tf : TFlat rs) → hasGroup (shiftTFlat cut k tf) = hasGroup tf
   | .let_ _ cont | .roAddr _ cont | .load _ _ cont | .store _ _ cont | .call _ _ _ cont
-  | .callTable _ _ _ _ cont => by
+  | .callTable _ _ _ _ cont | .stackalloc _ _ _ _ cont => by
     unfold shiftTFlat; dsimp only [hasGroup]; exact hasGroup_shiftTFlat _ k cont
   | .jnz _ t e => by
     unfold shiftTFlat; dsimp only [hasGroup]
@@ -277,8 +281,10 @@ private theorem hasGroup_inlineJump0 {rs : List Ty} {body : TFlat rs} {ts0 : Lis
   | d, .roAddr _ cont, hk => hasGroup_inlineJump0 hb (d + 1) cont hk
   | d, .load _ _ cont, hk => hasGroup_inlineJump0 hb (d + 1) cont hk
   | d, .store _ _ cont, hk => hasGroup_inlineJump0 hb d cont hk
-  | d, .call _ bs _ cont, hk => hasGroup_inlineJump0 hb (d + bs.length) cont hk
-  | d, .callTable _ bs _ _ cont, hk => hasGroup_inlineJump0 hb (d + bs.length) cont hk
+  | d, .call _ bs _ cont, hk | d, .callTable _ bs _ _ cont, hk =>
+    hasGroup_inlineJump0 hb (d + bs.length) cont hk
+  | d, .stackalloc _ _ ts _ cont, hk =>
+    hasGroup_inlineJump0 hb (d + ts.length) cont hk
   | d, .jnz _ t e, hk => by
     dsimp only [hasGroup] at hk; rw [Bool.or_eq_false_iff] at hk
     dsimp only [inlineJump0, hasGroup]
@@ -356,6 +362,7 @@ private theorem unrollBoundedStep_eq_some {cfg : ZeroPeelConfig} {constEnv : Con
       · exact absurd rfl hj0
       · cases hu
   | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+  | stackalloc _ _ _ _ _
   | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ => cases hu
 
 public theorem unrollBoundedStep_wf {cfg : ZeroPeelConfig} {constEnv : ConstEnv}

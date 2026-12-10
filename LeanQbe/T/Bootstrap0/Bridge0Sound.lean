@@ -349,6 +349,8 @@ private theorem tflatToTFlat0_checkCallsOk0 {tbl : List (Sym × Sym0)}
     dsimp only [tflatToTFlat0] at htf; cases htf
   | _, .callTable .., _, _, _, _, _, htf, _, _, _, _ => by
     dsimp only [tflatToTFlat0] at htf; cases htf
+  | _, .stackalloc .., _, _, _, _, _, htf, _, _, _, _ => by
+    dsimp only [tflatToTFlat0] at htf; cases htf
   | _, .load t a k, tf0, vT, lT, vs, ls, htf, hwf, hvs, hls, hco => by
     dsimp only [tflatToTFlat0] at htf
     dsimp only [TFlat.wfCheck] at hwf; rw [Bool.and_eq_true] at hwf

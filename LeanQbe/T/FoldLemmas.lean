@@ -7,49 +7,40 @@ import LeanQbe.T.FoldSimpKit
 
 /-!
 # Correctness of `fold`
-
 Relational `Wf` invariants (`FRelG`, `OpRel.simpAct_eq`, `OpRel.simpProv?_rel`,
 `OpRel.foldEmitCore_rel`, `OpRel.peekWant2_eq`) and closed-function `fold_wp`, `fold_wf`,
 `Func.fold_spec`, and `Func.fold_wf` theorems.
 -/
-
 set_option autoImplicit false
-
 public section
 
 namespace LeanQbe.T
 
 /-! ## `Wf` relations for `fold` -/
-
 section
 variable {V₁ V₂ : Ty → Type}
-
 /-- Relational invariant for `BitsExt`. -/
 inductive BitsExtRel (G' : Ctx V₁ V₂) {n : Nat} : BitsExt V₁ n → BitsExt V₂ n → Prop
   | mk (kind : ExtKind) {m : Nat} (hpos : 0 < m) (hlt : m < n)
       {s₁ : Arg V₁ (.bits m)} {s₂ : Arg V₂ (.bits m)} {sk : FKey (.bits m)}
       (hs : ArgRel G' (.bits m) s₁ s₂) :
       BitsExtRel G' ⟨kind, m, hpos, hlt, s₁, sk⟩ ⟨kind, m, hpos, hlt, s₂, sk⟩
-
 /-- Relational invariant for extension provenance `ExtDef`. -/
 @[expose] def ExtDefRel (G' : Ctx V₁ V₂) : {t : Ty} → ExtDef V₁ t → ExtDef V₂ t → Prop
   | .bits _, some e₁, some e₂ => BitsExtRel G' e₁ e₂
   | .bits _, none, none => True
   | .bits _, _, _ => False
   | .bool, _, _ | .float _, _, _ | .pair _ _, _, _ => True
-
 /-- Relational invariant for unary-involution provenance `UnInv`. -/
 inductive UnInvRel (G' : Ctx V₁ V₂) {t : Ty} : UnInv V₁ t → UnInv V₂ t → Prop
   | mk (kind : InvKind) {s₁ : Arg V₁ t} {s₂ : Arg V₂ t} {sk : FKey t}
       (hs : ArgRel G' t s₁ s₂) : UnInvRel G' ⟨kind, s₁, sk⟩ ⟨kind, s₂, sk⟩
-
 /-- Relational invariant for optional unary-involution provenance `Option (UnInv V t)`. -/
 @[expose] def UnInvOptRel (G' : Ctx V₁ V₂) {t : Ty} : Option (UnInv V₁ t) → Option
   (UnInv V₂ t) → Prop
   | some iv₁, some iv₂ => UnInvRel G' iv₁ iv₂
   | none, none => True
   | _, _ => False
-
 /-- Relational invariant for `BitsIdiom`. -/
 inductive BitsIdiomRel (G' : Ctx V₁ V₂) : {n : Nat} → BitsIdiom V₁ n → BitsIdiom V₂ n → Prop
   | none {n : Nat} : BitsIdiomRel G' (n := n) .none .none
@@ -103,7 +94,6 @@ inductive BitsIdiomRel (G' : Ctx V₁ V₂) : {n : Nat} → BitsIdiom V₁ n →
   | hiPart (h0 h1 h2 h3 : Bool) {a₁ b₁ a₂ b₂ ak bk}
       (ha : ArgRel G' i64 a₁ a₂) (hb : ArgRel G' i64 b₁ b₂) :
       BitsIdiomRel G' (.hiPart h0 h1 h2 h3 a₁ b₁ ak bk) (.hiPart h0 h1 h2 h3 a₂ b₂ ak bk)
-
 /-- Relational invariant for `BoolIdiom`. -/
 inductive BoolIdiomRel (G' : Ctx V₁ V₂) : BoolIdiom V₁ → BoolIdiom V₂ → Prop
   | none : BoolIdiomRel G' .none .none
@@ -121,17 +111,14 @@ inductive BoolIdiomRel (G' : Ctx V₁ V₂) : BoolIdiom V₁ → BoolIdiom V₂ 
       (ha : ArgRel G' (.bits n) a₁ a₂) (hb : ArgRel G' (.bits n) b₁ b₂)
       (hc : ArgRel G' .bool c₁ c₂) :
       BoolIdiomRel G' (.borrow2 n a₁ b₁ ak bk c₁ ck) (.borrow2 n a₂ b₂ ak bk c₂ ck)
-
 /-- Relational invariant for `IdiomDef`. -/
 @[expose] def IdiomDefRel (G' : Ctx V₁ V₂) : {t : Ty} → IdiomDef V₁ t → IdiomDef V₂ t → Prop
   | .bits _, i₁, i₂ => BitsIdiomRel G' i₁ i₂
   | .bool, i₁, i₂ => BoolIdiomRel G' i₁ i₂
   | .float _, _, _ | .pair _ _, _, _ => True
-
 theorem IdiomDefRel.none {G' : Ctx V₁ V₂} {t : Ty} :
     IdiomDefRel G' (IdiomDef.none (t := t)) (IdiomDef.none (t := t)) := by
   cases t <;> first | exact BitsIdiomRel.none | exact BoolIdiomRel.none | trivial
-
 theorem BitsIdiomRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {n : Nat} {i₁ : BitsIdiom V₁ n} {i₂ : BitsIdiom V₂ n} (h : BitsIdiomRel G₁ i₁ i₂) :
     BitsIdiomRel G₂ i₁ i₂ := by
@@ -156,7 +143,6 @@ theorem BitsIdiomRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, 
   | crossSum32 ha hb => exact .crossSum32 (ha.weaken hsub) (hb.weaken hsub)
   | crossShl32 ha hb => exact .crossShl32 (ha.weaken hsub) (hb.weaken hsub)
   | hiPart h0 h1 h2 h3 ha hb => exact .hiPart h0 h1 h2 h3 (ha.weaken hsub) (hb.weaken hsub)
-
 theorem BoolIdiomRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {i₁ : BoolIdiom V₁} {i₂ : BoolIdiom V₂} :
     BoolIdiomRel G₁ i₁ i₂ → BoolIdiomRel G₂ i₁ i₂
@@ -165,7 +151,6 @@ theorem BoolIdiomRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, 
   | .carry1 n ha hb => .carry1 n (ha.weaken hsub) (hb.weaken hsub)
   | .borrow1 n ha hb => .borrow1 n (ha.weaken hsub) (hb.weaken hsub)
   | .borrow2 n ha hb hc => .borrow2 n (ha.weaken hsub) (hb.weaken hsub) (hc.weaken hsub)
-
 theorem IdiomDefRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {t : Ty} {i₁ : IdiomDef V₁ t} {i₂ : IdiomDef V₂ t} (h : IdiomDefRel G₁ i₁ i₂) :
     IdiomDefRel G₂ i₁ i₂ := by
@@ -173,10 +158,8 @@ theorem IdiomDefRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p
   | bits _ => exact BitsIdiomRel.weaken hsub h
   | bool => exact BoolIdiomRel.weaken hsub h
   | float _ | pair _ _ => trivial
-
 theorem ExtDefRel.none {G' : Ctx V₁ V₂} {t : Ty} :
     ExtDefRel G' (ExtDef.none (t := t)) (ExtDef.none (t := t)) := by cases t <;> trivial
-
 theorem ExtDefRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {t : Ty} {e₁ : ExtDef V₁ t} {e₂ : ExtDef V₂ t} (h : ExtDefRel G₁ e₁ e₂) :
     ExtDefRel G₂ e₁ e₂ := by
@@ -188,30 +171,24 @@ theorem ExtDefRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p �
     · exact False.elim h
     · cases h with | mk k hpos hlt hs => exact .mk k hpos hlt (ArgRel.weaken hsub hs)
   | _ => trivial
-
 theorem UnInvRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {t : Ty} {iv₁ : UnInv V₁ t} {iv₂ : UnInv V₂ t} : UnInvRel G₁ iv₁ iv₂ → UnInvRel G₂ iv₁ iv₂
   | .mk k hs => .mk k (ArgRel.weaken hsub hs)
-
 theorem UnInvOptRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {t : Ty} {iv₁ : Option (UnInv V₁ t)} {iv₂ : Option (UnInv V₂ t)} :
     UnInvOptRel G₁ iv₁ iv₂ → UnInvOptRel G₂ iv₁ iv₂ := by
   cases iv₁ <;> cases iv₂ <;> intro h <;> first | exact h | exact UnInvRel.weaken hsub h
-
 /-- Value relation for `FVal` entries in `FRelG`. -/
 @[expose] def FValRel (G' : Ctx V₁ V₂) {t : Ty} (w₁ : FVal V₁ t) (w₂ : FVal V₂ t) : Prop :=
   ArgRel G' t w₁.out w₂.out ∧ w₁.key = w₂.key ∧
   ExtDefRel G' w₁.ext w₂.ext ∧ UnInvOptRel G' w₁.inv w₂.inv ∧ IdiomDefRel G' w₁.idiom w₂.idiom
-
 theorem FValRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {t : Ty} {w₁ : FVal V₁ t} {w₂ : FVal V₂ t} (h : FValRel G₁ w₁ w₂) : FValRel G₂ w₁ w₂ :=
   ⟨ArgRel.weaken hsub h.1, h.2.1, h.2.2.1.weaken hsub, h.2.2.2.1.weaken hsub,
     h.2.2.2.2.weaken hsub⟩
-
 /-- Two `FVal` contexts are related when output operands, keys, and provenances match. -/
 @[expose] def FRelG (G' : Ctx V₁ V₂) (G : Ctx (FVal V₁) (FVal V₂)) : Prop :=
   ∀ p ∈ G, FValRel G' p.2.1 p.2.2
-
 private def fRelKit : RelKit FVal where
   out w := w.out
   fresh v b := FVal.fresh v b
@@ -219,15 +196,12 @@ private def fRelKit : RelKit FVal where
   rel_weaken hsub _ _ _ h := h.weaken hsub
   rel_out h := h.1
   rel_fresh _ hmem := ⟨.var hmem, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
-
 theorem FRelG.cons {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
     {t : Ty} {w₁ : FVal V₁ t} {w₂ : FVal V₂ t} (hw : FValRel G' w₁ w₂) :
     FRelG G' (⟨t, w₁, w₂⟩ :: G) := fRelKit.relG_cons hw hG
-
 theorem FRelG.append {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
     {H : Ctx (FVal V₁) (FVal V₂)} (hH : FRelG G' H) : FRelG G' (H ++ G) :=
   fRelKit.relG_append hH hG
-
 theorem FRelG.weaken {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
     {G'' : Ctx V₁ V₂} (hsub : ∀ p ∈ G', p ∈ G'') : FRelG G'' G :=
   fRelKit.relG_weaken hsub hG
@@ -2310,15 +2284,14 @@ private theorem fold_let {V : Ty → Type} {L : List Ty → Type} {ts rs : List 
   delta fold; dsimp only [Expr.brecOn, Expr.rec, fold._f]
   cases op.simpAct <;> cases op.simpProv? <;> rfl
 
-/-- Weakest-precondition preservation for `fold`, proved via `Wf.induct`. -/
-theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem fold_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (FVal Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (FVal Val) Cont rs} {e₂ : Expr Val Cont rs} (hwf : Wf G D e₁ e₂) :
-    (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ {Q : Post rs} {X : XPost}, (∀ p ∈ D, p.2.1 = p.2.2) →
     ∀ b ρ, FGood ρ b G → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (fold b e₁) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro hD b ρ hG m hw; dsimp only [wp] at hw
+    intro Q X hD b ρ hG m hw; dsimp only [wp] at hw
     cases hop with
     | @mk sig _ code args₁ args₂ hargs =>
       rw [fold_let]
@@ -2338,21 +2311,21 @@ theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             (OpRel.foldEmitCore_wp hG hargs
               (({ code := code, args := args₁ } : Op (FVal Val) ts).peekWant2 b k₁) hw)
   | roAddr _ _ _ =>
-    intro _ _ _ _ _ hw; exact False.elim hw
+    intro _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
-    intro hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rcases hw with ⟨v, hv, hk⟩
+    intro Q X hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rcases hw with ⟨v, hv, hk⟩
     exact ⟨v, ha.fout_val hG ▸ hv,
       ih (FVal.fresh v b) v hD (b + 1) (fupd ρ b v) (hG.freshOne v) m hk⟩
   | store hv ha _ ih =>
-    intro hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rw [ha.fout_val hG, hv.fout_val hG]
+    intro Q X hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rw [ha.fout_val hG, hv.fout_val hG]
     exact ⟨hw.1, ih hD b ρ hG _ hw.2⟩
   | call f hargs _ ih =>
-    intro hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rcases hw with ⟨P, E, hΓ, hP, hE⟩
+    intro Q X hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rcases hw with ⟨P, E, hΓ, hP, hE⟩
     rw [hargs.fout_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
   | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs _ ih =>
-    intro hD b ρ hG m hw; dsimp only [wp] at hw; rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    intro Q X hD b ρ hG m hw; dsimp only [wp] at hw; rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
     have hidxv := hidx.fout_val hG
     rw [fold.eq_def]; dsimp only
     cases hif : idx₁.fout with
@@ -2370,8 +2343,23 @@ theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       rw [hif] at hidxv; dsimp only [wp]; rw [hidxv, hargs.fout_vals hG]
       exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
         ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X hD b ρ hG m ⟨hok, hw⟩
+    dsimp only [fold, wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (freshFVals ts res b) res hD (b + ts.length) (fupdTup ρ b res)
+            (hG.freshFVals res) m' hkr⟩
+    have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    exact ihb (FVal.fresh (t := i64) p b) p done done hD_done (b + 1) (fupd (t := i64) ρ b p)
+      (hG.freshOne (t := i64) p) m_all (hw p bs hal hlen m_all hm done hdone₂)
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
-    intro hD b ρ hG m hw; dsimp only [wp] at hw; have hcv := hc.fout_val hG; dsimp only [fold]
+    intro Q X hD b ρ hG m hw; dsimp only [wp] at hw; have hcv := hc.fout_val hG; dsimp only [fold]
     cases hcf : c₁.fout with
     | imm bv =>
       rw [hcf] at hcv; cases bv
@@ -2381,18 +2369,26 @@ theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       rw [hcf] at hcv; dsimp only [wp]
       exact ⟨fun h => iht hD b ρ hG m (hw.1 (hcv ▸ h)), fun h => ihe hD b ρ hG m (hw.2 (hcv ▸ h))⟩
   | jump hj hargs =>
-    intro hD b ρ hG m hw; have hj' := hD _ hj; dsimp only at hj'
+    intro Q X hD b ρ hG m hw; have hj' := hD _ hj; dsimp only at hj'
     dsimp only [wp, fold] at hw ⊢; rw [hj', hargs.fout_vals hG]; exact hw
   | ret hvs | exit _ hvs =>
-    intro _ b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rwa [hvs.fout_vals hG]
-  | hlt => intro _ _ _ _ _ hw; exact hw
+    intro Q X _ b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rwa [hvs.fout_vals hG]
+  | hlt => intro _ _ _ _ _ _ _ hw; exact hw
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; intro Js hclosed
+    intro Q X hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; intro Js hclosed
     refine ihk Js Js (tup_zip_self_eq hD Js) b ρ hG m (hw Js ?_)
     rw [closed_iff] at hclosed ⊢; intro ts i xs m' hb
     have hfold := ihb Js Js i (freshFVals ts xs b) xs (tup_zip_self_eq hD Js)
       (b + ts.length) (fupdTup ρ b xs) (hG.freshFVals xs) m' hb
     rw [← foldB_get b (b₁ Js) i xs] at hfold; exact hclosed i xs m' hfold
+
+/-- Weakest-precondition preservation for `fold`, proved via `Wf.induct`. -/
+theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (FVal Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (FVal Val) Cont rs} {e₂ : Expr Val Cont rs} (hwf : Wf G D e₁ e₂) :
+    (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ b ρ, FGood ρ b G → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (fold b e₁) m :=
+  fold_wp_aux hwf
 
 /-- Well-formedness preservation for `fold`, proved via `Wf.induct`. -/
 theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -2455,6 +2451,11 @@ theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
         exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ =>
           ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
       | none => exact .hlt
+  | stackalloc size align _ _ ihb ihk =>
+    intro _ hG b; dsimp only [fold]
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb _ _ d₁ d₂ (hG.freshOne p₁ p₂ b) (b + 1))
+      (fun xs₁ xs₂ => ihk _ _ (hG.freshFVals xs₁ xs₂ b) (b + _))
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
     intro _ hG b; dsimp only [fold]; cases hc with
     | @var v₁ v₂ h =>

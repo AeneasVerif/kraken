@@ -381,6 +381,7 @@ theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
           cases idx <;> rfl]
     rw [emit_length _ (ctx.pushDepth bs.length) k]
     rfl
+  | .stackalloc _ _ _ _ _ => rfl
   | .jnz (.imm true) t _ => emit_length base ctx t
   | .jnz (.imm false) _ e => emit_length base ctx e
   | .jnz (.var _) t e => by
@@ -425,6 +426,7 @@ theorem size_pos (dctx : DepthCtx) {rs : List Ty} : (tf : TFlat rs) → 0 < size
   | .store _ _ _ => by dsimp only [size]; omega
   | .call _ _ _ _ => by dsimp only [size]; omega
   | .callTable _ _ _ _ _ => by dsimp only [size]; omega
+  | .stackalloc _ _ _ _ _ => by simp [size]
   | .jnz (.imm true) t _ => size_pos dctx t
   | .jnz (.imm false) _ e => size_pos dctx e
   | .jnz (.var _) _ _ => by dsimp only [size]; omega

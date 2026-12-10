@@ -1057,6 +1057,7 @@ private theorem validateCrossTail_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List
     intro hG hD next F
     exact ih _ _ (PValShapeEq.append_tup hG (freshPVals_shape (noneOptTup _) (noneOptTup _) next))
       hD (next + _) F
+  | stackalloc _ _ _ _ _ _ => intro _ _ _ _; rfl
   | @jnz _ _ c₁ c₂ _ _ _ _ hc _ _ iht ihe =>
     intro hG hD next F
     have hpr := pRelG_of_shape hG
@@ -1139,8 +1140,8 @@ public theorem validateCrossInlineHead_eq {V₁ V₂ : Ty → Type} {L₁ L₂ :
         cases b with
         | true => exact validateCrossTail_eq ht hG hD next F
         | false => exact validateCrossTail_eq he hG hD next F
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt => rfl
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt => rfl
 
 /-- Label relation sufficient for `validateCrossPlan` equivalence. -/
 @[expose] public def CrossLabelSim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -1372,6 +1373,22 @@ private theorem validateCrossPlan_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List
     | node1 pk =>
       exact ih _ _ (PValShapeEq.append_tup hG (freshPVals_shape (noneOptTup _) (noneOptTup _) next))
         hD (next + _) F pk
+    | _ => rfl
+  | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
+    intro hG hD next F plan
+    cases plan with
+    | node2 pb pk =>
+      have hDb : CrossLabelSim
+          ([⟨ts, (⟨⟨none, next, []⟩, fun _ _ _ => none⟩ : CrossLabel V₁ L₁ rs ts),
+            (⟨⟨none, next, []⟩, fun _ _ _ => none⟩ : CrossLabel V₂ L₂ rs ts)⟩] :
+            Ctx (CrossLabel V₁ L₁ rs) (CrossLabel V₂ L₂ rs)) :=
+        ⟨(fun q hq => by rcases List.mem_singleton.1 hq with rfl; exact ⟨rfl, rfl⟩),
+         (fun q hq _ _ _ _ _ => by rcases List.mem_singleton.1 hq with rfl; rfl)⟩
+      dsimp only [validateCrossPlan]
+      rw [ihb _ _ _ _ (PValShapeEq.cons_of hG (pValShapeEq_freshOne i64 _ _ next)) hDb (next + 1)
+          F pb,
+        ihk _ _ (PValShapeEq.append_tup hG (freshPVals_shape (noneOptTup _) (noneOptTup _) next))
+          hD (next + _) F pk]
     | _ => rfl
   | jnz hc _ _ iht ihe =>
     intro hG hD next F plan
@@ -1794,6 +1811,7 @@ private theorem rewriteCrossTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
       ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
         (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
         (next + _) F
+  | stackalloc _ _ _ _ _ _ => intro _ _ _ _ _ _; exact .hlt
   | jnz hc _ _ iht ihe =>
     intro G' D' hG hD next F
     have hpr := pRelG_of_opt hG
@@ -1909,8 +1927,8 @@ private theorem rewriteCrossInlineHead_wf {V₁ V₂ : Ty → Type} {L₁ L₂ :
         cases b with
         | true => exact rewriteCrossTail_wf ht hG hD next F
         | false => exact rewriteCrossTail_wf he hG hD next F
-    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt => exact .hlt
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | stackalloc _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt => exact .hlt
 
 private theorem attachCrossInlines_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (PVal (CTOptV V₁)) (PVal (CTOptV V₂))}
@@ -2199,6 +2217,23 @@ private theorem rewriteCrossPlan_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
       rw [rewriteCrossPlan_callTable, rewriteCrossPlan_callTable, hi₁, hi₂, hr₁, hr₂]
       exact .callTable tbl hi hr fun xs₁ xs₂ =>
         ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
+          (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
+          (next + _) F pk
+    | _ => exact .hlt
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' D' hG hD next F plan
+    cases plan with
+    | node2 pb pk =>
+      refine .stackalloc size align (fun p₁ p₂ d₁ d₂ => ?_) (fun xs₁ xs₂ => ?_)
+      · exact ihb _ _ _ _
+          ((hG.weaken (fun _ hq => List.mem_cons_of_mem _ hq)).cons
+            ⟨by rw [fresh_out, fresh_out]; exact .var List.mem_cons_self, rfl⟩)
+          (fun q hq => by
+            cases hq with
+            | head => exact ⟨rfl, rfl, List.mem_cons_self, fun _ _ _ _ _ _ _ => trivial⟩
+            | tail _ h' => exact nomatch h')
+          (next + 1) F pb
+      · exact ihk _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
           (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
           (next + _) F pk
     | _ => exact .hlt

@@ -450,6 +450,18 @@ theorem roAddr_spec (ft : FrameTarget M f condReads) : ∀ {fn h k rd sym s post
       (fun s' => M.getGpr s' rd = M.addrBits (M.labelAddr h sym) ∧ M.mem s' = M.mem s) post :=
   ft.spec.roAddr_spec
 
+theorem spOff_spec (ft : FrameTarget M f condReads) : ∀ {fn h k rd off s post},
+    f.spOff? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
+    M.FallsTo condReads h k (fn rd off) (rd :: f.scratch) [] FlagMask.none s
+      (fun s' => M.getGpr s' rd = M.getGpr s f.sp + BitVec.ofNat 64 off ∧
+        M.mem s' = M.mem s) post :=
+  ft.spec.spOff_spec
+
+theorem spFrame_aligned (ft : FrameTarget M f condReads) :
+    f.spOff?.isSome = true →
+    ∀ sp ns, ft.spEntry sp → (sp - BitVec.ofNat 64 (f.frameSize ns)).toNat % 16 = 0 :=
+  ft.spec.spFrame_aligned
+
 end FrameTarget
 
 theorem Target.TablesOk.mono {T : Target} {h : T.mach.Host} {t₁ t₂ : List CallTable}

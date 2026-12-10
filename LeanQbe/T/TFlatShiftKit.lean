@@ -47,6 +47,8 @@ mutual
   | _, .callTable tbl bs idx args k =>
     .callTable tbl bs (shiftArgAbove d n idx) (shiftTupAbove d n args)
       (shiftTFlat (d + bs.length) n k)
+  | _, .stackalloc size align ts body k =>
+    .stackalloc size align ts (shiftTFlat (d + 1) n body) (shiftTFlat (d + ts.length) n k)
   | _, .jnz c t e => .jnz (shiftArgAbove d n c) (shiftTFlat d n t) (shiftTFlat d n e)
   | _, .jump j args => .jump j (shiftTupAbove d n args)
   | _, .ret vs => .ret (shiftTupAbove d n vs)
@@ -70,6 +72,7 @@ mutual
   | _, .store v a k => .store v a (shiftLabelsTFlat dl nl k)
   | _, .call f bs args k => .call f bs args (shiftLabelsTFlat dl nl k)
   | _, .callTable tbl bs idx args k => .callTable tbl bs idx args (shiftLabelsTFlat dl nl k)
+  | _, .stackalloc size align ts body k => .stackalloc size align ts body (shiftLabelsTFlat dl nl k)
   | _, .jnz c t e => .jnz c (shiftLabelsTFlat dl nl t) (shiftLabelsTFlat dl nl e)
   | _, .jump j args => .jump (if j >= dl then j + nl else j) args
   | _, .ret vs => .ret vs

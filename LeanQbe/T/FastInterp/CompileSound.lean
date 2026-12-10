@@ -655,6 +655,7 @@ theorem interpFlat_simCont (M : Module) (P : Prog) (hc : compile M = .ok P)
             hfnt hct hkCode hsup.2 hctIn hinterp
           exact simCont_of_reachIn (reachIn_trans hpreReach (reachIn_trans hrCallStep hrCallRet))
             rfl hsimK
+    | stackalloc _ _ _ _ _ => simp [interpFlat] at hinterp
     | jnz c t e =>
       simp only [tflatFiSupported, Bool.and_eq_true] at hsup
       cases c with

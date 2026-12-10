@@ -39,6 +39,7 @@ def TFlat.opsDet {rs : List Ty} : TFlat rs → Bool
   | .store _ _ k => k.opsDet
   | .call _ _ _ k => k.opsDet
   | .callTable _ _ _ _ k => k.opsDet
+  | .stackalloc _ _ _ _ _ => false
   | .jnz _ t e => t.opsDet && e.opsDet
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group bodies k => bodies.opsDet && k.opsDet
@@ -72,6 +73,7 @@ def Expr.opsDet {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Boo
   | .store _ _ k => k.opsDet
   | .call _ (bs := bs) _ k => (k (Tup.units bs)).opsDet
   | .callTable _ (bs := bs) _ _ k => (k (Tup.units bs)).opsDet
+  | .stackalloc _ _ _ _ => false
   | .jnz _ t e => t.opsDet && e.opsDet
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group (sig := sig) bodies k =>
@@ -123,6 +125,7 @@ theorem toTFlat_opsDet_eq_of_wf {rs : List Ty} {G : Ctx K (fun _ => Unit)}
     intro nv nl
     dsimp only [toTFlat, TFlat.opsDet, Expr.opsDet]
     exact toTFlat_opsDet_eq_of_wf (hk (Tup.levels _ nv) (Tup.units _)) (nv + _) nl
+  | stackalloc _ _ _ _ => intro _ _; rfl
   | jnz _ ht he =>
     intro nv nl
     dsimp only [toTFlat, TFlat.opsDet, Expr.opsDet]

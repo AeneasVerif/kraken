@@ -97,6 +97,21 @@ public theorem flatExprFlat_both {rs : List Ty} :
       exact congrArg (TFlat.callTable tbl bs _ _)
         (ih () (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels bs outVD))) hlr hk),
+    @fun _ _ _ _ _ outVD _ _ _ _ _ size align ts body k hΓ _ hm hlr hwf ihb ihk => by
+      obtain ⟨hb, hk⟩ := wf_stackalloc hwf
+      dsimp only [denote, flatExprFlat, flatExpr, toTFlat]
+      have hlrB : CtxTypes [ts] ([⟨ts, (RotL.keep 0 : RotL K KL rs ts)⟩] :
+            List ((ts : List Ty) × RotL K KL rs ts)) ∧
+          TrieRelMatch (f₁ := RotLFlat rs) (f₂ := RotL K KL rs) (RotLFlatMatch (rs := rs)) 1
+            (Trie.empty.insert 0 ⟨ts, (RotLFlat.keep 0 : RotLFlat rs ts)⟩)
+            ([⟨ts, (RotL.keep 0 : RotL K KL rs ts)⟩] : List ((ts : List Ty) × RotL K KL rs ts)) :=
+        ⟨.cons .nil,
+          (TrieRelMatch.empty (R := RotLFlatMatch (rs := rs))).cons
+            (show RotLFlatMatch ts (RotLFlat.keep 0) (RotL.keep 0) from rfl)⟩
+      rw [ihb (outVD' := outVD + 1) (outLD' := 1) () (.cons hΓ) (.cons .nil)
+          (hm.cons i64 (some (.var outVD))) hlrB hb,
+        ihk () (CtxTypes.push _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels ts outVD))) hlr hk],
     fun _ c t e hΓ _ hm _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       have hca := denoteArg_eq_some_resolveEnvArg hΓ hm c hc
@@ -781,7 +796,8 @@ public theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : H
         tf inVD inVE inLD inLE outVD outLD := by
   rcases hval with ⟨inLEb, hval⟩
   cases tf with
-  | let_ | roAddr | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
+  | let_ | roAddr | load | store | call | callTable | stackalloc
+  | jnz | jump | ret | exit | hlt =>
     dsimp only [validateRotPlanWithFlat] at hval; contradiction
   | group bs k =>
     rename_i sig
@@ -806,7 +822,8 @@ public theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : H
             dsimp only [validateRotPlanWithFlat] at hvalCopy
             rw [has] at hvalCopy; dsimp only at hvalCopy
             cases b with
-            | let_ | roAddr | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
+            | let_ | roAddr | load | store | call | callTable | stackalloc
+            | jnz | jump | ret | exit | hlt =>
               dsimp only [asSingleJoinGroup] at has; contradiction
             | group joinBs hdrBody' =>
               rename_i jSig

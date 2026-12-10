@@ -366,7 +366,8 @@ theorem buildCrossPlan_of_stepCrossSpine {rs : List Ty}
       dsimp only [stepCrossSpine] at hstep
       rw [CondThreadOpt.buildCrossPlan.eq_5]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
-    | callTable _ _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+    | callTable _ _ _ _ _ | stackalloc _ _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _
+    | hlt | group _ _ =>
       nomatch hstep
 
 theorem buildCrossPlan_group_eq {rs : List Ty} {nl : Nat}
@@ -582,6 +583,13 @@ private theorem hasAnyGroup_of_tflatLoops_pos {rs : List Ty} :
   | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
   | .callTable _ _ _ _ k, h =>
     hasAnyGroup_of_tflatLoops_pos k h
+  | .stackalloc _ _ _ body k, h => by
+    dsimp only [tflatLoops] at h
+    dsimp only [hasAnyGroup]
+    by_cases hb : 0 < tflatLoops body
+    · rw [hasAnyGroup_of_tflatLoops_pos body hb]; rfl
+    · have hk : 0 < tflatLoops k := by omega
+      rw [hasAnyGroup_of_tflatLoops_pos k hk, Bool.or_true]
   | .jnz _ t e, h => by
     dsimp only [tflatLoops] at h
     dsimp only [hasAnyGroup]

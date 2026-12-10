@@ -499,6 +499,19 @@ theorem rewriteSpecExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
           (fun p hp => (hD p hp).weaken fun _ => id)
     | _ => exact .hlt
+  | stackalloc size align _ _ ihb ihk =>
+    intro p G' D' hG hD
+    cases p with
+    | node2 pb pk =>
+      refine .stackalloc size align (fun p₁ p₂ d₁ d₂ => ?_) (fun xs₁ xs₂ => ?_)
+      · exact ihb (.var p₁) (.var p₂) (.keep d₁) (.keep d₂) pb
+          (ctx_argRel_cons_var hG p₁ p₂)
+          (fun q hq => by
+            cases hq with | head => exact .keep List.mem_cons_self | tail _ h' => exact nomatch h')
+      · exact ihk (toArgTup xs₁) (toArgTup xs₂) pk
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+          (fun p hp => (hD p hp).weaken fun _ => id)
+    | _ => exact .hlt
   | jnz hc _ _ iht ihe =>
     intro p G' D' hG hD
     cases p with

@@ -236,6 +236,10 @@ def planLoadGather {rs : List Ty} (inD : Nat) (baseOff : BaseOffMap)
     let (lb, pb, ab) := planLoadGatherB inD baseOff bodies
     let (lk, pk, ak) := planLoadGather inD baseOff .empty k
     (trieUnion lb lk, .groupNode pb pk, ab || ak)
+  | .stackalloc _ _ ts body k =>
+    let (lb, pb, ab) := planLoadGather (inD + 1) baseOff .empty body
+    let (lk, pk, ak) := planLoadGather (inD + ts.length) baseOff .empty k
+    (trieUnion lb lk, .node2 pb pk, ab || ak)
 
 /-- Block-list companion of `planLoadGather`. -/
 def planLoadGatherB {rs : List Ty} (inD : Nat) (baseOff : BaseOffMap) :
@@ -376,6 +380,13 @@ def loadGatherSweepFlat {rs : List Ty} (inD outD : Nat) (baseOff : BaseOffMap)
     .group
       (loadGatherSweepBFlat inD outD baseOff pb bodies inEnv)
       (loadGatherSweepFlat inD outD baseOff .empty pk k inEnv)
+  | .stackalloc size align ts body k, inEnv =>
+    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
+    let inEnvB := inEnv.insert inD ⟨i64, outD⟩
+    let inEnvK := insertFreshWith (fun _ _ o => o) inD outD ts inEnv
+    .stackalloc size align ts
+      (loadGatherSweepFlat (inD + 1) (outD + 1) baseOff .empty pb body inEnvB)
+      (loadGatherSweepFlat (inD + ts.length) (outD + ts.length) baseOff .empty pk k inEnvK)
 
 /-- Block-list companion of `loadGatherSweepFlat`. -/
 def loadGatherSweepBFlat {rs : List Ty} (inD outD : Nat) (baseOff : BaseOffMap)

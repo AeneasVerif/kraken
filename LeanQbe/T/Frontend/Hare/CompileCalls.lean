@@ -48,6 +48,8 @@ mutual
     | .store _ _ k, h => expr_callsOk_mono ha k h
     | .call _ _ k, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono ha (k _) hk⟩
     | .callTable _ _ _ k, ⟨hm, hk⟩ => ⟨fun f hf => ha _ (hm f hf), expr_callsOk_mono ha (k _) hk⟩
+    | .stackalloc _ _ body k, ⟨hb, hk⟩ =>
+        ⟨expr_callsOk_mono ha (body () ()) hb, expr_callsOk_mono ha (k _) hk⟩
     | .jnz _ t e, ⟨ht, he⟩ => ⟨expr_callsOk_mono ha t ht, expr_callsOk_mono ha e he⟩
     | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
     | .exit _ _, h => h

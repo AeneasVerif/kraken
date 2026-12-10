@@ -71,6 +71,7 @@ inductive SiteTree where
   | empty
   | call (dec : Option Sym) (k : SiteTree)
   | jnz (t e : SiteTree)
+  | stackalloc (body k : SiteTree)
   | group (bs : List SiteTree) (k : SiteTree)
   deriving Repr, Inhabited
 
@@ -83,6 +84,8 @@ def exprCallSyms {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Li
   | .store _ _ k => exprCallSyms k
   | .call f (bs := bs) _ k => f :: exprCallSyms (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprCallSyms (k (Tup.units bs))
+  | .stackalloc _ _ (ts := ts) body k =>
+      exprCallSyms (body () ()) ++ exprCallSyms (k (Tup.units ts))
   | .jnz _ t e => exprCallSyms t ++ exprCallSyms e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => []
   | .group (sig := sig) bodies k =>
@@ -115,6 +118,10 @@ def splitSiteExpr {rs : List Ty} (ds : List (Option Sym)) :
           let (tk, ds') := splitSiteExpr rest (k (Tup.units bs))
           (.call d tk, ds')
   | .callTable _ (bs := bs) _ _ k => splitSiteExpr ds (k (Tup.units bs))
+  | .stackalloc _ _ (ts := ts) body k =>
+      let (tb, ds1) := splitSiteExpr ds (body () ())
+      let (tk, ds2) := splitSiteExpr ds1 (k (Tup.units ts))
+      (.stackalloc tb tk, ds2)
   | .jnz _ t e =>
       let (tt, ds1) := splitSiteExpr ds t
       let (te, ds2) := splitSiteExpr ds1 e
@@ -165,6 +172,16 @@ def inlineExprSiteTree (cands : List Fn) {V : Ty → Type} {L : List Ty → Type
           .call f args fun xs => inlineExprSiteTree cands tk (k xs)
   | .callTable tbl idx args k =>
       .callTable tbl idx args fun xs => inlineExprSiteTree cands t (k xs)
+  | .stackalloc size align body k =>
+      match t with
+      | .stackalloc tb tk =>
+          .stackalloc size align
+            (fun p d => inlineExprSiteTree cands tb (body p d))
+            (fun xs => inlineExprSiteTree cands tk (k xs))
+      | _ =>
+          .stackalloc size align
+            (fun p d => inlineExprSiteTree cands .empty (body p d))
+            (fun xs => inlineExprSiteTree cands .empty (k xs))
   | .jnz c te ee =>
       let (tt, tf) := match t with
         | .jnz a b => (a, b)
@@ -324,6 +341,7 @@ inductive InlSiteCNode where
   | jmp (j : Nat) (uses : List Nat)
   | ret (uses : List Nat)
   | coldTerm (uses : List Nat)
+  | stack (nv : Nat) (body k : InlSiteCNode)
   | grp (nv nl : Nat) (blocks : InlSiteCBlocks) (k : InlSiteCNode)
 
 /-- Block-list companion of `InlSiteCNode`. -/
@@ -360,6 +378,9 @@ def toInlSiteCNode {rs : List Ty} (nv nl : Nat) :
   | .callTable _ (bs := bs) idx args k =>
       .step 1 nv (inlNatUnion (inlArgVars idx) (inlTupVars args))
         (toInlSiteCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
+  | .stackalloc _ _ (ts := ts) body k =>
+      .stack nv (toInlSiteCNode (nv + 1) 1 (body nv 0))
+        (toInlSiteCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
   | .jnz c t e =>
       .jnz (inlArgVars c) (toInlSiteCNode nv nl t) (toInlSiteCNode nv nl e)
   | .jump j args => .jmp j (inlTupVars args)
@@ -388,6 +409,7 @@ def isColdSiteArm (coldCallees : List Sym) : InlSiteCNode → Bool
   | .jnz _ t e => isColdSiteArm coldCallees t && isColdSiteArm coldCallees e
   | .coldTerm _ => true
   | .ret _ | .jmp _ _ => false
+  | .stack _ _ k => isColdSiteArm coldCallees k
   | .grp _ _ _ k => isColdSiteArm coldCallees k
 
 mutual
@@ -409,6 +431,10 @@ def sweepInlSiteCNode (lblReach lblLive : List (Nat × List Nat)) :
       let lj := inlNatUnion uses (inlLookupNatMap [] lblLive j)
       (rj, lj, lblReach, lblLive)
   | .ret uses | .coldTerm uses => ([], uses, lblReach, lblLive)
+  | .stack nv body k =>
+      let (_, lb, _, _) := sweepInlSiteCNode [] [] body
+      let (rk, lk, lr1, ll1) := sweepInlSiteCNode lblReach lblLive k
+      (rk, inlNatUnion (lb.filter (· < nv)) (lk.filter (· < nv)), lr1, ll1)
   | .grp nv nl blocks k =>
       let nl' := nl + inlSiteCBlocksLen blocks
       let (rk, lk, lr0, ll0) := sweepInlSiteCNode lblReach lblLive k
@@ -475,6 +501,18 @@ def collectInlSiteCNode (coldCallees : List Sym) (loopLbls : List Nat)
       let jmpCost := if loopLbls.contains j then 1 else 0
       (rj, lj, jmpCost, lj.length, 0, [])
   | .ret uses | .coldTerm uses => ([], uses, 1, uses.length, 0, [])
+  | .stack nv body k =>
+      let (_, _, lr1, ll1) := sweepInlSiteCNode [] [] body
+      let (_, _, lr2, ll2) := sweepInlSiteCNode lr1 ll1 body
+      let bodyLoops :=
+        lr2.foldl (fun acc (lbl, r) => if r.contains lbl then lbl :: acc else acc) []
+      let (_, lb, szB, pkB, ncB, sitesB) :=
+        collectInlSiteCNode coldCallees bodyLoops lr2 ll2 [] inCold body
+      let (rk, lk, szK, pkK, ncK, sitesK) :=
+        collectInlSiteCNode coldCallees loopLbls lblReach lblLive enclLoops inCold k
+      let lv0 := inlNatUnion (lb.filter (· < nv)) (lk.filter (· < nv))
+      (rk, lv0, 1 + szB + szK, Nat.max (Nat.max pkB pkK) lv0.length,
+       ncB + ncK, sitesB ++ sitesK)
   | .grp nv nl blocks k =>
       let (rk, lk, szK, pkK, ncK, sitesK) :=
         collectInlSiteCNode coldCallees loopLbls lblReach lblLive enclLoops inCold k

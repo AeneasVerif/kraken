@@ -434,8 +434,8 @@ theorem lowerFlatExpr_of_prefix (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs
                       rw [ih]
                       simp only [prepend, FrameIsa.preCallVzero, Bool.false_and,
                         Bool.false_eq_true, ↓reduceIte, List.nil_append, List.append_assoc]
-    | roAddr _ _ | callTable _ _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _
-    | hlt | group _ _ =>
+    | roAddr _ _ | callTable _ _ _ _ _ | stackalloc _ _ _ _ _
+    | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
       simp only [lowerFlatPrefix, Except.ok.injEq, Prod.mk.injEq] at hp
       rcases hp with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       simpa only [List.nil_append] using hr

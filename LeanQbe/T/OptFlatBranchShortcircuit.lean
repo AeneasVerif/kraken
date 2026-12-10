@@ -61,6 +61,7 @@ def hasVarTFlat (d : Nat) {rs : List Ty} : TFlat rs → Bool
   | .exit _ args => hasVarArgs d args
   | .hlt => false
   | .group bs k => hasVarTBlocks d bs || hasVarTFlat d k
+  | .stackalloc _ _ ts b k => hasVarTFlat (d + 1) b || hasVarTFlat (d + ts.length) k
 
 /-- Block-list companion of `hasVarTFlat`. -/
 def hasVarTBlocks (d : Nat) {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
@@ -97,6 +98,8 @@ def unshiftTFlat (d : Nat) {rs : List Ty} : TFlat rs → TFlat rs
   | .exit f args => .exit f (unshiftArgs d args)
   | .hlt => .hlt
   | .group bs k => .group (unshiftTBlocks d bs) (unshiftTFlat d k)
+  | .stackalloc size align ts b k =>
+    .stackalloc size align ts (unshiftTFlat (d + 1) b) (unshiftTFlat (d + ts.length) k)
 
 /-- Block-list companion of `unshiftTFlat`. -/
 def unshiftTBlocks (d : Nat) {rs : List Ty} :
@@ -132,6 +135,8 @@ def swapVarTFlat (d : Nat) {rs : List Ty} : TFlat rs → TFlat rs
   | .exit f args => .exit f (swapVarArgs d args)
   | .hlt => .hlt
   | .group bs k => .group (swapVarTBlocks d bs) (swapVarTFlat d k)
+  | .stackalloc size align ts b k =>
+    .stackalloc size align ts (swapVarTFlat (d + 1) b) (swapVarTFlat (d + ts.length) k)
 
 /-- Block-list companion of `swapVarTFlat`. -/
 def swapVarTBlocks (d : Nat) {rs : List Ty} :
@@ -350,6 +355,8 @@ def scWalkTFlat (addSubOnly : Bool) (dupB : Nat) {rs : List Ty} : TFlat rs → T
   | .hlt => .hlt
   | .group bs k =>
     .group (scWalkTBlocks addSubOnly dupB bs) (scWalkTFlat addSubOnly dupB k)
+  | .stackalloc size align ts b k =>
+    .stackalloc size align ts (scWalkTFlat addSubOnly dupB b) (scWalkTFlat addSubOnly dupB k)
 
 /-- Block-list companion of `scWalkTFlat`. -/
 def scWalkTBlocks (addSubOnly : Bool) (dupB : Nat) {rs : List Ty} :

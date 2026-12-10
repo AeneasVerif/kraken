@@ -118,6 +118,10 @@ def counts {rs : List Ty} : TFlat rs → Nat × Nat × Nat × Nat × Nat × Nat
   | .store _ _ k => let (a, b, c, d, e, f) := counts k; (a, b, c + 1, d, e, f)
   | .call _ _ _ k => let (a, b, c, d, e, f) := counts k; (a, b, c, d + 1, e, f)
   | .callTable _ _ _ _ k => let (a, b, c, d, e, f) := counts k; (a, b, c, d + 1, e, f)
+  | .stackalloc _ _ _ body k =>
+    let (a, b, c, d, x, f) := counts body
+    let (a', b', c', d', x', f') := counts k
+    (a + a' + 1, b + b', c + c', d + d', x + x', f + f')
   | .jnz _ t e =>
     let (a, b, c, d, x, f) := counts t
     let (a', b', c', d', x', f') := counts e

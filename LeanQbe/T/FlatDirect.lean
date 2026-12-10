@@ -28,42 +28,45 @@ def TFlatFn.supportsSource (lt : LegalTarget) (f : TFlatFn) : Bool :=
   lt.valid && f.as.all lt.supportsTy && f.rs.all lt.supportsTy && f.body.supportsSource lt
 
 mutual
-/-- Direct `TFlat` mirror of `Expr.extAux`, collecting callee signatures and exit symbols
-matching `Rega.lowerFlatExpr` traversal (pruning the dead arm of `.jnz (.imm b)`). -/
+/-- Direct `TFlat` mirror of `Expr.extAux`, collecting callee signatures, exit symbols, and
+`hasStackAlloc` matching `Rega.lowerFlatExpr` traversal (pruning dead `.jnz (.imm b)` arms). -/
 def TFlat.extAux {rs : List Ty} :
-    TFlat rs → List SigEntry → List Sym → List SigEntry × List Sym
-  | .let_ _ k, cs, xs => k.extAux cs xs
-  | .roAddr _ k, cs, xs => k.extAux cs xs
-  | .load _ _ k, cs, xs => k.extAux cs xs
-  | .store _ _ k, cs, xs => k.extAux cs xs
-  | .call g (as := as) bs _ k, cs, xs => k.extAux (addCalleeSig g as bs cs) xs
-  | .callTable tbl (as := as) bs _ _ k, cs, xs =>
+    TFlat rs → List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
+  | .let_ _ k, cs, xs, hsa => k.extAux cs xs hsa
+  | .roAddr _ k, cs, xs, hsa => k.extAux cs xs hsa
+  | .load _ _ k, cs, xs, hsa => k.extAux cs xs hsa
+  | .store _ _ k, cs, xs, hsa => k.extAux cs xs hsa
+  | .call g (as := as) bs _ k, cs, xs, hsa => k.extAux (addCalleeSig g as bs cs) xs hsa
+  | .callTable tbl (as := as) bs _ _ k, cs, xs, hsa =>
     let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
-    k.extAux cs₁ xs
-  | .jnz (.imm b) t e, cs, xs =>
-    if b then t.extAux cs xs else e.extAux cs xs
-  | .jnz (.var _) t e, cs, xs =>
-    let (cs₁, xs₁) := e.extAux cs xs
-    t.extAux cs₁ xs₁
-  | .jump _ _, cs, xs | .ret _, cs, xs | .hlt, cs, xs => (cs, xs)
-  | .exit g _, cs, xs => (cs, addExitSym g xs)
-  | .group bodies k, cs, xs =>
-    let (cs₁, xs₁) := k.extAux cs xs
-    bodies.extAux cs₁ xs₁
+    k.extAux cs₁ xs hsa
+  | .stackalloc _ _ _ body k, cs, xs, _ =>
+    let (cs₁, xs₁, _) := body.extAux cs xs true
+    k.extAux cs₁ xs₁ true
+  | .jnz (.imm b) t e, cs, xs, hsa =>
+    if b then t.extAux cs xs hsa else e.extAux cs xs hsa
+  | .jnz (.var _) t e, cs, xs, hsa =>
+    let (cs₁, xs₁, hsa₁) := e.extAux cs xs hsa
+    t.extAux cs₁ xs₁ hsa₁
+  | .jump _ _, cs, xs, hsa | .ret _, cs, xs, hsa | .hlt, cs, xs, hsa => (cs, xs, hsa)
+  | .exit g _, cs, xs, hsa => (cs, addExitSym g xs, hsa)
+  | .group bodies k, cs, xs, hsa =>
+    let (cs₁, xs₁, hsa₁) := k.extAux cs xs hsa
+    bodies.extAux cs₁ xs₁ hsa₁
 
 /-- Mutual helper for `TFlat.extAux` over `TBlocks`. -/
 def TBlocks.extAux {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig →
-    List SigEntry → List Sym → List SigEntry × List Sym
-  | _, .nil, cs, xs => (cs, xs)
-  | _, .cons b bs, cs, xs =>
-    let (cs₁, xs₁) := b.extAux cs xs
-    bs.extAux cs₁ xs₁
+    List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
+  | _, .nil, cs, xs, hsa => (cs, xs, hsa)
+  | _, .cons b bs, cs, xs, hsa =>
+    let (cs₁, xs₁, hsa₁) := b.extAux cs xs hsa
+    bs.extAux cs₁ xs₁ hsa₁
 end
 
-/-- Extract `Rega.Ext` (callee signatures and exit targets) directly from a `TFlat`. -/
+/-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`) directly from `TFlat`. -/
 def TFlat.ext {rs : List Ty} (tf : TFlat rs) : Rega.Ext :=
-  let (cs, xs) := tf.extAux [] []
-  ⟨cs.reverse, xs.reverse⟩
+  let (cs, xs, hsa) := tf.extAux [] [] false
+  ⟨cs.reverse, xs.reverse, hsa⟩
 
 end LeanQbe.T

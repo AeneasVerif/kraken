@@ -28,6 +28,9 @@ public theorem armFrameSize_slots (ns : Nat) : 8 * ns ≤ armFrameSize ns :=
   Nat.le_trans (Nat.le_add_right _ 8) (armFrameSize_ge ns)
 public theorem armFrameSize_mod (ns : Nat) : armFrameSize ns % 16 = 0 := by
   dsimp [armFrameSize]; omega
+public theorem armSpFrame_aligned (sp : BitVec 64) (ns : Nat) (h : armFramePreds.spEntry sp) :
+    (sp - BitVec.ofNat 64 (armFrameSize ns)).toNat % 16 = 0 :=
+  aligned16_sub h (armFrameSize_mod ns)
 
 public theorem armCheckSP_eq_false (s : MachineData) (hsp : (get s .SP).toNat % 16 = 0) :
     (s.regs.getRegOrSp RegOrSp.SP % 16#64 != 0#64) = false := by
@@ -760,6 +763,32 @@ private theorem armRestoreRegs_spec {h : Host} {k i : Nat} {rs : List Reg} {s₀
   cases r with | SP => exact hsp' | reg x =>
     have hsc := ne_of_not_mem_armScratch hr.2
     exact hx' x hr.1 (fun e => hsc.1 (e ▸ rfl)) (fun e => hsc.2 (e ▸ rfl))
+
+public theorem armSpOff_spec {h : Host} {k : Nat} {rd : Reg} {off : Nat} {s : MachineData}
+    {post : MachineState → Prop} (hsp : rd ≠ .SP) :
+    armMach.FallsTo armCondReads h k (armSpOff rd off) (rd :: armScratch) [] maskNone s
+      (fun s' => get s' rd = get s .SP + BitVec.ofNat 64 off ∧ s'.dmem = s.dmem) post := by
+  cases rd with
+  | SP => exact absurd rfl hsp
+  | reg xd =>
+    letI := h; apply armFallsTo_of_wp; dsimp only [armSpOff, armSpOffIns]; simp only [emitClean_ite]
+    split
+    · refine armWp_mono (armDirFallsTo_wp (Q := fun s' =>
+        s' = wr s xd (get s .SP + BitVec.ofNat 64 off)) (fun {_} _ _ _ _ hk => by
+        simp only [t_step_simp, Reg64s.getRegOrSp_sp64, RegWidth.bits, ofInt_toInt_ofNat]
+        exact hk _ rfl)) ?_
+      rintro _ rfl; exact ⟨⟨get_wr_same _ _ _, rfl⟩, armFrame_upd_regs2
+        (fun r hr => get_wr_of_ne s xd _ r (fun e => hr (e ▸ List.mem_cons_self))) (Or.inr rfl)⟩
+    · refine armWp_cons (armLdrPoolBv_wp .X16 (BitVec.ofNat 64 off) s) ?_; rintro _ rfl
+      refine armWp_mono (armDirFallsTo_wp (Q := fun s' =>
+        s' = wr (wr s .X16 (BitVec.ofNat 64 off)) xd (get s .SP + BitVec.ofNat 64 off))
+        (fun {_} _ _ _ _ hk => by
+          simp only [t_step_simp, Reg64s.getRegOrSp_sp64, RegWidth.bits, ExtRegExpr.interp,
+            BitVec.apply_extend, BitVec.unsigned, Reg64s.getRegOrZr64, RegOrZr.base]
+          rw [BitVec.ofInt_natCast, BitVec.ofNat_toNat]; exact hk _ rfl)) ?_
+      rintro _ rfl; exact ⟨⟨get_wr_same _ _ _, rfl⟩, armFrame_upd_regs2 (fun r hr => by
+        rw [List.mem_cons, not_or] at hr; rw [get_wr_of_ne _ xd _ r hr.1,
+          get_wr_of_ne _ .X16 _ r (fun e => hr.2 (by simp [e, armScratch]))]) (Or.inr rfl)⟩
 
 private theorem armCanonAbi_spec {h : Host} {k : Nat} {t : Ty} {r : Reg} {v : Val t}
     {s : MachineData} {post : MachineState → Prop}
@@ -1636,32 +1665,30 @@ public theorem armFrameSpec_spec : FrameSpec armMach armFrame armCondReads armFr
   raReg_of_raRegs := fun _ _ _ h hra => by
     dsimp [armFramePreds] at hra ⊢; rw [← hra]; exact h (.reg .X30) (by simp),
   slots_le_frameSize := armFrameSize_slots,
-  spOk_frame := fun _ ns h => aligned16_sub h (armFrameSize_mod ns),
-  spEntry_call := fun _ ns h => by
-    simpa [BitVec.sub_zero] using aligned16_sub h (armFrameSize_mod ns),
+  spOk_frame := armSpFrame_aligned,
+  spEntry_call := fun sp ns h => by
+    simpa [BitVec.sub_zero] using armSpFrame_aligned sp ns h,
   labelAddr_eq := fun {h} {_} {_} hk hf => letI := h; Host.label!_eq_addrOf hk hf,
   label_spec := fun {h} {_} {_} {_} {_} hi hrun => letI := h; Host.eventually_label hi hrun,
-  prologue_spec := fun {h} {_} {_} {_} {_} {_} {_} hra hsp _ hm =>
-    letI := h; armPrologue_spec hra hsp (by omega) hm,
-  epilogue_spec := fun {h} {_} {_} {_} {_} {_} {_} hsp _ hm =>
-    letI := h; armEpilogue_spec hsp (by omega) hm,
-  slotSt_spec := fun {h} {_} {_} {_} {_} {_} {_} hr hsp hm => letI := h; armSlotSt_spec hr hsp hm,
-  slotLd_spec := fun {h} {_} {_} {_} {_} {_} {_} {_} hrd hsp hm =>
-    letI := h; armSlotLd_spec hrd hsp hm,
-  enterFn_spec := fun {fn h k nslots saved s ra G post} hfn hra hsp _ hsub hF hm => by
+  prologue_spec := fun hra hsp _ hm => armPrologue_spec hra hsp (by omega) hm,
+  epilogue_spec := fun hsp _ hm => armEpilogue_spec hsp (by omega) hm,
+  slotSt_spec := fun hr hsp hm => armSlotSt_spec hr hsp hm,
+  slotLd_spec := fun hrd hsp hm => armSlotLd_spec hrd hsp hm,
+  enterFn_spec := fun hfn hra hsp _ hsub _ hm => by
     cases hfn; exact armEnterFn_spec hra hsp hsub (by omega) hm,
-  leaveFn_spec := fun {fn h k nslots saved s₀ s ra G post} hfn hnd hsub hsp hF hm => by
+  leaveFn_spec := fun hfn hnd hsub hsp _ hm => by
     cases hfn; exact armLeaveFn_spec hnd hsub hsp (by omega) hm,
-  canonAbi_spec := fun {h} {_} {_} {_} {_} {_} {_} ht hr hh =>
-    letI := h; armCanonAbi_spec ht hr hh,
-  call_spec := fun {h} {_} {_} {_} {_} {_} hc hm hk => letI := h; armCall_spec hc hm hk,
-  exitJmp_spec := fun {h} {_} {_} {_} {_} hc hk => letI := h; armExitJmp_spec hc hk,
-  ret_spec := fun {h} {_} {_} {_} {_} {_} hc hra _ hk => letI := h; armRet_spec hc hra hk,
+  canonAbi_spec := fun ht hr hh => armCanonAbi_spec ht hr hh,
+  call_spec := fun hc hm hk => armCall_spec hc hm hk,
+  exitJmp_spec := fun hc hk => armExitJmp_spec hc hk,
+  ret_spec := fun hc hra _ hk => armRet_spec hc hra hk,
   callIdxReg_disj := fun hr => by cases hr; simp [armScratch],
   callTable_spec := fun hr hc hidx hm hk => armCallTable_spec hr hc hidx hm hk,
   roAddr_spec := fun {fn h k rd sym s post} hfn hns hnsp => by
     cases hfn
-    exact armSymAddrReg_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s) ⟨hnsp, hns⟩ }
+    exact armSymAddrReg_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s) ⟨hnsp, hns⟩,
+  spOff_spec := fun hfn _ hsp => by cases hfn; exact armSpOff_spec hsp,
+  spFrame_aligned := fun _ => armSpFrame_aligned }
 
 @[expose] public def armFrameSpec : FrameTarget armMach armFrame armCondReads where
   toFramePreds := armFramePreds; spec := armFrameSpec_spec
@@ -1714,6 +1741,8 @@ public theorem armJmpReg_noLab (r : Reg) (l : Sym) : Directive.label l ∉ armJm
   emitClean_noLab _ l
 public theorem armCallTable_noLab (tblName : Sym) (r : Reg) (l : Sym) :
     Directive.label l ∉ armFrame.callTable tblName r := emitClean_noLab _ l
+public theorem armSpOff_noLab (rd : Reg) (off : Nat) (l : Sym) :
+    Directive.label l ∉ armSpOff rd off := emitClean_noLab _ l
 end NoLab
 
 /-! ## 6b. `PureB` & `NonPair` lemmas -/
@@ -1743,6 +1772,10 @@ public theorem armSlotSt_pureB (i : Nat) (r : Reg) : PureB (armFrame.slotSt i r)
   (armSlotStIns_pure i r).emitClean
 public theorem armSlotLd_pureB (rd : Reg) (i : Nat) : PureB (armFrame.slotLd rd i) :=
   (armSlotLdIns_pure rd i).emitClean
+private theorem armSpOffIns_pure (rd : Reg) (off : Nat) : PureIns 2 (armSpOffIns rd off) := by
+  cases rd <;> dsimp only [armSpOffIns] <;> pure_ins
+public theorem armSpOff_pureB (rd : Reg) (off : Nat) : PureB (armSpOff rd off) :=
+  (armSpOffIns_pure rd off).emitClean
 
 public theorem armCanonAbi_pureB (t : Ty) (r : Reg) : PureB (armFrame.canonAbi t r).1 := by
   have hx : ∀ x, PureIns 1 (armCanonAbiXRegIns t x) := fun x => by
@@ -1998,7 +2031,9 @@ example : ⸨prog| adr x16, tbl
 example : ⸨prog| tbl:
   b f0
   b f1 ⸩ = armFrame.emitTable ⟨"tbl", ["f0", "f1"]⟩ := rfl
-
+example : ⸨prog| add x0, sp, #16 ⸩ = armSpOff (.reg .X0) 16 := rfl
+example : ⸨prog| ldr x16, =4096
+  add x0, sp, x16 ⸩ = armSpOff (.reg .X0) 4096 := rfl
 end ParserChecks
 
 end LeanQbe.T.Arm64

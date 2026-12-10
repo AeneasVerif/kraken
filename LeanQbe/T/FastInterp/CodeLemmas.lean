@@ -115,6 +115,7 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
           | false => exact absurd (by simp [hsig]) hnot
         simp only [tflatFiSupported, Bool.and_eq_true, decide_eq_true_eq]
         exact ⟨⟨⟨hlen'.1, hlen'.2⟩, hall⟩, tflatFiSupported_of_checkTFlatErr sigs fnName k h⟩
+  | _, .stackalloc _ _ _ _ _, h => by cases h
   | _, .jnz _ t e, h => by
     dsimp only [checkTFlatErr, bind, Except.bind] at h
     cases ht : checkTFlatErr sigs fnName t with
@@ -292,7 +293,8 @@ private theorem emit_wfMeta (sigs : List SigEntry) (fnTable : List FnEntry)
   | _, _, ctx, .ret vs, _, _, _, _, _, _, hmem, hreq =>
     emitRet_wfMeta fnMeta caller ctx.depth vs hmem hreq
   | _, _, _, .exit _ _, _, _, _, _, _, ins, hmem, hreq
-  | _, _, _, .hlt, _, _, _, _, _, ins, hmem, hreq => by
+  | _, _, _, .hlt, _, _, _, _, _, ins, hmem, hreq
+  | _, _, _, .stackalloc _ _ _ _ _, _, _, _, _, _, ins, hmem, hreq => by
     simp only [emit, List.mem_singleton] at hmem; subst hmem
     exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
   | _, base, ctx, .group (sig := sig) bodies k, hft, hlo, hhi, hlbls, hsup, ins, hmem, hreq => by
@@ -1026,7 +1028,7 @@ mutual
     tflatCallTablesIn ct k
   | .callTable tbl (as := as) bs _ _ k => (tbl, as, bs) ∈ ct ∧ tflatCallTablesIn ct k
   | .jnz _ t e => tflatCallTablesIn ct t ∧ tflatCallTablesIn ct e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => True
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt | .stackalloc _ _ _ _ _ => True
   | .group bodies k => tblocksCallTablesIn ct bodies ∧ tflatCallTablesIn ct k
 
 /-- Every `.callTable` site in `bodies` appears in `ct`. -/
@@ -1044,7 +1046,7 @@ theorem tflatCallTablesIn_mono {ct1 ct2 : List CallTableKey} (hsub : ∀ x, x �
   | .callTable _ _ _ _ k, ⟨hm, hk⟩ => ⟨hsub _ hm, tflatCallTablesIn_mono hsub k hk⟩
   | .jnz _ t e, ⟨ht, he⟩ =>
     ⟨tflatCallTablesIn_mono hsub t ht, tflatCallTablesIn_mono hsub e he⟩
-  | .jump _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ => trivial
+  | .jump _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ | .stackalloc _ _ _ _ _, _ => trivial
   | .group bodies k, ⟨hb, hk⟩ =>
     ⟨tblocksCallTablesIn_mono hsub bodies hb, tflatCallTablesIn_mono hsub k hk⟩
 
@@ -1073,6 +1075,8 @@ private theorem collectTFlatCallTables_subset {rs : List Ty} :
   | acc, .jnz _ t e, x, hx =>
     collectTFlatCallTables_subset _ e x (collectTFlatCallTables_subset acc t x hx)
   | _, .jump _ _, _, hx | _, .ret _, _, hx | _, .exit _ _, _, hx | _, .hlt, _, hx => hx
+  | acc, .stackalloc _ _ _ body k, x, hx =>
+    collectTFlatCallTables_subset _ k x (collectTFlatCallTables_subset acc body x hx)
   | acc, .group bodies k, x, hx =>
     collectTFlatCallTables_subset _ k x (collectTBlocksCallTables_subset acc bodies x hx)
 
@@ -1106,7 +1110,7 @@ private theorem collectTFlatCallTables_in {rs : List Ty} :
     exact ⟨tflatCallTablesIn_mono (collectTFlatCallTables_subset _ e) t
         (collectTFlatCallTables_in acc t),
       collectTFlatCallTables_in _ e⟩
-  | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => trivial
+  | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt | _, .stackalloc _ _ _ _ _ => trivial
   | acc, .group bodies k => by
     dsimp only [collectTFlatCallTables, tflatCallTablesIn]
     exact ⟨tblocksCallTablesIn_mono (collectTFlatCallTables_subset _ k) bodies

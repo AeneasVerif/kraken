@@ -405,6 +405,7 @@ Strict tail recursion on `.let_`, `.load`, `.store`, `.jnz`, `.jump`, and `.grou
           | none => .ub
         | none => .ub
       | _, _ => .ub
+    | .stackalloc _ _ _ _ _ => .outOfFuel
     | .jnz c t e =>
       match evalArgArray vs c with
       | some true => interpFlatCore lookup shrinkFn fuel ls vs t arena
@@ -664,6 +665,7 @@ public theorem ArenaSameBases.trans {a b c : ArenaMem}
           | none => .ub
         | none => .ub
       | _, _ => .ub
+    | .stackalloc _ _ _ _ _ => .outOfFuel
     | .jnz c t e =>
       match specEvalArg vs c with
       | some true => specInterpFlat fm fuel ls vs t m
@@ -1072,6 +1074,7 @@ public theorem interpFlatCore_eq_specInterpFlat (fm : FlatModule)
                   exact interpFlatCore_eq_specInterpFlat fm lookup hlook shrinkFn hshrink base fuel
                     ls_l ls_f (pushTupArray res' vs_a) k arena' m' hmem'
                     (framesSim_pushTup res' hsim)
+    | stackalloc _ _ _ _ _ => trivial
     | jnz c t e =>
       dsimp only [interpFlatCore, specInterpFlat]
       rw [evalArgArray_eq]

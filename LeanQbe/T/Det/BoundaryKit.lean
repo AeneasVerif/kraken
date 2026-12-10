@@ -478,6 +478,10 @@ theorem expr_checkCallsOk_mono {al₁ al₂ : List SigEntry} {exits : List Sym}
     refine ⟨fun f hf => ?_, expr_checkCallsOk_mono hmono (k (Tup.units bs)) h.2⟩
     rcases h.1 f hf with ⟨s, hs, rfl⟩
     exact ⟨(f, as, bs), hmono _ hs, rfl⟩
+  | .stackalloc _ _ (ts := ts) body k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨expr_checkCallsOk_mono hmono (body () ()) h.1,
+      expr_checkCallsOk_mono hmono (k (Tup.units ts)) h.2⟩
   | .jnz _ t e, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨expr_checkCallsOk_mono hmono t h.1, expr_checkCallsOk_mono hmono e h.2⟩
@@ -556,7 +560,7 @@ theorem wp_jnz_false {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   ⟨fun h => (by rw [hc] at h; cases h), fun _ => he⟩
 
 /-- Convert a deterministic WP witness into an exact `detOutcome` equality in 1 step. -/
-theorem detOutcome_eq_of_wp {M : Module} {Γ : Env} {fn : Fn}
+theorem detOutcome_eq_of_wp {M : Module} [ModuleNoStackAlloc M] {Γ : Env} {fn : Fn}
     (hM : ModuleOk Γ M) (hext : M.externs = []) (hmem : fn ∈ M.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {rv : Tup Val fn.rs} {m' : Mem 64}
     (hwp : Func.wp (Env.ofModule M Γ) fn.body xs m

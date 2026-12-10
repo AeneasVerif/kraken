@@ -403,6 +403,10 @@ def assumeBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : N
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.abOut (tupAOut args) fun xs =>
       assumeBits (next + bs.length) F (k (freshABVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => assumeBits (next + 1) F (body (ABVal.fresh p next) d))
+      (fun xs => assumeBits (next + ts.length) F (k (freshABVals ts xs next)))
   | .jnz c t e =>
     .jnz c.abOut (assumeBits next (c.abInfo.nf ++ F) t) (assumeBits next (c.abInfo.zf ++ F) e)
   | .jump j args => .jump j (tupAOut args)

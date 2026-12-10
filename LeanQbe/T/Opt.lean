@@ -62,7 +62,7 @@ mutual
 /-- Count jumps targeting de Bruijn label index `d` inside a `TFlat` AST. -/
 def tflatJumps {rs : List Ty} (d : Nat) : TFlat rs → Nat
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
-  | .callTable _ _ _ _ k => tflatJumps d k
+  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => tflatJumps d k
   | .jnz _ t e => tflatJumps d t + tflatJumps d e
   | .jump j _ => if j == d then 1 else 0
   | .ret _ | .exit _ _ | .hlt => 0
@@ -80,6 +80,7 @@ mutual
 def tflatSize {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
   | .callTable _ _ _ _ k => 1 + tflatSize k
+  | .stackalloc _ _ _ body k => 1 + tflatSize body + tflatSize k
   | .jnz _ t e => 1 + tflatSize t + tflatSize e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
   | .group bodies k => 1 + tblocksSize bodies + tflatSize k
@@ -95,6 +96,7 @@ mutual
 def tflatLoops {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
   | .callTable _ _ _ _ k => tflatLoops k
+  | .stackalloc _ _ _ body k => tflatLoops body + tflatLoops k
   | .jnz _ t e => tflatLoops t + tflatLoops e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group (sig := [_]) (.cons b .nil) k =>
@@ -232,6 +234,7 @@ end OptConfig
 def hasAnyGroup {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
   | .callTable _ _ _ _ k => hasAnyGroup k
+  | .stackalloc _ _ _ body k => hasAnyGroup body || hasAnyGroup k
   | .jnz _ t e => hasAnyGroup t || hasAnyGroup e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group .. => true
@@ -243,6 +246,7 @@ a nested candidate inside a multi-block group). -/
 def hasSimpGroup {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
   | .callTable _ _ _ _ k => hasSimpGroup k
+  | .stackalloc _ _ _ body k => hasSimpGroup body || hasSimpGroup k
   | .jnz _ t e => hasSimpGroup t || hasSimpGroup e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group (sig := []) .nil _ => true
@@ -286,7 +290,7 @@ mutual
 /-- Count `.ret` sites inside a `TFlat` AST. -/
 def tflatRets {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
-  | .callTable _ _ _ _ k => tflatRets k
+  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => tflatRets k
   | .jnz _ t e => tflatRets t + tflatRets e
   | .jump _ _ | .exit _ _ | .hlt => 0
   | .ret _ => 1
@@ -329,7 +333,7 @@ mutual
 def collectRetConsts {rs : List Ty} :
     TFlat rs → List (Tup Val rs × Nat) → List (Tup Val rs × Nat)
   | .let_ _ k, acc | .roAddr _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc
-  | .callTable _ _ _ _ k, acc =>
+  | .callTable _ _ _ _ k, acc | .stackalloc _ _ _ _ k, acc =>
     collectRetConsts k acc
   | .jnz _ t e, acc => collectRetConsts e (collectRetConsts t acc)
   | .jump _ _, acc | .exit _ _, acc | .hlt, acc => acc
@@ -386,6 +390,8 @@ def TFlat.mergeRetsAux (baseIdx : Nat) {rs : List Ty} (consts : List (Tup Val rs
   | .store v a k => .store v a (k.mergeRetsAux baseIdx consts)
   | .call f bs args k => .call f bs args (k.mergeRetsAux baseIdx consts)
   | .callTable tbl bs idx args k => .callTable tbl bs idx args (k.mergeRetsAux baseIdx consts)
+  | .stackalloc size align ts body k =>
+    .stackalloc size align ts body (k.mergeRetsAux baseIdx consts)
   | .jnz c t e => .jnz c (t.mergeRetsAux baseIdx consts) (e.mergeRetsAux baseIdx consts)
   | .jump j args => .jump j args
   | .ret vs =>

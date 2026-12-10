@@ -210,6 +210,11 @@ theorem pairFrameSpec :
     dsimp only [pairMach] at hcont ⊢
     rw [← hend]
     exact hcont s' hq hfr
+  spOff_spec hfn hrd hsp := by
+    cases hfn
+    exact pair_fallsTo_of_arm (armSpOff_pureB _ _)
+      (fun {h k' post'} => armTarget.frameSpec.spec.spOff_spec rfl hrd hsp)
+  spFrame_aligned := armTarget.frameSpec.spec.spFrame_aligned
 
 theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
   negCond_reads := armTarget.gprSpec.negCond_reads

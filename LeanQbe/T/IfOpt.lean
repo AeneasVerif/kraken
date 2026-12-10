@@ -653,7 +653,7 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
   | _ + 1, bId, _, .jump (.tag id _) _ => id != bId
   | _ + 1, _, _, .jump _ _ | _ + 1, _, _, .ret _ | _ + 1, _, _, .exit _ _
   | _ + 1, _, _, .hlt => true
-  | _ + 1, _, _, .group _ _ => false
+  | _ + 1, _, _, .stackalloc _ _ _ _ | _ + 1, _, _, .group _ _ => false
 
 /-- True iff `e` has depth `< fuel` and contains no `.group`. -/
 @[expose] def noGroupExpr {V : Ty → Type} {L : List Ty → Type} :
@@ -667,7 +667,7 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
   | fuel + 1, _, .callTable _ (bs := bs) _ _ k => noGroupExpr fuel (k (dummyIVals bs 0))
   | fuel + 1, _, .jnz _ t e => noGroupExpr fuel t && noGroupExpr fuel e
   | _ + 1, _, .jump _ _ | _ + 1, _, .ret _ | _ + 1, _, .exit _ _ | _ + 1, _, .hlt => true
-  | _ + 1, _, .group _ _ => false
+  | _ + 1, _, .stackalloc _ _ _ _ | _ + 1, _, .group _ _ => false
 
 /-- Attempt `.jnz` diamond conversion inside a 0-parameter `.group (sig := [[]])` with shared
 non-recursive fallback block `b0` tagged at `bId`. -/
@@ -750,7 +750,7 @@ short-circuit guarded diamond. -/
   | _ + 1, _, .ret vs => .ret (tupIOut vs)
   | _ + 1, _, .exit f args => .exit f (tupIOut args)
   | _ + 1, _, .hlt => .hlt
-  | _ + 1, _, .group _ _ => .hlt
+  | _ + 1, _, .stackalloc _ _ _ _ | _ + 1, _, .group _ _ => .hlt
 
 /-- Attempt short-circuit guarded diamond conversion on a 1-block `.group (sig := [ts])` when
 `ts = []` and `canShortGroup` holds. -/
@@ -929,6 +929,10 @@ that `.select`. -/
     matArgs mat₁ args fun mat' args' =>
       .callTable tbl idx' args' fun xs =>
         cmpSink (next + bs.length) mat' (k (freshSVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => cmpSink (next + 1) mat (body (.val (.var p) next) d))
+      (fun xs => cmpSink (next + ts.length) mat (k (freshSVals ts xs next)))
   | .jnz c t e =>
     matArg mat c fun mat' c' =>
       .jnz c' (cmpSink next mat' t) (cmpSink next mat' e)
@@ -978,6 +982,10 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl (iout idx) (tupIOut args) fun xs =>
       ifOptWith bitsOnly depth (next + bs.length) (k (freshIVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => ifOptWith bitsOnly depth (next + 1) (body (.var p, .var next) (.outer d)))
+      (fun xs => ifOptWith bitsOnly depth (next + ts.length) (k (freshIVals ts xs next)))
   | .jnz c t e =>
     let fallback :=
       .jnz (iout c) (ifOptWith bitsOnly depth next t) (ifOptWith bitsOnly depth next e)

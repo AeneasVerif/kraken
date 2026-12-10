@@ -427,6 +427,7 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
                 · cases hc_chk
             · cases hchk
           · cases hchk
+      | stackalloc _ _ _ _ _ => cases hchk
       | call f bs args k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
@@ -772,6 +773,7 @@ theorem Module.detOutcome_reloc_moduleOk {cfg : RelocCfg} {tbl : SigTable}
       logicalByte ρ₁ (detOutcome M fn args₁ m₁).2 r off =
         logicalByte ρ₂ (detOutcome M fn args₂ m₂).2 r off) := by
   obtain ⟨Q₁, hQ₁⟩ := hspec₁
+  haveI : ModuleNoStackAlloc M := ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_relocCheck hReloc)
   obtain ⟨_, fuel, hrun₁⟩ := detOutcome_spec hM hext hfn hQ₁
   have hlock := Module.relocCheck_lockstep hReloc hfn hsig
   obtain ⟨r₂, m₂', _, heq₁, heq₂, hret_rel, hm'_rel⟩ :=

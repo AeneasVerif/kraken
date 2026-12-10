@@ -67,7 +67,14 @@ private def findJoinHyp (jId : FVarId) : TacticM (Option Lean.Expr) := withMainC
     let ok ← forallTelescopeReducing d.type fun xs concl => do
       if xs.size < 1 then return false
       let prem ← inferType xs[xs.size - 1]!
-      return concl.getAppFn.isFVarOf jId && prem.isAppOf ``LeanQbe.T.wp
+      let isStackDone := xs.size == 3 && prem.isAppOfArity ``Exists 2 &&
+        (match prem.getArg! 1 with
+         | .lam _ _ body _ =>
+           body.isAppOfArity ``And 2 &&
+           ((body.getArg! 0).getAppFn.isConstOf ``Std.ExtHashMap.sep)
+         | _ => false)
+      return concl.getAppFn.isFVarOf jId &&
+        (prem.isAppOf ``LeanQbe.T.wp || isStackDone)
     if ok then return some d.toExpr
   return none
 

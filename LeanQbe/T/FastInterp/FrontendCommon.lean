@@ -88,6 +88,7 @@ mutual
 def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeFiSupported op.code && tflatFiSupported sigs k
   | .roAddr _ _ => false
+  | .stackalloc _ _ _ _ _ => false
   | .load t _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .call f (as := as) bs _ k =>
@@ -284,6 +285,8 @@ def collectTFlatCallTables {rs : List Ty} (acc : List CallTableKey) :
     let key : CallTableKey := (tbl, as, bs)
     let acc' := if acc.any (CallTableKey.beq key) then acc else acc ++ [key]
     collectTFlatCallTables acc' k
+  | .stackalloc _ _ _ body k =>
+    collectTFlatCallTables (collectTFlatCallTables acc body) k
   | .jnz _ t e => collectTFlatCallTables (collectTFlatCallTables acc t) e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => acc
   | .group bodies k => collectTFlatCallTables (collectTBlocksCallTables acc bodies) k
@@ -346,6 +349,7 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
     if opCodeFiSupported op.code then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported OpCode")
   | .roAddr _ _ => .error (.unsupportedConstruct fnName "roAddr not supported")
+  | .stackalloc _ _ _ _ _ => .error (.unsupportedConstruct fnName "unsupported stackalloc")
   | .load t _ k =>
     if tyFiMemSupported t then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported load type")
@@ -445,6 +449,7 @@ mutual
 def tflatNoCallTable {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatNoCallTable k
   | .callTable _ _ _ _ _ => false
+  | .stackalloc _ _ _ body k => tflatNoCallTable body && tflatNoCallTable k
   | .jnz _ t e => tflatNoCallTable t && tflatNoCallTable e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group bodies k => tblocksNoCallTable bodies && tflatNoCallTable k

@@ -874,7 +874,7 @@ mutual
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => noCallsBool k
   | .jnz _ t e => noCallsBool t && noCallsBool e
   | .jump _ _ | .ret _ | .hlt => true
-  | .call .. | .callTable .. | .exit .. => false
+  | .call .. | .callTable .. | .stackalloc .. | .exit .. => false
   | .group bs k => noCallsBoolB bs && noCallsBool k
 
 /-- Block-list companion of `noCallsBool`. -/
@@ -1324,6 +1324,10 @@ mutual
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
       (benv ++ (bs.map fun _ => none).toArray) k)
+  | .stackalloc size align ts body k =>
+    .stackalloc size align ts (copyWidenTFAux cfg (cenv.push none) (benv.push none) body)
+      (copyWidenTFAux cfg (cenv ++ (ts.map fun _ => none).toArray)
+        (benv ++ (ts.map fun _ => none).toArray) k)
   | .jnz c t e => .jnz c (copyWidenTFAux cfg cenv benv t) (copyWidenTFAux cfg cenv benv e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs

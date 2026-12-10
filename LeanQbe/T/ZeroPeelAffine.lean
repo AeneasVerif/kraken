@@ -630,6 +630,8 @@ mutual
     .call f bs args (inlineJumpTarget2 nextBody t0 t1 targetL (d + bs.length) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (inlineJumpTarget2 nextBody t0 t1 targetL (d + bs.length) k)
+  | .stackalloc size align ts body k =>
+    .stackalloc size align ts body (inlineJumpTarget2 nextBody t0 t1 targetL (d + ts.length) k)
   | .jnz c t e =>
     .jnz c (inlineJumpTarget2 nextBody t0 t1 targetL d t)
       (inlineJumpTarget2 nextBody t0 t1 targetL d e)

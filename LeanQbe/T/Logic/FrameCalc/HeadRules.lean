@@ -400,6 +400,60 @@ theorem head_wp_callTable_ret {as bs : List Ty} {tbl : CallTable}
   refine Env.HasTable.wp_callTable htbl hlt ?_
   simp only [wp_ret]; exact h
 
+theorem head_wp_stackalloc {ts : List Ty} {size align : Nat}
+    {body : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
+    {H : Mem 64 → Prop} (hm : H m) (hok : StackAllocOk size align)
+    (hbody : ∀ (p : BitVec 64) (bs : List UInt8),
+      aligned p align → bs.length = size →
+      ∀ m_all, (H ⋆ bytes p bs) m_all →
+      ∀ (done : Cont ts),
+        (∀ res m_out, (∃ m', (Eq m' ⋆ region p size) m_out ∧ wp Γ Q X (k res) m') →
+          done res m_out) →
+        wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p size) m_out ∧ Q r m')
+          (fun f cs xs => X f cs xs ⋆ region p size)
+          (body p done) m_all) :
+    W (.stackalloc size align body k) := by
+  refine ⟨hok, fun p bs hal hlen m_all hm_eq done hdone => ?_⟩
+  have hm_H : (H ⋆ bytes p bs) m_all :=
+    Std.ExtHashMap.sep_mono (fun _ h => h ▸ hm) (fun _ h => h) hm_eq
+  exact hbody p bs hal hlen m_all hm_H done hdone
+
+theorem head_wp_stackalloc_tail {ts : List Ty} {size align : Nat}
+    {body : Val i64 → Cont ts → Expr Val Cont rs} {retK : Tup Val ts → Tup (Arg Val) rs}
+    {outQ : Post ts} {H : Mem 64 → Prop}
+    (hm : H m) (hks : (fun r m' => Q (vals (retK r)) m') = outQ)
+    (hok : StackAllocOk size align)
+    (hbody : ∀ (p : BitVec 64) (bs : List UInt8),
+      aligned p align → bs.length = size →
+      ∀ m_all, (H ⋆ bytes p bs) m_all →
+      ∀ (done : Cont ts),
+        (∀ res m_out, (∃ m', (Eq m' ⋆ region p size) m_out ∧ outQ res m') →
+          done res m_out) →
+        wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p size) m_out ∧ Q r m')
+          (fun f cs xs => X f cs xs ⋆ region p size)
+          (body p done) m_all) :
+    W (.stackalloc size align body fun r => .ret (retK r)) := by
+  subst hks
+  exact head_wp_stackalloc hm hok hbody
+
+theorem reclaim_stackalloc_of_framed {p : BitVec 64} {size : Nat} {m_out : Mem 64}
+    {bs : List UInt8} {R Goal : Mem 64 → Prop}
+    (hmem : (bytes p bs ⋆ R) m_out) (hlen : bs.length = size)
+    (hcont : ∀ m', R m' → Goal m') :
+    ∃ m', (Eq m' ⋆ region p size) m_out ∧ Goal m' := by
+  rw [Std.ExtHashMap.sep_comm] at hmem
+  have h1 : (R ⋆ region p size) m_out :=
+    Std.ExtHashMap.sep_mono (fun _ h => h) (fun _ hb => ⟨bs, hlen, hb.symm⟩) hmem
+  have h2 : ((fun m' => ∃ m₀, m₀ = m' ∧ R m₀) ⋆ region p size) m_out :=
+    Std.ExtHashMap.sep_mono (fun m' hr => ⟨m', rfl, hr⟩) (fun _ h => h) h1
+  rw [sep_ex_l] at h2
+  obtain ⟨m', hm'⟩ := h2
+  have h3 : (Eq m' ⋆ region p size) m_out ∧ R m' := by
+    have := sep_pure_l.mp (Std.ExtHashMap.sep_mono
+      (fun _ ⟨heq, hr⟩ => ⟨hr, heq⟩) (fun _ h => h) hm')
+    exact ⟨this.2, this.1⟩
+  exact ⟨m', h3.1, hcont m' h3.2⟩
+
 end HeadLemmas
 
 end FC.Head

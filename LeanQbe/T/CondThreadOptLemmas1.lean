@@ -360,6 +360,11 @@ public theorem pathCondOpt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
     intro G' hG b F
     exact .callTable tbl (argRel_pRel hG hidx).1 (trel_pOut_rel hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshPVals xs₁ xs₂ b) (b + _) F
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' hG b F
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb _ _ d₁ d₂ (hG.freshOne p₁ p₂ b) (b + 1) F)
+      (fun xs₁ xs₂ => ihk _ _ (hG.freshPVals xs₁ xs₂ b) (b + _) F)
   | jnz hc _ _ iht ihe =>
     intro G' hG b F
     obtain ⟨ho, hi⟩ := argRel_pRel hG hc
@@ -416,6 +421,9 @@ public theorem pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym} 
   | store _ _ _ ih => intro b F hc; exact ih b F hc
   | call _ _ _ ih => intro b F hc; exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
   | callTable _ _ _ _ ih => intro b F hc; exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
+  | stackalloc _ _ _ _ ihb ihk =>
+    intro b F ⟨hb, hk⟩
+    exact ⟨ihb _ () () () (b + 1) F hb, ihk _ (Tup.units _) (b + _) F hk⟩
   | jnz _ _ _ iht ihe =>
     intro b F ⟨ht, he⟩
     dsimp only [pathCondOpt]
@@ -776,6 +784,10 @@ public def CTTargetShape {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
       HEq m₁ m₂ ∧ (lT1?.isSome = lT2?.isSome) ∧ (lF1?.isSome = lF2?.isSome) ∧
         (lD1?.isSome = lD2?.isSome)
   | _, _, _ => False
+
+public theorem CTTargetShape.keep {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {ts : List Ty} (l₁ : L₁ ts) (l₂ : L₂ ts) :
+    CTTargetShape (V₁ := V₁) (V₂ := V₂) (.keep l₁) (.keep l₂) := trivial
 
 public theorem CTTargetShape.canEmit_eq {W₁ W₂ V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {ts : List Ty} {t₁ : CTTarget V₁ L₁ ts} {t₂ : CTTarget V₂ L₂ ts}
@@ -1250,6 +1262,7 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
     | _ => exact .hlt
+  | stackalloc _ _ _ _ _ _ => intro p _ _ _ _; cases p <;> exact .hlt
   | jnz hc _ _ iht ihe =>
     intro p G' D' hG hD
     cases p with
@@ -1868,6 +1881,22 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       rw [hi₁, hi₂, hr₁, hr₂]
       exact .callTable tbl hi hr fun xs₁ xs₂ =>
         ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
+          (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
+          (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
+    | _ => exact .hlt
+  | stackalloc size align _ _ ihb ihk =>
+    intro p G' D' hG hD
+    cases p with
+    | node2 pb pk =>
+      refine .stackalloc size align (fun p₁ p₂ d₁ d₂ => ?_) (fun xs₁ xs₂ => ?_)
+      · exact ihb (.var (some p₁)) (.var (some p₂))
+          (CTLabel.noInline (.keep d₁)) (CTLabel.noInline (.keep d₂)) pb
+          (ctx_optArgRel_cons_var hG p₁ p₂)
+          (fun q hq => by
+            cases hq with
+            | head => exact ⟨List.mem_cons_self, fun _ _ _ _ _ => trivial, fun _ _ _ => rfl⟩
+            | tail _ h' => exact nomatch h')
+      · exact ihk (toOptArgTup xs₁) (toOptArgTup xs₂) pk
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
     | _ => exact .hlt

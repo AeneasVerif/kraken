@@ -172,6 +172,10 @@ def copy {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.cout (tupCOut args) fun xs =>
       copy (next + bs.length) (k (freshCVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => copy (next + 1) (body (CVal.fresh p next) d))
+      (fun xs => copy (next + ts.length) (k (freshCVals ts xs next)))
   | .jnz c t e =>
     .jnz c.cout (copy next t) (copy next e)
   | .jump j args => .jump j (tupCOut args)

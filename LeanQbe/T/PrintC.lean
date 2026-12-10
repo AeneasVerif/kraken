@@ -51,6 +51,8 @@ structure EmitState where
   nl : Nat := 0
   /-- Next fresh internal scratch variable index. -/
   ns : Nat := 0
+  /-- Next fresh stack-allocation buffer index. -/
+  nsa : Nat := 0
   /-- Top-level local variable and block-parameter declarations. -/
   decls : Array String := #[]
   /-- Accumulated non-entry blocks. -/
@@ -102,6 +104,7 @@ def isLocalPattern (s : String) : Bool :=
   | 'p' :: rest => allDigits rest
   | 's' :: rest => allDigits rest
   | 'L' :: '_' :: rest => allDigits rest
+  | '_' :: 's' :: 'a' :: '_' :: rest => allDigits rest
   | 'b' :: rest =>
     let lhs := rest.takeWhile Char.isDigit
     let after := rest.dropWhile Char.isDigit
@@ -361,6 +364,14 @@ def freshTup : (ts : List Ty) → EmitM (Tup SV ts)
     let v ← freshVar t
     let vs ← freshTup ts
     pure (v, vs)
+
+/-- Allocate a fresh C99 label `(lid, L_{lid})`. -/
+def freshLabel : EmitM (Nat × String) :=
+  modifyGet fun st => ((st.nl, s!"L_{st.nl}"), { st with nl := st.nl + 1 })
+
+/-- Allocate a fresh stack-allocation buffer name `_sa_{n}`. -/
+def freshStackBuf : EmitM String :=
+  modifyGet fun st => (s!"_sa_{st.nsa}", { st with nsa := st.nsa + 1 })
 
 /-- Allocate labels and hoisted block parameters for a block group signature `sig`. -/
 def allocLabels : (sig : List (List Ty)) → EmitM (Tup SL sig) :=
@@ -1418,6 +1429,37 @@ mutual
       let s ← ppAssignCallTable tbl as bs outs (ppArg idx) (ppArgsList args) symMap
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
+    | .stackalloc size align (ts := ts) body k => do
+      if !checkStackAllocOk size align then
+        pure "  TQBE_C_UB(\"invalid stackalloc\");\n"
+      else
+        let outs ← freshTup ts
+        let (exitId, exitLbl) ← freshLabel
+        let done : SL ts := (exitId, exitLbl, outs)
+        let pVar ← freshVar i64
+        let buf ← freshStackBuf
+        let sz := max 1 size
+        let savedBlocks := (← get).blocks
+        let savedJumps := (← get).curJumps
+        modify fun st => { st with blocks := #[], curJumps := #[] }
+        let bodyEntry ← ppE symMap (body pVar done)
+        let stBody ← get
+        let liveBodyBlocks :=
+          PrintUtil.liveSortedBlocks Block.id Block.outJumps stBody.blocks stBody.curJumps
+        set { stBody with blocks := savedBlocks, curJumps := savedJumps }
+        let bodyBlocksStr := String.join <| liveBodyBlocks.map fun blk =>
+          s!"{blk.label}:\n{blk.body}"
+        let header :=
+          s!"  \{\n    TQBE_ALIGNED({align}) uint8_t {buf}[{sz}] = \{0};\n" ++
+          s!"    {pVar} = (uint64_t)(uintptr_t){buf};\n"
+        let blockStr := header ++ bodyEntry ++ bodyBlocksStr ++ "  }\n"
+        let exitUsed := stBody.curJumps.contains exitId ||
+          liveBodyBlocks.any fun b => b.outJumps.contains exitId
+        if exitUsed then
+          let rest ← ppE symMap (k outs)
+          pure (blockStr ++ s!"  {exitLbl}: ;\n" ++ rest)
+        else
+          pure blockStr
     | .jnz c t e => do
       let st ← ppE symMap t
       let se ← ppE symMap e

@@ -116,6 +116,10 @@ private theorem shiftTFlat_unshiftTFlat (d : Nat) {rs : List Ty} :
     dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftTBlocks_unshiftTBlocks d bs h.1, shiftTFlat_unshiftTFlat d k h.2]
+  | .stackalloc _ _ ts b k, h => by
+    simp only [hasVarTFlat, Bool.or_eq_false_iff] at h
+    dsimp only [unshiftTFlat]; unfold shiftTFlat
+    rw [shiftTFlat_unshiftTFlat (d + 1) b h.1, shiftTFlat_unshiftTFlat (d + ts.length) k h.2]
 
 private theorem shiftTBlocks_unshiftTBlocks (d : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) → hasVarTBlocks d bs = false →
@@ -194,6 +198,8 @@ private theorem callsOk_unshiftTFlat {allowed : List SigEntry} {exits : List Sym
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, h => h
   | .group bs k, h => ⟨callsOkB_unshiftTBlocks d bs h.1, callsOk_unshiftTFlat d k h.2⟩
+  | .stackalloc _ _ ts b k, h =>
+    ⟨callsOk_unshiftTFlat (d + 1) b h.1, callsOk_unshiftTFlat (d + ts.length) k h.2⟩
 where
   callsOkB_unshiftTBlocks (d : Nat) : {sig : List (List Ty)} → (bs : TBlocks rs sig) →
       PassFlatKit.callsOkBs allowed exits bs →
@@ -313,6 +319,13 @@ private theorem wfCheck_swapVarTFlat {rs : List Ty} (GPre : List Ty) (t₁ t₂ 
     dsimp only [swapVarTFlat]; rw [wfCheck_group_eq, wfCheck_group_eq,
       wfCheck_swapVarTBlocks GPre t₁ t₂ GPost (pushTypes sig D) bs,
       wfCheck_swapVarTFlat GPre t₁ t₂ GPost (pushTypes sig D) k]
+  | .stackalloc _ _ ts b k => by
+    dsimp only [swapVarTFlat]; rw [wfCheck_stackalloc_eq, wfCheck_stackalloc_eq]
+    have ihb := wfCheck_swapVarTFlat (i64 :: GPre) t₁ t₂ GPost [ts] b
+    simp only [List.length_cons, List.cons_append] at ihb
+    have ihk := wfCheck_swapVarTFlat (pushTypes ts GPre) t₁ t₂ GPost D k
+    rw [pushTypes_length, ← pushTypes_append, ← pushTypes_append] at ihk
+    rw [ihb, ihk]
 
 private theorem wfCheck_swapVarTBlocks {rs : List Ty} (GPre : List Ty) (t₁ t₂ : Ty)
     (GPost : List Ty) (D : List (List Ty)) :
@@ -408,6 +421,15 @@ private theorem denote_swapVarTFlat (V : Ty → Type) (L : List Ty → Type) {rs
     congr 1
     · funext Js; exact denoteB_swapVarTBlocks V L v₁ v₂ bs vsPre vsPost (pushTup Js ls)
     · funext Js; exact denote_swapVarTFlat V L v₁ v₂ k vsPre vsPost (pushTup Js ls)
+  | .stackalloc _ _ ts b k, vsPre, vsPost, ls => by
+    dsimp only [swapVarTFlat]; rw [denote_stackalloc_eq, denote_stackalloc_eq]
+    congr 1
+    · funext p d
+      have ihb := denote_swapVarTFlat V L v₁ v₂ b (⟨i64, p⟩ :: vsPre) vsPost [⟨ts, d⟩]
+      rw [List.length_cons] at ihb; exact ihb
+    · funext xs
+      have ihk := denote_swapVarTFlat V L v₁ v₂ k (pushTup xs vsPre) vsPost ls
+      rw [pushTup_length, ← pushTup_append, ← pushTup_append] at ihk; exact ihk
 
 private theorem denoteB_swapVarTBlocks (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     {t₁ t₂ : Ty} (v₁ : V t₁) (v₂ : V t₂) :
@@ -440,6 +462,8 @@ private theorem callsOk_swapVarTFlat {allowed : List SigEntry} {exits : List Sym
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, h => h
   | .group bs k, h => ⟨callsOkB_swapVarTBlocks d bs h.1, callsOk_swapVarTFlat d k h.2⟩
+  | .stackalloc _ _ ts b k, h =>
+    ⟨callsOk_swapVarTFlat (d + 1) b h.1, callsOk_swapVarTFlat (d + ts.length) k h.2⟩
 where
   callsOkB_swapVarTBlocks (d : Nat) : {sig : List (List Ty)} → (bs : TBlocks rs sig) →
       PassFlatKit.callsOkBs allowed exits bs →
@@ -1325,6 +1349,11 @@ private theorem scWalkTFlat_wfCheck (addSubOnly : Bool) (dupB : Nat) {rs : List 
     dsimp only [scWalkTFlat]
     rw [wfCheck_group_eq, scWalkTBlocks_wfCheck addSubOnly dupB bs h.1,
       scWalkTFlat_wfCheck addSubOnly dupB k h.2]; rfl
+  | .stackalloc _ _ _ b k, G, D, h => by
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at h
+    dsimp only [scWalkTFlat]
+    rw [wfCheck_stackalloc_eq, scWalkTFlat_wfCheck addSubOnly dupB b h.1,
+      scWalkTFlat_wfCheck addSubOnly dupB k h.2]; rfl
 
 private theorem scWalkTBlocks_wfCheck (addSubOnly : Bool) (dupB : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) → {G : List Ty} → {D : List (List Ty)} →
@@ -1361,6 +1390,8 @@ private theorem scWalkTFlat_callsOk {allowed : List SigEntry} {exits : List Sym}
   | .exit _ _, h => h
   | .group bs k, h =>
     ⟨scWalkTBlocks_callsOk addSubOnly dupB bs h.1, scWalkTFlat_callsOk addSubOnly dupB k h.2⟩
+  | .stackalloc _ _ _ b k, h =>
+    ⟨scWalkTFlat_callsOk addSubOnly dupB b h.1, scWalkTFlat_callsOk addSubOnly dupB k h.2⟩
 
 private theorem scWalkTBlocks_callsOk {allowed : List SigEntry} {exits : List Sym}
     (addSubOnly : Bool) (dupB : Nat) {rs : List Ty} :
@@ -1373,41 +1404,52 @@ private theorem scWalkTBlocks_callsOk {allowed : List SigEntry} {exits : List Sy
 end
 
 mutual
-private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty}
     (addSubOnly : Bool) (dupB : Nat) :
     (tf : TFlat rs) → (vs : List ((u : Ty) × Val u)) → (ls : List ((ts : List Ty) × Cont ts)) →
-    (m : Mem 64) →
+    (m : Mem 64) → ∀ {Q : Post rs} {X : XPost},
     wp Γ_env Q X (denote Val Cont tf vs ls) m →
     wp Γ_env Q X (denote Val Cont (scWalkTFlat addSubOnly dupB tf) vs ls) m
-  | .let_ (ts := []) op k, vs, ls, m, h => by
+  | .let_ (ts := []) op k, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]; rw [denote_let_eq] at h ⊢
     cases hargs : denoteArgs vs op.args with
     | none => rw [hargs] at h; exact h
     | some args' =>
       rw [hargs] at h; dsimp only [wp] at h ⊢
       exact Op.wp_mono (fun r hr => scWalkTFlat_wp addSubOnly dupB k (pushTup r vs) ls m hr) h
-  | .let_ (ts := [_]) op k, vs, ls, m, h => by
+  | .let_ (ts := [_]) op k, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]
-    have hlet :
-        wp Γ_env Q X (denote Val Cont (.let_ op (scWalkTFlat addSubOnly dupB k)) vs ls) m := by
+    cases hs : sinkLet? addSubOnly 8 dupB false op (scWalkTFlat addSubOnly dupB k) with
+    | none =>
+      dsimp only [Option.getD]
       rw [denote_let_eq] at h ⊢
       cases hargs : denoteArgs vs op.args with
       | none => rw [hargs] at h; exact h
       | some args' =>
         rw [hargs] at h; dsimp only [wp] at h ⊢
         exact Op.wp_mono (fun r hr => scWalkTFlat_wp addSubOnly dupB k (pushTup r vs) ls m hr) h
-    cases hs : sinkLet? addSubOnly 8 dupB false op (scWalkTFlat addSubOnly dupB k) with
-    | none => exact hlet
-    | some r => exact sinkLet?_wp addSubOnly 8 dupB false op _ r vs ls m hs hlet
-  | .let_ (ts := _ :: _ :: _) op k, vs, ls, m, h => by
+    | some r =>
+      dsimp only [Option.getD]
+      refine sinkLet?_wp addSubOnly 8 dupB false op _ r vs ls m hs ?_
+      rw [denote_let_eq] at h ⊢
+      cases hargs : denoteArgs vs op.args with
+      | none => rw [hargs] at h; exact h
+      | some args' =>
+        rw [hargs] at h; dsimp only [wp] at h ⊢
+        exact Op.wp_mono (fun r hr => scWalkTFlat_wp addSubOnly dupB k (pushTup r vs) ls m hr) h
+  | .let_ (ts := _ :: _ :: _) op k, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]; rw [denote_let_eq] at h ⊢
     cases hargs : denoteArgs vs op.args with
     | none => rw [hargs] at h; exact h
     | some args' =>
       rw [hargs] at h; dsimp only [wp] at h ⊢
       exact Op.wp_mono (fun r hr => scWalkTFlat_wp addSubOnly dupB k (pushTup r vs) ls m hr) h
-  | .roAddr _ _, _, _, _, h => False.elim h
-  | .load t a k, vs, ls, m, h => by
+  | .roAddr _ _, _, _, _ => fun h => False.elim h
+  | .load t a k, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]; rw [denote_load_eq] at h ⊢
     cases ha : denoteArg vs a with
     | none => rw [ha] at h; exact h
@@ -1415,7 +1457,8 @@ private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : 
       rw [ha] at h; dsimp only [wp] at h ⊢
       rcases h with ⟨v, hv, hk⟩
       exact ⟨v, hv, scWalkTFlat_wp addSubOnly dupB k (⟨t, v⟩ :: vs) ls m hk⟩
-  | .store v a k, vs, ls, m, h => by
+  | .store v a k, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]; rw [denote_store_eq] at h ⊢
     cases hv : denoteArg vs v with
     | none => rw [hv] at h; exact h
@@ -1425,7 +1468,8 @@ private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : 
       | some a' =>
         rw [hv, ha] at h; dsimp only [wp] at h ⊢
         exact ⟨h.1, scWalkTFlat_wp addSubOnly dupB k vs ls _ h.2⟩
-  | .call f bs args k, vs, ls, m, h => by
+  | .call f bs args k, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]; rw [denote_call_eq] at h ⊢
     cases ha : denoteArgs vs args with
     | none => rw [ha] at h; exact h
@@ -1434,7 +1478,8 @@ private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : 
       rcases h with ⟨P, E, hcall, hk, hx⟩
       exact ⟨P, E, hcall,
         fun r m' hp => scWalkTFlat_wp addSubOnly dupB k (pushTup r vs) ls m' (hk r m' hp), hx⟩
-  | .callTable tbl bs idx args k, vs, ls, m, h => by
+  | .callTable tbl bs idx args k, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]; rw [denote_callTable_eq] at h ⊢
     cases hi : denoteArg vs idx with
     | none => rw [hi] at h; exact h
@@ -1446,7 +1491,8 @@ private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : 
         rcases h with ⟨f, hf, P, E, hcall, hk, hx⟩
         exact ⟨f, hf, P, E, hcall,
           fun r m' hp => scWalkTFlat_wp addSubOnly dupB k (pushTup r vs) ls m' (hk r m' hp), hx⟩
-  | .jnz c t e, vs, ls, m, h => by
+  | .jnz c t e, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]; rw [denote_jnz_eq] at h ⊢
     cases hc : denoteArg vs c with
     | none => rw [hc] at h; exact h
@@ -1454,25 +1500,34 @@ private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : 
       rw [hc] at h; dsimp only [wp] at h ⊢
       exact ⟨fun ht => scWalkTFlat_wp addSubOnly dupB t vs ls m (h.1 ht),
         fun hf => scWalkTFlat_wp addSubOnly dupB e vs ls m (h.2 hf)⟩
-  | .jump _ _, _, _, _, h => h
-  | .ret _, _, _, _, h => h
-  | .exit _ _, _, _, _, h => h
-  | .hlt, _, _, _, h => h
-  | .group bs k, vs, ls, m, h => by
+  | .jump _ _, _, _, _ => fun h => h
+  | .ret _, _, _, _ => fun h => h
+  | .exit _ _, _, _, _ => fun h => h
+  | .hlt, _, _, _ => fun h => h
+  | .group bs k, vs, ls, m => by
+    intro h
     dsimp only [scWalkTFlat]; rw [denote_group_eq] at h ⊢; dsimp only [wp] at h ⊢
     intro Js hCl'
     have hCl := scWalkTBlocks_closed addSubOnly dupB bs vs (pushTup Js ls) Js hCl'
     exact scWalkTFlat_wp addSubOnly dupB k vs (pushTup Js ls) m (h Js hCl)
+  | .stackalloc _ _ ts b k, vs, ls, m => by
+    intro h
+    dsimp only [scWalkTFlat]; rw [denote_stackalloc_eq] at h ⊢; dsimp only [wp] at h ⊢
+    refine ⟨h.1, fun p bs hal hlen m_all hsep done hdone => ?_⟩
+    exact scWalkTFlat_wp addSubOnly dupB b (⟨i64, p⟩ :: vs) [⟨ts, done⟩] m_all
+      (h.2 p bs hal hlen m_all hsep done fun res m_out ⟨m', hsep', hwp'⟩ =>
+        hdone res m_out ⟨m', hsep', scWalkTFlat_wp addSubOnly dupB k (pushTup res vs) ls m' hwp'⟩)
 
-private theorem scWalkTBlocks_closed {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem scWalkTBlocks_closed {Γ_env : Env} {rs : List Ty}
     (addSubOnly : Bool) (dupB : Nat) :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) →
     (vs : List ((u : Ty) × Val u)) → (ls : List ((ts : List Ty) × Cont ts)) →
-    (Js : Tup Cont sig) →
+    (Js : Tup Cont sig) → ∀ {Q : Post rs} {X : XPost},
     Closed Γ_env Q X (denoteB Val Cont (scWalkTBlocks addSubOnly dupB bs) vs ls) Js →
     Closed Γ_env Q X (denoteB Val Cont bs vs ls) Js
-  | _, .nil, _, _, (), _ => trivial
-  | _, .cons b bs, vs, ls, (j, Js), h => by
+  | _, .nil, _, _, () => fun _ => trivial
+  | _, .cons b bs, vs, ls, (j, Js) => by
+    intro h
     dsimp only [scWalkTBlocks, denoteB, Closed] at h ⊢
     exact ⟨fun xs m hb => h.1 xs m (scWalkTFlat_wp addSubOnly dupB b (pushTup xs vs) ls m hb),
       scWalkTBlocks_closed addSubOnly dupB bs vs ls Js h.2⟩

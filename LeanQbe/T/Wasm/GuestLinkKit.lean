@@ -98,6 +98,8 @@ public theorem expr_callsOk_mono {allowed₁ allowed₂ : List SigEntry} {exits 
   | .call _ _ k, h => ⟨hsub _ h.1, expr_callsOk_mono hsub (k (Tup.units _)) h.2⟩
   | .callTable _ _ _ k, h =>
       ⟨fun f hf => hsub _ (h.1 f hf), expr_callsOk_mono hsub (k (Tup.units _)) h.2⟩
+  | .stackalloc _ _ body k, h =>
+      ⟨expr_callsOk_mono hsub (body () ()) h.1, expr_callsOk_mono hsub (k (Tup.units _)) h.2⟩
   | .jnz _ t e, h => ⟨expr_callsOk_mono hsub t h.1, expr_callsOk_mono hsub e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, h => h

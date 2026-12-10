@@ -285,6 +285,8 @@ mutual
       t.hasSig f as bs && Expr.checkCallsTrie t exits (k (Tup.units bs))
   | .callTable tbl (as := as) (bs := bs) _ _ k =>
       tbl.targets.all (fun f => t.hasSig f as bs) && Expr.checkCallsTrie t exits (k (Tup.units bs))
+  | .stackalloc _ _ (ts := ts) body k =>
+      Expr.checkCallsTrie t exits (body () ()) && Expr.checkCallsTrie t exits (k (Tup.units ts))
   | .jnz _ t' e' => Expr.checkCallsTrie t exits t' && Expr.checkCallsTrie t exits e'
   | .jump _ _ | .ret _ | .hlt => true
   | .exit f _ => exits.any (fun e => f == e)
@@ -516,6 +518,10 @@ private theorem Expr.callsOk_of_checkCallsTrie {t : SigTrie} {sigs : List SigEnt
     simp only [Expr.checkCallsTrie, Bool.and_eq_true, List.all_eq_true] at h
     exact ⟨fun f hf => SigTrie.hasSig_mem hm (h.1 f hf),
       Expr.callsOk_of_checkCallsTrie hm (k (Tup.units bs)) h.2⟩
+  | .stackalloc _ _ (ts := ts) body k, h => by
+    simp only [Expr.checkCallsTrie, Bool.and_eq_true] at h
+    exact ⟨Expr.callsOk_of_checkCallsTrie hm (body () ()) h.1,
+      Expr.callsOk_of_checkCallsTrie hm (k (Tup.units ts)) h.2⟩
   | .jnz _ t' e', h => by
     simp only [Expr.checkCallsTrie, Bool.and_eq_true] at h
     exact ⟨Expr.callsOk_of_checkCallsTrie hm t' h.1,

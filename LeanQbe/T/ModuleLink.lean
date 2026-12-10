@@ -44,6 +44,8 @@ private theorem expr_callsOk_mono {s₁ s₂ : List SigEntry} {ex : List Sym}
   | .call _ _ k, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .callTable _ _ _ k, hc =>
       ⟨fun f hf => hsub _ (hc.1 f hf), expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
+  | .stackalloc _ _ body k, hc =>
+      ⟨expr_callsOk_mono hsub (body () ()) hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .jnz _ t e, hc => ⟨expr_callsOk_mono hsub t hc.1, expr_callsOk_mono hsub e hc.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, hc => hc
@@ -282,6 +284,8 @@ private theorem expr_roOk_mono {r₁ r₂ : List Sym} (hsub : ∀ s ∈ r₁, s 
   | .store _ _ k, h => expr_roOk_mono hsub k h
   | .call _ _ k, h => expr_roOk_mono hsub (k (Tup.units _)) h
   | .callTable _ _ _ k, h => expr_roOk_mono hsub (k (Tup.units _)) h
+  | .stackalloc _ _ body k, h =>
+    ⟨expr_roOk_mono hsub (body () ()) h.1, expr_roOk_mono hsub (k (Tup.units _)) h.2⟩
   | .jnz _ t e, h => ⟨expr_roOk_mono hsub t h.1, expr_roOk_mono hsub e h.2⟩
   | .jump _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ => trivial
   | .group bodies k, h =>

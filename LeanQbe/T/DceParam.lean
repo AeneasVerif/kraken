@@ -75,6 +75,15 @@ def wrapLabels {L : List Ty → Type} :
   | [], _, _ => ()
   | _ :: sig, (m, ms), (j, js) => (.mk m j, wrapLabels sig ms js)
 
+/-- The all-keep mask `maskOf ts []` preserves `ts`. -/
+theorem narrow_maskOf_nil : (ts : List Ty) → narrow ts (maskOf ts []) = ts
+  | [] => rfl
+  | _ :: ts => congrArg (_ :: ·) (narrow_maskOf_nil ts)
+
+/-- Wrap a non-narrowed label `d : L ts` into `NLabel L ts` using the all-keep mask. -/
+def NLabel.keepAll {L : List Ty → Type} {ts : List Ty} (d : L ts) : NLabel L ts :=
+  .mk (maskOf ts []) ((narrow_maskOf_nil ts).symm ▸ d)
+
 /-- Pre-scan label representation: guessed keep-mask for the block's parameters. -/
 abbrev KLM : List Ty → Type := Mask
 
@@ -187,6 +196,11 @@ def liveVarsP (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree) (b : Nat) :
     let (s, kt, ok) :=
       liveVarsP dropLets dropLoads g.sub1 (b + bs.length) (k (Tup.levels bs b))
     (addArgKey idx (addArgKeys args s), .node1 kt, ok)
+  | .stackalloc _ _ (ts := ts) body k =>
+    let (sb, ktb, okb) := liveVarsP dropLets dropLoads g.subT (b + 1) (body b (maskOf ts []))
+    let (sk, ktk, okk) :=
+      liveVarsP dropLets dropLoads g.subE (b + ts.length) (k (Tup.levels ts b))
+    (trieUnion sb sk, .node2 ktb ktk, okb && okk)
   | .jnz c t e =>
     let (st, ktt, okt) := liveVarsP dropLets dropLoads g.subT b t
     let (se, kte, oke) := liveVarsP dropLets dropLoads g.subE b e
@@ -247,6 +261,13 @@ def dceSweepP {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     | .node1 kt' =>
       .callTable tbl (argSweep idx) (argsSweep args)
         (fun xs => dceSweepP kt' (k (someTup bs xs)))
+    | _ => .hlt
+  | .stackalloc size align (ts := ts) body k =>
+    match kt with
+    | .node2 ktb ktk =>
+      .stackalloc size align
+        (fun p d => dceSweepP ktb (body (some p) (NLabel.keepAll d)))
+        (fun xs => dceSweepP ktk (k (someTup ts xs)))
     | _ => .hlt
   | .jnz c t e =>
     match kt with

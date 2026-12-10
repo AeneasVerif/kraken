@@ -213,6 +213,7 @@ private theorem emit_wf (sigs : List SigEntry) (fnTable : List FnEntry)
     exact emitRet_wf fns caller h65 ctx.depth hrc vs (hlenG ▸ argsInScope_of_checkArgs hwfc) hreq
   | _, _, _, _, .callTable _ _ _ _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .roAddr _ _, _, _, _, _, _, _, _, _
+  | _, _, _, _, .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .exit _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .hlt, _, _, _, _, _, _, _, _ => allWf_singleton rfl
   | base, ctx, Γ, Δ, .group (sig := sig) bodies k,
@@ -354,6 +355,7 @@ private theorem rb64_emit_last_isTerminator (base : Nat) (ctx : Ctx) :
     dsimp only [QbeToRB64.emit]; rw [list_getLast?_append_right _ _ hk.1]; exact hk.2
   | _, .callTable _ _ _ _ _ => ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
   | _, .roAddr _ _ => ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
+  | _, .stackalloc _ _ _ _ _ => ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
   | _, .jnz (.imm true) t _ => rb64_emit_last_isTerminator base ctx t
   | _, .jnz (.imm false) _ e => rb64_emit_last_isTerminator base ctx e
   | _, .jnz (.var _) t e => by
@@ -571,6 +573,7 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
   | _, .roAddr _ _, h => by dsimp only [checkTFlatErr] at h; cases h
+  | _, .stackalloc _ _ _ _ _, h => by dsimp only [checkTFlatErr] at h; cases h
   | _, .store _ _ k, h => by
     dsimp only [checkTFlatErr] at h; dsimp only [tflatFiSupported]
     split at h
@@ -990,5 +993,11 @@ theorem compileModule_namesNodup {M : Module} {R : RB64.Prog}
   rcases hm with ⟨_, hnodup, hnamesArr, _⟩
   have hEq : R.fnNames.toList = M.fns.map Fn.name := by rw [hnamesArr]
   rwa [← hEq]
+
+/-- Every function in a successfully compiled RB64 module satisfies `tflatFiSupported`. -/
+theorem compileModule_fiSupported {M : Module} {R : RB64.Prog}
+    (hc : QbeToRB64.compileModule M = .ok R) {fn : Fn} (hfn : fn ∈ M.fns) :
+    tflatFiSupported (M.fns.map Fn.sig) (reifyFunc fn.body) = true :=
+  (compileModule_meta_aux hc).2.2.2.1 fn hfn |>.2.2.2.2.2.1
 
 end LeanQbe.T.FastInterp.RB64
