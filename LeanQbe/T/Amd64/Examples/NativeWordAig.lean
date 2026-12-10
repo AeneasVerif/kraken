@@ -37,10 +37,10 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Quartz.Backend.WordAigNative
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-set_option maxHeartbeats 16000000 in
+set_option maxHeartbeats 800000 in
 qbe_realize wordAigAllUnit
   exports ["check_word_aig", "check_mod_word_miter"]
-  (name := wordAig) (chunkSize := 4) (imageShards := 6)
+  (name := wordAig) (chunkSize := 2) (imageShards := 16)
 
 /-- Alias for `wordAigReal` matching the `*RealX64` naming convention. -/
 public noncomputable abbrev wordAigRealX64 :
