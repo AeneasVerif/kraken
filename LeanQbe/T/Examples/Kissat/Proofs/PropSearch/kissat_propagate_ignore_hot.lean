@@ -631,7 +631,7 @@ private theorem wp_drop_pf1 {ar : BitVec 64} {cr : BitVec 32} {k : Expr Val Cont
     (h : wp Γ Q X (cLet (OpCode.zext 32 64) (Arg.var cr, ()) fun p =>
       cLet (OpCode.mul i64) (Arg.var p.1, Arg.imm 4, ()) fun o =>
       cLet (OpCode.add i64) (Arg.var ar, Arg.var o.1, ()) fun a =>
-      cLet (OpCode.prefetch .t1) (Arg.var a.1, ()) fun _ => k) m) : wp Γ Q X k m := h.2
+      cLet (OpCode.prefetch .t1) (Arg.var a.1, ()) fun _ => k) m) : wp Γ Q X k m := h
 private theorem wp_let {bs : List Ty} {op : Op Val bs} {kS kR : Tup Val bs → Expr Val Cont [i64]}
     (h : wp Γ Q X (Expr.let_ op kS) m) (hk : ∀ r, wp Γ Q X (kS r) m → wp Γ Q X (kR r) m) :
     wp Γ Q X (Expr.let_ op kR) m := Op.wp_mono (fun r hr => hk r hr) h
@@ -644,8 +644,8 @@ private theorem wp_st32 {b idx : Arg Val i64} {v : Arg Val i32} {kS kR : Expr Va
     (hk : wp Γ Q X kS (storeMem m i32 (b.val + idx.val * 4#64) v.val) →
       wp Γ Q X kR (storeMem m i32 (b.val + idx.val * 4#64) v.val)) :
     wp Γ Q X (nSt32 b idx v kR) m := by
-  dsimp only [nSt32, wp, cLet, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64, Ty.hasFloat] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢; exact ⟨h.1, hk h.2⟩
+  dsimp only [nSt32, wp, cLet, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64] at h ⊢
+  exact ⟨h.1, hk h.2⟩
 private theorem wp_jnz {c : Arg Val Ty.bool} {tS tR fS fR : Expr Val Cont [i64]}
     (h : wp Γ Q X (Expr.jnz c tS fS) m) (ht : c.val = true → wp Γ Q X tS m → wp Γ Q X tR m)
     (hf : c.val = false → wp Γ Q X fS m → wp Γ Q X fR m) :
@@ -683,16 +683,13 @@ private theorem wp_ld32 {b idx : BitVec 64} {kS kR : Val i32 → Expr Val Cont [
     (h : wp Γ Q X (nLd32 (Arg.var b) (Arg.var idx) kS) m)
     (hk : ∀ v, loadVal m i32 (b + idx * 4#64) = some v → wp Γ Q X (kS v) m → wp Γ Q X (kR v) m) :
     wp Γ Q X (nLd32 (Arg.var b) (Arg.var idx) kR) m := by
-  dsimp only [nLd32, wp, cLet, cLd, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64, Ty.hasFloat] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  dsimp only [nLd32, wp, cLet, cLd, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64] at h ⊢
   obtain ⟨v, hlv, hkS⟩ := h; exact ⟨v, hlv, hk v hlv hkS⟩
 private theorem wp_ld64_hdr {hp : BitVec 64} {off : Nat} {kS kR : Val i64 → Expr Val Cont [i64]}
     (h : wp Γ Q X (outerLd i64 hp off kS) m)
     (hk : ∀ v, loadVal m i64 (hp + BitVec.ofNat 64 off) = some v →
       wp Γ Q X (kS v) m → wp Γ Q X (kR v) m) : wp Γ Q X (outerLd i64 hp off kR) m := by
-  dsimp only [outerLd, wp, cLet, cLd, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64,
-    Ty.hasFloat] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  dsimp only [outerLd, wp, cLet, cLd, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64] at h ⊢
   obtain ⟨v, hlv, hkS⟩ := h; exact ⟨v, hlv, hk v hlv hkS⟩
 private theorem wp_nSgn0 {op : CmpOp} {hcmp : Ty.bool = i32.mask} {v : BitVec 8}
     {kS : Tup Val [Ty.bool] → Expr Val Cont [i64]} {kR : Bool → Expr Val Cont [i64]}
@@ -709,8 +706,8 @@ private theorem wp_clits_ld32 {ar : BitVec 64} {cref : BitVec 32} {r : BitVec 64
     (hk : ∀ v, loadVal m i32 (ar + (cref.setWidth 64 + 3#64 + r) * 4#64) = some v →
       wp Γ Q X (kS v) m → wp Γ Q X (kR v) m) :
     wp Γ Q X (nLd32 (Arg.var (ar + (cref.setWidth 64 + 3#64) * 4#64)) (Arg.var r) kR) m := by
-  dsimp only [nLd32, wp, cLet, cLd, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64, Ty.hasFloat] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢; obtain ⟨v, hlv, hkS⟩ := h
+  dsimp only [nLd32, wp, cLet, cLd, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64] at h ⊢
+  obtain ⟨v, hlv, hkS⟩ := h
   change loadVal m i32 (ar + (cref.setWidth 64 + 3#64 + r) * 4#64) = some v at hlv
   refine ⟨v, ?_, hk v hlv hkS⟩
   change loadVal m i32 (ar + (cref.setWidth 64 + 3#64) * 4#64 + r * 4#64) = some v
@@ -731,8 +728,7 @@ private theorem wp_clits_st32 {ar : BitVec 64} {cref v : BitVec 32} {r : BitVec 
       wp Γ Q X kR (storeMem m i32 (ar + (cref.setWidth 64 + 3#64 + r) * 4#64) v)) :
     wp Γ Q X (nSt32 (Arg.var (ar + (cref.setWidth 64 + 3#64) * 4#64)) (Arg.var r) (Arg.var v) kR)
       m := by
-  dsimp only [nSt32, wp, cLet, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64, Ty.hasFloat] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  dsimp only [nSt32, wp, cLet, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64] at h ⊢
   change storeOk m i32 (ar + (cref.setWidth 64 + 3#64 + r) * 4#64) ∧ _ at h
   change storeOk m i32 (ar + (cref.setWidth 64 + 3#64) * 4#64 + r * 4#64) ∧
     wp Γ Q X kR (storeMem m i32 (ar + (cref.setWidth 64 + 3#64) * 4#64 + r * 4#64) v)
@@ -758,9 +754,9 @@ private theorem wp_unitAssignPrefetch {wvecPtr wstkPtr : BitVec 64} {lit : BitVe
       loadVal m i32 (wvecPtr + ((lit ^^^ 1#32).setWidth 64 <<< 1) * 4#64) = some v)
     (hk : wp Γ Q X k m) : wp Γ Q X (unitAssignPrefetchExpr wvecPtr wstkPtr lit k) m := by
   dsimp only [unitAssignPrefetchExpr, nLd32, wp, cLet, cLd, Op.wp, OpCode.wp, vals, Arg.val,
-    lift1, lift2, i64, Ty.hasFloat]
+    lift1, lift2, i64]
   obtain ⟨v, hv⟩ := hld; have h1 : (((1#32).signExtend 64).toNat % 64) = 1 := by decide
-  refine ⟨by decide, by decide, v, ?_, by decide, hk⟩
+  refine ⟨v, ?_, hk⟩
   change loadVal m i32 (wvecPtr + ((lit ^^^ 1#32).setWidth 64 <<<
     (((1#32).signExtend 64).toNat % 64)) * 4#64) = some v; rw [h1]; exact hv
 private theorem wp_shl1_u32 {x : BitVec 32} {kS kR : Tup Val [i64] → Expr Val Cont [i64]}
@@ -772,9 +768,8 @@ private theorem wp_shl1_u32 {x : BitVec 32} {kS kR : Tup Val [i64] → Expr Val 
     wp Γ Q X (cLet (OpCode.zext 32 64) (Arg.var x, ()) fun x64 =>
       cLet (OpCode.sext 32 64) (Arg.imm 1, ()) fun sh1 =>
       cLet (OpCode.shl i64) (Arg.var x64.1, Arg.var sh1.1, ()) kR) m := by
-  dsimp only [wp, cLet, Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2, i64, Ty.hasFloat] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
-  exact ⟨h.1, h.2.1, hk _ (bv64_shl1_u32_toNat x) h.2.2⟩
+  dsimp only [wp, cLet, Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2, i64] at h ⊢
+  exact hk _ (bv64_shl1_u32_toNat x) h
 private theorem wp_assignCore {dynProb isBin : Bool} {ctx : PropStaticCtx}
     {lit other rsn lv : BitVec 32} {tend unass unfl : BitVec 64}
     {kS kR : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
@@ -797,8 +792,8 @@ private theorem wp_innerStorePairCont {wstkPtr : BitVec 64} {w0 cref : BitVec 32
     (hj : ∀ b m', jS b m' → jR b m') :
     wp Γ Q X (innerStorePairContExpr wstkPtr w0 cref st tk p2 jR) m := by
   dsimp only [innerStorePairContExpr, wp, cLet, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-    i64, Ty.hasFloat] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢; exact ⟨h.1, h.2.1, hj _ _ h.2.2⟩
+    i64] at h ⊢
+  exact ⟨h.1, h.2.1, hj _ _ h.2.2⟩
 private theorem wp_innerScanSub {rInit : Arg Val i64} {limit : BitVec 64} {defLit : Arg Val i32}
     {defOk : Arg Val Ty.bool} {ctx : PropStaticCtx} {cref : BitVec 32}
     {kS kR : Arg Val i64 → Arg Val i32 → Arg Val Ty.bool → Expr Val Cont [i64]}
@@ -856,7 +851,7 @@ private theorem wp_add64 {a b : Arg Val i64} {kS kR : Tup Val [i64] → Expr Val
 private theorem wp_zext32 {a : Arg Val i32} {kS kR : Tup Val [i64] → Expr Val Cont [i64]}
     (h : wp Γ Q X (cLet (OpCode.zext 32 64) (a, ()) kS) m)
     (hk : wp Γ Q X (kS (a.val.setWidth 64, ())) m → wp Γ Q X (kR (a.val.setWidth 64, ())) m) :
-    wp Γ Q X (cLet (OpCode.zext 32 64) (a, ()) kR) m := ⟨h.1, hk h.2⟩
+    wp Γ Q X (cLet (OpCode.zext 32 64) (a, ()) kR) m := hk h
 private theorem wp_ult64 {a b : Arg Val i64} {kS kR : Tup Val [Ty.bool] → Expr Val Cont [i64]}
     (h : wp Γ Q X (cLet (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide)) (a, b, ()) kS) m)
     (hk : wp Γ Q X (kS (a.val.ult b.val, ())) m → wp Γ Q X (kR (a.val.ult b.val, ())) m) :
@@ -1025,7 +1020,7 @@ private theorem innerLargeStepNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have : (st.p + 2#64 + 1#64).ult end_v = true := hlt
       rwa [BitVec.ult_iff_toNat_lt, hp3_n] at this
     exact ⟨_, hwstk_ld (st.p + 2#64) (by rw [hp2_n]; omega), fun Jpf2 hClPf2 =>
-      ⟨fun _ => ⟨_, hwstk_ld (st.p + 2#64 + 1#64) (by rw [hp3_n]; omega), by decide,
+      ⟨fun _ => ⟨_, hwstk_ld (st.p + 2#64 + 1#64) (by rw [hp3_n]; omega),
         hClPf2.1 () m (hClPf.1 () m hk)⟩, fun _ => hClPf2.1 () m (hClPf.1 () m hk)⟩⟩
   refine hlook _ (wp_let (wp_drop_pf1 hf) fun tk1 hf' => wp_zext32 hf' fun hf' =>
     wp_ld32 hf' fun hdrWord hld_hdr hf' => wp_and32 hf' fun hf' => wp_ne32 hf' fun hf' =>
@@ -1458,18 +1453,17 @@ public theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
     (fun _ hI => hI ⟨hj1.split_w.q_le_p, htm⟩) (fun _ b m1 ⟨hqp1, htm1⟩ hb1 => ?_)
   refine wp_ult64 hb1 fun hb1 => wp_jnz hb1 (fun hlt ht1 => ?_) (fun _ hf1 => ?_)
   · have hp1_lt : b.1.toNat < ed.toNat := by rwa [← BitVec.ult_iff_toNat_lt]
-    dsimp only [wp, cLet, cLd, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64,
-      Ty.hasFloat] at ht1 ⊢
-    simp only [Bool.false_eq_true, ↓reduceIte] at ht1 ⊢; obtain ⟨v, hlv, hok, hJ⟩ := ht1
+    dsimp only [wp, cLet, cLd, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64] at ht1 ⊢
+    obtain ⟨v, hlv, hok, hJ⟩ := ht1
     have hle' : (b.2.1 + 1#64).toNat ≤ (b.1 + 1#64).toNat := by
       rw [bv64_add1_toNat (by omega), bv64_add1_toNat (by omega)]; omega
     exact ⟨v, hlv, hok, hJ ⟨hle', tailMem_store_wstk htm1 (by omega)⟩⟩
   · refine wp_add64 hf1 fun hf1 => ?_
     have htm2 := tailMem_store_wvec (v := (b.2.1 - off).setWidth 32) htm1
       (by rw [bv64_add1_toNat (a := nl64) (by omega)]; omega)
-    refine ⟨hf1.1, hf1.2.1, wp_group1 (fun _ m' =>
+    refine ⟨hf1.1, wp_group1 (fun _ m' =>
         TailMem ctx.hp wstkPtr ctx.wvecPtr ctx.delPtr wcap mv del m')
-      hf1.2.2 (fun _ hI3 => wp_let hI3 fun _ hI3 => wp_jnz hI3 (fun _ ht3 =>
+      hf1.2 (fun _ hI3 => wp_let hI3 fun _ hI3 => wp_jnz hI3 (fun _ ht3 =>
         wp_ld64_hdr ht3 fun _ _ ht3 => wp_let ht3 fun _ ht3 => wp_let ht3 fun wu1 ht3 =>
         (⟨ht3.1, by
           have hfill := ht3.2; have htm3 := tailMem_store_wusable (v := wu1.1) htm2
@@ -1479,9 +1473,7 @@ public theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
             hfill (fun _ hI4 => hI4 htm3) fun _ b4 _ htm4 hb4 =>
             wp_ult64 hb4 fun hb4 => wp_jnz hb4 (fun hlt4 ht4 => ?_) (fun _ hf4 => hf4 htm4)
           have hb4_lt : b4.1.toNat < ed.toNat := by rwa [← BitVec.ult_iff_toNat_lt]
-          dsimp only [wp, cLet, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64,
-            Ty.hasFloat] at ht4 ⊢
-          simp only [Bool.false_eq_true, ↓reduceIte] at ht4 ⊢
+          dsimp only [wp, cLet, cSt, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64] at ht4 ⊢
           exact ⟨ht4.1, ht4.2 (tailMem_store_wstk (idx := b4.1) htm4 (by omega))⟩⟩))
         (fun _ hf3 => hf3 htm2))
       (fun _ _ m3 htm3 hb3 => wp_group1_init hb3 fun _ hI4 => ?_)⟩
@@ -1539,8 +1531,8 @@ public theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
       obtain ⟨no32, hno32⟩ := tailMem_ld_wvec htm6 (idx := nidx) (by omega)
       obtain ⟨ns32, hns32⟩ := tailMem_ld_wvec htm6 (idx := nidx + 1#64)
         (by rw [bv64_add1_toNat (a := nidx) (by omega)]; omega)
-      exact ⟨nrw, tailMem_ld_del htm6 (idx := j + 3#64) (by rw [hj3_n]; omega), by decide,
-        by decide, no32, hno32, by decide, ns32, hns32, by decide, hClp.1 () m6 hk⟩
+      exact ⟨nrw, tailMem_ld_del htm6 (idx := j + 3#64) (by rw [hj3_n]; omega),
+        no32, hno32, ns32, hns32, hClp.1 () m6 hk⟩
     have hr1_n : (ridx + 1#64).toNat = 2 * rw_.toNat + 1 := by
       rw [bv64_add1_toNat (a := ridx) (by omega), hridx_n]
     have hwl1_n : (wl + 1#64).toNat = wl.toNat + 1 := bv64_add1_toNat (by omega)
@@ -1575,8 +1567,8 @@ public theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
       have htm_s3 := tailMem_store_wvec (v := (ds32.setWidth 64 + 2#64).setWidth 32)
         (tailMem_store_wstk (v := cr) (tailMem_store_wstk (v := ow) htm6 (by rw [hds_n]; omega))
           (by rw [hds1_n]; omega)) (by rw [hr1_n]; omega)
-      refine ⟨h4.1, h4.2.1, h4.2.2.1, h4.2.2.2.1, ?_⟩
-      exact wp_group1 (fun _ m' => m' = _) h4.2.2.2.2
+      refine ⟨h4.1, h4.2.1, h4.2.2.1, ?_⟩
+      exact wp_group1 (fun _ m' => m' = _) h4.2.2.2
         (fun _ hI9 => wp_let hI9 fun _ hI9 => wp_jnz hI9
           (fun _ t => wp_let t fun _ t => t rfl) (fun _ f => f rfl))
         (fun _ _ _ hm9 hb9 => by rw [hm9] at hb9 ⊢; exact hb9 ⟨hwl6', htm_s3⟩)
@@ -1596,8 +1588,8 @@ public theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
           (tailMem_store_wstk (idx := wl + 1#64) (v := cr)
             (tailMem_store_wstk (idx := wl) (v := ow) htm6 (by omega)) (by rw [hwl1_n]; omega))
           (by rw [hr1_n]; omega)
-        exact ⟨h3.1, h3.2.1, h3.2.2.1, h3.2.2.2.1,
-          h3.2.2.2.2 ⟨by change (wl + 2#64).toNat ≤ _; omega, htm_s3⟩⟩
+        exact ⟨h3.1, h3.2.1, h3.2.2.1,
+          h3.2.2.2 ⟨by change (wl + 2#64).toNat ≤ _; omega, htm_s3⟩⟩
       · rw [hm10] at hb10 ⊢
         refine wp_group1_init hb10 fun _ hI11 => wp_let hI11 fun _ hI11 => wp_jnz hI11 (fun _ h1 =>
           wp_let h1 fun _ h1 => wp_jnz h1 (fun _ h2 => wp_add64 h2 fun h2 => wp_ule64 h2 fun h2 =>
@@ -1610,8 +1602,8 @@ public theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
             (tailMem_store_wvec (idx := ridx + 1#64) (v := 2#32)
               (tailMem_store_wvec (idx := ridx) (v := wl.setWidth 32) htm6 (by omega))
               (by rw [hr1_n]; omega)) (by omega)) (by rw [hwl1_n]; omega)
-        exact ⟨h3.1, h3.2.1, h3.2.2.1, h3.2.2.2.1, h3.2.2.2.2.1,
-          h3.2.2.2.2.2 ⟨by change (wl + 2#64).toNat ≤ _; omega, htm_s3⟩⟩
+        exact ⟨h3.1, h3.2.1, h3.2.2.1, h3.2.2.2.1,
+          h3.2.2.2.2 ⟨by change (wl + 2#64).toNat ≤ _; omega, htm_s3⟩⟩
 
 /-! ## 4. Overflow-Flush Loop (`postOvfFlushLoopConflNewExpr_wp` & `postOvfFlushNewExpr_wp`) -/
 

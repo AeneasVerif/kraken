@@ -350,10 +350,9 @@ private theorem sort_heap_wp {Γ : Env} {Q : Post []} {X : XPost}
       have h1 := hbd2 (mIdx - 1#64).toNat (by rw [hm1]; pruned_omega)
       rwa [List.getElem?_eq_getElem hm1_len, Option.getD_some] at h1
     rw [wp_let_sub_eq]; dsimp only
-    rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+    rw [wp_let_sext_eq]
     refine bv_load_u32 (sb_tmp hm2) h0_len ?_
-    rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-    rw [wp_let_mul_eq, wp_let_add_eq]; dsimp only
+    rw [wp_let_sext_eq, wp_let_mul_eq, wp_let_add_eq]; dsimp only
     refine bv_load_u32 (sb_tmp hm2) hm1_len ?_
     refine wp_store_array (i := 0) (by decide) (by dsimp only [lift2]; simp) h0_len (sb_tmp hm2)
       fun m3 hm3 => ?_
