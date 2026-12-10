@@ -66,6 +66,8 @@ public import LeanQbe.T.FastInterp.MemKernelBaseLemmas
 public import LeanQbe.T.FastInterp.MemKernelLemmas
 public import LeanQbe.T.FastInterp.MemKernelLin
 public import LeanQbe.T.FastInterp.MemLemmas
+public import LeanQbe.T.FastInterp.MemSoaKernel
+public import LeanQbe.T.FastInterp.MemSoaKernelLemmas
 public import LeanQbe.T.FastInterp.NatDivKernel
 public import LeanQbe.T.FastInterp.NatDivKernelLemmas
 public import LeanQbe.T.FastInterp.NatDivKernelLemmas1
