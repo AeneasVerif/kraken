@@ -109,17 +109,21 @@ structure MachineState (w : Nat) where
   regs : Regs w := {}
   pc : BitVec w := 0
 
-def step {w} (op : RISCV.Operation) (state : MachineState w) : MachineState w :=
+def interp {w} (op : RISCV.Operation) (state : MachineState w) (next : Regs w -> MachineState w) : MachineState w :=
   match op with
-  | .ADD dst src1 src2 =>
-    let result := state.regs.readReg src1 + state.regs.readReg src2
-    let updated_regs := state.regs.writeReg dst result
-    { state with
-      regs := updated_regs
-      pc := state.pc + 4
-    }
---| TODO: model the rest of the instructions...
+    | .ADD dst src1 src2 =>
+      let result := state.regs.readReg src1 + state.regs.readReg src2
+      let updated_regs := state.regs.writeReg dst result
+      next updated_regs
+  --| TODO: model the rest of the instructions...
 
+
+def step {w} (op : RISCV.Operation) (state : MachineState w) : MachineState w :=
+  interp op state (fun updatedRegs =>  {
+    state with
+    regs := updatedRegs
+    pc := state.pc + 4
+  })
 
 
 -- SMALL ADD TESTING
@@ -130,4 +134,12 @@ def step {w} (op : RISCV.Operation) (state : MachineState w) : MachineState w :=
   let initialState : MachineState 32 :=
     { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
   let afterAdd := step (.ADD .X3 .X2 .X1) initialState
+  afterAdd.regs.X3.toNat
+
+/-- info: 0 -/
+#guard_msgs in
+#eval
+  let initialState : MachineState 32 :=
+    { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
+  let afterAdd := step (.ADD .X0 .X2 .X1) initialState
   afterAdd.regs.X3.toNat
