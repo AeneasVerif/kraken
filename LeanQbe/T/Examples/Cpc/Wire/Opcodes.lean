@@ -22,6 +22,7 @@ entries inside unused slots; existing numeric codes must never be renumbered or 
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Examples.Cpc.Wire
 
@@ -184,163 +185,36 @@ inductive NodeOp where
   | reComp
   | reRange
   | reDiff
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Wire `u16` code for `NodeOp`. Append-only; never renumber existing entries. -/
-def NodeOp.toUInt16 : NodeOp → UInt16
-  -- 0x0000..0x001F: Core
-  | .symRef         => 0x0000
-  | .symApp         => 0x0001
-  | .boolTrue       => 0x0002
-  | .boolFalse      => 0x0003
-  | .intPos         => 0x0004
-  | .intNeg         => 0x0005
-  | .bvLit          => 0x0006
-  | .strLit         => 0x0007
-  | .not            => 0x0008
-  | .and            => 0x0009
-  | .or             => 0x000A
-  | .xor            => 0x000B
-  | .implies        => 0x000C
-  | .eq             => 0x000D
-  | .distinct       => 0x000E
-  | .ite            => 0x000F
-  -- 0x0020..0x003F: Int & Real
-  | .intNegOp       => 0x0020
-  | .intAbs         => 0x0021
-  | .intAdd         => 0x0022
-  | .intSub         => 0x0023
-  | .intMul         => 0x0024
-  | .intDiv         => 0x0025
-  | .intMod         => 0x0026
-  | .intDivTotal    => 0x0027
-  | .intModTotal    => 0x0028
-  | .intLe          => 0x0029
-  | .intLt          => 0x002A
-  | .intGe          => 0x002B
-  | .intGt          => 0x002C
-  | .intPow2        => 0x002D
-  | .intLog2        => 0x002E
-  | .intIsPow2      => 0x002F
-  | .toReal         => 0x0030
-  | .toInt          => 0x0031
-  | .isInt          => 0x0032
-  | .realNegOp      => 0x0033
-  | .realAbs        => 0x0034
-  | .realAdd        => 0x0035
-  | .realSub        => 0x0036
-  | .realMul        => 0x0037
-  | .realDiv        => 0x0038
-  | .realDivTotal   => 0x0039
-  | .realLe         => 0x003A
-  | .realLt         => 0x003B
-  | .realGe         => 0x003C
-  | .realGt         => 0x003D
-  | .realLit        => 0x003E
-  -- 0x0040..0x007F: BitVec
-  | .bvnot          => 0x0040
-  | .bvneg          => 0x0041
-  | .bvnego         => 0x0042
-  | .bvand          => 0x0043
-  | .bvor           => 0x0044
-  | .bvxor          => 0x0045
-  | .bvnand         => 0x0046
-  | .bvnor          => 0x0047
-  | .bvxnor         => 0x0048
-  | .bvadd          => 0x0049
-  | .bvsub          => 0x004A
-  | .bvmul          => 0x004B
-  | .bvudiv         => 0x004C
-  | .bvurem         => 0x004D
-  | .bvsdiv         => 0x004E
-  | .bvsrem         => 0x004F
-  | .bvsmod         => 0x0050
-  | .bvshl          => 0x0051
-  | .bvlshr         => 0x0052
-  | .bvashr         => 0x0053
-  | .bvcomp         => 0x0054
-  | .bvconcat       => 0x0055
-  | .bvextract      => 0x0056
-  | .bvZeroExtend   => 0x0057
-  | .bvSignExtend   => 0x0058
-  | .bvRepeat       => 0x0059
-  | .bvRotateLeft   => 0x005A
-  | .bvRotateRight  => 0x005B
-  | .bvult          => 0x005C
-  | .bvule          => 0x005D
-  | .bvugt          => 0x005E
-  | .bvuge          => 0x005F
-  | .bvslt          => 0x0060
-  | .bvsle          => 0x0061
-  | .bvsgt          => 0x0062
-  | .bvsge          => 0x0063
-  | .bvuaddo        => 0x0064
-  | .bvsaddo        => 0x0065
-  | .bvumulo        => 0x0066
-  | .bvsmulo        => 0x0067
-  | .bvusubo        => 0x0068
-  | .bvssubo        => 0x0069
-  | .bvsdivo        => 0x006A
-  | .intToBv        => 0x006B
-  | .ubvToInt       => 0x006C
-  | .sbvToInt       => 0x006D
-  | .bvSize         => 0x006E
-  -- 0x0080..0x008F: Arrays
-  | .arraySelect    => 0x0080
-  | .arrayStore     => 0x0081
-  | .arrayConst     => 0x0082
-  -- 0x0090..0x009F: Skolems / Choice
-  | .purify         => 0x0090
-  | .intDivByZero   => 0x0091
-  | .modByZero      => 0x0092
-  | .realDivByZero  => 0x0093
-  | .arrayDeqDiff   => 0x0094
-  | .quantSkolemize => 0x0095
-  -- 0x00A0..0x00AF: Binders & Datatypes
-  | .forallOp       => 0x00A0
-  | .existsOp       => 0x00A1
-  | .lambdaOp       => 0x00A2
-  | .dtTester       => 0x00A3
-  | .dtUpdater      => 0x00A4
-  -- 0x00B0..0x00DF: Strings, Sequences & RegLan
-  | .seqEmpty       => 0x00B0
-  | .seqUnit        => 0x00B1
-  | .seqConcat      => 0x00B2
-  | .seqLen         => 0x00B3
-  | .seqExtract     => 0x00B4
-  | .seqIndexOf     => 0x00B5
-  | .seqAt          => 0x00B6
-  | .seqNth         => 0x00B7
-  | .seqContains    => 0x00B8
-  | .seqPrefixOf    => 0x00B9
-  | .seqSuffixOf    => 0x00BA
-  | .seqReplace     => 0x00BB
-  | .seqReplaceAll  => 0x00BC
-  | .seqUpdate      => 0x00BD
-  | .seqRev         => 0x00BE
-  | .strLt          => 0x00BF
-  | .strLe          => 0x00C0
-  | .strToCode      => 0x00C1
-  | .strFromCode    => 0x00C2
-  | .strToInt       => 0x00C3
-  | .strFromInt     => 0x00C4
-  | .strToUpper     => 0x00C5
-  | .strToLower     => 0x00C6
-  | .strIsDigit     => 0x00C7
-  | .strInRe        => 0x00C8
-  | .strToRe        => 0x00C9
-  | .reNone         => 0x00CA
-  | .reAll          => 0x00CB
-  | .reAllChar      => 0x00CC
-  | .reConcat       => 0x00CD
-  | .reUnion        => 0x00CE
-  | .reInter        => 0x00CF
-  | .reStar         => 0x00D0
-  | .rePlus         => 0x00D1
-  | .reOpt          => 0x00D2
-  | .reComp         => 0x00D3
-  | .reRange        => 0x00D4
-  | .reDiff         => 0x00D5
+def NodeOp.toUInt16 (op : NodeOp) : UInt16 :=
+  NodeOp.casesOn op
+    -- 0x0000..0x001F: Core
+    0x0000 0x0001 0x0002 0x0003 0x0004 0x0005 0x0006 0x0007 0x0008 0x0009
+    0x000A 0x000B 0x000C 0x000D 0x000E 0x000F
+    -- 0x0020..0x003F: Int & Real
+    0x0020 0x0021 0x0022 0x0023 0x0024 0x0025 0x0026 0x0027 0x0028 0x0029
+    0x002A 0x002B 0x002C 0x002D 0x002E 0x002F 0x0030 0x0031 0x0032 0x0033
+    0x0034 0x0035 0x0036 0x0037 0x0038 0x0039 0x003A 0x003B 0x003C 0x003D
+    0x003E
+    -- 0x0040..0x007F: BitVec
+    0x0040 0x0041 0x0042 0x0043 0x0044 0x0045 0x0046 0x0047 0x0048 0x0049
+    0x004A 0x004B 0x004C 0x004D 0x004E 0x004F 0x0050 0x0051 0x0052 0x0053
+    0x0054 0x0055 0x0056 0x0057 0x0058 0x0059 0x005A 0x005B 0x005C 0x005D
+    0x005E 0x005F 0x0060 0x0061 0x0062 0x0063 0x0064 0x0065 0x0066 0x0067
+    0x0068 0x0069 0x006A 0x006B 0x006C 0x006D 0x006E
+    -- 0x0080..0x008F: Arrays
+    0x0080 0x0081 0x0082
+    -- 0x0090..0x009F: Skolems / Choice
+    0x0090 0x0091 0x0092 0x0093 0x0094 0x0095
+    -- 0x00A0..0x00AF: Binders & Datatypes
+    0x00A0 0x00A1 0x00A2 0x00A3 0x00A4
+    -- 0x00B0..0x00DF: Strings, Sequences & RegLan
+    0x00B0 0x00B1 0x00B2 0x00B3 0x00B4 0x00B5 0x00B6 0x00B7 0x00B8 0x00B9
+    0x00BA 0x00BB 0x00BC 0x00BD 0x00BE 0x00BF 0x00C0 0x00C1 0x00C2 0x00C3
+    0x00C4 0x00C5 0x00C6 0x00C7 0x00C8 0x00C9 0x00CA 0x00CB 0x00CC 0x00CD
+    0x00CE 0x00CF 0x00D0 0x00D1 0x00D2 0x00D3 0x00D4 0x00D5
 
 /-- Decode a wire `u16` code into `NodeOp`, failing closed on unassigned codes. -/
 def NodeOp.ofUInt16? : UInt16 → Option NodeOp
@@ -498,28 +372,34 @@ public section
 
 /-- Exhaustive list of all `NodeOp` constructors. -/
 def NodeOp.all : List NodeOp :=
-  [.symRef, .symApp, .boolTrue, .boolFalse, .intPos, .intNeg, .bvLit, .strLit,
-   .not, .and, .or, .xor, .implies, .eq, .distinct, .ite,
-   .intNegOp, .intAbs, .intAdd, .intSub, .intMul, .intDiv, .intMod, .intDivTotal, .intModTotal,
-   .intLe, .intLt, .intGe, .intGt, .intPow2, .intLog2, .intIsPow2,
-   .toReal, .toInt, .isInt, .realNegOp, .realAbs, .realAdd, .realSub, .realMul,
-   .realDiv, .realDivTotal, .realLe, .realLt, .realGe, .realGt, .realLit,
-   .bvnot, .bvneg, .bvnego, .bvand, .bvor, .bvxor, .bvnand, .bvnor, .bvxnor,
-   .bvadd, .bvsub, .bvmul, .bvudiv, .bvurem, .bvsdiv, .bvsrem, .bvsmod,
-   .bvshl, .bvlshr, .bvashr, .bvcomp, .bvconcat, .bvextract,
-   .bvZeroExtend, .bvSignExtend, .bvRepeat, .bvRotateLeft, .bvRotateRight,
-   .bvult, .bvule, .bvugt, .bvuge, .bvslt, .bvsle, .bvsgt, .bvsge,
-   .bvuaddo, .bvsaddo, .bvumulo, .bvsmulo, .bvusubo, .bvssubo, .bvsdivo,
-   .intToBv, .ubvToInt, .sbvToInt, .bvSize,
-   .arraySelect, .arrayStore, .arrayConst,
-   .purify, .intDivByZero, .modByZero, .realDivByZero, .arrayDeqDiff, .quantSkolemize,
-   .forallOp, .existsOp, .lambdaOp, .dtTester, .dtUpdater,
-   .seqEmpty, .seqUnit, .seqConcat, .seqLen, .seqExtract, .seqIndexOf, .seqAt, .seqNth,
-   .seqContains, .seqPrefixOf, .seqSuffixOf, .seqReplace, .seqReplaceAll, .seqUpdate, .seqRev,
-   .strLt, .strLe, .strToCode, .strFromCode, .strToInt, .strFromInt,
-   .strToUpper, .strToLower, .strIsDigit, .strInRe, .strToRe,
-   .reNone, .reAll, .reAllChar, .reConcat, .reUnion, .reInter,
-   .reStar, .rePlus, .reOpt, .reComp, .reRange, .reDiff]
+  (List.range 146).map NodeOp.ofNat
+
+private def nodeOpNamesCsv : String :=
+  "symRef,symApp,boolTrue,boolFalse,intPos,intNeg,bvLit,strLit,not,and,or,xor,implies," ++
+  "eq,distinct,ite,intNegOp,intAbs,intAdd,intSub,intMul,intDiv,intMod,intDivTotal," ++
+  "intModTotal,intLe,intLt,intGe,intGt,intPow2,intLog2,intIsPow2,toReal,toInt,isInt," ++
+  "realNegOp,realAbs,realAdd,realSub,realMul,realDiv,realDivTotal,realLe,realLt,realGe," ++
+  "realGt,realLit,bvnot,bvneg,bvnego,bvand,bvor,bvxor,bvnand,bvnor,bvxnor,bvadd,bvsub," ++
+  "bvmul,bvudiv,bvurem,bvsdiv,bvsrem,bvsmod,bvshl,bvlshr,bvashr,bvcomp,bvconcat," ++
+  "bvextract,bvZeroExtend,bvSignExtend,bvRepeat,bvRotateLeft,bvRotateRight,bvult,bvule," ++
+  "bvugt,bvuge,bvslt,bvsle,bvsgt,bvsge,bvuaddo,bvsaddo,bvumulo,bvsmulo,bvusubo,bvssubo," ++
+  "bvsdivo,intToBv,ubvToInt,sbvToInt,bvSize,arraySelect,arrayStore,arrayConst,purify," ++
+  "intDivByZero,modByZero,realDivByZero,arrayDeqDiff,quantSkolemize,forallOp,existsOp," ++
+  "lambdaOp,dtTester,dtUpdater,seqEmpty,seqUnit,seqConcat,seqLen,seqExtract,seqIndexOf," ++
+  "seqAt,seqNth,seqContains,seqPrefixOf,seqSuffixOf,seqReplace,seqReplaceAll,seqUpdate," ++
+  "seqRev,strLt,strLe,strToCode,strFromCode,strToInt,strFromInt,strToUpper,strToLower," ++
+  "strIsDigit,strInRe,strToRe,reNone,reAll,reAllChar,reConcat,reUnion,reInter,reStar," ++
+  "rePlus,reOpt,reComp,reRange,reDiff"
+
+private def nodeOpNamesArr : Array String :=
+  (nodeOpNamesCsv.splitOn ",").toArray
+
+/-- Compact `ctorIdx`-indexed `Repr` for `NodeOp` (identical output to `deriving Repr`,
+without exporting a 146-arm pattern-match IR closure). -/
+def NodeOp.reprPrec (op : NodeOp) (_ : Nat) : Std.Format :=
+  Std.Format.text ("LeanQbe.T.Examples.Cpc.Wire.NodeOp." ++ nodeOpNamesArr.getD op.ctorIdx "")
+
+instance : Repr NodeOp := ⟨NodeOp.reprPrec⟩
 
 end
 
@@ -690,164 +570,39 @@ inductive StepOp where
   deriving DecidableEq, BEq, Inhabited
 
 /-- Wire `u16` opcode for `StepOp`. Append-only; never renumber existing entries. -/
-def StepOp.toUInt16 : StepOp → UInt16
-  -- Control & LEP
-  | .assume                    => 0x0001
-  | .lemma                     => 0x0002
-  | .push                      => 0x0003
-  | .pop                       => 0x0004
-  -- Equality & Core
-  | .refl                      => 0x0010
-  | .symm                      => 0x0011
-  | .trans                     => 0x0012
-  | .cong                      => 0x0013
-  | .naryCong                  => 0x0014
-  | .eqResolve                 => 0x0015
-  | .trueIntro                 => 0x0016
-  | .trueElim                  => 0x0017
-  | .falseIntro                => 0x0018
-  | .falseElim                 => 0x0019
-  | .eqRefl                    => 0x001A
-  -- Bool, Eliminations & CNF
-  | .andIntro                  => 0x0020
-  | .andElim                   => 0x0021
-  | .impliesElim               => 0x0022
-  | .modusPonens               => 0x0023
-  | .contra                    => 0x0024
-  | .split                     => 0x0025
-  | .notNotElim                => 0x0026
-  | .notAnd                    => 0x0027
-  | .notOrElim                 => 0x0028
-  | .notImpliesElim1           => 0x0029
-  | .notImpliesElim2           => 0x002A
-  | .equivElim1                => 0x002B
-  | .equivElim2                => 0x002C
-  | .notEquivElim1             => 0x002D
-  | .notEquivElim2             => 0x002E
-  | .xorElim1                  => 0x002F
-  | .xorElim2                  => 0x0030
-  | .notXorElim1               => 0x0031
-  | .notXorElim2               => 0x0032
-  | .iteElim1                  => 0x0033
-  | .iteElim2                  => 0x0034
-  | .notIteElim1               => 0x0035
-  | .notIteElim2               => 0x0036
-  | .processScope              => 0x0037
-  | .iteEq                     => 0x0038
-  | .boolDoubleNotElim         => 0x0039
-  | .boolImplFalse1            => 0x003A
-  | .boolImplTrue2             => 0x003B
-  | .iteElseFalse              => 0x003C
-  | .cnfAndPos                 => 0x0040
-  | .cnfAndNeg                 => 0x0041
-  | .cnfOrPos                  => 0x0042
-  | .cnfOrNeg                  => 0x0043
-  | .cnfImpliesPos             => 0x0044
-  | .cnfImpliesNeg1            => 0x0045
-  | .cnfImpliesNeg2            => 0x0046
-  | .cnfEquivPos1              => 0x0047
-  | .cnfEquivPos2              => 0x0048
-  | .cnfEquivNeg1              => 0x0049
-  | .cnfEquivNeg2              => 0x004A
-  | .cnfXorPos1                => 0x004B
-  | .cnfXorPos2                => 0x004C
-  | .cnfXorNeg1                => 0x004D
-  | .cnfXorNeg2                => 0x004E
-  | .cnfItePos1                => 0x004F
-  | .cnfItePos2                => 0x0050
-  | .cnfItePos3                => 0x0051
-  | .cnfIteNeg1                => 0x0052
-  | .cnfIteNeg2                => 0x0053
-  | .cnfIteNeg3                => 0x0054
-  -- Clauses & Resolution
-  | .resolution                => 0x0060
-  | .chainResolution           => 0x0061
-  | .chainMResolution          => 0x0062
-  | .factoring                 => 0x0063
-  | .reordering                => 0x0064
-  -- Constant Folding & Distinct
-  | .eval1                     => 0x0070
-  | .distinctValues            => 0x0071
-  | .distinctCardConflict      => 0x0072
-  | .absorb                    => 0x0073
-  -- RARE VM & Engine Bridges
-  | .rare                      => 0x0080
-  | .subAc                     => 0x0081
-  | .subCc                     => 0x0082
-  | .subLrat                   => 0x0083
-  | .subLfk                    => 0x0084
-  | .subBvp                    => 0x0085
-  | .subCrp                    => 0x0086
-  | .subLia                    => 0x0087
-  | .subArt                    => 0x0088
-  -- Arithmetic Structural
-  | .arithSumUb                => 0x0090
-  | .arithMultPos              => 0x0091
-  | .arithMultNeg              => 0x0092
-  | .intTightUb                => 0x0093
-  | .intTightLb                => 0x0094
-  | .arithTrichotomy           => 0x0095
-  | .arithMultSign             => 0x0096
-  | .arithMultTangent          => 0x0097
-  | .arithMultAbsComparison    => 0x0098
-  | .arithIntEqConflict        => 0x0099
-  -- BitVec Structural
-  | .bvRepeatElim              => 0x00A0
-  | .bvBitwiseSlicing          => 0x00A1
-  | .bvUmuloElim               => 0x00A2
-  | .bvSmuloElim               => 0x00A3
-  | .bvConcatMergeConst        => 0x00A4
-  | .ubvToIntElim              => 0x00A5
-  | .intToBvElim               => 0x00A6
-  | .ufInt2BvBv2Nat            => 0x00A7
-  | .ufBv2NatGeqElim           => 0x00A8
-  | .ufSbvToIntElim            => 0x00A9
-  | .bvMultSltMult1            => 0x00AA
-  | .bvMultSltMult2            => 0x00AB
-  | .bvExtractMultLeadingBit   => 0x00AC
-  -- Arrays
-  | .arraysReadOverWrite       => 0x00B0
-  | .arraysReadOverWriteContra => 0x00B1
-  | .arraysReadOverWrite1      => 0x00B2
-  | .arraysExt                 => 0x00B3
-  -- Quantifiers & Binders
-  | .instantiate               => 0x00C0
-  | .skolemize                 => 0x00C1
-  | .skolemIntro               => 0x00C2
-  | .alphaEquiv                => 0x00C3
-  | .betaReduce                => 0x00C4
-  | .existsElim                => 0x00C5
-  | .gen                       => 0x00C6
-  | .quantVarReordering        => 0x00C7
-  | .quantUnusedVars           => 0x00C8
-  | .quantMergePrenex          => 0x00C9
-  | .quantMiniscopeAnd         => 0x00CA
-  | .quantMiniscopeOr          => 0x00CB
-  | .quantMiniscopeIte         => 0x00CC
-  | .quantVarElimEq            => 0x00CD
-  | .quantDtSplit              => 0x00CE
-  -- Datatypes
-  | .dtSplit                   => 0x00D0
-  | .dtInjective               => 0x00D1
-  | .dtClash                   => 0x00D2
-  | .dtCollapseSelector        => 0x00D3
-  | .dtCollapseTester          => 0x00D4
-  | .dtCollapseUpdater         => 0x00D5
-  | .dtCycle                   => 0x00D6
-  | .dtTesterSplit             => 0x00D7
-  | .dtConsEq                  => 0x00D8
-  | .dtUpdaterElim             => 0x00D9
-  -- Strings & Regex
-  | .stringLengthPos           => 0x00E0
-  | .stringLengthNonEmpty      => 0x00E1
-  | .stringCodeInj             => 0x00E2
-  | .stringSeqUnitInj          => 0x00E3
-  | .stringDecompose           => 0x00E4
-  | .stringExt                 => 0x00E5
-  | .stringConcatEq            => 0x00E6
-  | .stringReduction           => 0x00E7
-  | .reUnfoldPos               => 0x00E8
-  | .reUnfoldNeg               => 0x00E9
+def StepOp.toUInt16 (op : StepOp) : UInt16 :=
+  StepOp.casesOn op
+    -- Control & LEP
+    0x0001 0x0002 0x0003 0x0004
+    -- Equality & Core
+    0x0010 0x0011 0x0012 0x0013 0x0014 0x0015 0x0016 0x0017 0x0018 0x0019
+    0x001A
+    -- Bool, Eliminations & CNF
+    0x0020 0x0021 0x0022 0x0023 0x0024 0x0025 0x0026 0x0027 0x0028 0x0029
+    0x002A 0x002B 0x002C 0x002D 0x002E 0x002F 0x0030 0x0031 0x0032 0x0033
+    0x0034 0x0035 0x0036 0x0037 0x0038 0x0039 0x003A 0x003B 0x003C 0x0040
+    0x0041 0x0042 0x0043 0x0044 0x0045 0x0046 0x0047 0x0048 0x0049 0x004A
+    0x004B 0x004C 0x004D 0x004E 0x004F 0x0050 0x0051 0x0052 0x0053 0x0054
+    -- Clauses & Resolution
+    0x0060 0x0061 0x0062 0x0063 0x0064
+    -- Constant Folding & Distinct
+    0x0070 0x0071 0x0072 0x0073
+    -- RARE VM & Engine Bridges
+    0x0080 0x0081 0x0082 0x0083 0x0084 0x0085 0x0086 0x0087 0x0088
+    -- Arithmetic Structural
+    0x0090 0x0091 0x0092 0x0093 0x0094 0x0095 0x0096 0x0097 0x0098 0x0099
+    -- BitVec Structural
+    0x00A0 0x00A1 0x00A2 0x00A3 0x00A4 0x00A5 0x00A6 0x00A7 0x00A8 0x00A9
+    0x00AA 0x00AB 0x00AC
+    -- Arrays
+    0x00B0 0x00B1 0x00B2 0x00B3
+    -- Quantifiers & Binders
+    0x00C0 0x00C1 0x00C2 0x00C3 0x00C4 0x00C5 0x00C6 0x00C7 0x00C8 0x00C9
+    0x00CA 0x00CB 0x00CC 0x00CD 0x00CE
+    -- Datatypes
+    0x00D0 0x00D1 0x00D2 0x00D3 0x00D4 0x00D5 0x00D6 0x00D7 0x00D8 0x00D9
+    -- Strings & Regex
+    0x00E0 0x00E1 0x00E2 0x00E3 0x00E4 0x00E5 0x00E6 0x00E7 0x00E8 0x00E9
 
 /-- Decode a wire `u16` opcode into `StepOp`, failing closed on `0x0000` and unassigned codes. -/
 def StepOp.ofUInt16? : UInt16 → Option StepOp
@@ -1004,38 +759,7 @@ public section
 
 /-- Exhaustive list of all `StepOp` constructors. -/
 def StepOp.all : List StepOp :=
-  [.assume, .lemma, .push, .pop,
-   .refl, .symm, .trans, .cong, .naryCong, .eqResolve,
-   .trueIntro, .trueElim, .falseIntro, .falseElim, .eqRefl,
-   .andIntro, .andElim, .impliesElim, .modusPonens, .contra, .split,
-   .notNotElim, .notAnd, .notOrElim, .notImpliesElim1, .notImpliesElim2,
-   .equivElim1, .equivElim2, .notEquivElim1, .notEquivElim2,
-   .xorElim1, .xorElim2, .notXorElim1, .notXorElim2,
-   .iteElim1, .iteElim2, .notIteElim1, .notIteElim2,
-   .processScope, .iteEq, .boolDoubleNotElim, .boolImplFalse1, .boolImplTrue2, .iteElseFalse,
-   .cnfAndPos, .cnfAndNeg, .cnfOrPos, .cnfOrNeg,
-   .cnfImpliesPos, .cnfImpliesNeg1, .cnfImpliesNeg2,
-   .cnfEquivPos1, .cnfEquivPos2, .cnfEquivNeg1, .cnfEquivNeg2,
-   .cnfXorPos1, .cnfXorPos2, .cnfXorNeg1, .cnfXorNeg2,
-   .cnfItePos1, .cnfItePos2, .cnfItePos3, .cnfIteNeg1, .cnfIteNeg2, .cnfIteNeg3,
-   .resolution, .chainResolution, .chainMResolution, .factoring, .reordering,
-   .eval1, .distinctValues, .distinctCardConflict, .absorb,
-   .rare, .subAc, .subCc, .subLrat, .subLfk, .subBvp, .subCrp, .subLia, .subArt,
-   .arithSumUb, .arithMultPos, .arithMultNeg, .intTightUb, .intTightLb,
-   .arithTrichotomy, .arithMultSign, .arithMultTangent, .arithMultAbsComparison,
-   .arithIntEqConflict,
-   .bvRepeatElim, .bvBitwiseSlicing, .bvUmuloElim, .bvSmuloElim, .bvConcatMergeConst,
-   .ubvToIntElim, .intToBvElim, .ufInt2BvBv2Nat, .ufBv2NatGeqElim, .ufSbvToIntElim,
-   .bvMultSltMult1, .bvMultSltMult2, .bvExtractMultLeadingBit,
-   .arraysReadOverWrite, .arraysReadOverWriteContra, .arraysReadOverWrite1, .arraysExt,
-   .instantiate, .skolemize, .skolemIntro, .alphaEquiv, .betaReduce, .existsElim, .gen,
-   .quantVarReordering, .quantUnusedVars, .quantMergePrenex,
-   .quantMiniscopeAnd, .quantMiniscopeOr, .quantMiniscopeIte, .quantVarElimEq, .quantDtSplit,
-   .dtSplit, .dtInjective, .dtClash, .dtCollapseSelector, .dtCollapseTester,
-   .dtCollapseUpdater, .dtCycle, .dtTesterSplit, .dtConsEq, .dtUpdaterElim,
-   .stringLengthPos, .stringLengthNonEmpty, .stringCodeInj, .stringSeqUnitInj,
-   .stringDecompose, .stringExt, .stringConcatEq, .stringReduction,
-   .reUnfoldPos, .reUnfoldNeg]
+  (List.range 145).map StepOp.ofNat
 
 end
 
@@ -1065,45 +789,11 @@ inductive RareOp where
   deriving DecidableEq, BEq, Inhabited
 
 /-- Wire `u8` opcode for `RareOp`. -/
-def RareOp.toUInt8 : RareOp → UInt8
-  | .endOp => 0x00
-  | .concl => 0x01
-  | .prem  => 0x02
-  | .var   => 0x03
-  | .app   => 0x04
-  | .appv  => 0x05
-  | .list  => 0x06
-  | .const => 0x07
-  | .num   => 0x08
-  | .numx  => 0x09
-  | .bvlit => 0x0A
-  | .bvx   => 0x0B
-  | .sort  => 0x0C
-  | .numv  => 0x0D
-  | .width => 0x0E
-  | .gnum  => 0x0F
-  | .glit  => 0x10
+def RareOp.toUInt8 (op : RareOp) : UInt8 := UInt8.ofNat op.ctorIdx
 
 /-- Decode a wire `u8` opcode into `RareOp`. -/
-def RareOp.ofUInt8? : UInt8 → Option RareOp
-  | 0x00 => some .endOp
-  | 0x01 => some .concl
-  | 0x02 => some .prem
-  | 0x03 => some .var
-  | 0x04 => some .app
-  | 0x05 => some .appv
-  | 0x06 => some .list
-  | 0x07 => some .const
-  | 0x08 => some .num
-  | 0x09 => some .numx
-  | 0x0A => some .bvlit
-  | 0x0B => some .bvx
-  | 0x0C => some .sort
-  | 0x0D => some .numv
-  | 0x0E => some .width
-  | 0x0F => some .gnum
-  | 0x10 => some .glit
-  | _    => none
+def RareOp.ofUInt8? (u : UInt8) : Option RareOp :=
+  if u.toNat < 17 then some (RareOp.ofNat u.toNat) else none
 
 end
 
@@ -1111,8 +801,7 @@ public section
 
 /-- Exhaustive list of all 17 `RareOp` constructors. -/
 def RareOp.all : List RareOp :=
-  [.endOp, .concl, .prem, .var, .app, .appv, .list, .const, .num, .numx,
-   .bvlit, .bvx, .sort, .numv, .width, .gnum, .glit]
+  (List.range 17).map RareOp.ofNat
 
 end
 
@@ -1123,112 +812,50 @@ inductive RareExprOp where
   | pushr | pushi | add | sub | mul | pow2 | div | mod
   deriving DecidableEq, BEq, Inhabited
 
-def RareExprOp.toUInt8 : RareExprOp → UInt8
-  | .pushr => 0
-  | .pushi => 1
-  | .add   => 2
-  | .sub   => 3
-  | .mul   => 4
-  | .pow2  => 5
-  | .div   => 6
-  | .mod   => 7
+def RareExprOp.toUInt8 (op : RareExprOp) : UInt8 := UInt8.ofNat op.ctorIdx
 
-def RareExprOp.ofUInt8? : UInt8 → Option RareExprOp
-  | 0 => some .pushr
-  | 1 => some .pushi
-  | 2 => some .add
-  | 3 => some .sub
-  | 4 => some .mul
-  | 5 => some .pow2
-  | 6 => some .div
-  | 7 => some .mod
-  | _ => none
+def RareExprOp.ofUInt8? (u : UInt8) : Option RareExprOp :=
+  if u.toNat < 8 then some (RareExprOp.ofNat u.toNat) else none
 
 /-- RARE numeric guard relation codes (`GNUM`, Ruling 4). -/
 inductive RareRel where
   | eq | ne | lt | le
   deriving DecidableEq, BEq, Inhabited
 
-def RareRel.toUInt8 : RareRel → UInt8
-  | .eq => 0
-  | .ne => 1
-  | .lt => 2
-  | .le => 3
+def RareRel.toUInt8 (op : RareRel) : UInt8 := UInt8.ofNat op.ctorIdx
 
-def RareRel.ofUInt8? : UInt8 → Option RareRel
-  | 0 => some .eq
-  | 1 => some .ne
-  | 2 => some .lt
-  | 3 => some .le
-  | _ => none
+def RareRel.ofUInt8? (u : UInt8) : Option RareRel :=
+  if u.toNat < 4 then some (RareRel.ofNat u.toNat) else none
 
 /-- RARE wide-literal predicate codes (`GLIT`, Ruling 4). -/
 inductive RareLitPred where
   | zero | one | ones | pow2 | pos | neg | odd | eqNum
   deriving DecidableEq, BEq, Inhabited
 
-def RareLitPred.toUInt8 : RareLitPred → UInt8
-  | .zero  => 0
-  | .one   => 1
-  | .ones  => 2
-  | .pow2  => 3
-  | .pos   => 4
-  | .neg   => 5
-  | .odd   => 6
-  | .eqNum => 7
+def RareLitPred.toUInt8 (op : RareLitPred) : UInt8 := UInt8.ofNat op.ctorIdx
 
-def RareLitPred.ofUInt8? : UInt8 → Option RareLitPred
-  | 0 => some .zero
-  | 1 => some .one
-  | 2 => some .ones
-  | 3 => some .pow2
-  | 4 => some .pos
-  | 5 => some .neg
-  | 6 => some .odd
-  | 7 => some .eqNum
-  | _ => none
+def RareLitPred.ofUInt8? (u : UInt8) : Option RareLitPred :=
+  if u.toNat < 8 then some (RareLitPred.ofNat u.toNat) else none
 
 /-- RARE computed bit-vector literal kinds (`BVX`, Ruling 4). -/
 inductive RareBvxKind where
   | val | zero | ones | pow2 | negPow2
   deriving DecidableEq, BEq, Inhabited
 
-def RareBvxKind.toUInt8 : RareBvxKind → UInt8
-  | .val     => 0
-  | .zero    => 1
-  | .ones    => 2
-  | .pow2    => 3
-  | .negPow2 => 4
+def RareBvxKind.toUInt8 (op : RareBvxKind) : UInt8 := UInt8.ofNat op.ctorIdx
 
-def RareBvxKind.ofUInt8? : UInt8 → Option RareBvxKind
-  | 0 => some .val
-  | 1 => some .zero
-  | 2 => some .ones
-  | 3 => some .pow2
-  | 4 => some .negPow2
-  | _ => none
+def RareBvxKind.ofUInt8? (u : UInt8) : Option RareBvxKind :=
+  if u.toNat < 5 then some (RareBvxKind.ofNat u.toNat) else none
 
 /-- RARE sort guard kinds (`SORT`, Ruling 4). -/
 inductive RareSortGuard where
   | bool | int | real | bv | same | seq
   deriving DecidableEq, BEq, Inhabited
 
-def RareSortGuard.toUInt8 : RareSortGuard → UInt8
-  | .bool => 0
-  | .int  => 1
-  | .real => 2
-  | .bv   => 3
-  | .same => 4
-  | .seq  => 5
+def RareSortGuard.toUInt8 (op : RareSortGuard) : UInt8 := UInt8.ofNat op.ctorIdx
 
-def RareSortGuard.ofUInt8? : UInt8 → Option RareSortGuard
-  | 0 => some .bool
-  | 1 => some .int
-  | 2 => some .real
-  | 3 => some .bv
-  | 4 => some .same
-  | 5 => some .seq
-  | _ => none
+def RareSortGuard.ofUInt8? (u : UInt8) : Option RareSortGuard :=
+  if u.toNat < 6 then some (RareSortGuard.ofNat u.toNat) else none
 
 end
 
