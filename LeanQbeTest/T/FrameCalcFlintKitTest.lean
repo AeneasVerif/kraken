@@ -23,7 +23,10 @@ Demonstrates live before-vs-after LOC reduction (`set_option framecalc.check tru
    `pool_mono`)
 4. `mag_set_ui_2exp_si_wp_kit` (`25` LOC vs `40` LOC in `Mag.lean` — `1.6×` smaller, tests
    `fbranch` + `fcall!` + `Pair64At`/`magSlot_store_pair_kit`)
-5. `fjoin_fwd_smoke` (direct test of `fjoin_fwd` / `fjoin_elif` on nested forwarding `Expr.group`s).
+5. `fjoin_fwd_smoke` (direct test of `fjoin_fwd` / `fjoin_elif` on nested forwarding `Expr.group`s)
+6. `flint_arena_mark_release_smoke` & `flint_poly_aliasing_mono_smoke` (end-to-end verification of
+   `FlintArenaAt` mark/release, retired-buffer absorption, `ArenaState.Conserves`, aliasing-safe
+   `FmpzPolyBinPre`/`FmpzPolyReads`, and `pool_mono` compatibility).
 -/
 
 set_option autoImplicit false
@@ -262,10 +265,93 @@ theorem fjoin_fwd_smoke (Γ : Env) (Q : Post [i64]) (X : XPost) (m : Mem 64) (x 
     · exact hJ (2#64, ()) m ⟨rfl, Or.inr (Or.inl rfl)⟩
     · exact hJ (3#64, ()) m ⟨rfl, Or.inr (Or.inr rfl)⟩
 
+/-! ## 6. `FlintArena` Mark/Release, Retirement, & Aliasing Toolkit Smoke Tests -/
+
+theorem flint_arena_mark_release_smoke (arenaPtr : BitVec 64) (ar0 : ArenaState)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hwf0 : ar0.Wf) (hroom : 40 ≤ ar0.cap - ar0.top)
+    (hm : (FlintArenaAt arenaPtr ar0 ⋆ R) m) :
+    ∃ m' : Mem 64, (FlintArenaAt arenaPtr ar0 ⋆ R) m' := by
+  have h1 : (FlintArenaAt arenaPtr ar0.clearRetired ⋆ (MemDom ar0.retired ⋆ R)) m := by
+    have := arena_enter_frame hm; framecalc using this
+  have hwf1 : ar0.clearRetired.Wf := ArenaState.Wf.clearRetired hwf0
+  obtain ⟨_, h2⟩ := arena_alloc_step (al := 24) hwf1 (by dsimp [ArenaState.clearRetired]; omega) h1
+  let ar1 := ar0.clearRetired.bump 24
+  have hwf2 : ar1.Wf := ArenaState.Wf.bump hwf1 (by dsimp [ArenaState.clearRetired]; omega)
+    (by decide)
+  have h2' : (FlintArenaAt arenaPtr ar1 ⋆
+      (region (ar0.bufPtr + BitVec.ofNat 64 ar0.top) 24 ⋆ MemDom ar0.retired ⋆ R))
+      (storeMem m i64 (arenaPtr + 8#64) (BitVec.ofNat 64 (ar0.top + 24))) := by
+    change (FlintArenaAt arenaPtr ar1 ⋆
+      region (ar0.bufPtr + BitVec.ofNat 64 ar0.top) 24 ⋆ (MemDom ar0.retired ⋆ R))
+      (storeMem m i64 (arenaPtr + 8#64) (BitVec.ofNat 64 (ar0.top + 24))) at h2
+    framecalc using h2
+  have hle2 : 16 ≤ ar1.cap - ar1.top := by
+    dsimp [ar1, ArenaState.bump, ArenaState.clearRetired]; omega
+  obtain ⟨_, h3⟩ := arena_alloc_step (al := 16) hwf2 hle2 h2'
+  let ar2 := ar1.bump 16
+  have hwf3 : ar2.Wf := ArenaState.Wf.bump hwf2 hle2 (by decide)
+  have h3' : (FlintArenaAt arenaPtr ar2 ⋆ region (ar1.bufPtr + BitVec.ofNat 64 ar1.top) 16 ⋆
+      (region (ar0.bufPtr + BitVec.ofNat 64 ar0.top) 24 ⋆ MemDom ar0.retired ⋆ R))
+      (storeMem (storeMem m i64 (arenaPtr + 8#64) (BitVec.ofNat 64 (ar0.top + 24)))
+        i64 (arenaPtr + 8#64) (BitVec.ofNat 64 (ar1.top + 16))) := by
+    change (FlintArenaAt arenaPtr ar2 ⋆ region (ar1.bufPtr + BitVec.ofNat 64 ar1.top) 16 ⋆
+      (region (ar0.bufPtr + BitVec.ofNat 64 ar0.top) 24 ⋆ MemDom ar0.retired ⋆ R)) _ at h3
+    exact h3
+  have h4 := arena_absorb_region (by decide : 16 ≤ 2 ^ 64) h3'
+  let ar3 := ar2.retire (inRange (ar1.bufPtr + BitVec.ofNat 64 ar1.top) 16)
+  have h4' : (FlintArenaAt arenaPtr ar3 ⋆ MemDom (inRange (ar0.bufPtr + BitVec.ofNat 64 ar0.top) 24)
+      ⋆ MemDom ar0.retired ⋆ R)
+      (storeMem (storeMem m i64 (arenaPtr + 8#64) (BitVec.ofNat 64 (ar0.top + 24)))
+        i64 (arenaPtr + 8#64) (BitVec.ofNat 64 (ar1.top + 16))) := by
+    rw [region_eq_memDom (by decide : 24 ≤ 2 ^ 64)] at h4
+    change (FlintArenaAt arenaPtr ar3 ⋆
+      (MemDom (inRange (ar0.bufPtr + BitVec.ofNat 64 ar0.top) 24) ⋆ MemDom ar0.retired ⋆ R)) _ at h4
+    framecalc using h4
+  have hcov : ∀ k, (inRange (ar0.bufPtr + BitVec.ofNat 64 ar0.top) 24 k ∨ ar3.retired k) ↔
+      inRange (ar0.bufPtr + BitVec.ofNat 64 ar0.top) (ar3.top - ar0.top) k := by
+    intro k
+    have hsum : ar3.top - ar0.top = 24 + 16 := by
+      dsimp [ar3, ar2, ar1, ArenaState.retire, ArenaState.bump, ArenaState.clearRetired]; omega
+    have hptr : ar1.bufPtr + BitVec.ofNat 64 ar1.top =
+        ar0.bufPtr + BitVec.ofNat 64 ar0.top + BitVec.ofNat 64 24 := by
+      dsimp [ar1, ArenaState.bump, ArenaState.clearRetired]
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+    rw [hsum, inRange_add_iff (by decide : 24 + 16 ≤ 2 ^ 64)]
+    dsimp only [ar3, ar2, ArenaState.retire, ArenaState.bump]
+    rw [hptr]
+    dsimp only [ar1, ArenaState.bump, ArenaState.clearRetired]
+    simp
+  obtain ⟨_, h5⟩ := arena_release_frame (ar0 := ar0) (arF := ar3) (ArenaState.Wf.retire hwf3)
+    rfl rfl
+    (by dsimp [ar3, ar2, ar1, ArenaState.retire, ArenaState.bump, ArenaState.clearRetired]; omega)
+    hcov h4'
+  exact ⟨_, h5⟩
+
+theorem flint_poly_aliasing_mono_smoke (st st1 st2 : PoolState) (ar ar1 ar2 : ArenaState)
+    (resPtr bPtr : BitVec 64) (A B : FmpzPoly) (alloc : Nat) (dRes : BitVec 64 → Prop)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hP1 : st.Extends st1) (hP2 : st1.Extends st2)
+    (hA1 : ar.Extends ar1) (hA2 : ar1.Extends ar2)
+    (hm : (WithDom (FmpzPolyAtCap st resPtr A alloc) dRes ⋆ FmpzPolyAt st bPtr B ⋆ R) m) :
+    st.Extends st2 ∧ ar.Extends ar2 ∧
+    FmpzPolyReads st2 m resPtr A ∧ FmpzPolyReads st2 m bPtr B := by
+  obtain ⟨_, hpre⟩ := fmpzPolyBinPre_inplace_l hm
+  obtain ⟨hrA, hrB⟩ := fmpzPolyBinPre_reads hpre
+  refine ⟨by pool_mono, by pool_mono, by pool_mono, by pool_mono⟩
+
 #assert_std3 ca_cert_phi_mul_wp_kit
 #assert_std3 ca_cert_ball_nonzero_wp_kit
 #assert_std3 ca_cert_bi_pow_wp_kit
 #assert_std3 mag_set_ui_2exp_si_wp_kit
 #assert_std3 fjoin_fwd_smoke
+#assert_std3 flint_arena_mark_release_smoke
+#assert_std3 flint_poly_aliasing_mono_smoke
+#assert_std3 LeanQbe.T.Examples.Flint.Proofs.arena_alloc_step
+#assert_std3 LeanQbe.T.Examples.Flint.Proofs.arena_enter_frame
+#assert_std3 LeanQbe.T.Examples.Flint.Proofs.arena_release_frame
+#assert_std3 LeanQbe.T.Examples.Flint.Proofs.arena_absorb_array64
+#assert_std3 LeanQbe.T.Examples.Flint.Proofs.fmpzPolyBinPre_reads
+#assert_std3 LeanQbe.T.Examples.Flint.Proofs.fmpzPolyBinPre_to_res
 
 end LeanQbeTest.T.FrameCalcFlintKitTest

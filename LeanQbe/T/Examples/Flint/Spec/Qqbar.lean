@@ -52,9 +52,84 @@ def QqbarIsoAt (st : PoolState) (p : BitVec 64) (P : FmpzPoly) (z : CComplex) : 
     (∀ w : CComplex, enc.contains w → evalZPolyC P w = (0, 0) → w = z) ∧
     (FmpzPolyAt st p P ⋆ AcbAt st (p + 24#64) enc) m
 
+/-- Raw uninitialized 104-byte `qqbar_t` header (no backing array; input to `qqbar_init`). -/
+def QqbarHdrSlot (p : BitVec 64) : Mem 64 → Prop :=
+  FmpzPolyHdrSlot p ⋆ AcbSlot (p + 24#64)
+
 /-- Empty writable 104-byte `qqbar_t` slot (after `qqbar_init`: empty `fmpz_poly_t` + `AcbSlot`). -/
 def QqbarEmptySlot (p : BitVec 64) : Mem 64 → Prop :=
   FmpzPolyEmptySlot p ⋆ AcbSlot (p + 24#64)
+
+/-- Read-only operand of a unary `qqbar` op that does not alias `resPtr`. -/
+def QqbarUnaryRest (st : PoolState) (resPtr xPtr : BitVec 64) (Px : FmpzPoly) (zx : CComplex) :
+    Mem 64 → Prop :=
+  if resPtr = xPtr then emp else QqbarIsoAt st xPtr Px zx
+
+/-- Aliasing-safe unary `qqbar` precondition bundle (`res = x` in-place or `res ≠ x` disjoint),
+strictly `⋆`-separated from `QqbarCtxAt`. -/
+def QqbarUnaryPre (st : PoolState) (resPtr xPtr : BitVec 64) (Px : FmpzPoly) (zx : CComplex)
+    (dRes : BitVec 64 → Prop) : Mem 64 → Prop :=
+  if resPtr = xPtr then WithDom (QqbarIsoAt st resPtr Px zx) dRes
+  else WithDom (QqbarSlot resPtr) dRes ⋆ QqbarIsoAt st xPtr Px zx
+
+/-- Aliasing-safe unary `qqbar` success postcondition bundle. -/
+def QqbarUnaryPost (st : PoolState) (resPtr xPtr : BitVec 64) (Px Pr : FmpzPoly)
+    (zx zr : CComplex) (dRes : BitVec 64 → Prop) : Mem 64 → Prop :=
+  WithDom (QqbarIsoAt st resPtr Pr zr) dRes ⋆ QqbarUnaryRest st resPtr xPtr Px zx
+
+/-- Aliasing-safe unary `qqbar` failure postcondition bundle. -/
+def QqbarUnaryFail (st : PoolState) (resPtr xPtr : BitVec 64) (Px : FmpzPoly) (zx : CComplex)
+    (dRes : BitVec 64 → Prop) : Mem 64 → Prop :=
+  WithDom (QqbarSlot resPtr) dRes ⋆ QqbarUnaryRest st resPtr xPtr Px zx
+
+/-- `qqbar_alloc_zp(arena, cap) -> ptr`: allocates a zero-length `fmpz_poly_t` descriptor plus
+`max 1 cap` coefficient words from `FlintArena`, conserving exact domain on both paths. -/
+def qqbarAllocZpSpec : Spec [i64, i64] [i64] := fun (arenaPtr, cap, ()) m Q _ =>
+  ∃ (ar : ArenaState) (R : Mem 64 → Prop),
+    ar.Wf ∧ cap.toNat < 2 ^ 54 ∧ (FlintArenaAt arenaPtr ar ⋆ R) m ∧
+    let c := if cap.toNat = 0 then 1 else cap.toNat
+    ∀ (ret : BitVec 64) (ar' : ArenaState) (m' : Mem 64),
+      ar'.Wf → ar.Extends ar' →
+      ((ret = 0#64 ∧ ar.Conserves ar' (fun _ => False) (fun _ => False) ∧
+        (FlintArenaAt arenaPtr ar' ⋆ R) m') ∨
+       (ret = ar.bufPtr + BitVec.ofNat 64 ar.top ∧ ret ≠ 0#64 ∧
+        ar' = ar.bump (24 + 8 * c) ∧
+        ∃ ws : List (BitVec 64), ws.length = c ∧
+          (FlintArenaAt arenaPtr ar' ⋆
+           WithDom (FmpzPolyBufAt ret 0 ws) (inRange ret (24 + 8 * c)) ⋆ R) m')) →
+      Q (ret, ()) m'
+
+/-- `qqbar_poly_commit(ctx, dst, src, saved_top) -> {0, 1}`:
+reclaims `[saved_top, ar.top)` (Branch 1: `src` inside scratch frame; Branch 2: `dst = src`
+outside frame, matching `qqbar_select_sqfree_factor`) and commits `P` into `dst`. -/
+def qqbarPolyCommitSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (ctxPtr, dstPtr, srcPtr, savedTop, ()) m Q _ =>
+    ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat) (P : FmpzPoly)
+      (allocDst : Nat) (dDst dFrame : BitVec 64 → Prop) (R : Mem 64 → Prop),
+      st.Wf ∧ ar.Wf ∧ savedTop.toNat ≤ ar.top ∧ savedTop.toNat % 8 = 0 ∧
+      let arSaved : ArenaState := ⟨ar.bufPtr, savedTop.toNat, ar.cap, fun _ => False⟩
+      let frameRange := inRange (ar.bufPtr + BitVec.ofNat 64 savedTop.toNat)
+                          (ar.top - savedTop.toNat)
+      ((∃ dSrc : BitVec 64 → Prop,
+          (∀ k, (dSrc k ∨ dFrame k ∨ ar.retired k) ↔ frameRange k) ∧
+          (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (FmpzPolySlotCap dstPtr allocDst) dDst ⋆
+           WithDom (FmpzPolyAt st srcPtr P) dSrc ⋆ MemDom dFrame ⋆ R) m)
+       ∨
+       (dstPtr = srcPtr ∧
+          (∀ k, (dFrame k ∨ ar.retired k) ↔ frameRange k) ∧
+          (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆
+           WithDom (FmpzPolyAtCap st dstPtr P allocDst) dDst ⋆ MemDom dFrame ⋆ R) m)) ∧
+      ∀ (rc : BitVec 64) (ar' : ArenaState) (allocDst' : Nat) (dDst' : BitVec 64 → Prop)
+        (m' : Mem 64),
+        (rc = 0#64 ∨ rc = 1#64) → ar'.Wf → arSaved.Extends ar' →
+        arSaved.Conserves ar' dDst dDst' →
+        (P.length ≤ allocDst → ar' = arSaved ∧ dDst' = dDst ∧ allocDst' = allocDst) →
+        (rc = 1#64 →
+          (QqbarCtxAt ctxPtr st ar' scrPtr scrCap ⋆
+           WithDom (FmpzPolyAtCap st dstPtr P allocDst') dDst' ⋆ R) m' → Q (1#64, ()) m') ∧
+        (rc = 0#64 → ar' = arSaved → dDst' = dDst →
+          (QqbarCtxAt ctxPtr st arSaved scrPtr scrCap ⋆
+           WithDom (FmpzPolySlotCap dstPtr allocDst) dDst ⋆ R) m' → Q (0#64, ()) m')
 
 /-- Contiguous array of `QqbarIsoAt` elements (`104` B stride). -/
 def QqbarIsoArrayAt (st : PoolState) (p : BitVec 64) :
@@ -145,29 +220,30 @@ def qqbarRefineEnclosureSpec : Spec [i64, i64, i64, i64] [i64] :=
 
 /-! ## 3. Constructors, Predicates, & Simplification Contracts -/
 
-/-- `qqbar_init(x)`: initializes a 104-byte `qqbar_t` slot into `QqbarEmptySlot`. -/
+/-- `qqbar_init(x)`: initializes a raw 104-byte `qqbar_t` header slot into `QqbarEmptySlot`. -/
 def qqbarInitSpec : Spec [i64] [] := fun (xPtr, ()) m Q _ =>
   ∃ R : Mem 64 → Prop,
-    (QqbarSlot xPtr ⋆ R) m ∧
+    (QqbarHdrSlot xPtr ⋆ R) m ∧
     ∀ m' : Mem 64, (QqbarEmptySlot xPtr ⋆ R) m' → Q () m'
 
 /-- Generic constant constructor spec producing `QqbarIsoAt st' resPtr P z` with exact `z`. -/
 def qqbarConstSpec (z : CComplex) : Spec [i64, i64] [i64] :=
   fun (ctxPtr, resPtr, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (R : Mem 64 → Prop),
+      (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ P : FmpzPoly,
-            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarIsoAt st' resPtr P z ⋆ R) m' →
-              Q (1#64, ()) m') ∧
+            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+             WithDom (QqbarIsoAt st' resPtr P z) dRes' ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆ R) m' →
-            Q (0#64, ()) m')
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+           WithDom (QqbarSlot resPtr) dRes' ⋆ R) m' → Q (0#64, ()) m')
 
 /-- `qqbar_zero(ctx, res) -> {0, 1}`: exact `0`. -/
 def qqbarZeroSpec : Spec [i64, i64] [i64] := qqbarConstSpec (0, 0)
@@ -178,80 +254,84 @@ def qqbarOneSpec : Spec [i64, i64] [i64] := qqbarConstSpec (1, 0)
 /-- `qqbar_i(ctx, res) -> {0, 1}`: exact imaginary unit `i`. -/
 def qqbarISpec : Spec [i64, i64] [i64] := qqbarConstSpec (0, 1)
 
-/-- `qqbar_set(ctx, res, x) -> {0, 1}`: exact copy preserving `QqbarIsoAt`. -/
+/-- `qqbar_set(ctx, res, x) -> {0, 1}`: aliasing-safe exact copy preserving `QqbarIsoAt`. -/
 def qqbarSetSpec : Spec [i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, xPtr, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (Px : FmpzPoly) (zx : CComplex) (R : Mem 64 → Prop),
+      (Px : FmpzPoly) (zx : CComplex) (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆
-        QqbarIsoAt st xPtr Px zx ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆
+       QqbarUnaryPre st resPtr xPtr Px zx dRes ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarIsoAt st' resPtr Px zx ⋆
-            QqbarIsoAt st' xPtr Px zx ⋆ R) m' → Q (1#64, ()) m') ∧
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+           QqbarUnaryPost st' resPtr xPtr Px Px zx zx dRes' ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆
-            QqbarIsoAt st' xPtr Px zx ⋆ R) m' → Q (0#64, ()) m')
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+           QqbarUnaryFail st' resPtr xPtr Px zx dRes' ⋆ R) m' → Q (0#64, ()) m')
 
 /-- `qqbar_set_si(ctx, res, v) -> {0, 1}`: exact signed 64-bit integer `(v.toInt, 0)`. -/
 def qqbarSetSiSpec : Spec [i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, v, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (R : Mem 64 → Prop),
+      (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ P : FmpzPoly,
             (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-              QqbarIsoAt st' resPtr P (CReal.ofRat (v.toInt : Rat), 0) ⋆ R) m' →
+              WithDom (QqbarIsoAt st' resPtr P (CReal.ofRat (v.toInt : Rat), 0)) dRes' ⋆ R) m' →
               Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆ R) m' →
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes' ⋆ R) m' →
             Q (0#64, ()) m')
 
 /-- `qqbar_set_fmpz(ctx, res, z) -> {0, 1}`: exact integer `n`. -/
 def qqbarSetFmpzSpec : Spec [i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, zH, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (n : Int) (R : Mem 64 → Prop),
+      (n : Int) (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ BigInt.Denotes st zH n ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ P : FmpzPoly,
             (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-              QqbarIsoAt st' resPtr P (CReal.ofRat (n : Rat), 0) ⋆ R) m' →
+              WithDom (QqbarIsoAt st' resPtr P (CReal.ofRat (n : Rat), 0)) dRes' ⋆ R) m' →
               Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆ R) m' →
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes' ⋆ R) m' →
             Q (0#64, ()) m')
 
 /-- `qqbar_set_fmpq(ctx, res, q) -> {0, 1}`: exact rational `q`. -/
 def qqbarSetFmpqSpec : Spec [i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, qPtr, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (q : Rat) (R : Mem 64 → Prop),
+      (q : Rat) (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes ⋆
         BigRat.AtRat st qPtr q ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ P : FmpzPoly,
             (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-              QqbarIsoAt st' resPtr P (CReal.ofRat q, 0) ⋆
+              WithDom (QqbarIsoAt st' resPtr P (CReal.ofRat q, 0)) dRes' ⋆
               BigRat.AtRat st' qPtr q ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes' ⋆
             BigRat.AtRat st' qPtr q ⋆ R) m' → Q (0#64, ()) m')
 
 /-- `qqbar_degree(x) -> ulong`: returns `P.length - 1`. -/
@@ -283,6 +363,7 @@ def qqbarGetFmpqSpec : Spec [i64, i64, i64] [i64] :=
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
         st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        ar.Conserves ar' (fun _ => False) (fun _ => False) →
         (rc = 1#64 →
           ∀ q : Rat, zx = (CReal.ofRat q, 0) →
             (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ BigRat.AtRat st' resPtr q ⋆
@@ -301,26 +382,29 @@ def qqbarIsRealSpec : Spec [i64, i64] [i64] :=
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
         st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        ar.Conserves ar' (fun _ => False) (fun _ => False) →
         (rc = 1#64 → zx.2 = 0) →
         (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarIsoAt st' xPtr Px zx ⋆ R) m' →
           Q (rc, ()) m'
 
-/-- `qqbar_simplify_poly(ctx, x) -> {0, 1}`: preserves exact algebraic value `zx`. -/
+/-- `qqbar_simplify_poly(ctx, x) -> {0, 1}`: preserves exact algebraic value `zx` and domain. -/
 def qqbarSimplifyPolySpec : Spec [i64, i64] [i64] :=
   fun (ctxPtr, xPtr, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (Px : FmpzPoly) (zx : CComplex) (R : Mem 64 → Prop),
+      (Px : FmpzPoly) (zx : CComplex) (dX : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarIsoAt st xPtr Px zx ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (QqbarIsoAt st xPtr Px zx) dX ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dX' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dX dX' →
         (rc = 1#64 →
           ∀ Px' : FmpzPoly,
-            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarIsoAt st' xPtr Px' zx ⋆ R) m' →
-              Q (1#64, ()) m') ∧
+            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+             WithDom (QqbarIsoAt st' xPtr Px' zx) dX' ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot xPtr ⋆ R) m' → Q (0#64, ()) m')
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+           WithDom (QqbarSlot xPtr) dX' ⋆ R) m' → Q (0#64, ()) m')
 
 /-! ## 4. Exact Equality, Order, & Field/Radical Closure Contracts -/
 
@@ -336,50 +420,54 @@ def qqbarEqualSpec : Spec [i64, i64, i64] [i64] :=
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
         st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        ar.Conserves ar' (fun _ => False) (fun _ => False) →
         (rc = 1#64 → zx = zy) →
         (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
           QqbarIsoAt st' xPtr Px zx ⋆ QqbarIsoAt st' yPtr Py zy ⋆ R) m' →
           Q (rc, ()) m'
 
-/-- Generic unary `qqbar` operation contract (`rc = 1 → res = f zx`). -/
+/-- Generic aliasing-safe unary `qqbar` operation contract (`rc = 1 → res = f zx`). -/
 def qqbarUnarySpec (P : CComplex → Prop) (f : CComplex → CComplex) :
     Spec [i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, xPtr, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (Px : FmpzPoly) (zx : CComplex) (R : Mem 64 → Prop),
+      (Px : FmpzPoly) (zx : CComplex) (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ P zx ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆
-        QqbarIsoAt st xPtr Px zx ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆
+       QqbarUnaryPre st resPtr xPtr Px zx dRes ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ Pr : FmpzPoly,
-            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarIsoAt st' resPtr Pr (f zx) ⋆
-              QqbarIsoAt st' xPtr Px zx ⋆ R) m' → Q (1#64, ()) m') ∧
+            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+             QqbarUnaryPost st' resPtr xPtr Px Pr zx (f zx) dRes' ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆
-            QqbarIsoAt st' xPtr Px zx ⋆ R) m' → Q (0#64, ()) m')
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+           QqbarUnaryFail st' resPtr xPtr Px zx dRes' ⋆ R) m' → Q (0#64, ()) m')
 
 /-- Generic binary `qqbar` operation contract (`rc = 1 → res = f zx zy`). -/
 def qqbarBinarySpec (P : CComplex → CComplex → Prop) (f : CComplex → CComplex → CComplex) :
     Spec [i64, i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, xPtr, yPtr, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (Px Py : FmpzPoly) (zx zy : CComplex) (R : Mem 64 → Prop),
+      (Px Py : FmpzPoly) (zx zy : CComplex) (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ P zx zy ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes ⋆
         QqbarIsoAt st xPtr Px zx ⋆ QqbarIsoAt st yPtr Py zy ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ Pr : FmpzPoly,
-            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarIsoAt st' resPtr Pr (f zx zy) ⋆
-              QqbarIsoAt st' xPtr Px zx ⋆ QqbarIsoAt st' yPtr Py zy ⋆ R) m' →
+            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+             WithDom (QqbarIsoAt st' resPtr Pr (f zx zy)) dRes' ⋆
+             QqbarIsoAt st' xPtr Px zx ⋆ QqbarIsoAt st' yPtr Py zy ⋆ R) m' →
               Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes' ⋆
             QqbarIsoAt st' xPtr Px zx ⋆ QqbarIsoAt st' yPtr Py zy ⋆ R) m' →
             Q (0#64, ()) m')
 
@@ -427,57 +515,60 @@ def qqbarDivSpec : Spec [i64, i64, i64, i64] [i64] :=
 def qqbarPowUiSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, xPtr, e, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (Px : FmpzPoly) (zx : CComplex) (R : Mem 64 → Prop),
+      (Px : FmpzPoly) (zx : CComplex) (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆
-        QqbarIsoAt st xPtr Px zx ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆
+       QqbarUnaryPre st resPtr xPtr Px zx dRes ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ Pr : FmpzPoly,
             (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-              QqbarIsoAt st' resPtr Pr (cComplexPow zx e.toNat) ⋆
-              QqbarIsoAt st' xPtr Px zx ⋆ R) m' → Q (1#64, ()) m') ∧
+              QqbarUnaryPost st' resPtr xPtr Px Pr zx (cComplexPow zx e.toNat) dRes' ⋆ R) m' →
+              Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆
-            QqbarIsoAt st' xPtr Px zx ⋆ R) m' → Q (0#64, ()) m')
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+            QqbarUnaryFail st' resPtr xPtr Px zx dRes' ⋆ R) m' → Q (0#64, ()) m')
 
 /-- `qqbar_sqrt_ui(ctx, res, n) -> {0, 1}`: exact nonnegative real `(√n, 0)`. -/
 def qqbarSqrtUiSpec : Spec [i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, n, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (R : Mem 64 → Prop),
+      (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ Pr : FmpzPoly,
             (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-              QqbarIsoAt st' resPtr Pr (cSqrt (CReal.ofRat (n.toNat : Rat)), 0) ⋆ R) m' →
-              Q (1#64, ()) m') ∧
+              WithDom (QqbarIsoAt st' resPtr Pr (cSqrt (CReal.ofRat (n.toNat : Rat)), 0))
+                dRes' ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆ R) m' →
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes' ⋆ R) m' →
             Q (0#64, ()) m')
 
 /-- `qqbar_root_of_unity(ctx, res, p, q) -> {0, 1}`: certified `q`-th root of unity (`z^q = 1`). -/
 def qqbarRootOfUnitySpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (ctxPtr, resPtr, _p, q, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (R : Mem 64 → Prop),
+      (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ q.toNat > 0 ∧
-      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ QqbarEmptySlot resPtr ⋆ R) m ∧
-      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
+        (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRes dRes' →
         (rc = 1#64 →
           ∀ (Pr : FmpzPoly) (z : CComplex), cComplexPow z q.toNat = (1, 0) →
-            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarIsoAt st' resPtr Pr z ⋆ R) m' →
-              Q (1#64, ()) m') ∧
+            (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
+             WithDom (QqbarIsoAt st' resPtr Pr z) dRes' ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ QqbarSlot resPtr ⋆ R) m' →
+          (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆ WithDom (QqbarSlot resPtr) dRes' ⋆ R) m' →
             Q (0#64, ()) m')
 
 /-- `qqbar_cmp_re(ctx, x, y) -> {-1, 0, +1}`: sound real-part ordering. -/
@@ -491,6 +582,7 @@ def qqbarCmpReSpec : Spec [i64, i64, i64] [i64] :=
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
         (rc = BitVec.ofInt 64 (-1) ∨ rc = 0#64 ∨ rc = 1#64) →
         st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        ar.Conserves ar' (fun _ => False) (fun _ => False) →
         (rc = BitVec.ofInt 64 (-1) → zx.1 < zy.1) →
         (rc = 1#64 → zy.1 < zx.1) →
         (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
@@ -508,6 +600,7 @@ def qqbarCmpImSpec : Spec [i64, i64, i64] [i64] :=
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
         (rc = BitVec.ofInt 64 (-1) ∨ rc = 0#64 ∨ rc = 1#64) →
         st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        ar.Conserves ar' (fun _ => False) (fun _ => False) →
         (rc = BitVec.ofInt 64 (-1) → zx.2 < zy.2) →
         (rc = 1#64 → zy.2 < zx.2) →
         (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
@@ -525,14 +618,15 @@ disjoint rational IVT sign-change intervals. -/
 def qqbarRootsFmpqPolyRealCertSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (ctxPtr, rootsPtr, ivalsPtr, pPtr, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (P : FmpqPoly) (cap : Nat) (R : Mem 64 → Prop),
+      (P : FmpqPoly) (cap : Nat) (dRoots : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ P.length > 0 ∧ P.length - 1 ≤ cap ∧
       (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆
-        QqbarEmptySlotsAt rootsPtr cap ⋆
+        WithDom (QqbarSlotsAt rootsPtr cap) dRoots ⋆
         QqbarIsoIntervalSlotsAt ivalsPtr cap ⋆
         FmpqPolyAt st pPtr P ⋆ R) m ∧
-      ∀ (cnt : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+      ∀ (cnt : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRoots' : BitVec 64 → Prop)
+        (m' : Mem 64),
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRoots dRoots' →
         (cnt ≠ qqbarErrCount →
           ∀ (roots : List (FmpzPoly × CComplex)) (ivals : List (Rat × Rat)),
             roots.length = cnt.toNat → ivals.length = cnt.toNat → cnt.toNat ≤ cap →
@@ -540,15 +634,16 @@ def qqbarRootsFmpqPolyRealCertSpec : Spec [i64, i64, i64, i64] [i64] :=
             (∀ i j (hi : i < roots.length) (hj : j < roots.length),
               i ≠ j → (roots[i]'hi).2 ≠ (roots[j]'hj).2) →
             (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-              QqbarIsoArrayAt st' rootsPtr roots ⋆
-              QqbarSlotsAt (rootsPtr + BitVec.ofNat 64 (104 * cnt.toNat)) (cap - cnt.toNat) ⋆
+              WithDom (QqbarIsoArrayAt st' rootsPtr roots ⋆
+                QqbarSlotsAt (rootsPtr + BitVec.ofNat 64 (104 * cnt.toNat)) (cap - cnt.toNat))
+                dRoots' ⋆
               QqbarIsoIntervalArrayAt st' ivalsPtr ivals ⋆
               QqbarIsoIntervalSlotsAt (ivalsPtr + BitVec.ofNat 64 (32 * cnt.toNat))
                 (cap - cnt.toNat) ⋆
               FmpqPolyAt st' pPtr P ⋆ R) m' → Q (cnt, ()) m') ∧
         (cnt = qqbarErrCount →
           (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-            QqbarSlotsAt rootsPtr cap ⋆
+            WithDom (QqbarSlotsAt rootsPtr cap) dRoots' ⋆
             QqbarIsoIntervalSlotsAt ivalsPtr cap ⋆
             FmpqPolyAt st' pPtr P ⋆ R) m' → Q (qqbarErrCount, ()) m')
 
@@ -557,13 +652,14 @@ returns `QQBAR_ERR_COUNT` or `cnt ≤ deg P` pairwise-distinct certified complex
 def qqbarRootsFmpqPolySpec : Spec [i64, i64, i64] [i64] :=
   fun (ctxPtr, rootsPtr, pPtr, ()) m Q _ =>
     ∃ (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
-      (P : FmpqPoly) (cap : Nat) (R : Mem 64 → Prop),
+      (P : FmpqPoly) (cap : Nat) (dRoots : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ P.length > 0 ∧ P.length - 1 ≤ cap ∧
       (QqbarCtxAt ctxPtr st ar scrPtr scrCap ⋆
-        QqbarEmptySlotsAt rootsPtr cap ⋆
+        WithDom (QqbarSlotsAt rootsPtr cap) dRoots ⋆
         FmpqPolyAt st pPtr P ⋆ R) m ∧
-      ∀ (cnt : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
-        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+      ∀ (cnt : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRoots' : BitVec 64 → Prop)
+        (m' : Mem 64),
+        st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' → ar.Conserves ar' dRoots dRoots' →
         (cnt ≠ qqbarErrCount →
           ∀ roots : List (FmpzPoly × CComplex),
             roots.length = cnt.toNat → cnt.toNat ≤ cap →
@@ -571,12 +667,13 @@ def qqbarRootsFmpqPolySpec : Spec [i64, i64, i64] [i64] :=
             (∀ i j (hi : i < roots.length) (hj : j < roots.length),
               i ≠ j → (roots[i]'hi).2 ≠ (roots[j]'hj).2) →
             (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-              QqbarIsoArrayAt st' rootsPtr roots ⋆
-              QqbarSlotsAt (rootsPtr + BitVec.ofNat 64 (104 * cnt.toNat)) (cap - cnt.toNat) ⋆
+              WithDom (QqbarIsoArrayAt st' rootsPtr roots ⋆
+                QqbarSlotsAt (rootsPtr + BitVec.ofNat 64 (104 * cnt.toNat)) (cap - cnt.toNat))
+                dRoots' ⋆
               FmpqPolyAt st' pPtr P ⋆ R) m' → Q (cnt, ()) m') ∧
         (cnt = qqbarErrCount →
           (QqbarCtxAt ctxPtr st' ar' scrPtr scrCap ⋆
-            QqbarSlotsAt rootsPtr cap ⋆
+            WithDom (QqbarSlotsAt rootsPtr cap) dRoots' ⋆
             FmpqPolyAt st' pPtr P ⋆ R) m' → Q (qqbarErrCount, ()) m')
 
 end

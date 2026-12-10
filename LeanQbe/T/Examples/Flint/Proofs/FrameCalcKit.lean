@@ -156,6 +156,24 @@ theorem QqbarIsoIntervalArrayAt.mono {st st' : PoolState} (hExt : st.Extends st'
     sep_mono2 (fun _ h1 => QqbarIsoIntervalAt.mono hExt h1)
       (fun _ h2 => QqbarIsoIntervalArrayAt.mono hExt h2) hm
 
+theorem WithDom.mono {S : Type _} [MonoState S] {H : S → Mem 64 → Prop} [MonoHeap H]
+    {D : BitVec 64 → Prop} {s s' : S} {m : Mem 64}
+    (hExt : MonoState.Extends s s') (h : WithDom (H s) D m) :
+    WithDom (H s') D m :=
+  ⟨MonoHeap.mono hExt h.1, h.2⟩
+
+theorem QqbarUnaryRest.mono {st st' : PoolState} {resPtr xPtr : BitVec 64} {Px : FmpzPoly}
+    {zx : CComplex} {m : Mem 64} (hExt : st.Extends st')
+    (h : QqbarUnaryRest st resPtr xPtr Px zx m) : QqbarUnaryRest st' resPtr xPtr Px zx m := by
+  unfold QqbarUnaryRest at h ⊢
+  by_cases heq : resPtr = xPtr
+  · simp only [heq, ↓reduceIte] at h ⊢; exact h
+  · simp only [heq, ↓reduceIte] at h ⊢; exact QqbarIsoAt.mono hExt h
+
+instance {S : Type _} [MonoState S] (H : S → Mem 64 → Prop) [MonoHeap H]
+    (D : BitVec 64 → Prop) : MonoHeap (fun s => WithDom (H s) D) where
+  mono hExt h := WithDom.mono hExt h
+
 instance (p : BitVec 64) (q : BigRat) : MonoHeap (fun st : PoolState => BigRat.At st p q) where
   mono hExt h := BigRat.At.mono hExt h
 
@@ -173,6 +191,22 @@ instance (p : BitVec 64) (v : AcbVal) : MonoHeap (fun st : PoolState => AcbAt st
 
 instance (p : BitVec 64) (P : FmpzPoly) : MonoHeap (fun st : PoolState => FmpzPolyAt st p P) where
   mono hExt h := FmpzPolyAt.mono hExt h
+
+instance (p : BitVec 64) (P : FmpzPoly) (alloc : Nat) :
+    MonoHeap (fun st : PoolState => FmpzPolyAtCap st p P alloc) where
+  mono hExt h := FmpzPolyAtCap.mono hExt h
+
+instance (resPtr aPtr : BitVec 64) (A : FmpzPoly) :
+    MonoHeap (fun st : PoolState => FmpzPolyUnaryRest st resPtr aPtr A) where
+  mono hExt h := FmpzPolyUnaryRest.mono hExt h
+
+instance (resPtr aPtr bPtr : BitVec 64) (A B : FmpzPoly) :
+    MonoHeap (fun st : PoolState => FmpzPolyBinRest st resPtr aPtr bPtr A B) where
+  mono hExt h := FmpzPolyBinRest.mono hExt h
+
+instance (resPtr xPtr : BitVec 64) (Px : FmpzPoly) (zx : CComplex) :
+    MonoHeap (fun st : PoolState => QqbarUnaryRest st resPtr xPtr Px zx) where
+  mono hExt h := QqbarUnaryRest.mono hExt h
 
 instance (p : BitVec 64) (P : FmpqPoly) : MonoHeap (fun st : PoolState => FmpqPolyAt st p P) where
   mono hExt h := FmpqPolyAt.mono hExt h
@@ -303,11 +337,17 @@ private def isFlintBigNumSpatialHead (n : Name) : Bool :=
   | ``QDelta.At | ``QDelta.AtRat | ``QDelta.Slot
   | ``MagAt | ``MagSlot | ``Pair64At | ``Pair64Slot
   | ``ArbCtxAt | ``ArfAt | ``ArfSlot | ``ArbAt | ``ArbSlot | ``AcbAt | ``AcbSlot
+  | ``MemDom | ``WithDom
   | ``FlintArenaAt | ``FlintPolyCtxAt | ``BigRatArrayAt | ``BigRatSlotsAt
+  | ``FmpzPolyHdrSlot | ``FmpzPolyBufAt | ``FmpzPolySlotCap
+  | ``FmpzPolyRawAtCap | ``FmpzPolyAtCap
   | ``FmpzPolyRawAt | ``FmpzPolyAt | ``FmpzPolyEmptySlot | ``FmpzPolySlot
-  | ``FmpqPolyRawAt | ``FmpqPolyAt | ``FmpqPolyEmptySlot | ``FmpqPolySlot
-  | ``FmpqMatAt | ``FmpzMpolyAt
-  | ``QqbarAt | ``QqbarSlot | ``QqbarCtxAt | ``QqbarIsoIntervalAt
+  | ``FmpzPolyUnaryRest | ``FmpzPolyUnaryPre | ``FmpzPolyUnaryPost | ``FmpzPolyUnaryFail
+  | ``FmpzPolyBinRest | ``FmpzPolyBinPre | ``FmpzPolyBinPost | ``FmpzPolyBinFail
+  | ``FmpqPolyRawAt | ``FmpqPolyAt | ``FmpqPolyEmptySlot | ``FmpqPolySlot | ``FmpqPolySlotCap
+  | ``FmpqMatAt | ``FmpzMpolyAt | ``FmpzMpolySlotCap
+  | ``QqbarAt | ``QqbarSlot | ``QqbarHdrSlot | ``QqbarCtxAt | ``QqbarIsoIntervalAt
+  | ``QqbarUnaryRest | ``QqbarUnaryPre | ``QqbarUnaryPost | ``QqbarUnaryFail
   | ``QqbarIsoAt | ``QqbarEmptySlot | ``QqbarIsoArrayAt | ``QqbarEmptySlotsAt | ``QqbarSlotsAt
   | ``QqbarIsoIntervalArrayAt | ``QqbarIsoIntervalSlotsAt
   | ``CaExtAt | ``CaFieldAt | ``CaAt | ``CaSlot
@@ -320,7 +360,9 @@ private def isFlintBigNumHeavyHead (n : Name) : Bool :=
   match n with
   | ``PoolState | ``PoolState.Wf | ``PoolState.Extends
   | ``ArenaState | ``ArenaState.Wf | ``ArenaState.Extends
-  | ``BigInt.Denotes | ``BigIntListDenotes | ``ArfWord.Wf | ``MagWord.Wf
+  | ``ArenaState.Delta | ``ArenaState.Conserves | ``inRange
+  | ``BigInt.Denotes | ``BigIntListDenotes | ``FmpzPolyReads
+  | ``ArfWord.Wf | ``MagWord.Wf
   | ``caCtxExtends => true
   | _ => false
 
@@ -357,6 +399,13 @@ initialize FC.Ext.registerMonoPred {
   stateArgIdx := 0
   extRelName := ``PoolState.Extends
   monoThm := ``BigIntListDenotes.mono
+}
+
+initialize FC.Ext.registerMonoPred {
+  predName := ``FmpzPolyReads
+  stateArgIdx := 0
+  extRelName := ``PoolState.Extends
+  monoThm := ``FmpzPolyReads.mono
 }
 
 initialize FC.Ext.registerMonoPred {
@@ -444,6 +493,34 @@ initialize FC.Ext.registerMonoHeap {
   stateArgIdx := 0
   extRelName := ``PoolState.Extends
   monoThm := ``FmpzPolyAt.mono
+}
+
+initialize FC.Ext.registerMonoHeap {
+  heapName := ``FmpzPolyAtCap
+  stateArgIdx := 0
+  extRelName := ``PoolState.Extends
+  monoThm := ``FmpzPolyAtCap.mono
+}
+
+initialize FC.Ext.registerMonoHeap {
+  heapName := ``FmpzPolyUnaryRest
+  stateArgIdx := 0
+  extRelName := ``PoolState.Extends
+  monoThm := ``FmpzPolyUnaryRest.mono
+}
+
+initialize FC.Ext.registerMonoHeap {
+  heapName := ``FmpzPolyBinRest
+  stateArgIdx := 0
+  extRelName := ``PoolState.Extends
+  monoThm := ``FmpzPolyBinRest.mono
+}
+
+initialize FC.Ext.registerMonoHeap {
+  heapName := ``QqbarUnaryRest
+  stateArgIdx := 0
+  extRelName := ``PoolState.Extends
+  monoThm := ``QqbarUnaryRest.mono
 }
 
 initialize FC.Ext.registerMonoHeap {
