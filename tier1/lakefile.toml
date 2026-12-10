@@ -64,6 +64,10 @@ roots = [
 ]
 
 [[lean_lib]]
+name = "Tier1HostNumOptX64"
+roots = ["Tier1.Host.NumOptX64"]
+
+[[lean_lib]]
 name = "Tier1HostOracleArm64"
 roots = [
   "Tier1.Host.CecArm64",
@@ -129,6 +133,7 @@ name = "NativeExamplesCore"
 roots = [
   "Examples.NativeCollatz",
   "Examples.NativeLimbs",
+  "Examples.NativeNumOpt",
   "Examples.NativeCec.FastBvMiter",
   "Examples.NativeCec.CecCore",
   "Examples.NativeCec.CecCircuitCore",
@@ -151,6 +156,7 @@ roots = [
   "Examples.NativeCollatzX64",
   "Examples.NativeLratX64",
   "Examples.NativeLimbsX64",
+  "Examples.NativeNumOptX64",
 ]
 
 [[lean_lib]]

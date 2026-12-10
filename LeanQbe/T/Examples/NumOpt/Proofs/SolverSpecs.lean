@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Frontend.C0.ProjectElab
+meta import LeanQbe.T.Frontend.C0.ProjectElab
 
 /-!
 # `NumOpt.Proofs.SolverSpecs`: Hoisted Canonical Specs for All 16 VerifiedSolver Functions

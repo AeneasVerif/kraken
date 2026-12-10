@@ -77,7 +77,25 @@ def bwenSolverWorkBytes (n p nGroups andersonM : Nat) : Nat :=
     if mm == 0 then
       core
     else
-      core + (2 * (mm + 1) * p + mm * mm + 2 * mm) * 8
+      let stdExtra := (2 * (mm + 1) * p + mm * mm + 2 * mm) * 8
+      if n > p then
+        let capD := min p 512
+        let covWords := 96 * 96 + 96
+        let aaWords := (2 * (mm + 1) + 2) * capD
+        let nExtra := (3 * p + 35 + 7 * n + covWords + aaWords) * 8
+        core + max stdExtra nExtra
+      else
+        core + stdExtra
+
+/-- Exact minimum scratch bytes for `bwen_vsolv_solve_and_check_bytes`, matching
+`bwen_vsolv_work_bytes` in `bwen_verified_solver.h`
+(`64 + 104 + 32 + 168 = 368` fixed header + structs + aligned workspaces). -/
+def bwenVsolvWorkBytes (n p nGroups : Nat) : Nat :=
+  if n == 0 || p == 0 || n > bwenMaxDim || p > bwenMaxDim || nGroups > p then
+    0
+  else
+    let ng := if nGroups == 0 then 1 else nGroups
+    368 + (5 * p + 5 * n + ng) * 8 + align8 p
 
 /-! ## 2. Little-Endian ByteArray Codecs & Hex Formatting -/
 
@@ -332,6 +350,20 @@ def encodeBwenCertFromWork (tol : Float) (n p : Nat) (solverWork : ByteArray) : 
   let hdr := pushU64LE (pushF64LE (ByteArray.emptyWithCapacity (16 + payloadLen)) tol) 1
   hdr ++ solverWork.extract bwenOutHdrBytes (bwenOutHdrBytes + payloadLen)
 
+/-- Pack a primal-only (`flags = 0`, auto-derived dual `theta`) certificate directly from a
+solver `work` slice (`hdr64 ++ beta[p]`). -/
+def encodeBwenCertPrimalOnlyFromWork (tol : Float) (p : Nat) (solverWork : ByteArray) :
+    ByteArray :=
+  let payloadLen := p * 8
+  let hdr := pushU64LE (pushF64LE (ByteArray.emptyWithCapacity (16 + payloadLen)) tol) 0
+  hdr ++ solverWork.extract bwenOutHdrBytes (bwenOutHdrBytes + payloadLen)
+
+/-- Pack a primal-only (`flags = 0`) certificate from raw little-endian `f64` `beta` bytes
+(e.g., exported by an external primal-only solver such as `glmnet`). -/
+def encodeBwenCertPrimalOnlyFromBetaBytes (tol : Float) (betaBytes : ByteArray) : ByteArray :=
+  let hdr := pushU64LE (pushF64LE (ByteArray.emptyWithCapacity (16 + betaBytes.size)) tol) 0
+  hdr ++ betaBytes
+
 /-- Encode `bwen_solve_and_check_bytes` auxiliary config/warm-start buffer.
 Matches `bwen_solver.h`: `[0..8) tol`, `[8..16) max_iters`, `[16..24) flags_and_m`,
 optional `[24..24+8*p) warm_beta`. -/
@@ -349,6 +381,46 @@ def encodeBwenAuxBytes (tol : Float) (maxIters : UInt64 := 5000) (andersonM : UI
   if let some wb := warmBeta? then
     buf := pushF64ArrayLE buf wb
   return buf
+
+/-- Encode `bwen_vsolv_solve_and_check_bytes` auxiliary config/warm-start buffer.
+Matches `bwen_verified_solver.h`: `[0..8) tol`, `[8..16) max_iters`, `[16..24) flags`,
+optional `[24..24+8*p) beta_prop` (`warm_start = 1u`), optional `[24+8*p..+8*n) theta_prop`
+(`warm_start = 2u`). -/
+def encodeBwenVsolvAuxBytes (tol : Float) (maxIters : UInt64 := 5000)
+    (enableScreen : Bool := true) (checkFreq : UInt32 := 10)
+    (warmBeta? : Option (Array Float) := none)
+    (warmTheta? : Option (Array Float) := none) : ByteArray := Id.run do
+  let extraB := match warmBeta? with | some wb => wb.size * 8 | none => 0
+  let extraT := match warmTheta? with | some wt => wt.size * 8 | none => 0
+  let mut buf := ByteArray.emptyWithCapacity (24 + extraB + extraT)
+  let screenBit : UInt64 := if enableScreen then 0 else 0x100
+  let freqField : UInt64 := (checkFreq.toUInt64 &&& 0xFFFF) <<< 16
+  buf := pushF64LE buf tol
+  buf := pushU64LE buf maxIters
+  buf := pushU64LE buf (screenBit ||| freqField)
+  if let some wb := warmBeta? then
+    buf := pushF64ArrayLE buf wb
+    if let some wt := warmTheta? then
+      buf := pushF64ArrayLE buf wt
+  return buf
+
+/-- Pack a `warm_start == 2u` (`beta_prop ++ theta_prop`) Stage-2 `aux` buffer directly from a
+Stage-1 solver `work` slice (`hdr64 ++ beta[p] ++ theta[n]`), zero float re-encoding. -/
+def encodeBwenVsolvAuxFromWork (tol : Float) (maxIters : UInt64) (n p : Nat)
+    (solverWork : ByteArray) (enableScreen : Bool := true) (checkFreq : UInt32 := 10) :
+    ByteArray :=
+  let payloadLen := (p + n) * 8
+  let hdr := encodeBwenVsolvAuxBytes tol maxIters enableScreen checkFreq
+  hdr ++ solverWork.extract bwenOutHdrBytes (bwenOutHdrBytes + payloadLen)
+
+/-- Overwrite 8 little-endian bytes at byte offset `off` with IEEE-754 `f64` value `x`. -/
+def writeF64At (ba : ByteArray) (off : Nat) (x : Float) : ByteArray := Id.run do
+  let bits := x.toBits
+  let mut out := ba
+  for k in [0 : 8] do
+    let b := ((bits >>> UInt64.ofNat (k * 8)) &&& 0xFF).toUInt8
+    out := out.set! (off + k) b
+  return out
 
 /-- Decoded 64-byte output header shared by `bwen_check_bytes` and
 `bwen_solve_and_check_bytes`. -/
@@ -420,6 +492,9 @@ def BwenBenchCase.checkWorkBytes (c : BwenBenchCase) : Nat :=
 
 def BwenBenchCase.solverWorkBytes (c : BwenBenchCase) : Nat :=
   bwenSolverWorkBytes c.n c.p c.nGroups c.andersonM.toNat
+
+def BwenBenchCase.vsolvWorkBytes (c : BwenBenchCase) : Nat :=
+  bwenVsolvWorkBytes c.n c.p c.nGroups
 
 def BwenBenchCase.solverOutSliceBytes (c : BwenBenchCase) : Nat :=
   bwenOutHdrBytes + (c.p + c.n) * 8

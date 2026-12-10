@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Src.Checker
 public import LeanQbe.T.Examples.NumOpt.Proofs.Common
+public import LeanQbe.T.Frontend.C0.Layout
 import LeanQbe.T.FlatLemmas
 
 /-!

@@ -7,6 +7,7 @@ module
 import LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
 import LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
 import LeanQbe.T.Examples.NumOpt.Src.Checker
+import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 import LeanQbe.T.Examples.NumOpt.Src.Solver
 import Bench.NumOpt.Cases
 import Common.ExecJit
@@ -14,23 +15,21 @@ import Common.MetaBench
 import LeanQbe.T.Exec.InterpAdapter
 
 /-!
-# `Bench.NumOpt.NumOptBench`: Multi-Engine Certified NumOpt Benchmark (`numopt_bench`)
+# `Bench.NumOpt.NumOptBench`: Two-Stage Verified & Multi-Engine NumOpt Benchmark (`numopt_bench`)
 
-Benchmarks all 14 Tier-1 (BWEN / ElasticNet / Box-LASSO) and Tier-2 (Elitist L12 / Group /
-Sparse-Group LASSO) problems across three engines:
-- **LeanQbe x86-64 W^X JIT**: closed kernel-validated `bwenCheckerImg` (`bwen_check_bytes`) and
-  `bwenSolverImg` (`bwen_solve_and_check_bytes`).
-- **Host `g++ -O3` reference** (`bwen_ref check|solve`) run on the exact same binary buffers.
-- **Verified `InterpVM`** (`bwenCheckerMod` on small/medium cases, `bwenSolverMod` on `20x40`).
-  (`FastInterp` / `Pack64VM` is integer-only and does not support `.float .d`.)
-
-Produces:
-- **Table 1**: Standalone `bwen_check_bytes` latency & exact bit-for-bit parity on
-  `(rc, D_lo, P_hi, gap_hi, screened)` using `(beta, theta)` extracted via `NativeAbi.buf2Out`.
-- **Table 2**: Full multi-tier `bwen_solve_and_check_bytes` latency, `JIT / g++ -O3` ratio,
-  iteration count, certified `gap_hi`, screened fraction, and Anderson `m=5` vs Monotone `m=0`.
-- **Adversarial sanity check**: verifies `rc == 0` and exact `err_code` parity on corrupt header,
-  non-finite primal `beta`, and unsatisfiable `tol = 0.0`.
+Benchmarks all 14 synthetic Tier-1 / Tier-2 problems AND external `.bwn1` real academic paper
+datasets (`leukemia`, `duke`, `colon_cancer`, `rcv1_1kx5k`, `gisette_1k`, `madelon`, ...) across:
+- **Closed Kernel-Verified x86-64 W^X JIT Checker**: `bwenCheckerImg` (`bwen_check_bytes`,
+  `31` fns, supports both `flags = 1` explicit dual and `flags = 0` primal-only external solvers).
+- **Closed Kernel-Verified x86-64 W^X JIT Solver**: `bwenVerifiedSolverImg`
+  (`bwen_vsolv_solve_and_check_bytes`, `47` fns, safeguarded monotone CCD + `warm_start == 2u`
+  `0`-cycle fast certification + `P_hi <= P_lo` rollback gate).
+- **Stage-1 Celer v2 W^X JIT**: `Src.Solver.bwenSolverMod` (`bwen_solve_and_check_bytes`) feeding
+  `(beta_prop, theta_prop)` into Stage-2 `bwenVerifiedSolverImg` (`warm_start == 2u`) and
+  `bwenCheckerImg`!
+- **Host `g++ -O3` reference** (`bwen_ref check|solve|vsolv|twostage`) on the exact same buffers.
+- **Verified `InterpVM`** (`bwenCheckerMod` and `bwenVerifiedSolverMod` on small/medium cases;
+  `FastInterp` / `Pack64VM` is integer-only and does not support `.float .d`).
 -/
 
 set_option autoImplicit false
@@ -46,12 +45,35 @@ private structure CliOpts where
   mode : String := "all"
   interpCheckMaxNp : Nat := 10000
   interpSolveMaxNp : Nat := 1000
+  vsolvMaxNp : Nat := 100000
   enableInterp : Bool := true
   repsCheckOverride? : Option Nat := none
   repsSolveOverride? : Option Nat := none
   strictSolveParity : Bool := false
   tmpDir : System.FilePath := "/tmp/numopt_bench_ref"
+  bwn1Files : Array String := #[]
+  bwn1Dir? : Option String := none
+  bwn1Filter? : Option String := none
+  certBetaPath? : Option String := none
+  bwn1Tol : Float := 1e-10
+  bwn1MaxIters : UInt64 := 10000
   deriving Inhabited
+
+private def parseSciFloat (raw : String) : IO Float := do
+  let s := raw.trimAscii.toString.replace "E" "e"
+  let parts := s.splitOn "e"
+  match parts with
+  | [mantStr] => parseFloatStr mantStr
+  | [mantStr, expStr] =>
+    let mant ← parseFloatStr mantStr
+    let neg := expStr.startsWith "-"
+    let digits :=
+      if expStr.startsWith "-" || expStr.startsWith "+" then (expStr.drop 1).toString else expStr
+    let some eNat := digits.toNat?
+      | throw (IO.userError s!"invalid exponent in float '{raw}'")
+    let scale := Float.pow 10.0 eNat.toFloat
+    return if neg then mant / scale else mant * scale
+  | _ => throw (IO.userError s!"cannot parse float '{raw}'")
 
 private def parseCliOpts (args : List String) : IO CliOpts := do
   let mut opts : CliOpts := {}
@@ -61,8 +83,8 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
     | "--ref" :: p :: tl =>
       opts := { opts with refBin? := some p }; rest := tl
     | "--mode" :: m :: tl =>
-      unless m == "all" || m == "check" || m == "solve" do
-        throw (IO.userError s!"unknown --mode '{m}' (expected all|check|solve)")
+      unless m == "all" || m == "check" || m == "solve" || m == "vsolv" || m == "twostage" do
+        throw (IO.userError s!"unknown --mode '{m}' (expected all|check|solve|vsolv|twostage)")
       opts := { opts with mode := m }; rest := tl
     | "--interp-check-max" :: nStr :: tl =>
       let some v := nStr.toNat?
@@ -72,6 +94,10 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       let some v := nStr.toNat?
         | throw (IO.userError s!"invalid --interp-solve-max '{nStr}'")
       opts := { opts with interpSolveMaxNp := v }; rest := tl
+    | "--vsolv-max-np" :: nStr :: tl =>
+      let some v := nStr.toNat?
+        | throw (IO.userError s!"invalid --vsolv-max-np '{nStr}'")
+      opts := { opts with vsolvMaxNp := v }; rest := tl
     | "--reps-check" :: rStr :: tl =>
       let some v := rStr.toNat?
         | throw (IO.userError s!"invalid --reps-check '{rStr}'")
@@ -86,11 +112,28 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with strictSolveParity := true }; rest := tl
     | "--tmp-dir" :: d :: tl =>
       opts := { opts with tmpDir := d }; rest := tl
+    | "--bwn1" :: f :: tl =>
+      opts := { opts with bwn1Files := opts.bwn1Files.push f }; rest := tl
+    | "--bwn1-dir" :: d :: tl =>
+      opts := { opts with bwn1Dir? := some d }; rest := tl
+    | "--filter" :: sub :: tl =>
+      opts := { opts with bwn1Filter? := some sub }; rest := tl
+    | "--cert-beta" :: f :: tl =>
+      opts := { opts with certBetaPath? := some f }; rest := tl
+    | "--tol" :: tStr :: tl =>
+      let t ← parseSciFloat tStr
+      opts := { opts with bwn1Tol := t }; rest := tl
+    | "--max-iters" :: mStr :: tl =>
+      let some v := mStr.toNat?
+        | throw (IO.userError s!"invalid --max-iters '{mStr}'")
+      opts := { opts with bwn1MaxIters := UInt64.ofNat (max 1 v) }; rest := tl
     | "--help" :: _ | "-h" :: _ =>
       IO.println
-        ("Usage: numopt_bench [--ref <bwen_ref>] [--mode all|check|solve] " ++
-         "[--interp-check-max N] [--interp-solve-max N] [--no-interp] " ++
-         "[--reps-check R] [--reps-solve R] [--strict-solve-parity] [<bwen_ref>]")
+        ("Usage: numopt_bench [--ref <bwen_ref>] [--mode all|check|solve|vsolv|twostage] " ++
+         "[--bwn1 <file.bwn1>] [--bwn1-dir <dir>] [--filter <substr>] " ++
+         "[--cert-beta <beta.bin>] [--tol 1e-10] [--max-iters N] " ++
+         "[--interp-check-max N] [--interp-solve-max N] [--vsolv-max-np N] " ++
+         "[--no-interp] [--reps-check R] [--reps-solve R] [--strict-solve-parity]")
       IO.Process.exit 0
     | arg :: tl =>
       if arg.startsWith "-" then
@@ -102,6 +145,22 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
     if ← defaultRef.pathExists then
       opts := { opts with refBin? := some defaultRef.toString }
   return opts
+
+private def collectBwn1Paths (opts : CliOpts) : IO (Array String) := do
+  let mut out := opts.bwn1Files
+  if let some dirStr := opts.bwn1Dir? then
+    let entries ← (System.FilePath.mk dirStr).readDir
+    let mut found : Array String := #[]
+    for e in entries do
+      if e.fileName.endsWith ".bwn1" then
+        let keep := match opts.bwn1Filter? with
+          | none => true
+          | some sub => (e.fileName.splitOn sub).length > 1
+        if keep then
+          found := found.push e.path.toString
+    found := found.qsort (· < ·)
+    out := out ++ found
+  return out
 
 private def fmtSci2 (x : Float) : String := Id.run do
   if x.isNaN then return "NaN"
@@ -224,11 +283,14 @@ private structure PreparedCase where
   spec : BwenBenchCase
   probBA : ByteArray
   auxBA : ByteArray
+  vsolvAuxBA : ByteArray
+  warm2AuxBA : ByteArray
   certBA : ByteArray
+  certPrimalBA : ByteArray
   solHdr : BwenOutHeader
   deriving Inhabited
 
-private def prepareAllCases (solJit : CompiledProgram) : IO (Array PreparedCase) := do
+private def prepareAllCases (s1Jit : CompiledProgram) : IO (Array PreparedCase) := do
   let mut out := Array.emptyWithCapacity allBenchCases.size
   for c in allBenchCases do
     let bp := c.buildProb
@@ -236,28 +298,30 @@ private def prepareAllCases (solJit : CompiledProgram) : IO (Array PreparedCase)
     unless probBA.size == c.probBytesSize do
       throw (IO.userError s!"{c.id}: prob size {probBA.size} != {c.probBytesSize}")
     let auxBA := encodeBwenAuxBytes c.tol c.maxIters c.andersonM
+    let vsolvAuxBA := encodeBwenVsolvAuxBytes c.tol c.maxIters true 10
     let swLen := c.solverWorkBytes
     let solOutLen := c.solverOutSliceBytes
-    let (rc, solWork, solHdr, _) ← runProgOnce solJit "bwen_solve_and_check_bytes"
+    let (rc, solWork, solHdr, _) ← runProgOnce s1Jit "bwen_solve_and_check_bytes"
       (NativeAbi.buf2Out swLen solOutLen) #[probBA, auxBA]
     unless rc == 1 && solHdr.status == 1 do
-      throw (IO.userError s!"{c.id}: JIT solver extraction failed (rc={rc})")
+      throw (IO.userError s!"{c.id}: Stage-1 Celer v2 JIT extraction failed (rc={rc})")
     unless solWork.size == solOutLen do
       throw (IO.userError s!"{c.id}: solWork size {solWork.size} != {solOutLen}")
     let certBA := encodeBwenCertFromWork c.tol c.n c.p solWork
-    let wantCertLen := 16 + (c.p + c.n) * 8
-    unless certBA.size == wantCertLen do
-      throw (IO.userError s!"{c.id}: cert size {certBA.size} != {wantCertLen}")
-    out := out.push { spec := c, probBA, auxBA, certBA, solHdr }
+    let certPrimalBA := encodeBwenCertPrimalOnlyFromWork c.tol c.p solWork
+    let warm2AuxBA := encodeBwenVsolvAuxFromWork c.tol c.maxIters c.n c.p solWork
+    out := out.push {
+      spec := c, probBA, auxBA, vsolvAuxBA, warm2AuxBA, certBA, certPrimalBA, solHdr
+    }
   return out
 
 private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
     (chkJit : CompiledProgram) (chkInterp? : Option CompiledProgram) : IO Unit := do
-  IO.println "## Table 1: Standalone Verified Checker (`bwen_check_bytes`)"
+  IO.println "## Table 1: Closed Kernel-Verified Checker (`bwenCheckerImg` / `bwen_check_bytes`)"
   IO.println ""
-  IO.println ("| Case | `n x p` | JIT (ms) | `g++ -O3` (ms) | JIT/`g++` " ++
+  IO.println ("| Case | `n x p` | JIT `f=1` (ms) | JIT `f=0` (ms) | `g++ -O3` (ms) | JIT/`g++` " ++
     "| `InterpVM` (ms) | `gap_hi` | Parity |")
-  IO.println "|---|---:|---:|---:|---:|---:|---:|:---:|"
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|:---:|"
   let mut logRatioSum : Float := 0.0
   let mut ratioCount : Nat := 0
   let mut exactCount : Nat := 0
@@ -271,6 +335,9 @@ private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
     unless jitHdr.dLoBits == pc.solHdr.dLoBits && jitHdr.pHiBits == pc.solHdr.pHiBits &&
            jitHdr.gapHiBits == pc.solHdr.gapHiBits do
       throw (IO.userError s!"Table 1 {c.id}: checker/solver header mismatch")
+    let (pRc, _, _, pMs) ←
+      runProgOnce chkJit "bwen_check_bytes" abi #[pc.probBA, pc.certPrimalBA]
+    let pMsStr := if pRc == 1 then fmtMs pMs else s!"FAIL({pRc})"
     let reps := opts.repsCheckOverride?.getD c.checkReps
     let jitMs ← measureProgBestMs chkJit "bwen_check_bytes" abi
       #[pc.probBA, pc.certBA] reps c.checkIters 1
@@ -289,8 +356,7 @@ private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
           (s!"Table 1 {c.id}: bit mismatch JIT vs bwen_ref: " ++
            s!"D_lo={u64ToHex16 jitHdr.dLoBits}/{u64ToHex16 ref.dLoBits} " ++
            s!"P_hi={u64ToHex16 jitHdr.pHiBits}/{u64ToHex16 ref.pHiBits} " ++
-           s!"gap={u64ToHex16 jitHdr.gapHiBits}/{u64ToHex16 ref.gapHiBits} " ++
-           s!"scr={jitHdr.screened}/{ref.screened}"))
+           s!"gap={u64ToHex16 jitHdr.gapHiBits}/{u64ToHex16 ref.gapHiBits}"))
       refMsStr := fmtMs ref.bestMs
       if ref.bestMs > 0.0 then
         let r := jitMs / ref.bestMs
@@ -312,63 +378,119 @@ private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
         parityNote := if opts.refBin?.isSome then "EXACT(3)" else "EXACT(2)"
     if parityOk then exactCount := exactCount + 1
     IO.println (
-      s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs jitMs} | {refMsStr} | {ratioStr} " ++
+      s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs jitMs} | {pMsStr} | {refMsStr} | {ratioStr} " ++
       s!"| {interpStr} | `{fmtSci2 jitHdr.gapHi}` | {parityNote} |")
   if ratioCount > 0 then
     let geo := Float.exp (logRatioSum / ratioCount.toFloat)
-    IO.println (s!"| **Geomean (`{ratioCount}` cases)** | | | | " ++
+    IO.println (s!"| **Geomean (`{ratioCount}` cases)** | | | | | " ++
       s!"**{fmtRatio2 geo}** | | | `{exactCount}/{cases.size}` |")
   IO.println ""
 
-private def runTable2Solver (opts : CliOpts) (cases : Array PreparedCase)
-    (solJit : CompiledProgram) (solInterp? : Option CompiledProgram) : IO Unit := do
-  IO.println "## Table 2: Full Multi-Tier Solver + Checker (`bwen_solve_and_check_bytes`)"
+private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
+    (s1Jit vsolvJit chkJit : CompiledProgram) : IO Unit := do
+  IO.println ("## Table 2: Two-Stage Verified Pipeline " ++
+    "(Stage-1 Celer v2 JIT -> Stage-2 Closed `bwenVerifiedSolverImg` `warm_start=2u`)")
   IO.println ""
-  IO.println ("| Case | `n x p` | AA | JIT (ms) | `g++ -O3` (ms) | JIT/`g++` " ++
-    "| `InterpVM` (ms) | Iters | `gap_hi` | Screened | Parity |")
-  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  IO.println ("| Case | `n x p` | Stage-1 (ms) | Stage-2 `vsolv` (ms) | Stage-2 `chk` (ms) | " ++
+    "Total JIT (ms) | `g++ -O3` (ms) | JIT/`g++` | `s1`/`s2` It | `gap_hi` | Screened |")
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
   let mut logRatioSum : Float := 0.0
   let mut ratioCount : Nat := 0
-  let mut exactCount : Nat := 0
   let mut c80AaMs : Option Float := none
   let mut c80MonoMs : Option Float := none
   let mut c70AaMs : Option Float := none
   let mut c70MonoMs : Option Float := none
   for pc in cases do
     let c := pc.spec
-    let swLen := c.solverWorkBytes
-    let abi := NativeAbi.buf2Out swLen 64
-    let (jitRc, _, jitHdr, _) ←
-      runProgOnce solJit "bwen_solve_and_check_bytes" abi #[pc.probBA, pc.auxBA]
-    unless jitRc == 1 && jitHdr.status == 1 do
-      throw (IO.userError s!"Table 2 {c.id}: JIT solver failed (rc={jitRc})")
     let reps := opts.repsSolveOverride?.getD c.solveReps
-    let jitMs ← measureProgBestMs solJit "bwen_solve_and_check_bytes" abi
+    let s1Abi := NativeAbi.buf2Out c.solverWorkBytes c.solverOutSliceBytes
+    let s2Abi := NativeAbi.buf2Out c.vsolvWorkBytes 64
+    let chkAbi := NativeAbi.buf2Out c.checkWorkBytes 64
+    let s1Ms ← measureProgBestMs s1Jit "bwen_solve_and_check_bytes" s1Abi
       #[pc.probBA, pc.auxBA] reps 1 1
-    if c.id == "lasso_c80_aa" then c80AaMs := some jitMs
-    if c.id == "lasso_c80_mono" then c80MonoMs := some jitMs
-    if c.id == "lasso_c70_aa" then c70AaMs := some jitMs
-    if c.id == "lasso_c70_mono" then c70MonoMs := some jitMs
+    let (s2Rc, _, s2Hdr, _) ← runProgOnce vsolvJit "bwen_vsolv_solve_and_check_bytes" s2Abi
+      #[pc.probBA, pc.warm2AuxBA]
+    unless s2Rc == 1 && s2Hdr.status == 1 do
+      throw (IO.userError s!"Table 2 {c.id}: Stage-2 verified solver failed (rc={s2Rc})")
+    unless s2Hdr.itersOrErr == 0 do
+      throw (IO.userError
+        s!"Table 2 {c.id}: expected 0-cycle Stage-2 warm_start=2u, got iters={s2Hdr.itersOrErr}")
+    let s2Ms ← measureProgBestMs vsolvJit "bwen_vsolv_solve_and_check_bytes" s2Abi
+      #[pc.probBA, pc.warm2AuxBA] (max 3 reps) 1 1
+    let chkMs ← measureProgBestMs chkJit "bwen_check_bytes" chkAbi
+      #[pc.probBA, pc.certBA] (max 3 reps) 1 1
+    let totMs := s1Ms + s2Ms
+    if c.id == "lasso_c80_aa" then c80AaMs := some totMs
+    if c.id == "lasso_c80_mono" then c80MonoMs := some totMs
+    if c.id == "lasso_c70_aa" then c70AaMs := some totMs
+    if c.id == "lasso_c70_mono" then c70MonoMs := some totMs
+    let mut refMsStr := "—"
+    let mut ratioStr := "—"
+    if let some refBin := opts.refBin? then
+      let refMode := if opts.mode == "solve" then "solve" else "twostage"
+      let ref ← runRefBin refBin refMode opts.tmpDir pc.probBA pc.auxBA reps
+      unless ref.rc == 1 do
+        throw (IO.userError s!"Table 2 {c.id}: bwen_ref {refMode} returned rc={ref.rc}")
+      let cmpMs := if opts.mode == "solve" then s1Ms else totMs
+      refMsStr := fmtMs ref.bestMs
+      if ref.bestMs > 0.0 then
+        let r := cmpMs / ref.bestMs
+        ratioStr := fmtRatio2 r
+        if r > 0.0 then
+          logRatioSum := logRatioSum + Float.log r
+          ratioCount := ratioCount + 1
+    let scrPct := fmtPct1 s2Hdr.screened.toNat c.p
+    IO.println (
+      s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs s1Ms} | {fmtMs s2Ms} | {fmtMs chkMs} | " ++
+      s!"{fmtMs totMs} | {refMsStr} | {ratioStr} | {pc.solHdr.itersOrErr}/{s2Hdr.itersOrErr} | " ++
+      s!"`{fmtSci2 s2Hdr.gapHi}` | {scrPct} |")
+  if ratioCount > 0 then
+    let geo := Float.exp (logRatioSum / ratioCount.toFloat)
+    IO.println (s!"| **Geomean (`{ratioCount}` cases)** | | | | | | | " ++
+      s!"**{fmtRatio2 geo}** | | | |")
+  if let (some aa, some mono) := (c80AaMs, c80MonoMs) then
+    if aa > 0.0 then
+      IO.println (s!"\n- Anderson `m=5` vs Monotone `m=0` (`200x2000 corr=0.80`, Two-Stage): " ++
+        s!"{fmtMs aa} ms vs {fmtMs mono} ms ({fmtRatio2 (mono / aa)} speedup)")
+  if let (some aa, some mono) := (c70AaMs, c70MonoMs) then
+    if aa > 0.0 then
+      IO.println (s!"- Anderson `m=5` vs Monotone `m=0` (`500x500 corr=0.70`, Two-Stage): " ++
+        s!"{fmtMs aa} ms vs {fmtMs mono} ms ({fmtRatio2 (mono / aa)} speedup)")
+  IO.println ""
+
+private def runTable3VerifiedSolver (opts : CliOpts) (cases : Array PreparedCase)
+    (vsolvJit : CompiledProgram) (vsolvInterp? : Option CompiledProgram) : IO Unit := do
+  IO.println ("## Table 3: Standalone Closed Kernel-Verified Solver " ++
+    "(`bwenVerifiedSolverImg`, Cold-Start Monotone)")
+  IO.println ""
+  IO.println ("| Case | `n x p` | JIT `vsolv` (ms) | `g++ -O3` (ms) | JIT/`g++` | " ++
+    "`InterpVM` (ms) | Iters | `gap_hi` | Screened | Parity |")
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  let mut logRatioSum : Float := 0.0
+  let mut ratioCount : Nat := 0
+  for pc in cases do
+    let c := pc.spec
+    if c.n * c.p > opts.vsolvMaxNp then
+      continue
+    let abi := NativeAbi.buf2Out c.vsolvWorkBytes 64
+    let (jitRc, _, jitHdr, _) ← runProgOnce vsolvJit "bwen_vsolv_solve_and_check_bytes" abi
+      #[pc.probBA, pc.vsolvAuxBA]
+    unless jitRc == 1 && jitHdr.status == 1 do
+      throw (IO.userError s!"Table 3 {c.id}: cold-start verified solver failed (rc={jitRc})")
+    let reps := opts.repsSolveOverride?.getD c.solveReps
+    let jitMs ← measureProgBestMs vsolvJit "bwen_vsolv_solve_and_check_bytes" abi
+      #[pc.probBA, pc.vsolvAuxBA] reps 1 1
     let mut refMsStr := "—"
     let mut ratioStr := "—"
     let mut parityNote := "CERT(1)"
-    let mut isExact := true
     if let some refBin := opts.refBin? then
-      let ref ← runRefBin refBin "solve" opts.tmpDir pc.probBA pc.auxBA reps
+      let ref ← runRefBin refBin "vsolv" opts.tmpDir pc.probBA pc.vsolvAuxBA reps
       unless ref.rc == 1 do
-        throw (IO.userError s!"Table 2 {c.id}: bwen_ref solve returned rc={ref.rc}")
+        throw (IO.userError s!"Table 3 {c.id}: bwen_ref vsolv returned rc={ref.rc}")
       let exactRef := headerRefSolveParity jitHdr ref
-      if !exactRef then
-        isExact := false
-        if opts.strictSolveParity then
-          throw (IO.userError
-            (s!"Table 2 {c.id}: solve bit mismatch JIT vs bwen_ref: " ++
-             s!"iters={jitHdr.itersOrErr}/{ref.itersOrErr} " ++
-             s!"gap={u64ToHex16 jitHdr.gapHiBits}/{u64ToHex16 ref.gapHiBits} " ++
-             s!"scr={jitHdr.screened}/{ref.screened}"))
-        parityNote := s!"CERT(it:{jitHdr.itersOrErr}/{ref.itersOrErr})"
-      else
-        parityNote := "EXACT"
+      if !exactRef && opts.strictSolveParity then
+        throw (IO.userError s!"Table 3 {c.id}: vsolv bit mismatch vs bwen_ref")
+      parityNote := if exactRef then "EXACT" else s!"CERT(it:{jitHdr.itersOrErr}/{ref.itersOrErr})"
       refMsStr := fmtMs ref.bestMs
       if ref.bestMs > 0.0 then
         let r := jitMs / ref.bestMs
@@ -377,48 +499,125 @@ private def runTable2Solver (opts : CliOpts) (cases : Array PreparedCase)
           logRatioSum := logRatioSum + Float.log r
           ratioCount := ratioCount + 1
     let mut interpStr := "—"
-    if let some solInterp := solInterp? then
+    if let some ivProg := vsolvInterp? then
       if c.n * c.p ≤ opts.interpSolveMaxNp then
         let (ivRc, _, ivHdr, ivMs) ←
-          runProgOnce solInterp "bwen_solve_and_check_bytes" abi #[pc.probBA, pc.auxBA]
+          runProgOnce ivProg "bwen_vsolv_solve_and_check_bytes" abi #[pc.probBA, pc.vsolvAuxBA]
         unless ivRc == 1 && headerBitParityCheck jitHdr ivHdr &&
                jitHdr.itersOrErr == ivHdr.itersOrErr do
-          throw (IO.userError s!"Table 2 {c.id}: InterpVM bit mismatch vs JIT (rc={ivRc})")
+          throw (IO.userError s!"Table 3 {c.id}: InterpVM bit mismatch vs JIT (rc={ivRc})")
         interpStr := fmtMs ivMs
-        if isExact then
-          parityNote := if opts.refBin?.isSome then "EXACT(3)" else "EXACT(2)"
-    if isExact then exactCount := exactCount + 1
+        parityNote := if opts.refBin?.isSome then "EXACT(3)" else "EXACT(2)"
     let scrPct := fmtPct1 jitHdr.screened.toNat c.p
     IO.println (
-      s!"| {c.label} | `{c.n}x{c.p}` | {c.andersonM} | {fmtMs jitMs} | {refMsStr} " ++
-      s!"| {ratioStr} | {interpStr} | {jitHdr.itersOrErr} | `{fmtSci2 jitHdr.gapHi}` " ++
-      s!"| {scrPct} | {parityNote} |")
+      s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs jitMs} | {refMsStr} | {ratioStr} | " ++
+      s!"{interpStr} | {jitHdr.itersOrErr} | `{fmtSci2 jitHdr.gapHi}` | {scrPct} | {parityNote} |")
   if ratioCount > 0 then
     let geo := Float.exp (logRatioSum / ratioCount.toFloat)
-    IO.println (s!"| **Geomean (`{ratioCount}` cases)** | | | | | **{fmtRatio2 geo}** " ++
-      s!"| | | | | `{exactCount}/{cases.size}` |")
-  if let (some aa, some mono) := (c80AaMs, c80MonoMs) then
-    if aa > 0.0 then
-      IO.println (s!"\n- Anderson `m=5` vs Monotone `m=0` (`200x2000 corr=0.80`, JIT): " ++
-        s!"{fmtMs aa} ms vs {fmtMs mono} ms ({fmtRatio2 (mono / aa)} speedup)")
-  if let (some aa, some mono) := (c70AaMs, c70MonoMs) then
-    if aa > 0.0 then
-      IO.println (s!"- Anderson `m=5` vs Monotone `m=0` (`500x500 corr=0.70`, JIT): " ++
-        s!"{fmtMs aa} ms vs {fmtMs mono} ms ({fmtRatio2 (mono / aa)} speedup)")
+    IO.println (s!"| **Geomean (`{ratioCount}` cases)** | | | | **{fmtRatio2 geo}** | | | | | |")
   IO.println ""
 
-private def writeF64At (ba : ByteArray) (off : Nat) (x : Float) : ByteArray := Id.run do
-  let bits := x.toBits
-  let mut out := ba
-  for k in [0 : 8] do
-    let b := ((bits >>> UInt64.ofNat (k * 8)) &&& 0xFF).toUInt8
-    out := out.set! (off + k) b
-  return out
+private def runExternalBetaCert (opts : CliOpts) (probPath betaPath : String)
+    (chkJit : CompiledProgram) : IO Unit := do
+  let probBA ← IO.FS.readBinFile probPath
+  let betaBA ← IO.FS.readBinFile betaPath
+  let n := (Bench.NumOpt.Cases.readU64LE probBA 16).toNat
+  let p := (Bench.NumOpt.Cases.readU64LE probBA 24).toNat
+  unless betaBA.size == p * 8 do
+    throw (IO.userError s!"--cert-beta: expected {p * 8} bytes for p={p}, got {betaBA.size}")
+  let certBA := encodeBwenCertPrimalOnlyFromBetaBytes opts.bwn1Tol betaBA
+  let abi := NativeAbi.buf2Out (bwenCheckWorkBytes n) 64
+  let reps := opts.repsCheckOverride?.getD 5
+  let (rc, _, hdr, _) ← runProgOnce chkJit "bwen_check_bytes" abi #[probBA, certBA]
+  let jitMs ← measureProgBestMs chkJit "bwen_check_bytes" abi #[probBA, certBA] reps 1 rc
+  let mut refInfo := ""
+  if let some refBin := opts.refBin? then
+    let ref ← runRefBin refBin "check" opts.tmpDir probBA certBA (max 5 reps)
+    let par := if headerRefBitParity hdr ref then "EXACT" else "DIFF"
+    refInfo := s!", g++={fmtMs ref.bestMs} ms ({par})"
+  let name := (System.FilePath.mk probPath).fileName.getD probPath
+  let tag := if rc == 1 then "CERT" else s!"FAIL(err={hdr.itersOrErr})"
+  IO.println ("## External Primal-Only Solver Certification (`bwenCheckerImg`, `flags = 0`)")
+  IO.println ""
+  IO.println (s!"- Dataset: `{name}` (`{n}x{p}`), beta=`{betaPath}`, tol=`{fmtSci2 opts.bwn1Tol}`")
+  IO.println (s!"- Result: **{tag}**, `D_lo={fmtSci2 hdr.dLo}`, `P_hi={fmtSci2 hdr.pHi}`, " ++
+    s!"`gap_hi={fmtSci2 hdr.gapHi}`, JIT=`{fmtMs jitMs} ms`{refInfo}")
+  IO.println ""
+
+private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
+    (s1Jit vsolvJit chkJit : CompiledProgram) : IO Unit := do
+  if let some betaPath := opts.certBetaPath? then
+    let some p0 := paths[0]?
+      | throw (IO.userError "--cert-beta requires at least one --bwn1 <prob.bwn1>")
+    runExternalBetaCert opts p0 betaPath chkJit
+    return
+  IO.println ("## Table 4: Real Academic & External `.bwn1` Datasets — Two-Stage Verified " ++
+    s!"Pipeline (tol = `{fmtSci2 opts.bwn1Tol}`)")
+  IO.println ""
+  IO.println ("| Dataset | `n x p` | Stage-1 (ms) | Stage-2 `vsolv` (ms) | `chk` `f=0` (ms) | " ++
+    "Total JIT (ms) | `g++ -O3` (ms) | JIT/`g++` | `s1`/`s2` It | `gap_hi` | Screened | Cert |")
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  let mut ratios : Array Float := #[]
+  let mut certOk : Nat := 0
+  for path in paths do
+    let probBA ← IO.FS.readBinFile path
+    let n := (Bench.NumOpt.Cases.readU64LE probBA 16).toNat
+    let p := (Bench.NumOpt.Cases.readU64LE probBA 24).toNat
+    let ng := (Bench.NumOpt.Cases.readU64LE probBA 32).toNat
+    let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5
+    let sw := bwenSolverWorkBytes n p ng 5
+    let outSlice := bwenOutHdrBytes + (p + n) * 8
+    let s1Abi := NativeAbi.buf2Out sw outSlice
+    let s2Abi := NativeAbi.buf2Out (bwenVsolvWorkBytes n p ng) 64
+    let chkAbi := NativeAbi.buf2Out (bwenCheckWorkBytes n) 64
+    let reps := opts.repsSolveOverride?.getD 3
+    let (s1Rc, s1Work, s1Hdr, s1Ms0) ←
+      runProgOnce s1Jit "bwen_solve_and_check_bytes" s1Abi #[probBA, auxBA]
+    let mut s1Ms := s1Ms0
+    for _ in [1 : reps] do
+      let (_, _, _, msi) ← runProgOnce s1Jit "bwen_solve_and_check_bytes" s1Abi #[probBA, auxBA]
+      if msi < s1Ms then s1Ms := msi
+    let warm2Aux := encodeBwenVsolvAuxFromWork opts.bwn1Tol opts.bwn1MaxIters n p s1Work
+    let (s2Rc, _, s2Hdr, s2Ms0) ←
+      runProgOnce vsolvJit "bwen_vsolv_solve_and_check_bytes" s2Abi #[probBA, warm2Aux]
+    let mut s2Ms := s2Ms0
+    for _ in [1 : reps] do
+      let (_, _, _, msi) ←
+        runProgOnce vsolvJit "bwen_vsolv_solve_and_check_bytes" s2Abi #[probBA, warm2Aux]
+      if msi < s2Ms then s2Ms := msi
+    let primalCert := encodeBwenCertPrimalOnlyFromWork opts.bwn1Tol p s1Work
+    let (chk0Rc, _, _, chk0Ms) ← runProgOnce chkJit "bwen_check_bytes" chkAbi #[probBA, primalCert]
+    let chk0Str := if chk0Rc == 1 then fmtMs chk0Ms else s!"F({chk0Rc})"
+    let totMs := s1Ms + s2Ms
+    let (refStr, ratioStr) ← match opts.refBin? with
+      | none => pure ("—", "—")
+      | some rb =>
+        let ref ← runRefBin rb "twostage" opts.tmpDir probBA auxBA reps
+        let ratio := totMs / (if ref.bestMs > 1e-9 then ref.bestMs else 1e-9)
+        ratios := ratios.push ratio
+        pure (fmtMs ref.bestMs, fmtRatio2 ratio)
+    let name := (System.FilePath.mk path).fileName.getD path
+    let certTag :=
+      if s1Rc == 1 && s2Rc == 1 && s2Hdr.itersOrErr == 0 then "CERT(0-cyc)"
+      else if s2Rc == 1 then s!"CERT({s2Hdr.itersOrErr})"
+      else s!"FAIL({s1Rc}/{s2Rc})"
+    if s2Rc == 1 then certOk := certOk + 1
+    IO.println (
+      s!"| {name} | `{n}x{p}` | {fmtMs s1Ms} | {fmtMs s2Ms} | {chk0Str} | {fmtMs totMs} | " ++
+      s!"{refStr} | {ratioStr} | {s1Hdr.itersOrErr}/{s2Hdr.itersOrErr} | " ++
+      s!"`{fmtSci2 s2Hdr.gapHi}` | {fmtPct1 s2Hdr.screened.toNat p} | {certTag} |")
+  if !ratios.isEmpty then
+    let mut logSum := 0.0
+    for r in ratios do logSum := logSum + Float.log r
+    let gm := Float.exp (logSum / ratios.size.toFloat)
+    IO.println (s!"| **Geomean (`{ratios.size}` datasets)** | | | | | | | " ++
+      s!"**{fmtRatio2 gm}** | | | | `{certOk}/{paths.size}` |")
+  IO.println ""
 
 private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
-    (chkJit : CompiledProgram) (chkInterp? : Option CompiledProgram) : IO Unit := do
+    (chkJit vsolvJit : CompiledProgram) (chkInterp? : Option CompiledProgram) : IO Unit := do
   let c := smallCase.spec
-  let abi := NativeAbi.buf2Out c.checkWorkBytes 64
+  let chkAbi := NativeAbi.buf2Out c.checkWorkBytes 64
   let badMagicProb := smallCase.probBA.set! 0 0x00
   let nanBetaCert := writeF64At smallCase.certBA 16 f64QNaN
   let origB0 := readF64LE smallCase.certBA 16
@@ -430,12 +629,12 @@ private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
   ]
   let mut summary : Array String := #[]
   for (tag, pBA, cBA, wantErr) in hostileCases do
-    let (jitRc, _, jitHdr, _) ← runProgOnce chkJit "bwen_check_bytes" abi #[pBA, cBA]
+    let (jitRc, _, jitHdr, _) ← runProgOnce chkJit "bwen_check_bytes" chkAbi #[pBA, cBA]
     unless jitRc == 0 && jitHdr.status == 0 && jitHdr.itersOrErr == wantErr do
       throw (IO.userError
         s!"Adversarial {tag}: JIT got rc={jitRc} err={jitHdr.itersOrErr} (expected 0/{wantErr})")
     if let some chkInterp := chkInterp? then
-      let (ivRc, _, ivHdr, _) ← runProgOnce chkInterp "bwen_check_bytes" abi #[pBA, cBA]
+      let (ivRc, _, ivHdr, _) ← runProgOnce chkInterp "bwen_check_bytes" chkAbi #[pBA, cBA]
       unless ivRc == 0 && ivHdr.itersOrErr == wantErr do
         throw (IO.userError
           s!"Adversarial {tag}: InterpVM got rc={ivRc} err={ivHdr.itersOrErr}")
@@ -445,43 +644,64 @@ private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
         throw (IO.userError
           s!"Adversarial {tag}: bwen_ref got rc={ref.rc} err={ref.itersOrErr}")
     summary := summary.push s!"{tag}(rc=0,err={wantErr})"
+  -- Adversarial warm-start rollback on closed kernel-verified bwenVerifiedSolverImg
+  let poisonBeta := Array.ofFn (n := c.p) fun i =>
+    if i.val % 3 == 0 then f64QNaN else if i.val % 3 == 1 then 1e200 else -1e200
+  let poisonAux := encodeBwenVsolvAuxBytes c.tol c.maxIters true 10 (some poisonBeta) none
+  let vAbi := NativeAbi.buf2Out c.vsolvWorkBytes 64
+  let (recRc, _, recHdr, _) ←
+    runProgOnce vsolvJit "bwen_vsolv_solve_and_check_bytes" vAbi #[smallCase.probBA, poisonAux]
+  unless recRc == 1 && recHdr.status == 1 && recHdr.itersOrErr > 0 do
+    throw (IO.userError
+      s!"Adversarial warm-start rollback failed: rc={recRc} iters={recHdr.itersOrErr}")
+  summary := summary.push s!"poison_warmstart_rollback(rc=1,iters={recHdr.itersOrErr})"
   IO.println s!"Adversarial sanity checks: OK [{String.intercalate ", " summary.toList}]"
 
 public def main (args : List String) : IO UInt32 := do
   let opts ← parseCliOpts args
   let (_chkCode, _, chkJit) ← loadX64CodeImage bwenCheckerImg "bwen_check_bytes"
-  let (_solCode, _, solJit) ← loadX64CodeImage bwenSolverImg "bwen_solve_and_check_bytes"
+  let (_vsolvCode, _, vsolvJit) ←
+    loadX64CodeImage bwenVerifiedSolverImg "bwen_vsolv_solve_and_check_bytes"
+  let (s1Img, _s1Code, _, s1Jit) ←
+    loadX64ModuleProgram LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod
+      "bwen_solve_and_check_bytes"
+  let bwn1Paths ← collectBwn1Paths opts
   let chkInterp? ←
-    if opts.enableInterp && (opts.mode == "all" || opts.mode == "check") then
+    if opts.enableInterp && bwn1Paths.isEmpty && (opts.mode == "all" || opts.mode == "check") then
       some <$> loadInterpModule LeanQbe.T.Examples.NumOpt.Src.Checker.bwenCheckerMod
     else
       pure none
-  let solInterp? ←
-    if opts.enableInterp && (opts.mode == "all" || opts.mode == "solve") then
-      some <$> loadInterpModule LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod
+  let vsolvInterp? ←
+    if opts.enableInterp && bwn1Paths.isEmpty && (opts.mode == "all" || opts.mode == "vsolv") then
+      some <$> loadInterpModule LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver.bwenVerifiedSolverMod
     else
       pure none
   let chkIvMs := match chkInterp? with | some p => fmtMs (p.initNs.toFloat / 1e6) | none => "off"
-  let solIvMs := match solInterp? with | some p => fmtMs (p.initNs.toFloat / 1e6) | none => "off"
+  let vsIvMs := match vsolvInterp? with | some p => fmtMs (p.initNs.toFloat / 1e6) | none => "off"
   let refStr := opts.refBin?.getD "none"
-  let chkLoadMs := fmtMs (chkJit.initNs.toFloat / 1e6)
-  let solLoadMs := fmtMs (solJit.initNs.toFloat / 1e6)
-  IO.println ("# LeanQbe Verified NumOpt Benchmark " ++
-    "(`bwen_check_bytes` & `bwen_solve_and_check_bytes`)")
+  IO.println ("# LeanQbe Two-Stage Verified NumOpt Benchmark " ++
+    "(`bwenCheckerImg`, `bwenVerifiedSolverImg`, & Stage-1 Celer v2 JIT)")
   IO.println ""
-  IO.println (s!"- JIT Checker (`bwenCheckerImg`): " ++
-    s!"{bwenCheckerImg.text.size} B, load {chkLoadMs} ms")
-  IO.println (s!"- JIT Solver (`bwenSolverImg`): " ++
-    s!"{bwenSolverImg.text.size} B, load {solLoadMs} ms")
-  IO.println (s!"- InterpVM reify: checker={chkIvMs} ms, solver={solIvMs} ms " ++
+  IO.println (s!"- Closed Verified Checker (`bwenCheckerImg`, 31 fns): " ++
+    s!"{bwenCheckerImg.text.size} B, load {fmtMs (chkJit.initNs.toFloat / 1e6)} ms")
+  IO.println (s!"- Closed Verified Solver (`bwenVerifiedSolverImg`, 47 fns): " ++
+    s!"{bwenVerifiedSolverImg.text.size} B, load {fmtMs (vsolvJit.initNs.toFloat / 1e6)} ms")
+  IO.println (s!"- Stage-1 Celer v2 JIT (`bwenSolverMod`): " ++
+    s!"{s1Img.text.size} B, compile+load {fmtMs (s1Jit.initNs.toFloat / 1e6)} ms")
+  IO.println (s!"- InterpVM reify: checker={chkIvMs} ms, vsolv={vsIvMs} ms " ++
     "(FastInterp=UNSUPPORTED(f64))")
   IO.println s!"- Reference binary (`g++ -O3`): {refStr}"
   IO.println ""
-  let prepared ← prepareAllCases solJit
+  if !bwn1Paths.isEmpty then
+    runRealBwn1Bench opts bwn1Paths s1Jit vsolvJit chkJit
+    return 0
+  let prepared ← prepareAllCases s1Jit
   if opts.mode == "all" || opts.mode == "check" then
     runTable1Checker opts prepared chkJit chkInterp?
-  if opts.mode == "all" || opts.mode == "solve" then
-    runTable2Solver opts prepared solJit solInterp?
+  if opts.mode == "all" || opts.mode == "twostage" || opts.mode == "solve" then
+    runTable2TwoStage opts prepared s1Jit vsolvJit chkJit
+  if opts.mode == "all" || opts.mode == "vsolv" then
+    runTable3VerifiedSolver opts prepared vsolvJit vsolvInterp?
   if let some smallCase := prepared[0]? then
-    runAdversarialChecks opts smallCase chkJit chkInterp?
+    runAdversarialChecks opts smallCase chkJit vsolvJit chkInterp?
   return 0

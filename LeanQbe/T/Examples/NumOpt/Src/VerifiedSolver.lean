@@ -4,7 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
+public import LeanQbe.T.Flat
+public import LeanQbe.T.Module
+import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 
 /-!
