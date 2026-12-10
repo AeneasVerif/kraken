@@ -30,7 +30,7 @@ fragment of `SundanceTactic.Reify`:
 2. the PROB bytes `encodeProbBytes p` of `p := encode g` (evaluated on the reifier's `Goal`
    value) go to the untrusted solver (`SundanceTactic.solve`), which returns a PROB `q`
    extending `p` and a certificate;
-3. `LeanQbe.Attest.runExec` runs the verified 292-function `CheckCoreExt` checker
+3. `LeanQbe.Attest.runExec` runs the verified 398-function `CheckCoreExt` checker
    `checkCoreExtSundanceProc` on `#[q, cert]`, giving `hpost : checkCoreExtSundancePost ins obs`;
 4. `checkCoreExt_refute_prefix_sized` closes the goal; its `checkProbPrefixExtNat g len n = true`
    premise (`encode g` and `O(|p| log |p|)` prefix check of `(len, n)` via `checkProbPrefixNat`,
