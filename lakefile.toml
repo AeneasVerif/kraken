@@ -114,6 +114,7 @@ globs = [
   "LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs",
   "LeanQbe.T.Arm64.Examples.NativeLratBytes",
   "LeanQbe.T.Arm64.Examples.NativeMiniRust",
+  "LeanQbe.T.Arm64.Examples.NativeMiniRustSpec",
   "LeanQbe.T.Arm64.Frame",
   "LeanQbe.T.Arm64.FrameLemmas",
   "LeanQbe.T.Arm64.Isa",
