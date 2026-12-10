@@ -73,19 +73,388 @@ _IDENT_FIRST_CH_RE = re.compile(rf"^{_IDENT_FIRST_RE_S}$")
 _IDENT_REST_CH_RE = re.compile(rf"^{_IDENT_REST_RE_S}$")
 _COMMENT_DELIM_RE = re.compile(r"/-|-/")
 _GUILLEMET_SANITIZE_RE = re.compile(r'["\'/{}\-\\]')
-_DECIDE_CFG_RE_S = (
-    r"\bdecide\b(?:\s+[+-](?:«[^»\n]+»|\w+)"
-    r"|\s*\(\s*«?(?:kernel|native|zetaReduce|revert|config)»?\s*:=(?:[^()]|\([^()]*\))*\))*"
-    r"\s*\(\s*«?config»?\s*:="
+_STRIP_NORMAL_RE = re.compile(r'--|/-|"|\'|«')
+_STRIP_INTERP_CODE_RE = re.compile(r'--|/-|"|\'|«|\{|\}')
+_STRIP_STR_RE = re.compile(r'\\|"')
+_STRIP_INTERP_STR_RE = re.compile(r'\\|"|\{')
+_IDENT_BOUNDARY_S = (
+    r"(?:^|(?<=[^\w'.!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
+    r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f]))"
+)
+_INTERP_PREFIX_TAIL_RE = re.compile(
+    _IDENT_BOUNDARY_S
+    + r"(?:(?:s|m|f|println|v|reportIssue|reportDbgIssue|reportEMatchIssue)!"
+    + r"|dbg_trace|throwError"
+    + r"|(?:Macro\.trace|trace_goal|trace)\[(?:[^\[\]\"()\n]|«[^»\n]+»)+\])$"
+)
+_ONE_ARG_INTERP_MACROS = frozenset(
+    {"throwErrorAt", "throwNamedError", "logNamedError", "logNamedWarning"}
+)
+_TWO_ARG_INTERP_MACROS = frozenset(
+    {"throwNamedErrorAt", "logNamedErrorAt", "logNamedWarningAt"}
+)
+_INTERP_ARG_TOK_RE = re.compile(
+    r"«[^»\n]+»|:=|=>|<\||`\(|[()\[\]{};,|$]|(?:``|`)?[^\s()\[\]{};,|$«»`]+"
+)
+_EXTERN_ATTR_TAIL_RE = re.compile(
+    r'@\[[^\]"]*\bextern(?:\s+(?:c|inline|\d+|[A-Za-z_]\w*))*$'
+)
+_CONFIG_KW_RE = re.compile(r"\(\s*«?config»?\s*:=")
+_DECIDE_IDENT_BOUNDARY_L = (
+    r"(?<![.\w'!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
+    r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
+)
+_DECIDE_IDENT_BOUNDARY_R = (
+    r"(?![\w'!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
+    r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
+)
+_DECIDE_WORD_RE = re.compile(
+    rf"«[^»\n]*»|{_DECIDE_IDENT_BOUNDARY_L}decide{_DECIDE_IDENT_BOUNDARY_R}"
+)
+_OPT_FLAG_RE = re.compile(
+    r"[+-](?:«[^»\n]+»|[^\W\d][\w'!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c]*)"
+)
+_OPT_VAL_HEAD_RE = re.compile(
+    r"\s*(«[^»\n]+»|[^\W\d][\w'!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c]*)\s*:="
 )
 _NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
-    rf"|{_DECIDE_CFG_RE_S}|«decide»|(?:«DecideConfig»|\bDecideConfig\b)"
+    r"|«decide»|(?:«DecideConfig»|\bDecideConfig\b)"
 )
+
+
+class _SpanMatch:
+    __slots__ = ("_text", "_start", "_end")
+
+    def __init__(self, text: str, start: int, end: int) -> None:
+        self._text = text
+        self._start = start
+        self._end = end
+
+    def start(self) -> int:
+        return self._start
+
+    def end(self) -> int:
+        return self._end
+
+    def group(self, idx: int = 0) -> str:
+        if idx != 0:
+            raise IndexError(idx)
+        return self._text[self._start : self._end]
+
+
+def _find_matching_rparen(text: str, lparen: int, cache: dict[int, int]) -> int | None:
+    cached = cache.get(lparen)
+    if cached is not None:
+        return cached if cached >= 0 else None
+    n = len(text)
+    stk = [lparen]
+    k = lparen + 1
+    while k < n and stk:
+        ch = text[k]
+        if ch == "(":
+            stk.append(k)
+        elif ch == ")":
+            open_p = stk.pop()
+            cache[open_p] = k + 1
+            if not stk:
+                return k + 1
+        elif ch == "«":
+            eg = text.find("»", k + 1)
+            if eg == -1:
+                break
+            k = eg
+        k += 1
+    for open_p in stk:
+        cache[open_p] = -1
+    return None
+
+
+def _iter_decide_config_matches(text: str):
+    if "decide" not in text or not _CONFIG_KW_RE.search(text):
+        return
+    n = len(text)
+    paren_cache: dict[int, int] = {}
+    for m in _DECIDE_WORD_RE.finditer(text):
+        if m.group(0) != "decide":
+            continue
+        j = m.end()
+        while j < n:
+            while j < n and text[j].isspace():
+                j += 1
+            if j >= n:
+                break
+            ch = text[j]
+            if ch in "+-":
+                mf = _OPT_FLAG_RE.match(text, j)
+                if mf is None:
+                    break
+                j = mf.end()
+            elif ch == "(":
+                mh = _OPT_VAL_HEAD_RE.match(text, j + 1)
+                if mh is None:
+                    break
+                if mh.group(1) in ("config", "«config»"):
+                    yield _SpanMatch(text, m.start(), mh.end())
+                    break
+                end_p = _find_matching_rparen(text, j, paren_cache)
+                if end_p is None:
+                    break
+                j = end_p
+            else:
+                break
+
+
+class _BannedTokenScanner:
+    def __init__(self, regex: re.Pattern[str]) -> None:
+        self._re = regex
+        self.pattern = f"{regex.pattern}|<decide-opt-cfg:v1>"
+
+    def search(self, text: str):
+        m = self._re.search(text)
+        if "decide" not in text:
+            return m
+        dm = next(_iter_decide_config_matches(text), None)
+        if m is None:
+            return dm
+        if dm is None:
+            return m
+        return m if m.start() <= dm.start() else dm
+
+    def finditer(self, text: str):
+        if "decide" not in text:
+            return self._re.finditer(text)
+        dec_hits = list(_iter_decide_config_matches(text))
+        if not dec_hits:
+            return self._re.finditer(text)
+        all_hits = [*self._re.finditer(text), *dec_hits]
+        all_hits.sort(key=lambda hit: hit.start())
+        return iter(all_hits)
 
 
 def _normalize_mod_ident(raw_mod: str) -> str:
     return raw_mod.replace("«", "").replace("»", "") if "«" in raw_mod else raw_mod
+
+
+def _update_interp_pending(
+    src: str,
+    start: int,
+    end: int,
+    pending: int,
+    arg_depth: int,
+    ready: bool,
+    after_ident_apos: bool = False,
+) -> tuple[int, int, bool]:
+    end_ws = end
+    while end_ws > start and src[end_ws - 1].isspace():
+        end_ws -= 1
+    if end_ws == start:
+        return pending, arg_depth, ready
+
+    chunk = src[start:end]
+    if pending == 0 and arg_depth == 0 and "Error" not in chunk and "Warning" not in chunk:
+        lo = max(0, end_ws - 120)
+        return 0, 0, bool(_INTERP_PREFIX_TAIL_RE.search(src[lo:end_ws]))
+
+    last_end = 0
+    just_finished_arg = False
+    for m in _INTERP_ARG_TOK_RE.finditer(chunk):
+        tok = m.group(0)
+        had_no_ws = m.start() == last_end
+        last_end = m.end()
+        if m.start() == 0 and after_ident_apos:
+            tok = "'" + tok
+        if arg_depth > 0:
+            just_finished_arg = False
+            if tok in ("(", "[", "{", "`("):
+                arg_depth += 1
+            elif tok in (")", "]", "}"):
+                arg_depth -= 1
+                if arg_depth == 0:
+                    pending = max(0, pending - 1)
+                    ready = pending == 0
+                    just_finished_arg = True
+        elif pending > 0:
+            just_finished_arg = False
+            if tok in ("(", "[", "{", "`("):
+                arg_depth = 1
+                ready = False
+            elif tok in (";", ",", ":=", "=>", "|", "<|", "$"):
+                pending = 0
+                ready = False
+            else:
+                pending -= 1
+                ready = pending == 0
+                just_finished_arg = True
+        else:
+            if just_finished_arg and had_no_ws and tok in ("[", "("):
+                arg_depth = 1
+                pending = 1
+                ready = False
+                just_finished_arg = False
+                continue
+            just_finished_arg = False
+            if tok in _ONE_ARG_INTERP_MACROS:
+                pending = 1
+                ready = False
+            elif tok in _TWO_ARG_INTERP_MACROS:
+                pending = 2
+                ready = False
+            else:
+                ready = False
+    if arg_depth == 0 and pending == 0 and not ready:
+        lo = max(0, end_ws - 120)
+        ready = bool(_INTERP_PREFIX_TAIL_RE.search(src[lo:end_ws]))
+    return pending, arg_depth, ready
+
+
+def _find_matching_rcomment(src: str, open_pos: int, cache: dict[int, int]) -> int | None:
+    cached = cache.get(open_pos)
+    if cached is not None:
+        return cached if cached >= 0 else None
+    stk = [open_pos]
+    j = open_pos + 2
+    search_comment = _COMMENT_DELIM_RE.search
+    while stk:
+        m = search_comment(src, j)
+        if m is None:
+            break
+        p = m.start()
+        if src[p] == "/":
+            stk.append(p)
+        else:
+            op = stk.pop()
+            cache[op] = p + 2
+            if not stk:
+                return p + 2
+        j = p + 2
+    for op in stk:
+        cache[op] = -1
+    return None
+
+
+def _try_spec_interp_str(
+    src: str, qpos: int, comment_cache: dict[int, int], track_states: bool
+) -> tuple[list[str], list[tuple[int, bool]], int] | None:
+    n = len(src)
+    j = qpos + 1
+    segs = ['""']
+    spec_states: list[tuple[int, bool]] = []
+    count_nl = src.count
+    find_nl = src.find
+    search_interp_str = _STRIP_INTERP_STR_RE.search
+    search_interp_code = _STRIP_INTERP_CODE_RE.search
+    while j < n:
+        m = search_interp_str(src, j)
+        if m is None:
+            return None
+        p = m.start()
+        nl = count_nl("\n", j, p)
+        if nl:
+            segs.append("\n" * nl)
+            if track_states:
+                spec_states.extend([(0, True)] * nl)
+        ch_s = src[p]
+        if ch_s == "\\":
+            if p + 1 < n:
+                if src[p + 1] == "\n":
+                    segs.append("\n")
+                    if track_states:
+                        spec_states.append((0, True))
+                j = p + 2
+            else:
+                return None
+        elif ch_s == '"':
+            return segs, spec_states, p + 1
+        else:
+            segs.append(" {")
+            j = p + 1
+            b = 1
+            while j < n and b > 0:
+                mk = search_interp_code(src, j)
+                if mk is None:
+                    return None
+                pk = mk.start()
+                if pk > j:
+                    ck = src[j:pk]
+                    segs.append(ck)
+                    if track_states:
+                        nl_k = ck.count("\n")
+                        if nl_k:
+                            spec_states.extend([(0, True)] * nl_k)
+                chk = src[pk]
+                if chk == "-":
+                    nl_p = find_nl("\n", pk + 2)
+                    if nl_p == -1:
+                        return None
+                    j = nl_p
+                elif chk == "/":
+                    end_c = _find_matching_rcomment(src, pk, comment_cache)
+                    if end_c is None:
+                        return None
+                    if track_states:
+                        cdepth = 1
+                        cj = pk + 2
+                        while cj < end_c:
+                            mc = _COMMENT_DELIM_RE.search(src, cj, end_c)
+                            cpos = mc.start() if mc else end_c
+                            nl_c = count_nl("\n", cj, cpos)
+                            if nl_c:
+                                segs.append("\n" * nl_c)
+                                spec_states.extend([(cdepth, True)] * nl_c)
+                            if mc is None:
+                                break
+                            cdepth += 1 if src[cpos] == "/" else -1
+                            cj = cpos + 2
+                    else:
+                        nl_c = count_nl("\n", pk + 2, end_c)
+                        if nl_c:
+                            segs.append("\n" * nl_c)
+                    j = end_c
+                elif chk == '"':
+                    return None
+                elif chk == "«":
+                    eg = find_nl("»", pk + 1)
+                    if eg == -1:
+                        return None
+                    inner = src[pk + 1 : eg]
+                    if track_states:
+                        nl_g = inner.count("\n")
+                        if nl_g:
+                            spec_states.extend([(0, True)] * nl_g)
+                    segs.append("«" + _GUILLEMET_SANITIZE_RE.sub("_", inner) + "»")
+                    j = eg + 1
+                elif chk == "{":
+                    b += 1
+                    segs.append("{")
+                    j = pk + 1
+                elif chk == "}":
+                    b -= 1
+                    segs.append('} ""' if b == 0 else "}")
+                    j = pk + 1
+                else:
+                    if pk == 0 or not (src[pk - 1].isalnum() or src[pk - 1] in "_'"):
+                        if pk + 3 < n and src[pk + 1] == "\\" and src[pk + 2] != "\n":
+                            k = pk + 3
+                            while k < n and src[k] != "\n" and src[k] != "'" and k - pk < 12:
+                                k += 1
+                            if k < n and src[k] == "'":
+                                segs.append("''")
+                                j = k + 1
+                                continue
+                        elif (
+                            pk + 2 < n
+                            and src[pk + 1] not in ("\\", "\n", "'")
+                            and src[pk + 2] == "'"
+                        ):
+                            segs.append("''")
+                            j = pk + 3
+                            continue
+                    segs.append("'")
+                    j = pk + 1
+            if b != 0:
+                return None
+    return None
 
 
 def _scan_lean(
@@ -99,9 +468,19 @@ def _scan_lean(
     depth = 0
     in_str = False
     in_interp_str = False
-    prev_bang_ident = False
-    cur_tok = ""
+    interp_ready = False
+    pending_args = 0
+    arg_depth = 0
+    after_ident_apos = False
     interp_braces: list[int] = []
+    comment_cache: dict[int, int] = {}
+    find_nl = src.find
+    count_nl = src.count
+    search_comment = _COMMENT_DELIM_RE.search
+    search_normal = _STRIP_NORMAL_RE.search
+    search_interp_code = _STRIP_INTERP_CODE_RE.search
+    search_str = _STRIP_STR_RE.search
+    search_interp_str = _STRIP_INTERP_STR_RE.search
 
     def _emit_span(a: int, b: int, *, emit_text: bool, in_lit: bool) -> None:
         if b <= a:
@@ -116,236 +495,225 @@ def _scan_lean(
             states.extend([(depth, in_lit)] * nl)
 
     while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
         if depth > 0:
-            if ch == "/" and nxt == "-":
-                depth += 1
-                i += 2
-                continue
-            if ch == "-" and nxt == "/":
-                depth -= 1
-                i += 2
-                continue
-            if ch == "\n":
-                out.append("\n")
-                if track_states:
-                    states.append((depth, bool(interp_braces)))
-            i += 1
+            m = search_comment(src, i)
+            pos = m.start() if m else n
+            _emit_span(i, pos, emit_text=False, in_lit=bool(interp_braces))
+            if m is None:
+                break
+            depth += 1 if src[pos] == "/" else -1
+            i = pos + 2
             continue
 
-        if in_str:
-            if ch == "\\" and i + 1 < n:
-                if keep_strings:
-                    out.append(src[i : i + 2])
-                elif nxt == "\n":
-                    out.append("\n")
-                if track_states and nxt == "\n":
-                    states.append((0, True))
-                i += 2
-                continue
-            if ch == '"':
-                if keep_strings:
-                    out.append('"')
-                in_str = False
-                prev_bang_ident = False
-                cur_tok = ""
-                i += 1
-                continue
-            if keep_strings:
-                out.append(ch)
-            elif ch == "\n":
-                out.append("\n")
-            if track_states and ch == "\n":
-                states.append((0, True))
-            i += 1
-            continue
-
-        if in_interp_str:
-            if ch == "\\" and i + 1 < n:
-                if keep_strings:
-                    out.append(src[i : i + 2])
-                elif nxt == "\n":
-                    out.append("\n")
-                if track_states and nxt == "\n":
-                    states.append((0, True))
-                i += 2
-                continue
-            if ch == '"':
+        if in_str or in_interp_str:
+            m = (search_str if in_str else search_interp_str)(src, i)
+            pos = m.start() if m else n
+            _emit_span(i, pos, emit_text=keep_strings, in_lit=True)
+            if m is None:
+                break
+            ch_s = src[pos]
+            if ch_s == "\\":
+                if pos + 1 < n:
+                    if keep_strings:
+                        out.append(src[pos : pos + 2])
+                    elif src[pos + 1] == "\n":
+                        out.append("\n")
+                    if track_states and src[pos + 1] == "\n":
+                        states.append((0, True))
+                    i = pos + 2
+                else:
+                    if keep_strings:
+                        out.append("\\")
+                    i = pos + 1
+            elif ch_s == '"':
                 if keep_strings:
                     out.append('"')
-                in_interp_str = False
-                prev_bang_ident = False
-                cur_tok = ""
-                i += 1
-                continue
-            if ch == "{":
+                in_str = in_interp_str = False
+                interp_ready = False
+                after_ident_apos = False
+                i = pos + 1
+            else:
                 out.append("{" if keep_strings else " {")
                 interp_braces.append(1)
                 in_interp_str = False
-                prev_bang_ident = False
-                cur_tok = ""
-                i += 1
-                continue
-            if keep_strings:
-                out.append(ch)
-            elif ch == "\n":
-                out.append("\n")
-            if track_states and ch == "\n":
-                states.append((0, True))
-            i += 1
+                interp_ready = False
+                after_ident_apos = False
+                i = pos + 1
             continue
 
-        if ch == "-" and nxt == "-":
-            cur_tok = ""
-            nl_pos = src.find("\n", i + 2)
-            if nl_pos == -1:
-                break
-            i = nl_pos
-            continue
+        m = (search_interp_code if interp_braces else search_normal)(src, i)
+        if m is None:
+            _emit_span(i, n, emit_text=True, in_lit=bool(interp_braces))
+            break
 
-        if ch == "/" and nxt == "-":
-            cur_tok = ""
-            depth = 1
-            i += 2
-            continue
-
-        if ch == "r" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in "_'!?")):
-            h = i + 1
-            while h < n and src[h] == "#":
-                h += 1
-            if h < n and src[h] == '"':
-                prev_bang_ident = False
-                cur_tok = ""
-                n_hashes = h - (i + 1)
+        pos = m.start()
+        ch = src[pos]
+        if ch == '"':
+            h = pos
+            while h > i and src[h - 1] == "#":
+                h -= 1
+            if (
+                h > i
+                and src[h - 1] == "r"
+                and (h - 1 == 0 or not (src[h - 2].isalnum() or src[h - 2] in "_'!?"))
+            ):
+                r_start = h - 1
+                if r_start > i:
+                    _emit_span(i, r_start, emit_text=True, in_lit=bool(interp_braces))
+                    pending_args, arg_depth, interp_ready = _update_interp_pending(
+                        src, i, r_start, pending_args, arg_depth, interp_ready, after_ident_apos
+                    )
+                after_ident_apos = False
+                if arg_depth == 0 and pending_args > 0:
+                    pending_args -= 1
+                    interp_ready = pending_args == 0
+                else:
+                    interp_ready = False
+                n_hashes = pos - h
                 close_delim = '"' + ("#" * n_hashes)
-                end_pos = src.find(close_delim, h + 1)
+                end_pos = find_nl(close_delim, pos + 1)
                 if end_pos == -1:
                     if keep_strings:
-                        _emit_span(i, n, emit_text=True, in_lit=True)
+                        _emit_span(r_start, n, emit_text=True, in_lit=True)
                     else:
                         out.append('""')
-                        _emit_span(h + 1, n, emit_text=False, in_lit=True)
+                        _emit_span(pos + 1, n, emit_text=False, in_lit=True)
                     in_str = True
                     break
                 end_after = end_pos + 1 + n_hashes
                 if keep_strings:
-                    _emit_span(i, end_pos, emit_text=True, in_lit=True)
+                    _emit_span(r_start, end_pos, emit_text=True, in_lit=True)
                     out.append(src[end_pos:end_after])
                 else:
                     out.append('""')
-                    _emit_span(h + 1, end_pos, emit_text=False, in_lit=True)
+                    _emit_span(pos + 1, end_pos, emit_text=False, in_lit=True)
                 i = end_after
                 continue
 
-        if ch == '"':
-            if prev_bang_ident:
+        if pos > i:
+            _emit_span(i, pos, emit_text=True, in_lit=bool(interp_braces))
+            pending_args, arg_depth, interp_ready = _update_interp_pending(
+                src, i, pos, pending_args, arg_depth, interp_ready, after_ident_apos
+            )
+            after_ident_apos = False
+
+        if ch == "-":
+            nl = find_nl("\n", pos + 2)
+            if nl == -1:
+                break
+            i = nl
+        elif ch == "/":
+            depth = 1
+            i = pos + 2
+        elif ch == '"':
+            if interp_ready and arg_depth == 0:
                 in_interp_str = True
+                interp_ready = False
+                pending_args = 0
                 out.append('"' if keep_strings else '""')
+                i = pos + 1
             else:
+                if arg_depth == 0 and pending_args > 0:
+                    pending_args -= 1
+                interp_ready = False
+                if not keep_strings:
+                    tail_txt = "".join(out[-8:])[-200:].rstrip()
+                    in_extern_attr = "@" in tail_txt and bool(_EXTERN_ATTR_TAIL_RE.search(tail_txt))
+                    spec = None if in_extern_attr else _try_spec_interp_str(src, pos, comment_cache, track_states)
+                    if spec is not None:
+                        segs, spec_states, next_i = spec
+                        out.extend(segs)
+                        if track_states and spec_states:
+                            states.extend(spec_states)
+                        i = next_i
+                        continue
                 in_str = True
                 out.append('"' if keep_strings else '""')
-            prev_bang_ident = False
-            cur_tok = ""
-            i += 1
-            continue
-
-        if ch == "«":
-            prev_bang_ident = False
-            cur_tok = ""
-            end_g = src.find("»", i + 1)
+                i = pos + 1
+        elif ch == "«":
+            dot_cont = pos > 0 and src[pos - 1] == "."
+            after_ident_apos = False
+            if arg_depth == 0 and pending_args > 0:
+                pending_args -= 1
+                interp_ready = pending_args == 0
+            elif not (arg_depth == 0 and dot_cont and interp_ready):
+                interp_ready = False
+            end_g = find_nl("»", pos + 1)
             if end_g == -1:
                 out.append("«")
-                i += 1
-                continue
-            if keep_strings:
-                _emit_span(i, end_g, emit_text=True, in_lit=True)
+                i = pos + 1
+            elif keep_strings:
+                _emit_span(pos, end_g, emit_text=True, in_lit=True)
                 out.append("»")
+                i = end_g + 1
             else:
-                inner = src[i + 1 : end_g]
+                inner = src[pos + 1 : end_g]
                 nl_cnt = inner.count("\n")
                 if track_states and nl_cnt:
                     states.extend([(0, True)] * nl_cnt)
                 out.append("«" + _GUILLEMET_SANITIZE_RE.sub("_", inner) + "»")
-            i = end_g + 1
-            continue
-
-        if interp_braces:
-            if ch == "{":
-                prev_bang_ident = False
-                cur_tok = ""
-                interp_braces[-1] += 1
-                out.append("{")
-                i += 1
-                continue
-            if ch == "}":
-                prev_bang_ident = False
-                cur_tok = ""
-                interp_braces[-1] -= 1
-                if interp_braces[-1] == 0:
-                    interp_braces.pop()
-                    out.append("}" if keep_strings else '} ""')
-                    in_interp_str = True
-                else:
-                    out.append("}")
-                i += 1
-                continue
-
-        if ch == "'":
-            if i == 0 or not (src[i - 1].isalnum() or src[i - 1] in "_'"):
-                if i + 3 < n and nxt == "\\" and src[i + 2] != "\n":
-                    j = i + 3
-                    while j < n and src[j] != "\n" and src[j] != "'" and j - i < 12:
+                i = end_g + 1
+        elif ch == "{":
+            interp_ready = False
+            after_ident_apos = False
+            if pending_args > 0 or arg_depth > 0:
+                arg_depth += 1
+            interp_braces[-1] += 1
+            out.append("{")
+            i = pos + 1
+        elif ch == "}":
+            interp_ready = False
+            after_ident_apos = False
+            if arg_depth > 0:
+                arg_depth -= 1
+                if arg_depth == 0:
+                    pending_args = max(0, pending_args - 1)
+            interp_braces[-1] -= 1
+            if interp_braces[-1] == 0:
+                interp_braces.pop()
+                pending_args = 0
+                arg_depth = 0
+                out.append("}" if keep_strings else '} ""')
+                in_interp_str = True
+            else:
+                out.append("}")
+            i = pos + 1
+        else:
+            if pos == 0 or not (src[pos - 1].isalnum() or src[pos - 1] in "_'"):
+                if pos + 3 < n and src[pos + 1] == "\\" and src[pos + 2] != "\n":
+                    j = pos + 3
+                    while j < n and src[j] != "\n" and src[j] != "'" and j - pos < 12:
                         j += 1
                     if j < n and src[j] == "'":
-                        out.append(src[i : j + 1] if keep_strings else "''")
-                        prev_bang_ident = False
-                        cur_tok = ""
+                        out.append(src[pos : j + 1] if keep_strings else "''")
+                        after_ident_apos = False
+                        if arg_depth == 0 and pending_args > 0:
+                            pending_args -= 1
+                            interp_ready = pending_args == 0
+                        else:
+                            interp_ready = False
                         i = j + 1
                         continue
-                elif i + 2 < n and nxt not in ("\\", "\n", "'") and src[i + 2] == "'":
-                    out.append(src[i : i + 3] if keep_strings else "''")
-                    prev_bang_ident = False
-                    cur_tok = ""
-                    i += 3
+                elif (
+                    pos + 2 < n
+                    and src[pos + 1] not in ("\\", "\n", "'")
+                    and src[pos + 2] == "'"
+                ):
+                    out.append(src[pos : pos + 3] if keep_strings else "''")
+                    after_ident_apos = False
+                    if arg_depth == 0 and pending_args > 0:
+                        pending_args -= 1
+                        interp_ready = pending_args == 0
+                    else:
+                        interp_ready = False
+                    i = pos + 3
                     continue
-            if i > 0 and (
-                src[i - 1].isalnum()
-                or src[i - 1] in "_'!?."
-                or (not src[i - 1].isascii() and _IDENT_REST_CH_RE.match(src[i - 1]))
-            ):
-                cur_tok += "'"
-            else:
-                cur_tok = ""
-            prev_bang_ident = False
-            out.append("'")
-            i += 1
-            continue
-
-        if ch.isspace():
-            cur_tok = ""
-        elif ch == "!":
-            prev_bang_ident = cur_tok in ("s", "m", "f", "println")
-            cur_tok += "!"
-        elif (
-            "a" <= ch <= "z"
-            or "A" <= ch <= "Z"
-            or "0" <= ch <= "9"
-            or ch in "_?."
-            or (
-                not ch.isascii()
-                and (_IDENT_FIRST_CH_RE.match(ch) or _IDENT_REST_CH_RE.match(ch))
+            interp_ready = False
+            after_ident_apos = pos > 0 and (
+                src[pos - 1].isalnum() or src[pos - 1] in "_'"
             )
-        ):
-            cur_tok += ch
-            prev_bang_ident = False
-        else:
-            prev_bang_ident = False
-            cur_tok = ""
-        out.append(ch)
-        if track_states and ch == "\n":
-            states.append((0, bool(interp_braces)))
-        i += 1
+            out.append("'")
+            i = pos + 1
 
     if depth > 0:
         unclosed_err: str | None = "unterminated block comment at EOF"
@@ -519,11 +887,13 @@ sorry_ax_test_allow = {
     "attest/Test/AttestInterpX64Test.lean",
     "attest/Test/AttestInterpArm64Test.lean",
 }
-banned_tok = re.compile(
-    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-    r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe)\b"
-    rf"|{_NATIVE_CFG_RE_S}",
-    re.MULTILINE,
+banned_tok = _BannedTokenScanner(
+    re.compile(
+        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+        r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe)\b"
+        rf"|{_NATIVE_CFG_RE_S}",
+        re.MULTILINE,
+    )
 )
 axiom_re = re.compile(r"(?<!«)\baxiom\b")
 imp_by_re = re.compile(r"@\[[^\]]*\bimplemented_by\b")
@@ -532,7 +902,7 @@ eval_re = re.compile(r"\beval(?:Expr|Const|Decl)")
 any_import_all_re = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\b")
 
 
-def _has_banned_tok(rel_path: str, text_chunk: str, pat: re.Pattern[str] = banned_tok) -> bool:
+def _has_banned_tok(rel_path: str, text_chunk: str, pat=banned_tok) -> bool:
     allow_quoted_sa = rel_path in sorry_ax_test_allow
     for m in pat.finditer(text_chunk):
         if (
@@ -677,10 +1047,12 @@ repo_p03_pre_re = re.compile(
     r"\b(?:axiom|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
     r"|DecideConfig|elabAxiom|native|config)\b|«decide»"
 )
-repo_p03_tok_re = re.compile(
-    r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig|elabAxiom)\b"
-    rf"|{_NATIVE_CFG_RE_S}",
-    re.MULTILINE,
+repo_p03_tok_re = _BannedTokenScanner(
+    re.compile(
+        r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig|elabAxiom)\b"
+        rf"|{_NATIVE_CFG_RE_S}",
+        re.MULTILINE,
+    )
 )
 # 3d. B-10 / B-01 permanent seal: arbitrary user-callable `.interp` accelerator hooks
 # (`setInterpHook`, `interpHookRef`, `tryInterpHook`, `InterpHook{,Fn}`, `ExecMechanism.interpHook`,
@@ -898,8 +1270,8 @@ elif exec_elab_mod.is_file():
     tcb_multiline_attr_re = re.compile(
         r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL
     )
-    tcb_multiline_tok_re = re.compile(
-        rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE
+    tcb_multiline_tok_re = _BannedTokenScanner(
+        re.compile(rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE)
     )
     exec_code, unclosed_exec = strip_comments_and_strings_checked(exec_raw)
     if unclosed_exec is not None:
@@ -1052,18 +1424,20 @@ elif std3_guard_mod.is_file():
     std3_code, unclosed_std3 = strip_comments_and_strings_checked(std3_raw)
     if unclosed_std3 is not None:
         errs.append(f"{std3_guard_rel}: {unclosed_std3}")
-    std3_banned_tok = re.compile(
-        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-        r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
-        rf"|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
-        re.MULTILINE,
+    std3_banned_tok = _BannedTokenScanner(
+        re.compile(
+            r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+            r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+            rf"|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
+            re.MULTILINE,
+        )
     )
     std3_add_decl_re = re.compile(
         r"\b(?:addDecl|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal|elabAxiom)\b"
     )
     std3_ml_attr_re = re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL)
-    std3_ml_tok_re = re.compile(
-        rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE
+    std3_ml_tok_re = _BannedTokenScanner(
+        re.compile(rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE)
     )
     std3_entry_counts = {"ensureStd3Closed": 0, "ensureStd3ClosedOfType": 0}
     std3_entry_re = re.compile(
@@ -1130,8 +1504,8 @@ native_runtime_required = (
 )
 native_runtime_scanned = 0
 rt_ml_attr_re = re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL)
-rt_ml_tok_re = re.compile(
-    rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE
+rt_ml_tok_re = _BannedTokenScanner(
+    re.compile(rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE)
 )
 rt_meta_imp_re = re.compile(r"^\s*(?:(?:public|private)\s+)?meta\s+import\b")
 for rel in native_runtime_files:

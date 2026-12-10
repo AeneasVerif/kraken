@@ -19,6 +19,35 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
+try:
+    from scripts._lean_lexer import (  # type: ignore[import-not-found]
+        _GUILLEMET_SANITIZE_RE,
+        _STRIP_COMMENT_RE,
+        _STRIP_INTERP_CODE_RE,
+        _STRIP_INTERP_STR_RE,
+        _STRIP_NORMAL_RE,
+        _STRIP_STR_RE,
+        BannedTokenScanner,
+        _scan_lean_lines,
+        _strip_lean_lines,
+        strip_lean_code,
+        strip_lean_code_checked,
+    )
+except ImportError:
+    from _lean_lexer import (  # type: ignore[import-not-found]
+        _GUILLEMET_SANITIZE_RE,
+        _STRIP_COMMENT_RE,
+        _STRIP_INTERP_CODE_RE,
+        _STRIP_INTERP_STR_RE,
+        _STRIP_NORMAL_RE,
+        _STRIP_STR_RE,
+        BannedTokenScanner,
+        _scan_lean_lines,
+        _strip_lean_lines,
+        strip_lean_code,
+        strip_lean_code_checked,
+    )
+
 _IDENT_FIRST_RE_S = (
     r"(?:[^\W\d\u03bb\u03a0\u03a3\u2080-\u2089]"
     r"|[\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
@@ -84,23 +113,20 @@ LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
 })
 HUNK_NEW_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
-_DECIDE_CFG_RE_S = (
-    r"\bdecide\b(?:\s+[+-](?:«[^»\n]+»|\w+)"
-    r"|\s*\(\s*«?(?:kernel|native|zetaReduce|revert|config)»?\s*:=(?:[^()]|\([^()]*\))*\))*"
-    r"\s*\(\s*«?config»?\s*:="
-)
 NATIVE_CFG_PRE_RE_S = (
     r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig)\b|«decide»"
 )
 NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
-    rf"|{_DECIDE_CFG_RE_S}|«decide»|(?:«DecideConfig»|\bDecideConfig\b)"
+    r"|«decide»|(?:«DecideConfig»|\bDecideConfig\b)"
 )
-BANNED_TOKEN_RE = re.compile(
-    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-    r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
-    rf"|{NATIVE_CFG_RE_S}",
-    re.MULTILINE,
+BANNED_TOKEN_RE = BannedTokenScanner(
+    re.compile(
+        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+        r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+        rf"|{NATIVE_CFG_RE_S}",
+        re.MULTILINE,
+    )
 )
 BANNED_ATTR_RE = re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b")
 # Temporary pure-Lean-reference + `@[extern c inline "..."]` polyfill for fixed-width
@@ -635,34 +661,6 @@ def split_lean_file(text: str) -> ParsedLeanFile:
     )
 
 
-try:
-    from scripts._lean_lexer import (  # type: ignore[import-not-found]
-        _GUILLEMET_SANITIZE_RE,
-        _STRIP_COMMENT_RE,
-        _STRIP_INTERP_CODE_RE,
-        _STRIP_INTERP_STR_RE,
-        _STRIP_NORMAL_RE,
-        _STRIP_STR_RE,
-        _scan_lean_lines,
-        _strip_lean_lines,
-        strip_lean_code,
-        strip_lean_code_checked,
-    )
-except ImportError:
-    from _lean_lexer import (  # type: ignore[import-not-found]
-        _GUILLEMET_SANITIZE_RE,
-        _STRIP_COMMENT_RE,
-        _STRIP_INTERP_CODE_RE,
-        _STRIP_INTERP_STR_RE,
-        _STRIP_NORMAL_RE,
-        _STRIP_STR_RE,
-        _scan_lean_lines,
-        _strip_lean_lines,
-        strip_lean_code,
-        strip_lean_code_checked,
-    )
-
-
 def is_proof_shard_path(rel_path: str) -> bool:
     """Return True if `rel_path` is a P0-5 `*/Proofs/` (or legacy `*/Proof/`) shard."""
     return rel_path.startswith(PROOF_SHARD_PREFIXES)
@@ -850,7 +848,7 @@ _AUDIT_BANNED_PRE_RE = re.compile(
     r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|axiom|opaque)\b"
     rf"|{NATIVE_CFG_PRE_RE_S}"
 )
-_MULTILINE_NATIVE_CFG_RE = re.compile(NATIVE_CFG_RE_S, re.MULTILINE)
+_MULTILINE_NATIVE_CFG_RE = BannedTokenScanner(re.compile(NATIVE_CFG_RE_S, re.MULTILINE))
 _WEIRD_NEWLINES = ("\r", "\x0b", "\x0c", "\x85", "\u2028", "\u2029")
 UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
 

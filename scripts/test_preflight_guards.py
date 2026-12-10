@@ -370,6 +370,8 @@ class TestPreflightGuards(unittest.TestCase):
             ("eval_dec_core", "def f := Lean.Elab.Tactic.evalDecideCore\n"),
             ("nat_guill_brace", "decide (config := { «native» := true })"),
             ("nat_cmt_brace", "decide (config := { native /- c -/ := true })"),
+            ("dec_nest", "decide (kernel := ((false))) (config := ⟨false, true, false, false⟩)"),
+            ("dbg_thr", 'def a := dbg_trace "{by native_decide}"\ndef f s := throwErrorAt s "{let _ := "x"; by sorry}"\n'),
             ("unclosed_str", 'def s := "unclosed\n'),
         ]
         res_bad_all = self._run_guards(
@@ -1246,6 +1248,7 @@ class TestNativeStaticGuard(unittest.TestCase):
         ft, fe, ext = "forbidden token", "forbidden compiled evaluation", "@[extern] only allowed"
         axd = "`.axiomDecl` outside the allowlist"
         axi = "`axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the allowlist"
+        ia = "forbidden `import all "
         att_tail = [
             (filler, "exceeds <= 150 limit"),
             ('@[extern "f"]\nopaque bad : Nat\n', f"{ext} in native/LeanQbeNative.lean"),
@@ -1265,6 +1268,8 @@ class TestNativeStaticGuard(unittest.TestCase):
             ('def s := panic! "{"\nunsafe def bad := 0\n', ft),
             ('def s := unreachable! "{"\n@[extern "c"] opaque bad : Nat\n', ext),
             ('def foo\'s! (x : String) := x\ndef s := foo\'s! "{"\nunsafe def bad := 0\n', ft),
+            ('def s := dbg_trace "{by native_decide}"\n0\n', ft),
+            ('def s := throwErrorAt stx "{let _ := "x"; evalExpr Nat}"\n', fe),
             ("meta def bad : 1 = 1 := by decide +«native»\n", ft),
         ]
         t0_bad = [
@@ -1275,10 +1280,10 @@ class TestNativeStaticGuard(unittest.TestCase):
             ("LeanQbeTest/T/Raw.lean", "def f := env.add (.axiomInfo v)\n", axi),
             ("Raw.lean", "def v : AxiomVal := sorry\n", axi),
             ("BypassHook.lean", "def h : InterpHookFn := sorry\n", "forbidden sealed `.interp` hook identifier `InterpHookFn`"),
-            ("LeanQbeTest/T/Bypass.lean", "import all LeanQbeAttest\n", "forbidden `import all LeanQbeAttest`"),
-            ("LeanQbeTest/T/CmtAll.lean", "/- -/ import all LeanQbeNative\n", "forbidden `import all LeanQbeNative`"),
-            ("LeanQbeTest/T/MlAll.lean", "public\n  import\n  all\n  «LeanQbeAttest»\n", "forbidden `import all LeanQbeAttest`"),
-            ("tier1/GuardAll.lean", "import all LeanQbe.T.Native.Std3GuardElab\n", "forbidden `import all LeanQbe.T.Native.Std3GuardElab`"),
+            ("LeanQbeTest/T/Bypass.lean", "import all LeanQbeAttest\n", f"{ia}LeanQbeAttest`"),
+            ("LeanQbeTest/T/CmtAll.lean", "/- -/ import all LeanQbeNative\n", f"{ia}LeanQbeNative`"),
+            ("LeanQbeTest/T/MlAll.lean", "public\n  import\n  all\n  «LeanQbeAttest»\n", f"{ia}LeanQbeAttest`"),
+            ("tier1/GuardAll.lean", "import all LeanQbe.T.Native.Std3GuardElab\n", f"{ia}LeanQbe.T.Native.Std3GuardElab`"),
             ("Dec.lean", "decide +revert +native", f"{ft} `+native`"),
             ("SAx.lean", "theorem t : False := sorryAx False false\n", f"{ft} `sorryAx`"),
             ("RcAx.lean", "run_cmd elabCommand (← `(command| axiom $(mkIdent `s) : False))\n", f"{ft} `axiom`"),
@@ -1294,9 +1299,14 @@ class TestNativeStaticGuard(unittest.TestCase):
             ("NatGuillB.lean", "decide (config := { «native» := true })", ft),
             ("NatCmtB.lean", "decide (config := { native /- c -/ := true })", ft),
             ("DecGuill.lean", "decide +«native»", f"{ft} `+«native»`"),
+            ("DecN.lean", "decide (kernel := let «)» := false; ((false))) (config := ⟨false, true, false, false⟩)", ft),
+            ("Dbg.lean", 'def a := dbg_trace "{sorryAx False false}"\n0\n', ft),
+            ("Thr.lean", 'def f s := throwErrorAt s "{let _ := "x"; sorryAx False false}"\n', ft),
+            ("Cust.lean", 'def f := my_fmt "{sorryAx False false}"\n', ft),
+            ("Spl.lean", 'def a := "{"\naxiom b : False\ndef c := "}"\n', ft),
             ("MkSorry.lean", 'import Lean\nelab "s" : term => Lean.Meta.mkSorry (.const ``False []) false\n', f"{ft} `mkSorry`"),
             ("EvalNatDec.lean", "import Lean\ndef e := evalNativeDecide\n", f"{ft} `evalNativeDecide`"),
-            ("UniBypass.lean", "import Fooα\nimport all LeanQbeAttest\n", "forbidden `import all LeanQbeAttest`"),
+            ("UniBypass.lean", "import Fooα\nimport all LeanQbeAttest\n", f"{ia}LeanQbeAttest`"),
             ("BadHeader.lean", "import Foo;\n", "header import parse error"),
         ]
         cases: list[tuple[dict[str, str | None], str]] = [
@@ -1345,43 +1355,29 @@ class TestNativeStaticGuard(unittest.TestCase):
         self.assertEqual(ok_allow.returncode, 0, ok_allow.stdout + ok_allow.stderr)
 
     def test_tcb_sections_5_6_7_reject_violations(self) -> None:
+        nat, nat_m = "LeanQbe/T/Native/", "LeanQbe.T.Native."
         good_hook = _attest_hook(
-            "public import LeanQbe.T.Native.InterpCodec\n",
-            "public meta import LeanQbe.T.Native.Std3GuardElab\npublic meta import LeanQbe.T.Native.ExecConfig\n",
+            f"public import {nat_m}InterpCodec\n",
+            f"public meta import {nat_m}Std3GuardElab\npublic meta import {nat_m}ExecConfig\n",
         )
-        good_exec_elab = (
-            "module\n"
-            "-- BEGIN TCB_RUNTIME_ENCODE\n"
-            "def kWhnf : Nat := 0\n"
-            "def kNatLit : Nat := 0\n"
-            "def mkSizedBytesArray : Nat := 0\n"
-            "def mkInputsExpr : Nat := 0\n"
-            "def mkObsExpr : Nat := 0\n"
-            "def abiToExpr : Nat := 0\n"
-            "def kCheckProbes : Nat := 0\n"
-            "-- END TCB_RUNTIME_ENCODE\n"
-        )
+        helpers = ("kWhnf", "kNatLit", "mkSizedBytesArray", "mkInputsExpr", "mkObsExpr", "abiToExpr", "kCheckProbes")
+        good_exec_elab = "module\n-- BEGIN TCB_RUNTIME_ENCODE\n" + "".join(f"def {h} : Nat := 0\n" for h in helpers) + "-- END TCB_RUNTIME_ENCODE\n"
         good_std3 = (
-            "module\n"
-            "public meta import Lean\n"
+            "module\npublic meta import Lean\n"
             "def okSafety (s : DefinitionSafety) : Bool := s == .unsafe\n"
-            "def ensureStd3Closed : Nat := 0\n"
-            "def ensureStd3ClosedOfType : Nat := 0\n"
+            "def ensureStd3Closed : Nat := 0\ndef ensureStd3ClosedOfType : Nat := 0\n"
         )
-        runtime_files = {
-            f"LeanQbe/T/Native/{name}.lean": "module\ndef ok : Nat := 1\n"
-            for name in _NATIVE_RT_MODS
-        }
+        runtime_files = {f"{nat}{name}.lean": "module\ndef ok : Nat := 1\n" for name in _NATIVE_RT_MODS}
 
         def run(overrides: dict[str, str | None]) -> subprocess.CompletedProcess[str]:
             files: dict[str, str | None] = {
                 "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC,
                 "attest/lean-toolchain": _TC_VERSION,
                 "attest/LeanQbeAttest.lean": good_hook,
-                "LeanQbe/T/Native/ExecConfig.lean": "module\n",
-                "LeanQbe/T/Native/ExecConfigElab.lean": good_exec_elab,
-                "LeanQbe/T/Native/Std3Guard.lean": "module\n",
-                "LeanQbe/T/Native/Std3GuardElab.lean": good_std3,
+                f"{nat}ExecConfig.lean": "module\n",
+                f"{nat}ExecConfigElab.lean": good_exec_elab,
+                f"{nat}Std3Guard.lean": "module\n",
+                f"{nat}Std3GuardElab.lean": good_std3,
                 **runtime_files,
                 **overrides,
             }
@@ -1393,8 +1389,7 @@ class TestNativeStaticGuard(unittest.TestCase):
         self.assertIn("std3-guard TCB check: OK", ok.stdout)
         self.assertIn("native-runtime purity guard: OK (12 files", ok.stdout)
 
-        ec_path = "LeanQbe/T/Native/ExecConfigElab.lean"
-        s3_path = "LeanQbe/T/Native/Std3GuardElab.lean"
+        ec_path, s3_path = f"{nat}ExecConfigElab.lean", f"{nat}Std3GuardElab.lean"
         cases: list[tuple[dict[str, str | None], str]] = [
             ({ec_path: good_exec_elab.replace("def mkInputsExpr : Nat := 0\n", "")}, "expected exactly 1 `mkInputsExpr` declaration"),
             ({ec_path: good_exec_elab.replace("def abiToExpr : Nat := 0\n", "")}, "expected exactly 1 `abiToExpr` declaration"),
@@ -1411,23 +1406,23 @@ class TestNativeStaticGuard(unittest.TestCase):
             ({ec_path: good_exec_elab + "-- " + ("x" * 102) + "\n"}, "line width 105 > 100"),
             ({ec_path: good_exec_elab + "@[implemented_by\n  f] def e := 0\n"}, "forbidden multi-line"),
             ({ec_path: good_exec_elab.replace("-- END TCB_RUNTIME_ENCODE", "def tryInterpHook : Nat := 0\n-- END TCB_RUNTIME_ENCODE")}, "forbidden sealed `.interp` hook identifier `tryInterpHook`"),
-            ({"LeanQbe/T/Native/Interp.lean": "module\nimport LeanQbe.T.FastInterp.ByteArrayLE\n"}, "LeanQbe.T.FastInterp.ByteArrayLE"),
+            ({f"{nat}Interp.lean": "module\nimport LeanQbe.T.FastInterp.ByteArrayLE\n"}, "LeanQbe.T.FastInterp.ByteArrayLE"),
             ({
-                "LeanQbe/T/Native/Portable.lean": "module\nimport LeanQbe.T.Flat\n",
+                f"{nat}Portable.lean": "module\nimport LeanQbe.T.Flat\n",
                 "LeanQbe/T/Flat.lean": "module\nprivate meta import LeanQbe.T.FastInterp.ByteArrayLE\n",
             }, "transitive import reaches forbidden `LeanQbe.T.FastInterp.ByteArrayLE`"),
             ({
-                "LeanQbe/T/Native/Interp.lean": "module\nprelude\nimport\n  LeanQbe.T.Bridge\n",
+                f"{nat}Interp.lean": "module\nprelude\nimport\n  LeanQbe.T.Bridge\n",
                 "LeanQbe/T/Bridge.lean": "module\nimport /-\n-/ «LeanQbe».«T».«FastInterp».«ByteArrayLE»\n",
             }, "transitive import reaches forbidden `LeanQbe.T.FastInterp.ByteArrayLE`"),
-            ({s3_path: good_std3.replace("public meta import Lean\n", "public meta import Lean\nimport LeanQbe.T.Native.Spec\n")}, "forbidden import `LeanQbe.T.Native.Spec`"),
+            ({s3_path: good_std3.replace("public meta import Lean\n", f"public meta import Lean\nimport {nat_m}Spec\n")}, f"forbidden import `{nat_m}Spec`"),
             *[({s3_path: good_std3 + line + "\n"}, "forbidden token") for line in ("unsafe def bad := 0", "def bad := addDecl 0", "@[implemented_by f] def bad := 0")],
-            *[({"LeanQbe/T/Native/" + f: "module\n" + line + "\n"}, "forbidden token in compiled runtime") for f, line in (
+            *[({nat + f: "module\n" + line + "\n"}, "forbidden token in compiled runtime") for f, line in (
                 ("Interp.lean", "@[implemented_by f] def x := 0"),
                 ("InterpCodec.lean", '@[extern "c"] def x := 0'),
                 ("Portable.lean", "unsafe def x := 0"),
             )],
-            ({"LeanQbe/T/Native/Portable.lean": "module\nmeta import Lean\n"}, "forbidden `meta import` in pure runtime"),
+            ({f"{nat}Portable.lean": "module\nmeta import Lean\n"}, "forbidden `meta import` in pure runtime"),
         ]
         for overrides, needle in cases:
             res = run(overrides)
@@ -1538,6 +1533,9 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
         )
         self.assertEqual([h["line"] for h in rep_root["banned_hits"]], [2])
 
+    def _dry_audit(self, repo: Path, base: str, target: str) -> dict[str, object]:
+        return l2_audit.run_audit(repo, base, target, main_ref=base, worktree_pool=None, dry_run=True)
+
     def test_run_audit_excludes_native_targets_and_runs_native_check(self) -> None:
         chk_src = (REPO_ROOT / "native" / "check.sh").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as td:
@@ -1549,25 +1547,25 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
                 "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC,
                 "native/Test/NativeTest.lean": "module\nimport LeanQbeNative\n",
             }, "add native package")
-            rep_n = l2_audit.run_audit(repo, base_sha, nat_sha, main_ref=base_sha, worktree_pool=None, dry_run=True)
+            rep_n = self._dry_audit(repo, base_sha, nat_sha)
             self.assertTrue(rep_n["ok"], rep_n)
             self.assertEqual(rep_n["steps"]["static_hygiene"]["status"], "pass")
             self.assertEqual(rep_n["steps"]["native_check"]["status"], "pass")
             self.assertEqual(rep_n["steps"]["rdeps_canary"]["build_targets"], [])
 
             mix_sha = self._commit_files(repo, {"LeanQbe/T/Native/Spec.lean": "module\ndef ok : Nat := 1\n"}, "spec")
-            rep_m = l2_audit.run_audit(repo, base_sha, mix_sha, main_ref=base_sha, worktree_pool=None, dry_run=True)
+            rep_m = self._dry_audit(repo, base_sha, mix_sha)
             self.assertTrue(rep_m["ok"], rep_m)
             self.assertEqual(rep_m["steps"]["rdeps_canary"]["build_targets"], ["LeanQbe.T.Native.Spec"])
 
-            rep_nn = l2_audit.run_audit(repo, nat_sha, mix_sha, main_ref=nat_sha, worktree_pool=None, dry_run=True)
+            rep_nn = self._dry_audit(repo, nat_sha, mix_sha)
             self.assertTrue(rep_nn["ok"], rep_nn)
             self.assertEqual(rep_nn["steps"]["native_check"]["status"], "skip")
 
             bad_sha = self._commit_files(repo, {
                 "native/Test/NativeTest.lean": 'module\n@[extern c inline "0"] private opaque illicit : Nat\n',
             }, "bad extern")
-            rep_b = l2_audit.run_audit(repo, nat_sha, bad_sha, main_ref=nat_sha, worktree_pool=None, dry_run=True)
+            rep_b = self._dry_audit(repo, nat_sha, bad_sha)
             self.assertFalse(rep_b["ok"])
             self.assertEqual(rep_b["failed_steps"], ["native_check"])
             self.assertIn("only allowed in native/LeanQbeNative.lean", rep_b["steps"]["native_check"]["output"])
@@ -1590,14 +1588,14 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
                 "attest/LeanQbeAttest.lean": hook,
                 "attest/Test/AttestTest.lean": "module\nmeta import LeanQbeAttest\ndef t := runAttestedWith (.axiomDecl 1)\n",
             }, "add attest")
-            rep_a = l2_audit.run_audit(repo, base_sha, att_sha, main_ref=base_sha, worktree_pool=None, dry_run=True)
+            rep_a = self._dry_audit(repo, base_sha, att_sha)
             self.assertTrue(rep_a["ok"], rep_a)
             self.assertEqual(rep_a["steps"]["native_check"]["status"], "pass")
             self.assertIn("attest static guard: OK", rep_a["steps"]["native_check"]["output"])
             self.assertEqual(rep_a["steps"]["rdeps_canary"]["build_targets"], [])
 
             bad_sha = self._commit_files(repo, {"attest/LeanQbeAttest.lean": hook + "meta def bad := evalExpr Nat\n"}, "bad")
-            rep_b = l2_audit.run_audit(repo, att_sha, bad_sha, main_ref=att_sha, worktree_pool=None, dry_run=True)
+            rep_b = self._dry_audit(repo, att_sha, bad_sha)
             self.assertFalse(rep_b["ok"])
             self.assertEqual(rep_b["failed_steps"], ["native_check"])
             self.assertIn("forbidden compiled evaluation", rep_b["steps"]["native_check"]["output"])
@@ -1777,21 +1775,30 @@ class TestByteArrayLEPolyfillAllowlist(unittest.TestCase):
                     p.write_text(prev, encoding="utf-8") if prev is not None else p.unlink()
 
     def test_r49_p1_4_preflight_step_3d_indirect_bytearrayle(self) -> None:
+        nat, fi, lt = "LeanQbe/T/Native/", "LeanQbe/T/FastInterp/", "lean-toolchain"
         base = {
-            "lean-toolchain": _TC_VERSION, "native/lean-toolchain": _TC_VERSION,
-            "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC, "attest/lean-toolchain": _TC_VERSION,
+            lt: _TC_VERSION, f"native/{lt}": _TC_VERSION,
+            "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC, f"attest/{lt}": _TC_VERSION,
             "attest/LeanQbeAttest.lean": _attest_hook("public import LeanQbe.T.Native.InterpCodec\n"),
-            **{f"LeanQbe/T/Native/{nm}.lean": "module\ndef ok : Nat := 1\n" for nm in _NATIVE_RT_MODS},
-            "LeanQbe/T/Native/Interp.lean": "module\nimport LeanQbe.T.Flat\n",
+            **{f"{nat}{nm}.lean": "module\ndef ok : Nat := 1\n" for nm in _NATIVE_RT_MODS},
+            f"{nat}Interp.lean": "module\nimport LeanQbe.T.Flat\n",
             "LeanQbe/T/Flat.lean": "module\nimport LeanQbe.T.FastInterp.Helper\n",
-            "LeanQbe/T/FastInterp/Helper.lean": "module\ndef h : Nat := 1\n",
-            "LeanQbe/T/FastInterp/ByteArrayLE.lean": self._GOOD_SRC,
+            f"{fi}Helper.lean": "module\ndef h : Nat := 1\n",
+            self._POLYFILL_REL: self._GOOD_SRC,
         }
         with tempfile.TemporaryDirectory() as td:
             env = {**os.environ, **_FAST_GIT_ENV, "XDG_CACHE_HOME": td}
-            ok = self._repo.run(base, {"LeanQbe/T/Ok.lean": "module\ndef u : Nat := 0\n"}, mode="preflight", env=env)
+            p03_ok = {"LeanQbe/T/Ok.lean": "module\ndef u : Nat := 0\n"}
+            ok = self._repo.run(base, p03_ok, mode="preflight", env=env)
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-            p03_ok = {"LeanQbe/T/Ok2.lean": "module\ndef v : Nat := 0\n"}
+            import json
+            cp = Path(td) / "lean-qbe" / "native_static_scan_v1.json"
+            k0 = set(json.loads(cp.read_text())["blobs_by_script"])
+            for rs in ("scripts/preflight.sh", "scripts/_lean_lexer.py"):
+                r = self._repo.run({**base, rs: (self._repo.root / rs).read_text() + "\n# b\n"}, p03_ok, mode="preflight", env=env)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                k1 = set(json.loads(cp.read_text())["blobs_by_script"])
+                self.assertTrue(k1 - k0, rs); k0 = k1
             for rel, cfg in (("A", "{ «native» := true }"), ("B", "{ native /- c -/ := true }"), ("C", "⟨false, true, false, false⟩")):
                 src = f"module\ntheorem t : 1 = 1 := by decide (config := {cfg})\n"
                 for hd, un in (({f"tier1/P03{rel}.lean": src}, None), (p03_ok, {f"tier1/P03{rel}u.lean": src})):
@@ -1800,11 +1807,10 @@ class TestByteArrayLEPolyfillAllowlist(unittest.TestCase):
                     self.assertIn("native/ TCB & import-all guard", r.stdout)
                     self.assertIn("forbidden token", r.stderr)
             imp_le = "module\nimport\n  «LeanQbe».«T».«FastInterp».«ByteArrayLE»\ndef h := 1\n"
-            bad1 = self._repo.run(base, {"LeanQbe/T/Ok.lean": "module\ndef u : Nat := 0\n"},
-                                  untracked_files={"LeanQbe/T/FastInterp/Helper.lean": imp_le}, mode="preflight", env=env)
+            bad1 = self._repo.run(base, p03_ok, untracked_files={f"{fi}Helper.lean": imp_le}, mode="preflight", env=env)
             self.assertNotEqual(bad1.returncode, 0)
             self.assertIn("LeanQbe.T.FastInterp.ByteArrayLE", bad1.stderr)
-            bad2 = self._repo.run(base, {"LeanQbe/T/FastInterp/Helper.lean": imp_le}, mode="preflight", env=env)
+            bad2 = self._repo.run(base, {f"{fi}Helper.lean": imp_le}, mode="preflight", env=env)
             self.assertNotEqual(bad2.returncode, 0)
             self.assertIn("LeanQbe.T.FastInterp.ByteArrayLE", bad2.stderr)
 
