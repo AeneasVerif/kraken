@@ -16,6 +16,7 @@
 #include "lcnf_rt.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -53,6 +54,8 @@ static void io_shim_fatal(const char *msg) {
 static size_t align_page(size_t n) {
   long ps = sysconf(_SC_PAGESIZE);
   size_t page = (ps > 0) ? (size_t)ps : 4096U;
+  if ((page & (page - 1U)) != 0U) page = 4096U;
+  if (n > SIZE_MAX - (page - 1U)) return 0U;
   return (n + page - 1U) & ~(page - 1U);
 }
 
@@ -66,6 +69,7 @@ static u64 env_u64_or(const char *name, u64 dflt) {
 }
 
 static void *os_mmap_zero(size_t bytes) {
+  if (bytes == 0U) return NULL;
   void *p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (p == MAP_FAILED) return NULL;
   return p;
@@ -83,35 +87,47 @@ void lcnf_panic(u64 rt, u64 code) {
 
 void lcnf_host_panic_msg(u64 msg_ptr, u64 msg_len) {
   const char *p = (const char *)(uintptr_t)msg_ptr;
-  fprintf(stderr, "PANIC: %.*s\n", (int)msg_len, p ? p : "");
+  int len = 0;
+  if (p) {
+    len = (msg_len > (u64)INT_MAX) ? INT_MAX : (int)msg_len;
+  }
+  fprintf(stderr, "PANIC: %.*s\n", len, p ? p : "");
   fflush(stderr);
 }
 
 u64 lcnf_host_grow_heap(u64 rt, u64 min_bytes) {
+  if (rt == 0ULL) return 0ULL;
   LcnfState *s = lcnf_state(rt);
   u64 init_chunk = env_u64_or("LCNF_C0RT_INIT_CHUNK", IO_DEFAULT_INIT_CHUNK);
   u64 target = init_chunk;
   if (s->nchunks > 0ULL) {
     u64 sh = (s->nchunks < 6ULL) ? s->nchunks : 6ULL;
-    u64 scaled = init_chunk << sh;
+    u64 scaled = (init_chunk > (UINT64_MAX >> sh)) ? UINT64_MAX : (init_chunk << sh);
     target = (scaled > IO_MAX_STEP_CHUNK && init_chunk <= IO_MAX_STEP_CHUNK)
                ? IO_MAX_STEP_CHUNK
                : scaled;
   }
   if (target < min_bytes) target = min_bytes;
+  if (target == 0ULL || target > (u64)SIZE_MAX) return 0ULL;
   size_t map_bytes = align_page((size_t)target);
+  if (map_bytes == 0U) return 0ULL;
 
   LcnfMmapChunk *tbl = (LcnfMmapChunk *)(void *)s->chunks;
   if (s->nchunks == s->chunks_cap) {
+    if (s->chunks_cap > (UINT64_MAX / 2ULL)) return 0ULL;
     u64 new_cap = (s->chunks_cap == 0ULL) ? 64ULL : (s->chunks_cap * 2ULL);
-    size_t old_tbl_bytes = align_page((size_t)(s->chunks_cap * sizeof(LcnfMmapChunk)));
+    if (new_cap > (u64)(SIZE_MAX / sizeof(LcnfMmapChunk))) return 0ULL;
+    size_t old_tbl_bytes = (s->chunks_cap > 0ULL)
+                             ? align_page((size_t)(s->chunks_cap * sizeof(LcnfMmapChunk)))
+                             : 0U;
     size_t new_tbl_bytes = align_page((size_t)(new_cap * sizeof(LcnfMmapChunk)));
+    if (new_tbl_bytes == 0U) return 0ULL;
     LcnfMmapChunk *ntbl = (LcnfMmapChunk *)os_mmap_zero(new_tbl_bytes);
     if (!ntbl) return 0ULL;
     if (tbl && s->nchunks > 0ULL) {
       memcpy(ntbl, tbl, (size_t)s->nchunks * sizeof(LcnfMmapChunk));
     }
-    if (tbl && s->chunks_cap > 0ULL) {
+    if (tbl && s->chunks_cap > 0ULL && old_tbl_bytes > 0U) {
       munmap(tbl, old_tbl_bytes);
     }
     tbl = ntbl;
@@ -130,21 +146,26 @@ u64 lcnf_host_grow_heap(u64 rt, u64 min_bytes) {
 }
 
 u64 lcnf_host_grow_work(u64 rt, u64 min_cap) {
+  if (rt == 0ULL) return 0ULL;
   LcnfState *s = lcnf_state(rt);
+  if (s->work_cap > (1ULL << 50) || min_cap > (1ULL << 50)) return 0ULL;
   u64 new_cap = (s->work_cap == 0ULL)
                   ? env_u64_or("LCNF_C0RT_INIT_WORK_CAP", IO_DEFAULT_WORK_CAP)
                   : (s->work_cap * 2ULL);
+  if (new_cap > (1ULL << 50)) return 0ULL;
   while (new_cap < min_cap) {
     if (new_cap > (1ULL << 50)) return 0ULL;
     new_cap *= 2ULL;
   }
+  if (new_cap > (1ULL << 50) || new_cap > (u64)(SIZE_MAX / sizeof(u64))) return 0ULL;
   size_t old_bytes = (s->work_cap > 0ULL) ? align_page((size_t)(s->work_cap * sizeof(u64))) : 0U;
   size_t new_bytes = align_page((size_t)(new_cap * sizeof(u64)));
+  if (new_bytes == 0U) return 0ULL;
   u64 *nw = (u64 *)os_mmap_zero(new_bytes);
   if (!nw) return 0ULL;
   if (s->work && s->work_cap > 0ULL) {
     memcpy(nw, s->work, (size_t)s->work_cap * sizeof(u64));
-    munmap(s->work, old_bytes);
+    if (old_bytes > 0U) munmap(s->work, old_bytes);
   }
   s->work = nw;
   s->work_cap = new_cap;
@@ -178,12 +199,32 @@ void lcnf_host_handle_close(u64 rt, u64 hid) {
   }
 }
 
+static char *dup_path_cstr(u64 path_ptr, u64 path_len, int *err_out) {
+  if (path_len >= (u64)SIZE_MAX || path_len >= (u64)PTRDIFF_MAX) {
+    *err_out = ENOMEM;
+    return NULL;
+  }
+  if (path_len > 0ULL && path_ptr == 0ULL) {
+    *err_out = EINVAL;
+    return NULL;
+  }
+  char *cpath = (char *)malloc((size_t)path_len + 1U);
+  if (!cpath) {
+    *err_out = ENOMEM;
+    return NULL;
+  }
+  if (path_len > 0ULL) {
+    memcpy(cpath, (const void *)(uintptr_t)path_ptr, (size_t)path_len);
+  }
+  cpath[path_len] = '\0';
+  return cpath;
+}
+
 i64 lcnf_host_io_open(u64 path_ptr, u64 path_len, u64 mode) {
   ensure_std_handles();
-  char *cpath = (char *)malloc((size_t)path_len + 1U);
-  if (!cpath) return -(i64)ENOMEM;
-  if (path_len > 0ULL) memcpy(cpath, (const void *)(uintptr_t)path_ptr, (size_t)path_len);
-  cpath[path_len] = '\0';
+  int path_err = ENOMEM;
+  char *cpath = dup_path_cstr(path_ptr, path_len, &path_err);
+  if (!cpath) return -(i64)path_err;
 
   const char *fmode = "rb";
   if (mode == 0ULL) fmode = "rb";
@@ -230,6 +271,7 @@ i64 lcnf_host_io_read(u64 hid, u64 dst_ptr, u64 max_bytes) {
   FILE *fp = lookup_handle(hid);
   if (!fp) return -(i64)EBADF;
   if (max_bytes == 0ULL) return 0;
+  if (dst_ptr == 0ULL || max_bytes > (u64)SIZE_MAX) return -(i64)EINVAL;
   errno = 0;
   size_t n = fread((void *)(uintptr_t)dst_ptr, 1U, (size_t)max_bytes, fp);
   if (n == 0U && ferror(fp)) {
@@ -244,6 +286,7 @@ i64 lcnf_host_io_write(u64 hid, u64 src_ptr, u64 len) {
   FILE *fp = lookup_handle(hid);
   if (!fp) return -(i64)EBADF;
   if (len == 0ULL) return 0;
+  if (src_ptr == 0ULL || len > (u64)SIZE_MAX) return -(i64)EINVAL;
   errno = 0;
   size_t n = fwrite((const void *)(uintptr_t)src_ptr, 1U, (size_t)len, fp);
   if (n < (size_t)len) {
@@ -288,10 +331,10 @@ u64 lcnf_host_io_is_tty(u64 hid) {
 }
 
 i64 lcnf_host_io_stat(u64 path_ptr, u64 path_len, u64 out7_ptr) {
-  char *cpath = (char *)malloc((size_t)path_len + 1U);
-  if (!cpath) return -(i64)ENOMEM;
-  if (path_len > 0ULL) memcpy(cpath, (const void *)(uintptr_t)path_ptr, (size_t)path_len);
-  cpath[path_len] = '\0';
+  if (out7_ptr == 0ULL) return -(i64)EINVAL;
+  int path_err = ENOMEM;
+  char *cpath = dup_path_cstr(path_ptr, path_len, &path_err);
+  if (!cpath) return -(i64)path_err;
 
   struct stat st;
   errno = 0;
@@ -322,6 +365,7 @@ u64 lcnf_host_strerror_len(u64 err_code) {
 }
 
 void lcnf_host_strerror_copy(u64 err_code, u64 dst_ptr, u64 max_len) {
+  if (dst_ptr == 0ULL || max_len == 0ULL) return;
   const char *s = strerror((int)err_code);
   if (!s) s = "IO error";
   size_t n = strlen(s);
@@ -339,14 +383,18 @@ u64 lcnf_host_argc(u64 rt) {
   return (g_io_argc > 1 && g_io_argv) ? (u64)(g_io_argc - 1) : 0ULL;
 }
 
+static const char *lookup_argv(u64 idx) {
+  if (!g_io_argv || g_io_argc <= 1 || idx >= (u64)(g_io_argc - 1)) return NULL;
+  return g_io_argv[idx + 1ULL];
+}
+
 u64 lcnf_host_argv_ptr(u64 idx) {
-  if (!g_io_argv || (int)(idx + 1ULL) >= g_io_argc) return 0ULL;
-  return (u64)(uintptr_t)g_io_argv[idx + 1ULL];
+  const char *s = lookup_argv(idx);
+  return s ? (u64)(uintptr_t)s : 0ULL;
 }
 
 u64 lcnf_host_argv_len(u64 idx) {
-  if (!g_io_argv || (int)(idx + 1ULL) >= g_io_argc) return 0ULL;
-  const char *s = g_io_argv[idx + 1ULL];
+  const char *s = lookup_argv(idx);
   return s ? (u64)strlen(s) : 0ULL;
 }
 
@@ -465,47 +513,65 @@ extern u64 LCNF_MAIN_SYM(u64 rt, u64 world);
 static LcnfC0RtBlock g_io_rt_blk;
 
 static void drop_rt_obj(u64 rt, u64 obj) {
-  if ((obj & 1ULL) == 0ULL) {
-    u64 hdr = *(u64 *)obj;
+  if (obj != 0ULL && (obj & 1ULL) == 0ULL) {
+    u64 hdr = *(u64 *)(uintptr_t)obj;
     u64 rc = hdr & 0xffffffffULL;
     if (rc == 1ULL) {
       lcnf_dec_ref_cold(rt, obj);
     } else if (rc > 1ULL && rc < 2147483648ULL) {
-      *(u64 *)obj = hdr - 1ULL;
+      *(u64 *)(uintptr_t)obj = hdr - 1ULL;
     }
   }
 }
 
+static const char *obj_as_str_slice(u64 obj, int *len_out) {
+  if (obj == 0ULL || (obj & 1ULL) != 0ULL) return NULL;
+  if ((*(u64 *)(uintptr_t)obj >> 56ULL) != LCNF_STRING_TAG) return NULL;
+  u64 sz_with_nul = *(u64 *)(uintptr_t)(obj + 8ULL);
+  if (sz_with_nul <= 1ULL) {
+    *len_out = 0;
+    return "";
+  }
+  u64 len = sz_with_nul - 1ULL;
+  *len_out = (len > (u64)INT_MAX) ? INT_MAX : (int)len;
+  return (const char *)(uintptr_t)(obj + 32ULL);
+}
+
 static void print_uncaught_io_error(u64 err_obj) {
+  if (err_obj == 0ULL) {
+    fprintf(stderr, "uncaught exception: IO error (null)\n");
+    return;
+  }
   if ((err_obj & 1ULL) != 0ULL) {
     fprintf(stderr, "uncaught exception: IO error (%llu)\n",
             (unsigned long long)(err_obj >> 1ULL));
     return;
   }
-  u64 hdr = *(u64 *)err_obj;
+  u64 hdr = *(u64 *)(uintptr_t)err_obj;
   u64 tag = hdr >> 56ULL;
-  u64 nobj = (hdr >> 48ULL) & 0xffULL;
+  u64 nobj = (tag <= 244ULL) ? ((hdr >> 48ULL) & 0xffULL) : 0ULL;
   u64 msg = 0ULL;
   if (tag == 18ULL && nobj >= 1ULL) {
-    msg = *(u64 *)(err_obj + 8ULL);
+    msg = *(u64 *)(uintptr_t)(err_obj + 8ULL);
   } else if ((tag == 10ULL || tag == 11ULL) && nobj >= 2ULL) {
-    u64 fn = *(u64 *)(err_obj + 8ULL);
-    msg = *(u64 *)(err_obj + 16ULL);
-    if ((fn & 1ULL) == 0ULL && (*(u64 *)fn >> 56ULL) == LCNF_STRING_TAG) {
-      u64 flen = *(u64 *)(fn + 8ULL) - 1ULL;
-      u64 mlen = ((msg & 1ULL) == 0ULL) ? (*(u64 *)(msg + 8ULL) - 1ULL) : 0ULL;
+    u64 fn = *(u64 *)(uintptr_t)(err_obj + 8ULL);
+    msg = *(u64 *)(uintptr_t)(err_obj + 16ULL);
+    int flen = 0;
+    const char *fs = obj_as_str_slice(fn, &flen);
+    if (fs) {
+      int mlen = 0;
+      const char *ms = obj_as_str_slice(msg, &mlen);
       fprintf(stderr, "uncaught exception: %.*s: %.*s\n",
-              (int)flen, (const char *)(uintptr_t)(fn + 32ULL),
-              (int)mlen, mlen ? (const char *)(uintptr_t)(msg + 32ULL) : "");
+              flen, fs, mlen, ms ? ms : "");
       return;
     }
   } else if (nobj >= 1ULL) {
-    msg = *(u64 *)(err_obj + 8ULL * (nobj - 1ULL));
+    msg = *(u64 *)(uintptr_t)(err_obj + 8ULL * (nobj - 1ULL));
   }
-  if (msg != 0ULL && (msg & 1ULL) == 0ULL && (*(u64 *)msg >> 56ULL) == LCNF_STRING_TAG) {
-    u64 mlen = *(u64 *)(msg + 8ULL) - 1ULL;
-    fprintf(stderr, "uncaught exception: %.*s\n",
-            (int)mlen, (const char *)(uintptr_t)(msg + 32ULL));
+  int mlen = 0;
+  const char *ms = obj_as_str_slice(msg, &mlen);
+  if (ms) {
+    fprintf(stderr, "uncaught exception: %.*s\n", mlen, ms);
   } else {
     fprintf(stderr, "uncaught exception: IO error (tag=%llu)\n", (unsigned long long)tag);
   }
@@ -527,17 +593,23 @@ int main(int argc, char **argv) {
 #endif
 
   int exit_code = 0;
-  if ((res & 1ULL) != 0ULL) {
+  if (res == 0ULL) {
+    fprintf(stderr, "uncaught exception: null IO result\n");
+    exit_code = 1;
+  } else if ((res & 1ULL) != 0ULL) {
     exit_code = (int)((res >> 1ULL) & 0xffULL);
   } else {
-    u64 rhdr = *(u64 *)res;
+    u64 rhdr = *(u64 *)(uintptr_t)res;
     u64 rtag = rhdr >> 56ULL;
-    u64 payload = *(u64 *)(res + 8ULL);
+    u64 rnobj = (rtag <= 244ULL) ? ((rhdr >> 48ULL) & 0xffULL) : 0ULL;
+    u64 payload = (rnobj >= 1ULL) ? *(u64 *)(uintptr_t)(res + 8ULL) : 0ULL;
     if (rtag == 0ULL) {
       if ((payload & 1ULL) != 0ULL) {
         exit_code = (int)((payload >> 1ULL) & 0xffULL);
+      } else if (payload != 0ULL) {
+        exit_code = (int)(*(u64 *)(uintptr_t)(payload + 8ULL) & 0xffULL);
       } else {
-        exit_code = (int)(*(u64 *)(payload + 8ULL) & 0xffULL);
+        exit_code = 1;
       }
     } else {
       print_uncaught_io_error(payload);
