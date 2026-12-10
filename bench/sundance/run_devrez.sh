@@ -17,17 +17,19 @@ DEVREZ_NE_BIN="${SUNDANCE_DEVREZ_NE_BIN:-$DEVREZ_NE_BIN}"
 
 DEFAULT_ARCHIVE_DIR="${LEANQBE_SUNDANCE_ARCHIVE_STAGING:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe/sundance_archive/staging}"
 DEFAULT_REF_SOLVERS_DIR="${LEANQBE_SUNDANCE_REF_SOLVERS:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe/sundance_archive/ref_solvers}"
+DEFAULT_STAGE_PREFIX="${SUNDANCE_DEVREZ_STAGE_PREFIX:-/tmp/sundance_stage}"
+STAGE_STATIC_PY="${SUNDANCE_DEVREZ_STAGE_SCRIPT:-$ROOT/scripts/perf/stage_sundance_static.py}"
 
 usage() {
   cat <<EOF
 usage:
   $0 --verify-bins-only <x86_64|aarch64> <bins_dir>
   $0 [--tier dev|micro|smoke|heldout|strat10k|full73k] [--arch x86_64|aarch64|both | --dual-arch]
-     [--bundle-dir <dir>] [--external-dir <dir>] [--archive-dir <dir>] [--tasks-tsv <tsv>] [--lanes-tsv <tsv>]
+     [--bundle-dir <dir>] [--restage] [--external-dir <dir>] [--archive-dir <dir>] [--tasks-tsv <tsv>] [--lanes-tsv <tsv>]
      [--out-dir <dir>] [--jobs <N>] [--reps <R>] [--limit <N>]
      [--timeout <sec>] [--mem-mb <MB>] [--work-mb <MB>] [--max-heavy-slots <N>]
      [--tar-streams <K>] [--shm-min-mb <MB>] [--dual-check] [--fast-certified|--full-4stage]
-     [--no-check-cert] [--pool <pool>] [--duration <dur<=1h>] [--local-only]
+     [--no-check-cert] [--strict-silicon] [--pool <pool>] [--duration <dur<=1h>] [--local-only]
   $0 <x86_64|aarch64> <bundle_dir> <out_dir>
 EOF
 }
@@ -75,6 +77,8 @@ LOCAL_ONLY=0
 DUAL_CHECK=0
 CHECK_CERT=1
 FAST_CERTIFIED=""
+RESTAGE=0
+STRICT_SILICON=0
 
 if [[ $# -ge 3 && "${1:-}" != -* ]]; then
   ARCH_SPEC="$1"
@@ -89,6 +93,7 @@ while [[ $# -gt 0 ]]; do
     --arch) ARCH_SPEC="${2:?missing --arch value}"; shift 2 ;;
     --dual-arch) ARCH_SPEC="both"; shift ;;
     --bundle-dir) BUNDLE_DIR="${2:?missing --bundle-dir value}"; shift 2 ;;
+    --restage) RESTAGE=1; shift ;;
     --external-dir) EXTERNAL_DIR="${2:?missing --external-dir value}"; shift 2 ;;
     --archive-dir|--staging-dir) ARCHIVE_DIR="${2:?missing --archive-dir value}"; shift 2 ;;
     --tasks-tsv|--instances) TASKS_TSV="${2:?missing --tasks-tsv value}"; shift 2 ;;
@@ -110,6 +115,8 @@ while [[ $# -gt 0 ]]; do
     --fast-certified) FAST_CERTIFIED=1; shift ;;
     --full-4stage) FAST_CERTIFIED=0; shift ;;
     --no-check-cert) CHECK_CERT=0; shift ;;
+    --strict-silicon) STRICT_SILICON=1; shift ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "ERROR: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
   esac
 done
@@ -183,37 +190,167 @@ check_local_shm_mb() {
   echo "PRE_FLIGHT: /dev/shm free space ${avail_mb} MiB >= ${min_mb} MiB."
 }
 
+pick_live_ssh_sock() {
+  local s
+  for s in "${SSH_AUTH_SOCK:-}" "$HOME"/.ssh/agent/s.*; do
+    [[ -S "$s" ]] || continue
+    if SSH_AUTH_SOCK="$s" ssh-add -L 2>/dev/null | grep -q 'id_ecdsa_google'; then
+      export SSH_AUTH_SOCK="$s"
+      return 0
+    fi
+  done
+  return 1
+}
+
+resolve_eff_external_dir() {
+  local arch="$1"
+  local eff="$EXTERNAL_DIR"
+  if [[ -z "$eff" && -d "$DEFAULT_REF_SOLVERS_DIR/$arch" && -d "$DEFAULT_REF_SOLVERS_DIR/ref_libs/$arch" ]]; then
+    eff="$DEFAULT_REF_SOLVERS_DIR"
+  fi
+  printf '%s\n' "$eff"
+}
+
+stage_arch_bundle_dir() {
+  local arch="$1" stage_tier="$2" dest_dir="$3" reason="$4"
+  local eff_ext_dir stage_ext_args=()
+  eff_ext_dir="$(resolve_eff_external_dir "$arch")"
+  [[ -n "$eff_ext_dir" ]] && stage_ext_args+=(--external-dir "$eff_ext_dir")
+  echo "== Staging static ELF64 Sundance bundle for $arch ($stage_tier) -> $dest_dir (${reason}) ==" >&2
+  rm -rf "$dest_dir"
+  python3 -B "$STAGE_STATIC_PY" \
+    --arch "$arch" --tier "$stage_tier" --out-dir "$dest_dir" "${stage_ext_args[@]}" >&2
+}
+
+check_default_bundle_stale() {
+  local bundle_dir="$1" arch="$2" stage_tier="$3" eff_ext_dir="$4"
+  if [[ "$RESTAGE" -eq 1 ]]; then
+    printf '%s\n' "--restage requested"
+    return 0
+  fi
+  if [[ ! -x "$bundle_dir/bin/remote_sundance_runner" ]]; then
+    printf '%s\n' "missing bin/remote_sundance_runner"
+    return 0
+  fi
+  if [[ -z "$TASKS_TSV" && ! -f "$bundle_dir/instances.tsv" ]]; then
+    printf '%s\n' "missing instances.tsv"
+    return 0
+  fi
+  if [[ ! -f "$bundle_dir/manifest.json" ]]; then
+    printf '%s\n' "missing manifest.json"
+    return 0
+  fi
+  if [[ ! -f "$bundle_dir/lanes.tsv" ]]; then
+    printf '%s\n' "missing lanes.tsv"
+    return 0
+  fi
+  python3 -B - "$bundle_dir" "$arch" "$GIT_SHA" "$stage_tier" "$TASKS_TSV" "$eff_ext_dir" <<'PY'
+import json
+import os
+import pathlib
+import sys
+
+bdir = pathlib.Path(sys.argv[1])
+arch = sys.argv[2]
+git_sha = sys.argv[3]
+stage_tier = sys.argv[4]
+tasks_tsv = sys.argv[5]
+eff_ext = sys.argv[6]
+
+try:
+    manifest = json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
+except Exception as exc:
+    print(f"invalid manifest.json ({exc})")
+    raise SystemExit(0)
+
+if not isinstance(manifest, dict):
+    print("manifest.json is not a JSON object")
+    raise SystemExit(0)
+
+cached_rev = str(manifest.get("git_rev") or "").strip()
+if not cached_rev or cached_rev == "unknown" or git_sha == "unknown" or cached_rev != git_sha:
+    print(f"stale git_rev={cached_rev or 'missing'} != HEAD={git_sha}")
+    raise SystemExit(0)
+
+if manifest.get("arch") != arch:
+    print(f"arch mismatch ({manifest.get('arch')} != {arch})")
+    raise SystemExit(0)
+
+if not tasks_tsv and manifest.get("tier") != stage_tier:
+    print(f"tier mismatch ({manifest.get('tier')} != {stage_tier})")
+    raise SystemExit(0)
+
+lanes_lines = [
+    ln.strip()
+    for ln in (bdir / "lanes.tsv").read_text(encoding="utf-8", errors="replace").splitlines()
+    if ln.strip() and not ln.strip().startswith("#")
+]
+if not lanes_lines:
+    print("empty lanes.tsv")
+    raise SystemExit(0)
+for ln in lanes_lines:
+    cols = ln.split("\t")
+    for rel_bin in cols[2:5]:
+        if rel_bin and rel_bin != "-":
+            bp = bdir / rel_bin
+            if not (bp.is_file() and os.access(bp, os.X_OK)):
+                print(f"missing lane binary {rel_bin}")
+                raise SystemExit(0)
+
+if "ref_runtime" in manifest and not (bdir / "ref/bin").is_dir():
+    print("missing ref/bin")
+    raise SystemExit(0)
+
+if eff_ext:
+    ext_root = pathlib.Path(eff_ext)
+    ext_sub = ext_root / arch if (ext_root / arch).is_dir() else ext_root
+    for ext in ("z3", "cvc5", "bitwuzla", "sundance_upstream"):
+        cand = ext_sub / ext
+        if cand.is_file() and os.access(cand, os.X_OK):
+            staged_bin = bdir / "bin" / ext
+            if not (staged_bin.is_file() and os.access(staged_bin, os.X_OK)):
+                print(f"missing external solver bin/{ext}")
+                raise SystemExit(0)
+PY
+}
+
 resolve_arch_bundle() {
   local arch="$1"
   local short="x64"
   [[ "$arch" == "aarch64" ]] && short="arm64"
-  if [[ -n "$BUNDLE_DIR" ]]; then
-    if [[ -d "$BUNDLE_DIR/bin" && "${#ARCHES[@]}" -eq 1 ]]; then
-      printf '%s\n' "$BUNDLE_DIR"
-      return 0
-    elif [[ -d "$BUNDLE_DIR/$arch/bin" ]]; then
-      printf '%s\n' "$BUNDLE_DIR/$arch"
-      return 0
-    elif [[ -d "$BUNDLE_DIR/$short/bin" ]]; then
-      printf '%s\n' "$BUNDLE_DIR/$short"
-      return 0
-    fi
-  fi
-  local default_dir="/tmp/sundance_stage_${short}"
   local stage_tier="$TIER"
   [[ -n "$TASKS_TSV" ]] && stage_tier="smoke"
-  if [[ ! -x "$default_dir/bin/remote_sundance_runner" || ( -z "$TASKS_TSV" && ! -f "$default_dir/instances.tsv" ) ]]; then
-    local stage_ext_args=()
-    local eff_ext_dir="$EXTERNAL_DIR"
-    if [[ -z "$eff_ext_dir" && -d "$DEFAULT_REF_SOLVERS_DIR/$arch" && -d "$DEFAULT_REF_SOLVERS_DIR/ref_libs/$arch" ]]; then
-      eff_ext_dir="$DEFAULT_REF_SOLVERS_DIR"
+  if [[ -n "$BUNDLE_DIR" ]]; then
+    local explicit_dir=""
+    if [[ -d "$BUNDLE_DIR/bin" && "${#ARCHES[@]}" -eq 1 ]]; then
+      explicit_dir="$BUNDLE_DIR"
+    elif [[ -d "$BUNDLE_DIR/$arch/bin" ]]; then
+      explicit_dir="$BUNDLE_DIR/$arch"
+    elif [[ -d "$BUNDLE_DIR/$short/bin" ]]; then
+      explicit_dir="$BUNDLE_DIR/$short"
+    elif [[ "$RESTAGE" -eq 1 ]]; then
+      if [[ "${#ARCHES[@]}" -eq 1 ]]; then
+        explicit_dir="$BUNDLE_DIR"
+      else
+        explicit_dir="$BUNDLE_DIR/$arch"
+      fi
+    else
+      echo "ERROR: --bundle-dir '$BUNDLE_DIR' does not contain bin/ (or $arch/bin/) for $arch" >&2
+      exit 2
     fi
-    if [[ -n "$eff_ext_dir" ]]; then
-      stage_ext_args+=(--external-dir "$eff_ext_dir")
+    if [[ "$RESTAGE" -eq 1 ]]; then
+      stage_arch_bundle_dir "$arch" "$stage_tier" "$explicit_dir" "--restage requested"
     fi
-    echo "== Staging static ELF64 Sundance bundle for $arch ($stage_tier) -> $default_dir ==" >&2
-    python3 -B "$ROOT/scripts/perf/stage_sundance_static.py" \
-      --arch "$arch" --tier "$stage_tier" --out-dir "$default_dir" "${stage_ext_args[@]}" >&2
+    printf '%s\n' "$explicit_dir"
+    return 0
+  fi
+
+  local default_dir="${DEFAULT_STAGE_PREFIX}_${short}"
+  local eff_ext_dir stale_reason
+  eff_ext_dir="$(resolve_eff_external_dir "$arch")"
+  stale_reason="$(check_default_bundle_stale "$default_dir" "$arch" "$stage_tier" "$eff_ext_dir")"
+  if [[ -n "$stale_reason" ]]; then
+    stage_arch_bundle_dir "$arch" "$stage_tier" "$default_dir" "$stale_reason"
   fi
   printf '%s\n' "$default_dir"
 }
@@ -402,6 +539,15 @@ run_one_arch() {
   # immediately after this architecture finishes (never holding two leases across --dual-arch).
   (
     set -euo pipefail
+    CM_SOCK="/tmp/devrez_sun_cm_${arch}_$$.sock"
+    DEVREZ_SSH_OPTS+=(
+      -o ServerAliveInterval=30
+      -o ServerAliveCountMax=10
+      -o ControlMaster=auto
+      -o "ControlPath=${CM_SOCK}"
+      -o ControlPersist=2h
+    )
+    pick_live_ssh_sock || true
     devrez_ensure_prodssh
 
     PRE_JSON="$(timeout 20 "$DEVREZ_RES_BIN" --agent list --json)"
@@ -417,8 +563,18 @@ run_one_arch() {
     cleanup() {
       local rc=$?
       trap - EXIT INT TERM HUP QUIT
+      if [[ -n "$COMPUTE_FQDN" && -n "$REMOTE_DIR" ]]; then
+        pick_live_ssh_sock || true
+        timeout 25 ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "rm -rf '${REMOTE_DIR}'" 2>/dev/null || true
+      fi
+      if [[ -n "$COMPUTE_FQDN" ]]; then
+        timeout 10 ssh -S "$CM_SOCK" -O exit "root@${COMPUTE_FQDN}" 2>/dev/null || true
+      elif [[ -S "$CM_SOCK" ]]; then
+        timeout 10 ssh -S "$CM_SOCK" -O exit localhost 2>/dev/null || true
+      fi
+      rm -f "$CM_SOCK" 2>/dev/null || true
       local audit_out post_json
-      audit_out="$(devrez_release_and_post_audit "$LEASE_ID" "$COMPUTE_FQDN" "$REMOTE_DIR")"
+      audit_out="$(devrez_release_and_post_audit "$LEASE_ID")"
       printf '%s\n' "$audit_out"
       post_json="$(sed -n 's/^POST_AUDIT: //p' <<<"$audit_out" | tail -n 1)"
       if [[ -z "${EXISTING_LEASE_ID:-}" && -n "$post_json" ]]; then
@@ -429,13 +585,24 @@ run_one_arch() {
     trap cleanup EXIT INT TERM HUP QUIT
 
     # Layer 2 & 3: Bounded <= 1h lease + SmartNIC (`DIORITE_ACC` / `0xd0c`) guard.
+    local purpose="LeanQbe Sundance ${TIER} ${arch} bare-metal benchmark"
     if [[ -n "${EXISTING_LEASE_ID:-}" && -n "${EXISTING_BASE_HOST:-}" ]]; then
       LEASE_ID="$EXISTING_LEASE_ID"
       BASE_HOST="$EXISTING_BASE_HOST"
       echo "REUSING_EXISTING: LEASE_ID=$LEASE_ID BASE_HOST=$BASE_HOST"
+    elif [[ "$STRICT_SILICON" -eq 1 ]]; then
+      local req_out
+      if [[ "$arch" == "x86_64" ]]; then
+        req_out="$(devrez_request_one "$POOL" astoria turin "$DURATION" "$purpose")"
+      else
+        req_out="$(devrez_request_one "$POOL" athena maple "$DURATION" "$purpose")"
+      fi
+      IFS=$'\t' read -r LEASE_ID BASE_HOST < <(
+        python3 -B "$BENCH_UTIL_PY" parse-lease-req <<<"$req_out"
+      )
     else
       IFS=$'\t' read -r LEASE_ID BASE_HOST < <(
-        devrez_acquire_lease "$arch" "LeanQbe Sundance ${TIER} ${arch} bare-metal benchmark" "$POOL" "$DURATION"
+        devrez_acquire_lease "$arch" "$purpose" "$POOL" "$DURATION"
       )
     fi
     if [[ -z "$LEASE_ID" || -z "$BASE_HOST" ]]; then
@@ -444,9 +611,27 @@ run_one_arch() {
     fi
     echo "ACQUIRED: LEASE_ID=$LEASE_ID BASE_HOST=$BASE_HOST"
 
+    pick_live_ssh_sock || true
     COMPUTE_FQDN="$(devrez_resolve_and_verify_host "$BASE_HOST" "$arch" "$arch_out")"
     echo "RESOLVED COMPUTE_FQDN=$COMPUTE_FQDN"
     head -n 25 "$arch_out/host_meta.txt" || true
+
+    if [[ "$STRICT_SILICON" -eq 1 ]]; then
+      if [[ "$arch" == "x86_64" ]]; then
+        if ! grep -Eq 'Model name:.*9B45|CPU family:[[:space:]]*26\b' "$arch_out/host_meta.txt"; then
+          echo "ERROR: --strict-silicon expected AMD EPYC 9B45 / Zen 5 (CPU family 26), got:" >&2
+          grep -E 'Model name:|CPU family:' "$arch_out/host_meta.txt" >&2 || true
+          exit 6
+        fi
+      else
+        if ! grep -Eq 'Model name:.*Neoverse-V2' "$arch_out/host_meta.txt"; then
+          echo "ERROR: --strict-silicon expected Arm Neoverse-V2, got:" >&2
+          grep -E 'Model name:' "$arch_out/host_meta.txt" >&2 || true
+          exit 6
+        fi
+      fi
+      echo "STRICT_SILICON_OK ($arch)"
+    fi
 
     ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" \
       "mkdir -p '${REMOTE_DIR}/bin' && \
@@ -496,6 +681,9 @@ run_one_arch() {
     [[ "$FAST_CERTIFIED" -eq 1 ]] && fast_arg="--fast-certified"
     [[ "$CHECK_CERT" -eq 0 ]] && chk_arg="--no-check-cert"
 
+    local results_jsonl="$arch_out/results.jsonl"
+    local results_gz="${results_jsonl}.gz"
+    local bench_rc=0 got_stream=0
     ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "
       set -euo pipefail
       USE_GCONTAIN=0
@@ -536,11 +724,43 @@ run_one_arch() {
         --max-heavy-slots '${MAX_HEAVY_SLOTS}'
         ${chk_arg} ${dual_arg} ${fast_arg} ${REMOTE_LIMIT_ARG}
       )
-      run_in_bench \"\${RUNNER_CMD[@]}\"
-    " 2>&1 | tee "$arch_out/bench_stdout.log"
+      WORK_RC=0
+      run_in_bench \"\${RUNNER_CMD[@]}\" >&2 || WORK_RC=\$?
+      if [[ -f '${REMOTE_DIR}/results.jsonl' ]]; then
+        echo \"[remote] Streaming gzipped results.jsonl over stdout (WORK_RC=\$WORK_RC)...\" >&2
+        gzip -1 -c '${REMOTE_DIR}/results.jsonl'
+        echo \"[remote] Stream complete!\" >&2
+      else
+        echo \"[remote] ERROR: missing ${REMOTE_DIR}/results.jsonl (WORK_RC=\$WORK_RC)\" >&2
+      fi
+      exit \"\$WORK_RC\"
+    " > "$results_gz" 2> >(tee "$arch_out/bench_stdout.log" >&2) || bench_rc=$?
 
-    scp "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/results.jsonl" "$arch_out/results.jsonl"
-    echo "RETRIEVED: $arch_out/results.jsonl ($(wc -l < "$arch_out/results.jsonl") rows, $(wc -c < "$arch_out/results.jsonl") bytes)"
+    if [[ -s "$results_gz" ]]; then
+      if gzip -dc "$results_gz" > "$results_jsonl"; then
+        got_stream=1
+        rm -f "$results_gz"
+      else
+        echo "WARN: gzip -dc failed on $results_gz; removing corrupt stream" >&2
+        rm -f "$results_jsonl" "$results_gz"
+      fi
+    else
+      rm -f "$results_gz"
+    fi
+    if [[ "$got_stream" -eq 0 && ! -s "$results_jsonl" ]]; then
+      pick_live_ssh_sock || true
+      scp "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/results.jsonl" "$results_jsonl" 2>/dev/null || true
+    fi
+    if [[ -f "$results_jsonl" && ( "$got_stream" -eq 1 || -s "$results_jsonl" ) ]]; then
+      echo "RETRIEVED: $results_jsonl ($(wc -l < "$results_jsonl") rows, $(wc -c < "$results_jsonl") bytes)"
+    elif [[ "$bench_rc" -eq 0 ]]; then
+      echo "ERROR: empty or missing results.jsonl after gzip stream and fallback scp" >&2
+      exit 7
+    fi
+    if [[ "$bench_rc" -ne 0 ]]; then
+      echo "ERROR: remote remote_sundance_runner exited with rc=$bench_rc" >&2
+      exit "$bench_rc"
+    fi
   )
 }
 
