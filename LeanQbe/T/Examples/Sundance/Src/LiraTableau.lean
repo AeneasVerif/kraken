@@ -728,6 +728,15 @@ bool lira_pivot_row_algebra(LiraTableau *tab, u32 row_r, u32 entering_nb) {
   tab->var_row[entering_nb] = row_r;
 
   u32 snap_n = tab->col_len[entering_nb];
+  if (snap_n > tab->cap_col_snap) {
+    u32 nsc = (tab->cap_col_snap < 32u) ? 32u : tab->cap_col_snap;
+    while (nsc < snap_n) { nsc = nsc * 2u; }
+    u64 p_sn = grow_arr(tab->heap, reinterpret_cast<u64>(tab->col_snap),
+                        tab->cap_col_snap, nsc, 4ULL);
+    if (p_sn == 0ULL) { tab->oom_flag = 1u; return false; }
+    tab->col_snap = reinterpret_cast<u32 *>(p_sn);
+    tab->cap_col_snap = nsc;
+  }
   const u32 *col_arr = reinterpret_cast<const u32 *>(tab->col_rows[entering_nb]);
   for (u32 s = 0u; s < snap_n; s = s + 1u) { tab->col_snap[s] = col_arr[s]; }
 
@@ -738,6 +747,7 @@ bool lira_pivot_row_algebra(LiraTableau *tab, u32 row_r, u32 entering_nb) {
   for (u32 s = 0u; s < snap_n; s = s + 1u) {
     u32 ri = tab->col_snap[s];
     if (ri == row_r) { continue; }
+    if (!lira_ensure_bipool(tab, 4096ULL)) { tab->oom_flag = 1u; return false; }
     if (!lira_row_find_coeff(tab, ri, entering_nb, row_fac) || br_is_zero(row_fac)) { continue; }
     u32 i_len = tab->row_len[ri];
     if (!lira_tab_ensure_merge(tab, i_len + piv_len + 4u)) { return false; }
@@ -756,14 +766,23 @@ bool lira_pivot_row_algebra(LiraTableau *tab, u32 row_r, u32 entering_nb) {
 }
 
 u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_terms) {
+  if (n_terms == 0u) { return LIRA_NONE; }
+  if (!lira_ensure_bipool(tab, static_cast<u64>(n_terms) * 64ULL + 4096ULL)) {
+    tab->oom_flag = 1u;
+    return LIRA_NONE;
+  }
   BiPool *pool = tab->pool;
+  for (u32 k = 0u; k < n_terms; k = k + 1u) {
+    if (vars[k] >= tab->n_vars) { return LIRA_NONE; }
+  }
   for (u32 s = 0u; s < tab->n_slacks; s = s + 1u) {
     if (tab->slack_def_len[s] != n_terms) { continue; }
     u32 off = tab->slack_def_off[s];
     bool same = true;
     for (u32 k = 0u; k < n_terms; k = k + 1u) {
-      if (tab->slack_def_vars[off + k] != vars[k] ||
-          br_cmp(pool, &tab->slack_def_rats[off + k], &rats[k]) != 0) {
+      i64 cmp = br_cmp(pool, &tab->slack_def_rats[off + k], &rats[k]);
+      if (cmp == -2) { tab->oom_flag = 1u; return LIRA_NONE; }
+      if (tab->slack_def_vars[off + k] != vars[k] || cmp != 0) {
         same = false;
         break;
       }
@@ -796,21 +815,17 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
     tab->cap_slack_defs = nc;
   }
 
-  u32 sv = lira_tab_add_var_full(tab, static_cast<u8>(0u), LIRA_NONE,
-                                 static_cast<u8>(0u), static_cast<u8>(0u));
-  if (sv == LIRA_NONE || !lira_tab_ensure_rows(tab, tab->n_rows + 1u)) { return LIRA_NONE; }
-
+  // Snapshot `vars`/`rats` BEFORE `lira_tab_add_var_full` (which may reallocate `merge_*2`).
   u32 s_idx = tab->n_slacks;
   u32 d_off = tab->n_slack_defs;
   for (u32 k = 0u; k < n_terms; k = k + 1u) {
     tab->slack_def_vars[d_off + k] = vars[k];
     br_copy(&tab->slack_def_rats[d_off + k], &rats[k]);
   }
-  tab->slack_var[s_idx] = sv;
-  tab->slack_def_off[s_idx] = d_off;
-  tab->slack_def_len[s_idx] = n_terms;
-  tab->n_slacks = s_idx + 1u;
-  tab->n_slack_defs = d_off + n_terms;
+
+  u32 sv = lira_tab_add_var_full(tab, static_cast<u8>(0u), LIRA_NONE,
+                                 static_cast<u8>(0u), static_cast<u8>(0u));
+  if (sv == LIRA_NONE || !lira_tab_ensure_rows(tab, tab->n_rows + 1u)) { return LIRA_NONE; }
 
   // Express sv strictly in terms of CURRENTLY non-basic variables!
   u32 cur_len = 0u;
@@ -818,6 +833,7 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
   BigRat *c_scale   = &tab->rat_scr[8];
   br_set_one(one_scale);
   for (u32 k = 0u; k < n_terms; k = k + 1u) {
+    if (!lira_ensure_bipool(tab, 4096ULL)) { tab->oom_flag = 1u; return LIRA_NONE; }
     u32 vj = tab->slack_def_vars[d_off + k];
     br_copy(c_scale, &tab->slack_def_rats[d_off + k]);
     if (tab->var_is_basic[vj] == static_cast<u8>(0u)) {
@@ -865,6 +881,10 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
     return LIRA_NONE;
   }
 
+  if (!lira_ensure_bipool(tab, static_cast<u64>(cur_len) * 32ULL + 1024ULL)) {
+    tab->oom_flag = 1u;
+    return LIRA_NONE;
+  }
   QDelta *acc = &tab->qd_scr[0];
   QDelta *term_qd = &tab->qd_scr[1];
   qd_set_zero(acc);
@@ -881,6 +901,11 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
     }
   }
   qd_copy(&tab->val[sv], acc);
+  tab->slack_var[s_idx] = sv;
+  tab->slack_def_off[s_idx] = d_off;
+  tab->slack_def_len[s_idx] = n_terms;
+  tab->n_slacks = s_idx + 1u;
+  tab->n_slack_defs = d_off + n_terms;
   return sv;
 }
 
@@ -895,6 +920,10 @@ namespace sundance::lira {
 u32 lira_register_hyp(LiraTableau *tab, u32 kind, u64 const_bi,
                       const u32 *vars, const u64 *coeffs_bi, u32 n_terms,
                       i32 lit, u32 dag_tid, u32 flags) {
+  if (!lira_ensure_bipool(tab, static_cast<u64>(n_terms) * 16ULL + 512ULL)) {
+    tab->oom_flag = 1u;
+    return LIRA_NONE;
+  }
   BiPool *pool = tab->pool;
   if (tab->n_hyps >= tab->cap_hyps) {
     u32 oc = tab->cap_hyps;
@@ -1016,6 +1045,7 @@ bool lira_eq_elim_step(LiraTableau *tab, u32 eq_hyp_id) {
   if (eq_hyp_id >= tab->n_hyps) { return false; }
   LiraHyp *eh = &tab->hyps[eq_hyp_id];
   if (eh->kind != HYP_EQ || eh->n_terms == 0u) { return false; }
+  if (!lira_ensure_bipool(tab, 4096ULL)) { tab->oom_flag = 1u; return false; }
   BiPool *pool = tab->pool;
 
   bool all_int = true;
@@ -1121,7 +1151,7 @@ bool lira_eq_elim_subst_hyp(LiraTableau *tab, u32 rule_idx, u32 target_hyp_id) {
     }
   }
   if (cp == BI_ZERO) { return false; }
-
+  if (!lira_ensure_bipool(tab, 4096ULL)) { tab->oom_flag = 1u; return false; }
   BiPool *pool = tab->pool;
   bool cp_neg = bi_is_neg(pool, cp) != 0ULL;
   u64 m_pos = cp_neg ? bi_neg(pool, cp) : cp;
@@ -1278,6 +1308,7 @@ bool lira_apply_active_eq_elims(LiraTableau *tab, u32 hyp_id) {
 }
 
 bool lira_eq_elim_reconstruct_model(LiraTableau *tab) {
+  if (!lira_ensure_bipool(tab, 4096ULL)) { tab->oom_flag = 1u; return false; }
   BiPool *pool = tab->pool;
   BigRat *acc = &tab->rat_scr[9];
   BigRat *prd = &tab->rat_scr[10];
@@ -1301,6 +1332,7 @@ bool lira_eq_elim_reconstruct_model(LiraTableau *tab) {
 
 bool lira_accum_orig_provenance(LiraTableau *tab, u32 hyp_id, BigRat *weight) {
   if (hyp_id >= tab->n_hyps || br_is_zero(weight)) { return true; }
+  if (!lira_ensure_bipool(tab, 4096ULL)) { tab->oom_flag = 1u; return false; }
   BiPool *pool = tab->pool;
   BigRat *scaled = &tab->rat_scr[11];
   u32 poff = tab->prov_off[hyp_id];
