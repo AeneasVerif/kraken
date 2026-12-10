@@ -37,7 +37,13 @@ private theorem uintToNat_mono {rtArg : LArg} {w : Nat} {aArg : LArg} {k : LArg 
     (hk : ∀ r, LMMono (k r)) : LMMono (uintToNat rtArg w aArg k) := by
   unfold uintToNat
   refine convW_mono fun _ => ?_
-  split <;> grind
+  by_cases hw : w < 64
+  · rw [ite_eq_left hw]; exact boxSmall_mono hk
+  · rw [ite_eq_right hw]
+    refine withJoin1_mono hk fun _ => ?_
+    exact bind_mono (call1_mono fun _ => pure_mono _) fun _ =>
+      bind_mono (boxSmall_mono fun _ => pure_mono _) fun _ =>
+        lshr64_mono fun _ => cmpOp_mono fun _ => pure_mono _
 
 public theorem uintPrim_mono {rtArg : LArg} {w : Nat} {op : String} {args : List LArg}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
@@ -286,10 +292,57 @@ private theorem isPhase1UintPrim_2_mem {w : Nat} {op : String} {retTy : LcTy}
          | (rw [dite_eq_right (by decide)] at h; exact False.elim (Bool.false_ne_true h))
          | (repeat (first | exact rfl | exact Or.inl rfl | apply Or.inr))))
 
-private theorem huintPrimWp_pure_elim {rt : BitVec 64} {w : Nat} {op : String} {as : List Word}
-    {r : Word} {K : HPost} {σ : HState}
-    (hp : uintPure? w op as = some r) (h : HUintPrimWp rt w op as K σ) : K r σ := by
-  simpa [HUintPrimWp, hp] using h
+private theorem huintPrimWp_un_elim {rt : BitVec 64} {w : Nat} {op : String} {wa : Word}
+    {K : HPost} {σ : HState} {f : BitVec w → Word}
+    (hdef : HUintPrimWp rt w op [wa] K σ =
+      match (wa.toBits? w).map f with | some r => K r σ | none => False)
+    (hwp : HUintPrimWp rt w op [wa] K σ) :
+    match wa.toBits? w with | some av => K (f av) σ | none => False := by
+  rw [hdef] at hwp
+  cases hwa : wa.toBits? w with
+  | none => rw [hwa] at hwp; exact hwp
+  | some av => rw [hwa] at hwp; exact hwp
+
+private theorem huintPrimWp_bin_elim {rt : BitVec 64} {w : Nat} {op : String} {wa wb : Word}
+    {K : HPost} {σ : HState} {f : BitVec w → BitVec w → Word}
+    (hdef : HUintPrimWp rt w op [wa, wb] K σ =
+      match (match wa.toBits? w, wb.toBits? w with
+        | some av, some bv => some (f av bv)
+        | _, _ => none) with
+      | some r => K r σ
+      | none => False)
+    (hwp : HUintPrimWp rt w op [wa, wb] K σ) :
+    match wa.toBits? w, wb.toBits? w with
+    | some av, some bv => K (f av bv) σ
+    | _, _ => False := by
+  rw [hdef] at hwp
+  cases hwa : wa.toBits? w with
+  | none => rw [hwa] at hwp; exact hwp
+  | some av =>
+    cases hwb : wb.toBits? w with
+    | none => rw [hwa, hwb] at hwp; exact hwp
+    | some bv => rw [hwa, hwb] at hwp; exact hwp
+
+private theorem huintPrimWp_cmp_elim {rt : BitVec 64} {w : Nat} {op : String} {wa wb : Word}
+    {K : HPost} {σ : HState} {o : CmpOp} {p : BitVec w → BitVec w → Bool}
+    (hp : ∀ av bv, p av bv = o.evalBits av bv)
+    (hdef : HUintPrimWp rt w op [wa, wb] K σ =
+      match (match wa.toBits? w, wb.toBits? w with
+        | some av, some bv => some (Word.i8 (if p av bv then 1#8 else 0#8))
+        | _, _ => none) with
+      | some r => K r σ
+      | none => False)
+    (hwp : HUintPrimWp rt w op [wa, wb] K σ) :
+    match wa.toBits? w, wb.toBits? w with
+    | some av, some bv => K (Word.i8 (if o.evalBits av bv then 1#8 else 0#8)) σ
+    | _, _ => False := by
+  have h := huintPrimWp_bin_elim hdef hwp
+  cases hwa : wa.toBits? w with
+  | none => rw [hwa] at h; exact h
+  | some av =>
+    cases hwb : wb.toBits? w with
+    | none => rw [hwa, hwb] at h; exact h
+    | some bv => rw [hwa, hwb] at h; dsimp only at h ⊢; rw [← hp av bv]; exact h
 
 private theorem uintPrim_bin_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {w : Nat} {code : OpCode [.bits w, .bits w] [.bits w]}
@@ -464,7 +517,7 @@ private theorem uintPrim_shift_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT :
     LExpr.wp Γ QT XT e ρ J mem := by
   cases hwa : wa.toBits? w with | none => rw [hwa] at hwp; exact False.elim hwp | some av =>
   cases hwb : wb.toBits? w with | none => rw [hwa, hwb] at hwp; exact False.elim hwp | some bv =>
-  simp only [hwa, hwb] at hwp
+  rw [hwa, hwb] at hwp; dsimp only at hwp
   refine op1_wp hrun (evalArgs_cons (hbW.toBits? hwb)
     (evalArgs_cons (LArg.eval_imm_self ρ (.bits w) _) (evalArgs_nil ρ))) ?_
   intro ek1 hek1 _; rw [OpCode.wp_and]
@@ -561,11 +614,11 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
       rcases isPhase1UintPrim_1_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl
       · -- "complement"
-        simp only [HUintPrimWp, uintPure?] at hwp
+        have hwp' := huintPrimWp_un_elim (f := fun a => ⟨.bits w, ~~~a⟩) rfl hwp
         cases hwa : wa.toBits? w with
-        | none => rw [hwa] at hwp; exact False.elim hwp
+        | none => rw [hwa] at hwp'; exact False.elim hwp'
         | some av =>
-          rw [hwa] at hwp
+          rw [hwa] at hwp'; dsimp only at hwp'
           unfold uintPrim at hrun
           refine op1_wp hrun (evalArgs_cons (haW.toBits? hwa) (evalArgs_nil ρ)) ?_
           intro ek hek harg
@@ -574,13 +627,13 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
             (VEnvAgreeBelow.set (Nat.le_refl n) (.bits w) (~~~av))
             (JEnvAgreeBelow.refl n J)
             (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := .bits w } (~~~av))
-            hinv hm hwp
+            hinv hm hwp'
       · -- "neg"
-        simp only [HUintPrimWp, uintPure?] at hwp
+        have hwp' := huintPrimWp_un_elim (f := fun a => ⟨.bits w, -a⟩) rfl hwp
         cases hwa : wa.toBits? w with
-        | none => rw [hwa] at hwp; exact False.elim hwp
+        | none => rw [hwa] at hwp'; exact False.elim hwp'
         | some av =>
-          rw [hwa] at hwp
+          rw [hwa] at hwp'; dsimp only at hwp'
           unfold uintPrim at hrun
           refine op1_wp hrun (evalArgs_cons (haW.toBits? hwa) (evalArgs_nil ρ)) ?_
           intro ek hek harg
@@ -589,19 +642,21 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
             (VEnvAgreeBelow.set (Nat.le_refl n) (.bits w) (-av))
             (JEnvAgreeBelow.refl n J)
             (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := .bits w } (-av))
-            hinv hm hwp
-      · exact hofn (by simpa [HUintPrimWp, uintPure?] using hwp) hrun
-      · exact hofn (by simpa [HUintPrimWp, uintPure?] using hwp) hrun
+            hinv hm hwp'
+      · exact hofn hwp hrun
+      · exact hofn hwp hrun
       · -- "ofBitVec"
-        simp only [HUintPrimWp, uintPure?] at hwp
+        change HUintOfNatWp rt w wa true K σ at hwp
+        unfold HUintOfNatWp at hwp
         unfold uintPrim at hrun
         cases hwa : wa.toBV64? with
-        | none => simp [HUintOfNatWp, hwa] at hwp
+        | none => rw [hwa] at hwp; exact False.elim hwp
         | some va =>
+          rw [hwa] at hwp; dsimp only at hwp
           have haEv : LArg.eval ρ i64 aArg = some va := haW.toBV64? hwa
           have hwp' : HUintOfNatWp rt w wa false
               (fun r σ' => HDecN va .tobject true 1 (K r) σ') σ := by
-            simpa [HUintOfNatWp, hwa] using hwp
+            unfold HUintOfNatWp; rw [hwa]; exact hwp
           refine uintOfNat_wp hΓ hrun (fun _ => emitDec1_mono (hkMono _))
             hrt hnrt haId haW hinv hm hwp' ?_
           intro r ek ρ' J' nr nk vr σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hdec
@@ -614,18 +669,13 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
             (argIdsBelow_mono hnr2 hr) (hagr2.mono hnr |>.trans hagr)
             (hJagr2.mono hnr |>.trans hJagr) ((hagr2.eval hr).trans hrEv) hinv'' hm''
             (hdec.2 σ'' hrel)
-      · exact hcast (by cases hwa : wa.toBits? w <;>
-          simp [HUintPrimWp, uintPure?, hwa, Word.i8] at hwp ⊢; exact hwp) hrun
-      · exact hcast (by cases hwa : wa.toBits? w <;>
-          simp [HUintPrimWp, uintPure?, hwa, Word.i16] at hwp ⊢; exact hwp) hrun
-      · exact hcast (by cases hwa : wa.toBits? w <;>
-          simp [HUintPrimWp, uintPure?, hwa, Word.i32] at hwp ⊢; exact hwp) hrun
-      · exact hcast (by cases hwa : wa.toBits? w <;>
-          simp [HUintPrimWp, uintPure?, hwa, Word.i64] at hwp ⊢; exact hwp) hrun
-      · exact hcast (by cases hwa : wa.toBits? w <;>
-          simp [HUintPrimWp, uintPure?, hwa, Word.i64] at hwp ⊢; exact hwp) hrun
-      · exact htonat (by simp only [HUintPrimWp, uintPure?] at hwp; exact hwp) hrun
-      · exact htonat (by simp only [HUintPrimWp, uintPure?] at hwp; exact hwp) hrun
+      · exact hcast (huintPrimWp_un_elim (f := fun a => Word.i8 (a.setWidth 8)) rfl hwp) hrun
+      · exact hcast (huintPrimWp_un_elim (f := fun a => Word.i16 (a.setWidth 16)) rfl hwp) hrun
+      · exact hcast (huintPrimWp_un_elim (f := fun a => Word.i32 (a.setWidth 32)) rfl hwp) hrun
+      · exact hcast (huintPrimWp_un_elim (f := fun a => Word.i64 (a.setWidth 64)) rfl hwp) hrun
+      · exact hcast (huintPrimWp_un_elim (f := fun a => Word.i64 (a.setWidth 64)) rfl hwp) hrun
+      · exact htonat hwp hrun
+      · exact htonat hwp hrun
       · exact absurd rfl hneRepr
     · simp [EvalWordArgs] at hargsEv
   · rcases ws with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩
@@ -638,112 +688,50 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
         hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self)
       rcases isPhase1UintPrim_2_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · refine uintPrim_bin_wp (f := (· + ·)) (fun _ _ _ => by simp [lift2])
-          hrun haW hbW hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
-      · refine uintPrim_bin_wp (f := (· - ·)) (fun _ _ _ => by simp [lift2])
-          hrun haW hbW hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
-      · refine uintPrim_bin_wp (f := (· * ·)) (fun _ _ _ => by simp [lift2])
-          hrun haW hbW hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
-      · refine uintPrim_bin_wp (f := (· &&& ·)) (fun _ _ _ => by simp [lift2])
-          hrun haW hbW hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
-      · refine uintPrim_bin_wp (f := (· ||| ·)) (fun _ _ _ => by simp [lift2])
-          hrun haW hbW hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
-      · refine uintPrim_bin_wp (f := (· ^^^ ·)) (fun _ _ _ => by simp [lift2])
-          hrun haW hbW hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
+      · exact uintPrim_bin_wp (f := (· + ·)) (fun _ _ _ => by simp [lift2])
+          hrun haW hbW hinv hm (huintPrimWp_bin_elim rfl hwp) hk
+      · exact uintPrim_bin_wp (f := (· - ·)) (fun _ _ _ => by simp [lift2])
+          hrun haW hbW hinv hm (huintPrimWp_bin_elim rfl hwp) hk
+      · exact uintPrim_bin_wp (f := (· * ·)) (fun _ _ _ => by simp [lift2])
+          hrun haW hbW hinv hm (huintPrimWp_bin_elim rfl hwp) hk
+      · exact uintPrim_bin_wp (f := (· &&& ·)) (fun _ _ _ => by simp [lift2])
+          hrun haW hbW hinv hm (huintPrimWp_bin_elim rfl hwp) hk
+      · exact uintPrim_bin_wp (f := (· ||| ·)) (fun _ _ _ => by simp [lift2])
+          hrun haW hbW hinv hm (huintPrimWp_bin_elim rfl hwp) hk
+      · exact uintPrim_bin_wp (f := (· ^^^ ·)) (fun _ _ _ => by simp [lift2])
+          hrun haW hbW hinv hm (huintPrimWp_bin_elim rfl hwp) hk
       · unfold uintPrim at hrun
         exact uintPrim_shift_wp hw (f := (· <<< ·)) (fun av sv P hmod => by
           rw [OpCode.wp_shl]; simp [lift2, hmod])
-          hrun haId haW hbW hinv hm (by
-            cases hwa : wa.toBits? w with
-            | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-            | some av => cases hwb : wb.toBits? w with
-              | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-              | some bv =>
-                exact huintPrimWp_pure_elim (by unfold uintPure?; simp only [hwa, hwb]) hwp) hk
+          hrun haId haW hbW hinv hm (huintPrimWp_bin_elim rfl hwp) hk
       · unfold uintPrim at hrun
         exact uintPrim_shift_wp hw (f := (· >>> ·)) (fun av sv P hmod => by
           rw [OpCode.wp_lshr]; simp [lift2, hmod])
-          hrun haId haW hbW hinv hm (by
-            cases hwa : wa.toBits? w with
-            | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-            | some av => cases hwb : wb.toBits? w with
-              | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-              | some bv =>
-                exact huintPrimWp_pure_elim (by unfold uintPure?; simp only [hwa, hwb]) hwp) hk
+          hrun haId haW hbW hinv hm (huintPrimWp_bin_elim rfl hwp) hk
       · -- "div"
         unfold uintPrim at hrun
-        refine uintPrim_divMod_wp (f := (· / ·)) (zFn := fun _ => 0#w)
+        exact uintPrim_divMod_wp (f := (· / ·)) (zFn := fun _ => 0#w)
           (fun _ _ _ => by simp [OpCode.wp_udiv]) hrun hkMono haId hbId haW hbW
           (fun _ ρ' _ => LArg.eval_imm_self ρ' (.bits w) (BitVec.ofNat w 0))
-          hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
+          hinv hm (huintPrimWp_bin_elim rfl hwp) hk
       · -- "mod"
         unfold uintPrim at hrun
-        refine uintPrim_divMod_wp (f := (· % ·)) (zFn := id)
+        exact uintPrim_divMod_wp (f := (· % ·)) (zFn := id)
           (fun _ _ _ => by simp [OpCode.wp_urem]) hrun hkMono haId hbId haW hbW
-          (fun _ _ ha => ha) hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv => exact huintPrimWp_pure_elim (by simp [uintPure?, hwa, hwb]) hwp
-      · simp only [HUintPrimWp, uintPure?] at hwp
-        unfold uintPrim at hrun
+          (fun _ _ ha => ha) hinv hm (huintPrimWp_bin_elim rfl hwp) hk
+      · unfold uintPrim at hrun
         exact uintOfNat_wp hΓ hrun hkMono hrt hnrt haId haW hinv hm hwp fun r ek ρ' J' nr nk vr
           σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hK =>
           hk r ek ρ' J' nr nk w vr σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hK
       all_goals
         refine uintPrim_cmp_wp hrun haW hbW hinv hm ?_ hk
-        cases hwa : wa.toBits? w with
-        | none => simp [HUintPrimWp, uintPure?, hwa] at hwp
-        | some av => cases hwb : wb.toBits? w with
-          | none => simp [HUintPrimWp, uintPure?, hwa, hwb] at hwp
-          | some bv =>
-            dsimp only
-            first
-            | exact huintPrimWp_pure_elim
-                (r := Word.i8 (if CmpOp.eq.evalBits av bv then 1#8 else 0#8))
-                (by simp [uintPure?, hwa, hwb, CmpOp.evalBits]) hwp
-            | exact huintPrimWp_pure_elim
-                (r := Word.i8 (if CmpOp.ult.evalBits av bv then 1#8 else 0#8))
-                (by simp [uintPure?, hwa, hwb, CmpOp.evalBits, BitVec.ult, BitVec.lt_def]) hwp
-            | exact huintPrimWp_pure_elim
-                (r := Word.i8 (if CmpOp.ule.evalBits av bv then 1#8 else 0#8))
-                (by simp [uintPure?, hwa, hwb, CmpOp.evalBits, BitVec.ule, BitVec.le_def]) hwp
+        first
+        | exact huintPrimWp_cmp_elim (p := (· == ·))
+            (fun av bv => by by_cases h : av = bv <;> simp [CmpOp.evalBits, h]) rfl hwp
+        | exact huintPrimWp_cmp_elim (p := fun a b => decide (a < b))
+            (fun av bv => by simp [CmpOp.evalBits, BitVec.ult, BitVec.lt_def]) rfl hwp
+        | exact huintPrimWp_cmp_elim (p := fun a b => decide (a ≤ b))
+            (fun av bv => by simp [CmpOp.evalBits, BitVec.ule, BitVec.le_def]) rfl hwp
     · simp [EvalWordArgs] at hargsEv
   · rcases isPhase1UintPrim_arity hprim with ha | ha <;> cases ha
 
