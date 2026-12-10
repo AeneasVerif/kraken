@@ -591,108 +591,28 @@ theorem nonvac_specialize_addK_mwp (k x : Nat) :
   exact specialize_mwp hwf hDisj callerHoDecl.body hFree
     (fun _ => MFOptLe.refl _) (fun _ hb => nomatch hb) hsrc
 
-/-! ## 5. Strict `<= std3` Kernel Axiom & TCB Audits -/
+/-! ## 5. Strict `#assert_std3` Kernel Axiom & TCB Audits (`<= std3`) -/
 
--- Pure structural theorems (0 `@[extern]` float constants in transitive closure)
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.MWp_frame_conseq
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.MWp_conseq
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.MWp_env_agree
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.MWp_arity_agree
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.toMono_sim
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.toMono_sim_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mwp
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mmoduleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.inline_mwp
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.inlineMod_mmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.specialize_mwp
 #assert_std3 LeanQbe.T.LeanLCNF.Mono.lambdaLift_noLocalFuns
-
--- Exact kernel axiom verification (`<= {propext, Classical.choice, Quot.sound}`) across all passes
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.MWp_frame_conseq' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.MWp_frame_conseq
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.MWp_conseq' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.MWp_conseq
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.MWp_env_agree' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.MWp_env_agree
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.MWp_arity_agree' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.MWp_arity_agree
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.toMono_sim' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.toMono_sim
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.toMono_sim_idx' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.toMono_sim_idx
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mwp' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mwp
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mmoduleOk' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mmoduleOk
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mmoduleOkIdx' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.pullFunDecls_mmoduleOkIdx
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.inline_mwp' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.inline_mwp
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.inlineMod_mmoduleOk' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.inlineMod_mmoduleOk
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.specialize_mwp' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.specialize_mwp
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.lambdaLift_noLocalFuns' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.lambdaLift_noLocalFuns
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.lambdaLift_env_eq_orig' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.lambdaLift_env_eq_orig
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.lambdaLift_mmoduleOk' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.lambdaLift_mmoduleOk
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.lambdaLift_mmoduleOk_clean' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.lambdaLift_mmoduleOk_clean
-
-/-- depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (substring := true, whitespace := lax) in
-#print axioms e2eBaseMod_ok
-
-/-- depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (substring := true, whitespace := lax) in
-#print axioms e2e_full_mono_pipeline_ok
-
-/-- depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (substring := true, whitespace := lax) in
-#print axioms e2e_pipeline_contract_preserved
-
-/-- depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (substring := true, whitespace := lax) in
-#print axioms nonvac_specialize_addK_mwp
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.lambdaLift_env_eq_orig
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.lambdaLift_mmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.lambdaLift_mmoduleOk_clean
+#assert_std3 e2eBaseMod_ok
+#assert_std3 e2e_full_mono_pipeline_ok
+#assert_std3 e2e_pipeline_contract_preserved
+#assert_std3 nonvac_specialize_addK_mwp
 
 end LeanQbeTest.T.LcnfMonoPassesTest
 

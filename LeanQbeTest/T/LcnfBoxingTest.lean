@@ -778,72 +778,25 @@ theorem e2e_rec_idx_pmoduleOk :
   exact explicitBoxing_toImpure_pmoduleOk_idx hfresh hwf hprimSig hΔfresh hΔty hPrimPap
     recDownMod_ok_idx
 
-/-! ## 6. Strict `<= std3` Kernel Axiom & TCB Audits -/
+/-! ## 6. Strict `#assert_std3` Kernel Axiom & TCB Audits (`<= std3`) -/
 
--- Pure structural theorems (0 `@[extern]` float constants in transitive closure)
 #assert_std3 LeanQbe.T.LeanLCNF.Mono.mkBoxedSym_not_prim
 #assert_std3 LeanQbe.T.LeanLCNF.Mono.mkBoxedSym_inj
 #assert_std3 LeanQbe.T.LeanLCNF.Mono.explicitBoxing_noLocalFuns
 #assert_std3 LeanQbe.T.LeanLCNF.Mono.toImpure_arityOf
 #assert_std3 LeanQbe.T.LeanLCNF.Mono.explicitBoxing_impureReady
-
--- Exact kernel axiom verification (`<= {propext, Classical.choice, Quot.sound}`)
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim_allBoxed' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim_allBoxed
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim_idx' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim_idx
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.toImpure_pmoduleOk' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.toImpure_pmoduleOk
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.toImpure_pmoduleOkIdx' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.toImpure_pmoduleOkIdx
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk_allBoxed' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk_allBoxed
-
-/-- info: 'LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk_idx' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk_idx
-
-/-- depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (substring := true, whitespace := lax) in
-#print axioms e2e_6pass_pmoduleOk
-
-/-- depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (substring := true, whitespace := lax) in
-#print axioms e2e_scalar_ho_pmoduleOk
-
-/-- depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (substring := true, whitespace := lax) in
-#print axioms e2e_scalar_ho_corollary
-
-/-- depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (substring := true, whitespace := lax) in
-#print axioms e2e_rec_idx_pmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim_allBoxed
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.explicitBoxing_sim_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.toImpure_pmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.toImpure_pmoduleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk_allBoxed
+#assert_std3 LeanQbe.T.LeanLCNF.Mono.explicitBoxing_toImpure_pmoduleOk_idx
+#assert_std3 e2e_6pass_pmoduleOk
+#assert_std3 e2e_scalar_ho_pmoduleOk
+#assert_std3 e2e_scalar_ho_corollary
+#assert_std3 e2e_rec_idx_pmoduleOk
 
 end LeanQbeTest.T.LcnfBoxingTest
 
