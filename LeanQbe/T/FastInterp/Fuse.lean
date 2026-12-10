@@ -393,7 +393,8 @@ def buildAllFns (P : Prog) (i : Nat) (acc : Array FnBuild) (tot : Nat)
 
 /-- Emit remapped global bytecode and updated `FnInfo` table from validated `builds`. -/
 def emitAllFns (fnNames : Array String) (builds : Array FnBuild) (i newEntry : Nat)
-    (codeAcc : Array Instr) (fnsAcc : Array FnInfo) : Prog :=
+    (codeAcc : Array Instr) (fnsAcc : Array FnInfo)
+    (callTables : Array (Array UInt32) := #[]) : Prog :=
   if h : i < builds.size then
     let b := builds[i]
     let remapped := b.pre.map (remapInstr b.pcMap b.fn.entry.toNat newEntry)
@@ -405,9 +406,9 @@ def emitAllFns (fnNames : Array String) (builds : Array FnBuild) (i newEntry : N
       numSlots := b.fn.numSlots
     }
     emitAllFns fnNames builds (i + 1) (newEntry + b.pre.size)
-      (codeAcc ++ remapped) (fnsAcc.push fn')
+      (codeAcc ++ remapped) (fnsAcc.push fn') callTables
   else
-    { code := codeAcc, fns := fnsAcc, fnNames := fnNames }
+    { code := codeAcc, fns := fnsAcc, fnNames := fnNames, callTables := callTables }
   termination_by builds.size - i
 
 /-- Core post-compile verified superinstruction fusion pass (prior to `cleanProgJmps`).
@@ -417,7 +418,7 @@ def fuseCore (P : Prog) : Prog :=
   else
     match buildAllFns P 0 #[] 0 false with
     | none => P
-    | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[]
+    | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables
 
 /-- Set the local/branch target PC of any jump or branch instruction `ins`. -/
 def jmpSetTgt (ins : Instr) (tgt : UInt32) : Instr :=
@@ -851,7 +852,7 @@ def cleanSlicesSeq (P : Prog) : Array (Array Instr) :=
 
 /-- Pack `0`-based cleaned per-function slices sequentially into a `Prog`. -/
 def packSlicesZero (fnNames : Array String) (fns : Array FnInfo)
-    (slices : Array (Array Instr)) : Prog :=
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32) := #[]) : Prog :=
   let rec go (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo) : Prog :=
     if hi : i < fns.size then
       let fn := fns[i]
@@ -864,7 +865,7 @@ def packSlicesZero (fnNames : Array String) (fns : Array FnInfo)
       go (i + 1) (newEntry + remapped.size)
         (remapped.foldl Array.push codeAcc) (fnsAcc.push fn')
     else
-      { code := codeAcc, fns := fnsAcc, fnNames := fnNames }
+      { code := codeAcc, fns := fnsAcc, fnNames := fnNames, callTables := callTables }
   termination_by fns.size - i
   let tot := slices.foldl (fun acc s => acc + s.size) 0
   go 0 0 (Array.mkEmpty tot) (Array.mkEmpty fns.size)
@@ -875,7 +876,7 @@ def cleanProgJmps (P : Prog) : Prog :=
   if !P.wf || !progClosed P || P.fns.size == 0 || 2 ^ 32 ≤ totalCodeLen P then P
   else
     let slices := cleanSlicesSeq P
-    let out := packSlicesZero P.fnNames P.fns slices
+    let out := packSlicesZero P.fnNames P.fns slices P.callTables
     if out.wf && progClosed out then out else P
 
 /-- Post-compile verified superinstruction fusion pass (followed by `cleanProgJmps` and

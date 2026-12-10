@@ -137,6 +137,9 @@ inductive Instr where
   | jnz (c : Slot) (tgt : UInt32)
   /-- Call `fn`, reading `arity` args at `argBase` and writing results at `retBase`. -/
   | call (fn : UInt32) (argBase retBase : Slot)
+  /-- Indirect call via `callTables[tblIdx]`, reading 32-bit index from `idxSlot`, passing
+  `arity` args at `argBase` and writing `retCount` results at `retBase`. -/
+  | callTable (tblIdx : UInt32) (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
   /-- Return `retCount` values starting at `resBase`. -/
   | ret (resBase : Slot)
   /-- Trap (undefined behavior). -/
@@ -193,11 +196,13 @@ inductive Instr where
   | incjlt (i lim : Slot) (tgt : UInt32)
   deriving DecidableEq, Repr, Inhabited
 
-/-- Compiled bytecode program. `fnNames[i]` holds the symbol name of `fns[i]`. -/
+/-- Compiled bytecode program. `fnNames[i]` holds the symbol name of `fns[i]`.
+`callTables[t]` holds the resolved callee function indices for indirect-call table `t`. -/
 structure Prog where
   code : Array Instr
   fns : Array FnInfo
   fnNames : Array String
+  callTables : Array (Array UInt32) := #[]
   deriving DecidableEq, Repr, Inhabited
 
 /-- Find function index by symbol name (used once at initialization, not in the dispatch loop). -/
@@ -265,6 +270,10 @@ def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
     | some callee =>
       argBase.toNat + callee.arity.toNat ≤ ns &&
         retBase.toNat + callee.retCount.toNat ≤ ns
+  | .callTable _ idxSlot argBase retBase arity retCount =>
+    ok1 idxSlot &&
+      argBase.toNat + arity.toNat ≤ ns &&
+      retBase.toNat + retCount.toNat ≤ ns
   | .ret resBase =>
     resBase.toNat + caller.retCount.toNat ≤ ns
   | .trap => true

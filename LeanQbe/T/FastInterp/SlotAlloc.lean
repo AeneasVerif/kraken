@@ -167,6 +167,8 @@ def instrUses (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : List Nat :=
     match fns[fnIdx.toNat]? with
     | none => []
     | some callee => (List.range callee.arity.toNat).map (argBase.toNat + ·)
+  | .callTable _ idxSlot argBase _ arity _ =>
+    idxSlot.toNat :: (List.range arity.toNat).map (argBase.toNat + ·)
   | .ret resBase => (List.range caller.retCount.toNat).map (resBase.toNat + ·)
 
 /-- Check symmetric adjacency in `O(min(deg u, deg v))`. -/
@@ -326,6 +328,34 @@ def buildGraph (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
                     if wv1 > 0 then ex := ex.push (dw, wv1 - 1)
             sls := sls.push arr
             rbw := rbw.setIfInBounds k (arr[0]?)
+      | .callTable _ _ argBase retBase arity retCount =>
+        let ar := arity.toNat
+        if ar ≥ 2 then
+          let mut arr := Array.mkEmpty ar
+          let mut ok := true
+          for i in [:ar] do
+            let w1 := wrowK.getD (argBase.toNat + i) 0
+            if w1 > 0 then arr := arr.push (w1 - 1) else ok := false
+          if ok then sls := sls.push arr
+        let rc := retCount.toNat
+        if rc ≥ 2 && k + 1 < n then
+          let wrowN := wi.webAt.getD (k + 1) #[]
+          let lvN := wi.liveVars.getD (k + 1) #[]
+          let mut arr := Array.mkEmpty rc
+          for i in [:rc] do
+            let w1 := wrowN.getD (retBase.toNat + i) 0
+            if w1 > 0 then
+              arr := arr.push (w1 - 1)
+            else
+              let dw := nw
+              nw := nw + 1
+              arr := arr.push dw
+              for v in lvN do
+                if !(inRange retBase.toNat rc v) then
+                  let wv1 := wrowN.getD v 0
+                  if wv1 > 0 then ex := ex.push (dw, wv1 - 1)
+          sls := sls.push arr
+          rbw := rbw.setIfInBounds k (arr[0]?)
       | .ret resBase =>
         let rc := fn.retCount.toNat
         if rc ≥ 2 then
@@ -387,6 +417,10 @@ def buildGraph (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
               let (wt', mpw') := bump wt mpw (wrowN.getD (retBase.toNat + i) 0) w
               wt := wt'; mpw := mpw'
           | none => pure ()
+        | .callTable _ _ _ retBase _ retCount =>
+          for i in [:retCount.toNat] do
+            let (wt', mpw') := bump wt mpw (wrowN.getD (retBase.toNat + i) 0) w
+            wt := wt'; mpw := mpw'
         | _ => pure ()
     return (wt, mpw)
   let (adj, prefHints, copies) := Id.run do
@@ -458,6 +492,18 @@ def buildGraph (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
                     if !(inRange retBase.toNat rc v) then
                       let wv1 := wrowN.getD v 0
                       if wv1 > 0 then g := addEdge g (wd1 - 1) (wv1 - 1)
+        | .callTable _ _ _ retBase _ retCount =>
+          if k + 1 < n then
+            let rc := retCount.toNat
+            let wrowN := wi.webAt.getD (k + 1) #[]
+            let lvN := wi.liveVars.getD (k + 1) #[]
+            for i in [:rc] do
+              let wd1 := wrowN.getD (retBase.toNat + i) 0
+              if wd1 > 0 then
+                for v in lvN do
+                  if !(inRange retBase.toNat rc v) then
+                    let wv1 := wrowN.getD v 0
+                    if wv1 > 0 then g := addEdge g (wd1 - 1) (wv1 - 1)
         | _ =>
           if k + 1 < n then
             let wrowN := wi.webAt.getD (k + 1) #[]
@@ -1470,6 +1516,10 @@ def computeUnitConsts (fns : Array FnInfo) (slice : Array Instr) (wi : WebInfo) 
             for i in [:callee.retCount.toNat] do
               let w1 := wrowN.getD (retBase.toNat + i) 0
               if w1 > 0 then bad := bad.setIfInBounds (cr.par.getD (w1 - 1) (w1 - 1)) true
+        | .callTable _ _ _ retBase _ retCount =>
+          for i in [:retCount.toNat] do
+            let w1 := wrowN.getD (retBase.toNat + i) 0
+            if w1 > 0 then bad := bad.setIfInBounds (cr.par.getD (w1 - 1) (w1 - 1)) true
         | _ =>
           if let some sd1 := instrDef1? ins then
             let w1 := wrowN.getD sd1.toNat 0
@@ -1618,6 +1668,20 @@ def allocFnWithPlan (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
                   match gd.retSliceBaseWeb.getD k none with
                   | some w0 => retB := UInt16.ofNat (col.getD w0 0)
                   | none => retB := 0
+            | .callTable _ _ argBase retBase arity retCount =>
+              argB := if arity.toNat == 0 then 0 else row.getD argBase.toNat 0
+              let rc := retCount.toNat
+              if rc == 0 then
+                retB := 0
+              else if rc == 1 then
+                if liveNextB.getD retBase.toNat false then
+                  retB := liveNextRow.getD retBase.toNat 0
+                else
+                  retB := UInt16.ofNat (firstFreeColor (mkUsedThru ()))
+              else
+                match gd.retSliceBaseWeb.getD k none with
+                | some w0 => retB := UInt16.ofNat (col.getD w0 0)
+                | none => retB := 0
             | .ret resBase =>
               resB := if fn.retCount.toNat == 0 then 0 else row.getD resBase.toNat 0
             | _ =>
@@ -1822,7 +1886,8 @@ def buildAllSlotFns (P : Prog) (i : Nat) (acc : Array FnSlotBuild) (tot : Nat)
 
 /-- Emit target-remapped global bytecode and updated `FnInfo` table (with shrunk `numSlots`). -/
 def emitAllSlotFns (fnNames : Array String) (builds : Array FnSlotBuild) (i newEntry : Nat)
-    (codeAcc : Array Instr) (fnsAcc : Array FnInfo) : Prog :=
+    (codeAcc : Array Instr) (fnsAcc : Array FnInfo)
+    (callTables : Array (Array UInt32) := #[]) : Prog :=
   if h : i < builds.size then
     let b := builds[i]
     let remapped := b.pre.map (remapInstr b.pcMap b.fn.entry.toNat newEntry)
@@ -1834,9 +1899,9 @@ def emitAllSlotFns (fnNames : Array String) (builds : Array FnSlotBuild) (i newE
       numSlots := b.newNumSlots
     }
     emitAllSlotFns fnNames builds (i + 1) (newEntry + b.pre.size)
-      (codeAcc ++ remapped) (fnsAcc.push fn')
+      (codeAcc ++ remapped) (fnsAcc.push fn') callTables
   else
-    { code := codeAcc, fns := fnsAcc, fnNames := fnNames }
+    { code := codeAcc, fns := fnsAcc, fnNames := fnNames, callTables := callTables }
   termination_by builds.size - i
 
 /-- Post-compile verified bytecode liveness slot-coloring & copy/`zext` coalescing pass.
@@ -1847,6 +1912,6 @@ def slotAlloc (P : Prog) : Prog :=
   else
     match buildAllSlotFns P 0 #[] 0 false with
     | none => P
-    | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[]
+    | some (builds, _) => emitAllSlotFns P.fnNames builds 0 0 #[] #[] P.callTables
 
 end LeanQbe.T.FastInterp

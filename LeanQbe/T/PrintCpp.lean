@@ -352,6 +352,35 @@ def ppAssignCall : {bs : List Ty} → Tup SV bs → String → List String → S
     let vs := String.intercalate ", " (ppTupVars outs)
     s!"  ::std::tie({vs}) = {callee}({argStr});\n"
 
+/-- Render a C++20 `callTable` indirect dispatch via a `static const` function-pointer table
+with explicit unsigned bounds check (`TQBE_UB` on empty or out-of-bounds index). -/
+def ppAssignCallTable (tbl : CallTable) (as bs : List Ty) (outs : Tup SV bs)
+    (idxExpr : String) (args : List String) (symMap : SymMap) : String :=
+  if tbl.targets.isEmpty then
+    let voids := s!"(void)({idxExpr});" :: args.map (fun a => s!"(void)({a});")
+    "  do { " ++ String.intercalate " " voids
+      ++ " TQBE_UB(\"callTable out of bounds\"); } while (0);\n"
+  else
+    let paramTys := String.intercalate ", " ("::tqbe::Mem&" :: as.map ppTy)
+    let retTy := ppRetTy bs
+    let entries := String.intercalate ", " (tbl.targets.map fun f => s!"&{symMap f}")
+    let n := tbl.targets.length
+    let argStr := String.intercalate ", " ("mem" :: args)
+    let callExpr := s!"_ct[_cti]({argStr})"
+    let callStmt := match bs, outs with
+      | [], _ => s!"(void){callExpr};"
+      | [_], (v, _) => s!"{v} = {callExpr};"
+      | _, _ =>
+        let vs := String.intercalate ", " (ppTupVars outs)
+        s!"::std::tie({vs}) = {callExpr};"
+    "  do {\n" ++
+    s!"    using _ct_fn = {retTy}(*)({paramTys});\n" ++
+    s!"    static const _ct_fn _ct[{n}] = \{{entries}};\n" ++
+    s!"    uint32_t _cti = static_cast<uint32_t>(({idxExpr}).word(0));\n" ++
+    s!"    if (_cti >= {n}U) \{ TQBE_UB(\"callTable out of bounds\"); }\n" ++
+    s!"    {callStmt}\n" ++
+    "  } while (0);\n"
+
 /-- Render a return statement from a tuple of result arguments. -/
 def ppRetStmt : {rs : List Ty} → Tup (Arg SV) rs → String
   | [], _ => "  return {};\n"
@@ -403,7 +432,11 @@ mutual
       let s := ppAssignCall outs (symMap f) (ppArgsList args)
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
-    | .callTable _ _ _ _ => pure "  TQBE_HLT();\n"
+    | .callTable tbl (as := as) (bs := bs) idx args k => do
+      let outs ← freshTup bs
+      let s := ppAssignCallTable tbl as bs outs (ppArg idx) (ppArgsList args) symMap
+      let rest ← ppE symMap (k outs)
+      pure (s ++ rest)
     | .jnz c t e => do
       let st ← ppE symMap t
       let se ← ppE symMap e

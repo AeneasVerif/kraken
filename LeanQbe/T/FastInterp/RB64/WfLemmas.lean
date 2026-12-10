@@ -211,6 +211,7 @@ private theorem emit_wf (sigs : List SigEntry) (fnTable : List FnEntry)
     dsimp only [TFlat.wfCheck] at hwfc
     dsimp only [QbeToRB64.reqSlotsTFlat] at hreq
     exact emitRet_wf fns caller h65 ctx.depth hrc vs (hlenG ▸ argsInScope_of_checkArgs hwfc) hreq
+  | _, _, _, _, .callTable _ _ _ _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .exit _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .hlt, _, _, _, _, _, _, _, _ => allWf_singleton rfl
   | base, ctx, Γ, Δ, .group (sig := sig) bodies k,
@@ -581,6 +582,24 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
+  | _, .callTable tbl (as := as) bs _ _ k, h => by
+    dsimp only [checkTFlatErr] at h; dsimp only [tflatFiSupported]
+    split at h
+    · cases h
+    · rename_i hlen
+      have hlen' : as.length < 65536 ∧ bs.length < 65536 := by
+        simpa [Bool.and_eq_true, decide_eq_true_eq] using bool_eq_true_of_not_eq_false hlen
+      cases hfind : tbl.targets.find? (fun f => !sigs.any (SigEntry.beq (f, as, bs))) with
+      | some f => rw [hfind] at h; cases h
+      | none =>
+        rw [hfind] at h
+        have hall : tbl.targets.all (fun f => sigs.any (SigEntry.beq (f, as, bs))) = true := by
+          rw [List.all_eq_true]
+          intro f hf
+          have hne := List.find?_eq_none.mp hfind f hf
+          simpa using hne
+        simp only [Bool.and_eq_true, decide_eq_true_eq]
+        exact ⟨⟨⟨hlen'.1, hlen'.2⟩, hall⟩, tflatFiSupported_of_checkTFlatErr sigs fnName k h⟩
   | _, .jnz _ t e, h => by
     dsimp only [checkTFlatErr, bind, Except.bind] at h
     cases ht : checkTFlatErr sigs fnName t with
@@ -612,54 +631,65 @@ where
         exact ⟨tflatFiSupported_of_checkTFlatErr sigs fnName b hb,
           tblocksFiSupported_of_checkTBlocksErr sigs fnName bs h⟩
 
-private theorem reifyCheckFns_ok_iff (sigs : List SigEntry) :
+private theorem reifyCheckFnsNoCallTable_ok_iff (sigs : List SigEntry) :
     ∀ (fns : List Fn) (flatFns : List TFlatFn),
-      reifyCheckFns sigs fns = .ok flatFns →
+      reifyCheckFnsNoCallTable sigs fns = .ok flatFns →
       flatFns = fns.map fnToTFlatFn ∧
       ∀ fn ∈ fns, fn.as.all tyFiSupported = true ∧
         fn.rs.all tyFiSupported = true ∧
         fn.as.length < 65536 ∧ fn.rs.length < 65536 ∧
         (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
-        tflatFiSupported sigs (reifyFunc fn.body) = true
+        tflatFiSupported sigs (reifyFunc fn.body) = true ∧
+        tflatNoCallTable (reifyFunc fn.body) = true
   | [], _, h => by
-    dsimp only [reifyCheckFns] at h; obtain rfl := Except.ok.inj h
+    dsimp only [reifyCheckFnsNoCallTable] at h; obtain rfl := Except.ok.inj h
     exact ⟨rfl, fun _ hm => by simp at hm⟩
   | fn :: rest, _, h => by
-    dsimp only [reifyCheckFns] at h
-    cases h1 : reifyCheckFnErr sigs fn with
+    dsimp only [reifyCheckFnsNoCallTable] at h
+    cases h1 : reifyCheckFnErrNoCallTable sigs fn with
     | error _ => rw [h1] at h; cases h
     | ok ff =>
       rw [h1] at h
-      cases h2 : reifyCheckFns sigs rest with
+      cases h2 : reifyCheckFnsNoCallTable sigs rest with
       | error _ => rw [h2] at h; cases h
       | ok rest' =>
         rw [h2] at h; obtain rfl := Except.ok.inj h
         have hspec1 : ff = fnToTFlatFn fn ∧ fn.as.all tyFiSupported = true ∧
             fn.rs.all tyFiSupported = true ∧ fn.as.length < 65536 ∧ fn.rs.length < 65536 ∧
             (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
-            tflatFiSupported sigs (reifyFunc fn.body) = true := by
-          dsimp only [reifyCheckFnErr] at h1
-          cases hs : checkFnSigAndSlots fn.name fn.as fn.rs with
-          | error _ => rw [hs] at h1; cases h1
-          | ok u =>
-            cases u; rw [hs] at h1; dsimp only at h1
-            split at h1; · cases h1
-            rename_i h3
-            cases hchk : checkTFlatErr sigs fn.name (reifyFunc fn.body) with
-            | error _ => rw [hchk] at h1; cases h1
-            | ok u' =>
-              cases u'; rw [hchk] at h1; obtain rfl := Except.ok.inj h1
-              dsimp only [checkFnSigAndSlots] at hs
-              split at hs; · cases hs
-              rename_i hs1
-              split at hs; · cases hs
-              rename_i hs2
-              have hs1' := bool_eq_true_of_not_eq_false hs1
-              have hs2' := bool_eq_true_of_not_eq_false hs2
-              simp only [Bool.and_eq_true, decide_eq_true_eq] at hs1' hs2'
-              exact ⟨rfl, hs1'.1, hs1'.2, hs2'.1, hs2'.2, bool_eq_true_of_not_eq_false h3,
-                tflatFiSupported_of_checkTFlatErr sigs fn.name _ hchk⟩
-        obtain ⟨hEqRest, hSpecRest⟩ := reifyCheckFns_ok_iff sigs rest rest' h2
+            tflatFiSupported sigs (reifyFunc fn.body) = true ∧
+            tflatNoCallTable (reifyFunc fn.body) = true := by
+          dsimp only [reifyCheckFnErrNoCallTable] at h1
+          cases hbase : reifyCheckFnErr sigs fn with
+          | error _ => rw [hbase] at h1; cases h1
+          | ok ff0 =>
+            rw [hbase] at h1; dsimp only at h1
+            split at h1
+            · next hnoct =>
+              obtain rfl := Except.ok.inj h1
+              dsimp only [reifyCheckFnErr] at hbase
+              cases hs : checkFnSigAndSlots fn.name fn.as fn.rs with
+              | error _ => rw [hs] at hbase; cases hbase
+              | ok u =>
+                cases u; rw [hs] at hbase; dsimp only at hbase
+                split at hbase; · cases hbase
+                rename_i h3
+                cases hchk : checkTFlatErr sigs fn.name (reifyFunc fn.body) with
+                | error _ => rw [hchk] at hbase; cases hbase
+                | ok u' =>
+                  cases u'; rw [hchk] at hbase; obtain rfl := Except.ok.inj hbase
+                  dsimp only [checkFnSigAndSlots] at hs
+                  split at hs; · cases hs
+                  rename_i hs1
+                  split at hs; · cases hs
+                  rename_i hs2
+                  have hs1' := bool_eq_true_of_not_eq_false hs1
+                  have hs2' := bool_eq_true_of_not_eq_false hs2
+                  simp only [Bool.and_eq_true, decide_eq_true_eq] at hs1' hs2'
+                  exact ⟨rfl, hs1'.1, hs1'.2, hs2'.1, hs2'.2, bool_eq_true_of_not_eq_false h3,
+                    tflatFiSupported_of_checkTFlatErr sigs fn.name _ hchk, hnoct⟩
+            · cases h1
+        obtain ⟨hEqRest, hSpecRest⟩ := reifyCheckFnsNoCallTable_ok_iff sigs rest rest' h2
         refine ⟨by rw [hspec1.1, hEqRest, List.map_cons], fun g hg => ?_⟩
         simp only [List.mem_cons] at hg
         rcases hg with rfl | hg
@@ -681,7 +711,8 @@ private theorem compileModule_meta_aux {M : Module} {R : RB64.Prog}
     (∀ fn ∈ M.fns, fn.as.all tyFiSupported = true ∧ fn.rs.all tyFiSupported = true ∧
       fn.as.length < 65536 ∧ fn.rs.length < 65536 ∧
       (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
-      tflatFiSupported sigs (reifyFunc fn.body) = true) ∧
+      tflatFiSupported sigs (reifyFunc fn.body) = true ∧
+      tflatNoCallTable (reifyFunc fn.body) = true) ∧
     R.code.size < 2 ^ 32 ∧ R.fns.size < 2 ^ 32 ∧
     R.fns.size = M.fns.length ∧ R.fnNames.size = M.fns.length ∧
     (∀ idx fn, idx < M.fns.length → M.fns[idx]? = some fn →
@@ -697,11 +728,11 @@ private theorem compileModule_meta_aux {M : Module} {R : RB64.Prog}
   have hnodup : M.namesNodup :=
     Module.namesNodup_of_checkNamesNodup (bool_eq_true_of_not_eq_false hnd)
   let sigs := M.fns.map Fn.sig
-  cases hrf : reifyCheckFns sigs M.fns with
+  cases hrf : reifyCheckFnsNoCallTable sigs M.fns with
   | error _ => rw [hrf] at h; cases h
   | ok flatFns =>
     rw [hrf] at h; dsimp only at h
-    obtain ⟨hFlatEq, hallSpec⟩ := reifyCheckFns_ok_iff sigs M.fns flatFns hrf
+    obtain ⟨hFlatEq, hallSpec⟩ := reifyCheckFnsNoCallTable_ok_iff sigs M.fns flatFns hrf
     have htblEq :
         flatFns.mapIdx (fun idx fn => (fn.name, idx, fn.as, fn.rs)) =
           M.fns.mapIdx (fun idx fn => (fn.name, idx, fn.as, fn.rs)) := by
@@ -873,7 +904,7 @@ theorem compileModule_wf : CompileModuleWf := by
       (by
         rw [← rb64_emit_length info.entry.toNat ctx0, ← hCodeLenXs]
         exact Nat.le_refl _)
-      (fun _ hm => by cases hm) hfnSpec.2.2.2.2.2 hfnSpec.2.2.2.2.1 hs.reqSlotsLeSlots
+      (fun _ hm => by cases hm) hfnSpec.2.2.2.2.2.1 hfnSpec.2.2.2.2.1 hs.reqSlotsLeSlots
     have hCodeAtXs : RB64.CodeSliceAt R.code info.entry.toNat xs := hs.codeAt
     have hwfr : RB64.wfRange R.code R.fns info info.entry.toNat info.codeLen.toNat = true := by
       rw [hCodeLenXs]
@@ -920,6 +951,7 @@ theorem compileModule_fn_info {M : Module} {R : RB64.Prog}
       R.fnNames[idx]? = some fn.name ∧
       R.findFn fn.name = some idx ∧
       tflatFiSupported (M.fns.map Fn.sig) (reifyFunc fn.body) = true ∧
+      tflatNoCallTable (reifyFunc fn.body) = true ∧
       info.codeLen.toNat = QbeToRB64.size { depth := fn.as.length, lbls := [] }
         (reifyFunc fn.body) ∧
       info.entry.toNat + info.codeLen.toNat ≤ R.code.size ∧
@@ -943,7 +975,7 @@ theorem compileModule_fn_info {M : Module} {R : RB64.Prog}
   have hfind : R.findFn fn.name = some idx := by
     dsimp only [RB64.Prog.findFn, Array.findIdx?]
     exact findIdx?_loop_eq hnodupNames (Nat.zero_le idx) (by omega) hs.getName
-  exact ⟨idx, info, hfnGet, hs.getInfo, hs.getName, hfind, hsup.2.2.2.2.2,
+  exact ⟨idx, info, hfnGet, hs.getInfo, hs.getName, hfind, hsup.2.2.2.2.2.1, hsup.2.2.2.2.2.2,
     by rw [hs.codeLenEq, rb64_emit_length]; rfl,
     hs.codeBounds, hs.codeLt32, hs.arityEq, hs.retCountEq, hs.arityLeSlots,
     hs.slotsLt65536, hs.reqSlotsLeSlots, hs.codeAt⟩

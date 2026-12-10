@@ -91,7 +91,10 @@ def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
   | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .call f (as := as) bs _ k =>
     sigs.any (SigEntry.beq (f, as, bs)) && tflatFiSupported sigs k
-  | .callTable _ _ _ _ _ => false
+  | .callTable tbl (as := as) bs _ _ k =>
+    as.length < 65536 && bs.length < 65536 &&
+    tbl.targets.all (fun f => sigs.any (SigEntry.beq (f, as, bs))) &&
+    tflatFiSupported sigs k
   | .jnz _ t e => tflatFiSupported sigs t && tflatFiSupported sigs e
   | .jump _ _ => true
   | .ret _ => true
@@ -147,11 +150,20 @@ structure LblInfo where
 /-- Function table entry: `(name, index, argTypes, retTypes)`. -/
 abbrev FnEntry := Sym × Nat × List Ty × List Ty
 
-/-- Full compiler context carrying value depth, visible label PCs, and function table. -/
+/-- Call-table entry key: `(tbl, argTypes, retTypes)`. -/
+abbrev CallTableKey := CallTable × List Ty × List Ty
+
+/-- Kernel-fast structural equality on `CallTableKey`. -/
+def CallTableKey.beq (a b : CallTableKey) : Bool :=
+  CallTable.beq a.1 b.1 && Ty.listBeq a.2.1 b.2.1 && Ty.listBeq a.2.2 b.2.2
+
+/-- Full compiler context carrying value depth, visible label PCs, function table, and call-table
+index table. -/
 structure Ctx where
   depth : Nat
   lbls : List LblInfo
   fnTable : List FnEntry
+  ctTable : List CallTableKey := []
   deriving DecidableEq, Repr, Inhabited
 
 /-- Project a full `Ctx` to its PC-free `DepthCtx`. -/
@@ -249,6 +261,55 @@ def lookupFnIdx (fnTable : List FnEntry) (f : Sym) (as bs : List Ty) : Option Na
   | some (_, idx, _, _) => some idx
   | none => none
 
+/-- Auxiliary index-carrying lookup in `ctTable` matching `(tbl, as, bs)`. -/
+def lookupCallTableIdxAux : Nat → List CallTableKey → CallTable → List Ty → List Ty → Option Nat
+  | _, [], _, _, _ => none
+  | idx, k :: ks, tbl, as, bs =>
+    if CallTableKey.beq k (tbl, as, bs) then some idx
+    else lookupCallTableIdxAux (idx + 1) ks tbl as bs
+
+/-- Look up a call-table index in `ctTable` matching `(tbl, as, bs)`. -/
+def lookupCallTableIdx (ctTable : List CallTableKey) (tbl : CallTable)
+    (as bs : List Ty) : Option Nat :=
+  lookupCallTableIdxAux 0 ctTable tbl as bs
+
+mutual
+/-- Collect all `(tbl, as, bs)` call-table sites in `tf` (deduplicated, preserving order). -/
+def collectTFlatCallTables {rs : List Ty} (acc : List CallTableKey) :
+    TFlat rs → List CallTableKey
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+    collectTFlatCallTables acc k
+  | .callTable tbl (as := as) bs _ _ k =>
+    let key : CallTableKey := (tbl, as, bs)
+    let acc' := if acc.any (CallTableKey.beq key) then acc else acc ++ [key]
+    collectTFlatCallTables acc' k
+  | .jnz _ t e => collectTFlatCallTables (collectTFlatCallTables acc t) e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => acc
+  | .group bodies k => collectTFlatCallTables (collectTBlocksCallTables acc bodies) k
+
+/-- Collect all `(tbl, as, bs)` call-table sites in `TBlocks`. -/
+def collectTBlocksCallTables {rs : List Ty} (acc : List CallTableKey) :
+    {sig : List (List Ty)} → TBlocks rs sig → List CallTableKey
+  | _, .nil => acc
+  | _, .cons b bs => collectTBlocksCallTables (collectTFlatCallTables acc b) bs
+end
+
+/-- Collect all `(tbl, as, bs)` call-table sites across a list of `TFlatFn`s. -/
+def collectFnsCallTables (fns : List TFlatFn) : List CallTableKey :=
+  fns.foldl (fun acc fn => collectTFlatCallTables acc fn.body) []
+
+/-- Resolve each target symbol in `k.1.targets` to its function index in `fnTable`. -/
+def resolveCallTable (fnTable : List FnEntry) (k : CallTableKey) : Array UInt32 :=
+  (k.1.targets.map fun f =>
+    match lookupFnIdx fnTable f k.2.1 k.2.2 with
+    | some idx => UInt32.ofNat idx
+    | none => 0).toArray
+
+/-- Resolve all collected call-table keys against `fnTable`. -/
+def resolveCallTables (fnTable : List FnEntry) (ctKeys : List CallTableKey) :
+    Array (Array UInt32) :=
+  (ctKeys.map (resolveCallTable fnTable)).toArray
+
 /-- Look up the `Nat` list element at index `i`. -/
 def listNatGet? : List Nat → Nat → Option Nat
   | [], _ => none
@@ -292,7 +353,13 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
   | .call f (as := as) bs _ k =>
     if sigs.any (SigEntry.beq (f, as, bs)) then checkTFlatErr sigs fnName k
     else .error (.unknownCall fnName f)
-  | .callTable _ _ _ _ _ => .error (.unsupportedConstruct fnName "callTable not supported")
+  | .callTable tbl (as := as) bs _ _ k =>
+    if !(as.length < 65536 && bs.length < 65536) then
+      .error (.slotOverflow fnName)
+    else
+      match tbl.targets.find? (fun f => !sigs.any (SigEntry.beq (f, as, bs))) with
+      | some f => .error (.unknownCall fnName f)
+      | none => checkTFlatErr sigs fnName k
   | .jnz _ t e => do
     checkTFlatErr sigs fnName t
     checkTFlatErr sigs fnName e
@@ -368,6 +435,40 @@ def reifyCheckFns (sigs : List SigEntry) : List Fn → Except CompileError (List
     | .error e => .error e
     | .ok ff =>
       match reifyCheckFns sigs rest with
+      | .error e => .error e
+      | .ok rest' => .ok (ff :: rest')
+
+mutual
+/-- Check that `tf` contains no `.callTable` instructions (used by backends without `callTable`). -/
+def tflatNoCallTable {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatNoCallTable k
+  | .callTable _ _ _ _ _ => false
+  | .jnz _ t e => tflatNoCallTable t && tflatNoCallTable e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
+  | .group bodies k => tblocksNoCallTable bodies && tflatNoCallTable k
+
+/-- Check that `bodies` contains no `.callTable` instructions. -/
+def tblocksNoCallTable {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => true
+  | _, .cons b bs => tflatNoCallTable b && tblocksNoCallTable bs
+end
+
+/-- Reify and validate a single `Fn` in one pass (`1x reifyFunc`), rejecting `.callTable`. -/
+def reifyCheckFnErrNoCallTable (sigs : List SigEntry) (fn : Fn) : Except CompileError TFlatFn :=
+  match reifyCheckFnErr sigs fn with
+  | .error e => .error e
+  | .ok ff =>
+    if tflatNoCallTable ff.body then .ok ff
+    else .error (.unsupportedConstruct fn.name "callTable not supported")
+
+/-- Reify and validate all `fns` sequentially, rejecting `.callTable`. -/
+def reifyCheckFnsNoCallTable (sigs : List SigEntry) : List Fn → Except CompileError (List TFlatFn)
+  | [] => .ok []
+  | fn :: rest =>
+    match reifyCheckFnErrNoCallTable sigs fn with
+    | .error e => .error e
+    | .ok ff =>
+      match reifyCheckFnsNoCallTable sigs rest with
       | .error e => .error e
       | .ok rest' => .ok (ff :: rest')
 

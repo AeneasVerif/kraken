@@ -41,6 +41,7 @@ inductive Descr where
   | st (bytes : Nat) (v a : Slot)
   | br (cond : Option Slot) (tgt : UInt32)
   | call (fn : UInt32) (argBase retBase : Slot)
+  | callTable (tblIdx : UInt32) (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
   | ret (resBase : Slot)
   | trap
   | ldx (bytes : Nat) (scale : UInt64) (d b i : Slot) (disp mask : UInt64)
@@ -112,6 +113,8 @@ def Instr.sem : Instr → Descr
   | .jmp tgt => .br none tgt
   | .jnz c tgt => .br (some c) tgt
   | .call fn argBase retBase => .call fn argBase retBase
+  | .callTable tblIdx idxSlot argBase retBase arity retCount =>
+    .callTable tblIdx idxSlot argBase retBase arity retCount
   | .ret resBase => .ret resBase
   | .trap => .trap
   | .ld4x d b i disp m => .ldx 4 2 d b i disp m
@@ -244,6 +247,30 @@ def dstep (P : Prog) (d : Descr) (s : State) : StepResult :=
         mem := s.mem
         stk := saved :: s.stk
       }
+  | .callTable tblIdx idxSlot argBase retBase arity retCount =>
+    let idx := frameGet s.frame idxSlot
+    if idx.toNat < 2 ^ 32 then
+      match P.callTables[tblIdx.toNat]? with
+      | none => .trap
+      | some tbl =>
+        match tbl[idx.toNat]? with
+        | none => .trap
+        | some fnIdx =>
+          match P.fns[fnIdx.toNat]? with
+          | none => .trap
+          | some callee =>
+            if callee.arity == arity && callee.retCount == retCount then
+              let args := readSlice s.frame argBase.toNat callee.arity.toNat
+              let saved : SavedFrame := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩
+              .next {
+                pc := callee.entry.toNat
+                frame := initFrame callee.numSlots.toNat args
+                retCount := callee.retCount.toNat
+                mem := s.mem
+                stk := saved :: s.stk
+              }
+            else .trap
+    else .trap
   | .ret resBase =>
     let res := readSlice s.frame resBase.toNat s.retCount
     match s.stk with

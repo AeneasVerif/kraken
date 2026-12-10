@@ -200,7 +200,7 @@ def compileModule (M : Module) : Except CompileError RB64.Prog :=
     .error .duplicateFnNames
   else
     let sigs := M.fns.map Fn.sig
-    match reifyCheckFns sigs M.fns with
+    match reifyCheckFnsNoCallTable sigs M.fns with
     | .error e => .error e
     | .ok flatFns =>
       let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
@@ -291,7 +291,7 @@ def parMapListCert {α : Type u} {β : Type v} (workers threshold : Nat) (g : α
 
 /-- Reify, validate, and compute emitted RB64 code size for one function. -/
 def checkAndSizeFn (sigs : List SigEntry) (fn : Fn) : Except CompileError (TFlatFn × Nat) :=
-  match reifyCheckFnErr sigs fn with
+  match reifyCheckFnErrNoCallTable sigs fn with
   | .error e => .error e
   | .ok ff => .ok (ff, size { depth := ff.as.length, lbls := [] } ff.body)
 

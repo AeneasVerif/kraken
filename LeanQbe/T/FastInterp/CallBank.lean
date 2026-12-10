@@ -1398,14 +1398,14 @@ public structure BankSafe (P : Prog) (c : BankCfg) : Prop where
   hbank : CallBankOk c.bank
   hins : VM.InstrSafe P c.toState (P.code[c.pc.toNat]'hpc)
 
-/-- Predicate identifying `call` and `ret` instructions (the only instructions touching
-`CallBank`). -/
+/-- Predicate identifying `call`, `callTable`, and `ret` instructions (the only instructions
+touching `CallBank`). -/
 @[expose, inline] public def isCallOrRet : Instr → Bool
-  | .call .. | .ret .. => true
+  | .call .. | .callTable .. | .ret .. => true
   | _ => false
 
-/-- For every non-`call`/non-`ret` instruction, `VM.InstrSafe` is independent of `stk` and
-`retCount`. -/
+/-- For every non-`call`/non-`callTable`/non-`ret` instruction, `VM.InstrSafe` is independent of
+`stk` and `retCount`. -/
 public theorem instrSafe_nonCallRet_irrel {P : Prog} {pc : USize} {hi mem : ByteArray}
     {stk1 stk2 : List VM.SavedFrame} {rc1 rc2 : UInt16} {ins : Instr}
     (hcr : isCallOrRet ins = false)
@@ -1413,10 +1413,240 @@ public theorem instrSafe_nonCallRet_irrel {P : Prog} {pc : USize} {hi mem : Byte
     VM.InstrSafe P ⟨pc, hi, mem, stk2, rc2⟩ ins := by
   cases ins <;> first | exact h | simp [isCallOrRet] at hcr
 
-/-- Instruction dispatch over `CallBank`. For non-`call`/non-`ret` instructions, delegates to
-`VM.stepSafeAux` with a constant empty `VM.CallStk` so `bank.toStack` is never computed at
+/-- Erased-`Prog` non-`call`/non-`callTable`/non-`ret` instruction step for `CallBank` /
+`stepPackCold` (keeps `P : Prog` 100% erased at runtime, preserving 6 C register args). -/
+@[expose, always_inline] public def stepBankNonCall (P : Prog)
+    (pc : USize) (hi mem : ByteArray)
+    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
+    (ins : Instr) (hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins) : VM.LoopOut :=
+  let ctl : VM.CallStk := ⟨[], [], 0, 0⟩
+  let set1 (d : Slot) (v : UInt64) (hd : Frame.SlotOk hi d) : VM.LoopOut :=
+    .next (pc + 1) (Frame.set hi d v hd hhi) mem ctl
+  let set2 (d0 d1 : Slot) (v0 v1 : UInt64)
+      (hd0 : Frame.SlotOk hi d0) (hd1 : Frame.SlotOk hi d1) : VM.LoopOut :=
+    let hi1 := Frame.set hi d0 v0 hd0 hhi
+    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 v0 hd0 hhi
+    have hd1' : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact hd1
+    .next (pc + 1) (Frame.set hi1 d1 v1 hd1' (hsz1 ▸ hhi)) mem ctl
+  match ins, hins with
+  | .addM d a b m, h => set1 d ((Frame.get hi a h.2.1 hhi + Frame.get hi b h.2.2 hhi) &&& m) h.1
+  | .subM d a b m, h => set1 d ((Frame.get hi a h.2.1 hhi - Frame.get hi b h.2.2 hhi) &&& m) h.1
+  | .mulM d a b m, h => set1 d ((Frame.get hi a h.2.1 hhi * Frame.get hi b h.2.2 hhi) &&& m) h.1
+  | .negM d a m, h => set1 d ((0 - Frame.get hi a h.2 hhi) &&& m) h.1
+  | .and d a b, h => set1 d (Frame.get hi a h.2.1 hhi &&& Frame.get hi b h.2.2 hhi) h.1
+  | .or d a b, h => set1 d (Frame.get hi a h.2.1 hhi ||| Frame.get hi b h.2.2 hhi) h.1
+  | .xor d a b, h => set1 d (Frame.get hi a h.2.1 hhi ^^^ Frame.get hi b h.2.2 hhi) h.1
+  | .notM d a m, h => set1 d ((~~~Frame.get hi a h.2 hhi) &&& m) h.1
+  | .shlM d a b n m, h =>
+    set1 d ((Frame.get hi a h.2.1 hhi <<< (Frame.get hi b h.2.2 hhi % n.toUInt64)) &&& m) h.1
+  | .lshr d a b n, h =>
+    set1 d (Frame.get hi a h.2.1 hhi >>> (Frame.get hi b h.2.2 hhi % n.toUInt64)) h.1
+  | .addI d a imm m, h => set1 d ((Frame.get hi a h.2 hhi + imm) &&& m) h.1
+  | .subI d a imm m, h => set1 d ((Frame.get hi a h.2 hhi - imm) &&& m) h.1
+  | .mulI d a imm m, h => set1 d ((Frame.get hi a h.2 hhi * imm) &&& m) h.1
+  | .andI d a imm, h => set1 d (Frame.get hi a h.2 hhi &&& imm) h.1
+  | .orI d a imm, h => set1 d (Frame.get hi a h.2 hhi ||| imm) h.1
+  | .xorI d a imm, h => set1 d (Frame.get hi a h.2 hhi ^^^ imm) h.1
+  | .shlI d a amt m, h => set1 d ((Frame.get hi a h.2 hhi <<< amt.toUInt64) &&& m) h.1
+  | .lshrI d a amt, h => set1 d (Frame.get hi a h.2 hhi >>> amt.toUInt64) h.1
+  | .ashrI d a amt sh m, h => set1 d (VM.vmEvalAshrI amt sh m (Frame.get hi a h.2 hhi)) h.1
+  | .mov d a, h => set1 d (Frame.get hi a h.2 hhi) h.1
+  | .movI d imm, h => set1 d imm h
+  | .cmp o d a b sh, h =>
+    set1 d (VM.vmEvalCmp o sh (Frame.get hi a h.2.1 hhi) (Frame.get hi b h.2.2 hhi)) h.1
+  | .cmpI o d a imm sh, h => set1 d (VM.vmEvalCmp o sh (Frame.get hi a h.2 hhi) imm) h.1
+  | .select d c a b, h =>
+    let vc := Frame.get hi c h.2.1 hhi
+    set1 d (if vc != 0 then Frame.get hi a h.2.2.1 hhi else Frame.get hi b h.2.2.2 hhi) h.1
+  | .zext d a, h => set1 d (Frame.get hi a h.2 hhi) h.1
+  | .sext d a sh m, h => set1 d (VM.vmEvalSext sh m (Frame.get hi a h.2 hhi)) h.1
+  | .trunc d a m, h => set1 d (Frame.get hi a h.2 hhi &&& m) h.1
+  | .addc d0 d1 a b c n m, h =>
+    let va := Frame.get hi a h.2.2.1 hhi
+    let vb := Frame.get hi b h.2.2.2.1 hhi
+    let vc := Frame.get hi c h.2.2.2.2 hhi
+    let cin : UInt64 := (decide (vc != 0)).toUInt64
+    let s1 := va + vb
+    let s2 := s1 + cin
+    let r0 := if n == 64 then s2 else s2 &&& m
+    let r1 : UInt64 :=
+      if n == 64 then (decide (s1 < va)).toUInt64 ||| (decide (s2 < s1)).toUInt64
+      else (decide (m < s2)).toUInt64
+    set2 d0 d1 r0 r1 h.1 h.2.1
+  | .subb d0 d1 a b c m, h =>
+    let va := Frame.get hi a h.2.2.1 hhi
+    let vb := Frame.get hi b h.2.2.2.1 hhi
+    let vc := Frame.get hi c h.2.2.2.2 hhi
+    let cin : UInt64 := (decide (vc != 0)).toUInt64
+    let r0 := (va - vb - cin) &&& m
+    let r1 : UInt64 :=
+      (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
+    set2 d0 d1 r0 r1 h.1 h.2.1
+  | .umulw d0 d1 a b n m, h =>
+    let va := Frame.get hi a h.2.2.1 hhi
+    let vb := Frame.get hi b h.2.2.2 hhi
+    if n == 64 then
+      set2 d0 d1 (va * vb) (VM.vmMulHi64 va vb) h.1 h.2.1
+    else if n ≤ 32 then
+      let lo64 := va * vb
+      set2 d0 d1 (lo64 &&& m) (lo64 >>> n.toUInt64) h.1 h.2.1
+    else
+      let lo64 := va * vb
+      let hi64 := VM.vmMulHi64 va vb
+      let nw := n.toUInt64
+      set2 d0 d1 (lo64 &&& m) (((hi64 <<< (64 - nw)) ||| (lo64 >>> nw)) &&& m) h.1 h.2.1
+  | .smulw d0 d1 a b n sh m, h =>
+    let va := Frame.get hi a h.2.2.1 hhi
+    let vb := Frame.get hi b h.2.2.2 hhi
+    let sa := (VM.vmSext64 sh va).toUInt64
+    let sb := (VM.vmSext64 sh vb).toUInt64
+    let lo64 := sa * sb
+    let uhi64 := VM.vmMulHi64 sa sb
+    let shi64 :=
+      uhi64 - (sb &&& ((0 : UInt64) - (sa >>> 63))) - (sa &&& ((0 : UInt64) - (sb >>> 63)))
+    let r0 := if n == 64 then lo64 else lo64 &&& m
+    let r1 :=
+      if n == 64 then shi64
+      else ((shi64 <<< sh.toUInt64) ||| (lo64 >>> n.toUInt64)) &&& m
+    set2 d0 d1 r0 r1 h.1 h.2.1
+  | .ld1 d a m, h =>
+    let addr := Frame.get hi a h.2.1 hhi
+    set1 d ((ld1 mem addr.toUSize (h.2.2 hhi h.2.1)) &&& m) h.1
+  | .ld2 d a m, h =>
+    let addr := Frame.get hi a h.2.1 hhi
+    set1 d ((ld2 mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m) h.1
+  | .ld4 d a m, h =>
+    let addr := Frame.get hi a h.2.1 hhi
+    set1 d ((ld4 mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m) h.1
+  | .ld8 d a m, h =>
+    let addr := Frame.get hi a h.2.1 hhi
+    set1 d ((ld8 mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m) h.1
+  | .ldBool d a, h =>
+    let addr := Frame.get hi a h.2.1 hhi
+    set1 d (ld1 mem addr.toUSize (h.2.2 hhi h.2.1).1) h.1
+  | .st1 v a, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi a h.2.1 hhi
+    .next (pc + 1) hi (st1 mem addr.toUSize vv (h.2.2 hhi h.2.1)) ctl
+  | .st2 v a, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi a h.2.1 hhi
+    .next (pc + 1) hi (st2 mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem) ctl
+  | .st4 v a, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi a h.2.1 hhi
+    .next (pc + 1) hi (st4 mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem) ctl
+  | .st8 v a, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi a h.2.1 hhi
+    .next (pc + 1) hi (st8 mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem) ctl
+  | .jmp tgt, _ => .next tgt.toUSize hi mem ctl
+  | .jnz c tgt, h =>
+    .next (if Frame.get hi c h hhi != 0 then tgt.toUSize else pc + 1) hi mem ctl
+  | .call .., _ | .callTable .., _ | .ret .., _ => .next pc hi mem ctl
+  | .trap, h => False.elim h
+  | .ld4x d b i disp m, h =>
+    let addr := Frame.get hi b h.2.1 hhi + (Frame.get hi i h.2.2.1 hhi <<< 2) + disp
+    set1 d ((ld4 mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) &&& m) h.1
+  | .st4x v b i disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi b h.2.1 hhi + (Frame.get hi i h.2.2.1 hhi <<< 2) + disp
+    .next (pc + 1) hi (st4 mem addr.toUSize vv (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) ctl
+  | .ld1x d b i disp m, h =>
+    let addr := Frame.get hi b h.2.1 hhi + Frame.get hi i h.2.2.1 hhi + disp
+    set1 d ((ld1 mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1)) &&& m) h.1
+  | .st1x v b i disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi b h.2.1 hhi + Frame.get hi i h.2.2.1 hhi + disp
+    .next (pc + 1) hi (st1 mem addr.toUSize vv (h.2.2.2 hhi h.2.1 h.2.2.1)) ctl
+  | .ld8d d b disp m, h =>
+    let addr := Frame.get hi b h.2.1 hhi + disp
+    set1 d ((ld8 mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m) h.1
+  | .st8d v b disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi b h.2.1 hhi + disp
+    .next (pc + 1) hi (st8 mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem) ctl
+  | .ld8x d b i disp m, h =>
+    let addr := Frame.get hi b h.2.1 hhi + (Frame.get hi i h.2.2.1 hhi <<< 3) + disp
+    set1 d ((ld8 mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) &&& m) h.1
+  | .st8x v b i disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi b h.2.1 hhi + (Frame.get hi i h.2.2.1 hhi <<< 3) + disp
+    .next (pc + 1) hi (st8 mem addr.toUSize vv (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) ctl
+  | .ld4d d b disp m, h =>
+    let addr := Frame.get hi b h.2.1 hhi + disp
+    set1 d ((ld4 mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m) h.1
+  | .st4d v b disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi b h.2.1 hhi + disp
+    .next (pc + 1) hi (st4 mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem) ctl
+  | .ld1d d b disp m, h =>
+    let addr := Frame.get hi b h.2.1 hhi + disp
+    set1 d ((ld1 mem addr.toUSize (h.2.2 hhi h.2.1)) &&& m) h.1
+  | .st1d v b disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let addr := Frame.get hi b h.2.1 hhi + disp
+    .next (pc + 1) hi (st1 mem addr.toUSize vv (h.2.2 hhi h.2.1)) ctl
+  | .jeq a b tgt, h =>
+    .next (if Frame.get hi a h.1 hhi == Frame.get hi b h.2 hhi then tgt.toUSize else pc + 1)
+      hi mem ctl
+  | .jne a b tgt, h =>
+    .next (if Frame.get hi a h.1 hhi != Frame.get hi b h.2 hhi then tgt.toUSize else pc + 1)
+      hi mem ctl
+  | .jult a b tgt, h =>
+    .next (if Frame.get hi a h.1 hhi < Frame.get hi b h.2 hhi then tgt.toUSize else pc + 1)
+      hi mem ctl
+  | .juge a b tgt, h =>
+    .next (if Frame.get hi b h.2 hhi ≤ Frame.get hi a h.1 hhi then tgt.toUSize else pc + 1)
+      hi mem ctl
+  | .jeqI a imm tgt, h =>
+    .next (if Frame.get hi a h hhi == imm then tgt.toUSize else pc + 1) hi mem ctl
+  | .jneI a imm tgt, h =>
+    .next (if Frame.get hi a h hhi != imm then tgt.toUSize else pc + 1) hi mem ctl
+  | .jtst a imm tgt, h =>
+    .next (if (Frame.get hi a h hhi &&& imm) != 0 then tgt.toUSize else pc + 1) hi mem ctl
+  | .jntst a imm tgt, h =>
+    .next (if (Frame.get hi a h hhi &&& imm) == 0 then tgt.toUSize else pc + 1) hi mem ctl
+  | .jvgt b i tgt, h =>
+    let v := ld1 mem (Frame.get hi b h.1 hhi + Frame.get hi i h.2.1 hhi).toUSize
+      (h.2.2 hhi h.1 h.2.1)
+    .next (if v - 1 < 0x7f then tgt.toUSize else pc + 1) hi mem ctl
+  | .jvge b i tgt, h =>
+    let v := ld1 mem (Frame.get hi b h.1 hhi + Frame.get hi i h.2.1 hhi).toUSize
+      (h.2.2 hhi h.1 h.2.1)
+    .next (if (v &&& 0x80) == 0 then tgt.toUSize else pc + 1) hi mem ctl
+  | .jsgt8 a tgt, h =>
+    .next (if (Frame.get hi a h hhi &&& 0xff) - 1 < 0x7f then tgt.toUSize else pc + 1) hi mem ctl
+  | .jslt8 a tgt, h =>
+    .next (if (Frame.get hi a h hhi &&& 0x80) != 0 then tgt.toUSize else pc + 1) hi mem ctl
+  | .incjlt i lim tgt, h =>
+    let vi := Frame.get hi i h.1 hhi + 1
+    let hi' := Frame.set hi i vi h.1 hhi
+    have hsz' : hi'.size = hi.size := Frame.set_size hi i vi h.1 hhi
+    have hlim : Frame.SlotOk hi' lim := by unfold Frame.SlotOk; rw [hsz']; exact h.2
+    let vlim := Frame.get hi' lim hlim (hsz' ▸ hhi)
+    .next (if vi < vlim then tgt.toUSize else pc + 1) hi' mem ctl
+  | ins, h => VM.stepCold P pc hi mem ctl hmem hhi ins h
+
+public theorem stepBankNonCall_eq_stepSafeAux (P : Prog) (fns : Array FnInfo) (hfns : fns = P.fns)
+    (pc : USize) (hi mem : ByteArray)
+    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
+    (ins : Instr) (hcr : isCallOrRet ins = false)
+    (hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins) :
+    stepBankNonCall P pc hi mem hmem hhi ins hins =
+    VM.stepSafeAux P fns hfns pc hi mem ⟨[], [], 0, 0⟩ hmem hhi (fun _ hx => by cases hx) false
+      (fun h => Bool.noConfusion h) ins hins := by
+  cases ins <;>
+    first
+    | rfl
+    | (simp [isCallOrRet] at hcr)
+    | (dsimp only [stepBankNonCall, VM.stepSafeAux]; simp only [Bool.false_eq_true, ↓reduceDIte])
+
+/-- Instruction dispatch over `CallBank`. For non-`call`/non-`callTable`/non-`ret` instructions,
+delegates to erased-`Prog` `stepBankNonCall` so neither `P` nor `bank.toStack` is computed at
 runtime. -/
 @[expose, inline] public def stepBankAux (P : Prog) (fns : Array FnInfo) (hfns : fns = P.fns)
+    (callTables : Array (Array UInt32)) (hct : callTables = P.callTables)
     (pc : USize) (hi mem : ByteArray) (bank : CallBank)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
     (ins : Instr) (hins : VM.InstrSafe P ⟨pc, hi, mem, bank.toStack, bank.retCount⟩ ins) :
@@ -1424,14 +1654,48 @@ runtime. -/
   if hcr : isCallOrRet ins = false then
     have h' : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins :=
       instrSafe_nonCallRet_irrel hcr hins
-    BankOut.ofLoopOut bank
-      (VM.stepSafeAux P fns hfns pc hi mem ⟨[], [], 0, 0⟩
-        hmem hhi (fun _ hx => by cases hx) false (fun h => Bool.noConfusion h) ins h')
+    BankOut.ofLoopOut bank (stepBankNonCall P pc hi mem hmem hhi ins h')
   else
     match ins, hins with
     | .call fnIdx argBase retBase, h =>
       let (pc', hi', bank') := CallBank.execCall fns pc hi bank fnIdx argBase retBase
         hhi hbank (hfns ▸ h.1) (hfns ▸ (h.2 h.1).1) (hfns ▸ (h.2 h.1).2)
+      .next pc' hi' mem bank'
+    | .callTable tblIdx idxSlot argBase retBase _ _, h =>
+      have htbl : tblIdx.toNat < callTables.size := hct ▸ h.2.1
+      have htbl' : tblIdx.toUSize.toNat < callTables.size := by
+        rw [VM.u32_toUSize_toNat]; exact htbl
+      let tbl := callTables.uget tblIdx.toUSize htbl'
+      have htblEq : tbl = P.callTables[tblIdx.toNat]'h.2.1 := by
+        subst hct
+        change P.callTables[tblIdx.toUSize.toNat]'htbl' = P.callTables[tblIdx.toNat]'h.2.1
+        congr 1
+      let vidx := Frame.get hi idxSlot h.1 hhi
+      have hv := h.2.2 hhi h.1 h.2.1
+      have hv' : vidx.toUSize.toNat < tbl.size := by
+        rw [VM.u64_toUSize_toNat_of_lt hv.1, htblEq]; exact hv.2.1
+      let fnIdx := tbl.uget vidx.toUSize hv'
+      have hfnEq : fnIdx = (P.callTables[tblIdx.toNat]'h.2.1)[vidx.toNat]'hv.2.1 := by
+        have hvn : vidx.toUSize.toNat = vidx.toNat := VM.u64_toUSize_toNat_of_lt hv.1
+        have hcongr : ∀ {a b : Array UInt32} {i j : Nat} (hab : a = b) (hij : i = j)
+            (ha : i < a.size) (hb : j < b.size), a[i]'ha = b[j]'hb := by
+          intro a b i j hab hij ha hb; subst hab; subst hij; rfl
+        exact hcongr htblEq hvn hv' hv.2.1
+      have hfs := hv.2.2 hv.2.1
+      have hcal := hfs.2 hfs.1
+      have hfn : fnIdx.toNat < fns.size := by rw [hfnEq, hfns]; exact hfs.1
+      have harg : Frame.SliceOk hi argBase (fns[fnIdx.toNat]'hfn).arity := by
+        have heq : fns[fnIdx.toNat]'hfn =
+            P.fns[((P.callTables[tblIdx.toNat]'h.2.1)[vidx.toNat]'hv.2.1).toNat]'hfs.1 := by
+          subst hfns; congr 1; exact congrArg UInt32.toNat hfnEq
+        rw [heq]; exact hcal.2.2.1
+      have har : (fns[fnIdx.toNat]'hfn).arity.toNat ≤ (fns[fnIdx.toNat]'hfn).numSlots.toNat := by
+        have heq : fns[fnIdx.toNat]'hfn =
+            P.fns[((P.callTables[tblIdx.toNat]'h.2.1)[vidx.toNat]'hv.2.1).toNat]'hfs.1 := by
+          subst hfns; congr 1; exact congrArg UInt32.toNat hfnEq
+        rw [heq]; exact hcal.2.2.2
+      let (pc', hi', bank') := CallBank.execCall fns pc hi bank fnIdx argBase retBase
+        hhi hbank hfn harg har
       .next pc' hi' mem bank'
     | .ret resBase, h =>
       CallBank.execRet hi mem bank resBase hhi hbank h.1 h.2
@@ -1439,8 +1703,51 @@ runtime. -/
 
 /-- Canonical one-step transition for `CallBank` configurations. -/
 @[expose] public def stepBank (P : Prog) (c : BankCfg) (hc : BankSafe P c) : BankOut :=
-  stepBankAux P P.fns rfl c.pc c.hi c.mem c.bank hc.hmem hc.hhi hc.hbank
+  stepBankAux P P.fns rfl P.callTables rfl c.pc c.hi c.mem c.bank hc.hmem hc.hhi hc.hbank
     (P.code[c.pc.toNat]'hc.hpc) hc.hins
+
+public theorem stepBankAux_callTable_eq (P : Prog) (fns : Array FnInfo) (hfns : fns = P.fns)
+    (callTables : Array (Array UInt32)) (hct : callTables = P.callTables)
+    (pc : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
+    (tblIdx : UInt32) (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
+    (h : VM.InstrSafe P ⟨pc, hi, mem, bank.toStack, bank.retCount⟩
+      (.callTable tblIdx idxSlot argBase retBase arity retCount)) :
+    let vidx := Frame.get hi idxSlot h.1 hhi
+    let hv := h.2.2 hhi h.1 h.2.1
+    let fnIdx := (P.callTables[tblIdx.toNat]'h.2.1)[vidx.toNat]'hv.2.1
+    let hfs := hv.2.2 hv.2.1
+    let hcal := hfs.2 hfs.1
+    let (pc', hi', bank') := CallBank.execCall P.fns pc hi bank fnIdx argBase retBase
+      hhi hbank hfs.1 hcal.2.2.1 hcal.2.2.2
+    stepBankAux P fns hfns callTables hct pc hi mem bank hmem hhi hbank
+      (.callTable tblIdx idxSlot argBase retBase arity retCount) h =
+    .next pc' hi' mem bank' := by
+  subst hfns; subst hct
+  unfold stepBankAux
+  simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
+  have hcongr : ∀ (f1 f2 : UInt32) (heq : f1 = f2)
+      (h1 : f1.toNat < P.fns.size) (h2 : f2.toNat < P.fns.size)
+      (ha1 : Frame.SliceOk hi argBase (P.fns[f1.toNat]'h1).arity)
+      (ha2 : Frame.SliceOk hi argBase (P.fns[f2.toNat]'h2).arity)
+      (hr1 : (P.fns[f1.toNat]'h1).arity.toNat ≤ (P.fns[f1.toNat]'h1).numSlots.toNat)
+      (hr2 : (P.fns[f2.toNat]'h2).arity.toNat ≤ (P.fns[f2.toNat]'h2).numSlots.toNat),
+      let r1 := CallBank.execCall P.fns pc hi bank f1 argBase retBase hhi hbank h1 ha1 hr1
+      let r2 := CallBank.execCall P.fns pc hi bank f2 argBase retBase hhi hbank h2 ha2 hr2
+      BankOut.next r1.1 r1.2.1 mem r1.2.2 = BankOut.next r2.1 r2.2.1 mem r2.2.2 := by
+    intro f1 f2 heq h1 h2 ha1 ha2 hr1 hr2; subst heq; rfl
+  refine hcongr _ _ ?_ _ _ _ _ _ _
+  have htbl' : tblIdx.toUSize.toNat < P.callTables.size := by
+    rw [VM.u32_toUSize_toNat]; exact h.2.1
+  have htblEq : P.callTables.uget tblIdx.toUSize htbl' = P.callTables[tblIdx.toNat]'h.2.1 := by
+    change P.callTables[tblIdx.toUSize.toNat]'htbl' = P.callTables[tblIdx.toNat]'h.2.1; congr 1
+  have hv := h.2.2 hhi h.1 h.2.1
+  have hvn : (Frame.get hi idxSlot h.1 hhi).toUSize.toNat =
+      (Frame.get hi idxSlot h.1 hhi).toNat := VM.u64_toUSize_toNat_of_lt hv.1
+  have hcongr2 : ∀ {a b : Array UInt32} {i j : Nat} (hab : a = b) (hij : i = j)
+      (ha : i < a.size) (hb : j < b.size), a[i]'ha = b[j]'hb := by
+    intro a b i j hab hij ha hb; subst hab; subst hij; rfl
+  exact hcongr2 htblEq hvn _ hv.2.1
 
 private theorem stepSafeAux_mem_size_nonCallRet (P : Prog) (pc : USize) (hi mem : ByteArray)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
@@ -1451,7 +1758,7 @@ private theorem stepSafeAux_mem_size_nonCallRet (P : Prog) (pc : USize) (hi mem 
     | .done _ mem' => mem'.size = mem.size
     | .next _ _ mem' _ => mem'.size = mem.size := by
   cases ins <;> dsimp only [VM.stepSafeAux]
-  case call | ret => simp [isCallOrRet] at hcr
+  case call | callTable | ret => simp [isCallOrRet] at hcr
   case trap => exact False.elim hins
   case st1 | st1x | st1d => exact Array.size_uset _
   case st2 =>
@@ -1477,12 +1784,13 @@ private theorem stepSafeAux_mem_size_nonCallRet (P : Prog) (pc : USize) (hi mem 
 private theorem stepBankAux_mem_size (P : Prog) (pc : USize) (hi mem : ByteArray) (bank : CallBank)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
     (ins : Instr) (hins : VM.InstrSafe P ⟨pc, hi, mem, bank.toStack, bank.retCount⟩ ins) :
-    match stepBankAux P P.fns rfl pc hi mem bank hmem hhi hbank ins hins with
+    match stepBankAux P P.fns rfl P.callTables rfl pc hi mem bank hmem hhi hbank ins hins with
     | .done _ mem' => mem'.size = mem.size
     | .next _ _ mem' _ => mem'.size = mem.size := by
   unfold stepBankAux
   by_cases hcr : isCallOrRet ins = false
   · simp only [hcr, ↓reduceDIte]
+    rw [stepBankNonCall_eq_stepSafeAux P P.fns rfl pc hi mem hmem hhi ins hcr]
     have hsz := stepSafeAux_mem_size_nonCallRet P pc hi mem hmem hhi ins hcr
       (instrSafe_nonCallRet_irrel hcr hins)
     cases hres : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi
@@ -1492,6 +1800,8 @@ private theorem stepBankAux_mem_size (P : Prog) (pc : USize) (hi mem : ByteArray
   · simp only [hcr]
     cases ins with
     | call fnIdx argBase retBase =>
+      simp only [Bool.true_eq_false, ↓reduceDIte]
+    | callTable tblIdx idxSlot argBase retBase arity retCount =>
       simp only [Bool.true_eq_false, ↓reduceDIte]
     | ret resBase =>
       simp only [Bool.true_eq_false, ↓reduceDIte]

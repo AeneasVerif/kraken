@@ -110,7 +110,7 @@ theorem instr_nonCall_wf_of_reqSlots (fnMeta : Array (Nat × Nat)) (caller : FnI
     | (rcases hok with ⟨h1, h2⟩; try rcases h2 with ⟨h2, h3⟩; omega)
     | exact hok
 
-private theorem materializeArg_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
+theorem materializeArg_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     {depth scratch : Nat} {t : Ty} {a : Arg K t} {ins : Instr}
     (hmem : ins ∈ (materializeArg depth scratch a).1)
     (hreq : instrReqSlots fnMeta caller.retCount.toNat ins ≤ caller.numSlots.toNat) :

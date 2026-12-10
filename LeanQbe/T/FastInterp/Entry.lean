@@ -181,7 +181,15 @@ private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
     dsimp only [emit]
     rw [list_getLast?_append_right _ _ hk.1]
     exact hk.2
-  | _, .callTable _ _ _ _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
+  | _, .callTable tbl (as := as) bs idx args k => by
+    let preArgs := emitArgsTo ctx.depth ctx.depth args
+    let preIdx := (materializeArg ctx.depth (ctx.depth + as.length) idx).1
+    have hk := emit_last_isTerminator (base + preArgs.length + preIdx.length + 1)
+      (ctx.pushDepth bs.length) k
+    refine ⟨by simp [emit], ?_⟩
+    dsimp only [emit]
+    rw [list_getLast?_append_right _ _ hk.1]
+    exact hk.2
   | _, .jnz (.imm true) t _ => emit_last_isTerminator base ctx t
   | _, .jnz (.imm false) _ e => emit_last_isTerminator base ctx e
   | _, .jnz (.var _) t e => by
@@ -247,9 +255,10 @@ private theorem emitBlocks_last_isTerminator (base : Nat) (ctx : Ctx) :
         exact hrest.2
 end
 
-private theorem compileTFlatFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
+private theorem compileTFlatFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
+    (ctTable : List CallTableKey) (callTables : Array (Array UInt32)) :
     ∀ (fns : List TFlatFn) (c : Array Instr) (i : Array FnInfo) (nm : Array String) {P : Prog},
-      compileTFlatFnsLoop fnTable fnMeta fns c i nm = .ok P →
+      compileTFlatFnsLoop fnTable fnMeta ctTable callTables fns c i nm = .ok P →
       P.fns.size = i.size + fns.length
   | [], c, i, nm, P, h => by
     dsimp only [compileTFlatFnsLoop] at h
@@ -260,7 +269,8 @@ private theorem compileTFlatFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : 
     dsimp only [compileTFlatFnsLoop] at h
     split at h
     · cases h
-    · have ih := compileTFlatFnsLoop_fns_size fnTable fnMeta rest _ (i.push _) (nm.push _) h
+    · have ih := compileTFlatFnsLoop_fns_size fnTable fnMeta ctTable callTables rest
+        _ (i.push _) (nm.push _) h
       rw [Array.size_push] at ih
       simp only [List.length_cons]
       omega
@@ -296,7 +306,7 @@ private theorem compile_fns_size {M : Module} {P : Prog} (hc : compile M = .ok P
         rw [hrf] at hc
         dsimp only at hc
         have hlen := reifyCheckFns_length (M.fns.map Fn.sig) M.fns hrf
-        have hsz := compileTFlatFnsLoop_fns_size _ _ flatFns #[] #[] #[] hc
+        have hsz := compileTFlatFnsLoop_fns_size _ _ _ _ flatFns #[] #[] #[] hc
         simpa [hlen] using hsz
 
 /-- Compiled bytecode programs always satisfy `Prog.closed P = true` (every function ends with
@@ -323,7 +333,8 @@ public theorem compile_closed {M : Module} {P : Prog} (hc : compile M = .ok P) :
   rw [hPfi]
   let ctx : Ctx :=
     { depth := fn.as.length, lbls := [],
-      fnTable := M.fns.mapIdx fun j f => (f.name, j, f.as, f.rs) }
+      fnTable := M.fns.mapIdx fun j f => (f.name, j, f.as, f.rs),
+      ctTable := collectFnsCallTables (M.fns.map fnToTFlatFn) }
   let xs := emit info.entry.toNat ctx (reifyFunc fn.body)
   have hlast := emit_last_isTerminator info.entry.toNat ctx (reifyFunc fn.body)
   obtain ⟨hne, ins, hgetLast, hterm⟩ := hlast

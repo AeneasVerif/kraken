@@ -102,6 +102,13 @@ public theorem remapSlots_ne_call {src : Slot → Slot} {d0 d1 argB retB resB : 
   cases hins : ins <;> rw [hins] at hnc hc <;>
     first | exact absurd rfl (hnc _ _ _) | (dsimp only [remapSlots] at hc; cases hc)
 
+public theorem remapSlots_ne_callTable {src : Slot → Slot} {d0 d1 argB retB resB : Slot}
+    {ins : Instr} (hnct : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc) :
+    ∀ t i a r ar rc, remapSlots src d0 d1 argB retB resB ins ≠ .callTable t i a r ar rc := by
+  intro t i a r ar rc hc
+  cases hins : ins <;> rw [hins] at hnct hc <;>
+    first | exact absurd rfl (hnct _ _ _ _ _ _) | simp [remapSlots] at hc
+
 
 public theorem certRel_of_edge_match {P : Prog} (ctx : SlotAllocCtx P) {idx t : Nat}
     (hidx : idx < P.fns.size) (ht : t < (ctx.slice hidx).size)
@@ -317,6 +324,7 @@ public theorem certRel_of_edge_same {P : Prog} (ctx : SlotAllocCtx P) {idx k t :
     (hf1_len : f.length = P.fns[idx].numSlots.toNat)
     (hf'1_len : f'A.length = (ctx.fn' hidx).numSlots.toNat)
     (h0 : instrDef0? ins = none) (hnc : ∀ fn a r, ins ≠ .call fn a r)
+    (hnct : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc)
     (hsk_cp : skipped = true → isCopyInstr ins = none)
     (hfrA : CertFrameRel P.fns[idx].numSlots.toNat (ctx.fn' hidx).numSlots.toNat
       ((ctx.liveIn hidx).getD k #[]) row
@@ -365,6 +373,7 @@ public theorem certRel_of_edge_same {P : Prog} (ctx : SlotAllocCtx P) {idx k t :
         rw [h1, h0] at hall; dsimp only at hall
         cases hci : ins with
         | call f a r => exact absurd hci (hnc f a r)
+        | callTable t i a r ar rc => exact absurd hci (hnct t i a r ar rc)
         | _ =>
           simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hall
           exact hall
@@ -485,7 +494,9 @@ public theorem finish_same {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
       ((certAt ctx hidx).vConst.getD k #[]) dfPre pcA peA s.frame s'A.frame)
     (hstk : StackRel_S ctx s.retCount s.stk s'A.stk)
     (h0 : instrDef0? ins = none) (hnc : ∀ fn a r, ins ≠ .call fn a r)
+    (hnct : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc)
     (h0' : instrDef0? ins' = none) (hnc' : ∀ fn a r, ins' ≠ .call fn a r)
+    (hnct' : ∀ t i a r ar rc, ins' ≠ .callTable t i a r ar rc)
     (hms : t ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins)
     (hsucc : checkCertSuccEdge P.fns P.fns[idx].numSlots.toNat (ctx.fn' hidx).numSlots.toNat
       (ctx.liveIn hidx) (ctx.cmap hidx) (certAt ctx hidx) ins ((ctx.cmap hidx).getD k #[]) dfPre
@@ -499,12 +510,14 @@ public theorem finish_same {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
   have hnd : ∀ v, isDefSlot P.fns ins v = false := fun v => by
     have ⟨_, hnd⟩ := saDescrNoDef_props (fns := P.fns) (d := ins.sem)
       (by rwa [← instrDef0?_eq_descr])
-      (fun fn a r h => hnc fn a r (by cases ins <;> dsimp only [Instr.sem] at h <;> simp_all))
+      (fun fn a r h => by cases ins <;> first | exact absurd rfl (hnc _ _ _) | cases h)
+      (fun t i a r ar rc h => by
+        cases ins <;> first | exact absurd rfl (hnct _ _ _ _ _ _) | cases h)
     rw [sa_isDefSlot_eq_descr]; exact hnd v
-  have hvc_eq := nextOutVC_eq_of_noDef P.fns ((certAt ctx hidx).vConst.getD k #[]) h0 hnc
-  have hp_eq := nextOutPhys_eq_of_noDef P.fns pcA peA h0' hnc'
+  have hvc_eq := nextOutVC_eq_of_noDef P.fns ((certAt ctx hidx).vConst.getD k #[]) h0 hnc hnct
+  have hp_eq := nextOutPhys_eq_of_noDef P.fns pcA peA h0' hnc' hnct'
   refine certRel_of_edge_same ctx hidx ht ⟨hpc1, rfl, hs_rc⟩ ⟨hpc'1, rfl, hs'_rc⟩ rfl hstk
-    hfrA.f_len hfrA.f'_len h0 hnc (fun h => by cases h) hfrA ?_ ?_ ?_ ?_ hsucc
+    hfrA.f_len hfrA.f'_len h0 hnc hnct (fun h => by cases h) hfrA ?_ ?_ ?_ ?_ hsucc
   · intro v c hv hvc; rw [hvc_eq] at hvc; exact hfrA.vc_ok v hv c hvc
   · intro p c hp hpc; rw [hp_eq] at hpc; exact hfrA.pc_ok p hp c hpc
   · intro p q hp hpe; rw [hp_eq] at hpe
@@ -1162,7 +1175,9 @@ private theorem spec_br_eq_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.Sta
     (ha_live : ((ctx.liveIn hidx).getD k #[]).getD a.toNat false = true)
     (hb_live : ((ctx.liveIn hidx).getD k #[]).getD b.toNat false = true)
     (h0 : instrDef0? ins = none) (hnc : ∀ f x r, ins ≠ .call f x r)
+    (hnct : ∀ t i x r ar rc, ins ≠ .callTable t i x r ar rc)
     (h0' : instrDef0? ins' = none) (hnc' : ∀ f x r, ins' ≠ .call f x r)
+    (hnct' : ∀ t i x r ar rc, ins' ≠ .callTable t i x r ar rc)
     (hnt' : isTerm ins' = false)
     (hms_t : tgt.toNat - P.fns[idx].entry.toNat ∈
       instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins)
@@ -1228,11 +1243,11 @@ private theorem spec_br_eq_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.Sta
   · simp only [Bool.false_eq_true, ↓reduceIte] at hstepP hstepP'
     refine ⟨_, _, hstepP, hstepP', ?_⟩; rw [← hmem]
     exact finish_same ctx hidx hk hk1 hins (by omega) (by rw [hpm1]; omega) hs_rc hs'_rc hfrA hstk
-      h0 hnc h0' hnc' (hms_f hk1) (hsucc_all _ (hms_f hk1)).2
+      h0 hnc hnct h0' hnc' hnct' (hms_f hk1) (hsucc_all _ (hms_f hk1)).2
   · simp only [↓reduceIte] at hstepP hstepP'
     refine ⟨_, _, hstepP, hstepP', ?_⟩; rw [← hmem]
     exact finish_same ctx hidx hk hoff_lt hins (by omega) htgt_nat hs_rc hs'_rc hfrA hstk
-      h0 hnc h0' hnc' hms_t (hsucc_all _ hms_t).2
+      h0 hnc hnct h0' hnc' hnct' hms_t (hsucc_all _ hms_t).2
 
 private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat} (hk : k < (ctx.slice hidx).size)
@@ -1300,7 +1315,8 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
     simp only [Bool.and_eq_true] at huse
     exact spec_br_eq_ok ctx hidx hk hins hs_pc hs'_pc hs_rc hs'_rc hmem hc hc' hfrA hstk htgt_ok
       hfall hwf_ins.1.1 hwf_ins.1.2 huse.1 huse.2 rfl (fun _ _ _ h => by cases h)
-      rfl (fun _ _ _ h => by cases h) rfl
+      (fun _ _ _ _ _ _ h => by cases h) rfl (fun _ _ _ h => by cases h)
+      (fun _ _ _ _ _ _ h => by cases h) rfl
       (by rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_tgt rfl)
       (fun hk1 => by rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_fall rfl hk1)
       (fun t ht => hsucc_all t (by simp [ht])) hbr_c
@@ -1320,7 +1336,8 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
     simp only [Bool.and_eq_true] at huse
     exact spec_br_eq_ok ctx hidx hk hins hs_pc hs'_pc hs_rc hs'_rc hmem hc hc' hfrA hstk htgt_ok
       hfall hwf_ins.1.1 hwf_ins.1.2 huse.1 huse.2 rfl (fun _ _ _ h => by cases h)
-      rfl (fun _ _ _ h => by cases h) rfl
+      (fun _ _ _ _ _ _ h => by cases h) rfl (fun _ _ _ h => by cases h)
+      (fun _ _ _ _ _ _ h => by cases h) rfl
       (by rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_tgt rfl)
       (fun hk1 => by rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_fall rfl hk1)
       (fun t ht => hsucc_all t (by simp [ht])) hbr_c
@@ -1355,6 +1372,8 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
       exact saDescrSuccs_tgt (by rwa [← sa_instrTgt?_eq_descr])
     have hsucc_e := hsucc_all (tgt'.toNat - fn.entry.toNat) (by dsimp only [fn]; simp [htgt_in])
     have hnc_i : ∀ f a r, ins ≠ .call f a r := fun f a r h => hnc_sem f a r (by rw [h]; rfl)
+    have hnct_i : ∀ t i a r ar rc, ins ≠ .callTable t i a r ar rc := fun t i a r ar rc h => by
+      rw [h] at htgt_in; cases htgt_in
     have hstepP' : AVM.step ctx.P' s'A =
         .next { s'A with pc := fn'.entry.toNat +
           (ctx.b hidx).pcMap.getD (tgt'.toNat - fn.entry.toNat) 0 } := by
@@ -1368,7 +1387,8 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
       simp only [↓reduceIte]; exact (Nat.add_sub_of_le hle_e).symm
     rw [← hmem]
     exact finish_same ctx hidx hk hoff_lt hins hpc1 rfl hs_rc hs'_rc hfrA hstk
-      h0 hnc_i rfl (fun _ _ _ h => by cases h) hms hsucc_e.2
+      h0 hnc_i hnct_i rfl (fun _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h)
+      hms hsucc_e.2
 
 public theorem step_spec_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k j : Nat} (hk : k < (ctx.slice hidx).size)

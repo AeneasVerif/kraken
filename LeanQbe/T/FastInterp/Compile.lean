@@ -341,7 +341,8 @@ def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .load _ a k => argImmCost a + 1 + size (dctx.pushDepth 1) k
   | .store v a k => argImmCost v + argImmCost a + 1 + size dctx k
   | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
-  | .callTable _ _ _ _ _ => 1
+  | .callTable _ (as := as) bs idx _ k =>
+    as.length + argImmCost idx + 1 + size (dctx.pushDepth bs.length) k
   | .jnz (.imm true) t _ => size dctx t
   | .jnz (.imm false) _ e => size dctx e
   | .jnz (.var _) t e => 1 + size dctx e + size dctx t
@@ -391,7 +392,17 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List Instr
       | some idx => .call (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
       | none => .trap
     pre ++ [callIns] ++ emit (base + pre.length + 1) (ctx.pushDepth bs.length) k
-  | .callTable _ _ _ _ _ => [.trap]
+  | .callTable tbl (as := as) bs idx args k =>
+    let preArgs := emitArgsTo ctx.depth ctx.depth args
+    let (preIdx, idxSlot, _) := materializeArg ctx.depth (ctx.depth + as.length) idx
+    let callIns := match lookupCallTableIdx ctx.ctTable tbl as bs with
+      | some tblIdx =>
+        .callTable (UInt32.ofNat tblIdx) idxSlot
+          (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
+          (UInt16.ofNat as.length) (UInt16.ofNat bs.length)
+      | none => .trap
+    preArgs ++ preIdx ++ [callIns] ++
+      emit (base + preArgs.length + preIdx.length + 1) (ctx.pushDepth bs.length) k
   | .jnz (.imm true) t _ => emit base ctx t
   | .jnz (.imm false) _ e => emit base ctx e
   | .jnz (.var i) t e =>
@@ -455,6 +466,9 @@ def instrReqSlots (fnMeta : Array (Nat × Nat)) (retCount : Nat) : Instr → Nat
     match fnMeta[fnIdx.toNat]? with
     | none => 0
     | some (arity, rCnt) => max (argBase.toNat + arity) (retBase.toNat + rCnt)
+  | .callTable _ idxSlot argBase retBase arity retCount =>
+    max (idxSlot.toNat + 1)
+      (max (argBase.toNat + arity.toNat) (retBase.toNat + retCount.toNat))
   | .ret resBase => resBase.toNat + retCount
   | .ld4x d b i _ _ | .st4x d b i _ | .ld1x d b i _ _ | .st1x d b i _
   | .ld8x d b i _ _ | .st8x d b i _ =>
@@ -475,8 +489,9 @@ def computeNumSlots (fnMeta : Array (Nat × Nat)) (arity retCount : Nat)
 
 /-- Emit instructions and construct `FnInfo` for a single `TFlatFn` at code offset `entry`. -/
 def compileTFlatStep (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
-    (entry : Nat) (fn : TFlatFn) : Except CompileError (Array Instr × FnInfo × String) :=
-  let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
+    (entry : Nat) (fn : TFlatFn) (ctTable : List CallTableKey := []) :
+    Except CompileError (Array Instr × FnInfo × String) :=
+  let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable }
   let fnCode := emit entry ctx fn.body
   let numSlots := computeNumSlots fnMeta fn.as.length fn.rs.length fnCode
   if !(numSlots < 65536) then
@@ -494,18 +509,19 @@ def compileTFlatStep (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
     .ok (fnCode.toArray, info, fn.name)
 
 /-- Compile all `TFlatFn`s in `fns` sequentially without running `reifyFunc`. -/
-def compileTFlatFnsLoop (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
+def compileTFlatFnsLoop (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
+    (ctTable : List CallTableKey := []) (callTables : Array (Array UInt32) := #[]) :
     List TFlatFn → Array Instr → Array FnInfo → Array String → Except CompileError Prog
   | [], codeAcc, infoAcc, nameAcc =>
-    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32) then
+    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32 && callTables.size < 2 ^ 32) then
       .error .codeOverflow
     else
-      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc }
+      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc, callTables := callTables }
   | fn :: rest, codeAcc, infoAcc, nameAcc =>
-    match compileTFlatStep fnTable fnMeta codeAcc.size fn with
+    match compileTFlatStep fnTable fnMeta codeAcc.size fn ctTable with
     | .error e => .error e
     | .ok (codeArr, info, nm) =>
-      compileTFlatFnsLoop fnTable fnMeta rest
+      compileTFlatFnsLoop fnTable fnMeta ctTable callTables rest
         (codeAcc ++ codeArr) (infoAcc.push info) (nameAcc.push nm)
 
 /-- Compile pre-reified `TFlatFn` functions to flat FastInterp bytecode (`0` `reifyFunc` calls). -/
@@ -521,7 +537,9 @@ def compileFlat (externs : List Extern) (fns : List TFlatFn) : Except CompileErr
     | .ok () =>
       let fnTable := fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
       let fnMeta := (fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-      compileTFlatFnsLoop fnTable fnMeta fns #[] #[] #[]
+      let ctKeys := collectFnsCallTables fns
+      let callTables := resolveCallTables fnTable ctKeys
+      compileTFlatFnsLoop fnTable fnMeta ctKeys callTables fns #[] #[] #[]
 
 /-- Compile a `LeanQbe.T.Module` to flat FastInterp bytecode `Prog` (`1x reifyFunc` per fn). -/
 def compile (M : Module) : Except CompileError Prog :=
@@ -536,6 +554,8 @@ def compile (M : Module) : Except CompileError Prog :=
     | .ok flatFns =>
       let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
       let fnMeta := (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-      compileTFlatFnsLoop fnTable fnMeta flatFns #[] #[] #[]
+      let ctKeys := collectFnsCallTables flatFns
+      let callTables := resolveCallTables fnTable ctKeys
+      compileTFlatFnsLoop fnTable fnMeta ctKeys callTables flatFns #[] #[] #[]
 
 end LeanQbe.T.FastInterp

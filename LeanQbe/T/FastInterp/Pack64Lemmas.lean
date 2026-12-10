@@ -169,6 +169,16 @@ private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg
     · next pcNext heq =>
       rw [heq] at hspec
       have hsub : pcNext - 8 = pcByte := hspec.1 ▸ pack_pcNext_sub8 pcByte
+      obtain ⟨pcByte', hi', bank', inv', hlt, hcallSpec, hcallEq⟩ :=
+        CallBank.execCallTableKNext_spec hchk env henv w hw pcNext hi mem bank
+          (hsub.symm ▸ inv) (hsub.symm ▸ hspec.2) _
+      rw [hcallEq]
+      rw [hsub] at hcallSpec
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hcallSpec pc n s hpcB hn hsr
+      exact (ih m hmn s' pcByte' pc' hi' mem bank' hpcB' hm hsr' ⟨m, hm⟩ inv').trans hrun
+    · next pcNext heq =>
+      rw [heq] at hspec
+      have hsub : pcNext - 8 = pcByte := hspec.1 ▸ pack_pcNext_sub8 pcByte
       rcases CallBank.execRetKNext_spec hchk env henv w hw pcNext hi mem bank
           (hsub.symm ▸ inv) (hsub.symm ▸ hspec.2) _ with
         ⟨rs, mem', hretSpec, hretEq⟩ | ⟨pcByte', hi', mem', bank', inv', hlt, hretSpec, hretEq⟩
@@ -284,6 +294,16 @@ public theorem runPackedSafe_eq_runSafe (P : Prog) (pp : PackedProg)
   rw [runPackedSafe_refines_runSafeSlow P pp hchk pc lo hi mem stk retCount h,
     ← VM.runSafe_eq_slow P pc lo hi mem stk retCount h]
 
+/-- Unconditional observational soundness of `runPackedSafe` against `VM.runSafe` (`≤ std3`). -/
+public theorem Pack64VM.runPackedSafe_sound (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
+    (stk : List VM.SavedFrame) (retCount : UInt16)
+    (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
+    runPackedSafe P pp hchk pc lo hi mem stk retCount h =
+    VM.runSafe P pc lo hi mem stk retCount h := by
+  rw [runPackedSafe_refines_runSafeSlow P pp hchk pc lo hi mem stk retCount h,
+    ← VM.runSafe_eq_slow P pc lo hi mem stk retCount h]
+
 /-- Runtime `UInt64`-guard variant of `runPackedSafe_eq_runSafe` matching `Entry.lean`. -/
 public theorem runPackedSafe_eq_runSafe_u64 (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
@@ -326,6 +346,16 @@ private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
       have hsub : pcNext - 8 = pcByte := hspec.1 ▸ pack_pcNext_sub8 pcByte
       obtain ⟨pcByte', hi', bank', inv', hlt, hcallSpec, hcallEq⟩ :=
         CallBank.execCallKNext_spec hchk env henv w hw pcNext hi mem bank
+          (hsub.symm ▸ inv) (hsub.symm ▸ hspec.2) _
+      rw [hcallEq]
+      rw [hsub] at hcallSpec
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hcallSpec pc n s hpcB hn hsr
+      exact (ih m hmn s' pcByte' pc' hi' mem bank' hpcB' hm hsr' inv').trans hsz'
+    · next pcNext heq =>
+      rw [heq] at hspec
+      have hsub : pcNext - 8 = pcByte := hspec.1 ▸ pack_pcNext_sub8 pcByte
+      obtain ⟨pcByte', hi', bank', inv', hlt, hcallSpec, hcallEq⟩ :=
+        CallBank.execCallTableKNext_spec hchk env henv w hw pcNext hi mem bank
           (hsub.symm ▸ inv) (hsub.symm ▸ hspec.2) _
       rw [hcallEq]
       rw [hsub] at hcallSpec

@@ -98,7 +98,7 @@ private def collectStaticProgStats (P : Prog) : StaticProgStats := Id.run do
         jmps := st.jmps + 1
         jmpFt := if tgt.toNat == i + 1 then st.jmpFt + 1 else st.jmpFt
         jmpChain := if isJmpTarget code tgt then st.jmpChain + 1 else st.jmpChain }
-    | .call .. => st := { st with calls := st.calls + 1 }
+    | .call .. | .callTable .. => st := { st with calls := st.calls + 1 }
     | .ret _ => st := { st with rets := st.rets + 1 }
     | _ =>
       match condBranchTgt ins with
@@ -163,7 +163,7 @@ private structure ProfResult where
   biCounts : Array UInt64
   triCounts : Array UInt64
 
-private def profNOps : Nat := 93
+private def profNOps : Nat := 94
 
 private def profOpNames : Array String :=
   #[ "jmp", "jnz", "jeq", "jne", "jult", "juge", "jeqI", "jneI", "jtst", "jntst"
@@ -178,7 +178,7 @@ private def profOpNames : Array String :=
    , "clz", "ctz", "popcnt", "bswap"
    , "ld1", "ld2", "ld4", "ld8", "ldBool", "st1", "st2", "st4", "st8"
    , "ld4x", "st4x", "ld1x", "st1x", "ld8d", "st8d"
-   , "ld8x", "st8x", "ld4d", "st4d", "ld1d", "st1d" ]
+   , "ld8x", "st8x", "ld4d", "st4d", "ld1d", "st1d", "callTable" ]
 
 private def profOpId (ins : Instr) : Nat :=
   let m64 : UInt64 := 0xffffffffffffffff
@@ -210,10 +210,10 @@ private def profOpId (ins : Instr) : Nat :=
   | .ld4x .. => 81 | .st4x .. => 82 | .ld1x .. => 83 | .st1x .. => 84
   | .ld8d .. => 85 | .st8d .. => 86
   | .ld8x .. => 87 | .st8x .. => 88 | .ld4d .. => 89 | .st4d .. => 90
-  | .ld1d .. => 91 | .st1d .. => 92
+  | .ld1d .. => 91 | .st1d .. => 92 | .callTable .. => 93
 
 private def isCtrlBreak : Instr → Bool
-  | .jmp _ | .call .. | .ret _ | .trap => true
+  | .jmp _ | .call .. | .callTable .. | .ret _ | .trap => true
   | ins => (condBranchTgt ins).isSome
 
 private def runProfileLoop (P : Prog) (s : VM.State) (h : VM.SafeHalts P s)
@@ -242,6 +242,14 @@ private def runProfileLoop (P : Prog) (s : VM.State) (h : VM.SafeHalts P s)
     match ins with
     | .call fnIdx _ _ =>
       let ci := fnIdx.toNat
+      (calls + 1, rets, jmps, jmpFt, jmpChain, condBr,
+        incArrU64 callCounts ci, incEdges edges curFn ci, ci, curFn :: fnStk)
+    | .callTable tblIdx idxSlot _ _ _ _ =>
+      let ci :=
+        if hslot : idxSlot.toNat * 8 + 8 ≤ s.hi.size then
+          let idx := (Frame.get s.hi idxSlot hslot h.safeStep.hhi).toNat
+          ((P.callTables.getD tblIdx.toNat #[]).getD idx 0).toNat
+        else curFn
       (calls + 1, rets, jmps, jmpFt, jmpChain, condBr,
         incArrU64 callCounts ci, incEdges edges curFn ci, ci, curFn :: fnStk)
     | .ret _ =>

@@ -316,6 +316,7 @@ public theorem prefixPreSize_le_full (builds : Array FnBuild) : ∀ k ≤ builds
 private theorem emitAllFns_aux (fnNames : Array String) (builds : Array FnBuild)
     (tot : Nat) (htot : tot = prefixPreSize builds builds.size) (htot_lt : tot < 2 ^ 32)
     (i curEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo)
+    (callTables : Array (Array UInt32))
     (hi : i ≤ builds.size)
     (hcur : curEntry = prefixPreSize builds i)
     (hcode_sz : codeAcc.size = curEntry)
@@ -331,7 +332,7 @@ private theorem emitAllFns_aux (fnNames : Array String) (builds : Array FnBuild)
         codeAcc[prefixPreSize builds k + j]? =
           some (remapInstr b.pcMap b.fn.entry.toNat (prefixPreSize builds k)
             (b.pre[j]'hj))) :
-    let P' := emitAllFns fnNames builds i curEntry codeAcc fnsAcc
+    let P' := emitAllFns fnNames builds i curEntry codeAcc fnsAcc callTables
     P'.fnNames = fnNames ∧
     ∃ (hfns_eq : P'.fns.size = builds.size),
       P'.code.size = tot ∧
@@ -365,7 +366,7 @@ private theorem emitAllFns_aux (fnNames : Array String) (builds : Array FnBuild)
     have hcur_lt : curEntry < 2 ^ 32 := by omega
     have hlen_lt : b.pre.size < 2 ^ 32 := by dsimp [b]; omega
     refine emitAllFns_aux fnNames builds tot htot htot_lt (i + 1) (curEntry + b.pre.size)
-      (codeAcc ++ remapped) (fnsAcc.push fn') (by omega)
+      (codeAcc ++ remapped) (fnsAcc.push fn') callTables (by omega)
       (by rw [hcur, hsucc]) (by simp [remapped, hcode_sz]) (by simp [hfns_sz]) ?_
     intro k hk
     rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hlt | heq
@@ -411,8 +412,9 @@ private theorem emitAllFns_aux (fnNames : Array String) (builds : Array FnBuild)
   termination_by builds.size - i
 
 public theorem emitAllFns_inv {fnNames : Array String} {builds : Array FnBuild}
+    {callTables : Array (Array UInt32)}
     {tot : Nat} (htot : tot = builds.foldl (fun s b => s + b.pre.size) 0) (htot_lt : tot < 2 ^ 32) :
-    let P' := emitAllFns fnNames builds 0 0 #[] #[]
+    let P' := emitAllFns fnNames builds 0 0 #[] #[] callTables
     P'.fnNames = fnNames ∧
     ∃ (hfns_eq : P'.fns.size = builds.size),
       P'.code.size = tot ∧
@@ -428,8 +430,18 @@ public theorem emitAllFns_inv {fnNames : Array String} {builds : Array FnBuild}
             some (remapInstr b.pcMap b.fn.entry.toNat (prefixPreSize builds k)
               (b.pre[j]'hj))) :=
   emitAllFns_aux fnNames builds tot (by rw [htot, prefixPreSize_full]) htot_lt
-    0 0 #[] #[] (Nat.zero_le _) (prefixPreSize_zero builds).symm rfl rfl
+    0 0 #[] #[] callTables (Nat.zero_le _) (prefixPreSize_zero builds).symm rfl rfl
     (fun _ hk => absurd hk (Nat.not_lt_zero _))
+
+public theorem emitAllFns_callTables (fnNames : Array String) (builds : Array FnBuild)
+    (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo)
+    (callTables : Array (Array UInt32)) :
+    (emitAllFns fnNames builds i newEntry codeAcc fnsAcc callTables).callTables = callTables := by
+  unfold emitAllFns
+  split
+  · exact emitAllFns_callTables fnNames builds (i + 1) _ _ _ callTables
+  · rfl
+  termination_by builds.size - i
 
 public theorem verifyScan_spec {fns : Array FnInfo} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {pre : Array Instr} {pcMap : Array Nat} {bounds : Array Bool}
@@ -561,15 +573,15 @@ public theorem fuseCore_wf (P : Prog) (hwf : P.wf = true) : (fuseCore P).wf = tr
       rcases pair with ⟨builds, tot⟩
       dsimp only
       obtain ⟨hbsz, htot_lt, htot, hbk⟩ := buildAllFns_inv hb
-      have hinv := emitAllFns_inv (fnNames := P.fnNames) htot htot_lt
+      have hinv := emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) htot htot_lt
       dsimp only at hinv
       rcases hinv with ⟨hfnNames, hfns_sz', hcode_sz', hper⟩
       have hpwf := hwf
       simp only [Prog.wf, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
         Array.all_eq_true'] at hpwf ⊢
       rcases hpwf with ⟨⟨⟨⟨hsz_eq, _⟩, hfns_lt⟩, hnodup⟩, hfns_all⟩
-      have hsz_match : (emitAllFns P.fnNames builds 0 0 #[] #[]).fns.size =
-          (emitAllFns P.fnNames builds 0 0 #[] #[]).fnNames.size := by
+      have hsz_match : (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns.size =
+          (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fnNames.size := by
         rw [hfnNames, hfns_sz', hbsz, hsz_eq]
       refine ⟨⟨⟨⟨hsz_match, by omega⟩, by omega⟩, by simpa [hfnNames] using hnodup⟩, ?_⟩
       intro fn' hmem
@@ -590,15 +602,16 @@ public theorem fuseCore_wf (P : Prog) (hwf : P.wf = true) : (fuseCore P).wf = tr
         rw [← prefixPreSize_succ hk_b]
         exact prefixPreSize_le_full builds (k + 1) hk_b
       have hfns_sig : ∀ (i : Nat) (h1 : i < P.fns.size)
-          (h2 : i < (emitAllFns P.fnNames builds 0 0 #[] #[]).fns.size),
-          (emitAllFns P.fnNames builds 0 0 #[] #[]).fns[i].arity = P.fns[i].arity ∧
-          (emitAllFns P.fnNames builds 0 0 #[] #[]).fns[i].retCount = P.fns[i].retCount := by
+          (h2 : i < (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns.size),
+          (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns[i].arity = P.fns[i].arity ∧
+          (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns[i].retCount =
+            P.fns[i].retCount := by
         intro i hi1 hi2
         have hib : i < builds.size := by omega
         obtain ⟨_, _, hai, hrci, _, _⟩ := hper i hib
         have hbfni := (hbk i hi1).1
         exact ⟨by rw [hai, hbfni], by rw [hrci, hbfni]⟩
-      have hcode_eq_pref : (emitAllFns P.fnNames builds 0 0 #[] #[]).code.size =
+      have hcode_eq_pref : (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).code.size =
           prefixPreSize builds builds.size := by
         rw [hcode_sz', htot, ← prefixPreSize_full]
       refine ⟨⟨⟨by omega, by rw [he, hcl, hcode_eq_pref]; exact hle_tot⟩,
@@ -619,7 +632,7 @@ public theorem fuseCore_closed (P : Prog) (hc : P.closed = true) :
       rcases pair with ⟨builds, tot⟩
       dsimp only
       obtain ⟨hbsz, htot_lt, htot, hbk⟩ := buildAllFns_inv hb
-      have hinv := emitAllFns_inv (fnNames := P.fnNames) htot htot_lt
+      have hinv := emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) htot htot_lt
       dsimp only at hinv
       rcases hinv with ⟨_, hfns_sz', _, hper⟩
       simp only [Prog.closed, Array.all_eq_true', FnInfo.closed]
@@ -630,8 +643,8 @@ public theorem fuseCore_closed (P : Prog) (hc : P.closed = true) :
       obtain ⟨he, hcl, _, _, _, hcode⟩ := hper k hk_b
       obtain ⟨_, hbok⟩ := hbk k hk_p
       obtain ⟨_, hpre_pos, _, _, _, _, hlast_term, _, _⟩ := verifyScan_spec hbok.scan_ok
-      have hidx : (emitAllFns P.fnNames builds 0 0 #[] #[]).fns[k].entry.toNat +
-          (emitAllFns P.fnNames builds 0 0 #[] #[]).fns[k].codeLen.toNat - 1 =
+      have hidx : (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns[k].entry.toNat +
+          (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).fns[k].codeLen.toNat - 1 =
           prefixPreSize builds k + (builds[k].pre.size - 1) := by
         rw [he, hcl]; omega
       rw [hidx, hcode (builds[k].pre.size - 1) (by omega)]
