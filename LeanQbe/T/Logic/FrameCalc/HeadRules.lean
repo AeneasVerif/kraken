@@ -319,6 +319,115 @@ theorem head_wp_umulw {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
     W (.let_ (Op.mk (.umulw n) (a, b, ())) k) := by
   subst ha hb; simpa only [wp_let_umulw_eq] using h
 
+/-! ### Scalar `f64` and `bitcast` head lemmas -/
+
+@[expose] def floatResultRel (f : Fmt) (res : Float.Model.UnpackedFloat)
+    (r : BitVec f.width) : Prop :=
+  if res.isNaN then isFloatNaN f r = true else r = packFloat f res
+
+private theorem floatResultWp_of_rel (f : Fmt) (res : Float.Model.UnpackedFloat)
+    (P : BitVec f.width → Prop) (h : ∀ r, floatResultRel f res r → P r) :
+    floatResultWp f res P := by
+  unfold floatResultWp
+  split
+  · rename_i hn
+    intro r hr; exact h r (by simp [floatResultRel, hn, hr])
+  · rename_i hn
+    exact h _ (by simp [floatResultRel, hn])
+
+theorem head_wp_bitcast_f64_i64 {a : Arg Val f64} {va : BitVec 64} {k : K1 rs i64}
+    (ha : a.val = va) (h : W (k (va, ()))) :
+    W (.let_ (Op.mk (.bitcast f64 i64 rfl) (a, ())) k) := by
+  subst ha; simpa only [wp_let_bitcast_eq, bitcastVal, toBits, ofBits, BitVec.cast_eq] using h
+
+theorem head_wp_bitcast_i64_f64 {a : Arg Val i64} {va : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va) (h : W (k (va, ()))) :
+    W (.let_ (Op.mk (.bitcast i64 f64 rfl) (a, ())) k) := by
+  subst ha; simpa only [wp_let_bitcast_eq, bitcastVal, toBits, ofBits, BitVec.cast_eq] using h
+
+theorem head_wp_fneg_d {a : Arg Val f64} {va : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va) (h : W (k (va ^^^ 0x8000000000000000#64, ()))) :
+    W (.let_ (Op.mk (.fneg f64) (a, ())) k) := by
+  subst ha
+  exact wp_fneg .d a k fun r hr => by
+    rw [hr, show (1#Fmt.d.width <<< (Fmt.d.width - 1) : BitVec 64) =
+      0x8000000000000000#64 by rfl]
+    exact h
+
+theorem head_wp_fabs_d {a : Arg Val f64} {va : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va) (h : W (k (va &&& 0x7FFFFFFFFFFFFFFF#64, ()))) :
+    W (.let_ (Op.mk (.fabs f64) (a, ())) k) := by
+  subst ha
+  exact wp_fabs .d a k fun r hr => by
+    rw [hr, show (~~~(1#Fmt.d.width <<< (Fmt.d.width - 1)) : BitVec 64) =
+      0x7FFFFFFFFFFFFFFF#64 by rfl]
+    exact h
+
+theorem head_wp_fcmp_d {o : FCmpOp} {a b : Arg Val f64} {va vb : BitVec 64} {k : K1 rs .bool}
+    (ha : a.val = va) (hb : b.val = vb) (h : W (k (fcmpLeaf o .d va vb, ()))) :
+    W (.let_ (Op.mk (.fcmp o f64 .bool rfl) (a, b, ())) k) := by
+  subst ha hb; exact wp_fcmp o .d a b k fun c hc => by simpa [hc] using h
+
+theorem head_wp_uitofp_d {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs f64}
+    (ha : a.val = va)
+    (h : W (k (packFloat .d (Float.Model.UnpackedFloat.ofInt .binary64 va.toNat), ()))) :
+    W (.let_ (Op.mk (.uitofp n .d) (a, ())) k) := by
+  subst ha; exact wp_uitofp n .d a k fun r hr => by simpa [hr] using h
+
+theorem head_wp_sitofp_d {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs f64}
+    (ha : a.val = va)
+    (h : W (k (packFloat .d (Float.Model.UnpackedFloat.ofInt .binary64 va.toInt), ()))) :
+    W (.let_ (Op.mk (.sitofp n .d) (a, ())) k) := by
+  subst ha; exact wp_sitofp n .d a k fun r hr => by simpa [hr] using h
+
+theorem head_wp_fadd_d {a b : Arg Val f64} {va vb : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : BitVec 64,
+      floatResultRel .d (Float.Model.UnpackedFloat.add .binary64
+        (unpackFloat .d va) (unpackFloat .d vb)) r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fadd f64) (a, b, ())) k) := by
+  subst ha hb; exact wp_fadd .d a b k (floatResultWp_of_rel .d _ _ h)
+
+theorem head_wp_fsub_d {a b : Arg Val f64} {va vb : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : BitVec 64,
+      floatResultRel .d (Float.Model.UnpackedFloat.sub .binary64
+        (unpackFloat .d va) (unpackFloat .d vb)) r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fsub f64) (a, b, ())) k) := by
+  subst ha hb; exact wp_fsub .d a b k (floatResultWp_of_rel .d _ _ h)
+
+theorem head_wp_fmul_d {a b : Arg Val f64} {va vb : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : BitVec 64,
+      floatResultRel .d (Float.Model.UnpackedFloat.mul .binary64
+        (unpackFloat .d va) (unpackFloat .d vb)) r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fmul f64) (a, b, ())) k) := by
+  subst ha hb; exact wp_fmul .d a b k (floatResultWp_of_rel .d _ _ h)
+
+theorem head_wp_fdiv_d {a b : Arg Val f64} {va vb : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : BitVec 64,
+      floatResultRel .d (Float.Model.UnpackedFloat.div .binary64
+        (unpackFloat .d va) (unpackFloat .d vb)) r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.fdiv f64) (a, b, ())) k) := by
+  subst ha hb; exact wp_fdiv .d a b k (floatResultWp_of_rel .d _ _ h)
+
+theorem head_wp_fsqrt_d {a : Arg Val f64} {va : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va)
+    (h : ∀ r : BitVec 64,
+      floatResultRel .d (Float.Model.UnpackedFloat.sqrt .binary64 (unpackFloat .d va)) r →
+      W (k (r, ()))) :
+    W (.let_ (Op.mk (.fsqrt f64) (a, ())) k) := by
+  subst ha; exact wp_fsqrt .d a k (floatResultWp_of_rel .d _ _ h)
+
+theorem head_wp_ffma_d {a b c : Arg Val f64} {va vb vc : BitVec 64} {k : K1 rs f64}
+    (ha : a.val = va) (hb : b.val = vb) (hc : c.val = vc)
+    (h : ∀ r : BitVec 64,
+      floatResultRel .d (Float.Model.UnpackedFloat.fma .binary64
+        (unpackFloat .d va) (unpackFloat .d vb) (unpackFloat .d vc)) r → W (k (r, ()))) :
+    W (.let_ (Op.mk (.ffma f64) (a, b, c, ())) k) := by
+  subst ha hb hc; exact wp_ffma .d a b c k (floatResultWp_of_rel .d _ _ h)
+
 /-! ### Memory, control, and terminal head lemmas -/
 
 theorem head_wp_load {t : Ty} {a : Arg Val i64} {addr : BitVec 64} {k : Val t → Expr Val Cont rs}

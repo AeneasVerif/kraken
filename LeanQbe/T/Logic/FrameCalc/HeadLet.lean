@@ -125,6 +125,21 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
   let isMk := form == .mk
   let boolTy := Lean.mkConst ``Bool
   let tyBool := Lean.mkConst ``LeanQbe.T.Ty.bool
+  let bv64Ty := mkBvTy (mkOfNatLit 64)
+  let tyF64 := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Ty.float) (Lean.mkConst ``LeanQbe.T.Fmt.d)
+  let isTyF64 (e : Lean.Expr) : Bool :=
+    let e := e.consumeMData.headBeta
+    e.isConstOf ``LeanQbe.T.f64 ||
+      (e.isAppOfArity ``LeanQbe.T.Ty.float 1 &&
+        (e.getArg! 0).consumeMData.isConstOf ``LeanQbe.T.Fmt.d)
+  let isTyI64 (e : Lean.Expr) : Bool :=
+    match tyBitsWidthExpr? e with | some (_, some 64) => true | _ => false
+  let doBinF64Rel (lemMk lemOp2 : Name) (a b : Lean.Expr) : TacticM (Option (List MVarId)) := do
+    let va := reduceArgVal tyF64 a; let vb := reduceArgVal tyF64 b
+    let hk ← assignHead1 g (if isMk then lemMk else lemOp2)
+      #[Γ, rs, Q, X, m, a, b, va, vb, k, mkRefl0 bv64Ty va, mkRefl0 bv64Ty vb]
+    let (_, hk') ← hk.introNP 2
+    return some [hk']
   let codeNm := code.getAppFn.constName?
   let doUnaryBits (lemMk lemOp1 : Name) (nExpr a : Lean.Expr) : TacticM (Option (List MVarId)) := do
     let va := reduceArgVal (Lean.mkApp (Lean.mkConst ``LeanQbe.T.Ty.bits) nExpr) a
@@ -238,6 +253,53 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
       if isMk then
         let hk ← assignHead1 g ``head_wp_prefetch #[Γ, rs, Q, X, m, code.getArg! 0, a, k]
         return some [hk]
+    | some ``LeanQbe.T.OpCode.bitcast, 3 =>
+      let tSrc := code.getArg! 0; let tDst := code.getArg! 1
+      if isTyF64 tSrc && isTyI64 tDst then
+        let va := reduceArgVal tyF64 a
+        let lem := if isMk then ``head_wp_bitcast_f64_i64 else ``head_wp_op1_bitcast_f64_i64
+        let hk ← assignHead1 g lem #[Γ, rs, Q, X, m, a, va, k, mkRefl0 bv64Ty va]
+        return some [hk]
+      else if isTyI64 tSrc && isTyF64 tDst then
+        let va := reduceArgVal tSrc a
+        let lem := if isMk then ``head_wp_bitcast_i64_f64 else ``head_wp_op1_bitcast_i64_f64
+        let hk ← assignHead1 g lem #[Γ, rs, Q, X, m, a, va, k, mkRefl0 bv64Ty va]
+        return some [hk]
+    | some ``LeanQbe.T.OpCode.fneg, 1 =>
+      if isTyF64 (code.getArg! 0) then
+        let va := reduceArgVal tyF64 a
+        let hk ← assignHead1 g (if isMk then ``head_wp_fneg_d else ``head_wp_op1_fneg_d)
+          #[Γ, rs, Q, X, m, a, va, k, mkRefl0 bv64Ty va]
+        return some [hk]
+    | some ``LeanQbe.T.OpCode.fabs, 1 =>
+      if isTyF64 (code.getArg! 0) then
+        let va := reduceArgVal tyF64 a
+        let hk ← assignHead1 g (if isMk then ``head_wp_fabs_d else ``head_wp_op1_fabs_d)
+          #[Γ, rs, Q, X, m, a, va, k, mkRefl0 bv64Ty va]
+        return some [hk]
+    | some ``LeanQbe.T.OpCode.fsqrt, 1 =>
+      if isTyF64 (code.getArg! 0) then
+        let va := reduceArgVal tyF64 a
+        let hk ← assignHead1 g (if isMk then ``head_wp_fsqrt_d else ``head_wp_op1_fsqrt_d)
+          #[Γ, rs, Q, X, m, a, va, k, mkRefl0 bv64Ty va]
+        let (_, hk') ← hk.introNP 2
+        return some [hk']
+    | some ``LeanQbe.T.OpCode.uitofp, 2 =>
+      let nE := code.getArg! 0
+      if (code.getArg! 1).consumeMData.isConstOf ``LeanQbe.T.Fmt.d then
+        let tBits := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Ty.bits) nE
+        let va := reduceArgVal tBits a
+        let hk ← assignHead1 g (if isMk then ``head_wp_uitofp_d else ``head_wp_op1_uitofp_d)
+          #[Γ, rs, Q, X, m, nE, a, va, k, mkRefl0 (mkBvTy nE) va]
+        return some [hk]
+    | some ``LeanQbe.T.OpCode.sitofp, 2 =>
+      let nE := code.getArg! 0
+      if (code.getArg! 1).consumeMData.isConstOf ``LeanQbe.T.Fmt.d then
+        let tBits := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Ty.bits) nE
+        let va := reduceArgVal tBits a
+        let hk ← assignHead1 g (if isMk then ``head_wp_sitofp_d else ``head_wp_op1_sitofp_d)
+          #[Γ, rs, Q, X, m, nE, a, va, k, mkRefl0 (mkBvTy nE) va]
+        return some [hk]
     | _, _ => pure ()
   -- Binary ops
   if (form == .op2 || isMk) && opArgs.size == 2 then
@@ -259,6 +321,15 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
               mkRefl0 bvTy va, mkRefl0 bvTy vb]
           return some [hk]
         else return ← doBinBits lemMk lemOp2 nE a b
+    if codeNm == some ``LeanQbe.T.OpCode.fcmp && code.getAppNumArgs == 4 then
+      let fcmpOp := code.getArg! 0
+      let argTy := (code.getArg! 1).consumeMData.headBeta
+      let maskTy := (code.getArg! 2).consumeMData.headBeta
+      if isTyF64 argTy && maskTy.isConstOf ``LeanQbe.T.Ty.bool then
+        let va := reduceArgVal tyF64 a; let vb := reduceArgVal tyF64 b
+        let hk ← assignHead1 g (if isMk then ``head_wp_fcmp_d else ``head_wp_op2_fcmp_d)
+          #[Γ, rs, Q, X, m, fcmpOp, a, b, va, vb, k, mkRefl0 bv64Ty va, mkRefl0 bv64Ty vb]
+        return some [hk]
     if code.getAppNumArgs == 1 then
       let arg0 := (code.getArg! 0).consumeMData.headBeta
       match codeNm with
@@ -318,6 +389,14 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
         return ← doBinBits ``head_wp_srem0 ``head_wp_op2_srem0 arg0 a b
       | some ``LeanQbe.T.OpCode.umulw =>
         return ← doBinBits ``head_wp_umulw ``head_wp_op2_umulw arg0 a b
+      | some ``LeanQbe.T.OpCode.fadd =>
+        if isTyF64 arg0 then return ← doBinF64Rel ``head_wp_fadd_d ``head_wp_op2_fadd_d a b
+      | some ``LeanQbe.T.OpCode.fsub =>
+        if isTyF64 arg0 then return ← doBinF64Rel ``head_wp_fsub_d ``head_wp_op2_fsub_d a b
+      | some ``LeanQbe.T.OpCode.fmul =>
+        if isTyF64 arg0 then return ← doBinF64Rel ``head_wp_fmul_d ``head_wp_op2_fmul_d a b
+      | some ``LeanQbe.T.OpCode.fdiv =>
+        if isTyF64 arg0 then return ← doBinF64Rel ``head_wp_fdiv_d ``head_wp_op2_fdiv_d a b
       | _ => pure ()
   -- Ternary ops
   if (form == .op3 || isMk) && opArgs.size == 3 && code.getAppNumArgs == 1 then
@@ -341,6 +420,15 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
         #[Γ, rs, Q, X, m, arg0, a, b, c, va, vb, vc, k,
           mkRefl0 bvTy va, mkRefl0 bvTy vb, mkRefl0 boolTy vc]
       return some [hk]
+    | some ``LeanQbe.T.OpCode.ffma =>
+      if isTyF64 arg0 then
+        let va := reduceArgVal tyF64 a; let vb := reduceArgVal tyF64 b
+        let vc := reduceArgVal tyF64 c
+        let hk ← assignHead1 g (if isMk then ``head_wp_ffma_d else ``head_wp_op3_ffma_d)
+          #[Γ, rs, Q, X, m, a, b, c, va, vb, vc, k,
+            mkRefl0 bv64Ty va, mkRefl0 bv64Ty vb, mkRefl0 bv64Ty vc]
+        let (_, hk') ← hk.introNP 2
+        return some [hk']
     | _ => pure ()
   return none
 
