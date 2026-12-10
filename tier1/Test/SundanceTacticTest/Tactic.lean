@@ -11,10 +11,10 @@ public meta import Lean
 /-!
 # End-to-end tests for `by sundance` (`SundanceTacticTest/Tactic.lean`)
 
-Positive goals per theory (Prop, LIA, UF), one per checker realization (`sundance.checker`),
-and negative ones (satisfiable, outside the solver's theories). `#assert_sundance_axioms` checks
-that a theorem depends only on `propext`, `Classical.choice`, `Quot.sound` and one checker
-observation axiom minted by `runExec`.
+Positive goals per theory (Prop, LIA, UF, mixed `QF_UFLIA`), one per checker realization
+(`sundance.checker`), and negative ones (satisfiable, outside the solver's theories).
+`#assert_sundance_axioms` checks that a theorem depends only on `propext`, `Classical.choice`,
+`Quot.sound` and one checker observation axiom minted by `runExec`.
 -/
 
 set_option autoImplicit false
@@ -65,6 +65,37 @@ theorem uf_or (α : Type) (a b c : α) (f : α → α) (h : a = b ∨ a = c) (hb
     f a = f c := by
   sundance
 
+/-! ## Mixed `QF_UFLIA` -/
+
+theorem uflia_usort_eq (α : Type) (a b : α) (x : Int) (h₁ : a = b) (h₂ : x ≤ 0) : a = b := by
+  sundance
+#assert_sundance_axioms uflia_usort_eq
+
+theorem uflia_int_fun (x y : Int) (f : Int → Int) (h₁ : x ≤ y) (h₂ : y ≤ x) :
+    f (x + 1) = f (y + 1) := by
+  sundance
+#assert_sundance_axioms uflia_int_fun
+
+theorem uflia_usort_to_int (α : Type) (a b : α) (f : α → Int) (h₁ : a = b)
+    (h₂ : f a + 1 ≤ f b) : False := by
+  sundance
+#assert_sundance_axioms uflia_usort_to_int
+
+theorem uflia_finite_sort (a b : Bool) (x : Int) (f : Bool → Int) (h₁ : a = b) (h₂ : x ≤ 0) :
+    f a = f b := by
+  sundance
+#assert_sundance_axioms uflia_finite_sort
+
+theorem uflia_pred (x y : Int) (P : Int → Prop) (h₁ : x = y) (h₂ : P (x + 1)) :
+    P (y + 1) := by
+  sundance
+#assert_sundance_axioms uflia_pred
+
+theorem uflia_usort_pred (α : Type) (a b : α) (f : α → Int) (P : α → Prop)
+    (h₁ : a = b) (h₂ : P a) (h₃ : f b ≤ 0) : P b ∧ f a ≤ 0 := by
+  sundance
+#assert_sundance_axioms uflia_usort_pred
+
 /-! ## Checker realization (`sundance.checker`) -/
 
 set_option sundance.checker "interp" in
@@ -94,9 +125,10 @@ error: sundance: the hypotheses and the negated goal are satisfiable (in the fra
 #guard_msgs in
 example (x y : Int) (h : x ≤ y) : x < y := by sundance
 
--- Mixed uninterpreted-sort UF + LIA: the solver gives up on non-Int sorts in LIA.
+-- Ternary UF congruence in LIA (`n_args > 2` in `LiraSmt2` `CPCP` emission) returns `UNKNOWN`.
 /--
 error: sundance: the solver gave up: solver returned UNKNOWN (flags: none)
 -/
 #guard_msgs in
-example (α : Type) (a b : α) (x : Int) (h₁ : a = b) (h₂ : x ≤ 0) : a = b := by sundance
+example (x y z w : Int) (f : Int → Int → Int → Int) (h : x = w) : f x y z = f w y z := by
+  sundance
