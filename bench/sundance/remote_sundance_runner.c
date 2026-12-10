@@ -2032,9 +2032,10 @@ static void execute_bench_task(
       if (pr_m.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr_m.peak_rss_kb;
       ParsedTelem pt_m;
       parse_telem_output(pr_m.stdout_buf, &pt_m);
-      int mok = (!pr_m.timed_out && !pr_m.oom_killed && pt_m.has_model_ok)
-                    ? pt_m.model_ok
-                    : (!pr_m.timed_out && !pr_m.oom_killed && pr_m.exit_code == 0 ? 1 : 0);
+      int mok = (!pr_m.timed_out && !pr_m.oom_killed && pr_m.exit_code == 0 &&
+                 pt_m.has_model_ok && pt_m.model_ok == 1)
+                    ? 1
+                    : 0;
       row->has_model_ok = 1;
       row->model_ok = mok;
       if (mok == 1) {
@@ -2046,6 +2047,12 @@ static void execute_bench_task(
         snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "model_failclosed");
         row->exit_code = 0;
       }
+    } else if (check_cert) {
+      row->has_model_ok = 1;
+      row->model_ok = 0;
+      snprintf(row->verdict, sizeof(row->verdict), "%s", "unknown");
+      snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "model_failclosed");
+      row->exit_code = 0;
     } else {
       snprintf(row->verdict, sizeof(row->verdict), "%s", "sat");
       snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "sat_unchecked");

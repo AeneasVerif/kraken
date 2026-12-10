@@ -247,29 +247,39 @@ static inline void ws_bump_act(SmtLiraWs *ws, u32 bv) {
 }
 
 static bool ws_ensure_sat_cap(SmtLiraWs *ws) {
+  if (ws->err != 0u) { return false; }
   u32 need = ws->n_bvars + 64u;
   if (need <= ws->cap_sat) { return true; }
   u32 oc = ws->cap_sat; u32 nc = (oc < 256u) ? 256u : oc;
   while (nc < need) { nc = nc * 2u; }
   u64 o_c = static_cast<u64>(oc); u64 n_c = static_cast<u64>(nc);
   u64 p0 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->assign), o_c, n_c);
+  if (p0 == 0ULL) { ws->err = 1u; return false; }
+  ws->assign = reinterpret_cast<i8 *>(p0);
   u64 p1 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->var_lvl), o_c * 4ULL, n_c * 4ULL);
+  if (p1 == 0ULL) { ws->err = 1u; return false; }
+  ws->var_lvl = reinterpret_cast<u32 *>(p1);
   u64 p2 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->reason), o_c * 4ULL, n_c * 4ULL);
+  if (p2 == 0ULL) { ws->err = 1u; return false; }
+  ws->reason = reinterpret_cast<u32 *>(p2);
   u64 p3 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->ana_seen), o_c, n_c);
+  if (p3 == 0ULL) { ws->err = 1u; return false; }
+  ws->ana_seen = reinterpret_cast<u8 *>(p3);
   u64 p4 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->trail), o_c * 4ULL, n_c * 4ULL);
+  if (p4 == 0ULL) { ws->err = 1u; return false; }
+  ws->trail = reinterpret_cast<i32 *>(p4);
   u64 p5 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->lvl_head),
                             (oc == 0u ? 0ULL : (o_c + 2ULL) * 4ULL), (n_c + 2ULL) * 4ULL);
+  if (p5 == 0ULL) { ws->err = 1u; return false; }
+  ws->lvl_head = reinterpret_cast<u32 *>(p5);
   u64 p6 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->saved_phase), o_c, n_c);
+  if (p6 == 0ULL) { ws->err = 1u; return false; }
+  ws->saved_phase = reinterpret_cast<i8 *>(p6);
   u64 p7 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->activity), o_c * 4ULL, n_c * 4ULL);
+  if (p7 == 0ULL) { ws->err = 1u; return false; }
+  ws->activity = reinterpret_cast<u32 *>(p7);
   u64 p8 = sd_pages_realloc(ws->heap, reinterpret_cast<u64>(ws->w_head), o_c * 8ULL, n_c * 8ULL);
-  if (p0 == 0ULL || p1 == 0ULL || p2 == 0ULL || p3 == 0ULL || p4 == 0ULL ||
-      p5 == 0ULL || p6 == 0ULL || p7 == 0ULL || p8 == 0ULL) {
-    ws->err = 1u; return false;
-  }
-  ws->assign = reinterpret_cast<i8 *>(p0);      ws->var_lvl = reinterpret_cast<u32 *>(p1);
-  ws->reason = reinterpret_cast<u32 *>(p2);     ws->ana_seen = reinterpret_cast<u8 *>(p3);
-  ws->trail = reinterpret_cast<i32 *>(p4);      ws->lvl_head = reinterpret_cast<u32 *>(p5);
-  ws->saved_phase = reinterpret_cast<i8 *>(p6); ws->activity = reinterpret_cast<u32 *>(p7);
+  if (p8 == 0ULL) { ws->err = 1u; return false; }
   ws->w_head = reinterpret_cast<u32 *>(p8);
   for (u32 i = oc; i < nc; i = i + 1u) {
     ws->assign[i] = static_cast<i8>(0); ws->saved_phase[i] = static_cast<i8>(1);
@@ -319,7 +329,7 @@ static u32 ws_attach_new_watches(SmtLiraWs *ws) {
   u32 need_w = 2u * ws->n_clauses + 4u;
   if (need_w > ws->cap_w_next) {
     u64 np = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->w_next), &ws->cap_w_next, need_w, 4ULL);
-    if (np == 0ULL) { return 2u; }
+    if (np == 0ULL) { return 3u; }
     ws->w_next = reinterpret_cast<u32 *>(np);
   }
   while (ws->n_watched_cl < ws->n_clauses) {
@@ -342,7 +352,7 @@ static u32 ws_attach_new_watches(SmtLiraWs *ws) {
       if (ws->n_unit_cls >= ws->cap_unit_cls) {
         u64 np = ws_grow_bytes(ws, reinterpret_cast<u64>(ws->unit_cls),
                                &ws->cap_unit_cls, ws->n_unit_cls + 1u, 4ULL);
-        if (np == 0ULL) { return 2u; }
+        if (np == 0ULL) { return 3u; }
         ws->unit_cls = reinterpret_cast<u32 *>(np);
       }
       ws->unit_cls[ws->n_unit_cls] = ci; ws->n_unit_cls = ws->n_unit_cls + 1u;
@@ -530,6 +540,7 @@ u64 ws_solve(SmtLiraWs *ws, u8 *out_buf, u64 out_cap) {
   for (u32 loops = 0u; loops < ws->cfg.max_loops; loops = loops + 1u) {
     if (ws->err != 0u || !ws_ensure_sat_cap(ws)) { return LIRA_UNKNOWN; }
     u32 pr = ws_propagate(ws);
+    if (pr == 3u || ws->err != 0u) { return LIRA_UNKNOWN; }
     if (pr == 1u || pr == 2u) {
       u32 res = 2u;
       if (pr == 1u) {
@@ -537,6 +548,7 @@ u64 ws_solve(SmtLiraWs *ws, u8 *out_buf, u64 out_cap) {
         res = ws_extract_and_learn_theory(ws);
       } else {
         u32 ci = ws->prop_conf_cl;
+        if (ci >= ws->n_clauses) { return LIRA_UNKNOWN; }
         res = ws_analyze_and_learn(ws, ws->cl_lits + ws->clauses[ci].off, ws->clauses[ci].len);
       }
       if (res == 1u) {

@@ -934,6 +934,49 @@ run_meta do
         throwError "dt_sat_dtmd: x rep {repX} missing cons(a, nil) in {repr cls}"
     | none => throwError "dt_sat_dtmd: failed to decode DTMD"
 
+    -- 4f2. QF_DT finite-enum pigeonhole (Bouvier `vlsat3` regression: never false SAT)
+    let dtEnumPigeonSmt2 :=
+      "(set-logic QF_DT)\n(declare-datatype Bit ((b0) (b1)))\n" ++
+      "(declare-const x Bit) (declare-const y Bit) (declare-const z Bit)\n" ++
+      "(assert (distinct x y)) (assert (distinct y z)) (assert (distinct x z))\n(check-sat)\n"
+    let (depRc, _, _) ← runCdclTCase "dt_enum_pigeon_no_false_sat" dtEnumPigeonSmt2
+    unless depRc != 10 do
+      throwError "dt_enum_pigeon_no_false_sat: false SAT (rc=10) on unsat finite enum DT!"
+
+    -- 4f3. QF_DT finite-enum SAT without explicit testers -> valid `DTMD` with concrete ctors
+    let dtEnumSatSmt2 :=
+      "(set-logic QF_DT)\n(declare-datatype Bit ((b0) (b1)))\n" ++
+      "(declare-const x Bit) (declare-const y Bit)\n(assert (distinct x y))\n(check-sat)\n"
+    let (desRc, desBA, _) ← runCdclTCase "dt_enum_sat_dtmd" dtEnumSatSmt2
+    unless desRc == 10 do throwError "dt_enum_sat_dtmd: got rc={desRc}"
+    let desB ← match parseScpr desBA with
+      | some x => pure x
+      | none => throwError "dt_enum_sat_dtmd: invalid SCPR"
+    match decodeDtmd desB.payBA with
+    | some (cls, consts) =>
+      unless consts.size == 2 do
+        throwError "dt_enum_sat_dtmd: expected 2 consts, got {consts.size}"
+      let repX := consts[0]!.2.2; let repY := consts[1]!.2.2
+      unless repX != repY do throwError "dt_enum_sat_dtmd: rep(x) == rep(y)"
+      let cx := cls.find? (fun (e, _, _) => e == repX)
+      let cy := cls.find? (fun (e, _, _) => e == repY)
+      match cx, cy with
+      | some (_, sx, _), some (_, sy, _) =>
+        unless sx != 0xFFFFFFFF && sy != 0xFFFFFFFF && sx != sy do
+          throwError "dt_enum_sat_dtmd: invalid ctor assignment ({sx}, {sy})"
+      | _, _ => throwError "dt_enum_sat_dtmd: missing e-class for x or y"
+    | none => throwError "dt_enum_sat_dtmd: failed to decode DTMD"
+
+    -- 4f4. QF_DT recursive DT SAT without explicit ctors -> terminates with valid `DTMD`
+    let dtRecSatSmt2 :=
+      "(set-logic QF_DT)\n(declare-sort U 0)\n" ++
+      "(declare-datatypes ((Lst 0)) (((nil) (cons (hd U) (tl Lst)))))\n" ++
+      "(declare-const x Lst) (declare-const y Lst)\n(assert (distinct x y))\n(check-sat)\n"
+    let (drsRc, drsBA, _) ← runCdclTCase "dt_rec_sat_dtmd" dtRecSatSmt2
+    unless drsRc == 10 do throwError "dt_rec_sat_dtmd: got rc={drsRc}"
+    unless ((parseScpr drsBA).bind (fun b => decodeDtmd b.payBA)).isSome do
+      throwError "dt_rec_sat_dtmd: missing DTMD"
+
     -- 4g. Quantified UF with explicit 2-pattern `:pattern` trigger -> `instantiate` (`0x00C0`)
     let quantPatSmt2 :=
       "(set-logic UF)\n(declare-sort U 0)\n(declare-const a U) (declare-const b U)\n" ++

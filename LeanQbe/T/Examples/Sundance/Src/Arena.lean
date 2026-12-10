@@ -1408,12 +1408,15 @@ expected<void, FeErr> arena_add_pattern(TermArena &a, u32 quant_body_tid, span<c
   }
   u64 pp = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.pat_pool),
                       &a.cap_pat_pool, a.n_pat_pool + np, 4ULL);
-  u64 pe = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.patterns),
-                      &a.cap_patterns, a.n_patterns + 1u, sizeof(PatternEntry));
-  if (pp == 0ULL || pe == 0ULL) {
+  if (pp == 0ULL) {
     return expected<void, FeErr>::err(FeErr::OOM);
   }
   a.pat_pool = reinterpret_cast<u32 *>(pp);
+  u64 pe = grow_pages(a.bump->heap, reinterpret_cast<u64>(a.patterns),
+                      &a.cap_patterns, a.n_patterns + 1u, sizeof(PatternEntry));
+  if (pe == 0ULL) {
+    return expected<void, FeErr>::err(FeErr::OOM);
+  }
   a.patterns = reinterpret_cast<PatternEntry *>(pe);
   u32 poff = a.n_pat_pool;
   i = 0u;

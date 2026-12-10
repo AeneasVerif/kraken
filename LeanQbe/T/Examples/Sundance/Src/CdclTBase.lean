@@ -1117,7 +1117,8 @@ u32 cdclt_cpcp_dt_split_or(CdclTState * st, u32 n_ctors) {
     u32 v = (l > 0) ? static_cast<u32>(l) : static_cast<u32>(-l);
     st->scratch_tids[c] = st->atoms[v].term_id;
   }
-  u32 concl = cdclt_cpcp_mk_pooled_or(st->dag, st->scratch_tids, n_ctors);
+  u32 concl = (n_ctors == 1u) ? st->scratch_tids[0]
+                              : cdclt_cpcp_mk_pooled_or(st->dag, st->scratch_tids, n_ctors);
   cdclt_cpcp_add_base_cl(st, st->scratch_lits, n_ctors);
   return concl;
 }
@@ -1534,6 +1535,60 @@ i32 cdclt_cb_decide(const CdclTState * st) {
   return 0;
 }
 
+static inline bool cdclt_check_dt_cons_eq(CdclTState * st) {
+  DtQuantEngine * dq = st->dq; Egraph * eg = st->eg; DagView * d = st->dag;
+  if (dq->n_dt_ctors == 0u || dq->n_tester_asns == 0u) { return false; }
+  bool emitted = false;
+  for (u32 k = 0u; k < dq->n_tester_asns; k = k + 1u) {
+    DtTesterAsn const & ta = dq->tester_asns[k];
+    if (ta.tester_lit <= 0 || ta.term_eid >= eg->n_terms || ta.ctor_idx >= dq->n_dt_ctors) {
+      continue;
+    }
+    u32 r = eg_find(eg, ta.term_eid);
+    bool has_ctor = false;
+    u32 cur = r; u32 guard = 0u;
+    while (guard <= eg->n_terms) {
+      guard = guard + 1u;
+      if (dt_eid_ctor_idx(dq, eg, cur) != CPC_NONE_ID) { has_ctor = true; break; }
+      cur = eg->class_next[cur]; if (cur == r) { break; }
+    }
+    if (has_ctor) { continue; }
+    DtCtorDesc const & cd = dq->dt_ctors[ta.ctor_idx];
+    u32 x_tid = eg->node_term[ta.term_eid];
+    if (x_tid == CPC_NONE_ID || x_tid >= d->n_nodes || cd.arity > 8u) {
+      st->theory_incomplete = 1u; continue;
+    }
+    u32 dt_sort = dq->dt_sorts[cd.dt_idx].sort_id;
+    u32 c_tid = CPC_NONE_ID;
+    if (cd.arity == 0u) {
+      c_tid = dag_mk_node(d, OP_SYM_REF, AR_SYM_REF, cd.ctor_sym, 0u, dt_sort);
+    } else {
+      bool sel_ok = true;
+      for (u32 j = 0u; j < cd.arity; j = j + 1u) {
+        st->u32_scr[0u] = x_tid;
+        u32 stid = dag_mk_sym_app(d, dq->sel_syms[cd.sel_off + j], &st->u32_scr[0u], 1u,
+                                  dq->sel_sorts[cd.sel_off + j]);
+        if (stid == CPC_NONE_ID) { sel_ok = false; break; }
+        st->u32_scr[8u + j] = stid;
+      }
+      if (sel_ok) {
+        c_tid = dag_mk_sym_app(d, cd.ctor_sym, &st->u32_scr[8u], cd.arity, dt_sort);
+      }
+    }
+    if (c_tid == CPC_NONE_ID) { st->theory_incomplete = 1u; continue; }
+    u32 c_eid = eg_import_dag_term(eg, d, c_tid);
+    pf_sync_from_egraph(st->pf, eg);
+    if (c_eid == CPC_NONE_ID) { st->theory_incomplete = 1u; continue; }
+    i32 eq_lit = cdclt_mk_eq_lit_eids(st, ta.term_eid, c_eid);
+    if (eq_lit <= 0) { st->theory_incomplete = 1u; continue; }
+    st->cpcp_failed = 1u;
+    st->i32_scr[0u] = -ta.tester_lit; st->i32_scr[1u] = eq_lit;
+    cdclt_queue_ext_clause(st, st->i32_scr, 2u);
+    emitted = true;
+  }
+  return emitted;
+}
+
 static inline bool cdclt_check_dt_splits(CdclTState * st) {
   DtQuantEngine * dq = st->dq;
   if (dq->n_dt_sorts == 0u) { return false; }
@@ -1544,11 +1599,11 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
     if (tid == CPC_NONE_ID || tid >= st->dag->n_nodes) { continue; }
     u32 dt_idx = dt_find_sort_idx(dq, st->dag->nodes[tid].sort_id);
     if (dt_idx == CPC_NONE_ID) { continue; }
-    u32 r = eg_find(st->eg, eid); bool has_active = false; bool has_neg_tester = false;
+    u32 r = eg_find(st->eg, eid); bool has_active = false;
     for (u32 k = 0u; k < dq->n_tester_asns; k = k + 1u) {
-      if (eg_find(st->eg, dq->tester_asns[k].term_eid) == r) {
-        if (dq->tester_asns[k].tester_lit > 0) { has_active = true; break; }
-        if (dq->tester_asns[k].tester_lit < 0) { has_neg_tester = true; }
+      if (eg_find(st->eg, dq->tester_asns[k].term_eid) == r &&
+          dq->tester_asns[k].tester_lit > 0) {
+        has_active = true; break;
       }
     }
     if (!has_active) {
@@ -1559,7 +1614,7 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
         cur = st->eg->class_next[cur]; if (cur == r) { break; }
       }
     }
-    if (has_active || (st->cpcp_mode != 0u && !has_neg_tester)) { continue; }
+    if (has_active) { continue; }
     DtSortDesc const & ds = dq->dt_sorts[dt_idx];
     if (ds.n_ctors == 0u || ds.n_ctors > st->cap_vars) { st->theory_incomplete = 1u; continue; }
     bool split_ok = true;
@@ -1589,7 +1644,9 @@ bool cdclt_cb_check_found_model(CdclTState * st) {
   }
   if (!dt_check_eclasses(st->dq, st->eg, st->pf)) { cdclt_flush_dt_lemmas(st); return false; }
   if (!dt_occurs_check(st->dq, st->eg, st->pf)) { cdclt_flush_dt_lemmas(st); return false; }
-  if (cdclt_check_dt_splits(st) || cdclt_materialize_one_qi(st)) { return false; }
+  if (cdclt_check_dt_cons_eq(st) || cdclt_check_dt_splits(st) || cdclt_materialize_one_qi(st)) {
+    return false;
+  }
   if (quant_enqueue_round(st->dq, st->dag, st->eg, st->em,
                           st->assignments, st->n_vars, st->cpcp_mode == 0u) > 0u) {
     if (cdclt_materialize_one_qi(st)) { return false; }
