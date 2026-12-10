@@ -47,14 +47,14 @@ lake build
 lake env lean check_axioms.lean
 ```
 
-## Verified Scope (31 / 31 Functions, 45 Modules, 145 Audited Theorems)
+## Verified Scope (31 / 31 Functions, 47 Modules, 145 Audited Theorems)
 
 | Chunk | Modules | Functions | Audited Theorems (`check_axioms.lean`) |
 | --- | --- | ---: | --- |
 | Foundation | `FieldSpec`, `CurveSpec`, `AsmFull`, `Asm`, `Mem`, `InstrRules` | — | 5 (`p_formula`, `R_mul_R_inv_{p,n}`, `isUnit_curve_Δ`, `zero_zero_not_on_curve`) |
 | **A**: Leaf Field Add/Sub/Neg/Double | `FieldAddSub` | 9 | 16 `CallSpec`s (`ecp_nistz384_neg`, `__ecp_nistz384_{mul_by_2,add_to,sub_from,sub}{q,x}`) |
-| **B**: Field Montgomery Mul/Sqr | `AsmB`, `Mont{Spec,InstrRules,Sep,SysV,Epilogue,Red,MulAccAdx,MulAccNohw}`, `SqrMont{ADXSq,NohwP1,NohwSq}`, `Field{Mul,Sqr}Mont{ADX,Nohw}` | 8 | 4 `body_core` + 18 `CallSpec`s (`__ecp_nistz384_{mul,sqr}_mont{q,x}`, `ecp_nistz384_{mul,sqr}_mont_{nohw,adx}`, all 5 aliasing modes for mul) |
-| **C**: Scalar (`mod n`) Montgomery Mul/Sqr | `AsmC`, `Ord{Spec,InstrRules,Red,Epilogue,MulAcc}`, `Ord{Mul,Sqr}Mont{ADX,Nohw}` | 4 | 4 `core` + 14 `CallSpec`s (`ecp_nistz384_ord_{mul,sqr}_mont_{nohw,adx}`, all 5 aliasing modes for mul, loop induction over `1 ≤ rep < 2^64` for sqr) |
+| **B**: Field Montgomery Mul/Sqr | `AsmB`, `Mont{Spec,InstrRules,Sep,SysV,Epilogue,Red,MulAccAdx,MulAccNohw}`, `SqrMont{ADXSq,NohwP1,NohwSq}`, `FieldMontCommon`, `Field{Mul,Sqr}Mont{ADX,Nohw}` | 8 | 4 `body_core` + 18 `CallSpec`s (`__ecp_nistz384_{mul,sqr}_mont{q,x}`, `ecp_nistz384_{mul,sqr}_mont_{nohw,adx}`, all 5 aliasing modes for mul) |
+| **C**: Scalar (`mod n`) Montgomery Mul/Sqr | `AsmC`, `Ord{Spec,InstrRules,Red,Epilogue,MulAcc}`, `OrdMontCommon`, `Ord{Mul,Sqr}Mont{ADX,Nohw}` | 4 | 4 `core` + 14 `CallSpec`s (`ecp_nistz384_ord_{mul,sqr}_mont_{nohw,adx}`, all 5 aliasing modes for mul, loop induction over `1 ≤ rep < 2^64` for sqr) |
 | **D**: Constant-Time Table Selection | `AsmD`, `AvxRules`, `SelectW5`, `SelectW6` | 4 | 2 rep + 4 `CallSpec`s (`ecp_nistz384_select_w{5,6}_{nohw,avx2}`) |
 | **E**: EC Point Operations | `AsmE`, `EccAlgebra`, `PointCommon`, `PointDouble`, `PointAddAffine`, `PointAddProceed`, `PointAdd` | 6 | 5 algebra + 2 `core` + 18 `CallSpec`s (`ecp_nistz384_point_{double,add_affine,add}_{nohw,adx}`, including all 3 branches past `.byte 0x3e` and all 5 aliasing modes for `point_add`) |
 | **Linked**: Full Assembly | `Linked` | 31 | 53 (`fullRodata_eq` + 52 top-level `CallSpec fullProg` specs on the full parsed `p384-x86_64-asm-linux.s`) |

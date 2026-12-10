@@ -69,26 +69,26 @@ private theorem step_push_owned {L : Kraken.Labels} {prog : Program} [WellFormed
   rcases Owned.elim hmem with ⟨bs, hl, hbs⟩
   exact step_push_r hd hbs hl (hk _ (storeInt_bytes hbs hl))
 
-def push6CalleeSavedProg : Program := [
-  .instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low .rbp .W64))))),
-  .instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low .rbx .W64))))),
-  .instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low .r12 .W64))))),
-  .instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low .r13 .W64))))),
-  .instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low .r14 .W64))))),
-  .instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low .r15 .W64)))))
-]
+def push6CalleeSavedProg : Program := ⸨prog|
+  pushq %rbp
+  pushq %rbx
+  pushq %r12
+  pushq %r13
+  pushq %r14
+  pushq %r15
+⸩
 
-def restore6AndRetProg (epilogueLabel : Label) : Program := [
-  .instr (.regular .W64 .W64 (.mov (.reg (.low .r15 .W64)) (.regOrMem (.mem ⟨some (.reg .rsi), none, .int64 (-48)⟩)))),
-  .instr (.regular .W64 .W64 (.mov (.reg (.low .r14 .W64)) (.regOrMem (.mem ⟨some (.reg .rsi), none, .int64 (-40)⟩)))),
-  .instr (.regular .W64 .W64 (.mov (.reg (.low .r13 .W64)) (.regOrMem (.mem ⟨some (.reg .rsi), none, .int64 (-32)⟩)))),
-  .instr (.regular .W64 .W64 (.mov (.reg (.low .r12 .W64)) (.regOrMem (.mem ⟨some (.reg .rsi), none, .int64 (-24)⟩)))),
-  .instr (.regular .W64 .W64 (.mov (.reg (.low .rbx .W64)) (.regOrMem (.mem ⟨some (.reg .rsi), none, .int64 (-16)⟩)))),
-  .instr (.regular .W64 .W64 (.mov (.reg (.low .rbp .W64)) (.regOrMem (.mem ⟨some (.reg .rsi), none, .int64 (-8)⟩)))),
-  .instr (.regular .W64 .W64 (.lea (.low .rsp .W64) ⟨some (.reg .rsi), none, .int64 0⟩)),
-  .label epilogueLabel,
-  .instr (.regular .W64 .W64 .ret)
-]
+def restore6AndRetProg (epilogueLabel : Label) : Program := ⸨prog|
+  movq -48(%rsi), %r15
+  movq -40(%rsi), %r14
+  movq -32(%rsi), %r13
+  movq -24(%rsi), %r12
+  movq -16(%rsi), %rbx
+  movq -8(%rsi), %rbp
+  leaq (%rsi), %rsp
+❰epilogueLabel❱:
+  ret
+⸩
 
 theorem push6_callee_saved_spec {L : Kraken.Labels} [WellFormedLayout push6CalleeSavedProg]
     {R : DataMem → Prop} :
