@@ -12,17 +12,28 @@ There are two checkers:
   (`checkCoreExtMod_len` in
   [`AcCrpLia.lean`](../Cpc/CheckCore/Proofs/Sub/AcCrpLia.lean)). Its Sundance entry point is
   bridged in [`SundanceProcBridge.lean`](../Cpc/CheckCore/Proofs/SundanceProcBridge.lean).
-- **Legacy `sundanceCheckModule`** ([`Check/Full.lean`](Check/Full.lean)): 127 functions (59
-  reused verified sub-checker functions plus 68 Sundance orchestrator functions), certified in
+- **Legacy `sundanceCheckModule`** ([`Check/Full.lean`](Check/Full.lean)): 145 functions (checked
+  by `NativeSundanceCheck/SBounds.lean`: 59 reused verified sub-checker functions plus 86 Sundance
+  orchestrator functions; an older docstring in `CheckCert.lean` still cites 127), certified in
   [`Proofs/CheckCert.lean`](Proofs/CheckCert.lean).
+
+**Hard `PROB.ASSERTS` immutability gate (`8eb42fb15`):** `drv_prob_matches_orig` in
+[`Src/Driver.lean`](Src/Driver.lean) (`drv_gate_scpr_core`) and mirrored `prob_matches_orig` in
+[`scripts/perf/stage_sundance_static.py`](../../../../scripts/perf/stage_sundance_static.py)
+require strict original-vs-emitted `PROB` parity (identical `n_asserts`, `n_lemmas`, `n_dt`,
+byte-identical section prefixes, no solver-added DT sorts, only `FUN`/`VAR` added symbols, and
+bounded original indices) before stamping `SUND_FLAG_CERT_CHECKED` or `SUND_FLAG_MODEL_CHECKED`.
+All solver `arena_add_assert` / `assume_tautology` injection has been removed (zero
+`arena_add_assert` calls remain outside `Arena` and `Parser`), with forged-`PROB` negative
+regression tests in `SundanceDriverTest`.
 
 ## Layout
 
-File and line counts are from `git ls-files` / `wc -l` at `9563fa758`.
+File and line counts are from `git ls-files` / `wc -l` at `226a01137`.
 
 | Dir | Files / lines | Contents |
 | --- | ---: | --- |
-| [`Src/`](Src/) | 26 / 40,247 | Solver sources: SMT-LIB2 parser and frontend (`Parser`, `Cnf`), `Driver` (`sundanceSolverMod`, routing plus fail-closed UNSAT/SAT gates), `KissatBridge` + `KissatLrat` (Prop / `QF_BV`), `CdclT` + `Egraph` / `Ematch` / `DtQuant` (UF / DT / quantifiers), `LiraSmt2` / `LraSimplex` / `LiraTableau` / `LiraBb` / `FarkasEmit` (arithmetic), `NopCombine` (Nelson-Oppen combination), `BvTheoryElim` / `BvLower` / `ArrayTheory`. Proved facts are well-formedness (`*_wf`), `0` externs, and `0` exits, not functional correctness. |
+| [`Src/`](Src/) | 26 / 40,267 | Solver sources: SMT-LIB2 parser and frontend (`Parser`, `Cnf`), `Driver` (`sundanceSolverMod`, routing plus fail-closed UNSAT/SAT and `drv_prob_matches_orig` gates), `KissatBridge` + `KissatLrat` (Prop / `QF_BV`), `CdclT` + `Egraph` / `Ematch` / `DtQuant` (UF / DT / quantifiers), `LiraSmt2` / `LraSimplex` / `LiraTableau` / `LiraBb` / `FarkasEmit` (arithmetic), `NopCombine` (Nelson-Oppen combination), `BvTheoryElim` / `BvLower` / `ArrayTheory`. Proved facts are well-formedness (`*_wf`), `0` externs, and `0` exits, not functional correctness. |
 | [`Check/`](Check/) | 7 / 4,290 | Legacy checker C0 sources (`Full`, `Validate`, `Rules`, `SubBvpLrat`, `SubCcLfk`, shared headers) |
 | [`Spec/`](Spec/) | 15 / 2,820 | Semantics extension over `Cpc.SmtLib2` (`SmtExt`), per-step soundness (`StepSound`), per-function FrameCalc contracts (`Spec/Check/*`) |
 | [`Proofs/`](Proofs/) | 53 / 62,615 | Legacy checker WP proofs (`Proofs/Check/*`), shared lemmas (`Proofs/Lib/*`), `CheckCert`, `DualArchCert` |
@@ -102,3 +113,6 @@ certificate, "chk" = checker time.
 | SUN-PERF-3 | `059ea14a0` (merge `a3810d022`) | Single-pass streaming CDCL+LRAT (`Src/KissatLrat.lean`). QF_BOOL (40 UNSAT) (se+chk)/so 2.580x → 1.165x. QF_BV (40 UNSAT) se/so 2.626x → 0.950x and (se+chk)/so 2.883x → 1.184x. Ledger 417 → 398. |
 | SUN-FID-1a | `0e2b5eb85` | `THEORY_DT` admitted in `NopCombine`: 54/99 `strat10k` UFDTLIA benchmarks certified UNSAT on the 401-fn `CheckCoreExt`, 0 contradictions. Ledger 471 → 417. |
 | SUN-FID-1d | `a18fb8c9c` (merge `aad4e38b0`) | Closed `LiraSmt2` certified-emitter gaps: 65/67 certified (68/70 in the 512 MB cohort), 0 `cert_check_failed`, 0 contradictions. |
+| `PROB.ASSERTS` boundary lockdown | `c5c40f027` (merge `8eb42fb15`) | Enforced strict orig-vs-emitted `PROB` parity (`drv_prob_matches_orig` / `prob_matches_orig`), removed all solver `arena_add_assert` injection (closing Audit R64 P1-1 & R66 P1-2), fixed `NopCombine` use-after-realloc, and added 3-lane forged-`PROB` negative tests. 739-instance ASan+UBSan sweep: 225/225 UNSAT ok, 0 errors. |
+| SUN-FID-1e-simplex | `20e76caf5` (merge `96dbfb5bd`) | Lazy LRA model materialization (`lra_simplex_check` pure feasibility), sparsest-column simplex pivots (with Bland fallback after `n_rows` pivots), nearest-side-first B&B: +12 certified solves (265 → 277 on 365-instance slow `QF_LIA`/`QF_IDL`/`QF_UFIDL` cohort, 0 `cert_check_failed`, 0 contradictions; interleaved solve-only A/B on 121 mutual instances 1.17x total / 1.24x geomean; ASan+UBSan 10/10 clean). |
+| Audit R66 `FarkasEmit` bounds | `7d984322d` (merge `99806918a`) | Closed Audit R66 P1-1 (`farkas_try_emit_ord1` `merge_cols2` sizing + actual `cap_merge` passed to `intern_compact_vid`) and P2-1..3 (`cap_conf`/`cap_hyps`, `u64` `pool_len+add_lits` cap, `emit_bb_step_aux` `split_var`/null bounds) with 72-var ORD1 and C-API ASan+UBSan regressions (0 open P0/P1 across all 17 audits). |

@@ -49,7 +49,7 @@ only for the opt-in `Bao1xLiveWholeChip` target. The overall architecture is des
 
 ```bash
 # Tier-0: built with the default LeanQbe library (LeanQbe.lean -> LeanQbe.T.Examples.Hub);
-# 44 Tier-0 netlist headlines are pinned <= std3 in scripts/headlines.d/bao1x.txt.
+# 44 Tier-0 netlist headlines are pinned <= std3 in scripts/headlines.d/bao1x.txt (327 total).
 lake build LeanQbe
 
 # Tier-1: builds Bao1xNetlistCore; on x64 also Bao1xNetlist plus
@@ -77,7 +77,10 @@ BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist bash scripts/tier1_check.sh --suite bao1x
 
 ## Related
 
-- [`../Verify/KrakenRefines/README.md`](../Verify/KrakenRefines/README.md): lifts
-  `Baochip1xSiliconCorrectness` to `Kraken.RISCV` refinement.
+- [`../Verify/KrakenRefines/README.md`](../Verify/KrakenRefines/README.md): Milestone 3 lifts
+  `Baochip1xSiliconCorrectness` to `Kraken.RISCV` refinement, and Milestone 4
+  ([`../Verify/EndToEnd/Bao1xEndToEnd.lean`](../Verify/EndToEnd/Bao1xEndToEnd.lean)) consumes it
+  via `bao1xSilicon_runs_{addMul32,sumArray32}_of_cert` for TCB-free compiled RV32IM silicon
+  execution (`9` exported `<= std3` theorems).
 - [`scripts/headlines.d/tier1/README.md`](../../../../../../scripts/headlines.d/tier1/README.md):
   Tier-1 headline manifests.
