@@ -562,6 +562,13 @@ partial def reifyBV (w : Nat) (e : Expr) : ReifyM Nat := do
 
 end
 
+/-- Metadata for one encoded `CPC1` symbol (in `Encode.lean` symbol-ID order): its original Lean
+expression `expr`, unlowered signature `sig`, and whether it came from an `atom` node (`isAtom`). -/
+structure SymInfo where
+  expr : Expr
+  sig : FnSig
+  isAtom : Bool
+
 /-- A reified goal: `goal : Goal`, `ctx : Ctx`, and `pf : goal.Holds ctx`; `value` is the goal
 as a value (equal to `goal`, built without evaluating it). -/
 structure Reified where
@@ -573,6 +580,7 @@ structure Reified where
   roots : List Nat
   numSorts : Nat
   numFuns : Nat
+  symInfo : Array SymInfo := #[]
 
 /-- `Sigma.mk` at universes `0, 0` with fibre `fam`. -/
 def sigma00 (base fam fst snd : Expr) : Expr :=
@@ -630,6 +638,12 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
   let value : Goal :=
     { funs := st.funs.toList.map (·.2), nodes := st.nodes.toList, srts, roots := roots.map (·.1),
       bvWidths := bvs }
+  let mut symInfo : Array SymInfo := Array.mkEmpty (st.funs.size + st.nodes.size)
+  for (v, sig) in st.funs do
+    symInfo := symInfo.push { expr := v, sig, isAtom := false }
+  for k in [2:st.nodes.size] do
+    if let .atom s := st.nodes[k]! then
+      symInfo := symInfo.push { expr := st.vals[k]!, sig := ⟨[], s⟩, isAtom := true }
   if value.needsLowerUflia then
     let value' := value.lowerUflia
     return { goal := mkApp (mkConst ``Goal.lowerUflia) goal
@@ -639,10 +653,11 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
              nodes := value'.nodes.toArray
              roots := value'.roots
              numSorts := value'.nU
-             numFuns := st.funs.size }
+             numFuns := st.funs.size
+             symInfo }
   else
     return { goal, value, ctx, pf, nodes := st.nodes, roots := roots.map (·.1)
-             numSorts := st.sorts.size, numFuns := st.funs.size }
+             numSorts := st.sorts.size, numFuns := st.funs.size, symInfo }
 
 /-- Reify all propositional hypotheses of `g` (in context order). -/
 def reifyHyps (g : MVarId) : MetaM Reified := g.withContext do

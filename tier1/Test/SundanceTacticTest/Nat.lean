@@ -100,11 +100,24 @@ theorem nat_pred_uf (a b : Nat) (P : Nat → Prop) (h : a + 1 = b + 1) (hp : P a
 theorem nat_dvd_imp (a b : Nat) (h₁ : a ∣ b → a ≤ b) (h₂ : b < a) : ¬ (a ∣ b) := by sundance
 #assert_sundance_axioms nat_dvd_imp
 
-/-! ## Negative & option tests -/
+/-! ## Negative countermodels & option tests -/
 
-/-- satisfiable (in the fragment: 4 hypotheses, 10 nodes) -/
+/--
+satisfiable (in the fragment: 4 hypotheses, 10 nodes)
+counterexample:
+  a := 0
+  b := 0
+-/
 #guard_msgs (substring := true) in
 example (a b : Nat) (h : a ≤ b) : a < b := by sundance
+
+/--
+counterexample:
+  n := 0
+  P := [0 ↦ True, 1 ↦ False]
+-/
+#guard_msgs (substring := true) in
+example (n : Nat) (P : Nat → Prop) (h : P n) : P (n + 1) := by sundance
 
 /-- satisfiable (in the fragment: 1 hypotheses, 6 nodes) -/
 #guard_msgs (substring := true) in

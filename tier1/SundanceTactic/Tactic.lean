@@ -14,6 +14,7 @@ public meta import LeanQbe.T.Examples.Sundance.Tactic.Encode
 public meta import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
 public meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 public meta import LeanQbe.T.Examples.Sundance.Ref.Wire
+public meta import SundanceTactic.Model
 public meta import SundanceTactic.Preprocess
 public meta import SundanceTactic.Reify
 public meta import SundanceTactic.Solve
@@ -68,6 +69,12 @@ register_option sundance.checkerInterpMaxBytes : Nat := {
   descr := "`sundance.checker auto`: use the interpreter below this many checker input bytes"
 }
 
+register_option sundance.showModel : Bool := {
+  defValue := true
+  descr := "pretty-print a concrete SAT counterexample when `sundance` fails on a \
+    satisfiable goal"
+}
+
 /-- The `runExec` policy for checker inputs of `bytes` bytes, from `sundance.checker`. -/
 def checkerPolicy (opts : Options) (bytes : Nat) : MetaM ExecPolicy :=
   match sundance.checker.get opts with
@@ -93,8 +100,13 @@ def sundanceCore (g : MVarId) : MetaM Unit := do
     | throwError "sundance: internal error: `encode` failed on the reified goal"
   let input := ByteArray.mk (encodeProbBytes p).toArray
   match ← solve input (SolveConfig.ofOptions (← getOptions) { workCap := solveWorkCap }) with
-  | .sat _ => throwError "sundance: the hypotheses and the negated goal are satisfiable \
+  | .sat model =>
+    let base := m!"sundance: the hypotheses and the negated goal are satisfiable \
       (in the fragment: {r.roots.length} hypotheses, {r.nodes.size} nodes)"
+    if sundance.showModel.get (← getOptions) then
+      if let some cm ← formatCountermodel r model then
+        throwError "{base}\ncounterexample:\n{cm}"
+    throwError base
   | .unknown _ why => throwError "sundance: the solver gave up: {why}"
   | .unsat q cert =>
     let policy ← checkerPolicy (← getOptions) (q.size + cert.size)
