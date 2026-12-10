@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import SundanceTactic.Tactic
+public import SundanceTacticTest.AxiomCheck
 public meta import SundanceTactic.Tactic
+public meta import SundanceTacticTest.AxiomCheck
 public meta import Lean
 
 /-!
@@ -19,25 +21,6 @@ Positive goals per theory (Prop, LIA, UF, mixed `QF_UFLIA`), one per checker rea
 
 set_option autoImplicit false
 
-open Lean Elab Command
-
-/-- Fail unless the axioms of `n` are standard plus exactly one `runExec` observation axiom
-(`_interp_obs*` or `_native_obs*`; only the given kind if `interp` / `native` is given). -/
-elab "#assert_sundance_axioms " n:ident kind:(ppSpace ident)? : command => liftTermElabM do
-  let n ← realizeGlobalConstNoOverloadWithInfo n
-  let axs ← collectAxioms n
-  let std := [``propext, ``Classical.choice, ``Quot.sound]
-  let obs := axs.filter fun a => !std.contains a
-  let kinds := match kind.map (·.getId.toString) with
-    | some k => [s!"_{k}_obs"]
-    | none => ["_interp_obs", "_native_obs"]
-  let isObs (a : Name) : Bool := match privateToUserName a with
-    | .str _ s => kinds.any fun k => s.startsWith k
-    | _ => false
-  unless obs.all isObs do
-    throwError "unexpected axioms {obs}"
-  unless obs.size == 1 do throwError "expected one observation axiom, got {obs}"
-
 /-! ## Prop -/
 
 theorem prop_em (p : Prop) : p ∨ ¬p := by sundance
@@ -48,6 +31,10 @@ theorem prop_mp (p q : Prop) (hp : p) (hpq : p → q) : q := by sundance
 
 theorem prop_iff (p q r : Prop) (h₁ : p ↔ q) (h₂ : q ↔ r) : p ↔ r := by sundance
 
+theorem prop_eq_and_iff (p q r : Prop) (h₁ : (p = q) → (p ↔ q) → r) (h₂ : p = q) : r := by
+  sundance
+#assert_sundance_axioms prop_eq_and_iff
+
 /-! ## LIA -/
 
 theorem lia_lt (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
@@ -55,6 +42,11 @@ theorem lia_lt (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
 
 theorem lia_lin (x y : Int) (h₁ : 2 * x + y ≤ 3) (h₂ : y * 3 ≥ 9) (h₃ : x ≥ 1) : False := by
   sundance
+
+theorem lia_mul_comm_coexist (a : Int) (f : Int → Int) (h : (a * 2) + (2 * a) = 12) :
+    a = 3 ∧ f (a * 2) = f (2 * a) := by
+  sundance
+#assert_sundance_axioms lia_mul_comm_coexist
 
 /-! ## UF -/
 
@@ -95,6 +87,11 @@ theorem uflia_usort_pred (α : Type) (a b : α) (f : α → Int) (P : α → Pro
     (h₁ : a = b) (h₂ : P a) (h₃ : f b ≤ 0) : P b ∧ f a ≤ 0 := by
   sundance
 #assert_sundance_axioms uflia_usort_pred
+
+theorem uflia_unemitted_bv_atom (α : Type) (u v : α) (f : α → Int) (x : BitVec 8)
+    (Q : BitVec 8 → Type → Prop) (_hq : Q x Int) (h : u = v) : f u = f v := by
+  sundance
+#assert_sundance_axioms uflia_unemitted_bv_atom
 
 /-! ## Checker realization (`sundance.checker`) -/
 
@@ -161,7 +158,7 @@ example (α : Type) (a b : α) (x : Int) (P : α → Prop) (h₁ : P a) (h₂ : 
 set_option sundance.showModel false in
 example (p q : Prop) (h : p ∨ q) : p := by sundance
 
-open Meta in
+open Lean Meta in
 run_meta do
   -- 1. `sundance.showModel false` omits `counterexample:` (exact compact fallback).
   withLocalDeclD `p (mkSort 0) fun p =>

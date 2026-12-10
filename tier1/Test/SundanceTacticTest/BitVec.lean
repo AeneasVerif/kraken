@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import SundanceTactic.Tactic
+public import SundanceTacticTest.AxiomCheck
 public meta import SundanceTactic.Tactic
+public meta import SundanceTacticTest.AxiomCheck
 public meta import Lean
 
 /-!
@@ -22,25 +24,6 @@ observation axiom).
 -/
 
 set_option autoImplicit false
-
-open Lean Elab Command
-
-/-- Fail unless the axioms of `n` are standard plus exactly one `runExec` observation axiom
-(`_interp_obs*` or `_native_obs*`; only the given kind if `interp` / `native` is given). -/
-elab "#assert_sundance_axioms " n:ident kind:(ppSpace ident)? : command => liftTermElabM do
-  let n ← realizeGlobalConstNoOverloadWithInfo n
-  let axs ← collectAxioms n
-  let std := [``propext, ``Classical.choice, ``Quot.sound]
-  let obs := axs.filter fun a => !std.contains a
-  let kinds := match kind.map (·.getId.toString) with
-    | some k => [s!"_{k}_obs"]
-    | none => ["_interp_obs", "_native_obs"]
-  let isObs (a : Name) : Bool := match privateToUserName a with
-    | .str _ s => kinds.any fun k => s.startsWith k
-    | _ => false
-  unless obs.all isObs do
-    throwError "unexpected axioms {obs}"
-  unless obs.size == 1 do throwError "expected one observation axiom, got {obs}"
 
 /-! ## Core `QF_BV` bitwise, arithmetic, shifts, concatenation & comparisons -/
 
@@ -61,6 +44,21 @@ theorem bv16_slt_neg (x : BitVec 16) (h : x = -1#16) :
     x.slt 0#16 = true ∧ (0#16).sle (-1#16) = false := by
   sundance
 #assert_sundance_axioms bv16_slt_neg
+
+theorem bv8_le_ule_coexist (x y : BitVec 8) (h₁ : x ≤ y)
+    (h₂ : (x.ule y = true) → x.ule y = false) : False := by
+  sundance
+#assert_sundance_axioms bv8_le_ule_coexist
+
+theorem bv8_lt_ult_coexist (x y : BitVec 8) (h₁ : x < y)
+    (h₂ : (x.ult y = true) → false = x.ult y) : False := by
+  sundance
+#assert_sundance_axioms bv8_lt_ult_coexist
+
+theorem bv8_cmp_flipped_and_not (x y : BitVec 8) (h₁ : true = x.ule y) (h₂ : x.slt y = false)
+    (h₃ : ¬(x.slt y = true) → false = x.ult y) : x ≤ y ∧ x.ult y = false := by
+  sundance
+#assert_sundance_axioms bv8_cmp_flipped_and_not
 
 theorem bv_concat_eq (a b : BitVec 8) (h₁ : a = 0xab#8) (h₂ : b = 0xcd#8) :
     a ++ b = 0xabcd#16 := by

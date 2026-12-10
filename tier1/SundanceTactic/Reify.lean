@@ -22,8 +22,8 @@ public meta import LeanQbe.T.Examples.Sundance.Tactic.Encode
 Reification runs in `SymM`: every hypothesis type is maximally shared first (`Sym.shareCommon`,
 which also unfolds reducible constants, so `≥ > ≠` arrive as `≤ <` and `= → False`), and
 subterms, function heads and uninterpreted sorts are keyed by pointer, so each shared subterm is
-reified once. A structural table additionally keeps the nodes pairwise distinct (atoms excepted:
-they are distinguished by their value).
+reified once. A `(Node × Expr)` table additionally deduplicates synthetic nodes with identical
+values while keeping distinct syntactic forms at their own context values.
 
 The fragment: `True False ¬ ∧ ∨ ↔`, non-dependent `→` between propositions, `=` (on `Prop` as
 `↔`, on `Int`, on `BitVec w` for `0 < w < maxBvWidth`, or on any `α : Type` as an uninterpreted
@@ -31,7 +31,8 @@ sort), on `Int`: literals, `+ - neg`, `*` with a literal on either side, `≤ <`
 (`0 < w < maxBvWidth`; `BitVec 0` becomes an uninterpreted sort): literals, `~~~ - &&& ||| ^^^`,
 `+ - * %`, `BitVec.smtUDiv/smtSDiv/srem/smod` (`/` falls back to a function symbol because
 `x / 0#w = 0#w` differs from `BitVec.smtUDiv`), `++`, shifts (`<<<`, `>>>`, `BitVec.sshiftRight'`,
-and constant-`Nat` shifts `< 2^w`), `≤ <`, and `BitVec.ult/ule/slt/sle … = true/false`. A maximal
+and constant-`Nat` shifts `< 2^w`), `≤ <`, and `BitVec.ult/ule/slt/sle … = true/false` (on either
+side of `=`). A maximal
 application of a constant or local function to explicit, non-dependent arguments of fragment sorts
 becomes a function symbol; any other subterm of a fragment sort becomes an atom. Every
 uninterpreted sort is inhabited by the first term of that sort met during reification.
@@ -89,6 +90,12 @@ public theorem bvLt_eq_ult {w : Nat} (a b : BitVec w) : (a < b) = (a.ult b = tru
 public theorem bool_eq_false (b : Bool) : (b = false) = ¬ (b = true) := by
   cases b <;> simp
 
+public theorem true_eq_bool (b : Bool) : (true = b) = (b = true) := by
+  cases b <;> simp
+
+public theorem false_eq_bool (b : Bool) : (false = b) = ¬ (b = true) := by
+  cases b <;> simp
+
 public meta section
 
 open Lean Meta LeanQbe.T.Examples.Sundance.Tactic
@@ -103,8 +110,8 @@ structure State where
   pfs : Array Expr := #[]
   /-- Reified subterms. -/
   cache : Std.HashMap Sym.ExprPtr Nat := {}
-  /-- Non-atom nodes, for structural deduplication. -/
-  nodeOf : Std.HashMap Node Nat := {}
+  /-- Non-atom `(node, value)` pairs, for structural deduplication at identical context values. -/
+  nodeOf : Std.HashMap (Node × Expr) Nat := {}
   /-- Uninterpreted sorts: `(type, inhabitant)`. -/
   sorts : Array (Expr × Expr) := #[]
   sortOf : Std.HashMap Sym.ExprPtr (Option Srt) := {}
@@ -150,17 +157,23 @@ def carrierE (s : Srt) : ReifyM Expr := do
   | .usort j => return (← get).sorts[j]!.1
   | .bv w => return mkApp (mkConst ``BitVec) (mkNatLit w)
 
+/-- Record `w` in `st.bvWidths` when sort `.bv w` is actually emitted into the goal. -/
+def State.pushBvSrt (st : State) : Srt → State
+  | .bv w => if st.bvWidths.contains w then st else { st with bvWidths := st.bvWidths.push w }
+  | _ => st
+
 /-- Add node `n` (expression `nE`, sort `s`, value `v`, local proof `pf`), unless an equal
-non-atom node exists. -/
+non-atom node with value `v` already exists. -/
 def mkNode (n : Node) (nE : Expr) (s : Srt) (v pf : Expr) : ReifyM Nat := do
   let isAtom := n matches .atom _
   if !isAtom then
-    if let some k := (← get).nodeOf[n]? then return k
+    if let some k := (← get).nodeOf[(n, v)]? then return k
   modifyGet fun st =>
     let k := st.nodes.size
+    let st := st.pushBvSrt s
     (k, { st with nodes := st.nodes.push n, nodeEs := st.nodeEs.push nE, srts := st.srts.push s
                   vals := st.vals.push v, pfs := st.pfs.push pf
-                  nodeOf := if isAtom then st.nodeOf else st.nodeOf.insert n k
+                  nodeOf := if isAtom then st.nodeOf else st.nodeOf.insert (n, v) k
                   hasInt := st.hasInt || s == .int })
 
 def atom (s : Srt) (e : Expr) : ReifyM Nat :=
@@ -192,13 +205,6 @@ partial def intLit? (e : Expr) : ReifyM (Option Int) := do
     return (← intLit? a).map (- ·)
   | _ => return none
 
-/-- Register `w` in `st.bvWidths` when `0 < w < maxBvWidth`. -/
-def regBvWidth (w : Nat) : ReifyM Bool := do
-  unless 0 < w && w < LeanQbe.T.Examples.Cpc.Wire.maxBvWidth do return false
-  modify fun st =>
-    if st.bvWidths.contains w then st else { st with bvWidths := st.bvWidths.push w }
-  return true
-
 /-- Value of a closed `Nat` numeral or definitional constant `Nat` expression. -/
 def natVal? (e : Expr) : ReifyM (Option Nat) := do
   if let some n := e.rawNatLit? then return some n
@@ -215,15 +221,15 @@ def natVal? (e : Expr) : ReifyM (Option Nat) := do
   if e'.isConstOf ``Nat.zero then return some 0
   return none
 
-/-- Parse width `wE` (`0 < w < maxBvWidth`) and register `w` in `st.bvWidths`. -/
-def regBvWidthLit? (wE : Expr) : ReifyM (Option Nat) := do
+/-- Parse width `wE` when `0 < w < maxBvWidth` (without pre-registering `st.bvWidths`). -/
+def bvWidthLit? (wE : Expr) : ReifyM (Option Nat) := do
   let some w ← natVal? wE | return none
-  return if ← regBvWidth w then some w else none
+  return if 0 < w && w < LeanQbe.T.Examples.Cpc.Wire.maxBvWidth then some w else none
 
-/-- Width `w` of `BitVec wE` (`0 < w < maxBvWidth`), registering `w` in `st.bvWidths`. -/
+/-- Width `w` of `BitVec wE` (`0 < w < maxBvWidth`, without pre-registering `st.bvWidths`). -/
 def bvWidth? (ty : Expr) : ReifyM (Option Nat) := do
   match_expr ty with
-  | BitVec wE => regBvWidthLit? wE
+  | BitVec wE => bvWidthLit? wE
   | _ => return none
 
 /-- Sort of the (shared) type `ty`, registering a new uninterpreted sort inhabited by `ex`. -/
@@ -258,6 +264,7 @@ def arrows? (t : Expr) : Nat → ReifyM (Option (List Expr × Expr))
 def funIdx (key val : Expr) (sig : FnSig) : ReifyM Nat := do
   if let some f := (← get).funOf[((⟨key⟩ : Sym.ExprPtr), sig)]? then return f
   modifyGet fun st =>
+    let st := sig.args.foldl State.pushBvSrt (st.pushBvSrt sig.ret)
     (st.funs.size,
       { st with funs := st.funs.push (val, sig)
                 funOf := st.funOf.insert (⟨key⟩, sig) st.funs.size
@@ -330,13 +337,13 @@ partial def reifyP (e : Expr) : ReifyM Nat := do
       ReifyM (Option ((Nat → Nat → Nat → Node) × Name × Nat × Expr × Expr)) := do
     match_expr cmp with
     | BitVec.ult wE x y =>
-      return (← regBvWidthLit? wE).map (.bvult, ``Node.bvult, ·, x, y)
+      return (← bvWidthLit? wE).map (.bvult, ``Node.bvult, ·, x, y)
     | BitVec.ule wE x y =>
-      return (← regBvWidthLit? wE).map (.bvule, ``Node.bvule, ·, x, y)
+      return (← bvWidthLit? wE).map (.bvule, ``Node.bvule, ·, x, y)
     | BitVec.slt wE x y =>
-      return (← regBvWidthLit? wE).map (.bvslt, ``Node.bvslt, ·, x, y)
+      return (← bvWidthLit? wE).map (.bvslt, ``Node.bvslt, ·, x, y)
     | BitVec.sle wE x y =>
-      return (← regBvWidthLit? wE).map (.bvsle, ``Node.bvsle, ·, x, y)
+      return (← bvWidthLit? wE).map (.bvsle, ``Node.bvsle, ·, x, y)
     | _ => return none
   match_expr e with
   | True => return 0
@@ -353,16 +360,28 @@ partial def reifyP (e : Expr) : ReifyM Nat := do
       return ← node (.iff a' b') (mkApp2 (mkConst ``Node.iff) (mkNatLit a') (mkNatLit b'))
         (mkApp3 (mkConst ``propext) e (mkApp2 (mkConst ``Iff) a b)
           (mkApp2 (mkConst ``eq_iff_iff) a b))
-    if α.isConstOf ``Bool && (b.isConstOf ``Bool.true || b.isConstOf ``Bool.false) then
-      if let some (mk, ctor, w, x, y) ← bvCmp? a then
-        let (x', y') := (← reify (.bv w) x, ← reify (.bv w) y)
-        let nE := mkApp3 (mkConst ctor) (mkNatLit w) (mkNatLit x') (mkNatLit y')
-        if b.isConstOf ``Bool.true then
-          return ← node (mk w x' y') nE
-        let eqTrue := mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Bool) a (mkConst ``Bool.true)
-        let cId ← mkNode (mk w x' y') nE .bool eqTrue (refl1 (mkSort Level.zero) eqTrue)
-        return ← node (.not cId) (mkApp (mkConst ``Node.not) (mkNatLit cId))
-          (mkApp (mkConst ``bool_eq_false) a)
+    if α.isConstOf ``Bool then
+      let cmpSide? :=
+        if b.isConstOf ``Bool.true then some (a, true, false)
+        else if b.isConstOf ``Bool.false then some (a, false, false)
+        else if a.isConstOf ``Bool.true then some (b, true, true)
+        else if a.isConstOf ``Bool.false then some (b, false, true)
+        else none
+      if let some (cmp, wantTrue, flipped) := cmpSide? then
+        if let some (mk, ctor, w, x, y) ← bvCmp? cmp then
+          let (x', y') := (← reify (.bv w) x, ← reify (.bv w) y)
+          let nE := mkApp3 (mkConst ctor) (mkNatLit w) (mkNatLit x') (mkNatLit y')
+          if wantTrue then
+            return ← if flipped then
+              node (mk w x' y') nE (mkApp (mkConst ``true_eq_bool) cmp)
+            else
+              node (mk w x' y') nE
+          let eqTrue :=
+            mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Bool) cmp (mkConst ``Bool.true)
+          let cId ← mkNode (mk w x' y') nE .bool eqTrue (refl1 (mkSort Level.zero) eqTrue)
+          let thm := if flipped then ``false_eq_bool else ``bool_eq_false
+          return ← node (.not cId) (mkApp (mkConst ``Node.not) (mkNatLit cId))
+            (mkApp (mkConst thm) cmp)
     match ← sortOf? α a with
     | some s =>
       let (a', b') := (← reify s a, ← reify s b)
@@ -527,7 +546,7 @@ partial def reifyBV (w : Nat) (e : Expr) : ReifyM Nat := do
             (mkNatLit a') (mkNatLit b'))
     reifyApp s e
   | BitVec.append w₁E w₂E a b =>
-    if let (some w₁, some w₂) := (← regBvWidthLit? w₁E, ← regBvWidthLit? w₂E) then
+    if let (some w₁, some w₂) := (← bvWidthLit? w₁E, ← bvWidthLit? w₂E) then
       if w₁ + w₂ == w then
         let (a', b') := (← reify (.bv w₁) a, ← reify (.bv w₂) b)
         return ← node (.bvconcat w₁ w₂ a' b')

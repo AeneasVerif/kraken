@@ -6,14 +6,16 @@ module
 
 public import SundanceTactic.Reify
 public meta import SundanceTactic.Reify
+public meta import LeanQbe.T.Examples.Sundance.Tactic.Encode
 public meta import Lean
 
 /-!
 # Tests for the `by sundance` reification front end (`SundanceTacticTest/Reify.lean`)
 
-`sundance_reify` negates the goal, reifies the hypotheses, prints the nodes and roots, and adds
-`hall : g.Holds c` with the proof built by `reifyHyps`; the example is then closed by other means,
-so the kernel checks the reification proof when the example is added.
+`sundance_reify` negates the goal, reifies the hypotheses, typechecks `r.pf : g.Holds c` and
+`encode r.value` in `MetaM`, prints the nodes and roots, and wraps the remaining goal inside
+`And.right (And.intro r.pf ?g')` (never beta-erased by `instantiateMVars`) so Lean's kernel
+always typechecks `r.pf` when the example is added.
 -/
 
 set_option autoImplicit false
@@ -24,11 +26,20 @@ elab "sundance_reify" : tactic => do
   let g ← negateGoal (← getMainGoal)
   g.withContext do
     let r ← reifyHyps g
+    let holdsTy := mkApp2 (mkConst ``Goal.Holds) r.goal r.ctx
+    Meta.check r.pf
+    unless ← Meta.isDefEq (← Meta.inferType r.pf) holdsTy do
+      throwError "sundance_reify: r.pf type mismatch:{indentExpr (← Meta.inferType r.pf)}"
+    unless (encode r.value).isSome do
+      throwError "sundance_reify: encode rejected reified goal"
     let nodes := r.nodes.toList.zipIdx.map fun (n, k) =>
       s!"{k}: " ++ (toString (repr n)).replace "LeanQbe.T.Examples.Sundance.Tactic." ""
     logInfo m!"sorts={r.numSorts} funs={r.numFuns} roots={r.roots}\n{"\n".intercalate nodes}"
-    let (_, g) ← (← g.assert `hall (mkApp2 (mkConst ``Goal.Holds) r.goal r.ctx) r.pf).intro1P
-    replaceMainGoal [g]
+    let target ← g.getType
+    let g' ← Meta.mkFreshExprMVar (some target) .syntheticOpaque (← g.getTag)
+    g.assign (mkApp3 (mkConst ``And.right) holdsTy target
+      (mkApp4 (mkConst ``And.intro) holdsTy target r.pf g'))
+    replaceMainGoal [g'.mvarId!]
 
 /-! ## Prop -/
 
@@ -228,12 +239,70 @@ example (x : Int) (p : Prop) (f : Int → Int) (h : (x * 2 ≤ f (x * 3)) = p) (
     (h₂ : x * 2 ≤ f (x * 3)) : False := by
   sundance_reify; exact hp (h ▸ h₂)
 
+-- Both `p = q` (`propext eq_iff_iff`) and `p ↔ q` (`rfl`), plus `a * 2` (`Int.mul_comm`) and
+-- `2 * a` (`rfl`) in the same goal keep distinct `(Node × Expr)` entries so `r.pf` kernel-checks.
+/--
+info: sorts=0 funs=1 roots=[6, 13, 17, 22]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bool)
+3: Node.atom (Srt.bool)
+4: Node.iff 2 3
+5: Node.iff 2 3
+6: Node.and 4 5
+7: Node.atom (Srt.int)
+8: Node.mulLit 2 7
+9: Node.app 0 [8]
+10: Node.mulLit 2 7
+11: Node.app 0 [10]
+12: Node.eq (Srt.int) 9 11
+13: Node.not 12
+14: Node.lt 9 11
+15: Node.lt 11 9
+16: Node.or 14 15
+17: Node.or 12 16
+18: Node.eq (Srt.int) 8 10
+19: Node.lt 8 10
+20: Node.lt 10 8
+21: Node.or 19 20
+22: Node.or 18 21
+-/
+#guard_msgs in
+example (p q : Prop) (a : Int) (f : Int → Int) (_h₁ : (p = q) ∧ (p ↔ q)) :
+    f (a * 2) = f (2 * a) := by
+  sundance_reify; rename_i hn; exact hn (congrArg f (Int.mul_comm a 2))
+
+-- Unemitted `BitVec 8` domain probed during `reifyApp` fallback (`Q : BitVec 8 → Type → Prop`)
+-- does not pollute `Goal.bvWidths`, so mixed `usort` + `Int` lowering (`sorts=0`) still fires.
+/--
+info: sorts=0 funs=1 roots=[2, 5, 9, 13]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bool)
+3: Node.atom (Srt.int)
+4: Node.atom (Srt.int)
+5: Node.eq (Srt.int) 3 4
+6: Node.app 0 [3]
+7: Node.app 0 [4]
+8: Node.eq (Srt.int) 6 7
+9: Node.not 8
+10: Node.lt 6 7
+11: Node.lt 7 6
+12: Node.or 10 11
+13: Node.or 8 12
+-/
+#guard_msgs in
+example (α : Type) (u v : α) (f : α → Int) (x : BitVec 8)
+    (Q : BitVec 8 → Type → Prop) (_hq : Q x Int) (h : u = v) : f u = f v := by
+  sundance_reify; rename_i hn; exact hn (congrArg f h)
+
 /-! ## BitVec -/
 
 -- `OfNat.ofNat`, `BitVec.ofNat`, `BitVec.zero`, `~~~ - &&& ||| ^^^`, `+ - * %`, `≤ >`, and
--- `BitVec.ult/ule/slt/sle … = true/false` (`x.ule y = true` shares node `4` with `x ≤ y`).
+-- `BitVec.ult/ule/slt/sle … = true/false` (`x.ule y = true` and `x ≤ y` keep distinct context
+-- values so `r.pf` kernel-checks).
 /--
-info: sorts=0 funs=0 roots=[7, 19, 26, 28]
+info: sorts=0 funs=0 roots=[7, 20, 28, 30]
 0: Node.tt
 1: Node.ff
 2: Node.atom (Srt.bv 8)
@@ -245,30 +314,57 @@ info: sorts=0 funs=0 roots=[7, 19, 26, 28]
 8: Node.bvnot 8 2
 9: Node.bvneg 8 3
 10: Node.bvand 8 8 9
-11: Node.bvxor 8 3 5
-12: Node.bvor 8 2 11
-13: Node.bvLit 8 2
-14: Node.bvmul 8 3 13
-15: Node.bvsub 8 2 14
-16: Node.bvLit 8 3
-17: Node.bvurem 8 15 16
-18: Node.bvadd 8 12 17
-19: Node.eq (Srt.bv 8) 10 18
-20: Node.bvult 8 2 3
-21: Node.bvslt 8 2 3
-22: Node.not 21
-23: Node.bvsle 8 2 3
-24: Node.and 22 23
-25: Node.and 4 24
-26: Node.and 20 25
-27: Node.eq (Srt.bv 8) 2 2
-28: Node.not 27
+11: Node.bvLit 8 0
+12: Node.bvxor 8 3 11
+13: Node.bvor 8 2 12
+14: Node.bvLit 8 2
+15: Node.bvmul 8 3 14
+16: Node.bvsub 8 2 15
+17: Node.bvLit 8 3
+18: Node.bvurem 8 16 17
+19: Node.bvadd 8 13 18
+20: Node.eq (Srt.bv 8) 10 19
+21: Node.bvult 8 2 3
+22: Node.bvule 8 2 3
+23: Node.bvslt 8 2 3
+24: Node.not 23
+25: Node.bvsle 8 2 3
+26: Node.and 24 25
+27: Node.and 22 26
+28: Node.and 21 27
+29: Node.eq (Srt.bv 8) 2 2
+30: Node.not 29
 -/
 #guard_msgs in
 example (x y : BitVec 8)
     (_h₁ : x ≤ y ∧ x > 0)
     (_h₂ : ~~~x &&& -y = (x ||| (y ^^^ BitVec.zero 8)) + (x - y * 2#8) % 3#8)
     (_h₃ : x.ult y = true ∧ x.ule y = true ∧ x.slt y = false ∧ x.sle y = true) :
+    x = x := by
+  sundance_reify; rename_i hn; exact hn rfl
+
+-- Coexisting `x ≤ y`, `x.ule y = true`, `true = x.ule y`, `x.ule y = false`, `false = x.ule y`,
+-- and `¬(x.ule y = true)` share the inner `(x.ule y = true)` node `5` while keeping distinct
+-- outer propositions so the kernel checks every node proof.
+/--
+info: sorts=0 funs=0 roots=[4, 5, 6, 7, 8, 9, 11]
+0: Node.tt
+1: Node.ff
+2: Node.atom (Srt.bv 8)
+3: Node.atom (Srt.bv 8)
+4: Node.bvule 8 2 3
+5: Node.bvule 8 2 3
+6: Node.bvule 8 2 3
+7: Node.not 5
+8: Node.not 5
+9: Node.not 5
+10: Node.eq (Srt.bv 8) 2 2
+11: Node.not 10
+-/
+#guard_msgs in
+example (x y : BitVec 8)
+    (_h₁ : x ≤ y) (_h₂ : x.ule y = true) (_h₃ : true = x.ule y)
+    (_h₄ : x.ule y = false) (_h₅ : false = x.ule y) (_h₆ : ¬(x.ule y = true)) :
     x = x := by
   sundance_reify; rename_i hn; exact hn rfl
 
