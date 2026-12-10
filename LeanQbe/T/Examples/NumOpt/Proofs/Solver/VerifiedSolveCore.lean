@@ -673,7 +673,7 @@ private theorem mk_rescale_spec {probPtr cfgPtr stPtr : BitVec 64}
     array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R
   refine ⟨ps, pb, P, sb.betaWs, sb.rWs, sb.thetaWs, st.cert, R', ?_, hVal,
     fun _ => hWf.1, hWf.2.2.2.2.2.2.1, hWf.2.1,
-    fun ok thetaWs' cert' m' hthL hm' => ?_⟩
+    fun ok thetaWs' cert' m' hthL hm' _ => ?_⟩
   · unfold FullMem at hm; rw [vsolvStateMem_split_cert, array64_split_null st.pBeta] at hm
     dsimp only [R']; exact sep_cast hm (by ac_rfl)
   · refine hCont ok thetaWs' cert' m' ⟨hWf.1, hthL, hWf.2.2⟩ ?_
@@ -1116,10 +1116,10 @@ private def StartInfo (P : UnifiedProb) (cfg : BwenVsolvCfgStruct)
   (cfg.warmStart = 0#32 →
     (fun j : Fin P.p => f64ValRat (betaWs0.getD j.val 0#64)) = unifiedZeroClamp P)
 
-private def CertifiedExitOk (P : UnifiedProb) (tolBits : BitVec 64)
+private def CertifiedExitOk (P : UnifiedProb) (cfg : BwenVsolvCfgStruct)
     (st' : BwenVsolvStateStruct) (sb' : VsolvBufs) : Prop :=
   st'.cert.certified = 1#64 ∧ st'.cert.errCode = bwenErrOk ∧
-  ColNormHiOk P sb'.cnhWs ∧
+  ((cfg.warmStart ≠ 2#32 ∨ st'.iters ≠ 0#64) → ColNormHiOk P sb'.cnhWs) ∧
   (f64IsFinite st'.cert.rad_hi = true →
     0 ≤ f64ValRat st'.cert.rad_hi ∧
     2 * f64ValRat st'.cert.gap_hi ≤ ratSq (f64ValRat st'.cert.rad_hi)) ∧
@@ -1128,7 +1128,7 @@ private def CertifiedExitOk (P : UnifiedProb) (tolBits : BitVec 64)
    ∃ C : Fin P.effNg → Rat,
      f64ValRat st'.cert.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
      ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) ∧
-  UnifiedCertWitness P sb'.betaWs tolBits st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi
+  UnifiedCertWitness P sb'.betaWs cfg.tol st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi
 
 /-- Parameterized contract for `bwen_vsolv_monotone_block_cycle` specialized to a fixed `P` and
 step relation `CycleRel cn2Ws betaWs betaWs'`. -/
@@ -1266,7 +1266,7 @@ private theorem mk_preNorm_spec {probPtr cfgPtr stPtr : BitVec 64}
     bwenVsolvPrecomputeNormsSpec (probPtr, stPtr, ()) m Q X := by
   refine ⟨ps, pb, P, st, sb, BwenVsolvCfgMem cfgPtr cfg ⋆ R,
     sep_cast hm (by unfold FullMem; ac_rfl), hVal, hWf,
-    fun ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hit
+    fun ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hit _ _ _ _
         hb1 hb2 hb3 hb4 hb5 hb6 hb7 hb8 hWf' hm' hComp hSound =>
       hCont ok st' sb' m' ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hit
         hb1 hb2 hb3 hb4 hb5 hb6 hb7 hb8 hWf'
@@ -1351,7 +1351,8 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
       (f64IsFinite cfg.tol = false ∨ ¬(0 ≤ f64ValRat cfg.tol)) → GoalPost P sb.betaWs)
     (hPreFail : ∀ P : UnifiedProb, ValidatedProb ps pb P →
       f64IsFinite cfg.tol = true → 0 ≤ f64ValRat cfg.tol →
-      (¬∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200) → GoalPost P sb.betaWs)
+      (¬∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200) →
+      ∀ betaWs', GoalPost P betaWs')
     (hCert : ∀ (P : UnifiedProb) (betaWs : List (BitVec 64)) (Dlo Phi ghi : BitVec 64),
       ValidatedProb ps pb P →
       UnifiedCertWitness P betaWs cfg.tol Dlo Phi ghi → GoalPost P betaWs)
@@ -1374,7 +1375,7 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
       VsolvPtrsEq st' st →
       VsolvBufsWf ps.n.toNat ps.p.toNat ps.nGroups.toNat st' sb' →
       FullMem probPtr ps pb cfgPtr cfg stPtr st' sb' R m' →
-      (ok = true → ∃ P : UnifiedProb, ValidatedProb ps pb P ∧ CertifiedExitOk P cfg.tol st' sb') →
+      (ok = true → ∃ P : UnifiedProb, ValidatedProb ps pb P ∧ CertifiedExitOk P cfg st' sb') →
       (cfgPtr ≠ 0#64 → ∀ P : UnifiedProb, ValidatedProb ps pb P → GoalPost P sb'.betaWs) →
       Q (ok, ()) m') :
     Func.wp Γ bwen_vsolv_solve_core_body (probPtr, cfgPtr, stPtr, ()) mem Q X := by
@@ -1426,7 +1427,7 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
       VsolvPtrsEq st' st →
       VsolvBufsWf P.n P.p P.ng st' sb' →
       FullMem probPtr ps pb cfgPtr cfg stPtr st' sb' R m' →
-      (ok = true → CertifiedExitOk P cfg.tol st' sb') →
+      (ok = true → CertifiedExitOk P cfg st' sb') →
       (cfgPtr ≠ 0#64 → GoalPost P sb'.betaWs) →
       Q (ok, ()) m' := fun ok st' sb' m' hpt hwf' hm' hok hgp =>
     hQ ok st' sb' m' hpt (hPn.symm ▸ hPp.symm ▸ hPng.symm ▸ hwf') hm'
@@ -1481,7 +1482,7 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                 (fun _ (chkFreq, ()) => ?_) (fun Jcf hJcf => ?_)
               rotate_left 1
               · sym => fsteps_nogrp; all_goals tactic => exact hJcf _
-              -- `st->iters = 0ULL; if (!bwen_vsolv_precompute_norms(prob, st)) ...`
+              -- `st->iters = 0ULL; while (j < p) { screen[j] = 0; if (warm_start == 0) beta[j] = clamp; }`
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -1491,158 +1492,211 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                     (P := FullMem probPtr ps pb cfgPtr cfg stPtr st0 sb R)
                     (by apply fullMem_view.mpr; dsimp only [st0]; framecalc)
                     fun m0 hm0 => ?_
-                  refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
-                    (hPreNorm _ _ _ X (mk_preNorm_spec hVal hWf0 hm0
-                      fun okPre st1 sb1 m1 hPtrs1 hIt1 hB1 _ _ _ _ _ _ _ hWf1 hm1
-                          hCompPre hSoundPre => ?_))
-                  cases okPre
-                  · -- `!precompute_norms`: set `err_code = 3`, return `false`
-                    have hm1V := fullMem_view.mp hm1
-                    let stErr : BwenVsolvStateStruct :=
-                      { st1 with cert := { st1.cert with errCode := bwenErrPrimalNonfin } }
-                    have hNotX : ¬∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200 :=
-                      fun hX => by have hT := hCompPre hX; cases hT
-                    sym =>
-                      fsteps_nogrp
+                  refine wp_loop_inv_mu (ts := [i64])
+                    (fun (j, ()) ml => j.toNat ≤ P.p ∧
+                      ∃ (scrBs' : List (BitVec 8)) (betaWs' : List (BitVec 64)),
+                        scrBs'.length = P.p ∧ betaWs'.length = P.p ∧
+                        (cfg.warmStart = 0#32 →
+                          ∀ k : Fin P.p, k.val < j.toNat →
+                            betaWs'.getD k.val 0#64 =
+                              ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64)) ∧
+                        FullMem probPtr ps pb cfgPtr cfg stPtr st0
+                          { sb with scrBs := scrBs', betaWs := betaWs' } R ml)
+                    (fun (j, ()) => P.p - j.toNat)
+                    (fun Ji hJi => ?_)
+                    (fun Ji (j, ()) ml
+                      ⟨hjLe, scrBs', betaWs', hscrL, hbetaL, hbetaEq, hml⟩ ihI => ?_)
+                  · sym =>
+                      fsteps
                       tactic =>
-                        refine hQP false stErr sb1 _ hPtrs1 hWf1 ?_ (fun h => nomatch h)
-                          (fun _ => hB1 ▸ hPreFail P hVal htolF htolNN hNotX)
-                        apply fullMem_view.mpr
-                        dsimp only [stErr, bwenErrPrimalNonfin]; framecalc
-                  -- `precompute_norms` succeeded!
-                  obtain ⟨hCnh1, hCn21⟩ := hSoundPre rfl
-                  have hIt1Z : st1.iters = 0#64 := hIt1
-                  -- Init loop: `while (j < p)`
+                        exact ⟨Nat.zero_le _, sb.scrBs, sb.betaWs, hWf0.2.2.1, hWf0.1,
+                          fun _ _ h => by simp at h, hm0⟩
+                  have hmlV := fullMem_view.mp hml
                   sym =>
                     fsteps_nogrp
-                    ftactic =>
-                      refine wp_loop_inv_mu (ts := [i64])
-                        (fun (j, ()) ml => j.toNat ≤ P.p ∧
-                          ∃ (scrBs' : List (BitVec 8)) (betaWs' : List (BitVec 64)),
-                            scrBs'.length = P.p ∧ betaWs'.length = P.p ∧
+                    · -- `j < p`: `screen[j] = 0; if (warm_start == 0) beta[j] = ...`
+                      ftactic =>
+                        have hjLt : j.toNat < P.p := by omega
+                        refine wp_join0
+                          (fun mA => ∃ betaWs'' : List (BitVec 64),
+                            betaWs''.length = P.p ∧
                             (cfg.warmStart = 0#32 →
-                              ∀ k : Fin P.p, k.val < j.toNat →
-                                betaWs'.getD k.val 0#64 =
-                                  ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64)) ∧
-                            FullMem probPtr ps pb cfgPtr cfg stPtr st1
-                              { sb1 with scrBs := scrBs', betaWs := betaWs' } R ml)
-                        (fun (j, ()) => P.p - j.toNat)
-                        (fun Ji hJi => ?_)
-                        (fun Ji (j, ()) ml
-                          ⟨hjLe, scrBs', betaWs', hscrL, hbetaL, hbetaEq, hml⟩ ihI => ?_)
-                      · sym =>
-                          fsteps
-                          tactic =>
-                            exact ⟨Nat.zero_le _, sb1.scrBs, sb1.betaWs, hWf1.2.2.1, hWf1.1,
-                              fun _ _ h => by simp at h, hm1⟩
-                      have hmlV := fullMem_view.mp hml
-                      sym =>
-                        fsteps_nogrp
-                        · -- `j < p`: `screen[j] = 0; if (warm_start == 0) beta[j] = ...`
+                              ∀ k : Fin P.p, k.val < j.toNat + 1 →
+                                betaWs''.getD k.val 0#64 =
+                                  ivClamp0 (pb.loWs.getD k.val 0#64)
+                                    (pb.hiWs.getD k.val 0#64)) ∧
+                            FullMem probPtr ps pb cfgPtr cfg stPtr st0
+                              { sb with scrBs := scrBs'.set j.toNat 0#8,
+                                        betaWs := betaWs'' } R mA)
+                          (fun _ mA ⟨betaWs'', hbL'', hbEq'', hmA⟩ => ?_)
+                          (fun Jws hJws => ?_)
+                        · sym =>
+                            fsteps_nogrp
+                            · tactic =>
+                                have hj1 := bv64_add1_toNat j
+                                  (by unfold bwenMaxDim at hPpMax; omega)
+                                rw [hj1]; omega
+                            · tactic =>
+                                have hj1 := bv64_add1_toNat j
+                                  (by unfold bwenMaxDim at hPpMax; omega)
+                                exact ⟨by rw [hj1]; omega, scrBs'.set j.toNat 0#8, betaWs'',
+                                  by simp [hscrL], hbL'',
+                                  fun h0 k hk => hbEq'' h0 k (by rw [hj1] at hk; exact hk), hmA⟩
+                        -- Entry of `if (cfg->warm_start == 0u)`
+                        sym =>
+                          fsteps_nogrp
+                          · -- `cfg.warmStart == 0#32`: `iv_clamp(0.0, lo[j], hi[j])`
+                            ftactic =>
+                              have hC :=
+                                hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
+                              have hloN := decodeLoBound_not_nan hC.2.2.2.2.2.2.1
+                              have hhiN := decodeHiBound_not_nan hC.2.2.2.2.2.2.2
+                              have hloG : pb.loWs[j.toNat]'(by omega) =
+                                  pb.loWs.getD j.toNat 0#64 :=
+                                getElem_eq_getD pb.loWs 0#64 (by omega) rfl
+                              have hhiG : pb.hiWs[j.toNat]'(by omega) =
+                                  pb.hiWs.getD j.toNat 0#64 :=
+                                getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
+                              have hloN' :
+                                  ¬((9218868437227405312#64 : BitVec 64).toNat <
+                                    (pb.loWs[j.toNat]'(by omega) &&&
+                                      9223372036854775807#64).toNat) := hloG ▸ hloN
+                              have hhiN' :
+                                  ¬((9218868437227405312#64 : BitVec 64).toNat <
+                                    (pb.hiWs[j.toNat]'(by omega) &&&
+                                      9223372036854775807#64).toNat) := hhiG ▸ hhiN
+                              refine wp_join_same (ts := [f64])
+                                (fun (v, ()) =>
+                                  v = ivClamp0 (pb.loWs.getD j.toNat 0#64)
+                                    (pb.hiWs.getD j.toNat 0#64))
+                                (fun _ (v, ()) hv => ?_) (fun Jcl hJcl => ?_)
+                              · sym =>
+                                  fsteps_nogrp
+                                  tactic =>
+                                    have hidx : (j * 8#64).toNat / 8 = j.toNat :=
+                                      bv64_mul8_div8 j (by unfold bwenMaxDim at hPpMax; omega)
+                                    refine ⟨betaWs'.set j.toNat v, by simp [hbetaL],
+                                      fun h0 k hk => ?_, ?_⟩
+                                    · by_cases hkj : k.val = j.toNat
+                                      · rw [hkj, getD_set_self betaWs' j.toNat v 0#64
+                                          (by omega), hv]
+                                      · rw [getD_set_ne betaWs' j.toNat k.val v 0#64 (by omega)]
+                                        exact hbetaEq h0 k (by omega)
+                                    · apply fullMem_view.mpr; rw [← hidx]; framecalc
+                              · refine wp_join0_same False (fun _ hF => False.elim hF)
+                                  (fun Jnan hJnan => ?_)
+                                sym =>
+                                  fsteps_nogrp
+                                  · tactic =>
+                                      have hltT : fcmpLeaf .lt .d 0#64
+                                          (pb.loWs.getD j.toNat 0#64) = true := by
+                                        rw [← hloG]; exact (by assumption)
+                                      dsimp only [ivClamp0]; rw [hltT]
+                                      simp only [↓reduceIte]; exact hloG
+                                  · tactic =>
+                                      have hltF : fcmpLeaf .lt .d 0#64
+                                          (pb.loWs.getD j.toNat 0#64) = false := by
+                                        rw [← hloG]; exact (by assumption)
+                                      have hgtT : fcmpLeaf .gt .d 0#64
+                                          (pb.hiWs.getD j.toNat 0#64) = true := by
+                                        rw [← hhiG]; exact (by assumption)
+                                      dsimp only [ivClamp0]; rw [hltF, hgtT]
+                                      simp only [Bool.false_eq_true, ↓reduceIte]; exact hhiG
+                                  · tactic =>
+                                      have hltF : fcmpLeaf .lt .d 0#64
+                                          (pb.loWs.getD j.toNat 0#64) = false := by
+                                        rw [← hloG]; exact (by assumption)
+                                      have hgtF : fcmpLeaf .gt .d 0#64
+                                          (pb.hiWs.getD j.toNat 0#64) = false := by
+                                        rw [← hhiG]; exact (by assumption)
+                                      dsimp only [ivClamp0]; rw [hltF, hgtF]; rfl
+                          · -- `cfg.warmStart ≠ 0#32`: skip beta init, jump `Jws`
+                            tactic =>
+                              refine ⟨betaWs', hbetaL, fun h0 => absurd h0 (by assumption), ?_⟩
+                              apply fullMem_view.mpr; framecalc
+                    · -- Exit init loop (`j = p`)! Fast 0-cycle exit on `warm_start == 2u`, then `precompute_norms`!
+                      ftactic =>
+                        let sbInit : VsolvBufs := { sb with scrBs := scrBs', betaWs := betaWs' }
+                        have hWfInit : VsolvBufsWf P.n P.p P.ng st0 sbInit :=
+                          ⟨hbetaL, hWf0.2.1, hscrL, hWf0.2.2.2⟩
+                        refine wp_join0
+                          (fun mP =>
+                            ∃ (stP : BwenVsolvStateStruct) (sbP : VsolvBufs),
+                              VsolvPtrsEq stP st ∧ stP.iters = 0#64 ∧
+                              sbP.betaWs = betaWs' ∧ sbP.scrBs = scrBs' ∧
+                              VsolvBufsWf P.n P.p P.ng stP sbP ∧
+                              FullMem probPtr ps pb cfgPtr cfg stPtr stP sbP R mP)
+                          (fun _ mP ⟨stP, sbP, hPtrsP, hItPZ, hBwsP, hScrP, hWfP2, hmP⟩ => ?_)
+                          (fun Jpre hJpre => ?_)
+                        rotate_left 1
+                        · -- Entry of `if (cfg->warm_start == 2u) { if (bwen_check_cert_validated(...)) return true; }`
+                          sym =>
+                            fsteps_nogrp
+                            · -- `cfg.warmStart == 2#32`
+                              ftactic =>
+                                have hws2 : cfg.warmStart = 2#32 := by assumption
+                                refine head_wp_call
+                                  (vs := (probPtr, st0.pBeta, st0.pTheta, cfg.tol,
+                                    st0.pWork2n, stPtr, ())) rfl
+                                  (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWfInit hml
+                                    fun okC w2nC certC mC hWfC hmC hOkC => ?_))
+                                let stC : BwenVsolvStateStruct := { st0 with cert := certC }
+                                let sbC : VsolvBufs := { sbInit with w2nWs := w2nC }
+                                cases okC
+                                · sym =>
+                                    fsteps_nogrp
+                                    tactic =>
+                                      exact ⟨stC, sbC, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+                                        rfl, rfl, rfl⟩, rfl, rfl, rfl, hWfC, hmC⟩
+                                · sym =>
+                                    fsteps_nogrp
+                                    tactic =>
+                                      obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hOkC rfl
+                                      exact hQP true stC sbC mC
+                                        ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+                                        hWfC hmC
+                                        (fun _ => ⟨h1, h2, fun hne => by
+                                          rcases hne with hne | hne
+                                          · exact absurd hws2 hne
+                                          · exact absurd rfl hne, h3, h4, h5, hw⟩)
+                                        (fun _ => hCert P _ _ _ _ hVal hw)
+                            · -- `cfg.warmStart ≠ 2#32`
+                              tactic =>
+                                exact ⟨st0, sbInit, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+                                  rfl, rfl, rfl⟩, rfl, rfl, rfl, hWfInit, hml⟩
+                        -- Now run `bwen_vsolv_precompute_norms(prob, st)`!
+                        sym =>
+                          fsteps_nogrp
                           ftactic =>
-                            have hjLt : j.toNat < P.p := by omega
-                            refine wp_join0
-                              (fun mA => ∃ betaWs'' : List (BitVec 64),
-                                betaWs''.length = P.p ∧
-                                (cfg.warmStart = 0#32 →
-                                  ∀ k : Fin P.p, k.val < j.toNat + 1 →
-                                    betaWs''.getD k.val 0#64 =
-                                      ivClamp0 (pb.loWs.getD k.val 0#64)
-                                        (pb.hiWs.getD k.val 0#64)) ∧
-                                FullMem probPtr ps pb cfgPtr cfg stPtr st1
-                                  { sb1 with scrBs := scrBs'.set j.toNat 0#8,
-                                             betaWs := betaWs'' } R mA)
-                              (fun _ mA ⟨betaWs'', hbL'', hbEq'', hmA⟩ => ?_)
-                              (fun Jws hJws => ?_)
-                            · sym =>
+                            refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
+                              (hPreNorm _ _ _ X (mk_preNorm_spec hVal hWfP2 hmP
+                                fun okPre st1 sb1 m1 hPtrs1' hIt1 hB1 _ _ _ _ _ _ _ hWf1 hm1
+                                    hCompPre hSoundPre => ?_))
+                            have hPtrs1 : VsolvPtrsEq st1 st := vsolvPtrsEq_trans hPtrs1' hPtrsP
+                            cases okPre
+                            · -- `!precompute_norms`: set `err_code = 3`, return `false`
+                              have hm1V := fullMem_view.mp hm1
+                              let stErr : BwenVsolvStateStruct :=
+                                { st1 with cert := { st1.cert with errCode := bwenErrPrimalNonfin } }
+                              have hNotX : ¬∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200 :=
+                                fun hX => by have hT := hCompPre hX; cases hT
+                              sym =>
                                 fsteps_nogrp
-                                · tactic =>
-                                    have hj1 := bv64_add1_toNat j
-                                      (by unfold bwenMaxDim at hPpMax; omega)
-                                    rw [hj1]; omega
-                                · tactic =>
-                                    have hj1 := bv64_add1_toNat j
-                                      (by unfold bwenMaxDim at hPpMax; omega)
-                                    exact ⟨by rw [hj1]; omega, scrBs'.set j.toNat 0#8, betaWs'',
-                                      by simp [hscrL], hbL'',
-                                      fun h0 k hk => hbEq'' h0 k (by rw [hj1] at hk; exact hk), hmA⟩
-                            -- Entry of `if (cfg->warm_start == 0u)`
+                                tactic =>
+                                  refine hQP false stErr sb1 _ hPtrs1 hWf1 ?_ (fun h => nomatch h)
+                                    (fun _ => hPreFail P hVal htolF htolNN hNotX sb1.betaWs)
+                                  apply fullMem_view.mpr
+                                  dsimp only [stErr, bwenErrPrimalNonfin]; framecalc
+                            -- `precompute_norms` succeeded!
+                            obtain ⟨hCnh1, hCn21⟩ := hSoundPre rfl
+                            have hIt1Z : st1.iters = 0#64 := hIt1.trans hItPZ
+                            have hml1 := hm1
+                            let sb2 : VsolvBufs := sb1
+                            have hWf2 : VsolvBufsWf P.n P.p P.ng st1 sb2 := hWf1
+                            have hmlV1 := fullMem_view.mp hml1
                             sym =>
                               fsteps_nogrp
-                              · -- `cfg.warmStart == 0#32`: `iv_clamp(0.0, lo[j], hi[j])`
-                                ftactic =>
-                                  have hC :=
-                                    hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
-                                  have hloN := decodeLoBound_not_nan hC.2.2.2.2.2.2.1
-                                  have hhiN := decodeHiBound_not_nan hC.2.2.2.2.2.2.2
-                                  have hloG : pb.loWs[j.toNat]'(by omega) =
-                                      pb.loWs.getD j.toNat 0#64 :=
-                                    getElem_eq_getD pb.loWs 0#64 (by omega) rfl
-                                  have hhiG : pb.hiWs[j.toNat]'(by omega) =
-                                      pb.hiWs.getD j.toNat 0#64 :=
-                                    getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
-                                  have hloN' :
-                                      ¬((9218868437227405312#64 : BitVec 64).toNat <
-                                        (pb.loWs[j.toNat]'(by omega) &&&
-                                          9223372036854775807#64).toNat) := hloG ▸ hloN
-                                  have hhiN' :
-                                      ¬((9218868437227405312#64 : BitVec 64).toNat <
-                                        (pb.hiWs[j.toNat]'(by omega) &&&
-                                          9223372036854775807#64).toNat) := hhiG ▸ hhiN
-                                  refine wp_join_same (ts := [f64])
-                                    (fun (v, ()) =>
-                                      v = ivClamp0 (pb.loWs.getD j.toNat 0#64)
-                                        (pb.hiWs.getD j.toNat 0#64))
-                                    (fun _ (v, ()) hv => ?_) (fun Jcl hJcl => ?_)
-                                  · sym =>
-                                      fsteps_nogrp
-                                      tactic =>
-                                        have hidx : (j * 8#64).toNat / 8 = j.toNat :=
-                                          bv64_mul8_div8 j (by unfold bwenMaxDim at hPpMax; omega)
-                                        refine ⟨betaWs'.set j.toNat v, by simp [hbetaL],
-                                          fun h0 k hk => ?_, ?_⟩
-                                        · by_cases hkj : k.val = j.toNat
-                                          · rw [hkj, getD_set_self betaWs' j.toNat v 0#64
-                                              (by omega), hv]
-                                          · rw [getD_set_ne betaWs' j.toNat k.val v 0#64 (by omega)]
-                                            exact hbetaEq h0 k (by omega)
-                                        · apply fullMem_view.mpr; rw [← hidx]; framecalc
-                                  · refine wp_join0_same False (fun _ hF => False.elim hF)
-                                      (fun Jnan hJnan => ?_)
-                                    sym =>
-                                      fsteps_nogrp
-                                      · tactic =>
-                                          have hltT : fcmpLeaf .lt .d 0#64
-                                              (pb.loWs.getD j.toNat 0#64) = true := by
-                                            rw [← hloG]; exact (by assumption)
-                                          dsimp only [ivClamp0]; rw [hltT]
-                                          simp only [↓reduceIte]; exact hloG
-                                      · tactic =>
-                                          have hltF : fcmpLeaf .lt .d 0#64
-                                              (pb.loWs.getD j.toNat 0#64) = false := by
-                                            rw [← hloG]; exact (by assumption)
-                                          have hgtT : fcmpLeaf .gt .d 0#64
-                                              (pb.hiWs.getD j.toNat 0#64) = true := by
-                                            rw [← hhiG]; exact (by assumption)
-                                          dsimp only [ivClamp0]; rw [hltF, hgtT]
-                                          simp only [Bool.false_eq_true, ↓reduceIte]; exact hhiG
-                                      · tactic =>
-                                          have hltF : fcmpLeaf .lt .d 0#64
-                                              (pb.loWs.getD j.toNat 0#64) = false := by
-                                            rw [← hloG]; exact (by assumption)
-                                          have hgtF : fcmpLeaf .gt .d 0#64
-                                              (pb.hiWs.getD j.toNat 0#64) = false := by
-                                            rw [← hhiG]; exact (by assumption)
-                                          dsimp only [ivClamp0]; rw [hltF, hgtF]; rfl
-                              · -- `cfg.warmStart ≠ 0#32`: skip beta init, jump `Jws`
-                                tactic =>
-                                  refine ⟨betaWs', hbetaL, fun h0 => absurd h0 (by assumption), ?_⟩
-                                  apply fullMem_view.mpr; framecalc
-                        · -- Exit init loop (`j = p`)!
-                          ftactic =>
-                            let sb2 : VsolvBufs := { sb1 with scrBs := scrBs', betaWs := betaWs' }
-                            have hWf2 : VsolvBufsWf P.n P.p P.ng st1 sb2 :=
-                              ⟨hbetaL, hWf1.2.1, hscrL, hWf1.2.2.2⟩
+                              ftactic => {
                             -- Join before `u64 since_chk = 0ULL; while (st->iters < max_iters)`
                             refine wp_join0
                               (fun mS =>
@@ -1663,7 +1717,7 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                                   ftactic =>
                                     have hwsNe : cfg.warmStart ≠ 0#32 := by assumption
                                     refine head_wp_call (vs := (probPtr, cfgPtr, stPtr, ())) rfl
-                                      (hSafeStart _ _ _ X (mk_safeStart_spec hVal hWf2 hml
+                                      (hSafeStart _ _ _ X (mk_safeStart_spec hVal hWf2 hml1
                                         fun okS stS sbS mS hPtrsS hItS _ hCn2S hCnhS _ _ _
                                             hWfS hmS hT hF => ?_))
                                     cases okS
@@ -1679,23 +1733,26 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                                           obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hT rfl
                                           exact hQP true stS sbS mS
                                             (vsolvPtrsEq_trans hPtrsS hPtrs1) hWfS hmS
-                                            (fun _ => ⟨h1, h2, hCnhS ▸ hCnh1, h3, h4, h5, hw⟩)
+                                            (fun _ => ⟨h1, h2, fun _ => hCnhS ▸ hCnh1, h3, h4, h5,
+                                              hw⟩)
                                             (fun _ => hCert P _ _ _ _ hVal hw)
                                 · -- `cfg.warmStart == 0#32`: cold-start cert check
                                   ftactic =>
                                     have hwsEq : cfg.warmStart = 0#32 := by assumption
                                     have hbAll : ∀ k : Fin P.p,
-                                        betaWs'.getD k.val 0#64 =
+                                        sb2.betaWs.getD k.val 0#64 =
                                           ivClamp0 (pb.loWs.getD k.val 0#64)
                                             (pb.hiWs.getD k.val 0#64) :=
-                                      fun k => hbetaEq hwsEq k (by omega)
-                                    have hStartCold : StartInfo P cfg betaWs' :=
-                                      ⟨hbetaL, tier1StartOk_of_zeroClamp hVal hbAll,
+                                      fun k => by
+                                        dsimp only [sb2]; rw [hB1, hBwsP]
+                                        exact hbetaEq hwsEq k (by omega)
+                                    have hStartCold : StartInfo P cfg sb2.betaWs :=
+                                      ⟨hWf2.1, tier1StartOk_of_zeroClamp hVal hbAll,
                                         fun _ => funext fun k => by
                                           rw [hbAll k]
                                           exact (ivClamp0_valRat_eq_unifiedZeroClamp hVal k).2⟩
                                     refine head_wp_call (vs := (probPtr, st1.pBeta, st1.pR, ())) rfl
-                                      (hRefr _ _ _ X (mk_refresh_spec hVal hWf2 hml
+                                      (hRefr _ _ _ X (mk_refresh_spec hVal hWf2 hml1
                                         fun rWs3 m3 hWf3 hm3 => ?_))
                                     let sb3 : VsolvBufs := { sb2 with rWs := rWs3 }
                                     have hm3V := fullMem_view.mp hm3
@@ -1738,7 +1795,8 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                                                 tactic =>
                                                   obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hokC rfl
                                                   exact hQP true st5 sb5 m5 hPtrs1 hWf5 hm5
-                                                    (fun _ => ⟨h1, h2, hCnh1, h3, h4, h5, hw⟩)
+                                                    (fun _ => ⟨h1, h2, fun _ => hCnh1, h3, h4, h5,
+                                                      hw⟩)
                                                     (fun _ => hCert P _ _ _ _ hVal hw)
                             -- Main `while (st->iters < max_iters)` loop + post-loop!
                             let betaWs0 := sbS.betaWs
@@ -1898,7 +1956,8 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                                                             exact hQP true stC3 sbC3 mC3 hPtrsL
                                                               hWfC3 hmC3
                                                               (fun _ => ⟨h1, h2,
-                                                                (hCnh_1.trans hCnhL) ▸ hCnh1,
+                                                                fun _ =>
+                                                                  (hCnh_1.trans hCnhL) ▸ hCnh1,
                                                                 h3, h4, h5, hw⟩)
                                                               (fun _ => hCert P _ _ _ _ hVal hw)
                                   · -- Loop exit (`¬(st->iters < max_iters)`)!
@@ -1951,7 +2010,9 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                                                   refine hQP okC stF3 sbF3 mF3 hPtrsL hWfF3 hmF3
                                                     (fun hT => ?_) (fun _ => hGoal)
                                                   obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hokC hT
-                                                  exact ⟨h1, h2, hCnhL ▸ hCnh1, h3, h4, h5, hw⟩
+                                                  exact ⟨h1, h2, fun _ => hCnhL ▸ hCnh1, h3, h4,
+                                                    h5, hw⟩
+                              }
           · -- `!(cfg->tol >= 0.0)` -> `Jbad2`
             tactic =>
               have htolF : f64IsFinite cfg.tol = true :=
@@ -1996,7 +2057,7 @@ public theorem bwen_vsolv_solve_core_wp (Γ : Env)
     rcases hbad with hf | hn
     · rw [hf] at htolF; cases htolF
     · exact absurd htolNN hn
-  · intro P _ _ _ hNotX _ _ _ _ loVal hiVal hlo hhi hcurv Rreg
+  · intro P _ _ _ hNotX _ _ _ _ _ loVal hiVal hlo hhi hcurv Rreg
     exfalso
     exact hNotX fun i j => Rat.le_trans (Rreg.hX i j) Rreg.hNoOverflow.1
   · intro P betaWs Dlo Phi ghi hVal hw hng0 _ _ _ loVal hiVal hlo hhi hcurv _ βstar _
@@ -2112,7 +2173,7 @@ public theorem Tier2DgnSolveConverges.le_tol_of_box
           VsolvStateMem stPtr st' sb' ⋆ R) m' →
         (ok = true →
           st'.cert.certified = 1#64 ∧ st'.cert.errCode = bwenErrOk ∧
-          ColNormHiOk P sb'.cnhWs ∧
+          ((cfg.warmStart ≠ 2#32 ∨ st'.iters ≠ 0#64) → ColNormHiOk P sb'.cnhWs) ∧
           (f64IsFinite st'.cert.rad_hi = true →
             0 ≤ f64ValRat st'.cert.rad_hi ∧
             2 * f64ValRat st'.cert.gap_hi ≤ ratSq (f64ValRat st'.cert.rad_hi)) ∧
@@ -2168,7 +2229,7 @@ public theorem bwen_vsolv_solve_core_tier2_dgn_wp (Γ : Env)
     rcases hbad with hf | hn
     · rw [hf] at htolF; cases htolF
     · exact absurd htolNN hn
-  · intro P' _ _ _ hNotX hEq _ _ _ hX _
+  · intro P' _ _ _ hNotX _ hEq _ _ _ hX _
     subst hEq; exact absurd hX hNotX
   · intro P' betaWs Dlo Phi ghi _ hw hEq _ _ _ _ hFcert
     subst hEq; exact Or.inl (hFcert betaWs Dlo Phi ghi hw)

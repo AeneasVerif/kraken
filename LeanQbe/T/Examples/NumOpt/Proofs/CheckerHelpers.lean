@@ -685,6 +685,107 @@ theorem unifiedCertWitness_congr {P P' : UnifiedProb} {betaWs : List (BitVec 64)
     rfl
   exact hPeq ▸ hw
 
+/-- Precomputed per-group Cauchy–Schwarz context for zero-`abs_s` norm-bounded dot products. -/
+structure NormDotCtx (n : Nat) (θ : RVec n)
+    (inv1mcHi ctHi etaN : BitVec 64) : Type where
+  nuHi : BitVec 64
+  denomLo : BitVec 64
+  coeffHi : BitVec 64
+  oneMcLo : BitVec 64
+  tauHi : BitVec 64
+  hnu : (n : Rat) * u64 ≤ f64ValRat nuHi
+  hden : f64ValRat denomLo ≤ 1 - f64ValRat nuHi
+  hdenPos : 0 < f64ValRat denomLo
+  hcoeff : f64ValRat nuHi / f64ValRat denomLo ≤ f64ValRat coeffHi
+  hetaN : ((n : Rat) * eta64) / f64ValRat denomLo ≤ f64ValRat etaN
+  honeMc : f64ValRat oneMcLo ≤ 1 - f64ValRat coeffHi
+  honeMcPos : 0 < f64ValRat oneMcLo
+  hinv1mc : 1 / f64ValRat oneMcLo ≤ f64ValRat inv1mcHi
+  hinv1mcNN : 0 ≤ f64ValRat inv1mcHi
+  htauNN : 0 ≤ f64ValRat tauHi
+  htauSq : normSq θ ≤ ratSq (f64ValRat tauHi)
+  hct : f64ValRat coeffHi * f64ValRat tauHi ≤ f64ValRat ctHi
+  hctNN : 0 ≤ f64ValRat ctHi
+
+theorem norm_dot_enclosure_of_ctx {n : Nat} {a θ : RVec n}
+    {s a2 inv1mcHi ctHi etaN errHi vLo vHi : BitVec 64}
+    (hctx : NormDotCtx n θ inv1mcHi ctHi etaN)
+    (hS : ∃ d c_eta, d ≤ n ∧ c_eta ≤ (n : Rat) * ratPow (1 + u64) d ∧
+      (f64ValRat s - dot a θ).abs ≤
+        (ratPow (1 + u64) d - 1) * finSum (fun i => (a i * θ i).abs) + c_eta * eta64)
+    (hX : ∃ d c_eta, d ≤ n ∧ c_eta ≤ (n : Rat) * ratPow (1 + u64) d ∧
+      (f64ValRat a2 - normSq a).abs ≤
+        (ratPow (1 + u64) d - 1) * normSq a + c_eta * eta64)
+    (hErr : ∃ ca : BitVec 64, f64IsFinite ca = true ∧ 0 ≤ f64ValRat ca ∧
+      f64ValRat inv1mcHi * (f64ValRat a2 + f64ValRat etaN) ≤ ratSq (f64ValRat ca) ∧
+      f64ValRat ctHi * f64ValRat ca + f64ValRat etaN ≤ f64ValRat errHi)
+    (hlo : f64ValRat vLo ≤ f64ValRat s - f64ValRat errHi)
+    (hhi : f64ValRat s + f64ValRat errHi ≤ f64ValRat vHi) :
+    f64ValRat vLo ≤ dot a θ ∧ dot a θ ≤ f64ValRat vHi := by
+  obtain ⟨hnu_lt1, hcf, heta_bd⟩ :=
+    norm_coeff_hi_bound hctx.hnu hctx.hden hctx.hdenPos hctx.hcoeff
+  obtain ⟨dS, cS, hdS, hcS, hbdS⟩ := hS
+  obtain ⟨dX, cX, hdX, hcX, hbdX⟩ := hX
+  obtain ⟨ca, _, hca0, hcaSq0, herr0⟩ := hErr
+  have hu0 : 0 ≤ u64 := Rat.le_of_lt u64_pos
+  have heta0 : 0 ≤ eta64 := Rat.le_of_lt eta64_pos
+  have hden_pos : 0 < 1 - (n : Rat) * u64 := by grind
+  have hpowX : ratPow (1 + u64) dX ≤ ratPow (1 + u64) n :=
+    ratPow_mono_of_ge_one (by grind) hdX
+  have hgam := one_add_pow_sub_one_le_gamma hu0 n hnu_lt1
+  unfold highamGamma at hgam
+  have hpow_n : ratPow (1 + u64) n ≤ 1 / (1 - (n : Rat) * u64) := by
+    have heq : ((n : Rat) * u64) / (1 - (n : Rat) * u64) + 1 = 1 / (1 - (n : Rat) * u64) := by
+      have hne : 1 - (n : Rat) * u64 ≠ 0 := by grind
+      grind
+    grind
+  have hcx_le : cX * eta64 ≤ f64ValRat etaN := by
+    have h1 := Rat.mul_le_mul_of_nonneg_left (Rat.le_trans hpowX hpow_n)
+      (Rat.natCast_nonneg (a := n))
+    have h2 := Rat.mul_le_mul_of_nonneg_right (Rat.le_trans hcX h1) heta0
+    have heq : (n : Rat) * (1 / (1 - (n : Rat) * u64)) * eta64 =
+        ((n : Rat) * eta64) / (1 - (n : Rat) * u64) := by grind
+    have h3 := hctx.hetaN
+    grind
+  have hna_nn : 0 ≤ normSq a := normSq_nonneg a
+  have hmul_na := Rat.mul_le_mul_of_nonneg_right
+    (show ratPow (1 + u64) dX - 1 ≤ f64ValRat hctx.coeffHi by grind) hna_nn
+  rw [rat_abs_le_iff] at hbdX
+  have h1mc_na : f64ValRat hctx.oneMcLo * normSq a ≤ f64ValRat a2 + f64ValRat etaN := by
+    have h1 := Rat.mul_le_mul_of_nonneg_right hctx.honeMc hna_nn
+    grind
+  have hna_le_ca : normSq a ≤ ratSq (f64ValRat ca) := by
+    have h1 := Rat.mul_le_mul_of_nonneg_left h1mc_na
+      (rat_div_nonneg (a := (1 : Rat)) (by decide) hctx.honeMcPos)
+    have h2 : (1 / f64ValRat hctx.oneMcLo) * (f64ValRat hctx.oneMcLo * normSq a) = normSq a := by
+      have hpos := hctx.honeMcPos
+      have hne : f64ValRat hctx.oneMcLo ≠ 0 := by grind
+      grind
+    have hsum_nn : 0 ≤ f64ValRat a2 + f64ValRat etaN := by
+      have := Rat.mul_nonneg (Rat.le_of_lt hctx.honeMcPos) hna_nn; grind
+    have h3 := Rat.mul_le_mul_of_nonneg_right hctx.hinv1mc hsum_nn
+    grind
+  have herr_le : f64ValRat hctx.coeffHi * (f64ValRat ca * f64ValRat hctx.tauHi) + f64ValRat etaN ≤
+      f64ValRat errHi := by
+    have h1 := Rat.mul_le_mul_of_nonneg_right hctx.hct hca0
+    grind
+  exact iv_dot_norm_fma_enclosure hdS hca0 hctx.htauNN hna_le_ca hctx.htauSq hcS hbdS
+    hctx.hnu hctx.hden hctx.hdenPos hctx.hcoeff hctx.hetaN herr_le hlo hhi
+
+theorem finSum_abs_col_eq {n n' : Nat} (hn : n' = n)
+    {colWs thetaWs : List (BitVec 64)} {xCol : RVec n}
+    (hx : ∀ i : Fin n', f64ValRat (colWs.getD i.val 0#64) = xCol ⟨i.val, by omega⟩) :
+    finSum (fun i : Fin n' =>
+        (f64ValRat (colWs.getD i.val 0#64) * f64ValRat (thetaWs.getD i.val 0#64)).abs) =
+      finSum (fun i : Fin n => (xCol i * f64ValRat (thetaWs.getD i.val 0#64)).abs) := by
+  subst hn; exact finSum_congr fun i => by rw [hx i]
+
+theorem normSq_col_eq {n n' : Nat} (hn : n' = n)
+    {colWs : List (BitVec 64)} {xCol : RVec n}
+    (hx : ∀ i : Fin n', f64ValRat (colWs.getD i.val 0#64) = xCol ⟨i.val, by omega⟩) :
+    normSq (fun i : Fin n' => f64ValRat (colWs.getD i.val 0#64)) = normSq xCol := by
+  subst hn; unfold normSq; exact finSum_congr fun i => by dsimp only; rw [hx i]
+
 end
 
 end LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers

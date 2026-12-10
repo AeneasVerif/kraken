@@ -469,23 +469,48 @@ BWEN_FN bool bwen_primal_upper(const BwenProb *prob, const f64 *beta,
  * Returns +Inf on dual infeasibility or non-finite intermediate.
  */
 BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
-                                     const f64 *beta, const f64 *theta,
-                                     BwenCertOut *out) {
+                               const f64 *beta, const f64 *theta,
+                               BwenCertOut *out, f64 tau_hi) {
   u64 n = prob->n;
   u64 g0 = bwen_grp_start(prob, g);
   u64 g1 = bwen_grp_end(prob, g);
   u32 kd = bwen_grp_kind(prob, g);
   f64 gw = bwen_grp_weight(prob, g);
 
+  f64 nf = (f64)n;
+  f64 nu_hi = f64_mul_hi(nf, iv_u());
+  f64 denom_lo = f64_sub_lo(1.0, nu_hi);
+  if (!iv_is_finite(denom_lo) || !(denom_lo > 0.0)) {
+    return iv_pinf();
+  }
+  f64 coeff_hi = f64_div_hi(nu_hi, denom_lo);
+  f64 eta_n = f64_div_hi(f64_mul_hi(nf, iv_eta()), denom_lo);
+  f64 one_m_c_lo = f64_sub_lo(1.0, coeff_hi);
+  if (!iv_is_finite(one_m_c_lo) || !(one_m_c_lo > 0.0)) {
+    return iv_pinf();
+  }
+  f64 inv_1mc_hi = f64_div_hi(1.0, one_m_c_lo);
+  f64 ct_hi = f64_mul_hi(coeff_hi, tau_hi);
+  if (!iv_is_finite(inv_1mc_hi) || !iv_is_finite(eta_n) || !iv_is_finite(ct_hi)) {
+    return iv_pinf();
+  }
+
   if (kd == BWEN_KIND_BWEN || gw == 0.0) {
     f64 sum_hi = 0.0;
     u64 j = g0;
     while (j < g1) {
-      if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
-        return iv_pinf();
+      f64 cj = iv_pinf();
+      if (iv_dot_and_norm_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi) &&
+          iv_norm_enclose_pair(inv_1mc_hi, ct_hi, eta_n, &out->tmp_lo, &out->tmp_hi)) {
+        cj = bwen_coord_conj_hi_p(prob, j, out->tmp_lo, out->tmp_hi);
       }
-      f64 cj = bwen_coord_conj_hi_p(prob, j, out->tmp_lo, out->tmp_hi);
-      if (!iv_is_finite(cj)) { return iv_pinf(); }
+      if (!iv_is_finite(cj) || cj != 0.0) {
+        if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
+          return iv_pinf();
+        }
+        cj = bwen_coord_conj_hi_p(prob, j, out->tmp_lo, out->tmp_hi);
+        if (!iv_is_finite(cj)) { return iv_pinf(); }
+      }
       sum_hi = f64_add_hi(sum_hi, cj);
       j = j + 1ULL;
     }
@@ -499,7 +524,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
       f64 m_hi = 0.0;
       u64 j = g0;
       while (j < g1) {
-        if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
+        if (!iv_dot_and_norm_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi) ||
+            !iv_norm_enclose_pair(inv_1mc_hi, ct_hi, eta_n, &out->tmp_lo, &out->tmp_hi)) {
           return iv_pinf();
         }
         f64 sp = f64_sub_hi(out->tmp_hi, prob->lam_pos[j]);
@@ -526,7 +552,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
     f64 h2_hi = 0.0;
     j = g0;
     while (j < g1) {
-      if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
+      if (!iv_dot_and_norm_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi) ||
+          !iv_norm_enclose_pair(inv_1mc_hi, ct_hi, eta_n, &out->tmp_lo, &out->tmp_hi)) {
         return iv_pinf();
       }
       f64 v_lo = out->tmp_lo;
@@ -559,7 +586,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
     f64 sq_hi = 0.0;
     u64 j = g0;
     while (j < g1) {
-      if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
+      if (!iv_dot_and_norm_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi) ||
+          !iv_norm_enclose_pair(inv_1mc_hi, ct_hi, eta_n, &out->tmp_lo, &out->tmp_hi)) {
         return iv_pinf();
       }
       f64 sp = f64_sub_hi(out->tmp_hi, prob->lam_pos[j]);
@@ -624,7 +652,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
     f64 sm_sq = 0.0;
     j = g0;
     while (j < g1) {
-      if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
+      if (!iv_dot_and_norm_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi) ||
+          !iv_norm_enclose_pair(inv_1mc_hi, ct_hi, eta_n, &out->tmp_lo, &out->tmp_hi)) {
         return iv_pinf();
       }
       f64 vm = 0.5 * (out->tmp_lo + out->tmp_hi);
@@ -642,7 +671,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
       f64 h2_try = 0.0;
       j = g0;
       while (j < g1) {
-        if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
+        if (!iv_dot_and_norm_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi) ||
+            !iv_norm_enclose_pair(inv_1mc_hi, ct_hi, eta_n, &out->tmp_lo, &out->tmp_hi)) {
           return iv_pinf();
         }
         f64 vm = 0.5 * (out->tmp_lo + out->tmp_hi);
@@ -668,7 +698,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
   f64 h2_hi = 0.0;
   j = g0;
   while (j < g1) {
-    if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
+    if (!iv_dot_and_norm_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi) ||
+        !iv_norm_enclose_pair(inv_1mc_hi, ct_hi, eta_n, &out->tmp_lo, &out->tmp_hi)) {
       return iv_pinf();
     }
     f64 uj = 0.0;
@@ -715,8 +746,9 @@ BWEN_FN bool bwen_dual_lower(const BwenProb *prob, const f64 *beta,
     return false;
   }
   f64 tt_hi = out->tmp_hi;
+  f64 tau_hi = f64_sqrt_hi(tt_hi);
   f64 dual_fit_lo = f64_sub_lo(yt_lo, f64_mul_hi(0.5, tt_hi));
-  if (!iv_is_finite(dual_fit_lo)) {
+  if (!iv_is_finite(dual_fit_lo) || !iv_is_finite(tau_hi)) {
     out->err_code = BWEN_ERR_DUAL_NONFIN;
     out->D_lo = iv_ninf();
     return false;
@@ -726,7 +758,7 @@ BWEN_FN bool bwen_dual_lower(const BwenProb *prob, const f64 *beta,
   u64 ng = bwen_eff_n_groups(prob);
   u64 g = 0ULL;
   while (g < ng) {
-    f64 og_hi = bwen_group_conj_hi(prob, g, beta, theta, out);
+    f64 og_hi = bwen_group_conj_hi(prob, g, beta, theta, out, tau_hi);
     if (!iv_is_finite(og_hi)) {
       out->err_code = BWEN_ERR_DUAL_INFEAS;
       out->D_lo = iv_ninf();
@@ -751,10 +783,19 @@ BWEN_FN bool bwen_dual_lower(const BwenProb *prob, const f64 *beta,
   return true;
 }
 
+BWEN_FN f64 bwen_sgl_term_sq(f64 a, f64 vlo, f64 vhi, f64 lp, f64 ln) {
+  f64 mv_hi = f64_mul_hi(a, vhi);
+  f64 mv_lo = f64_mul_lo(a, vlo);
+  f64 sp = f64_sub_hi(mv_hi, lp);
+  f64 sn = f64_sub_hi(-mv_lo, ln);
+  f64 sj = iv_max(0.0, iv_max(sp, sn));
+  return f64_mul_hi(sj, sj);
+}
+
 /*
  * Compute certified outward-rounded dual scaling ratio alpha in [0, 1]
  * such that alpha * theta is strictly dual feasible across all blocks.
- * Uses 55-step bisection on Sparse-Group LASSO blocks for near-exact alpha.
+ * Hoists [v_lo, v_hi] outside the 52-step bisection loop for groups of size <= 8.
  */
 BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
                                         const f64 *theta, f64 cur_alpha,
@@ -763,6 +804,40 @@ BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
   u64 g0 = bwen_grp_start(prob, g);
   u64 g1 = bwen_grp_end(prob, g);
   f64 gw = bwen_grp_weight(prob, g);
+  u64 dg = g1 - g0;
+
+  f64 vlo0 = 0.0;
+  f64 vhi0 = 0.0;
+  f64 lp0 = 0.0;
+  f64 ln0 = 0.0;
+  f64 vlo1 = 0.0;
+  f64 vhi1 = 0.0;
+  f64 lp1 = 0.0;
+  f64 ln1 = 0.0;
+  f64 vlo2 = 0.0;
+  f64 vhi2 = 0.0;
+  f64 lp2 = 0.0;
+  f64 ln2 = 0.0;
+  f64 vlo3 = 0.0;
+  f64 vhi3 = 0.0;
+  f64 lp3 = 0.0;
+  f64 ln3 = 0.0;
+  f64 vlo4 = 0.0;
+  f64 vhi4 = 0.0;
+  f64 lp4 = 0.0;
+  f64 ln4 = 0.0;
+  f64 vlo5 = 0.0;
+  f64 vhi5 = 0.0;
+  f64 lp5 = 0.0;
+  f64 ln5 = 0.0;
+  f64 vlo6 = 0.0;
+  f64 vhi6 = 0.0;
+  f64 lp6 = 0.0;
+  f64 ln6 = 0.0;
+  f64 vlo7 = 0.0;
+  f64 vhi7 = 0.0;
+  f64 lp7 = 0.0;
+  f64 ln7 = 0.0;
 
   f64 sq_hi = 0.0;
   bool any_lam = false;
@@ -771,11 +846,24 @@ BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
     if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
       return 0.0;
     }
+    f64 vlo = out->tmp_lo;
+    f64 vhi = out->tmp_hi;
     f64 lp = prob->lam_pos[j];
     f64 ln = prob->lam_neg[j];
     if (lp > 0.0 || ln > 0.0) { any_lam = true; }
-    f64 sp = f64_sub_hi(out->tmp_hi, lp);
-    f64 sn = f64_sub_hi(-out->tmp_lo, ln);
+    if (dg <= 8ULL) {
+      u64 k = j - g0;
+      if (k == 0ULL) { vlo0 = vlo; vhi0 = vhi; lp0 = lp; ln0 = ln; }
+      else if (k == 1ULL) { vlo1 = vlo; vhi1 = vhi; lp1 = lp; ln1 = ln; }
+      else if (k == 2ULL) { vlo2 = vlo; vhi2 = vhi; lp2 = lp; ln2 = ln; }
+      else if (k == 3ULL) { vlo3 = vlo; vhi3 = vhi; lp3 = lp; ln3 = ln; }
+      else if (k == 4ULL) { vlo4 = vlo; vhi4 = vhi; lp4 = lp; ln4 = ln; }
+      else if (k == 5ULL) { vlo5 = vlo; vhi5 = vhi; lp5 = lp; ln5 = ln; }
+      else if (k == 6ULL) { vlo6 = vlo; vhi6 = vhi; lp6 = lp; ln6 = ln; }
+      else { vlo7 = vlo; vhi7 = vhi; lp7 = lp; ln7 = ln; }
+    }
+    f64 sp = f64_sub_hi(vhi, lp);
+    f64 sn = f64_sub_hi(-vlo, ln);
     f64 sj = iv_max(0.0, iv_max(sp, sn));
     sq_hi = f64_add_hi(sq_hi, f64_mul_hi(sj, sj));
     j = j + 1ULL;
@@ -796,19 +884,56 @@ BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
 
   /* SGL: bisect a in [a_lo, cur_alpha] using certified upper bound on ||S(a*v)||_2 */
   f64 a_hi = cur_alpha;
-  /* Check cur_alpha first: often already feasible */
+  if (dg <= 8ULL) {
+    f64 c_sq_hi = f64_add_hi(
+        f64_add_hi(
+            f64_add_hi(bwen_sgl_term_sq(a_hi, vlo0, vhi0, lp0, ln0),
+                       bwen_sgl_term_sq(a_hi, vlo1, vhi1, lp1, ln1)),
+            f64_add_hi(bwen_sgl_term_sq(a_hi, vlo2, vhi2, lp2, ln2),
+                       bwen_sgl_term_sq(a_hi, vlo3, vhi3, lp3, ln3))),
+        f64_add_hi(
+            f64_add_hi(bwen_sgl_term_sq(a_hi, vlo4, vhi4, lp4, ln4),
+                       bwen_sgl_term_sq(a_hi, vlo5, vhi5, lp5, ln5)),
+            f64_add_hi(bwen_sgl_term_sq(a_hi, vlo6, vhi6, lp6, ln6),
+                       bwen_sgl_term_sq(a_hi, vlo7, vhi7, lp7, ln7))));
+    if (f64_sqrt_hi(c_sq_hi) <= gw) {
+      return cur_alpha;
+    }
+    u32 it = 0u;
+    while (it < 52u) {
+      f64 mid = 0.5 * (a_lo + a_hi);
+      if (mid <= a_lo || mid >= a_hi) { break; }
+      f64 m_sq_hi = f64_add_hi(
+          f64_add_hi(
+              f64_add_hi(bwen_sgl_term_sq(mid, vlo0, vhi0, lp0, ln0),
+                         bwen_sgl_term_sq(mid, vlo1, vhi1, lp1, ln1)),
+              f64_add_hi(bwen_sgl_term_sq(mid, vlo2, vhi2, lp2, ln2),
+                         bwen_sgl_term_sq(mid, vlo3, vhi3, lp3, ln3))),
+          f64_add_hi(
+              f64_add_hi(bwen_sgl_term_sq(mid, vlo4, vhi4, lp4, ln4),
+                         bwen_sgl_term_sq(mid, vlo5, vhi5, lp5, ln5)),
+              f64_add_hi(bwen_sgl_term_sq(mid, vlo6, vhi6, lp6, ln6),
+                         bwen_sgl_term_sq(mid, vlo7, vhi7, lp7, ln7))));
+      if (f64_sqrt_hi(m_sq_hi) <= gw) {
+        a_lo = mid;
+      } else {
+        a_hi = mid;
+      }
+      it = it + 1u;
+    }
+    return f64_next_dn(a_lo);
+  }
+
+  /* Fallback for large groups (dg > 8) */
   f64 c_sq_hi = 0.0;
   j = g0;
   while (j < g1) {
     if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
       return 0.0;
     }
-    f64 mv_hi = f64_mul_hi(a_hi, out->tmp_hi);
-    f64 mv_lo = f64_mul_lo(a_hi, out->tmp_lo);
-    f64 sp = f64_sub_hi(mv_hi, prob->lam_pos[j]);
-    f64 sn = f64_sub_hi(-mv_lo, prob->lam_neg[j]);
-    f64 sj = iv_max(0.0, iv_max(sp, sn));
-    c_sq_hi = f64_add_hi(c_sq_hi, f64_mul_hi(sj, sj));
+    c_sq_hi = f64_add_hi(
+        c_sq_hi,
+        bwen_sgl_term_sq(a_hi, out->tmp_lo, out->tmp_hi, prob->lam_pos[j], prob->lam_neg[j]));
     j = j + 1ULL;
   }
   if (f64_sqrt_hi(c_sq_hi) <= gw) {
@@ -825,12 +950,9 @@ BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
       if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
         return 0.0;
       }
-      f64 mv_hi = f64_mul_hi(mid, out->tmp_hi);
-      f64 mv_lo = f64_mul_lo(mid, out->tmp_lo);
-      f64 sp = f64_sub_hi(mv_hi, prob->lam_pos[j]);
-      f64 sn = f64_sub_hi(-mv_lo, prob->lam_neg[j]);
-      f64 sj = iv_max(0.0, iv_max(sp, sn));
-      m_sq_hi = f64_add_hi(m_sq_hi, f64_mul_hi(sj, sj));
+      m_sq_hi = f64_add_hi(
+          m_sq_hi,
+          bwen_sgl_term_sq(mid, out->tmp_lo, out->tmp_hi, prob->lam_pos[j], prob->lam_neg[j]));
       j = j + 1ULL;
     }
     if (f64_sqrt_hi(m_sq_hi) <= gw) {
@@ -1384,6 +1506,26 @@ BWEN_FN u64 bwen_check_work_bytes(u64 n) {
   return sz;
 }
 
+/* Finalize gap_hi, rad_hi, certified, err_code from certified p_hi and out->D_lo */
+BWEN_FN bool bwen_finalize_gap(f64 p_hi, f64 tol, BwenCertOut *out) {
+  out->P_hi = p_hi;
+  f64 gap_hi = f64_sub_hi(p_hi, out->D_lo);
+  if (!iv_is_finite(gap_hi) || !(gap_hi >= 0.0)) {
+    out->err_code = BWEN_ERR_DUAL_NONFIN;
+    out->gap_hi = iv_pinf();
+    return false;
+  }
+  out->gap_hi = gap_hi;
+  out->rad_hi = f64_sqrt_hi(f64_mul_hi(2.0, gap_hi));
+  if (gap_hi <= tol) {
+    out->certified = 1ULL;
+    out->err_code = BWEN_OK;
+    return true;
+  }
+  out->err_code = BWEN_ERR_GAP_ABOVE_TOL;
+  return false;
+}
+
 /*
  * Canonical 6-arg canon3BufAbi pure-checker entrypoint:
  *   cert layout:
@@ -1450,16 +1592,20 @@ BWEN_FN u64 bwen_check_bytes(const u8 *prob_buf, u64 plen,
 
   bool ok = false;
   if (!has_theta) {
-    if (!bwen_validate_prob(prob)) {
+    out->D_lo = iv_ninf();
+    out->P_hi = iv_pinf();
+    out->gap_hi = iv_pinf();
+    out->rad_hi = iv_pinf();
+    out->certified = 0ULL;
+    out->screened_count = 0ULL;
+    out->err_code = BWEN_OK;
+    if (!bwen_validate_prob(prob) || !iv_is_finite(tol) || !(tol >= 0.0)) {
       out->err_code = BWEN_ERR_BAD_PROB;
-      out->D_lo = iv_ninf();
-      out->P_hi = iv_pinf();
-      out->gap_hi = iv_pinf();
-      out->certified = 0ULL;
-      out->screened_count = 0ULL;
-    } else if (bwen_primal_upper(prob, beta, work_2n, out) &&
-               bwen_rescale_dual_for_beta(prob, beta, work_2n, theta_tmp, out)) {
-      ok = bwen_check_cert(prob, beta, theta_tmp, tol, work_2n, out);
+    } else if (bwen_primal_upper(prob, beta, work_2n, out)) {
+      f64 p_hi = out->P_hi;
+      if (bwen_rescale_dual_for_beta(prob, beta, work_2n, theta_tmp, out)) {
+        ok = bwen_finalize_gap(p_hi, tol, out);
+      }
     }
   } else {
     ok = bwen_check_cert(prob, beta, theta, tol, work_2n, out);

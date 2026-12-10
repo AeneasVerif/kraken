@@ -352,4 +352,191 @@ BWEN_FN bool iv_norm2_sq_f64(const f64 *a, u64 n,
   return true;
 }
 
+/*
+ * Zero-abs_s Cauchy-Schwarz certified dot product (Theorem 1):
+ *   Uses a pure 4-way unrolled RN-even FMA/mul+add loop (zero abs_s, zero fabs,
+ *   zero division) plus a caller-precomputed Cauchy-Schwarz error radius err_hi
+ *   >= (n*u/(1-n*u)) * ||a||_2 * ||b||_2 + (n*eta/(1-n*u)).
+ */
+BWEN_FN bool iv_dot_norm_f64(const f64 *a, const f64 *b, u64 n,
+                             f64 err_hi, f64 *lo_out, f64 *hi_out) {
+  if (n == 0ULL) {
+    *lo_out = 0.0;
+    *hi_out = 0.0;
+    return true;
+  }
+  if (n >= IV64_DOT_MAX_N || !iv_is_finite(err_hi) || !(err_hi >= 0.0)) {
+    *lo_out = iv_ninf();
+    *hi_out = iv_pinf();
+    return false;
+  }
+
+  f64 s0 = 0.0;
+  f64 s1 = 0.0;
+  f64 s2 = 0.0;
+  f64 s3 = 0.0;
+  u64 i = 0ULL;
+  u64 n4 = n & ~3ULL;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
+  while (i < n4) {
+    s0 = c0_f64_fma(a[i], b[i], s0);
+    s1 = c0_f64_fma(a[i + 1ULL], b[i + 1ULL], s1);
+    s2 = c0_f64_fma(a[i + 2ULL], b[i + 2ULL], s2);
+    s3 = c0_f64_fma(a[i + 3ULL], b[i + 3ULL], s3);
+    i = i + 4ULL;
+  }
+  f64 s = (s0 + s1) + (s2 + s3);
+  while (i < n) {
+    s = c0_f64_fma(a[i], b[i], s);
+    i = i + 1ULL;
+  }
+#else
+  while (i < n4) {
+    s0 = s0 + a[i] * b[i];
+    s1 = s1 + a[i + 1ULL] * b[i + 1ULL];
+    s2 = s2 + a[i + 2ULL] * b[i + 2ULL];
+    s3 = s3 + a[i + 3ULL] * b[i + 3ULL];
+    i = i + 4ULL;
+  }
+  f64 s = (s0 + s1) + (s2 + s3);
+  while (i < n) {
+    s = s + a[i] * b[i];
+    i = i + 1ULL;
+  }
+#endif
+  if (!iv_is_finite(s)) {
+    *lo_out = iv_ninf();
+    *hi_out = iv_pinf();
+    return false;
+  }
+  f64 lo = f64_sub_lo(s, err_hi);
+  f64 hi = f64_add_hi(s, err_hi);
+  if (!iv_is_finite(lo) || !iv_is_finite(hi)) {
+    *lo_out = iv_ninf();
+    *hi_out = iv_pinf();
+    return false;
+  }
+  *lo_out = lo;
+  *hi_out = hi;
+  return true;
+}
+
+/*
+ * Single-pass 4-way unrolled dot product + self-norm-squared (zero abs_s, zero fabs):
+ *   Accumulates s ~= <a, b> and a2 ~= <a, a> in ONE pass.
+ *   When returning true, *s_out and *a2_out are finite, *a2_out >= 0, and every
+ *   a[i] is certified finite (free X-finiteness via f64_sq_sum_4lane_finite_implies_all_finite).
+ */
+BWEN_FN bool iv_dot_and_norm_f64(const f64 *a, const f64 *b, u64 n,
+                                 f64 *s_out, f64 *a2_out) {
+  if (n == 0ULL) {
+    *s_out = 0.0;
+    *a2_out = 0.0;
+    return true;
+  }
+  if (n >= IV64_DOT_MAX_N) {
+    *s_out = iv_qnan();
+    *a2_out = iv_pinf();
+    return false;
+  }
+
+  f64 s0 = 0.0;
+  f64 s1 = 0.0;
+  f64 s2 = 0.0;
+  f64 s3 = 0.0;
+  f64 x0 = 0.0;
+  f64 x1 = 0.0;
+  f64 x2 = 0.0;
+  f64 x3 = 0.0;
+  u64 i = 0ULL;
+  u64 n4 = n & ~3ULL;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
+  while (i < n4) {
+    f64 ai0 = a[i];
+    f64 ai1 = a[i + 1ULL];
+    f64 ai2 = a[i + 2ULL];
+    f64 ai3 = a[i + 3ULL];
+    s0 = c0_f64_fma(ai0, b[i], s0);
+    s1 = c0_f64_fma(ai1, b[i + 1ULL], s1);
+    s2 = c0_f64_fma(ai2, b[i + 2ULL], s2);
+    s3 = c0_f64_fma(ai3, b[i + 3ULL], s3);
+    x0 = c0_f64_fma(ai0, ai0, x0);
+    x1 = c0_f64_fma(ai1, ai1, x1);
+    x2 = c0_f64_fma(ai2, ai2, x2);
+    x3 = c0_f64_fma(ai3, ai3, x3);
+    i = i + 4ULL;
+  }
+  f64 s = (s0 + s1) + (s2 + s3);
+  f64 a2 = (x0 + x1) + (x2 + x3);
+  while (i < n) {
+    f64 ai = a[i];
+    s = c0_f64_fma(ai, b[i], s);
+    a2 = c0_f64_fma(ai, ai, a2);
+    i = i + 1ULL;
+  }
+#else
+  while (i < n4) {
+    f64 ai0 = a[i];
+    f64 ai1 = a[i + 1ULL];
+    f64 ai2 = a[i + 2ULL];
+    f64 ai3 = a[i + 3ULL];
+    s0 = s0 + ai0 * b[i];
+    s1 = s1 + ai1 * b[i + 1ULL];
+    s2 = s2 + ai2 * b[i + 2ULL];
+    s3 = s3 + ai3 * b[i + 3ULL];
+    x0 = x0 + ai0 * ai0;
+    x1 = x1 + ai1 * ai1;
+    x2 = x2 + ai2 * ai2;
+    x3 = x3 + ai3 * ai3;
+    i = i + 4ULL;
+  }
+  f64 s = (s0 + s1) + (s2 + s3);
+  f64 a2 = (x0 + x1) + (x2 + x3);
+  while (i < n) {
+    f64 ai = a[i];
+    s = s + ai * b[i];
+    a2 = a2 + ai * ai;
+    i = i + 1ULL;
+  }
+#endif
+  if (!iv_is_finite(s) || !iv_is_finite(a2)) {
+    *s_out = iv_qnan();
+    *a2_out = iv_pinf();
+    return false;
+  }
+  *s_out = s;
+  *a2_out = a2;
+  return true;
+}
+
+/*
+ * Closed-form Cauchy-Schwarz error radius from a2 ~= ||a||_2^2 and precomputed
+ * per-n constants (inv_1mc_hi >= 1/(1 - coeff_hi), ct_hi >= coeff_hi * tau_hi,
+ * eta_n >= n*eta/(1 - n*u)). Zero divisions.
+ */
+BWEN_FN f64 iv_norm_dot_err_hi(f64 a2, f64 inv_1mc_hi, f64 ct_hi, f64 eta_n) {
+  f64 a2_hi = f64_mul_hi(inv_1mc_hi, f64_add_hi(a2, eta_n));
+  f64 ca_hi = f64_sqrt_hi(a2_hi);
+  return f64_add_hi(f64_mul_hi(ct_hi, ca_hi), eta_n);
+}
+
+/*
+ * In-place Cauchy-Schwarz enclosure on (*lo_inout = s, *hi_inout = a2) from
+ * iv_dot_and_norm_f64: writes certified [v_lo, v_hi] back to (*lo_inout, *hi_inout).
+ */
+BWEN_FN bool iv_norm_enclose_pair(f64 inv_1mc_hi, f64 ct_hi, f64 eta_n,
+                                  f64 *lo_inout, f64 *hi_inout) {
+  f64 s = *lo_inout;
+  f64 a2 = *hi_inout;
+  f64 err_hi = iv_norm_dot_err_hi(a2, inv_1mc_hi, ct_hi, eta_n);
+  f64 v_lo = f64_sub_lo(s, err_hi);
+  f64 v_hi = f64_add_hi(s, err_hi);
+  if (!iv_is_finite(v_lo) || !iv_is_finite(v_hi)) {
+    return false;
+  }
+  *lo_inout = v_lo;
+  *hi_inout = v_hi;
+  return true;
+}
+
 #endif /* LEANQBE_NUMOPT_IV64_H */

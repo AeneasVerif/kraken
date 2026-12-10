@@ -354,7 +354,7 @@ private theorem dot_elitist_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   have hfit := col_fit hVal hj
   refine head_wp_call hargs ?_
   refine hDot _ m _ X ⟨(pb.xWs.drop (j.toNat * P.n)).take P.n, rWs,
-    ElitistMem probPtr stPtr ps pb st sb betaWs rWs R, hm, ?_, ?_, ?_, ?_, fun r _ => hk r⟩
+    ElitistMem probPtr stPtr ps pb st sb betaWs rWs R, hm, ?_, ?_, ?_, ?_, fun r _ _ => hk r⟩
   · intro mR hmR
     refine ⟨probMem_col_slice (R := VsolvStateMem stPtr st { sb with betaWs, rWs } ⋆ R)
         (by unfold ElitistMem at hmR; exact sep_cast hmR (by ac_rfl)) hVal hj, ?_⟩

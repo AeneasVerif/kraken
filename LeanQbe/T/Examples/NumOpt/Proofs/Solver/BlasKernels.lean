@@ -514,7 +514,251 @@ private theorem vsolvDotLoop4Inv_init (as bs : List (BitVec 64)) (n n4 : Nat) :
   exact ⟨f64IsFinite_zero, f64IsFinite_zero, f64IsFinite_zero, f64IsFinite_zero,
     by grind, by grind, by grind, by grind, fun _ => ⟨hnn, hnn, hnn, hnn⟩⟩
 
-set_option maxHeartbeats 600000 in
+private theorem fma_c_eta_step_s {u : Rat} (hu : 0 ≤ u) {c : Rat} {k d : Nat}
+    (hc : c ≤ (k : Rat) * ratPow (1 + u) d) :
+    (1 + u) * c + 1 ≤ ((k + 1 : Nat) : Rat) * ratPow (1 + u) (d + 1) := by
+  have h1 : 1 ≤ ratPow (1 + u) (d + 1) := by
+    have := ratPow_mono_of_ge_one (by grind : 1 ≤ 1 + u) (Nat.zero_le (d + 1))
+    rwa [ratPow_zero] at this
+  have h2 := Rat.mul_le_mul_of_nonneg_left hc (by grind : 0 ≤ 1 + u)
+  rw [show (1 + u) * ((k : Rat) * ratPow (1 + u) d) =
+      (k : Rat) * ratPow (1 + u) (d + 1) by rw [ratPow_succ]; grind] at h2
+  rw [Rat.natCast_add]; grind
+
+private theorem fma_lane_step_s {aBit bBit sOld sNew : BitVec 64}
+    {E0 A0 c0 : Rat} {d0 : Nat}
+    (hA0 : 0 ≤ A0) (hE0 : E0.abs ≤ A0)
+    (hsRel : floatResultRel .d (UnpackedFloat.fma .binary64
+      (unpackFloat .d aBit) (unpackFloat .d bBit) (unpackFloat .d sOld)) sNew)
+    (hsNewF : f64IsFinite sNew = true)
+    (hPrev : f64IsFinite sOld = true →
+      (f64ValRat sOld - E0).abs ≤ (ratPow (1 + u64) d0 - 1) * A0 + c0 * eta64) :
+    f64IsFinite aBit = true ∧ f64IsFinite bBit = true ∧ f64IsFinite sOld = true ∧
+    (f64ValRat sNew - (E0 + f64ValRat aBit * f64ValRat bBit)).abs ≤
+      (ratPow (1 + u64) (d0 + 1) - 1) * (A0 + (f64ValRat aBit * f64ValRat bBit).abs) +
+      ((1 + u64) * c0 + 1) * eta64 := by
+  have hsEq : sNew = f64Fma aBit bBit sOld := (floatResultRel_eq_pack_of_finite hsRel hsNewF).2
+  obtain ⟨haF, hbF, hsOldF⟩ := f64IsFinite_operands_of_ffma (hsEq ▸ hsNewF)
+  have hstep := fmaStep_err (Rat.le_of_lt u64_pos) (Rat.le_of_lt eta64_pos) hA0 hE0 (hPrev hsOldF)
+    (hsEq ▸ ffma_mixedRnErr haF hbF hsOldF (hsEq ▸ hsNewF))
+  exact ⟨haF, hbF, hsOldF, hstep⟩
+
+private def dotSoundLoop4Inv (as bs : List (BitVec 64)) (n4 : Nat)
+    (s0 s1 s2 s3 i : BitVec 64) : Prop :=
+  i.toNat ≤ n4 ∧ i.toNat % 4 = 0 ∧
+  let q := i.toNat / 4
+  let fa : Nat → Rat := fun k => f64ValRat (as.getD k 0#64) * f64ValRat (bs.getD k 0#64)
+  let faA : Nat → Rat := fun k => (fa k).abs
+  let lanE (l : Nat) : Rat := rangeFold (fun k => fa (4 * k + l)) q
+  let lanA (l : Nat) : Rat := rangeFold (fun k => faA (4 * k + l)) q
+  (q = 0 → s0 = 0#64 ∧ s1 = 0#64 ∧ s2 = 0#64 ∧ s3 = 0#64) ∧
+  (f64IsFinite s0 = true ∧ f64IsFinite s1 = true ∧
+   f64IsFinite s2 = true ∧ f64IsFinite s3 = true →
+    (∀ k, k < i.toNat →
+      f64IsFinite (as.getD k 0#64) = true ∧ f64IsFinite (bs.getD k 0#64) = true) ∧
+    ∃ c0 c1 c2 c3 : Rat,
+      c0 ≤ (q : Rat) * ratPow (1 + u64) q ∧ c1 ≤ (q : Rat) * ratPow (1 + u64) q ∧
+      c2 ≤ (q : Rat) * ratPow (1 + u64) q ∧ c3 ≤ (q : Rat) * ratPow (1 + u64) q ∧
+      (f64ValRat s0 - lanE 0).abs ≤ (ratPow (1 + u64) q - 1) * lanA 0 + c0 * eta64 ∧
+      (f64ValRat s1 - lanE 1).abs ≤ (ratPow (1 + u64) q - 1) * lanA 1 + c1 * eta64 ∧
+      (f64ValRat s2 - lanE 2).abs ≤ (ratPow (1 + u64) q - 1) * lanA 2 + c2 * eta64 ∧
+      (f64ValRat s3 - lanE 3).abs ≤ (ratPow (1 + u64) q - 1) * lanA 3 + c3 * eta64)
+
+private def dotSoundTailInv (as bs : List (BitVec 64)) (n : Nat) (s i : BitVec 64) : Prop :=
+  i.toNat ≤ n ∧
+  let fa : Nat → Rat := fun k => f64ValRat (as.getD k 0#64) * f64ValRat (bs.getD k 0#64)
+  let faA : Nat → Rat := fun k => (fa k).abs
+  f64IsFinite s = true →
+    (∀ k, k < i.toNat →
+      f64IsFinite (as.getD k 0#64) = true ∧ f64IsFinite (bs.getD k 0#64) = true) ∧
+    ∃ d c_eta, d ≤ i.toNat ∧ c_eta ≤ (i.toNat : Rat) * ratPow (1 + u64) d ∧
+      (f64ValRat s - rangeFold fa i.toNat).abs ≤
+        (ratPow (1 + u64) d - 1) * rangeFold faA i.toNat + c_eta * eta64
+
+private theorem dotSoundLoop4Inv_init (as bs : List (BitVec 64)) (n4 : Nat) :
+    dotSoundLoop4Inv as bs n4 0#64 0#64 0#64 0#64 0#64 := by
+  refine ⟨Nat.zero_le _, rfl, fun _ => ⟨rfl, rfl, rfl, rfl⟩,
+    fun _ => ⟨fun _ h => by simp at h, 0, 0, 0, 0,
+      by simp, by simp, by simp, by simp,
+      by simp [rangeFold, f64ValRat_zero, ratPow_zero]; grind,
+      by simp [rangeFold, f64ValRat_zero, ratPow_zero]; grind,
+      by simp [rangeFold, f64ValRat_zero, ratPow_zero]; grind,
+      by simp [rangeFold, f64ValRat_zero, ratPow_zero]; grind⟩⟩
+
+private theorem dotSoundLoop4Inv_step {as bs : List (BitVec 64)} {n n4 : Nat}
+    {s0 s1 s2 s3 s0' s1' s2' s3' i : BitVec 64}
+    (hn4 : n4 ≤ n) (hn4Mod : n4 % 4 = 0) (hiLt : i.toNat < n4) (hn58 : n < 2 ^ 58)
+    (hinv : dotSoundLoop4Inv as bs n4 s0 s1 s2 s3 i)
+    (hs0' : floatResultRel .d (UnpackedFloat.fma .binary64
+      (unpackFloat .d (as.getD i.toNat 0#64)) (unpackFloat .d (bs.getD i.toNat 0#64))
+      (unpackFloat .d s0)) s0')
+    (hs1' : floatResultRel .d (UnpackedFloat.fma .binary64
+      (unpackFloat .d (as.getD (i.toNat + 1) 0#64)) (unpackFloat .d (bs.getD (i.toNat + 1) 0#64))
+      (unpackFloat .d s1)) s1')
+    (hs2' : floatResultRel .d (UnpackedFloat.fma .binary64
+      (unpackFloat .d (as.getD (i.toNat + 2) 0#64)) (unpackFloat .d (bs.getD (i.toNat + 2) 0#64))
+      (unpackFloat .d s2)) s2')
+    (hs3' : floatResultRel .d (UnpackedFloat.fma .binary64
+      (unpackFloat .d (as.getD (i.toNat + 3) 0#64)) (unpackFloat .d (bs.getD (i.toNat + 3) 0#64))
+      (unpackFloat .d s3)) s3') :
+    dotSoundLoop4Inv as bs n4 s0' s1' s2' s3' (i + 4#64) := by
+  rcases hinv with ⟨hiLe, hiMod, hq0, hfinPrev⟩
+  have hi4 : (i + 4#64).toNat = i.toNat + 4 :=
+    bv64_add_toNat i 4 (by change i.toNat + 4 < 2 ^ 64; omega)
+  have hqStep : (i + 4#64).toNat / 4 = i.toNat / 4 + 1 := by rw [hi4]; omega
+  refine ⟨by rw [hi4]; omega, by rw [hi4]; omega, fun h => by rw [hqStep] at h; omega, ?_⟩
+  rintro ⟨hf0', hf1', hf2', hf3'⟩
+  have hf0 := (f64IsFinite_operands_of_ffma ((floatResultRel_eq_pack_of_finite hs0' hf0').2 ▸ hf0')).2.2
+  have hf1 := (f64IsFinite_operands_of_ffma ((floatResultRel_eq_pack_of_finite hs1' hf1').2 ▸ hf1')).2.2
+  have hf2 := (f64IsFinite_operands_of_ffma ((floatResultRel_eq_pack_of_finite hs2' hf2').2 ▸ hf2')).2.2
+  have hf3 := (f64IsFinite_operands_of_ffma ((floatResultRel_eq_pack_of_finite hs3' hf3').2 ▸ hf3')).2.2
+  obtain ⟨hfinK, c0, c1, c2, c3, hc0, hc1, hc2, hc3, hL0, hL1, hL2, hL3⟩ :=
+    hfinPrev ⟨hf0, hf1, hf2, hf3⟩
+  let q := i.toNat / 4
+  have h4q : 4 * q = i.toNat := by omega
+  let fa : Nat → Rat := fun k => f64ValRat (as.getD k 0#64) * f64ValRat (bs.getD k 0#64)
+  have hB0 := rangeFold_abs_le (fun k => fa (4 * k)) q
+  have hB1 := rangeFold_abs_le (fun k => fa (4 * k + 1)) q
+  have hB2 := rangeFold_abs_le (fun k => fa (4 * k + 2)) q
+  have hB3 := rangeFold_abs_le (fun k => fa (4 * k + 3)) q
+  have hS0 := fma_lane_step_s hB0.1 hB0.2 hs0' hf0' (fun _ => hL0)
+  have hS1 := fma_lane_step_s hB1.1 hB1.2 hs1' hf1' (fun _ => hL1)
+  have hS2 := fma_lane_step_s hB2.1 hB2.2 hs2' hf2' (fun _ => hL2)
+  have hS3 := fma_lane_step_s hB3.1 hB3.2 hs3' hf3' (fun _ => hL3)
+  refine ⟨fun k hk => ?_, (1 + u64) * c0 + 1, (1 + u64) * c1 + 1,
+    (1 + u64) * c2 + 1, (1 + u64) * c3 + 1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hi4] at hk
+    by_cases hlt : k < i.toNat
+    · exact hfinK k hlt
+    · have hcases : k = i.toNat ∨ k = i.toNat + 1 ∨ k = i.toNat + 2 ∨ k = i.toNat + 3 := by omega
+      rcases hcases with rfl | rfl | rfl | rfl
+      · exact ⟨hS0.1, hS0.2.1⟩
+      · exact ⟨hS1.1, hS1.2.1⟩
+      · exact ⟨hS2.1, hS2.2.1⟩
+      · exact ⟨hS3.1, hS3.2.1⟩
+  · rw [hqStep]; exact fma_c_eta_step_s (Rat.le_of_lt u64_pos) hc0
+  · rw [hqStep]; exact fma_c_eta_step_s (Rat.le_of_lt u64_pos) hc1
+  · rw [hqStep]; exact fma_c_eta_step_s (Rat.le_of_lt u64_pos) hc2
+  · rw [hqStep]; exact fma_c_eta_step_s (Rat.le_of_lt u64_pos) hc3
+  · dsimp only; rw [hqStep, rangeFold_succ, rangeFold_succ, h4q]; exact hS0.2.2.2
+  · dsimp only; rw [hqStep, rangeFold_succ, rangeFold_succ, h4q]; exact hS1.2.2.2
+  · dsimp only; rw [hqStep, rangeFold_succ, rangeFold_succ, h4q]; exact hS2.2.2.2
+  · dsimp only; rw [hqStep, rangeFold_succ, rangeFold_succ, h4q]; exact hS3.2.2.2
+
+private theorem dotSoundLoop4Inv_combine {as bs : List (BitVec 64)} {n n4 : Nat}
+    {s0 s1 s2 s3 s01 s23 s i : BitVec 64}
+    (hn4 : n4 ≤ n) (hiEq : i.toNat = n4)
+    (hinv : dotSoundLoop4Inv as bs n4 s0 s1 s2 s3 i)
+    (hs01 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s0) (unpackFloat .d s1)) s01)
+    (hs23 : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s2) (unpackFloat .d s3)) s23)
+    (hs : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s01) (unpackFloat .d s23)) s) :
+    dotSoundTailInv as bs n s i := by
+  rcases hinv with ⟨_, hiMod, hq0, hfinL⟩
+  refine ⟨by omega, fun hsf => ?_⟩
+  have hsEq : s = f64Add s01 s23 := (floatResultRel_eq_pack_of_finite hs hsf).2
+  obtain ⟨hs01f, hs23f⟩ := f64IsFinite_operands_of_fadd (hsEq ▸ hsf)
+  have hs01Eq : s01 = f64Add s0 s1 := (floatResultRel_eq_pack_of_finite hs01 hs01f).2
+  have hs23Eq : s23 = f64Add s2 s3 := (floatResultRel_eq_pack_of_finite hs23 hs23f).2
+  obtain ⟨hs0f, hs1f⟩ := f64IsFinite_operands_of_fadd (hs01Eq ▸ hs01f)
+  obtain ⟨hs2f, hs3f⟩ := f64IsFinite_operands_of_fadd (hs23Eq ▸ hs23f)
+  obtain ⟨hfinK, c0, c1, c2, c3, hc0, hc1, hc2, hc3, hL0, hL1, hL2, hL3⟩ :=
+    hfinL ⟨hs0f, hs1f, hs2f, hs3f⟩
+  let q := i.toNat / 4
+  have h4q : 4 * q = i.toNat := by omega
+  by_cases hqz : q = 0
+  · obtain ⟨rfl, rfl, rfl, rfl⟩ := hq0 hqz
+    have hi0 : i.toNat = 0 := by omega
+    have hs01z : s01 = 0#64 := hs01Eq.trans (by decide)
+    have hs23z : s23 = 0#64 := hs23Eq.trans (by decide)
+    have hsz : s = 0#64 := hsEq.trans (by rw [hs01z, hs23z]; decide)
+    refine ⟨hfinK, 0, 0, Nat.zero_le _, by simp [hi0], ?_⟩
+    rw [hi0, hsz]; simp [rangeFold, f64ValRat_zero, ratPow_zero]; grind
+  · have hq1 : 1 ≤ q := by omega
+    have hu0 : 0 ≤ u64 := Rat.le_of_lt u64_pos
+    have heta0 : 0 ≤ eta64 := Rat.le_of_lt eta64_pos
+    let fa : Nat → Rat := fun k => f64ValRat (as.getD k 0#64) * f64ValRat (bs.getD k 0#64)
+    have hB0 := rangeFold_abs_le (fun k => fa (4 * k)) q
+    have hB1 := rangeFold_abs_le (fun k => fa (4 * k + 1)) q
+    have hB2 := rangeFold_abs_le (fun k => fa (4 * k + 2)) q
+    have hB3 := rangeFold_abs_le (fun k => fa (4 * k + 3)) q
+    have hc01 := fmaAdd_combine_err hu0 heta0 hB0.1 hB1.1 hB0.2 hB1.2 hL0 hL1
+      (hs01Eq ▸ fadd_exact_subnormal_relErr hs0f hs1f (hs01Eq ▸ hs01f))
+    have hc23 := fmaAdd_combine_err hu0 heta0 hB2.1 hB3.1 hB2.2 hB3.2 hL2 hL3
+      (hs23Eq ▸ fadd_exact_subnormal_relErr hs2f hs3f (hs23Eq ▸ hs23f))
+    rw [Nat.max_self] at hc01 hc23
+    have hcAll := fmaAdd_combine_err hu0 heta0 (by grind) (by grind)
+      (Rat.le_trans (rat_abs_add_le _ _) (by grind))
+      (Rat.le_trans (rat_abs_add_le _ _) (by grind)) hc01 hc23
+      (hsEq ▸ fadd_exact_subnormal_relErr hs01f hs23f (hsEq ▸ hsf))
+    rw [Nat.max_self] at hcAll
+    have hcLe : (1 + u64) * ((1 + u64) * (c0 + c1) + (1 + u64) * (c2 + c3)) ≤
+        ((4 * q : Nat) : Rat) * ratPow (1 + u64) (q + 2) := by
+      have hsum : c0 + c1 + (c2 + c3) ≤ ((4 * q : Nat) : Rat) * ratPow (1 + u64) q := by
+        rw [Rat.natCast_mul]; grind
+      have hm1 := Rat.mul_le_mul_of_nonneg_left hsum (by grind : 0 ≤ 1 + u64)
+      have hm2 := Rat.mul_le_mul_of_nonneg_left hm1 (by grind : 0 ≤ 1 + u64)
+      rw [show ratPow (1 + u64) (q + 2) = (1 + u64) * ((1 + u64) * ratPow (1 + u64) q) by
+        rw [ratPow_succ, ratPow_succ]]
+      grind
+    refine ⟨hfinK, q + 2, (1 + u64) * ((1 + u64) * (c0 + c1) + (1 + u64) * (c2 + c3)),
+      by omega, by rw [← h4q]; exact hcLe, ?_⟩
+    rw [← h4q, rangeFold_four_lanes fa q, rangeFold_four_lanes (fun k => (fa k).abs) q]
+    exact hcAll
+
+private theorem dotSoundTailInv_step {as bs : List (BitVec 64)} {n : Nat} {s s' i : BitVec 64}
+    (hiLt : i.toNat < n) (hn58 : n < 2 ^ 58)
+    (hinv : dotSoundTailInv as bs n s i)
+    (hs' : floatResultRel .d (UnpackedFloat.fma .binary64
+      (unpackFloat .d (as.getD i.toNat 0#64)) (unpackFloat .d (bs.getD i.toNat 0#64))
+      (unpackFloat .d s)) s') :
+    dotSoundTailInv as bs n s' (i + 1#64) := by
+  rcases hinv with ⟨hiLe, hfinPrev⟩
+  have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
+  refine ⟨by rw [hi1]; omega, fun hsf' => ?_⟩
+  have hsEq : s' = f64Fma (as.getD i.toNat 0#64) (bs.getD i.toNat 0#64) s :=
+    (floatResultRel_eq_pack_of_finite hs' hsf').2
+  obtain ⟨haF, hbF, hsf⟩ := f64IsFinite_operands_of_ffma (hsEq ▸ hsf')
+  obtain ⟨hfinK, d, c_eta, hd, hc, hbd⟩ := hfinPrev hsf
+  let fa : Nat → Rat := fun k => f64ValRat (as.getD k 0#64) * f64ValRat (bs.getD k 0#64)
+  have hB := rangeFold_abs_le fa i.toNat
+  have hS := fma_lane_step_s hB.1 hB.2 hs' hsf' (fun _ => hbd)
+  refine ⟨fun k hk => ?_, d + 1, (1 + u64) * c_eta + 1, by rw [hi1]; omega,
+    by rw [hi1]; exact fma_c_eta_step_s (Rat.le_of_lt u64_pos) hc, ?_⟩
+  · rw [hi1] at hk
+    by_cases hlt : k < i.toNat
+    · exact hfinK k hlt
+    · obtain rfl : k = i.toNat := by omega
+      exact ⟨haF, hbF⟩
+  · rw [hi1, rangeFold_succ, rangeFold_succ]; exact hS.2.2.2
+
+private theorem dotSoundTailInv_finish {as bs : List (BitVec 64)} {n : Nat} {s j : BitVec 64}
+    (hjEq : j.toNat = n) (hinv : dotSoundTailInv as bs n s j) :
+    f64IsFinite s = true →
+      (∀ i : Fin n,
+        f64IsFinite (as.getD i.val 0#64) = true ∧ f64IsFinite (bs.getD i.val 0#64) = true) ∧
+      let aVec : RVec n := fun i => f64ValRat (as.getD i.val 0#64)
+      let bVec : RVec n := fun i => f64ValRat (bs.getD i.val 0#64)
+      ∃ d c_eta, d ≤ n ∧ c_eta ≤ (n : Rat) * ratPow (1 + u64) d ∧
+        (f64ValRat s - dot aVec bVec).abs ≤
+          (ratPow (1 + u64) d - 1) * finSum (fun i => (aVec i * bVec i).abs) + c_eta * eta64 := by
+  intro hsf
+  obtain ⟨hfinK, d, c_eta, hd, hc, hbd⟩ := hinv.2 hsf
+  rw [hjEq] at hfinK hd hc hbd
+  have hdotEq : dot (fun i : Fin n => f64ValRat (as.getD i.val 0#64))
+      (fun i : Fin n => f64ValRat (bs.getD i.val 0#64)) =
+      rangeFold (fun k => f64ValRat (as.getD k 0#64) * f64ValRat (bs.getD k 0#64)) n :=
+    finSum_eq_foldl_range _ _ (fun _ => rfl)
+  have habsEq : finSum (fun i : Fin n =>
+      (f64ValRat (as.getD i.val 0#64) * f64ValRat (bs.getD i.val 0#64)).abs) =
+      rangeFold (fun k => (f64ValRat (as.getD k 0#64) * f64ValRat (bs.getD k 0#64)).abs) n :=
+    finSum_eq_foldl_range _ _ (fun _ => rfl)
+  rw [← hdotEq, ← habsEq] at hbd
+  exact ⟨fun i => hfinK i.val i.isLt, d, c_eta, hd, hc, hbd⟩
+
+set_option maxHeartbeats 900000 in
 /-- `bwen_vsolv_dot` satisfies `bwenVsolvDotSpec` for both aliased and disjoint inputs. -/
 public theorem bwen_vsolv_dot_wp (Γ : Env) :
     ∀ xs m Q X, bwenVsolvDotSpec xs m Q X → Func.wp Γ bwen_vsolv_dot_body xs m Q X := by
@@ -528,13 +772,15 @@ public theorem bwen_vsolv_dot_wp (Γ : Env) :
     fsteps_nogrp
     ftactic =>
       refine wp_loop_inv_same (ts := [f64, f64, f64, f64, i64])
-        (fun (s0, s1, s2, s3, i, ()) => vsolvDotLoop4Inv as bs n.toNat n4 s0 s1 s2 s3 i)
+        (fun (s0, s1, s2, s3, i, ()) =>
+          vsolvDotLoop4Inv as bs n.toNat n4 s0 s1 s2 s3 i ∧
+          dotSoundLoop4Inv as bs n4 s0 s1 s2 s3 i)
         (fun (_, _, _, _, i, ()) => n4 - i.toNat)
         (fun J1 hJ1 => ?_) (fun J1 (s0, s1, s2, s3, i, ()) hinv1 ih1 => ?_)
       · sym =>
           fsteps
-          tactic => exact vsolvDotLoop4Inv_init as bs n.toNat n4
-      · rcases hinv1 with ⟨hiLe, hiMod4, hq0, hGoodImp⟩
+          tactic => exact ⟨vsolvDotLoop4Inv_init as bs n.toNat n4, dotSoundLoop4Inv_init as bs n4⟩
+      · rcases hinv1 with ⟨⟨hiLe, hiMod4, hq0, hGoodImp⟩, hSnd1⟩
         sym =>
           fsteps_nogrp
           · tactic =>
@@ -549,9 +795,6 @@ public theorem bwen_vsolv_dot_wp (Γ : Env) :
               obtain ⟨hi4, hi3, _, hi4Le, hi4Mod⟩ := bv64_measure_sub4 hiLt hiMod4 hnLt64
               have hqStep : (i + 4).toNat / 4 = i.toNat / 4 + 1 := by rw [hi4]; omega
               have h4q : 4 * (i.toNat / 4) = i.toNat := by omega
-              refine ⟨hn4Eq.symm ▸ hi4Le, hi4Mod, fun h => by rw [hqStep] at h; omega,
-                fun hGood => ?_⟩
-              obtain ⟨hs0F, hs1F, hs2F, hs3F, hE0, hE1, hE2, hE3, hNN⟩ := hGoodImp hGood
               have hga0 : as[i.toNat]'(by omega) = as.getD (4 * (i.toNat / 4) + 0) 0#64 :=
                 getElem_eq_getD as 0#64 (by omega) (by omega)
               have hgb0 : bs[i.toNat]'(by omega) = bs.getD (4 * (i.toNat / 4) + 0) 0#64 :=
@@ -570,29 +813,39 @@ public theorem bwen_vsolv_dot_wp (Γ : Env) :
                 getElem_eq_getD bs 0#64 (by omega) (by omega)
               rw [hga0, hgb0] at hs0'; rw [hga1, hgb1] at hs1'
               rw [hga2, hgb2] at hs2'; rw [hga3, hgb3] at hs3'
-              have hL0 := vsolvDot_lane_step (l := 0) (by decide) (by omega) hGood hs0F hE0 hs0'
-              have hL1 := vsolvDot_lane_step (l := 1) (by decide) (by omega) hGood hs1F hE1 hs1'
-              have hL2 := vsolvDot_lane_step (l := 2) (by decide) (by omega) hGood hs2F hE2 hs2'
-              have hL3 := vsolvDot_lane_step (l := 3) (by decide) (by omega) hGood hs3F hE3 hs3'
-              dsimp only; rw [hqStep]
-              exact ⟨hL0.1, hL1.1, hL2.1, hL3.1, hL0.2.1, hL1.2.1, hL2.2.1, hL3.2.1,
-                fun hAll =>
-                  let ⟨h0, h1, h2, h3⟩ := hNN hAll
-                  ⟨hL0.2.2 hAll h0, hL1.2.2 hAll h1, hL2.2.2 hAll h2, hL3.2.2 hAll h3⟩⟩
+              refine ⟨⟨hn4Eq.symm ▸ hi4Le, hi4Mod, fun h => by rw [hqStep] at h; omega,
+                fun hGood => ?_⟩, ?_⟩
+              · obtain ⟨hs0F, hs1F, hs2F, hs3F, hE0, hE1, hE2, hE3, hNN⟩ := hGoodImp hGood
+                have hL0 := vsolvDot_lane_step (l := 0) (by decide) (by omega) hGood hs0F hE0 hs0'
+                have hL1 := vsolvDot_lane_step (l := 1) (by decide) (by omega) hGood hs1F hE1 hs1'
+                have hL2 := vsolvDot_lane_step (l := 2) (by decide) (by omega) hGood hs2F hE2 hs2'
+                have hL3 := vsolvDot_lane_step (l := 3) (by decide) (by omega) hGood hs3F hE3 hs3'
+                dsimp only; rw [hqStep]
+                exact ⟨hL0.1, hL1.1, hL2.1, hL3.1, hL0.2.1, hL1.2.1, hL2.2.1, hL3.2.1,
+                  fun hAll =>
+                    let ⟨h0, h1, h2, h3⟩ := hNN hAll
+                    ⟨hL0.2.2 hAll h0, hL1.2.2 hAll h1, hL2.2.2 hAll h2, hL3.2.2 hAll h3⟩⟩
+              · rw [h4q, Nat.add_zero] at hs0'
+                rw [h4q] at hs1' hs2' hs3'
+                exact dotSoundLoop4Inv_step (by omega) (by omega) (by omega) hn58 hSnd1
+                  hs0' hs1' hs2' hs3'
           · ftactic =>
               have hnotLt : ¬(i.toNat < n4) := by dsimp only [n4]; exact by assumption
               have hiEq : i.toNat = n4 := by omega
               refine wp_loop_inv_same (ts := [i64, f64])
-                (fun (j, s, ()) => vsolvDotTailInv as bs n.toNat s j)
+                (fun (j, s, ()) =>
+                  vsolvDotTailInv as bs n.toNat s j ∧ dotSoundTailInv as bs n.toNat s j)
                 (fun (j, _, ()) => n.toNat - j.toNat)
                 (fun J2 hJ2 => ?_) (fun J2 (j, s, ()) hinv2 ih2 => ?_)
               · sym =>
                   fsteps
                   tactic =>
                     rename_i s01 hs01 s23 hs23 hs
-                    exact vsolvDot_combine_tree hn4Eq hiEq ⟨hiLe, hiMod4, hq0, hGoodImp⟩
-                      hs01 hs23 hs
-              · sym =>
+                    exact ⟨vsolvDot_combine_tree hn4Eq hiEq ⟨hiLe, hiMod4, hq0, hGoodImp⟩
+                        hs01 hs23 hs,
+                      dotSoundLoop4Inv_combine (n := n.toNat) (by omega) hiEq hSnd1 hs01 hs23 hs⟩
+              · rcases hinv2 with ⟨hT1, hT2⟩
+                sym =>
                   fsteps
                   · tactic =>
                       have hjLt : j.toNat < n.toNat := by assumption
@@ -606,10 +859,14 @@ public theorem bwen_vsolv_dot_wp (Γ : Env) :
                       have hgb : bs[j.toNat]'(by omega) = bs.getD j.toNat 0#64 :=
                         getElem_eq_getD bs 0#64 (by omega) rfl
                       rw [hga, hgb] at hsNew
-                      exact vsolvDot_tail_step hjLt hinv2 hsNew hj1
+                      exact ⟨vsolvDot_tail_step hjLt hT1 hsNew hj1,
+                        dotSoundTailInv_step hjLt hn58 hT2 hsNew⟩
                   · tactic =>
-                      have hjEq : j.toNat = n.toNat := by have := hinv2.1; omega
-                      exact vsolvDot_finish hjEq hinv2
+                      have hjEq : j.toNat = n.toNat := by have := hT1.1; omega
+                      exact vsolvDot_finish hjEq hT1
+                  · tactic =>
+                      have hjEq : j.toNat = n.toNat := by have := hT1.1; omega
+                      exact dotSoundTailInv_finish hjEq hT2
 
 /-! ## 3. `bwen_vsolv_axpy_wp` Helpers & Guarded Core -/
 

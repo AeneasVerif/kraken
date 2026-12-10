@@ -80,6 +80,12 @@ public theorem checkerCoreCert : SegCert iv64Specs checkerCoreFns checkerCoreSpe
   have hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec :=
     Env.Sat.has (e := ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool], ivNorm2SqF64Spec, true⟩)
       hIv (by simp [iv64Specs]) (by xfree)
+  have hDotNorm : Γ.Has "iv_dot_and_norm_f64" ivDotAndNormF64Spec :=
+    Env.Sat.has (e := ⟨"iv_dot_and_norm_f64", [i64, i64, i64, i64, i64], [.bool],
+      ivDotAndNormF64Spec, true⟩) hIv (by simp [iv64Specs]) (by xfree)
+  have hEncPair : Γ.Has "iv_norm_enclose_pair" ivNormEnclosePairSpec :=
+    Env.Sat.has (e := ⟨"iv_norm_enclose_pair", [f64, f64, f64, i64, i64], [.bool],
+      ivNormEnclosePairSpec, true⟩) hIv (by simp [iv64Specs]) (by xfree)
   have hHalf : Γ.Has "bwen_half_conj_hi" bwenHalfConjHiSpec :=
     Env.Sat.has (e := ⟨"bwen_half_conj_hi", [f64, f64, f64, f64], [f64], bwenHalfConjHiSpec, true⟩)
       hSat (by simp [checkerCoreSpecs]) (by xfree)
@@ -92,7 +98,8 @@ public theorem checkerCoreCert : SegCert iv64Specs checkerCoreFns checkerCoreSpe
       hSat (by simp [checkerCoreSpecs]) (by xfree)
   have hGrpConj : Γ.Has "bwen_group_conj_hi" bwenGroupConjHiSpec :=
     Env.Sat.has
-      (e := ⟨"bwen_group_conj_hi", [i64, i64, i64, i64, i64], [f64], bwenGroupConjHiSpec, true⟩)
+      (e := ⟨"bwen_group_conj_hi", [i64, i64, i64, i64, i64, f64], [f64],
+        bwenGroupConjHiSpec, true⟩)
       hSat (by simp [checkerCoreSpecs]) (by xfree)
   exact ⟨SpecEntry.Impl.of (bwen_prob_bytes_size_wp Γ),
     SpecEntry.Impl.of (bwen_validate_prob_wp Γ),
@@ -101,8 +108,8 @@ public theorem checkerCoreCert : SegCert iv64Specs checkerCoreFns checkerCoreSpe
     SpecEntry.Impl.of (bwen_group_is_pure_wp Γ),
     SpecEntry.Impl.of (bwen_primal_upper_wp Γ hAddHi hSubLo hMulHi hDivHi hSqrtHi),
     SpecEntry.Impl.of (bwen_group_conj_hi_wp Γ hDn hAddHi hSubLo hSubHi hMulLo hMulHi
-      hDivLo hDivHi hSqrtHi hDot hCoord hPure),
-    SpecEntry.Impl.of (bwen_dual_lower_wp Γ hAddHi hSubLo hMulHi hDot hNorm hGrpConj),
+      hDivLo hDivHi hSqrtHi hDot hDotNorm hEncPair hCoord hPure),
+    SpecEntry.Impl.of (bwen_dual_lower_wp Γ hAddHi hSubLo hMulHi hSqrtHi hDot hNorm hGrpConj),
     trivial⟩
 
 /-- Segment certificate for the 9 entry, screening, and witness-gen functions of
@@ -160,6 +167,10 @@ public theorem checkerEntryCert :
     Env.Sat.has
       (e := ⟨"bwen_dual_lower", [i64, i64, i64, i64], [.bool], bwenDualLowerSpec, true⟩)
       hCore (by simp [checkerCoreSpecs]) (by xfree)
+  have hSglTerm : Γ.Has "bwen_sgl_term_sq" bwenSglTermSqSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_sgl_term_sq", [f64, f64, f64, f64, f64], [f64], bwenSglTermSqSpec, true⟩)
+      hSat (by simp [checkerEntrySpecs]) (by xfree)
   have hBisect : Γ.Has "bwen_sgl_bisect_alpha" bwenSglBisectAlphaSpec :=
     Env.Sat.has
       (e := ⟨"bwen_sgl_bisect_alpha", [i64, i64, i64, f64, i64], [f64],
@@ -183,8 +194,13 @@ public theorem checkerEntryCert :
     Env.Sat.has
       (e := ⟨"bwen_parse_prob_bytes", [i64, i64, i64], [.bool], bwenParseProbBytesSpec, true⟩)
       hSat (by simp [checkerEntrySpecs]) (by xfree)
-  exact ⟨SpecEntry.Impl.of (bwen_sgl_bisect_alpha_wp Γ hDn hAddHi hSubHi hMulLo hMulHi
-      hDivLo hSqrtHi hDot),
+  have hFinalize : Γ.Has "bwen_finalize_gap" bwenFinalizeGapSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_finalize_gap", [f64, f64, i64], [.bool], bwenFinalizeGapSpec, true⟩)
+      hSat (by simp [checkerEntrySpecs]) (by xfree)
+  exact ⟨SpecEntry.Impl.of (bwen_sgl_term_sq_wp Γ hSubHi hMulLo hMulHi),
+    SpecEntry.Impl.of (bwen_sgl_bisect_alpha_wp Γ hDn hAddHi hSubHi hMulHi
+      hDivLo hSqrtHi hDot hSglTerm),
     SpecEntry.Impl.of (bwen_rescale_dual_for_beta_wp Γ hDn hSubLo hMulHi hDivLo hDot
       hPure hDual hBisect),
     SpecEntry.Impl.of (bwen_rescale_dual_wp Γ hRescale),
@@ -194,7 +210,9 @@ public theorem checkerEntryCert :
       hSqrtHi hDot hPure),
     SpecEntry.Impl.of (bwen_parse_prob_bytes_wp Γ hSz),
     SpecEntry.Impl.of (bwen_check_work_bytes_wp Γ),
-    SpecEntry.Impl.of (bwen_check_bytes_wp Γ hValidate hPrimal hRescale hCheckCert hParse),
+    SpecEntry.Impl.of (bwen_finalize_gap_wp Γ hSubHi hMulHi hSqrtHi),
+    SpecEntry.Impl.of (bwen_check_bytes_wp Γ hValidate hPrimal hRescale hCheckCert hParse
+      hFinalize),
     trivial⟩
 
 /-- Complete 31-function `TableImpl` for `Src.Checker.bwenCheckerMod`, reused verbatim by

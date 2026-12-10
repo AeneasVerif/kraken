@@ -187,7 +187,8 @@ public theorem verifiedSolverCert :
     SpecEntry.Impl.of (bwen_vsolv_refresh_residual_wp Γ hAxpy),
     SpecEntry.Impl.of (bwen_vsolv_primal_lower_wp Γ hAddLo hAddHi hSubLo hMulLo hMulHi
       hDivHi hSqrtLo),
-    SpecEntry.Impl.of (bwen_vsolv_precompute_norms_wp Γ hAddHi hMulHi hSqrtHi hNorm hDotV),
+    SpecEntry.Impl.of (bwen_vsolv_precompute_norms_wp Γ hAddHi hSubLo hMulHi hDivHi hSqrtHi
+      hDotV),
     SpecEntry.Impl.of (bwen_vsolv_monotone_ccd_cycle_wp Γ hDotV hAxpy hRefr),
     SpecEntry.Impl.of (bwen_vsolv_update_group_elitist_wp Γ hDotV hAxpy),
     SpecEntry.Impl.of (bwen_vsolv_sgl_bisect_t_wp Γ),
@@ -199,7 +200,7 @@ public theorem verifiedSolverCert :
     SpecEntry.Impl.of (bwen_vsolv_solve_core_wp Γ hValidate hRescale hCheckVal hRefr hPreNorm
       hMonoBlk hSafeStart),
     SpecEntry.Impl.of (bwen_vsolv_solve_and_check_bytes_wp Γ hProbSz hRescale hCheckVal hScreen
-      hParse hWorkBytes hRefr hPins hInit hCore),
+      hParse hWorkBytes hRefr hPreNorm hPins hInit hCore),
     trivial⟩
 
 /-- Complete 47-function `TableImpl` for `Src.VerifiedSolver.bwenVerifiedSolverMod`. -/

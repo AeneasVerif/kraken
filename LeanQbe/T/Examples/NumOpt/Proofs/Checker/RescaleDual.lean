@@ -542,13 +542,20 @@ private theorem dual_lower_rescale_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     (hbetaL : betaPtr ≠ 0#64 → betaWs.length = P.p) (hthetaL : thetaWs.length = P.n)
     (hk : ∀ (ok : Bool) (out' : BwenCertOutStruct) (m' : Mem 64),
       RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thetaWs out' R m' →
+      (ok = true →
+        f64IsFinite out'.D_lo = true ∧
+        (∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true) ∧
+        let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+        ∃ C : Fin P.effNg → Rat,
+          f64ValRat out'.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
+          ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) →
       wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X (Expr.call "bwen_dual_lower" args k) m := by
   refine head_wp_call hargs ?_
   refine hDual _ m _ X ⟨ps, pb, P, betaWs, thetaWs, out0, array64 rPtr rWs ⋆ R,
     by unfold RescaleMem at hm; exact sep_cast hm (by ac_rfl),
-    hVal, hbetaL, hthetaL, fun ok out' m' hpost _ =>
-      hk ok out' m' (by unfold RescaleMem; exact sep_cast hpost.2.2.2.2.2 (by ac_rfl))⟩
+    hVal, hbetaL, hthetaL, fun ok out' m' hpost hok =>
+      hk ok out' m' (by unfold RescaleMem; exact sep_cast hpost.2.2.2.2.2 (by ac_rfl)) hok⟩
 
 /-! ## 2b. Zero-Duplication Inline Group-Accessor Lemmas (`g0`, `g1`, `kd`, `gw`) -/
 
@@ -820,7 +827,7 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
               have h1 := bv64_add1_toNat i (by unfold bwenMaxDim at hnM; omega)
               refine ⟨by rw [h1]; omega, pk, outL, by omega,
                 rescale_of_r_theta (sep_cast hm' (by ac_rfl))⟩
-          · tactic => exact hQ false thL outL ml hthL hmL
+          · tactic => exact hQ false thL outL ml hthL hmL (fun h => nomatch h)
           · -- Exit Loop 1: `ng = bwen_eff_n_groups(prob)`
             ftactic =>
               have hHdr := rescale_view_hdr hmL
@@ -1193,12 +1200,12 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                                                                     refine dual_lower_rescale_wp
                                                                       hDual rfl hm17 hVal hbetaL
                                                                       hth17
-                                                                      fun okF outF mF hmF => ?_
+                                                                      fun okF outF mF hmF hokF => ?_
                                                                     sym =>
                                                                       fsteps
                                                                       tactic =>
                                                                         exact hQ okF th17 outF mF
-                                                                          hth17 hmF
+                                                                          hth17 hmF hokF
                                                           · -- Loop 15 body (`retry < 6u`)
                                                             rcases hinv15 with
                                                               ⟨hr15Le, th15, out15, hth15, hm15⟩
@@ -1210,7 +1217,8 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                                                                     assumption
                                                                   refine dual_lower_rescale_wp hDual
                                                                     rfl hm15 hVal hbetaL hth15
-                                                                    fun ok15 out15' m15' hm15' => ?_
+                                                                    fun ok15 out15' m15' hm15'
+                                                                      hok15 => ?_
                                                                   dsimp only [Arg.val] at hm15'
                                                                   have hOut15 :=
                                                                     rescale_view_out hm15'
@@ -1219,6 +1227,8 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                                                                     · tactic =>
                                                                         exact hQ true th15 out15'
                                                                           m15' hth15 hm15'
+                                                                          (fun _ =>
+                                                                            hok15 (by assumption))
                                                                     · tactic =>
                                                                         exact ⟨th15, out15', hth15,
                                                                           hm15'⟩
@@ -1593,7 +1603,7 @@ public theorem bwen_rescale_dual_wp (Γ : Env)
     ftactic =>
       refine head_wp_call (vs := (probPtr, 0#64, rPtr, thetaOutPtr, outPtr, ())) rfl
         (hRescale _ mem _ X ⟨ps, pb, P, [], rWs, thetaWs, out0, R, hm', hVal,
-          fun h => absurd rfl h, hrL, hthetaL, fun ok thetaWs' out' m' htl' hm'' => ?_⟩)
+          fun h => absurd rfl h, hrL, hthetaL, fun ok thetaWs' out' m' htl' hm'' _ => ?_⟩)
       sym =>
         fsteps
         tactic =>

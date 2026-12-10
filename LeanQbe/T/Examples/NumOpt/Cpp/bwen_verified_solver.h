@@ -384,6 +384,21 @@ BWEN_FN bool bwen_vsolv_precompute_norms(const BwenProb *prob,
                                          BwenVsolvState *st) {
   u64 n = prob->n;
   u64 p = prob->p;
+  f64 nf = (f64)n;
+  f64 nu_hi = f64_mul_hi(nf, iv_u());
+  f64 denom_lo = f64_sub_lo(1.0, nu_hi);
+  f64 eta_n = iv_pinf();
+  f64 inv_1mc_hi = iv_pinf();
+  if (iv_is_finite(denom_lo) && denom_lo > 0.0) {
+    f64 coeff_hi = f64_div_hi(nu_hi, denom_lo);
+    eta_n = f64_div_hi(f64_mul_hi(nf, iv_eta()), denom_lo);
+    f64 one_m_c_lo = f64_sub_lo(1.0, coeff_hi);
+    if (iv_is_finite(one_m_c_lo) && one_m_c_lo > 0.0) {
+      inv_1mc_hi = f64_div_hi(1.0, one_m_c_lo);
+    }
+  }
+  bool have_bound = iv_is_finite(inv_1mc_hi) && iv_is_finite(eta_n);
+
   u64 j = 0ULL;
   while (j < p) {
     const f64 *xj = prob->X + j * n;
@@ -393,8 +408,9 @@ BWEN_FN bool bwen_vsolv_precompute_norms(const BwenProb *prob,
     }
     st->col_norm2[j] = c2;
     f64 cn_hi = iv_pinf();
-    if (iv_norm2_sq_f64(xj, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
-      f64 s_hi = f64_sqrt_hi(st->cert.tmp_hi);
+    if (have_bound) {
+      f64 c2_hi = f64_mul_hi(inv_1mc_hi, f64_add_hi(c2, eta_n));
+      f64 s_hi = f64_sqrt_hi(c2_hi);
       if (iv_is_finite(s_hi)) {
         cn_hi = s_hi;
       }
@@ -848,11 +864,6 @@ BWEN_FN bool bwen_vsolv_solve_core(const BwenProb *prob,
   u64 check_freq = (cfg->check_freq == 0u) ? 10ULL : (u64)cfg->check_freq;
   st->iters = 0ULL;
 
-  if (!bwen_vsolv_precompute_norms(prob, st)) {
-    st->cert.err_code = BWEN_ERR_PRIMAL_NONFIN;
-    return false;
-  }
-
   u64 j = 0ULL;
   while (j < p) {
     st->screen[j] = BWEN_SCREEN_ACTIVE;
@@ -860,6 +871,19 @@ BWEN_FN bool bwen_vsolv_solve_core(const BwenProb *prob,
       st->beta[j] = iv_clamp(0.0, prob->lo[j], prob->hi[j]);
     }
     j = j + 1ULL;
+  }
+
+  /* Fast 0-cycle exit on warm_start == 2u: skip bwen_vsolv_precompute_norms! */
+  if (cfg->warm_start == 2u) {
+    if (bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
+                                  st->work_2n, &st->cert)) {
+      return true;
+    }
+  }
+
+  if (!bwen_vsolv_precompute_norms(prob, st)) {
+    st->cert.err_code = BWEN_ERR_PRIMAL_NONFIN;
+    return false;
   }
 
   if (cfg->warm_start != 0u) {
@@ -1012,28 +1036,34 @@ BWEN_FN u64 bwen_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
 
   bool final_cert = bwen_vsolv_solve_core(prob, cfg, st);
   if (final_cert && cfg->enable_screen != 0u && iv_is_finite(st->cert.rad_hi)) {
-    u64 j = 0ULL;
-    while (j < p) {
-      st->beta_prev[j] = st->beta[j];
-      st->screen[j] = BWEN_SCREEN_ACTIVE;
-      j = j + 1ULL;
+    bool norms_ok = true;
+    if (cfg->warm_start == 2u && st->iters == 0ULL) {
+      norms_ok = bwen_vsolv_precompute_norms(prob, st);
     }
-    bwen_cert_screen(prob, st->theta, st->col_norm_hi, st->screen, &st->cert);
-    if (bwen_vsolv_apply_screen_pins(prob, st)) {
-      if (!bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
-                                     st->work_2n, &st->cert)) {
-        bwen_vsolv_refresh_residual(prob, st->beta, st->r);
-        if (bwen_rescale_dual_for_beta(prob, st->beta, st->r, st->theta, &st->cert)) {
-          final_cert = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
-                                                 st->work_2n, &st->cert);
-        } else {
-          final_cert = false;
-        }
-        if (!final_cert) {
-          j = 0ULL;
-          while (j < p) {
-            st->beta[j] = st->beta_prev[j];
-            j = j + 1ULL;
+    if (norms_ok) {
+      u64 j = 0ULL;
+      while (j < p) {
+        st->beta_prev[j] = st->beta[j];
+        st->screen[j] = BWEN_SCREEN_ACTIVE;
+        j = j + 1ULL;
+      }
+      bwen_cert_screen(prob, st->theta, st->col_norm_hi, st->screen, &st->cert);
+      if (bwen_vsolv_apply_screen_pins(prob, st)) {
+        if (!bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
+                                       st->work_2n, &st->cert)) {
+          bwen_vsolv_refresh_residual(prob, st->beta, st->r);
+          if (bwen_rescale_dual_for_beta(prob, st->beta, st->r, st->theta, &st->cert)) {
+            final_cert = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
+                                                   st->work_2n, &st->cert);
+          } else {
+            final_cert = false;
+          }
+          if (!final_cert) {
+            j = 0ULL;
+            while (j < p) {
+              st->beta[j] = st->beta_prev[j];
+              j = j + 1ULL;
+            }
           }
         }
       }
