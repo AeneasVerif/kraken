@@ -1175,7 +1175,7 @@ and `cpc_replay_one_step_ext` (`mode = 7`). -/
             RawProofOkExt 7#64 R7 p c) →
         Q (r, ()) m'
 
-/-- 21-row specification table aligned 1-to-1 with `cpc_sub_cc_lfk_fns`. -/
+/-- 24-row specification table aligned 1-to-1 with `cpc_sub_cc_lfk_fns`. -/
 @[expose] def subCcLfkSpecs : List SpecEntry :=
   [ ⟨"cpc_aux_rd32", [i64, i64], [i64], cpcAuxRd32Spec, true⟩
   , ⟨"cpc_aux_rd64", [i64, i64], [i64], cpcAuxRd64Spec, true⟩
@@ -1189,6 +1189,9 @@ and `cpc_replay_one_step_ext` (`mode = 7`). -/
   , ⟨"cpc_check_sub_cc", [i64, i64], [i64], cpcCheckSubCcSpec, true⟩
   , ⟨"cpc_lin_mul_i64", [i64, i64], [i64], cpcLinMulI64Spec, true⟩
   , ⟨"cpc_lin_read_const", [i64, i64, i32, i64], [i64], cpcLinReadConstSpec, true⟩
+  , ⟨"cpc_lin_scale_const", [i64, i64, i32, i64, i64], [i64], cpcLinScaleConstSpec, true⟩
+  , ⟨"cpc_lin_const_den", [i64, i64, i32], [i64], cpcLinConstDenSpec, true⟩
+  , ⟨"cpc_lin_expr_lcm", [i64, i32, i64, i64, i64], [i64], cpcLinExprLcmSpec, true⟩
   , ⟨"cpc_lin_accum_expr", [i64, i32, i64, i64, i64, i64], [i64], cpcLinAccumExprSpec, true⟩
   , ⟨"cpc_match_lfk_atom", [i64, i32, i64, i64, i64, i64], [i64], cpcMatchLfkAtomSpec, true⟩
   , ⟨"cpc_justify_lfk_hyp", [i64, i64, i64, i64, i64, i64], [i64], cpcJustifyLfkHypSpec, true⟩

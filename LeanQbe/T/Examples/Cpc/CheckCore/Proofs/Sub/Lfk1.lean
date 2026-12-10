@@ -197,7 +197,7 @@ private theorem wp_load_nr_op_ar {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XP
     (by rw [(rawNodeRec in0 cert nid).toBytes_length]; decide)
     (by rw [(rawNodeRec in0 cert nid).toBytes_length]; decide) (rawNodeRec in0 cert
     nid).slice_op_ar hk
-private theorem dagView_nodeRec?_of_lt {p : Prob} {c : Cert} {nid : Nat} (h : nid < (⟨p, c⟩ :
+public theorem dagView_nodeRec?_of_lt {p : Prob} {c : Cert} {nid : Nat} (h : nid < (⟨p, c⟩ :
     DagView).nNodes) : ∃ nr, (⟨p, c⟩ : DagView).nodeRec? nid = some nr := by
   dsimp only [DagView.nNodes] at h; unfold DagView.nodeRec?
   by_cases h1 : nid < p.nodes.size
@@ -252,7 +252,7 @@ section DagHelpers
 variable {wfMode : WfMode} {p0 pC : BitVec 64} {in0 cert : List UInt8} {p : Prob} {rom : List
   UInt8} {c : Cert} {aSr : Array SmtSort} {aSy : Array (SymKind × FunSig)} {aNd : Array
   ValidNodeInfo}
-private theorem dag_node_val
+public theorem dag_node_val
     (hctx : RawDagCtx wfMode p0 pC in0 cert p rom c aSr aSy aNd)
     {nid : Nat} {nr : NodeRec} (hnid : nid < (⟨p, c⟩ : DagView).nNodes)
     (hnr : (⟨p, c⟩ : DagView).nodeRec? nid = some nr) :
@@ -1177,23 +1177,13 @@ private theorem ser_pool {R : Type} [RealField R] {d : DagView} {ival : Nat → 
           List.foldl_nil, List.foldl_nil, ih init (by omega), Array.getD_eq_getD_getElem?, hget,
           Option.getD_some, dagNval_real (hchR m (by omega) _ hget)]
     exact hc _ _ (Nat.le_refl _)
-private theorem wp_mul_i64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
-    {m : Mem 64} (hMul : Γ.Has "cpc_lin_mul_i64" cpcLinMulI64Spec)
-    {aA aB : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : ∀ r : Val i64,
-      ((r &&& 1#64) = 1#64 →
-        let pv : Int := ((r >>> 1).toNat : Int) - 0x10000000000000
-        (-0x10000000000000 < pv) ∧ pv < 0x10000000000000 ∧ (r >>> 1).toNat < 0x20000000000000 ∧
-        pv = aA.val.toInt * aB.val.toInt) → wp Γ Q X (k (r, ())) m) :
-    wp Γ Q X (Expr.call (as := [i64, i64]) "cpc_lin_mul_i64" (aA, aB, ()) k) m := by
-  apply wp_call_of_spec; dsimp only [vals]; exact hMul _ m _ X hk
-private theorem wp_read_const {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
-    {m : Mem 64} (hReadC : Γ.Has "cpc_lin_read_const" cpcLinReadConstSpec)
+private theorem wp_scale_const {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
+    {m : Mem 64} (hScaleC : Γ.Has "cpc_lin_scale_const" cpcLinScaleConstSpec)
     {wfMode : WfMode} {p0 pC : BitVec 64} {in0 cert : List UInt8}
     {p : Prob} {rom : List UInt8} {c : Cert}
     {aSr : Array SmtSort} {aSy : Array (SymKind × FunSig)}
     {aNd : Array ValidNodeInfo} {R : Mem 64 → Prop}
-    {aIn0 aCert : Arg Val i64} {aTid : Arg Val i32} {aAs : Arg Val i64}
+    {aIn0 aCert : Arg Val i64} {aTid : Arg Val i32} {aSc aAs : Arg Val i64}
     {k : Tup Val [i64] → Expr Val Cont rs}
     (hctx : RawDagCtx wfMode p0 pC in0 cert p rom c aSr aSy aNd)
     (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ R) m)
@@ -1201,19 +1191,23 @@ private theorem wp_read_const {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
     (htid : aTid.val.toNat < (⟨p, c⟩ : DagView).nNodes) (has : aAs.val.toNat ≤ 1)
     (hk : ∀ r : Val i64,
       ((r &&& 1#64) = 1#64 →
-        let d : DagView := ⟨p, c⟩; let cv : Int := ((r >>> 1).toNat : Int) - 0x10000000000000
-        (-0x10000000000000 < cv) ∧ cv < 0x10000000000000 ∧ (r >>> 1).toNat < 0x20000000000000 ∧
-        (if aAs.val = 0#64 then d.nodeSortExt aTid.val.toNat = .int ∧ ∀ ival, IsIntHom d ival →
-          ival aTid.val.toNat = cv
-        else (d.nodeSortExt aTid.val.toNat = .int ∧ ∀ ival, IsIntHom d ival → ival aTid.val.toNat =
-          cv) ∨ (d.nodeSortExt aTid.val.toNat = .real ∧ ∀ (R : Type) [RealField R] (ival : Nat →
-          Int) (rval : Nat → R), IsRealHom d ival rval → rval aTid.val.toNat = RealField.ofInt
-          cv))) →
+        let d : DagView := ⟨p, c⟩; let pv : Int := ((r >>> 1).toNat : Int) - 0x10000000000000
+        (-0x10000000000000 < pv) ∧ pv < 0x10000000000000 ∧ (r >>> 1).toNat < 0x20000000000000 ∧
+        (if aAs.val = 0#64 then
+          d.nodeSortExt aTid.val.toNat = .int ∧
+            ∀ ival, IsIntHom d ival → aSc.val.toInt * ival aTid.val.toNat = pv
+        else
+          (d.nodeSortExt aTid.val.toNat = .int ∧
+            ∀ ival, IsIntHom d ival → aSc.val.toInt * ival aTid.val.toNat = pv) ∨
+          (d.nodeSortExt aTid.val.toNat = .real ∧
+            ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat → R),
+              IsRealHom d ival rval →
+              RealField.ofInt aSc.val.toInt * rval aTid.val.toNat = RealField.ofInt pv))) →
       wp Γ Q X (k (r, ())) m) :
-    wp Γ Q X (Expr.call (as := [i64, i64, i32, i64]) "cpc_lin_read_const"
-      (aIn0, aCert, aTid, aAs, ()) k) m := by
+    wp Γ Q X (Expr.call (as := [i64, i64, i32, i64, i64]) "cpc_lin_scale_const"
+      (aIn0, aCert, aTid, aSc, aAs, ()) k) m := by
   apply wp_call_of_spec; dsimp only [vals]; rw [haIn0, haCert]
-  exact hReadC _ m _ X ⟨wfMode, in0, cert, p, rom, c, aSr, aSy, aNd, R, hctx, htid, has, hm, hk⟩
+  exact hScaleC _ m _ X ⟨wfMode, in0, cert, p, rom, c, aSr, aSy, aNd, R, hctx, htid, has, hm, hk⟩
 private theorem wp_ld_u64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64} (base :
     BitVec 64) (i : Nat) {xs : List (BitVec 64)} {R : Mem 64 → Prop} {a : Arg Val i64} {k : Val i64
     → Expr Val Cont rs} (hi : i < xs.length) (hm : (array (t := i64) base xs ⋆ R) m) (ha : a.val =
@@ -1336,31 +1330,31 @@ private theorem lstate_var {v : Nat} {sc nv : BitVec 64} (hsp1Le : sp1 ≤ rB / 
       rw [hms, laer_v _ hv1 (by rw [List.length_map, haL]; exact hvLt), hvmAt,
         Lean.Grind.AddCommMonoid.add_assoc, Lean.Grind.AddCommMonoid.add_comm (RealField.ofInt
         sc.toInt * _), ← Lean.Grind.AddCommMonoid.add_assoc]; exact hpop R ival rval hrh
-private theorem lstate_zero {sc cv : Int} {nv : BitVec 64} (hnvPos : 0 < nVars) (hsp1Le : sp1 ≤ rB
+private theorem lstate_zero {sc pv : Int} {nv : BitVec 64} (hnvPos : 0 < nVars) (hsp1Le : sp1 ≤ rB
     / 16) (haL : aW.length = nVars) (hsL : sW.length = 2 * (rB / 16)) (hnvEq : nv.toInt = (aW.getD
-    0 0#64).toInt + sc * cv) (hnvLo : -0x10000000000000 < nv.toInt) (hnvHi : nv.toInt <
+    0 0#64).toInt + pv) (hnvLo : -0x10000000000000 < nv.toInt) (hnvHi : nv.toInt <
     0x10000000000000) (hm' : LMem p0 pC pW pS in0 cert st nVars rB (aW.set 0 nv) sW F m') (haccB :
     LBnd aW nVars) (hstkK : LStk d sW aS sp1) (hpop : LPop d vmT rT scale aS aW0 aW sW sp1 tid sc)
-    (hcv : if aS = 0 then ∀ ival, IsIntHom d ival → ival tid = cv else ∀ (R : Type) [RealField R]
-    (ival : Nat → Int) (rval : Nat → R), IsRealHom d ival rval → dagNval d ival rval tid =
-    RealField.ofInt cv) : LState d p0 pC pW pS in0 cert st vmT rT scale nVars aS rB aW0 F sp1 m'
-    := by
+    (hpv : if aS = 0 then ∀ ival, IsIntHom d ival → sc * ival tid = pv else ∀ (R : Type) [RealField
+    R] (ival : Nat → Int) (rval : Nat → R), IsRealHom d ival rval → RealField.ofInt sc * dagNval d
+    ival rval tid = RealField.ofInt pv) : LState d p0 pC pW pS in0 cert st vmT rT scale nVars aS rB
+    aW0 F sp1 m' := by
   refine ⟨hsp1Le, aW.set 0 nv, sW, by rw [List.length_set, haL], hsL, hm', ?_,
     hstkK, ?_⟩
   · intro j hj; by_cases hj0 : j = 0
     · subst hj0; rw [gd_eq _ _ _ _ (by omega)]; exact ⟨hnvLo, hnvHi⟩
     · rw [gd_ne _ _ _ _ _ (Ne.symm hj0)]; exact haccB j hj
   · have hms : (aW.set 0 nv).map BitVec.toInt = (aW.map BitVec.toInt).set 0 ((aW.map
-      BitVec.toInt).getD 0 0 + sc * cv) := by
+      BitVec.toInt).getD 0 0 + pv) := by
       rw [map_set, show (0 : Int) = (0#64 : BitVec 64).toInt from rfl, gd_map, hnvEq]
     unfold LCons; unfold LPop at hpop
-    by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte] at hpop hcv ⊢
+    by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte] at hpop hpv ⊢
     · intro ival hih
-      rw [hms, laei_z _ (by rw [List.length_map, haL]; exact hnvPos), ← hcv ival hih]; have hp :=
+      rw [hms, laei_z _ (by rw [List.length_map, haL]; exact hnvPos), ← hpv ival hih]; have hp :=
         hpop ival hih; omega
     · intro R _ ival rval hrh
-      rw [hms, laer_z _ (by rw [List.length_map, haL]; exact hnvPos), RealField.ofInt_mul, ← hcv R
-        ival rval hrh, Lean.Grind.AddCommMonoid.add_assoc, Lean.Grind.AddCommMonoid.add_comm
+      rw [hms, laer_z _ (by rw [List.length_map, haL]; exact hnvPos), ← hpv R ival rval hrh,
+        Lean.Grind.AddCommMonoid.add_assoc, Lean.Grind.AddCommMonoid.add_comm
         (RealField.ofInt sc * _), ← Lean.Grind.AddCommMonoid.add_assoc]; exact hpop R ival rval hrh
 private theorem lstate_push1 {sc : Int} {t0 s0 : BitVec 64} (hsp1Lt : sp1 < rB / 16) (haL :
     aW.length = nVars) (hsL : sW.length = 2 * (rB / 16)) (hm' : LMem p0 pC pW pS in0 cert st nVars
@@ -1572,43 +1566,44 @@ private theorem vmap_at {cert : List UInt8} {off nVars v : Nat} {tid : BitVec 32
     List.getElem?_range (by omega : v - 1 < nVars - 1), Option.map_some, Option.getD_some,
     auxRd32_drop, show 4 * (1 + 1 + (v - 1)) = 4 * (1 + v) by omega,
     UInt32.toNat_ofNat', Nat.mod_eq_of_lt (auxRd32_lt _ _), hvtEq]
-private theorem lc_hom {d : DagView} {aS tid : Nat} {cv : Int} {asBv : Val i64} (hasEq : asBv.toNat
-    = aS) (hcvVal : if asBv = 0#64 then d.nodeSortExt tid = .int ∧ ∀ ival, IsIntHom d ival → ival
-    tid = cv else (d.nodeSortExt tid = .int ∧ ∀ ival, IsIntHom d ival → ival tid = cv) ∨
-    (d.nodeSortExt tid = .real ∧ ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat → R),
-    IsRealHom d ival rval → rval tid = RealField.ofInt cv)) : if aS = 0 then ∀ ival, IsIntHom d
-    ival → ival tid = cv else ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat → R),
-    IsRealHom d ival rval → dagNval d ival rval tid = RealField.ofInt cv := by
+private theorem lc_hom {d : DagView} {aS tid : Nat} {sc pv : Int} {asBv : Val i64} (hasEq :
+    asBv.toNat = aS) (hpvVal : if asBv = 0#64 then d.nodeSortExt tid = .int ∧ ∀ ival, IsIntHom d
+    ival → sc * ival tid = pv else (d.nodeSortExt tid = .int ∧ ∀ ival, IsIntHom d ival → sc * ival
+    tid = pv) ∨ (d.nodeSortExt tid = .real ∧ ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval :
+    Nat → R), IsRealHom d ival rval → RealField.ofInt sc * rval tid = RealField.ofInt pv)) : if aS
+    = 0 then ∀ ival, IsIntHom d ival → sc * ival tid = pv else ∀ (R : Type) [RealField R] (ival :
+    Nat → Int) (rval : Nat → R), IsRealHom d ival rval → RealField.ofInt sc * dagNval d ival rval
+    tid = RealField.ofInt pv := by
   by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte]
   · have hb0 : asBv = 0#64 := BitVec.eq_of_toNat_eq (by rw [hasEq, has0]; rfl)
-    simp only [hb0, ↓reduceIte] at hcvVal; exact hcvVal.2
+    simp only [hb0, ↓reduceIte] at hpvVal; exact hpvVal.2
   · have hbNe : asBv ≠ 0#64 := fun h => has0 (by rw [← hasEq, h]; rfl)
-    simp only [hbNe, ↓reduceIte] at hcvVal; intro R _ ival rval hrh
-    rcases hcvVal with ⟨hsI, hvI⟩ | ⟨hsR, hvR⟩
-    · rw [dagNval_int hsI, hvI ival hrh.1]
+    simp only [hbNe, ↓reduceIte] at hpvVal; intro R _ ival rval hrh
+    rcases hpvVal with ⟨hsI, hvI⟩ | ⟨hsR, hvR⟩
+    · rw [dagNval_int hsI, ← RealField.ofInt_mul, hvI ival hrh.1]
     · rw [dagNval_real hsR, hvR R ival rval hrh]
-private theorem lm_rel {d : DagView} {nr : NodeRec} {aS tid other : Nat} {sc cv : Int} {nsc :
+private theorem lm_rel {d : DagView} {nr : NodeRec} {aS tid other : Nat} {sc pv : Int} {nsc :
     BitVec 64} (htL : tid < d.nNodes) (hnr : d.nodeRec? tid = some nr) (har2 : nr.ar = .inline2)
-    (hnsc : nsc.toInt = sc * cv) (hswap : (other = nr.a1.toNat ∧ (if aS = 0 then ∀ ival, IsIntHom d
-    ival → ival nr.a0.toNat = cv else ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat →
-    R), IsRealHom d ival rval → dagNval d ival rval nr.a0.toNat = RealField.ofInt cv)) ∨ (other =
-    nr.a0.toNat ∧ (if aS = 0 then ∀ ival, IsIntHom d ival → ival nr.a1.toNat = cv else ∀ (R : Type)
-    [RealField R] (ival : Nat → Int) (rval : Nat → R), IsRealHom d ival rval → dagNval d ival rval
-    nr.a1.toNat = RealField.ofInt cv))) (hop0 : aS = 0 → nr.op = NodeOp.intMul.toUInt16) (hop1 : aS
-    ≠ 0 → (d.nodeSortExt tid = .int ∧ nr.op = NodeOp.intMul.toUInt16 ∧ d.nodeSortExt nr.a0.toNat =
-    .int ∧ d.nodeSortExt nr.a1.toNat = .int) ∨ (d.nodeSortExt tid = .real ∧ nr.op =
-    NodeOp.realMul.toUInt16 ∧ d.nodeSortExt nr.a0.toNat = .real ∧ d.nodeSortExt nr.a1.toNat =
-    .real)) : if aS = 0 then ∀ ival, IsIntHom d ival → nsc.toInt * ival other = sc * ival tid else
-    ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat → R), IsRealHom d ival rval →
-    RealField.ofInt nsc.toInt * dagNval d ival rval other = RealField.ofInt sc * dagNval d ival
-    rval tid := by
+    (hnsc : nsc.toInt = pv) (hswap : (other = nr.a1.toNat ∧ (if aS = 0 then ∀ ival, IsIntHom d ival
+    → sc * ival nr.a0.toNat = pv else ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat →
+    R), IsRealHom d ival rval → RealField.ofInt sc * dagNval d ival rval nr.a0.toNat =
+    RealField.ofInt pv)) ∨ (other = nr.a0.toNat ∧ (if aS = 0 then ∀ ival, IsIntHom d ival → sc *
+    ival nr.a1.toNat = pv else ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat → R),
+    IsRealHom d ival rval → RealField.ofInt sc * dagNval d ival rval nr.a1.toNat = RealField.ofInt
+    pv))) (hop0 : aS = 0 → nr.op = NodeOp.intMul.toUInt16) (hop1 : aS ≠ 0 → (d.nodeSortExt tid =
+    .int ∧ nr.op = NodeOp.intMul.toUInt16 ∧ d.nodeSortExt nr.a0.toNat = .int ∧ d.nodeSortExt
+    nr.a1.toNat = .int) ∨ (d.nodeSortExt tid = .real ∧ nr.op = NodeOp.realMul.toUInt16 ∧
+    d.nodeSortExt nr.a0.toNat = .real ∧ d.nodeSortExt nr.a1.toNat = .real)) : if aS = 0 then ∀
+    ival, IsIntHom d ival → nsc.toInt * ival other = sc * ival tid else ∀ (R : Type) [RealField R]
+    (ival : Nat → Int) (rval : Nat → R), IsRealHom d ival rval → RealField.ofInt nsc.toInt *
+    dagNval d ival rval other = RealField.ofInt sc * dagNval d ival rval tid := by
   by_cases has0 : aS = 0 <;> simp only [has0, ↓reduceIte]
   · intro ival hih; rw [hnsc, (hih.2 tid htL nr hnr).2.2.2.1 har2 (hop0 has0)]
     rcases hswap with ⟨rfl, hc0⟩ | ⟨rfl, hc1⟩
-    · simp only [has0, ↓reduceIte] at hc0; rw [hc0 ival hih, Int.mul_assoc]
+    · simp only [has0, ↓reduceIte] at hc0; rw [← hc0 ival hih, Int.mul_assoc]
     · simp only [has0, ↓reduceIte] at hc1
-      rw [hc1 ival hih, Int.mul_comm (ival nr.a0.toNat), Int.mul_assoc]
-  · intro R _ ival rval hrh; rw [hnsc, RealField.ofInt_mul]
+      rw [← hc1 ival hih, Int.mul_comm (ival nr.a0.toNat), Int.mul_assoc]
+  · intro R _ ival rval hrh; rw [hnsc]
     have hmulN : dagNval d ival rval tid = dagNval d ival rval nr.a0.toNat * dagNval d ival rval
       nr.a1.toNat := by
       rcases hop1 has0 with ⟨htI, hoI, h0I, h1I⟩ | ⟨htR, hoR, h0R, h1R⟩
@@ -1618,9 +1613,9 @@ private theorem lm_rel {d : DagView} {nr : NodeRec} {aS tid other : Nat} {sc cv 
           hnr).2.2.2.2.1 har2 hoR]
     rw [hmulN]
     rcases hswap with ⟨rfl, hc0⟩ | ⟨rfl, hc1⟩
-    · simp only [has0, ↓reduceIte] at hc0; rw [hc0 R ival rval hrh, Lean.Grind.Semiring.mul_assoc]
+    · simp only [has0, ↓reduceIte] at hc0; rw [← hc0 R ival rval hrh, Lean.Grind.Semiring.mul_assoc]
     · simp only [has0, ↓reduceIte] at hc1
-      rw [hc1 R ival rval hrh, Lean.Grind.CommSemiring.mul_comm (dagNval d ival rval nr.a0.toNat),
+      rw [← hc1 R ival rval hrh, Lean.Grind.CommSemiring.mul_comm (dagNval d ival rval nr.a0.toNat),
         Lean.Grind.Semiring.mul_assoc]
 private theorem wp_vloop {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64} (hAux32 : Γ.Has
     "cpc_aux_rd32" cpcAuxRd32Spec) {d : DagView} {p0 pC pW pS vmP nvMask sc : Val i64} {tid : Val
@@ -1748,35 +1743,33 @@ private theorem norm_op_cases {d : DagView} {tid aS : Nat} {nr : NodeRec}
   · rcases h4 with ⟨ho, rfl⟩ | ⟨ho, rfl⟩ | ⟨ho, rfl⟩ | ⟨ho, rfl⟩ <;>
       rcases hkR with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
       first | (exfalso; revert hm; decide) | exact Or.inr ⟨hasNe, htR, ho⟩
-private theorem lstate_const {mZ : Mem 64} {sc cenc penc : Val i64} {asBv : Val i64} (hnvPos : 0 <
+private theorem lstate_const {mZ : Mem 64} {sc penc : Val i64} {asBv : Val i64} (hnvPos : 0 <
     nVars) (hsp1Le : sp1 ≤ rB / 16) (hasEq : asBv.toNat = aS) (haL : aW.length = nVars) (hsL :
-    sW.length = 2 * (rB / 16)) (hshLt : (cenc >>> 1).toNat < 0x20000000000000) (hpshLt : (penc >>>
-    1).toNat < 0x20000000000000) (hpLo : -0x10000000000000 < ((penc >>> (1 : Nat)).toNat : Int) -
-    0x10000000000000) (_hpHi : ((penc >>> (1 : Nat)).toNat : Int) - 0x10000000000000 <
-    0x10000000000000) (hpMul : ((penc >>> (1 : Nat)).toNat : Int) - 0x10000000000000 = sc.toInt *
-    ((cenc >>> (OfNat.ofNat 1 : Val i64)) - (4503599627370496 : Val i64)).toInt) (hnvLoB :
-    BitVec.sle (aW.getD 0 0#64 + ((penc >>> (OfNat.ofNat 1 : Val i64)) - (4503599627370496 : Val
-    i64))) (-4503599627370496#64) = false) (hnvHiB : BitVec.sle 4503599627370496#64 (aW.getD 0 0#64
-    + ((penc >>> (OfNat.ofNat 1 : Val i64)) - (4503599627370496 : Val i64))) = false) (hmZ : LMem
-    p0 pC pW pS in0 cert st nVars rB (aW.set 0 (aW.getD 0 0#64 + ((penc >>> (OfNat.ofNat 1 : Val
-    i64)) - (4503599627370496 : Val i64)))) sW F mZ) (haccB : LBnd aW nVars) (hstkK1 : LStk ⟨p, c⟩
-    sW aS sp1) (hpop : LPop ⟨p, c⟩ vmT rT scale aS aW0 aW sW sp1 tid sc.toInt) (hcvVal : let cv :
-    Int := ((cenc >>> 1).toNat : Int) - 0x10000000000000; if asBv = 0#64 then (⟨p, c⟩ :
-    DagView).nodeSortExt tid = .int ∧ ∀ ival, IsIntHom ⟨p, c⟩ ival → ival tid = cv else ((⟨p, c⟩ :
-    DagView).nodeSortExt tid = .int ∧ ∀ ival, IsIntHom ⟨p, c⟩ ival → ival tid = cv) ∨ ((⟨p, c⟩ :
-    DagView).nodeSortExt tid = .real ∧ ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat →
-    R), IsRealHom ⟨p, c⟩ ival rval → rval tid = RealField.ofInt cv)) : LState ⟨p, c⟩ p0 pC pW pS
-    in0 cert st vmT rT scale nVars aS rB aW0 F sp1 mZ := by
-  let cv : Int := ((cenc >>> 1).toNat : Int) - 0x10000000000000
+    sW.length = 2 * (rB / 16)) (hpshLt : (penc >>> 1).toNat < 0x20000000000000) (hpLo :
+    -0x10000000000000 < ((penc >>> (1 : Nat)).toNat : Int) - 0x10000000000000) (_hpHi : ((penc >>>
+    (1 : Nat)).toNat : Int) - 0x10000000000000 < 0x10000000000000) (hnvLoB : BitVec.sle (aW.getD 0
+    0#64 + ((penc >>> (OfNat.ofNat 1 : Val i64)) - (4503599627370496 : Val i64)))
+    (-4503599627370496#64) = false) (hnvHiB : BitVec.sle 4503599627370496#64 (aW.getD 0 0#64 +
+    ((penc >>> (OfNat.ofNat 1 : Val i64)) - (4503599627370496 : Val i64))) = false) (hmZ : LMem p0
+    pC pW pS in0 cert st nVars rB (aW.set 0 (aW.getD 0 0#64 + ((penc >>> (OfNat.ofNat 1 : Val i64))
+    - (4503599627370496 : Val i64)))) sW F mZ) (haccB : LBnd aW nVars) (hstkK1 : LStk ⟨p, c⟩ sW aS
+    sp1) (hpop : LPop ⟨p, c⟩ vmT rT scale aS aW0 aW sW sp1 tid sc.toInt) (hpvVal : let pv : Int :=
+    ((penc >>> 1).toNat : Int) - 0x10000000000000; if asBv = 0#64 then (⟨p, c⟩ :
+    DagView).nodeSortExt tid = .int ∧ ∀ ival, IsIntHom ⟨p, c⟩ ival → sc.toInt * ival tid = pv else
+    ((⟨p, c⟩ : DagView).nodeSortExt tid = .int ∧ ∀ ival, IsIntHom ⟨p, c⟩ ival → sc.toInt * ival tid
+    = pv) ∨ ((⟨p, c⟩ : DagView).nodeSortExt tid = .real ∧ ∀ (R : Type) [RealField R] (ival : Nat →
+    Int) (rval : Nat → R), IsRealHom ⟨p, c⟩ ival rval → RealField.ofInt sc.toInt * rval tid =
+    RealField.ofInt pv)) : LState ⟨p, c⟩ p0 pC pW pS in0 cert st vmT rT scale nVars aS rB aW0 F sp1
+    mZ := by
+  let pv : Int := ((penc >>> 1).toNat : Int) - 0x10000000000000
   have hprodBv : ((penc >>> (OfNat.ofNat 1 : Val i64)) - (4503599627370496 : Val i64)).toInt =
-    sc.toInt * cv := by
+      pv := by
     change ((penc >>> (1 : Nat)) - 0x10000000000000#64).toInt = _
-    rw [sub_off_i64 hpshLt, hpMul]; exact congrArg (sc.toInt * ·) (sub_off_i64 hshLt)
-  have h1 : ((penc >>> (1 : Nat)).toNat : Int) - 0x10000000000000 = sc.toInt * cv := by
-    rw [hpMul]; exact congrArg (sc.toInt * ·) (sub_off_i64 hshLt)
-  have ha0B := haccB 0 hnvPos; have _ := _hpHi; exact lstate_zero hnvPos hsp1Le haL hsL
-    (by rw [add_i64_exact (by rw [hprodBv]; omega) (by rw [hprodBv]; omega), hprodBv]) (gt_neg52
-    hnvLoB) (lt_pos52 hnvHiB) hmZ haccB hstkK1 hpop (lc_hom hasEq hcvVal)
+    exact sub_off_i64 hpshLt
+  have ha0B := haccB 0 hnvPos; have _ := _hpHi
+  exact lstate_zero hnvPos hsp1Le haL hsL
+    (by rw [add_i64_exact (by rw [hprodBv]; omega) (by rw [hprodBv]; omega), hprodBv])
+    (gt_neg52 hnvLoB) (lt_pos52 hnvHiB) hmZ haccB hstkK1 hpop (lc_hom hasEq hpvVal)
 private theorem lstate_bin {m4 : Mem 64} {nr : NodeRec} {sc sc1 : BitVec 64}
     (isSub : Bool) (hctx : RawDagCtx wfMode p0 pC in0 cert p rom c aSr aSy aNd)
     (htL : tid < (⟨p, c⟩ : DagView).nNodes) (hnr : (⟨p, c⟩ : DagView).nodeRec? tid = some nr)
@@ -1894,23 +1887,22 @@ private theorem lstate_unary {m2 : Mem 64} {nr : NodeRec} {sc sc0 : BitVec 64} (
     rw [ha0Z]; simp only [hasNe, ↓reduceIte]; intro R _ ival rval hrh
     rw [dagNval_int htrSort.2, dagNval_real htrSort.1, (hrh.2.2 tid htL nr hnr).1 har1 hopTR]
 private theorem lstate_mul {m2 : Mem 64} {nr : NodeRec}
-    {sc cX nenc : Val i64} {asBv : Val i64} (isC1 : Bool)
+    {sc nenc : Val i64} {asBv : Val i64} (isC1 : Bool)
     (hctx : RawDagCtx wfMode p0 pC in0 cert p rom c aSr aSy aNd)
     (htL : tid < (⟨p, c⟩ : DagView).nNodes) (hnr : (⟨p, c⟩ : DagView).nodeRec? tid = some nr)
     (har2 : nr.ar = .inline2) (hasEq : asBv.toNat = aS)
     (hopMul : ((⟨p, c⟩ : DagView).nodeSortExt tid = .int ∧ nr.op = NodeOp.intMul.toUInt16) ∨
       (aS ≠ 0 ∧ (⟨p, c⟩ : DagView).nodeSortExt tid = .real ∧ nr.op = NodeOp.realMul.toUInt16))
     (hchLt : nr.a0.toNat < (⟨p, c⟩ : DagView).nNodes ∧ nr.a1.toNat < (⟨p, c⟩ : DagView).nNodes)
-    (hcSh : (cX >>> 1).toNat < 0x20000000000000) (hnSh : (nenc >>> 1).toNat < 0x20000000000000)
-    (hnMul : ((nenc >>> 1).toNat : Int) - 0x10000000000000 = sc.toInt * ((cX >>> (OfNat.ofNat 1 :
-      Val i64)) - (4503599627370496 : Val i64)).toInt)
-    (hcV : let ch := if isC1 then nr.a1.toNat else nr.a0.toNat
-      let cv : Int := ((cX >>> 1).toNat : Int) - 0x10000000000000
+    (hnSh : (nenc >>> 1).toNat < 0x20000000000000)
+    (hnV : let ch := if isC1 then nr.a1.toNat else nr.a0.toNat
+      let pv : Int := ((nenc >>> 1).toNat : Int) - 0x10000000000000
       if asBv = 0#64 then (⟨p, c⟩ : DagView).nodeSortExt ch = .int ∧ ∀ ival, IsIntHom ⟨p, c⟩ ival →
-        ival ch = cv
-      else ((⟨p, c⟩ : DagView).nodeSortExt ch = .int ∧ ∀ ival, IsIntHom ⟨p, c⟩ ival → ival ch = cv)
-        ∨ ((⟨p, c⟩ : DagView).nodeSortExt ch = .real ∧ ∀ (R : Type) [RealField R] (ival : Nat →
-        Int) (rval : Nat → R), IsRealHom ⟨p, c⟩ ival rval → rval ch = RealField.ofInt cv))
+        sc.toInt * ival ch = pv
+      else ((⟨p, c⟩ : DagView).nodeSortExt ch = .int ∧ ∀ ival, IsIntHom ⟨p, c⟩ ival →
+        sc.toInt * ival ch = pv) ∨ ((⟨p, c⟩ : DagView).nodeSortExt ch = .real ∧ ∀ (R : Type)
+        [RealField R] (ival : Nat → Int) (rval : Nat → R), IsRealHom ⟨p, c⟩ ival rval →
+        RealField.ofInt sc.toInt * rval ch = RealField.ofInt pv))
     (hsp1Lt : sp1 < rB / 16) (haL : aW.length = nVars)
     (hsL : sW.length = 2 * (rB / 16))
     (hm2 : LMem p0 pC pW pS in0 cert st nVars rB aW ((sW.set (2 * sp1) (BitVec.setWidth 64 (if isC1
@@ -1926,9 +1918,9 @@ private theorem lstate_mul {m2 : Mem 64} {nr : NodeRec}
   have ha1Z : (BitVec.setWidth 64 (rawNodeRec in0 cert tid).a1).toNat = nr.a1.toNat := by
     rw [hfNr.2.1, zext32_toNat]; rfl
   have hnscEq : ((nenc >>> (OfNat.ofNat 1 : Val i64)) - (4503599627370496 : Val i64)).toInt =
-    sc.toInt * (((cX >>> 1).toNat : Int) - 0x10000000000000) := by
+      ((nenc >>> 1).toNat : Int) - 0x10000000000000 := by
     change ((nenc >>> (1 : Nat)) - 0x10000000000000#64).toInt = _
-    rw [sub_off_i64 hnSh, hnMul]; exact congrArg (sc.toInt * ·) (sub_off_i64 hcSh)
+    exact sub_off_i64 hnSh
   have hopMulFull : ((⟨p, c⟩ : DagView).nodeSortExt tid = .int ∧ nr.op = NodeOp.intMul.toUInt16 ∧
       (⟨p, c⟩ : DagView).nodeSortExt nr.a0.toNat = .int ∧
       (⟨p, c⟩ : DagView).nodeSortExt nr.a1.toNat = .int) ∨
@@ -1952,19 +1944,19 @@ private theorem lstate_mul {m2 : Mem 64} {nr : NodeRec}
     rcases hopMulFull with ⟨htI, ho, h01⟩ | ⟨_, htR, ho, h01⟩
     · exact Or.inl ⟨htI, ho, h01⟩
     · exact Or.inr ⟨htR, ho, h01⟩
-  cases isC1 <;> simp only [Bool.false_eq_true, ↓reduceIte] at hcV hm2
+  cases isC1 <;> simp only [Bool.false_eq_true, ↓reduceIte] at hnV hm2
   · refine lstate_push1 hsp1Lt haL hsL hm2 haccB hstkK1
       (by rw [ha1Z]; refine ⟨hchLt.2, ?_⟩
           rcases hopMulFull with ⟨_, _, _, h1I⟩ | ⟨hasNe, _, _, _, h1R⟩
           · by_cases has0 : aS = 0 <;> simp [has0, h1I]
           · simp [hasNe, h1R]) hpop ?_
-    rw [ha1Z]; exact lm_rel htL hnr har2 hnscEq (Or.inl ⟨rfl, lc_hom hasEq hcV⟩) hop0 hop1
+    rw [ha1Z]; exact lm_rel htL hnr har2 hnscEq (Or.inl ⟨rfl, lc_hom hasEq hnV⟩) hop0 hop1
   · refine lstate_push1 hsp1Lt haL hsL hm2 haccB hstkK1
       (by rw [ha0Z]; refine ⟨hchLt.1, ?_⟩
           rcases hopMulFull with ⟨_, _, h0I, _⟩ | ⟨hasNe, _, _, h0R, _⟩
           · by_cases has0 : aS = 0 <;> simp [has0, h0I]
           · simp [hasNe, h0R]) hpop ?_
-    rw [ha0Z]; exact lm_rel htL hnr har2 hnscEq (Or.inr ⟨rfl, lc_hom hasEq hcV⟩) hop0 hop1
+    rw [ha0Z]; exact lm_rel htL hnr har2 hnscEq (Or.inr ⟨rfl, lc_hom hasEq hnV⟩) hop0 hop1
 private theorem wp_ploop {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64} (hRd32 : Γ.Has
     "cpc_rd_u32" cpcRdU32Spec) {rsP nrAddr pbase sp1Bv sc : Val i64} {nr : NodeRec} {h1 : _} {Js3 :
     Cont [i64]} (hctx : RawDagCtx wfMode p0 pC in0 cert p rom c aSr aSy aNd) (htL : tid < (⟨p, c⟩ :
@@ -2080,9 +2072,8 @@ end LinAccNodeHelpers
 theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec) (hSpack : Γ.Has "cpc_node_spack"
     cpcNodeSpackSpec) (hPoolBase : Γ.Has "cpc_node_pool_base" cpcNodePoolBaseSpec) (hRd32 : Γ.Has
-    "cpc_rd_u32" cpcRdU32Spec) (hMul : Γ.Has "cpc_lin_mul_i64" cpcLinMulI64Spec) (hReadC : Γ.Has
-    "cpc_lin_read_const" cpcLinReadConstSpec) : ∀ xs m Q X, cpcLinAccumExprSpec xs m Q X →
-    Func.wp Γ cpc_lin_accum_expr_body xs m Q X := by
+    "cpc_rd_u32" cpcRdU32Spec) (hScaleC : Γ.Has "cpc_lin_scale_const" cpcLinScaleConstSpec) : ∀ xs
+    m Q X, cpcLinAccumExprSpec xs m Q X → Func.wp Γ cpc_lin_accum_expr_body xs m Q X := by
   rintro ⟨pW, rT, scale, vmP, nvS, pS, ⟨⟩⟩ m Q X ⟨wfMode, p0, in0Len, pC, certLen, workLen, in0,
     cert, p, rom, c, aSr, aSy, aNd, st, vmO, aW0, rB, F, hctx, hwFit, hstEq, hnvPos, hnvLe0, hasLe,
     hrootLt, hrootSort, hvmPtr, hvmBnd, ha0L, ha0B, hscrGe, hscrEnd, hm, hQ⟩
@@ -2192,24 +2183,21 @@ theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxR
         | inr hR => exact absurd ((of_decide_eq_true hmv0B : mv = 0#32).symm.trans hR.1) (by decide)
         | inl hL =>
         rcases hL with ⟨_, rfl⟩
-        refine wp_read_const hReadC hctx hmDL hstIn0 hstCert htL
-          (by dsimp only [Arg.val]; exact hasLe) fun cenc hcencOk => ?_
+        refine wp_scale_const hScaleC hctx hmDL hstIn0 hstCert htL
+          (by dsimp only [Arg.val]; exact hasLe) fun penc hpencOk => ?_
         refine wp_fwd_P1 (fun (sp' : Val i64) (m' : Mem 64) => LState d p0 pC pW pS in0 cert st vmT
           rT.toNat scale.toInt nVars aS rB aW0 F sp'.toNat m') (fun sp' m' h => hJc (sp', ()) m' h)
           fun _ hJc1 => ?_
-        c0_hstraight; refine wp_jnz_split' (fun hc1B => ?_) (fun _ => ?_)
-        · rcases hcencOk (of_decide_eq_true hc1B) with ⟨_, _, hshLt, hcvVal⟩
-          c0_hstraight; refine wp_mul_i64 hMul fun penc hpencOk => ?_
-          c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hpNe0B => ?_)
-          rcases hpencOk (and1_ne0 (of_decide_eq_false hpNe0B)) with ⟨hpLo, hpHi, hpshLt, hpMul⟩
+        c0_hstraight; refine wp_jnz_split' (fun hp1B => ?_) (fun _ => ?_)
+        · rcases hpencOk (of_decide_eq_true hp1B) with ⟨hpLo, hpHi, hpshLt, hpvVal⟩
           c0_hstraight; refine wp_ld_u64 pS 0 (by omega) hmAccL (by dsimp only [Arg.val]; rfl) ?_
           c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hnvLoB => ?_)
           c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hnvHiB => ?_)
           c0_hstraight; refine wp_st_u64 pS 0 (by omega) hmAccL (by dsimp only [Arg.val]; rfl)
             fun mZ hmAccZ => ?_
-          dsimp only [Arg.val] at hmAccZ hnvLoB hnvHiB hpMul hcvVal; c0_hstraight; apply hJc1
-          exact lstate_const hnvPos (by omega) rfl haL hsL hshLt hpshLt hpLo hpHi hpMul hnvLoB
-            hnvHiB (rot_acc_mem hmAccZ) haccB hstkK1 hpop hcvVal
+          dsimp only [Arg.val] at hmAccZ hnvLoB hnvHiB hpvVal; c0_hstraight; apply hJc1
+          exact lstate_const hnvPos (by omega) rfl haL hsL hpshLt hpLo hpHi hnvLoB
+            hnvHiB (rot_acc_mem hmAccZ) haccB hstkK1 hpop hpvVal
         · obtain ⟨nr, hnr⟩ := dagView_nodeRec?_of_lt htL
           have hbNr := nodeRec_bounds_of_rawDagCtx hctx htL hnr
           have htNr := dag_arith_typ hctx htL hnr; have hfNr := raw_opar_nat hctx htL hnr
@@ -2254,30 +2242,28 @@ theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxR
                         · exact ⟨Nat.lt_trans h0 htL, Nat.lt_trans h1 htL⟩
                       refine wp_load_nr_a0 hdag hmDL (nid := tid.toNat)
                         (by rw [hnbEq]; exact htL) rfl ?_
-                      refine wp_read_const hReadC hctx hmDL hstIn0 hstCert
+                      refine wp_scale_const hScaleC hctx hmDL hstIn0 hstCert
                         (by dsimp only [Arg.val]; rw [hfNr.1]; exact hchLt.1)
-                        (by dsimp only [Arg.val]; exact hasLe) fun c0 hc0Ok => ?_
+                        (by dsimp only [Arg.val]; exact hasLe) fun n0 hn0Ok => ?_
                       c0_hstraight; refine wp_join_grp_mem
-                        (fun (cm, child, ()) => ∃ isC1 : Bool,
-                          (cm >>> 1).toNat < 0x20000000000000 ∧
+                        (fun (nenc, child, ()) => ∃ isC1 : Bool,
+                          (nenc >>> 1).toNat < 0x20000000000000 ∧
                           child = (if isC1 then (rawNodeRec in0 cert tid.toNat).a0 else
                             (rawNodeRec in0 cert tid.toNat).a1) ∧
                           let ch := if isC1 then nr.a1.toNat else nr.a0.toNat
-                          let cv : Int := ((cm >>> 1).toNat : Int) - 0x10000000000000
+                          let pv : Int := ((nenc >>> 1).toNat : Int) - 0x10000000000000
                           if (nvS >>> OfNat.ofNat 32) = 0#64 then
-                            d.nodeSortExt ch = .int ∧ ∀ ival, IsIntHom d ival → ival ch = cv
+                            d.nodeSortExt ch = .int ∧
+                              ∀ ival, IsIntHom d ival → sc.toInt * ival ch = pv
                           else
-                            (d.nodeSortExt ch = .int ∧ ∀ ival, IsIntHom d ival → ival ch = cv) ∨
+                            (d.nodeSortExt ch = .int ∧
+                              ∀ ival, IsIntHom d ival → sc.toInt * ival ch = pv) ∨
                             (d.nodeSortExt ch = .real ∧ ∀ (R : Type) [RealField R]
                               (ival : Nat → Int) (rval : Nat → R), IsRealHom d ival rval →
-                              rval ch = RealField.ofInt cv))
-                        (fun ⟨cm, child, ⟨⟩⟩ ⟨isC1, hcmSh, hchEq, hcmV⟩ => ?_)
+                              RealField.ofInt sc.toInt * rval ch = RealField.ofInt pv))
+                        (fun ⟨nenc, child, ⟨⟩⟩ ⟨isC1, hnSh, hchEq, hnV⟩ => ?_)
                         (fun _ hJm => ?_)
-                      · c0_hstraight; refine wp_mul_i64 hMul fun nenc hnencOk => ?_
-                        c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hnNe0B => ?_)
-                        rcases hnencOk (and1_ne0 (of_decide_eq_false hnNe0B)) with ⟨_, _, hnSh,
-                          hnMul⟩
-                        c0_hstraight; refine wp_st_u64 sB (2 * sp1.toNat) (by omega) hmStkL
+                      · c0_hstraight; refine wp_st_u64 sB (2 * sp1.toNat) (by omega) hmStkL
                           (stk_addr_even hsPE (by omega)) fun mM1 hmM1 => ?_
                         dsimp only [Arg.val] at hmM1; c0_hstraight
                         refine wp_st_u64 sB (2 * sp1.toNat + 1) (by rw [List.length_set]; omega)
@@ -2285,31 +2271,30 @@ theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxR
                         dsimp only [Arg.val] at hmM2; rw [hchEq] at hmM2
                         c0_hstraight; apply hJs4; rw [hsp1_1]
                         exact lstate_mul isC1 hctx htL hnr har2 rfl hopMul hchLt
-                          hcmSh hnSh (by dsimp only [Arg.val] at hnMul; exact hnMul)
-                          (by dsimp only [Arg.val] at hcmV; exact hcmV)
+                          hnSh (by dsimp only [Arg.val] at hnV; exact hnV)
                           hsp1Lt haL hsL (rot_stk_mem hmM2) haccB hstkK1 hpop
-                      · c0_hstraight; refine wp_jnz_split' (fun hc0B => ?_) (fun _ => ?_)
-                        · rcases hc0Ok (of_decide_eq_true hc0B) with ⟨_, _, hc0Sh, hc0V⟩
+                      · c0_hstraight; refine wp_jnz_split' (fun hn0B => ?_) (fun _ => ?_)
+                        · rcases hn0Ok (of_decide_eq_true hn0B) with ⟨_, _, hn0Sh, hn0V⟩
                           c0_hstraight
                           refine wp_load_nr_a1 hdag hmDL (nid := tid.toNat)
                             (by rw [hnbEq]; exact htL) (congrArg (_ + ·) rfl) ?_
                           c0_hstraight
-                          dsimp only [Arg.val] at hc0V; rw [hfNr.1, UInt32.toNat_toBitVec] at hc0V
-                          exact hJm _ ⟨false, hc0Sh, rfl, hc0V⟩
+                          dsimp only [Arg.val] at hn0V; rw [hfNr.1, UInt32.toNat_toBitVec] at hn0V
+                          exact hJm _ ⟨false, hn0Sh, rfl, hn0V⟩
                         · c0_hstraight
                           refine wp_load_nr_a1 hdag hmDL (nid := tid.toNat)
                             (by rw [hnbEq]; exact htL) (congrArg (_ + ·) rfl) ?_
-                          refine wp_read_const hReadC hctx hmDL hstIn0 hstCert
+                          refine wp_scale_const hScaleC hctx hmDL hstIn0 hstCert
                             (by dsimp only [Arg.val]; rw [hfNr.2.1]; exact hchLt.2)
-                            (by dsimp only [Arg.val]; exact hasLe) fun c1 hc1Ok => ?_
-                          c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hc1B => ?_)
-                          rcases hc1Ok (and1_ne0 (of_decide_eq_false hc1B)) with ⟨_, _, hc1Sh,
-                            hc1V⟩
+                            (by dsimp only [Arg.val]; exact hasLe) fun n1 hn1Ok => ?_
+                          c0_hstraight; refine wp_jnz_split' (fun _ => hret0_L) (fun hn1B => ?_)
+                          rcases hn1Ok (and1_ne0 (of_decide_eq_false hn1B)) with ⟨_, _, hn1Sh,
+                            hn1V⟩
                           refine wp_load_nr_a0 hdag hmDL (nid := tid.toNat)
                             (by rw [hnbEq]; exact htL) rfl ?_
                           c0_hstraight
-                          dsimp only [Arg.val] at hc1V; rw [hfNr.2.1, UInt32.toNat_toBitVec] at hc1V
-                          exact hJm _ ⟨true, hc1Sh, rfl, hc1V⟩
+                          dsimp only [Arg.val] at hn1V; rw [hfNr.2.1, UInt32.toNat_toBitVec] at hn1V
+                          exact hJm _ ⟨true, hn1Sh, rfl, hn1V⟩
                     · c0_hstraight; refine wp_jnz_split' (fun har2B => ?_) (fun _ => hJe4 ()
                         trivial)
                       c0_hstraight; refine wp_jnz_split' (fun hopSB => ?_) (fun _ => hJe4 ()

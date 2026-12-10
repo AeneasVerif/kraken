@@ -258,11 +258,18 @@ termination_by sid
     (a0 a1 : BitVec 32) : Prop :=
   a0.toNat + a1.toNat ≤ nLit ∧
   (a1 = 0#32 ∨
-    (a1 = 3#32 ∧
+    (3 ≤ a1.toNat ∧
       let hdr := u64AtByteOff litBs litOff a0.toNat
-      let p := u64AtByteOff litBs litOff (a0.toNat + 1)
-      let q := u64AtByteOff litBs litOff (a0.toNat + 2)
-      (hdr = 2#64 ∨ hdr = 3#64) ∧ p ≠ 0#64 ∧ q ≠ 0#64 ∧ Nat.gcd p.toNat q.toNat = 1))
+      let np := (hdr >>> 1).toNat
+      let nq := a1.toNat - 1 - np
+      1 ≤ np ∧ np < a1.toNat - 1 ∧
+      u64AtByteOff litBs litOff (a0.toNat + np) ≠ 0#64 ∧
+      u64AtByteOff litBs litOff (a0.toNat + a1.toNat - 1) ≠ 0#64 ∧
+      let pLimbs := (List.range np).map fun k =>
+        UInt64.ofBitVec (u64AtByteOff litBs litOff (a0.toNat + 1 + k))
+      let qLimbs := (List.range nq).map fun k =>
+        UInt64.ofBitVec (u64AtByteOff litBs litOff (a0.toNat + 1 + np + k))
+      Nat.gcd (limbsToNat pLimbs) (limbsToNat qLimbs) = 1))
 
 /-- `Real` operator typing established by `cpc_check_op_real == 1`. -/
 @[expose] def RawOpRealOk (in0 cert : List UInt8) (children : List Nat)

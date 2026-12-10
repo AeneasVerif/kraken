@@ -206,6 +206,72 @@ public section
                 IsRealHom d ival rval → rval tid.toNat = RealField.ofInt cv))) →
         Q (r, ()) m
 
+@[expose] def cpcLinScaleConstSpec : Spec [i64, i64, i32, i64, i64] [i64] :=
+  fun (in0Ptr, certPtr, tid, sc, arithSort, ()) m Q _ =>
+    ∃ (wfMode : WfMode) (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
+      (allSorts : Array SmtSort) (allSyms : Array (SymKind × FunSig))
+      (allNodes : Array ValidNodeInfo) (R : Mem 64 → Prop),
+      let d : DagView := ⟨p, c⟩
+      RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes ∧
+      tid.toNat < p.nodes.size + c.nodesX.size ∧
+      arithSort.toNat ≤ 1 ∧
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R) m ∧
+      ∀ r : BitVec 64,
+        ((r &&& 1#64) = 1#64 →
+          let pv : Int := ((r >>> 1).toNat : Int) - 0x10000000000000
+          (-0x10000000000000 < pv) ∧ pv < 0x10000000000000 ∧
+          (r >>> 1).toNat < 0x20000000000000 ∧
+          (if arithSort = 0#64 then
+            d.nodeSortExt tid.toNat = .int ∧
+              ∀ ival, IsIntHom d ival → sc.toInt * ival tid.toNat = pv
+          else
+            (d.nodeSortExt tid.toNat = .int ∧
+              ∀ ival, IsIntHom d ival → sc.toInt * ival tid.toNat = pv) ∨
+            (d.nodeSortExt tid.toNat = .real ∧
+              ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat → R),
+                IsRealHom d ival rval →
+                RealField.ofInt sc.toInt * rval tid.toNat = RealField.ofInt pv))) →
+        Q (r, ()) m
+
+@[expose] def cpcLinConstDenSpec : Spec [i64, i64, i32] [i64] :=
+  fun (in0Ptr, certPtr, tid, ()) m Q _ =>
+    ∃ (wfMode : WfMode) (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
+      (allSorts : Array SmtSort) (allSyms : Array (SymKind × FunSig))
+      (allNodes : Array ValidNodeInfo) (R : Mem 64 → Prop),
+      RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes ∧
+      tid.toNat < p.nodes.size + c.nodesX.size ∧
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R) m ∧
+      ∀ r : BitVec 64,
+        (r = 0#64 ∨ (1 ≤ r.toNat ∧ r.toNat < 0x04000000)) →
+        Q (r, ()) m
+
+@[expose] def cpcLinExprLcmSpec : Spec [i64, i32, i64, i64, i64] [i64] :=
+  fun (workPtr, rootTid, vmapPtr, nVarsBv, scratchPtr, ()) m Q _ =>
+    ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)
+      (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
+      (allSorts : Array SmtSort) (allSyms : Array (SymKind × FunSig))
+      (allNodes : Array ValidNodeInfo) (st : CpcState)
+      (vmapOff scrLen : Nat) (F : Mem 64 → Prop),
+      let d : DagView := ⟨p, c⟩
+      let nVars := nVarsBv.toNat
+      let auxOff := c.header.layout.auxOff
+      RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes ∧
+      workPtr.toNat + workLen.toNat < 2 ^ 64 ∧
+      st = mkExpectedCpcState in0Ptr in0Len certPtr certLen workPtr workLen p c st.cur_depth ∧
+      0 < nVars ∧ nVars ≤ 0x04000001 ∧
+      rootTid.toNat < d.nNodes ∧
+      vmapPtr = certPtr + BitVec.ofNat 64 (auxOff + vmapOff) ∧
+      auxOff + vmapOff + 4 * (1 + nVars) ≤ cert.length ∧
+      scratchPtr.toNat ≥ workPtr.toNat ∧
+      scratchPtr.toNat + scrLen = workPtr.toNat + workLen.toNat ∧
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆
+        region scratchPtr scrLen ⋆ F) m ∧
+      ∀ (r : BitVec 64) (m' : Mem 64),
+        (r = 0#64 ∨ (1 ≤ r.toNat ∧ r.toNat < 0x04000000)) →
+        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆
+          region scratchPtr scrLen ⋆ F) m' →
+        Q (r, ()) m'
+
 @[expose] def cpcLinAccumExprSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
   fun (workPtr, rootTid, scale, vmapPtr, nvAndSort, scratchPtr, ()) m Q _ =>
     ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)

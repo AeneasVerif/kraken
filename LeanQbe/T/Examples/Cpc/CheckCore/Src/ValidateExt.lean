@@ -495,19 +495,64 @@ u64 cpc_check_real_lit(u64 lit_base, u32 n_lit, u32 a0, u32 a1) {
   if (a1 == 0u) {
     return 1ULL;
   }
-  if (a1 != 3u) {
+  if (a1 < 3u) {
     return 0ULL;
   }
   u64 hdr = cpc_rd_u64(lit_base, (u64)a0);
-  if (hdr != 2ULL && hdr != 3ULL) {
+  u64 np = hdr >> 1ULL;
+  if (np == 0ULL || np >= (u64)a1 - 1ULL) {
     return 0ULL;
   }
-  u64 p = cpc_rd_u64(lit_base, (u64)a0 + 1ULL);
-  u64 q = cpc_rd_u64(lit_base, (u64)a0 + 2ULL);
-  if (p == 0ULL || q == 0ULL) {
+  u64 nq = (u64)a1 - 1ULL - np;
+  u64 p_top = cpc_rd_u64(lit_base, (u64)a0 + np);
+  u64 q_top = cpc_rd_u64(lit_base, (u64)a0 + (u64)a1 - 1ULL);
+  if (p_top == 0ULL || q_top == 0ULL) {
     return 0ULL;
   }
-  return (cpc_gcd64(p, q) == 1ULL) ? 1ULL : 0ULL;
+  if (np == 1ULL && nq == 1ULL) {
+    return (cpc_gcd64(p_top, q_top) == 1ULL) ? 1ULL : 0ULL;
+  }
+  u64 limb_off = 0ULL;
+  u64 limb_cnt = 0ULL;
+  u64 mod_val = 0ULL;
+  if (nq == 1ULL) {
+    limb_off = (u64)a0 + 1ULL;
+    limb_cnt = np;
+    mod_val = q_top;
+  } else if (np == 1ULL) {
+    limb_off = (u64)a0 + 2ULL;
+    limb_cnt = nq;
+    mod_val = p_top;
+  } else {
+    return 0ULL;
+  }
+  if (mod_val == 1ULL) {
+    return 1ULL;
+  }
+  u64 rem = 0ULL;
+  u64 idx = limb_cnt;
+  while (idx > 0ULL) {
+    idx = idx - 1ULL;
+    u64 w = cpc_rd_u64(lit_base, limb_off + idx);
+    u64 bit_i = 64ULL;
+    while (bit_i > 0ULL) {
+      bit_i = bit_i - 1ULL;
+      u64 diff = mod_val - rem;
+      if (rem >= diff) {
+        rem = rem - diff;
+      } else {
+        rem = rem + rem;
+      }
+      if (((w >> bit_i) & 1ULL) != 0ULL) {
+        if (rem == mod_val - 1ULL) {
+          rem = 0ULL;
+        } else {
+          rem = rem + 1ULL;
+        }
+      }
+    }
+  }
+  return (cpc_gcd64(rem, mod_val) == 1ULL) ? 1ULL : 0ULL;
 }
 
 u64 cpc_check_op_real(u64 in0_ptr, u64 cert_ptr, u32 is_cert,
