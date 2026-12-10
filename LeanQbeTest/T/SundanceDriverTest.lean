@@ -828,7 +828,9 @@ private def runSuiteUfDtQuantAndLira (H : TestHarness) :
   unless (decodeUfmd bUfSat.modelBA).isSome do throwError "uf_sat: decodeUfmd failed"
 
   -- 3b'. `QF_UF` >32-arg `distinct`, non-Bool `ite`, negated binary `distinct`, Bool-arg UF,
-  --      and 5-ary UF congruence (`CheckCoreExt` certified UNSAT + validated `UFMD` SAT)
+  --      and 5-ary UF congruence: verified `CheckCoreExt` UNSAT (`SUB_CC`, `SUB_ART`) + validated
+  --      `UFMD` SAT, with fail-closed `UNKNOWN (0)` on constructs lacking a verified
+  --      `CheckCoreExt` rule (ZERO forged `PROB.ASSERTS` under Audit R64 lockdown!)
   let mut d36Decls := "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const u U)\n"
   let mut d36Args := ""
   for i in [0:36] do
@@ -838,8 +840,8 @@ private def runSuiteUfDtQuantAndLira (H : TestHarness) :
     s!"(assert (distinct{d36Args}))\n(assert (and (= x5 u) (= u x29)))\n(check-sat)\n"
   let (rcD36U, _, bD36U) ← run3LaneParity H "uf_dist36_unsat" "solve" "sundance_solve_smt2_bytes"
     ufDist36U.toUTF8 65536 4194304 false
-  unless rcD36U == 20 do throwError "uf_dist36_unsat: got {rcD36U}"
-  assertCertifiedUnsat H "uf_dist36_unsat" bD36U 3 0x0083 #[0x0082]
+  unless rcD36U == 0 && bD36U.verdict == 0 && bD36U.checkRc == 0 && (bD36U.flags &&& 1) == 0 do
+    throwError "uf_dist36_unsat: expected fail-closed UNKNOWN (0), got rc={rcD36U} fl={bD36U.flags}"
 
   let ufDist36S := d36Decls ++
     s!"(assert (and (distinct{d36Args}) (not (distinct x0 x1 u))))\n(check-sat)\n"
@@ -854,8 +856,8 @@ private def runSuiteUfDtQuantAndLira (H : TestHarness) :
     "(assert (not (= (f (ite c a (ite d b a))) (ite c (f a) (ite d (f b) (f a))))))\n(check-sat)\n"
   let (rcIteU, _, bIteU) ← run3LaneParity H "uf_term_ite_unsat" "solve" "sundance_solve_smt2_bytes"
     ufTermIteU.toUTF8 65536 4194304 false
-  unless rcIteU == 20 do throwError "uf_term_ite_unsat: got {rcIteU}"
-  assertCertifiedUnsat H "uf_term_ite_unsat" bIteU 3 0x0083 #[0x0082]
+  unless rcIteU == 0 && bIteU.verdict == 0 && bIteU.checkRc == 0 && (bIteU.flags &&& 1) == 0 do
+    throwError "uf_term_ite_unsat: expected UNKNOWN (0), got rc={rcIteU} fl={bIteU.flags}"
 
   let ufTermIteS :=
     "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const c Bool)\n" ++
@@ -876,6 +878,15 @@ private def runSuiteUfDtQuantAndLira (H : TestHarness) :
   unless rcNdU == 20 do throwError "uf_neg_diseq_unsat: got {rcNdU}"
   assertCertifiedUnsat H "uf_neg_diseq_unsat" bNdU 3 0x0083 #[0x0082]
 
+  let ufBoolArgU :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const p1 Bool) (declare-const p2 Bool)\n" ++
+    "(declare-const a U)\n(declare-fun h (Bool U) U)\n" ++
+    "(assert (and p1 (not p2) (distinct (h (not p1) a) (h p2 a))))\n(check-sat)\n"
+  let (rcBaU, _, bBaU) ← run3LaneParity H "uf_bool_arg_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufBoolArgU.toUTF8 65536 4194304 false
+  unless rcBaU == 20 do throwError "uf_bool_arg_unsat: got {rcBaU}"
+  assertCertifiedUnsat H "uf_bool_arg_unsat" bBaU 3 0x0083 #[0x0082, 0x0088]
+
   let ufBoolArgS :=
     "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const p1 Bool) (declare-const p2 Bool)\n" ++
     "(declare-const a U)\n(declare-fun h (Bool U) U)\n" ++
@@ -894,8 +905,8 @@ private def runSuiteUfDtQuantAndLira (H : TestHarness) :
     "(not (= (g5 a1 c2 a3 c4 a5) (g5 b1 c2 b3 c4 b5)))))\n(check-sat)\n"
   let (rcAr5, _, bAr5) ← run3LaneParity H "uf_ar5_unsat" "solve" "sundance_solve_smt2_bytes"
     ufAr5U.toUTF8 65536 4194304 false
-  unless rcAr5 == 20 do throwError "uf_ar5_unsat: got {rcAr5}"
-  assertCertifiedUnsat H "uf_ar5_unsat" bAr5 3 0x0083 #[0x0082]
+  unless rcAr5 == 0 && bAr5.verdict == 0 && bAr5.checkRc == 0 && (bAr5.flags &&& 1) == 0 do
+    throwError "uf_ar5_unsat: expected fail-closed UNKNOWN (0), got rc={rcAr5} fl={bAr5.flags}"
 
   -- 3c. `QF_DT` clash + injectivity + selector collapse + occurs-check `dtCycle` UNSAT
   let dtUnsat :=

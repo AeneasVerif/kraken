@@ -545,7 +545,13 @@ extern \"C\" i32 sundance_cdclt_pop_ext_lit(u64 st_h) {
 }
 extern \"C\" u64 sundance_cdclt_solve(u64 st_h, u32 max_iters) {
   CdclTState * st = reinterpret_cast<CdclTState *>(st_h);
-  return (st == nullptr) ? SOLVE_UNKNOWN : cdclt_solve_loop(st, max_iters);
+  if (st == nullptr) { return SOLVE_UNKNOWN; }
+  u64 v = cdclt_solve_loop(st, max_iters);
+  if (st->cpcp_mode != 0u && v == SOLVE_UNSAT && st->saw_top_false == 0u &&
+      st->cpcp_unprovable != 0u) {
+    return SOLVE_UNKNOWN;
+  }
+  return v;
 }
 extern \"C\" u32 sundance_cdclt_num_steps(u64 st_h) {
   return reinterpret_cast<const CdclTState *>(st_h)->n_steps;
@@ -781,13 +787,12 @@ bool cdclt_load_prob_bytes(CdclTState * st, const u8 * prob_ptr, u64 prob_len,
                         (np + 256u > d->n_pool) ? (np + 256u - d->n_pool) : 256u)) {
     return false;
   }
-  st->cpcp_mode = 1u; st->cpcp_failed = 0u; st->saw_top_false = 0u;
+  st->cpcp_mode = 1u; st->cpcp_failed = 0u; st->cpcp_unprovable = 0u; st->saw_top_false = 0u;
   st->top_false_steps = 0u; st->top_false_words = 0u;
   st->annot_ptr = annot_ptr; st->annot_len = annot_len;
   st->cap_base_cl = na * 4u + 1024u;
   st->cap_base_lits = na * 16u + 4096u;
   st->n_base_cl = 0u; st->n_base_lits = 0u;
-  st->cap_prob_asserts = na + 128u;
   st->base_lits = reinterpret_cast<i32 *>(st->arena.alloc_bytes(st->cap_base_lits * 4ULL, 4ULL));
   st->base_offs = reinterpret_cast<u32 *>(st->arena.alloc_bytes(st->cap_base_cl * 4ULL, 4ULL));
   st->base_lens = reinterpret_cast<u32 *>(st->arena.alloc_bytes(st->cap_base_cl * 4ULL, 4ULL));
@@ -797,8 +802,7 @@ bool cdclt_load_prob_bytes(CdclTState * st, const u8 * prob_ptr, u64 prob_len,
   st->var_fact_step = reinterpret_cast<u32 *>(
     st->arena.alloc_bytes((st->cap_vars + 2u) * 4ULL, 4ULL));
   st->prob_lits = reinterpret_cast<u64 *>(st->arena.alloc_bytes((nl + 1u) * 8ULL, 8ULL));
-  st->prob_asserts = reinterpret_cast<u32 *>(
-    st->arena.alloc_bytes(st->cap_prob_asserts * 4ULL, 4ULL));
+  st->prob_asserts = reinterpret_cast<u32 *>(st->arena.alloc_bytes((na + 1u) * 4ULL, 4ULL));
   st->prob_dt = reinterpret_cast<u32 *>(st->arena.alloc_bytes((ndt + 1u) * 4ULL, 4ULL));
   u8 * has_var = st->arena.alloc_bytes(nn + 2u, 1ULL);
   if (st->base_lits == nullptr || st->base_offs == nullptr || st->base_lens == nullptr ||
@@ -849,7 +853,7 @@ bool cdclt_load_prob_bytes(CdclTState * st, const u8 * prob_ptr, u64 prob_len,
   if (d->true_term == CPC_NONE_ID || d->false_term == CPC_NONE_ID || !cd_is_supported_prob(d, nn)) {
     return false;
   }
-  st->n_prob_lits = nl; st->n_prob_asserts = na; st->orig_n_prob_asserts = na; st->n_prob_dt = ndt;
+  st->n_prob_lits = nl; st->orig_n_prob_asserts = na; st->n_prob_dt = ndt;
   for (u32 i = 0u; i < nl; i = i + 1u) {
     st->prob_lits[i] = cd_rd64(prob_ptr, off_lits + i * 8ULL);
   }
@@ -1200,6 +1204,17 @@ static u64 cd_write_dimacs(const CdclTState * st, u8 * dst, u64 cap) {
   return pos;
 }
 
+static u32 cd_scan_max_depth(const u32 * sw, u32 n_steps, u32 n_words) {
+  u32 max_d = 0u; u32 dcur = 0u; u32 pw = 0u;
+  for (u32 si = 0u; si < n_steps && pw + 4u <= n_words; si = si + 1u) {
+    u32 sop = sw[pw] & 0xFFFFu;
+    pw = pw + 4u + sw[pw + 2u] + sw[pw + 3u];
+    if (sop == STEP_PUSH) { dcur = dcur + 1u; if (dcur > max_d) { max_d = dcur; } }
+    else if (sop == STEP_POP && dcur > 0u) { dcur = dcur - 1u; }
+  }
+  return max_d;
+}
+
 static u64 cd_format_lrat_cpcp(CdclTState * st, const CdLratSt * g, u8 * out_cert, u64 out_cap) {
   u32 mv = st->n_vars;
   u64 lm_off = (static_cast<u64>(st->n_aux_bytes) + 7ULL) & (~7ULL);
@@ -1217,8 +1232,10 @@ static u64 cd_format_lrat_cpcp(CdclTState * st, const CdLratSt * g, u8 * out_cer
   if (c_tot > out_cap) { return 0ULL; }
   for (u64 z = 0ULL; z < c_ax + dm_off; z = z + 1ULL) { out_cert[z] = 0u; }
   for (u64 z = c_ax + dm_off + dm_len; z < c_tot; z = z + 1ULL) { out_cert[z] = 0u; }
+  u32 max_d = cd_scan_max_depth(st->step_words, n_prior, st->n_step_words);
   cl_wr32(out_cert, 0ULL, CPC_CERT_MAGIC); cl_wr32(out_cert, 4ULL, CPC_WIRE_VERSION);
   cl_wr32(out_cert, 28ULL, n_prior + 1u);  cl_wr32(out_cert, 32ULL, final_sw);
+  cl_wr32(out_cert, 36ULL, max_d);
   cl_wr32(out_cert, 40ULL, 65536u);        cl_wr32(out_cert, 44ULL, static_cast<u32>(aux_tot));
   for (u32 i = 0u; i < st->n_step_words; i = i + 1u) {
     cl_wr32(out_cert, 64ULL + i * 4ULL, st->step_words[i]);
@@ -1255,8 +1272,10 @@ u64 cd_emit_unsat_cpcp(CdclTState * st, u8 * out_cert, u64 out_cap) {
     u64 c_tot = (c_ax + static_cast<u64>(st->n_aux_bytes) + 7ULL) & (~7ULL);
     if (c_tot > out_cap) { return 0ULL; }
     for (u64 z = 0ULL; z < c_tot; z = z + 1ULL) { out_cert[z] = 0u; }
+    u32 max_d = cd_scan_max_depth(st->step_words, ns_f, nw_f);
     cl_wr32(out_cert, 0ULL, CPC_CERT_MAGIC); cl_wr32(out_cert, 4ULL, CPC_WIRE_VERSION);
     cl_wr32(out_cert, 28ULL, ns_f);          cl_wr32(out_cert, 32ULL, nw_f);
+    cl_wr32(out_cert, 36ULL, max_d);
     cl_wr32(out_cert, 40ULL, 65536u);        cl_wr32(out_cert, 44ULL, st->n_aux_bytes);
     for (u32 i = 0u; i < nw_f; i = i + 1u) {
       cl_wr32(out_cert, 64ULL + i * 4ULL, st->step_words[i]);
@@ -1265,6 +1284,7 @@ u64 cd_emit_unsat_cpcp(CdclTState * st, u8 * out_cert, u64 out_cap) {
     st->n_steps = ns_f;
     return c_tot;
   }
+  if (st->cpcp_unprovable != 0u) { return 0ULL; }
   u32 mv = st->n_vars;
   if (st->n_base_cl == 0u) { return 0ULL; }
   u32 max_cl = st->n_base_cl * 2u + 2048u;
@@ -1403,11 +1423,11 @@ static inline void cd_wr64(u8 * p, u64 off, u64 v) {
   cd_wr32(p, off + 4ULL, static_cast<u32>(v >> 32ULL));
 }
 
-static u64 cd_serialize_out_prob(const CdclTState * st, bool is_sat, u8 * dst, u64 cap) {
+static u64 cd_serialize_out_prob(const CdclTState * st, u8 * dst, u64 cap) {
   const DagView * d = st->dag;
   u32 ns = d->n_sorts; u32 nsy = st->orig_n_syms; u32 nn = d->n_nodes; u32 np = d->n_pool;
   u32 nl = st->n_prob_lits;
-  u32 na = is_sat ? st->orig_n_prob_asserts : st->n_prob_asserts;
+  u32 na = st->orig_n_prob_asserts;
   u32 ndt = st->n_prob_dt;
   u64 p_bytes = (static_cast<u64>(np) * 4ULL + 7ULL) & (~7ULL);
   u64 a_bytes = (static_cast<u64>(na) * 4ULL + 7ULL) & (~7ULL);
@@ -1763,7 +1783,7 @@ static u64 cd_solve_prob_annot_core(const u8 * prob_ptr, u64 prob_len_and_it,
   }
   u64 v = sundance_cdclt_solve(st_h, max_it);
   if (v != SOLVE_SAT && v != SOLVE_UNSAT) { return SOLVE_UNKNOWN; }
-  u64 plen = cd_serialize_out_prob(st, v == SOLVE_SAT, out_ptr + 32ULL, out_cap - 32ULL);
+  u64 plen = cd_serialize_out_prob(st, out_ptr + 32ULL, out_cap - 32ULL);
   if (plen == 0ULL) { return SOLVE_UNKNOWN; }
   u64 pay_off = (32ULL + plen + 7ULL) & (~7ULL);
   if (pay_off >= out_cap) { return SOLVE_UNKNOWN; }

@@ -19,8 +19,8 @@ serializer for `StepOp.subCc` (`0x0082`), checked directly by verified `GrindChe
 - Iterative path re-rooting (`pf_reroot_at`) and explicit-stack LCA (`pf_explain_lca`) with $O(N)$
   directed-edge deduplication across diamond congruence graphs (`0` recursion!).
 - Iterative post-order `CC01` serializer (`pf_emit_cc01`) collapsing untouched opaque subterms to
-  `ATOM`s and supporting both left-associated curried `APP1`/`APP2` chains and `cpcp_hi_lits`
-  higher-arity congruence decomposition for `CheckCoreExt`.
+  `ATOM`s and encoding $k$-ary `symApp` nodes as left-associated curried `APP1`/`APP2` chains with
+  strict topological indices (`a0, a1 < i`).
 -/
 
 set_option autoImplicit false
@@ -93,9 +93,7 @@ struct ProofForest {
   u64 stat_explanations;
   u64 stat_cc01_emitted;
 
-  const i32 * cpcp_hi_lits;
-  u32 n_cpcp_hi_lits;
-  u32 cpcp_hi_failed;
+  u32 explain_overflow;
 };
 
 bool pf_init(ProofForest * pf, ArenaBump * ab, u32 cap_terms, u32 max_levels);
@@ -190,9 +188,7 @@ bool pf_init(ProofForest * pf, ArenaBump * ab, u32 cap_terms, u32 max_levels) {
   pf->cap_lca = cap_lca;
   pf->stat_explanations = 0ULL;
   pf->stat_cc01_emitted = 0ULL;
-  pf->cpcp_hi_lits = nullptr;
-  pf->n_cpcp_hi_lits = 0u;
-  pf->cpcp_hi_failed = 0u;
+  pf->explain_overflow = 0u;
   return true;
 }
 
@@ -337,40 +333,26 @@ static inline u32 pf_walk_branch_to_lca(ProofForest * pf, const Egraph * eg,
           pf->out_eq_lit[k] = rlit;
           pf->n_out_eqs = k + 1u;
         } else {
-          pf->cpcp_hi_failed = 1u;
+          pf->explain_overflow = 1u;
         }
       } else if (rkind == PF_REASON_CONG) {
+        pf->need_cong[cur] = eid_stamp;
+        pf->need_cong[par] = eid_stamp;
         u32 ar = eg->node_arity[cur];
-        u32 midx = pf->edges[cur].extra;
-        if (ar > 2u && pf->cpcp_hi_lits != nullptr) {
-          i32 hlit = (midx < pf->n_cpcp_hi_lits) ? pf->cpcp_hi_lits[midx] : 0;
-          if (hlit == 0 || pf->n_out_eqs >= pf->cap_out_eqs) {
-            pf->cpcp_hi_failed = 1u;
-          } else {
-            u32 k = pf->n_out_eqs;
-            pf->out_eq_lhs[k] = cur;
-            pf->out_eq_rhs[k] = par;
-            pf->out_eq_lit[k] = hlit;
-            pf->n_out_eqs = k + 1u;
-          }
-        } else {
-          pf->need_cong[cur] = eid_stamp;
-          pf->need_cong[par] = eid_stamp;
-          u32 off_c = eg->node_args_off[cur];
-          u32 off_p = eg->node_args_off[par];
-          for (u32 j = 0u; j < ar; j = j + 1u) {
-            u32 ac = eg->arg_pool[off_c + j];
-            u32 ap = eg->arg_pool[off_p + j];
-            pf->need_node[ac] = eid_stamp;
-            pf->need_node[ap] = eid_stamp;
-            if (ac != ap) {
-              if (lca_top < pf->cap_lca) {
-                pf->lca_stack[lca_top * 2u] = ac;
-                pf->lca_stack[lca_top * 2u + 1u] = ap;
-                lca_top = lca_top + 1u;
-              } else {
-                pf->cpcp_hi_failed = 1u;
-              }
+        u32 off_c = eg->node_args_off[cur];
+        u32 off_p = eg->node_args_off[par];
+        for (u32 j = 0u; j < ar; j = j + 1u) {
+          u32 ac = eg->arg_pool[off_c + j];
+          u32 ap = eg->arg_pool[off_p + j];
+          pf->need_node[ac] = eid_stamp;
+          pf->need_node[ap] = eid_stamp;
+          if (ac != ap) {
+            if (lca_top < pf->cap_lca) {
+              pf->lca_stack[lca_top * 2u] = ac;
+              pf->lca_stack[lca_top * 2u + 1u] = ap;
+              lca_top = lca_top + 1u;
+            } else {
+              pf->explain_overflow = 1u;
             }
           }
         }
@@ -396,7 +378,7 @@ bool pf_explain_lca(ProofForest * pf, const Egraph * eg, u32 a, u32 b) {
   }
   u32 eid_stamp = pf->explain_id;
   pf->n_out_eqs = 0u;
-  pf->cpcp_hi_failed = 0u;
+  pf->explain_overflow = 0u;
   pf->need_node[a] = eid_stamp;
   pf->need_node[b] = eid_stamp;
   pf->stat_explanations = pf->stat_explanations + 1ULL;
@@ -444,7 +426,7 @@ bool pf_explain_lca(ProofForest * pf, const Egraph * eg, u32 a, u32 b) {
     lca_top = pf_walk_branch_to_lca(pf, eg, x, cy, lca_top);
     lca_top = pf_walk_branch_to_lca(pf, eg, y, cy, lca_top);
   }
-  return lca_top == 0u && pf->cpcp_hi_failed == 0u;
+  return lca_top == 0u && pf->explain_overflow == 0u;
 }
 
 static inline u32 pf_push_cc_node(ProofForest * pf, u32 tag, u32 sym, u32 a0, u32 a1) {
