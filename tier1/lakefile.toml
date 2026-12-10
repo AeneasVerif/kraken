@@ -385,3 +385,28 @@ root = "Bao1xBioNetlist.BioWholeBlockProbe"
 [[lean_exe]]
 name = "bio_live_batch2_cec"
 root = "Bao1xBioNetlist.BioLiveBatch2Cec"
+
+# TinySilicon Tier-1 JIT-attested Zero-Gap open-PDK post-P&R silicon certification suite.
+[[lean_lib]]
+name = "TinySiliconCore"
+roots = ["TinySilicon.ZeroGapDimacs", "TinySilicon.ZeroGapCert"]
+
+[[lean_lib]]
+name = "TinySiliconSafeGuard"
+roots = ["TinySilicon.SafeGuardCert"]
+
+[[lean_lib]]
+name = "TinySiliconTv0BioIhp"
+roots = ["TinySilicon.Tv0BioIhpCert"]
+
+[[lean_lib]]
+name = "TinySiliconTv0BioGf180"
+roots = ["TinySilicon.Tv0BioGf180Cert"]
+
+[[lean_lib]]
+name = "TinySiliconTv0BioV3Ihp"
+roots = ["TinySilicon.Tv0BioV3IhpCert"]
+
+[[lean_lib]]
+name = "TinySiliconTv0BioV3Gf180"
+roots = ["TinySilicon.Tv0BioV3Gf180Cert"]
