@@ -6,9 +6,11 @@ module
 
 public import LeanQbe.T.Examples.Sundance.Tactic.Form
 public import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
+public import LeanQbe.T.Examples.Sundance.Tactic.Datatype
 public meta import Lean
 public meta import LeanQbe.T.Examples.Sundance.Tactic.Form
 public meta import LeanQbe.T.Examples.Sundance.Tactic.Encode
+public meta import SundanceTactic.Derive
 
 /-!
 # Reification front end of `by sundance` (`SundanceTactic/Reify.lean`)
@@ -128,6 +130,16 @@ structure State where
   hasBoolApp : Bool := false
   /-- Declared `BitVec` widths (`0 < w < maxBvWidth`), deduplicated in encounter order. -/
   bvWidths : Array Nat := #[]
+  /-- Datatypes (types with a `SmtDatatype` instance): slot, constructors, and
+  `SmtDatatype.laws` of the slot's type. -/
+  dts : Array (Nat × Array CtorSpec × Expr) := #[]
+  /-- Selector of field `i` of constructor `C` of slot `j`, keyed by `(j, C, i)`. -/
+  selOf : Std.HashMap (Nat × Name × Nat) Nat := {}
+  /-- Types reified as uninterpreted sorts for lack of a `SmtDatatype` instance, whose
+  inductive type supports `deriving SmtDatatype`. -/
+  noDtInsts : Array Expr := #[]
+  /-- Reify types with a `SmtDatatype` instance as datatypes (else as uninterpreted sorts). -/
+  useDts : Bool := true
 
 abbrev ReifyM := StateRefT State Sym.SymM
 
@@ -136,6 +148,7 @@ def srtE : Srt → Expr
   | .int => mkConst ``Srt.int
   | .usort j => mkApp (mkConst ``Srt.usort) (mkNatLit j)
   | .bv w => mkApp (mkConst ``Srt.bv) (mkNatLit w)
+  | .dt j => mkApp (mkConst ``Srt.dt) (mkNatLit j)
 
 /-- List literal at universe `u`. -/
 def listE (u : Level) (ty : Expr) (xs : List Expr) : Expr :=
@@ -156,6 +169,7 @@ def carrierE (s : Srt) : ReifyM Expr := do
   | .int => return Int.mkType
   | .usort j => return (← get).sorts[j]!.1
   | .bv w => return mkApp (mkConst ``BitVec) (mkNatLit w)
+  | .dt j => return (← get).sorts[j]!.1
 
 /-- Record `w` in `st.bvWidths` when sort `.bv w` is actually emitted into the goal. -/
 def State.pushBvSrt (st : State) : Srt → State
@@ -232,8 +246,29 @@ def bvWidth? (ty : Expr) : ReifyM (Option Nat) := do
   | BitVec wE => bvWidthLit? wE
   | _ => return none
 
-/-- Sort of the (shared) type `ty`, registering a new uninterpreted sort inhabited by `ex`. -/
-def sortOf? (ty ex : Expr) : ReifyM (Option Srt) := do
+/-- Index of function symbol `(key, sig)` with context value `val`, registering it if new. -/
+def funIdx (key val : Expr) (sig : FnSig) : ReifyM Nat := do
+  if let some f := (← get).funOf[((⟨key⟩ : Sym.ExprPtr), sig)]? then return f
+  modifyGet fun st =>
+    let st := sig.args.foldl State.pushBvSrt (st.pushBvSrt sig.ret)
+    (st.funs.size,
+      { st with funs := st.funs.push (val, sig)
+                funOf := st.funOf.insert (⟨key⟩, sig) st.funs.size
+                hasInt := st.hasInt || sig.hasInt })
+
+/-- The elements of a list literal (up to `whnfD`). -/
+partial def listElems (e : Expr) : MetaM (Array Expr) := do
+  let e ← whnfD e
+  match_expr e with
+  | List.cons _ h t => return #[h] ++ (← listElems t)
+  | List.nil _ => return #[]
+  | _ => throwError "sundance: expected a list literal, got{indentExpr e}"
+
+mutual
+
+/-- Sort of the (shared) type `ty`, registering a new sort inhabited by `ex`: a datatype if `ty`
+has a `SmtDatatype` instance, an uninterpreted sort otherwise. -/
+partial def sortOf? (ty ex : Expr) : ReifyM (Option Srt) := do
   if let some r := (← get).sortOf[(⟨ty⟩ : Sym.ExprPtr)]? then return r
   let r ← do
     if ty.isProp then pure (some .bool)
@@ -243,12 +278,61 @@ def sortOf? (ty ex : Expr) : ReifyM (Option Srt) := do
     else match ← whnfD (← Sym.inferType ty) with
       | .sort u =>
         if (← instantiateLevelMVars u).normalize == Level.one then
-          modifyGet fun st =>
-            (some (.usort st.sorts.size), { st with sorts := st.sorts.push (ty, ex) })
+          if let some s ← (if (← get).useDts then dtSort? ty ex else pure none) then
+            pure (some s)
+          else
+            if let .const n _ := ty.getAppFn then
+              if (← get).useDts && n != ``Nat && n != ``Bool && !(← getEnv).isConstructor n &&
+                  (← isInductive n) && !(← get).noDtInsts.contains ty then
+                let ok ← try discard (SundanceTactic.smtDatatypeInfo n); pure true
+                  catch _ => pure false
+                if ok then modify fun st => { st with noDtInsts := st.noDtInsts.push ty }
+            modifyGet fun st =>
+              (some (.usort st.sorts.size), { st with sorts := st.sorts.push (ty, ex) })
         else pure none
       | _ => pure none
   modify fun st => { st with sortOf := st.sortOf.insert ⟨ty⟩ r }
   return r
+
+/-- Register `ty` (inhabited by `ex`) as a datatype slot if it has a `SmtDatatype` instance: its
+constructors and selectors become function symbols (the instance's `con` and `sels`). -/
+partial def dtSort? (ty ex : Expr) : ReifyM (Option Srt) := do
+  let some sz ← synthInstance? (mkApp (mkConst ``SizeOf [Level.one]) ty) | return none
+  let some inst ← synthInstance? (mkApp2 (mkConst ``SmtDatatype) ty sz) | return none
+  let j ← modifyGet fun st => (st.sorts.size, { st with sorts := st.sorts.push (ty, ex) })
+  modify fun st => { st with sortOf := st.sortOf.insert ⟨ty⟩ (some (.dt j)) }
+  let mut ctors := #[]
+  for c in ← listElems (mkApp3 (mkConst ``SmtDatatype.ctors) ty sz inst) do
+    let_expr CtorV.mk _ fields con sels := (← whnfD c) 
+      | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
+    let con ← Sym.shareCommon con
+    let mut args := #[]
+    let mut selEs := #[]
+    let mut sels := sels
+    for fld in ← listElems fields do
+      let_expr Sigma.mk _ _ τ _ := (← whnfD fld) 
+      | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
+      let_expr Prod.mk _ _ sel rest := (← whnfD sels) 
+      | throwError "sundance: cannot read the `SmtDatatype` constructors of{indentExpr ty}"
+      sels := rest
+      let τ ← Sym.shareCommon τ
+      let sel ← Sym.shareCommon sel
+      let some srt ← sortOf? τ (mkApp sel ex)
+        | throwError
+            "sundance: unsupported field type{indentExpr τ}\nof the datatype{indentExpr ty}"
+      args := args.push srt
+      selEs := selEs.push sel
+    let fn ← funIdx con con ⟨args.toList, .dt j⟩
+    let selFns ← (selEs.zip args).mapM fun (sel, srt) => funIdx sel sel ⟨[.dt j], srt⟩
+    if let some cn := con.getAppFn.constName? then
+      for h : i in [:selFns.size] do
+        modify fun st => { st with selOf := st.selOf.insert (j, cn, i) selFns[i] }
+    ctors := ctors.push ({ fn, args := args.toList, sels := selFns.toList } : CtorSpec)
+  let laws := mkApp3 (mkConst ``SmtDatatype.laws) ty sz inst
+  modify fun st => { st with dts := st.dts.push (j, ctors, laws) }
+  return some (.dt j)
+
+end
 
 /-- The first `k` binders of `t`, if they are explicit and non-dependent (shared domains). -/
 def arrows? (t : Expr) : Nat → ReifyM (Option (List Expr × Expr))
@@ -259,16 +343,6 @@ def arrows? (t : Expr) : Nat → ReifyM (Option (List Expr × Expr))
     if b.hasLooseBVars || !bi.isExplicit then return none
     let some (ds, r) ← arrows? b k | return none
     return some (d :: ds, r)
-
-/-- Index of function symbol `(key, sig)` with context value `val`, registering it if new. -/
-def funIdx (key val : Expr) (sig : FnSig) : ReifyM Nat := do
-  if let some f := (← get).funOf[((⟨key⟩ : Sym.ExprPtr), sig)]? then return f
-  modifyGet fun st =>
-    let st := sig.args.foldl State.pushBvSrt (st.pushBvSrt sig.ret)
-    (st.funs.size,
-      { st with funs := st.funs.push (val, sig)
-                funOf := st.funOf.insert (⟨key⟩, sig) st.funs.size
-                hasInt := st.hasInt || sig.hasInt })
 
 mutual
 
@@ -281,12 +355,17 @@ partial def reify (s : Srt) (e : Expr) : ReifyM Nat := do
     | .int => reifyI e
     | .usort _ => reifyApp s e
     | .bv w => reifyBV w e
+    | .dt _ => reifyApp s e
   modify fun st => { st with cache := st.cache.insert ⟨e⟩ k }
   return k
 
 /-- `e` as a function symbol applied to its maximal suffix of fragment-sorted arguments, else
 an atom. -/
 partial def reifyApp (s : Srt) (e : Expr) : ReifyM Nat := do
+  if let some f := (← get).funOf[((⟨e⟩ : Sym.ExprPtr), ({ args := [], ret := s } : FnSig))]? then
+    return ← mkNode (.app f []) (mkApp2 (mkConst ``Node.app) (mkNatLit f) (natsE [])) s e
+      (refl1 (← carrierE s) e)
+  if let some k ← projSel? s e then return k
   let fn := e.getAppFn
   if fn.isConst || fn.isFVar then
     let n := e.getAppNumArgs
@@ -325,6 +404,24 @@ partial def reifyApp (s : Srt) (e : Expr) : ReifyM Nat := do
       return ← mkNode (.app f ids) (mkApp2 (mkConst ``Node.app) (mkNatLit f) (natsE ids)) s e
         (refl1 (← carrierE s) e)
   atom s e
+
+/-- A projection `x.i` of a datatype structure `x`, as its selector. -/
+partial def projSel? (s : Srt) (e : Expr) : ReifyM (Option Nat) := do
+  let env ← getEnv
+  let some (ctorName, i, x) ← (match e with
+    | .proj sn i x => pure ((getStructureCtor env sn).name, i, x)
+    | _ => do
+      let .const n _ := e.getAppFn | return none
+      let some info ← getProjectionFnInfo? n | return none
+      if info.fromClass || e.getAppNumArgs != info.numParams + 1 then return none
+      pure (info.ctorName, info.i, e.appArg!) : ReifyM (Option (Name × Nat × Expr)))
+    | return none
+  let some (.dt j) ← sortOf? (← Sym.share (← Sym.inferType x)) x | return none
+  let some f := (← get).selOf[(j, ctorName, i)]? | return none
+  unless (← get).funs[f]!.2.ret == s do return none
+  let id ← reify (.dt j) x
+  return some (← mkNode (.app f [id]) (mkApp2 (mkConst ``Node.app) (mkNatLit f) (natsE [id])) s e
+    (refl1 (← carrierE s) e))
 
 /-- Reify a (shared) proposition. -/
 partial def reifyP (e : Expr) : ReifyM Nat := do
@@ -587,6 +684,8 @@ structure SymInfo where
   expr : Expr
   sig : FnSig
   isAtom : Bool
+  /-- A datatype constructor or selector. -/
+  isDtFn : Bool := false
 
 /-- A reified goal: `goal : Goal`, `ctx : Ctx`, and `pf : goal.Holds ctx`; `value` is the goal
 as a value (equal to `goal`, built without evaluating it). -/
@@ -600,6 +699,11 @@ structure Reified where
   numSorts : Nat
   numFuns : Nat
   symInfo : Array SymInfo := #[]
+  /-- Proof of `goal.DtOk ctx` when the goal has datatypes. -/
+  dtOk : Option Expr := none
+  /-- Types reified as uninterpreted sorts for lack of a `SmtDatatype` instance, whose
+  inductive type supports `deriving SmtDatatype`. -/
+  noDtInsts : Array Expr := #[]
 
 /-- `Sigma.mk` at universes `0, 0` with fibre `fam`. -/
 def sigma00 (base fam fst snd : Expr) : Expr :=
@@ -625,6 +729,39 @@ partial def nodeTree (ctx funsE : Expr) (nodeEs pfs : Array Expr) (lo hi : Nat) 
     (mkApp3 (mkConst ``List.append [Level.zero]) nodeTy l₁ l₂,
       mkAppN (mkConst ``nodesHold_append) #[ctx, funsE, l₁, l₂, mkNatLit lo, mkNatLit mid,
         mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit mid), p₁, p₂])
+
+/-- Proof of `goal.DtOk ctx`: rank `sizeOf` on every slot, and `SmtDatatype.laws` of each
+datatype, which has the type of `DtSpec.Ok` up to definitional unfolding. -/
+def dtOkProof (st : State) (sortsE ctx goal : Expr) (dtE : DtSpec → Expr) : MetaM Expr := do
+  let ty1 := mkSort Level.one
+  let idFam := Expr.lam `α ty1 (.bvar 0) .default
+  let entTy := mkApp2 (mkConst ``Sigma [Level.one, Level.zero]) ty1 idFam
+  -- `(sizeOf, …, PUnit.unit) : UTab.Ranks tab`, built from the last slot
+  let mut suf := mkApp (mkConst ``List.nil [Level.one]) entTy
+  let mut ranks := mkConst ``PUnit.unit [Level.one]
+  for (t, x) in st.sorts.reverse do
+    let sz ← synthInstance (mkApp (mkConst ``SizeOf [Level.one]) t)
+    let r := mkApp2 (mkConst ``SizeOf.sizeOf [Level.one]) t sz
+    ranks := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero])
+      (.forallE `x t (mkConst ``Nat) .default) (mkApp (mkConst ``UTab.Ranks) suf) r ranks
+    suf := mkApp3 (mkConst ``List.cons [Level.one]) entTy
+      (mkApp4 (mkConst ``Sigma.mk [Level.one, Level.zero]) ty1 idFam t x) suf
+  let rank := mkApp2 (mkConst ``UTab.rank) sortsE ranks
+  -- `⟨laws₁, ⟨laws₂, …, trivial⟩⟩ : DtsOk ctx rank dts`
+  let dtTy := mkConst ``DtSpec
+  let mut dsE := mkApp (mkConst ``List.nil [Level.zero]) dtTy
+  let mut pf := mkConst ``True.intro
+  for (j, cs, laws) in st.dts.reverse do
+    let dE := dtE ⟨j, cs.toList⟩
+    pf := mkApp4 (mkConst ``And.intro) (mkApp3 (mkConst ``DtSpec.Ok) ctx rank dE)
+      (mkApp3 (mkConst ``DtsOk) ctx rank dsE) laws pf
+    dsE := mkApp3 (mkConst ``List.cons [Level.zero]) dtTy dE dsE
+  let rankTy := Expr.forallE `j (mkConst ``Nat)
+    (.forallE `x (mkApp2 (mkConst ``UTab.U) (mkApp (mkConst ``Ctx.sorts) ctx) (.bvar 0))
+      (mkConst ``Nat) .default) .default
+  let motive := Expr.lam `rank rankTy (mkApp3 (mkConst ``DtsOk) ctx (.bvar 0) dsE) .default
+  mkExpectedTypeHint (mkApp4 (mkConst ``Exists.intro [Level.one]) rankTy motive rank pf)
+    (mkApp2 (mkConst ``Goal.DtOk) goal ctx)
 
 /-- The `Goal`, `Ctx` and `Goal.Holds` proof of a final state with roots `(node, proof)`. -/
 def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
@@ -652,18 +789,30 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
       (mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Nat) (mkNatLit r) rs,
         mkAppN (mkConst ``rootsHold_cons) #[ctx, mkNatLit r, rs, h, pf])
   let bvs := st.bvWidths.toList
-  let goal := mkApp5 (mkConst ``Goal.mk) funsE tl srtsE rootsE (natsE bvs)
+  let dts : List DtSpec := st.dts.toList.map fun (j, cs, _) => ⟨j, cs.toList⟩
+  let ctorE (c : CtorSpec) : Expr :=
+    mkApp3 (mkConst ``CtorSpec.mk) (mkNatLit c.fn)
+      (listE Level.zero (mkConst ``Srt) (c.args.map srtE)) (natsE c.sels)
+  let dtE (d : DtSpec) : Expr :=
+    mkApp2 (mkConst ``DtSpec.mk) (mkNatLit d.slot) (listE Level.zero (mkConst ``CtorSpec)
+      (d.ctors.map ctorE))
+  let dtsE := listE Level.zero (mkConst ``DtSpec) (dts.map dtE)
+  let goal := mkApp6 (mkConst ``Goal.mk) funsE tl srtsE rootsE (natsE bvs) dtsE
   let pf := mkApp4 (mkConst ``goal_holds) goal ctx pfN pfR
   let value : Goal :=
     { funs := st.funs.toList.map (·.2), nodes := st.nodes.toList, srts, roots := roots.map (·.1),
-      bvWidths := bvs }
+      bvWidths := bvs, dts }
+  let dtOk ← if dts.isEmpty then pure none else some <$> dtOkProof st sortsE ctx goal dtE
   let mut symInfo : Array SymInfo := Array.mkEmpty (st.funs.size + st.nodes.size)
-  for (v, sig) in st.funs do
-    symInfo := symInfo.push { expr := v, sig, isAtom := false }
+  let dtFns : Std.HashSet Nat := st.dts.foldl (init := {}) fun acc (_, cs, _) =>
+    cs.foldl (init := acc) fun acc c => (c.sels.foldl (·.insert ·) acc).insert c.fn
+  for h : f in [:st.funs.size] do
+    let (v, sig) := st.funs[f]
+    symInfo := symInfo.push { expr := v, sig, isAtom := false, isDtFn := dtFns.contains f }
   for k in [2:st.nodes.size] do
     if let .atom s := st.nodes[k]! then
       symInfo := symInfo.push { expr := st.vals[k]!, sig := ⟨[], s⟩, isAtom := true }
-  if value.needsLowerUflia then
+  if dts.isEmpty && value.needsLowerUflia then
     let value' := value.lowerUflia
     return { goal := mkApp (mkConst ``Goal.lowerUflia) goal
              value := value'
@@ -673,13 +822,14 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
              roots := value'.roots
              numSorts := value'.nU
              numFuns := st.funs.size
-             symInfo }
+             symInfo, noDtInsts := st.noDtInsts }
   else
     return { goal, value, ctx, pf, nodes := st.nodes, roots := roots.map (·.1)
-             numSorts := st.sorts.size, numFuns := st.funs.size, symInfo }
+             numSorts := st.sorts.size, numFuns := st.funs.size, symInfo, dtOk
+             noDtInsts := st.noDtInsts }
 
 /-- Reify all propositional hypotheses of `g` (in context order). -/
-def reifyHyps (g : MVarId) : MetaM Reified := g.withContext do
+def reifyHyps (g : MVarId) (useDts : Bool := true) : MetaM Reified := g.withContext do
   let mut hyps := #[]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
@@ -688,7 +838,7 @@ def reifyHyps (g : MVarId) : MetaM Reified := g.withContext do
     hyps := hyps.push (ty, d.toExpr)
   let runPass (shared : Array (Expr × Expr)) (usePropInd : Bool) :
       Sym.SymM (List (Nat × Expr) × State) :=
-    (StateRefT'.run · { usePropInd }) do
+    (StateRefT'.run · { usePropInd, useDts }) do
       let propT := mkSort Level.zero
       discard <| mkNode .tt (mkConst ``Node.tt) .bool (← Sym.getTrueExpr)
         (refl1 propT (mkConst ``True))

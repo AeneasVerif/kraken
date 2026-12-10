@@ -60,6 +60,7 @@ def Srt.sid? (nU : Nat) (bvs : List Nat := []) : Srt → Option Nat
   | .int => some 1
   | .usort j => if j < nU then some (j + 3) else none
   | .bv w => (bvIdx? w bvs).map (nU + 3 + ·)
+  | .dt j => if j < nU then some (j + 3) else none
 
 /-- `CPC1` sort id of a goal sort (totalized on declared sorts). -/
 def Srt.sid (nU : Nat := 0) (bvs : List Nat := []) : Srt → Nat
@@ -67,10 +68,12 @@ def Srt.sid (nU : Nat := 0) (bvs : List Nat := []) : Srt → Nat
   | .int => 1
   | .usort j => j + 3
   | .bv w => nU + 3 + (bvIdx? w bvs).getD 0
+  | .dt j => j + 3
 
 /-- Number of uninterpreted sorts that must be declared for `s` to resolve. -/
 def Srt.need : Srt → Nat
   | .usort j => j + 1
+  | .dt j => j + 1
   | _ => 0
 
 /-- Number of uninterpreted sorts that must be declared for all sorts of `sig` to resolve. -/
@@ -418,11 +421,16 @@ def mkBvSorts (base : Nat) : List Nat → List SortRec
   | [] => []
   | w :: ws => ⟨UInt32.ofNat base, .bv, UInt32.ofNat w, 0⟩ :: mkBvSorts (base + 1) ws
 
-/-- Sort table declaring `nU` uninterpreted sorts followed by `BitVec` widths `bvs`. -/
-def mkSorts (nU : Nat) (bvs : List Nat := []) : Array SortRec :=
+/-- Kind of the sort record of slot `j`: a datatype if `j` is in `ds`, else uninterpreted. -/
+def slotKind (ds : List Nat) (j : Nat) : SortKind :=
+  if ds.contains j then .dt else .usort
+
+/-- Sort table declaring `nU` slots (datatypes for the slots in `ds`, uninterpreted sorts
+otherwise) followed by `BitVec` widths `bvs`. -/
+def mkSorts (nU : Nat) (bvs : List Nat := []) (ds : List Nat := []) : Array SortRec :=
   #[⟨0, .bool, 0, 0⟩, ⟨1, .int, 0, 0⟩, ⟨2, .real, 0, 0⟩] ++
     ((List.range nU).map fun j =>
-      (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).toArray ++
+      (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)).toArray ++
     (mkBvSorts (nU + 3) bvs).toArray
 
 /-- The final checks of `encode`, with `n` the number of nodes of `g`. -/
@@ -432,6 +440,66 @@ def Goal.finalOk (g : Goal) (n : Nat) : Bool :=
     g.bvWidths.all (fun w => decide (0 < w) && decide (w < maxBvWidth)) &&
     srtsBvOk g.bvWidths g.srts && g.funs.all (FnSig.bvOk g.bvWidths) &&
     decide (g.nU + 3 + g.bvWidths.length < sizeBound)
+
+/-- Whether `s` uses slots as declared: `dt j` exactly for the datatype slots `ds`. -/
+def Srt.dtOk (ds : List Nat) : Srt → Bool
+  | .usort j => !ds.contains j
+  | .dt j => ds.contains j
+  | _ => true
+
+/-- Whether all sorts of `sig` use slots as declared. -/
+def FnSig.dtOk (ds : List Nat) (sig : FnSig) : Bool :=
+  sig.ret.dtOk ds && sig.args.all (Srt.dtOk ds)
+
+/-- Whether all sorts of `a` use slots as declared. -/
+def srtsDtOk (ds : List Nat) : Lean.RArray Srt → Bool
+  | .leaf s => s.dtOk ds
+  | .branch _ l r => srtsDtOk ds l && srtsDtOk ds r
+
+/-- The selectors `sels` of a constructor with argument sorts `args` of datatype `.dt j`:
+selector `i` has signature `[.dt j] → args[i]`. -/
+def selsOk (funs : List FnSig) (j : Nat) : List Srt → List Nat → Bool
+  | [], [] => true
+  | a :: as, s :: ss => decide (funs[s]? = some ⟨[.dt j], a⟩) && selsOk funs j as ss
+  | _, _ => false
+
+/-- Constructor `ct` of datatype `.dt j` has signature `ct.args → .dt j` and matching
+selectors. -/
+def CtorSpec.ok (funs : List FnSig) (j : Nat) (ct : CtorSpec) : Bool :=
+  decide (funs[ct.fn]? = some ⟨ct.args, .dt j⟩) && selsOk funs j ct.args ct.sels
+
+/-- The datatype slots of `g`. -/
+def Goal.ds (g : Goal) : List Nat := g.dts.map (·.slot)
+
+/-- The constructor and selector function indices of `g.dts` (constructors first). -/
+def Goal.dtSyms (g : Goal) : List Nat :=
+  g.dts.flatMap (fun d => d.ctors.map (·.fn)) ++ g.dts.flatMap (fun d => d.ctors.flatMap (·.sels))
+
+/-- The datatype declarations of `g` are consistent with its sorts and signatures, declare
+distinct slots with non-empty constructor lists, and use distinct constructor and selector
+functions. -/
+def Goal.dtsOk (g : Goal) : Bool :=
+  srtsDtOk g.ds g.srts && g.funs.all (FnSig.dtOk g.ds) &&
+    g.dts.all (fun d => decide (d.slot < g.nU) && d.ctors.all (CtorSpec.ok g.funs d.slot)) &&
+    g.dts.all (fun d => !d.ctors.isEmpty) && natListNodupB g.ds && natListNodupB g.dtSyms
+
+/-- Kind of the symbol standing for `src`: constructors and selectors of `dts` get their own
+kinds. -/
+def symKind (dts : List DtSpec) : SymSrc → SymKind
+  | .fn f =>
+    if dts.any (fun d => d.ctors.any (·.fn == f)) then .ctorSym
+    else if dts.any (fun d => d.ctors.any (·.sels.contains f)) then .selSym
+    else .funSym
+  | .atom _ => .funSym
+
+/-- The symbol record of `e` with its kind. -/
+def SymEntry.wireRec (dts : List DtSpec) (e : SymEntry) : SymRec :=
+  { e.symRec with kind := symKind dts e.src }
+
+/-- `PROB.DT` entry of a datatype declaration (sort id `slot + 3`). -/
+def DtSpec.toWire (d : DtSpec) : DtDeclWire :=
+  ⟨UInt32.ofNat (d.slot + 3), (d.ctors.map fun ct =>
+    (⟨UInt32.ofNat ct.fn, (ct.sels.map UInt32.ofNat).toArray⟩ : DtCtorWire)).toArray⟩
 
 /-- The `CPC1` problem asserting the roots of `g` (`none` if `g` violates the conventions of
 `Goal`, a table would overflow `u32` ids, or a literal exceeds the limb bound). -/
@@ -443,9 +511,11 @@ def encode (g : Goal) : Option SundanceProb :=
       let L := st0.nNodes - 2
       match encNodes g L st0 2 rest with
       | some (st, n) =>
-        if g.finalOk n then
-          some (mkSundanceProb (mkSorts st.nU st.bvs) (st.symsR.reverse.map (·.symRec)).toArray
-            st.nodes st.pool st.lits (g.roots.map fun r => UInt32.ofNat (Goal.nid L r)).toArray #[])
+        if g.finalOk n && g.dtsOk then
+          some (mkSundanceProb (mkSorts st.nU st.bvs g.ds)
+            (st.symsR.reverse.map (·.wireRec g.dts)).toArray
+            st.nodes st.pool st.lits (g.roots.map fun r => UInt32.ofNat (Goal.nid L r)).toArray #[]
+            (g.dts.map DtSpec.toWire).toArray)
         else none
       | none => none
     | none => none
@@ -529,9 +599,10 @@ def srtsLowerUflia : Lean.RArray Srt → Lean.RArray Srt
   | .branch p l r => .branch p (srtsLowerUflia l) (srtsLowerUflia r)
 
 /-- Lower all uninterpreted sorts of a mixed `QF_UFLIA` goal `g` to `.int` (identity when
-`g.mixUflia = false`, so pure `UF + Prop`, pure `LIA`, and `BitVec` goals are unchanged). -/
+`g.mixUflia = false`, so pure `UF + Prop`, pure `LIA`, and `BitVec` goals are unchanged, and on
+goals with datatypes). -/
 def Goal.lowerUfliaRaw (g : Goal) : Goal :=
-  if g.mixUflia then
+  if g.mixUflia && g.dts.isEmpty then
     { funs := g.funs.map FnSig.lowerUflia
       nodes := g.nodes.map Node.lowerUflia
       srts := srtsLowerUflia g.srts
@@ -645,11 +716,10 @@ def Goal.addIntTri (g : Goal) : Goal :=
     | [] => g
     | items =>
       let (extraNs, extraRs) := buildTriNodes N items
-      { funs := g.funs
+      { g with
         nodes := g.nodes ++ extraNs
         srts := .branch N g.srts (.leaf .bool)
-        roots := g.roots ++ extraRs
-        bvWidths := g.bvWidths }
+        roots := g.roots ++ extraRs }
   else g
 
 /-- Lower uninterpreted sorts of a mixed `QF_UFLIA` goal to `.int` and pre-assert any needed

@@ -91,11 +91,14 @@ def checkWorkLen : Nat := 1 <<< 20
 ~2000-node goals (`x_i ≤ x_{i+1}` chain, n = 1000); 64 MiB solves them. -/
 def solveWorkCap : Nat := 1 <<< 26
 
-/-- Close `g` with `sundance`. -/
-def sundanceCore (g : MVarId) : MetaM Unit := do
-  let g ← negateGoal g
-  g.withContext do
-  let r ← reifyWithNatPreprocess g
+/-- Close `g` (with goal `False`) from the reified hypotheses `r`. Returns `false` without
+assigning `g` when `retry` is set and the solver gives up or its problem extension fails the
+kernel prefix check `checkProbPrefixExtNat`. -/
+def sundanceWith (g : MVarId) (r : Reified) (retry : Bool) (retried : Bool := false) :
+    MetaM Bool := do
+  let throwError' (msg : MessageData) : MetaM Bool :=
+    throwError (if retried then m!"{msg}\nnote: retried without datatypes (with them, the solver \
+      gave up or the kernel prefix check rejected its problem extension)" else msg)
   let some p := encode r.value
     | throwError "sundance: internal error: `encode` failed on the reified goal"
   let input := ByteArray.mk (encodeProbBytes p).toArray
@@ -103,12 +106,23 @@ def sundanceCore (g : MVarId) : MetaM Unit := do
   | .sat model =>
     let base := m!"sundance: the hypotheses and the negated goal are satisfiable \
       (in the fragment: {r.roots.length} hypotheses, {r.nodes.size} nodes)"
+    let base := if r.noDtInsts.isEmpty then base else
+      m!"{base}\nnote: uninterpreted sorts without `SmtDatatype` instance: \
+        {MessageData.joinSep (r.noDtInsts.toList.map MessageData.ofExpr) ", "} \
+        (add `deriving SmtDatatype` to reason about their constructors)"
     if sundance.showModel.get (← getOptions) then
       if let some cm ← formatCountermodel r model then
-        throwError "{base}\ncounterexample:\n{cm}"
-    throwError base
-  | .unknown _ why => throwError "sundance: the solver gave up: {why}"
+        return ← throwError' m!"{base}\ncounterexample:\n{cm}"
+    throwError' base
+  | .unknown _ why =>
+    if retry then return false
+    throwError' m!"sundance: the solver gave up: {why}"
   | .unsat q cert =>
+    let sbQ := SizedBytes.ofByteArray q
+    unless checkProbPrefixExtNat r.value sbQ.len sbQ.n do
+      if retry then return false
+      return ← throwError' m!"sundance: the solver's problem extension is not accepted by the \
+        kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)"
     let policy ← checkerPolicy (← getOptions) (q.size + cert.size)
     let (res, hpost) ← LeanQbe.Attest.runExec
       (mkApp (mkConst ``checkCoreExtSundanceProc) (mkNatLit checkWorkLen)) #[q, cert] { policy }
@@ -123,8 +137,24 @@ def sundanceCore (g : MVarId) : MetaM Unit := do
     let hrc ← mkEqRefl (← mkAppM ``LeanQbe.T.Native.NativeObs.rc #[obsE])
     let hins := mkApp3 (mkConst ``Tier1.PostKit.sizedInputs_getElem_zero) sb bs h0
     let hchk ← mkEqRefl (mkConst ``Bool.true)
+    let hdt := r.dtOk.getD <| mkApp3 (mkConst ``Goal.dtOk_of_nil) r.goal r.ctx
+      (mkApp2 (mkConst ``Eq.refl [Level.one])
+        (mkApp (mkConst ``List [Level.zero]) (mkConst ``DtSpec))
+        (mkApp (mkConst ``List.nil [Level.zero]) (mkConst ``DtSpec)))
     g.assign (mkAppN (mkConst ``checkCoreExt_refute_prefix_sized)
-      #[r.goal, insE, obsE, hpost, hrc, h0, lenE, nE, hins, hchk, r.ctx, r.pf])
+      #[r.goal, insE, obsE, hpost, hrc, h0, lenE, nE, hins, hchk, r.ctx, r.pf, hdt])
+    return true
+
+/-- Close `g` with `sundance`. A goal with datatypes that fails only for lack of support
+(solver gives up, or its extension fails the kernel prefix check) is retried with every type an
+uninterpreted sort, as without `SmtDatatype` instances. -/
+def sundanceCore (g : MVarId) : MetaM Unit := do
+  let g ← negateGoal g
+  g.withContext do
+  let r ← reifyWithNatPreprocess g
+  if ← sundanceWith g r (retry := !r.value.dts.isEmpty) then return
+  discard <| sundanceWith g (← reifyWithNatPreprocess g (useDts := false)) (retry := false)
+    (retried := true)
 
 end
 

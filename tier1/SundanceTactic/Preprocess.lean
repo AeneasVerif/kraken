@@ -657,18 +657,19 @@ def withHypDecls {α : Type} (decls : Array (Name × Expr)) (k : Array Expr → 
 
 /-- Preprocess `Nat` arithmetic in `g` (when `sundance.preprocessNat` is enabled) and reify via
 `reifyHyps`, returning a `Reified` bundle valid in `g`'s local context. -/
-def reifyWithNatPreprocess (g : MVarId) : MetaM Reified := g.withContext do
+def reifyWithNatPreprocess (g : MVarId) (useDts : Bool := true) : MetaM Reified :=
+    g.withContext do
   unless sundance.preprocessNat.get (← getOptions) do
-    return ← reifyHyps g
+    return ← reifyHyps g useDts
   let some (hyps, origFVars) ← preprocessNatHyps g
-    | return ← reifyHyps g
+    | return ← reifyHyps g useDts
   let lctxHidden := origFVars.foldl (fun lc id => lc.setKind id .implDetail) (← getLCtx)
   let decls := hyps.mapIdx fun i (ty, _) => (Name.mkSimple s!"_snat{i}", ty)
   let proofs := hyps.map (·.2)
   withLCtx lctxHidden (← getLocalInstances) do
     withHypDecls decls fun hs => do
       let tmp ← mkFreshExprMVar (mkConst ``False)
-      let r ← reifyHyps tmp.mvarId!
+      let r ← reifyHyps tmp.mvarId! useDts
       return { r with pf := substRootProofs r.pf hs proofs }
 
 end
