@@ -44,6 +44,48 @@ private theorem chain_pcByte_add16 (pc : USize) : (pc + 2) * 8 = pc * 8 + 16 := 
     rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
   rw [hmul]
 
+public theorem chain_add8_add8 (o : USize) : (o + 8) + 8 = o + 16 := by
+  apply USize.toBitVec_inj.mp
+  have h8 : (8 : USize).toBitVec = 8#System.Platform.numBits := rfl
+  have h16 : (16 : USize).toBitVec = 16#System.Platform.numBits := rfl
+  rw [USize.toBitVec_add, USize.toBitVec_add, USize.toBitVec_add, h8, h16, BitVec.add_assoc]
+  have hsum : (8#System.Platform.numBits) + (8#System.Platform.numBits) =
+      16#System.Platform.numBits := by
+    rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+  rw [hsum]
+
+public theorem chain_add8_shl1 (o : USize) : (o + 8) + ((8 : USize) <<< (1 : USize)) = o + 24 := by
+  have hsh : ((8 : USize) <<< (1 : USize)) = 16 := by
+    apply USize.toBitVec_inj.mp
+    apply BitVec.eq_of_toNat_eq
+    have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+    have h1 : (1 : USize).toNat = 1 := by
+      change 1 % USize.size = 1
+      exact Nat.mod_eq_of_lt
+        (by simpa [USize.size] using (by omega : 1 < 2 ^ System.Platform.numBits))
+    have h8 : (8 : USize).toNat = 8 := by
+      change 8 % USize.size = 8
+      exact Nat.mod_eq_of_lt
+        (by simpa [USize.size] using (by omega : 8 < 2 ^ System.Platform.numBits))
+    have h16 : (16 : USize).toNat = 16 := by
+      change 16 % USize.size = 16
+      exact Nat.mod_eq_of_lt
+        (by simpa [USize.size] using (by omega : 16 < 2 ^ System.Platform.numBits))
+    have h1m : 1 % System.Platform.numBits = 1 := by
+      rcases System.Platform.numBits_eq with h | h <;> simp [h]
+    rw [USize.toNat_toBitVec, USize.toNat_toBitVec, USize.toNat_shiftLeft, h8, h1, h16, h1m]
+    rcases System.Platform.numBits_eq with h | h <;> simp [h]
+  rw [hsh]
+  apply USize.toBitVec_inj.mp
+  have h8 : (8 : USize).toBitVec = 8#System.Platform.numBits := rfl
+  have h16 : (16 : USize).toBitVec = 16#System.Platform.numBits := rfl
+  have h24 : (24 : USize).toBitVec = 24#System.Platform.numBits := rfl
+  rw [USize.toBitVec_add, USize.toBitVec_add, USize.toBitVec_add, h8, h16, h24, BitVec.add_assoc]
+  have hsum : (8#System.Platform.numBits) + (16#System.Platform.numBits) =
+      24#System.Platform.numBits := by
+    rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+  rw [hsum]
+
 private theorem chain_pc_add_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P pp = true)
     {pc : USize} {k : Nat} (h : pc.toNat + k < P.code.size) :
     (pc + USize.ofNat k).toNat = pc.toNat + k := by
@@ -670,6 +712,7 @@ private meta def substChain (stx : Lean.Syntax) (isAux : Bool) : Lean.MacroM Lea
       | _ => pure stx
     else
       let pcB := Lean.mkIdent `pcByte
+      let pcFall := Lean.mkIdent `pcFall
       let hf1 := Lean.mkIdent `hf1
       let hf2 := Lean.mkIdent `hf2
       let hf3 := Lean.mkIdent `hf3
@@ -691,6 +734,8 @@ private meta def substChain (stx : Lean.Syntax) (isAux : Bool) : Lean.MacroM Lea
       | `w3_b2.toUInt64 => `((sb2 $w ($pcB + 16) $hf3 $hz).toUInt64)
       | `w3_imm.toUInt64 => `((simm $w ($pcB + 16) $hf3 $hz).toUInt64) | `w3_imm.toUSize =>
         `((simm $w ($pcB + 16) $hf3 $hz).toUSize)
+      | `pc2 => `($pcFall)
+      | `pc3 => `($pcFall)
       | _ => pure stx
   | _ => pure stx
 
@@ -889,6 +934,7 @@ local macro "def_sup2!" n:num k1:term:max k2:term:max ch:term:max body:term : co
   let fn := Lean.mkIdent (.mkSimple s!"execSup{n.getNat}")
   let w := Lean.mkIdent `w
   let pcByte := Lean.mkIdent `pcByte
+  let pcFall := Lean.mkIdent `pcFall
   let hi := Lean.mkIdent `hi
   let mem := Lean.mkIdent `mem
   let hInv := Lean.mkIdent `hInv
@@ -901,7 +947,7 @@ local macro "def_sup2!" n:num k1:term:max k2:term:max ch:term:max body:term : co
   let hs1 := Lean.mkIdent `hs1
   let b' : Lean.TSyntax `term := ⟨← substChain body.raw false⟩
   `(set_option linter.unusedVariables false in
-    @[expose, always_inline] public def $fn {α : Type} ($w : ByteArray) ($pcByte : USize)
+    @[expose, always_inline] public def $fn {α : Type} ($w : ByteArray) ($pcByte $pcFall : USize)
         ($hi $mem : ByteArray) ($hInv : Chain2Inv $w $pcByte $hi $mem $k1 $k2 $ch)
         ($cont : USize → ByteArray → ByteArray → α) : α :=
       have hp := ($hInv).props; have $hhi := hp.1; have $hmem := hp.2.1; have $hz := hp.2.2.1
@@ -913,6 +959,7 @@ local macro "def_sup3!" n:num k1:term:max k2:term:max k3:term:max ch:term:max bo
   let fn := Lean.mkIdent (.mkSimple s!"execSup{n.getNat}")
   let w := Lean.mkIdent `w
   let pcByte := Lean.mkIdent `pcByte
+  let pcFall := Lean.mkIdent `pcFall
   let hi := Lean.mkIdent `hi
   let mem := Lean.mkIdent `mem
   let hInv := Lean.mkIdent `hInv
@@ -926,7 +973,7 @@ local macro "def_sup3!" n:num k1:term:max k2:term:max k3:term:max ch:term:max bo
   let hs1 := Lean.mkIdent `hs1
   let b' : Lean.TSyntax `term := ⟨← substChain body.raw false⟩
   `(set_option linter.unusedVariables false in
-    @[expose, always_inline] public def $fn {α : Type} ($w : ByteArray) ($pcByte : USize)
+    @[expose, always_inline] public def $fn {α : Type} ($w : ByteArray) ($pcByte $pcFall : USize)
         ($hi $mem : ByteArray) ($hInv : Chain3Inv $w $pcByte $hi $mem $k1 $k2 $k3 $ch)
         ($cont : USize → ByteArray → ByteArray → α) : α :=
       have hp := ($hInv).props; have $hhi := hp.1; have $hmem := hp.2.1; have $hz := hp.2.2.1
@@ -938,7 +985,7 @@ local macro "def_sup3!" n:num k1:term:max k2:term:max k3:term:max ch:term:max bo
 
 local macro "sup_p_ld!" n:num k1:term:max k2:term:max aux1:ident ldFn:ident v1:term:max : command =>
   do
-  let hi := Lean.mkIdent `hi; let mem := Lean.mkIdent `mem; let pcByte := Lean.mkIdent `pcByte
+  let hi := Lean.mkIdent `hi; let mem := Lean.mkIdent `mem; let pc2 := Lean.mkIdent `pc2
   let hInv := Lean.mkIdent `hInv; let cont := Lean.mkIdent `cont; let hhi := Lean.mkIdent `hhi
   let hmem := Lean.mkIdent `hmem; let hs1 := Lean.mkIdent `hs1
   `(def_sup2! $n $k1 $k2 .pairD1EqS2
@@ -949,10 +996,10 @@ local macro "sup_p_ld!" n:num k1:term:max k2:term:max aux1:ident ldFn:ident v1:t
          exact chain_addr_eq (frame_get_set_same' (chain_u8_toUInt16_eq hch.symm) (hs := hs2.2.1)
            (hhi' := hhi1)) (hs2.2.2 hhi1 hs2.2.1)
        let v2 := $ldFn $mem v1.toUSize haddr $hmem
-       $cont ($pcByte + 16) (cset2 $hi $hhi w1_s1 w2_s1 v1 v2 ($hs1).1 (by cok hs2.1)) $mem))
+       $cont $pc2 (cset2 $hi $hhi w1_s1 w2_s1 v1 v2 ($hs1).1 (by cok hs2.1)) $mem))
 
 local macro "sup_p_st4!" n:num k1:term:max aux1:ident v1:term:max dstOk:term:max : command => do
-  let hi := Lean.mkIdent `hi; let mem := Lean.mkIdent `mem; let pcByte := Lean.mkIdent `pcByte
+  let hi := Lean.mkIdent `hi; let mem := Lean.mkIdent `mem; let pc2 := Lean.mkIdent `pc2
   let hInv := Lean.mkIdent `hInv; let cont := Lean.mkIdent `cont; let hhi := Lean.mkIdent `hhi
   let hmem := Lean.mkIdent `hmem; let hs1 := Lean.mkIdent `hs1
   `(def_sup2! $n $k1 .st4 .pairD1EqS1NeS2
@@ -965,7 +1012,7 @@ local macro "sup_p_st4!" n:num k1:term:max aux1:ident v1:term:max dstOk:term:max
          have hhi1 : (Frame.set $hi w1_s1 v1 $dstOk $hhi).size < USize.size := chain_set_lt
          exact chain_addr_eq (frame_get_set_other' (chain_u8_toUInt16_ne hch.2) ha2Ok (hs' :=
            hs2.2.1) (hhi' := hhi1)) (hs2.2.2 hhi1 hs2.2.1)
-       $cont ($pcByte + 16) (Frame.set $hi w1_s1 v1 $dstOk $hhi)
+       $cont $pc2 (Frame.set $hi w1_s1 v1 $dstOk $hhi)
          (st4 $mem addr.toUSize v1 haddr $hmem)))
 
 def_sup3! 2 .shlI64 .addM64 .ld8 .triShlAddLd
@@ -983,12 +1030,12 @@ def_sup3! 2 .shlI64 .addM64 .ld8 .triShlAddLd
        (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_eq hch.1.1.symm) ha2Ok)
          (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
    let v3 := ld8 mem v2.toUSize haddr hmem
-   cont (pcByte + 24) (cset2 hi hhi w2_s1 w3_s1 v2 v3 hd2Ok (by cok hs3.1)) mem)
+   cont pc3 (cset2 hi hhi w2_s1 w3_s1 v2 v3 hd2Ok (by cok hs3.1)) mem)
 
 def_sup2! 5 .shlI64 .addM64 .pairD1EqS3NeS2
   (let v1 := Frame.get hi w1_s2 hs1.2 hhi <<< w1_b3.toUInt64; have hs2 := hInv.h2 (aux_shlI64 hs1)
    let v2 := Frame.get hi w2_s2 (by cok hs2.2.1) hhi + v1
-   cont (pcByte + 16) (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
+   cont pc2 (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
 def_sup3! 7 .shlI64 .addM64 .ld4 .triShlAddLd
   (let v1 := Frame.get hi w1_s2 hs1.2 hhi <<< w1_b3.toUInt64
@@ -1005,7 +1052,7 @@ def_sup3! 7 .shlI64 .addM64 .ld4 .triShlAddLd
        (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_eq hch.1.1.symm) ha2Ok)
          (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
    let v3 := ld4 mem v2.toUSize haddr hmem
-   cont (pcByte + 24) (cset3 hi hhi w1_s1 w2_s1 w3_s1 v1 v2 v3 hs1.1 hd2Ok (by cok hs3.1)) mem)
+   cont pc3 (cset3 hi hhi w1_s1 w2_s1 w3_s1 v1 v2 v3 hs1.1 hd2Ok (by cok hs3.1)) mem)
 
 def_sup2! 8  .addI32 .jmp .none (let v1 := (Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64) &&&
   0xffffffff; cont w2_imm.toUSize (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
@@ -1024,12 +1071,12 @@ def_sup3! 14 .shlI64 .or .st8 .triShlOrSt8
        (hhi1 := hhi1)
        (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_ne hch.2) ha3Ok)
          (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
-   cont (pcByte + 24) hi (st8 mem addr.toUSize v2 haddr hmem))
+   cont pc3 hi (st8 mem addr.toUSize v2 haddr hmem))
 
 def_sup2! 15 .addI64 .jult .pairD1NeS1NeS2
   (let v1 := Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64; have hs2 := hInv.h2 (aux_addI64 hs1)
    let pc' : USize := if Frame.get hi w2_s1 (by cok hs2.1) hhi < Frame.get hi w2_s2 (by cok hs2.2)
-     hhi then w2_imm.toUSize else pcByte + 16
+     hhi then w2_imm.toUSize else pc2
    cont pc' (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
 
 def_sup2! 19 .addI64 .jmp .none (let v1 := Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64; cont
@@ -1037,7 +1084,7 @@ def_sup2! 19 .addI64 .jmp .none (let v1 := Frame.get hi w1_s2 hs1.2 hhi + w1_imm
 sup_p_ld! 20 .addI64 .ld4 aux_addI64 ld4 (Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64)
 def_sup2! 23 .cmpIult32 .jnz .pairD1EqS1
   (if Frame.get hi w1_s2 hs1.2 hhi < w1_imm.toUInt64 then cont w2_imm.toUSize hi mem else cont
-    (pcByte + 16) hi mem)
+    pc2 hi mem)
 sup_p_st4! 24 .movI32 aux_movI32 w1_imm.toUInt64 hs1
 sup_p_ld! 30 .addM64 .ld4 aux_addM64 ld4
   (Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi)
@@ -1049,7 +1096,7 @@ def_sup3! 33 .addI32 .shlI64 .addM64 .triAddI32ShlAdd
    have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
    have hs3 := hInv.h3 hhi1 hmem (aux_addI32 hs1) (aux_step2 (aux_shlI64 hs2))
    let v3 := Frame.get hi w3_s2 (by cok hs3.2.1) hhi + v2
-   cont (pcByte + 24) (Frame.set hi w3_s1 v3 (by cok hs3.1) hhi) mem)
+   cont pc3 (Frame.set hi w3_s1 v3 (by cok hs3.1) hhi) mem)
 
 def_sup2! 36 .mov .jmp .none (let v1 := Frame.get hi w1_s2 hs1.2 hhi; cont w2_imm.toUSize (Frame.set
   hi w1_s1 v1 hs1.1 hhi) mem)
@@ -1073,7 +1120,7 @@ def_sup3! 38 .addM64 .ld8 .st8 .triAddLdSt8
        (hhi1 := hhi1)
        (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_ne hch.2) ha3Ok)
          (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
-   cont (pcByte + 24) hi (st8 mem addr3.toUSize v2 haddr3 hmem))
+   cont pc3 hi (st8 mem addr3.toUSize v2 haddr3 hmem))
 
 def_sup3! 40 .addM64 .movI32 .st1 .triAddMovSt1
   (let v1 := Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi
@@ -1088,11 +1135,11 @@ def_sup3! 40 .addM64 .movI32 .st1 .triAddMovSt1
      exact chain_addr1_eq (frame_get_set2_other_same (hd1 := aux_ok hs1.1) (hd2 := aux_ok hs2)
        (hhi1 := hhi1)
        hne (chain_u8_toUInt16_eq hch.2.symm)) (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
-   cont (pcByte + 24) (Frame.set hi w2_s1 v2 (by cok hs2) hhi) (st1 mem v1.toUSize v2 haddr))
+   cont pc3 (Frame.set hi w2_s1 v2 (by cok hs2) hhi) (st1 mem v1.toUSize v2 haddr))
 
 def_sup2! 43 .movI32 .movI32 .none
   (have hs2 := hInv.h2 (aux_movI32 hs1)
-   cont (pcByte + 16) (cset2 hi hhi w1_s1 w2_s1 w1_imm.toUInt64 w2_imm.toUInt64 hs1 (by cok hs2))
+   cont pc2 (cset2 hi hhi w1_s1 w2_s1 w1_imm.toUInt64 w2_imm.toUInt64 hs1 (by cok hs2))
      mem)
 
 def_sup3! 49 .st8 .addI64 .jmp .none
@@ -1116,12 +1163,11 @@ def_sup2! 52 .addI64 .ld8 .pairAny
        exact chain_addr_eq (frame_get_set_other' (Ne.symm heq) ha2Ok (hs' := hs2.2.1) (hhi' :=
          hhi1)) (hs2.2.2 hhi1 hs2.2.1)
    let v2 := ld8 mem addr.toUSize haddr hmem
-   cont (pcByte + 16) (cset2 hi hhi d1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
+   cont pc2 (cset2 hi hhi d1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
 def_sup2! 53 .lshrI .juge .pairD1EqS1NeS2
   (let v1 := Frame.get hi w1_s2 hs1.2 hhi >>> w1_b3.toUInt64; have hs2 := hInv.h2 (aux_lshrI hs1)
-   let pc' : USize := if Frame.get hi w2_s2 (by cok hs2.2) hhi ≤ v1 then w2_imm.toUSize else pcByte
-     + 16
+   let pc' : USize := if Frame.get hi w2_s2 (by cok hs2.2) hhi ≤ v1 then w2_imm.toUSize else pc2
    cont pc' (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
 
 def_sup3! 54 .addM64 .ld1 .jeqI8 .triAddLdBr
@@ -1134,14 +1180,14 @@ def_sup3! 54 .addM64 .ld1 .jeqI8 .triAddLdBr
      exact chain_addr1_eq (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm) (hs := hs2.2.1)
        (hhi' := hhi1)) (hs2.2.2 hhi1 hs2.2.1)
    let v2 := ld1 mem v1.toUSize haddr
-   let pc' : USize := if v2 == w3_b2.toUInt64 then w3_imm.toUSize else pcByte + 24
+   let pc' : USize := if v2 == w3_b2.toUInt64 then w3_imm.toUSize else pc3
    cont pc' (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
 def_sup2! 55 .movI32 .jmp .none (cont w2_imm.toUSize (Frame.set hi w1_s1 w1_imm.toUInt64 hs1 hhi)
   mem)
 def_sup2! 56 .cmpIuge32 .jnz .pairD1EqS1
   (if w1_imm.toUInt64 ≤ Frame.get hi w1_s2 hs1.2 hhi then cont w2_imm.toUSize hi mem else cont
-    (pcByte + 16) hi mem)
+    pc2 hi mem)
 
 def_sup3! 59 .st8 .addI32 .jmp .none
   (let vv := Frame.get hi w1_s1 hs1.1 hhi; let addr := Frame.get hi w1_s2 hs1.2.1 hhi
@@ -1164,7 +1210,7 @@ def_sup3! 60 .addM64 .ld8 .subb .triAddLdSubb
    let vb := Frame.get hi w3_s4 (by cok hs3.2.2.2.1) hhi
    let cin : UInt64 := (decide (Frame.get hi w3_s5 (by cok hs3.2.2.2.2) hhi != 0)).toUInt64
    let r1 : UInt64 := (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
-   cont (pcByte + 24) (cset4 hi hhi w1_s1 w2_s1 w3_s1 w3_s2 v1 va (va - vb - cin) r1 hs1.1 (by cok
+   cont pc3 (cset4 hi hhi w1_s1 w2_s1 w3_s1 w3_s2 v1 va (va - vb - cin) r1 hs1.1 (by cok
      hs2.1) (by cok hs3.1) (by cok hs3.2.1)) mem)
 
 def_sup2! 62 .ld4x .addI64 .pairD1NeS2
@@ -1173,7 +1219,7 @@ def_sup2! 62 .ld4x .addI64 .pairD1NeS2
    let v1 := ld4 mem addr.toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem
    have hs2 := hInv.h2 (aux_ld4x hs1)
    let v2 := Frame.get hi w2_s2 (by cok hs2.2) hhi + w2_imm.toUInt64
-   cont (pcByte + 16) (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
+   cont pc2 (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
 sup_p_st4! 63 .ld4x aux_ld4x
   (ld4 mem (Frame.get hi w1_s2 hs1.2.1 hhi + (Frame.get hi w1_s3 hs1.2.2.1 hhi <<< 2) +
@@ -1192,7 +1238,7 @@ def_sup2! 64 .addM64 .ld4x .pairD1EqS3NeS2
        (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm) (hs := hs2.2.2.1) (hhi' := hhi1))))
          (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
    let v2 := ld4 mem addr.toUSize haddr hmem
-   cont (pcByte + 16) (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
+   cont pc2 (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
 def_sup3! 69 .ld4 .addI64 .andI32 .triLdAddAnd
   (let v1 := ld4 mem (Frame.get hi w1_s2 hs1.2.1 hhi).toUSize (hs1.2.2 hhi hs1.2.1) hmem
@@ -1201,7 +1247,7 @@ def_sup3! 69 .ld4 .addI64 .andI32 .triLdAddAnd
    have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
    have hs3 := hInv.h3 hhi1 hmem (aux_ld4 hs1) (aux_step2 (aux_addI64 hs2))
    let v3 := v1 &&& w3_imm.toUInt64
-   cont (pcByte + 24) (cset3 hi hhi w1_s1 w2_s1 w3_s1 v1 v2 v3 hs1.1 (by cok hs2.1) (by cok hs3.1))
+   cont pc3 (cset3 hi hhi w1_s1 w2_s1 w3_s1 v1 v2 v3 hs1.1 (by cok hs2.1) (by cok hs3.1))
      mem)
 
 def_sup3! 71 .shlI32 .ld1x .jeqI8 .triOpLd1xBr
@@ -1217,7 +1263,7 @@ def_sup3! 71 .shlI32 .ld1x .jeqI8 .triOpLd1xBr
        (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.symm) (hs := hs2.2.2.1) (hhi' := hhi1))))
          (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
    let v2 := ld1 mem addr.toUSize haddr
-   if v2 == w3_b2.toUInt64 then cont w3_imm.toUSize hi mem else cont (pcByte + 24) hi mem)
+   if v2 == w3_b2.toUInt64 then cont w3_imm.toUSize hi mem else cont pc3 hi mem)
 
 sup_p_ld! 73 .addM64 .ld8 aux_addM64 ld8
   (Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi)
@@ -1237,20 +1283,20 @@ def_sup3! 76 .ld4x .ld1x .jneI8 .triOpLd1xBr
        (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.symm) (hs := hs2.2.2.1) (hhi' := hhi1))))
          (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
    let v2 := ld1 mem a2.toUSize haddr2
-   let pc' : USize := if v2 != w3_b2.toUInt64 then w3_imm.toUSize else pcByte + 24
+   let pc' : USize := if v2 != w3_b2.toUInt64 then w3_imm.toUSize else pc3
    cont pc' (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
 def_sup2! 79 .addI32 .jult .pairD1EqS1NeS2
   (let v1 := (Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64) &&& 0xffffffff
    have hs2 := hInv.h2 (aux_addI32 hs1)
-   let pc' : USize := if v1 < Frame.get hi w2_s2 (by cok hs2.2) hhi then w2_imm.toUSize else pcByte
-     + 16
+   let pc' : USize := if v1 < Frame.get hi w2_s2 (by cok hs2.2) hhi then w2_imm.toUSize else pc2
    cont pc' (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
 
 /-! ## 5. Kissat-Hot Pure-Lean Superinstruction Executors (`143..155`) -/
 
 set_option linter.unusedVariables false in
-@[expose, always_inline] public def execSup143 {α : Type} (consts w : ByteArray) (pcByte : USize)
+@[expose, always_inline] public def execSup143 {α : Type} (consts w : ByteArray)
+    (pcByte pcFall : USize)
     (hi mem : ByteArray) (hInv : Chain2C8Inv consts w pcByte hi mem .ld4x 50 .pairD1EqS1)
     (cont : USize → ByteArray → ByteArray → α) : α :=
   have hp := hInv.props; have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
@@ -1262,7 +1308,7 @@ set_option linter.unusedVariables false in
   let mask := consts.ugetUInt64LE ((sb2 w (pcByte + 8) hf2 hz).toUSize * 8)
     (pack_u8_mul8_le hInv.hcb50)
   let pc' : USize :=
-    if (v1 &&& mask) != 0 then (simm w (pcByte + 8) hf2 hz).toUSize else pcByte + 16
+    if (v1 &&& mask) != 0 then (simm w (pcByte + 8) hf2 hz).toUSize else pcFall
   cont pc' hi' mem
 
 def_sup2! 144 .ld4x .jtst8 .pairD1EqS1
@@ -1270,14 +1316,14 @@ def_sup2! 144 .ld4x .jtst8 .pairD1EqS1
      w1_imm.toUInt64
    let v1 := ld4 mem addr.toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem
    let hi' := Frame.set hi w1_s1 v1 hs1.1 hhi
-   let pc' : USize := if (v1 &&& w2_b2.toUInt64) != 0 then w2_imm.toUSize else pcByte + 16
+   let pc' : USize := if (v1 &&& w2_b2.toUInt64) != 0 then w2_imm.toUSize else pc2
    cont pc' hi' mem)
 
 def_sup2! 145 .ld1x .jntst8 .pairD1EqS1
   (let addr := Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2.1 hhi + w1_imm.toUInt64
    let v1 := ld1 mem addr.toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1)
    let hi' := Frame.set hi w1_s1 v1 hs1.1 hhi
-   let pc' : USize := if (v1 &&& w2_b2.toUInt64) == 0 then w2_imm.toUSize else pcByte + 16
+   let pc' : USize := if (v1 &&& w2_b2.toUInt64) == 0 then w2_imm.toUSize else pc2
    cont pc' hi' mem)
 
 def_sup2! 146 .st4x .st4x .none
@@ -1290,7 +1336,7 @@ def_sup2! 146 .st4x .st4x .none
    let a2 := Frame.get hi w2_s2 hs2.2.1 hhi + (Frame.get hi w2_s3 hs2.2.2.1 hhi <<< 2) +
      w2_imm.toUInt64
    let mem2 := st4 mem1 a2.toUSize v2 (hs2.2.2.2 hhi hs2.2.1 hs2.2.2.1) st4_size_lt
-   cont (pcByte + 16) hi mem2)
+   cont pc2 hi mem2)
 
 def_sup2! 147 .ld4x .jne .pairD1EqS1NeS2
   (let addr := Frame.get hi w1_s2 hs1.2.1 hhi + (Frame.get hi w1_s3 hs1.2.2.1 hhi <<< 2) +
@@ -1299,7 +1345,7 @@ def_sup2! 147 .ld4x .jne .pairD1EqS1NeS2
    have hs2 := hInv.h2 (aux_ld4x hs1)
    let v2 := Frame.get hi w2_s2 (by cok hs2.2) hhi
    let hi' := Frame.set hi w1_s1 v1 hs1.1 hhi
-   let pc' : USize := if v1 != v2 then w2_imm.toUSize else pcByte + 16
+   let pc' : USize := if v1 != v2 then w2_imm.toUSize else pc2
    cont pc' hi' mem)
 
 def_sup2! 148 .st4x .addI64 .none
@@ -1309,10 +1355,10 @@ def_sup2! 148 .st4x .addI64 .none
    let mem1 := st4 mem a1.toUSize v1 (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem
    have hs2 := hInv.h2 (aux_st4x hs1)
    let v2 := Frame.get hi w2_s2 hs2.2 hhi + w2_imm.toUInt64
-   cont (pcByte + 16) (Frame.set hi w2_s1 v2 hs2.1 hhi) mem1)
+   cont pc2 (Frame.set hi w2_s1 v2 hs2.1 hhi) mem1)
 
 local macro "sup_p_cmp_sel!" n:num k1:term:max aux1:ident condExpr:term:max : command => do
-  let hi := Lean.mkIdent `hi; let mem := Lean.mkIdent `mem; let pcByte := Lean.mkIdent `pcByte
+  let hi := Lean.mkIdent `hi; let mem := Lean.mkIdent `mem; let pc2 := Lean.mkIdent `pc2
   let hInv := Lean.mkIdent `hInv; let cont := Lean.mkIdent `cont; let hhi := Lean.mkIdent `hhi
   let hs1 := Lean.mkIdent `hs1
   `(def_sup2! $n $k1 .select .pairD1EqS2NeS3NeS4
@@ -1322,7 +1368,7 @@ local macro "sup_p_cmp_sel!" n:num k1:term:max aux1:ident condExpr:term:max : co
        let va := Frame.get $hi w2_s3 (by cok hs2.2.2.1) $hhi
        let vb := Frame.get $hi w2_s4 (by cok hs2.2.2.2) $hhi
        let v2 := vb ^^^ ((va ^^^ vb) &&& (0 - v1))
-       $cont ($pcByte + 16) (cset2 $hi $hhi w1_s1 w2_s1 v1 v2 ($hs1).1 (by cok hs2.1)) $mem))
+       $cont $pc2 (cset2 $hi $hhi w1_s1 w2_s1 v1 v2 ($hs1).1 (by cok hs2.1)) $mem))
 
 sup_p_cmp_sel! 149 .cmpUgt    aux_cmpUgt
   (decide (Frame.get hi w1_s3 hs1.2.2 hhi < Frame.get hi w1_s2 hs1.2.1 hhi))

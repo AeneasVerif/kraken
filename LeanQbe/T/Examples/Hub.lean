@@ -656,6 +656,11 @@ public import LeanQbe.T.Examples.Cec.Model.CutSim
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Model.WireFast
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProgram
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsA
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsB
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsC
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkSpec
 public import LeanQbe.T.Examples.Cec.MulCutNative.Program
 public import LeanQbe.T.Examples.Cec.MulCutNative.Proofs
 public import LeanQbe.T.Examples.Cec.MulCutNative.Spec
@@ -675,6 +680,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.ReactiveElabSound
 public import LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics
 public import LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
+public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
 public import LeanQbe.T.Examples.Cec.NvTier2.FullNvTier2
 public import LeanQbe.T.Examples.Cec.NvTier2.Input
@@ -1533,6 +1539,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesStep
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CacheSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs
@@ -1668,6 +1675,7 @@ public import LeanQbe.T.Examples.Sundance.Src.Arena
 public import LeanQbe.T.Examples.Sundance.Src.ArrayTheory
 public import LeanQbe.T.Examples.Sundance.Src.BvLower
 public import LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
+public import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.CdclTBase
 public import LeanQbe.T.Examples.Sundance.Src.Cnf

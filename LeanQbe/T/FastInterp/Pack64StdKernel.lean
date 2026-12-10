@@ -14,9 +14,9 @@ public import LeanQbe.T.FastInterp.ScanKernel
 public import LeanQbe.T.FastInterp.ScanKernelLin
 public import LeanQbe.T.FastInterp.Leb128Kernel
 public import LeanQbe.T.FastInterp.MemBitKernel
-public import LeanQbe.T.FastInterp.NatGcdKernel
-public import LeanQbe.T.FastInterp.Pack64NatGcd
+public import LeanQbe.T.FastInterp.Pack64Closure
 public import LeanQbe.T.FastInterp.IndirectScanKernel
+public import LeanQbe.T.FastInterp.Pack64StdKernelIndExt
 public import LeanQbe.T.FastInterp.SortShiftKernel
 public import LeanQbe.T.FastInterp.Pack64Float64
 public import LeanQbe.T.FastInterp.AddMulKernel
@@ -59,7 +59,6 @@ abbrev stdSubLimbAdd : UInt8 := 1
 abbrev stdSubScan : UInt8 := 2
 abbrev stdSubLeb128 : UInt8 := 3
 abbrev stdSubMemBit : UInt8 := 4
-abbrev stdSubNatGcd : UInt8 := 5
 abbrev stdSubIndirectScan : UInt8 := 6
 abbrev stdSubSortShift : UInt8 := 7
 abbrev stdSubFloat64 : UInt8 := 8
@@ -72,14 +71,13 @@ inductive StdKernelDesc where
   | scan (d : ScanKernelDesc)
   | leb128 (d : Leb128KernelDesc)
   | memBit (d : MemBitKernelDesc)
-  | natGcd
   | indirectScan (d : IndirectScanDesc)
   | sortShift (d : SortShiftDesc)
   | float64 (op : Float64Op)
   | addMul (d : AddMulDesc)
   deriving DecidableEq, Repr, BEq
 
-instance : Inhabited StdKernelDesc := ⟨.natGcd⟩
+instance : Inhabited StdKernelDesc := ⟨.float64 .add⟩
 
 /-- Side-table entry pairing an owning function index with a verified `StdKernelDesc`. -/
 structure StdKernelEntry where
@@ -94,7 +92,6 @@ structure StdKernelEntry where
   | .scan _ => stdSubScan
   | .leb128 _ => stdSubLeb128
   | .memBit _ => stdSubMemBit
-  | .natGcd => stdSubNatGcd
   | .indirectScan _ => stdSubIndirectScan
   | .sortShift _ => stdSubSortShift
   | .float64 _ => stdSubFloat64
@@ -107,7 +104,6 @@ structure StdKernelEntry where
   | .scan d => d.headerOff
   | .leb128 d => d.headerOff
   | .memBit d => d.headerOff
-  | .natGcd => 0
   | .indirectScan d => d.headerOff
   | .sortShift d => d.headerOff
   | .float64 _ => 0
@@ -128,7 +124,6 @@ structure StdKernelEntry where
     match d.op with
     | .bitScan _ _ _ fOff => [d.exitOff, fOff]
     | _ => [d.exitOff]
-  | .natGcd => []
   | .indirectScan d => d.exitOffs
   | .sortShift d => [d.exitOff]
   | .float64 _ => []
@@ -256,10 +251,6 @@ def checkStdExits (P : Prog) (fnIdx : Nat) (fn : FnInfo) (offs : List Nat) : Boo
 def checkStdKernelWord (P : Prog) (fnIdx : Nat) (fn : FnInfo) (pc : Nat)
     (desc : StdKernelDesc) : Bool :=
   match desc with
-  | .natGcd =>
-    P.wf && progClosed P &&
-    decide (pc = fn.entry.toNat) &&
-    checkBnNatGcdCanon P fnIdx
   | .float64 op =>
     P.wf && progClosed P &&
     decide (pc = fn.entry.toNat) &&
@@ -295,7 +286,7 @@ def checkStdKernelWord (P : Prog) (fnIdx : Nat) (fn : FnInfo) (pc : Nat)
       decide (checkSortShiftAt fn slice liveIn d.headerOff = some d)
     | .addMul d =>
       decide (checkAddMulAt P.fns fn slice liveIn d.headerOff = some d)
-    | .natGcd | .float64 _ => false
+    | .float64 _ => false
 
 /-! ## 4. Single-Pass Untrusted Program Recognizer (`recognizeProgStdKernels`) -/
 
@@ -313,15 +304,11 @@ def recognizeProgStdKernels (P : Prog) (skipPcs : Array Bool) :
     if fnIdx < 65536 then
       let fn := P.fns[fnIdx]!
       let ent := fn.entry.toNat
-      let isNatGcd := checkBnNatGcdCanon P fnIdx
-      let f64Op? := if isNatGcd then none else recognizeFloat64Fn P fnIdx
+      let f64Op? := recognizeFloat64Fn P fnIdx
       if ent < P.code.size && !skipPcs.getD ent false && out.size < 65535 then
-        if isNatGcd then
-          out := out.push (ent, ⟨UInt32.ofNat fnIdx, .natGcd⟩)
-        else
-          match f64Op? with
-          | some op => out := out.push (ent, ⟨UInt32.ofNat fnIdx, .float64 op⟩)
-          | none => pure ()
+        match f64Op? with
+        | some op => out := out.push (ent, ⟨UInt32.ofNat fnIdx, .float64 op⟩)
+        | none => pure ()
       let slice := extractSlice P.code fn
       let hasLeb := slice.any isLeb128TriggerInstr
       let hasAddMul := slice.any isAddMulUmul64Instr
@@ -407,7 +394,7 @@ def recognizeProgStdKernels (P : Prog) (skipPcs : Array Bool) :
                 else none
             match cand? with
             | some desc =>
-              if !(st == 0 && (isNatGcd || f64Op?.isSome)) &&
+              if !(st == 0 && f64Op?.isSome) &&
                   checkStdKernelWord P fnIdx fn pc desc then
                 out := out.push (pc, ⟨UInt32.ofNat fnIdx, desc⟩)
             | none => pure ()
@@ -639,7 +626,6 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
     | .bitUnary _ src mask => encInvExpr (encBitAddr o src) mask
     | .bitBinary _ srcA srcB => encBitAddr (encBitAddr o srcA) srcB
     | .bitScan _ arr arg fOff => skPushU32 (encInvExpr (encBitAddr o arr) arg) (UInt32.ofNat fOff)
-  | .natGcd => o
   | .indirectScan (.u32U8 d) =>
     let fl : UInt8 :=
       (if d.idx32 then 1 else 0) ||| (if d.sOff?.isSome then 2 else 0) |||
@@ -667,8 +653,11 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
       skPushU32 (skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff))
         (UInt32.ofNat d.nonNegOff)) (UInt32.ofNat d.zeroOff)) (UInt32.ofNat d.failOff)
   | .indirectScan (.i32AbsClear d) =>
-    let o := skPushU16 (skPushU16 (skPushU16 (o.push 2) d.sP) d.sEnd) d.sVb
-    skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
+    match d.ext? with
+    | some e => encodeIndExt o e
+    | none =>
+      let o := skPushU16 (skPushU16 (skPushU16 (o.push 2) d.sP) d.sEnd) d.sVb
+      skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
   | .indirectScan (.u32U32Count d) =>
     match d.watchCount? with
     | some wc =>
@@ -874,7 +863,6 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
       inclusive := (fl &&& 4) != 0, idx32 := (fl &&& 8) != 0, isRotated := (fl &&& 16) != 0
       headerOff := hdr.toNat, bodyOff := body.toNat, exitOff := ex.toNat
     }⟩, o)
-  | 5 => pure (⟨fnIdx, .natGcd⟩, o)
   | 6 =>
     let (ik, o) ← skRdU8 b o
     match ik.toNat with
@@ -965,7 +953,9 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
         sCref := sCref, sBlk := sBlk, sVptr := sVptr, sBv := sBv, binMask := binMask
         litMask := litMask, headerOff := hdr.toNat, largeUnsatOff := lu.toNat
         binUnsatOff := bu.toNat, endOff := en.toNat }))⟩, o)
-    | _ => none
+    | n =>
+      let (e, o) ← decodeIndExt n b o
+      pure (⟨fnIdx, .indirectScan (.i32AbsClear (IndI32AbsClearDesc.ofExt e))⟩, o)
   | 7 =>
     let (sh, o) ← skRdU8 b o; let (sJ, o) ← skRdU16 b o; let (sBase, o) ← skRdU16 b o
     let (sVal, o) ← skRdU16 b o; let (sKey, o) ← skRdU16 b o; let (hdr, o) ← skRdU32 b o
@@ -1097,13 +1087,6 @@ theorem checkStdKernelWord_memBit {P : Prog} {fnIdx pc : Nat} {fn : FnInfo}
   unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
-theorem checkStdKernelWord_natGcd {P : Prog} {fnIdx pc : Nat} {fn : FnInfo}
-    (h : checkStdKernelWord P fnIdx fn pc .natGcd = true) :
-    P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat ∧
-    checkBnNatGcdCanon P fnIdx = true := by
-  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
-
 theorem checkStdKernelWord_indirectScan {P : Prog} {fnIdx pc : Nat} {fn : FnInfo}
     {d : IndirectScanDesc} (h : checkStdKernelWord P fnIdx fn pc (.indirectScan d) = true) :
     P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
@@ -1187,7 +1170,7 @@ kernels (`0 lean_inc` on `desc` / `v_mem` / `v_hi`), and returns relative exit P
     execAddMulHiCPS d hi mem hhi
       (fun hi' mem' _ => .ok d.exitOff hi' mem')
       (fun hi' mem' _ _ _ => .fallback hi' mem')
-  | .natGcd | .float64 _ => .fallback hi mem
+  | .float64 _ => .fallback hi mem
 
 public theorem execStdKernelHi_addMul_eq (d : AddMulDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) :
@@ -1234,7 +1217,7 @@ public theorem execStdKernelHi_fallback_eq {desc : StdKernelDesc} {hi mem hi' me
     rw [execStdKernelHi_addMul_eq] at h
     cases hsub : execAddMulHi d hi mem hhi <;> simp only [hsub] at h <;> cases h
     exact ⟨rfl, rfl⟩
-  | natGcd | float64 _ => dsimp only [execStdKernelHi] at h; cases h; exact ⟨rfl, rfl⟩
+  | float64 _ => dsimp only [execStdKernelHi] at h; cases h; exact ⟨rfl, rfl⟩
 
 /-! ## Zero-Allocation CPS Flat-Frame Executor for `IndirectScanDesc` (`subop = 6`) -/
 
@@ -1521,7 +1504,7 @@ public theorem indLink32U8D2HiFast_spec (d : IndLink32U8Desc)
 termination_by fuel.toNat
 decreasing_by have := ind_u32_sub1_eq h0; omega
 
-@[expose, always_inline] def execIndU32U8HiCPS {α : Type} (d : @& IndU32U8Desc) (hi mem : ByteArray)
+@[expose, inline] def execIndU32U8HiCPS {α : Type} (d : @& IndU32U8Desc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ execIndU32U8Hi d hi mem hhi = .ok ex hi' mem') → α)
@@ -1639,7 +1622,12 @@ decreasing_by have := ind_u32_sub1_eq h0; omega
       unfold execIndU32U8Hi; simp only [hsz, hsIdx, hsLim, hsArr, hsTbl, hn, ↓reduceDIte])
   else kFail hi mem (by unfold execIndU32U8Hi; simp only [hsz, ↓reduceDIte])
 
-@[expose, always_inline] def execIndI32AbsScanHiCPS {α : Type} (d : @& IndI32AbsScanDesc)
+@[expose, noinline] def indI32AbsScanCoreCold (vb : UInt64) (hasUnit : Bool) (unitVal : UInt64)
+    (mem : @& ByteArray) (hsz : mem.size < USize.size) (p0 lit320 : UInt64) :
+    Option (IndAbsExit × UInt64 × UInt64 × UInt64 × UInt64 × UInt64 × UInt64) :=
+  indI32AbsScanCore vb (if hasUnit then some unitVal else none) mem hsz 65536 p0 lit320
+
+@[expose, inline] def execIndI32AbsScanHiCPS {α : Type} (d : @& IndI32AbsScanDesc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ execIndI32AbsScanHi d hi mem hhi = .ok ex hi' mem') → α)
@@ -1754,8 +1742,7 @@ decreasing_by have := ind_u32_sub1_eq h0; omega
                       have h65 : (65536 : UInt32).toNat = 65536 := rfl
                       rw [h65] at hEq; rw [hEq, ite_eq_right hneg])
               else
-                match hm : indI32AbsScanCore vb (if hasUnit then some unitVal else none) mem hsz
-                    65536 p0 lit320 with
+                match hm : indI32AbsScanCoreCold vb hasUnit unitVal mem hsz p0 lit320 with
                 | none => failAbs hm
                 | some (ex, pF, l32, l, s, ix, vo) => finishAbs ex pF l32 l s ix vo hm
             match hsu : d.sUnit? with
@@ -1794,7 +1781,7 @@ decreasing_by have := ind_u32_sub1_eq h0; omega
       unfold execIndI32AbsScanHi; simp only [hsz, hsP, hsVb, hsL32, hn, ↓reduceDIte])
   else kFail hi mem (by unfold execIndI32AbsScanHi; simp only [hsz, ↓reduceDIte])
 
-@[expose, always_inline] def execIndI32AbsClearHiCPS {α : Type} (d : @& IndI32AbsClearDesc)
+@[expose, inline] def execIndI32AbsClearHiCPS {α : Type} (d : @& IndI32AbsClearDesc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ execIndI32AbsClearHi d hi mem hhi = .ok ex hi' mem') → α)
@@ -1852,7 +1839,7 @@ decreasing_by have := ind_u32_sub1_eq h0; omega
       exact dite_eq_right hno)
   else kFail hi mem (by unfold execIndI32AbsClearHi; simp only [hsz, ↓reduceDIte])
 
-@[expose, always_inline] def execIndU32U32CountHiCPS {α : Type} (d : @& IndU32U32CountDesc)
+@[expose, inline] def execIndU32U32CountHiCPS {α : Type} (d : @& IndU32U32CountDesc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ execIndU32U32CountHi d hi mem hhi = .ok ex hi' mem') → α)
@@ -1941,13 +1928,17 @@ decreasing_by have := ind_u32_sub1_eq h0; omega
             ← hi0, ← hlim, ← hb1, ← ho1, ← hbnd, ← hb2, ← ho2, ← hacc, hm]; rfl⟩
   else kFail hi mem (by unfold execIndU32U32CountHi; simp only [hsz, ↓reduceDIte])
 
-@[expose, always_inline] def execIndLink32U8ColdCPS {α : Type} (d : @& IndLink32U8Desc)
+@[expose, noinline] def execIndLink32U8HiOut (d : @& IndLink32U8Desc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
+  execIndLink32U8Hi d hi mem hhi
+
+@[expose, inline] def execIndLink32U8ColdCPS {α : Type} (d : @& IndLink32U8Desc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ execIndLink32U8Hi d hi mem hhi = .ok ex hi' mem') → α)
     (kFail : (hi' mem' : ByteArray) → execIndLink32U8Hi d hi mem hhi = .fallback hi' mem' → α) :
     α :=
-  match hm : execIndLink32U8Hi d hi mem hhi with
+  match hm : execIndLink32U8HiOut d hi mem hhi with
   | .ok ex hi' mem' => kOk (USize.ofNat ex) hi' mem' ⟨ex, rfl, hm⟩
   | .fallback hi' mem' => kFail hi' mem' hm
 
@@ -1958,12 +1949,12 @@ private theorem execIndLink32U8ColdCPS_eq {α : Type} {d : IndLink32U8Desc}
     {kFail : (hi' mem' : ByteArray) → execIndLink32U8Hi d hi mem hhi = .fallback hi' mem' → α} :
     execIndLink32U8ColdCPS d hi mem hhi kOk kFail =
       indLinOutDispatch (execIndLink32U8Hi d hi mem hhi) kOk kFail := by
-  unfold execIndLink32U8ColdCPS
+  unfold execIndLink32U8ColdCPS execIndLink32U8HiOut
   split
   · exact indLinOutDispatch_okEx kOk kFail _
   · exact indLinOutDispatch_fallback kOk kFail _
 
-@[expose, always_inline] def execIndLink32U8HiCPS {α : Type} (d : @& IndLink32U8Desc)
+@[expose, inline] def execIndLink32U8HiCPS {α : Type} (d : @& IndLink32U8Desc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ execIndLink32U8Hi d hi mem hhi = .ok ex hi' mem') → α)
@@ -1998,6 +1989,7 @@ private theorem execIndLink32U8ColdCPS_eq {α : Type} {d : IndLink32U8Desc}
             have hsP1 : d.sP1.toNat * 8 + 7 < hi.size := (indSlotByteOkU_iff hhi).mp hsP1U
             let szU64 := mem.usize.toUInt64
             have hszEq := ind_usize_toUInt64 hsz
+            let kColdLink (_ : Unit) : α := execIndLink32U8ColdCPS d hi mem hhi kOk kFail
             if htop : d.isTopTested then
               if hsent0 : w0 == d.sent then
                 match hsk : d.sSkip? with
@@ -2037,7 +2029,7 @@ private theorem execIndLink32U8ColdCPS_eq {α : Type} {d : IndLink32U8Desc}
                       rw [hcore]; simp; rfl⟩
               else
                 match hsk : d.sSkip? with
-                | none => execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                | none => kColdLink ()
                 | some sSk =>
                   withIndSlotU hi hhi sSk
                     (fun h => kFail hi mem (by
@@ -2046,11 +2038,11 @@ private theorem execIndLink32U8ColdCPS_eq {α : Type} {d : IndLink32U8Desc}
                         ↓reduceDIte, hsk, h]))
                     fun sk hSk hskv =>
                   match hBv : d.sBv? with
-                  | some _ => execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                  | some _ => kColdLink ()
                   | none => match hPv : d.sPv? with
-                    | some _ => execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                    | some _ => kColdLink ()
                     | none => match hBvv : d.sBvv? with
-                      | some _ => execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                      | some _ => kColdLink ()
                       | none =>
                         if hdisj : d.sVis != d.sNxt && d.sVis != d.sWb && d.sVis != d.sP0 &&
                             d.sVis != d.sP1 && d.sW != d.sPrev && d.sW != d.sVis &&
@@ -2133,18 +2125,18 @@ private theorem execIndLink32U8ColdCPS_eq {α : Type} {d : IndLink32U8Desc}
                                       · next h => rw [hBv] at h; cases h
                                     · next h => rw [hPv] at h; cases h
                                   · next h => rw [hBvv] at h; cases h⟩
-                        else execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                        else kColdLink ()
             else
               have htopF : d.isTopTested = false := Bool.eq_false_iff.mpr htop
               match hsk : d.sSkip? with
-              | some _ => execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+              | some _ => kColdLink ()
               | none =>
                 match hBv : d.sBv? with
-                | none => execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                | none => kColdLink ()
                 | some sBv => match hPv : d.sPv? with
-                  | none => execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                  | none => kColdLink ()
                   | some sPv => match hBvv : d.sBvv? with
-                    | none => execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                    | none => kColdLink ()
                     | some sBvv =>
                       if hOptU : indSlotByteOkU hi.usize sBv.toUSize &&
                           indSlotByteOkU hi.usize sPv.toUSize &&
@@ -2233,7 +2225,7 @@ private theorem execIndLink32U8ColdCPS_eq {α : Type} {d : IndLink32U8Desc}
                                   split
                                   · next h => rw [hBv] at h; cases h
                                   · next _ h1 => rw [hBv] at h1; cases h1; rfl⟩
-                      else execIndLink32U8ColdCPS d hi mem hhi kOk kFail
+                      else kColdLink ()
           else kFail hi mem (by
             have hn : ¬ d.sP1.toNat * 8 + 7 < hi.size :=
               fun h => hsP1U ((indSlotByteOkU_iff hhi).mpr h)
@@ -2262,10 +2254,20 @@ private theorem execIndLink32U8ColdCPS_eq {α : Type} {d : IndLink32U8Desc}
       simp only [hsz, hsW, hsPrev, hsVis, hsLink, hsTbl, hn, ↓reduceDIte])
   else kFail hi mem (by unfold execIndLink32U8Hi; simp only [hsz, ↓reduceDIte])
 
+/-- Borrowed CPS helper for `.link32U8` (exported for zero-RC `stepPackStdIndLinkK`). -/
+@[expose, inline] def execIndirectScanLinkCPS {α : Type} (dl : @& IndLink32U8Desc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat ex ∧
+        execIndirectScanHi (.link32U8 dl) hi mem hhi = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) →
+      execIndirectScanHi (.link32U8 dl) hi mem hhi = .fallback hi' mem' → α) : α :=
+  execIndLink32U8HiCPS dl hi mem hhi kOk kFail
+
 /-- Zero-allocation, pure-`USize` CPS flat-frame executor for `IndirectScanDesc` (`subop = 6`).
 Inlines into 6-arg `stepPackLimbStdK` and delegates loops to non-CPS single-return helpers
 (`0` heap allocations, `O(1)` stack depth). -/
-@[expose, always_inline] def execIndirectScanHiCPS {α : Type} (desc : @& IndirectScanDesc)
+@[expose, inline] def execIndirectScanHiCPS {α : Type} (desc : @& IndirectScanDesc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ execIndirectScanHi desc hi mem hhi = .ok ex hi' mem') → α)
@@ -2285,7 +2287,18 @@ Inlines into 6-arg `stepPackLimbStdK` and delegates loops to non-CPS single-retu
         (fun exU hi' mem' h => kOk exU hi' mem' (by
           rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, hw, h2]⟩))
         (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, hw, h]))
-  | .i32AbsClear d => execIndI32AbsClearHiCPS d hi mem hhi kOk kFail
+  | .i32AbsClear d =>
+    match he : d.ext? with
+    | some e =>
+      execIndExtHiCPS e hi mem hhi
+        (fun exU hi' mem' h => kOk exU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, he, h2]⟩))
+        (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, he, h]))
+    | none =>
+      execIndI32AbsClearHiCPS d hi mem hhi
+        (fun exU hi' mem' h => kOk exU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, he, h2]⟩))
+        (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, he, h]))
   | .u32U32Count d =>
     match hw : d.watchCount? with
     | some wc =>
@@ -2307,7 +2320,7 @@ private theorem dite_eq_const {p : Prop} [Decidable p] {α : Type} {x : α}
   · rw [dite_eq_left h]; exact ht h
   · rw [dite_eq_right h]; exact he h
 
-private theorem execIndLink32U8HiCPS_eq {α : Type} (d : IndLink32U8Desc)
+public theorem execIndLink32U8HiCPS_eq {α : Type} (d : IndLink32U8Desc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ execIndLink32U8Hi d hi mem hhi = .ok ex hi' mem') → α)
@@ -2432,12 +2445,18 @@ public theorem execIndirectScanHiCPS_eq {α : Type} (desc : IndirectScanDesc)
         · exact hFl _
         · next ex _ _ _ _ _ _ _ => cases ex <;> exact hOk _
   | i32AbsClear d =>
-    dsimp only [execIndirectScanHiCPS]; unfold execIndI32AbsClearHiCPS
-    exact dite_eq_const (fun _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      dite_eq_const (fun _ => dite_eq_const (fun _ => hOk _) (fun _ => hFl _)) (fun _ => hFl _))
-      (fun _ => hFl _)
+    rcases d with ⟨sP, sEnd, sVb, hOff, eOff, ext?⟩
+    cases ext? with
+    | some e =>
+      dsimp only [execIndirectScanHiCPS]
+      exact execIndExtHiCPS_eq e hi mem hhi _ _
+    | none =>
+      dsimp only [execIndirectScanHiCPS]; unfold execIndI32AbsClearHiCPS
+      exact dite_eq_const (fun _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        dite_eq_const (fun _ => dite_eq_const (fun _ => hOk _) (fun _ => hFl _)) (fun _ => hFl _))
+        (fun _ => hFl _)
   | u32U32Count d =>
     rcases d with ⟨sIdx, sLim, sB1, sO1, sBnd, sB2, sO2, sAcc, imm, maskAcc, hOff, exS, exH, wc?⟩
     cases wc? with

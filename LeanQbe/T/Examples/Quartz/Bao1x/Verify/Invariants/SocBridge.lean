@@ -314,6 +314,43 @@ theorem qCramAxiSoc_asyncRst_exact_1210_3
 
 /-! ## 3. Full 3-Domain Clock Quiescence (`4,313 aclk↑` + `1,362 always_on↑` + `128 aclk↓`) -/
 
+/-- Direct denotational equation for `qCramAxiSoc.stepFn`. -/
+theorem qCramAxiSoc_stepFn_eq (st : CramAxiSocState.interp)
+    (inp : CramAxiSocIn.interp) :
+    qCramAxiSoc.stepFn st inp =
+      (cramAxiSocStepFn QType.interp QType.interpFn).interp (st, inp) :=
+  rfl
+
+/-- `aclk↓` quiescence: when `tickAclkNeg = 0#1`, both `64`-FF Mailbox SRAM wrappers hold state. -/
+theorem qCramAxiSoc_mboxSram_quiescent (st : CramAxiSocState.interp)
+    (inp : CramAxiSocIn.interp) (hNeg : inp.1.2.2.1 = 0#1) :
+    let st' := (qCramAxiSoc.stepFn st inp).1
+    st'.2.2.2.2.1 = st.2.2.2.2.1 ∧ st'.2.2.2.2.2.1 = st.2.2.2.2.2.1 := by
+  rcases inp with ⟨⟨tkPos, tkAon, tkNeg, ⟨⟩⟩, rest⟩
+  dsimp only at hNeg
+  subst hNeg
+  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp]
+  exact ⟨rfl, rfl⟩
+
+/-- `aclk↑` quiescence (with `rst = 0#1`): when `tickAclkPos = 0#1 ∧ rst = 0#1`, all `1,251`
+`AxiFabric` + `fdreCosim` flops hold state unchanged. -/
+theorem qCramAxiSoc_fabric_quiescent (st : CramAxiSocState.interp)
+    (inp : CramAxiSocIn.interp)
+    (hPos : inp.1.1 = 0#1) (hRst : inp.2.1 = 0#1) :
+    let st' := (qCramAxiSoc.stepFn st inp).1
+    st'.1 = st.1 ∧ st'.2.1 = st.2.1 ∧ st'.2.2.1 = st.2.2.1 ∧ st'.2.2.2.1 = st.2.2.2.1 := by
+  rcases inp with ⟨⟨tkPos, tkAon, tkNeg, ⟨⟩⟩, rst, rest⟩
+  dsimp only at hPos hRst
+  subst hPos; subst hRst
+  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp]
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 theorem cramAxiSoc_csr_step_exists (st : CramAxiSocState.interp)
     (inp : CramAxiSocIn.interp) :
     ∃ csrIn : CsrSubsysIn.qtype.interp,
@@ -415,5 +452,10 @@ theorem qCramAxiSoc_exists_related_quartzInit
 
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge
+
+namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CramAxiSoc
+export LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge
+  (qCramAxiSoc_stepFn_eq qCramAxiSoc_mboxSram_quiescent qCramAxiSoc_fabric_quiescent)
+end LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CramAxiSoc
 
 end

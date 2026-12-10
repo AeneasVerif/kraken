@@ -7,8 +7,7 @@ module
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.CallBank
-public import LeanQbe.T.FastInterp.NatGcdKernel
-public import LeanQbe.T.FastInterp.Pack64NatGcd
+public import LeanQbe.T.FastInterp.Pack64Closure
 public import LeanQbe.T.FastInterp.Pack64Float64RB64
 
 /-!

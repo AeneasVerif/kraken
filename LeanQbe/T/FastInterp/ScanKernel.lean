@@ -121,6 +121,10 @@ structure ScanU32ShlEqDesc where
 @[inline] def ScanU32ShlEqDesc.andNzValSlot (d : ScanU32ShlEqDesc) : Slot :=
   (d.maskSh >>> 32).toUInt16
 
+/-- True iff `d` encodes top-tested `u32NeSent` mode (`sh == 0x40`, `sent = maskSh`). -/
+@[inline] def ScanU32ShlEqDesc.isNeSent (d : ScanU32ShlEqDesc) : Bool :=
+  d.sh == 0x40
+
 /-- Unified generic `ScanKernel` descriptor for `Pack64` side-table attachment. -/
 inductive ScanKernelDesc where
   | u64AndNz (d : ScanU64AndNzDesc)
@@ -1652,6 +1656,12 @@ theorem execScanU32OrEqHi_eq_scan (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
         else
           some (false, r1.1))
       (fun _ => none)
+  else if desc.isNeSent then
+    if i0 < 0xffffffffffffffff then
+      match scanU32ShlEq false false 0 0xffffffff (i0 + 1) lim base desc.maskSh mem with
+      | none => none
+      | some (found, iFinal) => some (found, Frame.set hi desc.sIdx iFinal hsIdx hhi)
+    else none
   else
     match scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh i0 lim base target mem with
     | none => none
@@ -1983,18 +1993,7 @@ def checkScanU8DecBody (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arra
       else none
     | _, _, _, _ => none
 
-/-- Recognize rotated 2-compare ASCII whitespace skip (`kissat_next_lit`,
-`kissat_skip_ws_comments`, `kissat_skip_ws1`):
-```
-st+0: ld1  sC, sP, 255
-st+1: cmpI 2, t1, sC, 14, _
-st+2: cmpI 5, t2, sC, 9, _
-st+3: and  t3, a3, b3          ; {a3, b3} = {t1, t2}
-st+4: cmpI 0, t4, sC, 32, _
-st+5: or   t5, a5, b5          ; {a5, b5} = {t3, t4}
-st+6: jnz  t5, contPc          ; nonWsOff = st + 7
-contOff: incjlt sP, sEnd, backPc ; backPc = e + st, eofOff = contOff + 1
-``` -/
+/-- Recognize rotated 2-compare ASCII whitespace skip (`kissat_next_lit`, `kissat_skip_ws1`). -/
 def checkScanU8WsRotAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option ScanU8WsDesc :=
   let ns := fn.numSlots.toNat
@@ -2004,12 +2003,8 @@ def checkScanU8WsRotAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arra
     let nonWsOff := st + 7
     match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]?,
           slice[st + 4]?, slice[st + 5]?, slice[st + 6]? with
-    | some (.ld1 sC sP 255),
-      some (.cmpI 2 t1 sC1 14 _),
-      some (.cmpI 5 t2 sC2 9 _),
-      some (.and t3 a3 b3),
-      some (.cmpI 0 t4 sC4 32 _),
-      some (.or t5 a5 b5),
+    | some (.ld1 sC sP 255), some (.cmpI 2 t1 sC1 14 _), some (.cmpI 5 t2 sC2 9 _),
+      some (.and t3 a3 b3), some (.cmpI 0 t4 sC4 32 _), some (.or t5 a5 b5),
       some (.jnz t5' contPc) =>
       if sC1 == sC && sC2 == sC && sC4 == sC && t5' == t5 &&
           ((a3 == t1 && b3 == t2) || (a3 == t2 && b3 == t1)) &&
@@ -2052,20 +2047,7 @@ def checkScanU8WsRotAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arra
       else none
     | _, _, _, _, _, _, _ => none
 
-/-- Recognize rotated 2-compare decimal parser (`kissat_next_lit`, `kissat_read_nat`):
-```
-st+0: ld1  sC, sP, 255
-st+1: cmpI 2, t1, sC, 58, _
-st+2: cmpI 5, t2, sC, 48, _
-st+3: and  t3, a3, b3          ; {a3, b3} = {t1, t2}
-st+4: jnz  t3, bodyPc          ; nonDigOff = st + 5
-bt+0: mulI sVal, sVal, 10, ~0
-bt+1: subI tD, sC, 48, ~0
-bt+2: addM sVal, a1, b1, ~0    ; {a1, b1} = {sVal, tD}
-bt+3: cmpI 5, tOvf, sVal, lim, _
-bt+4: jnz  tOvf, ovfPc
-bt+5: incjlt sP, sEnd, backPc  ; backPc = e + st, eofOff = bt + 6
-``` -/
+/-- Recognize rotated 2-compare decimal parser (`kissat_next_lit`, `kissat_read_nat`). -/
 def checkScanU8Dec2CmpAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option ScanU8DecDesc :=
   let ns := fn.numSlots.toNat
@@ -2074,11 +2056,8 @@ def checkScanU8Dec2CmpAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
   else
     let nonDigOff := st + 5
     match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]?, slice[st + 4]? with
-    | some (.ld1 sC sP 255),
-      some (.cmpI 2 t1 sC1 58 _),
-      some (.cmpI 5 t2 sC2 48 _),
-      some (.and t3 a3 b3),
-      some (.jnz t3' bodyPc) =>
+    | some (.ld1 sC sP 255), some (.cmpI 2 t1 sC1 58 _), some (.cmpI 5 t2 sC2 48 _),
+      some (.and t3 a3 b3), some (.jnz t3' bodyPc) =>
       if sC1 == sC && sC2 == sC && t3' == t3 &&
           ((a3 == t1 && b3 == t2) || (a3 == t2 && b3 == t1)) &&
           e ≤ bodyPc.toNat then
@@ -2089,8 +2068,7 @@ def checkScanU8Dec2CmpAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
           | some (.mulI sVal sVal0 10 0xffffffffffffffff),
             some (.subI tD sC3 48 0xffffffffffffffff),
             some (.addM sVal1 a1 b1 0xffffffffffffffff),
-            some (.cmpI 5 tOvf sVal2 lim _),
-            some (.jnz tOvf' ovfPc),
+            some (.cmpI 5 tOvf sVal2 lim _), some (.jnz tOvf' ovfPc),
             some (.incjlt sPc sEnd backPc) =>
             if sVal0 == sVal && sC3 == sC && sVal1 == sVal && sVal2 == sVal &&
                 ((a1 == sVal && b1 == tD) || (a1 == tD && b1 == sVal)) &&
@@ -2279,7 +2257,39 @@ def checkScanU32AndNzAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
       | _, _ => none
     else none
 
-/-- Recognize `scanU32ShlEq` Form 1 (top-tested), Form 2 (rotated), and Form 3 (`u32AndNz`). -/
+/-- Recognize top-tested `u32NeSent` (`kissat_arena_next` clause-walk) loops:
+`incjlt sIdx, sLim, e + st + 2 ; jmp exitPc ; ld4x sVal, sBase, sIdx, 0, 0xffffffff ;
+jneI sVal, sent, e + st`. -/
+def checkScanU32NeSentAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+    (st : Nat) : Option ScanU32ShlEqDesc :=
+  let ns := fn.numSlots.toNat
+  let e := fn.entry.toNat
+  if st + 4 < slice.size then
+    match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]? with
+    | some (.incjlt sIdx sLim bodyPc), some (.jmp exitPc),
+      some (.ld4x sVal sBase sIdx0 0 0xffffffff), some (.jneI sVal1 sent backPc) =>
+      if e ≤ exitPc.toNat && bodyPc.toNat == e + st + 2 && backPc.toNat == e + st &&
+          sIdx0 == sIdx && sVal1 == sVal then
+        let foundOff := st + 4
+        let exitOff := exitPc.toNat - e
+        let foundLive := liveIn.getD foundOff #[]
+        let exitLive := liveIn.getD exitOff #[]
+        if exitOff < slice.size && foundLive.size == ns && exitLive.size == ns &&
+            sIdx.toNat < ns && sLim.toNat < ns && sBase.toNat < ns && sVal.toNat < ns &&
+            sIdx != sLim && sIdx != sBase && sIdx != sVal &&
+            sLim != sBase && sLim != sVal && sBase != sVal &&
+            !(foundLive.getD sVal.toNat false) && !(exitLive.getD sVal.toNat false) then
+          some {
+            sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sIdx,
+            sh := 0x40, maskSh := sent, idx32 := false, isRotated := false,
+            headerOff := st, foundOff := foundOff, exitOff := exitOff, postInc := false }
+        else none
+      else none
+    | _, _, _, _ => none
+  else none
+
+/-- Recognize `scanU32ShlEq` Form 1 (top-tested), Form 2 (rotated), Form 3 (`u32AndNz`),
+and Form 4 (`u32NeSent`). -/
 def checkScanU32ShlEqAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option ScanU32ShlEqDesc :=
   let ns := fn.numSlots.toNat
@@ -2421,7 +2431,10 @@ def checkScanU32ShlEqAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
         else none
       match form2 with
       | some d => some d
-      | none => checkScanU32AndNzAt fn slice liveIn st
+      | none =>
+        match checkScanU32AndNzAt fn slice liveIn st with
+        | some d => some d
+        | none => checkScanU32NeSentAt fn slice liveIn st
 
 /-- Unified decidable recognizer for all generic `ScanKernel` families at offset `st`. -/
 def checkScanKernelAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))

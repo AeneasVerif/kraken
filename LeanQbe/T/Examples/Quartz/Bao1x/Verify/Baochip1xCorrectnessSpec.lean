@@ -98,18 +98,18 @@ def SiliconFunctionalPins (wInp : Baochip1xSiliconWrapIn.interp) : Prop :=
   (∀ w : Fin 4,
     let rc0  := qget(wInp.func.mboxSramExt.rbif0Ramclk)
     let rcb0 := qget(wInp.func.mboxSramExt.rbif0Ramclkb)
-    (qvec4Get qget(wInp.func.cacheSramExt.icBankRbif) w).1   = rc0  ∧
-    (qvec4Get qget(wInp.func.cacheSramExt.icBankRbif) w).2.1 = rcb0 ∧
-    (qvec4Get qget(wInp.func.cacheSramExt.icTagRbif)  w).1   = rc0  ∧
-    (qvec4Get qget(wInp.func.cacheSramExt.icTagRbif)  w).2.1 = rcb0 ∧
-    (qvec4Get qget(wInp.func.cacheSramExt.dcTagRbif)  w).1   = rc0  ∧
-    (qvec4Get qget(wInp.func.cacheSramExt.dcTagRbif)  w).2.1 = rcb0 ∧
-    (qvec4Get qget(wInp.func.cacheSramExt.dcDataRbif) w).1   = rc0  ∧
-    (qvec4Get qget(wInp.func.cacheSramExt.dcDataRbif) w).2.1 = rcb0)
+    qget((qvec4Get qget(wInp.func.cacheSramExt.icBankRbif) w) .ramclk)  = rc0  ∧
+    qget((qvec4Get qget(wInp.func.cacheSramExt.icBankRbif) w) .ramclkb) = rcb0 ∧
+    qget((qvec4Get qget(wInp.func.cacheSramExt.icTagRbif)  w) .ramclk)  = rc0  ∧
+    qget((qvec4Get qget(wInp.func.cacheSramExt.icTagRbif)  w) .ramclkb) = rcb0 ∧
+    qget((qvec4Get qget(wInp.func.cacheSramExt.dcTagRbif)  w) .ramclk)  = rc0  ∧
+    qget((qvec4Get qget(wInp.func.cacheSramExt.dcTagRbif)  w) .ramclkb) = rcb0 ∧
+    qget((qvec4Get qget(wInp.func.cacheSramExt.dcDataRbif) w) .ramclk)  = rc0  ∧
+    qget((qvec4Get qget(wInp.func.cacheSramExt.dcDataRbif) w) .ramclkb) = rcb0)
 
 /-- Functional-mode pin constraints for synchronous `qBaochip1x` (all 5 clocks active). -/
 def FunctionalPins (inp : Baochip1xIn.interp) : Prop :=
-  SiliconFunctionalPins (ClockTicks5.allActive, 0#1, inp, ())
+  SiliconFunctionalPins (functionalWrapIn inp)
 
 /-- `feedChipRams18` only updates cut-SRAM `qa` read-return pins and preserves
 `SiliconFunctionalPins` identically. -/
@@ -117,13 +117,13 @@ theorem siliconFunctionalPins_feedChipRams18 (rams : ChipRams18)
     (wInp : Baochip1xSiliconWrapIn.interp) :
     SiliconFunctionalPins (feedChipRams18 rams wInp) ↔ SiliconFunctionalPins wInp := by
   dsimp only [SiliconFunctionalPins, feedChipRams18, feedChipRams18In, feedRamsToCacheSramExt,
-    feedMboxRamsToExt, QPath.get, QType.structGetAt]
+    feedMboxRamsToExt, QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
   exact Iff.rfl
 
 /-- `feedChipRams18In` preserves `FunctionalPins` identically. -/
 theorem functionalPins_feedChipRams18In (rams : ChipRams18) (inp : Baochip1xIn.interp) :
     FunctionalPins (feedChipRams18In rams inp) ↔ FunctionalPins inp :=
-  siliconFunctionalPins_feedChipRams18 rams (ClockTicks5.allActive, 0#1, inp, ())
+  siliconFunctionalPins_feedChipRams18 rams (functionalWrapIn inp)
 
 /-! ## 2. Exact `2,319`-Bit Connected Primary Output Schema (`SiliconOut`, `projSiliconOut`) -/
 
@@ -250,15 +250,15 @@ def projSiliconOut (out : Baochip1xOut.interp) : BitVec 2319 :=
 /-- Project an unmasked `Ram1w1rsCmd` (`maskW = 0`) from a connected `SiliconRamOut`. -/
 def projSiliconRamCmdUnmasked {g : SramGeom} (rOut : (SiliconRamOut g).interp) :
     (Ram1w1rsCmd g.addrW g.dataW 0).interp :=
-  let ma := rOut.2.1
-  let mb := rOut.2.2.1
+  let ma := qget(rOut.macroA)
+  let mb := qget(rOut.macroB)
   ((~~~(ramMacBCenb mb), 0#0, ramMacBAb mb, ramMacBDb mb, ()),
    (~~~(ramMacACena ma), ramMacAAa ma, ()), ())
 
 /-- Project a 4-byte-masked `DataRamCmd` from a connected `SiliconRamOut geom1024x32m4`. -/
 def projSiliconRamCmdMasked4 (rOut : (SiliconRamOut geom1024x32m4).interp) : DataRamCmd.interp :=
-  let ma := rOut.2.1
-  let mb := rOut.2.2.1
+  let ma := qget(rOut.macroA)
+  let mb := qget(rOut.macroB)
   ((~~~(ramMacBCenb mb), recoverByteMask4 (ramMacBWenb mb), ramMacBAb mb, ramMacBDb mb, ()),
    (~~~(ramMacACena ma), ramMacAAa ma, ()), ())
 
@@ -452,15 +452,20 @@ theorem SiliconWithRams18Run.exists_run
 
 /-! ## 4. Whole-Chip Physical Isolation Predicates Directly on `siliconStep` -/
 
+/-- All `5` clock-tick bits quiescent (`0#1` on `aclkPos`, `aonPos`, `aclkNeg`, `tckPos`,
+`tckNeg`). -/
+abbrev allIdleTicks5 : ClockTicks5.qtype.interp :=
+  (0#1, 0#1, 0#1, 0#1, 0#1, ())
+
 /-- Two `Baochip1xState` values agree on all `10,300` functional flip-flops (differing at most on
-the `1,248` `aclk↓` ATPG observability flops: `1,120` cache SRAM + `128` mailbox SRAM). -/
+the `1,248` `aclk↓` ATPG observability flops: `1,120` `cacheSrams` + `128` `soc.{mboxSram0,1}`). -/
 def FuncFlopsEq (q1 q2 : Baochip1xState.interp) : Prop :=
-  q1.1 = q2.1 ∧
-  q1.2.2.1.1 = q2.2.2.1.1 ∧
-  q1.2.2.1.2.1 = q2.2.2.1.2.1 ∧
-  q1.2.2.1.2.2.1 = q2.2.2.1.2.2.1 ∧
-  q1.2.2.1.2.2.2.1 = q2.2.2.1.2.2.2.1 ∧
-  q1.2.2.1.2.2.2.2.2.2.1 = q2.2.2.1.2.2.2.2.2.2.1
+  qget(q1.vexCore) = qget(q2.vexCore) ∧
+  qget(q1.soc.crossbar) = qget(q2.soc.crossbar) ∧
+  qget(q1.soc.adapter0) = qget(q2.soc.adapter0) ∧
+  qget(q1.soc.adapter1) = qget(q2.soc.adapter1) ∧
+  qget(q1.soc.fdreCosim) = qget(q2.soc.fdreCosim) ∧
+  qget(q1.soc.csrSubsys) = qget(q2.soc.csrSubsys)
 
 /-- Whole-chip `1,248`-FF ATPG erasure directly on `siliconStep`: changing any of the `1,248`
 `aclk↓` ATPG wrapper flops has ZERO effect on all `2,319` connected outputs and all `10,300`
@@ -497,20 +502,21 @@ def WholeChipSiliconDebugDecoupling
     SiliconFunctionalPins wInp →
     StatesRelated rmap invBit q a →
     qget(wInp.ticks.aclkPos) = 1#1 →
-    DebugAclkIdle q.1.2.1 →
-    q.1.2.2.1.2.1.1 = q.1.2.1.2.2.1.1.1 →
+    DebugAclkIdle qget(q.vexCore.debugAclk) →
+    qget(q.vexCore.jtagTckPos.flowCcSrc.target) =
+      qget(q.vexCore.debugAclk.jtagAclk.flowCcDst.buf0) →
     (let vexIn := vexInOfBaochip1x q wInp
-     let dbgMoore := combEval Arch.VexRiscv.Debug.debugAclkMooreOut q.1.2.1
+     let dbgMoore := combEval Arch.VexRiscv.Debug.debugAclkMooreOut qget(q.vexCore.debugAclk)
      let (_ticks, rst, _debugReset, resetVec, extIrq, _jtag, ibusRsp, dbusAxi, sramRd, ()) := vexIn
-     (combEval stepCpuAclk
-       (q.1.1, (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore,
-         q.1.2.2.2.1.1, ()))).2.2.1.2.1.1 = 0#1) →
+     qget((combEval stepCpuAclk
+       (qget(q.vexCore.cpuAclk), (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore,
+         qget(q.vexCore.jtagTckNeg.tdoReg), ()))) .dbgTap.pipe.execEbreak) = 0#1) →
     ∃ q' : Baochip1xState.interp,
       StatesRelated rmap invBit q' (siliconStep a wInp).1 ∧
-      DebugAclkIdle q'.1.2.1
+      DebugAclkIdle qget(q'.vexCore.debugAclk)
 
 /-- Whole-chip `1,210`-clear + `3`-set + `38`-sync-preserved async-reset partition directly on
-`siliconStep` when all `5` clocks are idle and `rst = 1#1`. -/
+`siliconStep` when all `5` clocks are idle (`allIdleTicks5`) and `rst = 1#1`. -/
 def WholeChipSiliconAsyncReset
     (siliconStep : BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
                    BitVec Baochip1xState.size × BitVec 2319)
@@ -520,20 +526,19 @@ def WholeChipSiliconAsyncReset
     (wInp : Baochip1xSiliconWrapIn.interp),
     SiliconFunctionalPins wInp →
     StatesRelated rmap invBit q a →
-    qget(wInp.ticks) = (0#1, 0#1, 0#1, 0#1, 0#1, ()) →
+    qget(wInp.ticks) = allIdleTicks5 →
     qget(wInp.func.rst) = 1#1 →
     ∃ q' : Baochip1xState.interp,
       StatesRelated rmap invBit q' (siliconStep a wInp).1 ∧
-      let soc := q.2.2.1
-      let soc' := q'.2.2.1
-      soc'.1 =
-        (crossbarAsyncRst (var := QType.interp) (fn := QType.interpFn) (.const soc.1)).interp ∧
-      soc'.2.1 = AxiAxilAdapterState.qtype.default ∧
-      soc'.2.2.1 = AxiAxilAdapterState.qtype.default ∧
-      soc'.2.2.2.1 = (0#1, ()) ∧
-      soc'.2.2.2.2.1 = soc.2.2.2.2.1 ∧
-      soc'.2.2.2.2.2.1 = soc.2.2.2.2.2.1 ∧
-      soc'.2.2.2.2.2.2.1 = soc.2.2.2.2.2.2.1
+      qget(q'.soc.crossbar) =
+        (crossbarAsyncRst (var := QType.interp) (fn := QType.interpFn)
+          (.const qget(q.soc.crossbar))).interp ∧
+      qget(q'.soc.adapter0) = AxiAxilAdapterState.qtype.default ∧
+      qget(q'.soc.adapter1) = AxiAxilAdapterState.qtype.default ∧
+      qget(q'.soc.fdreCosim) = (0#1, ()) ∧
+      qget(q'.soc.mboxSram0) = qget(q.soc.mboxSram0) ∧
+      qget(q'.soc.mboxSram1) = qget(q.soc.mboxSram1) ∧
+      qget(q'.soc.csrSubsys) = qget(q.soc.csrSubsys)
 
 /-! ## 5. Cryptographic & Cell-Library Artifact Root & Master Correctness Certificate -/
 
@@ -669,7 +674,9 @@ structure Baochip1xSiliconCorrectness
           Baochip1xAuxInv (qK, (ramTrace k).cache) ∧
           ∃ evs : List Rv32Event,
             evs.length = k ∧
-            Rv32Trace caveats evs (absIsa q0.1.1 mem) (absIsa qK.1.1 mem)
+            Rv32Trace caveats evs
+              (absIsa qget(q0.vexCore.cpuAclk) mem)
+              (absIsa qget(qK.vexCore.cpuAclk) mem)
 
 /-! ## 6. Whole-Chip Physical Isolation Proofs & Master Constructor (`<= std3`) -/
 
@@ -732,33 +739,42 @@ private theorem qStepVexCacheSrams_obs_irrelevant
     (tkNeg : BitVec 1) (sram1 sram2 : VexCacheSramsState.interp)
     (cmds : CacheSramCmdOut.interp) (sExt : VexCacheSramExtIn.qtype.interp)
     (hBist : qget(sExt.cmBist) = 0#1) (hAtpg : qget(sExt.cmAtpg) = 0#1) :
-    (combEval qStepVexCacheSrams (tkNeg, sram1, cmds, sExt, ())).2.1 =
-    (combEval qStepVexCacheSrams (tkNeg, sram2, cmds, sExt, ())).2.1 := by
+    qget((combEval qStepVexCacheSrams (tkNeg, sram1, cmds, sExt, ())) .out) =
+    qget((combEval qStepVexCacheSrams (tkNeg, sram2, cmds, sExt, ())) .out) := by
   rcases sExt with ⟨aclk, sramTrm, cBist, cAtpg, icBR, icTR, dcTR, dcDR, icBQ, icTQ, dcTQ, dcDQ, ⟨⟩⟩
   dsimp only [QPath.get, QType.structGetAt] at hBist hAtpg
   subst hBist; subst hAtpg
   let sExt0 : VexCacheSramExtIn.qtype.interp :=
     (aclk, sramTrm, 0#1, 0#1, icBR, icTR, dcTR, dcDR, icBQ, icTQ, dcTQ, dcDQ, ())
+  let cmdIcB := qget(cmds.icacheBanks)
+  let cmdIcT := qget(cmds.icacheTags)
+  let cmdDcT := qget(cmds.dcache.tagWays)
+  let cmdDcD := qget(cmds.dcache.dataWays)
+  let sIcB (s : VexCacheSramsState.interp) := qget(s.icacheBanks)
+  let sIcT (s : VexCacheSramsState.interp) := qget(s.icacheTags)
+  let sDcT (s : VexCacheSramsState.interp) := qget(s.dcacheTags)
+  let sDcD (s : VexCacheSramsState.interp) := qget(s.dcacheData)
   have hEval : ∀ sSt : VexCacheSramsState.interp,
-      (combEval qStepVexCacheSrams (tkNeg, sSt, cmds, sExt0, ())).2.1 =
+      qget((combEval qStepVexCacheSrams (tkNeg, sSt, cmds, sExt0, ())) .out) =
       ((stepRamWay4 geom512x64
           ((qRam1w1rs geom512x64 geom512x64.name).step QType.interp QType.interpFn).interp
           mkRbs512x64 (.var tkNeg) (.var aclk) (.var 0#1) (.var 0#1) (.var sramTrm)
-          (.var sSt.1) (.var cmds.1) (.var icBR) (.var icBQ)).interp.2,
+          (.var (sIcB sSt)) (.var cmdIcB) (.var icBR) (.var icBQ)).interp.2,
        (stepRamWay4 geom128x22
           ((qRam1w1rs geom128x22 geom128x22.name).step QType.interp QType.interpFn).interp
           mkRbs128x22 (.var tkNeg) (.var aclk) (.var 0#1) (.var 0#1) (.var sramTrm)
-          (.var sSt.2.1) (.var cmds.2.1) (.var icTR) (.var icTQ)).interp.2,
+          (.var (sIcT sSt)) (.var cmdIcT) (.var icTR) (.var icTQ)).interp.2,
        (stepRamWay4 geom128x22
           ((qRam1w1rs geom128x22 geom128x22.name).step QType.interp QType.interpFn).interp
           mkRbs128x22 (.var tkNeg) (.var aclk) (.var 0#1) (.var 0#1) (.var sramTrm)
-          (.var sSt.2.2.1) (.var cmds.2.2.1.2.1) (.var dcTR) (.var dcTQ)).interp.2,
+          (.var (sDcT sSt)) (.var cmdDcT) (.var dcTR) (.var dcTQ)).interp.2,
        (stepRamWay4 geom1024x32m4
           ((qRam1w1rs geom1024x32m4 geom1024x32m4.name).step QType.interp QType.interpFn).interp
           mkRbs1kx32 (.var tkNeg) (.var aclk) (.var 0#1) (.var 0#1) (.var sramTrm)
-          (.var sSt.2.2.2.1) (.var cmds.2.2.1.1) (.var dcDR) (.var dcDQ)).interp.2, ()) := by
+          (.var (sDcD sSt)) (.var cmdDcD) (.var dcDR) (.var dcDQ)).interp.2, ()) := by
     intro sSt
-    dsimp only [combEval, qStepVexCacheSrams, sExt0, qRam512x64, qRam128x22, qRam1024x32Mask4]
+    dsimp only [combEval, qStepVexCacheSrams, sExt0, qRam512x64, qRam128x22, qRam1024x32Mask4,
+      cmdIcB, cmdIcT, cmdDcT, cmdDcD, sIcB, sIcT, sDcT, sDcD]
     rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp]
     generalize ((qRam1w1rs geom512x64 geom512x64.name).step QType.interp QType.interpFn).interp = f5
     generalize ((qRam1w1rs geom128x22 geom128x22.name).step QType.interp QType.interpFn).interp = f1
@@ -767,17 +783,17 @@ private theorem qStepVexCacheSrams_obs_irrelevant
     dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
       QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
     rfl
-  change (combEval qStepVexCacheSrams (tkNeg, sram1, cmds, sExt0, ())).2.1 =
-    (combEval qStepVexCacheSrams (tkNeg, sram2, cmds, sExt0, ())).2.1
+  change qget((combEval qStepVexCacheSrams (tkNeg, sram1, cmds, sExt0, ())) .out) =
+    qget((combEval qStepVexCacheSrams (tkNeg, sram2, cmds, sExt0, ())) .out)
   rw [hEval sram1, hEval sram2]
   have h1 := stepRamWay4_obs_irrelevant geom512x64 geom512x64.name mkRbs512x64
-    tkNeg aclk sramTrm sram1.1 sram2.1 cmds.1 icBR icBQ
+    tkNeg aclk sramTrm (sIcB sram1) (sIcB sram2) cmdIcB icBR icBQ
   have h2 := stepRamWay4_obs_irrelevant geom128x22 geom128x22.name mkRbs128x22
-    tkNeg aclk sramTrm sram1.2.1 sram2.2.1 cmds.2.1 icTR icTQ
+    tkNeg aclk sramTrm (sIcT sram1) (sIcT sram2) cmdIcT icTR icTQ
   have h3 := stepRamWay4_obs_irrelevant geom128x22 geom128x22.name mkRbs128x22
-    tkNeg aclk sramTrm sram1.2.2.1 sram2.2.2.1 cmds.2.2.1.2.1 dcTR dcTQ
+    tkNeg aclk sramTrm (sDcT sram1) (sDcT sram2) cmdDcT dcTR dcTQ
   have h4 := stepRamWay4_obs_irrelevant geom1024x32m4 geom1024x32m4.name mkRbs1kx32
-    tkNeg aclk sramTrm sram1.2.2.2.1 sram2.2.2.2.1 cmds.2.2.1.1 dcDR dcDQ
+    tkNeg aclk sramTrm (sDcD sram1) (sDcD sram2) cmdDcD dcDR dcDQ
   rw [h1, h2, h3, h4]
 
 /-- Reconstruct `Baochip1xOut` from `(vexOut, socOut, sramOut)` matching Phase 4 of
@@ -799,13 +815,15 @@ private theorem qBaochip1xSiliconWrap_step_decompose
     (q : Baochip1xState.interp) (wInp : Baochip1xSiliconWrapIn.interp)
     (hSe : qget(wInp.testSe) = 0#1) (hAtpg : qget(wInp.func.cacheSramExt.cmAtpg) = 0#1) :
     let r := qBaochip1xSiliconWrap.stepFn q wInp
-    let socRes := qCramAxiSoc.stepFn q.2.2.1 (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-    let vexRes := Core.qVexRiscvCore.stepFn q.1 (vexInOfBaochip1x q wInp)
-    let sramRes := combEval qStepVexCacheSrams
-      (qget(wInp.ticks.aclkNeg), q.2.1, vexOutSramCmd vexRes.2, qget(wInp.func.cacheSramExt), ())
-    r.1.1 = vexRes.1 ∧
-    r.1.2.2.1 = socRes.1 ∧
-    r.2 = baochip1xOutOfParts vexRes.2 socRes.2 sramRes.2.1 := by
+    let socRes :=
+      qCramAxiSoc.stepFn qget(q.soc) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
+    let vexRes := Core.qVexRiscvCore.stepFn qget(q.vexCore) (vexInOfBaochip1x q wInp)
+    qget(r.1 .vexCore) = vexRes.1 ∧
+    qget(r.1 .soc) = socRes.1 ∧
+    r.2 = baochip1xOutOfParts vexRes.2 socRes.2
+      qget((combEval qStepVexCacheSrams
+        (qget(wInp.ticks.aclkNeg), qget(q.cacheSrams), vexOutSramCmd vexRes.2,
+          qget(wInp.func.cacheSramExt), ())) .out) := by
   rcases q with ⟨vexSt, sramSt, socSt, ⟨⟩⟩
   rcases wInp with ⟨tks, testSe, ⟨rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp,
     m2WrIn, m2RdIn, irqBanks, extMbox, defaultUser, defaultMm, trimmingReset,
@@ -848,58 +866,53 @@ theorem qBaochip1xSiliconWrap_atpg_obs_irrelevant
   rcases q1 with ⟨vex1, sram1, ⟨cb1, ad01, ad11, fd1, mb01, mb11, csr1, ⟨⟩⟩, ⟨⟩⟩
   rcases q2 with ⟨vex2, sram2, ⟨cb2, ad02, ad12, fd2, mb02, mb12, csr2, ⟨⟩⟩, ⟨⟩⟩
   rcases hFunc with ⟨hVex, hCb, hAd0, hAd1, hFd, hCsr⟩
-  dsimp only at hVex hCb hAd0 hAd1 hFd hCsr
+  dsimp only [QPath.get, QType.structGetAt] at hVex hCb hAd0 hAd1 hFd hCsr
   subst hVex; subst hCb; subst hAd0; subst hAd1; subst hFd; subst hCsr
   let st1 : Baochip1xState.interp := (vex1, sram1, (cb1, ad01, ad11, fd1, mb01, mb11, csr1, ()), ())
   let st2 : Baochip1xState.interp := (vex1, sram2, (cb1, ad01, ad11, fd1, mb02, mb12, csr1, ()), ())
-  have hSe := hPins.1
-  have hCB := hPins.2.2.2.1
-  have hCA := hPins.2.2.2.2.1
-  have hMB := hPins.2.2.2.2.2.1
-  have hMA := hPins.2.2.2.2.2.2.1
-  have hD1 := qBaochip1xSiliconWrap_step_decompose st1 wInp hSe hCA
-  have hD2 := qBaochip1xSiliconWrap_step_decompose st2 wInp hSe hCA
+  rcases hPins with ⟨hSe, _, _, hCB, hCA, hMB, hMA, _⟩
+  obtain ⟨hD1Vex, hD1Soc, hD1Out⟩ := qBaochip1xSiliconWrap_step_decompose st1 wInp hSe hCA
+  obtain ⟨hD2Vex, hD2Soc, hD2Out⟩ := qBaochip1xSiliconWrap_step_decompose st2 wInp hSe hCA
   let sIn := socInOfBaochip1x st1 qget(wInp.ticks) qget(wInp.func)
   have hSInEq : socInOfBaochip1x st2 qget(wInp.ticks) qget(wInp.func) = sIn := rfl
-  have hSocMbBist : qget(sIn.mboxSram.cmBist) = 0#1 := hMB
-  have hSocMbAtpg : qget(sIn.mboxSram.cmAtpg) = 0#1 := hMA
   have hSoc := qCramAxiSoc_mboxSram_obs_irrelevant_tuple cb1 ad01 ad11 fd1 mb01 mb02 mb11 mb12 csr1
-    sIn hSocMbBist hSocMbAtpg
-  have hSocOut : (qCramAxiSoc.stepFn st1.2.2.1 sIn).2 = (qCramAxiSoc.stepFn st2.2.2.1 sIn).2 :=
+    sIn hMB hMA
+  have hSocOut :
+      (qCramAxiSoc.stepFn qget(st1.soc) sIn).2 = (qCramAxiSoc.stepFn qget(st2.soc) sIn).2 :=
     congrArg Prod.fst hSoc
   have hVexInEq : vexInOfBaochip1x st1 wInp = vexInOfBaochip1x st2 wInp := by
     dsimp only [vexInOfBaochip1x]
     apply congrArg (mkVexInFromSocOut _ _ _)
-    change (qCramAxiSoc.stepFn st1.2.2.1 sIn).2 =
-      (qCramAxiSoc.stepFn st2.2.2.1 (socInOfBaochip1x st2 qget(wInp.ticks) qget(wInp.func))).2
+    change (qCramAxiSoc.stepFn qget(st1.soc) sIn).2 =
+      (qCramAxiSoc.stepFn qget(st2.soc) (socInOfBaochip1x st2 qget(wInp.ticks) qget(wInp.func))).2
     rw [hSInEq]; exact hSocOut
   have hCacheOut : ∀ cmds : CacheSramCmdOut.interp,
-      (combEval qStepVexCacheSrams
-        (qget(wInp.ticks.aclkNeg), sram1, cmds, qget(wInp.func.cacheSramExt), ())).2.1 =
-      (combEval qStepVexCacheSrams
-        (qget(wInp.ticks.aclkNeg), sram2, cmds, qget(wInp.func.cacheSramExt), ())).2.1 :=
+      qget((combEval qStepVexCacheSrams
+        (qget(wInp.ticks.aclkNeg), qget(st1.cacheSrams), cmds, qget(wInp.func.cacheSramExt), ()))
+        .out) =
+      qget((combEval qStepVexCacheSrams
+        (qget(wInp.ticks.aclkNeg), qget(st2.cacheSrams), cmds, qget(wInp.func.cacheSramExt), ()))
+        .out) :=
     fun cmds => qStepVexCacheSrams_obs_irrelevant
       qget(wInp.ticks.aclkNeg) sram1 sram2 cmds qget(wInp.func.cacheSramExt) hCB hCA
+  have hSocNext : ∀ {α : Type} (proj : CramAxiSocState.interp → α),
+      proj (qCramAxiSoc.stepFn qget(st1.soc) sIn).1 =
+        proj (qCramAxiSoc.stepFn qget(st2.soc) sIn).1 →
+      proj qget((qBaochip1xSiliconWrap.stepFn st1 wInp).1 .soc) =
+        proj qget((qBaochip1xSiliconWrap.stepFn st2 wInp).1 .soc) := by
+    intro α proj hp; rw [hD1Soc, hD2Soc, hSInEq]; exact hp
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change (qBaochip1xSiliconWrap.stepFn st1 wInp).2 = (qBaochip1xSiliconWrap.stepFn st2 wInp).2
-    rw [hD1.2.2, hD2.2.2, hSInEq, hSocOut, hVexInEq, hCacheOut]
-  · change (qBaochip1xSiliconWrap.stepFn st1 wInp).1.1 = (qBaochip1xSiliconWrap.stepFn st2 wInp).1.1
-    rw [hD1.1, hD2.1, hVexInEq]
-  · change (qBaochip1xSiliconWrap.stepFn st1 wInp).1.2.2.1.1 =
-      (qBaochip1xSiliconWrap.stepFn st2 wInp).1.2.2.1.1
-    rw [hD1.2.1, hD2.2.1, hSInEq]; exact congrArg (fun x => x.2.1) hSoc
-  · change (qBaochip1xSiliconWrap.stepFn st1 wInp).1.2.2.1.2.1 =
-      (qBaochip1xSiliconWrap.stepFn st2 wInp).1.2.2.1.2.1
-    rw [hD1.2.1, hD2.2.1, hSInEq]; exact congrArg (fun x => x.2.2.1) hSoc
-  · change (qBaochip1xSiliconWrap.stepFn st1 wInp).1.2.2.1.2.2.1 =
-      (qBaochip1xSiliconWrap.stepFn st2 wInp).1.2.2.1.2.2.1
-    rw [hD1.2.1, hD2.2.1, hSInEq]; exact congrArg (fun x => x.2.2.2.1) hSoc
-  · change (qBaochip1xSiliconWrap.stepFn st1 wInp).1.2.2.1.2.2.2.1 =
-      (qBaochip1xSiliconWrap.stepFn st2 wInp).1.2.2.1.2.2.2.1
-    rw [hD1.2.1, hD2.2.1, hSInEq]; exact congrArg (fun x => x.2.2.2.2.1) hSoc
-  · change (qBaochip1xSiliconWrap.stepFn st1 wInp).1.2.2.1.2.2.2.2.2.2.1 =
-      (qBaochip1xSiliconWrap.stepFn st2 wInp).1.2.2.1.2.2.2.2.2.2.1
-    rw [hD1.2.1, hD2.2.1, hSInEq]; exact congrArg (fun x => x.2.2.2.2.2) hSoc
+    have hVexEq : qget(st1.vexCore) = qget(st2.vexCore) := rfl
+    rw [hD1Out, hD2Out, hSInEq, hSocOut, hVexInEq, hVexEq, hCacheOut]
+  · change qget((qBaochip1xSiliconWrap.stepFn st1 wInp).1 .vexCore) =
+      qget((qBaochip1xSiliconWrap.stepFn st2 wInp).1 .vexCore)
+    rw [hD1Vex, hD2Vex, hVexInEq]; rfl
+  · exact hSocNext (fun s => qget(s.crossbar)) (congrArg (fun x => x.2.1) hSoc)
+  · exact hSocNext (fun s => qget(s.adapter0)) (congrArg (fun x => x.2.2.1) hSoc)
+  · exact hSocNext (fun s => qget(s.adapter1)) (congrArg (fun x => x.2.2.2.1) hSoc)
+  · exact hSocNext (fun s => qget(s.fdreCosim)) (congrArg (fun x => x.2.2.2.2.1) hSoc)
+  · exact hSocNext (fun s => qget(s.csrSubsys)) (congrArg (fun x => x.2.2.2.2.2) hSoc)
 
 /-- **Master Certificate Constructor (`baochip1xSiliconCorrectness_of_siliconStepEquiv`):**
 Builds the complete `Baochip1xSiliconCorrectness` certificate (`<= std3`) directly from
@@ -967,35 +980,43 @@ theorem baochip1xSiliconCorrectness_of_siliconStepEquiv
   · -- 1C.2: Whole-chip 412-FF Debug decoupling on `siliconStep`
     intro q a wInp hPins hRel hAclk hIdle hFcc hNoEb
     have hE := hStep q a wInp hPins hRel
-    have hParts := qBaochip1xSiliconWrap_step_decompose q wInp hPins.1 hPins.2.2.2.2.1
+    rcases hPins with ⟨hSe, _, _, _, hCA, _⟩
+    obtain ⟨hVexNext, _, _⟩ := qBaochip1xSiliconWrap_step_decompose q wInp hSe hCA
     refine ⟨(qBaochip1xSiliconWrap.stepFn q wInp).1, hE.1, ?_⟩
-    rw [hParts.1]
-    exact (qVexRiscvCore_debugIdle_decouples_cpu q.1 (vexInOfBaochip1x q wInp)
+    have hDec := (qVexRiscvCore_debugIdle_decouples_cpu qget(q.vexCore) (vexInOfBaochip1x q wInp)
       hIdle hAclk hFcc hNoEb).1
+    dsimp only [QPath.get, QType.structGetAt] at hVexNext hDec ⊢
+    rw [hVexNext]; exact hDec
   · -- 1C.3: Whole-chip 1,210-clear + 3-set + 38-sync async reset on `siliconStep`
     intro q a wInp hPins hRel hIdleTks hRst
     rcases wInp with ⟨tks, testSe, func, ⟨⟩⟩
     dsimp only [QPath.get, QType.structGetAt] at hIdleTks
     subst hIdleTks
-    have hE := hStep q a ((0#1, 0#1, 0#1, 0#1, 0#1, ()), testSe, func, ()) hPins hRel
-    have hParts := qBaochip1xSiliconWrap_step_decompose q
-      ((0#1, 0#1, 0#1, 0#1, 0#1, ()), testSe, func, ()) hPins.1 hPins.2.2.2.2.1
-    refine ⟨(qBaochip1xSiliconWrap.stepFn q
-      ((0#1, 0#1, 0#1, 0#1, 0#1, ()), testSe, func, ())).1, hE.1, ?_⟩
-    rw [hParts.2.1]
-    let sIn := socInOfBaochip1x q (0#1, 0#1, 0#1, 0#1, 0#1, ()) func
-    have hPos : qget(sIn.ticks.tickAclkPos) = 0#1 := by
-      dsimp only [sIn, socInOfBaochip1x, mkSocInFromMoore, QPath.get, QType.structGetAt]
-    have hAon : qget(sIn.ticks.tickAonPos) = 0#1 := by
-      dsimp only [sIn, socInOfBaochip1x, mkSocInFromMoore, QPath.get, QType.structGetAt]
-    have hNeg : qget(sIn.ticks.tickAclkNeg) = 0#1 := by
-      dsimp only [sIn, socInOfBaochip1x, mkSocInFromMoore, QPath.get, QType.structGetAt]
-    have hRst' : qget(sIn.rst) = 1#1 := by
-      dsimp only [sIn, socInOfBaochip1x, mkSocInFromMoore, QPath.get, QType.structGetAt]
-      exact hRst
-    have hA := qCramAxiSoc_asyncRst_exact_1210_3 q.2.2.1 sIn hPos hAon hNeg hRst'
-    dsimp only [QPath.get, QType.structGetAt] at hA
-    exact hA
+    let idleWInp : Baochip1xSiliconWrapIn.interp := (allIdleTicks5, testSe, func, ())
+    have hE := hStep q a idleWInp hPins hRel
+    rcases hPins with ⟨hSe, _, _, _, hCA, _⟩
+    obtain ⟨_, hSocNext, _⟩ := qBaochip1xSiliconWrap_step_decompose q idleWInp hSe hCA
+    refine ⟨(qBaochip1xSiliconWrap.stepFn q idleWInp).1, hE.1, ?_⟩
+    let sIn := socInOfBaochip1x q allIdleTicks5 func
+    have hPos : qget(sIn.ticks.tickAclkPos) = 0#1 := rfl
+    have hAon : qget(sIn.ticks.tickAonPos) = 0#1 := rfl
+    have hNeg : qget(sIn.ticks.tickAclkNeg) = 0#1 := rfl
+    have hRst' : qget(sIn.rst) = 1#1 := hRst
+    have hSocEq : qget((qBaochip1xSiliconWrap.stepFn q idleWInp).1 .soc) =
+        (qCramAxiSoc.stepFn qget(q.soc) sIn).1 := hSocNext
+    have hA := qCramAxiSoc_asyncRst_exact_1210_3 qget(q.soc) sIn hPos hAon hNeg hRst'
+    have hTransfer : ∀ s' : CramAxiSocState.interp, s' = (qCramAxiSoc.stepFn qget(q.soc) sIn).1 →
+        qget(s'.crossbar) =
+          (crossbarAsyncRst (var := QType.interp) (fn := QType.interpFn)
+            (.const qget(q.soc.crossbar))).interp ∧
+        qget(s'.adapter0) = AxiAxilAdapterState.qtype.default ∧
+        qget(s'.adapter1) = AxiAxilAdapterState.qtype.default ∧
+        qget(s'.fdreCosim) = (0#1, ()) ∧
+        qget(s'.mboxSram0) = qget(q.soc.mboxSram0) ∧
+        qget(s'.mboxSram1) = qget(q.soc.mboxSram1) ∧
+        qget(s'.csrSubsys) = qget(q.soc.csrSubsys) := by
+      rintro _ rfl; exact hA
+    exact hTransfer _ hSocEq
   · -- 2: End-to-end 11,548-FF `ChipRams18` → `Rv32Trace`
     intro caveats mem a0 q0 hInit inputs ramTrace hInv0 hAux0 hCav k hPins hSiRun hBus
     let effIn := fun j => feedChipRams18 (ramTrace j) (inputs j)
@@ -1122,8 +1143,9 @@ theorem Baochip1xSiliconCorrectness.transfer_hyperproperty
          ramTrace i t.val,
          siliconOutAt siliconStep (a0 i) effIn t.val)) := by
     funext i t
-    have hRel := (hQSpec i).2.1 t.val (Nat.le_of_lt t.isLt)
-    have hOut := (hQSpec i).2.2 t.val t.isLt
+    obtain ⟨_, hStI, hOutI⟩ := hQSpec i
+    have hRel := hStI t.val (Nat.le_of_lt t.isLt)
+    have hOut := hOutI t.val t.isLt
     have hUnp := (unpack_unapplyRMap_of_statesRelated bij invBit hRel).symm
     exact Prod.ext hUnp (Prod.ext rfl hOut)
   have hFinalEq :
@@ -1136,7 +1158,8 @@ theorem Baochip1xSiliconCorrectness.transfer_hyperproperty
           (unapplyRMap bij invBit (siliconStateAt siliconStep (a0 i) effIn k)),
          ramTrace i k)) := by
     funext i
-    have hRel := (hQSpec i).2.1 k (Nat.le_refl k)
+    obtain ⟨_, hStI, _⟩ := hQSpec i
+    have hRel := hStI k (Nat.le_refl k)
     exact Prod.ext (unpack_unapplyRMap_of_statesRelated bij invBit hRel).symm rfl
   rw [hStepEq, hFinalEq] at hP
   exact hP

@@ -183,11 +183,11 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.execStdKernelHi_addMul_eq
 
 /-- info:
-'LeanQbe.T.FastInterp.stepPackLimbDispatchK_spec'
+'LeanQbe.T.FastInterp.stepPackLimbStdK_spec'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackLimbDispatchK_spec
+#print axioms LeanQbe.T.FastInterp.stepPackLimbStdK_spec
 
 /-! ## 2. Flat LE Codec Roundtrip Across All Wave-5 Kernel Variants -/
 
@@ -411,7 +411,7 @@ private meta def mul2ArtBA : ByteArray :=
       match e.desc with | .indirectScan (.i32AbsClear _) => a + 1 | _ => a) 0
     let tamperReject :=
       if h : 0 < pp.stdKernels.size then
-        let bad := { pp with stdKernels := pp.stdKernels.set 0 ⟨99999, .natGcd⟩ h }
+        let bad := { pp with stdKernels := pp.stdKernels.set 0 ⟨99999, .float64 .add⟩ h }
         !(checkPacked P bad)
       else false
     let cnf : List UInt8 := nvDimacsBytes
@@ -448,7 +448,7 @@ private meta def mul2ArtBA : ByteArray :=
     let nF64 := countSubop pp.stdKernels 8
     let tamperReject :=
       if h : 0 < pp.stdKernels.size then
-        let bad := { pp with stdKernels := pp.stdKernels.set 0 ⟨99999, .natGcd⟩ h }
+        let bad := { pp with stdKernels := pp.stdKernels.set 0 ⟨99999, .float64 .add⟩ h }
         !(checkPacked P bad)
       else false
     checkPacked P pp && countOp130Words pp == pp.stdKernels.size &&
@@ -471,7 +471,7 @@ private meta def mul2ArtBA : ByteArray :=
           let ent := pp.stdKernels[idx]
           let flipped : StdKernelDesc := match ent.desc with
             | .addMul d => .addMul { d with isAddMul := !d.isAddMul }
-            | _ => .natGcd
+            | _ => .float64 .add
           let bad := { pp with stdKernels := pp.stdKernels.set idx ⟨ent.fnIdx, flipped⟩ h }
           !(checkPacked P bad)
         else false

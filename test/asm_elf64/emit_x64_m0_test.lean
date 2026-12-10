@@ -135,9 +135,10 @@ private def unitAllOpcodesDirs : List Directive :=
   , .instr (.regular .W64 .W64 (.cmovcc .ge (q .rax) (.reg (q .rbx))))
   , .instr (.regular .W64 .W64 (.jcc .nz "L_loop"))
   , .instr (.regular .W64 .W64 (.jcc .o "L_target"))
-  , .instr (.regular .W64 .W64 (.jmp (.rel (.label "L_target"))))
-  , .instr (.regular .W64 .W64 (.call (.rel (.label "L_sub"))))
-  , .instr (.regular .W64 .W64 (.call (.rel (.label "ext_helper"))))
+  , .instr (.regular .W64 .W64 (.jmp (.rel (.sub (.label "L_target") .after_current_instruction))))
+  , .instr (.regular .W64 .W64 (.call (.rel (.sub (.label "L_sub") .after_current_instruction))))
+  , .instr (.regular .W64 .W64
+      (.call (.rel (.sub (.label "ext_helper") .after_current_instruction))))
   , .instr (.regular .W64 .W64 (.call (.reg (q .rax))))
   , .instr (.regular .W64 .W64 (.jmp (.reg (q .r11))))
   , .instr (.regular .W64 .W64 (.push (.reg (q .rax))))

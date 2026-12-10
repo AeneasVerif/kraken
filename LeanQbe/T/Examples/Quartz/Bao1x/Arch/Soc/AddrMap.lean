@@ -87,7 +87,8 @@ end QuartzDecoders
 
 def csrBridgeBaseAddr : BitVec 32 := 0xE000_0000#32
 def csrBridgeEndAddr  : BitVec 32 := 0xE003_FFFF#32
-def csrBridgeBaseTag  : BitVec 14 := 0x3800#14
+abbrev csrBridgeBaseTag : BitVec 14 := 0x3800#14
+abbrev csrBaseTag       : BitVec 14 := csrBridgeBaseTag
 def csrBankByteStride : Nat       := 0x1000
 def csrBankWordStride : Nat       := 0x400
 

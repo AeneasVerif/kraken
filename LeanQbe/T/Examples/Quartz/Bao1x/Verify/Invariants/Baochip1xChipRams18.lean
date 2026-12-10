@@ -81,45 +81,38 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32
 
 /-! ## 1. Closed-Loop `18`-SRAM Wiring (`feedChipRams18`, `projChipRams18Cmd`) -/
 
+/-- Wrap a functional-mode `Baochip1xIn` with all 5 clocks active and scan disabled
+(`testSe = 0#1`). -/
+abbrev functionalWrapIn (inp : Baochip1xIn.interp) : Baochip1xSiliconWrapIn.interp :=
+  (ClockTicks5.allActive, 0#1, inp, ())
+
 /-- Inject both `1024×32` behavioral mailbox SRAM `rdReg` values into `MboxSramExtIn`. -/
 def feedMboxRamsToExt (mbox : Fin 2 → SyncRamState 10 32)
     (mExt : MboxSramExtIn.qtype.interp) : MboxSramExtIn.qtype.interp :=
-  let (aclk, sramTrm, cmBist, cmAtpg, rbif0Ramclk, rbif0Ramclkb, rbif0, rbif1,
-       _bbOutQa0, _bbOutQa1, ()) := mExt
-  (aclk, sramTrm, cmBist, cmAtpg, rbif0Ramclk, rbif0Ramclkb, rbif0, rbif1,
-   (mbox 0).rdReg, (mbox 1).rdReg, ())
+  qupd(mExt with bbOutQa0 := (mbox 0).rdReg, bbOutQa1 := (mbox 1).rdReg)
 
 /-- Inject ONLY the `2` behavioral mailbox SRAM `rdReg` values into `Baochip1xIn`. -/
 def feedMboxToBaochip1xIn (mbox : Fin 2 → SyncRamState 10 32) (inp : Baochip1xIn.interp) :
     Baochip1xIn.interp :=
-  let (rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp, m2WrIn, m2RdIn, irqBanks,
-       extMbox, defaultUser, defaultMm, trimmingReset, cacheSramExt, mboxSramExt, ()) := inp
-  (rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp, m2WrIn, m2RdIn, irqBanks,
-   extMbox, defaultUser, defaultMm, trimmingReset,
-   cacheSramExt, feedMboxRamsToExt mbox mboxSramExt, ())
+  qupd(inp with mboxSramExt := feedMboxRamsToExt mbox qget(inp.mboxSramExt))
 
 /-- Inject ONLY the `2` behavioral mailbox SRAM `rdReg` values into `Baochip1xSiliconWrapIn`. -/
 def feedMboxToBaochip1x (mbox : Fin 2 → SyncRamState 10 32)
     (wInp : Baochip1xSiliconWrapIn.interp) : Baochip1xSiliconWrapIn.interp :=
-  let (ticks, testSe, func, ()) := wInp
-  (ticks, testSe, feedMboxToBaochip1xIn mbox func, ())
+  qupd(wInp with func := feedMboxToBaochip1xIn mbox qget(wInp.func))
 
 /-- Inject ALL `18` behavioral SRAM `rdReg` values (`16` cache + `2` mailbox) into
 `Baochip1xIn`. -/
 def feedChipRams18In (rams : ChipRams18) (inp : Baochip1xIn.interp) : Baochip1xIn.interp :=
-  let (rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp, m2WrIn, m2RdIn, irqBanks,
-       extMbox, defaultUser, defaultMm, trimmingReset, cacheSramExt, mboxSramExt, ()) := inp
-  (rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp, m2WrIn, m2RdIn, irqBanks,
-   extMbox, defaultUser, defaultMm, trimmingReset,
-   feedRamsToCacheSramExt rams.cache cacheSramExt,
-   feedMboxRamsToExt rams.mbox mboxSramExt, ())
+  qupd(inp with
+    cacheSramExt := feedRamsToCacheSramExt rams.cache qget(inp.cacheSramExt),
+    mboxSramExt  := feedMboxRamsToExt rams.mbox qget(inp.mboxSramExt))
 
 /-- Inject ALL `18` behavioral SRAM `rdReg` values (`16` cache + `2` mailbox) into
 `Baochip1xSiliconWrapIn`. -/
 def feedChipRams18 (rams : ChipRams18) (wInp : Baochip1xSiliconWrapIn.interp) :
     Baochip1xSiliconWrapIn.interp :=
-  let (ticks, testSe, func, ()) := wInp
-  (ticks, testSe, feedChipRams18In rams func, ())
+  qupd(wInp with func := feedChipRams18In rams qget(wInp.func))
 
 /-- `feedChipRams18` factors cleanly into independent cache (`16` SRAM) and mailbox (`2` SRAM)
 feeds. -/
@@ -130,12 +123,13 @@ theorem feedChipRams18_eq_feedCache_feedMbox (rams : ChipRams18)
   rcases wInp with ⟨ticks, testSe, ⟨rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp,
     m2WrIn, m2RdIn, irqBanks, extMbox, defaultUser, defaultMm, trimmingReset,
     cacheSramExt, mboxSramExt, ⟨⟩⟩, ⟨⟩⟩
-  rfl
+  dsimp only [feedChipRams18, feedChipRams18In, feedRamsToBaochip1x, feedRamsToBaochip1xIn,
+    feedMboxToBaochip1x, feedMboxToBaochip1xIn, QPath.get, QPath.upd, QPath.plug,
+    QType.structGetAt, QType.structUpdAt]
 
-/-- `feedChipRams18` commutes with `wrapFunctionalInputs` (`testSe = 0#1 ∧ allActive`). -/
+/-- `feedChipRams18` commutes with `functionalWrapIn` (`testSe = 0#1 ∧ allActive`). -/
 theorem feedChipRams18_wrapFunctional (rams : ChipRams18) (inp : Baochip1xIn.interp) :
-    feedChipRams18 rams (ClockTicks5.allActive, 0#1, inp, ()) =
-      (ClockTicks5.allActive, 0#1, feedChipRams18In rams inp, ()) :=
+    feedChipRams18 rams (functionalWrapIn inp) = functionalWrapIn (feedChipRams18In rams inp) :=
   rfl
 
 /-- Project the TX Mailbox SRAM (`Ram_1w_1rs`, `1024×32`) wrapper output from `Baochip1xOut`. -/
@@ -260,9 +254,9 @@ the `2 × qRam1024x32Unmasked` Mailbox SRAM wrappers (`0` = TX `Ram_1w_1rs`, `1`
 def mboxInternalCmds (socSt : CramAxiSocState.interp) (socIn : CramAxiSocIn.interp) :
     Fin 2 → MboxRamCmd.interp :=
   let csrBusIn := csrBusCoreFromAd1Out (adapterCombOut (.var qget(socSt.adapter1))).interp
-  let brPre := (csrBridgeFn QType.interp QType.interpFn).interp
-    (qget(socIn.rst), qget(socSt.csrSubsys.bridge), csrBusIn, 0#32, ())
-  mboxInternalCmdsFrom brPre.2.1
+  mboxInternalCmdsFrom
+    qget(((csrBridgeFn QType.interp QType.interpFn).interp
+      (qget(socIn.rst), qget(socSt.csrSubsys.bridge), csrBusIn, 0#32, ())) .txn)
     qget(socSt.csrSubsys.mailbox.mailbox)
     qget(socSt.csrSubsys.mailbox.mbClient)
     qget(socSt.csrSubsys.mailbox.mailbox.txFifo)
@@ -300,29 +294,27 @@ theorem qCramAxiSoc_projMboxCmds_transparent
   let socIn0 : CramAxiSocIn.interp :=
     (ticks, rst, jtag, aw, w, br, ar, rr, pRsp, m2w, m2r, irqs, extMb, cuExt,
      trim, dbgOut, idleExt, (aclk, trm, 0#1, 0#1, rc, rcb, rb0, rb1, qa0, qa1, ()), ())
-  let ram0In : (RamIn geom1024x32).interp :=
-    (ticks.2.2.1, 0#1, aclk, mboxInternalCmds socSt socIn0 ⟨0, by decide⟩, trm,
-     (rc, rb0.2.2.1, rb0.1, 0#32, 0#1, 0#32, ()),
-     (rcb, rb0.2.2.2.1, rb0.2.1, rb0.2.2.2.2.2.2.1, 0#1, rb0.2.2.2.2.2.1, ()),
-     rb0.2.2.2.2.1, 0#1, 0#1, qa0, ())
-  let ram1In : (RamIn geom1024x32).interp :=
-    (ticks.2.2.1, 0#1, aclk, mboxInternalCmds socSt socIn0 ⟨1, by decide⟩, trm,
-     (rc, rb1.2.2.1, rb1.1, 0#32, 0#1, 0#32, ()),
-     (rcb, rb1.2.2.2.1, rb1.2.1, rb1.2.2.2.2.2.2.1, 0#1, rb1.2.2.2.2.2.1, ()),
-     rb1.2.2.2.2.1, 0#1, 0#1, qa1, ())
+  let mkMboxRamIn (cmd : MboxRamCmd.interp) (rb : MboxRbifIn.qtype.interp) (qa : BitVec 32) :
+      (RamIn geom1024x32).interp :=
+    (qget(ticks.tickAclkNeg), 0#1, aclk, cmd, trm,
+     (rc, qget(rb.ramcen), qget(rb.ramaddr), 0#32, 0#1, 0#32, ()),
+     (rcb, qget(rb.ramcenb), qget(rb.ramaddrb), qget(rb.ramwenb), 0#1, qget(rb.ramwdatab), ()),
+     qget(rb.ramtrm), 0#1, 0#1, qa, ())
+  let ram0In := mkMboxRamIn (mboxInternalCmds socSt socIn0 ⟨0, by decide⟩) rb0 qa0
+  let ram1In := mkMboxRamIn (mboxInternalCmds socSt socIn0 ⟨1, by decide⟩) rb1 qa1
   have hOutEq :
       let socOut := (qCramAxiSoc.stepFn socSt socIn0).2
       socOutMboxRam0 socOut =
         ((qRam1024x32Unmasked.step QType.interp QType.interpFn).interp
-          (socSt.2.2.2.2.1, ram0In)).2 ∧
+          (qget(socSt.mboxSram0), ram0In)).2 ∧
       socOutMboxRam1 socOut =
         ((qRam1024x32Unmasked.step QType.interp QType.interpFn).interp
-          (socSt.2.2.2.2.2.1, ram1In)).2 ∧
+          (qget(socSt.mboxSram1), ram1In)).2 ∧
       socOutMboxRDat socOut =
         ramOutRdData ((qRam1024x32Unmasked.step QType.interp QType.interpFn).interp
-          (socSt.2.2.2.2.1, ram0In)).2 := by
+          (qget(socSt.mboxSram0), ram0In)).2 := by
     dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn, socIn0, ram0In, ram1In,
-      mboxInternalCmds, mboxInternalCmdsFrom, csrBusCoreFromAd1Out,
+      mkMboxRamIn, mboxInternalCmds, mboxInternalCmdsFrom, csrBusCoreFromAd1Out,
       socOutMboxRam0, socOutMboxRam1, socOutMboxRDat]
     repeat rw [FastWf.bindQFns_interp]
     generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
@@ -337,25 +329,19 @@ theorem qCramAxiSoc_projMboxCmds_transparent
       QType.default, QType.defaultStruct, mkMboxRamCmd, ramOutRdData, QExpr.bfalse, QExpr.btrue]
     simp only [bv1_ne_11, bv1_and_assoc]
     exact ⟨rfl, rfl, rfl⟩
-  have h0 := projRamCmdUnmasked_qRam1024x32Unmasked socSt.2.2.2.2.1 ram0In rfl rfl
-  have h1 := projRamCmdUnmasked_qRam1024x32Unmasked socSt.2.2.2.2.2.1 ram1In rfl rfl
+  have h0 := projRamCmdUnmasked_qRam1024x32Unmasked qget(socSt.mboxSram0) ram0In rfl rfl
+  have h1 := projRamCmdUnmasked_qRam1024x32Unmasked qget(socSt.mboxSram1) ram1In rfl rfl
+  obtain ⟨hRam0Eq, hRam1Eq, hRDatEq⟩ := hOutEq
   let socOut0 := (qCramAxiSoc.stepFn socSt socIn0).2
   refine ⟨?_, ?_, ?_, ?_⟩
   · funext c
     rcases c with ⟨i, hi⟩
     match i, hi with
-    | 0, _ =>
-      change projRamCmdUnmasked (socOutMboxRam0 socOut0) = _
-      rw [hOutEq.1]; exact h0.1
-    | 1, _ =>
-      change projRamCmdUnmasked (socOutMboxRam1 socOut0) = _
-      rw [hOutEq.2.1]; exact h1.1
-  · change ramOutRdData (socOutMboxRam0 socOut0) = qa0
-    rw [hOutEq.1]; exact h0.2
-  · change ramOutRdData (socOutMboxRam1 socOut0) = qa1
-    rw [hOutEq.2.1]; exact h1.2
-  · change socOutMboxRDat socOut0 = qa0
-    rw [hOutEq.2.2]; exact h0.2
+    | 0, _ => change projRamCmdUnmasked (socOutMboxRam0 socOut0) = _; rw [hRam0Eq]; exact h0.1
+    | 1, _ => change projRamCmdUnmasked (socOutMboxRam1 socOut0) = _; rw [hRam1Eq]; exact h1.1
+  · change ramOutRdData (socOutMboxRam0 socOut0) = qa0; rw [hRam0Eq]; exact h0.2
+  · change ramOutRdData (socOutMboxRam1 socOut0) = qa1; rw [hRam1Eq]; exact h1.2
+  · change socOutMboxRDat socOut0 = qa0; rw [hRDatEq]; exact h0.2
 
 set_option maxRecDepth 200000 in
 /-- `testSe` only gates state updates in `qBaochip1xSiliconWrap`, so the combinational output
@@ -386,10 +372,10 @@ theorem projChipRams18Cmd_transparent
     (hMboxAtpg  : qget(wInp.func.mboxSramExt.cmAtpg) = 0#1) :
     let out := (qBaochip1xSiliconWrap.stepFn st wInp).2
     let socIn := socInOfBaochip1x st qget(wInp.ticks) qget(wInp.func)
-    let vexOut := (Core.qVexRiscvCore.stepFn st.1 (vexInOfBaochip1x st wInp)).2
+    let vexOut := (Core.qVexRiscvCore.stepFn qget(st.vexCore) (vexInOfBaochip1x st wInp)).2
     projChipRams18Cmd out =
       { cache := CoreBridge.projCmdsFromCoreOut vexOut
-      , mbox  := mboxInternalCmds st.2.2.1 socIn } ∧
+      , mbox  := mboxInternalCmds qget(st.soc) socIn } ∧
     ramOutRdData (baochip1xOutMboxRam0 out) = qget(wInp.func.mboxSramExt.bbOutQa0) ∧
     ramOutRdData (baochip1xOutMboxRam1 out) = qget(wInp.func.mboxSramExt.bbOutQa1) ∧
     qget(out.mboxRDat) = qget(wInp.func.mboxSramExt.bbOutQa0) := by
@@ -426,8 +412,8 @@ theorem projChipRams18Cmd_transparent
   have hWire :
       let out := (qBaochip1xSiliconWrap.stepFn st0 wInp0).2
       baochip1xOutCacheSrams out =
-        (combEval qStepVexCacheSrams (qget(tks.aclkNeg), sramSt, vexOutSramCmd vexOut0,
-          sExt0, ())).2.1 ∧
+        qget((combEval qStepVexCacheSrams (qget(tks.aclkNeg), sramSt, vexOutSramCmd vexOut0,
+          sExt0, ())) .out) ∧
       baochip1xOutMboxRam0 out = socOutMboxRam0 socOut0 ∧
       baochip1xOutMboxRam1 out = socOutMboxRam1 socOut0 ∧
       qget(out.mboxRDat) = socOutMboxRDat socOut0 := by
@@ -452,18 +438,17 @@ theorem projChipRams18Cmd_transparent
   have hCache := qStepVexCacheSrams_projCmds_transparent qget(tks.aclkNeg) sramSt vexOut0 sExt0
     rfl rfl
   have hMbox := qCramAxiSoc_projMboxCmds_transparent socSt socIn0 rfl rfl
+  obtain ⟨hWCache, hWRam0, hWRam1, hWRDat⟩ := hWire
+  obtain ⟨hMCmd, hMRd0, hMRd1, hMRDat⟩ := hMbox
   let out0 := (qBaochip1xSiliconWrap.stepFn st0 wInp0).2
   refine ⟨?_, ?_, ?_, ?_⟩
   · change ChipRams18Cmd.mk (projCmdsFromVexCacheSramsOut (baochip1xOutCacheSrams out0))
       (projMboxRamsCmd (baochip1xOutMboxRam0 out0) (baochip1xOutMboxRam1 out0)) =
       ChipRams18Cmd.mk (CoreBridge.projCmdsFromCoreOut vexOut0) (mboxInternalCmds socSt socIn0)
-    rw [hWire.1, hWire.2.1, hWire.2.2.1, hCache, hMbox.1]
-  · change ramOutRdData (baochip1xOutMboxRam0 out0) = qa0
-    rw [hWire.2.1]; exact hMbox.2.1
-  · change ramOutRdData (baochip1xOutMboxRam1 out0) = qa1
-    rw [hWire.2.2.1]; exact hMbox.2.2.1
-  · change qget(out0.mboxRDat) = qa0
-    rw [hWire.2.2.2]; exact hMbox.2.2.2
+    rw [hWCache, hWRam0, hWRam1, hCache, hMCmd]
+  · change ramOutRdData (baochip1xOutMboxRam0 out0) = qa0; rw [hWRam0]; exact hMRd0
+  · change ramOutRdData (baochip1xOutMboxRam1 out0) = qa1; rw [hWRam1]; exact hMRd1
+  · change qget(out0.mboxRDat) = qa0; rw [hWRDat]; exact hMRDat
 
 /-- Functional specialization of `projChipRams18Cmd_transparent` directly on `qBaochip1x.stepFn`
 (`testSe = 0#1 ∧ ClockTicks5.allActive`). -/
@@ -474,16 +459,16 @@ theorem projChipRams18Cmd_transparent_functional
     (hMboxBist  : qget(inp.mboxSramExt.cmBist) = 0#1)
     (hMboxAtpg  : qget(inp.mboxSramExt.cmAtpg) = 0#1) :
     let out := (qBaochip1x.stepFn st inp).2
-    let wInp : Baochip1xSiliconWrapIn.interp := (ClockTicks5.allActive, 0#1, inp, ())
+    let wInp := functionalWrapIn inp
     let socIn := socInOfBaochip1x st ClockTicks5.allActive inp
-    let vexOut := (Core.qVexRiscvCore.stepFn st.1 (vexInOfBaochip1x st wInp)).2
+    let vexOut := (Core.qVexRiscvCore.stepFn qget(st.vexCore) (vexInOfBaochip1x st wInp)).2
     projChipRams18Cmd out =
       { cache := CoreBridge.projCmdsFromCoreOut vexOut
-      , mbox  := mboxInternalCmds st.2.2.1 socIn } ∧
+      , mbox  := mboxInternalCmds qget(st.soc) socIn } ∧
     ramOutRdData (baochip1xOutMboxRam0 out) = qget(inp.mboxSramExt.bbOutQa0) ∧
     ramOutRdData (baochip1xOutMboxRam1 out) = qget(inp.mboxSramExt.bbOutQa1) ∧
     qget(out.mboxRDat) = qget(inp.mboxSramExt.bbOutQa0) := by
-  have hT := projChipRams18Cmd_transparent st (ClockTicks5.allActive, 0#1, inp, ())
+  have hT := projChipRams18Cmd_transparent st (functionalWrapIn inp)
     hCacheBist hCacheAtpg hMboxBist hMboxAtpg
   rw [qBaochip1xSiliconWrap_functional_transparent] at hT
   exact hT
@@ -632,13 +617,15 @@ theorem netlistWithChipRams18_bisim_siliconWrap
   constructor
   · intro hNet t ht
     have hStep := hNet t ht
-    dsimp only [effIn, effPi] at hStep ⊢
-    rw [(hAll t).2.1] at hStep
+    obtain ⟨_, hUnp, _⟩ := hAll t
+    dsimp only [effIn, effPi] at hStep hUnp ⊢
+    rw [hUnp] at hStep
     exact hStep
   · intro hQ t ht
     have hStep := hQ t ht
-    dsimp only [effIn, effPi] at hStep ⊢
-    rw [(hAll t).2.1]
+    obtain ⟨_, hUnp, _⟩ := hAll t
+    dsimp only [effIn, effPi] at hStep hUnp ⊢
+    rw [hUnp]
     exact hStep
 
 /-- **Functional-Mode Whole-Chip `11,548`-FF `Netlist ⊗ ChipRams18` ↔ `qBaochip1x ⊗ ChipRams18`
@@ -749,7 +736,9 @@ theorem netlistWithChipRams18_refines_rv32
     Baochip1xAuxInv (qK, (ramTrace k).cache) ∧
     ∃ evs : List Rv32Event,
       evs.length = k ∧
-      Rv32Trace caveats evs (CoreBridge.absIsa q0.1.1 mem) (CoreBridge.absIsa qK.1.1 mem) := by
+      Rv32Trace caveats evs
+        (CoreBridge.absIsa qget(q0.vexCore.cpuAclk) mem)
+        (CoreBridge.absIsa qget(qK.vexCore.cpuAclk) mem) := by
   let inputsMbox : Nat → Baochip1xSiliconWrapIn.interp :=
     fun j => feedMboxToBaochip1x (ramTrace j).mbox (inputs j)
   let cacheTrace : Nat → CacheRams16 := fun j => (ramTrace j).cache

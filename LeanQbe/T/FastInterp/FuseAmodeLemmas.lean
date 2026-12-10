@@ -123,6 +123,7 @@ private def ElimSliceAgree (fns : Array FnInfo) (fn : FnInfo) (s0 out : Array In
   (out = s0 ∧ j = k ∧ f = f' ∧ f.length = fn.numSlots.toNat) ∨
   (∃ liveIn pcMap, verifyDeadElim0 fns fn s0 out liveIn pcMap = true ∧
     j = pcMap.getD k out.size ∧ j < out.size ∧
+    (k > 0 && isValidSelfJs8At s0 out (computeTargets 0 s0) liveIn pcMap (k - 1)) = false ∧
     FrameAgree fn.numSlots.toNat (liveIn.getD k #[]) f f')
 
 private theorem verifyDeadElim0_spec {fns : Array FnInfo} {fn : FnInfo} {s0 out : Array Instr}
@@ -135,17 +136,20 @@ private theorem verifyDeadElim0_spec {fns : Array FnInfo} {fn : FnInfo} {s0 out 
     ∀ k (hk : k < s0.size),
       let j := pcMap.getD k out.size
       j < out.size ∧
-      ((∃ d, isElimPure s0[k] = some d ∧ k + 1 < s0.size ∧
-          deadAt liveIn (k + 1) d = true ∧ pcMap.getD (k + 1) out.size = j) ∨
-       (∃ (hk2 : k + 2 < s0.size) (d : Slot),
-          isSelfTruncStorePair s0[k]
-            (s0[k + 1]'(Nat.lt_trans (Nat.lt_succ_self _) hk2)) = some d ∧
-          deadAt liveIn (k + 2) d = true ∧ pcMap.getD (k + 1) out.size = j) ∨
-       (out[j]! = remapInstr pcMap 0 0 s0[k] ∧
-        (isTerm s0[k] = false →
-          k + 1 < s0.size ∧ j + 1 < out.size ∧ pcMap.getD (k + 1) out.size = j + 1) ∧
-        (∀ tgt, instrTgt? s0[k] = some tgt →
-          tgt.toNat < s0.size ∧ pcMap.getD tgt.toNat out.size < out.size))) := by
+      (((k > 0 && isValidSelfJs8At s0 out (computeTargets 0 s0) liveIn pcMap (k - 1)) = true) ∨
+       (isValidSelfJs8At s0 out (computeTargets 0 s0) liveIn pcMap k = true) ∨
+       (isValidSelfJs8At s0 out (computeTargets 0 s0) liveIn pcMap k = false ∧
+        ((∃ d, isElimPure s0[k] = some d ∧ k + 1 < s0.size ∧
+            deadAt liveIn (k + 1) d = true ∧ pcMap.getD (k + 1) out.size = j) ∨
+         (∃ (hk2 : k + 2 < s0.size) (d : Slot),
+            isSelfTruncStorePair s0[k]
+              (s0[k + 1]'(Nat.lt_trans (Nat.lt_succ_self _) hk2)) = some d ∧
+            deadAt liveIn (k + 2) d = true ∧ pcMap.getD (k + 1) out.size = j) ∨
+         (out[j]! = remapInstr pcMap 0 0 s0[k] ∧
+          (isTerm s0[k] = false →
+            k + 1 < s0.size ∧ j + 1 < out.size ∧ pcMap.getD (k + 1) out.size = j + 1) ∧
+          (∀ tgt, instrTgt? s0[k] = some tgt →
+            tgt.toNat < s0.size ∧ pcMap.getD tgt.toNat out.size < out.size))))) := by
   unfold verifyDeadElim0 at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hn, ho⟩, hle⟩, hpm⟩, hlive⟩, hpm0⟩, _⟩, _⟩, hall⟩ := h
@@ -154,96 +158,44 @@ private theorem verifyDeadElim0_spec {fns : Array FnInfo} {fn : FnInfo} {s0 out 
   by_cases hj : pcMap.getD k out.size < out.size
   · simp only [hj, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hk1
     refine ⟨hj, ?_⟩
-    have hs_eq : s0[k]! = s0[k] := by simp [getElem!_pos, hk]
-    rw [hs_eq] at hk1
-    have parseKept :
-        ((out[pcMap.getD k out.size]! == remapInstr pcMap 0 0 s0[k] &&
-            if isTerm s0[k] = true then true
-            else decide (k + 1 < s0.size) && decide (pcMap.getD k out.size + 1 < out.size) &&
-              (pcMap.getD (k + 1) out.size == pcMap.getD k out.size + 1)) &&
-          match instrTgt? s0[k] with
-          | none => true
-          | some tgt =>
-            decide (tgt.toNat < s0.size) && decide (pcMap.getD tgt.toNat out.size < out.size)) =
-          true →
-        out[pcMap.getD k out.size]! = remapInstr pcMap 0 0 s0[k] ∧
-        (isTerm s0[k] = false →
-          k + 1 < s0.size ∧ pcMap.getD k out.size + 1 < out.size ∧
-            pcMap.getD (k + 1) out.size = pcMap.getD k out.size + 1) ∧
-        (∀ tgt, instrTgt? s0[k] = some tgt →
-          tgt.toNat < s0.size ∧ pcMap.getD tgt.toNat out.size < out.size) := by
-      intro hkept
-      simp only [Bool.and_eq_true, beq_iff_eq] at hkept
-      refine ⟨hkept.1.1, fun hnt => ?_, fun tgt htgt => ?_⟩
-      · have hfo := hkept.1.2
-        simp only [hnt, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
-          decide_eq_true_eq, beq_iff_eq] at hfo
-        exact ⟨hfo.1.1, hfo.1.2, hfo.2⟩
-      · have hto := hkept.2
-        rw [htgt] at hto
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hto
-        exact hto
-    have checkSelf :
-        (if (decide (k + 2 < s0.size) &&
-              match isSelfTruncStorePair s0[k] (s0.getD (k + 1) .trap) with
-              | some d =>
-                deadAt liveIn (k + 2) d && (pcMap.getD (k + 1) out.size == pcMap.getD k out.size)
-              | none => false) = true
-         then true
-         else
-           (out[pcMap.getD k out.size]! == remapInstr pcMap 0 0 s0[k] &&
-               if isTerm s0[k] = true then true
-               else decide (k + 1 < s0.size) && decide (pcMap.getD k out.size + 1 < out.size) &&
-                 (pcMap.getD (k + 1) out.size == pcMap.getD k out.size + 1)) &&
-             match instrTgt? s0[k] with
-             | none => true
-             | some tgt =>
-               decide (tgt.toNat < s0.size) &&
-                 decide (pcMap.getD tgt.toNat out.size < out.size)) =
-          true →
-        (∃ (hk2 : k + 2 < s0.size) (d : Slot),
-            isSelfTruncStorePair s0[k]
-              (s0[k + 1]'(Nat.lt_trans (Nat.lt_succ_self _) hk2)) = some d ∧
-            deadAt liveIn (k + 2) d = true ∧ pcMap.getD (k + 1) out.size = pcMap.getD k out.size) ∨
-        (out[pcMap.getD k out.size]! = remapInstr pcMap 0 0 s0[k] ∧
-          (isTerm s0[k] = false →
-            k + 1 < s0.size ∧ pcMap.getD k out.size + 1 < out.size ∧
-              pcMap.getD (k + 1) out.size = pcMap.getD k out.size + 1) ∧
-          (∀ tgt, instrTgt? s0[k] = some tgt →
-            tgt.toNat < s0.size ∧ pcMap.getD tgt.toNat out.size < out.size)) := by
-      intro h1
-      by_cases hds :
-          (decide (k + 2 < s0.size) &&
-            match isSelfTruncStorePair s0[k] (s0.getD (k + 1) .trap) with
+    by_cases hprev :
+        k > 0 ∧ isValidSelfJs8At s0 out (computeTargets 0 s0) liveIn pcMap (k - 1) = true
+    · exact Or.inl (by simp [hprev.1, hprev.2])
+    · simp only [hprev, ↓reduceIte] at hk1
+      cases hcur : isValidSelfJs8At s0 out (computeTargets 0 s0) liveIn pcMap k with
+      | true => exact Or.inr (Or.inl rfl)
+      | false =>
+        simp only [hcur, Bool.false_eq_true, ↓reduceIte] at hk1
+        refine Or.inr (Or.inr ⟨rfl, ?_⟩)
+        rw [show s0[k]! = s0[k] by simp [getElem!_pos, hk]] at hk1
+        have hsplit : ∀ {P : Prop} [Decidable P] {b : Bool},
+            (if P then true else b) = true → P ∨ b = true :=
+          fun {P} [_] {_} h => if hp : P then Or.inl hp else Or.inr (by simpa [hp] using h)
+        rcases hsplit hk1 with hdropped | hk1
+        · simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hdropped
+          rcases hdropped with hpure | ⟨hk2, hpairM⟩
+          · cases hep : isElimPure s0[k] with
+            | none => rw [hep] at hpure; cases hpure
             | some d =>
-              deadAt liveIn (k + 2) d && (pcMap.getD (k + 1) out.size == pcMap.getD k out.size)
-            | none => false) = true
-      · simp only [Bool.and_eq_true, decide_eq_true_eq] at hds
-        obtain ⟨hk2, hpairM⟩ := hds
-        have hk1_lt : k + 1 < s0.size := Nat.lt_trans (Nat.lt_succ_self _) hk2
-        rw [array_getD_lt s0 .trap hk1_lt] at hpairM
-        cases hpair : isSelfTruncStorePair s0[k] (s0[k + 1]'hk1_lt) with
-        | none => rw [hpair] at hpairM; cases hpairM
-        | some d =>
-          rw [hpair] at hpairM
-          simp only [Bool.and_eq_true, beq_iff_eq] at hpairM
-          exact Or.inl ⟨hk2, d, hpair, hpairM.1, hpairM.2⟩
-      · simp only [hds] at h1
-        exact Or.inr (parseKept h1)
-    cases hep : isElimPure s0[k] with
-    | none =>
-      rw [hep] at hk1; dsimp only at hk1
-      simp only [Bool.false_or] at hk1
-      exact Or.inr (checkSelf hk1)
-    | some d =>
-      rw [hep] at hk1; dsimp only at hk1
-      by_cases hdrop :
-          (decide (k + 1 < s0.size) && deadAt liveIn (k + 1) d &&
-            (pcMap.getD (k + 1) out.size == pcMap.getD k out.size)) = true
-      · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hdrop
-        exact Or.inl ⟨d, rfl, hdrop.1.1, hdrop.1.2, hdrop.2⟩
-      · simp only [Bool.eq_false_iff.mpr hdrop, Bool.false_or] at hk1
-        exact Or.inr (checkSelf hk1)
+              rw [hep] at hpure
+              simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hpure
+              exact Or.inl ⟨d, rfl, hpure.1.1, hpure.1.2, hpure.2⟩
+          · have hk1_lt : k + 1 < s0.size := Nat.lt_trans (Nat.lt_succ_self _) hk2
+            rw [array_getD_lt s0 .trap hk1_lt] at hpairM
+            cases hpair : isSelfTruncStorePair s0[k] (s0[k + 1]'hk1_lt) with
+            | none => rw [hpair] at hpairM; cases hpairM
+            | some d =>
+              rw [hpair] at hpairM
+              simp only [Bool.and_eq_true, beq_iff_eq] at hpairM
+              exact Or.inr (Or.inl ⟨hk2, d, hpair, hpairM.1, hpairM.2⟩)
+        · simp only [Bool.and_eq_true, beq_iff_eq] at hk1
+          refine Or.inr (Or.inr ⟨hk1.1.1, fun hnt => ?_, fun tgt htgt => ?_⟩)
+          · have hfo := hk1.1.2
+            simp only [hnt, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+              decide_eq_true_eq, beq_iff_eq] at hfo
+            exact ⟨hfo.1.1, hfo.1.2, hfo.2⟩
+          · have hto := hk1.2; rw [htgt] at hto
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hto; exact hto
   · simp only [hj, decide_false, Bool.not_false, ↓reduceIte] at hk1
     cases hk1
 
@@ -322,16 +274,10 @@ private theorem elimSliceAgree_init {fns : Array FnInfo} {fn : FnInfo} {s0 out :
       rw [array_getD_lt _ 1 (by have := (verifyDeadElim0_spec hv).2.2.2.1; omega)] at hpm0
       exact hpm0
     have ⟨hr0, _, _⟩ := checkFnLive_at hlive hn
-    exact Or.inr ⟨liveIn, pcMap, hv, hpm0'.symm, by omega, ⟨hlen, hlen, hr0, fun _ _ _ => rfl⟩⟩
+    exact Or.inr ⟨liveIn, pcMap, hv, hpm0'.symm, by omega, rfl, ⟨hlen, hlen, hr0, fun _ _ _ => rfl⟩⟩
 
 /-- Map any branch/jump target in `d : Descr` through `f : UInt32 → UInt32`. -/
-private abbrev descrMapTgt (f : UInt32 → UInt32) : Descr → Descr
-  | .br oc tgt => .br oc (f tgt)
-  | .brc p a b tgt => .brc p a b (f tgt)
-  | .brcI p a imm tgt => .brcI p a imm (f tgt)
-  | .brv p b i tgt => .brv p b i (f tgt)
-  | .incbr i lim tgt => .incbr i lim (f tgt)
-  | other => other
+private abbrev descrMapTgt (f : UInt32 → UInt32) : Descr → Descr := amodeDescrMapTgt f
 
 private theorem descrMapTgt_zero_id (d : Descr) :
     descrMapTgt (fun tgt => UInt32.ofNat (0 + tgt.toNat)) d = d := by
@@ -993,20 +939,22 @@ private theorem isElimPure_cases {ins : Instr} {d : Slot} (h : isElimPure ins = 
     (∃ a imm m, ins = .addI d a imm m) ∨
     (∃ a amt m, ins = .shlI d a amt m) ∨
     (∃ a m, ins = .trunc d a m) ∨
-    (∃ a m, ins = .andI d a m) := by
-  cases ins <;> dsimp only [isElimPure] at h <;> try cases h
-  case addM a b m => exact Or.inl ⟨a, b, m, rfl⟩
-  case addI a imm m => exact Or.inr (Or.inl ⟨a, imm, m, rfl⟩)
-  case shlI a amt m => exact Or.inr (Or.inr (Or.inl ⟨a, amt, m, rfl⟩))
-  case trunc d0 a m =>
-    split at h <;> cases h; exact Or.inr (Or.inr (Or.inr (Or.inl ⟨a, m, rfl⟩)))
-  case andI d0 a m =>
-    split at h <;> cases h; exact Or.inr (Or.inr (Or.inr (Or.inr ⟨a, m, rfl⟩)))
+    (∃ a m, ins = .andI d a m) ∨
+    (∃ o a imm, ins = .cmpI o d a imm 56) := by
+  unfold isElimPure at h
+  split at h
+  · cases h; exact Or.inl ⟨_, _, _, rfl⟩
+  · cases h; exact Or.inr (Or.inl ⟨_, _, _, rfl⟩)
+  · cases h; exact Or.inr (Or.inr (Or.inl ⟨_, _, _, rfl⟩))
+  · split at h <;> cases h; exact Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, rfl⟩)))
+  · split at h <;> cases h; exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, rfl⟩))))
+  · split at h <;> cases h; exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨_, _, _, rfl⟩))))
+  · cases h
 
 private theorem isElimPure_not_term {ins : Instr} {d : Slot} (h : isElimPure ins = some d) :
     isTerm ins = false := by
   rcases isElimPure_cases h with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ |
-      ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+      ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
 
 private theorem isElimPure_dstep {P : Prog} {s : AVM.State} {ins : Instr} {d : Slot}
     {f : UInt32 → UInt32} (h : isElimPure ins = some d) :
@@ -1014,13 +962,13 @@ private theorem isElimPure_dstep {P : Prog} {s : AVM.State} {ins : Instr} {d : S
       AVM.dstep P (descrMapTgt f ins.sem) s =
         .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
   rcases isElimPure_cases h with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ |
-      ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> exact ⟨_, rfl⟩
+      ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact ⟨_, rfl⟩
 
 private theorem isElimPure_isDefSlot {fns : Array FnInfo} {ins : Instr} {d : Slot} {u : Nat}
     (h : isElimPure ins = some d) (hne : u ≠ d.toNat) :
     isDefSlot fns ins u = false := by
   rcases isElimPure_cases h with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ |
-      ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> exact beq_false_of_ne hne
+      ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact beq_false_of_ne hne
 
 private theorem selfTruncWidth?_props {fns : Array FnInfo} {fn : FnInfo} {P : Prog}
     {s : AVM.State} {ins1 : Instr} {d : Slot} {w : UInt8} {f : UInt32 → UInt32}
@@ -1626,6 +1574,8 @@ private theorem elimDead_selfTruncStore_step {P : Prog} (hwf : P.wf = true)
       hrel.j = pcMap.getD hrel.k (outs.getD hrel.idx #[]).size →
       FrameAgree (P.fns[hrel.idx]'hrel.hidx).numSlots.toNat
         (liveIn.getD hrel.k #[]) s.frame s'.frame →
+      isValidSelfJs8At (s0s.getD hrel.idx #[]) (outs.getD hrel.idx #[])
+        (computeTargets 0 (s0s.getD hrel.idx #[])) liveIn pcMap hrel.k = false →
       ∀ {d : Slot} (hk2 : hrel.k + 2 < (s0s.getD hrel.idx #[]).size),
       isSelfTruncStorePair ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk)
         ((s0s.getD hrel.idx #[])[hrel.k + 1]'(Nat.lt_trans (Nat.lt_succ_self _) hk2)) = some d →
@@ -1633,8 +1583,8 @@ private theorem elimDead_selfTruncStore_step {P : Prog} (hwf : P.wf = true)
       pcMap.getD (hrel.k + 1) (outs.getD hrel.idx #[]).size =
         pcMap.getD hrel.k (outs.getD hrel.idx #[]).size →
       ∃ n', AVM.run P' n' s' = .done rs m' := by
-  intro s0s outs P0 P' n s s' rs m' hrel hrun ih liveIn pcMap hv hj_eq hfa d hk2 hpair hdead2
-    hpm_k1
+  intro s0s outs P0 P' n s s' rs m' hrel hrun ih liveIn pcMap hv hj_eq hfa hno_js8_k d hk2 hpair
+    hdead2 hpm_k1
   have hidx := hrel.hidx
   have hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size := Nat.lt_trans (Nat.lt_succ_self _) hk2
   have htot0' : prefixSliceSum s0s P.fns.size < 2 ^ 32 := htot0
@@ -1661,6 +1611,11 @@ private theorem elimDead_selfTruncStore_step {P : Prog} (hwf : P.wf = true)
     rw [Nat.zero_add, Array.getElem?_eq_getElem hk1] at hg1
     exact Option.some.inj hg1 ▸ hwf1
   -- Unpack `isSelfTruncStorePair` at `(k, k + 1)`
+  have hno_js8_k1 :
+      ((hrel.k + 2 > 0) &&
+        isValidSelfJs8At (s0s.getD hrel.idx #[]) (outs.getD hrel.idx #[])
+          (computeTargets 0 (s0s.getD hrel.idx #[])) liveIn pcMap ((hrel.k + 2) - 1)) = false :=
+    isValidSelfJs8At_false_of_selfTrunc hk2 hpair
   unfold isSelfTruncStorePair at hpair
   cases hstw : selfTruncWidth? ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) with
   | none => rw [hstw] at hpair; cases hpair
@@ -1687,7 +1642,10 @@ private theorem elimDead_selfTruncStore_step {P : Prog} (hwf : P.wf = true)
             tgt.toNat < (s0s.getD hrel.idx #[]).size ∧
             pcMap.getD tgt.toNat (outs.getD hrel.idx #[]).size <
               (outs.getD hrel.idx #[]).size) := by
-        rcases hcase1 with ⟨_, hep2, _⟩ | ⟨_, _, hp2, _⟩ | hkept1
+        rcases hcase1 with hprev1 | hcur1 | ⟨_, ⟨_, hep2, _⟩ | ⟨_, _, hp2, _⟩ | hkept1⟩
+        · rw [Nat.add_sub_cancel, hno_js8_k] at hprev1; simp at hprev1
+        · rw [show (hrel.k + 2) - 1 = hrel.k + 1 by omega, hcur1] at hno_js8_k1
+          simp [show hrel.k + 2 > 0 by omega] at hno_js8_k1
         · rw [hno_ep2] at hep2; cases hep2
         · rw [hno_st2] at hp2; cases hp2
         · exact hkept1
@@ -1810,7 +1768,7 @@ private theorem elimDead_selfTruncStore_step {P : Prog} (hwf : P.wf = true)
                 by dsimp only [s1]; rw [hrel.hpc]; omega,
                 by dsimp only; rw [hrel.hpc']; omega,
                 hrel.hrc, hrel.hrc', rfl,
-                Or.inr ⟨liveIn, pcMap, hv, hpm_k2.symm, hj_plus1_lt, hfa2⟩, hrel.hstk⟩
+                Or.inr ⟨liveIn, pcMap, hv, hpm_k2.symm, hj_plus1_lt, hno_js8_k1, hfa2⟩, hrel.hstk⟩
             obtain ⟨n', hn'⟩ := ih n2 (by omega) _ _ rs m' hrel2 hrun
             exact ⟨n' + 1, by dsimp only [AVM.run]; rw [hstep'_eq]; exact hn'⟩
     · simp only [hns, Bool.false_eq_true, ↓reduceIte] at hpair; cases hpair
@@ -1873,7 +1831,8 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
       unfold AVM.step; rw [hcode0]; dsimp only; rw [ins_remapFnSlice0_descr hrel.hk ht0_lt]
     let doKeptStep := packSlicesZero_elimDead_keptStep hwf hcl prot wholeFn htot0 hrel hrun ih
     -- Now split on `hrel.hag`: unchanged slice vs `verifyDeadElim0`!
-    rcases hrel.hag with ⟨hout_eq, hj_eq, hfr_eq, hlen⟩ | ⟨liveIn, pcMap, hv, hj_eq, hj_lt, hfa⟩
+    rcases hrel.hag with
+      ⟨hout_eq, hj_eq, hfr_eq, hlen⟩ | ⟨liveIn, pcMap, hv, hj_eq, hj_lt, hno_prev_js8, hfa⟩
     · -- Case A: unchanged function (`outs[idx] = s0s[idx]`, exact frame equality)
       let allTrue := Array.replicate P.fns[hrel.idx].numSlots.toNat true
       have hall_fa : FrameAgree P.fns[hrel.idx].numSlots.toNat allTrue s.frame s'.frame :=
@@ -1915,7 +1874,7 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
               descrMapTgt (fun t =>
                 UInt32.ofNat (prefixSliceSum outs hrel.idx + idMap.getD t.toNat 0)) d := by
             intro d hd; cases d <;> simp only [descrTgt?] at hd <;> try cases hd
-            all_goals simp only [descrMapTgt, hid_get tgt.toNat hlt]
+            all_goals simp only [descrMapTgt, amodeDescrMapTgt, hid_get tgt.toNat hlt]
           rw [h1 _ (by rw [← ins_tgt_descr]; exact ht)]
       have hframe_eq_of_fa : ∀ f1 f1',
           f1.length = P.fns[hrel.idx].numSlots.toNat → f1'.length = P.fns[hrel.idx].numSlots.toNat →
@@ -1926,45 +1885,30 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
         have h := hfa'.agree u (hl1 ▸ hu1)
           (by rw [array_getD_lt _ false (by simp [allTrue]; omega)]; simp [allTrue])
         simpa [List.getD_eq_getElem?_getD, hu1, hu2] using h
+      have hk1_of_nt :
+          isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = false →
+            hrel.k + 1 < (s0s.getD hrel.idx #[]).size := by
+        intro hnt
+        rcases Nat.lt_or_ge (hrel.k + 1) (s0s.getD hrel.idx #[]).size with hlt | hge
+        · exact hlt
+        · exfalso
+          have hlast : isTerm ((s0s.getD hrel.idx #[]).getD
+              ((s0s.getD hrel.idx #[]).size - 1) .trap) = true := hs0_wf.2.1
+          have hk_lt := hrel.hk
+          have hk_eq : hrel.k = (s0s.getD hrel.idx #[]).size - 1 := by omega
+          rw [array_getD_lt (s0s.getD hrel.idx #[]) .trap (by omega)] at hlast
+          have hget : (s0s.getD hrel.idx #[])[(s0s.getD hrel.idx #[]).size - 1]'(by omega) =
+              (s0s.getD hrel.idx #[])[hrel.k]'hrel.hk := by simp only [hk_eq]
+          rw [hget] at hlast; rw [hlast] at hnt; cases hnt
       exact doKeptStep allTrue idMap hall_fa hall_use hstep'_eq
-        (fun hnt => by
-          have hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size := by
-            rcases Nat.lt_or_ge (hrel.k + 1) (s0s.getD hrel.idx #[]).size with hlt | hge
-            · exact hlt
-            · exfalso
-              have hlast : isTerm ((s0s.getD hrel.idx #[]).getD
-                  ((s0s.getD hrel.idx #[]).size - 1) .trap) = true :=
-                hs0_wf.2.1
-              have hk_lt := hrel.hk
-              have hk_eq : hrel.k = (s0s.getD hrel.idx #[]).size - 1 := by omega
-              rw [array_getD_lt (s0s.getD hrel.idx #[]) .trap (by omega)] at hlast
-              have hlast' : isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = true := by
-                have hget : (s0s.getD hrel.idx #[])[(s0s.getD hrel.idx #[]).size - 1]'(by omega) =
-                    (s0s.getD hrel.idx #[])[hrel.k]'hrel.hk := by
-                  simp only [hk_eq]
-                exact hget ▸ hlast
-              rw [hlast'] at hnt; cases hnt
-          refine ⟨hk1, by rw [hout_eq, hj_eq]; exact hk1, fun f1 f1' hl1 hl2 hmk =>
+        (fun hnt =>
+          let hk1 := hk1_of_nt hnt
+          ⟨hk1, by rw [hout_eq, hj_eq]; exact hk1, fun f1 f1' hl1 hl2 hmk =>
             Or.inl ⟨hout_eq, by omega, hframe_eq_of_fa f1 f1' hl1 hl2
               (hmk allTrue (by simp [allTrue]) (fun _ _ hr _ => hr)), hl1⟩⟩)
-        (fun fnIdx ab rb hcall hc => by
-          have hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size := by
-            rcases Nat.lt_or_ge (hrel.k + 1) (s0s.getD hrel.idx #[]).size with hlt | hge
-            · exact hlt
-            · exfalso
-              have hlast : isTerm ((s0s.getD hrel.idx #[]).getD
-                  ((s0s.getD hrel.idx #[]).size - 1) .trap) = true :=
-                hs0_wf.2.1
-              have hk_lt := hrel.hk
-              have hk_eq : hrel.k = (s0s.getD hrel.idx #[]).size - 1 := by omega
-              rw [array_getD_lt (s0s.getD hrel.idx #[]) .trap (by omega)] at hlast
-              have hlast' : isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = true := by
-                have hget : (s0s.getD hrel.idx #[])[(s0s.getD hrel.idx #[]).size - 1]'(by omega) =
-                    (s0s.getD hrel.idx #[])[hrel.k]'hrel.hk := by
-                  simp only [hk_eq]
-                exact hget ▸ hlast
-              rw [hcall] at hlast'; cases hlast'
-          refine ⟨hk1, by rw [hout_eq, hj_eq]; exact hk1, fun res _ =>
+        (fun fnIdx ab rb hcall _ =>
+          let hk1 := hk1_of_nt (by rw [hcall]; rfl)
+          ⟨hk1, by rw [hout_eq, hj_eq]; exact hk1, fun _ _ =>
             Or.inl ⟨hout_eq, by omega, by rw [hfr_eq], by rw [writeSlice_length]; exact hlen⟩⟩)
         (fun tgt ht => by
           have hlt := ht0_lt tgt ht
@@ -1988,9 +1932,129 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
       have ⟨hn, ho, hle, hpm_sz, hlive, _, hall_k⟩ := verifyDeadElim0_spec hv
       have ⟨hj_ok, hcase⟩ := hall_k hrel.k hrel.hk
       have ⟨hrk_sz, huse_k, hsucc_k⟩ := checkFnLive_at hlive hrel.hk
-      rcases hcase with ⟨d, hep, hk1, hdead, hpm_k1⟩ |
-          ⟨hk2, d, hpair, hdead2, hpm_k1⟩ | ⟨hout_j, hfall_ok, htgt_ok⟩
+      rcases hcase with hprev_js8 | hv_js8 | ⟨hno_js8_k,
+          ⟨d, hep, hk1, hdead, hpm_k1⟩ | ⟨hk2, d, hpair, hdead2, hpm_k1⟩ |
+          ⟨hout_j, hfall_ok, htgt_ok⟩⟩
+      · rw [hno_prev_js8] at hprev_js8; cases hprev_js8
+      · -- Subcase B0: 2-to-1 self-`JS8-NORM` branch fusion (`P0` steps 2, `P'` steps 1!)
+        obtain ⟨hk2, d, repBr, tgt, hj1_lt, hpair, hkt, hdead2, hdeadt, _, hpm2, hjt, hout_j,
+          hhit_t, hno_js8_k2⟩ := isValidSelfJs8At_spec hv_js8
+        have hk1 : hrel.k + 1 < (s0s.getD hrel.idx #[]).size := by omega
+        have ⟨_, _, hsucc_k1⟩ := checkFnLive_at hlive hk1
+        have hpm_get0 : ∀ t, t < (s0s.getD hrel.idx #[]).size →
+            pcMap.getD t 0 = pcMap.getD t (outs.getD hrel.idx #[]).size :=
+          fun t ht => by rw [array_getD_lt _ 0 (by omega), array_getD_lt _ _ (by omega)]
+        obtain ⟨hnt1, _, hnt2, htgt2, _, htgtR_uniq, _, hdef1, hdef2, vd, cond,
+          hdstep1, hdstep2, hdstep'⟩ :=
+          isSelfJs8BrPair_sim (P0 := P0) (P' := P')
+            (f0 := fun t => UInt32.ofNat (prefixSliceSum s0s hrel.idx + t.toNat))
+            (f1 := fun t => UInt32.ofNat (prefixSliceSum outs hrel.idx + pcMap.getD t.toNat 0))
+            (s := s) (s' := s') hpair hs0_get_wf huse_k hfa
+        have hstep1 : AVM.step P0 s =
+            .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d vd } :=
+          hstep0_eq.trans hdstep1
+        cases n with
+        | zero => cases hrun
+        | succ n1 =>
+          simp only [AVM.run, hstep1] at hrun
+          have hcode1 : P0.code[s.pc + 1]? = some ((remapFnSlice (s0s.getD hrel.idx #[]) 0
+              (prefixSliceSum s0s hrel.idx))[hrel.k + 1]'
+                (by rw [remapFnSlice_size]; exact hk1)) := by
+            rw [show s.pc + 1 = prefixSliceSum s0s hrel.idx + (hrel.k + 1) by
+                  rw [hrel.hpc]; omega,
+              hper0.2.2.2.2.2 (hrel.k + 1) hk1,
+              Array.getElem?_eq_getElem (by rw [remapFnSlice_size]; exact hk1)]
+          have hstep2 : AVM.step P0
+              { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d vd } =
+              .next { s with
+                pc := if cond then (UInt32.ofNat (prefixSliceSum s0s hrel.idx + tgt.toNat)).toNat
+                      else (s.pc + 1) + 1,
+                frame := AVM.frameSet s.frame d vd } := by
+            unfold AVM.step; dsimp only; rw [hcode1]; dsimp only
+            rw [ins_remapFnSlice0_descr hk1
+              (fun t ht => Option.some.inj (ht.symm.trans htgt2) ▸ hkt)]
+            exact hdstep2
+          have hout_j' : (outs.getD hrel.idx #[])[hrel.j]'hrel.hj =
+              remapInstr pcMap 0 0 repBr := by
+            simp only [getElem!_pos, hj_ok] at hout_j; simpa [hj_eq] using hout_j
+          have hstep' : AVM.step P' s' =
+              .next { s' with
+                pc := if cond then
+                        (UInt32.ofNat (prefixSliceSum outs hrel.idx + pcMap.getD tgt.toNat 0)).toNat
+                      else s'.pc + 1 } := by
+            unfold AVM.step; rw [hcode']; dsimp only
+            rw [ins_remapInstr_remapFnSlice_descr hrel.hj hout_size_lt hout_j' fun t ht => by
+              rw [htgtR_uniq t ht, hpm_get0 tgt.toNat hkt]; exact hjt]
+            exact hdstep'
+          cases n1 with
+          | zero => cases hrun
+          | succ n2 =>
+            simp only [AVM.run, hstep2] at hrun
+            have ⟨_, _, hprop_k_1⟩ := hsucc_k (hrel.k + 1)
+              (descr_succ_fall (by rw [← ins_isTerm_descr]; exact hnt1) hk1)
+            cases cond
+            · simp only [Bool.false_eq_true, ↓reduceIte] at hrun hstep'
+              have ⟨_, hr2_sz, hprop_1_2⟩ := hsucc_k1 (hrel.k + 2)
+                (descr_succ_fall (by rw [← ins_isTerm_descr]; exact hnt2) hk2)
+              have hfa2 : FrameAgree P.fns[hrel.idx].numSlots.toNat (liveIn.getD (hrel.k + 2) #[])
+                  (AVM.frameSet s.frame d vd) s'.frame :=
+                frameAgree_set_left_dead hfa hr2_sz vd fun u hu hru => by
+                  have hne : u ≠ d.toNat := fun heq => by
+                    subst heq; simp only [deadAt, liveAt, Bool.not_eq_true'] at hdead2
+                    rw [hru] at hdead2; cases hdead2
+                  exact ⟨hne, hprop_k_1 u hu (hprop_1_2 u hu hru (hdef2 u)) (hdef1 u hne)⟩
+              have hj1_lt' : hrel.j + 1 < (outs.getD hrel.idx #[]).size := hj_eq.symm ▸ hj1_lt
+              obtain ⟨n', hn'⟩ := ih n2 (by omega)
+                { s with pc := (s.pc + 1) + 1, frame := AVM.frameSet s.frame d vd }
+                { s' with pc := s'.pc + 1 } rs m'
+                ⟨hrel.idx, hidx, hrel.k + 2, hrel.j + 1, hk2, hj1_lt',
+                  by dsimp only; rw [hrel.hpc]; omega, by dsimp only; rw [hrel.hpc']; omega,
+                  hrel.hrc, hrel.hrc', hrel.hmem,
+                  Or.inr ⟨liveIn, pcMap, hv, (hj_eq ▸ hpm2).symm, hj1_lt', hno_js8_k2, hfa2⟩,
+                  hrel.hstk⟩ hrun
+              exact ⟨n' + 1, by dsimp only [AVM.run]; rw [hstep']; exact hn'⟩
+            · simp only [↓reduceIte] at hrun hstep'
+              have ⟨_, hrt_sz, hprop_1_t⟩ := hsucc_k1 tgt.toNat
+                (by have hst := descr_succ_tgt (entry := 0)
+                      (codeLen := (s0s.getD hrel.idx #[]).size) (k := hrel.k + 1)
+                      (by rw [← ins_tgt_descr]; exact htgt2)
+                    rw [Nat.sub_zero] at hst; exact hst)
+              have hfat : FrameAgree P.fns[hrel.idx].numSlots.toNat (liveIn.getD tgt.toNat #[])
+                  (AVM.frameSet s.frame d vd) s'.frame :=
+                frameAgree_set_left_dead hfa hrt_sz vd fun u hu hru => by
+                  have hne : u ≠ d.toNat := fun heq => by
+                    subst heq; simp only [deadAt, liveAt, Bool.not_eq_true'] at hdeadt
+                    rw [hru] at hdeadt; cases hdeadt
+                  exact ⟨hne, hprop_k_1 u hu (hprop_1_t u hu hru (hdef2 u)) (hdef1 u hne)⟩
+              have hgt0 := hpm_get0 tgt.toNat hkt
+              have hm0 := prefixSliceSum_mono s0s (hrel.idx + 1) P.fns.size (by omega)
+              have hm' := prefixSliceSum_mono outs (hrel.idx + 1) P.fns.size (by omega)
+              simp only [prefixSliceSum] at hm0 hm'
+              have hlt0 : prefixSliceSum s0s hrel.idx + tgt.toNat < 2 ^ 32 := by omega
+              have hlt' : prefixSliceSum outs hrel.idx + pcMap.getD tgt.toNat 0 < 2 ^ 32 := by
+                rw [hgt0]; omega
+              obtain ⟨n', hn'⟩ := ih n2 (by omega)
+                { s with pc := (UInt32.ofNat (prefixSliceSum s0s hrel.idx + tgt.toNat)).toNat,
+                         frame := AVM.frameSet s.frame d vd }
+                { s' with
+                  pc := (UInt32.ofNat
+                    (prefixSliceSum outs hrel.idx + pcMap.getD tgt.toNat 0)).toNat }
+                rs m'
+                ⟨hrel.idx, hidx, tgt.toNat, pcMap.getD tgt.toNat 0, hkt, hgt0.symm ▸ hjt,
+                  by dsimp only; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hlt0],
+                  by dsimp only; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hlt'],
+                  hrel.hrc, hrel.hrc', hrel.hmem,
+                  Or.inr ⟨liveIn, pcMap, hv, hgt0, hgt0.symm ▸ hjt,
+                    isValidSelfJs8At_false_of_target hkt hhit_t, hfat⟩,
+                  hrel.hstk⟩ hrun
+              exact ⟨n' + 1, by dsimp only [AVM.run]; rw [hstep']; exact hn'⟩
       · -- Subcase B1a: DROPPED pure instruction (`P0` steps 1, `P'` takes 0 steps!)
+        have hno_next :
+            ((hrel.k + 1 > 0) &&
+              isValidSelfJs8At (s0s.getD hrel.idx #[]) (outs.getD hrel.idx #[])
+                (computeTargets 0 (s0s.getD hrel.idx #[])) liveIn pcMap ((hrel.k + 1) - 1)) =
+            false := by
+          rw [Nat.add_sub_cancel, hno_js8_k]; simp
         have hnt : isTerm ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) = false :=
           isElimPure_not_term hep
         have hmem_succ : hrel.k + 1 ∈ instrSuccs 0 (s0s.getD hrel.idx #[]).size hrel.k
@@ -2017,12 +2081,19 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
               { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } s' :=
             ⟨hrel.idx, hidx, hrel.k + 1, hrel.j, hk1, hrel.hj,
               by dsimp only; rw [hrel.hpc]; omega, hrel.hpc', hrel.hrc, hrel.hrc', hrel.hmem,
-              Or.inr ⟨liveIn, pcMap, hv, hj_eq.trans hpm_k1.symm, hrel.hj, hfa1⟩, hrel.hstk⟩
+              Or.inr ⟨liveIn, pcMap, hv, hj_eq.trans hpm_k1.symm, hrel.hj, hno_next, hfa1⟩,
+              hrel.hstk⟩
           exact ih nPred (Nat.lt_succ_self nPred) _ s' rs m' hrel1 hrun
       · -- Subcase B1b: DROPPED self-truncation before narrow store (`P0` steps 2, `P'` steps 1!)
         exact elimDead_selfTruncStore_step hwf hcl prot wholeFn htot0 hrel hrun ih hv hj_eq hfa
-          hk2 hpair hdead2 hpm_k1
+          hno_js8_k hk2 hpair hdead2 hpm_k1
       · -- Subcase B2: KEPT instruction (`P0` and `P'` step 1-to-1!)
+        have hno_next :
+            ((hrel.k + 1 > 0) &&
+              isValidSelfJs8At (s0s.getD hrel.idx #[]) (outs.getD hrel.idx #[])
+                (computeTargets 0 (s0s.getD hrel.idx #[])) liveIn pcMap ((hrel.k + 1) - 1)) =
+            false := by
+          rw [Nat.add_sub_cancel, hno_js8_k]; simp
         have hj_eq' : hrel.j = pcMap.getD hrel.k (outs.getD hrel.idx #[]).size := hj_eq
         have hout_j' : (outs.getD hrel.idx #[])[hrel.j]'hrel.hj =
             remapInstr pcMap 0 0 ((s0s.getD hrel.idx #[])[hrel.k]'hrel.hk) := by
@@ -2054,6 +2125,7 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
               (descr_succ_fall (by rw [← ins_isTerm_descr]; exact hnt) hk1)
             refine ⟨hk1, by rw [hj_eq']; exact hj1, fun f1 f1' _ _ hmk =>
               Or.inr ⟨liveIn, pcMap, hv, by rw [hj_eq', hpm1], by rw [hj_eq']; exact hj1,
+                hno_next,
                 hmk (liveIn.getD (hrel.k + 1) #[]) hr1_sz fun v hv' hrv hd =>
                   hprop1 v hv' hrv (hdef_P0 v ▸ hd)⟩⟩)
           (fun fnIdx ab rb hcall hc => by
@@ -2077,6 +2149,7 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
               exact hwf1.2
             refine ⟨hk1, by rw [hj_eq']; exact hj1, fun res hrl =>
               Or.inr ⟨liveIn, pcMap, hv, by rw [hj_eq', hpm1], by rw [hj_eq']; exact hj1,
+                hno_next,
                 frameAgree_writeSlice_both s.frame s'.frame rb.toNat res hfa hr1_sz
                   (by omega) fun v hv' hrv hnotIn =>
                     hprop1 v hv' hrv (by
@@ -2090,6 +2163,10 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
               (by have hst := descr_succ_tgt (entry := 0) (codeLen := (s0s.getD hrel.idx #[]).size)
                     (k := hrel.k) (by rw [← ins_tgt_descr]; exact ht)
                   rw [Nat.sub_zero] at hst; exact hst)
+            have hhit_t :
+                (computeTargets 0 (s0s.getD hrel.idx #[])).getD tgt.toNat false = true := by
+              simpa using computeTargets_hit 0 (s0s.getD hrel.idx #[]) hrel.k hrel.hk tgt ht
+                (by simpa using hkt)
             have hm0 := prefixSliceSum_mono s0s (hrel.idx + 1) P.fns.size (by omega)
             have hm' := prefixSliceSum_mono outs (hrel.idx + 1) P.fns.size (by omega)
             simp only [prefixSliceSum] at hm0 hm'
@@ -2105,6 +2182,7 @@ private theorem packSlicesZero_elimDead_aux {P : Prog} (hwf : P.wf = true) (hcl 
               by rw [hgt0, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hlt'],
               fun f1 f1' _ _ hmk =>
                 Or.inr ⟨liveIn, pcMap, hv, hgt0, by rw [hgt0]; exact hjt,
+                  isValidSelfJs8At_false_of_target hkt hhit_t,
                   hmk (liveIn.getD tgt.toNat #[]) hrt_sz fun v hv' hrv hd =>
                     hpropt v hv' hrv (hdef_P0 v ▸ hd)⟩⟩)
 
@@ -2270,48 +2348,58 @@ public theorem elimDeadProg1_sound {P : Prog} {prot : Array (Array Bool)} {whole
 private theorem fuseAmode_step_eq (P : Prog) :
     fuseAmode P = P ∨
     ∃ (prot : Array (Array Bool)) (wholeFn : Array Bool)
-      (P1 : Prog) (r2 r3 r4 : Prog × Array (Array Bool) × Bool),
+      (P1 : Prog) (r2 r3 r4 r5 : Prog × Array (Array Bool) × Bool),
       P1 = foldAmodeProg P prot wholeFn ∧
       r2 = elimDeadProg1 P1 prot wholeFn ∧
       r3 = elimDeadProg1 r2.1 r2.2.1 wholeFn ∧
       r4 = elimDeadProg1 r3.1 r3.2.1 wholeFn ∧
-      (fuseAmode P = r2.1 ∨ fuseAmode P = r3.1 ∨ fuseAmode P = r4.1) := by
+      r5 = elimDeadProg1 r4.1 r4.2.1 wholeFn ∧
+      (fuseAmode P = r2.1 ∨ fuseAmode P = r3.1 ∨ fuseAmode P = r4.1 ∨ fuseAmode P = r5.1) := by
   unfold fuseAmode
   split
   · exact Or.inl rfl
   · right
-    refine ⟨(computeKernelProt P).1, (computeKernelProt P).2, _, _, _, _, rfl, rfl, rfl, rfl, ?_⟩
+    refine ⟨(computeKernelProt P).1, (computeKernelProt P).2, _, _, _, _, _,
+      rfl, rfl, rfl, rfl, rfl, ?_⟩
     dsimp only
     split
     · exact Or.inl rfl
     · split
       · exact Or.inr (Or.inl rfl)
-      · exact Or.inr (Or.inr rfl)
+      · split
+        · exact Or.inr (Or.inr (Or.inl rfl))
+        · exact Or.inr (Or.inr (Or.inr rfl))
 
 public theorem fuseAmode_wf (P : Prog) (hwf : P.wf = true) : (fuseAmode P).wf = true := by
-  rcases fuseAmode_step_eq P with h | ⟨prot, wholeFn, P1, r2, r3, r4, hP1, hr2, hr3, hr4, h⟩
+  rcases fuseAmode_step_eq P with
+    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
   · rw [h]; exact hwf
   · have h1 : P1.wf = true := hP1 ▸ foldAmodeProg_wf P prot wholeFn hwf
     have h2 : r2.1.wf = true := hr2 ▸ elimDeadProg1_wf P1 prot wholeFn h1
     have h3 : r3.1.wf = true := hr3 ▸ elimDeadProg1_wf r2.1 r2.2.1 wholeFn h2
     have h4 : r4.1.wf = true := hr4 ▸ elimDeadProg1_wf r3.1 r3.2.1 wholeFn h3
-    rcases h with h | h | h <;> rw [h]
+    have h5 : r5.1.wf = true := hr5 ▸ elimDeadProg1_wf r4.1 r4.2.1 wholeFn h4
+    rcases h with h | h | h | h <;> rw [h]
     · exact h2
     · exact h3
     · exact h4
+    · exact h5
 
 public theorem fuseAmode_closed (P : Prog) (hc : P.closed = true) :
     (fuseAmode P).closed = true := by
-  rcases fuseAmode_step_eq P with h | ⟨prot, wholeFn, P1, r2, r3, r4, hP1, hr2, hr3, hr4, h⟩
+  rcases fuseAmode_step_eq P with
+    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
   · rw [h]; exact hc
   · have h1 : P1.closed = true := hP1 ▸ foldAmodeProg_closed P prot wholeFn hc
     have h2 : r2.1.closed = true := hr2 ▸ elimDeadProg1_closed P1 prot wholeFn h1
     have h3 : r3.1.closed = true := hr3 ▸ elimDeadProg1_closed r2.1 r2.2.1 wholeFn h2
     have h4 : r4.1.closed = true := hr4 ▸ elimDeadProg1_closed r3.1 r3.2.1 wholeFn h3
-    rcases h with h | h | h <;> rw [h]
+    have h5 : r5.1.closed = true := hr5 ▸ elimDeadProg1_closed r4.1 r4.2.1 wholeFn h4
+    rcases h with h | h | h | h <;> rw [h]
     · exact h2
     · exact h3
     · exact h4
+    · exact h5
 
 public theorem fuseAmode_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
     (hfind : P.findFn name = some idx) (hfn : P.fns[idx]? = some fn) :
@@ -2320,7 +2408,8 @@ public theorem fuseAmode_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : Fn
     (fuseAmode P).fns[idx]? = some fn' ∧
     fn'.arity = fn.arity ∧ fn'.retCount = fn.retCount ∧ fn'.numSlots = fn.numSlots := by
   dsimp only
-  rcases fuseAmode_step_eq P with h | ⟨prot, wholeFn, P1, r2, r3, r4, hP1, hr2, hr3, hr4, h⟩
+  rcases fuseAmode_step_eq P with
+    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
   · rw [h]; simp only [hfind, hfn, Option.getD_some, and_self]
   · obtain ⟨hf1, hfn1, har1, hrc1, hns1⟩ := foldAmodeProg_fn_spec P prot wholeFn name hfind hfn
     rw [← hP1] at hf1 hfn1 har1 hrc1 hns1
@@ -2330,18 +2419,24 @@ public theorem fuseAmode_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : Fn
     rw [← hr3] at hf3 hfn3 har3 hrc3 hns3
     obtain ⟨hf4, hfn4, har4, hrc4, hns4⟩ := elimDeadProg1_fn_spec r3.1 r3.2.1 wholeFn name hf3 hfn3
     rw [← hr4] at hf4 hfn4 har4 hrc4 hns4
-    rcases h with h | h | h <;> rw [h]
+    obtain ⟨hf5, hfn5, har5, hrc5, hns5⟩ := elimDeadProg1_fn_spec r4.1 r4.2.1 wholeFn name hf4 hfn4
+    rw [← hr5] at hf5 hfn5 har5 hrc5 hns5
+    rcases h with h | h | h | h <;> rw [h]
     · exact ⟨hf2, hfn2, har2.trans har1, hrc2.trans hrc1, hns2.trans hns1⟩
     · exact ⟨hf3, hfn3, har3.trans (har2.trans har1), hrc3.trans (hrc2.trans hrc1),
         hns3.trans (hns2.trans hns1)⟩
     · exact ⟨hf4, hfn4, har4.trans (har3.trans (har2.trans har1)),
         hrc4.trans (hrc3.trans (hrc2.trans hrc1)), hns4.trans (hns3.trans (hns2.trans hns1))⟩
+    · exact ⟨hf5, hfn5, har5.trans (har4.trans (har3.trans (har2.trans har1))),
+        hrc5.trans (hrc4.trans (hrc3.trans (hrc2.trans hrc1))),
+        hns5.trans (hns4.trans (hns3.trans (hns2.trans hns1)))⟩
 
 public theorem fuseAmode_sound {P : Prog} {fn : String} {args : List UInt64} {m m' : Mem 64}
     {n : Nat} {rs : List UInt64} (hwf : P.wf = true)
     (hrun : AVM.run P n (AVM.init P fn args m) = .done rs m') :
     ∃ n', AVM.run (fuseAmode P) n' (AVM.init (fuseAmode P) fn args m) = .done rs m' := by
-  rcases fuseAmode_step_eq P with h | ⟨prot, wholeFn, P1, r2, r3, r4, hP1, hr2, hr3, hr4, h⟩
+  rcases fuseAmode_step_eq P with
+    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
   · rw [h]; exact ⟨n, hrun⟩
   · have hwf1 : P1.wf = true := hP1 ▸ foldAmodeProg_wf P prot wholeFn hwf
     obtain ⟨n1, hrun1⟩ := foldAmodeProg_sound (prot := prot) (wholeFn := wholeFn) hwf hrun
@@ -2352,11 +2447,15 @@ public theorem fuseAmode_sound {P : Prog} {fn : String} {args : List UInt64} {m 
     have hwf3 : r3.1.wf = true := hr3 ▸ elimDeadProg1_wf r2.1 r2.2.1 wholeFn hwf2
     obtain ⟨n3, hrun3⟩ := elimDeadProg1_sound (prot := r2.2.1) (wholeFn := wholeFn) hwf2 hrun2
     rw [← hr3] at hrun3
+    have hwf4 : r4.1.wf = true := hr4 ▸ elimDeadProg1_wf r3.1 r3.2.1 wholeFn hwf3
     obtain ⟨n4, hrun4⟩ := elimDeadProg1_sound (prot := r3.2.1) (wholeFn := wholeFn) hwf3 hrun3
     rw [← hr4] at hrun4
-    rcases h with h | h | h <;> rw [h]
+    obtain ⟨n5, hrun5⟩ := elimDeadProg1_sound (prot := r4.2.1) (wholeFn := wholeFn) hwf4 hrun4
+    rw [← hr5] at hrun5
+    rcases h with h | h | h | h <;> rw [h]
     · exact ⟨n2, hrun2⟩
     · exact ⟨n3, hrun3⟩
     · exact ⟨n4, hrun4⟩
+    · exact ⟨n5, hrun5⟩
 
 end LeanQbe.T.FastInterp

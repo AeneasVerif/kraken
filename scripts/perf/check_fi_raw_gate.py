@@ -270,11 +270,9 @@ WRAP_PATTERN_SPECS: tuple[WrapPatternSpec, ...] = (
 
 _PROBE_NONLTO_FASTINTERP_STEMS: tuple[str, ...] = (
     "Pack64VM",
-    "LimbKernel",
     "LimbAddKernel",
     "MemBitKernel",
     "SortShiftKernel",
-    "Pack64NatDiv",
 )
 
 

@@ -1077,7 +1077,8 @@ private theorem encodeDirectiveAt_branch_decode
     ⟨sym, rfl, rfl, rfl⟩ | ⟨c0, sym, rfl, rfl, rfl, hel, rfl⟩ |
       ⟨c0, v, rfl, rfl, rfl, hel, hev, rfl⟩
   · rcases hdelta with ⟨tpc, hlkp, rfl⟩
-    have hrel : xedRelMatches (.label sym) o0 (if isShort then 8 else 32)
+    have hrel : xedRelMatches (.sub (.label sym) .after_current_instruction) o0
+        (if isShort then 8 else 32)
         (baseAddr + Int64.ofNat curPc) (encodePacket pkt).length labels := by
       refine ⟨hlhs, hdwOr, disp, ho0i, ?_⟩
       dsimp only [extractRelLabel?]

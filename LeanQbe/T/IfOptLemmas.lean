@@ -295,18 +295,6 @@ private theorem ifOptB_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
   | _, .cons _ bs, h =>
     ⟨h .here (Tup.units _), ifOptB_callsOk bitsOnly depth next bs fun i => h (.there i)⟩
 
-private theorem ifOptWith_group_true_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (depth next : Nat) {sig : List (List Ty)}
-    (b : Tup (JLabel L) sig → Blocks (IVal V) (JLabel L) rs sig)
-    (k : Tup (JLabel L) sig → Expr (IVal V) (JLabel L) rs) :
-    ifOptWith true depth next (.group b k) =
-      .group
-        (fun Js => ifOptBWith true (depth + sig.length) next (b (tagLabels depth Js)))
-        (fun Js => ifOptWith true (depth + sig.length) next (k (tagLabels depth Js))) := by
-  cases sig with
-  | nil => rfl
-  | cons _ s => cases s <;> rfl
-
 /-! ## Diamond hoisting `WP` and jump normalization -/
 
 theorem hoistDiamond_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {jTs : List Ty}
@@ -429,6 +417,23 @@ private theorem iKeyEq_freshIVals {V₁ V₂ : Ty → Type} {G : Ctx (IVal V₁)
   intro p hp
   rcases List.mem_append.1 hp with hp | hp
   · exact iKeyEq_freshIVals_mem n xs₁ xs₂ p hp
+  · exact hG p hp
+
+private theorem iKeyEq_dummyIVals_mem {V₁ V₂ : Ty → Type} :
+    (ts : List Ty) → (n : Nat) →
+    ∀ p ∈ Tup.zip (dummyIVals (V := V₁) ts n) (dummyIVals (V := V₂) ts n), p.2.1.2 = p.2.2.2
+  | [], _, _, hp => nomatch hp
+  | _ :: ts, n, p, hp => by
+    cases hp with
+    | head => rfl
+    | tail _ hp => exact iKeyEq_dummyIVals_mem ts (n + 1) p hp
+
+private theorem iKeyEq_dummyIVals {V₁ V₂ : Ty → Type} {G : Ctx (IVal V₁) (IVal V₂)}
+    (hG : IKeyEq G) (ts : List Ty) (n : Nat) :
+    IKeyEq (Tup.zip (dummyIVals (V := V₁) ts n) (dummyIVals (V := V₂) ts n) ++ G) := by
+  intro p hp
+  rcases List.mem_append.1 hp with hp | hp
+  · exact iKeyEq_dummyIVals_mem ts n p hp
   · exact hG p hp
 
 private theorem tryPureJnzDiamond_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -593,6 +598,180 @@ private theorem tryStoreJnzDiamond_none_eq {V₁ V₂ : Ty → Type} {L₁ L₂ 
       | none => rfl
       | some _ => rw [hsp] at h1; simp at h1
 
+private theorem tryJnzDiamond_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
+    {G' : Ctx V₁ V₂} {D' : Ctx L₁ L₂} {next : Nat}
+    {c₁ : Arg (IVal V₁) .bool} {c₂ : Arg (IVal V₂) .bool}
+    {t₁ e₁ : Expr (IVal V₁) (JLabel L₁) rs} {t₂ e₂ : Expr (IVal V₂) (JLabel L₂) rs}
+    (hc : ArgRel G .bool c₁ c₂) (ht : Wf G D t₁ t₂) (he : Wf G D e₁ e₂)
+    (hG : IRelG G' G) (hD : TagD D D') (hKey : IKeyEq G) {r₁ : Expr V₁ L₁ rs}
+    (h1 : tryJnzDiamond true next c₁ t₁ e₁ = some r₁) :
+    ∃ r₂, tryJnzDiamond true next c₂ t₂ e₂ = some r₂ ∧ Wf G' D' r₁ r₂ := by
+  dsimp only [tryJnzDiamond] at h1 ⊢
+  cases hp1 : tryPureJnzDiamond true next c₁ t₁ e₁ with
+  | some rp₁ =>
+    rw [hp1] at h1; injection h1 with h1'; subst h1'
+    rcases tryPureJnzDiamond_wf hc ht he hG hD hp1 with ⟨r₂, hp2, hwfR⟩
+    rw [hp2]; exact ⟨r₂, rfl, hwfR⟩
+  | none =>
+    rw [hp1] at h1; rw [tryPureJnzDiamond_none_eq next ht he hD hp1]
+    exact tryStoreJnzDiamond_wf hc ht he hG hD hKey h1
+
+private theorem tryJnzDiamond_none_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs : List Ty} {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
+    {D' : Ctx L₁ L₂} (next : Nat) {c₁ : Arg (IVal V₁) .bool} {c₂ : Arg (IVal V₂) .bool}
+    {t₁ e₁ : Expr (IVal V₁) (JLabel L₁) rs} {t₂ e₂ : Expr (IVal V₂) (JLabel L₂) rs}
+    (ht : Wf G D t₁ t₂) (he : Wf G D e₁ e₂) (hD : TagD D D') (hKey : IKeyEq G)
+    (h1 : tryJnzDiamond true next c₁ t₁ e₁ = none) :
+    tryJnzDiamond true next c₂ t₂ e₂ = none := by
+  dsimp only [tryJnzDiamond] at h1 ⊢
+  cases hp1 : tryPureJnzDiamond true next c₁ t₁ e₁ with
+  | some _ => rw [hp1] at h1; cases h1
+  | none =>
+    rw [hp1] at h1; rw [tryPureJnzDiamond_none_eq next ht he hD hp1]
+    exact tryStoreJnzDiamond_none_eq next ht he hD hKey h1
+
+private theorem tryJnzDiamond_isSome_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs : List Ty} {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
+    {D' : Ctx L₁ L₂} (next : Nat) {c₁ : Arg (IVal V₁) .bool} {c₂ : Arg (IVal V₂) .bool}
+    {t₁ e₁ : Expr (IVal V₁) (JLabel L₁) rs} {t₂ e₂ : Expr (IVal V₂) (JLabel L₂) rs}
+    (_hc : ArgRel G .bool c₁ c₂) (ht : Wf G D t₁ t₂) (he : Wf G D e₁ e₂)
+    (hD : TagD D D') (hKey : IKeyEq G) :
+    (tryJnzDiamond true next c₁ t₁ e₁).isSome = (tryJnzDiamond true next c₂ t₂ e₂).isSome := by
+  cases h1 : tryJnzDiamond true next c₁ t₁ e₁ with
+  | none => rw [tryJnzDiamond_none_eq next ht he hD hKey h1]; rfl
+  | some _ =>
+    have hKeySym : IKeyEq G.flip := fun p hp => by
+      rcases List.mem_map.1 hp with ⟨q, hq, rfl⟩; exact (hKey q hq).symm
+    have hDSym : TagD D.flip D'.flip := fun p hp => by
+      rcases List.mem_map.1 hp with ⟨⟨ts, j₁, j₂⟩, hq, rfl⟩
+      have hd := hD _ hq
+      cases j₁ <;> cases j₂ <;> dsimp only [Ctx.flip] at hd ⊢ <;>
+        first
+        | exact False.elim hd
+        | exact List.mem_map.2 ⟨⟨ts, _, _⟩, hd, rfl⟩
+        | exact ⟨hd.1.symm, List.mem_map.2 ⟨⟨ts, _, _⟩, hd.2, rfl⟩⟩
+    cases h2 : tryJnzDiamond true next c₂ t₂ e₂ with
+    | some _ => rfl
+    | none =>
+      rw [tryJnzDiamond_none_eq next ht.symm he.symm hDSym hKeySym h2] at h1
+      cases h1
+
+private theorem hasShortCand_eq_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs : List Ty} (bId : Nat) {D : Ctx (JLabel L₁) (JLabel L₂)} {D' : Ctx L₁ L₂}
+    (hD : TagD D D') :
+    ∀ (fuel next : Nat) {G : Ctx (IVal V₁) (IVal V₂)}
+      {b0₁ : Expr (IVal V₁) (JLabel L₁) rs} {b0₂ : Expr (IVal V₂) (JLabel L₂) rs}
+      {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs},
+    IKeyEq G → Wf G D b0₁ b0₂ → Wf G D e₁ e₂ →
+    hasShortCand bId b0₁ fuel next e₁ = hasShortCand bId b0₂ fuel next e₂
+  | 0, _, _, _, _, _, _, _, _, _ => rfl
+  | fuel + 1, next, G, b0₁, b0₂, _, _, hKey, hb0, hwf => by
+    cases hwf with
+    | let_ _ hk =>
+      exact hasShortCand_eq_of_wf bId hD fuel (next + _)
+        (iKeyEq_dummyIVals hKey _ next)
+        (hb0.weaken_G fun _ h => List.mem_append_right _ h)
+        (hk (dummyIVals _ next) (dummyIVals _ next))
+    | load _ _ hk =>
+      exact hasShortCand_eq_of_wf bId hD fuel (next + 1)
+        (IKeyEq.oneSame hKey _ _ (.var next))
+        (hb0.weaken_G fun _ h => List.mem_cons_of_mem _ h)
+        (hk (.imm default, .var next) (.imm default, .var next))
+    | store _ _ hk =>
+      exact hasShortCand_eq_of_wf bId hD fuel next hKey hb0 hk
+    | call _ _ hk =>
+      exact hasShortCand_eq_of_wf bId hD fuel (next + _)
+        (iKeyEq_dummyIVals hKey _ next)
+        (hb0.weaken_G fun _ h => List.mem_append_right _ h)
+        (hk (dummyIVals _ next) (dummyIVals _ next))
+    | jnz hc ht he =>
+      dsimp only [hasShortCand]
+      rw [noTagJump_eq_of_wf bId hD 32 ht, noTagJump_eq_of_wf bId hD 32 he,
+          isJumpTag0_eq_of_wf bId he hD, isJumpTag0_eq_of_wf bId ht hD,
+          tryJnzDiamond_isSome_eq next hc ht he hD hKey,
+          tryJnzDiamond_isSome_eq next hc ht hb0 hD hKey,
+          tryJnzDiamond_isSome_eq next hc hb0 he hD hKey,
+          hasShortCand_eq_of_wf bId hD fuel next hKey hb0 ht,
+          hasShortCand_eq_of_wf bId hD fuel next hKey hb0 he]
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => rfl
+
+private theorem ifOptShort_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    (bId : Nat) {D : Ctx (JLabel L₁) (JLabel L₂)} {D' : Ctx L₁ L₂} (hD : TagD D D') :
+    ∀ (fuel next : Nat) {G : Ctx (IVal V₁) (IVal V₂)} {G' : Ctx V₁ V₂}
+      {b0₁ : Expr (IVal V₁) (JLabel L₁) rs} {b0₂ : Expr (IVal V₂) (JLabel L₂) rs}
+      {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs},
+    IKeyEq G → IRelG G' G → Wf G D b0₁ b0₂ → Wf G D e₁ e₂ →
+    Wf G' D' (ifOptShort bId b0₁ fuel next e₁) (ifOptShort bId b0₂ fuel next e₂)
+  | 0, _, _, _, _, _, _, _, _, _, _, _ => .hlt
+  | fuel + 1, next, G, G', b0₁, b0₂, _, _, hKey, hG, hb0, hwf => by
+    cases hwf with
+    | let_ hop hk =>
+      cases hop with
+      | mk code hargs =>
+        exact .let_ (.mk code (trel_iout hG hargs)) fun xs₁ xs₂ =>
+          ifOptShort_wf bId hD fuel (next + _)
+            (iKeyEq_freshIVals hKey _ xs₁ xs₂ next) (hG.freshIVals xs₁ xs₂ next)
+            (hb0.weaken_G fun _ h => List.mem_append_right _ h)
+            (hk (freshIVals _ xs₁ next) (freshIVals _ xs₂ next))
+    | load t ha hk =>
+      exact .load t (argRel_iout hG ha) fun v₁ v₂ =>
+        ifOptShort_wf bId hD fuel (next + 1)
+          (IKeyEq.oneSame hKey _ _ (.var next)) (hG.freshOne v₁ v₂ next)
+          (hb0.weaken_G fun _ h => List.mem_cons_of_mem _ h)
+          (hk (.var v₁, .var next) (.var v₂, .var next))
+    | store hv ha hk =>
+      exact .store (argRel_iout hG hv) (argRel_iout hG ha)
+        (ifOptShort_wf bId hD fuel next hKey hG hb0 hk)
+    | call f hargs hk =>
+      exact .call f (trel_iout hG hargs) fun xs₁ xs₂ =>
+        ifOptShort_wf bId hD fuel (next + _)
+          (iKeyEq_freshIVals hKey _ xs₁ xs₂ next) (hG.freshIVals xs₁ xs₂ next)
+          (hb0.weaken_G fun _ h => List.mem_append_right _ h)
+          (hk (freshIVals _ xs₁ next) (freshIVals _ xs₂ next))
+    | @jnz _ _ c₁ c₂ t₁ t₂ e₁' e₂' hc ht he =>
+      dsimp only [ifOptShort, tryShortJnz]
+      have hfb : Wf G' D'
+          (.jnz (iout c₁) (ifOptShort bId b0₁ fuel next t₁) (ifOptShort bId b0₁ fuel next e₁'))
+          (.jnz (iout c₂) (ifOptShort bId b0₂ fuel next t₂) (ifOptShort bId b0₂ fuel next e₂')) :=
+        .jnz (argRel_iout hG hc)
+          (ifOptShort_wf bId hD fuel next hKey hG hb0 ht)
+          (ifOptShort_wf bId hD fuel next hKey hG hb0 he)
+      rw [noTagJump_eq_of_wf bId hD 32 ht, noTagJump_eq_of_wf bId hD 32 he,
+          isJumpTag0_eq_of_wf bId he hD, isJumpTag0_eq_of_wf bId ht hD]
+      by_cases h1 : (noTagJump 32 bId t₂ && noTagJump 32 bId e₂') = true
+      · simp only [h1, ↓reduceIte]
+        cases hd1 : tryJnzDiamond true next c₁ t₁ e₁' with
+        | some r₁ =>
+          rcases tryJnzDiamond_wf hc ht he hG hD hKey hd1 with ⟨r₂, hd2, hwfR⟩
+          rw [hd2]; exact hwfR
+        | none => rw [tryJnzDiamond_none_eq next ht he hD hKey hd1]; exact hfb
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+        by_cases h2 : (isJumpTag0 bId e₂' && noTagJump 32 bId t₂) = true
+        · simp only [h2, ↓reduceIte]
+          cases hd1 : tryJnzDiamond true next c₁ t₁ b0₁ with
+          | some r₁ =>
+            rcases tryJnzDiamond_wf hc ht hb0 hG hD hKey hd1 with ⟨r₂, hd2, hwfR⟩
+            rw [hd2]; exact hwfR
+          | none => rw [tryJnzDiamond_none_eq next ht hb0 hD hKey hd1]; exact hfb
+        · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+          by_cases h3 : (isJumpTag0 bId t₂ && noTagJump 32 bId e₂') = true
+          · simp only [h3, ↓reduceIte]
+            cases hd1 : tryJnzDiamond true next c₁ b0₁ e₁' with
+            | some r₁ =>
+              rcases tryJnzDiamond_wf hc hb0 he hG hD hKey hd1 with ⟨r₂, hd2, hwfR⟩
+              rw [hd2]; exact hwfR
+            | none => rw [tryJnzDiamond_none_eq next hb0 he hD hKey hd1]; exact hfb
+          · simp only [h3, Bool.false_eq_true, ↓reduceIte]; exact hfb
+    | @jump _ _ _ j₁ j₂ _ _ hj hargs =>
+      have hj' := hD _ hj
+      cases j₁ <;> cases j₂ <;> dsimp only [ifOptShort, unwrapJLabel] <;> simp_all
+      · exact .jump hj' (trel_iout hG hargs)
+      · exact .jump hj'.2 (trel_iout hG hargs)
+    | ret hvs => exact .ret (trel_iout hG hvs)
+    | exit f hargs => exact .exit f (trel_iout hG hargs)
+    | hlt | group _ _ => exact .hlt
+
 private theorem ifOptWith_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
     {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs}
@@ -655,7 +834,7 @@ private theorem ifOptWith_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
   | hlt =>
     intro _ _ _ _ _ _ _
     exact .hlt
-  | @group G D sig b₁ b₂ k₁ k₂ _ hk ihb ihk =>
+  | @group G D sig b₁ b₂ k₁ k₂ hb hk ihb ihk =>
     intro hKey G' D' hG hD depth next
     cases bitsOnly
     · cases sig with
@@ -697,14 +876,52 @@ private theorem ifOptWith_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
               (TagD.append_outer hD Js₁ Js₂) (depth + rest.length + 2) (next + _)
           · exact ihk (Js₁.map fun _ l => .outer l) (Js₂.map fun _ l => .outer l)
               hKey hG (TagD.append_outer hD Js₁ Js₂) (depth + rest.length + 2) next
-    · rw [ifOptWith_group_true_eq, ifOptWith_group_true_eq]
-      refine .group (fun Js₁ Js₂ => WfB.of_get fun i xs₁ xs₂ => ?_) fun Js₁ Js₂ => ?_
-      · rw [ifOptB_get, ifOptB_get]
-        exact ihb (tagLabels depth Js₁) (tagLabels depth Js₂)
-          i _ _ (iKeyEq_freshIVals hKey _ xs₁ xs₂ next) (hG.freshIVals xs₁ xs₂ next)
-          (TagD.append_tag hD depth Js₁ Js₂) (depth + sig.length) (next + _)
-      · exact ihk (tagLabels depth Js₁) (tagLabels depth Js₂)
-          hKey hG (TagD.append_tag hD depth Js₁ Js₂) (depth + sig.length) next
+    · cases sig with
+      | nil =>
+        refine .group (fun Js₁ Js₂ => WfB.of_get fun i => nomatch i) fun Js₁ Js₂ => ?_
+        exact ihk (tagLabels depth Js₁) (tagLabels depth Js₂)
+          hKey hG (TagD.append_tag hD depth Js₁ Js₂) depth next
+      | cons ts sig' =>
+        cases sig' with
+        | nil =>
+          dsimp only [ifOptWith]
+          refine .group (fun Js₁ Js₂ => WfB.of_get fun i xs₁ xs₂ => ?_) fun Js₁ Js₂ => ?_
+          · rw [ifOptB_get, ifOptB_get]
+            exact ihb (tagLabels depth Js₁) (tagLabels depth Js₂)
+              i _ _ (iKeyEq_freshIVals hKey _ xs₁ xs₂ next) (hG.freshIVals xs₁ xs₂ next)
+              (TagD.append_tag hD depth Js₁ Js₂) (depth + 1) (next + _)
+          · have hD₁ := TagD.append_tag hD depth Js₁ Js₂
+            cases ts with
+            | cons _ _ =>
+              dsimp only [tryShortGroup, Option.getD]
+              exact ihk (tagLabels depth Js₁) (tagLabels depth Js₂) hKey hG hD₁ (depth + 1) next
+            | nil =>
+              dsimp only [tryShortGroup]
+              have hb0_raw := WfB.get (hb (tagLabels depth Js₁) (tagLabels depth Js₂)) .here () ()
+              dsimp only [Tup.zip, List.nil_append] at hb0_raw
+              have hkt := hk (tagLabels depth Js₁) (tagLabels depth Js₂)
+              have hcan : canShortGroup depth (((b₁ (tagLabels depth Js₁)).get .here) ()) next
+                  (k₁ (tagLabels depth Js₁)) =
+                canShortGroup depth (((b₂ (tagLabels depth Js₂)).get .here) ()) next
+                  (k₂ (tagLabels depth Js₂)) := by
+                dsimp only [canShortGroup]
+                rw [noTagJump_eq_of_wf depth hD₁ 32 hb0_raw, noGroupExpr_eq_of_wf 32 hkt,
+                    hasShortCand_eq_of_wf depth hD₁ 32 next hKey hb0_raw hkt]
+              rw [hcan]
+              cases canShortGroup depth (((b₂ (tagLabels depth Js₂)).get .here) ()) next
+                  (k₂ (tagLabels depth Js₂)) with
+              | true => exact ifOptShort_wf depth hD₁ 32 next hKey hG hb0_raw hkt
+              | false =>
+                exact ihk (tagLabels depth Js₁) (tagLabels depth Js₂) hKey hG hD₁ (depth + 1) next
+        | cons ts₂ rest =>
+          dsimp only [ifOptWith]
+          refine .group (fun Js₁ Js₂ => WfB.of_get fun i xs₁ xs₂ => ?_) fun Js₁ Js₂ => ?_
+          · rw [ifOptB_get, ifOptB_get]
+            exact ihb (tagLabels depth Js₁) (tagLabels depth Js₂)
+              i _ _ (iKeyEq_freshIVals hKey _ xs₁ xs₂ next) (hG.freshIVals xs₁ xs₂ next)
+              (TagD.append_tag hD depth Js₁ Js₂) (depth + rest.length + 2) (next + _)
+          · exact ihk (tagLabels depth Js₁) (tagLabels depth Js₂)
+              hKey hG (TagD.append_tag hD depth Js₁ Js₂) (depth + rest.length + 2) next
 
 /-- Well-formedness preservation for `ifOptWith`, proved via `Wf.induct`. -/
 theorem ifOptWith_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -881,7 +1098,7 @@ private theorem ifOptWith_wp_aux {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   | hlt =>
     intro _ _ _ _ _ _ hw
     exact hw
-  | @group G D sig b₁ b₂ k₁ k₂ _ hk ihb ihk =>
+  | @group G D sig b₁ b₂ k₁ k₂ hb hk ihb ihk =>
     intro depth hD next ρ hG m hw
     cases bitsOnly
     · cases sig with
@@ -929,17 +1146,88 @@ private theorem ifOptWith_wp_aux {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
             ((TagContD.append_outer hD Js).mono
               (show depth ≤ depth + rest.length + 2 by omega))
             (next + ts'.length) (fupdTup ρ next xs) (hG.freshIVals xs) m' hb'
-    · rw [ifOptWith_group_true_eq]
-      dsimp only [wp] at hw ⊢
-      intro Js hclosed
-      refine ihk (tagLabels depth Js) Js (TagContD.append_tag hD Js) next ρ hG m (hw Js ?_)
-      rw [closed_iff] at hclosed ⊢
-      intro ts' i xs m' hb'
-      apply hclosed i xs m'
-      rw [ifOptB_get]
-      exact ihb (tagLabels depth Js) Js i (freshIVals ts' xs next) xs
-        (TagContD.append_tag hD Js) (next + ts'.length)
-        (fupdTup ρ next xs) (hG.freshIVals xs) m' hb'
+    · cases sig with
+      | nil =>
+        dsimp only [ifOptWith, wp] at hw ⊢
+        intro Js hclosed
+        refine ihk (tagLabels depth Js) Js (TagContD.append_tag hD Js) next ρ hG m (hw Js ?_)
+        rw [closed_iff] at hclosed ⊢
+        intro _ i; exact nomatch i
+      | cons ts sig' =>
+        cases sig' with
+        | nil =>
+          dsimp only [ifOptWith, wp] at hw ⊢
+          intro Js hclosed
+          have hclosed_out : Closed Γ Q X (b₂ Js) Js := by
+            rw [closed_iff] at hclosed ⊢
+            intro ts' i xs m' hb'
+            apply hclosed i xs m'
+            rw [ifOptB_get]
+            exact ihb (tagLabels depth Js) Js i (freshIVals ts' xs next) xs
+              (TagContD.append_tag hD Js) (next + ts'.length)
+              (fupdTup ρ next xs) (hG.freshIVals xs) m' hb'
+          cases ts with
+          | cons _ _ =>
+            dsimp only [tryShortGroup, Option.getD]
+            exact ihk (tagLabels depth Js) Js (TagContD.append_tag hD Js) next ρ hG m
+              (hw Js hclosed_out)
+          | nil =>
+            dsimp only [tryShortGroup]
+            cases hcan : canShortGroup depth (((b₁ (tagLabels depth Js)).get .here) ()) next
+                (k₁ (tagLabels depth Js)) with
+            | false =>
+              dsimp only [Option.getD]
+              exact ihk (tagLabels depth Js) Js (TagContD.append_tag hD Js) next ρ hG m
+                (hw Js hclosed_out)
+            | true =>
+              rcases Js with ⟨J_out, ⟨⟩⟩
+              dsimp only [Option.getD]
+              simp only [canShortGroup, Bool.and_eq_true] at hcan
+              let b0₁ := ((b₁ (tagLabels depth (J_out, ()))).get .here) ()
+              let b0_out := ((b₂ (J_out, ())).get .here) ()
+              let J_src : Cont [] := fun u m' => wp Γ Q X b0_out m' ∧ J_out u m'
+              let Js_src : Tup Cont [[]] := (J_src, ())
+              have hb0_out : Wf G (⟨[], .tag depth J_out, J_out⟩ :: D) b0₁ b0_out := by
+                have h := WfB.get (hb (tagLabels depth (J_out, ())) (J_out, ())) .here () ()
+                dsimp only [Tup.zip, List.nil_append] at h
+                exact h
+              have hb0_src : Wf G (⟨[], .tag depth J_out, J_src⟩ :: D) b0₁
+                  (((b₂ Js_src).get .here) ()) := by
+                have h := WfB.get (hb (tagLabels depth (J_out, ())) Js_src) .here () ()
+                dsimp only [Tup.zip, List.nil_append] at h
+                exact h
+              have hrel : RelContD (⟨[], .tag depth J_out, J_src⟩ :: D)
+                  (⟨[], .tag depth J_out, J_out⟩ :: D) :=
+                RelContD.of_short hD (fun _ _ h => h.2)
+              have hclosed_src : Closed Γ Q X (b₂ Js_src) Js_src := by
+                rw [closed_iff]
+                intro ts' i xs m' hbm
+                cases i with
+                | here =>
+                  cases xs
+                  have hbout : wp Γ Q X b0_out m' :=
+                    wp_rel_mono b0₁ hb0_src hb0_out hrel hG hbm
+                  have hjout : J_out () m' := by
+                    rw [closed_iff] at hclosed_out
+                    exact hclosed_out .here () m' hbout
+                  exact ⟨hbout, hjout⟩
+                | there i => nomatch i
+              have hkt_src : Wf G (⟨[], .tag depth J_out, J_src⟩ :: D)
+                  (k₁ (tagLabels depth (J_out, ()))) (k₂ Js_src) := by
+                simpa [tagLabels, Tup.zip] using hk (tagLabels depth (J_out, ())) Js_src
+              exact ifOptShort_wp hD hcan.1.1 (fun _ _ h => h) 32 hcan.1.2
+                hkt_src hkt_src hb0_out hG (hw Js_src hclosed_src)
+        | cons ts₂ rest =>
+          dsimp only [ifOptWith, wp] at hw ⊢
+          intro Js hclosed
+          refine ihk (tagLabels depth Js) Js (TagContD.append_tag hD Js) next ρ hG m (hw Js ?_)
+          rw [closed_iff] at hclosed ⊢
+          intro ts' i xs m' hb'
+          apply hclosed i xs m'
+          rw [ifOptB_get]
+          exact ihb (tagLabels depth Js) Js i (freshIVals ts' xs next) xs
+            (TagContD.append_tag hD Js) (next + ts'.length)
+            (fupdTup ρ next xs) (hG.freshIVals xs) m' hb'
 
 /-- Weakest-precondition refinement for `ifOptWith`, proved via `Wf.induct`. -/
 theorem ifOptWith_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1712,7 +2000,8 @@ theorem Func.ifOptWith_wf (bitsOnly : Bool) {as rs : List Ty} {f : Func as rs} (
     (Func.ifOptWith bitsOnly f).Wf := by
   cases bitsOnly
   · exact Func.ifOptCore_wf false hf
-  · exact Func.cmpSink_wf (Func.ifOptCore_wf true hf)
+  · exact Func.cmpSink_wf (Func.ifOptCore_wf true
+      (Func.ifOptCore_wf true (Func.ifOptCore_wf true hf)))
 
 /-- `Func.ifOpt` preserves relational well-formedness `Func.Wf`. -/
 theorem Func.ifOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) : (Func.ifOpt f).Wf :=
@@ -1752,7 +2041,11 @@ theorem Func.ifOptWith_spec (bitsOnly : Bool) {as rs : List Ty} {f : Func as rs}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.ifOptWith bitsOnly f) xs m Q X := by
   cases bitsOnly
   · exact Func.ifOptCore_spec false hf h
-  · exact Func.cmpSink_spec (Func.ifOptCore_wf true hf) (Func.ifOptCore_spec true hf h)
+  · have hw1 := Func.ifOptCore_wf true hf
+    have hw2 := Func.ifOptCore_wf true hw1
+    have hw3 := Func.ifOptCore_wf true hw2
+    exact Func.cmpSink_spec hw3 (Func.ifOptCore_spec true hw2
+      (Func.ifOptCore_spec true hw1 (Func.ifOptCore_spec true hf h)))
 
 /-- `Func.ifOpt` refines function contracts: any source contract holds on `Func.ifOpt f`. -/
 theorem Func.ifOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
@@ -1834,6 +2127,67 @@ private theorem tryStoreJnzDiamond_callsOk {allowed : List SigEntry} {exits : Li
         subst hs
         exact hoistStoreArms_callsOk jTs sp next c t e fun _ => trivial
 
+private theorem tryJnzDiamond_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {rs : List Ty} (next : Nat) (c : Arg (IVal (fun _ => Unit)) .bool)
+    (t e : Expr (IVal (fun _ => Unit)) (JLabel (fun _ => Unit)) rs)
+    {res : Expr (fun _ => Unit) (fun _ => Unit) rs}
+    (hd : tryJnzDiamond true next c t e = some res) :
+    res.callsOk allowed exits := by
+  dsimp only [tryJnzDiamond] at hd
+  cases hp : tryPureJnzDiamond true next c t e with
+  | some _ =>
+    rw [hp] at hd; injection hd with h; subst h; exact tryPureJnzDiamond_callsOk next c t e hp
+  | none => rw [hp] at hd; exact tryStoreJnzDiamond_callsOk next c t e hd
+
+private theorem ifOptShort_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+    (bId : Nat) (b0 : Expr (IVal (fun _ => Unit)) (JLabel (fun _ => Unit)) rs) :
+    ∀ (fuel : Nat) {G : Ctx (IVal (fun _ => Unit)) (fun _ => Unit)}
+      {D : Ctx (JLabel (fun _ => Unit)) (fun _ => Unit)}
+      {e₁ : Expr (IVal (fun _ => Unit)) (JLabel (fun _ => Unit)) rs}
+      {e₂ : Expr (fun _ => Unit) (fun _ => Unit) rs},
+    Wf G D e₁ e₂ → ∀ next, e₂.callsOk allowed exits →
+      (ifOptShort bId b0 fuel next e₁).callsOk allowed exits
+  | 0, _, _, _, _, _, _, _ => trivial
+  | fuel + 1, _, _, _, _, hwf, next, hc => by
+    cases hwf with
+    | let_ _ hk =>
+      exact ifOptShort_callsOk bId b0 fuel (hk (freshIVals _ (Tup.units _) next) (Tup.units _))
+        (next + _) hc
+    | load _ _ hk =>
+      exact ifOptShort_callsOk bId b0 fuel (hk (.var (), .var next) ()) (next + 1) hc
+    | store _ _ hk =>
+      exact ifOptShort_callsOk bId b0 fuel hk next hc
+    | call _ _ hk =>
+      exact ⟨hc.1, ifOptShort_callsOk bId b0 fuel
+        (hk (freshIVals _ (Tup.units _) next) (Tup.units _)) (next + _) hc.2⟩
+    | @jnz _ _ c₁ _ t₁ _ e₁' _ _ ht he =>
+      dsimp only [ifOptShort, tryShortJnz]
+      have hfb : (Expr.jnz (iout c₁) (ifOptShort bId b0 fuel next t₁)
+          (ifOptShort bId b0 fuel next e₁')).callsOk allowed exits :=
+        ⟨ifOptShort_callsOk bId b0 fuel ht next hc.1,
+         ifOptShort_callsOk bId b0 fuel he next hc.2⟩
+      by_cases h1 : (noTagJump 32 bId t₁ && noTagJump 32 bId e₁') = true
+      · simp only [h1, ↓reduceIte]
+        cases hd : tryJnzDiamond true next c₁ t₁ e₁' with
+        | some _ => exact tryJnzDiamond_callsOk next c₁ t₁ e₁' hd
+        | none => exact hfb
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+        by_cases h2 : (isJumpTag0 bId e₁' && noTagJump 32 bId t₁) = true
+        · simp only [h2, ↓reduceIte]
+          cases hd : tryJnzDiamond true next c₁ t₁ b0 with
+          | some _ => exact tryJnzDiamond_callsOk next c₁ t₁ b0 hd
+          | none => exact hfb
+        · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+          by_cases h3 : (isJumpTag0 bId t₁ && noTagJump 32 bId e₁') = true
+          · simp only [h3, ↓reduceIte]
+            cases hd : tryJnzDiamond true next c₁ b0 e₁' with
+            | some _ => exact tryJnzDiamond_callsOk next c₁ b0 e₁' hd
+            | none => exact hfb
+          · simp only [h3, Bool.false_eq_true, ↓reduceIte]; exact hfb
+    | @jump _ _ _ j₁ _ _ _ _ _ => cases j₁ <;> exact trivial
+    | ret _ | exit _ _ | hlt => exact hc
+    | group _ _ => exact trivial
+
 /-- `ifOptWith` preserves call/exit well-scopedness (`Expr.callsOk`) for any `Wf` expression. -/
 theorem ifOptWith_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     (bitsOnly : Bool)
@@ -1901,12 +2255,35 @@ theorem ifOptWith_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : Lis
           · exact ihb _ (Tup.units _) i (freshIVals _ xs next) (Tup.units _)
               (depth + rest.length + 2) (next + _) (Blocks.callsOk_get hb i)
           · exact ihk _ (Tup.units _) (depth + rest.length + 2) next hk_c
-    · rw [ifOptWith_group_true_eq]
-      dsimp only [Expr.callsOk]
-      refine ⟨ifOptB_callsOk true (depth + sig.length) next _ fun i xs => ?_, ?_⟩
-      · exact ihb _ (Tup.units _) i (freshIVals _ xs next) (Tup.units _)
-          (depth + sig.length) (next + _) (Blocks.callsOk_get hb i)
-      · exact ihk _ (Tup.units _) (depth + sig.length) next hk_c
+    · cases sig with
+      | nil =>
+        exact ⟨(ifOptB_callsOk true depth next _ fun i => nomatch i),
+          ihk () () depth next hk_c⟩
+      | cons ts sig' =>
+        cases sig' with
+        | nil =>
+          dsimp only [ifOptWith, Expr.callsOk]
+          refine ⟨ifOptB_callsOk true (depth + 1) next _ fun i xs => ?_, ?_⟩
+          · exact ihb _ (Tup.units _) i (freshIVals _ xs next) (Tup.units _)
+              (depth + 1) (next + _) (Blocks.callsOk_get hb i)
+          · cases ts with
+            | cons _ _ =>
+              dsimp only [tryShortGroup, Option.getD]
+              exact ihk _ (Tup.units _) (depth + 1) next hk_c
+            | nil =>
+              dsimp only [tryShortGroup]
+              cases canShortGroup depth (((b₁ (tagLabels depth ((), ()))).get .here) ()) next
+                  (k₁ (tagLabels depth ((), ()))) with
+              | true =>
+                exact ifOptShort_callsOk depth (((b₁ (tagLabels depth ((), ()))).get .here) ()) 32
+                  (hk (tagLabels depth ((), ())) ((), ())) next hk_c
+              | false => exact ihk _ (Tup.units _) (depth + 1) next hk_c
+        | cons ts₂ rest =>
+          dsimp only [ifOptWith, Expr.callsOk]
+          refine ⟨ifOptB_callsOk true (depth + rest.length + 2) next _ fun i xs => ?_, ?_⟩
+          · exact ihb _ (Tup.units _) i (freshIVals _ xs next) (Tup.units _)
+              (depth + rest.length + 2) (next + _) (Blocks.callsOk_get hb i)
+          · exact ihk _ (Tup.units _) (depth + rest.length + 2) next hk_c
 
 /-- `ifOpt` preserves call/exit well-scopedness (`Expr.callsOk`). -/
 theorem ifOpt_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
@@ -1948,7 +2325,11 @@ theorem Func.ifOptWith_callsOk {allowed : List SigEntry} {exits : List Sym}
       allowed exits := by
   cases bitsOnly
   · exact Func.ifOptCore_callsOk false hf hc
-  · exact Func.cmpSink_callsOk (Func.ifOptCore_wf true hf) (Func.ifOptCore_callsOk true hf hc)
+  · have hw1 := Func.ifOptCore_wf true hf
+    have hw2 := Func.ifOptCore_wf true hw1
+    have hw3 := Func.ifOptCore_wf true hw2
+    exact Func.cmpSink_callsOk hw3 (Func.ifOptCore_callsOk true hw2
+      (Func.ifOptCore_callsOk true hw1 (Func.ifOptCore_callsOk true hf hc)))
 
 /-- `Func.ifOpt` preserves call/exit well-scopedness (`callsOk`). -/
 theorem Func.ifOpt_callsOk {allowed : List SigEntry} {exits : List Sym}

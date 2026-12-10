@@ -344,10 +344,13 @@ from lean_imports import (  # noqa: E402
 
 native_check = root / "native" / "check.sh"
 lean_imports_py = root / "scripts" / "lean_imports.py"
+lean_lexer_py = root / "scripts" / "_lean_lexer.py"
+preflight_sh = root / "scripts" / "preflight.sh"
 sha_h = hashlib.sha256(native_check.read_bytes())
-if lean_imports_py.is_file():
-    sha_h.update(b"\0")
-    sha_h.update(lean_imports_py.read_bytes())
+for extra_path in (lean_imports_py, lean_lexer_py, preflight_sh):
+    if extra_path.is_file():
+        sha_h.update(b"\0")
+        sha_h.update(extra_path.read_bytes())
 script_sha = sha_h.hexdigest()
 
 cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
@@ -544,7 +547,8 @@ axiom_bypass_re = re.compile(
     r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
 )
 p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|evalNativeDecide)\b|\+(?:«)?native|\bnative\s*:="
+    r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+    r"|DecideConfig|native|config)\b|«decide»"
 )
 
 

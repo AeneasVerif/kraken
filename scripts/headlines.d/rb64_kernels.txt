@@ -10,10 +10,7 @@ LeanQbe.T.FastInterp.Pack64Float64 LeanQbe.T.FastInterp.checkFloat64Canon_meta
 LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas LeanQbe.T.FastInterp.checkFloat64CanonLegacy_avm_returns_any
 LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas LeanQbe.T.FastInterp.checkFloat64CanonRB64_avm_returns_any
 LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas LeanQbe.T.FastInterp.checkFloat64CanonRB64_avm_exact
-LeanQbe.T.FastInterp.Pack64NatGcd LeanQbe.T.FastInterp.checkCodeSegRelocCallEquiv_sound
-LeanQbe.T.FastInterp.Pack64NatGcd LeanQbe.T.FastInterp.checkBnNatGcdCanon_sound
-LeanQbe.T.FastInterp.Pack64NatGcdLemmas LeanQbe.T.FastInterp.bnNatGcdAt_of_checkBnNatGcdCanon
+LeanQbe.T.FastInterp.Pack64Closure LeanQbe.T.FastInterp.checkCodeSegRelocCallEquiv_sound
 LeanQbe.T.FastInterp.RB64.KernelParityLemmas LeanQbe.T.FastInterp.RB64.float64Add_rb64_kernelTemplateExact
 LeanQbe.T.FastInterp.RB64.KernelParityLemmas LeanQbe.T.FastInterp.RB64.float64Mul_rb64_kernelTemplateExact
 LeanQbe.T.FastInterp.RB64.KernelParityLemmas LeanQbe.T.FastInterp.RB64.float64_unified_kernelTemplateExact
-LeanQbe.T.FastInterp.RB64.KernelParityLemmas LeanQbe.T.FastInterp.RB64.natGcd_rb64_closure_transfer

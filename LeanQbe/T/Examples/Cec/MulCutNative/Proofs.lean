@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.MulCutNative.Program
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsC
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
@@ -32,13 +33,6 @@ open LeanQbe.T LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Bitblast.Ref
 
 /-! ## 1. Function Specifications & Module Environment (`mulCutEnv`) -/
-
-/-- Spec for `mul_cut_read_u32(%buf, %idx) -> l`. -/
-def readU32Spec : Spec [i64, i64] [i64] := fun (buf, idx, ()) m Q _ =>
-  ∃ (bs : List UInt8) (R : Mem 64 → Prop),
-    4 * idx.toNat + 4 ≤ bs.length ∧ bs.length ≤ 2 ^ 64 ∧
-    (bytes buf bs ⋆ R) m ∧
-    Q (BitVec.ofNat 64 (word32At bs idx.toNat).toNat, ()) m
 
 /-- Spec for `mul_cut_map_lane(%buf, %offLaneMap, %nPi, %lit) -> l`. -/
 def mapLaneSpec : Spec [i64, i64, i64, i64] [i64] :=
@@ -195,7 +189,7 @@ def mulCutCheckSpec : Spec [i64, i64] [i64] := fun (buf, len, ()) m Q _ =>
         parseMulCutProblem bs = some p ∧ checkAigCutSubst p = true) →
       Q (rc, ()) m
 
-/-- Complete environment assigning verified specs to all `10` functions of `mulCutMod`. -/
+/-- Complete environment assigning verified specs to all `40` functions of `mulCutMod`. -/
 def mulCutEnv : Env
   | "mul_cut_read_u32",   [.bits 64, .bits 64], [.bits 64] => readU32Spec
   | "mul_cut_map_lane",   [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => mapLaneSpec
@@ -212,6 +206,65 @@ def mulCutEnv : Env
   | "mul_cut_pass_out",   [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
       [.bits 64] => passOutSpec
   | "mul_cut_check",      [.bits 64, .bits 64], [.bits 64] => mulCutCheckSpec
+  | "mul_cut_link_check_cec2_gates", [.bits 64, .bits 64, .bits 64], [.bits 64] =>
+      checkCec2GatesSpec
+  | "mul_cut_link_check_cec2_outs", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      checkCec2OutsSpec
+  | "mul_cut_link_check_cec2", [.bits 64, .bits 64], [.bits 64] => checkCec2Spec
+  | "mul_cut_link_check_cut_hdr", [.bits 64, .bits 64], [.bits 64] => checkCutHdrSpec
+  | "mul_cut_link_check_tgt_gates", [.bits 64, .bits 64, .bits 64], [.bits 64] =>
+      checkTgtGatesSpec
+  | "mul_cut_link_check_tgt_outs",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkTgtOutsSpec
+  | "mul_cut_link_check_shell_pimap",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkShellPiMapSpec
+  | "mul_cut_link_cec_gate_match",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => cecGateMatchSpec
+  | "mul_cut_link_map_shell_lit",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => mapShellLitLinkSpec
+  | "mul_cut_link_check_shell_gates",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkShellGatesSpec
+  | "mul_cut_link_check_shell_outs",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      checkShellOutsSpec
+  | "mul_cut_link_check_bvp_vars", [.bits 64, .bits 64], [.bits 64] => checkBvpVarsSpec
+  | "mul_cut_link_check_bvp_core",
+      [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkBvpCoreSpec
+  | "mul_cut_link_check_bvp_chains",
+      [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkBvpChainsSpec
+  | "mul_cut_link_check_bvp_tail",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkBvpTailSpec
+  | "mul_cut_link_check_bvp_wf", [.bits 64, .bits 64, .bits 64], [.bits 64] => checkBvpWfSpec
+  | "mul_cut_link_bvp_gate_match",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => bvpGateMatchSpec
+  | "mul_cut_link_check_bvp_var_bounds",
+      [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkBvpVarBoundsSpec
+  | "mul_cut_link_check_bvp_pimap",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkBvpPiMapSpec
+  | "mul_cut_link_map_bvp_lit",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => mapBvpLitSpec
+  | "mul_cut_link_check_lane_gates",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkLaneGatesSpec
+  | "mul_cut_link_check_lane_outs",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkLaneOutsSpec
+  | "mul_cut_link_check_one_lane",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkOneLaneSpec
+  | "mul_cut_link_check_slices",
+      [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkSlicesSpec
+  | "mul_cut_link_check_cut_cover",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkCutCoverSpec
+  | "mul_cut_link_check_all_lanes",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkAllLanesSpec
+  | "mul_cut_link_check_dims",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkDimsSpec
+  | "mul_cut_link_check_tgt_part",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => checkTgtPartSpec
+  | "mul_cut_link_check_shell_part",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      checkShellPartSpec
+  | "mul_cut_link_check",
+      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      mulCutLinkCheckSpec
   | _, _, _ => fun _ _ _ _ => False
 
 /-! ## 2. Small `BitVec 64` / `UInt32` Arithmetic Bridge Lemmas -/
@@ -544,194 +597,152 @@ theorem mulCutGateMatch_wp (Γ : Env)
     ⟨bs, R, hma32, hmb32, htl32, hPiM, hTgtM, hLenT, hLen64, hm, hQ⟩
   dsimp only [Func.wp, mulCutGateMatchFn]
   t_wp_unfold
-  have hma0 : (UInt32.ofNat ma.toNat == 0) = (ma == 0#64) :=
-    u32_beq_eq_bv64_beq (b := 0#64) hma32 (by decide)
-  have hmb0 : (UInt32.ofNat mb.toNat == 0) = (mb == 0#64) :=
-    u32_beq_eq_bv64_beq (b := 0#64) hmb32 (by decide)
-  have htl0 : (UInt32.ofNat tl.toNat == 0) = (tl == 0#64) :=
-    u32_beq_eq_bv64_beq (b := 0#64) htl32 (by decide)
-  have hma1 : (UInt32.ofNat ma.toNat == 1) = (ma == 1#64) :=
-    u32_beq_eq_bv64_beq (b := 1#64) hma32 (by decide)
-  have hmb1 : (UInt32.ofNat mb.toNat == 1) = (mb == 1#64) :=
-    u32_beq_eq_bv64_beq (b := 1#64) hmb32 (by decide)
+  have hma0 : (UInt32.ofNat ma.toNat == 0) = (ma == 0) :=
+    u32_beq_eq_bv64_beq (b := 0) hma32 (by decide)
+  have hmb0 : (UInt32.ofNat mb.toNat == 0) = (mb == 0) :=
+    u32_beq_eq_bv64_beq (b := 0) hmb32 (by decide)
+  have htl0 : (UInt32.ofNat tl.toNat == 0) = (tl == 0) :=
+    u32_beq_eq_bv64_beq (b := 0) htl32 (by decide)
+  have hma1 : (UInt32.ofNat ma.toNat == 1) = (ma == 1) :=
+    u32_beq_eq_bv64_beq (b := 1) hma32 (by decide)
+  have hmb1 : (UInt32.ofNat mb.toNat == 1) = (mb == 1) :=
+    u32_beq_eq_bv64_beq (b := 1) hmb32 (by decide)
   have hmab : (UInt32.ofNat ma.toNat == UInt32.ofNat mb.toNat) = (ma == mb) :=
     u32_beq_eq_bv64_beq hma32 hmb32
   have htla : (UInt32.ofNat tl.toNat == UInt32.ofNat ma.toNat) = (tl == ma) :=
     u32_beq_eq_bv64_beq htl32 hma32
   have htlb : (UInt32.ofNat tl.toNat == UInt32.ofNat mb.toNat) = (tl == mb) :=
     u32_beq_eq_bv64_beq htl32 hmb32
-  refine ⟨fun hc0 => ?_, fun hc0 => ?_⟩
-  · have hc0' : (ma == 0#64 || mb == 0#64) = true := hc0
-    have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
+  refine ⟨fun hShT => ?_, fun hShF => ?_⟩
+  · have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
         nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat) (UInt32.ofNat tl.toNat) =
-        (tl == 0#64) := by
-      unfold gateMatch; rw [hma0, hmb0, htl0, hc0']; rfl
-    rw [hG] at hQ
-    by_cases h : tl = 0#64
-    · subst h; simpa using hQ
-    · have hF : (tl == 0#64) = false := beq_eq_false_iff_ne.mpr h
-      simpa [h, hF] using hQ
-  · have hc0' : (ma == 0#64 || mb == 0#64) = false := hc0
-    refine ⟨fun hc1 => ?_, fun hc1 => ?_⟩
-    · have hc1' : (ma == 1#64) = true := beq_iff_eq.mpr hc1
+        true := by
+      unfold gateMatch; rw [hma0, hmb0, htl0, hma1, htlb, hmb1, htla, hmab, hShT]; rfl
+    rw [hG] at hQ; exact hQ
+  · have hOddEq : (UInt32.ofNat tl.toNat &&& 1 == 0) = ((tl &&& 1) == 0#64) := by
+      have h1 : (UInt32.ofNat tl.toNat &&& 1).toNat = (tl &&& 1).toNat := by
+        rw [u32_ofNat_and1_toNat htl32, bv64_and1_toNat]
+      by_cases hz : (tl &&& 1) = 0#64
+      · rw [hz] at h1 ⊢
+        have hu : (UInt32.ofNat tl.toNat &&& 1) = 0 :=
+          congrArg UInt32.ofBitVec (BitVec.eq_of_toNat_eq (by simpa using h1))
+        simp [hu]
+      · have hne : (tl &&& 1).toNat ≠ 0 := fun h => hz (BitVec.eq_of_toNat_eq h)
+        have hu : (UInt32.ofNat tl.toNat &&& 1) ≠ 0 := fun h => hne (by rw [← h1, h]; rfl)
+        rw [beq_eq_false_iff_ne.mpr hu, beq_eq_false_iff_ne.mpr hz]
+    refine ⟨fun hNeg => ?_, fun hEven => ?_⟩
+    · have hEvenF : ((tl &&& 1) == 0#64) = false := beq_eq_false_iff_ne.mpr hNeg
       have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
-          nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat) (UInt32.ofNat tl.toNat) =
-          (tl == mb) := by
-        unfold gateMatch; rw [hma0, hmb0, hc0', hma1, hc1', htlb]; rfl
-      rw [hG] at hQ
-      by_cases h : tl = mb
-      · subst h; simpa using hQ
-      · have hF : (tl == mb) = false := beq_eq_false_iff_ne.mpr h
-        simpa [h, hF] using hQ
-    · have hc1' : (ma == 1#64) = false := beq_eq_false_iff_ne.mpr hc1
-      refine ⟨fun hc2 => ?_, fun hc2 => ?_⟩
-      · have hc2' : (mb == 1#64) = true := beq_iff_eq.mpr hc2
-        have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
-            nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat) (UInt32.ofNat tl.toNat) =
-            (tl == ma) := by
-          unfold gateMatch; rw [hma0, hmb0, hc0', hma1, hc1', hmb1, hc2', htla]; rfl
-        rw [hG] at hQ
-        by_cases h : tl = ma
-        · subst h; simpa using hQ
-        · have hF : (tl == ma) = false := beq_eq_false_iff_ne.mpr h
-          simpa [h, hF] using hQ
-      · have hc2' : (mb == 1#64) = false := beq_eq_false_iff_ne.mpr hc2
-        refine ⟨fun hc3 => ?_, fun hc3 => ?_⟩
-        · have hc3' : (ma == mb) = true := beq_iff_eq.mpr hc3
-          have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
-              nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat) (UInt32.ofNat tl.toNat) =
-              (tl == ma) := by
-            unfold gateMatch; rw [hma0, hmb0, hc0', hma1, hc1', hmb1, hc2', hmab, hc3', htla]; rfl
-          rw [hG] at hQ
-          by_cases h : tl = ma
-          · subst h; simpa using hQ
-          · have hF : (tl == ma) = false := beq_eq_false_iff_ne.mpr h
-            simpa [h, hF] using hQ
-        · have hc3' : (ma == mb) = false := beq_eq_false_iff_ne.mpr hc3
-          have hOddEq : (UInt32.ofNat tl.toNat &&& 1 == 0) = ((tl &&& 1) == 0#64) := by
-            have h1 : (UInt32.ofNat tl.toNat &&& 1).toNat = (tl &&& 1).toNat := by
-              rw [u32_ofNat_and1_toNat htl32, bv64_and1_toNat]
-            by_cases hz : (tl &&& 1) = 0#64
-            · rw [hz] at h1 ⊢
-              have hu : (UInt32.ofNat tl.toNat &&& 1) = 0 :=
-                congrArg UInt32.ofBitVec (BitVec.eq_of_toNat_eq (by simpa using h1))
-              simp [hu]
-            · have hne : (tl &&& 1).toNat ≠ 0 := fun h => hz (BitVec.eq_of_toNat_eq h)
-              have hu : (UInt32.ofNat tl.toNat &&& 1) ≠ 0 := fun h => hne (by rw [← h1, h]; rfl)
-              rw [beq_eq_false_iff_ne.mpr hu, beq_eq_false_iff_ne.mpr hz]
-          refine ⟨fun hNeg => ?_, fun hEven => ?_⟩
-          · have hEvenF : ((tl &&& 1) == 0#64) = false := beq_eq_false_iff_ne.mpr hNeg
-            have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
-                nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat)
-                (UInt32.ofNat tl.toNat) = false := by
-              unfold gateMatch
-              rw [hma0, hmb0, hc0', hma1, hc1', hmb1, hc2', hmab, hc3', hOddEq, hEvenF]; rfl
-            rw [hG] at hQ; exact hQ
-          · have hEvenT : ((tl &&& 1) == 0#64) = true := beq_iff_eq.mpr hEven
-            have htv : (tl >>> 1).toNat = tl.toNat / 2 := bv64_lshr1_toNat tl
-            refine ⟨fun hGtB => ?_, fun hLeB => ?_⟩
-            · have hGt : nPi.toNat < tl.toNat / 2 := by
-                rw [BitVec.ult, htv] at hGtB; exact of_decide_eq_true hGtB
-              have hti : ((tl >>> 1) - nPi - 1).toNat = tl.toNat / 2 - nPi.toNat - 1 := by
-                rw [bv64_sub1_toNat (by rw [bv64_sub_toNat (by rw [htv]; omega), htv]; omega),
-                    bv64_sub_toNat (by rw [htv]; omega), htv]
-              refine ⟨fun hInB => ?_, fun hOutB => ?_⟩
-              · have hIn : tl.toNat / 2 - nPi.toNat - 1 < nTgt.toNat := by
-                  rw [BitVec.ult, hti] at hInB; exact of_decide_eq_true hInB
-                let ti := tl.toNat / 2 - nPi.toNat - 1
-                have hMax : mulCutMaxCount = 268435456 := rfl
-                have hti2 : (((tl >>> 1) - nPi - 1) <<< 1) = BitVec.ofNat 64 (2 * ti) := by
-                  rw [bv64_shl1_eq (by rw [hti]; omega), hti]
-                have hIdxA :
-                    ((6 : BitVec 64) + (((tl >>> 1) - nPi - 1) <<< 1)).toNat = 6 + 2 * ti := by
-                  rw [hti2, bv64_add_toNat (by rw [bv64_ofNat_toNat_lt (by omega)]; simp; omega),
-                      bv64_ofNat_toNat_lt (by omega)]; rfl
-                have hIdxB : ((6 : BitVec 64) + (((tl >>> 1) - nPi - 1) <<< 1) + 1).toNat =
-                    6 + 2 * ti + 1 := by
-                  rw [bv64_add1_toNat (by rw [hIdxA]; omega), hIdxA]
-                let taW := word32At bs (6 + 2 * ti)
-                let tbW := word32At bs (6 + 2 * ti + 1)
-                refine stepCall (fun (ta, ()) m1 => m = m1 ∧ ta = BitVec.ofNat 64 taW.toNat)
-                  (hRead _ m _ X ?_) ?_
-                · dsimp only [vals, Arg.val]
-                  exact ⟨bs, R, by rw [hIdxA]; omega, hLen64, hm, ⟨rfl, by rw [hIdxA]⟩⟩
-                · rintro ⟨ta, ⟨⟩⟩ m1 ⟨rfl, rfl⟩
-                  t_wp_unfold
-                  refine stepCall (fun (tb, ()) m2 => m = m2 ∧ tb = BitVec.ofNat 64 tbW.toNat)
-                    (hRead _ m _ X ?_) ?_
-                  · dsimp only [vals, Arg.val]
-                    exact ⟨bs, R, by rw [hIdxB]; omega, hLen64, hm, ⟨rfl, by rw [hIdxB]⟩⟩
-                  · rintro ⟨tb, ⟨⟩⟩ m2 ⟨rfl, rfl⟩
-                    t_wp_unfold
-                    have hTaN := bv64_ofNat_lt64_word taW
-                    have hTbN := bv64_ofNat_lt64_word tbW
-                    have heq1 : (UInt32.ofNat ma.toNat == taW) =
-                        (ma == BitVec.ofNat 64 taW.toNat) := by
-                      have h := u32_beq_eq_bv64_beq (a := ma) (b := BitVec.ofNat 64 taW.toNat)
-                        hma32 (by rw [hTaN]; exact taW.toBitVec.isLt)
-                      rwa [hTaN, u32_ofNat_eq_self] at h
-                    have heq2 : (UInt32.ofNat mb.toNat == tbW) =
-                        (mb == BitVec.ofNat 64 tbW.toNat) := by
-                      have h := u32_beq_eq_bv64_beq (a := mb) (b := BitVec.ofNat 64 tbW.toNat)
-                        hmb32 (by rw [hTbN]; exact tbW.toBitVec.isLt)
-                      rwa [hTbN, u32_ofNat_eq_self] at h
-                    have heq3 : (UInt32.ofNat ma.toNat == tbW) =
-                        (ma == BitVec.ofNat 64 tbW.toNat) := by
-                      have h := u32_beq_eq_bv64_beq (a := ma) (b := BitVec.ofNat 64 tbW.toNat)
-                        hma32 (by rw [hTbN]; exact tbW.toBitVec.isLt)
-                      rwa [hTbN, u32_ofNat_eq_self] at h
-                    have heq4 : (UInt32.ofNat mb.toNat == taW) =
-                        (mb == BitVec.ofNat 64 taW.toNat) := by
-                      have h := u32_beq_eq_bv64_beq (a := mb) (b := BitVec.ofNat 64 taW.toNat)
-                        hmb32 (by rw [hTaN]; exact taW.toBitVec.isLt)
-                      rwa [hTaN, u32_ofNat_eq_self] at h
-                    have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
-                        nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat)
-                        (UInt32.ofNat tl.toNat) =
-                        (((ma == BitVec.ofNat 64 taW.toNat) &&
-                          (mb == BitVec.ofNat 64 tbW.toNat)) ||
-                         ((ma == BitVec.ofNat 64 tbW.toNat) &&
-                          (mb == BitVec.ofNat 64 taW.toNat))) := by
-                      unfold gateMatch
-                      rw [hma0, hmb0, hc0', hma1, hc1', hmb1, hc2', hmab, hc3', hOddEq, hEvenT]
-                      dsimp only [↓reduceIte]
-                      rw [u32_ofNat_lsr1_toNat htl32]
-                      have hSz : (readAndPairs bs 6 nTgt.toNat).size = nTgt.toNat := by
-                        simp [readAndPairs]
-                      have hB : (decide (nPi.toNat < tl.toNat / 2) &&
-                          decide (tl.toNat / 2 - nPi.toNat - 1 <
-                            (readAndPairs bs 6 nTgt.toNat).size)) = true := by
-                        rw [hSz]; simp [hGt, hIn]
-                      simp only [Bool.false_eq_true, ↓reduceIte, hB, readAndPairs_getD hIn]
-                      dsimp only [taW, tbW, ti] at heq1 heq2 heq3 heq4
-                      rw [heq1, heq2, heq3, heq4]
-                    rw [hG] at hQ
-                    cases h : (((ma == BitVec.ofNat 64 taW.toNat) &&
-                        (mb == BitVec.ofNat 64 tbW.toNat)) ||
-                      ((ma == BitVec.ofNat 64 tbW.toNat) &&
-                        (mb == BitVec.ofNat 64 taW.toNat))) <;>
-                      simpa [h] using hQ
-              · have hOut : ¬(tl.toNat / 2 - nPi.toNat - 1 < nTgt.toNat) := by
-                  rw [BitVec.ult, hti] at hOutB; exact of_decide_eq_false hOutB
-                have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
-                    nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat)
-                    (UInt32.ofNat tl.toNat) = false := by
-                  unfold gateMatch
-                  rw [hma0, hmb0, hc0', hma1, hc1', hmb1, hc2', hmab, hc3', hOddEq, hEvenT]
-                  dsimp only [↓reduceIte]
-                  rw [u32_ofNat_lsr1_toNat htl32]
-                  simp [readAndPairs, hGt, hOut]
-                rw [hG] at hQ; exact hQ
-            · have hNotGt : ¬(nPi.toNat < tl.toNat / 2) := by
-                rw [BitVec.ult, htv] at hLeB; exact of_decide_eq_false hLeB
+          nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat)
+          (UInt32.ofNat tl.toNat) = false := by
+        unfold gateMatch
+        rw [hma0, hmb0, htl0, hma1, htlb, hmb1, htla, hmab, hShF, hOddEq, hEvenF]; rfl
+      rw [hG] at hQ; exact hQ
+    · have hEvenT : ((tl &&& 1) == 0#64) = true := beq_iff_eq.mpr hEven
+      have htv : (tl >>> 1).toNat = tl.toNat / 2 := bv64_lshr1_toNat tl
+      refine ⟨fun hGtB => ?_, fun hLeB => ?_⟩
+      · have hGt : nPi.toNat < tl.toNat / 2 := by
+          rw [BitVec.ult, htv] at hGtB; exact of_decide_eq_true hGtB
+        have hti : ((tl >>> 1) - nPi - 1).toNat = tl.toNat / 2 - nPi.toNat - 1 := by
+          rw [bv64_sub1_toNat (by rw [bv64_sub_toNat (by rw [htv]; omega), htv]; omega),
+              bv64_sub_toNat (by rw [htv]; omega), htv]
+        refine ⟨fun hInB => ?_, fun hOutB => ?_⟩
+        · have hIn : tl.toNat / 2 - nPi.toNat - 1 < nTgt.toNat := by
+            rw [BitVec.ult, hti] at hInB; exact of_decide_eq_true hInB
+          let ti := tl.toNat / 2 - nPi.toNat - 1
+          have hMax : mulCutMaxCount = 268435456 := rfl
+          have hti2 : (((tl >>> 1) - nPi - 1) <<< 1) = BitVec.ofNat 64 (2 * ti) := by
+            rw [bv64_shl1_eq (by rw [hti]; omega), hti]
+          have hIdxA :
+              ((6 : BitVec 64) + (((tl >>> 1) - nPi - 1) <<< 1)).toNat = 6 + 2 * ti := by
+            rw [hti2, bv64_add_toNat (by rw [bv64_ofNat_toNat_lt (by omega)]; simp; omega),
+                bv64_ofNat_toNat_lt (by omega)]; rfl
+          have hIdxB : ((6 : BitVec 64) + (((tl >>> 1) - nPi - 1) <<< 1) + 1).toNat =
+              6 + 2 * ti + 1 := by
+            rw [bv64_add1_toNat (by rw [hIdxA]; omega), hIdxA]
+          let taW := word32At bs (6 + 2 * ti)
+          let tbW := word32At bs (6 + 2 * ti + 1)
+          refine stepCall (fun (ta, ()) m1 => m = m1 ∧ ta = BitVec.ofNat 64 taW.toNat)
+            (hRead _ m _ X ?_) ?_
+          · dsimp only [vals, Arg.val]
+            exact ⟨bs, R, by rw [hIdxA]; omega, hLen64, hm, ⟨rfl, by rw [hIdxA]⟩⟩
+          · rintro ⟨ta, ⟨⟩⟩ m1 ⟨rfl, rfl⟩
+            t_wp_unfold
+            refine stepCall (fun (tb, ()) m2 => m = m2 ∧ tb = BitVec.ofNat 64 tbW.toNat)
+              (hRead _ m _ X ?_) ?_
+            · dsimp only [vals, Arg.val]
+              exact ⟨bs, R, by rw [hIdxB]; omega, hLen64, hm, ⟨rfl, by rw [hIdxB]⟩⟩
+            · rintro ⟨tb, ⟨⟩⟩ m2 ⟨rfl, rfl⟩
+              t_wp_unfold
+              have hTaN := bv64_ofNat_lt64_word taW
+              have hTbN := bv64_ofNat_lt64_word tbW
+              have heq1 : (UInt32.ofNat ma.toNat == taW) =
+                  (ma == BitVec.ofNat 64 taW.toNat) := by
+                have h := u32_beq_eq_bv64_beq (a := ma) (b := BitVec.ofNat 64 taW.toNat)
+                  hma32 (by rw [hTaN]; exact taW.toBitVec.isLt)
+                rwa [hTaN, u32_ofNat_eq_self] at h
+              have heq2 : (UInt32.ofNat mb.toNat == tbW) =
+                  (mb == BitVec.ofNat 64 tbW.toNat) := by
+                have h := u32_beq_eq_bv64_beq (a := mb) (b := BitVec.ofNat 64 tbW.toNat)
+                  hmb32 (by rw [hTbN]; exact tbW.toBitVec.isLt)
+                rwa [hTbN, u32_ofNat_eq_self] at h
+              have heq3 : (UInt32.ofNat ma.toNat == tbW) =
+                  (ma == BitVec.ofNat 64 tbW.toNat) := by
+                have h := u32_beq_eq_bv64_beq (a := ma) (b := BitVec.ofNat 64 tbW.toNat)
+                  hma32 (by rw [hTbN]; exact tbW.toBitVec.isLt)
+                rwa [hTbN, u32_ofNat_eq_self] at h
+              have heq4 : (UInt32.ofNat mb.toNat == taW) =
+                  (mb == BitVec.ofNat 64 taW.toNat) := by
+                have h := u32_beq_eq_bv64_beq (a := mb) (b := BitVec.ofNat 64 taW.toNat)
+                  hmb32 (by rw [hTaN]; exact taW.toBitVec.isLt)
+                rwa [hTaN, u32_ofNat_eq_self] at h
               have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
                   nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat)
-                  (UInt32.ofNat tl.toNat) = false := by
+                  (UInt32.ofNat tl.toNat) =
+                  (((ma == BitVec.ofNat 64 taW.toNat) &&
+                    (mb == BitVec.ofNat 64 tbW.toNat)) ||
+                   ((ma == BitVec.ofNat 64 tbW.toNat) &&
+                    (mb == BitVec.ofNat 64 taW.toNat))) := by
                 unfold gateMatch
-                rw [hma0, hmb0, hc0', hma1, hc1', hmb1, hc2', hmab, hc3', hOddEq, hEvenT]
+                rw [hma0, hmb0, htl0, hma1, htlb, hmb1, htla, hmab, hShF, hOddEq, hEvenT]
                 dsimp only [↓reduceIte]
-                rw [u32_ofNat_lsr1_toNat htl32]; simp [hNotGt]
-              rw [hG] at hQ; exact hQ
+                rw [u32_ofNat_lsr1_toNat htl32]
+                have hSz : (readAndPairs bs 6 nTgt.toNat).size = nTgt.toNat := by
+                  simp [readAndPairs]
+                have hB : (decide (nPi.toNat < tl.toNat / 2) &&
+                    decide (tl.toNat / 2 - nPi.toNat - 1 <
+                      (readAndPairs bs 6 nTgt.toNat).size)) = true := by
+                  rw [hSz]; simp [hGt, hIn]
+                simp only [Bool.false_eq_true, ↓reduceIte, hB, readAndPairs_getD hIn]
+                dsimp only [taW, tbW, ti] at heq1 heq2 heq3 heq4
+                rw [heq1, heq2, heq3, heq4]
+              rw [hG] at hQ
+              cases h : (((ma == BitVec.ofNat 64 taW.toNat) &&
+                  (mb == BitVec.ofNat 64 tbW.toNat)) ||
+                ((ma == BitVec.ofNat 64 tbW.toNat) &&
+                  (mb == BitVec.ofNat 64 taW.toNat))) <;>
+                simpa [h] using hQ
+        · have hOut : ¬(tl.toNat / 2 - nPi.toNat - 1 < nTgt.toNat) := by
+            rw [BitVec.ult, hti] at hOutB; exact of_decide_eq_false hOutB
+          have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
+              nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat)
+              (UInt32.ofNat tl.toNat) = false := by
+            unfold gateMatch
+            rw [hma0, hmb0, htl0, hma1, htlb, hmb1, htla, hmab, hShF, hOddEq, hEvenT]
+            dsimp only [↓reduceIte]
+            rw [u32_ofNat_lsr1_toNat htl32]
+            simp [readAndPairs, hGt, hOut]
+          rw [hG] at hQ; exact hQ
+      · have hNotGt : ¬(nPi.toNat < tl.toNat / 2) := by
+          rw [BitVec.ult, htv] at hLeB; exact of_decide_eq_false hLeB
+        have hG : gateMatch { A := nPi.toNat, nodes := readAndPairs bs 6 nTgt.toNat }
+            nPi.toNat (UInt32.ofNat ma.toNat) (UInt32.ofNat mb.toNat)
+            (UInt32.ofNat tl.toNat) = false := by
+          unfold gateMatch
+          rw [hma0, hmb0, htl0, hma1, htlb, hmb1, htla, hmab, hShF, hOddEq, hEvenT]
+          dsimp only [↓reduceIte]
+          rw [u32_ofNat_lsr1_toNat htl32]; simp [hNotGt]
+        rw [hG] at hQ; exact hQ
 
 /-! ## 4. Pass 0–4 WP Proofs (`pass_tgt`, `pass_cut`, `pass_lane`, `pass_shell`, `pass_out`) -/
 
@@ -1520,12 +1531,17 @@ theorem mulCutCheck_wp (Γ : Env)
                         · intro o ho
                           rw [hSz2]; exact hOutPass o ho
 
-/-- Complete `ModuleOk` soundness certificate for `mulCutMod` (`<= std3`). -/
+/-- Complete `ModuleOk` soundness certificate for all `40` functions of `mulCutMod` (`<= std3`). -/
 theorem mulCutMod_ok : ModuleOk mulCutEnv mulCutMod :=
   Module.moduleOk_of_checkAcyclic mulCutMod_acyclic
     (fun f hf => by
-      simp only [mulCutMod, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      simp only [mulCutMod, mulCutLinkFns, List.cons_append, List.nil_append, List.mem_cons,
+        List.not_mem_nil, or_false] at hf
+      rcases hf with
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact mulCutReadU32_wf
       · exact mulCutMapLane_wf
       · exact mulCutMapShell_wf
@@ -1535,10 +1551,45 @@ theorem mulCutMod_ok : ModuleOk mulCutEnv mulCutMod :=
       · exact mulCutPassLane_wf
       · exact mulCutPassShell_wf
       · exact mulCutPassOut_wf
-      · exact mulCutCheck_wf)
+      · exact mulCutCheck_wf
+      · exact mulCutLinkCheckCec2Gates_wf
+      · exact mulCutLinkCheckCec2Outs_wf
+      · exact mulCutLinkCheckCec2_wf
+      · exact mulCutLinkCheckCutHdr_wf
+      · exact mulCutLinkCheckTgtGates_wf
+      · exact mulCutLinkCheckTgtOuts_wf
+      · exact mulCutLinkCheckShellPiMap_wf
+      · exact mulCutLinkCecGateMatch_wf
+      · exact mulCutLinkMapShellLit_wf
+      · exact mulCutLinkCheckShellGates_wf
+      · exact mulCutLinkCheckShellOuts_wf
+      · exact mulCutLinkCheckBvpVars_wf
+      · exact mulCutLinkCheckBvpCore_wf
+      · exact mulCutLinkCheckBvpChains_wf
+      · exact mulCutLinkCheckBvpTail_wf
+      · exact mulCutLinkCheckBvpWf_wf
+      · exact mulCutLinkBvpGateMatch_wf
+      · exact mulCutLinkCheckBvpVarBounds_wf
+      · exact mulCutLinkCheckBvpPiMap_wf
+      · exact mulCutLinkMapBvpLit_wf
+      · exact mulCutLinkCheckLaneGates_wf
+      · exact mulCutLinkCheckLaneOuts_wf
+      · exact mulCutLinkCheckOneLane_wf
+      · exact mulCutLinkCheckSlices_wf
+      · exact mulCutLinkCheckCutCover_wf
+      · exact mulCutLinkCheckAllLanes_wf
+      · exact mulCutLinkCheckDims_wf
+      · exact mulCutLinkCheckTgtPart_wf
+      · exact mulCutLinkCheckShellPart_wf
+      · exact mulCutLinkCheck_wf)
     (fun f hf xs m Q X hc => by
-      simp only [mulCutMod, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      simp only [mulCutMod, mulCutLinkFns, List.cons_append, List.nil_append, List.mem_cons,
+        List.not_mem_nil, or_false] at hf
+      rcases hf with
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact mulCutReadU32_wp mulCutEnv xs m Q X hc
       · exact mulCutMapLane_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
       · exact mulCutMapShell_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
@@ -1552,7 +1603,52 @@ theorem mulCutMod_ok : ModuleOk mulCutEnv mulCutMod :=
       · exact mulCutPassOut_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
       · exact mulCutCheck_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
           (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-          (fun _ _ _ _ h => h) xs m Q X hc)
+          (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckCec2Gates_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckCec2Outs_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckCec2_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckCutHdr_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckTgtGates_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckTgtOuts_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckShellPiMap_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCecGateMatch_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkMapShellLit_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckShellGates_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckShellOuts_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          xs m Q X hc
+      · exact mulCutLinkCheckBvpVars_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckBvpCore_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckBvpChains_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckBvpTail_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          xs m Q X hc
+      · exact mulCutLinkCheckBvpWf_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkBvpGateMatch_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckBvpVarBounds_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckBvpPiMap_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          xs m Q X hc
+      · exact mulCutLinkMapBvpLit_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckLaneGates_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckLaneOuts_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          xs m Q X hc
+      · exact mulCutLinkCheckOneLane_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckSlices_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckCutCover_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          xs m Q X hc
+      · exact mulCutLinkCheckAllLanes_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckDims_wp mulCutEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheckTgtPart_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          xs m Q X hc
+      · exact mulCutLinkCheckShellPart_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
+      · exact mulCutLinkCheck_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+          (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc)
 
 end LeanQbe.T.Examples.Cec.MulCutNative
 

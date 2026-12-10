@@ -153,25 +153,109 @@ private theorem ks_pack64_sound {prog : Prog}
         let rcSatSafe := runFastInterpRc V satBs ByteArray.empty work trivial h2
         let plan := scanSuperOps V.P
         let fusedCount := plan.foldl (fun acc b => if b != 0 then acc + 1 else acc) 0
-        -- Verify STDKERNEL-KISSAT-1 static hits across all 4 new pure-Lean kernels on Kissat
-        let (nU32Eq, nMemSub1, nWatchCnt, nWatchSkip) :=
-          pp.stdKernels.foldl (fun (a, b, c, d) k =>
+        -- Verify STDKERNEL-KISSAT-1 + STDKERNEL-KISSAT-2A + PR-R67-2 static hits on Kissat
+        let (nU32Eq, nMemSub1, nWatchCnt, nWatchSkip,
+             nByteScat, nChase, nPathC1, nPathC2, nMaxSkip, nMaxGuard, nU32U8Repl) :=
+          pp.stdKernels.foldl (fun (a, b, c, d, e, f, g, h, i, j, r) k =>
             match k.desc with
-            | .scan (.u32ShlEq s) => (if s.postInc then a + 1 else a, b, c, d)
-            | .mem m => (a, if m.dstIdxSub1 then b + 1 else b, c, d)
+            | .scan (.u32ShlEq s) =>
+              (if s.postInc then a + 1 else a, b, c, d, e, f, g, h, i, j, r)
+            | .mem m => (a, if m.dstIdxSub1 then b + 1 else b, c, d, e, f, g, h, i, j, r)
+            | .indirectScan (.u32U8 u) =>
+              let hit := u.sOff?.isNone && (u.cmpKind == 2 || u.cmpKind == 3)
+              (a, b, c, d, e, f, g, h, i, j, if hit then r + 1 else r)
             | .indirectScan (.u32U32Count u) =>
-              (a, b, if u.watchCount?.isSome then c + 1 else c, d)
+              (a, b, if u.watchCount?.isSome then c + 1 else c, d, e, f, g, h, i, j, r)
             | .indirectScan (.i32AbsScan s) =>
-              (a, b, c, if s.watchSkip?.isSome then d + 1 else d)
+              (a, b, c, if s.watchSkip?.isSome then d + 1 else d, e, f, g, h, i, j, r)
+            | .indirectScan (.i32AbsClear cl) =>
+              match cl.ext? with
+              | some (.u32ByteScatter _) => (a, b, c, d, e + 1, f, g, h, i, j, r)
+              | some (.u32Chase _) => (a, b, c, d, e, f + 1, g, h, i, j, r)
+              | some (.u32PathCompress _) => (a, b, c, d, e, f, g + 1, h, i, j, r)
+              | some (.u32PathCompress2 _) => (a, b, c, d, e, f, g, h + 1, i, j, r)
+              | some (.u32MaxSkip _) => (a, b, c, d, e, f, g, h, i + 1, j, r)
+              | some (.u32MaxGuard _) => (a, b, c, d, e, f, g, h, i, j + 1, r)
+              | _ => (a, b, c, d, e, f, g, h, i, j, r)
+            | _ => (a, b, c, d, e, f, g, h, i, j, r)) (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        let (nLd4x, nLd8x, nJsgt8, nJslt8) :=
+          V.P.code.foldl (fun (a, b, c, d) ins =>
+            match ins with
+            | .ld4x .. => (a + 1, b, c, d)
+            | .ld8x .. => (a, b + 1, c, d)
+            | .jsgt8 .. => (a, b, c + 1, d)
+            | .jslt8 .. => (a, b, c, d + 1)
             | _ => (a, b, c, d)) (0, 0, 0, 0)
+        let nOp7 : Nat := Id.run do
+          let mut cnt := 0
+          let mut i := 0
+          while i < V.P.code.size do
+            let op := pp.words[i * 8]!
+            if op == 7 then cnt := cnt + 1
+            let step :=
+              match superDescOfOp? op with
+              | none => 1
+              | some d => match d.shape with | .pair _ _ => 2 | .triple _ _ _ => 3
+            i := i + step
+          return cnt
         P.fns.size == kissatModule.fns.length + 1 &&
           checkPacked V.P pp && verifySuperScan V.P plan &&
           verifySuperWords V.P pp.words && fusedCount > 100 && pp.consts.size < 256 * 8 &&
+          V.P.code.size ≤ 57919 && nOp7 ≤ 733 &&
+          nLd4x ≥ 2033 && nLd8x ≥ 128 && nJsgt8 ≥ 78 && nJslt8 ≥ 93 &&
           nU32Eq ≥ 1 && nMemSub1 ≥ 1 && nWatchCnt ≥ 4 && nWatchSkip ≥ 3 &&
+          nByteScat ≥ 14 && nChase ≥ 19 && nPathC1 ≥ 16 && nPathC2 ≥ 4 &&
+          nMaxSkip ≥ 3 && nMaxGuard ≥ 5 && nU32U8Repl ≥ 6 &&
           rcPhpPack == 20 && rcPhpPack == rcPhpSafe &&
           rcSatPack == 10 && rcSatPack == rcSatSafe
       else false
     else false
+
+-- `FUSEAMODE-AFFINE2` 2-level affine `addI` chain collapsing two `op 7` triples into two `op 4`
+-- `ld4x` instructions (`disp = 12, 16`) with exact `AVM.run` semantic parity
+#guard
+  let m64 : UInt64 := 0xffffffffffffffff
+  let m32 : UInt64 := 0xffffffff
+  let pPre : Prog := {
+    code := #[
+      .addI 2 1 3 m64,
+      .shlI 3 2 2 m64,
+      .addM 4 0 3 m64,
+      .ld4 5 4 m32,
+      .addI 6 2 1 m64,
+      .shlI 7 6 2 m64,
+      .addM 8 0 7 m64,
+      .ld4 9 8 m32,
+      .xor 0 5 9,
+      .ret 0
+    ]
+    fns := #[⟨0, 10, 2, 1, 10⟩]
+    fnNames := #["bcp_lits_affine2"]
+  }
+  let ppPre := packProg pPre
+  let pFus := fuseAmode pPre
+  let ppFus := packProg pFus
+  let baseMem := (List.range 64).foldl
+    (fun m i => m.insert (BitVec.ofNat 64 i) (0 : UInt8)) ∅
+  -- ref = 2 -> lits[0] at (2 + 3) * 4 = 20, lits[1] at (2 + 4) * 4 = 24
+  let mem0 :=
+    match AVM.memStore baseMem 4 20 0x13572468 with
+    | some m1 => (AVM.memStore m1 4 24 0x02461357).getD m1
+    | none => baseMem
+  let semOk :=
+    match AVM.run pPre 32 (AVM.init pPre "bcp_lits_affine2" [0, 2] mem0),
+          AVM.run pFus 32 (AVM.init pFus "bcp_lits_affine2" [0, 2] mem0) with
+    | .done rs1 _, .done rs2 _ => rs1 == [0x13572468 ^^^ 0x02461357] && rs2 == rs1
+    | _, _ => false
+  ppPre.words[1 * 8]! == 7 && ppPre.words[5 * 8]! == 7 &&
+    pFus.code == #[
+      .ld4x 5 0 1 12 m32,
+      .ld4x 9 0 1 16 m32,
+      .xor 0 5 9,
+      .ret 0
+    ] &&
+    checkPacked pFus ppFus && ppFus.cold.isEmpty &&
+    ppFus.words[0]! == 4 && ppFus.words[8]! == 4 && semOk
 
 -- Synthetic unit & execution tests for all 4 STDKERNEL-KISSAT-1 pure-Lean kernels
 private def mkU32Mem (words : List UInt32) : ByteArray := Id.run do
@@ -345,6 +429,229 @@ private def rdHiSlot (hi : ByteArray) (s : Nat) : UInt64 := Id.run do
       else false
     | none => false
   okWC && okWS
+
+-- 5. STDKERNEL-KISSAT-2A synthetic unit, execution, aliasing/cycle fallback & liveness tests:
+--    `u32ByteScatter`, `u32Chase`, `u32PathCompress`, `u32PathCompress2`
+#guard
+  -- 5a. `u32ByteScatter` (direct `incjlt` + offset `addI32+jult` + aliasing fallback)
+  let fnB1 : FnInfo := { entry := 0, codeLen := 6, arity := 4, retCount := 1, numSlots := 6 }
+  let slB1 : Array Instr := #[
+    .ld4x 4 2 0 0 0xffffffff,
+    .addM 4 3 4 0xffffffffffffffff,
+    .movI 5 0x2a,
+    .st1 5 4,
+    .incjlt 0 1 0,
+    .ret 0
+  ]
+  let liveB1 := Array.replicate 6 (Array.replicate 6 true)
+  let okScat :=
+    match checkIndU32ByteScatterAt fnB1 slB1 liveB1 0 with
+    | some d =>
+      let mem := mkU32Mem [2, 5, 1, 7]
+      let hiOk := mkHiFrame 6 [(0, 0), (1, 4), (2, 0), (3, 32)]
+      let hiAlias := mkHiFrame 6 [(0, 0), (1, 4), (2, 0), (3, 0)]
+      if h1 : hiOk.size < USize.size then
+        if h2 : hiAlias.size < USize.size then
+          match execIndU32ByteScatterHi d hiOk mem h1,
+                execIndU32ByteScatterHi d hiAlias mem h2 with
+          | .ok ex hi' mem', .fallback _ _ =>
+            ex == 5 && rdHiSlot hi' 0 == 4 && rdHiSlot hi' 4 == 39 && rdHiSlot hi' 5 == 0x2a &&
+              mem'.get! 34 == 0x2a && mem'.get! 37 == 0x2a &&
+              mem'.get! 33 == 0x2a && mem'.get! 39 == 0x2a && mem'.get! 32 == 0
+          | _, _ => false
+        else false
+      else false
+    | none => false
+  -- 5b. `u32Chase` (3-hop + already-root + OOB fallback)
+  let fnCh : FnInfo := { entry := 0, codeLen := 5, arity := 2, retCount := 1, numSlots := 4 }
+  let slCh : Array Instr := #[
+    .ld4x 2 0 1 0 0xffffffff,
+    .jeq 2 1 4,
+    .mov 1 2,
+    .jmp 0,
+    .ret 1
+  ]
+  let liveCh := Array.replicate 5 (Array.replicate 4 true)
+  let okChase :=
+    match checkIndU32ChaseAt fnCh slCh liveCh 0 with
+    | some d =>
+      let mem := mkU32Mem [1, 2, 3, 3]
+      let hi0 := mkHiFrame 4 [(0, 0), (1, 0)]
+      let hiOob := mkHiFrame 4 [(0, 0), (1, 999)]
+      if h1 : hi0.size < USize.size then
+        if h2 : hiOob.size < USize.size then
+          match execIndU32ChaseHi d hi0 mem h1, execIndU32ChaseHi d hiOob mem h2 with
+          | .ok ex hi' _, .fallback _ _ =>
+            ex == 4 && rdHiSlot hi' 1 == 3 && rdHiSlot hi' 2 == 3
+          | _, _ => false
+        else false
+      else false
+    | none => false
+  -- 5c. `u32PathCompress` (form 1: 1-step & 3-step & cycle fallback)
+  let fnP1 : FnInfo := { entry := 0, codeLen := 7, arity := 4, retCount := 1, numSlots := 6 }
+  let slP1 : Array Instr := #[
+    .st4x 1 0 2 0,
+    .ld4x 4 0 3 0 0xffffffff,
+    .jeq 4 1 6,
+    .mov 2 3,
+    .mov 3 4,
+    .jmp 0,
+    .ret 2
+  ]
+  let liveP1 := Array.replicate 7 (Array.replicate 6 true)
+  let okP1 :=
+    match checkIndU32PathCompressAt fnP1 slP1 liveP1 0 with
+    | some d =>
+      let mem3 := mkU32Mem [1, 2, 3, 3]
+      let mem1 := mkU32Mem [1, 2, 2]
+      let memCyc := mkU32Mem [1, 0, 2]
+      let hi3 := mkHiFrame 6 [(0, 0), (1, 3), (2, 0), (3, 1)]
+      let hi1 := mkHiFrame 6 [(0, 0), (1, 2), (2, 0), (3, 1)]
+      let hiC := mkHiFrame 6 [(0, 0), (1, 2), (2, 0), (3, 1)]
+      if h3 : hi3.size < USize.size then
+        if h1 : hi1.size < USize.size then
+          if hC : hiC.size < USize.size then
+            match execIndU32PathCompressHi d hi3 mem3 h3,
+                  execIndU32PathCompressHi d hi1 mem1 h1,
+                  execIndU32PathCompressHi d hiC memCyc hC with
+            | .ok ex3 hi3' m3', .ok ex1 hi1' m1', .fallback _ _ =>
+              ex3 == 6 && rdU32Mem m3' 0 == 3 && rdU32Mem m3' 1 == 3 && rdU32Mem m3' 2 == 3 &&
+                rdHiSlot hi3' 2 == 1 && rdHiSlot hi3' 3 == 2 && rdHiSlot hi3' 4 == 3 &&
+                ex1 == 6 && rdU32Mem m1' 0 == 2 && rdHiSlot hi1' 4 == 2
+            | _, _, _ => false
+          else false
+        else false
+      else false
+    | none => false
+  -- 5d. `u32PathCompress2` (form 2: 3-step)
+  let fnP2 : FnInfo := { entry := 0, codeLen := 7, arity := 3, retCount := 1, numSlots := 5 }
+  let slP2 : Array Instr := #[
+    .shlI 3 2 2 0xffffffffffffffff,
+    .addM 3 0 3 0xffffffffffffffff,
+    .ld4 2 3 0xffffffff,
+    .jeq 2 1 6,
+    .st4 1 3,
+    .jmp 0,
+    .ret 2
+  ]
+  let liveP2 := Array.replicate 7 (Array.replicate 5 true)
+  let okP2 :=
+    match checkIndU32PathCompress2At fnP2 slP2 liveP2 0 with
+    | some d =>
+      let mem := mkU32Mem [1, 2, 3, 3]
+      let hi0 := mkHiFrame 5 [(0, 0), (1, 3), (2, 0)]
+      if h : hi0.size < USize.size then
+        match execIndU32PathCompress2Hi d hi0 mem h with
+        | .ok ex hi' m' =>
+          ex == 6 && rdU32Mem m' 0 == 3 && rdU32Mem m' 1 == 3 && rdU32Mem m' 2 == 3 &&
+            rdHiSlot hi' 2 == 3 && rdHiSlot hi' 3 == 8
+        | .fallback _ _ => false
+      else false
+    | none => false
+  okScat && okChase && okP1 && okP2
+
+-- 6. STDKERNEL-KISSAT-2A synthetic tests: `u32MaxSkip` & `u32MaxGuard` (incl. negative liveness)
+#guard
+  let fnMS : FnInfo := { entry := 0, codeLen := 9, arity := 6, retCount := 1, numSlots := 9 }
+  let slMS : Array Instr := #[
+    .ld4x 6 2 0 0 0xffffffff,
+    .jeq 6 3 6,
+    .lshrI 6 6 1,
+    .ld4x 6 4 6 0 0xffffffff,
+    .cmp 4 7 6 5 32,
+    .select 5 7 6 5,
+    .incjlt 0 1 0,
+    .ret 5,
+    .ret 5
+  ]
+  let liveMS := Array.replicate 9
+    (#[true, true, true, true, true, true, false, false, true])
+  let okMS :=
+    match checkIndU32MaxSkipAt fnMS slMS liveMS 0 with
+    | some d =>
+      -- arr at 0: [2, 99(skip), 6, 4]; tbl at 32 (word 8): [0, 10, 50, 30]
+      let mem := mkU32Mem [2, 99, 6, 4, 0, 0, 0, 0, 0, 10, 50, 30]
+      let hi0 := mkHiFrame 9 [(0, 0), (1, 4), (2, 0), (3, 99), (4, 32), (5, 5)]
+      let badLive := Array.replicate 9 (Array.replicate 9 true)
+      if h : hi0.size < USize.size then
+        match execIndU32MaxSkipHi d hi0 mem h with
+        | .ok ex hi' _ =>
+          ex == 7 && rdHiSlot hi' 0 == 4 && rdHiSlot hi' 5 == 50 &&
+            (checkIndU32MaxSkipAt fnMS slMS badLive 0).isNone
+        | .fallback _ _ => false
+      else false
+    | none => false
+  let fnMG : FnInfo := { entry := 0, codeLen := 12, arity := 7, retCount := 1, numSlots := 9 }
+  let slMG : Array Instr := #[
+    .ld4x 7 2 0 0 0xffffffff,
+    .ld1x 8 3 7 0 255,
+    .jslt8 8 5,
+    .mov 5 0,
+    .jmp 10,
+    .lshrI 7 7 1,
+    .ld4x 7 4 7 0 0xffffffff,
+    .cmp 4 8 7 6 32,
+    .select 5 8 0 5,
+    .select 6 8 7 6,
+    .incjlt 0 1 0,
+    .ret 5
+  ]
+  let liveMG := Array.replicate 12
+    (#[true, true, true, true, true, true, true, false, false])
+  let okMG :=
+    match checkIndU32MaxGuardAt fnMG slMG liveMG 0 with
+    | some d =>
+      -- arr at 0: [0, 2, 4, 6]; tbl at 32 (word 8): [10, 40, 20, 30]
+      -- vals at byte 64: vals[0]=0xff(-1), vals[2]=0xff(-1), vals[4]=0x01(+1), vals[6]=0xff(-1)
+      let mem := (mkU32Mem [0, 2, 4, 6, 0, 0, 0, 0, 10, 40, 20, 30])
+        |>.set! 64 0xff |>.set! 66 0xff |>.set! 68 0x01 |>.set! 70 0xff
+      let hi0 := mkHiFrame 9 [(0, 0), (1, 4), (2, 0), (3, 64), (4, 32), (5, 99), (6, 0)]
+      let badLive := Array.replicate 12 (Array.replicate 9 true)
+      if h : hi0.size < USize.size then
+        match execIndU32MaxGuardHi d hi0 mem h with
+        | .ok ex hi' _ =>
+          -- i=0: neg, lvl=10>0 -> best=0, max=10
+          -- i=1: neg, lvl=40>10 -> best=1, max=40
+          -- i=2: pos -> best=2, max=40
+          -- i=3: neg, lvl=30<=40 -> best=2, max=40
+          ex == 11 && rdHiSlot hi' 0 == 4 && rdHiSlot hi' 5 == 2 && rdHiSlot hi' 6 == 40 &&
+            (checkIndU32MaxGuardAt fnMG slMG badLive 0).isNone
+        | .fallback _ _ => false
+      else false
+    | none => false
+  okMS && okMG
+
+-- 7. PR-R67-2 synthetic test: Mode A Form A3 (`ld4x; jvge|jvgt; incjlt`, `sOff? = none`)
+#guard
+  let fnA3 : FnInfo := { entry := 0, codeLen := 5, arity := 4, retCount := 1, numSlots := 11 }
+  let slGe : Array Instr := #[
+    .ld4x 2 7 1 0 0xffffffff, .jvge 9 2 4, .incjlt 1 10 0, .ret 0, .ret 2
+  ]
+  let slGt : Array Instr := #[
+    .ld4x 2 7 1 0 0xffffffff, .jvgt 9 2 4, .incjlt 1 10 0, .ret 0, .ret 2
+  ]
+  let liveA3 := Array.replicate 5 (Array.replicate 11 true)
+  match checkIndirectScanAt fnA3 slGe liveA3 0, checkIndirectScanAt fnA3 slGt liveA3 0 with
+  | some (.u32U8 dGe), some (.u32U8 dGt) =>
+    let memHit := (mkU32Mem [0, 1, 2, 3])
+      |>.set! 64 0xff |>.set! 65 0x00 |>.set! 66 0x01 |>.set! 67 0x80
+    let memMiss := (mkU32Mem [0, 1, 2, 3])
+      |>.set! 64 0xff |>.set! 65 0xff |>.set! 66 0xff |>.set! 67 0xff
+    let hi0 := mkHiFrame 11 [(1, 0), (7, 0), (9, 64), (10, 4)]
+    if h : hi0.size < USize.size then
+      let cpsOk (d : IndU32U8Desc) (mem : ByteArray) (ex : Nat) (hi' : ByteArray) : Bool :=
+        execIndU32U8HiCPS d hi0 mem h
+          (fun exU hiC _ _ => exU.toNat == ex && hiC == hi') (fun _ _ _ => false)
+      match execIndU32U8Hi dGe hi0 memHit h, execIndU32U8Hi dGe hi0 memMiss h,
+            execIndU32U8Hi dGt hi0 memHit h with
+      | .ok ex1 hi1 _, .ok ex2 hi2 _, .ok ex3 hi3 _ =>
+        dGe.sOff?.isNone && dGe.cmpKind == 2 && dGt.sOff?.isNone && dGt.cmpKind == 3 &&
+          ex1 == 4 && rdHiSlot hi1 1 == 1 && rdHiSlot hi1 2 == 1 && cpsOk dGe memHit ex1 hi1 &&
+          ex2 == 3 && rdHiSlot hi2 1 == 4 && rdHiSlot hi2 2 == 3 && cpsOk dGe memMiss ex2 hi2 &&
+          ex3 == 4 && rdHiSlot hi3 1 == 2 && rdHiSlot hi3 2 == 2 && cpsOk dGt memHit ex3 hi3
+      | _, _, _ => false
+    else false
+  | _, _ => false
 
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``ks_pack64_sound]

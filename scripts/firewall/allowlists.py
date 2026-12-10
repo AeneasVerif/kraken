@@ -12,7 +12,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from c0_layout import C0Scope, SCOPES  # noqa: E402
-from lean_imports import NATIVE_CFG_PRE_RE_S, NATIVE_CFG_RE_S  # noqa: E402
+from lean_imports import BannedTokenScanner, NATIVE_CFG_PRE_RE_S, NATIVE_CFG_RE_S  # noqa: E402
 
 TARG_MOD_RE = re.compile(r"^LeanQbe\.T\.(?:Amd64|Arm64)\.Targ(?:Lemmas)?$")
 COMPILER_SPEC_MOD_RE = re.compile(r"^LeanQbe\.T\.[A-Za-z0-9_]+Spec$")
@@ -446,10 +446,12 @@ J1_BANNED_TOKEN_PRE_RE = re.compile(
     r"|sorry|mkSorry|admit|\baxiom\b|elabAxiom"
     rf"|{NATIVE_CFG_PRE_RE_S}"
 )
-J1_BANNED_TOKEN_RE = re.compile(
-    r"\b(?:native_decide|evalNativeDecide|ofReduceBool|ofReduceNat|trustCompiler"
-    r"|bv_decide|sorry|sorryAx|mkSorry|admit|elabAxiom)\b"
-    r"|(?<!«)\baxiom\b"
-    rf"|{NATIVE_CFG_RE_S}",
-    re.MULTILINE,
+J1_BANNED_TOKEN_RE = BannedTokenScanner(
+    re.compile(
+        r"\b(?:native_decide|evalNativeDecide|evalDecideCore|elabDecideConfig"
+        r"|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|sorryAx|mkSorry|admit|elabAxiom)\b"
+        r"|(?<!«)\baxiom\b"
+        rf"|{NATIVE_CFG_RE_S}",
+        re.MULTILINE,
+    )
 )

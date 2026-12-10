@@ -1238,7 +1238,7 @@ elif mode == "-dr":
             "ByteArrayLE.lean",
             "Pack64StdKernel.lean",
             "Pack64Float64.lean",
-            "Pack64NatDiv.lean",
+            "Pack64Closure.lean",
         ):
             self.assertIn(expected, live_names)
 
@@ -1361,7 +1361,7 @@ elif mode == "-dr":
             "SuperOpSpec.lean",
             "ByteArrayLE.lean",
             "Pack64StdKernel.lean",
-            "Pack64NatDiv.lean",
+            "Pack64Closure.lean",
             "Pack64Float64.lean",
             "Instr.lean",
             "Descr.lean",

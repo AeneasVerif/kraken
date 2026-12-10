@@ -1539,9 +1539,10 @@ public theorem checkScanU32EqRot_loop {P : Prog} {fn : FnInfo}
   have hOkBase : sBase.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hBaseLt
   have hOkTgt : sTarget.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hTgtLt
   unfold execScanU32ShlEqHi execScanU32ShlEqStep at hexec
-  dsimp only [ScanU32ShlEqDesc.isAndNz] at hexec
+  dsimp only [ScanU32ShlEqDesc.isAndNz, ScanU32ShlEqDesc.isNeSent] at hexec
   have hnotAnd : (((0 : UInt8) &&& 0x80) != 0) = false := by decide
-  simp only [hOkIdx, hOkLim, hOkBase, hOkTgt, hnotAnd, Bool.false_eq_true, ↓reduceDIte,
+  have hnotNe : ((0 : UInt8) == 0x40) = false := by decide
+  simp only [hOkIdx, hOkLim, hOkBase, hOkTgt, hnotAnd, hnotNe, Bool.false_eq_true, ↓reduceDIte,
     ↓reduceIte] at hexec
   cases hrun : scanU32ShlEq idx32 true 0 0xffffffff (Frame.get hi sIdx hOkIdx hhi)
       (Frame.get hi sLim hOkLim hhi) (Frame.get hi sBase hOkBase hhi)
@@ -1731,7 +1732,7 @@ public theorem sk_isAndNz_false_of_lt64 {d : ScanU32ShlEqDesc} (h : d.sh.toNat <
       change (2 ^ 7).testBit k = false; rw [Nat.testBit_two_pow]; simp [Ne.symm hk]
     rw [h128, Bool.and_false]
 
-private theorem sk_ld4_and_u32Max {mem : ByteArray} {off : USize}
+public theorem sk_ld4_and_u32Max {mem : ByteArray} {off : USize}
     (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) :
     ld4 mem off h hsz &&& 0xffffffff = ld4 mem off h hsz := by
   have := sk_shl0_u32_ld4 (mem := mem) h hsz
@@ -1822,7 +1823,7 @@ private theorem sk_andNz_maskSh_props (imm : UInt64) (sVal : Slot) :
     rw [hshrEq, Nat.mod_eq_of_lt hsLt]
 public abbrev SkCode (P : Prog) (fn : FnInfo) (slice : Array Instr) : Prop :=
   ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧ P.code[fn.entry.toNat + k]? = slice[k]?
-private theorem sk_step_ld4x {P : Prog} {fn : FnInfo} {slice : Array Instr}
+public theorem sk_step_ld4x {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {off : Nat} {d b i : Slot} {pc : USize} {hi mem : ByteArray}
     (hwf : Prog.wf P = true) (hcode : SkCode P fn slice)
     (hins : slice[off]? = some (.ld4x d b i 0 0xffffffff))
@@ -1880,7 +1881,7 @@ private theorem sk_step_addI {P : Prog} {fn : FnInfo} {slice : Array Instr}
   · dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi]
   · rw [pc_add1_toNat hwf (by omega), hpc]; omega
 
-private theorem sk_step_jult {P : Prog} {fn : FnInfo} {slice : Array Instr}
+public theorem sk_step_jult {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {off : Nat} {a b : Slot} {tgt : UInt32} {pc : USize} {hi mem : ByteArray}
     (hwf : Prog.wf P = true) (hcode : SkCode P fn slice)
     (hins : slice[off]? = some (.jult a b tgt))
@@ -1894,7 +1895,7 @@ private theorem sk_step_jult {P : Prog} {fn : FnInfo} {slice : Array Instr}
   · dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi, ← getSlotD_eq hb hhi]
   · rw [pc_add1_toNat hwf (by omega), hpc]; omega
 
-private theorem sk_step_incjlt {P : Prog} {fn : FnInfo} {slice : Array Instr}
+public theorem sk_step_incjlt {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {off : Nat} {i lim : Slot} {tgt : UInt32} {pc : USize} {hi mem : ByteArray}
     (hwf : Prog.wf P = true) (hcode : SkCode P fn slice)
     (hins : slice[off]? = some (.incjlt i lim tgt))
@@ -2491,6 +2492,4 @@ public theorem checkScanU32AndNzAt_sound {P : Prog} {fn : FnInfo} {slice : Array
         by_cases hlt : getSlotD hi1 sIdx + stride < getSlotD hi1 sLim
         · simp [hlt, UInt32.toNat_toUSize, hBackEq]
         · simp [hlt, hpc4]
-
-
 end LeanQbe.T.FastInterp

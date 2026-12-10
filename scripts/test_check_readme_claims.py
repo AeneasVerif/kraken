@@ -744,6 +744,66 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
                 "def s := s! \"{'\"'}\"\ntheorem sneaky : False := by sorry\n" + hdr_tail,
                 "forbidden token 'sorry'",
             ),
+            (
+                "LeanQbe/Claims/Core/BadPanicBrace.lean",
+                'def a := panic! "{"\ntheorem sneaky : False := by sorry\n' + hdr_tail,
+                "forbidden token 'sorry'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadUnclosedStr.lean",
+                'def a := "unclosed\n' + hdr_tail,
+                "unterminated string literal at EOF",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecAnon.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (config := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecMk.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (config := .mk false true false false)\n",
+                "forbidden token 'decide (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecGuillCfg.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide («config» := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide («config» :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecRevCfg.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide +revert (config := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide +revert (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecMlCfg.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by\n  decide\n    (config := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecideCfgTy.lean",
+                hdr_tail + "def c : DecideConfig := ⟨false, true, false, false⟩\n",
+                "forbidden token 'DecideConfig'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadGuillDecide.lean",
+                hdr_tail + "theorem a : 1 = 1 := by «decide»\n",
+                "forbidden token '«decide»'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadEvalDecCore.lean",
+                hdr_tail + "def f := evalDecideCore\n",
+                "forbidden token 'evalDecideCore'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadGuillNatBrace.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (config := { «native» := true })\n",
+                "forbidden token '{ «native» :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadCmtNatBrace.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (config := { native /- c -/ := true })\n",
+                "forbidden token '{ native :='",
+            ),
         ]
         with tempfile.TemporaryDirectory() as td:
             root = _make_sample_repo(
@@ -760,6 +820,104 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
                         any(rel in e and needle in e for e in errs),
                         (rel, needle, errs),
                     )
+
+        # Benign `panic! "{"` + benign `decide (config = 0)` + `println! "{'"'}"` stay clean.
+        clean_r51 = {
+            "LeanQbe/Claims/Core/CleanR51.lean": (
+                "module\n"
+                'def ok1 := panic! "{" ++ "hidden"\n'
+                'def ok2 := println! "{\'\"\'}" ++ "hidden"\n'
+                "def ok3 (config : Nat) : Bool := decide (config = 0)\n"
+                + hdr_tail
+            )
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Claims\n",
+                manifest=manifest,
+                lean_files=clean_r51,
+                headline_files={},
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
+
+    def test_r52_p0_1_p0_2_claims_nested_decide_and_interp_macros(self) -> None:
+        hdr_tail = "\nsection KeyDefinitions\nend KeyDefinitions\n#guard_msgs in #print axioms a\n"
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {"sample_src": "LeanQbe/T/*.lean"},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [],
+        }
+        bad_cases = [
+            (
+                "LeanQbe/Claims/Core/BadDecNest.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (kernel := ((false))) (config := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide (kernel := ((false))) (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecGuillP.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (kernel := let «)» := false; «)») (config := .mk false true false false)\n",
+                "forbidden token 'decide (kernel := let «)» := false; «)») (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDbgTrace.lean",
+                'def a := dbg_trace "{\n  by native_decide\n  0}"\n0\n' + hdr_tail,
+                "forbidden token 'native_decide'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadThrowErrAt.lean",
+                'def f s := throwErrorAt s "{let _ := "x"; by sorry}"\n' + hdr_tail,
+                "forbidden token 'sorry'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadTraceCls.lean",
+                'def f := trace[Meta] "{let _ := "x"; by admit}"\n' + hdr_tail,
+                "forbidden token 'admit'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadCustomInterp.lean",
+                'def f := custom_fmt "{by native_decide}"\n' + hdr_tail,
+                "forbidden token 'native_decide'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadSplitBrace.lean",
+                'def x := "{"\ntheorem sneaky : False := by sorry\ndef y := "}"\n' + hdr_tail,
+                "forbidden token 'sorry'",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Claims\n",
+                manifest=manifest,
+                lean_files={rel: src for rel, src, _ in bad_cases},
+                headline_files={},
+            )
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            for rel, _, needle in bad_cases:
+                with self.subTest(rel=rel):
+                    self.assertTrue(any(rel in e and needle in e for e in errs), (rel, needle, errs))
+
+        clean_r52 = {
+            "LeanQbe/Claims/Core/CleanR52.lean": (
+                "module\n"
+                'def ok1 := Lean.throwError "{" ++ "hidden"\n'
+                'def ok2 := ["{", "sorry", "}"]\n'
+                'def ok3 := dbg_trace "{\'\"\'}"\n0\n'
+                "def ok4 : Bool := decide (kernel := ((true)))\n"
+                + hdr_tail
+            )
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Claims\n",
+                manifest=manifest,
+                lean_files=clean_r52,
+                headline_files={},
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
 
     def test_verify_headlines_rejects_empty_headlines_file_on_std3_and_attest_obs(self) -> None:
         manifest = {

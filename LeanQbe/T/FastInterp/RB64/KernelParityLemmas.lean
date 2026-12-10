@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.FastInterp.RB64.Statements
 public import LeanQbe.T.FastInterp.Pack64Float64Lemmas
 public import LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas
-public import LeanQbe.T.FastInterp.Pack64NatGcdLemmas
 public import LeanQbe.T.FastInterp.Pack64StdKernel
 
 /-!
@@ -229,22 +228,6 @@ public theorem float64_unified_kernelTemplateExact (op : Float64Op) :
   rw [hsEq, ← hresEq, ← hmEq]
   simpa using hkRun 0
 
-/-- Relocation-invariant `bn_nat_gcd` transfer for RB64-compiled programs matching
-`checkBnNatGcdCanon` (modulo `relocCallInstrEquiv`: `cmp 2 ↔ cmp 4` swapped and
-`addI (-imm) m64 ↔ subI imm m64`, `<= std3`). -/
-public theorem natGcd_rb64_closure_transfer {P0 P : FastInterp.Prog} {idx0 fnIdx : Nat}
-    {info0 : FastInterp.FnInfo} {map0 : Array UInt32} {nm : String}
-    (h0 : BnNatGcdAt P0 idx0 info0)
-    (hmap0 : checkBnNatGcdCanonWith P0 map0 = true)
-    (hroot0 : map0[0]? = some (UInt32.ofNat idx0))
-    (hidx0Lt : idx0 < 65536)
-    (hwf : FastInterp.Prog.wf P = true)
-    (hcl : P.closed = true)
-    (hfind : P.findFn nm = some fnIdx)
-    (hchk : checkBnNatGcdCanon P fnIdx = true) :
-    ∃ (hfn : fnIdx < P.fns.size), BnNatGcdAt P fnIdx (P.fns[fnIdx]'hfn) :=
-  bnNatGcdAt_of_checkBnNatGcdCanon h0 hmap0 hroot0 hidx0Lt hwf hcl hfind hchk
-
 /-! ## 2. Post-FI-ROAD-6b `KernelCheckPackedCompat` Bridges -/
 
 /-- Any ready `RB64.CompiledProg` (`cp.isReady = true`) satisfies `KernelCheckPackedCompat`
@@ -293,40 +276,5 @@ public theorem kernelCheckPackedCompat_float64_exact {P : FastInterp.Prog} {pp :
   obtain ⟨hwf, _, hpcEnt, hcanon⟩ := checkStdKernelWord_float64 hword
   obtain ⟨_, k, hkPos, hkRun⟩ := checkFloat64Canon_avm_exact hwf hcanon a b m
   exact ⟨hk, hfn, k, hkPos, hpcEnt, hkRun⟩
-
-/-- From `KernelCheckPackedCompat` and any `stdKernelOpcode` (`130`) word with `.natGcd`,
-extract `checkBnNatGcdCanon P fnIdx = true`. -/
-public theorem kernelCheckPackedCompat_natGcd_canon {P : FastInterp.Prog} {pp : PackedProg}
-    (h : KernelCheckPackedCompat P pp) {pc : USize} (hpc : pc.toNat < P.code.size)
-    {hf : (pc * 8).toNat + 8 ≤ pp.words.size}
-    (hop : @pb0 pp.words (pc * 8) hf = stdKernelOpcode)
-    (hdesc : ∀ (hk : (pfn23 pp.words (pc * 8) hf
-        (checkMeta_words_lt (checkPacked_sound h).1)).toNat < pp.stdKernels.size),
-      (pp.stdKernels[(pfn23 pp.words (pc * 8) hf
-        (checkMeta_words_lt (checkPacked_sound h).1)).toNat]'hk).desc = .natGcd) :
-    let hlt := checkMeta_words_lt (checkPacked_sound h).1
-    let kIdx := (pfn23 pp.words (pc * 8) hf hlt).toNat
-    ∃ (hk : kIdx < pp.stdKernels.size)
-      (hfn : (pp.stdKernels[kIdx]'hk).fnIdx.toNat < P.fns.size),
-      pc.toNat = (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).entry.toNat ∧
-      checkBnNatGcdCanon P (pp.stdKernels[kIdx]'hk).fnIdx.toNat = true := by
-  obtain ⟨hk, _, hfn, hword⟩ := checkPacked_stdKernel_sound h hpc hop
-  rw [hdesc hk] at hword
-  obtain ⟨_, _, hpcEnt, hcanon⟩ := checkStdKernelWord_natGcd hword
-  exact ⟨hk, hfn, hpcEnt, hcanon⟩
-
-/-- From `KernelCheckPackedCompat` and any `natDivOpcode` (`129`) word, extract
-`checkBnDivModCanon P fnIdx = true`. -/
-public theorem kernelCheckPackedCompat_natDiv_canon {P : FastInterp.Prog} {pp : PackedProg}
-    (h : KernelCheckPackedCompat P pp) {pc : USize} (hpc : pc.toNat < P.code.size)
-    {hf : (pc * 8).toNat + 8 ≤ pp.words.size}
-    (hop : @pb0 pp.words (pc * 8) hf = natDivOpcode) :
-    let hlt := checkMeta_words_lt (checkPacked_sound h).1
-    let fnIdx := (pfn12 pp.words (pc * 8) hf hlt).toNat
-    ∃ (hfn : fnIdx < P.fns.size),
-      pc.toNat = (P.fns[fnIdx]'hfn).entry.toNat ∧
-      checkBnDivModCanon P fnIdx = true := by
-  obtain ⟨_, _, hfn, hpcEnt, hcanon⟩ := checkPacked_natDiv_sound h hpc hop
-  exact ⟨hfn, hpcEnt, hcanon⟩
 
 end LeanQbe.T.FastInterp.RB64

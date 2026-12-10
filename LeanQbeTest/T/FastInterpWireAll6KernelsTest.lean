@@ -10,8 +10,6 @@ import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.FastInterp.Pack64StdKernel
 import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
-import LeanQbe.T.FastInterp.Pack64NatGcd
-import LeanQbe.T.FastInterp.Pack64NatGcdLemmas
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.AttestBridge
 import LeanQbe.T.FastInterp.ParallelCompile
@@ -23,7 +21,6 @@ import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Pack64StdKernel
-meta import LeanQbe.T.FastInterp.Pack64NatGcd
 meta import LeanQbe.T.FastInterp.ParallelCompile
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.Entry
@@ -61,13 +58,6 @@ open LeanQbe.T.LeanLCNF
 /-! ## 1. Single-Line Axiom Audit (`<= std3`) -/
 
 /-- info:
-'LeanQbe.T.FastInterp.checkBnNatGcdCanon_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.checkBnNatGcdCanon_sound
-
-/-- info:
 'LeanQbe.T.FastInterp.checkPacked_stdKernel_sound'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
@@ -103,46 +93,11 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.stepPacked_sound
 
 /-- info:
-'LeanQbe.T.FastInterp.natGcdBankStepCPS_eq'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.natGcdBankStepCPS_eq
-
-/-- info:
-'LeanQbe.T.FastInterp.natGcdBankStepCPS_refines'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.natGcdBankStepCPS_refines
-
-/-- info:
-'LeanQbe.T.FastInterp.stepPackLimbStdWithNatGcd_natGcd_refines'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackLimbStdWithNatGcd_natGcd_refines
-
-/-- info:
 'LeanQbe.T.FastInterp.runPackedSafe_refines_runSafeSlow'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedSafe_refines_runSafeSlow
-
-/-- info:
-'LeanQbe.T.FastInterp.bnNatGcdAt_of_checkBnNatGcdCanon'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.bnNatGcdAt_of_checkBnNatGcdCanon
-
-/-- info:
-'LeanQbe.T.FastInterp.stepPackNatGcd_refines'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackNatGcd_refines
 
 /-! ## 2. Flat LE Codec Roundtrip Across All 6 Kernel Variants -/
 
@@ -191,8 +146,7 @@ private meta def sampleStdEntries : Array StdKernelEntry :=
     ⟨9, .memBit {
       width := .w4, op := .bitScan .andNz addr0 (.subI (.const 9) 1 0xffffffff) 27
       dst? := none, sIdx := 0, lim := .imm 16, inclusive := true, idx32 := true
-      isRotated := false, headerOff := 4, bodyOff := 6, exitOff := 25 }⟩,
-    ⟨10, .natGcd⟩
+      isRotated := false, headerOff := 4, bodyOff := 6, exitOff := 25 }⟩
   ]
 
 #guard
@@ -272,7 +226,7 @@ private meta def runAVM (P : Prog) (entrySym : String) (args : List UInt64)
     let nMem := countSubop pp.stdKernels 0
     let tamperReject :=
       if h : 0 < pp.stdKernels.size then
-        let bad := { pp with stdKernels := pp.stdKernels.set 0 ⟨99999, .natGcd⟩ h }
+        let bad := { pp with stdKernels := pp.stdKernels.set 0 ⟨99999, .float64 .add⟩ h }
         !(checkPacked P bad)
       else false
     let cnf : List UInt8 := nvDimacsBytes
@@ -314,103 +268,5 @@ private meta def runAVM (P : Prog) (entrySym : String) (args : List UInt64)
       | _ => false
     checkPacked P pp && countOp130Words pp == pp.stdKernels.size &&
       nBit >= 6 && nMem >= 8 && runOk
-
--- Live BigNum (`rtC0CoreMod`): NatGcdKernel + MemKernel + MemBitKernel + LimbKernel recognized &
--- validated by `checkPacked`, plus `natGcdMem` multi-limb GCD parity vs `bn_nat_gcd` `AVM.run`.
-private meta def writeU64LE (ba : ByteArray) (addr : Nat) (v : UInt64) : ByteArray := Id.run do
-  let mut out := ba
-  for j in [:8] do
-    out := out.set! (addr + j) (UInt8.ofNat ((v >>> UInt64.ofNat (8 * j)).toNat % 256))
-  return out
-
-private meta def readU64LE (ba : ByteArray) (addr : Nat) : UInt64 := Id.run do
-  let mut acc : UInt64 := 0
-  for j in [:8] do
-    acc := acc ||| ((UInt64.ofNat (ba.get! (addr + j)).toNat) <<< UInt64.ofNat (8 * j))
-  return acc
-
-private meta def readU64Mem64 (m : Mem 64) (addr : Nat) : UInt64 := Id.run do
-  let mut acc : UInt64 := 0
-  for j in [:8] do
-    let b := (m.getD (BitVec.ofNat 64 (addr + j)) (0 : UInt8)).toNat
-    acc := acc ||| (UInt64.ofNat b <<< UInt64.ofNat (8 * j))
-  return acc
-
-private meta def mkNatGcdMem (aVal bVal : Nat) : ByteArray × UInt64 × UInt64 × UInt64 := Id.run do
-  let rtOff : Nat := 64
-  let scrOff : Nat := rtOff + 33688 + 64
-  let scrCap : Nat := 128
-  let bumpOff : Nat := scrOff + scrCap * 8 + 64
-  let bumpEnd : Nat := bumpOff + 4096
-  let mut mem := ByteArray.mk (Array.replicate (bumpEnd + 2048) 0)
-  mem := writeU64LE mem (rtOff + 33552) (UInt64.ofNat bumpOff)
-  mem := writeU64LE mem (rtOff + 33560) (UInt64.ofNat bumpEnd)
-  mem := writeU64LE mem (rtOff + 33672) (UInt64.ofNat scrOff)
-  mem := writeU64LE mem (rtOff + 33680) (UInt64.ofNat scrCap)
-  let encodeArg (m : ByteArray) (ptr : Nat) (v : Nat) : ByteArray × UInt64 × Nat :=
-    if v < 2 ^ 63 then (m, (UInt64.ofNat v <<< 1) ||| 1, ptr)
-    else Id.run do
-      let n := natGcdLimbLen v
-      let szB : UInt64 := UInt64.ofNat (16 + n * 8)
-      let hdr : UInt64 := (1 : UInt64) ||| (szB <<< 32) ||| ((250 : UInt64) <<< 56)
-      let mut m' := writeU64LE m ptr hdr
-      m' := writeU64LE m' (ptr + 8) (UInt64.ofNat n ||| (UInt64.ofNat n <<< 32))
-      let mut cur := v
-      for j in [:n] do
-        m' := writeU64LE m' (ptr + 16 + j * 8) (UInt64.ofNat cur)
-        cur := cur >>> 64
-      return (m', UInt64.ofNat ptr, ptr + 16 + n * 8 + 16)
-  let (mem1, aW, p1) := encodeArg mem (bumpEnd + 64) aVal
-  let (mem2, bW, _) := encodeArg mem1 p1 bVal
-  return (mem2, UInt64.ofNat rtOff, aW, bW)
-
-private meta def decodeNatWord (mem : ByteArray) (w : UInt64) : Nat :=
-  if (w &&& 1) != 0 then (w >>> 1).toNat
-  else Id.run do
-    let n := ((readU64LE mem (w.toNat + 8)) >>> 32).toNat
-    let mut acc : Nat := 0
-    for j in [:n] do
-      acc := acc + (readU64LE mem (w.toNat + 16 + j * 8)).toNat * (2 ^ (64 * j))
-    return acc
-
-private meta def decodeNatMem64 (m : Mem 64) (w : UInt64) : Nat :=
-  if (w &&& 1) != 0 then (w >>> 1).toNat
-  else Id.run do
-    let n := ((readU64Mem64 m (w.toNat + 8)) >>> 32).toNat
-    let mut acc : Nat := 0
-    for j in [:n] do
-      acc := acc + (readU64Mem64 m (w.toNat + 16 + j * 8)).toNat * (2 ^ (64 * j))
-    return acc
-
-private meta def bnGcdPlan : InlPlan :=
-  [ ("bn_nat_from_limbs", ["bn_trim", "bn_copy"])
-  , ("bn_load_nat", ["bn_copy"])
-  , ("bn_cmp", ["bn_trim", "bn_cmp_fixed"])
-  , ("bn_divmod", ["bn_zero", "bn_cmp_fixed"])
-  , ("bn_nat_gcd", ["bn_nat_len", "bn_require_scratch", "bn_copy", "bn_trim"])
-  ]
-
-#guard
-  match compilePar (fiPrepassPar bnGcdPlan rtC0CoreMod) with
-  | .error _ => false
-  | .ok P0 =>
-    let P := fusePar (slotAllocPar P0)
-    let pp := packProg P
-    let nGcd := countSubop pp.stdKernels 5
-    let nMem := countSubop pp.stdKernels 0
-    let cases : List (Nat × Nat) := [
-      (0, 0), (1234567890123, 987654321098),
-      (3 * (2 ^ 130 + 17), 3 * (2 ^ 129 + 5)),
-      ((2 ^ 192 + 7) * 999983, (2 ^ 192 + 7) * 1000003)
-    ]
-    let gcdOk := cases.all fun (av, bv) =>
-      let (mem, rtW, aW, bW) := mkNatGcdMem av bv
-      match natGcdMem mem rtW aW bW, runAVM P "bn_nat_gcd" [rtW, aW, bW] mem with
-      | some (resK, memK), some ([resVM], memVM) =>
-        decodeNatWord memK resK == Nat.gcd av bv &&
-        decodeNatMem64 memVM resVM == Nat.gcd av bv
-      | _, _ => false
-    checkPacked P pp && countOp130Words pp == pp.stdKernels.size &&
-      nGcd == 1 && nMem >= 10 && gcdOk
 
 end LeanQbeTest.T.FastInterpWireAll6KernelsTest

@@ -3,27 +3,28 @@ module
 public import LeanQbe.T.OptUtil
 
 /-!
-# Diamond `jnz` → `select` If-Conversion (`Func.ifOpt`)
+# Diamond `jnz` → `select` If-Conversion (`Func.ifOpt` / `Func.ifOptBits`)
 
-Pure 100%-PHOAS if-conversion pass (`ifOpt` / `Func.ifOpt`) using local label tagging
-`JLabel L ts` (no `reify`/`TFlat`):
+Pure 100%-PHOAS if-conversion pass (`ifOpt` / `Func.ifOpt` / `Func.ifOptBits`) using local label
+tagging `JLabel L ts` (no `reify`/`TFlat`):
 
-* Recognizes 1-block join groups `.group (sig := [ts]) (.cons joinBlk .nil) k` whose entry `k`
-  reaches `.jnz c thenArm elseArm` (at root or after straight-line entry prefixes) where:
-  - `thenArm` and `elseArm` each contain at most `4` pure, total, non-UB `.let_` instructions
-    from the whitelisted safe opcode set (`isSafeOp`, guarding `!t.hasFloat` on arithmetic/shifts/
-    comparisons and `m ≤ n`/`n ≤ m` on `zext`/`sext`/`trunc`; excluding `udiv`/`sdiv`/`urem`/`srem`
-    and `udiv0`/`sdiv0`/`urem0`/`srem0` to avoid speculative lowering/traps, all float ops,
-    `bswap`, `.load`, `.store`, `.call`),
-  - both arms terminate at `.jump J argsT` and `.jump J argsE` on the current `.group`'s binder `J`,
-  - `ts` consists solely of `select`-compatible non-float types (`!t.hasFloat`).
-* Hoists the pure prefixes of both arms, emits nested `.select`s across `.pair`s / elementwise
-  tuple `.select`s onto `.bits`/`bool` (keeping identical operands un-selected via symbolic keys),
-  and jumps to `J` with the selected arguments while preserving the `.group` structure for
-  `SimplifyGroupPlan`. Never turns `.select` into `.jnz` (preserving constant-time selects).
+* Recognizes 1-block join groups `.group (sig := [ts]) (.cons joinBlk .nil) k` and (under
+  `bitsOnly = true`) arbitrary-position `.jnz c thenArm elseArm` diamonds targeting a tagged
+  `.group` binder or `.ret`:
+  - **Pure diamonds**: each arm has `≤ 4` pure, total, non-UB `isSafeOp` `.let_` instructions and
+    `≤ 2` nested `.jnz` levels (excluding `udiv`/`sdiv`/`urem`/`srem`, `udiv0`..`srem0`, float ops,
+    `.load`, `.store`, `.call`),
+  - **Same-address store-sinking diamonds**: both arms compute `≤ 12` `isSafeOp` `.let_`s and `≤ 2`
+    matched pre-store `.load`s (via `SymTbl` GVN) leading to a `.store` of identical non-float type
+    and symbolic address key (`fKeyBeq`), sinking one branchless `.select` + `.store`,
+  - **Short-circuit guarded diamonds & multi-way store chains (`bitsOnly = true`)**: forwards
+    0-parameter non-recursive `.group (sig := [[]])` shared `else`/`then` blocks into guarded inner
+    `&&`/`||` diamonds without speculating guarded bounds loads, and runs 3 peeling rounds to
+    collapse multi-way `if / else if / else` store chains, followed by `Func.cmpSink`.
+* Preserves `.group` structure for `SimplifyGroupPlan` and never turns `.select` into `.jnz`.
 
 Correctness (`LeanQbe/T/IfOptLemmas.lean`): `ifOpt_wp`, `ifOpt_wf`, `Func.ifOpt_wf`,
-`Func.ifOpt_spec`.
+`Func.ifOpt_spec`, `Func.ifOptBits_wf`, `Func.ifOptBits_spec`.
 -/
 
 set_option autoImplicit false
@@ -630,6 +631,123 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
   | some r => some r
   | none => tryStoreJnzDiamond bitsOnly next c t e
 
+/-- True iff `e` is `.jump (ts := []) (.tag id _) ()` with `id == bId`. -/
+@[expose] def isJumpTag0 {V : Ty → Type} {L : List Ty → Type} (bId : Nat) {rs : List Ty} :
+    Expr (IVal V) (JLabel L) rs → Bool
+  | .jump (ts := []) (.tag id _) _ => id == bId
+  | _ => false
+
+/-- True iff `e` has depth `< fuel`, contains no `.group`, and never jumps to `.tag bId _`. -/
+@[expose] def noTagJump {V : Ty → Type} {L : List Ty → Type} :
+    Nat → Nat → {rs : List Ty} → Expr (IVal V) (JLabel L) rs → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, bId, _, .let_ (ts := ts) _ k => noTagJump fuel bId (k (dummyIVals ts 0))
+  | fuel + 1, bId, _, .load _ _ k => noTagJump fuel bId (k (.imm default, .var 0))
+  | fuel + 1, bId, _, .store _ _ k => noTagJump fuel bId k
+  | fuel + 1, bId, _, .call _ (bs := bs) _ k => noTagJump fuel bId (k (dummyIVals bs 0))
+  | fuel + 1, bId, _, .jnz _ t e => noTagJump fuel bId t && noTagJump fuel bId e
+  | _ + 1, bId, _, .jump (.tag id _) _ => id != bId
+  | _ + 1, _, _, .jump _ _ | _ + 1, _, _, .ret _ | _ + 1, _, _, .exit _ _
+  | _ + 1, _, _, .hlt => true
+  | _ + 1, _, _, .group _ _ => false
+
+/-- True iff `e` has depth `< fuel` and contains no `.group`. -/
+@[expose] def noGroupExpr {V : Ty → Type} {L : List Ty → Type} :
+    Nat → {rs : List Ty} → Expr (IVal V) (JLabel L) rs → Bool
+  | 0, _, _ => false
+  | fuel + 1, _, .let_ (ts := ts) _ k => noGroupExpr fuel (k (dummyIVals ts 0))
+  | fuel + 1, _, .load _ _ k => noGroupExpr fuel (k (.imm default, .var 0))
+  | fuel + 1, _, .store _ _ k => noGroupExpr fuel k
+  | fuel + 1, _, .call _ (bs := bs) _ k => noGroupExpr fuel (k (dummyIVals bs 0))
+  | fuel + 1, _, .jnz _ t e => noGroupExpr fuel t && noGroupExpr fuel e
+  | _ + 1, _, .jump _ _ | _ + 1, _, .ret _ | _ + 1, _, .exit _ _ | _ + 1, _, .hlt => true
+  | _ + 1, _, .group _ _ => false
+
+/-- Attempt `.jnz` diamond conversion inside a 0-parameter `.group (sig := [[]])` with shared
+non-recursive fallback block `b0` tagged at `bId`. -/
+@[expose] def tryShortJnz {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (bId : Nat) (b0 : Expr (IVal V) (JLabel L) rs) (next : Nat)
+    (c : Arg (IVal V) .bool) (t e : Expr (IVal V) (JLabel L) rs) : Option (Expr V L rs) :=
+  if noTagJump 32 bId t && noTagJump 32 bId e then
+    tryJnzDiamond true next c t e
+  else if isJumpTag0 bId e && noTagJump 32 bId t then
+    tryJnzDiamond true next c t b0
+  else if isJumpTag0 bId t && noTagJump 32 bId e then
+    tryJnzDiamond true next c b0 e
+  else none
+
+/-- True iff `e` contains at least one short-circuit `(t, b0)` or `(b0, e)` diamond conversion. -/
+@[expose] def hasShortCand {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (bId : Nat) (b0 : Expr (IVal V) (JLabel L) rs) :
+    Nat → Nat → Expr (IVal V) (JLabel L) rs → Bool
+  | 0, _, _ => false
+  | fuel + 1, next, .let_ (ts := ts) _ k =>
+    hasShortCand bId b0 fuel (next + ts.length) (k (dummyIVals ts next))
+  | fuel + 1, next, .load _ _ k =>
+    hasShortCand bId b0 fuel (next + 1) (k (.imm default, .var next))
+  | fuel + 1, next, .store _ _ k =>
+    hasShortCand bId b0 fuel next k
+  | fuel + 1, next, .call _ (bs := bs) _ k =>
+    hasShortCand bId b0 fuel (next + bs.length) (k (dummyIVals bs next))
+  | fuel + 1, next, .jnz c t e =>
+    if noTagJump 32 bId t && noTagJump 32 bId e then
+      if (tryJnzDiamond true next c t e).isSome then false
+      else hasShortCand bId b0 fuel next t || hasShortCand bId b0 fuel next e
+    else if isJumpTag0 bId e && noTagJump 32 bId t then
+      (tryJnzDiamond true next c t b0).isSome || hasShortCand bId b0 fuel next t
+    else if isJumpTag0 bId t && noTagJump 32 bId e then
+      (tryJnzDiamond true next c b0 e).isSome || hasShortCand bId b0 fuel next e
+    else
+      hasShortCand bId b0 fuel next t || hasShortCand bId b0 fuel next e
+  | _ + 1, _, _ => false
+
+/-- Check whether `.group (sig := [[]])` with block `b0` and entry `k` has an eligible
+short-circuit guarded diamond. -/
+@[expose] def canShortGroup {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (bId : Nat) (b0 : Expr (IVal V) (JLabel L) rs) (next : Nat)
+    (k : Expr (IVal V) (JLabel L) rs) : Bool :=
+  noTagJump 32 bId b0 && noGroupExpr 32 k && hasShortCand bId b0 32 next k
+
+/-- Convert short-circuit guarded diamonds inside a `.group`-free entry `e` against shared
+0-parameter fallback block `b0` tagged at `bId`. -/
+@[expose] def ifOptShort {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (bId : Nat) (b0 : Expr (IVal V) (JLabel L) rs) :
+    Nat → Nat → Expr (IVal V) (JLabel L) rs → Expr V L rs
+  | 0, _, _ => .hlt
+  | fuel + 1, next, .let_ (ts := ts) op k =>
+    .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
+      ifOptShort bId b0 fuel (next + ts.length) (k (freshIVals ts xs next))
+  | fuel + 1, next, .load t a k =>
+    .load t (iout a) fun v =>
+      ifOptShort bId b0 fuel (next + 1) (k (.var v, .var next))
+  | fuel + 1, next, .store v a k =>
+    .store (iout v) (iout a) (ifOptShort bId b0 fuel next k)
+  | fuel + 1, next, .call f (bs := bs) args k =>
+    .call f (tupIOut args) fun xs =>
+      ifOptShort bId b0 fuel (next + bs.length) (k (freshIVals bs xs next))
+  | fuel + 1, next, .jnz c t e =>
+    let fallback :=
+      .jnz (iout c) (ifOptShort bId b0 fuel next t) (ifOptShort bId b0 fuel next e)
+    (tryShortJnz bId b0 next c t e).getD fallback
+  | _ + 1, _, .jump j args =>
+    match unwrapJLabel j with
+    | some l => .jump l (tupIOut args)
+    | none => .hlt
+  | _ + 1, _, .ret vs => .ret (tupIOut vs)
+  | _ + 1, _, .exit f args => .exit f (tupIOut args)
+  | _ + 1, _, .hlt => .hlt
+  | _ + 1, _, .group _ _ => .hlt
+
+/-- Attempt short-circuit guarded diamond conversion on a 1-block `.group (sig := [ts])` when
+`ts = []` and `canShortGroup` holds. -/
+@[expose] def tryShortGroup {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (depth next : Nat) : {ts : List Ty} →
+    Blocks (IVal V) (JLabel L) rs [ts] → Expr (IVal V) (JLabel L) rs → Option (Expr V L rs)
+  | [], bs, kt =>
+    let b0 := (bs.get .here) ()
+    if canShortGroup depth b0 next kt then some (ifOptShort depth b0 32 next kt) else none
+  | _ :: _, _, _ => none
+
 /-! ## Pure integer compare sinking (`cmpSink`) next to `.select` consumers -/
 
 /-- Deferred pure integer `.bits` comparison awaiting materialization right before its
@@ -847,9 +965,24 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
   | .hlt => .hlt
   | .group (sig := sig) bodies k =>
     if bitsOnly then
-      .group
-        (fun Js => ifOptBWith true (depth + sig.length) next (bodies (tagLabels depth Js)))
-        (fun Js => ifOptWith true (depth + sig.length) next (k (tagLabels depth Js)))
+      match sig with
+      | [] =>
+        .group
+          (fun Js => ifOptBWith true depth next (bodies (tagLabels depth Js)))
+          (fun Js => ifOptWith true depth next (k (tagLabels depth Js)))
+      | [ts] =>
+        .group (sig := [ts])
+          (fun Js => ifOptBWith true (depth + 1) next (bodies (tagLabels depth Js)))
+          (fun Js =>
+            (tryShortGroup depth next (bodies (tagLabels depth Js))
+              (k (tagLabels depth Js))).getD
+              (ifOptWith true (depth + 1) next (k (tagLabels depth Js))))
+      | _ :: _ :: rest =>
+        .group
+          (fun Js =>
+            ifOptBWith true (depth + rest.length + 2) next (bodies (tagLabels depth Js)))
+          (fun Js =>
+            ifOptWith true (depth + rest.length + 2) next (k (tagLabels depth Js)))
     else
       match sig with
       | [] =>
@@ -898,7 +1031,8 @@ abbrev ifOptB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :=
 /-- Convert eligible diamond `jnz` patterns into `.select`s on a closed typed function `Func`
 (followed by pure `.bits` compare sinking `Func.cmpSink` when `bitsOnly = true`). -/
 @[expose] def Func.ifOptWith (bitsOnly : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  if bitsOnly then Func.cmpSink (Func.ifOptCore true f)
+  if bitsOnly then
+    Func.cmpSink (Func.ifOptCore true (Func.ifOptCore true (Func.ifOptCore true f)))
   else Func.ifOptCore false f
 
 /-- Pre-`Legal` if-conversion allowing `.bool`/`.bits`/`.pair` select values. -/

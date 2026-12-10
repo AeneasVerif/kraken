@@ -121,7 +121,8 @@ private meta def addrSib : AddrExpr :=
   { base := some (.reg .rbp), idx := some { reg := .r12, scale := .W64 }, disp := .int64 (-8) }
 private meta def addrIdxOnly : AddrExpr :=
   { base := none, idx := some { reg := .rcx, scale := .W32 }, disp := .int64 0x40 }
-private meta def addrRipLbl : AddrExpr := { base := some .rip, idx := none, disp := .label "L_end" }
+private meta def addrRipLbl : AddrExpr :=
+  { base := some .rip, idx := none, disp := .sub (.label "L_end") .after_current_instruction }
 private meta def addrRipNum : AddrExpr := { base := some .rip, idx := none, disp := .int64 32 }
 
 private meta def allCondCodes : List CondCode :=
@@ -219,11 +220,11 @@ meta def allOpsTestProg : _root_.Program :=
   (allCondCodes.map fun cc => ins .W8 (.setcc cc (rm .rax .W8))) ++
   (allCondCodes.map fun cc => ins .W64 (.cmovcc cc (r .r8 .W64) (rm .r9 .W64))) ++
   (allCondCodes.map fun cc => ins .W64 (.jcc cc "L_end")) ++
-  [ ins .W64 (.call (.rel (.label "helper_fn")))
+  [ ins .W64 (.call (.rel (.sub (.label "helper_fn") .after_current_instruction)))
   , ins .W64 (.call (.rel (.int64 0)))
   , ins .W64 (.call (.reg (r .r10 .W64)))
   , ins .W64 (.call (.mem addrZero))
-  , ins .W64 (.jmp (.rel (.label "L_end")))
+  , ins .W64 (.jmp (.rel (.sub (.label "L_end") .after_current_instruction)))
   , ins .W64 (.jmp (.rel (.int64 0)))
   , ins .W64 (.jmp (.reg (r .r11 .W64)))
   , ins .W64 (.jmp (.mem addrDisp8))
@@ -238,7 +239,7 @@ meta def allOpsTestProg : _root_.Program :=
 private meta def branchRelaxProg : _root_.Program :=
   [ .label "fn0"
   , ins .W64 (.jcc .z "fn1")
-  , ins .W64 (.jmp (.rel (.label "fn1")))
+  , ins .W64 (.jmp (.rel (.sub (.label "fn1") .after_current_instruction)))
   , .label "fn1"
   , ins .W64 .ret
   ]
@@ -276,6 +277,20 @@ private meta def checkCodeBlobRoundtripAndRelax : IO Unit := do
   match assembleX64With { alignLoopHeaders := true } branchRelaxProg none with
   | .ok _ => throw <| IO.userError "expected alignLoopHeaders=true to fail"
   | .error _ => pure ()
+  -- Bare `.label` on `%rip` or in `.jmp (.rel _)` / `.call (.rel _)` must fail closed
+  match assembleX64 [.label "L",
+      .instr (.regular .W64 .W64 (.lea (.low .rax .W64)
+        { base := some .rip, idx := none, disp := .label "L" }))] none with
+  | .ok _ => throw <| IO.userError "expected bare .label on %rip to fail"
+  | .error _ => pure ()
+  match assembleX64 [.label "L",
+      .instr (.regular .W64 .W64 (.jmp (.rel (.label "L"))))] none with
+  | .ok _ => throw <| IO.userError "expected bare .label in jmp .rel to fail"
+  | .error _ => pure ()
+  match assembleX64 [.label "L",
+      .instr (.regular .W64 .W64 (.call (.rel (.label "L"))))] none with
+  | .ok _ => throw <| IO.userError "expected bare .label in call .rel to fail"
+  | .error _ => pure ()
   -- Unsupported operation (.cld) must fail closed
   match assembleX64 [.instr (.regular .W64 .W64 .cld)] with
   | .ok _ => throw <| IO.userError "expected unsupported .cld to fail"
@@ -292,7 +307,7 @@ private meta def checkCodeBlobRoundtripAndRelax : IO Unit := do
   -- .byteArray + .word (1/2/4/8) coverage
   let dataProg : _root_.Program :=
     [ .label "d0"
-    , ins .W64 (.jmp (.rel (.label "d1")))
+    , ins .W64 (.jmp (.rel (.sub (.label "d1") .after_current_instruction)))
     , .byteArray ⟨#[0x90, 0x90]⟩
     , .word 1 (.int64 0x42)
     , .word 2 (.int64 0x1234)
@@ -629,6 +644,90 @@ theorem neg_mov_lock_prefix : ∀ pc sz labels,
   have h4 := hxm.2.2.2.1
   simp only [badPrefixOrOsz, h1, h2, h3, h4] at hbad; cases hbad
 
+private def bareRipAddr (l : String) : AddrExpr :=
+  { base := some .rip, idx := none, disp := .label l }
+
+/-- Bare `.label l` is rejected by `extractRelLabel?` (only `l - after_current_instruction`
+matches Kraken's `end + disp` semantics). -/
+theorem neg_extractRelLabel_bare (l : String) :
+    extractRelLabel? (.label l) = none ∧
+    extractRelLabel? (.sub (.label l) .after_current_instruction) = some l :=
+  ⟨rfl, rfl⟩
+
+/-- Bare `.label l` with `%rip` base never satisfies `xedMemMatches` (Kraken's EA is `end + l`,
+not `l`). -/
+theorem neg_xedMemMatches_bare_rip_label (l : String) (m : XedMem)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) :
+    ¬ xedMemMatches (bareRipAddr l) m pc sz labels := by
+  intro h
+  rcases h with ⟨_, _, _, _, v, hev, _⟩
+  cases hev
+
+/-- Generated AST with bare `.label l` on `%rip` never satisfies `XedKrakenDecodeRel`. -/
+theorem neg_xedKrakenDecodeRel_bare_rip_label_lea (l : String) (bs : List UInt8) (sz : Nat)
+    (pc : Int64) (labels : Kraken.Label → Int64) :
+    ¬ XedKrakenDecodeRel bs sz
+        (.regular .W64 .W64 (.lea (.low .rax .W64) (bareRipAddr l))) pc labels := by
+  intro ⟨_, _, _, _, _, _, _, _, _, _, _, m, _, hmem⟩
+  exact neg_xedMemMatches_bare_rip_label l m pc sz labels hmem
+
+/-- Bare `.label l` never satisfies `xedRelMatches` (for `.jmp (.rel _)` / `.call (.rel _)`). -/
+theorem neg_xedRelMatches_bare_label (l : String) (op : XedDecOp) (dw : Nat)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) :
+    ¬ xedRelMatches (.label l) op dw pc sz labels := by
+  intro ⟨_, _, _, _, v, hev, _⟩
+  cases hev
+
+/-- `Codec` (`encodeDirectiveAt` and `assembleX64`) rejects generated ASTs using bare `.label l`
+on `%rip` or in `.jmp (.rel _)` / `.call (.rel _)`. -/
+theorem neg_codec_rejects_bare_rip_label (rc : RelaxChoices) (lookup : String → Option Nat)
+    (curPc brIdx : Nat) (l : String) :
+    (∀ r, encodeDirectiveAt rc lookup curPc brIdx
+      (.instr (.regular .W64 .W64 (.lea (.low .rax .W64) (bareRipAddr l)))) ≠ .ok r) ∧
+    (∀ r, encodeDirectiveAt rc lookup curPc brIdx
+      (.instr (.regular .W64 .W64 (.jmp (.rel (.label l))))) ≠ .ok r) ∧
+    (∀ r, encodeDirectiveAt rc lookup curPc brIdx
+      (.instr (.regular .W64 .W64 (.call (.rel (.label l))))) ≠ .ok r) := by
+  refine ⟨fun r h => ?_, fun r h => ?_, fun r h => ?_⟩
+  · simp [encodeDirectiveAt, isRelBranchInstr, isRelCallInstr, encodeNonBranchPacket,
+      withRipEst, resolveReg64, resolveMemAddr, bareRipAddr, extractRelLabel?, evalConstInt,
+      bind, Except.bind] at h
+    change Except.error _ = Except.ok r at h
+    cases h
+  · simp [encodeDirectiveAt, isRelBranchInstr, extractRelLabel?, evalConstInt,
+      Except.map, bind, Except.bind] at h
+  · simp [encodeDirectiveAt, isRelBranchInstr, isRelCallInstr, extractRelLabel?, evalConstInt,
+      Except.map, bind, Except.bind] at h
+
+theorem neg_assembleX64_rejects_bare_rip_label (l : String) :
+    ∀ b, assembleX64 [.label l,
+      .instr (.regular .W64 .W64 (.lea (.low .rax .W64) (bareRipAddr l)))] none ≠ .ok b := by
+  intro b h
+  have h1 : ∀ lookup curPc brIdx r,
+      encodeDirectiveAt .allRel32 lookup curPc brIdx
+        (.instr (.regular .W64 .W64 (.lea (.low .rax .W64) (bareRipAddr l)))) ≠ .ok r :=
+    fun lookup curPc brIdx => (neg_codec_rejects_bare_rip_label .allRel32 lookup curPc brIdx l).1
+  unfold assembleX64 assembleX64With at h
+  simp only [RelaxChoices.allRel32, placeEntryZero, Bool.false_eq_true, ↓reduceIte,
+    pure, Except.pure, bind, Except.bind] at h
+  cases hp : pass1Layout { shortBranches := #[], alignLoopHeaders := false }
+      [.label l, .instr (.regular .W64 .W64 (.lea (.low .rax .W64) (bareRipAddr l)))] with
+  | error _ => rw [hp] at h; cases h
+  | ok p =>
+    rw [hp] at h; dsimp only at h
+    split at h
+    · cases h
+    · dsimp only [emitProgAux] at h
+      have hlbl : encodeDirectiveAt { shortBranches := #[], alignLoopHeaders := false }
+          (fun s => p.1[s]?) 0 0 (.label l) = .ok ([], 0) := rfl
+      rw [hlbl] at h
+      dsimp only [bind, Except.bind, List.length_nil, Nat.add_zero] at h
+      cases he : encodeDirectiveAt { shortBranches := #[], alignLoopHeaders := false }
+          (fun s => p.1[s]?) 0 0
+          (.instr (.regular .W64 .W64 (.lea (.low .rax .W64) (bareRipAddr l)))) with
+      | error _ => rw [he] at h; cases h
+      | ok r => exact h1 (fun s => p.1[s]?) 0 0 r he
+
 run_meta do
   checkVerbatimXedBlocks
   checkCodeBlobRoundtripAndRelax
@@ -664,6 +763,12 @@ run_meta do
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_asz_prefix
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_seg_prefix
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_lock_prefix
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_extractRelLabel_bare
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_xedMemMatches_bare_rip_label
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_xedKrakenDecodeRel_bare_rip_label_lea
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_xedRelMatches_bare_label
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_codec_rejects_bare_rip_label
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_assembleX64_rejects_bare_rip_label
     ]
   let env ← getEnv
   checkNoForbiddenMods "Amd64AsmV2Test" env.header.moduleNames

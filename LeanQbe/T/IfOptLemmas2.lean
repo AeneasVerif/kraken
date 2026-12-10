@@ -1445,10 +1445,10 @@ private theorem hoistStoreStep_untaken_T_wp {Γ : Env} {rs : List Ty} {Q : Post 
 theorem hoistStoreArms_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {jTs : List Ty} (tgt : TermTarget rs jTs) (hsig : isSelectSig jTs = true)
     (sp : StoreDiamondPlan) (next : Nat) {ρ : FEnv} {G : Ctx (IVal Val) Val}
-    {D : Ctx (JLabel Cont) Cont}
+    {D_T D_E : Ctx (JLabel Cont) Cont}
     {c₁ : Arg (IVal Val) .bool} {c₂ : Arg Val .bool}
     {t₁ e₁ : Expr (IVal Val) (JLabel Cont) rs} {t₂ e₂ : Expr Val Cont rs}
-    (hc : ArgRel G .bool c₁ c₂) (ht : Wf G D t₁ t₂) (he : Wf G D e₁ e₂)
+    (hc : ArgRel G .bool c₁ c₂) (ht : Wf G D_T t₁ t₂) (he : Wf G D_E e₁ e₂)
     (hsp : StoreDiamondSpec tgt sp next ρ t₂ e₂) (hG : IGood ρ next G)
     (hwp : wp Γ Q X (.jnz c₂ t₂ e₂) m)
     {fin : Tup (Arg Val) jTs → Expr Val Cont rs}
@@ -1543,6 +1543,621 @@ theorem hoistStoreArms_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     refine emitSelectTup_wp (iout c₁) jTs hsig ρh₃ hn₃ hargsT₃ hargsE₃ fun sel hsel_eq => ?_
     refine hfin sel (storeMem m sp.storeTy aE₂.val vE₂) ?_
     simpa [hsel_eq, hcv1] using htgtE
+
+/-! ## Short-circuit 0-parameter `.group` helpers -/
+
+theorem isJumpTag0_eq_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs : List Ty} (bId : Nat) {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
+    {D' : Ctx L₁ L₂} {e₁ : Expr (IVal V₁) (JLabel L₁) rs}
+    {e₂ : Expr (IVal V₂) (JLabel L₂) rs} (hwf : Wf G D e₁ e₂) (hD : TagD D D') :
+    isJumpTag0 bId e₁ = isJumpTag0 bId e₂ := by
+  cases hwf with
+  | @jump _ _ ts j₁ j₂ _ _ hj _ =>
+    have hj' := hD _ hj
+    cases ts with
+    | cons _ _ => cases j₁ <;> cases j₂ <;> rfl
+    | nil => cases j₁ <;> cases j₂ <;> dsimp only [isJumpTag0] <;> simp_all
+  | _ => rfl
+
+theorem noTagJump_eq_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs : List Ty} (bId : Nat) {D : Ctx (JLabel L₁) (JLabel L₂)} {D' : Ctx L₁ L₂}
+    (hD : TagD D D') :
+    ∀ (fuel : Nat) {G : Ctx (IVal V₁) (IVal V₂)}
+      {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs},
+    Wf G D e₁ e₂ → noTagJump fuel bId e₁ = noTagJump fuel bId e₂
+  | 0, _, _, _, _ => rfl
+  | fuel + 1, _, _, _, hwf => by
+    cases hwf with
+    | let_ _ hk => exact noTagJump_eq_of_wf bId hD fuel (hk (dummyIVals _ 0) (dummyIVals _ 0))
+    | load _ _ hk =>
+      exact noTagJump_eq_of_wf bId hD fuel (hk (.imm default, .var 0) (.imm default, .var 0))
+    | store _ _ hk => exact noTagJump_eq_of_wf bId hD fuel hk
+    | call _ _ hk => exact noTagJump_eq_of_wf bId hD fuel (hk (dummyIVals _ 0) (dummyIVals _ 0))
+    | jnz _ ht he =>
+      dsimp only [noTagJump]
+      rw [noTagJump_eq_of_wf bId hD fuel ht, noTagJump_eq_of_wf bId hD fuel he]
+    | @jump _ _ _ j₁ j₂ _ _ hj _ =>
+      have hj' := hD _ hj
+      cases j₁ <;> cases j₂ <;> dsimp only [noTagJump] <;> simp_all
+    | ret _ | exit _ _ | hlt | group _ _ => rfl
+
+theorem noGroupExpr_eq_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs : List Ty} {D : Ctx (JLabel L₁) (JLabel L₂)} :
+    ∀ (fuel : Nat) {G : Ctx (IVal V₁) (IVal V₂)}
+      {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs},
+    Wf G D e₁ e₂ → noGroupExpr fuel e₁ = noGroupExpr fuel e₂
+  | 0, _, _, _, _ => rfl
+  | fuel + 1, _, _, _, hwf => by
+    cases hwf with
+    | let_ _ hk => exact noGroupExpr_eq_of_wf fuel (hk (dummyIVals _ 0) (dummyIVals _ 0))
+    | load _ _ hk =>
+      exact noGroupExpr_eq_of_wf fuel (hk (.imm default, .var 0) (.imm default, .var 0))
+    | store _ _ hk => exact noGroupExpr_eq_of_wf fuel hk
+    | call _ _ hk => exact noGroupExpr_eq_of_wf fuel (hk (dummyIVals _ 0) (dummyIVals _ 0))
+    | jnz _ ht he =>
+      dsimp only [noGroupExpr]
+      rw [noGroupExpr_eq_of_wf fuel ht, noGroupExpr_eq_of_wf fuel he]
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => rfl
+
+theorem findFirstJump_ne_of_noTagJump {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} {bId : Nat} :
+    ∀ {f1 f2 : Nat} {e : Expr (IVal V) (JLabel L) rs} {tgt : TaggedTarget L},
+      f1 ≤ f2 → noTagJump f2 bId e = true → findFirstJump f1 e = some tgt → tgt.jId ≠ bId
+  | 0, _, _, _, _, _, h => nomatch h
+  | _ + 1, 0, _, _, hle, _, _ => absurd hle (Nat.not_le_of_gt (Nat.zero_lt_succ _))
+  | _ + 1, _ + 1, .jump (.tag _ _) _, _, _, hno, hff => by
+    simp only [findFirstJump, Option.some.injEq] at hff; subst hff
+    simpa [noTagJump] using hno
+  | _ + 1, _ + 1, .let_ _ _, _, hle, hno, hff =>
+    findFirstJump_ne_of_noTagJump (Nat.le_of_succ_le_succ hle) hno hff
+  | _ + 1, _ + 1, .jnz _ _ _, _, hle, hno, hff => by
+    simp only [noTagJump, Bool.and_eq_true] at hno
+    exact findFirstJump_ne_of_noTagJump (Nat.le_of_succ_le_succ hle) hno.1 hff
+  | _ + 1, _ + 1, .jump (.outer _) _, _, _, _, hff
+  | _ + 1, _ + 1, .jump (.loc _) _, _, _, _, hff
+  | _ + 1, _ + 1, .load _ _ _, _, _, _, hff
+  | _ + 1, _ + 1, .store _ _ _, _, _, _, hff
+  | _ + 1, _ + 1, .call _ _ _, _, _, _, hff
+  | _ + 1, _ + 1, .ret _, _, _, _, hff
+  | _ + 1, _ + 1, .exit _ _, _, _, _, hff
+  | _ + 1, _ + 1, .hlt, _, _, _, hff
+  | _ + 1, _ + 1, .group _ _, _, _, _, hff => nomatch hff
+
+theorem findFirstJumpStore_ne_of_noTagJump {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} {bId : Nat} :
+    ∀ {f1 f2 : Nat} {e : Expr (IVal V) (JLabel L) rs} {tgt : TaggedTarget L},
+      f1 ≤ f2 → noTagJump f2 bId e = true → findFirstJumpStore f1 e = some tgt → tgt.jId ≠ bId
+  | 0, _, _, _, _, _, h => nomatch h
+  | _ + 1, 0, _, _, hle, _, _ => absurd hle (Nat.not_le_of_gt (Nat.zero_lt_succ _))
+  | _ + 1, _ + 1, .jump (.tag _ _) _, _, _, hno, hff => by
+    simp only [findFirstJumpStore, Option.some.injEq] at hff; subst hff
+    simpa [noTagJump] using hno
+  | _ + 1, _ + 1, .let_ _ _, _, hle, hno, hff =>
+    findFirstJumpStore_ne_of_noTagJump (Nat.le_of_succ_le_succ hle) hno hff
+  | _ + 1, _ + 1, .load _ _ _, _, hle, hno, hff =>
+    findFirstJumpStore_ne_of_noTagJump (Nat.le_of_succ_le_succ hle) hno hff
+  | _ + 1, _ + 1, .store _ _ _, _, hle, hno, hff =>
+    findFirstJumpStore_ne_of_noTagJump (Nat.le_of_succ_le_succ hle) hno hff
+  | _ + 1, _ + 1, .jump (.outer _) _, _, _, _, hff
+  | _ + 1, _ + 1, .jump (.loc _) _, _, _, _, hff
+  | _ + 1, _ + 1, .call _ _ _, _, _, _, hff
+  | _ + 1, _ + 1, .jnz _ _ _, _, _, _, hff
+  | _ + 1, _ + 1, .ret _, _, _, _, hff
+  | _ + 1, _ + 1, .exit _ _, _, _, _, hff
+  | _ + 1, _ + 1, .hlt, _, _, _, hff
+  | _ + 1, _ + 1, .group _ _, _, _, _, hff => nomatch hff
+
+@[expose] def RelContD (D₁ D₂ : Ctx (JLabel Cont) Cont) : Prop :=
+  (∀ p ∈ D₁, match p.2.1 with | .outer l => l = p.2.2 | _ => True) ∧
+  (∀ p ∈ D₂, match p.2.1 with | .outer l => l = p.2.2 | _ => True) ∧
+  (∀ {ts} (j : JLabel Cont ts) (c₁ c₂ : Cont ts),
+    ⟨ts, j, c₁⟩ ∈ D₁ → ⟨ts, j, c₂⟩ ∈ D₂ → ∀ xs m, c₁ xs m → c₂ xs m)
+
+theorem RelContD.of_short {bId : Nat} {J_out J_src : Cont []}
+    {D₀ : Ctx (JLabel Cont) Cont} (hD₀ : TagContD bId D₀)
+    (hJ : ∀ u m, J_src u m → J_out u m) :
+    RelContD (⟨[], .tag bId J_out, J_src⟩ :: D₀) (⟨[], .tag bId J_out, J_out⟩ :: D₀) := by
+  refine ⟨fun p hp => ?_, fun p hp => ?_, fun {ts} j c₁ c₂ h1 h2 xs m hc => ?_⟩
+  · cases hp with
+    | head => trivial
+    | tail _ hm => have hd := hD₀.1 p hm; cases hp1 : p.2.1 <;> simp_all
+  · cases hp with
+    | head => trivial
+    | tail _ hm => have hd := hD₀.1 p hm; cases hp1 : p.2.1 <;> simp_all
+  · cases h1 with
+    | head =>
+      cases h2 with
+      | head => exact hJ xs m hc
+      | tail _ h2' =>
+        have hd := hD₀.1 _ h2'
+        exact absurd hd.1 (Nat.lt_irrefl bId)
+    | tail _ h1' =>
+      have hd1 := hD₀.1 _ h1'
+      cases h2 with
+      | head => exact absurd hd1.1 (Nat.lt_irrefl bId)
+      | tail _ h2' =>
+        have hd2 := hD₀.1 _ h2'
+        cases j <;> simp_all
+
+theorem RelContD.append_outer {D₁ D₂ : Ctx (JLabel Cont) Cont} (hD : RelContD D₁ D₂) :
+    {sig : List (List Ty)} → (Js : Tup Cont sig) →
+    RelContD (Tup.zip (Js.map fun _ l => .outer l) Js ++ D₁)
+             (Tup.zip (Js.map fun _ l => .outer l) Js ++ D₂)
+  | [], () => hD
+  | ts0 :: tail, (J, Js) => by
+    have ih := RelContD.append_outer hD Js
+    have ho1 : ∀ p ∈ ⟨ts0, JLabel.outer J, J⟩ :: (Tup.zip (Js.map fun _ l => .outer l) Js ++ D₁),
+        match p.2.1 with | .outer l => l = p.2.2 | _ => True := by
+      intro p hp
+      cases hp with
+      | head => rfl
+      | tail _ hm => exact ih.1 p hm
+    have ho2 : ∀ p ∈ ⟨ts0, JLabel.outer J, J⟩ :: (Tup.zip (Js.map fun _ l => .outer l) Js ++ D₂),
+        match p.2.1 with | .outer l => l = p.2.2 | _ => True := by
+      intro p hp
+      cases hp with
+      | head => rfl
+      | tail _ hm => exact ih.2.1 p hm
+    refine ⟨ho1, ho2, fun {ts} j c₁ c₂ h1 h2 xs m hc => ?_⟩
+    cases j with
+    | outer l =>
+      have e1 : l = c₁ := ho1 ⟨ts, .outer l, c₁⟩ h1
+      have e2 : l = c₂ := ho2 ⟨ts, .outer l, c₂⟩ h2
+      subst e1; subst e2; exact hc
+    | loc id =>
+      simp only [Tup.map, Tup.zip, List.cons_append] at h1 h2
+      cases h1 with
+      | tail _ h1' =>
+        cases h2 with
+        | tail _ h2' => exact ih.2.2 (.loc id) c₁ c₂ h1' h2' xs m hc
+    | tag id l =>
+      simp only [Tup.map, Tup.zip, List.cons_append] at h1 h2
+      cases h1 with
+      | tail _ h1' =>
+        cases h2 with
+        | tail _ h2' => exact ih.2.2 (.tag id l) c₁ c₂ h1' h2' xs m hc
+
+theorem wp_rel_mono {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (e₁ : Expr (IVal Val) (JLabel Cont) rs) :
+    ∀ {G : Ctx (IVal Val) Val} {D₁ D₂ : Ctx (JLabel Cont) Cont}
+      {e_a e_b : Expr Val Cont rs} {ρ : FEnv} {next : Nat} {m : Mem 64},
+    Wf G D₁ e₁ e_a → Wf G D₂ e₁ e_b → RelContD D₁ D₂ → IGood ρ next G →
+    wp Γ Q X e_a m → wp Γ Q X e_b m := by
+  induction e₁ using Expr.induct with
+  | let_ op k ih =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 hD hG hw
+    cases h1 with
+    | let_ hop_a hk_a =>
+      cases h2 with
+      | let_ hop_b hk_b =>
+        cases hop_a with
+        | mk code hargs_a =>
+          cases hop_b with
+          | mk _ hargs_b =>
+            dsimp only [wp, Op.wp] at hw ⊢
+            rw [← TRel.iout_vals hG hargs_a, TRel.iout_vals hG hargs_b] at hw
+            exact OpCode.wp_mono code _ (fun r hr =>
+              ih (freshIVals _ r next) (hk_a _ r) (hk_b _ r) hD (hG.freshIVals r) hr) hw
+  | load t a k ih =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 hD hG hw
+    cases h1 with
+    | load _ ha_a hk_a =>
+      cases h2 with
+      | load _ ha_b hk_b =>
+        rcases hw with ⟨v, hv, hka⟩
+        rw [← argRel_iout_val hG ha_a, argRel_iout_val hG ha_b] at hv
+        exact ⟨v, hv, ih (.var v, .var next) (hk_a _ v) (hk_b _ v) hD (hG.freshOne v) hka⟩
+  | store v a k ih =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 hD hG hw
+    cases h1 with
+    | store hv_a ha_a hk_a =>
+      cases h2 with
+      | store hv_b ha_b hk_b =>
+        dsimp only [wp] at hw ⊢
+        rw [← argRel_iout_val hG hv_a, argRel_iout_val hG hv_b,
+            ← argRel_iout_val hG ha_a, argRel_iout_val hG ha_b] at hw
+        exact ⟨hw.1, ih hk_a hk_b hD hG hw.2⟩
+  | call f args k ih =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 hD hG hw
+    cases h1 with
+    | call _ hargs_a hk_a =>
+      cases h2 with
+      | call _ hargs_b hk_b =>
+        rcases hw with ⟨P, E, hΓ, hP, hE⟩
+        rw [← TRel.iout_vals hG hargs_a, TRel.iout_vals hG hargs_b] at hΓ
+        exact ⟨P, E, hΓ, fun r m' hp =>
+          ih (freshIVals _ r next) (hk_a _ r) (hk_b _ r) hD (hG.freshIVals r) (hP r m' hp), hE⟩
+  | jnz c t e iht ihe =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 hD hG hw
+    cases h1 with
+    | jnz hc_a ht_a he_a =>
+      cases h2 with
+      | jnz hc_b ht_b he_b =>
+        dsimp only [wp] at hw ⊢
+        rw [← argRel_iout_val hG hc_a, argRel_iout_val hG hc_b] at hw
+        exact ⟨fun hc => iht ht_a ht_b hD hG (hw.1 hc),
+               fun hc => ihe he_a he_b hD hG (hw.2 hc)⟩
+  | jump j args =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 hD hG hw
+    cases h1 with
+    | jump hj_a hargs_a =>
+      cases h2 with
+      | jump hj_b hargs_b =>
+        dsimp only [wp] at hw ⊢
+        rw [← TRel.iout_vals hG hargs_a, TRel.iout_vals hG hargs_b] at hw
+        exact hD.2.2 j _ _ hj_a hj_b _ m hw
+  | ret vs =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 _ hG hw
+    cases h1 with
+    | ret hvs_a =>
+      cases h2 with
+      | ret hvs_b =>
+        dsimp only [wp] at hw ⊢
+        rw [← TRel.iout_vals hG hvs_a, TRel.iout_vals hG hvs_b] at hw
+        exact hw
+  | exit f args =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 _ hG hw
+    cases h1 with
+    | exit _ hargs_a =>
+      cases h2 with
+      | exit _ hargs_b =>
+        dsimp only [wp] at hw ⊢
+        rw [← TRel.iout_vals hG hargs_a, TRel.iout_vals hG hargs_b] at hw
+        exact hw
+  | hlt =>
+    intro _ _ _ _ _ _ _ _ h1 _ _ _ hw
+    cases h1
+    exact False.elim hw
+  | group bodies k ihb ihk =>
+    intro G D₁ D₂ e_a e_b ρ next m h1 h2 hD hG hw
+    cases h1 with
+    | group hb_a hk_a =>
+      cases h2 with
+      | group hb_b hk_b =>
+        intro Js hclosed_b
+        have hD' := hD.append_outer Js
+        refine ihk (Js.map fun _ l => .outer l) (hk_a _ Js) (hk_b _ Js) hD' hG (hw Js ?_)
+        rw [closed_iff] at hclosed_b ⊢
+        intro ts i xs m' hba
+        exact hclosed_b i xs m' (ihb (Js.map fun _ l => .outer l) i (freshIVals ts xs next)
+          (WfB.get (hb_a _ Js) i _ xs) (WfB.get (hb_b _ Js) i _ xs) hD' (hG.freshIVals xs) hba)
+
+private def dummyVals0 : (ts : List Ty) → Tup Val ts
+  | [] => ()
+  | _ :: ts => (default, dummyVals0 ts)
+
+private theorem findFirstJump_mem_ne {G : Ctx (IVal Val) Val}
+    {bId : Nat} {J_out c₀ : Cont []} {D₀ : Ctx (JLabel Cont) Cont} (hD₀ : TagContD bId D₀) :
+    ∀ (fuel : Nat) {rs : List Ty}
+      {e₁ : Expr (IVal Val) (JLabel Cont) rs} {e₂ : Expr Val Cont rs},
+    Wf G (⟨[], .tag bId J_out, c₀⟩ :: D₀) e₁ e₂ →
+    ∀ {jTs jId jLbl}, jId ≠ bId → findFirstJump fuel e₁ = some ⟨jTs, jId, jLbl⟩ →
+      ⟨jTs, .tag jId jLbl, jLbl⟩ ∈ D₀
+  | 0, _, _, _, _, _, _, _, _, h => nomatch h
+  | fuel + 1, _, _, _, hwf, _, _, _, hne, h => by
+    cases hwf with
+    | let_ _ hk =>
+      exact findFirstJump_mem_ne hD₀ fuel (hk (dummyIVals _ 0) (dummyVals0 _)) hne h
+    | jnz _ ht _ =>
+      exact findFirstJump_mem_ne hD₀ fuel ht hne h
+    | @jump _ _ _ j₁ j₂ _ _ hj _ =>
+      cases j₁ with
+      | outer _ | loc _ => nomatch h
+      | tag id l =>
+        simp only [findFirstJump, Option.some.injEq, TaggedTarget.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, heq⟩
+        have hfl := eq_of_heq heq; subst hfl
+        cases hj with
+        | head => exact absurd rfl hne
+        | tail _ hj' =>
+          have hd := (hD₀.1 _ hj').2; subst hd; exact hj'
+    | load _ _ _ | store _ _ _ | call _ _ _ | ret _ | exit _ _ | hlt | group _ _ => nomatch h
+
+private theorem findFirstJumpStore_mem_ne {G : Ctx (IVal Val) Val}
+    {bId : Nat} {J_out c₀ : Cont []} {D₀ : Ctx (JLabel Cont) Cont} (hD₀ : TagContD bId D₀) :
+    ∀ (fuel : Nat) {rs : List Ty}
+      {e₁ : Expr (IVal Val) (JLabel Cont) rs} {e₂ : Expr Val Cont rs},
+    Wf G (⟨[], .tag bId J_out, c₀⟩ :: D₀) e₁ e₂ →
+    ∀ {jTs jId jLbl}, jId ≠ bId → findFirstJumpStore fuel e₁ = some ⟨jTs, jId, jLbl⟩ →
+      ⟨jTs, .tag jId jLbl, jLbl⟩ ∈ D₀
+  | 0, _, _, _, _, _, _, _, _, h => nomatch h
+  | fuel + 1, _, _, _, hwf, _, _, _, hne, h => by
+    cases hwf with
+    | let_ _ hk =>
+      exact findFirstJumpStore_mem_ne hD₀ fuel (hk (dummyIVals _ 0) (dummyVals0 _)) hne h
+    | load _ _ hk =>
+      exact findFirstJumpStore_mem_ne hD₀ fuel (hk (.imm default, .var 0) default) hne h
+    | store _ _ hk =>
+      exact findFirstJumpStore_mem_ne hD₀ fuel hk hne h
+    | @jump _ _ _ j₁ j₂ _ _ hj _ =>
+      cases j₁ with
+      | outer _ | loc _ => nomatch h
+      | tag id l =>
+        simp only [findFirstJumpStore, Option.some.injEq, TaggedTarget.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, heq⟩
+        have hfl := eq_of_heq heq; subst hfl
+        cases hj with
+        | head => exact absurd rfl hne
+        | tail _ hj' =>
+          have hd := (hD₀.1 _ hj').2; subst hd; exact hj'
+    | call _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ => nomatch h
+
+private theorem armSpec_of_checkArm_tag_ne {rs : List Ty} (jId bId : Nat)
+    {jTs : List Ty} (jLbl : Cont jTs) {J_out c₀ : Cont []} {D₀ : Ctx (JLabel Cont) Cont}
+    {G : Ctx (IVal Val) Val} {e₁ : Expr (IVal Val) (JLabel Cont) rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G (⟨[], .tag bId J_out, c₀⟩ :: D₀) e₁ e₂) (hD₀ : TagContD bId D₀)
+    (hne : jId ≠ bId) (hj₀ : ⟨jTs, .tag jId jLbl, jLbl⟩ ∈ D₀)
+    {jnzFuel letFuel next rem : Nat} {p : ArmPlan}
+    (hc : checkArm (.tag jId jTs) jnzFuel letFuel next e₁ = some (p, rem)) :
+    ArmSpec (.jump jLbl) p e₂ :=
+  checkArm_peel (.tag jId jTs) (ArmSpec (.jump jLbl))
+    (fun hs h => ⟨hs, h⟩) (fun ht he => ⟨ht, he⟩)
+    (fun {_ j₁ _ _} hj hcond => by
+      cases j₁ with
+      | outer _ | loc _ => exact False.elim hcond
+      | tag id l =>
+        rcases hcond with ⟨rfl, rfl⟩
+        cases hj with
+        | head => exact absurd rfl hne
+        | tail _ hj' =>
+          rcases hD₀.2 hj' hj₀ with ⟨h, heq⟩
+          exact ⟨rfl, by simpa using heq⟩)
+    (fun h => by cases h) hwf hc
+
+private theorem storeTailSpec_of_checkStoreTail_tag_ne {rs : List Ty} (jId bId : Nat)
+    {jTs : List Ty} (jLbl : Cont jTs) {J_out c₀ : Cont []} {D₀ : Ctx (JLabel Cont) Cont}
+    {G : Ctx (IVal Val) Val} {e₁ : Expr (IVal Val) (JLabel Cont) rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G (⟨[], .tag bId J_out, c₀⟩ :: D₀) e₁ e₂) (hD₀ : TagContD bId D₀)
+    (hne : jId ≠ bId) (hj₀ : ⟨jTs, .tag jId jLbl, jLbl⟩ ∈ D₀)
+    {letFuel : Nat} {p : StoreTail}
+    (hc : checkStoreTail (.tag jId jTs) letFuel e₁ = some p) :
+    StoreTailSpec (.jump jLbl) p e₂ :=
+  checkStoreTail_peel (.tag jId jTs) (StoreTailSpec (.jump jLbl))
+    (fun hs h => ⟨hs, h⟩)
+    (fun {_ j₁ _ _} hj hcond => by
+      cases j₁ with
+      | outer _ | loc _ => exact False.elim hcond
+      | tag id l =>
+        rcases hcond with ⟨rfl, rfl⟩
+        cases hj with
+        | head => exact absurd rfl hne
+        | tail _ hj' =>
+          rcases hD₀.2 hj' hj₀ with ⟨h, heq⟩
+          exact ⟨rfl, by simpa using heq⟩)
+    (fun h => by cases h) hwf hc
+
+private theorem tryJnzDiamond_short_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {bId next : Nat} {ρ : FEnv} {G : Ctx (IVal Val) Val}
+    {J_out c_T c_E : Cont []} {D₀ : Ctx (JLabel Cont) Cont}
+    {c₁ : Arg (IVal Val) .bool} {c₂ : Arg Val .bool}
+    {t₁ e₁ : Expr (IVal Val) (JLabel Cont) rs} {t₂ e₂ : Expr Val Cont rs}
+    (hc : ArgRel G .bool c₁ c₂)
+    (ht : Wf G (⟨[], .tag bId J_out, c_T⟩ :: D₀) t₁ t₂)
+    (he : Wf G (⟨[], .tag bId J_out, c_E⟩ :: D₀) e₁ e₂)
+    (hD₀ : TagContD bId D₀) (hnoT : noTagJump 32 bId t₁ = true) (hG : IGood ρ next G)
+    {m : Mem 64} (hw : wp Γ Q X (.jnz c₂ t₂ e₂) m) {res : Expr Val Cont rs}
+    (hd : tryJnzDiamond true next c₁ t₁ e₁ = some res) :
+    wp Γ Q X res m := by
+  dsimp only [tryJnzDiamond] at hd
+  cases hp : tryPureJnzDiamond true next c₁ t₁ e₁ with
+  | some rp =>
+    rw [hp] at hd; injection hd with hd'; subst hd'
+    dsimp only [tryPureJnzDiamond] at hp
+    cases hff : findFirstJump 8 t₁ with
+    | none =>
+      rw [hff] at hp; dsimp only at hp
+      cases hsel : isSelectSigWith true rs <;> rw [hsel] at hp
+      · simp at hp
+      · cases h1 : checkArm .ret 2 4 next t₁ with
+        | none => rw [h1] at hp; simp at hp
+        | some resT =>
+          cases h2 : checkArm .ret 2 4 next e₁ with
+          | none => rw [h1, h2] at hp; simp at hp
+          | some resE =>
+            rw [h1, h2] at hp; simp only [↓reduceIte, Option.some.injEq] at hp; subst hp
+            exact hoistJnzArms_wp .ret (isSelectSigWith_imp true rs hsel) resT.1 resE.1 next
+              hc ht he (armSpec_of_checkArm_ret ht h1) (armSpec_of_checkArm_ret he h2) hG hw
+              fun sel hs => by simpa [TermTarget.wp, wp] using hs
+    | some tgt =>
+      rcases tgt with ⟨jTs, jId, jLbl⟩
+      rw [hff] at hp; dsimp only at hp
+      cases hsel : isSelectSigWith true jTs <;> rw [hsel] at hp
+      · simp at hp
+      · cases h1 : checkArm (.tag jId jTs) 2 4 next t₁ with
+        | none => rw [h1] at hp; simp at hp
+        | some resT =>
+          cases h2 : checkArm (.tag jId jTs) 2 4 next e₁ with
+          | none => rw [h1, h2] at hp; simp at hp
+          | some resE =>
+            rw [h1, h2] at hp; simp only [↓reduceIte, Option.some.injEq] at hp; subst hp
+            have hne : jId ≠ bId := findFirstJump_ne_of_noTagJump (by decide) hnoT hff
+            have hj₀ := findFirstJump_mem_ne hD₀ 8 ht hne hff
+            exact hoistJnzArms_wp (.jump jLbl) (isSelectSigWith_imp true jTs hsel)
+              resT.1 resE.1 next hc ht he
+              (armSpec_of_checkArm_tag_ne jId bId jLbl ht hD₀ hne hj₀ h1)
+              (armSpec_of_checkArm_tag_ne jId bId jLbl he hD₀ hne hj₀ h2) hG hw
+              fun sel hs => hs
+  | none =>
+    rw [hp] at hd
+    dsimp only [tryStoreJnzDiamond] at hd
+    cases hff : findFirstJumpStore 16 t₁ with
+    | none =>
+      rw [hff] at hd; dsimp only at hd
+      cases hsel : isSelectSigWith true rs <;> rw [hsel] at hd
+      · simp at hd
+      · simp only [↓reduceIte] at hd
+        cases hsp : checkStoreArms true .ret next t₁ e₁ <;> rw [hsp] at hd
+        · cases hd
+        · rename_i sp
+          simp only [Option.map_some, Option.some.injEq] at hd; subst hd
+          have hspec := storeDiamondSpec_of_checkStoreArms true .ret .ret next ρ
+            (fun hwf => checkStoreTail_peel .ret (StoreTailSpec (rs := rs) .ret)
+              (fun hs h => ⟨hs, h⟩)
+              (fun {_ j₁ _ _} _ hc' => by cases j₁ <;> exact False.elim hc')
+              (fun _ => by dsimp only [StoreTailSpec]) hwf)
+            (fun hwf => checkStoreTail_peel .ret (StoreTailSpec (rs := rs) .ret)
+              (fun hs h => ⟨hs, h⟩)
+              (fun {_ j₁ _ _} _ hc' => by cases j₁ <;> exact False.elim hc')
+              (fun _ => by dsimp only [StoreTailSpec]) hwf)
+            ht he (symGIn_of_iGood hG) hsp
+          exact hoistStoreArms_wp .ret (isSelectSigWith_imp true rs hsel) sp next hc ht he hspec
+            hG hw fun sel _ hs' => by simpa [TermTarget.wp, wp] using hs'
+    | some tgt =>
+      rcases tgt with ⟨jTs, jId, jLbl⟩
+      rw [hff] at hd; dsimp only at hd
+      cases hsel : isSelectSigWith true jTs <;> rw [hsel] at hd
+      · simp at hd
+      · simp only [↓reduceIte] at hd
+        cases hsp : checkStoreArms true (.tag jId jTs) next t₁ e₁ <;> rw [hsp] at hd
+        · cases hd
+        · rename_i sp
+          simp only [Option.map_some, Option.some.injEq] at hd; subst hd
+          have hne : jId ≠ bId := findFirstJumpStore_ne_of_noTagJump (by decide) hnoT hff
+          have hj₀ := findFirstJumpStore_mem_ne hD₀ 16 ht hne hff
+          have hspec := storeDiamondSpec_of_checkStoreArms true (.tag jId jTs) (.jump jLbl) next ρ
+            (fun hwf hc' => storeTailSpec_of_checkStoreTail_tag_ne jId bId jLbl hwf hD₀ hne hj₀ hc')
+            (fun hwf hc' => storeTailSpec_of_checkStoreTail_tag_ne jId bId jLbl hwf hD₀ hne hj₀ hc')
+            ht he (symGIn_of_iGood hG) hsp
+          exact hoistStoreArms_wp (.jump jLbl) (isSelectSigWith_imp true jTs hsel) sp next
+            hc ht he hspec hG hw fun sel _ hs' => hs'
+
+private theorem wp_of_isJumpTag0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {bId : Nat} {J_out J_src : Cont []} {D₀ : Ctx (JLabel Cont) Cont}
+    {G : Ctx (IVal Val) Val} {e₁ : Expr (IVal Val) (JLabel Cont) rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G (⟨[], .tag bId J_out, J_src⟩ :: D₀) e₁ e₂) (hD₀ : TagContD bId D₀)
+    (hj0 : isJumpTag0 bId e₁ = true) {m : Mem 64} (hw : wp Γ Q X e₂ m) :
+    J_src () m := by
+  cases hwf with
+  | @jump _ _ ts j₁ j₂ _ args₂ hj _ =>
+    cases ts with
+    | cons _ _ => cases j₁ <;> cases hj0
+    | nil =>
+      cases j₁ with
+      | outer _ | loc _ => cases hj0
+      | tag id l =>
+        simp only [isJumpTag0, beq_iff_eq] at hj0; subst hj0
+        cases hj with
+        | head => simpa [wp, vals] using hw
+        | tail _ hj' => exact absurd (hD₀.1 _ hj').1 (Nat.lt_irrefl id)
+  | _ => cases hj0
+
+theorem ifOptShort_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {bId : Nat} {J_out J_src : Cont []} {D₀ : Ctx (JLabel Cont) Cont}
+    {b0₁ : Expr (IVal Val) (JLabel Cont) rs} {b0_src : Expr Val Cont rs}
+    (hD₀ : TagContD bId D₀) (hnoB : noTagJump 32 bId b0₁ = true)
+    (hJ : ∀ u m', J_src u m' → wp Γ Q X b0_src m' ∧ J_out u m') :
+    ∀ (fuel : Nat) {G G_d : Ctx (IVal Val) Val}
+      {e_d e₁ : Expr (IVal Val) (JLabel Cont) rs} {e₂ : Expr Val Cont rs}
+      {next : Nat} {ρ : FEnv} {m : Mem 64},
+    noGroupExpr fuel e_d = true →
+    Wf G_d (⟨[], .tag bId J_out, J_src⟩ :: D₀) e_d e₂ →
+    Wf G (⟨[], .tag bId J_out, J_src⟩ :: D₀) e₁ e₂ →
+    Wf G (⟨[], .tag bId J_out, J_out⟩ :: D₀) b0₁ b0_src →
+    IGood ρ next G → wp Γ Q X e₂ m →
+    wp Γ Q X (ifOptShort bId b0₁ fuel next e₁) m
+  | 0, _, _, _, _, _, _, _, _, hnoG, _, _, _, _, _ => nomatch hnoG
+  | fuel + 1, G, _, _, _, _, next, ρ, m, hnoG, hwf_d, hwf, hb0, hG, hw => by
+    cases hwf with
+    | let_ hop hk =>
+      cases hwf_d with
+      | let_ _ hk_d =>
+        cases hop with
+        | @mk _ _ code _ args₂ hargs =>
+          dsimp only [ifOptShort, wp, Op.wp] at hw ⊢
+          rw [TRel.iout_vals hG hargs]
+          exact OpCode.wp_mono code (vals args₂) (fun r hr =>
+            ifOptShort_wp hD₀ hnoB hJ fuel hnoG (hk_d (dummyIVals _ 0) r)
+              (hk (freshIVals _ r next) r)
+              (hb0.weaken_G fun _ h => List.mem_append_right _ h)
+              (hG.freshIVals r) hr) hw
+    | load t ha hk =>
+      cases hwf_d with
+      | load _ _ hk_d =>
+        rcases hw with ⟨v, hv, hk2⟩
+        dsimp only [ifOptShort, wp]
+        rw [argRel_iout_val hG ha]
+        exact ⟨v, hv, ifOptShort_wp hD₀ hnoB hJ fuel hnoG (hk_d (.imm default, .var 0) v)
+          (hk (.var v, .var next) v) (hb0.weaken_G fun _ h => List.mem_cons_of_mem _ h)
+          (hG.freshOne v) hk2⟩
+    | store hv ha hk =>
+      cases hwf_d with
+      | store _ _ hk_d =>
+        dsimp only [ifOptShort, wp] at hw ⊢
+        rw [argRel_iout_val hG hv, argRel_iout_val hG ha]
+        exact ⟨hw.1, ifOptShort_wp hD₀ hnoB hJ fuel hnoG hk_d hk hb0 hG hw.2⟩
+    | call f hargs hk =>
+      cases hwf_d with
+      | call _ _ hk_d =>
+        rcases hw with ⟨P, E, hΓ, hP, hE⟩
+        dsimp only [ifOptShort, wp]
+        rw [TRel.iout_vals hG hargs]
+        exact ⟨P, E, hΓ, fun r m' hp =>
+          ifOptShort_wp hD₀ hnoB hJ fuel hnoG (hk_d (dummyIVals _ 0) r)
+            (hk (freshIVals _ r next) r)
+            (hb0.weaken_G fun _ h => List.mem_append_right _ h)
+            (hG.freshIVals r) (hP r m' hp), hE⟩
+    | @jnz _ _ c₁ c₂ t₁ t₂ e₁' e₂' hc ht he =>
+      cases hwf_d with
+      | jnz _ ht_d he_d =>
+        simp only [noGroupExpr, Bool.and_eq_true] at hnoG
+        have hfb : wp Γ Q X (.jnz (iout c₁) (ifOptShort bId b0₁ fuel next t₁)
+            (ifOptShort bId b0₁ fuel next e₁')) m := by
+          dsimp only [wp] at hw ⊢
+          rw [argRel_iout_val hG hc]
+          exact ⟨fun h => ifOptShort_wp hD₀ hnoB hJ fuel hnoG.1 ht_d ht hb0 hG (hw.1 h),
+                 fun h => ifOptShort_wp hD₀ hnoB hJ fuel hnoG.2 he_d he hb0 hG (hw.2 h)⟩
+        dsimp only [ifOptShort, tryShortJnz]
+        by_cases h1 : (noTagJump 32 bId t₁ && noTagJump 32 bId e₁') = true
+        · simp only [h1, ↓reduceIte]
+          cases hd : tryJnzDiamond true next c₁ t₁ e₁' with
+          | some res =>
+            simp only [Bool.and_eq_true] at h1
+            exact tryJnzDiamond_short_wp hc ht he hD₀ h1.1 hG hw hd
+          | none => exact hfb
+        · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+          by_cases h2 : (isJumpTag0 bId e₁' && noTagJump 32 bId t₁) = true
+          · simp only [h2, ↓reduceIte]
+            cases hd : tryJnzDiamond true next c₁ t₁ b0₁ with
+            | some res =>
+              simp only [Bool.and_eq_true] at h2
+              have hw' : wp Γ Q X (.jnz c₂ t₂ b0_src) m :=
+                ⟨hw.1, fun hcf => (hJ () m (wp_of_isJumpTag0 he hD₀ h2.1 (hw.2 hcf))).1⟩
+              exact tryJnzDiamond_short_wp hc ht hb0 hD₀ h2.2 hG hw' hd
+            | none => exact hfb
+          · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+            by_cases h3 : (isJumpTag0 bId t₁ && noTagJump 32 bId e₁') = true
+            · simp only [h3, ↓reduceIte]
+              cases hd : tryJnzDiamond true next c₁ b0₁ e₁' with
+              | some res =>
+                simp only [Bool.and_eq_true] at h3
+                have hw' : wp Γ Q X (.jnz c₂ b0_src e₂') m :=
+                  ⟨fun hct => (hJ () m (wp_of_isJumpTag0 ht hD₀ h3.1 (hw.1 hct))).1, hw.2⟩
+                exact tryJnzDiamond_short_wp hc hb0 he hD₀ hnoB hG hw' hd
+              | none => exact hfb
+            · simp only [h3, Bool.false_eq_true, ↓reduceIte]; exact hfb
+    | @jump _ _ _ j₁ j₂ args₁ args₂ hj hargs =>
+      cases hj with
+      | head =>
+        dsimp only [ifOptShort, unwrapJLabel, wp] at hw ⊢
+        simpa [vals] using (hJ () m hw).2
+      | tail _ hj' =>
+        have hd := hD₀.1 _ hj'
+        cases j₁ with
+        | outer l =>
+          dsimp only at hd; dsimp only [ifOptShort, unwrapJLabel, wp] at hw ⊢
+          rw [hd, TRel.iout_vals hG hargs]; exact hw
+        | tag _ l =>
+          dsimp only at hd; dsimp only [ifOptShort, unwrapJLabel, wp] at hw ⊢
+          rw [hd.2, TRel.iout_vals hG hargs]; exact hw
+        | loc _ => exact False.elim hd
+    | ret hvs =>
+      dsimp only [ifOptShort, wp] at hw ⊢
+      rw [TRel.iout_vals hG hvs]; exact hw
+    | exit f hargs =>
+      dsimp only [ifOptShort, wp] at hw ⊢
+      rw [TRel.iout_vals hG hargs]; exact hw
+    | hlt => exact hw
+    | group _ _ => cases hwf_d with | group _ _ => nomatch hnoG
 
 end IfOptImpl
 

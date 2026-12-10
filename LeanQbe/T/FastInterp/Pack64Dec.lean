@@ -185,8 +185,6 @@ local macro "dec!" k:ident n:term:max rhs:term : command => do
 /-! ## Cold, Macro-Kernel, & Per-Opcode Decode Projections (`141` theorems) -/
 
 dec! cold      255             decodeWord_cold_eq
-dec! limb      limbOpcode      decodeWord_limb_eq
-dec! natDiv    natDivOpcode    decodeWord_natDiv_eq
 dec! stdKernel stdKernelOpcode decodeWord_stdKernel_eq
 dec! cmps      0               0
 

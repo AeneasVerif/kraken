@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Pack64VMStep
-public import LeanQbe.T.FastInterp.Pack64LimbLemmas
+public import LeanQbe.T.FastInterp.Pack64KernelBridge
 public import LeanQbe.T.FastInterp.MemKernelLemmas
 public import LeanQbe.T.FastInterp.LimbAddKernelLemmas
 public import LeanQbe.T.FastInterp.ScanKernelLemmas
@@ -296,7 +296,8 @@ private theorem execLimbAddAVM_isSome {desc : LimbAddDesc} {fnEntry : Nat} {s : 
   simp only [hsz, ↓reduceDIte, Bool.and_eq_true] at hb
   obtain ⟨⟨⟨hA1, hB1⟩, hO1⟩, hTail⟩ := hb
   have hrA := readLimbAddMem64_isSome_ok1 hsz htot (AVM.frameGet s.frame desc.sAbase)
-    (desc.sAlen?.map (AVM.frameGet s.frame)) (by simpa [Option.isSome_map] using hA1)
+    (desc.sAlen?.map (AVM.frameGet s.frame))
+    (by simpa [Option.isSome_map] using (limbAddSrc1ModeOkU64_to_src1 hA1))
   have hrB := readLimbAddMem64_isSome_ok1 hsz htot (AVM.frameGet s.frame desc.sBbase)
     (desc.sBlen?.map (AVM.frameGet s.frame)) (by simpa [Option.isSome_map] using hB1)
   unfold execLimbAddAVM stepLimbAddMem64
@@ -1530,7 +1531,7 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
 /-- Soundness of unified opcode `130` (`stepPackLimbStd`) under `PackStepSpec` (`<= std3`). -/
 public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (henv : env = mkPackEnv pp)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
@@ -1577,7 +1578,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
   have hentEq : ent =
       pp.stdKernels[(pfn23 pp.words ((pcByte >>> 3) * 8) hf'
         (checkMeta_words_lt hm)).toNat]'hk := by
-    subst henv; simp only [ent, Array.uget, hkIdxEq]
+    subst henv; simp only [ent, Array.uget, hkIdxEq, mkPackEnv]
   let fnIdx := ent.fnIdx.toNat
   have hfn' : fnIdx < P.fns.size := by dsimp only [fnIdx]; rw [hentEq]; exact hfn
   have hfnEq : env.fns.uget ent.fnIdx.toUSize (by rw [hfns, UInt32.toNat_toUSize]; exact hfn') =
@@ -1597,8 +1598,6 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
     exact hcoldSpec _ _ _ _ _ _
   · next exitOff hi' mem' hrun =>
     cases hdesc : ent.desc with
-    | natGcd =>
-      rw [hdesc] at hrun; unfold execStdKernelHi at hrun; dsimp only at hrun; cases hrun
     | mem d =>
       rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
       obtain ⟨hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkM⟩ :=

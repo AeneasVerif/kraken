@@ -15,8 +15,8 @@ LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.A
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.baochip1xCoreStepFn_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_wf
-LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x_stepFn_eq
-LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_functional_transparent
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1x_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_functional_transparent
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.baochip1x_state_hasNoPadding
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1x_exists_related_quartzInit
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_traceEquiv_of_singleStep
@@ -293,3 +293,16 @@ LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xModWordPkg_sound
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xQuartzPkgSb_valid
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xQuartzPkgSb_parse
+# Turnkey silicon-level 2-trace security noninterference & 1-trace SoC datasheet theorems
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.transfer_state_inv_silicon
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_two_trace_atpg_noninterference
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_two_trace_coreuser_hamming_separation
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_coreuser_sticky_lock_on_silicon
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_jtag_debug_idle_isolation
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_axi_adapters_invariants
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_csr_bridge_hwInv_and_aw_ar_mutex
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_mailbox_fifo_abort_invariants_and_no_rdw
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_ticktimer_lockout_and_alarm_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_idleSleep_sleepReq_and_timeout_inv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_cramsocTimer_and_d11ctime_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_irqArray_w1c_and_irq_spec

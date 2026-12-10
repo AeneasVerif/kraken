@@ -244,6 +244,14 @@ extern uint64_t sundance_solve_and_check(uint64_t in_ptr, uint64_t in_len_and_qu
 extern uint64_t sundance_validate_model_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                               uint64_t mdl_ptr, uint64_t mdl_len,
                                               uint64_t work_ptr, uint64_t work_cap);
+extern uint64_t sundance_validate_abv_model(uint64_t prob_ptr, uint64_t prob_len,
+                                            uint64_t mdl_ptr, uint64_t mdl_len,
+                                            uint64_t work_ptr, uint64_t work_cap);
+extern uint64_t sundance_bv_elim_can_route(uint64_t prob_ptr, uint64_t prob_len,
+                                           uint64_t work_ptr, uint64_t work_cap);
+extern uint64_t sundance_bv_elim_solve_scpr(uint64_t prob_ptr, uint64_t prob_len_and_fuel,
+                                            uint64_t scpr_out, uint64_t scpr_cap,
+                                            uint64_t work_ptr, uint64_t work_cap);
 #if SUNDANCE_CHECKER_CHECKCORE
 extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                               uint64_t cert_ptr, uint64_t cert_len,
@@ -468,25 +476,35 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
                               eng_work, eng_wcap, eff_fuel);
   }
   if ((tmask & THEORY_BV) != 0u) {
-    if ((tmask & ~(THEORY_BV | THEORY_LIA)) != 0u ||
+    if ((tmask & ~(THEORY_BV | THEORY_LIA)) == 0u &&
         sundance_bv_can_route_prob((uint64_t)(uintptr_t)(fe_buf + poff), plen,
-                                   eng_work, eng_wcap) == 0ULL) {
-      return 0ULL;
-    }
-    *out_eng = 2u;
-    uint64_t aux_cap = align8_u64(eng_wcap >> 2);
-    if (aux_cap < 1024ULL || eng_wcap <= aux_cap + 4096ULL) return 0ULL;
-    uint64_t sub_w = eng_work + aux_cap, sub_wcap = eng_wcap - aux_cap;
-    uint64_t bvp64 = sundance_bvpoly_try_emit((uint64_t)(uintptr_t)(fe_buf + poff), plen,
+                                   eng_work, eng_wcap) != 0ULL) {
+      *out_eng = 2u;
+      uint64_t aux_cap = align8_u64(eng_wcap >> 2);
+      if (aux_cap < 1024ULL || eng_wcap <= aux_cap + 4096ULL) return 0ULL;
+      uint64_t sub_w = eng_work + aux_cap, sub_wcap = eng_wcap - aux_cap;
+      uint64_t bvp64 = sundance_bvpoly_try_emit((uint64_t)(uintptr_t)(fe_buf + poff), plen,
+                                                eng_work, aux_cap, sub_w, sub_wcap);
+      if (bvp64 > 0ULL && sundance_bv_verify_step(0x0085u, eng_work, bvp64,
+                                                  sub_w, sub_wcap, eff_fuel) == 1ULL) {
+        return 20ULL;
+      }
+      uint64_t bvp32 = sundance_bv_lower_prob((uint64_t)(uintptr_t)(fe_buf + poff), plen,
                                               eng_work, aux_cap, sub_w, sub_wcap);
-    if (bvp64 > 0ULL && sundance_bv_verify_step(0x0085u, eng_work, bvp64,
-                                                sub_w, sub_wcap, eff_fuel) == 1ULL) {
-      return 20ULL;
+      if (bvp32 == 0ULL) return 0ULL;
+      return bv_solve_bytes(eng_work, bvp32, sub_w, sub_wcap, eff_fuel);
     }
-    uint64_t bvp32 = sundance_bv_lower_prob((uint64_t)(uintptr_t)(fe_buf + poff), plen,
-                                            eng_work, aux_cap, sub_w, sub_wcap);
-    if (bvp32 == 0ULL) return 0ULL;
-    return bv_solve_bytes(eng_work, bvp32, sub_w, sub_wcap, eff_fuel);
+    if ((tmask & ~(THEORY_BV | THEORY_LIA | THEORY_ARRAY | THEORY_UF)) == 0u &&
+        sundance_bv_elim_can_route((uint64_t)(uintptr_t)(fe_buf + poff), plen,
+                                   eng_work, eng_wcap) != 0ULL) {
+      *out_eng = 2u;
+      uint64_t sc_cap = align8_u64(eng_wcap >> 2);
+      if (sc_cap < 4096ULL || eng_wcap <= sc_cap + 131072ULL) return 0ULL;
+      return sundance_bv_elim_solve_scpr(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen | ((uint64_t)fuel32 << 32),
+          eng_work, sc_cap, eng_work + sc_cap, eng_wcap - sc_cap);
+    }
+    return 0ULL;
   }
   if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     *out_eng = 3u;
@@ -564,31 +582,40 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
                                       (uint64_t)(uintptr_t)out_ptr, capped_out,
                                       eng_work, eng_wcap);
   } else if ((tmask & THEORY_BV) != 0u) {
-    if ((tmask & ~(THEORY_BV | THEORY_LIA)) != 0u ||
+    if ((tmask & ~(THEORY_BV | THEORY_LIA)) == 0u &&
         sundance_bv_can_route_prob((uint64_t)(uintptr_t)(fe_buf + poff), plen,
-                                   eng_work, eng_wcap) == 0ULL) {
+                                   eng_work, eng_wcap) != 0ULL) {
+      *out_eng = 2u;
+      uint64_t pay_off = align8_u64(32ULL + plen);
+      if (pay_off >= capped_out) return 0ULL;
+      memcpy(out_ptr + 32, fe_buf + poff, (size_t)plen);
+      rc = sundance_bv_solve_prob_fueled((uint64_t)(uintptr_t)(out_ptr + 32), plen | fuel_hi,
+                                         (uint64_t)(uintptr_t)(out_ptr + pay_off),
+                                         capped_out - pay_off, eng_work, eng_wcap);
+      if (rc == 10ULL || rc == 20ULL) {
+        uint8_t *pay = out_ptr + pay_off;
+        uint64_t pay_len = (rc == 10ULL) ? (uint64_t)rd32_le(pay, 12)
+                                         : cert_exact_bytes(pay, capped_out - pay_off);
+        if (pay_len == 0ULL) return 0ULL;
+        *prob_out = out_ptr + 32;
+        *plen_out = (size_t)plen;
+        *pay_out = pay;
+        *paylen_out = (size_t)pay_len;
+        *nsteps_out = (rc == 20ULL) ? rd32_le(pay, 28) : 0u;
+        return rc;
+      }
       return 0ULL;
     }
-    *out_eng = 2u;
-    uint64_t pay_off = align8_u64(32ULL + plen);
-    if (pay_off >= capped_out) return 0ULL;
-    memcpy(out_ptr + 32, fe_buf + poff, (size_t)plen);
-    rc = sundance_bv_solve_prob_fueled((uint64_t)(uintptr_t)(out_ptr + 32), plen | fuel_hi,
-                                       (uint64_t)(uintptr_t)(out_ptr + pay_off),
-                                       capped_out - pay_off, eng_work, eng_wcap);
-    if (rc == 10ULL || rc == 20ULL) {
-      uint8_t *pay = out_ptr + pay_off;
-      uint64_t pay_len = (rc == 10ULL) ? (uint64_t)rd32_le(pay, 12)
-                                       : cert_exact_bytes(pay, capped_out - pay_off);
-      if (pay_len == 0ULL) return 0ULL;
-      *prob_out = out_ptr + 32;
-      *plen_out = (size_t)plen;
-      *pay_out = pay;
-      *paylen_out = (size_t)pay_len;
-      *nsteps_out = (rc == 20ULL) ? rd32_le(pay, 28) : 0u;
-      return rc;
+    if ((tmask & ~(THEORY_BV | THEORY_LIA | THEORY_ARRAY | THEORY_UF)) == 0u &&
+        sundance_bv_elim_can_route((uint64_t)(uintptr_t)(fe_buf + poff), plen,
+                                   eng_work, eng_wcap) != 0ULL) {
+      *out_eng = 2u;
+      rc = sundance_bv_elim_solve_scpr((uint64_t)(uintptr_t)(fe_buf + poff), plen | fuel_hi,
+                                       (uint64_t)(uintptr_t)out_ptr, capped_out,
+                                       eng_work, eng_wcap);
+    } else {
+      return 0ULL;
     }
-    return 0ULL;
   } else if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     *out_eng = 3u;
     rc = sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
@@ -686,10 +713,15 @@ int main(int argc, char **argv) {
     GuardArena work = alloc_guarded((size_t)(work_mb * 1024ULL * 1024ULL));
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    uint64_t mok = sundance_validate_model_bytes(
-        (uint64_t)(uintptr_t)prob.ptr, (uint64_t)prob.len,
-        (uint64_t)(uintptr_t)mdl.ptr, (uint64_t)mdl.len,
-        (uint64_t)(uintptr_t)work.ptr, (uint64_t)work.len);
+    uint64_t mok = (mdl.len >= 4u && rd32_le(mdl.ptr, 0) == 0x4D564241u)
+        ? sundance_validate_abv_model(
+              (uint64_t)(uintptr_t)prob.ptr, (uint64_t)prob.len,
+              (uint64_t)(uintptr_t)mdl.ptr, (uint64_t)mdl.len,
+              (uint64_t)(uintptr_t)work.ptr, (uint64_t)work.len)
+        : sundance_validate_model_bytes(
+              (uint64_t)(uintptr_t)prob.ptr, (uint64_t)prob.len,
+              (uint64_t)(uintptr_t)mdl.ptr, (uint64_t)mdl.len,
+              (uint64_t)(uintptr_t)work.ptr, (uint64_t)work.len);
     clock_gettime(CLOCK_MONOTONIC, &t1);
     double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
     if (json_telem) {
@@ -833,6 +865,7 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/Ematch.lean",
     "LeanQbe/T/Examples/Sundance/Src/DtQuant.lean",
     "LeanQbe/T/Examples/Sundance/Src/ArrayTheory.lean",
+    "LeanQbe/T/Examples/Sundance/Src/BvTheoryElim.lean",
     "LeanQbe/T/Examples/Sundance/Src/CdclTBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/CdclT.lean",
     "LeanQbe/T/Examples/Sundance/Src/LiraTableau.lean",

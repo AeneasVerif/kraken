@@ -32,7 +32,6 @@ open Kraken
   | _ => .error "expected constant integer expression"
 
 @[expose] def extractRelLabel? : ConstExpr → Option String
-  | .label l => some l
   | .sub (.label l) .after_current_instruction => some l
   | _ => none
 
@@ -361,7 +360,8 @@ open Kraken
     | .jcc cc l =>
       w = .W64 ∧ x.iclass = "J" ++ condIclass cc ∧
       x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
-      ∃ o0, ops = [o0] ∧ xedRelMatches (.label l) o0 dw pc sz labels
+      ∃ o0, ops = [o0] ∧
+        xedRelMatches (.sub (.label l) .after_current_instruction) o0 dw pc sz labels
     | .jmp (.rel c) =>
       w = .W64 ∧ x.iclass = "JMP" ∧
       x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧

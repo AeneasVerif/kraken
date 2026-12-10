@@ -238,7 +238,7 @@ private meta def checkLoopAlignLower : IO Unit := do
   let small23Prog : _root_.Program :=
     [ .label "entry"
     , insM .W64 (.mov (.reg (.low .rax .W64)) (.imm (.int64 1)))
-    , insM .W64 (.jmp (.rel (.label ".L_small_inner")))
+    , insM .W64 (.jmp (.rel (.sub (.label ".L_small_inner") .after_current_instruction)))
     , .label ".L_small_inner"
     , insM .W64 (.add (.reg (.low .rax .W64)) (.imm (.int64 1)))
     , insM .W64 (.jcc .nz ".L_small_inner")

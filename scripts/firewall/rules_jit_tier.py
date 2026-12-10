@@ -17,7 +17,7 @@ from lean_imports import (
     list_lean_file_strs,
     rel_path_to_mod,
     run_git,
-    strip_lean_code,
+    strip_lean_code_checked,
 )
 
 from .allowlists import (
@@ -105,7 +105,8 @@ _TEST_MOD_RE = re.compile(r"^(?:LeanQbeTest|LeanQbeBootstrap0Test)(?:\.|$)")
 _WORDLOOP_EXEC_RE = re.compile(r"^WordLoopExec(?:\.|$)")
 _BANNED_PRE_BYTES_RE = re.compile(
     rb"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit"
-    rb"|\+(?:\xc2\xab)?native|native\s*:=|\baxiom\b|elabAxiom|mkSorry|evalNativeDecide"
+    rb"|\b(?:axiom|native|config|DecideConfig|evalDecideCore|elabDecideConfig)\b"
+    rb"|elabAxiom|mkSorry|evalNativeDecide|\xc2\xabdecide\xc2\xbb"
 )
 _PREWARM_ROOT_PFX = ""
 
@@ -257,7 +258,18 @@ def _scan_j1_tokens_one(args: tuple[str, str, AbstractSet[str], bool]) -> list[V
         raw_bytes = fh.read()
     if not _BANNED_PRE_BYTES_RE.search(raw_bytes):
         return []
-    cleaned = strip_lean_code(raw_bytes.decode("utf-8"))
+    cleaned, unclosed_err = strip_lean_code_checked(raw_bytes.decode("utf-8"))
+    if unclosed_err is not None:
+        return [
+            Violation(
+                leak_id="J1",
+                file=rel,
+                line=max(1, raw_bytes.count(b"\n") + 1),
+                module="",
+                kind="j1-banned-eval-token",
+                detail=f"lexer desync: {unclosed_err}",
+            )
+        ]
     if not J1_BANNED_TOKEN_RE.search(cleaned):
         return []
     cleaned_lines = cleaned.splitlines()

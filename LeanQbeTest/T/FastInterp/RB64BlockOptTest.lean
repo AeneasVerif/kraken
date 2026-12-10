@@ -283,6 +283,71 @@ private def stageKissatMod : Module :=
 
 #guard checkModuleOpt stageKissatMod 115
 
+/-! ## `FUSEAMODE-AFFINE2` & `JS8-NORM` Direct `checkProgOpt` Unit Tests -/
+
+-- 2-level multi-use affine `addi` chain + indexed base/index `disp` folding (4-round dead-elim)
+#guard
+  let pAff : RB64.Prog := {
+    code := #[
+      .core (.addi 3 1 3),
+      .core (.addi 8 3 1),
+      .core (.slli 5 3 2),
+      .core (.slli 9 8 2),
+      .core (.add 6 0 5),
+      .core (.add 10 0 9),
+      .core (.lwu 7 6 0),
+      .core (.lwu 11 10 0),
+      .core (.addi 3 2 24),
+      .core (.addi 4 1 2),
+      .amode (.ld8x 5 3 4 8),
+      .core (.add 6 7 11),
+      .core (.add 0 6 5),
+      .core (.bret 0)
+    ]
+    fns := #[⟨0, 14, 3, 1, 12⟩]
+    fnNames := #["affine2_rb64"]
+  }
+  let (pOpt, certs, _) := RB64.optProgWithCerts pAff
+  pAff.wf && pAff.closed && pAff.canon && RB64.checkProgLiveEntry pAff &&
+    RB64.checkProgOpt pAff pOpt certs &&
+    pOpt.wf && pOpt.closed && pOpt.canon && RB64.checkProgLiveEntry pOpt &&
+    pOpt.code == #[
+      .amode (.ld4x 7 0 1 12),
+      .amode (.ld4x 11 0 1 16),
+      .amode (.ld8x 5 2 1 48),
+      .core (.add 6 7 11),
+      .core (.add 0 6 5),
+      .core (.bret 0)
+    ]
+
+-- Post-`CleanJmp` `JS8-NORM` (`sge8(1) -> jsgt8`), `¬sge8(0) -> jslt8`, and `¬slt8(0) -> jvge`
+#guard
+  let pJs8 : RB64.Prog := {
+    code := #[
+      .opt (.cmpi 9 2 0 1 .w8),
+      .core (.jmp 2),
+      .core (.bnez 2 9),
+      .opt (.cmpi 9 2 0 0 .w8),
+      .core (.beqz 2 9),
+      .core (.add 2 1 0),
+      .core (.lbu 3 2 0),
+      .opt (.cmpi 6 4 3 0 .w8),
+      .core (.beqz 4 9),
+      .core (.bret 0)
+    ]
+    fns := #[⟨0, 10, 2, 1, 5⟩]
+    fnNames := #["js8_norm_rb64"]
+  }
+  let (pOpt, certs, _) := RB64.optProgWithCerts pJs8
+  pJs8.wf && pJs8.closed && pJs8.canon && RB64.checkProgLiveEntry pJs8 &&
+    RB64.checkProgOpt pJs8 pOpt certs &&
+    pOpt.wf && pOpt.closed && pOpt.canon && RB64.checkProgLiveEntry pOpt &&
+    pOpt.code.size == 4 &&
+    !(pOpt.code.any fun | .opt (.cmpi ..) => true | _ => false) &&
+    pOpt.code.any (fun | .fbr (.jsgt8 0 _) => true | _ => false) &&
+    pOpt.code.any (fun | .fbr (.jslt8 0 _) => true | _ => false) &&
+    pOpt.code.any (fun | .fbr (.jvge 1 0 _) => true | _ => false)
+
 /-! ## Strict `<= std3` Kernel Axiom Audits -/
 
 #assert_std3 LeanQbe.T.FastInterp.RB64.checkProgOpt_wf

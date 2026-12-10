@@ -179,6 +179,9 @@ run_meta do
 open Lean Meta Elab LeanQbe.Native in
 run_meta do
   let n0 ← loadedImages
+  unless (← Std3Guard.importStamp? (← getEnv)).isSome do
+    throwError "expected active imported-only stamp before negative tests"
+  let good := host ``goodX64 ``goodArm64
   let trap := host ``trapX64 ``trapArm64
   let trapImg := host ``trapImgX64 ``trapImgArm64
   let lenP := mkConst ``toyLenProc
@@ -215,21 +218,50 @@ run_meta do
       addDecl (.defnDecl { name, levelParams := [], type := mkConst ``Nat, value,
                            hints := .regular 0, safety := .safe })
     setEnv (← ofExcept (Compiler.setImplementedBy (← getEnv) benign evil))
+    unless (← Std3Guard.importStamp? (← getEnv)).isNone do
+      throwError "local implemented_by must invalidate importStamp?"
     let arm := hostArch? == some .aarch64
     let real := mkApp6 (mkConst ``toyReal)
       (mkConst (if arm then ``NativeArch.aarch64 else ``NativeArch.x86_64)) (mkConst benign)
       (mkRawNatLit (if arm then 24 else 19)) (mkConst ``toyEntries) exportsE
       (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
     expectReject "implemented_by" "@[implemented_by" <| run lenP real one
+  -- Local `@[csimp]` override: invalidates `importStamp?` (both global and scoped) and rejects.
+  withoutModifyingEnv do
+    let arm := hostArch? == some .aarch64
+    let trapText := host ``trapX64Text ``trapArm64Text
+    let (csFrom, csTo, csThm) := (`AttestTest.csFrom, `AttestTest.csTo, `AttestTest.csThm)
+    for name in [csFrom, csTo] do
+      addDecl (.defnDecl { name, levelParams := [], type := mkConst ``Nat, value := trapText,
+                           hints := .regular 0, safety := .safe })
+    addDecl (.thmDecl {
+      name := csThm, levelParams := [],
+      type := mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Nat) (mkConst csFrom) (mkConst csTo),
+      value := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) trapText })
+    withoutModifyingEnv do
+      withTheReader Core.Context (fun c => { c with currNamespace := `AttestTest.Inactive }) do
+        Compiler.CSimp.add csThm .scoped
+      unless (← Std3Guard.importStamp? (← getEnv)).isNone do
+        throwError "scoped csimp in inactive namespace must invalidate importStamp?"
+    Compiler.CSimp.add csThm .global
+    unless (← Std3Guard.importStamp? (← getEnv)).isNone do
+      throwError "local global csimp must invalidate importStamp?"
+    let real := mkApp6 (mkConst ``toyReal)
+      (mkConst (if arm then ``NativeArch.aarch64 else ``NativeArch.x86_64)) (mkConst csFrom)
+      (mkRawNatLit (if arm then 24 else 19)) (mkConst ``toyEntries) exportsE
+      (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
+    expectReject "csimp" "@[csimp]" <| run lenP real one
   -- A local hypothesis as the realization proof, and as the procedure.
   withLocalDeclD `h liftTy fun h => expectReject "fvar proof" "(FVar)" <| run lenP (realOf h) one
   withLocalDeclD `P (mkConst ``NativeProc) fun P =>
     expectReject "fvar proc" "(FVar)" <| run P trap one
   -- An unassigned metavariable as the realization proof.
   expectReject "mvar" "(MVar)" <| run lenP (realOf (← mkFreshExprMVar liftTy)) one
-  -- Wrong `Realization` type: other unit; not a realization; procedure is not a `NativeProc`.
+  -- Wrong `Realization` type: other unit (against trap and warm good); not a realization/proc.
   expectReject "other unit" "not defeq to expected type" <|
     run (mkConst ``toyOtherUnitProc) trap one
+  expectReject "other unit (warm realization)" "not defeq to expected type" <|
+    run (mkConst ``toyOtherUnitProc) good one
   expectReject "not a realization" "not defeq to expected type" <| run lenP lenP one
   expectReject "not a procedure" "not defeq to expected type" <| run trap trap one
   -- Unpinned semantics: a pin table naming another semantics.
@@ -272,17 +304,51 @@ run_meta do
     expectReject "staged bootstrap (proc via runExec)" "disallowed axiom outside std3" <|
       (fun (r, h) => (⟨r.rc, r.outputs⟩, h)) <$>
         runExec stagedProc one { policy := some .interpOnly }
+    let stagedProcC := `AttestTest.stagedBootProcConst
+    addDecl (.defnDecl { name := stagedProcC, levelParams := [], type := mkConst ``NativeProc,
+                         value := stagedProc, hints := .regular 0, safety := .safe })
+    expectReject "staged bootstrap (proc const on warm realization)"
+      "disallowed axiom outside std3" <| run (mkConst stagedProcC) good one
     let stagedLift := `AttestTest.stagedBootLift
     let trapLift ← mkAppM ``Realization.lift #[trap]
     let liftVal := mkApp (mkLambda `_ .default hSevenTy trapLift) hSeven
     addDecl (.thmDecl { name := stagedLift, levelParams := [], type := liftTy, value := liftVal })
     expectReject "staged bootstrap (realization)" "disallowed axiom outside std3" <|
       run lenP (realOf (mkConst stagedLift)) one
+  -- Mid-file local axiom cache-isolation: after warming `(toyLenProc, good)`, adding a mid-file
+  -- local `False` axiom keeps `importStamp?` active for imported terms while local `proc`/`real`
+  -- constants depending on that axiom NEVER hit `impCleanCache` or `verifiedReals`.
+  withoutModifyingEnv do
+    let midBad := `AttestTest.midFileFalse
+    addDecl (.axiomDecl { name := midBad, levelParams := [], type := mkConst ``False,
+                          isUnsafe := false })
+    unless (← Std3Guard.importStamp? (← getEnv)).isSome do
+      throwError "mid-file local axiom without overrides should keep importStamp? active"
+    let specTy := mkAppN (mkConst ``QbeCallSpec) lenParts
+    let badSpec := `AttestTest.midBadSpec
+    addDecl (.thmDecl {
+      name := badSpec, levelParams := [], type := specTy,
+      value := mkApp2 (mkConst ``False.elim [Level.zero]) specTy (mkConst midBad) })
+    let badProcC := `AttestTest.midBadProc
+    addDecl (.defnDecl {
+      name := badProcC, levelParams := [], type := mkConst ``NativeProc,
+      value := mkAppN (mkConst ``NativeProc.mk) (lenParts.push (mkConst badSpec)),
+      hints := .regular 0, safety := .safe })
+    expectReject "mid-file axiom (proc on warm realization)" "disallowed axiom outside std3" <|
+      run (mkConst badProcC) good one
+    let badRealC := `AttestTest.midBadReal
+    let realTy ← inferType trap
+    addDecl (.defnDecl {
+      name := badRealC, levelParams := [], type := realTy,
+      value := realOf (mkApp2 (mkConst ``False.elim [Level.zero]) liftTy (mkConst midBad)),
+      hints := .regular 0, safety := .safe })
+    expectReject "mid-file axiom (realization const on warm proc)"
+      "disallowed axiom outside std3" <| run lenP (mkConst badRealC) one
   unless (← loadedFlatModules) == f0 do
     throwError "CRITICAL: a FlatModule was decoded by a rejected staged-bootstrap call"
   unless (← loadedImages) == n0 do throwError "CRITICAL: an image was loaded by a negative test"
-  unless (← count.get) == 21 do throwError "expected 21 rejections, counted {← count.get}"
-  logInfo "attest negative tests: PASS (21 calls rejected for the intended reason, 0 images \
+  unless (← count.get) == 26 do throwError "expected 26 rejections, counted {← count.get}"
+  logInfo "attest negative tests: PASS (26 calls rejected for the intended reason, 0 images \
     loaded, 0 executions)"
 
 /-! ## 8. Pin Spoofing -/
@@ -312,5 +378,56 @@ run_meta do
       runAttested lenP real one
   logInfo "attest pin-spoof test: PASS (same-named constants declared in this file pass every \
     other gate and are rejected by runAttested, 0 images loaded)"
+
+/-! ## 9. Parameterized `workLen` `verifiedReals` Hit & Mid-File Cache Non-Poisoning -/
+
+def toyWorkAbi (workLen : Nat) : NativeAbi := NativeAbi.ofArgs #[.scratchLen 0] #[workLen]
+
+theorem toyWork_spec (workLen : Nat) :
+    QbeCallSpec toyUnit "toy_id" (toyWorkAbi workLen) (nativeArenaDom (toyWorkAbi workLen))
+      (fun _ obs => obs.rc = BitVec.ofNat 64 workLen) := by
+  refine ⟨toyIdFn.body, List.mem_cons_self, rfl, fun _ h => h,
+    fun _ _ inBufs scrBufs _ hsc _ _ m _ => ?_⟩
+  have h := scr_getD_of_matches hsc (j := 0) (Nat.zero_lt_succ 0)
+  refine ⟨#[], ArenaReadsOuts.empty, ?_⟩
+  show BitVec.ofNat 64 (scrBufs.getD 0 (0#64, [])).2.length = BitVec.ofNat 64 workLen
+  rw [h, List.length_replicate]; rfl
+
+def toyWorkProc (workLen : Nat := 65536) : NativeProc :=
+  { unit := toyUnit, fn := "toy_id", abi := toyWorkAbi workLen
+    dom := nativeArenaDom (toyWorkAbi workLen)
+    post := fun _ obs => obs.rc = BitVec.ofNat 64 workLen
+    spec := toyWork_spec workLen }
+
+open Lean Meta Elab LeanQbe.Native in
+run_meta do
+  let good := host ``goodX64 ``goodArm64
+  let n0 ← loadedImages
+  let p64k := mkApp (mkConst ``toyWorkProc) (mkNatLit 65536)
+  let p1m := mkApp (mkConst ``toyWorkProc) (mkNatLit 1048576)
+  discard <| expectRc "workLen 64K" 65536 p64k good #[]
+  let (_, h1m) ← runAttestedWith toyPins p1m good #[]
+  let kty ← match Kernel.check ((← getEnv).setExporting false) {} h1m with
+    | .ok ty => pure ty
+    | .error ex => throwError "workLen 1M kernel check failed: {ex.toMessageData (← getOptions)}"
+  unless kty.getAppFn.isConstOf ``NativeProc.post do
+    throwError "workLen 1M: unexpected proof type {kty}"
+  -- Verify canonical `verifiedReals` proof/axiom: the 1 MiB run must NOT embed `65536` anywhere!
+  let has64k (e : Expr) : Bool := (e.find? fun x => x == mkNatLit 65536).isSome
+  if has64k h1m then throwError "workLen 1M proof embedded stale 65536 workLen"
+  for c in h1m.getUsedConstants do
+    if (c.toString.splitOn "_native_obs_unpinned").length > 1 then
+      let some ci := (← getEnv).find? c | throwError "missing minted obs {c}"
+      if has64k ci.type then throwError "workLen 1M obs type embedded stale 65536 workLen"
+  -- Clean imported `(toyLenProc, good)` still succeeds alongside a mid-file local `False` decl.
+  withoutModifyingEnv do
+    addDecl (.axiomDecl { name := `AttestTest.midCoexistFalse, levelParams := [],
+                          type := mkConst ``False, isUnsafe := false })
+    discard <| expectRc "clean imported alongside mid-file decl" 3
+      (mkConst ``toyLenProc) good #[bytes [7, 8, 9]]
+  unless (← loadedImages) == n0 do
+    throwError "parameterized workLen / cache coexistence unexpectedly loaded an image"
+  logInfo "attest cache-isolation & parameterized workLen test: PASS (64K/1M hit verifiedReals \
+    canonically with Kernel.isDefEq, clean imported calls unaffected by mid-file local decls)"
 
 end AttestTest

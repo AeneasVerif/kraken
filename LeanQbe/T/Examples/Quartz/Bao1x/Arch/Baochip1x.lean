@@ -39,7 +39,7 @@ from the 3 self-contained subsystems:
   tck↑` + `1 tck↓` = `11,548` FF.
 - **Reset Domains:** `10,335 sync` + `1,210 async-clear` + `3 async-set` = `11,548` FF.
 
-Strictly RTL + `.Wf` + `stepFn_eq` + functional transparency (`<= std3`, `0` warnings, `0` `sorry`).
+Strictly RTL + `.Wf` proofs (`<= std3`, `0` warnings, `0` `sorry`).
 -/
 
 set_option autoImplicit false
@@ -501,7 +501,7 @@ def qBaochip1xSiliconWrap : QSeqModule Baochip1xSiliconWrapIn Baochip1xState Bao
         let stFinal := if wInp.testSe then st else stRun
         (stFinal, outRun))
 
-/-! ## 6. O(1) Modular `.Wf`, `stepFn_eq` & Functional Transparency Theorems (`<= std3`) -/
+/-! ## 6. O(1) Modular `.Wf` Theorems (`<= std3`) -/
 
 theorem baochip1xCoreStepFn_wf : QFns.Wf baochip1xCoreStepFn := by
   intro var1 var2 fn1 fn2
@@ -528,31 +528,6 @@ theorem qBaochip1xSiliconWrap_wf : qBaochip1xSiliconWrap.Wf := by
   dsimp only [qBaochip1xSiliconWrap, mkSeq]
   refine FastWf.QFnsRel.bindClosed baochip1xCoreStepFn_wf fun _ _ => ?_
   fast_quartz_wf
-
-set_option maxRecDepth 200000 in
-/-- Direct denotational equation for `qBaochip1x.stepFn`. -/
-theorem qBaochip1x_stepFn_eq (st : Baochip1xState.interp) (inp : Baochip1xIn.interp) :
-    qBaochip1x.stepFn st inp =
-      (baochip1xCoreStepFn QType.interp QType.interpFn).interp
-        (st, (ClockTicks5.allActive, inp)) := by
-  dsimp only [QSeqModule.stepFn, qBaochip1x, mkSeq]
-  rw [FastWf.bindQFns_interp]
-  rfl
-
-set_option maxRecDepth 200000 in
-/-- **Functional transparency of `qBaochip1xSiliconWrap` (`<= std3`):**
-At `testSe = 0#1` and `ClockTicks5.allActive`, the 5-clock-domain silicon wrapper reduces
-identically to `qBaochip1x.stepFn`. -/
-theorem qBaochip1xSiliconWrap_functional_transparent
-    (st : Baochip1xState.interp) (inp : Baochip1xIn.interp) :
-    qBaochip1xSiliconWrap.stepFn st (ClockTicks5.allActive, 0#1, inp, ()) =
-      qBaochip1x.stepFn st inp := by
-  dsimp only [QSeqModule.stepFn, qBaochip1xSiliconWrap, qBaochip1x, mkSeq]
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp]
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
-  generalize (baochip1xCoreStepFn QType.interp QType.interpFn).interp
-    (st, (ClockTicks5.allActive, inp)) = res
-  rfl
 
 end
 

@@ -303,12 +303,6 @@ def decompNext {var : QType → Type} {fn : QType → QType → Type}
 
 -- 4. Standalone Module Wrappers (`QCombModule` / `QSeqModule`)
 
-/-- Standalone IBus response classifier (`QCombModule`). -/
-def qIbusRspClass : QCombModule IbusRspIn IbusRspOut :=
-  mkCombE "vex_ibus_rsp_class" fun inpVar => (quartz|
-    let i : IbusRspIn := $(.var inpVar)
-    $ibusRspClass(i.s2Valid, i.mmuRefilling, i.mmuException, i.cacheMiss, i.error))
-
 /-- Standalone next-PC selector (`QCombModule`). -/
 def qNextPc : QCombModule NextPcIn (.bits 32) :=
   mkCombE "vex_next_pc" fun inpVar => (quartz|
@@ -341,7 +335,6 @@ theorem fetchState_dims :
     DecompState.hasNoPadding = true ∧
     FetchDecompState.hasNoPadding = true := by decide
 
-theorem qIbusRspClass_wf : qIbusRspClass.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qNextPc_wf : qNextPc.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qFetchStep_wf : qFetchStep.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 theorem qDecompStep_wf : qDecompStep.Wf :=

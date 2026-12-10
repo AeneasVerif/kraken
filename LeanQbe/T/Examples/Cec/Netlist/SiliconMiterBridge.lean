@@ -1,0 +1,609 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound
+public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
+public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert
+public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
+public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
+public import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# Arch-Free Tier-0 Master Zero-Gap Silicon Composition Bridge
+  (`LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge`)
+
+Strictly Tier-0, ISA-free, solver-free, `<= std3` (`0` `sorry`, `0` warnings, `0` `LeanQbeAttest` /
+`Amd64` / `Arm64` / `FastInterp` / `Kissat` imports) master composition theorem uniting all five
+verified native checkers into a single closed end-to-end correctness theorem with **ZERO unproved
+`FrontEndLowering` / `NativeLayer4Lowering` hypotheses**:
+
+1. **Left half (`WordAigNative.modWordToMiterCheckProc`):**
+   `QSeqModule.stepFn` → `origProb.outs[*].1` (`modWordPkg_eq_origProb_left_of_post`).
+2. **Right half (`ElabAigNative.elabAigCheckProc` + `elabToMiterCheckProc` +
+   `VerilogSpanNative.verilogSpanCheckProc`):**
+   Raw Verilog bytes `nlBs` → `ByteSpanNetlistSat nlBs w v` → concrete `siliconStepOfElabWire` →
+   `origProb.outs[*].2` (`elabWire_eq_origProb_right` + `checkVerilogSpanWire_sound`).
+3. **Full Miter Equivalence (`ShardCoverNative` + `MulCutNative` v2):**
+   - `47` non-`MulStage1` shards + `48` `trimWitnessProc` + `1` `maskCoverProc`
+     (`miterEquiv_of_native_trim_cover`),
+   - `MulStage1` shard discharged by `aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` +
+     `mul1Shell` `MiterEquiv` + `4` `BVP1` lane UNSAT packs
+     (`miterEquiv_mul1Sub_of_mulCutLinkPosts`).
+4. **Master Conclusions:**
+   - Generic chip-parameterized `QSeqSiliconStepEquiv` &
+     `qSeqSiliconStepEquiv_of_zero_gap_posts`.
+   - Direct Baochip-1x specialization `baochip1x_siliconStepEquiv_of_zero_gap_posts`
+     (`SiliconStepEquiv (siliconStepOfElabWire ...) rmap invBit`).
+   - Full auditor-facing master theorem **`baochip1xSiliconCorrectness_of_zero_gap_posts`**,
+     composing directly with `baochip1xSiliconCorrectness_of_siliconStepEquiv` to yield
+     `Baochip1xSiliconCorrectness` + `ByteSpanNetlistSat` with **zero** unproved lowering axioms!
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
+
+open LeanQbe.T.Native
+open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.ElabAigNative
+open LeanQbe.T.Examples.Cec.VerilogSpanNative
+open LeanQbe.T.Examples.Cec.ShardCoverNative
+open LeanQbe.T.Examples.Cec.MulCutNative
+open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Backend
+open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
+open LeanQbe.T.Examples.Quartz.Backend.WordAigNative
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
+
+/-! ## 1. Concrete `ElabAigWire` Silicon Step & Constructive Miter-PI Environment -/
+
+/-- Concrete sequential step function of a verified `ElabAigWire` `w` under connected-PO index map
+`poMap` and physical PI encoder `encodePhysPi`, returning `(nextState, connPo)` directly as packed
+`BitVec`s matching `SiliconStepEquiv` (`<= std3`). -/
+@[expose] public def siliconStepOfElabWire
+    {In State : QType} {nConnPo : Nat}
+    (w : ElabAigWire) (poMap : Array Nat)
+    (hFlopSz : w.nFlop = State.size)
+    (encodePhysPi : In.interp → Bits w.nPi)
+    (a : BitVec State.size) (inp : In.interp) :
+    BitVec State.size × BitVec nConnPo :=
+  let stBits : Bits w.nFlop := fun u => a.getLsbD u.val
+  let (aSt', aOut') := elabWireSiliconStep w poMap nConnPo (encodePhysPi inp) stBits
+  ( bvOfFn fun u => aSt' ⟨u.val, hFlopSz.symm ▸ u.isLt⟩
+  , bvOfFn fun j => aOut' j )
+
+/-- Evaluate a constant (`0`/`1`) or primary-input literal (`1 ≤ l / 2 ≤ nIn`) directly on packed
+input bits `inBits` with optional inversion bit `(l &&& 1) != 0`. -/
+@[expose] public def evalPiLit {nIn : Nat} (inBits : BitVec nIn) (l : UInt32) : Bool :=
+  let v := (l >>> 1).toNat
+  let base := if v = 0 then false else inBits.getLsbD (v - 1)
+  xor base ((l &&& 1) != 0)
+
+/-- Constructive physical PI encoder derived directly from an `EMAP` v1 `piMap` array: maps every
+dead/unmapped PI (`0xFFFFFFFF`) to `false` and every active PI literal via `evalPiLit`. -/
+@[expose] public def encodePhysPiOfEmap {In : QType}
+    (piMap : Array UInt32) (nPi : Nat) (inp : In.interp) : Bits nPi :=
+  fun i =>
+    let ml := piMap.getD i.val 0xFFFFFFFF
+    if ml == 0xFFFFFFFF then false else evalPiLit (In.pack inp) ml
+
+/-- Canonical `origProb.orig` PI valuation induced by `(inp, st)`:
+- `1 .. In.size` evaluate to bits `0 .. In.size - 1` of `In.pack inp`,
+- `In.size + 1 .. In.size + State.size` evaluate to bits `0 .. State.size - 1` of `State.pack st`.
+-/
+@[expose] public def origEnvOfPack {In State : QType}
+    (inp : In.interp) (st : State.interp) (p : Nat) : Bool :=
+  if p = 0 then false
+  else if p ≤ In.size then (In.pack inp).getLsbD (p - 1)
+  else if p ≤ In.size + State.size then (State.pack st).getLsbD (p - In.size - 1)
+  else false
+
+/-- Generic chip-parameterized single-step equivalence between `m : QSeqModule In State Out`
+(under `pinPred` and connected-output projection `projOut`) and `siliconStep` under
+`(rmap, invBit)`. Definitionally equal to `Baochip1x.Verify.CorrectnessSpec.SiliconStepEquiv`
+when instantiated to `qBaochip1xSiliconWrap`, `SiliconFunctionalPins`, and `projSiliconOut`. -/
+@[expose] public def QSeqSiliconStepEquiv {In State Out : QType} {nConnPo : Nat}
+    (m : QSeqModule In State Out)
+    (pinPred : In.interp → Prop)
+    (projOut : Out.interp → BitVec nConnPo)
+    (siliconStep : BitVec State.size → In.interp → BitVec State.size × BitVec nConnPo)
+    (rmap : Fin State.size → Fin State.size)
+    (invBit : Fin State.size → Bool := fun _ => false) : Prop :=
+  ∀ (q : State.interp) (a : BitVec State.size) (inp : In.interp),
+    pinPred inp →
+    StatesRelated rmap invBit q a →
+    let (q', qOut) := m.stepFn q inp
+    let (a', aOut) := siliconStep a inp
+    StatesRelated rmap invBit q' a' ∧ projOut qOut = aOut
+
+/-! ## 2. Native Postcondition Witness Bundles (Arch-Free, Pure `Prop`) -/
+
+/-- Native full-miter equivalence bundle combining `ShardCoverNative` (`nonMul1Shards` +
+`mul1Shard`, `trimWitnessPost` × `N`, `maskCoverPost` × `1`) and `MulCutNative` v2
+(`aigCutSubstCheckProc` × `2`, `mulCutLinkCheckProc` × `1`, `mul1Shell` `MiterEquiv`, and `BVP1`
+lane UNSAT packs) (`<= std3`). -/
+public structure FullMiterNativeBundle (origBs : List UInt8) (origProb : CecProb) where
+  nonMul1Shards : List NativeShardEntry
+  mul1Shard     : NativeShardEntry
+  hAlign        : ∀ s ∈ (nonMul1Shards ++ [mul1Shard]), s.outIdxsBs.length % 4 = 0
+  hOrigIdxLen   : ∀ s ∈ (nonMul1Shards ++ [mul1Shard]), ∀ subProb,
+    parseCecProb s.subBs = some subProb → s.origIdxBs.length = 4 * subProb.orig.nodes.size
+  hTrimPosts    : ∀ s ∈ (nonMul1Shards ++ [mul1Shard]),
+    ∃ obs : NativeObs,
+      trimWitnessPost #[origBs, s.subBs, s.origIdxBs ++ s.outIdxsBs] obs ∧ obs.rc = 1#64
+  hCoverPost    : ∃ obs : NativeObs,
+    let allShards := nonMul1Shards ++ [mul1Shard]
+    maskCoverPost #[encodeCoverHdr origProb.outs.length
+      ((allShards.map (·.outIdxsBs)).flatten.length / 4) ++
+      (allShards.map (·.outIdxsBs)).flatten] obs ∧ obs.rc = 1#64
+  hNonMul1Equiv : ∀ s ∈ nonMul1Shards, ∀ subProb,
+    parseCecProb s.subBs = some subProb → MiterEquiv subProb.toMiter
+  mul1ShellBs   : List UInt8
+  goldCutBs     : List UInt8
+  implCutBs     : List UInt8
+  linkWitBs     : List UInt8
+  bvpLanes      : List (List UInt8)
+  hBufLens      : mul1Shard.subBs.length < 2 ^ 32 ∧ mul1ShellBs.length < 2 ^ 32 ∧
+    goldCutBs.length < 2 ^ 32 ∧ implCutBs.length < 2 ^ 32 ∧
+    ∀ b ∈ bvpLanes, b.length < 2 ^ 32
+  hGoldCutPost  : ∃ obsG : NativeObs, mulCutPost #[goldCutBs] obsG ∧ obsG.rc = 1#64
+  hImplCutPost  : ∃ obsI : NativeObs, mulCutPost #[implCutBs] obsI ∧ obsI.rc = 1#64
+  hMulLinkPost  : ∃ obsL : NativeObs,
+    mulCutLinkPost
+      #[packFramedBytes [mul1Shard.subBs, mul1ShellBs, goldCutBs, implCutBs],
+        packFramedBytes bvpLanes, linkWitBs] obsL ∧ obsL.rc = 1#64
+  hShellEquiv   : ∀ pShell : CecProb,
+    parseCecProb mul1ShellBs = some pShell → MiterEquiv pShell.toMiter
+  hBvpUnsat     : ∀ b ∈ bvpLanes, ∀ prog : BVProgInit.BVLogicalExpr,
+    BVProgInit.parse b = some prog → prog.Unsat
+
+/-- Left-half `QSeqModule → origProb.outs[*].1` native bundle certified by `modWordToMiterCheckProc`
+(`<= std3`). -/
+public structure ModWordLeftBundle
+    {In State Out : QType} (m : QSeqModule In State Out)
+    (origBs : List UInt8) (origProb : CecProb)
+    (nConnPo : Nat) (wordWitBs : List UInt8) where
+  pkgBs    : List UInt8
+  pkg      : ModWordPkg
+  callees  : List (Option Nat)
+  hPost    : ∃ obsW : NativeObs, modWordToMiterPost #[pkgBs, origBs, wordWitBs] obsW ∧
+    obsW.rc = 1#64
+  hPkg     : parseModWordPkg pkgBs = some pkg
+  hRoot    : pkg.fns[pkg.fns.size - 1]? = some (flattenModQSeq callees m)
+  hWf      : m.Wf
+  hCallees : CalleesOk pkg (pkg.fns.size - 1) callees (m.step QType.interp QType.interpFn)
+  hConnPo  : (rdU32At wordWitBs 24).toNat = nConnPo
+  hFlopW   : (rdU32At wordWitBs 28).toNat = State.size
+  hStateW  : (rdU32At wordWitBs 32).toNat = State.size
+  hOutW    : (rdU32At wordWitBs 36).toNat = Out.size
+
+/-- Right-half `nlBs → ELAG → EMAP → origProb.outs[*].2` native bundle certified by
+`elabAigCheckProc`, `elabToMiterCheckProc`, and `verilogSpanCheckProc` (`<= std3`). -/
+public structure ElabRightBundle
+    (nlBs elabBs origBs emapBs vspWitBs : List UInt8)
+    (w : ElabAigWire) (emap : ElabToMiterMap) : Prop where
+  hElabPost  : ∃ obsE : NativeObs, elabAigPost #[elabBs] obsE ∧ obsE.rc = 1#64
+  hElabParse : parseElabAigWire elabBs = some w
+  hEmapPost  : ∃ obsM : NativeObs, elabToMiterPost #[elabBs, origBs, emapBs] obsM ∧
+    obsM.rc = 1#64
+  hMapParse  : parseElabToMiterMap emapBs = some emap
+  hVspPost   : ∃ obsV : NativeObs, verilogSpanPost #[nlBs, elabBs, vspWitBs] obsV ∧
+    obsV.rc = 1#64
+
+/-- Pure I/O & `RMap` boundary alignment tying the left (`MWW1`) and right (`EMAP`) miter boundaries
+to `(pinPred, projOut, encodePhysPi, rmap, invBit)` (`<= std3`). -/
+public structure BoundaryAlign
+    {In State Out : QType} {nConnPo : Nat}
+    (pinPred : In.interp → Prop)
+    (projOut : Out.interp → BitVec nConnPo)
+    (origProb : CecProb) (wordWitBs : List UInt8)
+    (w : ElabAigWire) (emap : ElabToMiterMap)
+    (encodePhysPi : In.interp → Bits w.nPi)
+    (rmap : Fin State.size → Fin State.size)
+    (invBit : Fin State.size → Bool) : Prop where
+  hEnvAlign : ∀ (q : State.interp) (a : BitVec State.size) (inp : In.interp),
+    pinPred inp → StatesRelated rmap invBit q a →
+    ∃ ρ : Nat → Bool,
+      (∀ k < State.size + In.size,
+        origProb.orig.evalLit ρ (mwwRootInLit wordWitBs k) =
+          (State.pack q ++ In.pack inp).getLsbD k) ∧
+      (∀ i : Fin w.nPi,
+        (let ml := emap.piMap.getD i.val 0xFFFFFFFF
+         if ml == 0xFFFFFFFF then false else origProb.orig.evalLit ρ ml) =
+          encodePhysPi inp i) ∧
+      (∀ u : Fin w.nFlop,
+        origProb.orig.evalLit ρ (emap.flopMap.getD u.val 0) = a.getLsbD u.val)
+  hRmapAgree : ∀ u : Fin State.size,
+    let rw := mwwRmapWordAt wordWitBs u.val
+    (rw >>> 1).toNat = (rmap u).val ∧ ((rw &&& 1) != 0) = invBit u
+  hPoAgree : ∀ (out : Out.interp) (j : Fin nConnPo),
+    (Out.pack out).getLsbD (mwwPoIdxAt wordWitBs j.val) = (projOut out).getLsbD j.val
+
+/-! ## 3. Constructive Boundary-Alignment Helper (`boundaryAlign_of_origEnvOfPack`) -/
+
+public section
+
+/-- `evalLit` on `origEnvOfPack` for any constant or PI literal (`(l >>> 1).toNat ≤ In.size`)
+equals `evalPiLit (In.pack inp) l`. -/
+theorem evalLit_origEnvOfPack_pi {In State : QType} {g : Aig}
+    (hA : In.size ≤ g.A) (inp : In.interp) (st : State.interp)
+    {l : UInt32} (hl : (l >>> 1).toNat ≤ In.size) :
+    g.evalLit (origEnvOfPack (State := State) inp st) l = evalPiLit (In.pack inp) l := by
+  unfold Aig.evalLit evalPiLit
+  by_cases h0 : (l >>> 1).toNat = 0
+  · simp only [h0, Aig.evalNode_zero, ↓reduceIte]
+  · have h1 : 1 ≤ (l >>> 1).toNat := by omega
+    rw [Aig.evalNode_atom g _ h1 (by omega)]
+    simp only [origEnvOfPack, h0, hl, ↓reduceIte]
+
+/-- `evalLit` on `origEnvOfPack` for a state-latch literal
+`UInt32.ofNat (2 * (In.size + 1 + gIdx)) ^^^ (if inv then 1 else 0)` evaluates to
+`(State.pack st).getLsbD gIdx ^^ inv`. -/
+theorem evalLit_origEnvOfPack_state {In State : QType} {g : Aig}
+    (hA : In.size + State.size ≤ g.A)
+    (h32 : 2 * (In.size + 1 + State.size) < 2 ^ 32)
+    (inp : In.interp) (st : State.interp)
+    {gIdx : Nat} (hg : gIdx < State.size) (inv : Bool) :
+    g.evalLit (origEnvOfPack (In := In) (State := State) inp st)
+      (UInt32.ofNat (2 * (In.size + 1 + gIdx)) ^^^ (if inv then 1 else 0)) =
+      ((State.pack st).getLsbD gIdx ^^ inv) := by
+  let lit : UInt32 := UInt32.ofNat (2 * (In.size + 1 + gIdx))
+  have hLitN : lit.toNat = 2 * (In.size + 1 + gIdx) := by
+    change (BitVec.ofNat 32 (2 * (In.size + 1 + gIdx))).toNat = _
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hDiv : (lit >>> 1).toNat = In.size + 1 + gIdx := by
+    rw [UInt32.toNat_shiftRight, hLitN, show (1 : UInt32).toNat % 32 = 1 from rfl,
+        Nat.shiftRight_eq_div_pow]; omega
+  have hAnd : (lit &&& 1) = 0 := by
+    apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+    change (lit &&& 1).toNat = 0
+    rw [UInt32.toNat_and, hLitN, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod]; omega
+  have hEvalLit : g.evalLit (origEnvOfPack (In := In) (State := State) inp st) lit =
+      (State.pack st).getLsbD gIdx := by
+    unfold Aig.evalLit
+    rw [hDiv, hAnd, show ((0 : UInt32) != 0) = false from rfl, Bool.xor_false,
+        Aig.evalNode_atom g _ (by omega) (by omega)]
+    have hNe0 : ¬ (In.size + 1 + gIdx = 0) := by omega
+    have hNotIn : ¬ (In.size + 1 + gIdx ≤ In.size) := by omega
+    have hLeTot : In.size + 1 + gIdx ≤ In.size + State.size := by omega
+    simp only [origEnvOfPack, hNe0, hNotIn, hLeTot, ↓reduceIte]
+    have hSub : In.size + 1 + gIdx - In.size - 1 = gIdx := by omega
+    rw [hSub]
+  dsimp only [lit] at hEvalLit
+  cases inv with
+  | false =>
+    have hx : UInt32.ofNat (2 * (In.size + 1 + gIdx)) ^^^ (0 : UInt32) =
+        UInt32.ofNat (2 * (In.size + 1 + gIdx)) := by
+      apply UInt32.eq_of_toBitVec_eq; exact BitVec.xor_zero
+    simp only [Bool.false_eq_true, ↓reduceIte, hx, Bool.xor_false]
+    exact hEvalLit
+  | true =>
+    simp only [↓reduceIte, Aig.evalLit_xor_one, hEvalLit, Bool.xor_true]
+
+/-- Constructive discharge of `BoundaryAlign` using `origEnvOfPack` and `encodePhysPiOfEmap`
+from purely structural PI/state literal checks (`<= std3`). -/
+theorem boundaryAlign_of_origEnvOfPack
+    {In State Out : QType} {nConnPo : Nat}
+    {pinPred : In.interp → Prop}
+    {projOut : Out.interp → BitVec nConnPo}
+    {origProb : CecProb} {wordWitBs : List UInt8}
+    {w : ElabAigWire} {emap : ElabToMiterMap}
+    {rmap : Fin State.size → Fin State.size}
+    {invBit : Fin State.size → Bool}
+    (hFlopSz : w.nFlop = State.size)
+    (hOrigA : In.size + State.size ≤ origProb.orig.A)
+    (h32 : 2 * (In.size + 1 + State.size) < 2 ^ 32)
+    (hMwwInPi : ∀ k < In.size,
+      (mwwRootInLit wordWitBs k >>> 1).toNat ≤ In.size ∧
+      ∀ inp : In.interp, pinPred inp →
+        evalPiLit (In.pack inp) (mwwRootInLit wordWitBs k) = (In.pack inp).getLsbD k)
+    (hMwwInSt : ∀ g < State.size,
+      mwwRootInLit wordWitBs (In.size + g) = UInt32.ofNat (2 * (In.size + 1 + g)))
+    (hEmapPiBnd : ∀ i < w.nPi,
+      let ml := emap.piMap.getD i 0xFFFFFFFF
+      ml ≠ 0xFFFFFFFF → (ml >>> 1).toNat ≤ In.size)
+    (hEmapFlop : ∀ u : Fin State.size,
+      emap.flopMap.getD u.val 0 =
+        UInt32.ofNat (2 * (In.size + 1 + (rmap u).val)) ^^^ (if invBit u then 1 else 0))
+    (hRmapAgree : ∀ u : Fin State.size,
+      let rw := mwwRmapWordAt wordWitBs u.val
+      (rw >>> 1).toNat = (rmap u).val ∧ ((rw &&& 1) != 0) = invBit u)
+    (hPoAgree : ∀ (out : Out.interp) (j : Fin nConnPo),
+      (Out.pack out).getLsbD (mwwPoIdxAt wordWitBs j.val) = (projOut out).getLsbD j.val) :
+    BoundaryAlign pinPred projOut origProb wordWitBs w emap
+      (encodePhysPiOfEmap emap.piMap w.nPi) rmap invBit := by
+  refine ⟨fun q a inp hPins hRel => ⟨origEnvOfPack inp q, ?_, ?_, ?_⟩, hRmapAgree, hPoAgree⟩
+  · intro k hk
+    rw [BitVec.getLsbD_append]
+    by_cases hIn : k < In.size
+    · simp only [hIn, ↓reduceIte]
+      have ⟨hBnd, hEq⟩ := hMwwInPi k hIn
+      rw [evalLit_origEnvOfPack_pi (by omega) inp q hBnd, hEq inp hPins]
+    · simp only [hIn, ↓reduceIte]
+      have hg : k - In.size < State.size := by omega
+      have hkEq : In.size + (k - In.size) = k := by omega
+      have hEv := evalLit_origEnvOfPack_state (In := In) (State := State) hOrigA h32 inp q hg false
+      have hx : UInt32.ofNat (2 * (In.size + 1 + (k - In.size))) ^^^ (0 : UInt32) =
+          UInt32.ofNat (2 * (In.size + 1 + (k - In.size))) := by
+        apply UInt32.eq_of_toBitVec_eq; exact BitVec.xor_zero
+      simp only [Bool.false_eq_true, ↓reduceIte, hx, Bool.xor_false] at hEv
+      rw [← hkEq, hMwwInSt (k - In.size) hg, hEv]
+      have hSub : In.size + (k - In.size) - In.size = k - In.size := by omega
+      rw [hSub]
+  · intro i
+    unfold encodePhysPiOfEmap
+    dsimp only
+    by_cases hDead : emap.piMap.getD i.val 0xFFFFFFFF = 0xFFFFFFFF
+    · simp [hDead]
+    · have hBeq : (emap.piMap.getD i.val 0xFFFFFFFF == 0xFFFFFFFF) = false :=
+        beq_eq_false_iff_ne.mpr hDead
+      simp only [hBeq, Bool.false_eq_true, ↓reduceIte]
+      exact evalLit_origEnvOfPack_pi (by omega) inp q (hEmapPiBnd i.val i.isLt hDead)
+  · intro u
+    have huSt : u.val < State.size := hFlopSz ▸ u.isLt
+    let uFin : Fin State.size := ⟨u.val, huSt⟩
+    rw [hEmapFlop uFin,
+        evalLit_origEnvOfPack_state (In := In) (State := State) hOrigA h32 inp q
+          (rmap uFin).isLt (invBit uFin)]
+    rw [hRel, applyRMap, getLsbD_bvOfFn _ _ huSt]
+
+/-! ## 4. Full Miter Equivalence Composition (`ShardCoverNative` + `MulCutNative` v2) -/
+
+/-- **Full-Miter Equivalence from Zero-Gap Native Posts (`<= std3`):**
+Composes `ShardCoverNative.miterEquiv_of_native_trim_cover` (`nonMul1Shards` + `mul1Shard`) with
+`MulCutNative.miterEquiv_mul1Sub_of_mulCutLinkPosts` (discharging all 4 `MulStage1` linkage
+obligations `hMulDims`, `hMul1Link`, `hMul1Shell`, `hMul1Lanes` natively) into full
+`MiterEquiv origProb.toMiter`. -/
+theorem miterEquiv_full_of_zero_gap_posts
+    {origBs : List UInt8} {origProb : CecProb}
+    (hOrig : parseCecProb origBs = some origProb)
+    (b : FullMiterNativeBundle origBs origProb) :
+    MiterEquiv origProb.toMiter := by
+  obtain ⟨obsG, hGoldPost, hGoldRc⟩ := b.hGoldCutPost
+  obtain ⟨obsI, hImplPost, hImplRc⟩ := b.hImplCutPost
+  obtain ⟨obsL, hLinkPost, hLinkRc⟩ := b.hMulLinkPost
+  obtain ⟨obsCov, hCovPost, hCovRc⟩ := b.hCoverPost
+  have hMul1Equiv : ∀ mul1Prob : CecProb,
+      parseCecProb b.mul1Shard.subBs = some mul1Prob → MiterEquiv mul1Prob.toMiter :=
+    miterEquiv_mul1Sub_of_mulCutLinkPosts b.hBufLens
+      hGoldPost hGoldRc hImplPost hImplRc hLinkPost hLinkRc b.hShellEquiv b.hBvpUnsat
+  refine miterEquiv_of_native_trim_cover hOrig (b.nonMul1Shards ++ [b.mul1Shard])
+    b.hAlign b.hOrigIdxLen
+    (fun s hs => by
+      obtain ⟨obsT, hTPost, hTRc⟩ := b.hTrimPosts s hs
+      exact trimWitnessOk_of_post hTPost hTRc)
+    (maskCoverOk_of_post hCovPost hCovRc)
+    (fun s hs subProb hSubParse => ?_)
+  rcases List.mem_append.mp hs with hNon | hMul
+  · exact b.hNonMul1Equiv s hNon subProb hSubParse
+  · simp only [List.mem_singleton] at hMul
+    subst hMul
+    exact hMul1Equiv subProb hSubParse
+
+/-! ## 5. Generic & Baochip-1x Zero-Gap Silicon Correctness Theorems (`<= std3`) -/
+
+/-- **Generic Zero-Gap Single-Step Composition (`qSeqSiliconStepEquiv_of_miter_and_posts`,
+`<= std3`):**
+Unites:
+- Left half: `WordAigNative.modWordPkg_eq_origProb_left_of_post`
+- Right half: `ElabAigNative.elabWire_eq_origProb_right`
+- Full miter equivalence: `MiterEquiv origProb.toMiter`
+- Boundary alignment: `BoundaryAlign`
+into exact `QSeqSiliconStepEquiv` on the concrete `siliconStepOfElabWire` with **ZERO unproved
+`FrontEndLowering` hypothesis**! -/
+theorem qSeqSiliconStepEquiv_of_miter_and_posts
+    {In State Out : QType} {nConnPo : Nat}
+    {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
+    {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
+    (m : QSeqModule In State Out)
+    (pinPred : In.interp → Prop)
+    (projOut : Out.interp → BitVec nConnPo)
+    (encodePhysPi : In.interp → Bits w.nPi)
+    (rmap : Fin State.size → Fin State.size)
+    (invBit : Fin State.size → Bool)
+    (hOrig : parseCecProb origBs = some origProb)
+    (hFlopSz : w.nFlop = State.size)
+    (hConnPoEq : emap.nConnPo = nConnPo)
+    (hLeft : ModWordLeftBundle m origBs origProb nConnPo wordWitBs)
+    (hRight : ElabRightBundle nlBs elabBs origBs emapBs vspWitBs w emap)
+    (hMiter : MiterEquiv origProb.toMiter)
+    (hBound : BoundaryAlign pinPred projOut origProb wordWitBs w emap encodePhysPi rmap invBit) :
+    QSeqSiliconStepEquiv m pinPred projOut
+      (siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi) rmap invBit ∧
+    (∃ v : VerilogSpanWire,
+      parseVerilogSpanWire vspWitBs = some v ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        let ρ := encodeEnvRaw w.nPi w.nFlop inp st
+        ByteSpanNetlistSat nlBs w v (fun id => w.toAig.evalLit ρ (w.netToLit.getD id 0))) := by
+  obtain ⟨obsW, hWPost, hWRc⟩ := hLeft.hPost
+  obtain ⟨obsE, hEPost, hERc⟩ := hRight.hElabPost
+  obtain ⟨obsM, hMPost, hMRc⟩ := hRight.hEmapPost
+  obtain ⟨obsV, hVPost, hVRc⟩ := hRight.hVspPost
+  have hElabRes := hEPost hERc (by simp)
+  have hElabChk : checkElabAigWire elabBs = true := hElabRes.1
+  obtain ⟨w', hW'Parse, hW'Wf⟩ := hElabRes.2
+  have hWEq : w = w' := Option.some.inj (hRight.hElabParse.symm.trans hW'Parse)
+  have hElabWf : w.toAig.Wf := hWEq ▸ hW'Wf
+  have hEmapChk : checkElabToMiterWire elabBs origBs emapBs = true := hMPost hMRc (by simp)
+  have hVspChk : checkVerilogSpanWire nlBs elabBs vspWitBs = true := hVPost hVRc (by simp)
+  -- Right-half evaluation agreement (`elabWire_eq_origProb_right`)
+  obtain ⟨_, _, _, hOutLenR, hRightEval⟩ :=
+    elabWire_eq_origProb_right hRight.hElabParse hElabWf hOrig hRight.hMapParse hEmapChk
+  -- Raw Verilog byte-span witness (`checkVerilogSpanWire_sound`)
+  obtain ⟨wV, vV, hWVParse, hVVParse, _, hByteSat⟩ := checkVerilogSpanWire_sound hElabChk hVspChk
+  have hWVEq : w = wV := Option.some.inj (hRight.hElabParse.symm.trans hWVParse)
+  subst hWVEq
+  constructor
+  · intro q a inp hPins hRel
+    obtain ⟨ρ, hRootIn, hPiEq, hFlopEq⟩ := hBound.hEnvAlign q a inp hPins hRel
+    have hLeftRes := modWordPkg_eq_origProb_left_of_post m hWPost hWRc hLeft.hPkg hOrig
+      hLeft.hRoot hLeft.hWf hLeft.hCallees hLeft.hStateW hLeft.hOutW ρ q inp hRootIn
+    dsimp only at hLeftRes
+    rw [hLeft.hConnPo, hLeft.hFlopW] at hLeftRes
+    obtain ⟨_, hOutLenL, hLeftPo, hLeftFlop⟩ := hLeftRes
+    obtain ⟨hRightPo, hRightFlop⟩ := hRightEval ρ
+    -- Match `wPiEnv = encodePhysPi inp` and `wFlopEnv = fun u => a.getLsbD u.val`
+    have hPiFun : (fun i : Fin w.nPi =>
+        let ml := emap.piMap.getD i.val 0xFFFFFFFF
+        if ml == 0xFFFFFFFF then false else origProb.orig.evalLit ρ ml) = encodePhysPi inp :=
+      funext hPiEq
+    have hFlopFun : (fun u : Fin w.nFlop =>
+        origProb.orig.evalLit ρ (emap.flopMap.getD u.val 0)) = (fun u => a.getLsbD u.val) :=
+      funext hFlopEq
+    rw [hPiFun, hFlopFun] at hRightPo hRightFlop
+    have hMiterAt : ∀ k < origProb.outs.length,
+        origProb.orig.evalLit ρ (origProb.outs.getD k (0, 0)).1 =
+          origProb.orig.evalLit ρ (origProb.outs.getD k (0, 0)).2 := by
+      intro k hk
+      have hGet : origProb.outs.getD k (0, 0) = origProb.outs[k]'hk := by
+        simp [List.getD_eq_getElem?_getD, hk]
+      rw [hGet]
+      exact hMiter ρ (origProb.outs[k]'hk) (List.getElem_mem hk)
+    dsimp only [siliconStepOfElabWire]
+    constructor
+    · -- `StatesRelated rmap invBit q' a'`
+      unfold StatesRelated applyRMap
+      apply BitVec.eq_of_getLsbD_eq
+      intro u hu
+      rw [getLsbD_bvOfFn _ _ hu, getLsbD_bvOfFn _ _ hu]
+      let uFin : Fin State.size := ⟨u, hu⟩
+      let uW : Fin w.nFlop := ⟨u, hFlopSz.symm ▸ hu⟩
+      have hEqL := hLeftFlop u hu
+      have hEqM := hMiterAt (nConnPo + u) (by omega)
+      have hEqR := hRightFlop uW
+      rw [hConnPoEq] at hEqR
+      have ⟨hRmIdx, hRmInv⟩ := hBound.hRmapAgree uFin
+      rw [hRmIdx, hRmInv] at hEqL
+      dsimp only [elabWireSiliconStep] at hEqR ⊢
+      exact hEqR.symm.trans (hEqM.symm.trans hEqL)
+    · -- `projOut qOut = aOut`
+      apply BitVec.eq_of_getLsbD_eq
+      intro j hj
+      rw [getLsbD_bvOfFn _ _ hj]
+      let jFin : Fin nConnPo := ⟨j, hj⟩
+      let jE : Fin emap.nConnPo := ⟨j, hConnPoEq.symm ▸ hj⟩
+      have hEqL := hLeftPo j hj
+      have hEqM := hMiterAt j (by omega)
+      have hEqR := hRightPo jE
+      have hPo := hBound.hPoAgree (m.stepFn q inp).2 jFin
+      dsimp only [elabWireSiliconStep] at hEqR ⊢
+      exact hPo.symm.trans (hEqL.symm.trans (hEqM.trans hEqR))
+  · exact ⟨vV, hVVParse, hByteSat⟩
+
+/-- **Generic Zero-Gap End-to-End Composition (`qSeqSiliconStepEquiv_of_zero_gap_posts`,
+`<= std3`):**
+Unites ALL native checkers (`modWordToMiterCheckProc`, `elabAigCheckProc`, `elabToMiterCheckProc`,
+`verilogSpanCheckProc`, `trimWitnessProc`, `maskCoverProc`, `aigCutSubstCheckProc`,
+`mulCutLinkCheckProc`, plus `MiterEquiv` on non-`MulStage1` shards + `mul1Shell` and `Unsat` on
+`BVP1` lanes) into `QSeqSiliconStepEquiv` + `ByteSpanNetlistSat` in one call. -/
+theorem qSeqSiliconStepEquiv_of_zero_gap_posts
+    {In State Out : QType} {nConnPo : Nat}
+    {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
+    {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
+    (m : QSeqModule In State Out)
+    (pinPred : In.interp → Prop)
+    (projOut : Out.interp → BitVec nConnPo)
+    (encodePhysPi : In.interp → Bits w.nPi)
+    (rmap : Fin State.size → Fin State.size)
+    (invBit : Fin State.size → Bool)
+    (hOrig : parseCecProb origBs = some origProb)
+    (hFlopSz : w.nFlop = State.size)
+    (hConnPoEq : emap.nConnPo = nConnPo)
+    (hLeft : ModWordLeftBundle m origBs origProb nConnPo wordWitBs)
+    (hRight : ElabRightBundle nlBs elabBs origBs emapBs vspWitBs w emap)
+    (hMiter : FullMiterNativeBundle origBs origProb)
+    (hBound : BoundaryAlign pinPred projOut origProb wordWitBs w emap encodePhysPi rmap invBit) :
+    QSeqSiliconStepEquiv m pinPred projOut
+      (siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi) rmap invBit ∧
+    (∃ v : VerilogSpanWire,
+      parseVerilogSpanWire vspWitBs = some v ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        let ρ := encodeEnvRaw w.nPi w.nFlop inp st
+        ByteSpanNetlistSat nlBs w v (fun id => w.toAig.evalLit ρ (w.netToLit.getD id 0))) :=
+  qSeqSiliconStepEquiv_of_miter_and_posts m pinPred projOut encodePhysPi rmap invBit
+    hOrig hFlopSz hConnPoEq hLeft hRight (miterEquiv_full_of_zero_gap_posts hOrig hMiter) hBound
+
+/-- **Baochip-1x Zero-Gap `SiliconStepEquiv` (`baochip1x_siliconStepEquiv_of_zero_gap_posts`,
+`<= std3`):**
+Directly discharges `Baochip1x.Verify.CorrectnessSpec.SiliconStepEquiv` for the concrete
+`siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi` — with **ZERO unproved
+`FrontEndLowering` hypothesis** — together with `ByteSpanNetlistSat nlBs w v`. -/
+theorem baochip1x_siliconStepEquiv_of_zero_gap_posts
+    {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
+    {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
+    (encodePhysPi : Baochip1xSiliconWrapIn.interp → Bits w.nPi)
+    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
+    (invBit : Fin Baochip1xState.size → Bool)
+    (hOrig : parseCecProb origBs = some origProb)
+    (hFlopSz : w.nFlop = Baochip1xState.size)
+    (hConnPoEq : emap.nConnPo = 2319)
+    (hLeft : ModWordLeftBundle qBaochip1xSiliconWrap origBs origProb 2319 wordWitBs)
+    (hRight : ElabRightBundle nlBs elabBs origBs emapBs vspWitBs w emap)
+    (hMiter : FullMiterNativeBundle origBs origProb)
+    (hBound : BoundaryAlign SiliconFunctionalPins projSiliconOut origProb wordWitBs
+      w emap encodePhysPi rmap invBit) :
+    SiliconStepEquiv (siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi) rmap invBit ∧
+    (∃ v : VerilogSpanWire,
+      parseVerilogSpanWire vspWitBs = some v ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        let ρ := encodeEnvRaw w.nPi w.nFlop inp st
+        ByteSpanNetlistSat nlBs w v (fun id => w.toAig.evalLit ρ (w.netToLit.getD id 0))) :=
+  qSeqSiliconStepEquiv_of_zero_gap_posts qBaochip1xSiliconWrap SiliconFunctionalPins projSiliconOut
+    encodePhysPi rmap invBit hOrig hFlopSz hConnPoEq hLeft hRight hMiter hBound
+
+/-- **Master Zero-Gap Baochip-1x Auditor Theorem (`baochip1xSiliconCorrectness_of_zero_gap_posts`,
+`<= std3`):**
+Composes `baochip1x_siliconStepEquiv_of_zero_gap_posts` with
+`baochip1xSiliconCorrectness_of_siliconStepEquiv` to deliver the complete
+`Baochip1xSiliconCorrectness` certificate (Use Cases 1A/1B/1C, Use Case 2 `Rv32Trace` refinement,
+Use Case 3 SHA-256 `SiliconArtifactRoot`, universal hyperproperty transfer) AND raw Verilog
+`ByteSpanNetlistSat` on the concrete `siliconStepOfElabWire` — with **ZERO unproved
+`FrontEndLowering` or `MulStage1` linkage hypotheses**! -/
+theorem baochip1xSiliconCorrectness_of_zero_gap_posts
+    {tcbProp : Prop}
+    {origBs elabBs emapBs vspWitBs nlBs wordWitBs : List UInt8}
+    {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
+    (encodePhysPi : Baochip1xSiliconWrapIn.interp → Bits w.nPi)
+    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
+    (invBit : Fin Baochip1xState.size → Bool)
+    (hArtifacts : SiliconArtifactRoot tcbProp)
+    (hBij : BijectiveRMap Baochip1xState.size rmap)
+    (hOrig : parseCecProb origBs = some origProb)
+    (hFlopSz : w.nFlop = Baochip1xState.size)
+    (hConnPoEq : emap.nConnPo = 2319)
+    (hLeft : ModWordLeftBundle qBaochip1xSiliconWrap origBs origProb 2319 wordWitBs)
+    (hRight : ElabRightBundle nlBs elabBs origBs emapBs vspWitBs w emap)
+    (hMiter : FullMiterNativeBundle origBs origProb)
+    (hBound : BoundaryAlign SiliconFunctionalPins projSiliconOut origProb wordWitBs
+      w emap encodePhysPi rmap invBit) :
+    Baochip1xSiliconCorrectness tcbProp
+      (siliconStepOfElabWire w emap.poMap hFlopSz encodePhysPi) rmap invBit ∧
+    (∃ v : VerilogSpanWire,
+      parseVerilogSpanWire vspWitBs = some v ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        let ρ := encodeEnvRaw w.nPi w.nFlop inp st
+        ByteSpanNetlistSat nlBs w v (fun id => w.toAig.evalLit ρ (w.netToLit.getD id 0))) := by
+  obtain ⟨hStep, hVsp⟩ := baochip1x_siliconStepEquiv_of_zero_gap_posts encodePhysPi rmap invBit
+    hOrig hFlopSz hConnPoEq hLeft hRight hMiter hBound
+  exact ⟨baochip1xSiliconCorrectness_of_siliconStepEquiv hArtifacts hBij hStep, hVsp⟩
+
+#assert_std3 evalLit_origEnvOfPack_pi
+#assert_std3 evalLit_origEnvOfPack_state
+#assert_std3 boundaryAlign_of_origEnvOfPack
+#assert_std3 miterEquiv_full_of_zero_gap_posts
+#assert_std3 qSeqSiliconStepEquiv_of_miter_and_posts
+#assert_std3 qSeqSiliconStepEquiv_of_zero_gap_posts
+#assert_std3 baochip1x_siliconStepEquiv_of_zero_gap_posts
+#assert_std3 baochip1xSiliconCorrectness_of_zero_gap_posts
+
+end
+
+end LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge

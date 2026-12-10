@@ -8,6 +8,7 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FuseLive
+public import LeanQbe.T.FastInterp.IndirectScanKernelExt
 
 /-!
 # Generic Pure-Lean Indirect Table-Scan Kernels (`LeanQbe.T.FastInterp.IndirectScanKernel`)
@@ -99,14 +100,19 @@ def IndI32AbsScanDesc.ofWatchSkip (ws : IndWatchSkipDesc) : IndI32AbsScanDesc :=
   { sP := 0, sVb := 0, sLit32 := 0, sLit := 0, sSign := 0, sIdx := 0, sVal := 0, sValOut := 0,
     sUnit? := some 0, headerOff := ws.headerOff, nonNegOff := ws.largeUnsatOff,
     zeroOff := ws.binUnsatOff, failOff := ws.endOff, watchSkip? := some ws }
-/-- Mode B2: signed `i32` stream -> `mem8[vb + |lit|] = 0` clear (backtrack). -/
+/-- Mode B2: signed `i32` stream -> `mem8[vb + |lit|] = 0` clear (backtrack), or wrapped
+`IndExtDesc` (`u32ByteScatter` / `u32Chase` / `u32PathCompress*` / `u64PathHalve` / `u32Max*`). -/
 structure IndI32AbsClearDesc where
   sP : Slot
   sEnd : Slot
   sVb : Slot
   headerOff : Nat
   exitOff : Nat
+  ext? : Option IndExtDesc := none
   deriving DecidableEq, Repr, BEq, Inhabited
+/-- Canonical `IndI32AbsClearDesc` carrier wrapping an `IndExtDesc`. -/
+def IndI32AbsClearDesc.ofExt (e : IndExtDesc) : IndI32AbsClearDesc :=
+  { sP := 0, sEnd := 0, sVb := 0, headerOff := e.headerOff, exitOff := e.exitOff, ext? := some e }
 /-- Mode C: `u32` array -> guarded `u32` table equality count (`kissat_walk_break_value`). -/
 structure IndU32U32CountDesc where
   sIdx : Slot
@@ -165,7 +171,7 @@ inductive IndirectScanDesc where
 @[inline] def IndirectScanDesc.headerOff : IndirectScanDesc → Nat
   | .u32U8 d => d.headerOff
   | .i32AbsScan d => match d.watchSkip? with | some ws => ws.headerOff | none => d.headerOff
-  | .i32AbsClear d => d.headerOff
+  | .i32AbsClear d => match d.ext? with | some e => e.headerOff | none => d.headerOff
   | .u32U32Count d => match d.watchCount? with | some wc => wc.headerOff | none => d.headerOff
   | .link32U8 d => d.headerOff
 /-- Exit offsets of any `IndirectScanDesc`. -/
@@ -176,16 +182,12 @@ inductive IndirectScanDesc where
     | some ws => [ws.largeUnsatOff, ws.binUnsatOff, ws.endOff]
     | none => if d.sUnit?.isSome then [d.nonNegOff, d.zeroOff, d.failOff]
               else [d.nonNegOff, d.zeroOff]
-  | .i32AbsClear d => [d.exitOff]
+  | .i32AbsClear d => match d.ext? with | some e => [e.exitOff] | none => [d.exitOff]
   | .u32U32Count d =>
     match d.watchCount? with
     | some wc => [wc.exitOff]
     | none => [d.exitSkipOff, d.exitHitOff]
   | .link32U8 d => [d.breakOff, d.endOff]
-/-- `O(1)` single-byte bounds check `addr < sz`. -/
-@[inline] def indAddr1Ok (sz addr : UInt64) : Bool := addr < sz
-/-- `O(1)` 4-byte bounds check `[addr, addr + 4) ⊆ [0, sz)`. -/
-@[inline] def indAddr4Ok (sz addr : UInt64) : Bool := addr ≤ sz && 4 ≤ sz - addr
 /-- Sign-extend low 32 bits to 64 bits (matches `VM.vmEvalSext 32 ~0`). -/
 @[inline] def indSext32 (x : UInt64) : UInt64 :=
   (((x <<< 32).toInt64) >>> 32).toUInt64
@@ -198,9 +200,6 @@ inductive IndirectScanDesc where
 /-- Signed 64-bit `< 0` predicate (matches `VM.vmEvalCmp 6 0 x 0 != 0`). -/
 @[inline] def indIsNeg64 (x : UInt64) : Bool :=
   decide (x.toInt64 < 0)
-/-- Single `u32` element byte address `base + (idx <<< 2)`. -/
-@[inline] def indU32Addr (base idx : UInt64) : UInt64 :=
-  base + (idx <<< 2)
 /-- Test whether byte `v` triggers the Mode A stop condition. -/
 @[inline] def indU8Hit (cmpKind : UInt8) (imm v : UInt64) : Bool :=
   if cmpKind == 0 then v != imm
@@ -208,43 +207,7 @@ inductive IndirectScanDesc where
   else if cmpKind == 2 then (v &&& 0x80) == 0
   else v - 1 < 0x7f
 
-end
-public theorem indAddr1Ok_lt {memSize : Nat} {addr : UInt64}
-    (hsz : memSize < USize.size) (hok : indAddr1Ok memSize.toUInt64 addr = true) :
-    addr.toUSize.toNat < memSize := by
-  unfold indAddr1Ok at hok; simp only [decide_eq_true_eq] at hok
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hszNat : memSize.toUInt64.toNat = memSize := by
-    rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-  have hlt : addr.toNat < memSize := by
-    have : addr.toNat < memSize.toUInt64.toNat := hok; omega
-  have hltUsz : addr.toNat < USize.size := by omega
-  rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltUsz]; exact hlt
-public theorem indAddr4Ok_lt {memSize : Nat} {addr : UInt64}
-    (hsz : memSize < USize.size) (hok : indAddr4Ok memSize.toUInt64 addr = true) :
-    addr.toUSize.toNat + 3 < memSize := by
-  unfold indAddr4Ok at hok
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hszNat : memSize.toUInt64.toNat = memSize := by
-    rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-  have hle : addr.toNat ≤ memSize := by
-    have : addr.toNat ≤ memSize.toUInt64.toNat := hok.1; omega
-  have hdiff : (memSize.toUInt64 - addr).toNat = memSize - addr.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ hok.1, hszNat]
-  have h4 : 4 ≤ (memSize.toUInt64 - addr).toNat := hok.2
-  have hltUsz : addr.toNat < USize.size := by omega
-  rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltUsz]; omega
-@[expose] public section
-
 /-! ## 2. Pure-Lean Zero-Trap Executors (`execIndirectScanHi`) -/
-/-- Helper: write slot `s` in `hi` preserving `out.size = sz`. -/
-@[inline] def indSetSz (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray)
-    (hsz : hi.size = sz) (s : Slot) (v : UInt64) (hs : s.toNat * 8 + 7 < sz) :
-    { out : ByteArray // out.size = sz } :=
-  let hs' : Frame.SlotOk hi s := by unfold Frame.SlotOk; omega
-  let hhi : hi.size < USize.size := hsz ▸ hlim
-  ⟨Frame.set hi s v hs' hhi, (Frame.set_size hi s v hs' hhi).trans hsz⟩
 /-- Helper: optionally write slot `s?` in `hi` preserving `out.size = sz`. -/
 @[inline] def indSetOptSz (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray)
     (hsz : hi.size = sz) (s? : Option Slot) (v : UInt64) :
@@ -1149,20 +1112,15 @@ public theorem indWatchKl_bounds {wstk p0 q0 endV : UInt64} {mem : ByteArray}
     match d.watchSkip? with
     | some ws => execIndWatchSkipHi ws hi mem hhi
     | none => execIndI32AbsScanHi d hi mem hhi
-  | .i32AbsClear d => execIndI32AbsClearHi d hi mem hhi
+  | .i32AbsClear d =>
+    match d.ext? with
+    | some e => execIndExtHi e hi mem hhi
+    | none => execIndI32AbsClearHi d hi mem hhi
   | .u32U32Count d =>
     match d.watchCount? with
     | some wc => execIndWatchCountHi wc hi mem hhi
     | none => execIndU32U32CountHi d hi mem hhi
   | .link32U8 d => execIndLink32U8Hi d hi mem hhi
-private theorem execInd_fallback_ite {α : Type} {P : Prop} [Decidable P]
-    {hi mem hi' mem' : ByteArray} {t : P → KernelLinOut α}
-    (h : (if hp : P then t hp else KernelLinOut.fallback hi mem) = .fallback hi' mem')
-    (ht : ∀ hp, t hp = .fallback hi' mem' → hi' = hi ∧ mem' = mem) :
-    hi' = hi ∧ mem' = mem := by
-  by_cases hp : P <;> simp only [hp, ↓reduceDIte] at h
-  · exact ht hp h
-  · cases h; exact ⟨rfl, rfl⟩
 public theorem execIndirectScanHi_fallback_eq {desc : IndirectScanDesc}
     {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
     (h : execIndirectScanHi desc hi mem hhi = .fallback hi' mem') :
@@ -1207,10 +1165,14 @@ public theorem execIndirectScanHi_fallback_eq {desc : IndirectScanDesc}
       split at h; · cases h; exact ⟨rfl, rfl⟩
       split at h <;> cases h
   | i32AbsClear d =>
-    unfold execIndirectScanHi execIndI32AbsClearHi at h; dsimp only at h
-    exact execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => by cases h
+    unfold execIndirectScanHi at h; dsimp only at h
+    cases he : d.ext? with
+    | some e => rw [he] at h; exact execIndExtHi_fallback_eq h
+    | none =>
+      rw [he] at h; unfold execIndI32AbsClearHi at h; dsimp only at h
+      exact execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
+        execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
+        execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => by cases h
   | u32U32Count d =>
     unfold execIndirectScanHi at h; dsimp only at h
     cases hw : d.watchCount? with
@@ -1241,14 +1203,6 @@ public theorem execIndirectScanHi_fallback_eq {desc : IndirectScanDesc}
     exact execInd_fallback_ite h fun _ h => by cases h
 
 /-! ## 3. Decidable Structural Pattern Recognizers -/
-/-- Extract the other operand of a commutative op when exactly one equals `key`. -/
-@[inline] def indCommArg? (a b key : Slot) : Option Slot :=
-  if a == key && b != key then some b
-  else if b == key && a != key then some a
-  else none
-/-- Check that slot `s` is distinct from every slot in `xs`. -/
-@[inline] def indSlotNotIn (s : Slot) (xs : List Slot) : Bool :=
-  xs.all (· != s)
 /-- Recognize Mode A (`u32_u8_scan`): Variant A1 (`kitten_propagate`) & Variant A2
 (`kissat_search_propagate`). -/
 def checkIndU32U8At (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
@@ -1349,6 +1303,41 @@ def checkIndU32U8At (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array B
           | _, _ => none
         | _, _, _, _ => none
       else none
+/-- Recognize Mode A Form A3 (`u32_u8_scan` 3-op hoisted-pointer `ld4x; jvge|jvgt; incjlt`,
+`sOff? = none`): all 6 Kissat BCP replacement-literal scan loops. -/
+def checkIndU32U8FormA3At (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+    (st : Nat) : Option IndU32U8Desc :=
+  let ns := fn.numSlots.toNat
+  let e := fn.entry.toNat
+  if ns == 0 || 65536 < ns || liveIn.size != slice.size || st + 3 ≥ slice.size then none
+  else
+    match slice[st]?, slice[st + 1]?, slice[st + 2]? with
+    | some (.ld4x sCand sArr sIdx 0 0xffffffff), some i1, some (.incjlt sIdx2 sLim backPc) =>
+      let br? : Option (UInt8 × Slot × Slot × UInt32) := match i1 with
+        | .jvge sTbl c fp => some (2, sTbl, c, fp)
+        | .jvgt sTbl c fp => some (3, sTbl, c, fp)
+        | _ => none
+      match br? with
+      | some (cmpKind, sTbl, c1, foundPc) =>
+        if e ≤ foundPc.toNat then
+          let foundOff := foundPc.toNat - e
+          let exitOff := st + 3
+          let fLive := liveIn.getD foundOff #[]
+          let eLive := liveIn.getD exitOff #[]
+          let pcsOk := foundOff < slice.size && backPc.toNat == e + st &&
+            fLive.size == ns && eLive.size == ns
+          let regsOk := c1 == sCand && sIdx2 == sIdx
+          let boundsOk := [sIdx, sLim, sArr, sTbl, sCand].all (·.toNat < ns)
+          let disjOk :=
+            sIdx != sLim && sIdx != sArr && sIdx != sTbl && sIdx != sCand &&
+            sLim != sArr && sLim != sTbl && sLim != sCand &&
+            sArr != sTbl && sArr != sCand && sTbl != sCand
+          if pcsOk && regsOk && boundsOk && disjOk then
+            some { sIdx, sLim, sArr, sTbl, sCand, sOff? := none, sVal? := none,
+                   cmpKind, imm := 0, idx32 := false, headerOff := st, foundOff, exitOff }
+          else none else none
+      | none => none
+    | _, _, _ => none
 /-- Recognize Mode B1 (`i32_abs_i8_scan`): LRAT `lb_rup_check` / `lb_rat_check`. -/
 def checkIndI32AbsScanAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option IndI32AbsScanDesc :=
@@ -1495,6 +1484,16 @@ def checkIndI32AbsClearAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (A
         else none
       | _, _ => none
     | _, _, _, _, _, _, _, _, _, _ => none
+end
+public theorem checkIndI32AbsClearAt_ext_none {fn : FnInfo} {slice : Array Instr}
+    {liveIn : Array (Array Bool)} {st : Nat} {d : IndI32AbsClearDesc}
+    (h : checkIndI32AbsClearAt fn slice liveIn st = some d) : d.ext? = none := by
+  unfold checkIndI32AbsClearAt at h; dsimp only at h
+  split at h; · cases h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  split at h <;> cases h; rfl
+@[expose] public section
 /-- Recognize Mode C (`u32_u32_count`): `kissat_walk_break_value`. -/
 def checkIndU32U32CountAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option IndU32U32CountDesc :=
@@ -1736,10 +1735,6 @@ def checkIndLink32U8At (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arra
     match checkIndLink32U8D1At fn slice liveIn st with
     | some d => some d
     | none => checkIndLink32U8D2At fn slice liveIn st
-/-- Check pairwise distinctness of a `List Slot`. -/
-def indSlotsAllDistinct : List Slot → Bool
-  | [] => true
-  | s :: rest => indSlotNotIn s rest && indSlotsAllDistinct rest
 end
 public section
 private def indM_ld4x (disp : UInt64) : Option Instr → Option (Slot × Slot × Slot)
@@ -2168,24 +2163,30 @@ def checkIndirectScanAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
   match checkIndU32U8At fn slice liveIn st with
   | some d => some (.u32U8 d)
   | none =>
-    match checkIndI32AbsScanAt fn slice liveIn st with
-    | some d => some (.i32AbsScan d)
+    match checkIndU32U8FormA3At fn slice liveIn st with
+    | some d => some (.u32U8 d)
     | none =>
-      match checkIndI32AbsClearAt fn slice liveIn st with
-      | some d => some (.i32AbsClear d)
+      match checkIndI32AbsScanAt fn slice liveIn st with
+      | some d => some (.i32AbsScan d)
       | none =>
-        match checkIndU32U32CountAt fn slice liveIn st with
-        | some d => some (.u32U32Count d)
+        match checkIndI32AbsClearAt fn slice liveIn st with
+        | some d => some (.i32AbsClear d)
         | none =>
-          match checkIndLink32U8At fn slice liveIn st with
-          | some d => some (.link32U8 d)
+          match checkIndU32U32CountAt fn slice liveIn st with
+          | some d => some (.u32U32Count d)
           | none =>
-            match checkIndWatchCountAt fn slice liveIn st with
-            | some wc => some (.u32U32Count (IndU32U32CountDesc.ofWatchCount wc))
+            match checkIndLink32U8At fn slice liveIn st with
+            | some d => some (.link32U8 d)
             | none =>
-              match checkIndWatchSkipAt fn slice liveIn st with
-              | some ws => some (.i32AbsScan (IndI32AbsScanDesc.ofWatchSkip ws))
-              | none => none
+              match checkIndWatchCountAt fn slice liveIn st with
+              | some wc => some (.u32U32Count (IndU32U32CountDesc.ofWatchCount wc))
+              | none =>
+                match checkIndWatchSkipAt fn slice liveIn st with
+                | some ws => some (.i32AbsScan (IndI32AbsScanDesc.ofWatchSkip ws))
+                | none =>
+                  match checkIndExtAt fn slice liveIn st with
+                  | some e => some (.i32AbsClear (IndI32AbsClearDesc.ofExt e))
+                  | none => none
 /-- Fast linear filter for functions that can contain an `IndirectScanKernel`. -/
 @[inline] def isIndirectScanSeedInstr : Instr → Bool
   | .ld4 .. | .ld4x .. => true

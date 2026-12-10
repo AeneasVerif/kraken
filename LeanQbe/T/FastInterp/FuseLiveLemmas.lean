@@ -714,48 +714,58 @@ private theorem elimDeadProg1_closed_aux (P : Prog) (prot : Array (Array Bool))
 private theorem fuseAmode_step_eq_aux (P : Prog) :
     fuseAmode P = P ∨
     ∃ (prot : Array (Array Bool)) (wholeFn : Array Bool)
-      (P1 : Prog) (r2 r3 r4 : Prog × Array (Array Bool) × Bool),
+      (P1 : Prog) (r2 r3 r4 r5 : Prog × Array (Array Bool) × Bool),
       P1 = foldAmodeProg P prot wholeFn ∧
       r2 = elimDeadProg1 P1 prot wholeFn ∧
       r3 = elimDeadProg1 r2.1 r2.2.1 wholeFn ∧
       r4 = elimDeadProg1 r3.1 r3.2.1 wholeFn ∧
-      (fuseAmode P = r2.1 ∨ fuseAmode P = r3.1 ∨ fuseAmode P = r4.1) := by
+      r5 = elimDeadProg1 r4.1 r4.2.1 wholeFn ∧
+      (fuseAmode P = r2.1 ∨ fuseAmode P = r3.1 ∨ fuseAmode P = r4.1 ∨ fuseAmode P = r5.1) := by
   unfold fuseAmode
   split
   · exact Or.inl rfl
   · right
-    refine ⟨(computeKernelProt P).1, (computeKernelProt P).2, _, _, _, _, rfl, rfl, rfl, rfl, ?_⟩
+    refine ⟨(computeKernelProt P).1, (computeKernelProt P).2, _, _, _, _, _,
+      rfl, rfl, rfl, rfl, rfl, ?_⟩
     dsimp only
     split
     · exact Or.inl rfl
     · split
       · exact Or.inr (Or.inl rfl)
-      · exact Or.inr (Or.inr rfl)
+      · split
+        · exact Or.inr (Or.inr (Or.inl rfl))
+        · exact Or.inr (Or.inr (Or.inr rfl))
 
 private theorem fuseAmode_wf_aux (P : Prog) (hwf : P.wf = true) : (fuseAmode P).wf = true := by
-  rcases fuseAmode_step_eq_aux P with h | ⟨prot, wholeFn, P1, r2, r3, r4, hP1, hr2, hr3, hr4, h⟩
+  rcases fuseAmode_step_eq_aux P with
+    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
   · rw [h]; exact hwf
   · have h1 : P1.wf = true := hP1 ▸ foldAmodeProg_wf_aux P prot wholeFn hwf
     have h2 : r2.1.wf = true := hr2 ▸ elimDeadProg1_wf_aux P1 prot wholeFn h1
     have h3 : r3.1.wf = true := hr3 ▸ elimDeadProg1_wf_aux r2.1 r2.2.1 wholeFn h2
     have h4 : r4.1.wf = true := hr4 ▸ elimDeadProg1_wf_aux r3.1 r3.2.1 wholeFn h3
-    rcases h with h | h | h <;> rw [h]
+    have h5 : r5.1.wf = true := hr5 ▸ elimDeadProg1_wf_aux r4.1 r4.2.1 wholeFn h4
+    rcases h with h | h | h | h <;> rw [h]
     · exact h2
     · exact h3
     · exact h4
+    · exact h5
 
 private theorem fuseAmode_closed_aux (P : Prog) (hc : P.closed = true) :
     (fuseAmode P).closed = true := by
-  rcases fuseAmode_step_eq_aux P with h | ⟨prot, wholeFn, P1, r2, r3, r4, hP1, hr2, hr3, hr4, h⟩
+  rcases fuseAmode_step_eq_aux P with
+    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
   · rw [h]; exact hc
   · have h1 : P1.closed = true := hP1 ▸ foldAmodeProg_closed_aux P prot wholeFn hc
     have h2 : r2.1.closed = true := hr2 ▸ elimDeadProg1_closed_aux P1 prot wholeFn h1
     have h3 : r3.1.closed = true := hr3 ▸ elimDeadProg1_closed_aux r2.1 r2.2.1 wholeFn h2
     have h4 : r4.1.closed = true := hr4 ▸ elimDeadProg1_closed_aux r3.1 r3.2.1 wholeFn h3
-    rcases h with h | h | h <;> rw [h]
+    have h5 : r5.1.closed = true := hr5 ▸ elimDeadProg1_closed_aux r4.1 r4.2.1 wholeFn h4
+    rcases h with h | h | h | h <;> rw [h]
     · exact h2
     · exact h3
     · exact h4
+    · exact h5
 
 /-- `fuse` preserves `Prog.wf`. -/
 public theorem fuse_wf (P : Prog) (hwf : P.wf = true) : (fuse P).wf = true := by

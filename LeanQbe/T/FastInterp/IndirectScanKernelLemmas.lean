@@ -8,6 +8,7 @@ public import LeanQbe.T.FastInterp.IndirectScanKernel
 public import LeanQbe.T.FastInterp.KernelProofBase
 public import LeanQbe.T.FastInterp.ScanKernelDecLemmas
 public import LeanQbe.T.FastInterp.IndirectScanKernelBaseLemmas
+import LeanQbe.T.FastInterp.IndirectScanKernelExtLemmas
 
 import LeanQbe.T.FastInterp.ScanKernelLemmas
 
@@ -2203,9 +2204,16 @@ private theorem checkIndirectScanAt_local {P : Prog} {fn : FnInfo} {slice : Arra
   cases h0 : checkIndU32U8At fn slice liveIn st with
   | some d =>
     simp only [h0, Option.some.injEq] at hchk; subst hchk
-    obtain ⟨rfl, r⟩ := checkIndU32U8At_local hwf hfn hslice h0 hsz hhi hns hpc hexec; exact r
+    have hc := checkIndU32U8At_contract hwf
+      (extractSlice_code_props (prog_wf_fn_code_bound hwf hfn) hslice) h0
+    obtain ⟨rfl, r⟩ := execIndU32U8_local_of_contract hc hsz hhi hns hpc hexec; exact r
   | none =>
     simp only [h0] at hchk
+    cases h0b : checkIndU32U8FormA3At fn slice liveIn st; rotate_left
+    · rename_i d; simp only [h0b, Option.some.injEq] at hchk; subst hchk
+      obtain ⟨rfl, r⟩ := checkIndU32U8FormA3At_local hwf hfn hslice h0b hsz hhi hns hpc hexec
+      exact r
+    simp only [h0b] at hchk
     cases h1 : checkIndI32AbsScanAt fn slice liveIn st with
     | some d =>
       simp only [h1, Option.some.injEq] at hchk; subst hchk
@@ -2217,6 +2225,8 @@ private theorem checkIndirectScanAt_local {P : Prog} {fn : FnInfo} {slice : Arra
       cases h2 : checkIndI32AbsClearAt fn slice liveIn st with
       | some d =>
         simp only [h2, Option.some.injEq] at hchk; subst hchk
+        have he := checkIndI32AbsClearAt_ext_none h2
+        simp only [IndirectScanDesc.headerOff, execIndirectScanHi, he] at hpc hexec
         exact checkIndI32AbsClearAt_local hwf hfn hslice h2 hsz hhi hns hpc hexec
       | none =>
         simp only [h2] at hchk
@@ -2251,7 +2261,15 @@ private theorem checkIndirectScanAt_local {P : Prog} {fn : FnInfo} {slice : Arra
                 simp only [IndirectScanDesc.headerOff, IndI32AbsScanDesc.ofWatchSkip,
                   execIndirectScanHi] at hpc hexec
                 exact checkIndWatchSkipAt_local hwf hfn hslice h6 hsz hhi hns hpc hexec
-              | none => simp [h6] at hchk
+              | none =>
+                simp only [h6] at hchk
+                cases h7 : checkIndExtAt fn slice liveIn st with
+                | some e =>
+                  simp only [h7, Option.some.injEq] at hchk; subst hchk
+                  simp only [IndirectScanDesc.headerOff, IndI32AbsClearDesc.ofExt,
+                    execIndirectScanHi] at hpc hexec
+                  exact checkIndExtAt_local hwf hfn hslice h7 hsz hhi hns hpc hexec
+                | none => simp [h7] at hchk
 
 /-- Unified soundness of `checkIndirectScanAt` + `execIndirectScanHi` (`<= std3`). -/
 public theorem checkIndirectScanAt_sound {P : Prog} {fn : FnInfo} {slice : Array Instr}
@@ -2421,15 +2439,22 @@ public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi'
           simp only [KernelLinOut.ok.injEq] at hexec
           simp [IndirectScanDesc.exitOffs, hws, hsU, ← hexec.1]
   | i32AbsClear d =>
-    unfold execIndirectScanHi execIndI32AbsClearHi at hexec; dsimp only at hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    split at hexec; rotate_left; cases hexec
-    simp only [KernelLinOut.ok.injEq] at hexec
-    simp [IndirectScanDesc.exitOffs, ← hexec.1]
+    unfold execIndirectScanHi at hexec; dsimp only at hexec
+    cases he : d.ext? with
+    | some e =>
+      rw [he] at hexec
+      have hEq := execIndExtHi_exit_eq hexec
+      simp [IndirectScanDesc.exitOffs, he, hEq]
+    | none =>
+      rw [he] at hexec; unfold execIndI32AbsClearHi at hexec; dsimp only at hexec
+      split at hexec; rotate_left; cases hexec
+      split at hexec; rotate_left; cases hexec
+      split at hexec; rotate_left; cases hexec
+      split at hexec; rotate_left; cases hexec
+      split at hexec; rotate_left; cases hexec
+      split at hexec; rotate_left; cases hexec
+      simp only [KernelLinOut.ok.injEq] at hexec
+      simp [IndirectScanDesc.exitOffs, he, ← hexec.1]
   | u32U32Count d =>
     unfold execIndirectScanHi at hexec; dsimp only at hexec
     cases hwc : d.watchCount? with

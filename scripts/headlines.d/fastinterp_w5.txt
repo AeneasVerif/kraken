@@ -21,11 +21,6 @@ LeanQbe.T.FastInterp.MemKernelLin LeanQbe.T.FastInterp.withAddrRangeU64_ok
 LeanQbe.T.FastInterp.MemKernelLemmas LeanQbe.T.FastInterp.checkMemSideTable_sound
 LeanQbe.T.FastInterp.MemBitKernelLemmas LeanQbe.T.FastInterp.checkMemBitSideTable_sound
 LeanQbe.T.FastInterp.Leb128KernelLemmas LeanQbe.T.FastInterp.checkLeb128SideTable_sound
-LeanQbe.T.FastInterp.LimbKernel LeanQbe.T.FastInterp.addr8OkU64_lt
-LeanQbe.T.FastInterp.LimbKernel LeanQbe.T.FastInterp.ptrRangeSafe_addr_ok
-LeanQbe.T.FastInterp.LimbKernel LeanQbe.T.FastInterp.limbLoopSafe_step
-LeanQbe.T.FastInterp.LimbKernelLemmas LeanQbe.T.FastInterp.checkLimbKernelAt_sound
-LeanQbe.T.FastInterp.LimbKernelLemmas LeanQbe.T.FastInterp.limbKernel_n_iter_equiv
 LeanQbe.T.FastInterp.LimbAddKernel LeanQbe.T.FastInterp.limbAddAddr8OkU64_lt
 LeanQbe.T.FastInterp.LimbAddKernel LeanQbe.T.FastInterp.limbAddRangeSafe_addr_ok
 LeanQbe.T.FastInterp.LimbAddKernel LeanQbe.T.FastInterp.limbAddLoopSafe_step
@@ -38,7 +33,6 @@ LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_lim
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_scan
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_leb128
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_memBit
-LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_natGcd
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_indirectScan
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_sortShift
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_float64
