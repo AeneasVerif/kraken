@@ -1023,9 +1023,10 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 ),
             },
             {
-                "name": "qf_auflia_arith_unsup",
-                "expected_rc": 0,
-                "expected_eng": 0,
+                "name": "qf_auflia_arith_nop_unsat",
+                "expected_rc": 20,
+                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes 0x00B0..0x00B3 until SUN-CC-5b
+                "expected_eng": 5,
                 "smt2": (
                     "(set-logic QF_AUFLIA)\n"
                     "(declare-const a (Array Int Int))\n"

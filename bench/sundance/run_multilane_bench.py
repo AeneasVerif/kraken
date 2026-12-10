@@ -519,6 +519,8 @@ extern uint64_t sundance_frontend_query_bytes(uint64_t,uint64_t,uint64_t,uint64_
 extern uint64_t kissat_solve_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_prop_close_frontend(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_bv_can_route_prob(uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_bv_elim_can_route(uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_bv_elim_solve_scpr(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_bvpoly_try_emit(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_bv_lower_prob(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t bv_solve_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
@@ -529,6 +531,8 @@ extern uint64_t sundance_cdclt_solve(uint64_t,uint32_t);
 extern uint64_t sundance_cdclt_solve_fe_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_lira_solve_smt2(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_lira_solve_cpcp(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_nop_solve_fe_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_validate_model_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 
 #define THEORY_UF       (1u << 0)
 #define THEORY_LIA      (1u << 1)
@@ -595,7 +599,7 @@ static int prob_has_arith_preds_or_div(const uint8_t *p, uint64_t plen) {
   if (node_off + (uint64_t)nn * 16ULL > plen) return 0;
   for (uint32_t i = 0u; i < nn; i++) {
     uint32_t op = rd32(p, node_off + (uint64_t)i * 16ULL + 8ULL) & 0xFFFFu;
-    if (op >= 0x0025u && op <= 0x003Eu) return 1;
+    if (op >= 0x0020u && op <= 0x003Eu) return 1;
   }
   return 0;
 }
@@ -656,23 +660,31 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
                               (uint64_t)(uintptr_t)eng_work, eng_wcap, eff_fuel);
   }
   if ((tmask & THEORY_BV) != 0u) {
-    if ((tmask & ~(THEORY_BV | THEORY_LIA)) != 0u ||
+    if ((tmask & ~(THEORY_BV | THEORY_LIA)) == 0u &&
         sundance_bv_can_route_prob((uint64_t)(uintptr_t)(fe_buf + poff), plen,
-                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) == 0ULL) {
-      return 0ULL;
+                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) != 0ULL) {
+      uint64_t bvp64 = sundance_bvpoly_try_emit(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen,
+          (uint64_t)(uintptr_t)aux_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+      if (bvp64 > 0ULL) return 20ULL;
+      uint64_t bvp32 = sundance_bv_lower_prob(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen,
+          (uint64_t)(uintptr_t)aux_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+      if (bvp32 == 0ULL) return 0ULL;
+      return bv_solve_bytes((uint64_t)(uintptr_t)aux_buf, bvp32,
+                            (uint64_t)(uintptr_t)eng_work, eng_wcap, eff_fuel);
     }
-    uint64_t bvp64 = sundance_bvpoly_try_emit(
-        (uint64_t)(uintptr_t)(fe_buf + poff), plen,
-        (uint64_t)(uintptr_t)aux_buf, scpr_cap,
-        (uint64_t)(uintptr_t)eng_work, eng_wcap);
-    if (bvp64 > 0ULL) return 20ULL;
-    uint64_t bvp32 = sundance_bv_lower_prob(
-        (uint64_t)(uintptr_t)(fe_buf + poff), plen,
-        (uint64_t)(uintptr_t)aux_buf, scpr_cap,
-        (uint64_t)(uintptr_t)eng_work, eng_wcap);
-    if (bvp32 == 0ULL) return 0ULL;
-    return bv_solve_bytes((uint64_t)(uintptr_t)aux_buf, bvp32,
-                          (uint64_t)(uintptr_t)eng_work, eng_wcap, eff_fuel);
+    if ((tmask & ~(THEORY_BV | THEORY_LIA | THEORY_ARRAY | THEORY_UF)) == 0u &&
+        sundance_bv_elim_can_route((uint64_t)(uintptr_t)(fe_buf + poff), plen,
+                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) != 0ULL) {
+      return sundance_bv_elim_solve_scpr(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen | ((uint64_t)fuel32 << 32),
+          (uint64_t)(uintptr_t)aux_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    }
+    return 0ULL;
   }
   if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     const uint8_t *prob_p = fe_buf + poff;
@@ -680,18 +692,26 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
     uint32_t cap_t = (nn_est + 256u < 256u) ? 256u : (nn_est + 256u);
     uint64_t st_h = sundance_cdclt_init((uint64_t)(uintptr_t)eng_work, eng_wcap,
                                         cap_t, cap_t * 4u, cap_t * 16u);
-    if (st_h == 0ULL) return 0ULL;
-    uint64_t aptr = (aoff > 0u && (uint64_t)aoff < fe_cap) ? (uint64_t)(uintptr_t)(fe_buf + aoff) : 0ULL;
-    uint64_t alen = (aptr != 0ULL) ? (fe_cap - (uint64_t)aoff) : 0ULL;
-    if (!sundance_cdclt_load_prob_bytes(st_h, (uint64_t)(uintptr_t)prob_p, plen, aptr, alen)) {
-      return 0ULL;
+    uint64_t crc = 0ULL;
+    if (st_h != 0ULL) {
+      uint64_t aptr = (aoff > 0u && (uint64_t)aoff < fe_cap) ? (uint64_t)(uintptr_t)(fe_buf + aoff) : 0ULL;
+      uint64_t alen = (aptr != 0ULL) ? (fe_cap - (uint64_t)aoff) : 0ULL;
+      if (sundance_cdclt_load_prob_bytes(st_h, (uint64_t)(uintptr_t)prob_p, plen, aptr, alen)) {
+        crc = sundance_cdclt_solve(st_h, fuel32);
+      }
     }
-    return sundance_cdclt_solve(st_h, fuel32);
+    if (crc != 0ULL || (tmask & THEORY_LIA) == 0u || (tmask & THEORY_DT) != 0u) return crc;
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     return sundance_lira_solve_smt2((uint64_t)(uintptr_t)in_ptr, (uint64_t)in_len,
                                     0ULL, 0ULL,
                                     (uint64_t)(uintptr_t)eng_work, eng_wcap);
+  }
+  if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {
+    uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | ((uint64_t)fuel32 << 32);
+    return sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                       (uint64_t)(uintptr_t)aux_buf, scpr_cap,
+                                       (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
   return 0ULL;
 }
@@ -738,25 +758,51 @@ static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
                                         (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
   if ((tmask & THEORY_BV) != 0u) {
-    if ((tmask & ~(THEORY_BV | THEORY_LIA)) != 0u ||
+    if ((tmask & ~(THEORY_BV | THEORY_LIA)) == 0u &&
         sundance_bv_can_route_prob((uint64_t)(uintptr_t)(fe_buf + poff), plen,
-                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) == 0ULL) {
-      return 0ULL;
+                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) != 0ULL) {
+      return sundance__drv__drv_solve_bv_prob_to_scpr(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen | fuel_hi,
+          (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
     }
-    return sundance__drv__drv_solve_bv_prob_to_scpr(
-        (uint64_t)(uintptr_t)(fe_buf + poff), plen | fuel_hi,
-        (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
-        (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    if ((tmask & ~(THEORY_BV | THEORY_LIA | THEORY_ARRAY | THEORY_UF)) == 0u &&
+        sundance_bv_elim_can_route((uint64_t)(uintptr_t)(fe_buf + poff), plen,
+                                   (uint64_t)(uintptr_t)eng_work, eng_wcap) != 0ULL) {
+      return sundance_bv_elim_solve_scpr(
+          (uint64_t)(uintptr_t)(fe_buf + poff), plen | fuel_hi,
+          (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
+          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    }
+    return 0ULL;
   }
   if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
-    return sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+    uint64_t rc = sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                                (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
+                                                (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    if ((tmask & THEORY_LIA) != 0u && (tmask & THEORY_DT) == 0u &&
+        (rc == 0ULL || (rc == 10ULL && rd32(scpr_buf, 0u) == 0x52504353u &&
+                        32ULL + (uint64_t)rd32(scpr_buf, 12u) <= scpr_cap &&
+                        (uint64_t)rd32(scpr_buf, 16u) + (uint64_t)rd32(scpr_buf, 20u) <= scpr_cap &&
+                        sundance_validate_model_bytes(
+                            (uint64_t)(uintptr_t)(scpr_buf + 32), rd32(scpr_buf, 12u),
+                            (uint64_t)(uintptr_t)(scpr_buf + rd32(scpr_buf, 16u)),
+                            rd32(scpr_buf, 20u), (uint64_t)(uintptr_t)eng_work, eng_wcap) != 1ULL))) {
+      return sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
                                          (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
                                          (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    }
+    return rc;
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     return sundance_lira_solve_cpcp((uint64_t)(uintptr_t)in_ptr, (uint64_t)in_len,
                                     (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
                                     (uint64_t)(uintptr_t)eng_work, eng_wcap);
+  }
+  if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {
+    return sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                       (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
+                                       (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
   return 0ULL;
 }

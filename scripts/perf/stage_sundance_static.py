@@ -1046,6 +1046,8 @@ _CHK_KEEP_OUT_OF_LINE: tuple[str, ...] = (
     "cpc_check_sub_bvp",
     "cpc_check_sub_lrat",
     "cpc_check_sub_cc",
+    "cpc_check_sub_art",
+    "cpc_check_array",
 )
 _SOL_KEEP_OUT_OF_LINE: tuple[str, ...] = (
     "lira_tab_ensure_merge",
@@ -1791,7 +1793,8 @@ def stage_sundance_arch_bundle(
         c0_flags = [
             "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
             "-Wall", "-Wextra", "-Werror",
-            "-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-unused-function",
+            "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-parameter",
+            "-Wno-unused-function",
             "-Wno-unused-command-line-argument",
             f"-I{ROOT / 'LeanQbe/T/Frontend/C0'}",
             f"-I{srcs['inc_dir']}",
@@ -1800,7 +1803,8 @@ def stage_sundance_arch_bundle(
             "-x", "c++", "-std=c++17", "-O3", "-fwrapv", "-fno-strict-aliasing",
             "-fno-exceptions", "-fno-rtti",
             "-Wall", "-Wextra", "-Werror",
-            "-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-unused-function",
+            "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-parameter",
+            "-Wno-unused-function",
             "-Wno-unused-command-line-argument",
             f"-I{ROOT / 'LeanQbe/T/Frontend/C0/Cpp'}",
             f"-I{ROOT / 'LeanQbe/T/Frontend/C0'}",

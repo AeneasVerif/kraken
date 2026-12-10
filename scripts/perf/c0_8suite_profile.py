@@ -444,7 +444,8 @@ def _build_clang_suite_objs(
     cc_bin = ac.find_cc(arch)
     c0_flags = [
         "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
-        "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-parameter",
+        "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-but-set-variable",
+        "-Wno-unused-parameter",
         "-Wno-unused-command-line-argument",
         f"-I{root / 'LeanQbe/T/Frontend/C0'}",
     ]
