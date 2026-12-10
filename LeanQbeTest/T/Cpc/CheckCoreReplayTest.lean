@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Ext
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Native.InterpVM
@@ -13,6 +14,7 @@ import LeanQbe.T.FastInterp.Compile
 meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Ext
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.InterpVM
@@ -112,8 +114,8 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 #assert_std3 cpcReplayControlModule_ok
 #assert_std3 cpc_check_control_unsat
 
--- CS-CONSOL-3: Closed 292-fn `checkCoreExtMod` (`147` linked sub-checkers + `145` CheckCore fns)
--- WP theorems, `ModuleOk`, `QbeUnit`, `InterpRealization`, & semantic `Unsat` / `UnsatDt` bridges
+-- CS-CONSOL-3 / SUN-CC-3: Closed 384-fn `checkCoreExtMod` (`210` linked sub-checkers + `174`
+-- CheckCore fns) WP theorems, `ModuleOk`, `QbeUnit`, `InterpRealization`, & `Unsat` / `UnsatDt`
 #assert_std3 sharedSubCheckers_ok
 #assert_std3 cpc_check_tseitin_wp
 #assert_std3 cpc_check_dt_quant_wp
@@ -125,7 +127,10 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 #assert_std3 cpc_check_sub_ac_wp
 #assert_std3 cpc_check_sub_crp_wp
 #assert_std3 cpc_check_sub_lia_cutsat_wp
+#assert_std3 cpc_bv_lower_verify_wp
 #assert_std3 cpc_check_sub_art_wp
+#assert_std3 cpcSubArt_tableImpl
+#assert_std3 subBundle_rawSubArt_sound
 #assert_std3 cpc_check_sub_dispatch_wp
 #assert_std3 cpc_dispatch_rule_wp
 #assert_std3 cpc_replay_one_step_ext_wp
@@ -598,6 +603,141 @@ private def runSuite : Lean.MetaM Unit := do
     (← runSundanceCore "core_sundance_crp_int_flags1_ok" probCrpInt certCrpInt) 1
   assertEqRc "core_phase1_crp_int_flags1_reject"
     (← runPhase1Core "core_phase1_crp_int_flags1_reject" probCrpInt certCrpInt) 0
+
+  -- 6E. SUN-CC-3: General 47-op `StepOp.subArt` (`0x0088`, `flags = 0`, 32-bit `"BVP1"` + binary
+  --     `LRAT`) positive (`bv_coi_mark` -> `bv_dimacs_write` -> `lrat_check_bytes` + purified
+  --     `bvudiv` by zero into `CERT.NODEX`) and fail-closed negative tests across BOTH modes!
+  let pad8Bs (bs : List UInt8) : List UInt8 :=
+    let rem := bs.length % 8
+    if rem == 0 then bs else bs ++ List.replicate (8 - rem) 0
+  let mkBvp1_32 (vars : Array (UInt32 × UInt32)) (cwords : Array UInt32)
+      (nodes : Array (UInt32 × UInt32 × UInt32 × UInt32 × UInt32)) (root : UInt32) : List UInt8 :=
+    let hdr : Array UInt32 :=
+      #[0x31505642, 1, UInt32.ofNat vars.size, UInt32.ofNat nodes.size,
+        UInt32.ofNat cwords.size, root, 0, 0]
+    let varWs := vars.foldl (fun acc (i, w) => acc ++ #[i, w]) #[]
+    let nodeWs := nodes.foldl (fun acc (o, w, a, b, c) => acc ++ #[o, w, a, b, c]) #[]
+    pushU32sLE (hdr ++ varWs ++ cwords ++ nodeWs)
+  let mkSubArtAux (progBs : List UInt8) (vmap tmap : Array UInt32)
+      (lratBs : List UInt8) : List UInt8 × UInt32 × UInt32 :=
+    let progPad := pad8Bs progBs
+    let tailRaw := pushU32sLE
+      (#[UInt32.ofNat vmap.size, UInt32.ofNat tmap.size, 0, UInt32.ofNat lratBs.length] ++
+        vmap ++ tmap)
+    let tailPadLen := (pad8Bs tailRaw).length
+    let lratOff := progPad.length + tailPadLen
+    let tailWs :=
+      #[UInt32.ofNat vmap.size, UInt32.ofNat tmap.size,
+        UInt32.ofNat lratOff, UInt32.ofNat lratBs.length] ++ vmap ++ tmap
+    (progPad ++ pad8Bs (pushU32sLE tailWs) ++ pad8Bs lratBs, 0, UInt32.ofNat progBs.length)
+
+  -- Positive 1: Symbolic 1-bit `bvand(x, y) = 1#1` ∧ `x = 0#1` -> `false` (in `CERT.NODEX`),
+  -- exercising `bv_coi_mark` -> `bv_dimacs_write` -> `lrat_check_bytes`
+  let bv1Sorts := #[
+    { self := 0, kind := .bool, a := 0, b := 0 },
+    { self := 1, kind := .bv,   a := 1, b := 0 }
+  ]
+  let bv1Syms := #[
+    { self := 0, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 },
+    { self := 1, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 }
+  ]
+  let probArtLrat := (mkProb bv1Sorts bv1Syms
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16, ar := .symRef,  sortId := 1 }
+     , { a0 := 1, a1 := 0, op := NodeOp.symRef.toUInt16, ar := .symRef,  sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.bvand.toUInt16,  ar := .inline2, sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.bvLit.toUInt16,  ar := .literal, sortId := 1 }
+     , { a0 := 1, a1 := 1, op := NodeOp.bvLit.toUInt16,  ar := .literal, sortId := 1 }
+     , { a0 := 2, a1 := 3, op := NodeOp.eq.toUInt16,     ar := .inline2, sortId := 0 }
+     , { a0 := 0, a1 := 4, op := NodeOp.eq.toUInt16,     ar := .inline2, sortId := 0 } ]
+    #[] #[1, 0] #[5, 6]).toByteArray
+  let bvpArtLrat := mkBvp1_32 #[(0, 1), (1, 1)] #[1, 0]
+    #[ (0, 1, 0, 0, 0)
+     , (0, 1, 1, 0, 0)
+     , (3, 1, 0, 1, 0)
+     , (1, 1, 0, 1, 0)
+     , (1, 1, 1, 1, 0)
+     , (22, 1, 2, 3, 0)
+     , (22, 1, 0, 4, 0)
+     , (27, 1, 5, 6, 0) ] 7
+  let lratGood : List UInt8 := [0x61, 16, 0, 14, 8, 10, 2, 0]
+  let lratBad  : List UInt8 := [0x61, 16, 0, 14, 0]
+  let (auxArtOk, poOk, plOk) :=
+    mkSubArtAux bvpArtLrat #[0, 1] #[0, 1, 2, 3, 4, 5, 6, 0xFFFFFFFF] lratGood
+  let (auxArtBadLrat, poBad, plBad) :=
+    mkSubArtAux bvpArtLrat #[0, 1] #[0, 1, 2, 3, 4, 5, 6, 0xFFFFFFFF] lratBad
+  let certArtLratOk := (mkCert
+    #[ mkStep .assume 5 #[] #[0]
+     , mkStep .assume 6 #[] #[1]
+     , mkStep .subArt 7 #[0, 1] #[poOk, plOk] ]
+    0 #[] #[] falseNodeX #[] #[] auxArtOk).toByteArray
+  let certArtBadLrat := (mkCert
+    #[ mkStep .assume 5 #[] #[0]
+     , mkStep .assume 6 #[] #[1]
+     , mkStep .subArt 7 #[0, 1] #[poBad, plBad] ]
+    0 #[] #[] falseNodeX #[] #[] auxArtBadLrat).toByteArray
+  let certArtMissingPrem := (mkCert
+    #[ mkStep .assume 5 #[] #[0]
+     , mkStep .assume 6 #[] #[1]
+     , mkStep .subArt 7 #[0] #[poOk, plOk] ]
+    0 #[] #[] falseNodeX #[] #[] auxArtOk).toByteArray
+  let certArtBadFlags := (mkCert
+    #[ mkStep .assume 5 #[] #[0]
+     , mkStep .assume 6 #[] #[1]
+     , mkStep .subArt 7 #[0, 1] #[poOk, plOk] 1 ]
+    0 #[] #[] falseNodeX #[] #[] auxArtOk).toByteArray
+  assertEqRc "core_phase1_sub_art_lrat_ok"
+    (← runPhase1Core "core_phase1_sub_art_lrat_ok" probArtLrat certArtLratOk) 1
+  assertEqRc "core_sundance_sub_art_lrat_ok"
+    (← runSundanceCore "core_sundance_sub_art_lrat_ok" probArtLrat certArtLratOk) 1
+  assertEqRc "core_phase1_sub_art_bad_lrat_reject"
+    (← runPhase1Core "core_phase1_sub_art_bad_lrat_reject" probArtLrat certArtBadLrat) 0
+  assertEqRc "core_sundance_sub_art_bad_lrat_reject"
+    (← runSundanceCore "core_sundance_sub_art_bad_lrat_reject" probArtLrat certArtBadLrat) 0
+  assertEqRc "core_phase1_sub_art_missing_prem_reject"
+    (← runPhase1Core "core_phase1_sub_art_missing_prem_reject" probArtLrat certArtMissingPrem) 0
+  assertEqRc "core_sundance_sub_art_bad_flags_reject"
+    (← runSundanceCore "core_sundance_sub_art_bad_flags_reject" probArtLrat certArtBadFlags) 0
+
+  -- Positive 2: SMT-LIB 2.6 total `bvudiv(x, 0#4) != 15#4` purified def-conj (`root_lit == 0u`)
+  let bv4Sorts := #[
+    { self := 0, kind := .bool, a := 0, b := 0 },
+    { self := 1, kind := .bv,   a := 4, b := 0 }
+  ]
+  let bv4Syms := #[
+    { self := 0, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 }
+  ]
+  let probArtUdiv := (mkProb bv4Sorts bv4Syms
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16, ar := .symRef,  sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.bvLit.toUInt16,  ar := .literal, sortId := 1 }
+     , { a0 := 1, a1 := 1, op := NodeOp.bvLit.toUInt16,  ar := .literal, sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.bvudiv.toUInt16, ar := .inline2, sortId := 1 }
+     , { a0 := 3, a1 := 2, op := NodeOp.eq.toUInt16,     ar := .inline2, sortId := 0 }
+     , { a0 := 4, a1 := 0, op := NodeOp.not.toUInt16,    ar := .inline1, sortId := 0 } ]
+    #[] #[0, 15] #[5]).toByteArray
+  let bvpArtUdiv := mkBvp1_32 #[(0, 4), (1, 4)] #[0, 15]
+    #[ (0, 4, 0, 0, 0)
+     , (1, 4, 0, 1, 0)
+     , (1, 4, 1, 1, 0)
+     , (0, 4, 1, 0, 0)
+     , (22, 1, 3, 2, 0)
+     , (26, 1, 4, 0, 0)
+     , (10, 4, 1, 0, 0)
+     , (22, 1, 1, 1, 0)
+     , (22, 1, 3, 6, 0)
+     , (8, 4, 0, 1, 0)
+     , (22, 1, 3, 9, 0)
+     , (31, 1, 7, 8, 10)
+     , (27, 1, 5, 11, 0) ] 12
+  let (auxArtUdiv, poUdiv, plUdiv) :=
+    mkSubArtAux bvpArtUdiv #[0, 3] #[0, 1, 2, 3, 4, 5, 0xFFFFFFFF] []
+  let certArtUdiv := (mkCert
+    #[ mkStep .assume 5 #[] #[0]
+     , mkStep .subArt 6 #[0] #[poUdiv, plUdiv] ]
+    0 #[] #[] falseNodeX #[] #[] auxArtUdiv).toByteArray
+  assertEqRc "core_phase1_sub_art_udiv_defconj_ok"
+    (← runPhase1Core "core_phase1_sub_art_udiv_defconj_ok" probArtUdiv certArtUdiv) 1
+  assertEqRc "core_sundance_sub_art_udiv_defconj_ok"
+    (← runSundanceCore "core_sundance_sub_art_udiv_defconj_ok" probArtUdiv certArtUdiv) 1
 
 run_meta runSuite
 

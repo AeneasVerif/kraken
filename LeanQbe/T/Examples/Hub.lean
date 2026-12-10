@@ -933,6 +933,11 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Ac
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrp
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art1
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art2
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art3
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art4
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Bvp1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Bvp2
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.BvpLrat
@@ -997,6 +1002,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesHeader
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubFns

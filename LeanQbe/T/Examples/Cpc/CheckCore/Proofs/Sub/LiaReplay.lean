@@ -583,14 +583,6 @@ public theorem cpc_justify_lia_cutsat_hyp_wp (Γ : Env)
 
 #assert_std3 cpc_justify_lia_cutsat_hyp_wp
 
-public theorem cpc_check_sub_art_wp (Γ : Env) :
-    ∀ xs m Q X, cpcCheckSubArtSpec xs m Q X → Func.wp Γ cpc_check_sub_art_body xs m Q X := by
-  rintro ⟨_, _, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp cpc_check_sub_art_body; c0_hfast_nogrp_nobound
-  exact hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
-
-#assert_std3 cpc_check_sub_art_wp
-
 /-! ## 3. `cpc_check_sub_dispatch` & `cpc_dispatch_rule` WP Soundness -/
 
 private theorem rawSubLiaCutsatStepOk_mode {modeFlags : BitVec 64} {p : Prob} {c : Cert}
@@ -714,9 +706,9 @@ public theorem cpc_check_sub_dispatch_wp (Γ : Env)
   · c0_hstraight
     refine wp_jnz_split' (fun _ => by
         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hArt
-        exact fun r hr01 hok => by
-          c0_hfast_nogrp_nobound
-          exact hQ r m hr01 hm fun h1 => False.elim (hok h1))
+        exact ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c, allSorts,
+          allSyms, allNodes, stepIdx, pos.toNat, ws, s, premTerms, F, hshAddr, hactCopy, hm,
+          mkRet (Or.inr ∘ Or.inr ∘ Or.inr ∘ Or.inr ∘ Or.inr ∘ Or.inr ∘ Or.inr ∘ Or.inr)⟩)
       (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
 
 #assert_std3 cpc_check_sub_dispatch_wp

@@ -19,6 +19,8 @@ public import LeanQbe.T.Examples.GrindCheckers.AC.Wire
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Bv64Prog
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntProg
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Sem
+public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
 
 /-!
 # Shared Sub-Checker Predicates & Homomorphisms (`Cpc.CheckCore.Spec.SubDispatchPreds`)
@@ -34,6 +36,7 @@ namespace LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 
 open Std.Sat
 open Std.ExtHashMap
+open Std.Tactic.BVDecide
 open Lean.Grind
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -832,9 +835,372 @@ predicate. -/
           (fun ft => DagAtomImpliesCutsatHyp d vmapTids false ft h)
           (fun ct => DagAtomImpliesCutsatHyp d vmapTids true ct h))
 
-/-- Fail-closed `StepOp.subArt` (`0x0088`) contract (closes `S4-03`; never sniffs `"BVP1"`). -/
+/-! ## 3. `StepOp.subArt` (`0x0088`) `BVP1` Semantic & `ArtDagHom` Predicates -/
+
+/-- Build a `Lean.RArray α` realizing `f` on `[lo, lo + n)`. -/
+@[expose] def artMkRArrayAux {α : Type} (f : Nat → α) : Nat → Nat → Lean.RArray α
+  | lo, 0 => .leaf (f lo)
+  | lo, 1 => .leaf (f lo)
+  | lo, n + 2 => .branch (lo + 1) (.leaf (f lo)) (artMkRArrayAux f (lo + 1) (n + 1))
+
+/-- Semantic value of `d` node `tid` packed as a `BVExpr.PackedBitVec` (`Bool` as `BitVec 1`). -/
+@[expose] noncomputable def artEvalNodePacked (d : DagView)
+    (bval : (w : Nat) → Nat → BitVec w) (holds : Nat → Prop) (tid : Nat) :
+    BVExpr.PackedBitVec :=
+  match d.nodeSortExt tid with
+  | .bv w => { w := w, bv := bval w tid }
+  | .bool => { w := 1, bv := BitVec.ofBool (@decide (holds tid) (Classical.propDecidable _)) }
+  | _ => { w := 1, bv := 0#1 }
+
+/-- `BVExpr.Assignment` induced by `(d, bval, holds)` through `vmapBs` (`nVars × u32`). -/
+@[expose] noncomputable def mkArtDagAssign (d : DagView)
+    (bval : (w : Nat) → Nat → BitVec w) (holds : Nat → Prop)
+    (vmapBs : List UInt8) (nVars : Nat) : BVExpr.Assignment :=
+  artMkRArrayAux (fun v => artEvalNodePacked d bval holds (auxRd32 vmapBs (4 * v)).toNat) 0 nVars
+
+/-- Byte offset `32 + 8*nv + 4*nc + 20*nid` of `BVP1` node `nid` in `progBytes`. -/
+@[expose] def bvpNodeByteOff (progBytes : List UInt8) (nid : Nat) : Nat :=
+  4 * (Bitblast.Spec.nodesOff (Bitblast.Spec.u32At progBytes 2)
+        (Bitblast.Spec.u32At progBytes 4) + 5 * nid)
+
+/-- Extract the 5 `u32` words `(op, w, a, b, c)` (`field ∈ 0..4`) of `BVP1` node `nid`. -/
+@[expose] def bvpNodeField (progBytes : List UInt8) (nid field : Nat) : Nat :=
+  Bitblast.Spec.u32At progBytes
+    (Bitblast.Spec.nodesOff (Bitblast.Spec.u32At progBytes 2)
+      (Bitblast.Spec.u32At progBytes 4) + 5 * nid + field)
+
+/-- `BVP1` node `nid` parses as a `.bv w` expression evaluating to `v` under `assign`. -/
+@[expose] def BvpEvalBv (nodes : Bitblast.Ref.BVProg.BinTree Bitblast.Ref.BVProg.ProgNode)
+    (assign : BVExpr.Assignment) (nid w : Nat) (v : BitVec w) : Prop :=
+  ∃ e : BVExpr w, nodes.get? nid = some (.bv w e) ∧ e.eval assign = v
+
+/-- `BVP1` node `nid` parses as a `.bool` expression evaluating to `true ↔ P` under `assign`. -/
+@[expose] def BvpEvalBool (nodes : Bitblast.Ref.BVProg.BinTree Bitblast.Ref.BVProg.ProgNode)
+    (assign : BVExpr.Assignment) (nid : Nat) (P : Prop) : Prop :=
+  ∃ e : BVLogicalExpr, nodes.get? nid = some (.bool e) ∧ (e.eval assign = true ↔ P)
+
+/-- `vmapBs` (`nVars × u32`) matches `BVP1`'s variable table 1-to-1 with `d : DagView` sorts. -/
+@[expose] def ArtDagVmapValid (d : DagView) (progBytes vmapBs : List UInt8) (nVars : Nat) : Prop :=
+  nVars = Bitblast.Spec.u32At progBytes 2 ∧
+  4 * nVars ≤ vmapBs.length ∧
+  ∀ v < nVars,
+    Bitblast.Spec.u32At progBytes (8 + 2 * v) = v ∧
+    let vtid := (auxRd32 vmapBs (4 * v)).toNat
+    let vw := Bitblast.Spec.u32At progBytes (8 + 2 * v + 1)
+    vtid < d.nNodes ∧
+    (d.nodeSortExt vtid = .bv vw ∨ (d.nodeSortExt vtid = .bool ∧ vw = 1))
+
+/-- Semantic agreement between `d` node `tid` and `BVP1` node `nid` under `assign`. -/
+@[expose] def BvpDagNodeMatches (d : DagView)
+    (bval : (w : Nat) → Nat → BitVec w) (holds : Nat → Prop)
+    (assign : BVExpr.Assignment)
+    (nodes : Bitblast.Ref.BVProg.BinTree Bitblast.Ref.BVProg.ProgNode)
+    (tid nid : Nat) : Prop :=
+  tid < d.nNodes ∧
+  ((∃ w, d.nodeSortExt tid = .bv w ∧ BvpEvalBv nodes assign nid w (bval w tid)) ∨
+   (d.nodeSortExt tid = .bool ∧ BvpEvalBool nodes assign nid (holds tid)))
+
+/-- Prefix agreement invariant: every mapped `d` node `k < upto` matches `tmapBs[4*k]`. -/
+@[expose] def ArtDagTmapValid (d : DagView)
+    (bval : (w : Nat) → Nat → BitVec w) (holds : Nat → Prop)
+    (assign : BVExpr.Assignment)
+    (nodes : Bitblast.Ref.BVProg.BinTree Bitblast.Ref.BVProg.ProgNode)
+    (tmapBs : List UInt8) (upto : Nat) : Prop :=
+  upto ≤ d.nNodes ∧
+  4 * upto ≤ tmapBs.length ∧
+  ∀ k < upto,
+    let bn := (auxRd32 tmapBs (4 * k)).toNat
+    bn ≠ 0xFFFFFFFF → BvpDagNodeMatches d bval holds assign nodes k bn
+
+/-- Left-folded `BVConcat` evaluation over a non-empty list of child node IDs in `d`. -/
+@[expose] def evalDagBvConcatList (d : DagView) (bval : (w : Nat) → Nat → BitVec w) :
+    List Nat → Σ w : Nat, BitVec w
+  | [] => ⟨0, 0#0⟩
+  | [c] =>
+    match d.nodeSortExt c with
+    | .bv w => ⟨w, bval w c⟩
+    | _ => ⟨0, 0#0⟩
+  | c :: cs =>
+    List.foldl
+      (fun ⟨wa, va⟩ ck =>
+        match d.nodeSortExt ck with
+        | .bv wk => ⟨wa + wk, va ++ bval wk ck⟩
+        | _ => ⟨wa, va⟩)
+      (match d.nodeSortExt c with | .bv w => ⟨w, bval w c⟩ | _ => ⟨0, 0#0⟩)
+      cs
+
+/-- Binary BV operator interpretation table for all 17 same-width `.inline2` BV ops. -/
+@[expose] def evalArtBvBinOp? {w : Nat} (op : UInt16) (x y : BitVec w) : Option (BitVec w) :=
+  if op == NodeOp.bvand.toUInt16 then some (x &&& y)
+  else if op == NodeOp.bvor.toUInt16 then some (x ||| y)
+  else if op == NodeOp.bvxor.toUInt16 then some (x ^^^ y)
+  else if op == NodeOp.bvnand.toUInt16 then some (~~~(x &&& y))
+  else if op == NodeOp.bvnor.toUInt16 then some (~~~(x ||| y))
+  else if op == NodeOp.bvxnor.toUInt16 then some (~~~(x ^^^ y))
+  else if op == NodeOp.bvadd.toUInt16 then some (x + y)
+  else if op == NodeOp.bvsub.toUInt16 then some (x - y)
+  else if op == NodeOp.bvmul.toUInt16 then some (x * y)
+  else if op == NodeOp.bvudiv.toUInt16 then some (Ops.Bv.bvudiv x y)
+  else if op == NodeOp.bvurem.toUInt16 then some (Ops.Bv.bvurem x y)
+  else if op == NodeOp.bvsdiv.toUInt16 then some (Ops.Bv.bvsdiv x y)
+  else if op == NodeOp.bvsrem.toUInt16 then some (Ops.Bv.bvsrem x y)
+  else if op == NodeOp.bvsmod.toUInt16 then some (Ops.Bv.bvsmod x y)
+  else if op == NodeOp.bvshl.toUInt16 then some (Ops.Bv.bvshl x y)
+  else if op == NodeOp.bvlshr.toUInt16 then some (Ops.Bv.bvlshr x y)
+  else if op == NodeOp.bvashr.toUInt16 then some (Ops.Bv.bvashr x y)
+  else none
+
+/-- Binary BV predicate interpretation table for all 15 `.inline2` BV comparison/overflow ops. -/
+@[expose] def evalArtBvPredOp? {w : Nat} (op : UInt16) (x y : BitVec w) : Option Prop :=
+  if op == NodeOp.bvult.toUInt16 then some (Ops.Bv.bvult x y)
+  else if op == NodeOp.bvule.toUInt16 then some (Ops.Bv.bvule x y)
+  else if op == NodeOp.bvugt.toUInt16 then some (Ops.Bv.bvugt x y)
+  else if op == NodeOp.bvuge.toUInt16 then some (Ops.Bv.bvuge x y)
+  else if op == NodeOp.bvslt.toUInt16 then some (Ops.Bv.bvslt x y)
+  else if op == NodeOp.bvsle.toUInt16 then some (Ops.Bv.bvsle x y)
+  else if op == NodeOp.bvsgt.toUInt16 then some (Ops.Bv.bvsgt x y)
+  else if op == NodeOp.bvsge.toUInt16 then some (Ops.Bv.bvsge x y)
+  else if op == NodeOp.bvuaddo.toUInt16 then some (Ops.Bv.bvuaddo x y)
+  else if op == NodeOp.bvsaddo.toUInt16 then some (Ops.Bv.bvsaddo x y)
+  else if op == NodeOp.bvumulo.toUInt16 then some (Ops.Bv.bvumulo x y)
+  else if op == NodeOp.bvsmulo.toUInt16 then some (Ops.Bv.bvsmulo x y)
+  else if op == NodeOp.bvusubo.toUInt16 then some (Ops.Bv.bvusubo x y)
+  else if op == NodeOp.bvssubo.toUInt16 then some (Ops.Bv.bvssubo x y)
+  else if op == NodeOp.bvsdivo.toUInt16 then some (Ops.Bv.bvsdivo x y)
+  else none
+
+/-- Evaluator-agnostic 47-op BV + Core Bool + `ArithBvConv` DAG homomorphism over `d : DagView`
+(`PROB ‖ CERT.NODEX`), instantiated by both `.qfBasic` and `.fullDtQuant` evaluators. -/
+structure ArtDagHom (d : DagView) (bval : (w : Nat) → Nat → BitVec w)
+    (ival : Nat → Int) (holds : Nat → Prop) : Prop where
+  bvWidthPos : ∀ i < d.nNodes, ∀ w, d.nodeSortExt i = .bv w → 0 < w ∧ w < 2 ^ 28
+  intLit : ∀ i < d.nNodes, ∀ nr limbs,
+    d.nodeRec? i = some nr → nr.ar = .literal →
+    extractLitLimbs? (d.litsForNode i) nr.a0.toNat nr.a1.toNat = some limbs →
+    (nr.op = NodeOp.intPos.toUInt16 → ival i = (limbsToNat limbs : Int)) ∧
+    (nr.op = NodeOp.intNeg.toUInt16 → ival i = -(limbsToNat limbs : Int))
+  bvLit : ∀ i < d.nNodes, ∀ nr limbs w,
+    d.nodeRec? i = some nr → d.nodeSortExt i = .bv w →
+    nr.ar = .literal → nr.op = NodeOp.bvLit.toUInt16 →
+    extractLitLimbs? (d.litsForNode i) nr.a0.toNat nr.a1.toNat = some limbs →
+    bval w i = BitVec.ofNat w (limbsToNat limbs)
+  litBound : ∀ i < d.nNodes, ∀ nr,
+    d.nodeRec? i = some nr → nr.ar = .literal →
+    (nr.op = NodeOp.bvLit.toUInt16 ∨ nr.op = NodeOp.intPos.toUInt16 ∨
+     nr.op = NodeOp.intNeg.toUInt16) →
+    nr.a0.toNat + nr.a1.toNat ≤ (d.litsForNode i).size
+  boolConst : ∀ i < d.nNodes, ∀ nr,
+    d.nodeRec? i = some nr → nr.ar = .inline0 →
+    (nr.op = NodeOp.boolTrue.toUInt16 → holds i) ∧
+    (nr.op = NodeOp.boolFalse.toUInt16 → ¬ holds i)
+  in1 : ∀ i < d.nNodes, ∀ nr,
+    d.nodeRec? i = some nr → nr.ar = .inline1 →
+    nr.a0.toNat < i ∧
+    (nr.op = NodeOp.purify.toUInt16 →
+      (∀ w, d.nodeSortExt i = .bv w →
+        d.nodeSortExt nr.a0.toNat = .bv w ∧ bval w i = bval w nr.a0.toNat) ∧
+      (d.nodeSortExt i = .bool →
+        d.nodeSortExt nr.a0.toNat = .bool ∧ (holds i ↔ holds nr.a0.toNat))) ∧
+    (nr.op = NodeOp.not.toUInt16 →
+      d.nodeSortExt nr.a0.toNat = .bool ∧ (holds i ↔ ¬ holds nr.a0.toNat)) ∧
+    (nr.op = NodeOp.bvnot.toUInt16 → ∀ w, d.nodeSortExt i = .bv w →
+      d.nodeSortExt nr.a0.toNat = .bv w ∧ bval w i = ~~~(bval w nr.a0.toNat)) ∧
+    (nr.op = NodeOp.bvneg.toUInt16 → ∀ w, d.nodeSortExt i = .bv w →
+      d.nodeSortExt nr.a0.toNat = .bv w ∧ bval w i = -(bval w nr.a0.toNat)) ∧
+    (nr.op = NodeOp.bvnego.toUInt16 →
+      ∃ w > 0, d.nodeSortExt nr.a0.toNat = .bv w ∧
+        (holds i ↔ Ops.Bv.bvnego (bval w nr.a0.toNat))) ∧
+    (nr.op = NodeOp.bvSize.toUInt16 →
+      ∃ w > 0, w < 2 ^ 28 ∧ d.nodeSortExt nr.a0.toNat = .bv w ∧ ival i = (w : Int)) ∧
+    (nr.op = NodeOp.ubvToInt.toUInt16 →
+      ∃ w > 0, d.nodeSortExt nr.a0.toNat = .bv w ∧
+        ival i = ((bval w nr.a0.toNat).toNat : Int)) ∧
+    (nr.op = NodeOp.sbvToInt.toUInt16 →
+      ∃ w > 0, d.nodeSortExt nr.a0.toNat = .bv w ∧
+        ival i = (bval w nr.a0.toNat).toInt)
+  in2Bv : ∀ i < d.nNodes, ∀ nr w res,
+    d.nodeRec? i = some nr → nr.ar = .inline2 → d.nodeSortExt i = .bv w →
+    evalArtBvBinOp? nr.op (bval w nr.a0.toNat) (bval w nr.a1.toNat) = some res →
+    nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+    d.nodeSortExt nr.a0.toNat = .bv w ∧ d.nodeSortExt nr.a1.toNat = .bv w ∧
+    bval w i = res
+  in2ConcatComp : ∀ i < d.nNodes, ∀ nr,
+    d.nodeRec? i = some nr → nr.ar = .inline2 →
+    (nr.op = NodeOp.bvconcat.toUInt16 →
+      ∃ w0 w1, 0 < w0 ∧ 0 < w1 ∧ nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+        d.nodeSortExt nr.a0.toNat = .bv w0 ∧ d.nodeSortExt nr.a1.toNat = .bv w1 ∧
+        d.nodeSortExt i = .bv (w0 + w1) ∧
+        bval (w0 + w1) i = bval w0 nr.a0.toNat ++ bval w1 nr.a1.toNat) ∧
+    (nr.op = NodeOp.bvcomp.toUInt16 →
+      ∃ cw > 0, nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+        d.nodeSortExt nr.a0.toNat = .bv cw ∧ d.nodeSortExt nr.a1.toNat = .bv cw ∧
+        d.nodeSortExt i = .bv 1 ∧
+        bval 1 i = Ops.Bv.bvcomp (bval cw nr.a0.toNat) (bval cw nr.a1.toNat))
+  in2Idx : ∀ i < d.nNodes, ∀ nr,
+    d.nodeRec? i = some nr → nr.ar = .inline2 →
+    (nr.op = NodeOp.intToBv.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧ d.nodeSortExt nr.a1.toNat = .int ∧
+      ∀ k, d.natLitAt? nr.a0.toNat = some k →
+        0 < k ∧ d.nodeSortExt i = .bv k ∧ bval k i = BitVec.ofInt k (ival nr.a1.toNat)) ∧
+    (nr.op = NodeOp.bvZeroExtend.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      ∃ xw > 0, d.nodeSortExt nr.a1.toNat = .bv xw ∧
+        ∀ k, d.natLitAt? nr.a0.toNat = some k →
+          d.nodeSortExt i = .bv (xw + k) ∧
+          bval (xw + k) i = BitVec.zeroExtend (xw + k) (bval xw nr.a1.toNat)) ∧
+    (nr.op = NodeOp.bvSignExtend.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      ∃ xw > 0, d.nodeSortExt nr.a1.toNat = .bv xw ∧
+        ∀ k, d.natLitAt? nr.a0.toNat = some k →
+          d.nodeSortExt i = .bv (xw + k) ∧
+          bval (xw + k) i = BitVec.signExtend (xw + k) (bval xw nr.a1.toNat)) ∧
+    (nr.op = NodeOp.bvRepeat.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      ∃ xw > 0, d.nodeSortExt nr.a1.toNat = .bv xw ∧
+        ∀ k, d.natLitAt? nr.a0.toNat = some k →
+          0 < k ∧ d.nodeSortExt i = .bv (xw * k) ∧
+          bval (xw * k) i = BitVec.replicate k (bval xw nr.a1.toNat)) ∧
+    (nr.op = NodeOp.bvRotateLeft.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      ∃ xw > 0, d.nodeSortExt nr.a1.toNat = .bv xw ∧
+        ∀ k, d.natLitAt? nr.a0.toNat = some k →
+          d.nodeSortExt i = .bv xw ∧
+          bval xw i = (bval xw nr.a1.toNat).rotateLeft k) ∧
+    (nr.op = NodeOp.bvRotateRight.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      ∃ xw > 0, d.nodeSortExt nr.a1.toNat = .bv xw ∧
+        ∀ k, d.natLitAt? nr.a0.toNat = some k →
+          d.nodeSortExt i = .bv xw ∧
+          bval xw i = (bval xw nr.a1.toNat).rotateRight k)
+  in2BoolCmp : ∀ i < d.nNodes, ∀ nr,
+    d.nodeRec? i = some nr → nr.ar = .inline2 →
+    (nr.op = NodeOp.and.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      d.nodeSortExt nr.a0.toNat = .bool ∧ d.nodeSortExt nr.a1.toNat = .bool ∧
+      (holds i ↔ (holds nr.a0.toNat ∧ holds nr.a1.toNat))) ∧
+    (nr.op = NodeOp.or.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      d.nodeSortExt nr.a0.toNat = .bool ∧ d.nodeSortExt nr.a1.toNat = .bool ∧
+      (holds i ↔ (holds nr.a0.toNat ∨ holds nr.a1.toNat))) ∧
+    (nr.op = NodeOp.xor.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      d.nodeSortExt nr.a0.toNat = .bool ∧ d.nodeSortExt nr.a1.toNat = .bool ∧
+      (holds i ↔ Ops.Core.smtXor (holds nr.a0.toNat) (holds nr.a1.toNat))) ∧
+    (nr.op = NodeOp.implies.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      d.nodeSortExt nr.a0.toNat = .bool ∧ d.nodeSortExt nr.a1.toNat = .bool ∧
+      (holds i ↔ (holds nr.a0.toNat → holds nr.a1.toNat))) ∧
+    (nr.op = NodeOp.eq.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      d.nodeSortExt nr.a0.toNat = d.nodeSortExt nr.a1.toNat ∧
+      (d.nodeSortExt nr.a0.toNat = .int → (holds i ↔ ival nr.a0.toNat = ival nr.a1.toNat)) ∧
+      (d.nodeSortExt nr.a0.toNat = .bool → (holds i ↔ (holds nr.a0.toNat ↔ holds nr.a1.toNat))) ∧
+      (∀ w, d.nodeSortExt nr.a0.toNat = .bv w →
+        (holds i ↔ bval w nr.a0.toNat = bval w nr.a1.toNat))) ∧
+    (nr.op = NodeOp.distinct.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      d.nodeSortExt nr.a0.toNat = d.nodeSortExt nr.a1.toNat ∧
+      (d.nodeSortExt nr.a0.toNat = .bool →
+        (holds i ↔ ¬ (holds nr.a0.toNat ↔ holds nr.a1.toNat))) ∧
+      (∀ w, d.nodeSortExt nr.a0.toNat = .bv w →
+        (holds i ↔ bval w nr.a0.toNat ≠ bval w nr.a1.toNat))) ∧
+    (IsIntCmpOp nr.op → nr.op ≠ NodeOp.eq.toUInt16 →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+      d.nodeSortExt nr.a0.toNat = .int ∧ d.nodeSortExt nr.a1.toNat = .int ∧
+      (nr.op = NodeOp.intLe.toUInt16 → (holds i ↔ ival nr.a0.toNat ≤ ival nr.a1.toNat)) ∧
+      (nr.op = NodeOp.intLt.toUInt16 → (holds i ↔ ival nr.a0.toNat < ival nr.a1.toNat)) ∧
+      (nr.op = NodeOp.intGe.toUInt16 → (holds i ↔ ival nr.a1.toNat ≤ ival nr.a0.toNat)) ∧
+      (nr.op = NodeOp.intGt.toUInt16 → (holds i ↔ ival nr.a1.toNat < ival nr.a0.toNat))) ∧
+    (∀ P : Prop,
+      (∃ w > 0, d.nodeSortExt nr.a0.toNat = .bv w ∧
+        evalArtBvPredOp? nr.op (bval w nr.a0.toNat) (bval w nr.a1.toNat) = some P) →
+      nr.a0.toNat < i ∧ nr.a1.toNat < i ∧ d.nodeSortExt nr.a0.toNat = d.nodeSortExt nr.a1.toNat ∧
+      (holds i ↔ P)) ∧
+    ((0x005C ≤ nr.op.toNat ∧ nr.op.toNat ≤ 0x006A) →
+      ∃ w > 0, nr.a0.toNat < i ∧ nr.a1.toNat < i ∧
+        d.nodeSortExt nr.a0.toNat = .bv w ∧ d.nodeSortExt nr.a1.toNat = .bv w)
+  pooled : ∀ i < d.nNodes, ∀ nr,
+    d.nodeRec? i = some nr → nr.ar = .pooled →
+    (nr.op = NodeOp.bvextract.toUInt16 → nr.a1 = 3 →
+      nr.a0.toNat + 3 ≤ (d.poolForNode i).size ∧
+      ∃ cHi cLo cX xw,
+        (d.poolForNode i)[nr.a0.toNat]? = some cHi ∧
+        (d.poolForNode i)[nr.a0.toNat + 1]? = some cLo ∧
+        (d.poolForNode i)[nr.a0.toNat + 2]? = some cX ∧
+        cHi.toNat < i ∧ cLo.toNat < i ∧ cX.toNat < i ∧
+        0 < xw ∧ d.nodeSortExt cX.toNat = .bv xw ∧
+        ∀ lo w, d.natLitAt? cLo.toNat = some lo → d.nodeSortExt i = .bv w →
+          0 < w ∧ lo + w ≤ xw ∧
+          bval w i = BitVec.extractLsb' lo w (bval xw cX.toNat)) ∧
+    (nr.op = NodeOp.ite.toUInt16 → nr.a1 = 3 →
+      nr.a0.toNat + 3 ≤ (d.poolForNode i).size ∧
+      ∃ c0 c1 c2,
+        (d.poolForNode i)[nr.a0.toNat]? = some c0 ∧
+        (d.poolForNode i)[nr.a0.toNat + 1]? = some c1 ∧
+        (d.poolForNode i)[nr.a0.toNat + 2]? = some c2 ∧
+        c0.toNat < i ∧ c1.toNat < i ∧ c2.toNat < i ∧
+        d.nodeSortExt c0.toNat = .bool ∧
+        d.nodeSortExt c1.toNat = d.nodeSortExt i ∧
+        d.nodeSortExt c2.toNat = d.nodeSortExt i ∧
+        (d.nodeSortExt i = .bool →
+          (holds i ↔ if @decide (holds c0.toNat) (Classical.propDecidable _)
+                      then holds c1.toNat else holds c2.toNat)) ∧
+        (∀ w, d.nodeSortExt i = .bv w →
+          bval w i = if @decide (holds c0.toNat) (Classical.propDecidable _)
+                     then bval w c1.toNat else bval w c2.toNat)) ∧
+    ((nr.op = NodeOp.and.toUInt16 ∨ nr.op = NodeOp.or.toUInt16 ∨ nr.op = NodeOp.xor.toUInt16) →
+      3 ≤ nr.a1.toNat ∧ nr.a0.toNat + nr.a1.toNat ≤ (d.poolForNode i).size ∧
+      ∃ cs : List Nat,
+        extractPoolChildren? (d.poolForNode i) i nr.a0.toNat nr.a1.toNat = some cs ∧
+        (∀ c ∈ cs, c < i ∧ d.nodeSortExt c = .bool) ∧
+        (nr.op = NodeOp.and.toUInt16 →
+          (holds i ↔ foldLeft1 Ops.Core.smtAnd True (cs.map holds))) ∧
+        (nr.op = NodeOp.or.toUInt16 →
+          (holds i ↔ foldLeft1 Ops.Core.smtOr False (cs.map holds))) ∧
+        (nr.op = NodeOp.xor.toUInt16 →
+          (holds i ↔ foldLeft1 Ops.Core.smtXor False (cs.map holds)))) ∧
+    ((nr.op = NodeOp.bvand.toUInt16 ∨ nr.op = NodeOp.bvor.toUInt16 ∨
+      nr.op = NodeOp.bvxor.toUInt16 ∨ nr.op = NodeOp.bvadd.toUInt16 ∨
+      nr.op = NodeOp.bvmul.toUInt16) →
+      ∀ w, d.nodeSortExt i = .bv w →
+        3 ≤ nr.a1.toNat ∧ nr.a0.toNat + nr.a1.toNat ≤ (d.poolForNode i).size ∧
+        ∃ cs : List Nat,
+          extractPoolChildren? (d.poolForNode i) i nr.a0.toNat nr.a1.toNat = some cs ∧
+          (∀ c ∈ cs, c < i ∧ d.nodeSortExt c = .bv w) ∧
+          (nr.op = NodeOp.bvand.toUInt16 →
+            bval w i = foldLeft1 (· &&& ·) (BitVec.allOnes w) (cs.map (bval w))) ∧
+          (nr.op = NodeOp.bvor.toUInt16 →
+            bval w i = foldLeft1 (· ||| ·) 0#w (cs.map (bval w))) ∧
+          (nr.op = NodeOp.bvxor.toUInt16 →
+            bval w i = foldLeft1 (· ^^^ ·) 0#w (cs.map (bval w))) ∧
+          (nr.op = NodeOp.bvadd.toUInt16 →
+            bval w i = foldLeft1 (· + ·) 0#w (cs.map (bval w))) ∧
+          (nr.op = NodeOp.bvmul.toUInt16 →
+            bval w i = foldLeft1 (· * ·) (BitVec.ofNat w 1) (cs.map (bval w)))) ∧
+    (nr.op = NodeOp.bvconcat.toUInt16 →
+      ∀ w, d.nodeSortExt i = .bv w →
+        3 ≤ nr.a1.toNat ∧ nr.a0.toNat + nr.a1.toNat ≤ (d.poolForNode i).size ∧
+        ∃ cs : List Nat,
+          extractPoolChildren? (d.poolForNode i) i nr.a0.toNat nr.a1.toNat = some cs ∧
+          (∀ c ∈ cs, c < i ∧ ∃ cw > 0, d.nodeSortExt c = .bv cw) ∧
+          evalDagBvConcatList d bval cs = ⟨w, bval w i⟩)
+
+/-- `StepOp.subArt` (`0x0088`, `flags = 0`, 32-bit `BVP1` + binary `LRAT`) step validity
+predicate over `PROB ‖ CERT.NODEX` (`closes S4-03`; strictly routed by `StepOp.subArt`). -/
 @[expose] def RawSubArtStepOk : RawStepRulePred :=
-  fun _ _ _ _ => False
+  fun p c step premTerms =>
+    let d : DagView := ⟨p, c⟩
+    step.header.opc = StepOp.subArt.toUInt16 ∧
+    step.header.flags = 0 ∧
+    ∃ (args : SubArtArgs) (bvExpr : BVLogicalExpr),
+      step.subArtArgs? = some args ∧
+      Bitblast.Ref.BVProg.parse (sliceBytes c.aux args.progOff args.progLen) = some bvExpr ∧
+      bvExpr.Unsat ∧
+      ∀ (bval : (w : Nat) → Nat → BitVec w) (ival : Nat → Int) (holds : Nat → Prop),
+        ArtDagHom d bval ival holds →
+        (∀ t ∈ premTerms, holds t.toNat) →
+        ¬ holds step.header.concl.toNat →
+        ∃ assign : BVExpr.Assignment, bvExpr.eval assign = true
 
 /-- Unified `0x0081..0x0088` sub-checker router predicate (`cpc_check_sub_dispatch == 1`). -/
 @[expose] noncomputable def RawSubDispatchStepOk (modeFlags : BitVec 64) : RawStepRulePred :=

@@ -876,7 +876,7 @@ public theorem subBundle_rawSubDispatch_sound {d : DagView} {tm : TheoryModel}
   · exact subBundle_rawSubCrp_sound hB hCrp hPrems
   · exact subBundle_rawSubLiaBb_sound hB hBb hPrems
   · exact subBundle_rawSubLiaCutsat_sound hB hCs hPrems
-  · exact subBundle_rawSubArt_sound hArt
+  · exact subBundle_rawSubArt_sound hB hArt hPrems
 
 /-- **`.qfBasic` Soundness of `RawSubDispatchStepOk` (`0x0081..0x0088`) (`<= std3`).** -/
 public theorem rawSubDispatchStepOk_sound (modeFlags : BitVec 64) :
