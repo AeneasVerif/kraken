@@ -469,6 +469,8 @@ def classify_module(mod: str) -> str | None:
         return None
     if mod.startswith("LeanQbe.T.Examples.Xed."):
         return None
+    if mod.startswith("LeanQbe.T.Rv32."):
+        return None
     if mod in EXAMPLE_EXE_MODULES:
         return "LeanQbe.T.Examples.Hub"
     if mod.startswith((
