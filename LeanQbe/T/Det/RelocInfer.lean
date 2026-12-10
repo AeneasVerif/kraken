@@ -115,6 +115,9 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (cur : BlockHints) {rs : L
             else bs.map fun _ => .scal .any
         | none => bs.map fun _ => .scal .any
       inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
+  | .callTable _ bs _ _ k =>
+      let rk := bs.map fun _ => .scal .any
+      inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
   | .jnz c t e =>
       match argInfo nv env .bool c with
       | some ci =>
@@ -273,6 +276,8 @@ def scanPtrSlotsFlat (hdrSize : Nat) {rs : List Ty}
         | _ => acc
       scanPtrSlotsFlat hdrSize nv tags acc' k
   | .call _ bs _ k =>
+      scanPtrSlotsFlat hdrSize (nv + bs.length) (insertSlotNones tags nv bs.length) acc k
+  | .callTable _ bs _ _ k =>
       scanPtrSlotsFlat hdrSize (nv + bs.length) (insertSlotNones tags nv bs.length) acc k
   | .jnz _ t e =>
       let acc1 := scanPtrSlotsFlat hdrSize nv tags acc t

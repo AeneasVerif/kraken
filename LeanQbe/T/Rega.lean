@@ -1773,6 +1773,9 @@ def exprFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     !argHasVar v x && !argHasVar a x && exprFreeOfVarL h x k nv nl
   | .call (bs := bs) _ args k, nv, nl =>
     !argsHaveVar args x && exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
+  | .callTable (bs := bs) _ idx args k, nv, nl =>
+    !argHasVar idx x && !argsHaveVar args x &&
+      exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
   | .jnz c t e, nv, nl =>
     !argHasVar c x && exprFreeOfVarL h x t nv nl && exprFreeOfVarL h x e nv nl
   | .jump j args, _, _ =>
@@ -1903,6 +1906,8 @@ def deferScan {I : Isa} (h : I.Hints) {rs : List Ty} :
   | .load _ _ k, nv, nl, ip, acc => deferScan h (k nv) (nv + 1) nl (ip + 1) acc
   | .store _ _ k, nv, nl, ip, acc => deferScan h k nv nl (ip + 1) acc
   | .call (bs := bs) _ _ k, nv, nl, ip, acc =>
+    deferScan h (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) acc
+  | .callTable (bs := bs) _ _ _ k, nv, nl, ip, acc =>
     deferScan h (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) acc
   | .jnz (.imm b) t e, nv, nl, ip, acc =>
     if b then deferScan h t nv nl (ip + 1) acc else deferScan h e nv nl (ip + 1) acc
@@ -2149,6 +2154,7 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
                   (lowerExpr I h E fn (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) st4 ft
                     fwd fwdTgts)
         | _, _ => .error "call: abi"
+  | .callTable _ _ _ _ => .error "callTable: unsupported"
   | .jnz (.imm b) t e =>
     match stepPre I h ip st with
     | none => .error "jnz: pre"

@@ -174,6 +174,10 @@ structure LayoutHostSpec (T : Target) {C : Type} (ops : LayoutOps T.Directive C)
     ops.labelOf? d = none ∧ ops.jmpOf? d = none ∧ ops.condOf? d = none ∧ d ≠ padDir
   exitJmp_single : ∀ sym,
     T.frame.exitJmp sym = [ops.mkJmp sym] ∧ ops.mkJmp sym ≠ padDir
+  callTable_not_reloc : ∀ {r}, T.frame.callIdxReg? = some r →
+    ∀ tblName, ∃ d ∈ T.frame.callTable tblName r,
+      ops.isRelocatable d = false ∧ ops.labelOf? d = none ∧ d ≠ padDir :=
+    by intros; contradiction
 
 /-! ## 3. Generic Structural & Address Lemmas -/
 
@@ -595,6 +599,16 @@ private theorem layoutFrameSpec (S : LayoutHostSpec T ops) :
   leaveFn_spec hfn hnd hcs hsp hbd hmem :=
     S.lift_fallsTo (S.labelClean.leaveFn _ _ _ hfn)
       (fun _ _ _ => T.frameSpec.spec.leaveFn_spec hfn hnd hcs hsp hbd hmem)
+  callIdxReg_disj := T.frameSpec.spec.callIdxReg_disj
+  callTable_spec {hl k tblName r _ _ _ _} hr hc _ _ _ := by
+    obtain ⟨d, hd_mem, hnot_rel, hnl, hnp⟩ := S.callTable_not_reloc hr tblName
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hd_mem
+    have hget_o : (origProg S.padDir hl)[k + i]? = some (T.frame.callTable tblName r)[i] :=
+      List.isInfixAt_iff_getElem?.mp hc i hi
+    obtain ⟨_, hget_c⟩ := origProg_getElem?_in_orig S hl hget_o hnl hnp
+    have hrel_true := hl.hrel _ (List.mem_of_getElem? hget_c)
+    rw [hnot_rel] at hrel_true
+    cases hrel_true
 
 @[reducible] private def layoutFrameTarget (S : LayoutHostSpec T ops) :
     FrameTarget (layoutMach T ops S.padDir) T.frame T.gpr.condReads where

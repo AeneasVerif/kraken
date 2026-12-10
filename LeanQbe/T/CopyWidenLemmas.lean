@@ -2067,6 +2067,24 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
           (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
           (ZeroPeel.constEnvMatch_push_nones hC xs) (baseOffEnvMatch_push_nones hB xs)
           hD₁ hD₂ hLe (hP xs m' hx), hE⟩
+  | cenv, benv, .callTable tbl bs idx args k, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
+      hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+    rw [denote_callTable_eq] at hwp
+    dsimp only [copyWidenTFAux]; rw [denote_callTable_eq]
+    cases hi : denoteArg vs idx with
+    | none => rw [hi] at hwp; exact hwp
+    | some vidx =>
+      cases hd : denoteArgs vs args with
+      | none => rw [hi, hd] at hwp; exact hwp
+      | some vargs =>
+        rw [hi, hd] at hwp; dsimp only [wp] at hwp ⊢
+        obtain ⟨f, hf, P, E, hcall, hP, hE⟩ := hwp
+        exact ⟨f, hf, P, E, hcall, fun xs m' hx =>
+          copyWidenTFAux_wp cfg _ _ k (pushTypes bs G) D (baseOffEnvWf_push_nones hBenvWf bs) hwf.2
+            (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
+            (ZeroPeel.constEnvMatch_push_nones hC xs) (baseOffEnvMatch_push_nones hB xs)
+            hD₁ hD₂ hLe (hP xs m' hx), hE⟩
   | cenv, benv, .jnz c t e, G, D, hBenvWf, hwf, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf

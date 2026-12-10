@@ -2245,6 +2245,8 @@ private theorem peekFlagsExpr_eq {L₁ L₂ : List Ty → Type} {D : Ctx L₁ L�
     | load t _ hwk => exact peekFlagsExpr_eq stepFlags fuel (nk + 1) (hK.dummyOne t nk) (hwk _ _)
     | store _ _ hwk => exact peekFlagsExpr_eq stepFlags fuel nk hK hwk
     | call _ _ hwk => exact peekFlagsExpr_eq stepFlags fuel (nk + _) (hK.dummyTup _ nk) (hwk _ _)
+    | callTable _ _ _ hwk =>
+      exact peekFlagsExpr_eq stepFlags fuel (nk + _) (hK.dummyTup _ nk) (hwk _ _)
     | _ => rfl
 
 theorem OpRel.peekWant2_eq {L₁ L₂ : List Ty → Type} {D : Ctx L₁ L₂} {rs : List Ty}
@@ -2345,6 +2347,11 @@ theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [hargs.fout_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [hidx.fout_val hG, hargs.fout_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
     intro hD b ρ hG m hw; dsimp only [wp] at hw; have hcv := hc.fout_val hG; dsimp only [fold]
     cases hcf : c₁.fout with
@@ -2403,6 +2410,10 @@ theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
   | call f hargs _ ih =>
     intro _ hG b
     exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ => ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
+  | callTable tbl hidx hargs _ ih =>
+    intro _ hG b
+    exact .callTable tbl (hidx.fout hG) (TRel.fout hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
     intro _ hG b; dsimp only [fold]; cases hc with
     | @var v₁ v₂ h =>

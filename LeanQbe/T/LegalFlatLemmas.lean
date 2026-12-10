@@ -860,6 +860,9 @@ private theorem legalTFlatExpr_eq_denote (lt : LegalTarget) {rs : List Ty} :
       dsimp only [legalExpr]
       exact congrArg (Expr.call f (joinArgs lt args'))
         (funext fun res => legalTFlatExpr_eq_denote lt k (pushTup (splitParams lt bs res) vs) ls)
+  | .callTable _ _ idx args _, vs, _ => by
+    dsimp only [legalTFlatExpr, denote]
+    cases denoteArg vs idx <;> cases denoteArgs vs args <;> rfl
   | .jnz c t e, vs, ls => by
     dsimp only [legalTFlatExpr, denote]
     cases denoteArg vs c with

@@ -166,6 +166,9 @@ private theorem addrRangeSweepFlat_callsOk {a : List SigEntry} {x : List Sym} {r
   | .call _ _ _ k, curD, next, plan, inD, inE, outD, sd, hc => by
     dsimp only [addrRangeSweepFlat, PassFlatKit.callsOkTF] at hc ⊢
     exact ⟨hc.1, addrRangeSweepFlat_callsOk k curD _ plan.step1 _ _ _ sd hc.2⟩
+  | .callTable _ _ _ _ k, curD, next, plan, inD, inE, outD, sd, hc => by
+    dsimp only [addrRangeSweepFlat, PassFlatKit.callsOkTF] at hc ⊢
+    exact ⟨hc.1, addrRangeSweepFlat_callsOk k curD _ plan.step1 _ _ _ sd hc.2⟩
   | .jnz c t e, curD, next, plan, inD, inE, outD, sd, hc => by
     dsimp only [PassFlatKit.callsOkTF] at hc
     dsimp only [addrRangeSweepFlat]
@@ -1127,6 +1130,18 @@ private theorem addrRangeSweepFlat_wfCheck {rs : List Ty} :
     dsimp only [addrRangeSweepFlat, TFlat.wfCheck]
     exact (Bool.and_eq_true _ _).mpr ⟨checkArgs_tupArOut (argsARWf_resolveEnvArgs hV ha),
       addrRangeSweepFlat_wfCheck k curD _ plan.step1 (ARVEnvWf_pushTup_fresh bs hV) hk⟩
+  | .callTable _ bs idx _ k, curD, next, plan => fun hV hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    have ⟨hia, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    have ⟨hi, ha⟩ := (Bool.and_eq_true _ _).mp hia
+    have hir := argsARWf_resolveEnvArgs hV (ts := [i32]) (args := (idx, ()))
+      ((Bool.and_eq_true _ _).mpr ⟨hi, rfl⟩)
+    dsimp only [addrRangeSweepFlat, TFlat.wfCheck]
+    exact (Bool.and_eq_true _ _).mpr
+      ⟨(Bool.and_eq_true _ _).mpr
+        ⟨checkArgOut_arOut ((Bool.and_eq_true _ _).mp hir).1,
+         checkArgs_tupArOut (argsARWf_resolveEnvArgs hV ha)⟩,
+       addrRangeSweepFlat_wfCheck k curD _ plan.step1 (ARVEnvWf_pushTup_fresh bs hV) hk⟩
   | .jnz c t e, curD, next, plan => fun hV hwf => by
     dsimp only [TFlat.wfCheck] at hwf
     have ⟨hct, he⟩ := (Bool.and_eq_true _ _).mp hwf; have ⟨hc, ht⟩ := (Bool.and_eq_true _ _).mp hct

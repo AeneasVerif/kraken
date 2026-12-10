@@ -565,6 +565,41 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
         simp only [List.append_assoc, List.singleton_append]
       rw [hmap]
       exact hex g cs ys m' _ he
+  | @callTable _ _ tbl as bs idx₁ _ args₁ _ _ k₂ hidx hargs _ ih =>
+    intro hG hD m tr_src hbal ⟨f, hf, P, E, hsp, hk, hex⟩
+    dsimp only [wpGen, ObsSem.ctDefault, WpEnvG.mapLeak, SpecG.mapLeak]
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    let tr_c := tr_src ++ [.call f]
+    have hsp₀ : Γ.call f as bs (vals args₁) m []
+        (fun r m' Δ => P r m' (tr_c ++ Δ))
+        (fun g cs ys m' Δ => E g cs ys m' (tr_c ++ Δ)) :=
+      (hΓ.shiftInv f as bs (vals args₁) m tr_c [] P E).mp (by simpa [tr_c] using hsp)
+    have hspB := hΓ.balanced f as bs (vals args₁) m _ _ hsp₀
+    let tr_tgt_c := (tr₀ ++ mapCallBrackets σCal tr_src) ++ [.call f]
+    refine ⟨f, hf, fun r m' w'' =>
+        wpGen (ObsSem.ctDefault prof) (Γ.mapLeak σCal) Q X (k₂ r) m' w'',
+      X, ?_, fun _ _ _ h => h, fun _ _ _ _ _ h => h⟩
+    refine hΓ.mono f as bs (vals args₁) m [] _ _ _ _ ?_ ?_ hspB
+    · rintro r m' Δ ⟨hret, hp⟩
+      have hbal' : IsBalanced (tr_c ++ Δ) := by
+        simpa [tr_c, List.append_assoc] using hbal.append (IsBalanced.call_ret f hret)
+      have hmap : tr_tgt_c ++ σCal f Δ = tr₀ ++ mapCallBrackets σCal (tr_c ++ Δ) := by
+        dsimp only [tr_tgt_c, tr_c]
+        rw [List.append_assoc tr_src [.call f] Δ,
+          mapCallBrackets_append_of_isBalanced σCal tr_src hbal, List.singleton_append,
+          mapCallBrackets_call_ret σCal f hret]
+        simp only [List.append_assoc, List.singleton_append]
+      rw [hmap]
+      exact ih r r (hG.append r) hD m' _ hbal' (hk r m' _ hp)
+    · rintro g cs ys m' Δ ⟨hexit, he⟩
+      have hmap : tr_tgt_c ++ σCal f Δ = tr₀ ++ mapCallBrackets σCal (tr_c ++ Δ) := by
+        dsimp only [tr_tgt_c, tr_c]
+        rw [List.append_assoc tr_src [.call f] Δ,
+          mapCallBrackets_append_of_isBalanced σCal tr_src hbal, List.singleton_append,
+          mapCallBrackets_call_exit σCal f hexit]
+        simp only [List.append_assoc, List.singleton_append]
+      rw [hmap]
+      exact hex g cs ys m' _ he
   | @jnz _ _ c₁ _ _ _ _ _ hc _ _ iht ihe =>
     intro hG hD m tr_src hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢

@@ -388,6 +388,9 @@ arms of every `.jnz` and every block of every `.group`. -/
   | .store _ _ k, cs => Expr.rawLegalCallsAux lt k cs
   | .call g (as := as) (bs := bs) _ k, cs =>
     Expr.rawLegalCallsAux lt (k (Tup.units bs)) (addCalleeSig g (lt.legalSig as) (lt.legalSig bs) cs)
+  | .callTable tbl (as := as) (bs := bs) _ _ k, cs =>
+    Expr.rawLegalCallsAux lt (k (Tup.units bs))
+      (tbl.targets.foldl (fun acc g => addCalleeSig g (lt.legalSig as) (lt.legalSig bs) acc) cs)
   | .jnz _ t e, cs => Expr.rawLegalCallsAux lt t (Expr.rawLegalCallsAux lt e cs)
   | .jump _ _, cs | .ret _, cs | .hlt, cs | .exit _ _, cs => cs
   | .group (sig := sig) bodies k, cs =>

@@ -156,6 +156,8 @@ private def tflatCalleesAux {rs : List Ty} : TFlat rs → List SigEntry → List
   | .let_ _ k, cs | .load _ _ k, cs | .store _ _ k, cs => tflatCalleesAux k cs
   | .call f (as := as) bs _ k, cs =>
       tflatCalleesAux k (addCalleeEntry (f, as, bs) cs)
+  | .callTable tbl (as := as) bs _ _ k, cs =>
+      tflatCalleesAux k (tbl.targets.foldl (fun acc f => addCalleeEntry (f, as, bs) acc) cs)
   | .jnz _ t e, cs => tflatCalleesAux e (tflatCalleesAux t cs)
   | .jump _ _, cs | .ret _, cs | .exit _ _, cs | .hlt, cs => cs
   | .group bodies k, cs => tblocksCalleesAux bodies (tflatCalleesAux k cs)
@@ -168,7 +170,8 @@ end
 
 mutual
 private def tflatExitsOk (exits : List Sym) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatExitsOk exits k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+      tflatExitsOk exits k
   | .jnz _ t e => tflatExitsOk exits t && tflatExitsOk exits e
   | .jump _ _ | .ret _ | .hlt => true
   | .exit f _ => exits.any (· == f)

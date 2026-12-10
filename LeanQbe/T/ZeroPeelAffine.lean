@@ -627,6 +627,8 @@ mutual
   | .store v a k => .store v a (inlineJumpTarget2 nextBody t0 t1 targetL d k)
   | .call f bs args k =>
     .call f bs args (inlineJumpTarget2 nextBody t0 t1 targetL (d + bs.length) k)
+  | .callTable tbl bs idx args k =>
+    .callTable tbl bs idx args (inlineJumpTarget2 nextBody t0 t1 targetL (d + bs.length) k)
   | .jnz c t e =>
     .jnz c (inlineJumpTarget2 nextBody t0 t1 targetL d t)
       (inlineJumpTarget2 nextBody t0 t1 targetL d e)

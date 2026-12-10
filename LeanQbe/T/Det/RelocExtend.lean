@@ -736,6 +736,7 @@ theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpe
       · (try dsimp only at h ⊢); peel1 h => _ hst
         rw [ite_eq_left (checkStoreAddrHdr_extendRegions hst)]
         exact relocCheckFlatAux_extendRegions k h
+  | .callTable _ _ _ _ _, h => by cases h
   | .call f _ args k, h => by
       dsimp only [relocCheckFlatAux] at h ⊢; peel1 h => sig hsig
       peel1 h => _ hc

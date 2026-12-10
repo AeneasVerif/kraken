@@ -41,6 +41,8 @@ def Expr.callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty} :
   | .load _ _ k => (k ()).callsOk allowed exits
   | .store _ _ k => k.callsOk allowed exits
   | .call f (as := as) (bs := bs) _ k => (f, as, bs) ∈ allowed ∧ (k (Tup.units bs)).callsOk allowed exits
+  | .callTable tbl (as := as) (bs := bs) _ _ k =>
+      (∀ f ∈ tbl.targets, (f, as, bs) ∈ allowed) ∧ (k (Tup.units bs)).callsOk allowed exits
   | .jnz _ t e => t.callsOk allowed exits ∧ e.callsOk allowed exits
   | .jump _ _ | .ret _ | .hlt => True
   | .exit f _ => f ∈ exits
@@ -124,6 +126,11 @@ theorem wp_env_agree_of_callsOk {Γ Γ' : Env} {allowed : List SigEntry} {exits 
   | call f _ hk =>
     intro m ⟨P, E, hG, hP, hE⟩
     exact ⟨P, E, hΓ f _ _ hcalls.1 _ m P E hG,
+      fun r m' hr =>
+        wp_env_agree_of_callsOk (hk r (Tup.units _)) hcalls.2 hΓ m' (hP r m' hr), hE⟩
+  | callTable tbl _ _ hk =>
+    intro m ⟨f, hget, P, E, hG, hP, hE⟩
+    exact ⟨f, hget, P, E, hΓ f _ _ (hcalls.1 f (List.mem_of_getElem? hget)) _ m P E hG,
       fun r m' hr =>
         wp_env_agree_of_callsOk (hk r (Tup.units _)) hcalls.2 hΓ m' (hP r m' hr), hE⟩
   | jnz _ ht he =>
@@ -257,6 +264,9 @@ def Expr.checkCallsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty
   | .call f (as := as) (bs := bs) _ k =>
       allowed.any (SigEntry.beq (f, as, bs)) &&
         (k (Tup.units bs)).checkCallsOk allowed exits
+  | .callTable tbl (as := as) (bs := bs) _ _ k =>
+      tbl.targets.all (fun f => allowed.any (SigEntry.beq (f, as, bs))) &&
+        (k (Tup.units bs)).checkCallsOk allowed exits
   | .jnz _ t e => t.checkCallsOk allowed exits && e.checkCallsOk allowed exits
   | .jump _ _ | .ret _ | .hlt => true
   | .exit f _ => exits.any (fun e => f == e)
@@ -284,6 +294,12 @@ theorem Expr.callsOk_of_checkCallsOk {allowed : List SigEntry} {exits : List Sym
     simp only [Expr.checkCallsOk, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at h
     rcases h with ⟨⟨s, hs, heq⟩, hk⟩
     exact ⟨heq ▸ hs, Expr.callsOk_of_checkCallsOk (k (Tup.units bs)) hk⟩
+  | .callTable tbl (as := as) (bs := bs) _ _ k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
+      SigEntry.beq_iff_eq] at h
+    refine ⟨fun f hf => ?_, Expr.callsOk_of_checkCallsOk (k (Tup.units bs)) h.2⟩
+    rcases h.1 f hf with ⟨s, hs, heq⟩
+    exact heq ▸ hs
   | .jnz _ t e, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h
     exact ⟨Expr.callsOk_of_checkCallsOk t h.1, Expr.callsOk_of_checkCallsOk e h.2⟩

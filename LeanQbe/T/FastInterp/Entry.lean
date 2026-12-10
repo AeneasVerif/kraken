@@ -181,6 +181,7 @@ private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
     dsimp only [emit]
     rw [list_getLast?_append_right _ _ hk.1]
     exact hk.2
+  | _, .callTable _ _ _ _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
   | _, .jnz (.imm true) t _ => emit_last_isTerminator base ctx t
   | _, .jnz (.imm false) _ e => emit_last_isTerminator base ctx e
   | _, .jnz (.var _) t e => by

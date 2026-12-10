@@ -264,6 +264,14 @@ theorem licmSweep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshGVals _ r b) r hD (b + _) (fupdTup ρ b r) (envInsertTup env b r) tbl _
         (hG.freshGVals r) (hE.insertTup r) (hT.upd_all r) m' (hP r m' hp), hE_ex⟩
+  | callTable ctbl hidx hargs _ ih =>
+    intro hD b ρ env tbl plan hG hE hT m hw
+    dsimp only [wp, licmSweep] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE_ex⟩
+    rw [hidx.gout_val hG, hargs.gout_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshGVals _ r b) r hD (b + _) (fupdTup ρ b r) (envInsertTup env b r) tbl _
+        (hG.freshGVals r) (hE.insertTup r) (hT.upd_all r) m' (hP r m' hp), hE_ex⟩
   | jnz hc _ _ iht ihe =>
     intro hD b ρ env tbl plan hG hE hT m hw
     dsimp only [wp, licmSweep] at hw ⊢
@@ -387,6 +395,12 @@ theorem licmSweep_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
   | call f hargs _ ih =>
     intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
     refine .call f (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
+    have hsub : ∀ p ∈ G', p ∈ Tup.zip xs₁ xs₂ ++ G' := fun _ hq => List.mem_append_right _ hq
+    exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) (envInsertTup env₁ b xs₁)
+      (envInsertTup env₂ b xs₂) tbl₁ tbl₂ _ (hE.insertTup xs₁ xs₂ b) (hT.weaken hsub)
+  | callTable ctbl hidx hargs _ ih =>
+    intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
+    refine .callTable ctbl (hidx.gout hG) (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
     have hsub : ∀ p ∈ G', p ∈ Tup.zip xs₁ xs₂ ++ G' := fun _ hq => List.mem_append_right _ hq
     exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) (envInsertTup env₁ b xs₁)
       (envInsertTup env₂ b xs₂) tbl₁ tbl₂ _ (hE.insertTup xs₁ xs₂ b) (hT.weaken hsub)
@@ -649,6 +663,9 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
     exact ⟨hsupp.1,
       ih (Tup.levels _ nv₁) (freshGVals _ (Tup.levels _ nv₂) b) (b + _) _ tbl _
         (nv₁ + _) nl₁ (nv₂ + _) nl₂ hsupp.2 (HoistPlan.supports_node1 hplan)⟩
+  | callTable _ _ _ _ _ =>
+    intro _ _ _ _ _ _ _ _ hsupp _
+    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; cases hsupp
   | jnz _ _ _ iht ihe =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
     dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp

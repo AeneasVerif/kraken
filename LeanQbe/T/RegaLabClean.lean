@@ -1976,6 +1976,7 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {fn : Sym} {rs : Li
                   (h3 hcl).pre ((((stepPre_clean hcl hpre).append
                     (shuffle_clean hcl hsh)).append
                       (canonAbiCode_clean hcl _ _)).append (hcl.call _))⟩
+  | .callTable _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, he => err_ok_elim he
   | .jnz (.imm b) t e, nv, nl, ip, st, ft, fwd, fwdTgts, c, nv', nl', ip', he => by
     change (match stepPre I h ip st with
       | none => Except.error "jnz: pre"
@@ -2342,6 +2343,7 @@ private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {fn : Sym} {rs
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .call _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
+  | .callTable _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
@@ -2400,6 +2402,7 @@ private theorem lowerCcmpJnz_labels_aux {h : I.Hints} {E : Ext} {fn : Sym} {rs :
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .call _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
+  | .callTable _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he

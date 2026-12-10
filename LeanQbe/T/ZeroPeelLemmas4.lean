@@ -390,7 +390,8 @@ private theorem constUnrollSingle_eq_some {cfg : ZeroPeelConfig} {constEnv : Con
               · simp [hwj] at hc
             | bool | float _ | pair _ _ => cases hc
           · simp at hc
-        | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | jnz _ _ _ | ret _
+        | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+        | jnz _ _ _ | ret _
         | exit _ _ | hlt | group _ _ => cases hc
       · by_cases hw64 : w = 64
         · subst hw64
@@ -419,7 +420,8 @@ private theorem constUnrollSingle_eq_some {cfg : ZeroPeelConfig} {constEnv : Con
                 · simp [hwj] at hc
               | bool | float _ | pair _ _ => cases hc
             · simp at hc
-          | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | jnz _ _ _ | ret _
+          | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+          | jnz _ _ _ | ret _
           | exit _ _ | hlt | group _ _ => cases hc
         · simp [hw32, hw64] at hc
     | bool | float _ | pair _ _ => cases hc
@@ -988,7 +990,7 @@ private theorem unrollCountedSingle_wp_case {Γ : Env} {rs : List Ty} {Q : Post 
 private theorem stripJnzFalse_unroll2_eq {rs : List Ty} :
     (t : TFlat rs) → ZeroPeelUnroll2.stripJnzFalse t = ZeroPeel.stripJnzFalse t
   | .let_ op k => congrArg (TFlat.let_ op) (stripJnzFalse_unroll2_eq k)
-  | .jnz _ _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ | .jump _ _
+  | .jnz _ _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ | .callTable _ _ _ _ _ | .jump _ _
   | .ret _ | .exit _ _ | .hlt | .group _ _ => rfl
 
 public theorem unrollCountedSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : XPost}

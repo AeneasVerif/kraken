@@ -1478,7 +1478,7 @@ private def noCallExit {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .store _ _ k => noCallExit k
   | .jnz _ t e => noCallExit t && noCallExit e
   | .jump _ _ | .ret _ | .hlt => true
-  | .call _ _ _ _ | .exit _ _ | .group _ _ => false
+  | .call _ _ _ _ | .callTable _ _ _ _ _ | .exit _ _ | .group _ _ => false
 
 private theorem callsOk_of_noCallExit {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} : (tf : TFlat rs) → noCallExit tf = true → PassFlatKit.callsOkTF allowed exits tf
@@ -1492,7 +1492,8 @@ private theorem callsOk_of_noCallExit {allowed : List SigEntry} {exits : List Sy
   | .jump _ _, _ => by rw [PassFlatKit.callsOkTF_jump]; trivial
   | .ret _, _ => by rw [PassFlatKit.callsOkTF_ret]; trivial
   | .hlt, _ => by rw [PassFlatKit.callsOkTF_hlt]; trivial
-  | .call _ _ _ _, h | .exit _ _, h | .group _ _, h => by simp [noCallExit] at h
+  | .call _ _ _ _, h | .callTable _ _ _ _ _, h | .exit _ _, h | .group _ _, h =>
+    by simp [noCallExit] at h
 
 private theorem noCallExit_mkAffStoreChain {rs : List Ty} (k : BitVec 32) (ptrLvl : Nat)
     (cont : Nat → Nat → TFlat rs) (hCont : ∀ d c, noCallExit (cont d c) = true) :

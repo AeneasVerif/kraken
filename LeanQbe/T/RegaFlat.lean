@@ -302,7 +302,7 @@ def exprIpCountFlat {rs : List Ty} : TFlat rs → Nat → Nat → Nat × Nat × 
   | .store _ _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCountFlat k nv nl
     (nv1, nl1, d + 1)
-  | .call _ bs _ k, nv, nl =>
+  | .call _ bs _ k, nv, nl | .callTable _ bs _ _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCountFlat k (nv + bs.length) nl
     (nv1, nl1, d + 1)
   | .jnz (.imm b) t e, nv, nl =>
@@ -398,6 +398,10 @@ def exprFreeOfVarFlat {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
       exprFreeOfVarFlat h x k vd ve le nv nl
   | .call (bs := bs) _ args k, vd, ve, le, nv, nl =>
     !argsHaveVar (flatArgs vd ve args) x &&
+      exprFreeOfVarFlat h x k (vd + bs.length) (insertVLevels bs.length vd nv ve) le
+        (nv + bs.length) nl
+  | .callTable (bs := bs) _ idx args k, vd, ve, le, nv, nl =>
+    !argHasVar (flatArg vd ve idx) x && !argsHaveVar (flatArgs vd ve args) x &&
       exprFreeOfVarFlat h x k (vd + bs.length) (insertVLevels bs.length vd nv ve) le
         (nv + bs.length) nl
   | .jnz c t e, vd, ve, le, nv, nl =>
@@ -718,6 +722,7 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
                   (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + bs.length) nl (ip + 1) st4 ft
                     fwd fwdTgts)
         | _, _ => .error "call: abi"
+  | .callTable _ _ _ _ _ => .error "callTable: unsupported"
   | .jnz (.imm b) t e =>
     match stepPre I h ip st with
     | none => .error "jnz: pre"

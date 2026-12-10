@@ -154,6 +154,7 @@ def tflatIsDoitSafe {rs : List Ty} : TFlat rs → Bool
   | .load _ _ k => tflatIsDoitSafe k
   | .store _ _ k => tflatIsDoitSafe k
   | .call _ _ _ k => tflatIsDoitSafe k
+  | .callTable _ _ _ _ _ => false
   | .jnz _ t e => tflatIsDoitSafe t && tflatIsDoitSafe e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group bodies k => tblocksIsDoitSafe bodies && tflatIsDoitSafe k

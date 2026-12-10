@@ -221,6 +221,7 @@ private theorem spliceRet_supportsSource (target : LegalTarget) {calleeRs caller
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact bool_and_keep_left hs (ih _ _ _ _ _ _)
+  | callTable _ _ _ _ _ => intro _ _ _ _ hs; cases hs
   | jnz _ _ _ iht ihe =>
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -283,6 +284,7 @@ private theorem inlineExpr_supportsSource (target : LegalTarget) {cands : List F
             spliceRet_supportsSource target
               (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
               nv₁ (nl₁ + 1) fn.as.length 0 hsupp_fn.2⟩
+  | callTable _ _ _ _ _ => intro _ _ _ _ hs; cases hs
   | jnz _ _ _ iht ihe =>
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢

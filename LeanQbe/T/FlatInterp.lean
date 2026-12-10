@@ -142,6 +142,22 @@ structure GroupFrame (rs : List Ty) where
         | some v => interpFlat M fuel ls (⟨t, v⟩ :: vs) k m
         | none => .ub
       | none => .ub
+    | .callTable tbl (as := as) bs idx args k =>
+      match evalArg vs idx, evalArgs vs args with
+      | some vidx, some vargs =>
+        match tbl.targets[vidx.toNat]? with
+        | some f =>
+          match lookupFn M f as bs with
+          | some calleeBody =>
+            let calleeTf := reifyFunc calleeBody
+            match interpFlat M fuel [] (pushTup vargs []) calleeTf m with
+            | .ok rets m' => interpFlat M fuel ls (pushTup rets vs) k m'
+            | .outOfFuel => .outOfFuel
+            | .ub => .ub
+            | .exit sym eargs m' => .exit sym eargs m'
+          | none => .ub
+        | none => .ub
+      | _, _ => .ub
     | .store (t := t) v a k =>
       match evalArg vs v, evalArg vs a with
       | some v_val, some a_val =>
@@ -746,6 +762,48 @@ theorem interpFlat_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound Γ M) :
             dsimp only [InterpOk] at hcall_sound
             dsimp only [InterpOk]
             exact hE sym _ eargs m' hcall_sound
+      | callTable tbl bs idx args k =>
+        dsimp only [denote] at hwp
+        cases hidx : denoteArg vs idx with
+        | none => rw [hidx] at hwp; exact False.elim hwp
+        | some didx =>
+          cases hargs : denoteArgs vs args with
+          | none => rw [hidx, hargs] at hwp; exact False.elim hwp
+          | some dargs =>
+            rw [hidx, hargs] at hwp
+            dsimp only [wp] at hwp
+            rcases hwp with ⟨f, hf, P, E, hΓ, hP, hE⟩
+            have heval_idx : evalArg vs idx = some didx.val := evalArg_of_denoteArg hidx
+            have heval_args : evalArgs vs args = some (vals dargs) := evalArgs_of_denoteArgs hargs
+            rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeBody, hlook, hwp_callee⟩
+            have hcall_sound :=
+              ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
+                (reifyFunc calleeBody) m .nil hwp_callee
+            dsimp only [interpFlat]
+            rw [heval_idx, heval_args]
+            dsimp only
+            rw [hf]
+            dsimp only
+            rw [hlook]
+            dsimp only
+            cases hres :
+                interpFlat M fuel [] (pushTup (vals dargs) []) (reifyFunc calleeBody) m with
+            | ok rets m' =>
+              rw [hres] at hcall_sound
+              dsimp only [InterpOk] at hcall_sound
+              have hwp_k := hP rets m' hcall_sound
+              dsimp only
+              exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup rets vs) k m' hrel_fuel hwp_k
+            | outOfFuel =>
+              dsimp only [InterpOk]
+            | ub =>
+              rw [hres] at hcall_sound
+              exact False.elim hcall_sound
+            | exit sym eargs m' =>
+              rw [hres] at hcall_sound
+              dsimp only [InterpOk] at hcall_sound
+              dsimp only [InterpOk]
+              exact hE sym _ eargs m' hcall_sound
       | jnz c t e =>
         dsimp only [denote] at hwp
         cases hc : denoteArg vs c with

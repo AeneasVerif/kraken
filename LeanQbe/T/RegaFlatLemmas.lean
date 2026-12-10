@@ -36,6 +36,8 @@ private theorem denote_miss_const {rs : List Ty} {α : Type} (mJump mLet mJnz : 
   | store a₁ a₂ _ =>
     dsimp only [denote]; cases denoteArg vs a₁ <;> cases denoteArg vs a₂ <;> exact hf _ trivial
   | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> exact hf _ trivial
+  | callTable _ _ idx args _ =>
+    dsimp only [denote]; cases denoteArg vs idx <;> cases denoteArgs vs args <;> exact hf _ trivial
   | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> exact hf _ (by simp [htf])
   | jump j args =>
     dsimp only [denote]; cases lookupL ls _ j <;> cases denoteArgs vs args <;>
@@ -68,6 +70,8 @@ private theorem denote_miss_branch {rs : List Ty} (mJump mLet mJnz : Bool)
   | store a₁ a₂ _ =>
     dsimp only [denote]; cases denoteArg vs a₁ <;> cases denoteArg vs a₂ <;> trivial
   | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> trivial
+  | callTable _ _ idx args _ =>
+    dsimp only [denote]; cases denoteArg vs idx <;> cases denoteArgs vs args <;> trivial
   | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> simp [htf]
   | jump j args =>
     dsimp only [denote]; cases lookupL ls _ j <;> cases denoteArgs vs args <;> simp [htf]
@@ -205,6 +209,14 @@ private theorem exprIpCountFlat_eq {rs : List Ty} :
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [exprIpCountFlat, denote]; rw [ha]; dsimp only [exprIpCount]
+    have hk := exprIpCountFlat_eq k (CtxTypes.push (Tup.levels bs nv) hΓ) hΔ hwf.2
+      (nv + bs.length) nl
+    rw [hk]
+  | .callTable tbl bs idx args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, nv, nl => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨idx', hi⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
+    dsimp only [exprIpCountFlat, denote]; rw [hi, ha]; dsimp only [exprIpCount]
     have hk := exprIpCountFlat_eq k (CtxTypes.push (Tup.levels bs nv) hΓ) hΔ hwf.2
       (nv + bs.length) nl
     rw [hk]
@@ -701,6 +713,14 @@ private theorem exprFreeOfVarFlat_eq {I : Isa} (h : I.Hints) (x : Nat) {rs : Lis
     dsimp only [exprFreeOfVarL]
     rw [exprFreeOfVarFlat_eq h x k (CtxTypes.push (Tup.levels bs nv) hΓ) hΔ
       (trieProjMatch_insertVLevels (ts := bs) (nv := nv) hvm) hlm hwf.2 (nv + bs.length) nl]
+  | .callTable (bs := bs) _ idx args k, Γ, Δ, vs, ls, vd, ve, le,
+      hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [exprFreeOfVarFlat, denote]
+    rw [denoteArg_eq_flatArg hΓ hvm idx hwf.1.1, denoteArgs_eq_flatArgs hΓ hvm args hwf.1.2]
+    dsimp only [exprFreeOfVarL]
+    rw [exprFreeOfVarFlat_eq h x k (CtxTypes.push (Tup.levels bs nv) hΓ) hΔ
+      (trieProjMatch_insertVLevels (ts := bs) (nv := nv) hvm) hlm hwf.2 (nv + bs.length) nl]
   | .jnz c t e, Γ, Δ, vs, ls, vd, ve, le, hΓ, hΔ, hvm, hlm, hwf, nv, nl => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [exprFreeOfVarFlat, denote]
@@ -772,7 +792,7 @@ private theorem deferExtraNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
         intro e he
         cases e with
         | let_ _ _ => cases he
-        | load _ _ _ | store _ _ _ | call _ _ _ | jnz _ _ _ | jump _ _
+        | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _
         | ret _ | exit _ _ | hlt | group _ _ =>
           unfold deferExtraNext; simp only [hgate_f, Bool.false_eq_true, ↓reduceIte]
       refine denote_miss_const true false true (deferExtraNext I h fn nv nl ip st1 op0) false
@@ -1205,6 +1225,12 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List
               have hvm' := trieProjMatch_insertVLevels (ts := bs) (nv := nv) hvm
               rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + bs.length) nl (ip + 1)
                 st4 ft fwd fwdTgts]
+  | .callTable tbl bs idx args k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
+      nv, nl, ip, st, ft, fwd, fwdTgts => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [lowerFlatExpr, denote]
+    rw [denoteArg_eq_flatArg hΓ hvm idx hwf.1.1, denoteArgs_eq_flatArgs hΓ hvm args hwf.1.2]
+    rfl
   | .jnz c t e, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
       nv, nl, ip, st, ft, fwd, fwdTgts => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
@@ -1490,6 +1516,7 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs :
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .callTable _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
@@ -1575,6 +1602,8 @@ theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : L
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .callTable _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _, _, _
   | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
   | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _

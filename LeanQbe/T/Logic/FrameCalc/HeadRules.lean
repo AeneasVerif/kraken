@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.FrameCalc.Std.Join
+public import LeanQbe.T.Logic.SpecTable
 
 /-!
 # `FrameCalc.HeadRules`: Universal `O(1)` Head-Step Lemmas
@@ -362,6 +363,41 @@ theorem head_wp_call_ret {as bs : List Ty} {f : Sym} {args : Tup (Arg Val) as}
     W (.call f args fun r => .ret (retK r)) := by
   subst hvs; subst hks
   refine wp_call_of_spec _ _ ?_
+  simp only [wp_ret]; exact h
+
+theorem head_wp_callTable {as bs : List Ty} {tbl : CallTable}
+    {idx : Arg Val i32} {vidx : BitVec 32} {args : Tup (Arg Val) as} {vs : Tup Val as}
+    {k : Tup Val bs → Expr Val Cont rs}
+    (hidx : idx.val = vidx) (hvs : vals args = vs)
+    {f : Sym} (hf : tbl.targets[vidx.toNat]? = some f)
+    (h : Γ f as bs vs m (fun r m' => wp Γ Q X (k r) m') X) :
+    W (.callTable tbl idx args k) := by
+  subst hidx; subst hvs; exact wp_callTable_of_spec idx args k hf h
+
+theorem head_wp_callTable_hasTable {as bs : List Ty} {tbl : CallTable}
+    {specs : Nat → Spec as bs}
+    {idx : Arg Val i32} {vidx : BitVec 32} {args : Tup (Arg Val) as} {vs : Tup Val as}
+    {k : Tup Val bs → Expr Val Cont rs}
+    (hidx : idx.val = vidx) (hvs : vals args = vs)
+    (htbl : Γ.HasTable tbl specs)
+    (hlt : vidx.toNat < tbl.targets.length)
+    (h : specs vidx.toNat vs m (fun r m' => wp Γ Q X (k r) m') X) :
+    W (.callTable tbl idx args k) := by
+  subst hidx; subst hvs
+  exact Env.HasTable.wp_callTable htbl hlt h
+
+theorem head_wp_callTable_ret {as bs : List Ty} {tbl : CallTable}
+    {specs : Nat → Spec as bs}
+    {idx : Arg Val i32} {vidx : BitVec 32} {args : Tup (Arg Val) as} {vs : Tup Val as}
+    {retK : Tup Val bs → Tup (Arg Val) rs} {outPost : Post bs}
+    (hidx : idx.val = vidx) (hvs : vals args = vs)
+    (hks : (fun r m' => Q (vals (retK r)) m') = outPost)
+    (htbl : Γ.HasTable tbl specs)
+    (hlt : vidx.toNat < tbl.targets.length)
+    (h : specs vidx.toNat vs m outPost X) :
+    W (.callTable tbl idx args fun r => .ret (retK r)) := by
+  subst hidx; subst hvs; subst hks
+  refine Env.HasTable.wp_callTable htbl hlt ?_
   simp only [wp_ret]; exact h
 
 end HeadLemmas

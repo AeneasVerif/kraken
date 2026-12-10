@@ -1275,6 +1275,82 @@ private def stepCallSite (g : MVarId) (wpArgs : Array Expr) (callExpr : Expr)
   let some gSpec := subgoals.head? | throwError "fcall: spec lemma left no spec goal"
   return (gSpec, subgoals.tail, mkConst ``LeanQbe.T.wp)
 
+private def resolveTableHyp (Γ tbl : Expr) : MetaM Expr := do
+  let mut cands : Array (Name × Expr) := #[]
+  for d in lctxDecls (← getLCtx) do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    let ok ← withoutModifyingState do
+      let (_, _, concl) ← withReducible (forallMetaTelescopeReducing ty)
+      let concl ← whnfR concl.consumeMData
+      unless concl.isAppOfArity ``LeanQbe.T.Env.HasTable 5 do return false
+      unless ← withNewMCtxDepth (withReducible (isDefEq (concl.getArg! 0) Γ)) do return false
+      withNewMCtxDepth (withDefault (isDefEq (concl.getArg! 1) tbl))
+    if ok then cands := cands.push (d.userName, d.toExpr)
+  match cands with
+  | #[(_, e)] => return e
+  | #[] => throwError "fcall_tbl: no table hypothesis for {tbl} in context"
+  | _ =>
+    let names := MessageData.joinSep (cands.toList.map (m!"{·.1}")) ", "
+    throwError
+      "fcall_tbl: multiple table hypotheses for {tbl} ({names}); pass one with `fcall_tbl h`"
+
+private def stepCallTableSite (g : MVarId) (wpArgs : Array Expr) (callExpr : Expr)
+    (hTbl : Expr) : Sym.SymM (MVarId × List MVarId × Expr) := g.withContext do
+  let Γ := wpArgs[0]!
+  let rs := wpArgs[1]!
+  let Q := wpArgs[2]!
+  let X := wpArgs[3]!
+  let m := wpArgs[5]!
+  let tbl := callExpr.getArg! 3
+  let as := callExpr.getArg! 4
+  let bs := callExpr.getArg! 5
+  let idx := callExpr.getArg! 6
+  let args := callExpr.getArg! 7
+  let k := callExpr.getArg! 8
+  let idxRaw := mkApp2 (mkConst ``LeanQbe.T.Arg.val) (mkConst ``LeanQbe.T.i32) idx
+  let vidx ← normC0Term idxRaw
+  let hidx ← mkExpectedTypeHint (← mkEqRefl vidx) (← mkEq idxRaw vidx)
+  let valsRaw := mkApp2 (mkConst ``LeanQbe.T.vals) as args
+  let vs ← normC0Term valsRaw
+  let hvs ← mkExpectedTypeHint (← mkEqRefl vs) (← mkEq valsRaw vs)
+  let contLam ← withLocalDeclD `r (mkApp3 (mkConst ``LeanQbe.T.Tup)
+      (mkConst ``LeanQbe.T.Ty) (mkConst ``LeanQbe.T.Val) bs) fun r => do
+    let mTy ← inferType m
+    withLocalDeclD `m' mTy fun m' => do
+      mkLambdaFVars #[r, m'] (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m')
+  let hTblTy ← inferType hTbl
+  let (mvars, _, concl) ← withReducible (forallMetaTelescopeReducing hTblTy)
+  let concl ← whnfR concl.consumeMData
+  unless concl.isAppOfArity ``LeanQbe.T.Env.HasTable 5 do
+    throwError "fcall_tbl: hypothesis does not conclude `Env.HasTable`:{indentExpr concl}"
+  unless ← isDefEq (concl.getArg! 0) Γ do
+    throwError "fcall_tbl: table hypothesis environment does not match goal"
+  unless ← isDefEq (concl.getArg! 1) tbl do
+    throwError "fcall_tbl: table hypothesis `CallTable` does not match goal"
+  unless ← isDefEq (concl.getArg! 2) as do
+    throwError "fcall_tbl: table hypothesis argument signature does not match goal"
+  unless ← isDefEq (concl.getArg! 3) bs do
+    throwError "fcall_tbl: table hypothesis return signature does not match goal"
+  let specs ← instantiateMVars (concl.getArg! 4)
+  let hTblApp := mkAppN hTbl mvars
+  let idxNat := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) vidx
+  let targetsLen := mkApp2 (mkConst ``List.length [.zero]) (mkConst ``LeanQbe.T.Sym)
+    (mkApp (mkConst ``LeanQbe.T.CallTable.targets) tbl)
+  let ltTy ← mkAppM ``LT.lt #[idxNat, targetsLen]
+  let mvLt ← mkFreshExprSyntheticOpaqueMVar ltTy
+  let specTy := (mkAppN specs #[idxNat, vs, m, contLam, X]).headBeta
+  let mvSpec ← mkFreshExprSyntheticOpaqueMVar specTy
+  let pf ← mkAppOptM ``FC.Head.head_wp_callTable_hasTable
+    #[some Γ, some rs, some Q, some X, some m, some as, some bs, some tbl, some specs,
+      some idx, some vidx, some args, some vs, some k, some hidx, some hvs,
+      some hTblApp, some mvLt, some mvSpec]
+  g.assign pf
+  let extraBinders ← mvars.toList.filterMapM fun mv => do
+    let id := mv.mvarId!
+    return if ← id.isAssigned then none else some id
+  return (mvSpec.mvarId!, mvLt.mvarId! :: extraBinders, mkConst ``LeanQbe.T.wp)
+
 private partial def unfoldSpecHead (ty : Expr) : MetaM Expr :=
   withTransparency .default do
     let mut cur := ty.cleanupAnnotations.headBeta
@@ -1937,21 +2013,10 @@ private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
         cur := { cur with mvarId := mHidden }
   return cur
 
-public def runFcallGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr) (using? : Option Expr)
-    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
-    (v2 : Bool := false) :
+private def finishFcallGoal (g : Meta.Grind.Goal) (parent : LocalContext)
+    (gSpec : MVarId) (extraGoals : List MVarId) (postHead : Expr) (using? : Option Expr)
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext)) (v2 : Bool) :
     GrindTacticM (List Meta.Grind.Goal) := do
-  let some (wpArgs, callExpr) ← g.mvarId.withContext (wpHead? g.mvarId) |
-    throwError "fcall: goal is not a `wp … (.call …)` call site"
-  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 8 do
-    throwError "fcall: head expression is not a function call"
-  let parent := (← g.mvarId.getDecl).lctx
-  let hSpec ← g.mvarId.withContext do
-    match spec? with
-    | some h => pure h
-    | none => resolveCalleeHyp wpArgs[0]! (callExpr.getArg! 3)
-  let (gSpec, extraGoals, postHead) ← Elab.Tactic.Grind.liftGrindM <|
-    stepCallSite g.mvarId wpArgs callExpr hSpec
   let gSpec ← Elab.Tactic.Grind.liftGrindM (normCallSpecGoal gSpec v2)
   let contCountRef ← IO.mkRef (0 : Nat)
   let savedStepsRef ← IO.mkRef (#[] : Array (Array FC.Step))
@@ -2002,21 +2067,60 @@ public def runFcallGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr) (using? 
   let extraGrindGoals ← extraGoals.mapM (childGoal g parent)
   return finalConts ++ pureGoals ++ extraGrindGoals
 
-public def runGrindFcallImpl (h u : Option Term) (v2 : Bool) : GrindTacticM Unit := do
+public def runFcallGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr) (using? : Option Expr)
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
+    (v2 : Bool := false) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  let some (wpArgs, callExpr) ← g.mvarId.withContext (wpHead? g.mvarId) |
+    throwError "fcall: goal is not a `wp … (.call …)` call site"
+  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 8 do
+    throwError "fcall: head expression is not a function call"
+  let parent := (← g.mvarId.getDecl).lctx
+  let hSpec ← g.mvarId.withContext do
+    match spec? with
+    | some h => pure h
+    | none => resolveCalleeHyp wpArgs[0]! (callExpr.getArg! 3)
+  let (gSpec, extraGoals, postHead) ← Elab.Tactic.Grind.liftGrindM <|
+    stepCallSite g.mvarId wpArgs callExpr hSpec
+  finishFcallGoal g parent gSpec extraGoals postHead using? pendingDecls? v2
+
+public def runFcallTblGoalImpl (g : Meta.Grind.Goal) (tblSpec? : Option Expr)
+    (using? : Option Expr)
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
+    (v2 : Bool := false) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  let some (wpArgs, callExpr) ← g.mvarId.withContext (wpHead? g.mvarId) |
+    throwError "fcall_tbl: goal is not a `wp … (.callTable …)` call site"
+  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.callTable 9 do
+    throwError "fcall_tbl: head expression is not an indirect table call"
+  let parent := (← g.mvarId.getDecl).lctx
+  let hTbl ← g.mvarId.withContext do
+    match tblSpec? with
+    | some h => pure h
+    | none => resolveTableHyp wpArgs[0]! (callExpr.getArg! 3)
+  let (gSpec, extraGoals, postHead) ← Elab.Tactic.Grind.liftGrindM <|
+    stepCallTableSite g.mvarId wpArgs callExpr hTbl
+  finishFcallGoal g parent gSpec extraGoals postHead using? pendingDecls? v2
+
+public def runGrindFcallImpl (h u : Option Term) (v2 : Bool) (tbl : Bool := false) :
+    GrindTacticM Unit := do
   let g ← Elab.Tactic.Grind.getMainGoal
   let spec? ← g.mvarId.withContext do h.mapM (FC.elabUsing ·)
   let using? ← g.mvarId.withContext do u.mapM (FC.elabUsing ·)
-  let res ← runFcallGoalImpl g spec? using? (v2 := v2)
+  let res ← if tbl then runFcallTblGoalImpl g spec? using? (v2 := v2)
+            else runFcallGoalImpl g spec? using? (v2 := v2)
   Elab.Tactic.Grind.replaceMainGoal res
 
-public def runTacFcallImpl (h u : Option Term) (v2 : Bool) : TacticM Unit := do
+public def runTacFcallImpl (h u : Option Term) (v2 : Bool) (tbl : Bool := false) :
+    TacticM Unit := do
   let g ← getMainGoal
   let decl ← g.getDecl
   let spec? ← g.withContext do h.mapM (FC.elabUsing ·)
   let using? ← g.withContext do u.mapM (FC.elabUsing ·)
+  let p := some (decl.lctx, decl.localInstances, {})
   let residual ← FC.runIsolated g fun eg => do
-    let gs ← runFcallGoalImpl { eg with mvarId := g } spec? using?
-      (pendingDecls? := some (decl.lctx, decl.localInstances, {})) (v2 := v2)
+    let gs ← if tbl then runFcallTblGoalImpl { eg with mvarId := g } spec? using? p v2
+             else runFcallGoalImpl { eg with mvarId := g } spec? using? p v2
     return gs.map (·.mvarId)
   replaceMainGoal residual
 

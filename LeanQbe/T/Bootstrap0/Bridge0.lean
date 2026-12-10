@@ -157,6 +157,7 @@ def tflatToTFlat0 (tbl : List (Sym × Sym0)) {rs : List Ty} :
     let args0 ← tupArgsToList0 as args
     let k0 ← tflatToTFlat0 tbl k
     .ok (.call fid as0 bs0 args0 k0)
+  | .callTable .. => .error "ofTFlatModule: callTable not supported in Bootstrap0"
   | .jnz c t e => do
     let c0 ← argToArg0 .bool c
     let t0 ← tflatToTFlat0 tbl t

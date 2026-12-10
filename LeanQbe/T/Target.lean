@@ -721,6 +721,17 @@ structure FrameIsa (Reg Directive : Type) where
   `(nslots, saved)` and replacing `restoreCs ++ epilogue (nslots + saved.length)` with
   `enterFn?`. -/
   leaveFn? : Option (Nat → List Reg → List Directive × FlagMask) := none
+  /-- Optional caller-saved allocatable register carrying the `i32` table index into
+  `callTable` (`none` = target does not enable indirect call tables). -/
+  callIdxReg? : Option Reg := none
+  /-- Fixed byte stride between consecutive trampoline entries emitted by `emitTable`
+  (e.g. `8` on x86-64, `4` on AArch64). -/
+  tableStride : Nat := 0
+  /-- Emit an indirect call sequence through jump table `tbl` using zero-extended index
+  register `idxReg`. -/
+  callTable : Sym → Reg → List Directive := fun _ _ => []
+  /-- Emit the executable `.text` trampoline table for `tbl`. -/
+  emitTable : CallTable → List Directive := fun _ => []
 
 structure Isa where
   Reg : Type
@@ -820,6 +831,9 @@ mutual
   | .store (t := t) _ _ k => I.isLegalTy i64 && I.isLegalTy t && k.backendOk I
   | .call _ (as := as) (bs := bs) _ k =>
     (I.assignArgs as).isSome && (I.assignRets bs).isSome && (k (Tup.units bs)).backendOk I
+  | .callTable _ (as := as) (bs := bs) _ _ k =>
+    I.frame.callIdxReg?.isSome && I.isLegalTy i32 &&
+      (I.assignArgs as).isSome && (I.assignRets bs).isSome && (k (Tup.units bs)).backendOk I
   | .jnz _ t e => I.isLegalTy .bool && t.backendOk I && e.backendOk I
   | .jump (ts := ts) _ _ => ts.all I.isLegalTy
   | .ret _ => (I.assignRets rs).isSome
@@ -1770,6 +1784,26 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
             ra ⋆
           region (M.getGpr s f.sp) (f.frameSize (nslots + saved.length)) ⋆ G)) post :=
     by intros; contradiction
+  callIdxReg_disj : ∀ {r}, f.callIdxReg? = some r →
+    r ∈ f.allocatable ∧ r ∉ f.argRegs ∧ r ∉ f.scratch ∧ r ∉ f.calleeSaved ∧
+    r ∉ f.raRegs ∧ r ≠ f.sp :=
+    by intros; contradiction
+  callTable_spec : ∀ {h k tblName r} {idx : BitVec 32} {s G post},
+    f.callIdxReg? = some r →
+    (f.callTable tblName r).IsInfixAt (M.prog h) k →
+    AbiGprHolds (M.getGpr s r) i32 idx →
+    (M.mem s =⋆ region (M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes) f.raBytes ⋆ G) →
+    (∀ s', M.getGpr s' f.sp = M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes →
+      M.Frame condReads s s' (f.sp :: f.raRegs ++ f.scratch) [] FlagMask.all →
+      P.raReg s' (M.addrOf h (k + (f.callTable tblName r).length)) →
+      (M.mem s' =⋆
+        P.RetAddr (M.getGpr s' f.sp) (M.addrOf h (k + (f.callTable tblName r).length)) ⋆ G) →
+      Eventually (M.step h) post
+        (M.mkState s' (M.ofBits
+          (M.addrBits (M.labelAddr h tblName) +
+            BitVec.ofNat 64 (f.tableStride * idx.toNat))))) →
+    M.Run h k s post :=
+    by intros; contradiction
 
 structure FrameTarget {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
     (condReads : C → FlagMask) : Type extends FramePreds M where
@@ -2245,6 +2279,24 @@ variable (T : Target)
             (T.mach.mem (T.mach.data st) =⋆
               Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆ F ⋆ R)))
       (T.mach.mkState s (T.mach.labelAddr h sym))
+
+/-- Behavioral contract for emitted `.text` trampoline tables (`Ruling Q1`): for every
+`tbl ∈ tables` and entry `tbl.targets[i]? = some f`, jumping to `labelAddr h tbl.name +
+tableStride * i` steps cleanly to `labelAddr h f` preserving memory and all non-scratch
+registers/flags. Vacuously `True` when `tables = []`. -/
+@[expose] def TablesOk (h : T.mach.Host) (tables : List CallTable) : Prop :=
+  ∀ tbl ∈ tables, ∀ (i : Nat) (f : Sym), tbl.targets[i]? = some f →
+    let slotAddr := T.mach.ofBits
+      (T.mach.addrBits (T.mach.labelAddr h tbl.name) +
+        BitVec.ofNat 64 (T.frame.tableStride * i))
+    ∀ s, Eventually (T.mach.step h)
+      (fun st => T.mach.pc st = T.mach.labelAddr h f ∧
+        T.mach.Frame T.gpr.condReads s (T.mach.data st) T.frame.scratch [] FlagMask.none ∧
+        T.mach.mem (T.mach.data st) = T.mach.mem s)
+      (T.mach.mkState s slotAddr)
+
+theorem TablesOk_nil (h : T.mach.Host) : T.TablesOk h [] :=
+  fun _ hmem => nomatch hmem
 end Target
 
 theorem core_bitcount_and_fp_gates (n : Nat) (f : Fmt)

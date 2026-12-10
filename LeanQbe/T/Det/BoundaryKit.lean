@@ -471,6 +471,12 @@ theorem expr_checkCallsOk_mono {al₁ al₂ : List SigEntry} {exits : List Sym}
     simp only [Expr.checkCallsOk, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at h ⊢
     rcases h with ⟨⟨s, hs, rfl⟩, hk⟩
     exact ⟨⟨(f, as, bs), hmono _ hs, rfl⟩, expr_checkCallsOk_mono hmono (k (Tup.units bs)) hk⟩
+  | .callTable tbl (as := as) (bs := bs) _ _ k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
+      SigEntry.beq_iff_eq] at h ⊢
+    refine ⟨fun f hf => ?_, expr_checkCallsOk_mono hmono (k (Tup.units bs)) h.2⟩
+    rcases h.1 f hf with ⟨s, hs, rfl⟩
+    exact ⟨(f, as, bs), hmono _ hs, rfl⟩
   | .jnz _ t e, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨expr_checkCallsOk_mono hmono t h.1, expr_checkCallsOk_mono hmono e h.2⟩

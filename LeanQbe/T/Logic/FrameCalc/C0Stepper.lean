@@ -57,6 +57,10 @@ syntax (name := grindFcallTac) "fcall" (ppSpace colGt term)? (" using " term)? :
 syntax (name := tacFcall) "fcall" (ppSpace colGt term)? (" using " term)? : tactic
 syntax (name := grindFcallV2Tac) "fcall!" (ppSpace colGt term)? (" using " term)? : grind
 syntax (name := tacFcallV2) "fcall!" (ppSpace colGt term)? (" using " term)? : tactic
+syntax (name := grindFcallTblTac) "fcall_tbl" (ppSpace colGt term)? (" using " term)? : grind
+syntax (name := tacFcallTbl) "fcall_tbl" (ppSpace colGt term)? (" using " term)? : tactic
+syntax (name := grindFcallTblV2Tac) "fcall_tbl!" (ppSpace colGt term)? (" using " term)? : grind
+syntax (name := tacFcallTblV2) "fcall_tbl!" (ppSpace colGt term)? (" using " term)? : tactic
 
 end FC.C0Stepper
 
@@ -101,6 +105,13 @@ public def runFcallGoal (g : Meta.Grind.Goal) (spec? : Option Expr) (using? : Op
   let v2 := v2 || framecalc.fcall.v2.get (← getOptions)
   runFcallGoalImpl g spec? using? (pendingDecls? := pendingDecls?) (v2 := v2)
 
+/-- Auto-frame a `wp … (.callTable …)` indirect call site against `tblSpec?`. -/
+public def runFcallTblGoal (g : Meta.Grind.Goal) (tblSpec? : Option Expr) (using? : Option Expr)
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
+    (v2 : Bool := false) : GrindTacticM (List Meta.Grind.Goal) := do
+  let v2 := v2 || framecalc.fcall.v2.get (← getOptions)
+  runFcallTblGoalImpl g tblSpec? using? (pendingDecls? := pendingDecls?) (v2 := v2)
+
 @[grind_tactic ftacticTac] public def evalFtactic : GrindTactic := fun stx => do
   let `(grind| ftactic => $seq:tacticSeq) := stx | throwUnsupportedSyntax
   runFtacticImpl seq
@@ -133,6 +144,22 @@ or stuck memory steps). -/
 @[tactic tacFcallV2] public def evalTacFcallV2 : Tactic := fun stx => do
   let `(tactic| fcall! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
   runTacFcallImpl h u (v2 := true)
+
+@[grind_tactic grindFcallTblTac] public def evalGrindFcallTbl : GrindTactic := fun stx => do
+  let `(grind| fcall_tbl $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
+  runGrindFcallImpl h u (v2 := framecalc.fcall.v2.get (← getOptions)) (tbl := true)
+
+@[tactic tacFcallTbl] public def evalTacFcallTbl : Tactic := fun stx => do
+  let `(tactic| fcall_tbl $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
+  runTacFcallImpl h u (v2 := framecalc.fcall.v2.get (← getOptions)) (tbl := true)
+
+@[grind_tactic grindFcallTblV2Tac] public def evalGrindFcallTblV2 : GrindTactic := fun stx => do
+  let `(grind| fcall_tbl! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
+  runGrindFcallImpl h u (v2 := true) (tbl := true)
+
+@[tactic tacFcallTblV2] public def evalTacFcallTblV2 : Tactic := fun stx => do
+  let `(tactic| fcall_tbl! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
+  runTacFcallImpl h u (v2 := true) (tbl := true)
 
 end FC.C0Stepper
 

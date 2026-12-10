@@ -990,6 +990,7 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
               (insertRKinds env nv sig.retKinds) hid k hdrOnly
           else none
       | none => none
+  | .callTable _ _ _ _ _ => none
   | .jnz c t e =>
       match argInfo nv env .bool c with
       | some ci =>
@@ -1144,6 +1145,7 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
       dsimp only [relocCheckFlatAux] at h
       peel_det h
       exact relocCheckFlatAux_opsDet k h
+  | .callTable _ _ _ _ _, h => by cases h
   | .jnz c t e, h => by
       dsimp only [relocCheckFlatAux] at h
       peel1 h => ci hci

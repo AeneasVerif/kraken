@@ -388,6 +388,23 @@ Strict tail recursion on `.let_`, `.load`, `.store`, `.jnz`, `.jump`, and `.grou
           | .exit sym eargs arena' => .exit sym eargs arena'
         | none => .ub
       | none => .ub
+    | .callTable tbl (as := as) bs idx args k =>
+      match evalArgArray vs idx, evalArgsArray vs args with
+      | some vidx, some vargs =>
+        match tbl.targets[vidx.toNat]? with
+        | some f =>
+          match lookup f as bs with
+          | some calleeTf =>
+            match interpFlatCore lookup shrinkFn fuel [] (pushTupArray vargs #[]) calleeTf arena
+            with
+            | .ok rets arena' =>
+              interpFlatCore lookup shrinkFn fuel ls (pushTupArray rets vs) k arena'
+            | .outOfFuel => .outOfFuel
+            | .ub => .ub
+            | .exit sym eargs arena' => .exit sym eargs arena'
+          | none => .ub
+        | none => .ub
+      | _, _ => .ub
     | .jnz c t e =>
       match evalArgArray vs c with
       | some true => interpFlatCore lookup shrinkFn fuel ls vs t arena
@@ -631,6 +648,21 @@ public theorem ArenaSameBases.trans {a b c : ArenaMem}
           | .exit sym eargs m' => .exit sym eargs m'
         | none => .ub
       | none => .ub
+    | .callTable tbl (as := as) bs idx args k =>
+      match specEvalArg vs idx, specEvalArgs vs args with
+      | some vidx, some vargs =>
+        match tbl.targets[vidx.toNat]? with
+        | some f =>
+          match lookupFnLinear fm f as bs with
+          | some calleeTf =>
+            match specInterpFlat fm fuel [] (pushTup vargs []) calleeTf m with
+            | .ok rets m' => specInterpFlat fm fuel ls (pushTup rets vs) k m'
+            | .outOfFuel => .outOfFuel
+            | .ub => .ub
+            | .exit sym eargs m' => .exit sym eargs m'
+          | none => .ub
+        | none => .ub
+      | _, _ => .ub
     | .jnz c t e =>
       match specEvalArg vs c with
       | some true => specInterpFlat fm fuel ls vs t m
@@ -986,6 +1018,57 @@ public theorem interpFlatCore_eq_specInterpFlat (fm : FlatModule)
               rw [← pushTupArray_toList_reverse res' vs_a]
               exact interpFlatCore_eq_specInterpFlat fm lookup hlook shrinkFn hshrink base fuel
                 ls_l ls_f (pushTupArray res' vs_a) k arena' m' hmem' (framesSim_pushTup res' hsim)
+    | callTable tbl bs idx args k =>
+      dsimp only [interpFlatCore, specInterpFlat]
+      rw [evalArgArray_eq, evalArgsArray_eq]
+      cases specEvalArg vs_a.toList.reverse idx with
+      | none => trivial
+      | some vidx =>
+        cases specEvalArgs vs_a.toList.reverse args with
+        | none => trivial
+        | some vargs =>
+          dsimp only
+          cases tbl.targets[vidx.toNat]? with
+          | none => trivial
+          | some f =>
+            dsimp only
+            rw [hlook]
+            cases lookupFnLinear fm f _ bs with
+            | none => trivial
+            | some calleeTf =>
+              dsimp only
+              have hinit_rev : (pushTupArray vargs #[]).toList.reverse = pushTup vargs [] := by
+                rw [pushTupArray_toList_reverse]; rfl
+              have hcallee := interpFlatCore_eq_specInterpFlat fm lookup hlook shrinkFn hshrink base
+                fuel [] [] (pushTupArray vargs #[]) calleeTf arena m hmem (.nil _)
+              rw [hinit_rev] at hcallee
+              cases h1 : interpFlatCore lookup shrinkFn fuel [] (pushTupArray vargs #[])
+                  calleeTf arena with
+              | outOfFuel =>
+                cases h2 : specInterpFlat fm fuel [] (pushTup vargs []) calleeTf m <;>
+                  rw [h1, h2] at hcallee <;>
+                  (dsimp only at *; first | exact hcallee | exact False.elim hcallee)
+              | ub =>
+                cases h2 : specInterpFlat fm fuel [] (pushTup vargs []) calleeTf m <;>
+                  rw [h1, h2] at hcallee <;>
+                  (dsimp only at *; first | exact hcallee | exact False.elim hcallee)
+              | exit sym eargs arena' =>
+                cases h2 : specInterpFlat fm fuel [] (pushTup vargs []) calleeTf m <;>
+                  rw [h1, h2] at hcallee <;>
+                  (dsimp only at *; first | exact hcallee | exact False.elim hcallee)
+              | ok res' arena' =>
+                cases h2 : specInterpFlat fm fuel [] (pushTup vargs []) calleeTf m with
+                | outOfFuel => rw [h1, h2] at hcallee; exact False.elim hcallee
+                | ub => rw [h1, h2] at hcallee; exact False.elim hcallee
+                | exit _ _ _ => rw [h1, h2] at hcallee; exact False.elim hcallee
+                | ok rets m' =>
+                  rw [h1, h2] at hcallee
+                  rcases hcallee with ⟨rfl, hmem'⟩
+                  dsimp only
+                  rw [← pushTupArray_toList_reverse res' vs_a]
+                  exact interpFlatCore_eq_specInterpFlat fm lookup hlook shrinkFn hshrink base fuel
+                    ls_l ls_f (pushTupArray res' vs_a) k arena' m' hmem'
+                    (framesSim_pushTup res' hsim)
     | jnz c t e =>
       dsimp only [interpFlatCore, specInterpFlat]
       rw [evalArgArray_eq]

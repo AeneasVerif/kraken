@@ -106,6 +106,7 @@ mutual
     lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt
   | .call _ (as := as) bs _ k =>
     as.all (isDirectScalarTy lt) && bs.all (isDirectScalarTy lt) && k.isLegalDirect lt
+  | .callTable _ _ _ _ _ => false
   | .jnz _ t e => t.isLegalDirect lt && e.isLegalDirect lt
   | .jump (ts := ts) _ _ => ts.all (isDirectScalarTy lt)
   | .ret _ => rs.all (isDirectScalarTy lt)
@@ -154,6 +155,7 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
       .call f (as := lt.legalSig as) (bs := lt.legalSig bs) (joinArgs lt args') fun res =>
         legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls
     | none => .hlt
+  | .callTable _ _ _ _ _, _, _ => .hlt
   | .jnz c t e, vs, ls =>
     match denoteArg vs c with
     | some c' => .jnz (legalArg lt c').1 (legalTFlatExpr lt t vs ls) (legalTFlatExpr lt e vs ls)

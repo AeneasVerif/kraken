@@ -72,6 +72,9 @@ private theorem spliceRet_opsDet {calleeRs callerRs : List Ty} (j₁ : Unit)
   | call _ _ _ ih =>
     intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
     exact ih _ _ h
+  | callTable _ _ _ _ ih =>
+    intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
+    exact ih _ _ h
   | jnz _ _ _ iht ihe =>
     intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
     exact bool_and_both_det h iht ihe
@@ -123,6 +126,9 @@ private theorem inlineExpr_opsDet {cands : List Fn}
       refine ⟨ih _ _ h, ?_⟩
       exact spliceRet_opsDet () (hwf_fn (Arg (fun _ => Unit)) (fun _ => Unit)
         (fun _ => Unit) (fun _ => Unit) args₁ (Tup.units fn.as)) hexpr_fn
+  | callTable _ _ _ _ ih =>
+    intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
+    exact ih _ _ h
   | jnz _ _ _ iht ihe =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact bool_and_both_det h iht ihe

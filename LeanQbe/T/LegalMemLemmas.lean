@@ -87,6 +87,9 @@ private theorem exprSupports_of_wf_toTFlat (target : LegalTarget) :
     simp only [Bool.and_eq_true] at hs
     exact ExprSupports.call f args₂ k₂ hs.1.1 hs.1.2 fun xs =>
       ih (Tup.levels bs nv) xs (nv + bs.length) nl hs.2
+  | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ _ _ _ _ =>
+    intro _ _ hs
+    cases hs
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc ht he iht ihe =>
     intro nv nl hs
     dsimp only [toTFlat, TFlat.supportsSource] at hs
@@ -211,6 +214,9 @@ private theorem legalExpr_wp (target : LegalTarget) (hv : target.valid = true)
         (CGoodWp.pushSplit target hG bs xs) hD (hs_k xs) (hPost xs m' hP)
     · rintro g cs' ys m' ⟨cs, hcs, xs, rfl, hE⟩
       exact ⟨cs, hcs, xs, rfl, hExit g cs xs m' hE⟩
+  | callTable _ _ _ _ _ =>
+    intro _ _ hSupp _ _ _ _
+    cases hSupp
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc ht he iht ihe =>
     intro hG hD hSupp Q X m hwp
     cases hSupp with | jnz _ _ _ hst hse =>

@@ -73,7 +73,7 @@ mutual
 /-- Compute AST node size and jump counts to `targetId` and `.subst` labels directly on `TFlat`. -/
 def peelMetricsFlat {rs : List Ty} (targetId nextId : Nat)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × PeelLFlat rs ts)) : TFlat rs → Metrics
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
     let m := peelMetricsFlat targetId nextId inLD inLE k
     ⟨1 + m.size, m.targetJumps, m.substJumps⟩
   | .jnz _ t e =>
@@ -118,7 +118,7 @@ mutual
 def hasPeelSite {rs : List Ty} (budget : Nat) :
     TFlat rs → Nat → Trie ((ts : List Ty) × PeelLFlat rs ts) → Bool
   | .let_ _ k, inLD, inLE | .load _ _ k, inLD, inLE
-  | .store _ _ k, inLD, inLE | .call _ _ _ k, inLD, inLE =>
+  | .store _ _ k, inLD, inLE | .call _ _ _ k, inLD, inLE | .callTable _ _ _ _ k, inLD, inLE =>
     hasPeelSite budget k inLD inLE
   | .jnz _ t e, inLD, inLE =>
     hasPeelSite budget t inLD inLE || hasPeelSite budget e inLD inLE
@@ -171,6 +171,13 @@ def peelAuxFlat {rs : List Ty} (budget depth : Nat) :
   | .call f bs args k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let args' := flattenArgs (resolveEnvArgs inVD inVE args)
     .call f bs (idxArgs outVD args')
+      (peelAuxFlat budget depth k (inVD + bs.length)
+        (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
+        inLD inLE (outVD + bs.length) outLD)
+  | .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let idx' := flattenArg (resolveEnvArg inVD inVE idx)
+    let args' := flattenArgs (resolveEnvArgs inVD inVE args)
+    .callTable tbl bs (idxArg outVD idx') (idxArgs outVD args')
       (peelAuxFlat budget depth k (inVD + bs.length)
         (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
         inLD inLE (outVD + bs.length) outLD)

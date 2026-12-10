@@ -826,6 +826,7 @@ mutual
     | .call f (bs := bs) args k => do
       let outs ← emitCall f bs args
       goExpr (k outs)
+    | .callTable _ _ _ _ => throw "PrintQbe: callTable is not supported by stock QBE"
     | .jnz c t e => do
       let jt ← freshJ
       let je ← freshJ

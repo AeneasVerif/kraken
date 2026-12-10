@@ -278,6 +278,13 @@ private theorem validateInlineFlat_eq {W : Ty → Type} {LFlat L : List Ty → T
          rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only),
         rw [ih (outVD' := 0) (outLD' := 0) (b, pk) (ctxTypes_pushTup_rev (noneArgTup bs) hΓ)
           (trieCtxMatch_insertTupEnv hmV (noneArgTup bs)) hlr hk],
+    fun ⟨b, plan⟩ _ bs idx args k hΓ _ hmV hlr hwf ih => by
+      vi_node1 validateInlineFlat.eq_def, validateInline.eq_def, b, b, plan, pk,
+        (obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote];
+         rw [denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi ctDflt,
+           denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only),
+        rw [ih (outVD' := 0) (outLD' := 0) (b, pk) (ctxTypes_pushTup_rev (noneArgTup bs) hΓ)
+          (trieCtxMatch_insertTupEnv hmV (noneArgTup bs)) hlr hk],
     @fun _ _ vs ls inVD _ _ _ inVE _ ⟨b, plan⟩ c t e hΓ _ hmV _ hwf iht ihe => by
       vi_succ validateInlineFlat.eq_def, validateInline.eq_def, b, b,
         (obtain ⟨hc, ht, he⟩ := wf_jnz hwf; dsimp only [denote];
@@ -386,6 +393,26 @@ local macro "ct_rw_rel" eqP:Lean.Parser.Tactic.rwRule "," eqF:Lean.Parser.Tactic
           (fun _ _ od => Arg.var (some od)) hmV bs outVD
         rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
         exact congrArg (TFlat.call f bs _) (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+    | _ => rw [$eqP, $eqF]; simp only; rfl,
+  @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan tbl bs idx args k hΓ _ hmV hlr hwf ih => by
+    obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]
+    rw [denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi ctDflt,
+      denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
+    cases plan with
+    | node1 pk =>
+      rw [$eqP, $eqF]; simp only
+      cases toRealArg? (flattenArg (resolveEnvArg inVD inVE idx ctDflt)) with
+      | none => rfl
+      | some _ =>
+        cases toRealArgs? (flattenArgs (resolveEnvArgs inVD inVE args ctDflt)) with
+        | none => rfl
+        | some _ =>
+          dsimp only [toTFlat]
+          have hfresh := trieCtxMatch_insertFreshWith
+            (fun _ _ od => Arg.var (some od)) hmV bs outVD
+          rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
+          exact congrArg (TFlat.callTable tbl bs _ _)
+            (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
     | _ => rw [$eqP, $eqF]; simp only; rfl,
   @fun _ _ _ _ inVD _ _ _ inVE _ plan c t e hΓ _ hmV _ hwf iht ihe => by
     obtain ⟨hc, ht, he⟩ := wf_jnz hwf
@@ -647,6 +674,13 @@ private theorem validateCTPlanFlat_both {rs : List Ty} :
       vct_node1 validateCTPlanFlat.eq_def, validateCTPlan.eq_def, plan, pk,
         (obtain ⟨ha, hk⟩ := wf_call hwf; dsimp only [denote];
          rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]),
+        exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
+          (trieCtxMatch_insertTupEnv hmV _) hlr hk,
+    fun plan _ bs idx args k hΓ _ hmV hlr hwf ih => by
+      vct_node1 validateCTPlanFlat.eq_def, validateCTPlan.eq_def, plan, pk,
+        (obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote];
+         rw [denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi ctDflt,
+           denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]),
         exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
           (trieCtxMatch_insertTupEnv hmV _) hlr hk,
     @fun _ _ _ _ inVD _ _ _ inVE _ plan c t e hΓ _ hmV _ hwf iht ihe => by

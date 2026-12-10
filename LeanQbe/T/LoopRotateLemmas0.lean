@@ -430,6 +430,10 @@ theorem flatExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
     exact fun hG hD => .call f (flatOptArgs_trel hG hargs) fun x₁ x₂ => ih (someVarsToOpt x₁)
       (someVarsToOpt x₂) (OptWfRel.append_someVars hG x₁ x₂)
       (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD)
+  | callTable tbl hidx hargs _ ih =>
+    exact fun hG hD => .callTable tbl (flatOptArg_argRel hG hidx) (flatOptArgs_trel hG hargs)
+      fun x₁ x₂ => ih (someVarsToOpt x₁) (someVarsToOpt x₂) (OptWfRel.append_someVars hG x₁ x₂)
+        (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD)
   | jnz hc _ _ iht ihe => exact fun hG hD => .jnz (flatOptArg_argRel hG hc) (iht hG hD) (ihe hG hD)
   | jump hj hargs =>
     intro _ _ hG hD
@@ -866,6 +870,17 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact ⟨P, E, hΓ, fun r m' hp => ih _ r (hkk _ _) hvk (NoneDeadOpt.append_someVars
       (NoneDeadOpt.sub (TrieSub.addArgKeys argsk sk) hnd) _ _) (SomeValEq.append_someVars hG r)
       hDk hD m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro _ _ _ _ _ hwk hval hnd hG hDk hD _ ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rcases hwk.rhs_callTable with ⟨idxk, argsk, _, rfl, hidxk, hargsk, hkk⟩
+    dsimp only [validateLeaf] at hval
+    rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk, ⟨⟩⟩; dsimp only [flatExpr]; simp only [wp]
+    rw [flatOptArg_val_of_inSet hnd hG hidxk hidx (Arg.InSet.addArgKey _ _),
+      flatOptArgs_vals_of_inSet hnd hG hargsk hargs
+        ((ArgsInSet.addArgKeys _ _).mono (TrieSub.addArgKey _ _))]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp => ih _ r (hkk _ _) hvk (NoneDeadOpt.append_someVars
+      (NoneDeadOpt.sub ((TrieSub.addArgKeys argsk sk).trans (TrieSub.addArgKey idxk _)) hnd) _ _)
+      (SomeValEq.append_someVars hG r) hDk hD m' (hP r m' hp), hE⟩
   | jnz hc _ _ iht ihe =>
     intro _ _ _ _ _ hwk hval hnd hG hDk hD m hw2
     rcases hwk.rhs_jnz with ⟨ck, _, _, rfl, hck, htk, hek⟩; dsimp only [validateLeaf] at hval
@@ -1188,6 +1203,7 @@ theorem flatExpr_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List
   | store _ _ _ ih => exact fun hD hc => ih hD hc
   | load _ _ _ ih => exact fun hD hc => ih (some (.var ())) () hD hc
   | call _ _ _ ih => exact fun hD ⟨hf, hc⟩ => ⟨hf, ih _ _ hD hc⟩
+  | callTable _ _ _ _ ih => exact fun hD ⟨hf, hc⟩ => ⟨hf, ih _ _ hD hc⟩
   | jnz _ _ _ iht ihe => exact fun hD ⟨ht, he⟩ => ⟨iht hD ht, ihe hD he⟩
   | @jump _ _ _ j₁ _ _ _ hj _ =>
     intro hD _

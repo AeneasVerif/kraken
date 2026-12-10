@@ -133,6 +133,7 @@ theorem interpFlat_simCont (M : Module) (P : Prog) (hc : compile M = .ok P)
       hcode hsup hinterp => by
     have ih := interpFlat_simCont M P hc fuelBound hcall fuel' (by omega)
     cases tf with
+    | callTable _ _ _ _ _ => simp [tflatFiSupported] at hsup
     | let_ op k =>
       rename_i ts
       dsimp only [interpFlat] at hinterp

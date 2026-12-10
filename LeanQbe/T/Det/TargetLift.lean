@@ -91,6 +91,8 @@ private theorem expr_callsOk_mono {allowed allowed' : List SigEntry} {exits : Li
   | .load _ _ k, h => expr_callsOk_mono hsub (k ()) h
   | .store _ _ k, h => expr_callsOk_mono hsub k h
   | .call _ (bs := bs) _ k, h => ⟨hsub _ h.1, expr_callsOk_mono hsub (k (Tup.units bs)) h.2⟩
+  | .callTable _ (bs := bs) _ _ k, h =>
+      ⟨fun f hf => hsub _ (h.1 f hf), expr_callsOk_mono hsub (k (Tup.units bs)) h.2⟩
   | .jnz _ t e, h => ⟨expr_callsOk_mono hsub t h.1, expr_callsOk_mono hsub e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, h => h

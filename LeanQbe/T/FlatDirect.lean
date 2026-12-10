@@ -36,6 +36,9 @@ def TFlat.extAux {rs : List Ty} :
   | .load _ _ k, cs, xs => k.extAux cs xs
   | .store _ _ k, cs, xs => k.extAux cs xs
   | .call g (as := as) bs _ k, cs, xs => k.extAux (addCalleeSig g as bs cs) xs
+  | .callTable tbl (as := as) bs _ _ k, cs, xs =>
+    let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
+    k.extAux cs₁ xs
   | .jnz (.imm b) t e, cs, xs =>
     if b then t.extAux cs xs else e.extAux cs xs
   | .jnz (.var _) t e, cs, xs =>

@@ -294,6 +294,9 @@ public theorem stripPrefetchFlat_wfCheck {rs : List Ty} :
   | .call _ _ _ k, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+  | .callTable _ _ _ _ k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
   | .jnz _ t e, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨⟨hwf.1.1, stripPrefetchFlat_wfCheck t hwf.1.2⟩, stripPrefetchFlat_wfCheck e hwf.2⟩
@@ -328,6 +331,7 @@ private theorem stripPrefetchFlat_callsOkTF {allowed : List SigEntry} {exits : L
   | .load _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .store _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .call _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
+  | .callTable _ _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
   | .jnz _ t e, hc => ⟨stripPrefetchFlat_callsOkTF t hc.1, stripPrefetchFlat_callsOkTF e hc.2⟩
   | .jump _ _, hc => hc
   | .ret _, hc => hc
@@ -400,6 +404,18 @@ private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs}
       and_congr_right fun _ => and_congr_left fun _ =>
         forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
           stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m'
+  | .callTable tbl bs idx args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨idx', hdi⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
+    dsimp only [stripPrefetchFlat, denote]
+    rw [hdi, hda]
+    dsimp only [wp]
+    exact exists_congr fun f => and_congr_right fun _ =>
+      exists_congr fun P => exists_congr fun E =>
+        and_congr_right fun _ => and_congr_left fun _ =>
+          forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
+            stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m'
   | .jnz c t e, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨c', hdc⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)

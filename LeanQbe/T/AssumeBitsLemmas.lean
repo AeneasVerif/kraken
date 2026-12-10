@@ -1154,6 +1154,14 @@ theorem assumeBits_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshABVals _ r b) r hD (b + _) (ABEnv.updTup ρ b r) F (hG.freshABVals r)
         (hF.updTup r) m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hD b ρ F hG hF m hw
+    dsimp only [wp, assumeBits] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [(hidx.abGood hG).1, hargs.abOut_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshABVals _ r b) r hD (b + _) (ABEnv.updTup ρ b r) F (hG.freshABVals r)
+        (hF.updTup r) m' (hP r m' hp), hE⟩
   | jnz hc _ _ iht ihe =>
     intro hD b ρ F hG hF m hw
     dsimp only [wp, assumeBits] at hw ⊢
@@ -1364,6 +1372,10 @@ theorem assumeBits_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     intro G' hG b F
     exact .call f (TRel.abOut_rel hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshABVals xs₁ xs₂ b) (b + _) F
+  | callTable tbl hidx hargs _ ih =>
+    intro G' hG b F
+    exact .callTable tbl (hidx.abRel hG).1 (TRel.abOut_rel hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshABVals xs₁ xs₂ b) (b + _) F
   | jnz hc _ _ iht ihe =>
     intro G' hG b F
     obtain ⟨ho, hi⟩ := hc.abRel hG
@@ -1424,6 +1436,9 @@ theorem assumeBits_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : Li
     intro b F hc
     exact ih b F hc
   | call _ _ _ ih =>
+    intro b F hc
+    exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
+  | callTable _ _ _ _ ih =>
     intro b F hc
     exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
   | jnz _ _ _ iht ihe =>

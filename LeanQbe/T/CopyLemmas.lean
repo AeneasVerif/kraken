@@ -484,6 +484,13 @@ theorem copy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [hargs.cout_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshCVals _ r b) r hD (b + _) (cupdTup ρ b r) (hG.freshCVals r) m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hD b ρ hG m hw
+    dsimp only [wp, copy] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [hidx.cout_val hG, hargs.cout_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshCVals _ r b) r hD (b + _) (cupdTup ρ b r) (hG.freshCVals r) m' (hP r m' hp), hE⟩
   | jnz hc _ _ iht ihe =>
     intro hD b ρ hG m hw
     dsimp only [wp, copy] at hw ⊢
@@ -814,6 +821,10 @@ theorem copy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
   | call f hargs _ ih =>
     intro G' hG b
     exact .call f (TRel.cout hG hargs) fun xs₁ xs₂ => ih _ _ (hG.freshCVals xs₁ xs₂ b) (b + _)
+  | callTable tbl hidx hargs _ ih =>
+    intro G' hG b
+    exact .callTable tbl (hidx.cout hG) (TRel.cout hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshCVals xs₁ xs₂ b) (b + _)
   | jnz hc _ _ iht ihe =>
     intro G' hG b
     exact .jnz (hc.cout hG) (iht hG b) (ihe hG b)

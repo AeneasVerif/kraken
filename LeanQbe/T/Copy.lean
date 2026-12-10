@@ -167,6 +167,9 @@ def copy {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
   | .call f (bs := bs) args k =>
     .call f (tupCOut args) fun xs =>
       copy (next + bs.length) (k (freshCVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    .callTable tbl idx.cout (tupCOut args) fun xs =>
+      copy (next + bs.length) (k (freshCVals bs xs next))
   | .jnz c t e =>
     .jnz c.cout (copy next t) (copy next e)
   | .jump j args => .jump j (tupCOut args)

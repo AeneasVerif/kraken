@@ -350,6 +350,7 @@ private theorem rb64_emit_last_isTerminator (base : Nat) (ctx : Ctx) :
       (base + pre.length + 1) (ctx.pushDepth bs.length) k
     refine ⟨by simp [QbeToRB64.emit], ?_⟩
     dsimp only [QbeToRB64.emit]; rw [list_getLast?_append_right _ _ hk.1]; exact hk.2
+  | _, .callTable _ _ _ _ _ => ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
   | _, .jnz (.imm true) t _ => rb64_emit_last_isTerminator base ctx t
   | _, .jnz (.imm false) _ e => rb64_emit_last_isTerminator base ctx e
   | _, .jnz (.var _) t e => by

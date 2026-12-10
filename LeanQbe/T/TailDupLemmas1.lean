@@ -225,6 +225,15 @@ theorem rewriteExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
     | _ => exact .hlt
+  | callTable tbl hidx hargs _ ih =>
+    intro G' D' plan hG hD
+    cases plan with
+    | node1 pk =>
+      exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂) pk
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+          (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
+    | _ => exact .hlt
   | jnz hc _ _ iht ihe =>
     intro G' D' plan hG hD
     cases plan with
@@ -455,6 +464,11 @@ theorem rewriteExpr_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : L
     cases p with
     | node1 pk => exact ⟨hf, ih (toArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
     | _ => trivial
+  | callTable _ _ _ _ ih =>
+    intro p hD ⟨hf, hc⟩
+    cases p with
+    | node1 pk => exact ⟨hf, ih (toArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
+    | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro p hD ⟨ht, he⟩
     cases p with
@@ -550,6 +564,11 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
     cases denoteArgs vs _ with
     | none => trivial
     | some _ => exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | callTable _ _ _ _ ih =>
+    intro nv nl vs ls ⟨hf, hc⟩
+    dsimp only [toTFlat, denote]
+    cases denoteArg vs _ <;> cases denoteArgs vs _ <;>
+      first | trivial | exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
   | jnz _ _ _ iht ihe =>
     intro nv nl vs ls ⟨ht, he⟩
     dsimp only [toTFlat, denote]

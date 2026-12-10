@@ -309,6 +309,20 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     exact ih (someTup bs r) r hD (SomeEq.append_some hG r) g.sub1 (b + bs.length)
       (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs r)) hMk hok
       (NoneDead.append_some_addArgKeys argsk b r hnd) m' (hP r m' hp)
+  | @callTable _ _ tbl _ bs _ _ _ _ _ _ hidx hargs _ ih =>
+    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+    rcases hwk.rhs_callTable with ⟨idxk, argsk, kk, rfl, hidxk, hargsk, hkk⟩
+    dsimp only [liveVarsP] at hnd hok ⊢
+    dsimp only [dceSweepP, wp] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    have hnd' : NoneDead (addArgKeys argsk _) Gk := NoneDead.sub (TrieSub.addArgKey idxk _) hnd
+    have hival := argSweep_val_of_inSet hnd hG hidxk hidx (Arg.InSet.addArgKey idxk _)
+    have hvals := argsSweep_vals_of_inSet hnd' hG hargsk hargs (ArgsInSet.addArgKeys argsk _)
+    rw [hival, hvals]
+    refine ⟨f, hf, P, E, hΓ, fun r m' hp => ?_, hE⟩
+    exact ih (someTup bs r) r hD (SomeEq.append_some hG r) g.sub1 (b + bs.length)
+      (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs r)) hMk hok
+      (NoneDead.append_some_addArgKeys argsk b r hnd') m' (hP r m' hp)
   | jnz hc _ _ iht ihe =>
     intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩
@@ -511,6 +525,19 @@ theorem dceP_wf (dl dld : Bool) {rs : List Ty}
     exact ih (someTup bs xs₁) (someTup bs xs₂) (DceRel.append_some hrel xs₁ xs₂) hD g.sub1
       (b + bs.length) (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs xs₁)) hMk hok
       (NoneDead.append_some_addArgKeys argsk b xs₁ hnd)
+  | @callTable _ _ tbl _ bs _ _ _ _ _ _ hidx hargs _ ih =>
+    intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
+    rcases hwk.rhs_callTable with ⟨idxk, argsk, kk, rfl, hidxk, hargsk, hkk⟩
+    dsimp only [liveVarsP] at hnd hok ⊢
+    dsimp only [dceSweepP]
+    have hnd' : NoneDead (addArgKeys argsk _) Gk := NoneDead.sub (TrieSub.addArgKey idxk _) hnd
+    refine .callTable tbl
+      (argSweep_rel_of_inSet hnd hrel hidxk hidx (Arg.InSet.addArgKey idxk _))
+      (TRel.argsSweep_of_inSet hnd' hrel hargsk hargs (ArgsInSet.addArgKeys argsk _))
+      fun xs₁ xs₂ => ?_
+    exact ih (someTup bs xs₁) (someTup bs xs₂) (DceRel.append_some hrel xs₁ xs₂) hD g.sub1
+      (b + bs.length) (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs xs₁)) hMk hok
+      (NoneDead.append_some_addArgKeys argsk b xs₁ hnd')
   | jnz hc _ _ iht ihe =>
     intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩
@@ -605,6 +632,9 @@ theorem liveVarsP_leaf_ok (dl dld : Bool) {rs : List Ty} :
     dsimp only [liveVarsP, PTree.sub1]
     exact liveVarsP_leaf_ok dl dld b k
   | b, .call _ (bs := bs) _ k => by
+    dsimp only [liveVarsP, PTree.sub1]
+    exact liveVarsP_leaf_ok dl dld (b + bs.length) (k (Tup.levels bs b))
+  | b, .callTable _ (bs := bs) _ _ k => by
     dsimp only [liveVarsP, PTree.sub1]
     exact liveVarsP_leaf_ok dl dld (b + bs.length) (k (Tup.levels bs b))
   | b, .jnz _ t e => by

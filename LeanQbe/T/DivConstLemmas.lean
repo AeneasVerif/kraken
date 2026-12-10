@@ -1026,6 +1026,11 @@ theorem divConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [flattenArgs_vals hG hargs]
     exact ⟨P, E, hΓ, fun r m' hr =>
       ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro m hG hD ⟨f, hf, P, E, hΓ, hP, hE⟩; dsimp only [divConst, wp]
+    rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hr =>
+      ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr), hE⟩
   | jnz hc _ _ iht ihe =>
     intro m hG hD ⟨ht, he⟩; dsimp only [divConst, wp]; rw [flattenArg_val hG hc]
     exact ⟨fun h => iht m hG hD (ht h), fun h => ihe m hG hD (he h)⟩
@@ -1358,6 +1363,9 @@ theorem divConst_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
     intro G hG; exact .store (hv.flattenArg hG) (ha.flattenArg hG) (ih hG)
   | call f hargs _ ih =>
     intro G hG; exact .call f (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+      ih (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+  | callTable tbl hidx hargs _ ih =>
+    intro G hG; exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
       ih (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
   | jnz hc _ _ iht ihe =>
     intro G hG; exact .jnz (hc.flattenArg hG) (iht hG) (ihe hG)

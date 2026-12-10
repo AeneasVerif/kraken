@@ -323,6 +323,26 @@ private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
         (lvlMatch_pushTupV hvs r) hls m' w'').2
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' w'' hr)
+  | callTable tbl hidx hargs _ ih =>
+    intro vs ls hvs hls m w
+    have hdi := denoteArg_idxArg' hvs hidx
+    have hda := denoteArgs_idxArgs' hvs hargs
+    dsimp only [toTFlat, denote]; rw [hdi, hda]; dsimp only [wpGen]
+    constructor
+    · rintro ⟨f, hf, hcall⟩
+      refine ⟨f, hf, hS.call_mono f w _ _ (fun w' ⟨P, E, hΓ, hP, hE⟩ =>
+        ⟨P, E, hΓ, fun r m' w'' hr => ?_, hE⟩) hcall⟩
+      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+        (lvlMatch_pushTupV hvs r) hls m' w'').1
+      rw [pushTup_length r vs] at hk
+      exact hk (hP r m' w'' hr)
+    · rintro ⟨f, hf, hcall⟩
+      refine ⟨f, hf, hS.call_mono f w _ _ (fun w' ⟨P, E, hΓ, hP, hE⟩ =>
+        ⟨P, E, hΓ, fun r m' w'' hr => ?_, hE⟩) hcall⟩
+      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+        (lvlMatch_pushTupV hvs r) hls m' w'').2
+      rw [pushTup_length r vs] at hk
+      exact hk (hP r m' w'' hr)
   | jnz hc _ _ iht ihe =>
     intro vs ls hvs hls m w
     have hdc := denoteArg_idxArg' hvs hc
@@ -523,6 +543,29 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
     · dsimp only [wpGen, ObsSem.prod, WpEnvG.Prod, SpecG.Prod] at h₁ h₂ ⊢
       refine hS₁.call_mono f w₁ _ _ (fun w₁' ⟨P₁, E₁, hsp₁, hk₁, hex₁⟩ => ?_) h₁
       refine hS₂.call_mono f w₂ _ _ (fun w₂' ⟨P₂, E₂, hsp₂, hk₂, hex₂⟩ => ?_) h₂
+      refine ⟨PostG.Prod P₁ P₂, XPostG.Prod E₁ E₂,
+        ⟨P₁, P₂, E₁, E₂, hsp₁, hsp₂,
+          fun _ _ _ _ hp₁ hp₂ => ⟨hp₁, hp₂⟩,
+          fun _ _ _ _ _ _ he₁ he₂ => ⟨he₁, he₂⟩⟩,
+        fun r m' ⟨w₁'', w₂''⟩ ⟨hp₁, hp₂⟩ =>
+          denote_conj_prod hS₁ hS₂ hQ hX k (pushTup r vs) hls m' w₁'' w₂''
+            (hk₁ r m' w₁'' hp₁) (hk₂ r m' w₂'' hp₂),
+        fun g cs xs m' ⟨w₁'', w₂''⟩ ⟨he₁, he₂⟩ =>
+          hX g cs xs m' w₁'' w₂'' (hex₁ g cs xs m' w₁'' he₁) (hex₂ g cs xs m' w₂'' he₂)⟩
+  | .callTable tbl bs idx args k, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
+    dsimp only [denote] at h₁ h₂ ⊢
+    cases hdi : denoteArg vs idx <;> cases hda : denoteArgs vs args <;>
+      simp only [hdi, hda] at h₁ h₂ ⊢
+    · exact ⟨h₁, h₂⟩
+    · exact ⟨h₁, h₂⟩
+    · exact ⟨h₁, h₂⟩
+    · dsimp only [wpGen, ObsSem.prod, WpEnvG.Prod, SpecG.Prod] at h₁ h₂ ⊢
+      rcases h₁ with ⟨f₁, hf₁, hc₁⟩
+      rcases h₂ with ⟨f₂, hf₂, hc₂⟩
+      rw [hf₁] at hf₂; cases hf₂
+      refine ⟨f₁, hf₁, ?_⟩
+      refine hS₁.call_mono f₁ w₁ _ _ (fun w₁' ⟨P₁, E₁, hsp₁, hk₁, hex₁⟩ => ?_) hc₁
+      refine hS₂.call_mono f₁ w₂ _ _ (fun w₂' ⟨P₂, E₂, hsp₂, hk₂, hex₂⟩ => ?_) hc₂
       refine ⟨PostG.Prod P₁ P₂, XPostG.Prod E₁ E₂,
         ⟨P₁, P₂, E₁, E₂, hsp₁, hsp₂,
           fun _ _ _ _ hp₁ hp₂ => ⟨hp₁, hp₂⟩,

@@ -211,6 +211,18 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     · exact .hlt
     · exact .call f hr fun xs₁ xs₂ =>
         denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .callTable tbl _ idx args k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    have hidx := denoteArg_rel hvs idx
+    have hr := denoteArgs_rel hvs args
+    dsimp only [denote]
+    cases e₁ : denoteArg vs₁ idx <;> cases e₂ : denoteArg vs₂ idx <;> rw [e₁, e₂] at hidx <;>
+      dsimp only [ORel] at hidx ⊢
+    · exact .hlt
+    · cases f₁ : denoteArgs vs₁ args <;> cases f₂ : denoteArgs vs₂ args <;> rw [f₁, f₂] at hr <;>
+        dsimp only [ORel] at hr ⊢
+      · exact .hlt
+      · exact .callTable tbl hidx hr fun xs₁ xs₂ =>
+          denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
   | .jnz c t e, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs c
     dsimp only [denote]

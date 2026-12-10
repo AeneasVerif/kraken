@@ -101,6 +101,9 @@ private theorem remapTFlat2_eq_with (span i0 i1 : Nat) {rs : List Ty} :
   | extra, .call _ bs _ k => by
     unfold remapTFlat2 remapTFlatWith
     rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + bs.length) k]; rfl
+  | extra, .callTable _ bs _ _ k => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + bs.length) k]; rfl
   | extra, .jnz _ t e => by
     unfold remapTFlat2 remapTFlatWith
     rw [remapTFlat2_eq_with span i0 i1 extra t, remapTFlat2_eq_with span i0 i1 extra e]; rfl
@@ -239,7 +242,8 @@ private theorem wfCheck_outlineSpine {rs : List Ty} {ts0 : List Ty} {GOuter : Li
           rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
           exact ⟨hd, ⟨hwf.1.1, ht.trans hwf.1.2⟩, he'⟩
       · cases ho
-  | .call _ _ _ _, _, _, _, ho, _ | .jump _ _, _, _, _, ho, _
+  | .call _ _ _ _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, ho, _
+  | .jump _ _, _, _, _, ho, _
   | .ret _, _, _, _, ho, _ | .exit _ _, _, _, _, ho, _
   | .hlt, _, _, _, ho, _ | .group _ _, _, _, _, ho, _ => by
     dsimp only [outlineSpine] at ho; cases ho
@@ -252,7 +256,8 @@ private theorem hasGroup_letBindTup {rs : List Ty} {body : TFlat rs} (hb : hasGr
 
 private theorem hasGroup_shiftTFlat {rs : List Ty} (cut k : Nat) :
     (tf : TFlat rs) → hasGroup (shiftTFlat cut k tf) = hasGroup tf
-  | .let_ _ cont | .load _ _ cont | .store _ _ cont | .call _ _ _ cont => by
+  | .let_ _ cont | .load _ _ cont | .store _ _ cont | .call _ _ _ cont
+  | .callTable _ _ _ _ cont => by
     unfold shiftTFlat; dsimp only [hasGroup]; exact hasGroup_shiftTFlat _ k cont
   | .jnz _ t e => by
     unfold shiftTFlat; dsimp only [hasGroup]
@@ -268,6 +273,7 @@ private theorem hasGroup_inlineJump0 {rs : List Ty} {body : TFlat rs} {ts0 : Lis
   | d, .load _ _ cont, hk => hasGroup_inlineJump0 hb (d + 1) cont hk
   | d, .store _ _ cont, hk => hasGroup_inlineJump0 hb d cont hk
   | d, .call _ bs _ cont, hk => hasGroup_inlineJump0 hb (d + bs.length) cont hk
+  | d, .callTable _ bs _ _ cont, hk => hasGroup_inlineJump0 hb (d + bs.length) cont hk
   | d, .jnz _ t e, hk => by
     dsimp only [hasGroup] at hk; rw [Bool.or_eq_false_iff] at hk
     dsimp only [inlineJump0, hasGroup]
@@ -344,7 +350,7 @@ private theorem unrollBoundedStep_eq_some {cfg : ZeroPeelConfig} {constEnv : Con
     · cases j
       · exact absurd rfl hj0
       · cases hu
-  | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | jnz _ _ _ | ret _
+  | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _ | jnz _ _ _ | ret _
   | exit _ _ | hlt | group _ _ => cases hu
 
 public theorem unrollBoundedStep_wf {cfg : ZeroPeelConfig} {constEnv : ConstEnv}
@@ -611,7 +617,8 @@ private theorem outlineSpine_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X :
             exact ⟨fun ht => by rw [hShArm]; exact hwp.1 ht,
               fun hf => outlineSpine_wp hDoneClosed e localTys vsLoc hCtx hRec (hwp.2 hf)⟩
       · cases ho
-  | .call _ _ _ _, _, _, _, _, _, ho, _ | .jump _ _, _, _, _, _, _, ho, _
+  | .call _ _ _ _, _, _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, _, _, ho, _
+  | .jump _ _, _, _, _, _, _, ho, _
   | .ret _, _, _, _, _, _, ho, _ | .exit _ _, _, _, _, _, _, ho, _
   | .hlt, _, _, _, _, _, ho, _ | .group _ _, _, _, _, _, _, ho, _ => by
     dsimp only [outlineSpine] at ho; cases ho
@@ -810,7 +817,8 @@ private theorem outlineSpine_callsOk {allowed : List SigEntry} {exits : List Sym
           obtain ⟨hd, he'⟩ := outlineSpine_callsOk e localTys hRec h.2
           exact ⟨hd, by simp [he', callsOk_shiftLabelsTFlat 1 1 t h.1]⟩
       · cases ho
-  | .call _ _ _ _, _, _, _, ho, _ | .jump _ _, _, _, _, ho, _
+  | .call _ _ _ _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, ho, _
+  | .jump _ _, _, _, _, ho, _
   | .ret _, _, _, _, ho, _ | .exit _ _, _, _, _, ho, _
   | .hlt, _, _, _, ho, _ | .group _ _, _, _, _, ho, _ => by
     dsimp only [outlineSpine] at ho; cases ho

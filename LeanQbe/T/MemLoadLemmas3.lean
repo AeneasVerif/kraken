@@ -43,7 +43,8 @@ theorem MemSumTree.noSeed_eq {rs : List Ty} :
     ∀ (next nl : Nat) (bo : BaseOffMap) (ic : List SymImmEntry) (e : Expr K KL rs),
       (analyzeMem next nl bo ic e).2.2.noSeed = true
   | _, _, _, _, .let_ _ _ | _, _, _, _, .load _ _ _ | _, _, _, _, .store _ _ _
-  | _, _, _, _, .call _ _ _ | _, _, _, _, .jnz _ _ _ | _, _, _, _, .jump _ _
+  | _, _, _, _, .call _ _ _ | _, _, _, _, .callTable _ _ _ _ | _, _, _, _, .jnz _ _ _
+  | _, _, _, _, .jump _ _
   | _, _, _, _, .ret _ | _, _, _, _, .exit _ _ | _, _, _, _, .hlt
   | _, _, _, _, .group _ _ => rfl
 def memberIdx : {sig : List (List Ty)} → {ts : List Ty} → Member ts sig → Nat
@@ -170,7 +171,8 @@ theorem analyzeMem_reach_sum {rs : List Ty} :
     obtain ⟨hw, hsp'⟩ := SummaryPreserves.addWrite.1 hsp
     exact SummaryPreserves.addWrite.2
       ⟨hw, analyzeMem_reach_sum next nl bo _ k inv lvl rt' hrt' hsp'⟩
-  | _, _, _, _, .call _ _ _, _, _, _, hf, hsp => by
+  | _, _, _, _, .call _ _ _, _, _, _, hf, hsp
+  | _, _, _, _, .callTable _ _ _ _, _, _, _, hf, hsp => by
     dsimp only [analyzeMem] at hf hsp; rw [trieMap_find?] at hf
     rcases Option.map_eq_some_iff.1 hf with ⟨_, _, rfl⟩; exact fun e he => False.elim (hsp e he)
   | next, nl, bo, ic, .jnz _ t e, inv, lvl, rt, hf, hsp => by
@@ -819,6 +821,42 @@ public theorem memLoad_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       cases frame with | nil => rfl | cons e _ => exact False.elim (hfrSP e List.mem_cons_self)
     subst hfrNil; rw [DiagCtx.trel_eq hG2 hargs2] at hw; rcases hw with ⟨P, E, hΓ, hP, hE⟩
     rw [hargs.mout_vals hG]; refine ⟨P, E, hΓ, fun r m' hp => ?_, hE⟩
+    let rC := (analyzeMem (next + bs.length) nl baseOffK [] (kk (Tup.levels bs next))).2.1
+    let rM := trieMap (fun rt => { rt with sum := .unknown }) rC
+    have hMap : ∀ {lvl rt},
+        rC.find? lvl = some rt → rM.find? lvl = some { rt with sum := .unknown } :=
+      fun hf => by simp only [rM, trieMap_find?, hf]; rfl
+    exact ih (freshMVals _ r next) r (next + _) nl (fupdTup ρ next r) baseOff baseOffK [] []
+      preInvOf immInvOf [] (kk (Tup.levels _ next)) (k₂ r) (hkk (Tup.levels _ next) r) (hkk2 r r)
+      (hGk.freshTup r) (hG.freshMVals r) (DiagCtx.append (DiagCtx.zip_self r) hG2) hD2 hKL hDn
+      (hbo.upd_fupdTup r) (hboK.upd_fupdTup r) (fun _ h => nomatch h) (fun _ h => nomatch h)
+      (fun p hp hf =>
+        let hm : rM.find? p.2.2.1 ≠ none := by
+          rw [trieMap_find?]; cases hfd : rC.find? p.2.2.1 with
+          | none => dsimp only [rC] at hfd; rw [hfd] at hf; exact absurd rfl hf | some _ => simp
+        ⟨(hInvK p hp hm).1.upd_fupdTup r, (hInvK p hp hm).2.upd_fupdTup r⟩)
+      (fun p hp rt hfind => let ⟨_, himmS, hcont⟩ := hD p hp _ (hMap hfind)
+        ⟨fun e he => False.elim ((hD p hp _ (hMap hfind)).1 e
+          ((List.mem_append.1 he).elim (List.mem_append_left _) (fun h => nomatch h))),
+          himmS, hcont⟩)
+      m' (fun _ h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h)
+      (fun p hp hf => by cases hfind : rC.find? p.2.2.1 with
+        | none => exact absurd hfind hf
+        | some _ =>
+          intro e he
+          exact False.elim ((hD p hp _ (hMap hfind)).1 e (List.mem_append_left _ he)))
+      (hP r m' hp)
+  | @callTable G D tbl as bs idx₁ idxL args₁ argsL k₁ kL hidx hargs _ ih =>
+    intro Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
+      hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK _ hfrSP hInvK hD m _ _ _ hInvM hw
+    rcases hwk.rhs_callTable with ⟨_, _, kk, rfl, _, _, hkk⟩
+    rcases hw2.rhs_callTable with ⟨idx₂, args₂, k₂, rfl, hidx2, hargs2, hkk2⟩
+    dsimp only [analyzeMem, memLoadSweep, mstBody, mstNode1, wp] at hfrSP hInvK hD hInvM hw ⊢
+    have hfrNil : frame = [] := by
+      cases frame with | nil => rfl | cons e _ => exact False.elim (hfrSP e List.mem_cons_self)
+    subst hfrNil; rw [DiagCtx.argRel_eq hG2 hidx2, DiagCtx.trel_eq hG2 hargs2] at hw
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [hidx.mout_val hG, hargs.mout_vals hG]; refine ⟨f, hf, P, E, hΓ, fun r m' hp => ?_, hE⟩
     let rC := (analyzeMem (next + bs.length) nl baseOffK [] (kk (Tup.levels bs next))).2.1
     let rM := trieMap (fun rt => { rt with sum := .unknown }) rC
     have hMap : ∀ {lvl rt},
