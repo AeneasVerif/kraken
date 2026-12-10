@@ -2191,11 +2191,12 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
   u64 fe_plen  = static_cast<u64>(drv_rd32(fe_buf, 52ULL));
   u32 lid      = drv_rd32(fe_buf, 80ULL);
   u32 unsup    = drv_rd32(fe_buf, 84ULL);
+  u32 n_cs     = drv_rd32(fe_buf, 96ULL);
   drv_reset_sund_hdr(out_ptr, ENG_NONE, 0u, tmask, lid);
   if (fe_plen == 0ULL || fe_poff + fe_plen > fe_cap) { return 0ULL; }
   drv_copy_prob_to_sund(out_ptr, out_cap, fe_buf + fe_poff, fe_plen);
 
-  if ((unsup & ~UNSUP_ARRAY) != 0u) {
+  if ((unsup & ~UNSUP_ARRAY) != 0u || (q_enc == 0u && n_cs > 1u)) {
     drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
     return 0ULL;
   }
@@ -2243,7 +2244,7 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     }
   } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     eng = ENG_LIRA;
-    rc = sundance_lira_solve_cpcp(reinterpret_cast<u64>(in_ptr), in_len_and_query,
+    rc = sundance_lira_solve_cpcp(reinterpret_cast<u64>(fe_buf + fe_poff), fe_plen,
                                   reinterpret_cast<u64>(scpr_buf), scpr_cap,
                                   reinterpret_cast<u64>(eng_work), eng_wcap);
   } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {

@@ -1588,8 +1588,9 @@ static inline bool cdclt_check_dt_cons_eq(CdclTState * st) {
     if (eq_lit <= 0) { st->theory_incomplete = 1u; continue; }
     st->cpcp_failed = 1u;
     st->i32_scr[0u] = -ta.tester_lit; st->i32_scr[1u] = eq_lit;
+    u32 prev_w = st->ext_write_pos;
     cdclt_queue_ext_clause(st, st->i32_scr, 2u);
-    emitted = true;
+    if (st->ext_write_pos > prev_w) { emitted = true; } else { st->theory_incomplete = 1u; }
   }
   return emitted;
 }

@@ -511,7 +511,7 @@ static u32 ws_extract_and_learn_theory(SmtLiraWs *ws) {
   }
   i32 *copy = reinterpret_cast<i32 *>(ws->dfs_scr);
   for (u32 i = 0u; i < nc; i = i + 1u) { copy[i] = ws->conf_scr[i]; }
-  if (ws->cpcp_mode != 0u && !ws_cpcp_record_theory_conflict(ws, copy, nc)) {
+  if (ws->cpcp_mode == 1u && !ws_cpcp_record_theory_conflict(ws, copy, nc)) {
     ws->cpcp_unprovable = 1u;
   }
   return (ws->cur_lvl == 0u) ? 1u : ws_analyze_and_learn(ws, copy, nc);
@@ -571,7 +571,7 @@ u64 ws_solve(SmtLiraWs *ws, u8 *out_buf, u64 out_cap) {
         if (sundance_lira_check_lira(ws->ctx_h) != LIRA_UNSAT) { return LIRA_UNKNOWN; }
         if (ws->cur_lvl == 0u) {
           if (ws->nl_incomplete != 0u) { return LIRA_UNKNOWN; }
-          if (ws->cpcp_mode != 0u) { ws_extract_and_learn_theory(ws); }
+          if (ws->cpcp_mode == 1u) { ws_extract_and_learn_theory(ws); }
           if (ws->cpcp_unprovable != 0u || ws->err != 0u) { return LIRA_UNKNOWN; }
           if (ws->cpcp_mode == 0u && out_buf != nullptr && out_cap >= 24ULL) {
             sundance_lira_emit_witness(ws->ctx_h, out_buf, out_cap, 1u);
@@ -598,7 +598,7 @@ u64 ws_solve(SmtLiraWs *ws, u8 *out_buf, u64 out_cap) {
     if (lrc == LIRA_UNSAT) {
       if (ws->cur_lvl == 0u) {
         if (ws->nl_incomplete != 0u) { return LIRA_UNKNOWN; }
-        if (ws->cpcp_mode != 0u) { ws_extract_and_learn_theory(ws); }
+        if (ws->cpcp_mode == 1u) { ws_extract_and_learn_theory(ws); }
         if (ws->cpcp_unprovable != 0u || ws->err != 0u) { return LIRA_UNKNOWN; }
         if (ws->cpcp_mode == 0u && out_buf != nullptr && out_cap >= 24ULL) {
           sundance_lira_emit_witness(ws->ctx_h, out_buf, out_cap, 1u);
@@ -741,6 +741,7 @@ bool ws_init_arrays(SmtLiraWs *ws, TermArena *ar) {
 bool ws_load_src_or_fe(TermArena *ar, const u8 *src, u64 raw_len, u32 qplus1) {
   if (qplus1 == 0u && raw_len >= 168ULL &&
       read_u32_le(src + 0ULL) == 1u && read_u32_le(src + 4ULL) == 0u) {
+    if (read_u32_le(src + 96ULL) > 1u) { return false; }
     u32 poff = read_u32_le(src + 48ULL);
     u32 plen = read_u32_le(src + 52ULL);
     if (poff == 104u && plen >= 64u &&
@@ -749,7 +750,9 @@ bool ws_load_src_or_fe(TermArena *ar, const u8 *src, u64 raw_len, u32 qplus1) {
       return load_prob_bytes(*ar, src + poff, static_cast<u64>(plen)).is_ok();
     }
   }
-  if (qplus1 == 0u) { return load_input_bytes(*ar, src, raw_len).is_ok(); }
+  if (qplus1 == 0u) {
+    return load_input_bytes(*ar, src, raw_len).is_ok() && ar->n_check_sats <= 1u;
+  }
   return parse_smtlib2_query(*ar, src, raw_len, qplus1 - 1u).is_ok();
 }
 
@@ -801,28 +804,6 @@ extern \"C\" u64 sundance_lira_solve_smt2(u64 in_ptr, u64 in_len, u64 out_ptr, u
   return sundance_lira_solve_smt2_cfg(in_ptr, in_len, out_ptr, heap_ptr, cfg);
 }
 
-extern \"C\" u64 sundance_lira_solve_fe_only(u64 fe_ptr, u64 fe_len_and_fuel,
-                                           u64 out_ptr, u64 out_cap,
-                                           u64 heap_ptr, u64 heap_cap) {
-  u64 fe_len = fe_len_and_fuel & 0xFFFFFFFFULL;
-  u32 fuel32 = static_cast<u32>(fe_len_and_fuel >> 32ULL);
-  if (fe_ptr == 0ULL || fe_len < 168ULL || heap_ptr == 0ULL || heap_cap < 131072ULL) {
-    return LIRA_UNKNOWN;
-  }
-  const u8 *fe = reinterpret_cast<const u8 *>(fe_ptr);
-  if (read_u32_le(fe + 0ULL) != 1u) { return LIRA_UNKNOWN; }
-  u32 poff = read_u32_le(fe + 48ULL); u32 plen = read_u32_le(fe + 52ULL);
-  if (plen < 64u || static_cast<u64>(poff) + static_cast<u64>(plen) > fe_len) {
-    return LIRA_UNKNOWN;
-  }
-  LiraSmt2Cfg *cfg = reinterpret_cast<LiraSmt2Cfg *>(heap_ptr + heap_cap - 32ULL);
-  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = (out_ptr == 0ULL) ? 0ULL : out_cap;
-  cfg->max_loops = (fuel32 != 0u && fuel32 < 65536u) ? fuel32 : 65536u;
-  cfg->max_bb_depth = 64u; cfg->max_bb_nodes = 16384u; cfg->max_pivots = 32768u;
-  return sundance_lira_solve_smt2_cfg(fe_ptr + poff, static_cast<u64>(plen),
-                                      out_ptr, heap_ptr, cfg);
-}
-
 } // namespace sundance::lira
 "
 
@@ -856,9 +837,13 @@ static i32 ws_cpcp_trans_and_or(SmtLiraWs *ws, u32 tid, bool is_and) {
       ws->dfs_scr[1u + i] = ci; ws->conf_scr[1u + i] = lci;
     }
   }
-  auto br = arena_mk_pooled(*ar, NodeOp::OR, span<const u32>(ws->dfs_scr, nc + 1u), ar->sid_bool);
-  if (!br.is_ok() || !ws_cpcp_emit_cl(ws, is_and ? 0x0041u : 0x0042u, br.value_unchecked(),
-                                      ws->conf_scr, nc + 1u)) { ws->err = 1u; return 0; }
+  if (ws->cpcp_mode == 2u) {
+    if (!ws_add_clause(ws, ws->conf_scr, nc + 1u)) { ws->err = 1u; return 0; }
+  } else {
+    auto br = arena_mk_pooled(*ar, NodeOp::OR, span<const u32>(ws->dfs_scr, nc + 1u), ar->sid_bool);
+    if (!br.is_ok() || !ws_cpcp_emit_cl(ws, is_and ? 0x0041u : 0x0042u, br.value_unchecked(),
+                                        ws->conf_scr, nc + 1u)) { ws->err = 1u; return 0; }
+  }
   ws->tid_to_lit[tid] = v; return v;
 }
 
@@ -1818,14 +1803,17 @@ u64 ws_cpcp_finalize(SmtLiraWs *ws, u64 verdict, u8 *out_buf, u64 out_cap) {
 
 extern \"C\" u64 sundance_lira_solve_cpcp_cfg(u64 in_ptr, u64 in_len_and_query, u64 out_ptr,
                                               u64 heap_ptr, const LiraSmt2Cfg *cfg) {
-  if (in_ptr == 0ULL || out_ptr == 0ULL || heap_ptr == 0ULL || cfg == nullptr) {
+  if (in_ptr == 0ULL || heap_ptr == 0ULL || cfg == nullptr) {
     return LIRA_UNKNOWN;
   }
+  bool solve_only = (out_ptr == 0ULL);
   u64 raw_len = in_len_and_query & 0xFFFFFFFFULL;
   u32 qplus1 = static_cast<u32>(in_len_and_query >> 32ULL);
   u8 *out_buf = reinterpret_cast<u8 *>(out_ptr);
-  if (cfg->out_cap < 128ULL || cfg->heap_cap < 262144ULL) { return LIRA_UNKNOWN; }
-  for (u64 i = 0ULL; i < 32ULL; i = i + 1ULL) { out_buf[i] = static_cast<u8>(0u); }
+  if ((!solve_only && cfg->out_cap < 128ULL) || cfg->heap_cap < 262144ULL) { return LIRA_UNKNOWN; }
+  if (!solve_only) {
+    for (u64 i = 0ULL; i < 32ULL; i = i + 1ULL) { out_buf[i] = static_cast<u8>(0u); }
+  }
   u64 arena_cap = (cfg->heap_cap / 2ULL) & ~4095ULL; u64 lira_cap = cfg->heap_cap - arena_cap;
   PageBump *bump = reinterpret_cast<PageBump *>(heap_ptr);
   if (sd_bump_init(bump, heap_ptr + 64ULL, arena_cap - 64ULL) == 0u) { return LIRA_UNKNOWN; }
@@ -1838,7 +1826,8 @@ extern \"C\" u64 sundance_lira_solve_cpcp_cfg(u64 in_ptr, u64 in_len_and_query, 
   if (!ws_load_src_or_fe(ar, src, raw_len, qplus1) || !ws_init_arrays(ws, ar)) {
     return LIRA_UNKNOWN;
   }
-  ws->cpcp_mode = 1u; ws->cfg.heap_cap = cfg->heap_cap; ws->cfg.out_cap = cfg->out_cap;
+  ws->cpcp_mode = solve_only ? 2u : 1u; ws->cfg.heap_cap = cfg->heap_cap;
+  ws->cfg.out_cap = cfg->out_cap;
   ws->cfg.max_loops = cfg->max_loops; ws->cfg.max_bb_depth = cfg->max_bb_depth;
   ws->cfg.max_bb_nodes = cfg->max_bb_nodes; ws->cfg.max_pivots = cfg->max_pivots;
   ws->not_alias_bv = reinterpret_cast<u32 *>(
@@ -1857,7 +1846,9 @@ extern \"C\" u64 sundance_lira_solve_cpcp_cfg(u64 in_ptr, u64 in_len_and_query, 
       sd_bump_zalloc(bump, static_cast<u64>(ws->orig_nn + 1u) * sizeof(WsRat), 8ULL));
     if (ws->nl_ok == nullptr || ws->nl_vals == nullptr) { return LIRA_UNKNOWN; }
   }
-  return ws_cpcp_finalize(ws, ws_solve(ws, nullptr, 0ULL), out_buf, cfg->out_cap);
+  u64 v = ws_solve(ws, nullptr, 0ULL);
+  if (solve_only) { return v; }
+  return ws_cpcp_finalize(ws, v, out_buf, cfg->out_cap);
 }
 
 extern \"C\" u64 sundance_lira_solve_cpcp(u64 in_ptr, u64 in_len_and_query, u64 out_ptr,
@@ -1890,6 +1881,28 @@ extern \"C\" u64 sundance_lira_solve_fe_bytes(u64 fe_ptr, u64 fe_len_and_fuel,
   cfg->max_bb_depth = 64u; cfg->max_bb_nodes = 16384u; cfg->max_pivots = 32768u;
   return sundance_lira_solve_cpcp_cfg(fe_ptr + poff, static_cast<u64>(plen),
                                       out_ptr, heap_ptr, cfg);
+}
+
+extern \"C\" u64 sundance_lira_solve_fe_only(u64 fe_ptr, u64 fe_len_and_fuel,
+                                           u64 out_ptr, u64 out_cap,
+                                           u64 heap_ptr, u64 heap_cap) {
+  u64 fe_len = fe_len_and_fuel & 0xFFFFFFFFULL;
+  u32 fuel32 = static_cast<u32>(fe_len_and_fuel >> 32ULL);
+  if (fe_ptr == 0ULL || fe_len < 168ULL || heap_ptr == 0ULL || heap_cap < 262144ULL) {
+    return LIRA_UNKNOWN;
+  }
+  const u8 *fe = reinterpret_cast<const u8 *>(fe_ptr);
+  if (read_u32_le(fe + 0ULL) != 1u) { return LIRA_UNKNOWN; }
+  u32 poff = read_u32_le(fe + 48ULL); u32 plen = read_u32_le(fe + 52ULL);
+  if (plen < 64u || static_cast<u64>(poff) + static_cast<u64>(plen) > fe_len) {
+    return LIRA_UNKNOWN;
+  }
+  LiraSmt2Cfg *cfg = reinterpret_cast<LiraSmt2Cfg *>(heap_ptr + heap_cap - 32ULL);
+  cfg->heap_cap = heap_cap - 32ULL; cfg->out_cap = 0ULL;
+  cfg->max_loops = (fuel32 != 0u && fuel32 < 65536u) ? fuel32 : 65536u;
+  cfg->max_bb_depth = 64u; cfg->max_bb_nodes = 16384u; cfg->max_pivots = 32768u;
+  return sundance_lira_solve_cpcp_cfg(fe_ptr + poff, static_cast<u64>(plen),
+                                      0ULL, heap_ptr, cfg);
 }
 
 } // namespace sundance::lira

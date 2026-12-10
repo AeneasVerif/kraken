@@ -138,3 +138,82 @@ scheduled Wave-1 fixes land:
    this ledger and pass `python3 -B scripts/check_readme_claims.py --fast --verify-headlines`,
    `python3 -B scripts/sync_hubs.py --strict --check`, and
    `python3 -B scripts/check_firewall.py --require-isa --data-proof --purity-ref --modsys`.
+
+---
+
+## Section 5 — Upstream-Parity Gate (`strat10k` Baseline `cfdae29e3`, `511 -> 0` Ratchet)
+
+### 5A. Required Frontmatter & Hard Gate Thresholds
+
+```yaml
+schema: sundance_deviation_ledger_v1
+baseline_sha: cfdae29e3
+target_suite: strat10k_x86_64
+baseline_summary:
+  sundance_upstream_solved: 2961
+  sun_qbe_x64_solved: 1514
+  upstream_solved_missed_baseline: 511
+  upstream_solved_missed_by_pillar:
+    UFDTLIA: 99
+    QF_LIA_UFIDL_IDL_UFLIA: 246   # QF_LIA(91) + QF_UFIDL(69) + QF_IDL(43) + QF_UFLIA(43)
+    QF_UF: 106
+    other: 60                     # QF_BOOL(26) + UFLIA(18) + QF_NIA(8) + AUFLIA(6) + LIA(2)
+hard_gates:
+  verdict_contradictions: 0          # SAT vs UNSAT against sundance_upstream / z3 / cvc5
+  cert_check_failed: 0               # UNSAT emitted by solve-emit failing cpc_check_sundance_core_bytes
+  model_failclose_false_sat: 0       # solve-only SAT rejected by sundance_validate_model_bytes
+  solve_only_vs_emit_anomalies: 0    # instances with so > 100ms and so/se > 2.0x
+  chk_qbe_vs_c0_ratio_max: 1.05      # sum(check_ms) / sum(check_c0_ms) <= 1.05 (target <= 1.00)
+  total_cert_over_so_max: 1.20       # global total_certified_ms / solve_only_ms <= 1.20 (target ~1.15)
+  upstream_solved_missed_max: 471    # monotonically ratcheted: 511 -> 471 -> 417 -> 393 -> 294 -> 211 -> 144 -> 0
+```
+
+### 5B. Per-Deviation Upstream-Parity Tracking Table (`511` Baseline + Policy/Perf Gates)
+
+Every remaining cluster where `sun_qbe_x64` differs from `sundance_upstream` (missed verdict,
+`> 2.0x` `solve_only_ms` anomaly, or intentional fail-closed rejection) is tracked below. The
+`26` upstream-missed buckets sum to **`511 / 511`** (`40` already `CLOSED` at base `d6e7ef20a`,
+`471` `OPEN`):
+
+| `dev_id` | `category` | `raw_logic` | `count` | `sentinel_ids` | `code_anchor` | `owner_pr` | `status` |
+| :--- | :--- | :--- | ---: | :--- | :--- | :--- | :--- |
+| `SD-001` | `INTENTIONAL_FAILCLOSE` | `QF_UF`, `QF_LIA` | `2` | `local_diag_run_inc_uf_q0`, `local_diag_run_inc_lira_q0` | `Src/Driver.lean:2194-2201`, `Src/LiraSmt2.lean:741-754`, `stage_sundance_static.py:466-471,581-586` (single-shot `q_enc == 0 && n_check_sats > 1` fail-closes to `unknown`; `--query Q` preserves incremental queries) | `SUN-PERF-1` | `PERMANENT_POLICY` |
+| `SD-002` | `PERF_GAP` | `QF_AUFLIA`, `QF_UFLRA` (+11 logics) | `185` | `swap_t3_pp_nf_ai_00010_007`, `swap_t1_pp_sf_ai_00008_004`, `pb_real_40_80_60_86` | `stage_sundance_static.py:511-537`, `run_multilane_bench.py:664-685`, `Src/LiraSmt2.lean:1819-1910`, `Src/LiraSmt2Base.lean:808-945` (`ENG_CDCLT` 4x `cap_t` parity + `ENG_LIRA` `cpcp_mode=2` zero-emission solve-only parity) | `SUN-PERF-1` | `CLOSED` |
+| `SD-003` | `MISSING_THEORY` | `UFDTLIA` | `99` | `20241211-verus/*` (99 Verus benchmarks) | `Src/Driver.lean:2249`, `Src/NopCombine.lean:713-721` (`THEORY_DT` / `ar->n_dt != 0` excluded from `ENG_NOP`) | `SUN-FID-1b` | `OPEN` |
+| `SD-004` | `EMITTER_GAP` | `QF_UF` | `16` | `QG`/`SEQ`/`Goel` `cert_check_failed` | `Src/CdclT.lean:586-594` (`0x0040` `cnfAndPos` `n_prem=1` fixed in `953101510`) | `SUN-FID-1a` | `CLOSED` |
+| `SD-005` | `MISSING_THEORY` | `QF_UF` | `48` | `2018-Goel-hwbench` (48 fast `<200ms` unk) | `Src/CdclT.lean:511-521`, `Src/CdclTBase.lean:653-676` (non-Bool `OP_ITE`, pooled `OP_DISTINCT` `cpcp_failed=1`, `distinct <= 32` cap) | `SUN-FID-1c` | `OPEN` |
+| `SD-006` | `SOLVER_BUG` | `QF_UF` | `7` | `eq_diamond12`, `SEQ015_size3`, `NEQ023_size4`, `PEQ012_size3` | `Src/CdclT.lean:71-75,218-221`, `Src/CdclTBase.lean:1229-1234,1637-1658` (partial `ext_lits` import & incomplete model diseq check) | `SUN-FID-1c` | `OPEN` |
+| `SD-007` | `EMITTER_GAP` | `QF_UF` | `3` | `z3.1184147`, `z3.1184163`, `z3.1184131` | `Src/ProofForest.lean`, `Cpc/CheckCore/Src/SubCcLfk.lean:273,290` (UF `arity > 2` in `CC01`) | `SUN-FID-1c` | `OPEN` |
+| `SD-008` | `SEARCH_CAP` | `QF_UF` | `7` | `micro_egraph_chain_8k`, `micro_egraph_chain_20k`, `diamond_4k`, `gensys_brn*` | `bench/sundance/remote_sundance_runner.c:2347` (DevRez default `work_mb=64` starvation) | `SUN-FID-1a` | `OPEN` |
+| `SD-009` | `PERF_GAP` | `QF_UF` | `25` | `pgm_protocol`, `firewire_tree` | `Src/CdclT.lean:253,287-291` (`O(n_vars)` linear decision scan + `max_iters = 100,000`) | `SUN-FID-1c` | `OPEN` |
+| `SD-010` | `EMITTER_GAP` | `QF_UFLIA` | `23` | `bao1x` / `sundance_no` (`RC-2` `cert_check_failed`) | `Src/FarkasEmit.lean`, `Src/LiraSmt2.lean` (fixed in `7fd7c049e` / `d6e7ef20a`) | `SUN-FID-1a` | `CLOSED` |
+| `SD-011` | `EMITTER_GAP` | `QF_UFLIA` | `10` | `hash_uns_*` (9 UNSAT + 1 SAT `so=OK/se=unk`) | `Src/LiraSmt2Base.lean:1091-1102,1921`, `Src/LiraSmt2.lean:966` (arith ITE `BV_GUARD`, UF `arity > 2`, B&B `n_fn > 1024`) | `SUN-FID-1d` | `OPEN` |
+| `SD-012` | `PERF_GAP` | `QF_UFLIA` | `10` | `mathsat`, `Certora` | `Src/LiraSmt2.lean:520-536`, `Src/LiraSmt2Base.lean:1898-1907` (`O(N)` `ws_pick_decision`, no restarts, `O(N^3)` Ackermann) | `SUN-FID-1e` | `OPEN` |
+| `SD-013` | `SEARCH_CAP` | `QF_LIA` | `15` | `problem__032`, `problem__034`, `SIMPLEBITADDER`, `fig9` | `bench/sundance/remote_sundance_runner.c:1633,2347` (`work_mb=64` / `out_mb=16` starvation) | `SUN-FID-1a` | `OPEN` |
+| `SD-014` | `EMITTER_GAP` | `QF_LIA` | `25` | `g063`, `g064`, `fuzz_lira_big_*`, `p7` | `Src/LiraSmt2Base.lean:1091-1122,1207-1215,1254-1298` (arith `ITE`/`abs` `BV_GUARD`, `>= 2^52` bignum consts) | `SUN-FID-1d` | `OPEN` |
+| `SD-015` | `SEARCH_CAP` | `QF_LIA` | `21` | `tightrhombus-*`, `mod-neg-rewrite` | `Src/LiraBb.lean`, `Src/LiraSmt2Base.lean:1126-1128` (Gomory/Hermite cuts + negative-divisor `mod` rewrite) | `SUN-FID-1e` | `OPEN` |
+| `SD-016` | `PERF_GAP` | `QF_LIA` | `30` | `RF-*`, `ezsmt`, `SMPT`, `Dartagnan`, `ParallelPrefixSum_006` | `Src/LiraSmt2.lean:520-635`, `Src/LraSimplex.lean:561` (`O(N)` decision scan, no restarts, eager `lra_materialize_model`) | `SUN-FID-1e` | `OPEN` |
+| `SD-017` | `EMITTER_GAP` | `QF_UFIDL` | `21` | `c6_s`, `c8n_s`, `c9n_s`, `set_union5`, `OOO2`, `reverse_acyclic4` | `Src/LiraSmt2Base.lean:1091-1102,1921,2239` (UF `arity > 2`, arith ITE `BV_GUARD`, `usort_ites`) | `SUN-FID-1d` | `OPEN` |
+| `SD-018` | `PERF_GAP` | `QF_UFIDL` | `48` | `vlsat3_l*` (38 Bouvier), `RDS`, `vhard5`, `vhard7` | `Src/LiraSmt2.lean:520-536`, `Src/LiraSmt2Base.lean:1898` (`O(N)` scan over 38K-216K nodes, `O(N^3)` Ackermann, no IDL fast-path) | `SUN-FID-1e` | `OPEN` |
+| `SD-019` | `EMITTER_GAP` | `QF_IDL` | `1` | `maze-generation` (`cert_check_failed`) | `Src/KissatBridgeBase.lean:1087-1097` (`0x0040` `cnfAndPos` `n_prem=1` fixed in `953101510`) | `SUN-FID-1a` | `CLOSED` |
+| `SD-020` | `SEARCH_CAP` | `QF_IDL` | `8` | `09.300.graph`, `SelectionSort`, `diamonds.11.2`, `FISCHER14` | `bench/sundance/remote_sundance_runner.c:2347` (`work_mb=64` starvation) | `SUN-FID-1a` | `OPEN` |
+| `SD-021` | `EMITTER_GAP` | `QF_IDL` | `11` | `cache_neg.1step`, `bignum_idl1`, `inf-bakery-mutex-16` | `Src/LiraSmt2Base.lean:1091-1102,1254-1298`, `Src/LiraSmt2.lean:966` (`>= 2^52` consts, arith ITE, B&B `n_fn > 1024`) | `SUN-FID-1d` | `OPEN` |
+| `SD-022` | `PERF_GAP` | `QF_IDL` | `23` | `CELAR*`, `*.300.graph`, `vlsat3_c03`, `sal`, `qlock` | `Src/LiraSmt2.lean:520-536` (`O(N)` scan, no restarts, `BigRat` simplex vs `i64` Bellman-Ford IDL fast-path) | `SUN-FID-1e` | `OPEN` |
+| `SD-023` | `PERF_GAP` | `QF_BOOL` | `13` | `bounded-model-checking_03615`, `coloring`, `sudoku-php`, `sgen`, `php` | `Src/KissatBridgeBase.lean:2021-2038`, `Src/KissatBridge.lean:1173-1186` (`capture_binary_lrat_fueled` double-solve timeout) | `SUN-PERF-3` | `OPEN` |
+| `SD-024` | `SEARCH_CAP` | `QF_BOOL` | `13` | `belpyramid`, `clustered-random`, `random-graph-xorsat` | `stage_sundance_static.py:471`, `Src/KissatBridgeBase.lean:1945` (`DEFAULT_SOLVE_FUEL = 4,000,000` + 2 XOR-SAT) | `SUN-PERF-3` / `SUN-FID-1e` | `OPEN` |
+| `SD-025` | `EMITTER_GAP` | `UFLIA` | `18` | `simplify2`, `sledgehammer`, `boogie`, `spec_sharp` | `Src/NopCombine.lean` (`11` `subOrd`/`subLfk`/tautology `cert_check_failed` + `7` E-matching/SAT search) | `SUN-FID-1a` / `SUN-FID-1e` | `OPEN` |
+| `SD-026` | `MISSING_THEORY` | `QF_NIA` | `8` | `cpc_probe` `idm-*` (const-divisor `div`/`mod`) | `Src/Parser.lean` (`UNSUP_NONLINEAR` set on `QF_NIA` linear const-divisor `div`/`mod`) | `SUN-FID-1a` | `OPEN` |
+| `SD-027` | `EMITTER_GAP` | `AUFLIA` | `6` | `Rodin` (2 `subOrd` `cert_check_failed` + 4 quant/array) | `Src/NopCombine.lean`, `Src/CdclT.lean` (`2` `NopCombine` `subOrd` cert fail + `4` quant/array E-matching/Skolem) | `SUN-FID-1a` / `SUN-FID-1e` | `OPEN` |
+| `SD-028` | `MISSING_THEORY` | `LIA` | `2` | `g032`, `ARI572_1` | `Src/NopCombine.lean` (missing Skolemization of top-level `not (forall ...)` / `exists`) | `SUN-FID-1a` | `OPEN` |
+
+### 5C. Automated Ratchet Rule
+
+On every DevRez `strat10k` run (`results.jsonl`), the upstream-parity ratchet enforces:
+1. Zero regression on any hard gate (`verdict_contradictions == 0`, `cert_check_failed == 0`,
+   `model_failclose_false_sat == 0`, `solve_only_vs_emit_anomalies == 0`, `chk_qbe / chk_c0`,
+   `total_certified / solve_only`).
+2. For every `raw_logic`, `upstream_solved_missed` MUST NOT exceed the sum of `OPEN` + `IN_FLIGHT`
+   + `PERMANENT_POLICY` counts in Section 5B for that logic (no silent regressions).
+3. Every `CLOSED` entry's `sentinel_ids` must return the exact expected certified verdict within
+   `2.0x` of `sundance_upstream` (and every `PERMANENT_POLICY` entry must return fail-closed
+   `unknown` in single-shot mode while preserving explicit `--query Q` execution).

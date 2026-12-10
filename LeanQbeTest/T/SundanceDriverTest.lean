@@ -875,7 +875,10 @@ private def runSuiteIncrementalAndAdversarial (H : TestHarness)
     "(push 1)\n(assert (<= x 3))\n(check-sat)\n(pop 1)\n(assert (<= x 5))\n(check-sat)\n"
   let (il1, bl1) ← runQueryAsan "inc_lia" incLia 1
   let (il2, bl2) ← runQueryAsan "inc_lia" incLia 2
+  let (il0, bl0) ← runQueryAsan "inc_lia" incLia 0
   unless il1 == 20 && il2 == 10 && bl2.modelOk == 1 do throwError "inc_lia failed: {il1}/{il2}"
+  unless il0 == 0 && bl0.verdict == 0 && (bl0.flags &&& 16) != 0 do
+    throwError "inc_lia q=0 must fail-close (UNSUP_FAILCLOSE), got rc={il0} fl={bl0.flags}"
   assertCertifiedUnsat H "inc_lia_q1" bl1 4 0x0083 #[0x0084]
 
   let incUf :=
@@ -885,7 +888,10 @@ private def runSuiteIncrementalAndAdversarial (H : TestHarness)
     "(pop 1)\n(assert (= (f a) a))\n(check-sat)\n"
   let (iu1, bu1) ← runQueryAsan "inc_uf" incUf 1
   let (iu2, bu2) ← runQueryAsan "inc_uf" incUf 2
+  let (iu0, bu0) ← runQueryAsan "inc_uf" incUf 0
   unless iu1 == 20 && iu2 == 10 && bu2.modelOk == 1 do throwError "inc_uf failed: {iu1}/{iu2}"
+  unless iu0 == 0 && bu0.verdict == 0 && (bu0.flags &&& 16) != 0 do
+    throwError "inc_uf q=0 must fail-close (UNSUP_FAILCLOSE), got rc={iu0} fl={bu0.flags}"
   assertCertifiedUnsat H "inc_uf_q1" bu1 3 0x0083 #[0x0082]
 
   -- 6a. Certified `QF_AX` (`RulesArray` `0x00B2` `arraysRow1` -> `subLrat` `0x0083`) across 3 lanes

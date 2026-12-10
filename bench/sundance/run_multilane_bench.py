@@ -200,6 +200,7 @@ private def compileOneAsm (f : Fn) : Except String String :=
         "sundance_cdclt_solve",
         "sundance_cdclt_solve_fe_bytes",
         "sundance_lira_solve_smt2",
+        "sundance_lira_solve_fe_only",
         "sundance_lira_solve_cpcp",
     )
     pinned_lit = ", ".join(f'"{s}"' for s in pinned_roots)
@@ -504,7 +505,7 @@ extern uint64_t sundance_cdclt_init(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t
 extern uint32_t sundance_cdclt_load_prob_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_cdclt_solve(uint64_t,uint32_t);
 extern uint64_t sundance_cdclt_solve_fe_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
-extern uint64_t sundance_lira_solve_smt2(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+extern uint64_t sundance_lira_solve_fe_only(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_lira_solve_cpcp(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_nop_solve_fe_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_validate_model_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
@@ -623,8 +624,9 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
   uint32_t triv = rd32(fe_buf, 76u);
   uint32_t ncl = rd32(fe_buf, 32u);
   uint32_t unsup = rd32(fe_buf, 84u);
+  uint32_t n_cs = rd32(fe_buf, 96u);
   uint32_t aoff = rd32(fe_buf, 100u);
-  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u) {
+  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u || n_cs > 1u) {
     return 0ULL;
   }
 
@@ -664,9 +666,16 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
   if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     const uint8_t *prob_p = fe_buf + poff;
     uint32_t nn_est = (plen >= 64ULL) ? (uint32_t)(prob_p[16] | (prob_p[17] << 8) | (prob_p[18] << 16)) : 128u;
-    uint32_t cap_t = (nn_est + 256u < 256u) ? 256u : (nn_est + 256u);
+    uint32_t max_by_mem = (uint32_t)(eng_wcap / 10240ULL);
+    uint32_t want_t = nn_est * 4u + 1024u;
+    if (want_t > max_by_mem) want_t = max_by_mem;
+    uint32_t cap_t = (nn_est + 256u > want_t) ? (nn_est + 256u) : want_t;
+    if (cap_t < 256u) cap_t = 256u;
     uint64_t st_h = sundance_cdclt_init((uint64_t)(uintptr_t)eng_work, eng_wcap,
                                         cap_t, cap_t * 4u, cap_t * 16u);
+    if (st_h == 0ULL && cap_t > 256u) {
+      st_h = sundance_cdclt_init((uint64_t)(uintptr_t)eng_work, eng_wcap, 256u, 1024u, 4096u);
+    }
     uint64_t crc = 0ULL;
     if (st_h != 0ULL) {
       uint64_t aptr = (aoff > 0u && (uint64_t)aoff < fe_cap) ? (uint64_t)(uintptr_t)(fe_buf + aoff) : 0ULL;
@@ -678,9 +687,10 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
     if (crc != 0ULL || (tmask & THEORY_LIA) == 0u || (tmask & THEORY_DT) != 0u) return crc;
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
-    return sundance_lira_solve_smt2((uint64_t)(uintptr_t)in_ptr, (uint64_t)in_len,
-                                    0ULL, 0ULL,
-                                    (uint64_t)(uintptr_t)eng_work, eng_wcap);
+    uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | ((uint64_t)fuel32 << 32);
+    return sundance_lira_solve_fe_only((uint64_t)(uintptr_t)fe_buf, pk_fe,
+                                       0ULL, 0ULL,
+                                       (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {
     uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | ((uint64_t)fuel32 << 32);
@@ -723,7 +733,8 @@ static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
   uint64_t poff = (uint64_t)rd32(fe_buf, 48u);
   uint64_t plen = (uint64_t)rd32(fe_buf, 52u);
   uint32_t unsup = rd32(fe_buf, 84u);
-  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u) {
+  uint32_t n_cs = rd32(fe_buf, 96u);
+  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u || n_cs > 1u) {
     return 0ULL;
   }
   uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
@@ -770,7 +781,7 @@ static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
     return rc;
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
-    return sundance_lira_solve_cpcp((uint64_t)(uintptr_t)in_ptr, (uint64_t)in_len,
+    return sundance_lira_solve_cpcp((uint64_t)(uintptr_t)(fe_buf + poff), plen,
                                     (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
                                     (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
