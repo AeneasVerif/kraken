@@ -262,6 +262,8 @@ public import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.AC
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+public import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
 public import LeanQbe.T.Logic.FrameCalc.FastProp
 public import LeanQbe.T.Logic.FrameCalc.FastPropBv
 public import LeanQbe.T.Logic.FrameCalc.FastPropLemmas
