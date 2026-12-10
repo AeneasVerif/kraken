@@ -52,8 +52,7 @@ open Kraken Kraken.Bedrock2.Test
 
 /-- Extensional equality between `Kissat.Ref.parseDimacs` and `LratBytes.parseDimacs`. -/
 theorem ref_parseDimacs_eq_lratBytes (bs : List UInt8) :
-    Kissat.Ref.parseDimacs bs = LratBytes.parseDimacs bs :=
-  rfl
+    Kissat.Ref.parseDimacs bs = LratBytes.parseDimacs bs := rfl
 
 /-! ## 2. Parametric `Bitblast` + `KissatUnsatPkg` Linked Module & `ModuleOk` -/
 
@@ -149,12 +148,13 @@ private theorem split_append_elem {α : Type _} :
 mutual
 private theorem expr_callsOk_mono {s₁ s₂ : List SigEntry} {ex : List Sym}
     (hsub : ∀ x ∈ s₁, x ∈ s₂) {rs : List Ty} :
-    (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
-    Expr.callsOk s₁ ex e → Expr.callsOk s₂ ex e
+    (e : Expr (fun _ => Unit) (fun _ => Unit) rs) → Expr.callsOk s₁ ex e → Expr.callsOk s₂ ex e
   | .let_ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
-  | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
+  | .roAddr _ k, hc | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
   | .store _ _ k, hc => expr_callsOk_mono hsub k hc
   | .call _ _ k, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
+  | .callTable _ _ _ k, hc =>
+      ⟨fun f hf => hsub _ (hc.1 f hf), expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .jnz _ t e, hc => ⟨expr_callsOk_mono hsub t hc.1, expr_callsOk_mono hsub e hc.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, hc => hc
