@@ -14,7 +14,8 @@ import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
    number of `mulLit` nodes), integer literals, and pooled `ite` nodes.
 2. `encode` rejects goals that break the conventions of `Goal`.
 2b. Quantifier nodes: assertion, node, symbol and bound-variable counts for `∀`, nested `∀∃`, a
-   usort binder and all four polarity flag combinations, and rejected quantifier nodes.
+   usort binder and all four polarity flag combinations, and rejected quantifier nodes (including
+   datatype binders and constructor/selector applications under a quantifier).
 3. Standard-axiom audit of `encode_sound` (`#print axioms`).
 -/
 
@@ -249,6 +250,41 @@ theorem rejects_unbound_var :
 theorem rejects_undeclared_binder_sort :
     encode (mkGoal [] [.qall true false [.usort 0] (.eq (.usort 0) (.bvar 0) (.bvar 0))]
       [.bool] [2]) = none := by
+  decide +kernel
+
+/-- A datatype `D` (slot 0) with constructor `mk : Int → D` (fn 0) and selector
+`get : D → Int` (fn 1), a UF `f : Int → Int` (fn 2), an atom `d : D`, and the quantifier `q`. -/
+def dtQ (q : Node) : Goal :=
+  { mkGoal [⟨[.int], .dt 0⟩, ⟨[.dt 0], .int⟩, ⟨[.int], .int⟩] [.atom (.dt 0), q]
+      [.dt 0, .bool] [3] with
+    dts := [⟨0, [⟨0, [.int], [1]⟩]⟩] }
+
+/-- Control: a datatype-free quantifier in a goal with datatypes is encoded. -/
+theorem dtQ_accepts_dt_free :
+    (encode (dtQ (.qall true false [.int]
+      (.le (.bvar 0) (.app 2 (.cons (.bvar 0) .nil)))))).isSome = true := by
+  decide +kernel
+
+/-- Datatype binders are rejected. -/
+theorem rejects_dt_binder :
+    encode (dtQ (.qall true false [.dt 0] (.eq (.dt 0) (.bvar 0) (.bvar 0)))) = none := by
+  decide +kernel
+
+/-- A binder of uninterpreted sort `j` with `j` a datatype slot is rejected. -/
+theorem rejects_usort_binder_on_dt_slot :
+    encode (dtQ (.qall true false [.usort 0] (.eq (.usort 0) (.bvar 0) (.bvar 0)))) = none := by
+  decide +kernel
+
+/-- Constructor applications under a quantifier are rejected. -/
+theorem rejects_ctor_under_quant :
+    encode (dtQ (.qall true false [.int] (.eq (.dt 0) (.app 0 (.cons (.bvar 0) .nil)) (.gnd 2))))
+      = none := by
+  decide +kernel
+
+/-- Selector applications under a quantifier are rejected. -/
+theorem rejects_sel_under_quant :
+    encode (dtQ (.qall true false [.int] (.le (.app 1 (.cons (.gnd 2) .nil)) (.bvar 0))))
+      = none := by
   decide +kernel
 
 /-! ## 3. Axiom audit -/

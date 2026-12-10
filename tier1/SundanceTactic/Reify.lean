@@ -158,6 +158,8 @@ structure State where
   extraRoots : Array (Nat × Expr) := #[]
   /-- Quantified propositions outside the quantifier fragment, reified as atoms. -/
   qAtoms : Array Expr := #[]
+  /-- A binder or body term under a quantifier was rejected because its sort is a datatype. -/
+  qDtAtom : Bool := false
 
 abbrev ReifyM := StateRefT State Sym.SymM
 
@@ -455,7 +457,10 @@ def binderSort? (d : Expr) : ReifyM (Option Srt) := do
       discard <| atom (.bv w) (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (mkNatLit 0))
     return some (.bv w)
   if let some r := (← get).sortOf[(⟨d⟩ : Sym.ExprPtr)]? then
-    return match r with | some (.usort j) => some (.usort j) | _ => none
+    match r with
+    | some (.usort j) => return some (.usort j)
+    | some (.dt _) => modify ({ · with qDtAtom := true }); return none
+    | _ => return none
   if d.isProp || d.hasMVar || (← whnfR d).isForall then return none
   let .sort u ← whnfD (← Sym.inferType d) | return none
   unless (← instantiateLevelMVars u).normalize == Level.one do return none
@@ -466,7 +471,9 @@ def binderSort? (d : Expr) : ReifyM (Option Srt) := do
       pure (some (mkApp2 (mkConst ``Classical.ofNonempty [Level.one]) d i))
     else pure none
   let some ex := ex? | return none
-  let some (.usort j) ← sortOf? d ex | return none
+  let some srt ← sortOf? d ex | return none
+  if srt matches .dt _ then modify ({ · with qDtAtom := true })
+  let .usort j := srt | return none
   -- declare the new sort through an atom (its witness), as `Goal.nU` counts node sorts
   discard <| atom (.usort j) ex
   return some (.usort j)
@@ -1106,6 +1113,8 @@ structure Reified where
   badDtInsts : Array Expr := #[]
   /-- Quantified propositions reified as atoms (outside the quantifier fragment). -/
   qAtoms : Array Expr := #[]
+  /-- Some quantifier was atomized because a binder or body term has a datatype sort. -/
+  qDtAtom : Bool := false
 
 /-- `Sigma.mk` at universes `0, 0` with fibre `fam`. -/
 def sigma00 (base fam fst snd : Expr) : Expr :=
@@ -1225,12 +1234,12 @@ def finish (st : State) (roots : List (Nat × Expr)) : MetaM Reified := do
              numSorts := value'.nU
              numFuns := st.funs.size
              symInfo, noDtInsts := st.noDtInsts, customSizeOf := st.customSizeOf,
-             badDtInsts := st.badDtInsts, qAtoms := st.qAtoms }
+             badDtInsts := st.badDtInsts, qAtoms := st.qAtoms, qDtAtom := st.qDtAtom }
   else
     return { goal, value, ctx, pf, nodes := st.nodes, roots := roots.map (·.1)
              numSorts := st.sorts.size, numFuns := st.funs.size, symInfo, dtOk
              noDtInsts := st.noDtInsts, customSizeOf := st.customSizeOf,
-             badDtInsts := st.badDtInsts, qAtoms := st.qAtoms }
+             badDtInsts := st.badDtInsts, qAtoms := st.qAtoms, qDtAtom := st.qDtAtom }
 
 /-- Reify all propositional hypotheses of `g` (in context order). -/
 def reifyHyps (g : MVarId) (useDts : Bool := true) : MetaM Reified := g.withContext do

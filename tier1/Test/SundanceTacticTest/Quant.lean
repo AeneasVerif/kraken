@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import SundanceTactic.Tactic
+public import SundanceTactic.Derive
 public import SundanceTacticTest.AxiomCheck
 public meta import SundanceTactic.Tactic
 public meta import SundanceTacticTest.AxiomCheck
@@ -83,6 +84,40 @@ theorem quant_bool_binder_pred (P : Bool → Prop) (h : ∀ b, P b) : P true := 
 theorem quant_nat_binder (P : Nat → Prop) (h : ∀ n : Nat, P n) : P 3 := by sundance
 #assert_sundance_axioms quant_nat_binder
 
+/-! Quantifiers over datatype-typed terms are atoms with datatypes enabled; a satisfiable result
+then triggers the retry without datatypes, where the sorts are uninterpreted. -/
+
+open LeanQbe.T.Examples.Sundance.Tactic in
+inductive QShape where
+  | circle (r : Int)
+  | rect (w h : Int)
+  | empty
+  deriving SmtDatatype
+
+theorem quant_dt_binder_option (P : Option Int → Prop) (h : ∀ x : Option Int, P x) : P none := by
+  sundance
+#assert_sundance_axioms quant_dt_binder_option
+
+theorem quant_dt_binder_user (P : QShape → Prop) (h : ∀ x : QShape, P x) : P .empty := by
+  sundance
+#assert_sundance_axioms quant_dt_binder_user
+
+theorem quant_dt_ctor_option (f : Int → Option Int) (h : ∀ x : Int, f x = some x) :
+    f 2 = some 2 := by sundance
+#assert_sundance_axioms quant_dt_ctor_option
+
+theorem quant_dt_ctor_user (P : QShape → Prop) (h : ∀ x : Int, P (.circle x)) :
+    P (.circle 3) := by sundance
+#assert_sundance_axioms quant_dt_ctor_user
+
+theorem quant_dt_uf_result (f : Int → QShape) (h : ∀ x : Int, f x = .empty) : f 3 = .empty := by
+  sundance
+#assert_sundance_axioms quant_dt_uf_result
+
+theorem quant_dt_ground_eq (o : Option Int) (ho : o = some 5) (P : Int → Prop)
+    (h : ∀ x : Int, o = some x → P x) : P 5 := by sundance
+#assert_sundance_axioms quant_dt_ground_eq
+
 /-! ## Satisfiable: must fail -/
 
 /--
@@ -120,6 +155,11 @@ error: sundance: the hypotheses and the negated goal are satisfiable (in the fra
 #guard_msgs in
 set_option sundance.showModel false in
 example (P Q : Int → Prop) (h : ∀ x, P x ∨ Q x) (a : Int) : P a := by sundance
+
+/-- satisfiable -/
+#guard_msgs (substring := true) in
+example (P : Int → Prop) (s : QShape) (h : ∀ x : Int, P x → s = .empty) (a : Int) (ha : P a) :
+    s = .circle 0 := by sundance
 
 /-! ## Known incompleteness -/
 

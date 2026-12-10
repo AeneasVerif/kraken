@@ -130,13 +130,15 @@ def runChecker (q cert : ByteArray) (policy : ExecPolicy) : MetaM CheckerRun := 
   return { hpost? := none, tried }
 
 /-- Close `g` (with goal `False`) from the reified hypotheses `r`. Returns `false` without
-assigning `g` when `retry` is set and the solver gives up or its problem extension fails the
-kernel prefix check `checkProbPrefixExtNat`. -/
+assigning `g` when `retry` is set and the solver gives up, its problem extension fails the
+kernel prefix check `checkProbPrefixExtNat`, or it finds a model while some quantifier was
+atomized for a datatype sort. -/
 def sundanceWith (g : MVarId) (r : Reified) (retry : Bool) (retried : Bool := false) :
     MetaM Bool := do
   let throwError' (msg : MessageData) : MetaM Bool :=
     throwError (if retried then m!"{msg}\nnote: retried without datatypes (with them, the solver \
-      gave up or the kernel prefix check rejected its problem extension)" else msg)
+      gave up, the kernel prefix check rejected its problem extension, or a quantifier over a \
+      datatype sort was treated as an atom)" else msg)
   let some p := encode r.value
     | throwError "sundance: internal error: `encode` failed on the reified goal"
   let input := ByteArray.mk (encodeProbBytes p).toArray
@@ -158,6 +160,7 @@ def sundanceWith (g : MVarId) (r : Reified) (retry : Bool) (retried : Bool := fa
     let base := if r.badDtInsts.isEmpty then base else
       m!"{base}\nnote: uninterpreted sorts whose `SmtDatatype` instance could not be read: \
         {MessageData.joinSep (r.badDtInsts.toList.map MessageData.ofExpr) ", "}"
+    if retry && r.qDtAtom then return false
     if sundance.showModel.get (← getOptions) then
       if let some cm ← formatCountermodel r model then
         return ← throwError' m!"{base}\ncounterexample:\n{cm}"
@@ -194,8 +197,9 @@ def sundanceWith (g : MVarId) (r : Reified) (retry : Bool) (retried : Bool := fa
     return true
 
 /-- Close `g` with `sundance`. A goal with datatypes that fails only for lack of support
-(solver gives up, or its extension fails the kernel prefix check) is retried with every type an
-uninterpreted sort, as without `SmtDatatype` instances. -/
+(solver gives up, its extension fails the kernel prefix check, or it is satisfiable with a
+quantifier atomized for a datatype sort) is retried with every type an uninterpreted sort, as
+without `SmtDatatype` instances. -/
 def sundanceCore (g : MVarId) : MetaM Unit := do
   let g ← negateGoal g
   let g ← obtainExists g
