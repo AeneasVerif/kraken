@@ -87,6 +87,7 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   slotLd := x64SlotLd_noLab
   canonAbi := x64CanonAbi_noLab
   call := x64Call_noLab
+  callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
   postPair_label_mem := x64LayoutDirs_label_mem_or_syn
@@ -97,6 +98,24 @@ branch-polarity layout) pass preserves labels and soundness. -/
 instance x64PostPairOk : PostPairOk x64Target where
   label_mem _ := x64LayoutDirs_label_mem_of_mem
   lowerFn_correct _ := x64_lowerFn_layout_correct x64LabelClean
+
+/-- Tables-aware sibling of `x64PostPairOk.lowerFn_correct` for `x64LayoutDirs`. -/
+theorem x64_postPair_lowerFn_tables_correct
+    (host : x64Mach.Host) (hints : x64Target.toIsa.Hints) (E : Rega.Ext)
+    (tables : List CallTable) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn x64Target.toIsa hints E f tables = .ok origCode)
+    (hc : (x64Target.toIsa.postPair origCode).IsInfixAt (x64Mach.prog host) k₀)
+    (hu : x64Target.LabelsUnique host) (hfr : Rega.effFrame x64Target.toIsa hints E tables ≤ n)
+    (hn : n + x64Frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      x64Target.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame x64Target.toIsa hints E tables + x64Frame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → x64Target.Defined host g ∧ nX ≤ n)
+    (htables : x64Target.TablesOk host tables) :
+    x64Target.FnSpec host f.name (Func.spec Γ f.body) n nX :=
+  x64_lowerFn_layout_tables_correct x64LabelClean host hints E tables f Γ n nX bound
+    hwf hl hc hu hfr hn hcal hex htables
 
 /-! ## 2. Concrete Kraken x64 `TargetLayout` -/
 
@@ -159,6 +178,143 @@ theorem x64UniformLayout_small (p : List Directive) (h : x64ProgSmall p = true) 
   labelsUnique_layoutOf {prog} h hnd :=
     letI : Host := .ofLayout prog x64UniformLayout (x64UniformLayout_small prog h)
     Host.labelsUnique_of_nodup (labelsNodupBy_nodup x64LabelOf? hnd)
+
+private theorem int64_eq_of_toBitVec {a b : Int64} (h : a.toBitVec = b.toBitVec) : a = b := by
+  rw [← Int64.ofBitVec_toBitVec a, ← Int64.ofBitVec_toBitVec b, h]
+
+private theorem int64_ofNat_toBitVec (n : Nat) : (Int64.ofNat n).toBitVec = BitVec.ofNat 64 n :=
+  rfl
+
+private theorem flatMap_x64TableSlot_length :
+    ∀ ts : List Sym, (ts.flatMap x64TableSlot).length = 2 * ts.length
+  | [] => rfl
+  | _ :: rest => by
+    simp only [List.flatMap_cons, List.length_append, List.length_cons,
+      flatMap_x64TableSlot_length rest]
+    change 2 + 2 * rest.length = 2 * (rest.length + 1)
+    omega
+
+private theorem flatMap_x64TableSlot_getElem? :
+    ∀ (ts : List Sym) (j : Nat) (hj : j < ts.length),
+      (ts.flatMap x64TableSlot)[2 * j]? = some (x64JmpD ts[j]) ∧
+      (ts.flatMap x64TableSlot)[2 * j + 1]? = some (x64NopD 3)
+  | [], _, hj => by simp at hj
+  | f :: rest, 0, _ => by
+    simp [x64TableSlot, emitClean, x64JmpD, x64NopD]
+  | f :: rest, j + 1, hj => by
+    have hj' : j < rest.length := by simp at hj; omega
+    have ih := flatMap_x64TableSlot_getElem? rest j hj'
+    simpa [List.flatMap_cons, x64TableSlot, emitClean,
+      show 2 * (j + 1) = (2 * j) + 2 by omega,
+      show 2 * (j + 1) + 1 = (2 * j + 1) + 2 by omega] using ih
+
+/-- Generic 8-byte-stride trampoline soundness for any Kraken x86-64 `Host` (`<= std3`):
+if `h` has unique labels and every `tbl ∈ tables` sits at some directive index `k` with
+`.label tbl.name` followed by `tbl.targets.length` pairs `[x64JmpD f_j, x64NopD 3]` whose layout
+sizes sum to `8`, then `x64Target.TablesOk h tables` holds. -/
+theorem x64_tablesOk_of_slot_step (h : _root_.Host) (tables : List CallTable)
+    (hu : @_root_.Host.LabelsUnique h)
+    (hslots : ∀ tbl ∈ tables, ∃ k : Nat,
+      h.prog[k]? = some (.label tbl.name) ∧
+      ∀ (j : Nat) (hj : j < tbl.targets.length),
+        let f := tbl.targets[j]
+        h.prog[k + 1 + 2 * j]? = some (x64JmpD f) ∧
+        h.prog[k + 1 + 2 * j + 1]? = some (x64NopD 3) ∧
+        h.layout.size (k + 1 + 2 * j) +
+          h.layout.size (k + 1 + 2 * j + 1) = 8) :
+    x64Target.TablesOk h tables := by
+  letI : _root_.Host := h
+  intro tbl htbl i f hi
+  dsimp only
+  intro s
+  obtain ⟨hi_lt, rfl⟩ := List.getElem?_eq_some_iff.mp hi
+  obtain ⟨k, hk, hslot⟩ := hslots tbl htbl
+  have hlbl : Kraken.Labels.label! tbl.name = h.addrOf k :=
+    _root_.Host.label!_eq_addrOf_of_unique hu hk
+  have haddr : ∀ m, m ≤ tbl.targets.length →
+      h.addrOf (k + 1 + 2 * m) = h.addrOf k + Int64.ofNat (8 * m) := by
+    intro m hm
+    induction m with
+    | zero =>
+      simp only [Nat.mul_zero, Nat.add_zero]
+      have hs := _root_.Host.addrOf_succ hk
+      have hsz : h.layout.size k = 0 := by
+        rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hk]
+        rfl
+      simpa [hsz] using hs
+    | succ m' ih =>
+      have hm' : m' < tbl.targets.length := by omega
+      obtain ⟨hjmp, hnop, hsum⟩ := hslot m' hm'
+      have h1 := _root_.Host.addrOf_succ hjmp
+      have h2 := _root_.Host.addrOf_succ hnop
+      rw [show k + 1 + 2 * (m' + 1) = (k + 1 + 2 * m' + 1) + 1 by omega,
+        h2, h1, ih (Nat.le_of_lt hm')]
+      apply int64_eq_of_toBitVec
+      simp only [Int64.toBitVec_add, int64_ofNat_toBitVec]
+      have hadd : BitVec.ofNat 64 (h.layout.size (k + 1 + 2 * m')) +
+          BitVec.ofNat 64 (h.layout.size (k + 1 + 2 * m' + 1)) =
+          BitVec.ofNat 64 8 := by
+        rw [← BitVec.ofNat_add, hsum]
+      rw [BitVec.add_assoc, hadd, BitVec.add_assoc, ← BitVec.ofNat_add]
+      congr 1
+  have hslot_addr : h.addrOf (k + 1 + 2 * i) =
+      Int64.ofBitVec ((hostLabel h tbl.name).toBitVec + BitVec.ofNat 64 (8 * i)) := by
+    rw [haddr i (Nat.le_of_lt hi_lt), show hostLabel h tbl.name = h.addrOf k from hlbl]
+    apply int64_eq_of_toBitVec
+    simp [Int64.toBitVec_add]
+  have hjmp := (hslot i hi_lt).1
+  have hinf : (x64Frame.exitJmp tbl.targets[i]).IsInfixAt (x64Mach.prog h) (k + 1 + 2 * i) :=
+    List.isInfixAt_iff_getElem?.mpr fun idx hidx => by
+      cases idx with
+      | zero => simpa [x64Frame, emitClean, x64JmpD] using hjmp
+      | succ _ => simp [emitClean] at hidx
+  have hrun := x64_frameSpec.exitJmp_spec (h := h) (k := k + 1 + 2 * i) (sym := tbl.targets[i])
+    (s := s) (post := fun st => x64Target.mach.pc st = x64Target.mach.labelAddr h tbl.targets[i] ∧
+      x64Target.mach.Frame x64Target.gpr.condReads s (x64Target.mach.data st)
+        x64Target.frame.scratch [] FlagMask.none ∧
+      x64Target.mach.mem (x64Target.mach.data st) = x64Target.mach.mem s)
+    hinf (fun s' hfr hmem => Eventually.done _ ⟨rfl, hfr, hmem⟩)
+  simpa [Machine.Run, x64Target, x64Frame, hslot_addr] using hrun
+
+/-- Under `x64UniformLayout` (`4 + 4 = 8` bytes per `[x64JmpD f, x64NopD 3]` slot), any
+label-unique host embedding `x64EmitTable tbl` for every `tbl ∈ tables` satisfies
+`x64Target.TablesOk h tables`. -/
+theorem x64_tablesOk_of_uniformLayout (h : _root_.Host) (tables : List CallTable)
+    (hlay : h.layout.toSpec = x64UniformLayout) (hu : @_root_.Host.LabelsUnique h)
+    (hemit : ∀ tbl ∈ tables, ∃ k : Nat, (x64EmitTable tbl).IsInfixAt h.prog k) :
+    x64Target.TablesOk h tables := by
+  refine x64_tablesOk_of_slot_step h tables hu fun tbl htbl => ?_
+  obtain ⟨k, hinf⟩ := hemit tbl htbl
+  have hlen : (x64EmitTable tbl).length = 1 + 2 * tbl.targets.length := by
+    simp only [x64EmitTable, List.length_cons, flatMap_x64TableSlot_length]; omega
+  refine ⟨k, ?_, fun j hj => ?_⟩
+  · have h0 := List.isInfixAt_iff_getElem?.mp hinf 0 (by simp [x64EmitTable])
+    simpa [x64EmitTable] using h0
+  · have ⟨hg1, hg2⟩ := flatMap_x64TableSlot_getElem? tbl.targets j hj
+    have hi1 := List.isInfixAt_iff_getElem?.mp hinf (1 + 2 * j) (by rw [hlen]; omega)
+    have hi2 := List.isInfixAt_iff_getElem?.mp hinf (1 + 2 * j + 1) (by rw [hlen]; omega)
+    have he1 : (x64EmitTable tbl)[1 + 2 * j]'(by rw [hlen]; omega) = x64JmpD tbl.targets[j] := by
+      have hg : (x64EmitTable tbl)[1 + 2 * j]? = some (x64JmpD tbl.targets[j]) := by
+        simpa [x64EmitTable, show 1 + 2 * j = (2 * j) + 1 by omega] using hg1
+      rw [List.getElem?_eq_getElem (by rw [hlen]; omega)] at hg
+      exact Option.some.inj hg
+    have he2 : (x64EmitTable tbl)[1 + 2 * j + 1]'(by rw [hlen]; omega) = x64NopD 3 := by
+      have hg : (x64EmitTable tbl)[1 + 2 * j + 1]? = some (x64NopD 3) := by
+        simpa [x64EmitTable, show 1 + 2 * j + 1 = (2 * j + 1) + 1 by omega] using hg2
+      rw [List.getElem?_eq_getElem (by rw [hlen]; omega)] at hg
+      exact Option.some.inj hg
+    have hg_jmp : h.prog[k + 1 + 2 * j]? = some (x64JmpD tbl.targets[j]) := by
+      rwa [← Nat.add_assoc, he1] at hi1
+    have hg_nop : h.prog[k + 1 + 2 * j + 1]? = some (x64NopD 3) := by
+      rw [show k + 1 + 2 * j + 1 = k + (1 + 2 * j + 1) by omega, hi2, he2]
+    refine ⟨hg_jmp, hg_nop, ?_⟩
+    have hs1 : h.layout.size (k + 1 + 2 * j) = 4 := by
+      rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hg_jmp, hlay]
+      rfl
+    have hs2 : h.layout.size (k + 1 + 2 * j + 1) = 4 := by
+      rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hg_nop, hlay]
+      rfl
+    omega
 
 /-! ## 3. Concrete Initial Machine State (`x64Init : TargetInit x64Target 2048 8192`) -/
 

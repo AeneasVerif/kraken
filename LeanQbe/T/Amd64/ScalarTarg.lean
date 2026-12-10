@@ -283,6 +283,10 @@ theorem x64Scalar_frameSpec :
   ret_spec hc hra hmem hk :=
     x64FrameSpec.spec.ret_spec hc hra hmem fun s' hkg _ hsp hm' =>
       hk s' hkg (fun v _ => v.elim) hsp hm'
+  callIdxReg_disj := x64FrameSpec.spec.callIdxReg_disj
+  callTable_spec hr hc hidx hmem hk :=
+    x64FrameSpec.spec.callTable_spec hr hc hidx hmem fun s' hsp hfr hra hm' =>
+      hk s' hsp (frame_scalar_of_x64 hfr) hra hm'
 
 /-- `FrameTarget` for `x64ScalarMach` from `x64ScalarFramePreds` and `x64Scalar_frameSpec`. -/
 @[expose] def x64ScalarFrameTarget : FrameTarget x64ScalarMach x64Frame x64CondReads where
@@ -333,6 +337,7 @@ theorem x64ScalarLabelClean : Rega.LabelClean x64ScalarTarget.toIsa where
   slotLd := x64SlotLd_noLab
   canonAbi := x64CanonAbi_noLab
   call := x64Call_noLab
+  callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
 

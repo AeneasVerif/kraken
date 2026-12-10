@@ -483,6 +483,354 @@ public theorem x64V2HostOfBuild_loaded (rc : RelaxChoices) (globals : List Strin
     exact ⟨k, hk, hoff, hlab.trans haddr⟩
   · cases hne
 
+/-! ## 3. 8-Byte Trampoline Table Stride Verification (`x64_tablesOk_of_codeImage`) -/
+
+/-- Kernel-reducible check that `d` is the non-empty relative trampoline jump `x64JmpD f`. -/
+@[expose] public def isTableJmpDir (f : Sym) : _root_.Directive → Bool
+  | .instr (.regular .W64 .W64
+      (.jmp (.rel (.sub (.label l) .after_current_instruction)))) =>
+    !f.isEmpty && l == f
+  | _ => false
+
+/-- Kernel-reducible check that `d` is the 3-byte trampoline-slot pad `x64NopD 3`. -/
+@[expose] public def isTableNopDir : _root_.Directive → Bool
+  | .instr (.regular .W64 .W64 (.nop 3)) => true
+  | _ => false
+
+/-- Check that `ds` begins with `targets.length` contiguous 8-byte trampoline slots
+`[x64JmpD f_j, x64NopD 3]` where every `x64JmpD f_j` is pinned non-short in `rc` at branch
+index `brIdx + j`. -/
+@[expose] public def checkTableSlotsAt (rc : RelaxChoices) :
+    Nat → List _root_.Directive → List Sym → Bool
+  | _, _, [] => true
+  | brIdx, d0 :: d1 :: rest, f :: fs =>
+    isTableJmpDir f d0 && isTableNopDir d1 && !rc.isShortBranch brIdx &&
+      checkTableSlotsAt rc (brIdx + 1) rest fs
+  | _, _, _ :: _ => false
+
+/-- Scan `ds` tracking branch index `brIdx` until `.label tbl.name`, then verify all
+trampoline slots of `tbl` are present and pinned non-short in `rc`. -/
+@[expose] public def checkTableInProgAux (rc : RelaxChoices) (tbl : CallTable) :
+    Nat → List _root_.Directive → Bool
+  | _, [] => false
+  | brIdx, d :: rest =>
+    match d with
+    | .label l =>
+      if l == tbl.name then checkTableSlotsAt rc brIdx rest tbl.targets
+      else checkTableInProgAux rc tbl brIdx rest
+    | _ => checkTableInProgAux rc tbl (brIdxStep d brIdx) rest
+
+/-- Check that `tbl` sits at its label in `prog` with every trampoline slot pinned to 8 bytes
+(`5B jmp rel32 + 3B nop 3`) under `rc`. -/
+@[expose] public def checkTableInProg (rc : RelaxChoices) (prog : _root_.Program)
+    (tbl : CallTable) : Bool :=
+  checkTableInProgAux rc tbl 0 prog
+
+/-- Check that every `tbl ∈ tables` sits in `prog` with every trampoline slot pinned to 8 bytes
+(`5B jmp rel32 + 3B nop 3`) under `rc`. -/
+@[expose] public def checkTableStrides (rc : RelaxChoices) (prog : _root_.Program)
+    (tables : List CallTable) : Bool :=
+  tables.all (checkTableInProg rc prog)
+
+private theorem isTableJmpDir_sound {f : Sym} {d : _root_.Directive}
+    (h : isTableJmpDir f d = true) : f.isEmpty = false ∧ d = x64JmpD f := by
+  cases d with
+  | instr ins =>
+    cases ins with
+    | regular a o op =>
+      cases a with
+      | W64 =>
+        cases o with
+        | W64 =>
+          cases op with
+          | jmp tgt =>
+            cases tgt with
+            | rel c =>
+              cases c with
+              | sub c1 c2 =>
+                cases c1 with
+                | label l =>
+                  cases c2 with
+                  | after_current_instruction =>
+                    simp only [isTableJmpDir, Bool.and_eq_true, Bool.not_eq_true',
+                      beq_iff_eq] at h
+                    rcases h with ⟨hne, rfl⟩
+                    exact ⟨hne, rfl⟩
+                  | _ => cases h
+                | _ => cases h
+              | _ => cases h
+            | _ => cases h
+          | _ => cases h
+        | _ => cases h
+      | _ => cases h
+    | avx _ _ _ => cases h
+  | _ => cases h
+
+private theorem isTableNopDir_sound {d : _root_.Directive}
+    (h : isTableNopDir d = true) : d = x64NopD 3 := by
+  cases d with
+  | instr ins =>
+    cases ins with
+    | regular a o op =>
+      cases a with
+      | W64 =>
+        cases o with
+        | W64 =>
+          cases op with
+          | nop n =>
+            match n with
+            | 3 => rfl
+            | 0 | 1 | 2 | _ + 4 => cases h
+          | _ => cases h
+        | _ => cases h
+      | _ => cases h
+    | avx _ _ _ => cases h
+  | _ => cases h
+
+private theorem v2InstrSize_x64JmpD {rc : RelaxChoices} {prog : _root_.Program} {i : Nat}
+    {f : Sym} (hgi : prog[i]? = some (x64JmpD f)) (hne : f.isEmpty = false)
+    (hns : rc.isShortBranch (brIdxAt prog i 0) = false) :
+    v2InstrSize rc prog i = 5 := by
+  unfold v2InstrSize
+  rw [hgi]
+  dsimp only [x64JmpD, x64JmpI, insI, dirByteLen, isRelBranchInstr, extractRelLabel?]
+  simp [hne, hns, bind, Except.bind]
+
+private theorem v2InstrSize_x64NopD3 {rc : RelaxChoices} {prog : _root_.Program} {i : Nat}
+    (hgi : prog[i]? = some (x64NopD 3)) :
+    v2InstrSize rc prog i = 3 := by
+  unfold v2InstrSize
+  rw [hgi]
+  rfl
+
+private theorem drop_cons_inv {α : Type} {xs : List α} {k : Nat} {a : α} {rest : List α}
+    (h : a :: rest = xs.drop k) :
+    k < xs.length ∧ xs[k]? = some a ∧ rest = xs.drop (k + 1) := by
+  have hk : k < xs.length := by
+    cases Nat.lt_or_ge k xs.length with
+    | inl hlt => exact hlt
+    | inr hge => rw [List.drop_of_length_le hge] at h; cases h
+  rw [List.drop_eq_getElem_cons hk] at h
+  injection h with h1 h2
+  exact ⟨hk, by rw [List.getElem?_eq_getElem hk, h1], h2⟩
+
+private theorem checkTableSlotsAt_sound (rc : RelaxChoices) (prog : _root_.Program) :
+    ∀ (ts : List Sym) (ds : List _root_.Directive) (k br : Nat),
+      ds = prog.drop k → br = brIdxAt prog k 0 →
+      checkTableSlotsAt rc br ds ts = true →
+      ∀ (j : Nat) (hj : j < ts.length),
+        let f := ts[j]
+        f.isEmpty = false ∧
+        prog[k + 2 * j]? = some (x64JmpD f) ∧
+        prog[k + 2 * j + 1]? = some (x64NopD 3) ∧
+        rc.isShortBranch (brIdxAt prog (k + 2 * j) 0) = false
+  | [], _, _, _, _, _, _, _, hj => by simp at hj
+  | f :: fs, [], _, _, _, _, hchk, _, _ => by cases hchk
+  | f :: fs, [_], _, _, _, _, hchk, _, _ => by cases hchk
+  | f :: fs, d0 :: d1 :: rest, k, br, hdrop, hbr, hchk, j, hj => by
+    simp only [checkTableSlotsAt, Bool.and_eq_true, Bool.not_eq_true'] at hchk
+    obtain ⟨⟨⟨hjmp_b, hnop_b⟩, hns_b⟩, hrest_b⟩ := hchk
+    obtain ⟨hne, rfl⟩ := isTableJmpDir_sound hjmp_b
+    obtain rfl := isTableNopDir_sound hnop_b
+    obtain ⟨hk0, hg0, hdrop1⟩ := drop_cons_inv hdrop
+    obtain ⟨hk1, hg1, hdrop2⟩ := drop_cons_inv hdrop1
+    cases j with
+    | zero =>
+      simp only [List.getElem_cons_zero, Nat.mul_zero, Nat.add_zero]
+      exact ⟨hne, hg0, hg1, hbr ▸ hns_b⟩
+    | succ j' =>
+      have hj' : j' < fs.length := by simp at hj; omega
+      have hbr1 : brIdxAt prog (k + 1) 0 = br + 1 := by
+        rw [brIdxAt_succ prog k 0 hk0, ← hbr]
+        have heq0 : prog[k] = x64JmpD f := by
+          have := List.getElem?_eq_getElem hk0
+          rw [this] at hg0
+          exact Option.some.inj hg0
+        rw [heq0]
+        simp [brIdxStep, x64JmpD, x64JmpI, insI, isRelBranchInstr, extractRelLabel?, hne]
+      have hbr2 : brIdxAt prog (k + 2) 0 = br + 1 := by
+        rw [show k + 2 = (k + 1) + 1 by omega, brIdxAt_succ prog (k + 1) 0 hk1, hbr1]
+        have heq1 : prog[k + 1] = x64NopD 3 := by
+          have := List.getElem?_eq_getElem hk1
+          rw [this] at hg1
+          exact Option.some.inj hg1
+        rw [heq1]
+        rfl
+      have ih := checkTableSlotsAt_sound rc prog fs rest (k + 2) (br + 1)
+        hdrop2 hbr2.symm hrest_b j' hj'
+      simpa [show k + 2 * (j' + 1) = (k + 2) + 2 * j' by omega,
+        show k + 2 * (j' + 1) + 1 = (k + 2) + 2 * j' + 1 by omega] using ih
+
+private theorem checkTableInProgAux_sound (rc : RelaxChoices) (prog : _root_.Program)
+    (tbl : CallTable) :
+    ∀ (ds : List _root_.Directive) (k br : Nat),
+      ds = prog.drop k → br = brIdxAt prog k 0 →
+      checkTableInProgAux rc tbl br ds = true →
+      ∃ idx : Nat, prog[idx]? = some (.label tbl.name) ∧
+        ∀ (j : Nat) (hj : j < tbl.targets.length),
+          let f := tbl.targets[j]
+          f.isEmpty = false ∧
+          prog[idx + 1 + 2 * j]? = some (x64JmpD f) ∧
+          prog[idx + 1 + 2 * j + 1]? = some (x64NopD 3) ∧
+          rc.isShortBranch (brIdxAt prog (idx + 1 + 2 * j) 0) = false
+  | [], _, _, _, _, hchk => by cases hchk
+  | d :: rest, k, br, hdrop, hbr, hchk => by
+    obtain ⟨hk, hgk, hdrop'⟩ := drop_cons_inv hdrop
+    have hbr_succ : brIdxAt prog (k + 1) 0 = brIdxStep d br := by
+      rw [brIdxAt_succ prog k 0 hk, ← hbr]
+      have heq : prog[k] = d := by
+        have := List.getElem?_eq_getElem hk
+        rw [this] at hgk
+        exact Option.some.inj hgk
+      rw [heq]
+    cases d with
+    | label l =>
+      dsimp only [checkTableInProgAux] at hchk
+      by_cases hlm : (l == tbl.name) = true
+      · simp only [hlm, ↓reduceIte] at hchk
+        have hleq : l = tbl.name := beq_iff_eq.mp hlm
+        subst hleq
+        refine ⟨k, hgk, ?_⟩
+        exact checkTableSlotsAt_sound rc prog tbl.targets rest (k + 1) br
+          hdrop' (by simpa [brIdxStep] using hbr_succ.symm) hchk
+      · simp only [hlm, Bool.false_eq_true, ↓reduceIte] at hchk
+        exact checkTableInProgAux_sound rc prog tbl rest (k + 1) br
+          hdrop' (by simpa [brIdxStep] using hbr_succ.symm) hchk
+    | byteArray _ | word _ _ | instr _ =>
+      dsimp only [checkTableInProgAux] at hchk
+      exact checkTableInProgAux_sound rc prog tbl rest (k + 1) (brIdxStep _ br)
+        hdrop' hbr_succ.symm hchk
+
+/-- Soundness of `checkTableStrides` on any `mkX64V2Layout` host (`<= std3`):
+if `checkTableStrides rc prog tables = true`, every trampoline slot has size `5 + 3 = 8` bytes,
+yielding `x64Target.TablesOk h tables`. -/
+public theorem x64_tablesOk_of_v2Layout {rc : RelaxChoices} {prog : _root_.Program}
+    {baseAddr : Int64} {h : _root_.Host} {tables : List CallTable}
+    (hprog : h.prog = prog) (hlay : h.layout.toSpec = mkX64V2Layout rc prog baseAddr)
+    (hu : @_root_.Host.LabelsUnique h)
+    (hchk : checkTableStrides rc prog tables = true) :
+    x64Target.TablesOk h tables := by
+  refine x64_tablesOk_of_slot_step h tables hu fun tbl htbl => ?_
+  have htbl_chk : checkTableInProg rc prog tbl = true :=
+    List.all_eq_true.mp hchk tbl htbl
+  obtain ⟨k, hk, hslots⟩ := checkTableInProgAux_sound rc prog tbl prog 0 0
+    (by simp) (by cases prog <;> rfl) htbl_chk
+  refine ⟨k, by rwa [hprog], fun j hj => ?_⟩
+  obtain ⟨hne, hjmp, hnop, hns⟩ := hslots j hj
+  have hjmp' : h.prog[k + 1 + 2 * j]? = some (x64JmpD tbl.targets[j]) := by rwa [hprog]
+  have hnop' : h.prog[k + 1 + 2 * j + 1]? = some (x64NopD 3) := by rwa [hprog]
+  refine ⟨hjmp', hnop', ?_⟩
+  have hs1 : h.layout.size (k + 1 + 2 * j) = 5 := by
+    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hjmp', hlay]
+    exact v2InstrSize_x64JmpD hjmp hne hns
+  have hs2 : h.layout.size (k + 1 + 2 * j + 1) = 3 := by
+    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hnop', hlay]
+    exact v2InstrSize_x64NopD3 hnop
+  omega
+
+/-- Code-image trampoline-table soundness (`<= std3`, Pitfall 3):
+given `X64V2CodeLoaded DecodeRel img baseAddr h` (from `x64V2HostOfBuild_loaded` or
+`x64_native_image` / `checkImage_loaded`) and `checkTableStrides rc prog tables = true`,
+every table in `tables` satisfies `x64Target.TablesOk h tables` at exact 8-byte stride
+(`5B jmp rel32 + 3B nop 3`). -/
+public theorem x64_tablesOk_of_codeImage
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    {rc : RelaxChoices} {prog : _root_.Program} {img : CodeImage}
+    {baseAddr : Int64} {h : _root_.Host} {tables : List CallTable}
+    (hload : X64V2CodeLoaded DecodeRel img baseAddr h)
+    (hprog : h.prog = prog) (hlay : h.layout.toSpec = mkX64V2Layout rc prog baseAddr)
+    (hchk : checkTableStrides rc prog tables = true) :
+    x64Target.TablesOk h tables :=
+  x64_tablesOk_of_v2Layout hprog hlay hload.labels_unique hchk
+
+/-- Direct `x64V2HostOfBuild` wrapper for `x64_tablesOk_of_codeImage` (`<= std3`). -/
+public theorem x64_tablesOk_of_build (rc : RelaxChoices) (globals : List String)
+    (prog : _root_.Program) (img : CodeImage)
+    (hbuild : assembleX64CodeImage rc globals prog = .ok img)
+    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
+    (tables : List CallTable) (hchk : checkTableStrides rc prog tables = true) :
+    x64Target.TablesOk (x64V2HostOfBuild rc globals prog img hbuild baseAddr) tables := by
+  obtain ⟨hprog, hlay, hload⟩ := x64V2HostOfBuild_loaded rc globals prog img hbuild baseAddr hfit
+  exact x64_tablesOk_of_codeImage hload hprog hlay hchk
+
+private theorem flatMap_x64TableSlot_getElem?_bridge :
+    ∀ (ts : List Sym) (j : Nat) (hj : j < ts.length),
+      (ts.flatMap x64TableSlot)[2 * j]? = some (x64JmpD ts[j]) ∧
+      (ts.flatMap x64TableSlot)[2 * j + 1]? = some (x64NopD 3)
+  | [], _, hj => by simp at hj
+  | f :: rest, 0, _ => by
+    simp [x64TableSlot, emitClean, x64JmpD, x64NopD]
+  | f :: rest, j + 1, hj => by
+    have hj' : j < rest.length := by simp at hj; omega
+    have ih := flatMap_x64TableSlot_getElem?_bridge rest j hj'
+    simpa [List.flatMap_cons, x64TableSlot, emitClean,
+      show 2 * (j + 1) = (2 * j) + 2 by omega,
+      show 2 * (j + 1) + 1 = (2 * j + 1) + 2 by omega] using ih
+
+/-- Symbolic pinning bridge (`<= std3`): connects any `mkX64V2Layout` host whose trampoline
+`[x64JmpD f, x64NopD 3]` slots are pinned non-short in `rc` (e.g. from
+`ElfLowerSound.lowerDirectives_closed_sound_pinned`) to `x64Target.TablesOk h tables` without
+evaluating `checkTableStrides` on concrete code. -/
+public theorem x64_tablesOk_of_pinned_v2Layout {rc : RelaxChoices} {prog : _root_.Program}
+    {baseAddr : Int64} {h : _root_.Host} {tables : List CallTable}
+    (hprog : h.prog = prog) (hlay : h.layout.toSpec = mkX64V2Layout rc prog baseAddr)
+    (hu : @_root_.Host.LabelsUnique h)
+    (hpin : ∀ (i : Nat) (f : Sym),
+      prog[i]? = some (x64JmpD f) → prog[i + 1]? = some (x64NopD 3) →
+      rc.isShortBranch (brIdxAt prog i 0) = false)
+    (htbls : ∀ tbl ∈ tables,
+      (∀ f ∈ tbl.targets, f.isEmpty = false) ∧
+      ∃ k, (x64EmitTable tbl).IsInfixAt prog k) :
+    x64Target.TablesOk h tables := by
+  refine x64_tablesOk_of_slot_step h tables hu fun tbl htbl => ?_
+  obtain ⟨hneAll, k, tail, htail⟩ := htbls tbl htbl
+  have hget : ∀ m, m < (x64EmitTable tbl).length →
+      prog[k + m]? = (x64EmitTable tbl)[m]? := fun m hm => by
+    rw [← List.getElem?_drop, ← htail, List.getElem?_append_left hm]
+  have hk : prog[k]? = some (.label tbl.name) := by
+    have h0 := hget 0 (by simp [x64EmitTable])
+    simpa [x64EmitTable] using h0
+  refine ⟨k, by rwa [hprog], fun j hj => ?_⟩
+  obtain ⟨hjmp_t, hnop_t⟩ := flatMap_x64TableSlot_getElem?_bridge tbl.targets j hj
+  have hlen_t : (tbl.targets.flatMap x64TableSlot).length = 2 * tbl.targets.length := by
+    induction tbl.targets with
+    | nil => rfl
+    | cons _ rest ih =>
+      simp only [List.flatMap_cons, List.length_append, List.length_cons, ih]
+      change 2 + 2 * rest.length = 2 * (rest.length + 1)
+      omega
+  have hjmp : prog[k + 1 + 2 * j]? = some (x64JmpD tbl.targets[j]) := by
+    have h1 := hget (1 + 2 * j) (by
+      simp only [x64EmitTable, List.length_cons, hlen_t]; omega)
+    rw [show k + (1 + 2 * j) = k + 1 + 2 * j by omega] at h1
+    simpa [x64EmitTable, show 1 + 2 * j = (2 * j) + 1 by omega, hjmp_t] using h1
+  have hnop : prog[k + 1 + 2 * j + 1]? = some (x64NopD 3) := by
+    have h2 := hget (1 + 2 * j + 1) (by
+      simp only [x64EmitTable, List.length_cons, hlen_t]; omega)
+    rw [show k + (1 + 2 * j + 1) = k + 1 + 2 * j + 1 by omega] at h2
+    simpa [x64EmitTable, show 1 + 2 * j + 1 = (2 * j + 1) + 1 by omega, hnop_t] using h2
+  have hne : tbl.targets[j].isEmpty = false := hneAll _ (List.getElem_mem hj)
+  have hns := hpin (k + 1 + 2 * j) tbl.targets[j] hjmp hnop
+  have hjmp' : h.prog[k + 1 + 2 * j]? = some (x64JmpD tbl.targets[j]) := by rwa [hprog]
+  have hnop' : h.prog[k + 1 + 2 * j + 1]? = some (x64NopD 3) := by rwa [hprog]
+  refine ⟨hjmp', hnop', ?_⟩
+  have hs1 : h.layout.size (k + 1 + 2 * j) = 5 := by
+    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hjmp', hlay]
+    exact v2InstrSize_x64JmpD hjmp hne hns
+  have hs2 : h.layout.size (k + 1 + 2 * j + 1) = 3 := by
+    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hnop', hlay]
+    exact v2InstrSize_x64NopD3 hnop
+  omega
+
 end NativeBridge
+
+public section
+export NativeBridge (
+  isTableJmpDir isTableNopDir checkTableSlotsAt checkTableInProgAux
+  checkTableInProg checkTableStrides
+  x64_tablesOk_of_v2Layout x64_tablesOk_of_codeImage
+  x64_tablesOk_of_build x64_tablesOk_of_pinned_v2Layout
+)
+end
 
 end LeanQbe.T.Amd64.AsmV2

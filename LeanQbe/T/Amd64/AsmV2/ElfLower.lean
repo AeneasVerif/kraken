@@ -141,6 +141,76 @@ public inductive LowerAsmItem where
   | .ripInstr _ _ (some _) isExt _ => isExt
   | _ => false
 
+/-- `true` iff `d` is an explicit 3-byte trampoline-slot pad (`nop 3`). -/
+@[expose] public def isTrampolinePadDir : Directive → Bool
+  | .instr (.regular .W64 .W64 (.nop 3)) => true
+  | _ => false
+
+/-- `true` iff `d` is a relative `jmp` immediately followed by `nop 3`
+(an 8-byte `.text` trampoline slot `[jmp rel32 f; nop 3]`), which MUST remain 5-byte `jmp rel32`
+and NEVER relax to 2-byte `jmp rel8` (Pitfall 3). -/
+@[expose] public def isPinnedTableJmp : Directive → Option Directive → Bool
+  | .instr (.regular .W64 .W64 (.jmp (.rel _))), some next => isTrampolinePadDir next
+  | _, _ => false
+
+/-- `true` iff `it` is a relative-branch item (1-to-1 with `isRelBranchInstr`). -/
+@[expose] public def LowerAsmItem.isRelBranchItem : LowerAsmItem → Bool
+  | .relBranch .. | .relImmBranch .. => true
+  | _ => false
+
+/-- Collect item indices of all relative-branch items in order. -/
+@[expose] public def collectBranchItemIdxsList : Nat → List LowerAsmItem → List Nat
+  | _, [] => []
+  | idx, it :: rest =>
+    if it.isRelBranchItem then idx :: collectBranchItemIdxsList (idx + 1) rest
+    else collectBranchItemIdxsList (idx + 1) rest
+
+/-- Array wrapper for `collectBranchItemIdxsList`. -/
+@[expose] public def collectBranchItemIdxs (items : Array LowerAsmItem) : Array Nat :=
+  (collectBranchItemIdxsList 0 items.toList).toArray
+
+/-- Count relative branches strictly before directive index `i` (equals `brIdxAt dirs i 0`). -/
+@[expose] public def countRelBranchesBefore : List Directive → Nat → Nat
+  | [], _ => 0
+  | _, 0 => 0
+  | .instr ins :: rest, i + 1 =>
+    (if (isRelBranchInstr ins).isSome then 1 else 0) + countRelBranchesBefore rest i
+  | _ :: rest, i + 1 => countRelBranchesBefore rest i
+
+/-- Monotonically set `outNear[branchItemIdxs[k]] := true` wherever `finalBrNear[k] = true`. -/
+@[expose] public def applyBranchNearUpdates (branchItemIdxs : Array Nat)
+    (finalBrNear : Array Bool) : Nat → Array Bool → Array Bool
+  | 0, outNear => outNear
+  | k + 1, outNear =>
+    let outNear' := applyBranchNearUpdates branchItemIdxs finalBrNear k outNear
+    if finalBrNear.getD k false then
+      outNear'.set! (branchItemIdxs.getD k 0) true
+    else
+      outNear'
+
+/-- Compute initial `near` flags per item, pinning external branches, out-of-range immediate
+branches, and all 8-byte trampoline-table `[jmp rel32 f; nop 3]` slots as non-relaxable near
+(`rel32`) jumps. -/
+@[expose] public def computeInitNearList : List Directive → List LowerAsmItem → List Bool
+  | _, [] => []
+  | [], it :: its =>
+    (match it with
+     | .relBranch _ _ _ isExt => isExt
+     | .relImmBranch _ _ delta => delta < -128 || delta > 127
+     | _ => false) :: computeInitNearList [] its
+  | d :: ds, it :: its =>
+    let pinned := isPinnedTableJmp d ds.head?
+    let near := match it with
+      | .relBranch _ _ _ isExt => isExt || pinned
+      | .relImmBranch _ _ delta => delta < -128 || delta > 127 || pinned
+      | _ => false
+    near :: computeInitNearList ds its
+
+/-- Array wrapper for `computeInitNearList`. -/
+@[expose] public def computeInitNear (dirs : List Directive) (items : List LowerAsmItem) :
+    Array Bool :=
+  (computeInitNearList dirs items).toArray
+
 public def scanDefinedLabels (dirs : List Directive) :
     Except String (Std.HashSet String) := do
   let mut defined : Std.HashSet String := {}
@@ -256,12 +326,10 @@ private def relaxAux (fuel : Nat) (ops : Array RelaxOp)
     | 0 => throw "internal error: branch relaxation did not converge"
     | k + 1 => relaxAux k ops branchTargets lpcs bpcs nextNear
 
-/-- Total structurally-recursive monotone `short` -> `near` branch relaxation loop
-returning `(isNearPerItem, shortBranches, labelsMap, codeEnd)`. -/
-public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet String)
+private def relaxLoopCore (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet String)
     (items : Array LowerAsmItem) (initNear : Array Bool)
     (smallHdrs : Std.HashSet String := {}) :
-    Except String (Array Bool × Array Bool × Std.HashMap String Nat × Nat) := do
+    Except String (Array String × Array Nat × Array Bool × Array Nat × Nat) := do
   let mut labelNames : Array String := #[]
   let mut labelIdMap : Std.HashMap String Nat := {}
   for idx in [0:items.size] do
@@ -271,7 +339,6 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
   let mut ops : Array RelaxOp := #[]
   let mut branchTargets : Array Nat := #[]
   let mut branchItemIdxs : Array Nat := #[]
-  let mut allBranchItemIdxs : Array Nat := #[]
   let mut lblCounter : Nat := 0
   for idx in [0:items.size] do
     match items[idx]! with
@@ -283,7 +350,6 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
       lblCounter := lblCounter + 1
     | .fixed bs => ops := pushFixedOp ops bs.length
     | .relBranch isJcc _ sym isExt =>
-      allBranchItemIdxs := allBranchItemIdxs.push idx
       if isExt || initNear[idx]! then
         ops := pushFixedOp ops (branchLen isJcc initNear[idx]!)
       else
@@ -294,7 +360,6 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
         branchItemIdxs := branchItemIdxs.push idx
         ops := ops.push (.branch brIdx isJcc)
     | .relImmBranch isJcc _ _ =>
-      allBranchItemIdxs := allBranchItemIdxs.push idx
       ops := pushFixedOp ops (branchLen isJcc initNear[idx]!)
     | .callSym .. | .callImm .. => ops := pushFixedOp ops 5
     | .ripInstr _ encLen .. => ops := pushFixedOp ops encLen
@@ -303,14 +368,27 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
   let brNear := Array.replicate branchTargets.size false
   let (finalBrNear, finalLabelPcs, codeEnd) ←
     relaxAux fuel ops branchTargets labelPcs branchPcs brNear
-  let mut outNear := initNear
-  for brIdx in [0:branchItemIdxs.size] do
-    if finalBrNear[brIdx]! then
-      outNear := outNear.set! branchItemIdxs[brIdx]! true
-  let shortBranches := allBranchItemIdxs.map fun idx => !(outNear.getD idx true)
+  pure (labelNames, branchItemIdxs, finalBrNear, finalLabelPcs, codeEnd)
+
+private def buildLabelsMap (labelNames : Array String) (finalLabelPcs : Array Nat) :
+    Std.HashMap String Nat := Id.run do
   let mut labelsMap : Std.HashMap String Nat := {}
   for lblIdx in [0:labelNames.size] do
     labelsMap := labelsMap.insert labelNames[lblIdx]! finalLabelPcs[lblIdx]!
+  pure labelsMap
+
+/-- Total structurally-recursive monotone `short` -> `near` branch relaxation loop
+returning `(isNearPerItem, shortBranches, labelsMap, codeEnd)`. -/
+public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet String)
+    (items : Array LowerAsmItem) (initNear : Array Bool)
+    (smallHdrs : Std.HashSet String := {}) :
+    Except String (Array Bool × Array Bool × Std.HashMap String Nat × Nat) := do
+  let (labelNames, branchItemIdxs, finalBrNear, finalLabelPcs, codeEnd) ←
+    relaxLoopCore fuel loopAlign loopHdrs items initNear smallHdrs
+  let outNear := applyBranchNearUpdates branchItemIdxs finalBrNear branchItemIdxs.size initNear
+  let allBranchItemIdxs := collectBranchItemIdxs items
+  let shortBranches := allBranchItemIdxs.map fun idx => !(outNear.getD idx true)
+  let labelsMap := buildLabelsMap labelNames finalLabelPcs
   pure (outNear, shortBranches, labelsMap, codeEnd)
 
 @[expose] public def lowerNonLabelItem (labelsMap : Std.HashMap String Nat)
@@ -463,10 +541,7 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
     (!bindDefinedGlobalsLocally && globalSet.contains sym) || !definedLabels.contains sym
   let itemsList ← buildItemsAux isExtSym [] dirs
   let items := itemsList.toArray
-  let initNear := items.map fun
-    | .relBranch _ _ _ isExt => isExt
-    | .relImmBranch _ _ delta => delta < -128 || delta > 127
-    | _ => false
+  let initNear := computeInitNear dirs itemsList
   let (isNear, shortBranches, labelsMap, codeEnd) ←
     relaxLoop (items.size + 2) loopAlign loopHdrs items initNear smallHdrs
   if isNear.size != itemsList.length then
@@ -1040,5 +1115,378 @@ public theorem toElf64Input_syms_func (lm : ElfLoweredModule)
           rcases List.mem_cons.mp ha with rfl | ha'
           · rfl
           · exact hacc a ha') hM
+
+/-! ## Non-Relaxable Trampoline Jump Pinning Theorems (`<= std3`, Pitfall 3) -/
+
+private theorem array_getD_setBang_true (a : Array Bool) (j idx : Nat)
+    (h : a.getD idx false = true) : (a.set! j true).getD idx false = true := by
+  simp only [Array.getD, Array.set!] at h ⊢
+  split at h
+  · rename_i hlt
+    have hlt' : idx < (a.setIfInBounds j true).size := by simp [hlt]
+    simp only [hlt', ↓reduceDIte]
+    change (a.setIfInBounds j true)[idx]'hlt' = true
+    rw [Array.getElem_setIfInBounds]
+    split
+    · rfl
+    · exact h
+  · cases h
+
+private theorem applyBranchNearUpdates_mono (branchItemIdxs : Array Nat)
+    (finalBrNear : Array Bool) :
+    ∀ (k : Nat) (outNear : Array Bool) (idx : Nat),
+      outNear.getD idx false = true →
+      (applyBranchNearUpdates branchItemIdxs finalBrNear k outNear).getD idx false = true
+  | 0, _, _, h => h
+  | k + 1, outNear, idx, h => by
+    simp only [applyBranchNearUpdates]
+    have ih := applyBranchNearUpdates_mono branchItemIdxs finalBrNear k outNear idx h
+    split
+    · exact array_getD_setBang_true _ _ idx ih
+    · exact ih
+
+/-- `relaxLoop` is monotone on `initNear`: every branch index pinned near (`initNear[idx] = true`)
+remains near in `outNear` and gets `shortBranches[brIdx] = false`. -/
+public theorem relaxLoop_pinned {fuel : Nat} {loopAlign : Bool}
+    {loopHdrs : Std.HashSet String} {items : Array LowerAsmItem} {initNear : Array Bool}
+    {smallHdrs : Std.HashSet String} {outNear shortBranches : Array Bool}
+    {labelsMap : Std.HashMap String Nat} {codeEnd : Nat}
+    (h : relaxLoop fuel loopAlign loopHdrs items initNear smallHdrs =
+      .ok (outNear, shortBranches, labelsMap, codeEnd)) :
+    (∀ idx, initNear.getD idx false = true → outNear.getD idx false = true) ∧
+    shortBranches = (collectBranchItemIdxs items).map fun idx => !(outNear.getD idx true) := by
+  unfold relaxLoop at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h; · contradiction
+  rename_i res _
+  rcases res with ⟨labelNames, branchItemIdxs, finalBrNear, finalLabelPcs, codeEnd'⟩
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h
+  rcases h with ⟨rfl, rfl, rfl, rfl⟩
+  exact ⟨fun idx hidx => applyBranchNearUpdates_mono branchItemIdxs finalBrNear _ initNear idx hidx,
+    rfl⟩
+
+private theorem buildItemsAux_map_acc (isExtSym : String → Bool) :
+    ∀ (ds : List Directive) (acc : List LowerAsmItem),
+      buildItemsAux isExtSym acc ds =
+        (buildItemsAux isExtSym [] ds).map (acc.reverse ++ ·)
+  | [], acc => by simp [buildItemsAux, Except.map]
+  | d :: rest, acc => by
+    simp only [buildItemsAux, bind, Except.bind]
+    cases hd : directiveToItem isExtSym d with
+    | error e => rfl
+    | ok it =>
+      dsimp only
+      rw [buildItemsAux_map_acc isExtSym rest (it :: acc),
+        buildItemsAux_map_acc isExtSym rest [it]]
+      cases buildItemsAux isExtSym [] rest <;> simp [Except.map, List.append_assoc]
+
+private theorem buildItemsAux_cons_inv {isExtSym : String → Bool} {d : Directive}
+    {rest : List Directive} {its : List LowerAsmItem}
+    (h : buildItemsAux isExtSym [] (d :: rest) = .ok its) :
+    ∃ it its', directiveToItem isExtSym d = .ok it ∧
+      buildItemsAux isExtSym [] rest = .ok its' ∧ its = it :: its' := by
+  simp only [buildItemsAux, bind, Except.bind] at h
+  cases hd : directiveToItem isExtSym d with
+  | error e => rw [hd] at h; cases h
+  | ok it =>
+    rw [hd] at h; dsimp only at h
+    rw [buildItemsAux_map_acc isExtSym rest [it]] at h
+    cases hr : buildItemsAux isExtSym [] rest with
+    | error e => rw [hr] at h; cases h
+    | ok its' =>
+      rw [hr] at h
+      simp only [Except.map, Except.ok.injEq, List.reverse_cons, List.reverse_nil,
+        List.nil_append, List.singleton_append] at h
+      exact ⟨it, its', rfl, rfl, h.symm⟩
+
+private def dirIsRelBranch : Directive → Bool
+  | .instr ins => (isRelBranchInstr ins).isSome
+  | _ => false
+
+private theorem isPinnedTableJmp_isRelBranch {d : Directive} {next : Option Directive}
+    (hpin : isPinnedTableJmp d next = true) : dirIsRelBranch d = true := by
+  cases d with
+  | instr ins =>
+    cases ins with
+    | regular a o op =>
+      cases a with
+      | W64 =>
+        cases o with
+        | W64 =>
+          cases op with
+          | jmp tgt =>
+            cases tgt with
+            | rel c =>
+              simp only [dirIsRelBranch, isRelBranchInstr]
+              cases extractRelLabel? c with
+              | none => rfl
+              | some l => by_cases hl : l.isEmpty <;> simp [hl]
+            | _ => cases hpin
+          | _ => cases hpin
+        | _ => cases hpin
+      | _ => cases hpin
+    | avx _ _ _ => cases hpin
+  | _ => cases hpin
+
+private theorem directiveToItem_isRelBranchItem {isExtSym : String → Bool} {d : Directive}
+    {it : LowerAsmItem} (h : directiveToItem isExtSym d = .ok it) :
+    it.isRelBranchItem = dirIsRelBranch d := by
+  cases d with
+  | label _ =>
+    simp only [directiveToItem, Except.ok.injEq] at h; subst h; rfl
+  | byteArray _ =>
+    simp only [directiveToItem, Except.ok.injEq] at h; subst h; rfl
+  | word n e =>
+    simp only [directiveToItem] at h
+    cases hew : evalWordBytesX64 n e <;> simp [hew] at h
+    subst h; rfl
+  | instr ins =>
+    simp only [directiveToItem] at h
+    simp only [dirIsRelBranch]
+    cases hbr : isRelBranchInstr ins with
+    | some br =>
+      rcases br with ⟨isJcc, cc, res⟩
+      rw [hbr] at h; dsimp only [bind, Except.bind] at h
+      cases res with
+      | error _ => simp at h
+      | ok tgt =>
+        cases tgt <;> simp only [Except.ok.injEq] at h <;> subst h <;> rfl
+    | none =>
+      rw [hbr] at h; dsimp only at h
+      cases hrc : isRelCallInstr ins with
+      | some res =>
+        rw [hrc] at h; dsimp only [bind, Except.bind] at h
+        cases res with
+        | error _ => simp at h
+        | ok tgt =>
+          cases tgt <;> simp only [Except.ok.injEq] at h <;> subst h <;> rfl
+      | none =>
+        rw [hrc] at h; dsimp only [bind, Except.bind] at h
+        cases hpk : encodeNonBranchPacket (fun _ _ => .ok 0#32) ins with
+        | error _ => rw [hpk] at h; cases h
+        | ok pkt =>
+          rw [hpk] at h; dsimp only at h
+          cases hmod : pkt.modrm? with
+          | none =>
+            rw [hmod] at h; simp only [Except.ok.injEq] at h; subst h; rfl
+          | some p =>
+            rcases p with ⟨r3, rm⟩
+            cases rm with
+            | reg _ =>
+              rw [hmod] at h; simp only [Except.ok.injEq] at h; subst h; rfl
+            | mem ma =>
+              cases ma with
+              | baseDisp _ _ | sib _ _ _ _ | idxOnly _ _ _ =>
+                rw [hmod] at h; simp only [Except.ok.injEq] at h; subst h; rfl
+              | ripRel _ =>
+                rw [hmod] at h; dsimp only at h
+                cases hrip : ripAddrOfInstr? ins with
+                | none => rw [hrip] at h; cases h
+                | some a =>
+                  rw [hrip] at h; dsimp only at h
+                  cases hrl : extractRelLabel? a.disp with
+                  | none =>
+                    rw [hrl] at h; simp only [Except.ok.injEq] at h; subst h; rfl
+                  | some sym =>
+                    rw [hrl] at h; dsimp only at h
+                    by_cases hem : sym.isEmpty = true
+                    · simp [hem] at h
+                    · simp only [hem, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at h
+                      subst h; rfl
+
+private theorem collectBranchItemIdxsList_getElem? (isExtSym : String → Bool) :
+    ∀ (k : Nat) (ds : List Directive) (its : List LowerAsmItem),
+      buildItemsAux isExtSym [] ds = .ok its →
+      ∀ (i : Nat) (hi : i < ds.length),
+        dirIsRelBranch ds[i] = true →
+        (collectBranchItemIdxsList k its)[countRelBranchesBefore ds i]? = some (k + i)
+  | _, [], _, _, _, hi, _ => by simp at hi
+  | k, d :: rest, its, hbuild, i, hi, hbr => by
+    obtain ⟨it, its', hit, hrest, rfl⟩ := buildItemsAux_cons_inv hbuild
+    have his := directiveToItem_isRelBranchItem hit
+    cases i with
+    | zero =>
+      simp only [List.getElem_cons_zero] at hbr
+      rw [hbr] at his
+      simp [collectBranchItemIdxsList, his, countRelBranchesBefore]
+    | succ i' =>
+      have hi' : i' < rest.length := by simp at hi; omega
+      have hbr' : dirIsRelBranch rest[i'] = true := hbr
+      have ih := collectBranchItemIdxsList_getElem? isExtSym (k + 1) rest its' hrest i' hi' hbr'
+      have hcnt : countRelBranchesBefore (d :: rest) (i' + 1) =
+          (if it.isRelBranchItem then 1 else 0) + countRelBranchesBefore rest i' := by
+        rw [his]
+        cases d with
+        | instr ins => rfl
+        | _ => simp [dirIsRelBranch, countRelBranchesBefore]
+      rw [hcnt, show k + (i' + 1) = (k + 1) + i' by omega]
+      cases hb : it.isRelBranchItem
+      · simp only [collectBranchItemIdxsList, hb, Bool.false_eq_true, ↓reduceIte, Nat.zero_add]
+        exact ih
+      · simp only [collectBranchItemIdxsList, hb, ↓reduceIte]
+        rw [show 1 + countRelBranchesBefore rest i' = countRelBranchesBefore rest i' + 1 by omega,
+          List.getElem?_cons_succ]
+        exact ih
+
+private theorem computeInitNearList_pinned (isExtSym : String → Bool) :
+    ∀ (ds : List Directive) (its : List LowerAsmItem),
+      buildItemsAux isExtSym [] ds = .ok its →
+      ∀ (i : Nat) (hi : i < ds.length),
+        isPinnedTableJmp ds[i] ds[i + 1]? = true →
+        (computeInitNearList ds its)[i]? = some true
+  | [], _, _, _, hi, _ => by simp at hi
+  | d :: rest, its, hbuild, i, hi, hpin => by
+    obtain ⟨it, its', hit, hrest, rfl⟩ := buildItemsAux_cons_inv hbuild
+    cases i with
+    | zero =>
+      have hhead : (d :: rest)[1]? = rest.head? := by
+        cases rest <;> rfl
+      rw [List.getElem_cons_zero, hhead] at hpin
+      have his := directiveToItem_isRelBranchItem hit
+      have hbr := isPinnedTableJmp_isRelBranch hpin
+      rw [hbr] at his
+      simp only [computeInitNearList, hpin, List.getElem?_cons_zero, Option.some.injEq]
+      cases it <;> simp [LowerAsmItem.isRelBranchItem] at his ⊢
+    | succ i' =>
+      have hi' : i' < rest.length := by simp at hi; omega
+      have hpin' : isPinnedTableJmp rest[i'] rest[i' + 1]? = true := hpin
+      simpa [computeInitNearList] using
+        computeInitNearList_pinned isExtSym rest its' hrest i' hi' hpin'
+
+private theorem shortBranches_pinned_of_relaxLoop {isExtSym : String → Bool} {fuel : Nat}
+    {loopAlign : Bool} {loopHdrs smallHdrs : Std.HashSet String}
+    {dirs : List Directive} {itemsList : List LowerAsmItem}
+    {isNear shortBranches : Array Bool} {labelsMap : Std.HashMap String Nat} {codeEnd : Nat}
+    (hbuild : buildItemsAux isExtSym [] dirs = .ok itemsList)
+    (hrel : relaxLoop fuel loopAlign loopHdrs itemsList.toArray (computeInitNear dirs itemsList)
+      smallHdrs = .ok (isNear, shortBranches, labelsMap, codeEnd)) :
+    ∀ (i : Nat) (hi : i < dirs.length),
+      isPinnedTableJmp dirs[i] dirs[i + 1]? = true →
+      ({ shortBranches, alignLoopHeaders := false } : RelaxChoices).isShortBranch
+        (countRelBranchesBefore dirs i) = false := by
+  obtain ⟨hmono, hsb⟩ := relaxLoop_pinned hrel
+  intro i hi hpin
+  have hbr := isPinnedTableJmp_isRelBranch hpin
+  have hinit_get : (computeInitNear dirs itemsList)[i]? = some true := by
+    simpa [computeInitNear] using
+      computeInitNearList_pinned isExtSym dirs itemsList hbuild i hi hpin
+  have hinit_d : (computeInitNear dirs itemsList).getD i false = true := by
+    simp only [Array.getD]
+    have ⟨hlt, hv⟩ := Array.getElem?_eq_some_iff.mp hinit_get
+    simp [hlt]
+    exact hv
+  have hout_d : isNear.getD i false = true := hmono i hinit_d
+  have hout_t : isNear.getD i true = true := by
+    simp only [Array.getD] at hout_d ⊢
+    split at hout_d
+    · rename_i hlt
+      simp only [hlt, ↓reduceDIte]
+      exact hout_d
+    · cases hout_d
+  have hidx_get : (collectBranchItemIdxs itemsList.toArray)[countRelBranchesBefore dirs i]? =
+      some i := by
+    simpa [collectBranchItemIdxs] using
+      collectBranchItemIdxsList_getElem? isExtSym 0 dirs itemsList hbuild i hi hbr
+  have ⟨hlt_c, hv_c⟩ := Array.getElem?_eq_some_iff.mp hidx_get
+  simp only [RelaxChoices.isShortBranch, hsb, Array.getD, Array.size_map, hlt_c, ↓reduceDIte]
+  change ((collectBranchItemIdxs itemsList.toArray).map fun idx => !isNear.getD idx true)[
+    countRelBranchesBefore dirs i]'(by rw [Array.size_map]; exact hlt_c) = false
+  rw [Array.getElem_map, hv_c, hout_t]
+  rfl
+
+/-- Pinned-table upgrade of `lowerDirectives_sound` (`loopAlign = false`, `lm.relocs = []`):
+witnesses an `rc : RelaxChoices` that BOTH assembles `lm.bytes` AND keeps every trampoline
+`[jmp rel32 f; nop 3]` slot pinned near
+(`rc.isShortBranch (countRelBranchesBefore dirs i) = false`). -/
+public theorem lowerDirectives_pinned_sound (globals : List String) (dirs : List Directive)
+    (bindLocal : Bool) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals dirs false bindLocal = .ok lm)
+    (hno : lm.relocs = []) :
+    ∃ rc : RelaxChoices,
+      assembleX64With rc dirs none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
+      ∀ (i : Nat) (hi : i < dirs.length),
+        isPinnedTableJmp dirs[i] dirs[i + 1]? = true →
+        rc.isShortBranch (countRelBranchesBefore dirs i) = false := by
+  unfold lowerDirectives at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h; · contradiction
+  split at h; · contradiction
+  split at h; · contradiction
+  rename_i itemsList hbuild
+  split at h; · contradiction
+  rename_i rres hrel
+  rcases rres with ⟨isNear, shortBranches, labelsMap, codeEnd⟩
+  split at h; · contradiction
+  rename_i hsz
+  split at h
+  · split at h
+    · split at h; · contradiction
+      rename_i blob ha
+      split at h; · contradiction
+      simp only [Except.ok.injEq] at h
+      subst h
+      have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
+        (assembleX64With_mkChecked ha).2.2
+      exact ⟨{ shortBranches, alignLoopHeaders := false }, heq ▸ ha,
+        shortBranches_pinned_of_relaxLoop hbuild hrel⟩
+    · rename_i hAlign; simp at hAlign
+  · rename_i hfast
+    split at h; · contradiction
+    rename_i lres hl
+    rcases lres with ⟨bytes, lbls, rels⟩
+    simp only [Except.ok.injEq] at h
+    subst h
+    have hAny : itemsList.any LowerAsmItem.isExtReloc = true := by
+      cases ha : itemsList.any LowerAsmItem.isExtReloc <;> simp [ha] at hfast ⊢
+    exact False.elim (hasExt_relocs_nonempty_absurd hAny hsz hl hno)
+
+/-- Pinned-table upgrade of `lowerDirectives_aligned_assemble` (`loopAlign = true`,
+`lm.relocs = []`): witnesses `rc` and `dirsAligned` with every trampoline slot in `dirs` pinned
+near. -/
+public theorem lowerDirectives_aligned_pinned_assemble (globals : List String)
+    (dirs : List Directive) (bindLocal : Bool) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals dirs true bindLocal = .ok lm)
+    (hno : lm.relocs = []) :
+    ∃ (rc : RelaxChoices) (dirsAligned : List Directive),
+      DirsNopPadded dirs dirsAligned ∧
+      assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
+      ∀ (i : Nat) (hi : i < dirs.length),
+        isPinnedTableJmp dirs[i] dirs[i + 1]? = true →
+        rc.isShortBranch (countRelBranchesBefore dirs i) = false := by
+  unfold lowerDirectives at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h; · contradiction
+  split at h; · contradiction
+  split at h; · contradiction
+  rename_i itemsList hbuild
+  split at h; · contradiction
+  rename_i rres hrel
+  rcases rres with ⟨isNear, shortBranches, labelsMap, codeEnd⟩
+  split at h; · contradiction
+  rename_i hsz
+  split at h
+  · split at h
+    · rename_i hnoAlign; simp at hnoAlign
+    · split at h; · contradiction
+      rename_i dirsAligned hins
+      split at h; · contradiction
+      rename_i blob ha
+      split at h; · contradiction
+      simp only [Except.ok.injEq] at h
+      subst h
+      have hpad := insertAlignPads_dirsNopPadded _ _ _ _ _ _ _ hins
+      have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
+        (assembleX64With_mkChecked ha).2.2
+      exact ⟨{ shortBranches, alignLoopHeaders := false }, _, hpad, heq ▸ ha,
+        shortBranches_pinned_of_relaxLoop hbuild hrel⟩
+  · rename_i hfast
+    split at h; · contradiction
+    rename_i lres hl
+    rcases lres with ⟨bytes, lbls, rels⟩
+    simp only [Except.ok.injEq] at h
+    subst h
+    have hAny : itemsList.any LowerAsmItem.isExtReloc = true := by
+      cases ha : itemsList.any LowerAsmItem.isExtReloc <;> simp [ha] at hfast ⊢
+    exact False.elim (hasExt_relocs_nonempty_absurd hAny hsz hl hno)
 
 end LeanQbe.T.Amd64.AsmV2
