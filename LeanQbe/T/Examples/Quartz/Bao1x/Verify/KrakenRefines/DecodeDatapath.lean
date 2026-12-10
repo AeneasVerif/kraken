@@ -34,8 +34,6 @@ with `Kraken.RISCV` (building on and publicly re-exporting `DecodeBridge`):
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 open Kraken.RISCV
@@ -69,7 +67,7 @@ private theorem setReg_if_rfWe (regs : Kraken.RISCV.RegFile 32) (rd5 : BitVec 5)
 (`lsu_misaligned_eq_kraken`, `lsu_load_eq_kraken`, `lsu_store_eq_kraken`) -/
 
 /-- Little-endian 32-bit word lookup at aligned `wordAddr` in a `Mem 32`. -/
-def readWord32? (dmem : Mem 32) (wordAddr : BitVec 32) : Option (BitVec 32) :=
+@[expose] public def readWord32? (dmem : Mem 32) (wordAddr : BitVec 32) : Option (BitVec 32) :=
   match dmem.get? wordAddr, dmem.get? (wordAddr + 1#32),
         dmem.get? (wordAddr + 2#32), dmem.get? (wordAddr + 3#32) with
   | some b0, some b1, some b2, some b3 =>
@@ -78,7 +76,8 @@ def readWord32? (dmem : Mem 32) (wordAddr : BitVec 32) : Option (BitVec 32) :=
 
 /-- Byte-lane-masked 32-bit little-endian store at `wordAddr` in a `Mem 32`,
 mirroring Bao1x's `(lsuStoreAlignMod, lsuByteMaskMod)` DataCache write interface. -/
-def applyMaskedWord32 (dmem : Mem 32) (wordAddr data : BitVec 32) (mask : BitVec 4) :
+@[expose] public def applyMaskedWord32 (dmem : Mem 32) (wordAddr data : BitVec 32)
+    (mask : BitVec 4) :
     Mem 32 :=
   let m0 := if mask.getLsbD 0 then
     dmem.insert wordAddr (UInt8.ofBitVec (data.extractLsb' 0 8)) else dmem
@@ -92,7 +91,7 @@ def applyMaskedWord32 (dmem : Mem 32) (wordAddr data : BitVec 32) (mask : BitVec
 /-- **LSU Misalignment Agreement (`lsu_misaligned_eq_kraken`):**
 Bao1x's live `Lsu.lsuIsMisalignedMod` agrees identically with `!Kraken.RISCV.isAligned`
 across byte (`.W8`), halfword (`.W16`), and word (`.W32`) accesses. -/
-theorem lsu_misaligned_eq_kraken (addr : BitVec 32) :
+public theorem lsu_misaligned_eq_kraken (addr : BitVec 32) :
     (lsuIsMisalignedMod.eval (addr.extractLsb' 0 2, 0#2, ()) != 0#1) = !isAligned .W8 addr ∧
     (lsuIsMisalignedMod.eval (addr.extractLsb' 0 2, 1#2, ()) != 0#1) = !isAligned .W16 addr ∧
     (lsuIsMisalignedMod.eval (addr.extractLsb' 0 2, 2#2, ()) != 0#1) = !isAligned .W32 addr := by
@@ -233,7 +232,7 @@ Whenever the containing 32-bit word at `addr &&& ~~~3#32` is mapped in `dmem` wi
 value `memWord`, Bao1x's live `Lsu.lsuLoadFormatMod` agrees identically with `Kraken`'s
 `Mem.loadInt` + sign/zero extension for every aligned RV32I load (`LB`, `LH`, `LW`, `LBU`,
 `LHU`). -/
-theorem lsu_load_eq_kraken (dmem : Mem 32) (addr memWord : BitVec 32)
+public theorem lsu_load_eq_kraken (dmem : Mem 32) (addr memWord : BitVec 32)
     (hMap : readWord32? dmem (addr &&& ~~~3#32) = some memWord) :
     (∃ i, Mem.loadInt dmem addr 1 = some i ∧
       lsuLoadFormatMod.eval (memWord, addr.extractLsb' 0 2, 0#3, ()) =
@@ -276,21 +275,24 @@ theorem lsu_load_eq_kraken (dmem : Mem 32) (addr memWord : BitVec 32)
       Mem.loadInt dmem addr 1 = some (Int.ofBytes [b]) := by
     intro b hb
     rw [Std.ExtHashMap.get?_eq_getElem?] at hb
-    simp [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def, List.range, List.range.loop,
-      Std.ExtHashMap.get?_eq_getElem?, hb]
+    rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+    dsimp only [List.range, List.range.loop, List.map]
+    simp [Std.ExtHashMap.get?_eq_getElem?, hb]
   have hLd2 : ∀ (ba bb : UInt8), dmem.get? addr = some ba → dmem.get? (addr + 1#32) = some bb →
       Mem.loadInt dmem addr 2 = some (Int.ofBytes [ba, bb]) := by
     intro ba bb ha hb
     rw [Std.ExtHashMap.get?_eq_getElem?] at ha hb
-    simp [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def, List.range, List.range.loop,
-      Std.ExtHashMap.get?_eq_getElem?, ha, hb]
+    rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+    dsimp only [List.range, List.range.loop, List.map]
+    simp [Std.ExtHashMap.get?_eq_getElem?, ha, hb]
   have hLd4 : dmem.get? addr = some b0 → dmem.get? (addr + 1#32) = some b1 →
       dmem.get? (addr + 2#32) = some b2 → dmem.get? (addr + 3#32) = some b3 →
       Mem.loadInt dmem addr 4 = some (Int.ofBytes [b0, b1, b2, b3]) := by
     intro ha hb hc hd
     rw [Std.ExtHashMap.get?_eq_getElem?] at ha hb hc hd
-    simp [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def, List.range, List.range.loop,
-      Std.ExtHashMap.get?_eq_getElem?, ha, hb, hc, hd]
+    rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+    dsimp only [List.range, List.range.loop, List.map]
+    simp [Std.ExtHashMap.get?_eq_getElem?, ha, hb, hc, hd]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · -- LB
     rw [lsuLoadFormat_spec _ _ 0#3 (Or.inl rfl) (by simp [rv32IsMisalignedSpec])]
@@ -552,7 +554,7 @@ Whenever the containing 32-bit word at `addr &&& ~~~3#32` is mapped in `dmem`, a
 Bao1x's live `(lsuStoreAlignMod, lsuByteMaskMod)` masked word store equals `Kraken`'s
 `Mem.storeInt` (and guarantees `Mem.loadInt` is `some`) for every aligned RV32I store
 (`SB`, `SH`, `SW`). -/
-theorem lsu_store_eq_kraken (dmem : Mem 32) (addr rs2 : BitVec 32)
+public theorem lsu_store_eq_kraken (dmem : Mem 32) (addr rs2 : BitVec 32)
     (hMap : (readWord32? dmem (addr &&& ~~~3#32)).isSome = true) :
     let wordAddr := addr &&& ~~~3#32
     let vaLo2 := addr.extractLsb' 0 2
@@ -826,7 +828,7 @@ private theorem branch_cond_of_ctrl (rs1 rs2 pc : BitVec 32) (w : BitVec 32)
 
 /-- Control-parameterized Bao1x live Quartz datapath step (separated from decode for modular
 per-class proof composition). -/
-def bao1xDatapathStepOfCtrl (c : DecodedCtrlRec) (w : BitVec 32) (pc : BitVec 32)
+@[expose] public def bao1xDatapathStepOfCtrl (c : DecodedCtrlRec) (w : BitVec 32) (pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32) :
@@ -896,7 +898,8 @@ def bao1xDatapathStepOfCtrl (c : DecodedCtrlRec) (w : BitVec 32) (pc : BitVec 32
 - Memory: `memResultMuxFn` (composing `shiftStage2Fn`), `DatapathIsaSpecs.divRun`,
   `lsuIsMisalignedMod`, `lsuLoadFormatMod`, `lsuStoreAlignMod`, `lsuByteMaskMod`
 - WriteBack: `Rv32DatapathRef.mul3StageEval`, `rfWe` x0-protected register update. -/
-def bao1xDatapathStep (w : BitVec 32) (pc : BitVec 32) (s : Kraken.RISCV.MachineData 32)
+@[expose] public def bao1xDatapathStep (w : BitVec 32) (pc : BitVec 32)
+    (s : Kraken.RISCV.MachineData 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32) :
     Kraken.RISCV.Effects 32 :=
@@ -905,7 +908,7 @@ def bao1xDatapathStep (w : BitVec 32) (pc : BitVec 32) (s : Kraken.RISCV.Machine
 /-- Word-granularity RAM mapping precondition for aligned memory instructions:
 whenever `w` decodes to a memory access whose effective address is naturally aligned,
 the containing 32-bit word `[effAddr &&& ~~~3#32, +4)` is mapped in `s.dmem`. -/
-def bao1xMemWordMappedOfCtrl (c : DecodedCtrlRec) (w : BitVec 32) (pc : BitVec 32)
+@[expose] public def bao1xMemWordMappedOfCtrl (c : DecodedCtrlRec) (w : BitVec 32) (pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32) : Prop :=
   let rs1 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5))
   let rs2 := s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))
@@ -920,7 +923,8 @@ def bao1xMemWordMappedOfCtrl (c : DecodedCtrlRec) (w : BitVec 32) (pc : BitVec 3
   (readWord32? s.dmem (effAddr &&& ~~~3#32)).isSome = true
 
 /-- Word-granularity RAM mapping precondition specialized to live `DecodeSpecs.rv32DecodeEval`. -/
-def bao1xMemWordMapped (w : BitVec 32) (pc : BitVec 32) (s : Kraken.RISCV.MachineData 32) : Prop :=
+@[expose] public def bao1xMemWordMapped (w : BitVec 32) (pc : BitVec 32)
+    (s : Kraken.RISCV.MachineData 32) : Prop :=
   bao1xMemWordMappedOfCtrl (Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl w pc s
 
 private theorem memMux_eq_alu_of_disable (aluOut divRes : BitVec 32) (src1 : BitVec 32)
@@ -1050,8 +1054,9 @@ private theorem datapath_eq_branch [Kraken.Labels]
     dsimp only at *
     rw [hEnv]; dsimp only
     rw [hS1, hS2, hFz, hSub, hLUns, hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe]
+    dsimp only [Operation.interp, ConstExpr.evalBranchTarget]
     simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-      Operation.interp, ConstExpr.evalBranchTarget, int64_add_setWidth32, hPcLo]
+      int64_add_setWidth32, hPcLo]
   · rw [hBrSpec.1 hf, hBrSpec.2.2.2.2.2.2 0#1, bv1_ofBool_eq_one]
   · rw [hBrSpec.2.1 hf, hBrSpec.2.2.2.2.2.2 1#1, bv1_ofBool_eq_one]
   · rw [hBrSpec.2.2.1 hf, hBrSpec.2.2.2.2.2.2 0#1, bv1_ofBool_eq_one]
@@ -1313,9 +1318,8 @@ private theorem load_lb_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec 
   rw [show (0#3 : BitVec 3).extractLsb' 0 2 = 0#2 by decide] at hMapFn ⊢
   obtain ⟨memWord, hW⟩ := Option.isSome_iff_exists.mp (hMapFn hM0)
   obtain ⟨i, hi, hFmt⟩ := (lsu_load_eq_kraken s.dmem addr memWord hW).1
-  simp only [MachineData.load, MachineData.setReg, hM0, hW, hi, hFmt, setReg_if_rfWe, isAligned,
-    show (0#2 : BitVec 2).toNat = 0 by decide, show (1 <<< 0 : Nat) = 1 by decide,
-    bv1_zero_ne_zero, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  dsimp only [MachineData.load, MachineData.setReg, MemWidth.bytes, MemWidth.bits]
+  rw [hM0, hW, hi]; dsimp only at hFmt ⊢; rw [hFmt, setReg_if_rfWe]; rfl
 
 private theorem load_lbu_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec 5)
     (addr : BitVec 32) (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
@@ -1340,9 +1344,8 @@ private theorem load_lbu_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec
   rw [show (4#3 : BitVec 3).extractLsb' 0 2 = 0#2 by decide] at hMapFn ⊢
   obtain ⟨memWord, hW⟩ := Option.isSome_iff_exists.mp (hMapFn hM0)
   obtain ⟨i, hi, hFmt⟩ := (lsu_load_eq_kraken s.dmem addr memWord hW).2.1
-  simp only [MachineData.load, MachineData.setReg, hM0, hW, hi, hFmt, setReg_if_rfWe, isAligned,
-    show (0#2 : BitVec 2).toNat = 0 by decide, show (1 <<< 0 : Nat) = 1 by decide,
-    bv1_zero_ne_zero, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  dsimp only [MachineData.load, MachineData.setReg, MemWidth.bytes, MemWidth.bits]
+  rw [hM0, hW, hi]; dsimp only at hFmt ⊢; rw [hFmt, setReg_if_rfWe]; rfl
 
 private theorem load_lh_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec 5)
     (addr : BitVec 32) (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
@@ -1363,15 +1366,15 @@ private theorem load_lh_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec 
     s.load addr .W16 fun val s' => s'.setReg (Reg.ofBitVec5 rd5) (val.signExtend 32) next := by
   have hMis1 := (lsu_misaligned_eq_kraken addr).2.1
   rw [show (1#3 : BitVec 3).extractLsb' 0 2 = 1#2 by decide] at hMapFn ⊢
-  simp only [MachineData.load, MachineData.setReg, hMis1]
+  dsimp only [MachineData.load, MachineData.setReg, MemWidth.bytes, MemWidth.bits]
+  rw [hMis1]
   cases hAl : isAligned .W16 addr
   · rfl
   · have hM0 : lsuIsMisalignedMod.eval (addr.extractLsb' 0 2, 1#2, ()) = 0#1 := by
       rw [hAl] at hMis1; simpa using hMis1
     obtain ⟨memWord, hW⟩ := Option.isSome_iff_exists.mp (hMapFn hM0)
     obtain ⟨i, hi, hFmt⟩ := (lsu_load_eq_kraken s.dmem addr memWord hW).2.2.1 hAl
-    simp only [hW, hi, hFmt, setReg_if_rfWe, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      show (1#2 : BitVec 2).toNat = 1 by decide, show (1 <<< 1 : Nat) = 2 by decide]
+    rw [hW, hi]; dsimp only at hFmt ⊢; rw [hFmt, setReg_if_rfWe]; rfl
 
 private theorem load_lhu_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec 5)
     (addr : BitVec 32) (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
@@ -1392,15 +1395,15 @@ private theorem load_lhu_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec
     s.load addr .W16 fun val s' => s'.setReg (Reg.ofBitVec5 rd5) (val.zeroExtend 32) next := by
   have hMis1 := (lsu_misaligned_eq_kraken addr).2.1
   rw [show (5#3 : BitVec 3).extractLsb' 0 2 = 1#2 by decide] at hMapFn ⊢
-  simp only [MachineData.load, MachineData.setReg, hMis1]
+  dsimp only [MachineData.load, MachineData.setReg, MemWidth.bytes, MemWidth.bits]
+  rw [hMis1]
   cases hAl : isAligned .W16 addr
   · rfl
   · have hM0 : lsuIsMisalignedMod.eval (addr.extractLsb' 0 2, 1#2, ()) = 0#1 := by
       rw [hAl] at hMis1; simpa using hMis1
     obtain ⟨memWord, hW⟩ := Option.isSome_iff_exists.mp (hMapFn hM0)
     obtain ⟨i, hi, hFmt⟩ := (lsu_load_eq_kraken s.dmem addr memWord hW).2.2.2.1 hAl
-    simp only [hW, hi, hFmt, setReg_if_rfWe, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      show (1#2 : BitVec 2).toNat = 1 by decide, show (1 <<< 1 : Nat) = 2 by decide]
+    rw [hW, hi]; dsimp only at hFmt ⊢; rw [hFmt, setReg_if_rfWe]; rfl
 
 private theorem load_lw_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec 5)
     (addr : BitVec 32) (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
@@ -1421,15 +1424,15 @@ private theorem load_lw_step_eq (s : Kraken.RISCV.MachineData 32) (rd5 : BitVec 
     s.load addr .W32 fun val s' => s'.setReg (Reg.ofBitVec5 rd5) (val.signExtend 32) next := by
   have hMis2 := (lsu_misaligned_eq_kraken addr).2.2
   rw [show (2#3 : BitVec 3).extractLsb' 0 2 = 2#2 by decide] at hMapFn ⊢
-  simp only [MachineData.load, MachineData.setReg, hMis2]
+  dsimp only [MachineData.load, MachineData.setReg, MemWidth.bytes, MemWidth.bits]
+  rw [hMis2]
   cases hAl : isAligned .W32 addr
   · rfl
   · have hM0 : lsuIsMisalignedMod.eval (addr.extractLsb' 0 2, 2#2, ()) = 0#1 := by
       rw [hAl] at hMis2; simpa using hMis2
     obtain ⟨memWord, hW⟩ := Option.isSome_iff_exists.mp (hMapFn hM0)
     obtain ⟨i, hi, hFmt⟩ := (lsu_load_eq_kraken s.dmem addr memWord hW).2.2.2.2 hAl
-    simp only [hW, hi, hFmt, setReg_if_rfWe, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      show (2#2 : BitVec 2).toNat = 2 by decide, show (1 <<< 2 : Nat) = 4 by decide]
+    rw [hW, hi]; dsimp only at hFmt ⊢; rw [hFmt, setReg_if_rfWe]; rfl
 
 private theorem datapath_eq_load [Kraken.Labels]
     (d : Rv32DecodedRec) (w : BitVec 32) (ins : Kraken.RISCV.Instr)
@@ -1498,9 +1501,8 @@ private theorem store_sb_step_eq (s : Kraken.RISCV.MachineData 32) (rs2 addr : B
   rw [show (0#3 : BitVec 3).extractLsb' 0 2 = 0#2 by decide] at hMapFn ⊢
   have hSt := (lsu_store_eq_kraken s.dmem addr rs2 (hMapFn hM0)).1
   obtain ⟨_, hLd⟩ := Option.isSome_iff_exists.mp hSt.1
-  simp only [MachineData.store, hM0, hLd, hSt.2, isAligned,
-    show (0#2 : BitVec 2).toNat = 0 by decide, show (1 <<< 0 : Nat) = 1 by decide,
-    bv1_zero_ne_zero, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  dsimp only [MachineData.store, MemWidth.bytes]
+  rw [hM0, hLd, hSt.2]; rfl
 
 private theorem store_sh_step_eq (s : Kraken.RISCV.MachineData 32) (rs2 addr : BitVec 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
@@ -1518,15 +1520,15 @@ private theorem store_sh_step_eq (s : Kraken.RISCV.MachineData 32) (rs2 addr : B
     s.store addr (mw := .W16) (rs2.setWidth 16) next := by
   have hMis1 := (lsu_misaligned_eq_kraken addr).2.1
   rw [show (1#3 : BitVec 3).extractLsb' 0 2 = 1#2 by decide] at hMapFn ⊢
-  simp only [MachineData.store, hMis1]
+  dsimp only [MachineData.store, MemWidth.bytes]
+  rw [hMis1]
   cases hAl : isAligned .W16 addr
   · rfl
   · have hM0 : lsuIsMisalignedMod.eval (addr.extractLsb' 0 2, 1#2, ()) = 0#1 := by
       rw [hAl] at hMis1; simpa using hMis1
     have hSt := (lsu_store_eq_kraken s.dmem addr rs2 (hMapFn hM0)).2.1 hAl
     obtain ⟨_, hLd⟩ := Option.isSome_iff_exists.mp hSt.1
-    simp only [hLd, hSt.2, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      show (1#2 : BitVec 2).toNat = 1 by decide, show (1 <<< 1 : Nat) = 2 by decide]
+    rw [hLd, hSt.2]; rfl
 
 private theorem store_sw_step_eq (s : Kraken.RISCV.MachineData 32) (rs2 addr : BitVec 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
@@ -1544,15 +1546,15 @@ private theorem store_sw_step_eq (s : Kraken.RISCV.MachineData 32) (rs2 addr : B
     s.store addr (mw := .W32) (rs2.setWidth 32) next := by
   have hMis2 := (lsu_misaligned_eq_kraken addr).2.2
   rw [show (2#3 : BitVec 3).extractLsb' 0 2 = 2#2 by decide] at hMapFn ⊢
-  simp only [MachineData.store, hMis2]
+  dsimp only [MachineData.store, MemWidth.bytes]
+  rw [hMis2]
   cases hAl : isAligned .W32 addr
   · rfl
   · have hM0 : lsuIsMisalignedMod.eval (addr.extractLsb' 0 2, 2#2, ()) = 0#1 := by
       rw [hAl] at hMis2; simpa using hMis2
     have hSt := (lsu_store_eq_kraken s.dmem addr rs2 (hMapFn hM0)).2.2 hAl
     obtain ⟨_, hLd⟩ := Option.isSome_iff_exists.mp hSt.1
-    simp only [hLd, hSt.2, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      show (2#2 : BitVec 2).toNat = 2 by decide, show (1 <<< 2 : Nat) = 4 by decide]
+    rw [hLd, hSt.2]; rfl
 
 private theorem datapath_eq_store [Kraken.Labels]
     (d : Rv32DecodedRec) (w : BitVec 32) (ins : Kraken.RISCV.Instr)
@@ -1632,7 +1634,7 @@ private theorem datapath_eq_opImm [Kraken.Labels]
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
     rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
     dsimp only; rw [hS1, hS2, hFz, hSub, hAlu, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
-    simp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
+    dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
     rw [← hImms.1]; rfl
   · -- SLLI
     rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hnone⟩
@@ -1645,8 +1647,8 @@ private theorem datapath_eq_opImm [Kraken.Labels]
       have hSrc := qSrcPlugin_rs1_imi (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
         c.srcLessUns c.srcUseSubLess
-      simp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits, MachineData.setReg,
-        hLt, hSrc.1, hSrc.2, immI_lo5]
+      dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits, MachineData.setReg]
+      simp only [hLt, hSrc.1, hSrc.2, immI_lo5]
     · cases hnone
   · -- SLTI
     cases hdec
@@ -1662,8 +1664,8 @@ private theorem datapath_eq_opImm [Kraken.Labels]
     have hSrc := qSrcPlugin_rs1_imi (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
       (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25) 0#1 1#1
     rw [hL, hSrc.1, hSrc.2, hImms.1]
-    simp only [Operation.interp, ConstExpr.interp!, MachineData.setReg,
-      show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
+    dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
+    simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
       zext32_ofBool_eq_ite]; rfl
   · -- SLTIU
     cases hdec
@@ -1679,14 +1681,14 @@ private theorem datapath_eq_opImm [Kraken.Labels]
     have hSrc := qSrcPlugin_rs1_imi (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
       (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25) 1#1 1#1
     rw [hL, hSrc.1, hSrc.2, hImms.1]
-    simp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, beq_self_eq_true,
-      ↓reduceIte, zext32_ofBool_eq_ite]; rfl
+    dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
+    simp only [beq_self_eq_true, ↓reduceIte, zext32_ofBool_eq_ite]; rfl
   · -- XORI
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
     rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
     dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
-    simp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
+    dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
     rw [← hImms.1]; rfl
   · -- SRLI / SRAI
     rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hdec⟩
@@ -1699,8 +1701,8 @@ private theorem datapath_eq_opImm [Kraken.Labels]
       have hSrc := qSrcPlugin_rs1_imi (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
         c.srcLessUns c.srcUseSubLess
-      simp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits, MachineData.setReg,
-        hLt, hSrc.1, hSrc.2, immI_lo5]
+      dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits, MachineData.setReg]
+      simp only [hLt, hSrc.1, hSrc.2, immI_lo5]
       rfl
     · rcases ite_eq_some_iff hdec with ⟨_, hins⟩ | ⟨_, hnone⟩
       · cases hins
@@ -1712,22 +1714,22 @@ private theorem datapath_eq_opImm [Kraken.Labels]
         have hSrc := qSrcPlugin_rs1_imi (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
           (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
           c.srcLessUns c.srcUseSubLess
-        simp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits, MachineData.setReg,
-          hLt, hSrc.1, hSrc.2, immI_lo5]
+        dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits, MachineData.setReg]
+        simp only [hLt, hSrc.1, hSrc.2, immI_lo5]
       · cases hnone
   · -- ORI
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
     rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
     dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
-    simp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
+    dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
     rw [← hImms.1]; rfl
   · -- ANDI
     cases hdec
     rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv, hMemEn, hEnv⟩
     rw [bao1xDatapathStepOfCtrl_alu c w pc s next jmp32 hEnv hMemEn hBr hSh hMul hDiv hIsCsr]
     dsimp only; rw [hS1, hS2, hFz, hAlu, hBw, hRfWe, reg_ofBitVec5_bne_x0, setMachineData_if_rfWe]
-    simp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
+    dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
     rw [← hImms.1]; rfl
 
 private theorem datapath_eq_opReg_m [Kraken.Labels]
@@ -1777,7 +1779,8 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
       have hSrc := qSrcPlugin_rs1_rs2 (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
         c.srcLessUns c.srcUseSubLess
-      simp only [Operation.interp, MachineData.setReg, hSrc.1, hSrc.2, bv32_extract05_toNat]
+      dsimp only [Operation.interp, MachineData.setReg]
+      simp only [hSrc.1, hSrc.2, bv32_extract05_toNat]
     · -- SLT
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hSub, hLUns, hAlu, hBr, hSh, hMul, hDiv,
         hMemEn, hEnv⟩
@@ -1791,8 +1794,8 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
       have hSrc := qSrcPlugin_rs1_rs2 (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25) 0#1 1#1
       rw [hL, hSrc.1, hSrc.2]
-      simp only [Operation.interp, MachineData.setReg, show (0#1 == 1#1) = false by decide,
-        Bool.false_eq_true, ↓reduceIte]
+      dsimp only [Operation.interp, MachineData.setReg]
+      simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
       cases (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5))).slt
           (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) <;> rfl
     · -- SLTU
@@ -1808,7 +1811,8 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
       have hSrc := qSrcPlugin_rs1_rs2 (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25) 1#1 1#1
       rw [hL, hSrc.1, hSrc.2]
-      simp only [Operation.interp, MachineData.setReg, beq_self_eq_true, ↓reduceIte]
+      dsimp only [Operation.interp, MachineData.setReg]
+      simp only [beq_self_eq_true, ↓reduceIte]
       cases (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5))).ult
           (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) <;> rfl
     · -- XOR
@@ -1824,7 +1828,8 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
       have hSrc := qSrcPlugin_rs1_rs2 (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
         (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
         c.srcLessUns c.srcUseSubLess
-      simp only [Operation.interp, MachineData.setReg, hSrc.1, hSrc.2, bv32_extract05_toNat]; rfl
+      dsimp only [Operation.interp, MachineData.setReg]
+      simp only [hSrc.1, hSrc.2, bv32_extract05_toNat]; rfl
     · -- OR
       rcases hOpCtrl with ⟨_, _, hRfWe, hS1, hS2, hFz, hAlu, hBw, hBr, hSh, hMul, hDiv,
         hMemEn, hEnv⟩
@@ -1862,7 +1867,8 @@ private theorem datapath_eq_opReg_m [Kraken.Labels]
         have hSrc := qSrcPlugin_rs1_rs2 (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)))
           (s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5))) pc (w.extractLsb' 7 25)
           c.srcLessUns c.srcUseSubLess
-        simp only [Operation.interp, MachineData.setReg, hSrc.1, hSrc.2, bv32_extract05_toNat]
+        dsimp only [Operation.interp, MachineData.setReg]
+        simp only [hSrc.1, hSrc.2, bv32_extract05_toNat]
     · rcases ite_eq_some_iff hdec with ⟨_, h3⟩ | ⟨_, hnone⟩
       · -- f7 = 1#7: MUL, MULH, MULHSU, MULHU, DIV, DIVU, REM, REMU
         rcases bv3_cases (w.extractLsb' 12 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
@@ -1935,7 +1941,7 @@ datapath (`bao1xDatapathStep`, invoking `rv32DecodeEval`, `srcPluginFn`, `intAlu
 `branchUnitFn`, `shiftStage1Fn`/`shiftStage2Fn` via `memResultMuxFn`, `mul3StageEval`, `divRun`,
 `lsuIsMisalignedMod`, `lsuLoadFormatMod`, `lsuStoreAlignMod`, `lsuByteMaskMod`) produces the
 EXACT same `Kraken.RISCV.Effects 32` tree as `Kraken.RISCV.Operation.interp .rv32im ins.op`. -/
-theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
+public theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
     (w : BitVec 32) (ins : Kraken.RISCV.Instr)
     (p : Std.Rco Int64) (pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
@@ -1968,10 +1974,9 @@ theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
     unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
     rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe,
       reg_ofBitVec5_bne_x0]
-    rw [brOut_inc_branchDo]; simp only [memMux_eq_alu_of_disable,
-      show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-      Operation.interp, ConstExpr.interp!, MachineData.setReg, BitVec.signExtend_eq,
-      setMachineData_if_rfWe]
+    rw [brOut_inc_branchDo]; dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
+    simp only [memMux_eq_alu_of_disable, show (0#1 == 1#1) = false by decide, Bool.false_eq_true,
+      ↓reduceIte, BitVec.signExtend_eq, setMachineData_if_rfWe]
     have hVal : evalQFns intAluFn (AluCtrl.addSub.toQ, c.aluBwCtrl.toQ,
         evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
           s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5)), pc, w.extractLsb' 7 25,
@@ -1988,10 +1993,9 @@ theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
     unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
     rw [hS1, hS2, hFz, hSub, hAlu, hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe,
       reg_ofBitVec5_bne_x0]
-    rw [brOut_inc_branchDo]; simp only [memMux_eq_alu_of_disable,
-      show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-      Operation.interp, ConstExpr.interp!, MachineData.setReg, BitVec.signExtend_eq,
-      hPcLo, setMachineData_if_rfWe]
+    rw [brOut_inc_branchDo]; dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
+    simp only [memMux_eq_alu_of_disable, show (0#1 == 1#1) = false by decide, Bool.false_eq_true,
+      ↓reduceIte, BitVec.signExtend_eq, hPcLo, setMachineData_if_rfWe]
     have hVal : evalQFns intAluFn (AluCtrl.addSub.toQ, c.aluBwCtrl.toQ,
         evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
           s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5)), pc, w.extractLsb' 7 25,
@@ -2013,10 +2017,10 @@ theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
       (evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
         s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5)), pc, w.extractLsb' 7 25,
         Src1Ctrl.pcInc.toQ, Src2Ctrl.pc.toQ, 0#1, c.srcLessUns, 0#1, ()))
+    dsimp only [Operation.interp, ConstExpr.evalBranchTarget, MachineData.setReg]
     simp only [hJ.1, hJ.2, hPcRec, memMux_eq_alu_of_disable, beq_self_eq_true,
       show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-      Operation.interp, ConstExpr.evalBranchTarget, MachineData.setReg, hPcHi,
-      int64_add_setWidth32, hPcLo, setMachineData_if_rfWe]
+      hPcHi, int64_add_setWidth32, hPcLo, setMachineData_if_rfWe]
     have hLink : evalQFns intAluFn (AluCtrl.addSub.toQ, c.aluBwCtrl.toQ,
         evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
           s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5)), pc, w.extractLsb' 7 25,
@@ -2041,10 +2045,10 @@ theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
         (evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
           s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5)), pc, w.extractLsb' 7 25,
           Src1Ctrl.pcInc.toQ, Src2Ctrl.pc.toQ, 0#1, c.srcLessUns, 0#1, ()))
+      dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]
       simp only [hJr.1, hJr.2, memMux_eq_alu_of_disable, beq_self_eq_true,
         show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-        Operation.interp, ConstExpr.interp!, MachineData.setReg, hPcHi,
-        Int64.toBitVec_ofBitVec, bv32_setWidth_zeroExtend64, setMachineData_if_rfWe]
+        hPcHi, Int64.toBitVec_ofBitVec, bv32_setWidth_zeroExtend64, setMachineData_if_rfWe]
       have hLink : evalQFns intAluFn (AluCtrl.addSub.toQ, c.aluBwCtrl.toQ,
           evalQFns srcPluginFn (0#1, s.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)),
             s.regs.get (Reg.ofBitVec5 (w.extractLsb' 20 5)), pc, w.extractLsb' 7 25,
@@ -2083,7 +2087,7 @@ theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
         _, _, hRfWe, hBr, hSh, hMul, hDiv, hMemEn, hEnv, _⟩
       unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
       rw [hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe]
-      rw [brOut_inc_branchDo]; simp [Operation.interp]
+      rw [brOut_inc_branchDo]; dsimp only [Operation.interp]; simp
     · rcases ite_eq_some_iff h with ⟨_, hins⟩ | ⟨_, hnone⟩
       · cases hins
         rcases dec with ⟨dL, dR1, dR2, c⟩
@@ -2091,7 +2095,7 @@ theorem bao1x_datapath_eq_kraken_rv32im [Kraken.Labels]
           _, _, hRfWe, hBr, hSh, hMul, hDiv, hMemEn, hEnv, _⟩
         unfold bao1xDatapathStepOfCtrl; dsimp only at *; rw [hEnv]; dsimp only
         rw [hBr, hSh, hMul, hDiv, hIsCsr, hMemEn, hRfWe]
-        rw [brOut_inc_branchDo]; simp [Operation.interp]
+        rw [brOut_inc_branchDo]; dsimp only [Operation.interp]; simp
       · cases hnone
   -- 13. SYSTEM (ECALL / EBREAK)
   rcases ite_eq_some_iff hdec with ⟨_, h⟩ | ⟨_, hnone⟩
@@ -2136,5 +2140,3 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs (whitespace := lax) in #print axioms bao1x_datapath_eq_kraken_rv32im
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
-
-end
