@@ -113,6 +113,7 @@ mutual
 /-- `(ops, loads, stores, calls, jnz, groups)` of a `TFlat`. -/
 def counts {rs : List Ty} : TFlat rs → Nat × Nat × Nat × Nat × Nat × Nat
   | .let_ _ k => let (a, b, c, d, e, f) := counts k; (a + 1, b, c, d, e, f)
+  | .roAddr _ k => let (a, b, c, d, e, f) := counts k; (a + 1, b, c, d, e, f)
   | .load _ _ k => let (a, b, c, d, e, f) := counts k; (a, b + 1, c, d, e, f)
   | .store _ _ k => let (a, b, c, d, e, f) := counts k; (a, b, c + 1, d, e, f)
   | .call _ _ _ k => let (a, b, c, d, e, f) := counts k; (a, b, c, d + 1, e, f)

@@ -72,6 +72,10 @@ def lExprToTFlat (c : LFlatCtx) (rs : List Ty) : LExpr → Except String (TFlat 
   | .let_ op binders k => do
     let args ← toFlatArgs c op.sig op.args
     pure (.let_ ⟨op.code, args⟩ (← lExprToTFlat (c.pushVars binders) rs k))
+  | .roAddr sym binder k => do
+    if binder.ty == i64 then
+      pure (.roAddr sym (← lExprToTFlat (c.pushVar binder) rs k))
+    else throw s!"lExprToTFlat: roAddr binder {binder.id} must have type i64"
   | .load t addr binder k => do
     pure (.load t (← toFlatArg c i64 addr) (← lExprToTFlat (c.pushVar binder) rs k))
   | .store t val addr k => do
@@ -156,6 +160,29 @@ theorem tflatFnsToFns_wf (tfs : List TFlatFn) :
   let tu ← parseC0 src
   let lmod ← lowerTranslationUnit tu (flattenElseIf := flattenElseIf)
   lmod.fns.mapM (lFnToTFlatFn exits)
+
+/-- Compile C0 source with first-class `.rodata` lowering for `static const` byte/word/bool
+tables, returning both scope-checked `TFlatFn`s and PIC `RodataDef`s. -/
+@[expose] def compileC0SourceRo (exits : List Sym) (src : String) (flattenElseIf : Bool := false) :
+    Except String (List TFlatFn × List RodataDef) := do
+  let tu ← parseC0 src
+  let lmod ← lowerTranslationUnit tu (flattenElseIf := flattenElseIf) (rodataTables := true)
+  let tfs ← lmod.fns.mapM (lFnToTFlatFn exits)
+  pure (tfs, lmod.rodata)
+
+/-- Compile C0 source with first-class `.rodata` lowering directly into a `LeanQbe.T.Module`. -/
+@[expose] def compileC0SourceToModuleRo (exits : List Sym) (src : String)
+    (flattenElseIf : Bool := false) : Except String Module :=
+  match parseC0 src with
+  | .error e => .error e
+  | .ok tu =>
+    match lowerTranslationUnit tu (flattenElseIf := flattenElseIf) (rodataTables := true) with
+    | .error e => .error e
+    | .ok lmod =>
+      match lmod.fns.mapM (lFnToTFlatFn exits) with
+      | .error e => .error e
+      | .ok tfs =>
+        .ok { fns := tflatFnsToFns tfs, externs := lmod.externs, exits, rodata := lmod.rodata }
 
 end
 

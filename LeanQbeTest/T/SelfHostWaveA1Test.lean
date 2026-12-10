@@ -193,6 +193,7 @@ bytecode-interpreter timeouts on `> 400`-op generated functions during `#eval`. 
 private def tflatSizeCap : {rs : List Ty} → TFlat rs → Nat → Nat
   | _, _, 0 => 0
   | _, .let_ _ k, b => tflatSizeCap k (b - 1)
+  | _, .roAddr _ k, b => tflatSizeCap k (b - 1)
   | _, .load _ _ k, b => tflatSizeCap k (b - 1)
   | _, .store _ _ k, b => tflatSizeCap k (b - 1)
   | _, .call _ _ _ k, b => tflatSizeCap k (b - 1)

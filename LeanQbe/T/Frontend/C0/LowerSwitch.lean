@@ -137,6 +137,37 @@ def lowerConstTableLookupWith
         set { st with nextVar := nv + 1 }
         pure (.group [(jLbl, [jVar], joinBody)] entry)
 
+/-- Lower an indexed read `tbl[idxE]` of a `.rodata`-backed `static const` byte/word/bool table:
+emits `LExpr.roAddr tbl.name` + element-scaled byte offset + `loadMemScalar` (checking compile-time
+constant indices for OOB). -/
+def lowerRodataTableLookupWith
+    (lowerExprFn : LowerCtx → LocalEnv → Expr → (C0Type → LArg → LowerM LExpr) → LowerM LExpr)
+    (ctx : LowerCtx) (env : LocalEnv) (tbl : ResolvedConstTable) (idxE : Expr)
+    (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
+  let elemSz := tbl.elemBytes
+  if let some cIdx ← MonadExcept.ofExcept (evalConstIdxOpt ctx env idxE) then
+    if cIdx < 0 || cIdx.toNat ≥ tbl.vals.length then
+      throw s!"constant index {cIdx} out of bounds for table '{tbl.name}[{tbl.vals.length}]'"
+    emitRoAddr tbl.name s!"ro_{tbl.name}" fun base =>
+      addOffset base (cIdx.toNat * elemSz) fun addr =>
+        loadMemScalar ctx.layout tbl.elemTy addr k
+  else
+    lowerExprFn ctx env idxE fun idxTy idxArg =>
+      convertVal ctx.layout idxTy .i64 idxArg fun idx64 =>
+        emitRoAddr tbl.name s!"ro_{tbl.name}" fun base =>
+          let addAndLoad (off : LArg) : LowerM LExpr :=
+            emitOp1 i64 [i64, i64] (.add i64) [base, off] "ro_elt" fun addr =>
+              loadMemScalar ctx.layout tbl.elemTy addr k
+          if elemSz == 1 then
+            addAndLoad idx64
+          else if elemSz == 2 || elemSz == 4 || elemSz == 8 then
+            let sh := match elemSz with | 2 => 1 | 4 => 2 | _ => 3
+            emitOp1 i64 [i64, i64] (.shl i64) [idx64, .imm i64 (BitVec.ofNat 64 sh)]
+              "ro_off" addAndLoad
+          else
+            emitOp1 i64 [i64, i64] (.mul i64) [idx64, .imm i64 (BitVec.ofNat 64 elemSz)]
+              "ro_off" addAndLoad
+
 /-! ## `else if` Flattening & Structured `switch` Lowering (`ext2` + OPT-12) -/
 
 def collectIfChain : Stmt → List (Expr × Stmt) × Stmt
