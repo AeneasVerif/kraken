@@ -131,7 +131,10 @@ u64 kissat_next_random_decision(FullHdr *h) {
 }
 
 u64 kissat_decide_core(FullHdr *h) {
-  u64 chosen = kissat_next_random_decision(h);
+  u64 chosen = 0xFFFFFFFFFFFFFFFFULL;
+  if (h->stable == 0ULL && h->probing == 0ULL) {
+    chosen = kissat_next_random_decision(h);
+  }
   if (chosen == 0xFFFFFFFFFFFFFFFFULL) {
     chosen = kissat_next_decision_variable(h);
   }

@@ -307,6 +307,8 @@ public theorem kissat_decide_core_wp_framed
     (PVsR PVsN : ArrVals → ArrVals → Prop)
     (POut : FullHdr → ArrVals → FullHdr → ArrVals → Prop)
     (HInv HAssignPre : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop)
+    (hRandRefl : ∀ h, PHdrR h h)
+    (hRandVsRefl : ∀ vs, PVsR vs vs)
     (hNextRefl : ∀ h, PHdrN h h)
     (hNextVsRefl : ∀ vs, PVsN vs vs)
     (hOut_0 : ∀ h vs h1 vs1 h2 vs2,
@@ -357,19 +359,17 @@ public theorem kissat_decide_core_wp_framed
       Func.wp Γ kissat_decide_core_body xs m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, F, R, hb, hlen, hw, hfd, hInv, hm, hQ⟩
   unfold Func.wp kissat_decide_core_body
-  sym =>
-    ftactic => (
-      refine wp_call_of_spec _ _ ?_
-      dsimp only [LeanQbe.T.vals, Arg.val]
-      apply hRand
-      have hvl : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
-      have hfl : vs.flags.length = h.max_vars.toNat := hlen .flags (by decide)
-      have hcv_max : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
-      have hrand_ok : RandecOk h vs :=
-        ⟨Nat.lt_of_le_of_lt hb.cur_vars_le (Nat.lt_trans hb.max_vars_lt (by decide)),
-         by omega, by omega, hlen .glue_used (by decide)⟩
-      refine ⟨h, vs, F, R, hrand_ok, hlen, hInv, hm, ?_⟩
-      intro h1 vs1 ch0 F1 m1 h1_core h1_ph hlen1 hvs1_core hvs1_p hgu1_pre hrand1 hInv1 hm1_full
+  let RandJoinInv : (BitVec 64 × FullHdr × ArrVals × (Mem 64 → Prop)) → Mem 64 → Prop :=
+    fun (ch0, h1, vs1, F1) m1 =>
+      CoreHdrEq h h1 ∧ PHdrR h h1 ∧ ArrLensOk h1 decideArrs vs1 ∧
+      CoreArrsEq vs vs1 ∧ PVsR vs vs1 ∧ GuPrefixPres vs.glue_used vs1.glue_used ∧
+      RandecVarOk h vs.flags vs.values ch0 ∧
+      HInv hp h1 vs1 F1 ∧ (Eq (h1.At hp) ⋆ ArrSet h1 decideArrs vs1 ⋆ F1 ⋆ R) m1
+  refine wp_join_state1 (t := i64) (fun st => st.1) RandJoinInv ?_ ?_
+  ·
+      rintro Jrand ⟨ch0, h1, vs1, F1⟩ m1
+        ⟨h1_core, h1_ph, hlen1, hvs1_core, hvs1_p, hgu1_pre, hrand1, hInv1, hm1_full⟩
+      rw [Blocks.get_here]
       let ChosenInv : BitVec 64 → Mem 64 → Prop := fun chosen m2 =>
         ∃ (h2 : FullHdr) (vs2 : ArrVals) (F2 : Mem 64 → Prop),
           CoreHdrEq h1 h2 ∧ PHdrN h1 h2 ∧ ArrLensOk h2 decideArrs vs2 ∧
@@ -698,7 +698,36 @@ public theorem kissat_decide_core_wp_framed
                   right
                   rcases hrand1 with rfl | ⟨hlt, _, hv⟩
                   · exact absurd rfl (by assumption)
-                  · exact ⟨hlt, hv⟩)))
+                  · exact ⟨hlt, hv⟩))
+  · intro Jrand hJrand
+    sym =>
+      fsteps_nogrp
+      · ftactic => (
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply hRand
+          have hvl : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
+          have hfl : vs.flags.length = h.max_vars.toNat := hlen .flags (by decide)
+          have hcv_max : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
+          have hrand_ok : RandecOk h vs :=
+            ⟨Nat.lt_of_le_of_lt hb.cur_vars_le (Nat.lt_trans hb.max_vars_lt (by decide)),
+             by omega, by omega, hlen .glue_used (by decide)⟩
+          refine ⟨h, vs, F, R, hrand_ok, hlen, hInv, hm, ?_⟩
+          intro h1 vs1 ch0 F1 m1 h1_core h1_ph hlen1 hvs1_core hvs1_p hgu1_pre hrand1 hInv1
+            hm1_full
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              exact hJrand ⟨ch0, h1, vs1, F1⟩ m1
+                ⟨h1_core, h1_ph, hlen1, hvs1_core, hvs1_p, hgu1_pre, hrand1, hInv1, hm1_full⟩)
+      · ftactic =>
+          exact hJrand ⟨18446744073709551615#64, h, vs, F⟩ m
+            ⟨CoreHdrEq.refl h, hRandRefl h, hlen, CoreArrsEq.refl vs, hRandVsRefl vs,
+             fun _ _ => rfl, Or.inl rfl, hInv, hm⟩
+      · ftactic =>
+          exact hJrand ⟨18446744073709551615#64, h, vs, F⟩ m
+            ⟨CoreHdrEq.refl h, hRandRefl h, hlen, CoreArrsEq.refl vs, hRandVsRefl vs,
+             fun _ _ => rfl, Or.inl rfl, hInv, hm⟩
 
 /-- Soundness proof of `kissat_decide_core` against `decideCoreSpec`. -/
 public theorem kissat_decide_core_wp (Γ : Env)
@@ -715,6 +744,8 @@ public theorem kissat_decide_core_wp (Γ : Env)
       hp'.length = vs.heap.length ∧ ps'.length = vs.pos.length)
     DecideSmallOut
     (fun _ _ _ F => F = emp) (fun _ _ _ F => F = emp)
+    (fun h => ⟨h.rng_state, by cases h; rfl⟩)
+    (fun vs => ⟨vs.glue_used, by cases vs; rfl⟩)
     (fun h => ⟨h.heap_len, h.q_search_idx, h.q_search_stamp, (nextDecVarHdr_self h).symm⟩)
     (fun vs => ⟨vs.heap, vs.pos, by cases vs; rfl, rfl, rfl⟩)
     (fun h vs h1 vs1 h2 vs2 _ hR _ hVR hgu1 _ hN _ hVN => by
