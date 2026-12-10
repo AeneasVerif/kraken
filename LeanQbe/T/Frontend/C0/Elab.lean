@@ -13,6 +13,7 @@ public meta import LeanQbe.T.Frontend.C0.Lower
 public meta import LeanQbe.T.Frontend.C0.ConstTableElab
 public meta import LeanQbe.T.Notation
 public meta import Lean.Elab.Command
+public meta import Lean.Util.ShareCommon
 
 /-!
 # C0 Direct PHOAS Elaborator, `c0_decl!`, `c0_file!`, and `#c0_shape`
@@ -59,6 +60,25 @@ meta def getC0Headers (env : Lean.Environment) : Std.HashMap String String :=
 `ProjectElab` can emit `c0_wf_of_denote` without kernel `toTFlat` reification (`0` `.olean` B). -/
 meta initialize c0LFnExt : EnvExtension (NameMap LFn) ←
   registerEnvExtension (pure {})
+
+/-- Transient per-module `ShareCommon.State` (`0` `.olean` B) so all C0/C++0 PHOAS bodies,
+`TFlat` witnesses, types, and `Wf` proofs elaborated in the same module share a single
+in-memory `Lean.Expr` DAG for `.olean` / `.olean.private` compaction. -/
+meta initialize c0ShareCommonExt :
+    EnvExtension (ShareCommon.State Lean.ShareCommon.objectFactory) ←
+  registerEnvExtension (pure default) (asyncMode := .local)
+
+/-- Hash-cons `a` against the per-module `c0ShareCommonExt` DAG (falling back to standalone
+`Lean.ShareCommon.shareCommon` if dependency recording is active). -/
+meta def c0ShareCommon {m : Type → Type} [Monad m] [MonadEnv m] {α : Type} (a : α) : m α := do
+  let env ← getEnv
+  if env.isRecordingDeps then
+    return Lean.ShareCommon.shareCommon a
+  let st := c0ShareCommonExt.getState env
+  modifyEnv fun e => c0ShareCommonExt.setState e default
+  let (a', st') := st.shareCommon a
+  modifyEnv fun e => c0ShareCommonExt.setState e st'
+  return a'
 
 /-- Upstream provenance metadata captured from `#pragma c0_upstream`. -/
 meta structure Provenance : Type where
@@ -645,15 +665,64 @@ meta def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Except String Lean.
       (Lean.mkConst ``LeanQbe.T.PrefetchHint.t1)
   | _ => throw "unsupported OpCode in C0 elaborator"
 
+meta structure TupleProjSpec : Type where
+  idx : Nat
+  headTys : Array Lean.Expr
+  tailTupTys : Array Lean.Expr
+
+meta def TupleProjSpec.apply (p : TupleProjSpec) (base : Lean.Expr) : Lean.Expr := Id.run do
+  let mut cur := base
+  for k in [:p.idx] do
+    cur := mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero])
+      p.headTys[k]! p.tailTupTys[k]! cur
+  return mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero])
+    p.headTys[p.idx]! p.tailTupTys[p.idx]! cur
+
+/-- Build `Tup elemKind f elemTys` together with `O(n)` suffix-shared `(f tₖ)` and tail
+`Tup elemKind f [tₖ₊₁, …]` arrays matching `mkTypedProj` bit-for-bit without `O(n²)` list
+rebuilds on every variable or label reference. -/
+meta def mkTupleSpine (elemKind f : Lean.Expr) (elemTys : List Lean.Expr) :
+    Lean.Expr × Array Lean.Expr × Array Lean.Expr := Id.run do
+  let elems := elemTys.toArray
+  let n := elems.size
+  let tupC := Lean.mkConst ``LeanQbe.T.Tup
+  let consC := Lean.mkConst ``List.cons [.zero]
+  let mut curList := mkApp (Lean.mkConst ``List.nil [.zero]) elemKind
+  let mut tailTupsRev : Array Lean.Expr := Array.emptyWithCapacity n
+  let mut idx := n
+  while idx > 0 do
+    idx := idx - 1
+    let tailTup := mkApp3 tupC elemKind f curList
+    tailTupsRev := tailTupsRev.push tailTup
+    curList := mkApp3 consC elemKind elems[idx]! curList
+  let fullTupTy := mkApp3 tupC elemKind f curList
+  let headTys := elems.map (mkApp f)
+  return (fullTupTy, headTys, tailTupsRev.reverse)
+
+/-- `O(k)` suffix-shared equivalent of `mkTupElems` (avoids `O(k²)` `mkTupTy` list rebuilds
+on multi-parameter block jumps and calls while producing the exact same `Lean.Expr`). -/
+meta def mkTupElemsFast (elemKind f : Lean.Expr) (tys vals : List Lean.Expr) : Lean.Expr :=
+  let rec go : List Lean.Expr → List Lean.Expr → Lean.Expr × Lean.Expr
+    | [], [] =>
+      (mkApp (Lean.mkConst ``List.nil [.zero]) elemKind, Lean.mkConst ``Unit.unit)
+    | t :: ts, v :: vs =>
+      let (tailList, tailVal) := go ts vs
+      let tailTupTy := mkApp3 (Lean.mkConst ``LeanQbe.T.Tup) elemKind f tailList
+      let fullList := mkApp3 (Lean.mkConst ``List.cons [.zero]) elemKind t tailList
+      let pairVal :=
+        mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) (mkApp f t) tailTupTy v tailVal
+      (fullList, pairVal)
+    | _, _ =>
+      (mkApp (Lean.mkConst ``List.nil [.zero]) elemKind, Lean.mkConst ``Unit.unit)
+  (go tys vals).2
+
 meta structure ElabCtx : Type where
   V : Lean.Expr
   L : Lean.Expr
   rsExpr : Lean.Expr
   depth : Nat := 0
-  vars : Std.HashMap Nat
-    (Nat × Option (Nat × Lean.Expr × Lean.Expr × List Lean.Expr) × Lean.Expr) := {}
-  lbls : Std.HashMap Nat
-    (Nat × Option (Nat × Lean.Expr × Lean.Expr × List Lean.Expr) × Lean.Expr) := {}
+  vars : Std.HashMap Nat (Nat × Option TupleProjSpec × Lean.Expr) := {}
+  lbls : Std.HashMap Nat (Nat × Option TupleProjSpec × Lean.Expr) := {}
 
 meta def ElabCtx.varRef (ctx : ElabCtx) (id : Nat) : Except String Lean.Expr :=
   match ctx.vars.get? id with
@@ -661,7 +730,7 @@ meta def ElabCtx.varRef (ctx : ElabCtx) (id : Nat) : Except String Lean.Expr :=
     let base := Lean.Expr.bvar (ctx.depth - 1 - lvl)
     pure <| match proj? with
       | none => base
-      | some (i, kind, f, tys) => mkTypedProj kind f tys base i
+      | some p => p.apply base
   | none => throw s!"C0 elab: unbound variable id {id}"
 
 meta def ElabCtx.lblRef (ctx : ElabCtx) (lid : Nat) : Except String (Lean.Expr × Lean.Expr) :=
@@ -670,7 +739,7 @@ meta def ElabCtx.lblRef (ctx : ElabCtx) (lid : Nat) : Except String (Lean.Expr �
     let base := Lean.Expr.bvar (ctx.depth - 1 - lvl)
     let r := match proj? with
       | none => base
-      | some (i, kind, f, tys) => mkTypedProj kind f tys base i
+      | some p => p.apply base
     pure (r, sigExpr)
   | none => throw s!"C0 elab: unbound label id {lid}"
 
@@ -687,7 +756,7 @@ meta def argListToTupExpr (ctx : ElabCtx) (args : List LArg) : Except String Lea
   let argF := mkArgApp ctx.V
   let tys := args.map fun a => tyToExpr a.ty
   let vals ← args.mapM (argToExpr ctx)
-  pure (mkTupElems tyConst argF tys vals)
+  pure (mkTupElemsFast tyConst argF tys vals)
 
 meta def withLoadVar (ctx : ElabCtx) (lv : LVar) (k : ElabCtx → Except String Lean.Expr) :
     Except String Lean.Expr := do
@@ -706,27 +775,27 @@ meta def withTupleLVars (ctx : ElabCtx) (lvs : List LVar) (k : ElabCtx → Excep
     Except String Lean.Expr := do
   let lvl := ctx.depth
   let elemTys := lvs.map fun v => tyToExpr v.ty
-  let tupTy := mkTupTy tyConst ctx.V elemTys
+  let (tupTy, headTys, tailTupTys) := mkTupleSpine tyConst ctx.V elemTys
   let mut vars := ctx.vars
   let mut i := 0
-  for lv in lvs do
-    let proj := some (i, tyConst, ctx.V, elemTys)
-    vars := vars.insert lv.id (lvl, proj, tyToExpr lv.ty)
+  for (lv, tyE) in lvs.zip elemTys do
+    let proj := some { idx := i, headTys, tailTupTys }
+    vars := vars.insert lv.id (lvl, proj, tyE)
     i := i + 1
   let ctx' := { ctx with depth := ctx.depth + 1, vars }
   let body ← k ctx'
   pure (.lam `p tupTy body .default)
 
-meta def withGroupLabelsL (ctx : ElabCtx) (blocks : List (Nat × List LVar × LExpr))
+meta def withGroupLabelsL (ctx : ElabCtx)
+    (blockSpecs : List ((Nat × List LVar × LExpr) × Lean.Expr))
     (k : ElabCtx → Except String Lean.Expr) : Except String Lean.Expr := do
   let lvl := ctx.depth
-  let elemTys := blocks.map fun (_, ps, _) => listLit tyConst (ps.map fun v => tyToExpr v.ty)
-  let tupTy := mkTupTy listTyConst ctx.L elemTys
+  let elemTys := blockSpecs.map (·.2)
+  let (tupTy, headTys, tailTupTys) := mkTupleSpine listTyConst ctx.L elemTys
   let mut lbls := ctx.lbls
   let mut j := 0
-  for (lid, ps, _) in blocks do
-    let sigE := listLit tyConst (ps.map fun v => tyToExpr v.ty)
-    let proj := some (j, listTyConst, ctx.L, elemTys)
+  for ((lid, _, _), sigE) in blockSpecs do
+    let proj := some { idx := j, headTys, tailTupTys }
     lbls := lbls.insert lid (lvl, proj, sigE)
     j := j + 1
   let ctx' := { ctx with depth := ctx.depth + 1, lbls }
@@ -782,23 +851,27 @@ meta partial def lExprToLeanExpr (ctx : ElabCtx) : LExpr → Except String Lean.
   | .hlt =>
     pure <| mkApp3 (Lean.mkConst ``LeanQbe.T.Expr.hlt) ctx.V ctx.L ctx.rsExpr
   | .group blocks k => do
-    let sigList := blocks.map fun (_, ps, _) => listLit tyConst (ps.map fun v => tyToExpr v.ty)
-    let sigE := listLit listTyConst sigList
-    let bodiesLam ← withGroupLabelsL ctx blocks fun ctx' => mkBlocksExpr ctx' blocks
-    let entryLam ← withGroupLabelsL ctx blocks fun ctx' => lExprToLeanExpr ctx' k
+    let blockSpecs := blocks.map fun b@(_, ps, _) =>
+      (b, listLit tyConst (ps.map fun v => tyToExpr v.ty))
+    let sigE := listLit listTyConst (blockSpecs.map (·.2))
+    let bodiesLam ← withGroupLabelsL ctx blockSpecs fun ctx' =>
+      (·.2) <$> mkBlocksExpr ctx' blockSpecs
+    let entryLam ← withGroupLabelsL ctx blockSpecs fun ctx' => lExprToLeanExpr ctx' k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.group)
       #[ctx.V, ctx.L, ctx.rsExpr, sigE, bodiesLam, entryLam]
 where
-  mkBlocksExpr (ctx : ElabCtx) : List (Nat × List LVar × LExpr) → Except String Lean.Expr
-    | [] => pure <| mkApp3 (Lean.mkConst ``LeanQbe.T.Blocks.nil) ctx.V ctx.L ctx.rsExpr
-    | (_, ps, body) :: rest => do
-      let tsE := listLit tyConst (ps.map fun v => tyToExpr v.ty)
-      let restSigE := listLit listTyConst
-        (rest.map fun (_, rps, _) => listLit tyConst (rps.map fun v => tyToExpr v.ty))
+  mkBlocksExpr (ctx : ElabCtx) :
+      List ((Nat × List LVar × LExpr) × Lean.Expr) → Except String (Lean.Expr × Lean.Expr)
+    | [] =>
+      pure (mkApp (Lean.mkConst ``List.nil [.zero]) listTyConst,
+        mkApp3 (Lean.mkConst ``LeanQbe.T.Blocks.nil) ctx.V ctx.L ctx.rsExpr)
+    | ((_, ps, body), tsE) :: rest => do
       let bLam ← withTupleLVars ctx ps fun ctx' => lExprToLeanExpr ctx' body
-      let bsE ← mkBlocksExpr ctx rest
-      pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Blocks.cons)
+      let (restSigE, bsE) ← mkBlocksExpr ctx rest
+      let fullSigE := mkApp3 (Lean.mkConst ``List.cons [.zero]) listTyConst tsE restSigE
+      let consE := mkAppN (Lean.mkConst ``LeanQbe.T.Blocks.cons)
         #[ctx.V, ctx.L, ctx.rsExpr, tsE, restSigE, bLam, bsE]
+      pure (fullSigE, consE)
 
 meta def lFnToLeanExprM (lfn : LFn) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
   let asList := lfn.params.map fun v => tyToExpr v.ty
@@ -815,7 +888,7 @@ meta def lFnToLeanExprM (lfn : LFn) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr
       | .ok e => pure e
       | .error err => throwError err
     let funcExpr ← mkLambdaFVars #[V, L] bodyLam
-    pure (funcExpr, asExpr, rsExpr)
+    c0ShareCommon (funcExpr, asExpr, rsExpr)
 
 /-! ## Acyclicity Check for Lowered Modules -/
 
@@ -902,12 +975,14 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
     let bodyName := ns ++ Name.mkSimple (lfn.name ++ "_body")
     let (funcExpr, asExpr, rsExpr) ← liftTermElabM (lFnToLeanExprM lfn)
     -- Define `<lfn.name>_body : Func as rs` first so `<lfn.name> : Fn` references it cleanly
-    let funcTy := mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr
+    let (funcTy, funcExpr) ← c0ShareCommon
+      (mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr, funcExpr)
     liftCoreM <| addExposedDecl bodyName funcTy funcExpr forceExpose
     modifyEnv fun env => c0LFnExt.modifyState env (·.insert bodyName lfn)
     let fnExpr := mkApp4 (Lean.mkConst ``LeanQbe.T.Fn.mk)
       (mkStrLit lfn.name) asExpr rsExpr (Lean.mkConst bodyName)
-    liftCoreM <| addExposedDecl leanName (Lean.mkConst ``LeanQbe.T.Fn) fnExpr forceExpose
+    let (fnTy, fnExpr) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Fn, fnExpr)
+    liftCoreM <| addExposedDecl leanName fnTy fnExpr forceExpose
     if emitWf then
       let wfName := ns ++ Name.mkSimple (lfn.name ++ "_wf")
       let wfTy := mkApp3 (Lean.mkConst ``LeanQbe.T.Func.Wf) asExpr rsExpr (Lean.mkConst bodyName)
@@ -915,6 +990,7 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
       let reflPf := mkApp2 (Lean.mkConst ``Eq.refl [funcUniv]) funcTy (Lean.mkConst bodyName)
       let wfVal := mkApp4 (Lean.mkConst `LeanQbe.T.Func.wf_of_reify)
         asExpr rsExpr (Lean.mkConst bodyName) reflPf
+      let (wfTy, wfVal) ← c0ShareCommon (wfTy, wfVal)
       liftCoreM <| addDecl (.thmDecl {
         name := wfName, levelParams := [], type := wfTy, value := wfVal
       })
@@ -934,6 +1010,7 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
     let fnsName := ns ++ Name.mkSimple (pfx.toString ++ "_fns")
     let fnsTy := mkApp (Lean.mkConst ``List [.one]) fnType
     let fnsVal := listLit fnType (fnConstNames.toList.map Lean.mkConst) .one
+    let (fnsTy, fnsVal) ← c0ShareCommon (fnsTy, fnsVal)
     liftCoreM <| addExposedDecl fnsName fnsTy fnsVal forceExpose
     if emitModule then
       let modName := ns ++ Name.mkSimple (pfx.toString ++ "_module")
@@ -943,7 +1020,8 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
       let exitsExpr := listLit (Lean.mkConst ``LeanQbe.T.Sym) (lmod.exits.map mkStrLit)
       let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
         (Lean.mkConst fnsName) extsExpr exitsExpr
-      liftCoreM <| addExposedDecl modName (Lean.mkConst ``LeanQbe.T.Module) modVal forceExpose
+      let (modTy, modVal) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Module, modVal)
+      liftCoreM <| addExposedDecl modName modTy modVal forceExpose
 
 /-- Export Lean `def`s in the current namespace for all `enum` constants and constant-integer
 `#define` object macros found in `srcOrHdr` (either a registered header name or C0 source). -/
@@ -986,8 +1064,9 @@ meta def elabC0ExportConsts (srcOrHdr : String) (forceExpose : Bool := false) :
   for (nm, v) in enumOrder do
     if !emitted.contains nm then
       emitted := emitted.insert nm
-      let tyE := mkApp (Lean.mkConst ``BitVec) (mkNatLit 32)
-      let valE := bvNatLit (mkNatLit 32) (BitVec.ofInt 32 v).toNat
+      let (tyE, valE) ← c0ShareCommon
+        (mkApp (Lean.mkConst ``BitVec) (mkNatLit 32),
+          bvNatLit (mkNatLit 32) (BitVec.ofInt 32 v).toNat)
       liftCoreM <| addExposedDecl (ns ++ Name.mkSimple nm) tyE valE forceExpose
   let lookupConstVar (x : String) : Except String C0Type :=
     if enumConsts.contains x then pure .i32
@@ -1004,13 +1083,15 @@ meta def elabC0ExportConsts (srcOrHdr : String) (forceExpose : Bool := false) :
     match ty with
     | .int _ w =>
       emitted := emitted.insert nm
-      let tyE := mkApp (Lean.mkConst ``BitVec) (mkNatLit w)
-      let valE := bvNatLit (mkNatLit w) (BitVec.ofInt w val).toNat
+      let (tyE, valE) ← c0ShareCommon
+        (mkApp (Lean.mkConst ``BitVec) (mkNatLit w),
+          bvNatLit (mkNatLit w) (BitVec.ofInt w val).toNat)
       liftCoreM <| addExposedDecl (ns ++ Name.mkSimple nm) tyE valE forceExpose
     | .bool =>
       emitted := emitted.insert nm
-      let tyE := Lean.mkConst ``Bool
-      let valE := Lean.mkConst (if val != 0 then ``Bool.true else ``Bool.false)
+      let (tyE, valE) ← c0ShareCommon
+        (Lean.mkConst ``Bool,
+          Lean.mkConst (if val != 0 then ``Bool.true else ``Bool.false))
       liftCoreM <| addExposedDecl (ns ++ Name.mkSimple nm) tyE valE forceExpose
     | _ => pure ()
 

@@ -119,32 +119,85 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
   if emitWf && !env.contains ``C0.c0_wf_of_denote then
     throwError
       "elabCpp0TU (emitWf := true): import LeanQbe.T.Frontend.C0.ProjectElab"
+  let hasLocalWp := hasWp || env.contains `LeanQbe.T.FC.cell_i64_eq
+  let useCompactDenote :=
+    emitWf && !forceExpose && !hasLocalWp && env.contains ``C0.c0_wf_decode_func
   let mut fnConstNames : Array Name := #[]
   let mut wfEntries : Array (Name × Name) := #[]
   for lfn in lmod.fns do
     let leanName := ns ++ Name.mkSimple lfn.name
     let bodyName := ns ++ Name.mkSimple (lfn.name ++ "_body")
-    let (funcExpr, asExpr, rsExpr) ← liftTermElabM (lFnToLeanExprM lfn)
-    let funcTy := mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr
-    liftCoreM <| addExposedDecl bodyName funcTy funcExpr forceExpose
-    modifyEnv fun env => c0LFnExt.modifyState env (·.insert bodyName lfn)
-    let fnExpr := mkApp4 (Lean.mkConst ``LeanQbe.T.Fn.mk)
-      (mkStrLit lfn.name) asExpr rsExpr (Lean.mkConst bodyName)
-    liftCoreM <| addExposedDecl leanName (Lean.mkConst ``LeanQbe.T.Fn) fnExpr forceExpose
-    if emitWf then
-      let wfName := ns ++ Name.mkSimple (lfn.name ++ "_wf")
-      let wfTy := mkApp3 (Lean.mkConst ``LeanQbe.T.Func.Wf) asExpr rsExpr (Lean.mkConst bodyName)
-      let tfExpr ← match lFnToTFlatExpr lfn with
-        | .ok e => pure e
-        | .error err => throwError "elabCpp0TU: {err}"
-      let funcUniv ← liftTermElabM (getLevel funcTy)
-      let reflPf := mkApp2 (Lean.mkConst ``Eq.refl [funcUniv]) funcTy (Lean.mkConst bodyName)
-      let wfVal := mkAppN (Lean.mkConst ``C0.c0_wf_of_denote)
-        #[asExpr, rsExpr, Lean.mkConst bodyName, tfExpr, reflPf]
-      liftCoreM <| addDecl (.thmDecl {
-        name := wfName, levelParams := [], type := wfTy, value := wfVal
-      })
-      wfEntries := wfEntries.push (leanName, wfName)
+    if useCompactDenote then
+      let (rawAs, rawRs) := lFnSigExprs lfn
+      match encodeLFnTFlat lfn with
+      | .ok (fuel, blob) =>
+        let (asExpr, rsExpr, fuelExpr, blobExpr) ←
+          c0ShareCommon (rawAs, rawRs, mkNatLit fuel, mkStrLit blob)
+        let tfApp := mkApp3 (Lean.mkConst ``C0.c0_decode_tflat) rsExpr fuelExpr blobExpr
+        let (funcTy, funcExpr) ← c0ShareCommon
+          (mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr,
+            mkApp3 (Lean.mkConst ``C0.c0_denote_func) asExpr rsExpr tfApp)
+        liftCoreM <| addExposedDecl bodyName funcTy funcExpr forceExpose
+        modifyEnv fun env => c0LFnExt.modifyState env (·.insert bodyName lfn)
+        let fnExpr := mkApp4 (Lean.mkConst ``LeanQbe.T.Fn.mk)
+          (mkStrLit lfn.name) asExpr rsExpr (Lean.mkConst bodyName)
+        let (fnTy, fnExpr) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Fn, fnExpr)
+        liftCoreM <| addExposedDecl leanName fnTy fnExpr forceExpose
+        let wfName := ns ++ Name.mkSimple (lfn.name ++ "_wf")
+        let wfTy := mkApp3 (Lean.mkConst ``LeanQbe.T.Func.Wf) asExpr rsExpr (Lean.mkConst bodyName)
+        let wfVal := mkApp4 (Lean.mkConst ``C0.c0_wf_decode_func) asExpr rsExpr fuelExpr blobExpr
+        let (wfTy, wfVal) ← c0ShareCommon (wfTy, wfVal)
+        liftCoreM <| addDecl (.thmDecl {
+          name := wfName, levelParams := [], type := wfTy, value := wfVal
+        })
+        wfEntries := wfEntries.push (leanName, wfName)
+      | .error _ =>
+        let rawTf ← match lFnToTFlatExpr lfn with
+          | .ok e => pure e
+          | .error err => throwError "elabCpp0TU: {err}"
+        let (asExpr, rsExpr, tfExpr) ← c0ShareCommon (rawAs, rawRs, rawTf)
+        let (funcTy, funcExpr) ← c0ShareCommon
+          (mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr,
+            mkApp3 (Lean.mkConst ``C0.c0_denote_func) asExpr rsExpr tfExpr)
+        liftCoreM <| addExposedDecl bodyName funcTy funcExpr forceExpose
+        modifyEnv fun env => c0LFnExt.modifyState env (·.insert bodyName lfn)
+        let fnExpr := mkApp4 (Lean.mkConst ``LeanQbe.T.Fn.mk)
+          (mkStrLit lfn.name) asExpr rsExpr (Lean.mkConst bodyName)
+        let (fnTy, fnExpr) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Fn, fnExpr)
+        liftCoreM <| addExposedDecl leanName fnTy fnExpr forceExpose
+        let wfName := ns ++ Name.mkSimple (lfn.name ++ "_wf")
+        let wfTy := mkApp3 (Lean.mkConst ``LeanQbe.T.Func.Wf) asExpr rsExpr (Lean.mkConst bodyName)
+        let wfVal := mkApp3 (Lean.mkConst ``C0.c0_wf_denote_func) asExpr rsExpr tfExpr
+        let (wfTy, wfVal) ← c0ShareCommon (wfTy, wfVal)
+        liftCoreM <| addDecl (.thmDecl {
+          name := wfName, levelParams := [], type := wfTy, value := wfVal
+        })
+        wfEntries := wfEntries.push (leanName, wfName)
+    else
+      let (funcExpr, asExpr, rsExpr) ← liftTermElabM (lFnToLeanExprM lfn)
+      let (funcTy, funcExpr) ← c0ShareCommon
+        (mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr, funcExpr)
+      liftCoreM <| addExposedDecl bodyName funcTy funcExpr forceExpose
+      modifyEnv fun env => c0LFnExt.modifyState env (·.insert bodyName lfn)
+      let fnExpr := mkApp4 (Lean.mkConst ``LeanQbe.T.Fn.mk)
+        (mkStrLit lfn.name) asExpr rsExpr (Lean.mkConst bodyName)
+      let (fnTy, fnExpr) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Fn, fnExpr)
+      liftCoreM <| addExposedDecl leanName fnTy fnExpr forceExpose
+      if emitWf then
+        let wfName := ns ++ Name.mkSimple (lfn.name ++ "_wf")
+        let wfTy := mkApp3 (Lean.mkConst ``LeanQbe.T.Func.Wf) asExpr rsExpr (Lean.mkConst bodyName)
+        let tfExpr ← match lFnToTFlatExpr lfn with
+          | .ok e => pure e
+          | .error err => throwError "elabCpp0TU: {err}"
+        let funcUniv ← liftTermElabM (getLevel funcTy)
+        let reflPf := mkApp2 (Lean.mkConst ``Eq.refl [funcUniv]) funcTy (Lean.mkConst bodyName)
+        let wfVal := mkAppN (Lean.mkConst ``C0.c0_wf_of_denote)
+          #[asExpr, rsExpr, Lean.mkConst bodyName, tfExpr, reflPf]
+        let (wfTy, wfVal) ← c0ShareCommon (wfTy, wfVal)
+        liftCoreM <| addDecl (.thmDecl {
+          name := wfName, levelParams := [], type := wfTy, value := wfVal
+        })
+        wfEntries := wfEntries.push (leanName, wfName)
     if registerShapes then
       modifyEnv fun env =>
         let env := c0ShapeExt.addEntry env (leanName, lfn.shape)
@@ -155,6 +208,7 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
     let fnsName := ns ++ Name.mkSimple (pfx.toString ++ "_fns")
     let fnsTy := mkApp (Lean.mkConst ``List [.one]) fnType
     let fnsVal := listLit fnType (fnConstNames.toList.map Lean.mkConst) .one
+    let (fnsTy, fnsVal) ← c0ShareCommon (fnsTy, fnsVal)
     liftCoreM <| addExposedDecl fnsName fnsTy fnsVal forceExpose
     if emitWf then
       let fnsWfName := ns ++ Name.mkSimple (pfx.toString ++ "_fns_wf")
@@ -164,6 +218,7 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
         let bodyTy := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Fn.Wf) f
         mkForallFVars #[f] (← mkArrow memTy bodyTy)
       let (_, fnsWfVal) := buildCppFnsWfTree fnType fnsTy wfEntries 0 wfEntries.size
+      let (fnsWfTy, fnsWfVal) ← c0ShareCommon (fnsWfTy, fnsWfVal)
       liftCoreM <| addDecl (.thmDecl {
         name := fnsWfName, levelParams := [], type := fnsWfTy, value := fnsWfVal
       })
@@ -175,7 +230,8 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
       let exitsExpr := listLit (Lean.mkConst ``LeanQbe.T.Sym) (lmod.exits.map mkStrLit)
       let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
         (Lean.mkConst fnsName) extsExpr exitsExpr
-      liftCoreM <| addExposedDecl modName (Lean.mkConst ``LeanQbe.T.Module) modVal forceExpose
+      let (modTy, modVal) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Module, modVal)
+      liftCoreM <| addExposedDecl modName modTy modVal forceExpose
 
 /-- Compile C++0 source with `compile` and elaborate all functions & module definitions. -/
 meta def elabCpp0ModuleWith
