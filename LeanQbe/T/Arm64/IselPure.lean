@@ -69,7 +69,7 @@ def isPureOp {w : RegWidth} : Operation w → Bool
   | .AND_i _ _ imm | .ANDS_i _ _ imm | .ORR_i _ _ imm | .EOR_i _ _ imm
   | .MOVZ _ imm _ | .MOVK _ imm _ | .MOVN _ imm _ => isPureCE imm
   | .ADR _ _ | .ADRP _ _ | .B _ | .B_cond _ _ | .BL _ | .BLR _ | .BR _ | .RET _
-  | .CBZ _ _ | .CBNZ _ _ | .TBZ _ _ _ | .TBNZ _ _ _ | .NEON _ => false
+  | .CBZ _ _ | .CBNZ _ _ | .TBZ _ _ _ | .TBNZ _ _ _ => false
   | _ => true
 
 def isPureInstr (i : Instr) : Bool :=

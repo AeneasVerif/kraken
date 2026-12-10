@@ -53,7 +53,7 @@ non-label branch/call targets. -/
   | .SBFM .. | .UBFM .. | .CLZ .. | .CLS .. | .RBIT .. | .REV .. | .REV16 .. | .EXTR ..
   | .MOVZ .. | .MOVK .. | .MOVN .. | .LSLV .. | .LSRV .. | .ASRV .. | .RORV .. | .CSEL ..
   | .CSINC .. | .CSINV .. | .CSNEG .. | .STUR .. | .STURB .. | .STURH .. | .CCMP_reg ..
-  | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm .. | .RET .. | .NOP | .PRFM .. | .NEON .. => true
+  | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm .. | .RET .. | .NOP | .PRFM .. => true
 
 /-- Constant-time cleanliness for a single AArch64 Kraken directive. -/
 @[expose] public def ctDirClean : Arm64Dir → Bool

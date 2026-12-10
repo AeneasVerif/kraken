@@ -102,70 +102,6 @@ def addrOrLit : AddrOrLit → String
   | .lit (.addr { label }) => label
   | .lit (.pool { expr }) => s!"={constRaw expr}"
 
-def vregNum : VReg → Nat
-  | .V0 => 0 | .V1 => 1 | .V2 => 2 | .V3 => 3 | .V4 => 4 | .V5 => 5 | .V6 => 6 | .V7 => 7
-  | .V8 => 8 | .V9 => 9 | .V10 => 10 | .V11 => 11 | .V12 => 12 | .V13 => 13 | .V14 => 14
-  | .V15 => 15 | .V16 => 16 | .V17 => 17 | .V18 => 18 | .V19 => 19 | .V20 => 20 | .V21 => 21
-  | .V22 => 22 | .V23 => 23 | .V24 => 24 | .V25 => 25 | .V26 => 26 | .V27 => 27 | .V28 => 28
-  | .V29 => 29 | .V30 => 30 | .V31 => 31
-
-def vreg (pfx : String) (v : VReg) : String :=
-  s!"{pfx}{vregNum v}"
-
-def vregArr (v : VReg) (arr : String) : String :=
-  s!"v{vregNum v}.{arr}"
-
-def neonArr : NeonArr → String
-  | .v4s => "4s"
-  | .v2d => "2d"
-
-def neonBit2 : NeonBit2 → String
-  | .and => "and"
-  | .orr => "orr"
-  | .eor => "eor"
-
-def vecMemReg (w : VecMemW) (v : VReg) : String :=
-  match w with
-  | .w64 => vreg "d" v
-  | .w128 => vreg "q" v
-
-def neonOp (op : NeonOp) : String :=
-  let two (mn a b : String) := s!"{mn} {a}, {b}"
-  let three (mn a b c : String) := s!"{mn} {a}, {b}, {c}"
-  let four (mn a b c d : String) := s!"{mn} {a}, {b}, {c}, {d}"
-  match op with
-  | .VLDR w vt src => two "ldr" (vecMemReg w vt) (addr src)
-  | .VSTR w vt dst => two "str" (vecMemReg w vt) (addr dst)
-  | .VLDUR w vt src => two "ldur" (vecMemReg w vt) (unscaledAddr src)
-  | .VSTUR w vt dst => two "stur" (vecMemReg w vt) (unscaledAddr dst)
-  | .VADD arr vd vn vm =>
-    let a := neonArr arr
-    three "add" (vregArr vd a) (vregArr vn a) (vregArr vm a)
-  | .VSUB arr vd vn vm =>
-    let a := neonArr arr
-    three "sub" (vregArr vd a) (vregArr vn a) (vregArr vm a)
-  | .VBIT2 bitOp vd vn vm =>
-    three (neonBit2 bitOp) (vregArr vd "16b") (vregArr vn "16b") (vregArr vm "16b")
-  | .VMVN vd vn =>
-    two "mvn" (vregArr vd "16b") (vregArr vn "16b")
-  | .SHL_I arr vd vn sh =>
-    let a := neonArr arr
-    three "shl" (vregArr vd a) (vregArr vn a) s!"#{sh}"
-  | .USHR_I arr vd vn sh =>
-    let a := neonArr arr
-    three "ushr" (vregArr vd a) (vregArr vn a) s!"#{sh}"
-  | .FMOV_D_X vd xn => two "fmov" (vreg "d" vd) (regOrZr xn)
-  | .FMOV_X_D xd vn => two "fmov" (regOrZr xd) (vreg "d" vn)
-  | .INS_D1_X vd xn => two "ins" s!"v{vregNum vd}.d[1]" (regOrZr xn)
-  | .UMOV_W_S xd vn idx => two "umov" (regOrZr xd) s!"v{vregNum vn}.s[{idx}]"
-  | .UMOV_X_D1 xd vn => two "umov" (regOrZr xd) s!"v{vregNum vn}.d[1]"
-  | .ZIP1_2D vd vn vm =>
-    three "zip1" (vregArr vd "2d") (vregArr vn "2d") (vregArr vm "2d")
-  | .EXT_16B vd vn vm imm4 =>
-    four "ext" (vregArr vd "16b") (vregArr vn "16b") (vregArr vm "16b") s!"#{imm4}"
-  | .BSL_16B vd vn vm =>
-    three "bsl" (vregArr vd "16b") (vregArr vn "16b") (vregArr vm "16b")
-
 def operation {w} (op : Operation w) : String :=
   let two (mn a b : String) := s!"{mn} {a}, {b}"
   let three (mn a b c : String) := s!"{mn} {a}, {b}, {c}"
@@ -266,7 +202,6 @@ def operation {w} (op : Operation w) : String :=
   | .NOP => "nop"
   | .PRFM .pldl1keep a => two "prfm" "pldl1keep" (addr a)
   | .PRFM .pldl2keep a => two "prfm" "pldl2keep" (addr a)
-  | .NEON op => neonOp op
 
 def instr (i : Instr) : String := operation i.operation
 

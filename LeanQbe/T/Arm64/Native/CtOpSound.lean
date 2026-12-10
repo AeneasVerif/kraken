@@ -78,7 +78,7 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 @[expose] public def ctCheckOp (scrSizes : List Nat) (frameBound : Nat) (env : CtEnv)
     {w : RegWidth} (op : Operation w) : Option InstrStepResult :=
   match op with
-  | .SDIV .. | .UDIV .. | .BLR .. | .BR .. | .NEON .. => none
+  | .SDIV .. | .UDIV .. | .BLR .. | .BR .. => none
   | .LDR dst (.lit (.addr _)) | .LDRSW dst (.lit (.addr _)) =>
     let _ := dst; none
   | .LDR dst (.lit (.pool _)) | .LDRSW dst (.lit (.pool _)) =>
@@ -789,7 +789,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
       (op.interp p d₂ (fun d => .done ⟨d, p.upper⟩) (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   cases op with
-  | SDIV _ _ _ | UDIV _ _ _ | BLR _ | BR _ | NEON _ =>
+  | SDIV _ _ _ | UDIV _ _ _ | BLR _ | BR _ =>
     dsimp only [ctCheckOp] at hchk; cases hchk
   | LDR dst src =>
     dsimp only [Operation.interp, AddrOrLit.interpLoad] at htr₁ htr₂

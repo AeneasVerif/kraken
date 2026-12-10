@@ -384,7 +384,7 @@ public theorem ctLowEq_writeStackSlot
     callerStackPres_of_inFrame_store d₁.dmem d₂.dmem v₁.toInt v₂.toInt hspEq hdepth hoff⟩
   cases w with
   | W64 => exact ⟨rfl, v₁, v₂, rfl, rfl, by simpa using hv64 rfl⟩
-  | W32 | W16 | W8 | W128 => cases hw
+  | W32 | W16 | W8 => cases hw
 
 public theorem store_scrPtr_preserves
     (hspEq : sp₀ = spTop + BitVec.ofInt 64 depthOff)

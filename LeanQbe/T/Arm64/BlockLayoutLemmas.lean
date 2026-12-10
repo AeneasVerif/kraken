@@ -186,7 +186,7 @@ private theorem isPureOp_of_armOpStraightPure {w : RegWidth} {op : Operation w}
   | MOVZ _ imm _ | MOVK _ imm _ | MOVN _ imm _ =>
     exact armConstPure_isPureCE h
   | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
+  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
     cases h
   | _ => rfl
 
@@ -428,7 +428,7 @@ private theorem armOpStraightPure_zip {w : RegWidth} {L1 L2 L3 : Labels}
     rw [isPureCE_interp_labels L2 L3 hpure p2 p3] at h2
     exact hn _ h1 h2
   | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
+  | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
     cases hp
   | _ => exact hn _ h1 h2
 

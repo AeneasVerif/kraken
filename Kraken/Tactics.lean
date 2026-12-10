@@ -149,21 +149,7 @@ partial def peelArgsLets (args : Array Expr) (i : Nat) (peeled : Array Expr) (fv
   else
     k peeled fvars
 
-private def isSymbolicRegAccessor (env : Environment) (f : Expr) (args : Array Expr) : Bool :=
-  match f.constName? with
-  | some name =>
-    if name == `Reg64s.get64 || name == `Reg64s.set64 ||
-        name == `Reg64s.getXReg || name == `Reg64s.setXReg then
-      if h : 1 < args.size then
-        !(args[1].getAppFn.constName?.any env.isConstructor)
-      else
-        false
-    else
-      false
-  | none => false
-
-def kdeltaBetaOnly (targets : NameSet) : DSimproc :=
-  fun e => do
+def kdeltaBetaOnly (targets : NameSet) : DSimproc := fun e => do
   -- This focuses on application nodes.
   unless e.isApp && e.getAppFn'.constName?.any targets.contains do return .rfl
 
@@ -181,14 +167,12 @@ def kdeltaBetaOnly (targets : NameSet) : DSimproc :=
     -- Remember that `Meta.unfoldDefinition` is "smart" and wants to see the whole
     -- application node `f ...` before deciding whether it's worth doing a step of
     -- delta and replacing `f` with its definition.
-    -- Avoid expanding 16-/31-way register table matches on symbolic register variables.
-    if !isSymbolicRegAccessor (← getEnv) f args then
-      if let some e' ← Meta.unfoldDefinition? e_rebuilt true then
-        let e' ← shareCommon e'
-        let e'' ← betaRevS e'.getAppFn e'.getAppRevArgs
-        let e'' ← mkLetFVars fvars e''
-        return .step e''
-    if fvars.size > 0 then
+    if let some e' ← Meta.unfoldDefinition? e_rebuilt true then
+      let e' ← shareCommon e'
+      let e'' ← betaRevS e'.getAppFn e'.getAppRevArgs
+      let e'' ← mkLetFVars fvars e''
+      return .step e''
+    else if fvars.size > 0 then
       -- Can't reduce application, but we should at least hoist the lets!
       let e ← mkLetFVars fvars e_rebuilt
       return .step e
@@ -311,25 +295,6 @@ def rwTarget (goal: Grind.Goal) (symm : Bool) (term : Expr) : Grind.GrindTacticM
         return { goal with mvarId }
     pure ({ goal with mvarId }, sideGoals)
 
-private initialize kspecTreeCache : IO.Ref (Option (List Name × DiscrTree Name)) ←
-  IO.mkRef none
-
-private def getKSpecTree (env : Environment) : MetaM (DiscrTree Name) := do
-  let specLemmas := (kspecExtension.getState env).toList
-  let allImported := specLemmas.all fun n => (env.getModuleIdxFor? n).isSome
-  if allImported then
-    if let some (cachedNames, cachedTree) ← kspecTreeCache.get then
-      if cachedNames == specLemmas then
-        return cachedTree
-  let specTree : DiscrTree Name ← specLemmas.foldlM (fun specTree name => do
-    -- NOTE: hardcoding left-to-right order, for now
-    let (pat, _) ← mkEqPatternFromDecl name
-    pure (insertPattern specTree pat name)
-  ) {}
-  if allImported then
-    kspecTreeCache.set (some (specLemmas, specTree))
-  return specTree
-
 @[grind_tactic symKStep]
 partial def evalSymKStep : Grind.GrindTactic :=
   fun stx : Syntax => do
@@ -367,7 +332,12 @@ partial def evalSymKStep : Grind.GrindTactic :=
   let simpTheorems ← ksimpExt.getTheorems
   let simpMethods: Sym.Simp.Methods := { post := Sym.Simp.evalGround >> simpTheorems.rewrite }
 
-  let specTree ← getKSpecTree env
+  let specLemmas := (kspecExtension.getState env).toList
+  let specTree: DiscrTree Name ← specLemmas.foldlM (fun specTree name => do
+    -- NOTE: hardcoding left-to-right order, for now
+    let (pat, _) ← mkEqPatternFromDecl name
+    pure (insertPattern specTree pat name)
+  ) {}
 
   -- TODO: remove once we have lift_lets
   let introsIf (goal: Grind.Goal): Grind.GrindTacticM Grind.Goal := do
@@ -568,11 +538,9 @@ partial def evalSymKStep : Grind.GrindTactic :=
               return true
             catch _ => pure ()
 
-            -- Skip grind on spatial goals or goals with metavariables: grind cannot solve
-            -- separation-logic framing or instantiate unknown metavariables, and internalizing
-            -- the entire machine-state context only to fail is expensive.
+            -- grind cannot assign metavariables (e.g. the `?bs`/`?R` frame of an unsolved ⋆ goal).
             let curTy ← instantiateMVars (← subGoal.mvarId.getType)
-            if curTy.hasExprMVar || curTy.getAppFn.isConstOf `Std.ExtHashMap.sep then
+            if curTy.hasExprMVar then
               return false
 
             -- Try solving with grind, roll back state otherwise (we don't want to

@@ -56,16 +56,6 @@ def regSpCode {w : RegWidth} : RegOrSp w → Nat
 def regZrCode {w : RegWidth} : RegOrZr w → Nat
   | .low r _ => xRegOrZrCode r
 
-def vRegCode : VReg → Nat
-  | .V0 => 0   | .V1 => 1   | .V2 => 2   | .V3 => 3
-  | .V4 => 4   | .V5 => 5   | .V6 => 6   | .V7 => 7
-  | .V8 => 8   | .V9 => 9   | .V10 => 10 | .V11 => 11
-  | .V12 => 12 | .V13 => 13 | .V14 => 14 | .V15 => 15
-  | .V16 => 16 | .V17 => 17 | .V18 => 18 | .V19 => 19
-  | .V20 => 20 | .V21 => 21 | .V22 => 22 | .V23 => 23
-  | .V24 => 24 | .V25 => 25 | .V26 => 26 | .V27 => 27
-  | .V28 => 28 | .V29 => 29 | .V30 => 30 | .V31 => 31
-
 def condCode : CondCode → Nat
   | .EQ => 0  | .NE => 1  | .CS => 2  | .CC => 3
   | .MI => 4  | .PL => 5  | .VS => 6  | .VC => 7
@@ -109,7 +99,6 @@ def memExtendSBitMatches (scale sBit : Nat) (amt : MemExtendAmount) : Prop :=
   | 4, .E2 => sBit = 1
   | 8, .E0 => sBit = 0
   | 8, .E3 => sBit = 1
-  | 16, .E0 => sBit = 0
   | _, _ => False
 
 /-- Trap #5: expected index register width for arithmetic `_e` extended-register operands. -/
@@ -488,70 +477,6 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
     dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm
   | ⟨_, .PRFM prfop a⟩ =>
     memScalarMatches .prfmPos .prfmReg .W64 8 (prefetchOpCode prfop) a dec
-  | ⟨.W64, .NEON op⟩ =>
-    match op with
-    | .VLDR .w64 vt a => memScalarMatches .vldr64Pos .vldr64Reg .W64 8 (vRegCode vt) a dec
-    | .VLDR .w128 vt a => memScalarMatches .vldr128Pos .vldr128Reg .W64 16 (vRegCode vt) a dec
-    | .VSTR .w64 vt a => memScalarMatches .vstr64Pos .vstr64Reg .W64 8 (vRegCode vt) a dec
-    | .VSTR .w128 vt a => memScalarMatches .vstr128Pos .vstr128Reg .W64 16 (vRegCode vt) a dec
-    | .VLDUR .w64 vt u => memUnscaledMatches .vldur64 .W64 (vRegCode vt) u dec
-    | .VLDUR .w128 vt u => memUnscaledMatches .vldur128 .W64 (vRegCode vt) u dec
-    | .VSTUR .w64 vt u => memUnscaledMatches .vstur64 .W64 (vRegCode vt) u dec
-    | .VSTUR .w128 vt u => memUnscaledMatches .vstur128 .W64 (vRegCode vt) u dec
-    | .VADD arr vd vn vm =>
-      dec.op = (match arr with | .v4s => .vadd4s | .v2d => .vadd2d) ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn ∧
-      dec.vals.fget .rm = vRegCode vm
-    | .VSUB arr vd vn vm =>
-      dec.op = (match arr with | .v4s => .vsub4s | .v2d => .vsub2d) ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn ∧
-      dec.vals.fget .rm = vRegCode vm
-    | .VBIT2 bitOp vd vn vm =>
-      dec.op = (match bitOp with | .and => .vand16b | .orr => .vorr16b | .eor => .veor16b) ∧
-      dec.width = .W64 ∧ dec.vals.fget .rd = vRegCode vd ∧
-      dec.vals.fget .rn = vRegCode vn ∧ dec.vals.fget .rm = vRegCode vm
-    | .VMVN vd vn =>
-      dec.op = .vmvn16b ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .SHL_I .v4s vd vn sh =>
-      dec.op = .vshl4s ∧ dec.width = .W64 ∧ sh < 32 ∧ dec.vals.fget .imm5 = sh ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .SHL_I .v2d vd vn sh =>
-      dec.op = .vshl2d ∧ dec.width = .W64 ∧ sh < 64 ∧ dec.vals.fget .imm6 = sh ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .USHR_I .v4s vd vn sh =>
-      dec.op = .vushr4s ∧ dec.width = .W64 ∧ 1 ≤ sh ∧ sh ≤ 32 ∧
-      dec.vals.fget .imm5 + sh = 32 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .USHR_I .v2d vd vn sh =>
-      dec.op = .vushr2d ∧ dec.width = .W64 ∧ 1 ≤ sh ∧ sh ≤ 64 ∧
-      dec.vals.fget .imm6 + sh = 64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .FMOV_D_X vd xn =>
-      dec.op = .fmovDX ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = regZrCode xn
-    | .FMOV_X_D xd vn =>
-      dec.op = .fmovXD ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = regZrCode xd ∧ dec.vals.fget .rn = vRegCode vn
-    | .INS_D1_X vd xn =>
-      dec.op = .insD1X ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = regZrCode xn
-    | .UMOV_W_S xd vn idx =>
-      dec.op = .umovWS ∧ dec.width = .W64 ∧ idx < 4 ∧ dec.vals.fget .idx2 = idx ∧
-      dec.vals.fget .rd = regZrCode xd ∧ dec.vals.fget .rn = vRegCode vn
-    | .UMOV_X_D1 xd vn =>
-      dec.op = .umovXD1 ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = regZrCode xd ∧ dec.vals.fget .rn = vRegCode vn
-    | .ZIP1_2D vd vn vm =>
-      dec.op = .zip12d ∧ dec.width = .W64 ∧ dec.vals.fget .rd = vRegCode vd ∧
-      dec.vals.fget .rn = vRegCode vn ∧ dec.vals.fget .rm = vRegCode vm
-    | .EXT_16B vd vn vm imm4 =>
-      dec.op = .ext16b ∧ dec.width = .W64 ∧ imm4 < 16 ∧ dec.vals.fget .imm4 = imm4 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn ∧
-      dec.vals.fget .rm = vRegCode vm
-    | .BSL_16B vd vn vm =>
-      dec.op = .bsl16b ∧ dec.width = .W64 ∧ dec.vals.fget .rd = vRegCode vd ∧
-      dec.vals.fget .rn = vRegCode vn ∧ dec.vals.fget .rm = vRegCode vm
   | _ => False
 
 end LeanQbe.T.Arm64.AsmV2

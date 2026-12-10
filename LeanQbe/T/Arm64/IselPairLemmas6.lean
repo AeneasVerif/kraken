@@ -460,7 +460,7 @@ public theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : i
           regs := s.regs.setRegOrZr dst
             (~~~(((BitVec.ofInt w.bits c.toInt) &&& 0xFFFF#w.bits) <<< shift.toNat)) }) hnext
     | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-    | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
+    | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
       nomatch hd
     | _ =>
       exact hnext _

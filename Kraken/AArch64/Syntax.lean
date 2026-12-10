@@ -10,18 +10,15 @@ meta import Lean.Elab.Deriving.ToExpr
 /--
 Memory access width.
 -/
-inductive MemWidth | W8 | W16 | W32 | W64 | W128
+inductive MemWidth | W8 | W16 | W32 | W64
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 instance : ToString MemWidth where
-  toString
-    | .W8 => "w8" | .W16 => "w16" | .W32 => "w32" | .W64 => "w64" | .W128 => "w128"
+  toString | .W8 => "w8" | .W16 => "w16" | .W32 => "w32" | .W64 => "w64"
 
 namespace MemWidth
-@[kstep, simp, reducible] def bits : MemWidth → Nat
-  | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64 | W128 => 128
-@[kstep, simp, reducible] def bytes : MemWidth → Nat
-  | W8 => 1 | W16 => 2 | W32 => 4 | W64 => 8 | W128 => 16
+@[kstep, simp, reducible] def bits : MemWidth → Nat | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64
+@[kstep, simp, reducible] def bytes : MemWidth → Nat | W8 => 1 | W16 => 2 | W32 => 4 | W64 => 8
 @[kstep] abbrev bytesv (w : MemWidth) {n} : BitVec n := BitVec.ofNat n w.bytes
 @[kstep] abbrev type (w : MemWidth) : Type := BitVec w.bits
 instance {w : MemWidth} : Coe Bool w.type where coe := fun b : Bool => BitVec.ofNat _ b.toNat
@@ -38,9 +35,6 @@ unif_hint (w : MemWidth) where
 
 unif_hint (w : MemWidth) where
   w =?= MemWidth.W64 |- MemWidth.type w =?= BitVec 64
-
-unif_hint (w : MemWidth) where
-  w =?= MemWidth.W128 |- MemWidth.type w =?= BitVec 128
 
 /--
 Architectural operand and register width for AArch64 instructions.
@@ -357,57 +351,6 @@ attribute [coe] ExtOrImmReg.imm
 
 instance {w} : Coe (RegOrZr w) (ShiftRegExpr w) where coe := fun r => { reg := r, amount := 0, shift := .LSL }
 
-/-- AArch64 NEON / FP 128-bit SIMD registers `V0` through `V31` (`Q0`–`Q31` / `D0`–`D31`). -/
-inductive VReg
-  |  V0 |  V1 |  V2 |  V3 |  V4 |  V5 |  V6 |  V7
-  |  V8 |  V9 | V10 | V11 | V12 | V13 | V14 | V15
-  | V16 | V17 | V18 | V19 | V20 | V21 | V22 | V23
-  | V24 | V25 | V26 | V27 | V28 | V29 | V30 | V31
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr, Inhabited
-
-/-- Vector lane arrangement for Phase-1 NEON arithmetic and immediate shifts. -/
-inductive NeonArr | v4s | v2d
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
-
-/-- Bit width of one lane for `NeonArr` (`32` for `.v4s`, `64` for `.v2d`). -/
-@[kstep, simp, reducible] def NeonArr.laneBits : NeonArr → Nat
-  | .v4s => 32
-  | .v2d => 64
-
-/-- Binary bitwise 128-bit NEON `.16b` operation tag. -/
-inductive NeonBit2 | and | orr | eor
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
-
-/-- NEON vector memory access width (`w64` = `d`, `w128` = `q`). -/
-inductive VecMemW | w64 | w128
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
-
-/-- Phase-1 AArch64 Advanced SIMD / NEON `v128` operations (18 constructors). -/
-inductive NeonOp
-  -- Memory (4): ldr/str/ldur/stur for q (128-bit) and d (64-bit)
-  | VLDR (w : VecMemW) (vt : VReg) (src : AddrExpr)
-  | VSTR (w : VecMemW) (vt : VReg) (dst : AddrExpr)
-  | VLDUR (w : VecMemW) (vt : VReg) (src : UnscaledAddrExpr)
-  | VSTUR (w : VecMemW) (vt : VReg) (dst : UnscaledAddrExpr)
-  -- Core ALU (6)
-  | VADD (arr : NeonArr) (vd vn vm : VReg)
-  | VSUB (arr : NeonArr) (vd vn vm : VReg)
-  | VBIT2 (op : NeonBit2) (vd vn vm : VReg)
-  | VMVN (vd vn : VReg)
-  | SHL_I (arr : NeonArr) (vd vn : VReg) (shift : Nat)
-  | USHR_I (arr : NeonArr) (vd vn : VReg) (shift : Nat)
-  -- `.pair` & GPR↔NEON bridges (6)
-  | FMOV_D_X (vd : VReg) (xn : RegOrZr .W64)
-  | FMOV_X_D (xd : RegOrZr .W64) (vn : VReg)
-  | INS_D1_X (vd : VReg) (xn : RegOrZr .W64)
-  | UMOV_W_S (xd : RegOrZr .W32) (vn : VReg) (idx : Nat)
-  | UMOV_X_D1 (xd : RegOrZr .W64) (vn : VReg)
-  | ZIP1_2D (vd vn vm : VReg)
-  -- Lane ops (2)
-  | EXT_16B (vd vn vm : VReg) (imm4 : Nat)
-  | BSL_16B (vd vn vm : VReg)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
-
 /-- Prefetch operation hint for AArch64 `PRFM`. -/
 inductive PrefetchOp | pldl1keep | pldl2keep
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr, Inhabited
@@ -535,8 +478,6 @@ inductive Operation : RegWidth → Type
   | NOP {w} : Operation w
   -- Non-faulting cache prefetch (`prfm pldl1keep/pldl2keep, [addr]`).
   | PRFM (prfop : PrefetchOp) (addr : AddrExpr) : Operation .W64
-  -- Advanced SIMD / NEON 128-bit vector operations.
-  | NEON (op : NeonOp) : Operation .W64
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 structure Instr where

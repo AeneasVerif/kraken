@@ -17,23 +17,6 @@ public abbrev Arm64Dir : Type := _root_.Directive
 /-- Rejects pre-indexed and post-indexed address writeback to `x18`. -/
 @[expose] public def addrClean : AddrExpr → Bool | ⟨.X18, .imm ⟨_, some _⟩⟩ => false | _ => true
 
-/-- Rejects writes to AAPCS64 callee-saved SIMD/FP registers `v8..v15` (`d8..d15`). -/
-@[expose] public def vregClean : VReg → Bool
-  | .V8 | .V9 | .V10 | .V11 | .V12 | .V13 | .V14 | .V15 => false
-  | _ => true
-
-/-- Checks every `NeonOp` writes neither AAPCS64 callee-saved `v8..v15` nor platform reg `x18`. -/
-@[expose] public def neonOpClean : NeonOp → Bool
-  | .VLDR _ vt src => vregClean vt && addrClean src
-  | .VSTR _ _ dst => addrClean dst
-  | .VLDUR _ vt _ => vregClean vt
-  | .VSTUR .. => true
-  | .VADD _ vd _ _ | .VSUB _ vd _ _ | .VBIT2 _ vd _ _ | .VMVN vd _
-  | .SHL_I _ vd _ _ | .USHR_I _ vd _ _ | .FMOV_D_X vd _ | .INS_D1_X vd _
-  | .ZIP1_2D vd _ _ | .EXT_16B vd _ _ _ | .BSL_16B vd _ _ => vregClean vd
-  | .FMOV_X_D xd _ | .UMOV_X_D1 xd _ => regZrClean xd
-  | .UMOV_W_S xd _ _ => regZrClean xd
-
 /-- Explicit check on every `Kraken.AArch64.Operation` constructor (no catch-all):
 verifies no write to `x18`/`w18` (including `Pre`/`Post` writeback); Kraken AArch64 omits
 FP/SIMD regs `d8–d15` and `FPCR`/system instructions by construction. -/
@@ -59,7 +42,6 @@ FP/SIMD regs `d8–d15` and `FPCR`/system instructions by construction. -/
   | .STUR .. | .STURB .. | .STURH .. | .CCMP_reg .. | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm ..
   | .B .. | .B_cond .. | .BL .. | .BLR .. | .BR .. | .RET .. | .CBZ .. | .CBNZ .. | .TBZ ..
   | .TBNZ .. | .NOP | .PRFM .. => true
-  | .NEON op => neonOpClean op
 
 /-- Rejects raw `.byteArray` / `.word` directives (which could encode `d8–d15` / `FPCR` /
 unmodeled system ops) and checks every instruction constructor via `opClean`. -/
