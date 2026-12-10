@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Ext
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.DtQuant
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.ArrayRow2Ext
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CcLfk
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.BvpLrat
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrp
@@ -18,6 +19,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Ac
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Crp
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CrpCheck
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LiaReplay
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.DispatchRule
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Cutsat
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art
 import LeanQbe.T.Native.Std3Guard
@@ -56,6 +58,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec
@@ -63,6 +66,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Replay
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
@@ -261,7 +265,7 @@ theorem has_cpc_dispatch_rule_phase1_of_mode {Γ : Env}
 (`<= std3`). -/
 theorem cpcSubAcCrpLia_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
     (hV : Γ.Sat specs) (hR : Γ.Sat rulesSpecs) (hC : Γ.Sat subCcLfkSpecs)
-    (hB : Γ.Sat subBvpLratSpecs) (hArt : Γ.Sat subArtSpecs)
+    (hArr : Γ.Sat rulesArraySpecs) (hB : Γ.Sat subBvpLratSpecs) (hArt : Γ.Sat subArtSpecs)
     (hA : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk))
     (hIsFalse : Γ.Has "cpc_is_false_node" cpcIsFalseNodeSpec) :
     TableImpl Γ cpc_sub_ac_crp_lia_fns (subAcCrpLiaSpecs RawCheckCoreRuleOk) :=
@@ -297,7 +301,8 @@ theorem cpcSubAcCrpLia_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
      (has_cpc_check_sub_lia_cutsat hA) (has_cpc_check_sub_art hArt)),
    SpecEntry.Impl.of (cpc_dispatch_rule_wp Γ (has_cpc_node_spack hV)
      (has_cpc_check_step_prems hV) (has_cpc_check_tseitin hR)
-     (has_cpc_check_sub_dispatch hA) (has_cpc_check_dt_quant hR)),
+     (has_cpc_check_sub_dispatch hA) (has_cpc_check_dt_quant hR)
+     (has_cpc_check_array hArr)),
    SpecEntry.Impl.of (cpc_replay_one_step_ext_wp Γ RawCheckCoreRuleOk
      (has_cpc_valid_step_opc hV) (has_cpc_node_spack hV) (has_cpc_check_step_prems hV)
      (has_cpc_rd_u32 hV) (has_cpc_is_implies_node hV) (has_cpc_clear_facts hV)
@@ -306,7 +311,7 @@ theorem cpcSubAcCrpLia_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
      (has_cpc_replay_one_step_ext hA) hIsFalse),
    trivial⟩
 
-/-- All 174 CheckCore-local functions in `checkCoreLocalFns` satisfy `checkCoreLocalSpecs`
+/-- All 188 CheckCore-local functions in `checkCoreLocalFns` satisfy `checkCoreLocalSpecs`
 (`<= std3`). -/
 theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
     (hL : Γ.Sat checkCoreLocalSpecs) :
@@ -315,6 +320,7 @@ theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
   have hV := sat_validate_of_local hL
   have hR := sat_rules_of_local hL
   have hC := sat_subCcLfk_of_local hL
+  have hArr := sat_rulesArray_of_local hL
   have hB := sat_subBvpLrat_of_local hL
   have hArt := sat_subArt_of_local hL
   have hA := sat_subAcCrpLia_of_local hL
@@ -322,12 +328,13 @@ theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
   have h1 : TableImpl Γ cpcValidateExtFns extSpecs := cpcValidateExt_tableImpl Γ hExt
   have h2 := cpcRules_tableImpl Γ hExt hR
   have h3 := cpcSubCcLfk_tableImpl Γ hAgree hV hR hC
+  have h3a := cpcRulesArray_tableImpl Γ hV hR hC hArr
   have h4 := cpcSubBvpLrat_tableImpl Γ hAgree hV hR hC hB
   have h4a := cpcSubArt_tableImpl Γ hAgree hV hR hC hArt
   have h5 : TableImpl Γ [cpc_is_false_node]
       [⟨"cpc_is_false_node", [i64, i64, i32], [i64], cpcIsFalseNodeSpec, true⟩] :=
     ⟨SpecEntry.Impl.of (cpc_is_false_node_wp Γ (has_cpc_node_addr hV)), trivial⟩
-  have h6 := cpcSubAcCrpLia_tableImpl Γ hAgree hV hR hC hB hArt hA hIsFalse
+  have h6 := cpcSubAcCrpLia_tableImpl Γ hAgree hV hR hC hArr hB hArt hA hIsFalse
   have h7 : TableImpl Γ [cpc_replay_one_step, cpc_replay_loop]
       [⟨"cpc_replay_one_step", [i64, i64, i64, i32, i64], [i64],
           cpcReplayOneStepSpec RawPhase1CoreRuleOk, true⟩,
@@ -355,6 +362,7 @@ theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
   exact TableImpl.append h1 rfl <|
     TableImpl.append h2 rfl <|
     TableImpl.append h3 rfl <|
+    TableImpl.append h3a rfl <|
     TableImpl.append h4 rfl <|
     TableImpl.append h4a rfl <|
     TableImpl.append h5 rfl <|
@@ -364,10 +372,11 @@ theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
 theorem checkCoreLocalFns_wf : ∀ fn ∈ checkCoreLocalFns, fn.Wf := by
   intro fn hfn
   simp only [checkCoreLocalFns, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hfn
-  rcases hfn with (((((((h1 | h2) | h3) | h4) | h4a) | rfl) | h6) | (rfl | rfl)) | h8
+  rcases hfn with ((((((((h1 | h2) | h3) | h3a) | h4) | h4a) | rfl) | h6) | (rfl | rfl)) | h8
   · exact cpcValidateExtMod_wf fn h1
   · exact cpcRulesFns_wf fn h2
   · exact cpcSubCcLfkFns_wf fn h3
+  · exact cpcRulesArrayFns_wf fn h3a
   · exact cpcSubBvpLratFns_wf fn h4
   · exact Src.SubArt.cpcSubArtFns_wf fn h4a
   · exact Src.Replay.fns_wf cpc_is_false_node List.mem_cons_self
@@ -377,16 +386,16 @@ theorem checkCoreLocalFns_wf : ∀ fn ∈ checkCoreLocalFns, fn.Wf := by
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   · exact cpcCoreEntryFns_wf fn h8
 
-theorem checkCoreExtMod_len : checkCoreExtMod.fns.length = 384 := by
-  change checkCoreExtFns.length = 384
+theorem checkCoreExtMod_len : checkCoreExtMod.fns.length = 398 := by
+  change checkCoreExtFns.length = 398
   rw [checkCoreExtFns_eq_append, List.length_append, sharedSubCheckerFns_len]
-  have hloc : checkCoreLocalFns.length = 174 := by
+  have hloc : checkCoreLocalFns.length = 188 := by
     have h1 := congrArg List.length checkCoreLocalSpecs_sigs
     rw [List.length_map, List.length_map] at h1
     rw [← h1]
     simp only [checkCoreLocalSpecs, extSpecs, specs, extSuffixSpecs, rulesSpecs,
-      subCcLfkSpecs, subBvpLratSpecs, subArtSpecs, subAcCrpLiaSpecs, List.length_append,
-      List.length_cons, List.length_nil]
+      subCcLfkSpecs, rulesArraySpecs, subBvpLratSpecs, subArtSpecs, subAcCrpLiaSpecs,
+      List.length_append, List.length_cons, List.length_nil]
   rw [hloc]
 
 /-- Whole-module FrameCalc soundness of the closed 384-function `checkCoreExtMod`
@@ -437,6 +446,8 @@ theorem checkCoreExtModule_ok : ModuleOk checkCoreExtEnv checkCoreExtMod := by
 #assert_std3 cpc_check_sub_art_wp
 #assert_std3 cpc_check_sub_dispatch_wp
 #assert_std3 cpc_dispatch_rule_wp
+#assert_std3 cpc_check_array_wp
+#assert_std3 cpcRulesArray_tableImpl
 #assert_std3 cpc_check_phase1_core_bytes_wp
 #assert_std3 cpc_check_sundance_core_bytes_wp
 

@@ -935,11 +935,15 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CertModeBridge
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.DagBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.DagProj
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.ArrayMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.ArrayRow1
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.ArrayRow2Ext
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.DtQuant
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.Helpers1a
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.Helpers1b
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.Helpers2
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules.Helpers3
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesArrayBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesCnfBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
@@ -962,6 +966,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Crp
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CrpCheck
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CrpMatch
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Cutsat
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.DispatchRule
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk2
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk3
@@ -1004,6 +1009,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Solver
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatchCcBvp
@@ -1014,6 +1020,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesHeader
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt

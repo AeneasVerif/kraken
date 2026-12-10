@@ -365,6 +365,7 @@ def extract_checkcore_ext_c0(
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/ValidateExt.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/Rules.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubCcLfk.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/RulesArray.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubBvpLrat.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubArt.lean",
             "LeanQbe/T/Examples/Cpc/CheckCore/Src/Replay.lean",
