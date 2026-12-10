@@ -39,12 +39,5 @@ example : ``BvDecideQbe.unsat_of_bv_solve_packed = `BvDecideQbe.unsat_of_bv_solv
 example : ``FraigStep = `LeanQbe.T.Examples.Cec.FraigStep := rfl
 example : ``unsat_of_verifyBvpFraig =
     `LeanQbe.T.Examples.Cec.unsat_of_verifyBvpFraig := rfl
-example : ``BvpCecAccepted = `LeanQbe.T.Examples.Cec.BvpCecAccepted := rfl
-example : ``unsat_of_bvpCecAccepted =
-    `LeanQbe.T.Examples.Cec.unsat_of_bvpCecAccepted := rfl
-example : ``BvpAriscaMiterAccepted =
-    `LeanQbe.T.Examples.Cec.BvpAriscaMiterAccepted := rfl
-example : ``unsat_of_bvpAriscaMiterAccepted =
-    `LeanQbe.T.Examples.Cec.unsat_of_bvpAriscaMiterAccepted := rfl
 
 end BvDecideQbe
