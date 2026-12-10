@@ -406,7 +406,7 @@ validated `.float64 op` entry (`f64u_add` / `f64u_mul`), and `float64BankStep` s
 equivalence (`<= std3`). -/
 public theorem stepPackFloat64_refines (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
+    (henv : env = mkPackEnv pp)
     (w : ByteArray) (hw : w = pp.words)
     (op : Float64Op) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)

@@ -1530,7 +1530,7 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
 /-- Soundness of unified opcode `130` (`stepPackLimbStd`) under `PackStepSpec` (`<= std3`). -/
 public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
+    (henv : env = mkPackEnv pp)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
@@ -1577,7 +1577,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
   have hentEq : ent =
       pp.stdKernels[(pfn23 pp.words ((pcByte >>> 3) * 8) hf'
         (checkMeta_words_lt hm)).toNat]'hk := by
-    subst henv; simp only [ent, Array.uget, hkIdxEq]
+    subst henv; simp only [ent, Array.uget, hkIdxEq, mkPackEnv]
   let fnIdx := ent.fnIdx.toNat
   have hfn' : fnIdx < P.fns.size := by dsimp only [fnIdx]; rw [hentEq]; exact hfn
   have hfnEq : env.fns.uget ent.fnIdx.toUSize (by rw [hfns, UInt32.toNat_toUSize]; exact hfn') =

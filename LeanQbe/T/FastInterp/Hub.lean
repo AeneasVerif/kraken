@@ -85,6 +85,7 @@ public import LeanQbe.T.FastInterp.Pack64SuperChainLemmas2
 public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.Pack64VMStepSound
+public import LeanQbe.T.FastInterp.Pack64VMStepSpec
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.ProgClosed
 public import LeanQbe.T.FastInterp.RB64
