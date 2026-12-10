@@ -555,6 +555,75 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   return 0ULL;
 }
 
+static int prob_matches_orig(const uint8_t *orig, uint64_t orig_len,
+                             const uint8_t *ext, uint64_t ext_len) {
+  if (!orig || !ext || orig_len < 64ULL || ext_len < 64ULL) return 0;
+  if (rd32_le(orig, 0) != 0x31435043u || rd32_le(orig, 4) != 1u ||
+      rd32_le(ext, 0) != 0x31435043u || rd32_le(ext, 4) != 1u) return 0;
+  if (rd32_le(orig, 44) != rd32_le(ext, 44) ||
+      rd32_le(orig, 48) != 0u || rd32_le(orig, 52) != 0u ||
+      rd32_le(orig, 56) != 0u || rd32_le(orig, 60) != 0u ||
+      rd32_le(ext, 48) != 0u || rd32_le(ext, 52) != 0u ||
+      rd32_le(ext, 56) != 0u || rd32_le(ext, 60) != 0u) return 0;
+  uint32_t o_ns = rd32_le(orig, 8), o_nsy = rd32_le(orig, 12), o_nn = rd32_le(orig, 16);
+  uint32_t o_np = rd32_le(orig, 20), o_nl = rd32_le(orig, 24), o_na = rd32_le(orig, 28);
+  uint32_t o_nlm = rd32_le(orig, 32), o_ndt = rd32_le(orig, 36);
+  uint32_t e_ns = rd32_le(ext, 8), e_nsy = rd32_le(ext, 12), e_nn = rd32_le(ext, 16);
+  uint32_t e_np = rd32_le(ext, 20), e_nl = rd32_le(ext, 24), e_na = rd32_le(ext, 28);
+  uint32_t e_nlm = rd32_le(ext, 32), e_ndt = rd32_le(ext, 36);
+  if (e_ns < o_ns || e_nsy < o_nsy || e_nn < o_nn || e_np < o_np || e_nl < o_nl ||
+      e_na != o_na || e_nlm != o_nlm || e_ndt != o_ndt) return 0;
+  uint64_t o_syo = align8_u64(64ULL + (uint64_t)o_ns * 16ULL);
+  uint64_t o_no  = align8_u64(o_syo + (uint64_t)o_nsy * 16ULL);
+  uint64_t o_po  = align8_u64(o_no + (uint64_t)o_nn * 16ULL);
+  uint64_t o_lo  = align8_u64(o_po + (uint64_t)o_np * 4ULL);
+  uint64_t o_ao  = align8_u64(o_lo + (uint64_t)o_nl * 8ULL);
+  uint64_t o_lmo = align8_u64(o_ao + (uint64_t)o_na * 4ULL);
+  uint64_t o_dto = align8_u64(o_lmo + (uint64_t)o_nlm * 4ULL);
+  uint64_t o_tot = align8_u64(o_dto + (uint64_t)o_ndt * 4ULL);
+  uint64_t e_syo = align8_u64(64ULL + (uint64_t)e_ns * 16ULL);
+  uint64_t e_no  = align8_u64(e_syo + (uint64_t)e_nsy * 16ULL);
+  uint64_t e_po  = align8_u64(e_no + (uint64_t)e_nn * 16ULL);
+  uint64_t e_lo  = align8_u64(e_po + (uint64_t)e_np * 4ULL);
+  uint64_t e_ao  = align8_u64(e_lo + (uint64_t)e_nl * 8ULL);
+  uint64_t e_lmo = align8_u64(e_ao + (uint64_t)e_na * 4ULL);
+  uint64_t e_dto = align8_u64(e_lmo + (uint64_t)e_nlm * 4ULL);
+  uint64_t e_tot = align8_u64(e_dto + (uint64_t)e_ndt * 4ULL);
+  if (o_tot > orig_len || (uint64_t)rd32_le(orig, 40) != o_tot ||
+      e_tot > ext_len || (uint64_t)rd32_le(ext, 40) != e_tot) return 0;
+  if (memcmp(orig + 64, ext + 64, (size_t)o_ns * 16u) != 0 ||
+      memcmp(orig + o_syo, ext + e_syo, (size_t)o_nsy * 16u) != 0 ||
+      memcmp(orig + o_no,  ext + e_no,  (size_t)o_nn * 16u) != 0 ||
+      memcmp(orig + o_po,  ext + e_po,  (size_t)o_np * 4u) != 0 ||
+      memcmp(orig + o_lo,  ext + e_lo,  (size_t)o_nl * 8u) != 0 ||
+      memcmp(orig + o_ao,  ext + e_ao,  (size_t)o_na * 4u) != 0 ||
+      memcmp(orig + o_lmo, ext + e_lmo, (size_t)o_nlm * 4u) != 0 ||
+      memcmp(orig + o_dto, ext + e_dto, (size_t)o_ndt * 4u) != 0) return 0;
+  for (uint32_t s = o_ns; s < e_ns; s++) {
+    if (rd32_le(ext, 64ULL + (uint64_t)s * 16ULL + 4ULL) == 9u) return 0;
+  }
+  for (uint32_t y = 0; y < o_nsy; y++) {
+    uint32_t ar = rd32_le(orig, o_syo + (uint64_t)y * 16ULL + 4ULL) >> 8u;
+    uint32_t po = rd32_le(orig, o_syo + (uint64_t)y * 16ULL + 12ULL);
+    if ((uint64_t)po + (uint64_t)ar > (uint64_t)o_np) return 0;
+  }
+  for (uint32_t y = o_nsy; y < e_nsy; y++) {
+    uint32_t sk = rd32_le(ext, e_syo + (uint64_t)y * 16ULL + 4ULL) & 0xFFu;
+    if (sk != 0u && sk != 1u) return 0;
+  }
+  for (uint32_t i = 0; i < o_nn; i++) {
+    uint64_t no = o_no + (uint64_t)i * 16ULL;
+    uint32_t a0 = rd32_le(orig, no), a1 = rd32_le(orig, no + 4ULL);
+    uint32_t ar = rd32_le(orig, no + 8ULL) >> 16u;
+    if ((ar == 3u || ar == 6u) && (uint64_t)a0 + (uint64_t)a1 > (uint64_t)o_np) return 0;
+    if (ar == 4u && (uint64_t)a0 + (uint64_t)a1 > (uint64_t)o_nl) return 0;
+  }
+  for (uint32_t a = 0; a < o_na; a++) {
+    if (rd32_le(orig, o_ao + (uint64_t)a * 4ULL) >= o_nn) return 0;
+  }
+  return 1;
+}
+
 /* Stage-2 solve+emit dispatcher (emits SCPR PROB + CPCP/model without cpc_check_sundance_core_bytes). */
 static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_enc,
                                uint32_t fuel32, uint8_t *out_ptr, size_t out_cap,
@@ -673,7 +742,8 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   if ((rc == 10ULL || rc == 20ULL) && rd32_le(out_ptr, 0) == 0x52504353u) {
     uint64_t sc_poff = rd32_le(out_ptr, 8), sc_plen = rd32_le(out_ptr, 12);
     uint64_t sc_payoff = rd32_le(out_ptr, 16), sc_paylen = rd32_le(out_ptr, 20);
-    if (sc_poff + sc_plen <= capped_out && sc_payoff + sc_paylen <= capped_out) {
+    if (sc_poff + sc_plen <= capped_out && sc_payoff + sc_paylen <= capped_out &&
+        prob_matches_orig(fe_buf + poff, plen, out_ptr + sc_poff, sc_plen)) {
       *prob_out = out_ptr + sc_poff;
       *plen_out = (size_t)sc_plen;
       *pay_out = out_ptr + sc_payoff;

@@ -29,7 +29,7 @@ public theorem valEq_eq {v₁ v₂ : LcVal} (h : valEq v₁ v₂ = true) : v₁ 
   of_decide_eq_true h
 mutual
 /-- Total structural equality on `LcCode`. -/
-public def codeEq : LcCode → LcCode → Bool
+@[expose] public def codeEq : LcCode → LcCode → Bool
   | .let_ x₁ t₁ v₁ k₁, .let_ x₂ t₂ v₂ k₂ =>
     decide (x₁ = x₂ ∧ t₁ = t₂ ∧ v₁ = v₂) && codeEq k₁ k₂
   | .jp j₁ ps₁ b₁ k₁, .jp j₂ ps₂ b₂ k₂ =>
@@ -53,7 +53,7 @@ public def codeEq : LcCode → LcCode → Bool
   | .del x₁ k₁, .del x₂ k₂ => decide (x₁ = x₂) && codeEq k₁ k₂
   | _, _ => false
 /-- Structural equality across `cases` alternatives. -/
-public def altsEq : List (LcPat × LcCode) → List (LcPat × LcCode) → Bool
+@[expose] public def altsEq : List (LcPat × LcCode) → List (LcPat × LcCode) → Bool
   | [], [] => true
   | (p₁, b₁) :: r₁, (p₂, b₂) :: r₂ =>
     decide (p₁ = p₂) && codeEq b₁ b₂ && altsEq r₁ r₂
