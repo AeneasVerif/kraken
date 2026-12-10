@@ -2,7 +2,7 @@
 
 This component pairs two subsystems indexed together in [`LeanQbe-README.md`](../../../LeanQbe-README.md):
 
-1. **`LeanQbe.T.LeanLCNF` ([`LeanQbe/T/LeanLCNF/`](.), `357` files: `355` `.lean` modules [`151,985` LOC] + `2` C0 sources [`1,127` LOC], re-exported by [`Hub.lean`](Hub.lean)):**
+1. **`LeanQbe.T.LeanLCNF` ([`LeanQbe/T/LeanLCNF/`](.), `403` files: `400` `.lean` modules [`217,702` LOC] + `2` C0 sources [`1,168` LOC], re-exported by [`Hub.lean`](Hub.lean)):**
    An extraction, Perceus reference-counting verification, SSA lowering, and pure-[Extended C0](../Frontend/C0/README.md)
    runtime pipeline compiling Lean 4's final compiler IR (`Decl .impure`) to **x86-64** and **AArch64**:
    - **Impure `LCNF` extraction & total SSA lowering ([`Basic.lean`](Basic.lean), [`BasicElab.lean`](BasicElab.lean), [`FromIRElab.lean`](FromIRElab.lean), [`LExprSem.lean`](LExprSem.lean), [`Lower.lean`](Lower.lean), [`Lower1.lean`](Lower1.lean), [`C0Extern.lean`](C0Extern.lean), [`C0ExternElab.lean`](C0ExternElab.lean)):**
@@ -13,16 +13,19 @@ This component pairs two subsystems indexed together in [`LeanQbe-README.md`](..
      `lowerModule` / `lowerModuleWithExts` lowers `LcModule` into named SSA (`LExpr`, `lExprToTFlat_func_sound`) and
      scope-checked `TFlatFn` (`tflatFnsToFns_wf`), passing `(rt : i64)` + `5` register args (`rt->extra_args[0..31]`
      spills), inline `2 * n + 1` scalar/fixnum fast paths, inline `m_rc` updates + cold `lcnf_dec_ref_cold`, `O(1)`
-     self-tail `loop1` headers, `rt->globals[0..4095]` once-cells, and codegen-only `lcnf_apply_k` closure dispatchers.
-   - **3-tier semantics, Perceus RC checker, & E2E bridges ([`Sem/`](Sem/), `62` `.lean` files, `69,325` LOC):**
+     self-tail `loop1` headers, `rt->globals[0..4095]` once-cells, and `lcnf_apply_k` closure dispatchers; `lowerModuleHo` ([`Lower1.lean`](Lower1.lean), `LP-4`) lowers
+     closure application to `O(1)` `callTable` dispatch (`applyTbl`) over per-arity saturation thunks
+     and shared panic stubs, coinciding with `lowerModule` on closure-free modules
+     (`lowerModuleHo_eq_lowerModule_of_no_closures`).
+   - **3-tier semantics, Perceus RC checker, & E2E bridges ([`Sem/`](Sem/), `66` `.lean` files, `77,537` LOC):**
      [`Sem/P.lean`](Sem/P.lean) (pure RC-erased `PWp` + resource `PRWp`), [`Sem/H.lean`](Sem/H.lean) / [`Sem/HPrim.lean`](Sem/HPrim.lean)
      (heap `HWp`, `HInv`, `ValRep`), decidable λRC ownership checker [`Sem/RcCheck.lean`](Sem/RcCheck.lean) +
-     [`Sem/Perceus.lean`](Sem/Perceus.lean) (`perceus_sound{,_idx}` lifting `PModuleOk` → `HModuleOk` with
+     [`Sem/Perceus.lean`](Sem/Perceus.lean) (`perceus_sound{,_idx}` lifting `PModuleOk` → `HModuleOk`, and `perceus_sound_ho{,_idx}` for higher-order closures, with
      `HandlesRcSound` + `CallPreserve`), [`Sem/LowerSound0.lean`](Sem/LowerSound0.lean)–[`Sem/LowerSound4.lean`](Sem/LowerSound4.lean)
      (`lowerModule_moduleOk{,_idx}`, `lowerModule_semScc`), and [`Sem/E2E.lean`](Sem/E2E.lean) (`PEnc`, `encDeclSpec`,
      target-generic `lean_fn_compiled_{acyclic,loop,scc,acyclic_bigNat}`, and `F3` `lean_fn_compiled_exts_{rtFfi,c0RtFfi,c0RtFfi_scc}`),
      automated by `lcnf_sim` / `lcnf_res_sim` ([`Sem/Tactic.lean`](Sem/Tactic.lean)).
-   - **Verified pure-C0 runtime & GMP-competitive `BigNum` ([`Runtime/`](Runtime/), `254` `.lean` files [`63,491` LOC]; [`LcnfC0Full.lean`](LcnfC0Full.lean)):**
+   - **Verified pure-C0 runtime & GMP-competitive `BigNum` ([`Runtime/`](Runtime/), `257` `.lean` files [`68,202` LOC]; [`LcnfC0Full.lean`](LcnfC0Full.lean)):**
      Closed `80`-function `rtC0CoreMod` (`0` externs, `exits = ["lcnf_panic"]`, `35/38` `Lower.rtCalls`, unified
      `33,688 B` `LcnfC0FullRt` slab, stack `≤ 272 B` on x86-64 and AArch64): `R0` ([`LcnfC0Rt.lean`](LcnfC0Rt.lean),
      `5` fns: 64-class freelist/bump `lcnf_alloc`, `lcnf_free_obj`, iterative worklist DFS `lcnf_dec_ref_cold` &
@@ -146,7 +149,8 @@ Every kernel theorem below uses only Lean's three standard axioms (`propext`, `C
   Although `Lower1.lowerModule` lowers full `LcModule`s (`Fn.Wf` proved in [`LcnfAudit.lean`](../../../LeanQbeTest/T/LcnfAudit.lean))
   and `RcCheck`/`Perceus` model `isShared`/`oset`/`reset`/`reuse`, **verified IR lowering**
   ([`Sem/LowerSound0.lean`](Sem/LowerSound0.lean)) explicitly excludes: (1) **higher-order closures & indirect calls**
-  (`LcVal.pap`, `LcVal.ap`, `lcnf_apply_k`, `lcnf_clo_under`), (2) **FBIP in-place mutation & constructor recycling**
+  (`LcVal.pap`, `LcVal.ap`, `lcnf_apply_k`, `lcnf_clo_under`; `LP-4` proves Perceus RC soundness for
+  closures via `perceus_sound_ho{,_idx}` but not `lowerModuleHo` closure lowering), (2) **FBIP in-place mutation & constructor recycling**
   (`reset`, `reuse`, `isShared`, `oset`, `uset`, `sset`, `setTag`, `del`), and (3) **non-`Nat` once-cells & `Float`
   externs** (`.lit (.str _)` and `0`-arg non-scalar closed constants are excluded, whereas big-`Nat` once-cells `≥ 2^63`
   **are** proved under `allowBigNat = true` via `OnceCellGlobalsOk` in [`LowerSound3aOnce.lean`](Sem/LowerSound3aOnce.lean);

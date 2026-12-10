@@ -41,6 +41,21 @@ stages plus pure-Lean assembly:
    XED blocks and `148`/`158` Arm XML rows / `17` groups before `prefetch`/`NOP`/`ADR`/`LDP`-pre-post/
    `LDUR` additions.)*
 
+**IR semantics, constant time, and indirect calls.** The IR gives `27` formerly-undefined structural
+operations defined results and makes out-of-range `fptoui`/`fptosi` unspecified (`IR-UB`). Constant
+time is the default observation model: [`CT/Semantics.lean`](CT/Semantics.lean) (`ObsSem.ctDefault`)
+records addresses, branch outcomes, call/return frames (`ObsSem.onRet`), and explicit
+`OpCode.declassify` releases, with noninterference and pass leak refinement in
+[`CT/SmoothCT.lean`](CT/SmoothCT.lean), [`CT/Refines.lean`](CT/Refines.lean),
+[`CT/PublicFlow.lean`](CT/PublicFlow.lean), and [`CT/OptPublic.lean`](CT/OptPublic.lean). Indirect
+calls use bounded function tables (`CallTable`, `Expr.callTable` in [`IL.lean`](IL.lean),
+`TFlat.callTable` in [`Flat.lean`](Flat.lean), `Target.TablesOk`): `fold` devirtualizes constant
+indices, `Fn.legal_tables_spec`, `Rega.lowerFn_tables_correct`, and
+`BlockLayout.layoutDirs_lowerFn_tables_correct` carry tables through legalization, register
+allocation, and layout, and x86-64 emits 8-byte `.text` trampoline tables (`jmp rel32` + `nop`) with
+pinned `ElfLower` jumps (`x64CallTable_spec`, `NativeBridge.x64_tablesOk_of_codeImage`). AArch64
+leaves `callIdxReg? = none` and rejects `callTable` lowering.
+
 ---
 
 ## All Ways to Use It
@@ -149,6 +164,7 @@ Every theorem below is kernel-checked using only Lean's three standard axioms (`
 | Layer / Mode | Level | Headline Theorems & `Claims/` Entrypoints | What Is Proved |
 | :--- | :---: | :--- | :--- |
 | **Core Compiler & Machine Model** | **Assembly** (`∀ Host`) + **QBE** | [`Core/Compiler`](../Claims/Core/Compiler.lean) (`compileModule_sound`, `compileFlatFn_eq_compileFn`, `compileModuleFlat_eq`), [`Core/MachineModel`](../Claims/Core/MachineModel.lean) (`Eventually_iff`, `Eventually_least`, `AbiGprHolds_bits_def`, `link_scc_static`, `link_scc_static_of_scc`, `fnSpec_iff_forall_targetSafe_cptr`), [`MainLink`](MainLink.lean) (`linkCompiled{,List}_fnSpec`) | Target-generic total-correctness preservation (`Func.wp → Target.FnSpec`) across all 4 compiler stages, bit-for-bit flat-vs-PHOAS parity, multi-chunk & cyclic-SCC linear stack-bound linking, and exact XCAP `TargetSafe` equivalence |
+| **Indirect Calls (`callTable`) \& CT-by-Default** | **Assembly** (x86-64) + **QBE** | [`RegaLemmas4`](RegaLemmas4.lean) (`Rega.lowerFn_tables_correct`), [`BlockLayoutTarget`](BlockLayoutTarget.lean) (`BlockLayout.layoutDirs_lowerFn_tables_correct`), [`Amd64/TargLemmas`](Amd64/TargLemmas.lean) (`x64_postPair_lowerFn_tables_correct`), [`Amd64/AsmV2/CodeImageBridge`](Amd64/AsmV2/CodeImageBridge.lean) (`NativeBridge.x64_tablesOk_of_codeImage`), [`Det/RelocLockstep`](Det/RelocLockstep.lean) (`Module.relocCheck_sound`), [`CT/SmoothCT`](CT/SmoothCT.lean) (`Func.smoothCT_noninterference`, `CT.secret_cannot_leak`), [`CT/OptPublic`](CT/OptPublic.lean) (`Func.optPublic_passLeakRefines`) | `callTable` targets survive lowering and layout, x86-64 `CodeImage`s satisfy `Target.TablesOk`, Theorem B determinism covers `callTable`, and `SmoothCT` programs leak only declassified values; headlines in `scripts/headlines.d/{ir_next,amd64}.txt` |
 | **x86-64 & AArch64 Backends (`step1`)** | **Assembly** (`∀ Host`) | [`X64/Compiler`](../Claims/X64/Compiler.lean) (`compile_x64_sound`, `linkedCert_x64_fnSpec`, `x64_{gprSpec,vecSpec,frameSpec,labelClean}`, `x64SupportsOp_parity`), [`Arm64/Compiler`](../Claims/Arm64/Compiler.lean) (`compile_arm64_sound`, `linkedCert_arm64_fnSpec`, `armGprSpec`, `arm_frameSpec`, `armLabelClean`), [`X64/Machine`](../Claims/X64/Machine.lean) & [`Arm64/Machine`](../Claims/Arm64/Machine.lean), plus `isEven`/`recSum`/`tracer` specs & concrete witnesses | SysV (`rsp+8 ≡ 0 (16)`, `rbx/rbp/r12–r15`) & AAPCS64 (`SP % 16 = 0`, `X30 = ra`, `X19–X29`) ABI/frame preservation (requiring 64-bit zero-extended sub-64-bit args in `AbiGprHolds`, with `DF`/`MXCSR`/`x18`/`d8–d15` checked statically at `byteSem` via `abiClean`), verified GPR/SIMD isel, label uniqueness, and non-vacuous mutual-recursion, exit-path, and heap-mutation runs |
 | **Untrusted-Hint `[H1]` Firewall & Layout** | **Assembly** + CI guard | [`RegaLemmas`](RegaLemmas.lean) (`lowerFn_correct`, `lowerFn_labelsUnique`), [`BlockLayoutLemmas`](BlockLayoutLemmas.lean) (`layoutDirs_labelsUnique`), [`Main.lean`](Main.lean) (`PostPairOk`), [`scripts/check_firewall.py`](../../scripts/check_firewall.py) (`check_h1_hints_firewall`) | `Live`/`LiveW62`/`Spill` (and `MainHints`/`MainSplice`) sit **100% outside the TCB**: faulty hints can only cause lowering rejection; CI statically forbids transitive `Live`/`Spill` imports in `Build/*`, `MainCert*`, & `Claims/*` (`12` shrink-only grandfathered legacy `Claims/` files) |
 | **Address-Independent Determinism** | **QBE** & **Assembly** (`∀ Host`) | [`Core/Determinism`](../Claims/Core/Determinism.lean) (`kissat_reloc_checked_420`, `{kissat,bv,vibesat}_solve_bytes_det_ir`, `vibesat_reloc_extendRegions`), [`X64/Determinism`](../Claims/X64/Determinism.lean) & [`Arm64/Determinism`](../Claims/Arm64/Determinism.lean) (`{kissat,bv}_solve_bytes_det_{x64,arm64}`) | Existence of a noncomputable (`Classical.choose`) pure buffer-address-free function `F` predicting return code, SAT model, and masked scalar workspace bytes across all valid `DetBuffersOk` buffer placements (`workPtr % 64 = 0`, `2^40` headroom) and arbitrary `Host` embeddings (`kissat_reloc_checked_420` covers `411` phase fns + `6` entry + `init_ptrs` = all `418/418` live Kissat fns; `vibesat_solve_bytes_det_ir` leaves `hGuestReloc` uninstantiated on any concrete Wasm guest) |
@@ -173,6 +189,11 @@ Every theorem below is kernel-checked using only Lean's three standard axioms (`
   relocatable objects (`relocs ≠ []`), ELF64 container serialization ([`Asm/Elf64.lean`](Asm/Elf64.lean)),
   `Driver.lean` / `leanqbe_run.py`, host linkers (`ld`/`lld`), and OS `mmap`/`mprotect`/icache sit
   outside the formal proofs.
+- **Indirect calls \& constant time:** `callTable` is lowered on x86-64 only (AArch64 `IC-4c` and
+  `RB64` support are not merged), `PrintQbe` supports at most one return value for table calls, and
+  `PassLeakRefines` is proved for `OptPublic` and the pass combinators but not for `fold`, `gvn`,
+  legalization, or register allocation, so the compiler as a whole is not proved to preserve
+  constant time.
 - **Floating-point, SIMD, & syscall scope:** Scalar floating-point is unsupported (`Ty.float` fails
   `Isa.isLegalTy`/`hasBank`; only 128-bit packed `f32` `fadd`/`fsub` exist on x64 `IselVec`, and
   `abiClean` rejects SSE FP `addps`/`subps` on `byteSem`). `Amd64/AsmV2/Codec` excludes
@@ -257,9 +278,10 @@ between `.s` and `obj-certified` (`92,541` / `82,976` at `4f358198b`).
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/`](.) (`289` root `.lean` files) | Core IR (`IL`, `Flat`, `WP`), `Target`, staged mid-end (`Opt*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `LinkLfp`), and CLI `Driver` |
-| [`Amd64/`](Amd64/) (`443` files) & [`Arm64/`](Arm64/) (`412` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends, `AsmV2/` (`29` x64 XED + `8` Arm64 XML modules), `Native/` (`6` each: `ByteSem*`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs |
-| [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`22`), [`Det/`](Det/) (`23`), [`Xcap/`](Xcap/) (`4`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard`, address-independent `DetReloc`, and XCAP `TargetSafe` bridges |
+| [`LeanQbe/T/`](.) (`310` root `.lean` files) | Core IR (`IL`, `Flat`, `WP`), `Target`, staged mid-end (`Opt*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `LinkLfp`), and CLI `Driver` |
+| [`Amd64/`](Amd64/) (`1,001` `.lean` files) & [`Arm64/`](Arm64/) (`493` `.lean` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends, `AsmV2/` (`29` x64 XED + `8` Arm64 XML modules), `Native/` (`6` each: `ByteSem*`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs |
+| [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`25`), [`Det/`](Det/) (`24`), [`Xcap/`](Xcap/) (`4`), [`CT/`](CT/) (`6`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard`, address-independent `DetReloc`, XCAP `TargetSafe` bridges, and CT-by-default semantics |
+| [`Rv32/`](Rv32/) (`17`, lib `LeanQbeRv32`) | Verified RV32IM backend to `Kraken.RISCV` machine bytes (`compileRv32_byteSem_sound`), Quartz `rv32imFullCore` oracle bridge, and end-to-end examples (see [LeanQbe-README.md](../../LeanQbe-README.md)) |
 | [`Main.lean`](../../Main.lean), [`MainArm64.lean`](../../MainArm64.lean), [`tools/leanqbe_run/`](../../tools/leanqbe_run/README.md) | Standalone `leanqbe` / `leanqbe-arm64` CLI binaries and unified multi-frontend Python driver |
 | [`test/kraken_isa/`](../../test/kraken_isa/README.md), [`test/asm_elf64/`](../../test/asm_elf64/), [`examples/native_collatz/`](../../examples/native_collatz/README.md) | Kraken ISA differential-fuzzing suite, ELF64 GAS/LLVM link+exec tests, and `runExec` `byteSem` showcases |
 
