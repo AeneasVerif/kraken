@@ -1036,12 +1036,14 @@ for arch in arches:
         *lto_flags,
     ]
 
+    vm_noinline_cc, vm_noinline_ld = stg_fi.pack64_noinline_mllvm_flags(raw_vm_c)
     compile_tasks: list[tuple[str, list[str], pathlib.Path]] = []
     for mod in stg_fi.PACK64_VM_CLOSURE_MODULES:
         stem = mod.rsplit(".", 1)[-1]
         c_src = ir_dir / f"{mod.replace('.', '/')}.c"
         o_out = obj_dir / f"{stem}.o"
-        compile_tasks.append((stem, [str(clang23), *lean_common_flags, "-c", str(c_src), "-o", str(o_out)], o_out))
+        extra_cc = vm_noinline_cc if stem == "Pack64VM" else []
+        compile_tasks.append((stem, [str(clang23), *lean_common_flags, *extra_cc, "-c", str(c_src), "-o", str(o_out)], o_out))
 
     loader_o = obj_dir / "FiPack64Loader.o"
     compile_tasks.append((
@@ -1086,6 +1088,7 @@ for arch in arches:
             "-O3",
             "-fno-semantic-interposition",
             "-Wno-unused-command-line-argument",
+            *vm_noinline_ld,
             *extra_lto_flags,
             "-static",
         ]
