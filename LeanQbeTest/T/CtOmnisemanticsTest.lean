@@ -758,6 +758,47 @@ theorem neg_badInjectSecretDivPass_not_leakRefines (prof : DoitProfile) :
     simp only [List.nil_append, List.append_nil, List.singleton_append] at h
     exact h.2.symm
 
+/-! ## 6b. Audit R65 `P1-1`: `ObsSem.ctDefault` / `Func.wpCt` Leaks `callTable` Index -/
+
+/-- Duplicate-target table `⟨"t", ["f", "f"]⟩` dispatching on `idx` under `ObsSem.ctDefault`. -/
+def dupTableDispatchCtFn : Func [i32] [i64] :=
+  fun _ _ (idx, ()) =>
+    .callTable ⟨"t", ["f", "f"]⟩ (as := []) (bs := [i64]) (.var idx) () fun (r, ()) =>
+      .ret (.var r, ())
+
+/-- Minimal `CtWf`-style callee spec for `"f"` returning `0#64` with trace delta `[.retFn]`. -/
+def dupTableCtDefaultEnv : WpEnvG LeakTrace where
+  call f as bs :=
+    if h : f = "f" ∧ as = [] ∧ bs = [i64] then
+      h.2.1 ▸ h.2.2 ▸ fun () m tr Q _ => Q (0#64, ()) m (tr ++ [.retFn])
+    else fun _ _ _ _ _ => False
+
+/-- Audit R65 `P1-1` regression under `ObsSem.ctDefault` (`Func.wpCt`): duplicate-target table
+`⟨"t", ["f", "f"]⟩` with secret index `idx ∈ {0#32, 1#32}` produces distinct leakage traces
+`[.callTable "t" 0#32, .call "f", .retFn, .retFn]` vs
+`[.callTable "t" 1#32, .call "f", .retFn, .retFn]` and cannot satisfy a secret-independent trace. -/
+theorem dupTableDispatch_secret_idx_not_wpCt_ct (prof : DoitProfile) (m₀ : Mem 64) :
+    ¬ ∃ L : LeakTrace,
+        dupTableDispatchCtFn.wpCt prof dupTableCtDefaultEnv (0#32, ()) m₀ []
+          (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) ∧
+        dupTableDispatchCtFn.wpCt prof dupTableCtDefaultEnv (1#32, ()) m₀ []
+          (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) := by
+  rintro ⟨L, h0, h1⟩
+  dsimp only [Func.wpCt, Func.wpGen, dupTableDispatchCtFn, wpGen, Arg.val, vals,
+    ObsSem.ctDefault, dupTableCtDefaultEnv] at h0 h1
+  rcases h0 with ⟨f0, hf0, P0, E0, hsp0, hk0, _⟩
+  rcases h1 with ⟨f1, hf1, P1, E1, hsp1, hk1, _⟩
+  have hf0' : f0 = "f" := Option.some.inj (by simpa using hf0.symm)
+  have hf1' : f1 = "f" := Option.some.inj (by simpa using hf1.symm)
+  subst hf0'; subst hf1'
+  simp only [List.nil_append] at hsp0 hsp1
+  have eq0 := hk0 (0#64, ()) m₀ _ hsp0
+  have eq1 := hk1 (0#64, ()) m₀ _ hsp1
+  simp only [List.cons_append, List.nil_append] at eq0 eq1
+  have hne : ([LeakEvent.callTable "t" 0#32, .call "f", .retFn, .retFn] : LeakTrace) ≠
+      [.callTable "t" 1#32, .call "f", .retFn, .retFn] := by decide
+  exact hne (eq0.trans eq1.symm)
+
 /-! ## 7. `#assert_std3` Assurance Audit (`<= std3` Across All Headline & Test Theorems) -/
 
 -- `LeanQbe.T.CT.Profile`
@@ -780,6 +821,7 @@ theorem neg_badInjectSecretDivPass_not_leakRefines (prof : DoitProfile) :
 #assert_std3 LeanQbe.T.Func.wpCt_mono
 #assert_std3 LeanQbe.T.Func.wpCt_balanced
 #assert_std3 LeanQbe.T.WpEnvG.empty_ctWf
+#assert_std3 LeanQbeTest.T.CtOmnisemanticsTest.dupTableDispatch_secret_idx_not_wpCt_ct
 
 -- `LeanQbe.T.CT.Refines`
 #assert_std3 LeanQbe.T.SpecG.mapLeak_shiftInv

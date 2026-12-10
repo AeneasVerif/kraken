@@ -223,4 +223,154 @@ def evalLowerFlatSccItems (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints
 
 end
 
+/-! ## Table-Aware Flat-Path Budget-SCC Bridge & Meta Lowerer (`IC-4a`) -/
+
+@[expose] def compileModuleBudgetRecTablesAuxFlat (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat))
+    (exits : List Sym) (nX : Nat) (tables : List CallTable) :
+    List FlatBudgetFn → List I.Hints → Except String (List I.Directive)
+  | [], [] => .ok []
+  | bf :: bfs, h :: hs =>
+    let f := bf.toFlat
+    if !f.wfCheck then .error s!"{f.name}: wfCheck failed"
+    else
+      let ef := earlyOptFlat f
+      if ef.supportsSourceTables lt then
+        let mf := midStageFlatTables lt ef
+        let ext := TFlat.ext mf.body; let ftbls := TFlat.tables mf.body
+        let fakeBfn : BudgetFn :=
+          { toFn := ⟨f.name, [], [], fun _ _ _ => .hlt⟩,
+            maxFrame := bf.maxFrame, minEntry := bf.minEntry }
+        if checkTablesIn ftbls tables then
+          match Rega.lowerFlatFnTables I h ext mf ftbls,
+                checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees exits nX h ext
+                  ftbls fakeBfn with
+          | .ok c, true =>
+            match compileModuleBudgetRecTablesAuxFlat I lt raBytes recSigs extCallees exits nX
+                tables bfs hs with
+            | .ok cs => .ok (I.postPair c ++ cs) | .error e => .error e
+          | .error e, _ => .error s!"{f.name}: {e}"
+          | _, false => .error s!"{f.name}: budget check failed"
+        else .error s!"{f.name}: undeclared call table"
+      else .error s!"{f.name}: unsupported source op for target"
+  | _, _ => .error "compileModuleBudgetRecTables: fn/hints length mismatch"
+
+section FlatTablesBridge
+attribute [local irreducible] earlyOptFlat midStageFlatTables
+
+private theorem compileModuleBudgetRecTablesAuxSupp_of_flat (I : Isa) (lt : LegalTarget)
+    (raBytes : Nat) (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat))
+    (exits : List Sym) (nX : Nat) (tables : List CallTable) :
+    ∀ (fbfs : List FlatBudgetFn) (hs : List I.Hints) (code : List I.Directive),
+      compileModuleBudgetRecTablesAuxFlat I lt raBytes recSigs extCallees exits nX tables
+        fbfs hs = .ok code →
+      compileModuleBudgetRecTablesAuxSupp I lt raBytes recSigs extCallees exits nX tables
+        (fbfs.map FlatBudgetFn.toBudgetFn) hs = .ok code
+  | [], [], _, h => h
+  | [], _ :: _, _, h | _ :: _, [], _, h => by
+    dsimp only [compileModuleBudgetRecTablesAuxFlat] at h; cases h
+  | bf :: fbfs, h :: hs, code, hok => by
+    dsimp only [compileModuleBudgetRecTablesAuxFlat] at hok
+    cases hwf : bf.toFlat.wfCheck
+    · simp only [hwf, Bool.not_false, ↓reduceIte] at hok; cases hok
+    · simp only [hwf, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hok
+      have heowf := earlyOptFlat_wfCheck bf.toFlat hwf
+      have heoto := earlyOptFlat_toFn bf.toFlat hwf
+      have hsupp_eq : (bf.toFlat.toFn.earlyOpt).body.supportsSourceTables lt =
+          (earlyOptFlat bf.toFlat).supportsSourceTables lt := by
+        rw [← heoto]; exact TFlatFn.supportsSourceTables_eq lt (earlyOptFlat bf.toFlat) heowf
+      cases hsup : (earlyOptFlat bf.toFlat).supportsSourceTables lt
+      · simp only [hsup, Bool.false_eq_true, ↓reduceIte] at hok; cases hok
+      · simp only [hsup, ↓reduceIte] at hok
+        let ef := earlyOptFlat bf.toFlat
+        let mf := midStageFlatTables lt ef
+        have hmwf := midStageFlatTables_wfCheck lt ef heowf
+        have hmto := midStageFlatTables_toFn lt ef heowf
+        let pmf := bf.toFlat.toFn.midTables lt
+        have hmf_eq : mf.toFn = pmf := by dsimp only [pmf, Fn.midTables]; rw [hmto, heoto]
+        have hext : TFlat.ext mf.body = pmf.ext := by rw [TFlat.ext_eq_fn_ext mf hmwf, hmf_eq]
+        have htbls : TFlat.tables mf.body = pmf.tables := by
+          rw [TFlat.tables_eq_fn_tables mf hmwf, hmf_eq]
+        have hlow : Rega.lowerFlatFnTables I h (TFlat.ext mf.body) mf (TFlat.tables mf.body) =
+            Rega.lowerFn I h pmf.ext pmf pmf.tables := by
+          rw [hext, htbls]
+          have h1 := Rega.lowerFlatFnTables_eq_lowerFn I h pmf.ext mf pmf.tables hmwf
+          rwa [hmf_eq] at h1
+        have hchk : checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees exits nX h
+              (TFlat.ext mf.body) (TFlat.tables mf.body)
+              ⟨⟨bf.toFlat.name, [], [], fun _ _ _ => .hlt⟩, bf.maxFrame, bf.minEntry⟩ =
+            checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees exits nX h
+              pmf.ext pmf.tables
+              { toFn := bf.toFlat.toFn, maxFrame := bf.maxFrame, minEntry := bf.minEntry } := by
+          rw [← hext, ← htbls]; rfl
+        dsimp only [List.map]; unfold FlatBudgetFn.toBudgetFn compileModuleBudgetRecTablesAuxSupp
+        dsimp only; simp only [hsupp_eq, hsup, ↓reduceIte]
+        dsimp only [pmf] at hlow hchk htbls
+        rw [← hlow, ← hchk, ← htbls]
+        dsimp only [mf, ef] at hok ⊢
+        cases htin : checkTablesIn
+            (TFlat.tables (midStageFlatTables lt (earlyOptFlat bf.toFlat)).body) tables
+        · simp only [htin, Bool.false_eq_true, ↓reduceIte] at hok; cases hok
+        · simp only [htin, ↓reduceIte] at hok ⊢
+          split at hok
+          · rename_i c _ hlowOk hcbOk
+            split at hok
+            · rename_i cs hrest
+              rw [hlowOk, hcbOk]; dsimp only
+              have ih := compileModuleBudgetRecTablesAuxSupp_of_flat I lt raBytes recSigs
+                extCallees exits nX tables fbfs hs cs hrest
+              unfold FlatBudgetFn.toBudgetFn at ih
+              rw [ih]; exact hok
+            · simp at hok
+          · cases hok
+          · cases hok
+
+theorem compileModuleBudgetRecTablesAuxSupp_of_flat_eq {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
+    {tables : List CallTable} {bfs : List BudgetFn} {fbfs : List FlatBudgetFn} {hs : List I.Hints}
+    {code : List I.Directive}
+    (hbfs : bfs = fbfs.map FlatBudgetFn.toBudgetFn)
+    (hok : compileModuleBudgetRecTablesAuxFlat I lt raBytes recSigs extCallees exits nX tables
+      fbfs hs = .ok code) :
+    compileModuleBudgetRecTablesAuxSupp I lt raBytes recSigs extCallees exits nX tables
+      bfs hs = .ok code := by
+  subst hbfs
+  exact compileModuleBudgetRecTablesAuxSupp_of_flat I lt raBytes recSigs extCallees exits nX
+    tables fbfs hs code hok
+
+end FlatTablesBridge
+
+meta section
+
+private def evalOneFnStage1FlatTables (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
+    (f : TFlatFn) : Except String (Sym × I.Hints × TFlatFn × Rega.Ext × List CallTable) :=
+  if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+  else
+    let ef := earlyOptFlat f
+    if !ef.supportsSourceTables lt then .error s!"{f.name}: unsupported source op for target"
+    else
+      let mf := midStageFlatTables lt ef
+      .ok (f.name, hintsOf mf.toFn, mf, TFlat.ext mf.body, TFlat.tables mf.body)
+
+def evalLowerFlatSccItemsTables (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
+    (exits : List Sym) (items : List (TFlatFn × Nat × Nat)) :
+    Except String (List (Sym × SigEntry × SigEntry × I.Hints × List I.Directive ×
+      Rega.Ext × List CallTable × List SigEntry × Bool × Nat × Nat)) :=
+  let tasks := items.map fun it => Task.spawn fun () =>
+    let (tf, maxFrame, minEntry) := it
+    match evalOneFnStage1FlatTables I lt hintsOf tf with
+    | .error e => .error e
+    | .ok (nm, h, mf, ext, ftbls) =>
+      match Rega.lowerFlatFnTables I h ext mf ftbls with
+      | .ok c =>
+        let cals := (tflatCalleesAux tf.body []).reverse
+        .ok (nm, (tf.name, tf.as, tf.rs), (mf.name, mf.as, mf.rs), h, I.postPair c, ext, ftbls,
+          cals, tflatExitsOk exits tf.body, (maxFrame, minEntry))
+      | .error e => .error s!"{nm}: {e}"
+  let rec collect : List (Task (Except String _)) → Except String (List _)
+    | [] => .ok [] | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
+  collect tasks
+
+end
+
 end LeanQbe.T

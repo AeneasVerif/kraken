@@ -25,6 +25,10 @@ def Fn.computeHints (I : Isa) (lt : LegalTarget) (f : Fn) : I.Hints :=
 def Fn.computeHintsWithPassCfg (cfg : PassCfg) (I : Isa) (lt : LegalTarget) (f : Fn) : I.Hints :=
   Spill.hints I (Fn.midWithPassCfg cfg lt f)
 
+/-- Compute register-allocation / spill hints for `f.midTables lt` (`.callTable`-aware). -/
+def Fn.computeHintsTables (I : Isa) (lt : LegalTarget) (f : Fn) : I.Hints :=
+  Spill.hints I (f.midTables lt)
+
 /-- Non-`optParam` wrapper around `Spill.hints` (`Fn → I.Hints`) for dynamic meta cert
 resolution without importing `Spill` or `MainHints` in `MainCert*`. -/
 def spillHintsFn (I : Isa) (f : Fn) : I.Hints :=

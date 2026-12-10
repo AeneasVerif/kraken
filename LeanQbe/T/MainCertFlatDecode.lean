@@ -260,26 +260,53 @@ private def decodeOpK (rs : List Ty) (e : Lean.Expr) : Option (Op K rs) := do
     some ⟨code', args⟩
   else none
 
+private partial def decodeStringList (env? : Option Lean.Environment) (e0 : Lean.Expr) :
+    Option (List String) := do
+  let e := e0.consumeMData
+  if let .const nm [] := e then
+    let env ← env?
+    let ci ← env.find? nm
+    decodeStringList env? (← ci.value?)
+  else
+    decodeList decodeString e
+
+private partial def decodeCallTable (env? : Option Lean.Environment) (e0 : Lean.Expr) :
+    Option CallTable := do
+  let e := e0.consumeMData
+  if e.isAppOfArity ``LeanQbe.T.CallTable.mk 2 then
+    return ⟨← decodeString (e.getArg! 0), ← decodeStringList env? (e.getArg! 1)⟩
+  else if let .const nm [] := e then
+    let env ← env?
+    let ci ← env.find? nm
+    decodeCallTable env? (← ci.value?)
+  else none
+
 mutual
-partial def decodeTFlat (rs : List Ty) (e : Lean.Expr) : Option (TFlat rs) := do
+partial def decodeTFlatWithEnv (env? : Option Lean.Environment) (rs : List Ty) (e : Lean.Expr) :
+    Option (TFlat rs) := do
   let e := e.consumeMData
   if e.isAppOfArity ``LeanQbe.T.TFlat.let_ 4 then
     let ts ← decodeList decodeTy (e.getArg! 1)
-    return .let_ (← decodeOpK ts (e.getArg! 2)) (← decodeTFlat rs (e.getArg! 3))
+    return .let_ (← decodeOpK ts (e.getArg! 2)) (← decodeTFlatWithEnv env? rs (e.getArg! 3))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.load 4 then
     return .load (← decodeTy (e.getArg! 1)) (← decodeArgK i64 (e.getArg! 2))
-      (← decodeTFlat rs (e.getArg! 3))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 3))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.store 5 then
     let t ← decodeTy (e.getArg! 1)
     return .store (← decodeArgK t (e.getArg! 2)) (← decodeArgK i64 (e.getArg! 3))
-      (← decodeTFlat rs (e.getArg! 4))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 4))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.call 6 then
     let as ← decodeList decodeTy (e.getArg! 2)
     return .call (← decodeString (e.getArg! 1)) (← decodeList decodeTy (e.getArg! 3))
-      (← decodeTupArgK as (e.getArg! 4)) (← decodeTFlat rs (e.getArg! 5))
+      (← decodeTupArgK as (e.getArg! 4)) (← decodeTFlatWithEnv env? rs (e.getArg! 5))
+  else if e.isAppOfArity ``LeanQbe.T.TFlat.callTable 7 then
+    let as ← decodeList decodeTy (e.getArg! 2)
+    return .callTable (← decodeCallTable env? (e.getArg! 1)) (← decodeList decodeTy (e.getArg! 3))
+      (← decodeArgK i32 (e.getArg! 4)) (← decodeTupArgK as (e.getArg! 5))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 6))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.jnz 4 then
-    return .jnz (← decodeArgK .bool (e.getArg! 1)) (← decodeTFlat rs (e.getArg! 2))
-      (← decodeTFlat rs (e.getArg! 3))
+    return .jnz (← decodeArgK .bool (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 3))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.jump 4 then
     let ts ← decodeList decodeTy (e.getArg! 1)
     return .jump (← decodeNat (e.getArg! 2)) (← decodeTupArgK ts (e.getArg! 3))
@@ -291,24 +318,34 @@ partial def decodeTFlat (rs : List Ty) (e : Lean.Expr) : Option (TFlat rs) := do
   else if e.isAppOfArity ``LeanQbe.T.TFlat.hlt 1 then return .hlt
   else if e.isAppOfArity ``LeanQbe.T.TFlat.group 4 then
     let sig ← decodeList (decodeList decodeTy) (e.getArg! 1)
-    return .group (← decodeTBlocks rs sig (e.getArg! 2)) (← decodeTFlat rs (e.getArg! 3))
+    return .group (← decodeTBlocksWithEnv env? rs sig (e.getArg! 2))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 3))
   else none
 
-partial def decodeTBlocks (rs : List Ty) :
+partial def decodeTBlocksWithEnv (env? : Option Lean.Environment) (rs : List Ty) :
     (sig : List (List Ty)) → Lean.Expr → Option (TBlocks rs sig)
   | [], e => if e.consumeMData.isAppOfArity ``LeanQbe.T.TBlocks.nil 1 then some .nil else none
   | ts :: sig', e => do
     let e := e.consumeMData
     if !e.isAppOfArity ``LeanQbe.T.TBlocks.cons 5 then none
     if (← decodeList decodeTy (e.getArg! 1)) != ts then none
-    return .cons (← decodeTFlat rs (e.getArg! 3)) (← decodeTBlocks rs sig' (e.getArg! 4))
+    return .cons (← decodeTFlatWithEnv env? rs (e.getArg! 3))
+      (← decodeTBlocksWithEnv env? rs sig' (e.getArg! 4))
 end
 
-private def decodeTFlatFnFields (nmE asE rsE bodyE : Lean.Expr) : Option TFlatFn := do
+partial def decodeTFlat (rs : List Ty) (e : Lean.Expr) : Option (TFlat rs) :=
+  decodeTFlatWithEnv none rs e
+
+partial def decodeTBlocks (rs : List Ty) (sig : List (List Ty)) (e : Lean.Expr) :
+    Option (TBlocks rs sig) :=
+  decodeTBlocksWithEnv none rs sig e
+
+private def decodeTFlatFnFields (env? : Option Lean.Environment) (nmE asE rsE bodyE : Lean.Expr) :
+    Option TFlatFn := do
   let name ← decodeString nmE
   let as ← decodeList decodeTy asE
   let rs ← decodeList decodeTy rsE
-  return { name, as, rs, body := ← decodeTFlat rs bodyE }
+  return { name, as, rs, body := ← decodeTFlatWithEnv env? rs bodyE }
 
 private def c0TFlatFnMkName : Name := `LeanQbe.T.Frontend.C0.TFlatFn.mk
 private def c0TFlatFnToFnName : Name := `LeanQbe.T.Frontend.C0.TFlatFn.toFn
@@ -438,7 +475,8 @@ private partial def decodeFlatValue (flatE : Lean.Expr) : OptionT MetaM TFlatFn 
     decodeFlatValue (e.getArg! 0)
   else if e.isAppOfArity ``LeanQbe.T.TFlatFn.mk 4 || e.isAppOfArity c0TFlatFnMkName 4 then
     let bodyE ← unfoldConstValue (e.getArg! 3)
-    let some tf := decodeTFlatFnFields (e.getArg! 0) (e.getArg! 1) (e.getArg! 2) bodyE
+    let some tf :=
+      decodeTFlatFnFields (some (← getEnv)) (e.getArg! 0) (e.getArg! 1) (e.getArg! 2) bodyE
       | failure
     return tf
   else failure
@@ -469,7 +507,7 @@ private def decodeFlatElem (fnE : Lean.Expr) : OptionT MetaM (TFlatFn × Lean.Ex
     if !bodyE.isAppOfArity ``LeanQbe.T.denoteFunc 3 then failure
     let tfE := (bodyE.getArg! 2).consumeMData
     let tfVal ← unfoldConstValue tfE
-    let some tf := decodeTFlatFnFields nmE asE rsE tfVal | failure
+    let some tf := decodeTFlatFnFields (some (← getEnv)) nmE asE rsE tfVal | failure
     return (tf, mkApp4 (Lean.mkConst ``LeanQbe.T.TFlatFn.mk) nmE asE rsE tfE)
   else failure
 
