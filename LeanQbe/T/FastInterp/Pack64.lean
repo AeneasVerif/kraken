@@ -318,7 +318,6 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
     let b4 := pb4 words off hoff hsz
     (decC consts b3).map fun c => .cmpI 2 s1 s2 c b4
   | 100 => some (.cmp 0 s1 s2 s3 (pb4 words off hoff hsz))
-  | 101 => some (.cmpI 6 s1 s2 imm32.toUInt64 0)
   | 102 => some (.st1x s1 s2 s3 imm32.toUInt64)
   | 103 => decTgt imm32 (.incjlt s1 s2)
   | 104 => some (.cmp 5 s1 s2 s3 (pb4 words off hoff hsz))
@@ -328,8 +327,6 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
     let s4 := ps4 words off hoff hsz
     let s5 := ps5 words off hoff hsz
     some (.subb s1 s2 s3 s4 s5 0xffffffffffffffff)
-  | 108 => some (.cmpI 3 s1 s2 imm32.toUInt64 b3)
-  | 109 => some (.cmpI 4 s1 s2 imm32.toUInt64 b3)
   | 110 => some (.cmp 2 s1 s2 s3 (pb4 words off hoff hsz))
   | 111 => some (.cmp 1 s1 s2 s3 (pb4 words off hoff hsz))
   | 112 => decTgt imm32 (.jvgt s1 s2)
@@ -342,10 +339,7 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
   | 119 => some (.negM s1 s2 0xffffffffffffffff)
   | 120 => some (.shlM s1 s2 s3 32 0xffffffff)
   | 121 => some (.lshr s1 s2 s3 32)
-  | 122 => some (.notM s1 s2 0xffffffff)
   | 123 => some (.cmpI 6 s1 s2 imm32.toUInt64 b3)
-  | 124 => some (.cmpI 7 s1 s2 imm32.toUInt64 b3)
-  | 125 => some (.cmpI 8 s1 s2 imm32.toUInt64 b3)
   | 126 => some (.cmpI 9 s1 s2 imm32.toUInt64 b3)
   | 130 =>
     if h : imm32.toNat < cold.size then
@@ -375,7 +369,12 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
     let off := USize.ofNat (pc * 8)
     let hoff := pack_ofNat_mul8_le h.1 h.2
     match superDescOfOp? (pb0 pp.words hoff) with
-    | some desc => some (decodeBaseWord desc.shape.firstKind pp.words off hoff h.2)
+    | some desc =>
+      if desc.shape.firstKind == .jtstC8 then
+        decCTgt pp.consts (pb2 pp.words off hoff h.2) (pimm pp.words off hoff h.2)
+          (.jtst (ps1 pp.words off hoff h.2))
+      else
+        some (decodeBaseWord desc.shape.firstKind pp.words off hoff h.2)
     | none => decodeWord pp.words pp.consts pp.cold off hoff h.2
   else
     none
@@ -446,11 +445,13 @@ at instruction index `pc` inside `words` against `liveBits = computeLiveHintsBit
       let d1 := words[pc * 8 + 1]'(by omega)
       if desc.skipDead == 1 then
         let overwritten :=
-          if desc.op == 2 then
+          if desc.op == 2 || desc.op == 7 then
             if h2 : pc + 2 < codeSize then
               d1 == words[(pc + 1) * 8 + 1]'(by omega) ||
               d1 == words[(pc + 2) * 8 + 1]'(by omega)
             else false
+          else if 149 ≤ desc.op && desc.op ≤ 155 then
+            d1 == words[(pc + 1) * 8 + 1]'(by omega)
           else false
         if overwritten then true
         else if entry ≤ pc then
@@ -748,10 +749,20 @@ private theorem decodeSlot_congr_off (words consts : ByteArray) (cold : Array In
     (h1 : off1.toNat + 8 ≤ words.size) (h2 : off2.toNat + 8 ≤ words.size)
     (hsz : words.size < packWordsLimit) :
     (match superDescOfOp? (pb0 words h1) with
-     | some desc => some (decodeBaseWord desc.shape.firstKind words off1 h1 hsz)
+     | some desc =>
+       if desc.shape.firstKind == BaseKind.jtstC8 then
+         decCTgt consts (pb2 words off1 h1 hsz) (pimm words off1 h1 hsz)
+           (.jtst (ps1 words off1 h1 hsz))
+       else
+         some (decodeBaseWord desc.shape.firstKind words off1 h1 hsz)
      | none => decodeWord words consts cold off1 h1 hsz) =
     (match superDescOfOp? (pb0 words h2) with
-     | some desc => some (decodeBaseWord desc.shape.firstKind words off2 h2 hsz)
+     | some desc =>
+       if desc.shape.firstKind == BaseKind.jtstC8 then
+         decCTgt consts (pb2 words off2 h2 hsz) (pimm words off2 h2 hsz)
+           (.jtst (ps1 words off2 h2 hsz))
+       else
+         some (decodeBaseWord desc.shape.firstKind words off2 h2 hsz)
      | none => decodeWord words consts cold off2 h2 hsz) := by
   subst heq; rfl
 
@@ -772,10 +783,25 @@ private theorem checkPacked_at_pc {P : Prog} {pp : PackedProg}
       have hm := (checkPacked_sound h).1
       rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) with
      | some desc =>
-       some (decodeBaseWord desc.shape.firstKind pp.words (pc * 8)
-         (by have hm := (checkPacked_sound h).1
-             rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
-         (checkMeta_words_lt (checkPacked_sound h).1))
+       if desc.shape.firstKind == .jtstC8 then
+         decCTgt pp.consts
+           (pb2 pp.words (pc * 8)
+             (by have hm := (checkPacked_sound h).1
+                 rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+             (checkMeta_words_lt (checkPacked_sound h).1))
+           (pimm pp.words (pc * 8)
+             (by have hm := (checkPacked_sound h).1
+                 rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+             (checkMeta_words_lt (checkPacked_sound h).1))
+           (.jtst (ps1 pp.words (pc * 8)
+             (by have hm := (checkPacked_sound h).1
+                 rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+             (checkMeta_words_lt (checkPacked_sound h).1)))
+       else
+         some (decodeBaseWord desc.shape.firstKind pp.words (pc * 8)
+           (by have hm := (checkPacked_sound h).1
+               rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+           (checkMeta_words_lt (checkPacked_sound h).1))
      | none =>
        decodeWord pp.words pp.consts pp.cold (pc * 8)
          (by have hm := (checkPacked_sound h).1
@@ -822,14 +848,16 @@ public theorem decodeWord_of_checkPacked_base {P : Prog} {pp : PackedProg}
   rw [hns] at hat
   exact hat
 
-/-- Superop leading-word `USize` decode theorem: when `superDescOfOp? op = some desc`,
-`decodeBaseWord desc.shape.firstKind` at `pc * 8` equals `P.code.uget pc hpc`. -/
+/-- Superop leading-word `USize` decode theorem: when `superDescOfOp? op = some desc` and
+`desc.shape.firstKind.usesConsts = false`, `decodeBaseWord desc.shape.firstKind` at `pc * 8`
+equals `P.code.uget pc hpc`. -/
 public theorem decodeBaseWord_of_checkPacked {P : Prog} {pp : PackedProg}
     (h : checkPacked P pp = true) {pc : USize} (hpc : pc.toNat < P.code.size)
     {desc : SuperDesc}
     (hs : superDescOfOp? (@pb0 pp.words (pc * 8) (by
       have hm := (checkPacked_sound h).1
-      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) = some desc) :
+      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) = some desc)
+    (hnc : desc.shape.firstKind.usesConsts = false := by decide) :
     decodeBaseWord desc.shape.firstKind pp.words (pc * 8)
       (by
         have hm := (checkPacked_sound h).1
@@ -838,7 +866,38 @@ public theorem decodeBaseWord_of_checkPacked {P : Prog} {pp : PackedProg}
       (checkMeta_words_lt (checkPacked_sound h).1) = P.code.uget pc hpc := by
   have hat := checkPacked_at_pc h hpc
   rw [hs] at hat
+  dsimp only at hat
+  have hne : (desc.shape.firstKind == BaseKind.jtstC8) = false := by
+    cases hk : desc.shape.firstKind <;> simp [hk, BaseKind.usesConsts] at hnc ⊢
+  simp only [hne, Bool.false_eq_true, ↓reduceIte] at hat
   exact Option.some.inj hat
+
+/-- Superop leading-word `USize` decode theorem for `.jtstC8` (`op 173`, reading `pp.consts`). -/
+public theorem decodeJtstC8_of_checkPacked {P : Prog} {pp : PackedProg}
+    (h : checkPacked P pp = true) {pc : USize} (hpc : pc.toNat < P.code.size)
+    {desc : SuperDesc}
+    (hs : superDescOfOp? (@pb0 pp.words (pc * 8) (by
+      have hm := (checkPacked_sound h).1
+      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) = some desc)
+    (hk : desc.shape.firstKind = .jtstC8) :
+    decCTgt pp.consts
+      (pb2 pp.words (pc * 8)
+        (by have hm := (checkPacked_sound h).1
+            rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+        (checkMeta_words_lt (checkPacked_sound h).1))
+      (pimm pp.words (pc * 8)
+        (by have hm := (checkPacked_sound h).1
+            rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+        (checkMeta_words_lt (checkPacked_sound h).1))
+      (.jtst (ps1 pp.words (pc * 8)
+        (by have hm := (checkPacked_sound h).1
+            rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+        (checkMeta_words_lt (checkPacked_sound h).1))) = some (P.code.uget pc hpc) := by
+  have hat := checkPacked_at_pc h hpc
+  rw [hs] at hat
+  dsimp only at hat
+  simp only [hk, beq_self_eq_true, ↓reduceIte] at hat
+  exact hat
 
 /-- Projection helper for constant-pool opcodes in `decodeWord`. -/
 public theorem decC_eq_some {consts : ByteArray} {idx : UInt8} {c : UInt64}
@@ -894,11 +953,13 @@ public theorem decodeWord_stdKernel_eq {words consts : ByteArray} {cold : Array 
   · next hc => cases hdec; exact ⟨hc, rfl⟩
   · cases hdec
 
-/-- Every valid `decodeWord` opcode is `< 127` (not a superop), `130`, `136..142`, or `255`. -/
+/-- Every valid `decodeWord` opcode is `< 127` (not a superop or retired op), `130`, `136..142`,
+or `255`. -/
 public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hdec : decodeWord words consts cold off hoff hsz = some ins) :
-    ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none) ∨
+    ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none ∧
+      pb0 words hoff ∉ ([49, 101, 108, 109, 122, 124, 125] : List UInt8)) ∨
     pb0 words hoff = 130 ∨
     (136 ≤ (pb0 words hoff).toNat ∧ (pb0 words hoff).toNat ≤ 142) ∨ pb0 words hoff = 255 := by
   unfold decodeWord at hdec
@@ -1332,13 +1393,8 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
         else if o == 2 then pushWord st 78 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 1 then pushWord st 94 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 0 then pushWord st 90 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 3 then pushWord st 108 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 4 then pushWord st 109 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 9 && sh == 56 then pushWord st 88 d.toUInt8 a.toUInt8 0 imm.toUInt32
-        else if o == 6 && sh == 0 then pushWord st 101 d.toUInt8 a.toUInt8 0 imm.toUInt32
         else if o == 6 then pushWord st 123 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 7 then pushWord st 124 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 8 then pushWord st 125 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 9 then pushWord st 126 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else pushCold st ins
       else if o == 5 then
@@ -1445,10 +1501,7 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
       pushWord st 95 v.toUInt8 b.toUInt8 0 disp.toUInt32
     else pushCold st ins
   | .notM d a m =>
-    if sOk d && sOk a then
-      if m == 0xffffffffffffffff then pushWord st 93 d.toUInt8 a.toUInt8 0 0
-      else if m == 0xffffffff then pushWord st 122 d.toUInt8 a.toUInt8 0 0
-      else pushCold st ins
+    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 93 d.toUInt8 a.toUInt8 0 0
     else pushCold st ins
   | .negM d a m =>
     if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 119 d.toUInt8 a.toUInt8 0 0
@@ -1584,10 +1637,11 @@ public def packProg (P : Prog) : PackedProg := Id.run do
             | some desc =>
               let tailOk : Bool :=
                 match desc.shape with
-                | .pair _ k2 =>
-                  pc + 1 < P.code.size && w[(pc + 1) * 8]! == k2.opcode
-                | .triple _ k2 k3 =>
-                  pc + 2 < P.code.size &&
+                | .pair k1 k2 =>
+                  pc + 1 < P.code.size &&
+                    w[pc * 8]! == k1.opcode && w[(pc + 1) * 8]! == k2.opcode
+                | .triple k1 k2 k3 =>
+                  pc + 2 < P.code.size && w[pc * 8]! == k1.opcode &&
                     w[(pc + 1) * 8]! == k2.opcode && w[(pc + 2) * 8]! == k3.opcode
               if !tailOk then pure ()
               else if desc.skipDead == 0 then
@@ -1606,8 +1660,8 @@ public def packProg (P : Prog) : PackedProg := Id.run do
                       | none => false
                     if okDead then
                       w := w.set! (pc * 8) desc.op
-                    else if desc.op == 2 then
-                      -- Fallback `shlI64+addM64+ld8` with live `d1` to pair `op=5` (`shl+addM`).
+                    else if desc.op == 2 || desc.op == 7 then
+                      -- Fallback `shlI64+addM64+{ld8,ld4}` with live `d1` to `op=5` (`shl+addM`).
                       w := w.set! (pc * 8) 5
             | none => pure ()
   -- Patch unified `StdKernel` (`130`) macro-op words (preserving original instruction in `cold`).

@@ -230,7 +230,7 @@ local macro "pack_close" : tactic =>
   `(tactic|
     first
     | done
-    | (dsimp only [PackOut.ofBankOut, bankOutToByte, BankOut.ofLoopOut,
+    | (dsimp only [PackOut.ofBankOut, bankOutToByte, BankOut.ofLoopOut, mkPackEnv,
          stepBankAux, isCallOrRet, VM.stepSafeAux, VM.vmEvalSext, VM.vmEvalAshrI,
          packBinRR, packBinRI, packUnR, packShiftI, packPool16, packPool8Cmp,
          packSet1, packSet2, packLdPool, packLdPool16]
@@ -518,8 +518,10 @@ local macro "arm_sup" hOp:ident hchk:ident hp:ident thm:ident : tactic =>
     | exact $thm $hchk rfl $hp _ hB (chain_add8_shl1 _)))
 
 private def isValidPackOp (op : UInt8) : Bool :=
-  op.toNat < 127 || op == 130 ||
-    (136 ≤ op.toNat && op.toNat ≤ 155) || op == 255
+  (op.toNat < 127 && op != 49 && op != 101 && op != 108 && op != 109 &&
+    op != 122 && op != 124 && op != 125) ||
+  op == 130 ||
+  (136 ≤ op.toNat && op.toNat ≤ 173) || op == 255
 
 private theorem superDescOfOp?_none_of_invalid {op : UInt8} (h : isValidPackOp op = false) :
     superDescOfOp? op = none := by
@@ -536,10 +538,15 @@ private theorem invalid_op_absurd {P : Prog} {pp : PackedProg}
   rw [hOp] at hval
   have hvalid : isValidPackOp op = true := by
     unfold isValidPackOp
-    rcases hval with ⟨hlt, _⟩ | rfl | ⟨hlo, hhi⟩ | rfl
-    · simp [hlt]
+    rcases hval with ⟨hlt, _, hnot⟩ | rfl | ⟨hlo, hhi⟩ | rfl
+    · have hne : (op != 49 && op != 101 && op != 108 && op != 109 &&
+          op != 122 && op != 124 && op != 125) = true := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hnot
+        simp [hnot]
+      simp only [hlt, decide_true, Bool.true_and, Bool.and_assoc] at hne ⊢
+      simp [hne]
     · rfl
-    · simp [hlo, (by omega : op.toNat ≤ 155)]
+    · simp [hlo, (by omega : op.toNat ≤ 173)]
     · rfl
   rw [hinv] at hvalid; cases hvalid
 
@@ -622,7 +629,6 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op46 => arm_br hOp hm hpcB hdecBase packArm46 dec_op46 dec_op46_align 46
   | op47 => arm_op hOp hm hpcB hdecBase packArm47 dec_op47 47
   | op48 => arm_op hOp hm hpcB hdecBase packArm48 dec_op48 48
-  | op49 => arm_sup hOp hchk hp execSup49_sound
   | op50 => arm_br hOp hm hpcB hdecBase packArm50 dec_op50 dec_op50_align 50
   | op51 => arm_op hOp hm hpcB hdecBase packArm51 dec_op51 51
   | op52 => arm_sup hOp hchk hp execSup52_sound
@@ -678,15 +684,12 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op98 => arm_br hOp hm hpcB hdecBase packArm98 dec_op98 dec_op98_align 98
   | op99 => arm_op hOp hm hpcB hdecBase packArm99 dec_op99 99
   | op100 => arm_op hOp hm hpcB hdecBase packArm100 dec_op100 100
-  | op101 => arm_op hOp hm hpcB hdecBase packArm101 dec_op101 101
   | op102 => arm_op hOp hm hpcB hdecBase packArm102 dec_op102 102
   | op103 => arm_br hOp hm hpcB hdecBase packArm103 dec_op103 dec_op103_align 103
   | op104 => arm_op hOp hm hpcB hdecBase packArm104 dec_op104 104
   | op105 => arm_op hOp hm hpcB hdecBase packArm105 dec_op105 105
   | op106 => arm_op hOp hm hpcB hdecBase packArm106 dec_op106 106
   | op107 => arm_op hOp hm hpcB hdecBase packArm107 dec_op107 107
-  | op108 => arm_op hOp hm hpcB hdecBase packArm108 dec_op108 108
-  | op109 => arm_op hOp hm hpcB hdecBase packArm109 dec_op109 109
   | op110 => arm_op hOp hm hpcB hdecBase packArm110 dec_op110 110
   | op111 => arm_op hOp hm hpcB hdecBase packArm111 dec_op111 111
   | op112 => arm_br hOp hm hpcB hdecBase packArm112 dec_op112 dec_op112_align 112
@@ -699,10 +702,7 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op119 => arm_op hOp hm hpcB hdecBase packArm119 dec_op119 119
   | op120 => arm_op hOp hm hpcB hdecBase packArm120 dec_op120 120
   | op121 => arm_op hOp hm hpcB hdecBase packArm121 dec_op121 121
-  | op122 => arm_op hOp hm hpcB hdecBase packArm122 dec_op122 122
   | op123 => arm_op hOp hm hpcB hdecBase packArm123 dec_op123 123
-  | op124 => arm_op hOp hm hpcB hdecBase packArm124 dec_op124 124
-  | op125 => arm_op hOp hm hpcB hdecBase packArm125 dec_op125 125
   | op126 => arm_op hOp hm hpcB hdecBase packArm126 dec_op126 126
   | op130 =>
     have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
@@ -730,6 +730,27 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op153 => arm_sup hOp hchk hp execSup153_sound
   | op154 => arm_sup hOp hchk hp execSup154_sound
   | op155 => arm_sup hOp hchk hp execSup155_sound
+  | op156 => arm_sup hOp hchk hp execSup156_sound
+  | op157 => arm_sup hOp hchk hp execSup157_sound
+  | op158 => arm_sup hOp hchk hp execSup158_sound
+  | op159 => arm_sup hOp hchk hp execSup159_sound
+  | op160 => arm_sup hOp hchk hp execSup160_sound
+  | op161 => arm_sup hOp hchk hp execSup161_sound
+  | op162 => arm_sup hOp hchk hp execSup162_sound
+  | op163 => arm_sup hOp hchk hp execSup163_sound
+  | op164 => arm_sup hOp hchk hp execSup164_sound
+  | op165 => arm_sup hOp hchk hp execSup165_sound
+  | op166 => arm_sup hOp hchk hp execSup166_sound
+  | op167 => arm_sup hOp hchk hp execSup167_sound
+  | op168 => arm_sup hOp hchk hp execSup168_sound
+  | op169 => arm_sup hOp hchk hp execSup169_sound
+  | op170 => arm_sup hOp hchk hp execSup170_sound
+  | op171 => arm_sup hOp hchk hp execSup171_sound
+  | op172 => arm_sup hOp hchk hp execSup172_sound
+  | op173 =>
+    have hB := PackOp.byte_eq hOp
+    dsimp only [stepPackedOp]
+    exact execSup173_sound hchk rfl rfl hp _ hB (chain_add8_add8 _)
   | op255 =>
     have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
     exact ⟨rfl, hf, hOp⟩

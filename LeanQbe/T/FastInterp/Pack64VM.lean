@@ -1485,7 +1485,24 @@ zero runtime `P` use). -/
     rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega
   have hz : pp.words.size < packWordsLimit := checkMeta_words_lt hm
   match hsk : superFirstKind? (pb0 pp.words hf) with
-  | some k => decodeBaseWord k pp.words (pc * 8) hf hz
+  | some k =>
+    if hk8 : k = .jtstC8 then
+      match hdw : decCTgt pp.consts (pb2 pp.words (pc * 8) hf hz) (pimm pp.words (pc * 8) hf hz)
+          (.jtst (ps1 pp.words (pc * 8) hf hz)) with
+      | some i => i
+      | none =>
+        False.elim (by
+          have heq := superFirstKind?_eq (pb0 pp.words hf)
+          rw [hsk] at heq
+          cases hd : superDescOfOp? (pb0 pp.words hf) with
+          | none => rw [hd] at heq; cases heq
+          | some d =>
+            rw [hd] at heq
+            have hdk : d.shape.firstKind = .jtstC8 := (Option.some.inj heq).symm.trans hk8
+            have hdec := decodeJtstC8_of_checkPacked hchk hpc hd hdk
+            rw [hdw] at hdec; cases hdec)
+    else
+      decodeBaseWord k pp.words (pc * 8) hf hz
   | none =>
     match hdw : decodeWord pp.words pp.consts pp.cold (pc * 8) hf hz with
     | some i => i
@@ -1517,8 +1534,18 @@ public theorem decodeCleanWord_eq (P : Prog) (pp : PackedProg)
     | some d =>
       rw [hd] at heq
       have hk : k = d.shape.firstKind := Option.some.inj heq
-      subst hk
-      exact decodeBaseWord_of_checkPacked hchk hpc hd
+      split
+      · next hk8 =>
+        have hdk : d.shape.firstKind = .jtstC8 := hk.symm.trans hk8
+        have hdec := decodeJtstC8_of_checkPacked hchk hpc hd hdk
+        split
+        · next i hdw => rw [hdw] at hdec; exact Option.some.inj hdec
+        · next hdw => rw [hdw] at hdec; cases hdec
+      · next hk8 =>
+        subst hk
+        have hnc : d.shape.firstKind.usesConsts = false := by
+          cases hfk : d.shape.firstKind <;> simp [hfk, BaseKind.usesConsts] at hk8 ⊢
+        exact decodeBaseWord_of_checkPacked hchk hpc hd hnc
   · next hsk =>
     split
     · next i hdw =>

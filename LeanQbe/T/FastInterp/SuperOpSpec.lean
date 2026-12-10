@@ -39,11 +39,19 @@ public inductive BaseKind where
   | andI32 | ld1x | ld1 | cmpIult32 | cmpIuge32 | cmpIsge8 | or | shlI32 | subb
   | st4x | jne | jtstC8 | jtst8 | jntst8 | select
   | cmpEq | cmpUlt | cmpUgt | cmpUge | cmpIeq32 | cmpIne32
+  | ld8d | jsgt8 | orI32 | subI64
   deriving DecidableEq, Repr, Inhabited
 
 /-- Whether a `BaseKind` always falls through sequentially to `pc + 1` (not a jump/branch). -/
 @[expose] public def BaseKind.isFallthrough : BaseKind → Bool
-  | .jmp | .jult | .jnz | .jeqI8 | .jneI8 | .juge | .jne | .jtstC8 | .jtst8 | .jntst8 => false
+  | .jmp | .jult | .jnz | .jeqI8 | .jneI8 | .juge | .jne | .jtstC8 | .jtst8 | .jntst8
+  | .jsgt8 => false
+  | _ => true
+
+/-- Whether a `BaseKind` may fall through sequentially to `pc + 1` (true for all non-jumps and
+all conditional branches; false ONLY for unconditional `.jmp`). -/
+@[expose] public def BaseKind.canFallthrough : BaseKind → Bool
+  | .jmp => false
   | _ => true
 
 /-- Whether a `BaseKind` decodes an operand from the 64-bit constant pool (`env.consts`). -/
@@ -65,6 +73,7 @@ public inductive BaseKind where
   | .jnz => 13
   | .mov => 16
   | .addI32 => 17
+  | .ld8d => 18
   | .shlI32 => 21
   | .st4x => 22
   | .ld4 => 25
@@ -73,6 +82,7 @@ public inductive BaseKind where
   | .ld8 => 28
   | .shlI64 => 29
   | .or => 32
+  | .subI64 => 39
   | .ld1 => 41
   | .st8 => 42
   | .jmp => 45
@@ -82,6 +92,7 @@ public inductive BaseKind where
   | .ld1x => 66
   | .jntst8 => 72
   | .cmpIuge32 => 74
+  | .orI32 => 75
   | .st1 => 77
   | .cmpIult32 => 78
   | .cmpIsge8 => 88
@@ -92,6 +103,7 @@ public inductive BaseKind where
   | .cmpUgt => 105
   | .subb => 107
   | .cmpUlt => 110
+  | .jsgt8 => 113
   | .select => 136
 
 /-- Classify an `Instr` into a packable `BaseKind` if all slots `< 256` and immediates fit in
@@ -120,6 +132,12 @@ the single-word 8-byte format (never constant-pool or cold). -/
   | .movI d imm => if sOk d && imm ≤ 0xffffffff then some .movI32 else none
   | .ld4 d a m => if sOk d && sOk a && m == 0xffffffff then some .ld4 else none
   | .ld8 d a m => if sOk d && sOk a && m == 0xffffffffffffffff then some .ld8 else none
+  | .ld8d d b disp m =>
+    if sOk d && sOk b && disp ≤ 0xffffffff && m == 0xffffffffffffffff then some .ld8d else none
+  | .subI d a imm m =>
+    if sOk d && sOk a && imm ≤ 0xffffffff && m == 0xffffffffffffffff then some .subI64 else none
+  | .orI d a imm => if sOk d && sOk a && imm ≤ 0xffffffff then some .orI32 else none
+  | .jsgt8 a _ => if sOk a then some .jsgt8 else none
   | .jnz c _ => if sOk c then some .jnz else none
   | .st4 v a => if sOk v && sOk a then some .st4 else none
   | .jeqI a imm _ => if sOk a && imm < 256 then some .jeqI8 else none
@@ -192,6 +210,7 @@ public inductive SuperChain where
   | pairD1EqS1NeS2
   | pairD1NeS1NeS2
   | pairD1EqS3NeS2
+  | pairD1NeS2NeS3
   | pairD1EqS2NeS3NeS4
   | pairAny
   | triShlAddLd
@@ -220,7 +239,7 @@ opcodes (`0..40` primary, `41..111` secondary). -/
 @[expose] public def superTable : Array SuperDesc := #[
   ⟨2,  .triple .shlI64 .addM64 .ld8,    .triShlAddLd,      1⟩,
   ⟨5,  .pair   .shlI64 .addM64,         .pairD1EqS3NeS2,   0⟩,
-  ⟨7,  .triple .shlI64 .addM64 .ld4,    .triShlAddLd,      0⟩,
+  ⟨7,  .triple .shlI64 .addM64 .ld4,    .triShlAddLd,      1⟩,
   ⟨8,  .pair   .addI32 .jmp,            .none,             0⟩,
   ⟨14, .triple .shlI64 .or .st8,        .triShlOrSt8,      3⟩,
   ⟨15, .pair   .addI64 .jult,           .pairD1NeS1NeS2,   0⟩,
@@ -234,7 +253,6 @@ opcodes (`0..40` primary, `41..111` secondary). -/
   ⟨38, .triple .addM64 .ld8 .st8,       .triAddLdSt8,      3⟩,
   ⟨40, .triple .addM64 .movI32 .st1,    .triAddMovSt1,     1⟩,
   ⟨43, .pair   .movI32 .movI32,         .none,             0⟩,
-  ⟨49, .triple .st8 .addI64 .jmp,       .none,             0⟩,
   ⟨52, .pair   .addI64 .ld8,            .pairAny,          0⟩,
   ⟨53, .pair   .lshrI .juge,            .pairD1EqS1NeS2,   0⟩,
   ⟨54, .triple .addM64 .ld1 .jeqI8,     .triAddLdBr,       0⟩,
@@ -256,13 +274,31 @@ opcodes (`0..40` primary, `41..111` secondary). -/
   ⟨146, .pair  .st4x .st4x,             .none,             0⟩,
   ⟨147, .pair  .ld4x .jne,              .pairD1EqS1NeS2,   0⟩,
   ⟨148, .pair  .st4x .addI64,           .none,             0⟩,
-  ⟨149, .pair  .cmpUgt .select,         .pairD1EqS2NeS3NeS4, 0⟩,
-  ⟨150, .pair  .cmpUlt .select,         .pairD1EqS2NeS3NeS4, 0⟩,
-  ⟨151, .pair  .cmpIne32 .select,       .pairD1EqS2NeS3NeS4, 0⟩,
-  ⟨152, .pair  .cmpIeq32 .select,       .pairD1EqS2NeS3NeS4, 0⟩,
-  ⟨153, .pair  .cmpUge .select,         .pairD1EqS2NeS3NeS4, 0⟩,
-  ⟨154, .pair  .cmpIuge32 .select,      .pairD1EqS2NeS3NeS4, 0⟩,
-  ⟨155, .pair  .cmpEq .select,          .pairD1EqS2NeS3NeS4, 0⟩
+  ⟨149, .pair  .cmpUgt .select,         .pairD1EqS2NeS3NeS4, 1⟩,
+  ⟨150, .pair  .cmpUlt .select,         .pairD1EqS2NeS3NeS4, 1⟩,
+  ⟨151, .pair  .cmpIne32 .select,       .pairD1EqS2NeS3NeS4, 1⟩,
+  ⟨152, .pair  .cmpIeq32 .select,       .pairD1EqS2NeS3NeS4, 1⟩,
+  ⟨153, .pair  .cmpUge .select,         .pairD1EqS2NeS3NeS4, 1⟩,
+  ⟨154, .pair  .cmpIuge32 .select,      .pairD1EqS2NeS3NeS4, 1⟩,
+  ⟨155, .pair  .cmpEq .select,          .pairD1EqS2NeS3NeS4, 1⟩,
+  ⟨156, .pair  .ld8d .ld8d,             .pairD1NeS2,       0⟩,
+  ⟨157, .pair  .ld8d .jeqI8,            .pairD1EqS1,       0⟩,
+  ⟨158, .triple .addM64 .ld1 .jsgt8,    .triAddLdBr,       0⟩,
+  ⟨159, .pair  .lshrI .ld4x,            .pairD1EqS3NeS2,   0⟩,
+  ⟨160, .pair  .ld4x .ld4x,             .pairD1NeS2NeS3,   0⟩,
+  ⟨161, .pair  .ld8 .jeqI8,             .pairD1EqS1,       0⟩,
+  ⟨162, .pair  .movI32 .st8,            .pairD1EqS1NeS2,   0⟩,
+  ⟨163, .pair  .st4 .st4,               .none,             0⟩,
+  ⟨164, .pair  .orI32 .st4,             .pairD1EqS1NeS2,   0⟩,
+  ⟨165, .pair  .st4 .addI64,            .none,             0⟩,
+  ⟨166, .pair  .jeqI8 .jeqI8,           .none,             0⟩,
+  ⟨167, .pair  .jeqI8 .movI32,          .none,             0⟩,
+  ⟨168, .pair  .jeqI8 .ld8d,            .none,             0⟩,
+  ⟨169, .pair  .jeqI8 .subI64,          .none,             0⟩,
+  ⟨170, .pair  .juge .st4x,             .none,             0⟩,
+  ⟨171, .pair  .jneI8 .ld1x,            .none,             0⟩,
+  ⟨172, .pair  .jtst8 .ld4x,            .none,             0⟩,
+  ⟨173, .pair  .jtstC8 .ld4x,           .none,             0⟩
 ]
 
 /-- Structural linear lookup over `superTable[0..n)` (`0`-bloat, axiom-free spec). -/
@@ -273,7 +309,7 @@ opcodes (`0..40` primary, `41..111` secondary). -/
       if (superTable[n]'h).op = op then some n else superIdxOfOpAux op n
     else superIdxOfOpAux op n
 
-/-- Lookup from super opcode byte to index `0..44` in `superTable`. -/
+/-- Lookup from super opcode byte to index `0..61` in `superTable`. -/
 @[expose] public def superIdxOfOp? (op : UInt8) : Option Nat :=
   superIdxOfOpAux op superTable.size
 
@@ -283,17 +319,21 @@ opcodes (`0..40` primary, `41..111` secondary). -/
   | 14 => some .shlI64    | 15 => some .addI64    | 19 => some .addI64    | 20 => some .addI64
   | 23 => some .cmpIult32 | 24 => some .movI32    | 30 => some .addM64    | 33 => some .addI32
   | 36 => some .mov       | 38 => some .addM64    | 40 => some .addM64    | 43 => some .movI32
-  | 49 => some .st8       | 52 => some .addI64    | 53 => some .lshrI     | 54 => some .addM64
+  | 52 => some .addI64    | 53 => some .lshrI     | 54 => some .addM64
   | 55 => some .movI32    | 56 => some .cmpIuge32 | 59 => some .st8       | 60 => some .addM64
   | 62 => some .ld4x      | 63 => some .ld4x      | 64 => some .addM64    | 69 => some .ld4
   | 71 => some .shlI32    | 73 => some .addM64    | 76 => some .ld4x      | 79 => some .addI32
   | 143 => some .ld4x     | 144 => some .ld4x     | 145 => some .ld1x     | 146 => some .st4x
   | 147 => some .ld4x     | 148 => some .st4x     | 149 => some .cmpUgt   | 150 => some .cmpUlt
   | 151 => some .cmpIne32 | 152 => some .cmpIeq32 | 153 => some .cmpUge   | 154 => some .cmpIuge32
-  | 155 => some .cmpEq
+  | 155 => some .cmpEq    | 156 => some .ld8d     | 157 => some .ld8d     | 158 => some .addM64
+  | 159 => some .lshrI    | 160 => some .ld4x     | 161 => some .ld8      | 162 => some .movI32
+  | 163 => some .st4      | 164 => some .orI32    | 165 => some .st4      | 166 => some .jeqI8
+  | 167 => some .jeqI8    | 168 => some .jeqI8    | 169 => some .jeqI8    | 170 => some .juge
+  | 171 => some .jneI8    | 172 => some .jtst8    | 173 => some .jtstC8
   | _ => none
 
-/-- Look up the `SuperDesc` for a byte if it is one of the 45 superinstruction opcodes. -/
+/-- Look up the `SuperDesc` for a byte if it is one of the 62 superinstruction opcodes. -/
 @[expose, inline] public def superDescOfOp? (op : UInt8) : Option SuperDesc :=
   match superIdxOfOp? op with
   | some sid => superTable[sid]?
@@ -312,28 +352,45 @@ public def findSuperPair? (k1 k2 : BaseKind) : Option Nat :=
   | .addM64,    .ld4     => some 10
   | .mov,       .jmp     => some 12
   | .movI32,    .movI32  => some 15
-  | .addI64,    .ld8     => some 17
-  | .lshrI,     .juge    => some 18
-  | .movI32,    .jmp     => some 20
-  | .cmpIuge32, .jnz     => some 21
-  | .ld4x,      .addI64  => some 24
-  | .ld4x,      .st4     => some 25
-  | .addM64,    .ld4x    => some 26
-  | .addM64,    .ld8     => some 29
-  | .addI32,    .jult    => some 31
-  | .ld4x,      .jtstC8  => some 32
-  | .ld4x,      .jtst8   => some 33
-  | .ld1x,      .jntst8  => some 34
-  | .st4x,      .st4x    => some 35
-  | .ld4x,      .jne     => some 36
-  | .st4x,      .addI64  => some 37
-  | .cmpUgt,    .select  => some 38
-  | .cmpUlt,    .select  => some 39
-  | .cmpIne32,  .select  => some 40
-  | .cmpIeq32,  .select  => some 41
-  | .cmpUge,    .select  => some 42
-  | .cmpIuge32, .select  => some 43
-  | .cmpEq,     .select  => some 44
+  | .addI64,    .ld8     => some 16
+  | .lshrI,     .juge    => some 17
+  | .movI32,    .jmp     => some 19
+  | .cmpIuge32, .jnz     => some 20
+  | .ld4x,      .addI64  => some 23
+  | .ld4x,      .st4     => some 24
+  | .addM64,    .ld4x    => some 25
+  | .addM64,    .ld8     => some 28
+  | .addI32,    .jult    => some 30
+  | .ld4x,      .jtstC8  => some 31
+  | .ld4x,      .jtst8   => some 32
+  | .ld1x,      .jntst8  => some 33
+  | .st4x,      .st4x    => some 34
+  | .ld4x,      .jne     => some 35
+  | .st4x,      .addI64  => some 36
+  | .cmpUgt,    .select  => some 37
+  | .cmpUlt,    .select  => some 38
+  | .cmpIne32,  .select  => some 39
+  | .cmpIeq32,  .select  => some 40
+  | .cmpUge,    .select  => some 41
+  | .cmpIuge32, .select  => some 42
+  | .cmpEq,     .select  => some 43
+  | .ld8d,      .ld8d    => some 44
+  | .ld8d,      .jeqI8   => some 45
+  | .lshrI,     .ld4x    => some 47
+  | .ld4x,      .ld4x    => some 48
+  | .ld8,       .jeqI8   => some 49
+  | .movI32,    .st8     => some 50
+  | .st4,       .st4     => some 51
+  | .orI32,     .st4     => some 52
+  | .st4,       .addI64  => some 53
+  | .jeqI8,     .jeqI8   => some 54
+  | .jeqI8,     .movI32  => some 55
+  | .jeqI8,     .ld8d    => some 56
+  | .jeqI8,     .subI64  => some 57
+  | .juge,      .st4x    => some 58
+  | .jneI8,     .ld1x    => some 59
+  | .jtst8,     .ld4x    => some 60
+  | .jtstC8,    .ld4x    => some 61
   | _, _ => none
 
 /-- Lookup helper for matching a 3-op pattern `(k1, k2, k3)` to its `superTable` index. -/
@@ -345,13 +402,13 @@ public def findSuperTriple? (k1 k2 k3 : BaseKind) : Option Nat :=
   | .addI32, .shlI64,   .addM64 => some 11
   | .addM64, .ld8,      .st8    => some 13
   | .addM64, .movI32,   .st1    => some 14
-  | .st8,    .addI64,   .jmp    => some 16
-  | .addM64, .ld1,      .jeqI8  => some 19
-  | .st8,    .addI32,   .jmp    => some 22
-  | .addM64, .ld8,      .subb   => some 23
-  | .ld4,    .addI64,   .andI32 => some 27
-  | .shlI32, .ld1x,     .jeqI8  => some 28
-  | .ld4x,   .ld1x,     .jneI8  => some 30
+  | .addM64, .ld1,      .jeqI8  => some 18
+  | .st8,    .addI32,   .jmp    => some 21
+  | .addM64, .ld8,      .subb   => some 22
+  | .ld4,    .addI64,   .andI32 => some 26
+  | .shlI32, .ld1x,     .jeqI8  => some 27
+  | .ld4x,   .ld1x,     .jneI8  => some 29
+  | .addM64, .ld1,      .jsgt8  => some 46
   | _, _, _ => none
 
 /-! ## Word Field Accessors & `BaseKind` Decoding -/
@@ -477,6 +534,10 @@ public theorem super_usize_add4_le {off : USize} {sz : Nat}
   | .cmpUge => .cmp 5 s1 s2 s3 (sb4 w off hoff hsz)
   | .cmpIeq32 => .cmpI 0 s1 s2 imm32.toUInt64 b3
   | .cmpIne32 => .cmpI 1 s1 s2 imm32.toUInt64 b3
+  | .ld8d => .ld8d s1 s2 imm32.toUInt64 0xffffffffffffffff
+  | .subI64 => .subI s1 s2 imm32.toUInt64 0xffffffffffffffff
+  | .orI32 => .orI s1 s2 imm32.toUInt64
+  | .jsgt8 => .jsgt8 s1 (imm32 >>> 3)
 
 /-! ## CFG-Safe Target Set, Untrusted Scanner, and Decidable Validators -/
 
@@ -536,10 +597,12 @@ and every `.call` return site `pc + 1`). -/
 @[expose] public def baseInstrSlotBytes : Instr → UInt8 × UInt8 × UInt8 × UInt8 × UInt8
   | .jmp _ => (0, 0, 0, 0, 0)
   | .addM d a b _ | .or d a b | .cmp _ d a b _ => (d.toUInt8, a.toUInt8, b.toUInt8, 0, 0)
-  | .addI d a _ _ | .shlI d a _ _ | .lshrI d a _ | .mov d a | .andI d a _ | .cmpI _ d a _ _
-  | .ld4 d a _ | .ld8 d a _ | .ld1 d a _ => (d.toUInt8, a.toUInt8, 0, 0, 0)
+  | .addI d a _ _ | .subI d a _ _ | .shlI d a _ _ | .lshrI d a _ | .mov d a | .andI d a _
+  | .orI d a _ | .cmpI _ d a _ _ | .ld4 d a _ | .ld8 d a _ | .ld8d d a _ _ | .ld1 d a _ =>
+    (d.toUInt8, a.toUInt8, 0, 0, 0)
   | .ld4x d b i _ _ | .ld1x d b i _ _ | .st4x d b i _ => (d.toUInt8, b.toUInt8, i.toUInt8, 0, 0)
-  | .movI d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _ | .jtst d _ _ | .jntst d _ _ =>
+  | .movI d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _ | .jtst d _ _ | .jntst d _ _
+  | .jsgt8 d _ =>
     (d.toUInt8, 0, 0, 0, 0)
   | .jult a b _ | .juge a b _ | .jne a b _ | .st4 a b | .st8 a b | .st1 a b =>
     (a.toUInt8, b.toUInt8, 0, 0, 0)
@@ -558,6 +621,7 @@ and every `.call` return site `pc + 1`). -/
   | .pairD1EqS1NeS2 => d1 == b1_2 && d1 != b2_2
   | .pairD1NeS1NeS2 => d1 != b1_2 && d1 != b2_2
   | .pairD1EqS3NeS2 => d1 == b3_2 && d1 != b2_2
+  | .pairD1NeS2NeS3 => d1 != b2_2 && d1 != b3_2
   | .pairD1EqS2NeS3NeS4 => d1 == b2_2 && d1 != b3_2 && d1 != b4_2
   | _ => false
 
@@ -630,7 +694,7 @@ private def dpTileRun (code : Array Instr) (kinds : Array (Option BaseKind)) (lo
     let mut ch : Nat := 0
     match kinds[pc]! with
     | some k1 =>
-      if k1.isFallthrough && d + 2 ≤ len then
+      if k1.canFallthrough && d + 2 ≤ len then
         match kinds[pc + 1]! with
         | some k2 =>
           match findSuperPair? k1 k2 with
@@ -642,7 +706,7 @@ private def dpTileRun (code : Array Instr) (kinds : Array (Option BaseKind)) (lo
                 b := cand
                 ch := sid + 1
           | none => pure ()
-          if k2.isFallthrough && d + 3 ≤ len then
+          if k1.isFallthrough && k2.isFallthrough && d + 3 ≤ len then
             match kinds[pc + 2]! with
             | some k3 =>
               match findSuperTriple? k1 k2 k3 with
@@ -686,7 +750,7 @@ public def scanSuperOps (P : Prog) : Array UInt8 := Id.run do
     match kinds[i]! with
     | none => i := i + 1
     | some k0 =>
-      if !k0.isFallthrough then
+      if !k0.canFallthrough then
         i := i + 1
       else
         let mut e := i + 1
@@ -699,7 +763,7 @@ public def scanSuperOps (P : Prog) : Array UInt8 := Id.run do
             | none => go := false
             | some ke =>
               e := e + 1
-              if !ke.isFallthrough then go := false
+              if !ke.canFallthrough then go := false
         plan := dpTileRun P.code kinds i e plan
         i := e
   return plan
@@ -721,7 +785,7 @@ public def scanSuperOps (P : Prog) : Array UInt8 := Id.run do
             if h1 : i + 1 < P.code.size then
               !(tgts[i + 1]'(ht ▸ h1)) &&
               plan[i + 1]'(hp ▸ h1) == 0 &&
-              k1.isFallthrough &&
+              k1.canFallthrough &&
               baseKindOf? P.code[i] == some k1 &&
               baseKindOf? P.code[i + 1] == some k2 &&
               checkSuperChainPairInstrs desc.chain P.code[i] P.code[i + 1]
@@ -765,9 +829,10 @@ register-chaining contract, and never crosses `tgts`. -/
       | none => true
       | some desc =>
         match desc.shape with
-        | .pair _ k2 =>
+        | .pair k1 k2 =>
           if h1 : i + 1 < P.code.size then
             !(tgts[i + 1]'(ht ▸ h1)) &&
+            (k1.isFallthrough || (words[i * 8 + 4]'(by omega) &&& 7) == 0) &&
             words[(i + 1) * 8]'(by omega) == k2.opcode &&
             checkSuperChainPairWords desc.chain words i (by omega)
           else false
@@ -794,17 +859,18 @@ termination_by P.code.size - i
 
 /-! ## Finite Static Table Invariants (`by decide`) -/
 
-/-- All 45 `superTable` entries have distinct `op` bytes `< 255` matching `superIdxOfOp?`, and
-every non-final component has `isFallthrough = true`. -/
+/-- All 62 `superTable` entries have distinct `op` bytes `< 255` matching `superIdxOfOp?`, and
+every non-final component can fall through (`canFallthrough` for pairs, `isFallthrough` for
+triples). -/
 public theorem superTable_wf :
-    superTable.size = 45 ∧
-    (List.range 45).all (fun i =>
+    superTable.size = 62 ∧
+    (List.range 62).all (fun i =>
       match superTable[i]? with
       | some d =>
         d.op < 255 &&
         superIdxOfOp? d.op == some i &&
         match d.shape with
-        | .pair k1 _ => k1.isFallthrough
+        | .pair k1 _ => k1.canFallthrough
         | .triple k1 k2 _ => k1.isFallthrough && k2.isFallthrough
       | none => false) = true := by
   decide
@@ -836,7 +902,8 @@ public theorem superOp_baseOp_disjoint :
         .jnz, .st4, .jeqI8, .lshrI, .jneI8, .addI32, .mov, .juge, .st8, .st1,
         .andI32, .ld1x, .ld1, .cmpIult32, .cmpIuge32, .cmpIsge8, .or, .shlI32, .subb,
         .st4x, .jne, .jtstC8, .jtst8, .jntst8, .select,
-        .cmpEq, .cmpUlt, .cmpUgt, .cmpUge, .cmpIeq32, .cmpIne32 ]
+        .cmpEq, .cmpUlt, .cmpUgt, .cmpUge, .cmpIeq32, .cmpIne32,
+        .ld8d, .jsgt8, .orI32, .subI64 ]
     baseList.all (fun k =>
       (superIdxOfOp? k.opcode).isNone &&
       k.opcode != coldOpcode &&
