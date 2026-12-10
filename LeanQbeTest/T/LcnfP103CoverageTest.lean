@@ -374,7 +374,8 @@ theorem bigNatMod_lower : lowerModuleWithExts bigNatMod [] = .ok bigNatTfs := by
   have hgtFalse :
       ¬ ((bigNatMod.decls.filter fun d => d.params.isEmpty && !d.retTy.isScalar).length +
         (dedupStr ((bigNatMod.decls.map (·.body.lits)).flatMap (·.1))).length +
-        (dedupNat ((bigNatMod.decls.map (·.body.lits)).flatMap (·.2))).length > rtGlobalSlots) := by
+        (dedupNat ((bigNatMod.decls.map (·.body.lits)).flatMap (·.2))).length >
+          rtMaxGlobalSlots) := by
     decide
   have henv :
       ({ decls := [(bigNatDecl.name, bigNatDecl)]

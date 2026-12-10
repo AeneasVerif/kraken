@@ -124,7 +124,33 @@ def byteStep1 (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits)
     (st : MachineState cfg.bits) (post : MachineState cfg.bits → Prop) : Prop :=
   (stepB cfg img baseAddr st .done).All post
 
-private theorem readU16LE_extractLsb'_0_2_eq_readU32LE (img : ByteArray) (off : Nat) :
+/-- Pure instruction fetch and decode at `pc` inside code image `(img, baseAddr)` under `cfg`.
+Returns `some (sz, ins)` (`sz ∈ {2, 4}`) on a valid in-image aligned fetch/decode, or `none`
+when `pc` is outside the image, misaligned, truncated, or illegal. -/
+def fetchDecode (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits)
+    (pc : Int64) : Option (Nat × Instr) :=
+  if pcInImage baseAddr img.size pc then
+    let pcNat := pc.toUInt64.toNat
+    if pcNat % cfg.ialign = 0 then
+      let off := pcNat - baseAddr.toNat
+      if off + 2 ≤ img.size then
+        let lo16 := readU16LE img off
+        if lo16.extractLsb' 0 2 == 3#2 then
+          if off + 4 ≤ img.size then
+            match decode32 cfg.xlen (readU32LE img off) with
+            | none => none
+            | some ins => some (4, ins)
+          else none
+        else if cfg.hasC then
+          match decode16 cfg.xlen lo16 with
+          | none => none
+          | some ins => some (2, ins)
+        else none
+      else none
+    else none
+  else none
+
+theorem readU16LE_extractLsb'_0_2_eq_readU32LE (img : ByteArray) (off : Nat) :
     (readU16LE img off).extractLsb' 0 2 = (readU32LE img off).extractLsb' 0 2 := by
   unfold readU16LE readU32LE
   apply BitVec.eq_of_getLsbD_eq
@@ -132,7 +158,7 @@ private theorem readU16LE_extractLsb'_0_2_eq_readU32LE (img : ByteArray) (off : 
   simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, Nat.zero_add,
     hi, show i < 16 by omega, show i < 24 by omega, decide_true, Bool.true_and, ↓reduceIte]
 
-private theorem extractLsb'_0_2_eq_rvOpcode (w : BitVec 32) :
+theorem extractLsb'_0_2_eq_rvOpcode (w : BitVec 32) :
     w.extractLsb' 0 2 = (rvOpcode w).extractLsb' 0 2 := by
   unfold rvOpcode
   apply BitVec.eq_of_getLsbD_eq
@@ -140,13 +166,13 @@ private theorem extractLsb'_0_2_eq_rvOpcode (w : BitVec 32) :
   simp only [BitVec.getLsbD_extractLsb', Nat.zero_add, hi, show i < 7 by omega,
     decide_true, Bool.true_and]
 
-private theorem beq_false_of_extractLsb'_ne {a b : BitVec 7}
+theorem beq_false_of_extractLsb'_ne {a b : BitVec 7}
     (h : a.extractLsb' 0 2 ≠ b.extractLsb' 0 2) : (a == b) = false := by
   cases heq : (a == b) with
   | false => rfl
   | true => exact absurd (congrArg (·.extractLsb' 0 2) (beq_iff_eq.mp heq)) h
 
-private theorem extractLsb'_0_2_of_decode32_some {x : Xlen} {w : BitVec 32} {ins : Instr}
+theorem extractLsb'_0_2_of_decode32_some {x : Xlen} {w : BitVec 32} {ins : Instr}
     (h : decode32 x w = some ins) : w.extractLsb' 0 2 = 3#2 := by
   by_cases h3 : w.extractLsb' 0 2 = 3#2
   · exact h3
@@ -162,7 +188,7 @@ private theorem extractLsb'_0_2_of_decode32_some {x : Xlen} {w : BitVec 32} {ins
       hfalse opSystem rfl, Bool.false_eq_true, ↓reduceIte] at h
     cases h
 
-private theorem extractLsb'_0_2_ne_three_of_decode16_some {x : Xlen} {c : BitVec 16} {ins : Instr}
+theorem extractLsb'_0_2_ne_three_of_decode16_some {x : Xlen} {c : BitVec 16} {ins : Instr}
     (h : decode16 x c = some ins) : (c.extractLsb' 0 2 == 3#2) = false := by
   unfold decode16 expandRvc at h
   cases x with
@@ -178,6 +204,39 @@ private theorem extractLsb'_0_2_ne_three_of_decode16_some {x : Xlen} {c : BitVec
       | true =>
         have hval : c.extractLsb' 0 2 = 3#2 := beq_iff_eq.mp h3
         simp [hval] at hleg
+
+theorem fetchDecode_of_outside {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
+    {pc : Int64} (hout : ¬ pcInImage baseAddr img.size pc) :
+    fetchDecode cfg img baseAddr pc = none := by
+  unfold fetchDecode
+  simp only [hout, ↓reduceIte]
+
+theorem fetchDecode_of_fetch32 {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
+    {pc : Int64} {ins : Instr}
+    (hin : pcInImage baseAddr img.size pc)
+    (hal : pc.toUInt64.toNat % cfg.ialign = 0)
+    (h4 : pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size)
+    (hdec : decode32 cfg.xlen (readU32LE img (pc.toUInt64.toNat - baseAddr.toNat)) = some ins) :
+    fetchDecode cfg img baseAddr pc = some (4, ins) := by
+  unfold fetchDecode
+  have h2 : pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size := by omega
+  have hlo : (readU16LE img (pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 = 3#2 := by
+    rw [readU16LE_extractLsb'_0_2_eq_readU32LE]
+    exact extractLsb'_0_2_of_decode32_some hdec
+  simp only [hin, hal, h2, h4, hlo, beq_self_eq_true, ↓reduceIte, hdec]
+
+theorem fetchDecode_of_fetch16 {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
+    {pc : Int64} {ins : Instr}
+    (hC : cfg.hasC = true)
+    (hin : pcInImage baseAddr img.size pc)
+    (hal : pc.toUInt64.toNat % cfg.ialign = 0)
+    (h2 : pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size)
+    (hdec : decode16 cfg.xlen (readU16LE img (pc.toUInt64.toNat - baseAddr.toNat)) = some ins) :
+    fetchDecode cfg img baseAddr pc = some (2, ins) := by
+  unfold fetchDecode
+  have hlo : ((readU16LE img (pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 == 3#2) = false :=
+    extractLsb'_0_2_ne_three_of_decode16_some hdec
+  simp only [hin, hal, h2, hlo, Bool.false_eq_true, hC, ↓reduceIte, hdec]
 
 /-- Symbolic 1-step fetch lemma for 32-bit instructions: reduces `byteStep1` directly to
 `execDecoded` without manually unfolding `stepB`. -/
@@ -264,6 +323,44 @@ theorem byteStepRel_exists {cfg : Config} {img : ByteArray} {baseAddr : BitVec c
     (hstep : byteStep1 cfg img baseAddr st P) :
     ∃ st', byteStepRel cfg img baseAddr st st' ∧ P st' :=
   effectsReach_exists (stepB cfg img baseAddr st .done) hstep
+
+theorem fetchDecode_some_of_byteStepRel_inImage {cfg : Config} {img : ByteArray}
+    {baseAddr : BitVec cfg.bits} {st st' : MachineState cfg.bits}
+    (hin : pcInImage baseAddr img.size st.pc)
+    (hr : byteStepRel cfg img baseAddr st st') :
+    ∃ sz ins, fetchDecode cfg img baseAddr st.pc = some (sz, ins) ∧ (sz = 2 ∨ sz = 4) ∧
+      effectsReach st' (execDecoded cfg st sz ins .done) := by
+  unfold byteStepRel stepB at hr
+  unfold fetchDecode
+  simp only [hin, ↓reduceIte] at hr ⊢
+  by_cases hal : st.pc.toUInt64.toNat % cfg.ialign = 0
+  · simp only [hal, ↓reduceIte] at hr ⊢
+    by_cases h2 : st.pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size
+    · simp only [h2, ↓reduceIte] at hr ⊢
+      by_cases h32 :
+          ((readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 == 3#2) = true
+      · rw [ite_eq_left h32] at hr ⊢
+        by_cases h4 : st.pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size
+        · simp only [h4, ↓reduceIte] at hr ⊢
+          cases hdec : decode32 cfg.xlen
+              (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+          | none => rw [hdec] at hr; exact hr.elim
+          | some ins =>
+            rw [hdec] at hr
+            exact ⟨4, ins, rfl, Or.inr rfl, hr⟩
+        · simp only [h4, ↓reduceIte] at hr; exact hr.elim
+      · rw [ite_eq_right h32] at hr ⊢
+        by_cases hC : cfg.hasC = true
+        · rw [ite_eq_left hC] at hr ⊢
+          cases hdec : decode16 cfg.xlen
+              (readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+          | none => rw [hdec] at hr; exact hr.elim
+          | some ins =>
+            rw [hdec] at hr
+            exact ⟨2, ins, rfl, Or.inl rfl, hr⟩
+        · rw [ite_eq_right hC] at hr; exact hr.elim
+    · simp only [h2, ↓reduceIte] at hr; exact hr.elim
+  · simp only [hal, ↓reduceIte] at hr; exact hr.elim
 
 /-- Multi-step operational trace closure (`byteStepRel*`) under `stepB`. -/
 inductive ByteSteps (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits) :
@@ -671,7 +768,7 @@ theorem byteStep1_frame_mem {cfg : Config} {img : ByteArray} {baseAddr : BitVec 
 
 /-! ## 5. Configuration Monotonicity (`byteStep1_mono_config`) -/
 
-private theorem ialign_mono {c₁ c₂ : Bool} (hC : c₁ = true → c₂ = true) (n : Nat)
+theorem ialign_mono {c₁ c₂ : Bool} (hC : c₁ = true → c₂ = true) (n : Nat)
     (h : n % (if c₁ then 2 else 4) = 0) : n % (if c₂ then 2 else 4) = 0 := by
   cases c₁ <;> cases c₂
   · exact h
@@ -680,6 +777,39 @@ private theorem ialign_mono {c₁ c₂ : Bool} (hC : c₁ = true → c₂ = true
     omega
   · exact absurd (hC rfl) Bool.false_ne_true
   · exact h
+
+theorem fetchDecode_subConfig_of_byteStep1 {x : Xlen} {m₁ m₂ c₁ c₂ : Bool}
+    (hC : c₁ = true → c₂ = true) (img : ByteArray) (baseAddr : BitVec x.bits)
+    (st : MachineState x.bits) {P : MachineState x.bits → Prop}
+    (hsafe : byteStep1 { xlen := x, hasM := m₁, hasC := c₁ } img baseAddr st P) :
+    fetchDecode { xlen := x, hasM := m₁, hasC := c₁ } img baseAddr st.pc =
+      fetchDecode { xlen := x, hasM := m₂, hasC := c₂ } img baseAddr st.pc := by
+  unfold byteStep1 stepB at hsafe
+  unfold fetchDecode
+  dsimp only [Config.bits, Config.ialign] at hsafe ⊢
+  by_cases hin : pcInImage baseAddr img.size st.pc
+  · simp only [hin, ↓reduceIte] at hsafe ⊢
+    by_cases hal : st.pc.toUInt64.toNat % (if c₁ = true then 2 else 4) = 0
+    · have hal₂ := ialign_mono hC st.pc.toUInt64.toNat hal
+      simp only [hal, hal₂, ↓reduceIte] at hsafe ⊢
+      by_cases h2 : st.pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size
+      · simp only [h2, ↓reduceIte] at hsafe ⊢
+        by_cases h32 :
+            ((readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 == 3#2) = true
+        · simp only [h32, ↓reduceIte]
+        · have h32f :
+              ((readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 == 3#2) =
+                false := Bool.eq_false_iff.mpr h32
+          simp only [h32f, Bool.false_eq_true, ↓reduceIte] at hsafe ⊢
+          cases c₁ with
+          | false => exact hsafe.elim
+          | true =>
+            have hc₂ : c₂ = true := hC rfl
+            subst hc₂
+            simp only [↓reduceIte]
+      · simp only [h2, ↓reduceIte] at hsafe; exact hsafe.elim
+    · simp only [hal, ↓reduceIte] at hsafe; exact hsafe.elim
+  · simp only [hin, ↓reduceIte]
 
 private theorem execDecoded_mono_config {x : Xlen} {m₁ m₂ c₁ c₂ : Bool}
     (hM : m₁ = true → m₂ = true) (hC : c₁ = true → c₂ = true)

@@ -389,7 +389,7 @@ end
   let strs := dedupStr (allLits.flatMap (·.1))
   let bigNats := dedupNat (allLits.flatMap (·.2))
   let totalGlobals := consts.length + strs.length + bigNats.length
-  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
   let strBase := consts.length
   let natBase := strBase + strs.length
   let env : LEnv :=
