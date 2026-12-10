@@ -171,7 +171,8 @@ public theorem superPair_info {P : Prog} {pp : PackedProg}
     {pc : USize} (hpc : pc.toNat < P.code.size)
     (hf1 : (pc * 8).toNat + 8 ≤ w.size) {k1 k2 : BaseKind}
     (hd : ∃ desc, superDescOfOp? (@pb0 w (pc * 8) hf1) = some desc ∧
-      desc.shape = .pair k1 k2) :
+      desc.shape = .pair k1 k2)
+    (hnc1 : k1.usesConsts = false := by decide) :
     ∃ (_ : pc.toNat + 1 < P.code.size)
       (hf2 : ((pc + 1) * 8).toNat + 8 ≤ w.size),
       @pb0 w ((pc + 1) * 8) hf2 = k2.opcode ∧
@@ -182,7 +183,7 @@ public theorem superPair_info {P : Prog} {pp : PackedProg}
   obtain ⟨desc, hdesc, hshape⟩ := hd
   have hcode1 : P.code.uget pc hpc =
       decodeBaseWord k1 pp.words (pc * 8) hf1 (checkMeta_words_lt hm) := by
-    have hraw := decodeBaseWord_of_checkPacked hchk hpc hdesc
+    have hraw := decodeBaseWord_of_checkPacked hchk hpc hdesc (by rw [hshape]; exact hnc1)
     rw [hshape] at hraw
     exact hraw.symm
   have ⟨hwv, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
@@ -191,7 +192,7 @@ public theorem superPair_info {P : Prog} {pp : PackedProg}
     rw [← pb0_eq_getElem hf1 hidx1]; exact hdesc
   have hmatch := hvs pc.toNat hpc desc hdescW
   rw [hshape] at hmatch
-  obtain ⟨_h1Nat, _, _, hbyte2⟩ := hmatch
+  obtain ⟨_h1Nat, _, _, _, hbyte2⟩ := hmatch
   have hpc1 : (pc + 1).toNat < P.code.size := by
     rw [pack_pc_add1_toNat hm _h1Nat]; exact _h1Nat
   have hf2 : ((pc + 1) * 8).toNat + 8 ≤ pp.words.size := by
@@ -202,12 +203,37 @@ public theorem superPair_info {P : Prog} {pp : PackedProg}
     rw [pb0_eq_getElem hf2 hidx2]; exact hbyte2
   exact ⟨_h1Nat, hf2, hop2, hcode1⟩
 
+public theorem superPair_first_align {P : Prog} {pp : PackedProg}
+    (hchk : checkPacked P pp = true) {w : ByteArray} (hw : w = pp.words)
+    {pc : USize} (hpc : pc.toNat < P.code.size)
+    (hf1 : (pc * 8).toNat + 8 ≤ w.size) {k1 k2 : BaseKind}
+    (hd : ∃ desc, superDescOfOp? (@pb0 w (pc * 8) hf1) = some desc ∧
+      desc.shape = .pair k1 k2)
+    (hbr1 : k1.isFallthrough = false) :
+    (simm w (pc * 8) hf1 (hw ▸ checkMeta_words_lt (checkPacked_sound hchk).1) &&& 7) = 0 := by
+  subst hw
+  have hm := (checkPacked_sound hchk).1
+  obtain ⟨desc, hdesc, hshape⟩ := hd
+  have ⟨hwv, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
+  have hidx1 : pc.toNat * 8 = (pc * 8).toNat := (pack_pc_mul8_toNat hm hpc).symm
+  have hdescW : superDescOfOp? (pp.words[pc.toNat * 8]'(by omega)) = some desc := by
+    rw [← pb0_eq_getElem hf1 hidx1]; exact hdesc
+  have hmatch := hvs pc.toNat hpc desc hdescW
+  rw [hshape] at hmatch
+  obtain ⟨_, _, _, hal1, _⟩ := hmatch
+  have hb := hal1 hbr1
+  have hget : pp.words[(pc * 8).toNat + 4]'(by omega) =
+      pp.words[pc.toNat * 8 + 4]'(by omega) := by
+    congr 1; omega
+  exact u32_and7_of_lsb_byte (by rw [hget]; exact hb)
+
 public theorem superTriple_info {P : Prog} {pp : PackedProg}
     (hchk : checkPacked P pp = true) {w : ByteArray} (hw : w = pp.words)
     {pc : USize} (hpc : pc.toNat < P.code.size)
     (hf1 : (pc * 8).toNat + 8 ≤ w.size) {k1 k2 k3 : BaseKind}
     (hd : ∃ desc, superDescOfOp? (@pb0 w (pc * 8) hf1) = some desc ∧
-      desc.shape = .triple k1 k2 k3) :
+      desc.shape = .triple k1 k2 k3)
+    (hnc1 : k1.usesConsts = false := by decide) :
     ∃ (_ : pc.toNat + 2 < P.code.size)
       (hf2 : ((pc + 1) * 8).toNat + 8 ≤ w.size)
       (hf3 : ((pc + 2) * 8).toNat + 8 ≤ w.size),
@@ -220,7 +246,7 @@ public theorem superTriple_info {P : Prog} {pp : PackedProg}
   obtain ⟨desc, hdesc, hshape⟩ := hd
   have hcode1 : P.code.uget pc hpc =
       decodeBaseWord k1 pp.words (pc * 8) hf1 (checkMeta_words_lt hm) := by
-    have hraw := decodeBaseWord_of_checkPacked hchk hpc hdesc
+    have hraw := decodeBaseWord_of_checkPacked hchk hpc hdesc (by rw [hshape]; exact hnc1)
     rw [hshape] at hraw
     exact hraw.symm
   have ⟨hwv, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
@@ -273,12 +299,16 @@ public theorem baseWord_tgt_align_at_off {P : Prog} {pp : PackedProg}
 public theorem superDescOfOp?_some_cases {op : UInt8} {d : SuperDesc}
     (h : superDescOfOp? op = some d) :
     op.toNat ≤ 40 ∨
-      op ∈ ([43, 49, 52, 53, 54, 55, 56, 59, 60, 62, 63, 64, 69, 71, 73, 76, 79,
-             143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155] : List UInt8) := by
+      op ∈ ([43, 52, 53, 54, 55, 56, 59, 60, 62, 63, 64, 69, 71, 73, 76, 79,
+             143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+             156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168,
+             169, 170, 171, 172, 173] : List UInt8) := by
   have hall : ∀ b : UInt8, (superDescOfOp? b).isSome = true →
       b.toNat ≤ 40 ∨
-      b ∈ ([43, 49, 52, 53, 54, 55, 56, 59, 60, 62, 63, 64, 69, 71, 73, 76, 79,
-            143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155] : List UInt8) := by
+      b ∈ ([43, 52, 53, 54, 55, 56, 59, 60, 62, 63, 64, 69, 71, 73, 76, 79,
+            143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+            156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168,
+            169, 170, 171, 172, 173] : List UInt8) := by
     decide
   exact hall op (by rw [h]; rfl)
 
@@ -655,36 +685,53 @@ public theorem packLoopInv_chain2 {env : PackEnv} {w : ByteArray} {pcByte : USiz
     {hf1 : pcByte.toNat + 8 ≤ w.size} {op : UInt8} (hOp : pb0 w hf1 = op)
     {k1 k2 : BaseKind} {ch : SuperChain} {sd : UInt8}
     (hdesc : superDescOfOp? op = some ⟨op, .pair k1 k2, ch, sd⟩)
+    (hnc1 : k1.usesConsts = false := by decide)
     (hnc2 : k2.usesConsts = false := by decide) :
     Chain2Inv w pcByte hi mem k1 k2 ch := by
   obtain ⟨P, pp, hchk, _, hw, hpB⟩ := inv
   have hm := (checkPacked_sound hchk).1
   exact ⟨hnc2, P, pp, bank, hchk, hw, packHaltsByte_pcByte hm hpB, packHaltsByte_bankHalts hm hpB,
-    hf1, ⟨op, .pair k1 k2, ch, sd⟩, hOp ▸ hdesc, rfl, rfl⟩
+    hf1, ⟨op, .pair k1 k2, ch, sd⟩, hOp ▸ hdesc, rfl, rfl, hnc1⟩
 
 public theorem packLoopInv_chain2C8 {env : PackEnv} {w : ByteArray} {pcByte : USize}
     {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank)
     {hf1 : pcByte.toNat + 8 ≤ w.size} {op : UInt8} (hOp : pb0 w hf1 = op)
     {k1 k2 : BaseKind} {op2 : UInt8} {ch : SuperChain} {sd : UInt8}
     (hdesc : superDescOfOp? op = some ⟨op, .pair k1 k2, ch, sd⟩)
-    (hop2 : k2.opcode = op2 := by rfl) :
+    (hop2 : k2.opcode = op2 := by rfl)
+    (hnc1 : k1.usesConsts = false := by decide) :
     Chain2C8Inv env.consts w pcByte hi mem k1 op2 ch := by
   obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
   have hm := (checkPacked_sound hchk).1
   exact ⟨P, pp, bank, hchk, congrArg PackEnv.consts henv, hw, packHaltsByte_pcByte hm hpB,
-    packHaltsByte_bankHalts hm hpB, hf1, ⟨op, .pair k1 k2, ch, sd⟩, k2, hOp ▸ hdesc, rfl, hop2, rfl⟩
+    packHaltsByte_bankHalts hm hpB, hf1, ⟨op, .pair k1 k2, ch, sd⟩, k2, hOp ▸ hdesc, rfl, hop2,
+    rfl, hnc1⟩
+
+public theorem packLoopInv_chain2C8First {env : PackEnv} {w : ByteArray} {pcByte : USize}
+    {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank)
+    {hf1 : pcByte.toNat + 8 ≤ w.size} {op : UInt8} (hOp : pb0 w hf1 = op)
+    {k2 : BaseKind} {ch : SuperChain} {sd : UInt8}
+    (hdesc : superDescOfOp? op = some ⟨op, .pair .jtstC8 k2, ch, sd⟩)
+    (hnc2 : k2.usesConsts = false := by decide) :
+    Chain2C8FirstInv env.consts w pcByte hi mem k2 ch := by
+  obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
+  have hm := (checkPacked_sound hchk).1
+  exact ⟨hnc2, P, pp, bank, hchk, congrArg PackEnv.consts henv, hw, packHaltsByte_pcByte hm hpB,
+    packHaltsByte_bankHalts hm hpB, hf1, ⟨op, .pair .jtstC8 k2, ch, sd⟩, hOp ▸ hdesc, rfl, rfl⟩
 
 public theorem packLoopInv_chain3 {env : PackEnv} {w : ByteArray} {pcByte : USize}
     {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank)
     {hf1 : pcByte.toNat + 8 ≤ w.size} {op : UInt8} (hOp : pb0 w hf1 = op)
     {k1 k2 k3 : BaseKind} {ch : SuperChain} {sd : UInt8}
     (hdesc : superDescOfOp? op = some ⟨op, .triple k1 k2 k3, ch, sd⟩)
+    (hnc1 : k1.usesConsts = false := by decide)
     (hnc2 : k2.usesConsts = false := by decide) (hnc3 : k3.usesConsts = false := by decide) :
     Chain3Inv w pcByte hi mem k1 k2 k3 ch := by
   obtain ⟨P, pp, hchk, _, hw, hpB⟩ := inv
   have hm := (checkPacked_sound hchk).1
   exact ⟨hnc2, hnc3, P, pp, bank, hchk, hw, packHaltsByte_pcByte hm hpB,
-    packHaltsByte_bankHalts hm hpB, hf1, ⟨op, .triple k1 k2 k3, ch, sd⟩, hOp ▸ hdesc, rfl, rfl⟩
+    packHaltsByte_bankHalts hm hpB, hf1, ⟨op, .triple k1 k2 k3, ch, sd⟩, hOp ▸ hdesc, rfl, rfl,
+    hnc1⟩
 
 public theorem packLoopInv_op_safe {env : PackEnv} {w : ByteArray} {pcByte : USize}
     {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank)
@@ -1087,11 +1134,6 @@ variable (w : ByteArray) (o pcNext : USize) (hi mem : ByteArray) (bank : CallBan
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 100) : PackOut :=
   packBinRR w o pcNext hi mem bank hf hhi hz
     (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op100 hOp)) (fun a b => (a == b).toUInt64)
-@[expose, always_inline] public def packArm101 {env : PackEnv}
-    (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 101) : PackOut :=
-  packBinRI w o pcNext hi mem bank hf hhi hz
-    (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op101 hOp))
-    (fun a b => (decide (a.toInt64 < b.toInt64)).toUInt64)
 @[expose, always_inline] public def packArm102 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 102) : PackOut :=
   have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op102 hOp)
@@ -1133,16 +1175,6 @@ variable (w : ByteArray) (o pcNext : USize) (hi mem : ByteArray) (bank : CallBan
   let cin : UInt64 := (decide (pg5 w o hf hz hi hhi h.2.2.2.2 != 0)).toUInt64
   let r1 : UInt64 := (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
   packSet2 pcNext hi mem bank hhi (ps1 w o hf hz) (ps2 w o hf hz) (va - vb - cin) r1 h.1 h.2.1
-@[expose, always_inline] public def packArm108 {env : PackEnv}
-    (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 108) : PackOut :=
-  packBinRI w o pcNext hi mem bank hf hhi hz
-    (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op108 hOp))
-    (fun a b => (decide (a ≤ b)).toUInt64)
-@[expose, always_inline] public def packArm109 {env : PackEnv}
-    (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 109) : PackOut :=
-  packBinRI w o pcNext hi mem bank hf hhi hz
-    (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op109 hOp))
-    (fun a b => (decide (b < a)).toUInt64)
 @[expose, always_inline] public def packArm110 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 110) : PackOut :=
   packBinRR w o pcNext hi mem bank hf hhi hz
@@ -1206,25 +1238,11 @@ variable (w : ByteArray) (o pcNext : USize) (hi mem : ByteArray) (bank : CallBan
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 121) : PackOut :=
   packBinRR w o pcNext hi mem bank hf hhi hz
     (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op121 hOp)) (fun a b => a >>> (b &&& 31))
-@[expose, always_inline] public def packArm122 {env : PackEnv}
-    (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 122) : PackOut :=
-  packUnR w o pcNext hi mem bank hf hhi hz
-    (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op122 hOp)) (fun a => (~~~a) &&& 0xffffffff)
 @[expose, always_inline] public def packArm123 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 123) : PackOut :=
   packShiftI w o pcNext hi mem bank hf hhi hz
     (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op123 hOp))
     (fun a sh => (decide (packSext64 sh a < packSext64 sh (pimm w o hf hz).toUInt64)).toUInt64)
-@[expose, always_inline] public def packArm124 {env : PackEnv}
-    (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 124) : PackOut :=
-  packShiftI w o pcNext hi mem bank hf hhi hz
-    (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op124 hOp))
-    (fun a sh => (decide (packSext64 sh a ≤ packSext64 sh (pimm w o hf hz).toUInt64)).toUInt64)
-@[expose, always_inline] public def packArm125 {env : PackEnv}
-    (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 125) : PackOut :=
-  packShiftI w o pcNext hi mem bank hf hhi hz
-    (packLoopInv_op_safe inv hOp rfl (fun _ => dec_op125 hOp))
-    (fun a sh => (decide (packSext64 sh (pimm w o hf hz).toUInt64 < packSext64 sh a)).toUInt64)
 @[expose, always_inline] public def packArm126 {env : PackEnv}
     (inv : PackLoopInv env w o hi mem bank) (hOp : pb0 w hf = 126) : PackOut :=
   packShiftI w o pcNext hi mem bank hf hhi hz
@@ -1374,9 +1392,6 @@ end PackArms
   | .op46, hOp => packArm46 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op47, hOp => packArm47 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op48, hOp => packArm48 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op49, hOp =>
-    execSup49 w pcByte (pcNext + (env.step2 <<< 1)) hi mem
-      (packLoopInv_chain3 inv (PackOp.byte_eq hOp) rfl) mkNext
   | .op50, hOp => packArm50 w pcByte pcNext hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
   | .op51, hOp => packArm51 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op52, hOp =>
@@ -1395,7 +1410,8 @@ end PackArms
     execSup56 w pcByte (pcNext + env.step2) hi mem
       (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
   | .op57, hOp => packArm57 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op58, hOp => packArm58 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
+  | .op58, hOp =>
+    packArm58 w pcByte (pcByte + env.step2) hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op59, hOp =>
     execSup59 w pcByte (pcNext + (env.step2 <<< 1)) hi mem
       (packLoopInv_chain3 inv (PackOp.byte_eq hOp) rfl) mkNext
@@ -1433,7 +1449,8 @@ end PackArms
     execSup76 w pcByte (pcNext + (env.step2 <<< 1)) hi mem
       (packLoopInv_chain3 inv (PackOp.byte_eq hOp) rfl) mkNext
   | .op77, hOp => packArm77 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op78, hOp => packArm78 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
+  | .op78, hOp =>
+    packArm78 w pcByte (pcByte + env.step2) hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op79, hOp =>
     execSup79 w pcByte (pcNext + env.step2) hi mem
       (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
@@ -1441,7 +1458,8 @@ end PackArms
   | .op81, hOp => packArm81 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op82, hOp => packArm82 w pcByte pcNext hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
   | .op83, hOp => packArm83 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op84, hOp => packArm84 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
+  | .op84, hOp =>
+    packArm84 w pcByte (pcByte + env.step2) hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op85, hOp => packArm85 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op86, hOp => packArm86 w pcByte pcNext hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
   | .op87, hOp => packArm87 w pcByte pcNext hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
@@ -1458,31 +1476,26 @@ end PackArms
   | .op98, hOp => packArm98 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op99, hOp => packArm99 w pcByte pcNext hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
   | .op100, hOp => packArm100 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op101, hOp => packArm101 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op102, hOp => packArm102 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op103, hOp => packArm103 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op104, hOp => packArm104 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op105, hOp => packArm105 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op106, hOp => packArm106 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op107, hOp => packArm107 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op108, hOp => packArm108 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op109, hOp => packArm109 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op110, hOp => packArm110 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op111, hOp => packArm111 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op112, hOp => packArm112 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op113, hOp => packArm113 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op114, hOp => packArm114 w pcByte pcNext hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
   | .op115, hOp => packArm115 w pcByte pcNext hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
-  | .op116, hOp => packArm116 w pcByte pcNext hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
+  | .op116, hOp =>
+    packArm116 w pcByte (pcByte + env.step2) hi mem bank hf hhi hz env inv (PackOp.byte_eq hOp)
   | .op117, hOp => packArm117 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op118, hOp => packArm118 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op119, hOp => packArm119 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op120, hOp => packArm120 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op121, hOp => packArm121 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op122, hOp => packArm122 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op123, hOp => packArm123 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op124, hOp => packArm124 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
-  | .op125, hOp => packArm125 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op126, hOp => packArm126 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
   | .op130, _ => .doKernel pcNext
   | .op136, hOp => packArm136 w pcByte pcNext hi mem bank hf hhi hz inv (PackOp.byte_eq hOp)
@@ -1531,6 +1544,60 @@ end PackArms
   | .op155, hOp =>
     execSup155 w pcByte (pcNext + env.step2) hi mem
       (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op156, hOp =>
+    execSup156 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op157, hOp =>
+    execSup157 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op158, hOp =>
+    execSup158 w pcByte (pcNext + (env.step2 <<< 1)) hi mem
+      (packLoopInv_chain3 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op159, hOp =>
+    execSup159 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op160, hOp =>
+    execSup160 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op161, hOp =>
+    execSup161 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op162, hOp =>
+    execSup162 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op163, hOp =>
+    execSup163 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op164, hOp =>
+    execSup164 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op165, hOp =>
+    execSup165 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op166, hOp =>
+    execSup166 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op167, hOp =>
+    execSup167 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op168, hOp =>
+    execSup168 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op169, hOp =>
+    execSup169 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op170, hOp =>
+    execSup170 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op171, hOp =>
+    execSup171 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op172, hOp =>
+    execSup172 w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2 inv (PackOp.byte_eq hOp) rfl) mkNext
+  | .op173, hOp =>
+    execSup173 env.consts w pcByte (pcNext + env.step2) hi mem
+      (packLoopInv_chain2C8First inv (PackOp.byte_eq hOp) rfl) mkNext
   | .op255, _ => .doCold pcNext
   | _, _ => .next pcNext hi mem bank
 
@@ -1565,10 +1632,10 @@ private theorem stepPackedOp_bank_eq {env : PackEnv} {w : ByteArray} {pcByte pcN
         packArm67, packArm72, packArm74, packArm75, packArm77, packArm78, packArm80, packArm81,
         packArm82, packArm83, packArm84, packArm85, packArm86, packArm87, packArm88, packArm89,
         packArm90, packArm91, packArm92, packArm93, packArm94, packArm95, packArm96, packArm97,
-        packArm98, packArm99, packArm100, packArm101, packArm102, packArm103, packArm104,
-        packArm105, packArm106, packArm107, packArm108, packArm109, packArm110, packArm111,
+        packArm98, packArm99, packArm100, packArm102, packArm103, packArm104,
+        packArm105, packArm106, packArm107, packArm110, packArm111,
         packArm112, packArm113, packArm114, packArm115, packArm116, packArm117, packArm118,
-        packArm119, packArm120, packArm121, packArm122, packArm123, packArm124, packArm125,
+        packArm119, packArm120, packArm121, packArm123,
         packArm126, packArm136, packArm137, packArm138, packArm139, packArm140, packArm141,
         packArm142, packBinRR, packBinRI, packUnR, packShiftI, packPool16, packPool8Cmp,
         packBrRR, packBrRI8, packBrPool8, packSet1, packSet2, packBr] at hres;
@@ -1578,7 +1645,7 @@ private theorem stepPackedOp_bank_eq {env : PackEnv} {w : ByteArray} {pcByte pcN
         execSup19, execSup20, execSup23,
         execSup24, execSup30, execSup33,
         execSup36, execSup38, execSup40,
-        execSup43, execSup49, execSup52,
+        execSup43, execSup52,
         execSup53, execSup54, execSup55,
         execSup56, execSup59, execSup60,
         execSup62, execSup63, execSup64,
@@ -1587,7 +1654,13 @@ private theorem stepPackedOp_bank_eq {env : PackEnv} {w : ByteArray} {pcByte pcN
         execSup144, execSup145, execSup146,
         execSup147, execSup148, execSup149,
         execSup150, execSup151, execSup152,
-        execSup153, execSup154, execSup155] at hres;
+        execSup153, execSup154, execSup155,
+        execSup156, execSup157, execSup158,
+        execSup159, execSup160, execSup161,
+        execSup162, execSup163, execSup164,
+        execSup165, execSup166, execSup167,
+        execSup168, execSup169, execSup170,
+        execSup171, execSup172, execSup173] at hres;
        first | (split at hres <;> (cases hres; rfl)) | (cases hres; rfl))
     | cases hres
 

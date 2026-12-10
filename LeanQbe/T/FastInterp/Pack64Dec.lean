@@ -55,21 +55,21 @@ private theorem decTgt_eq {imm32 : UInt32} {f : UInt32 → Instr} {ins : Instr}
     (h : decTgt imm32 f = some ins) : ins = f (imm32 >>> 3) := by
   unfold decTgt at h; split at h <;> cases h; rfl
 
-private theorem decCTgt_align {consts : ByteArray} {idx : UInt8} {imm32 : UInt32}
+public theorem decCTgt_align {consts : ByteArray} {idx : UInt8} {imm32 : UInt32}
     {f : UInt64 → UInt32 → Instr} {ins : Instr}
     (h : decCTgt consts idx imm32 f = some ins) : (imm32 &&& 7) = 0 := by
   unfold decCTgt at h; split at h
   · next heq => exact beq_iff_eq.mp heq
   · cases h
 
-private theorem decCTgt_bound {consts : ByteArray} {idx : UInt8} {imm32 : UInt32}
+public theorem decCTgt_bound {consts : ByteArray} {idx : UInt8} {imm32 : UInt32}
     {f : UInt64 → UInt32 → Instr} {ins : Instr}
     (h : decCTgt consts idx imm32 f = some ins) : idx.toNat * 8 + 8 ≤ consts.size := by
   unfold decCTgt at h; split at h
   · exact decC_map_bound h
   · cases h
 
-private theorem decCTgt_eq {consts : ByteArray} {idx : UInt8} {imm32 : UInt32}
+public theorem decCTgt_eq {consts : ByteArray} {idx : UInt8} {imm32 : UInt32}
     {f : UInt64 → UInt32 → Instr} {ins : Instr}
     (h : decCTgt consts idx imm32 f = some ins) :
     ins = f (consts.ugetUInt64LE (idx.toUSize * 8) (pack_u8_mul8_le (decCTgt_bound h)))
@@ -135,8 +135,7 @@ local macro "dec!" k:ident n:term:max rhs:term : command => do
       cmds := cmds.push (← mkDecThm (Lean.mkIdent (.mkSimple s!"dec_op{opN}")) opS
         (← `($i = Instr.cmp $ccS (ps1 $w $o $ho $hz) (ps2 $w $o $ho $hz) (ps3 $w $o $ho $hz) (pb4 $w
           $o $ho $hz))) prf)
-    for (opN, cc) in #[(90, 0), (94, 1), (78, 2), (108, 3), (109, 4), (74, 5), (123, 6), (124, 7),
-      (125, 8), (126, 9)] do
+    for (opN, cc) in #[(90, 0), (94, 1), (78, 2), (74, 5), (123, 6), (126, 9)] do
       let opS := Lean.Syntax.mkNatLit opN; let ccS := Lean.Syntax.mkNatLit cc
       cmds := cmds.push (← mkDecThm (Lean.mkIdent (.mkSimple s!"dec_op{opN}")) opS
         (← `($i = Instr.cmpI $ccS (ps1 $w $o $ho $hz) (ps2 $w $o $ho $hz) (pimm $w $o $ho
@@ -252,7 +251,6 @@ dec! op    96  (Instr.trunc s1 s2 0xff)
 dec! c8tgt 97  (Instr.jntst s1 c (imm >>> 3))
 dec! tgt   98  (Instr.jslt8 s1 (imm >>> 3))
 dec! c8    99  (Instr.cmpI 2 s1 s2 c b4)
-dec! op    101 (Instr.cmpI 6 s1 s2 imm.toUInt64 0)
 dec! op    102 (Instr.st1x s1 s2 s3 imm.toUInt64)
 dec! tgt   103 (Instr.incjlt s1 s2 (imm >>> 3))
 dec! op    107 (Instr.subb s1 s2 s3 s4 s5 0xffffffffffffffff)
@@ -266,7 +264,6 @@ dec! op    118 (Instr.ashrI s1 s2 b3 b4 0xffffffffffffffff)
 dec! op    119 (Instr.negM s1 s2 0xffffffffffffffff)
 dec! op    120 (Instr.shlM s1 s2 s3 32 0xffffffff)
 dec! op    121 (Instr.lshr s1 s2 s3 32)
-dec! op    122 (Instr.notM s1 s2 0xffffffff)
 dec! op    136 (Instr.select s1 s2 s3 s4)
 dec! op    137 (Instr.ld8x s1 s2 s3 imm.toUInt64 0xffffffffffffffff)
 dec! op    138 (Instr.st8x s1 s2 s3 imm.toUInt64)
@@ -289,15 +286,17 @@ public theorem decodeBaseWord_of_decodeWord {words consts : ByteArray} {cold : A
     | exact dec_op4 hop hdec | exact dec_op6 hop hdec | exact dec_op9 hop hdec
     | exact dec_op10 hop hdec | exact dec_op11 hop hdec | exact dec_op12 hop hdec
     | exact dec_op13 hop hdec | exact dec_op16 hop hdec | exact dec_op17 hop hdec
-    | exact dec_op21 hop hdec | exact dec_op22 hop hdec | exact dec_op25 hop hdec
-    | exact dec_op26 hop hdec | exact dec_op27 hop hdec | exact dec_op28 hop hdec
-    | exact dec_op29 hop hdec | exact dec_op32 hop hdec | exact dec_op41 hop hdec
-    | exact dec_op42 hop hdec | exact dec_op45 hop hdec | exact dec_op46 hop hdec
-    | exact dec_op61 hop hdec | exact dec_op66 hop hdec | exact dec_op72 hop hdec
-    | exact dec_op74 hop hdec | exact dec_op77 hop hdec | exact dec_op78 hop hdec
+    | exact dec_op18 hop hdec | exact dec_op21 hop hdec | exact dec_op22 hop hdec
+    | exact dec_op25 hop hdec | exact dec_op26 hop hdec | exact dec_op27 hop hdec
+    | exact dec_op28 hop hdec | exact dec_op29 hop hdec | exact dec_op32 hop hdec
+    | exact dec_op39 hop hdec | exact dec_op41 hop hdec | exact dec_op42 hop hdec
+    | exact dec_op45 hop hdec | exact dec_op46 hop hdec | exact dec_op61 hop hdec
+    | exact dec_op66 hop hdec | exact dec_op72 hop hdec | exact dec_op74 hop hdec
+    | exact dec_op75 hop hdec | exact dec_op77 hop hdec | exact dec_op78 hop hdec
     | exact dec_op88 hop hdec | exact dec_op90 hop hdec | exact dec_op94 hop hdec
     | exact dec_op100 hop hdec | exact dec_op104 hop hdec | exact dec_op105 hop hdec
-    | exact dec_op107 hop hdec | exact dec_op110 hop hdec | exact dec_op136 hop hdec)
+    | exact dec_op107 hop hdec | exact dec_op110 hop hdec | exact dec_op113 hop hdec
+    | exact dec_op136 hop hdec)
 
 public theorem decodeBaseWord_tgt_align {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
@@ -309,6 +308,6 @@ public theorem decodeBaseWord_tgt_align {words consts : ByteArray} {cold : Array
     | exact dec_op13_align hop hdec | exact dec_op27_align hop hdec
     | exact dec_op45_align hop hdec | exact dec_op46_align hop hdec
     | exact dec_op50_align hop hdec | exact dec_op61_align hop hdec
-    | exact dec_op72_align hop hdec))
+    | exact dec_op72_align hop hdec | exact dec_op113_align hop hdec))
 
 end LeanQbe.T.FastInterp
