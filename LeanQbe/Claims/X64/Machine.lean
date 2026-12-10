@@ -1,7 +1,6 @@
 module
 
 public import Kraken.X64.OmniSemantics
-public import Kraken.X64.WP.Host
 public import LeanQbe.T.Amd64.Base
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.Targ

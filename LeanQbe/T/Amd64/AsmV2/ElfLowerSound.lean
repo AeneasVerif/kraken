@@ -9,7 +9,7 @@ public import LeanQbe.T.Amd64.AsmV2.Sound
 Connects `ElfLower.lowerDirectives` (`loopAlign = false` and `loopAlign = true`, `lm.relocs = []`)
 directly to `Amd64/AsmV2.Sound.assembleX64With_refines` (`CodeBlobRefinesProg XedKrakenDecodeRel`
 over `292` verbatim Intel XED blocks), keeping `ElfLower` itself free of `InstrSound*` and
-`Kraken.X64.WP.Host` proof dependencies.
+`LeanQbe.T.Amd64.Host` proof dependencies.
 -/
 
 set_option autoImplicit false

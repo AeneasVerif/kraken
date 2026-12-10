@@ -382,6 +382,7 @@ public import LeanQbe.T.Arm64.Examples.NativeSundanceCheck.SSk0
 public import LeanQbe.T.Arm64.Examples.NativeSundanceCheck.SSk1
 public import LeanQbe.T.Arm64.Frame
 public import LeanQbe.T.Arm64.FrameLemmas
+public import LeanQbe.T.Arm64.Host
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Arm64.Isel
 public import LeanQbe.T.Arm64.IselBitLemmas

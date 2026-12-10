@@ -25,7 +25,9 @@ public import LeanQbe.T.BlockLayoutTarget
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
 public import LeanQbe.T.CleanCode
+public import LeanQbe.T.CodeHost
 public import LeanQbe.T.CodeLayout
+public import LeanQbe.T.CodeWp
 public import LeanQbe.T.CompileGuard
 public import LeanQbe.T.CondThreadOpt
 public import LeanQbe.T.CondThreadOptBase

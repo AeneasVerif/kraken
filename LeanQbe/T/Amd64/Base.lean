@@ -2,7 +2,8 @@ module
 
 public import LeanQbe.T.CodeLayout
 public import Kraken.X64.OmniSemantics
-public import Kraken.X64.WP
+public import LeanQbe.T.Amd64.Host
+public import LeanQbe.T.CodeWp
 public import Kraken.X64.Sep
 public import LeanQbe.T.Amd64.Regs
 public import LeanQbe.T.Target
@@ -27,15 +28,112 @@ namespace LeanQbe.T.Amd64
 /-- Program-independent x64 layout specification. -/
 abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
 
-/-- Concrete x64 `Host` from a program and layout keeping total size `< 2 ^ 64` bytes. -/
-@[reducible] def _root_.Host.ofLayout (prog : Program)
-    (layout : Kraken.LayoutSpec Instr ConstExpr)
-    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : Host where
-  prog := prog
-  layout := layout.toLayout prog
-  addr_determines_offset _ _ h :=
-    Kraken.Executable.sizeBefore_eq_of_addrOf_eq _
-      (by simpa [Kraken.LayoutSpec.apply, Kraken.Layout.apply] using hsmall) h
+/-- Kraken x86-64 omnisemantic step interface for `LeanQbe.T.CodeWp`. -/
+@[reducible] def x64CodeSem :
+    LeanQbe.T.CodeSem Instr ConstExpr MachineData MachineState Effects where
+  mkState s a := ⟨s, a⟩
+  getPc st := st.pc
+  getData st := st.data
+  pc_mk _ _ := rfl
+  data_mk _ _ := rfl
+  mk_eta _ := rfl
+  done := Effects.done
+  all := Effects.All
+  all_done _ _ := Iff.rfl
+  dirInterp e d s r next jmp :=
+    letI : Labels := Executable.labels e
+    Directive.interp d s r next jmp
+  step1 := _root_.step1
+  inert_of_size_zero := fun {p} _ _ _ hd hsz s r next jmp => by
+    letI : Labels := Executable.labels p.toExecutable
+    exact inert_of_size_zero hd hsz s r next jmp
+  step1_of_zeroSizePrefix := fun {p} _ _ _ _ hpre s post => by
+    unfold _root_.step1 Executable.step
+    letI : Labels := Executable.labels p.toExecutable
+    change (Directives.interp (p.toExecutable.directivesAtAddress _) s _ _).All post ↔ _
+    rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hpre]
+    rfl
+  dirInterp_label _ _ _ _ _ _ := rfl
+  hostExe h := @Host.exe h
+  hostExe_eq _ := rfl
+
+/-- Weakest precondition of an x86-64 `Program` fragment embedded in an ambient `Host`. -/
+abbrev _root_.Program.wp [Host] (p : _root_.Program) (Q : MachineData → Prop)
+    (E : Int64 → MachineData → Prop) (s : MachineData) : Prop :=
+  LeanQbe.T.CodeWp x64CodeSem p Q E s
+
+theorem _root_.Program.wp_mono [Host] {p : _root_.Program} {Q₁ Q₂ : MachineData → Prop}
+    {E₁ E₂ : Int64 → MachineData → Prop} (hQ : ∀ s, Q₁ s → Q₂ s) (hE : ∀ a s, E₁ a s → E₂ a s)
+    {s : MachineData} (h : _root_.Program.wp p Q₁ E₁ s) : _root_.Program.wp p Q₂ E₂ s :=
+  LeanQbe.T.CodeWp.mono hQ hE h
+
+theorem _root_.Program.wp_cons [Host] {d : Directive} {p : _root_.Program}
+    {Q : MachineData → Prop} {E : Int64 → MachineData → Prop} {s : MachineData}
+    (h : _root_.Program.wp [d] (fun s' => _root_.Program.wp p Q E s') E s) :
+    _root_.Program.wp (d :: p) Q E s :=
+  LeanQbe.T.CodeWp.cons h
+
+theorem _root_.Program.wp_append [Host] {p q : _root_.Program} {Q : MachineData → Prop}
+    {E : Int64 → MachineData → Prop} {s : MachineData}
+    (h : _root_.Program.wp p (fun s' => _root_.Program.wp q Q E s') E s) :
+    _root_.Program.wp (p ++ q) Q E s :=
+  LeanQbe.T.CodeWp.append h
+
+theorem _root_.Program.wp_nil [Host] {Q : MachineData → Prop} {E : Int64 → MachineData → Prop}
+    {s : MachineData} (h : Q s) : _root_.Program.wp [] Q E s :=
+  LeanQbe.T.CodeWp.nil h
+
+theorem _root_.Program.wp_singleton [Host] {d : Directive} {Q : MachineData → Prop}
+    {E : Int64 → MachineData → Prop} {s : MachineData}
+    (h : ∀ k, Host.prog[k]? = some d →
+      (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
+        (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All
+          (fun st => (st.pc = Host.addrOf (k + 1) ∧ Q st.data) ∨ E st.pc st.data)) :
+    _root_.Program.wp [d] Q E s :=
+  LeanQbe.T.CodeWp.singleton (sem := x64CodeSem) h
+
+theorem _root_.Program.wp_label [Host] {l : Label} {Q : MachineData → Prop}
+    {E : Int64 → MachineData → Prop} {s : MachineData} (h : Q s) :
+    _root_.Program.wp [.label l] Q E s :=
+  LeanQbe.T.CodeWp.label (sem := x64CodeSem) h
+
+theorem _root_.Program.step1_of_wp_at [Host] {p : _root_.Program}
+    {Q : MachineData → Prop} {E : Int64 → MachineData → Prop} {s : MachineData}
+    {post : @_root_.Post MachineState} {k : Nat} (hk : p.IsInfixAt Host.prog k)
+    (hwp : _root_.Program.wp p Q E s)
+    (hQ : ∀ s', Q s' → post ⟨s', Host.addrOf (k + p.length)⟩)
+    (hE : ∀ a s', E a s' → post ⟨s', a⟩) :
+    Eventually (step1 Host.exe) post ⟨s, Host.addrOf k⟩ :=
+  LeanQbe.T.CodeWp.step1_of_wp_at hk hwp hQ hE
+
+theorem _root_.Host.eventually_of_interp [Host] {k : Nat} {d : Directive} {p : _root_.Program}
+    (hdp : (d :: p).IsInfixAt Host.prog k) {post : @_root_.Post MachineState} {s : MachineData}
+    (h : (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
+      (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All post) :
+    Eventually (step1 Host.exe) post ⟨s, Host.addrOf k⟩ :=
+  LeanQbe.T.CodeHost.eventually_of_interp (sem := x64CodeSem) hdp h
+
+theorem _root_.Host.eventually_of_interp_cps [Host] {i : Nat} {d : Directive}
+    {post : @_root_.Post MachineState} {s : MachineData} (hi : Host.prog[i]? = some d)
+    (h : (d.interp s ⟨Host.addrOf i, Host.addrOf (i + 1)⟩
+      (fun s' => .done ⟨s', Host.addrOf (i + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All
+        (fun st => Eventually (step1 Host.exe) post st)) :
+    Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ :=
+  LeanQbe.T.CodeHost.eventually_of_interp_cps (sem := x64CodeSem) hi h
+
+theorem _root_.Host.step1_iff_interp [Host] {k : Nat} {d : Directive}
+    (hd : Host.prog[k]? = some d) (hz : 0 < Host.layout.size k)
+    {post : @_root_.Post MachineState} {s : MachineData} :
+    step1 Host.exe ⟨s, Host.addrOf k⟩ post ↔
+      (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
+        (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All post :=
+  LeanQbe.T.CodeHost.step1_iff_interp (sem := x64CodeSem) hd hz
+
+theorem _root_.Host.eventually_label [Host] {i : Nat} {l : Label}
+    {post : @_root_.Post MachineState} {s : MachineData} (hi : Host.prog[i]? = some (.label l))
+    (h : Eventually (step1 Host.exe) post ⟨s, Host.addrOf (i + 1)⟩) :
+    Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ :=
+  LeanQbe.T.CodeHost.eventually_label (sem := x64CodeSem) hi h
 
 /-- 64-bit x64 directive wrapper. -/
 abbrev ins (op : Operation .W64) : Directive := .instr (.regular .W64 .W64 op)

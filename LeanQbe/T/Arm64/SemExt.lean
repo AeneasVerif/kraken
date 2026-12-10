@@ -1,7 +1,6 @@
 module
 
 public import Kraken.AArch64.OmniSemantics
-public import Kraken.AArch64.WP.Basic
 public import LeanQbe.T.Arm64.Base
 public import LeanQbe.T.Arm64.Isel
 public import LeanQbe.T.SemExt.TrapLayout

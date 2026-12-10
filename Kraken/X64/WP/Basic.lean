@@ -60,23 +60,8 @@ public theorem Host.eventually_of_interp {k : Nat} {d : Directive} {p : Program}
     (hdp : (d :: p).IsInfixAt Host.prog k) {post : @Post MachineState} {s : MachineData}
     (h : (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
       (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All post) :
-    Eventually (step1 Host.exe) post ⟨s, Host.addrOf k⟩ := by
-  have hd : Host.exe.program[k]? = some {directive := d, size := Host.layout.size k : Kraken.Sized Directive} := by
-    rw [Host.exe_getElem?, hdp.cons.1]
-    rfl
-  rw [Host.addrOf_succ hdp.cons.1] at h
-  match hsize : Host.layout.size k with
-  | 0 =>
-    apply Eventually.done
-    simpa [hsize, inert_of_size_zero hdp.cons.1 hsize, Effects.All] using h
-  | _ + 1 =>
-    refine Eventually.step _ post ?_ fun _ hb => Eventually.done _ hb
-    obtain ⟨pre, hat, hpre⟩ := Host.directivesAtAddress_addrOf hd <| by grind only
-    unfold step1 Executable.step
-    change (Directives.interp (Host.prog.toExecutable.directivesAtAddress (Host.addrOf k)) s
-      (Host.addrOf k) _).All post
-    rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix ⟨pre, hat, hpre⟩]
-    simpa [Directives.interp] using h
+    Eventually (step1 Host.exe) post ⟨s, Host.addrOf k⟩ :=
+  _root_.eventually_of_interp hdp.cons.1 h
 
 end
 
@@ -109,90 +94,3 @@ public theorem Program.step1_of_wp [Host] {p : Program}
     (hQ : ∀ s', Q s' → post ⟨s', endAddr h⟩) (hE : ∀ a s', E a s' → post ⟨s', a⟩) :
     Eventually (step1 Host.exe) post ⟨s, startAddr h⟩ :=
   Program.step1_of_wp_at (List.isInfixAt_infixIdx h) hwp hQ hE
-
-/-! ## Step lemmas indexed by a position of the host program -/
-
-section
-variable [Host]
-
-/--
-To run from the `i`-th directive `d` of the host program, it suffices that every outcome of
-interpreting `d` (fall-through to `Host.addrOf (i + 1)` or a jump) eventually reaches `post`.
-This is `Host.eventually_of_interp` in continuation-passing form.
--/
-public theorem Host.eventually_of_interp_cps {i : Nat} {d : Directive} {post : @Post MachineState}
-    {s : MachineData} (hi : Host.prog[i]? = some d)
-    (h : (d.interp s ⟨Host.addrOf i, Host.addrOf (i + 1)⟩
-      (fun s' => .done ⟨s', Host.addrOf (i + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All
-        (fun st => Eventually (step1 Host.exe) post st)) :
-    Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ :=
-  eventually_trans _ _ _ _
-    (Host.eventually_of_interp (p := [])
-      (List.isInfixAt_iff_getElem?.mpr fun j hj => by
-        obtain rfl : j = 0 := by simpa using hj
-        simpa using hi) h) (fun _ h => h)
-
-/--
-One step at a directive of positive size is exactly the interpretation of that directive. This is
-the converse of `Host.eventually_of_interp`, needed to show that some state is *not* reached.
--/
-public theorem Host.step1_iff_interp {k : Nat} {d : Directive} (hd : Host.prog[k]? = some d)
-    (hz : 0 < Host.layout.size k) {post : @Post MachineState} {s : MachineData} :
-    step1 Host.exe ⟨s, Host.addrOf k⟩ post ↔
-      (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
-        (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All post := by
-  have hd' : Host.exe.program[k]? =
-      some { directive := d, size := Host.layout.size k : Kraken.Sized Directive } := by
-    rw [Host.exe_getElem?, hd]
-    rfl
-  obtain ⟨pre, hat, hpre⟩ := Host.directivesAtAddress_addrOf hd' hz
-  rw [Host.addrOf_succ hd]
-  unfold step1 Executable.step
-  change (Directives.interp (Host.prog.toExecutable.directivesAtAddress (Host.addrOf k)) s
-    (Host.addrOf k) _).All post ↔ _
-  rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix ⟨pre, hat, hpre⟩]
-  rfl
-
-/-- Labels are skipped, whatever size the layout gives them. -/
-public theorem Host.eventually_label {i : Nat} {l : Label} {post : @Post MachineState}
-    {s : MachineData} (hi : Host.prog[i]? = some (.label l))
-    (h : Eventually (step1 Host.exe) post ⟨s, Host.addrOf (i + 1)⟩) :
-    Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ :=
-  Host.eventually_of_interp_cps hi h
-
-end
-
-/-! ## Sequencing rules for `Program.wp` -/
-
-public theorem Program.wp_nil [Host] {Q : MachineData → Prop} {E : Int64 → MachineData → Prop}
-    {s : MachineData} (h : Q s) : Program.wp [] Q E s :=
-  fun _ _ => .done _ (Or.inl ⟨rfl, h⟩)
-
-/-- `Program.wp` of a single directive, by interpreting it at every position where it occurs. -/
-public theorem Program.wp_singleton [Host] {d : Directive} {Q : MachineData → Prop}
-    {E : Int64 → MachineData → Prop} {s : MachineData}
-    (h : ∀ k, Host.prog[k]? = some d →
-      (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
-        (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All
-          (fun st => (st.pc = Host.addrOf (k + 1) ∧ Q st.data) ∨ E st.pc st.data)) :
-    Program.wp [d] Q E s :=
-  fun k hk => Host.eventually_of_interp hk (h k hk.cons.1)
-
-public theorem Program.wp_label [Host] {l : Label} {Q : MachineData → Prop}
-    {E : Int64 → MachineData → Prop} {s : MachineData} (h : Q s) : Program.wp [.label l] Q E s :=
-  fun _ hk => Host.eventually_label hk.cons.1 (.done _ (Or.inl ⟨rfl, h⟩))
-
-public theorem Program.wp_append [Host] {p q : Program} {Q : MachineData → Prop}
-    {E : Int64 → MachineData → Prop} {s : MachineData}
-    (h : Program.wp p (fun s' => Program.wp q Q E s') E s) : Program.wp (p ++ q) Q E s := by
-  intro k hk
-  obtain ⟨hp, hq⟩ := List.IsInfixAt.append hk
-  refine eventually_trans _ _ _ _ (h k hp) ?_
-  rintro ⟨s', a⟩ (⟨ha, hrun⟩ | hE)
-  · dsimp only at ha hrun
-    subst ha
-    refine eventually_trans _ _ _ _ (hrun (k + p.length) hq) fun _ hb => Eventually.done _ ?_
-    rcases hb with ⟨hend, hq'⟩ | hE
-    · exact Or.inl ⟨by rw [hend, List.length_append, Nat.add_assoc], hq'⟩
-    · exact Or.inr hE
-  · exact Eventually.done _ (Or.inr hE)

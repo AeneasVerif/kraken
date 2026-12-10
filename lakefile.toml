@@ -53,6 +53,7 @@ globs = [
   "LeanQbe.T.Amd64.Examples.NativeWordAig",
   "LeanQbe.T.Amd64.Frame",
   "LeanQbe.T.Amd64.FrameLemmas",
+  "LeanQbe.T.Amd64.Host",
   "LeanQbe.T.Amd64.Isa",
   "LeanQbe.T.Amd64.Isel",
   "LeanQbe.T.Amd64.IselCore",
@@ -118,6 +119,7 @@ globs = [
   "LeanQbe.T.Arm64.Examples.NativeMiniRustSpec",
   "LeanQbe.T.Arm64.Frame",
   "LeanQbe.T.Arm64.FrameLemmas",
+  "LeanQbe.T.Arm64.Host",
   "LeanQbe.T.Arm64.Isa",
   "LeanQbe.T.Arm64.Isel",
   "LeanQbe.T.Arm64.IselBitLemmas",
@@ -320,8 +322,6 @@ globs = [
   "Kraken.AArch64.Semantics",
   "Kraken.AArch64.Sep",
   "Kraken.AArch64.Syntax",
-  "Kraken.AArch64.WP",
-  "Kraken.AArch64.WP.+",
   "Kraken.X64.Examples.+",
   "Kraken.X64.OmniSemantics",
   "Kraken.X64.Parser",
@@ -352,13 +352,11 @@ globs = [
   "Kraken.AArch64.ParserTests",
   "Kraken.AArch64.PrintTests",
   "Kraken.AArch64.TacticsTests",
-  "Kraken.AArch64.WPTests",
   "Kraken.X64.EmbeddingTests",
   "Kraken.X64.ParserTests",
   "Kraken.X64.PrintATTTests",
   "Kraken.X64.SemanticsTests",
   "Kraken.X64.TacticsTests",
-  "Kraken.X64.WPTests",
 ]
 
 # Precompiled FrameCalc tactic library and its minimal generic transitive dependencies.
@@ -428,7 +426,6 @@ globs = [
   "LeanQbe.Bedrock2.Syntax",
   "LeanQbe.Bedrock2.Test.LratTrim",
   "LeanQbe.Bedrock2.Test.LratTrimSpec",
-  "Kraken.Data.List.Infix",
 ]
 
 [[lean_lib]]
