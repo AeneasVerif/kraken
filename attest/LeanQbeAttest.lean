@@ -41,27 +41,42 @@ private initialize loadedFlat : Std.Mutex (Array (Nat × FlatModule)) ← Std.Mu
 def loadedFlatModules : IO Nat := loadedFlat.atomically do return (← get).size
 
 private def prodPin (arch : Arch) : MetaM Name := do
-  let ((pin, mod), env) := (pinnedSems arch, ← getEnv)
-  if (env.getModuleIdxFor? pin).bind (env.header.moduleNames[·]?) == some mod then return pin
-  throwError "attest: `{pin}` is not the constant defined in module `{mod}`"
+  let ((p, m), e) := (pinnedSems arch, ← getEnv)
+  if (e.getModuleIdxFor? p).bind (e.header.moduleNames[·]?) == some m then pure p
+  else throwError "attest: `{p}` is not the constant defined in module `{m}`"
 
-private def verifyReal (pinOf : Arch → MetaM Name) (arch : Arch) (env : Environment)
-    (sess : Std3Session) (unit fnE real : Expr) : MetaM (Name × Expr × Expr × Nat × Nat) := do
-  let pin ← pinOf arch
-  let sess ← ensureStd3ClosedOfTypeIn sess real (← mkAppM ``Realization #[mkConst pin, unit])
-  let expE ← mkAppM ``Realization.exports #[real]; let img ← mkAppM ``Realization.image #[real]
-  kBoolTrue env "not an export of the realization" (mkApp2 (mkConst ``exported) fnE expE)
-  let hfn := mkApp3 (mkConst ``mem_of_exported) fnE expE (← mkEqRefl (mkConst ``Bool.true))
-  let _ ← ensureStd3ClosedOfTypeIn sess hfn (← mkAppM ``Membership.mem #[expE, fnE])
+private abbrev RealKey := ImportStamp × Arch × Name × Name × String × Name
+private initialize verifiedReals :
+    Std.Mutex (Array (RealKey × Expr × Expr × Nat × Nat)) ← Std.Mutex.new #[]
+
+private def verifyReal (pinOf : Arch → MetaM Name) (a : Arch) (env : Environment) (s : Std3Session)
+    (uc : Name) (fn : String) (unit fnE r : Expr) : MetaM (Name × Expr × Expr × Nat × Nat) := do
+  let (pin, isImp) := (← pinOf a, fun c => (env.getModuleIdxFor? c).isSome)
+  let key? : Option RealKey := (← importStamp? env).bind fun ik => match r with
+    | .const rC [] => if isImp pin && isImp rC && isImp uc &&
+        (Kernel.isDefEq env {} (mkConst uc) unit matches .ok true) &&
+        (Kernel.isDefEq env {} (mkStrLit fn) fnE matches .ok true)
+      then some (ik, a, pin, rC, fn, uc) else none | _ => none
+  if let some k := key? then if let some (_, v) ← (verifiedReals.atomically do
+      return (← get).find? (·.1 == k)) then return (pin, v)
+  let (uE, fE) := if key?.isSome then (mkConst uc, mkStrLit fn) else (unit, fnE)
+  let s ← ensureStd3ClosedOfTypeIn s r (← mkAppM ``Realization #[mkConst pin, uE])
+  let expE ← mkAppM ``Realization.exports #[r]; let img ← mkAppM ``Realization.image #[r]
+  kBoolTrue env "not an export of the realization" (mkApp2 (mkConst ``exported) fE expE)
+  let hfn := mkApp3 (mkConst ``mem_of_exported) fE expE (← mkEqRefl (mkConst ``Bool.true))
+  let _ ← ensureStd3ClosedOfTypeIn s hfn (← mkAppM ``Membership.mem #[expE, fE])
   let (``CodeImage.mk, #[archE, textE, _]) := (← kWhnf env img).getAppFnArgs
     | throwError "attest: the image is not a `CodeImage` literal"
-  unless (← kWhnf env archE).isConstOf (if arch == .x86_64 then ``NativeArch.x86_64 else
+  unless (← kWhnf env archE).isConstOf (if a == .x86_64 then ``NativeArch.x86_64 else
       ``NativeArch.aarch64) do throwError "attest: not for the host architecture"
   let .app (.const ``decodeByteArray _) textN := textE.consumeMData
     | throwError "attest: image text is not `decodeByteArray` of a literal (`CodeImage.ofNat`)"
-  let (``Option.some, #[_, offE]) := (← kWhnf env (mkApp2 (mkConst ``CodeImage.entry?) img fnE))
+  let (``Option.some, #[_, offE]) := (← kWhnf env (mkApp2 (mkConst ``CodeImage.entry?) img fE))
     |>.getAppFnArgs | throwError "attest: no entry in image"
-  return (pin, img, hfn, ← kNatLit env textN, ← kNatLit env offE)
+  let out := (img, hfn, ← kNatLit env textN, ← kNatLit env offE)
+  if let some k := key? then verifiedReals.atomically <| modify fun xs =>
+    if (xs.find? (·.1 == k)).isNone then xs.push (k, out) else xs
+  return (pin, out)
 
 private def loadNatOnce (arch : Arch) (text : Nat) : IO (Except String Code) := loaded.atomically do
   if let some p := (← get).find? fun p => p.1 == arch && p.2.1 == text then return .ok p.2.2
@@ -70,8 +85,7 @@ private def loadNatOnce (arch : Arch) (text : Nat) : IO (Except String Code) := 
 
 private def loadFlatOnce (n : Nat) : IO (Option FlatModule) := loadedFlat.atomically do
   if let some p := (← get).find? (·.1 == n) then return some p.2
-  let some fm := decodeFlatModule n | return none
-  modify (·.push (n, fm)); return some fm
+  (decodeFlatModule n).mapM fun fm => do modify (·.push (n, fm)); return fm
 
 private def runCoreBatch (pinOf : Arch → MetaM Name) (kind? : Option Name) (proc : Expr)
     (real? : Option Expr) (batch : Array (Array ByteArray)) (rs? : Option ProbeSlices)
@@ -100,7 +114,7 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (kind? : Option Name) (pr
   let nat? ← match ← kSelectNativeCand env uc pol (hostArch?.map toNArch) real? cfg.realizations,
       hostArch? with
     | some r, some a =>
-      let (pin, img, hfn, t, e) ← verifyReal pinOf a env sess unit fnE r
+      let (pin, img, hfn, t, e) ← verifyReal pinOf a env sess uc fn unit fnE r
       match ← loadNatOnce a t with
       | .ok c => pure (some (c, a, e, pin, r, img, hfn))
       | .error m => if real?.isNone && pol == .auto then pure none else throwError "{m}"
@@ -135,12 +149,10 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (kind? : Option Name) (pr
       | .inl (pin, r, img, hfn) =>
         pure (mkApp6 (mkConst ``CodeImage.Returns) img (mkConst pin) fnE abiE insE obsE,
           mkApp8 (mkConst ``Realization.returns) (mkConst pin) proc r hfn insE obsE hdom)
-      | .inr (irE, fnNatE) =>
-        let fuelE := mkNatLit fuel
-        let ty := mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``InterpCallResult)
-          (mkApp5 (mkConst ``interpFlatNatResult) fnNatE fnE abiE insE fuelE)
-          (mkApp (mkConst ``InterpCallResult.ok) obsE)
-        pure (ty, mkApp7 (mkConst ``InterpRealization.returns) proc irE insE fuelE obsE hdom)
+      | .inr (irE, fnNatE) => pure (mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``InterpCallResult)
+          (mkApp5 (mkConst ``interpFlatNatResult) fnNatE fnE abiE insE (mkNatLit fuel))
+          (mkApp (mkConst ``InterpCallResult.ok) obsE),
+          mkApp7 (mkConst ``InterpRealization.returns) proc irE insE (mkNatLit fuel) obsE hdom)
     let ax ← mkAuxDeclName <| kind?.getD <| match res.mechanism with
       | .native _ => `_native_obs | _ => `_interp_obs
     addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
