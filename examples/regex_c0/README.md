@@ -51,7 +51,9 @@ theorem ident : (RE.cat (.range 97 122) (.star (.alt (.range 97 122) (.range 48 
 | `RegexC0/Native.lean` | `qbe_realize`: the checked native image |
 | `RegexC0/Decode.lean` | kernel-fast encoders/decoders of the buffers |
 | `RegexC0/Tactic.lean`, `RegexC0Demo.lean` | `regex_c0!`; examples and the axiom audit |
-| `c/cli_match.c`, `examples/regex_c0/scripts/GenMatch.lean` | differential test of the C0 file against `RE.matchesCodes` (see below) |
+| `RegexDemo.lean` | two-goal smoke test run by `scripts/native_ci.sh` in every execution mode |
+| `c/cli_match.c`, `scripts/GenMatch.lean` | differential test of the C0 file against `RE.matchesCodes` (see below) |
+| `lakefile.lean` | libraries `RegexSpec` (Lean core only), `RegexC0`, the non-default `RegexC0Demo`, and `QbeCompiler` (`tier1/host/{x64,arm64,none}`, chosen by `LEANQBE_NATIVE_HOST` or the build platform) |
 
 ## What is proved
 
@@ -86,8 +88,10 @@ realization is built and checked, but has not been run on AArch64 hardware yet.
 
 ## Measurements
 
-Per goal, `lake lean RegexC0Demo.lean -- -DElab.async=false -Dtrace.profiler=true`
-(x86-64 Linux, as of `nightly-2026-11-08`), elaboration time of the theorem in seconds:
+These numbers come from one run, reported in this README when the example landed (8287e5f48,
+x86-64 Linux, `nightly-2026-11-08`). They have not been re-measured since. Per goal,
+`lake lean RegexC0Demo.lean -- -DElab.async=false -Dtrace.profiler=true`, elaboration time of the
+theorem in seconds:
 
 | goal | native (default) | interpreter (`-Dleanqbe.exec.policy=interp`) |
 |---|---|---|
@@ -96,12 +100,12 @@ Per goal, `lake lean RegexC0Demo.lean -- -DElab.async=false -Dtrace.profiler=tru
 | first run out of scratch, then retry (`sixth_pos`, `sixth_neg`) | 1.70 | 4.98 |
 | all of `RegexC0Demo.lean` (wall clock) | 30 s | 47 s |
 
-Most of this is a fixed cost per execution, not the checker: the machine code takes under 15 ms
-even on 4000 characters. While `attest/LeanQbeAttest.lean` caches `Code.load` (`loaded`) and
-`decodeFlatModule` (`loadedFlat`), on the native path it still runs `verifyReal` (`Std3Guard`) on
-every call (about 0.67 s), and on the interpreter path it still evaluates `kInterpTarget` (`kNatLit`
-over `InterpRealization.ofUnit`, about 1.3 s). Both per-call kernel check costs are shared by every
-user of `LeanQbe.Attest.runExec`.
+In that run most of the time was a fixed cost per execution, not the checker: the machine code
+took under 15 ms even on 4000 characters. The rest was the per-call kernel checks in
+`attest/LeanQbeAttest.lean`: `verifyReal` on the native path (about 0.67 s) and `kInterpTarget`
+on the interpreter path (about 1.3 s). These costs are shared by every user of
+`LeanQbe.Attest.runExec`. Since then, a4aeea43e (SUN-TAC-4) memoizes `verifyReal` for imported
+realizations (`verifiedReals`), so the native per-call figure is out of date.
 
 Kernel cost of tying the buffers to the goal, from the whole-theorem check:
 
@@ -116,6 +120,8 @@ Comparing the goal string with `String.ofList L` costs about 2 ms at 20000 chara
 about 2.5 s for reducing `s.toList` (UTF-8 decoding in the kernel), which the tactic avoids.
 
 ## Build and check
+
+From `examples/regex_c0`:
 
 ```
 lake build --wfail                       # the proofs and the native realization
@@ -132,4 +138,6 @@ cc -O2 -Ic -o /tmp/rx_cli_match c/cli_match.c
 lake env lean --run scripts/GenMatch.lean 2000 5 1 | /tmp/rx_cli_match   # cases, length, seed
 ```
 
-Repo-root `scripts/native_ci.sh` runs `RegexDemo.lean` in every execution mode.
+`scripts/native_ci.sh` (repo root) runs `RegexDemo.lean` in the auto, forced-interp,
+W^X-denied, and host/none modes. It checks that each theorem has exactly one observation axiom of
+the expected kind.
