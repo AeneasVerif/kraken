@@ -324,6 +324,8 @@ def _root_.Instr.excluded : Instr → Bool
   -- differ in which registers they clear, and Kraken's one joint choice does not include the
   -- outcome of older Intel processors (RCX's upper half only). GAP-14, AeneasVerif/kraken#252.
   | .regular .W32 _ (.movs true) | .regular .W32 _ (.stos true) => true
+  -- Working branch only: `div` and `idiv` until their proofs exist.
+  | .regular _ _ (.div _) | .regular _ _ (.idiv _) => true
   | _ => false
 
 /-- The per-instruction headline: Kraken's semantics of `i` agree with Intel's spec, up to `Rel`

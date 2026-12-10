@@ -1318,6 +1318,16 @@ theorem imul1_rows_ok (w : Width) (src : RegOrMem w) : ∀ r ∈ imul1Rows w src
   simp only [imul1Rows, List.mem_singleton] at hr; subst hr
   cases w <;> rcases src with s | m <;> rowOk
 
+theorem div_rows_ok (w : Width) (src : RegOrMem w) : ∀ r ∈ divRows w src, r.Ok := by
+  intro r hr
+  simp only [divRows, List.mem_singleton] at hr; subst hr
+  cases w <;> rcases src with s | m <;> rowOk
+
+theorem idiv_rows_ok (w : Width) (src : RegOrMem w) : ∀ r ∈ idivRows w src, r.Ok := by
+  intro r hr
+  simp only [idivRows, List.mem_singleton] at hr; subst hr
+  cases w <;> rcases src with s | m <;> rowOk
+
 theorem imul_imm_rows_ok (val : Val) (w : Width) (hw : w ≠ .W8) (d : Reg w) (s : RegOrMem w) (c : ConstExpr) :
     ∀ r ∈ imulImmRows val w d s c, r.Ok := by
   intro r hr
@@ -1799,6 +1809,8 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case not => exact un_rows_ok .not (by simp) _ _
   case mul => exact mul_rows_ok _ _
   case imul1 => exact imul1_rows_ok _ _
+  case div => exact div_rows_ok _ _
+  case idiv => exact idiv_rows_ok _ _
   case adcx => exact adx_rows_ok false _ _ _
   case adox => exact adx_rows_ok true _ _ _
   case imul => exact imul_rows_ok _ _ _ _ _
@@ -1906,6 +1918,8 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case setcc cc dst => exact rows32_ok _ _ (rows_ok64_regular w (.setcc cc dst) val rfl)
     case mul src => exact rows32_ok _ _ (rows_ok64_regular w (.mul src) val rfl)
     case imul1 src => exact rows32_ok _ _ (rows_ok64_regular w (.imul1 src) val rfl)
+    case div src => exact rows32_ok _ _ (rows_ok64_regular w (.div src) val rfl)
+    case idiv src => exact rows32_ok _ _ (rows_ok64_regular w (.idiv src) val rfl)
     case adcx d src => exact rows32_ok _ _ (rows_ok64_regular w (.adcx d src) val rfl)
     case adox d src => exact rows32_ok _ _ (rows_ok64_regular w (.adox d src) val rfl)
     case push s => exact rows32_ok _ _ (rows_ok64_regular w (.push s) val rfl)

@@ -207,6 +207,16 @@ def Log2 (x : Int) : Int :=
 /-- `Std::Integer::Align_Down(x, alignment)`: the greatest multiple of `alignment ≥ 1` (checked) not
 greater than `x` (language reference, "Integer functions"). -/
 def Align_Down (x a : Int) : Int := checked (0 < a) s!"Align_Down {x} {a}" (a * (x / a))
+/-- `Std::Integer::Truncated_Divide(x, y)`, whose code the spec does not publish: `x / y` rounded
+towards zero (its examples: `5, -2` gives `-2`, `-5, 2` gives `-2`), for `y ≠ 0` (checked; its
+callers, `DIV` and `IDIV`, raise #DE on a zero divisor first). -/
+def Truncated_Divide (x y : Int) : Int :=
+  checked (y != 0) s!"Truncated_Divide {x} {y}" (x.tdiv y)
+/-- `Std::Integer::Truncated_Remainder(x, y)`: the remainder of `Truncated_Divide`, so that
+`x == Truncated_Divide(x, y) * y + Truncated_Remainder(x, y)` (its description); `y ≠ 0`
+(checked). -/
+def Truncated_Remainder (x y : Int) : Int :=
+  checked (y != 0) s!"Truncated_Remainder {x} {y}" (x.tmod y)
 /-- `Std::Bits::Rotate_Right(x, amount)`: `x` rotated right by `amount ≥ 0` (checked), modulo its width
 (language reference, "Bitvector functions"). -/
 def Rotate_Right (a : Bits) (n : Int) : Bits :=

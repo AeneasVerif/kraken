@@ -661,6 +661,18 @@ def imul1Rows (w : Width) (src : RegOrMem w) : List Row :=
     | true, false => .IMUL_GPR8 | true, true => .IMUL_MEMb
     | false, false => .IMUL_GPRv | false, true => .IMUL_MEMv) [.ofRm src]]
 
+/-- The rows for `div src` (`F6 /6`, `F7 /6`): `AX` or `rDX:rAX` divided by `src`, unsigned. -/
+def divRows (w : Width) (src : RegOrMem w) : List Row :=
+  [row w (match w == .W8, isMem src with
+    | true, false => .DIV_GPR8 | true, true => .DIV_MEMb
+    | false, false => .DIV_GPRv | false, true => .DIV_MEMv) [.ofRm src]]
+
+/-- The rows for `idiv src` (`F6 /7`, `F7 /7`): as `div`, signed. -/
+def idivRows (w : Width) (src : RegOrMem w) : List Row :=
+  [row w (match w == .W8, isMem src with
+    | true, false => .IDIV_GPR8 | true, true => .IDIV_MEMb
+    | false, false => .IDIV_GPRv | false, true => .IDIV_MEMv) [.ofRm src]]
+
 /-- The rows for `imul d, s, c` (`6B /r ib`, `69 /r iz`): `d` gets `s` times the immediate `c`, in
 the short form when `c` fits in a sign-extended byte. -/
 def imulImmRows (val : Val) (w : Width) (d : Reg w) (s : RegOrMem w) (c : ConstExpr) : List Row :=
@@ -1729,6 +1741,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.test a b) => testRows val w a b
   | .regular .W64 w (.mul src) => mulRows w src
   | .regular .W64 w (.imul1 src) => imul1Rows w src
+  | .regular .W64 w (.div src) => divRows w src
+  | .regular .W64 w (.idiv src) => idivRows w src
   | .regular .W64 w (.adcx d src) => adxRows false w d src
   | .regular .W64 w (.adox d src) => adxRows true w d src
   | .regular .W64 w (.mulx hi lo src) => mulxRows w hi lo src
@@ -1784,6 +1798,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.setcc cc dst) => rows32 dst.mem? (setRows cc w dst)
   | .regular .W32 w (.mul src) => rows32 src.mem? (mulRows w src)
   | .regular .W32 w (.imul1 src) => rows32 src.mem? (imul1Rows w src)
+  | .regular .W32 w (.div src) => rows32 src.mem? (divRows w src)
+  | .regular .W32 w (.idiv src) => rows32 src.mem? (idivRows w src)
   | .regular .W32 w (.adcx d src) => rows32 src.mem? (adxRows false w d src)
   | .regular .W32 w (.adox d src) => rows32 src.mem? (adxRows true w d src)
   | .regular .W32 w (.push src) => rows32 src.mem? (pushRows val w src)

@@ -93,6 +93,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.mul src) | .regular .W64 _ (.inc src) | .regular .W64 _ (.dec src)
   | .regular .W64 _ (.neg src) | .regular .W64 _ (.not src) => src.inScope
   | .regular .W64 _ (.imul1 src) => src.inScope
+  | .regular .W64 _ (.div src) | .regular .W64 _ (.idiv src) => src.inScope
   | .regular .W64 _ (.adcx _ src) | .regular .W64 _ (.adox _ src) => src.inScope
   | .regular .W64 _ (.mulx _ _ src) => src.inScope
   | .regular .W64 _ (.rorx _ src _) | .regular .W64 _ (.shlx _ src _) | .regular .W64 _ (.shrx _ src _)
@@ -157,6 +158,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.cmovcc _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.setcc _ dst) => memInScope32 dst.mem?
   | .regular .W32 _ (.mul src) | .regular .W32 _ (.imul1 src) => memInScope32 src.mem?
+  | .regular .W32 _ (.div src) | .regular .W32 _ (.idiv src) => memInScope32 src.mem?
   | .regular .W32 _ (.adcx _ src) | .regular .W32 _ (.adox _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.push src) => memInScope32 src.mem?
   | .regular .W32 _ (.pop dst) => memInScope32 dst.mem?
@@ -297,6 +299,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W64 w (.mul src) | .regular .W64 w (.inc src) | .regular .W64 w (.dec src)
   | .regular .W64 w (.neg src) | .regular .W64 w (.not src) => src.ok val && rexOk w src.needsRex src.isHigh
   | .regular .W64 w (.imul1 src) => src.ok val && rexOk w src.needsRex src.isHigh
+  | .regular .W64 w (.div src) | .regular .W64 w (.idiv src) => src.ok val && rexOk w src.needsRex src.isHigh
   -- `adcx` and `adox` exist at 32 and 64 bits only.
   | .regular .W64 w (.adcx _ src) | .regular .W64 w (.adox _ src) => (w == .W32 || w == .W64) && src.ok val
   -- `mulx` exists at 32 and 64 bits only.
@@ -407,6 +410,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W32 w (.xchg dst src) => dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh)
   | .regular .W32 w (.mul src) => src.ok val && rexOk w src.needsRex src.isHigh
   | .regular .W32 w (.imul1 src) => src.ok val && rexOk w src.needsRex src.isHigh
+  | .regular .W32 w (.div src) | .regular .W32 w (.idiv src) => src.ok val && rexOk w src.needsRex src.isHigh
   | .regular .W32 w (.adcx _ src) | .regular .W32 w (.adox _ src) => (w == .W32 || w == .W64) && src.ok val
   | .regular .W32 w (.mulx _ _ src) => (w == .W32 || w == .W64) && src.ok val
   | .regular .W32 w (.shlx _ src _) | .regular .W32 w (.shrx _ src _) | .regular .W32 w (.sarx _ src _) =>

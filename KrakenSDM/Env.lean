@@ -184,6 +184,7 @@ def BPL := gprPartRead 5 0 8
 def SIL := gprPartRead 6 0 8
 def DIL := gprPartRead 7 0 8
 def AX := gprPartRead 0 0 16
+def DX := gprPartRead 2 0 16
 def AL_write := gprPartWrite 0 0 8
 def CL_write := gprPartWrite 1 0 8
 def DL_write := gprPartWrite 2 0 8
@@ -197,6 +198,7 @@ def BPL_write := gprPartWrite 5 0 8
 def SIL_write := gprPartWrite 6 0 8
 def DIL_write := gprPartWrite 7 0 8
 def AX_write := gprPartWrite 0 0 16
+def DX_write := gprPartWrite 2 0 16
 
 def regIndex (i : Int) : Outcome (Fin 32) :=
   if h : 0 ≤ i ∧ i < 32 then .ok ⟨i.toNat, by omega⟩ else .fail s!"register index {i}"

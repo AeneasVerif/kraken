@@ -674,6 +674,17 @@ theorem isEncodable_test_imm (w : Width) (a : RegOrMem w) (c : ConstExpr) (val :
     (Instr.regular .W64 w (.test a (.imm c))).isEncodable val = (immOk w (val c) && a.ok val && rexOk w a.needsRex a.isHigh) :=
   rfl
 
+theorem rows_div (w : Width) (src : RegOrMem w) (val : Val) :
+    rows (.regular .W64 w (.div src)) val = divRows w src := rfl
+theorem inScope_div (w : Width) (src : RegOrMem w) : (Instr.regular .W64 w (.div src)).inScope = src.inScope := rfl
+theorem isEncodable_div (w : Width) (src : RegOrMem w) (val : Val) :
+    (Instr.regular .W64 w (.div src)).isEncodable val = (src.ok val && rexOk w src.needsRex src.isHigh) := rfl
+theorem rows_idiv (w : Width) (src : RegOrMem w) (val : Val) :
+    rows (.regular .W64 w (.idiv src)) val = idivRows w src := rfl
+theorem inScope_idiv (w : Width) (src : RegOrMem w) : (Instr.regular .W64 w (.idiv src)).inScope = src.inScope := rfl
+theorem isEncodable_idiv (w : Width) (src : RegOrMem w) (val : Val) :
+    (Instr.regular .W64 w (.idiv src)).isEncodable val = (src.ok val && rexOk w src.needsRex src.isHigh) := rfl
+
 theorem rows_imul1 (w : Width) (src : RegOrMem w) (val : Val) :
     rows (.regular .W64 w (.imul1 src)) val = imul1Rows w src := rfl
 theorem inScope_imul1 (w : Width) (src : RegOrMem w) : (Instr.regular .W64 w (.imul1 src)).inScope = src.inScope := rfl
@@ -1159,6 +1170,28 @@ theorem imul1_encodable (w : Width) (src : RegOrMem w) (val : Val) :
   rw [encodings_isEmpty]
   rw [rows_imul1, inScope_imul1, isEncodable_imul1]
   simp only [imul1Rows, List.any_cons, List.any_nil, Bool.or_false]
+  rw [row_encode_isSome _ _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB]),
+    rexInfo_ofRm]
+  simp only [rexOk]
+  cases src.inScope <;> cases src.ok val <;> cases src.isHigh <;> cases src.needsRex <;> cases w <;> rfl
+
+theorem div_encodable (w : Width) (src : RegOrMem w) (val : Val) :
+    (encodings (.regular .W64 w (.div src)) val).isEmpty =
+      !((Instr.regular .W64 w (.div src)).inScope && (Instr.regular .W64 w (.div src)).isEncodable val) := by
+  rw [encodings_isEmpty]
+  rw [rows_div, inScope_div, isEncodable_div]
+  simp only [divRows, List.any_cons, List.any_nil, Bool.or_false]
+  rw [row_encode_isSome _ _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB]),
+    rexInfo_ofRm]
+  simp only [rexOk]
+  cases src.inScope <;> cases src.ok val <;> cases src.isHigh <;> cases src.needsRex <;> cases w <;> rfl
+
+theorem idiv_encodable (w : Width) (src : RegOrMem w) (val : Val) :
+    (encodings (.regular .W64 w (.idiv src)) val).isEmpty =
+      !((Instr.regular .W64 w (.idiv src)).inScope && (Instr.regular .W64 w (.idiv src)).isEncodable val) := by
+  rw [encodings_isEmpty]
+  rw [rows_idiv, inScope_idiv, isEncodable_idiv]
+  simp only [idivRows, List.any_cons, List.any_nil, Bool.or_false]
   rw [row_encode_isSome _ _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB]),
     rexInfo_ofRm]
   simp only [rexOk]
@@ -2502,6 +2535,12 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case imul1 src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.imul1 src)) src.mem? val rfl rfl rfl
           (inScope_of_memInScope32 src) (imul1_encodable _ _ _)
+      case div src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.div src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (div_encodable _ _ _)
+      case idiv src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.idiv src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (idiv_encodable _ _ _)
       case adcx d src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.adcx d src)) src.mem? val rfl rfl rfl
           (inScope_of_memInScope32 src) (adx_encodable false _ _ _ _ _ (fun _ => rfl) rfl rfl)
@@ -2607,6 +2646,8 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case cmp => exact alu_encodable _ _ _ (AluInstr.cmp _) _ _ _
     case mul => exact mul_encodable _ _ _
     case imul1 => exact imul1_encodable _ _ _
+    case div => exact div_encodable _ _ _
+    case idiv => exact idiv_encodable _ _ _
     case adcx => exact adx_encodable false _ _ _ _ _ (fun _ => rfl) rfl rfl
     case adox => exact adx_encodable true _ _ _ _ _ (fun _ => rfl) rfl rfl
     case mulx => exact mulx_encodable _ _ _ _ _

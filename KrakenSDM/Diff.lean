@@ -429,8 +429,10 @@ where
     | 1 =>
       let w ← rndWidth
       let o ← rndRm w
-      match ← (rnd 15 : R Nat) with
+      match ← (rnd 17 : R Nat) with
       | 0 => return .regular (← rndAw o) w (.mul o)
+      | 15 => return .regular (← rndAw o) w (.div o)
+      | 16 => return .regular (← rndAw o) w (.idiv o)
       | 11 => return .regular (← rndAw o) w (.shlx (← rndReg w) o (← rndReg w))
       | 12 => return .regular (← rndAw o) w (.shrx (← rndReg w) o (← rndReg w))
       | 13 => return .regular (← rndAw o) w (.sarx (← rndReg w) o (← rndReg w))
@@ -746,6 +748,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .regular _ _ (.sar (.mem m) _) | .regular _ _ (.rol (.mem m) _) | .regular _ _ (.ror (.mem m) _)
   | .regular _ _ (.rcl (.mem m) _) | .regular _ _ (.rcr (.mem m) _)
   | .regular _ _ (.imul1 (.mem m)) | .regular _ _ (.imul _ (.mem m) _)
+  | .regular _ _ (.div (.mem m)) | .regular _ _ (.idiv (.mem m))
   | .regular _ _ (.adcx _ (.mem m)) | .regular _ _ (.adox _ (.mem m)) | .regular _ _ (.mulx _ _ (.mem m))
   | .regular _ _ (.rorx _ (.mem m) _) | .regular _ _ (.shlx _ (.mem m) _) | .regular _ _ (.shrx _ (.mem m) _)
   | .regular _ _ (.sarx _ (.mem m) _)
@@ -911,11 +914,61 @@ def placeBitOffset (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData)
   if r == .rsp && m.base == some (.reg .rsp) then return s
   return if m.base == some (.reg r) || m.idx.any (·.reg == r) then s else { s with regs := s.regs.set64 r v }
 
+/-- `v` in the low `n` bits of register `r`, the rest unchanged. -/
+def setLow (s : MachineData) (r : Reg64) (n : Nat) (v : Nat) : MachineData :=
+  let old := s.regs.get64 r
+  { s with regs := s.regs.set64 r ((old >>> n <<< n) ||| (BitVec.ofNat 64 v &&& (BitVec.allOnes 64 >>> (64 - n)))) }
+
+/-- For `div` and `idiv`, most of the time: a dividend for which the quotient is at the edge of
+the operand size (just inside or just outside), or anywhere inside, with a random remainder.
+With random registers nearly every run would raise #DE. The divisor is read from the state (its
+register or the memory `placeMemory` aimed at); when it is zero, or when the divisor or the
+operand's address uses `rax` or `rdx`, which hold the dividend, the state is left alone. -/
+def placeDivide (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : R MachineData := do
+  let ⟨aw, w, src, signed⟩ ← match i with
+    | .regular aw w (.div src) => pure (⟨aw, w, src, false⟩ : (_ : Width) × (w : Width) × RegOrMem w × Bool)
+    | .regular aw w (.idiv src) => pure ⟨aw, w, src, true⟩
+    | _ => return s
+  if (← rnd 8) == 0 then return s
+  let n := w.bits
+  let uses (r : Reg64) : Bool := r == Reg64.rax || r == Reg64.rdx
+  let raw : Option Nat := match w, src with
+    | _, .reg (.low r _) => if uses r then none else some ((s.regs.get64 r).toNat % 2 ^ n)
+    | _, .reg .bh => some ((s.regs.get64 .rbx).toNat / 256 % 256)
+    | _, .reg .ch => some ((s.regs.get64 .rcx).toNat / 256 % 256)
+    | _, .reg _ => none
+    | _, .mem m =>
+      if m.base.any (fun b => match b with | .reg r => uses r | _ => false) || m.idx.any (uses ·.reg)
+      then none else do
+        let a ← eaOf aw val s upper m
+        let bs ← s.dmem.loadBytes a (n / 8)
+        some (bs.foldr (fun b acc => acc * 256 + b.toNat) 0)
+  let some d := raw | return s
+  if d == 0 then return s
+  let dividend : Int ← if signed then do
+      let d : Int := if d ≥ 2 ^ (n - 1) then (d : Int) - 2 ^ n else d
+      let lim : Int := 2 ^ (n - 1)
+      let q : Int ← match ← rnd 6 with
+        | 0 => pure (-lim) | 1 => pure (lim - 1) | 2 => pure lim | 3 => pure (-lim - 1)
+        | _ => pure ((← rnd (2 ^ n) : Nat) - lim)
+      let r : Int := (← rnd d.natAbs : Nat)
+      let p := q * d
+      pure (if p < 0 || (p == 0 && (← rndBool)) then p - r else p + r)
+    else do
+      let q : Nat ← match ← rnd 5 with
+        | 0 => pure 0 | 1 => pure (2 ^ n - 1) | 2 => pure (2 ^ n)
+        | _ => rnd (2 ^ n)
+      pure ((q * d + (← rnd d) : Nat) : Int)
+  let v : Nat := (dividend % 2 ^ (2 * n)).toNat
+  if w == Width.W8 then return setLow s .rax 16 v
+  return setLow (setLow s .rax n (v % 2 ^ n)) .rdx n (v / 2 ^ n)
+
 /-- A random starting state for `i` placed at `pc` with `len` bytes. -/
 def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R MachineData := do
   let s ← placeString i (← placeStack i (← rndState))
   let s ← placeMemory i val s
   let s ← placeBitOffset i val (pc + BitVec.ofNat 64 len) s
+  let s ← placeDivide i val (pc + BitVec.ofNat 64 len) s
   placeTarget i val (pc + BitVec.ofNat 64 len) s
 
 /-- Where Kraken's run (with unspecified values zero) leaves the program counter, if it completes. -/
@@ -939,6 +992,8 @@ structure Stats where
   unsound : Nat := 0
   specFail : Nat := 0
   byForm : Std.HashMap String (Nat × Nat) := {}
+  /-- Per form, runs in which both sides fault. -/
+  faultsByForm : Std.HashMap String Nat := {}
   notes : Array String := #[]
   impreciseNames : Std.HashMap String Nat := {}
   /-- Imprecision and Kraken-only faults on instructions not listed in `imprecise`. -/
@@ -1041,7 +1096,9 @@ def oneTest (st : Stats) (maxNotes : Nat) (src : Source := ownSource) (k : Nat :
     { s with notes := if s.notes.size < maxNotes then s.notes.push (note kind why) else s.notes }
   match v with
   | .agree => return { st with agree := st.agree + 1 }
-  | .bothFault => return { st with bothFault := st.bothFault + 1 }
+  | .bothFault =>
+    let fb := st.faultsByForm.insert formName (st.faultsByForm.getD formName 0 + 1)
+    return { st with bothFault := st.bothFault + 1, faultsByForm := fb }
   | .krakenOnlyFault why =>
     st := { st with krakenOnlyFault := st.krakenOnlyFault + 1 }
     return if listed then st else push { st with incomplete := st.incomplete + 1 } "INCOMPLETE" why
@@ -1071,7 +1128,8 @@ def coverageSummary : String :=
 
 def Stats.report (st : Stats) : String :=
   let forms := st.byForm.toList.toArray.qsort (fun a b => a.1 < b.1)
-  let lines := forms.toList.map fun (f, (n, b)) => s!"  {f}: {n} runs, {b} bad"
+  let lines := forms.toList.map fun (f, (n, b)) =>
+    s!"  {f}: {n} runs, {b} bad, {st.faultsByForm.getD f 0} both fault"
   let imp := st.impreciseNames.toList.toArray.qsort (fun a b => a.1 < b.1)
   let stale := (st.listed.toList.filter fun (_, (n, i)) => n > 0 && i == 0).map (·.1)
   s!"tried {st.tried}: unencodable {st.unencodable}, agree {st.agree}, both fault {st.bothFault}, " ++
@@ -1105,6 +1163,8 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   match i with
   | .regular aw w (.mul s) => .regular aw w (.mul (rm s))
   | .regular aw w (.imul1 s) => .regular aw w (.imul1 (rm s))
+  | .regular aw w (.div s) => .regular aw w (.div (rm s))
+  | .regular aw w (.idiv s) => .regular aw w (.idiv (rm s))
   | .regular aw w (.adcx d s) => .regular aw w (.adcx d (rm s))
   | .regular aw w (.adox d s) => .regular aw w (.adox d (rm s))
   | .regular aw w (.mulx h l s) => .regular aw w (.mulx h l (rm s))

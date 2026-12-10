@@ -180,6 +180,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case cmovcc _ _ src => exact scope_of h
       case setcc _ dst => exact scope_of h
       case mul src | imul1 src | adcx _ src | adox _ src => exact scope_of h
+      case div | idiv => exact absurd hx.symm Bool.false_ne_true
       case push s => exact scope_of h
       case pop d => exact scope_of h
       case jmp t | call t => exact scope_of h
@@ -221,6 +222,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       cases w <;> rcases dst with r | m
       all_goals first | rfl | exact (not_encodable rfl h).elim | exact scope_of h
     case inc | dec | neg | not | mul | imul1 => exact scope_of h
+    case div | idiv => exact absurd hx.symm Bool.false_ne_true
     case adcx | adox | mulx => exact width_of h
     case shlx | shrx | sarx => exact width_of h
     case rorx => exact width₃_of h

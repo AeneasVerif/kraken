@@ -10,7 +10,7 @@ from __future__ import annotations
 STATE = frozenset(
     [f"R{i}" for i in range(8, 32)]
     + ["RAX", "RCX", "RDX", "RBX", "RSP", "RBP", "RSI", "RDI"]
-    + ["AL", "CL", "DL", "BL", "AH", "CH", "DH", "BH", "SPL", "BPL", "SIL", "DIL", "AX"]
+    + ["AL", "CL", "DL", "BL", "AH", "CH", "DH", "BH", "SPL", "BPL", "SIL", "DIL", "AX", "DX"]
     + ["RIP", "RFLAGS", "CR0", "CR3", "CR4", "IA32_EFER", "XCR0", "MXCSR", "CPL"]
     + ["CS", "DS", "SS", "ES", "FS", "GS", "Next_IP", "Branch_Taken", "Default_Error_Code", "SSP"]
     + ["Repeat_String_Operation"]
@@ -42,6 +42,9 @@ PURE = {
     # `PSHUFD`/`PSHUFB`'s index width; the spec calls them on powers of two only (`Isa.Log2`).
     "Log2": "Isa.Log2",
     "Integer::Align_Down": "Isa.Align_Down",
+    # `DIV`, `IDIV`: integer division rounding towards zero, and its remainder.
+    "Truncated_Divide": "Isa.Truncated_Divide",
+    "Truncated_Remainder": "Isa.Truncated_Remainder",
     # The shifts and rotations (the shift family and the SHA helpers).
     "Shift_Left_Logical": "Isa.Shift_Left_Logical",
     "Shift_Right_Logical": "Isa.Shift_Right_Logical",

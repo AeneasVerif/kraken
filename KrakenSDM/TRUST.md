@@ -135,12 +135,18 @@ transcription notes.
   multiple not above `x` both as an unsigned and, in two's complement, as a signed number, so the
   model does not depend on which reading the spec means; the sign-extended offset is then added to
   the effective address modulo 2^64.
+- `Isa.Truncated_Divide` and `Isa.Truncated_Remainder` (`Std::Integer::Truncated_Divide`,
+  `Truncated_Remainder`, called only by `DIV` and `IDIV`), published as signatures with examples:
+  division rounding towards zero (`5, -2` gives `-2`, `-5, 2` gives `-2`) and its remainder, which
+  satisfies `x == Truncated_Divide(x, y) * y + Truncated_Remainder(x, y)`. Modelled as Lean's
+  `Int.tdiv` and `Int.tmod`, which are exactly those. A zero divisor is a checked-mode violation;
+  both callers raise #DE on one before calling them.
 
 ## `Env.lean`: the machine
 
 | Item | What it replaces | Notes |
 |---|---|---|
-| `St`, register accessors | Unpublished register declarations | GPR sub-registers (`AH` etc.) merge into the 64-bit register |
+| `St`, register accessors | Unpublished register declarations | GPR sub-registers (`AH`, `AX`, `DX` etc.) merge into the 64-bit register; `DX` (bits 15:0 of `RDX`) is read and written by `DIV` and `IDIV`. `EAX` and `EDX` are published and translated |
 | `RFLAGS_Type`, `CR0_Type`, `CR3_Type`, `CR4_Type`, `IA32_EFER_Type`, `XCR0_Type`, `IA32_U_CET_Type`, `MXCSR_Type` fields | Unpublished bitfield layouts | Bit positions from the SDM; only the fields the spike uses |
 | `St.mxcsr`, `MXCSR`, `MXCSR_write`, `MXCSR_Type` (`Exception_Flags` 5:0, `DAZ` 6, `Exception_Masks` 12:7, `OM` 10, `UM` 11, `RC` 14:13, `FTZ` 15, `set_Exception_Flags`) | The SSE control and status register, unpublished state | Layout from SDM Volume 1, section 10.2.3. `DAZ16` and `FTZ16` have no accessor on purpose: the spec reads them only for 16-bit floating point (`FP::Get_DAZ`, `FP::Get_FTZ`, `Check_MXCSR_Reserved_Bits`), and their bit positions are published nowhere at the pin, so any use must fail rather than read a guessed bit. `Rel.mxcsr` constrains bits 6 to 15 (GAP-12) |
 | `IA32_CET`, `SSP`, `CET::Check_Return_RIP`, `CET::Shadow_Stack_Push`, `CET::Set_Tracker_Status` | CET state and shadow-stack operations | All fail. The spec reaches them only when `CR4.CET` is set (`CET::Is_Shadow_Stack_Enabled` and `Is_End_Branch_Enabled_And_Not_Suppressed`, translated); `Inv.noCet` keeps `CR4.CET` clear (GAP-5) |

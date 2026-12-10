@@ -21,7 +21,7 @@ from isa_ast import TranslateError
 
 # Instruction files in scope, and which of their forms to translate. A form is translated if it is
 # valid in 64-bit mode, has no `lock` prefix (`GAPS.md`, GAP-3), and is not excluded by name here.
-SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xml", "ADCX.xml", "ADOX.xml", "PADDB-PADDW-PADDD-PADDQ.xml", "Jcc.xml",
+SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xml", "DIV.xml", "IDIV.xml", "ADCX.xml", "ADOX.xml", "PADDB-PADDW-PADDD-PADDQ.xml", "Jcc.xml",
                "ADC.xml", "SBB.xml", "AND.xml", "OR.xml", "XOR.xml", "CMP.xml",
                "INC.xml", "DEC.xml", "NEG.xml", "NOT.xml", "TEST.xml",
                "MOV.xml", "MOVSX-MOVSXD.xml", "MOVZX.xml", "LEA.xml", "CMOVcc.xml", "SETcc.xml", "BSWAP.xml",
