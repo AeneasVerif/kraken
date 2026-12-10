@@ -1600,7 +1600,6 @@ public import LeanQbe.T.Examples.Sundance.Check.Full
 public import LeanQbe.T.Examples.Sundance.Check.Header
 public import LeanQbe.T.Examples.Sundance.Check.HeaderElab
 public import LeanQbe.T.Examples.Sundance.Check.Rules
-public import LeanQbe.T.Examples.Sundance.Check.RulesArray
 public import LeanQbe.T.Examples.Sundance.Check.SubBvpLrat
 public import LeanQbe.T.Examples.Sundance.Check.SubCcLfk
 public import LeanQbe.T.Examples.Sundance.Check.Validate
@@ -1615,7 +1614,6 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRules3b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRules4a
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRules4b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRules4c
-public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRulesArray
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubBvp1
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubBvp1b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubBvp2
@@ -1642,7 +1640,6 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Check.WireHelpers
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.WireView
 public import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
 public import LeanQbe.T.Examples.Sundance.Proofs.DualArchCert
-public import LeanQbe.T.Examples.Sundance.Proofs.Lib.ArrayBridges
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.DagEval
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.DagEvalTyped
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.HelperSpecs
@@ -1663,7 +1660,6 @@ public import LeanQbe.T.Examples.Sundance.Ref.Corpus
 public import LeanQbe.T.Examples.Sundance.Ref.Wire
 public import LeanQbe.T.Examples.Sundance.Spec.Check
 public import LeanQbe.T.Examples.Sundance.Spec.Check.Base
-public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_array
 public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_dt_quant
 public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_bvp
 public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_cc
@@ -1677,7 +1673,6 @@ public import LeanQbe.T.Examples.Sundance.Spec.Check.sundance_check_bytes
 public import LeanQbe.T.Examples.Sundance.Spec.Core
 public import LeanQbe.T.Examples.Sundance.Spec.SmtExt
 public import LeanQbe.T.Examples.Sundance.Spec.StepSound
-public import LeanQbe.T.Examples.Sundance.Spec.StepSoundArray
 public import LeanQbe.T.Examples.Sundance.Src.Arena
 public import LeanQbe.T.Examples.Sundance.Src.ArrayTheory
 public import LeanQbe.T.Examples.Sundance.Src.BvLower
