@@ -9,12 +9,13 @@ public import LeanQbe.T.FastInterp.ByteArrayLE
 public import LeanQbe.T.FastInterp.Descr
 
 /-!
-# K=32 Mined CFG-Safe Superinstruction Specification & Scanner (`SuperOpSpec`)
+# Mined CFG-Safe Superinstruction Specification & Scanner (`SuperOpSpec`)
 
-Defines the unified `K=32` CFG-safe mixed pair/triple superinstruction table mined across all 5
-mainline FastInterp workloads (`Kissat`, `Arisca`, `BV`, `BigNum`, `LRAT`), together with:
-* `disp41` primary/secondary opcode layout (`0..40` hottest ops, `41..111` secondary ops,
-  `255` cold escape),
+Defines the unified 62-entry (`superTable.size = 62`) CFG-safe mixed pair/triple superinstruction
+table mined across all 5 mainline FastInterp workloads (`Kissat`, `Arisca`, `BV`, `BigNum`,
+`LRAT`), together with:
+* Flat `Pack64` opcode layout (`0..40` primary hot base ops & superops, `41..126` & `136..142`
+  secondary/promoted base ops & superops, `143..173` extended superops, `255` cold escape),
 * `BaseKind` single-word instruction shapes and `decodeBaseWord` field decoding,
 * Untrusted CFG-safe peephole scanner (`scanSuperOps`) using straight-line non-target runs,
 * Trusted decidable validators (`verifySuperScan` over scan plans and `verifySuperWords` over packed
@@ -224,7 +225,7 @@ public inductive SuperChain where
   | triAddLdSubb
   deriving DecidableEq, Repr, Inhabited
 
-/-- Descriptor for one entry in the `K=32` superinstruction table.
+/-- Descriptor for one entry in the 62-entry `superTable` (`superTable.size = 62`).
 `skipDead` bitmask: `0` = commit all destinations; `1` = skip `d1` (validated dead/overwritten);
 `3` = skip `d1` and `d2` (both validated dead/overwritten). -/
 public structure SuperDesc where
@@ -234,8 +235,8 @@ public structure SuperDesc where
   skipDead : UInt8 := 0
   deriving DecidableEq, Repr, Inhabited
 
-/-- Unified `K=32` CFG-safe chain-validated mixed pair/triple superinstruction table with `disp41`
-opcodes (`0..40` primary, `41..111` secondary). -/
+/-- Unified 62-entry (`superTable.size = 62`) CFG-safe chain-validated mixed pair/triple
+superinstruction table (`0..40` primary, `43..79` secondary, `143..173` extended superops). -/
 @[expose] public def superTable : Array SuperDesc := #[
   ⟨2,  .triple .shlI64 .addM64 .ld8,    .triShlAddLd,      1⟩,
   ⟨5,  .pair   .shlI64 .addM64,         .pairD1EqS3NeS2,   0⟩,
@@ -301,17 +302,27 @@ opcodes (`0..40` primary, `41..111` secondary). -/
   ⟨173, .pair  .jtstC8 .ld4x,           .none,             0⟩
 ]
 
-/-- Structural linear lookup over `superTable[0..n)` (`0`-bloat, axiom-free spec). -/
-@[expose] public def superIdxOfOpAux (op : UInt8) : Nat → Option Nat
-  | 0 => none
-  | n + 1 =>
-    if h : n < superTable.size then
-      if (superTable[n]'h).op = op then some n else superIdxOfOpAux op n
-    else superIdxOfOpAux op n
-
-/-- Lookup from super opcode byte to index `0..61` in `superTable`. -/
+/-- Direct `O(1)` lookup from super opcode byte to index `0..61` in `superTable`
+(`superTable.size = 62`). -/
 @[expose] public def superIdxOfOp? (op : UInt8) : Option Nat :=
-  superIdxOfOpAux op superTable.size
+  match op with
+  | 2   => some 0  | 5   => some 1  | 7   => some 2  | 8   => some 3
+  | 14  => some 4  | 15  => some 5  | 19  => some 6  | 20  => some 7
+  | 23  => some 8  | 24  => some 9  | 30  => some 10 | 33  => some 11
+  | 36  => some 12 | 38  => some 13 | 40  => some 14 | 43  => some 15
+  | 52  => some 16 | 53  => some 17 | 54  => some 18 | 55  => some 19
+  | 56  => some 20 | 59  => some 21 | 60  => some 22 | 62  => some 23
+  | 63  => some 24 | 64  => some 25 | 69  => some 26 | 71  => some 27
+  | 73  => some 28 | 76  => some 29 | 79  => some 30 | 143 => some 31
+  | 144 => some 32 | 145 => some 33 | 146 => some 34 | 147 => some 35
+  | 148 => some 36 | 149 => some 37 | 150 => some 38 | 151 => some 39
+  | 152 => some 40 | 153 => some 41 | 154 => some 42 | 155 => some 43
+  | 156 => some 44 | 157 => some 45 | 158 => some 46 | 159 => some 47
+  | 160 => some 48 | 161 => some 49 | 162 => some 50 | 163 => some 51
+  | 164 => some 52 | 165 => some 53 | 166 => some 54 | 167 => some 55
+  | 168 => some 56 | 169 => some 57 | 170 => some 58 | 171 => some 59
+  | 172 => some 60 | 173 => some 61
+  | _ => none
 
 /-- Array-free leading `BaseKind` lookup for super opcodes (`0` external `superTable` symbol). -/
 @[expose, always_inline] public def superFirstKind? : UInt8 → Option BaseKind
@@ -738,7 +749,8 @@ private def dpTileRun (code : Array Instr) (kinds : Array (Option BaseKind)) (lo
   return out
 
 /-- Untrusted CFG-safe peephole scanner producing a plan array of size `P.code.size` where
-`0` = emit base opcode, `sid + 1` (`sid < 32`) = fuse `superTable[sid]` starting at `pc`. -/
+`0` = emit base opcode, `sid + 1` (`sid < superTable.size`, `62`) = fuse `superTable[sid]`
+starting at `pc`. -/
 public def scanSuperOps (P : Prog) : Array UInt8 := Id.run do
   let n := P.code.size
   if n < 2 then return Array.replicate n 0
@@ -875,24 +887,30 @@ public theorem superTable_wf :
       | none => false) = true := by
   decide
 
-private theorem superIdxOfOpAux_spec (op : UInt8) :
-    ∀ n sid, superIdxOfOpAux op n = some sid →
-      ∃ (hs : sid < superTable.size), (superTable[sid]'hs).op = op
-  | 0, _, h => nomatch h
-  | n + 1, sid, h => by
-    unfold superIdxOfOpAux at h
-    split at h
-    · next hn =>
-      split at h
-      · next heq => cases h; exact ⟨hn, heq⟩
-      · exact superIdxOfOpAux_spec op n sid h
-    · exact superIdxOfOpAux_spec op n sid h
-
-/-- Every byte `op` accepted by `superIdxOfOp?` has `sid < 45` and `(superTable[sid]).op = op`. -/
+/-- Every byte `op` accepted by `superIdxOfOp?` has `sid < superTable.size` (`62`) and
+`(superTable[sid]).op = op`. -/
 public theorem superIdxOfOp?_spec {op : UInt8} {sid : Nat}
     (h : superIdxOfOp? op = some sid) :
-    ∃ (hs : sid < superTable.size), (superTable[sid]'hs).op = op :=
-  superIdxOfOpAux_spec op superTable.size sid h
+    ∃ (hs : sid < superTable.size), (superTable[sid]'hs).op = op := by
+  unfold superIdxOfOp? at h
+  split at h <;> cases h <;> exact ⟨by decide, rfl⟩
+
+/-- Every descriptor `desc` returned by `superDescOfOp? op` comes from a valid `superTable[sid]`
+entry (`sid < superTable.size`, `62`) with `desc.op = op`. -/
+public theorem superDescOfOp?_spec {op : UInt8} {desc : SuperDesc}
+    (h : superDescOfOp? op = some desc) :
+    ∃ (sid : Nat) (hs : sid < superTable.size),
+      superTable[sid]'hs = desc ∧ desc.op = op := by
+  unfold superDescOfOp? at h
+  cases hidx : superIdxOfOp? op with
+  | none => rw [hidx] at h; cases h
+  | some sid =>
+    rw [hidx] at h
+    dsimp only at h
+    obtain ⟨hs, hop⟩ := superIdxOfOp?_spec hidx
+    rw [Array.getElem?_eq_getElem hs] at h
+    cases h
+    exact ⟨sid, hs, rfl, hop⟩
 
 /-- Every superinstruction opcode in `superTable` is disjoint from every `BaseKind.opcode` and
 `coldOpcode` (`255`), and `BaseKind.opcode` is injective. -/
