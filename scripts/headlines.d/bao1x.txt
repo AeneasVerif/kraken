@@ -293,6 +293,12 @@ LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xModWordPkg_sound
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xQuartzPkgSb_valid
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xQuartzPkgSb_parse
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xModWordPkg_calleesOk
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xModWordPkg_root
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore ZeroGapCore.canonicalBaochipPiLit_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore ZeroGapCore.projSiliconOut_getLsbD_eq_srcBit
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore ZeroGapCore.baochip1xZeroGapCert_of_posts
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore ZeroGapCore.baochip1x_zero_gap_live
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore CecCore.miterEquiv_of_chunkCecFdPost
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore CecCore.quartzComb_eq_elabNetlist_of_cecFdPost
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore CecCore.quartzSeq_bvTraceEquiv_elabNetlist_of_miterEquiv
