@@ -37,9 +37,12 @@ open LeanQbe.T LeanQbe.T.Native
 public theorem allBelow_iff (n : Nat) (p : Nat → Bool) :
     allBelow n p = true ↔ ∀ i, i < n → p i = true := by
   induction n with
-  | zero => simp [allBelow]
+  | zero =>
+    change true = true ↔ _
+    exact ⟨fun _ i hi => absurd hi (Nat.not_lt_zero i), fun _ => rfl⟩
   | succ k ih =>
-    simp only [allBelow, Bool.and_eq_true, ih]
+    change (allBelow k p && p k) = true ↔ _
+    rw [Bool.and_eq_true, ih]
     constructor
     · intro ⟨hk, hp⟩ i hi
       rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
@@ -52,10 +55,11 @@ public theorem rangeAll_iff (base count : Nat) (p : Nat → Bool) :
     rangeAll base count p = true ↔ ∀ i, base ≤ i → i < base + count → p i = true := by
   induction count generalizing base with
   | zero =>
-    simp only [rangeAll, Nat.add_zero, true_iff]
-    intro i h1 h2; omega
+    change true = true ↔ _
+    exact ⟨fun _ i h1 h2 => by omega, fun _ => rfl⟩
   | succ k ih =>
-    simp only [rangeAll, Bool.and_eq_true, ih (base + 1)]
+    change (p base && rangeAll (base + 1) k p) = true ↔ _
+    rw [Bool.and_eq_true, ih (base + 1)]
     constructor
     · intro ⟨hb, hr⟩ i h1 h2
       rcases Nat.eq_or_lt_of_le h1 with rfl | hlt
@@ -87,11 +91,12 @@ public theorem wfRange_get {code : Array Instr} {fns : Array FnInfo} {fn : FnInf
   | zero => intro _ _ hk; cases hk
   | succ m ih =>
     intro k hwf hk
-    simp only [wfRange] at hwf
+    dsimp only [wfRange] at hwf
     cases hget : code[start]? with
-    | none => simp [hget] at hwf
+    | none => rw [hget] at hwf; cases hwf
     | some ins0 =>
-      simp only [hget, Bool.and_eq_true] at hwf
+      rw [hget] at hwf; dsimp only at hwf
+      simp only [Bool.and_eq_true] at hwf
       cases k with
       | zero =>
         refine ⟨ins0, ?_, hwf.1⟩
@@ -108,13 +113,13 @@ public theorem isTerm_eq_isTerminator (ins : Instr) :
 
 public theorem progClosed_eq_closed (P : Prog) :
     progClosed P = P.closed := by
-  simp only [progClosed, Prog.closed]
+  dsimp only [progClosed, Prog.closed]
   have hfn : (fnClosed P.code) = (FnInfo.closed P.code) := by
     funext fn
-    simp only [fnClosed, FnInfo.closed]
+    dsimp only [fnClosed, FnInfo.closed]
     cases P.code[fn.entry.toNat + fn.codeLen.toNat - 1]? with
     | none => rfl
-    | some ins => simp [isTerm_eq_isTerminator]
+    | some ins => exact isTerm_eq_isTerminator ins
   rw [hfn]
 
 private theorem array_getD_lt {α : Type} (xs : Array α) {i : Nat} (d : α) (hi : i < xs.size) :
@@ -138,8 +143,9 @@ public theorem remapInstr_wf {fns fns' : Array FnInfo} {fn fn' : FnInfo}
       tgtInRange fn' (UInt32.ofNat (fn'.entry.toNat + pm.getD (tgt.toNat - e) 0)) = true) :
     (remapInstr pm e fn'.entry.toNat ins).wf fns' fn' = true := by
   rcases hsig with ⟨_, hrc, hns⟩
-  cases ins <;>
-    simp only [remapInstr, Instr.wf, hns, hrc] at hwf ⊢
+  cases ins <;> (
+    dsimp only [remapInstr, Instr.wf] at hwf ⊢
+    try simp only [hns, hrc] at hwf ⊢)
   all_goals try exact hwf
   all_goals try (exact htgt _ rfl)
   all_goals try (
@@ -443,6 +449,20 @@ public theorem emitAllFns_callTables (fnNames : Array String) (builds : Array Fn
   · rfl
   termination_by builds.size - i
 
+private theorem and9_true {a b c d e f g h i : Bool}
+    (H : (((((((a && b) && c) && d) && e) && f) && g) && h) && i = true) :
+    a = true ∧ b = true ∧ c = true ∧ d = true ∧ e = true ∧
+      f = true ∧ g = true ∧ h = true ∧ i = true := by
+  have ⟨H, hi⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hh⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hg⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hf⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, he⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hd⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨H, hc⟩ := Bool.and_eq_true _ _ |>.mp H
+  have ⟨ha, hb⟩ := Bool.and_eq_true _ _ |>.mp H
+  exact ⟨ha, hb, hc, hd, he, hf, hg, hh, hi⟩
+
 public theorem verifyScan_spec {fns : Array FnInfo} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {pre : Array Instr} {pcMap : Array Nat} {bounds : Array Bool}
     (h : verifyScan fns fn slice liveIn pre pcMap bounds = true) :
@@ -484,10 +504,9 @@ public theorem verifyScan_spec {fns : Array FnInfo} {fn : FnInfo} {slice : Array
               fn.entry.toNat ≤ tgt.toNat &&
               let off := tgt.toNat - fn.entry.toNat
               off < slice.size && bounds.getD off false) = true := by
-  simp only [verifyScan, Bool.and_eq_true] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h5b⟩, h6⟩, h7⟩, h8⟩
-  exact ⟨by simpa using h1, by simpa using h2, by simpa using h3, by simpa using h4,
-    h5, by simpa using h5b, h6, h7, h8⟩
+  obtain ⟨h1, h2, h3, h4, h5, h5b, h6, h7, h8⟩ := and9_true h
+  exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, eq_of_beq h3, eq_of_beq h4,
+    h5, eq_of_beq h5b, h6, h7, h8⟩
 
 private theorem wfRange_of_fn {P' : Prog} {fns : Array FnInfo} {builds : Array FnBuild} {k : Nat}
     (hk : k < builds.size)
@@ -635,8 +654,9 @@ public theorem fuseCore_closed (P : Prog) (hc : P.closed = true) :
       have hinv := emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) htot htot_lt
       dsimp only at hinv
       rcases hinv with ⟨_, hfns_sz', _, hper⟩
-      simp only [Prog.closed, Array.all_eq_true', FnInfo.closed]
+      simp only [Prog.closed, Array.all_eq_true']
       intro fn' hmem
+      dsimp only [FnInfo.closed]
       obtain ⟨k, hk_lt, rfl⟩ := Array.mem_iff_getElem.mp hmem
       have hk_b : k < builds.size := by omega
       have hk_p : k < P.fns.size := by omega
@@ -851,7 +871,7 @@ private theorem sext64_56_toInt (x : UInt64) :
     have heq0 : sext64 56 x = sext64 56 (UInt64.ofNat (x.toNat % 256)) := by
       simp only [sext64, heq1]; rw [u64_shl56_trunc8]
     rw [heq0]
-    simp only [sext64, sextWord, enc]
+    dsimp only [sext64, sextWord, enc]
     have h8 : ((8 : Nat) == 0) = false := rfl
     simp only [h8, Bool.false_eq_true, ↓reduceIte]
     have heq1' : (56 : UInt8).toUInt64 = (64 - 8 : Nat).toUInt64 := rfl
@@ -1032,11 +1052,12 @@ public theorem frameAgree_readSlice {ns : Nat} {row : Array Bool} {f f' : List U
   | zero => intro _ _; rfl
   | succ m ih =>
     intro hle hr
-    simp only [rangeAll, Bool.and_eq_true] at hr
+    change (row.getD base false && rangeAll (base + 1) m (fun u => row.getD u false)) = true at hr
+    obtain ⟨hr1, hr2⟩ := Bool.and_eq_true _ _ |>.mp hr
     simp only [AVM.readSlice]
     congr 1
-    · exact ha.agree base (by omega) hr.1
-    · exact ih (base + 1) (by omega) hr.2
+    · exact ha.agree base (by omega) hr1
+    · exact ih (base + 1) (by omega) hr2
 
 public theorem frameAgree_set_both {ns : Nat} {row row' : Array Bool} {f f' : List UInt64}
     (ha : FrameAgree ns row f f') (hrow' : row'.size = ns)
