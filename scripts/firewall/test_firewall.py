@@ -1948,6 +1948,112 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             v_next = li._scan_cache_version()
         self.assertNotEqual(v_cur, v_next)
 
+    def test_r52_p0_1_p0_2_nested_decide_and_all_interpolated_macros(self) -> None:
+        # P0-1: O(N) balanced-paren `decide` option scanner across arbitrary nesting & `«)»`.
+        p0_1_bad = {
+            "LeanQbe/T/DecNest2.lean": (
+                "module\ntheorem b : 1 + 1 = 2 := by\n"
+                "  decide (kernel := ((false))) (config := ⟨false, true, false, false⟩)\n"
+            ),
+            "LeanQbe/T/DecZetaMk.lean": (
+                "module\ntheorem b : 1 + 1 = 2 := by\n"
+                "  decide (zetaReduce := ((true))) (config := .mk false true false false)\n"
+            ),
+            "LeanQbe/T/DecRevId.lean": (
+                "module\ntheorem b : 1 + 1 = 2 := by\n"
+                "  decide (revert := (id (false))) (config := ⟨false, true, false, false⟩)\n"
+            ),
+            "LeanQbe/T/DecGuillParen.lean": (
+                "module\ntheorem b : 1 + 1 = 2 := by\n"
+                "  decide (kernel := let «)» := false; «)») (config := ⟨false, true, false, false⟩)\n"
+            ),
+            "LeanQbe/T/DecMlMix.lean": (
+                "module\ntheorem b : 1 + 1 = 2 := by\n"
+                "  decide +revert\n"
+                "    (kernel := ((false)))\n"
+                "    («config» := ⟨false, true, false, false⟩)\n"
+            ),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), p0_1_bad)
+            j1_files = {v.file for v in _by_id(fw.run_audit(root))["J1"].violations}
+            hits = li.scan_forbidden_tokens(root)
+            for rel, src in p0_1_bad.items():
+                self.assertRegex(src, fw_allowlists.J1_BANNED_TOKEN_PRE_RE, rel)
+                self.assertRegex(li.strip_lean_code(src), fw_allowlists.J1_BANNED_TOKEN_RE, rel)
+                self.assertRegex(li.strip_lean_code(src), li.BANNED_TOKEN_RE, rel)
+                self.assertIn(rel, j1_files, rel)
+                self.assertTrue(li.audit_lean_source(rel, src)["banned_hits"], rel)
+                self.assertTrue(any(rel in h for h in hits), (rel, hits))
+
+        # O(N) guard against adversarial deep/unclosed paren nesting + benign `decide` controls.
+        deep_clean = "module\ndef f (x : Nat) : Bool := " + ("(" * 2000) + "decide (config = 0)" + (")" * 2000) + "\n"
+        deep_unclosed = "module\ndef f := decide (kernel := " + ("(" * 2000) + "false\n"
+        clean_p0_1 = (
+            "module\n"
+            "def ok1 (config : Nat) : Bool := decide (config = 0) && decide (1 = 1)\n"
+            "def ok2 : Bool := decide (p := (1 = 1))\n"
+            "theorem ok3 : 1 + 1 = 2 := by decide (kernel := ((true)))\n"
+        )
+        for clean_src in (deep_clean, deep_unclosed, clean_p0_1):
+            self.assertIsNone(fw_allowlists.J1_BANNED_TOKEN_RE.search(clean_src))
+            self.assertIsNone(li.BANNED_TOKEN_RE.search(clean_src))
+            self.assertEqual(li.audit_lean_source("LeanQbe/T/CleanP01.lean", clean_src)["banned_hits"], [])
+
+        # P0-2: all 13+ built-in Lean 4 `interpolatedStr` macros + custom macros expose `{...}` holes.
+        p0_2_bad = {
+            "LeanQbe/T/DbgTrace.lean": 'module\ndef x : Nat := dbg_trace "{\n  let _ : 2+2=4 := by native_decide\n  0}"\n0\n',
+            "LeanQbe/T/MacroTrace.lean": 'module\nimport Lean\ndef x := Macro.trace[Elab] "{let _ := "a"; by native_decide}"\n',
+            "LeanQbe/T/ThrowErr.lean": 'module\nimport Lean\ndef x := throwError "{\n  let _ : 3+3=6 := by native_decide\n  MessageData.nil}"\n',
+            "LeanQbe/T/ThrowErrAt.lean": 'module\nimport Lean\ndef x s := throwErrorAt s "{let _ := "x"; by native_decide}"\n',
+            "LeanQbe/T/ThrowErrAtParen.lean": 'module\nimport Lean\ndef x := throwErrorAt (panic! "{") "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/ThrowErrAtGuill.lean": 'module\nimport Lean\ndef x := throwErrorAt «s» "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/ThrowErrAtDotG.lean": 'module\nimport Lean\ndef x := throwErrorAt a.«s» "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/ThrowNamed.lean": 'module\nimport Lean\ndef x := throwNamedError myId "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/ThrowNamedAt.lean": 'module\nimport Lean\ndef x s := throwNamedErrorAt s myId "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/LogNamedErr.lean": 'module\nimport Lean\ndef x := logNamedError myId "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/LogNamedErrAt.lean": 'module\nimport Lean\ndef x s := logNamedErrorAt s myId "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/LogNamedWarn.lean": 'module\nimport Lean\ndef x := logNamedWarning myId "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/LogNamedWarnAt.lean": 'module\nimport Lean\ndef x s := logNamedWarningAt s myId "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/TraceCls.lean": 'module\nimport Lean\ndef x := trace[Meta] "{let _ := "x"; by native_decide}"\n',
+            "LeanQbe/T/TraceGoal.lean": 'module\nimport Lean\ndef x := trace_goal[grind] "{let _ := "x"; by native_decide}"\n',
+            "LeanQbe/T/RepIssue.lean": 'module\nimport Lean\ndef x := reportIssue! "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/RepDbgIssue.lean": 'module\nimport Lean\ndef x := reportDbgIssue! "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/RepEMatch.lean": 'module\nimport Lean\ndef x := reportEMatchIssue! "{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/VBang.lean": 'module\ndef x := v!"{let _ := "x"; by sorry}"\n',
+            "LeanQbe/T/CustomMacro.lean": 'module\ndef x := my_custom "{\n  let _ : 1=1 := by native_decide\n  0}"\n',
+            "LeanQbe/T/SplitPlainBrace.lean": 'module\ndef a := "{"\ntheorem bad : False := by sorry\ndef b := "}"\n',
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), p0_2_bad)
+            j1_files = {v.file for v in _by_id(fw.run_audit(root))["J1"].violations}
+            hits = li.scan_forbidden_tokens(root)
+            for rel, src in p0_2_bad.items():
+                self.assertTrue(li.audit_lean_source(rel, src)["banned_hits"], rel)
+                self.assertIn(rel, j1_files, rel)
+                self.assertTrue(any(rel in h for h in hits), (rel, hits))
+                self.assertFalse(any("unterminated" in h for h in hits if rel in h), (rel, hits))
+
+        # Benign plain strings, `Lean.throwError "{"`, `Parser.lean`-style `"{"` lists, and char holes stay clean.
+        clean_p0_2 = (
+            "module\n"
+            'def a := panic! "{" ++ "hidden_secret"\n'
+            'def b := Lean.throwError "{" ++ "hidden_secret"\n'
+            'def c := Lean.throwErrorAt stx "{" ++ "hidden_secret"\n'
+            'def d := throwError ("{" : String) ++ "hidden_secret"\n'
+            'def e := dbg_trace ("{" : String)\n'
+            'def f := ["{", "ICLASS : MOV", "}"]\n'
+            'def g := match x with | "{" => "{" ++ "}" | _ => "ok"\n'
+            'def h := dbg_trace "{\'\"\'}"\n0\n'
+            'def k := @[extern c inline "({ uint32_t v; v; })"]\n'
+            "theorem clean_ok : True := trivial\n"
+        )
+        cleaned_ok, err_ok = li.strip_lean_code_checked(clean_p0_2)
+        self.assertIsNone(err_ok)
+        self.assertIn("theorem clean_ok : True := trivial", cleaned_ok)
+        self.assertNotIn("hidden_secret", cleaned_ok)
+        self.assertNotIn("ICLASS", cleaned_ok)
+
 
 if __name__ == "__main__":
     unittest.main()
