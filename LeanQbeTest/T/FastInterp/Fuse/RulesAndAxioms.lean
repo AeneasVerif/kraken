@@ -364,6 +364,172 @@ theorem jvgtSge1_neg_halts :
     jvgtSge1InitList jvgtSge1Mem 50 jvgtSge1_wf jvgtSge1_cl jvgtSge1_find (by decide) (by decide)
     jvgtSge1_mem_lt jvgtSge1_mem_ref (by decide))).1 == [20]
 
+/-! ## 5b. `FUSEAMODE-AFFINE2` 2-Level Affine `addI` Chain & Indexed Base/Idx `disp` Folding -/
+
+private def affine2Code : Array Instr := #[
+  .addI 3 1 3 fullMask64,
+  .addI 8 3 1 fullMask64,
+  .shlI 5 3 2 fullMask64,
+  .shlI 9 8 2 fullMask64,
+  .addM 6 0 5 fullMask64,
+  .addM 10 0 9 fullMask64,
+  .ld4 7 6 0xffffffff,
+  .ld4 11 10 0xffffffff,
+  .addI 3 2 16 fullMask64,
+  .addI 4 1 1 fullMask64,
+  .ld8x 5 3 4 8 fullMask64,
+  .addM 6 7 11 fullMask64,
+  .addM 0 6 5 fullMask64,
+  .ret 0
+]
+
+private def affine2Prog : Prog := {
+  code := affine2Code
+  fns := #[⟨0, 14, 3, 1, 12⟩]
+  fnNames := #["affine2_fold"]
+}
+
+private def affine2Fused : Prog := fuse affine2Prog
+private def affine2Fn : FnInfo := entryFnAt affine2Prog 0
+private def affine2FusedFn : FnInfo := entryFnAt affine2Fused 0
+
+#guard affine2Fused.code == #[
+  .ld4x 7 0 1 12 0xffffffff,
+  .ld4x 11 0 1 16 0xffffffff,
+  .ld8x 5 2 1 32 fullMask64,
+  .addM 6 7 11 fullMask64,
+  .addM 0 6 5 fullMask64,
+  .ret 0
+]
+
+-- Negative guard: if intermediate `s3 = ref + 3` remains live (`ret 3`), `s3` is not dropped
+private def affine2LiveProg : Prog := {
+  code := #[
+    .addI 3 1 3 fullMask64,
+    .shlI 5 3 2 fullMask64,
+    .addM 6 0 5 fullMask64,
+    .ld4 7 6 0xffffffff,
+    .addM 0 7 3 fullMask64,
+    .ret 0
+  ]
+  fns := #[⟨0, 6, 2, 1, 8⟩]
+  fnNames := #["affine2_live"]
+}
+
+#guard (fuse affine2LiveProg).code.any (fun | .addI 3 1 3 _ => true | _ => false)
+
+private def affine2InBs : ByteArray := ByteArray.mk (
+  Array.replicate 16 0 ++
+  #[10, 0, 0, 0, 20, 0, 0, 0] ++
+  Array.replicate 16 0 ++
+  #[12, 0, 0, 0, 0, 0, 0, 0] ++
+  Array.replicate 16 0
+)
+private def affine2InitList : List UInt8 := affine2InBs.data.toList
+private def affine2Mem : ByteArray := initMemRaw affine2InBs ByteArray.empty 0
+
+private theorem affine2_wf : affine2Prog.wf = true := by
+  simp only [Prog.wf, Bool.and_eq_true, Array.all_eq_true']; decide
+private theorem affine2_cl : affine2Prog.closed = true := by
+  simp only [Prog.closed, Array.all_eq_true']; decide
+private theorem affine2_find : affine2Prog.findFn "affine2_fold" = some 0 := by
+  rw [Prog.findFn, Array.findIdx?, Array.findIdx?.loop]; decide
+private theorem affine2_mem_lt : affine2Mem.size < USize.size :=
+  initMemRaw_lt_usize affine2InBs 0 (by decide)
+private theorem affine2_mem_ref : MemRefines affine2Mem (affine2InitList.At 0#64) := by
+  simpa [affine2Mem, affine2InitList] using initMemRaw_refines_bs affine2InBs 0 (by decide)
+
+theorem affine2_fused_halts :
+    VM.SafeHalts affine2Fused (initVMState affine2FusedFn [0, 1, 0] affine2Mem) :=
+  halts_fused_of_runBs affine2Prog "affine2_fold" 0 affine2Fn [0, 1, 0]
+    affine2InitList affine2Mem 50 affine2_wf affine2_cl affine2_find (by decide) (by decide)
+    affine2_mem_lt affine2_mem_ref (by decide)
+
+#guard
+  (runSafeWith affine2Fused affine2FusedFn [0, 1, 0] affine2Mem affine2_fused_halts).1 == [42]
+
+/-! ## 5c. `JS8-NORM` Non-Adjacent & Post-`CleanJmp` Self-Coalesced Signed-8-Bit Normalization -/
+
+private def js8NormCode : Array Instr := #[
+  .cmpI 6 1 0 1 56,
+  .movI 2 10,
+  .jeqI 1 0 8,
+  .cmpI 7 1 0 0xff 56,
+  .movI 2 20,
+  .jnz 1 12,
+  .movI 2 30,
+  .ret 2,
+  .mov 3 0,
+  .cmpI 9 3 3 1 56,
+  .jmp 11,
+  .jnz 3 13,
+  .ret 2,
+  .movI 2 40,
+  .ret 2
+]
+
+private def js8NormProg : Prog := {
+  code := js8NormCode
+  fns := #[⟨0, 15, 1, 1, 4⟩]
+  fnNames := #["js8_norm"]
+}
+
+private def js8NormFused : Prog := fuse js8NormProg
+private def js8NormFn : FnInfo := entryFnAt js8NormProg 0
+private def js8NormFusedFn : FnInfo := entryFnAt js8NormFused 0
+
+#guard js8NormFused.code.size < js8NormProg.code.size
+#guard !(js8NormFused.code.any fun | .cmpI .. => true | _ => false)
+#guard js8NormFused.code.any (fun | .jsgt8 0 _ => true | _ => false)
+#guard js8NormFused.code.any (fun | .jsgt8 3 _ => true | _ => false)
+#guard js8NormFused.code.any (fun | .jslt8 0 _ => true | _ => false)
+
+-- Negative guard: self-coalesced `cmpI 9 0 0 1 56` live on fallthrough exit must NOT fuse
+private def selfJs8LiveProg : Prog := {
+  code := #[
+    .cmpI 9 0 0 1 56,
+    .jmp 2,
+    .jnz 0 4,
+    .ret 0,
+    .movI 1 1,
+    .ret 1
+  ]
+  fns := #[⟨0, 6, 1, 1, 2⟩]
+  fnNames := #["self_js8_live"]
+}
+
+#guard !((fuse selfJs8LiveProg).code.any fun | .jsgt8 .. => true | _ => false)
+
+private theorem js8Norm_wf : js8NormProg.wf = true := by
+  simp only [Prog.wf, Bool.and_eq_true, Array.all_eq_true']; decide
+private theorem js8Norm_cl : js8NormProg.closed = true := by
+  simp only [Prog.closed, Array.all_eq_true']; decide
+private theorem js8Norm_find : js8NormProg.findFn "js8_norm" = some 0 := by
+  rw [Prog.findFn, Array.findIdx?, Array.findIdx?.loop]; decide
+
+theorem js8Norm_pos_halts :
+    VM.SafeHalts js8NormFused (initVMState js8NormFusedFn [5] ByteArray.empty) :=
+  halts_fused_of_avm_done js8NormProg "js8_norm" 0 js8NormFn [5] ∅ ByteArray.empty 50
+    js8Norm_wf js8Norm_cl js8Norm_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, js8Norm_find]; decide)
+
+theorem js8Norm_neg_halts :
+    VM.SafeHalts js8NormFused (initVMState js8NormFusedFn [255] ByteArray.empty) :=
+  halts_fused_of_avm_done js8NormProg "js8_norm" 0 js8NormFn [255] ∅ ByteArray.empty 50
+    js8Norm_wf js8Norm_cl js8Norm_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, js8Norm_find]; decide)
+
+#guard (runSafeWith js8NormFused js8NormFusedFn [0] ByteArray.empty (
+  halts_fused_of_avm_done js8NormProg "js8_norm" 0 js8NormFn [0] ∅ ByteArray.empty 50
+    js8Norm_wf js8Norm_cl js8Norm_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, js8Norm_find]; decide))).1 == [30]
+#guard (runSafeWith js8NormFused js8NormFusedFn [5] ByteArray.empty js8Norm_pos_halts).1 == [40]
+#guard (runSafeWith js8NormFused js8NormFusedFn [255] ByteArray.empty js8Norm_neg_halts).1 == [20]
+#guard (runSafeWith js8NormFused js8NormFusedFn [128] ByteArray.empty (
+  halts_fused_of_avm_done js8NormProg "js8_norm" 0 js8NormFn [128] ∅ ByteArray.empty 50
+    js8Norm_wf js8Norm_cl js8Norm_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, js8Norm_find]; decide))).1 == [20]
+
 /-! ## 6. Single-Line Kernel Axiom Footprint Checks (`<= std3`) -/
 
 
@@ -372,6 +538,8 @@ theorem jvgtSge1_neg_halts :
   ``LeanQbe.T.FastInterp.cleanProgJmps_fn_spec, ``LeanQbe.T.FastInterp.cleanProgJmps_sound,
   ``LeanQbe.T.FastInterp.fuseCore_wf, ``LeanQbe.T.FastInterp.fuseCore_closed,
   ``LeanQbe.T.FastInterp.fuseCore_fn_spec, ``LeanQbe.T.FastInterp.fuseCore_sound,
+  ``LeanQbe.T.FastInterp.fuseAmode_wf, ``LeanQbe.T.FastInterp.fuseAmode_closed,
+  ``LeanQbe.T.FastInterp.fuseAmode_fn_spec, ``LeanQbe.T.FastInterp.fuseAmode_sound,
   ``LeanQbe.T.FastInterp.fuse_wf, ``LeanQbe.T.FastInterp.fuse_closed,
   ``LeanQbe.T.FastInterp.fuse_fn_spec, ``LeanQbe.T.FastInterp.fuse_sound,
   ``LeanQbe.T.FastInterp.tryMatch4_sim, ``LeanQbe.T.FastInterp.tryMatch3_sim,
@@ -402,6 +570,15 @@ private theorem jvgtSge1_fused_halts_ax :
 private theorem jvgtSge1_neg_halts_ax :
     VM.SafeHalts jvgtSge1Fused (initVMState jvgtSge1FusedFn [0, 2] jvgtSge1Mem) :=
   jvgtSge1_neg_halts
+private theorem affine2_fused_halts_ax :
+    VM.SafeHalts affine2Fused (initVMState affine2FusedFn [0, 1, 0] affine2Mem) :=
+  affine2_fused_halts
+private theorem js8Norm_pos_halts_ax :
+    VM.SafeHalts js8NormFused (initVMState js8NormFusedFn [5] ByteArray.empty) :=
+  js8Norm_pos_halts
+private theorem js8Norm_neg_halts_ax :
+    VM.SafeHalts js8NormFused (initVMState js8NormFusedFn [255] ByteArray.empty) :=
+  js8Norm_neg_halts
 
 /-- info:
 '_private.LeanQbeTest.T.FastInterp.Fuse.RulesAndAxioms.0.Ax.incjlt_fused_halts_ax'
@@ -438,5 +615,20 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms jvgtSge1_neg_halts_ax
+/-- info:
+'_private.LeanQbeTest.T.FastInterp.Fuse.RulesAndAxioms.0.Ax.affine2_fused_halts_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms affine2_fused_halts_ax
+/-- info:
+'_private.LeanQbeTest.T.FastInterp.Fuse.RulesAndAxioms.0.Ax.js8Norm_pos_halts_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms js8Norm_pos_halts_ax
+/-- info:
+'_private.LeanQbeTest.T.FastInterp.Fuse.RulesAndAxioms.0.Ax.js8Norm_neg_halts_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms js8Norm_neg_halts_ax
 
 end Ax

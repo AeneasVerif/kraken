@@ -189,16 +189,20 @@ def tryMatch4Body (slice : Array Instr) (liveIn : Array (Array Bool))
         else none
       | none => none
     else none
-  | .core (.add p b i), .core (.lbu v p' 0), .opt (.cmpi o c v' imm .w8), .core (.bnez c' tgt) =>
-    if p' == p && v' == v && c' == c &&
-        ((imm == 0 && (o == 8 || o == 9)) || (o == 9 && imm == 1)) then
-      let tgtOff := tgt.toNat - entry
-      if deadBr liveIn (k + 4) tgtOff p &&
-          deadBr liveIn (k + 4) tgtOff v &&
-          deadBr liveIn (k + 4) tgtOff c then
-        some (.fbr (if o == 8 || imm == 1 then .jvgt b i tgt else .jvge b i tgt))
+  | .core (.add p b i), .core (.lbu v p' 0), .opt (.cmpi o c v' imm .w8), br =>
+    match matchZeroBr? br with
+    | some (c', pos, tgt) =>
+      let matchPos := pos && ((imm == 0 && (o == 8 || o == 9)) || (o == 9 && imm == 1))
+      let matchNeg := !pos && o == 6 && imm == 0
+      if p' == p && v' == v && c' == c && (matchPos || matchNeg) then
+        let tgtOff := tgt.toNat - entry
+        if deadBr liveIn (k + 4) tgtOff p &&
+            deadBr liveIn (k + 4) tgtOff v &&
+            deadBr liveIn (k + 4) tgtOff c then
+          some (.fbr (if pos && (o == 8 || imm == 1) then .jvgt b i tgt else .jvge b i tgt))
+        else none
       else none
-    else none
+    | none => none
   | _, _, _, _ => none
 
 /-- Match 3-instruction superinstruction windows (`ld4x`, `st4x`, `ld1x`, `st1x`, `jtst`, `jntst`,
@@ -355,6 +359,7 @@ def tryMatch2Body (slice : Array Instr) (liveIn : Array (Array Bool))
           else if o == 1 then some (mkJeqiCanon a imm tgt)
           else if o == 3 && imm == 0 then some (.fbr (.jnei a 0 tgt))
           else if o == 4 && imm == 0 then some (.core (.beqz a tgt))
+          else if o == 9 && imm == 0 && w == .w8 then some (.fbr (.jslt8 a tgt))
           else none
       else none
     | none => none
@@ -836,6 +841,10 @@ def killAmodeDefs (fns : Array FnInfo) (env : Array (Option AddrExpr)) (ins : In
 /-- Compute any new symbolic address binding produced by `ins` from pre-state `env`. -/
 def amodeNewDef? (env : Array (Option AddrExpr)) (ins : Instr) : Option (Slot × AddrExpr) :=
   match ins with
+  | .core (.mov d a) =>
+    match env.getD a.toNat none with
+    | some e => some (d, e)
+    | none => none
   | .core (.slli d a amt) =>
     if amt == 2 || amt == 3 then
       match env.getD a.toNat none with
@@ -850,16 +859,17 @@ def amodeNewDef? (env : Array (Option AddrExpr)) (ins : Instr) : Option (Slot ×
     | none => some (d, .disp a imm)
   | .core (.add d a b) =>
     match env.getD a.toNat none, env.getD b.toNat none with
-    | none, some (.scaled i sh off) => some (d, .baseIdx a i sh off)
-    | some (.scaled i sh off), none => some (d, .baseIdx b i sh off)
     | some (.disp base off1), some (.scaled i sh off2) =>
       some (d, .baseIdx base i sh (off1 + off2))
     | some (.scaled i sh off2), some (.disp base off1) =>
       some (d, .baseIdx base i sh (off1 + off2))
-    | some (.disp base off), none => some (d, .baseIdx base b 0 off)
-    | none, some (.disp base off) => some (d, .baseIdx base a 0 off)
-    | none, none => some (d, .baseIdx a b 0 0)
-    | _, _ => none
+    | _, some (.scaled i sh off) => some (d, .baseIdx a i sh off)
+    | some (.scaled i sh off), _ => some (d, .baseIdx b i sh off)
+    | some (.disp base1 off1), some (.disp base2 off2) =>
+      some (d, .baseIdx base1 base2 0 (off1 + off2))
+    | some (.disp base off), _ => some (d, .baseIdx base b 0 off)
+    | _, some (.disp base off) => some (d, .baseIdx base a 0 off)
+    | _, _ => some (d, .baseIdx a b 0 0)
   | _ => none
 
 /-- Advance symbolic address environment `env` across `ins` (clearing at barriers). -/
@@ -964,6 +974,126 @@ def foldInstrWithEnv (env : Array (Option AddrExpr)) (ins : Instr) : Option Inst
         if amodeRegOk b && amodeDispOk tot then some (.core (.sb v b tot)) else none
       | _ => none
     else none
+  | _ => none
+
+/-- Fold an `AddrExpr.disp` binding on the index operand of an indexed `AmodeOp`. -/
+def foldIndexedIdxWithEnv (env : Array (Option AddrExpr)) (ins : Instr) : Option Instr :=
+  match ins with
+  | .amode (.ld8x d b i off0) =>
+    if amodeRegOk d && amodeRegOk b then
+      match env.getD i.toNat none with
+      | some (.disp i0 offI) =>
+        let tot := (offI <<< 3) + off0
+        if amodeRegOk i0 && amodeDispOk tot then some (.amode (.ld8x d b i0 tot)) else none
+      | _ => none
+    else none
+  | .amode (.st8x v b i off0) =>
+    if amodeRegOk v && amodeRegOk b then
+      match env.getD i.toNat none with
+      | some (.disp i0 offI) =>
+        let tot := (offI <<< 3) + off0
+        if amodeRegOk i0 && amodeDispOk tot then some (.amode (.st8x v b i0 tot)) else none
+      | _ => none
+    else none
+  | .amode (.ld4x d b i off0) =>
+    if amodeRegOk d && amodeRegOk b then
+      match env.getD i.toNat none with
+      | some (.disp i0 offI) =>
+        let tot := (offI <<< 2) + off0
+        if amodeRegOk i0 && amodeDispOk tot then some (.amode (.ld4x d b i0 tot)) else none
+      | _ => none
+    else none
+  | .amode (.st4x v b i off0) =>
+    if amodeRegOk v && amodeRegOk b then
+      match env.getD i.toNat none with
+      | some (.disp i0 offI) =>
+        let tot := (offI <<< 2) + off0
+        if amodeRegOk i0 && amodeDispOk tot then some (.amode (.st4x v b i0 tot)) else none
+      | _ => none
+    else none
+  | .amode (.ld1x d b i off0) =>
+    if amodeRegOk d && amodeRegOk b then
+      match env.getD i.toNat none with
+      | some (.disp i0 offI) =>
+        let tot := offI + off0
+        if amodeRegOk i0 && amodeDispOk tot then some (.amode (.ld1x d b i0 tot)) else none
+      | _ => none
+    else none
+  | .amode (.st1x v b i off0) =>
+    if amodeRegOk v && amodeRegOk b then
+      match env.getD i.toNat none with
+      | some (.disp i0 offI) =>
+        let tot := offI + off0
+        if amodeRegOk i0 && amodeDispOk tot then some (.amode (.st1x v b i0 tot)) else none
+      | _ => none
+    else none
+  | _ => none
+
+/-- Fold an `AddrExpr.disp` binding on the base operand of an indexed `AmodeOp`. -/
+def foldIndexedBaseWithEnv (env : Array (Option AddrExpr)) (ins : Instr) : Option Instr :=
+  match ins with
+  | .amode (.ld8x d b i off0) =>
+    if amodeRegOk d && amodeRegOk i then
+      match env.getD b.toNat none with
+      | some (.disp b0 offB) =>
+        let tot := offB + off0
+        if amodeRegOk b0 && amodeDispOk tot then some (.amode (.ld8x d b0 i tot)) else none
+      | _ => none
+    else none
+  | .amode (.st8x v b i off0) =>
+    if amodeRegOk v && amodeRegOk i then
+      match env.getD b.toNat none with
+      | some (.disp b0 offB) =>
+        let tot := offB + off0
+        if amodeRegOk b0 && amodeDispOk tot then some (.amode (.st8x v b0 i tot)) else none
+      | _ => none
+    else none
+  | .amode (.ld4x d b i off0) =>
+    if amodeRegOk d && amodeRegOk i then
+      match env.getD b.toNat none with
+      | some (.disp b0 offB) =>
+        let tot := offB + off0
+        if amodeRegOk b0 && amodeDispOk tot then some (.amode (.ld4x d b0 i tot)) else none
+      | _ => none
+    else none
+  | .amode (.st4x v b i off0) =>
+    if amodeRegOk v && amodeRegOk i then
+      match env.getD b.toNat none with
+      | some (.disp b0 offB) =>
+        let tot := offB + off0
+        if amodeRegOk b0 && amodeDispOk tot then some (.amode (.st4x v b0 i tot)) else none
+      | _ => none
+    else none
+  | .amode (.ld1x d b i off0) =>
+    if amodeRegOk d && amodeRegOk i then
+      match env.getD b.toNat none with
+      | some (.disp b0 offB) =>
+        let tot := offB + off0
+        if amodeRegOk b0 && amodeDispOk tot then some (.amode (.ld1x d b0 i tot)) else none
+      | _ => none
+    else none
+  | .amode (.st1x v b i off0) =>
+    if amodeRegOk v && amodeRegOk i then
+      match env.getD b.toNat none with
+      | some (.disp b0 offB) =>
+        let tot := offB + off0
+        if amodeRegOk b0 && amodeDispOk tot then some (.amode (.st1x v b0 i tot)) else none
+      | _ => none
+    else none
+  | _ => none
+
+/-- Extract the index register of an indexed `AmodeOp`. -/
+def indexedIdxSlot? : Instr → Option Slot
+  | .amode (.ld8x _ _ i _) | .amode (.st8x _ _ i _)
+  | .amode (.ld4x _ _ i _) | .amode (.st4x _ _ i _)
+  | .amode (.ld1x _ _ i _) | .amode (.st1x _ _ i _) => some i
+  | _ => none
+
+/-- Extract the base register of an indexed `AmodeOp`. -/
+def indexedBaseSlot? : Instr → Option Slot
+  | .amode (.ld8x _ b _ _) | .amode (.st8x _ b _ _)
+  | .amode (.ld4x _ b _ _) | .amode (.st4x _ b _ _)
+  | .amode (.ld1x _ b _ _) | .amode (.st1x _ b _ _) => some b
   | _ => none
 
 /-- Compute pre-state symbolic address environments for all offsets in `slice`. -/
@@ -1172,7 +1302,8 @@ def replaceStoreVal (ins : Instr) (newV : Slot) : Instr :=
   | other => other
 
 /-- Profitability-filtered Stage-1 `fuseAmode` folding on a single function slice,
-with `FUSEAMODE-BIGNUM-GUARD` and optional `FUSEAMODE-TRUNC-ST4` peepholes. -/
+with 2-level affine `addI` chain tracking (`FUSEAMODE-AFFINE2`), `FUSEAMODE-BIGNUM-GUARD`,
+and optional `FUSEAMODE-TRUNC-ST4` peepholes. -/
 def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     (prot : Array Bool) (truncSt4 : Bool) : Array Instr × Bool × TruncSt4Stats :=
   let n := slice.size
@@ -1184,11 +1315,13 @@ def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
       if isOp38ShapeAt slice targets k0 || isOp40ShapeAt slice targets k0 then return true
     return false
   let origLive := if hasChainedCand then computeLiveHintsBits fns fn slice else #[]
-  let (tent, addrOnly, defPc, valDefPc, anyTent) := Id.run do
+  let (tent, addrOnly, defPc, idxDefPc, baseDefPc, valDefPc, anyTent) := Id.run do
     let mut out : Array Instr := Array.mkEmpty n
     let mut aOnly : Array Instr := Array.mkEmpty n
     let mut lastDef : Array (Option Nat) := Array.replicate ns none
     let mut addrDef : Array (Option Nat) := Array.replicate n none
+    let mut idxDef : Array (Option Nat) := Array.replicate n none
+    let mut baseDef : Array (Option Nat) := Array.replicate n none
     let mut valDef : Array (Option (Slot × Nat × Bool)) := Array.replicate n none
     let mut tEnv : Array (Option TruncDef) := Array.replicate ns none
     let mut anyF := false
@@ -1197,22 +1330,40 @@ def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
         lastDef := Array.replicate ns none
         tEnv := Array.replicate ns none
       let ins := slice.getD k .trap
+      let envK := envs.getD k #[]
       let addrFolded? :=
         if prot.getD k false then none
         else
-          match foldInstrWithEnv (envs.getD k #[]) ins with
+          match foldInstrWithEnv envK ins with
           | some fIns =>
             if isPrimaryPackableAmode truncSt4 fIns &&
                 !(blocksChainedSuperOp slice targets origLive k ins fIns) then
               some fIns
             else none
           | none => none
-      let ins1 := addrFolded?.getD ins
+      let mut ins1 := addrFolded?.getD ins
       aOnly := aOnly.push ins1
       if addrFolded?.isSome then
         anyF := true
         match memAddrSlot? ins with
         | some p => addrDef := addrDef.setIfInBounds k (lastDef.getD p.toNat none)
+        | none => pure ()
+      else if !(prot.getD k false) then
+        match foldIndexedIdxWithEnv envK ins1 with
+        | some iIns =>
+          if isPrimaryPackableAmode truncSt4 iIns then
+            anyF := true
+            if let some iSlot := indexedIdxSlot? ins1 then
+              idxDef := idxDef.setIfInBounds k (lastDef.getD iSlot.toNat none)
+            ins1 := iIns
+        | none => pure ()
+        match foldIndexedBaseWithEnv envK ins1 with
+        | some bIns =>
+          if isPrimaryPackableAmode truncSt4 bIns then
+            anyF := true
+            if let some bSlot := indexedBaseSlot? ins1 then
+              baseDef := baseDef.setIfInBounds k (lastDef.getD bSlot.toNat none)
+            ins1 := bIns
         | none => pure ()
       let mut ins2 := ins1
       if truncSt4 && !(prot.getD k false) then
@@ -1239,21 +1390,34 @@ def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
               lastDef := lastDef.setIfInBounds v none
       if truncSt4 then
         tEnv := stepTruncEnv fns ns k tEnv ins
-    return (out, aOnly, addrDef, valDef, anyF)
+    return (out, aOnly, addrDef, idxDef, baseDef, valDef, anyF)
   if !anyTent then (slice, false, {})
   else
-    let liveBits := computeLiveHintsBits fns fn tent
-    let tentNoDead : Array Instr := Id.run do
+    let liveFinal : Array (Array UInt64) := Id.run do
       let mut arr := tent
-      for k in [:n] do
-        if !(prot.getD k false) && k + 1 < n then
-          match isElimPure truncSt4 (arr.getD k .trap) with
-          | some d =>
-            if !(liveBitGet (liveBits.getD (k + 1) #[]) d.toNat) then
-              arr := arr.setIfInBounds k (.core (.movi d 0))
-          | none => pure ()
-      return arr
-    let liveBits2 := computeLiveHintsBits fns fn tentNoDead
+      let mut liveCur := computeLiveHintsBits fns fn arr
+      for _ in [:4] do
+        let mut chg := false
+        for k in [:n] do
+          if !(prot.getD k false) && k + 1 < n then
+            match isElimPure truncSt4 (arr.getD k .trap) with
+            | some d =>
+              if !(liveBitGet (liveCur.getD (k + 1) #[]) d.toNat) then
+                arr := arr.setIfInBounds k (.core (.movi d 0))
+                chg := true
+            | none => pure ()
+        if chg then
+          liveCur := computeLiveHintsBits fns fn arr
+      return liveCur
+    let isPureDefDead (dpc? : Option Nat) : Bool :=
+      match dpc? with
+      | some dpc =>
+        if prot.getD dpc false then false
+        else
+          match isElimPure false (slice.getD dpc .trap) with
+          | some d => dpc + 1 < n && !(liveBitGet (liveFinal.getD (dpc + 1) #[]) d.toNat)
+          | none => false
+      | none => false
     let (finalOut, anyKept, st) := Id.run do
       let mut out : Array Instr := Array.mkEmpty n
       let mut keptAny := false
@@ -1263,47 +1427,48 @@ def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
       for k in [:n] do
         let ins := slice.getD k .trap
         let aIns := addrOnly.getD k ins
+        let envK := envs.getD k #[]
         let keepAddr :=
           if aIns == ins then false
+          else if !(isPureDefDead (defPc.getD k none)) then false
           else
             match defPc.getD k none with
             | some dpc =>
-              if prot.getD dpc false then false
-              else
-                let defIns := slice.getD dpc .trap
-                match isElimPure false defIns with
-                | some d =>
-                  let addrDead :=
-                    dpc + 1 < n && !(liveBitGet (liveBits.getD (dpc + 1) #[]) d.toNat)
-                  if !addrDead then false
-                  else
-                    match defIns with
-                    | .core (.add _ a1 a2) | .core (.addzw _ a1 a2) =>
-                      if dpc > 0 && !(targets.getD dpc false) then
-                        match slice.getD (dpc - 1) .trap with
-                        | .core (.slli shlD _ _) | .core (.sllizw shlD _ _) =>
-                          if shlD == a1 || shlD == a2 then
-                            !(prot.getD (dpc - 1) false) &&
-                              !(liveBitGet (liveBits2.getD dpc #[]) shlD.toNat)
-                          else true
-                        | _ => true
-                      else true
-                    | _ => true
-                | none => false
+              match slice.getD dpc .trap with
+              | .core (.add _ a1 a2) | .core (.addzw _ a1 a2) =>
+                if dpc > 0 && !(targets.getD dpc false) then
+                  match slice.getD (dpc - 1) .trap with
+                  | .core (.slli shlD _ _) | .core (.sllizw shlD _ _) =>
+                    if shlD == a1 || shlD == a2 then
+                      !(prot.getD (dpc - 1) false) &&
+                        !(liveBitGet (liveFinal.getD dpc #[]) shlD.toNat)
+                    else true
+                  | _ => true
+                else true
+              | _ => true
             | none => false
-        let baseIns := if keepAddr then aIns else ins
+        let mut baseIns := if keepAddr then aIns else ins
         if keepAddr then
           keptAny := true
           match aIns with
           | .amode (.ld1x ..) => nLd1x := nLd1x + 1
           | _ => pure ()
+        else
+          if isPureDefDead (idxDefPc.getD k none) then
+            if let some iIns := foldIndexedIdxWithEnv envK baseIns then
+              baseIns := iIns
+              keptAny := true
+          if isPureDefDead (baseDefPc.getD k none) then
+            if let some bIns := foldIndexedBaseWithEnv envK baseIns then
+              baseIns := bIns
+              keptAny := true
         let mut finalIns := baseIns
         match valDefPc.getD k none with
         | some (newV, vDpc, isSt4) =>
           let keepVal :=
             !(prot.getD vDpc false) && vDpc + 1 < n &&
             match isElimPure true (slice.getD vDpc .trap) with
-            | some vd => !(liveBitGet (liveBits.getD (vDpc + 1) #[]) vd.toNat)
+            | some vd => !(liveBitGet (liveFinal.getD (vDpc + 1) #[]) vd.toNat)
             | none => false
           if keepVal then
             keptAny := true
@@ -1351,34 +1516,78 @@ def isSelfTruncStorePair (slice : Array Instr) (targets prot : Array Bool)
     | _ => false
   | none => false
 
-/-- Untrusted single-round dead pure-instruction elimination on a `0`-based slice,
-returning `(out, pcMap, updatedProt, didDrop)`. -/
+/-- `JS8-NORM`: Match a post-`CleanJmp` signed 8-bit `cmpi` + zero/nonzero branch pair
+(`sge8(1) -> jsgt8`, `sgt8(0) -> jsgt8`, `slt8(0) -> jslt8`, `¬sge8(0) -> jslt8`) validated
+directly by `RB64.BlockOptSym.mkCondOfNonZero`, returning `(cmpSlot, fusedBr, tgt)`. -/
+def matchJs8BrPair? (ins1 ins2 : Instr) : Option (Slot × Instr × UInt32) :=
+  match ins1, matchZeroBr? ins2 with
+  | .opt (.cmpi o c a imm .w8), some (c', pos, tgt) =>
+    if c == c' && amodeRegOk c && amodeRegOk a then
+      if pos then
+        if (o == 8 && imm == 0) || (o == 9 && imm == 1) then
+          some (c, .fbr (.jsgt8 a tgt), tgt)
+        else if o == 6 && imm == 0 then
+          some (c, .fbr (.jslt8 a tgt), tgt)
+        else none
+      else if o == 9 && imm == 0 then
+        some (c, .fbr (.jslt8 a tgt), tgt)
+      else none
+    else none
+  | _, _ => none
+
+/-- Untrusted single-round dead pure-instruction elimination and post-`CleanJmp` `JS8-NORM`
+branch folding on a `0`-based slice, returning `(out, pcMap, updatedProt, didDrop)`. -/
 def elimDeadSlice0Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     (prot : Array Bool) (truncSt4 : Bool) :
     Array Instr × Array (Option Nat) × Array Bool × Bool :=
   let n := slice.size
   let fn0 : FnInfo := { fn with entry := 0, codeLen := UInt32.ofNat n }
   let liveBits := computeLiveHintsBits fns fn0 slice
-  let targets := if truncSt4 then computeTargets 0 slice else #[]
-  let (kept, pcMap, didDrop) := Id.run do
+  let targets := computeTargets 0 slice
+  let (kept, pcMap, interior, didDrop) := Id.run do
     let mut out : Array Instr := Array.mkEmpty n
     let mut pm : Array Nat := Array.replicate n 0
+    let mut intr : Array Bool := Array.replicate n false
     let mut droppedAny := false
+    let mut replaceNext : Option Instr := none
     for k in [:n] do
       let ins := slice.getD k .trap
       pm := pm.setIfInBounds k out.size
-      let canDrop :=
-        !(prot.getD k false) &&
-        match isElimPure truncSt4 ins with
-        | some d =>
-          (k + 1 < n && !(liveBitGet (liveBits.getD (k + 1) #[]) d.toNat)) ||
-          (truncSt4 && isSelfTruncStorePair slice targets prot liveBits k)
-        | none => false
-      if canDrop then
-        droppedAny := true
-      else
-        out := out.push ins
-    return (out, pm, droppedAny)
+      match replaceNext with
+      | some repIns =>
+        replaceNext := none
+        intr := intr.setIfInBounds k true
+        out := out.push repIns
+      | none =>
+        let js8Rep? : Option Instr :=
+          if !(prot.getD k false) && k + 2 < n &&
+              !(targets.getD (k + 1) true) && !(prot.getD (k + 1) false) then
+            match matchJs8BrPair? ins (slice.getD (k + 1) .trap) with
+            | some (c, repBr, tgt) =>
+              if tgt.toNat < n &&
+                  !(liveBitGet (liveBits.getD (k + 2) #[]) c.toNat) &&
+                  !(liveBitGet (liveBits.getD tgt.toNat #[]) c.toNat) then
+                some repBr
+              else none
+            | none => none
+          else none
+        match js8Rep? with
+        | some repBr =>
+          droppedAny := true
+          replaceNext := some repBr
+        | none =>
+          let canDrop :=
+            !(prot.getD k false) &&
+            match isElimPure truncSt4 ins with
+            | some d =>
+              (k + 1 < n && !(liveBitGet (liveBits.getD (k + 1) #[]) d.toNat)) ||
+              (truncSt4 && isSelfTruncStorePair slice targets prot liveBits k)
+            | none => false
+          if canDrop then
+            droppedAny := true
+          else
+            out := out.push ins
+    return (out, pm, intr, droppedAny)
   if !didDrop || kept.size == 0 || !isTerm (kept.getD (kept.size - 1) .trap) then
     (slice, idOptMap n, prot, false)
   else
@@ -1394,20 +1603,28 @@ def elimDeadSlice0Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr
             let j := pcMap.getD k out.size
             if j < out.size then p := p.setIfInBounds j true
         return p
-      let mp : Array (Option Nat) := Array.ofFn (n := n) fun i => some (pcMap.getD i.1 0)
+      let mp : Array (Option Nat) := Array.ofFn (n := n) fun i =>
+        if interior.getD i.1 false then none else some (pcMap.getD i.1 0)
       (out, mp, prot', true)
 
-/-- Run up to 3 rounds of dead-pure elimination on a `0`-based slice with map tracking. -/
+/-- Run up to 4 rounds of dead-pure elimination on a `0`-based slice with map tracking
+(4th round completes 2-level affine `addI -> addI -> slli -> add` chains; retains name
+`elimDeadSlice3Mapped` for `RB64.BlockOpt` stage3b interface compatibility). -/
 def elimDeadSlice3Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     (prot : Array Bool) (truncSt4 : Bool) : Array Instr × Array (Option Nat) :=
   let (s1, m1, p1, d1) := elimDeadSlice0Mapped fns fn slice prot truncSt4
   if !d1 then (s1, m1)
   else
     let (s2, m2, p2, d2) := elimDeadSlice0Mapped fns fn s1 p1 truncSt4
-    if !d2 then (s2, composeOptMap m1 m2)
+    let m12 := composeOptMap m1 m2
+    if !d2 then (s2, m12)
     else
-      let (s3, m3, _, _) := elimDeadSlice0Mapped fns fn s2 p2 truncSt4
-      (s3, composeOptMap (composeOptMap m1 m2) m3)
+      let (s3, m3, p3, d3) := elimDeadSlice0Mapped fns fn s2 p2 truncSt4
+      let m123 := composeOptMap m12 m3
+      if !d3 then (s3, m123)
+      else
+        let (s4, m4, _, _) := elimDeadSlice0Mapped fns fn s3 p3 truncSt4
+        (s4, composeOptMap m123 m4)
 
 /-! ## 5. Full Untrusted 3-Stage Pipeline & Certificate Construction (`optProgRaw`) -/
 
