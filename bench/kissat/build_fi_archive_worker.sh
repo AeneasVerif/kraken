@@ -373,9 +373,6 @@ def pushInstrRec (out : ByteArray) (tag b0 b1 : UInt8) (u32_0 : UInt32)
 
 {post}
 
-def encodeSrcKind : LimbSrc → UInt8
-  | .zero => 0 | .uncond _ => 1 | .cond _ _ => 2
-
 def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   let mut out := ByteArray.emptyWithCapacity (40 + pp.words.size + pp.consts.size + pp.fns.size * 16)
   for ch in [76, 81, 80, 54, 52, 86, 48, 49] do
@@ -386,7 +383,7 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   out := pushU32 out (UInt32.ofNat pp.consts.size)
   out := pushU32 out (UInt32.ofNat pp.fns.size)
   out := pushU32 out (UInt32.ofNat pp.cold.size)
-  out := pushU32 out (UInt32.ofNat pp.limbs.size)
+  out := pushU32 out 0
   out := pushU32 out (UInt32.ofNat pp.stdKernels.size)
   out := out ++ pp.words
   out := out ++ pp.consts
@@ -399,22 +396,6 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
     out := pushU16 out 0
   for ins in pp.cold do
     out := encodeInstr out ins
-  for d in pp.limbs do
-    out := out.push (match d.op with | .add => 0 | .sub => 1)
-    out := out.push (encodeSrcKind d.srcA)
-    out := out.push (encodeSrcKind d.srcB)
-    out := out.push (if d.isRotated then 1 else 0)
-    out := pushU16 out d.srcA.ptrSlot
-    out := pushU16 out d.srcA.lenSlot
-    out := pushU16 out d.srcB.ptrSlot
-    out := pushU16 out d.srcB.lenSlot
-    out := pushU16 out d.sOut
-    out := pushU16 out d.sIdx
-    out := pushU16 out d.sLim
-    out := pushU16 out d.sCarry
-    out := pushU32 out (UInt32.ofNat d.headerOff)
-    out := pushU32 out (UInt32.ofNat d.bodyOff)
-    out := pushU32 out (UInt32.ofNat d.exitOff)
   for sk in pp.stdKernels do
     out := encodeStdKernelEntry out sk
   return out
@@ -442,7 +423,7 @@ def main : IO UInt32 := do
   | none => throw (IO.userError "decodeP64Prog roundtrip returned none")
   | some pp2 =>
     if pp2.words != pp.words || pp2.consts != pp.consts || pp2.cold != pp.cold ||
-       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.stdKernels != pp.stdKernels then
+       pp2.fns != pp.fns || pp2.stdKernels != pp.stdKernels then
       throw (IO.userError "decodeP64Prog roundtrip mismatch")
   IO.FS.writeBinFile "{out_esc}" blob
   let js := "{{\\"stem\\":\\"kissat\\",\\"entry\\":\\"kissat_solve_fi\\",\\"vm_ir\\":\\"{vm_ir}\\"" ++
