@@ -39,7 +39,7 @@ open LeanQbe.T.BenchmarkCertKit
   | .done a => st' = a
   | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
   | .nonmem_load .. | .nonmem_store .. => False
-  | @Kraken.Effects.undefined _ α _ cont => ∃ v : α, arm64EffectsReach st' (cont v)
+  | @Kraken.Effects.undefined _ _ α _ cont => ∃ v : α, arm64EffectsReach st' (cont v)
   | .require_read_access _ cont | .require_write_access _ cont
   | .require_exec_access _ cont => arm64EffectsReach st' (cont ())
 

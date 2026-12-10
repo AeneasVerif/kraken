@@ -372,12 +372,14 @@ J1_TIER0_TOP_FILES: frozenset[str] = frozenset(
         "LeanQbeBedrock2.lean",
         "Kraken.lean",
         "KrakenAArch64.lean",
+        "KrakenRISCV.lean",
         "Main.lean",
         "MainArm64.lean",
         "Att2Intel.lean",
         "Bedrock2C.lean",
         "KrakenRunnerX64.lean",
         "KrakenRunnerAArch64.lean",
+        "KrakenRunnerRISCV.lean",
         "scripts/AuditAxioms.lean",
     }
 )
@@ -425,8 +427,10 @@ J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
     {
         "Kraken.lean",
         "KrakenAArch64.lean",
+        "KrakenRISCV.lean",
         "KrakenRunnerX64.lean",
         "KrakenRunnerAArch64.lean",
+        "KrakenRunnerRISCV.lean",
         "Att2Intel.lean",
         "Bedrock2C.lean",
         "LeanQbeBedrock2.lean",

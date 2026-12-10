@@ -61,17 +61,17 @@ theorem step1_def (e : Executable) (s : MachineState) (post : MachineState → P
 
 /-- `Effects.All`: `.done a` checks `post a`. -/
 theorem Effects.All_done_def (post : MachineState → Prop) (a : MachineState) :
-    Kraken.Effects.All post (.done a) ↔ post a := Iff.rfl
+    Kraken.Effects.All post (.done a : Effects) ↔ post a := Iff.rfl
 
 /-- `Effects.All`: every machine fault evaluates strictly to `False`. -/
 theorem Effects.All_unimplemented_def (post : MachineState → Prop) (msg : String) :
-    Kraken.Effects.All post (.unimplemented msg) ↔ False := Iff.rfl
+    Kraken.Effects.All post (.unimplemented msg : Effects) ↔ False := Iff.rfl
 
 theorem Effects.All_gp_unaligned_def (post : MachineState → Prop) (a : BitVec 64) (w : Nat) :
     Kraken.Effects.All post (.gp_unaligned a w) ↔ False := Iff.rfl
 
 theorem Effects.All_divide_error_def (post : MachineState → Prop) :
-    Kraken.Effects.All post .divide_error ↔ False := Iff.rfl
+    Kraken.Effects.All post (.divide_error : Effects) ↔ False := Iff.rfl
 
 theorem Effects.All_nonmem_load_def (post : MachineState → Prop) (dmem : DataMem)
     (addr : BitVec 64) (bits : Nat) (ret : BitVec bits → DataMem → Effects) :

@@ -85,7 +85,7 @@ def Effects.allExt (io : X64IoModel) (post : MachineState → X64Ghost io → Pr
       Effects.allExt io post
         { g with dev := dev', trace := g.trace ++ [.wr addr bits (v.setWidth 64)] }
         (ret dmem')
-  | g, @Kraken.Effects.undefined _ α _ cont => ∀ v : α, Effects.allExt io post g (cont v)
+  | g, @Kraken.Effects.undefined _ _ α _ cont => ∀ v : α, Effects.allExt io post g (cont v)
   | g, .require_read_access span cont =>
     Effects.allExt io post { g with leaks := g.leaks ++ [.read span] } (cont ())
   | g, .require_write_access span cont =>
@@ -114,7 +114,7 @@ theorem Effects.allExt_mono (io : X64IoModel) {P Q : MachineState → X64Ghost i
   | .nonmem_store dmem addr v ret, g, h =>
     io.store_mono g.dev dmem addr v _ _
       (fun _ dmem' hr => Effects.allExt_mono io hPQ (ret dmem') _ hr) h
-  | @Kraken.Effects.undefined _ _ _ cont, g, h =>
+  | @Kraken.Effects.undefined _ _ _ _ cont, g, h =>
     fun v => Effects.allExt_mono io hPQ (cont v) g (h v)
   | .require_read_access _ cont, _, h =>
     Effects.allExt_mono io hPQ (cont ()) _ h
@@ -136,7 +136,7 @@ theorem Effects.allExt_of_all (io : X64IoModel) {P : MachineState → Prop} :
   | .unaligned_sp .., _, h => False.elim h
   | .nonmem_load .., _, h => False.elim h
   | .nonmem_store .., _, h => False.elim h
-  | @Kraken.Effects.undefined _ _ _ cont, g, h =>
+  | @Kraken.Effects.undefined _ _ _ _ cont, g, h =>
     fun v => Effects.allExt_of_all io (cont v) g (h v)
   | .require_read_access _ cont, _, h =>
     Effects.allExt_mono io (fun _ _ ⟨hp, hd, ht, hs⟩ => ⟨hp, hd, ht, hs⟩)
@@ -183,7 +183,7 @@ def x64MmioRead32Instr : Instr :=
 def x64MmioWrite32Instr : Instr :=
   x64InsI .W32 (.mov (.mem (atReg .rdi)) (.reg (d .rsi)))
 
-private theorem allExt_require_read (io : X64IoModel) (addr : BitVec 64) (bytes : UInt64)
+private theorem allExt_require_read (io : X64IoModel) (addr : BitVec 64) (bytes : BitVec 64)
     (ok : Unit → Effects) (post : MachineState → X64Ghost io → Prop) (g : X64Ghost io)
     (h : ∀ leaks', Effects.allExt io post { g with leaks := leaks' } (ok ())) :
     Effects.allExt io post g (Kraken.require_access Kraken.Effects.require_read_access addr
@@ -193,7 +193,7 @@ private theorem allExt_require_read (io : X64IoModel) (addr : BitVec 64) (bytes 
   · exact h _
   · exact h _
 
-private theorem allExt_require_write (io : X64IoModel) (addr : BitVec 64) (bytes : UInt64)
+private theorem allExt_require_write (io : X64IoModel) (addr : BitVec 64) (bytes : BitVec 64)
     (ok : Unit → Effects) (post : MachineState → X64Ghost io → Prop) (g : X64Ghost io)
     (h : ∀ leaks', Effects.allExt io post { g with leaks := leaks' } (ok ())) :
     Effects.allExt io post g (Kraken.require_access Kraken.Effects.require_write_access addr

@@ -336,6 +336,11 @@ globs = [
 name = "KrakenAArch64"
 
 [[lean_lib]]
+name = "KrakenRISCV"
+roots = ["KrakenRISCV"]
+globs = ["KrakenRISCV", "Kraken.RISCV.+"]
+
+[[lean_lib]]
 name = "LeanQbeBedrock2"
 roots = ["LeanQbeBedrock2"]
 globs = ["LeanQbeBedrock2", "LeanQbe.Bedrock2.+"]
@@ -874,6 +879,11 @@ supportInterpreter = true
 [[lean_exe]]
 name = "krakenrunner_aarch64"
 root = "KrakenRunnerAArch64"
+supportInterpreter = true
+
+[[lean_exe]]
+name = "krakenrunner_riscv"
+root = "KrakenRunnerRISCV"
 supportInterpreter = true
 
 [[lean_exe]]

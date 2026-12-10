@@ -98,14 +98,49 @@ elab_rules : tactic
           `(rcasesPat| $id:ident)
       let statePat ← `(rcasesPat| ⟨$[$statePats],*⟩)
 
-      let step1Id := mkIdent `step1
+      -- Normalize structure type arguments (e.g. `MachineData Config.rv32im.bits` -> `MachineData 32`)
+      -- before `obtain` so introduced register locals and existing hypotheses get literal bit-widths
+      -- for `bv_omega`, `bv_decide`, and `ecancel`.
+      if let .fvar fvarId := state then
+        let args := stateType.getAppArgs
+        if !args.isEmpty then
+          let normArgs ← args.mapM fun arg => do
+            let arg' ← whnf arg
+            if let some n := arg'.rawNatLit? then
+              pure (mkNatLit n)
+            else
+              pure arg'
+          let normStateType := mkAppN stateType.getAppFn normArgs
+          if normStateType != stateType then
+            let mut mvarId ← (← getMainGoal).replaceLocalDeclDefEq fvarId normStateType
+            let pairs := (args.zip normArgs).filter fun (a, b) => a != b
+            let lctx ← mvarId.withContext getLCtx
+            for decl in lctx do
+              if decl.fvarId != fvarId && !decl.isImplementationDetail then
+                let newType := pairs.foldl (init := decl.type) fun t (a, b) =>
+                  t.replace fun e => if e == a then some b else none
+                if newType != decl.type then
+                  try
+                    mvarId ← mvarId.replaceLocalDeclDefEq decl.fvarId newType
+                  catch _ => pure ()
+            replaceMainGoal [mvarId]
 
-      evalTactic (← `(tactic|
-        (let ss := $s
-         change (Eventually ($step1Id:ident (Kraken.Layout.apply $p _)) _
-           ⟨ss, (Kraken.Layout.apply $p _).startAddr⟩)
-         obtain $statePat:rcasesPat := $s
-         rw [← Kraken.Executable.addrOf_zero])))
+      withMainContext do
+        let goalT ← instantiateMVars (← getMainTarget)
+        let stepTerm : Term ← match_expr goalT with
+          | Eventually _ trans _ _ =>
+            if trans.isApp then
+              Term.exprToSyntax trans.appFn!
+            else
+              pure (mkIdent `step1 : Term)
+          | _ => pure (mkIdent `step1 : Term)
+
+        evalTactic (← `(tactic|
+          (let ss := $s
+           change (Eventually ($stepTerm (Kraken.Layout.apply $p _)) _
+             ⟨ss, (Kraken.Layout.apply $p _).startAddr⟩)
+           obtain $statePat:rcasesPat := $s
+           rw [← Kraken.Executable.addrOf_zero])))
 
 --------------------------------------------------------------------------------
 
@@ -211,6 +246,32 @@ structure KStepConfig where
 declare_term_config_elab elabKStepConfig KStepConfig
 
 syntax (name := symKStep) "kstep" optConfig (ppSpace num)? : grind
+
+def kreduceDecideNat : DSimproc := fun e => do
+  let_expr Decidable.decide p _ := e | return .rfl
+  let b : Bool ← match_expr p with
+    | LT.lt _ _ a b =>
+      let some na := a.nat? <|> a.rawNatLit? | return .rfl
+      let some nb := b.nat? <|> b.rawNatLit? | return .rfl
+      pure (na < nb)
+    | LE.le _ _ a b =>
+      let some na := a.nat? <|> a.rawNatLit? | return .rfl
+      let some nb := b.nat? <|> b.rawNatLit? | return .rfl
+      pure (na ≤ nb)
+    | Nat.lt a b =>
+      let some na := a.nat? <|> a.rawNatLit? | return .rfl
+      let some nb := b.nat? <|> b.rawNatLit? | return .rfl
+      pure (na < nb)
+    | Nat.le a b =>
+      let some na := a.nat? <|> a.rawNatLit? | return .rfl
+      let some nb := b.nat? <|> b.rawNatLit? | return .rfl
+      pure (na ≤ nb)
+    | _ => return .rfl
+  let res := mkConst (if b then ``true else ``false)
+  if ← withTransparency .default (isDefEq e res) then
+    return .step (← share res)
+  else
+    return .rfl
 
 def kdsimpMatch: DSimproc := fun e => do
   let some e' ← reduceRecMatcher? e | return .rfl
@@ -375,7 +436,7 @@ partial def evalSymKStep : Grind.GrindTactic :=
     | .letE _ _ _ body _ => getEffectsState body
     | .mdata _ e => getEffectsState e
     | _ =>
-      let_expr Kraken.Effects.All _ _ eff := e | none
+      let_expr Kraken.Effects.All _ _ _ eff := e | none
       some eff
 
   let resolveLabel? (goal : Grind.Goal) : Grind.GrindTacticM (Option Grind.Goal) := do
@@ -413,8 +474,18 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let goalT ← goal.withContext do instantiateMVars (← goal.mvarId.getType)
     let_expr gimmickId goalT' := goalT | return none
     let_expr Eventually _ trans post state := goalT' | return none
-    unless trans.isAppOfArity `step1 1 do return none
-    let exe := trans.getArg! 0
+    let some (stepAtDecl, prefixArgs, exe) :=
+      if trans.isAppOfArity `step1 1 then
+        some (`step_at, #[], trans.getArg! 0)
+      else
+        match trans.getAppFn with
+        | .const (.str ns "step1") _ =>
+          let args := trans.getAppArgs
+          if h : args.size ≥ 1 then
+            some (.str ns "step_at", (args.pop).map some, args.back!)
+          else none
+        | _ => none
+    | return none
     let_expr Kraken.Layout.apply _ _ p _ := exe | return none
     let_expr Kraken.MachineState.mk _ s pc := state | return none
     let_expr Kraken.Executable.addrOf _ _ pcExe kExpr := pc | return none
@@ -431,8 +502,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
       let getElemExpr ← mkAppM ``GetElem?.getElem? #[p, mkNatLit k]
       let hdType ← mkEq getElemExpr someD
       let hdProof ← mkExpectedTypeHint (← mkEqRefl someD) hdType
-      let stepFn ← mkAppOptM `step_at
-        #[some p, none, some (mkNatLit k), some d, some hdProof, some post, some s]
+      let stepFn ← mkAppOptM stepAtDecl
+        (prefixArgs ++ #[some p, none, some (mkNatLit k), some d, some hdProof, some post, some s])
       let .forallE _ hType _ _ ← inferType stepFn | throwError "kstep: unexpected step_at type"
       let hType' ← Grind.liftSymM <| Sym.preprocessExpr hType
       let mvarNew ← mkFreshExprMVar hType'
@@ -446,14 +517,15 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let goal ← goal.withContext do
       let mvarId ← goal.mvarId.replaceTargetDefEq (← Grind.liftGrindM <|
         Sym.dsimp
-          (config := { maxSteps := 1000000 })
+          (config := { maxSteps := 1000000, instances := true })
           (methods := { pre := klog >> kdsimpDecls >> kdsimpMatch >> kdsimpProj >> kbeta })
           (← goal.mvarId.getType))
       let mvarId ← mvarId.replaceTargetDefEq (← Grind.liftGrindM <|
         Sym.dsimp
-          (config := { maxSteps := 1000000 })
+          (config := { maxSteps := 1000000, instances := true })
           (methods := {
-            pre := klog >> evalGround >> kdsimpDecls >> kdsimpMatch >> kdsimpProj >> kbeta })
+            pre := klog >> evalGround >> kreduceDecideNat >> kdsimpDecls >> kdsimpMatch >> kdsimpProj >> kbeta
+            post := kreduceDecideNat >> kdsimpMatch >> kdsimpDecls >> kdsimpProj >> kbeta })
           (← mvarId.getType))
       introsIf ({ goal with mvarId })
 

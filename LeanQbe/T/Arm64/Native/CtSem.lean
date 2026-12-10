@@ -42,7 +42,7 @@ nondeterminism, and records every `require_exec_access`, `require_read_access`,
   | .done a => tr = [.next a.pc] ∧ st' = a
   | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
   | .nonmem_load .. | .nonmem_store .. => False
-  | @Kraken.Effects.undefined _ α _ cont => ∃ v : α, arm64EffectsTrace tr st' (cont v)
+  | @Kraken.Effects.undefined _ _ α _ cont => ∃ v : α, arm64EffectsTrace tr st' (cont v)
   | .require_exec_access p cont =>
       ∃ tr', tr = .exec p.lower p.upper :: tr' ∧ arm64EffectsTrace tr' st' (cont ())
   | .require_read_access span cont =>
@@ -101,36 +101,36 @@ public theorem arm64EffectsTrace_exists (eff : Effects) {P : MachineState → Pr
 
 /-- Exact list of `LeakEvent`s emitted by `Kraken.require_access` for a read (`isWrite = false`)
 or write (`isWrite = true`) at `(addr, bytes)`, including wrap-split spans. -/
-@[expose] public def accessEvents (isWrite : Bool) (addr : BitVec 64) (bytes : UInt64) :
+@[expose] public def accessEvents (isWrite : Bool) (addr : BitVec 64) (bytes : BitVec 64) :
     LeakTrace :=
   let mk (lo len : Nat) :=
     if isWrite then LeakEvent.write lo len else LeakEvent.read lo len
   let start := addr.toFin.val
   let stop := start + bytes.toNat
-  if stop ≤ UInt64.size then
+  if stop ≤ 2 ^ 64 then
     [mk start (stop - start)]
   else
-    [mk start (UInt64.size - start), mk 0 (stop - UInt64.size)]
+    [mk start (2 ^ 64 - start), mk 0 (stop - 2 ^ 64)]
 
-private theorem arm64EffectsTrace_read {r : Std.Rco (Fin (UInt64.size + 1))} {k : Unit → Effects}
+private theorem arm64EffectsTrace_read {r : Std.Rco (Fin (2 ^ 64 + 1))} {k : Unit → Effects}
     {tr : LeakTrace} {st' : MachineState} :
     arm64EffectsTrace tr st' (.require_read_access r k) ↔
       ∃ tr', tr = .read r.lower.val (r.upper.val - r.lower.val) :: tr' ∧
         arm64EffectsTrace tr' st' (k ()) := Iff.rfl
 
-private theorem arm64EffectsTrace_write {r : Std.Rco (Fin (UInt64.size + 1))} {k : Unit → Effects}
+private theorem arm64EffectsTrace_write {r : Std.Rco (Fin (2 ^ 64 + 1))} {k : Unit → Effects}
     {tr : LeakTrace} {st' : MachineState} :
     arm64EffectsTrace tr st' (.require_write_access r k) ↔
       ∃ tr', tr = .write r.lower.val (r.upper.val - r.lower.val) :: tr' ∧
         arm64EffectsTrace tr' st' (k ()) := Iff.rfl
 
 private theorem arm64EffectsTrace_require_access {isWrite : Bool} {addr : BitVec 64}
-    {bytes : UInt64} {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
+    {bytes : BitVec 64} {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
     arm64EffectsTrace tr st'
       (require_access (if isWrite then require_write_access else require_read_access)
         addr bytes ok) ↔
       ∃ tr', tr = accessEvents isWrite addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) := by
-  cases isWrite <;> by_cases h : addr.toNat + bytes.toNat ≤ UInt64.size <;>
+  cases isWrite <;> by_cases h : addr.toNat + bytes.toNat ≤ 2 ^ 64 <;>
     simp only [require_access, accessEvents, arm64EffectsTrace_read, arm64EffectsTrace_write, h,
       ↓reduceDIte, ↓reduceIte, Bool.false_eq_true, BitVec.val_toFin, Fin.val_castSucc,
       Fin.val_last, Fin.val_zero, Nat.sub_zero, List.cons_append, List.nil_append]
@@ -139,14 +139,14 @@ private theorem arm64EffectsTrace_require_access {isWrite : Bool} {addr : BitVec
     | exact ⟨fun ⟨_, h1, tr', h2, hok⟩ => ⟨tr', by rw [h1, h2], hok⟩,
              fun ⟨tr', h1, hok⟩ => ⟨_, h1, tr', rfl, hok⟩⟩
 
-public theorem arm64EffectsTrace_require_read_access {addr : BitVec 64} {bytes : UInt64}
+public theorem arm64EffectsTrace_require_read_access {addr : BitVec 64} {bytes : BitVec 64}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
     arm64EffectsTrace tr st' (require_access require_read_access addr bytes ok) ↔
       ∃ tr', tr = accessEvents false addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) :=
   arm64EffectsTrace_require_access (isWrite := false)
 #assert_std3 arm64EffectsTrace_require_read_access
 
-public theorem arm64EffectsTrace_require_write_access {addr : BitVec 64} {bytes : UInt64}
+public theorem arm64EffectsTrace_require_write_access {addr : BitVec 64} {bytes : BitVec 64}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState} :
     arm64EffectsTrace tr st' (require_access require_write_access addr bytes ok) ↔
       ∃ tr', tr = accessEvents true addr bytes ++ tr' ∧ arm64EffectsTrace tr' st' (ok ()) :=
@@ -308,8 +308,8 @@ public theorem load_trace_lockstep {d₁ d₂ : MachineData}
     (htr₁ : arm64EffectsTrace tr₁ st₁' (d₁.load addr w ret₁))
     (htr₂ : arm64EffectsTrace tr₂ st₂' (d₂.load addr w ret₂)) :
     ∃ (tr₁' tr₂' : LeakTrace) (i₁ i₂ : Int),
-      tr₁ = accessEvents false addr (UInt64.ofNat w.bytes) ++ tr₁' ∧
-      tr₂ = accessEvents false addr (UInt64.ofNat w.bytes) ++ tr₂' ∧
+      tr₁ = accessEvents false addr (BitVec.ofNat 64 w.bytes) ++ tr₁' ∧
+      tr₂ = accessEvents false addr (BitVec.ofNat 64 w.bytes) ++ tr₂' ∧
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       arm64EffectsTrace tr₁' st₁' (ret₁ (.ofInt _ i₁) d₁) ∧
@@ -325,8 +325,8 @@ public theorem store_trace_lockstep {d₁ d₂ : MachineData}
     (htr₁ : arm64EffectsTrace tr₁ st₁' (d₁.store addr (w := w) v₁ ret₁))
     (htr₂ : arm64EffectsTrace tr₂ st₂' (d₂.store addr (w := w) v₂ ret₂)) :
     ∃ (tr₁' tr₂' : LeakTrace) (i₁ i₂ : Int),
-      tr₁ = accessEvents true addr (UInt64.ofNat w.bytes) ++ tr₁' ∧
-      tr₂ = accessEvents true addr (UInt64.ofNat w.bytes) ++ tr₂' ∧
+      tr₁ = accessEvents true addr (BitVec.ofNat 64 w.bytes) ++ tr₁' ∧
+      tr₂ = accessEvents true addr (BitVec.ofNat 64 w.bytes) ++ tr₂' ∧
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       arm64EffectsTrace tr₁' st₁'

@@ -418,8 +418,10 @@ private def isTier0Module (mod : Name) : Bool :=
     rootStr == "Claims" ||
     rootStr == "Kraken" ||
     rootStr == "KrakenAArch64" ||
+    rootStr == "KrakenRISCV" ||
     rootStr == "KrakenRunnerX64" ||
     rootStr == "KrakenRunnerAArch64" ||
+    rootStr == "KrakenRunnerRISCV" ||
     rootStr.startsWith "Main" ||
     rootStr == "Att2Intel" ||
     rootStr == "Bedrock2C" ||
