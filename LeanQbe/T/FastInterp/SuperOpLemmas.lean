@@ -502,27 +502,20 @@ public theorem verifySuperWords_sound {P : Prog} {words : ByteArray}
   have hwf : match desc.shape with
       | .pair k1 _ => k1.canFallthrough = true
       | .triple k1 k2 _ => k1.isFallthrough = true ∧ k2.isFallthrough = true := by
-    unfold superDescOfOp? at hdesc
-    cases hidx : superIdxOfOp? (words[pc * 8]'(by omega)) with
-    | none => rw [hidx] at hdesc; cases hdesc
-    | some sid =>
-      rw [hidx] at hdesc
-      obtain ⟨hs, _⟩ := superIdxOfOp?_spec hidx
-      have hd : superTable[sid]'hs = desc := by
-        simpa [Array.getElem?_eq_getElem hs] using hdesc
-      have hall := List.all_eq_true.mp superTable_wf.2 sid (List.mem_range.mpr hs)
-      rw [Array.getElem?_eq_getElem hs] at hall
-      dsimp only at hall
-      rw [hd] at hall
-      simp only [Bool.and_eq_true] at hall
-      cases hsh : desc.shape with
-      | pair k1 k2 =>
-        rw [hsh] at hall
-        exact hall.2
-      | triple k1 k2 k3 =>
-        rw [hsh] at hall
-        rw [Bool.and_eq_true] at hall
-        exact hall.2
+    obtain ⟨sid, hs, hd, _⟩ := superDescOfOp?_spec hdesc
+    have hall := List.all_eq_true.mp superTable_wf.2 sid (List.mem_range.mpr hs)
+    rw [Array.getElem?_eq_getElem hs] at hall
+    dsimp only at hall
+    rw [hd] at hall
+    simp only [Bool.and_eq_true] at hall
+    cases hsh : desc.shape with
+    | pair k1 k2 =>
+      rw [hsh] at hall
+      exact hall.2
+    | triple k1 k2 k3 =>
+      rw [hsh] at hall
+      rw [Bool.and_eq_true] at hall
+      exact hall.2
   cases hsh : desc.shape with
   | pair k1 k2 =>
     rw [hsh] at hm hwf

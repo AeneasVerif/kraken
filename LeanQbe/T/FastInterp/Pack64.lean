@@ -16,15 +16,18 @@ import Std.Data.HashMap
 # Packed 8-Byte Little-Endian Bytecode Encoding and Translation Validator (`Pack64`)
 
 Defines `PackedProg`: an 8-byte-per-instruction little-endian `ByteArray` bytecode representation
-using `disp41` + `K=32` superinstruction opcode numbering (`0..40` primary hot ops + `K=32`
-superops, `41..126` secondary ops including promoted 64-bit constant-pool/signed/32-bit ops, `255`
-cold `Array Instr` escape mapping to `127` under `op & 127`), flattened comparison opcodes, a
-deduplicated 64-bit constant pool (`consts : ByteArray`), and `fns`/`fnNames` metadata.
+with flat 256-way opcode numbering (`0..40` primary hot base ops & superops, `41..126` secondary
+base ops & superops including promoted 64-bit constant-pool/signed/32-bit ops, `130` unified
+`StdKernel` macro-op dispatch, `136..142` conditional `select` & CISC address-mode ops, `143..173`
+extended superops across `superTable.size = 62` total superinstructions, and `255` cold
+`Array Instr` escape), flattened comparison opcodes, a deduplicated 64-bit constant pool
+(`consts : ByteArray`), and `fns`/`fnNames` metadata.
 
 Also provides:
 * Untrusted encoder `packProg : Prog → PackedProg` (fusing CFG-safe superops via `scanSuperOps`)
 * Pure Boolean translation validator `checkPacked : Prog → PackedProg → Bool` checking metadata
-  parity, `verifySuperWords P pp.words`, and `decodePacked pp pc = some P.code[pc]`.
+  parity, `verifySuperWords P pp.words`, `verifySuperDead P pp`, `verifyMacroWords P pp`, and
+  `decodePacked pp pc = some P.code[pc]`.
 -/
 
 set_option autoImplicit false
