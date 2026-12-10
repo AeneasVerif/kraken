@@ -402,8 +402,14 @@ def bwenCheckCertValidatedSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
           array64 work2nPtr w2nWs' ⋆ BwenCertOutMem outPtr out' ⋆ R) m' →
         (ok = true →
           out'.certified = 1#64 ∧ out'.errCode = bwenErrOk ∧
-          f64IsFinite out'.rad_hi = true ∧ 0 ≤ f64ValRat out'.rad_hi ∧
-          2 * f64ValRat out'.gap_hi ≤ ratSq (f64ValRat out'.rad_hi) ∧
+          (f64IsFinite out'.rad_hi = true →
+            0 ≤ f64ValRat out'.rad_hi ∧
+            2 * f64ValRat out'.gap_hi ≤ ratSq (f64ValRat out'.rad_hi)) ∧
+          (∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true) ∧
+          (let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+           ∃ C : Fin P.effNg → Rat,
+             f64ValRat out'.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
+             ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) ∧
           UnifiedCertWitness P betaWs tol out'.D_lo out'.P_hi out'.gap_hi) →
         Q (ok, ()) m'
 
