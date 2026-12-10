@@ -52,7 +52,10 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
   match op with
   | .addps .. | .subps ..
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
-  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si .. => none
+  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
+  | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
+  | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
+  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 .. => none
   | .movups dst src | .movaps dst src | .movdqu dst src | .movdqa dst src => do
     let t ← checkReadAvxRm env src
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst t (legacy := true)))
@@ -468,7 +471,10 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
   cases op with
   | addps _ _ | subps _ _
   | vaddsd _ _ _ | vsubsd _ _ _ | vmulsd _ _ _ | vdivsd _ _ _ | vsqrtsd _ _ _
-  | vfmadd231sd _ _ _ | vucomisd _ _ | vcvtsi2sd _ _ _ _ | vcvttsd2si _ _ _ =>
+  | vfmadd231sd _ _ _ | vucomisd _ _ | vcvtsi2sd _ _ _ _ | vcvttsd2si _ _ _
+  | vpand _ _ _ | vpxor _ _ _ | vpcmpeqd _ _ _ | vpsrlq _ _ _ | vpsllq _ _ _
+  | vaddpd _ _ _ | vsubpd _ _ _ | vmulpd _ _ _ | vfmadd231pd _ _ _
+  | vbroadcastsd _ _ | vunpcklpd _ _ _ | vinsertf128 _ _ _ _ | vextractf128 _ _ _ =>
     dsimp only [ctCheckAvxOp] at hchk; cases hchk
   | movups dst src | movdqu dst src => exact h1 src dst true false false id false hchk htr₁ htr₂
   | vmovups dst src | vmovdqu dst src | vmovdqu32 dst src =>

@@ -1312,7 +1312,8 @@ namespace LeanQbe.T.Amd64.AsmV2
   [ ruleChunk0, ruleChunk1, ruleChunk2, ruleChunk3, ruleChunk4, ruleChunk5
   , ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9, ruleChunk10, ruleChunk11
   , ruleChunk12, ruleChunk13, ruleChunk14, ruleChunk15, ruleChunk16, ruleChunk17
-  , ruleChunkVecSse, ruleChunkVecAvx, ruleChunkVecF64 ]
+  , ruleChunkVecSse, ruleChunkVecAvx, ruleChunkVecF64
+  , ruleChunkVecAvx2Bit, ruleChunkVecAvx2Pd ]
 
 @[expose] def allRuleEntries : List XedRuleEntry :=
   ruleChunksList.flatten
@@ -1420,7 +1421,8 @@ theorem allRuleEntries_sound :
   intro e he
   simp only [allRuleEntries, ruleChunksList, List.flatten_cons, List.flatten_nil,
     List.append_nil, List.mem_append] at he
-  rcases he with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+  rcases he with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
+    h | h | h | h | h
   · have hok := List.all_eq_true.mp ruleChunk0_ok e h
     simp only [Bool.and_eq_true, beq_iff_eq] at hok
     exact checkEntryAgainstChunk_sound (ci := 0) (by decide) hok.1 hok.2
@@ -1484,6 +1486,12 @@ theorem allRuleEntries_sound :
   · have hok := List.all_eq_true.mp ruleChunkVecF64_ok e h
     simp only [Bool.and_eq_true, beq_iff_eq] at hok
     exact checkEntryAgainstChunk_sound (ci := 18) (by decide) hok.1 hok.2
+  · have hok := List.all_eq_true.mp ruleChunkVecAvx2Bit_ok e h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hok
+    exact checkEntryAgainstChunk_sound (ci := 19) (by decide) hok.1 hok.2
+  · have hok := List.all_eq_true.mp ruleChunkVecAvx2Pd_ok e h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hok
+    exact checkEntryAgainstChunk_sound (ci := 20) (by decide) hok.1 hok.2
 
 theorem lookupRule?_sound {k : XedFormKey} {e : XedRuleEntry}
     (h : lookupRule? k = some e) :

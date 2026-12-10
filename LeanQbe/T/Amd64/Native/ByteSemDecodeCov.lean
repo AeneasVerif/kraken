@@ -441,6 +441,20 @@ private theorem fastCov18 :
 public theorem chunkCov18 :
     checkChunkCovered 18 (xedSubsetRawChunks[18]'(by decide)) ruleChunkVecF64 = true :=
   checkChunkBlocksCovered_of_fast fastCov18
+private theorem fastCov19 :
+    checkChunkBlocksFast 19 ruleChunkVecAvx2Bit 0
+      (xedSubsetRawChunks[19]'(by decide)) = true := by
+  t_kernel_rfl
+public theorem chunkCov19 :
+    checkChunkCovered 19 (xedSubsetRawChunks[19]'(by decide)) ruleChunkVecAvx2Bit = true :=
+  checkChunkBlocksCovered_of_fast fastCov19
+private theorem fastCov20 :
+    checkChunkBlocksFast 20 ruleChunkVecAvx2Pd 0
+      (xedSubsetRawChunks[20]'(by decide)) = true := by
+  t_kernel_rfl
+public theorem chunkCov20 :
+    checkChunkCovered 20 (xedSubsetRawChunks[20]'(by decide)) ruleChunkVecAvx2Pd = true :=
+  checkChunkBlocksCovered_of_fast fastCov20
 
 /-! ## 2. Pairwise Disjointness of All `409` XED Rules -/
 
@@ -874,6 +888,10 @@ public theorem chunkDisjVecAvx : chunkDisjointAll ruleChunkVecAvx = true :=
   chunkDisjointAll_of_mem (by simp [ruleChunksList])
 public theorem chunkDisjVecF64 : chunkDisjointAll ruleChunkVecF64 = true :=
   chunkDisjointAll_of_mem (by simp [ruleChunksList])
+public theorem chunkDisjVecAvx2Bit : chunkDisjointAll ruleChunkVecAvx2Bit = true :=
+  chunkDisjointAll_of_mem (by simp [ruleChunksList])
+public theorem chunkDisjVecAvx2Pd : chunkDisjointAll ruleChunkVecAvx2Pd = true :=
+  chunkDisjointAll_of_mem (by simp [ruleChunksList])
 
 /-! ## 3. Chunk Coverage, Rule Disjointness & Prefix Compatibility Helpers -/
 
@@ -966,10 +984,10 @@ public theorem exists_chunk_of_flat :
   | 8 => ruleChunk8 | 9 => ruleChunk9 | 10 => ruleChunk10 | 11 => ruleChunk11
   | 12 => ruleChunk12 | 13 => ruleChunk13 ++ ruleChunkVecSse | 14 => ruleChunk14
   | 15 => ruleChunk15 | 16 => ruleChunk16 | 17 => ruleChunk17 ++ ruleChunkVecAvx
-  | 18 => ruleChunkVecF64
+  | 18 => ruleChunkVecF64 | 19 => ruleChunkVecAvx2Bit | 20 => ruleChunkVecAvx2Pd
   | _ => []
 
-public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 19)
+public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 21)
     {e : XedRuleEntry} (he : e ∈ rulesForChunk ci) : e ∈ allRuleEntries := by
   have hmemChunk : ∀ c ∈ ruleChunksList, e ∈ c → e ∈ allRuleEntries := fun c hc hm =>
     List.mem_flatten.mpr ⟨c, hc, hm⟩
@@ -999,17 +1017,20 @@ public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 19
     · exact hmemChunk ruleChunk17 (by simp [ruleChunksList]) h1
     · exact hmemChunk ruleChunkVecAvx (by simp [ruleChunksList]) h2
   | 18, h => exact hmemChunk ruleChunkVecF64 (by simp [ruleChunksList]) h
-  | _ + 19, _ => exact absurd hci (by omega)
+  | 19, h => exact hmemChunk ruleChunkVecAvx2Bit (by simp [ruleChunksList]) h
+  | 20, h => exact hmemChunk ruleChunkVecAvx2Pd (by simp [ruleChunksList]) h
+  | _ + 21, _ => exact absurd hci (by omega)
 
-public theorem chunkCovAll : ∀ (ci : Nat) (hci : ci < 19),
-    checkChunkCovered ci (xedSubsetRawChunks[ci]'(by show ci < 19; exact hci))
+public theorem chunkCovAll : ∀ (ci : Nat) (hci : ci < 21),
+    checkChunkCovered ci (xedSubsetRawChunks[ci]'(by show ci < 21; exact hci))
       (rulesForChunk ci) = true
   | 0, _ => chunkCov0 | 1, _ => chunkCov1 | 2, _ => chunkCov2 | 3, _ => chunkCov3
   | 4, _ => chunkCov4 | 5, _ => chunkCov5 | 6, _ => chunkCov6 | 7, _ => chunkCov7
   | 8, _ => chunkCov8 | 9, _ => chunkCov9 | 10, _ => chunkCov10 | 11, _ => chunkCov11
   | 12, _ => chunkCov12 | 13, _ => chunkCov13 | 14, _ => chunkCov14 | 15, _ => chunkCov15
   | 16, _ => chunkCov16 | 17, _ => chunkCov17 | 18, _ => chunkCov18
-  | _ + 19, h => absurd h (by omega)
+  | 19, _ => chunkCov19 | 20, _ => chunkCov20
+  | _ + 21, h => absurd h (by omega)
 
 public theorem chunkDisjAll (e₁ e₂ : XedRuleEntry)
     (he₁ : e₁ ∈ allRuleEntries) (he₂ : e₂ ∈ allRuleEntries) :
@@ -1271,6 +1292,11 @@ memory operands, and is not an MXCSR-unsafe SSE FP arithmetic instruction (`addp
     | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
     | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s => noBareRelLabelAvxRm s
     | .vcvtsi2sd _ _ _ s => noBareRelLabelRm s
+    | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
+    | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
+    | .vunpcklpd _ _ s => noBareRelLabelAvxRm s
+    | .vbroadcastsd _ s | .vinsertf128 _ _ s _ | .vextractf128 s _ _ => noBareRelLabelAvxRm s
+    | .vpsrlq _ _ _ | .vpsllq _ _ _ => true
     | .vmovdqu32 _ _ | .vmovdqa32 _ _ | .vprord _ _ _
     | .vmovq _ _ | .vzeroupper | .vpternlogd _ _ _ _ => true
 

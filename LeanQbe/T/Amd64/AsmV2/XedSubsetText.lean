@@ -27,7 +27,7 @@ namespace LeanQbe.T.Amd64.AsmV2
   | [a] => a
   | a :: rest => a ++ "\n" ++ xedJoinLines rest
 
-/-- Sharded raw line blocks (`19` chunks of `<= 25` blocks each) for fast kernel proofs. -/
+/-- Sharded raw line blocks (`21` chunks of `<= 25` blocks each) for fast kernel proofs. -/
 @[expose] def xedSubsetRawChunks : List (List (String × List String)) :=
   [ xedBlocksAluRawChunk0
   , xedBlocksAluRawChunk1
@@ -47,7 +47,9 @@ namespace LeanQbe.T.Amd64.AsmV2
   , xedBlocksMisc2RawChunk1
   , xedBlocksMisc2RawChunk2
   , xedBlocksMisc2RawChunk3
-  , xedBlocksVecF64Raw ]
+  , xedBlocksVecF64Raw
+  , xedBlocksVecAvx2BitRaw
+  , xedBlocksVecAvx2PdRaw ]
 
 /-- Combined array of `(iclass, verbatimBlockText)` entries for our x86-64 subset. -/
 @[expose] def xedSubsetBlocks : Array (String × String) :=

@@ -306,4 +306,159 @@ theorem ruleChunkVecF64_ok :
       checkEntryAgainstChunk (xedSubsetRawChunks[18]'(by decide)) e) = true := by
   decide
 
+@[expose] def ruleChunkVecAvx2Bit : List XedRuleEntry := [
+  -- VPAND (128 / 256)
+  ⟨⟨⟨"VPAND", true, [0xDB], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .mem]⟩, 19, 0, 0⟩,
+  ⟨⟨⟨"VPAND", true, [0xDB], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 19, 0, 1⟩,
+  ⟨⟨⟨"VPAND", true, [0xDB], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .mem]⟩, 19, 1, 0⟩,
+  ⟨⟨⟨"VPAND", true, [0xDB], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 19, 1, 1⟩,
+  -- VPXOR (128 / 256)
+  ⟨⟨⟨"VPXOR", true, [0xEF], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .mem]⟩, 19, 2, 0⟩,
+  ⟨⟨⟨"VPXOR", true, [0xEF], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 19, 2, 1⟩,
+  ⟨⟨⟨"VPXOR", true, [0xEF], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .mem]⟩, 19, 3, 0⟩,
+  ⟨⟨⟨"VPXOR", true, [0xEF], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 19, 3, 1⟩,
+  -- VPCMPEQD (128 / 256)
+  ⟨⟨⟨"VPCMPEQD", true, [0x76], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .mem]⟩, 19, 4, 0⟩,
+  ⟨⟨⟨"VPCMPEQD", true, [0x76], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 19, 4, 1⟩,
+  ⟨⟨⟨"VPCMPEQD", true, [0x76], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .mem]⟩, 19, 5, 0⟩,
+  ⟨⟨⟨"VPCMPEQD", true, [0x76], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 19, 5, 1⟩,
+  -- VPSRLQ imm8 (128 / 256)
+  ⟨⟨⟨"VPSRLQ", true, [0x73], none, some true, some 2,
+    none, false, none, 1, .uimm8⟩,
+    1, false, false, false, [.xmmN, .xmmB, .imm]⟩, 19, 6, 0⟩,
+  ⟨⟨⟨"VPSRLQ", true, [0x73], none, some true, some 2,
+    none, false, none, 1, .uimm8⟩,
+    1, false, false, false, [.ymmN, .ymmB, .imm]⟩, 19, 7, 0⟩,
+  -- VPSLLQ imm8 (128 / 256)
+  ⟨⟨⟨"VPSLLQ", true, [0x73], none, some true, some 6,
+    none, false, none, 1, .uimm8⟩,
+    1, false, false, false, [.xmmN, .xmmB, .imm]⟩, 19, 8, 0⟩,
+  ⟨⟨⟨"VPSLLQ", true, [0x73], none, some true, some 6,
+    none, false, none, 1, .uimm8⟩,
+    1, false, false, false, [.ymmN, .ymmB, .imm]⟩, 19, 9, 0⟩
+]
+
+theorem ruleChunkVecAvx2Bit_ok :
+    ruleChunkVecAvx2Bit.all (fun e => e.chunkIdx == 19 &&
+      checkEntryAgainstChunk (xedSubsetRawChunks[19]'(by decide)) e) = true := by
+  decide
+
+@[expose] def ruleChunkVecAvx2Pd : List XedRuleEntry := [
+  -- VADDPD (128 / 256)
+  ⟨⟨⟨"VADDPD", true, [0x58], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .mem]⟩, 20, 0, 0⟩,
+  ⟨⟨⟨"VADDPD", true, [0x58], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 20, 0, 1⟩,
+  ⟨⟨⟨"VADDPD", true, [0x58], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .mem]⟩, 20, 0, 2⟩,
+  ⟨⟨⟨"VADDPD", true, [0x58], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 20, 0, 3⟩,
+  -- VSUBPD (128 / 256)
+  ⟨⟨⟨"VSUBPD", true, [0x5C], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .mem]⟩, 20, 1, 0⟩,
+  ⟨⟨⟨"VSUBPD", true, [0x5C], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 20, 1, 1⟩,
+  ⟨⟨⟨"VSUBPD", true, [0x5C], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .mem]⟩, 20, 1, 2⟩,
+  ⟨⟨⟨"VSUBPD", true, [0x5C], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 20, 1, 3⟩,
+  -- VMULPD (128 / 256)
+  ⟨⟨⟨"VMULPD", true, [0x59], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .mem]⟩, 20, 2, 0⟩,
+  ⟨⟨⟨"VMULPD", true, [0x59], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 20, 2, 1⟩,
+  ⟨⟨⟨"VMULPD", true, [0x59], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .mem]⟩, 20, 2, 2⟩,
+  ⟨⟨⟨"VMULPD", true, [0x59], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 20, 2, 3⟩,
+  -- VFMADD231PD (128 / 256)
+  ⟨⟨⟨"VFMADD231PD", true, [0xB8], none, some false, none,
+    none, false, some true, 1, .none⟩,
+    2, false, false, false, [.xmmR, .xmmN, .mem]⟩, 20, 3, 0⟩,
+  ⟨⟨⟨"VFMADD231PD", true, [0xB8], none, some true, none,
+    none, false, some true, 1, .none⟩,
+    2, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 20, 3, 1⟩,
+  ⟨⟨⟨"VFMADD231PD", true, [0xB8], none, some false, none,
+    none, false, some true, 1, .none⟩,
+    2, false, false, false, [.ymmR, .ymmN, .mem]⟩, 20, 3, 2⟩,
+  ⟨⟨⟨"VFMADD231PD", true, [0xB8], none, some true, none,
+    none, false, some true, 1, .none⟩,
+    2, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 20, 3, 3⟩,
+  -- VBROADCASTSD (256 mem / reg)
+  ⟨⟨⟨"VBROADCASTSD", true, [0x19], none, some false, none,
+    none, false, some false, 1, .none⟩,
+    2, false, false, true, [.ymmR, .mem]⟩, 20, 4, 0⟩,
+  ⟨⟨⟨"VBROADCASTSD", true, [0x19], none, some true, none,
+    none, false, some false, 1, .none⟩,
+    2, false, false, true, [.ymmR, .xmmB]⟩, 20, 5, 0⟩,
+  -- VUNPCKLPD (128 / 256)
+  ⟨⟨⟨"VUNPCKLPD", true, [0x14], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .mem]⟩, 20, 6, 0⟩,
+  ⟨⟨⟨"VUNPCKLPD", true, [0x14], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 20, 6, 1⟩,
+  ⟨⟨⟨"VUNPCKLPD", true, [0x14], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .mem]⟩, 20, 6, 2⟩,
+  ⟨⟨⟨"VUNPCKLPD", true, [0x14], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 20, 6, 3⟩,
+  -- VINSERTF128 (256 mem / reg)
+  ⟨⟨⟨"VINSERTF128", true, [0x18], none, some false, none,
+    none, false, some false, 1, .uimm8⟩,
+    3, false, false, false, [.ymmR, .ymmN, .mem, .imm]⟩, 20, 7, 0⟩,
+  ⟨⟨⟨"VINSERTF128", true, [0x18], none, some true, none,
+    none, false, some false, 1, .uimm8⟩,
+    3, false, false, false, [.ymmR, .ymmN, .xmmB, .imm]⟩, 20, 7, 1⟩,
+  -- VEXTRACTF128 (256 mem / reg)
+  ⟨⟨⟨"VEXTRACTF128", true, [0x19], none, some false, none,
+    none, false, some false, 1, .uimm8⟩,
+    3, false, false, true, [.mem, .ymmR, .imm]⟩, 20, 8, 0⟩,
+  ⟨⟨⟨"VEXTRACTF128", true, [0x19], none, some true, none,
+    none, false, some false, 1, .uimm8⟩,
+    3, false, false, true, [.xmmB, .ymmR, .imm]⟩, 20, 8, 1⟩
+]
+
+theorem ruleChunkVecAvx2Pd_ok :
+    ruleChunkVecAvx2Pd.all (fun e => e.chunkIdx == 20 &&
+      checkEntryAgainstChunk (xedSubsetRawChunks[20]'(by decide)) e) = true := by
+  decide
+
 end LeanQbe.T.Amd64.AsmV2

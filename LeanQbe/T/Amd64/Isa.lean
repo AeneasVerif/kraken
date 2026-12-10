@@ -61,21 +61,30 @@ def x64SupportsCmpMem : Ty → Bool
   postPair? := some x64LayoutDirs
 
 /-- SysV x64 legalization capability record aligned with `x64Isa` (`[8, 16, 32, 64]` scalar,
-`[128, 256, 512]` packed `[i32, f32]` SIMD, 128-bit SSE shuffle/float ops, no SHA-NI). -/
+`[128, 256, 512]` packed `[i32, f32]` SIMD, `[128, 256]` packed `f64` AVX2, no SHA-NI). -/
 def x64LegalTarget : LegalTarget :=
   { LegalTarget.x64 [128, 256, 512] with
+    oracle := ⟨fun t =>
+      (PackOracle.g13 [128, 256, 512] [i32, f32]).keepPacked t ||
+      (PackOracle.g13 [128, 256] [f64]).keepPacked t⟩
     floatFmts := [.s, .d]
     vecIntOpSupported := fun {_ _} code t uniformImm =>
-      match code with
-      | .copy _ => true
-      | .add _ => isI32Vec t
-      | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
-      | .rotr _ | .lshr _ => isI32Vec t && uniformImm
-      | .shufd _ _ | .shufb _ | .alignr _ _ | .blendw _ _ => t.size == 128
-      | _ => false
+      if x64IsF64Vec t then
+        match code with
+        | .copy _ | .and _ | .xor _ => true
+        | _ => false
+      else
+        match code with
+        | .copy _ => true
+        | .add _ => isI32Vec t
+        | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
+        | .rotr _ | .lshr _ => isI32Vec t && uniformImm
+        | .shufd _ _ | .shufb _ | .alignr _ _ | .blendw _ _ => t.size == 128
+        | _ => false
     vecFloatOpSupported := fun {_ _} code t =>
       match code with
-      | .fadd _ | .fsub _ => isF32Vec t && t.size == 128
+      | .fadd _ | .fsub _ => (isF32Vec t && t.size == 128) || (x64IsF64Vec t && t.size == 256)
+      | .fmul _ | .ffma _ | .fabs _ | .fneg _ => x64IsF64Vec t && t.size == 256
       | _ => false }
 
 theorem x64LegalTarget_valid : x64LegalTarget.valid = true := by

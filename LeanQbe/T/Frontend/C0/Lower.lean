@@ -478,6 +478,72 @@ mutual
       lowerCallArgs ctx env [.ptr .void] [p] fun
         | [(_, vp)] => emitOp [] [i64] (.prefetch .t1) [vp] "pf1" fun _ => k []
         | _ => pure .hlt
+    | "c0_v4f64_zero", [] =>
+      k [(.v4f64, .imm (Ty.vec 2 f64) ((0#64, 0#64), (0#64, 0#64)))]
+    | "c0_v4f64_splat", [x] =>
+      lowerCallArgs ctx env [.f64] [x] fun
+        | [(_, vx)] =>
+          emitOp1 (Ty.vec 1 f64) [f64, f64] (.mkpair f64 f64) [vx, vx] "v2splat" fun v2 =>
+            emitOp1 (Ty.vec 2 f64) [Ty.vec 1 f64, Ty.vec 1 f64]
+              (.mkpair (Ty.vec 1 f64) (Ty.vec 1 f64)) [v2, v2] "v4splat" fun r =>
+                k [(.v4f64, r)]
+        | _ => pure .hlt
+    | "c0_v4f64_loadu", [p] =>
+      lowerCallArgs ctx env [.ptr .f64] [p] fun
+        | [(_, vp)] => emitLoad (Ty.vec 2 f64) vp "v4ld" fun r => k [(.v4f64, r)]
+        | _ => pure .hlt
+    | "c0_v4f64_storeu", [p, v] =>
+      lowerCallArgs ctx env [.ptr .f64, .v4f64] [p, v] fun
+        | [(_, vp), (_, vv)] => emitStore (Ty.vec 2 f64) vv vp (k [])
+        | _ => pure .hlt
+    | "c0_v4f64_add", [a, b] =>
+      lowerCallArgs ctx env [.v4f64, .v4f64] [a, b] fun
+        | [(_, va), (_, vb)] =>
+          emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64] (.fadd (Ty.vec 2 f64))
+            [va, vb] "v4add" fun r => k [(.v4f64, r)]
+        | _ => pure .hlt
+    | "c0_v4f64_sub", [a, b] =>
+      lowerCallArgs ctx env [.v4f64, .v4f64] [a, b] fun
+        | [(_, va), (_, vb)] =>
+          emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64] (.fsub (Ty.vec 2 f64))
+            [va, vb] "v4sub" fun r => k [(.v4f64, r)]
+        | _ => pure .hlt
+    | "c0_v4f64_mul", [a, b] =>
+      lowerCallArgs ctx env [.v4f64, .v4f64] [a, b] fun
+        | [(_, va), (_, vb)] =>
+          emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64] (.fmul (Ty.vec 2 f64))
+            [va, vb] "v4mul" fun r => k [(.v4f64, r)]
+        | _ => pure .hlt
+    | "c0_v4f64_fma", [a, b, c] =>
+      lowerCallArgs ctx env [.v4f64, .v4f64, .v4f64] [a, b, c] fun
+        | [(_, va), (_, vb), (_, vc)] =>
+          emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64, Ty.vec 2 f64, Ty.vec 2 f64]
+            (.ffma (Ty.vec 2 f64)) [va, vb, vc] "v4fma" fun r => k [(.v4f64, r)]
+        | _ => pure .hlt
+    | "c0_v4f64_abs", [a] =>
+      lowerCallArgs ctx env [.v4f64] [a] fun
+        | [(_, va)] =>
+          emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f64] (.fabs (Ty.vec 2 f64))
+            [va] "v4abs" fun r => k [(.v4f64, r)]
+        | _ => pure .hlt
+    | "c0_v4f64_hsum", [v] =>
+      lowerCallArgs ctx env [.v4f64] [v] fun
+        | [(_, vv)] =>
+          emitOp [Ty.vec 1 f64, Ty.vec 1 f64] [Ty.vec 2 f64]
+            (.unpair (Ty.vec 1 f64) (Ty.vec 1 f64)) [vv] "v4u" fun
+              | [lo, hi] =>
+                emitOp [f64, f64] [Ty.vec 1 f64] (.unpair f64 f64) [lo] "v2lo" fun
+                  | [s0, s1] =>
+                    emitOp [f64, f64] [Ty.vec 1 f64] (.unpair f64 f64) [hi] "v2hi" fun
+                      | [s2, s3] =>
+                        emitOp1 f64 [f64, f64] (.fadd f64) [s0, s1] "hs01" fun a01 =>
+                          emitOp1 f64 [f64, f64] (.fadd f64) [s2, s3] "hs23" fun a23 =>
+                            emitOp1 f64 [f64, f64] (.fadd f64) [a01, a23] "hsum" fun r =>
+                              k [(.f64, r)]
+                      | _ => pure .hlt
+                  | _ => pure .hlt
+              | _ => pure .hlt
+        | _ => pure .hlt
     | _, _ =>
       if let some fd := ctx.fns.get? fn then
         if fd.isStatic && fd.isInline then

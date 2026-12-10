@@ -49,7 +49,10 @@ extends `opClean` by rejecting `div`/`idiv`, indirect `jmp`/`call`, and non-labe
 /-- Constant-time AVX opcode cleanliness: rejects ALL FP instructions (including AVX `f64`). -/
 @[expose] public def ctAvxOpClean {w : AvxWidth} : AvxOperation w → Bool
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
-  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si .. => false
+  | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
+  | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
+  | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
+  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 .. => false
   | op => avxOpClean op
 
 public theorem ctAvxOpClean_implies_avxOpClean {w : AvxWidth} (op : AvxOperation w)

@@ -735,6 +735,37 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
     dsimp only [x64AvxOpPure] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact rm_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
+  | vpand _ _ src | vpxor _ _ src | vpcmpeqd _ _ src
+  | vaddpd _ _ src | vsubpd _ _ src | vmulpd _ _ src | vfmadd231pd _ _ src
+  | vunpcklpd _ _ src =>
+    dsimp only [x64AvxOpPure] at hp
+    dsimp only [AvxOperation.interp] at h1 h2 ⊢
+    exact avxRm_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
+  | vbroadcastsd _ src =>
+    dsimp only [x64AvxOpPure] at hp
+    dsimp only [AvxOperation.interp] at h1 h2 ⊢
+    exact avxRm64_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
+  | vpsrlq _ _ imm | vpsllq _ _ imm =>
+    dsimp only [x64AvxOpPure] at hp
+    dsimp only [AvxOperation.interp] at h1 h2 ⊢
+    rw [@x64ConstPure_interp_eq L1 L3 imm hp p1 p3] at h1
+    rw [@x64ConstPure_interp_eq L2 L3 imm hp p2 p3] at h2
+    exact hn _ h1 h2
+  | vinsertf128 _ _ src imm =>
+    dsimp only [x64AvxOpPure] at hp
+    simp only [Bool.and_eq_true] at hp
+    dsimp only [AvxOperation.interp] at h1 h2 ⊢
+    exact avxRm_zip hp.1 h1 h2 fun v s1 h1' h2' => by
+      rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1'
+      rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2'
+      exact hn _ h1' h2'
+  | vextractf128 dst _ imm =>
+    dsimp only [x64AvxOpPure] at hp
+    simp only [Bool.and_eq_true] at hp
+    dsimp only [AvxOperation.interp] at h1 h2 ⊢
+    rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1
+    rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2
+    exact setAvx_zip hp.1 h1 h2 hn
 
 /-! ## 4. Synthetic `x64BranchHost` and Dual-Start Simulation -/
 
