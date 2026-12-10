@@ -895,7 +895,7 @@ private theorem readOnceCell_cat (rt : LArg) (slot : Nat)
     {build : (LArg → LM LExpr) → LM LExpr} (hb : CPS1Total build) :
     CAT1 (readOnceCell rt slot build) := by
   conv => arg 1; ext k; unfold readOnceCell
-  exact CAT1.bind (loadAt_cat i64 rt (rtGlobalsOff + 8 * slot)) fun g =>
+  exact CAT1.bind (loadAt_cat i64 rt (globalSlotOff slot)) fun g =>
     withJoin1_cat i64 fun lbl => LMTotal.bind_expr
       (hb fun r => call0_total _ _ [rt, r]
         (storeAt_total i64 r rt _ (LMTotal.pure (.jump lbl [i64] [r])))) fun ei =>

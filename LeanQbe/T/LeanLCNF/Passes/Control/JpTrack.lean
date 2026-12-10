@@ -1627,12 +1627,12 @@ private theorem readOnceCell_track (rt : LArg) (slot : Nat)
     {build : (LArg → LM LExpr) → LM LExpr} (hbuild : CPS1Track build) :
     CPS1Track (readOnceCell rt slot build) := by
   intro cfg base m k₁ k₂ hk; unfold readOnceCell
-  refine (CPS1Track.bind (loadAt_track i64 rt (rtGlobalsOff + 8 * slot)) fun g =>
+  refine (CPS1Track.bind (loadAt_track i64 rt (globalSlotOff slot)) fun g =>
     withJoin1_track i64 fun _ lbl _ _ => ?_) cfg base m k₁ k₂ hk
   refine LMSelfTrack.bind_expr
     (hbuild.toSelf fun _ _ r =>
       (call0_track "lcnf_mark_persistent" [i64, i64] [rt, r]).toSelf fun _ _ =>
-        (storeAt_track i64 r rt (rtGlobalsOff + 8 * slot)).toSelf fun _ _ =>
+        (storeAt_track i64 r rt (globalSlotOff slot)).toSelf fun _ _ =>
           LMSelfTrack.pure_jump_ge (Nat.le_refl _) [i64] [r])
     fun einit _ _ hgi hei =>
       (op1_track .bool (.cmp .eq i64) [g, imm64 0]).toSelf fun _ _ z =>

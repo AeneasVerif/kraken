@@ -917,7 +917,7 @@ public theorem lowerModuleWithExts_firstOrder_decls {m : LcModule} {exts : List 
           (by have hdi := hfrag'.1.2 d hd
               simp only [LcDecl.inFirstOrderExts, Bool.and_eq_true] at hdi; exact hdi.2)
       dsimp only [bigNats, dedupNat]; rw [hlits2]; rfl
-  have hbnLen : ¬ bigNats.length > rtGlobalSlots := by
+  have hbnLen : ¬ bigNats.length > rtMaxGlobalSlots := by
     intro hgt; rw [ite_eq_left hgt] at hlow; cases hlow
   rw [ite_eq_right hbnLen] at hlow
   have henvEq :
