@@ -63,6 +63,10 @@ hoisting it before a `.group` is unconditionally sound in `wp` and preserves `su
   | _, _, .shufd t _ | _, _, .shufb t | _, _, .alignr t _ | _, _, .blendw t _ =>
     !t.hasFloat && t.size != 0 && t.size % 128 == 0
   | _, _, .sha256rnds2 | _, _, .sha256msg1 | _, _, .sha256msg2 => true
+  | _, _, .pcmpMask _ t | _, _, .vmovemask t | _, _, .perm128 t _ => !t.hasFloat
+  | _, _, .splat s v => !s.hasFloat && !v.hasFloat
+  | _, _, .insertLane v e _ | _, _, .extractLane v e _ => !v.hasFloat && !e.hasFloat
+  | _, _, .permd idxTy t => !idxTy.hasFloat && !t.hasFloat
   | _, _, _ => false
 
 /-! ## Hoist plan structures -/

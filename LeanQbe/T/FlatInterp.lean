@@ -348,6 +348,8 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .ofBool _, (_, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
   | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .shufd _ _, (_, ()), _, hw
   | _, _, .fneg _, (_, ()), _, hw | _, _, .fabs _, (_, ()), _, hw
+  | _, _, .vmovemask _, (_, ()), _, hw | _, _, .splat _ _, (_, ()), _, hw
+  | _, _, .extractLane _ _ _, (_, ()), _, hw
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
   | _, _, .fcvt f g, (a, ()), _, hw => by
@@ -363,6 +365,8 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .srem0 _, (_, _, ()), _, hw | _, _, .mkpair _ _, (_, _, ()), _, hw
   | _, _, .shufb _, (_, _, ()), _, hw | _, _, .alignr _ _, (_, _, ()), _, hw
   | _, _, .blendw _ _, (_, _, ()), _, hw
+  | _, _, .pcmpMask _ _, (_, _, ()), _, hw | _, _, .insertLane _ _ _, (_, _, ()), _, hw
+  | _, _, .perm128 _ _, (_, _, ()), _, hw | _, _, .permd _ _, (_, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
   | _, _, .ternlog _ _, (_, _, _, ()), _, hw | _, _, .fshl _, (_, _, _, ()), _, hw

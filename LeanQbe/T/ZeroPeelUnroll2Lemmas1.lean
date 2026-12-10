@@ -177,6 +177,8 @@ public theorem isTotalPureOp_eq : ∀ {as rs : List Ty} (c : OpCode as rs),
   | _, _, .fsqrt _ | _, _, .fneg _ | _, _, .fabs _ | _, _, .fcmp _ _ _ _
   | _, _, .fptoui _ _ | _, _, .fptosi _ _ | _, _, .uitofp _ _ | _, _, .sitofp _ _
   | _, _, .fcvt _ _ | _, _, .prefetch _ | _, _, .urem0 _ | _, _, .srem0 _
+  | _, _, .pcmpMask _ _ | _, _, .vmovemask _ | _, _, .splat _ _ | _, _, .insertLane _ _ _
+  | _, _, .extractLane _ _ _ | _, _, .perm128 _ _ | _, _, .permd _ _
   | _, _, .declassify _ => rfl
 
 public theorem opCode_wp_totalPure2_det {as rs : List Ty} (code : OpCode as rs)

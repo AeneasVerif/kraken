@@ -277,6 +277,11 @@ private theorem emitOp_length_aux (depth : Nat) :
   | _, ⟨.ffma t, _⟩ | _, ⟨.fsqrt t, _⟩ | _, ⟨.fneg t, _⟩ | _, ⟨.fabs t, _⟩
   | _, ⟨.fcmp _ t _ _, _⟩ => by
     cases t <;> rfl
+  | _, ⟨.pcmpMask _ t, (_, _, ())⟩ | _, ⟨.perm128 t _, (_, _, ())⟩
+  | _, ⟨.vmovemask t, (_, ())⟩ => by cases t <;> rfl
+  | _, ⟨.insertLane u t _, (_, _, ())⟩ | _, ⟨.permd u t, (_, _, ())⟩
+  | _, ⟨.splat u t, (_, ())⟩ | _, ⟨.extractLane u t _, (_, ())⟩ => by
+    cases u <;> cases t <;> rfl
   | _, ⟨.fshl _, _⟩ | _, ⟨.fshr _, _⟩
   | _, ⟨.cls _, _⟩ | _, ⟨.rbit _, _⟩
   | _, ⟨.sha256rnds2, _⟩ | _, ⟨.sha256msg1, _⟩ | _, ⟨.sha256msg2, _⟩

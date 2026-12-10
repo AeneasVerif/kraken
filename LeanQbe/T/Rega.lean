@@ -1113,9 +1113,14 @@ def lowerOp (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : List 
     ((recordDefC I.gpr.addrCse st1.defs op.code op.args).map fun df =>
       ([], { st1 with defs := st1.defs.insert nv df }))
   else if h.elide.getD ip false then
-    match recordDefC I.gpr.addrCse st1.defs op.code op.args with
-    | some df => some ([], { st1 with defs := st1.defs.insert nv df })
-    | none => none
+    (match recordDefC I.gpr.addrCse st1.defs op.code op.args with
+     | some df => some ([], { st1 with defs := st1.defs.insert nv df })
+     | none => none) <|>
+    (match recordDefVec I op.code op.args with
+     | some (w, c512) =>
+       some ([], { st1 with defs := st1.defs.insert nv (.vecConst w c512),
+                            vecWidths := st1.vecWidths.insert nv w })
+     | none => none)
   else
     (if mulHiOk then
       (tryMulHi I h st1 nv op.code op.args).map fun (c, cl, dhi) =>
@@ -1686,13 +1691,14 @@ def fnRestoreEpilogue (I : Isa) (h : I.Hints) (E : Ext) (tables : List CallTable
 def lowerTail {ts : List Ty} (I : Isa) (h : I.Hints) (E : Ext) (st1 : SymState I)
     (mc tail : List I.Directive)
     (args : Tup (Arg VNat) ts) (locs : Tup (AbiReg I.Reg I.VReg) ts) (nv nl ip : Nat)
-    (tables : List CallTable := []) : Res I :=
+    (tables : List CallTable := []) (usesYmm : Bool := false) : Res I :=
   match abiTargets I args locs with
   | none => .error "tail: imm"
   | some tgts => match shuffle I h.nslots h.saved st1 tgts (h.deadFlags.getD ip false) with
     | none => .error "tail: shuffle"
     | some (sc, st') =>
       .ok (mc ++ sc ++ canonAbiCode I locs (abiSkips I st'.regs st'.zeroExt32 args locs) ++
+        I.frame.epilogueVzero (usesYmm && abiVecs128Ok ts) ++
         fnRestoreEpilogue I h E tables ++ tail, nv, nl, ip + 1)
 
 /-- Lookahead deferring `.cmp` against `0`/bit-test feeding a single-use `.jnz` via
@@ -2116,7 +2122,7 @@ mutual
 def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
     (expr : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (ft : Option Nat)
     (fwd : Trie Nat := .empty) (fwdTgts : Trie Bool := .empty)
-    (tables : List CallTable := []) : Res I :=
+    (tables : List CallTable := []) (usesYmm : Bool := false) : Res I :=
   match expr with
   | .let_ (ts := ts) op k =>
     match stepPre I h ip st with
@@ -2129,7 +2135,7 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | none => .error "let: op"
       | some (c, st2) =>
         prepend (mc ++ c)
-          (lowerExpr I h E fn k' (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts tables)
+          (lowerExpr I h E fn k' (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"
@@ -2138,14 +2144,15 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | none => .error "load: dst/addr"
       | some (c, st2) =>
         prepend (mc ++ c)
-          (lowerExpr I h E fn (k nv) (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables)
+          (lowerExpr I h E fn (k nv) (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)
   | .store (t := t) v a k =>
     match stepPre I h ip st with
     | none => .error "store: pre"
     | some (mc, st1) => match lowerStore I st1 (h.variant.getD ip .default) t v a with
       | none => .error "store: op/addr"
       | some (c, st2) =>
-        prepend (mc ++ c) (lowerExpr I h E fn k nv nl (ip + 1) st2 ft fwd fwdTgts tables)
+        prepend (mc ++ c)
+          (lowerExpr I h E fn k nv nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)
   | .call f (as := as) (bs := bs) args k =>
     match stepPre I h ip st with
     | none => .error "call: pre"
@@ -2161,9 +2168,10 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
               | some st4 =>
                 prepend (mc ++ sc ++
                     canonAbiCode I argLocs (abiSkips I st2.regs st2.zeroExt32 args argLocs) ++
+                    I.frame.preCallVzero (usesYmm && abiVecs128Ok as) ++
                     I.frame.call f)
                   (lowerExpr I h E fn (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) st4 ft
-                    fwd fwdTgts tables)
+                    fwd fwdTgts tables usesYmm)
         | _, _ => .error "call: abi"
   | .callTable tbl (as := as) (bs := bs) idx args k =>
     match stepPre I h ip st with
@@ -2191,16 +2199,17 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
                     else (I.frame.canonAbi i32 idxReg).1
                   prepend (mc ++ sc ++
                       canonAbiCode I argLocs (abiSkips I st2.regs st2.zeroExt32 args argLocs) ++
-                      idxCanon ++ I.frame.callTable tbl.name idxReg)
+                      idxCanon ++ I.frame.preCallVzero (usesYmm && abiVecs128Ok as) ++
+                      I.frame.callTable tbl.name idxReg)
                     (lowerExpr I h E fn (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) st4 ft
-                      fwd fwdTgts tables)
+                      fwd fwdTgts tables usesYmm)
           | _, _, _ => .error "callTable: abi"
   | .jnz (.imm b) t e =>
     match stepPre I h ip st with
     | none => .error "jnz: pre"
     | some (mc, st1) =>
-      prepend mc (if b then lowerExpr I h E fn t nv nl (ip + 1) st1 ft fwd fwdTgts tables
-                  else lowerExpr I h E fn e nv nl (ip + 1) st1 ft fwd fwdTgts tables)
+      prepend mc (if b then lowerExpr I h E fn t nv nl (ip + 1) st1 ft fwd fwdTgts tables usesYmm
+                  else lowerExpr I h E fn e nv nl (ip + 1) st1 ft fwd fwdTgts tables usesYmm)
   | .jnz (.var cx) t e =>
     match stepPre I h ip st with
     | none => .error "jnz: pre"
@@ -2212,10 +2221,10 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
           prepend (mc ++ c0)
             (if wantTrue then
               lowerCcmpChain I h E fn e nv (nl + 1) ipRest st0 br0 targetJ ipEx0 ft fwd fwdTgts
-                tables
+                tables usesYmm
              else
               lowerCcmpChain I h E fn t nv (nl + 1) ipRest st0 br0 targetJ ipEx0 ft fwd fwdTgts
-                tables)
+                tables usesYmm)
         | none =>
           match jnzSetup I h fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft cond fwd with
           | none => .error "jnz: setup"
@@ -2223,11 +2232,11 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
             let ftT := match tgt? with | some j => some (tgtLab fwd j) | none => ft
             let ftF := match tgt? with | some _ => ft | none => none
             match lowerExpr I h E fn e nv (nl + 1) (ip + 1) stBr
-                (if inv then ftT else ftF) fwd fwdTgts tables with
+                (if inv then ftT else ftF) fwd fwdTgts tables usesYmm with
             | .error err => .error err
             | .ok (ce, nv1, nl1, ip1) =>
               match lowerExpr I h E fn t nv1 nl1 ip1 stBr
-                  (if inv then ftF else ftT) fwd fwdTgts tables with
+                  (if inv then ftF else ftT) fwd fwdTgts tables usesYmm with
               | .error err => .error err
               | .ok (ct, nv2, nl2, ip2) =>
                 prepend mc (if inv then finishJnzBranch I fn nl tgt? e br ct ce nv2 nl2 ip2
@@ -2251,31 +2260,31 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
   | .ret vs =>
     match stepPre I h ip st, I.assignRets rs with
     | some (mc, st1), some retLocs =>
-      lowerTail I h E st1 mc I.frame.ret vs retLocs nv nl ip tables
+      lowerTail I h E st1 mc I.frame.ret vs retLocs nv nl ip tables usesYmm
     | _, _ => .error "ret: pre/abi"
   | .exit f (as := as) args =>
     match stepPre I h ip st, I.assignArgs as with
     | some (mc, st1), some argLocs =>
       if !E.exits.contains f then .error "exit: target"
-      else lowerTail I h E st1 mc (I.frame.exitJmp f) args argLocs nv nl ip tables
+      else lowerTail I h E st1 mc (I.frame.exitJmp f) args argLocs nv nl ip tables usesYmm
     | _, _ => .error "exit: pre/abi"
   | .hlt => .ok ([], nv, nl, ip + 1)
   | .group (sig := sig) bodies k =>
     let ls := Tup.levels sig nl
     let (fwd', tgts') := findGroupFwds I h st (bodies ls) (k ls) nv nl ip fwd fwdTgts
     let ftK := firstNonFwd fwd' (bodies ls) nl ft
-    match lowerExpr I h E fn (k ls) nv (nl + sig.length) ip st ftK fwd' tgts' tables with
+    match lowerExpr I h E fn (k ls) nv (nl + sig.length) ip st ftK fwd' tgts' tables usesYmm with
     | .error err => .error err
     | .ok (ck, nv1, nl1, ip1) =>
       prepend ck (lowerBlocks I h E fn (bodies ls) nl nv1 nl1 ip1 st.defs st.vecWidths ft
-        fwd' tgts' tables)
+        fwd' tgts' tables usesYmm)
 termination_by structural expr
 
 def lowerBlocks (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
     {sig : List (List Ty)} (bs : Blocks VNat LNat rs sig)
     (lid nv nl ip : Nat) (defs : Trie DefFact) (vw : Trie SlotWidth) (ft : Option Nat)
     (fwd : Trie Nat := .empty) (fwdTgts : Trie Bool := .empty)
-    (tables : List CallTable := []) : Res I :=
+    (tables : List CallTable := []) (usesYmm : Bool := false) : Res I :=
   match bs with
   | .nil => .ok ([], nv, nl, ip)
   | .cons (ts := ts) b bs =>
@@ -2285,7 +2294,7 @@ def lowerBlocks (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | some j' =>
         if !(Nat.beq (tgtLab fwd j') fwdTgt && (fwd.find? fwdTgt).isNone) then .error "block: fwd"
         else lowerBlocks I h E fn bs (lid + 1) (nv + ts.length) nl (ip + 1) defs vw ft fwd fwdTgts
-          tables
+          tables usesYmm
       | none => .error "block: fwd"
     | none =>
       match h.entry.find? lid with
@@ -2300,24 +2309,25 @@ def lowerBlocks (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
             | some initSt =>
               let ftB := firstNonFwd fwd bs (lid + 1) ft
               match lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt ftB
-                  fwd fwdTgts tables with
+                  fwd fwdTgts tables usesYmm with
               | .error err => .error err
               | .ok (cb, nv1, nl1, ip1) =>
                 prepend (I.frame.label (lname fn lid) :: cb)
-                  (lowerBlocks I h E fn bs (lid + 1) nv1 nl1 ip1 defs vw ft fwd fwdTgts tables)
+                  (lowerBlocks I h E fn bs (lid + 1) nv1 nl1 ip1 defs vw ft fwd fwdTgts
+                    tables usesYmm)
 termination_by structural bs
 
 def lowerCcmpChain (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
     (expr : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (brCond : I.Cond)
     (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
-    (tables : List CallTable := []) : Res I :=
+    (tables : List CallTable := []) (usesYmm : Bool := false) : Res I :=
   match expr with
   | .let_ (ts := [.bool]) op k =>
     match ccmpAsCmp? op.code op.args with
     | some ⟨_, co, a, b⟩ =>
       if !(h.deferJnz.getD ip false && preEmpty h ip) then .error "ccmp: step"
       else lowerCcmpJnz I h E fn (k (Tup.levels [.bool] nv)) (nv + 1) nl (ip + 1) st
-        brCond targetJ ipExtra ft fwd fwdTgts nv co a b tables
+        brCond targetJ ipExtra ft fwd fwdTgts nv co a b tables usesYmm
     | none => .error "ccmp: step"
   | .jnz (.var cx) t eArm =>
     if !preEmpty h ip then .error "ccmp: step"
@@ -2330,18 +2340,19 @@ def lowerCcmpChain (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
           prepend code (if wantTrue then
             if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false eArm then
               lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
-                tables
+                tables usesYmm
             else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd eArm with
               | some res => .ok res
               | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                  (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables)
+                  (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm)
           else
             if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false t then
-              lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts tables
+              lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+                tables usesYmm
             else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd t with
               | some res => .ok res
               | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                  (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables))
+                  (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm))
       | _ => .error "ccmp: step"
   | _ => .error "ccmp: step"
 termination_by structural expr
@@ -2350,7 +2361,7 @@ def lowerCcmpJnz (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
     (expr : Expr VNat LNat rs) (nv nl ipJnz : Nat) (st : SymState I) (brCond : I.Cond)
     (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
     (reqCx : Nat) (co : CmpOp) {w : Nat} (a b : Arg VNat (.bits w))
-    (tables : List CallTable := []) : Res I :=
+    (tables : List CallTable := []) (usesYmm : Bool := false) : Res I :=
   match expr with
   | .jnz (.var cx) t eArm =>
     if !(Nat.beq cx reqCx && preEmpty h ipJnz) then .error "ccmp: step"
@@ -2360,18 +2371,20 @@ def lowerCcmpJnz (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
         let nl1 := nl + 1; let ipEx' := ipExtra + ipEx1
         prepend code (if wantTrue then
           if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false eArm then
-            lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts tables
+            lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+              tables usesYmm
           else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd eArm with
             | some res => .ok res
             | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables)
+                (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm)
         else
           if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false t then
-            lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts tables
+            lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+              tables usesYmm
           else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd t with
             | some res => .ok res
             | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables))
+                (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm))
   | _ => .error "ccmp: step"
 termination_by structural expr
 end
@@ -2386,7 +2399,7 @@ def lowerFn (I : Isa) (h : I.Hints) (E : Ext) (f : Fn) (tables : List CallTable 
       | none => .error "fn: abi bind"
       | some st0 =>
         match lowerExpr I h E f.name (f.body VNat LNat (Tup.levels f.as 0))
-            f.as.length 0 0 st0 none .empty .empty tables with
+            f.as.length 0 0 st0 none .empty .empty tables (fnUsesYmm h f) with
         | .ok (c, _, _, _) =>
           .ok (I.frame.label f.name :: (fnPrologueSave I h E tables ++ c))
         | .error e => .error e

@@ -186,6 +186,17 @@ def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Lean.Expr
   | .sha256rnds2 => Lean.mkConst ``LeanQbe.T.OpCode.sha256rnds2
   | .sha256msg1 => Lean.mkConst ``LeanQbe.T.OpCode.sha256msg1
   | .sha256msg2 => Lean.mkConst ``LeanQbe.T.OpCode.sha256msg2
+  | .pcmpMask o t =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.pcmpMask) (cmpOpToExpr o) (tyToExpr t)
+  | .vmovemask t => mkTyOpExpr ``LeanQbe.T.OpCode.vmovemask t
+  | .splat s v => mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.splat) (tyToExpr s) (tyToExpr v)
+  | .insertLane v e i =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.OpCode.insertLane) (tyToExpr v) (tyToExpr e) (mkNatLit i)
+  | .extractLane v e i =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.OpCode.extractLane) (tyToExpr v) (tyToExpr e) (mkNatLit i)
+  | .perm128 t imm => mkTyImmOpExpr ``LeanQbe.T.OpCode.perm128 t imm
+  | .permd idxTy t =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.permd) (tyToExpr idxTy) (tyToExpr t)
   | .fadd t => mkTyOpExpr ``LeanQbe.T.OpCode.fadd t
   | .fsub t => mkTyOpExpr ``LeanQbe.T.OpCode.fsub t
   | .fmul t => mkTyOpExpr ``LeanQbe.T.OpCode.fmul t

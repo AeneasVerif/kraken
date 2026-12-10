@@ -215,6 +215,9 @@ structure LabelClean (I : Isa) : Prop where
   callTable : ∀ r tblName,
     I.frame.callIdxReg? = some r → NoLab I (I.frame.callTable tblName r) :=
     by intro _ _ h; cases h
+  preCallVzero : ∀ vz,
+    I.frame.preCallVzero? = some vz → NoLab I vz :=
+    by intro _ h; cases h
   (exitJmp : ∀ f, NoLab I (I.frame.exitJmp f)) (ret : NoLab I I.frame.ret)
   postPair_label_mem : ∀ (ds : List I.Directive) (fn l : Sym),
     ds.head? = some (I.frame.label fn) →

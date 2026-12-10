@@ -105,6 +105,8 @@ abbrev freshIVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tu
   | .bitcast _ _ _ => true
   | .shufd t _ | .shufb t | .alignr t _ | .blendw t _ => t.size != 0 && t.size % 128 == 0
   | .sha256rnds2 | .sha256msg1 | .sha256msg2 => true
+  | .pcmpMask _ _ | .vmovemask _ | .splat _ _ | .insertLane _ _ _
+  | .extractLane _ _ _ | .perm128 _ _ | .permd _ _ => true
   | _ => false
 
 /-- Type eligible for `select` conversion (leaves are `.bool` and `.bits`, no floats). -/

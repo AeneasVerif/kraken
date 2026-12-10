@@ -91,7 +91,10 @@ extension, pair splitting, or elimination (`copy` / self-cast / `bswap i8` / boo
     isDirectScalarTy lt (.float f) && isDirectScalarTy lt (.bits n)
   | _, _, .mkpair _ _ | _, _, .unpair _ _ | _, _, .blend _ _ _
   | _, _, .shufd _ _ | _, _, .shufb _ | _, _, .alignr _ _ | _, _, .blendw _ _
-  | _, _, .sha256rnds2 | _, _, .sha256msg1 | _, _, .sha256msg2 => false
+  | _, _, .sha256rnds2 | _, _, .sha256msg1 | _, _, .sha256msg2
+  | _, _, .pcmpMask _ _ | _, _, .vmovemask _ | _, _, .splat _ _
+  | _, _, .insertLane _ _ _ | _, _, .extractLane _ _ _
+  | _, _, .perm128 _ _ | _, _, .permd _ _ => false
   | _, _, .fcvt f g =>
     isDirectScalarTy lt (.float f) && isDirectScalarTy lt (.float g)
   | _, _, .prefetch _ => lt.widenWidth 64 == 64

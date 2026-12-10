@@ -252,6 +252,12 @@ def x64TableSlot (f : Sym) : List Directive :=
 def x64EmitTable (tbl : CallTable) : List Directive :=
   .label tbl.name :: tbl.targets.flatMap x64TableSlot
 
+/-- `vzeroupper` transition instruction before SysV ABI calls and returns when YMM is used. -/
+abbrev x64VzeroUpperI : Instr := .avx .W64 .W128 .vzeroupper
+
+/-- Emit `vzeroupper` preserving GPRs, flags, memory, and low 128-bit `XMM0..15` lanes. -/
+def x64VzeroUpper : List Directive := emitClean [x64VzeroUpperI]
+
 /-- SysV x64 `FrameIsa` instance. -/
 @[reducible] def x64Frame : FrameIsa Reg64 Directive where
   label := .label
@@ -280,6 +286,7 @@ def x64EmitTable (tbl : CallTable) : List Directive :=
   tableStride := 8
   callTable := x64CallTable
   emitTable := x64EmitTable
+  preCallVzero? := some x64VzeroUpper
 
 /-- SysV x64 frame predicates (`Prop`-valued state/stack invariants, zero `*Lemmas*` imports). -/
 @[reducible] def x64FramePreds : FramePreds x64Mach where

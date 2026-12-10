@@ -154,6 +154,7 @@ private def tyOpTable : List (Name × (Ty → AnyOpCode)) :=
   , (``LeanQbe.T.OpCode.bswap, fun t => ⟨[t], [t], .bswap t⟩)
   , (``LeanQbe.T.OpCode.select, fun t => ⟨[.bool, t, t], [t], .select t⟩)
   , (``LeanQbe.T.OpCode.shufb, fun t => ⟨[t, t], [t], .shufb t⟩)
+  , (``LeanQbe.T.OpCode.vmovemask, fun t => ⟨[t], [i64], .vmovemask t⟩)
   , (``LeanQbe.T.OpCode.fadd, fun t => ⟨[t, t], [t], .fadd t⟩)
   , (``LeanQbe.T.OpCode.fsub, fun t => ⟨[t, t], [t], .fsub t⟩)
   , (``LeanQbe.T.OpCode.fmul, fun t => ⟨[t, t], [t], .fmul t⟩)
@@ -215,6 +216,14 @@ private def decodeOpCode2 (nm : Name) (a0 a1 : Lean.Expr) : Option AnyOpCode :=
     let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t, t], [t], .alignr t i⟩
   | ``LeanQbe.T.OpCode.blendw => do
     let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t, t], [t], .blendw t i⟩
+  | ``LeanQbe.T.OpCode.pcmpMask => do
+    let o ← decodeConstFrom cmpOpTable a0; let t ← decodeTy a1; return ⟨[t, t], [t], .pcmpMask o t⟩
+  | ``LeanQbe.T.OpCode.splat => do
+    let s ← decodeTy a0; let v ← decodeTy a1; return ⟨[s], [v], .splat s v⟩
+  | ``LeanQbe.T.OpCode.perm128 => do
+    let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t, t], [t], .perm128 t i⟩
+  | ``LeanQbe.T.OpCode.permd => do
+    let idxTy ← decodeTy a0; let t ← decodeTy a1; return ⟨[idxTy, t], [t], .permd idxTy t⟩
   | _ => none
 
 private def decodeOpCode (e : Lean.Expr) : Option AnyOpCode :=
@@ -240,6 +249,12 @@ private def decodeOpCode (e : Lean.Expr) : Option AnyOpCode :=
   | .const ``LeanQbe.T.OpCode.bitcast [], 3 => do
     let t ← decodeTy args[0]!; let u ← decodeTy args[1]!
     if h : t.size = u.size then some ⟨[t], [u], .bitcast t u h⟩ else none
+  | .const ``LeanQbe.T.OpCode.insertLane [], 3 => do
+    let v ← decodeTy args[0]!; let elem ← decodeTy args[1]!; let i ← decodeNat args[2]!
+    some ⟨[v, elem], [v], .insertLane v elem i⟩
+  | .const ``LeanQbe.T.OpCode.extractLane [], 3 => do
+    let v ← decodeTy args[0]!; let elem ← decodeTy args[1]!; let i ← decodeNat args[2]!
+    some ⟨[v], [elem], .extractLane v elem i⟩
   | .const ``LeanQbe.T.OpCode.cmp [], 4 => do
     let o ← decodeConstFrom cmpOpTable args[0]!
     let t ← decodeTy args[1]!; let m ← decodeTy args[2]!

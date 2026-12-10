@@ -163,6 +163,50 @@ abbrev LegalTarget.x64SSE : LegalTarget := LegalTarget.x64 [128]
 abbrev LegalTarget.x64AVX2 : LegalTarget := LegalTarget.x64 [128, 256]
 abbrev LegalTarget.x64AVX512 : LegalTarget := LegalTarget.x64 [128, 256, 512]
 
+/-- True iff `t` is a balanced integer vector/leaf tree over `{i8, i16, i32, i64}`. -/
+def isStdIntVec : Ty → Bool
+  | .bits 8 | .bits 16 | .bits 32 | .bits 64 => true
+  | .pair a b => a == b && isStdIntVec a
+  | _ => false
+
+/-- True iff `t` is a balanced float vector/leaf tree over `{f32, f64}`. -/
+def isStdFloatVec : Ty → Bool
+  | .float .s | .float .d => true
+  | .pair a b => a == b && isStdFloatVec a
+  | _ => false
+
+/-- Multi-width SIMD target (`[128]` for SSE4.2/NEON, `[128, 256]` for AVX2) supporting packed
+integer (`i8`/`i16`/`i32`/`i64`) and float (`f32`/`f64`) vectors plus total SIMD opcodes
+(`pcmpMask`, `vmovemask`, `splat`, `insertLane`, `extractLane`, `perm128`, `permd`). -/
+def LegalTarget.simd (vecWidths : List Nat := [128, 256]) : LegalTarget where
+  oracle := PackOracle.g13 vecWidths [i8, i16, i32, i64, f32, f64]
+  allowPackBridge := !vecWidths.isEmpty
+  bitWidths := [8, 16, 32, 64]
+  floatFmts := [.s, .d]
+  vecIntOpSupported {_ _} code t uniformImm :=
+    match code with
+    | .copy _ | .declassify _ => true
+    | .add _ | .sub _ => isStdIntVec t
+    | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
+    | .shl _ | .lshr _ | .ashr _ | .rotr _ => isStdIntVec t && uniformImm
+    | .shufd _ _ | .shufb _ | .alignr _ _ | .blendw _ _ => t.size != 0 && t.size % 128 == 0
+    | .pcmpMask _ _ => isStdIntVec t
+    | .vmovemask _ => isStdIntVec t && leafCount t ≤ 64
+    | .splat s v => (factorLanes s v).isSome
+    | .insertLane v e i | .extractLane v e i =>
+      match factorLanes e v with | some n => decide (i < n) | none => false
+    | .perm128 _ _ => t.size == 256
+    | .permd idxTy v => idxTy.beq v8i32 && v.beq v8i32 && t.beq v8i32
+    | .sha256rnds2 | .sha256msg1 | .sha256msg2 => t == v4i32
+    | _ => false
+  vecFloatOpSupported {_ _} code t :=
+    match code with
+    | .fadd _ | .fsub _ | .fmul _ | .fdiv _ => isStdFloatVec t
+    | _ => false
+
+abbrev LegalTarget.simd128 : LegalTarget := LegalTarget.simd [128]
+abbrev LegalTarget.simd256 : LegalTarget := LegalTarget.simd [128, 256]
+
 /-! ## Bit-width widening and type/signature splitting -/
 
 /-- Smallest element of `ws` that is `≥ n`, if any. -/
@@ -201,6 +245,11 @@ def LegalTarget.isLegalTy (target : LegalTarget) : Ty → Bool
 /-- Signature check: every type in `ts` is a single legal type. -/
 def LegalTarget.isLegalSig (target : LegalTarget) (ts : List Ty) : Bool :=
   ts.all target.isLegalTy
+
+/-- True iff `x` is already a single legal type requiring zero bit-width widening
+(`target.legalTys x = [x]`). -/
+def LegalTarget.isNativeTy (target : LegalTarget) (x : Ty) : Bool :=
+  target.isLegalTy x && match x with | .bits n => target.widenWidth n == n | _ => true
 
 /-- Legalized type list for a source type `t`: scalar leaves are widened if needed, packed pairs
 stay as `[t]`, and non-packed pairs flatten recursively to their leaves. -/

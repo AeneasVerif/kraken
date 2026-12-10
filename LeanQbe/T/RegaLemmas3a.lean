@@ -924,7 +924,7 @@ private theorem tryTestMemVar_ok {zl : Bool} {G : VCtx} {nv w x k : Nat} {neg : 
       | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
       | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
       | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-      | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ => simp [hdef] at h
+      | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ => simp [hdef] at h
 
 private theorem tryTestGprZext_ok {G : VCtx} {nv w x k : Nat} {neg : Bool}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
@@ -996,7 +996,7 @@ private theorem tryTestGprZext_ok {G : VCtx} {nv w x k : Nat} {neg : Bool}
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
     | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
     | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-    | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ => simp [hdef] at h
+    | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ => simp [hdef] at h
 
 private theorem testOpScr_with_extra {w k : Nat} {neg : Bool}
     {scr : List (T.Reg × BitVec 64)} {pa pb : PArg T.Reg T.VReg T.Cond (.bits w)}

@@ -67,12 +67,9 @@ private theorem lowerFn_head_eq {I : Isa} {h : I.Hints} {E : Rega.Ext} {f : Fn}
         | none => simp [hb] at hl
         | some st0 =>
           simp only [hb] at hl
-          cases hle : Rega.lowerExpr I h E f.name
-              (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none with
-          | error _ => simp [hle] at hl
-          | ok _ =>
-            simp only [hle, Except.ok.injEq] at hl
-            subst hl; rfl
+          split at hl
+          · simp only [Except.ok.injEq] at hl; subst hl; rfl
+          · cases hl
 
 /-- Lift `Rega.lowerFn_label_mem` across `I.postPair` using `Rega.LabelClean.postPair_label_mem`. -/
 theorem lowerFn_postPair_label_mem {I : Isa} (hcl : Rega.LabelClean I)
@@ -1156,13 +1153,10 @@ theorem defined_of_lowerFn {T : Target} {host : T.mach.Host}
         | none => simp [hb] at hl
         | some st0 =>
           simp only [hb] at hl
-          cases hle : Rega.lowerExpr T.toIsa hints E f.name
-              (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none with
-          | error _ => simp [hle] at hl
-          | ok _ =>
-            simp only [hle, Except.ok.injEq] at hl
-            subst hl
+          split at hl
+          · simp only [Except.ok.injEq] at hl; subst hl
             exact ⟨k₀, (List.IsInfixAt.cons hc).1⟩
+          · cases hl
 
 theorem defined_of_lowerFn_postPair {T : Target} [PostPairOk T] {host : T.mach.Host}
     {hints : T.toIsa.Hints} {E : Rega.Ext} {f : Fn} {origCode : List T.Directive} {k₀ : Nat}
@@ -1184,13 +1178,10 @@ theorem defined_of_lowerFn_postPair {T : Target} [PostPairOk T] {host : T.mach.H
           | none => simp [hb] at hl
           | some st0 =>
             simp only [hb] at hl
-            cases hle : Rega.lowerExpr T.toIsa hints E f.name
-                (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none with
-            | error _ => simp [hle] at hl
-            | ok _ =>
-              simp only [hle, Except.ok.injEq] at hl
-              subst hl
+            split at hl
+            · simp only [Except.ok.injEq] at hl; subst hl
               exact List.mem_cons_self
+            · cases hl
   have hmem : T.frame.label f.name ∈ T.toIsa.postPair origCode :=
     PostPairOk.label_mem (T := T) origCode f.name hmem0
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hmem
@@ -1971,11 +1962,9 @@ private theorem lowerFn_tables_head_eq {I : Isa} {h : I.Hints} {E : Rega.Ext}
         | none => simp [hb] at hl
         | some st0 =>
           simp only [hb] at hl
-          cases hle : Rega.lowerExpr I h E f.name
-              (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none
-              .empty .empty tables with
-          | error _ => simp [hle] at hl
-          | ok _ => simp only [hle, Except.ok.injEq] at hl; subst hl; rfl
+          split at hl
+          · simp only [Except.ok.injEq] at hl; subst hl; rfl
+          · cases hl
 
 theorem lowerFn_tables_postPair_label_mem {I : Isa} (hcl : Rega.LabelClean I)
     {h : I.Hints} {E : Rega.Ext} {tables : List CallTable} {f : Fn} {c : List I.Directive}

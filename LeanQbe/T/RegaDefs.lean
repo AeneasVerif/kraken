@@ -69,6 +69,7 @@ inductive DefFact where
   | mulVarVar (w x y : Nat)
   | mulVarImm (w x : Nat) (c : BitVec 64)
   | ofBoolVar (w b : Nat)
+  | vecConst (w : SlotWidth) (c : BitVec 512)
   deriving DecidableEq, Repr
 
 /-- `recordDef` fact of `lshr`/`ashr (.bits n) (.var x) (.imm k)`. -/
@@ -201,6 +202,74 @@ def findGprFor (I : Isa) (noScr : Bool)
       if (!noScr || !(I.frame.scratch.contains r)) && symArgMatchesGpr sa' sa then some r
       else none
     | _ => none
+
+/-! ## `usesYmm` / `vzeroupper` Eligibility Predicates -/
+
+def trieAnyVal {α : Type} (p : α → Bool) : Trie α → Bool
+  | .empty => false
+  | .node (some v) e o => p v || trieAnyVal p e || trieAnyVal p o
+  | .node none e o => trieAnyVal p e || trieAnyVal p o
+
+def slotWidthIsYmm : SlotWidth → Bool
+  | .w256 | .w512 => true
+  | _ => false
+
+def tyIsYmm : Ty → Bool
+  | .pair a b => Nat.blt 128 (Ty.pair a b).size
+  | _ => false
+
+def tysHasYmm (ts : List Ty) : Bool :=
+  ts.any tyIsYmm
+
+def abiVecs128Ok (ts : List Ty) : Bool :=
+  ts.all fun t => Nat.ble t.size 128
+
+def moveIsYmm {R V C : Type} : Move R V C → Bool
+  | .vmov w _ _ | .vmovi w _ _ | .vld w _ _ | .vst w _ _ => slotWidthIsYmm w
+  | _ => false
+
+def locIsYmm {R V C : Type} : Loc R V C → Bool
+  | .slot _ w => slotWidthIsYmm w
+  | _ => false
+
+def symArgIsYmm : SymArg → Bool
+  | .immVec w _ => slotWidthIsYmm w
+  | _ => false
+
+def hintsUsesYmm {R V C : Type} (h : Hints R V C) : Bool :=
+  trieAnyVal locIsYmm h.dest ||
+    trieAnyVal (fun ps => ps.moves.any moveIsYmm) h.pre ||
+    trieAnyVal (fun en =>
+      en.live.any (fun (sa, l) => symArgIsYmm sa || locIsYmm l) || en.ploc.any locIsYmm) h.entry
+
+mutual
+def exprUsesYmm {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
+  | .let_ (ts := ts) op k =>
+    tysHasYmm op.sig || tysHasYmm ts || exprUsesYmm (k (Tup.units ts))
+  | .load t _ k => tyIsYmm t || exprUsesYmm (k ())
+  | .store (t := t) _ _ k => tyIsYmm t || exprUsesYmm k
+  | .call _ (as := as) (bs := bs) _ k =>
+    tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))
+  | .callTable _ (as := as) (bs := bs) _ _ k =>
+    tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))
+  | .jnz _ t e => exprUsesYmm t || exprUsesYmm e
+  | .jump (ts := ts) _ _ => tysHasYmm ts
+  | .ret _ => tysHasYmm rs
+  | .exit _ (as := as) _ => tysHasYmm as
+  | .hlt => false
+  | .group (sig := sig) bodies k =>
+    sig.any tysHasYmm || blocksUsesYmm (bodies (Tup.units sig)) || exprUsesYmm (k (Tup.units sig))
+
+def blocksUsesYmm {rs : List Ty} :
+    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool
+  | _, .nil => false
+  | _, .cons (ts := ts) b bs =>
+    tysHasYmm ts || exprUsesYmm (b (Tup.units ts)) || blocksUsesYmm bs
+end
+
+def fnUsesYmm {R V C : Type} (h : Hints R V C) (f : Fn) : Bool :=
+  hintsUsesYmm h || tysHasYmm f.as || tysHasYmm f.rs ||
+    exprUsesYmm (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as))
 
 end Rega
 end LeanQbe.T

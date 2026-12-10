@@ -56,7 +56,11 @@ theorem OpCode.isLicmPure_spec : {as rs : List Ty} → (c : OpCode as rs) →
   | _, _, .shufd _ _, _, (_, ()) | _, _, .shufb _, _, (_, _, ())
   | _, _, .alignr _ _, _, (_, _, ()) | _, _, .blendw _ _, _, (_, _, ())
   | _, _, .sha256rnds2, _, (_, _, _, ()) | _, _, .sha256msg1, _, (_, _, ())
-  | _, _, .sha256msg2, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
+  | _, _, .sha256msg2, _, (_, _, ())
+  | _, _, .pcmpMask _ _, _, (_, _, ()) | _, _, .vmovemask _, _, (_, ())
+  | _, _, .splat _ _, _, (_, ()) | _, _, .insertLane _ _ _, _, (_, _, ())
+  | _, _, .extractLane _ _ _, _, (_, ()) | _, _, .perm128 _ _, _, (_, _, ())
+  | _, _, .permd _ _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .udiv _, h, _ | _, _, .sdiv _, h, _ | _, _, .urem _, h, _ | _, _, .srem _, h, _
   | _, _, .mkpair _ _, h, _
   | _, _, .unpair _ _, h, _ | _, _, .fadd _, h, _ | _, _, .fsub _, h, _

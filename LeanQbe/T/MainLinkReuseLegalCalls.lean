@@ -289,6 +289,159 @@ private theorem packLeavesToLegal_callsOk (target : LegalTarget) :
     · exact packLeavesToLegal_callsOk target a _ _ fun _ =>
         packLeavesToLegal_callsOk target b _ _ fun _ => hk _
 
+private theorem combineLegalPair_callsOk (target : LegalTarget) (a b : Ty)
+    (la : Tup UArg (target.legalTys a)) (lb : Tup UArg (target.legalTys b))
+    (k : Tup UArg (target.legalTys (.pair a b)) → UExpr rs)
+    (hk : ∀ res, (k res).callsOk allowed exits) :
+    (combineLegalPair target a b la lb k).callsOk allowed exits := by
+  dsimp only [combineLegalPair]; split
+  · exact splitLegalToLeaves_callsOk target a _ _ fun _ =>
+      splitLegalToLeaves_callsOk target b _ _ fun _ =>
+        packLeavesToLegal_callsOk target (.pair a b) _ _ hk
+  · exact hk _
+
+private theorem splitLegalPair_callsOk (target : LegalTarget) (a b : Ty)
+    (lp : Tup UArg (target.legalTys (.pair a b)))
+    (k : Tup UArg (target.legalTys a) → Tup UArg (target.legalTys b) → UExpr rs)
+    (hk : ∀ la lb, (k la lb).callsOk allowed exits) :
+    (splitLegalPair target a b lp k).callsOk allowed exits := by
+  dsimp only [splitLegalPair]; split
+  · exact splitLegalToLeaves_callsOk target (.pair a b) _ _ fun _ =>
+      packLeavesToLegal_callsOk target a _ _ fun _ =>
+        packLeavesToLegal_callsOk target b _ _ fun _ => hk _ _
+  · exact hk _ _
+
+private theorem legalCollectMsbs_callsOk (target : LegalTarget)
+    (h64 : target.widenWidth 64 = 64) :
+    ∀ (u : Ty) (xs : Tup UArg (target.legalTys u))
+      (cont : UArg (.bits (target.widenWidth 64)) → UExpr rs),
+      (∀ res, (cont res).callsOk allowed exits) →
+      (legalCollectMsbs target h64 u xs cont).callsOk allowed exits
+  | .bool, _, _, hk | .float _, _, _, hk => hk _
+  | .bits _, (_, ()), _, hk => by
+    dsimp only [legalCollectMsbs]; split
+    · exact hk _
+    · dsimp only [Expr.callsOk]; split
+      · exact hk _
+      · split
+        · dsimp only [Expr.callsOk]; exact hk _
+        · exact hk _
+  | .pair u1 u2, xs, cont, hk => by
+    dsimp only [legalCollectMsbs]; split
+    · split
+      · dsimp only [Expr.callsOk]; exact hk _
+      · exact splitLegalPair_callsOk target u1 u2 xs _ fun _ _ =>
+          legalCollectMsbs_callsOk target h64 u1 _ _ fun _ =>
+            legalCollectMsbs_callsOk target h64 u2 _ _ fun _ => hk _
+    · exact legalCollectMsbs_callsOk target h64 u1 _ _ fun _ =>
+        legalCollectMsbs_callsOk target h64 u2 _ _ fun _ => hk _
+
+private theorem legalSplat_callsOk (target : LegalTarget) (s : Ty)
+    (xs : Tup UArg (target.legalTys s)) :
+    ∀ (v : Ty) (k : Tup UArg (target.legalTys v) → UExpr rs),
+      (∀ res, (k res).callsOk allowed exits) →
+      (legalSplat target s xs v k).callsOk allowed exits
+  | .bool, _, hk | .bits _, _, hk | .float _, _, hk => by
+    dsimp only [legalSplat]; split <;> exact hk _
+  | .pair a b, k, hk => by
+    dsimp only [legalSplat]; split
+    · exact hk _
+    · split
+      · exact hk _
+      · have hrec : (legalSplat target s xs a fun ra =>
+            legalSplat target s xs b fun rb =>
+            combineLegalPair target a b ra rb k).callsOk allowed exits :=
+          legalSplat_callsOk target s xs a _ fun _ =>
+            legalSplat_callsOk target s xs b _ fun _ =>
+              combineLegalPair_callsOk target a b _ _ k hk
+        split
+        · split
+          · split
+            · dsimp only [Expr.callsOk]; exact hk _
+            · exact hrec
+          · exact hrec
+        · exact hrec
+
+private theorem legalExtractLane_callsOk (target : LegalTarget) (e : Ty) :
+    ∀ (v : Ty) (i : Nat) (xs : Tup UArg (target.legalTys v))
+      (k : Tup UArg (target.legalTys e) → UExpr rs),
+      (∀ res, (k res).callsOk allowed exits) →
+      (legalExtractLane target e v i xs k).callsOk allowed exits
+  | .bool, _, _, _, hk | .bits _, _, _, _, hk | .float _, _, _, _, hk => by
+    dsimp only [legalExtractLane]; split
+    · split <;> exact hk _
+    · exact hk _
+  | .pair a b, i, xs, k, hk => by
+    dsimp only [legalExtractLane]; split
+    · split <;> exact hk _
+    · split
+      · split
+        · split
+          · split
+            · split
+              · dsimp only [Expr.callsOk]; exact hk _
+              · refine splitLegalPair_callsOk target a b xs _ fun _ _ => ?_
+                split
+                · exact legalExtractLane_callsOk target e a i _ k hk
+                · exact legalExtractLane_callsOk target e b _ _ k hk
+            · refine splitLegalPair_callsOk target a b xs _ fun _ _ => ?_
+              split
+              · exact legalExtractLane_callsOk target e a i _ k hk
+              · exact legalExtractLane_callsOk target e b _ _ k hk
+          · refine splitLegalPair_callsOk target a b xs _ fun _ _ => ?_
+            split
+            · exact legalExtractLane_callsOk target e a i _ k hk
+            · exact legalExtractLane_callsOk target e b _ _ k hk
+        · exact hk _
+      · exact hk _
+
+private theorem legalInsertLane_callsOk (target : LegalTarget) (e : Ty)
+    (ys : Tup UArg (target.legalTys e)) :
+    ∀ (v : Ty) (i : Nat) (xs : Tup UArg (target.legalTys v))
+      (k : Tup UArg (target.legalTys v) → UExpr rs),
+      (∀ res, (k res).callsOk allowed exits) →
+      (legalInsertLane target e ys v i xs k).callsOk allowed exits
+  | .bool, _, _, _, hk | .bits _, _, _, _, hk | .float _, _, _, _, hk => by
+    dsimp only [legalInsertLane]; split
+    · split <;> exact hk _
+    · exact hk _
+  | .pair a b, i, xs, k, hk => by
+    dsimp only [legalInsertLane]; split
+    · split <;> exact hk _
+    · split
+      · split
+        · split
+          · split
+            · split
+              · dsimp only [Expr.callsOk]; exact hk _
+              · refine splitLegalPair_callsOk target a b xs _ fun _ _ => ?_
+                split
+                · exact legalInsertLane_callsOk target e ys a i _ _ fun _ =>
+                    combineLegalPair_callsOk target a b _ _ k hk
+                · exact legalInsertLane_callsOk target e ys b _ _ _ fun _ =>
+                    combineLegalPair_callsOk target a b _ _ k hk
+            · refine splitLegalPair_callsOk target a b xs _ fun _ _ => ?_
+              split
+              · exact legalInsertLane_callsOk target e ys a i _ _ fun _ =>
+                  combineLegalPair_callsOk target a b _ _ k hk
+              · exact legalInsertLane_callsOk target e ys b _ _ _ fun _ =>
+                  combineLegalPair_callsOk target a b _ _ k hk
+          · refine splitLegalPair_callsOk target a b xs _ fun _ _ => ?_
+            split
+            · exact legalInsertLane_callsOk target e ys a i _ _ fun _ =>
+                combineLegalPair_callsOk target a b _ _ k hk
+            · exact legalInsertLane_callsOk target e ys b _ _ _ fun _ =>
+                combineLegalPair_callsOk target a b _ _ k hk
+        · exact hk _
+      · exact hk _
+
+private theorem scalarPermdOne_callsOk (w : Nat)
+    (s0 s1 s2 s3 s4 s5 s6 s7 idx : UArg (.bits w))
+    (cont : UArg (.bits w) → UExpr rs)
+    (hk : ∀ res, (cont res).callsOk allowed exits) :
+    (scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 idx cont).callsOk allowed exits :=
+  hk _
+
 private theorem packLeavesToWords64_go_callsOk (target : LegalTarget) :
     ∀ (u : Ty) (xs : Tup UArg (target.leafTys u)) (ws : List (UArg i64)) (acc : UArg i64)
       (accBits : Nat) (k : List (UArg i64) → UArg i64 → Nat → UExpr rs),
@@ -1249,6 +1402,65 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
     dsimp only [legalOp, legalOpPrefetch]; split
     · dsimp only [Expr.callsOk]; exact hk ()
     · exact hk ()
+  | pcmpMask o t =>
+    dsimp only [legalOp, legalOpPcmpMask]
+    refine legalBinTree_callsOk target _ _ _ ?_ ?_ ?_ t _ _ none _ fun _ => hk _
+    · intro _ _ _ h; exact h _
+    · intro n _ _ _ h; unfold legalPcmpMaskBits; solve_op_cps h
+    · intro _ _ _ _ h; exact h _
+  | vmovemask t =>
+    dsimp only [legalOp, legalOpVmovemask]; split
+    · split
+      · exact legalCollectMsbs_callsOk target _ t _ _ fun _ => hk _
+      · exact hk _
+    · exact hk _
+  | splat s v =>
+    dsimp only [legalOp, legalOpSplat]
+    exact legalSplat_callsOk target s _ v _ fun _ => hk _
+  | extractLane v e i =>
+    dsimp only [legalOp, legalOpExtractLane]
+    exact legalExtractLane_callsOk target e v i _ _ fun _ => hk _
+  | insertLane v e i =>
+    dsimp only [legalOp, legalOpInsertLane]
+    exact legalInsertLane_callsOk target e _ v i _ _ fun _ => hk _
+  | perm128 t imm =>
+    dsimp only [legalOp, legalOpPerm128]
+    cases t with
+    | bool | bits _ | float _ => exact hk _
+    | pair a b =>
+      dsimp only [legalPerm128]; split
+      · split
+        · split
+          · split
+            · dsimp only [Expr.callsOk]; exact hk _
+            · exact splitLegalPair_callsOk target a b _ _ fun _ _ =>
+                splitLegalPair_callsOk target a b _ _ fun _ _ =>
+                  combineLegalPair_callsOk target a b _ _ _ fun _ => hk _
+          · exact splitLegalPair_callsOk target a b _ _ fun _ _ =>
+              splitLegalPair_callsOk target a b _ _ fun _ _ =>
+                combineLegalPair_callsOk target a b _ _ _ fun _ => hk _
+        · exact hk _
+      · exact hk _
+  | permd idxTy t =>
+    dsimp only [legalOp, legalOpPermd]; split
+    · split
+      · split
+        · split
+          · dsimp only [Expr.callsOk]; exact hk _
+          · refine splitLegalToLeaves_callsOk target v8i32 _ _ fun fi =>
+              splitLegalToLeaves_callsOk target v8i32 _ _ fun fs => ?_
+            rcases fi with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
+            rcases fs with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
+            dsimp only [scalarPermdOne, Expr.callsOk]
+            exact packLeavesToLegal_callsOk target v8i32 _ _ fun _ => hk _
+        · refine splitLegalToLeaves_callsOk target v8i32 _ _ fun fi =>
+            splitLegalToLeaves_callsOk target v8i32 _ _ fun fs => ?_
+          rcases fi with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
+          rcases fs with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩
+          dsimp only [scalarPermdOne, Expr.callsOk]
+          exact packLeavesToLegal_callsOk target v8i32 _ _ fun _ => hk _
+      · exact hk _
+    · exact hk _
 
 end LegalCallsHelpers
 

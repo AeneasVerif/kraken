@@ -457,7 +457,7 @@ end Basic
 
 section Main
 variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
-  {tables : List CallTable} {Γ : Env} {fn : Sym}
+  {tables : List CallTable} {usesYmm : Bool} {Γ : Env} {fn : Sym}
   {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX : Nat} {Rf : Mem 64 → Prop} {bound : Sym → Nat}
   {rs : List Ty} {Q : Post rs} {X : XPost}
 
@@ -467,12 +467,13 @@ def Motive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
     (tables : List CallTable) (Γ : Env) (fn : Sym)
     (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop) {rs : List Ty}
     (Q : Post rs) (X : XPost) (G : VCtx) (D : Ctx Cont LNat)
-    (e₁ : Expr Val Cont rs) (e₂ : Expr VNat LNat rs) : Prop :=
+    (e₁ : Expr Val Cont rs) (e₂ : Expr VNat LNat rs) (usesYmm : Bool := false) : Prop :=
   ∀ (nv nl ip : Nat) (st : SymState T.toIsa) (ft : Option Nat)
     (fwd : Trie Nat) (fwdTgts : Trie Bool)
     (c : List T.Directive) (nv' nl' ip' k : Nat) (s : T.mach.MData) (σ : List (BitVec 64))
     (m : Mem 64),
-  lowerExpr T.toIsa hints E fn e₂ nv nl ip st ft fwd fwdTgts tables = .ok (c, nv', nl', ip') →
+  lowerExpr T.toIsa hints E fn e₂ nv nl ip st ft fwd fwdTgts tables usesYmm =
+    .ok (c, nv', nl', ip') →
   c.IsInfixAt (T.mach.prog host) k → FT T host fn ft (k + c.length) →
   FwdBound nl fwd fwdTgts → DScope nl D →
   DOk T host hints E tables fn s₀ ra n nX Rf Q X fwd G D → Agree T G nv st s σ →
@@ -505,12 +506,13 @@ theorem enter_labJ (hy : Hyps T host hints E Γ s₀ n nX bound tables) {G G' : 
   exact paramsOk_of_jumpTargets hargs hjt fun p hp => hok p (List.mem_append_right _ hp)
 
 theorem lowerBlocks_labelPos {I : Isa} {h : I.Hints} {E : Ext} {tables : List CallTable}
-    {prog : List I.Directive} :
+    {usesYmm : Bool} {prog : List I.Directive} :
     ∀ {sig : List (List Ty)} (bs : Blocks VNat LNat rs sig) (lid nv nl ip : Nat)
       (defs : Trie DefFact)
       (vw : Trie SlotWidth) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
       (cb : List I.Directive) (nv' nl' ip' kb : Nat),
-    lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables = .ok (cb, nv', nl', ip') →
+    lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables usesYmm =
+      .ok (cb, nv', nl', ip') →
     cb.IsInfixAt prog kb →
     (∀ i, i < sig.length → fwd.find? (lid + i) = none →
       ∃ k : Nat, prog[k]? = some (I.frame.label (lname fn (lid + i)))) ∧
@@ -584,10 +586,11 @@ theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables)
     WfB G D' bs₁ bs₂ →
     (∀ {ts} (i : Member ts sig) (xs₁ : Tup Val ts) (xs₂ : Tup VNat ts),
       Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X (Tup.zip xs₁ xs₂ ++ G) D'
-        (bs₁.get i xs₁) (bs₂.get i xs₂)) →
+        (bs₁.get i xs₁) (bs₂.get i xs₂) usesYmm) →
     ∀ (lid nv nl ip : Nat) (ft : Option Nat) (cb : List T.Directive) (nv' nl' ip' kb : Nat),
     nvg ≤ nv → FwdBound nl fwd fwdTgts → DScope nl D' →
-    lowerBlocks T.toIsa hints E fn bs₂ lid nv nl ip stg.defs stg.vecWidths ft fwd fwdTgts tables =
+    lowerBlocks T.toIsa hints E fn bs₂ lid nv nl ip stg.defs stg.vecWidths ft fwd fwdTgts
+      tables usesYmm =
       .ok (cb, nv', nl', ip') →
     cb.IsInfixAt (T.mach.prog host) kb → FT T host fn ft (kb + cb.length) →
     Closed Γ Q X bs₁ (makeLabJs T host hints E tables fn s₀ ra n nX Rf Q X fwd G sig lid)

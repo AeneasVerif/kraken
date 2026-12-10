@@ -764,6 +764,8 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     cases hmem
   | ternlog _ _ | fshl _ | fshr _ | cls _ | rbit _ | blend _ _ _ | mkpair _ _ | unpair _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | urem0 _ | srem0 _ =>

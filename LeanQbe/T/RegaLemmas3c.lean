@@ -125,7 +125,7 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
           | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-          | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ => exact hbaseBit
+          | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ => exact hbaseBit
       · exact hCmpT
     | shiftVarImm w sk x k =>
       dsimp only; split
@@ -267,6 +267,8 @@ public theorem recordBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
   | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _
   | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _
+  | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | prefetch _ => dsimp only [recordBoolDef] at hd; cases hd
@@ -297,6 +299,8 @@ public theorem rmwVarVar?_ok {G : VCtx} {w : Nat} {sig : List Ty} {code : OpCode
   | zext _ _ | sext _ _ | trunc _ _ | ofBool _
   | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
   | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _
+  | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ =>
     dsimp only [rmwVarVar?] at h; cases h
@@ -1089,7 +1093,9 @@ public theorem tryReuseFlagCmp_ok {G : VCtx} {nv k : Nat}
       | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _
       | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
       | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1
-      | sha256msg2 | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _
+      | sha256msg2 | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+      | extractLane _ _ _ | perm128 _ _ | permd _ _
+      | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _
       | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _
       | fcvt _ _ | prefetch _ =>
         dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h

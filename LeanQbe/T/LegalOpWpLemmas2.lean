@@ -1293,11 +1293,7 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         have hwid := opWp_smulw_widened hn_pos hn_lt a₁.val b₁.val
         exact legalOp_mulw_tail_wp target hn_pos hn_lt _ _ _ _ hw
           (by rw [hsa, hsb, hwid.1]) (by rw [hsa, hsb, hwid.2]) hk
-  | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _
-  | unpair _ _ | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2
-  | sha256msg1 | sha256msg2 | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _
-  | fneg _ | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _
-  | sitofp _ _ | fcvt _ _ | prefetch _ => exact absurd (by rfl) hpart
+  | _ => exact absurd (by rfl) hpart
 
 end LegalWp
 

@@ -18,7 +18,7 @@ namespace Rega
 
 section Main
 variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
-  {tables : List CallTable} {Γ : Env} {fn : Sym}
+  {tables : List CallTable} {usesYmm : Bool} {Γ : Env} {fn : Sym}
   {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX : Nat} {Rf : Mem 64 → Prop} {bound : Sym → Nat}
   {rs : List Ty} {Q : Post rs} {X : XPost}
 
@@ -165,12 +165,13 @@ def CcmpMotive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ex
     (tables : List CallTable) (Γ : Env)
     (fn : Sym) (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop)
     {rs : List Ty} (Q : Post rs) (X : XPost) (G : VCtx) (D : Ctx Cont LNat)
-    (e₁ : Expr Val Cont rs) (e₂ : Expr VNat LNat rs) : Prop :=
+    (e₁ : Expr Val Cont rs) (e₂ : Expr VNat LNat rs) (usesYmm : Bool := false) : Prop :=
   ∀ (nv nl ip : Nat) (st : SymState T.toIsa) (brCond : T.Cond) (targetJ ipExtra : Nat)
     (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
     (c : List T.Directive) (nv' nl' ip' k kT : Nat) (s : T.mach.MData)
     (σ : List (BitVec 64)) (m : Mem 64),
-  lowerCcmpChain T.toIsa hints E fn e₂ nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables =
+  lowerCcmpChain T.toIsa hints E fn e₂ nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts
+    tables usesYmm =
     .ok (c, nv', nl', ip') →
   c.IsInfixAt (T.mach.prog host) k → FT T host fn ft (k + c.length) →
   FwdBound nl fwd fwdTgts → DScope nl D →
@@ -190,14 +191,14 @@ def CcmpJnzMotive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E :
     (tables : List CallTable) (Γ : Env)
     (fn : Sym) (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop)
     {rs : List Ty} (Q : Post rs) (X : XPost) (G : VCtx) (D : Ctx Cont LNat)
-    (e₁ : Expr Val Cont rs) (e₂ : Expr VNat LNat rs) : Prop :=
+    (e₁ : Expr Val Cont rs) (e₂ : Expr VNat LNat rs) (usesYmm : Bool := false) : Prop :=
   ∀ (nv nl ipJnz : Nat) (st : SymState T.toIsa) (brCond : T.Cond) (targetJ ipExtra : Nat)
     (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool) (reqCx : Nat) (co : CmpOp)
     {w : Nat} (a₁ b₁ : Arg Val (.bits w)) (a₂ b₂ : Arg VNat (.bits w))
     (c : List T.Directive) (nv' nl' ip' k kT : Nat) (s : T.mach.MData)
     (σ : List (BitVec 64)) (m : Mem 64),
   lowerCcmpJnz T.toIsa hints E fn e₂ nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts
-    reqCx co a₂ b₂ tables = .ok (c, nv', nl', ip') →
+    reqCx co a₂ b₂ tables usesYmm = .ok (c, nv', nl', ip') →
   c.IsInfixAt (T.mach.prog host) k → FT T host fn ft (k + c.length) →
   FwdBound nl fwd fwdTgts → DScope nl D →
   DOk T host hints E tables fn s₀ ra n nX Rf Q X fwd G D → Agree T G nv st s σ →
@@ -274,26 +275,27 @@ private theorem ccmpArm_spec (hy : Hyps T host hints E Γ s₀ n nX bound tables
       cases hs
 
 private inductive CcmpTailRes (T : Target) (hints : T.toIsa.Hints) (E : Ext)
-    (tables : List CallTable) (fn : Sym)
+    (tables : List CallTable) (usesYmm : Bool) (fn : Sym)
     {rs : List Ty} (e₂ : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState T.toIsa)
     (br : T.Cond) (targetJ ipEx : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
     (cRest : List T.Directive) (nv' nl' ip' : Nat) : Prop where
   | chain : ccmpCanStep? T.toIsa hints nv nl ip st targetJ br false e₂ = true →
-      lowerCcmpChain T.toIsa hints E fn e₂ nv nl ip st br targetJ ipEx ft fwd fwdTgts tables =
+      lowerCcmpChain T.toIsa hints E fn e₂ nv nl ip st br targetJ ipEx ft fwd fwdTgts
+        tables usesYmm =
         .ok (cRest, nv', nl', ip') →
-      CcmpTailRes T hints E tables fn e₂ nv nl ip st br targetJ ipEx ft fwd fwdTgts cRest
+      CcmpTailRes T hints E tables usesYmm fn e₂ nv nl ip st br targetJ ipEx ft fwd fwdTgts cRest
         nv' nl' ip'
   | tailJcc : ccmpCanStep? T.toIsa hints nv nl ip st targetJ br false e₂ = false →
       ccmpTailJcc? T.toIsa hints fn nv nl ip ipEx st br targetJ ft fwd e₂ =
         some (cRest, nv', nl', ip') →
-      CcmpTailRes T hints E tables fn e₂ nv nl ip st br targetJ ipEx ft fwd fwdTgts cRest
+      CcmpTailRes T hints E tables usesYmm fn e₂ nv nl ip st br targetJ ipEx ft fwd fwdTgts cRest
         nv' nl' ip'
   | fall : ccmpCanStep? T.toIsa hints nv nl ip st targetJ br false e₂ = false →
       ccmpTailJcc? T.toIsa hints fn nv nl ip ipEx st br targetJ ft fwd e₂ = none →
       finishCcmpTail T.toIsa fn br targetJ fwd ipEx
-        (lowerExpr T.toIsa hints E fn e₂ nv nl ip st ft fwd fwdTgts tables) =
+        (lowerExpr T.toIsa hints E fn e₂ nv nl ip st ft fwd fwdTgts tables usesYmm) =
           .ok (cRest, nv', nl', ip') →
-      CcmpTailRes T hints E tables fn e₂ nv nl ip st br targetJ ipEx ft fwd fwdTgts cRest
+      CcmpTailRes T hints E tables usesYmm fn e₂ nv nl ip st br targetJ ipEx ft fwd fwdTgts cRest
         nv' nl' ip'
 
 private theorem ccmpTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables) {G : VCtx}
@@ -304,10 +306,10 @@ private theorem ccmpTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables)
     {cRest : List T.Directive} {nv' nl' ip' : Nat} {s1 : T.mach.MData} {σ : List (BitVec 64)}
     {m : Mem 64}
     (hwfR : Wf G D rest₁ rest₂)
-    (ihR1 : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D rest₁ rest₂)
-    (ihR2 : CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D rest₁ rest₂)
+    (ihR1 : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D rest₁ rest₂ usesYmm)
+    (ihR2 : CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D rest₁ rest₂ usesYmm)
     (hst1 : st1 = ccmpKillState T.toIsa st cl)
-    (hr : CcmpTailRes T hints E tables fn rest₂ nv (nl + 1) ipRest st1 br1 targetJ
+    (hr : CcmpTailRes T hints E tables usesYmm fn rest₂ nv (nl + 1) ipRest st1 br1 targetJ
       (ipExtra + ipEx1) ft fwd fwdTgts cRest nv' nl' ip')
     (hcR : cRest.IsInfixAt (T.mach.prog host) k1) (hft : FT T host fn ft (k1 + cRest.length))
     (hFb : FwdBound nl fwd fwdTgts) (hSc : DScope nl D)
@@ -350,7 +352,8 @@ private theorem ccmpTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables)
         exact (hReady1 hbr1).2 s2 (hfr2.weaken (fun _ hm => hm) (fun _ h => h) (by decide)) hm2
     · simp only [hftEq, Bool.false_eq_true, ite_false] at heq; cases heq
   | fall _ _ hrf =>
-    cases hre : lowerExpr T.toIsa hints E fn rest₂ nv (nl + 1) ipRest st1 ft fwd fwdTgts tables with
+    cases hre : lowerExpr T.toIsa hints E fn rest₂ nv (nl + 1) ipRest st1 ft fwd fwdTgts
+        tables usesYmm with
     | error _ => rw [hre] at hrf; simp [finishCcmpTail] at hrf
     | ok pR =>
       rcases pR with ⟨cR, nvR, nlR, ipR⟩
@@ -380,19 +383,19 @@ private theorem ccmpStepAndTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound 
     {ipRest ipEx1 : Nat} {cRest : List T.Directive} {nv' nl' ip' k kT : Nat} {s : T.mach.MData}
     {σ : List (BitVec 64)} {m : Mem 64}
     (hwfT : Wf G D t₁ t₂) (hwfE : Wf G D e₁ e₂)
-    (ihT : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ ∧
-      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂)
-    (ihE : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ ∧
-      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂)
+    (ihT : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ usesYmm ∧
+      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ usesYmm)
+    (ihE : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
+      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm)
     (ha : ArgRel G (.bits w) a₁ a₂) (hb : ArgRel G (.bits w) b₁ b₂)
     (hpk : ccmpPickArms? T.toIsa hints nv nl ipJnz st targetJ brCond co a₂ b₂ t₂ e₂ =
       some (code, st1, br1, ncb, wantTrue, ipRest, ipEx1))
     (hTail : (wantTrue = true →
-        CcmpTailRes T hints E tables fn e₂ nv (nl + 1) ipRest st1 br1 targetJ (ipExtra + ipEx1)
-          ft fwd fwdTgts cRest nv' nl' ip') ∧
+        CcmpTailRes T hints E tables usesYmm fn e₂ nv (nl + 1) ipRest st1 br1 targetJ
+          (ipExtra + ipEx1) ft fwd fwdTgts cRest nv' nl' ip') ∧
       (wantTrue = false →
-        CcmpTailRes T hints E tables fn t₂ nv (nl + 1) ipRest st1 br1 targetJ (ipExtra + ipEx1)
-          ft fwd fwdTgts cRest nv' nl' ip'))
+        CcmpTailRes T hints E tables usesYmm fn t₂ nv (nl + 1) ipRest st1 br1 targetJ
+          (ipExtra + ipEx1) ft fwd fwdTgts cRest nv' nl' ip'))
     (hc : (code ++ cRest).IsInfixAt (T.mach.prog host) k)
     (hft : FT T host fn ft (k + (code ++ cRest).length))
     (hFb : FwdBound nl fwd fwdTgts) (hSc : DScope nl D)
@@ -442,18 +445,18 @@ theorem ccmpStart_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables) {G : V
     {cR : List T.Directive} {nv' nl' ip' k : Nat} {s1 : T.mach.MData} {σ1 : List (BitVec 64)}
     {m : Mem 64} {cv : Bool} {cx : Nat} {ft : Option Nat} {fwd : Trie Nat} {fwdTgts : Trie Bool}
     (hwfT : Wf G D t₁ t₂) (hwfE : Wf G D e₁ e₂)
-    (ihT : CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂)
-    (ihE : CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂)
+    (ihT : CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ usesYmm)
+    (ihE : CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm)
     (hmem : (⟨.bool, cv, cx⟩ : (t : Ty) × Val t × VNat t) ∈ G)
     (hfc : findJnzCond T.toIsa hints.nslots st1 cx = some cond)
     (hstC : ccmpStart? T.toIsa hints nv nl ip st1 cond t₂ e₂ =
       some (c0, st0, br0, targetJ, wantTrue, ipRest, ipEx0))
     (hr : (if wantTrue then
         lowerCcmpChain T.toIsa hints E fn e₂ nv (nl + 1) ipRest st0 br0 targetJ ipEx0
-          ft fwd fwdTgts tables
+          ft fwd fwdTgts tables usesYmm
       else
         lowerCcmpChain T.toIsa hints E fn t₂ nv (nl + 1) ipRest st0 br0 targetJ ipEx0
-          ft fwd fwdTgts tables) = .ok (cR, nv', nl', ip'))
+          ft fwd fwdTgts tables usesYmm) = .ok (cR, nv', nl', ip'))
     (hc : (c0 ++ cR).IsInfixAt (T.mach.prog host) k)
     (hft : FT T host fn ft (k + (c0 ++ cR).length))
     (hFb : FwdBound nl fwd fwdTgts) (hSc : DScope nl D)
@@ -526,9 +529,9 @@ theorem ccmpMotive_let (_hy : Hyps T host hints E Γ s₀ n nX bound tables) {G 
     (hop : OpRel G op₁ op₂)
     (ih : ∀ (xs₁ : Tup Val ts) (xs₂ : Tup VNat ts),
       CcmpJnzMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X (Tup.zip xs₁ xs₂ ++ G) D
-        (k₁ xs₁) (k₂ xs₂)) :
+        (k₁ xs₁) (k₂ xs₂) usesYmm) :
     CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D (.let_ (ts := ts) op₁ k₁)
-      (.let_ op₂ k₂) := by
+      (.let_ op₂ k₂) usesYmm := by
   intro nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts c nv' nl' ip' k kT s σ m
     hl hc hft hFb hSc hD hA hM hI hnf hlabT hReady hWp
   cases ts with
@@ -568,12 +571,12 @@ theorem ccmpMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables) {G :
     {D : Ctx Cont LNat} {c₁ : Arg Val .bool} {c₂ : Arg VNat .bool}
     {t₁ e₁ : Expr Val Cont rs} {t₂ e₂ : Expr VNat LNat rs}
     (hcr : ArgRel G .bool c₁ c₂) (hwfT : Wf G D t₁ t₂) (hwfE : Wf G D e₁ e₂)
-    (ihT : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ ∧
-      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂)
-    (ihE : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ ∧
-      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂) :
+    (ihT : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ usesYmm ∧
+      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ usesYmm)
+    (ihE : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
+      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm) :
     CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D (.jnz c₁ t₁ e₁)
-      (.jnz c₂ t₂ e₂) := by
+      (.jnz c₂ t₂ e₂) usesYmm := by
   intro nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts c nv' nl' ip' k kT s σ m
     hl hc hft hFb hSc hD hA hM hI hnf hlabT hReady hWp
   cases hcr with
@@ -622,12 +625,12 @@ theorem ccmpJnzMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables) {
     {D : Ctx Cont LNat} {c₁ : Arg Val .bool} {c₂ : Arg VNat .bool}
     {t₁ e₁ : Expr Val Cont rs} {t₂ e₂ : Expr VNat LNat rs}
     (hcr : ArgRel G .bool c₁ c₂) (hwfT : Wf G D t₁ t₂) (hwfE : Wf G D e₁ e₂)
-    (ihT : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ ∧
-      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂)
-    (ihE : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ ∧
-      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂) :
+    (ihT : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ usesYmm ∧
+      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D t₁ t₂ usesYmm)
+    (ihE : Motive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
+      CcmpMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm) :
     CcmpJnzMotive T host hints E tables Γ fn s₀ ra n nX Rf Q X G D (.jnz c₁ t₁ e₁)
-      (.jnz c₂ t₂ e₂) := by
+      (.jnz c₂ t₂ e₂) usesYmm := by
   intro nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co w a₁ b₁ a₂ b₂
     c nv' nl' ip' k kT s σ m hl hc hft hFb hSc hD hA hM hI hnf hlabT ha hb hreq hReady hWp
   cases hcr with

@@ -4,13 +4,14 @@ public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas3c
 public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaLemmasRemat
+public import LeanQbe.T.RegaLabNames
 
 /-!
 # Structural Label-Cleanliness & Label-Bounds Proofs (`T.RegaLabClean`)
 
 * `NoLab` lemmas (`*_clean`) for `execMove`, `stepPre`, `shuffle`, `lowerOp`, `lowerLoad`,
   `lowerStore`, and prologue/epilogue helpers.
-* Structural label bounds (`LabelClean`, `lname_inj`, `lowerExpr_labels`/`lowerBlocks_labels`,
+* Structural label bounds (`LabelClean`, `lowerExpr_labels`/`lowerBlocks_labels`,
   `lowerFn_labelsUnique`, `lowerFn_label_mem`, `lowerExpr_nv_le`, `lowerBlocks_nv_le`).
 -/
 
@@ -161,96 +162,6 @@ private theorem findMemBits {st : SymState I} {x : Nat} {α : Type}
   | none => rw [hm] at h; exact none_some_elim h | some p =>
     rcases p with ⟨t, addr⟩; rw [hm] at h
     cases t with | bits m => exact hk m addr h | _ => exact none_some_elim h
-
-/-! ### Label names -/
-private def digF (a : Nat) (c : Char) : Nat := a * 10 + (c.toNat - 48)
-private theorem hc_dig : ∀ d < 10, (Char.ofNat (48 + d)).toNat - 48 = d := by decide
-
-private theorem natDigits_fold : ∀ (fuel n : Nat) (acc : List Char), n < fuel →
-    (natDigits fuel n acc).foldl digF 0 = acc.foldl digF n
-  | 0, _, _, h => absurd h (Nat.not_lt_zero _)
-  | fuel + 1, n, acc, h => by
-    dsimp only [natDigits]; cases h10 : Nat.ble 10 n with
-    | true =>
-      have hge : 10 ≤ n := Nat.le_of_ble_eq_true h10
-      have hdiv : n / 10 < fuel :=
-        Nat.lt_of_lt_of_le (Nat.div_lt_self (Nat.lt_of_lt_of_le (by decide) hge) (by decide))
-          (Nat.le_of_lt_succ h)
-      change List.foldl digF 0 (natDigits fuel (n / 10) (Char.ofNat (48 + n % 10) :: acc)) = _
-      rw [natDigits_fold fuel (n / 10) _ hdiv]; dsimp only [List.foldl, digF]
-      rw [hc_dig _ (Nat.mod_lt _ (by decide)), Nat.div_add_mod' n 10]
-    | false =>
-      have hlt : n < 10 := Nat.lt_of_not_le fun hle => by
-        rw [Nat.ble_eq_true_of_le hle] at h10; cases h10
-      change List.foldl digF 0 (Char.ofNat (48 + n % 10) :: acc) = _
-      dsimp only [List.foldl, digF]
-      rw [Nat.zero_mul, Nat.zero_add, Nat.mod_eq_of_lt hlt, hc_dig n hlt]
-
-private theorem lname_toList (fn : Sym) (a : Nat) :
-    (lname fn a).toList = (".L" ++ fn ++ ".").toList ++ natDigits (a + 1) a [] := by
-  dsimp only [lname]; rw [String.toList_append, String.toList_ofList]
-
-theorem lname_inj {fn : Sym} {a b : Nat} (h : lname fn a = lname fn b) : a = b := by
-  have h' := congrArg String.toList h; rw [lname_toList, lname_toList] at h'
-  have h'' := congrArg (List.foldl digF 0) (List.append_cancel_left h')
-  rwa [natDigits_fold _ _ _ (Nat.lt_succ_self a), natDigits_fold _ _ _ (Nat.lt_succ_self b)] at h''
-theorem lname_ne {fn : Sym} {a : Nat} : lname fn a ≠ fn := fun h => by
-  have hl := congrArg String.length h; dsimp only [lname] at hl
-  rw [String.length_append, String.length_append, String.length_append] at hl
-  have h2 : ".L".length = 2 := rfl; rw [h2] at hl
-  have hgt : fn.length < ((2 + fn.length) + ".".length) +
-      (String.ofList (natDigits (a + 1) a [])).length :=
-    Nat.lt_of_lt_of_le
-      (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_left (by decide : 0 < 2)) (Nat.le_add_right _ _))
-      (Nat.le_add_right _ _)
-  exact Nat.ne_of_gt hgt hl
-/-- Labels `lname fn j` with `a ≤ j < b`. -/
-def lrange (fn : Sym) (a b : Nat) (l : Sym) : Prop := ∃ j, a ≤ j ∧ j < b ∧ l = lname fn j
-theorem lrange_disj {fn : Sym} {a b a' b' : Nat} {l : Sym} (h : lrange fn a b l)
-    (h' : lrange fn a' b' l) (hd : b ≤ a' ∨ b' ≤ a) : False := by
-  obtain ⟨j, h1, h2, rfl⟩ := h; obtain ⟨j', h1', h2', he⟩ := h'
-  cases lname_inj he
-  exact hd.elim (fun hba => Nat.lt_irrefl j (Nat.lt_of_lt_of_le h2 (Nat.le_trans hba h1')))
-    (fun hba => Nat.lt_irrefl j (Nat.lt_of_lt_of_le h2' (Nat.le_trans hba h1)))
-theorem lrange_mono {fn : Sym} {a b a' b' : Nat} {l : Sym} (h : lrange fn a b l) (ha : a' ≤ a)
-    (hb : b ≤ b') : lrange fn a' b' l := by
-  obtain ⟨j, h1, h2, rfl⟩ := h; exact ⟨j, Nat.le_trans ha h1, Nat.lt_of_lt_of_le h2 hb, rfl⟩
-/-! ### Label-range invariant -/
-/-- Equal labels of `c` sit at equal positions, and all labels satisfy `S`. -/
-def LabOk (I : Isa) (S : Sym → Prop) (c : List I.Directive) : Prop :=
-  (∀ (i j : Nat) l, c[i]? = some (I.frame.label l) → c[j]? = some (I.frame.label l) → i = j) ∧
-  ∀ l, I.frame.label l ∈ c → S l
-theorem LabOk.clean {S : Sym → Prop} {c : List I.Directive} (h : NoLab I c) : LabOk I S c :=
-  ⟨fun _ _ l hi _ => absurd (List.mem_of_getElem? hi) (h l), fun l hl => absurd hl (h l)⟩
-theorem LabOk.mono {S S' : Sym → Prop} {c : List I.Directive} (h : LabOk I S c)
-    (hs : ∀ l, S l → S' l) : LabOk I S' c := ⟨h.1, fun l hl => hs l (h.2 l hl)⟩
-theorem LabOk.single (hcl : LabelClean I) (l : Sym) : LabOk I (· = l) [I.frame.label l] := by
-  refine ⟨fun i j l' hi hj => ?_, fun l' hl => hcl.label_inj _ _ (List.mem_singleton.mp hl)⟩
-  cases i with | zero => (cases j with | zero => rfl | succ _ => cases hj) | succ _ => cases hi
-theorem LabOk.append {S₁ S₂ S : Sym → Prop} {c₁ c₂ : List I.Directive} (h₁ : LabOk I S₁ c₁)
-    (h₂ : LabOk I S₂ c₂) (hd : ∀ l, S₁ l → S₂ l → False) (hs : ∀ l, S₁ l ∨ S₂ l → S l) :
-    LabOk I S (c₁ ++ c₂) := by
-  refine ⟨fun i j l hi hj => ?_, fun l hl => hs l ((List.mem_append.mp hl).imp (h₁.2 l) (h₂.2 l))⟩
-  cases Nat.lt_or_ge i c₁.length with
-  | inl hli =>
-    rw [List.getElem?_append_left hli] at hi
-    cases Nat.lt_or_ge j c₁.length with
-    | inl hlj => rw [List.getElem?_append_left hlj] at hj; exact h₁.1 i j l hi hj
-    | inr hgj =>
-      rw [List.getElem?_append_right hgj] at hj
-      exact (hd l (h₁.2 l (List.mem_of_getElem? hi)) (h₂.2 l (List.mem_of_getElem? hj))).elim
-  | inr hgi =>
-    rw [List.getElem?_append_right hgi] at hi
-    cases Nat.lt_or_ge j c₁.length with
-    | inl hlj =>
-      rw [List.getElem?_append_left hlj] at hj
-      exact (hd l (h₁.2 l (List.mem_of_getElem? hj)) (h₂.2 l (List.mem_of_getElem? hi))).elim
-    | inr hgj =>
-      rw [List.getElem?_append_right hgj] at hj
-      have heq := h₂.1 _ _ l hi hj; rw [← Nat.add_sub_of_le hgi, heq, Nat.add_sub_of_le hgj]
-theorem LabOk.pre {S : Sym → Prop} {a c : List I.Directive} (ha : NoLab I a) (h : LabOk I S c) :
-    LabOk I S (a ++ c) :=
-  (LabOk.clean (S := fun _ => False) ha).append h (fun _ h _ => h) (fun _ h => h.elim False.elim id)
 
 variable (hcl : LabelClean I)
 include hcl
@@ -1443,9 +1354,14 @@ theorem lowerOp_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : Li
       exact bind_some hrem fun _ hrm hrem => map_clean2 hrem fun _ _ hbd =>
         (rematAddImm64_clean hcl hrm).append (lowerOpBody_clean hcl hbd)
     | true =>
-      rw [hel] at hl; cases hd : recordDefC I.gpr.addrCse st.defs op.code op.args with
-      | none => rw [hd] at hl; exact none_some_elim hl
-      | some _ => rw [hd] at hl; rw [← some_fst_eq hl]; exact NoLab.nil
+      rw [hel] at hl
+      refine or_some hl (fun hc => ?_) (fun hv => ?_)
+      · cases hd : recordDefC I.gpr.addrCse st.defs op.code op.args with
+        | none => rw [hd] at hc; exact none_some_elim hc
+        | some _ => rw [hd] at hc; rw [← some_fst_eq hc]; exact NoLab.nil
+      · cases hd : recordDefVec I op.code op.args with
+        | none => rw [hd] at hv; exact none_some_elim hv
+        | some p => rcases p with ⟨_, _⟩; rw [hd] at hv; rw [← some_fst_eq hv]; exact NoLab.nil
   · exact or_some hl (fun h1 => map_clean h1 fun _ _ => NoLab.nil)
       (fun h2 => map_clean h2 fun _ _ => NoLab.nil)
 
@@ -1555,12 +1471,21 @@ theorem fnRestoreEpilogue_clean (h : I.Hints) (E : Ext) (tables : List CallTable
       | some epi => exact hcl.leaveFn epi h.nslots h.saved he
   · exact NoLab.nil
 
+private theorem preCallVzero_clean (doVz : Bool) : NoLab I (I.frame.preCallVzero doVz) := by
+  unfold FrameIsa.preCallVzero
+  cases doVz with
+  | false => exact NoLab.nil
+  | true =>
+    cases hvz : I.frame.preCallVzero? with
+    | none => exact NoLab.nil
+    | some vz => exact hcl.preCallVzero vz hvz
+
 omit hcl in
-theorem lowerTail_spec {h : I.Hints} {E : Ext} {tables : List CallTable}
+theorem lowerTail_spec {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
     {st : SymState I} {mc tail : List I.Directive}
     {ts : List Ty} {args : Tup (Arg VNat) ts} {locs : Tup (AbiReg I.Reg I.VReg) ts}
     {nv nl ip : Nat} {c : List I.Directive} {nv' nl' ip' : Nat}
-    (hl : lowerTail I h E st mc tail args locs nv nl ip tables = .ok (c, nv', nl', ip')) :
+    (hl : lowerTail I h E st mc tail args locs nv nl ip tables usesYmm = .ok (c, nv', nl', ip')) :
     nv' = nv ∧ nl' = nl ∧ (LabelClean I → NoLab I mc → NoLab I tail → NoLab I c) := by
   dsimp only [lowerTail] at hl
   cases hat : abiTargets I args locs with
@@ -1569,8 +1494,9 @@ theorem lowerTail_spec {h : I.Hints} {E : Ext} {tables : List CallTable}
     cases hsh : shuffle I h.nslots h.saved st tgts (h.deadFlags.getD ip false) with
     | none => rw [hsh] at hl; exact err_ok_elim hl | some p =>
       rcases p with ⟨sc, st'⟩; rw [hsh] at hl; rcases ok_quad_eq hl with ⟨rfl, rfl, rfl, -⟩
-      exact ⟨rfl, rfl, fun hcl hm ht => (((hm.append (shuffle_clean hcl hsh)).append
-        (canonAbiCode_clean hcl _ _)).append (fnRestoreEpilogue_clean hcl h E tables)).append ht⟩
+      exact ⟨rfl, rfl, fun hcl hm ht => ((((hm.append (shuffle_clean hcl hsh)).append
+        (canonAbiCode_clean hcl _ _)).append (preCallVzero_clean hcl _)).append
+        (fnRestoreEpilogue_clean hcl h E tables)).append ht⟩
 
 end Labels
 
@@ -1795,25 +1721,27 @@ private theorem ccmpStart_clean (hcl : LabelClean I) {rs : List Ty} {h : I.Hints
       exact ccmpStartCond_clean hcl hsc
   exact or_some hs (hdir true t e _ _ _) (hdir false e t _ _ _)
 
-private theorem ccmpArm_wrap {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
-    {rs : List Ty}
+private theorem ccmpArm_wrap {h : I.Hints} {E : Ext} {tables : List CallTable}
+    {usesYmm : Bool} {fn : Sym} {rs : List Ty}
     {nv nl ipRest ipEx' : Nat} {st1 : SymState I} {br1 : I.Cond} {targetJ : Nat}
     {ft : Option Nat} {fwd : Trie Nat} {fwdTgts : Trie Bool}
     {arm : Expr VNat LNat rs} {code c0 : List I.Directive} {nv' nl' ip' : Nat}
     (hcode : LabelClean I → NoLab I code)
     (hr : (if ccmpCanStep? I h nv (nl + 1) ipRest st1 targetJ br1 false arm then
-        lowerCcmpChain I h E fn arm nv (nl + 1) ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts tables
+        lowerCcmpChain I h E fn arm nv (nl + 1) ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+          tables usesYmm
       else match ccmpTailJcc? I h fn nv (nl + 1) ipRest ipEx' st1 br1 targetJ ft fwd arm with
         | some res => .ok res
         | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-            (lowerExpr I h E fn arm nv (nl + 1) ipRest st1 ft fwd fwdTgts tables)) =
+            (lowerExpr I h E fn arm nv (nl + 1) ipRest st1 ft fwd fwdTgts tables usesYmm)) =
       .ok (c0, nv', nl', ip'))
     (ihChain : ∀ c1 nv1 nl1 ip1,
-      lowerCcmpChain I h E fn arm nv (nl + 1) ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts tables =
+      lowerCcmpChain I h E fn arm nv (nl + 1) ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+        tables usesYmm =
         .ok (c1, nv1, nl1, ip1) →
       nv ≤ nv1 ∧ nl + 1 ≤ nl1 ∧ (LabelClean I → LabOk I (lrange fn (nl + 1) nl1) c1))
     (ihExpr : ∀ c1 nv1 nl1 ip1,
-      lowerExpr I h E fn arm nv (nl + 1) ipRest st1 ft fwd fwdTgts tables =
+      lowerExpr I h E fn arm nv (nl + 1) ipRest st1 ft fwd fwdTgts tables usesYmm =
         .ok (c1, nv1, nl1, ip1) →
       nv ≤ nv1 ∧ nl + 1 ≤ nl1 ∧ (LabelClean I → LabOk I (lrange fn (nl + 1) nl1) c1)) :
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') (code ++ c0)) := by
@@ -1831,7 +1759,7 @@ private theorem ccmpArm_wrap {h : I.Hints} {E : Ext} {tables : List CallTable} {
         exact ⟨Nat.le_refl _, hle1, fun hcl => LabOk.clean ((hcode hcl).append (hcl.jcc _ _))⟩
     | none =>
       rw [htj] at hr
-      cases hre : lowerExpr I h E fn arm nv (nl + 1) ipRest st1 ft fwd fwdTgts tables with
+      cases hre : lowerExpr I h E fn arm nv (nl + 1) ipRest st1 ft fwd fwdTgts tables usesYmm with
       | error _ => rw [hre] at hr; exact err_ok_elim hr | ok pR =>
         rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
         rcases ok_quad_eq hr with ⟨rfl, rfl, rfl, rfl⟩
@@ -1844,11 +1772,11 @@ private theorem ccmpArm_wrap {h : I.Hints} {E : Ext} {tables : List CallTable} {
     exact ⟨h1, Nat.le_trans hle1 h2, fun hcl =>
       ((h3 hcl).mono fun _ hl => lrange_mono hl hle1 (Nat.le_refl _)).pre (hcode hcl)⟩
 
-private theorem lowerExpr_let_eq {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
-    {rs ts : List Ty}
+private theorem lowerExpr_let_eq {h : I.Hints} {E : Ext} {tables : List CallTable}
+    {usesYmm : Bool} {fn : Sym} {rs ts : List Ty}
     (op : Op VNat ts) (k : Tup VNat ts → Expr VNat LNat rs) (nv nl ip : Nat)
     (st : SymState I) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool) :
-    lowerExpr I h E fn (.let_ op k) nv nl ip st ft fwd fwdTgts tables =
+    lowerExpr I h E fn (.let_ op k) nv nl ip st ft fwd fwdTgts tables usesYmm =
       (match stepPre I h ip st with
        | none => .error "let: pre"
        | some (mc, st1) =>
@@ -1858,15 +1786,16 @@ private theorem lowerExpr_let_eq {h : I.Hints} {E : Ext} {tables : List CallTabl
          match lowerOp I h nv ip st1 op df (h.mulHiIps.getD ip false) with
          | none => .error "let: op"
          | some (c1, st2) => prepend (mc ++ c1)
-             (lowerExpr I h E fn k' (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts tables)) := by
+             (lowerExpr I h E fn k' (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts
+               tables usesYmm)) := by
   delta lowerExpr lowerExpr._f; rfl
 
 mutual
-private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
-    {rs : List Ty} :
+private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
+    {usesYmm : Bool} {fn : Sym} {rs : List Ty} :
     ∀ (e : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (ft : Option Nat)
       (fwd : Trie Nat) (fwdTgts : Trie Bool) (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables = .ok (c, nv', nl', ip') →
+    lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables usesYmm = .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
   | .let_ (ts := ts) op k, nv, nl, ip, st, ft, fwd, fwdTgts, c, nv', nl', ip', he => by
     rw [lowerExpr_let_eq] at he
@@ -1883,7 +1812,7 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
       | none => Except.error "load: pre" | some (mc, st1) =>
         match lowerLoad I h nv ip st1 t a (loadSextNext I h nv ip st1 t a (k nv)) with
         | none => Except.error "load: dst/addr" | some (c1, st2) => prepend (mc ++ c1)
-            (lowerExpr I h E fn (k nv) (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables)) =
+            (lowerExpr I h E fn (k nv) (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)) =
       Except.ok (c, nv', nl', ip') at he
     cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
       rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
@@ -1898,7 +1827,7 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
       | none => Except.error "store: pre" | some (mc, st1) =>
         match lowerStore I st1 (h.variant.getD ip .default) t v a with
         | none => Except.error "store: op/addr" | some (c1, st2) => prepend (mc ++ c1)
-            (lowerExpr I h E fn k nv nl (ip + 1) st2 ft fwd fwdTgts tables)) =
+            (lowerExpr I h E fn k nv nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)) =
       Except.ok (c, nv', nl', ip') at he
     cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
       rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
@@ -1921,9 +1850,9 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
                 match bindAbiParams I retLocs nv (afterCallState I h.saved st2) with
                 | none => Except.error "call: ret bind" | some st4 => prepend (mc ++ sc ++
                     canonAbiCode I argLocs (abiSkips I st2.regs st2.zeroExt32 args argLocs) ++
-                    I.frame.call f)
+                    I.frame.preCallVzero (usesYmm && abiVecs128Ok as) ++ I.frame.call f)
                     (lowerExpr I h E fn (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) st4 ft
-                      fwd fwdTgts tables)
+                      fwd fwdTgts tables usesYmm)
           | _, _ => Except.error "call: abi") = Except.ok (c, nv', nl', ip') at he
     cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
       rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he; replace he := ite_err_ok he
@@ -1943,8 +1872,9 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
                 obtain ⟨h1, h2, h3⟩ :=
                   lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ hr
                 exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-                  (h3 hcl).pre ((((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append
-                    (canonAbiCode_clean hcl _ _)).append (hcl.call _))⟩
+                  (h3 hcl).pre (((((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append
+                    (canonAbiCode_clean hcl _ _)).append (preCallVzero_clean hcl _)).append
+                      (hcl.call _))⟩
   | .callTable (as := as) (bs := bs) tbl idx args k, nv, nl, ip, st, ft, fwd, fwdTgts,
       c, nv', nl', ip', he => by
     change (match stepPre I h ip st with
@@ -1967,9 +1897,10 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
                       else (I.frame.canonAbi i32 idxReg).1
                     prepend (mc ++ sc ++
                         canonAbiCode I argLocs (abiSkips I st2.regs st2.zeroExt32 args argLocs) ++
-                        idxCanon ++ I.frame.callTable tbl.name idxReg)
+                        idxCanon ++ I.frame.preCallVzero (usesYmm && abiVecs128Ok as) ++
+                        I.frame.callTable tbl.name idxReg)
                       (lowerExpr I h E fn (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) st4 ft
-                        fwd fwdTgts tables)
+                        fwd fwdTgts tables usesYmm)
             | _, _, _ => Except.error "callTable: abi") = Except.ok (c, nv', nl', ip') at he
     cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
       rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
@@ -1997,9 +1928,10 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
                     obtain ⟨h1, h2, h3⟩ :=
                       lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ hr
                     refine ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-                      (h3 hcl).pre (((((stepPre_clean hcl hpre).append
+                      (h3 hcl).pre ((((((stepPre_clean hcl hpre).append
                         (shuffle_clean hcl hsh)).append (canonAbiCode_clean hcl _ _)).append
-                          ?_).append (hcl.callTable idxReg tbl.name hidxR))⟩
+                          ?_).append (preCallVzero_clean hcl _)).append
+                            (hcl.callTable idxReg tbl.name hidxR))⟩
                     cases abiHeld I st2.regs st2.zeroExt32 i32 idxReg idxSa
                     · exact hcl.canonAbi i32 idxReg
                     · exact NoLab.nil
@@ -2007,7 +1939,8 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
     change (match stepPre I h ip st with
       | none => Except.error "jnz: pre"
       | some (mc, st1) => prepend mc (if b then lowerExpr I h E fn t nv nl (ip + 1) st1 ft fwd
-          fwdTgts tables else lowerExpr I h E fn e nv nl (ip + 1) st1 ft fwd fwdTgts tables)) =
+          fwdTgts tables usesYmm
+        else lowerExpr I h E fn e nv nl (ip + 1) st1 ft fwd fwdTgts tables usesYmm)) =
       Except.ok (c, nv', nl', ip') at he
     cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
       rcases p with ⟨mc, st1⟩; rw [hpre] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
@@ -2029,20 +1962,20 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
           | some (c0, st0, br0, targetJ, wantTrue, ipRest, ipEx0) =>
             prepend (mc ++ c0) (if wantTrue then
               lowerCcmpChain I h E fn e nv (nl + 1) ipRest st0 br0 targetJ ipEx0 ft fwd fwdTgts
-                tables
+                tables usesYmm
              else lowerCcmpChain I h E fn t nv (nl + 1) ipRest st0 br0 targetJ ipEx0 ft fwd fwdTgts
-                tables)
+                tables usesYmm)
           | none => match jnzSetup I h fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft cond fwd with
             | none => Except.error "jnz: setup"
             | some (inv, tgt?, br, stBr) =>
               let ftT := match tgt? with | some j => some (tgtLab fwd j) | none => ft
               let ftF := match tgt? with | some _ => ft | none => none
               match lowerExpr I h E fn e nv (nl + 1) (ip + 1) stBr
-                  (if inv then ftT else ftF) fwd fwdTgts tables with
+                  (if inv then ftT else ftF) fwd fwdTgts tables usesYmm with
               | Except.error err => Except.error err
               | Except.ok (ce, nv1, nl1, ip1) =>
                 match lowerExpr I h E fn t nv1 nl1 ip1 stBr
-                    (if inv then ftF else ftT) fwd fwdTgts tables with
+                    (if inv then ftF else ftT) fwd fwdTgts tables usesYmm with
                 | Except.error err => Except.error err
                 | Except.ok (ct, nv2, nl2, ip2) => prepend mc
                     (if inv then finishJnzBranch I fn nl tgt? e br ct ce nv2 nl2 ip2
@@ -2075,10 +2008,11 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
           cases hs : jnzSetup I h fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft cond fwd with
           | none => rw [hs] at he; exact err_ok_elim he | some q =>
             rcases q with ⟨inv, tgt?, br, stBr⟩; rw [hs] at he; dsimp only at he
-            cases he₁ : lowerExpr I h E fn e nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts tables with
+            cases he₁ : lowerExpr I h E fn e nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts
+              tables usesYmm with
             | error _ => rw [he₁] at he; exact err_ok_elim he | ok r1 =>
               rcases r1 with ⟨ce, nv1, nl1, ip1⟩; rw [he₁] at he; dsimp only at he
-              cases he₂ : lowerExpr I h E fn t nv1 nl1 ip1 stBr _ fwd fwdTgts tables with
+              cases he₂ : lowerExpr I h E fn t nv1 nl1 ip1 stBr _ fwd fwdTgts tables usesYmm with
               | error _ => rw [he₂] at he; exact err_ok_elim he | ok r2 =>
                 rcases r2 with ⟨ct, nv2, nl2, ip2⟩; rw [he₂] at he
                 obtain ⟨_, hr, rfl⟩ := prepend_ok he
@@ -2126,7 +2060,7 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
             cases (ft == some (tgtLab fwd j)); exact hcl.jmp _; exact NoLab.nil
   | .ret vs, nv, nl, ip, st, _, _, _, c, nv', nl', ip', he => by
     change (match stepPre I h ip st, I.assignRets rs with
-      | some (mc, st1), some rL => lowerTail I h E st1 mc I.frame.ret vs rL nv nl ip tables
+      | some (mc, st1), some rL => lowerTail I h E st1 mc I.frame.ret vs rL nv nl ip tables usesYmm
       | _, _ => Except.error "ret: pre/abi") = Except.ok (c, nv', nl', ip') at he
     cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
       rcases p with ⟨_, _⟩; rw [hpre] at he
@@ -2138,7 +2072,7 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
     change (match stepPre I h ip st, I.assignArgs as with
       | some (mc, st1), some argLocs =>
         if !E.exits.contains f then Except.error "exit: target"
-        else lowerTail I h E st1 mc (I.frame.exitJmp f) args argLocs nv nl ip tables
+        else lowerTail I h E st1 mc (I.frame.exitJmp f) args argLocs nv nl ip tables usesYmm
       | _, _ => Except.error "exit: pre/abi") = Except.ok (c, nv', nl', ip') at he
     cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
       rcases p with ⟨_, _⟩; rw [hpre] at he
@@ -2153,13 +2087,14 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
     change (let ls := Tup.levels sig nl
       let (fwd', tgts') := findGroupFwds I h st (bodies ls) (k ls) nv nl ip fwd fwdTgts
       let ftK := firstNonFwd fwd' (bodies ls) nl ft
-      match lowerExpr I h E fn (k ls) nv (nl + sig.length) ip st ftK fwd' tgts' tables with
+      match lowerExpr I h E fn (k ls) nv (nl + sig.length) ip st ftK fwd' tgts' tables usesYmm with
       | Except.error err => Except.error err | Except.ok (ck, nv1, nl1, ip1) =>
         prepend ck (lowerBlocks I h E fn (bodies ls) nl nv1 nl1 ip1 st.defs st.vecWidths ft
-          fwd' tgts' tables)) = Except.ok (c, nv', nl', ip') at he
+          fwd' tgts' tables usesYmm)) = Except.ok (c, nv', nl', ip') at he
     dsimp only at he
     cases he₁ :
-        lowerExpr I h E fn (k (Tup.levels sig nl)) nv (nl + sig.length) ip st _ _ _ tables with
+        lowerExpr I h E fn (k (Tup.levels sig nl)) nv (nl + sig.length) ip st _ _ _
+          tables usesYmm with
     | error _ => rw [he₁] at he; exact err_ok_elim he | ok r1 =>
       rcases r1 with ⟨ck, nv1, nl1, ip1⟩; rw [he₁] at he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
       obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux (k (Tup.levels sig nl)) _ _ _ _ _ _ _ _ _ _ _ he₁
@@ -2176,12 +2111,13 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
         · exact lrange_mono h (Nat.le_trans hnl0 a2) (Nat.le_refl _)
 termination_by structural e _ _ _ _ _ _ _ _ _ _ _ _ => e
 
-private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
-    {rs : List Ty} :
+private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
+    {usesYmm : Bool} {fn : Sym} {rs : List Ty} :
     ∀ {sig : List (List Ty)} (bs : Blocks VNat LNat rs sig) (lid nv nl ip : Nat)
       (defs : Trie DefFact) (vw : Trie SlotWidth) (ft : Option Nat)
       (fwd : Trie Nat) (fwdTgts : Trie Bool) (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables = .ok (c, nv', nl', ip') →
+    lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables usesYmm =
+      .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → lid + sig.length ≤ nl →
       LabOk I (fun l => lrange fn lid (lid + sig.length) l ∨ lrange fn nl nl' l) c)
   | _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, he => by
@@ -2195,7 +2131,7 @@ private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List Ca
           if !(Nat.beq (tgtLab fwd j') fwdTgt && (fwd.find? fwdTgt).isNone) then
             Except.error "block: fwd"
           else lowerBlocks I h E fn bs (lid + 1) (nv + ts.length) nl (ip + 1) defs vw ft fwd
-            fwdTgts tables
+            fwdTgts tables usesYmm
         | none => Except.error "block: fwd"
       | none => match h.entry.find? lid with
         | none => Except.error "block: entry" | some en =>
@@ -2207,11 +2143,11 @@ private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List Ca
               | none => Except.error "block: plocs" | some initSt =>
                 let ftB := firstNonFwd fwd bs (lid + 1) ft
                 match lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt ftB
-                    fwd fwdTgts tables with
+                    fwd fwdTgts tables usesYmm with
                 | Except.error err => Except.error err | Except.ok (cb, nv1, nl1, ip1) =>
                   prepend (I.frame.label (lname fn lid) :: cb)
                     (lowerBlocks I h E fn bs (lid + 1) nv1 nl1 ip1 defs vw ft fwd fwdTgts
-                      tables)) =
+                      tables usesYmm)) =
       Except.ok (c, nv', nl', ip') at he
     have hlen : lid + (ts :: sig).length = (lid + 1) + sig.length := by
       change lid + (sig.length + 1) = (lid + 1) + sig.length
@@ -2239,7 +2175,7 @@ private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List Ca
           | none => rw [hbp] at he; exact err_ok_elim he | some initSt =>
             rw [hbp] at he; dsimp only at he
             cases he₁ : lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt
-                (firstNonFwd fwd bs (lid + 1) ft) fwd fwdTgts tables with
+                (firstNonFwd fwd bs (lid + 1) ft) fwd fwdTgts tables usesYmm with
             | error _ => rw [he₁] at he; exact err_ok_elim he | ok r1 =>
               rcases r1 with ⟨cb, nv1, nl1, ip1⟩; rw [he₁] at he
               obtain ⟨_, hr, rfl⟩ := prepend_ok he
@@ -2268,11 +2204,12 @@ private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List Ca
 termination_by structural _ bs _ _ _ _ _ _ _ _ _ _ _ _ _ => bs
 
 private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
+    {usesYmm : Bool}
     {fn : Sym} {rs : List Ty} :
     ∀ (e : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (brCond : I.Cond)
       (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
       (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerCcmpChain I h E fn e nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables =
+    lowerCcmpChain I h E fn e nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables usesYmm =
       .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
   | .let_ (ts := [.bool]) op k, nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts,
@@ -2281,7 +2218,7 @@ private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List
       | some ⟨_, co, a, b⟩ =>
         if !(h.deferJnz.getD ip false && preEmpty h ip) then Except.error "ccmp: step"
         else lowerCcmpJnz I h E fn (k (Tup.levels [.bool] nv)) (nv + 1) nl (ip + 1) st
-          brCond targetJ ipExtra ft fwd fwdTgts nv co a b tables
+          brCond targetJ ipExtra ft fwd fwdTgts nv co a b tables usesYmm
       | none => Except.error "ccmp: step") = Except.ok (c, nv', nl', ip') at he
     cases hc : ccmpAsCmp? op.code op.args with
     | none => rw [hc] at he; exact err_ok_elim he | some p =>
@@ -2301,15 +2238,16 @@ private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List
             prepend code (if wantTrue then
               if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false eArm then
                 lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
-                  tables
+                  tables usesYmm
               else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd eArm with
                 | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                    (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables)
+                    (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm)
             else if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false t then
-                lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts tables
+                lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+                  tables usesYmm
               else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd t with
                 | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                    (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables))
+                    (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm))
         | _ => Except.error "ccmp: step") = Except.ok (c, nv', nl', ip') at he
     replace he := ite_err_ok he
     cases hd : st.defs.find? cx with | none => rw [hd] at he; exact err_ok_elim he | some df =>
@@ -2351,13 +2289,14 @@ private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List
 termination_by structural e _ _ _ _ _ _ _ _ _ _ _ _ _ _ => e
 
 private theorem lowerCcmpJnz_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
+    {usesYmm : Bool}
     {fn : Sym} {rs : List Ty} :
     ∀ (e : Expr VNat LNat rs) (nv nl ipJnz : Nat) (st : SymState I) (brCond : I.Cond)
       (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
       (reqCx : Nat) (co : CmpOp) {w : Nat} (a b : Arg VNat (.bits w))
       (c : List I.Directive) (nv' nl' ip' : Nat),
     lowerCcmpJnz I h E fn e nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co a b
-        tables =
+        tables usesYmm =
       .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
   | .jnz (.var cx) t eArm, nv, nl, ipJnz, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts,
@@ -2370,15 +2309,16 @@ private theorem lowerCcmpJnz_labels_aux {h : I.Hints} {E : Ext} {tables : List C
           prepend code (if wantTrue then
             if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false eArm then
               lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
-                tables
+                tables usesYmm
             else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd eArm with
               | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                  (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables)
+                  (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm)
           else if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false t then
-              lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts tables
+              lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+                tables usesYmm
             else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd t with
               | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                  (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables))) =
+                  (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm))) =
       Except.ok (c, nv', nl', ip') at he
     replace he := ite_err_ok he
     cases hpk : ccmpPickArms? I h nv nl ipJnz st targetJ brCond co a b t eArm with
@@ -2412,53 +2352,58 @@ end
 
 /-- `lowerExpr` is monotone in `nv`/`nl`, and (for a `LabelClean` ISA) its labels are distinct
 `lname fn j` with `nl ≤ j < nl'`. -/
-theorem lowerExpr_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
+theorem lowerExpr_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+    {fn : Sym}
     {rs : List Ty} :
     ∀ (e : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (ft : Option Nat)
       (fwd : Trie Nat) (fwdTgts : Trie Bool) (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables = .ok (c, nv', nl', ip') →
+    lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables usesYmm = .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := lowerExpr_labels_aux
 /-- `lowerBlocks` analogue: block labels `lname fn j` for `lid ≤ j < lid + sig.length`, plus body
 labels in `[nl, nl')`. -/
-theorem lowerBlocks_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
+theorem lowerBlocks_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+    {fn : Sym}
     {rs : List Ty} :
     ∀ {sig : List (List Ty)} (bs : Blocks VNat LNat rs sig) (lid nv nl ip : Nat)
       (defs : Trie DefFact) (vw : Trie SlotWidth) (ft : Option Nat)
       (fwd : Trie Nat) (fwdTgts : Trie Bool) (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables = .ok (c, nv', nl', ip') →
+    lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables usesYmm =
+      .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → lid + sig.length ≤ nl →
       LabOk I (fun l => lrange fn lid (lid + sig.length) l ∨ lrange fn nl nl' l) c) :=
   lowerBlocks_labels_aux
-theorem lowerCcmpChain_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
+theorem lowerCcmpChain_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+    {fn : Sym}
     {rs : List Ty} :
     ∀ (e : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (brCond : I.Cond)
       (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
       (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerCcmpChain I h E fn e nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables =
+    lowerCcmpChain I h E fn e nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables usesYmm =
       .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := lowerCcmpChain_labels_aux
-theorem lowerCcmpJnz_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
+theorem lowerCcmpJnz_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+    {fn : Sym}
     {rs : List Ty} :
     ∀ (e : Expr VNat LNat rs) (nv nl ipJnz : Nat) (st : SymState I) (brCond : I.Cond)
       (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
       (reqCx : Nat) (co : CmpOp) {w : Nat} (a b : Arg VNat (.bits w))
       (c : List I.Directive) (nv' nl' ip' : Nat),
     lowerCcmpJnz I h E fn e nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co a b
-        tables = .ok (c, nv', nl', ip') →
+        tables usesYmm = .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := lowerCcmpJnz_labels_aux
-theorem lowerExpr_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
-    {rs : List Ty} {e : Expr VNat LNat rs}
+theorem lowerExpr_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+    {fn : Sym} {rs : List Ty} {e : Expr VNat LNat rs}
     {nv nl ip : Nat} {st : SymState I} {ft : Option Nat} {fwd : Trie Nat} {fwdTgts : Trie Bool}
     {c : List I.Directive} {nv' nl' ip' : Nat}
-    (he : lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables = .ok (c, nv', nl', ip')) :
+    (he : lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables usesYmm = .ok (c, nv', nl', ip')) :
     nv ≤ nv' ∧ nl ≤ nl' :=
   have hl := lowerExpr_labels e nv nl ip st ft fwd fwdTgts c nv' nl' ip' he; ⟨hl.1, hl.2.1⟩
-theorem lowerBlocks_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {fn : Sym}
-    {rs : List Ty} {sig : List (List Ty)}
+theorem lowerBlocks_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+    {fn : Sym} {rs : List Ty} {sig : List (List Ty)}
     {bs : Blocks VNat LNat rs sig} {lid nv nl ip : Nat} {defs : Trie DefFact} {vw : Trie SlotWidth}
     {ft : Option Nat} {fwd : Trie Nat} {fwdTgts : Trie Bool} {c : List I.Directive}
     {nv' nl' ip' : Nat}
-    (he : lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables =
+    (he : lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables usesYmm =
       .ok (c, nv', nl', ip')) : nv ≤ nv' ∧ nl ≤ nl' :=
   have hl := lowerBlocks_labels bs lid nv nl ip defs vw ft fwd fwdTgts c nv' nl' ip' he
   ⟨hl.1, hl.2.1⟩
@@ -2475,7 +2420,7 @@ theorem lowerFn_labOk {hints : I.Hints} {E : Ext} {tables : List CallTable} {f :
       | none => rw [hb] at hf; exact err_ok_elim hf | some st0 =>
         rw [hb] at hf; dsimp only at hf
         cases hle : lowerExpr I hints E f.name (f.body VNat LNat (Tup.levels f.as 0))
-            f.as.length 0 0 st0 none .empty .empty tables with
+            f.as.length 0 0 st0 none .empty .empty tables (fnUsesYmm hints f) with
         | error _ => rw [hle] at hf; exact err_ok_elim hf | ok p =>
           rcases p with ⟨c, _, _, _⟩; rw [hle] at hf; cases hf
           have h3 := (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hle).2.2 hcl

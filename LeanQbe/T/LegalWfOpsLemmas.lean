@@ -410,6 +410,614 @@ private theorem legalBitcast_step (hc : CGood target G LG) (t u : Ty) (h : t.siz
                 hk h1 _ _ (TRel.singleL target
                   (TRel_cast_single_eq (legalTys_of_isNativeTy target _ hu).symm hr)))
 
+private theorem combineLegalPair_wf {a b : Ty}
+    {la₁ : Tup (Arg V₁) (target.legalTys a)} {la₂ : Tup (Arg V₂) (target.legalTys a)}
+    {lb₁ : Tup (Arg V₁) (target.legalTys b)} {lb₂ : Tup (Arg V₂) (target.legalTys b)}
+    (hla : TRel (ArgRel G) la₁ la₂) (hlb : TRel (ArgRel G) lb₁ lb₂)
+    {k₁ : Tup (Arg V₁) (target.legalTys (.pair a b)) → Expr V₁ L₁ outRs}
+    {k₂ : Tup (Arg V₂) (target.legalTys (.pair a b)) → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (ArgRel G') y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (combineLegalPair target a b la₁ lb₁ k₁)
+           (combineLegalPair target a b la₂ lb₂ k₂) := by
+  dsimp only [combineLegalPair]; split
+  · exact splitLegalToLeaves_wf target a hla fun p1 _ _ hfa =>
+      splitLegalToLeaves_wf target b (TRel_argRel_weaken' p1 hlb) fun p2 _ _ hfb =>
+        packLeavesToLegal_wf target (.pair a b)
+          (TRel_tupAppend (TRel_argRel_weaken' p2 hfa) hfb) fun p3 =>
+            hk (sub_trans p1 (sub_trans p2 p3))
+  · next h =>
+    exact hk (fun _ q => q) _ _
+      (tupToSplit_rel (Bool.eq_false_iff.mpr h) (TRel_tupAppend hla hlb))
+
+private theorem splitLegalPair_wf {a b : Ty}
+    {lp₁ : Tup (Arg V₁) (target.legalTys (.pair a b))}
+    {lp₂ : Tup (Arg V₂) (target.legalTys (.pair a b))}
+    (hlp : TRel (ArgRel G) lp₁ lp₂)
+    {k₁ : Tup (Arg V₁) (target.legalTys a) → Tup (Arg V₁) (target.legalTys b) → Expr V₁ L₁ outRs}
+    {k₂ : Tup (Arg V₂) (target.legalTys a) → Tup (Arg V₂) (target.legalTys b) → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ xa₁ xa₂ xb₁ xb₂,
+      TRel (ArgRel G') xa₁ xa₂ → TRel (ArgRel G') xb₁ xb₂ →
+      Wf G' D (k₁ xa₁ xb₁) (k₂ xa₂ xb₂)) :
+    Wf G D (splitLegalPair target a b lp₁ k₁)
+           (splitLegalPair target a b lp₂ k₂) := by
+  dsimp only [splitLegalPair]; split
+  · exact splitLegalToLeaves_wf target (.pair a b) hlp fun p1 _ _ hfab =>
+      have ⟨hfa, hfb⟩ := TRel_tupSplit hfab
+      packLeavesToLegal_wf target a hfa fun p2 _ _ hla =>
+        packLeavesToLegal_wf target b (TRel_argRel_weaken' p2 hfb) fun p3 _ _ hlb =>
+          hk (sub_trans p1 (sub_trans p2 p3)) _ _ _ _ (TRel_argRel_weaken' p3 hla) hlb
+  · next h =>
+    obtain ⟨hla, hlb⟩ := TRel_tupSplit (splitToTup_rel (Bool.eq_false_iff.mpr h) hlp)
+    exact hk (fun _ q => q) _ _ _ _ hla hlb
+
+private theorem legalCollectMsbs_wf (h64 : target.widenWidth 64 = 64) :
+    ∀ (u : Ty) {G : Ctx V₁ V₂}
+      {xs₁ : Tup (Arg V₁) (target.legalTys u)} {xs₂ : Tup (Arg V₂) (target.legalTys u)},
+      TRel (ArgRel G) xs₁ xs₂ →
+      ∀ {c₁ : Arg V₁ (.bits (target.widenWidth 64)) → Expr V₁ L₁ outRs}
+        {c₂ : Arg V₂ (.bits (target.widenWidth 64)) → Expr V₂ L₂ outRs},
+      (∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+        ArgRel G' (.bits (target.widenWidth 64)) y₁ y₂ → Wf G' D (c₁ y₁) (c₂ y₂)) →
+      Wf G D (legalCollectMsbs target h64 u xs₁ c₁) (legalCollectMsbs target h64 u xs₂ c₂)
+  | .bool, _, _, _, _, _, _, hc => hc (fun _ q => q) _ _ (.imm _)
+  | .float _, _, _, _, _, _, _, hc => hc (fun _ q => q) _ _ (.imm _)
+  | .bits n, _, (x₁, ()), (x₂, ()), .cons hx .nil, _, _, hc => by
+    dsimp only [legalCollectMsbs]; split
+    · exact hc (fun _ q => q) _ _ (.imm _)
+    · refine .let_ (.mk (.lshr (.bits (target.widenWidth n))) (.cons hx (.cons (.imm _) .nil)))
+        fun (sh₁, ()) (sh₂, ()) =>
+        .let_ (.mk (.and (.bits (target.widenWidth n)))
+          (.cons (.var List.mem_cons_self) (.cons (.imm _) .nil)))
+          fun (b₁, ()) (b₂, ()) => ?_
+      dsimp only [Tup.zip, List.append]
+      split
+      · next hw =>
+        exact hc (fun _ p => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p))
+          _ _ (castArgBits_rel (hw.trans h64.symm) (.var List.mem_cons_self))
+      · split
+        · exact Wf.let1M (.zext (target.widenWidth n) 64) (.var List.mem_cons_self)
+            fun p3 _ _ hz =>
+              hc (fun _ p => p3 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p)))
+                _ _ (castArgBits_rel h64.symm hz)
+        · exact hc (fun _ p => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p))
+            _ _ (.imm _)
+  | .pair u1 u2, _, xs₁, xs₂, hxs, _, _, hc => by
+    dsimp only [legalCollectMsbs]; split
+    · next hkp =>
+      split
+      · obtain ⟨h1, _⟩ := TRel.cons_iff.1 (packedToTup_rel hkp hxs)
+        exact Wf.let1M _ h1 fun p1 _ _ hr => hc p1 _ _ (castArgBits_rel h64.symm hr)
+      · exact splitLegalPair_wf target hxs fun p1 _ _ _ _ hx1 hx2 =>
+          legalCollectMsbs_wf h64 u1 hx1 fun p2 _ _ hm1 =>
+            legalCollectMsbs_wf h64 u2 (TRel_argRel_weaken' p2 hx2) fun p3 _ _ hm2 =>
+              Wf.let2M _ hm2 (.imm _) fun p4 _ _ hm2s =>
+                Wf.let2M _ (hm1.weaken (sub_trans p3 p4)) hm2s fun p5 _ _ hres =>
+                  hc (sub_trans p1 (sub_trans p2 (sub_trans p3 (sub_trans p4 p5)))) _ _ hres
+    · next hkp =>
+      obtain ⟨hx1, hx2⟩ := TRel_tupSplit (splitToTup_rel (Bool.eq_false_iff.mpr hkp) hxs)
+      exact legalCollectMsbs_wf h64 u1 hx1 fun p1 _ _ hm1 =>
+        legalCollectMsbs_wf h64 u2 (TRel_argRel_weaken' p1 hx2) fun p2 _ _ hm2 =>
+          Wf.let2M _ hm2 (.imm _) fun p3 _ _ hm2s =>
+            Wf.let2M _ (hm1.weaken (sub_trans p2 p3)) hm2s fun p4 _ _ hres =>
+              hc (sub_trans p1 (sub_trans p2 (sub_trans p3 p4))) _ _ hres
+
+private theorem legalSplat_wf (s : Ty) :
+    ∀ (v : Ty) {G : Ctx V₁ V₂}
+      {xs₁ : Tup (Arg V₁) (target.legalTys s)} {xs₂ : Tup (Arg V₂) (target.legalTys s)},
+      TRel (ArgRel G) xs₁ xs₂ →
+      ∀ {k₁ : Tup (Arg V₁) (target.legalTys v) → Expr V₁ L₁ outRs}
+        {k₂ : Tup (Arg V₂) (target.legalTys v) → Expr V₂ L₂ outRs},
+      (∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+        TRel (ArgRel G') y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) →
+      Wf G D (legalSplat target s xs₁ v k₁) (legalSplat target s xs₂ v k₂)
+  | .bool, _, _, _, hxs, _, _, hk => by
+    dsimp only [legalSplat]; split
+    · next h => cases Ty.beq_iff_eq.mp h; exact hk (fun _ q => q) _ _ hxs
+    · exact hk (fun _ q => q) _ _ (encodeImm_rel target .bool default)
+  | .bits n, _, _, _, hxs, _, _, hk => by
+    dsimp only [legalSplat]; split
+    · next h => cases Ty.beq_iff_eq.mp h; exact hk (fun _ q => q) _ _ hxs
+    · exact hk (fun _ q => q) _ _ (encodeImm_rel target (.bits n) default)
+  | .float f, _, _, _, hxs, _, _, hk => by
+    dsimp only [legalSplat]; split
+    · next h => cases Ty.beq_iff_eq.mp h; exact hk (fun _ q => q) _ _ hxs
+    · exact hk (fun _ q => q) _ _ (encodeImm_rel target (.float f) default)
+  | .pair a b, _, xs₁, xs₂, hxs, _, _, hk => by
+    dsimp only [legalSplat]; split
+    · next h => cases Ty.beq_iff_eq.mp h; exact hk (fun _ q => q) _ _ hxs
+    · split
+      · exact hk (fun _ q => q) _ _ (encodeImm_rel target (.pair a b) default)
+      · have hrec :=
+          legalSplat_wf s a hxs fun p1 _ _ hra =>
+            legalSplat_wf s b (TRel_argRel_weaken' p1 hxs) fun p2 _ _ hrb =>
+              combineLegalPair_wf target (TRel_argRel_weaken' p2 hra) hrb fun p3 =>
+                hk (sub_trans p1 (sub_trans p2 p3))
+        split
+        · next hkp =>
+          split
+          · next hs =>
+            split
+            · exact Wf.let1M _ (TRel_cast_singleton (target.nativeTy_legalTys hs) hxs)
+                fun p1 _ _ hr => hk p1 _ _ (tupToPacked_rel hkp (TRel.single hr))
+            · exact hrec
+          · exact hrec
+        · exact hrec
+
+private theorem legalExtractLane_wf (e : Ty) :
+    ∀ (v : Ty) (i : Nat) {G : Ctx V₁ V₂}
+      {xs₁ : Tup (Arg V₁) (target.legalTys v)} {xs₂ : Tup (Arg V₂) (target.legalTys v)},
+      TRel (ArgRel G) xs₁ xs₂ →
+      ∀ {k₁ : Tup (Arg V₁) (target.legalTys e) → Expr V₁ L₁ outRs}
+        {k₂ : Tup (Arg V₂) (target.legalTys e) → Expr V₂ L₂ outRs},
+      (∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+        TRel (ArgRel G') y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) →
+      Wf G D (legalExtractLane target e v i xs₁ k₁) (legalExtractLane target e v i xs₂ k₂)
+  | .bool, _, _, _, _, hxs, _, _, hk => by
+    dsimp only [legalExtractLane]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h; split
+      · exact hk (fun _ q => q) _ _ hxs
+      · exact hk (fun _ q => q) _ _ (encodeImm_rel target .bool default)
+    · exact hk (fun _ q => q) _ _ (encodeImm_rel target e default)
+  | .bits _, _, _, _, _, hxs, _, _, hk => by
+    dsimp only [legalExtractLane]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h; split
+      · exact hk (fun _ q => q) _ _ hxs
+      · exact hk (fun _ q => q) _ _ (encodeImm_rel target _ default)
+    · exact hk (fun _ q => q) _ _ (encodeImm_rel target e default)
+  | .float _, _, _, _, _, hxs, _, _, hk => by
+    dsimp only [legalExtractLane]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h; split
+      · exact hk (fun _ q => q) _ _ hxs
+      · exact hk (fun _ q => q) _ _ (encodeImm_rel target _ default)
+    · exact hk (fun _ q => q) _ _ (encodeImm_rel target e default)
+  | .pair a b, i, _, xs₁, xs₂, hxs, _, _, hk => by
+    dsimp only [legalExtractLane]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h; split
+      · exact hk (fun _ q => q) _ _ hxs
+      · exact hk (fun _ q => q) _ _ (encodeImm_rel target _ default)
+    · split
+      · split
+        · split
+          · next hkp =>
+            split
+            · next he =>
+              split
+              · obtain ⟨h1, _⟩ := TRel.cons_iff.1 (packedToTup_rel hkp hxs)
+                exact Wf.let1M _ h1 fun p1 _ _ hr =>
+                  hk p1 _ _ (TRel_cast_single_eq (target.nativeTy_legalTys he).symm hr)
+              · refine splitLegalPair_wf target hxs fun p1 _ _ _ _ hxa hxb => ?_
+                split
+                · exact legalExtractLane_wf e a i hxa fun p2 => hk (sub_trans p1 p2)
+                · exact legalExtractLane_wf e b _ hxb fun p2 => hk (sub_trans p1 p2)
+            · refine splitLegalPair_wf target hxs fun p1 _ _ _ _ hxa hxb => ?_
+              split
+              · exact legalExtractLane_wf e a i hxa fun p2 => hk (sub_trans p1 p2)
+              · exact legalExtractLane_wf e b _ hxb fun p2 => hk (sub_trans p1 p2)
+          · refine splitLegalPair_wf target hxs fun p1 _ _ _ _ hxa hxb => ?_
+            split
+            · exact legalExtractLane_wf e a i hxa fun p2 => hk (sub_trans p1 p2)
+            · exact legalExtractLane_wf e b _ hxb fun p2 => hk (sub_trans p1 p2)
+        · exact hk (fun _ q => q) _ _ (encodeImm_rel target e default)
+      · exact hk (fun _ q => q) _ _ (encodeImm_rel target e default)
+
+private theorem legalInsertLane_wf (e : Ty) :
+    ∀ (v : Ty) (i : Nat) {G : Ctx V₁ V₂}
+      {ys₁ : Tup (Arg V₁) (target.legalTys e)} {ys₂ : Tup (Arg V₂) (target.legalTys e)}
+      {xs₁ : Tup (Arg V₁) (target.legalTys v)} {xs₂ : Tup (Arg V₂) (target.legalTys v)},
+      TRel (ArgRel G) ys₁ ys₂ → TRel (ArgRel G) xs₁ xs₂ →
+      ∀ {k₁ : Tup (Arg V₁) (target.legalTys v) → Expr V₁ L₁ outRs}
+        {k₂ : Tup (Arg V₂) (target.legalTys v) → Expr V₂ L₂ outRs},
+      (∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+        TRel (ArgRel G') y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) →
+      Wf G D (legalInsertLane target e ys₁ v i xs₁ k₁) (legalInsertLane target e ys₂ v i xs₂ k₂)
+  | .bool, _, _, _, _, _, _, hys, hxs, _, _, hk => by
+    dsimp only [legalInsertLane]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h; split
+      · exact hk (fun _ q => q) _ _ hys
+      · exact hk (fun _ q => q) _ _ hxs
+    · exact hk (fun _ q => q) _ _ hxs
+  | .bits _, _, _, _, _, _, _, hys, hxs, _, _, hk => by
+    dsimp only [legalInsertLane]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h; split
+      · exact hk (fun _ q => q) _ _ hys
+      · exact hk (fun _ q => q) _ _ hxs
+    · exact hk (fun _ q => q) _ _ hxs
+  | .float _, _, _, _, _, _, _, hys, hxs, _, _, hk => by
+    dsimp only [legalInsertLane]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h; split
+      · exact hk (fun _ q => q) _ _ hys
+      · exact hk (fun _ q => q) _ _ hxs
+    · exact hk (fun _ q => q) _ _ hxs
+  | .pair a b, i, _, ys₁, ys₂, xs₁, xs₂, hys, hxs, _, _, hk => by
+    dsimp only [legalInsertLane]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h; split
+      · exact hk (fun _ q => q) _ _ hys
+      · exact hk (fun _ q => q) _ _ hxs
+    · split
+      · split
+        · split
+          · next hkp =>
+            split
+            · next he =>
+              split
+              · obtain ⟨h1, _⟩ := TRel.cons_iff.1 (packedToTup_rel hkp hxs)
+                exact Wf.let2M _ h1 (TRel_cast_singleton (target.nativeTy_legalTys he) hys)
+                  fun p1 _ _ hr => hk p1 _ _ (tupToPacked_rel hkp (TRel.single hr))
+              · refine splitLegalPair_wf target hxs fun p1 _ _ _ _ hxa hxb => ?_
+                split
+                · exact legalInsertLane_wf e a i (TRel_argRel_weaken' p1 hys) hxa fun p2 _ _ hxa' =>
+                    combineLegalPair_wf target hxa' (TRel_argRel_weaken' p2 hxb) fun p3 =>
+                      hk (sub_trans p1 (sub_trans p2 p3))
+                · exact legalInsertLane_wf e b _ (TRel_argRel_weaken' p1 hys) hxb fun p2 _ _ hxb' =>
+                    combineLegalPair_wf target (TRel_argRel_weaken' p2 hxa) hxb' fun p3 =>
+                      hk (sub_trans p1 (sub_trans p2 p3))
+            · refine splitLegalPair_wf target hxs fun p1 _ _ _ _ hxa hxb => ?_
+              split
+              · exact legalInsertLane_wf e a i (TRel_argRel_weaken' p1 hys) hxa fun p2 _ _ hxa' =>
+                  combineLegalPair_wf target hxa' (TRel_argRel_weaken' p2 hxb) fun p3 =>
+                    hk (sub_trans p1 (sub_trans p2 p3))
+              · exact legalInsertLane_wf e b _ (TRel_argRel_weaken' p1 hys) hxb fun p2 _ _ hxb' =>
+                  combineLegalPair_wf target (TRel_argRel_weaken' p2 hxa) hxb' fun p3 =>
+                    hk (sub_trans p1 (sub_trans p2 p3))
+          · refine splitLegalPair_wf target hxs fun p1 _ _ _ _ hxa hxb => ?_
+            split
+            · exact legalInsertLane_wf e a i (TRel_argRel_weaken' p1 hys) hxa fun p2 _ _ hxa' =>
+                combineLegalPair_wf target hxa' (TRel_argRel_weaken' p2 hxb) fun p3 =>
+                  hk (sub_trans p1 (sub_trans p2 p3))
+            · exact legalInsertLane_wf e b _ (TRel_argRel_weaken' p1 hys) hxb fun p2 _ _ hxb' =>
+                combineLegalPair_wf target (TRel_argRel_weaken' p2 hxa) hxb' fun p3 =>
+                  hk (sub_trans p1 (sub_trans p2 p3))
+        · exact hk (fun _ q => q) _ _ hxs
+      · exact hk (fun _ q => q) _ _ hxs
+
+private theorem perm128HalfTup_rel {a : Ty}
+    {x0₁ x1₁ y0₁ y1₁ z₁ : Tup (Arg V₁) (target.legalTys a)}
+    {x0₂ x1₂ y0₂ y1₂ z₂ : Tup (Arg V₂) (target.legalTys a)}
+    (hx0 : TRel (ArgRel G) x0₁ x0₂) (hx1 : TRel (ArgRel G) x1₁ x1₂)
+    (hy0 : TRel (ArgRel G) y0₁ y0₂) (hy1 : TRel (ArgRel G) y1₁ y1₂)
+    (hz : TRel (ArgRel G) z₁ z₂) (ctl : Nat) (zb : Bool) :
+    TRel (ArgRel G) (perm128HalfTup x0₁ x1₁ y0₁ y1₁ z₁ ctl zb)
+                    (perm128HalfTup x0₂ x1₂ y0₂ y1₂ z₂ ctl zb) := by
+  dsimp only [perm128HalfTup]; split
+  · exact hz
+  · split <;> assumption
+
+private theorem legalPerm128_step (hc : CGood target G LG) (t : Ty) (imm : BitVec 8)
+    {args₁ : Tup (Arg (LVar target V₁)) [t, t]} {args₂ : Tup (Arg (LVar target V₂)) [t, t]}
+    (hargs : TRel (ArgRel LG) args₁ args₂)
+    {k₁ : Tup (LVar target V₁) [t] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [t] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (legalOp target { code := .perm128 t imm, args := args₁ } k₁)
+           (legalOp target { code := .perm128 t imm, args := args₂ } k₂) := by
+  rcases hargs with _ | ⟨hx, _ | ⟨hy, _⟩⟩
+  have hlx := legalArg_rel target hc hx; have hly := legalArg_rel target hc hy
+  dsimp only [legalOp, legalOpPerm128]
+  cases t with
+  | bool | bits _ | float _ => exact hk (fun _ q => q) _ _ (TRel.singleL target hlx)
+  | pair a b =>
+    dsimp only [legalPerm128]; split
+    · next h =>
+      cases Ty.beq_iff_eq.mp h
+      split
+      · split
+        · next hkp =>
+          split
+          · obtain ⟨hx', _⟩ := TRel.cons_iff.1 (packedToTup_rel hkp hlx)
+            obtain ⟨hy', _⟩ := TRel.cons_iff.1 (packedToTup_rel hkp hly)
+            exact Wf.let2M _ hx' hy' fun p1 _ _ hr =>
+              hk p1 _ _ (TRel.singleL target (tupToPacked_rel hkp (TRel.single hr)))
+          · exact splitLegalPair_wf target hlx fun p1 _ _ _ _ hx0 hx1 =>
+              splitLegalPair_wf target (TRel_argRel_weaken' p1 hly) fun p2 _ _ _ _ hy0 hy1 =>
+                combineLegalPair_wf target
+                  (perm128HalfTup_rel target (TRel_argRel_weaken' p2 hx0)
+                    (TRel_argRel_weaken' p2 hx1) hy0 hy1 (encodeImm_rel target a _) _ _)
+                  (perm128HalfTup_rel target (TRel_argRel_weaken' p2 hx0)
+                    (TRel_argRel_weaken' p2 hx1) hy0 hy1 (encodeImm_rel target a _) _ _)
+                  fun p3 _ _ hr =>
+                    hk (sub_trans p1 (sub_trans p2 p3)) _ _ (TRel.singleL target hr)
+        · exact splitLegalPair_wf target hlx fun p1 _ _ _ _ hx0 hx1 =>
+            splitLegalPair_wf target (TRel_argRel_weaken' p1 hly) fun p2 _ _ _ _ hy0 hy1 =>
+              combineLegalPair_wf target
+                (perm128HalfTup_rel target (TRel_argRel_weaken' p2 hx0)
+                  (TRel_argRel_weaken' p2 hx1) hy0 hy1 (encodeImm_rel target a _) _ _)
+                (perm128HalfTup_rel target (TRel_argRel_weaken' p2 hx0)
+                  (TRel_argRel_weaken' p2 hx1) hy0 hy1 (encodeImm_rel target a _) _ _)
+                fun p3 _ _ hr =>
+                  hk (sub_trans p1 (sub_trans p2 p3)) _ _ (TRel.singleL target hr)
+      · exact hk (fun _ q => q) _ _ (TRel.singleL target hlx)
+    · exact hk (fun _ q => q) _ _ (TRel.singleL target hlx)
+
+private theorem scalarPermdOne_wf {w : Nat}
+    {s0₁ s1₁ s2₁ s3₁ s4₁ s5₁ s6₁ s7₁ i₁ : Arg V₁ (.bits w)}
+    {s0₂ s1₂ s2₂ s3₂ s4₂ s5₂ s6₂ s7₂ i₂ : Arg V₂ (.bits w)}
+    (hs0 : ArgRel G (.bits w) s0₁ s0₂) (hs1 : ArgRel G (.bits w) s1₁ s1₂)
+    (hs2 : ArgRel G (.bits w) s2₁ s2₂) (hs3 : ArgRel G (.bits w) s3₁ s3₂)
+    (hs4 : ArgRel G (.bits w) s4₁ s4₂) (hs5 : ArgRel G (.bits w) s5₁ s5₂)
+    (hs6 : ArgRel G (.bits w) s6₁ s6₂) (hs7 : ArgRel G (.bits w) s7₁ s7₂)
+    (hi : ArgRel G (.bits w) i₁ i₂)
+    {c₁ : Arg V₁ (.bits w) → Expr V₁ L₁ outRs}
+    {c₂ : Arg V₂ (.bits w) → Expr V₂ L₂ outRs}
+    (hc : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂,
+      ArgRel G' (.bits w) r₁ r₂ → Wf G' D (c₁ r₁) (c₂ r₂)) :
+    Wf G D (scalarPermdOne w s0₁ s1₁ s2₁ s3₁ s4₁ s5₁ s6₁ s7₁ i₁ c₁)
+           (scalarPermdOne w s0₂ s1₂ s2₂ s3₂ s4₂ s5₂ s6₂ s7₂ i₂ c₂) :=
+  Wf.let2M _ hi (.imm _) fun p1 _ _ hm0 =>
+  Wf.let2M _ hm0 (.imm _) fun p2 _ _ hb0 =>
+  have q2 := sub_trans p1 p2
+  Wf.let3M _ hb0 (hs1.weaken q2) (hs0.weaken q2) fun p3 _ _ hp0 =>
+  have q3 := sub_trans q2 p3
+  Wf.let3M _ (hb0.weaken p3) (hs3.weaken q3) (hs2.weaken q3) fun p4 _ _ hp1 =>
+  have q4 := sub_trans q3 p4
+  Wf.let3M _ (hb0.weaken (sub_trans p3 p4)) (hs5.weaken q4) (hs4.weaken q4) fun p5 _ _ hp2 =>
+  have q5 := sub_trans q4 p5
+  Wf.let3M _ (hb0.weaken (sub_trans p3 (sub_trans p4 p5))) (hs7.weaken q5) (hs6.weaken q5)
+    fun p6 _ _ hp3 =>
+  have q6 := sub_trans q5 p6
+  Wf.let2M _ (hi.weaken q6) (.imm _) fun p7 _ _ hm1 =>
+  Wf.let2M _ hm1 (.imm _) fun p8 _ _ hb1 =>
+  have d0 := sub_trans p4 (sub_trans p5 (sub_trans p6 (sub_trans p7 p8)))
+  have d1 := sub_trans p5 (sub_trans p6 (sub_trans p7 p8))
+  Wf.let3M _ hb1 (hp1.weaken d1) (hp0.weaken d0) fun p9 _ _ hq0 =>
+  have d2 := sub_trans p6 (sub_trans p7 (sub_trans p8 p9))
+  have d3 := sub_trans p7 (sub_trans p8 p9)
+  Wf.let3M _ (hb1.weaken p9) (hp3.weaken d3) (hp2.weaken d2) fun p10 _ _ hq1 =>
+  have q10 := sub_trans q6 (sub_trans p7 (sub_trans p8 (sub_trans p9 p10)))
+  Wf.let2M _ (hi.weaken q10) (.imm _) fun p11 _ _ hm2 =>
+  Wf.let2M _ hm2 (.imm _) fun p12 _ _ hb2 =>
+  Wf.let3M _ hb2 (hq1.weaken (sub_trans p11 p12))
+    (hq0.weaken (sub_trans p10 (sub_trans p11 p12))) fun p13 _ _ hr =>
+    hc (sub_trans q10 (sub_trans p11 (sub_trans p12 p13))) _ _ hr
+
+private theorem scalarPermd8_wf
+    {idx₁ src₁ : Tup (Arg V₁) (target.legalTys v8i32)}
+    {idx₂ src₂ : Tup (Arg V₂) (target.legalTys v8i32)}
+    (hli : TRel (ArgRel G) idx₁ idx₂) (hls : TRel (ArgRel G) src₁ src₂)
+    {k₁ : Tup (LVar target V₁) [v8i32] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [v8i32] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D
+      (splitLegalToLeaves target v8i32 idx₁ fun fi =>
+       splitLegalToLeaves target v8i32 src₁ fun fs =>
+       let (i0, i1, i2, i3, i4, i5, i6, i7, ()) := fi
+       let (s0, s1, s2, s3, s4, s5, s6, s7, ()) := fs
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i0 fun r0 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i1 fun r1 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i2 fun r2 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i3 fun r3 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i4 fun r4 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i5 fun r5 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i6 fun r6 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i7 fun r7 =>
+       packLeavesToLegal target v8i32 (r0, r1, r2, r3, r4, r5, r6, r7, ()) fun res =>
+         k₁ (res, ()))
+      (splitLegalToLeaves target v8i32 idx₂ fun fi =>
+       splitLegalToLeaves target v8i32 src₂ fun fs =>
+       let (i0, i1, i2, i3, i4, i5, i6, i7, ()) := fi
+       let (s0, s1, s2, s3, s4, s5, s6, s7, ()) := fs
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i0 fun r0 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i1 fun r1 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i2 fun r2 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i3 fun r3 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i4 fun r4 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i5 fun r5 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i6 fun r6 =>
+       scalarPermdOne (target.widenWidth 32) s0 s1 s2 s3 s4 s5 s6 s7 i7 fun r7 =>
+       packLeavesToLegal target v8i32 (r0, r1, r2, r3, r4, r5, r6, r7, ()) fun res =>
+         k₂ (res, ())) := by
+  refine splitLegalToLeaves_wf target v8i32 hli fun pa fi₁ fi₂ hfi =>
+    splitLegalToLeaves_wf target v8i32 (TRel_argRel_weaken' pa hls) fun pb fs₁ fs₂ hfs => ?_
+  have hfi' := TRel_argRel_weaken' pb hfi
+  rcases hfi' with _ | ⟨hi0, _ | ⟨hi1, _ | ⟨hi2, _ | ⟨hi3,
+    _ | ⟨hi4, _ | ⟨hi5, _ | ⟨hi6, _ | ⟨hi7, _⟩⟩⟩⟩⟩⟩⟩⟩
+  rcases hfs with _ | ⟨hs0, _ | ⟨hs1, _ | ⟨hs2, _ | ⟨hs3,
+    _ | ⟨hs4, _ | ⟨hs5, _ | ⟨hs6, _ | ⟨hs7, _⟩⟩⟩⟩⟩⟩⟩⟩
+  refine scalarPermdOne_wf hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi0 fun p0 _ _ hr0 => ?_
+  refine scalarPermdOne_wf (hs0.weaken p0) (hs1.weaken p0) (hs2.weaken p0)
+    (hs3.weaken p0) (hs4.weaken p0) (hs5.weaken p0) (hs6.weaken p0) (hs7.weaken p0)
+    (hi1.weaken p0) fun p1 _ _ hr1 => ?_
+  have q1 := sub_trans p0 p1
+  refine scalarPermdOne_wf (hs0.weaken q1) (hs1.weaken q1) (hs2.weaken q1)
+    (hs3.weaken q1) (hs4.weaken q1) (hs5.weaken q1) (hs6.weaken q1) (hs7.weaken q1)
+    (hi2.weaken q1) fun p2 _ _ hr2 => ?_
+  have q2 := sub_trans q1 p2
+  refine scalarPermdOne_wf (hs0.weaken q2) (hs1.weaken q2) (hs2.weaken q2)
+    (hs3.weaken q2) (hs4.weaken q2) (hs5.weaken q2) (hs6.weaken q2) (hs7.weaken q2)
+    (hi3.weaken q2) fun p3 _ _ hr3 => ?_
+  have q3 := sub_trans q2 p3
+  refine scalarPermdOne_wf (hs0.weaken q3) (hs1.weaken q3) (hs2.weaken q3)
+    (hs3.weaken q3) (hs4.weaken q3) (hs5.weaken q3) (hs6.weaken q3) (hs7.weaken q3)
+    (hi4.weaken q3) fun p4 _ _ hr4 => ?_
+  have q4 := sub_trans q3 p4
+  refine scalarPermdOne_wf (hs0.weaken q4) (hs1.weaken q4) (hs2.weaken q4)
+    (hs3.weaken q4) (hs4.weaken q4) (hs5.weaken q4) (hs6.weaken q4) (hs7.weaken q4)
+    (hi5.weaken q4) fun p5 _ _ hr5 => ?_
+  have q5 := sub_trans q4 p5
+  refine scalarPermdOne_wf (hs0.weaken q5) (hs1.weaken q5) (hs2.weaken q5)
+    (hs3.weaken q5) (hs4.weaken q5) (hs5.weaken q5) (hs6.weaken q5) (hs7.weaken q5)
+    (hi6.weaken q5) fun p6 _ _ hr6 => ?_
+  have q6 := sub_trans q5 p6
+  refine scalarPermdOne_wf (hs0.weaken q6) (hs1.weaken q6) (hs2.weaken q6)
+    (hs3.weaken q6) (hs4.weaken q6) (hs5.weaken q6) (hs6.weaken q6) (hs7.weaken q6)
+    (hi7.weaken q6) fun p7 _ _ hr7 => ?_
+  have d0 := sub_trans p1 (sub_trans p2 (sub_trans p3
+    (sub_trans p4 (sub_trans p5 (sub_trans p6 p7)))))
+  have d1 := sub_trans p2 (sub_trans p3 (sub_trans p4 (sub_trans p5 (sub_trans p6 p7))))
+  have d2 := sub_trans p3 (sub_trans p4 (sub_trans p5 (sub_trans p6 p7)))
+  have d3 := sub_trans p4 (sub_trans p5 (sub_trans p6 p7))
+  have d4 := sub_trans p5 (sub_trans p6 p7)
+  have d5 := sub_trans p6 p7
+  exact packLeavesToLegal_wf target v8i32
+    (.cons (hr0.weaken d0) (.cons (hr1.weaken d1) (.cons (hr2.weaken d2)
+      (.cons (hr3.weaken d3) (.cons (hr4.weaken d4) (.cons (hr5.weaken d5)
+        (.cons (hr6.weaken p7) (.cons hr7 .nil))))))))
+    fun p8 _ _ hres =>
+      hk (sub_trans pa (sub_trans pb (sub_trans q6 (sub_trans p7 p8))))
+        _ _ (TRel.singleL target hres)
+
+private theorem legalPermd_step (hc : CGood target G LG) (idxTy t : Ty)
+    {args₁ : Tup (Arg (LVar target V₁)) [idxTy, t]}
+    {args₂ : Tup (Arg (LVar target V₂)) [idxTy, t]}
+    (hargs : TRel (ArgRel LG) args₁ args₂)
+    {k₁ : Tup (LVar target V₁) [t] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [t] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (legalOp target { code := .permd idxTy t, args := args₁ } k₁)
+           (legalOp target { code := .permd idxTy t, args := args₂ } k₂) := by
+  rcases hargs with _ | ⟨hi, _ | ⟨hs, _⟩⟩
+  have hli := legalArg_rel target hc hi; have hls := legalArg_rel target hc hs
+  dsimp only [legalOp, legalOpPermd]; split
+  · next hbi =>
+    cases Ty.beq_iff_eq.mp hbi
+    split
+    · next hbt =>
+      cases Ty.beq_iff_eq.mp hbt
+      split
+      · next hkp =>
+        split
+        · obtain ⟨hi', _⟩ := TRel.cons_iff.1 (packedToTup_rel hkp hli)
+          obtain ⟨hs', _⟩ := TRel.cons_iff.1 (packedToTup_rel hkp hls)
+          exact Wf.let2M _ hi' hs' fun p1 _ _ hr =>
+            hk p1 _ _ (TRel.singleL target (tupToPacked_rel hkp (TRel.single hr)))
+        · exact scalarPermd8_wf target hli hls hk
+      · exact scalarPermd8_wf target hli hls hk
+    · exact hk (fun _ q => q) _ _ (TRel.singleL target hls)
+  · exact hk (fun _ q => q) _ _ (TRel.singleL target hls)
+
+private theorem legalPcmpMask_step (hc : CGood target G LG) (o : CmpOp) (t : Ty)
+    {args₁ : Tup (Arg (LVar target V₁)) [t, t]} {args₂ : Tup (Arg (LVar target V₂)) [t, t]}
+    (hargs : TRel (ArgRel LG) args₁ args₂)
+    {k₁ : Tup (LVar target V₁) [t] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [t] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (legalOp target { code := .pcmpMask o t, args := args₁ } k₁)
+           (legalOp target { code := .pcmpMask o t, args := args₂ } k₂) := by
+  rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp, legalOpPcmpMask]
+  refine legalBinTree_wf target (.pcmpMask o)
+    (fun u _ => target.vecIntOpSupported (.pcmpMask o u) u false)
+    (fun _ _ => false) (fun _ _ => false) (fun _ {_ _ _} _ => rfl)
+    (fun {_ _ _ _ _ _ _ _} h1 _ c => c (fun _ p => p) _ _ h1) ?_
+    (fun _ {_ _ _ _ _ _ _ _} h1 _ c => c (fun _ p => p) _ _ h1)
+    t (legalArg_rel target hc ha) (legalArg_rel target hc hb)
+    (show OptRhsRel target LG t none none from trivial)
+    fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+  intro n _ _ _ _ _ _ _ _ hx hy hc'
+  dsimp only [legalPcmpMaskBits]; split
+  · exact hc' (fun _ p => p) _ _ (.imm _)
+  · split
+    · exact Wf.let2M (.cmp o (.bits (target.widenWidth n))) hx hy fun p1 _ _ hc0 =>
+        Wf.let3M (.select (.bits (target.widenWidth n))) hc0 (.imm _) (.imm _)
+          fun p2 _ _ hr => hc' (sub_trans p1 p2) _ _ hr
+    · cases o <;> dsimp only
+      all_goals first
+        | (exact Wf.let2M (.cmp _ (.bits (target.widenWidth n))) hx hy fun p1 _ _ hc0 =>
+            Wf.let3M (.select (.bits (target.widenWidth n))) hc0 (.imm _) (.imm _)
+              fun p2 _ _ hr => hc' (sub_trans p1 p2) _ _ hr)
+        | (exact emitSextToW_wf n (target.widenWidth n) hx fun p1 _ _ hsa =>
+            emitSextToW_wf n (target.widenWidth n) (hy.weaken p1) fun p2 _ _ hsb =>
+              Wf.let2M (.cmp _ (.bits (target.widenWidth n))) (hsa.weaken p2) hsb fun p3 _ _ hc0 =>
+                Wf.let3M (.select (.bits (target.widenWidth n))) hc0 (.imm _) (.imm _)
+                  fun p4 _ _ hr => hc' (sub_trans p1 (sub_trans p2 (sub_trans p3 p4))) _ _ hr)
+
+private theorem legalVmovemask_step (hc : CGood target G LG) (t : Ty)
+    {args₁ : Tup (Arg (LVar target V₁)) [t]} {args₂ : Tup (Arg (LVar target V₂)) [t]}
+    (hargs : TRel (ArgRel LG) args₁ args₂)
+    {k₁ : Tup (LVar target V₁) [i64] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [i64] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (legalOp target { code := .vmovemask t, args := args₁ } k₁)
+           (legalOp target { code := .vmovemask t, args := args₂ } k₂) := by
+  rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp, legalOpVmovemask]
+  split
+  · next h64 =>
+    split
+    · exact legalCollectMsbs_wf target h64 t (legalArg_rel target hc ha) fun p1 _ _ hr =>
+        hk p1 _ _ (trelSingleBits target 64 hr)
+    · exact hk (fun _ q => q) _ _ (trelBitsImmZero target 64)
+  · exact hk (fun _ q => q) _ _ (trelBitsImmZero target 64)
+
+private theorem legalAddc_step (hc : CGood target G LG) (n : Nat)
+    {args₁ : Tup (Arg (LVar target V₁)) [.bits n, .bits n, .bool]}
+    {args₂ : Tup (Arg (LVar target V₂)) [.bits n, .bits n, .bool]}
+    (hargs : TRel (ArgRel LG) args₁ args₂)
+    {k₁ : Tup (LVar target V₁) [.bits n, .bool] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [.bits n, .bool] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (legalOp target { code := .addc n, args := args₁ } k₁)
+           (legalOp target { code := .addc n, args := args₂ } k₂) := by
+  rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+  rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc', _⟩⟩⟩; dsimp only [legalOp]
+  rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
+  rcases hb1 : legalArg target b₁ with ⟨b₁', ⟨⟩⟩; rcases hb2 : legalArg target b₂ with ⟨b₂', ⟨⟩⟩
+  rcases hc1 : legalArg target c₁ with ⟨c₁', ⟨⟩⟩; rcases hc2 : legalArg target c₂ with ⟨c₂', ⟨⟩⟩
+  have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
+  have hb' := legalArg_cons_rel target hc hb rfl hb1 hb2
+  have hc'' := legalArg_cons_rel target hc hc' rfl hc1 hc2
+  dsimp only; split
+  · exact hk (fun _ p => p) _ _ (trelPairBitsBool target n (ArgRel.imm _) hc'')
+  · split
+    · refine .let_ (.mk _ (.cons ha' (.cons hb' (.cons hc'' .nil)))) fun r₁ r₂ => ?_
+      rcases r₁ with ⟨_, _, ⟨⟩⟩; rcases r₂ with ⟨_, _, ⟨⟩⟩; dsimp only [Tup.zip, List.append]
+      exact hk (fun _ p => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p)) _ _
+        (trelPairBitsBool target n (.var List.mem_cons_self)
+          (.var (List.mem_cons_of_mem _ List.mem_cons_self)))
+    · exact Wf.let1 _ hc'' fun p1 _ _ hcw =>
+        Wf.let2 _ (ha'.weaken p1) (hb'.weaken p1) fun p2 _ _ hab =>
+          Wf.let2 _ hab (hcw.weaken p2) fun p3 _ _ hsw =>
+            emitMaskToN_wf n (target.widenWidth n) hsw fun p4 _ _ hs =>
+              Wf.let2 _ (.imm _) (hsw.weaken p4) fun p5 _ _ hco =>
+                hk (sub_trans p1 (sub_trans p2 (sub_trans p3 (sub_trans p4 p5)))) _ _
+                  (trelPairBitsBool target n (hs.weaken p5) hco)
+
+private theorem legalSubb_step (hc : CGood target G LG) (n : Nat)
+    {args₁ : Tup (Arg (LVar target V₁)) [.bits n, .bits n, .bool]}
+    {args₂ : Tup (Arg (LVar target V₂)) [.bits n, .bits n, .bool]}
+    (hargs : TRel (ArgRel LG) args₁ args₂)
+    {k₁ : Tup (LVar target V₁) [.bits n, .bool] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [.bits n, .bool] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (legalOp target { code := .subb n, args := args₁ } k₁)
+           (legalOp target { code := .subb n, args := args₂ } k₂) := by
+  rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+  rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc', _⟩⟩⟩; dsimp only [legalOp]
+  rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
+  rcases hb1 : legalArg target b₁ with ⟨b₁', ⟨⟩⟩; rcases hb2 : legalArg target b₂ with ⟨b₂', ⟨⟩⟩
+  rcases hc1 : legalArg target c₁ with ⟨c₁', ⟨⟩⟩; rcases hc2 : legalArg target c₂ with ⟨c₂', ⟨⟩⟩
+  have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
+  have hb' := legalArg_cons_rel target hc hb rfl hb1 hb2
+  have hc'' := legalArg_cons_rel target hc hc' rfl hc1 hc2
+  dsimp only; split
+  · exact hk (fun _ p => p) _ _ (trelPairBitsBool target n (ArgRel.imm _) hc'')
+  · split
+    · refine .let_ (.mk _ (.cons ha' (.cons hb' (.cons hc'' .nil)))) fun r₁ r₂ => ?_
+      rcases r₁ with ⟨_, _, ⟨⟩⟩; rcases r₂ with ⟨_, _, ⟨⟩⟩; dsimp only [Tup.zip, List.append]
+      exact hk (fun _ p => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p)) _ _
+        (trelPairBitsBool target n (.var List.mem_cons_self)
+          (.var (List.mem_cons_of_mem _ List.mem_cons_self)))
+    · refine .let_ (.mk (.subb (target.widenWidth n)) (.cons ha' (.cons hb' (.cons hc'' .nil))))
+        fun r₁ r₂ => ?_
+      rcases r₁ with ⟨_, _, ⟨⟩⟩; rcases r₂ with ⟨_, _, ⟨⟩⟩; dsimp only [Tup.zip, List.append]
+      exact emitMaskToN_wf n (target.widenWidth n) (.var List.mem_cons_self) fun hG1 _ _ hd =>
+        hk (fun _ p => hG1 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p))) _ _
+          (trelPairBitsBool target n hd
+            (.var (hG1 _ (List.mem_cons_of_mem _ List.mem_cons_self))))
+
 end Helpers
 
 private theorem legalOp_prefetch_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {outRs : List Ty}
@@ -661,54 +1269,8 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     dsimp only; split
     · exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
     · exact let1BitsRet_wf target n hc'' hk
-  | addc n =>
-    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
-    rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc', _⟩⟩⟩; dsimp only [legalOp]
-    rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
-    rcases hb1 : legalArg target b₁ with ⟨b₁', ⟨⟩⟩; rcases hb2 : legalArg target b₂ with ⟨b₂', ⟨⟩⟩
-    rcases hc1 : legalArg target c₁ with ⟨c₁', ⟨⟩⟩; rcases hc2 : legalArg target c₂ with ⟨c₂', ⟨⟩⟩
-    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
-    have hb' := legalArg_cons_rel target hc hb rfl hb1 hb2
-    have hc'' := legalArg_cons_rel target hc hc' rfl hc1 hc2
-    dsimp only; split
-    · exact hk (fun _ p => p) _ _ (trelPairBitsBool target n (ArgRel.imm _) hc'')
-    · split
-      · refine .let_ (.mk _ (.cons ha' (.cons hb' (.cons hc'' .nil)))) fun r₁ r₂ => ?_
-        rcases r₁ with ⟨_, _, ⟨⟩⟩; rcases r₂ with ⟨_, _, ⟨⟩⟩; dsimp only [Tup.zip, List.append]
-        exact hk (fun _ p => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p)) _ _
-          (trelPairBitsBool target n (.var List.mem_cons_self)
-            (.var (List.mem_cons_of_mem _ List.mem_cons_self)))
-      · exact Wf.let1 _ hc'' fun p1 _ _ hcw =>
-          Wf.let2 _ (ha'.weaken p1) (hb'.weaken p1) fun p2 _ _ hab =>
-            Wf.let2 _ hab (hcw.weaken p2) fun p3 _ _ hsw =>
-              emitMaskToN_wf n (target.widenWidth n) hsw fun p4 _ _ hs =>
-                Wf.let2 _ (.imm _) (hsw.weaken p4) fun p5 _ _ hco =>
-                  hk (sub_trans p1 (sub_trans p2 (sub_trans p3 (sub_trans p4 p5)))) _ _
-                    (trelPairBitsBool target n (hs.weaken p5) hco)
-  | subb n =>
-    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
-    rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc', _⟩⟩⟩; dsimp only [legalOp]
-    rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
-    rcases hb1 : legalArg target b₁ with ⟨b₁', ⟨⟩⟩; rcases hb2 : legalArg target b₂ with ⟨b₂', ⟨⟩⟩
-    rcases hc1 : legalArg target c₁ with ⟨c₁', ⟨⟩⟩; rcases hc2 : legalArg target c₂ with ⟨c₂', ⟨⟩⟩
-    have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
-    have hb' := legalArg_cons_rel target hc hb rfl hb1 hb2
-    have hc'' := legalArg_cons_rel target hc hc' rfl hc1 hc2
-    dsimp only; split
-    · exact hk (fun _ p => p) _ _ (trelPairBitsBool target n (ArgRel.imm _) hc'')
-    · split
-      · refine .let_ (.mk _ (.cons ha' (.cons hb' (.cons hc'' .nil)))) fun r₁ r₂ => ?_
-        rcases r₁ with ⟨_, _, ⟨⟩⟩; rcases r₂ with ⟨_, _, ⟨⟩⟩; dsimp only [Tup.zip, List.append]
-        exact hk (fun _ p => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p)) _ _
-          (trelPairBitsBool target n (.var List.mem_cons_self)
-            (.var (List.mem_cons_of_mem _ List.mem_cons_self)))
-      · refine .let_ (.mk (.subb (target.widenWidth n)) (.cons ha' (.cons hb' (.cons hc'' .nil))))
-          fun r₁ r₂ => ?_
-        rcases r₁ with ⟨_, _, ⟨⟩⟩; rcases r₂ with ⟨_, _, ⟨⟩⟩; dsimp only [Tup.zip, List.append]
-        exact emitMaskToN_wf n (target.widenWidth n) (.var List.mem_cons_self) fun hG1 _ _ hd =>
-          hk (fun _ p => hG1 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ p))) _ _
-            (trelPairBitsBool target n hd
-              (.var (hG1 _ (List.mem_cons_of_mem _ List.mem_cons_self))))
+  | addc n => exact legalAddc_step target hc n hargs hk
+  | subb n => exact legalSubb_step target hc n hargs hk
   | umulw n =>
     rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
@@ -906,6 +1468,22 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
     exact let1FloatRet_wf target g (legalArg_cons_rel target hc ha rfl ha1 ha2) hk
   | prefetch h => exact legalOp_prefetch_wf target hc h hargs hk
+  | pcmpMask o t => exact legalPcmpMask_step target hc o t hargs hk
+  | vmovemask t => exact legalVmovemask_step target hc t hargs hk
+  | splat s v =>
+    rcases hargs with _ | ⟨ha, _⟩
+    exact legalSplat_wf target s v (legalArg_rel target hc ha) fun hG' _ _ hy =>
+      hk hG' _ _ (TRel.singleL target hy)
+  | extractLane v e i =>
+    rcases hargs with _ | ⟨ha, _⟩
+    exact legalExtractLane_wf target e v i (legalArg_rel target hc ha) fun hG' _ _ hy =>
+      hk hG' _ _ (TRel.singleL target hy)
+  | insertLane v e i =>
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    exact legalInsertLane_wf target e v i (legalArg_rel target hc hb) (legalArg_rel target hc ha)
+      fun hG' _ _ hy => hk hG' _ _ (TRel.singleL target hy)
+  | perm128 t imm => exact legalPerm128_step target hc t imm hargs hk
+  | permd idxTy t => exact legalPermd_step target hc idxTy t hargs hk
 
 theorem legalLoad_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     ∀ (t : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {p₁ : Arg V₁ i64} {p₂ : Arg V₂ i64},

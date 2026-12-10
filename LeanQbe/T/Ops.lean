@@ -167,6 +167,25 @@ inductive OpCode : List Ty → List Ty → Type
   | sha256rnds2 : OpCode [v4i32, v4i32, v4i32] [v4i32]
   | sha256msg1 : OpCode [v4i32, v4i32] [v4i32]
   | sha256msg2 : OpCode [v4i32, v4i32] [v4i32]
+  /-- Leaf-wise packed integer comparison returning all-ones (`-1`) or `0` on `.bits n` leaves
+  (identity on first operand on `.bool`/`.float` leaves). -/
+  | pcmpMask (o : CmpOp) (t : Ty) : OpCode [t, t] [t]
+  /-- Collect MSB of every `.bits n` (`0 < n`) leaf in little-endian lane order into low `k ≤ 64`
+  bits of `i64` (`0#64` if `t` has non-positive/non-`bits` leaves or `> 64` leaves). -/
+  | vmovemask (t : Ty) : OpCode [t] [i64]
+  /-- Replicate `x : Val s` into all `s`-typed subtrees of `v` (`default` if `s` is not a uniform
+  factor of `v`). -/
+  | splat (s v : Ty) : OpCode [s] [v]
+  /-- Replace the `i`-th `e`-typed subtree of `v` (`v` unchanged if out-of-range / non-factor). -/
+  | insertLane (v e : Ty) (i : Nat) : OpCode [v, e] [v]
+  /-- Project the `i`-th `e`-typed subtree of `v` (`default` if out-of-range / non-factor). -/
+  | extractLane (v e : Ty) (i : Nat) : OpCode [v] [e]
+  /-- 256-bit cross-128-bit lane permute (`vperm2i128`; identity on first operand unless `t` is
+  `.pair h h` with `h.size = 128`). -/
+  | perm128 (t : Ty) (imm : BitVec 8) : OpCode [t, t] [t]
+  /-- 256-bit 8-lane dword variable permute (`vpermd`; identity on second operand unless
+  `idxTy = v8i32` and `t = v8i32`). -/
+  | permd (idxTy t : Ty) : OpCode [idxTy, t] [t]
   /-- IEEE floating-point operations (leaf-wise on float leaves; NaN payloads unspecified;
   identity on first operand / `false` for `fcmp` on non-float leaves). -/
   | fadd (t : Ty) : OpCode [t, t] [t]
@@ -367,6 +386,180 @@ where go : (n : Nat) → BitVec (8 * n)
 /-- Per 16-bit word select controlled by `imm` bits mod 8 (`pblendw`). -/
 @[expose] def blendWords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
   bvOfLanes w 16 fun i => if imm.getLsbD (i % 8) then bvLane 16 i b else bvLane 16 i a
+
+/-- Leaf-wise packed integer comparison (`vpcmpeq*`/`vpcmpgt*`/`CMEQ`/`CMGT`/`CMHI`):
+returns `BitVec.allOnes n` when `o.evalBits a b` holds on `.bits n`, `0#n` when false, and
+first operand `a` on `.bool` or `.float` leaves. -/
+@[expose] def evalPcmpMask (o : CmpOp) : (t : Ty) → Val t → Val t → Val t
+  | .bits n, a, b => if o.evalBits a b then BitVec.allOnes n else 0#n
+  | .pair s u, a, b => (evalPcmpMask o s a.1 b.1, evalPcmpMask o u a.2 b.2)
+  | .bool, a, _ => a
+  | .float _, a, _ => a
+
+/-- True iff every leaf of `t` is `.bits n` with `0 < n`. -/
+@[expose] def isPosBitsTree : Ty → Bool
+  | .bits n => 0 < n
+  | .pair a b => isPosBitsTree a && isPosBitsTree b
+  | _ => false
+
+/-- Number of atomic leaves in `t`. -/
+@[expose] def leafCount : Ty → Nat
+  | .pair a b => leafCount a + leafCount b
+  | _ => 1
+
+/-- Collect MSBs of `.bits n` (`0 < n`) leaves in little-endian lane order into `BitVec 64`. -/
+@[expose] def collectMsbs : (t : Ty) → Val t → BitVec 64
+  | .bits n, x => if 0 < n && x.msb then 1#64 else 0#64
+  | .pair a b, x => collectMsbs a x.1 ||| (collectMsbs b x.2 <<< leafCount a)
+  | _, _ => 0#64
+
+/-- Total `vmovemask` evaluation (`(v)pmovmskb`/`(v)movmskps`): collects MSBs of `≤ 64` positive
+`.bits` leaves in little-endian lane order, falling back to `0#64`. -/
+@[expose] def evalVmovemask (t : Ty) (x : Val t) : BitVec 64 :=
+  if isPosBitsTree t && leafCount t ≤ 64 then collectMsbs t x else 0#64
+
+/-- Number of `e`-typed subtrees partitioning `v`, or `none` if `e` is not a uniform factor. -/
+@[expose] def factorLanes (e : Ty) : Ty → Option Nat
+  | .bool => if e.beq .bool then some 1 else none
+  | .bits n => if e.beq (.bits n) then some 1 else none
+  | .float f => if e.beq (.float f) then some 1 else none
+  | .pair a b =>
+    if e.beq (.pair a b) then some 1
+    else match factorLanes e a, factorLanes e b with
+      | some na, some nb => some (na + nb)
+      | _, _ => none
+
+/-- Replicate `x : Val s` into all `s`-typed subtrees of `v` when `s` is a uniform factor of `v`. -/
+@[expose] def splatVal? (s : Ty) (x : Val s) : (v : Ty) → Option (Val v)
+  | .bool => if h : s.beq .bool then some (Ty.beq_iff_eq.mp h ▸ x) else none
+  | .bits n => if h : s.beq (.bits n) then some (Ty.beq_iff_eq.mp h ▸ x) else none
+  | .float f => if h : s.beq (.float f) then some (Ty.beq_iff_eq.mp h ▸ x) else none
+  | .pair a b =>
+    if h : s.beq (.pair a b) then some (Ty.beq_iff_eq.mp h ▸ x)
+    else match splatVal? s x a, splatVal? s x b with
+      | some va, some vb => some (va, vb)
+      | _, _ => none
+
+/-- Total `splat` evaluation (`vpbroadcast*`/`DUP`), falling back to `default : Val v`. -/
+@[expose] def evalSplat (s v : Ty) (x : Val s) : Val v :=
+  (splatVal? s x v).getD default
+
+/-- Replace the `i`-th `e`-typed subtree of `v` when `e` is a uniform factor and `i < lanes`. -/
+@[expose] def insertLane? (e : Ty) (y : Val e) : (v : Ty) → Nat → Val v → Option (Val v)
+  | .bool, i, _ =>
+    if h : e.beq .bool then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none) else none
+  | .bits n, i, _ =>
+    if h : e.beq (.bits n) then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none) else none
+  | .float f, i, _ =>
+    if h : e.beq (.float f) then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none) else none
+  | .pair a b, i, (xa, xb) =>
+    if h : e.beq (.pair a b) then
+      if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none
+    else match factorLanes e a, factorLanes e b with
+      | some na, some nb =>
+        if i < na then (insertLane? e y a i xa).map (·, xb)
+        else if i < na + nb then (insertLane? e y b (i - na) xb).map (xa, ·)
+        else none
+      | _, _ => none
+
+/-- Total `insertLane` evaluation (`(v)pinsr*`/`INS`), falling back to `x : Val v`. -/
+@[expose] def evalInsertLane (v e : Ty) (i : Nat) (x : Val v) (y : Val e) : Val v :=
+  (insertLane? e y v i x).getD x
+
+/-- Project the `i`-th `e`-typed subtree of `v` when `e` is a uniform factor and `i < lanes`. -/
+@[expose] def extractLane? (e : Ty) : (v : Ty) → Nat → Val v → Option (Val e)
+  | .bool, i, x =>
+    if h : e.beq .bool then
+      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none
+    else none
+  | .bits n, i, x =>
+    if h : e.beq (.bits n) then
+      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none
+    else none
+  | .float f, i, x =>
+    if h : e.beq (.float f) then
+      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none
+    else none
+  | .pair a b, i, (xa, xb) =>
+    if h : e.beq (.pair a b) then
+      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ (xa, xb)) else none
+    else match factorLanes e a, factorLanes e b with
+      | some na, some nb =>
+        if i < na then extractLane? e a i xa
+        else if i < na + nb then extractLane? e b (i - na) xb
+        else none
+      | _, _ => none
+
+/-- Total `extractLane` evaluation (`(v)pextr*`/`UMOV`), falling back to `default : Val e`. -/
+@[expose] def evalExtractLane (v e : Ty) (i : Nat) (x : Val v) : Val e :=
+  (extractLane? e v i x).getD default
+
+/-- Select one 128-bit half from `(x0, x1)` and `(y0, y1)` with zero-mask bit (`vperm2i128`). -/
+@[expose] def perm128HalfVal {h : Ty} (x0 x1 y0 y1 z : Val h) (ctl : Nat) (zeroBit : Bool) :
+    Val h :=
+  if zeroBit then z
+  else match ctl % 4 with
+    | 0 => x0
+    | 1 => x1
+    | 2 => y0
+    | _ => y1
+
+/-- Bit-level 128-bit half selector for `vperm2i128` (`BitVec 256 → BitVec 128`). -/
+@[expose] def perm128Half (x y : BitVec 256) (ctl : Nat) (zeroBit : Bool) : BitVec 128 :=
+  if zeroBit then 0#128
+  else match ctl % 4 with
+    | 0 => bvLane 128 0 x
+    | 1 => bvLane 128 1 x
+    | 2 => bvLane 128 0 y
+    | _ => bvLane 128 1 y
+
+/-- Bit-level 256-bit `vperm2i128` evaluation. -/
+@[expose] def perm128Bits (x y : BitVec 256) (imm : BitVec 8) : BitVec 256 :=
+  perm128Half x y ((imm.toNat / 16) % 4) (imm.getLsbD 7) ++
+    perm128Half x y (imm.toNat % 4) (imm.getLsbD 3)
+
+/-- Total `perm128` evaluation (`vperm2i128`): permutes 128-bit halves when `t = .pair h h` with
+`h.size = 128` (zero-masking on `imm[3]`/`imm[7]`), else returns `x`. -/
+@[expose] def evalPerm128 : (t : Ty) → BitVec 8 → Val t → Val t → Val t
+  | .pair a b, imm, (x0, x1), (y0, y1) =>
+    if h : a.beq b then
+      if ha : a.size == 128 then
+        let heq := Ty.beq_iff_eq.mp h
+        let z : Val a := ofBits a (0#128 |>.cast (of_decide_eq_true ha).symm)
+        let x1' : Val a := heq ▸ x1
+        let y0' : Val a := y0
+        let y1' : Val a := heq ▸ y1
+        let lo := perm128HalfVal x0 x1' y0' y1' z (imm.toNat % 4) (imm.getLsbD 3)
+        let hi := perm128HalfVal x0 x1' y0' y1' z ((imm.toNat / 16) % 4) (imm.getLsbD 7)
+        (lo, heq ▸ hi)
+      else (x0, x1)
+    else (x0, x1)
+  | _, _, x, _ => x
+
+/-- Select lane `idx % 8` from 8 `i32` lanes (`vpermd`). -/
+@[expose] def pick8Dwords (s0 s1 s2 s3 s4 s5 s6 s7 : BitVec 32) (idx : Nat) : BitVec 32 :=
+  match idx % 8 with
+  | 0 => s0 | 1 => s1 | 2 => s2 | 3 => s3
+  | 4 => s4 | 5 => s5 | 6 => s6 | _ => s7
+
+/-- Evaluate 8-lane `v8i32` variable dword permutation (`out[i] = src[idx[i] % 8]`). -/
+@[expose] def evalPermdVec8 (idx src : Val v8i32) : Val v8i32 :=
+  let (((i0, i1), (i2, i3)), ((i4, i5), (i6, i7))) := idx
+  let (((s0, s1), (s2, s3)), ((s4, s5), (s6, s7))) := src
+  let p := pick8Dwords s0 s1 s2 s3 s4 s5 s6 s7
+  (((p i0.toNat, p i1.toNat), (p i2.toNat, p i3.toNat)),
+   ((p i4.toNat, p i5.toNat), (p i6.toNat, p i7.toNat)))
+
+/-- Total `permd` evaluation (`vpermd`): permutes `v8i32` lanes when `idxTy = v8i32` and
+`t = v8i32`, else returns `src` (never UB). -/
+@[expose] def evalPermd (idxTy t : Ty) (idx : Val idxTy) (src : Val t) : Val t :=
+  if hi : idxTy.beq v8i32 then
+    if ht : t.beq v8i32 then
+      let idx' : Val v8i32 := Ty.beq_iff_eq.mp hi ▸ idx
+      let src' : Val v8i32 := Ty.beq_iff_eq.mp ht ▸ src
+      (Ty.beq_iff_eq.mp ht).symm ▸ evalPermdVec8 idx' src'
+    else src
+  else src
 
 namespace Sha256
 
@@ -599,6 +792,20 @@ unspecified results (NaN payloads, out-of-range/NaN `fptoui`/`fptosi`) quantify 
       post (ofBits v4i32 (Sha256.msg1 (toBits v4i32 w0123) (toBits v4i32 w4)), ())
   | _, _, .sha256msg2, (sums, w, ()), post =>
       post (ofBits v4i32 (Sha256.msg2 (toBits v4i32 sums) (toBits v4i32 w)), ())
+  | _, _, .pcmpMask o t, (a, b, ()), post =>
+      post (evalPcmpMask o t a b, ())
+  | _, _, .vmovemask t, (a, ()), post =>
+      post (evalVmovemask t a, ())
+  | _, _, .splat s v, (a, ()), post =>
+      post (evalSplat s v a, ())
+  | _, _, .insertLane v e i, (a, b, ()), post =>
+      post (evalInsertLane v e i a b, ())
+  | _, _, .extractLane v e i, (a, ()), post =>
+      post (evalExtractLane v e i a, ())
+  | _, _, .perm128 t imm, (a, b, ()), post =>
+      post (evalPerm128 t imm a b, ())
+  | _, _, .permd idxTy t, (idx, src, ()), post =>
+      post (evalPermd idxTy t idx src, ())
   | _, _, .fadd t, (a, b, ()), post =>
       liftFloatRel2 Float.Model.UnpackedFloat.add t a b fun r => post (r, ())
   | _, _, .fsub t, (a, b, ()), post =>

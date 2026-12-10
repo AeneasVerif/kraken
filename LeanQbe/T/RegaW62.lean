@@ -473,7 +473,13 @@ def tryArgPref (I : Isa) (st : SymState I) (pref : List I.Cond) (preferReg : Boo
       k (.imm c) <|>
         if Nat.ble n 64 then tryGpr I st.regs (.immBits n (c.setWidth 64)) (fun r => k (.gpr r))
         else none
-  | .pair _ _, .var x => tryVec I st.regs (.var x) (fun v => k (.vec v))
+  | .pair a b, .var x =>
+    tryVec I st.regs (.var x) (fun v => k (.vec v)) <|>
+      match st.defs.find? x, vecWidth? I (.pair a b) with
+      | some (.vecConst w c), some wt =>
+        if slotWidthEq w wt then tryVec I st.regs (.immVec w c) (fun v => k (.vec v))
+        else none
+      | _, _ => none
   | .pair a b, .imm c =>
     k (.imm c) <|> match vecWidth? I (.pair a b) with
       | none => none
@@ -678,6 +684,18 @@ def recordDefC (cse : Bool) (defs : Trie DefFact) {sig rs : List Ty} (code : OpC
     recordDef (if addrCseHit defs code args then .empty else addrCseFilterDefs defs code args)
       code args
   else recordDef defs code args
+
+/-- Record a cheap vector constant definition (`copy`, `declassify`, `splat`) for `vmovi` remat. -/
+def recordDefVec (I : Isa) {sig rs : List Ty} (code : OpCode sig rs)
+    (args : Tup (Arg VNat) sig) : Option (SlotWidth × BitVec 512) :=
+  match sig, rs, code, args with
+  | _, _, .copy (.pair a b), (.imm c, ())
+  | _, _, .declassify (.pair a b), (.imm c, ()) =>
+    (vecWidth? I (.pair a b)).map (·, (toBits (.pair a b) c).setWidth 512)
+  | _, _, .splat s (.pair a b), (.imm cs, ()) =>
+    (vecWidth? I (.pair a b)).map
+      (·, (toBits (.pair a b) (evalSplat s (.pair a b) cs)).setWidth 512)
+  | _, _, _, _ => none
 
 /-! ## Shared `tryArg`, `tryAddr`, and Scratch-Aware / Narrowing Lowering Helpers -/
 

@@ -545,7 +545,9 @@ private theorem asBoolOrAnd?_spec : {t : Ty} → (op : Op K [t]) →
   | .bool, ⟨.cmp _ u _ _, _⟩, _, _, _, h
   | .bool, ⟨.fcmp _ u _ _, _⟩, _, _, _, h
   | .bool, ⟨.blend _ u _, _⟩, _, _, _, h
-  | .bool, ⟨.bitcast u _ _, _⟩, _, _, _, h => by
+  | .bool, ⟨.bitcast u _ _, _⟩, _, _, _, h
+  | .bool, ⟨.splat u _, _⟩, _, _, _, h | .bool, ⟨.insertLane _ u _, _⟩, _, _, _, h
+  | .bool, ⟨.extractLane u _ _, _⟩, _, _, _, h | .bool, ⟨.permd u _, _⟩, _, _, _, h => by
     cases u <;> cases h
   | .bool, ⟨.copy _, _⟩, _, _, _, h | .bool, ⟨.add _, _⟩, _, _, _, h
   | .bool, ⟨.sub _, _⟩, _, _, _, h | .bool, ⟨.mul _, _⟩, _, _, _, h
@@ -561,6 +563,7 @@ private theorem asBoolOrAnd?_spec : {t : Ty} → (op : Op K [t]) →
   | .bool, ⟨.fmul _, _⟩, _, _, _, h | .bool, ⟨.fdiv _, _⟩, _, _, _, h
   | .bool, ⟨.ffma _, _⟩, _, _, _, h | .bool, ⟨.fsqrt _, _⟩, _, _, _, h
   | .bool, ⟨.fneg _, _⟩, _, _, _, h | .bool, ⟨.fabs _, _⟩, _, _, _, h
+  | .bool, ⟨.pcmpMask _ _, _⟩, _, _, _, h | .bool, ⟨.perm128 _ _, _⟩, _, _, _, h
   | .bits _, _, _, _, _, h | .float _, _, _, _, _, h | .pair _ _, _, _, _, _, h => by
     cases h
 

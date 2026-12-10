@@ -275,5 +275,18 @@ theorem OpCode.leakEvents_no_call_ret (prof : DoitProfile) {sig rs : List Ty}
   | _ =>
     nomatch he
 
+/-- All 7 core SIMD vector opcodes (`pcmpMask`, `vmovemask`, `splat`, `insertLane`, `extractLane`,
+`perm128`, `permd`) are portable DOIT/DIT zero-leakage (`isZeroLeak prof = true`). -/
+theorem OpCode.simdCore_isZeroLeak (prof : DoitProfile) (o : CmpOp) (t s v e idxTy : Ty)
+    (i : Nat) (imm : BitVec 8) :
+    (OpCode.pcmpMask o t).isZeroLeak prof = true ∧
+    (OpCode.vmovemask t).isZeroLeak prof = true ∧
+    (OpCode.splat s v).isZeroLeak prof = true ∧
+    (OpCode.insertLane v e i).isZeroLeak prof = true ∧
+    (OpCode.extractLane v e i).isZeroLeak prof = true ∧
+    (OpCode.perm128 t imm).isZeroLeak prof = true ∧
+    (OpCode.permd idxTy t).isZeroLeak prof = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 end LeanQbe.T
 end

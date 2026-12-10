@@ -359,7 +359,11 @@ theorem isLegal_let_op2_normal (target : LegalTarget) {Γ : List (Ty × VarKind)
   | _, _, .mkpair _ _ | _, _, .unpair _ _
   | _, _, .bitcast _ _ _ | _, _, .shufd _ _ | _, _, .shufb _
   | _, _, .alignr _ _ | _, _, .blendw _ _ | _, _, .sha256rnds2
-  | _, _, .sha256msg1 | _, _, .sha256msg2 | _, _, .fadd _ | _, _, .fsub _
+  | _, _, .sha256msg1 | _, _, .sha256msg2
+  | _, _, .pcmpMask _ _ | _, _, .vmovemask _ | _, _, .splat _ _
+  | _, _, .insertLane _ _ _ | _, _, .extractLane _ _ _
+  | _, _, .perm128 _ _ | _, _, .permd _ _
+  | _, _, .fadd _ | _, _, .fsub _
   | _, _, .fmul _ | _, _, .fdiv _ | _, _, .ffma _ | _, _, .fsqrt _
   | _, _, .fneg _ | _, _, .fabs _ | _, _, .fcmp _ _ _ _
   | _, _, .fptoui _ _ | _, _, .fptosi _ _ | _, _, .uitofp _ _

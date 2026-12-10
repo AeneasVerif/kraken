@@ -93,7 +93,8 @@ theorem OpCode.wp_conj {sig rs : List Ty} (code : OpCode sig rs) (args : Tup Val
   cases code with
   | copy _ | declassify _ | neg _ | not _ | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _
     | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | unpair _ _ | bitcast _ _ _
-    | shufd _ _ | fneg _ | fabs _ | uitofp _ _ | sitofp _ _ | prefetch _ =>
+    | shufd _ _ | vmovemask _ | splat _ _ | extractLane _ _ _
+    | fneg _ | fabs _ | uitofp _ _ | sitofp _ _ | prefetch _ =>
     rcases args with ⟨a, ⟨⟩⟩
     exact ⟨hp, hq⟩
   | fsqrt t =>
@@ -127,7 +128,8 @@ theorem OpCode.wp_conj {sig rs : List Ty} (code : OpCode sig rs) (args : Tup Val
     exact convertFloat_conj f g a hp hq
   | add _ | sub _ | mul _ | and _ | or _ | xor _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _
     | umulw _ | smulw _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
-    | mkpair _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256msg1 | sha256msg2 =>
+    | mkpair _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256msg1 | sha256msg2
+    | pcmpMask _ _ | insertLane _ _ _ | perm128 _ _ | permd _ _ =>
     rcases args with ⟨a, b, ⟨⟩⟩
     exact ⟨hp, hq⟩
   | cmp _ _ _ h | fcmp _ _ _ h =>

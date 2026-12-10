@@ -536,6 +536,19 @@ namespace LeanQbe.T.CT
 
 open TFlatShiftKit
 
+private theorem argEq_eq {t : Ty} {a b : Arg K t} (h : argEq a b = true) : a = b := by
+  cases a with
+  | var i => cases b with | var j => exact congrArg Arg.var (eq_of_beq h) | imm _ => nomatch h
+  | imm x =>
+    cases b with | var _ => nomatch h | imm y => exact congrArg Arg.imm (toBits_inj (eq_of_beq h))
+
+private theorem castListTy_self_eq {L : List Ty → Type} (ts : List Ty) (l : L ts) :
+    castListTy ts ts l = some l := by
+  dsimp only [castListTy]
+  cases h : listTyDecEq ts ts with
+  | isFalse hne => exact absurd rfl hne
+  | isTrue heq => have h' : heq = rfl := rfl; rw [h']
+
 /-! ## 4. `substVar0Args`, `SimSuffix.unique`, and Per-Optimization Soundness Lemmas -/
 
 private theorem castTy_self_pub {V : Ty → Type} : (t : Ty) → (v : V t) → castTy t t v = some v

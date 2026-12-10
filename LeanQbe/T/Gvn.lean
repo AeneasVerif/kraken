@@ -173,6 +173,13 @@ def opCodeTag {sig rs : List Ty} : OpCode sig rs → Nat
   | .urem0 _ => 67
   | .srem0 _ => 68
   | .declassify _ => 69
+  | .pcmpMask o _ => 70 + 128 * cmpOpTag o
+  | .vmovemask _ => 71
+  | .splat _ _ => 72
+  | .insertLane _ _ i => 73 + 128 * i
+  | .extractLane _ _ i => 74 + 128 * i
+  | .perm128 _ imm => 75 + 128 * imm.toNat
+  | .permd _ _ => 76
 
 /-- 16-bit prime-modulus hash of `(code, args)` for `Trie` indexing (`< 2^16`). -/
 def gvnHash {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig) : Nat :=

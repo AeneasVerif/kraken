@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.LegalOpWpLemmas1
 public import LeanQbe.T.LegalWpSimdLemmas
+public import LeanQbe.T.LegalWpSimd1Lemmas
 
 /-!
 # Legalization `legalOp_wp` div/pair/SIMD/float cases (Part 3b-ii)
@@ -34,6 +35,68 @@ private theorem legalOp_prefetch_wp (target : LegalTarget)
   · rw [wp_let]; dsimp only [Op.wp, vals, OpCode.wp]
     exact hk () () TRel.nil hw
   · exact hk () () TRel.nil hw
+
+private theorem legalOp_bitcast_wp (target : LegalTarget) (hv : target.valid = true)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G) (t u : Ty) (hsz : t.size = u.size)
+    {args₁ : Tup (Arg Val) [t]} {args₂ : Tup (Arg (LVar target Val)) [t]}
+    (hargs : TRel (ArgRel G) args₁ args₂)
+    (hsupp : (target.supportsTy t && target.supportsTy u) = true)
+    {P : Tup Val [u] → Prop}
+    {k : Tup (LVar target Val) [u] → Expr Val Cont rs} {m : Mem 64}
+    (hw : (Op.mk (.bitcast t u hsz) args₁).wp P)
+    (hk : ∀ (r : Tup Val [u]) (lr : Tup (LVar target Val) [u]),
+      TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr →
+      P r → wp Γ Q X (k lr) m) :
+    wp Γ Q X (legalOp target (Op.mk (.bitcast t u hsz) args₂) k) m := by
+  rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+  dsimp only [Op.wp, vals] at hw
+  rw [OpCode.wp_bitcast] at hw
+  dsimp only [legalOp]
+  simp only [Bool.and_eq_true] at hsupp
+  by_cases heq : t = u
+  · subst heq; simp only [↓reduceDIte]
+    have hid : ofBits t (BitVec.cast rfl (toBits t a₁.val)) = a₁.val := ofBits_toBits t a₁.val
+    rw [hid] at hw
+    exact hk _ _ (TRel.cons (valsTup_legalArg target hG ha) TRel.nil) hw
+  · simp only [heq, ↓reduceDIte]
+    by_cases ht : isNatTy target t = true
+    · refine dite_true_wp (P := fun e => wp Γ Q X e m) (by cases t <;> simpa [isNatTy] using ht) ?_
+      by_cases hu : isNatTy target u = true
+      · refine dite_true_wp (P := fun e => wp Γ Q X e m)
+          (by cases u <;> simpa [isNatTy] using hu) ?_
+        have hlt_leg : target.isLegalTy t = true := by
+          cases t with | bits _ => exact (Bool.and_eq_true _ _ |>.mp ht).1 | _ => exact ht
+        have hlu_leg : target.isLegalTy u = true := by
+          cases u with | bits _ => exact (Bool.and_eq_true _ _ |>.mp hu).1 | _ => exact hu
+        have hlt_tys : target.legalTys t = [t] := opWp_isLegalTy_legalTys hlt_leg
+        have hlu_tys : target.legalTys u = [u] := opWp_isLegalTy_legalTys hlu_leg
+        rw [wp_let, op1_wp_eq, OpCode.wp_bitcast]; dsimp only
+        have hin := opWp_cast_isLegal_in hlt_leg hlt_tys (legalArg target a₂) a₁.val
+          (valsTup_legalArg target hG ha)
+        rw [hin]
+        exact hk _ _ (TRel.cons (opWp_cast_isLegal_out hlu_leg hlu_tys (Arg.var _)) TRel.nil) hw
+      · refine dite_false_wp (P := fun e => wp Γ Q X e m)
+          (by cases u <;> simpa [isNatTy] using hu) ?_
+        refine splitLegalToLeaves_wp target t hsupp.1 (legalArg target a₂) a₁.val
+          (valsTup_legalArg target hG ha) fun fx hfx =>
+          packLeavesToWords64_wp target hv t hsupp.1 hfx fun words hbits _ _ =>
+          unpackWords64ToLeaves_wp target hv u hsupp.2
+            (fun i hi => by
+              rw [Nat.zero_add, hbits i (by rw [hsz]; exact hi), toBits_ofBits,
+                BitVec.getLsbD_cast])
+            fun fu hfu => packLeavesToLegal_wp target u hsupp.2 fu _ hfu fun res hres =>
+              hk _ _ (TRel.cons hres TRel.nil) hw
+    · refine dite_false_wp (P := fun e => wp Γ Q X e m) (by cases t <;> simpa [isNatTy] using ht) ?_
+      refine splitLegalToLeaves_wp target t hsupp.1 (legalArg target a₂) a₁.val
+        (valsTup_legalArg target hG ha) fun fx hfx =>
+        packLeavesToWords64_wp target hv t hsupp.1 hfx fun words hbits _ _ =>
+        unpackWords64ToLeaves_wp target hv u hsupp.2
+          (fun i hi => by
+            rw [Nat.zero_add, hbits i (by rw [hsz]; exact hi), toBits_ofBits,
+              BitVec.getLsbD_cast])
+          fun fu hfu => packLeavesToLegal_wp target u hsupp.2 fu _ hfu fun res hres =>
+            hk _ _ (TRel.cons hres TRel.nil) hw
 
 private theorem legalOp_sha256_tail_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -750,58 +813,7 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       rw [htup] at hsp
       simp only [htup]
       exact hk _ _ (TRel.cons hsp.1 (TRel.cons hsp.2 TRel.nil)) hw
-  | bitcast t u hsz =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_bitcast] at hw
-    dsimp only [legalOp]
-    dsimp only [LegalTarget.supportsOpCode] at hsupp
-    simp only [Bool.and_eq_true] at hsupp
-    by_cases heq : t = u
-    · subst heq; simp only [↓reduceDIte]
-      have hid : ofBits t (BitVec.cast rfl (toBits t a₁.val)) = a₁.val := ofBits_toBits t a₁.val
-      rw [hid] at hw
-      exact hk _ _ (TRel.cons (valsTup_legalArg target hG ha) TRel.nil) hw
-    · simp only [heq, ↓reduceDIte]
-      by_cases ht : isNatTy target t = true
-      · refine dite_true_wp (P := fun e => wp Γ Q X e m) (by cases t <;> simpa [isNatTy] using ht)
-          ?_
-        by_cases hu : isNatTy target u = true
-        · refine dite_true_wp (P := fun e => wp Γ Q X e m) (by cases u <;> simpa [isNatTy] using hu)
-            ?_
-          have hlt_leg : target.isLegalTy t = true := by
-            cases t with | bits _ => exact (Bool.and_eq_true _ _ |>.mp ht).1 | _ => exact ht
-          have hlu_leg : target.isLegalTy u = true := by
-            cases u with | bits _ => exact (Bool.and_eq_true _ _ |>.mp hu).1 | _ => exact hu
-          have hlt_tys : target.legalTys t = [t] := opWp_isLegalTy_legalTys hlt_leg
-          have hlu_tys : target.legalTys u = [u] := opWp_isLegalTy_legalTys hlu_leg
-          rw [wp_let, op1_wp_eq, OpCode.wp_bitcast]; dsimp only
-          have hin := opWp_cast_isLegal_in hlt_leg hlt_tys (legalArg target a₂) a₁.val
-            (valsTup_legalArg target hG ha)
-          rw [hin]
-          exact hk _ _ (TRel.cons (opWp_cast_isLegal_out hlu_leg hlu_tys (Arg.var _)) TRel.nil) hw
-        · refine dite_false_wp (P := fun e => wp Γ Q X e m)
-            (by cases u <;> simpa [isNatTy] using hu) ?_
-          refine splitLegalToLeaves_wp target t hsupp.1 (legalArg target a₂) a₁.val
-            (valsTup_legalArg target hG ha) fun fx hfx =>
-            packLeavesToWords64_wp target hv t hsupp.1 hfx fun words hbits _ _ =>
-            unpackWords64ToLeaves_wp target hv u hsupp.2
-              (fun i hi => by
-                rw [Nat.zero_add, hbits i (by rw [hsz]; exact hi), toBits_ofBits,
-                  BitVec.getLsbD_cast])
-              fun fu hfu => packLeavesToLegal_wp target u hsupp.2 fu _ hfu fun res hres =>
-                hk _ _ (TRel.cons hres TRel.nil) hw
-      · refine dite_false_wp (P := fun e => wp Γ Q X e m) (by cases t <;> simpa [isNatTy] using ht)
-          ?_
-        refine splitLegalToLeaves_wp target t hsupp.1 (legalArg target a₂) a₁.val
-          (valsTup_legalArg target hG ha) fun fx hfx =>
-          packLeavesToWords64_wp target hv t hsupp.1 hfx fun words hbits _ _ =>
-          unpackWords64ToLeaves_wp target hv u hsupp.2
-            (fun i hi => by
-              rw [Nat.zero_add, hbits i (by rw [hsz]; exact hi), toBits_ofBits,
-                BitVec.getLsbD_cast])
-            fun fu hfu => packLeavesToLegal_wp target u hsupp.2 fu _ hfu fun res hres =>
-              hk _ _ (TRel.cons hres TRel.nil) hw
+  | bitcast t u hsz => exact legalOp_bitcast_wp target hv hG t u hsz hargs hsupp hw hk
   | shufd t imm =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
     have hsupp := (Bool.and_eq_true _ _ |>.mp hsupp).1
@@ -1083,6 +1095,54 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       | _ => simp only [huf] at hcf; exact hpq _ hcf
     exact hmono fmt g a₁.val (fun r hr => hk _ _ (TRel.cons (by rfl) TRel.nil) hr) hw
   | prefetch h => exact legalOp_prefetch_wp target h hargs hw hk
+  | pcmpMask o t =>
+    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
+    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    dsimp only [Op.wp, vals] at hw; dsimp only [legalOp]
+    exact legalOpPcmpMask_wp target hv hG o t hsupp ha hb hw hk
+  | vmovemask t =>
+    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    dsimp only [Op.wp, vals] at hw; dsimp only [legalOp]
+    exact legalOpVmovemask_wp target hv hG t hsupp ha hw hk
+  | splat s v =>
+    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    simp only [LegalTarget.supportsOpCode, Bool.and_eq_true] at hsupp
+    dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_splat] at hw
+    dsimp only [legalOp, legalOpSplat]
+    exact legalSplat_wp target s a₁.val (legalArg target a₂)
+      (valsTup_legalArg target hG ha) v hsupp.2 _ m fun res hres =>
+        hk _ _ (TRel.cons hres TRel.nil) hw
+  | extractLane v e i =>
+    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    simp only [LegalTarget.supportsOpCode, Bool.and_eq_true] at hsupp
+    dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_extractLane] at hw
+    dsimp only [legalOp, legalOpExtractLane]
+    exact legalExtractLane_wp target e v hsupp.1 i (legalArg target a₂) a₁.val
+      (valsTup_legalArg target hG ha) _ m fun res hres =>
+        hk _ _ (TRel.cons hres TRel.nil) hw
+  | insertLane v e i =>
+    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
+    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    simp only [LegalTarget.supportsOpCode, Bool.and_eq_true] at hsupp
+    dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_insertLane] at hw
+    dsimp only [legalOp, legalOpInsertLane]
+    exact legalInsertLane_wp target e b₁.val (legalArg target b₂)
+      (valsTup_legalArg target hG hb) v hsupp.1 i (legalArg target a₂) a₁.val
+      (valsTup_legalArg target hG ha) _ m fun res hres =>
+        hk _ _ (TRel.cons hres TRel.nil) hw
+  | perm128 t imm =>
+    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
+    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_perm128] at hw
+    dsimp only [legalOp, legalOpPerm128]
+    exact legalPerm128_wp target imm t hsupp (legalArg target a₂) (legalArg target b₂)
+      a₁.val b₁.val (valsTup_legalArg target hG ha) (valsTup_legalArg target hG hb)
+      _ m fun res hres => hk _ _ (TRel.cons hres TRel.nil) hw
+  | permd idxTy t =>
+    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
+    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    dsimp only [Op.wp, vals] at hw; dsimp only [legalOp]
+    exact legalOpPermd_wp target hv hG idxTy t hsupp ha hb hw hk
   | copy _ | declassify _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _
   | ternlog _ _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | cmp _ _ _ _ | select _

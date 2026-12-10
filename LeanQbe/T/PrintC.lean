@@ -838,6 +838,153 @@ def emitShaOp (fnName : String) (dst : String) (args : List String) : EmitM Stri
     ++ s!"{dst}.second.first = {out}[2]; {dst}.second.second = {out}[3];"
   pure (wrapDo (String.intercalate " " decls ++ s!" {outDecl} {call} {assign}"))
 
+/-- C99/C++ `.first`/`.second` field path to the `i`-th `e`-typed subtree of `v`. -/
+def laneFieldPath? (e : Ty) : Ty → Nat → Option String
+  | .bool, i => if e.beq .bool && i == 0 then some "" else none
+  | .bits n, i => if e.beq (.bits n) && i == 0 then some "" else none
+  | .float f, i => if e.beq (.float f) && i == 0 then some "" else none
+  | .pair a b, i =>
+    if e.beq (.pair a b) then
+      if i == 0 then some "" else none
+    else match factorLanes e a, factorLanes e b with
+      | some na, some nb =>
+        if i < na then (laneFieldPath? e a i).map (".first" ++ ·)
+        else if i < na + nb then (laneFieldPath? e b (i - na)).map (".second" ++ ·)
+        else none
+      | _, _ => none
+
+/-- Emit recursive `pcmpMask` assignment `dst = pcmpMask(op, a, b)`. -/
+def emitPcmpMaskOp (op : CmpOp) (t : Ty) (dst a b : String) : EmitM String := do
+  noteTy t
+  let opE := ppCmpEnum op
+  match t with
+  | .bool | .float _ => pure s!"{dst} = {a}; (void)({b});"
+  | .bits n =>
+    if n == 0 then pure s!"(void)({a}); (void)({b}); {dst} = (tqbe_bits_0_t)\{0};"
+    else if n <= 64 then
+      let ones := ppBitsNat n ((1 <<< n) - 1)
+      pure <| s!"{dst} = tqbe_u_cmp({opE}, {n}U, (uint64_t)({a}), (uint64_t)({b})) "
+        ++ s!"? {ones} : ({ppTy t})0ULL;"
+    else
+      let (da, va) ← bindLocal t a "_pma"
+      let (db, vb) ← bindLocal t b "_pmb"
+      let ones := ppBitsNat n ((1 <<< n) - 1)
+      pure <| s!"{da} {db} {dst} = tqbe_bv_cmp({opE}, {n}U, {va}.data, {vb}.data) "
+        ++ s!"? {ones} : ({ppTy t}){ppZeroInit t};"
+  | .pair x y =>
+    let (da, va) ← bindLocal t a "_pmpa"
+    let (db, vb) ← bindLocal t b "_pmpb"
+    let s1 ← emitPcmpMaskOp op x s!"{dst}.first" s!"{va}.first" s!"{vb}.first"
+    let s2 ← emitPcmpMaskOp op y s!"{dst}.second" s!"{va}.second" s!"{vb}.second"
+    pure s!"{da} {db} {s1} {s2}"
+
+/-- Emit `vmovemask` collecting MSBs of `≤ 64` `.bits` leaves into `uint64_t`. -/
+def emitVmovemaskOp (t : Ty) (dst a : String) : EmitM String := do
+  noteTy t
+  noteTy i64
+  if !(isPosBitsTree t && leafCount t ≤ 64) then
+    pure (wrapDo s!"(void)({a}); {dst} = 0ULL;")
+  else
+    let (da, va) ← bindLocal t a "_vmm"
+    let rec go (u : Ty) (expr : String) (idx : Nat) : String × Nat :=
+      match u with
+      | .bits n =>
+        if n <= 64 then
+          let st := s!"if ((((uint64_t)({expr}) >> {n - 1}U) & 1ULL) != 0ULL) "
+            ++ s!"\{ {dst} |= (1ULL << {idx}U); }"
+          (st, idx + 1)
+        else
+          let limb := (n - 1) / 64
+          let bit := (n - 1) % 64
+          let st := s!"if ((({expr}.data[{limb}] >> {bit}U) & 1ULL) != 0ULL) "
+            ++ s!"\{ {dst} |= (1ULL << {idx}U); }"
+          (st, idx + 1)
+      | .pair x y =>
+        let (s1, idx1) := go x s!"{expr}.first" idx
+        let (s2, idx2) := go y s!"{expr}.second" idx1
+        (s!"{s1} {s2}", idx2)
+      | _ => ("", idx + 1)
+    pure (wrapDo s!"{da} {dst} = 0ULL; {(go t va 0).1}")
+
+/-- Emit `splat s v` replicating `a` across all `s`-typed subtrees of `v`. -/
+def emitSplatOp (s v : Ty) (dst a : String) : EmitM String := do
+  noteTy s
+  noteTy v
+  match factorLanes s v with
+  | none =>
+    pure (wrapDo s!"(void)({a}); {dst} = ({ppTy v}){ppZeroInit v};")
+  | some n =>
+    let (da, va) ← bindLocal s a "_spl"
+    let assigns := (List.range n).filterMap fun i =>
+      (laneFieldPath? s v i).map fun p => s!"{dst}{p} = {va};"
+    pure (wrapDo (s!"{da} " ++ String.intercalate " " assigns))
+
+/-- Emit `insertLane v e i` replacing the `i`-th `e`-typed subtree of `v`. -/
+def emitInsertLaneOp (v e : Ty) (i : Nat) (dst a b : String) : EmitM String := do
+  noteTy v
+  noteTy e
+  match laneFieldPath? e v i with
+  | some p =>
+    let (da, va) ← bindLocal v a "_insv"
+    let (db, vb) ← bindLocal e b "_inse"
+    pure (wrapDo s!"{da} {db} {dst} = {va}; {dst}{p} = {vb};")
+  | none =>
+    pure (wrapDo s!"{dst} = {a}; (void)({b});")
+
+/-- Emit `extractLane v e i` projecting the `i`-th `e`-typed subtree of `v`. -/
+def emitExtractLaneOp (v e : Ty) (i : Nat) (dst a : String) : EmitM String := do
+  noteTy v
+  noteTy e
+  match laneFieldPath? e v i with
+  | some p =>
+    let (da, va) ← bindLocal v a "_extv"
+    pure (wrapDo s!"{da} {dst} = {va}{p};")
+  | none =>
+    pure (wrapDo s!"(void)({a}); {dst} = ({ppTy e}){ppZeroInit e};")
+
+/-- Emit `perm128 t imm` (`vperm2i128` 128-bit half permute with zero-masking). -/
+def emitPerm128Op (t : Ty) (imm : BitVec 8) (dst a b : String) : EmitM String := do
+  noteTy t
+  match t with
+  | .pair h1 h2 =>
+    if h1.beq h2 && h1.size == 128 then
+      let (da, va) ← bindLocal t a "_p128a"
+      let (db, vb) ← bindLocal t b "_p128b"
+      let pick (ctl : Nat) (z : Bool) : String :=
+        if z then s!"({ppTy h1}){ppZeroInit h1}"
+        else match ctl % 4 with
+          | 0 => s!"{va}.first"
+          | 1 => s!"{va}.second"
+          | 2 => s!"{vb}.first"
+          | _ => s!"{vb}.second"
+      let lo := pick (imm.toNat % 4) (imm.getLsbD 3)
+      let hi := pick ((imm.toNat / 16) % 4) (imm.getLsbD 7)
+      pure (wrapDo s!"{da} {db} {dst}.first = {lo}; {dst}.second = {hi};")
+    else
+      pure (wrapDo s!"{dst} = {a}; (void)({b});")
+  | _ =>
+    pure (wrapDo s!"{dst} = {a}; (void)({b});")
+
+/-- Emit `permd idxTy t` (`vpermd` 8-lane `v8i32` variable dword permute). -/
+def emitPermdOp (idxTy t : Ty) (dst idx src : String) : EmitM String := do
+  noteTy idxTy
+  noteTy t
+  if idxTy.beq v8i32 && t.beq v8i32 then
+    let (di, vi) ← bindLocal v8i32 idx "_pmdi"
+    let (ds, vs) ← bindLocal v8i32 src "_pmds"
+    let arrS ← freshScratch "_pms"
+    let arrI ← freshScratch "_pmi"
+    let paths := (List.range 8).map fun k => (laneFieldPath? i32 v8i32 k).getD ""
+    let sElems := String.intercalate ", " (paths.map fun p => s!"{vs}{p}")
+    let iElems := String.intercalate ", " (paths.map fun p => s!"{vi}{p}")
+    let assigns := String.intercalate " " <| (List.range 8).map fun k =>
+      let p := (laneFieldPath? i32 v8i32 k).getD ""
+      s!"{dst}{p} = {arrS}[{arrI}[{k}U] & 7U];"
+    pure (wrapDo <| s!"{di} {ds} uint32_t {arrS}[8] = \{{sElems}}; "
+      ++ s!"uint32_t {arrI}[8] = \{{iElems}}; {assigns}")
+  else
+    pure (wrapDo s!"(void)({idx}); {dst} = {src};")
+
 /-- Render any `OpCode sig rs` statement binding `outs` from `args`. -/
 def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig →
     EmitM String
@@ -975,6 +1122,20 @@ def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg S
     emitShaOp "tqbe_sha256msg1" v [ppArg w0123, ppArg w4]
   | _, _, .sha256msg2, (v, _), (sums, w, _) =>
     emitShaOp "tqbe_sha256msg2" v [ppArg sums, ppArg w]
+  | _, _, .pcmpMask op t, (v, _), (a, b, _) =>
+    wrapDo <$> emitPcmpMaskOp op t v (ppArg a) (ppArg b)
+  | _, _, .vmovemask t, (v, _), (a, _) =>
+    emitVmovemaskOp t v (ppArg a)
+  | _, _, .splat s dstTy, (v, _), (a, _) =>
+    emitSplatOp s dstTy v (ppArg a)
+  | _, _, .insertLane vecTy elemTy i, (v, _), (a, b, _) =>
+    emitInsertLaneOp vecTy elemTy i v (ppArg a) (ppArg b)
+  | _, _, .extractLane vecTy elemTy i, (v, _), (a, _) =>
+    emitExtractLaneOp vecTy elemTy i v (ppArg a)
+  | _, _, .perm128 t imm, (v, _), (a, b, _) =>
+    emitPerm128Op t imm v (ppArg a) (ppArg b)
+  | _, _, .permd idxTy t, (v, _), (idx, src, _) =>
+    emitPermdOp idxTy t v (ppArg idx) (ppArg src)
   | _, _, .fadd t, (v, _), (a, b, _) =>
     wrapDo <$> emitFloatOp "fadd" none t v [ppArg a, ppArg b]
   | _, _, .fsub t, (v, _), (a, b, _) =>

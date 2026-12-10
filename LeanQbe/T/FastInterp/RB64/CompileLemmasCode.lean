@@ -441,6 +441,8 @@ theorem rb64_emitOp_length (depth : Nat) {ts : List Ty} (op : Op K ts) :
   | ternlog t _ | shufd t _ | shufb t | alignr t _ | blendw t _
   | fadd t | fsub t | fmul t | fdiv t | ffma t | fsqrt t | fneg t | fabs t
   | fcmp _ t _ _ => cases t <;> rfl
+  | pcmpMask _ t | perm128 t _ => rcases args with ⟨_, _, ⟨⟩⟩; cases t <;> rfl
+  | insertLane u t _ | permd u t => rcases args with ⟨_, _, ⟨⟩⟩; cases u <;> cases t <;> rfl
   | _ => rfl
 
 theorem rb64_emitLoad_length (depth : Nat) (t : Ty) (a : Arg K i64) :
@@ -852,7 +854,7 @@ private theorem opReqSlots_eq_of_bits_cons_ne64 (depth n : Nat) (hn : n ≠ 64) 
   | prefetch _ => exact absurd rfl hn
   | cmp _ _ _ hc | fcmp _ _ _ hc => cases hc; rfl
   | blend t _ _ => cases t <;> rfl
-  | mkpair _ u => cases u <;> rfl
+  | mkpair _ u | insertLane _ u _ | permd _ u => cases u <;> rfl
   | _ => rfl
 
 private theorem opReqSlots_eq_of_bits_cons (depth : Nat) {n : Nat} {tail ts : List Ty}
@@ -863,7 +865,7 @@ private theorem opReqSlots_eq_of_bits_cons (depth : Nat) {n : Nat} {tail ts : Li
     cases c with
     | cmp _ _ _ hc | fcmp _ _ _ hc => cases hc; rfl
     | blend t _ _ => cases t <;> rfl
-    | mkpair _ u => cases u <;> rfl
+    | mkpair _ u | insertLane _ u _ | permd _ u => cases u <;> rfl
     | _ => rfl
   · exact opReqSlots_eq_of_bits_cons_ne64 depth n hn c args
 
@@ -888,7 +890,8 @@ theorem opReqSlots_eq_norm (depth : Nat) {ts : List Ty} (op : Op K ts) :
     cases t with
     | bits _ => exact opReqSlots_eq_of_bits_cons depth _ args
     | _ => rfl
-  | mkpair t _ =>
+  | mkpair t _ | pcmpMask _ t | perm128 t _ | vmovemask t
+  | insertLane t _ _ | permd t _ | splat t _ | extractLane t _ _ =>
     cases t with
     | bits _ => exact opReqSlots_eq_of_bits_cons depth _ args
     | _ => rfl

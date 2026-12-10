@@ -315,6 +315,32 @@ def LegalTarget.isLegalOp (target : LegalTarget) :
   | _, _, .sha256rnds2, _ => target.sha256Legal .sha256rnds2
   | _, _, .sha256msg1, _ => target.sha256Legal .sha256msg1
   | _, _, .sha256msg2, _ => target.sha256Legal .sha256msg2
+  | _, _, .pcmpMask o t, _ =>
+    match t with
+    | .pair a b =>
+      target.keepsPacked (.pair a b) && target.vecIntOpSupported (.pcmpMask o t) (.pair a b) false
+    | _ => false
+  | _, _, .vmovemask t, _ =>
+    target.keepsPacked t && (64 ∈ target.bitWidths) && isPosBitsTree t &&
+      decide (leafCount t ≤ 64) && target.vecIntOpSupported (.vmovemask t) t false
+  | _, _, .splat s v, _ =>
+    target.keepsPacked v && target.isNativeTy s && (factorLanes s v).isSome &&
+      target.vecIntOpSupported (.splat s v) v false
+  | _, _, .insertLane v e i, _ =>
+    target.keepsPacked v && target.isNativeTy e &&
+      (match factorLanes e v with | some n => decide (i < n) | none => false) &&
+      target.vecIntOpSupported (.insertLane v e i) v false
+  | _, _, .extractLane v e i, _ =>
+    target.keepsPacked v && target.isNativeTy e &&
+      (match factorLanes e v with | some n => decide (i < n) | none => false) &&
+      target.vecIntOpSupported (.extractLane v e i) v false
+  | _, _, .perm128 t imm, _ =>
+    target.keepsPacked t &&
+      (match t with | .pair a b => a.beq b && (a.size == 128) | _ => false) &&
+      target.vecIntOpSupported (.perm128 t imm) t false
+  | _, _, .permd idxTy t, _ =>
+    idxTy.beq v8i32 && t.beq v8i32 && target.keepsPacked t &&
+      target.vecIntOpSupported (.permd idxTy t) t false
   | _, _, .fadd t, _ =>
     match t with
     | .float f => f ∈ target.floatFmts
@@ -491,6 +517,11 @@ def LegalTarget.supportsOpCode (target : LegalTarget) : {as rs : List Ty} → Op
   | _, _, .bitcast t u _ => target.supportsTy t && target.supportsTy u
   | _, _, .sha256rnds2 | _, _, .sha256msg1 | _, _, .sha256msg2 =>
     target.supportsTy v4i32 && (32 ∈ target.bitWidths)
+  | _, _, .pcmpMask _ t | _, _, .perm128 t _ => target.supportsTy t
+  | _, _, .vmovemask t => target.supportsTy t && (64 ∈ target.bitWidths)
+  | _, _, .splat s v => target.supportsTy s && target.supportsTy v
+  | _, _, .insertLane v e _ | _, _, .extractLane v e _ => target.supportsTy v && target.supportsTy e
+  | _, _, .permd idxTy t => target.supportsTy idxTy && target.supportsTy t
   | _, _, .fptoui f n | _, _, .fptosi f n | _, _, .uitofp n f | _, _, .sitofp n f =>
     target.supportsTy (.float f) && target.supportsTy (.bits n)
   | _, _, .fcvt f g => target.supportsTy (.float f) && target.supportsTy (.float g)

@@ -656,7 +656,9 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
     exact heq_of_eq (congrArg (Expr.let_ (Op.mk (.prefetch h) (a₂, ())))
       (funext fun () => eq_of_heq hk'))
   | mkpair _ _ | unpair _ _ | blend _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
-  | sha256rnds2 | sha256msg1 | sha256msg2 => cases hcode
+  | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+  | extractLane _ _ _ | perm128 _ _ | permd _ _ => cases hcode
 
 mutual
 private theorem legalExpr_denote_heq (lt : LegalTarget) (V : Ty → Type) (L : List Ty → Type)
