@@ -23,6 +23,38 @@ private def hostArch : String :=
   else
     "x64"
 
+private def bvdqNativeHostDir : FilePath :=
+  let override := run_io (IO.getEnv "LEANQBE_NATIVE_HOST")
+  if override == some "none" then
+    "host/none"
+  else if override == some "x64" || override == some "x86_64" then
+    "host/x64"
+  else if override == some "arm64" || override == some "aarch64" then
+    "host/arm64"
+  else
+    let t := System.Platform.target
+    let isLinux := !System.Platform.isOSX && !System.Platform.isWindows &&
+      (t.splitOn "linux").length > 1
+    if !isLinux || t.startsWith "aarch64_be" then
+      "host/none"
+    else if t.startsWith "x86_64" then
+      "host/x64"
+    else if t.startsWith "aarch64" || t.startsWith "arm64" then
+      "host/arm64"
+    else
+      "host/none"
+
+/-- Select `Tier1.Host.{Cec,AriscaCheck,AriscaWasm}{X64,Arm64}` when `BVDQ_WITH_ORACLE=1` or
+`WITH_ORACLE=1` (matching `scripts/tier1_check.sh --with-oracle`), else `"host/none"` so
+`LeanQbe.Attest.runExec` dispatches via verified `.interp` realizations. -/
+private def bvdqHostDir : FilePath :=
+  let bvdqOracle := run_io (IO.getEnv "BVDQ_WITH_ORACLE")
+  let tier1Oracle := run_io (IO.getEnv "WITH_ORACLE")
+  if bvdqOracle == some "1" || tier1Oracle == some "1" then
+    bvdqNativeHostDir
+  else
+    "host/none"
+
 private def fetchModuleTransTrace (ctx : String) (modName : Lean.Name) : FetchM (Job Unit) := do
   let some mod ← findModule? modName
     | error s!"{ctx}: module '{modName}' not found in workspace"
@@ -30,17 +62,30 @@ private def fetchModuleTransTrace (ctx : String) (modName : Lean.Name) : FetchM 
     addTrace info.allArtsTrace
     addTrace info.allTransTrace
 
-private def archCoreMods (arch : String) (dataMod : String) : Array Lean.Name :=
+private def kissatOracleSubsystems : Array String := #[
+  "Float64", "Dimacs", "Limits", "Arena", "Watch", "Heap", "Backtrack", "Clause",
+  "Tiers", "Bump", "Internal", "PropSearch", "Parse", "Collect", "Compact", "Reduce",
+  "Deduce", "Minimize", "Learn", "Analyze", "Decide", "Restart", "Extend", "Lucky",
+  "Vivify", "Backbone", "Transitive", "Substitute", "Dense", "Congruence", "Kitten", "Sweep",
+  "Forward", "Gates", "Definition", "Eliminate", "Factor", "Reorder", "Probe", "Walk", "Search"
+]
+
+private def kissatArchMods (arch : String) : Array Lean.Name :=
   let archSeg := if arch == "arm64" then "Arm64" else "Amd64"
-  #[ (dataMod.replace "{ARCH}" archSeg).toName
-   , s!"LeanQbe.T.{archSeg}.Isa".toName
-   , s!"LeanQbe.T.{archSeg}.AsmV2.ElfLower".toName ]
+  let kHints := kissatOracleSubsystems.map fun s =>
+    s!"LeanQbe.T.Examples.Kissat.Build.Oracle.{archSeg}.{s}".toName
+  kHints ++ #[
+    s!"LeanQbe.T.Examples.Bitblast.Build.Oracle.{archSeg}.Core".toName,
+    s!"LeanQbe.T.Examples.Bitblast.Build.Oracle.{archSeg}.KEntry".toName,
+    s!"LeanQbe.T.{archSeg}.Isa".toName,
+    s!"LeanQbe.T.{archSeg}.AsmV2.ElfLower".toName
+  ]
 
 private def emitObjTarget (pkg : NPackage __name__) (ctx targetName outName : String)
-    (baseMods : Array Lean.Name) (archDataMod : String) : FetchM (Job FilePath) := do
+    (baseMods : Array Lean.Name) : FetchM (Job FilePath) := do
   let arch := hostArch
   let scriptName := if arch == "arm64" then "EmitArm64.lean" else "EmitX64.lean"
-  let needMods := baseMods ++ archCoreMods arch archDataMod
+  let needMods := baseMods ++ kissatArchMods arch
   let modJobs ← needMods.mapM (fetchModuleTransTrace ctx)
   let commonJob ← inputTextFile (pkg.dir / "c" / "EmitCommon.lean")
   let scriptJob ← inputTextFile (pkg.dir / "c" / scriptName)
@@ -67,8 +112,11 @@ private def emitObjTarget (pkg : NPackage __name__) (ctx targetName outName : St
 
 target kissat_obj (pkg : NPackage __name__) : FilePath :=
   emitObjTarget pkg "kissat_obj" "kissat" "kissat_solver.o"
-    #[`LeanQbe.T.Main, `EmitCommon]
-    "LeanQbe.T.Examples.Bitblast.Build.{ARCH}.KEmitData"
+    #[ `LeanQbe.T.Main
+     , `LeanQbe.T.Examples.Kissat.Src.Full
+     , `LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
+     , `LeanQbe.T.Examples.Bitblast.Src.Split
+     , `EmitCommon ]
 
 target libkissat_qbe_static (pkg : NPackage __name__) : FilePath := do
   let objJob ← kissat_obj.fetch
@@ -80,105 +128,15 @@ target libkissat_qbe : Dynlib := do
   let dynJob ← buildLeanSharedLibOfStatic staticJob
   dynJob.mapM fun path => return { path, name := "kissat_qbe" }
 
-target arisca_obj (pkg : NPackage __name__) : FilePath :=
-  emitObjTarget pkg "arisca_obj" "arisca" "arisca_host.o"
-    #[`LeanQbe.T.Main, `LeanQbe.T.Examples.Arisca.WasmFull.Module, `EmitCommon]
-    "LeanQbe.T.Examples.Bitblast.Build.{ARCH}.AEmitData"
-
-private def wasmGuestRelFiles : Array FilePath := #[
-  "build_wasm.py",
-  "src" / "art_emit.cpp", "src" / "art_emit.hpp",
-  "src" / "circuit.cpp", "src" / "circuit.hpp",
-  "src" / "io.hpp",
-  "src" / "poly.cpp", "src" / "poly.hpp",
-  "src" / "reduce.cpp", "src" / "reduce.hpp",
-  "src" / "reduce_driver.hpp",
-  "src" / "safe_annotations.hpp",
-  "src" / "solve_driver.cpp",
-  "wasm_shim" / "freestanding_stl.hpp", "wasm_shim" / "wasm_entry.cpp",
-  "wasm_shim" / "include" / "algorithm", "wasm_shim" / "include" / "array",
-  "wasm_shim" / "include" / "cstddef", "wasm_shim" / "include" / "cstdint",
-  "wasm_shim" / "include" / "initializer_list", "wasm_shim" / "include" / "limits",
-  "wasm_shim" / "include" / "new", "wasm_shim" / "include" / "optional",
-  "wasm_shim" / "include" / "span", "wasm_shim" / "include" / "type_traits",
-  "wasm_shim" / "include" / "utility", "wasm_shim" / "include" / "vector"
-]
-
-target arisca_guest_wasm (pkg : NPackage __name__) : FilePath := do
-  let guestDir := pkg.dir / ".." / "LeanQbe" / "T" / "Examples" / "Arisca" / "WasmGuestFull"
-  let srcJobs ← wasmGuestRelFiles.mapM fun rel => inputTextFile (guestDir / rel)
-  let depJob := Job.collectArray srcJobs
-  let outDir := pkg.buildDir / "c"
-  let outFile := outDir / "arisca_certgen_cpp.wasm"
-  depJob.mapM fun _ => do
-    addPureTrace "arisca_guest_wasm_v1" "wasm_build"
-    let art ← buildArtifactUnlessUpToDate outFile (build := do
-      createParentDirs outFile
-      proc {
-        cmd := "python3"
-        args := #[ "-B", (guestDir / "build_wasm.py").toString,
-                   "--out-dir", outDir.toString ]
-      }) (ext := "wasm") (restore := true)
-    return art.path
-
-target arisca_guest_obj (pkg : NPackage __name__) : FilePath :=
-  emitObjTarget pkg "arisca_guest_obj" "arisca_guest" "arisca_guest.o"
-    #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Pipeline
-     , `LeanQbe.T.Examples.Arisca.Build.GuestEmit, `EmitCommon ]
-    "LeanQbe.T.Examples.Arisca.Build.Oracle.{ARCH}.WasmGuestHints"
-
-target libarisca_qbe_static (pkg : NPackage __name__) : FilePath := do
-  let hostJob ← arisca_obj.fetch
-  let guestJob ← arisca_guest_obj.fetch
-  let libFile := pkg.sharedLibDir / nameToStaticLib "arisca_qbe"
-  buildStaticLib libFile #[hostJob, guestJob]
-
-target libarisca_qbe : Dynlib := do
-  let symFlags := if System.Platform.isOSX then #[] else #["-Wl,-Bsymbolic"]
-  (← buildLeanSharedLibOfStatic (← libarisca_qbe_static.fetch) #[] symFlags).mapM fun path =>
-    return { path, name := "arisca_qbe" }
-
 lean_lib BvDecideQbeFFIUtil where
   roots := #[]
   globs := #[`BvDecideQbe.FFIUtil]
   precompileModules := true
 
-lean_lib BvDecideQbeArisca where
+lean_lib BvDecideQbeInterp where
   roots := #[]
-  globs := #[`BvDecideQbe.AriscaFFI]
+  globs := #[`BvDecideQbe.InterpFast]
   precompileModules := true
-  moreLinkLibs := #[libarisca_qbe]
-
-target bvdq_arisca_shared (pkg : NPackage __name__) : Dynlib := do
-  let some lib := pkg.findLeanLib? `BvDecideQbeArisca
-    | error "bvdq_arisca_shared: library 'BvDecideQbeArisca' not found"
-  lib.shared.fetch
-
-target cec_obj (pkg : NPackage __name__) : FilePath :=
-  emitObjTarget pkg "cec_obj" "cec" "cec_solver.o"
-    #[`EmitCommon]
-    "LeanQbe.T.Examples.Cec.Build.{ARCH}.EmitData"
-
-target libcec_qbe_static (pkg : NPackage __name__) : FilePath := do
-  let objJob ← cec_obj.fetch
-  let libFile := pkg.sharedLibDir / nameToStaticLib "cec_qbe"
-  buildStaticLib libFile #[objJob]
-
-target libcec_qbe : Dynlib := do
-  let symFlags := if System.Platform.isOSX then #[] else #["-Wl,-Bsymbolic"]
-  (← buildLeanSharedLibOfStatic (← libcec_qbe_static.fetch) #[] symFlags).mapM fun path =>
-    return { path, name := "cec_qbe" }
-
-lean_lib BvDecideQbeCec where
-  roots := #[]
-  globs := #[`BvDecideQbe.CecFFI]
-  precompileModules := true
-  moreLinkLibs := #[libcec_qbe]
-
-target bvdq_cec_shared (pkg : NPackage __name__) : Dynlib := do
-  let some lib := pkg.findLeanLib? `BvDecideQbeCec
-    | error "bvdq_cec_shared: library 'BvDecideQbeCec' not found"
-  lib.shared.fetch
 
 lean_lib BvDecideQbeSyntax where
   roots := #[]
@@ -205,7 +163,7 @@ lean_lib BvDecideQbeNative where
     `BvDecideQbe.TacticImpl
   ]
   precompileModules := true
-  moreLinkLibs := #[libkissat_qbe, libarisca_qbe, libcec_qbe]
+  moreLinkLibs := #[libkissat_qbe]
 
 target bvdq_native_shared (pkg : NPackage __name__) : Dynlib := do
   let some lib := pkg.findLeanLib? `BvDecideQbeNative
@@ -215,8 +173,7 @@ target bvdq_native_shared (pkg : NPackage __name__) : Dynlib := do
 lean_lib BvDecideQbePlugin where
   roots := #[`BvDecideQbePlugin]
   precompileModules := true
-  moreLinkLibs := #[libkissat_qbe, libarisca_qbe, libcec_qbe, bvdq_arisca_shared,
-                    bvdq_cec_shared, bvdq_native_shared]
+  moreLinkLibs := #[libkissat_qbe, bvdq_native_shared]
 
 @[default_target]
 lean_lib BvDecideQbe where
@@ -228,11 +185,22 @@ lean_lib BvDecideQbe where
     `BvDecideQbe.FFIProof
   ]
 
+lean_lib BvDecideQbeHost where
+  srcDir := bvdqHostDir
+  roots := #[`BvDecideQbeHost]
+
 lean_lib BvDecideQbeAriscaRunExec where
   roots := #[]
   globs := #[
+    `BvDecideQbe.FastCecBlastCore,
+    `BvDecideQbe.FastCecBlast,
     `BvDecideQbe.AriscaRunExecBridge,
-    `BvDecideQbe.AriscaRunExec
+    `BvDecideQbe.AriscaCheckInterp,
+    `BvDecideQbe.CecInterp,
+    Glob.submodules `BvDecideQbe.CecInterp,
+    `BvDecideQbe.CecFFI,
+    `BvDecideQbe.AriscaRunExec,
+    `BvDecideQbe.AriscaFFI
   ]
 
 lean_lib BvDecideQbeTest where
@@ -241,6 +209,3 @@ lean_lib BvDecideQbeTest where
 
 lean_exe bvdq_smoke where
   root := `BvDecideQbeTest.FfiTest
-
-lean_exe adder_bench where
-  root := `BvDecideQbeTest.AdderBench

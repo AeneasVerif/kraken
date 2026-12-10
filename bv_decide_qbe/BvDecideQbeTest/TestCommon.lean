@@ -59,9 +59,7 @@ def assertZeroSolverAxioms (thmName : Name) : CoreM Unit := do
       throwError "expected 0 solver axioms (<= std3) in {thmName}, found {ax}"
 
 /-- Assert `thmName` depends ONLY on `stdAxioms` and well-typed `LeanQbeAttest` observation axioms
-(`_interp_obs` / `_native_obs`), with ZERO per-goal conclusion axioms
-(`0` `_leanqbe.bv_solve.ax`, `0` `_leanqbe.arisca_wasm.ax`, `0` `_leanqbe.cec_check.ax`,
-`0` `_leanqbe.arisca_check.ax`). -/
+(`_interp_obs` / `_native_obs`), with ZERO per-goal `_leanqbe.*` conclusion axioms. -/
 def assertOnlyAttestOrStd3Axioms (thmName : Name) : CoreM Unit := do
   let axs ← collectAxioms thmName
   let env ← getEnv
@@ -80,7 +78,7 @@ def assertOnlyAttestOrStd3Axioms (thmName : Name) : CoreM Unit := do
         throwError "unexpected non-LeanQbeAttest axiom {ax} in {thmName}"
 
 /-- Assert `thmName` depends only on `stdAxioms`, well-typed `LeanQbeAttest` observation axioms,
-and well-typed `_leanqbe.{bv_solve,cec_check,arisca_check}.ax`s. -/
+and well-typed `_leanqbe.bv_solve.ax`s. -/
 def assertOnlyAllowedAxioms (thmName : Name) : CoreM Unit := do
   let axs ← collectAxioms thmName
   let env ← getEnv
@@ -92,12 +90,6 @@ def assertOnlyAllowedAxioms (thmName : Name) : CoreM Unit := do
       if s.contains "_leanqbe.bv_solve.ax" then
         assertTrue s!"{ax}: valid bv_solve axiom type shape"
           (isValidBvSolveAxiomType axInfo.type)
-      else if s.contains "_leanqbe.cec_check.ax" then
-        assertTrue s!"{ax}: valid cec_check axiom type shape"
-          (isValidCecCheckAxiomType axInfo.type)
-      else if s.contains "_leanqbe.arisca_check.ax" then
-        assertTrue s!"{ax}: valid arisca_check axiom type shape"
-          (isValidAriscaCheckAxiomType axInfo.type)
       else if s.contains "_interp_obs" then
         assertTrue s!"{ax}: valid LeanQbeAttest _interp_obs axiom type shape"
           (axInfo.isAxiom && isValidAttestInterpObsType axInfo.type)

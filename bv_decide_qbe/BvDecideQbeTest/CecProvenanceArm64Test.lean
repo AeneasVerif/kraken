@@ -1,17 +1,16 @@
 module
 
 public import LeanQbe.T.Arm64.AsmV2.ElfLower
-public import LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
-public import LeanQbe.T.Examples.Cec.KissatLink
-meta import LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
-meta import LeanQbe.T.Examples.Cec.KissatLink
+public import LeanQbe.T.Examples.Native.CecProc
+meta import LeanQbe.T.Examples.Native.CecProc
 
 /-!
-# Arm64 CEC `.so` Provenance & `EmitData` Parity Test (`BvDecideQbeTest.CecProvenanceArm64Test`)
+# Arm64 CEC `cecUnit` / `cecProc` Provenance Parity Test (`BvDecideQbeTest.CecProvenanceArm64Test`)
 
-Verifies that `Cec.Build.Arm64.EmitData.{fns, hints}` (used by `c/emit_cec_obj_arm64.lean`)
-matches `Cec.KissatLink.cecPlanLinkedMod.fns` (`Linked.cecCert`'s `556`-fn module) via `rfl`,
-with zero custom axioms and all `5` exported C ABI symbols present.
+Verifies that `CecProc.cecUnit.mod` (`520`-fn closed plan-inlined CEC v2 unit executed by
+`BvDecideQbe.CecFFI` via `LeanQbe.Attest.runExec`) matches `Cec.KissatLink.cecPlanLinkedMod`
+via `rfl`, with zero externs, zero exits, zero custom axioms, and all `5` exported CEC C ABI
+symbols present.
 -/
 
 set_option autoImplicit false
@@ -22,22 +21,24 @@ namespace BvDecideQbeTest.CecProvenanceArm64Test
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Cec.KissatLink
-open LeanQbe.T.Examples.Cec.Build.Arm64
+open LeanQbe.T.Examples.Native.CecProc
 
-/-- Arm64 `EmitData.fns` equals `cecPlanLinkedMod.fns` (`Linked.cecCert`'s module). -/
-theorem cec_arm64_emitData_fns_eq : EmitData.fns = cecPlanLinkedMod.fns := rfl
+/-- `cecUnit.mod` equals `cecPlanLinkedMod` (`0` externs, `0` exits). -/
+theorem cec_arm64_unit_mod_eq : cecUnit.mod = cecPlanLinkedMod := rfl
 
-#guard EmitData.fns.length == 556
-#guard EmitData.hints.length == 556
-#guard EmitData.fns.map (·.name) == cecPlanLinkedMod.fns.map (·.name)
+theorem cec_arm64_proc_unit_eq : (cecProc cecWorkCapDefault).unit = cecUnit := rfl
+
+#guard cecUnit.mod.fns.length == 520
+#guard cecUnit.mod.externs.isEmpty
+#guard cecUnit.mod.exits.isEmpty
 #guard ["cec_init_ctx", "cec_run_ctx", "cec_check_bytes", "cec_eval_orig_cex",
-    "cec_compute_layout"].all fun nm => EmitData.fns.any (·.name == nm)
+    "cec_compute_layout"].all fun nm => cecUnit.mod.fns.any (·.name == nm)
 
 /--
-info: 'BvDecideQbeTest.CecProvenanceArm64Test.cec_arm64_emitData_fns_eq' depends on axioms:
+info: 'BvDecideQbeTest.CecProvenanceArm64Test.cec_arm64_unit_mod_eq' depends on axioms:
 [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms cec_arm64_emitData_fns_eq
+#print axioms cec_arm64_unit_mod_eq
 
 end BvDecideQbeTest.CecProvenanceArm64Test
